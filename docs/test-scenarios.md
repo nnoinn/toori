@@ -51,13 +51,13 @@ PR 검사가 자동으로 막는 것:
 
 | ID | 시나리오와 기대 | 근거 | 상태 | 테스트 |
 | --- | --- | --- | --- | --- |
-| SLOT-01 | 시작이 48시간보다 멀면 게시예정으로 저장하고 시작 48시간 전에 게시한다. 딱 48시간이거나 더 가까우면 바로 게시중이다 | S-204·S-205 | ✅ | `src/app/owner/(console)/slots/slot-time.test.ts` 시작 48시간 전이 아직 오지 않았으면<br>`src/app/owner/(console)/slots/slot-time.test.ts` 딱 48시간 남았거나 그보다 가까우면 지금 게시중<br>`src/app/owner/(console)/slots/slot-create-store.db.test.ts` 미리 올리기 |
+| SLOT-01 | 시작이 48시간보다 멀면 게시예정으로 저장하고 시작 48시간 전에 게시한다. 딱 48시간이거나 더 가까우면 바로 게시중이다 | S-204·S-205 | ✅ | `src/app/owner/(console)/slots/slot-time.test.ts` 시작 48시간 전이 아직 오지 않았으면<br>`src/app/owner/(console)/slots/slot-time.test.ts` 딱 48시간 남았거나 그보다 가까우면 지금 게시중<br>`src/app/owner/(console)/slots/slot-create-store.db.test.ts` 미리 올리기<br>`tests/e2e/owner-slot.spec.ts` 매물을 3탭으로 미리 올리면 대시보드·예약 현황에 게시예정으로 보이고 |
 | SLOT-02 | 시작 시각은 지금 뒤, 14일 안, 30분 단위만 받는다 | S-205·#108 | ✅ | `src/app/owner/(console)/slots/slot-time.test.ts` 14일 정각까지 받고, 넘으면 막는다<br>`src/app/owner/(console)/slots/slot-draft-store.db.test.ts` 지난 시각, 14일 밖, 단위가 안 맞는 시각 |
 | SLOT-03 | 같은 샵의 게시예정·게시중·예약됨 매물과 시간이 겹치면 등록할 수 없다. 마감·취소·완료와는 겹쳐도 되고, 끝 시각에 바로 이어지면 겹치지 않는다 | S-209 | ✅ | `src/app/owner/(console)/slots/slot-draft-store.db.test.ts` 게시예정·게시중·예약됨과 겹치면 막고<br>`src/app/owner/(console)/slots/slot-time.test.ts` 끝 시각에 바로 이어지면 겹치지 않는다<br>`src/db/slot-windows.db.test.ts` 한 시술 매물은 게시예정·게시중 시간대와 겹치면 |
 | SLOT-04 | 매물은 영업시간 안에서 끝나야 한다. 쉬는 날은 막고, 영업시간을 입력하지 않은 요일은 막지 않는다. 새벽 영업(18:00~02:00), 자정 마감(닫는 시각 00:00), 24시간(여는 시각 = 닫는 시각)을 받는다 | #332 | ✅ | `src/app/owner/(console)/slots/slot-draft-store.db.test.ts` 영업시간을 입력한 요일은 영업시간 안에 끝나야 하고<br>`src/app/owner/(console)/slots/slot-time.test.ts` 다음 날 새벽까지<br>`src/app/owner/(console)/slots/slot-time.test.ts` 자정 마감: 닫는 시각 00:00은 그 날 밤 12시<br>`src/app/owner/(console)/slots/slot-time.test.ts` 24시간: 여는 시각부터 다음 날 같은 시각까지 |
 | SLOT-05 | 입점 승인된 샵만 매물을 등록한다. 고객에게는 승인 샵의 매물만 보이고 홀딩된다 | S-102·A-101 | ✅ | `src/server/shops/review-store.test.ts` assertShopApproved는 승인된 샵만 통과시킨다<br>`src/features/map/slot-list/queries.db.test.ts` 승인 샵의 게시중 매물만<br>`src/server/payments/hold-store.db.test.ts` 승인되지 않은 샵의 매물 |
 | SLOT-06 | 게시예정·게시중 매물만 수정·마감할 수 있다. 예약됨, 다른 고객이 결제 중, 시작이 지난 매물은 막는다 | S-206 | ✅ | `src/features/slot-status/slot-status.test.ts` 게시중이어도 다른 고객이 홀딩 중이면<br>`src/app/owner/(console)/slots/slot-edit-store.db.test.ts` 예약됨·결제 중·이미 마감·시작 지남 |
-| SLOT-07 | 마감은 사유(다른 곳 예약·잘못 올림·기타)와 시각을 남기고, 지우기는 없다. 마감한 시간에는 새 매물을 올릴 수 있다 | S-206 | ✅ | `src/app/owner/(console)/slots/slot-edit-store.db.test.ts` 게시중·게시예정 매물을 사유·시각과 함께 마감하고 |
+| SLOT-07 | 마감은 사유(다른 곳 예약·잘못 올림·기타)와 시각을 남기고, 지우기는 없다. 마감한 시간에는 새 매물을 올릴 수 있다 | S-206 | ✅ | `src/app/owner/(console)/slots/slot-edit-store.db.test.ts` 게시중·게시예정 매물을 사유·시각과 함께 마감하고<br>`tests/e2e/owner-slot.spec.ts` 사유를 골라 마감하면 사유가 남고 그 시간에 다시 올릴 수 있다 |
 | SLOT-08 | 게시중 매물은 48시간 밖으로 옮기지 못한다. 게시예정 매물을 옮기면 게시 시각을 새 시작 48시간 전으로 다시 정한다 | S-205 | ✅ | `src/app/owner/(console)/slots/slot-edit-store.db.test.ts` 게시중 매물은 48시간 밖으로 옮기지 못한다<br>`src/app/owner/(console)/slots/slot-edit-store.db.test.ts` 게시예정 매물은 14일 안의 먼 시각으로 옮기면 |
 
 ## 3. 매물 상태
@@ -66,7 +66,7 @@ PR 검사가 자동으로 막는 것:
 | --- | --- | --- | --- | --- |
 | STATUS-01 | 상태 이름은 게시예정·게시중·예약됨·마감·취소·완료 6가지만 쓴다 | X-301 | ✅ | `src/features/slot-status/slot-status.test.ts` 6개 상태를 화면 이름으로 보여준다 |
 | STATUS-02 | 게시 시각 전 게시예정은 게시예정, 팔리지 않고 시작이 지난 게시중은 마감으로 계산한다. DB 조회와 화면 계산이 같은 답을 낸다 | S-401 | ✅ | `src/app/owner/(console)/dashboard/dashboard.test.ts` 시작이 지난 게시중은 마감<br>`src/features/slot-status/slot-status-sql.test.ts` 순수 함수와 같은 답을 내고 |
-| STATUS-03 | 노쇼는 매물 상태가 아니다. 방문·노쇼를 처리하면 매물은 완료가 되고, 노쇼 여부는 예약에 남긴다 | S-405 | ✅ | `src/server/visits/visit-store.db.test.ts` 매물은 완료로 한 번에 바꾼다 |
+| STATUS-03 | 노쇼는 매물 상태가 아니다. 방문·노쇼를 처리하면 매물은 완료가 되고, 노쇼 여부는 예약에 남긴다 | S-405 | ✅ | `src/server/visits/visit-store.db.test.ts` 매물은 완료로 한 번에 바꾼다<br>`tests/e2e/owner-visit.spec.ts` 매물은 완료가 되고 |
 | STATUS-04 | 결제 없이 홀딩이 끝난 시간대 칸(hold_released)은 원장님 대시보드, 운영자 매물 목록, 원장님 매물 수에서 뺀다. 다른 사유로 마감한 매물은 보인다 | #308 ④ | ✅ | `src/app/owner/(console)/dashboard/dashboard-store.db.test.ts` 결제 없이 홀딩이 끝나 마감된 매물(hold_released)은 빼고<br>`src/app/admin/reservations/queries.db.test.ts` 어느 상태로 걸러도 보이지 않고<br>`src/app/admin/users/queries.db.test.ts` 매물 수는 결제 없이 비운 시간대 칸 |
 
 ## 4. 고객에게 보이기
@@ -110,8 +110,8 @@ PR 검사가 자동으로 막는 것:
 | ID | 시나리오와 기대 | 근거 | 상태 | 테스트 |
 | --- | --- | --- | --- | --- |
 | AGREED-01 | 손님 환불 = 실제 결제액 × 50%, 원장님 기준 금액 = 판매가 × 50%. 쿠폰은 돌려주지 않고 패널티·보상 쿠폰은 없다. 45,000원 결제 → 22,500원 환불, 쿠폰을 쓴 42,000원 결제 → 21,000원 환불, 원장님 정산은 둘 다 21,758원 | X-208·정산 예시 3장 | ✅ | `tests/docs/rule-docs.test.ts` 3장 합의 후 취소 표<br>`src/server/refunds/agreed-cancel-rules.test.ts` 쿠폰을 썼으면 손님 환불은 실제 결제액 기준 |
-| AGREED-02 | 원장님이 요청하면 손님에게 알리고, 손님이 앱에서 동의해야 취소된다. 거절하거나 24시간 안에 답하지 않으면 예약은 그대로다 | S-410·C-506 | ✅ | `src/server/refunds/agreed-cancel.test.ts` 새 요청(24시간)을 저장하고 고객에게 알린다<br>`src/server/refunds/agreed-cancel.test.ts` 동의하지 않으면 거절로 바꾸고 원장님에게 알린다(예약은 그대로)<br>`src/server/refunds/agreed-cancel.test.ts` 만료 시각 뒤에는 막는다(저장 전이라도) |
-| AGREED-03 | 답을 기다리는 요청은 한 번에 하나이고, 거절되거나 24시간이 지나면 다시 요청할 수 있다(횟수 제한 없음) | #301 | ✅ | `src/server/refunds/agreed-cancel.test.ts` 답을 기다리는 요청이 이미 있으면(unique) ALREADY_REQUESTED<br>`src/server/refunds/agreed-cancel.test.ts` 거절된 요청 뒤에는 다시 요청할 수 있다 |
+| AGREED-02 | 원장님이 요청하면 손님에게 알리고, 손님이 앱에서 동의해야 취소된다. 거절하거나 24시간 안에 답하지 않으면 예약은 그대로다 | S-410·C-506 | ✅ | `src/server/refunds/agreed-cancel.test.ts` 새 요청(24시간)을 저장하고 고객에게 알린다<br>`src/server/refunds/agreed-cancel.test.ts` 동의하지 않으면 거절로 바꾸고 원장님에게 알린다(예약은 그대로)<br>`src/server/refunds/agreed-cancel.test.ts` 만료 시각 뒤에는 막는다(저장 전이라도)<br>`tests/e2e/owner-agreed-cancel.spec.ts` 예정 예약에 손님과 합의 후 취소를 요청하면 손님 동의를 기다리고, 손님에게 알림이 가고 |
+| AGREED-03 | 답을 기다리는 요청은 한 번에 하나이고, 거절되거나 24시간이 지나면 다시 요청할 수 있다(횟수 제한 없음) | #301 | ✅ | `src/server/refunds/agreed-cancel.test.ts` 답을 기다리는 요청이 이미 있으면(unique) ALREADY_REQUESTED<br>`src/server/refunds/agreed-cancel.test.ts` 거절된 요청 뒤에는 다시 요청할 수 있다<br>`tests/e2e/owner-agreed-cancel.spec.ts` 두 번째 요청은 막힌다 |
 | AGREED-04 | 예정 예약일 때만 요청한다(서비스 시작 뒤 포함, 방문·노쇼 처리 전) | X-208 | ✅ | `src/server/refunds/agreed-cancel-rules.test.ts` 예정 예약이고 방문·노쇼 처리 전일 때만 |
 | AGREED-05 | 동의했는데 환불이 안 되면 요청은 다시 답 기다림으로 돌아간다. 손님 직접 취소와 겹쳐도 환불은 한 번이다 | #346·#348 | ✅ | `src/server/refunds/agreed-cancel.test.ts` 결제사가 거절했고 돌아간 돈이 없으면<br>`src/server/refunds/agreed-cancel.test.ts` 손님 직접 취소 환불이 먼저 들어와 있으면 RESERVATION_CHANGED(환불은 한 번)<br>`src/server/refunds/agreed-cancel-store.db.test.ts` 진행 중 기록 지우기와 요청 되돌리기를 한 번에 |
 | AGREED-07 | 결제액이 홀수라 50%에 원 미만이 생기면 고객 취소처럼 손님 쪽으로 맞춘다(위약금 쪽에서 버림). 23,457원 → 위약금 11,728원, 손님 환불 11,729원 | 11/12 nnoinn·정산 예시 3장 | ✅ | `tests/docs/rule-docs.test.ts` 합의 후 취소 원 미만은 고객 취소처럼 손님 쪽으로<br>`src/server/refunds/agreed-cancel-rules.test.ts` 원 미만은 고객 취소처럼 손님 쪽으로 맞춘다 |
@@ -135,8 +135,8 @@ PR 검사가 자동으로 막는 것:
 
 | ID | 시나리오와 기대 | 근거 | 상태 | 테스트 |
 | --- | --- | --- | --- | --- |
-| VISIT-01 | 방문 완료·노쇼는 서비스 시작 시각부터 누를 수 있다(딱 시작 시각 포함) | S-405 | ✅ | `src/server/visits/rules.test.ts` 예약됨이고 시작 시각이 되면 처리할 수 있다(딱 시작 시각 포함) |
-| VISIT-02 | 처리한 뒤에는 원장님이 바꿀 수 없고, 방문 완료와 노쇼를 동시에 눌러도 하나만 처리된다 | S-405 | ✅ | `src/server/visits/rules.test.ts` 이용 완료이거나 방문 결과가 있으면 ALREADY_RECORDED<br>`src/server/visits/visit-concurrency.db.test.ts` 방문 완료와 노쇼를 동시에 눌러도 하나만 처리되고 |
+| VISIT-01 | 방문 완료·노쇼는 서비스 시작 시각부터 누를 수 있다(딱 시작 시각 포함) | S-405 | ✅ | `src/server/visits/rules.test.ts` 예약됨이고 시작 시각이 되면 처리할 수 있다(딱 시작 시각 포함)<br>`tests/e2e/owner-visit.spec.ts` 시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처리하면 |
+| VISIT-02 | 처리한 뒤에는 원장님이 바꿀 수 없고, 방문 완료와 노쇼를 동시에 눌러도 하나만 처리된다 | S-405 | ✅ | `src/server/visits/rules.test.ts` 이용 완료이거나 방문 결과가 있으면 ALREADY_RECORDED<br>`src/server/visits/visit-concurrency.db.test.ts` 방문 완료와 노쇼를 동시에 눌러도 하나만 처리되고<br>`tests/e2e/owner-visit.spec.ts` 방문 완료로 처리하면 처리 필요에서 빠지고 |
 | VISIT-03 | 노쇼는 위약금 100%이고 결제 금액은 정산 대상이다(판매가 기준, 이용 완료와 같은 계산) | S-406 | ✅ | `src/server/settlements/calc-settlement.test.ts` 노쇼는 이용 완료와 같은 계산(판매가 기준, 위약금 100%) |
 | VISIT-04 | 노쇼로 처리되면 고객에게 알린다(잘못 처리됐으면 이의제기할 수 있게) | #130 | ✅ | `src/server/notifications/alerts.test.ts` 노쇼: 고객에게 그 예약 상세로 |
 
