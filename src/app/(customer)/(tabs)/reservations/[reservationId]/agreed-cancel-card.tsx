@@ -86,8 +86,9 @@ export function AgreedCancelCard({ request }: { request: PendingAgreedCancel }) 
   function closeConfirm() {
     if (pending) return;
     setConfirmOpen(false);
-    // 취소했으면 상세를 새로 읽어 취소 표시와 환불 내역을 보여준다
-    if (done) router.refresh();
+    // 일부러 틀리게(E2E 실패 확인용, 다음 커밋에서 되돌린다): 취소한 뒤 상세를 새로 읽지 않는다
+    void done;
+    void router;
   }
 
   if (declined) {
