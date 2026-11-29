@@ -61,10 +61,35 @@ export function safeExternalUrl(raw: string | null | undefined): string | null {
   }
 }
 
+/**
+ * 매물 상세 사진(C-309 ②): 그 매물 메뉴의 시술 사진만. 원장님이 그 메뉴에 사진을 하나도 묶지 않았으면 샵 사진 전체.
+ * 받은 순서(대표 먼저, 그다음 원장님이 정한 순서)를 그대로 둔다. 샵 소개·영업시간과 함께 샵 전체 사진은 샵 프로필에서 본다
+ */
+export function slotPhotoRows<T extends { menuId: string | null }>(
+  rows: readonly T[],
+  menuId: string | null,
+): T[] {
+  const own = menuId === null ? [] : rows.filter((row) => row.menuId === menuId);
+  return own.length > 0 ? own : [...rows];
+}
+
 /** 사진 줄의 스크롤 위치로 지금 보이는 사진 번호(0부터)를 구한다. 칸 폭을 못 재면 첫 장 */
 export function photoIndexAt(scrollLeft: number, slideWidth: number, count: number): number {
   if (slideWidth <= 0 || count <= 0) return 0;
   return Math.min(count - 1, Math.max(0, Math.round(scrollLeft / slideWidth)));
+}
+
+/** 사진 크게 보기에서 누른 키로 옮길 칸: ←는 이전(-1), →는 다음(+1), 그 밖의 키는 null */
+export function photoStepForKey(key: string): -1 | 1 | null {
+  if (key === 'ArrowLeft') return -1;
+  if (key === 'ArrowRight') return 1;
+  return null;
+}
+
+/** 사진 크게 보기에서 옮긴 뒤 번호(0부터). 첫 장·마지막 장을 넘지 않는다(돌아서 처음으로 가지 않는다) */
+export function movedPhotoIndex(index: number, step: number, count: number): number {
+  if (count <= 0) return 0;
+  return Math.min(count - 1, Math.max(0, index + step));
 }
 
 /** 전화 걸기 링크용 숫자만. 예: "031-123-4567" → "tel:0311234567" */

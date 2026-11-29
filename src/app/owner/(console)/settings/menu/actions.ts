@@ -1,6 +1,6 @@
 'use server';
 
-// 메뉴·가격표 서버 함수 (O3, S-106). 화면(menu-manager.tsx)에서 부른다.
+// 메뉴·가격표 서버 함수 (O3, S-106, 사진으로 등록 S-109). 화면(menu-manager.tsx, menu-photo-dialog.tsx)에서 부른다.
 // 승인 전에도 메뉴를 만들 수 있다(#23 D11). 지우기 대신 숨김만 있다(D12).
 
 import { refresh } from 'next/cache';
@@ -12,10 +12,19 @@ import { fail, ok, type Result, type ResultError } from '@/lib/result';
 import { requireShopOwner } from '@/server/auth';
 
 import { type MenuFieldErrors, validateMenu } from './menu';
-import { isServiceTypeOf } from '@/server/policy';
+import { isServiceTypeOf, UPLOAD_ALLOWED_TYPES, type UploadContentType } from '@/server/policy';
 import { isIdList } from '../reorder';
 import {
+  MENU_PHOTO_LIMITS,
+  type MenuRowErrors,
+  type ReadMenuItem,
+  readMenuItemSchema,
+  validateMenus,
+} from './menu-photo';
+import { getMenuPhotoReader, MENU_PHOTO_UNREADABLE } from './menu-photo-reader';
+import {
   insertMenu,
+  insertMenus,
   saveMenuOrder,
   selectMenu,
   selectShopCategory,
@@ -63,6 +72,78 @@ export async function saveMenu(
   }
   refresh();
   return { ok: true };
+}
+
+const isPhotoType = (type: string): type is UploadContentType =>
+  (UPLOAD_ALLOWED_TYPES as readonly string[]).includes(type);
+
+/**
+ * 메뉴판 사진 한 장(formData의 photo)에서 메뉴 줄을 읽는다(S-109).
+ * 저장하지 않고 사진도 남기지 않는다. 원장님이 초안을 확인한 뒤 saveMenus로 저장한다
+ */
+export async function readMenuPhoto(
+  shopId: string,
+  formData: FormData,
+): Promise<Result<ReadMenuItem[]>> {
+  const auth = await requireShopOwner(shopId);
+  if (!auth.ok) return auth;
+  const reader = getMenuPhotoReader();
+  if (!reader) {
+    return fail(
+      'MENU_PHOTO_UNAVAILABLE',
+      '지금은 사진으로 등록할 수 없어요. [메뉴 추가]로 하나씩 등록해 주세요',
+    );
+  }
+
+  const photo = formData instanceof FormData ? formData.get('photo') : null;
+  if (
+    !(photo instanceof Blob) ||
+    !isPhotoType(photo.type) ||
+    photo.size === 0 ||
+    photo.size > MENU_PHOTO_LIMITS.maxBytes
+  ) {
+    return fail('INVALID_PHOTO', '사진을 다시 골라 주세요');
+  }
+  const category = await selectShopCategory(getDb(), shopId);
+  if (!category) return fail('SHOP_NOT_FOUND', '샵을 찾을 수 없어요');
+
+  const read = await reader(
+    { bytes: new Uint8Array(await photo.arrayBuffer()), mediaType: photo.type },
+    category,
+  );
+  if (!read.ok) return read;
+  // 읽기 함수의 답도 그대로 믿지 않고 모양을 다시 본다. 한 장에서 저장 한도보다 많이 나오면 앞에서부터 자른다
+  const items = readMenuItemSchema.array().safeParse(read.data.slice(0, MENU_PHOTO_LIMITS.rows));
+  if (!items.success) return fail('MENU_PHOTO_UNREADABLE', MENU_PHOTO_UNREADABLE);
+  return ok(items.data);
+}
+
+export type SaveMenusResponse =
+  | { ok: true; data: { count: number } }
+  | { ok: false; error: ResultError & { rowErrors?: MenuRowErrors } };
+
+/**
+ * 사진으로 읽어 원장님이 고른 메뉴를 한꺼번에 더한다(S-109). 보이는 목록 맨 뒤에 준 순서대로 붙는다.
+ * 하나라도 틀리면 아무것도 저장하지 않고 줄별 칸 오류를 돌려준다
+ */
+export async function saveMenus(shopId: string, inputs: unknown): Promise<SaveMenusResponse> {
+  const auth = await requireShopOwner(shopId);
+  if (!auth.ok) return auth;
+
+  const db = getDb();
+  const category = await selectShopCategory(db, shopId);
+  if (!category) return fail('SHOP_NOT_FOUND', '샵을 찾을 수 없어요');
+
+  const checked = validateMenus(category, inputs);
+  if (!checked.ok) {
+    return {
+      ok: false,
+      error: { code: 'INVALID_INPUT', message: checked.message, rowErrors: checked.rowErrors },
+    };
+  }
+  await insertMenus(db, shopId, checked.data);
+  refresh();
+  return ok({ count: checked.data.length });
 }
 
 /** 메뉴를 숨기거나 다시 보이게 한다. 지금 업종에 없는 서비스 종류는 다시 보이게 할 수 없다 */
