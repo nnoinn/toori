@@ -7,15 +7,38 @@ import { NO_SHOW_PENALTY_RATE, OWNER_FAULT_COUPON_AMOUNT, REFUND_BANDS } from '@
 
 import {
   formatBusinessHours,
+  movedPhotoIndex,
   photoIndexAt,
+  photoStepForKey,
   refundPolicyLines,
   refundPolicyNotes,
   safeExternalUrl,
+  slotPhotoRows,
   telHref,
   OTHER_SLOT_COUNT,
   otherShopItems,
 } from './detail-format';
 import type { ListItem } from '@/features/map/slot-list/types';
+
+describe('매물 상세 사진(C-309 ②)', () => {
+  const photo = (path: string, menuId: string | null) => ({ storagePath: path, menuId });
+  const rows = [
+    photo('main', null),
+    photo('cut-1', 'cut'),
+    photo('perm-1', 'perm'),
+    photo('cut-2', 'cut'),
+  ];
+
+  it('그 매물 메뉴의 시술 사진만, 받은 순서 그대로', () => {
+    expect(slotPhotoRows(rows, 'cut').map((row) => row.storagePath)).toEqual(['cut-1', 'cut-2']);
+  });
+
+  it('그 메뉴에 묶인 사진이 없으면 샵 사진 전체', () => {
+    expect(slotPhotoRows(rows, 'color')).toEqual(rows);
+    expect(slotPhotoRows(rows, null)).toEqual(rows);
+    expect(slotPhotoRows([], 'cut')).toEqual([]);
+  });
+});
 
 describe('사진 번호', () => {
   it('스크롤 위치에서 가장 가까운 사진', () => {
@@ -33,6 +56,26 @@ describe('사진 번호', () => {
   it('칸 폭을 못 재거나 사진이 없으면 첫 장', () => {
     expect(photoIndexAt(300, 0, 3)).toBe(0);
     expect(photoIndexAt(300, 600, 0)).toBe(0);
+  });
+});
+
+describe('사진 크게 보기 넘기기', () => {
+  it('←는 이전, →는 다음, 다른 키는 넘기지 않는다', () => {
+    expect(photoStepForKey('ArrowLeft')).toBe(-1);
+    expect(photoStepForKey('ArrowRight')).toBe(1);
+    expect(photoStepForKey('Enter')).toBeNull();
+    expect(photoStepForKey('ArrowUp')).toBeNull();
+  });
+
+  it('한 장씩 옮기고 첫 장·마지막 장을 넘지 않는다(돌아서 처음으로 가지 않는다)', () => {
+    expect(movedPhotoIndex(0, 1, 3)).toBe(1);
+    expect(movedPhotoIndex(2, -1, 3)).toBe(1);
+    expect(movedPhotoIndex(0, -1, 3)).toBe(0);
+    expect(movedPhotoIndex(2, 1, 3)).toBe(2);
+  });
+
+  it('사진이 없으면 첫 장', () => {
+    expect(movedPhotoIndex(0, 1, 0)).toBe(0);
   });
 });
 

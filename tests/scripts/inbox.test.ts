@@ -5,9 +5,13 @@ import {
   collectWaiting,
   excerpt,
   INBOX_TITLE,
+  kstLabel,
+  latestUsage,
   mentionedLogins,
+  parseWeeklyUsage,
   renderBoard,
   renderFor,
+  usageLabel,
   waited,
   waitingItem,
 } from '../../scripts/inbox.mjs';
@@ -203,8 +207,8 @@ describe('collectWaiting과 목록 글', () => {
     expect(renderFor('chosanai', items, now)).toBe('');
     const board = renderBoard(items, now);
     expect(board).toContain('마지막 갱신: 2026-11-09 09:00 (한국 시각)');
-    expect(board).toContain('### 현동훈 (nnoinn) · 2건');
-    expect(board).toContain('### 정찬형 (chosanai) · 없음');
+    expect(board).toContain('### 현동훈 (nnoinn) · 대기 2건');
+    expect(board).toContain('### 정찬형 (chosanai) · 대기 없음\n\n주간 사용량 기록 없음');
   });
 
   it('고정 Issue는 사람마다 가로줄로 칸을 나눈다', () => {
@@ -212,5 +216,101 @@ describe('collectWaiting과 목록 글', () => {
     // 4명 모두 "빈 줄 · 가로줄 · 빈 줄 · 이름 제목" 순서로 시작한다(빈 줄이 없으면 위 글이 제목으로 바뀐다)
     expect(board.match(/\n\n---\n\n### /g)).toHaveLength(4);
     expect(board).toMatch(/\n\n---\n\n### 정민석 \(alstjr62\)/);
+  });
+});
+
+describe('주간 사용량 (11/29 nnoinn)', () => {
+  const mark = (left: number, reset: string) => `<!-- weekly-usage: left=${left} reset=${reset} -->`;
+  const now = new Date('2026-11-29T06:00:00Z');
+
+  it('글 끝의 표시에서 남은 비율과 초기화 시각을 읽는다', () => {
+    expect(parseWeeklyUsage(`PR 설명\n\n${mark(62, '2026-12-05T20:59:59.661Z')}`)).toEqual({
+      left: 62,
+      resetAt: '2026-12-05T20:59:59.661Z',
+    });
+  });
+
+  it('코드로 적은 예시, 100이 넘는 값, 시각이 아닌 값은 읽지 않는다', () => {
+    expect(parseWeeklyUsage('쓰는 법: `' + mark(62, '2026-12-05T20:59:59Z') + '`')).toBeNull();
+    expect(parseWeeklyUsage('```\n' + mark(62, '2026-12-05T20:59:59Z') + '\n```')).toBeNull();
+    expect(parseWeeklyUsage(mark(120, '2026-12-05T20:59:59Z'))).toBeNull();
+    expect(parseWeeklyUsage(mark(62, '다음주'))).toBeNull();
+    expect(parseWeeklyUsage('표시 없는 글')).toBeNull();
+  });
+
+  it('사람마다 가장 최근 글의 표시를 쓴다(열린 Issue·PR과 최근 닫힌 PR 모두)', () => {
+    const repo = {
+      issues: {
+        nodes: [issue('chosanai', '로드맵', [comment('chosanai', `늦은 글 ${mark(40, '2026-12-05T20:59:59Z')}`, '2026-11-28T00:00:00Z')])],
+      },
+      pullRequests: { nodes: [{ ...pr(), body: `PR 설명 ${mark(70, '2026-12-05T20:59:59Z')}` }] },
+      recentPullRequests: {
+        nodes: [{ ...pr({ author: 'alstjr62' }), createdAt: '2026-11-27T00:00:00Z', body: `머지된 PR ${mark(15, '2026-12-01T00:00:00Z')}` }],
+      },
+    };
+    const usage = latestUsage(repo);
+    expect(usage.chosanai).toEqual({ left: 40, resetAt: '2026-12-05T20:59:59.000Z', at: '2026-11-28T00:00:00Z' });
+    expect(usage.alstjr62.left).toBe(15);
+    expect(usage['poiuyst282-ui']).toBeUndefined();
+  });
+
+  it('닫힌 Issue에 남긴 표시도 읽는다(마지막 글을 남기고 닫는 Issue)', () => {
+    const repo = {
+      issues: { nodes: [] },
+      pullRequests: { nodes: [] },
+      recentIssues: {
+        nodes: [issue('poiuyst282-ui', '연결', [comment('poiuyst282-ui', `끝났어요 ${mark(55, '2026-12-05T20:59:59Z')}`, '2026-11-29T05:00:00Z')])],
+      },
+    };
+    expect(latestUsage(repo)['poiuyst282-ui']).toMatchObject({ left: 55, at: '2026-11-29T05:00:00Z' });
+  });
+
+  it('한국 시각으로 요일과 함께 보여 주고, 59초는 다음 분으로 올린다', () => {
+    expect(kstLabel('2026-12-05T20:59:59.661Z')).toBe('12/6(일) 06:00');
+    expect(kstLabel('2026-11-29T05:10:00Z')).toBe('11/29(일) 14:10');
+  });
+
+  it('이름 줄 아래 문구: 남은 비율·초기화·기록 시각, 초기화가 지났으면 새 기록을 기다린다', () => {
+    const usage = { left: 62, resetAt: '2026-12-05T20:59:59.661Z', at: '2026-11-29T05:10:00Z' };
+    expect(usageLabel(usage, now)).toBe('주간 사용량 62% 남음(12/6(일) 06:00 초기화, 11/29(일) 14:10 기록)');
+    expect(usageLabel({ ...usage, resetAt: '2026-11-28T20:59:59Z' }, now)).toBe(
+      '주간 사용량 초기화 지남, 새 기록 기다림(다음 초기화 12/6(일) 06:00)',
+    );
+    expect(usageLabel(undefined, now)).toBe('주간 사용량 기록 없음');
+  });
+
+  it('고정 Issue는 사람마다(nnoinn 포함) 이름 줄 바로 아래에 주간 사용량을 둔다', () => {
+    const usage = {
+      chosanai: { left: 62, resetAt: '2026-12-05T20:59:59Z', at: '2026-11-29T05:10:00Z' },
+      nnoinn: { left: 88, resetAt: '2026-12-05T20:59:59Z', at: '2026-11-29T06:10:00Z' },
+    };
+    const board = renderBoard([], now, usage);
+    expect(board).toContain(
+      '### 정찬형 (chosanai) · 대기 없음\n\n주간 사용량 62% 남음(12/6(일) 06:00 초기화, 11/29(일) 14:10 기록)\n',
+    );
+    expect(board).toContain('### 정민석 (alstjr62) · 대기 없음\n\n주간 사용량 기록 없음\n');
+    expect(board).toContain(
+      '### 현동훈 (nnoinn) · 대기 없음\n\n주간 사용량 88% 남음(12/6(일) 06:00 초기화, 11/29(일) 15:10 기록)\n',
+    );
+    // 4명 모두 이름 줄 다음에 사용량 줄이 있다
+    expect(board.match(/ · (대기 \d+건|대기 없음)\n\n주간 사용량 /g)).toHaveLength(4);
+  });
+
+  it('대기가 있으면 주간 사용량 줄 다음에 표가 온다', () => {
+    const usage = { alstjr62: { left: 30, resetAt: '2026-12-05T20:59:59Z', at: '2026-11-29T05:10:00Z' } };
+    const item = {
+      login: 'alstjr62',
+      number: 7,
+      url: 'https://github.com/nnoinn/toori/issues/7',
+      title: '로드맵',
+      reason: 'call',
+      since: '2026-11-28T00:00:00Z',
+      from: ['nnoinn'],
+      excerpt: '확인해 주세요',
+    };
+    const board = renderBoard([item], now, usage);
+    expect(board).toContain(
+      '### 정민석 (alstjr62) · 대기 1건\n\n주간 사용량 30% 남음(12/6(일) 06:00 초기화, 11/29(일) 14:10 기록)\n\n| 기다린 시간 |',
+    );
   });
 });

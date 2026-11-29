@@ -9,6 +9,7 @@ import { isServiceTypeOf } from '@/server/policy';
 
 import { OwnerPage } from '../../owner-page';
 import { MenuManager } from './menu-manager';
+import { getMenuPhotoReader } from './menu-photo-reader';
 import { selectMenus, selectShopCategory } from './menu-store';
 
 export const metadata: Metadata = { title: '메뉴·가격표' };
@@ -46,6 +47,7 @@ async function MenuContent() {
       shopId={auth.shopId}
       category={category}
       menus={menus.filter((menu) => isServiceTypeOf(category, menu.serviceType))}
+      photoReadable={getMenuPhotoReader() !== null}
     />
   );
 }

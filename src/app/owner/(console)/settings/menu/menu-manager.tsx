@@ -4,7 +4,7 @@
 // 순서는 줄 왼쪽 손잡이를 끌어서 바꾼다(#358 2번, 공통 UI SortableList). 놓으면 바로 저장한다.
 
 import { useOptimistic, useState, useTransition } from 'react';
-import { Plus } from 'lucide-react';
+import { Camera, Plus } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -27,6 +27,8 @@ import { fieldA11y, FormField, NATIVE_SELECT_CLASS } from '../../../form-field';
 import { ChoiceChips } from '../../choice-chips';
 import { reorderMenus, saveMenu, setMenuHidden } from './actions';
 import {
+  formatPriceInput,
+  MENU_DEFAULT_DURATION_MINUTES,
   MENU_DURATION_OPTIONS,
   MENU_LIMITS,
   type MenuField,
@@ -34,6 +36,7 @@ import {
   type MenuInput,
   validateMenu,
 } from './menu';
+import { MenuPhotoDialog } from './menu-photo-dialog';
 import type { MenuItem } from './menu-store';
 
 /** 열 때마다 key를 새로 줘서 창 안 입력값이 이전 것을 이어받지 않게 한다 */
@@ -43,12 +46,16 @@ export function MenuManager({
   shopId,
   category,
   menus,
+  photoReadable = false,
 }: {
   shopId: string;
   category: ShopCategory;
   menus: MenuItem[];
+  /** 사진으로 메뉴 등록(S-109)을 쓸 수 있으면 true. 읽기 함수가 없으면 버튼을 숨긴다 */
+  photoReadable?: boolean;
 }) {
   const [editing, setEditing] = useState<Editing>(null);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -58,7 +65,7 @@ export function MenuManager({
   // 실패하면 원래 목록(visible)으로 저절로 돌아간다
   const [ordered, setOrdered] = useOptimistic(visible);
 
-  /** [메뉴 추가]: 업종의 첫 서비스 종류, 소요 시간 60분으로 빈 창을 연다 */
+  /** [메뉴 추가]: 업종의 첫 서비스 종류, 기본 소요 시간(60분)으로 빈 창을 연다 */
   function openNew() {
     setMessage(null);
     setEditing({
@@ -68,7 +75,7 @@ export function MenuManager({
         serviceType: serviceTypesOf(category)[0].key,
         name: '',
         listPrice: '',
-        durationMinutes: 60,
+        durationMinutes: MENU_DEFAULT_DURATION_MINUTES,
         description: '',
       },
     });
@@ -119,10 +126,25 @@ export function MenuManager({
             </p>
           ) : null}
         </div>
-        <Button size="lg" onClick={openNew}>
-          <Plus aria-hidden />
-          메뉴 추가
-        </Button>
+        <div className="flex gap-2">
+          {photoReadable ? (
+            <Button
+              size="lg"
+              variant="outline"
+              onClick={() => {
+                setMessage(null);
+                setPhotoOpen(true);
+              }}
+            >
+              <Camera aria-hidden />
+              사진으로 등록
+            </Button>
+          ) : null}
+          <Button size="lg" onClick={openNew}>
+            <Plus aria-hidden />
+            메뉴 추가
+          </Button>
+        </div>
       </div>
 
       {message ? (
@@ -203,6 +225,15 @@ export function MenuManager({
           menuId={editing.menuId}
           initial={editing.input}
           onClose={() => setEditing(null)}
+        />
+      ) : null}
+
+      {photoOpen ? (
+        <MenuPhotoDialog
+          shopId={shopId}
+          category={category}
+          existing={visible}
+          onClose={() => setPhotoOpen(false)}
         />
       ) : null}
     </div>
@@ -381,10 +412,4 @@ function MenuDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-/** 정가 입력칸: 숫자만 남기고 천 단위 쉼표를 붙인다. 예: "33500" → "33,500" */
-function formatPriceInput(value: string): string {
-  const digits = value.replace(/\D/g, '').slice(0, 7);
-  return digits ? Number(digits).toLocaleString('ko-KR') : '';
 }

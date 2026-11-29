@@ -16,6 +16,7 @@ import {
 import type { MenuValues } from './menu';
 import {
   insertMenu,
+  insertMenus,
   saveMenuOrder,
   selectMenu,
   selectMenus,
@@ -57,6 +58,30 @@ describeDb('메뉴·가격표 (실제 DB)', () => {
         description: '커트 포함',
         hidden: false,
       });
+    });
+  });
+
+  it('사진으로 고른 메뉴 여러 개를 준 순서대로 목록 맨 뒤에 한꺼번에 더한다(S-109)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const other = await createTestShop(tx);
+      expect(await insertMenus(tx, shop.shopId, [])).toEqual([]);
+
+      const ids = await insertMenus(tx, shop.shopId, [
+        values({ name: '셋팅펌' }),
+        values({ name: '뿌리 염색', serviceType: 'color', description: null }),
+        values({ name: '두피 스케일링', serviceType: 'clinic' }),
+      ]);
+      expect(ids).toHaveLength(3);
+      expect(await names(tx, shop.shopId)).toEqual([
+        '커트',
+        '셋팅펌',
+        '뿌리 염색',
+        '두피 스케일링',
+      ]);
+      expect((await selectMenus(tx, shop.shopId)).slice(1).map((menu) => menu.id)).toEqual(ids);
+      // 다른 샵 목록에는 들어가지 않는다
+      expect(await names(tx, other.shopId)).toEqual(['커트']);
     });
   });
 
