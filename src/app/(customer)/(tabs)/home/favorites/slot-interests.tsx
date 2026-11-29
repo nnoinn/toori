@@ -7,8 +7,11 @@ import { cn } from 'cn';
 
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 
-import { loadSlotInterestIds, setSlotInterest } from './actions';
+import { loadInterestIds, setSlotInterest, setWindowInterest } from './actions';
 import {
+  type InterestTarget,
+  interestKey,
+  interestKeysFrom,
   SLOT_INTEREST_SAVE_FAILED,
   slotInterestFailureStep,
   slotInterestHeartLabel,
@@ -19,12 +22,12 @@ import {
 const NOTICE_MS = 4000;
 
 type SlotInterestsValue = {
-  /** 내가 관심 표시한 매물 id. 아직 읽는 중이면 null */
-  ids: ReadonlySet<string> | null;
-  /** 저장 중인 매물 id(그동안 하트를 잠근다) */
+  /** 내가 관심 표시한 매물·시간대(interestKey). 아직 읽는 중이면 null */
+  keys: ReadonlySet<string> | null;
+  /** 저장 중인 것(그동안 하트를 잠근다) */
   pending: ReadonlySet<string>;
   /** 켜거나 끈다. 바로 하트를 바꾸고 저장한다. 실패하면 되돌리고 안내할 말을 돌려준다(로그인으로 보낼 때는 null) */
-  toggle: (slotId: string, interested: boolean) => Promise<string | null>;
+  toggle: (target: InterestTarget, interested: boolean) => Promise<string | null>;
   /** 화면 위쪽에 잠깐 안내를 띄운다(카드 하트처럼 옆에 글을 둘 자리가 없을 때) */
   notify: (message: string) => void;
 };
@@ -33,24 +36,24 @@ const SlotInterestsContext = createContext<SlotInterestsValue | null>(null);
 
 /**
  * 관심 매물(C-211) 상태. 메뉴가 있는 고객 화면 틀((tabs)/layout.tsx)에 한 번 둔다.
- * 화면에 들어올 때 내 관심 매물 id를 한 번 읽고, 매물 카드의 하트와 매물 상세의 [관심 매물]이 이 값을 같이 쓴다.
+ * 화면에 들어올 때 내 관심 매물·시간대 id를 한 번 읽고, 카드 하트와 매물·시간대 상세의 [관심 매물]이 이 값을 같이 쓴다.
  * 그래서 상세에서 누르고 목록으로 돌아와도(Next.js가 숨겨 두었던 화면) 하트가 맞게 보인다
  */
 export function SlotInterestsProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const [ids, setIds] = useState<ReadonlySet<string> | null>(null);
+  const [keys, setKeys] = useState<ReadonlySet<string> | null>(null);
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
-    loadSlotInterestIds()
+    loadInterestIds()
       .then((result) => {
-        if (alive) setIds(new Set(result.ok ? result.data.slotIds : []));
+        if (alive) setKeys(result.ok ? interestKeysFrom(result.data) : new Set());
       })
       .catch(() => {
         // 읽지 못해도 하트는 쓸 수 있게 빈 모음으로 둔다(누르면 저장하면서 다시 확인한다)
-        if (alive) setIds(new Set());
+        if (alive) setKeys(new Set());
       });
     return () => {
       alive = false;
@@ -64,12 +67,16 @@ export function SlotInterestsProvider({ children }: { children: React.ReactNode 
   }, [notice]);
 
   const toggle = useCallback(
-    async (slotId: string, interested: boolean): Promise<string | null> => {
-      setIds((prev) => withSlotInterest(prev ?? new Set(), slotId, interested));
-      setPending((prev) => withSlotInterest(prev, slotId, true));
-      const undo = () => setIds((prev) => withSlotInterest(prev ?? new Set(), slotId, !interested));
+    async (target: InterestTarget, interested: boolean): Promise<string | null> => {
+      const key = interestKey(target);
+      setKeys((prev) => withSlotInterest(prev ?? new Set(), key, interested));
+      setPending((prev) => withSlotInterest(prev, key, true));
+      const undo = () => setKeys((prev) => withSlotInterest(prev ?? new Set(), key, !interested));
       try {
-        const result = await setSlotInterest({ slotId, interested });
+        const result =
+          target.kind === 'slot'
+            ? await setSlotInterest({ slotId: target.id, interested })
+            : await setWindowInterest({ windowId: target.id, interested });
         if (result.ok) return null;
         undo();
         const step = slotInterestFailureStep(result.error.code, result.error.message);
@@ -88,15 +95,15 @@ export function SlotInterestsProvider({ children }: { children: React.ReactNode 
         undo();
         return SLOT_INTEREST_SAVE_FAILED;
       } finally {
-        setPending((prev) => withSlotInterest(prev, slotId, false));
+        setPending((prev) => withSlotInterest(prev, key, false));
       }
     },
     [router],
   );
 
   const value = useMemo(
-    () => ({ ids, pending, toggle, notify: setNotice }),
-    [ids, pending, toggle],
+    () => ({ keys, pending, toggle, notify: setNotice }),
+    [keys, pending, toggle],
   );
 
   return (
@@ -120,32 +127,34 @@ export function useSlotInterests(): SlotInterestsValue | null {
 }
 
 /**
- * 매물 카드의 하트(C-211). 눌러도 상세로 가지 않고 관심 매물만 켜고 끈다.
- * photo: 사진 위에 얹는 흰 동그라미(매물 카드). row: 배경 없는 아이콘 버튼(샵 묶음 안 짧은 줄).
+ * 카드의 하트(C-211). 눌러도 상세로 가지 않고 관심 매물만 켜고 끈다. 한 시술 매물과 시간대 매물 모두 쓴다.
+ * photo: 사진 위에 얹는 흰 동그라미(사진 카드). row: 배경 없는 아이콘 버튼(샵 묶음 안 짧은 줄).
  * 관심 매물을 다 읽기 전에는 그리지 않는다(비어 보였다가 채워지지 않게)
  */
 export function SlotInterestHeart({
-  slotId,
+  target,
   menuName,
   variant = 'photo',
 }: {
-  slotId: string;
+  target: InterestTarget;
+  /** 카드의 메뉴 이름(시간대는 "여성 커트 외 2개"처럼 카드에 보이는 이름) */
   menuName: string;
   variant?: 'photo' | 'row';
 }) {
   const interests = useSlotInterests();
-  if (!interests || interests.ids === null) return null;
-  const { ids, pending, toggle, notify } = interests;
-  const on = ids.has(slotId);
+  if (!interests || interests.keys === null) return null;
+  const { keys, pending, toggle, notify } = interests;
+  const key = interestKey(target);
+  const on = keys.has(key);
 
   return (
     <button
       type="button"
       aria-label={slotInterestHeartLabel(menuName)}
       aria-pressed={on}
-      disabled={pending.has(slotId)}
+      disabled={pending.has(key)}
       onClick={async () => {
-        const message = await toggle(slotId, !on);
+        const message = await toggle(target, !on);
         if (message) notify(message);
       }}
       className={cn(

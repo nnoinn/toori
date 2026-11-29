@@ -137,3 +137,44 @@ test('로그인하지 않고 매물 카드의 하트를 누르면 고객 로그�
   await expect(page).toHaveURL(/\/login\?/);
   expect(new URL(page.url()).searchParams.get('next')).toBe('/home/list?sort=discount');
 });
+
+/** 시드 샵의 지금 시작할 수 있는 시간대 하나(게시중, 1시간 넘게 남음, 신규 고객 전용 아님) */
+async function openSeedWindowId(): Promise<string | undefined> {
+  return withDb(async (sql) => {
+    const [row] = await sql<{ id: string }[]>`
+      select w.id from slot_windows w join shops s on s.id = w.shop_id
+      where s.status = 'approved' and w.status = 'published' and w.publish_at <= now()
+        and w.end_at > now() + interval '1 hour' and not w.new_customer_only
+      order by w.start_at limit 1`;
+    return row?.id;
+  });
+}
+
+test('시간대 상세의 [관심 매물]을 누르면 관심 화면에 시간대 카드가 나오고, 카드 하트를 풀면 빠진다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signInAs(context, CUSTOMER, baseURL!);
+  const windowId = await openSeedWindowId();
+  expect(windowId, '지금 시작할 수 있는 시드 시간대').toBeDefined();
+
+  await page.goto(`/windows/${windowId}`);
+  const button = page.getByRole('button', { name: '관심 매물', exact: true });
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(button).toBeEnabled();
+
+  await page.goto('/home/favorites');
+  const open = page.getByRole('list', { name: '지금 예약할 수 있는 관심 매물' });
+  const saved = open
+    .getByRole('listitem')
+    .filter({ has: page.locator(`a[href="/windows/${windowId}"]`) });
+  await expect(saved.getByText('시간대', { exact: true })).toBeVisible();
+  const heart = saved.locator('button[aria-label$=" 관심 매물"]');
+  await expect(heart).toHaveAttribute('aria-pressed', 'true');
+  await heart.click();
+  await expect(page.getByText('아직 관심 매물이 없어요')).toBeVisible();
+});

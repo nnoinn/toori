@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  interestKey,
+  interestKeysFrom,
   SLOT_INTEREST_SAVE_FAILED,
   slotInterestFailureStep,
   slotInterestHeartLabel,
@@ -19,6 +21,21 @@ describe('withSlotInterest', () => {
     // 이미 켠 것을 또 켜거나 없는 것을 꺼도 그대로
     expect([...withSlotInterest(before, 'a', true)]).toEqual(['a']);
     expect([...withSlotInterest(before, 'z', false)]).toEqual(['a']);
+  });
+});
+
+describe('interestKey', () => {
+  it('매물과 시간대는 같은 id라도 다른 열쇠다(목록 key와 같은 모양)', () => {
+    expect(interestKey({ kind: 'slot', id: 'a' })).toBe('slot:a');
+    expect(interestKey({ kind: 'window', id: 'a' })).toBe('window:a');
+  });
+
+  it('서버가 준 매물·시간대 id를 한 모음으로', () => {
+    expect([...interestKeysFrom({ slotIds: ['a', 'b'], windowIds: ['a'] })].sort()).toEqual([
+      'slot:a',
+      'slot:b',
+      'window:a',
+    ]);
   });
 });
 

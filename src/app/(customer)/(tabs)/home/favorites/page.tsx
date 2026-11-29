@@ -25,7 +25,7 @@ import {
   interestTabHref,
   parseInterestTab,
 } from './interest-tabs';
-import { INTEREST_SLOT_LIMIT, selectInterestedSlots } from './slot-interest-store';
+import { INTEREST_SLOT_LIMIT, selectInterestedItems } from './slot-interest-store';
 import { countFavoriteShops } from './store';
 
 export const metadata: Metadata = { title: '관심' };
@@ -98,7 +98,7 @@ const listLink = (
 /** [매물 보기]: 관심 매물. 지금 예약할 수 있는 매물 위, 마감된 매물은 흐리게 아래 칸 */
 async function InterestSlots({ customerId }: { customerId: string }) {
   const now = await getRequestNow();
-  const { open, closed } = await selectInterestedSlots(getDb(), { customerId, now });
+  const { open, closed } = await selectInterestedItems(getDb(), { customerId, now });
   const serverNow = now.toISOString();
 
   if (open.length === 0 && closed.length === 0) {

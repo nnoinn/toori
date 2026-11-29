@@ -1,5 +1,6 @@
 import type { SlotWindowDetail } from '@/server/slot-windows';
 
+import { InterestButton } from '../../home/favorites/interest-button';
 import { DetailTop, ShopInfoSection } from '../../slots/[slotId]/detail-parts';
 import { WindowPicker } from './window-picker';
 
@@ -9,6 +10,8 @@ type WindowDetailViewProps = {
   favorite: boolean;
   /** 관심 동네·찜한 샵 새 매물 알림에 동의했는지(찜 버튼의 동의 권유) */
   interestAlertAgreed: boolean;
+  /** 이 시간대에 관심 표시했는지(C-211). 고객으로 로그인하지 않았으면 false */
+  windowInterested: boolean;
 };
 
 /**
@@ -16,7 +19,12 @@ type WindowDetailViewProps = {
  * 배치는 매물 상세와 같다. 폰: 사진 → 고르기 → 샵 정보, 아래 고정 예약 바.
  * PC(md 이상): 가운데 최대 1024px 두 칸. 왼쪽 사진·샵 정보, 오른쪽 고르기·예약하기 상자(스크롤해도 따라온다)
  */
-export function WindowDetailView({ window, favorite, interestAlertAgreed }: WindowDetailViewProps) {
+export function WindowDetailView({
+  window,
+  favorite,
+  interestAlertAgreed,
+  windowInterested,
+}: WindowDetailViewProps) {
   return (
     <article className="flex flex-1 flex-col gap-3 pb-24 md:mx-auto md:grid md:w-full md:max-w-5xl md:grid-cols-[minmax(0,1fr)_380px] md:grid-rows-[auto_1fr] md:items-start md:gap-x-8 md:gap-y-6 md:px-6 md:py-6">
       <DetailTop
@@ -25,7 +33,16 @@ export function WindowDetailView({ window, favorite, interestAlertAgreed }: Wind
         photosKey={window.windowId}
       />
       {/* 다른 시간대로 옮기면 고른 서비스·시각을 처음부터(Next.js가 떠난 화면을 숨겨 두었다가 다시 보여줘도 섞이지 않게) */}
-      <WindowPicker key={window.windowId} window={window} />
+      <WindowPicker
+        key={window.windowId}
+        window={window}
+        action={
+          <InterestButton
+            target={{ kind: 'window', id: window.windowId }}
+            interested={windowInterested}
+          />
+        }
+      />
       <ShopInfoSection
         shop={window.shop}
         favorite={favorite}

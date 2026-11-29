@@ -19,13 +19,14 @@ import {
   ShopPhoneLink,
   ShopProfileLink,
 } from './detail-parts';
+import { InterestButton } from '../../home/favorites/interest-button';
 import { shopProfilePath } from '../../shops/[shopId]/shop-format';
 import { type DetailTab, DetailTabs } from './detail-tabs';
 import { FavoriteButton } from './favorite-button';
 import { ReserveButton } from './reserve-button';
 import { ShareButton } from './share-button';
 import { slotShareText, slotShareTitle } from './share-rules';
-import { SlotInterestButton } from './slot-interest-button';
+
 import type { SlotDetail } from './types';
 
 type SlotDetailViewProps = {
@@ -109,7 +110,10 @@ export function SlotDetailView({
               title={slotShareTitle(slot)}
               text={slotShareText(slot)}
             />
-            <SlotInterestButton slotId={slot.slotId} interested={slotInterested} />
+            <InterestButton
+              target={{ kind: 'slot', id: slot.slotId }}
+              interested={slotInterested}
+            />
           </div>
         </div>
         <SlotBadges kinds={slot.badges} />

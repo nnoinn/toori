@@ -35,7 +35,14 @@ type ReserveError = { message: string; heldSlotId?: string };
  * 다른 고객이 먼저 그 시각을 골랐으면(TIME_TAKEN) 화면을 다시 불러와 남은 시각을 보여준다.
  * PC 오른쪽 상자와 폰 아래 고정 예약 바가 같은 고른 값을 쓴다
  */
-export function WindowPicker({ window }: { window: SlotWindowDetail }) {
+export function WindowPicker({
+  window,
+  action,
+}: {
+  window: SlotWindowDetail;
+  /** 머리 오른쪽 위 버튼(관심 매물, C-211) */
+  action?: React.ReactNode;
+}) {
   const router = useRouter();
   const [pick, setPick] = useState<Pick>(() => ({
     menuId: firstOpenMenuId(window.menus),
@@ -124,8 +131,13 @@ export function WindowPicker({ window }: { window: SlotWindowDetail }) {
         className="mx-4 gap-4 px-4 text-base md:sticky md:top-22 md:col-start-2 md:row-span-2 md:row-start-1 md:mx-0 md:max-h-[calc(100dvh-6.5rem)] md:overflow-y-auto md:p-5"
       >
         <div className="flex flex-col gap-1.5">
-          <p className="text-sm text-muted-foreground">{window.shop.name}</p>
-          <h1 className="text-xl font-bold">{windowRangeText(window.startAt, window.endAt)}</h1>
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <p className="text-sm text-muted-foreground">{window.shop.name}</p>
+              <h1 className="text-xl font-bold">{windowRangeText(window.startAt, window.endAt)}</h1>
+            </div>
+            {action}
+          </div>
           <p className="text-sm text-muted-foreground">
             할인 시간대예요. 서비스와 시작 시각을 골라 예약해요.
           </p>

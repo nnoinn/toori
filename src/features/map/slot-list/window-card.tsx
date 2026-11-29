@@ -24,6 +24,8 @@ type WindowCardProps = {
   /** 서버가 정한 배지(임박). 신규 고객 전용은 고객 화면에 보여 주지 않는다(#459) */
   badges: SlotBadgeKind[];
   distanceText?: string;
+  /** 사진 오른쪽 위에 얹는 버튼(관심 매물 하트, C-211). 카드 링크 밖이라 눌러도 상세로 가지 않는다 */
+  action?: React.ReactNode;
 };
 
 /** "여성 커트", "여성 커트 외 3개" */
@@ -49,9 +51,10 @@ export function WindowCard({
   minSalePrice,
   badges,
   distanceText,
+  action,
 }: WindowCardProps) {
   return (
-    <div className="bg-card">
+    <div className="relative bg-card">
       <Link
         href={href}
         className="block transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -82,6 +85,7 @@ export function WindowCard({
           />
         </div>
       </Link>
+      {action ? <div className="absolute top-5 right-5">{action}</div> : null}
     </div>
   );
 }
