@@ -9,7 +9,8 @@ import { SHOP_CATEGORIES, type ShopCategory } from '@/server/policy';
 
 export const LIST_PATH = '/home/list';
 
-function listHref(search: URLSearchParams): string {
+/** 매물 목록 주소. 주소창 값이 없으면 /home/list */
+export function listHref(search: URLSearchParams): string {
   const query = search.toString();
   return query ? `${LIST_PATH}?${query}` : LIST_PATH;
 }
@@ -31,12 +32,13 @@ export type LobbyTileKey = 'list' | 'map' | 'favorites' | 'reservations' | ShopC
 /**
  * 바로가기 칸 6개(3칸 2줄, C-213 11/26). 윗줄은 화면 3개, 아랫줄은 업종 2개(그 업종만 고른 매물 목록)와 내 예약이다.
  * 예전 8칸에서 "N% 이상"·"곧 시작"을 빼고 내 예약만 오른쪽 아래로 옮겼다. 할인·임박은 아래 매물 칸의 [더 보기]로 간다.
- * 찜한 샵은 '관심'으로 이름을 바꿀 때(C-211) 같이 바꾼다
+ * 윗줄 세 번째는 '관심'이다(C-211, 예전 '찜한 샵')
  */
 export const LOBBY_TILES: readonly { key: LobbyTileKey; label: string; href: string }[] = [
   { key: 'list', label: '매물 목록', href: LIST_PATH },
   { key: 'map', label: '지도', href: '/home/map' },
-  { key: 'favorites', label: '찜한 샵', href: '/home/favorites' },
+  // C-211: '찜한 샵'을 '관심'으로(관심 샵·관심 매물을 모아 보는 곳)
+  { key: 'favorites', label: '관심', href: '/home/favorites' },
   ...SHOP_CATEGORIES.map((category) => ({
     key: category.key,
     label: category.label,
@@ -62,10 +64,10 @@ export function withoutShown(
   return items.filter((item) => !shownKeys.has(listItemKey(item))).slice(0, count);
 }
 
-/** 찜한 샵 상자 문구. 지금 예약할 수 있는 매물이 있는 찜한 샵 수와 매물 수(시간대는 1개로 센다) */
+/** 관심 샵 상자 문구(C-211). 지금 예약할 수 있는 매물이 있는 관심 샵 수와 매물 수(시간대는 1개로 센다) */
 export function favoriteSummaryText(shopCount: number, items: readonly ListItem[]): string {
-  if (shopCount === 0) return '아직 찜한 샵이 없어요';
+  if (shopCount === 0) return '아직 관심 샵이 없어요';
   const withItems = new Set(items.map((item) => item.shopId)).size;
-  if (withItems === 0) return `찜한 샵 ${shopCount}곳에 지금 올라온 매물이 없어요`;
-  return `찜한 샵 ${withItems}곳에 지금 매물 ${items.length}개`;
+  if (withItems === 0) return `관심 샵 ${shopCount}곳에 지금 올라온 매물이 없어요`;
+  return `관심 샵 ${withItems}곳에 지금 매물 ${items.length}개`;
 }
