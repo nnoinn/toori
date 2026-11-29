@@ -12,7 +12,7 @@
 // 답만 하는 글(확인했어요)에는 @를 넣지 않는다. @를 넣으면 상대에게 새 요청이 된다.
 //
 // 주간 사용량(11/29 nnoinn): 팀원 Claude가 GitHub에 글을 올릴 때 글 끝에 <!-- weekly-usage: left=남은% reset=초기화시각 -->을 붙인다.
-// 고정 Issue에서 팀원 이름 옆에 가장 최근 기록을 보여 준다(5시간 한도는 적지 않는다). 쓰는 법은 CLAUDE.md "GitHub에서 놓치지 않기"
+// 고정 Issue에서 팀원 이름 줄 아래에 가장 최근 기록을 보여 준다(5시간 한도는 적지 않는다). 쓰는 법은 CLAUDE.md "GitHub에서 놓치지 않기"
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
@@ -242,7 +242,7 @@ export function kstLabel(iso) {
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${WEEKDAYS[d.getUTCDay()]}) ${hm}`;
 }
 
-/** 이름 옆에 붙일 주간 사용량. 초기화 시각이 지났으면 예전 값 대신 새 기록을 기다린다고 쓴다 */
+/** 이름 줄 아래에 둘 주간 사용량. 초기화 시각이 지났으면 예전 값 대신 새 기록을 기다린다고 쓴다 */
 export function usageLabel(usage, now = new Date()) {
   if (!usage) return '주간 사용량 기록 없음';
   if (now.getTime() >= time(usage.resetAt)) {
@@ -250,10 +250,10 @@ export function usageLabel(usage, now = new Date()) {
     while (next <= now.getTime()) next += 7 * DAY;
     return `주간 사용량 초기화 지남, 새 기록 기다림(다음 초기화 ${kstLabel(new Date(next).toISOString())})`;
   }
-  return `주간 ${usage.left}% 남음(${kstLabel(usage.resetAt)} 초기화, ${kstLabel(usage.at)} 기록)`;
+  return `주간 사용량 ${usage.left}% 남음(${kstLabel(usage.resetAt)} 초기화, ${kstLabel(usage.at)} 기록)`;
 }
 
-/** 고정 Issue "팀 확인 대기 목록"의 본문. usage(latestUsage 결과)로 팀원 이름 옆에 주간 사용량을 보여 준다 */
+/** 고정 Issue "팀 확인 대기 목록"의 본문. usage(latestUsage 결과)로 팀원 이름 줄 아래에 주간 사용량을 보여 준다 */
 export function renderBoard(items, now = new Date(), usage = {}) {
   const stamp = new Date(now.getTime() + KST_OFFSET).toISOString().slice(0, 16).replace('T', ' ');
   const lines = [
@@ -264,20 +264,16 @@ export function renderBoard(items, now = new Date(), usage = {}) {
     '- 답만 하는 글(확인했어요)에는 @를 넣지 않아요. @를 넣으면 상대에게 새 요청이 돼요',
     '- 일부만 답했으면 글 끝에 `<!-- pending: 남은 것 -->`을 넣어요. 다 답할 때까지 남아요',
     '- 기준은 `scripts/inbox.mjs` 맨 위 설명에 있어요. 세션 시작 브리핑에는 "나에게 온 요청"으로 나와요',
-    '- 팀원 이름 옆 주간 사용량은 팀원 Claude가 GitHub에 글을 올릴 때 남긴 가장 최근 기록이에요(5시간 한도는 적지 않아요)',
+    '- 팀원 이름 아래 주간 사용량은 팀원 Claude가 GitHub에 글을 올릴 때 남긴 가장 최근 기록이에요(5시간 한도는 적지 않아요)',
     '',
     `마지막 갱신: ${stamp} (한국 시각)`,
   ];
   for (const { login, name } of TEAM) {
     const mine = items.filter((i) => i.login === login);
     // 사람마다 가로줄로 나눠서 자기 칸을 바로 찾게 한다(11/10 nnoinn). 가로줄 앞뒤 빈 줄이 없으면 위 글이 제목으로 바뀐다
-    // 팀원은 이름 바로 옆에 주간 사용량을 둔다(11/29 nnoinn). nnoinn은 자기 사용량을 직접 보므로 뺀다
-    const head = [
-      `${name} (${login})`,
-      login === DIRECTOR ? null : usageLabel(usage[login], now),
-      mine.length ? `대기 ${mine.length}건` : '대기 없음',
-    ];
-    lines.push('', '---', '', `### ${head.filter(Boolean).join(' · ')}`);
+    lines.push('', '---', '', `### ${name} (${login}) · ${mine.length ? `대기 ${mine.length}건` : '대기 없음'}`);
+    // 팀원은 이름 줄 바로 아래에 주간 사용량을 둔다(11/29 nnoinn). nnoinn은 자기 사용량을 직접 보므로 뺀다
+    if (login !== DIRECTOR) lines.push('', usageLabel(usage[login], now));
     if (!mine.length) continue;
     lines.push('', '| 기다린 시간 | 어디 | 무엇 | 내용 |', '| --- | --- | --- | --- |');
     for (const i of mine) {

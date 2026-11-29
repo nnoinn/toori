@@ -208,7 +208,7 @@ describe('collectWaiting과 목록 글', () => {
     const board = renderBoard(items, now);
     expect(board).toContain('마지막 갱신: 2026-11-09 09:00 (한국 시각)');
     expect(board).toContain('### 현동훈 (nnoinn) · 대기 2건');
-    expect(board).toContain('### 정찬형 (chosanai) · 주간 사용량 기록 없음 · 대기 없음');
+    expect(board).toContain('### 정찬형 (chosanai) · 대기 없음\n\n주간 사용량 기록 없음');
   });
 
   it('고정 Issue는 사람마다 가로줄로 칸을 나눈다', () => {
@@ -259,20 +259,41 @@ describe('주간 사용량 (11/29 nnoinn)', () => {
     expect(kstLabel('2026-11-29T05:10:00Z')).toBe('11/29(일) 14:10');
   });
 
-  it('이름 옆 문구: 남은 비율·초기화·기록 시각, 초기화가 지났으면 새 기록을 기다린다', () => {
+  it('이름 줄 아래 문구: 남은 비율·초기화·기록 시각, 초기화가 지났으면 새 기록을 기다린다', () => {
     const usage = { left: 62, resetAt: '2026-12-05T20:59:59.661Z', at: '2026-11-29T05:10:00Z' };
-    expect(usageLabel(usage, now)).toBe('주간 62% 남음(12/6(일) 06:00 초기화, 11/29(일) 14:10 기록)');
+    expect(usageLabel(usage, now)).toBe('주간 사용량 62% 남음(12/6(일) 06:00 초기화, 11/29(일) 14:10 기록)');
     expect(usageLabel({ ...usage, resetAt: '2026-11-28T20:59:59Z' }, now)).toBe(
       '주간 사용량 초기화 지남, 새 기록 기다림(다음 초기화 12/6(일) 06:00)',
     );
     expect(usageLabel(undefined, now)).toBe('주간 사용량 기록 없음');
   });
 
-  it('고정 Issue는 팀원 이름 바로 옆에 주간 사용량을 붙이고, nnoinn에게는 붙이지 않는다', () => {
+  it('고정 Issue는 팀원 이름 줄 바로 아래에 주간 사용량을 두고, nnoinn에게는 두지 않는다', () => {
     const usage = { chosanai: { left: 62, resetAt: '2026-12-05T20:59:59Z', at: '2026-11-29T05:10:00Z' } };
     const board = renderBoard([], now, usage);
-    expect(board).toContain('### 정찬형 (chosanai) · 주간 62% 남음(12/6(일) 06:00 초기화, 11/29(일) 14:10 기록) · 대기 없음');
-    expect(board).toContain('### 정민석 (alstjr62) · 주간 사용량 기록 없음 · 대기 없음');
-    expect(board).toContain('### 현동훈 (nnoinn) · 대기 없음');
+    expect(board).toContain(
+      '### 정찬형 (chosanai) · 대기 없음\n\n주간 사용량 62% 남음(12/6(일) 06:00 초기화, 11/29(일) 14:10 기록)\n',
+    );
+    expect(board).toContain('### 정민석 (alstjr62) · 대기 없음\n\n주간 사용량 기록 없음\n');
+    // nnoinn 이름 줄 다음은 바로 다음 사람의 가로줄이다
+    expect(board).toContain('### 현동훈 (nnoinn) · 대기 없음\n\n---\n');
+  });
+
+  it('대기가 있으면 주간 사용량 줄 다음에 표가 온다', () => {
+    const usage = { alstjr62: { left: 30, resetAt: '2026-12-05T20:59:59Z', at: '2026-11-29T05:10:00Z' } };
+    const item = {
+      login: 'alstjr62',
+      number: 7,
+      url: 'https://github.com/nnoinn/toori/issues/7',
+      title: '로드맵',
+      reason: 'call',
+      since: '2026-11-28T00:00:00Z',
+      from: ['nnoinn'],
+      excerpt: '확인해 주세요',
+    };
+    const board = renderBoard([item], now, usage);
+    expect(board).toContain(
+      '### 정민석 (alstjr62) · 대기 1건\n\n주간 사용량 30% 남음(12/6(일) 06:00 초기화, 11/29(일) 14:10 기록)\n\n| 기다린 시간 |',
+    );
   });
 });
