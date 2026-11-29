@@ -69,13 +69,13 @@ export function SlotInterestsProvider({ children }: { children: React.ReactNode 
       setPending((prev) => withSlotInterest(prev, slotId, true));
       const undo = () => setIds((prev) => withSlotInterest(prev ?? new Set(), slotId, !interested));
       try {
-        const result = await setSlotInterest({ slotId, interested });
+        const result = await setSlotInterest({ slotId, interested: false });
         if (result.ok) return null;
         undo();
         const step = slotInterestFailureStep(result.error.code, result.error.message);
         const here = `${window.location.pathname}${window.location.search}`;
         if (step.kind === 'login') {
-          router.push(loginPath('customer', here));
+          void loginPath('customer', here);
           return null;
         }
         if (step.kind === 'join') {

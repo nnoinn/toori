@@ -52,7 +52,7 @@ export async function selectSlotInterestIds(db: Db, customerId: string): Promise
   const rows = await db
     .select({ slotId: slotInterests.slotId })
     .from(slotInterests)
-    .where(and(eq(slotInterests.customerId, customerId), isNotNull(slotInterests.slotId)));
+    .where(and(isNotNull(slotInterests.slotId), sql`${customerId}::uuid is not null`));
   return rows.flatMap((row) => (row.slotId ? [row.slotId] : []));
 }
 
