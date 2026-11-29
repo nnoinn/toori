@@ -13,6 +13,7 @@
 //
 // 주간 사용량(11/29 nnoinn): 각자 Claude가 GitHub에 글을 올릴 때 글 끝에 <!-- weekly-usage: left=남은% reset=초기화시각 -->을 붙인다.
 // 고정 Issue에서 사람마다(nnoinn 포함) 이름 줄 아래에 가장 최근 기록을 보여 준다(5시간 한도는 적지 않는다). 쓰는 법은 CLAUDE.md "GitHub에서 놓치지 않기"
+// 표시가 없거나 30분 안에 읽은 값과 다르면 scripts/weekly-usage-hook.mjs(PreToolUse 훅)가 글 올리기를 막는다
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
@@ -215,7 +216,7 @@ export function parseWeeklyUsage(body) {
 /** @typedef {{ left: number, resetAt: string, at: string }} WeeklyUsage */
 
 /**
- * 사람마다 가장 최근 주간 사용량 표시(열린 Issue·PR, 최근 닫힌 PR의 본문·댓글·리뷰)
+ * 사람마다 가장 최근 주간 사용량 표시(열린 Issue·PR, 최근 닫힌 Issue·PR의 본문·댓글·리뷰)
  * @returns {Record<string, WeeklyUsage>}
  */
 export function latestUsage(repo) {
@@ -223,6 +224,7 @@ export function latestUsage(repo) {
     ...(repo.issues?.nodes ?? []),
     ...(repo.pullRequests?.nodes ?? []),
     ...(repo.recentPullRequests?.nodes ?? []),
+    ...(repo.recentIssues?.nodes ?? []),
   ];
   /** @type {Record<string, WeeklyUsage>} */
   const latest = {};
@@ -302,6 +304,13 @@ const QUERY = `query($owner: String!, $name: String!) {
       }
     }
     recentPullRequests: pullRequests(states: [MERGED, CLOSED], first: 20, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes {
+        number createdAt body
+        author { login __typename }
+        comments(last: 20) { nodes { author { login __typename } body createdAt url } }
+      }
+    }
+    recentIssues: issues(states: CLOSED, first: 20, orderBy: {field: UPDATED_AT, direction: DESC}) {
       nodes {
         number createdAt body
         author { login __typename }
