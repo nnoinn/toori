@@ -12,6 +12,7 @@ import { Price } from '@/components/ui/price';
 import { SlotBadges } from '@/components/ui/slot-badge';
 import { formatWon } from '@/lib/format';
 import { formatKst } from '@/lib/time';
+import { SlotInterestHeart } from '@/app/(customer)/(tabs)/home/favorites/slot-interests';
 
 import { formatDistance } from './distance';
 import { groupPreview, groupSummaryText, type ShopGroup } from './shop-groups';
@@ -139,10 +140,14 @@ export function ShopGroupBlock({
   );
 }
 
-/** 묶음 안 매물 한 줄: 왼쪽 시술·시각, 오른쪽 가격. 누르면 매물(시간대) 상세. 매물 상세의 "이 샵의 다른 매물"도 쓴다 */
+/**
+ * 묶음 안 매물 한 줄: 왼쪽 시술·시각, 오른쪽 가격. 누르면 매물(시간대) 상세. 매물 상세의 "이 샵의 다른 매물"·샵 프로필도 쓴다.
+ * 한 시술 매물 줄은 가격 오른쪽에 관심 매물 하트(C-211)를 둔다. 하트는 줄 링크 밖이라 눌러도 상세로 가지 않는다
+ */
 export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: string }) {
-  const rowClass =
-    '-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
+  const rowBase =
+    'flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
+  const rowClass = `-mx-2 ${rowBase}`;
 
   if (item.kind === 'window') {
     return (
@@ -170,27 +175,33 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
   const onHold = item.badges.includes('onHold');
   const imminent = item.badges.includes('imminent');
   return (
-    <Link href={`/slots/${item.slotId}`} className={cn(rowClass, onHold && 'opacity-60')}>
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate text-sm">{item.menuName}</span>
-        <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-          <span>{formatKst(new Date(item.startAt))}</span>
-          <span aria-hidden>·</span>
-          <Countdown
-            targetAt={item.startAt}
-            serverNow={serverNow}
-            className={imminent ? 'font-semibold text-warning-foreground' : undefined}
-          />
+    <div className="-mx-2 flex items-center gap-1">
+      <Link
+        href={`/slots/${item.slotId}`}
+        className={cn(rowBase, 'min-w-0 flex-1', onHold && 'opacity-60')}
+      >
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate text-sm">{item.menuName}</span>
+          <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+            <span>{formatKst(new Date(item.startAt))}</span>
+            <span aria-hidden>·</span>
+            <Countdown
+              targetAt={item.startAt}
+              serverNow={serverNow}
+              className={imminent ? 'font-semibold text-warning-foreground' : undefined}
+            />
+          </span>
+          <SlotBadges kinds={item.badges} />
         </span>
-        <SlotBadges kinds={item.badges} />
-      </span>
-      <Price
-        listPrice={item.listPrice}
-        salePrice={item.salePrice}
-        discountRate={item.discountRate}
-        size="sm"
-        className="shrink-0 justify-end text-right"
-      />
-    </Link>
+        <Price
+          listPrice={item.listPrice}
+          salePrice={item.salePrice}
+          discountRate={item.discountRate}
+          size="sm"
+          className="shrink-0 justify-end text-right"
+        />
+      </Link>
+      <SlotInterestHeart slotId={item.slotId} menuName={item.menuName} variant="row" />
+    </div>
   );
 }

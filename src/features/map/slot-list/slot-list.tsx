@@ -7,6 +7,7 @@ import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { SlotCard } from '@/components/ui/slot-card';
 import { ErrorState, LoadingList } from '@/components/ui/state';
+import { SlotInterestHeart } from '@/app/(customer)/(tabs)/home/favorites/slot-interests';
 
 import { formatDistance } from './distance';
 import { ShopGroupList } from './shop-group';
@@ -164,7 +165,8 @@ export function SlotList({
 
 /**
  * 목록 한 줄(매물이면 SlotCard, 시간대면 WindowCard). 왼쪽 글 + 오른쪽 사진. 줄 사이 선은 감싸는 쪽(ul)이 긋는다.
- * 매물 목록·찜한 샵 매물·고객 홈(로비)의 매물 칸이 같이 쓴다
+ * 매물 목록·관심 화면·고객 홈(로비)·샵 프로필의 매물 칸이 같이 쓴다.
+ * 매물 카드는 사진 위에 관심 매물 하트를 얹는다(C-211). 시간대 카드의 관심은 다음에 더한다
  */
 export function ListItemRow({ item, serverNow }: { item: ListItem; serverNow: string }) {
   return item.kind === 'slot' ? (
@@ -182,6 +184,7 @@ export function ListItemRow({ item, serverNow }: { item: ListItem; serverNow: st
       discountRate={item.discountRate}
       badges={item.badges}
       distanceText={formatDistance(item.distanceMeters)}
+      action={<SlotInterestHeart slotId={item.slotId} menuName={item.menuName} />}
     />
   ) : (
     <WindowCard

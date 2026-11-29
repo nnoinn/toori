@@ -6,7 +6,7 @@
 
 import 'server-only';
 
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { shopImages, shops, slotInterests, slots } from '@/db/schema';
@@ -42,6 +42,18 @@ export async function isSlotInterested(
     .where(and(eq(slotInterests.customerId, customerId), eq(slotInterests.slotId, slotId)))
     .limit(1);
   return row !== undefined;
+}
+
+/**
+ * 내가 관심 표시한 매물 id 전부(매물 카드의 하트, C-211). 카드마다 묻지 않고 화면에 들어올 때 한 번 읽는다.
+ * 지금 볼 수 있는지는 거르지 않는다(카드는 이미 볼 수 있는 매물만 그린다)
+ */
+export async function selectSlotInterestIds(db: Db, customerId: string): Promise<string[]> {
+  const rows = await db
+    .select({ slotId: slotInterests.slotId })
+    .from(slotInterests)
+    .where(and(eq(slotInterests.customerId, customerId), isNotNull(slotInterests.slotId)));
+  return rows.flatMap((row) => (row.slotId ? [row.slotId] : []));
 }
 
 /** 관심 표시. 이미 했으면 그대로 둔다. 관심 표시할 수 없는 매물이면 저장하지 않고 false */

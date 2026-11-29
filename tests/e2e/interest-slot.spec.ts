@@ -1,9 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 import { reservableSeedSlotIds, signInAs, withDb } from './support/seed';
 
 // 관심 매물(C-211). 매물 상세의 [관심 매물]을 누르면 관심 화면 [매물 보기](기본 탭)에 그 매물이 나오고, 다시 누르면 빠진다.
-// 테스트가 남긴 관심 매물은 앞뒤로 지운다
+// 매물 카드의 하트도 같은 값이다. 테스트가 남긴 관심 매물은 앞뒤로 지운다
 const CUSTOMER = 'customer-c';
 
 async function clearSlotInterests() {
@@ -54,4 +54,86 @@ test('매물 상세의 [관심 매물]을 누르면 관심 화면 [매물 보기
 
   await page.goto('/home/favorites');
   await expect(page.getByText('아직 관심 매물이 없어요')).toBeVisible();
+});
+
+/** 홈에서 동네를 고른다(이미 골랐으면 그대로). 시드 샵은 안산시 단원구에 있다 */
+async function pickArea(page: Page) {
+  await page.goto('/home');
+  const pick = page.getByRole('button', { name: '동네 고르기' });
+  await expect(pick.or(page.getByText('지금 예약할 수 있는').first())).toBeVisible();
+  if (await pick.isVisible()) {
+    await pick.click();
+    await page
+      .getByRole('region', { name: '지금 영업하는 동네' })
+      .getByRole('button', { name: '안산시 단원구' })
+      .click();
+  }
+}
+
+test('매물 카드의 하트를 누르면 관심 화면에 나오고 상세 [관심 매물]도 눌려 있다. 관심 화면에서 하트를 풀면 빠진다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signInAs(context, CUSTOMER, baseURL!);
+  await pickArea(page);
+
+  // 할인율순 목록은 매물마다 사진 카드다. 사진 위 하트는 카드 링크 밖이라 눌러도 상세로 가지 않는다
+  await page.goto('/home/list?sort=discount');
+  const list = page.getByRole('region', { name: '매물 목록' });
+  const card = list
+    .getByRole('listitem')
+    .filter({ has: page.locator('button[aria-label$=" 관심 매물"]') })
+    .first();
+  const href = await card.locator('a[href^="/slots/"]').getAttribute('href');
+  expect(href, '하트가 있는 매물 카드').toBeTruthy();
+  const heart = card.locator('button[aria-label$=" 관심 매물"]');
+  await expect(heart).toHaveAttribute('aria-pressed', 'false');
+  await heart.click();
+  await expect(heart).toHaveAttribute('aria-pressed', 'true');
+  await expect(heart).toBeEnabled();
+  await expect(page).toHaveURL(/\/home\/list\?sort=discount$/);
+
+  // 관심 화면 [매물 보기]에 나오고, 그 카드의 하트도 눌려 있다
+  await page.goto('/home/favorites');
+  const open = page.getByRole('list', { name: '지금 예약할 수 있는 관심 매물' });
+  const saved = open.getByRole('listitem').filter({ has: page.locator(`a[href="${href}"]`) });
+  await expect(saved.locator('button[aria-label$=" 관심 매물"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  // 상세의 [관심 매물]도 같은 값이다
+  await saved.locator(`a[href="${href}"]`).click();
+  await expect(page).toHaveURL(new RegExp(`${href}$`));
+  await expect(page.getByRole('button', { name: '관심 매물', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  // 관심 화면에서 카드 하트를 풀면 빠진다
+  await page.goto('/home/favorites');
+  const savedHeart = open
+    .getByRole('listitem')
+    .filter({ has: page.locator(`a[href="${href}"]`) })
+    .locator('button[aria-label$=" 관심 매물"]');
+  await savedHeart.click();
+  await expect(page.getByText('아직 관심 매물이 없어요')).toBeVisible();
+});
+
+test('로그인하지 않고 매물 카드의 하트를 누르면 고객 로그인으로 가고, 저장하지 않는다', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: '로그인 없이 둘러보기' }).click();
+  await pickArea(page);
+  await page.goto('/home/list?sort=discount');
+  const heart = page
+    .getByRole('region', { name: '매물 목록' })
+    .locator('button[aria-label$=" 관심 매물"]')
+    .first();
+  await expect(heart).toHaveAttribute('aria-pressed', 'false');
+  await heart.click();
+  await expect(page).toHaveURL(/\/login\?/);
+  expect(new URL(page.url()).searchParams.get('next')).toBe('/home/list?sort=discount');
 });

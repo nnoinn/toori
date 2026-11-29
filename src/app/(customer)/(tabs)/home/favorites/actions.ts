@@ -10,7 +10,7 @@ import { getDb } from '@/db';
 import { fail, ok, type Result } from '@/lib/result';
 import { requireCustomer } from '@/server/auth';
 
-import { addSlotInterest, removeSlotInterest } from './slot-interest-store';
+import { addSlotInterest, removeSlotInterest, selectSlotInterestIds } from './slot-interest-store';
 import { addFavorite, removeFavorite } from './store';
 
 const favoriteInputSchema = z.object({ shopId: z.uuid(), favorite: z.boolean() });
@@ -36,6 +36,25 @@ export async function setFavorite(input: unknown): Promise<Result<{ favorite: bo
   // 상세의 하트와 관심 샵 화면이 새 값으로 다시 그려지게 한다
   refresh();
   return ok({ favorite });
+}
+
+/**
+ * 내가 관심 표시한 매물 id(매물 카드의 하트, C-211). 메뉴가 있는 고객 화면에 들어올 때 한 번 부른다.
+ * 로그인하지 않았거나 원장님 모드거나 고객 계정이 없으면 빈 목록이다(하트는 비어 보이고, 누르면 로그인으로 간다).
+ * 본인 고객 계정의 관심만 읽는다(X-102). 입력은 받지 않는다
+ */
+export async function loadSlotInterestIds(): Promise<Result<{ slotIds: string[] }>> {
+  const auth = await requireCustomer();
+  if (!auth.ok) return ok({ slotIds: [] });
+  try {
+    return ok({ slotIds: await selectSlotInterestIds(getDb(), auth.data.customerId) });
+  } catch (error) {
+    console.error(
+      '[loadSlotInterestIds] 조회 실패:',
+      error instanceof Error ? error.name : 'unknown',
+    );
+    return fail('LOAD_FAILED', '관심 매물을 불러오지 못했어요');
+  }
 }
 
 const slotInterestInputSchema = z.object({ slotId: z.uuid(), interested: z.boolean() });

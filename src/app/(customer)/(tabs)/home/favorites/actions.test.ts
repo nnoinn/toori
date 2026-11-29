@@ -4,8 +4,8 @@ import { refresh } from 'next/cache';
 import { fail, ok } from '@/lib/result';
 import { requireCustomer } from '@/server/auth';
 
-import { setFavorite, setSlotInterest } from './actions';
-import { addSlotInterest, removeSlotInterest } from './slot-interest-store';
+import { loadSlotInterestIds, setFavorite, setSlotInterest } from './actions';
+import { addSlotInterest, removeSlotInterest, selectSlotInterestIds } from './slot-interest-store';
 import { addFavorite, removeFavorite } from './store';
 
 // 로그인 확인·DB 저장·화면 새로 그리기는 흉내 낸다. 여기서는 "본인 고객 계정의 찜만 바꾸고, 입력·실패를 어떻게 돌려주는지"를 본다.
@@ -14,7 +14,11 @@ vi.mock('next/cache', () => ({ refresh: vi.fn() }));
 vi.mock('@/db', () => ({ getDb: vi.fn(() => 'db') }));
 vi.mock('@/server/auth', () => ({ requireCustomer: vi.fn() }));
 vi.mock('./store', () => ({ addFavorite: vi.fn(), removeFavorite: vi.fn() }));
-vi.mock('./slot-interest-store', () => ({ addSlotInterest: vi.fn(), removeSlotInterest: vi.fn() }));
+vi.mock('./slot-interest-store', () => ({
+  addSlotInterest: vi.fn(),
+  removeSlotInterest: vi.fn(),
+  selectSlotInterestIds: vi.fn(),
+}));
 
 const SHOP_ID = '6f2c1d8e-3b4a-4c5d-9e7f-0a1b2c3d4e5f';
 const authMock = vi.mocked(requireCustomer);
@@ -23,6 +27,7 @@ const removeMock = vi.mocked(removeFavorite);
 const SLOT_ID = '7a3d2e9f-4c5b-4d6e-8f9a-1b2c3d4e5f60';
 const addInterestMock = vi.mocked(addSlotInterest);
 const removeInterestMock = vi.mocked(removeSlotInterest);
+const interestIdsMock = vi.mocked(selectSlotInterestIds);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -125,6 +130,31 @@ describe('setSlotInterest (관심 매물, C-211)', () => {
     expect(!failed.ok && failed.error.code).toBe('SAVE_FAILED');
     expect(log).toHaveBeenCalledWith('[setSlotInterest] 저장 실패:', 'TypeError');
     expect(refresh).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+});
+
+describe('loadSlotInterestIds (매물 카드 하트, C-211)', () => {
+  it('내 고객 계정의 관심 매물 id를 돌려준다', async () => {
+    interestIdsMock.mockResolvedValueOnce([SLOT_ID]);
+    expect(await loadSlotInterestIds()).toEqual(ok({ slotIds: [SLOT_ID] }));
+    expect(interestIdsMock).toHaveBeenCalledWith('db', 'customer-1');
+  });
+
+  it('고객으로 로그인하지 않았으면 읽지 않고 빈 목록(하트는 비어 보이고 누르면 로그인으로)', async () => {
+    for (const code of ['UNAUTHENTICATED', 'WRONG_MODE', 'NO_CUSTOMER_ACCOUNT']) {
+      authMock.mockResolvedValueOnce(fail(code, '로그인해 주세요'));
+      expect(await loadSlotInterestIds()).toEqual(ok({ slotIds: [] }));
+    }
+    expect(interestIdsMock).not.toHaveBeenCalled();
+  });
+
+  it('읽기가 실패하면 LOAD_FAILED, 로그에는 오류 이름만 남긴다', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    interestIdsMock.mockRejectedValueOnce(new TypeError('boom'));
+    const result = await loadSlotInterestIds();
+    expect(!result.ok && result.error.code).toBe('LOAD_FAILED');
+    expect(log).toHaveBeenCalledWith('[loadSlotInterestIds] 조회 실패:', 'TypeError');
     log.mockRestore();
   });
 });

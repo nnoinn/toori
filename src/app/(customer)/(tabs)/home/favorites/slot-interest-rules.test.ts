@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  SLOT_INTEREST_SAVE_FAILED,
+  slotInterestFailureStep,
+  slotInterestHeartLabel,
+  withSlotInterest,
+} from './slot-interest-rules';
+
+// 관심 매물 하트(C-211)의 화면 규칙: 켜고 끄기, 실패 뒤 할 일, 카드 하트 이름
+
+describe('withSlotInterest', () => {
+  it('켜면 더하고 끄면 빼며, 원래 모음은 그대로 둔다', () => {
+    const before = new Set(['a']);
+    const on = withSlotInterest(before, 'b', true);
+    expect([...on].sort()).toEqual(['a', 'b']);
+    expect([...withSlotInterest(on, 'a', false)]).toEqual(['b']);
+    expect([...before]).toEqual(['a']);
+    // 이미 켠 것을 또 켜거나 없는 것을 꺼도 그대로
+    expect([...withSlotInterest(before, 'a', true)]).toEqual(['a']);
+    expect([...withSlotInterest(before, 'z', false)]).toEqual(['a']);
+  });
+});
+
+describe('slotInterestFailureStep', () => {
+  it('로그인 안 함·원장님 모드는 고객 로그인, 고객 계정이 없으면 약관 동의로 보낸다', () => {
+    expect(slotInterestFailureStep('UNAUTHENTICATED', '')).toEqual({ kind: 'login' });
+    expect(slotInterestFailureStep('WRONG_MODE', '')).toEqual({ kind: 'login' });
+    expect(slotInterestFailureStep('NO_CUSTOMER_ACCOUNT', '')).toEqual({ kind: 'join' });
+  });
+
+  it('그 밖에는 서버가 준 말을 띄우고, 말이 없으면 다시 시도 안내', () => {
+    expect(
+      slotInterestFailureStep('SLOT_NOT_FOUND', '지금은 관심 매물로 둘 수 없는 매물이에요'),
+    ).toEqual({ kind: 'message', message: '지금은 관심 매물로 둘 수 없는 매물이에요' });
+    expect(slotInterestFailureStep('SAVE_FAILED', '')).toEqual({
+      kind: 'message',
+      message: SLOT_INTEREST_SAVE_FAILED,
+    });
+  });
+});
+
+describe('slotInterestHeartLabel', () => {
+  it('카드마다 메뉴 이름을 붙여 어느 매물의 하트인지 알 수 있다(상세의 [관심 매물]과 이름이 겹치지 않는다)', () => {
+    expect(slotInterestHeartLabel('여성 커트')).toBe('여성 커트 관심 매물');
+    expect(slotInterestHeartLabel('여성 커트')).not.toBe('관심 매물');
+  });
+});

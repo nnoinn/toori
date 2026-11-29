@@ -32,6 +32,11 @@ export type SlotCardProps = {
    * list: 왼쪽 글 + 오른쪽 사진 하나, 테두리 없이 구분선으로 나누는 목록 줄. 지도 앱 장소 목록처럼(11/18 정찬형, 11/15 회의)
    */
   layout?: 'row' | 'list';
+  /**
+   * 사진 위 모서리에 얹는 버튼(예: 관심 매물 하트, C-211). 카드 링크 밖에 두어서 눌러도 상세로 가지 않는다.
+   * list는 오른쪽 사진의 오른쪽 위, row는 왼쪽 사진의 왼쪽 위. 선택값이고 없으면 지금과 같다
+   */
+  action?: React.ReactNode;
   className?: string;
 };
 
@@ -50,6 +55,7 @@ export function SlotCard({
   badges = [],
   distanceText,
   layout = 'row',
+  action,
   className,
 }: SlotCardProps) {
   const onHold = badges.includes('onHold');
@@ -97,7 +103,7 @@ export function SlotCard({
       </div>
     );
     return (
-      <div className={cn('bg-card', className)}>
+      <div className={cn('relative bg-card', className)}>
         {href ? (
           <Link
             href={href}
@@ -108,6 +114,7 @@ export function SlotCard({
         ) : (
           body
         )}
+        {action ? <div className="absolute top-5 right-5">{action}</div> : null}
       </div>
     );
   }
@@ -137,7 +144,7 @@ export function SlotCard({
   );
 
   return (
-    <div className={cn('rounded-xl bg-card ring-1 ring-foreground/10', className)}>
+    <div className={cn('relative rounded-xl bg-card ring-1 ring-foreground/10', className)}>
       {href ? (
         <Link href={href} className="block rounded-xl focus-visible:ring-2 focus-visible:ring-ring">
           {body}
@@ -145,6 +152,7 @@ export function SlotCard({
       ) : (
         body
       )}
+      {action ? <div className="absolute top-4 left-4">{action}</div> : null}
     </div>
   );
 }

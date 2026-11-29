@@ -24,6 +24,7 @@ import {
   isSlotInterested,
   removeSlotInterest,
   selectInterestedSlots,
+  selectSlotInterestIds,
 } from './slot-interest-store';
 
 afterAll(closeTestDb);
@@ -63,6 +64,40 @@ describeDb('관심 매물 (C-211)', () => {
       expect(await isSlotInterested(tx, me.customerId, slot.id)).toBe(true);
       await removeSlotInterest(tx, me.customerId, slot.id);
       expect(await isSlotInterested(tx, me.customerId, slot.id)).toBe(false);
+    });
+  });
+
+  it('카드 하트용 id 모음: 내 한 시술 매물 관심만(다른 고객 것·시간대 관심은 빼고)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const me = await createTestCustomer(tx);
+      const other = await createTestCustomer(tx);
+      const first = await insertSlot(tx, shop, '10:00', '11:00');
+      const second = await insertSlot(tx, shop, '12:00', '13:00');
+      const theirs = await insertSlot(tx, shop, '14:00', '15:00');
+      const [window] = await tx
+        .insert(slotWindows)
+        .values({
+          shopId: shop.shopId,
+          startAt: new Date('2026-11-01T16:00:00+09:00'),
+          endAt: new Date('2026-11-01T18:00:00+09:00'),
+          publishAt: new Date('2026-10-30T14:00:00+09:00'),
+          status: 'published',
+          createdBy: shop.createdBy,
+        })
+        .returning();
+
+      expect(await selectSlotInterestIds(tx, me.customerId)).toEqual([]);
+      await addSlotInterest(tx, me.customerId, first.id);
+      await addSlotInterest(tx, me.customerId, second.id);
+      await addSlotInterest(tx, other.customerId, theirs.id);
+      // 시간대 관심(다음 PR에서 화면을 더한다)은 매물 카드 하트 모음에 섞지 않는다
+      await tx.insert(slotInterests).values({ customerId: me.customerId, windowId: window.id });
+
+      expect((await selectSlotInterestIds(tx, me.customerId)).sort()).toEqual(
+        [first.id, second.id].sort(),
+      );
+      expect(await selectSlotInterestIds(tx, other.customerId)).toEqual([theirs.id]);
     });
   });
 
