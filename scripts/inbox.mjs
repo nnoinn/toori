@@ -10,6 +10,9 @@
 // 3. 내 마지막 글에 <!-- pending: 남은 것 --> 가 있다(일부만 답하고 이어서 답하기로 함)
 // 4. nnoinn: 팀원 PR(초안 제외)을 아직 리뷰하지 않았거나, 마지막 리뷰·글 뒤에 새 커밋이 올라왔다
 // 답만 하는 글(확인했어요)에는 @를 넣지 않는다. @를 넣으면 상대에게 새 요청이 된다.
+//
+// 주간 사용량(11/29 nnoinn): 팀원 Claude가 GitHub에 글을 올릴 때 글 끝에 <!-- weekly-usage: left=남은% reset=초기화시각 -->을 붙인다.
+// 고정 Issue에서 팀원 이름 줄 아래에 가장 최근 기록을 보여 준다(5시간 한도는 적지 않는다). 쓰는 법은 CLAUDE.md "GitHub에서 놓치지 않기"
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
@@ -29,6 +32,8 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const KST_OFFSET = 9 * HOUR;
 const PENDING = /<!--\s*pending:?\s*([\s\S]*?)\s*-->/i;
+const WEEKLY_USAGE = /<!--\s*weekly-usage:\s*left=(\d{1,3})\s+reset=(\S+?)\s*-->/i;
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
 export const nameOf = (login) => TEAM.find((m) => m.login === login)?.name ?? login;
 const time = (iso) => (iso ? Date.parse(iso) : -Infinity);
@@ -196,8 +201,60 @@ export function renderFor(login, items, now = new Date()) {
 
 const cell = (text) => text.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 
-/** 고정 Issue "팀 확인 대기 목록"의 본문 */
-export function renderBoard(items, now = new Date()) {
+/** 글의 주간 사용량 표시. 코드(``)로 적은 예시는 보지 않는다. 없거나 모양이 틀리면 null */
+export function parseWeeklyUsage(body) {
+  const text = (body ?? '').replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
+  const match = text.match(WEEKLY_USAGE);
+  if (!match) return null;
+  const left = Number(match[1]);
+  const reset = Date.parse(match[2]);
+  if (left > 100 || Number.isNaN(reset)) return null;
+  return { left, resetAt: new Date(reset).toISOString() };
+}
+
+/** @typedef {{ left: number, resetAt: string, at: string }} WeeklyUsage */
+
+/**
+ * 사람마다 가장 최근 주간 사용량 표시(열린 Issue·PR, 최근 닫힌 PR의 본문·댓글·리뷰)
+ * @returns {Record<string, WeeklyUsage>}
+ */
+export function latestUsage(repo) {
+  const nodes = [
+    ...(repo.issues?.nodes ?? []),
+    ...(repo.pullRequests?.nodes ?? []),
+    ...(repo.recentPullRequests?.nodes ?? []),
+  ];
+  /** @type {Record<string, WeeklyUsage>} */
+  const latest = {};
+  for (const node of nodes) {
+    for (const p of postsOf(node)) {
+      const usage = parseWeeklyUsage(p.body);
+      if (usage && (!latest[p.login] || time(p.at) > time(latest[p.login].at))) latest[p.login] = { ...usage, at: p.at };
+    }
+  }
+  return latest;
+}
+
+/** 한국 시각 "12/6(토) 06:00". 초는 반올림한다(초기화 시각이 05:59:59처럼 오기 때문) */
+export function kstLabel(iso) {
+  const d = new Date(time(iso) + KST_OFFSET + 30 * 1000);
+  const hm = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${WEEKDAYS[d.getUTCDay()]}) ${hm}`;
+}
+
+/** 이름 줄 아래에 둘 주간 사용량. 초기화 시각이 지났으면 예전 값 대신 새 기록을 기다린다고 쓴다 */
+export function usageLabel(usage, now = new Date()) {
+  if (!usage) return '주간 사용량 기록 없음';
+  if (now.getTime() >= time(usage.resetAt)) {
+    let next = time(usage.resetAt);
+    while (next <= now.getTime()) next += 7 * DAY;
+    return `주간 사용량 초기화 지남, 새 기록 기다림(다음 초기화 ${kstLabel(new Date(next).toISOString())})`;
+  }
+  return `주간 사용량 ${usage.left}% 남음(${kstLabel(usage.resetAt)} 초기화, ${kstLabel(usage.at)} 기록)`;
+}
+
+/** 고정 Issue "팀 확인 대기 목록"의 본문. usage(latestUsage 결과)로 팀원 이름 줄 아래에 주간 사용량을 보여 준다 */
+export function renderBoard(items, now = new Date(), usage = {}) {
   const stamp = new Date(now.getTime() + KST_OFFSET).toISOString().slice(0, 16).replace('T', ' ');
   const lines = [
     '<!-- .github/workflows/inbox.yml이 scripts/inbox.mjs로 고친다. 손으로 고치지 않는다 -->',
@@ -207,13 +264,16 @@ export function renderBoard(items, now = new Date()) {
     '- 답만 하는 글(확인했어요)에는 @를 넣지 않아요. @를 넣으면 상대에게 새 요청이 돼요',
     '- 일부만 답했으면 글 끝에 `<!-- pending: 남은 것 -->`을 넣어요. 다 답할 때까지 남아요',
     '- 기준은 `scripts/inbox.mjs` 맨 위 설명에 있어요. 세션 시작 브리핑에는 "나에게 온 요청"으로 나와요',
+    '- 팀원 이름 아래 주간 사용량은 팀원 Claude가 GitHub에 글을 올릴 때 남긴 가장 최근 기록이에요(5시간 한도는 적지 않아요)',
     '',
     `마지막 갱신: ${stamp} (한국 시각)`,
   ];
   for (const { login, name } of TEAM) {
     const mine = items.filter((i) => i.login === login);
     // 사람마다 가로줄로 나눠서 자기 칸을 바로 찾게 한다(11/10 nnoinn). 가로줄 앞뒤 빈 줄이 없으면 위 글이 제목으로 바뀐다
-    lines.push('', '---', '', `### ${name} (${login}) · ${mine.length ? `${mine.length}건` : '없음'}`);
+    lines.push('', '---', '', `### ${name} (${login}) · ${mine.length ? `대기 ${mine.length}건` : '대기 없음'}`);
+    // 팀원은 이름 줄 바로 아래에 주간 사용량을 둔다(11/29 nnoinn). nnoinn은 자기 사용량을 직접 보므로 뺀다
+    if (login !== DIRECTOR) lines.push('', usageLabel(usage[login], now));
     if (!mine.length) continue;
     lines.push('', '| 기다린 시간 | 어디 | 무엇 | 내용 |', '| --- | --- | --- | --- |');
     for (const i of mine) {
@@ -239,6 +299,13 @@ const QUERY = `query($owner: String!, $name: String!) {
         commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { state } } } }
         comments(last: 50) { nodes { author { login __typename } body createdAt url } }
         reviews(last: 30) { nodes { author { login __typename } body state submittedAt url commit { oid } } }
+      }
+    }
+    recentPullRequests: pullRequests(states: [MERGED, CLOSED], first: 20, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes {
+        number createdAt body
+        author { login __typename }
+        comments(last: 20) { nodes { author { login __typename } body createdAt url } }
       }
     }
   }
@@ -280,13 +347,14 @@ function updateIssue(body) {
 function main() {
   const args = process.argv.slice(2);
   const now = new Date();
-  const items = collectWaiting(fetchRepo());
+  const repo = fetchRepo();
+  const items = collectWaiting(repo);
   if (args.includes('--update-issue')) {
-    console.log(updateIssue(renderBoard(items, now)));
+    console.log(updateIssue(renderBoard(items, now, latestUsage(repo))));
     return;
   }
   if (args.includes('--all')) {
-    process.stdout.write(renderBoard(items, now));
+    process.stdout.write(renderBoard(items, now, latestUsage(repo)));
     return;
   }
   const me = gh(['api', 'user', '--jq', '.login']).trim();
