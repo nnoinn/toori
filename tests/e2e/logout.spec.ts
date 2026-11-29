@@ -41,7 +41,7 @@ test('원장님 로그아웃: 첫 화면이 열리고, 뒤로 가기로 원장�
   baseURL,
   isMobile,
 }) => {
-  test.skip(isMobile, '원장님 화면의 폰 배치는 출시 뒤(사이클 9단계)라 PC에서만 본다');
+  test.skip(isMobile, '원장님 화면의 폰 배치는 사이클 5단계에서 만들어서, 그 전까지 PC에서만 본다');
   await signInAs(context, 'owner-a', baseURL!);
   await page.goto('/owner');
   await page.goto('/owner/account');
