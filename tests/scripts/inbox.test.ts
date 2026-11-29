@@ -268,15 +268,21 @@ describe('주간 사용량 (11/29 nnoinn)', () => {
     expect(usageLabel(undefined, now)).toBe('주간 사용량 기록 없음');
   });
 
-  it('고정 Issue는 팀원 이름 줄 바로 아래에 주간 사용량을 두고, nnoinn에게는 두지 않는다', () => {
-    const usage = { chosanai: { left: 62, resetAt: '2026-12-05T20:59:59Z', at: '2026-11-29T05:10:00Z' } };
+  it('고정 Issue는 사람마다(nnoinn 포함) 이름 줄 바로 아래에 주간 사용량을 둔다', () => {
+    const usage = {
+      chosanai: { left: 62, resetAt: '2026-12-05T20:59:59Z', at: '2026-11-29T05:10:00Z' },
+      nnoinn: { left: 88, resetAt: '2026-12-05T20:59:59Z', at: '2026-11-29T06:10:00Z' },
+    };
     const board = renderBoard([], now, usage);
     expect(board).toContain(
       '### 정찬형 (chosanai) · 대기 없음\n\n주간 사용량 62% 남음(12/6(일) 06:00 초기화, 11/29(일) 14:10 기록)\n',
     );
     expect(board).toContain('### 정민석 (alstjr62) · 대기 없음\n\n주간 사용량 기록 없음\n');
-    // nnoinn 이름 줄 다음은 바로 다음 사람의 가로줄이다
-    expect(board).toContain('### 현동훈 (nnoinn) · 대기 없음\n\n---\n');
+    expect(board).toContain(
+      '### 현동훈 (nnoinn) · 대기 없음\n\n주간 사용량 88% 남음(12/6(일) 06:00 초기화, 11/29(일) 15:10 기록)\n',
+    );
+    // 4명 모두 이름 줄 다음에 사용량 줄이 있다
+    expect(board.match(/ · (대기 \d+건|대기 없음)\n\n주간 사용량 /g)).toHaveLength(4);
   });
 
   it('대기가 있으면 주간 사용량 줄 다음에 표가 온다', () => {
