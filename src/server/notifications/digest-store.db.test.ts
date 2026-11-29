@@ -120,7 +120,7 @@ describeDb('새 매물 알림 고르기 (실제 DB)', () => {
     });
   });
 
-  it('관심 동네·찜한 샵의 새로 게시된 매물만, 같은 매물은 한 번, 고객 목록과 같은 조건으로 고른다', async () => {
+  it('관심 동네·관심 샵의 새로 게시된 매물만, 같은 매물은 한 번, 고객 목록과 같은 조건으로 고른다', async () => {
     await withRollback(async (tx) => {
       const db = tx as unknown as Reader;
       const { customerId } = await readyCustomer(tx);

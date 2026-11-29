@@ -100,7 +100,7 @@ async function Detail({ params }: { params: Params }) {
                 ],
                 ['가입', formatKst(detail.createdAt)],
                 ['탈퇴', detail.withdrawnAt ? formatKst(detail.withdrawnAt) : '-'],
-                ['관심 동네·찜한 샵 새 매물 알림', labelConsent(detail.consents.interest_alert)],
+                ['관심 동네·관심 샵 새 매물 알림', labelConsent(detail.consents.interest_alert)],
                 ['이벤트·혜택 소식', labelConsent(detail.consents.marketing)],
                 [
                   '이용 기록',

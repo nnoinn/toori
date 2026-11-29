@@ -63,7 +63,7 @@ export function formatKstDate(date: Date): string {
 
 /** 선택 동의 이름(동의 문구 1·6·7장, #267). 가입·내 정보·처리 결과가 같이 쓴다 */
 export const OPTIONAL_CONSENT_NAMES: Record<OptionalTerms, string> = {
-  interest_alert: '관심 동네·찜한 샵 새 매물 알림',
+  interest_alert: '관심 동네·관심 샵 새 매물 알림',
   marketing: '이벤트·혜택 소식',
 };
 

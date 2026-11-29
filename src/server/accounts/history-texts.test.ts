@@ -156,7 +156,7 @@ describe('계정 이력 문구', () => {
         audience: 'admin',
         accountType: 'customer',
       }),
-    ).toMatchObject({ title: '알림 동의 철회', detail: '관심 동네·찜한 샵 새 매물 알림' });
+    ).toMatchObject({ title: '알림 동의 철회', detail: '관심 동네·관심 샵 새 매물 알림' });
   });
 
   it('합의 후 취소: 원장님은 "요청", 고객은 "요청 받음", 결과는 손님 답', () => {

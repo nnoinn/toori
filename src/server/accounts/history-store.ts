@@ -704,7 +704,7 @@ export async function readCustomerHistory(
   ]);
 }
 
-/** 고객 계정의 선택 동의(광고성 정보, 관심 동네·찜한 샵 새 매물 알림) */
+/** 고객 계정의 선택 동의(광고성 정보, 관심 동네·관심 샵 새 매물 알림) */
 function consentOf(userId: string) {
   return and(
     eq(termsAgreements.userId, userId),

@@ -45,9 +45,9 @@ export const AGREEMENT_ITEMS: readonly AgreementItem[] = [
     required: false,
     hasDocument: true,
     description: [
-      `관심 동네나 찜한 샵에 새 매물이 올라오면 하루 한 번(${formatHourLabel(INTEREST_DIGEST_HOUR)}) 웹 푸시로 알려 드려요.`,
+      `관심 동네나 관심 샵에 새 매물이 올라오면 하루 한 번(${formatHourLabel(INTEREST_DIGEST_HOUR)}) 웹 푸시로 알려 드려요.`,
       // 광고성 정보 동의는 무엇을 보내는지 알려야 한다(동의 문구 1-2, #88 리뷰)
-      '받는 정보: 관심 동네와 찜한 샵의 새 할인 매물 소식(광고성 정보)',
+      '받는 정보: 관심 동네와 관심 샵의 새 할인 매물 소식(광고성 정보)',
       QUIET_HOURS_LINE,
       `${OPTIONAL_CONSENT_NAMES.marketing} 동의와 따로 켜고 끌 수 있어요.`,
       TURN_OFF_LINE,

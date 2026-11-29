@@ -87,7 +87,7 @@ describe('광고성 정보 수신 처리 결과 (동의 문구 6-1)', () => {
       `${SITE_NAME} · 2026년 10월 29일에 이벤트·혜택 소식 수신 동의 처리가 끝났어요.`,
     );
     expect(consentResultMessage('interest_alert', true, at)).toBe(
-      `${SITE_NAME} · 2026년 10월 29일에 관심 동네·찜한 샵 새 매물 알림 수신 동의 처리가 끝났어요.`,
+      `${SITE_NAME} · 2026년 10월 29일에 관심 동네·관심 샵 새 매물 알림 수신 동의 처리가 끝났어요.`,
     );
     expect(consentResultMessage('marketing', false, at)).toContain('거부 처리가 끝났어요.');
   });
