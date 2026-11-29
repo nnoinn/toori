@@ -178,7 +178,12 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
     <div className="-mx-2 flex items-center gap-1">
       <Link
         href={`/slots/${item.slotId}`}
-        className={cn(rowBase, 'min-w-0 flex-1', onHold && 'opacity-60')}
+        className={cn(
+          rowBase,
+          // 폰은 하트 자리 때문에 가격을 시술·시각 아래 줄로 내린다(시각 글자가 쪼개지지 않게)
+          'min-w-0 flex-1 max-md:flex-col max-md:items-start max-md:gap-1',
+          onHold && 'opacity-60',
+        )}
       >
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="truncate text-sm">{item.menuName}</span>
@@ -198,7 +203,7 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
           salePrice={item.salePrice}
           discountRate={item.discountRate}
           size="sm"
-          className="shrink-0 justify-end text-right"
+          className="shrink-0 justify-end text-right max-md:justify-start max-md:text-left"
         />
       </Link>
       <SlotInterestHeart slotId={item.slotId} menuName={item.menuName} variant="row" />
