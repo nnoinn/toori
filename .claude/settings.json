@@ -12,6 +12,18 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/weekly-usage-hook.mjs",
+            "timeout": 15
+          }
+        ]
+      }
     ]
   }
 }

@@ -254,6 +254,17 @@ describe('주간 사용량 (11/29 nnoinn)', () => {
     expect(usage['poiuyst282-ui']).toBeUndefined();
   });
 
+  it('닫힌 Issue에 남긴 표시도 읽는다(마지막 글을 남기고 닫는 Issue)', () => {
+    const repo = {
+      issues: { nodes: [] },
+      pullRequests: { nodes: [] },
+      recentIssues: {
+        nodes: [issue('poiuyst282-ui', '연결', [comment('poiuyst282-ui', `끝났어요 ${mark(55, '2026-12-05T20:59:59Z')}`, '2026-11-29T05:00:00Z')])],
+      },
+    };
+    expect(latestUsage(repo)['poiuyst282-ui']).toMatchObject({ left: 55, at: '2026-11-29T05:00:00Z' });
+  });
+
   it('한국 시각으로 요일과 함께 보여 주고, 59초는 다음 분으로 올린다', () => {
     expect(kstLabel('2026-12-05T20:59:59.661Z')).toBe('12/6(일) 06:00');
     expect(kstLabel('2026-11-29T05:10:00Z')).toBe('11/29(일) 14:10');
