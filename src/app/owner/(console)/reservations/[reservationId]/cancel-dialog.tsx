@@ -344,7 +344,7 @@ function OwnerFaultStep({
           type="button"
           variant="destructive"
           size="lg"
-          disabled={pending || blocked}
+          disabled={!confirmed || pending || blocked}
           onClick={submit}
         >
           {pending ? '취소하는 중…' : OWNER_FAULT_SUBMIT}
