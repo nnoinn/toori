@@ -31,7 +31,13 @@ import {
   saveShopLinks,
   setShopImageMenu,
 } from './(console)/settings/images/actions';
-import { reorderMenus, saveMenu, setMenuHidden } from './(console)/settings/menu/actions';
+import {
+  readMenuPhoto,
+  reorderMenus,
+  saveMenu,
+  saveMenus,
+  setMenuHidden,
+} from './(console)/settings/menu/actions';
 import { savePayoutAccount } from './(console)/settings/payout/actions';
 import { getCategoryChangeImpact, saveShopProfile } from './(console)/settings/shop/actions';
 import { checkSlotEdit, closeSlot, relistSlot, updateSlot } from './(console)/slots/actions';
@@ -94,6 +100,12 @@ const MENU_INPUT = {
   listPrice: '30,000',
   durationMinutes: 60,
   description: '',
+};
+/** 메뉴판 사진 한 장(S-109). 막히지 않았다면 읽기 함수에 넘어갈 값이다 */
+const MENU_PHOTO = () => {
+  const form = new FormData();
+  form.set('photo', new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' }));
+  return form;
 };
 const SLOT_INPUT = (menuId: string) => ({
   menuId,
@@ -171,7 +183,7 @@ async function snapshotOf(tx: TestTx, shop: ShopData) {
 }
 
 /**
- * 샵 id를 받는 원장님 서버 함수 19개(docs/security-review.md 3장). target 샵의 id와 그 샵의 메뉴·매물·사진 id로 부른다.
+ * 샵 id를 받는 원장님 서버 함수 21개(docs/security-review.md 3장). target 샵의 id와 그 샵의 메뉴·매물·사진 id로 부른다.
  * 값은 막지 않았다면 실제로 그 샵을 바꿀 값이다
  */
 function shopCalls(target: ShopData) {
@@ -194,6 +206,8 @@ function shopCalls(target: ShopData) {
     saveMenu: () => saveMenu(shopId, null, MENU_INPUT),
     setMenuHidden: () => setMenuHidden(shopId, menuId, true),
     reorderMenus: () => reorderMenus(shopId, [menuId]),
+    readMenuPhoto: () => readMenuPhoto(shopId, MENU_PHOTO()),
+    saveMenus: () => saveMenus(shopId, [MENU_INPUT]),
     savePayoutAccount: () =>
       savePayoutAccount(shopId, {
         bankCode: '088',
@@ -235,7 +249,7 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
   });
   afterAll(closeTestDb);
 
-  it('다른 샵 id로 샵 id를 받는 서버 함수 19개를 부르면 모두 FORBIDDEN이고 그 샵은 하나도 바뀌지 않는다', async () => {
+  it('다른 샵 id로 샵 id를 받는 서버 함수 21개를 부르면 모두 FORBIDDEN이고 그 샵은 하나도 바뀌지 않는다', async () => {
     await withRollback(async (tx) => {
       flow.db = tx;
       flow.now = NOW;

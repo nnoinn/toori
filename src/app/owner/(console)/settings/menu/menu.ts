@@ -19,6 +19,15 @@ export const MENU_DURATION = { step: MENU_DURATION_STEP_MINUTES, max: 8 * 60 } a
 
 export const MENU_LIMITS = { name: 40, description: 500 } as const;
 
+/** [메뉴 추가] 창과 사진으로 읽은 초안(S-109)이 처음에 채우는 소요 시간(분) */
+export const MENU_DEFAULT_DURATION_MINUTES = 60;
+
+/** 정가 입력칸: 숫자만 남기고 천 단위 쉼표를 붙인다. 예: "33500" → "33,500". [메뉴 추가] 창과 사진 초안 표가 같이 쓴다 */
+export function formatPriceInput(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 7);
+  return digits ? Number(digits).toLocaleString('ko-KR') : '';
+}
+
 /** 소요 시간 선택지(분). 예: 30분 간격이면 30, 60, …, 480 */
 export const MENU_DURATION_OPTIONS: readonly number[] = Array.from(
   { length: MENU_DURATION.max / MENU_DURATION.step },
