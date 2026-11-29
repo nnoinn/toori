@@ -1,6 +1,14 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { unstable_rethrow, useRouter } from 'next/navigation';
 import { Heart } from 'lucide-react';
 import { cn } from 'cn';
@@ -18,18 +26,57 @@ import {
 /** 실패 안내를 띄워 두는 시간 */
 const NOTICE_MS = 4000;
 
-type SlotInterestsValue = {
+type InterestState = {
   /** 내가 관심 표시한 매물 id. 아직 읽는 중이면 null */
   ids: ReadonlySet<string> | null;
   /** 저장 중인 매물 id(그동안 하트를 잠근다) */
   pending: ReadonlySet<string>;
+};
+
+/** 서버 화면과 처음 그리는 화면의 값(아직 읽는 중). 같은 값을 계속 돌려줘야 해서 하나만 만든다 */
+const INITIAL_STATE: InterestState = { ids: null, pending: new Set() };
+const initialSnapshot = () => INITIAL_STATE;
+const subscribeNothing = () => () => {};
+
+/**
+ * 관심 매물 값을 들고 있는 작은 저장소. 값이 바뀌면 구독한 하트만 다시 그린다.
+ * React context 값을 바꾸면 아직 다 그리지 못한 화면(스트리밍 중인 Suspense)까지 처음부터 다시 그려서
+ * 느린 컴퓨터에서 화면이 두 번 그려지거나 버튼이 잠깐 안 눌렸다(#667 E2E). 그래서 context에는 바뀌지 않는 저장소만 둔다
+ */
+function createInterestStore() {
+  let state = INITIAL_STATE;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => state,
+    update(next: (prev: InterestState) => InterestState) {
+      state = next(state);
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+type InterestStore = ReturnType<typeof createInterestStore>;
+
+type SlotInterestsContextValue = {
+  store: InterestStore;
+  toggle: (slotId: string, interested: boolean) => Promise<string | null>;
+  notify: (message: string) => void;
+};
+
+type SlotInterestsValue = InterestState & {
   /** 켜거나 끈다. 바로 하트를 바꾸고 저장한다. 실패하면 되돌리고 안내할 말을 돌려준다(로그인으로 보낼 때는 null) */
   toggle: (slotId: string, interested: boolean) => Promise<string | null>;
   /** 화면 위쪽에 잠깐 안내를 띄운다(카드 하트처럼 옆에 글을 둘 자리가 없을 때) */
   notify: (message: string) => void;
 };
 
-const SlotInterestsContext = createContext<SlotInterestsValue | null>(null);
+const SlotInterestsContext = createContext<SlotInterestsContextValue | null>(null);
 
 /**
  * 관심 매물(C-211) 상태. 메뉴가 있는 고객 화면 틀((tabs)/layout.tsx)에 한 번 둔다.
@@ -38,24 +85,22 @@ const SlotInterestsContext = createContext<SlotInterestsValue | null>(null);
  */
 export function SlotInterestsProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const [ids, setIds] = useState<ReadonlySet<string> | null>(null);
-  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+  const [store] = useState(createInterestStore);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
+    const loaded = (ids: string[]) => {
+      if (alive) store.update((prev) => ({ ...prev, ids: new Set(ids) }));
+    };
     loadSlotInterestIds()
-      .then((result) => {
-        if (alive) setIds(new Set(result.ok ? result.data.slotIds : []));
-      })
-      .catch(() => {
-        // 읽지 못해도 하트는 쓸 수 있게 빈 모음으로 둔다(누르면 저장하면서 다시 확인한다)
-        if (alive) setIds(new Set());
-      });
+      .then((result) => loaded(result.ok ? result.data.slotIds : []))
+      // 읽지 못해도 하트는 쓸 수 있게 빈 모음으로 둔다(누르면 저장하면서 다시 확인한다)
+      .catch(() => loaded([]));
     return () => {
       alive = false;
     };
-  }, []);
+  }, [store]);
 
   useEffect(() => {
     if (!notice) return;
@@ -65,13 +110,19 @@ export function SlotInterestsProvider({ children }: { children: React.ReactNode 
 
   const toggle = useCallback(
     async (slotId: string, interested: boolean): Promise<string | null> => {
-      setIds((prev) => withSlotInterest(prev ?? new Set(), slotId, interested));
-      setPending((prev) => withSlotInterest(prev, slotId, true));
-      const undo = () => setIds((prev) => withSlotInterest(prev ?? new Set(), slotId, !interested));
+      const setShown = (on: boolean) =>
+        store.update((prev) => ({
+          ...prev,
+          ids: withSlotInterest(prev.ids ?? new Set(), slotId, on),
+        }));
+      const setPending = (on: boolean) =>
+        store.update((prev) => ({ ...prev, pending: withSlotInterest(prev.pending, slotId, on) }));
+      setShown(interested);
+      setPending(true);
       try {
         const result = await setSlotInterest({ slotId, interested });
         if (result.ok) return null;
-        undo();
+        setShown(!interested);
         const step = slotInterestFailureStep(result.error.code, result.error.message);
         const here = `${window.location.pathname}${window.location.search}`;
         if (step.kind === 'login') {
@@ -85,19 +136,17 @@ export function SlotInterestsProvider({ children }: { children: React.ReactNode 
         return step.message;
       } catch (caught) {
         unstable_rethrow(caught);
-        undo();
+        setShown(!interested);
         return SLOT_INTEREST_SAVE_FAILED;
       } finally {
-        setPending((prev) => withSlotInterest(prev, slotId, false));
+        setPending(false);
       }
     },
-    [router],
+    [router, store],
   );
 
-  const value = useMemo(
-    () => ({ ids, pending, toggle, notify: setNotice }),
-    [ids, pending, toggle],
-  );
+  // 값이 바뀌어도 이 객체는 그대로다(하트는 저장소를 구독해서 다시 그린다)
+  const value = useMemo(() => ({ store, toggle, notify: setNotice }), [store, toggle]);
 
   return (
     <SlotInterestsContext.Provider value={value}>
@@ -114,9 +163,19 @@ export function SlotInterestsProvider({ children }: { children: React.ReactNode 
   );
 }
 
-/** 관심 매물 상태. 메뉴가 있는 고객 화면 밖이면 null */
+/**
+ * 관심 매물 상태. 메뉴가 있는 고객 화면 밖이면 null.
+ * 서버 화면과 처음 그리는 화면은 '아직 읽는 중'(ids null)이라 서로 같고, 그 뒤 읽어 온 값으로 다시 그린다
+ */
 export function useSlotInterests(): SlotInterestsValue | null {
-  return useContext(SlotInterestsContext);
+  const context = useContext(SlotInterestsContext);
+  const state = useSyncExternalStore(
+    context ? context.store.subscribe : subscribeNothing,
+    context ? context.store.get : initialSnapshot,
+    initialSnapshot,
+  );
+  if (!context) return null;
+  return { ...state, toggle: context.toggle, notify: context.notify };
 }
 
 /**
