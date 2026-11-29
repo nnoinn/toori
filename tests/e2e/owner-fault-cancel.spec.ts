@@ -2,7 +2,13 @@ import { expect, type Page, test } from '@playwright/test';
 import type postgres from 'postgres';
 
 import { fakePortOnePayment, useFakePaymentWindow } from './support/portone';
-import { reservableSeedSlotIds, releaseHoldsOf, signInAs, withDb } from './support/seed';
+import {
+  refundableSeedSlotIds,
+  reservableSeedSlotIds,
+  releaseHoldsOf,
+  signInAs,
+  withDb,
+} from './support/seed';
 
 // 원장님 예약 상세 → [예약 취소] → 원장님 사정으로 취소(#23 원장님 E2E 4번 흐름, S-409·X-207, #419).
 // 원장님 사정 취소는 결제한 돈을 바로 돌려줘서(포트원 취소) 시드 예약은 쓰지 않는다. 시드 예약의 결제는 가짜 포트원이 모르는 결제다.
@@ -167,17 +173,23 @@ function ownerShopId(sql: postgres.Sql) {
 }
 
 /**
- * 손님이 지금 예약할 수 있는 원장님 A 샵 시드 매물 중 시작이 가장 늦은 것.
- * 결제 테스트(payment.spec.ts)는 시작이 가장 이른 것부터 쓰므로 겹치지 않게 뒤에서 고른다
+ * 손님이 지금 예약할 수 있는 원장님 A 샵 시드 매물 중 70% 환불 구간(24시간 넘게 남음)이 아닌 것에서 시작이 가장 늦은 것.
+ * 결제 테스트(payment.spec.ts)는 PC·폰에서 한 번씩 돌 때마다 24시간 넘게 남은 시드 매물(refundableSeedSlotIds)을 하나씩 써서,
+ * 그 매물을 가져가면 마지막 결제 테스트가 쓸 매물이 모자란다(첫 검사에서 폰 결제 테스트가 그렇게 실패했다).
+ * 원장님 사정 취소는 남은 시간과 상관없이 전액 환불이라 24시간 아래 매물로도 같은 것을 본다
  */
 async function ownerSlotToBook(): Promise<{ id: string; salePrice: number }> {
-  const reservable = await reservableSeedSlotIds();
-  expect(reservable.length, '예약할 수 있는 시드 매물').toBeGreaterThan(0);
+  const [reservable, refundable] = await Promise.all([
+    reservableSeedSlotIds(),
+    refundableSeedSlotIds(),
+  ]);
+  const candidates = reservable.filter((id) => !refundable.includes(id));
+  expect(candidates.length, '예약할 수 있고 24시간 아래로 남은 시드 매물').toBeGreaterThan(0);
   const rows = await withDb(
     (sql) => sql<{ id: string; salePrice: number }[]>`
       select s.id, s.sale_price as "salePrice"
       from slots s
-      where s.id in ${sql(reservable)} and s.shop_id = (${ownerShopId(sql)})
+      where s.id in ${sql(candidates)} and s.shop_id = (${ownerShopId(sql)})
       order by s.start_at desc
       limit 1`,
   );
