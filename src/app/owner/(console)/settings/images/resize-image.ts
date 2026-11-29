@@ -23,8 +23,14 @@ export function isAllowedImageType(type: string): boolean {
   return (UPLOAD_ALLOWED_TYPES as readonly string[]).includes(type);
 }
 
-/** 사진을 줄여 JPG로 돌려준다. 열 수 없는 파일이면 null */
-export async function resizeImage(file: File): Promise<Blob | null> {
+/**
+ * 사진을 줄여 JPG로 돌려준다. 열 수 없는 파일이면 null.
+ * longSide는 긴 변 기준(기본은 샵 사진 기준). 메뉴판 사진(S-109)은 너무 크면 더 줄여 다시 만든다
+ */
+export async function resizeImage(
+  file: File,
+  longSide: number = SHOP_IMAGE_LIMITS.longSide,
+): Promise<Blob | null> {
   let bitmap: ImageBitmap;
   try {
     // 휴대폰 사진의 회전 정보(EXIF)를 반영해서 연다
@@ -32,7 +38,7 @@ export async function resizeImage(file: File): Promise<Blob | null> {
   } catch {
     return null;
   }
-  const size = fitLongSide(bitmap.width, bitmap.height);
+  const size = fitLongSide(bitmap.width, bitmap.height, longSide);
   const canvas = document.createElement('canvas');
   canvas.width = size.width;
   canvas.height = size.height;

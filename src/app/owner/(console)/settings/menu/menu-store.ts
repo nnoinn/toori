@@ -77,6 +77,28 @@ export async function insertMenu(
   return row.id;
 }
 
+/**
+ * 메뉴 여러 개를 준 순서대로 보이는 목록 맨 뒤에 더한다(S-109 사진으로 등록).
+ * 한 문장으로 넣어서 일부만 들어가는 일이 없다. 넣은 메뉴 id를 같은 순서로 돌려준다
+ */
+export async function insertMenus(
+  db: Pick<Db, 'select' | 'insert'>,
+  shopId: string,
+  values: readonly MenuValues[],
+): Promise<string[]> {
+  if (values.length === 0) return [];
+  const [last] = await db
+    .select({ sortOrder: max(menus.sortOrder) })
+    .from(menus)
+    .where(eq(menus.shopId, shopId));
+  const first = (last?.sortOrder ?? -1) + 1;
+  const rows = await db
+    .insert(menus)
+    .values(values.map((value, index) => ({ shopId, ...value, sortOrder: first + index })))
+    .returning({ id: menus.id, sortOrder: menus.sortOrder });
+  return rows.toSorted((a, b) => a.sortOrder - b.sortOrder).map((row) => row.id);
+}
+
 /** 메뉴를 고친다. 그 샵의 메뉴가 아니면 false */
 export async function updateMenu(
   db: Pick<Db, 'update'>,
