@@ -15,7 +15,7 @@ CREATE TABLE "reports" (
 	CONSTRAINT "reports_reason_check" CHECK ("reports"."reason" in ('fake_info', 'price_inflation', 'offensive', 'undisclosed_extra_charge', 'other')),
 	CONSTRAINT "reports_status_check" CHECK ("reports"."status" in ('open', 'actioned', 'dismissed')),
 	CONSTRAINT "reports_target_check" CHECK ("reports"."slot_id" is null or "reports"."window_id" is null),
-	CONSTRAINT "reports_memo_check" CHECK ("reports"."reason" <> 'other' or "reports"."memo" is not null),
+	CONSTRAINT "reports_memo_check" CHECK ("reports"."reason" <> 'other' or ("reports"."memo" is not null and btrim("reports"."memo") <> '')),
 	CONSTRAINT "reports_handled_check" CHECK (("reports"."status" = 'open') = ("reports"."handled_at" is null) and ("reports"."handled_at" is null) = ("reports"."handled_by" is null))
 );
 --> statement-breakpoint
@@ -24,7 +24,7 @@ CREATE TABLE "reservation_ratings" (
 	"reservation_id" uuid PRIMARY KEY NOT NULL,
 	"score" integer NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "reservation_ratings_score_check" CHECK ("reservation_ratings"."score" between 0 and 5)
+	CONSTRAINT "reservation_ratings_score_check" CHECK ("reservation_ratings"."score" between 1 and 5)
 );
 --> statement-breakpoint
 ALTER TABLE "reservation_ratings" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -38,7 +38,7 @@ CREATE TABLE "notices" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "notices_audience_check" CHECK ("notices"."audience" in ('all', 'customer', 'owner')),
-	CONSTRAINT "notices_text_check" CHECK (btrim("notices"."title") <> '')
+	CONSTRAINT "notices_text_check" CHECK (btrim("notices"."title") <> '' and btrim("notices"."body") <> '')
 );
 --> statement-breakpoint
 ALTER TABLE "notices" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -52,6 +52,7 @@ ALTER TABLE "reservation_ratings" ADD CONSTRAINT "reservation_ratings_reservatio
 ALTER TABLE "notices" ADD CONSTRAINT "notices_created_by_profiles_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."profiles"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "reports_customer_slot_unique" ON "reports" USING btree ("customer_id","slot_id") WHERE "reports"."slot_id" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "reports_customer_window_unique" ON "reports" USING btree ("customer_id","window_id") WHERE "reports"."window_id" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX "reports_customer_shop_unique" ON "reports" USING btree ("customer_id","shop_id") WHERE "reports"."slot_id" is null and "reports"."window_id" is null;--> statement-breakpoint
 CREATE INDEX "reports_status_created_at_idx" ON "reports" USING btree ("status","created_at");--> statement-breakpoint
 CREATE INDEX "reports_shop_id_idx" ON "reports" USING btree ("shop_id");--> statement-breakpoint
 CREATE INDEX "notices_banner_ends_at_idx" ON "notices" USING btree ("banner_ends_at");--> statement-breakpoint
