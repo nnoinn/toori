@@ -120,6 +120,8 @@ async function clearSeedData(sql, userIds) {
   // 결제·예약·정산·알림(W1b): 시드 매물·고객·샵을 가리키는 행부터 지운다
   await sql`delete from refunds where order_id in (${seedOrders()}) or reservation_id in (${seedReservations()})`;
   await sql`delete from disputes where reservation_id in (${seedReservations()})`;
+  // 별점(C-508, #616)은 시드 예약을 가리킨다
+  await sql`delete from reservation_ratings where reservation_id in (${seedReservations()})`;
   // 11/22: 그 뒤에 생긴 표도 시드 예약·샵을 가리킬 수 있다(팀원이 시드 샵으로 시험한 합의 후 취소 요청·정산 보류·계좌 변경 기록)
   await sql`delete from agreed_cancel_requests where reservation_id in (${seedReservations()})`;
   await sql`delete from settlement_holds where reservation_id in (${seedReservations()}) or shop_id in (${seedShops()})`;
@@ -135,6 +137,8 @@ async function clearSeedData(sql, userIds) {
   await sql`delete from reservations where id in (${seedReservations()})`;
   await sql`delete from orders where id in (${seedOrders()})`;
   await sql`delete from favorites where customer_id in (${seedCustomers()}) or shop_id in (${seedShops()})`;
+  // 신고(C-311, #616): 시드 고객이 한 신고와 시드 샵·매물·시간대를 가리키는 신고를 매물·시간대·샵보다 먼저 지운다
+  await sql`delete from reports where customer_id in (${seedCustomers()}) or shop_id in (${seedShops()}) or slot_id in (select id from slots where shop_id in (${seedShops()}) or created_by in ${sql(userIds)})`;
   // 관심 매물(C-211, #616): 시드 고객의 관심과, 시드 샵 매물·시간대를 가리키는 관심을 매물·시간대보다 먼저 지운다
   await sql`delete from slot_interests where customer_id in (${seedCustomers()}) or slot_id in (select id from slots where shop_id in (${seedShops()}) or created_by in ${sql(userIds)}) or window_id in (select id from slot_windows where shop_id in (${seedShops()}))`;
   await sql`delete from interest_areas where customer_id in (${seedCustomers()})`;
