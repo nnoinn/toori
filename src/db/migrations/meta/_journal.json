@@ -190,6 +190,13 @@
       "when": 1796016610128,
       "tag": "0026_designer_name_same_time",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796017494572,
+      "tag": "0027_weekly_suggest_job",
+      "breakpoints": true
     }
   ]
 }
