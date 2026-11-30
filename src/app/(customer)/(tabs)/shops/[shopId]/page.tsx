@@ -10,9 +10,9 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { getCurrentAccount } from '@/server/auth';
 import { getOptionalConsents } from '@/server/auth/customer-account';
+import { hasReported } from '@/server/reports';
 
 import { isFavoriteShop } from '../../home/favorites/store';
-import { hasReported } from '../../slots/[slotId]/report-store';
 import { selectPublicShopProfile, selectShopSlots } from './queries';
 import { ShopProfileView } from './shop-profile-view';
 import { shopProfilePath } from './shop-format';
@@ -58,7 +58,7 @@ async function ProfileContent({ params }: { params: Params }) {
       ? Promise.all([
           isFavoriteShop(db, customerId, profile.shop.shopId),
           getOptionalConsents(),
-          hasReported(db, customerId, { kind: 'shop', id: profile.shop.shopId }),
+          hasReported({ kind: 'shop', id: profile.shop.shopId }),
         ])
       : Promise.resolve([false, null, false] as const),
     selectShopSlots(db, { profile, customerId, now }),

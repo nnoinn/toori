@@ -18,25 +18,24 @@ import { Textarea } from '@/components/ui/textarea';
 import type { ReportReason } from '@/db/schema';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 import { REPORT_MEMO_LIMIT } from '@/server/policy/reports';
+import { submitReport } from '@/server/reports/actions';
+import { REPORT_ERRORS, REPORT_INPUT_MESSAGES } from '@/server/reports/errors';
+import { checkReportInput, REPORT_REASON_LABELS, type ReportTarget } from '@/server/reports/rules';
 
-import { submitReport } from './report-actions';
 import {
   reachedReportMemoLimit,
   REPORT_DIALOG_DESCRIPTION,
   REPORT_DONE_DESCRIPTION,
   REPORT_DONE_TITLE,
-  REPORT_ERRORS,
   REPORT_PRIVACY_NOTE,
+  REPORT_REASON_HINTS,
   REPORT_REASON_OPTIONS,
-  REPORT_REASON_TEXTS,
   reportDialogTitle,
   reportedLabel,
   reportFailureStep,
   reportLinkLabel,
   reportMemoPlaceholder,
-  reportMemoProblem,
   reportMemoRequired,
-  type ReportTarget,
 } from './report-rules';
 
 /**
@@ -102,9 +101,10 @@ export function ReportLink({
   function handleSubmit() {
     if (!reason || blocked) return;
     setMessage(null);
-    const problem = reportMemoProblem(reason, memo);
-    if (problem) {
-      setMemoError(REPORT_ERRORS[problem]);
+    // 저장 함수와 같은 검사로 먼저 본다. 기타 빈칸·상한은 보내지 않고 메모 칸 아래에 알린다
+    const checked = checkReportInput({ reason, memo });
+    if (!checked.ok) {
+      setMemoError(REPORT_INPUT_MESSAGES[checked.problem]);
       memoRef.current?.focus();
       return;
     }
@@ -194,9 +194,9 @@ export function ReportLink({
                       }}
                     />
                     <span className="flex flex-col">
-                      <span>{REPORT_REASON_TEXTS[option].label}</span>
+                      <span>{REPORT_REASON_LABELS[option]}</span>
                       <span className="text-xs text-muted-foreground">
-                        {REPORT_REASON_TEXTS[option].hint}
+                        {REPORT_REASON_HINTS[option]}
                       </span>
                     </span>
                   </label>
@@ -232,7 +232,7 @@ export function ReportLink({
                     </p>
                   ) : reachedReportMemoLimit(memo) ? (
                     <p role="status" className="text-foreground">
-                      {REPORT_ERRORS.REPORT_MEMO_TOO_LONG}
+                      {REPORT_INPUT_MESSAGES.MEMO_TOO_LONG}
                     </p>
                   ) : null}
                   <p className="text-muted-foreground">{REPORT_PRIVACY_NOTE}</p>

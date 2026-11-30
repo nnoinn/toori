@@ -9,11 +9,11 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { getCurrentAccount } from '@/server/auth';
 import { getOptionalConsents } from '@/server/auth/customer-account';
+import { hasReported } from '@/server/reports';
 import { getSlotWindow } from '@/server/slot-windows';
 
 import { isWindowInterested } from '../../home/favorites/slot-interest-store';
 import { isFavoriteShop } from '../../home/favorites/store';
-import { hasReported } from '../../slots/[slotId]/report-store';
 import { WindowDetailView } from './window-detail-view';
 import { RecentRecorder } from '../../recent/recent-recorder';
 
@@ -60,7 +60,7 @@ async function DetailContent({ params }: { params: Params }) {
         isFavoriteShop(getDb(), customerId, window.shop.shopId),
         getOptionalConsents(),
         isWindowInterested(getDb(), customerId, window.windowId),
-        hasReported(getDb(), customerId, { kind: 'window', id: window.windowId }),
+        hasReported({ kind: 'window', id: window.windowId }),
       ])
     : [false, null, false, false];
   return (

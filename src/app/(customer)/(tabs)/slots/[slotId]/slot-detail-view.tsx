@@ -24,6 +24,7 @@ import { shopProfilePath } from '../../shops/[shopId]/shop-format';
 import { type DetailTab, DetailTabs } from './detail-tabs';
 import { FavoriteButton } from './favorite-button';
 import { ReportLink } from './report-link';
+import { slotReportTarget } from './report-rules';
 import { ReserveButton } from './reserve-button';
 import { ShareButton } from './share-button';
 import { slotShareText, slotShareTitle } from './share-rules';
@@ -206,10 +207,10 @@ export function SlotDetailView({
           )}
         </DetailSection>
 
-        {/* 맨 아래 회색 작은 글자로 [신고](C-311). 다른 매물로 옮기면 처음부터 그린다 */}
+        {/* 맨 아래 회색 작은 글자로 [신고](C-311). 시간대 안에서 만든 매물은 그 시간대를 신고한다. 다른 매물로 옮기면 처음부터 그린다 */}
         <ReportLink
           key={slot.slotId}
-          target={{ kind: 'slot', id: slot.slotId }}
+          target={slotReportTarget(slot)}
           reported={reported}
           customer={customer}
           returnPath={`/slots/${slot.slotId}`}

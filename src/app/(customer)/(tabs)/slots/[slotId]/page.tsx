@@ -12,12 +12,13 @@ import { selectSlotPage } from '@/features/map/slot-list/queries';
 import { getRequestNow } from '@/lib/request-time';
 import { getCurrentAccount } from '@/server/auth';
 import { getOptionalConsents } from '@/server/auth/customer-account';
+import { hasReported } from '@/server/reports';
 
 import { isSlotInterested } from '../../home/favorites/slot-interest-store';
 import { isFavoriteShop } from '../../home/favorites/store';
 import { RecentRecorder } from '../../recent/recent-recorder';
 import { otherShopItems } from './detail-format';
-import { hasReported } from './report-store';
+import { slotReportTarget } from './report-rules';
 import { slotShareText, slotShareTitle } from './share-rules';
 import { selectSlotDetail } from './queries';
 import { SlotDetailView } from './slot-detail-view';
@@ -72,7 +73,7 @@ async function DetailContent({ params }: { params: Params }) {
           isFavoriteShop(db, customerId, slot.shop.shopId),
           getOptionalConsents(),
           isSlotInterested(db, customerId, slot.slotId),
-          hasReported(db, customerId, { kind: 'slot', id: slot.slotId }),
+          hasReported(slotReportTarget(slot)),
         ])
       : Promise.resolve([false, null, false, false] as const),
     // 이 샵의 다른 매물: 매물 목록과 같은 조건(게시중·신규 고객 전용·시간대 포함)으로 그 샵 것만 임박순

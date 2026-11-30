@@ -2,33 +2,36 @@ import { describe, expect, it } from 'vitest';
 
 import { REPORT_REASONS } from '@/db/schema';
 import { REPORT_MEMO_LIMIT } from '@/server/policy/reports';
+import { REPORT_ERRORS } from '@/server/reports/errors';
+import { checkReportInput, REPORT_REASON_LABELS } from '@/server/reports/rules';
 
 import {
   reachedReportMemoLimit,
   REPORT_DIALOG_DESCRIPTION,
   REPORT_DONE_DESCRIPTION,
   REPORT_DONE_TITLE,
-  REPORT_ERRORS,
   REPORT_PRIVACY_NOTE,
+  REPORT_REASON_HINTS,
   REPORT_REASON_OPTIONS,
-  REPORT_REASON_TEXTS,
   reportDialogTitle,
   reportedLabel,
   reportFailureStep,
   reportLinkLabel,
   reportMemoPlaceholder,
-  reportMemoProblem,
   reportMemoRequired,
-  reportMemoValue,
-  reportNotFoundMessage,
+  slotReportTarget,
 } from './report-rules';
 
-// 신고하기(C-311, #684)의 화면 규칙: 사유 목록, 메모 확인(기타는 필수, 안전 상한), 실패 뒤 할 일, 대상별 문구
+// 신고하기(C-311)의 화면 규칙: 사유 순서·설명, 메모 칸 안내, 실패 뒤 할 일, 신고할 대상과 대상별 문구.
+// 사유·메모 검사와 저장은 신고 저장 함수(src/server/reports, #686)의 테스트가 본다
+
+const SLOT_ID = '11111111-1111-4111-8111-111111111111';
+const WINDOW_ID = '22222222-2222-4222-8222-222222222222';
 
 describe('사유 목록', () => {
   it('명세 C-311의 다섯 사유를 그 순서대로 보여 주고, DB가 받는 사유와 같다', () => {
     expect([...REPORT_REASON_OPTIONS]).toEqual([...REPORT_REASONS]);
-    expect(REPORT_REASON_OPTIONS.map((reason) => REPORT_REASON_TEXTS[reason].label)).toEqual([
+    expect(REPORT_REASON_OPTIONS.map((reason) => REPORT_REASON_LABELS[reason])).toEqual([
       '가짜·과장 정보',
       '정가 부풀리기 의심',
       '불쾌한 내용',
@@ -39,50 +42,17 @@ describe('사유 목록', () => {
 
   it('사유마다 그 아래 한 줄 설명이 있다', () => {
     for (const reason of REPORT_REASON_OPTIONS) {
-      expect(REPORT_REASON_TEXTS[reason].hint.trim()).not.toBe('');
+      expect(REPORT_REASON_HINTS[reason].trim()).not.toBe('');
     }
-  });
-});
-
-describe('reportMemoProblem', () => {
-  it('기타는 메모가 비었거나 공백뿐이면 안 된다', () => {
-    expect(reportMemoProblem('other', '')).toBe('REPORT_MEMO_REQUIRED');
-    expect(reportMemoProblem('other', '  \n ')).toBe('REPORT_MEMO_REQUIRED');
-    expect(reportMemoProblem('other', '사진과 다른 매장이에요')).toBeNull();
-  });
-
-  it('기타가 아닌 사유는 메모를 비워도 된다', () => {
-    for (const reason of REPORT_REASON_OPTIONS.filter((option) => option !== 'other')) {
-      expect(reportMemoProblem(reason, '')).toBeNull();
-      expect(reportMemoProblem(reason, '   ')).toBeNull();
-    }
-  });
-
-  it('메모는 앞뒤 공백을 뺀 길이로 1,000자까지 받는다(모든 사유)', () => {
-    expect(REPORT_MEMO_LIMIT).toBe(1000);
-    const atLimit = '가'.repeat(REPORT_MEMO_LIMIT);
-    expect(reportMemoProblem('fake_info', atLimit)).toBeNull();
-    expect(reportMemoProblem('other', `  ${atLimit}  `)).toBeNull();
-    expect(reportMemoProblem('fake_info', `${atLimit}가`)).toBe('REPORT_MEMO_TOO_LONG');
-    expect(reportMemoProblem('other', `${atLimit}가`)).toBe('REPORT_MEMO_TOO_LONG');
-  });
-
-  it('실패 문구: 기타 빈칸, 상한(숫자는 정책 값에서)', () => {
-    expect(REPORT_ERRORS.REPORT_MEMO_REQUIRED).toBe('기타는 내용을 적어 주세요');
-    expect(REPORT_ERRORS.REPORT_MEMO_TOO_LONG).toBe('1,000자까지 쓸 수 있어요');
   });
 });
 
 describe('메모 칸', () => {
-  it('저장하는 메모는 앞뒤 공백을 빼고, 비면 null이다', () => {
-    expect(reportMemoValue('  추가 요금 5,000원을 받았어요 \n')).toBe(
-      '추가 요금 5,000원을 받았어요',
-    );
-    expect(reportMemoValue('   ')).toBeNull();
-    expect(reportMemoValue('')).toBeNull();
-  });
-
-  it('기타만 메모가 꼭 필요하고, 칸 안내도 그에 맞춘다', () => {
+  it('기타만 메모가 꼭 필요하고(저장 함수의 검사와 같다), 칸 안내도 그에 맞춘다', () => {
+    // 칸 이름의 "(선택)"과 저장 함수가 빈 메모를 받는지가 사유마다 맞아야 한다
+    for (const reason of REPORT_REASON_OPTIONS) {
+      expect(reportMemoRequired(reason)).toBe(!checkReportInput({ reason, memo: '' }).ok);
+    }
     expect(reportMemoRequired('other')).toBe(true);
     expect(reportMemoRequired('offensive')).toBe(false);
     expect(reportMemoRequired(null)).toBe(false);
@@ -94,8 +64,22 @@ describe('메모 칸', () => {
   });
 
   it('입력이 상한에 닿았을 때만 상한 안내를 보여 준다', () => {
+    expect(REPORT_MEMO_LIMIT).toBe(1000);
     expect(reachedReportMemoLimit('가'.repeat(REPORT_MEMO_LIMIT - 1))).toBe(false);
     expect(reachedReportMemoLimit('가'.repeat(REPORT_MEMO_LIMIT))).toBe(true);
+  });
+});
+
+describe('slotReportTarget', () => {
+  it('시간대 안에서 [예약하기]로 만든 매물의 상세는 그 시간대를 신고하고, 한 시술 매물은 그 매물을 신고한다', () => {
+    expect(slotReportTarget({ slotId: SLOT_ID, windowId: WINDOW_ID })).toEqual({
+      kind: 'window',
+      id: WINDOW_ID,
+    });
+    expect(slotReportTarget({ slotId: SLOT_ID, windowId: null })).toEqual({
+      kind: 'slot',
+      id: SLOT_ID,
+    });
   });
 });
 
@@ -112,7 +96,7 @@ describe('reportFailureStep', () => {
       message: '이미 신고했어요. 투리가 확인하고 있어요',
       final: true,
     });
-    expect(reportFailureStep('TARGET_NOT_FOUND', '지금은 신고할 수 없는 매물이에요')).toEqual({
+    expect(reportFailureStep('TARGET_NOT_FOUND', REPORT_ERRORS.TARGET_NOT_FOUND)).toEqual({
       kind: 'message',
       message: '지금은 신고할 수 없는 매물이에요',
       final: true,
@@ -141,11 +125,9 @@ describe('대상별 문구', () => {
     expect(reportedLabel('slot')).toBe('이 매물을 신고했어요');
     expect(reportedLabel('window')).toBe('이 매물을 신고했어요');
     expect(reportedLabel('shop')).toBe('이 샵을 신고했어요');
+    expect(reportDialogTitle('slot')).toBe('매물 신고하기');
     expect(reportDialogTitle('window')).toBe('매물 신고하기');
     expect(reportDialogTitle('shop')).toBe('샵 신고하기');
-    expect(reportNotFoundMessage('slot')).toBe('지금은 신고할 수 없는 매물이에요');
-    expect(reportNotFoundMessage('window')).toBe('지금은 신고할 수 없는 매물이에요');
-    expect(reportNotFoundMessage('shop')).toBe('지금은 신고할 수 없는 샵이에요');
   });
 
   it('창 안내: 누가 확인하는지(서비스 이름), 신고한 뒤 인사, 메모 칸의 개인정보 안내', () => {
