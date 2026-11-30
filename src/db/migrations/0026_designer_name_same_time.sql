@@ -6,8 +6,8 @@ ALTER TABLE "reservations" ADD COLUMN "same_time_reopened_at" timestamp with tim
 ALTER TABLE "menus" ADD COLUMN "designer_name" text;--> statement-breakpoint
 ALTER TABLE "slot_window_menus" ADD COLUMN "designer_name" text;--> statement-breakpoint
 ALTER TABLE "slots" ADD COLUMN "designer_name" text;--> statement-breakpoint
-ALTER TABLE "menus" ADD CONSTRAINT "menus_designer_name_check" CHECK ("menus"."designer_name" is null or ("menus"."designer_name" = btrim("menus"."designer_name") and "menus"."designer_name" <> ''));--> statement-breakpoint
+ALTER TABLE "menus" ADD CONSTRAINT "menus_designer_name_check" CHECK ("menus"."designer_name" is null or "menus"."designer_name" <> '');--> statement-breakpoint
 ALTER TABLE "slot_window_menus" ADD CONSTRAINT "slot_window_menus_designer_name_check" CHECK ("slot_window_menus"."designer_name" is null or ("slot_window_menus"."designer_name" = btrim("slot_window_menus"."designer_name") and "slot_window_menus"."designer_name" <> ''));--> statement-breakpoint
 ALTER TABLE "slot_windows" ADD CONSTRAINT "slot_windows_close_reason_check" CHECK ("slot_windows"."close_reason" is null or "slot_windows"."close_reason" in ('other_channel', 'mistake', 'other', 'hold_released', 'admin', 'account_withdrawal', 'same_time_booked'));--> statement-breakpoint
 ALTER TABLE "slots" ADD CONSTRAINT "slots_designer_name_check" CHECK ("slots"."designer_name" is null or ("slots"."designer_name" = btrim("slots"."designer_name") and "slots"."designer_name" <> ''));--> statement-breakpoint
-ALTER TABLE "slots" ADD CONSTRAINT "slots_close_reason_check" CHECK ("slots"."close_reason" is null or "slots"."close_reason" in ('other_channel', 'mistake', 'other', 'hold_released', 'admin', 'account_withdrawal', 'same_time_booked'));
+ALTER TABLE "slots" ADD CONSTRAINT "slots_close_reason_check" CHECK ("slots"."close_reason" is null or "slots"."close_reason" in ('other_channel', 'mistake', 'other', 'hold_released', 'admin', 'account_withdrawal'));
