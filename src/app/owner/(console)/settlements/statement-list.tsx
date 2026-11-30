@@ -84,7 +84,7 @@ export function StatementList({
                 open={open}
                 // 펼친 장을 다시 누르면 접는다. 보던 기간은 그대로
                 href={settlementsHref(periodHrefValue(period), {
-                  payout: summary.payoutDate,
+                  payout: open ? null : summary.payoutDate,
                 })}
               />
               {open ? (
