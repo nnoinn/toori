@@ -129,7 +129,7 @@ erDiagram
 | agreed_at | timestamptz | |
 | withdrawn_at | timestamptz, null | 동의 철회 시각. 선택 동의(`marketing`, `interest_alert`)만 철회할 수 있다 |
 
-- 관심 동네·찜한 샵 새 매물 알림(C-601, C-209)은 광고성 정보라서 `interest_alert`에 동의한 고객에게만 보낸다. 이벤트·혜택 같은 다른 광고성 정보는 `marketing`에 동의한 고객에게만 보낸다. 두 동의는 따로 받고 따로 철회한다(#267, 11/8). 동의마다 동의한 지 2년이 되기 전에 다시 확인하고, 동의·철회 결과를 고객에게 알린다(정보통신망법). 예약 알림(C-602)은 거래 안내라 동의가 필요 없다
+- 관심 동네·관심 샵 새 매물 알림(C-601, C-209)은 광고성 정보라서 `interest_alert`에 동의한 고객에게만 보낸다. 이벤트·혜택 같은 다른 광고성 정보는 `marketing`에 동의한 고객에게만 보낸다. 두 동의는 따로 받고 따로 철회한다(#267, 11/8). 동의마다 동의한 지 2년이 되기 전에 다시 확인하고, 동의·철회 결과를 고객에게 알린다(정보통신망법). 예약 알림(C-602)은 거래 안내라 동의가 필요 없다
 - 예약자 이름·연락처를 원장님에게 넘기는 것은 예약 이행에 필요한 제공이다. 별도 동의가 필요한지는 약관 법률 검토 때 확인하고, 필요하면 결제 동의(C-402)와 같이 받는다
 
 ### 지금 어느 계정으로 들어왔는지 (계정 모드)
@@ -639,7 +639,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | channel | text | `web_push`(앱 단계에서 `app_push` 추가) |
 | dedupe_key | text, unique | 같은 알림을 두 번 보내지 않게. 예: `reminder:15m:예약ID` |
 | payload | jsonb | 알림함에 보이는 `{ title, body, url }`(url은 누르면 열 투리 안 주소) |
-| status | text | 푸시 알림 보낸 결과. `sent` / `failed` / `no_device`(푸시 알림을 켠 기기가 없어서 보내지 않음. 알림함에는 남는다) |
+| status | text | 푸시 알림 보낸 결과. `sent` / `failed` / `no_device`(푸시 알림을 켠 기기가 없어서 보내지 않음. 알림함에는 남는다) / `inbox_only`(처음부터 푸시를 보내지 않는 알림. 공지 A-107, 0025. 알림 확인 화면과 [다시 보내기]에 올라가지 않는다) |
 | error | text, null | |
 | read_at | timestamptz, null | 알림함에서 읽은 시각. 비어 있으면 안 읽음(종의 숫자) |
 | created_at | timestamptz | |
@@ -686,6 +686,26 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 - 시간대 안에서 손님이 홀딩해 만든 매물(`slots.window_id` 있음)은 카드가 없어서 저장 함수가 막는다(그 시간대에 관심 표시한다).
 - 고객이 탈퇴하면 지운다(#154, 관심 동네·관심 샵과 같다).
 - 인덱스 `slot_interests_customer_created_at_idx`(customer_id, created_at): 관심 화면 목록.
+
+### notices — 공지 (A-107, #616, 0025)
+
+운영자가 쓰면 그때 있는 대상 계정(탈퇴하지 않은 고객·원장님)마다 `notifications`에 "[공지] 제목"을 한 줄씩 넣고(`inbox_only`, 푸시는 보내지 않는다), 고객·원장님 화면 위쪽 띠로 쓴 때부터 `banner_ends_at`까지 보여 준다. 공지를 쓴 뒤 가입한 계정은 띠로만 본다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| title | text | 알림함 "[공지] 제목"과 띠에 보인다 |
+| body | text | 공지 본문 |
+| audience | text | `all`(전체) / `customer`(고객만) / `owner`(원장님만) |
+| banner_ends_at | timestamptz | 띠를 내리는 때. 일찍 내리면 그때로 바꾼다 |
+| created_by | uuid → profiles | 쓴 운영자 |
+| created_at, updated_at | timestamptz | |
+
+- check: 제목·본문은 빈 글자가 아니다(`notices_text_check`). 길이는 저장 함수가 정책 값으로 본다.
+- 띠 기간이 겹치면 가장 최근 공지 하나만 띠로 보여 준다(쓰는 것은 막지 않는다).
+- 제목·본문은 쓴 뒤 고치지 않는다(알림함에 들어간 제목과 달라지지 않게). 틀렸으면 내리고 새로 쓴다. 쓰기·내리기는 `admin_actions`에 남긴다.
+- 사용자가 닫은 공지는 계정이 아니라 기기 쿠키에 기억한다(11/29 nnoinn (가), 로그인하지 않은 손님도 닫을 수 있다).
+- 인덱스 `notices_banner_ends_at_idx`: 지금 보일 띠(끝나지 않은 공지 중 가장 최근)를 찾는다.
 
 ---
 
@@ -762,6 +782,41 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 
 ---
 
+### reports — 신고 (C-311·A-111, #616, 0025)
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| customer_id | uuid → customers | 신고한 고객 |
+| shop_id | uuid → shops | 대상 샵. 매물 신고도 그 샵을 채워 샵별로 모아 본다 |
+| slot_id | uuid → slots, null | 한 시술 매물 신고 |
+| window_id | uuid → slot_windows, null | 시간대 매물 신고 |
+| reason | text | `fake_info`(가짜·과장 정보) / `price_inflation`(정가 부풀리기 의심) / `offensive`(불쾌한 내용) / `undisclosed_extra_charge`(안내 없는 추가 요금, S-111) / `other`(기타) |
+| memo | text, null | 기타는 꼭 적는다(`reports_memo_check`). 길이는 저장 함수가 본다 |
+| status | text | `open`(확인 중, 기본) / `actioned`(조치함) / `dismissed`(문제 없음) |
+| handled_by | uuid → profiles, null | 처리한 운영자 |
+| handled_at | timestamptz, null | 처리한 때 |
+| created_at | timestamptz | |
+
+- 매물 신고는 `slot_id`나 `window_id` 중 하나만 채우고, 샵 신고는 둘 다 비운다(`reports_target_check`).
+- 같은 고객은 같은 대상을 한 번만 신고한다(처리된 뒤에도): 부분 unique `reports_customer_slot_unique`·`reports_customer_window_unique`·`reports_customer_shop_unique`(매물·시간대가 빈 줄).
+- 확인 중이면 처리 칸이 비고, 처리했으면 둘 다 찬다(`reports_handled_check`).
+- 운영자 목록은 대상별로 묶어 신고한 사람 수를 보여 준다. 처리하면 그 대상의 확인 중 신고를 모두 같은 상태로 바꾸고 `admin_actions`에 남긴다. 그 뒤 새 신고는 다시 확인 중이다. 확인 중 신고는 운영자 확인할 일에 올린다.
+- 고객이 탈퇴해도 남긴다(그 샵의 운영 기록).
+- 인덱스: (status, created_at) 운영자 목록, (shop_id) 샵별 모아 보기.
+
+### reservation_ratings — 이용 만족도 별점 (C-508, #616, 0025)
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| reservation_id | uuid PK → reservations | 예약 하나에 별점 하나 |
+| score | integer | 1~5(`reservation_ratings_score_check`) |
+| created_at | timestamptz | 남긴 때 |
+
+- 끝나는 시각부터 7일(정책 값) 안에만 남기고, 취소된 예약에는 남기지 않는다(저장 함수가 본다).
+- 별점을 묻는 알림은 리마인드 작업이 끝난 예약에 한 번 보낸다(`notifications.dedupe_key`로 두 번 막기).
+- 나중에 노쇼로 처리된 예약의 별점은 지우지 않고 지표에서 뺀다. 운영자만 본다(A-106, 운영자 샵 상세). 고객이 탈퇴해도 남긴다.
+
 ## 9. 인덱스·제약 요약
 
 | 테이블 | 인덱스·제약 | 왜 |
@@ -788,6 +843,10 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | coupons | (customer_id, expires_at), unique(source_reservation_id) where reason = `owner_fault_compensation` | 보유 쿠폰, 원장님 귀책 보상 쿠폰은 예약 하나에 한 장(#419) |
 | settlement_items | (shop_id, settlement_id), unique(order_id) | 정산 묶기, 거래 하나에 한 줄 |
 | notifications | unique(dedupe_key) | 중복 발송 방지 |
+| slot_interests | unique(customer_id, slot_id), unique(customer_id, window_id), (customer_id, created_at), check: 매물·시간대 중 하나 | 같은 대상에 관심 한 번, 관심 화면 목록(C-211) |
+| notices | (banner_ends_at), check: 대상 값, 제목·본문 빈 글자 아님 | 지금 보일 띠(A-107) |
+| reports | 부분 unique(customer_id, slot_id·window_id·shop_id), (status, created_at), (shop_id), check: 대상 하나 이하, 기타는 메모, 처리 칸 같이 | 같은 대상 한 번만 신고, 운영자 목록(C-311·A-111) |
+| reservation_ratings | PK(reservation_id), check: score 1~5 | 예약 하나에 별점 하나(C-508) |
 | 상태 값 컬럼 전부 | check(값 목록) | 잘못된 값 저장 방지 |
 
 ## 10. 구현 메모 (강규민)
@@ -834,3 +893,5 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 2026-11-16 | 운영자 문제 대처 DB(#373 ②④⑥, #433, 11/15 nnoinn 승인): 예약 작업 실행 기록 `cron_runs`(30일 보관), 정산 보류 `settlement_holds`(묶이기 전 거래·샵만, 원장님에게는 사유를 숨김), `shops.publish_paused_at`·`publish_paused_reason`(새 등록만 막는다), `slots`·`slot_windows`의 `close_reason`에 `admin`(운영자 마감). 마이그레이션 0020 |
 | 2026-11-18 | 원장님에게 보여 줄 운영자 사유 코드(#489, 11/17 nnoinn 결정·11/18 승인): `settlement_holds.reason_code`(필수), `shops.publish_paused_code`(멈춘 시각·사유와 같이), `slots`·`slot_windows.admin_close_code`(운영자 마감일 때만). 쓰는 곳마다 고를 수 있는 코드만 받고(정책 `src/server/policy/admin-notice.ts`), 운영자가 쓴 사유·메모 칸은 그대로 원장님에게 숨긴다. 지금 있는 보류·멈춤·운영자 마감은 `other`로 채운다. 마이그레이션 0021 |
 | 2026-11-23 | 회원 탈퇴(#154, 11/23 nnoinn 승인): 탈퇴 기록 `account_withdrawals`, `shops.status`에 `withdrawn`, `slots`·`slot_windows.close_reason`에 `account_withdrawal`, `customers`·`owners.user_id` unique를 탈퇴하지 않은 계정 하나로(부분 unique), `coupons.forfeited_at`, `profiles.identity_hash`(같은 사람 표시, 5년). 30일 뒤 지우는 칸(`owners.phone`, `shops.business_doc_path`, `payout_accounts.account_number_encrypted`·`account_holder`, `profiles.email`)은 빈 값 허용. 두 계정이 모두 탈퇴하고 30일이 지나면 로그인 정보를 지우므로 `profiles`의 `auth.users` FK를 끊는다((가)). 마이그레이션 0023 |
+| 2026-11-29 | 관심 매물·첫 로그인 안내(#616, 11/29 nnoinn 승인, 0024): `slot_interests`(한 시술 매물·시간대 중 하나, 고객+대상마다 한 번, 탈퇴 때 지움), `customers.onboarding_seen_at`. 관심 샵은 `favorites` 그대로 |
+| 2026-11-30 | 공지·신고·별점(#616, 11/29 nnoinn 승인, 0025): `notices`, `notifications.status`에 `inbox_only`(푸시 없이 알림함에만), `reports`(사유에 S-111 `undisclosed_extra_charge` 포함, 같은 대상 한 번), `reservation_ratings`. 닫은 공지는 기기 쿠키에 기억한다((가)) |

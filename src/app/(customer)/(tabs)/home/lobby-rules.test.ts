@@ -4,7 +4,13 @@ import { EMPTY_FILTERS, parseFilters } from '@/features/map/filters';
 import { parseSort } from '@/features/map/slot-list/sort';
 import type { ListItem } from '@/features/map/slot-list/types';
 
-import { favoriteSummaryText, LIST_PATH, LOBBY_TILES, withoutShown } from './lobby-rules';
+import {
+  favoriteSummaryText,
+  LIST_PATH,
+  LOBBY_TILES,
+  sortedListHref,
+  withoutShown,
+} from './lobby-rules';
 
 // 고객 홈(로비) 바로가기와 관심 샵 상자 문구 (11/15 회의 6번, 11/20 정찬형 A안, 바로가기 6칸은 C-213, 관심은 C-211)
 
@@ -57,6 +63,17 @@ describe('바로가기 칸', () => {
       filters: { ...EMPTY_FILTERS, category: 'nail_lash' },
       sort: 'near',
     });
+  });
+});
+
+describe('매물 칸의 [더 보기] 주소', () => {
+  it('그 정렬로 연 매물 목록이고, 기본 정렬(거리순)이면 정렬 값을 붙이지 않는다', () => {
+    for (const sort of ['imminent', 'discount'] as const) {
+      const href = sortedListHref(sort);
+      expect(href.startsWith(`${LIST_PATH}?`)).toBe(true);
+      expect(readListHref(href).sort).toBe(sort);
+    }
+    expect(sortedListHref('near')).toBe(LIST_PATH);
   });
 });
 

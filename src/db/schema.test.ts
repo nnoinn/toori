@@ -10,7 +10,7 @@ import * as schema from './schema';
 const tables = Object.values(schema).filter((value) => is(value, PgTable)) as unknown as PgTable[];
 
 describe('DB 스키마 (docs/schema-v1.md W1a·W1b)', () => {
-  it('테이블 35개가 모두 있다(운영자 열람 기록 #269, 정산 계좌 변경 기록 #295, 시간대 매물 #308, 합의 후 취소 요청 #320, 운영자 프로필 #372, 예약 작업 기록·정산 보류 #433, 회원 탈퇴 기록 #154, 관심 매물 #616 포함)', () => {
+  it('테이블 38개가 모두 있다(운영자 열람 기록 #269, 정산 계좌 변경 기록 #295, 시간대 매물 #308, 합의 후 취소 요청 #320, 운영자 프로필 #372, 예약 작업 기록·정산 보류 #433, 회원 탈퇴 기록 #154, 관심 매물·공지·신고·별점 #616 포함)', () => {
     expect(tables.map((t) => getTableName(t)).sort()).toEqual(
       [
         'account_withdrawals',
@@ -26,6 +26,7 @@ describe('DB 스키마 (docs/schema-v1.md W1a·W1b)', () => {
         'interest_areas',
         'location_use_logs',
         'menus',
+        'notices',
         'notifications',
         'orders',
         'owner_penalties',
@@ -36,6 +37,8 @@ describe('DB 스키마 (docs/schema-v1.md W1a·W1b)', () => {
         'profiles',
         'push_subscriptions',
         'refunds',
+        'reports',
+        'reservation_ratings',
         'reservations',
         'settlement_holds',
         'settlement_items',

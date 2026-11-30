@@ -64,6 +64,14 @@ describe('최근 본 매물 기록 (C-212, 이 기기에만)', () => {
     expect(parseRecentEntries(JSON.stringify(many))).toHaveLength(RECENT_SLOT_LIMIT);
   });
 
+  it('저장해 둔 값이 목록이 아니면 비우고, 목록에 빈 줄(null)·숫자·글자가 섞여도 나머지 줄은 살린다', () => {
+    expect(parseRecentEntries(JSON.stringify(slot(1)))).toEqual([]);
+    expect(parseRecentEntries(JSON.stringify([null, 5, '매물', slot(1), win(2)]))).toEqual([
+      slot(1),
+      win(2),
+    ]);
+  });
+
   it('서버에 물어볼 id는 종류별로', () => {
     expect(recentIds([slot(1), win(2), slot(3)])).toEqual({
       slotIds: [id(1), id(3)],
@@ -76,6 +84,13 @@ describe('최근 본 매물 기록 (C-212, 이 기기에만)', () => {
     const fromServer = [item(slot(3)), item(win(2))];
     expect(inViewedOrder(list, fromServer).map((row) => row.id)).toEqual([id(2), id(3)]);
   });
+
+  it('같은 id라도 매물과 시간대는 따로 놓는다(기록에 넣을 때와 같다)', () => {
+    const fromServer = [item(win(1)), item(slot(1))];
+    expect(
+      inViewedOrder([slot(1), win(1)], fromServer).map((row) => `${row.kind}:${row.id}`),
+    ).toEqual([`slot:${id(1)}`, `window:${id(1)}`]);
+  });
 });
 
 describe('최근 본 매물 버튼을 두는 화면', () => {
@@ -83,7 +98,7 @@ describe('최근 본 매물 버튼을 두는 화면', () => {
     for (const path of ['/home', '/home/list', '/home/favorites', '/reservations', '/me']) {
       expect(showsRecentButton(path)).toBe(true);
     }
-    for (const path of [`/slots/${id(1)}`, `/windows/${id(1)}`, '/home/map']) {
+    for (const path of [`/slots/${id(1)}`, `/windows/${id(1)}`, '/home/map', '/home/map/list']) {
       expect(showsRecentButton(path)).toBe(false);
     }
   });

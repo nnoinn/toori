@@ -4,6 +4,7 @@ import { AccountNotificationBell } from '@/components/ui/account-notification-be
 import { CustomerBottomNav, CustomerTopNav } from '@/components/ui/customer-nav';
 
 import { OnboardingGate } from '../onboarding-gate';
+import { SlotInterestsProvider } from './home/favorites/slot-interests';
 import { HoldChip, HoldPill, HoldProvider } from './hold-bar';
 import { RecentButton } from './recent/recent-button';
 import {
@@ -20,31 +21,34 @@ import {
 // 종은 원장님 화면과 같은 공통 UI(AccountNotificationBell)다
 // 최근 본 매물(C-212): 오른쪽 아래 둥근 사각형 버튼(폰은 아래 메뉴 위). 지금 주소를 읽어서 <Suspense> 안에 둔다
 // 첫 로그인 안내(C-107): 고객 계정으로 처음 들어오면 메뉴가 있는 화면에서 안내 창을 한 번 연다. 로그인 쿠키를 읽어서 <Suspense> 안에 둔다
+// 관심 매물(C-211): 매물 카드의 하트와 매물 상세 [관심 매물]이 같은 값을 쓰게 화면 틀에서 내 관심 매물을 한 번 읽는다
 export default function CustomerTabsLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <HoldProvider>
-      <CustomerTopNav
-        actions={
-          <>
-            <HoldChip />
-            <AccountNotificationBell
-              account={CUSTOMER_NOTIFICATION_ACCOUNT}
-              href={NOTIFICATIONS_PATH}
-            />
-          </>
-        }
-      />
-      <div className="flex flex-1 flex-col pb-[calc(3.5rem+env(safe-area-inset-bottom))] has-[[data-hold-pill]]:pt-14 has-[[data-hold-pill]]:[--hold-top:3.5rem] md:pb-0 md:has-[[data-hold-pill]]:pt-0 md:has-[[data-hold-pill]]:[--hold-top:0px]">
-        {children}
-        <HoldPill />
-        <Suspense fallback={null}>
-          <RecentButton />
-        </Suspense>
-        <Suspense fallback={null}>
-          <OnboardingGate />
-        </Suspense>
-      </div>
-      <CustomerBottomNav />
+      <SlotInterestsProvider>
+        <CustomerTopNav
+          actions={
+            <>
+              <HoldChip />
+              <AccountNotificationBell
+                account={CUSTOMER_NOTIFICATION_ACCOUNT}
+                href={NOTIFICATIONS_PATH}
+              />
+            </>
+          }
+        />
+        <div className="flex flex-1 flex-col pb-[calc(3.5rem+env(safe-area-inset-bottom))] has-[[data-hold-pill]]:pt-14 has-[[data-hold-pill]]:[--hold-top:3.5rem] md:pb-0 md:has-[[data-hold-pill]]:pt-0 md:has-[[data-hold-pill]]:[--hold-top:0px]">
+          {children}
+          <HoldPill />
+          <Suspense fallback={null}>
+            <RecentButton />
+          </Suspense>
+          <Suspense fallback={null}>
+            <OnboardingGate />
+          </Suspense>
+        </div>
+        <CustomerBottomNav />
+      </SlotInterestsProvider>
     </HoldProvider>
   );
 }

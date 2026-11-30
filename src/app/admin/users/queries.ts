@@ -182,7 +182,7 @@ export type CustomerDetail = {
   email: string | null;
   createdAt: Date;
   withdrawnAt: Date | null;
-  /** 선택 동의 두 개(관심 동네·찜한 샵 새 매물 알림, 이벤트·혜택, #267) */
+  /** 선택 동의 두 개(관심 동네·관심 샵 새 매물 알림, 이벤트·혜택, #267) */
   consents: OptionalConsents;
   reservationCount: number;
   cancelCount: number;

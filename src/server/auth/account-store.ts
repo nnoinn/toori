@@ -25,7 +25,7 @@ export const CUSTOMER_REQUIRED_TERMS = [
 
 /**
  * 고객이 고르는 선택 동의. 둘 다 광고성 정보라 따로 받고 따로 철회한다(#267, 11/8).
- * interest_alert: 관심 동네·찜한 샵 새 매물 알림(W17은 이 동의만 본다). marketing: 이벤트·혜택 소식
+ * interest_alert: 관심 동네·관심 샵 새 매물 알림(W17은 이 동의만 본다). marketing: 이벤트·혜택 소식
  */
 export const OPTIONAL_CUSTOMER_TERMS = [
   'interest_alert',

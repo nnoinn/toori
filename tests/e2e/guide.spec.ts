@@ -14,9 +14,13 @@ test('내 정보의 [안내 다시 보기]로 안내 4장을 넘겨 보고, 닫�
   await page.goto('/me');
 
   const replay = page.getByRole('button', { name: '안내 다시 보기' });
-  await replay.click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText('1 / 4')).toBeVisible();
+  // 화면이 막 열려 버튼이 아직 동작하기 전에 누르면 클릭이 사라질 때가 있다(GitHub 검사에서 가끔).
+  // 그래서 안내 창이 뜰 때까지 다시 누른다. 창이 이미 떠 있으면 누르지 않는다
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await replay.click({ timeout: 2_000 });
+    await expect(dialog.getByText('1 / 4')).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
   await expect(dialog.getByRole('heading')).toHaveText('빈 시간을 할인해서 예약해요');
   await expect(dialog.getByRole('button', { name: '이전' })).toHaveCount(0);
 
