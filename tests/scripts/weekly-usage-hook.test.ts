@@ -151,6 +151,14 @@ describe('latestReading: 세션 기록에서 가장 최근에 읽은 값', () =>
     });
   });
 
+  it('호출 줄의 시각이 결과보다 늦게 적혀 있어도(같은 순간) 결과를 쓴다', () => {
+    const transcript = transcriptOf(
+      useLine('toolu_1', '2026-11-29T12:29:14.002Z'),
+      resultLine('toolu_1', '2026-11-29T12:29:14.001Z', { plan: plan(31) }),
+    );
+    expect(latestReading(transcript, now)).toMatchObject({ status: 'ok', left: 69 });
+  });
+
   it('도구 이름은 있는데 모양이 바뀌었으면 unparsed, 부른 적이 없으면 null', () => {
     const changed = JSON.stringify({ timestamp: '2026-11-29T12:35:00Z', call: { kind: 'mcp', name: USAGE_TOOL } });
     expect(latestReading(transcriptOf(changed), now)).toEqual({ status: 'unparsed', at: '2026-11-29T12:35:00Z' });
@@ -235,8 +243,15 @@ describe('runHook과 훅 실행', () => {
 
   it('막을 때는 exit 2와 넣을 줄을 내보낸다(훅은 지금 시각으로 판단한다)', () => {
     const script = path.resolve('scripts/weekly-usage-hook.mjs');
-    const nowLine = resultLine('toolu_2', new Date().toISOString(), { plan: plan(31) });
-    fs.appendFileSync(transcript, `${useLine('toolu_2', new Date().toISOString())}\n${nowLine}\n`);
+    // 도구 호출이 먼저, 결과가 나중이다(실제 세션 기록과 같은 순서)
+    const calledAt = new Date().toISOString();
+    const readAt = new Date(Date.parse(calledAt) + 1000).toISOString();
+    fs.appendFileSync(
+      transcript,
+      `${useLine('toolu_2', calledAt)}
+${resultLine('toolu_2', readAt, { plan: plan(31) })}
+`,
+    );
     const exec = (command: string) =>
       spawnSync(process.execPath, [script], {
         input: JSON.stringify(input(command)),
