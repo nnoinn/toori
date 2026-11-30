@@ -2,6 +2,7 @@
 // 읽기는 store.ts, 읽은 값을 이 계산에 넘겨 결과를 만드는 것은 queries.ts가 한다.
 
 import type { HomeFilters } from '@/features/map/filters';
+import { matchesSearchKeyword, type SearchKeyword } from '@/features/map/search';
 
 import { menusMatchingFilters, type Range, windowStarts } from './starts';
 import type { SlotWindowMenu } from './types';
@@ -48,6 +49,27 @@ export type WindowCardSummary = {
   minSalePrice: number;
   earliestStart: Date;
 };
+
+/**
+ * 검색어(C-210, #628)에 맞는 서비스만. 지금 매물 목록과 같은 규칙(matchesSearchKeyword)으로 서비스마다 본다.
+ * 샵 이름만으로 검색어가 모두 맞으면 그 시간대의 서비스를 모두 준다. 아니면 단어마다 샵 이름·서비스 이름·서비스 종류 중 한 곳에
+ * 들어 있는 서비스만 준다(예: "샘플 펌"은 샵 이름에 '샘플', 서비스에 '펌'). 검색어가 없으면 그대로다. 맞는 서비스가 없으면 빈 목록
+ */
+export function viewsMatchingKeyword(
+  views: readonly WindowMenuView[],
+  shopName: string,
+  keyword: SearchKeyword | null,
+): WindowMenuView[] {
+  if (!keyword) return [...views];
+  // 샵 이름도 같이 보므로, 단어가 모두 샵 이름에 있으면 서비스가 모두 맞는다
+  return views.filter((view) =>
+    matchesSearchKeyword(keyword, {
+      shopName,
+      menuName: view.menu.name,
+      serviceType: view.menu.serviceType,
+    }),
+  );
+}
 
 /**
  * 목록 카드의 서비스 요약. 남은 시간에 들어가고 필터에 맞는 서비스만으로 센다(필터가 없으면 남은 서비스 전체).

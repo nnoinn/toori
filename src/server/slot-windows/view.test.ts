@@ -6,7 +6,14 @@ import { describe, expect, it } from 'vitest';
 import { EMPTY_FILTERS } from '@/features/map/filters';
 import { kstToUtc } from '@/lib/time';
 
-import { windowCardSummary, type WindowMenuRow, windowMenuViews } from './view';
+import { parseSearchKeyword } from '@/features/map/search';
+
+import {
+  viewsMatchingKeyword,
+  windowCardSummary,
+  type WindowMenuRow,
+  windowMenuViews,
+} from './view';
 
 /** 2026-11-13(금) 한국 시간 'HH:MM' */
 const at = (hm: string) => {
@@ -154,5 +161,87 @@ describe('windowCardSummary', () => {
       }),
     ).toBeNull();
     expect(windowCardSummary(views([]), { ...EMPTY_FILTERS, minDiscount: 40 })).toBeNull();
+  });
+});
+
+describe('viewsMatchingKeyword (검색어 C-210, #628)', () => {
+  const views = windowMenuViews({
+    window: WINDOW,
+    menus: [CUT, PERM, COLOR],
+    occupied: [],
+    now: NOW,
+  });
+  const names = (keyword: string | null) =>
+    viewsMatchingKeyword(
+      views,
+      '샘플 헤어 중앙역점',
+      keyword ? parseSearchKeyword(keyword) : null,
+    ).map((view) => view.menu.name);
+
+  it('검색어가 없으면 서비스를 모두 그대로 준다', () => {
+    expect(names(null)).toEqual(['커트', '펌', '염색']);
+  });
+
+  it('샵 이름만으로 검색어가 모두 맞으면 그 시간대의 서비스를 모두 준다', () => {
+    expect(names('샘플')).toEqual(['커트', '펌', '염색']);
+    expect(names('샘플 중앙역')).toEqual(['커트', '펌', '염색']);
+  });
+
+  it('원장님이 정한 서비스 이름만 맞아도, 서비스 종류 이름만 맞아도 그 서비스를 준다', () => {
+    const custom = windowMenuViews({
+      window: WINDOW,
+      menus: [
+        { ...CUT, name: '남성 투블럭' },
+        { ...COLOR, name: '디자인 컬러' },
+      ],
+      occupied: [],
+      now: NOW,
+    });
+    const pick = (text: string) =>
+      viewsMatchingKeyword(custom, '샘플 헤어', parseSearchKeyword(text)).map(
+        (view) => view.menu.name,
+      );
+    // 이름에만 있는 단어(서비스 종류 '커트'에는 없다)
+    expect(pick('투블럭')).toEqual(['남성 투블럭']);
+    // 서비스 종류 이름에만 있는 단어(이름 '디자인 컬러'에는 없다)
+    expect(pick('염색')).toEqual(['디자인 컬러']);
+  });
+
+  it('샵 이름이 맞지 않으면 서비스 이름이나 서비스 종류 이름이 맞는 서비스만 준다', () => {
+    // 서비스 이름
+    expect(names('염색')).toEqual(['염색']);
+    // 서비스 종류 이름(펌 종류는 이름이 '펌'이라 둘 다 맞는다. 커트 종류 '커트'도 같다)
+    expect(names('커트')).toEqual(['커트']);
+  });
+
+  it('단어마다 샵 이름이나 그 서비스 중 한 곳에 있으면 맞는다("샘플 펌" → 펌만)', () => {
+    expect(names('샘플 펌')).toEqual(['펌']);
+    expect(names('중앙역 염색')).toEqual(['염색']);
+  });
+
+  it('단어 하나라도 어디에도 없으면 빈 목록이다(그 시간대는 목록에서 빠진다)', () => {
+    expect(names('네일')).toEqual([]);
+    expect(names('펌 네일')).toEqual([]);
+    expect(
+      windowCardSummary(
+        viewsMatchingKeyword(views, '샘플 헤어 중앙역점', parseSearchKeyword('네일')),
+        EMPTY_FILTERS,
+      ),
+    ).toBeNull();
+  });
+
+  it('카드 요약은 검색어에 맞는 서비스로만 만든다(첫 서비스·할인율·판매가)', () => {
+    expect(
+      windowCardSummary(
+        viewsMatchingKeyword(views, '샘플 헤어 중앙역점', parseSearchKeyword('펌')),
+        EMPTY_FILTERS,
+      ),
+    ).toEqual({
+      menuCount: 1,
+      firstMenuName: '펌',
+      maxDiscountRate: 20,
+      minSalePrice: 64_000,
+      earliestStart: at('13:00'),
+    });
   });
 });

@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import { EMPTY_FILTERS } from '@/features/map/filters';
+import { parseSearchKeyword } from '@/features/map/search';
 import { menus, slots } from '@/db/schema';
 
 import { createTestCustomer, createTestShop, testSlot } from '../../../tests/db/fixtures';
@@ -115,6 +116,21 @@ describeDb('시간대 매물 고객 목록·상세 (실제 DB)', () => {
           })
         ).map((row) => row.windowId),
       ).not.toContain(window.id);
+
+      // 검색어(C-210, #628): 서비스 이름이 맞으면 그 서비스로만 카드를 만들고, 샵 이름이 맞으면 서비스 모두, 아무것도 안 맞으면 뺀다
+      const search = async (text: string) =>
+        (await listSlotWindows(db, { ...query, keyword: parseSearchKeyword(text) })).find(
+          (row) => row.windowId === window.id,
+        );
+      expect(await search('펌')).toMatchObject({
+        menuCount: 1,
+        firstMenuName: '펌',
+        maxDiscountRate: 20,
+        minSalePrice: 64_000,
+      });
+      expect(await search('시간대 테스트')).toMatchObject({ menuCount: 2, firstMenuName: '커트' });
+      expect(await search('미용실 펌')).toMatchObject({ menuCount: 1, firstMenuName: '펌' });
+      expect(await search('네일')).toBeUndefined();
 
       const detail = await getSlotWindow(db, { windowId: window.id, customerId: null, now: NOW });
       expect(detail).toMatchObject({
