@@ -2,12 +2,21 @@
 // - 디자이너 이름(메뉴·매물·시간대 서비스)은 비어 있거나, 앞뒤 공백 없는 빈 글자 아닌 이름이다(같은 묶음은 글자가 똑같아야 같은 사람)
 // - 마감 사유에 같은 시간 예약(same_time_booked)이 있다
 // - 예약의 같은 시간 매물 다시 연 시각은 처음에 비어 있다
+// - 추가 요금 옵션(S-111, #659)은 메뉴·매물·시간대 서비스 모두 기본 빈 목록이고, 배열이며 메뉴당 줄 수 상한(정책 값) 이하만 받는다
 // 겹침 규칙은 아직 그대로라(2번 PR에서 바꾼다) 여기서는 보지 않는다
 
 import { DrizzleQueryError, eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { menus, reservations, slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import {
+  type ExtraOption,
+  menus,
+  reservations,
+  slots,
+  slotWindowMenus,
+  slotWindows,
+} from '@/db/schema';
+import { EXTRA_OPTIONS_PER_MENU } from '@/server/policy';
 
 import {
   createTestCustomer,
@@ -153,6 +162,89 @@ describeDb('디자이너 이름·같은 시간 예약 칸 (실제 DB)', () => {
         .from(reservations)
         .where(eq(reservations.id, reservation.id));
       expect(row.sameTimeReopenedAt).toEqual(at('09:30'));
+    });
+  });
+  it('추가 요금 옵션은 기본 빈 목록이고, 배열이며 줄 수 상한(정책 값) 이하만 받는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const [window] = await tx
+        .insert(slotWindows)
+        .values({
+          shopId: shop.shopId,
+          startAt: at('14:00'),
+          endAt: at('17:00'),
+          publishAt: new Date('2026-10-30T10:00:00+09:00'),
+          status: 'published',
+          createdBy: shop.createdBy,
+        })
+        .returning({ id: slotWindows.id });
+      const option = (n: number): ExtraOption => ({
+        id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+        name: `옵션 ${n}`,
+        amount: 5_000,
+        ...(n % 2 === 0 ? { group: '기장' } : {}),
+      });
+      const options = (count: number) => Array.from({ length: count }, (_, i) => option(i + 1));
+
+      // 넣지 않으면 빈 목록
+      const [slot] = await tx
+        .insert(slots)
+        .values(testSlot(shop, '10:00', '11:00'))
+        .returning({ id: slots.id, extraOptions: slots.extraOptions });
+      const [windowMenu] = await tx
+        .insert(slotWindowMenus)
+        .values({
+          windowId: window.id,
+          menuId: shop.menuId,
+          serviceType: 'cut',
+          menuName: '커트',
+          listPrice: 20_000,
+          durationMinutes: 60,
+          discountRate: 30,
+          salePrice: 14_000,
+        })
+        .returning({ id: slotWindowMenus.id, extraOptions: slotWindowMenus.extraOptions });
+      const [menu] = await tx
+        .select({ extraOptions: menus.extraOptions })
+        .from(menus)
+        .where(eq(menus.id, shop.menuId));
+      expect([menu.extraOptions, slot.extraOptions, windowMenu.extraOptions]).toEqual([[], [], []]);
+
+      // 배열이 아니거나 상한보다 많으면 막힌다(세 표 모두 같은 check)
+      const tooMany = options(EXTRA_OPTIONS_PER_MENU + 1);
+      const notArray = { id: 'x' } as unknown as ExtraOption[];
+      for (const bad of [tooMany, notArray]) {
+        expect(
+          await failure(tx, (t) =>
+            t.update(menus).set({ extraOptions: bad }).where(eq(menus.id, shop.menuId)),
+          ),
+        ).toMatchObject({ code: '23514', constraint_name: 'menus_extra_options_check' });
+        expect(
+          await failure(tx, (t) =>
+            t.update(slots).set({ extraOptions: bad }).where(eq(slots.id, slot.id)),
+          ),
+        ).toMatchObject({ code: '23514', constraint_name: 'slots_extra_options_check' });
+        expect(
+          await failure(tx, (t) =>
+            t
+              .update(slotWindowMenus)
+              .set({ extraOptions: bad })
+              .where(eq(slotWindowMenus.id, windowMenu.id)),
+          ),
+        ).toMatchObject({
+          code: '23514',
+          constraint_name: 'slot_window_menus_extra_options_check',
+        });
+      }
+
+      // 상한까지는 받고, 적은 순서와 묶음이 그대로 남는다
+      const full = options(EXTRA_OPTIONS_PER_MENU);
+      await tx.update(menus).set({ extraOptions: full }).where(eq(menus.id, shop.menuId));
+      const [saved] = await tx
+        .select({ extraOptions: menus.extraOptions })
+        .from(menus)
+        .where(eq(menus.id, shop.menuId));
+      expect(saved.extraOptions).toEqual(full);
     });
   });
 });

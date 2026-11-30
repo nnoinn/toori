@@ -11,6 +11,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   unique,
@@ -21,7 +22,7 @@ import { ADMIN_CLOSE_CODES } from '@/server/policy/admin-notice';
 import { SERVICE_TYPE_KEYS } from '@/server/policy/catalog';
 
 import { customers, profiles } from './accounts';
-import { menus, shops } from './shops';
+import { type ExtraOption, extraOptionsCheck, menus, shops } from './shops';
 import { createdAt, designerNameCheck, inValues, timestamptz, updatedAt } from './types';
 
 /** 매물의 저장 상태. 화면 상태 6개(게시예정·게시중·예약됨·마감·취소·완료)와 같은 이름을 쓴다 */
@@ -124,6 +125,11 @@ export const slots = pgTable(
     menuDescription: text(),
     // 디자이너 이름(S-110, #615). 올릴 때 메뉴 값을 복사한다. 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(slot_window_menus)의 값이다
     designerName: text(),
+    // 추가 요금 옵션(S-111, #659). 올릴 때 메뉴 값을 그대로 복사한다(시간대 안 칸은 고른 서비스 줄의 값). 없으면 빈 목록
+    extraOptions: jsonb()
+      .$type<ExtraOption[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     listPrice: integer().notNull(),
     durationMinutes: integer().notNull(),
     // 10/20/30/40/50 중 하나(정책값). DB는 10~50만 확인한다
@@ -160,6 +166,7 @@ export const slots = pgTable(
     check('slots_service_type_check', inValues(t.serviceType, SERVICE_TYPE_KEYS)),
     check('slots_discount_rate_check', sql`${t.discountRate} between 10 and 50`),
     check('slots_designer_name_check', designerNameCheck(t.designerName)),
+    check('slots_extra_options_check', extraOptionsCheck(t.extraOptions)),
     check('slots_time_order_check', sql`${t.endAt} > ${t.startAt}`),
     check(
       'slots_close_reason_check',
@@ -197,6 +204,11 @@ export const slotWindowMenus = pgTable(
     // 디자이너 이름(S-110, #615, 11/29). 올릴 때 메뉴 값을 복사한다. 시간대 하나에 여러 디자이너의 서비스를 담고,
     // 고를 수 있는 시작 시각은 서비스마다 이 디자이너 기준이다(이름이 빈 서비스는 모두와 묶인다)
     designerName: text(),
+    // 추가 요금 옵션(S-111, #659). 올릴 때 메뉴 값을 그대로 복사한다. 없으면 빈 목록
+    extraOptions: jsonb()
+      .$type<ExtraOption[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     listPrice: integer().notNull(),
     durationMinutes: integer().notNull(),
     // 10/20/30/40/50 중 하나(정책값). DB는 10~50만 확인한다
@@ -212,5 +224,6 @@ export const slotWindowMenus = pgTable(
     check('slot_window_menus_discount_rate_check', sql`${t.discountRate} between 10 and 50`),
     check('slot_window_menus_duration_check', sql`${t.durationMinutes} > 0`),
     check('slot_window_menus_designer_name_check', designerNameCheck(t.designerName)),
+    check('slot_window_menus_extra_options_check', extraOptionsCheck(t.extraOptions)),
   ],
 ).enableRLS();

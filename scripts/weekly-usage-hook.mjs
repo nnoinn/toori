@@ -192,17 +192,19 @@ export function latestReading(transcript, now = new Date()) {
       continue;
     }
     const at = Number.isNaN(time(entry?.timestamp)) ? nowIso : entry.timestamp;
-    if (raw) rawAt = at;
-    const content = entry?.message?.content;
-    if (!Array.isArray(content)) continue;
+    const content = Array.isArray(entry?.message?.content) ? entry.message.content : [];
+    let known = false;
     for (const block of content) {
       if (block?.type === 'tool_use' && block.name === USAGE_TOOL) {
         calls.set(block.id, at);
         latest = { status: 'pending', at };
+        known = true;
       } else if (block?.type === 'tool_result' && calls.has(block.tool_use_id)) {
         latest = { ...readingFromResult(block.content), at };
       }
     }
+    // 도구 이름이 있는데 위 모양(tool_use)으로 읽지 못한 줄만 따로 적는다. 아는 모양의 줄은 시각을 비교하지 않는다
+    if (raw && !known) rawAt = at;
   }
   // 도구 이름은 있는데 위 모양으로 못 찾았으면(앱 업데이트로 기록 모양이 바뀜) 막지 않는다
   if (rawAt && (!latest || time(rawAt) > time(latest.at))) return { status: 'unparsed', at: rawAt };

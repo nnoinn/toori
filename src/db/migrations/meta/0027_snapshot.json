@@ -1,6 +1,6 @@
 {
-  "id": "495785b7-ecb1-4a2e-9f4c-3de5709845e0",
-  "prevId": "0634c0c9-3bfc-4fc3-bd58-7f283fbd2ba9",
+  "id": "6d8c7828-e970-4449-be6f-159b3cebed3a",
+  "prevId": "2c55b26e-f029-4a42-a137-6741cc7d14a9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3635,6 +3635,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "extra_options": {
+          "name": "extra_options",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
         "list_price": {
           "name": "list_price",
           "type": "integer",
@@ -3701,6 +3708,10 @@
         "menus_designer_name_check": {
           "name": "menus_designer_name_check",
           "value": "\"menus\".\"designer_name\" is null or (\"menus\".\"designer_name\" = btrim(\"menus\".\"designer_name\") and \"menus\".\"designer_name\" <> '')"
+        },
+        "menus_extra_options_check": {
+          "name": "menus_extra_options_check",
+          "value": "jsonb_typeof(\"menus\".\"extra_options\") = 'array' and jsonb_array_length(\"menus\".\"extra_options\") <= 10"
         }
       },
       "isRLSEnabled": true
@@ -4387,6 +4398,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "extra_options": {
+          "name": "extra_options",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
         "list_price": {
           "name": "list_price",
           "type": "integer",
@@ -4476,6 +4494,10 @@
         "slot_window_menus_designer_name_check": {
           "name": "slot_window_menus_designer_name_check",
           "value": "\"slot_window_menus\".\"designer_name\" is null or (\"slot_window_menus\".\"designer_name\" = btrim(\"slot_window_menus\".\"designer_name\") and \"slot_window_menus\".\"designer_name\" <> '')"
+        },
+        "slot_window_menus_extra_options_check": {
+          "name": "slot_window_menus_extra_options_check",
+          "value": "jsonb_typeof(\"slot_window_menus\".\"extra_options\") = 'array' and jsonb_array_length(\"slot_window_menus\".\"extra_options\") <= 10"
         }
       },
       "isRLSEnabled": true
@@ -4723,6 +4745,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "extra_options": {
+          "name": "extra_options",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "list_price": {
           "name": "list_price",
@@ -5015,6 +5044,10 @@
         "slots_designer_name_check": {
           "name": "slots_designer_name_check",
           "value": "\"slots\".\"designer_name\" is null or (\"slots\".\"designer_name\" = btrim(\"slots\".\"designer_name\") and \"slots\".\"designer_name\" <> '')"
+        },
+        "slots_extra_options_check": {
+          "name": "slots_extra_options_check",
+          "value": "jsonb_typeof(\"slots\".\"extra_options\") = 'array' and jsonb_array_length(\"slots\".\"extra_options\") <= 10"
         },
         "slots_time_order_check": {
           "name": "slots_time_order_check",
