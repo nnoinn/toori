@@ -8,7 +8,14 @@ import { PUBLISH_PAUSE_CODES } from '@/server/policy/admin-notice';
 import { SERVICE_TYPE_KEYS, SHOP_CATEGORY_KEYS } from '@/server/policy/catalog';
 
 import { owners, profiles } from './accounts';
-import { createdAt, geographyPoint, inValues, timestamptz, updatedAt } from './types';
+import {
+  createdAt,
+  designerNameCheck,
+  geographyPoint,
+  inValues,
+  timestamptz,
+  updatedAt,
+} from './types';
 
 /**
  * 입점 상태(연결 #13, #50): 승인 대기 / 승인 / 반려 / 탈퇴(원장님이 탈퇴함, #154). 고객 화면·지도·매물 등록은 approved만 보므로
@@ -187,6 +194,9 @@ export const menus = pgTable(
     serviceType: text().notNull(),
     name: text().notNull(),
     description: text(),
+    // 디자이너 이름(S-110, #615, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 글자가 똑같아야 같은 사람으로 본다(같은 시간 매물 묶음).
+    // 앞뒤 공백은 저장할 때 빼고, 빈 글자는 저장하지 않는다(빈 이름은 null). 길이는 메뉴 저장 검사가 정책 값으로 본다
+    designerName: text(),
     // 정가(원)
     listPrice: integer().notNull(),
     durationMinutes: integer().notNull(),
@@ -195,7 +205,10 @@ export const menus = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [check('menus_service_type_check', inValues(t.serviceType, SERVICE_TYPE_KEYS))],
+  (t) => [
+    check('menus_service_type_check', inValues(t.serviceType, SERVICE_TYPE_KEYS)),
+    check('menus_designer_name_check', designerNameCheck(t.designerName)),
+  ],
 ).enableRLS();
 
 /** 대표·스타일 이미지 */
