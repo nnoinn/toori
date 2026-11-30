@@ -11,7 +11,7 @@ ALTER TABLE "slot_window_menus" ADD COLUMN "extra_options" jsonb DEFAULT '[]'::j
 ALTER TABLE "slots" ADD COLUMN "designer_name" text;--> statement-breakpoint
 ALTER TABLE "slots" ADD COLUMN "extra_options" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
 ALTER TABLE "menus" ADD CONSTRAINT "menus_designer_name_check" CHECK ("menus"."designer_name" is null or ("menus"."designer_name" = btrim("menus"."designer_name") and "menus"."designer_name" <> ''));--> statement-breakpoint
-ALTER TABLE "menus" ADD CONSTRAINT "menus_extra_options_check" CHECK (jsonb_typeof("menus"."extra_options") = 'array' and jsonb_array_length("menus"."extra_options") <= 10);--> statement-breakpoint
+ALTER TABLE "menus" ADD CONSTRAINT "menus_extra_options_check" CHECK (jsonb_typeof("menus"."extra_options") = 'array' and jsonb_array_length("menus"."extra_options") <= 11);--> statement-breakpoint
 ALTER TABLE "slot_window_menus" ADD CONSTRAINT "slot_window_menus_designer_name_check" CHECK ("slot_window_menus"."designer_name" is null or ("slot_window_menus"."designer_name" = btrim("slot_window_menus"."designer_name") and "slot_window_menus"."designer_name" <> ''));--> statement-breakpoint
 ALTER TABLE "slot_window_menus" ADD CONSTRAINT "slot_window_menus_extra_options_check" CHECK (jsonb_typeof("slot_window_menus"."extra_options") = 'array' and jsonb_array_length("slot_window_menus"."extra_options") <= 10);--> statement-breakpoint
 ALTER TABLE "slot_windows" ADD CONSTRAINT "slot_windows_close_reason_check" CHECK ("slot_windows"."close_reason" is null or "slot_windows"."close_reason" in ('other_channel', 'mistake', 'other', 'hold_released', 'admin', 'account_withdrawal', 'same_time_booked'));--> statement-breakpoint
