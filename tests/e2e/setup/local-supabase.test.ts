@@ -111,6 +111,7 @@ describe('E2E 앱 서버 환경변수', () => {
       'VAPID_PRIVATE_KEY',
       'SITE_LOCK_CODE',
       'NTS_SERVICE_KEY',
+      'ANTHROPIC_API_KEY',
       'DEV_FAKE_WITHDRAWAL',
       'DEV_FAKE_PAYMENT_FAILURE',
     ]) {
