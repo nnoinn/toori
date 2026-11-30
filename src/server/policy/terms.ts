@@ -31,7 +31,7 @@ export const CHECKOUT_CONSENT_VERSIONS = {
  * 고객 화면(src/app/(customer)/(tabs)/me/profile-rules.ts OPTIONAL_CONSENT_NAMES)에도 같은 이름이 있어서, 바꿀 때는 둘을 같이 바꾼다
  */
 export const OPTIONAL_CONSENT_NAMES = {
-  interest_alert: '관심 동네·찜한 샵 새 매물 알림',
+  interest_alert: '관심 동네·관심 샵 새 매물 알림',
   marketing: '이벤트·혜택 소식',
 } as const satisfies Partial<Record<TermsType, string>>;
 

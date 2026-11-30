@@ -53,7 +53,7 @@ export function groupByShop(items: readonly ListItem[]): ShopGroup[] {
 }
 
 /**
- * 찜한 샵 묶음(11/15 회의 3번). 시작이 가까운 순으로 받은 매물을 샵마다 모은다.
+ * 관심 샵 묶음(11/15 회의 3번). 시작이 가까운 순으로 받은 매물을 샵마다 모은다.
  * 샵은 가장 빠른 매물 순서이고, 샵 안의 매물 순서는 그대로다. 매물이 없는 샵은 묶음도 없다(11/18 정찬형)
  */
 export function groupByShopInOrder(items: readonly ListItem[]): ShopGroup[] {

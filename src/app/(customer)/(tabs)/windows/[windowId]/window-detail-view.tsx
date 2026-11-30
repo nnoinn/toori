@@ -7,7 +7,7 @@ type WindowDetailViewProps = {
   window: SlotWindowDetail;
   /** 이 샵을 찜했는지(#215). 고객으로 로그인하지 않았으면 false */
   favorite: boolean;
-  /** 관심 동네·찜한 샵 새 매물 알림에 동의했는지(찜 버튼의 동의 권유) */
+  /** 관심 동네·관심 샵 새 매물 알림에 동의했는지(찜 버튼의 동의 권유) */
   interestAlertAgreed: boolean;
 };
 
