@@ -5,7 +5,11 @@ import { REPORT_MEMO_LIMIT } from '@/server/policy/report';
 
 import {
   reachedReportMemoLimit,
+  REPORT_DIALOG_DESCRIPTION,
+  REPORT_DONE_DESCRIPTION,
+  REPORT_DONE_TITLE,
   REPORT_ERRORS,
+  REPORT_PRIVACY_NOTE,
   REPORT_REASON_OPTIONS,
   REPORT_REASON_TEXTS,
   reportDialogTitle,
@@ -142,5 +146,12 @@ describe('대상별 문구', () => {
     expect(reportNotFoundMessage('slot')).toBe('지금은 신고할 수 없는 매물이에요');
     expect(reportNotFoundMessage('window')).toBe('지금은 신고할 수 없는 매물이에요');
     expect(reportNotFoundMessage('shop')).toBe('지금은 신고할 수 없는 샵이에요');
+  });
+
+  it('창 안내: 누가 확인하는지(서비스 이름), 신고한 뒤 인사, 메모 칸의 개인정보 안내', () => {
+    expect(REPORT_DIALOG_DESCRIPTION).toBe('신고하면 투리가 확인해요.');
+    expect(REPORT_DONE_TITLE).toBe('신고했어요');
+    expect(REPORT_DONE_DESCRIPTION).toBe('투리가 확인할게요. 알려 주셔서 고마워요.');
+    expect(REPORT_PRIVACY_NOTE).toBe('전화번호 같은 개인정보는 적지 않아도 돼요.');
   });
 });
