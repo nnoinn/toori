@@ -22,9 +22,7 @@ export async function readWeeklySuggestShops(db: Db): Promise<WeeklySuggestShop[
     .select({ shopId: shops.id, ownerUserId: owners.userId })
     .from(shops)
     .innerJoin(owners, eq(owners.id, shops.ownerId))
-    .where(
-      and(eq(shops.status, 'approved'), isNull(owners.withdrawnAt)),
-    )
+    .where(and(eq(shops.status, 'approved'), isNull(owners.withdrawnAt)))
     .orderBy(asc(shops.createdAt), asc(shops.id));
 }
 
