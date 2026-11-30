@@ -252,6 +252,7 @@ erDiagram
 | name | text | 서비스 이름(원장님 자유) |
 | description | text, null | 상세 설명(원장님 자유) |
 | designer_name | text, null | 디자이너 이름(S-110, #615, 0026, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다. 길이는 메뉴 저장 검사가 본다 |
+| extra_options | jsonb | 추가 요금 옵션(S-111, #659, 0026). `ExtraOption[]`(`{ id, name, amount, group? }`, 타입은 `src/db/schema/shops.ts`), 기본 `[]`. check `menus_extra_options_check`: 배열이고 10줄(정책 값 `EXTRA_OPTIONS_PER_MENU`) 이하. 이름 30자·묶음 20자·금액 100원~1,000,000원(10원 단위)·같은 이름 막기는 메뉴 저장 검사가 정책 값(`src/server/policy/extra-options.ts`)으로 본다. id는 줄을 만들 때 정하고 고쳐도 바꾸지 않는다 |
 | list_price | integer | 정가(원) |
 | duration_minutes | integer | 소요 시간(분). 30분 단위(#108, 저장할 때 서버에서 확인) |
 | sort_order | integer | |
@@ -280,6 +281,7 @@ erDiagram
 | menu_name | text | 등록 당시 값 |
 | menu_description | text, null | 등록 당시 값 |
 | designer_name | text, null | 등록 당시 메뉴의 디자이너 이름(S-110, 0026). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(`slot_window_menus`)의 값. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slots_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다 |
+| extra_options | jsonb | 등록 당시 메뉴의 추가 요금 옵션(S-111, 0026, 기본 `[]`, check `slots_extra_options_check`). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄의 값. 메뉴를 고쳐도 그대로다 |
 | list_price | integer | 등록 당시 정가 |
 | duration_minutes | integer | 등록 당시 소요 시간 |
 | discount_rate | integer | 10/20/30/40/50 중 하나(정책 설정값, `check`로 10~50) |
@@ -354,6 +356,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | menu_id | uuid → menus | unique(`window_id`, `menu_id`): 한 시간대에 같은 메뉴는 한 번 |
 | service_type, menu_name, menu_description, list_price, duration_minutes | | 올릴 때 값(매물처럼 나중에 메뉴를 고쳐도 그대로) |
 | designer_name | text, null | 올릴 때 메뉴의 디자이너 이름(S-110, 0026). 시간대 하나에 여러 디자이너의 서비스를 담고, 고를 수 있는 시작 시각은 서비스마다 이 디자이너 기준이다(11/29). 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slot_window_menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다 |
+| extra_options | jsonb | 올릴 때 메뉴의 추가 요금 옵션(S-111, 0026, 기본 `[]`, check `slot_window_menus_extra_options_check`) |
 | discount_rate | integer | 서비스마다 10/20/30/40/50 중 하나(`check`로 10~50) |
 | sale_price | integer | 할인가 = 정가 × (1 − 할인율), 원 미만 버림. 서버가 계산해서 저장 |
 | created_at | timestamptz | |
@@ -899,4 +902,4 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 2026-11-23 | 회원 탈퇴(#154, 11/23 nnoinn 승인): 탈퇴 기록 `account_withdrawals`, `shops.status`에 `withdrawn`, `slots`·`slot_windows.close_reason`에 `account_withdrawal`, `customers`·`owners.user_id` unique를 탈퇴하지 않은 계정 하나로(부분 unique), `coupons.forfeited_at`, `profiles.identity_hash`(같은 사람 표시, 5년). 30일 뒤 지우는 칸(`owners.phone`, `shops.business_doc_path`, `payout_accounts.account_number_encrypted`·`account_holder`, `profiles.email`)은 빈 값 허용. 두 계정이 모두 탈퇴하고 30일이 지나면 로그인 정보를 지우므로 `profiles`의 `auth.users` FK를 끊는다((가)). 마이그레이션 0023 |
 | 2026-11-29 | 관심 매물·첫 로그인 안내(#616, 11/29 nnoinn 승인, 0024): `slot_interests`(한 시술 매물·시간대 중 하나, 고객+대상마다 한 번, 탈퇴 때 지움), `customers.onboarding_seen_at`. 관심 샵은 `favorites` 그대로 |
 | 2026-11-30 | 공지·신고·별점(#616, 11/29 nnoinn 승인, 0025): `notices`, `notifications.status`에 `inbox_only`(푸시 없이 알림함에만), `reports`(사유에 S-111 `undisclosed_extra_charge` 포함, 같은 대상 한 번), `reservation_ratings`. 닫은 공지는 기기 쿠키에 기억한다((가)) |
-| 2026-11-30 | S-110 1번 PR(칸만, #615, 11/29 nnoinn 승인, 0026): `menus`·`slots`·`slot_window_menus`의 `designer_name`(선택, 앞뒤 공백 없는 이름만), `slots`·`slot_windows.close_reason`에 `same_time_booked`(같은 시간 예약), `reservations.same_time_reopened_at`. 디자이너 이름은 11/29 결정대로 `slot_windows`가 아니라 서비스 줄에 둔다. 겹침 규칙(0002 EXCLUDE, 0011 트리거)은 2번 PR에서 바꾼다 |
+| 2026-11-30 | S-110 1번 PR(칸만, #615, 11/29 nnoinn 승인, 0026): `menus`·`slots`·`slot_window_menus`의 `designer_name`(선택, 앞뒤 공백 없는 이름만), `slots`·`slot_windows.close_reason`에 `same_time_booked`(같은 시간 예약), `reservations.same_time_reopened_at`. 디자이너 이름은 11/29 결정대로 `slot_windows`가 아니라 서비스 줄에 둔다. 겹침 규칙(0002 EXCLUDE, 0011 트리거)은 2번 PR에서 바꾼다 S-111 ① 추가 요금 옵션(#659, 11/30 nnoinn 승인)도 같은 0026에 넣었다: `menus`·`slots`·`slot_window_menus`의 `extra_options`(jsonb 배열, 기본 `[]`, 10줄 이하). 줄 모양 타입 `ExtraOption`은 스키마가 서버 코드를 가져오지 않게 스키마 파일에 두고, 한도 숫자는 정책 파일에 둔다 |
