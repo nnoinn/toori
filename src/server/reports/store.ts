@@ -5,7 +5,7 @@ import 'server-only';
 import { and, eq, isNull, lte, ne, or } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
-import { reports, shops, slots, slotWindows } from '@/db/schema';
+import { reports, shops, slots } from '@/db/schema';
 import type { ReportReason } from '@/db/schema/feedback';
 import { newCustomerOnlyVisible } from '@/server/customers';
 import { customerVisibleShop } from '@/server/shops/visibility';
@@ -43,18 +43,15 @@ export async function readReportableTarget(
           customerVisibleShop(),
           isNull(slots.windowId),
           or(ne(slots.status, 'scheduled'), lte(slots.publishAt, now)),
+          newCustomerOnlyVisible(customerId),
         ),
       )
       .limit(1);
     return row ? { shopId: row.shopId, slotId: target.id, windowId: null } : null;
   }
   if (target.kind === 'window') {
-    const [window] = await db
-      .select({ shopId: slotWindows.shopId })
-      .from(slotWindows)
-      .where(eq(slotWindows.id, target.id))
-      .limit(1);
-    return window ? { shopId: window.shopId, slotId: null, windowId: target.id } : null;
+    const detail = await getSlotWindow(db, { windowId: target.id, customerId, now });
+    return detail ? { shopId: detail.shop.shopId, slotId: null, windowId: target.id } : null;
   }
   const [shop] = await db
     .select({ id: shops.id })
@@ -98,7 +95,7 @@ export async function hasReport(
       ? eq(reports.slotId, target.id)
       : target.kind === 'window'
         ? eq(reports.windowId, target.id)
-        : eq(reports.shopId, target.id);
+        : and(eq(reports.shopId, target.id), isNull(reports.slotId), isNull(reports.windowId));
   const [row] = await db
     .select({ id: reports.id })
     .from(reports)
