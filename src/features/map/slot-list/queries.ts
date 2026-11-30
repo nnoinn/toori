@@ -53,7 +53,7 @@ type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 /** 지도에 한 번에 찍는 샵 수 상한. 넓게 축소해도 응답이 너무 커지지 않게 한다 */
 export const MAP_SHOP_LIMIT = 300;
 
-/** 매물을 찾는 범위: 지도 영역, 시·군·구(지도 없는 매물 목록), 그 고객이 찜한 샵(#215, C-209) */
+/** 매물을 찾는 범위: 지도 영역, 시·군·구(지도 없는 매물 목록), 그 고객의 관심 샵(#215, C-209) */
 export type SlotArea = { bounds: MapBounds } | { sigunguCode: string } | { favoritesOf: string };
 
 /** 범위 → 조건 */
@@ -360,7 +360,7 @@ type SlotRow = {
   newCustomerOnly: boolean;
   holdCustomerId: string | null;
   holdExpiresAt: Date | null;
-  /** 기준점이 없으면(찜한 샵 매물, 위치를 아직 안 고름) null */
+  /** 기준점이 없으면(관심 샵 매물, 위치를 아직 안 고름) null */
   distanceMeters: number | null;
   imagePath: string | null;
 };
@@ -471,12 +471,12 @@ async function toWindowItems(
   });
 }
 
-/** 찜한 샵 매물 화면에 한 번에 보여주는 수 상한(찜한 샵의 지금 예약할 수 있는 매물이라 많지 않다). 시간대도 1개로 센다 */
+/** 관심 샵 매물 화면에 한 번에 보여주는 수 상한(관심 샵의 지금 예약할 수 있는 매물이라 많지 않다). 시간대도 1개로 센다 */
 export const FAVORITE_SLOT_LIMIT = 50;
 
 /**
- * 찜한 샵의 지금 예약할 수 있는 매물(#215 2장, C-209). 목록·지도와 같은 조건(승인 샵·게시중·신규 고객 전용)이고 임박순이다.
- * 찜한 샵의 시간대(#308)도 가장 빠른 시작 순으로 섞는다. origin(내 위치·고른 동네)이 있으면 거리를 같이 준다
+ * 관심 샵의 지금 예약할 수 있는 매물(#215 2장, C-209). 목록·지도와 같은 조건(승인 샵·게시중·신규 고객 전용)이고 임박순이다.
+ * 관심 샵의 시간대(#308)도 가장 빠른 시작 순으로 섞는다. origin(내 위치·고른 동네)이 있으면 거리를 같이 준다
  */
 export async function selectFavoriteSlots(
   db: DbReader,

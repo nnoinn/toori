@@ -1,5 +1,5 @@
 // 시간대 매물 쿼리 조건 (#308). 서버에서 쓴다.
-// notWindowSlot(): 지금 매물 목록·지도·찜한 샵 목록에서 시간대 안에서 만든 매물을 빼는 조건(정찬형 queries.ts가 넣는다).
+// notWindowSlot(): 지금 매물 목록·지도·관심 샵 목록에서 시간대 안에서 만든 매물을 빼는 조건(정찬형 queries.ts가 넣는다).
 // staleWindowHold(): 결제 없이 홀딩이 끝난 시간대 칸(시간을 막지 않고 닫아도 된다, ③).
 //   시간대 안 매물은 손님이 [예약하기]를 눌러 만든 칸이라 목록에는 시간대 카드로만 보인다
 
@@ -14,7 +14,7 @@ export function notWindowSlot(): SQL {
   return isNull(slots.windowId);
 }
 
-/** 시간대를 찾는 범위: 지도 영역, 시·군·구, 그 고객이 찜한 샵(지금 매물 목록 SlotArea와 같다) */
+/** 시간대를 찾는 범위: 지도 영역, 시·군·구, 그 고객의 관심 샵(지금 매물 목록 SlotArea와 같다) */
 export type WindowArea = { bounds: MapBounds } | { sigunguCode: string } | { favoritesOf: string };
 
 const float = (value: number) => sql`${value}::float8`;

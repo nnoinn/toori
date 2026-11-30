@@ -21,7 +21,7 @@ const REQUIRED_ONLY = {
 };
 
 describe('고객 약관 동의', () => {
-  it('필수 4개(만 14세·이용약관·개인정보·위치기반), 선택 2개(관심 동네·찜한 샵 알림이 위)', () => {
+  it('필수 4개(만 14세·이용약관·개인정보·위치기반), 선택 2개(관심 동네·관심 샵 알림이 위)', () => {
     expect(AGREEMENT_ITEMS.filter((item) => item.required).map((item) => item.key)).toEqual([
       'age14',
       'service',
@@ -85,14 +85,14 @@ describe('문구 안의 시각·기간', () => {
     expect(formatMonthsLabel(6)).toBe('6개월');
   });
 
-  it('관심 동네·찜한 샵 알림 설명에 정책값 시각이 들어간다(오후 1시, 밤 9시~아침 8시, 2년)', () => {
+  it('관심 동네·관심 샵 알림 설명에 정책값 시각이 들어간다(오후 1시, 밤 9시~아침 8시, 2년)', () => {
     const text = AGREEMENT_ITEMS.find((item) => item.key === 'interest_alert')?.description?.join(
       ' ',
     );
     expect(text).toContain('오후 1시');
     expect(text).toContain('밤 9시부터 아침 8시까지');
     expect(text).toContain('2년마다');
-    expect(text).toContain('받는 정보: 관심 동네와 찜한 샵의 새 할인 매물 소식(광고성 정보)');
+    expect(text).toContain('받는 정보: 관심 동네와 관심 샵의 새 할인 매물 소식(광고성 정보)');
   });
 
   it('이벤트·혜택 동의 설명은 무엇을 보내는지 따로 알린다', () => {
@@ -121,7 +121,7 @@ describe('가입 동의 항목과 동의 문구 1장', () => {
     );
   });
 
-  it('선택 동의 설명이 문서 7장(관심 동네·찜한 샵 알림)·1-2(이벤트·혜택)와 줄마다 같다', () => {
+  it('선택 동의 설명이 문서 7장(관심 동네·관심 샵 알림)·1-2(이벤트·혜택)와 줄마다 같다', () => {
     // 문서는 "- " 목록이고 끝에 마침표가 없다. 화면은 줄마다 마침표로 끝난다
     const block = (heading: string) =>
       consentDoc.split(heading)[1].split('```')[1].split('\n').slice(1).filter(Boolean);

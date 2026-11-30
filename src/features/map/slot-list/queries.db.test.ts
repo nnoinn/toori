@@ -103,7 +103,7 @@ describeDb('홈 목록·지도 조회', () => {
     });
   });
 
-  it('시간대 안에서 손님이 만든 매물은 목록·매물 수·지도·찜한 샵 매물에서 빠진다(#308, 시간대 카드로만 보인다)', async () => {
+  it('시간대 안에서 손님이 만든 매물은 목록·매물 수·지도·관심 샵 매물에서 빠진다(#308, 시간대 카드로만 보인다)', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const me = await createTestCustomer(tx);
@@ -136,10 +136,10 @@ describeDb('홈 목록·지도 조회', () => {
     });
   });
 
-  it('찜한 샵 매물: 내가 찜한 샵의 보이는 매물만 임박순, 기준점이 없으면 거리 없음(#215, C-209)', async () => {
+  it('관심 샵 매물: 내가 관심 샵의 보이는 매물만 임박순, 기준점이 없으면 거리 없음(#215, C-209)', async () => {
     await withRollback(async (tx) => {
       const liked = await createTestShop(tx, { status: 'approved' });
-      // 찜한 샵이 멀리 있어도(지도 영역·시·군·구와 상관없이) 나온다
+      // 관심 샵이 멀리 있어도(지도 영역·시·군·구와 상관없이) 나온다
       const likedFar = await createTestShop(tx, {
         status: 'approved',
         location: FAR_LOCATION,

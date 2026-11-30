@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { clampSheetHeight, nextSheetOnTap, SHEET_FLICK_SPEED, snapSheet } from './sheet-drag';
+import { clampSheetHeight, nextSheetOnTap, SHEET_FLICK_SPEED, snapSheet } from './sheet-snap';
 
 // 폰 화면 높이 700px 기준: 내림(손잡이만) = 60, 반 = 350, 전체 = 700
 const POINTS = { min: 60, half: 350, full: 700 };
@@ -33,6 +33,14 @@ describe('놓았을 때 붙을 곳', () => {
     expect(snapSheet({ height: 660, points: POINTS, velocity: down })).toBe('half');
     expect(snapSheet({ height: 320, points: POINTS, velocity: down })).toBe('min');
     expect(snapSheet({ height: 60, points: POINTS, velocity: down })).toBe('min');
+  });
+});
+
+describe('단계 높이에 딱 맞춰 있을 때', () => {
+  it('튕기면 그 단계에 머물지 않고 튕긴 쪽의 다음 단계로 간다', () => {
+    const at = POINTS.half;
+    expect(snapSheet({ height: at, points: POINTS, velocity: -SHEET_FLICK_SPEED })).toBe('full');
+    expect(snapSheet({ height: at, points: POINTS, velocity: SHEET_FLICK_SPEED })).toBe('min');
   });
 });
 

@@ -1,7 +1,7 @@
-// 관심 동네·찜한 샵 새 매물 알림 보내기 (C-601·C-209, W17 ②, #270). 예약 작업(/api/cron/slot-digest)이 매일 오후 1시에 부른다.
+// 관심 동네·관심 샵 새 매물 알림 보내기 (C-601·C-209, W17 ②, #270). 예약 작업(/api/cron/slot-digest)이 매일 오후 1시에 부른다.
 // 보내기가 끝나면 알림함 기간(최근 90일)이 지난 알림을 지운다(#371).
 // 광고성 정보라 제목 앞에 (광고)와 보내는 곳, 내용에 수신 거부 방법을 넣고, 밤 9시~아침 8시에는 보내지 않는다(동의 문구 6장).
-// 받는 고객은 '관심 동네·찜한 샵 새 매물 알림' 동의(interest_alert)만 본다. 이벤트·혜택 동의(marketing)와 상관없다(11/8).
+// 받는 고객은 '관심 동네·관심 샵 새 매물 알림' 동의(interest_alert)만 본다. 이벤트·혜택 동의(marketing)와 상관없다(11/8).
 
 import 'server-only';
 
@@ -52,7 +52,7 @@ export function isQuietHour(now: Date): boolean {
 
 /**
  * 알림 문구와 열 주소. 매물이 없으면 null.
- * 찜한 샵 매물이 있으면 찜한 샵 매물 화면, 관심 동네 매물만 있으면 매물이 가장 많은 동네 목록으로 간다(#270)
+ * 관심 샵 매물이 있으면 관심 샵 매물 화면, 관심 동네 매물만 있으면 매물이 가장 많은 동네 목록으로 간다(#270)
  */
 export function digestMessage(
   slots: readonly DigestSlot[],
@@ -75,7 +75,7 @@ export function digestMessage(
   const hasFavorite = slots.some((slot) => slot.favorite);
 
   const places: string[] = [];
-  if (hasFavorite) places.push('찜한 샵');
+  if (hasFavorite) places.push('관심 샵');
   if (regions.length > 0) {
     places.push(
       regions.length > 1 ? `${regions[0].name} 외 ${regions.length - 1}곳` : regions[0].name,

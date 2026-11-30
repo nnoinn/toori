@@ -19,12 +19,14 @@ import {
   ShopPhoneLink,
   ShopProfileLink,
 } from './detail-parts';
+import { InterestButton } from '../../home/favorites/interest-button';
 import { shopProfilePath } from '../../shops/[shopId]/shop-format';
 import { type DetailTab, DetailTabs } from './detail-tabs';
 import { FavoriteButton } from './favorite-button';
 import { ReserveButton } from './reserve-button';
 import { ShareButton } from './share-button';
 import { slotShareText, slotShareTitle } from './share-rules';
+
 import type { SlotDetail } from './types';
 
 type SlotDetailViewProps = {
@@ -33,8 +35,10 @@ type SlotDetailViewProps = {
   serverNow: string;
   /** 이 샵을 찜했는지(#215). 고객으로 로그인하지 않았으면 false */
   favorite: boolean;
-  /** 관심 동네·찜한 샵 새 매물 알림에 동의했는지(찜 버튼의 동의 권유) */
+  /** 관심 동네·관심 샵 새 매물 알림에 동의했는지(찜 버튼의 동의 권유) */
   interestAlertAgreed: boolean;
+  /** 이 매물을 관심 매물로 두었는지(C-211). 고객으로 로그인하지 않았으면 false */
+  slotInterested: boolean;
   /** 이 샵의 다른 매물(지금 매물은 빼고, 시작이 가까운 순) */
   otherItems: ListItem[];
 };
@@ -61,6 +65,7 @@ export function SlotDetailView({
   serverNow,
   favorite,
   interestAlertAgreed,
+  slotInterested,
   otherItems,
 }: SlotDetailViewProps) {
   const { menu, shop } = slot;
@@ -93,17 +98,23 @@ export function SlotDetailView({
       </div>
 
       <Card className="mx-4 gap-3 px-4 text-base md:sticky md:top-22 md:col-start-2 md:row-span-3 md:row-start-1 md:mx-0 md:p-5">
-        {/* 오른쪽 위 [공유](C-310): 링크를 붙이면 할인율·시간·샵 이름 미리보기 그림이 뜬다 */}
+        {/* 오른쪽 위 [공유](C-310)와 [관심 매물](C-211). 공유 링크를 붙이면 할인율·시간·샵 이름 미리보기 그림이 뜨고, 관심 매물은 관심 화면 [매물 보기]에 모은다 */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 flex-col gap-1">
             <p className="text-sm text-muted-foreground">{shop.name}</p>
             <h2 className="text-xl font-bold">{menu.name}</h2>
           </div>
-          <ShareButton
-            slotId={slot.slotId}
-            title={slotShareTitle(slot)}
-            text={slotShareText(slot)}
-          />
+          <div className="flex shrink-0 items-start gap-1.5">
+            <ShareButton
+              slotId={slot.slotId}
+              title={slotShareTitle(slot)}
+              text={slotShareText(slot)}
+            />
+            <InterestButton
+              target={{ kind: 'slot', id: slot.slotId }}
+              interested={slotInterested}
+            />
+          </div>
         </div>
         <SlotBadges kinds={slot.badges} />
         <Price
