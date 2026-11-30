@@ -96,7 +96,7 @@ const config = {
     'src/app/(customer)/(focus)/login/login-params.ts',
     'src/app/(customer)/(focus)/join/agreements.ts',
     // 11/30: 3단계 고객 규칙(정찬형). 검색(C-210)·홈 바로가기(C-213)·최근 본 매물(C-212)·공유(C-310)·첫 안내(C-107)·
-    // 샵 프로필 판매자 정보(C-309)·아낀 금액(C-108)·샵 묶음(관심 샵 C-211)
+    // 샵 프로필 판매자 정보(C-309)·아낀 금액(C-108)·샵 묶음(관심 샵 C-211)·관심 화면 탭과 관심 매물 하트(C-211)
     'src/features/map/search.ts',
     'src/app/(customer)/(tabs)/home/search-rules.ts',
     'src/app/(customer)/(tabs)/home/lobby-rules.ts',
@@ -106,6 +106,8 @@ const config = {
     'src/app/(customer)/(tabs)/shops/*/shop-format.ts',
     'src/app/(customer)/(tabs)/me/profile-rules.ts',
     'src/features/map/slot-list/shop-groups.ts',
+    'src/app/(customer)/(tabs)/home/favorites/interest-tabs.ts',
+    'src/app/(customer)/(tabs)/home/favorites/slot-interest-rules.ts',
     // 11/30: 그 밖의 고객 규칙(정찬형). 예약 확인·결제(동의 문구는 문서와 줄마다 비교), 가입·되살리기·탈퇴, 결제 중 칩,
     // 쿠폰함·관심 동네·알림함, 예약 상세(취소·합의 후 취소·이의제기·환불 내역·노쇼·무효), 시간대 상세, 지도·동네·목록 결과.
     // 지도 아래 시트는 붙을 곳 규칙(sheet-snap.ts)만 넣는다(손가락 따라오기 sheet-drag.ts는 화면 코드라 단위 테스트가 닿지 않는다)
