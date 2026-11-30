@@ -2,7 +2,7 @@
 // 기댓값의 근거: docs/stage3-spec.md A-107, docs/schema-v1.md notices(#616 11/27 제안·11/29 승인),
 // 띠는 가장 최근 하나만·닫으면 예전 공지를 대신 띄우지 않음(11/30 강규민 제안)
 
-import { and, count, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, like } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import { customers, notices, notifications, owners, shops } from '@/db/schema';
@@ -130,31 +130,17 @@ describeDb('공지 저장·조회 (실제 DB)', () => {
           createdBy: admin,
           now: NOW,
         });
+        // 이 공지로 들어간 줄(내가 만든 네 계정 중)은 대상 계정 종류의 탈퇴하지 않은 계정 하나뿐이다
         const reached = await tx
           .select({ userId: notifications.userId, accountType: notifications.accountType })
           .from(notifications)
           .where(
             and(
               inArray(notifications.userId, mine),
-              eq(
-                notifications.dedupeKey,
-                `notice.posted:${only.noticeId}:${audience}:${expected[0]}`,
-              ),
+              like(notifications.dedupeKey, `notice.posted:${only.noticeId}:%`),
             ),
           );
         expect(reached).toEqual([{ userId: expected[0], accountType: audience }]);
-        const others = await tx
-          .select({ accountType: notifications.accountType })
-          .from(notifications)
-          .where(
-            and(
-              inArray(notifications.userId, mine),
-              eq(notifications.event, 'notice.posted'),
-              inArray(notifications.accountType, [audience === 'customer' ? 'owner' : 'customer']),
-            ),
-          );
-        // 다른 계정 종류에는 첫 전체 공지 한 줄만 있다
-        expect(others).toHaveLength(1);
         expect(only.inboxCount).toBe(audience === 'customer' ? activeCustomers : activeOwners);
       }
     });
