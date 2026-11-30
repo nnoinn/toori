@@ -163,6 +163,8 @@ export const BOOKING_LINKS = {
   'refunds.reservation_id': 'delete',
   'agreed_cancel_requests.reservation_id': 'delete',
   'disputes.reservation_id': 'delete',
+  // 이용 만족도 별점(C-508, #616)은 그 예약 것만 지운다
+  'reservation_ratings.reservation_id': 'delete',
   'owner_penalties.reservation_id': 'delete',
   // 운영자 정산 보류(#373 ②)는 그 예약 것만 지운다. 샵 전체 보류(shop_id)는 예약을 가리키지 않아 그대로다
   'settlement_holds.reservation_id': 'delete',
