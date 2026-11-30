@@ -8,6 +8,14 @@ import { TERMS_TYPES } from '@/db/schema/accounts';
 import { ADMIN_REASON_LIMIT, STUCK_CANCEL_MINUTES, STUCK_ORDER_MINUTES } from './admin';
 import { BANK_CODES, BANKS } from './banks';
 import {
+  EXTRA_OPTION_AMOUNT_MAX,
+  EXTRA_OPTION_AMOUNT_MIN,
+  EXTRA_OPTION_AMOUNT_STEP,
+  EXTRA_OPTION_GROUP_MAX,
+  EXTRA_OPTION_NAME_MAX,
+  EXTRA_OPTIONS_PER_MENU,
+} from './extra-options';
+import {
   CRON_FAILURE_ALERT_COUNT,
   CRON_RUN_KEEP_DAYS,
   CRON_RUN_TIMEOUT_MINUTES,
@@ -199,5 +207,16 @@ describe('주간 매물 등록 권유 (S-411)', () => {
   it('지난 4주 판매를 보고 최대 3개 권한다(명세 🟡, #626)', () => {
     expect(WEEKLY_SUGGEST_LOOKBACK_WEEKS).toBe(4);
     expect(WEEKLY_SUGGEST_MAX_ITEMS).toBe(3);
+  });
+});
+
+describe('추가 요금 옵션 (S-111, #659 11/29 nnoinn)', () => {
+  it('이름 30자, 묶음 이름 20자, 금액 100원~1,000,000원 10원 단위, 메뉴당 10줄', () => {
+    expect(EXTRA_OPTION_NAME_MAX).toBe(30);
+    expect(EXTRA_OPTION_GROUP_MAX).toBe(20);
+    expect([EXTRA_OPTION_AMOUNT_MIN, EXTRA_OPTION_AMOUNT_MAX, EXTRA_OPTION_AMOUNT_STEP]).toEqual([
+      100, 1_000_000, 10,
+    ]);
+    expect(EXTRA_OPTIONS_PER_MENU).toBe(10);
   });
 });
