@@ -56,18 +56,23 @@ test('매물 상세의 [관심 매물]을 누르면 관심 화면 [매물 보기
   await expect(page.getByText('아직 관심 매물이 없어요')).toBeVisible();
 });
 
-/** 홈에서 동네를 고른다(이미 골랐으면 그대로). 시드 샵은 안산시 단원구에 있다 */
+/**
+ * 홈에서 동네를 고른다(이미 골랐으면 그대로). 시드 샵은 안산시 단원구에 있다.
+ * 동네를 고르면 홈에 검색 칸이 나온다. 그걸 보고 넘어가야 동네가 저장되기 전에 다른 화면으로 가지 않는다
+ */
 async function pickArea(page: Page) {
   await page.goto('/home');
   const pick = page.getByRole('button', { name: '동네 고르기' });
-  await expect(pick.or(page.getByText('지금 예약할 수 있는').first())).toBeVisible();
-  if (await pick.isVisible()) {
-    await pick.click();
+  const search = page.getByRole('searchbox', { name: '샵·메뉴 이름으로 매물 찾기' });
+  await expect(pick.or(search).first()).toBeVisible();
+  if (await pick.first().isVisible()) {
+    await pick.first().click();
     await page
       .getByRole('region', { name: '지금 영업하는 동네' })
       .getByRole('button', { name: '안산시 단원구' })
       .click();
   }
+  await expect(search).toBeVisible();
 }
 
 test('매물 카드의 하트를 누르면 관심 화면에 나오고 상세 [관심 매물]도 눌려 있다. 관심 화면에서 하트를 풀면 빠진다', async ({

@@ -44,13 +44,32 @@ const subscribeNothing = () => () => {};
 /**
  * 관심 매물 값을 들고 있는 작은 저장소. 값이 바뀌면 구독한 하트만 다시 그린다.
  * React context 값을 바꾸면 아직 다 그리지 못한 화면(스트리밍 중인 Suspense)까지 처음부터 다시 그려서
- * 느린 컴퓨터에서 화면이 두 번 그려지거나 버튼이 잠깐 안 눌렸다(#667 E2E). 그래서 context에는 바뀌지 않는 저장소만 둔다
+ * 느린 컴퓨터에서 화면이 두 번 그려지거나 버튼이 잠깐 안 눌렸다(#667 E2E). 그래서 context에는 바뀌지 않는 저장소만 둔다.
+ * 내 관심 매물은 하트나 [관심 매물]이 처음 화면에 나올 때 한 번 읽는다(하트가 없는 화면은 서버에 묻지 않는다)
  */
 function createInterestStore() {
   let state = INITIAL_STATE;
+  let requested = false;
   const listeners = new Set<() => void>();
+  const loaded = (keys: Set<string>) => {
+    state = { ...state, keys };
+    for (const listener of listeners) listener();
+  };
   return {
     get: () => state,
+    /** 아직 읽지 않았으면 읽는다. 여러 하트가 불러도 한 번만 묻는다 */
+    ensureLoaded() {
+      if (requested) return;
+      requested = true;
+      loadInterestIds()
+        .then((result) => loaded(result.ok ? interestKeysFrom(result.data) : new Set()))
+        // 읽지 못해도 하트는 쓸 수 있게 빈 모음으로 둔다(누르면 저장하면서 다시 확인한다)
+        .catch(() => loaded(new Set()));
+    },
+    /** 화면 틀이 숨었다가 다시 보이면(로그인하고 돌아온 경우 등) 다음 하트가 다시 읽게 한다 */
+    forget() {
+      requested = false;
+    },
     update(next: (prev: InterestState) => InterestState) {
       state = next(state);
       for (const listener of listeners) listener();
@@ -85,7 +104,7 @@ const SlotInterestsContext = createContext<SlotInterestsContextValue | null>(nul
 
 /**
  * 관심 매물(C-211) 상태. 메뉴가 있는 고객 화면 틀((tabs)/layout.tsx)에 한 번 둔다.
- * 화면에 들어올 때 내 관심 매물·시간대 id를 한 번 읽고, 카드 하트와 매물·시간대 상세의 [관심 매물]이 이 값을 같이 쓴다.
+ * 하트가 처음 나올 때 내 관심 매물·시간대 id를 한 번 읽고, 카드 하트와 매물·시간대 상세의 [관심 매물]이 이 값을 같이 쓴다.
  * 그래서 상세에서 누르고 목록으로 돌아와도(Next.js가 숨겨 두었던 화면) 하트가 맞게 보인다
  */
 export function SlotInterestsProvider({ children }: { children: React.ReactNode }) {
@@ -93,19 +112,8 @@ export function SlotInterestsProvider({ children }: { children: React.ReactNode 
   const [store] = useState(createInterestStore);
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    let alive = true;
-    const loaded = (keys: Set<string>) => {
-      if (alive) store.update((prev) => ({ ...prev, keys }));
-    };
-    loadInterestIds()
-      .then((result) => loaded(result.ok ? interestKeysFrom(result.data) : new Set()))
-      // 읽지 못해도 하트는 쓸 수 있게 빈 모음으로 둔다(누르면 저장하면서 다시 확인한다)
-      .catch(() => loaded(new Set()));
-    return () => {
-      alive = false;
-    };
-  }, [store]);
+  // 화면 틀이 숨으면(다른 화면 묶음으로 갔을 때) 다음에 보일 때 하트가 다시 읽게 한다
+  useEffect(() => () => store.forget(), [store]);
 
   useEffect(() => {
     if (!notice) return;
@@ -183,6 +191,10 @@ export function useSlotInterests(): SlotInterestsValue | null {
     context ? context.store.get : initialSnapshot,
     initialSnapshot,
   );
+  // 이 하트(버튼)가 화면에 나오면 내 관심 매물을 읽는다(이미 읽었으면 그대로)
+  useEffect(() => {
+    context?.store.ensureLoaded();
+  }, [context]);
   if (!context) return null;
   return { ...state, toggle: context.toggle, notify: context.notify };
 }
