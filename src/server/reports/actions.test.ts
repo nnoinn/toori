@@ -120,9 +120,7 @@ describe('신고하기', () => {
       ok: false,
       error: { code: 'TARGET_NOT_FOUND', message: '지금은 신고할 수 없는 매물이에요' },
     });
-    expect(
-      await submitReport({ ...INPUT, target: { kind: 'shop', id: SHOP_ID } }),
-    ).toMatchObject({
+    expect(await submitReport({ ...INPUT, target: { kind: 'shop', id: SHOP_ID } })).toMatchObject({
       ok: false,
       error: { code: 'TARGET_NOT_FOUND', message: '지금은 신고할 수 없는 샵이에요' },
     });

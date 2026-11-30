@@ -26,7 +26,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 대상 모양이 맞는지(종류가 목록에 있고 id가 uuid). 틀리면 null(저장 함수는 TARGET_NOT_FOUND로 답한다) */
 export function toReportTarget(value: unknown): ReportTarget | null {
   const raw = (value ?? {}) as Record<string, unknown>;
-  if (typeof raw.kind !== 'string' || !(REPORT_TARGET_KINDS as readonly string[]).includes(raw.kind)) {
+  if (
+    typeof raw.kind !== 'string' ||
+    !(REPORT_TARGET_KINDS as readonly string[]).includes(raw.kind)
+  ) {
     return null;
   }
   if (typeof raw.id !== 'string' || !UUID.test(raw.id)) return null;

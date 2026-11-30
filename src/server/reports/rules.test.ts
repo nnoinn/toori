@@ -28,7 +28,10 @@ describe('신고 사유와 메모', () => {
   it('사유는 5개 중 하나이고 이름표가 모두 있다', () => {
     expect(Object.keys(REPORT_REASON_LABELS).sort()).toEqual([...REPORT_REASONS].sort());
     expect(REPORT_REASON_LABELS.undisclosed_extra_charge).toBe('안내 없는 추가 요금');
-    expect(checkReportInput({ reason: 'spam', memo: '' })).toEqual({ ok: false, problem: 'REASON' });
+    expect(checkReportInput({ reason: 'spam', memo: '' })).toEqual({
+      ok: false,
+      problem: 'REASON',
+    });
     expect(checkReportInput({ reason: undefined, memo: '' })).toEqual({
       ok: false,
       problem: 'REASON',
@@ -61,12 +64,14 @@ describe('신고 사유와 메모', () => {
   });
 
   it('메모는 다듬은 글자 수로 상한(1,000자)까지 받는다', () => {
-    expect(checkReportInput({ reason: 'other', memo: '가'.repeat(REPORT_MEMO_LIMIT) }).ok).toBe(true);
-    expect(checkReportInput({ reason: 'other', memo: ` ${'가'.repeat(REPORT_MEMO_LIMIT)} ` }).ok).toBe(
+    expect(checkReportInput({ reason: 'other', memo: '가'.repeat(REPORT_MEMO_LIMIT) }).ok).toBe(
       true,
     );
-    expect(checkReportInput({ reason: 'offensive', memo: '가'.repeat(REPORT_MEMO_LIMIT + 1) })).toEqual(
-      { ok: false, problem: 'MEMO_TOO_LONG' },
-    );
+    expect(
+      checkReportInput({ reason: 'other', memo: ` ${'가'.repeat(REPORT_MEMO_LIMIT)} ` }).ok,
+    ).toBe(true);
+    expect(
+      checkReportInput({ reason: 'offensive', memo: '가'.repeat(REPORT_MEMO_LIMIT + 1) }),
+    ).toEqual({ ok: false, problem: 'MEMO_TOO_LONG' });
   });
 });
