@@ -22,7 +22,9 @@ export async function readWeeklySuggestShops(db: Db): Promise<WeeklySuggestShop[
     .select({ shopId: shops.id, ownerUserId: owners.userId })
     .from(shops)
     .innerJoin(owners, eq(owners.id, shops.ownerId))
-    .where(and(eq(shops.status, 'approved'), isNull(owners.withdrawnAt)))
+    .where(
+      and(eq(shops.status, 'approved'), isNull(shops.publishPausedAt), isNull(owners.withdrawnAt)),
+    )
     .orderBy(asc(shops.createdAt), asc(shops.id));
 }
 
@@ -51,6 +53,7 @@ export async function readWeeklySales(
         gte(slots.startAt, input.from),
         lt(slots.startAt, input.to),
         ne(reservations.status, 'cancelled'),
+        isNull(reservations.voidedAt),
       ),
     );
   return { count: row?.count ?? 0, amount: row?.amount ?? 0 };
