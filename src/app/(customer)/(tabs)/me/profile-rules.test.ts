@@ -44,13 +44,15 @@ describe('내 정보 입력', () => {
     expect(profileSchema.safeParse({ name: '정찬형', nickname: '   ', phone: '' }).success).toBe(
       false,
     );
-    expect(
-      profileSchema.safeParse({
-        name: '정찬형',
-        nickname: 'a'.repeat(NICKNAME_MAX_LENGTH + 1),
-        phone: '',
-      }).success,
-    ).toBe(false);
+    const longNickname = profileSchema.safeParse({
+      name: '정찬형',
+      nickname: 'a'.repeat(NICKNAME_MAX_LENGTH + 1),
+      phone: '',
+    });
+    expect(longNickname.success).toBe(false);
+    expect(longNickname.error?.issues[0]?.message).toBe(
+      `닉네임은 ${NICKNAME_MAX_LENGTH}자까지 쓸 수 있어요`,
+    );
     const wrongPhone = profileSchema.safeParse({ name: '정찬형', nickname: '찬형', phone: '1234' });
     expect(wrongPhone.success).toBe(false);
     expect(wrongPhone.error?.issues[0]?.message).toContain('휴대폰 번호');

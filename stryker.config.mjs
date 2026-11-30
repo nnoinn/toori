@@ -95,6 +95,17 @@ const config = {
     'src/app/(customer)/(focus)/payment/result/result-rules.ts',
     'src/app/(customer)/(focus)/login/login-params.ts',
     'src/app/(customer)/(focus)/join/agreements.ts',
+    // 11/30: 3단계 고객 규칙(정찬형). 검색(C-210)·홈 바로가기(C-213)·최근 본 매물(C-212)·공유(C-310)·첫 안내(C-107)·
+    // 샵 프로필 판매자 정보(C-309)·아낀 금액(C-108)·샵 묶음(관심 샵 C-211)
+    'src/features/map/search.ts',
+    'src/app/(customer)/(tabs)/home/search-rules.ts',
+    'src/app/(customer)/(tabs)/home/lobby-rules.ts',
+    'src/app/(customer)/(tabs)/recent/recent-rules.ts',
+    'src/app/(customer)/(tabs)/slots/*/share-rules.ts',
+    'src/app/(customer)/onboarding-rules.ts',
+    'src/app/(customer)/(tabs)/shops/*/shop-format.ts',
+    'src/app/(customer)/(tabs)/me/profile-rules.ts',
+    'src/features/map/slot-list/shop-groups.ts',
   ],
   // 개발자용 오류 문구는 돌연변이에서 뺀다(stryker/ignore-error-messages.mjs)
   appendPlugins: ['./stryker/ignore-error-messages.mjs'],
