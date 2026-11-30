@@ -1,7 +1,7 @@
 'use server';
 
 // 고객 가입 저장과 선택 동의 (C-104, C-601, #47 4·5장, #267).
-// 선택 동의는 둘이다: 관심 동네·찜한 샵 새 매물 알림(interest_alert), 이벤트·혜택 소식(marketing). 따로 받고 따로 철회한다.
+// 선택 동의는 둘이다: 관심 동네·관심 샵 새 매물 알림(interest_alert), 이벤트·혜택 소식(marketing). 따로 받고 따로 철회한다.
 // 약관 동의 화면(/join, 정찬형), 가입 직후 처음 보이는 화면, 내 정보(J9)·관심 동네(J14)·찜 버튼에서 부른다.
 // 화면에서는 '@/server/auth/customer-account'에서 가져온다.
 
@@ -151,7 +151,7 @@ async function takeNotices(): Promise<ConsentNotice[]> {
 /**
  * 가입 때 고른 선택 동의의 처리 결과(동의 문구 6-1장). 가입 직후 처음 보이는 화면이 열릴 때 부른다.
  * 읽으면서 지우므로 한 번만 나오고, 가입 때 고른 선택 동의가 없거나 이미 보여줬으면 빈 목록이다.
- * 화면은 동의마다 한 줄씩 "{날짜}에 {동의 이름} 처리가 끝났어요"를 보여준다. 순서는 관심 동네·찜한 샵 알림, 이벤트·혜택
+ * 화면은 동의마다 한 줄씩 "{날짜}에 {동의 이름} 처리가 끝났어요"를 보여준다. 순서는 관심 동네·관심 샵 알림, 이벤트·혜택
  */
 export async function takeConsentNotices(): Promise<Result<ConsentNotice[]>> {
   return ok(await takeNotices());
@@ -188,7 +188,7 @@ export async function setOptionalConsent(
   return ok(consent);
 }
 
-/** 두 선택 동의의 상태(관심 동네·찜한 샵 알림, 이벤트·혜택). 각각 동의 여부와 처리 시각 */
+/** 두 선택 동의의 상태(관심 동네·관심 샵 알림, 이벤트·혜택). 각각 동의 여부와 처리 시각 */
 export async function getOptionalConsents(): Promise<Result<OptionalConsents>> {
   const auth = await requireCustomer();
   if (!auth.ok) return auth;

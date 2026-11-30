@@ -21,7 +21,7 @@ export type RecheckAgreement = {
 const OPTIONAL_CONSENT_TYPES = Object.keys(OPTIONAL_CONSENT_NAMES) as OptionalConsentType[];
 
 /**
- * 지금 켜져 있는 고객의 광고성 정보 수신 동의(이벤트·혜택 소식, 관심 동네·찜한 샵 새 매물 알림) 중 agreedBefore 전에 동의한 것.
+ * 지금 켜져 있는 고객의 광고성 정보 수신 동의(이벤트·혜택 소식, 관심 동네·관심 샵 새 매물 알림) 중 agreedBefore 전에 동의한 것.
  * 철회한 동의와 탈퇴한 고객 계정은 뺀다. 원장님 계정은 이 동의가 없다. 동의 순서
  */
 export async function readRecheckAgreements(

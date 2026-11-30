@@ -120,10 +120,10 @@ describe('consentRecheckText: 동의 문구 6-2장', () => {
     });
   });
 
-  it('관심 동네·찜한 샵 새 매물 알림 동의는 그 이름으로', () => {
+  it('관심 동네·관심 샵 새 매물 알림 동의는 그 이름으로', () => {
     const text = consentRecheckText('interest_alert', kst('2024-03-05T10:00:00'));
-    expect(text.title).toBe('관심 동네·찜한 샵 새 매물 알림 수신 동의 확인');
-    expect(text.body).toContain('2024년 3월 5일에 관심 동네·찜한 샵 새 매물 알림(광고성 정보)');
+    expect(text.title).toBe('관심 동네·관심 샵 새 매물 알림 수신 동의 확인');
+    expect(text.body).toContain('2024년 3월 5일에 관심 동네·관심 샵 새 매물 알림(광고성 정보)');
     expect(text.title).not.toContain('(광고)');
   });
 });

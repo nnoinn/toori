@@ -19,7 +19,7 @@ import { type ListItem, listItemKey } from '@/features/map/slot-list/types';
 import { LOBBY_TILES, type LobbyTileKey, PHONE_ROW_COUNT } from './lobby-rules';
 
 // 고객 홈(로비) 조각 (11/15 회의 6번, 11/20 정찬형 A안). 흰 카드는 모두 같은 모양(둥근 모서리·테두리)이다.
-// 오른쪽 상자(지도·찜한 샵)는 관심 동네 상자(AreaAlert variant="side")와 같은 모양으로 맞춘다
+// 오른쪽 상자(지도·관심 샵)는 관심 동네 상자(AreaAlert variant="side")와 같은 모양으로 맞춘다
 
 const CARD = 'rounded-2xl border bg-card';
 const BOX = `${CARD} flex flex-col gap-3 p-4 text-sm`;

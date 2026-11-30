@@ -1,4 +1,4 @@
-// 관심 동네·찜한 샵 새 매물 알림 주소 (W17 ②). CRON_SECRET이 맞을 때만 보내는지, 보낸 뒤 쓰이지 않는 등록증을 지우는지(#478),
+// 관심 동네·관심 샵 새 매물 알림 주소 (W17 ②). CRON_SECRET이 맞을 때만 보내는지, 보낸 뒤 쓰이지 않는 등록증을 지우는지(#478),
 // 그다음 수신 동의 확인 알림(#535)을 보내고, 마지막에 탈퇴 30일 뒤 개인정보를 지우는지(#154) 본다.
 // 보내기 자체는 digest.test.ts, 등록증 고르기는 business-doc-cleanup.test.ts, 동의 확인은 consent-recheck.test.ts, 개인정보 지우기는 withdrawal-erase.test.ts가 본다.
 

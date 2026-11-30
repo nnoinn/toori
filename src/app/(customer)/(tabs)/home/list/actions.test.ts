@@ -25,7 +25,7 @@ const one = (agreed: boolean) => ({
   agreedAt: agreed ? new Date() : null,
   withdrawnAt: null,
 });
-// 이벤트·혜택 동의는 일부러 반대 값으로 둬서, 관심 동네·찜한 샵 알림 동의를 보는지 확인한다
+// 이벤트·혜택 동의는 일부러 반대 값으로 둬서, 관심 동네·관심 샵 알림 동의를 보는지 확인한다
 const consent = (agreed: boolean) => ok({ interest_alert: one(agreed), marketing: one(!agreed) });
 
 beforeEach(() => {
@@ -47,7 +47,7 @@ describe('watchListArea', () => {
     expect(setAreasMock).not.toHaveBeenCalled();
   });
 
-  it('관심 동네·찜한 샵 알림에 동의하지 않았으면 동네는 저장하고 동의 안 함을 알려 준다(동의는 화면에서 따로)', async () => {
+  it('관심 동네·관심 샵 알림에 동의하지 않았으면 동네는 저장하고 동의 안 함을 알려 준다(동의는 화면에서 따로)', async () => {
     consentMock.mockResolvedValueOnce(consent(false));
     expect(await watchListArea('41271')).toEqual(ok({ interestAlertAgreed: false }));
     expect(setAreasMock).toHaveBeenCalledTimes(1);
