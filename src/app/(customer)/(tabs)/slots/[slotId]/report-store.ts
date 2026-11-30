@@ -126,6 +126,8 @@ export async function insertReport(db: Db, input: ReportInsert): Promise<ReportI
       reason: input.reason,
       memo: input.memo,
     })
+    // 같은 대상을 다시 신고하면 unique 제약에 걸려 아무것도 남기지 않는다(동시에 두 번 눌러도 한 줄)
+    .onConflictDoNothing()
     .returning({ id: reports.id, createdAt: reports.createdAt });
   return row
     ? { ok: true, reportId: row.id, createdAt: row.createdAt }
