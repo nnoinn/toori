@@ -67,7 +67,7 @@ export async function insertNoticeWithInbox(
       from (
         select ${customers.userId} as user_id, 'customer'::text as account_type
         from ${customers}
-        where ${wantCustomers}::boolean
+        where ${customers.withdrawnAt} is null and ${wantCustomers}::boolean
         union all
         select ${owners.userId} as user_id, 'owner'::text as account_type
         from ${owners}
@@ -92,7 +92,7 @@ export async function endNoticeBanner(
   const ended = await db
     .update(notices)
     .set({ bannerEndsAt: input.now, updatedAt: input.now })
-    .where(eq(notices.id, input.noticeId))
+    .where(and(eq(notices.id, input.noticeId), gt(notices.bannerEndsAt, input.now)))
     .returning({ id: notices.id });
   if (ended.length > 0) return 'ended';
   const [found] = await db
@@ -124,7 +124,7 @@ export async function readBannerNotice(
     )
     .orderBy(desc(notices.createdAt), desc(notices.id))
     .limit(1);
-  if (!latest) return null;
+  if (!latest || input.dismissed.includes(latest.id)) return null;
   return latest;
 }
 
