@@ -99,7 +99,7 @@ async function DetailContent({ params }: { params: Params }) {
         interestAlertAgreed={consents?.ok ? consents.data.interest_alert.agreed : false}
         slotInterested={slotInterested}
         reported={reported}
-        customer={customerId !== null}
+        customer
         otherItems={otherItems}
       />
     </>
