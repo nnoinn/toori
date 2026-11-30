@@ -67,6 +67,23 @@ describe('환불 내역', () => {
     });
   });
 
+  it('환불이 두 번 이상이면 줄마다 환불 이유에 맞는 이름을 붙인다', () => {
+    const names = (
+      [
+        ['customer_cancel', '예약 취소'],
+        ['owner_fault', '원장님 사정 취소'],
+        ['agreed_cancel', '합의 후 취소'],
+        ['admin_exception', '운영자 처리'],
+        ['auto_cancel', '자동 취소'],
+        ['void', '예약 무효'],
+      ] as const
+    ).map(([reason, name]) => [
+      refundHistory([{ ...CANCEL, reason }, VOID_REST])?.rows[0].label,
+      name,
+    ]);
+    for (const [label, name] of names) expect(label).toBe(name);
+  });
+
   it('처리된 순서(오래된 것부터)로 보여 준다', () => {
     const history = refundHistory([VOID_REST, CANCEL]);
     expect(history?.rows.map((row) => row.label)).toEqual(['예약 취소', '예약 무효']);
