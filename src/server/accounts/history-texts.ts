@@ -94,7 +94,7 @@ const DISPUTE_OUTCOMES: Record<string, string> = {
 
 const CONSENTS: Record<string, string> = {
   marketing: '광고성 정보 수신',
-  interest_alert: '관심 동네·찜한 샵 새 매물 알림',
+  interest_alert: '관심 동네·관심 샵 새 매물 알림',
 };
 
 /** 쿠폰 받은 이유 이름. 운영자 고객 상세의 쿠폰 칸도 같은 이름을 쓴다 */

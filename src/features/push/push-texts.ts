@@ -25,8 +25,8 @@ export const IOS_INSTALL_STEPS = [
   `홈 화면의 ${SITE_NAME}를 열고 내 정보 > 알림에서 푸시 알림을 켜요`,
 ] as const;
 
-/** 고객 내 정보 > 알림의 스위치 설명. 고객이 받는 알림(예약 확정, 리마인드, 관심 동네·찜한 샵 새 매물) */
-export const CUSTOMER_PUSH_DESCRIPTION = `예약 확정과 ${formatReminderTimes(REMINDER_MINUTES_BEFORE)} 알림, 관심 동네·찜한 샵 새 매물 알림을 이 기기로 받아요.`;
+/** 고객 내 정보 > 알림의 스위치 설명. 고객이 받는 알림(예약 확정, 리마인드, 관심 동네·관심 샵 새 매물) */
+export const CUSTOMER_PUSH_DESCRIPTION = `예약 확정과 ${formatReminderTimes(REMINDER_MINUTES_BEFORE)} 알림, 관심 동네·관심 샵 새 매물 알림을 이 기기로 받아요.`;
 
 /** 원장님 내 계정의 스위치 설명(O12, S-404, #307). 원장님이 받는 알림(src/server/notifications/alerts.ts의 원장님 알림) */
 export const OWNER_PUSH_DESCRIPTION =

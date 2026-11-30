@@ -71,7 +71,7 @@ async function profileOf(tx: TestTx, customerId: string) {
   return row;
 }
 
-/** 이 고객이 찜한 샵 id들 */
+/** 이 고객의 관심 샵 id들 */
 async function favoriteShopsOf(tx: TestTx, customerId: string) {
   const rows = await tx
     .select({ shopId: favorites.shopId })

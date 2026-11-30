@@ -34,6 +34,14 @@ describe('검색어 읽기 (C-210)', () => {
     const long = '가'.repeat(SEARCH_MAX_LENGTH + 10);
     expect(parseSearchKeyword(long)?.text).toHaveLength(SEARCH_MAX_LENGTH);
   });
+
+  it('길이 상한은 앞 빈칸을 지운 뒤에 세고, 자른 끝에 남은 빈칸은 지운다(빈 단어를 만들지 않는다)', () => {
+    expect(parseSearchKeyword(`   ${'가'.repeat(SEARCH_MAX_LENGTH)}`)?.text).toBe(
+      '가'.repeat(SEARCH_MAX_LENGTH),
+    );
+    const word = '나'.repeat(SEARCH_MAX_LENGTH - 1);
+    expect(parseSearchKeyword(`${word} 커트`)).toEqual({ text: word, words: [word] });
+  });
 });
 
 describe('검색어 맞추기 (C-210)', () => {

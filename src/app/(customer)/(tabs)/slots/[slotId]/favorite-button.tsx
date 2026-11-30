@@ -19,7 +19,7 @@ const SAVE_FAILED_MESSAGE = '관심 샵을 저장하지 못했어요. 잠시 후
  * 관심 샵 버튼 (#215 2장, C-209, C-211에서 '찜'을 '관심 샵'으로. 관심 매물 버튼과 헷갈리지 않게 '관심 샵'이라 쓴다).
  * 아래 설명의 '찜'은 관심 샵을 말한다. 누르면 바로 하트를 바꿔 보여주고 서버에 저장한다. 실패하면 원래대로 돌아오고 안내를 띄운다.
  * 로그인 안 함·원장님 모드면 로그인 화면으로, 고객 계정이 없으면 약관 동의로 보내고 이 화면(매물·시간대 상세)으로 돌아온다(예약하기와 같게).
- * 찜을 눌렀는데 관심 동네·찜한 샵 알림 동의가 없으면 그 순간에만 동의를 권하고, 동의하면 이 기기 푸시 알림 켜기를 보여준다(#270 3번).
+ * 찜을 눌렀는데 관심 동네·관심 샵 알림 동의가 없으면 그 순간에만 동의를 권하고, 동의하면 이 기기 푸시 알림 켜기를 보여준다(#270 3번).
  * 찜 저장은 동의와 상관없이 된다
  */
 export function FavoriteButton({
@@ -33,7 +33,7 @@ export function FavoriteButton({
   returnPath: string;
   /** 서버가 본 지금 찜 여부. 고객으로 로그인하지 않았으면 false */
   favorite: boolean;
-  /** 관심 동네·찜한 샵 새 매물 알림에 동의했는지 */
+  /** 관심 동네·관심 샵 새 매물 알림에 동의했는지 */
   interestAlertAgreed: boolean;
 }) {
   const router = useRouter();
@@ -41,7 +41,7 @@ export function FavoriteButton({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const consent = useOptionalConsent('interest_alert', interestAlertAgreed);
-  /** 이번에 찜을 눌러 알림 동의를 권하는 중인지. 이미 찜한 샵을 다시 볼 때는 권하지 않는다 */
+  /** 이번에 찜을 눌러 알림 동의를 권하는 중인지. 이미 관심 샵을 다시 볼 때는 권하지 않는다 */
   const [askConsent, setAskConsent] = useState(false);
   // 상세를 떠나면 Next.js가 이 화면을 숨겨 두었다가 그대로 다시 보여준다(Activity). 지난 실패 문구와 동의 권유는 떠날 때 지운다
   useLayoutEffect(

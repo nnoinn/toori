@@ -95,7 +95,7 @@ describeDb('계정·약관 동의 저장 (실제 DB)', () => {
     });
   });
 
-  it('선택 동의를 고르면 그 기록도 남기고 동의마다 시각을 돌려준다(관심 동네·찜한 샵 알림이 먼저)', async () => {
+  it('선택 동의를 고르면 그 기록도 남기고 동의마다 시각을 돌려준다(관심 동네·관심 샵 알림이 먼저)', async () => {
     await withRollback(async (tx) => {
       const userId = await createTestUser(tx);
       const saved = await saveCustomerAccount(tx, {
@@ -118,7 +118,7 @@ describeDb('계정·약관 동의 저장 (실제 DB)', () => {
     });
   });
 
-  it('관심 동네·찜한 샵 알림만 고르면 광고성(marketing) 기록은 남기지 않는다', async () => {
+  it('관심 동네·관심 샵 알림만 고르면 광고성(marketing) 기록은 남기지 않는다', async () => {
     await withRollback(async (tx) => {
       const userId = await createTestUser(tx);
       await saveCustomerAccount(tx, {

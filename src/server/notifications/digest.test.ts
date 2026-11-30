@@ -1,4 +1,4 @@
-// 관심 동네·찜한 샵 새 매물 알림 보내기 (C-601·C-209, W17 ②). 고객·매물 읽기와 notify는 가짜로 바꾼다.
+// 관심 동네·관심 샵 새 매물 알림 보내기 (C-601·C-209, W17 ②). 고객·매물 읽기와 notify는 가짜로 바꾼다.
 // 어떤 고객과 매물을 고르는지는 digest-store.db.test.ts가 본다.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -110,14 +110,14 @@ describe('digestMessage', () => {
     expect(message?.url).toBe('/home/list?region=41273');
   });
 
-  it('찜한 샵 매물만 있으면 찜한 샵, 관심 동네와 같이 있으면 둘 다 쓰고 찜한 샵 매물 화면으로 간다', () => {
+  it('관심 샵 매물만 있으면 관심 샵, 관심 동네와 같이 있으면 둘 다 쓰고 관심 샵 매물 화면으로 간다', () => {
     const onlyFavorite = slot({ ...DANWON, inArea: false, favorite: true });
     expect(digestMessage([onlyFavorite])).toMatchObject({
-      title: '(광고) 투리 · 찜한 샵에 새 매물 1개가 올라왔어요',
+      title: '(광고) 투리 · 관심 샵에 새 매물 1개가 올라왔어요',
       url: '/home/favorites',
     });
     expect(digestMessage([onlyFavorite, slot()])).toMatchObject({
-      title: '(광고) 투리 · 찜한 샵과 상록구에 새 매물 2개가 올라왔어요',
+      title: '(광고) 투리 · 관심 샵과 상록구에 새 매물 2개가 올라왔어요',
       url: '/home/favorites',
     });
   });

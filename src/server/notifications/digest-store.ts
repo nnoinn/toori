@@ -1,4 +1,4 @@
-// 관심 동네·찜한 샵 새 매물 알림(slot.digest)에 쓸 고객과 매물 읽기 (C-601·C-209, W17 ②, #270). 서버에서만 부른다.
+// 관심 동네·관심 샵 새 매물 알림(slot.digest)에 쓸 고객과 매물 읽기 (C-601·C-209, W17 ②, #270). 서버에서만 부른다.
 // 보내기는 digest.ts가 한다.
 
 import 'server-only';
@@ -32,7 +32,7 @@ export type DigestSlot = {
   sigungu: string;
   /** 고객의 관심 동네 매물인지 */
   inArea: boolean;
-  /** 고객이 찜한 샵 매물인지 */
+  /** 고객의 관심 샵 매물인지 */
   favorite: boolean;
 };
 
@@ -45,7 +45,7 @@ export function digestDedupeKey(customerId: string, dateKey: string): string {
 
 /**
  * 오늘 알림을 받을 수 있는 고객. 고객 id 순서.
- * '관심 동네·찜한 샵 새 매물 알림' 동의(interest_alert)가 켜져 있고, 관심 동네나 찜한 샵이 있고, 오늘 아직 이 알림을 받지 않은 고객.
+ * '관심 동네·관심 샵 새 매물 알림' 동의(interest_alert)가 켜져 있고, 관심 동네나 관심 샵이 있고, 오늘 아직 이 알림을 받지 않은 고객.
  * 푸시 알림을 켠 기기는 보지 않는다. 기기가 없어도 알림함에 남는다(#371, NOTI-05)
  */
 export async function readDigestCustomers(
@@ -87,7 +87,7 @@ export async function readDigestCustomers(
 }
 
 /**
- * 한 고객에게 알릴 새 매물. 게시 시각이 since 뒤이고 지금 게시중인 매물 중 관심 동네나 찜한 샵의 것.
+ * 한 고객에게 알릴 새 매물. 게시 시각이 since 뒤이고 지금 게시중인 매물 중 관심 동네나 관심 샵의 것.
  * 고객 목록과 같은 조건: 승인된 샵만, 신규 고객 전용 매물은 이 고객이 그 샵 이력이 없을 때만(#270, #49).
  * 게시 시각이 아직 오지 않은 매물은 넣지 않는다(#282)
  */

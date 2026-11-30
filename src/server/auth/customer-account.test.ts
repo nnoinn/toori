@@ -315,7 +315,7 @@ describe('createCustomerAccount', () => {
     expect(state.cookieSet).not.toHaveBeenCalled();
   });
 
-  it('관심 동네·찜한 샵 알림 동의도 받고, 보내지 않으면 동의하지 않은 것으로 본다', async () => {
+  it('관심 동네·관심 샵 알림 동의도 받고, 보내지 않으면 동의하지 않은 것으로 본다', async () => {
     await expect(
       createCustomerAccount({
         agreements: { ...ALL_REQUIRED, marketing: true, interest_alert: true },
