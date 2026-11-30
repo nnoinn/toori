@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { REPORT_REASONS } from '@/db/schema';
-import { REPORT_MEMO_LIMIT } from '@/server/policy/report';
+import { REPORT_MEMO_LIMIT } from '@/server/policy/reports';
 
 import {
   reachedReportMemoLimit,

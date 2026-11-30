@@ -17,7 +17,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import type { ReportReason } from '@/db/schema';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
-import { REPORT_MEMO_LIMIT } from '@/server/policy/report';
+import { REPORT_MEMO_LIMIT } from '@/server/policy/reports';
 
 import { submitReport } from './report-actions';
 import {

@@ -4,7 +4,7 @@
 
 import type { ReportReason } from '@/db/schema';
 import { SITE_NAME } from '@/lib/site';
-import { REPORT_MEMO_LIMIT } from '@/server/policy/report';
+import { REPORT_MEMO_LIMIT } from '@/server/policy/reports';
 
 /** 신고하는 것: 한 시술 매물, 시간대 매물, 샵 */
 export type ReportTarget = { kind: 'slot' | 'window' | 'shop'; id: string };
