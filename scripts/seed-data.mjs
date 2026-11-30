@@ -61,10 +61,16 @@ export const SEED_SHOPS = [
       { menu: 'clinic', at: 10, rate: 20, hold: true },
       // 저장 값은 게시예정이지만 게시 시각이 지나서 화면에서는 게시중으로 계산된다(#57)
       { menu: 'cut', at: 12, rate: 10, status: 'scheduled' },
+      // 브라우저 자동 테스트(E2E)가 다시 돌 때 쓸 여분(#666). 24시간 안의 이 둘은 원장님 취소 E2E가 쓴다
+      { menu: 'cut', at: 15, rate: 20 },
+      { menu: 'clinic', at: 17, rate: 30 },
       { menu: 'color', at: 20, rate: 20 },
       { id: 'a-cancelled', menu: 'perm', at: 26, rate: 30, status: 'cancelled', book: 'c' },
       { menu: 'perm', at: 26, rate: 30, relistOf: 'a-cancelled' },
       { menu: 'clinic', at: 30, rate: 10 },
+      // E2E 여분(#666). 24시간 넘게 남은 이 둘은 결제 E2E(24시간 넘게 남았을 때 취소)가 쓴다
+      { menu: 'cut', at: 34, rate: 20 },
+      { menu: 'clinic', at: 37, rate: 30 },
       { menu: 'cut', at: 47, rate: 50 },
       // 게시 시각(시작 48시간 전)이 아직 안 와서 게시예정
       { menu: 'cut', at: 72, rate: 30, status: 'scheduled' },
