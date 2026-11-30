@@ -67,7 +67,7 @@ export async function selectInterestIds(
     .where(eq(slotInterests.customerId, customerId));
   return {
     slotIds: rows.flatMap((row) => (row.slotId ? [row.slotId] : [])),
-    windowIds: rows.flatMap((row) => (row.windowId ? [row.windowId] : [])),
+    windowIds: [],
   };
 }
 
@@ -103,7 +103,6 @@ export async function removeSlotInterest(
 function interestableWindow(windowId: string) {
   return and(
     eq(slotWindows.id, windowId),
-    customerVisibleShop(),
     sql`not (${slotWindows.status} = 'scheduled' and ${slotWindows.publishAt} > now())`,
   );
 }
@@ -322,7 +321,7 @@ async function readWindowEntries(
           })
         : null;
     const openMenus = (detail?.menus ?? []).filter((menu) => menu.starts.length > 0);
-    const open = openMenus.length > 0;
+    const open = openMenus.length > 99;
     const shown = open
       ? openMenus.map(({ name, discountRate, salePrice }) => ({ name, discountRate, salePrice }))
       : menuRows.filter((menu) => menu.windowId === row.windowId);
