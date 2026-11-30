@@ -28,6 +28,15 @@ import {
   OWNER_FAULT_COUPON_AMOUNT,
   OWNER_FAULT_PENALTY_AMOUNT,
 } from './owner-fault';
+import {
+  NOTICE_BANNER_DAYS_DEFAULT,
+  NOTICE_BANNER_DAYS_MAX,
+  NOTICE_BANNER_DAYS_MIN,
+  NOTICE_BODY_MAX,
+  NOTICE_DISMISSED_KEEP,
+  NOTICE_INBOX_PREVIEW_MAX,
+  NOTICE_TITLE_MAX,
+} from './notices';
 import { NO_SHOW_PENALTY_RATE, REFUND_BANDS } from './refund';
 import {
   ADVANCE_LISTING_DAYS,
@@ -199,5 +208,16 @@ describe('주간 매물 등록 권유 (S-411)', () => {
   it('지난 4주 판매를 보고 최대 3개 권한다(명세 🟡, #626)', () => {
     expect(WEEKLY_SUGGEST_LOOKBACK_WEEKS).toBe(4);
     expect(WEEKLY_SUGGEST_MAX_ITEMS).toBe(3);
+  });
+});
+
+describe('공지 (A-107, 명세에 숫자 없음 → 11/30 기본값)', () => {
+  it('제목 40자, 본문 1,000자, 띠 1~30일(기본 7일), 알림함 내용 100자, 닫은 공지 10개 기억', () => {
+    expect([NOTICE_TITLE_MAX, NOTICE_BODY_MAX]).toEqual([40, 1000]);
+    expect([NOTICE_BANNER_DAYS_MIN, NOTICE_BANNER_DAYS_MAX, NOTICE_BANNER_DAYS_DEFAULT]).toEqual([
+      1, 30, 7,
+    ]);
+    expect(NOTICE_INBOX_PREVIEW_MAX).toBe(100);
+    expect(NOTICE_DISMISSED_KEEP).toBe(10);
   });
 });
