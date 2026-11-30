@@ -11,6 +11,7 @@ import { getCurrentAccount } from '@/server/auth';
 import { getOptionalConsents } from '@/server/auth/customer-account';
 import { getSlotWindow } from '@/server/slot-windows';
 
+import { isWindowInterested } from '../../home/favorites/slot-interest-store';
 import { isFavoriteShop } from '../../home/favorites/store';
 import { WindowDetailView } from './window-detail-view';
 import { RecentRecorder } from '../../recent/recent-recorder';
@@ -53,12 +54,13 @@ async function DetailContent({ params }: { params: Params }) {
   const loaded = await loadWindow((await params).windowId);
   if (!loaded) notFound();
   const { window, customerId } = loaded;
-  const [favorite, consents] = customerId
+  const [favorite, consents, windowInterested] = customerId
     ? await Promise.all([
         isFavoriteShop(getDb(), customerId, window.shop.shopId),
         getOptionalConsents(),
+        isWindowInterested(getDb(), customerId, window.windowId),
       ])
-    : [false, null];
+    : [false, null, false];
   return (
     <>
       {/* 이 기기의 최근 본 매물에 남긴다(C-212) */}
@@ -67,6 +69,7 @@ async function DetailContent({ params }: { params: Params }) {
         window={window}
         favorite={favorite}
         interestAlertAgreed={consents?.ok ? consents.data.interest_alert.agreed : false}
+        windowInterested={windowInterested}
       />
     </>
   );

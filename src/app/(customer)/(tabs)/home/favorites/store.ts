@@ -1,4 +1,4 @@
-// 찜(관심 샵) 저장·조회 (#215 2장, C-209). 매물 상세의 찜 버튼과 찜한 샵 매물 화면이 같이 쓴다. 서버에서만 부른다.
+// 찜(관심 샵) 저장·조회 (#215 2장, C-209). 매물 상세의 찜 버튼과 관심 샵 매물 화면이 같이 쓴다. 서버에서만 부른다.
 // 본인 고객 계정의 찜만 다룬다(X-102). customerId는 requireCustomer()·ensureCustomerPage()에서 받은 값을 넘긴다
 
 import 'server-only';
@@ -21,7 +21,7 @@ export async function isFavoriteShop(db: Db, customerId: string, shopId: string)
   return row !== undefined;
 }
 
-/** 찜한 샵 수. 찜한 뒤 고객에게 보이지 않게 된 샵(승인된 샵이 아님)은 세지 않는다 */
+/** 관심 샵 수. 찜한 뒤 고객에게 보이지 않게 된 샵(승인된 샵이 아님)은 세지 않는다 */
 export async function countFavoriteShops(db: Db, customerId: string): Promise<number> {
   const [row] = await db
     .select({ count: count() })

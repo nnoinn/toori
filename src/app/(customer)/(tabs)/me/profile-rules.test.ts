@@ -44,13 +44,15 @@ describe('내 정보 입력', () => {
     expect(profileSchema.safeParse({ name: '정찬형', nickname: '   ', phone: '' }).success).toBe(
       false,
     );
-    expect(
-      profileSchema.safeParse({
-        name: '정찬형',
-        nickname: 'a'.repeat(NICKNAME_MAX_LENGTH + 1),
-        phone: '',
-      }).success,
-    ).toBe(false);
+    const longNickname = profileSchema.safeParse({
+      name: '정찬형',
+      nickname: 'a'.repeat(NICKNAME_MAX_LENGTH + 1),
+      phone: '',
+    });
+    expect(longNickname.success).toBe(false);
+    expect(longNickname.error?.issues[0]?.message).toBe(
+      `닉네임은 ${NICKNAME_MAX_LENGTH}자까지 쓸 수 있어요`,
+    );
     const wrongPhone = profileSchema.safeParse({ name: '정찬형', nickname: '찬형', phone: '1234' });
     expect(wrongPhone.success).toBe(false);
     expect(wrongPhone.error?.issues[0]?.message).toContain('휴대폰 번호');
@@ -87,7 +89,7 @@ describe('광고성 정보 수신 처리 결과 (동의 문구 6-1)', () => {
       `${SITE_NAME} · 2026년 10월 29일에 이벤트·혜택 소식 수신 동의 처리가 끝났어요.`,
     );
     expect(consentResultMessage('interest_alert', true, at)).toBe(
-      `${SITE_NAME} · 2026년 10월 29일에 관심 동네·찜한 샵 새 매물 알림 수신 동의 처리가 끝났어요.`,
+      `${SITE_NAME} · 2026년 10월 29일에 관심 동네·관심 샵 새 매물 알림 수신 동의 처리가 끝났어요.`,
     );
     expect(consentResultMessage('marketing', false, at)).toContain('거부 처리가 끝났어요.');
   });

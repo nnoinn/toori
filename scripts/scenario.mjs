@@ -163,6 +163,8 @@ export const BOOKING_LINKS = {
   'refunds.reservation_id': 'delete',
   'agreed_cancel_requests.reservation_id': 'delete',
   'disputes.reservation_id': 'delete',
+  // 이용 만족도 별점(C-508, #616)은 그 예약 것만 지운다
+  'reservation_ratings.reservation_id': 'delete',
   'owner_penalties.reservation_id': 'delete',
   // 운영자 정산 보류(#373 ②)는 그 예약 것만 지운다. 샵 전체 보류(shop_id)는 예약을 가리키지 않아 그대로다
   'settlement_holds.reservation_id': 'delete',
@@ -193,6 +195,7 @@ async function deleteBookings(sql, orderIds) {
   }
   await sql`delete from agreed_cancel_requests where reservation_id in (${reservationIds()})`;
   await sql`delete from disputes where reservation_id in (${reservationIds()})`;
+  await sql`delete from reservation_ratings where reservation_id in (${reservationIds()})`;
   await sql`delete from owner_penalties where reservation_id in (${reservationIds()})`;
   await sql`delete from settlement_holds where reservation_id in (${reservationIds()})`;
   await sql`delete from settlement_items where order_id in (${orderIds()})`;
@@ -216,8 +219,9 @@ async function deleteSlots(sql, slotIds) {
     )
     select id from chain`;
   await deleteBookings(sql, () => sql`select id from orders where slot_id in (${withRelisted()})`);
-  // 팀원이 시나리오 매물에 남긴 관심(C-211, #616)도 같이 지운다(남아 있으면 매물을 지우지 못한다)
+  // 팀원이 시나리오 매물에 남긴 관심(C-211)·신고(C-311, #616)도 같이 지운다(남아 있으면 매물을 지우지 못한다)
   await sql`delete from slot_interests where slot_id in (${withRelisted()})`;
+  await sql`delete from reports where slot_id in (${withRelisted()})`;
   // 원래 매물과 재등록한 매물을 한 번에 지워야 서로 가리키는 제약에 걸리지 않는다
   await sql`delete from slots where id in (${withRelisted()})`;
 }
@@ -494,6 +498,8 @@ async function reset(sql, me) {
     sql,
     () => sql`select id from slots where menu_description like ${`${myTag(me.id)}%`} or shop_id in (${scenarioShops()})`,
   );
+  // 시나리오 샵에 남은 샵 신고(C-311, #616)
+  await sql`delete from reports where shop_id in (${scenarioShops()})`;
   await sql`delete from shop_images where shop_id in (${scenarioShops()})`;
   await sql`delete from payout_accounts where shop_id in (${scenarioShops()})`;
   await sql`delete from menus where shop_id in (${scenarioShops()})`;

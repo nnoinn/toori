@@ -7,7 +7,7 @@ import { check, index, jsonb, pgTable, text, unique, uuid } from 'drizzle-orm/pg
 import { ACCOUNT_TYPES, customers, profiles } from './accounts';
 import { shops } from './shops';
 import { slots, slotWindows } from './slots';
-import { createdAt, inValues, timestamptz } from './types';
+import { createdAt, inValues, timestamptz, updatedAt } from './types';
 
 /** 알림 채널. 앱 단계에서 app_push를 더한다 */
 export const NOTIFICATION_CHANNELS = ['web_push'] as const;
@@ -15,9 +15,10 @@ export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 
 /**
  * 푸시 알림 보낸 결과. no_device: 푸시 알림을 켠 기기가 없어서 보내지 않았다(알림함에는 남는다, #371).
+ * inbox_only: 처음부터 푸시를 보내지 않는 알림이다(알림함에만, 공지 A-107, #616). 알림 확인 화면과 [다시 보내기]에 올라가지 않는다.
  * 화면 안내(투리를 보고 있을 때 위 가운데 5초)는 기기와 상관없이 1분마다 새 알림을 확인해서 띄운다
  */
-export const NOTIFICATION_STATUSES = ['sent', 'failed', 'no_device'] as const;
+export const NOTIFICATION_STATUSES = ['sent', 'failed', 'no_device', 'inbox_only'] as const;
 export type NotificationStatus = (typeof NOTIFICATION_STATUSES)[number];
 
 /** 웹 푸시 구독. 기기(endpoint)+계정 종류(고객/원장님)마다 하나다. 한 기기에서 켜 둔 계정의 알림을 모두 받는다(#131) */
@@ -130,5 +131,38 @@ export const slotInterests = pgTable(
     unique('slot_interests_customer_window_unique').on(t.customerId, t.windowId),
     // 관심 화면 목록(고객마다 최근 순)
     index('slot_interests_customer_created_at_idx').on(t.customerId, t.createdAt),
+  ],
+).enableRLS();
+
+/** 공지 대상: 전체 / 고객만 / 원장님만 (A-107) */
+export const NOTICE_AUDIENCES = ['all', 'customer', 'owner'] as const;
+export type NoticeAudience = (typeof NOTICE_AUDIENCES)[number];
+
+/**
+ * 공지 (A-107, #616, 11/27 제안·11/29 nnoinn 승인). 운영자가 쓰면 그때 있는 대상 계정마다 알림함에 "[공지] 제목"을 넣고(notifications, inbox_only),
+ * 고객·원장님 화면 위쪽 띠로 쓴 때부터 banner_ends_at까지 보여 준다. 띠 기간이 겹치면 가장 최근 공지 하나만 띠로 보여 준다.
+ * 제목·본문은 쓴 뒤 고치지 않는다(알림함에 들어간 제목과 달라지지 않게). 띠를 일찍 내리면 banner_ends_at을 그때로 바꾼다.
+ * 사용자가 닫은 공지는 계정이 아니라 기기 쿠키에 기억한다((가), 로그인하지 않은 손님도 닫을 수 있다). 쓰기·내리기는 admin_actions에 남긴다
+ */
+export const notices = pgTable(
+  'notices',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    title: text().notNull(),
+    body: text().notNull(),
+    audience: text().notNull(),
+    bannerEndsAt: timestamptz().notNull(),
+    // 쓴 운영자
+    createdBy: uuid()
+      .notNull()
+      .references(() => profiles.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check('notices_audience_check', inValues(t.audience, NOTICE_AUDIENCES)),
+    check('notices_text_check', sql`btrim(${t.title}) <> '' and btrim(${t.body}) <> ''`),
+    // 지금 보일 띠를 찾는다(끝나지 않은 공지 중 가장 최근)
+    index('notices_banner_ends_at_idx').on(t.bannerEndsAt),
   ],
 ).enableRLS();

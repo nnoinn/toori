@@ -7,19 +7,20 @@ import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { SlotCard } from '@/components/ui/slot-card';
 import { ErrorState, LoadingList } from '@/components/ui/state';
+import { SlotInterestHeart } from '@/app/(customer)/(tabs)/home/favorites/slot-interests';
 
 import { formatDistance } from './distance';
 import { ShopGroupList } from './shop-group';
 import { groupByShop } from './shop-groups';
 import { applySortToSearch, SLOT_SORTS, type SlotSort } from './sort';
 import { type ListItem, listItemKey } from './types';
-import { WindowCard } from './window-card';
+import { WindowCard, windowMenuText } from './window-card';
 
 type SlotListProps = {
   items: ListItem[];
   /** 서버가 준 "지금"(ISO). 남은 시간 계산 기준 */
   serverNow: string;
-  /** 고른 정렬. 없으면 정렬 탭을 숨긴다(찜한 샵 매물은 임박순만) */
+  /** 고른 정렬. 없으면 정렬 탭을 숨긴다(관심 샵 매물은 임박순만) */
   sort?: SlotSort;
   /** loading: 처음 불러오는 중, error: 불러오지 못함 */
   status?: 'ready' | 'loading' | 'error';
@@ -33,7 +34,7 @@ type SlotListProps = {
   empty: React.ReactNode;
   /**
    * 목록 판 모양. 한 줄은 왼쪽 글 + 오른쪽 사진이고, 줄 사이는 구분선이다(지도 앱 장소 목록처럼, 11/18 정찬형).
-   * page: 폰은 화면 폭, PC는 둥근 흰 판(매물 목록·찜한 샵 매물). panel: 지도 옆 칸, 폰의 지도 아래 목록. 둘 다 한 줄씩 쌓는다
+   * page: 폰은 화면 폭, PC는 둥근 흰 판(매물 목록·관심 샵 매물). panel: 지도 옆 칸, 폰의 지도 아래 목록. 둘 다 한 줄씩 쌓는다
    */
   columns?: 'page' | 'panel';
 };
@@ -82,7 +83,7 @@ export function SortTabs({ sort }: { sort: SlotSort }) {
 
 /**
  * 매물 카드 목록 (J4, C-204). 시간대 매물(#308)은 시간대 카드로 섞여 있다. 끝에 닿으면 다음 20개를 부른다(D8).
- * 거리순(기본)은 같은 샵 매물이 붙어 오므로 샵별로 묶어 보여준다(11/18 정찬형). 할인율순·임박순·찜한 샵 매물은 매물 한 줄씩이다
+ * 거리순(기본)은 같은 샵 매물이 붙어 오므로 샵별로 묶어 보여준다(11/18 정찬형). 할인율순·임박순·관심 샵 매물은 매물 한 줄씩이다
  */
 export function SlotList({
   items,
@@ -164,7 +165,8 @@ export function SlotList({
 
 /**
  * 목록 한 줄(매물이면 SlotCard, 시간대면 WindowCard). 왼쪽 글 + 오른쪽 사진. 줄 사이 선은 감싸는 쪽(ul)이 긋는다.
- * 매물 목록·찜한 샵 매물·고객 홈(로비)의 매물 칸이 같이 쓴다
+ * 매물 목록·관심 화면·고객 홈(로비)·샵 프로필의 매물 칸이 같이 쓴다.
+ * 매물·시간대 카드 모두 사진 위에 관심 매물 하트를 얹는다(C-211)
  */
 export function ListItemRow({ item, serverNow }: { item: ListItem; serverNow: string }) {
   return item.kind === 'slot' ? (
@@ -182,6 +184,9 @@ export function ListItemRow({ item, serverNow }: { item: ListItem; serverNow: st
       discountRate={item.discountRate}
       badges={item.badges}
       distanceText={formatDistance(item.distanceMeters)}
+      action={
+        <SlotInterestHeart target={{ kind: 'slot', id: item.slotId }} menuName={item.menuName} />
+      }
     />
   ) : (
     <WindowCard
@@ -197,6 +202,12 @@ export function ListItemRow({ item, serverNow }: { item: ListItem; serverNow: st
       minSalePrice={item.minSalePrice}
       badges={item.badges}
       distanceText={formatDistance(item.distanceMeters)}
+      action={
+        <SlotInterestHeart
+          target={{ kind: 'window', id: item.windowId }}
+          menuName={windowMenuText(item.firstMenuName, item.menuCount)}
+        />
+      }
     />
   );
 }

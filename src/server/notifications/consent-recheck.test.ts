@@ -110,7 +110,7 @@ describe('sendConsentRechecks', () => {
     expect(state.sent).toMatchObject([
       {
         dedupeKey: `consent.recheck:${second.agreementId}:2`,
-        title: '관심 동네·찜한 샵 새 매물 알림 수신 동의 확인',
+        title: '관심 동네·관심 샵 새 매물 알림 수신 동의 확인',
       },
     ]);
   });
