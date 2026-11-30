@@ -13,6 +13,7 @@ import { getSlotWindow } from '@/server/slot-windows';
 
 import { isWindowInterested } from '../../home/favorites/slot-interest-store';
 import { isFavoriteShop } from '../../home/favorites/store';
+import { hasReported } from '../../slots/[slotId]/report-store';
 import { WindowDetailView } from './window-detail-view';
 import { RecentRecorder } from '../../recent/recent-recorder';
 
@@ -54,13 +55,14 @@ async function DetailContent({ params }: { params: Params }) {
   const loaded = await loadWindow((await params).windowId);
   if (!loaded) notFound();
   const { window, customerId } = loaded;
-  const [favorite, consents, windowInterested] = customerId
+  const [favorite, consents, windowInterested, reported] = customerId
     ? await Promise.all([
         isFavoriteShop(getDb(), customerId, window.shop.shopId),
         getOptionalConsents(),
         isWindowInterested(getDb(), customerId, window.windowId),
+        hasReported(getDb(), customerId, { kind: 'window', id: window.windowId }),
       ])
-    : [false, null, false];
+    : [false, null, false, false];
   return (
     <>
       {/* 이 기기의 최근 본 매물에 남긴다(C-212) */}
@@ -70,6 +72,8 @@ async function DetailContent({ params }: { params: Params }) {
         favorite={favorite}
         interestAlertAgreed={consents?.ok ? consents.data.interest_alert.agreed : false}
         windowInterested={windowInterested}
+        reported={reported}
+        customer={customerId !== null}
       />
     </>
   );

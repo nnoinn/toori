@@ -2,6 +2,7 @@ import type { SlotWindowDetail } from '@/server/slot-windows';
 
 import { InterestButton } from '../../home/favorites/interest-button';
 import { DetailTop, ShopInfoSection } from '../../slots/[slotId]/detail-parts';
+import { ReportLink } from '../../slots/[slotId]/report-link';
 import { WindowPicker } from './window-picker';
 
 type WindowDetailViewProps = {
@@ -12,6 +13,10 @@ type WindowDetailViewProps = {
   interestAlertAgreed: boolean;
   /** 이 시간대에 관심 표시했는지(C-211). 고객으로 로그인하지 않았으면 false */
   windowInterested: boolean;
+  /** 이 시간대를 신고했는지(C-311). 고객으로 로그인하지 않았으면 false */
+  reported: boolean;
+  /** 고객으로 로그인했는지([신고]를 누르면 창을 열지, 로그인으로 보낼지) */
+  customer: boolean;
 };
 
 /**
@@ -24,6 +29,8 @@ export function WindowDetailView({
   favorite,
   interestAlertAgreed,
   windowInterested,
+  reported,
+  customer,
 }: WindowDetailViewProps) {
   return (
     <article className="flex flex-1 flex-col gap-3 pb-24 md:mx-auto md:grid md:w-full md:max-w-5xl md:grid-cols-[minmax(0,1fr)_380px] md:grid-rows-[auto_1fr] md:items-start md:gap-x-8 md:gap-y-6 md:px-6 md:py-6">
@@ -43,12 +50,23 @@ export function WindowDetailView({
           />
         }
       />
-      <ShopInfoSection
-        shop={window.shop}
-        favorite={favorite}
-        interestAlertAgreed={interestAlertAgreed}
-        returnPath={`/windows/${window.windowId}`}
-      />
+      {/* 왼쪽 칸(PC) 사진 아래: 샵 정보, 맨 아래 회색 작은 글자로 [신고](C-311) */}
+      <div className="flex flex-col gap-3 md:col-start-1 md:row-start-2">
+        <ShopInfoSection
+          shop={window.shop}
+          favorite={favorite}
+          interestAlertAgreed={interestAlertAgreed}
+          returnPath={`/windows/${window.windowId}`}
+        />
+        <ReportLink
+          key={window.windowId}
+          target={{ kind: 'window', id: window.windowId }}
+          reported={reported}
+          customer={customer}
+          returnPath={`/windows/${window.windowId}`}
+          className="px-2 md:px-0"
+        />
+      </div>
     </article>
   );
 }

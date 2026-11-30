@@ -12,6 +12,7 @@ import { getCurrentAccount } from '@/server/auth';
 import { getOptionalConsents } from '@/server/auth/customer-account';
 
 import { isFavoriteShop } from '../../home/favorites/store';
+import { hasReported } from '../../slots/[slotId]/report-store';
 import { selectPublicShopProfile, selectShopSlots } from './queries';
 import { ShopProfileView } from './shop-profile-view';
 import { shopProfilePath } from './shop-format';
@@ -52,10 +53,14 @@ async function ProfileContent({ params }: { params: Params }) {
   if (!profile) notFound();
   const [customerId, now] = await Promise.all([currentCustomerId(), getRequestNow()]);
   const db = getDb();
-  const [[favorite, consents], items] = await Promise.all([
+  const [[favorite, consents, reported], items] = await Promise.all([
     customerId
-      ? Promise.all([isFavoriteShop(db, customerId, profile.shop.shopId), getOptionalConsents()])
-      : Promise.resolve([false, null] as const),
+      ? Promise.all([
+          isFavoriteShop(db, customerId, profile.shop.shopId),
+          getOptionalConsents(),
+          hasReported(db, customerId, { kind: 'shop', id: profile.shop.shopId }),
+        ])
+      : Promise.resolve([false, null, false] as const),
     selectShopSlots(db, { profile, customerId, now }),
   ]);
   return (
@@ -65,6 +70,8 @@ async function ProfileContent({ params }: { params: Params }) {
       items={items}
       favorite={favorite}
       interestAlertAgreed={consents?.ok ? consents.data.interest_alert.agreed : false}
+      reported={reported}
+      customer={customerId !== null}
       returnPath={shopProfilePath(profile.shop.shopId)}
     />
   );
