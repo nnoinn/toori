@@ -27,7 +27,7 @@ export async function markReportsHandled(
   const rows = await db
     .update(reports)
     .set({ status: input.outcome, handledBy: input.adminId, handledAt: input.now })
-    .where(and(reportTargetIs(input.target), eq(reports.status, 'open')))
+    .where(reportTargetIs(input.target))
     .returning({ id: reports.id });
   return rows.length;
 }
