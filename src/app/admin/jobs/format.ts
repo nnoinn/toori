@@ -6,6 +6,7 @@ import type {
   RemindersSummary,
   SettlementBatchSummary,
   SlotDigestRunSummary,
+  WeeklySuggestRunSummary,
 } from '@/server/cron/summaries';
 import { CRON_STALE_MINUTES } from '@/server/policy/cron';
 
@@ -18,6 +19,7 @@ export const CRON_JOB_LABELS: Record<CronJob, string> = {
   reminders: '리마인드',
   'settlement-batch': '정산 묶기',
   'slot-digest': '새 매물 알림',
+  'weekly-suggest': '주간 매물 권유',
 };
 
 /** 언제 도는지(src/db/cron/*.sql, 한국 시간) */
@@ -26,6 +28,7 @@ export const CRON_JOB_SCHEDULES: Record<CronJob, string> = {
   reminders: '5분마다',
   'settlement-batch': '매일 0시 30분',
   'slot-digest': '매일 오후 1시',
+  'weekly-suggest': '매주 월요일 오전 10시',
 };
 
 export const CRON_STATE_LABELS: Record<CronJobState, string> = {
@@ -256,6 +259,21 @@ const SLOT_DIGEST_GROUPS: Groups<SlotDigestRunSummary> = {
   },
 };
 
+const WEEKLY_SUGGEST_LABELS: CountLabels<WeeklySuggestRunSummary> = {
+  shops: count('받을 수 있는 샵', '곳'),
+  sent: count('보냄', '곳'),
+  // 이번 주 매물을 이미 올렸거나 권할 날짜가 없는 샵이다. 작업이 실패한 것이 아니다
+  nothingToSuggest: count('권할 날짜 없음', '곳'),
+  failed: failure('보내기 실패', '곳'),
+};
+
+/** 주간 매물 권유: 개수 한 줄 */
+function weeklySuggestView(summary: unknown): SummaryView {
+  const parts = countParts(summary, WEEKLY_SUGGEST_LABELS);
+  if (!parts) return rawView(summary);
+  return parts.length > 0 ? { kind: 'lines', lines: [{ title: null, parts }] } : { kind: 'idle' };
+}
+
 /** 지급일 "2026-11-26" → "11월 26일". 모양이 다르면 그대로 */
 function payoutDateLabel(value: unknown): string {
   const text = String(value);
@@ -298,5 +316,7 @@ export function summaryView(job: CronJob, summary: unknown): SummaryView {
       return settlementView(summary);
     case 'slot-digest':
       return groupLines(summary, SLOT_DIGEST_GROUPS);
+    case 'weekly-suggest':
+      return weeklySuggestView(summary);
   }
 }
