@@ -27,6 +27,8 @@ export type SlotDetail = {
     serviceType: string;
     description: string | null;
     durationMinutes: number;
+    /** 디자이너 이름(S-110, 매물을 올릴 때 메뉴에서 옮겨 적은 값). 비어 있으면 null이고 화면에 보이지 않는다 */
+    designerName: string | null;
   };
   /** 샵 업종 이름. 예: "미용실" */
   shopCategory: string;

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { cn } from 'cn';
 
 import { Countdown } from '@/components/ui/countdown';
+import { MenuName } from '@/components/ui/menu-name';
 import { PhotoFrame } from '@/components/ui/photo-frame';
 import { Price } from '@/components/ui/price';
 import { SlotBadges, type SlotBadgeKind } from '@/components/ui/slot-badge';
@@ -16,6 +17,8 @@ export type SlotCardProps = {
   /** 업종 이름. 예: "미용실". list 모양에서 샵 이름 옆에 작게 보인다 */
   category?: string;
   menuName: string;
+  /** 디자이너 이름(S-110). 있으면 메뉴 이름 옆에 "· 디자이너 지수"로 보인다. 선택값이고 없으면 지금과 같다 */
+  designerName?: string | null;
   /** 서비스 시작 시각(ISO) */
   startAt: string;
   /** 서버가 준 "지금"(ISO). getRequestNow()로 만든다 */
@@ -40,13 +43,14 @@ export type SlotCardProps = {
   className?: string;
 };
 
-/** 매물 카드(C-202): 샵명, 서비스명, 정가→할인가, 할인율, 서비스 시간, 남은 시간, 이미지 1장 */
+/** 매물 카드(C-202): 샵명, 서비스명(디자이너 이름이 있으면 옆에, S-110), 정가→할인가, 할인율, 서비스 시간, 남은 시간, 이미지 1장 */
 export function SlotCard({
   href,
   imageUrl,
   shopName,
   category,
   menuName,
+  designerName,
   startAt,
   serverNow,
   listPrice,
@@ -78,7 +82,7 @@ export function SlotCard({
               <span className="shrink-0 text-xs text-muted-foreground">{category}</span>
             ) : null}
           </p>
-          <p className="truncate text-sm">{menuName}</p>
+          <MenuName name={menuName} designerName={designerName} className="text-sm" />
           <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
             <span>{formatKst(new Date(startAt))}</span>
             <span aria-hidden>·</span>
@@ -132,7 +136,7 @@ export function SlotCard({
           <span className="truncate">{shopName}</span>
           {distanceText ? <span className="shrink-0">· {distanceText}</span> : null}
         </p>
-        <p className="truncate font-semibold">{menuName}</p>
+        <MenuName name={menuName} designerName={designerName} className="font-semibold" />
         <p className="flex flex-wrap items-center gap-x-1.5 text-xs">
           <span>{formatKst(new Date(startAt))}</span>
           {countdown}
