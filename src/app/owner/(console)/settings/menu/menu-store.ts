@@ -78,7 +78,7 @@ export async function insertMenu(
     .where(eq(menus.shopId, shopId));
   const [row] = await db
     .insert(menus)
-    .values({ shopId, ...values, sortOrder: (last?.sortOrder ?? -1) + 1 })
+    .values({ shopId, ...values, extraOptions: [], sortOrder: (last?.sortOrder ?? -1) + 1 })
     .returning({ id: menus.id });
   return row.id;
 }
