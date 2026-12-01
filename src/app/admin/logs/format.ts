@@ -47,6 +47,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'payment.retry': '결제 다시 시도',
   'refund.retry': '환불 다시 시도',
   'refund.review_check': '환불 금액 확인함',
+  'report.action': '신고 조치함',
+  'report.dismiss': '신고 문제 없음',
 };
 
 /** 열람 기록의 한 일(admin_access_logs.action) */
