@@ -47,7 +47,7 @@ export function disputeDeadline(target: DisputeTimes): Date | null {
 
 /**
  * 이의제기 종류(DB 값 DISPUTE_TYPES와 같은 순서). 손님 화면의 이의제기 창도 이 파일을 가져와서, DB 표 정의를 값으로
- * 가져오지 않게 여기 따로 둔다(12/1, docs/conventions.md '브라우저 코드와 DB 코드'). 종류가 빠지거나 남으면 타입 검사가 막고,
+ * 가져오지 않게 여기 따로 둔다(12/1, docs/conventions.md '화면과 서버 코드'). 종류가 빠지거나 남으면 타입 검사가 막고,
  * 순서가 DB 값과 같은지는 rules.test.ts가 본다
  */
 export const DISPUTE_TYPE_ORDER = Object.keys({

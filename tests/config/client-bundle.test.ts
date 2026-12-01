@@ -3,7 +3,7 @@
 // src/db/ 아래 파일(DB 표 정의·연결)이나 drizzle-orm·postgres 패키지에 닿으면 실패한다.
 // DB 표 정의가 브라우저로 실리면 그 화면의 JS가 크게 늘어난다(#686에서 화면마다 압축 약 21KB).
 // 'use server' 파일(서버 함수)은 브라우저에 부르는 이름만 가므로 그 안은 따라가지 않는다.
-// 고치는 법은 docs/conventions.md "브라우저 코드와 DB 코드": 타입은 import type으로, 값(목록·이름표)은 DB 표 정의를 가져오지 않는 파일에서 가져온다.
+// 고치는 법은 docs/conventions.md '화면과 서버 코드'의 "브라우저 코드와 DB 코드": 타입은 import type으로, 값(목록·이름표)은 DB 표 정의를 가져오지 않는 파일에서 가져온다.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
