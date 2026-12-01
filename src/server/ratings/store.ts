@@ -30,7 +30,9 @@ export async function readRatingTarget(
     .from(reservations)
     .innerJoin(slots, eq(slots.id, reservations.slotId))
     .leftJoin(reservationRatings, eq(reservationRatings.reservationId, reservations.id))
-    .where(eq(reservations.id, input.reservationId))
+    .where(
+      and(eq(reservations.id, input.reservationId), eq(reservations.customerId, input.customerId)),
+    )
     .limit(1);
   if (!row) return null;
   return {
