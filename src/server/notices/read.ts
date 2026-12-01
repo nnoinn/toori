@@ -7,12 +7,11 @@ import { cookies } from 'next/headers';
 
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
+import { isUuid } from '@/lib/uuid';
 
 import { NOTICE_DISMISSED_COOKIE, parseDismissedNotices } from './dismissed';
 import { type NoticeAccount, noticeHref } from './rules';
 import { type NoticeDetail, readBannerNotice, readNoticeDetail } from './store';
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** 화면 위 공지 띠 한 줄. href는 공지 본문 화면 */
 export type NoticeBannerItem = { id: string; title: string; href: string };
@@ -34,7 +33,7 @@ export async function getNotice(
   noticeId: string,
   account: NoticeAccount,
 ): Promise<NoticeDetail | null> {
-  if (!UUID.test(noticeId)) return null;
+  if (!isUuid(noticeId)) return null;
   return readNoticeDetail(getDb(), { noticeId, account });
 }
 
