@@ -93,6 +93,7 @@ export async function sameTimeConflict(
  * 지금 slotIsOnHold(now)와 or로 묶어 쓴다. 예: .where(or(slotIsOnHold(now), sameTimeHeldSql(now)))
  */
 export function sameTimeHeldSql(now: Date): SQL {
+  // sql``에 별칭 표를 바로 넣으면 별칭 이름만 나와서(from 절에 원래 표가 빠진다) from "slots" as 별칭을 직접 쓴다
   const other = alias(slots, 'same_time_other');
   const held = and(
     eq(other.shopId, slots.shopId),
@@ -107,7 +108,7 @@ export function sameTimeHeldSql(now: Date): SQL {
     eq(other.status, 'published'),
     gt(other.holdExpiresAt, now),
   );
-  return sql`exists (select 1 from ${other} where ${held})`;
+  return sql`exists (select 1 from ${slots} as same_time_other where ${held})`;
 }
 
 /**
@@ -150,7 +151,7 @@ function reopenableSlots(cancelled: SameTimeKey & { id: string }, now: Date): SQ
     eq(slots.status, 'closed'),
     eq(slots.closeReason, 'same_time_booked'),
     gt(slots.startAt, now),
-    sql`not exists (select 1 from ${reservedNow} where ${and(
+    sql`not exists (select 1 from ${slots} as same_time_reserved where ${and(
       eq(reservedNow.shopId, slots.shopId),
       lt(reservedNow.startAt, slots.endAt),
       gt(reservedNow.endAt, slots.startAt),
@@ -162,7 +163,7 @@ function reopenableSlots(cancelled: SameTimeKey & { id: string }, now: Date): SQ
       ne(reservedNow.id, slots.id),
       eq(reservedNow.status, 'reserved'),
     )})`,
-    sql`not exists (select 1 from ${sameMenuStart} where ${and(
+    sql`not exists (select 1 from ${slots} as same_time_menu_start where ${and(
       eq(sameMenuStart.menuId, slots.menuId),
       eq(sameMenuStart.startAt, slots.startAt),
       ne(sameMenuStart.id, slots.id),
