@@ -54,6 +54,8 @@ describe('slotInterestFailureStep', () => {
       kind: 'message',
       message: SLOT_INTEREST_SAVE_FAILED,
     });
+    // 하트는 말이 있을 때만 안내를 띄우므로(if (message)), 다시 시도 안내가 빈 글자면 실패해도 아무 말 없이 되돌아간다
+    expect(SLOT_INTEREST_SAVE_FAILED).toContain('다시 시도');
   });
 });
 

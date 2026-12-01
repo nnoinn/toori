@@ -8,6 +8,7 @@ export * from './banks';
 export * from './catalog';
 export * from './cron';
 export * from './dispute';
+export * from './extra-options';
 export * from './fees';
 export * from './filters';
 export * from './holidays';

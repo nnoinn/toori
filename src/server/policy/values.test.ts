@@ -8,6 +8,14 @@ import { TERMS_TYPES } from '@/db/schema/accounts';
 import { ADMIN_REASON_LIMIT, STUCK_CANCEL_MINUTES, STUCK_ORDER_MINUTES } from './admin';
 import { BANK_CODES, BANKS } from './banks';
 import {
+  EXTRA_OPTION_AMOUNT_MAX,
+  EXTRA_OPTION_AMOUNT_MIN,
+  EXTRA_OPTION_AMOUNT_STEP,
+  EXTRA_OPTION_GROUP_MAX,
+  EXTRA_OPTION_NAME_MAX,
+  EXTRA_OPTIONS_PER_MENU,
+} from './extra-options';
+import {
   CRON_FAILURE_ALERT_COUNT,
   CRON_RUN_KEEP_DAYS,
   CRON_RUN_TIMEOUT_MINUTES,
@@ -211,13 +219,24 @@ describe('주간 매물 등록 권유 (S-411)', () => {
   });
 });
 
-describe('공지 (A-107, 명세에 숫자 없음 → 11/30 기본값)', () => {
-  it('제목 40자, 본문 1,000자, 띠 1~30일(기본 7일), 알림함 내용 100자, 닫은 공지 10개 기억', () => {
-    expect([NOTICE_TITLE_MAX, NOTICE_BODY_MAX]).toEqual([40, 1000]);
+describe('공지 (A-107, 12/1 nnoinn 결정)', () => {
+  it('제목 100자, 본문 2,000자, 띠 1~30일(기본 7일), 알림함 내용 100자, 닫은 공지 10개 기억', () => {
+    expect([NOTICE_TITLE_MAX, NOTICE_BODY_MAX]).toEqual([100, 2000]);
     expect([NOTICE_BANNER_DAYS_MIN, NOTICE_BANNER_DAYS_MAX, NOTICE_BANNER_DAYS_DEFAULT]).toEqual([
       1, 30, 7,
     ]);
     expect(NOTICE_INBOX_PREVIEW_MAX).toBe(100);
     expect(NOTICE_DISMISSED_KEEP).toBe(10);
+  });
+});
+
+describe('추가 요금 옵션 (S-111, #659 11/29 nnoinn)', () => {
+  it('이름 30자, 묶음 이름 20자, 금액 100원~1,000,000원 10원 단위, 메뉴당 10줄', () => {
+    expect(EXTRA_OPTION_NAME_MAX).toBe(30);
+    expect(EXTRA_OPTION_GROUP_MAX).toBe(20);
+    expect([EXTRA_OPTION_AMOUNT_MIN, EXTRA_OPTION_AMOUNT_MAX, EXTRA_OPTION_AMOUNT_STEP]).toEqual([
+      100, 1_000_000, 10,
+    ]);
+    expect(EXTRA_OPTIONS_PER_MENU).toBe(10);
   });
 });
