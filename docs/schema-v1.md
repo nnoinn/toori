@@ -445,7 +445,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 컬럼 | 타입 | 설명 |
 | --- | --- | --- |
 | id | uuid PK | |
-| job | text | `payments-sweep`(결제 정리) / `reminders`(리마인드) / `settlement-batch`(정산 묶기) / `slot-digest`(새 매물 알림) |
+| job | text | `payments-sweep`(결제 정리) / `reminders`(리마인드) / `settlement-batch`(정산 묶기) / `slot-digest`(새 매물 알림) / `weekly-suggest`(주간 매물 권유, S-411, 0027) |
 | started_at | timestamptz | 시작 시각 |
 | finished_at | timestamptz, null | 끝난 시각. 비어 있으면 도는 중이거나 중간에 멈춘 것 |
 | ok | boolean, null | 성공 여부. check: 끝난 시각과 같이 채운다 |
@@ -903,3 +903,4 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 2026-11-29 | 관심 매물·첫 로그인 안내(#616, 11/29 nnoinn 승인, 0024): `slot_interests`(한 시술 매물·시간대 중 하나, 고객+대상마다 한 번, 탈퇴 때 지움), `customers.onboarding_seen_at`. 관심 샵은 `favorites` 그대로 |
 | 2026-11-30 | 공지·신고·별점(#616, 11/29 nnoinn 승인, 0025): `notices`, `notifications.status`에 `inbox_only`(푸시 없이 알림함에만), `reports`(사유에 S-111 `undisclosed_extra_charge` 포함, 같은 대상 한 번), `reservation_ratings`. 닫은 공지는 기기 쿠키에 기억한다((가)) |
 | 2026-11-30 | S-110 1번 PR(칸만, #615, 11/29 nnoinn 승인, 0026): `menus`·`slots`·`slot_window_menus`의 `designer_name`(선택, 앞뒤 공백 없는 이름만), `slots`·`slot_windows.close_reason`에 `same_time_booked`(같은 시간 예약), `reservations.same_time_reopened_at`. 디자이너 이름은 11/29 결정대로 `slot_windows`가 아니라 서비스 줄에 둔다. 겹침 규칙(0002 EXCLUDE, 0011 트리거)은 2번 PR에서 바꾼다 S-111 ① 추가 요금 옵션(#659, 11/30 nnoinn 승인)도 같은 0026에 넣었다: `menus`·`slots`·`slot_window_menus`의 `extra_options`(jsonb 배열, 기본 `[]`, 10줄 이하). 줄 모양 타입 `ExtraOption`은 스키마가 서버 코드를 가져오지 않게 스키마 파일에 두고, 한도 숫자는 정책 파일에 둔다 |
+| 2026-11-30 | 예약 작업 이름에 `weekly-suggest`(주간 매물 권유, 매주 월요일 오전 10시, S-411 연결 25 #626)를 더한다(`cron_runs_job_check`). 마이그레이션 0027 |
