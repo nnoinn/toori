@@ -67,7 +67,6 @@ export async function readDueRatingPrompts(
       and(
         ne(reservations.status, 'cancelled'),
         isNull(reservations.voidedAt),
-        or(isNull(reservations.visitResult), ne(reservations.visitResult, 'no_show')),
         isNull(customers.withdrawnAt),
         lte(slots.endAt, now),
         gt(slots.endAt, new Date(now.getTime() - RATING_PROMPT_WINDOW_HOURS * HOUR_MS)),
