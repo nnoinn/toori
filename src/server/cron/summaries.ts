@@ -3,7 +3,12 @@
 // 작업 결과에 값을 더하면 여기를 고치고, 화면 이름표도 더한다(빠뜨리면 타입 검사에서 걸린다)
 
 import type { WithdrawalEraseSummary } from '@/server/accounts/withdrawal-erase';
-import type { ConsentRecheckSummary, DigestSummary, ReminderSummary } from '@/server/notifications';
+import type {
+  ConsentRecheckSummary,
+  DigestSummary,
+  RatingPromptSummary,
+  ReminderSummary,
+} from '@/server/notifications';
 import type { SweepSummary } from '@/server/payments';
 import type { AgreedCancelSweepSummary } from '@/server/refunds';
 import type { CancelSweepSummary } from '@/server/refunds/sweep-cancels';
@@ -21,6 +26,8 @@ export type PaymentsSweepSummary = {
 export type RemindersSummary = {
   reminders: ReminderSummary;
   agreedCancels: AgreedCancelSweepSummary;
+  /** 이용 만족도 별점 묻기(C-508, #691) */
+  ratingPrompts: RatingPromptSummary;
 };
 
 /** 새 매물 알림(매일 오후 1시): 새 매물 알림, 사업자등록증 정리, 동의 2년 확인, 탈퇴 30일 뒤 지우기 */

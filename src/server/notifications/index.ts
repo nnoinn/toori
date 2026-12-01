@@ -9,6 +9,7 @@ export { type ConsentRecheckSummary, sendConsentRechecks } from './consent-reche
 export { type DigestSummary, sendSlotDigest } from './digest';
 export { NOTIFICATION_ERRORS } from './errors';
 export { type NewNotification, notify } from './notify';
+export { type RatingPromptSummary, sendRatingPrompts } from './rating-prompts';
 export { readInterestAreas, replaceInterestAreas } from './interest-store';
 export { type ReminderSummary, sendDueReminders } from './reminders';
 export {
