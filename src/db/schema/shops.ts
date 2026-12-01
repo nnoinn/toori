@@ -1,14 +1,21 @@
 // 샵 테이블 (docs/schema-v1.md 2장, S-101~S-107, A-101).
 // 통신판매업 신고번호는 받지 않는다(10/13 결정).
 
-import { sql } from 'drizzle-orm';
+import { type AnyColumn, type SQL, sql } from 'drizzle-orm';
 import { check, date, index, integer, jsonb, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 
 import { PUBLISH_PAUSE_CODES } from '@/server/policy/admin-notice';
 import { SERVICE_TYPE_KEYS, SHOP_CATEGORY_KEYS } from '@/server/policy/catalog';
 
 import { owners, profiles } from './accounts';
-import { createdAt, geographyPoint, inValues, timestamptz, updatedAt } from './types';
+import {
+  createdAt,
+  designerNameCheck,
+  geographyPoint,
+  inValues,
+  timestamptz,
+  updatedAt,
+} from './types';
 
 /**
  * 입점 상태(연결 #13, #50): 승인 대기 / 승인 / 반려 / 탈퇴(원장님이 탈퇴함, #154). 고객 화면·지도·매물 등록은 approved만 보므로
@@ -27,6 +34,23 @@ export type PgSellerStatus = (typeof PG_SELLER_STATUSES)[number];
 /** 샵 이미지 종류: 대표 1장 / 스타일(최대 10장) */
 export const SHOP_IMAGE_KINDS = ['main', 'style'] as const;
 export type ShopImageKind = (typeof SHOP_IMAGE_KINDS)[number];
+
+/**
+ * 추가 요금 옵션 한 줄(S-111, #658·#659, 11/29). 원장님이 메뉴에 적고, 매물·시간대 서비스에 올릴 때 그대로 복사한다.
+ * id는 줄을 만들 때 정하고 이름·금액을 고쳐도 바꾸지 않는다(3-B에서 손님이 고른 옵션을 이 id로 가리킨다).
+ * amount는 할인 없이 그대로 받는 금액(원). group이 같은 줄끼리는 하나만 고른다(없으면 따로 고른다).
+ * 타입은 스키마가 서버 코드를 가져오지 않게 여기 두고(11/30 nnoinn), 한도 숫자는 정책 파일(src/server/policy/extra-options.ts)에 있다.
+ * 줄 안의 모양은 메뉴 저장 검사가 보고, DB는 배열인지와 줄 수만 본다
+ */
+export type ExtraOption = { id: string; name: string; amount: number; group?: string };
+
+/**
+ * 추가 요금 옵션 칸의 check: 배열이고 EXTRA_OPTIONS_PER_MENU(10줄) 이하.
+ * 스키마가 서버 정책 파일을 가져오지 않게 숫자를 여기 쓰고, 같은 값인지는 DB 테스트가 정책 값으로 확인한다
+ */
+export function extraOptionsCheck(column: AnyColumn): SQL {
+  return sql`jsonb_typeof(${column}) = 'array' and jsonb_array_length(${column}) <= 10`;
+}
 
 /** 요일별 영업시간. weekday 0=일 ~ 6=토, 시각은 한국 시간. 형식은 저장 전에 zod로 검사한다 */
 export type BusinessHours = (
@@ -187,6 +211,14 @@ export const menus = pgTable(
     serviceType: text().notNull(),
     name: text().notNull(),
     description: text(),
+    // 디자이너 이름(S-110, #615, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 글자가 똑같아야 같은 사람으로 본다(같은 시간 매물 묶음).
+    // 앞뒤 공백은 저장할 때 빼고, 빈 글자는 저장하지 않는다(빈 이름은 null). 길이는 메뉴 저장 검사가 정책 값으로 본다
+    designerName: text(),
+    // 추가 요금 옵션(S-111, #659). 없으면 빈 목록
+    extraOptions: jsonb()
+      .$type<ExtraOption[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     // 정가(원)
     listPrice: integer().notNull(),
     durationMinutes: integer().notNull(),
@@ -195,7 +227,11 @@ export const menus = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [check('menus_service_type_check', inValues(t.serviceType, SERVICE_TYPE_KEYS))],
+  (t) => [
+    check('menus_service_type_check', inValues(t.serviceType, SERVICE_TYPE_KEYS)),
+    check('menus_designer_name_check', designerNameCheck(t.designerName)),
+    check('menus_extra_options_check', extraOptionsCheck(t.extraOptions)),
+  ],
 ).enableRLS();
 
 /** 대표·스타일 이미지 */

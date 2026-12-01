@@ -251,6 +251,8 @@ erDiagram
 | service_type | text | 업종별 고정 목록(아래) 중 하나 |
 | name | text | 서비스 이름(원장님 자유) |
 | description | text, null | 상세 설명(원장님 자유) |
+| designer_name | text, null | 디자이너 이름(S-110, #615, 0026, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다. 길이는 메뉴 저장 검사가 본다 |
+| extra_options | jsonb | 추가 요금 옵션(S-111, #659, 0026). `ExtraOption[]`(`{ id, name, amount, group? }`, 타입은 `src/db/schema/shops.ts`), 기본 `[]`. check `menus_extra_options_check`: 배열이고 10줄(정책 값 `EXTRA_OPTIONS_PER_MENU`) 이하. 이름 30자·묶음 20자·금액 100원~1,000,000원(10원 단위)·같은 이름 막기는 메뉴 저장 검사가 정책 값(`src/server/policy/extra-options.ts`)으로 본다. id는 줄을 만들 때 정하고 고쳐도 바꾸지 않는다 |
 | list_price | integer | 정가(원) |
 | duration_minutes | integer | 소요 시간(분). 30분 단위(#108, 저장할 때 서버에서 확인) |
 | sort_order | integer | |
@@ -278,6 +280,8 @@ erDiagram
 | service_type | text | 등록 당시 값 |
 | menu_name | text | 등록 당시 값 |
 | menu_description | text, null | 등록 당시 값 |
+| designer_name | text, null | 등록 당시 메뉴의 디자이너 이름(S-110, 0026). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(`slot_window_menus`)의 값. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slots_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다 |
+| extra_options | jsonb | 등록 당시 메뉴의 추가 요금 옵션(S-111, 0026, 기본 `[]`, check `slots_extra_options_check`). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄의 값. 메뉴를 고쳐도 그대로다 |
 | list_price | integer | 등록 당시 정가 |
 | duration_minutes | integer | 등록 당시 소요 시간 |
 | discount_rate | integer | 10/20/30/40/50 중 하나(정책 설정값, `check`로 10~50) |
@@ -290,7 +294,7 @@ erDiagram
 | hold_customer_id | uuid, null → customers | 10분 홀딩한 고객 |
 | hold_expires_at | timestamptz, null | 홀딩 만료 시각 |
 | closed_at | timestamptz, null | 원장님이 직접 마감한 시각 |
-| close_reason | text, null | `other_channel`(다른 곳 예약) / `mistake`(잘못 올림) / `other`(기타) / `hold_released`(결제 없이 홀딩 끝남: 손님이 시간대 안에 만든 칸을 결제 없이 비움. 원장님이 고르는 사유가 아니고, 원장님 대시보드·예약 현황·운영자 목록·통계에서는 뺀다, #308 ④) / `admin`(운영자 마감: 운영자가 문제 매물을 강제 마감. 원장님이 고르는 사유가 아니다. 운영자가 쓴 사유는 `admin_actions` `slot.force_close`에 남는다, #373 ④ #433) / `account_withdrawal`(계정 탈퇴로 일괄 마감: 원장님이 탈퇴할 때 판매 전 매물·시간대를 한꺼번에 마감. 원장님이 고르는 사유가 아니다, #154) |
+| close_reason | text, null | `other_channel`(다른 곳 예약) / `mistake`(잘못 올림) / `other`(기타) / `hold_released`(결제 없이 홀딩 끝남: 손님이 시간대 안에 만든 칸을 결제 없이 비움. 원장님이 고르는 사유가 아니고, 원장님 대시보드·예약 현황·운영자 목록·통계에서는 뺀다, #308 ④) / `admin`(운영자 마감: 운영자가 문제 매물을 강제 마감. 원장님이 고르는 사유가 아니다. 운영자가 쓴 사유는 `admin_actions` `slot.force_close`에 남는다, #373 ④ #433) / `account_withdrawal`(계정 탈퇴로 일괄 마감: 원장님이 탈퇴할 때 판매 전 매물·시간대를 한꺼번에 마감. 원장님이 고르는 사유가 아니다, #154) / `same_time_booked`(같은 시간 예약: 같은 묶음의 다른 매물이 예약돼서 저절로 마감. 원장님이 고르는 사유가 아니다. 손님 취소면 저절로, 원장님 사정 취소면 [다시 열기]로 다시 연다. 판매율 분모에서 뺀다, S-110 #615, 0026) |
 | admin_close_code | text, null | 운영자 마감일 때 원장님에게 보여 줄 사유 코드(#489): `listing_mismatch` / `user_inquiry` / `owner_request` / `other`. check: `close_reason`이 `admin`일 때만, 그때는 꼭 채운다. 0021 전 운영자 마감은 `other` |
 | relisted_from_slot_id | uuid, null → slots | 재등록(S-408)으로 만든 매물이면 원래 매물 |
 | window_id | uuid, null → slot_windows | 시간대 매물 안에서 고객이 [예약하기]로 만든 매물이면 그 시간대(#308). 한 시술 매물은 비어 있다 |
@@ -335,7 +339,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | status | text | `scheduled`(게시예정) / `published`(게시중) / `closed`(마감). 시간이 지나서 마감되는 것은 조회할 때 계산한다 |
 | new_customer_only | boolean, 기본 false | 시간대 전체에 켠다. 안에서 만든 매물도 같은 값 |
 | closed_at | timestamptz, null | 원장님이 직접 마감한 시각 |
-| close_reason | text, null | 매물과 같은 사유(`other_channel` / `mistake` / `other` / `hold_released` / `admin` / `account_withdrawal`) |
+| close_reason | text, null | 매물과 같은 사유(`other_channel` / `mistake` / `other` / `hold_released` / `admin` / `account_withdrawal` / `same_time_booked`) |
 | admin_close_code | text, null | 매물과 같다(운영자 마감일 때 원장님에게 보여 줄 사유 코드, #489) |
 | created_by | uuid → profiles | 올린 사람 |
 | created_at, updated_at | timestamptz | |
@@ -351,6 +355,8 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | window_id | uuid → slot_windows | |
 | menu_id | uuid → menus | unique(`window_id`, `menu_id`): 한 시간대에 같은 메뉴는 한 번 |
 | service_type, menu_name, menu_description, list_price, duration_minutes | | 올릴 때 값(매물처럼 나중에 메뉴를 고쳐도 그대로) |
+| designer_name | text, null | 올릴 때 메뉴의 디자이너 이름(S-110, 0026). 시간대 하나에 여러 디자이너의 서비스를 담고, 고를 수 있는 시작 시각은 서비스마다 이 디자이너 기준이다(11/29). 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slot_window_menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다 |
+| extra_options | jsonb | 올릴 때 메뉴의 추가 요금 옵션(S-111, 0026, 기본 `[]`, check `slot_window_menus_extra_options_check`) |
 | discount_rate | integer | 서비스마다 10/20/30/40/50 중 하나(`check`로 10~50) |
 | sale_price | integer | 할인가 = 정가 × (1 − 할인율), 원 미만 버림. 서버가 계산해서 저장 |
 | created_at | timestamptz | |
@@ -416,6 +422,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | cancel_reason | text, null | |
 | hours_before_start_at_cancel | numeric, null | 취소할 때 시작까지 남은 시간. 원장님 귀책 취소 제재 기준을 정할 데이터 |
 | voided_at | timestamptz, null | 운영자가 예약을 무효로 한 시각(A-108, #423). 비어 있으면 무효 아님. 화면은 "무효"로 보여 주고 정산은 기준 금액 0으로 뺀다. 돌려줄 돈이 없어도(이미 다 돌려줬거나 쿠폰으로 0원 결제) 무효 기록은 이 칸으로 남는다. 예정 예약을 무효로 하면 `status`는 `cancelled`, `cancel_actor`는 `admin`이고, 이용 완료 예약은 상태와 방문 기록을 그대로 둔다 |
+| same_time_reopened_at | timestamptz, null | 같은 시간 예약으로 같이 마감된 매물을 다시 연 시각(S-110, #615, 11/29, 0026). 손님 취소면 취소할 때 저절로 채운다. 원장님 사정 취소(운영자가 대신 처리한 것 포함)면 원장님이 [다시 열기]를 누를 때 채우고, 빈 동안(시작 전까지)은 같이 마감된 매물을 열지 않고 시간대의 그 시간도 그 디자이너에게 막힌 시간으로 본다. 다시 열 것이 없었어도 채운다 |
 | created_at | timestamptz | |
 
 신규 고객 판별(X-104): 고객이 그 샵 매물에 `confirmed` 또는 `completed` 예약이 있으면 "이력 있음"이다. 취소된 예약(위약금만 낸 건 포함)은 이력이 아니다.
@@ -895,3 +902,4 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 2026-11-23 | 회원 탈퇴(#154, 11/23 nnoinn 승인): 탈퇴 기록 `account_withdrawals`, `shops.status`에 `withdrawn`, `slots`·`slot_windows.close_reason`에 `account_withdrawal`, `customers`·`owners.user_id` unique를 탈퇴하지 않은 계정 하나로(부분 unique), `coupons.forfeited_at`, `profiles.identity_hash`(같은 사람 표시, 5년). 30일 뒤 지우는 칸(`owners.phone`, `shops.business_doc_path`, `payout_accounts.account_number_encrypted`·`account_holder`, `profiles.email`)은 빈 값 허용. 두 계정이 모두 탈퇴하고 30일이 지나면 로그인 정보를 지우므로 `profiles`의 `auth.users` FK를 끊는다((가)). 마이그레이션 0023 |
 | 2026-11-29 | 관심 매물·첫 로그인 안내(#616, 11/29 nnoinn 승인, 0024): `slot_interests`(한 시술 매물·시간대 중 하나, 고객+대상마다 한 번, 탈퇴 때 지움), `customers.onboarding_seen_at`. 관심 샵은 `favorites` 그대로 |
 | 2026-11-30 | 공지·신고·별점(#616, 11/29 nnoinn 승인, 0025): `notices`, `notifications.status`에 `inbox_only`(푸시 없이 알림함에만), `reports`(사유에 S-111 `undisclosed_extra_charge` 포함, 같은 대상 한 번), `reservation_ratings`. 닫은 공지는 기기 쿠키에 기억한다((가)) |
+| 2026-11-30 | S-110 1번 PR(칸만, #615, 11/29 nnoinn 승인, 0026): `menus`·`slots`·`slot_window_menus`의 `designer_name`(선택, 앞뒤 공백 없는 이름만), `slots`·`slot_windows.close_reason`에 `same_time_booked`(같은 시간 예약), `reservations.same_time_reopened_at`. 디자이너 이름은 11/29 결정대로 `slot_windows`가 아니라 서비스 줄에 둔다. 겹침 규칙(0002 EXCLUDE, 0011 트리거)은 2번 PR에서 바꾼다 S-111 ① 추가 요금 옵션(#659, 11/30 nnoinn 승인)도 같은 0026에 넣었다: `menus`·`slots`·`slot_window_menus`의 `extra_options`(jsonb 배열, 기본 `[]`, 10줄 이하). 줄 모양 타입 `ExtraOption`은 스키마가 서버 코드를 가져오지 않게 스키마 파일에 두고, 한도 숫자는 정책 파일에 둔다 |
