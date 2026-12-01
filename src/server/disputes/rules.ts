@@ -8,7 +8,7 @@
 // - 한 예약에 한 번(Q3)
 // - 내용: 빈칸(공백만 있는 것 포함)만 막고, 안전 상한 5,000자(11/13 nnoinn, #360 2번)
 
-import { type DisputeOutcome, DISPUTE_TYPES, type DisputeType } from '@/db/schema/admin';
+import type { DisputeOutcome, DisputeType } from '@/db/schema/admin';
 import type { ReservationStatus, VisitResult } from '@/db/schema/payments';
 import { DISPUTE_CONTENT_LIMIT, DISPUTE_DEADLINE_BUSINESS_HOURS } from '@/server/policy/dispute';
 import { addBusinessHours } from '@/server/policy/holidays';
@@ -45,10 +45,21 @@ export function disputeDeadline(target: DisputeTimes): Date | null {
   return addBusinessHours(new Date(base), DISPUTE_DEADLINE_BUSINESS_HOURS);
 }
 
-/** 이 예약에서 고를 수 있는 종류(DISPUTE_TYPES 순서) */
+/**
+ * 이의제기 종류(DB 값 DISPUTE_TYPES와 같은 순서). 손님 화면의 이의제기 창도 이 파일을 가져와서, DB 표 정의를 값으로
+ * 가져오지 않게 여기 따로 둔다(12/1, docs/conventions.md '화면과 서버 코드'). 종류가 빠지거나 남으면 타입 검사가 막고,
+ * 순서가 DB 값과 같은지는 rules.test.ts가 본다
+ */
+export const DISPUTE_TYPE_ORDER = Object.keys({
+  no_show: true,
+  refund_exception: true,
+  after_start: true,
+} satisfies Record<DisputeType, true>) as DisputeType[];
+
+/** 이 예약에서 고를 수 있는 종류(DISPUTE_TYPE_ORDER 순서) */
 export function disputeTypes(target: DisputeTimes): DisputeType[] {
   const noShow = target.visitResult === 'no_show';
-  return DISPUTE_TYPES.filter((type) => {
+  return DISPUTE_TYPE_ORDER.filter((type) => {
     if (type === 'no_show') return noShow;
     if (type === 'after_start') return target.status !== 'cancelled' && !noShow;
     return true;

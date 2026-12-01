@@ -25,6 +25,7 @@ PR 검사가 자동으로 막는 것:
 - 이 목록의 ✅ 줄이 가리키는 테스트가 없어진 경우(`tests/scripts/test-scenarios.test.ts`)
 - 규칙 문서의 돈 계산 숫자와 코드 결과가 다른 경우(`tests/docs/rule-docs.test.ts`)
 - `it.only`를 남긴 경우(PR 검사에서는 Vitest가 실패로 본다)
+- 브라우저 코드(`'use client'`)가 거쳐 가는 파일까지 따라가서 DB 코드(`src/db/`, `drizzle-orm`)를 값으로 가져오는 경우(`tests/config/client-bundle.test.ts`, 12/1)
 
 매주 자동으로 보는 것(돌연변이 테스트, 11/12):
 
