@@ -111,7 +111,7 @@ export async function updateMenu(
 ): Promise<boolean> {
   const rows = await db
     .update(menus)
-    .set(values)
+    .set({ ...values, designerName: values.designerName ?? undefined })
     .where(byShopAndId(shopId, menuId))
     .returning({ id: menus.id });
   return rows.length > 0;
