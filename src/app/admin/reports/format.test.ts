@@ -17,7 +17,7 @@ const START = new Date('2026-11-01T13:00:00+09:00');
 
 describe('운영자 신고 화면 이름표', () => {
   it('사유별 건수는 많은 사유부터, 같으면 사유 목록 순서로', () => {
-    expect(reasonSummary(['other', 'fake_info', 'other', 'offensive'])).toBe(
+    expect(reasonSummary(['offensive', 'other', 'fake_info', 'other'])).toBe(
       '기타 2, 가짜·과장 정보 1, 불쾌한 내용 1',
     );
     expect(reasonSummary([])).toBe('');
