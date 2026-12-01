@@ -8,7 +8,7 @@
 
 import 'server-only';
 
-import { and, eq, gt, inArray, isNull, lt, ne, notExists, or, type SQL, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lt, ne, or, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import type { getDb } from '@/db';
@@ -150,29 +150,25 @@ function reopenableSlots(cancelled: SameTimeKey & { id: string }, now: Date): SQ
     eq(slots.status, 'closed'),
     eq(slots.closeReason, 'same_time_booked'),
     gt(slots.startAt, now),
-    notExists(
-      sql`select 1 from ${reservedNow} where ${and(
-        eq(reservedNow.shopId, slots.shopId),
-        lt(reservedNow.startAt, slots.endAt),
-        gt(reservedNow.endAt, slots.startAt),
-        or(
-          isNull(reservedNow.designerName),
-          isNull(slots.designerName),
-          eq(reservedNow.designerName, slots.designerName),
-        ),
-        ne(reservedNow.id, slots.id),
-        eq(reservedNow.status, 'reserved'),
-      )}`,
-    ),
-    notExists(
-      sql`select 1 from ${sameMenuStart} where ${and(
-        eq(sameMenuStart.menuId, slots.menuId),
-        eq(sameMenuStart.startAt, slots.startAt),
-        ne(sameMenuStart.id, slots.id),
-        isNull(sameMenuStart.windowId),
-        inArray(sameMenuStart.status, ['scheduled', 'published', 'reserved']),
-      )}`,
-    ),
+    sql`not exists (select 1 from ${reservedNow} where ${and(
+      eq(reservedNow.shopId, slots.shopId),
+      lt(reservedNow.startAt, slots.endAt),
+      gt(reservedNow.endAt, slots.startAt),
+      or(
+        isNull(reservedNow.designerName),
+        isNull(slots.designerName),
+        eq(reservedNow.designerName, slots.designerName),
+      ),
+      ne(reservedNow.id, slots.id),
+      eq(reservedNow.status, 'reserved'),
+    )})`,
+    sql`not exists (select 1 from ${sameMenuStart} where ${and(
+      eq(sameMenuStart.menuId, slots.menuId),
+      eq(sameMenuStart.startAt, slots.startAt),
+      ne(sameMenuStart.id, slots.id),
+      isNull(sameMenuStart.windowId),
+      inArray(sameMenuStart.status, ['scheduled', 'published', 'reserved']),
+    )})`,
   )!;
 }
 
