@@ -8,7 +8,7 @@ import {
   addDismissedNotice,
   NOTICE_DISMISSED_COOKIE,
   NOTICE_DISMISSED_COOKIE_MAX_AGE,
-} from '@/server/notices/rules';
+} from '@/server/notices/dismissed';
 
 import { Button } from './button';
 

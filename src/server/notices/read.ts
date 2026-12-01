@@ -8,12 +8,8 @@ import { cookies } from 'next/headers';
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 
-import {
-  NOTICE_DISMISSED_COOKIE,
-  type NoticeAccount,
-  noticeHref,
-  parseDismissedNotices,
-} from './rules';
+import { NOTICE_DISMISSED_COOKIE, parseDismissedNotices } from './dismissed';
+import { type NoticeAccount, noticeHref } from './rules';
 import { type NoticeDetail, readBannerNotice, readNoticeDetail } from './store';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

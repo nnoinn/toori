@@ -11,8 +11,12 @@ import {
   NOTICE_TITLE_MAX,
 } from '@/server/policy/notices';
 
+import { NOTICE_AUDIENCES } from '@/db/schema/notifications';
+
+import { addDismissedNotice, parseDismissedNotices } from './dismissed';
 import {
-  addDismissedNotice,
+  NOTICE_AUDIENCE_LABELS,
+  NOTICE_AUDIENCE_OPTIONS,
   checkNoticeInput,
   isNoticeBannerShowing,
   noticeAudiencesFor,
@@ -22,7 +26,6 @@ import {
   noticeInboxTitle,
   noticePreview,
   noticeReaches,
-  parseDismissedNotices,
 } from './rules';
 
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -64,6 +67,13 @@ describe('공지 입력 검사', () => {
   });
 
   it('대상은 전체·고객만·원장님만 중 하나다', () => {
+    // 대상 목록은 이름표 키로 본다(브라우저로 DB 코드를 싣지 않게, #689). 키가 DB 대상 목록과 같아야 한다
+    expect(NOTICE_AUDIENCE_OPTIONS).toEqual([...NOTICE_AUDIENCES]);
+    expect(NOTICE_AUDIENCE_LABELS).toEqual({ all: '전체', customer: '고객만', owner: '원장님만' });
+    expect(checkNoticeInput({ ...VALID, audience: 'toString' })).toEqual({
+      ok: false,
+      code: 'AUDIENCE_INVALID',
+    });
     for (const audience of ['all', 'customer', 'owner']) {
       expect(checkNoticeInput({ ...VALID, audience }).ok).toBe(true);
     }

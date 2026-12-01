@@ -1,11 +1,12 @@
-// 공지(A-107)의 순수 규칙: 입력 검사, 알림함 문구, 본문 주소, 닫은 공지 쿠키. DB를 쓰지 않아서 화면('use client')에서도 가져다 쓴다.
+// 공지(A-107)의 순수 규칙: 입력 검사, 알림함 문구, 본문 주소, 대상 이름표. DB를 쓰지 않아서 화면('use client')에서도 가져다 쓴다.
+// DB 스키마에서는 타입만 가져온다(값을 가져오면 브라우저로 DB 표 정의가 실린다, 12/1 #689). 대상 목록은 이름표 키로 보고,
+// 키가 DB 대상 목록(NOTICE_AUDIENCES)과 같은지는 rules.test.ts가 본다. 닫은 공지 쿠키는 dismissed.ts에 있다.
 
-import { NOTICE_AUDIENCES, type NoticeAudience } from '@/db/schema/notifications';
+import type { NoticeAudience } from '@/db/schema/notifications';
 import {
   NOTICE_BANNER_DAYS_MAX,
   NOTICE_BANNER_DAYS_MIN,
   NOTICE_BODY_MAX,
-  NOTICE_DISMISSED_KEEP,
   NOTICE_INBOX_PREVIEW_MAX,
   NOTICE_TITLE_MAX,
 } from '@/server/policy/notices';
@@ -18,17 +19,17 @@ export type NoticeAccount = 'customer' | 'owner';
 /** 알림 기록의 이벤트 이름 */
 export const NOTICE_EVENT = 'notice.posted';
 
-/**
- * 닫은 공지를 기억하는 기기 쿠키(11/29 nnoinn (가)). 값은 닫은 공지 번호를 쉼표로 이은 것(가장 최근 것부터 NOTICE_DISMISSED_KEEP개).
- * 로그인하지 않은 손님도 닫을 수 있고, 서버가 읽어 띠를 아예 그리지 않는다
- */
-export const NOTICE_DISMISSED_COOKIE = 'toori_closed_notices';
-
-/** 쿠키를 남기는 기간(초). 띠 기간(최대 30일)보다 길게 둔다 */
-export const NOTICE_DISMISSED_COOKIE_MAX_AGE = 60 * 60 * 24 * 60;
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 대상 이름표(운영자 공지 화면). 키가 곧 대상 목록이다 */
+export const NOTICE_AUDIENCE_LABELS: Record<NoticeAudience, string> = {
+  all: '전체',
+  customer: '고객만',
+  owner: '원장님만',
+};
+
+/** 대상 목록(이름표 순서) */
+export const NOTICE_AUDIENCE_OPTIONS = Object.keys(NOTICE_AUDIENCE_LABELS) as NoticeAudience[];
 
 /** 그 계정에 보이는 공지 대상 */
 export function noticeAudiencesFor(account: NoticeAccount): NoticeAudience[] {
@@ -93,7 +94,7 @@ export function checkNoticeInput(
   if (body === '') return { ok: false, code: 'BODY_REQUIRED' };
   if (Array.from(body).length > NOTICE_BODY_MAX) return { ok: false, code: 'BODY_TOO_LONG' };
   const audience = raw.audience;
-  if (typeof audience !== 'string' || !(NOTICE_AUDIENCES as readonly string[]).includes(audience)) {
+  if (typeof audience !== 'string' || !Object.hasOwn(NOTICE_AUDIENCE_LABELS, audience)) {
     return { ok: false, code: 'AUDIENCE_INVALID' };
   }
   const days = raw.bannerDays;
@@ -109,21 +110,4 @@ export function checkNoticeInput(
     ok: true,
     data: { title, body, audience: audience as NoticeAudience, bannerDays: days },
   };
-}
-
-/** 쿠키 값에서 닫은 공지 번호들. 모양이 틀린 값은 버린다 */
-export function parseDismissedNotices(value: string | null | undefined): string[] {
-  if (!value) return [];
-  const ids = value
-    .split(',')
-    .map((id) => id.trim().toLowerCase())
-    .filter((id) => UUID.test(id));
-  return [...new Set(ids)].slice(0, NOTICE_DISMISSED_KEEP);
-}
-
-/** 공지 하나를 닫은 뒤의 쿠키 값: 맨 앞에 두고, 가장 최근 NOTICE_DISMISSED_KEEP개만 남긴다 */
-export function addDismissedNotice(value: string | null | undefined, noticeId: string): string {
-  const id = noticeId.toLowerCase();
-  const rest = parseDismissedNotices(value).filter((item) => item !== id);
-  return [id, ...rest].slice(0, NOTICE_DISMISSED_KEEP).join(',');
 }

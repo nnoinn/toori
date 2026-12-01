@@ -15,8 +15,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
-import { NOTICE_AUDIENCES, type NoticeAudience } from '@/db/schema/notifications';
+import type { NoticeAudience } from '@/db/schema/notifications';
 import { createNotice } from '@/server/notices/admin';
+import { NOTICE_AUDIENCE_LABELS, NOTICE_AUDIENCE_OPTIONS } from '@/server/notices/rules';
 import {
   NOTICE_BANNER_DAYS_DEFAULT,
   NOTICE_BANNER_DAYS_MAX,
@@ -24,8 +25,6 @@ import {
   NOTICE_BODY_MAX,
   NOTICE_TITLE_MAX,
 } from '@/server/policy/notices';
-
-import { NOTICE_AUDIENCE_LABELS } from './format';
 
 const DAY_OPTIONS = Array.from(
   { length: NOTICE_BANNER_DAYS_MAX - NOTICE_BANNER_DAYS_MIN + 1 },
@@ -136,7 +135,7 @@ export function NewNoticeAction() {
                     value={audience}
                     onChange={(event) => setAudience(event.target.value as NoticeAudience)}
                   >
-                    {NOTICE_AUDIENCES.map((item) => (
+                    {NOTICE_AUDIENCE_OPTIONS.map((item) => (
                       <option key={item} value={item}>
                         {NOTICE_AUDIENCE_LABELS[item]}
                       </option>

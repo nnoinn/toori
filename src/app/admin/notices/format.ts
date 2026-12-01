@@ -1,16 +1,11 @@
 // 운영자 공지 화면(A-107)의 이름표와 주소. 화면과 테스트가 같이 쓴다.
 
-import type { NoticeAudience } from '@/db/schema/notifications';
-import { isNoticeBannerShowing } from '@/server/notices/rules';
+import { isNoticeBannerShowing, NOTICE_AUDIENCE_LABELS } from '@/server/notices/rules';
 
 export const NOTICES_PATH = '/admin/notices';
 
-/** 대상 이름표 */
-export const NOTICE_AUDIENCE_LABELS: Record<NoticeAudience, string> = {
-  all: '전체',
-  customer: '고객만',
-  owner: '원장님만',
-};
+/** 대상 이름표(공지 규칙과 같은 것) */
+export { NOTICE_AUDIENCE_LABELS };
 
 /** 공지 목록 주소. 1쪽이면 쪽 번호를 빼요 */
 export function noticesHref(input: { page?: number } = {}): string {
