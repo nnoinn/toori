@@ -103,6 +103,7 @@
 | `selectMyNoShows` (`(tabs)/me/no-show-history.ts`, 내 정보) | `ensureCustomerPage`(페이지) | 세션 고객 | `src/app/(customer)/(tabs)/me/no-show-history.db.test.ts` 본인 노쇼만 세고 | ✅ |
 | `selectSavedAmount` (`(tabs)/me/saved-amount.ts`, 내 정보 "투리로 아낀 금액", C-108) | `ensureCustomerPage`(페이지) | 세션 고객의 예약만(방문 완료, 무효 아님) | `src/app/(customer)/(tabs)/me/saved-amount.db.test.ts` 노쇼·취소·예정·무효 예약과 다른 손님의 예약은 더하지 않는다 | ✅ |
 | `loadRecentItems` (`(tabs)/recent/actions.ts`, 최근 본 매물 C-212) | 누구나(로그인 없이 둘러보기) | 이 기기에 남긴 매물 id(20개까지)만 받고 읽기만 한다. 매물 상세와 같은 조건(승인 샵·게시 뒤, 고객으로 들어왔으면 세션 고객 기준 신규 고객 전용)으로 다시 걸러 볼 수 없는 매물은 주지 않는다. 시간대는 `getSlotWindow`(1장)를 그대로 쓴다 | `src/app/(customer)/(tabs)/recent/queries.db.test.ts` 신규 고객 전용은 그 샵 이력이 있는 고객에게 빠진다<br>`src/app/(customer)/(tabs)/recent/queries.db.test.ts` 게시중은 그대로, 예약됨·마감은 흐리게 | ✅ |
+| `finishOnboarding` (`src/app/(customer)/onboarding-actions.ts`)·`selectOnboardingSeen` (`onboarding-store.ts`, 첫 로그인 안내 C-107) | `requireCustomer`, 읽기는 `getCurrentAccount`(고객 모드의 고객 계정) | 세션 고객 계정의 안내 본 시각만. 입력을 받지 않고, 이미 남겼으면 처음 시각을 그대로 둔다 | `src/app/(customer)/onboarding-store.db.test.ts` 새 고객 계정은 아직 안 봤고, 남기면 본 것이 되고, 다른 고객은 그대로다 | ✅ |
 
 페이지가 같이 부르는 나머지 공통 서버 함수는 1장(강규민) 표에서 본다: 쿠폰함·예약 확인의 `getMyCoupons`, 시간대 상세 `/windows/[id]`의 `getSlotWindow`, 알림함, 관심 동네·선택 동의(`getInterestAreas`·`getOptionalConsents`).
 
