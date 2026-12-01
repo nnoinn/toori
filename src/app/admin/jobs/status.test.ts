@@ -35,7 +35,7 @@ describe('작업 상태', () => {
     });
   });
 
-  it('마지막 성공이 결제 정리 30분, 리마인드 15분, 하루 작업 26시간보다 오래되면 늦음(딱 그 시간은 정상)', () => {
+  it('마지막 성공이 결제 정리 30분, 리마인드 15분, 하루 작업 26시간, 주간 작업 8일보다 오래되면 늦음(딱 그 시간은 정상)', () => {
     expect(cronJobStatus('payments-sweep', [done(30, true)], minutesAgo(30), NOW).state).toBe('ok');
     expect(cronJobStatus('payments-sweep', [done(31, true)], minutesAgo(31), NOW).state).toBe(
       'stale',
@@ -47,6 +47,19 @@ describe('작업 상태', () => {
     expect(
       cronJobStatus('settlement-batch', [done(26 * 60 + 1, true)], minutesAgo(26 * 60 + 1), NOW)
         .state,
+    ).toBe('stale');
+    // 주간 매물 권유(S-411)는 일주일에 한 번이라 지난주 월요일 성공은 정상, 8일이 넘으면 늦음
+    const WEEK = 7 * 24 * 60;
+    expect(cronJobStatus('weekly-suggest', [done(WEEK, true)], minutesAgo(WEEK), NOW).state).toBe(
+      'ok',
+    );
+    expect(
+      cronJobStatus(
+        'weekly-suggest',
+        [done(8 * 24 * 60 + 1, true)],
+        minutesAgo(8 * 24 * 60 + 1),
+        NOW,
+      ).state,
     ).toBe('stale');
   });
 
