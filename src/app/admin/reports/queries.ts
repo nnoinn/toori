@@ -3,7 +3,7 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { reports, shops, slots, slotWindows } from '@/db/schema';
@@ -40,7 +40,7 @@ function groupedReports(db: DbReader, tab: ReportTab) {
     })
     .from(reports)
     .groupBy(reports.shopId, reports.slotId, reports.windowId)
-    .having(undefined)
+    .having(tab === 'open' ? sql`count(*) filter (where ${isOpen}) > 0` : undefined)
     .as('grouped');
 }
 
@@ -98,7 +98,7 @@ export async function selectReportTargets(
     .innerJoin(shops, eq(shops.id, grouped.shopId))
     .leftJoin(slots, eq(slots.id, grouped.slotId))
     .leftJoin(slotWindows, eq(slotWindows.id, grouped.windowId))
-    .orderBy(asc(grouped.latestAt), grouped.shopId, grouped.slotId, grouped.windowId)
+    .orderBy(desc(grouped.latestAt), grouped.shopId, grouped.slotId, grouped.windowId)
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   return {
