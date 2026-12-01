@@ -1,0 +1,276 @@
+// 같은 시간 매물 연동(S-110 2-1, #615)을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다: 홀딩, 결제 확정, 취소 뒤 다시 열기.
+// 기댓값의 근거: docs/stage3-spec.md S-110, #615 4번(홀딩·예약·취소 표)·6번(원장님 사정 취소)·7번(늦게 온 결제)
+
+import { eq } from 'drizzle-orm';
+import { afterAll, expect, it } from 'vitest';
+
+import { menus, orders, reservations, slots } from '@/db/schema';
+import { acquireHold } from '@/server/payments/hold-store';
+import { confirmPaidOrder } from '@/server/payments/confirm-store';
+import { finishCancelRecord } from '@/server/refunds/refund-store';
+
+import {
+  createTestCustomer,
+  createTestReservation,
+  createTestShop,
+  testSlot,
+} from '../../../tests/db/fixtures';
+import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
+import { readSameTimeReopen, reopenSameTimeAfterOwnerFault } from './same-time';
+
+const at = (hm: string) => new Date(`2026-11-01T${hm}:00+09:00`);
+const NOW = at('08:00');
+const HOLD_END = at('08:10');
+
+type Shop = Awaited<ReturnType<typeof createTestShop>>;
+
+/** 같은 샵의 다른 메뉴(같은 서비스·같은 시작 시각 제약을 피하려고 매물마다 다른 메뉴를 쓴다) */
+async function newMenu(tx: TestTx, shop: Shop) {
+  const [row] = await tx
+    .insert(menus)
+    .values({
+      shopId: shop.shopId,
+      serviceType: 'cut',
+      name: `커트 ${crypto.randomUUID().slice(0, 4)}`,
+      listPrice: 20_000,
+      durationMinutes: 60,
+      sortOrder: 9,
+    })
+    .returning({ id: menus.id });
+  return row.id;
+}
+
+async function addSlot(
+  tx: TestTx,
+  shop: Shop,
+  start: string,
+  end: string,
+  extra: Partial<typeof slots.$inferInsert> = {},
+) {
+  const [row] = await tx
+    .insert(slots)
+    .values(testSlot(shop, start, end, { menuId: await newMenu(tx, shop), ...extra }))
+    .returning({ id: slots.id });
+  return row.id;
+}
+
+async function statusOf(tx: TestTx, slotId: string) {
+  const [row] = await tx
+    .select({ status: slots.status, closeReason: slots.closeReason })
+    .from(slots)
+    .where(eq(slots.id, slotId));
+  return row;
+}
+
+/** 이 고객이 홀딩한 매물의 결제 대기 주문 */
+async function pendingOrder(tx: TestTx, slotId: string, customerId: string) {
+  const [order] = await tx
+    .insert(orders)
+    .values({
+      paymentId: `test_${crypto.randomUUID()}`,
+      slotId,
+      customerId,
+      salePrice: 14_000,
+      amount: 14_000,
+      refundPolicyVersion: 'test',
+      refundPolicyAgreedAt: NOW,
+      status: 'pending',
+    })
+    .returning({ id: orders.id });
+  return order.id;
+}
+
+const paid = (orderId: string) => ({
+  orderId,
+  pgStatus: 'PAID',
+  payMethod: null,
+  paidAt: at('08:05'),
+});
+
+/** 예약된 매물(이름 없음, 10~11시)과 같이 마감된 매물들. 취소 뒤 다시 열기를 본다 */
+async function bookedWithClosed(tx: TestTx, shop: Shop, customerId: string) {
+  const { reservation, order, slot } = await createTestReservation(
+    tx,
+    shop,
+    customerId,
+    '10:00',
+    '11:00',
+    'confirmed',
+  );
+  const closed = { status: 'closed' as const, closeReason: 'same_time_booked', closedAt: NOW };
+  const reopenable = await addSlot(tx, shop, '10:30', '11:30', closed);
+  // 같은 시간 예약이 아닌 이유로 마감한 매물은 열지 않는다
+  const otherReason = await addSlot(tx, shop, '10:00', '11:00', {
+    ...closed,
+    closeReason: 'other_channel',
+  });
+  return { reservation, order, slot, reopenable, otherReason };
+}
+
+function cancelInput(
+  target: Awaited<ReturnType<typeof bookedWithClosed>>,
+  reason: 'customer_cancel' | 'owner_fault',
+) {
+  return {
+    reason,
+    reservationId: target.reservation.id,
+    orderId: target.order.id,
+    slotId: target.slot.id,
+    band: null,
+    penaltyRate: 0,
+    refundAmount: 14_000,
+    penaltyAmount: 0,
+    pgCancellationId: null,
+    reviewReason: null,
+    hoursBeforeStart: 2,
+    requestedAt: NOW,
+    now: NOW,
+  };
+}
+
+describeDb('같은 시간 매물 연동 (실제 DB)', () => {
+  afterAll(closeTestDb);
+
+  it('같은 묶음에 결제 중이거나 예약된 매물이 있으면 홀딩을 막고, 디자이너가 다르면 막지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const [a, b, c, d] = [
+        await createTestCustomer(tx),
+        await createTestCustomer(tx),
+        await createTestCustomer(tx),
+        await createTestCustomer(tx),
+      ];
+      const jisu = await addSlot(tx, shop, '10:00', '11:00', { designerName: '지수' });
+      const jisuLater = await addSlot(tx, shop, '10:30', '11:30', { designerName: '지수' });
+      const minji = await addSlot(tx, shop, '10:00', '11:00', { designerName: '민지' });
+      const blank = await addSlot(tx, shop, '10:30', '11:30');
+      const minjiLater = await addSlot(tx, shop, '10:30', '11:30', { designerName: '민지' });
+      const hold = (slotId: string, customerId: string) =>
+        acquireHold(tx, { slotId, customerId, now: NOW });
+
+      expect(await hold(jisu, a.customerId)).toMatchObject({ ok: true });
+      // 같은 디자이너, 이름이 빈 매물은 결제 중인 묶음이라 막힌다
+      expect(await hold(jisuLater, b.customerId)).toEqual({ ok: false, code: 'HELD_BY_OTHER' });
+      expect(await hold(blank, b.customerId)).toEqual({ ok: false, code: 'HELD_BY_OTHER' });
+      // 다른 디자이너는 같은 시간이라도 된다
+      expect(await hold(minji, c.customerId)).toMatchObject({ ok: true });
+      // 홀딩이 끝나면(시각만 지나면) 다시 홀딩할 수 있다
+      expect(
+        await acquireHold(tx, { slotId: jisuLater, customerId: d.customerId, now: at('08:11') }),
+      ).toMatchObject({
+        ok: true,
+      });
+      // 예약된 매물이 있는 묶음도 막힌다
+      await tx
+        .update(slots)
+        .set({ status: 'reserved', holdCustomerId: null, holdExpiresAt: null })
+        .where(eq(slots.id, minji));
+      expect(await hold(minjiLater, b.customerId)).toEqual({ ok: false, code: 'HELD_BY_OTHER' });
+    });
+  });
+
+  it('결제가 확정되면 같은 묶음의 판매 전 한 시술 매물을 같은 시간 예약으로 마감하고, 다른 디자이너 매물은 그대로다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const held = { holdCustomerId: customerId, holdExpiresAt: HOLD_END };
+      const jisu = await addSlot(tx, shop, '10:00', '11:00', { designerName: '지수', ...held });
+      const jisuLater = await addSlot(tx, shop, '10:30', '11:30', { designerName: '지수' });
+      const blank = await addSlot(tx, shop, '09:30', '10:30', { status: 'scheduled' });
+      const minji = await addSlot(tx, shop, '10:00', '11:00', { designerName: '민지' });
+      const after = await addSlot(tx, shop, '11:00', '12:00', { designerName: '지수' });
+
+      const result = await confirmPaidOrder(tx, paid(await pendingOrder(tx, jisu, customerId)));
+      expect(result).toMatchObject({ ok: true });
+      expect(await statusOf(tx, jisu)).toEqual({ status: 'reserved', closeReason: null });
+      for (const id of [jisuLater, blank]) {
+        expect(await statusOf(tx, id)).toEqual({
+          status: 'closed',
+          closeReason: 'same_time_booked',
+        });
+      }
+      expect(await statusOf(tx, minji)).toEqual({ status: 'published', closeReason: null });
+      expect(await statusOf(tx, after)).toEqual({ status: 'published', closeReason: null });
+    });
+  });
+
+  it('같은 묶음에 이미 예약이 있으면 늦게 온 결제는 확정하지 않는다(팔린 것과 같게 자동 취소)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const late = await addSlot(tx, shop, '10:30', '11:30', {
+        designerName: '지수',
+        holdCustomerId: customerId,
+        holdExpiresAt: HOLD_END,
+      });
+      await addSlot(tx, shop, '10:00', '11:00', { status: 'reserved', designerName: '지수' });
+      expect(await confirmPaidOrder(tx, paid(await pendingOrder(tx, late, customerId)))).toEqual({
+        ok: false,
+        code: 'SLOT_SOLD',
+      });
+      expect(await statusOf(tx, late)).toEqual({ status: 'published', closeReason: null });
+    });
+  });
+
+  it('손님이 취소하면 같이 마감된 매물을 다시 열고(다른 이유로 마감한 것은 빼고) 다시 연 시각을 남긴다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const target = await bookedWithClosed(tx, shop, customerId);
+
+      expect(await finishCancelRecord(tx, cancelInput(target, 'customer_cancel'))).toBe(true);
+      expect(await statusOf(tx, target.reopenable)).toEqual({
+        status: 'published',
+        closeReason: null,
+      });
+      expect(await statusOf(tx, target.otherReason)).toEqual({
+        status: 'closed',
+        closeReason: 'other_channel',
+      });
+      const [row] = await tx
+        .select({ reopenedAt: reservations.sameTimeReopenedAt })
+        .from(reservations)
+        .where(eq(reservations.id, target.reservation.id));
+      expect(row.reopenedAt).toEqual(NOW);
+    });
+  });
+
+  it('원장님 사정 취소는 저절로 열지 않고, 시작 전 [다시 열기]를 누를 때 한 번만 연다(다른 샵·시작 지남은 안 된다)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const other = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const target = await bookedWithClosed(tx, shop, customerId);
+      const ids = { reservationId: target.reservation.id, shopId: shop.shopId };
+
+      expect(await finishCancelRecord(tx, cancelInput(target, 'owner_fault'))).toBe(true);
+      expect(await statusOf(tx, target.reopenable)).toEqual({
+        status: 'closed',
+        closeReason: 'same_time_booked',
+      });
+      expect(await readSameTimeReopen(tx, { ...ids, shopId: other.shopId, now: NOW })).toEqual({
+        status: 'not_owner_fault',
+      });
+      expect(await readSameTimeReopen(tx, { ...ids, now: at('10:00') })).toEqual({
+        status: 'started',
+      });
+      expect(await readSameTimeReopen(tx, { ...ids, now: NOW })).toEqual({
+        status: 'available',
+        slotCount: 1,
+        windowCount: 0,
+      });
+
+      expect(await reopenSameTimeAfterOwnerFault(tx, { ...ids, now: NOW })).toEqual({
+        status: 'reopened',
+        slotCount: 1,
+      });
+      expect(await statusOf(tx, target.reopenable)).toEqual({
+        status: 'published',
+        closeReason: null,
+      });
+      expect(await reopenSameTimeAfterOwnerFault(tx, { ...ids, now: NOW })).toEqual({
+        status: 'done',
+      });
+    });
+  });
+});
