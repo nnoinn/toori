@@ -12,6 +12,7 @@ import { z } from 'zod';
 
 import type { getDb } from '@/db';
 import type { HomeFilters } from '@/features/map/filters';
+import type { SearchKeyword } from '@/features/map/search';
 import { shopImageUrl } from '@/features/map/slot-list/image-url';
 import { WINDOW_LIST_LIMIT } from '@/server/policy';
 
@@ -26,12 +27,19 @@ import {
   readWindowShopProfile,
 } from './store';
 import type { SlotWindowCard, SlotWindowDetail } from './types';
-import { windowCardSummary, type WindowMenuView, windowMenuViews } from './view';
+import {
+  viewsMatchingKeyword,
+  windowCardSummary,
+  type WindowMenuView,
+  windowMenuViews,
+} from './view';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
 export type SlotWindowListQuery = WindowArea & {
   filters: HomeFilters;
+  /** 검색어(C-210, #628). 없으면(undefined·null) 거르지 않는다. 카드 요약은 검색어에 맞는 서비스로만 만든다 */
+  keyword?: SearchKeyword | null;
   /** 로그인한 고객 계정. 없으면 신규 고객 전용도 거르지 않는다(지금 매물 목록과 같다) */
   customerId: string | null;
   now: Date;
@@ -39,6 +47,7 @@ export type SlotWindowListQuery = WindowArea & {
 
 /**
  * 범위 안 시간대 카드. 필터는 서비스 중 하나라도 맞으면 보이고, 남은 시간에 들어가는 서비스가 없으면 뺀다. 가장 빠른 시작 순.
+ * 검색어가 있으면 샵 이름이 맞을 때는 서비스 모두, 아니면 이름·서비스 종류가 맞는 서비스만으로 카드를 만들고, 맞는 서비스가 없으면 뺀다(#628).
  * DB에서는 시간대 시작 순으로 WINDOW_LIST_LIMIT개까지 읽는다
  */
 export async function listSlotWindows(
@@ -72,7 +81,10 @@ export async function listSlotWindows(
       occupied: occupiedByShop.get(window.shopId) ?? [],
       now: query.now,
     });
-    const summary = windowCardSummary(views, query.filters);
+    const summary = windowCardSummary(
+      viewsMatchingKeyword(views, window.name, query.keyword ?? null),
+      query.filters,
+    );
     if (!summary) continue;
     cards.push({
       windowId: window.windowId,

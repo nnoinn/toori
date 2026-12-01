@@ -1,10 +1,26 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Locator, test } from '@playwright/test';
 
-import { signInAs } from './support/seed';
+import { onboardingSeenOf, setOnboardingSeen, signInAs } from './support/seed';
 
-// 첫 로그인 안내(C-107 화면). 지금은 내 정보의 [안내 다시 보기]에서 연다(처음 로그인했을 때 저절로 뜨는 것은 #623 뒤).
-// 4장을 [다음]으로 넘기고 마지막 장의 [시작하기]로 닫는다. 다시 열면 첫 장부터다
-test('내 정보의 [안내 다시 보기]로 안내 4장을 넘겨 보고, 닫았다 다시 열면 첫 장부터다', async ({
+/** 지금 장의 그림(11/30)이 떴고, 화면 너비에 맞는 그림(PC·폰 따로)인지 본다. 그림 파일 이름은 장-pc·장-phone이다 */
+async function expectStepPicture(dialog: Locator, phone: boolean) {
+  const picture = dialog.getByRole('img');
+  await expect(picture).toHaveAttribute('alt', /\S/);
+  await expect
+    .poll(
+      () =>
+        picture.evaluate((img: HTMLImageElement) =>
+          img.complete && img.naturalWidth > 0 ? decodeURIComponent(img.currentSrc) : '',
+        ),
+      { timeout: 15_000 },
+    )
+    .toContain(phone ? '-phone.webp' : '-pc.webp');
+}
+
+// 첫 로그인 안내(C-107). 고객 계정으로 처음 들어오면 한 번 저절로 열리고, 닫으면 계정에 본 시각을 남겨 다시 열리지 않는다.
+// 내 정보의 [안내 다시 보기]로 다시 볼 수 있다. 4장을 [다음]으로 넘기고 마지막 장의 [시작하기]로 닫는다. 다시 열면 첫 장부터다
+// 다른 테스트는 signInAs가 안내를 본 것으로 해 둔다
+test('내 정보의 [안내 다시 보기]로 안내 4장을 그림과 함께 넘겨 보고, 닫았다 다시 열면 첫 장부터다', async ({
   page,
   context,
   baseURL,
@@ -22,10 +38,14 @@ test('내 정보의 [안내 다시 보기]로 안내 4장을 넘겨 보고, 닫�
   }).toPass({ timeout: 15_000 });
   await expect(dialog.getByRole('heading')).toHaveText('빈 시간을 할인해서 예약해요');
   await expect(dialog.getByRole('button', { name: '이전' })).toHaveCount(0);
+  // 장마다 글 위에 그림이 있다. 폰(md보다 좁은 화면)에서는 폰 그림을 쓴다
+  const phone = (page.viewportSize()?.width ?? 1280) < 768;
+  await expectStepPicture(dialog, phone);
 
   for (const step of [2, 3, 4]) {
     await dialog.getByRole('button', { name: '다음', exact: true }).click();
     await expect(dialog.getByText(`${step} / 4`)).toBeVisible();
+    await expectStepPicture(dialog, phone);
     if (step === 3) {
       // 결제 직후에도 무료 취소가 되지 않는다는 장(결제 동의와 같은 문장, C-402)
       await expect(dialog.getByRole('heading')).toHaveText('결제 직후에도 무료 취소가 되지 않아요');
@@ -38,4 +58,27 @@ test('내 정보의 [안내 다시 보기]로 안내 4장을 넘겨 보고, 닫�
 
   await replay.click();
   await expect(page.getByRole('dialog').getByText('1 / 4')).toBeVisible();
+});
+
+test('고객 계정으로 처음 들어오면 안내가 저절로 열리고, 닫으면 다음부터는 열리지 않는다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signInAs(context, 'customer-c', baseURL!, { onboardingSeen: false });
+  try {
+    await page.goto('/home');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('1 / 4')).toBeVisible();
+    await dialog.getByRole('button', { name: '닫기' }).click();
+    await expect(dialog).toBeHidden();
+    // 계정에 본 시각이 남는다(다른 기기에서도 다시 뜨지 않는다)
+    await expect.poll(() => onboardingSeenOf('customer-c')).toBe(true);
+
+    await page.goto('/reservations');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  } finally {
+    await setOnboardingSeen('customer-c', true);
+  }
 });

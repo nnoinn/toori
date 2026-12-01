@@ -15,6 +15,12 @@ Claude는 코드를 만들거나 고칠 때 이 문서를 따른다. 1장은 정
 ### 화면과 서버 코드 (Next.js)
 
 - 기본은 서버 컴포넌트다. 상태, 클릭 이벤트, 위치, 지도처럼 브라우저 기능이 필요할 때만 `'use client'`를 쓴다
+- **브라우저 코드와 DB 코드(12/1).** `'use client'` 파일은 DB 코드를 값으로 가져오지 않는다. DB 코드는 `src/db/` 아래 표 정의·연결과 `drizzle-orm`이다. 거쳐 가는 파일(예: `src/server/…/rules.ts`)도 마찬가지다
+  - 이유: 브라우저로 실리면 그 화면의 JS가 크게 늘어난다(#686에서 화면마다 압축 약 21KB).
+  - DB 타입은 `import type`으로 가져온다.
+  - 목록·이름표 같은 값은 DB를 가져오지 않는 파일(`src/server/policy/`, 그 기능의 이름표)에 둔다. DB 값 목록과 같은지는 테스트로 맞춘다(예: `src/server/disputes/rules.ts`의 `DISPUTE_TYPE_ORDER`).
+  - `npm test`의 `tests/config/client-bundle.test.ts`가 막는다. 실패하면 브라우저 파일부터 DB 코드까지 거쳐 간 길을 보여 준다.
+  - `'use server'` 파일(서버 함수)은 브라우저에 부르는 이름만 가서 괜찮다.
 - 데이터 저장·변경은 Server Action으로 만든다. 한 화면에서만 쓰면 그 화면 폴더의 `actions.ts`에, 여러 영역이 같이 쓰면 `src/server/`에 둔다
 - 서버로 들어오는 모든 입력은 zod로 검증한다
 - 서버 함수의 결과 형태를 통일한다: 성공은 `{ ok: true, data }`, 실패는 `{ ok: false, error: { code, message } }`. 화면은 `message`를 사용자에게 보여준다
