@@ -2,9 +2,11 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { DISPUTE_TYPES } from '@/db/schema/admin';
 import { kstToUtc } from '@/lib/time';
 
 import {
+  DISPUTE_TYPE_ORDER,
   disputeBlockReason,
   disputeContentProblem,
   outcomeBlockReason,
@@ -100,6 +102,10 @@ describe('disputeTypes (Q2)', () => {
 
   it('취소된 예약: 환불 예외만', () => {
     expect(disputeTypes(cancelled)).toEqual(['refund_exception']);
+  });
+
+  it('종류 목록은 DB 값(DISPUTE_TYPES)과 같은 순서다(브라우저 코드가 DB 표 정의를 싣지 않게 따로 둔 목록, 12/1)', () => {
+    expect(DISPUTE_TYPE_ORDER).toEqual([...DISPUTE_TYPES]);
   });
 });
 

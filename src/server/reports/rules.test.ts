@@ -25,8 +25,13 @@ describe('신고 대상 모양', () => {
 });
 
 describe('신고 사유와 메모', () => {
-  it('사유는 5개 중 하나이고 이름표가 모두 있다', () => {
+  it('사유는 5개 중 하나이고 이름표가 모두 있다(이름표 키가 DB 사유 목록과 같다)', () => {
     expect(Object.keys(REPORT_REASON_LABELS).sort()).toEqual([...REPORT_REASONS].sort());
+    // 이름표 키로 사유를 보므로, 객체가 원래 가진 이름(toString 등)은 사유가 아니다
+    expect(checkReportInput({ reason: 'toString', memo: '' })).toEqual({
+      ok: false,
+      problem: 'REASON',
+    });
     expect(REPORT_REASON_LABELS.undisclosed_extra_charge).toBe('안내 없는 추가 요금');
     expect(checkReportInput({ reason: 'spam', memo: '' })).toEqual({
       ok: false,

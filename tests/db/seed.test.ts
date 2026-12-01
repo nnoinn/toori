@@ -413,6 +413,22 @@ describeDb('시드 데이터 (실제 DB)', () => {
     });
   });
 
+  it('시드 손님은 첫 로그인 안내를 본 것으로 넣는다(넣는 시각). PR 사진·직접 확인에 안내 창이 덮이지 않게 (C-107, #643)', async () => {
+    await withRollbackSql(async (sql) => {
+      const userIds = await createSeedUsers(sql);
+      await seedDevData(sql, { now: NOW, userIds });
+      const customerUserIds = Object.entries(userIds)
+        .filter(([account]) => account.startsWith('customer-'))
+        .map(([, id]) => id);
+      const rows = await sql<{ seen_at: Date | null }[]>`
+        select onboarding_seen_at as seen_at from customers where user_id in ${sql(customerUserIds)}`;
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.map((row) => row.seen_at?.toISOString() ?? null)).toEqual(
+        rows.map(() => NOW.toISOString()),
+      );
+    });
+  });
+
   it('원장님 A의 샵에 매물 저장 상태 6가지가 모두 있고, 재등록·홀딩·할인가가 맞다', async () => {
     await withRollbackSql(async (sql) => {
       const userIds = await createSeedUsers(sql);

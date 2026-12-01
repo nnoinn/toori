@@ -1,6 +1,8 @@
 // 신고(C-311, 연결 23 #684)의 순수 규칙: 대상 모양과 입력 검사. DB를 쓰지 않아서 화면('use client')에서도 가져다 쓴다.
+// DB 스키마에서는 타입만 가져온다(값을 가져오면 브라우저로 DB 표 정의가 실린다, 12/1 #689). 사유 목록은 이름표 키로 보고,
+// 키가 DB 사유 목록(REPORT_REASONS)과 같은지는 rules.test.ts가 본다.
 
-import { REPORT_REASONS, type ReportReason } from '@/db/schema/feedback';
+import type { ReportReason } from '@/db/schema/feedback';
 import { REPORT_MEMO_LIMIT } from '@/server/policy/reports';
 
 import type { ReportInputProblem } from './errors';
@@ -47,7 +49,7 @@ export function checkReportInput(input: {
   | { ok: true; data: { reason: ReportReason; memo: string | null } }
   | { ok: false; problem: ReportInputProblem } {
   const { reason } = input;
-  if (typeof reason !== 'string' || !(REPORT_REASONS as readonly string[]).includes(reason)) {
+  if (typeof reason !== 'string' || !Object.hasOwn(REPORT_REASON_LABELS, reason)) {
     return { ok: false, problem: 'REASON' };
   }
   const memo = typeof input.memo === 'string' ? input.memo.trim() : '';

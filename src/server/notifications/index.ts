@@ -18,3 +18,4 @@ export {
   type NewPushSubscription,
   upsertPushSubscription,
 } from './subscription-store';
+export { sendWeeklySuggestions, type WeeklySuggestSummary } from './weekly-suggest';

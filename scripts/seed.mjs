@@ -217,6 +217,9 @@ export async function seedDevData(sql, { now, userIds }) {
     nickname: c.nickname,
     // 가입 때 휴대폰 번호를 받는다(11/2, #183). 원장님 예약 상세에 연락처가 보이게
     phone: `010-0001-${pad(i + 1, 4)}`,
+    // 첫 로그인 안내(C-107)는 본 것으로 넣는다. PR 사진(npm run screenshot)·직접 확인에 안내 창이 덮이지 않게(#643).
+    // 안내가 저절로 뜨는지는 E2E guide.spec.ts가 손님 C를 '안 봄'으로 바꾼 뒤 본다
+    onboarding_seen_at: now,
   }));
   await sql`insert into customers ${sql(customers)}`;
   const holdCustomerId = customers[0].id;

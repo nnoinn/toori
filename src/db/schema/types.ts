@@ -77,3 +77,11 @@ export function inValues(column: AnyColumn, values: readonly string[]): SQL {
   const list = values.map((v) => `'${v.replaceAll("'", "''")}'`).join(', ');
   return sql`${column} in (${sql.raw(list)})`;
 }
+
+/**
+ * 디자이너 이름 칸(S-110, #615)의 check: 비어 있거나(null), 앞뒤 공백이 없고 빈 글자가 아니다.
+ * 같은 시간 매물 묶음은 이름 글자가 똑같아야 같은 사람으로 보므로 "지수"와 " 지수"가 따로 저장되지 않게 막는다
+ */
+export function designerNameCheck(column: AnyColumn): SQL {
+  return sql`${column} is null or (${column} = btrim(${column}) and ${column} <> '')`;
+}

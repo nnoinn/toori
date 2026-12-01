@@ -8,6 +8,14 @@ import { TERMS_TYPES } from '@/db/schema/accounts';
 import { ADMIN_REASON_LIMIT, STUCK_CANCEL_MINUTES, STUCK_ORDER_MINUTES } from './admin';
 import { BANK_CODES, BANKS } from './banks';
 import {
+  EXTRA_OPTION_AMOUNT_MAX,
+  EXTRA_OPTION_AMOUNT_MIN,
+  EXTRA_OPTION_AMOUNT_STEP,
+  EXTRA_OPTION_GROUP_MAX,
+  EXTRA_OPTION_NAME_MAX,
+  EXTRA_OPTIONS_PER_MENU,
+} from './extra-options';
+import {
   CRON_FAILURE_ALERT_COUNT,
   CRON_RUN_KEEP_DAYS,
   CRON_RUN_TIMEOUT_MINUTES,
@@ -72,12 +80,14 @@ describe('시간 (#48 1장)', () => {
     expect(ORDER_SWEEP_BATCH).toBe(20);
   });
 
-  it('예약 작업 경고(#373 ⑥, 11/16): 늦음은 결제 정리 30분·리마인드 15분·하루 작업 26시간, 3번 이어서 실패, 10분 넘게 안 끝나면 멈춤, 기록 30일', () => {
+  it('예약 작업 경고(#373 ⑥, 11/16): 늦음은 결제 정리 30분·리마인드 15분·하루 작업 26시간·주간 작업 8일, 3번 이어서 실패, 10분 넘게 안 끝나면 멈춤, 기록 30일', () => {
     expect(CRON_STALE_MINUTES).toEqual({
       'payments-sweep': 30,
       reminders: 15,
       'settlement-batch': 26 * 60,
       'slot-digest': 26 * 60,
+      // 주간 매물 권유(S-411, #626)는 일주일 한 번이라 8일
+      'weekly-suggest': 8 * 24 * 60,
     });
     expect(CRON_FAILURE_ALERT_COUNT).toBe(3);
     expect(CRON_RUN_TIMEOUT_MINUTES).toBe(10);
@@ -199,5 +209,16 @@ describe('주간 매물 등록 권유 (S-411)', () => {
   it('지난 4주 판매를 보고 최대 3개 권한다(명세 🟡, #626)', () => {
     expect(WEEKLY_SUGGEST_LOOKBACK_WEEKS).toBe(4);
     expect(WEEKLY_SUGGEST_MAX_ITEMS).toBe(3);
+  });
+});
+
+describe('추가 요금 옵션 (S-111, #659 11/29 nnoinn)', () => {
+  it('이름 30자, 묶음 이름 20자, 금액 100원~1,000,000원 10원 단위, 메뉴당 10줄', () => {
+    expect(EXTRA_OPTION_NAME_MAX).toBe(30);
+    expect(EXTRA_OPTION_GROUP_MAX).toBe(20);
+    expect([EXTRA_OPTION_AMOUNT_MIN, EXTRA_OPTION_AMOUNT_MAX, EXTRA_OPTION_AMOUNT_STEP]).toEqual([
+      100, 1_000_000, 10,
+    ]);
+    expect(EXTRA_OPTIONS_PER_MENU).toBe(10);
   });
 });

@@ -92,12 +92,14 @@ describe('매물·예약 조회 표시 모양', () => {
     expect(windowDetailHref('abc')).toBe('/admin/reservations/windows/abc');
   });
 
-  it('매물 마감 사유. 원장님이 고른 셋, 결제 없이 홀딩 끝남, 운영자 마감. 모르는 값은 그대로, 없으면 -', () => {
+  it('매물 마감 사유. 원장님이 고른 셋, 결제 없이 홀딩 끝남, 운영자 마감, 계정 탈퇴, 같은 시간 예약. 모르는 값은 그대로, 없으면 -', () => {
     expect(labelSlotCloseReason('other_channel')).toBe('다른 곳 예약');
     expect(labelSlotCloseReason('mistake')).toBe('잘못 올림');
     expect(labelSlotCloseReason('other')).toBe('기타');
     expect(labelSlotCloseReason('hold_released')).toBe('결제 없이 홀딩 끝남');
     expect(labelSlotCloseReason('admin')).toBe('운영자 마감');
+    expect(labelSlotCloseReason('account_withdrawal')).toBe('계정 탈퇴로 일괄 마감');
+    expect(labelSlotCloseReason('same_time_booked')).toBe('같은 시간 예약');
     expect(labelSlotCloseReason('new_reason')).toBe('new_reason');
     expect(labelSlotCloseReason(null)).toBe('-');
   });
