@@ -86,6 +86,8 @@ function WindowFormBody({
   // ② 고른 서비스(메뉴 id). 시간을 줄여서 안 들어가게 된 서비스는 남겨 두되 고른 것으로 보지 않는다(fittingMenuIds)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(prefill.chosen);
   const [rates, setRates] = useState<Record<string, DiscountRate>>(prefill.rates);
+  // ② 디자이너 체크박스(S-110)에서 고른 이름. 빈 목록이면 전체. 단계를 오가도 남게 여기 둔다
+  const [designers, setDesigners] = useState<string[]>([]);
   const [newCustomerOnly, setNewCustomerOnly] = useState(prefill.newCustomerOnly);
   // 지난번 설정을 채워 열었는지(② 안내). 하나 더 올릴 때는 지금 값을 그대로 쓰므로 끈다
   const [prefilled, setPrefilled] = useState(prefill.chosen.size > 0);
@@ -204,6 +206,8 @@ function WindowFormBody({
           chosenIds={menuIds}
           prefilled={prefilled}
           onToggle={toggleMenu}
+          designers={designers}
+          onDesignersChange={setDesigners}
         />
       ) : null}
 

@@ -24,6 +24,7 @@ import {
 import type { SettlementPreview } from '@/server/settlements';
 
 import { withObjectParticle } from '../../korean';
+import { designerChoices, filterByDesigners, toggleDesigner } from './designer-filter';
 import { dateKeyLabel, SlotDateCalendar } from './slot-date-calendar';
 import type { SlotMenuOption } from './slot-form';
 import {
@@ -107,23 +108,78 @@ export function StepNav<N extends number = StepNumber>({
   );
 }
 
-/** ① 메뉴 고르기 */
+/**
+ * 디자이너 체크박스(S-110): [전체] [지수] [민지] …. 아무도 고르지 않으면 [전체]이고 여러 명을 고를 수 있다.
+ * 서비스에 디자이너 이름이 하나도 없으면 그리지 않는다. 한 시술 ①과 시간대 ②가 같이 쓴다(거르는 규칙은 designer-filter.ts)
+ */
+export function DesignerFilter({
+  names,
+  picked,
+  onChange,
+}: {
+  names: readonly string[];
+  picked: readonly string[];
+  onChange: (picked: string[]) => void;
+}) {
+  if (names.length === 0) return null;
+  return (
+    <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+      <legend className="sr-only">디자이너</legend>
+      <span aria-hidden className="font-medium">
+        디자이너
+      </span>
+      <label className="flex items-center gap-1.5">
+        <input
+          type="checkbox"
+          checked={picked.length === 0}
+          onChange={() => onChange([])}
+          className="size-4 accent-primary"
+        />
+        전체
+      </label>
+      {names.map((name) => (
+        <label key={name} className="flex items-center gap-1.5">
+          <input
+            type="checkbox"
+            checked={picked.includes(name)}
+            onChange={() => onChange(toggleDesigner(picked, name))}
+            className="size-4 accent-primary"
+          />
+          {name}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** ① 메뉴 고르기. 디자이너 이름이 있는 샵은 위에 디자이너 체크박스를 두고 고른 디자이너의 서비스만 보인다(S-110) */
 export function MenuStep({
   menus,
   menuId,
   onChoose,
+  designers,
+  onDesignersChange,
 }: {
   menus: SlotMenuOption[];
   menuId: string | null;
   onChoose: (id: string) => void;
+  /** 디자이너 체크박스에서 고른 이름. 빈 목록이면 전체 */
+  designers: readonly string[];
+  onDesignersChange: (picked: string[]) => void;
 }) {
+  const shown = filterByDesigners(menus, designers);
   return (
     <Card>
       <CardHeader>
         <CardTitle>① 어떤 서비스를 올릴까요?</CardTitle>
+        <DesignerFilter
+          names={designerChoices(menus)}
+          picked={designers}
+          onChange={onDesignersChange}
+        />
       </CardHeader>
       <CardContent className="grid grid-cols-2 gap-3">
-        {menus.map((item) => (
+        {shown.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -139,7 +195,8 @@ export function MenuStep({
             </Badge>
             <span className="font-semibold">{item.name}</span>
             <span className="text-sm text-muted-foreground">
-              정가 {formatWon(item.listPrice)} · {formatDuration(item.durationMinutes)}
+              {item.designerName ? `디자이너 ${item.designerName} · ` : null}정가{' '}
+              {formatWon(item.listPrice)} · {formatDuration(item.durationMinutes)}
             </span>
           </button>
         ))}
@@ -347,7 +404,9 @@ export function ChosenSummary({
   return (
     <div className="flex flex-col gap-1 rounded-lg bg-muted p-3 text-sm">
       <span>
-        <strong>{menu.name}</strong> · 정가 {formatWon(menu.listPrice)}
+        <strong>{menu.name}</strong>
+        {menu.designerName ? ` · 디자이너 ${menu.designerName}` : null} · 정가{' '}
+        {formatWon(menu.listPrice)}
       </span>
       {start ? (
         <span>

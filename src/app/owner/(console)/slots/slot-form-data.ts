@@ -50,6 +50,7 @@ export async function selectSlotFormData(
         name: menu.name,
         listPrice: menu.listPrice,
         durationMinutes: menu.durationMinutes,
+        designerName: menu.designerName,
       })),
     busy: busy.map((range) => ({
       start: range.start.toISOString(),

@@ -44,6 +44,8 @@ export type DraftMenu = {
   description: string | null;
   listPrice: number;
   durationMinutes: number;
+  /** 디자이너 이름(S-110). 매물에 그대로 복사한다. 없으면 null */
+  designerName: string | null;
 };
 
 export type SlotDraft = { menu: DraftMenu; start: Date; end: Date };
@@ -133,6 +135,7 @@ export async function validateSlotDraft(
         description: menus.description,
         listPrice: menus.listPrice,
         durationMinutes: menus.durationMinutes,
+        designerName: menus.designerName,
       })
       .from(menus)
       .where(
