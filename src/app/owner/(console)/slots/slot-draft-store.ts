@@ -12,7 +12,7 @@ import { getDb } from '@/db';
 import { menus, shops, slots, slotWindows } from '@/db/schema';
 import type { BusinessHours } from '@/db/schema/shops';
 import { fail, ok, type Result } from '@/lib/result';
-import { isServiceTypeOf, type ShopCategory } from '@/server/policy';
+import { type ExtraOption, isServiceTypeOf, type ShopCategory } from '@/server/policy';
 
 import {
   checkBusinessHours,
@@ -46,6 +46,8 @@ export type DraftMenu = {
   durationMinutes: number;
   /** 디자이너 이름(S-110). 매물에 그대로 복사한다. 없으면 null */
   designerName: string | null;
+  /** 추가 요금 옵션(S-111 ①). 매물에 그대로 복사한다. 없으면 빈 목록 */
+  extraOptions: ExtraOption[];
 };
 
 export type SlotDraft = { menu: DraftMenu; start: Date; end: Date };
@@ -136,6 +138,7 @@ export async function validateSlotDraft(
         listPrice: menus.listPrice,
         durationMinutes: menus.durationMinutes,
         designerName: menus.designerName,
+        extraOptions: menus.extraOptions,
       })
       .from(menus)
       .where(

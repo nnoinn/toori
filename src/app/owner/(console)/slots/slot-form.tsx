@@ -18,7 +18,7 @@ import type { BusinessHours } from '@/db/schema/shops';
 import { SLOT_STATUS_LABELS } from '@/features/slot-status/slot-status';
 import type { SuggestedSlot } from '@/features/weekly-suggest/weekly-suggest';
 import { formatKst, kstDateKey } from '@/lib/time';
-import type { DiscountRate } from '@/server/policy';
+import type { DiscountRate, ExtraOption } from '@/server/policy';
 import { previewSettlement } from '@/server/settlements';
 
 import { checkSlotEdit, updateSlot } from './actions';
@@ -55,6 +55,8 @@ export type SlotMenuOption = {
   durationMinutes: number;
   /** 디자이너 이름(S-110). 등록 화면의 디자이너 체크박스와 확인 단계에 쓴다. 없으면 null */
   designerName: string | null;
+  /** 추가 요금 옵션(S-111 ①). 등록 확인 단계에 '손님이 고를 수 있는 옵션'으로 보인다. 없으면 빈 목록 */
+  extraOptions: ExtraOption[];
 };
 
 /** 매물 수정(O10)이면 고치는 매물과 지금 값. 없으면 새로 등록한다 */

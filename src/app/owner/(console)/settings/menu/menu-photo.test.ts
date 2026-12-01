@@ -181,6 +181,7 @@ describe('validateMenus: 한꺼번에 저장 전 검사', () => {
           description: null,
           // 사진 초안에는 디자이너 이름 칸이 없어서 이름 없음으로 저장한다(S-110)
           designerName: null,
+          extraOptions: [],
         },
         {
           serviceType: 'perm',
@@ -190,6 +191,7 @@ describe('validateMenus: 한꺼번에 저장 전 검사', () => {
           description: null,
           // 사진 초안에는 디자이너 이름 칸이 없어서 이름 없음으로 저장한다(S-110)
           designerName: null,
+          extraOptions: [],
         },
       ],
     });
