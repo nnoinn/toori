@@ -201,7 +201,7 @@ describe('createSlotWindows (원장님)', () => {
       ok: false,
       error: {
         code: 'WINDOW_OVERLAP',
-        message: '같은 담당자의 서비스가 든 시간대와 시간이 겹쳐요',
+        message: '같은 디자이너의 서비스가 든 시간대와 시간이 겹쳐요',
       },
     });
     state.insertError = new Error('connection lost');
@@ -216,7 +216,7 @@ describe('createSlotWindows (원장님)', () => {
       error: {
         code: 'WINDOW_OVERLAP',
         message:
-          '담당자 이름이 빈 서비스는 모든 담당자와 묶여서, 이미 올린 시간대(11/13(금) 17:00~19:00)와 겹쳐요',
+          '디자이너 이름이 빈 서비스는 모든 디자이너와 묶여서, 이미 올린 시간대(11/13(금) 17:00~19:00)와 겹쳐요',
       },
     });
     state.busy = [];
