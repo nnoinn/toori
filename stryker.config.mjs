@@ -102,6 +102,8 @@ const config = {
     'src/app/(customer)/(tabs)/home/lobby-rules.ts',
     'src/app/(customer)/(tabs)/recent/recent-rules.ts',
     'src/app/(customer)/(tabs)/slots/*/share-rules.ts',
+    // 12/2: 추가 요금 옵션 보이기(S-111 ①, 정찬형)
+    'src/app/(customer)/(tabs)/slots/*/extra-options.ts',
     'src/app/(customer)/onboarding-rules.ts',
     'src/app/(customer)/(tabs)/shops/*/shop-format.ts',
     'src/app/(customer)/(tabs)/me/profile-rules.ts',
