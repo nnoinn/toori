@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 
+import { NoticeBannerSlot } from '@/components/ui/notice-banner-slot';
 import { NotificationToaster } from '@/components/ui/notification-toast';
 import { OwnerNav } from '@/components/ui/owner-nav';
 import { getDb } from '@/db';
@@ -18,7 +19,8 @@ import { OwnerTopBar } from './owner-top-bar';
 // 접근 보호: proxy가 1차로 막고, 이 레이아웃과 서버 함수에서 requireOwner()로 한 번 더 확인한다(강규민, 로드맵 W3).
 // OwnerTopBar: 본문 위 오른쪽 알림 종(#371). NotificationToaster: 원장님 화면을 보고 있을 때 새 알림을 화면 위 가운데에
 // 5초 동안 보여준다(화면 안내, #371). 원장님 모드일 때만 확인한다. PushRestorer: 로그아웃 뒤 같은 사람이 다시 로그인하면 이 기기에서
-// 켜 두었던 푸시 알림을 되살린다(11/23)
+// 켜 두었던 푸시 알림을 되살린다(11/23). NoticeBannerSlot: 원장님 대상 공지 띠를 본문 맨 위(알림 종 줄 바로 아래)에 둔다(A-107, #683).
+// 닫은 공지 쿠키를 읽어서 <Suspense> 안에 두고, 보일 공지가 없으면 아무것도 그리지 않는다
 export default function OwnerLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col md:flex-row">
@@ -28,6 +30,9 @@ export default function OwnerLayout({ children }: Readonly<{ children: React.Rea
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
         <OwnerTopBar />
+        <Suspense fallback={null}>
+          <NoticeBannerSlot account="owner" />
+        </Suspense>
         {children}
       </div>
       <NotificationToaster
