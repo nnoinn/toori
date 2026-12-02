@@ -241,11 +241,11 @@ describe('checkWindowDraft', () => {
   });
 
   it('겹침 안내 문구는 겹친 시간대와 디자이너(이름이 빈 서비스면 묶이는 이유)를 알려 준다', () => {
-    expect(windowOverlapMessage({ ...range('17:00', '18:30'), designerName: '지수' })).toBe(
-      '지수 디자이너의 서비스가 든 시간대(11/13(금) 17:00~18:30)와 시간이 겹쳐요',
+    expect(windowOverlapMessage({ ...range('17:00', '18:30'), designerName: '김민지 실장' })).toBe(
+      '김민지 실장의 서비스가 든 시간대(11/13(금) 17:00~18:30)와 시간이 겹쳐요',
     );
     expect(windowOverlapMessage({ ...range('17:00', '18:30'), designerName: null })).toBe(
-      '디자이너 이름이 빈 서비스는 모든 디자이너와 묶여서, 이미 올린 시간대(11/13(금) 17:00~18:30)와 겹쳐요',
+      '담당자 이름이 빈 서비스는 모든 담당자와 묶여서, 이미 올린 시간대(11/13(금) 17:00~18:30)와 겹쳐요',
     );
   });
 
