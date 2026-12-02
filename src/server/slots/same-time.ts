@@ -101,13 +101,15 @@ export function sameTimeHeldSql(now: Date, viewerCustomerId?: string | null): SQ
     eq(other.shopId, slots.shopId),
     lt(other.startAt, slots.endAt),
     gt(other.endAt, slots.startAt),
-    undefined, // 일부러 틀리게(M2): 디자이너 조건 빼기
+    or(
+      isNull(other.designerName),
+      isNull(slots.designerName),
+      eq(other.designerName, slots.designerName),
+    ),
     ne(other.id, slots.id),
     eq(other.status, 'published'),
-    gt(other.holdExpiresAt, new Date(0)), // 일부러 틀리게(M3): 홀딩 끝 시각 무시
-    viewerCustomerId
-      ? or(isNull(other.holdCustomerId), ne(other.holdCustomerId, viewerCustomerId))
-      : undefined,
+    gt(other.holdExpiresAt, now),
+    // 일부러 틀리게(M1): 보는 손님 본인의 홀딩 빼기 없앰
   );
   return sql`exists (select 1 from ${slots} as same_time_other where ${held})`;
 }
