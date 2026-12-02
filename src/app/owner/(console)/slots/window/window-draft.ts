@@ -114,7 +114,7 @@ export function windowDraftInput(
   return {
     ranges: ranges.map((range) => ({
       startAt: range.start.toISOString(),
-      endAt: range.end.toISOString(),
+      endAt: new Date(range.end.getTime() - 30 * MINUTE_MS).toISOString(),
     })),
     menus,
     newCustomerOnly,
