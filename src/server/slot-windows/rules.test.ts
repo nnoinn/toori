@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { kstToUtc } from '@/lib/time';
 
+import { windowOverlapMessage } from './errors';
 import { checkWindowDraft, mergeRanges, type ShopMenu } from './rules';
 
 /** 2026-11-13(금) 한국 시간 'HH:MM' */
@@ -216,12 +217,36 @@ describe('checkWindowDraft', () => {
     expect(draft({ businessHours: [{ weekday: 1, open: '11:00', close: '20:00' }] }).ok).toBe(true);
   });
 
-  it('이미 올린 매물·시간대와 겹치면 WINDOW_OVERLAP', () => {
-    expect(draft({ busy: [range('17:00', '18:30')] })).toEqual({
+  it('같은 묶음 디자이너가 든 시간대와 겹치면 WINDOW_OVERLAP과 무엇과 겹쳤는지 준다(다른 디자이너 시간대와는 겹쳐도 된다, S-110 2-2)', () => {
+    const taken = (designerNames: (string | null)[]) => ({
+      ...range('17:00', '18:30'),
+      designerNames,
+    });
+    const overlap = (designerName: string | null) => ({
       ok: false,
       code: 'WINDOW_OVERLAP',
+      overlap: { ...range('17:00', '18:30'), designerName },
     });
-    expect(draft({ busy: [range('12:00', '13:00')] }).ok).toBe(true);
+    // 지수 펌만 고르면: 지수 시간대와는 막히고, 민지 시간대와는 된다
+    const jisuOnly = { menus: [{ menuId: PERM.id, discountRate: 20 }] };
+    expect(draft({ ...jisuOnly, busy: [taken(['지수'])] })).toEqual(overlap('지수'));
+    expect(draft({ ...jisuOnly, busy: [taken(['민지'])] }).ok).toBe(true);
+    // 이미 올린 시간대에 이름이 빈 서비스가 있으면 모두와 묶인다
+    expect(draft({ ...jisuOnly, busy: [taken(['민지', null])] })).toEqual(overlap(null));
+    // 고른 서비스에 이름이 빈 서비스(커트)가 있으면 모두와 묶이고, 같은 이름이 있으면 그 이름으로 알린다
+    expect(draft({ busy: [taken(['민지'])] })).toEqual(overlap(null));
+    expect(draft({ busy: [taken(['민지', '지수'])] })).toEqual(overlap('지수'));
+    // 끝과 시작이 맞닿기만 하면 괜찮다
+    expect(draft({ busy: [{ ...range('12:00', '13:00'), designerNames: [null] }] }).ok).toBe(true);
+  });
+
+  it('겹침 안내 문구는 겹친 시간대와 디자이너(이름이 빈 서비스면 묶이는 이유)를 알려 준다', () => {
+    expect(windowOverlapMessage({ ...range('17:00', '18:30'), designerName: '지수' })).toBe(
+      '지수 디자이너의 서비스가 든 시간대(11/13(금) 17:00~18:30)와 시간이 겹쳐요',
+    );
+    expect(windowOverlapMessage({ ...range('17:00', '18:30'), designerName: null })).toBe(
+      '디자이너 이름이 빈 서비스는 모든 디자이너와 묶여서, 이미 올린 시간대(11/13(금) 17:00~18:30)와 겹쳐요',
+    );
   });
 
   it('숨긴 메뉴·남의 메뉴는 MENU_NOT_FOUND, 가장 긴 묶음보다 긴 메뉴는 MENU_TOO_LONG', () => {

@@ -263,6 +263,7 @@ describeDb('같은 시간 매물 연동 (실제 DB)', () => {
       expect(await reopenSameTimeAfterOwnerFault(tx, { ...ids, now: NOW })).toEqual({
         status: 'reopened',
         slotCount: 1,
+        windowCount: 0,
       });
       expect(await statusOf(tx, target.reopenable)).toEqual({
         status: 'published',
