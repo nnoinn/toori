@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { ExtraOption } from '@/db/schema/shops';
 
-import { extraOptionAmountText, extraOptionBlocks } from './extra-options';
+import {
+  EXTRA_OPTION_GROUP_HINT,
+  EXTRA_OPTIONS_NO_DISCOUNT,
+  EXTRA_OPTIONS_TITLE,
+  extraOptionAmountText,
+  extraOptionBlocks,
+} from './extra-options';
 
 // 추가 요금 옵션 보이기(S-111 ①, #658): 적은 순서 그대로, 이어진 같은 묶음 줄을 모은다
 const option = (id: string, name: string, amount: number, group?: string): ExtraOption => ({
@@ -47,6 +53,12 @@ describe('추가 요금 옵션 묶기 (S-111 ①)', () => {
     const blank = option('a', '손상모 케어', 10000, '');
     const spaces = option('b', '두피 스케일링', 15000, '  ');
     expect(extraOptionBlocks([blank, spaces])).toEqual([{ group: null, options: [blank, spaces] }]);
+  });
+
+  it('상자 문구: 제목과 "할인 없이 정가예요"(12/2 정찬형), 묶음 안내 "하나만 고를 수 있어요"(#658)', () => {
+    expect(EXTRA_OPTIONS_TITLE).toBe('추가 요금 옵션');
+    expect(EXTRA_OPTIONS_NO_DISCOUNT).toBe('할인 없이 정가예요');
+    expect(EXTRA_OPTION_GROUP_HINT).toBe('하나만 고를 수 있어요');
   });
 
   it('금액은 "+5,000원"처럼 할인 없이 적은 금액 그대로', () => {
