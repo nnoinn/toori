@@ -10,7 +10,11 @@ import { adminActions, adminProfiles, reservations, shops, slots, slotWindows } 
 import type { ReservationStatus, VisitResult } from '@/db/schema/payments';
 import type { SlotStatus, SlotWindowStatus } from '@/db/schema/slots';
 import { windowStatus } from '@/server/slot-windows/starts';
-import { readOccupiedRangesByShop, readWindowMenus } from '@/server/slot-windows/store';
+import {
+  readOccupiedRangesByShop,
+  readWindowBlocks,
+  readWindowMenus,
+} from '@/server/slot-windows/store';
 import type { WindowMenuRow } from '@/server/slot-windows/view';
 import type { WindowState } from '@/server/slot-windows/types';
 
@@ -85,9 +89,11 @@ export async function selectAdminWindows(
   const windowIds = listed.map((row) => row.windowId);
   const from = new Date(Math.min(...listed.map((row) => row.startAt.getTime())));
   const to = new Date(Math.max(...listed.map((row) => row.endAt.getTime())));
-  const [menusByWindow, occupiedByShop, cells] = await Promise.all([
+  const [menusByWindow, occupiedByShop, blocksByWindow, cells] = await Promise.all([
     readWindowMenus(db, windowIds),
     readOccupiedRangesByShop(db, { shopIds: listed.map((row) => row.shopId), from, to, now }),
+    // 부분 마감(S-210)으로 막은 시간은 그 시간대에만 더한다
+    readWindowBlocks(db, windowIds),
     db
       .select({
         windowId: slots.windowId,
@@ -125,7 +131,10 @@ export async function selectAdminWindows(
           publishAt: row.publishAt,
           window: { start: row.startAt, end: row.endAt },
           menus,
-          occupied: occupiedByShop.get(row.shopId) ?? [],
+          occupied: [
+            ...(occupiedByShop.get(row.shopId) ?? []),
+            ...(blocksByWindow.get(row.windowId) ?? []),
+          ],
           now,
         }),
         menuCount: menus.length,
@@ -201,7 +210,7 @@ export async function selectAdminWindowDetail(
     .where(eq(slotWindows.id, windowId));
   if (!row) return null;
 
-  const [menusByWindow, occupiedByShop, cellRows, actionRows] = await Promise.all([
+  const [menusByWindow, occupiedByShop, blocksByWindow, cellRows, actionRows] = await Promise.all([
     readWindowMenus(db, [windowId]),
     readOccupiedRangesByShop(db, {
       shopIds: [row.shopId],
@@ -209,6 +218,7 @@ export async function selectAdminWindowDetail(
       to: row.endAt,
       now,
     }),
+    readWindowBlocks(db, [windowId]),
     db
       .select({
         slotId: slots.id,
@@ -283,7 +293,10 @@ export async function selectAdminWindowDetail(
       publishAt: row.publishAt,
       window: { start: row.startAt, end: row.endAt },
       menus,
-      occupied: occupiedByShop.get(row.shopId) ?? [],
+      occupied: [
+        ...(occupiedByShop.get(row.shopId) ?? []),
+        ...(blocksByWindow.get(windowId) ?? []),
+      ],
       now,
     }),
     closedAt: row.closedAt,

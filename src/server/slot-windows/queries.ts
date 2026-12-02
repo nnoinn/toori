@@ -23,6 +23,7 @@ import {
   readOccupiedRanges,
   readOccupiedRangesByShop,
   readOpenWindow,
+  readWindowBlocks,
   readWindowMenus,
   readWindowShopProfile,
 } from './store';
@@ -62,10 +63,10 @@ export async function listSlotWindows(
     limit: WINDOW_LIST_LIMIT,
   });
   if (windows.length === 0) return [];
-  const menusByWindow = await readWindowMenus(
-    db,
-    windows.map((window) => window.windowId),
-  );
+  const windowIds = windows.map((window) => window.windowId);
+  const menusByWindow = await readWindowMenus(db, windowIds);
+  // 부분 마감(S-210)으로 막은 시간은 그 시간대에만 더한다
+  const blocksByWindow = await readWindowBlocks(db, windowIds);
   const occupiedByShop = await readOccupiedRangesByShop(db, {
     shopIds: windows.map((window) => window.shopId),
     from: new Date(Math.min(...windows.map((window) => window.startAt.getTime()))),
@@ -78,7 +79,10 @@ export async function listSlotWindows(
     const views = windowMenuViews({
       window: { start: window.startAt, end: window.endAt },
       menus: menusByWindow.get(window.windowId) ?? [],
-      occupied: occupiedByShop.get(window.shopId) ?? [],
+      occupied: [
+        ...(occupiedByShop.get(window.shopId) ?? []),
+        ...(blocksByWindow.get(window.windowId) ?? []),
+      ],
       now: query.now,
     });
     const summary = windowCardSummary(
@@ -127,12 +131,13 @@ export async function readWindowView(
     to: window.endAt,
     now: query.now,
   });
+  const blocks = await readWindowBlocks(db, [window.windowId]);
   return {
     window,
     menus: windowMenuViews({
       window: { start: window.startAt, end: window.endAt },
       menus: menus.get(window.windowId) ?? [],
-      occupied,
+      occupied: [...occupied, ...(blocks.get(window.windowId) ?? [])],
       now: query.now,
     }),
   };
