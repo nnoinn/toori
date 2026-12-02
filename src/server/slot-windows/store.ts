@@ -78,6 +78,7 @@ export async function readShopBusyWindows(
     .where(
       and(
         eq(slotWindows.shopId, input.shopId),
+        inArray(slotWindows.status, ['scheduled', 'published']),
         lt(slotWindows.startAt, input.to),
         gt(slotWindows.endAt, input.from),
       ),
