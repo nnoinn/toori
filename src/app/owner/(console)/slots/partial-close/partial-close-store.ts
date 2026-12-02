@@ -59,7 +59,6 @@ export async function previewPartialCloseInDb(
       .from(slots)
       .where(
         and(
-          eq(slots.shopId, shopId),
           isNull(slots.windowId),
           inArray(slots.status, ['scheduled', 'published', 'reserved']),
           gt(slots.startAt, now),
@@ -136,7 +135,7 @@ export async function previewPartialCloseInDb(
           end: slot.end,
           menuName: slot.menuName,
           designerName: slot.designerName,
-          state: slot.status === 'reserved' ? 'reserved' : 'holding',
+          state: 'reserved',
         })),
     })),
   });
