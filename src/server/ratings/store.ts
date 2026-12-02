@@ -2,7 +2,7 @@
 
 import 'server-only';
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { reservationRatings, reservations, slots } from '@/db/schema';
@@ -55,7 +55,7 @@ export async function upsertRating(
     .values({ reservationId: input.reservationId, score: input.score })
     .onConflictDoUpdate({
       target: reservationRatings.reservationId,
-      set: { score: input.score },
+      set: { score: sql`${reservationRatings.score}` }, // 일부러 틀리게(돌연변이): 고쳐도 예전 점수 그대로
     })
     .returning({ score: reservationRatings.score, createdAt: reservationRatings.createdAt });
   return row;
