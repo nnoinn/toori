@@ -100,24 +100,37 @@ describeDb('시간대 부분 마감 표 (실제 DB)', () => {
     });
   });
 
-  it('디자이너 이름은 비었거나 앞뒤 공백 없는 이름이고, 끝은 시작보다 뒤다', async () => {
+  /** 이 시간대에 막은 시간 한 줄을 넣는 함수(failure에 넘긴다) */
+  const insertBlock =
+    (windowId: string, ownerUserId: string) =>
+    (designerName: string | null, start: string, end: string) =>
+    (t: TestTx) =>
+      t.insert(slotWindowBlocks).values({
+        windowId,
+        designerName,
+        startAt: at(start),
+        endAt: at(end),
+        createdBy: ownerUserId,
+      });
+
+  it('디자이너 이름은 비었거나 앞뒤 공백 없는 이름이다(메뉴·매물과 같은 규칙)', async () => {
     await withRollback(async (tx) => {
       const { windowId, ownerUserId } = await windowOf(tx);
-      const insert = (designerName: string | null, start: string, end: string) => (t: TestTx) =>
-        t.insert(slotWindowBlocks).values({
-          windowId,
-          designerName,
-          startAt: at(start),
-          endAt: at(end),
-          createdBy: ownerUserId,
-        });
-
+      const insert = insertBlock(windowId, ownerUserId);
       for (const bad of ['', ' 지수', '지수 ']) {
         expect(await failure(tx, insert(bad, '13:00', '14:00')), bad).toMatchObject({
           code: '23514',
           constraint_name: 'slot_window_blocks_designer_name_check',
         });
       }
+      expect(await failure(tx, insert('김민지 실장', '13:00', '14:00'))).toBeUndefined();
+    });
+  });
+
+  it('막은 시간의 끝은 시작보다 뒤다', async () => {
+    await withRollback(async (tx) => {
+      const { windowId, ownerUserId } = await windowOf(tx);
+      const insert = insertBlock(windowId, ownerUserId);
       for (const [start, end] of [
         ['14:00', '14:00'],
         ['14:30', '14:00'],
