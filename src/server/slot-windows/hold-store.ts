@@ -137,7 +137,7 @@ export async function acquireWindowHold(
   const chosen = windowStarts({
     window: range,
     durationMinutes: menu.durationMinutes,
-    occupied: busyFor(occupied, menu.designerName),
+    occupied: busyFor(occupied, null),
     now,
   }).find((start) => start.start.getTime() === startAt.getTime());
   if (!chosen) return { ok: false, code: 'TIME_TAKEN' };

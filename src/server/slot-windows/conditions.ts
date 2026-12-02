@@ -89,6 +89,6 @@ export function occupyingSlot(now: Date): SQL {
     eq(slots.status, 'reserved'),
     and(eq(slots.status, 'published'), gt(slots.holdExpiresAt, now)),
     and(eq(slots.status, 'published'), isNotNull(slots.windowId), hasPendingOrder()),
-    and(eq(slots.status, 'cancelled'), ownerFaultTimeHeld()),
+    and(eq(slots.status, 'closed'), ownerFaultTimeHeld()),
   )!;
 }
