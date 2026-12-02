@@ -4,7 +4,7 @@
 
 import { afterAll, expect, it } from 'vitest';
 
-import { slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import { menus, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -30,7 +30,10 @@ const chosen = (from: string, to: string, designers: string[] = []) => ({
   designers,
 });
 
-/** 시간대 하나와 담은 서비스(이름·디자이너) */
+/**
+ * 시간대 하나와 담은 서비스(이름·디자이너). 한 시간대에 같은 메뉴는 한 번만 담을 수 있어서(window_id·menu_id 유일)
+ * 첫 서비스는 샵의 기본 메뉴를 쓰고, 다음 서비스부터는 메뉴를 새로 만든다
+ */
 async function addWindow(
   tx: TestTx,
   shop: TestShop,
@@ -47,10 +50,26 @@ async function addWindow(
       createdBy: shop.createdBy,
     })
     .returning({ id: slotWindows.id });
-  for (const menu of input.menus) {
+  for (const [index, menu] of input.menus.entries()) {
+    const menuId =
+      index === 0
+        ? shop.menuId
+        : (
+            await tx
+              .insert(menus)
+              .values({
+                shopId: shop.shopId,
+                serviceType: 'cut',
+                name: menu.name,
+                listPrice: 20000,
+                durationMinutes: 60,
+                sortOrder: index,
+              })
+              .returning({ id: menus.id })
+          )[0].id;
     await tx.insert(slotWindowMenus).values({
       windowId: row.id,
-      menuId: shop.menuId,
+      menuId,
       serviceType: 'cut',
       menuName: menu.name,
       designerName: menu.designerName,
@@ -65,6 +84,8 @@ async function addWindow(
 
 describeDb('부분 마감 미리보기 (실제 DB)', () => {
   it('고른 시간과 겹치는 판매 전 한 시술 매물은 마감하고, 예약됨·결제 중은 남기고, 다른 샵·마감·겹치지 않는 매물은 넣지 않는다', async () => {
+    // 한 샵의 판매 전·예약됨 매물끼리는 시간이 겹칠 수 없어서(slots_no_overlap) 12~15시를 고르고 한 시간씩 나눠 둔다.
+    // 마감한 매물은 겹침에서 빠지므로 판매 중 매물과 같은 시간에 둔다
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const other = await createTestShop(tx);
@@ -72,13 +93,13 @@ describeDb('부분 마감 미리보기 (실제 DB)', () => {
       const [open, reserved, held, closed, apart, othersSlot] = await tx
         .insert(slots)
         .values([
-          testSlot(shop, '13:00', '14:00'),
-          testSlot(shop, '13:30', '14:30', { status: 'reserved' }),
-          testSlot(shop, '12:30', '13:30', {
+          testSlot(shop, '12:00', '13:00'),
+          testSlot(shop, '13:00', '14:00', { status: 'reserved' }),
+          testSlot(shop, '14:00', '15:00', {
             holdCustomerId: customer.customerId,
             holdExpiresAt: new Date(now.getTime() + 5 * 60 * 1000),
           }),
-          testSlot(shop, '13:00', '14:00', {
+          testSlot(shop, '12:00', '13:00', {
             status: 'closed',
             closeReason: 'other',
             closedAt: now,
@@ -88,7 +109,7 @@ describeDb('부분 마감 미리보기 (실제 DB)', () => {
         ])
         .returning({ id: slots.id });
 
-      const result = await previewPartialCloseInDb(tx, shop.shopId, chosen('13:00', '14:00'), now);
+      const result = await previewPartialCloseInDb(tx, shop.shopId, chosen('12:00', '15:00'), now);
       expect(result.ok).toBe(true);
       if (!result.ok) return;
       const ids = (items: { id: string }[]) => items.map((item) => item.id);
