@@ -110,15 +110,15 @@ describe('digestMessage', () => {
     expect(message?.url).toBe('/home/list?region=41273');
   });
 
-  it('관심 샵 매물만 있으면 관심 샵, 관심 동네와 같이 있으면 둘 다 쓰고 관심 샵 매물 화면으로 간다', () => {
+  it('관심 샵 매물만 있으면 관심 샵, 관심 동네와 같이 있으면 둘 다 쓰고 관심 화면 [샵 보기] 탭으로 간다', () => {
     const onlyFavorite = slot({ ...DANWON, inArea: false, favorite: true });
     expect(digestMessage([onlyFavorite])).toMatchObject({
       title: '(광고) 투리 · 관심 샵에 새 매물 1개가 올라왔어요',
-      url: '/home/favorites',
+      url: '/home/favorites?tab=shops',
     });
     expect(digestMessage([onlyFavorite, slot()])).toMatchObject({
       title: '(광고) 투리 · 관심 샵과 상록구에 새 매물 2개가 올라왔어요',
-      url: '/home/favorites',
+      url: '/home/favorites?tab=shops',
     });
   });
 
