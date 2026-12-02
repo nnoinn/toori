@@ -112,6 +112,8 @@ export async function acquireWindowHold(
       durationMinutes: slotWindowMenus.durationMinutes,
       discountRate: slotWindowMenus.discountRate,
       salePrice: slotWindowMenus.salePrice,
+      designerName: slotWindowMenus.designerName,
+      extraOptions: slotWindowMenus.extraOptions,
     })
     .from(slotWindowMenus)
     .where(and(eq(slotWindowMenus.windowId, windowId), eq(slotWindowMenus.menuId, menuId)));
@@ -152,6 +154,9 @@ export async function acquireWindowHold(
       durationMinutes: menu.durationMinutes,
       discountRate: menu.discountRate,
       salePrice: menu.salePrice,
+      // 시간대 서비스에 올릴 때 복사한 디자이너 이름·옵션을 그대로 옮긴다(S-110·S-111 ①, #658)
+      designerName: menu.designerName,
+      extraOptions: menu.extraOptions,
       newCustomerOnly: window.newCustomerOnly,
       startAt: chosen.start,
       endAt: chosen.end,

@@ -26,12 +26,22 @@ const CLIENT_OPTIONS = { prepare: false, max_pipeline: 0 };
  */
 const TRANSACTION_CLIENT_OPTIONS = { prepare: false, max_pipeline: 1 };
 
-/** 서버 DB 접속. 조회는 위 조회용 접속으로, 트랜잭션(db.transaction은 client.begin을 부른다)은 트랜잭션용 접속으로 연다 */
+/**
+ * 서버 DB 접속. 조회는 위 조회용 접속으로, 트랜잭션(db.transaction은 client.begin을 부른다)은 트랜잭션용 접속으로 연다.
+ * drizzle은 감싼 접속(client)의 값 변환만 바꾼다(json·jsonb는 drizzle이 이미 글자로 바꿔 넘기므로 그대로 보내고,
+ * 날짜·시각은 drizzle이 직접 바꾼다). 트랜잭션용 접속에도 같은 변환을 넣지 않으면 트랜잭션 안에서는 json·jsonb가
+ * 한 번 더 글자로 감싸져 `[]`가 jsonb 문자열 `"[]"`로 저장되고, 날짜·시각을 읽은 값의 모양도 트랜잭션 밖과 달라진다(#699).
+ * DB 테스트(tests/db/test-db.ts)는 drizzle로 감싼 접속 하나만 써서 이 차이를 보지 못하므로 index.test.ts와 index.db.test.ts가 지킨다
+ */
 export function createDb(url: string) {
   const client = postgres(url, CLIENT_OPTIONS);
   const transactionClient = postgres(url, TRANSACTION_CLIENT_OPTIONS);
   client.begin = transactionClient.begin;
-  return Object.assign(drizzle(client, { schema, casing: 'snake_case' }), {
+  const db = drizzle(client, { schema, casing: 'snake_case' });
+  // postgres.js는 접속마다 이 두 목록을 그대로 들고 쓰므로, 새 객체로 바꾸지 않고 안에 덮어쓴다
+  Object.assign(transactionClient.options.serializers, client.options.serializers);
+  Object.assign(transactionClient.options.parsers, client.options.parsers);
+  return Object.assign(db, {
     /** 트랜잭션용 접속(설정 확인과 테스트에서 닫을 때 쓴다) */
     $transactionClient: transactionClient,
   });

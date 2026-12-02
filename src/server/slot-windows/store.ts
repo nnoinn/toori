@@ -43,6 +43,8 @@ export async function readWindowShop(
       description: menus.description,
       listPrice: menus.listPrice,
       durationMinutes: menus.durationMinutes,
+      designerName: menus.designerName,
+      extraOptions: menus.extraOptions,
       hiddenAt: menus.hiddenAt,
     })
     .from(menus)
@@ -252,6 +254,8 @@ export async function readWindowMenus(
       listPrice: slotWindowMenus.listPrice,
       discountRate: slotWindowMenus.discountRate,
       salePrice: slotWindowMenus.salePrice,
+      designerName: slotWindowMenus.designerName,
+      extraOptions: slotWindowMenus.extraOptions,
     })
     .from(slotWindowMenus)
     .innerJoin(menus, eq(menus.id, slotWindowMenus.menuId))
