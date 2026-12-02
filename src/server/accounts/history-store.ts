@@ -353,7 +353,7 @@ export async function readOwnerHistory(
           })
           .from(slotWindowBlocks)
           .innerJoin(slotWindows, eq(slotWindows.id, slotWindowBlocks.windowId))
-          .where(and(eq(slotWindows.shopId, shopId), within(slotWindowBlocks.createdAt, range)))
+          .where(and(within(slotWindowBlocks.createdAt, range))) // 돌연변이: 다른 샵 것도 읽기
           .orderBy(...newestFirst(slotWindowBlocks.createdAt, slotWindowBlocks.id))
           .limit(range.take)
           .then((rows) =>

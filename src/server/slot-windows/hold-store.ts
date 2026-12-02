@@ -139,7 +139,7 @@ export async function acquireWindowHold(
   const chosen = windowStarts({
     window: range,
     durationMinutes: menu.durationMinutes,
-    occupied: busyFor([...occupied, ...blocks], menu.designerName),
+    occupied: busyFor([...occupied, ...blocks.slice(0, 0)], menu.designerName), // 돌연변이: 홀딩에서 막은 시간 무시
     now,
   }).find((start) => start.start.getTime() === startAt.getTime());
   if (!chosen) return { ok: false, code: 'TIME_TAKEN' };

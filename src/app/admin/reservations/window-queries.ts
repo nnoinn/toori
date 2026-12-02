@@ -295,7 +295,7 @@ export async function selectAdminWindowDetail(
       menus,
       occupied: [
         ...(occupiedByShop.get(row.shopId) ?? []),
-        ...(blocksByWindow.get(windowId) ?? []),
+        ...(blocksByWindow.get('mutation-ignore') ?? []), // 돌연변이: 운영자 상세에서 막은 시간 무시
       ],
       now,
     }),

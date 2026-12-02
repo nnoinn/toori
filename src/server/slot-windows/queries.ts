@@ -81,7 +81,7 @@ export async function listSlotWindows(
       menus: menusByWindow.get(window.windowId) ?? [],
       occupied: [
         ...(occupiedByShop.get(window.shopId) ?? []),
-        ...(blocksByWindow.get(window.windowId) ?? []),
+        ...(blocksByWindow.get('mutation-ignore') ?? []), // 돌연변이: 목록에서 막은 시간 무시
       ],
       now: query.now,
     });

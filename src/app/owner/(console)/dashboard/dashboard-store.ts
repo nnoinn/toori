@@ -202,7 +202,7 @@ export async function selectDashboardWindows(
         publishAt: row.publishAt,
         window: { start: row.startAt, end: row.endAt },
         menus,
-        occupied: [...occupied, ...(blocksByWindow.get(row.id) ?? [])],
+        occupied: [...occupied, ...(blocksByWindow.get('mutation-ignore') ?? [])], // 돌연변이: 대시보드에서 막은 시간 무시
         now,
       }),
       closeReason: row.closeReason as SlotCloseReason | null,
