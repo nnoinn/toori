@@ -3,6 +3,8 @@
 // (뒤 사람의 업데이트는 앞 사람이 끝날 때까지 기다린 뒤 조건을 다시 보고 걸린다). 한 고객은 동시에 1개만 홀딩한다.
 // 끝난 홀딩은 지우지 않고 시각 비교로 무시한다(예약 작업 없음). now는 서버 시각.
 // 매물 상태 조건은 정민석 연결 #16(#57), 신규 고객 조건은 #49, 승인 샵 조건은 #50을 그대로 쓴다.
+// 같은 시간 매물(S-110): 같은 묶음(같은 샵·겹치는 시간·같거나 빈 디자이너 이름)에 결제 중이거나 예약된 매물이 있으면
+// 다른 고객이 결제 중(HELD_BY_OTHER)으로 막는다. 두 고객이 같은 묶음의 다른 매물을 동시에 눌러도 한 명만 되게 샵 줄을 잠근다.
 
 import 'server-only';
 
@@ -15,10 +17,12 @@ import { isNewCustomer, newCustomerOnlyVisible } from '@/server/customers';
 import { HOLD_MINUTES } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
 
+import { lockShopRow, readSameTimeKey, sameTimeConflict } from '@/server/slots/same-time';
+
 import { holdBlockReason } from './checkout-rules';
 import { readCheckoutSlot } from './checkout-store';
 
-type Db = Pick<ReturnType<typeof getDb>, 'select' | 'selectDistinct' | 'update'>;
+type Db = Pick<ReturnType<typeof getDb>, 'select' | 'selectDistinct' | 'update' | 'execute'>;
 
 export type HoldOutcome =
   | { ok: true; holdExpiresAt: Date }
@@ -100,6 +104,14 @@ export async function acquireHold(
     return { ok: false, code: 'ALREADY_HOLDING', heldSlotId: mine.slotId };
   }
   if (mine?.holdExpiresAt) return { ok: true, holdExpiresAt: mine.holdExpiresAt };
+
+  // 같은 묶음의 다른 매물이 결제 중이거나 예약됐으면 막는다. 샵 줄을 잠근 뒤 봐서, 동시에 눌러도 앞 사람이 끝난 뒤 다시 본다
+  const key = await readSameTimeKey(tx, slotId);
+  if (key) {
+    await lockShopRow(tx, key.shopId);
+    if (await sameTimeConflict(tx, { key, slotId, now }))
+      return { ok: false, code: 'HELD_BY_OTHER' };
+  }
 
   const holdExpiresAt = new Date(now.getTime() + HOLD_MINUTES * 60 * 1000);
   const approvedShops = tx.select({ id: shops.id }).from(shops).where(customerVisibleShop());

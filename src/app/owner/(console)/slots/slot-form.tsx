@@ -53,7 +53,7 @@ export type SlotMenuOption = {
   name: string;
   listPrice: number;
   durationMinutes: number;
-  /** 디자이너 이름(S-110). 등록 화면의 디자이너 체크박스와 확인 단계에 쓴다. 없으면 null */
+  /** 디자이너 이름(S-110). 등록 화면의 디자이너 고르기와 확인 단계에 쓴다. 없으면 null */
   designerName: string | null;
   /** 추가 요금 옵션(S-111 ①). 등록 확인 단계에 '손님이 고를 수 있는 옵션'으로 보인다. 없으면 빈 목록 */
   extraOptions: ExtraOption[];
@@ -142,7 +142,7 @@ function SlotFormBody({
 
   const [step, setStep] = useState<StepNumber>(edit?.openStep ?? (first ? 3 : 1));
   const [menuId, setMenuId] = useState<string | null>(edit?.menuId ?? first?.menuId ?? null);
-  // ① 디자이너 체크박스(S-110)에서 고른 이름. 빈 목록이면 전체. 단계를 오가도 남게 여기 둔다
+  // ① 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 이름. 빈 목록이면 전체. 단계를 오가도 남게 여기 둔다
   const [designers, setDesigners] = useState<string[]>([]);
   // 달력에서 고른 날짜. 새로 올릴 때는 비워 두고 원장님이 고르면 그 아래에 시작 시각을 보여준다.
   // 수정이면 매물 날짜(지금 고를 수 있는 날짜일 때), 권유를 채우면 권유 날짜

@@ -22,6 +22,8 @@ const MENUS: ShopMenu[] = [
     description: null,
     listPrice: 20_000,
     durationMinutes: 60,
+    designerName: null,
+    extraOptions: [],
     hidden: false,
   },
   {
@@ -31,6 +33,15 @@ const MENUS: ShopMenu[] = [
     description: '디지털 펌',
     listPrice: 80_000,
     durationMinutes: 180,
+    designerName: '지수',
+    extraOptions: [
+      {
+        id: '55555555-5555-4555-8555-555555555555',
+        name: '어깨 아래 기장',
+        amount: 10_000,
+        group: '기장',
+      },
+    ],
     hidden: false,
   },
   {
@@ -40,6 +51,8 @@ const MENUS: ShopMenu[] = [
     description: null,
     listPrice: 60_000,
     durationMinutes: 120,
+    designerName: null,
+    extraOptions: [],
     hidden: true,
   },
 ];
@@ -87,8 +100,24 @@ describe('checkWindowDraft', () => {
           durationMinutes: 60,
           discountRate: 30,
           salePrice: 14_000,
+          designerName: null,
+          extraOptions: [],
         },
-        expect.objectContaining({ menuId: PERM.id, discountRate: 20, salePrice: 64_000 }),
+        // 메뉴의 디자이너 이름·추가 요금 옵션을 그대로 복사한다(S-110·S-111 ①, #658)
+        expect.objectContaining({
+          menuId: PERM.id,
+          discountRate: 20,
+          salePrice: 64_000,
+          designerName: '지수',
+          extraOptions: [
+            {
+              id: '55555555-5555-4555-8555-555555555555',
+              name: '어깨 아래 기장',
+              amount: 10_000,
+              group: '기장',
+            },
+          ],
+        }),
       ],
     });
   });
