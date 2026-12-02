@@ -271,9 +271,7 @@ function MenuSummary({ menu }: { menu: MenuItem }) {
         </Badge>
         <span className="truncate font-semibold">{menu.name}</span>
         {menu.designerName ? (
-          <span className="shrink-0 text-sm text-muted-foreground">
-            디자이너 {menu.designerName}
-          </span>
+          <span className="shrink-0 text-sm text-muted-foreground">{menu.designerName}</span>
         ) : null}
       </div>
       <span className="text-sm text-muted-foreground">
@@ -383,7 +381,7 @@ function MenuDialog({
           >
             <Input
               {...fieldProps('designerName')}
-              placeholder="예: 지수"
+              placeholder="예: 김민지 실장"
               maxLength={DESIGNER_NAME_MAX}
               value={form.designerName ?? ''}
               onChange={(event) => update('designerName', event.target.value)}
@@ -394,7 +392,7 @@ function MenuDialog({
             names={designerNames}
             value={form.designerName ?? ''}
             onPick={(name) => update('designerName', name)}
-            hint="같은 디자이너는 같은 이름으로 적어 주세요. 글자가 같아야 같은 사람으로 봐요. 혼자 하는 샵은 비워 두어도 돼요."
+            hint="이름과 직급을 같이 적어 주세요(예: 김민지 실장, 지수 디자이너). 같은 디자이너는 같은 이름으로 적어 주세요. 글자가 같아야 같은 사람으로 봐요. 혼자 하는 샵은 비워 두어도 돼요."
           />
 
           <div className="flex gap-4">
