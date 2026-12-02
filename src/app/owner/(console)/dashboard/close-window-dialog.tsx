@@ -90,7 +90,8 @@ function CloseWindowForm({
       router.refresh();
       const notice = keptSlotsNotice(result.data.keptSlots);
       if (notice) {
-        setKeptNotice(null); // [일부러 틀린 코드] 남긴 칸 안내 없이 바로 닫기
+        setKeptNotice(notice);
+        return;
       }
       onDone();
     });
