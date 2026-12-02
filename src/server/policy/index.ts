@@ -16,6 +16,7 @@ export * from './notifications';
 export * from './nts';
 export * from './owner-fault';
 export * from './pricing';
+export * from './ratings';
 export * from './refund';
 export * from './reports';
 export * from './settlement';
