@@ -36,9 +36,9 @@ export async function previewPartialClose(
   shopId: string,
   input: unknown,
 ): Promise<Result<PartialClosePlan>> {
+  if (!isPartialCloseEnabled()) return fail('NOT_READY', NOT_READY);
   const check = await requireApprovedOwner(shopId);
   if (!check.ok) return check;
-  if (!isPartialCloseEnabled()) return fail('NOT_READY', NOT_READY);
   return previewPartialCloseInDb(getDb(), shopId, input, await getRequestNow());
 }
 
@@ -47,9 +47,9 @@ export async function partialClose(
   shopId: string,
   input: unknown,
 ): Promise<Result<PartialCloseResult>> {
+  if (!isPartialCloseEnabled()) return fail('NOT_READY', NOT_READY);
   const check = await requireApprovedOwner(shopId);
   if (!check.ok) return check;
-  if (!isPartialCloseEnabled()) return fail('NOT_READY', NOT_READY);
   const preview = await previewPartialCloseInDb(getDb(), shopId, input, await getRequestNow());
   if (!preview.ok) return preview;
   const plan = preview.data;
