@@ -101,14 +101,10 @@ export function sameTimeHeldSql(now: Date, viewerCustomerId?: string | null): SQ
     eq(other.shopId, slots.shopId),
     lt(other.startAt, slots.endAt),
     gt(other.endAt, slots.startAt),
-    or(
-      isNull(other.designerName),
-      isNull(slots.designerName),
-      eq(other.designerName, slots.designerName),
-    ),
+    undefined, // 일부러 틀리게(M2): 디자이너 조건 빼기
     ne(other.id, slots.id),
     eq(other.status, 'published'),
-    gt(other.holdExpiresAt, now),
+    gt(other.holdExpiresAt, new Date(0)), // 일부러 틀리게(M3): 홀딩 끝 시각 무시
     viewerCustomerId
       ? or(isNull(other.holdCustomerId), ne(other.holdCustomerId, viewerCustomerId))
       : undefined,
