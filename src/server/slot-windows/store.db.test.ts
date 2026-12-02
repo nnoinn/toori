@@ -345,6 +345,9 @@ describeDb('시간대 매물 DB 읽기 (실제 DB)', () => {
           listPrice: 20_000,
           discountRate: 30,
           salePrice: 14_000,
+          // 올릴 때 서비스 값에 넣지 않으면 DB 기본값(이름 없음·빈 목록, S-110·S-111 ①)
+          designerName: null,
+          extraOptions: [],
         },
         {
           menuId: perm.id,
@@ -355,6 +358,8 @@ describeDb('시간대 매물 DB 읽기 (실제 DB)', () => {
           listPrice: 80_000,
           discountRate: 20,
           salePrice: 64_000,
+          designerName: null,
+          extraOptions: [],
         },
       ];
       expect(read.get(first.id)).toEqual(expected);
