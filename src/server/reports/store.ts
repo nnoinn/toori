@@ -2,7 +2,7 @@
 
 import 'server-only';
 
-import { and, eq, isNull, lte, ne, or } from 'drizzle-orm';
+import { and, eq, isNull, lte, ne, or, type SQL } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { reports, shops, slots } from '@/db/schema';
@@ -84,22 +84,22 @@ export async function insertReport(
   return row ?? null;
 }
 
+/** 신고 한 줄이 그 대상의 신고인지. 샵 신고는 매물·시간대 신고가 아닌 줄만이다(고객 "신고함"과 운영자 처리가 같이 쓴다) */
+export function reportTargetIs(target: ReportTarget): SQL {
+  if (target.kind === 'slot') return eq(reports.slotId, target.id);
+  if (target.kind === 'window') return eq(reports.windowId, target.id);
+  return and(eq(reports.shopId, target.id), isNull(reports.slotId), isNull(reports.windowId))!;
+}
+
 /** 이 고객이 이 대상을 신고했는지(처리 상태와 상관없이). 샵 신고는 매물·시간대 신고와 따로 센다 */
 export async function hasReport(
   db: DbReader,
   input: { customerId: string; target: ReportTarget },
 ): Promise<boolean> {
-  const { customerId, target } = input;
-  const targetIs =
-    target.kind === 'slot'
-      ? eq(reports.slotId, target.id)
-      : target.kind === 'window'
-        ? eq(reports.windowId, target.id)
-        : and(eq(reports.shopId, target.id), isNull(reports.slotId), isNull(reports.windowId));
   const [row] = await db
     .select({ id: reports.id })
     .from(reports)
-    .where(and(eq(reports.customerId, customerId), targetIs))
+    .where(and(eq(reports.customerId, input.customerId), reportTargetIs(input.target)))
     .limit(1);
   return row !== undefined;
 }
