@@ -128,6 +128,19 @@ describe('처리 개수', () => {
         agreedCancels: { closed: 0, failed: 0, expired: 0 },
       }),
     ).toEqual({ kind: 'idle' });
+    // 별점 묻기(C-508, #691)가 더해진 뒤의 기록. 그 전 기록(위 둘)에는 이 칸이 없어도 그대로 보인다
+    expect(
+      summaryView('reminders', {
+        reminders: { due: 1, failed: 0 },
+        agreedCancels: { closed: 0, failed: 0, expired: 0 },
+        ratingPrompts: { due: 4, failed: 1 },
+      }),
+    ).toEqual(
+      lines(
+        ['리마인드', ok('보낼 차례 1건')],
+        ['별점 묻기', ok('보낼 차례 4건'), bad('보내기 실패 1건')],
+      ),
+    );
   });
 
   it('정산 묶기: 지급일이 아님, 결제 수수료율 없음, 묶은 결과', () => {

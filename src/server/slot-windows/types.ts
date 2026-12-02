@@ -1,5 +1,6 @@
 // 시간대 매물 함수가 주고받는 값 (S-201 두 번째 방식, #308). 시각은 ISO 문자열이다. 화면과 서버 어디서나 가져올 수 있다.
 
+import type { ExtraOption } from '@/db/schema/shops';
 import type { ServiceType, ShopCategory } from '@/server/policy';
 
 // ── 원장님(정민석) ──
@@ -112,6 +113,10 @@ export type SlotWindowMenu = {
   listPrice: number;
   discountRate: number;
   salePrice: number;
+  /** 디자이너 이름(S-110). 비어 있으면 null */
+  designerName: string | null;
+  /** 추가 요금 옵션(S-111 ①, #658). 원장님이 적은 순서 그대로, 없으면 빈 목록. 할인 없이 정가다 */
+  extraOptions: ExtraOption[];
   /** 지금 시작할 수 있는 시각(30분 단위, 끝이 시간대를 넘지 않고 이미 예약·결제 중인 시간과 겹치지 않음). 없으면 빈 목록 */
   starts: WindowStart[];
 };

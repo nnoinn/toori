@@ -12,7 +12,7 @@ import {
   isOnStep,
   publishPlan,
 } from '@/app/owner/(console)/slots/slot-time';
-import type { BusinessHours } from '@/db/schema/shops';
+import type { BusinessHours, ExtraOption } from '@/db/schema/shops';
 import { calcSalePrice, DISCOUNT_RATE_OPTIONS, type ServiceType } from '@/server/policy';
 
 import type { SlotWindowErrorCode } from './errors';
@@ -27,6 +27,10 @@ export type ShopMenu = {
   description: string | null;
   listPrice: number;
   durationMinutes: number;
+  /** 디자이너 이름(S-110). 비어 있으면 null */
+  designerName: string | null;
+  /** 추가 요금 옵션(S-111). 없으면 빈 목록 */
+  extraOptions: ExtraOption[];
   hidden: boolean;
 };
 
@@ -43,6 +47,10 @@ export type WindowMenuDraft = {
   durationMinutes: number;
   discountRate: number;
   salePrice: number;
+  /** 메뉴의 디자이너 이름·추가 요금 옵션을 올릴 때 그대로 복사한다(S-110·S-111 ①, #658). 메뉴를 고쳐도 이미 올린 시간대는 그대로다 */
+  /** 없으면 DB 기본값(이름 없음·빈 목록). 원장님 등록(checkWindowDraft)은 늘 채운다 */
+  designerName?: string | null;
+  extraOptions?: ExtraOption[];
 };
 
 export type WindowDraftCheck =
@@ -115,6 +123,8 @@ export function checkWindowDraft(input: {
       durationMinutes: menu.durationMinutes,
       discountRate: choice.discountRate,
       salePrice: calcSalePrice(menu.listPrice, choice.discountRate),
+      designerName: menu.designerName,
+      extraOptions: menu.extraOptions,
     });
   }
 

@@ -1,6 +1,6 @@
 # 권한·개인정보 점검표 (사이클 계획 2단계 "통합 검증", 11/22 시작)
 
-손님은 본인 예약만, 원장님은 본인 샵·예약만, 운영자는 전체 데이터에 접근한다(X-102). 서버 코드가 이 규칙을 모두 지키는지 이 문서 한 곳에 적고, 빠진 곳은 테스트와 함께 고친다. 2단계는 이 표의 모든 줄이 ✅가 되면 끝난다(docs/roadmap.md "사이클 계획").
+손님은 본인 예약만, 원장님은 본인 샵·예약만, 운영자는 전체 데이터에 접근한다(X-102). 서버 코드가 이 규칙을 모두 지키는지 이 문서 한 곳에 적고, 빠진 곳은 테스트와 함께 고친다. 2단계는 이 표의 모든 줄이 ✅가 되면 끝난다(docs/roadmap.md "사이클 계획"). 12/2부터는 단계마다 'N-1 통합 검증'에서 그 단계에 늘어난 함수를 이 표에 더하고, 10단계 '보안 점검'에서 표 전체를 다시 본다.
 
 ## 적는 법
 
@@ -61,6 +61,8 @@
 | `hasReported`(`src/server/reports/read.ts`, 상세의 "신고함" C-311) | 세션 고객(`getCurrentAccount`). 고객이 아니면 묻지 않고 false | 세션 고객의 신고만 본다(입력은 대상뿐) | `src/server/reports/read.test.ts` 세션 고객과 대상으로 묻는다<br>`src/server/reports/read.test.ts` 로그인하지 않았거나 원장님 모드이거나 고객 계정이 없으면 | ✅ |
 | `handleReports`(`src/server/reports/admin.ts`, 운영자 신고 처리 A-111) | `requireAdmin` | 운영자는 전체. 사유 필수, 처리 기록을 남긴다. 그 대상의 확인 중 신고만 바꾼다 | `src/server/reports/admin.test.ts` 운영자가 아니면 그 실패를 그대로 돌려주고 아무것도 바꾸지 않는다<br>`src/app/admin/reports/queries.db.test.ts` 처리하면 그 대상의 확인 중 신고만 모두 바뀌고 | ✅ |
 | 운영자 신고 화면 조회(`src/app/admin/reports/queries.ts`, A-111)와 첫 화면 신고 카드 | 운영자: 페이지마다 `ensureAdminPage` | 운영자는 전체(X-102). 신고한 고객은 이름·연락처를 읽지 않고 수로만 센다. 메모에 개인정보가 있을 수 있어 목록을 볼 때 열람 기록을 남긴다 | `src/server/auth/pages.test.ts` 관리자가 아니면 404를 보여준다, 운영자 모드로 들어온 관리자면 | ✅ |
+| `submitRating`(`src/server/ratings/actions.ts`, 고객 별점 남기기 C-508, #691) | `requireCustomer` | 세션 고객의 예약만(남의 예약은 `RESERVATION_NOT_FOUND`). 끝난 뒤 7일 안, 예약 하나에 한 번, 취소·무효·노쇼는 받지 않는다 | `src/server/ratings/actions.test.ts` 고객 로그인이 아니면 그 실패를 그대로 돌려주고 DB를 부르지 않는다<br>`src/server/ratings/store.db.test.ts` 그 고객의 예약만 읽고 | ✅ |
+| `getRatingState`(`src/server/ratings/read.ts`, 내 예약 상세의 별점 칸) | 세션 고객(`getCurrentAccount`). 고객이 아니면 묻지 않고 none | 세션 고객의 예약만(입력은 예약 번호뿐) | `src/server/ratings/read.test.ts` 로그인하지 않았거나 원장님 모드이거나 고객 계정이 없거나 번호 모양이 틀리면<br>`src/server/ratings/read.test.ts` 남의 예약이면 none | ✅ |
 | `savePushSubscription`·`removePushSubscription`·`getPushSubscriptionStatus`(`src/server/notifications/subscriptions.ts`, 이 기기 푸시 알림) | 로그인(`getCurrentAccount`)과 지금 모드의 계정 | 세션 사용자·지금 모드 계정의 구독만(운영자 모드는 막음) | `src/server/notifications/subscriptions.test.ts` 로그인하지 않았거나 지금 모드의 계정이 없으면 저장하지 않는다<br>`src/server/notifications/subscriptions.test.ts` customer·owner 모드면 그 계정의 구독만 지운다<br>`src/server/notifications/subscriptions.test.ts` 로그인하지 않았으면 UNAUTHENTICATED, 모양이 틀린 주소는 DB를 보지 않고 꺼짐 | ✅ |
 | `removeDevicePushSubscriptions`·`restoreDevicePushSubscriptions`(같은 파일, 로그아웃 때 지우고 같은 사람이 다시 로그인하면 되살리기 NOTI-09) | 로그인(`getCurrentAccount`) | 세션 사용자의 구독만. 되살리기는 입력 사용자 id가 지금 로그인한 사람과 다르면 아무것도 하지 않고, 저장도 세션 사용자로만 한다 | `src/server/notifications/subscriptions.test.ts` 다른 사람이 로그인했으면 되살리지 않는다(공용 기기)<br>`src/server/notifications/subscriptions.test.ts` 로그인하지 않았으면 UNAUTHENTICATED, 모양이 틀린 입력은 INVALID_INPUT이고 저장하지 않는다 | ✅ |
 | `getShopReviewStatus`·`resubmitShopForReview`(`src/server/shops/review.ts`, 원장님 입점 심사 상태·다시 신청) | `requireShopOwner(입력 샵 id)` | 세션 원장님의 샵만 | `src/server/shops/review.test.ts` 본인 샵이 아니면 권한 실패를 그대로 돌려주고 DB를 보지 않는다 | ✅ |
