@@ -39,8 +39,6 @@ export function createDb(url: string) {
   client.begin = transactionClient.begin;
   const db = drizzle(client, { schema, casing: 'snake_case' });
   // postgres.js는 접속마다 이 두 목록을 그대로 들고 쓰므로, 새 객체로 바꾸지 않고 안에 덮어쓴다
-  Object.assign(transactionClient.options.serializers, client.options.serializers);
-  Object.assign(transactionClient.options.parsers, client.options.parsers);
   return Object.assign(db, {
     /** 트랜잭션용 접속(설정 확인과 테스트에서 닫을 때 쓴다) */
     $transactionClient: transactionClient,
