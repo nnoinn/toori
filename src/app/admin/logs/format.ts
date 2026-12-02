@@ -49,6 +49,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'refund.review_check': '환불 금액 확인함',
   'report.action': '신고 조치함',
   'report.dismiss': '신고 문제 없음',
+  'notice.create': '공지 쓰기',
+  'notice.end': '공지 띠 내리기',
 };
 
 /** 열람 기록의 한 일(admin_access_logs.action) */
@@ -71,6 +73,7 @@ export const TARGET_TYPE_LABELS: Record<string, string> = {
   notification: '알림',
   order: '주문',
   refund: '환불',
+  notice: '공지',
   list: '목록',
 };
 
@@ -144,6 +147,8 @@ export function targetHref(targetType: string, targetId: string | null): string 
       return slotDetailHref(targetId);
     case 'slot_window':
       return windowDetailHref(targetId);
+    case 'notice':
+      return '/admin/notices';
     default:
       return null;
   }

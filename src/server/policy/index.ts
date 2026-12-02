@@ -13,6 +13,7 @@ export * from './fees';
 export * from './filters';
 export * from './holidays';
 export * from './notifications';
+export * from './notices';
 export * from './nts';
 export * from './owner-fault';
 export * from './pricing';
