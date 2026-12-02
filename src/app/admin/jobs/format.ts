@@ -171,6 +171,11 @@ const REMINDER_LABELS: CountLabels<RemindersSummary['reminders']> = {
   failed: failure('보내기 실패', '건'),
 };
 
+const RATING_PROMPT_LABELS: CountLabels<RemindersSummary['ratingPrompts']> = {
+  due: count('보낼 차례', '건'),
+  failed: failure('보내기 실패', '건'),
+};
+
 const AGREED_CANCEL_LABELS: CountLabels<RemindersSummary['agreedCancels']> = {
   expired: count('만료', '건'),
   closed: count('예약이 바뀌어 끝냄', '건'),
@@ -231,6 +236,7 @@ const REMINDERS_GROUPS: Groups<RemindersSummary> = {
     title: '합의 후 취소 요청',
     read: (value) => countParts(value, AGREED_CANCEL_LABELS),
   },
+  ratingPrompts: { title: '별점 묻기', read: (value) => countParts(value, RATING_PROMPT_LABELS) },
 };
 
 const SLOT_DIGEST_GROUPS: Groups<SlotDigestRunSummary> = {

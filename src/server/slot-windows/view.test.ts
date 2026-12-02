@@ -35,6 +35,8 @@ const CUT: WindowMenuRow = {
   listPrice: 20_000,
   discountRate: 30,
   salePrice: 14_000,
+  designerName: null,
+  extraOptions: [],
 };
 const PERM: WindowMenuRow = {
   menuId: '22222222-2222-4222-8222-222222222222',
@@ -45,6 +47,8 @@ const PERM: WindowMenuRow = {
   listPrice: 80_000,
   discountRate: 20,
   salePrice: 64_000,
+  designerName: null,
+  extraOptions: [],
 };
 // 20,000원 50% → 10,000원(커트보다 할인율이 크고 판매가가 낮다). 4시간이라 14:30 뒤에 시작하면 18:00 안에 끝나지 않는다
 const COLOR: WindowMenuRow = {
@@ -56,6 +60,8 @@ const COLOR: WindowMenuRow = {
   listPrice: 20_000,
   discountRate: 50,
   salePrice: 10_000,
+  designerName: null,
+  extraOptions: [],
 };
 
 describe('windowMenuViews', () => {

@@ -120,7 +120,7 @@ describeDb('시간대 매물 원장님 저장·지난 설정·마감 (실제 DB)
     });
   });
 
-  it('같은 샵의 게시예정·게시중·예약됨 매물이나 시간대와 겹치면 slot_windows_no_overlap으로 막는다(마감한 시간대는 괜찮다)', async () => {
+  it('같은 디자이너가 든 게시예정·게시중 시간대와 겹치면 slot_windows_no_overlap으로 막는다(한 시술 매물과는 겹쳐도 되고, 마감한 시간대는 괜찮다, S-110 0028)', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const other = await createTestShop(tx, { status: 'approved' });
@@ -133,11 +133,12 @@ describeDb('시간대 매물 원장님 저장·지난 설정·마감 (실제 DB)
         menus: [cutMenu(target)],
       });
 
+      // 예약된 한 시술 매물과는 겹쳐도 저장된다(예약할 때 연동한다)
       expect(
         await violatedConstraint(tx, (t) =>
           insertSlotWindows(t, input([window('09:00', '12:00')])),
         ),
-      ).toBe('slot_windows_no_overlap');
+      ).toBeUndefined();
 
       await insertSlotWindows(tx, input([window('13:00', '18:00')]));
       expect(
