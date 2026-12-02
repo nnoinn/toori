@@ -165,7 +165,6 @@ export async function confirmPaidOrder(
     .from(slots)
     .where(eq(slots.id, order.slotId));
   if (!owning) throw new Error(`매물이 없어요: ${order.slotId}`);
-  await lockShopRow(tx, owning.shopId);
   const [slot] = await tx
     .select({
       shopId: slots.shopId,
@@ -180,6 +179,7 @@ export async function confirmPaidOrder(
     .where(eq(slots.id, order.slotId))
     .for('update');
   if (!slot) throw new Error(`매물이 없어요: ${order.slotId}`);
+  await lockShopRow(tx, slot.shopId); // 일부러 틀리게(돌연변이): 매물 줄을 먼저 잠근다
   // 같은 시간 매물(S-110, #615 7번): 같은 묶음에 이미 예약된 매물이 있으면 이 결제는 확정하지 않는다(팔린 것과 같게 자동 취소).
   // 홀딩이 끝난 직후 늦게 온 결제 확인과 다른 손님의 새 홀딩이 겹치면 같은 묶음에 결제가 둘 들어올 수 있어서다
   const sameTimeReserved =
