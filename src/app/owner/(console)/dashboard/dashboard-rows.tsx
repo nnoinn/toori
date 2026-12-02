@@ -205,7 +205,7 @@ export function WindowRow({
 }) {
   const status = WINDOW_VIEW_STATUS[window.state];
   const maxRate = Math.max(0, ...window.menus.map((menu) => menu.discountRate));
-  const keptNotice = keptSlotsNotice(window.keptSlots.slice(0, 0)); // [일부러 틀린 코드] 결제 중 칸 안내 빼기
+  const keptNotice = keptSlotsNotice(window.keptSlots);
   // 시간대 줄은 열 상세가 없어서 고르기만 된다(같은 목록의 매물 줄과 똑같이 골라진다)
   return (
     <SelectableRow as="li" id={window.id} className="flex items-center gap-4 px-4 py-3">
