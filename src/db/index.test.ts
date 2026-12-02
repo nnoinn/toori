@@ -33,3 +33,23 @@ it('트랜잭션은 트랜잭션용 접속으로 연다(max_pipeline 0인 접속
   // drizzle의 db.transaction은 client.begin을 부른다
   expect(db.$client.begin).toBe(db.$transactionClient.begin);
 });
+
+it('트랜잭션용 접속도 drizzle이 바꾼 값 변환(json·jsonb·날짜·시각)을 조회용 접속과 똑같이 쓴다(#699)', () => {
+  vi.stubEnv(
+    'DATABASE_URL',
+    process.env.DATABASE_URL || 'postgres://test:test@localhost:5432/test',
+  );
+  const db = getDb();
+  const query = db.$client.options;
+  const transaction = db.$transactionClient.options;
+  // json(114)·jsonb(3802)를 그대로 보내지 않으면 트랜잭션 안에서 한 번 더 글자로 감싸졌다
+  for (const type of [114, 3802]) {
+    expect(transaction.serializers[type]).toBe(query.serializers[type]);
+  }
+  for (const type of Object.keys(query.serializers).map(Number)) {
+    expect(transaction.serializers[type], `serializer ${type}`).toBe(query.serializers[type]);
+  }
+  for (const type of Object.keys(query.parsers).map(Number)) {
+    expect(transaction.parsers[type], `parser ${type}`).toBe(query.parsers[type]);
+  }
+});
