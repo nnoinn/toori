@@ -180,6 +180,28 @@ describe('처리 개수', () => {
     ).toEqual(lines(['12월 3일 지급일', ok('묶을 거래 없음')]));
   });
 
+  it('주간 매물 권유: 한 줄, 권할 날짜 없음은 빨간색이 아니고 보내기 실패만 빨간색', () => {
+    expect(
+      summaryView('weekly-suggest', { shops: 12, sent: 9, nothingToSuggest: 2, failed: 1 }),
+    ).toEqual(
+      lines([
+        null,
+        ok('받을 수 있는 샵 12곳'),
+        ok('보냄 9곳'),
+        ok('권할 날짜 없음 2곳'),
+        bad('보내기 실패 1곳'),
+      ]),
+    );
+    expect(
+      summaryView('weekly-suggest', { shops: 0, sent: 0, nothingToSuggest: 0, failed: 0 }),
+    ).toEqual({ kind: 'idle' });
+    expect(summaryView('weekly-suggest', { shops: 'x' })).toEqual({
+      kind: 'raw',
+      text: '{"shops":"x"}',
+    });
+    expect(summaryView('weekly-suggest', 3)).toEqual({ kind: 'raw', text: '3' });
+  });
+
   it('새 매물 알림: 붙은 일마다 한 줄, 밤 시간, 등록증 목록 실패, 탈퇴 지우기 실패', () => {
     // 개발 DB에 남은 실제 기록 모양
     expect(

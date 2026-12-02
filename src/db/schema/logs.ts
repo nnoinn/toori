@@ -28,12 +28,16 @@ export const locationUseLogs = pgTable(
   ],
 ).enableRLS();
 
-/** 예약 작업(src/db/cron/*.sql, 주소 src/app/api/cron/*): 결제 정리 / 리마인드 / 정산 묶기 / 새 매물 알림 */
+/**
+ * 예약 작업(src/db/cron/*.sql, 주소 src/app/api/cron/*): 결제 정리 / 리마인드 / 정산 묶기 / 새 매물 알림 /
+ * 주간 매물 권유(S-411, 매주 월요일 오전 10시, #626)
+ */
 export const CRON_JOBS = [
   'payments-sweep',
   'reminders',
   'settlement-batch',
   'slot-digest',
+  'weekly-suggest',
 ] as const;
 export type CronJob = (typeof CRON_JOBS)[number];
 
