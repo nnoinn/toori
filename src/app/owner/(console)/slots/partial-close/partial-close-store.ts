@@ -31,10 +31,10 @@ export async function previewPartialCloseInDb(
   now: Date,
 ): Promise<Result<PartialClosePlan>> {
   const parsed = partialCloseSchema.safeParse(input);
-  if (!parsed.success) return fail('NOTHING_TO_CLOSE', PARTIAL_CLOSE_MESSAGES.INVALID_INPUT);
+  if (!parsed.success) return fail('INVALID_INPUT', PARTIAL_CLOSE_MESSAGES.INVALID_INPUT);
   const { ranges, designers } = parsedRanges(parsed.data);
   const from = ranges[0].start;
-  const to = ranges[0].end;
+  const to = ranges.at(-1)!.end;
 
   const overlapsChosen = (table: typeof slots | typeof slotWindows) =>
     and(lt(table.startAt, to), gt(table.endAt, from));
@@ -59,6 +59,7 @@ export async function previewPartialCloseInDb(
       .from(slots)
       .where(
         and(
+          eq(slots.shopId, shopId),
           isNull(slots.windowId),
           inArray(slots.status, ['scheduled', 'published', 'reserved']),
           gt(slots.startAt, now),
@@ -135,7 +136,7 @@ export async function previewPartialCloseInDb(
           end: slot.end,
           menuName: slot.menuName,
           designerName: slot.designerName,
-          state: 'reserved',
+          state: slot.status === 'reserved' ? 'reserved' : 'holding',
         })),
     })),
   });
