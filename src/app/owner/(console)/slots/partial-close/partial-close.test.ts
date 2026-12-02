@@ -1,0 +1,254 @@
+// 부분 마감 규칙 테스트. 기댓값은 docs/stage3-spec.md S-210(마감되는 것·시간대 매물·남기는 것·디자이너 체크박스)과
+// #707 결정(시간대가 통째로 덮이면 시간대 마감, 되돌리기 없음)에서 가져온다(테스트 규칙 ①)
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  clipToWindow,
+  coversWindow,
+  designerAffected,
+  hasPartialCloseWork,
+  parsedRanges,
+  partialCloseSchema,
+  planPartialClose,
+  type SingleListing,
+  type WindowListing,
+} from './partial-close';
+
+const at = (time: string) => new Date(`2026-12-10T${time}:00+09:00`);
+const range = (from: string, to: string) => ({ start: at(from), end: at(to) });
+
+function single(
+  id: string,
+  from: string,
+  to: string,
+  extra: Partial<SingleListing> = {},
+): SingleListing {
+  return {
+    id,
+    ...range(from, to),
+    menuName: '여성 커트',
+    designerName: null,
+    state: 'sellable',
+    ...extra,
+  };
+}
+
+/** 12~16시 시간대(명세 예시) */
+function window12to16(extra: Partial<WindowListing> = {}): WindowListing {
+  return {
+    id: 'w1',
+    ...range('12:00', '16:00'),
+    menus: [{ menuName: '여성 커트', designerName: null }],
+    inner: [],
+    ...extra,
+  };
+}
+
+describe('한 시술 매물', () => {
+  it('고른 시간과 겹치는 판매 전 매물은 통째로 마감한다', () => {
+    const plan = planPartialClose({
+      ranges: [range('13:00', '14:00')],
+      designers: [],
+      singles: [single('a', '13:30', '14:30'), single('b', '14:00', '15:00')],
+      windows: [],
+    });
+    expect(plan.closeSlots.map((slot) => slot.id)).toEqual(['a']);
+  });
+
+  it('예약된 매물은 마감하지 않고 남긴다', () => {
+    const plan = planPartialClose({
+      ranges: [range('13:00', '14:00')],
+      designers: [],
+      singles: [single('a', '13:00', '14:00', { state: 'reserved' })],
+      windows: [],
+    });
+    expect(plan.closeSlots).toEqual([]);
+    expect(plan.keptReserved.map((slot) => slot.id)).toEqual(['a']);
+    expect(hasPartialCloseWork(plan)).toBe(false);
+  });
+
+  it('손님이 결제 중인 매물은 마감하지 않고 남긴다', () => {
+    const plan = planPartialClose({
+      ranges: [range('13:00', '14:00')],
+      designers: [],
+      singles: [single('a', '13:00', '14:00', { state: 'holding' })],
+      windows: [],
+    });
+    expect(plan.closeSlots).toEqual([]);
+    expect(plan.keptHolding).toMatchObject([{ id: 'a', windowId: null }]);
+  });
+});
+
+describe('디자이너 체크박스', () => {
+  const singles = [
+    single('kim', '13:00', '14:00', { designerName: '김' }),
+    single('lee', '13:00', '14:00', { designerName: '이' }),
+    single('none', '13:00', '14:00', { designerName: null }),
+  ];
+
+  it('아무도 고르지 않으면 모든 디자이너의 매물을 마감한다', () => {
+    const plan = planPartialClose({
+      ranges: [range('13:00', '14:00')],
+      designers: [],
+      singles,
+      windows: [],
+    });
+    expect(plan.closeSlots.map((slot) => slot.id).sort()).toEqual(['kim', 'lee', 'none']);
+  });
+
+  it('고른 디자이너의 매물과 이름이 빈 매물만 마감하고, 다른 디자이너 매물은 그대로 둔다', () => {
+    const plan = planPartialClose({
+      ranges: [range('13:00', '14:00')],
+      designers: ['김'],
+      singles,
+      windows: [],
+    });
+    expect(plan.closeSlots.map((slot) => slot.id).sort()).toEqual(['kim', 'none']);
+  });
+
+  it('이름이 빈 매물은 어느 디자이너를 골라도 막힌다', () => {
+    expect(designerAffected(['김'], null)).toBe(true);
+    expect(designerAffected(['김'], '이')).toBe(false);
+    expect(designerAffected([], '이')).toBe(true);
+  });
+});
+
+describe('시간대 매물', () => {
+  it('12~16시 시간대에서 13~14시만 고르면 그 시간만 막고 나머지는 그대로 판다', () => {
+    const plan = planPartialClose({
+      ranges: [range('13:00', '14:00')],
+      designers: [],
+      singles: [],
+      windows: [window12to16()],
+    });
+    expect(plan.closeWindows).toEqual([]);
+    expect(plan.blockWindows).toMatchObject([
+      { windowId: 'w1', ranges: [range('13:00', '14:00')], designers: [null] },
+    ]);
+  });
+
+  it('고른 시간이 시간대 밖으로 넘치면 시간대 안만 막는다', () => {
+    expect(clipToWindow([range('11:00', '13:00')], range('12:00', '16:00'))).toEqual([
+      range('12:00', '13:00'),
+    ]);
+    expect(clipToWindow([range('09:00', '11:00')], range('12:00', '16:00'))).toEqual([]);
+  });
+
+  it('시간대 전체 시간을 덮고 모든 서비스가 막히면 시간대를 마감한다', () => {
+    const plan = planPartialClose({
+      ranges: [range('11:00', '14:00'), range('14:00', '17:00')],
+      designers: [],
+      singles: [],
+      windows: [window12to16()],
+    });
+    expect(plan.closeWindows.map((window) => window.id)).toEqual(['w1']);
+    expect(plan.blockWindows).toEqual([]);
+    expect(coversWindow([range('12:00', '16:00')], range('12:00', '16:00'))).toBe(true);
+  });
+
+  it('시간대 전체를 덮어도 고르지 않은 디자이너의 서비스가 있으면 고른 디자이너의 시간만 막는다', () => {
+    const plan = planPartialClose({
+      ranges: [range('12:00', '16:00')],
+      designers: ['김'],
+      singles: [],
+      windows: [
+        window12to16({
+          menus: [
+            { menuName: '여성 커트', designerName: '김' },
+            { menuName: '펌', designerName: '이' },
+          ],
+        }),
+      ],
+    });
+    expect(plan.closeWindows).toEqual([]);
+    expect(plan.blockWindows).toMatchObject([
+      {
+        windowId: 'w1',
+        designers: ['김'],
+        menus: [{ menuName: '여성 커트', designerName: '김' }],
+      },
+    ]);
+  });
+
+  it('고른 디자이너의 서비스도 이름이 빈 서비스도 없는 시간대는 건드리지 않는다', () => {
+    const plan = planPartialClose({
+      ranges: [range('13:00', '14:00')],
+      designers: ['이'],
+      singles: [],
+      windows: [window12to16({ menus: [{ menuName: '여성 커트', designerName: '김' }] })],
+    });
+    expect(plan.blockWindows).toEqual([]);
+    expect(hasPartialCloseWork(plan)).toBe(false);
+  });
+
+  it('막을 시간에 손님이 결제 중이거나 예약한 칸이 있으면 그 칸은 남긴다', () => {
+    const plan = planPartialClose({
+      ranges: [range('13:00', '14:00')],
+      designers: [],
+      singles: [],
+      windows: [
+        window12to16({
+          inner: [
+            {
+              id: 'held',
+              ...range('13:00', '14:00'),
+              menuName: '여성 커트',
+              designerName: null,
+              state: 'holding',
+            },
+            {
+              id: 'booked',
+              ...range('13:30', '14:30'),
+              menuName: '여성 커트',
+              designerName: null,
+              state: 'reserved',
+            },
+            {
+              id: 'later',
+              ...range('15:00', '16:00'),
+              menuName: '여성 커트',
+              designerName: null,
+              state: 'reserved',
+            },
+          ],
+        }),
+      ],
+    });
+    expect(plan.keptHolding).toMatchObject([{ id: 'held', windowId: 'w1' }]);
+    expect(plan.keptReserved.map((slot) => slot.id)).toEqual(['booked']);
+  });
+});
+
+describe('입력', () => {
+  const iso = (time: string) => at(time).toISOString();
+
+  it('30분 단위가 아니거나 끝이 시작보다 빠르면 받지 않는다', () => {
+    const ok = { ranges: [{ startAt: iso('13:00'), endAt: iso('14:00') }], designers: [] };
+    expect(partialCloseSchema.safeParse(ok).success).toBe(true);
+    expect(
+      partialCloseSchema.safeParse({
+        ranges: [{ startAt: iso('13:10'), endAt: iso('14:00') }],
+        designers: [],
+      }).success,
+    ).toBe(false);
+    expect(
+      partialCloseSchema.safeParse({
+        ranges: [{ startAt: iso('14:00'), endAt: iso('13:00') }],
+        designers: [],
+      }).success,
+    ).toBe(false);
+    expect(partialCloseSchema.safeParse({ ranges: [], designers: [] }).success).toBe(false);
+  });
+
+  it('이어진 시간은 하나로 합치고 같은 디자이너는 한 번만 남긴다', () => {
+    const parsed = partialCloseSchema.parse({
+      ranges: [
+        { startAt: iso('14:00'), endAt: iso('15:00') },
+        { startAt: iso('13:00'), endAt: iso('14:00') },
+      ],
+      designers: ['김', '김 '],
+    });
+    expect(parsedRanges(parsed)).toEqual({ ranges: [range('13:00', '15:00')], designers: ['김'] });
+  });
+});

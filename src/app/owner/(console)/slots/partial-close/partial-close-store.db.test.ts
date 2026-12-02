@@ -1,0 +1,209 @@
+// 부분 마감 미리보기가 내 샵의 판매 전 매물·시간대를 읽어 마감·막기·남기기를 약속대로 나누는지 실제 DB로 본다(S-210).
+// 기댓값은 docs/stage3-spec.md S-210(마감되는 것·시간대 매물·남기는 것)에서 가져온다.
+// TEST_DATABASE_URL이 있을 때만 돈다(PR 자동 검사). docs/tech-guide.md 3-4 "DB 테스트"
+
+import { afterAll, expect, it } from 'vitest';
+
+import { slots, slotWindowMenus, slotWindows } from '@/db/schema';
+
+import {
+  createTestCustomer,
+  createTestShop,
+  type TestShop,
+  testSlot,
+} from '../../../../../../tests/db/fixtures';
+import {
+  closeTestDb,
+  describeDb,
+  type TestTx,
+  withRollback,
+} from '../../../../../../tests/db/test-db';
+import { previewPartialCloseInDb } from './partial-close-store';
+
+afterAll(closeTestDb);
+
+// 매물 날짜(2026-11-01, testSlot) 전날 낮
+const now = new Date('2026-10-31T12:00:00+09:00');
+const at = (hm: string) => new Date(`2026-11-01T${hm}:00+09:00`);
+const chosen = (from: string, to: string, designers: string[] = []) => ({
+  ranges: [{ startAt: at(from).toISOString(), endAt: at(to).toISOString() }],
+  designers,
+});
+
+/** 시간대 하나와 담은 서비스(이름·디자이너) */
+async function addWindow(
+  tx: TestTx,
+  shop: TestShop,
+  input: { from: string; to: string; menus: { name: string; designerName: string | null }[] },
+) {
+  const [row] = await tx
+    .insert(slotWindows)
+    .values({
+      shopId: shop.shopId,
+      startAt: at(input.from),
+      endAt: at(input.to),
+      publishAt: new Date('2026-10-30T10:00:00+09:00'),
+      status: 'published',
+      createdBy: shop.createdBy,
+    })
+    .returning({ id: slotWindows.id });
+  for (const menu of input.menus) {
+    await tx.insert(slotWindowMenus).values({
+      windowId: row.id,
+      menuId: shop.menuId,
+      serviceType: 'cut',
+      menuName: menu.name,
+      designerName: menu.designerName,
+      listPrice: 20000,
+      durationMinutes: 60,
+      discountRate: 10,
+      salePrice: 18000,
+    });
+  }
+  return row.id;
+}
+
+describeDb('부분 마감 미리보기 (실제 DB)', () => {
+  it('고른 시간과 겹치는 판매 전 한 시술 매물은 마감하고, 예약됨·결제 중은 남기고, 다른 샵·마감·겹치지 않는 매물은 넣지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const other = await createTestShop(tx);
+      const customer = await createTestCustomer(tx);
+      const [open, reserved, held, closed, apart, othersSlot] = await tx
+        .insert(slots)
+        .values([
+          testSlot(shop, '13:00', '14:00'),
+          testSlot(shop, '13:30', '14:30', { status: 'reserved' }),
+          testSlot(shop, '12:30', '13:30', {
+            holdCustomerId: customer.customerId,
+            holdExpiresAt: new Date(now.getTime() + 5 * 60 * 1000),
+          }),
+          testSlot(shop, '13:00', '14:00', {
+            status: 'closed',
+            closeReason: 'other',
+            closedAt: now,
+          }),
+          testSlot(shop, '15:00', '16:00'),
+          testSlot(other, '13:00', '14:00'),
+        ])
+        .returning({ id: slots.id });
+
+      const result = await previewPartialCloseInDb(tx, shop.shopId, chosen('13:00', '14:00'), now);
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      const ids = (items: { id: string }[]) => items.map((item) => item.id);
+      expect(ids(result.data.closeSlots)).toEqual([open.id]);
+      expect(ids(result.data.keptReserved)).toEqual([reserved.id]);
+      expect(ids(result.data.keptHolding)).toEqual([held.id]);
+      const all = [
+        ...result.data.closeSlots,
+        ...result.data.keptReserved,
+        ...result.data.keptHolding,
+      ];
+      expect(ids(all)).not.toContain(closed.id);
+      expect(ids(all)).not.toContain(apart.id);
+      expect(ids(all)).not.toContain(othersSlot.id);
+    });
+  });
+
+  it('시간대는 고른 시간만 막고, 전체 시간을 덮고 모든 서비스가 막히면 시간대 마감으로 나눈다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const partly = await addWindow(tx, shop, {
+        from: '12:00',
+        to: '16:00',
+        menus: [{ name: '커트', designerName: null }],
+      });
+      const whole = await addWindow(tx, shop, {
+        from: '17:00',
+        to: '18:00',
+        menus: [{ name: '커트', designerName: null }],
+      });
+
+      const result = await previewPartialCloseInDb(
+        tx,
+        shop.shopId,
+        {
+          ranges: [
+            { startAt: at('13:00').toISOString(), endAt: at('14:00').toISOString() },
+            { startAt: at('17:00').toISOString(), endAt: at('18:00').toISOString() },
+          ],
+          designers: [],
+        },
+        now,
+      );
+      expect(result).toMatchObject({
+        ok: true,
+        data: {
+          blockWindows: [
+            {
+              windowId: partly,
+              ranges: [{ start: at('13:00'), end: at('14:00') }],
+              designers: [null],
+            },
+          ],
+          closeWindows: [{ id: whole }],
+        },
+      });
+    });
+  });
+
+  it('디자이너를 고르면 그 디자이너와 이름이 빈 서비스만 막고, 막을 시간 안의 결제 중 칸은 남긴다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const customer = await createTestCustomer(tx);
+      const windowId = await addWindow(tx, shop, {
+        from: '12:00',
+        to: '16:00',
+        menus: [
+          { name: '커트', designerName: '김' },
+          { name: '펌', designerName: '이' },
+        ],
+      });
+      const [held] = await tx
+        .insert(slots)
+        .values(
+          testSlot(shop, '13:00', '14:00', {
+            windowId,
+            designerName: '김',
+            holdCustomerId: customer.customerId,
+            holdExpiresAt: new Date(now.getTime() + 5 * 60 * 1000),
+          }),
+        )
+        .returning({ id: slots.id });
+
+      const result = await previewPartialCloseInDb(
+        tx,
+        shop.shopId,
+        chosen('12:00', '16:00', ['김']),
+        now,
+      );
+      expect(result).toMatchObject({
+        ok: true,
+        data: {
+          closeWindows: [],
+          blockWindows: [
+            { windowId, designers: ['김'], menus: [{ menuName: '커트', designerName: '김' }] },
+          ],
+          keptHolding: [{ id: held.id, windowId }],
+        },
+      });
+    });
+  });
+
+  it('30분 단위가 아닌 시간은 받지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const result = await previewPartialCloseInDb(
+        tx,
+        shop.shopId,
+        {
+          ranges: [{ startAt: at('13:10').toISOString(), endAt: at('14:00').toISOString() }],
+          designers: [],
+        },
+        now,
+      );
+      expect(result).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+    });
+  });
+});

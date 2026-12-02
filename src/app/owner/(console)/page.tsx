@@ -17,6 +17,7 @@ import {
   selectNeedsVisitRecord,
 } from './dashboard/dashboard-store';
 import { OwnerDashboard } from './dashboard/owner-dashboard';
+import { isPartialCloseEnabled } from './slots/partial-close/partial-close-switch';
 import { OwnerPage } from './owner-page';
 import { ReviewStatusCard } from './review-status-card';
 import { checklistFor, isChecklistDone } from './tutorial/checklist';
@@ -83,6 +84,7 @@ async function OwnerHomeContent({ searchParams }: { searchParams: SearchParams }
         windows={windows}
         needsVisit={needsVisit}
         sort={sort}
+        partialCloseEnabled={isPartialCloseEnabled()}
       />
     </>
   );
