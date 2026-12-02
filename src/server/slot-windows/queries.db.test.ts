@@ -103,6 +103,7 @@ describeDb('시간대 매물 고객 목록·상세 (실제 DB)', () => {
         endAt: iso('18:00'),
         menuCount: 2,
         firstMenuName: '커트',
+        designerNames: [],
         maxDiscountRate: 30,
         minSalePrice: 14_000,
         newCustomerOnly: false,

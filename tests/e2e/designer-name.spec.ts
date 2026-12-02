@@ -76,3 +76,90 @@ test('디자이너 이름이 있는 매물은 상세와 검색 결과 카드에 
     await setDesignerName(slotId!, null);
   }
 });
+
+/**
+ * 단원구 시드 샵의 지금 시작할 수 있는 시간대 하나와 그 서비스(보이는 순서 = 샵 메뉴 순서). 시드 시간대는 서비스가 2개다.
+ * 서비스가 시간대 안에 들어가게 3시간 넘게 남은 것만 고른다
+ */
+async function openDanwonSeedWindow(): Promise<
+  { id: string; menus: { menuId: string; name: string }[] } | undefined
+> {
+  return withDb(async (sql) => {
+    const [window] = await sql<{ id: string }[]>`
+      select w.id from slot_windows w join shops s on s.id = w.shop_id
+      where s.status = 'approved' and s.sigungu_code = '41273' and w.status = 'published'
+        and w.publish_at <= now() and w.end_at > now() + interval '3 hours' and not w.new_customer_only
+      order by w.start_at limit 1`;
+    if (!window) return undefined;
+    const menus = await sql<{ menuId: string; name: string }[]>`
+      select swm.menu_id as "menuId", swm.menu_name as name
+      from slot_window_menus swm join menus m on m.id = swm.menu_id
+      where swm.window_id = ${window.id}
+      order by m.sort_order, swm.menu_name`;
+    return { id: window.id, menus };
+  });
+}
+
+/** 시간대 서비스 한 줄의 디자이너 이름과 추가 요금 옵션을 바꾼다 */
+async function setWindowMenu(
+  windowId: string,
+  menuId: string,
+  values: { designerName: string | null; options: { id: string; name: string; amount: number }[] },
+) {
+  await withDb(async (sql) => {
+    await sql`
+      update slot_window_menus
+      set designer_name = ${values.designerName}, extra_options = ${sql.json(values.options)}
+      where window_id = ${windowId} and menu_id = ${menuId}`;
+  });
+}
+
+test('시간대 상세는 서비스를 디자이너별로 묶고 고른 서비스에만 추가 요금 옵션을 보이며, 디자이너 이름으로 찾은 시간대 카드에 "디자이너 ○○"가 보인다', async ({
+  page,
+}) => {
+  const window = await openDanwonSeedWindow();
+  expect(window?.menus.length, '서비스가 2개 넘는 단원구 시드 시간대').toBeGreaterThanOrEqual(2);
+  const [first, second] = window!.menus;
+  // 첫 서비스는 디자이너 서아, 둘째는 도윤. 둘 다 추가 요금 옵션이 하나씩 있다
+  await setWindowMenu(window!.id, first.menuId, {
+    designerName: '서아',
+    options: [{ id: '5e110002-0000-4000-8000-000000000001', name: '어깨 아래 기장', amount: 5000 }],
+  });
+  await setWindowMenu(window!.id, second.menuId, {
+    designerName: '도윤',
+    options: [{ id: '5e110002-0000-4000-8000-000000000002', name: '손상모 케어', amount: 10000 }],
+  });
+  try {
+    await page.goto(`/windows/${window!.id}`);
+    const seoa = page.getByRole('group', { name: '디자이너 서아' });
+    const doyun = page.getByRole('group', { name: '디자이너 도윤' });
+    await expect(seoa).toContainText(first.name);
+    await expect(doyun).toContainText(second.name);
+    // 처음에는 보이는 순서의 첫 서비스(서아)가 골라져 있어서 그 칸에만 옵션 상자가 있고, 도윤 서비스는 "추가 요금 있음"만
+    await expect(seoa.getByRole('region', { name: '추가 요금 옵션' })).toContainText(
+      /어깨 아래 기장\s*\+5,000원/,
+    );
+    await expect(doyun.getByRole('region', { name: '추가 요금 옵션' })).toHaveCount(0);
+    await expect(doyun).toContainText('추가 요금 있음');
+
+    // 검색(C-210): 단원구를 고르고 디자이너 이름으로 찾으면 그 시간대 카드가 서아 서비스로만 보인다
+    await page.goto('/');
+    await page.getByRole('link', { name: '로그인 없이 둘러보기' }).click();
+    await page.getByRole('button', { name: '동네 고르기' }).click();
+    await page
+      .getByRole('region', { name: '지금 영업하는 동네' })
+      .getByRole('button', { name: '안산시 단원구' })
+      .click();
+    const box = page.getByRole('searchbox', { name: '샵·메뉴·디자이너 이름으로 매물 찾기' });
+    await box.fill('서아');
+    await box.press('Enter');
+    const list = page.getByRole('region', { name: '매물 목록' });
+    const card = list.locator(`a[href="/windows/${window!.id}"]`);
+    await expect(card).toContainText(first.name);
+    await expect(card).toContainText('디자이너 서아');
+  } finally {
+    for (const menu of [first, second]) {
+      await setWindowMenu(window!.id, menu.menuId, { designerName: null, options: [] });
+    }
+  }
+});

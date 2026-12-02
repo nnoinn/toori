@@ -45,15 +45,23 @@ export function windowMenuViews(input: {
 export type WindowCardSummary = {
   menuCount: number;
   firstMenuName: string;
+  /** 센 서비스의 디자이너 이름(S-110, #706). 손님 카드는 "지수 외 1명"으로 보여 준다 */
+  designerNames: string[];
   maxDiscountRate: number;
   minSalePrice: number;
   earliestStart: Date;
 };
 
+/** 서비스들의 디자이너 이름: 서비스 순서대로, 같은 이름은 한 번, 이름이 빈 서비스는 뺀다. 모두 비면 빈 목록(S-110, #706) */
+export function designerNamesOf(menus: readonly { designerName: string | null }[]): string[] {
+  return [...new Set(menus.flatMap((menu) => (menu.designerName ? [menu.designerName] : [])))];
+}
+
 /**
  * 검색어(C-210, #628)에 맞는 서비스만. 지금 매물 목록과 같은 규칙(matchesSearchKeyword)으로 서비스마다 본다.
- * 샵 이름만으로 검색어가 모두 맞으면 그 시간대의 서비스를 모두 준다. 아니면 단어마다 샵 이름·서비스 이름·서비스 종류 중 한 곳에
- * 들어 있는 서비스만 준다(예: "샘플 펌"은 샵 이름에 '샘플', 서비스에 '펌'). 검색어가 없으면 그대로다. 맞는 서비스가 없으면 빈 목록
+ * 샵 이름만으로 검색어가 모두 맞으면 그 시간대의 서비스를 모두 준다. 아니면 단어마다 샵 이름·서비스 이름·서비스 종류·
+ * 디자이너 이름(S-110, #706) 중 한 곳에 들어 있는 서비스만 준다(예: "샘플 펌"은 샵 이름에 '샘플', 서비스에 '펌'.
+ * "지수"는 디자이너 지수의 서비스만). 검색어가 없으면 그대로다. 맞는 서비스가 없으면 빈 목록
  */
 export function viewsMatchingKeyword(
   views: readonly WindowMenuView[],
@@ -67,6 +75,7 @@ export function viewsMatchingKeyword(
       shopName,
       menuName: view.menu.name,
       serviceType: view.menu.serviceType,
+      designerName: view.menu.designerName,
     }),
   );
 }
@@ -89,6 +98,7 @@ export function windowCardSummary(
   return {
     menuCount: matched.length,
     firstMenuName: matched[0].name,
+    designerNames: designerNamesOf(matched),
     maxDiscountRate: Math.max(...matched.map((menu) => menu.discountRate)),
     minSalePrice: Math.min(...matched.map((menu) => menu.salePrice)),
     earliestStart: new Date(Math.min(...matched.map((menu) => menu.starts[0].start.getTime()))),

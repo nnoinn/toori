@@ -451,6 +451,7 @@ async function toWindowItems(
       category: categoryLabel(card.category),
       firstMenuName: card.firstMenuName,
       menuCount: card.menuCount,
+      designerNames: card.designerNames,
       startAt: card.startAt,
       endAt: card.endAt,
       maxDiscountRate: card.maxDiscountRate,

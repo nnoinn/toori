@@ -26,6 +26,7 @@ import { newCustomerOnlyVisible } from '@/server/customers';
 import { categoryLabel } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
 import { getSlotWindow } from '@/server/slot-windows';
+import { designerNamesOf } from '@/server/slot-windows/view';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'delete'>;
 
@@ -299,6 +300,7 @@ async function readWindowEntries(
     .select({
       windowId: slotWindowMenus.windowId,
       name: slotWindowMenus.menuName,
+      designerName: slotWindowMenus.designerName,
       discountRate: slotWindowMenus.discountRate,
       salePrice: slotWindowMenus.salePrice,
     })
@@ -326,7 +328,12 @@ async function readWindowEntries(
     const openMenus = (detail?.menus ?? []).filter((menu) => menu.starts.length > 0);
     const open = openMenus.length > 0;
     const shown = open
-      ? openMenus.map(({ name, discountRate, salePrice }) => ({ name, discountRate, salePrice }))
+      ? openMenus.map(({ name, designerName, discountRate, salePrice }) => ({
+          name,
+          designerName,
+          discountRate,
+          salePrice,
+        }))
       : menuRows.filter((menu) => menu.windowId === row.windowId);
     if (shown.length === 0) continue;
     const earliestStartAt = open
@@ -340,6 +347,8 @@ async function readWindowEntries(
       category: categoryLabel(row.category),
       firstMenuName: shown[0].name,
       menuCount: shown.length,
+      // 카드에 센 서비스의 디자이너 이름(S-110). 목록 카드(listSlotWindows)와 같은 규칙이다
+      designerNames: designerNamesOf(shown),
       startAt: row.startAt.toISOString(),
       endAt: row.endAt.toISOString(),
       maxDiscountRate: Math.max(...shown.map((menu) => menu.discountRate)),

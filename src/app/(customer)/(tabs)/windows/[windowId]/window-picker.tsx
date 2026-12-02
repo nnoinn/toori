@@ -18,10 +18,19 @@ import { getSlotTimeFlags } from '@/server/policy';
 import type { SlotWindowDetail } from '@/server/slot-windows';
 import { holdWindowSlot } from '@/server/slot-windows/actions';
 
+import { designerLabel } from '@/components/ui/menu-name';
 import { formatDuration } from '@/lib/format';
 import { RefundPolicyDetails } from '../../slots/[slotId]/detail-parts';
+import { EXTRA_OPTIONS_HINT } from '../../slots/[slotId]/extra-options';
+import { ExtraOptionsList } from '../../slots/[slotId]/extra-options-list';
 import { checkoutPath } from '../../slots/[slotId]/reserve-button';
-import { firstOpenMenuId, reserveHint, resolvePick } from './window-texts';
+import {
+  firstOpenMenuId,
+  reserveHint,
+  resolvePick,
+  windowMenuGroups,
+  windowMenuGroupTitle,
+} from './window-texts';
 
 const HOLD_FAILED_MESSAGE = '예약을 시작하지 못했어요. 잠시 후 다시 시도해 주세요';
 
@@ -44,8 +53,10 @@ export function WindowPicker({
   action?: React.ReactNode;
 }) {
   const router = useRouter();
+  // 디자이너별 묶음(S-110). 처음 골라 둘 서비스도 보이는 순서(묶음 순서)로 찾는다
+  const groups = windowMenuGroups(window.menus);
   const [pick, setPick] = useState<Pick>(() => ({
-    menuId: firstOpenMenuId(window.menus),
+    menuId: firstOpenMenuId(groups.flatMap((group) => group.menus)),
     startAt: null,
   }));
   const [pending, startTransition] = useTransition();
@@ -146,54 +157,88 @@ export function WindowPicker({
 
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-sm font-semibold">서비스</legend>
-          {window.menus.map((item) => {
-            const closed = item.starts.length === 0;
+          {/* 디자이너별 묶음(S-110). 이름 있는 서비스가 하나도 없으면 제목 없이 지금처럼 보인다 */}
+          {groups.map((group) => {
+            const title = windowMenuGroupTitle(group, groups);
             return (
-              <label
-                key={item.menuId}
-                className={cn(
-                  'flex cursor-pointer flex-col gap-1 rounded-xl border bg-background p-3 text-sm transition-colors',
-                  'has-checked:border-primary has-checked:bg-primary/5 has-focus-visible:ring-2 has-focus-visible:ring-ring/50',
-                  closed && 'cursor-not-allowed opacity-60',
-                )}
+              <div
+                key={group.designerName === null ? 'unassigned' : `designer:${group.designerName}`}
+                role={title ? 'group' : undefined}
+                aria-label={title ?? undefined}
+                className="flex flex-col gap-2"
               >
-                <span className="flex items-start justify-between gap-2">
-                  <span className="flex items-center gap-2 font-medium">
-                    <input
-                      type="radio"
-                      name={`${radioGroup}-menu`}
-                      className="size-4 accent-primary"
-                      checked={pick.menuId === item.menuId}
-                      disabled={closed || pending}
-                      onChange={() => chooseMenu(item.menuId)}
-                    />
-                    {item.name}
-                  </span>
-                  {item.durationMinutes > 0 ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {formatDuration(item.durationMinutes)}
-                    </span>
-                  ) : null}
-                </span>
-                <Price
-                  listPrice={item.listPrice}
-                  salePrice={item.salePrice}
-                  discountRate={item.discountRate}
-                  size="sm"
-                  className="pl-6"
-                />
-                {closed ? (
-                  <span className="pl-6 text-xs text-muted-foreground">
-                    지금 고를 수 있는 시각이 없어요
-                  </span>
+                {title ? (
+                  <p className="pt-1 text-xs font-medium text-muted-foreground">{title}</p>
                 ) : null}
-                {/* 원장님이 쓴 서비스 설명(S-106). 고른 서비스 칸 안에 보여서 어느 서비스의 설명인지 헷갈리지 않게 한다(11/22 손 점검) */}
-                {menu?.menuId === item.menuId && item.description ? (
-                  <span className="pt-1 pl-6 text-sm whitespace-pre-line text-muted-foreground">
-                    {item.description}
-                  </span>
-                ) : null}
-              </label>
+                {group.menus.map((item) => {
+                  const closed = item.starts.length === 0;
+                  const picked = menu?.menuId === item.menuId;
+                  return (
+                    <div
+                      key={item.menuId}
+                      className={cn(
+                        'rounded-xl border bg-background text-sm transition-colors',
+                        'has-checked:border-primary has-checked:bg-primary/5 has-focus-visible:ring-2 has-focus-visible:ring-ring/50',
+                        closed && 'opacity-60',
+                      )}
+                    >
+                      <label
+                        className={cn(
+                          'flex cursor-pointer flex-col gap-1 p-3',
+                          closed && 'cursor-not-allowed',
+                        )}
+                      >
+                        <span className="flex items-start justify-between gap-2">
+                          <span className="flex items-center gap-2 font-medium">
+                            <input
+                              type="radio"
+                              name={`${radioGroup}-menu`}
+                              className="size-4 accent-primary"
+                              checked={pick.menuId === item.menuId}
+                              disabled={closed || pending}
+                              onChange={() => chooseMenu(item.menuId)}
+                            />
+                            {item.name}
+                          </span>
+                          {item.durationMinutes > 0 ? (
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              {formatDuration(item.durationMinutes)}
+                            </span>
+                          ) : null}
+                        </span>
+                        <Price
+                          listPrice={item.listPrice}
+                          salePrice={item.salePrice}
+                          discountRate={item.discountRate}
+                          size="sm"
+                          className="pl-6"
+                        />
+                        {/* 고르지 않은 서비스는 옵션이 있다는 것만 작게(옵션 상자는 고른 서비스에만, 12/2 정찬형) */}
+                        {!picked && item.extraOptions.length > 0 ? (
+                          <span className="pl-6 text-xs text-muted-foreground">
+                            {EXTRA_OPTIONS_HINT}
+                          </span>
+                        ) : null}
+                        {closed ? (
+                          <span className="pl-6 text-xs text-muted-foreground">
+                            지금 고를 수 있는 시각이 없어요
+                          </span>
+                        ) : null}
+                        {/* 원장님이 쓴 서비스 설명(S-106). 고른 서비스 칸 안에 보여서 어느 서비스의 설명인지 헷갈리지 않게 한다(11/22 손 점검) */}
+                        {picked && item.description ? (
+                          <span className="pt-1 pl-6 text-sm whitespace-pre-line text-muted-foreground">
+                            {item.description}
+                          </span>
+                        ) : null}
+                      </label>
+                      {/* 추가 요금 옵션(S-111 ①): 고른 서비스 칸 안에서 가격 아래에. 옵션이 없으면 그리지 않는다 */}
+                      {picked ? (
+                        <ExtraOptionsList options={item.extraOptions} className="mx-3 mb-3" />
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
             );
           })}
         </fieldset>
@@ -231,7 +276,12 @@ export function WindowPicker({
 
         {menu && start ? (
           <div className="flex flex-col gap-2 rounded-xl bg-muted/60 p-3 text-sm">
-            <p className="font-medium">{menu.name}</p>
+            <div className="flex flex-col gap-0.5">
+              <p className="font-medium">{menu.name}</p>
+              {menu.designerName ? (
+                <p className="text-muted-foreground">{designerLabel(menu.designerName)}</p>
+              ) : null}
+            </div>
             <p className="flex items-center gap-2">
               <Clock className="size-4 text-muted-foreground" aria-hidden />
               <span>

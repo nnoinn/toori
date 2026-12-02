@@ -4,6 +4,7 @@ import type { ExtraOption } from '@/db/schema/shops';
 
 import {
   EXTRA_OPTION_GROUP_HINT,
+  EXTRA_OPTIONS_HINT,
   EXTRA_OPTIONS_NO_DISCOUNT,
   EXTRA_OPTIONS_TITLE,
   extraOptionAmountText,
@@ -59,6 +60,8 @@ describe('추가 요금 옵션 묶기 (S-111 ①)', () => {
     expect(EXTRA_OPTIONS_TITLE).toBe('추가 요금 옵션');
     expect(EXTRA_OPTIONS_NO_DISCOUNT).toBe('할인 없이 정가예요');
     expect(EXTRA_OPTION_GROUP_HINT).toBe('하나만 고를 수 있어요');
+    // 시간대 상세에서 고르지 않은 서비스의 작은 표시(12/2 정찬형)
+    expect(EXTRA_OPTIONS_HINT).toBe('추가 요금 있음');
   });
 
   it('금액은 "+5,000원"처럼 할인 없이 적은 금액 그대로', () => {

@@ -37,6 +37,8 @@ export type WindowListItem = {
   /** 지금 고를 수 있는 첫 서비스 이름과 서비스 수("여성 커트 외 3개") */
   firstMenuName: string;
   menuCount: number;
+  /** 센 서비스의 디자이너 이름(S-110, 서비스 순서대로·중복 없이). 카드에 "디자이너 지수 외 1명"으로 보인다. 없으면 빈 목록 */
+  designerNames: string[];
   /** 시간대 시작·끝(ISO) */
   startAt: string;
   endAt: string;
