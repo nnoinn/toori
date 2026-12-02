@@ -104,7 +104,7 @@ export async function selectSlotDetail(
       description: row.menuDescription,
       durationMinutes: row.durationMinutes,
       designerName: row.designerName,
-      extraOptions: row.extraOptions,
+      extraOptions: [],
     },
     shopCategory: categoryLabel(row.category),
     sigunguCode: row.sigunguCode,
