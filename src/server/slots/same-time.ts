@@ -90,9 +90,11 @@ export async function sameTimeConflict(
 
 /**
  * 고객 목록·상세의 "다른 고객이 결제 중"(연결 21): 바깥 쿼리의 slots 줄과 같은 묶음의 다른 매물이 지금 홀딩 중이면 참.
- * 지금 slotIsOnHold(now)와 or로 묶어 쓴다. 예: .where(or(slotIsOnHold(now), sameTimeHeldSql(now)))
+ * 지금 slotIsOnHold(now)와 or로 묶어 쓴다. 예: .where(or(slotIsOnHold(now), sameTimeHeldSql(now, customerId)))
+ * viewerCustomerId를 주면 보는 손님 본인의 홀딩은 뺀다(#615 정찬형). 그 손님이 이 매물로 [예약하기]를 누르면
+ * acquireHold가 ALREADY_HOLDING(결제 중인 매물)으로 안내하므로 "다른 고객이 결제 중"으로 보이지 않게 한다
  */
-export function sameTimeHeldSql(now: Date): SQL {
+export function sameTimeHeldSql(now: Date, viewerCustomerId?: string | null): SQL {
   // sql``에 별칭 표를 바로 넣으면 별칭 이름만 나와서(from 절에 원래 표가 빠진다) from "slots" as 별칭을 직접 쓴다
   const other = alias(slots, 'same_time_other');
   const held = and(
@@ -107,6 +109,9 @@ export function sameTimeHeldSql(now: Date): SQL {
     ne(other.id, slots.id),
     eq(other.status, 'published'),
     gt(other.holdExpiresAt, now),
+    viewerCustomerId
+      ? or(isNull(other.holdCustomerId), ne(other.holdCustomerId, viewerCustomerId))
+      : undefined,
   );
   return sql`exists (select 1 from ${slots} as same_time_other where ${held})`;
 }

@@ -1,7 +1,7 @@
 // 같은 시간 매물 연동(S-110 2-1, #615)을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다: 홀딩, 결제 확정, 취소 뒤 다시 열기.
 // 기댓값의 근거: docs/stage3-spec.md S-110, #615 4번(홀딩·예약·취소 표)·6번(원장님 사정 취소)·7번(늦게 온 결제)
 
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import { menus, orders, reservations, slots } from '@/db/schema';
@@ -16,7 +16,7 @@ import {
   testSlot,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
-import { readSameTimeReopen, reopenSameTimeAfterOwnerFault } from './same-time';
+import { readSameTimeReopen, reopenSameTimeAfterOwnerFault, sameTimeHeldSql } from './same-time';
 
 const at = (hm: string) => new Date(`2026-11-01T${hm}:00+09:00`);
 const NOW = at('08:00');
@@ -166,6 +166,72 @@ describeDb('같은 시간 매물 연동 (실제 DB)', () => {
         .set({ status: 'reserved', holdCustomerId: null, holdExpiresAt: null })
         .where(eq(slots.id, minji));
       expect(await hold(minjiLater, b.customerId)).toEqual({ ok: false, code: 'HELD_BY_OTHER' });
+    });
+  });
+
+  it('목록·상세의 "다른 고객이 결제 중"(sameTimeHeldSql): 같은 묶음의 다른 매물이 홀딩 중이면 참이고, 보는 손님 본인의 홀딩은 뺀다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const [a, b] = [await createTestCustomer(tx), await createTestCustomer(tx)];
+      const heldBy = (customerId: string, until = HOLD_END) => ({
+        holdCustomerId: customerId,
+        holdExpiresAt: until,
+      });
+      const jisu = await addSlot(tx, shop, '10:00', '11:00', {
+        designerName: '지수',
+        ...heldBy(a.customerId),
+      });
+      const jisuLater = await addSlot(tx, shop, '10:30', '11:30', { designerName: '지수' });
+      const blank = await addSlot(tx, shop, '10:30', '11:30');
+      const minji = await addSlot(tx, shop, '10:00', '11:00', { designerName: '민지' });
+      const minjiHeld = await addSlot(tx, shop, '11:30', '12:30', {
+        designerName: '민지',
+        ...heldBy(b.customerId),
+      });
+      const minjiLater = await addSlot(tx, shop, '12:00', '13:00', { designerName: '민지' });
+      // 홀딩이 끝난(시각이 지난) 매물은 결제 중이 아니다
+      await addSlot(tx, shop, '13:00', '14:00', {
+        designerName: '지수',
+        ...heldBy(b.customerId, at('07:59')),
+      });
+      const afterExpired = await addSlot(tx, shop, '13:30', '14:30', { designerName: '지수' });
+      const ids = { jisu, jisuLater, blank, minji, minjiHeld, minjiLater, afterExpired };
+
+      const heldOf = async (viewerCustomerId?: string) => {
+        const rows = await tx
+          .select({ id: slots.id, held: sameTimeHeldSql(NOW, viewerCustomerId) })
+          .from(slots)
+          .where(inArray(slots.id, Object.values(ids)));
+        const byId = new Map(rows.map((row) => [row.id, row.held]));
+        return Object.fromEntries(Object.entries(ids).map(([name, id]) => [name, byId.get(id)]));
+      };
+
+      // 보는 손님이 없으면(로그인 전) 홀딩한 사람과 상관없이 같은 묶음의 홀딩을 모두 본다
+      expect(await heldOf()).toEqual({
+        jisu: false, // 자기 자신의 홀딩은 보지 않는다
+        jisuLater: true,
+        blank: true, // 이름이 빈 매물은 모두와 묶인다
+        minji: false, // 다른 디자이너
+        minjiHeld: false,
+        minjiLater: true,
+        afterExpired: false,
+      });
+      // a가 보면 a 자신의 홀딩(지수 10시)은 빼고, b의 홀딩은 그대로 본다
+      expect(await heldOf(a.customerId)).toEqual({
+        jisu: false,
+        jisuLater: false,
+        blank: false,
+        minji: false,
+        minjiHeld: false,
+        minjiLater: true,
+        afterExpired: false,
+      });
+      // b가 보면 a의 홀딩은 다른 고객의 결제 중이고, b 자신의 홀딩(민지 11시 30분)은 뺀다
+      expect(await heldOf(b.customerId)).toMatchObject({
+        jisuLater: true,
+        blank: true,
+        minjiLater: false,
+      });
     });
   });
 
