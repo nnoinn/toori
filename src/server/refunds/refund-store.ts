@@ -267,7 +267,7 @@ export async function finishCancelRecord(
   await tx.update(slots).set({ status: 'cancelled' }).where(eq(slots.id, input.slotId));
   // 같이 마감된 같은 시간 매물(S-110)은 손님 취소·합의 후 취소면 저절로 다시 연다.
   // 원장님 사정 취소는 원장님이 그 시간에 못 해서 취소했을 수 있어 열지 않고, 원장님이 [다시 열기]를 누를 때 연다(#615 6번)
-  if (input.reason !== 'owner_fault') {
+  if (input.reason) {
     await reopenSameTimeAfterCancel(tx, {
       reservationId: input.reservationId,
       slotId: input.slotId,

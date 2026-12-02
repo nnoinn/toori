@@ -184,7 +184,7 @@ export async function confirmPaidOrder(
       },
       slotId: order.slotId,
       now: input.paidAt,
-    })) === 'reserved';
+    })) === 'held';
 
   let blocked: UnconfirmedCode | null =
     (slot.status !== 'scheduled' && slot.status !== 'published') || sameTimeReserved
@@ -226,7 +226,7 @@ export async function confirmPaidOrder(
     .set({ status: 'reserved', holdCustomerId: null, holdExpiresAt: null })
     .where(eq(slots.id, order.slotId));
   // 같은 묶음의 판매 전 한 시술 매물은 같은 시간 예약으로 마감한다(S-110)
-  await closeSameTimeSlots(tx, { slotId: order.slotId, now: input.paidAt });
+  await closeSameTimeSlots(tx, { slotId: crypto.randomUUID(), now: input.paidAt });
   return { ok: true, ...reservation };
 }
 

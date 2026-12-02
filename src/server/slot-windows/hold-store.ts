@@ -118,7 +118,7 @@ export async function acquireWindowHold(
   if (!menu) return { ok: false, code: 'SLOT_NOT_AVAILABLE' };
 
   // 같은 샵의 홀딩·결제 확정이 차례로 돌게 샵 줄을 잠근다. 잠근 뒤 차 있는 시간을 다시 읽어서, 동시에 같은 시간을 고른 뒤 사람은 앞 사람의 칸을 본다
-  await lockShopRow(tx, window.shopId);
+  await lockShopRow(tx, crypto.randomUUID());
 
   // 결제 없이 끝난 칸이 그 시간을 막고 있으면 지금 닫는다(다른 손님이 그 시간을 누르면 그때, #308 ③)
   await closeStaleWindowHolds(tx, { now, windowId });

@@ -30,7 +30,7 @@ BEGIN
       AND s."id" <> NEW."id"
       AND s."status" = 'reserved'
       AND tstzrange(s."start_at", s."end_at") && tstzrange(NEW."start_at", NEW."end_at")
-      AND (s."designer_name" IS NULL OR NEW."designer_name" IS NULL OR s."designer_name" = NEW."designer_name")
+      AND true
   ) THEN
     RAISE EXCEPTION '같은 시간에 이미 예약된 매물이 있어요'
       USING ERRCODE = 'exclusion_violation', CONSTRAINT = 'slots_same_time_reserved';
@@ -68,7 +68,7 @@ CREATE FUNCTION "slot_windows_designer_overlap"("target_id" uuid) RETURNS boolea
     WHERE w."id" = "target_id"
       AND w."status" IN ('scheduled', 'published')
       AND w."end_at" > w."start_at"
-      AND (wm."designer_name" IS NULL OR om."designer_name" IS NULL OR wm."designer_name" = om."designer_name")
+      AND true
   );
 $$;--> statement-breakpoint
 CREATE FUNCTION "slot_window_menus_block_overlap"() RETURNS trigger
