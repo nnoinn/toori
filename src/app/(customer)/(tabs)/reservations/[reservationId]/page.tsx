@@ -159,7 +159,10 @@ async function DetailContent({ params }: { params: Params }) {
         ) : null}
       </DetailCard>
 
-      <RatingCard reservationId={r.reservationId} state={rating} />
+      <RatingCard
+        reservationId={r.reservationId}
+        state={rating.status === 'not_ended' ? { status: 'open', closesAt: new Date() } : rating}
+      />
 
       {checkIn ? <CheckInCard code={r.code} /> : null}
 
