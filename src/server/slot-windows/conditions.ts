@@ -87,7 +87,7 @@ export function ownerFaultTimeHeld(): SQL {
 export function occupyingSlot(now: Date): SQL {
   return or(
     eq(slots.status, 'reserved'),
-    eq(slots.status, 'published'),
+    and(eq(slots.status, 'published'), gt(slots.holdExpiresAt, now)),
     and(eq(slots.status, 'published'), isNotNull(slots.windowId), hasPendingOrder()),
     and(eq(slots.status, 'cancelled'), ownerFaultTimeHeld()),
   )!;

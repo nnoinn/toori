@@ -276,7 +276,10 @@ async function countHeldWindows(db: DbReader, key: SameTimeKey, now: Date): Prom
         gt(slotWindows.endAt, now),
         key.designerName === null
           ? undefined
-          : or(isNull(slotWindowMenus.designerName), eq(slotWindowMenus.designerName, '없는 이름')),
+          : or(
+              isNull(slotWindowMenus.designerName),
+              eq(slotWindowMenus.designerName, key.designerName),
+            ),
       ),
     );
   return row?.n ?? 0;
