@@ -77,7 +77,7 @@ export async function selectPublicShopProfile(
     category: categoryLabel(row.category),
     sigunguCode: row.sigunguCode,
     imageUrls,
-    menus: menuRows,
+    menus: menuRows.map((menu) => ({ ...menu, designerName: null })),
     seller: {
       businessName: row.businessName,
       representativeName: row.representativeName,

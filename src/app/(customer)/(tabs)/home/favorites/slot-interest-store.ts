@@ -244,7 +244,7 @@ async function readSlotEntries(
       shopName: row.shopName,
       category: categoryLabel(row.category),
       menuName: row.menuName,
-      designerName: row.designerName,
+      designerName: null,
       startAt: row.startAt.toISOString(),
       listPrice: row.listPrice,
       salePrice: row.salePrice,
