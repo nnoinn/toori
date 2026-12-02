@@ -15,6 +15,7 @@ import {
   pgTable,
   text,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -181,6 +182,11 @@ export const slots = pgTable(
     index('slots_shop_id_start_at_idx').on(t.shopId, t.startAt),
     index('slots_publish_at_idx').on(t.publishAt),
     index('slots_window_id_idx').on(t.windowId),
+    // 같은 서비스·같은 시작 시각의 한 시술 매물은 판매 전·예약됨 중 하나만(S-110 🟡, #615 승인, 0028).
+    // 시간대 안에서 손님이 만든 매물(window_id 있음)은 시간대 계산이 따로 본다
+    uniqueIndex('slots_same_menu_start_unique')
+      .on(t.menuId, t.startAt)
+      .where(sql`${t.windowId} is null and ${t.status} in ('scheduled', 'published', 'reserved')`),
   ],
 ).enableRLS();
 

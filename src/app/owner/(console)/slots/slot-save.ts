@@ -33,12 +33,17 @@ export function slotValuesFrom({ menu, start, end }: SlotDraft, pricing: SlotPri
 }
 
 /**
- * 저장하다 난 오류 처리. 시간 겹침 제약(slots_no_overlap)이면 "같은 시간에 이미 올린 매물이 있어요"로 답한다.
+ * 저장하다 난 오류 처리. 같은 서비스·같은 시작 시각(slots_same_menu_start_unique)이나 같은 묶음의 예약이 있는 시간
+ * (slots_same_time_reserved)이면 SLOT_OVERLAP으로 답한다(S-110 0028에서 예전 겹침 제약 slots_no_overlap을 바꿨다, #615).
  * 확인과 저장 사이에 다른 요청이 같은 시간에 먼저 저장한 경우다. 다른 오류는 그대로 다시 던진다
  */
 export function overlapFailure(error: unknown): Result<never> {
-  if (violatedConstraint(error) === 'slots_no_overlap') {
-    return fail('SLOT_OVERLAP', SLOT_DRAFT_ERRORS.SLOT_OVERLAP);
+  const constraint = violatedConstraint(error);
+  if (constraint === 'slots_same_menu_start_unique') {
+    return fail('SLOT_OVERLAP', SLOT_DRAFT_ERRORS.SLOT_SAME_MENU_START);
+  }
+  if (constraint === 'slots_same_time_reserved') {
+    return fail('SLOT_OVERLAP', SLOT_DRAFT_ERRORS.SLOT_RESERVED_TIME);
   }
   throw error;
 }

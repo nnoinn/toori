@@ -50,6 +50,26 @@ test('매물을 3탭으로 미리 올리면 대시보드·예약 현황에 게�
   context,
   baseURL,
 }) => {
+  // 원장님 화면별 말풍선(S-412)은 이 브라우저에서 이미 본 것으로 둔다. 말풍선이 늦게 뜨면 말풍선의 [다음]과
+  // 등록 화면의 [다음]이 같이 잡혀 어느 쪽을 누를지 몰라 실패한다(#708 e2e에서 한 번 나왔다)
+  const shopId = await withDb(async (sql) => {
+    const [row] = await sql<{ id: string }[]>`${ownerShopId(sql)}`;
+    return row.id;
+  });
+  await context.addInitScript(
+    ({ key, value }) => {
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+        // 저장소를 못 쓰면 말풍선이 뜬 채로 둔다
+      }
+    },
+    {
+      key: `toori:owner-tutorial:${shopId}`,
+      value: JSON.stringify({ checklistHidden: false, seenTours: ['slot_single', 'slot_window'] }),
+    },
+  );
+
   await signInAs(context, OWNER, baseURL!);
   // 시작이 48시간보다 멀어서 게시예정이 되는 날(4일 뒤부터, 휴무인 월요일은 건너뛴다)
   const dateKey = firstOpenDateKey(4);

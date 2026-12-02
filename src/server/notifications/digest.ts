@@ -5,6 +5,7 @@
 
 import 'server-only';
 
+import { interestTabHref } from '@/app/(customer)/(tabs)/home/favorites/interest-tabs';
 import type { getDb } from '@/db';
 import { regionListHref } from '@/features/map/region-link';
 import { findRegion } from '@/features/map/regions';
@@ -52,7 +53,8 @@ export function isQuietHour(now: Date): boolean {
 
 /**
  * 알림 문구와 열 주소. 매물이 없으면 null.
- * 관심 샵 매물이 있으면 관심 샵 매물 화면, 관심 동네 매물만 있으면 매물이 가장 많은 동네 목록으로 간다(#270)
+ * 관심 샵 매물이 있으면 관심 화면 [샵 보기] 탭(#270, 관심 화면 기본 탭이 [매물 보기]로 바뀌어서 탭을 고른다, #15 12/1),
+ * 관심 동네 매물만 있으면 매물이 가장 많은 동네 목록으로 간다
  */
 export function digestMessage(
   slots: readonly DigestSlot[],
@@ -86,7 +88,7 @@ export function digestMessage(
     title: `(광고) ${SITE_NAME} · ${places.join('과 ')}에 새 매물 ${slots.length}개가 올라왔어요`,
     body: `최대 ${maxDiscount}% 할인. 알림 끄기: 내 정보 > 알림 설정`,
     url: hasFavorite
-      ? '/home/favorites'
+      ? interestTabHref('shops')
       : regions.length > 0
         ? regionListHref(regions[0].code)
         : '/home',

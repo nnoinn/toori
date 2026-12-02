@@ -1,7 +1,7 @@
 // 시간대 매물 [예약하기] 홀딩 저장 (C-404·X-304, #308 ③). 서버에서만 부른다.
 // - acquireWindowHold: 고른 서비스·시작 시각으로 매물 한 칸(window_id)을 만들어 10분 홀딩한다. 지금 매물 홀딩(acquireHold)과 같은 규칙:
 //   한 고객은 동시에 1개만(고객 줄을 잠근다), 신규 고객 전용, 승인된 샵. 두 손님이 같은 시간을 동시에 고르면
-//   매물 겹침 제약(slots_no_overlap)이 뒤 사람을 막는다(부른 쪽이 TIME_TAKEN으로 바꾼다)
+//   샵 줄을 잠가 차례로 처리해서, 뒤 사람은 앞 사람이 만든 칸을 보고 TIME_TAKEN이 된다(S-110 2-1, 0028에서 매물 겹침 제약을 빼서, #615 7번)
 // 결제 없이 끝난 칸 닫기(closeStaleWindowHolds)는 마감(closeWindow)도 같이 써서 store.ts에 있다
 
 import 'server-only';
@@ -15,11 +15,15 @@ import { slotIsOnHold, slotStatusIs } from '@/features/slot-status/slot-status-s
 import { isNewCustomer } from '@/server/customers';
 import { HOLD_MINUTES } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
+import { lockShopRow } from '@/server/slots/same-time';
 
 import { windowStarts } from './starts';
 import { closeStaleWindowHolds, readOccupiedRanges } from './store';
 
-type Tx = Pick<ReturnType<typeof getDb>, 'select' | 'selectDistinct' | 'insert' | 'update'>;
+type Tx = Pick<
+  ReturnType<typeof getDb>,
+  'select' | 'selectDistinct' | 'insert' | 'update' | 'execute'
+>;
 
 const MINUTE_MS = 60 * 1000;
 
@@ -31,7 +35,7 @@ export type WindowHoldOutcome =
 /**
  * 시간대 [예약하기]. 트랜잭션 안에서 부른다: getDb().transaction((tx) => acquireWindowHold(tx, {...})).
  * 이미 같은 시간대·서비스·시작 시각을 내가 홀딩 중이면 그 홀딩을 그대로 돌려준다(늘리지 않는다, holdSlot과 같다).
- * 같은 시간을 다른 손님이 동시에 고르면 매물 겹침 제약이 오류(slots_no_overlap)를 낸다
+ * 같은 시간을 다른 손님이 동시에 고르면 샵 줄 잠금으로 차례로 처리해, 뒤 사람은 TIME_TAKEN이다
  */
 export async function acquireWindowHold(
   tx: Tx,
@@ -108,10 +112,15 @@ export async function acquireWindowHold(
       durationMinutes: slotWindowMenus.durationMinutes,
       discountRate: slotWindowMenus.discountRate,
       salePrice: slotWindowMenus.salePrice,
+      designerName: slotWindowMenus.designerName,
+      extraOptions: slotWindowMenus.extraOptions,
     })
     .from(slotWindowMenus)
     .where(and(eq(slotWindowMenus.windowId, windowId), eq(slotWindowMenus.menuId, menuId)));
   if (!menu) return { ok: false, code: 'SLOT_NOT_AVAILABLE' };
+
+  // 같은 샵의 홀딩·결제 확정이 차례로 돌게 샵 줄을 잠근다. 잠근 뒤 차 있는 시간을 다시 읽어서, 동시에 같은 시간을 고른 뒤 사람은 앞 사람의 칸을 본다
+  await lockShopRow(tx, window.shopId);
 
   // 결제 없이 끝난 칸이 그 시간을 막고 있으면 지금 닫는다(다른 손님이 그 시간을 누르면 그때, #308 ③)
   await closeStaleWindowHolds(tx, { now, windowId });
@@ -145,6 +154,9 @@ export async function acquireWindowHold(
       durationMinutes: menu.durationMinutes,
       discountRate: menu.discountRate,
       salePrice: menu.salePrice,
+      // 시간대 서비스에 올릴 때 복사한 디자이너 이름·옵션을 그대로 옮긴다(S-110·S-111 ①, #658)
+      designerName: menu.designerName,
+      extraOptions: menu.extraOptions,
       newCustomerOnly: window.newCustomerOnly,
       startAt: chosen.start,
       endAt: chosen.end,
