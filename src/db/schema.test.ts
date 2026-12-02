@@ -46,6 +46,7 @@ describe('DB 스키마 (docs/schema-v1.md W1a·W1b)', () => {
         'shop_images',
         'shops',
         'slot_interests',
+        'slot_window_blocks',
         'slot_window_menus',
         'slot_windows',
         'slots',
