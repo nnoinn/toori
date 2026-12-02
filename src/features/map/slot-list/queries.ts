@@ -34,12 +34,7 @@ import { customerVisibleShop } from '@/server/shops/visibility';
 import { listSlotWindows, notWindowSlot, type SlotWindowCard } from '@/server/slot-windows';
 
 import { EMPTY_FILTERS, type HomeFilters } from '../filters';
-import {
-  containsPattern,
-  matchesSearchKeyword,
-  type SearchKeyword,
-  serviceTypesMatching,
-} from '../search';
+import { containsPattern, type SearchKeyword, serviceTypesMatching } from '../search';
 import type { LatLng, MapBounds, MapShop } from '../types';
 import { slotBadges, windowBadges } from './badges';
 import { encodeCursor, SLOT_PAGE_SIZE, type SlotCursor } from './cursor';
@@ -138,6 +133,7 @@ function keywordCondition(keyword: SearchKeyword | null | undefined): SQL | unde
         ilike(shops.name, pattern),
         ilike(slots.menuName, pattern),
         types.length > 0 ? inArray(slots.serviceType, types) : undefined,
+        ilike(slots.designerName, pattern),
       );
     }),
   );
@@ -171,10 +167,7 @@ async function visibleWindows(db: DbReader, query: VisibleSlotQuery): Promise<Sl
       : 'sigunguCode' in query
         ? { sigunguCode: query.sigunguCode }
         : { favoritesOf: query.favoritesOf };
-  const cards = await listSlotWindows(db, { ...area, filters, customerId, now });
-  return keyword
-    ? cards.filter((card) => matchesSearchKeyword(keyword, { shopName: card.shopName }))
-    : cards;
+  return listSlotWindows(db, { ...area, filters, keyword, customerId, now });
 }
 
 /** 시간대가 있는 샵의 시·군·구와 기준점에서의 거리(매물과 같은 계산). 기준점이 없으면 거리는 null */
@@ -397,7 +390,7 @@ function toListItem(row: SlotRow, query: Pick<HomeSlotQuery, 'customerId' | 'now
     shopName: row.shopName,
     category: categoryLabel(row.category),
     menuName: row.menuName,
-    designerName: null,
+    designerName: row.designerName,
     startAt: row.startAt.toISOString(),
     listPrice: row.listPrice,
     salePrice: row.salePrice,
