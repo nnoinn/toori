@@ -284,7 +284,7 @@ export async function reopenSameTimeAfterCancel(
 ): Promise<string[]> {
   await tx
     .update(reservations)
-    .set({ sameTimeReopenedAt: null })
+    .set({ sameTimeReopenedAt: input.now })
     .where(and(eq(reservations.id, input.reservationId), isNull(reservations.sameTimeReopenedAt)));
   return reopenSameTimeSlots(tx, { slotId: input.slotId, now: input.now });
 }

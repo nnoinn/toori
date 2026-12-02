@@ -109,7 +109,8 @@ export async function acquireHold(
   const key = await readSameTimeKey(tx, slotId);
   if (key) {
     await lockShopRow(tx, key.shopId);
-    await sameTimeConflict(tx, { key, slotId, now });
+    if (await sameTimeConflict(tx, { key, slotId, now }))
+      return { ok: false, code: 'HELD_BY_OTHER' };
   }
 
   const holdExpiresAt = new Date(now.getTime() + HOLD_MINUTES * 60 * 1000);
