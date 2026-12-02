@@ -39,10 +39,11 @@ beforeEach(() => {
 });
 
 describe('별점 칸 상태', () => {
-  it('세션 고객의 예약으로 묻고, 끝난 지 7일 안이면 open과 마감 시각', async () => {
+  it('세션 고객의 예약으로 묻고, 끝난 지 7일 안이면 open과 마감 시각, 남긴 별', async () => {
     expect(await getRatingState(RESERVATION_ID)).toEqual({
       status: 'open',
       closesAt: new Date('2026-11-08T11:00:00+09:00'),
+      score: null,
     });
     expect(state.calls).toEqual([
       { db: 'db', input: { reservationId: RESERVATION_ID, customerId: CUSTOMER_ID } },
