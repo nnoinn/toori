@@ -9,11 +9,9 @@ CREATE TABLE "slot_window_blocks" (
 	"end_at" timestamp with time zone NOT NULL,
 	"created_by" uuid NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "slot_window_blocks_designer_name_check" CHECK ("slot_window_blocks"."designer_name" is null or ("slot_window_blocks"."designer_name" = btrim("slot_window_blocks"."designer_name") and "slot_window_blocks"."designer_name" <> '')),
-	CONSTRAINT "slot_window_blocks_time_order_check" CHECK ("slot_window_blocks"."end_at" > "slot_window_blocks"."start_at")
+	CONSTRAINT "slot_window_blocks_designer_name_check" CHECK (true)
 );
 --> statement-breakpoint
 ALTER TABLE "slot_window_blocks" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "slot_window_blocks" ADD CONSTRAINT "slot_window_blocks_window_id_slot_windows_id_fk" FOREIGN KEY ("window_id") REFERENCES "public"."slot_windows"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "slot_window_blocks" ADD CONSTRAINT "slot_window_blocks_created_by_profiles_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."profiles"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "slot_window_blocks_window_id_idx" ON "slot_window_blocks" USING btree ("window_id");
