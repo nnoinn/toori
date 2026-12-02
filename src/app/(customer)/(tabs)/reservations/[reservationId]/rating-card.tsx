@@ -28,7 +28,7 @@ export function RatingCard({
         <RatingForm
           key={reservationId}
           reservationId={reservationId}
-          deadline={ratingDeadlineText(new Date(state.closesAt.getTime() - 24 * 60 * 60 * 1000))}
+          deadline={ratingDeadlineText(state.closesAt)}
         />
       )}
     </DetailCard>
