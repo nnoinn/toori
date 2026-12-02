@@ -365,8 +365,10 @@ describe('holdWindowSlot (고객)', () => {
     }
   });
 
-  it('확인 뒤 다른 손님이 같은 시간을 먼저 홀딩해서 DB가 막으면(slots_no_overlap) TIME_TAKEN, 다른 오류는 그대로 던진다', async () => {
-    state.holdError = Object.assign(new Error('겹침'), { constraint_name: 'slots_no_overlap' });
+  it('그 사이 같은 묶음에 예약이 생겨 DB가 막으면(slots_same_time_reserved) TIME_TAKEN, 다른 오류는 그대로 던진다', async () => {
+    state.holdError = Object.assign(new Error('겹침'), {
+      constraint_name: 'slots_same_time_reserved',
+    });
     expect(await hold()).toMatchObject({
       ok: false,
       error: {

@@ -206,8 +206,8 @@ export async function holdWindowSlot(input: HoldWindowSlotInput): Promise<Paymen
       }),
     );
   } catch (error) {
-    // 확인한 뒤 다른 손님이 같은 시간을 먼저 홀딩했다(매물 겹침 제약)
-    if (violatedConstraint(error) === 'slots_no_overlap') return paymentFail('TIME_TAKEN');
+    // 같은 묶음에 그 사이 예약이 생겼다(마지막 안전장치 slots_same_time_reserved, 0028). 샵 줄 잠금이 앞에서 막아서 드물다
+    if (violatedConstraint(error) === 'slots_same_time_reserved') return paymentFail('TIME_TAKEN');
     throw error;
   }
   if (!outcome.ok) {

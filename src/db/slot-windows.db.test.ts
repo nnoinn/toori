@@ -1,12 +1,14 @@
-// 시간대 매물(slot_windows, #308)의 겹침 막기를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다 (마이그레이션 0011).
-// - 시간대끼리: EXCLUDE 제약 slot_windows_no_overlap
-// - 한 시술 매물 → 시간대: 트리거 slots_no_window_overlap(오류 이름은 slots_no_overlap)
-// - 시간대 → 매물: 트리거 slot_windows_no_slot_overlap(오류 이름은 slot_windows_no_overlap)
+// 같은 샵 매물·시간대의 겹침 규칙을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다(마이그레이션 0011 → 0028, S-110 #615).
+// "같은 묶음": 같은 샵·겹치는 시간·디자이너 이름이 같거나 한쪽이라도 비어 있다.
+// - 시간대끼리: 같은 디자이너(이름이 빈 서비스 포함)가 든 게시예정·게시중 시간대끼리만 막는다(트리거, 오류 이름 slot_windows_no_overlap)
+// - 한 시술 매물과 시간대: 겹쳐도 저장된다(예약할 때 연동)
+// - 같은 묶음의 예약은 하나만: 예약됨이 되는 매물과 판매 전 한 시술 매물은 같은 묶음의 예약된 매물과 겹치면 막는다(slots_same_time_reserved)
+// - 같은 서비스·같은 시작 시각의 판매 전·예약됨 한 시술 매물은 하나만(slots_same_menu_start_unique)
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import { menus, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 
 import { createTestShop, type TestShop, testSlot } from '../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../tests/db/test-db';
@@ -58,115 +60,168 @@ async function insertWindow(
   return row.id;
 }
 
-describeDb('시간대 매물 겹침 막기 (실제 DB)', () => {
+/** 디자이너 이름마다 메뉴를 하나씩 만든다(시간대 서비스 줄은 메뉴당 한 번) */
+async function menuFor(tx: TestTx, shop: TestShop, designerName: string | null) {
+  const [row] = await tx
+    .insert(menus)
+    .values({
+      shopId: shop.shopId,
+      serviceType: 'cut',
+      name: `커트 ${designerName ?? '이름 없음'} ${crypto.randomUUID().slice(0, 4)}`,
+      listPrice: 20_000,
+      durationMinutes: 60,
+      sortOrder: 9,
+      designerName,
+    })
+    .returning({ id: menus.id });
+  return row.id;
+}
+
+/** 시간대와 그 서비스 줄(디자이너마다 한 줄)을 넣는다. 서비스 줄을 넣을 때 겹침을 본다 */
+async function insertWindowWith(
+  tx: TestTx,
+  shop: TestShop,
+  start: string,
+  end: string,
+  designers: (string | null)[],
+  extra: Partial<typeof slotWindows.$inferInsert> = {},
+) {
+  const windowId = await insertWindow(tx, shop, start, end, extra);
+  for (const designerName of designers) {
+    await tx.insert(slotWindowMenus).values({
+      windowId,
+      menuId: await menuFor(tx, shop, designerName),
+      serviceType: 'cut',
+      menuName: '커트',
+      listPrice: 20_000,
+      durationMinutes: 60,
+      discountRate: 30,
+      salePrice: 14_000,
+      designerName,
+    });
+  }
+  return windowId;
+}
+
+describeDb('같은 샵 매물·시간대 겹침 규칙 (실제 DB)', () => {
   afterAll(closeTestDb);
 
-  it('같은 샵의 게시예정·게시중 시간대끼리는 겹칠 수 없다. 이어 붙이기·마감한 시간대·다른 샵은 된다', async () => {
+  it('같은 디자이너(이름이 빈 서비스 포함)가 든 게시예정·게시중 시간대끼리만 겹칠 수 없다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const other = await createTestShop(tx, { status: 'approved' });
-      await insertWindow(tx, shop, '13:00', '18:00');
+      await insertWindowWith(tx, shop, '13:00', '18:00', ['지수']);
+      const window = (start: string, end: string, designers: (string | null)[], extra = {}) =>
+        violated(tx, (t) => insertWindowWith(t, shop, start, end, designers, extra));
 
+      // 같은 디자이너, 이름이 빈 서비스(모두와 묶인다), 같은 디자이너가 든 여러 디자이너 시간대는 막힌다
+      expect(await window('17:00', '19:00', ['지수'])).toBe('slot_windows_no_overlap');
+      expect(await window('15:00', '16:00', [null])).toBe('slot_windows_no_overlap');
+      expect(await window('15:00', '16:00', ['민지', '지수'], { status: 'scheduled' })).toBe(
+        'slot_windows_no_overlap',
+      );
+      // 다른 디자이너, 이어 붙이기, 마감한 시간대, 다른 샵은 된다
+      expect(await window('15:00', '16:00', ['민지'])).toBeNull();
+      expect(await window('18:00', '20:00', ['지수'])).toBeNull();
+      expect(await window('13:00', '18:00', ['지수'], { status: 'closed' })).toBeNull();
       expect(
-        await violated(tx, (t) => t.insert(slotWindows).values(windowRow(shop, '17:00', '19:00'))),
-      ).toBe('slot_windows_no_overlap');
-      expect(
-        await violated(tx, (t) =>
-          t.insert(slotWindows).values(windowRow(shop, '15:00', '16:00', { status: 'scheduled' })),
-        ),
-      ).toBe('slot_windows_no_overlap');
-      // 끝과 시작이 같으면 겹치지 않는다(10:00~12:00과 13:00~18:00처럼 점심시간을 빼고 이어 올린다)
-      expect(
-        await violated(tx, (t) => t.insert(slotWindows).values(windowRow(shop, '18:00', '20:00'))),
-      ).toBeNull();
-      expect(
-        await violated(tx, (t) =>
-          t.insert(slotWindows).values(windowRow(shop, '13:00', '18:00', { status: 'closed' })),
-        ),
-      ).toBeNull();
-      expect(
-        await violated(tx, (t) => t.insert(slotWindows).values(windowRow(other, '13:00', '18:00'))),
-      ).toBeNull();
-    });
-  });
-
-  it('한 시술 매물은 게시예정·게시중 시간대와 겹치면 slots_no_overlap으로 막힌다(마감한 시간대는 괜찮다)', async () => {
-    await withRollback(async (tx) => {
-      const shop = await createTestShop(tx, { status: 'approved' });
-      const windowId = await insertWindow(tx, shop, '13:00', '18:00');
-
-      expect(
-        await violated(tx, (t) => t.insert(slots).values(testSlot(shop, '17:00', '18:00'))),
-      ).toBe('slots_no_overlap');
-      expect(
-        await violated(tx, (t) =>
-          t.insert(slots).values(testSlot(shop, '12:00', '13:30', { status: 'scheduled' })),
-        ),
-      ).toBe('slots_no_overlap');
-      expect(
-        await violated(tx, (t) => t.insert(slots).values(testSlot(shop, '18:00', '19:00'))),
+        await violated(tx, (t) => insertWindowWith(t, other, '13:00', '18:00', ['지수'])),
       ).toBeNull();
 
-      // 마감한(closed) 매물은 겹쳐도 저장된다(제약 밖)
-      expect(
-        await violated(tx, (t) =>
-          t.insert(slots).values(testSlot(shop, '14:00', '15:00', { status: 'closed' })),
-        ),
-      ).toBeNull();
-
-      // 시간대를 마감하면 그 시간에 한 시술 매물을 올릴 수 있다
-      await tx.update(slotWindows).set({ status: 'closed' }).where(eq(slotWindows.id, windowId));
-      expect(
-        await violated(tx, (t) => t.insert(slots).values(testSlot(shop, '15:00', '16:00'))),
-      ).toBeNull();
-    });
-  });
-
-  it('시간대 안에서 만든 매물(window_id)은 그 시간대와 겹쳐도 되고, 그 매물끼리는 slots_no_overlap이 막는다', async () => {
-    await withRollback(async (tx) => {
-      const shop = await createTestShop(tx, { status: 'approved' });
-      const windowId = await insertWindow(tx, shop, '13:00', '18:00');
-
-      expect(
-        await violated(tx, (t) =>
-          t
-            .insert(slots)
-            .values(testSlot(shop, '13:00', '15:00', { windowId, status: 'reserved' })),
-        ),
-      ).toBeNull();
-      expect(
-        await violated(tx, (t) =>
-          t.insert(slots).values(testSlot(shop, '14:00', '15:00', { windowId })),
-        ),
-      ).toBe('slots_no_overlap');
-      expect(
-        await violated(tx, (t) =>
-          t.insert(slots).values(testSlot(shop, '15:00', '16:00', { windowId })),
-        ),
-      ).toBeNull();
-    });
-  });
-
-  it('시간대는 게시예정·게시중·예약됨 매물과 겹치면 막힌다(취소된 매물, 그 시간대 안 매물은 괜찮다)', async () => {
-    await withRollback(async (tx) => {
-      const shop = await createTestShop(tx, { status: 'approved' });
-      await tx.insert(slots).values(testSlot(shop, '10:00', '11:00', { status: 'reserved' }));
-      await tx.insert(slots).values(testSlot(shop, '11:00', '12:00', { status: 'cancelled' }));
-
-      expect(
-        await violated(tx, (t) => t.insert(slotWindows).values(windowRow(shop, '09:00', '12:00'))),
-      ).toBe('slot_windows_no_overlap');
-      expect(
-        await violated(tx, (t) => t.insert(slotWindows).values(windowRow(shop, '11:00', '13:00'))),
-      ).toBeNull();
-
-      // 마감한 시간대는 검사하지 않고, 다시 게시중으로 바꾸면 검사한다
-      const closedId = await insertWindow(tx, shop, '09:00', '12:00', { status: 'closed' });
+      // 마감한 시간대를 다시 게시중으로 바꿀 때도 본다
+      const closedId = await insertWindowWith(tx, shop, '13:00', '15:00', ['지수'], {
+        status: 'closed',
+      });
       expect(
         await violated(tx, (t) =>
           t.update(slotWindows).set({ status: 'published' }).where(eq(slotWindows.id, closedId)),
         ),
       ).toBe('slot_windows_no_overlap');
+    });
+  });
+
+  it('한 시술 매물과 시간대는 서로 겹쳐도 저장된다(예약할 때 연동한다)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      await insertWindowWith(tx, shop, '13:00', '18:00', [null]);
+      expect(
+        await violated(tx, (t) => t.insert(slots).values(testSlot(shop, '17:00', '18:00'))),
+      ).toBeNull();
+      await tx.insert(slots).values(testSlot(shop, '10:00', '11:00', { status: 'reserved' }));
+      expect(
+        await violated(tx, (t) => insertWindowWith(t, shop, '09:00', '12:00', [null])),
+      ).toBeNull();
+    });
+  });
+
+  it('같은 묶음의 예약은 하나만: 예약됨이 되는 매물과 판매 전 한 시술 매물은 같은 묶음의 예약과 겹치면 막힌다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const windowId = await insertWindowWith(tx, shop, '13:00', '18:00', ['지수', '민지']);
+      await tx
+        .insert(slots)
+        .values(testSlot(shop, '10:00', '11:00', { status: 'reserved', designerName: '지수' }));
+      const slot = (start: string, end: string, extra: Partial<typeof slots.$inferInsert>) =>
+        violated(tx, (t) => t.insert(slots).values(testSlot(shop, start, end, extra)));
+
+      // 같은 디자이너·이름이 빈 판매 전 한 시술 매물은 이미 예약이 있는 시간에 올릴 수 없다
+      expect(await slot('10:30', '11:30', { designerName: '지수' })).toBe(
+        'slots_same_time_reserved',
+      );
+      expect(await slot('10:30', '11:30', { status: 'scheduled' })).toBe(
+        'slots_same_time_reserved',
+      );
+      // 다른 디자이너, 이어 붙이기, 마감한 매물은 된다
+      expect(await slot('10:30', '11:30', { designerName: '민지' })).toBeNull();
+      expect(await slot('11:00', '12:00', { designerName: '지수' })).toBeNull();
+      expect(
+        await slot('10:00', '11:00', {
+          designerName: '지수',
+          status: 'closed',
+          closeReason: 'same_time_booked',
+          closedAt: at('09:00'),
+        }),
+      ).toBeNull();
+
+      // 시간대 안 칸: 판매 전(결제 중)은 보지 않고, 예약됨이 될 때 같은 묶음의 예약과 겹치면 막힌다
+      await tx
+        .insert(slots)
+        .values(
+          testSlot(shop, '14:00', '15:00', { windowId, status: 'reserved', designerName: '지수' }),
+        );
+      expect(await slot('14:00', '15:00', { windowId, designerName: '지수' })).toBeNull();
+      expect(
+        await slot('14:00', '15:00', { windowId, designerName: '지수', status: 'reserved' }),
+      ).toBe('slots_same_time_reserved');
+      expect(
+        await slot('14:00', '15:00', { windowId, designerName: '민지', status: 'reserved' }),
+      ).toBeNull();
+    });
+  });
+
+  it('같은 서비스·같은 시작 시각의 판매 전·예약됨 한 시술 매물은 하나만 둔다(시간대 안 칸·마감한 매물은 빼요)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const otherMenu = await menuFor(tx, shop, null);
+      const windowId = await insertWindowWith(tx, shop, '13:00', '18:00', ['민지']);
+      await tx.insert(slots).values(testSlot(shop, '10:00', '11:00'));
+      const slot = (start: string, end: string, extra: Partial<typeof slots.$inferInsert> = {}) =>
+        violated(tx, (t) => t.insert(slots).values(testSlot(shop, start, end, extra)));
+
+      expect(await slot('10:00', '11:00', { status: 'scheduled' })).toBe(
+        'slots_same_menu_start_unique',
+      );
+      // 다른 서비스는 같은 시각에 올릴 수 있다(겹쳐도 된다)
+      expect(await slot('10:00', '11:00', { menuId: otherMenu })).toBeNull();
+      expect(
+        await slot('10:00', '11:00', {
+          status: 'closed',
+          closeReason: 'other_channel',
+          closedAt: at('09:00'),
+        }),
+      ).toBeNull();
+      expect(await slot('14:00', '15:00', { windowId })).toBeNull();
+      expect(await slot('14:00', '15:00', { windowId })).toBeNull();
     });
   });
 
