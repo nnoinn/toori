@@ -109,7 +109,9 @@ export function sameTimeHeldSql(now: Date, viewerCustomerId?: string | null): SQ
     ne(other.id, slots.id),
     eq(other.status, 'published'),
     gt(other.holdExpiresAt, now),
-    // 일부러 틀리게(M1): 보는 손님 본인의 홀딩 빼기 없앰
+    viewerCustomerId
+      ? or(isNull(other.holdCustomerId), ne(other.holdCustomerId, viewerCustomerId))
+      : undefined,
   );
   return sql`exists (select 1 from ${slots} as same_time_other where ${held})`;
 }
