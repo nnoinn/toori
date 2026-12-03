@@ -128,7 +128,8 @@ export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
 /**
  * 문의하기 (C-109 고객·S-413 원장님·A-116 운영자 답변, #702 12/2 nnoinn 승인, 0030).
  * - 보낸 계정은 customer_id·owner_id 중 하나만 채운다(둘 다 진짜 외래 키). 유형은 그 계정 종류의 목록 안에서만
- * - 내용 길이(2,000자)와 사진 장수(3장)는 신고 메모처럼 저장 함수가 정책 값으로 본다. DB는 빈칸만 있는 내용을 막는다
+ * - 내용 길이(2,000자)와 사진 장수(3장)는 신고 메모처럼 저장 함수가 정책 값으로 본다. DB는 공백만 있는 내용을 막는다(btrim, 신고 메모와 같다.
+ *   줄바꿈·탭만 있는 내용은 저장 함수가 앞뒤 빈칸을 빼고 본다)
  * - 사진은 비공개 버킷 inquiry-photos 안의 경로(customers/{고객 id}/…, owners/{원장님 id}/…)다. 그 계정 폴더인지·파일이 있는지는 저장 함수가 본다
  * - 🟡 답변은 한 번만(고치거나 더하지 않는다, 더 물을 것은 새 문의로). 접수됨이면 답변·답변한 운영자·답변 시각이 모두 비고, 답변 완료면 모두 찬다
  * - 보관 3년: 답변 시각(없으면 받은 시각)부터 센다. 매일 예약 작업이 사진을 먼저 지우고 줄을 지운다. 탈퇴해도 계정 줄이 남아 문의는 보관 기간 동안 그대로다
@@ -159,9 +160,10 @@ export const inquiries = pgTable(
   },
   (t) => [
     check('inquiries_sender_check', sql`num_nonnulls(${t.customerId}, ${t.ownerId}) = 1`),
+    // 유형은 채워진 계정 종류의 목록 안에서만. 보낸 계정이 하나인지는 sender_check가 따로 본다(check마다 한 가지만 본다)
     check(
       'inquiries_category_check',
-      sql`(${t.customerId} is not null and ${inValues(t.category, INQUIRY_CUSTOMER_CATEGORIES)}) or (${t.ownerId} is not null and ${inValues(t.category, INQUIRY_OWNER_CATEGORIES)})`,
+      sql`(${t.customerId} is null or ${inValues(t.category, INQUIRY_CUSTOMER_CATEGORIES)}) and (${t.ownerId} is null or ${inValues(t.category, INQUIRY_OWNER_CATEGORIES)})`,
     ),
     check('inquiries_body_check', sql`btrim(${t.body}) <> ''`),
     check('inquiries_status_check', inValues(t.status, INQUIRY_STATUSES)),

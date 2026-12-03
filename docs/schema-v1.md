@@ -853,17 +853,17 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | customer_id | uuid, null → customers | 고객이 보낸 문의. 원장님 문의면 비어 있다 |
 | owner_id | uuid, null → owners | 원장님이 보낸 문의. 고객 문의면 비어 있다 |
 | category | text | 유형. 고객: `how_to`(이용 방법)·`booking_payment`(예약·결제·환불)·`bug`(오류 신고)·`feedback`(의견·제안)·`other`(기타). 원장님: `onboarding`(입점·가입)·`listing`(매물 등록)·`booking_settlement`(예약·정산)·`bug`·`feedback`·`other` |
-| body | text | 내용. 빈칸만은 막는다(`inquiries_body_check`). 길이(2,000자)는 저장 함수가 정책 값으로 본다 |
+| body | text | 내용. 공백만 있는 내용은 막는다(`inquiries_body_check`, btrim으로 신고 메모와 같다). 줄바꿈·탭만 있는 내용과 길이(2,000자)는 저장 함수가 본다 |
 | photo_paths | text[] | 비공개 버킷 `inquiry-photos` 안의 사진 경로(기본 빈 목록). 장수(3장)는 저장 함수가 본다 |
 | reservation_id | uuid, null → reservations | 관련 예약(선택). 고객은 본인 예약, 원장님은 본인 샵 예약만(저장 함수가 본다) |
 | status | text | `open`(접수됨)·`answered`(답변 완료) |
-| answer | text, null | 운영자 답변. 빈칸만은 막는다(`inquiries_answer_check`) |
+| answer | text, null | 운영자 답변. 공백만 있는 답변은 막는다(`inquiries_answer_check`) |
 | answered_by | uuid, null → profiles | 답변한 운영자 |
 | answered_at | timestamptz, null | 답변 시각 |
 | created_at | timestamptz | 받은 시각 |
 
 - 보낸 계정은 `customer_id`·`owner_id` 중 하나만 채운다(`inquiries_sender_check`, `num_nonnulls(...) = 1`). 둘 다 진짜 외래 키라 없는 계정을 가리킬 수 없다(12/2 (가)).
-- 유형은 그 계정 종류의 목록 안에서만(`inquiries_category_check`).
+- 유형은 채워진 계정 종류의 목록 안에서만(`inquiries_category_check`). check마다 한 가지만 봐서, 보낸 계정이 없거나 둘이면 `inquiries_sender_check`가 막는다.
 - 🟡 답변은 한 번이다. 고치거나 더하지 않고, 더 물을 것은 새 문의로 보낸다. 접수됨이면 답변·답변한 운영자·답변 시각이 모두 비고, 답변 완료면 모두 찬다(`inquiries_answered_check`).
 - 사진 경로는 `customers/{고객 id}/{무작위}.{jpg|png|webp}`, `owners/{원장님 id}/…`. 보낼 때 저장 함수가 그 계정 폴더 안의 실제로 있는 파일인지 본다. 파일당 5MB, JPG·PNG·WEBP. 문의한 본인과 운영자만 서버가 주는 짧은 주소로 본다.
 - 보내지 않은 사진: 매일 오후 1시 예약 작업이 버킷 파일 목록을 읽어 어느 문의도 가리키지 않고 올린 지 하루가 지난 파일을 지운다(사업자등록증 정리 #478과 같은 방식, 12/2 (가)).

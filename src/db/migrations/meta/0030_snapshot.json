@@ -1,5 +1,5 @@
 {
-  "id": "b9b57b18-15f2-4ccb-a4e8-2d3f4e36ce1f",
+  "id": "92d1beae-55f8-4faa-ad44-2b93be5d7a16",
   "prevId": "c95a6629-57c0-426a-bcc2-8c049ffd8cfb",
   "version": "7",
   "dialect": "postgresql",
@@ -990,7 +990,7 @@
         },
         "inquiries_category_check": {
           "name": "inquiries_category_check",
-          "value": "(\"inquiries\".\"customer_id\" is not null and \"inquiries\".\"category\" in ('how_to', 'booking_payment', 'bug', 'feedback', 'other')) or (\"inquiries\".\"owner_id\" is not null and \"inquiries\".\"category\" in ('onboarding', 'listing', 'booking_settlement', 'bug', 'feedback', 'other'))"
+          "value": "(\"inquiries\".\"customer_id\" is null or \"inquiries\".\"category\" in ('how_to', 'booking_payment', 'bug', 'feedback', 'other')) and (\"inquiries\".\"owner_id\" is null or \"inquiries\".\"category\" in ('onboarding', 'listing', 'booking_settlement', 'bug', 'feedback', 'other'))"
         },
         "inquiries_body_check": {
           "name": "inquiries_body_check",

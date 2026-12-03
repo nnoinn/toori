@@ -1,6 +1,6 @@
 // 문의하기 표(마이그레이션 0030, C-109·S-413·A-116, #702)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // - 보낸 계정은 고객·원장님 중 하나만이고, 유형은 그 계정 종류의 목록 안에서만이다
-// - 빈칸만 있는 내용·답변은 막는다. 접수됨이면 답변 칸이 모두 비고, 답변 완료면 모두 찬다(답변은 한 번, 🟡)
+// - 공백만 있는 내용·답변은 막는다(btrim, 줄바꿈·탭만 있는 내용은 저장 함수가 막는다). 접수됨이면 답변 칸이 모두 비고, 답변 완료면 모두 찬다(답변은 한 번, 🟡)
 // - 관련 예약·답변한 운영자는 실제 줄을 가리킨다
 // 내용 길이·사진 장수·사진 경로가 그 계정 폴더인지는 저장 함수가 본다(DB가 보지 않는다)
 
@@ -143,10 +143,10 @@ describeDb('문의하기 표 (실제 DB)', () => {
     });
   });
 
-  it('빈칸만 있는 내용은 막는다', async () => {
+  it('공백만 있는 내용은 막는다(줄바꿈·탭만 있는 내용은 저장 함수가 막는다)', async () => {
     await withRollback(async (tx) => {
       const { customerId } = await accounts(tx);
-      for (const body of ['', '   ', '\n\t']) {
+      for (const body of ['', '   ']) {
         expect(
           await failure(tx, (t) =>
             t.insert(inquiries).values({ customerId, category: 'other', body }),
@@ -204,12 +204,19 @@ describeDb('문의하기 표 (실제 DB)', () => {
 
   it('상태는 접수됨·답변 완료뿐이고, 관련 예약·답변한 운영자는 실제 줄을 가리킨다', async () => {
     await withRollback(async (tx) => {
-      const { customerId } = await accounts(tx);
+      const { customerId, adminUserId } = await accounts(tx);
       expect(
         await failure(tx, (t) =>
-          t
-            .insert(inquiries)
-            .values({ customerId, category: 'other', body: '질문', status: 'closed' }),
+          t.insert(inquiries).values({
+            customerId,
+            category: 'other',
+            body: '질문',
+            status: 'closed',
+            // 답변 칸을 채워서 답변 칸 check가 아니라 상태 check가 걸리게 한다
+            answer: '답변',
+            answeredBy: adminUserId,
+            answeredAt: ANSWERED_AT,
+          }),
         ),
       ).toMatchObject(checkFailure('inquiries_status_check'));
       expect(
