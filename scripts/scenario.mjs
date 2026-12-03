@@ -175,6 +175,8 @@ export const BOOKING_LINKS = {
   // 쿠폰은 고객의 것이라 지우지 않는다. 쓴 쿠폰은 다시 쓸 수 있게, 보상 쿠폰은 원인 예약만 비운다
   'coupons.used_order_id': 'unlink',
   'coupons.source_reservation_id': 'unlink',
+  // 문의(C-109·S-413, #702)는 고객·원장님이 보낸 기록이라 지우지 않고 관련 예약만 비운다
+  'inquiries.reservation_id': 'unlink',
 };
 
 /**
@@ -201,6 +203,7 @@ async function deleteBookings(sql, orderIds) {
   await sql`delete from settlement_items where order_id in (${orderIds()})`;
   await sql`update coupons set used_order_id = null, used_at = null where used_order_id in (${orderIds()})`;
   await sql`update coupons set source_reservation_id = null where source_reservation_id in (${reservationIds()})`;
+  await sql`update inquiries set reservation_id = null where reservation_id in (${reservationIds()})`;
   await sql`delete from refunds where order_id in (${orderIds()})`;
   await sql`delete from reservations where order_id in (${orderIds()})`;
   await sql`delete from orders where id in (${orderIds()})`;
