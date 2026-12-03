@@ -27,7 +27,8 @@ type ShopReview = {
   businessName: string;
 };
 
-let before: ShopReview;
+// 테스트 전 값. 폰 크기 실행처럼 테스트를 건너뛰면 beforeEach가 돌지 않아 비어 있다(그때는 되돌릴 것도 없다)
+let before: ShopReview | undefined;
 
 test.beforeEach(async () => {
   before = await shopReview();
@@ -35,7 +36,9 @@ test.beforeEach(async () => {
 });
 
 test.afterEach(async () => {
+  if (!before) return;
   await restoreShopReview(before);
+  before = undefined;
 });
 
 test('입점 승인 뒤에는 사업자 정보가 읽기 전용이고, 변경은 카카오톡 채널로 문의하라고 안내한다', async ({
@@ -88,7 +91,7 @@ test('입점 신청이 반려되면 사유를 보여 주고, 고쳐서 다시 �
   await expect(notice).toBeVisible();
   await expect(notice).toContainText(`사유: ${REJECTION_REASON}`);
   const name = page.getByLabel('상호', { exact: true });
-  await expect(name).toHaveValue(before.businessName);
+  await expect(name).toHaveValue(before!.businessName);
 
   // 3. 상호를 고치고 [고쳐서 다시 신청하기] → 다시 신청 문구
   await name.fill(NEW_BUSINESS_NAME);
