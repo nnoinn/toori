@@ -153,7 +153,7 @@ export async function readWindowBlocks(
       windowId: slotWindowBlocks.windowId,
       start: slotWindowBlocks.startAt,
       end: slotWindowBlocks.endAt,
-      designerName: slotWindowBlocks.designerName,
+      designerName: sql<string | null>`null`, // 돌연변이: 막은 디자이너 무시(늘 전체)
     })
     .from(slotWindowBlocks)
     .where(inArray(slotWindowBlocks.windowId, ids))

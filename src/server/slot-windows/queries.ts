@@ -81,7 +81,7 @@ export async function listSlotWindows(
       menus: menusByWindow.get(window.windowId) ?? [],
       occupied: [
         ...(occupiedByShop.get(window.shopId) ?? []),
-        ...(blocksByWindow.get('mutation-ignore') ?? []), // 돌연변이: 목록에서 막은 시간 무시
+        ...(blocksByWindow.get(window.windowId) ?? []),
       ],
       now: query.now,
     });
@@ -137,7 +137,7 @@ export async function readWindowView(
     menus: windowMenuViews({
       window: { start: window.startAt, end: window.endAt },
       menus: menus.get(window.windowId) ?? [],
-      occupied: [...occupied, ...(blocks.get(window.windowId) ?? [])],
+      occupied: [...occupied, ...(blocks.get('mutation-ignore') ?? [])], // 돌연변이: 상세에서 막은 시간 무시
       now: query.now,
     }),
   };
