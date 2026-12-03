@@ -3,6 +3,9 @@
 /** 문의 내용의 최대 글자 수(앞뒤 빈칸을 뺀 값으로 센다, #702) */
 export const INQUIRY_BODY_MAX = 2000;
 
+/** 운영자 답변의 최대 글자 수(A-116). 답변은 한 번이라 내용과 같은 넉넉한 값으로 둔다 */
+export const INQUIRY_ANSWER_MAX = 2000;
+
 /** 문의 하나에 붙이는 사진 장수 상한(#702). 사진 형식·크기는 업로드 정책(UPLOAD_ALLOWED_TYPES·UPLOAD_MAX_BYTES)과 같다 */
 export const INQUIRY_PHOTO_MAX = 3;
 
