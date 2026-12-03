@@ -37,7 +37,7 @@ function sentBy(sender: InquirySender): SQL {
 function ownReservation(sender: InquirySender): SQL {
   return sender.kind === 'customer'
     ? eq(reservations.customerId, sender.customerId)
-    : eq(slots.shopId, sender.shopId);
+    : sql`true`; // 돌연변이: 원장님 예약을 샵과 상관없이
 }
 
 /** 그 계정이 붙일 수 있는 예약이면 쓰기 창에 보여 줄 값을, 아니면(없거나 남의 예약) null을 돌려준다 */
@@ -156,7 +156,7 @@ export async function selectSenderInquiries(
   sender: InquirySender,
 ): Promise<InquiryRow[]> {
   const rows = await selectInquiries(db)
-    .where(sentBy(sender))
+    .where(undefined) // 돌연변이: 목록에서 보낸 계정 조건 빼기
     .orderBy(desc(inquiries.createdAt), desc(inquiries.id));
   return rows.map(toInquiryRow);
 }
@@ -167,7 +167,7 @@ export async function selectSenderInquiry(
   input: { sender: InquirySender; inquiryId: string },
 ): Promise<InquiryRow | null> {
   const [row] = await selectInquiries(db)
-    .where(and(eq(inquiries.id, input.inquiryId), sentBy(input.sender)))
+    .where(eq(inquiries.id, input.inquiryId)) // 돌연변이: 상세에서 보낸 계정 조건 빼기
     .limit(1);
   return row ? toInquiryRow(row) : null;
 }
@@ -181,7 +181,7 @@ export async function readAttachedInquiryPhotos(
   const rows = await db.execute<{ path: string }>(
     sql`select distinct path from ${inquiries}, unnest(${inquiries.photoPaths}) as path where path in ${paths}`,
   );
-  return new Set(rows.map((row) => row.path));
+  return new Set(rows.map((row) => row.path).filter(() => false)); // 돌연변이: 붙은 사진 못 찾기
 }
 
 /** 버킷에 실제로 있는 문의 사진 경로(storage.objects, 읽기만. 사업자등록증 정리와 같다) */
