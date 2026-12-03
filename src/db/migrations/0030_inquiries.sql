@@ -14,12 +14,12 @@ CREATE TABLE "inquiries" (
 	"answered_by" uuid,
 	"answered_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "inquiries_sender_check" CHECK (num_nonnulls("inquiries"."customer_id", "inquiries"."owner_id") >= 0),
-	CONSTRAINT "inquiries_category_check" CHECK (true),
-	CONSTRAINT "inquiries_body_check" CHECK (true),
+	CONSTRAINT "inquiries_sender_check" CHECK (num_nonnulls("inquiries"."customer_id", "inquiries"."owner_id") = 1),
+	CONSTRAINT "inquiries_category_check" CHECK (("inquiries"."customer_id" is not null and "inquiries"."category" in ('how_to', 'booking_payment', 'bug', 'feedback', 'other')) or ("inquiries"."owner_id" is not null and "inquiries"."category" in ('onboarding', 'listing', 'booking_settlement', 'bug', 'feedback', 'other'))),
+	CONSTRAINT "inquiries_body_check" CHECK (btrim("inquiries"."body") <> ''),
 	CONSTRAINT "inquiries_status_check" CHECK ("inquiries"."status" in ('open', 'answered')),
-	CONSTRAINT "inquiries_answered_check" CHECK (true),
-	CONSTRAINT "inquiries_answer_check" CHECK (true)
+	CONSTRAINT "inquiries_answered_check" CHECK (("inquiries"."status" = 'open') = ("inquiries"."answered_at" is null) and ("inquiries"."answered_at" is null) = ("inquiries"."answered_by" is null) and ("inquiries"."answered_at" is null) = ("inquiries"."answer" is null)),
+	CONSTRAINT "inquiries_answer_check" CHECK ("inquiries"."answer" is null or btrim("inquiries"."answer") <> '')
 );
 --> statement-breakpoint
 ALTER TABLE "inquiries" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
