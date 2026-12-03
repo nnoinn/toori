@@ -117,7 +117,7 @@ PR 검사가 자동으로 막는 것:
 | CANCEL-03 | 30시간 전 취소(10% 할인, 45,000원 결제): 31,500원 환불, 원장님 기준 금액 13,500원. 쿠폰 3,000원을 썼으면(42,000원 결제) 쿠폰은 돌려주지 않고 29,400원 환불, 원장님 기준 금액은 그대로 13,500원 | 정산 예시 3장·C-407 | ✅ | `tests/docs/rule-docs.test.ts` 3장·4장 고객 취소 표<br>`src/server/refunds/calc-refund.test.ts` 쿠폰 3,000원을 쓴 결제(42,000원)는 결제액 기준 환불 |
 | CANCEL-04 | 6시간 미만이나 시작 뒤에는 화면뿐 아니라 서버도 취소를 막는다 | X-202 | ✅ | `src/server/refunds/cancel.test.ts` 6시간 미만·시작 뒤면 NOT_REFUNDABLE(서버도 막는다) |
 | CANCEL-05 | 취소를 두 번 눌러도 환불은 한 번이고, 결과를 모르면 정리 작업이 마무리한다 | W14 | ✅ | `src/server/refunds/cancel.test.ts` 다른 요청이 같은 취소를 시작했으면(두 번 누름)<br>`src/server/payments/confirm-concurrency.db.test.ts` 자동 취소를 동시에 두 번 기록해도 환불 기록은 한 줄이다 |
-| CANCEL-06 | 고객이 취소하면 원장님에게 재등록을 묻고(시작 전일 때만), 같은 조건의 새 매물을 바로 게시한다. 취소된 매물은 '취소'로 남고, 같은 매물로 두 번 재등록하지 못한다 | S-400·S-408 | ✅ | `src/server/notifications/alerts.test.ts` 고객 취소: 시작 전이면 원장님에게만 재등록 화면으로<br>`src/app/owner/(console)/slots/relist.test.ts` 취소됐고 시작 전이고 아직 재등록하지 않은 매물만<br>`src/app/owner/(console)/slots/relist-store.db.test.ts` 같은 매물로 두 번 재등록하지 못한다 |
+| CANCEL-06 | 고객이 취소하면 원장님에게 재등록을 묻고(시작 전일 때만), 같은 조건의 새 매물을 바로 게시한다. 취소된 매물은 '취소'로 남고, 같은 매물로 두 번 재등록하지 못한다 | S-400·S-408 | ✅ | `src/server/notifications/alerts.test.ts` 고객 취소: 시작 전이면 원장님에게만 재등록 화면으로<br>`src/app/owner/(console)/slots/relist.test.ts` 취소됐고 시작 전이고 아직 재등록하지 않은 매물만<br>`src/app/owner/(console)/slots/relist-store.db.test.ts` 같은 매물로 두 번 재등록하지 못한다<br>`tests/e2e/owner-relist.spec.ts` 손님이 예약을 취소하면 원장님에게 재등록 알림이 가고 |
 
 ## 7. 합의 후 취소
 
