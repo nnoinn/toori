@@ -137,7 +137,7 @@ export async function readWindowView(
     menus: windowMenuViews({
       window: { start: window.startAt, end: window.endAt },
       menus: menus.get(window.windowId) ?? [],
-      occupied: [...occupied, ...(blocks.get('mutation-ignore') ?? [])], // 돌연변이: 상세에서 막은 시간 무시
+      occupied: [...occupied, ...(blocks.get(window.windowId) ?? [])],
       now: query.now,
     }),
   };
