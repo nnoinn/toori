@@ -41,7 +41,7 @@ export function BusinessInfoForm({
   today: string;
   initial: BusinessInfo;
 }) {
-  if (initial.status === 'withdrawn') return <BusinessInfoReadOnly shopId={shopId} info={initial} />;
+  if (initial.status === 'approved') return <BusinessInfoReadOnly shopId={shopId} info={initial} />;
   return <BusinessInfoEditor shopId={shopId} today={today} initial={initial} />;
 }
 
