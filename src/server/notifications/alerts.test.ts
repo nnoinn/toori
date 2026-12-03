@@ -748,11 +748,22 @@ describe('문의 답변 (A-116, #719 문구·주소)', () => {
   });
 
   it('탈퇴한 계정이나 없는 문의에는 보내지 않는다', async () => {
-    state.row = { ...ROW, customerWithdrawnAt: new Date('2026-12-01T00:00:00Z') };
-    notifyInquiryAnswered(db, 'inq-1');
-    state.row = null;
-    notifyInquiryAnswered(db, 'inq-2');
-    await runAfterTasks();
+    // 알림은 응답 뒤에 읽으므로 경우마다 바로 돌린다
+    for (const row of [
+      { ...ROW, customerWithdrawnAt: new Date('2026-12-01T00:00:00Z') },
+      {
+        ...ROW,
+        customerUserId: null,
+        ownerUserId: 'owner-user',
+        ownerWithdrawnAt: new Date('2026-12-01T00:00:00Z'),
+      },
+      null,
+    ]) {
+      state.row = row;
+      state.afterTasks = [];
+      notifyInquiryAnswered(db, 'inq-1');
+      await runAfterTasks();
+    }
     expect(state.notified).toEqual([]);
   });
 });
