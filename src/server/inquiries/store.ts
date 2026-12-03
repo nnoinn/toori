@@ -35,9 +35,7 @@ function sentBy(sender: InquirySender): SQL {
 
 /** 그 계정이 붙일 수 있는 예약만: 고객은 본인 예약, 원장님은 본인 샵 예약 */
 function ownReservation(sender: InquirySender): SQL {
-  return sender.kind === 'customer'
-    ? eq(reservations.customerId, sender.customerId)
-    : sql`true`; // 돌연변이: 원장님 예약을 샵과 상관없이
+  return sender.kind === 'customer' ? eq(reservations.customerId, sender.customerId) : sql`true`; // 돌연변이: 원장님 예약을 샵과 상관없이
 }
 
 /** 그 계정이 붙일 수 있는 예약이면 쓰기 창에 보여 줄 값을, 아니면(없거나 남의 예약) null을 돌려준다 */
