@@ -95,7 +95,7 @@ export async function relistSlotInDb(
   if (problem) return fail(problem, RELIST_MESSAGES[problem]);
 
   const created = await createSlotInDb(db, shopId, createdBy, relistInput(slot), now, {
-    relistedFromSlotId: slot.id,
+    relistedFromSlotId: undefined,
   });
   if (created.ok) return created;
   return fail(created.error.code, relistDraftMessage(created.error.code, created.error.message));
