@@ -345,3 +345,12 @@ PR 검사가 자동으로 막는 것:
 | SAME-04 | 손님 취소·합의 후 취소·운영자 취소·무효로 예약이 끝나면, 같이 마감된 매물은 시작 전이고 그 묶음에 다른 예약이 없고 같은 서비스·같은 시각으로 새로 올린 매물이 없고 샵이 승인·게시 중일 때 저절로 다시 열린다(게시 시각 전이면 게시예정) | S-110 🟡, #615 | ✅ | `src/server/slots/same-time.db.test.ts` 손님이 취소하면 같이 마감된 매물을 다시 열고 |
 | SAME-05 | 원장님 사정 취소(운영자가 대신 처리한 것 포함)로 끝나면 같이 마감된 매물은 저절로 열리지 않고, 시작 전까지 원장님이 [다시 열기]를 누를 때 한 번만 열린다(다시 연 시각을 남긴다). 다른 샵·다른 취소·시작이 지남·게시 멈춤이면 열지 않는다 | S-110 6번, #615 | ✅ | `src/server/slots/same-time.db.test.ts` 원장님 사정 취소는 저절로 열지 않고 |
 
+## 23. 문의하기 (C-109·S-413·A-116)
+
+고객·원장님이 같은 함수를 쓰고, 어느 계정인지는 세션(로그인 때 고른 모드)으로 정한다(연결 31 #719).
+
+| ID | 시나리오와 기대 | 근거 | 상태 | 테스트 |
+| --- | --- | --- | --- | --- |
+| INQUIRY-01 | 고객·원장님(입점 승인 전 포함)은 그 계정 종류의 유형으로 문의를 보낸다. 내용은 앞뒤 빈칸을 빼고 1~2,000자, 사진은 0~3장이고, 틀리면 무엇이 틀렸는지 알린다. 보낸 계정은 세션에서만 정하고 운영자 모드·가입 전은 막는다 | C-109·S-413, #702·#719 | ✅ | `src/server/inquiries/rules.test.ts` 유형은 그 계정 종류의 목록 안에서만<br>`src/server/inquiries/rules.test.ts` 내용은 앞뒤 빈칸<br>`src/server/inquiries/actions.test.ts` 세션 계정으로 다듬은 내용·사진·관련 예약을 저장한다<br>`src/server/inquiries/sender.test.ts` 로그인 안 함·가입 전·운영자 모드는 막는다 |
+| INQUIRY-02 | 사진은 그 계정 폴더(customers/{고객 id}/, owners/{원장님 id}/)의 업로드 주소로 올리고(JPG·PNG·WEBP 5MB까지), 보낼 때 그 폴더의 서버가 만든 경로이고 버킷에 실제로 있고 다른 문의에 붙지 않은 사진만 받는다 | #702, #719 | ✅ | `src/server/inquiries/actions.test.ts` 지금 계정 폴더<br>`src/server/inquiries/actions.test.ts` 사진 경로가 내 폴더가 아니거나<br>`src/server/inquiries/actions.test.ts` 버킷에 없는 사진이나 이미 다른 문의에 붙은 사진이면<br>`src/server/storage/paths.test.ts` 그 계정 폴더의, 서버가 만든 모양인 사진 경로만 |
+| INQUIRY-03 | 관련 예약은 고객은 본인 예약, 원장님은 본인 샵 예약만 붙이고 읽는다. 내 문의 목록·상세는 보낸 계정의 문의만 최근 것부터 보이고, 사진은 5분 열리는 주소로 준다 | X-102, #719 | ✅ | `src/server/inquiries/store.db.test.ts` 관련 예약: 고객은 본인 예약만<br>`src/server/inquiries/store.db.test.ts` 보낸 계정의 문의만 최근 것부터<br>`src/server/inquiries/store.db.test.ts` 문의 하나는 보낸 계정만 읽는다<br>`src/server/inquiries/read.test.ts` 세션 계정의 문의를 주고, 사진은 5분 |
