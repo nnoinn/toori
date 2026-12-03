@@ -110,7 +110,7 @@ export function PayoutForm({
       if (result.ok) {
         setEditing(false);
         setForm(EMPTY);
-        setStatus({ kind: 'saved', text: `${savedText} (${form.accountNumber})` });
+        setStatus({ kind: 'saved', text: savedText });
         return;
       }
       setErrors(result.error.fieldErrors ?? {});
