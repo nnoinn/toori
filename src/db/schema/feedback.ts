@@ -1,9 +1,10 @@
-// 손님 의견 테이블: 신고(C-311·A-111)와 이용 만족도 별점(C-508) (docs/schema-v1.md 8장, #616, 11/27 제안·11/29 nnoinn 승인).
+// 손님 의견 테이블: 신고(C-311·A-111)와 이용 만족도 별점(C-508) (docs/schema-v1.md 8장, #616, 11/27 제안·11/29 nnoinn 승인),
+// 문의하기(C-109·S-413·A-116, #702 12/2 nnoinn 승인).
 
 import { sql } from 'drizzle-orm';
 import { check, index, integer, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
-import { customers, profiles } from './accounts';
+import { customers, owners, profiles } from './accounts';
 import { reservations } from './payments';
 import { shops } from './shops';
 import { slots, slotWindows } from './slots';
@@ -98,4 +99,86 @@ export const reservationRatings = pgTable(
     createdAt: createdAt(),
   },
   (t) => [check('reservation_ratings_score_check', sql`${t.score} between 1 and 5`)],
+).enableRLS();
+
+/** 고객 문의 유형(C-109): 이용 방법 / 예약·결제·환불 / 오류 신고 / 의견·제안 / 기타 */
+export const INQUIRY_CUSTOMER_CATEGORIES = [
+  'how_to',
+  'booking_payment',
+  'bug',
+  'feedback',
+  'other',
+] as const;
+/** 원장님 문의 유형(S-413): 입점·가입 / 매물 등록 / 예약·정산 / 오류 신고 / 의견·제안 / 기타 */
+export const INQUIRY_OWNER_CATEGORIES = [
+  'onboarding',
+  'listing',
+  'booking_settlement',
+  'bug',
+  'feedback',
+  'other',
+] as const;
+export type InquiryCategory =
+  (typeof INQUIRY_CUSTOMER_CATEGORIES)[number] | (typeof INQUIRY_OWNER_CATEGORIES)[number];
+
+/** 문의 상태: 접수됨 / 답변 완료 (A-116) */
+export const INQUIRY_STATUSES = ['open', 'answered'] as const;
+export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
+
+/**
+ * 문의하기 (C-109 고객·S-413 원장님·A-116 운영자 답변, #702 12/2 nnoinn 승인, 0030).
+ * - 보낸 계정은 customer_id·owner_id 중 하나만 채운다(둘 다 진짜 외래 키). 유형은 그 계정 종류의 목록 안에서만
+ * - 내용 길이(2,000자)와 사진 장수(3장)는 신고 메모처럼 저장 함수가 정책 값으로 본다. DB는 빈칸만 있는 내용을 막는다
+ * - 사진은 비공개 버킷 inquiry-photos 안의 경로(customers/{고객 id}/…, owners/{원장님 id}/…)다. 그 계정 폴더인지·파일이 있는지는 저장 함수가 본다
+ * - 🟡 답변은 한 번만(고치거나 더하지 않는다, 더 물을 것은 새 문의로). 접수됨이면 답변·답변한 운영자·답변 시각이 모두 비고, 답변 완료면 모두 찬다
+ * - 보관 3년: 답변 시각(없으면 받은 시각)부터 센다. 매일 예약 작업이 사진을 먼저 지우고 줄을 지운다. 탈퇴해도 계정 줄이 남아 문의는 보관 기간 동안 그대로다
+ */
+export const inquiries = pgTable(
+  'inquiries',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    // 고객이 보낸 문의. 원장님 문의면 비어 있다
+    customerId: uuid().references(() => customers.id),
+    // 원장님이 보낸 문의. 고객 문의면 비어 있다
+    ownerId: uuid().references(() => owners.id),
+    category: text().notNull(),
+    body: text().notNull(),
+    // 비공개 버킷 안의 사진 경로. 없으면 빈 목록
+    photoPaths: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    // 관련 예약(선택). 고객은 본인 예약, 원장님은 본인 샵 예약만 붙인다(저장 함수가 본다)
+    reservationId: uuid().references(() => reservations.id),
+    status: text().notNull().default('open'),
+    // 운영자 답변과 답변한 운영자·시각. 접수됨이면 비어 있다
+    answer: text(),
+    answeredBy: uuid().references(() => profiles.id),
+    answeredAt: timestamptz(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check('inquiries_sender_check', sql`num_nonnulls(${t.customerId}, ${t.ownerId}) = 1`),
+    check(
+      'inquiries_category_check',
+      sql`(${t.customerId} is not null and ${inValues(t.category, INQUIRY_CUSTOMER_CATEGORIES)}) or (${t.ownerId} is not null and ${inValues(t.category, INQUIRY_OWNER_CATEGORIES)})`,
+    ),
+    check('inquiries_body_check', sql`btrim(${t.body}) <> ''`),
+    check('inquiries_status_check', inValues(t.status, INQUIRY_STATUSES)),
+    // 접수됨이면 답변 칸이 모두 비고, 답변 완료면 모두 찬다. 답변도 빈칸만은 막는다
+    check(
+      'inquiries_answered_check',
+      sql`(${t.status} = 'open') = (${t.answeredAt} is null) and (${t.answeredAt} is null) = (${t.answeredBy} is null) and (${t.answeredAt} is null) = (${t.answer} is null)`,
+    ),
+    check('inquiries_answer_check', sql`${t.answer} is null or btrim(${t.answer}) <> ''`),
+    // 운영자 목록(상태별 최근 순)
+    index('inquiries_status_created_at_idx').on(t.status, t.createdAt),
+    // 내 문의(고객·원장님 각각)
+    index('inquiries_customer_id_created_at_idx')
+      .on(t.customerId, t.createdAt)
+      .where(sql`${t.customerId} is not null`),
+    index('inquiries_owner_id_created_at_idx')
+      .on(t.ownerId, t.createdAt)
+      .where(sql`${t.ownerId} is not null`),
+  ],
 ).enableRLS();

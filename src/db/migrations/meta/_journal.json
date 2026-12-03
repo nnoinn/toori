@@ -211,6 +211,13 @@
       "when": 1796224937206,
       "tag": "0029_window_blocks",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796291239014,
+      "tag": "0030_inquiries",
+      "breakpoints": true
     }
   ]
 }
