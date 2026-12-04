@@ -22,6 +22,7 @@ import {
 import type { ReservationStatus } from '@/db/schema/payments';
 import { hoursUntil } from '@/lib/time';
 import { recordAdminAction } from '@/server/admin/action-store';
+import { reopenSameTimeAfterCancel } from '@/server/slots/same-time';
 
 import { voidBlockReason } from './void-rules';
 
@@ -30,7 +31,7 @@ export const VOID_DISPUTE_RESULT = '예약을 무효로 처리해서 결론을 �
 
 type Db = ReturnType<typeof getDb>;
 type DbReader = Pick<Db, 'select'>;
-type Tx = Pick<Db, 'select' | 'insert' | 'update' | 'delete'>;
+type Tx = Pick<Db, 'select' | 'insert' | 'update' | 'delete' | 'execute'>;
 
 /** 무효로 할 예약의 값 */
 export type VoidTarget = {
@@ -226,6 +227,12 @@ export async function finishVoid(
     .where(eq(reservations.id, input.reservationId));
   if (wasConfirmed) {
     await tx.update(slots).set({ status: 'cancelled' }).where(eq(slots.id, input.slotId));
+    // 같이 마감된 같은 시간 매물(S-110)을 다시 연다(무효는 원장님 요청이라 원장님 사정 취소처럼 묻지 않는다)
+    await reopenSameTimeAfterCancel(tx, {
+      reservationId: input.reservationId,
+      slotId: input.slotId,
+      now: input.now,
+    });
   }
 
   await tx

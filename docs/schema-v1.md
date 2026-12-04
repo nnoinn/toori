@@ -37,6 +37,7 @@ erDiagram
   slots ||--o| slots : "재등록 원본"
   shops ||--o{ slot_windows : "시간대 매물"
   slot_windows ||--o{ slot_window_menus : "올린 서비스"
+  slot_windows ||--o{ slot_window_blocks : "부분 마감"
   slot_windows ||--o{ slots : "예약할 때 만든 매물"
   slots ||--o| reservations : ""
   customers ||--o{ orders : ""
@@ -314,16 +315,14 @@ erDiagram
 
 **홀딩.** "저장 상태가 게시중으로 계산되고, 홀딩이 없거나 `hold_expires_at`이 지난 경우에만" 홀딩을 거는 업데이트 한 번으로 처리한다(동시에 눌러도 한 명만 성공). 한 고객이 동시에 1개만 홀딩하도록 서버에서 확인한다. 만료된 홀딩은 시각 비교로 무시한다.
 
-**시간 겹침 막기(S-209).** 같은 샵에서 `scheduled`·`published`·`reserved` 매물끼리 시간(`start_at`~`end_at`)이 겹치지 않게 DB 제약으로 막는다.
+**같은 시간 매물(S-110, 0028, #615).** 0002의 겹침 제약(`slots_no_overlap`, S-209)은 0028에서 뺐다. 같은 샵에 시간이 겹치는 매물을 여러 개 둘 수 있고, "같은 묶음"(같은 샵·겹치는 시간·디자이너 이름이 같거나 한쪽이라도 비어 있음)끼리 예약할 때 연동한다(`src/server/slots/same-time.ts`).
 
-```sql
--- btree_gist 확장 필요. Drizzle 스키마로 표현이 안 되면 마이그레이션 SQL에 직접 쓴다
-ALTER TABLE slots ADD CONSTRAINT slots_no_overlap
-  EXCLUDE USING gist (shop_id WITH =, tstzrange(start_at, end_at) WITH &&)
-  WHERE (status IN ('scheduled', 'published', 'reserved'));
-```
+| 막는 것 | 어떻게 | 오류 이름 |
+| --- | --- | --- |
+| 같은 서비스·같은 시작 시각의 한 시술 매물(`window_id` 없음, `scheduled`·`published`·`reserved`) | unique 인덱스 | `slots_same_menu_start_unique`(원장님 화면 "같은 서비스를 같은 시각에 이미 올렸어요") |
+| 같은 묶음의 예약은 하나만: 예약됨이 되는 매물과 판매 전 한 시술 매물이 같은 묶음의 예약된 매물과 겹침 | 트리거(같은 샵 줄을 먼저 잠근다) | `slots_same_time_reserved`(원장님 화면 "이미 예약이 있는 시간") |
 
-마감·취소·완료 매물은 제약에서 빠지므로, 같은 시간에 다시 올리거나 재등록할 수 있다.
+마감·취소·완료 매물은 빠지므로, 같은 시간에 다시 올리거나 재등록할 수 있다. 홀딩과 결제 확정도 같은 샵 줄을 잠그고 같은 묶음을 본다.
 
 ### slot_windows — 시간대 매물 (#308, 11/10·11/11 결정)
 
@@ -363,16 +362,33 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 
 "마지막에 올린 설정"은 따로 표를 두지 않고, 그 샵이 마지막으로 올린 시간대의 서비스·할인율을 읽는다.
 
-**시간 겹침 막기(S-209를 넓힘, 마이그레이션 0011).**
+**시간 겹침 막기(0011 → 0028, S-110).** 0011의 시간대끼리 EXCLUDE와 매물·시간대 사이 트리거 두 개는 0028에서 바꿨다.
 
 | 무엇끼리 | 어떻게 | 오류 이름 |
 | --- | --- | --- |
-| 시간대끼리(`scheduled`·`published`) | EXCLUDE 제약(`slots_no_overlap`과 같은 방식) | `slot_windows_no_overlap` |
-| 한 시술 매물(`window_id` 없음, `scheduled`·`published`·`reserved`) → 시간대 | 트리거 `slots_no_window_overlap` | `slots_no_overlap`(지금 원장님 화면 안내를 그대로 쓴다) |
-| 시간대 → 매물(그 시간대 안에서 만든 매물은 뺀다) | 트리거 `slot_windows_no_slot_overlap` | `slot_windows_no_overlap` |
-| 시간대 안에서 만든 매물끼리 | 지금 `slots_no_overlap` | `slots_no_overlap` |
+| 같은 디자이너(이름이 빈 서비스 포함)가 든 게시예정·게시중 시간대끼리 | 트리거(서비스 줄을 넣을 때·시간대의 시간·상태를 바꿀 때, 같은 샵 줄을 잠근다) | `slot_windows_no_overlap`(원장님 화면 연결 그대로) |
+| 한 시술 매물과 시간대 | 막지 않는다(예약할 때 연동) | |
+| 시간대 안에서 만든 매물끼리 | 시간대 계산과 시간대 홀딩의 샵 줄 잠금이 막고, 예약됨이 될 때 `slots_same_time_reserved`가 마지막으로 막는다 | `slots_same_time_reserved` |
 
-두 트리거는 같은 샵 줄을 먼저 잠가서(`FOR NO KEY UPDATE`), 시간대와 매물이 동시에 저장돼도 서로를 보고 겹침을 놓치지 않는다.
+### slot_window_blocks — 시간대 부분 마감 (S-210, #616·#707, 12/2 nnoinn 승인, 0029)
+
+원장님이 시간대 안의 일부 시간을 '다른 곳 예약'으로 막은 기록이다. 한 줄 = 시간대 하나 × 디자이너 하나 × 이어진 시간 하나.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| window_id | uuid → slot_windows | 막은 시간대(인덱스 `slot_window_blocks_window_id_idx`) |
+| designer_name | text, null | 비우면 그 시간대의 모든 서비스를 막는다([전체]). 이름이 있으면 그 이름의 서비스와 이름이 빈 서비스를 막는다(S-110 묶음 규칙). check `slot_window_blocks_designer_name_check`(메뉴·매물과 같은 규칙) |
+| start_at, end_at | timestamptz | 막은 시간. check `slot_window_blocks_time_order_check`(끝 > 시작) |
+| created_by | uuid → profiles | 마감한 원장님 |
+| created_at | timestamptz | 마감 기록 시각 |
+
+- 같은 시간을 두 번 막아도 받는다. 고를 수 있는 시각을 계산할 때 합쳐서 본다.
+- 부분 마감할 때 있던 시간대에만 남긴다. 나중에 올린 시간대에는 영향이 없다(#707 🟡).
+- 되돌리기가 없어서 고치거나 지우지 않는다(`updated_at` 없음, #707 🟡). 사유는 늘 '다른 곳 예약'이라 칸을 두지 않는다.
+- 시간대 시작~끝 안인지, 30분 단위인지, 판매 전 시간대인지는 두 표를 같이 봐야 해서 저장 함수(정민석 `partialClose`)가 본다.
+- 부분 마감은 시간대 홀딩(`acquireWindowHold`)과 같이 샵 줄을 먼저 잠그고 넣는다. 홀딩이 먼저면 그 칸은 남고, 막기가 먼저면 홀딩할 때 `TIME_TAKEN`이다.
+- 반영(강규민, 뒤따르는 PR): 서비스마다 고를 수 있는 시각에서 막은 시간을 빼고, 계정 이력(#374)에 "시간대 일부 마감" 줄을 더한다. 판매율(A-106)은 그 디자이너 몫만 뺀다.
 
 ---
 
@@ -712,6 +728,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 - 띠 기간이 겹치면 가장 최근 공지 하나만 띠로 보여 준다(쓰는 것은 막지 않는다).
 - 제목·본문은 쓴 뒤 고치지 않는다(알림함에 들어간 제목과 달라지지 않게). 틀렸으면 내리고 새로 쓴다. 쓰기·내리기는 `admin_actions`에 남긴다.
 - 사용자가 닫은 공지는 계정이 아니라 기기 쿠키에 기억한다(11/29 nnoinn (가), 로그인하지 않은 손님도 닫을 수 있다).
+- 알림함 줄(A-107 구현, 11/30): event `notice.posted`, dedupe_key `notice.posted:공지:계정 종류:로그인`, 내용은 본문 앞 100자, 누르면 공지 본문(고객 `/notices/[id]`, 원장님 `/owner/notices/[id]`, 연결 24). 닫은 공지 쿠키는 `toori_closed_notices`(최근 10개).
 - 인덱스 `notices_banner_ends_at_idx`: 지금 보일 띠(끝나지 않은 공지 중 가장 최근)를 찾는다.
 
 ---
@@ -820,7 +837,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | score | integer | 1~5(`reservation_ratings_score_check`) |
 | created_at | timestamptz | 남긴 때 |
 
-- 끝나는 시각부터 7일(정책 값) 안에만 남기고, 취소된 예약에는 남기지 않는다(저장 함수가 본다).
+- 끝나는 시각부터 7일(정책 값) 안에만 남기고, 취소된 예약에는 남기지 않는다(저장 함수가 본다). 7일 안에는 다른 별을 눌러 고칠 수 있다(같은 줄의 `score`만 바꾸고 `created_at`은 그대로, 12/2 nnoinn #691).
 - 별점을 묻는 알림은 리마인드 작업이 끝난 예약에 한 번 보낸다(`notifications.dedupe_key`로 두 번 막기).
 - 나중에 노쇼로 처리된 예약의 별점은 지우지 않고 지표에서 뺀다. 운영자만 본다(A-106, 운영자 샵 상세). 고객이 탈퇴해도 남긴다.
 
@@ -832,6 +849,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | slots | (status, start_at), (shop_id, start_at), (publish_at), (window_id), 시간 겹침 EXCLUDE, 시간대와 겹침 트리거 | 목록 조회, 원장님 대시보드, 관심 지역 묶음 알림, 시간대 안 예약 매물, S-209 |
 | slot_windows | (shop_id, start_at), (status, start_at), (publish_at), 시간대끼리 겹침 EXCLUDE, 매물과 겹침 트리거 | 원장님 대시보드, 고객 목록, 새 매물 알림, S-209 |
 | slot_window_menus | unique(window_id, menu_id), check: discount_rate 10~50, duration_minutes > 0 | 한 시간대에 같은 메뉴 한 번 |
+| slot_window_blocks | (window_id), check: 디자이너 이름 규칙, end_at > start_at | 시간대마다 막은 시간 읽기(S-210) |
 | location_use_logs | (created_at) | 6개월 지난 기록 정리 |
 | cron_runs | (job, started_at desc), check: 끝난 시각 ⇔ 성공 여부 | 작업마다 최근 실행 보기, 30일 지난 기록 지우기(#433) |
 | settlement_holds | unique(reservation_id) where released_at is null, unique(shop_id) where released_at is null, check: 거래·샵 중 하나, 푼 운영자·시각·메모 같이, reason_code는 정산 보류 코드만 | 풀리지 않은 보류는 대상마다 하나, 정산 묶기가 보류 중인 거래·샵 찾기(#433), 원장님에게 보여 줄 사유(#489) |
@@ -904,3 +922,5 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 2026-11-30 | 공지·신고·별점(#616, 11/29 nnoinn 승인, 0025): `notices`, `notifications.status`에 `inbox_only`(푸시 없이 알림함에만), `reports`(사유에 S-111 `undisclosed_extra_charge` 포함, 같은 대상 한 번), `reservation_ratings`. 닫은 공지는 기기 쿠키에 기억한다((가)) |
 | 2026-11-30 | S-110 1번 PR(칸만, #615, 11/29 nnoinn 승인, 0026): `menus`·`slots`·`slot_window_menus`의 `designer_name`(선택, 앞뒤 공백 없는 이름만), `slots`·`slot_windows.close_reason`에 `same_time_booked`(같은 시간 예약), `reservations.same_time_reopened_at`. 디자이너 이름은 11/29 결정대로 `slot_windows`가 아니라 서비스 줄에 둔다. 겹침 규칙(0002 EXCLUDE, 0011 트리거)은 2번 PR에서 바꾼다 S-111 ① 추가 요금 옵션(#659, 11/30 nnoinn 승인)도 같은 0026에 넣었다: `menus`·`slots`·`slot_window_menus`의 `extra_options`(jsonb 배열, 기본 `[]`, 10줄 이하). 줄 모양 타입 `ExtraOption`은 스키마가 서버 코드를 가져오지 않게 스키마 파일에 두고, 한도 숫자는 정책 파일에 둔다 |
 | 2026-11-30 | 예약 작업 이름에 `weekly-suggest`(주간 매물 권유, 매주 월요일 오전 10시, S-411 연결 25 #626)를 더한다(`cron_runs_job_check`). 마이그레이션 0027 |
+| 2026-12-01 | 같은 시간 매물 연동(S-110 2번 PR 2-1, #615 11/29·11/30 승인): 매물 겹침 제약 `slots_no_overlap`과 0011 트리거 두 개를 빼고, 같은 서비스·같은 시작 시각 unique(`slots_same_menu_start_unique`), 같은 묶음의 예약은 하나만(트리거 `slots_same_time_reserved`), 같은 디자이너가 든 시간대끼리 겹침 막기(트리거, 이름 `slot_windows_no_overlap` 그대로)를 더한다. 마이그레이션 0028 |
+| 2026-12-03 | 시간대 부분 마감(S-210, #616·#707, 12/2 nnoinn 승인): `slot_window_blocks`(시간대 하나 × 디자이너 하나(비우면 전체) × 이어진 시간 하나, 고치거나 지우지 않음, 같은 시간을 두 번 막아도 받음). 시간대 안인지·30분 단위·판매 전인지는 저장 함수가 본다. 마이그레이션 0029 |

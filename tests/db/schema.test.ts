@@ -29,20 +29,21 @@ describeDb('W1a 스키마 (실제 DB)', () => {
     });
   });
 
-  it('같은 샵에서 시간이 겹치는 게시중 매물은 막는다 (S-209)', async () => {
+  it('같은 샵에서 같은 서비스·같은 시작 시각의 판매 전 매물은 막고, 시간만 겹치는 매물은 같이 올린다 (S-110, 0028)', async () => {
     await withRollback(async (tx) => {
       const ids = await createTestShop(tx);
       await tx.insert(slots).values(testSlot(ids, '10:00', '11:00'));
       expect(
         await violatedConstraint(tx, (t) =>
-          t.insert(slots).values(testSlot(ids, '10:30', '11:30')),
+          t.insert(slots).values(testSlot(ids, '10:00', '11:30', { status: 'scheduled' })),
         ),
-      ).toBe('slots_no_overlap');
+      ).toBe('slots_same_menu_start_unique');
+      // 같은 시간에 매물을 여러 개 올리고 예약할 때 연동한다(겹침 규칙은 src/db/slot-windows.db.test.ts)
       expect(
         await violatedConstraint(tx, (t) =>
-          t.insert(slots).values(testSlot(ids, '09:00', '12:00', { status: 'scheduled' })),
+          t.insert(slots).values(testSlot(ids, '10:30', '11:30')),
         ),
-      ).toBe('slots_no_overlap');
+      ).toBeUndefined();
     });
   });
 

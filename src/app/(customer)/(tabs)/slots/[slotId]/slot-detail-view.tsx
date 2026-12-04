@@ -24,6 +24,8 @@ import { InterestButton } from '../../home/favorites/interest-button';
 import { shopProfilePath } from '../../shops/[shopId]/shop-format';
 import { type DetailTab, DetailTabs } from './detail-tabs';
 import { FavoriteButton } from './favorite-button';
+import { ReportLink } from './report-link';
+import { slotReportTarget } from './report-rules';
 import { ReserveButton } from './reserve-button';
 import { ShareButton } from './share-button';
 import { slotShareText, slotShareTitle } from './share-rules';
@@ -40,6 +42,10 @@ type SlotDetailViewProps = {
   interestAlertAgreed: boolean;
   /** 이 매물을 관심 매물로 두었는지(C-211). 고객으로 로그인하지 않았으면 false */
   slotInterested: boolean;
+  /** 이 매물을 신고했는지(C-311). 고객으로 로그인하지 않았으면 false */
+  reported: boolean;
+  /** 고객으로 로그인했는지([신고]를 누르면 창을 열지, 로그인으로 보낼지) */
+  customer: boolean;
   /** 이 샵의 다른 매물(지금 매물은 빼고, 시작이 가까운 순) */
   otherItems: ListItem[];
 };
@@ -67,6 +73,8 @@ export function SlotDetailView({
   favorite,
   interestAlertAgreed,
   slotInterested,
+  reported,
+  customer,
   otherItems,
 }: SlotDetailViewProps) {
   const { menu, shop } = slot;
@@ -209,6 +217,16 @@ export function SlotDetailView({
             <p className="text-sm text-muted-foreground">지금 이 샵에 다른 매물이 없어요.</p>
           )}
         </DetailSection>
+
+        {/* 맨 아래 회색 작은 글자로 [신고](C-311). 시간대 안에서 만든 매물은 그 시간대를 신고한다. 다른 매물로 옮기면 처음부터 그린다 */}
+        <ReportLink
+          key={slot.slotId}
+          target={slotReportTarget(slot)}
+          reported={reported}
+          customer={customer}
+          returnPath={`/slots/${slot.slotId}`}
+          className="px-2 md:px-0"
+        />
       </div>
 
       <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 mx-auto w-full max-w-[480px] border-t bg-background p-3 md:hidden">
