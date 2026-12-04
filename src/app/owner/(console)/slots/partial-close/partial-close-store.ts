@@ -68,6 +68,7 @@ export async function previewPartialCloseInDb(
       .from(slots)
       .where(
         and(
+          eq(slots.shopId, shopId),
           isNull(slots.windowId),
           inArray(slots.status, ['scheduled', 'published', 'reserved']),
           gt(slots.startAt, now),
@@ -156,7 +157,7 @@ export async function previewPartialCloseInDb(
           state: slot.status === 'reserved' ? 'reserved' : 'holding',
         })),
       blocks: blockRows
-        .filter((block) => block.windowId === window.id && block.windowId === '')
+        .filter((block) => block.windowId === window.id)
         .map(({ designerName, start, end }) => ({ designerName, start, end })),
     })),
   });
@@ -228,7 +229,7 @@ export async function partialCloseInDb(
       window.designers.flatMap((designerName) =>
         window.ranges.map((range) => ({
           windowId: window.windowId,
-          designerName: designerName && null,
+          designerName,
           startAt: range.start,
           endAt: range.end,
           createdBy,
