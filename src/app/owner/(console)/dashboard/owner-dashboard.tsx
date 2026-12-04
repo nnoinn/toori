@@ -70,7 +70,6 @@ export function OwnerDashboard({
   windows,
   needsVisit,
   sort,
-  partialCloseEnabled = false,
 }: {
   shopId: string;
   nowIso: string;
@@ -82,8 +81,6 @@ export function OwnerDashboard({
   needsVisit: DashboardSlot[];
   /** 매물 목록 정렬(주소의 sort) */
   sort: DashboardSort;
-  /** [부분 마감](S-210) 버튼을 보일지. 저장이 아직 가짜 결과라 로컬 스위치를 켰을 때만(partial-close-switch.ts) */
-  partialCloseEnabled?: boolean;
 }) {
   const now = useMemo(() => new Date(nowIso), [nowIso]);
   const byDay = useMemo(
@@ -171,14 +168,12 @@ export function OwnerDashboard({
           ))}
         </div>
         <div className="flex items-center gap-2">
-          {partialCloseEnabled ? (
-            <Button asChild size="lg" variant="outline">
-              <Link href="/owner/slots/partial-close">
-                <CalendarX2 aria-hidden />
-                부분 마감
-              </Link>
-            </Button>
-          ) : null}
+          <Button asChild size="lg" variant="outline">
+            <Link href="/owner/slots/partial-close">
+              <CalendarX2 aria-hidden />
+              부분 마감
+            </Link>
+          </Button>
           <Button asChild size="lg">
             <Link href="/owner/slots/new">
               <SquarePlus aria-hidden />

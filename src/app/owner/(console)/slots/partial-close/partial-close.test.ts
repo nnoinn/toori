@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   clipToWindow,
-  coversWindow,
   designerAffected,
   hasPartialCloseWork,
   parsedRanges,
@@ -144,7 +143,6 @@ describe('시간대 매물', () => {
     });
     expect(plan.closeWindows.map((window) => window.id)).toEqual(['w1']);
     expect(plan.blockWindows).toEqual([]);
-    expect(coversWindow([range('12:00', '16:00')], range('12:00', '16:00'))).toBe(true);
   });
 
   it('시간대 전체를 덮어도 고르지 않은 디자이너의 서비스가 있으면 고른 디자이너의 시간만 막는다', () => {
@@ -217,6 +215,63 @@ describe('시간대 매물', () => {
     });
     expect(plan.keptHolding).toMatchObject([{ id: 'held', windowId: 'w1' }]);
     expect(plan.keptReserved.map((slot) => slot.id)).toEqual(['booked']);
+  });
+});
+
+describe('전에 막아 둔 시간(slot_window_blocks)', () => {
+  it('막아 둔 시간과 이번에 막는 시간을 합쳐 시간대 전체가 막히면 시간대를 마감한다', () => {
+    const plan = planPartialClose({
+      ranges: [range('14:00', '16:00')],
+      designers: [],
+      singles: [],
+      windows: [window12to16({ blocks: [{ ...range('12:00', '14:00'), designerName: null }] })],
+    });
+    expect(plan.closeWindows.map((window) => window.id)).toEqual(['w1']);
+    expect(plan.blockWindows).toEqual([]);
+  });
+
+  it('이미 막혀 있는 시간만 다시 고르면 그 시간대는 할 일이 없다', () => {
+    const plan = planPartialClose({
+      ranges: [range('13:00', '14:00')],
+      designers: [],
+      singles: [],
+      windows: [window12to16({ blocks: [{ ...range('12:00', '15:00'), designerName: null }] })],
+    });
+    expect(hasPartialCloseWork(plan)).toBe(false);
+  });
+
+  it('다른 디자이너를 막아 둔 시간과 이번에 막는 디자이너를 합쳐 서비스가 모두 막히면 시간대를 마감한다', () => {
+    const plan = planPartialClose({
+      ranges: [range('12:00', '16:00')],
+      designers: ['김'],
+      singles: [],
+      windows: [
+        window12to16({
+          menus: [
+            { menuName: '여성 커트', designerName: '김' },
+            { menuName: '펌', designerName: '이' },
+          ],
+          blocks: [{ ...range('12:00', '16:00'), designerName: '이' }],
+        }),
+      ],
+    });
+    // 이의 펌은 전에 막혔고 김의 커트는 이번에 막혀서, 시간대의 서비스가 모두 막힌다
+    expect(plan.closeWindows.map((window) => window.id)).toEqual(['w1']);
+  });
+
+  it('이름이 빈 디자이너로 막아 둔 시간은 모든 서비스를 막은 것이다', () => {
+    const plan = planPartialClose({
+      ranges: [range('13:00', '14:00')],
+      designers: ['김'],
+      singles: [],
+      windows: [
+        window12to16({
+          menus: [{ menuName: '여성 커트', designerName: '김' }],
+          blocks: [{ ...range('12:00', '16:00'), designerName: null }],
+        }),
+      ],
+    });
+    expect(hasPartialCloseWork(plan)).toBe(false);
   });
 });
 

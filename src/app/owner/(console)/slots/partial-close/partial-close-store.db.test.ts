@@ -1,10 +1,12 @@
-// 부분 마감 미리보기가 내 샵의 판매 전 매물·시간대를 읽어 마감·막기·남기기를 약속대로 나누는지 실제 DB로 본다(S-210).
+// 부분 마감 미리보기가 내 샵의 판매 전 매물·시간대를 읽어 마감·막기·남기기를 약속대로 나누는지, 마감하면 그대로 저장되는지
+// 실제 DB로 본다(S-210, #707).
 // 기댓값은 docs/stage3-spec.md S-210(마감되는 것·시간대 매물·남기는 것)에서 가져온다.
 // TEST_DATABASE_URL이 있을 때만 돈다(PR 자동 검사). docs/tech-guide.md 3-4 "DB 테스트"
 
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { menus, slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import { menus, slots, slotWindowBlocks, slotWindowMenus, slotWindows } from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -18,7 +20,7 @@ import {
   type TestTx,
   withRollback,
 } from '../../../../../../tests/db/test-db';
-import { previewPartialCloseInDb } from './partial-close-store';
+import { partialCloseInDb, previewPartialCloseInDb } from './partial-close-store';
 
 afterAll(closeTestDb);
 
@@ -225,6 +227,181 @@ describeDb('부분 마감 미리보기 (실제 DB)', () => {
         now,
       );
       expect(result).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+    });
+  });
+});
+
+describeDb('부분 마감 저장 (실제 DB)', () => {
+  it('한 시술 매물은 다른 곳 예약으로 마감하고, 시간대는 고른 시간만 막거나 통째로 마감하고, 예약됨·결제 중은 그대로 둔다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const customer = await createTestCustomer(tx);
+      const [open, reserved, held] = await tx
+        .insert(slots)
+        .values([
+          testSlot(shop, '09:00', '10:00'),
+          testSlot(shop, '10:00', '11:00', { status: 'reserved' }),
+          testSlot(shop, '11:00', '12:00', {
+            holdCustomerId: customer.customerId,
+            holdExpiresAt: new Date(now.getTime() + 5 * 60 * 1000),
+          }),
+        ])
+        .returning({ id: slots.id });
+      const partly = await addWindow(tx, shop, {
+        from: '12:00',
+        to: '16:00',
+        menus: [
+          { name: '커트', designerName: '김' },
+          { name: '펌', designerName: '이' },
+        ],
+      });
+      const whole = await addWindow(tx, shop, {
+        from: '17:00',
+        to: '18:00',
+        menus: [{ name: '커트', designerName: null }],
+      });
+
+      const result = await partialCloseInDb(
+        tx,
+        shop.shopId,
+        shop.createdBy,
+        {
+          ranges: [
+            { startAt: at('09:00').toISOString(), endAt: at('12:00').toISOString() },
+            { startAt: at('13:00').toISOString(), endAt: at('14:00').toISOString() },
+            { startAt: at('17:00').toISOString(), endAt: at('18:00').toISOString() },
+          ],
+          designers: ['김'],
+        },
+        now,
+      );
+      expect(result).toMatchObject({
+        ok: true,
+        data: {
+          closedSlots: 1,
+          closedWindows: 1,
+          blockedWindows: 1,
+          keptReserved: [{ id: reserved.id }],
+          keptHolding: [{ id: held.id }],
+        },
+      });
+
+      const slotRows = await tx
+        .select({ id: slots.id, status: slots.status, closeReason: slots.closeReason })
+        .from(slots)
+        .where(inArray(slots.id, [open.id, reserved.id, held.id]));
+      const byId = new Map(slotRows.map((row) => [row.id, row]));
+      expect(byId.get(open.id)).toMatchObject({ status: 'closed', closeReason: 'other_channel' });
+      expect(byId.get(reserved.id)).toMatchObject({ status: 'reserved' });
+      expect(byId.get(held.id)).toMatchObject({ status: 'published' });
+
+      const windowRows = await tx
+        .select({ id: slotWindows.id, status: slotWindows.status, reason: slotWindows.closeReason })
+        .from(slotWindows)
+        .where(inArray(slotWindows.id, [partly, whole]));
+      expect(windowRows.find((row) => row.id === whole)).toMatchObject({
+        status: 'closed',
+        reason: 'other_channel',
+      });
+      expect(windowRows.find((row) => row.id === partly)).toMatchObject({ status: 'published' });
+
+      const blocks = await tx
+        .select({
+          windowId: slotWindowBlocks.windowId,
+          designerName: slotWindowBlocks.designerName,
+          startAt: slotWindowBlocks.startAt,
+          endAt: slotWindowBlocks.endAt,
+          createdBy: slotWindowBlocks.createdBy,
+        })
+        .from(slotWindowBlocks)
+        .where(inArray(slotWindowBlocks.windowId, [partly, whole]));
+      expect(blocks).toEqual([
+        {
+          windowId: partly,
+          designerName: '김',
+          startAt: at('13:00'),
+          endAt: at('14:00'),
+          createdBy: shop.createdBy,
+        },
+      ]);
+    });
+  });
+
+  it('전에 막아 둔 시간과 합쳐 시간대가 다 막히면 시간대를 마감하고, 이미 막힌 시간만 고르면 NOTHING_TO_CLOSE', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const windowId = await addWindow(tx, shop, {
+        from: '12:00',
+        to: '16:00',
+        menus: [{ name: '커트', designerName: null }],
+      });
+
+      const first = await partialCloseInDb(
+        tx,
+        shop.shopId,
+        shop.createdBy,
+        chosen('12:00', '14:00'),
+        now,
+      );
+      expect(first).toMatchObject({ ok: true, data: { blockedWindows: 1, closedWindows: 0 } });
+
+      const again = await partialCloseInDb(
+        tx,
+        shop.shopId,
+        shop.createdBy,
+        chosen('12:30', '13:30'),
+        now,
+      );
+      expect(again).toMatchObject({ ok: false, error: { code: 'NOTHING_TO_CLOSE' } });
+
+      const rest = await partialCloseInDb(
+        tx,
+        shop.shopId,
+        shop.createdBy,
+        chosen('14:00', '16:00'),
+        now,
+      );
+      expect(rest).toMatchObject({ ok: true, data: { closedWindows: 1, blockedWindows: 0 } });
+      const [row] = await tx
+        .select({ status: slotWindows.status, reason: slotWindows.closeReason })
+        .from(slotWindows)
+        .where(eq(slotWindows.id, windowId));
+      expect(row).toEqual({ status: 'closed', reason: 'other_channel' });
+    });
+  });
+
+  it('다른 샵의 매물·시간대는 건드리지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const other = await createTestShop(tx);
+      const [othersSlot] = await tx
+        .insert(slots)
+        .values(testSlot(other, '13:00', '14:00'))
+        .returning({ id: slots.id });
+      const othersWindow = await addWindow(tx, other, {
+        from: '12:00',
+        to: '16:00',
+        menus: [{ name: '커트', designerName: null }],
+      });
+
+      const result = await partialCloseInDb(
+        tx,
+        shop.shopId,
+        shop.createdBy,
+        chosen('12:00', '16:00'),
+        now,
+      );
+      expect(result).toMatchObject({ ok: false, error: { code: 'NOTHING_TO_CLOSE' } });
+      const [slotRow] = await tx
+        .select({ status: slots.status })
+        .from(slots)
+        .where(eq(slots.id, othersSlot.id));
+      expect(slotRow.status).toBe('published');
+      const blocks = await tx
+        .select({ id: slotWindowBlocks.id })
+        .from(slotWindowBlocks)
+        .where(eq(slotWindowBlocks.windowId, othersWindow));
+      expect(blocks).toEqual([]);
     });
   });
 });

@@ -6,7 +6,7 @@
 // - 디자이너는 날짜 다음, 시간표 앞에서 고른다(#707 12/2). 매물 등록과 같은 펼치는 이름 목록(designer-filter-menu.tsx)이고
 //   기본은 전체다. 메뉴에 디자이너 이름이 있는 샵만 보인다. 이름 앞뒤에 '디자이너'를 붙이지 않는다(#694 12/2)
 // - ② 확인은 서버 미리보기(previewPartialClose)다. 마감할 것이 없으면 [마감하기]를 잠근다
-// - 되돌리기는 없다(🟡 #707). 저장은 아직 가짜 결과라 결과 카드에 그 사실을 적는다(partial-close-switch.ts)
+// - 되돌리기는 없다(🟡 #707). [마감하기]를 누르면 바로 저장한다(partialClose)
 
 import { useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
@@ -345,9 +345,6 @@ function PartialCloseDone({
       <CardContent className="flex flex-col gap-3 text-sm">
         <p role="status">{sentences.join(' ')}</p>
         <KeptNotices reserved={result.keptReserved} holding={result.keptHolding} />
-        <p className="rounded-lg bg-warning/20 p-3 text-xs text-warning-foreground">
-          로컬 시험 화면이에요. 지금은 실제로 마감하지 않았어요(진짜 저장은 다음 PR, #707).
-        </p>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" size="lg" onClick={onRestart}>
             다른 시간 마감하기

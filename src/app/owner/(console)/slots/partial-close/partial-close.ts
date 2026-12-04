@@ -5,7 +5,9 @@
 //   (누가 할지 몰라서 어느 디자이너를 골라도 같이 막힌다. S-110 묶음 규칙과 같다)
 // - 한 시술 매물은 통째로 마감한다(사유 '다른 곳 예약'). 손님이 결제 중이거나 예약된 매물은 남긴다(S-206, #385)
 // - 시간대는 고른 시간을 시간대 안으로 잘라 그 시간만 디자이너별로 막고 나머지는 그대로 판다.
-//   시간대 전체 시간이 덮이고 담은 서비스가 모두 막히면 시간대를 마감한다(대시보드 시간대 [마감]과 같다, #707)
+//   시간대 전체 시간이 덮이고 담은 서비스가 모두 막히면 시간대를 마감한다(대시보드 시간대 [마감]과 같다, #707).
+//   전에 막아 둔 시간(slot_window_blocks)도 같이 본다: 이번에 막는 시간과 합쳐 서비스가 모두 막히면 마감하고,
+//   이미 막혀 있는 시간만 다시 고르면 그 시간대는 할 일이 없다(12/4 정민석)
 // - 되돌리기는 없다(🟡 #707)
 
 import { z } from 'zod';
@@ -40,11 +42,15 @@ export type WindowInnerSlot = TimeRange & {
   state: Exclude<ListingState, 'sellable'>;
 };
 
-/** 판매 전 시간대 매물. menus는 담은 서비스, inner는 그 안의 예약·결제 중인 칸 */
+/** 시간대에 전에 막아 둔 시간 한 줄(slot_window_blocks). designerName이 비면 모든 서비스 */
+export type ExistingBlock = TimeRange & { designerName: string | null };
+
+/** 판매 전 시간대 매물. menus는 담은 서비스, inner는 그 안의 예약·결제 중인 칸, blocks는 전에 막아 둔 시간 */
 export type WindowListing = TimeRange & {
   id: string;
   menus: { menuName: string; designerName: string | null }[];
   inner: WindowInnerSlot[];
+  blocks?: ExistingBlock[];
 };
 
 /** 남기는 것(예약됨·결제 중). 시간대 안 칸이면 windowId가 있다 */
@@ -83,6 +89,20 @@ export function designerAffected(designers: readonly string[], name: string | nu
   return designers.length === 0 || name === null || designers.includes(name);
 }
 
+/** 막아 둔 한 줄이 이 디자이너의 서비스를 막는지(S-110 묶음 규칙: 어느 한쪽 이름이 비면 막힌다) */
+export function blockApplies(blockDesigner: string | null, menuDesigner: string | null): boolean {
+  return blockDesigner === null || menuDesigner === null || blockDesigner === menuDesigner;
+}
+
+/** 시간 묶음(겹쳐도 됨)을 합친 것이 target 시간을 빈틈없이 덮는지 */
+export function rangesCover(ranges: readonly TimeRange[], target: TimeRange): boolean {
+  return mergeRanges(sortRanges(ranges)).some(
+    (range) =>
+      range.start.getTime() <= target.start.getTime() &&
+      range.end.getTime() >= target.end.getTime(),
+  );
+}
+
 /** 고른 시간을 한 시간대 안으로 자른다. 걸리지 않으면 빈 목록. 이어진 것은 하나로 합친다 */
 export function clipToWindow(ranges: readonly TimeRange[], window: TimeRange): TimeRange[] {
   const clipped = sortRanges(ranges)
@@ -92,15 +112,6 @@ export function clipToWindow(ranges: readonly TimeRange[], window: TimeRange): T
       end: new Date(Math.min(range.end.getTime(), window.end.getTime())),
     }));
   return mergeRanges(clipped);
-}
-
-/** 잘라 낸 시간이 시간대 전체(시작~끝)를 덮는지 */
-export function coversWindow(clipped: readonly TimeRange[], window: TimeRange): boolean {
-  return (
-    clipped.length === 1 &&
-    clipped[0].start.getTime() === window.start.getTime() &&
-    clipped[0].end.getTime() === window.end.getTime()
-  );
 }
 
 /** 고른 시간·디자이너로 무엇을 마감하고 막고 남길지 정한다 */
@@ -138,6 +149,14 @@ export function planPartialClose(input: {
     if (clipped.length === 0) continue;
     const menus = window.menus.filter((menu) => designerAffected(designers, menu.designerName));
     if (menus.length === 0) continue;
+    const existing = window.blocks ?? [];
+    const existingFor = (menuDesigner: string | null) =>
+      existing.filter((block) => blockApplies(block.designerName, menuDesigner));
+    // 이번에 고른 시간이 걸리는 서비스마다 이미 다 막혀 있으면 이 시간대는 할 일이 없다
+    const alreadyBlocked = menus.every((menu) =>
+      clipped.every((range) => rangesCover(existingFor(menu.designerName), range)),
+    );
+    if (alreadyBlocked) continue;
 
     for (const slot of window.inner) {
       const inBlocked = clipped.some((range) => rangesOverlap(range, slot));
@@ -145,7 +164,17 @@ export function planPartialClose(input: {
         keep(toKept(slot, window.id), slot.state);
       }
     }
-    if (coversWindow(clipped, window) && menus.length === window.menus.length) {
+    // 막아 둔 시간과 이번에 막는 시간을 합쳐 모든 서비스가 시간대 시작~끝 내내 막히면 시간대를 마감한다
+    const fullyBlocked = window.menus.every((menu) =>
+      rangesCover(
+        [
+          ...existingFor(menu.designerName),
+          ...(designerAffected(designers, menu.designerName) ? clipped : []),
+        ],
+        window,
+      ),
+    );
+    if (fullyBlocked) {
       plan.closeWindows.push(window);
     } else {
       plan.blockWindows.push({

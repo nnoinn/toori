@@ -1,17 +1,25 @@
-// 부분 마감 미리보기 (DB, S-210). 서버에서만 부른다. 권한·입점 승인은 부른 쪽이 먼저 확인한다.
-// 고른 시간과 겹치는 내 샵의 매물·시간대를 읽어 planPartialClose로 무엇을 마감하고 막고 남길지 계산한다. 읽기만 한다.
+// 부분 마감 미리보기·마감 (DB, S-210, #707). 서버에서만 부른다. 권한·입점 승인은 부른 쪽이 먼저 확인한다.
+// - previewPartialCloseInDb: 고른 시간과 겹치는 내 샵의 매물·시간대와 시간대에 전에 막아 둔 시간(slot_window_blocks)을 읽어
+//   planPartialClose로 무엇을 마감하고 막고 남길지 계산한다. 읽기만 한다
+// - partialCloseInDb: 한 트랜잭션에서 샵 줄을 잠그고(#698, 손님 홀딩·결제 확정과 차례로) 같은 계산을 다시 해서
+//   한 시술 매물 마감(다른 곳 예약)·시간대 마감(closeWindow)·시간대 일부 막기(slot_window_blocks)를 한다
 // 시작 시각이 지난 매물은 원장님이 이미 처리할 시간이라 넣지 않는다(시간표도 지난 칸을 잠근다).
-// 시간대에 이미 막아 둔 시간(slot_window_blocks, 0029)은 PR 2에서 같이 본다(#707)
 
 import 'server-only';
 
 import { and, eq, gt, inArray, isNull, lt, or } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
-import { slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import { slots, slotWindowBlocks, slotWindowMenus, slotWindows } from '@/db/schema';
 import { fail, ok, type Result } from '@/lib/result';
+import { closeWindow } from '@/server/slot-windows/store';
+import { lockShopRow } from '@/server/slots/same-time';
+
+import { closeSlotInDb } from '../slot-edit-store';
 
 import {
+  hasPartialCloseWork,
+  type KeptListing,
   type ListingState,
   PARTIAL_CLOSE_MESSAGES,
   type PartialClosePlan,
@@ -22,6 +30,7 @@ import {
 } from './partial-close';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
+type Tx = Parameters<Parameters<ReturnType<typeof getDb>['transaction']>[0]>[0];
 
 /** 고른 시간·디자이너(input: { ranges: [{ startAt, endAt }], designers })로 부분 마감 미리보기를 만든다 */
 export async function previewPartialCloseInDb(
@@ -80,9 +89,9 @@ export async function previewPartialCloseInDb(
   ]);
 
   const windowIds = windowRows.map((row) => row.id);
-  const [menuRows, innerRows] =
+  const [menuRows, innerRows, blockRows] =
     windowIds.length === 0
-      ? [[], []]
+      ? [[], [], []]
       : await Promise.all([
           db
             .select({
@@ -114,6 +123,15 @@ export async function previewPartialCloseInDb(
                 ),
               ),
             ),
+          db
+            .select({
+              windowId: slotWindowBlocks.windowId,
+              designerName: slotWindowBlocks.designerName,
+              start: slotWindowBlocks.startAt,
+              end: slotWindowBlocks.endAt,
+            })
+            .from(slotWindowBlocks)
+            .where(inArray(slotWindowBlocks.windowId, windowIds)),
         ]);
 
   const plan = planPartialClose({
@@ -138,7 +156,94 @@ export async function previewPartialCloseInDb(
           designerName: slot.designerName,
           state: slot.status === 'reserved' ? 'reserved' : 'holding',
         })),
+      blocks: blockRows
+        .filter((block) => block.windowId === window.id)
+        .map(({ designerName, start, end }) => ({ designerName, start, end })),
     })),
   });
   return ok(plan);
+}
+
+/** 마감한 결과. 남긴 것은 화면에 안내한다 */
+export type PartialCloseSaved = {
+  closedSlots: number;
+  closedWindows: number;
+  blockedWindows: number;
+  keptReserved: KeptListing[];
+  keptHolding: KeptListing[];
+};
+
+/**
+ * 부분 마감을 저장한다. 샵 줄을 잠근 뒤 미리보기를 다시 계산하므로, 확인 창을 연 사이 손님이 결제를 시작한 매물은 남긴다.
+ * 마감·막을 것이 없으면 NOTHING_TO_CLOSE. createdBy는 마감한 원장님(profiles.id)이다
+ */
+export async function partialCloseInDb(
+  db: Pick<ReturnType<typeof getDb>, 'transaction'>,
+  shopId: string,
+  createdBy: string,
+  input: unknown,
+  now: Date,
+): Promise<Result<PartialCloseSaved>> {
+  return db.transaction(async (tx: Tx) => {
+    await lockShopRow(tx, shopId);
+    const preview = await previewPartialCloseInDb(tx, shopId, input, now);
+    if (!preview.ok) return preview;
+    const plan = preview.data;
+    if (!hasPartialCloseWork(plan)) {
+      return fail('NOTHING_TO_CLOSE', PARTIAL_CLOSE_MESSAGES.NOTHING_TO_CLOSE);
+    }
+
+    let closedSlots = 0;
+    for (const slot of plan.closeSlots) {
+      // 샵 줄을 잠그고 다시 읽었으니 그대로 닫힌다. 그래도 닫히지 않으면(그사이 바뀜) 수에 넣지 않는다
+      const closed = await closeSlotInDb(tx, shopId, slot.id, 'other_channel', now);
+      if (closed.ok) closedSlots += 1;
+    }
+
+    const keptHolding = [...plan.keptHolding];
+    let closedWindows = 0;
+    for (const window of plan.closeWindows) {
+      const closed = await closeWindow(tx, {
+        shopId,
+        windowId: window.id,
+        reason: 'other_channel',
+        now,
+      });
+      if (!closed.ok) continue;
+      closedWindows += 1;
+      // 시간대를 마감할 때 남긴 결제 중 칸(미리보기에 없던 칸만 더한다)
+      for (const kept of closed.keptSlots) {
+        if (keptHolding.some((slot) => slot.id === kept.slotId)) continue;
+        keptHolding.push({
+          id: kept.slotId,
+          start: kept.startAt,
+          end: kept.endAt,
+          menuName: kept.menuName,
+          designerName: null,
+          windowId: window.id,
+        });
+      }
+    }
+
+    const blockRows = plan.blockWindows.flatMap((window) =>
+      window.designers.flatMap((designerName) =>
+        window.ranges.map((range) => ({
+          windowId: window.windowId,
+          designerName,
+          startAt: range.start,
+          endAt: range.end,
+          createdBy,
+        })),
+      ),
+    );
+    if (blockRows.length > 0) await tx.insert(slotWindowBlocks).values(blockRows);
+
+    return ok({
+      closedSlots,
+      closedWindows,
+      blockedWindows: plan.blockWindows.length,
+      keptReserved: plan.keptReserved,
+      keptHolding: keptHolding.sort((a, b) => a.start.getTime() - b.start.getTime()),
+    });
+  });
 }
