@@ -14,6 +14,8 @@ export const TERMS_VERSIONS = {
   age14: 'draft-2026-10',
   // 동의 문구 7장(#266·#274, 11/8)
   interest_alert: 'draft-2026-11',
+  // 조건 알림 '밤에도 받기'(밤 9시~아침 8시 광고성 알림 수신, C-604, #720 12/4, 0032). 동의 문구는 아직 없다(나오면 값을 맞춘다)
+  night_alert: 'draft-2026-12',
 } as const satisfies Record<TermsType, string>;
 
 /**
