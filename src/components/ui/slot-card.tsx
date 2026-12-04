@@ -17,7 +17,7 @@ export type SlotCardProps = {
   /** 업종 이름. 예: "미용실". list 모양에서 샵 이름 옆에 작게 보인다 */
   category?: string;
   menuName: string;
-  /** 디자이너 이름(S-110). 있으면 메뉴 이름 옆에 "· 디자이너 지수"로 보인다. 선택값이고 없으면 지금과 같다 */
+  /** 디자이너 이름(S-110). 있으면 메뉴 이름 옆에 적은 그대로 "· 민지"로 보인다. 선택값이고 없으면 지금과 같다 */
   designerName?: string | null;
   /** 서비스 시작 시각(ISO) */
   startAt: string;
