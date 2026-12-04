@@ -23,11 +23,9 @@ export type SlotBadgeInput = {
  * 같은 묶음의 다른 매물을 다른 손님이 결제 중이어도 이 매물은 막혀서 결제 중으로 본다(S-110)
  */
 export function isHeldByOther(slot: SlotBadgeInput, customerId: string | null, now: Date): boolean {
+  // 내 홀딩이 아니면, 이 매물이 홀딩 중이거나 같은 묶음의 다른 매물이 결제 중일 때 결제 중이다
   if (isHeldByMe(slot, customerId, now)) return false;
-  return (
-    (isSlotOnHold(slot, now) && (customerId === null || slot.holdCustomerId !== customerId)) ||
-    slot.sameTimeHeld === true
-  );
+  return isSlotOnHold(slot, now) || slot.sameTimeHeld === true;
 }
 
 /** 지금 내가 홀딩 중인지(#57 답: 본인용 표시) */
