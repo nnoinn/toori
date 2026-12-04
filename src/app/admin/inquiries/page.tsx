@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { Pagination } from '@/components/ui/pagination';
+import { formatReservationCode } from '@/components/ui/reservation-code';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/state';
 import { getDb } from '@/db';
@@ -156,7 +157,7 @@ function InquiriesTable({ rows }: { rows: AdminInquiryRow[] }) {
                     href={`/admin/reservations/${row.reservation.id}`}
                     className="hover:underline"
                   >
-                    {row.reservation.code}
+                    {formatReservationCode(row.reservation.code)}
                   </Link>
                 ) : (
                   <span className="text-muted-foreground">없음</span>
