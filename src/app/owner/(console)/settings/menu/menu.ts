@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { formatWon } from '@/lib/format';
 import {
+  DESIGNER_NAME_MAX,
   isServiceTypeOf,
   MENU_DURATION_STEP_MINUTES,
   type ServiceType,
@@ -41,6 +42,11 @@ export type MenuInput = {
   listPrice: string;
   durationMinutes: number;
   description: string;
+  /**
+   * 디자이너 이름(S-110, 선택). 비우면 이름 없음이다. 사진으로 읽은 초안(S-109)은 이 칸이 없어서 빈 값으로 본다.
+   * 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 보므로, 화면은 이 샵에서 이미 적은 이름을 골라 쓰게 보여 준다
+   */
+  designerName?: string;
 };
 
 /** 검사를 통과한 값. DB menus에 그대로 넣는다 */
@@ -50,6 +56,8 @@ export type MenuValues = {
   listPrice: number;
   durationMinutes: number;
   description: string | null;
+  /** 앞뒤 공백을 뺀 이름. 비었으면 null(DB check가 빈 글자·앞뒤 공백을 막는다) */
+  designerName: string | null;
 };
 
 export type MenuField = keyof MenuInput;
@@ -61,6 +69,10 @@ const inputSchema = z.object({
   listPrice: z.string().transform((value) => value.replace(/[,\s]/g, '')),
   durationMinutes: z.number(),
   description: z.string().transform((value) => value.trim()),
+  designerName: z
+    .string()
+    .optional()
+    .transform((value) => (value ?? '').trim()),
 });
 
 /** 입력값을 검사해서 저장할 값으로 바꾼다. 서비스 종류는 지금 업종 목록 안에서만 받는다 */
@@ -93,6 +105,9 @@ export function validateMenu(
   if (value.description.length > MENU_LIMITS.description)
     errors.description = `상세 설명은 ${MENU_LIMITS.description}자까지 쓸 수 있어요`;
 
+  if (value.designerName.length > DESIGNER_NAME_MAX)
+    errors.designerName = `디자이너 이름은 ${DESIGNER_NAME_MAX}자까지 쓸 수 있어요`;
+
   if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
 
   return {
@@ -103,6 +118,7 @@ export function validateMenu(
       listPrice: price,
       durationMinutes: value.durationMinutes,
       description: value.description || null,
+      designerName: value.designerName || null,
     },
   };
 }
