@@ -19,7 +19,7 @@ import { customerVisibleShop } from '@/server/shops/visibility';
 import { lockShopRow } from '@/server/slots/same-time';
 
 import { busyFor, windowStarts } from './starts';
-import { closeStaleWindowHolds, readOccupiedRanges } from './store';
+import { closeStaleWindowHolds, readOccupiedRanges, readWindowBlocks } from './store';
 
 type Tx = Pick<
   ReturnType<typeof getDb>,
@@ -133,11 +133,13 @@ export async function acquireWindowHold(
     to: range.end,
     now,
   });
+  // 원장님이 부분 마감(S-210)으로 막은 시간도 차 있는 시간처럼 뺀다. 부분 마감도 샵 줄을 먼저 잠그고 넣어서 섞이지 않는다
+  const blocks = (await readWindowBlocks(tx, [windowId])).get(windowId) ?? [];
   // 고른 서비스의 디자이너와 같은 묶음의 시간만 본다(다른 디자이너의 예약·결제 중은 막지 않는다, S-110 2-2)
   const chosen = windowStarts({
     window: range,
     durationMinutes: menu.durationMinutes,
-    occupied: busyFor(occupied, menu.designerName),
+    occupied: busyFor([...occupied, ...blocks], menu.designerName),
     now,
   }).find((start) => start.start.getTime() === startAt.getTime());
   if (!chosen) return { ok: false, code: 'TIME_TAKEN' };

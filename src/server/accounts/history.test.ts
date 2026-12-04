@@ -58,6 +58,8 @@ function sample(kind: AccountHistoryEvent['kind'], at: string): AccountHistoryEv
     reservationCode: null,
     menuName: null,
     startAt: null,
+    endAt: null,
+    designerName: null,
     amount: null,
     rate: null,
     hoursBeforeStart: null,

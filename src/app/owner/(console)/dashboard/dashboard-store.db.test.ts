@@ -3,7 +3,7 @@
 
 import { afterAll, expect, it } from 'vitest';
 
-import { slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import { slots, slotWindowBlocks, slotWindowMenus, slotWindows } from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -291,6 +291,33 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
 
       const rows = await selectDashboardWindows(tx, shop.shopId, from, kst('2026-11-01 10:30'));
       expect(rows.map((row) => row.state)).toEqual(['full', 'scheduled']);
+    });
+  });
+
+  it('시간대 상태: 부분 마감(S-210)으로 막은 시간도 차 있는 시간으로 본다(다 막히면 full, 일부면 게시중)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const blocked = await addWindow(tx, shop, '2026-11-01 13:00', '2026-11-01 15:00');
+      const partly = await addWindow(tx, shop, '2026-11-01 16:00', '2026-11-01 18:00');
+      const block = (windowId: string, start: string, end: string) => ({
+        windowId,
+        designerName: null,
+        startAt: kst(start),
+        endAt: kst(end),
+        createdBy: shop.createdBy,
+      });
+      await tx
+        .insert(slotWindowBlocks)
+        .values([
+          block(blocked, '2026-11-01 13:00', '2026-11-01 15:00'),
+          block(partly, '2026-11-01 16:00', '2026-11-01 17:00'),
+        ]);
+
+      const rows = await selectDashboardWindows(tx, shop.shopId, from, kst('2026-11-01 10:30'));
+      expect(rows.map((row) => [row.id, row.state])).toEqual([
+        [blocked, 'full'],
+        [partly, 'published'],
+      ]);
     });
   });
 

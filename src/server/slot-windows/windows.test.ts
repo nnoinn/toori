@@ -381,7 +381,7 @@ describe('holdWindowSlot (고객)', () => {
       ok: false,
       error: {
         code: 'TIME_TAKEN',
-        message: '방금 다른 고객이 그 시간을 골랐어요. 다른 시각을 골라 주세요',
+        message: '그 시간은 방금 찼어요. 다른 시각을 골라 주세요',
       },
     });
     state.holdError = new Error('연결 끊김');
