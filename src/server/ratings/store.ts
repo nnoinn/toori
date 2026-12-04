@@ -15,7 +15,7 @@ type DbReader = Pick<Db, 'select'>;
 type DbWriter = Pick<Db, 'insert'>;
 type DbUpdater = Pick<Db, 'update'>;
 
-const HOUR_MS = 60 * 60 * 1000;
+export const HOUR_MS = 60 * 60 * 1000;
 
 /** 그 고객의 예약이면 별점 상태를 정하는 값을, 아니면(없거나 남의 예약) null을 돌려준다 */
 export async function readRatingTarget(
@@ -102,9 +102,9 @@ export async function selectRatingPrompt(
         ne(reservations.status, 'cancelled'),
         isNull(reservations.voidedAt),
         or(isNull(reservations.visitResult), ne(reservations.visitResult, 'no_show')),
-        // 돌연변이: 띄운 기록 조건 빼기
+        isNull(reservations.ratingPromptShownAt),
         lte(slots.endAt, input.now),
-        gt(slots.endAt, new Date(input.now.getTime() - input.windowHours * HOUR_MS)),
+        // 돌연변이: 24시간 안 조건 빼기
         notExists(rated),
       ),
     )
