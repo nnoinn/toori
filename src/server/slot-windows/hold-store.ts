@@ -1,7 +1,8 @@
 // 시간대 매물 [예약하기] 홀딩 저장 (C-404·X-304, #308 ③). 서버에서만 부른다.
 // - acquireWindowHold: 고른 서비스·시작 시각으로 매물 한 칸(window_id)을 만들어 10분 홀딩한다. 지금 매물 홀딩(acquireHold)과 같은 규칙:
 //   한 고객은 동시에 1개만(고객 줄을 잠근다), 신규 고객 전용, 승인된 샵. 두 손님이 같은 시간을 동시에 고르면
-//   샵 줄을 잠가 차례로 처리해서, 뒤 사람은 앞 사람이 만든 칸을 보고 TIME_TAKEN이 된다(S-110 2-1, 0028에서 매물 겹침 제약을 빼서, #615 7번)
+//   샵 줄을 잠가 차례로 처리해서, 뒤 사람은 앞 사람이 만든 칸을 보고 TIME_TAKEN이 된다(S-110 2-1, 0028에서 매물 겹침 제약을 빼서, #615 7번).
+//   고른 서비스의 디자이너와 같은 묶음의 예약·결제 중·원장님 사정 취소 시간만 막는다(S-110 2-2)
 // 결제 없이 끝난 칸 닫기(closeStaleWindowHolds)는 마감(closeWindow)도 같이 써서 store.ts에 있다
 
 import 'server-only';
@@ -17,7 +18,7 @@ import { HOLD_MINUTES } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
 import { lockShopRow } from '@/server/slots/same-time';
 
-import { windowStarts } from './starts';
+import { busyFor, windowStarts } from './starts';
 import { closeStaleWindowHolds, readOccupiedRanges } from './store';
 
 type Tx = Pick<
@@ -132,10 +133,11 @@ export async function acquireWindowHold(
     to: range.end,
     now,
   });
+  // 고른 서비스의 디자이너와 같은 묶음의 시간만 본다(다른 디자이너의 예약·결제 중은 막지 않는다, S-110 2-2)
   const chosen = windowStarts({
     window: range,
     durationMinutes: menu.durationMinutes,
-    occupied,
+    occupied: busyFor(occupied, menu.designerName),
     now,
   }).find((start) => start.start.getTime() === startAt.getTime());
   if (!chosen) return { ok: false, code: 'TIME_TAKEN' };

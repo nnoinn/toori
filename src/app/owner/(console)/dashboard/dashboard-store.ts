@@ -196,7 +196,7 @@ export async function selectDashboardWindows(
         status: row.status as SlotWindowStatus,
         publishAt: row.publishAt,
         window: { start: row.startAt, end: row.endAt },
-        menuDurations: menus.map((menu) => menu.durationMinutes),
+        menus,
         occupied,
         now,
       }),
