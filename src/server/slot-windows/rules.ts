@@ -3,7 +3,8 @@
 //
 // - 켜진 칸의 이어진 묶음(ranges)마다 시간대 하나. 끝과 시작이 맞닿은 묶음은 하나로 합친다. 묶음끼리 겹치면 입력 오류
 // - 묶음의 시작·끝은 30분 단위, 시작은 지금 뒤·14일 안, 영업시간 안(입력하지 않은 요일은 막지 않는다)
-// - 같은 샵에서 이미 올린 매물·시간대와 겹치면 WINDOW_OVERLAP(마지막에는 DB 제약·트리거가 막는다, #319)
+// - 같은 샵에서 이미 올린 게시예정·게시중 시간대 중 같은 묶음 디자이너(이름이 같거나 한쪽이라도 빈 서비스)가 든 시간대와 겹치면
+//   WINDOW_OVERLAP과 무엇과 겹쳤는지(overlap). 한 시술 매물·다른 디자이너 시간대와는 겹쳐도 된다(S-110 2-2). 마지막에는 DB 트리거가 막는다
 // - 서비스는 내 샵의 숨기지 않은 메뉴, 같은 메뉴는 한 번, 할인율은 선택지 중 하나, 소요 시간이 가장 긴 묶음보다 길면 MENU_TOO_LONG
 
 import {
@@ -16,7 +17,7 @@ import type { BusinessHours, ExtraOption } from '@/db/schema/shops';
 import { calcSalePrice, DISCOUNT_RATE_OPTIONS, type ServiceType } from '@/server/policy';
 
 import type { SlotWindowErrorCode } from './errors';
-import type { Range } from './starts';
+import { type Range, sameDesignerGroup } from './starts';
 import type { WindowMenuInput } from './types';
 
 /** 그 샵의 메뉴(등록 화면이 고를 수 있는 것과 같은 값) */
@@ -53,9 +54,42 @@ export type WindowMenuDraft = {
   extraOptions?: ExtraOption[];
 };
 
+const overlaps = (a: Range, b: Range) =>
+  a.start.getTime() < b.end.getTime() && b.start.getTime() < a.end.getTime();
+
+/** 그 샵에 이미 올린 게시예정·게시중 시간대와 그 시간대에 든 서비스의 디자이너 이름(빈 이름은 null) */
+export type BusyWindow = Range & { designerNames: readonly (string | null)[] };
+
+/** 등록하려는 시간대와 겹친 이미 올린 시간대. designerName이 null이면 이름이 빈 서비스 때문에 묶였다 */
+export type WindowOverlap = Range & { designerName: string | null };
+
 export type WindowDraftCheck =
   | { ok: true; windows: WindowDraft[]; menus: WindowMenuDraft[] }
-  | { ok: false; code: SlotWindowErrorCode };
+  | { ok: false; code: SlotWindowErrorCode; overlap?: WindowOverlap };
+
+/**
+ * 고른 서비스의 디자이너와 같은 묶음 디자이너가 든, 겹치는 시간대(S-110 2-2). 없으면 null.
+ * 같은 이름끼리 겹친 것이 있으면 그 이름으로 알리고, 없으면 이름이 빈 서비스 때문에 묶인 것으로 알린다
+ */
+export function findWindowOverlap(input: {
+  ranges: readonly Range[];
+  designerNames: readonly (string | null)[];
+  busy: readonly BusyWindow[];
+}): WindowOverlap | null {
+  let blank: WindowOverlap | null = null;
+  for (const taken of input.busy) {
+    if (!input.ranges.some((range) => overlaps(range, taken))) continue;
+    for (const mine of input.designerNames) {
+      for (const theirs of taken.designerNames) {
+        if (!sameDesignerGroup(mine, theirs)) continue;
+        const found = { start: taken.start, end: taken.end };
+        if (mine !== null && mine === theirs) return { ...found, designerName: mine };
+        blank ??= { ...found, designerName: null };
+      }
+    }
+  }
+  return blank;
+}
 
 /** 맞닿은 묶음은 합치고 시작 순으로. 겹치는 묶음이 있으면 null */
 export function mergeRanges(ranges: readonly Range[]): Range[] | null {
@@ -70,16 +104,13 @@ export function mergeRanges(ranges: readonly Range[]): Range[] | null {
   return merged;
 }
 
-const overlaps = (a: Range, b: Range) =>
-  a.start.getTime() < b.end.getTime() && b.start.getTime() < a.end.getTime();
-
 export function checkWindowDraft(input: {
   ranges: readonly Range[];
   menus: readonly WindowMenuInput[];
   shopMenus: readonly ShopMenu[];
   businessHours: BusinessHours;
-  /** 그 샵에 이미 올린 게시예정·게시중·예약됨 매물과 게시예정·게시중 시간대 */
-  busy: readonly Range[];
+  /** 그 샵에 이미 올린 게시예정·게시중 시간대와 든 디자이너(한 시술 매물은 겹쳐도 되어 넘기지 않는다) */
+  busy: readonly BusyWindow[];
   now: Date;
 }): WindowDraftCheck {
   const { menus, shopMenus, businessHours, busy, now } = input;
@@ -98,7 +129,6 @@ export function checkWindowDraft(input: {
     if (startProblem) return { ok: false, code: startProblem };
     const hoursProblem = checkBusinessHours(range, businessHours);
     if (hoursProblem) return { ok: false, code: hoursProblem };
-    if (busy.some((taken) => overlaps(range, taken))) return { ok: false, code: 'WINDOW_OVERLAP' };
   }
 
   const menuIds = new Set(menus.map((menu) => menu.menuId));
@@ -127,6 +157,13 @@ export function checkWindowDraft(input: {
       extraOptions: menu.extraOptions,
     });
   }
+
+  const overlap = findWindowOverlap({
+    ranges,
+    designerNames: menuDrafts.map((menu) => menu.designerName ?? null),
+    busy,
+  });
+  if (overlap) return { ok: false, code: 'WINDOW_OVERLAP', overlap };
 
   return {
     ok: true,

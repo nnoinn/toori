@@ -2,7 +2,7 @@
 // 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, hold-concurrency.db.test.ts처럼 연결을 따로 열고 만든 데이터를 끝에 지운다.
 // 다른 테스트와 섞이지 않게 샵을 다른 테스트(안산)에서 멀리(부산) 둔다.
 
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { authUsers } from 'drizzle-orm/supabase';
 import postgres from 'postgres';
@@ -23,6 +23,8 @@ import {
 
 import { createTestCustomer, createTestShop, testSlot } from '../../../tests/db/fixtures';
 import { assertLocalTestDb, describeDb } from '../../../tests/db/test-db';
+import { lockShopRow } from '@/server/slots/same-time';
+
 import { confirmPaidOrder, recordAutoCancel } from './confirm-store';
 import { createPendingOrder, newPaymentId } from './order-store';
 
@@ -140,6 +142,57 @@ describeDb('결제 확인 동시에 두 번 (실제 DB, 연결 여러 개)', () 
       const [slot] = await db.select().from(slots).where(eq(slots.id, slotId));
       expect(slot.status).toBe('reserved');
     }
+  });
+
+  /** 그 연결(pid)이 다른 트랜잭션의 잠금을 기다리기 시작할 때까지 기다린다 */
+  async function waitForLockWait(pid: number) {
+    for (let tries = 0; tries < 250; tries++) {
+      const rows = await db.execute<{ waiting: boolean }>(
+        sql`select wait_event_type = 'Lock' as waiting from pg_stat_activity where pid = ${pid}`,
+      );
+      if (rows[0]?.waiting) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error(`연결 ${pid}가 잠금을 기다리지 않아요`);
+  }
+
+  it('결제 확인은 샵 줄을 매물 줄보다 먼저 잠가서, 샵 줄을 잡은 채 매물 줄을 잠그는 일(홀딩·같은 묶음 마감)과 교착하지 않는다', async () => {
+    const { slotId, orderId } = await heldAndOrdered(REPEAT * 2);
+    let shopLocked!: () => void;
+    const shopLockedNow = new Promise<void>((resolve) => (shopLocked = resolve));
+    let goOn!: () => void;
+    const otherMayGoOn = new Promise<void>((resolve) => (goOn = resolve));
+
+    // 다른 일: 샵 줄을 먼저 잡고, 결제 확인이 잠금을 기다리기 시작한 뒤 같은 매물 줄을 잠근다
+    const other = db.transaction(async (tx) => {
+      await lockShopRow(tx, made.shopId);
+      shopLocked();
+      await otherMayGoOn;
+      await tx.select({ id: slots.id }).from(slots).where(eq(slots.id, slotId)).for('update');
+    });
+    await shopLockedNow;
+
+    let confirmPid!: (pid: number) => void;
+    const confirmPidKnown = new Promise<number>((resolve) => (confirmPid = resolve));
+    const confirming = db.transaction(async (tx) => {
+      const [row] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+      confirmPid(row.pid);
+      return confirmPaidOrder(tx, {
+        orderId,
+        pgStatus: 'PAID',
+        payMethod: 'PaymentMethodCard',
+        paidAt: new Date(NOW.getTime() + 3 * 60 * 1000),
+      });
+    });
+    // 결제 확인이 샵 줄을 기다리는 동안 다른 일이 매물 줄을 잠근다.
+    // 결제 확인이 매물 줄을 먼저 잠갔다면 둘이 서로를 기다려 DB가 한쪽을 실패시킨다(deadlock detected)
+    await waitForLockWait(await confirmPidKnown);
+    goOn();
+
+    const [, result] = await Promise.all([other, confirming]);
+    expect(result.ok).toBe(true);
+    const [slot] = await db.select().from(slots).where(eq(slots.id, slotId));
+    expect(slot.status).toBe('reserved');
   });
 
   it('자동 취소를 동시에 두 번 기록해도 환불 기록은 한 줄이다', async () => {
