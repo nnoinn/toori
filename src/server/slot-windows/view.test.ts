@@ -221,7 +221,7 @@ describe('windowCardSummary 디자이너 이름 (S-110, #706)', () => {
   };
   const summaryOf = (
     menus: WindowMenuRow[],
-    occupied: { start: Date; end: Date }[] = [],
+    occupied: ReturnType<typeof busy>[] = [],
     filters = EMPTY_FILTERS,
   ) => windowCardSummary(windowMenuViews({ window: WINDOW, menus, occupied, now: NOW }), filters);
 
@@ -235,9 +235,9 @@ describe('windowCardSummary 디자이너 이름 (S-110, #706)', () => {
 
   it('남은 시간에 들어가지 않거나 필터에 맞지 않아 세지 않은 서비스의 디자이너는 뺀다', () => {
     // 13:00~16:00이 차면 3시간짜리 민지 펌은 들어가지 않는다
-    expect(
-      summaryOf([JISU_CUT, MINJI_PERM], [{ start: at('13:00'), end: at('16:00') }])?.designerNames,
-    ).toEqual(['지수']);
+    expect(summaryOf([JISU_CUT, MINJI_PERM], [busy('13:00', '16:00')])?.designerNames).toEqual([
+      '지수',
+    ]);
     expect(
       summaryOf([JISU_CUT, MINJI_PERM], [], { ...EMPTY_FILTERS, services: ['perm'] })
         ?.designerNames,
