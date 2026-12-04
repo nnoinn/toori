@@ -18,6 +18,8 @@ function event(
     reservationCode: null,
     menuName: null,
     startAt: null,
+    endAt: null,
+    designerName: null,
     amount: null,
     rate: null,
     hoursBeforeStart: null,
