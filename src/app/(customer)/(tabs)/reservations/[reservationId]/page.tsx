@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, unstable_rethrow } from 'next/navigation';
 import { Clock, Info, MapPin, Navigation, Phone } from 'lucide-react';
 
 import { BackButton } from '@/components/ui/back-button';
@@ -12,6 +12,7 @@ import { getRequestNow } from '@/lib/request-time';
 import { formatKst } from '@/lib/time';
 import { ensureCustomerPage } from '@/server/auth';
 import { getDisputeStatus } from '@/server/disputes/dispute';
+import { getRatingState, type RatingState } from '@/server/ratings';
 import { getAgreedCancelRequest } from '@/server/refunds/agreed-cancel';
 import { previewRefund } from '@/server/refunds/cancel';
 import { REFUND_ERRORS } from '@/server/refunds/errors';
@@ -29,6 +30,7 @@ import { CheckInCard } from './check-in-card';
 import { DetailCard } from './detail-card';
 import { DisputeSection } from './dispute-section';
 import { NO_SHOW_DISPUTE_BELOW } from './dispute-texts';
+import { RatingCard } from './rating-card';
 import { refundHistory } from './refund-history';
 
 export const metadata: Metadata = { title: '예약 상세' };
@@ -40,7 +42,8 @@ const STATUS_LABEL = { confirmed: '예정', completed: '이용 완료', cancelle
 // 예약 상세 (J12, C-502). 본인 예약만 열린다. 예정 예약은 위쪽에 예약번호를 크게 보여 주는 '방문 확인' 칸이 있고(C-504),
 // 시작 전이면 맨 아래에서 취소할 수 있다(J13, C-503). 시작 뒤(취소된 예약은 취소된 뒤)에는 이의제기 칸이 있다(C-507).
 // 원장님이 합의 후 취소를 요청하고 답을 기다리는 동안에는 맨 위에 요청 카드가 있다(C-506).
-// 운영자가 무효로 처리한 예약(A-108)은 "무효" 이름표와 안내를 붙이고 노쇼 표시는 숨긴다(#528)
+// 운영자가 무효로 처리한 예약(A-108)은 "무효" 이름표와 안내를 붙이고 노쇼 표시는 숨긴다(#528).
+// 서비스가 끝난 뒤 7일 안이면 예약 요약 바로 아래에 별점 칸이 있다(C-508). 별점 알림이 이 화면을 연다
 export default function ReservationDetailPage({ params }: { params: Params }) {
   return (
     <main className="flex flex-1 flex-col md:mx-auto md:w-full md:max-w-3xl md:px-6 md:py-6">
@@ -60,6 +63,23 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
+/**
+ * 별점 칸(C-508) 상태. 별점 때문에 예약 상세(방문 확인 번호 등)가 깨지면 안 되어서, 읽지 못하면 칸을 그리지 않는다.
+ * 기록에는 오류 종류만 남긴다
+ */
+async function readRatingState(reservationId: string): Promise<RatingState> {
+  try {
+    return await getRatingState(reservationId);
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error(
+      '[reservations] 별점 상태 조회 실패:',
+      error instanceof Error ? error.name : 'unknown',
+    );
+    return { status: 'none' };
+  }
+}
+
 async function DetailContent({ params }: { params: Params }) {
   const { reservationId } = await params;
   await ensureCustomerPage(`/reservations/${reservationId}`);
@@ -74,11 +94,12 @@ async function DetailContent({ params }: { params: Params }) {
   const noShow = showsNoShow(r);
   const refunds = refundHistory(r.refunds);
   const tel = r.shop.phone.replace(/[^\d+]/g, '');
-  const [refundPreview, dispute, agreedCancel] = await Promise.all([
+  const [refundPreview, dispute, agreedCancel, rating] = await Promise.all([
     showsCancelSection(r.status, r.startAt, now) ? previewRefund(r.reservationId) : null,
     getDisputeStatus(r.reservationId),
     // 답을 기다리는 합의 후 취소 요청(예정 예약만). 없거나 못 읽으면 카드를 그리지 않는다
     r.status === 'confirmed' ? getAgreedCancelRequest(r.reservationId) : null,
+    readRatingState(r.reservationId),
   ]);
   const disputeShown = dispute.ok && dispute.data.state !== 'not_open';
   const pendingAgreedCancel = agreedCancel?.ok ? agreedCancel.data : null;
@@ -137,6 +158,8 @@ async function DetailContent({ params }: { params: Params }) {
           </p>
         ) : null}
       </DetailCard>
+
+      <RatingCard reservationId={r.reservationId} state={rating} />
 
       {checkIn ? <CheckInCard code={r.code} /> : null}
 

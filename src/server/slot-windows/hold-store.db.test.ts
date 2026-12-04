@@ -4,7 +4,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { menus, orders, slots, slotWindows } from '@/db/schema';
+import { menus, orders, slots, slotWindowBlocks, slotWindows } from '@/db/schema';
 import { readSameTimeReopen, reopenSameTimeAfterOwnerFault } from '@/server/slots/same-time';
 
 import {
@@ -163,6 +163,75 @@ describeDb('시간대 [예약하기] 홀딩과 결제 없이 끝난 칸 닫기 (
         windowCount: 1,
       });
       expect(await hold(d.customerId, jisuMenuId, '16:00')).toMatchObject({ ok: true });
+    });
+  });
+
+  it('원장님이 부분 마감(S-210)으로 막은 시간은 그 디자이너와 이름이 빈 서비스만 TIME_TAKEN이고, 이름이 빈 줄은 모든 서비스를 막는다. 다른 시간대에 막은 시간은 보지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const [a, b] = [await createTestCustomer(tx), await createTestCustomer(tx)];
+      const { windowId, jisuMenuId, minjiMenuId } = await addDesignerWindow(tx, shop);
+      // 같은 시간의 다른 시간대(수아). 여기에 막은 시간은 지수·민지 시간대에 영향을 주지 않는다(시간대마다 기록, #707 🟡)
+      const [suaMenu] = await tx
+        .insert(menus)
+        .values({
+          shopId: shop.shopId,
+          serviceType: 'cut',
+          name: '수아 커트',
+          listPrice: 20_000,
+          durationMinutes: 60,
+          sortOrder: 3,
+          designerName: '수아',
+        })
+        .returning({ id: menus.id });
+      const [suaWindow] = await insertSlotWindows(tx, {
+        shopId: shop.shopId,
+        createdBy: shop.createdBy,
+        newCustomerOnly: false,
+        windows: [
+          { start: at('13:00'), end: at('18:00'), publishAt: PUBLISHED_AT, status: 'published' },
+        ],
+        menus: [
+          {
+            menuId: suaMenu.id,
+            serviceType: 'cut',
+            menuName: '수아 커트',
+            menuDescription: null,
+            listPrice: 20_000,
+            durationMinutes: 60,
+            discountRate: 30,
+            salePrice: 14_000,
+            designerName: '수아',
+          },
+        ],
+      });
+      const block = (window: string, designerName: string | null, start: string, end: string) => ({
+        windowId: window,
+        designerName,
+        startAt: at(start),
+        endAt: at(end),
+        createdBy: shop.createdBy,
+      });
+      await tx
+        .insert(slotWindowBlocks)
+        .values([
+          block(windowId, '지수', '14:00', '15:00'),
+          block(windowId, null, '16:00', '17:00'),
+          block(suaWindow.id, null, '13:00', '18:00'),
+        ]);
+      const hold = (customerId: string, menuId: string, start: string) =>
+        acquireWindowHold(tx, { windowId, menuId, startAt: at(start), customerId, now: NOW });
+      const taken = { ok: false, code: 'TIME_TAKEN' };
+
+      // 지수 14~15시를 막으면 지수는 14:00·13:30(14:30까지라 겹침)이 막히고, 민지는 14시도 된다
+      expect(await hold(a.customerId, jisuMenuId, '14:00')).toEqual(taken);
+      expect(await hold(a.customerId, jisuMenuId, '13:30')).toEqual(taken);
+      expect(await hold(a.customerId, minjiMenuId, '14:00')).toMatchObject({ ok: true });
+      // 이름이 빈 줄(16~17시)은 모든 서비스를 막는다
+      expect(await hold(b.customerId, jisuMenuId, '16:00')).toEqual(taken);
+      expect(await hold(b.customerId, minjiMenuId, '16:30')).toEqual(taken);
+      // 수아 시간대를 통째로 막아도 이 시간대의 13시는 그대로다
+      expect(await hold(b.customerId, jisuMenuId, '13:00')).toMatchObject({ ok: true });
     });
   });
 
