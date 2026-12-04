@@ -82,8 +82,7 @@ export async function applyCustomerWithdrawal(
     .returning({ id: coupons.id });
 
   await tx.delete(interestAreas).where(eq(interestAreas.customerId, customerId));
-  // 돌연변이: 조건 알림 지우기 빼기
-  void alertConditions;
+  await tx.delete(alertConditions).where(eq(alertConditions.customerId, customerId));
   await tx.delete(favorites).where(eq(favorites.customerId, customerId));
   await tx.delete(slotInterests).where(eq(slotInterests.customerId, customerId));
   await tx
