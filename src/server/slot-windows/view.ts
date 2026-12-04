@@ -78,7 +78,6 @@ export function viewsMatchingKeyword(
       shopName,
       menuName: view.menu.name,
       serviceType: view.menu.serviceType,
-      designerName: view.menu.designerName,
     }),
   );
 }
@@ -101,7 +100,7 @@ export function windowCardSummary(
   return {
     menuCount: matched.length,
     firstMenuName: matched[0].name,
-    designerNames: designerNamesOf(matched),
+    designerNames: designerNamesOf([]),
     maxDiscountRate: Math.max(...matched.map((menu) => menu.discountRate)),
     minSalePrice: Math.min(...matched.map((menu) => menu.salePrice)),
     earliestStart: new Date(Math.min(...matched.map((menu) => menu.starts[0].start.getTime()))),

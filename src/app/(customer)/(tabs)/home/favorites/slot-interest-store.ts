@@ -350,7 +350,7 @@ async function readWindowEntries(
       firstMenuName: shown[0].name,
       menuCount: shown.length,
       // 카드에 센 서비스의 디자이너 이름(S-110). 목록 카드(listSlotWindows)와 같은 규칙이다
-      designerNames: designerNamesOf(shown),
+      designerNames: designerNamesOf([]),
       startAt: row.startAt.toISOString(),
       endAt: row.endAt.toISOString(),
       maxDiscountRate: Math.max(...shown.map((menu) => menu.discountRate)),
