@@ -13,7 +13,7 @@ import { getDb } from '@/db';
 import { reservations, slots, slotWindows } from '@/db/schema';
 import type { SlotCloseReason, SlotStatus, SlotWindowStatus } from '@/db/schema/slots';
 import { windowStatus } from '@/server/slot-windows';
-import { readOccupiedRanges, readWindowMenus } from '@/server/slot-windows/store';
+import { readOccupiedRanges, readWindowBlocks, readWindowMenus } from '@/server/slot-windows/store';
 import { ownerListedSlot } from '@/server/slots/visibility';
 import { type AdminCloseCode, toAdminNoticeCode } from '@/server/policy';
 
@@ -170,12 +170,17 @@ export async function selectDashboardWindows(
   if (rows.length === 0) return [];
 
   const to = new Date(Math.max(...rows.map((row) => row.endAt.getTime())));
-  const [menusByWindow, occupied, keptByWindow] = await Promise.all([
+  const [menusByWindow, occupied, blocksByWindow, keptByWindow] = await Promise.all([
     readWindowMenus(
       db,
       rows.map((row) => row.id),
     ),
     readOccupiedRanges(db, { shopId, from, to, now }),
+    // 부분 마감(S-210)으로 막은 시간은 그 시간대에만 더한다(강규민 #707 3번)
+    readWindowBlocks(
+      db,
+      rows.map((row) => row.id),
+    ),
     selectKeptSlots(
       db,
       shopId,
@@ -196,8 +201,8 @@ export async function selectDashboardWindows(
         status: row.status as SlotWindowStatus,
         publishAt: row.publishAt,
         window: { start: row.startAt, end: row.endAt },
-        menuDurations: menus.map((menu) => menu.durationMinutes),
-        occupied,
+        menus,
+        occupied: [...occupied, ...(blocksByWindow.get(row.id) ?? [])],
         now,
       }),
       closeReason: row.closeReason as SlotCloseReason | null,

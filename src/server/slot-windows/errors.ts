@@ -6,6 +6,7 @@ import {
   START_PROBLEM_MESSAGES,
 } from '@/app/owner/(console)/slots/slot-time';
 import type { ResultError } from '@/lib/result';
+import { formatEndTime, formatKst } from '@/lib/time';
 import { PUBLISH_PAUSED_MESSAGE } from '@/server/shops/publish-pause-message';
 
 export const SLOT_WINDOW_ERRORS = {
@@ -16,8 +17,8 @@ export const SLOT_WINDOW_ERRORS = {
   /** 그 메뉴가 들어가는 묶음이 없음(소요 시간이 가장 긴 묶음보다 김) */
   MENU_TOO_LONG:
     '고른 시간보다 소요 시간이 긴 서비스가 있어요. 시간을 늘리거나 그 서비스를 빼 주세요',
-  /** 같은 시간에 이미 올린 매물이나 시간대가 있음 */
-  WINDOW_OVERLAP: '같은 시간에 이미 올린 매물이나 시간대가 있어요',
+  /** 같은 디자이너(이름이 빈 서비스 포함)가 든 시간대와 겹침(S-110). 무엇과 겹쳤는지 알면 windowOverlapMessage */
+  WINDOW_OVERLAP: '같은 디자이너의 서비스가 든 시간대와 시간이 겹쳐요',
   /** 마감: 없는 시간대이거나 내 샵 시간대가 아님 */
   WINDOW_NOT_FOUND: '시간대를 찾을 수 없어요',
   /** 마감: 이미 마감했거나 시간이 지남 */
@@ -29,6 +30,22 @@ export const SLOT_WINDOW_ERRORS = {
 } as const;
 
 export type SlotWindowErrorCode = keyof typeof SLOT_WINDOW_ERRORS;
+
+/**
+ * 시간대 등록이 겹쳐서 막혔을 때 무엇과 겹쳤는지 알리는 문구(S-110 🟡). 같은 이름이면 그 디자이너, 아니면 이름이 빈 서비스 때문이다.
+ * 예: "김민지 실장의 서비스가 든 시간대(12/3(목) 13:00~18:00)와 시간이 겹쳐요". 원장님이 이름에 직급까지 적으므로
+ * 이름 앞뒤에 '디자이너'를 붙이지 않는다. 이름이 아닌 낱말(라벨)은 '디자이너' 그대로다(12/2 nnoinn, #717·#724)
+ */
+export function windowOverlapMessage(overlap: {
+  start: Date;
+  end: Date;
+  designerName: string | null;
+}): string {
+  const time = `${formatKst(overlap.start)}~${formatEndTime(overlap.start, overlap.end)}`;
+  return overlap.designerName === null
+    ? `디자이너 이름이 빈 서비스는 모든 디자이너와 묶여서, 이미 올린 시간대(${time})와 겹쳐요`
+    : `${overlap.designerName}의 서비스가 든 시간대(${time})와 시간이 겹쳐요`;
+}
 
 export type SlotWindowResult<T> = { ok: true; data: T } | { ok: false; error: ResultError };
 

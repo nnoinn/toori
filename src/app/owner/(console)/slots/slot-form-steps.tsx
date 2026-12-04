@@ -24,6 +24,8 @@ import {
 import type { SettlementPreview } from '@/server/settlements';
 
 import { withObjectParticle } from '../../korean';
+import { designerChoices, filterByDesigners } from './designer-filter';
+import { DesignerFilter } from './designer-filter-menu';
 import { dateKeyLabel, SlotDateCalendar } from './slot-date-calendar';
 import type { SlotMenuOption } from './slot-form';
 import {
@@ -107,23 +109,35 @@ export function StepNav<N extends number = StepNumber>({
   );
 }
 
-/** ① 메뉴 고르기 */
+/** ① 메뉴 고르기. 디자이너 이름이 있는 샵은 위에 펼치는 이름 목록을 두고 고른 디자이너의 서비스만 보인다(S-110) */
 export function MenuStep({
   menus,
   menuId,
   onChoose,
+  designers,
+  onDesignersChange,
 }: {
   menus: SlotMenuOption[];
   menuId: string | null;
   onChoose: (id: string) => void;
+  /** 펼치는 이름 목록에서 고른 이름. 빈 목록이면 전체 */
+  designers: readonly string[];
+  onDesignersChange: (picked: string[]) => void;
 }) {
+  const shown = filterByDesigners(menus, designers);
   return (
     <Card>
       <CardHeader>
         <CardTitle>① 어떤 서비스를 올릴까요?</CardTitle>
+        <DesignerFilter
+          names={designerChoices(menus)}
+          picked={designers}
+          onChange={onDesignersChange}
+          note="디자이너 이름이 빈 서비스는 늘 보여요."
+        />
       </CardHeader>
       <CardContent className="grid grid-cols-2 gap-3">
-        {menus.map((item) => (
+        {shown.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -139,7 +153,8 @@ export function MenuStep({
             </Badge>
             <span className="font-semibold">{item.name}</span>
             <span className="text-sm text-muted-foreground">
-              정가 {formatWon(item.listPrice)} · {formatDuration(item.durationMinutes)}
+              {item.designerName ? `${item.designerName} · ` : null}정가 {formatWon(item.listPrice)}{' '}
+              · {formatDuration(item.durationMinutes)}
             </span>
           </button>
         ))}
@@ -347,7 +362,8 @@ export function ChosenSummary({
   return (
     <div className="flex flex-col gap-1 rounded-lg bg-muted p-3 text-sm">
       <span>
-        <strong>{menu.name}</strong> · 정가 {formatWon(menu.listPrice)}
+        <strong>{menu.name}</strong>
+        {menu.designerName ? ` · ${menu.designerName}` : null} · 정가 {formatWon(menu.listPrice)}
       </span>
       {start ? (
         <span>

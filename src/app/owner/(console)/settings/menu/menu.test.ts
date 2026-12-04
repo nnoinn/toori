@@ -33,6 +33,7 @@ describe('validateMenu', () => {
         listPrice: 33500,
         durationMinutes: 60,
         description: null,
+        designerName: null,
       },
     });
   });
@@ -97,5 +98,24 @@ describe('validateMenu', () => {
 
   it('모양이 틀린 입력은 저장하지 않는다', () => {
     expect(validateMenu('hair', { name: 1 }).ok).toBe(false);
+  });
+});
+
+describe('validateMenu 디자이너 이름 (S-110)', () => {
+  // 20자: #615 12/1 nnoinn 결정(정책 값 DESIGNER_NAME_MAX), 앞뒤 공백을 뺀 길이
+  it('앞뒤 공백을 빼고 저장하고, 비우거나 칸이 없으면(사진 초안 S-109) 이름 없음(null)이다', () => {
+    const named = validateMenu('hair', valid({ designerName: '  지수  ' }));
+    expect(named.ok && named.data.designerName).toBe('지수');
+    const blank = validateMenu('hair', valid({ designerName: '   ' }));
+    expect(blank.ok && blank.data.designerName).toBeNull();
+    const missing = validateMenu('hair', valid());
+    expect(missing.ok && missing.data.designerName).toBeNull();
+  });
+
+  it('앞뒤 공백을 뺀 길이로 20자까지 받고 21자는 막는다', () => {
+    const longest = validateMenu('hair', valid({ designerName: ` ${'가'.repeat(20)} ` }));
+    expect(longest.ok && longest.data.designerName).toBe('가'.repeat(20));
+    const long = validateMenu('hair', valid({ designerName: '가'.repeat(21) }));
+    expect(!long.ok && long.fieldErrors.designerName).toBe('디자이너 이름은 20자까지 쓸 수 있어요');
   });
 });

@@ -7,6 +7,7 @@ export * from './admin-notice';
 export * from './banks';
 export * from './catalog';
 export * from './cron';
+export * from './designer-name';
 export * from './dispute';
 export * from './extra-options';
 export * from './fees';

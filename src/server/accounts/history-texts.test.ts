@@ -20,6 +20,8 @@ function event(
     reservationCode: null,
     menuName: null,
     startAt: null,
+    endAt: null,
+    designerName: null,
     amount: null,
     rate: null,
     hoursBeforeStart: null,
@@ -96,6 +98,24 @@ describe('계정 이력 문구', () => {
       historyText(event('window_closed', { reason: 'hold_released' }), { audience: 'owner' })
         .detail,
     ).toBe('결제 없이 홀딩 끝남');
+  });
+
+  it('시간대 일부 마감(S-210)은 막은 시간·디자이너 이름(그대로)·다른 곳 예약, 이름이 비면 모든 서비스', () => {
+    // 한국 시간 11/14(토) 14:00~15:30
+    const blocked = { startAt: RESERVATION.startAt, endAt: '2026-11-14T06:30:00.000Z' };
+    expect(
+      historyText(event('window_blocked', { ...blocked, designerName: '김민지 실장' }), {
+        audience: 'owner',
+      }),
+    ).toEqual({
+      title: '시간대 일부 마감',
+      detail: '11/14(토) 14:00~15:30 · 김민지 실장 · 다른 곳 예약',
+      href: null,
+    });
+    expect(
+      historyText(event('window_blocked', blocked), { audience: 'admin', accountType: 'owner' })
+        .detail,
+    ).toBe('11/14(토) 14:00~15:30 · 모든 서비스 · 다른 곳 예약');
   });
 
   it('고객 취소: 예약·서비스·시작 몇 시간 전·위약금, 원장님은 원장님 예약 상세로 연다', () => {

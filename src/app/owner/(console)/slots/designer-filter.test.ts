@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  designerChoices,
+  designerSummary,
+  filterByDesigners,
+  groupByDesigner,
+  isDesignerChecked,
+  isLastChecked,
+  toggleDesigner,
+} from './designer-filter';
+
+// 디자이너 두 명(지수·민지)과 이름이 빈 서비스가 섞인 샵. 서비스 순서는 메뉴 가격표 순서다
+const menus = [
+  { id: 'cut-jisu', designerName: '지수' },
+  { id: 'cut-minji', designerName: '민지' },
+  { id: 'shampoo', designerName: null },
+  { id: 'perm-jisu', designerName: '지수' },
+];
+const ids = (items: readonly { id: string }[]) => items.map((item) => item.id);
+
+describe('designerChoices', () => {
+  it('서비스 순서대로 처음 나온 이름부터 한 번씩', () => {
+    expect(designerChoices(menus)).toEqual(['지수', '민지']);
+  });
+
+  it('이름이 하나도 없는 샵은 빈 목록(체크박스를 그리지 않는다)', () => {
+    expect(designerChoices([{ designerName: null }, { designerName: null }])).toEqual([]);
+  });
+});
+
+describe('filterByDesigners (S-110)', () => {
+  it('아무도 고르지 않으면 [전체]라 모든 서비스가 보인다', () => {
+    expect(ids(filterByDesigners(menus, []))).toEqual(ids(menus));
+  });
+
+  it('고른 디자이너의 서비스만 보이고, 이름이 빈 서비스는 늘 보인다(12/1 결정)', () => {
+    expect(ids(filterByDesigners(menus, ['지수']))).toEqual(['cut-jisu', 'shampoo', 'perm-jisu']);
+    expect(ids(filterByDesigners(menus, ['민지']))).toEqual(['cut-minji', 'shampoo']);
+  });
+
+  it('여러 명을 고를 수 있다', () => {
+    expect(ids(filterByDesigners(menus, ['민지', '지수']))).toEqual(ids(menus));
+  });
+});
+
+// 펼치는 이름 목록(12/2 nnoinn, docs/stage3-spec.md S-110 "기본은 전체 선택")과
+// 체크가 하나만 남으면 끄지 않는 것(12/3 정민석 결정, PR에서 확인)
+describe('펼치는 이름 목록의 체크', () => {
+  const names = ['지수', '민지', '수아'];
+
+  it('처음은 전체라 모든 이름이 체크돼 있다', () => {
+    expect(names.map((name) => isDesignerChecked([], name))).toEqual([true, true, true]);
+    expect(designerSummary(names, [])).toBe('전체');
+  });
+
+  it('전체에서 한 명을 끄면 나머지 이름만 체크된다', () => {
+    expect(toggleDesigner(names, [], '지수')).toEqual(['민지', '수아']);
+    expect(isDesignerChecked(['민지', '수아'], '지수')).toBe(false);
+    expect(designerSummary(names, ['민지', '수아'])).toBe('민지 외 1명');
+  });
+
+  it('끈 이름을 다시 켜서 모두 체크되면 전체(빈 목록)로 돌아간다', () => {
+    expect(toggleDesigner(names, ['민지', '수아'], '지수')).toEqual([]);
+  });
+
+  it('켠 순서와 상관없이 목록 순서로 남긴다', () => {
+    expect(toggleDesigner(names, ['수아'], '지수')).toEqual(['지수', '수아']);
+  });
+
+  it('체크가 하나만 남으면 그 이름은 끌 수 없다', () => {
+    expect(isLastChecked(names, ['민지'], '민지')).toBe(true);
+    expect(toggleDesigner(names, ['민지'], '민지')).toEqual(['민지']);
+    expect(designerSummary(names, ['민지'])).toBe('민지');
+    expect(isLastChecked(names, ['민지', '수아'], '민지')).toBe(false);
+  });
+
+  it('이름이 하나뿐인 샵은 전체에서도 끌 수 없다', () => {
+    expect(isLastChecked(['지수'], [], '지수')).toBe(true);
+    expect(toggleDesigner(['지수'], [], '지수')).toEqual([]);
+  });
+});
+
+describe('groupByDesigner (시간대 확인 단계, 11/29)', () => {
+  it('처음 나온 디자이너 순서로 묶고, 이름이 빈 서비스는 맨 뒤 한 묶음', () => {
+    expect(groupByDesigner(menus).map((group) => [group.designerName, ids(group.items)])).toEqual([
+      ['지수', ['cut-jisu', 'perm-jisu']],
+      ['민지', ['cut-minji']],
+      [null, ['shampoo']],
+    ]);
+  });
+
+  it('이름이 하나도 없으면 이름 없는 한 묶음이다', () => {
+    const plain = [
+      { id: 'a', designerName: null },
+      { id: 'b', designerName: null },
+    ];
+    expect(groupByDesigner(plain)).toEqual([{ designerName: null, items: plain }]);
+  });
+});

@@ -14,6 +14,7 @@ import {
   payoutAccountChanges,
   refunds,
   slots,
+  slotWindowBlocks,
   slotWindows,
   termsAgreements,
 } from '@/db/schema';
@@ -369,6 +370,88 @@ describeDb('계정 이력 (실제 DB)', () => {
         `slot_created:${scheduled.id}`,
       ]);
       expect(slotOnly.total).toBe(3);
+    });
+  });
+
+  it('원장님 이력: 시간대 일부 마감(S-210)은 막은 줄마다 한 줄(막은 시간·디자이너)이고 매물·시간대 묶음에 든다. 다른 샵 것은 빼고', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const other = await createTestShop(tx, { status: 'approved' });
+      const addWindow = async (target: typeof shop) => {
+        const [row] = await tx
+          .insert(slotWindows)
+          .values({
+            shopId: target.shopId,
+            startAt: at('2026-11-02T03:00:00Z'),
+            endAt: at('2026-11-02T08:00:00Z'),
+            publishAt: at('2026-10-26T00:00:00Z'),
+            status: 'published',
+            createdBy: target.createdBy,
+            createdAt: at('2026-10-26T00:00:00Z'),
+          })
+          .returning({ id: slotWindows.id });
+        return row.id;
+      };
+      const mine = await addWindow(shop);
+      const theirs = await addWindow(other);
+      const [jisu, all] = await tx
+        .insert(slotWindowBlocks)
+        .values([
+          {
+            windowId: mine,
+            designerName: '지수',
+            startAt: at('2026-11-02T04:00:00Z'),
+            endAt: at('2026-11-02T05:30:00Z'),
+            createdBy: shop.createdBy,
+            createdAt: at('2026-10-28T00:00:00Z'),
+          },
+          {
+            windowId: mine,
+            designerName: null,
+            startAt: at('2026-11-02T06:00:00Z'),
+            endAt: at('2026-11-02T07:00:00Z'),
+            createdBy: shop.createdBy,
+            createdAt: at('2026-10-29T00:00:00Z'),
+          },
+        ])
+        .returning({ id: slotWindowBlocks.id });
+      await tx.insert(slotWindowBlocks).values({
+        windowId: theirs,
+        designerName: null,
+        startAt: at('2026-11-02T04:00:00Z'),
+        endAt: at('2026-11-02T05:00:00Z'),
+        createdBy: other.createdBy,
+        createdAt: at('2026-10-29T00:00:00Z'),
+      });
+
+      const page = toHistoryPage(
+        await readOwnerHistory(tx, {
+          shopId: shop.shopId,
+          now: at('2026-11-14T00:00:00Z'),
+          from: null,
+          before: BEFORE,
+          kinds: HISTORY_CATEGORY_KINDS.slot,
+          take: 30,
+        }),
+        1,
+        30,
+      );
+      expect(page.events.map((event) => event.key)).toEqual([
+        `window_blocked:${all.id}`,
+        `window_blocked:${jisu.id}`,
+        `window_created:${mine}`,
+      ]);
+      expect(page.events[0]).toMatchObject({
+        at: '2026-10-29T00:00:00.000Z',
+        startAt: '2026-11-02T06:00:00.000Z',
+        endAt: '2026-11-02T07:00:00.000Z',
+        designerName: null,
+      });
+      expect(page.events[1]).toMatchObject({
+        startAt: '2026-11-02T04:00:00.000Z',
+        endAt: '2026-11-02T05:30:00.000Z',
+        designerName: '지수',
+      });
     });
   });
 

@@ -1,5 +1,5 @@
-// 이용 만족도 별점 남기기 (C-508, #691). 권한, 입력 검사, 세션 고객의 예약만, 상태별 실패, 한 번만 저장을 본다.
-// DB는 가짜로 바꿔서 DB 없이 돈다. 남의 예약·한 줄만 저장은 store.db.test.ts가 실제 DB로 본다.
+// 이용 만족도 별점 남기기·고치기 (C-508, #691, 12/2 고치기). 권한, 입력 검사, 세션 고객의 예약만, 상태별 실패, 7일 안 고치기를 본다.
+// DB는 가짜로 바꿔서 DB 없이 돈다. 남의 예약·한 줄에 고치기는 store.db.test.ts가 실제 DB로 본다.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,8 +26,8 @@ vi.mock('./store', () => ({
     state.calls.push(['read', { db, input }]);
     return state.target;
   },
-  insertRating: async (db: unknown, input: unknown) => {
-    state.calls.push(['insert', { db, input }]);
+  upsertRating: async (db: unknown, input: unknown) => {
+    state.calls.push(['upsert', { db, input }]);
     return state.saved;
   },
 }));
@@ -79,21 +79,38 @@ describe('별점 남기기', () => {
     });
     expect(state.calls).toEqual([
       ['read', { db: 'db', input: { reservationId: RESERVATION_ID, customerId: CUSTOMER_ID } }],
-      ['insert', { db: 'db', input: { reservationId: RESERVATION_ID, score: 4 } }],
+      ['upsert', { db: 'db', input: { reservationId: RESERVATION_ID, score: 4 } }],
     ]);
   });
 
-  it('남의 예약이거나 없는 예약, 남길 수 없는 상태면 실패를 돌려주고 저장하지 않는다', async () => {
+  it('7일 안이면 이미 남긴 별점도 새 점수로 고친다(같은 별을 다시 눌러도 된다)', async () => {
+    state.target = { ...(state.target as object), score: 2 };
+    state.saved = { score: 4, createdAt: CREATED_AT };
+    expect(await submitRating(INPUT)).toEqual({
+      ok: true,
+      data: { score: 4, createdAt: CREATED_AT },
+    });
+    state.target = { ...(state.target as object), score: 4 };
+    expect(await submitRating(INPUT)).toMatchObject({ ok: true });
+    expect(state.calls.filter(([name]) => name === 'upsert')).toEqual([
+      ['upsert', { db: 'db', input: { reservationId: RESERVATION_ID, score: 4 } }],
+      ['upsert', { db: 'db', input: { reservationId: RESERVATION_ID, score: 4 } }],
+    ]);
+  });
+
+  it('남의 예약이거나 없는 예약, 남기거나 고칠 수 없는 상태면 실패를 돌려주고 저장하지 않는다', async () => {
     state.target = null;
     expect(await submitRating(INPUT)).toMatchObject({
       error: { code: 'RESERVATION_NOT_FOUND' },
     });
     const cases: [Record<string, unknown>, Date, string][] = [
-      [{ score: 3 }, state.now, 'ALREADY_RATED'],
       [{}, new Date(END.getTime() - 1), 'NOT_ENDED'],
       [{}, new Date(END.getTime() + 7 * 24 * 60 * 60 * 1000), 'RATING_CLOSED'],
+      [{ score: 3 }, new Date(END.getTime() + 7 * 24 * 60 * 60 * 1000), 'RATING_CLOSED'],
       [{ status: 'cancelled', visitResult: null }, state.now, 'NOT_RATABLE'],
+      [{ voidedAt: END }, state.now, 'NOT_RATABLE'],
       [{ visitResult: 'no_show' }, state.now, 'NOT_RATABLE'],
+      [{ visitResult: 'no_show', score: 5 }, state.now, 'NOT_RATABLE'],
     ];
     for (const [extra, now, code] of cases) {
       state.target = {
@@ -107,14 +124,6 @@ describe('별점 남기기', () => {
       state.now = now;
       expect(await submitRating(INPUT)).toMatchObject({ ok: false, error: { code } });
     }
-    expect(state.calls.some(([name]) => name === 'insert')).toBe(false);
-  });
-
-  it('동시에 눌러 먼저 저장된 별점이 있으면 ALREADY_RATED', async () => {
-    state.saved = null;
-    expect(await submitRating(INPUT)).toMatchObject({
-      ok: false,
-      error: { code: 'ALREADY_RATED', message: '이미 별점을 남겼어요' },
-    });
+    expect(state.calls.some(([name]) => name === 'upsert')).toBe(false);
   });
 });
