@@ -25,8 +25,10 @@ import {
 import { previewSettlement } from '@/server/settlements';
 import type { CreatedSlotWindow } from '@/server/slot-windows/types';
 
+import { designerChoices, filterByDesigners, groupByDesigner } from '../designer-filter';
 import { dateKeyLabel } from '../slot-date-calendar';
 import type { SlotMenuOption } from '../slot-form';
+import { DesignerFilter } from '../designer-filter-menu';
 import { NewCustomerOnlyField } from '../slot-form-steps';
 import { publishPlan, type TimeRange } from '../slot-time';
 import { rangeLabel } from './window-cells';
@@ -48,6 +50,8 @@ export function ServicesStep({
   chosenIds,
   prefilled,
   onToggle,
+  designers,
+  onDesignersChange,
 }: {
   menus: SlotMenuOption[];
   ranges: TimeRange[];
@@ -57,8 +61,15 @@ export function ServicesStep({
   /** 지난번 설정을 채워 열었는지 */
   prefilled: boolean;
   onToggle: (menuId: string) => void;
+  /** 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 이름. 빈 목록이면 전체 */
+  designers: readonly string[];
+  onDesignersChange: (picked: string[]) => void;
 }) {
   const chosen = new Set(chosenIds);
+  const shown = filterByDesigners(menus, designers);
+  // 디자이너 고르기는 보이는 서비스만 거른다. 거른 목록 밖에 고른 서비스가 있으면 그대로 올라간다고 알려 준다(11/29)
+  const shownIds = new Set(shown.map((item) => item.id));
+  const hiddenChosen = chosenIds.filter((id) => !shownIds.has(id)).length;
   return (
     <Card>
       <CardHeader>
@@ -72,9 +83,21 @@ export function ServicesStep({
             지난번에 올린 서비스·할인율을 채워 뒀어요. 바꿀 수 있어요.
           </p>
         ) : null}
+        <DesignerFilter
+          names={designerChoices(menus)}
+          picked={designers}
+          onChange={onDesignersChange}
+          note="디자이너 이름이 빈 서비스는 늘 보여요."
+        />
+        {hiddenChosen > 0 ? (
+          <p className="text-sm text-muted-foreground">
+            고른 서비스 중 {hiddenChosen}개는 지금 목록에 보이지 않지만 그대로 올라가요. 확인
+            단계에서 디자이너별로 볼 수 있어요.
+          </p>
+        ) : null}
       </CardHeader>
       <CardContent className="grid grid-cols-2 gap-3">
-        {menus.map((item) => {
+        {shown.map((item) => {
           const fit = menuFit(item.durationMinutes, ranges);
           const on = chosen.has(item.id);
           return (
@@ -99,7 +122,8 @@ export function ServicesStep({
                 {item.name}
               </span>
               <span className="text-sm text-muted-foreground">
-                정가 {formatWon(item.listPrice)} · {formatDuration(item.durationMinutes)}
+                {item.designerName ? `${item.designerName} · ` : null}정가{' '}
+                {formatWon(item.listPrice)} · {formatDuration(item.durationMinutes)}
               </span>
               {!fit.fits ? (
                 <span className="text-xs text-muted-foreground">
@@ -260,6 +284,7 @@ export function ConfirmStep({
     return [
       {
         item,
+        designerName: item.designerName,
         rate,
         preview: previewSettlement({ listPrice: item.listPrice, discountRate: rate }),
         shortRanges: menuFit(item.durationMinutes, ranges).shortRanges,
@@ -267,6 +292,9 @@ export function ConfirmStep({
     ];
   });
   const feeUnknown = rows.some((row) => row.preview.paymentFeeRate === null);
+  // 고른 서비스를 디자이너별로 묶어 보여 준다(S-110, 11/29). 이름이 하나도 없으면 묶음 제목 없이 지금처럼
+  const groups = groupByDesigner(rows);
+  const showGroups = rows.some((row) => row.designerName);
 
   return (
     <Card>
@@ -310,32 +338,45 @@ export function ConfirmStep({
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y">
-              {rows.map(({ item, rate, preview, shortRanges }) => (
-                <tr key={item.id}>
-                  <td className="py-2 pr-4">
-                    <p className="font-medium">{item.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatDuration(item.durationMinutes)}
-                      {shortRanges.length > 0
-                        ? ` · ${rangesLabel(shortRanges, dateKey)}에는 들어가지 않아요`
-                        : null}
-                    </p>
-                  </td>
-                  <td className="py-2">
-                    <Price
-                      listPrice={item.listPrice}
-                      salePrice={preview.salePrice}
-                      discountRate={rate}
-                      size="sm"
-                    />
-                  </td>
-                  <td className="py-2 text-right font-semibold">
-                    {preview.payoutAmount === null ? '[미정]' : formatWon(preview.payoutAmount)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
+            {groups.map((group) => (
+              <tbody key={group.designerName ?? ''} className="divide-y">
+                {showGroups ? (
+                  <tr>
+                    <th
+                      scope="colgroup"
+                      colSpan={3}
+                      className="pt-3 pb-1 text-left text-xs font-semibold text-muted-foreground"
+                    >
+                      {group.designerName ?? '디자이너 이름 없음'}
+                    </th>
+                  </tr>
+                ) : null}
+                {group.items.map(({ item, rate, preview, shortRanges }) => (
+                  <tr key={item.id}>
+                    <td className="py-2 pr-4">
+                      <p className="font-medium">{item.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatDuration(item.durationMinutes)}
+                        {shortRanges.length > 0
+                          ? ` · ${rangesLabel(shortRanges, dateKey)}에는 들어가지 않아요`
+                          : null}
+                      </p>
+                    </td>
+                    <td className="py-2">
+                      <Price
+                        listPrice={item.listPrice}
+                        salePrice={preview.salePrice}
+                        discountRate={rate}
+                        size="sm"
+                      />
+                    </td>
+                    <td className="py-2 text-right font-semibold">
+                      {preview.payoutAmount === null ? '[미정]' : formatWon(preview.payoutAmount)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
           <p className="text-xs text-muted-foreground">
             정산 예정액은 고객이 이용을 마친 뒤 받는 금액이에요. 수수료는 모두 VAT 별도예요.
