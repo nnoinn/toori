@@ -25,7 +25,7 @@ export async function markInquiryAnswered(
       answeredBy: input.adminId,
       answeredAt: input.now,
     })
-    .where(and(eq(inquiries.id, input.inquiryId), eq(inquiries.status, 'open')))
+    .where(and(eq(inquiries.id, input.inquiryId))) // 돌연변이: 답변 대기 조건 빼기
     .returning({ id: inquiries.id });
   return rows.length > 0;
 }

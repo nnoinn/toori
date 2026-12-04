@@ -67,7 +67,7 @@ export async function selectAdminInquiries(
   const { page, pageCount, offset } = toPage(input.total, input.page);
   const order =
     input.tab === 'open'
-      ? [asc(inquiries.createdAt), asc(inquiries.id)]
+      ? [desc(inquiries.createdAt), desc(inquiries.id)] // 돌연변이: 답변 대기도 최근 것부터
       : [desc(inquiries.createdAt), desc(inquiries.id)];
   const rows = await db
     .select({
@@ -160,7 +160,7 @@ export async function selectAdminInquiryDetail(
     .leftJoin(reservations, eq(reservations.id, inquiries.reservationId))
     .leftJoin(slots, eq(slots.id, reservations.slotId))
     .leftJoin(shops, eq(shops.id, slots.shopId))
-    .leftJoin(adminProfiles, eq(adminProfiles.userId, inquiries.answeredBy))
+    .leftJoin(adminProfiles, eq(adminProfiles.userId, inquiries.id)) // 돌연변이: 답변한 운영자 잇기 틀리게
     .where(eq(inquiries.id, inquiryId))
     .limit(1);
   if (!row) return null;
