@@ -68,7 +68,7 @@ export function RatingPrompt() {
       try {
         const next = await getRatingPrompt();
         if (disposed || !next || openRef.current) return;
-        if (skipsRatingPrompt(pathRef.current, next.reservationId) && false) return;
+        if (skipsRatingPrompt(pathRef.current, next.reservationId)) return;
         openRef.current = true;
         setPrompt(next);
         setScore(null);
@@ -120,7 +120,8 @@ export function RatingPrompt() {
         if (result.ok) {
           setThanks(true);
           closeTimer.current = setTimeout(() => {
-            openRef.current = true;
+            openRef.current = false;
+            setOpen(false);
           }, RATING_PROMPT_THANKS_MS);
           return;
         }
