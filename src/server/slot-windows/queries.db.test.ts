@@ -7,7 +7,7 @@ import { afterAll, expect, it } from 'vitest';
 
 import { EMPTY_FILTERS } from '@/features/map/filters';
 import { parseSearchKeyword } from '@/features/map/search';
-import { menus, slots } from '@/db/schema';
+import { menus, slots, slotWindowBlocks } from '@/db/schema';
 
 import { createTestCustomer, createTestShop, testSlot } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
@@ -160,6 +160,88 @@ describeDb('시간대 매물 고객 목록·상세 (실제 DB)', () => {
       await tx
         .insert(slots)
         .values(testSlot(shop, '16:00', '18:00', { windowId: window.id, status: 'reserved' }));
+      expect((await listSlotWindows(db, query)).map((row) => row.windowId)).not.toContain(
+        window.id,
+      );
+      expect(
+        await getSlotWindow(db, { windowId: window.id, customerId: null, now: NOW }),
+      ).toBeNull();
+    });
+  });
+
+  it('원장님이 부분 마감(S-210)으로 막은 시간은 그 디자이너와 이름이 빈 서비스의 시작 시각에서 빠지고, 다 막히면 목록·상세에서 내린다', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const shop = await createTestShop(tx, {
+        status: 'approved',
+        name: '부분 마감 테스트 미용실',
+      });
+      const [minji] = await tx
+        .insert(menus)
+        .values({
+          shopId: shop.shopId,
+          serviceType: 'cut',
+          name: '민지 커트',
+          listPrice: 20_000,
+          durationMinutes: 60,
+          sortOrder: 2,
+          designerName: '민지',
+        })
+        .returning({ id: menus.id });
+      const cut = (menuId: string, menuName: string, designerName: string) => ({
+        menuId,
+        serviceType: 'cut' as const,
+        menuName,
+        menuDescription: null,
+        listPrice: 20_000,
+        durationMinutes: 60,
+        discountRate: 30,
+        salePrice: 14_000,
+        designerName,
+      });
+      const [window] = await insertSlotWindows(tx, {
+        shopId: shop.shopId,
+        createdBy: shop.createdBy,
+        newCustomerOnly: false,
+        windows: [
+          { start: at('13:00'), end: at('18:00'), publishAt: at('08:00'), status: 'published' },
+        ],
+        menus: [cut(shop.menuId, '지수 커트', '지수'), cut(minji.id, '민지 커트', '민지')],
+      });
+      const block = (designerName: string | null, start: string, end: string) => ({
+        windowId: window.id,
+        designerName,
+        startAt: at(start),
+        endAt: at(end),
+        createdBy: shop.createdBy,
+      });
+      // 지수 13~17시를 막으면 지수는 17시만 남고, 민지는 그대로다
+      await tx.insert(slotWindowBlocks).values(block('지수', '13:00', '17:00'));
+      const detail = await getSlotWindow(db, { windowId: window.id, customerId: null, now: NOW });
+      expect(detail!.menus.map((menu) => [menu.name, menu.starts.map((s) => s.startAt)])).toEqual([
+        ['지수 커트', [iso('17:00')]],
+        [
+          '민지 커트',
+          [
+            iso('13:00'),
+            iso('13:30'),
+            iso('14:00'),
+            iso('14:30'),
+            iso('15:00'),
+            iso('15:30'),
+            iso('16:00'),
+            iso('16:30'),
+            iso('17:00'),
+          ],
+        ],
+      ]);
+      const query = { sigunguCode: '41273', filters: EMPTY_FILTERS, customerId: null, now: NOW };
+      expect(
+        (await listSlotWindows(db, query)).find((row) => row.windowId === window.id),
+      ).toMatchObject({ menuCount: 2, earliestStartAt: iso('13:00') });
+
+      // 이름이 빈 줄로 나머지 시간을 다 막으면 들어가는 서비스가 없다(꽉 참)
+      await tx.insert(slotWindowBlocks).values(block(null, '13:00', '18:00'));
       expect((await listSlotWindows(db, query)).map((row) => row.windowId)).not.toContain(
         window.id,
       );

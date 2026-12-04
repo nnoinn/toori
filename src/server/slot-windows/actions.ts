@@ -188,7 +188,8 @@ const holdSchema = z.object({
 /**
  * 고객 시간대 상세 [예약하기](C-404). 고른 서비스·시작 시각으로 매물 한 칸을 만들어 10분 홀딩하고, 그 뒤로는 받은 slotId로
  * 지금 예약 확인·결제 화면을 그대로 쓴다. 지금 매물 홀딩(holdSlot)과 같은 규칙이다: 한 사람은 하나만(ALREADY_HOLDING),
- * 신규 고객 전용(NEW_CUSTOMER_ONLY). 그 사이 다른 고객이 그 시간을 골랐으면 TIME_TAKEN(화면은 getSlotWindow를 다시 불러온다).
+ * 신규 고객 전용(NEW_CUSTOMER_ONLY). 그 사이 다른 고객이 그 시간을 골랐거나 원장님이 부분 마감(S-210)으로 막았으면 TIME_TAKEN
+ * (화면은 getSlotWindow를 다시 불러온다).
  * 마감했거나 볼 수 없는 시간대, 시간대에 없는 서비스면 SLOT_NOT_AVAILABLE
  */
 export async function holdWindowSlot(input: HoldWindowSlotInput): Promise<PaymentResult<HoldInfo>> {

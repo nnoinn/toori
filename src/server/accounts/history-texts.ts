@@ -5,7 +5,7 @@ import { formatReservationCode } from '@/components/ui/reservation-code';
 import type { CouponReason } from '@/db/schema/refunds';
 import type { SlotCloseReason } from '@/db/schema/slots';
 import { formatWon } from '@/lib/format';
-import { formatKst } from '@/lib/time';
+import { formatEndTime, formatKst } from '@/lib/time';
 import { bankName } from '@/server/policy/banks';
 import {
   AGREED_CANCEL_REASON_LABELS,
@@ -163,6 +163,18 @@ export function historyText(
         join([
           event.startAt && formatKst(new Date(event.startAt)),
           label(CLOSE_REASONS, event.reason),
+        ]),
+      );
+    case 'window_blocked':
+      // 원장님이 적은 디자이너 이름을 그대로 쓴다(앞뒤에 '디자이너'를 붙이지 않는다, S-110). 이름이 비면 모든 서비스를 막았다
+      return text(
+        '시간대 일부 마감',
+        join([
+          event.startAt &&
+            event.endAt &&
+            `${formatKst(new Date(event.startAt))}~${formatEndTime(new Date(event.startAt), new Date(event.endAt))}`,
+          event.designerName ?? '모든 서비스',
+          CLOSE_REASONS.other_channel,
         ]),
       );
     case 'reservation_created':

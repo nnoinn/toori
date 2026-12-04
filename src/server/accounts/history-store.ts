@@ -42,6 +42,7 @@ import {
   settlements,
   shops,
   slots,
+  slotWindowBlocks,
   slotWindows,
   termsAgreements,
 } from '@/db/schema';
@@ -68,6 +69,8 @@ const EMPTY: Omit<AccountHistoryEvent, 'key' | 'at' | 'kind'> = {
   reservationCode: null,
   menuName: null,
   startAt: null,
+  endAt: null,
+  designerName: null,
   amount: null,
   rate: null,
   hoursBeforeStart: null,
@@ -75,8 +78,11 @@ const EMPTY: Omit<AccountHistoryEvent, 'key' | 'at' | 'kind'> = {
   result: null,
 };
 
-type EventFields = Partial<Omit<AccountHistoryEvent, 'key' | 'at' | 'kind' | 'startAt'>> & {
+type EventFields = Partial<
+  Omit<AccountHistoryEvent, 'key' | 'at' | 'kind' | 'startAt' | 'endAt'>
+> & {
   startAt?: Date | null;
+  endAt?: Date | null;
 };
 
 function makeEvent(
@@ -85,11 +91,12 @@ function makeEvent(
   at: Date,
   fields: EventFields = {},
 ): AccountHistoryEvent {
-  const { startAt, ...rest } = fields;
+  const { startAt, endAt, ...rest } = fields;
   return {
     ...EMPTY,
     ...rest,
     startAt: startAt ? startAt.toISOString() : null,
+    endAt: endAt ? endAt.toISOString() : null,
     key: `${kind}:${id}`,
     at: at.toISOString(),
     kind,
@@ -329,6 +336,32 @@ export async function readOwnerHistory(
               makeEvent('window_closed', row.id, row.at as Date, {
                 startAt: row.startAt,
                 reason: row.reason,
+              }),
+            ),
+          )
+      : none(),
+    // 시간대 일부 마감(S-210, 막은 시간·디자이너). 한 번 마감에 시간대·디자이너·이어진 시간마다 한 줄씩 남는다
+    wants(range, 'window_blocked')
+      ? db
+          .select({
+            id: slotWindowBlocks.id,
+            at: slotWindowBlocks.createdAt,
+            startAt: slotWindowBlocks.startAt,
+            endAt: slotWindowBlocks.endAt,
+            designerName: slotWindowBlocks.designerName,
+            total: totalCount(),
+          })
+          .from(slotWindowBlocks)
+          .innerJoin(slotWindows, eq(slotWindows.id, slotWindowBlocks.windowId))
+          .where(and(eq(slotWindows.shopId, shopId), within(slotWindowBlocks.createdAt, range)))
+          .orderBy(...newestFirst(slotWindowBlocks.createdAt, slotWindowBlocks.id))
+          .limit(range.take)
+          .then((rows) =>
+            toList(rows, (row) =>
+              makeEvent('window_blocked', row.id, row.at, {
+                startAt: row.startAt,
+                endAt: row.endAt,
+                designerName: row.designerName,
               }),
             ),
           )
