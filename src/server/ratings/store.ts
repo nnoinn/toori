@@ -108,7 +108,7 @@ export async function selectRatingPrompt(
         notExists(rated),
       ),
     )
-    .orderBy(desc(slots.endAt), desc(reservations.id))
+    .orderBy(slots.endAt, reservations.id) // 돌연변이: 오래된 것부터
     .limit(1);
   return row ?? null;
 }
