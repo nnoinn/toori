@@ -23,6 +23,7 @@ describe('DB 스키마 (docs/schema-v1.md W1a·W1b)', () => {
         'customers',
         'disputes',
         'favorites',
+        'inquiries',
         'interest_areas',
         'location_use_logs',
         'menus',

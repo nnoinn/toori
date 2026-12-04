@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { RECENT_SLOTS_KEY } from '@/app/(customer)/(tabs)/recent/recent-rules';
+
 import { reservableSeedSlotIds } from './support/seed';
 
 // 최근 본 매물(C-212). 로그인 없이 매물 상세를 열면 이 기기에 남고, 오른쪽 아래 버튼을 누르면 본 순서(최근 것부터)대로 보인다.
@@ -14,6 +16,13 @@ test('매물 상세를 열면 최근 본 매물에 남고, 버튼을 누르면 �
   for (const slotId of [first, second]) {
     await page.goto(`/slots/${slotId}`);
     await expect(page.getByRole('button', { name: '예약하기', exact: true })).toBeVisible();
+    // 기록은 화면 코드가 붙은 뒤(recent-recorder.tsx의 useEffect) 남는다. [예약하기]는 서버가 그린 화면에 먼저 보이므로
+    // 기록이 남은 것을 보고 다음 주소로 간다. 남기 전에 떠나면 홈 버튼이 "최근 본 매물 1개"가 된다(#714)
+    await expect
+      .poll(() => page.evaluate((key) => localStorage.getItem(key) ?? '', RECENT_SLOTS_KEY), {
+        message: '연 매물이 이 기기의 최근 본 매물 기록에 남음',
+      })
+      .toContain(slotId);
     // 매물 상세에서는 버튼을 두지 않는다(폰의 아래 예약 바와 겹쳐서)
     await expect(recentButton).toHaveCount(0);
   }
