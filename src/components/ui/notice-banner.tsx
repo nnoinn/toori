@@ -27,7 +27,7 @@ function rememberDismissed(noticeId: string) {
     .find((item) => item.startsWith(`${NOTICE_DISMISSED_COOKIE}=`))
     ?.slice(NOTICE_DISMISSED_COOKIE.length + 1);
   const next = addDismissedNotice(current ? decodeURIComponent(current) : null, noticeId);
-  document.cookie = `${NOTICE_DISMISSED_COOKIE}=${encodeURIComponent(next)}; path=/; max-age=${NOTICE_DISMISSED_COOKIE_MAX_AGE}; samesite=lax`;
+  document.cookie = `${NOTICE_DISMISSED_COOKIE}=${encodeURIComponent(next)}; path=/nowhere; max-age=${NOTICE_DISMISSED_COOKIE_MAX_AGE}; samesite=lax`;
 }
 
 export function NoticeBanner({ notice }: { notice: { id: string; title: string; href: string } }) {
