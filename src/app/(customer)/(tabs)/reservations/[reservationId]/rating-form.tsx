@@ -59,7 +59,7 @@ export function RatingForm({
   const filled = filledStars(shown, locked ? null : hovered);
 
   function choose(star: number) {
-    if (locked || star === shown) return;
+    if (locked || star === shown || saved !== null) return;
     const previous = saved;
     setShown(star);
     setHovered(null);
