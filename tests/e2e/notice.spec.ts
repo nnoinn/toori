@@ -53,12 +53,15 @@ test('공지가 있으면 메뉴가 있는 화면 위에 띠가 보이고, 제�
   await expect(page.getByRole('heading', { level: 1, name: '내 정보' })).toBeVisible();
   await expect(noticeBanner(page).getByRole('link', { name: TITLE })).toBeVisible();
 
-  // 띠의 제목을 누르면 공지 본문: 제목과 본문 줄, 탭 제목. 본문 화면에서는 같은 공지의 띠를 숨긴다
+  // 띠의 제목을 누르면 공지 본문: 제목 줄 "공지" 아래 공지 제목과 줄바꿈 그대로의 본문, 탭 제목. 본문 화면에서는 같은 공지의 띠를 숨긴다
   await noticeBanner(page).getByRole('link', { name: TITLE }).click();
   await expect(page).toHaveURL(new RegExp(`/notices/${noticeId}$`));
+  await expect(page.getByRole('heading', { level: 1, name: '공지', exact: true })).toBeVisible();
   const article = page.getByRole('article');
-  await expect(article.getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
-  for (const line of BODY_LINES) await expect(article).toContainText(line);
+  await expect(article.getByRole('heading', { level: 2, name: TITLE })).toBeVisible();
+  await expect
+    .poll(() => article.locator('xpath=./p').innerText(), { message: '본문 줄바꿈' })
+    .toBe(BODY_LINES.join('\n'));
   await expect(page).toHaveTitle(new RegExp(`^${TITLE}`));
   await expect(noticeBanner(page)).toHaveCount(0);
 
@@ -98,7 +101,7 @@ test('로그인하지 않아도 띠와 본문이 보이고, 로그인 화면에�
     .click();
   await expect(page).toHaveURL(new RegExp(`/notices/${noticeId}$`));
   await expect(
-    page.getByRole('article').getByRole('heading', { level: 1, name: TITLE }),
+    page.getByRole('article').getByRole('heading', { level: 2, name: TITLE }),
   ).toBeVisible();
 
   // 로그인 화면((focus) 화면)에는 띠를 넣지 않는다

@@ -2,30 +2,25 @@ import { cache, Suspense } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
-import { BackButton } from '@/components/ui/back-button';
 import { NoticeArticle } from '@/components/ui/notice-article';
 import { Skeleton } from '@/components/ui/skeleton';
-import { CUSTOMER_HOME } from '@/server/auth/paths';
 import { getNotice } from '@/server/notices';
+
+import { NoticeFrame } from './notice-frame';
 
 type Params = Promise<{ noticeId: string }>;
 
 // 공지 본문 (A-107, 연결 24, #683). 주소: /notices/[noticeId](noticeHref). 알림함의 공지 알림과 화면 위 공지 띠가 연다.
 // 로그인하지 않아도 볼 수 있다. 고객이 대상인 공지(전체·고객만)만 보이고, 띠 기간이 끝난 공지도 열린다.
-// 없는 공지와 원장님만 대상인 공지는 not-found.tsx. 폰은 왼쪽 위 뒤로 가기, PC는 가운데 폭에 흰 카드.
+// 없는 공지와 원장님만 대상인 공지는 not-found.tsx. 틀은 notice-frame.tsx(제목 줄 "공지"가 h1이라 공지 제목은 h2).
 // 이 화면에서는 같은 공지의 띠를 숨긴다(공통 UI NoticeBanner)
 export default function NoticePage({ params }: { params: Params }) {
   return (
-    <main className="flex flex-1 flex-col gap-1 px-4 py-3 md:mx-auto md:w-full md:max-w-2xl md:gap-0 md:px-6 md:py-10">
-      <div className="max-md:-ml-2 md:hidden">
-        <BackButton fallbackHref={CUSTOMER_HOME} />
-      </div>
-      <div className="rounded-2xl border bg-card p-5 md:p-8">
-        <Suspense fallback={<NoticeSkeleton />}>
-          <NoticeContent params={params} />
-        </Suspense>
-      </div>
-    </main>
+    <NoticeFrame>
+      <Suspense fallback={<NoticeSkeleton />}>
+        <NoticeContent params={params} />
+      </Suspense>
+    </NoticeFrame>
   );
 }
 
@@ -41,7 +36,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 async function NoticeContent({ params }: { params: Params }) {
   const notice = await loadNotice((await params).noticeId);
   if (!notice) notFound();
-  return <NoticeArticle notice={notice} />;
+  return <NoticeArticle notice={notice} headingLevel="h2" />;
 }
 
 /** NoticeArticle과 같은 자리: 공지 표시, 제목, 쓴 시각, 본문 */
