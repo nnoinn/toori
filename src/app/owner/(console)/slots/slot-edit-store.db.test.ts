@@ -141,8 +141,12 @@ describeDb('매물 수정 (실제 DB)', () => {
         .insert(slots)
         .values(testSlot(shop, '10:00', '11:00'))
         .returning();
-      // docs/settlement-examples.md와 같은 정가: 33,500원 30% → 23,450원(100원 올림 없음)
-      await tx.update(menus).set({ listPrice: 33500 }).where(eq(menus.id, shop.menuId));
+      // docs/settlement-examples.md와 같은 정가: 33,500원 30% → 23,450원(100원 올림 없음).
+      // 올린 뒤 메뉴에 디자이너 이름을 적었으면 고칠 때 그 이름도 다시 복사한다(S-110)
+      await tx
+        .update(menus)
+        .set({ listPrice: 33500, designerName: '지수' })
+        .where(eq(menus.id, shop.menuId));
 
       const result = await updateSlotInDb(
         tx,
@@ -164,6 +168,7 @@ describeDb('매물 수정 (실제 DB)', () => {
         startAt: at('10:30'),
         endAt: at('11:30'),
         listPrice: 33500,
+        designerName: '지수',
         discountRate: 30,
         salePrice: 23450,
         newCustomerOnly: true,

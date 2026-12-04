@@ -197,6 +197,20 @@
       "when": 1796034140627,
       "tag": "0027_weekly_suggest_job",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796127073393,
+      "tag": "0028_same_time_slots",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796224937206,
+      "tag": "0029_window_blocks",
+      "breakpoints": true
     }
   ]
 }

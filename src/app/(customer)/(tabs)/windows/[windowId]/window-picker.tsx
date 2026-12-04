@@ -18,7 +18,7 @@ import { getSlotTimeFlags } from '@/server/policy';
 import type { SlotWindowDetail } from '@/server/slot-windows';
 import { holdWindowSlot } from '@/server/slot-windows/actions';
 
-import { designerLabel } from '@/components/ui/menu-name';
+import { MenuName } from '@/components/ui/menu-name';
 import { formatDuration } from '@/lib/format';
 import { RefundPolicyDetails } from '../../slots/[slotId]/detail-parts';
 import { EXTRA_OPTIONS_HINT } from '../../slots/[slotId]/extra-options';
@@ -276,12 +276,10 @@ export function WindowPicker({
 
         {menu && start ? (
           <div className="flex flex-col gap-2 rounded-xl bg-muted/60 p-3 text-sm">
-            <div className="flex flex-col gap-0.5">
-              <p className="font-medium">{menu.name}</p>
-              {menu.designerName ? (
-                <p className="text-muted-foreground">{designerLabel(menu.designerName)}</p>
-              ) : null}
-            </div>
+            {/* 고른 서비스와 디자이너 이름(S-110, 적은 그대로 메뉴 옆에. 매물 상세 예약 상자와 같다) */}
+            <p className="font-medium">
+              <MenuName name={menu.name} designerName={menu.designerName} wrap />
+            </p>
             <p className="flex items-center gap-2">
               <Clock className="size-4 text-muted-foreground" aria-hidden />
               <span>

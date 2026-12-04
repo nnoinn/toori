@@ -23,6 +23,12 @@ const at = (hm: string) => {
 const iso = (hm: string) => at(hm).toISOString();
 
 const WINDOW = { start: at('13:00'), end: at('18:00') };
+/** 이미 차 있는 시간. 디자이너 이름을 비우면 모든 서비스를 막는다(S-110) */
+const busy = (start: string, end: string, designerName: string | null = null) => ({
+  start: at(start),
+  end: at(end),
+  designerName,
+});
 const NOW = at('09:00');
 
 // 판매가 = 정가 × (1 − 할인율)(CLAUDE.md, S-203): 20,000원 30% → 14,000원, 80,000원 20% → 64,000원
@@ -69,7 +75,7 @@ describe('windowMenuViews', () => {
     const views = windowMenuViews({
       window: WINDOW,
       menus: [CUT, PERM],
-      occupied: [{ start: at('13:00'), end: at('16:00') }],
+      occupied: [busy('13:00', '16:00')],
       now: NOW,
     });
     expect(views.map((view) => view.menu)).toEqual([
@@ -90,10 +96,43 @@ describe('windowMenuViews', () => {
       at('17:00'),
     ]);
   });
+
+  it('서비스마다 그 디자이너와 같은 묶음의 차 있는 시간만 뺀다(S-110 2-2 예: A 커트 13~14시 예약이면 B 서비스는 그대로)', () => {
+    const jisuCut = { ...CUT, designerName: '지수' };
+    const minjiCut = {
+      ...CUT,
+      menuId: '44444444-4444-4444-8444-444444444444',
+      designerName: '민지',
+    };
+    const blankCut = { ...CUT, menuId: '55555555-5555-4555-8555-555555555555' };
+    const starts = (occupied: ReturnType<typeof busy>[]) =>
+      windowMenuViews({
+        window: WINDOW,
+        menus: [jisuCut, minjiCut, blankCut],
+        occupied,
+        now: NOW,
+      }).map((view) => view.startRanges.map((range) => range.start.getTime()));
+    const all = starts([])[0];
+    const without = (...hms: string[]) =>
+      all.filter((time) => !hms.some((hm) => at(hm).getTime() === time));
+
+    // 지수의 13~14시 예약: 지수 서비스와 이름이 빈 서비스만 13:00·13:30 시작이 빠지고, 민지는 그대로
+    expect(starts([busy('13:00', '14:00', '지수')])).toEqual([
+      without('13:00', '13:30'),
+      all,
+      without('13:00', '13:30'),
+    ]);
+    // 이름이 빈 매물의 예약은 모든 서비스를 막는다(1인 샵은 지금과 같다)
+    expect(starts([busy('13:00', '14:00')])).toEqual([
+      without('13:00', '13:30'),
+      without('13:00', '13:30'),
+      without('13:00', '13:30'),
+    ]);
+  });
 });
 
 describe('windowCardSummary', () => {
-  const views = (occupied: { start: Date; end: Date }[], now = NOW) =>
+  const views = (occupied: ReturnType<typeof busy>[], now = NOW) =>
     windowMenuViews({ window: WINDOW, menus: [CUT, PERM], occupied, now });
 
   it('남은 시간에 들어가는 서비스만 세고, 가장 큰 할인율·가장 낮은 판매가·가장 빠른 시작을 준다', () => {
@@ -106,9 +145,7 @@ describe('windowCardSummary', () => {
       earliestStart: at('13:00'),
     });
     // 13:00~16:00이 차면 펌은 들어가지 않아서 커트만 센다
-    expect(
-      windowCardSummary(views([{ start: at('13:00'), end: at('16:00') }]), EMPTY_FILTERS),
-    ).toEqual({
+    expect(windowCardSummary(views([busy('13:00', '16:00')]), EMPTY_FILTERS)).toEqual({
       menuCount: 1,
       firstMenuName: '커트',
       designerNames: [],
@@ -120,7 +157,7 @@ describe('windowCardSummary', () => {
     const colorFull = windowMenuViews({
       window: WINDOW,
       menus: [COLOR, CUT],
-      occupied: [{ start: at('13:00'), end: at('14:30') }],
+      occupied: [busy('13:00', '14:30')],
       now: NOW,
     });
     expect(windowCardSummary(colorFull, EMPTY_FILTERS)).toEqual({
@@ -134,17 +171,15 @@ describe('windowCardSummary', () => {
   });
 
   it('남은 시간에 들어가는 서비스가 없으면(꽉 참) null', () => {
-    expect(
-      windowCardSummary(views([{ start: at('13:00'), end: at('18:00') }]), EMPTY_FILTERS),
-    ).toBeNull();
+    expect(windowCardSummary(views([busy('13:00', '18:00')]), EMPTY_FILTERS)).toBeNull();
     // 끝나기 1시간 전(17:00)이 지나면 커트도 들어가지 않는다
     expect(windowCardSummary(views([], at('17:00')), EMPTY_FILTERS)).toBeNull();
   });
 
   it('필터를 걸면 요약은 필터에 맞는 서비스로만 계산한다(고른 조건과 다른 서비스·가격이 보이지 않게, #370 리뷰)', () => {
     // 14:00~14:30이 차면 커트는 13:00부터, 펌(3시간)은 14:30부터 들어간다
-    const busy = views([{ start: at('14:00'), end: at('14:30') }]);
-    expect(windowCardSummary(busy, EMPTY_FILTERS)).toEqual({
+    const halfHour = views([busy('14:00', '14:30')]);
+    expect(windowCardSummary(halfHour, EMPTY_FILTERS)).toEqual({
       menuCount: 2,
       firstMenuName: '커트',
       designerNames: [],
@@ -152,7 +187,7 @@ describe('windowCardSummary', () => {
       minSalePrice: 14_000,
       earliestStart: at('13:00'),
     });
-    expect(windowCardSummary(busy, { ...EMPTY_FILTERS, services: ['perm'] })).toEqual({
+    expect(windowCardSummary(halfHour, { ...EMPTY_FILTERS, services: ['perm'] })).toEqual({
       menuCount: 1,
       firstMenuName: '펌',
       designerNames: [],
@@ -166,7 +201,7 @@ describe('windowCardSummary', () => {
     expect(windowCardSummary(views([]), { ...EMPTY_FILTERS, services: ['color'] })).toBeNull();
     // 펌이 들어가지 않으면 펌 필터에는 맞는 서비스가 없다
     expect(
-      windowCardSummary(views([{ start: at('13:00'), end: at('16:00') }]), {
+      windowCardSummary(views([busy('13:00', '16:00')]), {
         ...EMPTY_FILTERS,
         services: ['perm'],
       }),

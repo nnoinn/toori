@@ -1,7 +1,6 @@
 // 시간대 상세(#308)의 서비스·시작 시각 고르기 함수. 화면과 서버 어디서나 쓴다.
 // 시간대 범위 글자는 목록 카드와 같이 쓰려고 @/features/map/slot-list/window-range에 둔다.
 
-import { designerLabel } from '@/components/ui/menu-name';
 import type { SlotWindowMenu, WindowStart } from '@/server/slot-windows';
 
 /** 디자이너 이름이 없는 서비스 묶음의 제목(12/2 정찬형: 이름 있는 묶음들 다음, 맨 아래) */
@@ -32,13 +31,14 @@ export function windowMenuGroups(menus: readonly SlotWindowMenu[]): WindowMenuGr
 }
 
 /**
- * 묶음 제목: "디자이너 지수", 이름 없는 묶음은 "디자이너 지정 없음". 이름 있는 묶음이 하나도 없으면 제목을 달지 않는다(null)
+ * 묶음 제목: 원장님이 적은 이름 그대로("지수", '디자이너'를 붙이지 않는다, 12/2 nnoinn), 이름 없는 묶음은 "디자이너 지정 없음".
+ * 이름 있는 묶음이 하나도 없으면 제목을 달지 않는다(null)
  */
 export function windowMenuGroupTitle(
   group: WindowMenuGroup,
   groups: readonly WindowMenuGroup[],
 ): string | null {
-  if (group.designerName) return designerLabel(group.designerName);
+  if (group.designerName) return group.designerName;
   return groups.some((other) => other.designerName) ? UNASSIGNED_DESIGNER_TITLE : null;
 }
 

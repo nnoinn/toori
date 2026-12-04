@@ -83,10 +83,10 @@ describe('서비스를 디자이너별로 묶기 (S-110)', () => {
     expect(windowMenuGroups([])).toEqual([]);
   });
 
-  it('묶음 제목: "디자이너 지수", 이름 없는 묶음은 "디자이너 지정 없음"(12/2 정찬형), 이름 있는 묶음이 없으면 제목 없음', () => {
+  it('묶음 제목: 적은 이름 그대로("지수", 12/2 nnoinn), 이름 없는 묶음은 "디자이너 지정 없음"(12/2 정찬형), 이름 있는 묶음이 없으면 제목 없음', () => {
     const mixed = windowMenuGroups([by('a', '지수'), by('b', null)]);
     expect(mixed.map((group) => windowMenuGroupTitle(group, mixed))).toEqual([
-      '디자이너 지수',
+      '지수',
       '디자이너 지정 없음',
     ]);
     const unnamed = windowMenuGroups([by('a', null)]);

@@ -16,6 +16,7 @@ import {
 } from '../../slots/[slotId]/detail-parts';
 import { type DetailTab, DetailTabs } from '../../slots/[slotId]/detail-tabs';
 import { FavoriteButton } from '../../slots/[slotId]/favorite-button';
+import { ReportLink } from '../../slots/[slotId]/report-link';
 import { sellerInfoRows } from './shop-format';
 import type { ShopProfile } from './types';
 
@@ -29,7 +30,11 @@ type ShopProfileViewProps = {
   favorite: boolean;
   /** 관심 동네·관심 샵 새 매물 알림에 동의했는지(찜 버튼의 동의 권유) */
   interestAlertAgreed: boolean;
-  /** 찜하다 로그인·약관 동의로 갔을 때 돌아올 주소(이 프로필) */
+  /** 이 샵을 신고했는지(C-311). 고객으로 로그인하지 않았으면 false */
+  reported: boolean;
+  /** 고객으로 로그인했는지([신고]를 누르면 창을 열지, 로그인으로 보낼지) */
+  customer: boolean;
+  /** 찜·신고하다 로그인·약관 동의로 갔을 때 돌아올 주소(이 프로필) */
   returnPath: string;
 };
 
@@ -51,6 +56,8 @@ export function ShopProfileView({
   items,
   favorite,
   interestAlertAgreed,
+  reported,
+  customer,
   returnPath,
 }: ShopProfileViewProps) {
   const { shop } = profile;
@@ -119,6 +126,16 @@ export function ShopProfileView({
         </DetailSection>
 
         <SellerInfoDetails profile={profile} />
+
+        {/* 맨 아래 회색 작은 글자로 [신고](C-311). 다른 샵으로 옮기면 처음부터 그린다 */}
+        <ReportLink
+          key={shop.shopId}
+          target={{ kind: 'shop', id: shop.shopId }}
+          reported={reported}
+          customer={customer}
+          returnPath={returnPath}
+          className="px-2 md:px-0"
+        />
       </div>
     </article>
   );

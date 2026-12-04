@@ -3,7 +3,8 @@ import { expect, test } from '@playwright/test';
 import { withDb } from './support/seed';
 
 // 디자이너 이름(S-110) 손님 화면. 시드에는 디자이너 이름이 없어서, 안산시 단원구 시드 매물 하나에 이름을 넣고
-// (원장님이 매물을 올릴 때 메뉴에서 옮겨 적는 칸) 매물 상세와 검색 결과 카드에 보이는지, 디자이너 이름으로 찾아지는지 본다.
+// (원장님이 매물을 올릴 때 메뉴에서 옮겨 적는 칸) 매물 상세와 검색 결과 카드에 적은 그대로 보이는지('디자이너'를 붙이지 않는다, 12/2),
+// 디자이너 이름으로 찾아지는지 본다.
 // 넣은 이름은 테스트가 끝나면 비운다
 const DESIGNER = '하린';
 
@@ -39,19 +40,20 @@ async function setDesignerName(slotId: string, name: string | null) {
   });
 }
 
-test('디자이너 이름이 있는 매물은 상세와 검색 결과 카드에 "디자이너 ○○"가 보이고, 디자이너 이름으로 찾을 수 있다', async ({
+test('디자이너 이름이 있는 매물은 상세와 검색 결과 카드의 메뉴 이름 옆에 적은 그대로 보이고, 디자이너 이름으로 찾을 수 있다', async ({
   page,
 }) => {
   const slotId = await lastDanwonSeedSlotId();
   expect(slotId, '단원구의 게시중 시드 매물').toBeDefined();
   await setDesignerName(slotId!, DESIGNER);
   try {
-    // 매물 상세: 메뉴 이름 아래 한 줄과 시술 정보 표의 "디자이너" 줄
+    // 매물 상세: 예약 상자의 메뉴 이름 옆 한 곳에만(12/4 정찬형). 시술 정보 표에는 없다
     await page.goto(`/slots/${slotId}`);
-    await expect(page.getByText(`디자이너 ${DESIGNER}`, { exact: true })).toBeVisible();
-    const info = page.getByRole('region', { name: '시술 정보' });
-    await expect(info.getByText('디자이너', { exact: true })).toBeVisible();
-    await expect(info.getByText(DESIGNER, { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 2 }).filter({ hasText: DESIGNER }),
+    ).toBeVisible();
+    await expect(page.getByRole('region', { name: '시술 정보' })).not.toContainText(DESIGNER);
+    await expect(page.getByText(`디자이너 ${DESIGNER}`)).toHaveCount(0);
 
     // 검색(C-210): 로그인 없이 단원구를 고르고 디자이너 이름으로 찾는다
     await page.goto('/');
@@ -70,7 +72,8 @@ test('디자이너 이름이 있는 매물은 상세와 검색 결과 카드에 
     const list = page.getByRole('region', { name: '매물 목록' });
     await expect(list.getByRole('heading', { level: 1 })).toContainText(`'${DESIGNER}' 매물`);
     const card = list.locator(`a[href="/slots/${slotId}"]`);
-    await expect(card).toContainText(`디자이너 ${DESIGNER}`);
+    await expect(card).toContainText(DESIGNER);
+    await expect(card).not.toContainText(`디자이너 ${DESIGNER}`);
     await expect(list.locator('a[href^="/slots/"]')).toHaveCount(1);
   } finally {
     await setDesignerName(slotId!, null);
@@ -114,7 +117,7 @@ async function setWindowMenu(
   });
 }
 
-test('시간대 상세는 서비스를 디자이너별로 묶고 고른 서비스에만 추가 요금 옵션을 보이며, 디자이너 이름으로 찾은 시간대 카드에 "디자이너 ○○"가 보인다', async ({
+test('시간대 상세는 서비스를 디자이너별로 묶고 고른 서비스에만 추가 요금 옵션을 보이며, 디자이너 이름으로 찾은 시간대 카드에 그 이름이 보인다', async ({
   page,
 }) => {
   const window = await openDanwonSeedWindow();
@@ -131,8 +134,9 @@ test('시간대 상세는 서비스를 디자이너별로 묶고 고른 서비�
   });
   try {
     await page.goto(`/windows/${window!.id}`);
-    const seoa = page.getByRole('group', { name: '디자이너 서아' });
-    const doyun = page.getByRole('group', { name: '디자이너 도윤' });
+    // 묶음 제목은 적은 이름 그대로('디자이너'를 붙이지 않는다, 12/2)
+    const seoa = page.getByRole('group', { name: '서아', exact: true });
+    const doyun = page.getByRole('group', { name: '도윤', exact: true });
     await expect(seoa).toContainText(first.name);
     await expect(doyun).toContainText(second.name);
     // 처음에는 보이는 순서의 첫 서비스(서아)가 골라져 있어서 그 칸에만 옵션 상자가 있고, 도윤 서비스는 "추가 요금 있음"만
@@ -156,7 +160,8 @@ test('시간대 상세는 서비스를 디자이너별로 묶고 고른 서비�
     const list = page.getByRole('region', { name: '매물 목록' });
     const card = list.locator(`a[href="/windows/${window!.id}"]`);
     await expect(card).toContainText(first.name);
-    await expect(card).toContainText('디자이너 서아');
+    await expect(card).toContainText('서아');
+    await expect(card).not.toContainText('디자이너 서아');
   } finally {
     for (const menu of [first, second]) {
       await setWindowMenu(window!.id, menu.menuId, { designerName: null, options: [] });

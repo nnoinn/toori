@@ -11,6 +11,7 @@ import { formatKstDateTime } from '@/lib/time';
 import { ensureAdminPage } from '@/server/auth';
 
 import { selectOpenDisputeSummary } from './disputes/queries';
+import { countOpenReports } from './reports/queries';
 import { countPaymentIssues } from './payment-issues/queries';
 import { countActiveHolds } from './settlements/hold-queries';
 import { selectOutstandingPenalties } from './settlements/queries';
@@ -23,7 +24,7 @@ const PAUSED_SHOPS_SHOWN = 3;
 
 // 운영자 첫 화면. 날마다 확인할 일을 카드로 모아 보고, 누르면 그 화면으로 간다(11/20).
 // 입점 승인(A-101) 대기, 결제·환불 확인(#373 ①), 확인 중인 이의제기(A-104), 정산 보류(#373 ②), 미수 패널티(A-105),
-// 게시 멈춘 샵(#373 ④). 예약 작업 경고와 알림 확인은 모든 운영자 화면 위쪽에 따로 뜬다.
+// 게시 멈춘 샵(#373 ④), 확인 중인 신고(A-111). 예약 작업 경고와 알림 확인은 모든 운영자 화면 위쪽에 따로 뜬다.
 // 고객 정보는 읽지 않아서 열람 기록은 남기지 않는다. 관리자가 아니면 404(<Suspense> 안에서 확인). PC 기준
 export default function AdminHomePage() {
   return (
@@ -38,6 +39,9 @@ export default function AdminHomePage() {
         </Suspense>
         <Suspense fallback={<CardSkeleton />}>
           <OpenDisputesCard />
+        </Suspense>
+        <Suspense fallback={<CardSkeleton />}>
+          <OpenReportsCard />
         </Suspense>
         <Suspense fallback={<CardSkeleton />}>
           <SettlementHoldsCard />
@@ -103,6 +107,24 @@ async function OpenDisputesCard() {
           가장 오래된 접수 {formatKstDateTime(oldestReceivedAt)}
         </p>
       ) : null}
+    </LinkCard>
+  );
+}
+
+async function OpenReportsCard() {
+  await ensureAdminPage();
+  const { targets, reports } = await countOpenReports(getDb());
+  return (
+    <LinkCard
+      href="/admin/reports"
+      title="신고"
+      description="대상 화면에서 조치한 뒤 [조치함]이나 [문제 없음]으로 처리해요"
+    >
+      <p className="text-2xl font-bold">
+        확인 중 <span className={targets > 0 ? 'text-destructive' : 'text-primary'}>{targets}</span>
+        곳
+      </p>
+      {reports > 0 ? <p className="mt-1 text-sm text-muted-foreground">신고 {reports}건</p> : null}
     </LinkCard>
   );
 }

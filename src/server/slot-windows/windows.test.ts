@@ -8,8 +8,8 @@ import { fail, ok } from '@/lib/result';
 import { kstToUtc } from '@/lib/time';
 import { PUBLISH_PAUSED_MESSAGE } from '@/server/shops/publish-pause-message';
 
-import type { ShopMenu } from './rules';
-import type { Range } from './starts';
+import type { BusyWindow, ShopMenu } from './rules';
+import type { BusyRange } from './starts';
 import { SLOT_WINDOW_ERRORS } from './errors';
 import type { WindowHoldOutcome } from './hold-store';
 
@@ -52,8 +52,8 @@ const state = vi.hoisted(() => ({
   publishable: null as unknown,
   now: new Date(),
   menus: [] as ShopMenu[],
-  busy: [] as Range[],
-  occupied: [] as Range[],
+  busy: [] as BusyWindow[],
+  occupied: [] as BusyRange[],
   holdCalls: [] as unknown[],
   holdOutcome: null as WindowHoldOutcome | null,
   holdError: null as unknown,
@@ -77,7 +77,7 @@ vi.mock('@/db', () => ({
 }));
 vi.mock('./store', () => ({
   readWindowShop: async () => ({ businessHours: [], menus: state.menus }),
-  readShopBusyRanges: async () => state.busy,
+  readShopBusyWindows: async () => state.busy,
   readOccupiedRanges: async () => state.occupied,
   // 목록·상세 읽기는 queries.db.test.ts가 실제 DB로 본다
   readAreaWindows: async () => [],
@@ -199,17 +199,25 @@ describe('createSlotWindows (원장님)', () => {
     });
     expect(await createSlotWindows(SHOP, input)).toEqual({
       ok: false,
-      error: { code: 'WINDOW_OVERLAP', message: '같은 시간에 이미 올린 매물이나 시간대가 있어요' },
+      error: {
+        code: 'WINDOW_OVERLAP',
+        message: '같은 디자이너의 서비스가 든 시간대와 시간이 겹쳐요',
+      },
     });
     state.insertError = new Error('connection lost');
     await expect(createSlotWindows(SHOP, input)).rejects.toThrow('connection lost');
   });
 
   it('확인에 실패하면 저장하지 않고 코드와 문구로: 겹침, 긴 메뉴, 모양이 틀린 입력', async () => {
-    state.busy = [{ start: at('17:00', 13), end: at('19:00', 13) }];
+    // 이름이 빈 서비스가 든 시간대와 겹치면 무엇과 겹쳤는지 알린다(S-110 2-2)
+    state.busy = [{ start: at('17:00', 13), end: at('19:00', 13), designerNames: [null] }];
     expect(await createSlotWindows(SHOP, input)).toEqual({
       ok: false,
-      error: { code: 'WINDOW_OVERLAP', message: '같은 시간에 이미 올린 매물이나 시간대가 있어요' },
+      error: {
+        code: 'WINDOW_OVERLAP',
+        message:
+          '디자이너 이름이 빈 서비스는 모든 디자이너와 묶여서, 이미 올린 시간대(11/13(금) 17:00~19:00)와 겹쳐요',
+      },
     });
     state.busy = [];
     expect(
@@ -365,8 +373,10 @@ describe('holdWindowSlot (고객)', () => {
     }
   });
 
-  it('확인 뒤 다른 손님이 같은 시간을 먼저 홀딩해서 DB가 막으면(slots_no_overlap) TIME_TAKEN, 다른 오류는 그대로 던진다', async () => {
-    state.holdError = Object.assign(new Error('겹침'), { constraint_name: 'slots_no_overlap' });
+  it('그 사이 같은 묶음에 예약이 생겨 DB가 막으면(slots_same_time_reserved) TIME_TAKEN, 다른 오류는 그대로 던진다', async () => {
+    state.holdError = Object.assign(new Error('겹침'), {
+      constraint_name: 'slots_same_time_reserved',
+    });
     expect(await hold()).toMatchObject({
       ok: false,
       error: {

@@ -1,0 +1,20 @@
+import { formatKstDateTime } from '@/lib/time';
+
+// 공지 본문 (A-107, 공통 UI, 연결 24). 고객 /notices/[id]·원장님 /owner/notices/[id] 화면이 getNotice로 읽은 공지를 넘겨 그린다.
+// 바깥 틀(제목 줄, 뒤로 가기)은 화면마다 정한다. 본문은 운영자가 쓴 줄바꿈 그대로 보인다
+export function NoticeArticle({
+  notice,
+}: {
+  notice: { title: string; body: string; createdAt: Date };
+}) {
+  return (
+    <article className="flex flex-col gap-3">
+      <header className="flex flex-col gap-1">
+        <p className="text-xs font-semibold text-primary">공지</p>
+        <h1 className="text-lg font-bold">{notice.title}</h1>
+        <p className="text-xs text-muted-foreground">{formatKstDateTime(notice.createdAt)}</p>
+      </header>
+      <p className="text-sm leading-relaxed break-words whitespace-pre-line">{notice.body}</p>
+    </article>
+  );
+}

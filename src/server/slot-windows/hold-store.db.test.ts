@@ -4,7 +4,8 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { orders, slots, slotWindows } from '@/db/schema';
+import { menus, orders, slots, slotWindows } from '@/db/schema';
+import { readSameTimeReopen, reopenSameTimeAfterOwnerFault } from '@/server/slots/same-time';
 
 import {
   createTestCustomer,
@@ -68,8 +69,102 @@ async function slotRow(tx: TestTx, slotId: string) {
   return row;
 }
 
+/** 13:00~18:00 게시중 시간대에 지수 커트(샵의 메뉴)·민지 커트를 같이 올린다(S-110 2-2, 시간대 하나에 여러 디자이너) */
+async function addDesignerWindow(tx: TestTx, shop: TestShop) {
+  const [minjiMenu] = await tx
+    .insert(menus)
+    .values({
+      shopId: shop.shopId,
+      serviceType: 'cut',
+      name: '민지 커트',
+      listPrice: 20_000,
+      durationMinutes: 60,
+      sortOrder: 2,
+      designerName: '민지',
+    })
+    .returning({ id: menus.id });
+  const cut = (menuId: string, menuName: string, designerName: string) => ({
+    menuId,
+    serviceType: 'cut' as const,
+    menuName,
+    menuDescription: null,
+    listPrice: 20_000,
+    durationMinutes: 60,
+    discountRate: 30,
+    salePrice: 14_000,
+    designerName,
+  });
+  const [window] = await insertSlotWindows(tx, {
+    shopId: shop.shopId,
+    createdBy: shop.createdBy,
+    newCustomerOnly: false,
+    windows: [
+      { start: at('13:00'), end: at('18:00'), publishAt: PUBLISHED_AT, status: 'published' },
+    ],
+    menus: [cut(shop.menuId, '지수 커트', '지수'), cut(minjiMenu.id, '민지 커트', '민지')],
+  });
+  return { windowId: window.id, jisuMenuId: shop.menuId, minjiMenuId: minjiMenu.id };
+}
+
 describeDb('시간대 [예약하기] 홀딩과 결제 없이 끝난 칸 닫기 (실제 DB)', () => {
   afterAll(closeTestDb);
+
+  it('같은 묶음 디자이너의 결제 중·원장님 사정 취소 시간만 막고, 다른 디자이너 서비스는 같은 시간에 홀딩된다(S-110 2-2)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const [a, b, c, d] = [
+        await createTestCustomer(tx),
+        await createTestCustomer(tx),
+        await createTestCustomer(tx),
+        await createTestCustomer(tx),
+      ];
+      const { windowId, jisuMenuId, minjiMenuId } = await addDesignerWindow(tx, shop);
+      const hold = (customerId: string, menuId: string, start: string) =>
+        acquireWindowHold(tx, { windowId, menuId, startAt: at(start), customerId, now: NOW });
+
+      // 지수 14시를 잡으면 지수 14:30은 막히고, 민지는 같은 14시도 된다
+      expect(await hold(a.customerId, jisuMenuId, '14:00')).toMatchObject({ ok: true });
+      expect(await hold(b.customerId, jisuMenuId, '14:30')).toEqual({
+        ok: false,
+        code: 'TIME_TAKEN',
+      });
+      expect(await hold(b.customerId, minjiMenuId, '14:00')).toMatchObject({ ok: true });
+
+      // 지수의 16시 예약을 원장님 사정으로 취소하면, [다시 열기] 전까지 지수 서비스만 그 시간이 막힌다
+      const cancelled = await createTestReservation(
+        tx,
+        shop,
+        d.customerId,
+        '16:00',
+        '17:00',
+        'cancelled',
+        {
+          cancelActor: 'owner_fault',
+          cancelledAt: NOW,
+        },
+      );
+      await tx.update(slots).set({ designerName: '지수' }).where(eq(slots.id, cancelled.slot.id));
+      expect(await hold(c.customerId, jisuMenuId, '16:00')).toEqual({
+        ok: false,
+        code: 'TIME_TAKEN',
+      });
+      expect(await hold(c.customerId, minjiMenuId, '16:00')).toMatchObject({ ok: true });
+
+      // [다시 열기]: 막힌 시간대 하나를 알리고, 누르면 풀린다
+      const ids = { reservationId: cancelled.reservation.id, shopId: shop.shopId, now: NOW };
+      expect(await readSameTimeReopen(tx, ids)).toEqual({
+        status: 'available',
+        slotCount: 0,
+        windowCount: 1,
+      });
+      expect(await reopenSameTimeAfterOwnerFault(tx, ids)).toEqual({
+        status: 'reopened',
+        slotCount: 0,
+        windowCount: 1,
+      });
+      expect(await hold(d.customerId, jisuMenuId, '16:00')).toMatchObject({ ok: true });
+    });
+  });
 
   it('고른 서비스·시작 시각으로 시간대 안에 매물 한 칸을 만들어 10분 홀딩한다(올릴 때 값, 시간대를 올린 원장님)', async () => {
     await withRollback(async (tx) => {
