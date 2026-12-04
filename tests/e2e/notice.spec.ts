@@ -5,6 +5,8 @@ import { openSeedSlotIds, signInAs, withDb } from './support/seed';
 // 고객 공지 띠와 공지 본문(A-107, 연결 24, #683, NOTI-14).
 // 운영자 화면으로 공지를 쓰면 모든 계정 알림함에 알림이 들어가서, 테스트 안에서 공지 표에만 직접 넣고(띠는 하루) 끝나면 지운다.
 // E2E는 한 번에 하나씩 돌아서(workers 1) 이 공지 띠가 다른 테스트 화면에 끼지 않는다
+// src/server/notices/dismissed.ts NOTICE_DISMISSED_COOKIE(E2E는 앱 코드를 가져오지 않는다)
+const DISMISSED_COOKIE = 'toori_closed_notices';
 const TITLE = 'E2E 시험 공지: 12월 점검 안내';
 const OWNER_TITLE = 'E2E 시험 공지: 원장님 정산 안내';
 const BODY_LINES = [
@@ -71,7 +73,16 @@ test('공지가 있으면 메뉴가 있는 화면 위에 띠가 보이고, 제�
   await noticeBanner(page).getByRole('button', { name: '공지 닫기' }).click();
   await expect(noticeBanner(page)).toHaveCount(0);
 
-  // 닫은 공지는 이 기기 쿠키에 남아서, 새로 열어도 다른 메뉴 화면에서도 다시 보이지 않는다
+  // 닫은 공지는 이 기기 쿠키에 남아서, 새로 열어도 다른 메뉴 화면에서도 다시 보이지 않는다.
+  // 쿠키를 먼저 본다: 새로고침 직후 띠가 늦게 그려져도 "띠 없음" 확인이 그냥 지나가지 않게
+  await expect
+    .poll(
+      async () =>
+        (await context.cookies(`${baseURL}/me`)).find((cookie) => cookie.name === DISMISSED_COOKIE)
+          ?.value ?? '',
+      { message: '닫은 공지 쿠키' },
+    )
+    .toContain(noticeId);
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: '내 정보' })).toBeVisible();
   await expect(noticeBanner(page)).toHaveCount(0);
