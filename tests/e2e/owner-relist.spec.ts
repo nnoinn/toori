@@ -1,23 +1,27 @@
 import { expect, test } from '@playwright/test';
-import type postgres from 'postgres';
 
 import { useFakePaymentWindow } from './support/portone';
-import {
-  refundableSeedSlotIds,
-  releaseHoldsOf,
-  reservableSeedSlotIds,
-  signInAs,
-  withDb,
-} from './support/seed';
+import { releaseHoldsOf, signInAs, withDb } from './support/seed';
 
 // 손님 취소 → 원장님 재등록 알림 → 알림에서 재등록(#23 원장님 E2E 8번 흐름, S-400·S-408, CANCEL-06).
 // 재등록 안내는 손님이 직접 취소했을 때만 가서(원장님 사정 취소·합의 후 취소는 안 간다) 시드 예약은 쓰지 않는다.
-// 테스트 안에서 손님이 원장님 A 샵 매물을 가짜 결제사로 결제하고 취소한다(payment.spec.ts와 같은 길).
+// 테스트 안에서 원장님 A 샵에 영업시간 안의 매물을 하나 넣고(createOwnerSlot), 손님이 가짜 결제사로 결제하고 취소한다(payment.spec.ts와 같은 길).
 // 손님은 B로 한다: 쿠폰이 없어서(C는 원장님 사정 취소 테스트에서 3,000원 쿠폰을 받는다) 결제가 쿠폰에 흔들리지 않는다.
 // 취소한 예약은 방문이 아니라서 B의 아낀 금액·방문 건수(saved-amount.spec.ts)에 들어가지 않는다
 const CUSTOMER = 'customer-b';
 const OWNER = 'owner-a';
 const OWNER_EMAIL = 'owner-a@seed.test';
+const DISCOUNT_RATE = 30;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const KST_OFFSET_MS = 9 * HOUR_MS;
+// 매물은 시작 48시간 전부터 게시한다(S-204)
+const PUBLISH_BEFORE_MS = 48 * HOUR_MS;
+
+/** shops.business_hours 한 줄(src/db/schema/shops.ts BusinessHours와 같은 모양, weekday 0=일) */
+type BusinessHours = (
+  { weekday: number; open: string; close: string } | { weekday: number; closed: true }
+)[];
 
 // 원장님 화면의 폰 배치는 사이클 5단계에서 만들어서, 그 전까지 PC에서만 본다(#592 3차 폰 크기 실행에서 건너뛴다)
 test.skip(
@@ -48,7 +52,7 @@ test('손님이 예약을 취소하면 원장님에게 재등록 알림이 가�
   // 1. 손님 B가 원장님 A 샵 매물을 결제해 예약을 만든다
   await signInAs(context, CUSTOMER, baseURL!);
   await useFakePaymentWindow(page, { mobile: false, outcome: () => 'paid' });
-  const slot = await ownerSlotToBook();
+  const slot = await createOwnerSlot();
   await page.goto(`/slots/${slot.id}`);
   await page.getByRole('button', { name: '예약하기', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/checkout/${slot.id}$`));
@@ -132,39 +136,109 @@ function won(amount: number) {
   return `${amount.toLocaleString('ko-KR')}원`;
 }
 
-/** 원장님 A 샵 id(조각) */
-function ownerShopId(sql: postgres.Sql) {
-  return sql`
-    select s.id from shops s
-    join owners o on o.id = s.owner_id
-    join auth.users u on u.id = o.user_id
-    where u.email = ${OWNER_EMAIL}`;
+/**
+ * 원장님 A 샵에 이 테스트만 쓰는 게시중 매물을 하나 넣는다(시드 메뉴 '여성 커트', 30% 할인).
+ * 재등록은 새로 등록할 때와 같은 확인(30분 단위·영업시간·겹침)을 거치는데, 시드 매물은 "시드를 넣은 시각 + N시간"이라
+ * E2E를 돌리는 시각에 따라 영업시간 밖(예: 오전 9시 30분)이 되기도 한다(12/4 #23, 오후 4시쯤 돌면 실패했다).
+ * 그래서 시드 매물을 고르지 않고, 지금부터 8~48시간 뒤 중 영업시간 안·30분 단위·그 샵의 다른 매물·시간대와 겹치지 않는
+ * 가장 이른 시각에 직접 넣는다. 48시간 안이라 바로 게시중이고, 결제 테스트가 쓰는 시드 매물은 건드리지 않는다
+ */
+async function createOwnerSlot(): Promise<SlotToBook> {
+  return withDb(async (sql) => {
+    const [shop] = await sql<{ id: string; ownerUserId: string; hours: BusinessHours }[]>`
+      select s.id, o.user_id as "ownerUserId", s.business_hours as hours
+      from shops s
+      join owners o on o.id = s.owner_id
+      join auth.users u on u.id = o.user_id
+      where u.email = ${OWNER_EMAIL}`;
+    const [menu] = await sql<
+      {
+        id: string;
+        serviceType: string;
+        name: string;
+        listPrice: number;
+        durationMinutes: number;
+      }[]
+    >`
+      select id, service_type as "serviceType", name, list_price as "listPrice",
+        duration_minutes as "durationMinutes"
+      from menus where shop_id = ${shop.id} and name = '여성 커트' and hidden_at is null`;
+    expect(menu, '원장님 A 샵의 시드 메뉴 여성 커트').toBeDefined();
+
+    const now = Date.now();
+    for (const startAt of inHoursStarts(shop.hours, menu.durationMinutes, now)) {
+      const endAt = new Date(startAt.getTime() + menu.durationMinutes * MINUTE_MS);
+      const [{ overlapping }] = await sql<{ overlapping: number }[]>`
+        select (
+          (select count(*) from slots
+            where shop_id = ${shop.id} and start_at < ${endAt} and end_at > ${startAt})
+          + (select count(*) from slot_windows
+            where shop_id = ${shop.id} and start_at < ${endAt} and end_at > ${startAt})
+        )::int as overlapping`;
+      if (overlapping > 0) continue;
+
+      const slot: SlotToBook = {
+        id: crypto.randomUUID(),
+        menuId: menu.id,
+        menuName: menu.name,
+        startAt,
+        endAt,
+        discountRate: DISCOUNT_RATE,
+        // 할인가는 정가 × (1 − 할인율)을 그대로(원 미만 버림, S-203)
+        salePrice: Math.floor((menu.listPrice * (100 - DISCOUNT_RATE)) / 100),
+        newCustomerOnly: false,
+      };
+      await sql`
+        insert into slots ${sql({
+          id: slot.id,
+          shop_id: shop.id,
+          menu_id: menu.id,
+          service_type: menu.serviceType,
+          menu_name: menu.name,
+          list_price: menu.listPrice,
+          duration_minutes: menu.durationMinutes,
+          discount_rate: slot.discountRate,
+          sale_price: slot.salePrice,
+          new_customer_only: slot.newCustomerOnly,
+          start_at: startAt,
+          end_at: endAt,
+          publish_at: new Date(startAt.getTime() - PUBLISH_BEFORE_MS),
+          status: 'published',
+          created_by: shop.ownerUserId,
+        })}`;
+      return slot;
+    }
+    throw new Error('8~48시간 뒤에 원장님 A 샵 영업시간 안의 빈 시각이 없어요');
+  });
 }
 
 /**
- * 손님이 지금 예약할 수 있는 원장님 A 샵 시드 매물 중 70% 환불 구간(24시간 넘게 남음)이 아닌 것에서 시작이 가장 늦은 것.
- * 24시간 넘게 남은 시드 매물은 결제 테스트(payment.spec.ts)가 PC·폰에서 하나씩 써서 남겨 둔다(owner-fault-cancel.spec.ts와 같은 이유).
- * 재등록은 남은 시간과 상관없이 시작 전이면 되므로 24시간 아래 매물로도 같은 것을 본다
+ * 지금부터 8~48시간 뒤의 30분 단위 시작 시각 중 원장님 A 샵 영업시간(한국 시각) 안에 끝까지 들어가는 것(이른 순).
+ * 8시간: 시드 고객이 예약할 수 있는 매물처럼 6시간 미만(환불 불가) 표시와 섞이지 않게. 48시간: 바로 게시중이 되게(S-204)
  */
-async function ownerSlotToBook(): Promise<SlotToBook> {
-  const [reservable, refundable] = await Promise.all([
-    reservableSeedSlotIds(),
-    refundableSeedSlotIds(),
-  ]);
-  const candidates = reservable.filter((id) => !refundable.includes(id));
-  expect(candidates.length, '예약할 수 있고 24시간 아래로 남은 시드 매물').toBeGreaterThan(0);
-  const rows = await withDb(
-    (sql) => sql<SlotToBook[]>`
-      select s.id, s.menu_id as "menuId", s.menu_name as "menuName", s.start_at as "startAt",
-        s.end_at as "endAt", s.discount_rate as "discountRate", s.sale_price as "salePrice",
-        s.new_customer_only as "newCustomerOnly"
-      from slots s
-      where s.id in ${sql(candidates)} and s.shop_id = (${ownerShopId(sql)})
-      order by s.start_at desc
-      limit 1`,
-  );
-  expect(rows, '원장님 A 샵의 예약할 수 있는 시드 매물').toHaveLength(1);
-  return rows[0];
+function inHoursStarts(hours: BusinessHours, durationMinutes: number, now: number): Date[] {
+  const starts: Date[] = [];
+  const first = Math.ceil((now + 8 * HOUR_MS) / (30 * MINUTE_MS)) * 30 * MINUTE_MS;
+  for (
+    let at = first;
+    at + durationMinutes * MINUTE_MS <= now + 48 * HOUR_MS;
+    at += 30 * MINUTE_MS
+  ) {
+    const kst = new Date(at + KST_OFFSET_MS);
+    const day = hours.find((h) => h.weekday === kst.getUTCDay());
+    if (!day || 'closed' in day) continue;
+    const startMinute = kst.getUTCHours() * 60 + kst.getUTCMinutes();
+    if (startMinute >= minuteOf(day.open) && startMinute + durationMinutes <= minuteOf(day.close)) {
+      starts.push(new Date(at));
+    }
+  }
+  return starts;
+}
+
+/** 'HH:MM' → 그날 0시부터의 분 */
+function minuteOf(time: string) {
+  const [h, m] = time.split(':').map(Number);
+  return h * 60 + m;
 }
 
 /** 손님이 결제해서 그 매물에 생긴 예약 id */
