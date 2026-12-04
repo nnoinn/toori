@@ -32,6 +32,7 @@ import { newCustomerOnlyVisible } from '@/server/customers';
 import { categoryLabel, PRICE_FILTER_RANGES, TIME_FILTER_RANGES } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
 import { listSlotWindows, notWindowSlot, type SlotWindowCard } from '@/server/slot-windows';
+import { sameTimeHeldSql } from '@/server/slots/same-time';
 
 import { EMPTY_FILTERS, type HomeFilters } from '../filters';
 import { containsPattern, type SearchKeyword, serviceTypesMatching } from '../search';
@@ -304,7 +305,7 @@ export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promis
 
   const [rows, areaWindows] = await Promise.all([
     db
-      .select(listColumns(distance))
+      .select(listColumns(distance, query))
       .from(slots)
       .innerJoin(shops, eq(shops.id, slots.shopId))
       .where(
@@ -353,13 +354,17 @@ type SlotRow = {
   newCustomerOnly: boolean;
   holdCustomerId: string | null;
   holdExpiresAt: Date | null;
+  sameTimeHeld: boolean;
   /** 기준점이 없으면(관심 샵 매물, 위치를 아직 안 고름) null */
   distanceMeters: number | null;
   imagePath: string | null;
 };
 
-/** 목록 카드에 쓰는 칸(샵 대표 사진 하나 포함) */
-function listColumns<Distance extends number | null>(distance: SQL<Distance>) {
+/** 목록 카드에 쓰는 칸(샵 대표 사진 하나 포함). 같은 묶음 결제 중(S-110)은 보는 손님 본인의 홀딩을 빼고 본다 */
+function listColumns<Distance extends number | null>(
+  distance: SQL<Distance>,
+  query: Pick<HomeSlotQuery, 'customerId' | 'now'>,
+) {
   return {
     slotId: slots.id,
     shopId: slots.shopId,
@@ -374,6 +379,7 @@ function listColumns<Distance extends number | null>(distance: SQL<Distance>) {
     newCustomerOnly: slots.newCustomerOnly,
     holdCustomerId: slots.holdCustomerId,
     holdExpiresAt: slots.holdExpiresAt,
+    sameTimeHeld: sql<boolean>`${sameTimeHeldSql(query.now, query.customerId)}`,
     distanceMeters: distance,
     imagePath: sql<
       string | null
@@ -486,7 +492,9 @@ export async function selectFavoriteSlots(
   };
   const [rows, cards] = await Promise.all([
     db
-      .select(listColumns(query.origin ? distanceFrom(query.origin) : sql<null>`null::float8`))
+      .select(
+        listColumns(query.origin ? distanceFrom(query.origin) : sql<null>`null::float8`, query),
+      )
       .from(slots)
       .innerJoin(shops, eq(shops.id, slots.shopId))
       .where(visibleSlotConditions(visible))

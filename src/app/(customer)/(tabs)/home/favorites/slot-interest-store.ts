@@ -25,6 +25,7 @@ import { getSlotStatus, type SlotStatus } from '@/features/slot-status/slot-stat
 import { newCustomerOnlyVisible } from '@/server/customers';
 import { categoryLabel } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
+import { sameTimeHeldSql } from '@/server/slots/same-time';
 import { getSlotWindow } from '@/server/slot-windows';
 import { designerNamesOf } from '@/server/slot-windows/view';
 
@@ -218,6 +219,7 @@ async function readSlotEntries(
       newCustomerOnly: slots.newCustomerOnly,
       holdCustomerId: slots.holdCustomerId,
       holdExpiresAt: slots.holdExpiresAt,
+      sameTimeHeld: sql<boolean>`${sameTimeHeldSql(query.now, query.customerId)}`,
       shopId: shops.id,
       shopName: shops.name,
       category: shops.category,

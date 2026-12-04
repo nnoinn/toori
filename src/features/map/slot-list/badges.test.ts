@@ -55,6 +55,22 @@ describe('매물 배지', () => {
 });
 
 // 시간대 카드(#308): 임박은 가장 빠른 시작 기준(C-203, 6시간). 환불 불가는 고르는 시각마다 달라 카드에 붙이지 않는다
+describe('같은 시간 매물의 결제 중 (S-110, 연결 21)', () => {
+  it('같은 묶음의 다른 매물을 다른 손님이 결제 중이면(sameTimeHeld) 이 매물도 결제 중 배지', () => {
+    expect(slotBadges(slot({ sameTimeHeld: true }), ME, NOW)).toEqual(['onHold']);
+    expect(slotBadges(slot({ sameTimeHeld: true }), null, NOW)).toEqual(['onHold']);
+    expect(isHeldByOther(slot({ sameTimeHeld: true }), ME, NOW)).toBe(true);
+    expect(slotBadges(slot({ sameTimeHeld: false }), ME, NOW)).toEqual([]);
+  });
+
+  it('내가 홀딩한 매물은 같은 묶음 값과 상관없이 내 홀딩이다(결제 중이 아니다)', () => {
+    const mine = slot({ ...heldBy(ME), sameTimeHeld: true });
+    expect(isHeldByMe(mine, ME, NOW)).toBe(true);
+    expect(isHeldByOther(mine, ME, NOW)).toBe(false);
+    expect(slotBadges(mine, ME, NOW)).toEqual([]);
+  });
+});
+
 describe('시간대 카드 배지', () => {
   const at = (iso: string) => new Date(iso);
 

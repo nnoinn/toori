@@ -625,6 +625,43 @@ describeDb('홈 목록·지도 조회', () => {
     });
   });
 
+  it('같은 시간 매물(S-110): 같은 묶음의 다른 매물을 다른 손님이 결제 중이면 결제 중 배지, 결제 중인 손님 본인과 다른 디자이너 매물은 아니다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const holder = await createTestCustomer(tx);
+      const viewer = await createTestCustomer(tx);
+      // 지수 10:00~11:00을 holder가 결제 중. 같은 지수 10:30, 다른 디자이너 민지 9:30, 이름 없는 9:00은 시간이 겹친다
+      const held = await insertSlot(tx, shop, '10:00', '11:00', {
+        designerName: '지수',
+        holdCustomerId: holder.customerId,
+        holdExpiresAt: new Date(NOW.getTime() + 5 * 60_000),
+      });
+      const sameDesigner = await insertSlot(tx, shop, '10:30', '11:30', { designerName: '지수' });
+      const otherDesigner = await insertSlot(tx, shop, '09:30', '10:30', { designerName: '민지' });
+      const unnamed = await insertSlot(tx, shop, '09:00', '10:30');
+
+      const badgesFor = async (customerId: string) => {
+        const items = (await page(tx, { sort: 'imminent', customerId })).items;
+        return Object.fromEntries(
+          items.flatMap((item) => (item.kind === 'slot' ? [[item.slotId, item.badges]] : [])),
+        );
+      };
+      expect(await badgesFor(viewer.customerId)).toEqual({
+        [held.id]: ['onHold'],
+        [sameDesigner.id]: ['onHold'],
+        [otherDesigner.id]: [],
+        [unnamed.id]: ['onHold'],
+      });
+      // 결제 중인 손님 본인에게는 자기 홀딩 때문에 결제 중으로 보이지 않는다
+      expect(await badgesFor(holder.customerId)).toEqual({
+        [held.id]: [],
+        [sameDesigner.id]: [],
+        [otherDesigner.id]: [],
+        [unnamed.id]: [],
+      });
+    });
+  });
+
   it('정렬: 할인율순은 높은 순, 임박순은 빠른 순, 거리순은 가까운 순', async () => {
     await withRollback(async (tx) => {
       const near = await createTestShop(tx, { status: 'approved' });
