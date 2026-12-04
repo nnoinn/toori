@@ -12,13 +12,13 @@ import { z } from 'zod';
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { violatedConstraint } from '@/lib/db-error';
-import { ok } from '@/lib/result';
+import { fail, ok } from '@/lib/result';
 import { requireCustomer, requireShopOwner } from '@/server/auth';
 import { paymentFail, type PaymentResult } from '@/server/payments/errors';
 import type { HoldInfo } from '@/server/payments/types';
 import { assertShopApproved, assertShopCanPublish } from '@/server/shops';
 
-import { type SlotWindowResult, slotWindowFail } from './errors';
+import { type SlotWindowResult, slotWindowFail, windowOverlapMessage } from './errors';
 import { fakeWindowFailure } from './fake';
 import { acquireWindowHold, type WindowHoldOutcome } from './hold-store';
 import { checkWindowDraft } from './rules';
@@ -26,7 +26,7 @@ import {
   closeWindow,
   insertSlotWindows,
   readLastWindowSettings,
-  readShopBusyRanges,
+  readShopBusyWindows,
   readWindowShop,
 } from './store';
 import type {
@@ -52,7 +52,8 @@ const createSchema = z.object({
 
 /**
  * 원장님 ③ 확인 → [등록하기]. 켜진 묶음마다 시간대 하나로 저장한다(전부 저장하거나 하나도 저장하지 않는다).
- * 확인(rules.ts) 뒤에 다른 요청이 같은 시간을 먼저 저장했으면 DB 제약이 막고 WINDOW_OVERLAP
+ * 같은 묶음 디자이너(이름이 같거나 한쪽이라도 빈 서비스)가 든 시간대와 겹치면 WINDOW_OVERLAP과 무엇과 겹쳤는지 알리는 문구(S-110 2-2).
+ * 확인(rules.ts) 뒤에 다른 요청이 같은 시간을 먼저 저장했으면 DB 트리거가 막고 WINDOW_OVERLAP(기본 문구)
  */
 export async function createSlotWindows(
   shopId: string,
@@ -85,10 +86,15 @@ export async function createSlotWindows(
     menus: parsed.data.menus,
     shopMenus: shop.menus,
     businessHours: shop.businessHours,
-    busy: await readShopBusyRanges(db, { shopId, from, to }),
+    busy: await readShopBusyWindows(db, { shopId, from, to }),
     now,
   });
-  if (!checked.ok) return slotWindowFail(checked.code);
+  if (!checked.ok) {
+    // 같은 묶음 디자이너의 시간대와 겹쳤으면 무엇과 겹쳤는지 알린다(S-110 🟡)
+    return checked.overlap
+      ? fail('WINDOW_OVERLAP', windowOverlapMessage(checked.overlap))
+      : slotWindowFail(checked.code);
+  }
 
   try {
     const saved = await db.transaction((tx) =>
@@ -206,8 +212,8 @@ export async function holdWindowSlot(input: HoldWindowSlotInput): Promise<Paymen
       }),
     );
   } catch (error) {
-    // 확인한 뒤 다른 손님이 같은 시간을 먼저 홀딩했다(매물 겹침 제약)
-    if (violatedConstraint(error) === 'slots_no_overlap') return paymentFail('TIME_TAKEN');
+    // 같은 묶음에 그 사이 예약이 생겼다(마지막 안전장치 slots_same_time_reserved, 0028). 샵 줄 잠금이 앞에서 막아서 드물다
+    if (violatedConstraint(error) === 'slots_same_time_reserved') return paymentFail('TIME_TAKEN');
     throw error;
   }
   if (!outcome.ok) {

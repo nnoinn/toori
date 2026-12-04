@@ -147,6 +147,8 @@ async function clearSeedData(sql, userIds) {
   await sql`update slots set hold_customer_id = null, hold_expires_at = null where hold_customer_id in (${seedCustomers()})`;
   await sql`delete from slots where shop_id in (${seedShops()}) or created_by in ${sql(userIds)}`;
   // 시간대 매물(#308)은 그 안에서 만든 매물(slots.window_id)을 지운 뒤에 지운다
+  // 시간대 부분 마감(S-210, 0029)도 시간대보다 먼저 지운다
+  await sql`delete from slot_window_blocks where window_id in (select id from slot_windows where shop_id in (${seedShops()}))`;
   await sql`delete from slot_window_menus where window_id in (select id from slot_windows where shop_id in (${seedShops()}))`;
   await sql`delete from slot_windows where shop_id in (${seedShops()})`;
   await sql`delete from shop_images where shop_id in (${seedShops()})`;

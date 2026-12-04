@@ -34,6 +34,10 @@ const BLOCKING_WINDOW_STATUSES = ['scheduled', 'published'] as const;
 export const SLOT_DRAFT_ERRORS = {
   MENU_NOT_FOUND: '메뉴를 다시 골라 주세요',
   SLOT_OVERLAP: '같은 시간에 이미 올린 매물이 있어요. 다른 시각을 골라 주세요',
+  /** DB가 막은 같은 서비스·같은 시작 시각(slots_same_menu_start_unique, S-110 0028, #615 승인 문구) */
+  SLOT_SAME_MENU_START: '같은 서비스를 같은 시각에 이미 올렸어요. 다른 시각을 골라 주세요',
+  /** DB가 막은 같은 묶음의 예약이 있는 시간(slots_same_time_reserved, S-110 0028, #615 승인 문구) */
+  SLOT_RESERVED_TIME: '이미 예약이 있는 시간이에요. 다른 시각을 골라 주세요',
 } as const;
 
 /** 고른 메뉴(매물에 복사할 값) */
@@ -44,6 +48,8 @@ export type DraftMenu = {
   description: string | null;
   listPrice: number;
   durationMinutes: number;
+  /** 디자이너 이름(S-110). 매물에 그대로 복사한다. 없으면 null */
+  designerName: string | null;
 };
 
 export type SlotDraft = { menu: DraftMenu; start: Date; end: Date };
@@ -133,6 +139,7 @@ export async function validateSlotDraft(
         description: menus.description,
         listPrice: menus.listPrice,
         durationMinutes: menus.durationMinutes,
+        designerName: menus.designerName,
       })
       .from(menus)
       .where(

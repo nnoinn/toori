@@ -2,11 +2,12 @@
 // notWindowSlot(): 지금 매물 목록·지도·관심 샵 목록에서 시간대 안에서 만든 매물을 빼는 조건(정찬형 queries.ts가 넣는다).
 // staleWindowHold(): 결제 없이 홀딩이 끝난 시간대 칸(시간을 막지 않고 닫아도 된다, ③).
 //   시간대 안 매물은 손님이 [예약하기]를 눌러 만든 칸이라 목록에는 시간대 카드로만 보인다
+// occupyingSlot(): 시간대의 시작 시각을 막는 매물(예약됨, 결제 중, 원장님 사정으로 취소돼 [다시 열기] 전, S-110 2-2)
 
-import { and, eq, exists, isNotNull, isNull, lte, not, or, type SQL, sql } from 'drizzle-orm';
+import { and, eq, exists, gt, isNotNull, isNull, lte, not, or, type SQL, sql } from 'drizzle-orm';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
 
-import { favorites, orders, shops, slots } from '@/db/schema';
+import { favorites, orders, reservations, shops, slots } from '@/db/schema';
 import type { MapBounds } from '@/features/map/types';
 
 /** 시간대 안에서 만든 매물이 아님(한 시술 매물만) */
@@ -54,5 +55,40 @@ export function staleWindowHold(now: Date): SQL {
     // lte()로 비교해야 시각이 컬럼 형식으로 바뀐다(sql``에 Date를 바로 넣으면 드라이버가 받지 못한다)
     or(isNull(slots.holdExpiresAt), lte(slots.holdExpiresAt, now)),
     not(hasPendingOrder()),
+  )!;
+}
+
+/**
+ * 원장님 사정으로 취소한 예약의 매물이고, 원장님이 아직 [다시 열기]를 누르지 않았다(S-110, #615 6번). 바깥 쿼리의 slots를 가리킨다.
+ * 원장님이 그 시간에 못 해서 취소했을 수 있어서, 그 시간은 같은 묶음 디자이너의 시간대에서 [다시 열기] 전까지 막아 둔다
+ */
+export function ownerFaultTimeHeld(): SQL {
+  return exists(
+    queryBuilder
+      .select({ one: sql`1` })
+      .from(reservations)
+      .where(
+        and(
+          eq(reservations.slotId, slots.id),
+          eq(reservations.cancelActor, 'owner_fault'),
+          isNull(reservations.sameTimeReopenedAt),
+        ),
+      ),
+  );
+}
+
+/**
+ * 시간대의 시작 시각을 막는 매물(S-110 2-2). 막는 시간은 부른 쪽이 그 매물의 디자이너와 같은 묶음 서비스에만 쓴다.
+ * - 예약됨
+ * - 결제 중: 홀딩이 남은 매물. 시간대 칸은 홀딩이 끝났어도 결제 대기 주문이 있으면 막는다(staleWindowHold의 반대, #308 ③)
+ * - 원장님 사정으로 취소돼 [다시 열기] 전(ownerFaultTimeHeld)
+ * 그냥 올려 둔 한 시술 매물(결제 중이 아닌 게시예정·게시중)은 막지 않는다. 겹쳐 올리고 예약할 때 연동한다(S-110)
+ */
+export function occupyingSlot(now: Date): SQL {
+  return or(
+    eq(slots.status, 'reserved'),
+    and(eq(slots.status, 'published'), gt(slots.holdExpiresAt, now)),
+    and(eq(slots.status, 'published'), isNotNull(slots.windowId), hasPendingOrder()),
+    and(eq(slots.status, 'cancelled'), ownerFaultTimeHeld()),
   )!;
 }
