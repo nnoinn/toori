@@ -331,7 +331,7 @@ PR 검사가 자동으로 막는 것:
 
 | ID | 시나리오와 기대 | 근거 | 상태 | 테스트 |
 | --- | --- | --- | --- | --- |
-| RATING-01 | 고객은 자기 예약에만 별(1~5개, 1개 단위)을 남긴다. 서비스가 끝난 때부터 7일 전까지, 예약 하나에 한 번이고(동시에 눌러도 한 줄), 취소·무효·노쇼 예약에는 남길 수 없다. 이미 남긴 별점은 기간이 지나도 남긴 별 수로 보인다. 고객은 세션에서 가져오고 남의 예약은 찾을 수 없다고 답한다 | C-508 🟡, #691 | ✅ | `src/server/ratings/rules.test.ts` 끝난 때부터 7일 전까지 남길 수 있다<br>`src/server/ratings/rules.test.ts` 방문 처리 전(예정)이어도 끝났으면 남길 수 있고, 취소·무효·노쇼는 받지 않는다<br>`src/server/ratings/actions.test.ts` 세션 고객의 예약으로 확인하고 별점을 저장한다<br>`src/server/ratings/store.db.test.ts` 그 고객의 예약만 읽고 |
+| RATING-01 | 고객은 자기 예약에만 별(1~5개, 1개 단위)을 남긴다. 서비스가 끝난 때부터 7일 전까지 남기고, 그 안에는 다른 별을 눌러 고칠 수 있다(예약 하나에 한 줄, 처음 남긴 때는 그대로, 12/2). 취소·무효·노쇼 예약에는 남기거나 고칠 수 없다. 7일이 지났거나 남긴 뒤 취소·무효·노쇼가 되면 남긴 별 수만 보인다. 고객은 세션에서 가져오고 남의 예약은 찾을 수 없다고 답한다 | C-508 🟡, #691 | ✅ | `src/server/ratings/rules.test.ts` 끝난 때부터 7일 전까지 남길 수 있다<br>`src/server/ratings/rules.test.ts` 방문 처리 전(예정)이어도 끝났으면 남길 수 있고, 취소·무효·노쇼는 받지 않는다<br>`src/server/ratings/rules.test.ts` 남긴 별점은 7일 안에는 고칠 수 있게<br>`src/server/ratings/rules.test.ts` 남긴 뒤 취소·무효·노쇼가 되면 고칠 수 없고<br>`src/server/ratings/actions.test.ts` 세션 고객의 예약으로 확인하고 별점을 저장한다<br>`src/server/ratings/actions.test.ts` 7일 안이면 이미 남긴 별점도 새 점수로 고친다<br>`src/server/ratings/store.db.test.ts` 그 고객의 예약만 읽고 |
 
 ## 22. 같은 시간 매물 연동 (S-110)
 
