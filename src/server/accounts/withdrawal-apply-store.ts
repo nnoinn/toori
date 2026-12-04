@@ -32,9 +32,9 @@ import { closeStaleWindowHolds } from '@/server/slot-windows/store';
 type Tx = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'delete'>;
 
 /** 고객 탈퇴 때 철회하는 선택 동의: 가입 때 받는 둘과 조건 알림의 '밤에도 받기'(C-604, 0032) */
-// 돌연변이: 밤에도 받기 철회 빼기
 const CUSTOMER_TERMS_WITHDRAWN_ON_LEAVE = [
   ...OPTIONAL_CUSTOMER_TERMS,
+  'night_alert',
 ] as const satisfies readonly TermsType[];
 
 /**
@@ -82,7 +82,8 @@ export async function applyCustomerWithdrawal(
     .returning({ id: coupons.id });
 
   await tx.delete(interestAreas).where(eq(interestAreas.customerId, customerId));
-  await tx.delete(alertConditions).where(eq(alertConditions.customerId, customerId));
+  // 돌연변이: 조건 알림 지우기 빼기
+  void alertConditions;
   await tx.delete(favorites).where(eq(favorites.customerId, customerId));
   await tx.delete(slotInterests).where(eq(slotInterests.customerId, customerId));
   await tx

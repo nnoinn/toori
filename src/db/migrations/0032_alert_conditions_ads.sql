@@ -10,7 +10,7 @@ CREATE TABLE "ad_daily_stats" (
 	"impressions" integer DEFAULT 0 NOT NULL,
 	"clicks" integer DEFAULT 0 NOT NULL,
 	CONSTRAINT "ad_daily_stats_ad_id_stat_date_pk" PRIMARY KEY("ad_id","stat_date"),
-	CONSTRAINT "ad_daily_stats_counts_check" CHECK ("ad_daily_stats"."impressions" >= 0)
+	CONSTRAINT "ad_daily_stats_counts_check" CHECK ("ad_daily_stats"."impressions" >= 0 and "ad_daily_stats"."clicks" >= 0)
 );
 --> statement-breakpoint
 ALTER TABLE "ad_daily_stats" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -29,9 +29,9 @@ CREATE TABLE "ads" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "ads_audience_check" CHECK ("ads"."audience" in ('customer', 'owner')),
-	CONSTRAINT "ads_placement_check" CHECK (("ads"."audience" = 'customer' and "ads"."placement" in ('home_banner', 'list_card', 'dashboard_banner')) or ("ads"."audience" = 'owner' and "ads"."placement" in ('dashboard_banner', 'owner_benefit'))),
+	CONSTRAINT "ads_placement_check" CHECK (("ads"."audience" = 'customer' and "ads"."placement" in ('home_banner', 'list_card')) or ("ads"."audience" = 'owner' and "ads"."placement" in ('dashboard_banner', 'owner_benefit'))),
 	CONSTRAINT "ads_title_check" CHECK (btrim("ads"."title") <> ''),
-	CONSTRAINT "ads_period_check" CHECK ("ads"."ends_at" >= "ads"."starts_at")
+	CONSTRAINT "ads_period_check" CHECK ("ads"."ends_at" > "ads"."starts_at")
 );
 --> statement-breakpoint
 ALTER TABLE "ads" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -46,11 +46,11 @@ CREATE TABLE "alert_conditions" (
 	"min_discount_rate" smallint,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "alert_conditions_weekdays_check" CHECK ("alert_conditions"."weekdays" <@ array[0, 1, 2, 3, 4, 5, 6, 7]::smallint[]),
-	CONSTRAINT "alert_conditions_time_ranges_check" CHECK ("alert_conditions"."time_ranges" <@ array['morning', 'afternoon', 'evening', 'night']::text[]),
-	CONSTRAINT "alert_conditions_max_sale_price_check" CHECK ("alert_conditions"."max_sale_price" is null or "alert_conditions"."max_sale_price" >= 0),
-	CONSTRAINT "alert_conditions_category_check" CHECK ("alert_conditions"."category" is null or "alert_conditions"."category" in ('hair', 'nail_lash', 'spa')),
-	CONSTRAINT "alert_conditions_min_discount_rate_check" CHECK ("alert_conditions"."min_discount_rate" is null or "alert_conditions"."min_discount_rate" between 9 and 50)
+	CONSTRAINT "alert_conditions_weekdays_check" CHECK ("alert_conditions"."weekdays" <@ array[0, 1, 2, 3, 4, 5, 6]::smallint[]),
+	CONSTRAINT "alert_conditions_time_ranges_check" CHECK ("alert_conditions"."time_ranges" <@ array['morning', 'afternoon', 'evening']::text[]),
+	CONSTRAINT "alert_conditions_max_sale_price_check" CHECK ("alert_conditions"."max_sale_price" is null or "alert_conditions"."max_sale_price" > 0),
+	CONSTRAINT "alert_conditions_category_check" CHECK ("alert_conditions"."category" is null or "alert_conditions"."category" in ('hair', 'nail_lash')),
+	CONSTRAINT "alert_conditions_min_discount_rate_check" CHECK ("alert_conditions"."min_discount_rate" is null or "alert_conditions"."min_discount_rate" between 10 and 50)
 );
 --> statement-breakpoint
 ALTER TABLE "alert_conditions" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
