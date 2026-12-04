@@ -123,7 +123,8 @@ test('로그인하지 않아도 띠와 본문이 보이고, 로그인 화면에�
   // 원장님만 대상인 공지, 없는 공지, 공지 번호 모양이 아닌 주소는 고객 본문 화면에서 찾을 수 없다
   for (const id of [ownerNoticeId, '00000000-0000-4000-8000-000000000000', 'not-a-notice']) {
     await page.goto(`/notices/${id}`);
-    await expect(page.getByText('공지를 찾을 수 없어요'), id).toBeVisible();
+    // 탭 제목(<title>공지를 찾을 수 없어요 | 투리</title>)도 같은 글자로 시작해서 화면 글자와 정확히 같은 것만 찾는다
+    await expect(page.getByText('공지를 찾을 수 없어요', { exact: true }), id).toBeVisible();
     await expect(page.getByRole('article'), id).toHaveCount(0);
   }
 });
