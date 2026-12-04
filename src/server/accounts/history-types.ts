@@ -7,7 +7,7 @@ export type AccountType = (typeof ACCOUNT_TYPES)[number];
 
 /**
  * 이력의 일. 원장님 이력과 고객 이력이 같은 이름을 같이 쓰는 것(새 예약·취소·합의 후 취소)도 있다.
- * - 원장님: 입점 신청·승인·반려, 매물 등록·재등록·게시·마감, 시간대 등록·마감, 새 예약, 예약 취소, 합의 후 취소 요청·결과,
+ * - 원장님: 입점 신청·승인·반려, 매물 등록·재등록·게시·마감, 시간대 등록·마감·일부 마감(S-210), 새 예약, 예약 취소, 합의 후 취소 요청·결과,
  *   방문·노쇼 처리, 정산 계좌 변경, 정산 지급
  * - 고객: 가입, 예약, 예약 취소, 환불, 합의 후 취소 요청 받음·응답, 쿠폰 받음·사용·돌려받음, 이의제기 접수·결론, 알림 동의·철회
  */
@@ -21,6 +21,7 @@ export const ACCOUNT_HISTORY_KINDS = [
   'slot_closed',
   'window_created',
   'window_closed',
+  'window_blocked',
   'reservation_created',
   'reservation_cancelled',
   'agreed_cancel_requested',
@@ -50,8 +51,12 @@ export type AccountHistoryEvent = {
   reservationId: string | null;
   reservationCode: string | null;
   menuName: string | null;
-  /** 서비스 일시(ISO) */
+  /** 서비스 일시(ISO). 시간대 일부 마감이면 막은 시간의 시작 */
   startAt: string | null;
+  /** 시간대 일부 마감(S-210)에서 막은 시간의 끝(ISO). 다른 일은 null */
+  endAt: string | null;
+  /** 시간대 일부 마감에서 막은 디자이너 이름. 비면 그 시간대의 모든 서비스. 다른 일은 null */
+  designerName: string | null;
   /** 원장님: 판매가·정산 지급액 / 고객: 결제액·환불액·쿠폰 금액 */
   amount: number | null;
   /** 위약금 비율(%) */
@@ -94,6 +99,7 @@ export const HISTORY_CATEGORY_KINDS = {
     'slot_closed',
     'window_created',
     'window_closed',
+    'window_blocked',
   ],
   reservation: ['reservation_created', 'visit_recorded'],
   cancel: [
