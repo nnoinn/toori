@@ -23,7 +23,7 @@ export function RatingCard({
   return (
     <DetailCard aria-label={RATING_REGION_LABEL}>
       {state.status === 'rated' ? (
-        <RatingForm reservationId={reservationId} initialScore={state.score} deadline="" />
+        <RatedView score={state.score} />
       ) : (
         // 서버의 별이 바뀌면(다른 기기에서 고침 등) 새로 시작한다. 이 화면에서 고친 별은 다시 읽기 전까지 그대로다
         <RatingForm
