@@ -24,15 +24,14 @@ export function RatingStars({ score }: { score: number }) {
   );
 }
 
-/** 이미 남긴 별점(rated). 남긴 바로 뒤에도 같은 모양을 쓰고, 그때만 children에 "남겼어요" 안내가 온다 */
-export function RatedView({ score, children }: { score: number; children?: React.ReactNode }) {
+/** 이제 고칠 수 없는 남긴 별점(rated: 7일이 지났거나 남긴 뒤 취소·무효·노쇼가 됨). 별 수만 보여 준다 */
+export function RatedView({ score }: { score: number }) {
   return (
     <>
       <div className="flex items-center gap-2">
         <h3 className="font-semibold">{RATED_TITLE}</h3>
         <RatingStars score={score} />
       </div>
-      {children}
       <p className="text-xs text-muted-foreground">{RATING_PRIVACY_NOTE}</p>
     </>
   );
