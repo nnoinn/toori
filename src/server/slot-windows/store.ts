@@ -6,7 +6,16 @@ import 'server-only';
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, type SQL, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
-import { menus, owners, shopImages, shops, slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import {
+  menus,
+  owners,
+  shopImages,
+  shops,
+  slots,
+  slotWindowBlocks,
+  slotWindowMenus,
+  slotWindows,
+} from '@/db/schema';
 import type { BusinessHours } from '@/db/schema/shops';
 import type { SlotCloseReason } from '@/db/schema/slots';
 import { newCustomerOnlyVisible } from '@/server/customers';
@@ -123,6 +132,34 @@ export async function readOccupiedRangesByShop(
     );
   for (const { shopId, ...range } of rows) {
     result.set(shopId, [...(result.get(shopId) ?? []), range]);
+  }
+  return result;
+}
+
+/**
+ * 시간대마다 원장님이 부분 마감(S-210, 0029)으로 막은 시간과 막은 디자이너(비면 그 시간대의 모든 서비스).
+ * 부른 쪽은 그 시간대의 이미 차 있는 시간에 더해 서비스마다 같은 묶음만 뺀다(busyFor: 이름이 있는 줄은 그 이름과 이름이 빈 서비스를 막는다).
+ * 부분 마감할 때 있던 시간대에만 남기므로(#707 🟡) 시간대마다 따로 본다. 고치거나 지우지 않는다
+ */
+export async function readWindowBlocks(
+  db: DbReader,
+  windowIds: readonly string[],
+): Promise<Map<string, BusyRange[]>> {
+  const result = new Map<string, BusyRange[]>();
+  const ids = [...new Set(windowIds)];
+  if (ids.length === 0) return result;
+  const rows = await db
+    .select({
+      windowId: slotWindowBlocks.windowId,
+      start: slotWindowBlocks.startAt,
+      end: slotWindowBlocks.endAt,
+      designerName: slotWindowBlocks.designerName,
+    })
+    .from(slotWindowBlocks)
+    .where(inArray(slotWindowBlocks.windowId, ids))
+    .orderBy(asc(slotWindowBlocks.startAt), asc(slotWindowBlocks.id));
+  for (const { windowId, ...range } of rows) {
+    result.set(windowId, [...(result.get(windowId) ?? []), range]);
   }
   return result;
 }
