@@ -1,0 +1,52 @@
+// 별점 고친 때·끝날 즈음 모달 띄운 시각(마이그레이션 0031, C-508 #691·#720)을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
+// - reservation_ratings.updated_at은 꼭 있고, 처음 남길 때는 남긴 때와 같다(같은 트랜잭션의 now())
+// - reservations.rating_prompt_shown_at은 비어 있는 것이 기본이고, 띄운 시각을 남길 수 있다
+
+import { eq } from 'drizzle-orm';
+import { afterAll, expect, it } from 'vitest';
+
+import { reservationRatings, reservations } from '@/db/schema';
+
+import { createTestCustomer, createTestReservation, createTestShop } from '../../tests/db/fixtures';
+import { closeTestDb, describeDb, withRollback } from '../../tests/db/test-db';
+
+const SHOWN_AT = new Date('2026-12-04T12:00:00+09:00');
+
+describeDb('별점 고친 때·모달 띄운 시각 (실제 DB)', () => {
+  afterAll(closeTestDb);
+
+  it('별점의 고친 때는 처음에 남긴 때와 같고, 예약의 모달 띄운 시각은 비어 있다가 남길 수 있다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const { reservation } = await createTestReservation(
+        tx,
+        shop,
+        customerId,
+        '10:00',
+        '11:00',
+        'completed',
+      );
+      const [rating] = await tx
+        .insert(reservationRatings)
+        .values({ reservationId: reservation.id, score: 4 })
+        .returning();
+      expect(rating.updatedAt).toBeInstanceOf(Date);
+      expect(rating.updatedAt).toEqual(rating.createdAt);
+
+      const read = async () =>
+        (
+          await tx
+            .select({ shownAt: reservations.ratingPromptShownAt })
+            .from(reservations)
+            .where(eq(reservations.id, reservation.id))
+        )[0].shownAt;
+      expect(await read()).toBeNull();
+      await tx
+        .update(reservations)
+        .set({ ratingPromptShownAt: SHOWN_AT })
+        .where(eq(reservations.id, reservation.id));
+      expect(await read()).toEqual(SHOWN_AT);
+    });
+  });
+});
