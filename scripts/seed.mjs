@@ -120,6 +120,8 @@ async function clearSeedData(sql, userIds) {
   // 결제·예약·정산·알림(W1b): 시드 매물·고객·샵을 가리키는 행부터 지운다
   await sql`delete from refunds where order_id in (${seedOrders()}) or reservation_id in (${seedReservations()})`;
   await sql`delete from disputes where reservation_id in (${seedReservations()})`;
+  // 문의하기(C-109·S-413, #702)는 시드 고객·원장님 계정과 시드 예약을 가리킨다. 사진은 버킷에 남아도 매일 정리 작업이 지운다
+  await sql`delete from inquiries where customer_id in (${seedCustomers()}) or owner_id in (${seedOwners()}) or reservation_id in (${seedReservations()})`;
   // 별점(C-508, #616)은 시드 예약을 가리킨다
   await sql`delete from reservation_ratings where reservation_id in (${seedReservations()})`;
   // 11/22: 그 뒤에 생긴 표도 시드 예약·샵을 가리킬 수 있다(팀원이 시드 샵으로 시험한 합의 후 취소 요청·정산 보류·계좌 변경 기록)

@@ -45,6 +45,8 @@ erDiagram
   orders ||--o| reservations : ""
   reservations ||--o{ refunds : ""
   customers ||--o{ coupons : ""
+  customers ||--o{ inquiries : "고객 문의"
+  owners ||--o{ inquiries : "원장님 문의"
   shops ||--o{ owner_penalties : ""
   shops ||--o{ settlements : ""
   settlements ||--o{ settlement_items : ""
@@ -841,6 +843,34 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 - 별점을 묻는 알림은 리마인드 작업이 끝난 예약에 한 번 보낸다(`notifications.dedupe_key`로 두 번 막기).
 - 나중에 노쇼로 처리된 예약의 별점은 지우지 않고 지표에서 뺀다. 운영자만 본다(A-106, 운영자 샵 상세). 고객이 탈퇴해도 남긴다.
 
+### inquiries — 문의하기 (C-109·S-413·A-116, #702, 12/2 nnoinn 승인, 0030)
+
+고객(C-109)·원장님(S-413)이 보내고 운영자가 답한다(A-116).
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| customer_id | uuid, null → customers | 고객이 보낸 문의. 원장님 문의면 비어 있다 |
+| owner_id | uuid, null → owners | 원장님이 보낸 문의. 고객 문의면 비어 있다 |
+| category | text | 유형. 고객: `how_to`(이용 방법)·`booking_payment`(예약·결제·환불)·`bug`(오류 신고)·`feedback`(의견·제안)·`other`(기타). 원장님: `onboarding`(입점·가입)·`listing`(매물 등록)·`booking_settlement`(예약·정산)·`bug`·`feedback`·`other` |
+| body | text | 내용. 공백만 있는 내용은 막는다(`inquiries_body_check`, btrim으로 신고 메모와 같다). 줄바꿈·탭만 있는 내용과 길이(2,000자)는 저장 함수가 본다 |
+| photo_paths | text[] | 비공개 버킷 `inquiry-photos` 안의 사진 경로(기본 빈 목록). 장수(3장)는 저장 함수가 본다 |
+| reservation_id | uuid, null → reservations | 관련 예약(선택). 고객은 본인 예약, 원장님은 본인 샵 예약만(저장 함수가 본다) |
+| status | text | `open`(접수됨)·`answered`(답변 완료) |
+| answer | text, null | 운영자 답변. 공백만 있는 답변은 막는다(`inquiries_answer_check`) |
+| answered_by | uuid, null → profiles | 답변한 운영자 |
+| answered_at | timestamptz, null | 답변 시각 |
+| created_at | timestamptz | 받은 시각 |
+
+- 보낸 계정은 `customer_id`·`owner_id` 중 하나만 채운다(`inquiries_sender_check`, `num_nonnulls(...) = 1`). 둘 다 진짜 외래 키라 없는 계정을 가리킬 수 없다(12/2 (가)).
+- 유형은 채워진 계정 종류의 목록 안에서만(`inquiries_category_check`). check마다 한 가지만 봐서, 보낸 계정이 없거나 둘이면 `inquiries_sender_check`가 막는다.
+- 🟡 답변은 한 번이다. 고치거나 더하지 않고, 더 물을 것은 새 문의로 보낸다. 접수됨이면 답변·답변한 운영자·답변 시각이 모두 비고, 답변 완료면 모두 찬다(`inquiries_answered_check`).
+- 사진 경로는 `customers/{고객 id}/{무작위}.{jpg|png|webp}`, `owners/{원장님 id}/…`. 보낼 때 저장 함수가 그 계정 폴더 안의 실제로 있는 파일인지 본다. 파일당 5MB, JPG·PNG·WEBP. 문의한 본인과 운영자만 서버가 주는 짧은 주소로 본다.
+- 보내지 않은 사진: 매일 오후 1시 예약 작업이 버킷 파일 목록을 읽어 어느 문의도 가리키지 않고 올린 지 하루가 지난 파일을 지운다(사업자등록증 정리 #478과 같은 방식, 12/2 (가)).
+- 보관 3년: 답변 시각(없으면 받은 시각)부터 센다(12/2 (가)). 매일 예약 작업이 사진을 먼저 지우고 줄을 지운다. 탈퇴 30일 뒤 정리(#154)는 문의를 지우지 않는다.
+- 운영자 답변은 `admin_actions`, 목록·상세 열람은 `admin_access_logs`에 남긴다(두 표의 대상 종류에는 check가 없어 DB 변경은 없다).
+- 버킷 `inquiry-photos`는 0030을 적용할 때 nnoinn이 Supabase 콘솔에서 만든다(#702).
+
 ## 9. 인덱스·제약 요약
 
 | 테이블 | 인덱스·제약 | 왜 |
@@ -872,6 +902,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | notices | (banner_ends_at), check: 대상 값, 제목·본문 빈 글자 아님 | 지금 보일 띠(A-107) |
 | reports | 부분 unique(customer_id, slot_id·window_id·shop_id), (status, created_at), (shop_id), check: 대상 하나 이하, 기타는 메모, 처리 칸 같이 | 같은 대상 한 번만 신고, 운영자 목록(C-311·A-111) |
 | reservation_ratings | PK(reservation_id), check: score 1~5 | 예약 하나에 별점 하나(C-508) |
+| inquiries | (status, created_at), 부분 (customer_id, created_at)·(owner_id, created_at), check: 보낸 계정 하나, 계정 종류별 유형, 빈 내용·답변 막기, 접수됨 ⇔ 답변 칸 모두 빔 | 운영자 목록, 내 문의(C-109·S-413·A-116) |
 | 상태 값 컬럼 전부 | check(값 목록) | 잘못된 값 저장 방지 |
 
 ## 10. 구현 메모 (강규민)
@@ -924,3 +955,4 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 2026-11-30 | 예약 작업 이름에 `weekly-suggest`(주간 매물 권유, 매주 월요일 오전 10시, S-411 연결 25 #626)를 더한다(`cron_runs_job_check`). 마이그레이션 0027 |
 | 2026-12-01 | 같은 시간 매물 연동(S-110 2번 PR 2-1, #615 11/29·11/30 승인): 매물 겹침 제약 `slots_no_overlap`과 0011 트리거 두 개를 빼고, 같은 서비스·같은 시작 시각 unique(`slots_same_menu_start_unique`), 같은 묶음의 예약은 하나만(트리거 `slots_same_time_reserved`), 같은 디자이너가 든 시간대끼리 겹침 막기(트리거, 이름 `slot_windows_no_overlap` 그대로)를 더한다. 마이그레이션 0028 |
 | 2026-12-03 | 시간대 부분 마감(S-210, #616·#707, 12/2 nnoinn 승인): `slot_window_blocks`(시간대 하나 × 디자이너 하나(비우면 전체) × 이어진 시간 하나, 고치거나 지우지 않음, 같은 시간을 두 번 막아도 받음). 시간대 안인지·30분 단위·판매 전인지는 저장 함수가 본다. 마이그레이션 0029 |
+| 2026-12-03 | 문의하기(C-109·S-413·A-116, #702, 12/2 nnoinn 승인): `inquiries`(보낸 계정은 고객·원장님 중 하나, 계정 종류별 유형, 답변은 한 번, 사진은 비공개 버킷 `inquiry-photos` 경로). 보관 3년은 답변 시각(없으면 받은 시각)부터, 보내지 않은 사진은 하루 뒤 매일 작업이 지운다. 마이그레이션 0030 |
