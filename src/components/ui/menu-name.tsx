@@ -1,15 +1,11 @@
 import { cn } from 'cn';
 
-/** "디자이너 지수"(S-110). 원장님 메뉴 화면과 같은 말로 보여 준다 */
-export function designerLabel(designerName: string): string {
-  return `디자이너 ${designerName}`;
-}
-
 /**
- * 메뉴 이름과 디자이너 이름 한 줄(S-110, 12/2 정찬형): "여성 커트 · 디자이너 지수". 디자이너 이름이 없으면 메뉴 이름만 보인다.
- * 매물 카드·샵 묶음 안 짧은 줄·샵 프로필 메뉴가 같이 쓴다.
+ * 메뉴 이름과 디자이너 이름 한 줄(S-110): "여성 커트 · 민지". 디자이너 이름이 없으면 메뉴 이름만 보인다.
+ * 이름은 원장님이 적은 그대로 보여 주고 앞뒤에 '디자이너'를 붙이지 않는다(12/2 nnoinn, 직급은 원장님이 '김민지 실장'처럼 적는다).
+ * 매물 카드·샵 묶음 안 짧은 줄·매물 상세 예약 상자·샵 프로필 메뉴가 같이 쓴다.
  * 기본은 한 줄이라 줄이 모자랄 때만 둘 다 길이에 맞춰 말줄임(…)으로 줄인다.
- * wrap이면 줄이지 않고 다음 줄로 넘긴다(샵 프로필 메뉴처럼 이름을 다 보여 줄 곳)
+ * wrap이면 줄이지 않고 다음 줄로 넘긴다(샵 프로필 메뉴·매물 상세 제목처럼 이름을 다 보여 줄 곳)
  */
 export function MenuName({
   name,
@@ -30,7 +26,7 @@ export function MenuName({
         {designerName ? (
           <span className="font-normal text-muted-foreground">
             {' '}
-            <span aria-hidden>·</span> {designerLabel(designerName)}
+            <span aria-hidden>·</span> {designerName}
           </span>
         ) : null}
       </span>
@@ -44,9 +40,7 @@ export function MenuName({
           <span aria-hidden className="shrink-0 px-1 font-normal text-muted-foreground">
             ·
           </span>
-          <span className="min-w-0 truncate font-normal text-muted-foreground">
-            {designerLabel(designerName)}
-          </span>
+          <span className="min-w-0 truncate font-normal text-muted-foreground">{designerName}</span>
         </>
       ) : null}
     </span>

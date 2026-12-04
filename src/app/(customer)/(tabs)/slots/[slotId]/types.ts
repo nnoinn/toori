@@ -15,6 +15,8 @@ export type SlotAvailability = 'available' | 'onHold' | 'mine' | 'closed';
 
 export type SlotDetail = {
   slotId: string;
+  /** 시간대 안에서 고객이 [예약하기]로 만든 매물이면 그 시간대(#308). 한 시술 매물은 null. 이 매물의 신고는 시간대로 한다(C-311) */
+  windowId: string | null;
   availability: SlotAvailability;
   badges: SlotBadgeKind[];
   /** 서비스 시작 시각(ISO) */

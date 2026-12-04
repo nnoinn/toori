@@ -6,6 +6,11 @@ name: E2E
 # (tests/e2e/setup/local-supabase.mjs). 11/30부터 머지 필수 검사다(main 보호 규칙에 check와 함께, #592)
 on:
   pull_request:
+  # main에 머지된 뒤에도 돈다(12/4 nnoinn). PR마다 통과해도 여러 PR을 함께 머지하면 합친 뒤 실패할 수 있어서다(12/4 #730 재등록 테스트)
+  push:
+    branches: [main]
+  # 필요하면 GitHub Actions 화면에서 손으로 돌린다
+  workflow_dispatch:
 
 permissions:
   contents: read

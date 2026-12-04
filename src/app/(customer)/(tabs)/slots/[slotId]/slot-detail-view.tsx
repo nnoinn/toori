@@ -3,7 +3,7 @@ import { ChevronRight, Clock } from 'lucide-react';
 
 import { Card } from '@/components/ui/card';
 import { Countdown } from '@/components/ui/countdown';
-import { designerLabel } from '@/components/ui/menu-name';
+import { MenuName } from '@/components/ui/menu-name';
 import { Price } from '@/components/ui/price';
 import { SlotBadges } from '@/components/ui/slot-badge';
 import { ShopSlotRow } from '@/features/map/slot-list/shop-group';
@@ -25,6 +25,8 @@ import { shopProfilePath } from '../../shops/[shopId]/shop-format';
 import { type DetailTab, DetailTabs } from './detail-tabs';
 import { ExtraOptionsList } from './extra-options-list';
 import { FavoriteButton } from './favorite-button';
+import { ReportLink } from './report-link';
+import { slotReportTarget } from './report-rules';
 import { ReserveButton } from './reserve-button';
 import { ShareButton } from './share-button';
 import { slotShareText, slotShareTitle } from './share-rules';
@@ -41,6 +43,10 @@ type SlotDetailViewProps = {
   interestAlertAgreed: boolean;
   /** 이 매물을 관심 매물로 두었는지(C-211). 고객으로 로그인하지 않았으면 false */
   slotInterested: boolean;
+  /** 이 매물을 신고했는지(C-311). 고객으로 로그인하지 않았으면 false */
+  reported: boolean;
+  /** 고객으로 로그인했는지([신고]를 누르면 창을 열지, 로그인으로 보낼지) */
+  customer: boolean;
   /** 이 샵의 다른 매물(지금 매물은 빼고, 시작이 가까운 순) */
   otherItems: ListItem[];
 };
@@ -68,6 +74,8 @@ export function SlotDetailView({
   favorite,
   interestAlertAgreed,
   slotInterested,
+  reported,
+  customer,
   otherItems,
 }: SlotDetailViewProps) {
   const { menu, shop } = slot;
@@ -104,11 +112,10 @@ export function SlotDetailView({
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 flex-col gap-1">
             <p className="text-sm text-muted-foreground">{shop.name}</p>
-            <h2 className="text-xl font-bold">{menu.name}</h2>
-            {/* 디자이너 이름(S-110). 원장님이 메뉴에 적었을 때만 보인다 */}
-            {menu.designerName ? (
-              <p className="text-sm text-muted-foreground">{designerLabel(menu.designerName)}</p>
-            ) : null}
+            {/* 디자이너 이름(S-110)은 카드처럼 메뉴 이름 옆에 적은 그대로 한 곳에만 둔다(12/4 정찬형). 적었을 때만 보인다 */}
+            <h2 className="text-xl font-bold">
+              <MenuName name={menu.name} designerName={menu.designerName} wrap />
+            </h2>
           </div>
           <div className="flex shrink-0 items-start gap-1.5">
             <ShareButton
@@ -160,12 +167,6 @@ export function SlotDetailView({
           <dl className="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-2 text-sm">
             <dt className="text-muted-foreground">시술</dt>
             <dd>{menu.name}</dd>
-            {menu.designerName ? (
-              <>
-                <dt className="text-muted-foreground">디자이너</dt>
-                <dd>{menu.designerName}</dd>
-              </>
-            ) : null}
             <dt className="text-muted-foreground">서비스 종류</dt>
             <dd>{menu.serviceType}</dd>
             <dt className="text-muted-foreground">걸리는 시간</dt>
@@ -212,6 +213,16 @@ export function SlotDetailView({
             <p className="text-sm text-muted-foreground">지금 이 샵에 다른 매물이 없어요.</p>
           )}
         </DetailSection>
+
+        {/* 맨 아래 회색 작은 글자로 [신고](C-311). 시간대 안에서 만든 매물은 그 시간대를 신고한다. 다른 매물로 옮기면 처음부터 그린다 */}
+        <ReportLink
+          key={slot.slotId}
+          target={slotReportTarget(slot)}
+          reported={reported}
+          customer={customer}
+          returnPath={`/slots/${slot.slotId}`}
+          className="px-2 md:px-0"
+        />
       </div>
 
       <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 mx-auto w-full max-w-[480px] border-t bg-background p-3 md:hidden">

@@ -41,6 +41,7 @@ export async function selectSlotDetail(
   const [row] = await db
     .select({
       slotId: slots.id,
+      windowId: slots.windowId,
       status: slots.status,
       publishAt: slots.publishAt,
       startAt: slots.startAt,
@@ -92,6 +93,7 @@ export async function selectSlotDetail(
 
   return {
     slotId: row.slotId,
+    windowId: row.windowId,
     availability: availabilityOf(status, row, query),
     badges: status === 'published' ? slotBadges(row, query.customerId, query.now) : [],
     startAt: row.startAt.toISOString(),

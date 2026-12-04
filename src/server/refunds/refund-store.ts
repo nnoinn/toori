@@ -16,9 +16,12 @@ import {
   reservations,
   slots,
 } from '@/db/schema';
+import { reopenSameTimeAfterCancel } from '@/server/slots/same-time';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 type DbWriter = Pick<ReturnType<typeof getDb>, 'insert' | 'update'>;
+/** 취소를 마무리하는 쪽: 같은 시간 매물을 다시 열 때 읽고 샵 줄을 잠근다(S-110) */
+type CancelWriter = Pick<ReturnType<typeof getDb>, 'insert' | 'update' | 'select' | 'execute'>;
 
 /**
  * 한 예약에 하나뿐인 취소 환불 기록(고객 취소·합의 후 취소·원장님 귀책 취소). unique 인덱스 refunds_cancel_unique의 조건과
@@ -228,7 +231,7 @@ export async function clearRequestedCancel(
  * 쓴 쿠폰은 돌려주지 않는다(C-407). 원장님 알림(W16)과 정산 내역(W15)은 여기서 만들지 않는다
  */
 export async function finishCancelRecord(
-  tx: DbWriter,
+  tx: CancelWriter,
   input: {
     reason: CancelRefundReason;
     reservationId: string;
@@ -262,6 +265,15 @@ export async function finishCancelRecord(
   if (!cancelled) return false;
 
   await tx.update(slots).set({ status: 'cancelled' }).where(eq(slots.id, input.slotId));
+  // 같이 마감된 같은 시간 매물(S-110)은 손님 취소·합의 후 취소면 저절로 다시 연다.
+  // 원장님 사정 취소는 원장님이 그 시간에 못 해서 취소했을 수 있어 열지 않고, 원장님이 [다시 열기]를 누를 때 연다(#615 6번)
+  if (input.reason !== 'owner_fault') {
+    await reopenSameTimeAfterCancel(tx, {
+      reservationId: input.reservationId,
+      slotId: input.slotId,
+      now: input.now,
+    });
+  }
   const done = {
     status: 'done',
     band: input.band,
@@ -303,7 +315,7 @@ export async function finishCancelRecord(
  * 같은 예약에 운영자 취소 기록이 두 번 생기지 않는다(웹훅이 다시 와도 예약이 이미 '취소'라 넘어간다)
  */
 export async function finishAdminCancel(
-  tx: DbWriter,
+  tx: CancelWriter,
   input: {
     reservationId: string;
     orderId: string;
@@ -329,6 +341,12 @@ export async function finishAdminCancel(
   if (!cancelled) return false;
 
   await tx.update(slots).set({ status: 'cancelled' }).where(eq(slots.id, input.slotId));
+  // 앱을 거치지 않은 운영자 취소도 같이 마감된 같은 시간 매물을 다시 연다(S-110)
+  await reopenSameTimeAfterCancel(tx, {
+    reservationId: input.reservationId,
+    slotId: input.slotId,
+    now: input.now,
+  });
   await tx.insert(refunds).values({
     orderId: input.orderId,
     reservationId: input.reservationId,

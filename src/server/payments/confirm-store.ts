@@ -1,5 +1,5 @@
 // 결제 확인 저장 (X-201, C-406, W11 ②·W12). 서버에서만 부른다. settlePaidOrder(결제 확인, 웹훅 W13)가 쓴다.
-// 포트원에서 결제 완료(PAID)와 금액을 확인한 뒤, 주문·매물 줄을 잠그고 한 트랜잭션으로 예약을 확정한다.
+// 포트원에서 결제 완료(PAID)와 금액을 확인한 뒤, 주문·샵·매물 줄을 차례로 잠그고 한 트랜잭션으로 예약을 확정한다.
 // 같은 주문을 동시에 두 번 확인해도(새로고침, 웹훅) 주문 줄 잠금 때문에 예약은 하나만 생긴다.
 
 import 'server-only';
@@ -10,6 +10,7 @@ import type { getDb } from '@/db';
 import { violatedConstraint } from '@/lib/db-error';
 import { type OrderStatus, orders, refunds, reservations, slots } from '@/db/schema';
 import { markCouponUsed } from '@/server/coupons/coupon-store';
+import { closeSameTimeSlots, lockShopRow, sameTimeConflict } from '@/server/slots/same-time';
 
 import { ABANDONED_ORDER_CODE, toUnconfirmedCode, type UnconfirmedCode } from './errors';
 import {
@@ -156,20 +157,45 @@ export async function confirmPaidOrder(
     return { ok: false, code: toUnconfirmedCode(order.failureCode) };
   }
 
+  // 샵 줄을 매물 줄보다 먼저 잠근다(#715 nnoinn). 홀딩·시간대 홀딩·다시 열기·트리거와 같은 묶음 마감이 모두 샵 줄을 먼저 잡고 매물 줄을 잠그므로,
+  // 여기서 거꾸로 잠그면 같은 묶음의 두 결제가 동시에 올 때 서로 상대가 잠근 줄을 기다리다 DB가 한쪽을 실패시킨다(교착).
+  // 매물의 샵은 바뀌지 않아서 잠그지 않고 먼저 읽어도 된다
+  const [owning] = await tx
+    .select({ shopId: slots.shopId })
+    .from(slots)
+    .where(eq(slots.id, order.slotId));
+  if (!owning) throw new Error(`매물이 없어요: ${order.slotId}`);
+  await lockShopRow(tx, owning.shopId);
   const [slot] = await tx
     .select({
       shopId: slots.shopId,
       status: slots.status,
       holdCustomerId: slots.holdCustomerId,
       holdExpiresAt: slots.holdExpiresAt,
+      startAt: slots.startAt,
+      endAt: slots.endAt,
+      designerName: slots.designerName,
     })
     .from(slots)
     .where(eq(slots.id, order.slotId))
     .for('update');
   if (!slot) throw new Error(`매물이 없어요: ${order.slotId}`);
+  // 같은 시간 매물(S-110, #615 7번): 같은 묶음에 이미 예약된 매물이 있으면 이 결제는 확정하지 않는다(팔린 것과 같게 자동 취소).
+  // 홀딩이 끝난 직후 늦게 온 결제 확인과 다른 손님의 새 홀딩이 겹치면 같은 묶음에 결제가 둘 들어올 수 있어서다
+  const sameTimeReserved =
+    (await sameTimeConflict(tx, {
+      key: {
+        shopId: slot.shopId,
+        startAt: slot.startAt,
+        endAt: slot.endAt,
+        designerName: slot.designerName,
+      },
+      slotId: order.slotId,
+      now: input.paidAt,
+    })) === 'reserved';
 
   let blocked: UnconfirmedCode | null =
-    slot.status !== 'scheduled' && slot.status !== 'published'
+    (slot.status !== 'scheduled' && slot.status !== 'published') || sameTimeReserved
       ? 'SLOT_SOLD'
       : slot.holdCustomerId !== order.customerId ||
           !slot.holdExpiresAt ||
@@ -207,6 +233,8 @@ export async function confirmPaidOrder(
     .update(slots)
     .set({ status: 'reserved', holdCustomerId: null, holdExpiresAt: null })
     .where(eq(slots.id, order.slotId));
+  // 같은 묶음의 판매 전 한 시술 매물은 같은 시간 예약으로 마감한다(S-110)
+  await closeSameTimeSlots(tx, { slotId: order.slotId, now: input.paidAt });
   return { ok: true, ...reservation };
 }
 
