@@ -102,13 +102,13 @@ export async function selectRatingPrompt(
         ne(reservations.status, 'cancelled'),
         isNull(reservations.voidedAt),
         or(isNull(reservations.visitResult), ne(reservations.visitResult, 'no_show')),
-        isNull(reservations.ratingPromptShownAt),
+        // 돌연변이: 띄운 기록 조건 빼기
         lte(slots.endAt, input.now),
         gt(slots.endAt, new Date(input.now.getTime() - input.windowHours * HOUR_MS)),
         notExists(rated),
       ),
     )
-    .orderBy(slots.endAt, reservations.id) // 돌연변이: 오래된 것부터
+    .orderBy(desc(slots.endAt), desc(reservations.id))
     .limit(1);
   return row ?? null;
 }
