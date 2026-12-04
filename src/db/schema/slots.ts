@@ -233,3 +233,34 @@ export const slotWindowMenus = pgTable(
     check('slot_window_menus_extra_options_check', extraOptionsCheck(t.extraOptions)),
   ],
 ).enableRLS();
+
+/**
+ * 시간대 부분 마감(S-210, #616·#707 승인, 0029). 원장님이 시간대 안의 일부 시간을 다른 곳 예약으로 막은 기록이다.
+ * 한 줄 = 시간대 하나 × 디자이너 하나 × 이어진 시간 하나. 사유는 늘 '다른 곳 예약'이라 칸을 두지 않는다.
+ * - designer_name이 비면 그 시간대의 모든 서비스를 막고, 이름이 있으면 그 이름의 서비스와 이름이 빈 서비스를 막는다(S-110 묶음 규칙)
+ * - 같은 시간을 두 번 막아도 받는다(고를 수 있는 시각을 계산할 때 합쳐서 본다)
+ * - 부분 마감할 때 있던 시간대에만 남기고, 되돌리기가 없어서 고치거나 지우지 않는다(updated_at 없음, #707 🟡)
+ * - 시간대 시작~끝 안인지·30분 단위인지·판매 전 시간대인지는 두 표를 같이 봐야 해서 저장 함수(정민석 partialClose)가 본다
+ */
+export const slotWindowBlocks = pgTable(
+  'slot_window_blocks',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    windowId: uuid()
+      .notNull()
+      .references(() => slotWindows.id),
+    designerName: text(),
+    startAt: timestamptz().notNull(),
+    endAt: timestamptz().notNull(),
+    // 마감한 원장님
+    createdBy: uuid()
+      .notNull()
+      .references(() => profiles.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check('slot_window_blocks_designer_name_check', designerNameCheck(t.designerName)),
+    check('slot_window_blocks_time_order_check', sql`${t.endAt} > ${t.startAt}`),
+    index('slot_window_blocks_window_id_idx').on(t.windowId),
+  ],
+).enableRLS();

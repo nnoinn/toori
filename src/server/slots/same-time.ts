@@ -3,7 +3,8 @@
 // - 홀딩: 같은 묶음에 결제 중이거나 예약된 매물이 있으면 막는다(sameTimeConflict, 부른 쪽이 샵 줄을 잠근 뒤)
 // - 결제 확정: 같은 묶음에 예약이 있으면 확정하지 않고(자동 취소), 확정하면 나머지 판매 전 한 시술 매물을 마감한다(closeSameTimeSlots, 사유 same_time_booked)
 // - 예약 취소: 손님 취소·합의 후 취소·운영자 취소·무효는 같이 마감된 매물을 저절로 다시 연다(reopenSameTimeSlots).
-//   원장님 사정 취소는 저절로 열지 않고, 원장님이 [다시 열기]를 누를 때 연다(readSameTimeReopen, reopenSameTimeAfterOwnerFault)
+//   원장님 사정 취소는 저절로 열지 않고, 원장님이 [다시 열기]를 누를 때 연다(readSameTimeReopen, reopenSameTimeAfterOwnerFault).
+//   그때까지 취소한 매물의 시간은 같은 묶음 디자이너의 시간대에서도 막아 둔다(slot-windows의 occupyingSlot, S-110 2-2)
 // DB 마지막 안전장치는 트리거 slots_same_time_reserved(0028)다.
 
 import 'server-only';
@@ -12,7 +13,7 @@ import { and, eq, gt, inArray, isNull, lt, ne, or, type SQL, sql } from 'drizzle
 import { alias } from 'drizzle-orm/pg-core';
 
 import type { getDb } from '@/db';
-import { reservations, shops, slots } from '@/db/schema';
+import { reservations, shops, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 
 type Db = ReturnType<typeof getDb>;
 type DbReader = Pick<Db, 'select'>;
@@ -236,9 +237,10 @@ async function readOwnerFaultReservation(
 
 /**
  * 원장님 사정으로 취소한 예약(그 샵의 것)의 [다시 열기] 상태. 취소를 마친 화면과 예약 상세가 [다시 열기]를 보여 줄지, 몇 개인지 정한다.
- * - available: 다시 열 수 있는 매물이 있다(slotCount). windowCount는 시간대에서 막혀 있는 칸 수(S-110 2-2에서 채운다, 지금은 0)
+ * - available: 다시 열 수 있는 것이 있다. slotCount는 같이 마감된 한 시술 매물 수, windowCount는 그 시간이 막혀 있는 시간대 수
+ *   (취소한 시간과 겹치고 같은 묶음 디자이너 서비스가 든, 끝나지 않은 게시예정·게시중 시간대, S-110 2-2)
  * - done: 이미 다시 열었다 / not_owner_fault: 원장님 사정 취소가 아니거나 다른 샵의 예약 / started: 시작 시각이 지났다 /
- *   shop_closed: 샵이 승인 상태가 아니거나 게시를 멈췄다. 다시 열 매물이 하나도 없으면 done이다
+ *   shop_closed: 샵이 승인 상태가 아니거나 게시를 멈췄다. 다시 열 매물도 막힌 시간대도 없으면 done이다
  */
 export async function readSameTimeReopen(
   db: DbReader,
@@ -258,17 +260,45 @@ export async function readSameTimeReopen(
     .from(slots)
     .where(reopenableSlots(key, input.now));
   const slotCount = count?.n ?? 0;
-  return slotCount > 0 ? { status: 'available', slotCount, windowCount: 0 } : { status: 'done' };
+  const windowCount = await countHeldWindows(db, key, input.now);
+  return slotCount > 0 || windowCount > 0
+    ? { status: 'available', slotCount, windowCount }
+    : { status: 'done' };
+}
+
+/** 원장님 사정 취소로 그 시간이 막혀 있는 시간대 수: 취소한 시간과 겹치고 같은 묶음 디자이너의 서비스가 든, 끝나지 않은 게시예정·게시중 시간대 */
+async function countHeldWindows(db: DbReader, key: SameTimeKey, now: Date): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(distinct ${slotWindows.id})::int` })
+    .from(slotWindows)
+    .innerJoin(slotWindowMenus, eq(slotWindowMenus.windowId, slotWindows.id))
+    .where(
+      and(
+        eq(slotWindows.shopId, key.shopId),
+        inArray(slotWindows.status, ['scheduled', 'published']),
+        lt(slotWindows.startAt, key.endAt),
+        gt(slotWindows.endAt, key.startAt),
+        gt(slotWindows.endAt, now),
+        key.designerName === null
+          ? undefined
+          : or(
+              isNull(slotWindowMenus.designerName),
+              eq(slotWindowMenus.designerName, key.designerName),
+            ),
+      ),
+    );
+  return row?.n ?? 0;
 }
 
 /**
  * 원장님 사정 취소 뒤 [다시 열기]. 그 샵의 원장님 사정 취소 예약일 때만, 한 번만 연다(다시 연 시각을 남긴다).
- * 결과는 readSameTimeReopen과 같은 모양이고, 열었으면 다시 연 매물 수를 같이 준다. 부른 쪽이 원장님 권한(requireOwner)을 먼저 확인한다
+ * 다시 연 시각을 남기면 시간대에서 막아 둔 그 시간도 풀린다(S-110 2-2).
+ * 결과는 readSameTimeReopen과 같은 모양이고, 열었으면 다시 연 매물 수와 풀린 시간대 수를 같이 준다. 부른 쪽이 원장님 권한(requireOwner)을 먼저 확인한다
  */
 export async function reopenSameTimeAfterOwnerFault(
   tx: DbWriter,
   input: { reservationId: string; shopId: string; now: Date },
-): Promise<SameTimeReopenState | { status: 'reopened'; slotCount: number }> {
+): Promise<SameTimeReopenState | { status: 'reopened'; slotCount: number; windowCount: number }> {
   const state = await readSameTimeReopen(tx, input);
   if (state.status !== 'available') return state;
   const [marked] = await tx
@@ -279,7 +309,7 @@ export async function reopenSameTimeAfterOwnerFault(
   // 두 번 눌러도 한 번만 연다(먼저 누른 쪽이 다시 연 시각을 남겼다)
   if (!marked) return { status: 'done' };
   const reopened = await reopenSameTimeSlots(tx, { slotId: marked.slotId, now: input.now });
-  return { status: 'reopened', slotCount: reopened.length };
+  return { status: 'reopened', slotCount: reopened.length, windowCount: state.windowCount };
 }
 
 /** 손님 취소·합의 후 취소·운영자 취소·무효 때: 같이 마감된 매물을 다시 열고, 예약에 다시 연 시각을 남긴다 */

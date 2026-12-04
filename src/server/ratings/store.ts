@@ -42,15 +42,21 @@ export async function readRatingTarget(
   };
 }
 
-/** 별점을 넣는다. 이미 남긴 예약이면(예약 하나에 한 줄) 넣지 않고 null */
-export async function insertRating(
+/**
+ * 별점을 넣거나 고친다(예약 하나에 한 줄, 12/2 nnoinn). 이미 있으면 점수만 바꾸고 처음 남긴 때(createdAt)는 그대로다.
+ * 동시에 두 번 눌러도 한 줄이고 나중 점수가 남는다
+ */
+export async function upsertRating(
   db: DbWriter,
   input: { reservationId: string; score: number },
-): Promise<{ score: number; createdAt: Date } | null> {
+): Promise<{ score: number; createdAt: Date }> {
   const [row] = await db
     .insert(reservationRatings)
     .values({ reservationId: input.reservationId, score: input.score })
-    .onConflictDoNothing()
+    .onConflictDoUpdate({
+      target: reservationRatings.reservationId,
+      set: { score: input.score },
+    })
     .returning({ score: reservationRatings.score, createdAt: reservationRatings.createdAt });
-  return row ?? null;
+  return row;
 }
