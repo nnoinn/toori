@@ -27,7 +27,7 @@ function rememberDismissed(noticeId: string) {
     .find((item) => item.startsWith(`${NOTICE_DISMISSED_COOKIE}=`))
     ?.slice(NOTICE_DISMISSED_COOKIE.length + 1);
   const next = addDismissedNotice(current ? decodeURIComponent(current) : null, noticeId);
-  document.cookie = `${NOTICE_DISMISSED_COOKIE}=${encodeURIComponent(next)}; path=/nowhere; max-age=${NOTICE_DISMISSED_COOKIE_MAX_AGE}; samesite=lax`;
+  document.cookie = `${NOTICE_DISMISSED_COOKIE}=${encodeURIComponent(next)}; path=/; max-age=${NOTICE_DISMISSED_COOKIE_MAX_AGE}; samesite=lax`;
 }
 
 /** 띠 바탕색을 화면 오른쪽 끝까지 이어 그린다(#729). 화면 틀이 가운데 폭(max-w)으로 묶여 있으면 넓은 화면에서 띠가 틀 끝에서
