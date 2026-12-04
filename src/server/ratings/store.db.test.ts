@@ -137,7 +137,8 @@ describeDb('별점 저장·조회 (실제 DB)', () => {
 
       // 띄운 예약은 다시 주지 않아서 그다음 것을, 끝난 지 24시간이 지나면 주지 않는다
       expect((await prompt(at('12:30')))?.reservationId).toBe(older.reservation.id);
-      expect(await prompt(new Date('2026-11-02T10:30:00+09:00'))).toBeNull();
+      // 다음 날 14:30에는 남은 예약(older, 13:30~14:00 예약)이 모두 끝난 지 24시간이 넘어서 주지 않는다
+      expect(await prompt(new Date('2026-11-02T14:30:00+09:00'))).toBeNull();
       // 별점을 남긴 예약도 주지 않는다
       await upsertRating(tx, { reservationId: older.reservation.id, score: 5 });
       expect(await prompt(at('12:30'))).toBeNull();
