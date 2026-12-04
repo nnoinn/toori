@@ -4,6 +4,7 @@
 // 순서는 줄 왼쪽 손잡이를 끌어서 바꾼다(#358 2번, 공통 UI SortableList). 놓으면 바로 저장한다.
 
 import { useOptimistic, useState, useTransition } from 'react';
+import { cn } from 'cn';
 import { Camera, Plus } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
@@ -21,7 +22,12 @@ import { SortableList } from '@/components/ui/sortable-list';
 import { EmptyState } from '@/components/ui/state';
 import { Textarea } from '@/components/ui/textarea';
 import { formatDuration, formatWon } from '@/lib/format';
-import { serviceTypeLabel, serviceTypesOf, type ShopCategory } from '@/server/policy';
+import {
+  DESIGNER_NAME_MAX,
+  serviceTypeLabel,
+  serviceTypesOf,
+  type ShopCategory,
+} from '@/server/policy';
 
 import { fieldA11y, FormField, NATIVE_SELECT_CLASS } from '../../../form-field';
 import { ChoiceChips } from '../../choice-chips';
@@ -36,6 +42,7 @@ import {
   type MenuInput,
   validateMenu,
 } from './menu';
+import { designerChoices } from '../../slots/designer-filter';
 import { MenuPhotoDialog } from './menu-photo-dialog';
 import type { MenuItem } from './menu-store';
 
@@ -61,6 +68,11 @@ export function MenuManager({
 
   const visible = menus.filter((menu) => !menu.hidden);
   const hidden = menus.filter((menu) => menu.hidden);
+  // 이 샵에서 이미 적은 디자이너 이름(S-110 🟡). 숨긴 메뉴의 이름도 넣는다(다시 보이게 할 수 있어서)
+  const designerNames = designerChoices(menus);
+  // 이름이 있는 서비스와 빈 서비스가 섞였으면 안내한다(S-110 🟡): 빈 서비스는 누가 할지 몰라 모든 디자이너와 묶인다
+  const someUnnamed =
+    visible.some((menu) => menu.designerName) && visible.some((menu) => !menu.designerName);
   // 끌어 놓은 순서를 저장하는 동안 먼저 보여준다. 저장이 끝나면 서버가 새로 그린 목록으로,
   // 실패하면 원래 목록(visible)으로 저절로 돌아간다
   const [ordered, setOrdered] = useOptimistic(visible);
@@ -77,6 +89,7 @@ export function MenuManager({
         listPrice: '',
         durationMinutes: MENU_DEFAULT_DURATION_MINUTES,
         description: '',
+        designerName: '',
       },
     });
   }
@@ -93,6 +106,7 @@ export function MenuManager({
         listPrice: menu.listPrice.toLocaleString('ko-KR'),
         durationMinutes: menu.durationMinutes,
         description: menu.description ?? '',
+        designerName: menu.designerName ?? '',
       },
     });
   }
@@ -150,6 +164,13 @@ export function MenuManager({
       {message ? (
         <p role="alert" className="text-sm text-destructive">
           {message}
+        </p>
+      ) : null}
+
+      {someUnnamed ? (
+        <p className="rounded-md bg-muted px-4 py-3 text-sm text-muted-foreground">
+          디자이너 이름이 빈 서비스는 누가 할지 몰라서 모든 디자이너와 같은 시간으로 묶여요.
+          디자이너가 여럿이면 서비스마다 이름을 적어 주세요.
         </p>
       ) : null}
 
@@ -224,6 +245,7 @@ export function MenuManager({
           category={category}
           menuId={editing.menuId}
           initial={editing.input}
+          designerNames={designerNames}
           onClose={() => setEditing(null)}
         />
       ) : null}
@@ -248,6 +270,9 @@ function MenuSummary({ menu }: { menu: MenuItem }) {
           {serviceTypeLabel(menu.serviceType)}
         </Badge>
         <span className="truncate font-semibold">{menu.name}</span>
+        {menu.designerName ? (
+          <span className="shrink-0 text-sm text-muted-foreground">{menu.designerName}</span>
+        ) : null}
       </div>
       <span className="text-sm text-muted-foreground">
         {formatWon(menu.listPrice)} · {formatDuration(menu.durationMinutes)}
@@ -263,12 +288,15 @@ function MenuDialog({
   category,
   menuId,
   initial,
+  designerNames,
   onClose,
 }: {
   shopId: string;
   category: ShopCategory;
   menuId: string | null;
   initial: MenuInput;
+  /** 이 샵에서 이미 적은 디자이너 이름(S-110 🟡). 눌러서 채운다 */
+  designerNames: readonly string[];
   onClose: () => void;
 }) {
   const [form, setForm] = useState(initial);
@@ -346,6 +374,27 @@ function MenuDialog({
             />
           </FormField>
 
+          <FormField
+            label="디자이너 이름 (선택)"
+            id={idOf('designerName')}
+            error={errors.designerName}
+          >
+            <Input
+              {...fieldProps('designerName')}
+              placeholder="예: 김민지 실장"
+              maxLength={DESIGNER_NAME_MAX}
+              value={form.designerName ?? ''}
+              onChange={(event) => update('designerName', event.target.value)}
+            />
+          </FormField>
+          <NameChoices
+            label="이미 적은 이름"
+            names={designerNames}
+            value={form.designerName ?? ''}
+            onPick={(name) => update('designerName', name)}
+            hint="이름과 직급을 같이 적어 주세요(예: 김민지 실장, 지수 디자이너). 같은 디자이너는 같은 이름으로 적어 주세요. 글자가 같아야 같은 사람으로 봐요. 혼자 하는 샵은 비워 두어도 돼요."
+          />
+
           <div className="flex gap-4">
             <FormField
               label="정가(원)"
@@ -411,5 +460,48 @@ function MenuDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * 이미 적은 이름 고르기(S-110 🟡): 입력칸 아래 이름 버튼. 누르면 그 이름으로 채운다(12/1 정민석 결정, 옵션 묶음 이름도 같은 모양).
+ * 지금 칸의 값(앞뒤 공백 뺀 것)과 같은 이름은 눌린 모양으로 보인다. 이름이 없으면 안내 문구만 보인다
+ */
+function NameChoices({
+  label,
+  names,
+  value,
+  onPick,
+  hint,
+}: {
+  label: string;
+  names: readonly string[];
+  value: string;
+  onPick: (name: string) => void;
+  hint: string;
+}) {
+  const current = value.trim();
+  return (
+    <div className="-mt-2 flex flex-col gap-2">
+      {names.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={label}>
+          <span className="text-sm text-muted-foreground">{label}</span>
+          {names.map((name) => (
+            <Button
+              key={name}
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-pressed={current === name}
+              className={cn(current === name && 'border-primary bg-primary/10')}
+              onClick={() => onPick(name)}
+            >
+              {name}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      <p className="text-sm text-muted-foreground">{hint}</p>
+    </div>
   );
 }

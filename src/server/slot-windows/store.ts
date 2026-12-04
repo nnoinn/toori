@@ -3,27 +3,33 @@
 
 import 'server-only';
 
-import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, not, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, type SQL, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
-import { menus, owners, shopImages, shops, slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import {
+  menus,
+  owners,
+  shopImages,
+  shops,
+  slots,
+  slotWindowBlocks,
+  slotWindowMenus,
+  slotWindows,
+} from '@/db/schema';
 import type { BusinessHours } from '@/db/schema/shops';
 import type { SlotCloseReason } from '@/db/schema/slots';
 import { newCustomerOnlyVisible } from '@/server/customers';
 import type { AdminCloseCode, ServiceType, ShopCategory } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
 
-import { shopInArea, staleWindowHold, type WindowArea } from './conditions';
-import type { ShopMenu, WindowDraft, WindowMenuDraft } from './rules';
-import type { Range } from './starts';
+import { occupyingSlot, shopInArea, staleWindowHold, type WindowArea } from './conditions';
+import type { BusyWindow, ShopMenu, WindowDraft, WindowMenuDraft } from './rules';
+import type { BusyRange } from './starts';
 import type { LastWindowSettings, SlotWindowShop } from './types';
 import type { WindowMenuRow } from './view';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 type DbWriter = Pick<ReturnType<typeof getDb>, 'insert'>;
-
-/** 겹침을 보는 매물 상태(S-209, slots_no_overlap과 같다) */
-const BLOCKING_SLOT_STATUSES = ['scheduled', 'published', 'reserved'] as const;
 
 /** 그 샵의 영업시간과 메뉴(숨긴 메뉴 포함, hidden으로 표시). 샵이 없으면 null */
 export async function readWindowShop(
@@ -62,27 +68,22 @@ export async function readWindowShop(
 }
 
 /**
- * 그 샵에서 [from, to)와 겹치는, 이미 올린 시간: 게시예정·게시중·예약됨 매물과 게시예정·게시중 시간대.
- * 원장님 등록의 겹침 확인(WINDOW_OVERLAP)에 쓴다
+ * 그 샵에서 [from, to)와 겹치는 게시예정·게시중 시간대와 그 시간대에 든 서비스의 디자이너 이름(S-110 2-2).
+ * 원장님 등록의 겹침 확인(WINDOW_OVERLAP, findWindowOverlap)에 쓴다. 한 시술 매물은 시간대와 겹쳐도 되어 읽지 않는다
  */
-export async function readShopBusyRanges(
+export async function readShopBusyWindows(
   db: DbReader,
   input: { shopId: string; from: Date; to: Date },
-): Promise<Range[]> {
-  const slotRows = await db
-    .select({ start: slots.startAt, end: slots.endAt })
-    .from(slots)
-    .where(
-      and(
-        eq(slots.shopId, input.shopId),
-        inArray(slots.status, BLOCKING_SLOT_STATUSES),
-        lt(slots.startAt, input.to),
-        gt(slots.endAt, input.from),
-      ),
-    );
-  const windowRows = await db
-    .select({ start: slotWindows.startAt, end: slotWindows.endAt })
+): Promise<BusyWindow[]> {
+  const rows = await db
+    .select({
+      windowId: slotWindows.id,
+      start: slotWindows.startAt,
+      end: slotWindows.endAt,
+      designerName: slotWindowMenus.designerName,
+    })
     .from(slotWindows)
+    .innerJoin(slotWindowMenus, eq(slotWindowMenus.windowId, slotWindows.id))
     .where(
       and(
         eq(slotWindows.shopId, input.shopId),
@@ -90,31 +91,43 @@ export async function readShopBusyRanges(
         lt(slotWindows.startAt, input.to),
         gt(slotWindows.endAt, input.from),
       ),
-    );
-  return [...slotRows, ...windowRows];
+    )
+    .orderBy(asc(slotWindows.startAt), asc(slotWindowMenus.id));
+  const byWindow = new Map<string, BusyWindow & { designerNames: (string | null)[] }>();
+  for (const { windowId, designerName, ...range } of rows) {
+    const found = byWindow.get(windowId);
+    if (found) found.designerNames.push(designerName);
+    else byWindow.set(windowId, { ...range, designerNames: [designerName] });
+  }
+  return [...byWindow.values()];
 }
 
 /**
- * 고객에게 시작 시각을 줄 때 이미 차 있는 시간: 그 샵들의 [from, to)와 겹치는 게시예정·게시중·예약됨 매물(샵별).
- * 단, 결제 없이 홀딩이 끝난 시간대 칸은 비어 있는 것으로 본다(staleWindowHold, 결제 대기 주문이 있으면 막는다, #308 ③)
+ * 고객에게 시작 시각을 줄 때 이미 차 있는 시간과 그 매물의 디자이너: 그 샵들의 [from, to)와 겹치는 매물 중 시간을 막는 것(샵별).
+ * 예약됨, 결제 중(시간대 칸은 결제 대기 주문 포함), 원장님 사정으로 취소돼 [다시 열기] 전인 매물이다(occupyingSlot, S-110 2-2).
+ * 부른 쪽은 서비스마다 같은 묶음 디자이너의 시간만 뺀다(busyFor)
  */
 export async function readOccupiedRangesByShop(
   db: DbReader,
   input: { shopIds: readonly string[]; from: Date; to: Date; now: Date },
-): Promise<Map<string, Range[]>> {
-  const result = new Map<string, Range[]>();
+): Promise<Map<string, BusyRange[]>> {
+  const result = new Map<string, BusyRange[]>();
   const shopIds = [...new Set(input.shopIds)];
   if (shopIds.length === 0) return result;
   const rows = await db
-    .select({ shopId: slots.shopId, start: slots.startAt, end: slots.endAt })
+    .select({
+      shopId: slots.shopId,
+      start: slots.startAt,
+      end: slots.endAt,
+      designerName: slots.designerName,
+    })
     .from(slots)
     .where(
       and(
         inArray(slots.shopId, shopIds),
-        inArray(slots.status, BLOCKING_SLOT_STATUSES),
         lt(slots.startAt, input.to),
         gt(slots.endAt, input.from),
-        not(staleWindowHold(input.now)),
+        occupyingSlot(input.now),
       ),
     );
   for (const { shopId, ...range } of rows) {
@@ -123,11 +136,39 @@ export async function readOccupiedRangesByShop(
   return result;
 }
 
+/**
+ * 시간대마다 원장님이 부분 마감(S-210, 0029)으로 막은 시간과 막은 디자이너(비면 그 시간대의 모든 서비스).
+ * 부른 쪽은 그 시간대의 이미 차 있는 시간에 더해 서비스마다 같은 묶음만 뺀다(busyFor: 이름이 있는 줄은 그 이름과 이름이 빈 서비스를 막는다).
+ * 부분 마감할 때 있던 시간대에만 남기므로(#707 🟡) 시간대마다 따로 본다. 고치거나 지우지 않는다
+ */
+export async function readWindowBlocks(
+  db: DbReader,
+  windowIds: readonly string[],
+): Promise<Map<string, BusyRange[]>> {
+  const result = new Map<string, BusyRange[]>();
+  const ids = [...new Set(windowIds)];
+  if (ids.length === 0) return result;
+  const rows = await db
+    .select({
+      windowId: slotWindowBlocks.windowId,
+      start: slotWindowBlocks.startAt,
+      end: slotWindowBlocks.endAt,
+      designerName: slotWindowBlocks.designerName,
+    })
+    .from(slotWindowBlocks)
+    .where(inArray(slotWindowBlocks.windowId, ids))
+    .orderBy(asc(slotWindowBlocks.startAt), asc(slotWindowBlocks.id));
+  for (const { windowId, ...range } of rows) {
+    result.set(windowId, [...(result.get(windowId) ?? []), range]);
+  }
+  return result;
+}
+
 /** 한 샵의 이미 차 있는 시간(readOccupiedRangesByShop과 같은 기준) */
 export async function readOccupiedRanges(
   db: DbReader,
   input: { shopId: string; from: Date; to: Date; now: Date },
-): Promise<Range[]> {
+): Promise<BusyRange[]> {
   const { shopId, ...rest } = input;
   return (await readOccupiedRangesByShop(db, { shopIds: [shopId], ...rest })).get(shopId) ?? [];
 }

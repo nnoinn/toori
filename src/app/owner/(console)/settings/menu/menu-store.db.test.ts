@@ -35,6 +35,7 @@ const values = (overrides: Partial<MenuValues> = {}): MenuValues => ({
   listPrice: 80000,
   durationMinutes: 150,
   description: '커트 포함',
+  designerName: null,
   ...overrides,
 });
 
@@ -56,8 +57,22 @@ describeDb('메뉴·가격표 (실제 DB)', () => {
         listPrice: 80000,
         durationMinutes: 150,
         description: '커트 포함',
+        designerName: null,
         hidden: false,
       });
+    });
+  });
+
+  it('디자이너 이름을 저장해 목록에서 읽고, 고칠 때 비우면 이름 없음으로 돌아간다(S-110)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const menuId = await insertMenu(tx, shop.shopId, values({ designerName: '지수' }));
+      const named = await selectMenus(tx, shop.shopId);
+      expect(named.find((menu) => menu.id === menuId)?.designerName).toBe('지수');
+
+      expect(await updateMenu(tx, shop.shopId, menuId, values({ designerName: null }))).toBe(true);
+      const cleared = await selectMenus(tx, shop.shopId);
+      expect(cleared.find((menu) => menu.id === menuId)?.designerName).toBeNull();
     });
   });
 

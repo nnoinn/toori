@@ -4,7 +4,7 @@
 import type { HomeFilters } from '@/features/map/filters';
 import { matchesSearchKeyword, type SearchKeyword } from '@/features/map/search';
 
-import { menusMatchingFilters, type Range, windowStarts } from './starts';
+import { type BusyRange, busyFor, menusMatchingFilters, type Range, windowStarts } from './starts';
 import type { SlotWindowMenu } from './types';
 
 /** 시간대에 올린 서비스 한 줄(올릴 때 값, slot_window_menus). 메뉴를 나중에 고치거나 숨겨도 그대로다 */
@@ -13,19 +13,22 @@ export type WindowMenuRow = Omit<SlotWindowMenu, 'starts'>;
 /** 서비스 하나: 화면에 줄 값과 계산용 시작 시각 */
 export type WindowMenuView = { menu: SlotWindowMenu; startRanges: Range[] };
 
-/** 서비스마다 지금 시작할 수 있는 시각을 붙인다(받은 순서 그대로) */
+/**
+ * 서비스마다 지금 시작할 수 있는 시각을 붙인다(받은 순서 그대로). 서비스마다 그 디자이너와 같은 묶음의 차 있는 시간만 뺀다(S-110 2-2).
+ * 예: A 커트가 13~14시에 예약되면 A의 서비스만 13~14시를 고를 수 없고, B의 서비스는 그대로다. 이름이 빈 서비스는 모든 시간에 막힌다
+ */
 export function windowMenuViews(input: {
   window: Range;
   menus: readonly WindowMenuRow[];
-  /** 그 샵의 이미 차 있는 시간(예약됨·결제 중인 매물) */
-  occupied: readonly Range[];
+  /** 그 샵의 이미 차 있는 시간(예약됨·결제 중인 매물, 원장님 사정으로 취소돼 막아 둔 시간)과 디자이너 */
+  occupied: readonly BusyRange[];
   now: Date;
 }): WindowMenuView[] {
   return input.menus.map((menu) => {
     const startRanges = windowStarts({
       window: input.window,
       durationMinutes: menu.durationMinutes,
-      occupied: input.occupied,
+      occupied: busyFor(input.occupied, menu.designerName),
       now: input.now,
     });
     return {
