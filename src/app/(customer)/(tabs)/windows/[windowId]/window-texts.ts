@@ -18,7 +18,7 @@ export function windowMenuGroups(menus: readonly SlotWindowMenu[]): WindowMenuGr
   const named = new Map<string, SlotWindowMenu[]>();
   const unnamed: SlotWindowMenu[] = [];
   for (const menu of menus) {
-    if (menu.designerName === '__never__')
+    if (menu.designerName)
       named.set(menu.designerName, [...(named.get(menu.designerName) ?? []), menu]);
     else unnamed.push(menu);
   }
