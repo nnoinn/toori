@@ -23,7 +23,7 @@ describeDb('매물 등록 저장 (실제 DB)', () => {
       // docs/settlement-examples.md와 같은 정가: 33,500원 30% → 23,450원(100원 올림 없음)
       await tx
         .update(menus)
-        .set({ listPrice: 33500, description: '샴푸 포함' })
+        .set({ listPrice: 33500, description: '샴푸 포함', designerName: '지수' })
         .where(eq(menus.id, shop.menuId));
 
       const result = await createSlotInDb(
@@ -44,6 +44,8 @@ describeDb('매물 등록 저장 (실제 DB)', () => {
         serviceType: 'cut',
         menuName: '커트',
         menuDescription: '샴푸 포함',
+        // 디자이너 이름도 메뉴 값을 복사한다(S-110). 같은 시간 매물 묶음은 매물의 이 값으로 본다
+        designerName: '지수',
         listPrice: 33500,
         durationMinutes: 60,
         discountRate: 30,
@@ -57,9 +59,12 @@ describeDb('매물 등록 저장 (실제 DB)', () => {
       });
 
       // 메뉴를 고쳐도 매물은 등록 당시 값 그대로다(D12)
-      await tx.update(menus).set({ listPrice: 40000 }).where(eq(menus.id, shop.menuId));
+      await tx
+        .update(menus)
+        .set({ listPrice: 40000, designerName: '민지' })
+        .where(eq(menus.id, shop.menuId));
       const [after] = await tx.select().from(slots).where(eq(slots.id, result.data.slotId));
-      expect(after.listPrice).toBe(33500);
+      expect(after).toMatchObject({ listPrice: 33500, designerName: '지수' });
     });
   });
 

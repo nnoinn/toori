@@ -7,6 +7,7 @@ import { TERMS_TYPES } from '@/db/schema/accounts';
 
 import { ADMIN_REASON_LIMIT, STUCK_CANCEL_MINUTES, STUCK_ORDER_MINUTES } from './admin';
 import { BANK_CODES, BANKS } from './banks';
+import { DESIGNER_NAME_MAX } from './designer-name';
 import {
   EXTRA_OPTION_AMOUNT_MAX,
   EXTRA_OPTION_AMOUNT_MIN,
@@ -240,5 +241,11 @@ describe('추가 요금 옵션 (S-111, #659 11/29 nnoinn)', () => {
       100, 1_000_000, 10,
     ]);
     expect(EXTRA_OPTIONS_PER_MENU).toBe(10);
+  });
+});
+
+describe('디자이너 이름 (S-110, #615 12/1 nnoinn)', () => {
+  it('앞뒤 공백을 뺀 길이로 20자', () => {
+    expect(DESIGNER_NAME_MAX).toBe(20);
   });
 });

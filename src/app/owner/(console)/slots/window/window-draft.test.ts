@@ -22,6 +22,7 @@ const menu = (id: string, durationMinutes: number): SlotMenuOption => ({
   name: id,
   listPrice: 30000,
   durationMinutes,
+  designerName: null,
 });
 const cut = menu('커트', 60);
 const perm = menu('펌', 120);

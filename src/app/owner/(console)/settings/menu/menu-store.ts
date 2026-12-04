@@ -23,6 +23,8 @@ export type MenuItem = {
   listPrice: number;
   durationMinutes: number;
   description: string | null;
+  /** 디자이너 이름(S-110). 없으면 null */
+  designerName: string | null;
   hidden: boolean;
 };
 
@@ -52,6 +54,7 @@ export async function selectMenus(db: Pick<Db, 'select'>, shopId: string): Promi
       listPrice: menus.listPrice,
       durationMinutes: menus.durationMinutes,
       description: menus.description,
+      designerName: menus.designerName,
       hidden: isNotNull(menus.hiddenAt).mapWith(Boolean),
     })
     .from(menus)

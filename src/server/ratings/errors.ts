@@ -14,8 +14,6 @@ export const RATING_ERRORS = {
   RATING_CLOSED: `별점은 서비스가 끝나고 ${RATING_WINDOW_DAYS}일 안에 남길 수 있어요`,
   /** 취소·무효·노쇼 예약 */
   NOT_RATABLE: '이 예약에는 별점을 남길 수 없어요',
-  /** 이미 남김(예약 하나에 한 번) */
-  ALREADY_RATED: '이미 별점을 남겼어요',
 } as const;
 
 export type RatingErrorCode = keyof typeof RATING_ERRORS;
