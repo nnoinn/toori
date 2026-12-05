@@ -7,6 +7,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Countdown } from '@/components/ui/countdown';
+import { MenuName } from '@/components/ui/menu-name';
 import { PhotoFrame } from '@/components/ui/photo-frame';
 import { Price } from '@/components/ui/price';
 import { SlotBadges } from '@/components/ui/slot-badge';
@@ -18,6 +19,7 @@ import { formatDistance } from './distance';
 import { groupPreview, groupSummaryText, type ShopGroup } from './shop-groups';
 import type { ListItem } from './types';
 import { windowMenuText } from './window-card';
+import { windowDesignerText } from './window-designers';
 import { windowRangeText } from './window-range';
 
 /**
@@ -141,7 +143,8 @@ export function ShopGroupBlock({
 }
 
 /**
- * 묶음 안 매물 한 줄: 왼쪽 시술·시각, 오른쪽 가격. 누르면 매물(시간대) 상세. 매물 상세의 "이 샵의 다른 매물"·샵 프로필도 쓴다.
+ * 묶음 안 매물 한 줄: 왼쪽 시술(디자이너 이름이 있으면 옆에, S-110)·시각, 오른쪽 가격. 누르면 매물(시간대) 상세.
+ * 매물 상세의 "이 샵의 다른 매물"·샵 프로필도 쓴다.
  * 가격 오른쪽에 관심 매물 하트(C-211)를 둔다. 하트는 줄 링크 밖이라 눌러도 상세로 가지 않는다
  */
 export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: string }) {
@@ -158,9 +161,11 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="flex min-w-0 items-center gap-1.5">
               <Badge className="shrink-0 bg-primary/10 text-primary">시간대</Badge>
-              <span className="truncate text-sm">
-                {windowMenuText(item.firstMenuName, item.menuCount)}
-              </span>
+              <MenuName
+                name={windowMenuText(item.firstMenuName, item.menuCount)}
+                designerName={windowDesignerText(item.designerNames)}
+                className="text-sm"
+              />
             </span>
             <span className="text-xs text-muted-foreground">
               {windowRangeText(item.startAt, item.endAt)}
@@ -195,7 +200,7 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
         )}
       >
         <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="truncate text-sm">{item.menuName}</span>
+          <MenuName name={item.menuName} designerName={item.designerName} className="text-sm" />
           <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
             <span>{formatKst(new Date(item.startAt))}</span>
             <span aria-hidden>·</span>

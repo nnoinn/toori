@@ -12,6 +12,8 @@ export type SlotListItem = {
   /** 업종 이름(예: "미용실"). 카드에서 샵 이름 옆에 작게 보인다 */
   category: string;
   menuName: string;
+  /** 디자이너 이름(S-110, 매물을 올릴 때 메뉴에서 옮겨 적은 값). 비어 있으면 null이고 카드에 보이지 않는다 */
+  designerName: string | null;
   /** 서비스 시작 시각(ISO) */
   startAt: string;
   listPrice: number;
@@ -35,6 +37,8 @@ export type WindowListItem = {
   /** 지금 고를 수 있는 첫 서비스 이름과 서비스 수("여성 커트 외 3개") */
   firstMenuName: string;
   menuCount: number;
+  /** 센 서비스의 디자이너 이름(S-110, 서비스 순서대로·중복 없이). 카드에 "디자이너 지수 외 1명"으로 보인다. 없으면 빈 목록 */
+  designerNames: string[];
   /** 시간대 시작·끝(ISO) */
   startAt: string;
   endAt: string;

@@ -3,7 +3,7 @@
 
 import { afterAll, expect, it } from 'vitest';
 
-import { favorites, slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import { favorites, menus, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -352,30 +352,17 @@ describeDb('홈 목록·지도 조회', () => {
     });
   });
 
-  it('검색(C-210): 시간대 카드는 지금은 샵 이름으로만 찾는다(시간대 안 서비스 이름은 listSlotWindows가 받으면 바꾼다)', async () => {
+  it('검색(C-210): 디자이너 이름(S-110)으로도 찾고 다른 곳과 섞어 쓸 수 있으며, 이름이 빈 매물은 디자이너 이름으로는 맞지 않는다', async () => {
     await withRollback(async (tx) => {
-      const shop = await createTestShop(tx, { status: 'approved', name: '테스트 시간대 헤어' });
-      const [window] = await tx
-        .insert(slotWindows)
-        .values({
-          shopId: shop.shopId,
-          startAt: new Date('2026-11-01T13:00:00+09:00'),
-          endAt: new Date('2026-11-01T18:00:00+09:00'),
-          publishAt: new Date('2026-10-30T13:00:00+09:00'),
-          status: 'published',
-          createdBy: shop.createdBy,
-        })
-        .returning();
-      await tx.insert(slotWindowMenus).values({
-        windowId: window.id,
-        menuId: shop.menuId,
-        serviceType: 'cut',
-        menuName: '커트',
-        listPrice: 20000,
-        durationMinutes: 60,
-        discountRate: 10,
-        salePrice: 18000,
+      const shop = await createTestShop(tx, { status: 'approved', name: '테스트 한대앞 헤어' });
+      // 메뉴 이름 '커트'(testSlot 기본), 서비스 종류 커트
+      const jisuCut = await insertSlot(tx, shop, '10:00', '11:00', { designerName: '지수' });
+      const minjiPerm = await insertSlot(tx, shop, '12:00', '13:00', {
+        designerName: '민지',
+        serviceType: 'perm',
+        menuName: '볼륨 매직',
       });
+      const unnamed = await insertSlot(tx, shop, '14:00', '15:00');
 
       const search = async (text: string) => {
         const query = {
@@ -395,8 +382,283 @@ describeDb('홈 목록·지도 조회', () => {
         return { ids: ids(result.items), total: await countListItems(tx, query) };
       };
 
-      expect(await search('시간대')).toEqual({ ids: [window.id], total: 1 });
-      expect(await search('다른샵')).toEqual({ ids: [], total: 0 });
+      // 디자이너 이름만으로 찾으면 그 디자이너 매물만(이름이 빈 매물은 맞지 않는다)
+      expect(await search('지수')).toEqual({ ids: [jisuCut.id], total: 1 });
+      // 디자이너 이름 + 서비스 종류, 디자이너 이름 + 샵 이름
+      expect((await search('민지 펌')).ids).toEqual([minjiPerm.id]);
+      expect((await search('한대앞 민지')).ids).toEqual([minjiPerm.id]);
+      // 단어는 모두 맞아야 한다(지수 매물은 펌이 아니다)
+      expect((await search('지수 펌')).ids).toEqual([]);
+      // 이름이 빈 매물도 샵 이름으로는 찾는다
+      expect((await search('한대앞')).ids).toEqual([jisuCut.id, minjiPerm.id, unnamed.id]);
+    });
+  });
+
+  it('검색(C-210): 시간대 카드도 서비스 이름·종류로 찾고, 카드 요약은 검색어에 맞는 서비스로만 만든다(#628)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved', name: '테스트 시간대 헤어' });
+      // createTestShop이 만든 커트(순서 0) 다음에 펌 메뉴를 더한다
+      const [perm] = await tx
+        .insert(menus)
+        .values({
+          shopId: shop.shopId,
+          serviceType: 'perm',
+          name: '볼륨 매직',
+          listPrice: 80000,
+          durationMinutes: 120,
+          sortOrder: 1,
+        })
+        .returning();
+      const [window] = await tx
+        .insert(slotWindows)
+        .values({
+          shopId: shop.shopId,
+          startAt: new Date('2026-11-01T13:00:00+09:00'),
+          endAt: new Date('2026-11-01T18:00:00+09:00'),
+          publishAt: new Date('2026-10-30T13:00:00+09:00'),
+          status: 'published',
+          createdBy: shop.createdBy,
+        })
+        .returning();
+      await tx.insert(slotWindowMenus).values([
+        {
+          windowId: window.id,
+          menuId: shop.menuId,
+          serviceType: 'cut',
+          menuName: '커트',
+          listPrice: 20000,
+          durationMinutes: 60,
+          discountRate: 10,
+          salePrice: 18000,
+        },
+        {
+          windowId: window.id,
+          menuId: perm.id,
+          serviceType: 'perm',
+          menuName: '볼륨 매직',
+          listPrice: 80000,
+          durationMinutes: 120,
+          discountRate: 30,
+          salePrice: 56000,
+        },
+      ]);
+
+      const search = async (text: string) => {
+        const query = {
+          sigunguCode: '41273',
+          filters: EMPTY_FILTERS,
+          keyword: parseSearchKeyword(text),
+          customerId: null,
+          now: NOW,
+        };
+        const result = await selectSlotPage(tx, {
+          ...query,
+          origin: TEST_LOCATION,
+          sort: 'imminent',
+          cursor: null,
+          shopId: null,
+        });
+        return { items: result.items, total: await countListItems(tx, query) };
+      };
+
+      // 샵 이름이 맞으면 서비스 모두로 카드를 만든다
+      expect(await search('시간대')).toMatchObject({
+        items: [{ kind: 'window', windowId: window.id, menuCount: 2, firstMenuName: '커트' }],
+        total: 1,
+      });
+      // 서비스 이름·서비스 종류로 찾으면 맞는 서비스로만 요약한다
+      expect(await search('매직')).toMatchObject({
+        items: [
+          { windowId: window.id, menuCount: 1, firstMenuName: '볼륨 매직', maxDiscountRate: 30 },
+        ],
+        total: 1,
+      });
+      expect(await search('펌')).toMatchObject({
+        items: [{ windowId: window.id, menuCount: 1, firstMenuName: '볼륨 매직' }],
+        total: 1,
+      });
+      expect(await search('시간대 커트')).toMatchObject({
+        items: [{ windowId: window.id, menuCount: 1, firstMenuName: '커트', minSalePrice: 18000 }],
+        total: 1,
+      });
+      // 맞는 서비스가 없으면 빠진다
+      expect(await search('다른샵')).toEqual({ items: [], total: 0 });
+      expect(await search('커트 매직')).toEqual({ items: [], total: 0 });
+    });
+  });
+
+  it('디자이너 이름(S-110): 목록·관심 샵 매물 카드에 매물에 옮겨 적은 디자이너 이름이 같이 오고, 비어 있으면 null', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const me = await createTestCustomer(tx);
+      await tx.insert(favorites).values({ customerId: me.customerId, shopId: shop.shopId });
+      const named = await insertSlot(tx, shop, '10:00', '11:00', { designerName: '지수' });
+      const unnamed = await insertSlot(tx, shop, '12:00', '13:00');
+
+      const designers = (items: ListItem[]) =>
+        items.map((item) => (item.kind === 'slot' ? [item.slotId, item.designerName] : null));
+      const expected = [
+        [named.id, '지수'],
+        [unnamed.id, null],
+      ];
+      expect(designers((await page(tx, { sort: 'imminent' })).items)).toEqual(expected);
+      expect(
+        designers(
+          await selectFavoriteSlots(tx, { customerId: me.customerId, now: NOW, origin: null }),
+        ),
+      ).toEqual(expected);
+    });
+  });
+
+  it('디자이너 이름(S-110): 시간대 카드에 센 서비스의 디자이너 이름이 오고, 디자이너 이름으로 찾으면 그 디자이너 서비스로만 요약한다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved', name: '테스트 시간대 헤어' });
+      // createTestShop이 만든 커트(순서 0) 다음에 펌·염색 메뉴를 더한다
+      const [perm, color] = await tx
+        .insert(menus)
+        .values([
+          {
+            shopId: shop.shopId,
+            serviceType: 'perm',
+            name: '볼륨 매직',
+            listPrice: 80000,
+            durationMinutes: 120,
+            sortOrder: 1,
+          },
+          {
+            shopId: shop.shopId,
+            serviceType: 'color',
+            name: '전체 염색',
+            listPrice: 60000,
+            durationMinutes: 120,
+            sortOrder: 2,
+          },
+        ])
+        .returning();
+      const [window] = await tx
+        .insert(slotWindows)
+        .values({
+          shopId: shop.shopId,
+          startAt: new Date('2026-11-01T13:00:00+09:00'),
+          endAt: new Date('2026-11-01T18:00:00+09:00'),
+          publishAt: new Date('2026-10-30T13:00:00+09:00'),
+          status: 'published',
+          createdBy: shop.createdBy,
+        })
+        .returning();
+      // 지수 커트, 민지 볼륨 매직, 이름 없는 전체 염색
+      await tx.insert(slotWindowMenus).values([
+        {
+          windowId: window.id,
+          menuId: shop.menuId,
+          serviceType: 'cut',
+          menuName: '커트',
+          listPrice: 20000,
+          durationMinutes: 60,
+          discountRate: 10,
+          salePrice: 18000,
+          designerName: '지수',
+        },
+        {
+          windowId: window.id,
+          menuId: perm.id,
+          serviceType: 'perm',
+          menuName: '볼륨 매직',
+          listPrice: 80000,
+          durationMinutes: 120,
+          discountRate: 30,
+          salePrice: 56000,
+          designerName: '민지',
+        },
+        {
+          windowId: window.id,
+          menuId: color.id,
+          serviceType: 'color',
+          menuName: '전체 염색',
+          listPrice: 60000,
+          durationMinutes: 120,
+          discountRate: 20,
+          salePrice: 48000,
+        },
+      ]);
+
+      const search = async (text: string) => {
+        const query = {
+          sigunguCode: '41273',
+          filters: EMPTY_FILTERS,
+          keyword: parseSearchKeyword(text),
+          customerId: null,
+          now: NOW,
+        };
+        const result = await selectSlotPage(tx, {
+          ...query,
+          origin: TEST_LOCATION,
+          sort: 'imminent',
+          cursor: null,
+          shopId: null,
+        });
+        return { items: result.items, total: await countListItems(tx, query) };
+      };
+
+      // 검색어가 없으면 세 서비스 모두 세고, 이름 없는 염색은 디자이너에서 뺀다
+      expect(await search('')).toMatchObject({
+        items: [
+          { kind: 'window', windowId: window.id, menuCount: 3, designerNames: ['지수', '민지'] },
+        ],
+        total: 1,
+      });
+      // 디자이너 이름으로 찾으면 그 디자이너의 서비스로만 요약한다
+      expect(await search('민지')).toMatchObject({
+        items: [
+          {
+            windowId: window.id,
+            menuCount: 1,
+            firstMenuName: '볼륨 매직',
+            designerNames: ['민지'],
+            maxDiscountRate: 30,
+          },
+        ],
+        total: 1,
+      });
+      // 단어는 모두 맞아야 한다(지수는 펌을 하지 않는다)
+      expect(await search('지수 펌')).toEqual({ items: [], total: 0 });
+    });
+  });
+
+  it('같은 시간 매물(S-110): 같은 묶음의 다른 매물을 다른 손님이 결제 중이면 결제 중 배지, 결제 중인 손님 본인과 다른 디자이너 매물은 아니다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const holder = await createTestCustomer(tx);
+      const viewer = await createTestCustomer(tx);
+      // 지수 10:00~11:00을 holder가 결제 중. 같은 지수 10:30, 다른 디자이너 민지 9:30, 이름 없는 9:00은 시간이 겹친다
+      const held = await insertSlot(tx, shop, '10:00', '11:00', {
+        designerName: '지수',
+        holdCustomerId: holder.customerId,
+        holdExpiresAt: new Date(NOW.getTime() + 5 * 60_000),
+      });
+      const sameDesigner = await insertSlot(tx, shop, '10:30', '11:30', { designerName: '지수' });
+      const otherDesigner = await insertSlot(tx, shop, '09:30', '10:30', { designerName: '민지' });
+      const unnamed = await insertSlot(tx, shop, '09:00', '10:30');
+
+      const badgesFor = async (customerId: string) => {
+        const items = (await page(tx, { sort: 'imminent', customerId })).items;
+        return Object.fromEntries(
+          items.flatMap((item) => (item.kind === 'slot' ? [[item.slotId, item.badges]] : [])),
+        );
+      };
+      expect(await badgesFor(viewer.customerId)).toEqual({
+        [held.id]: ['onHold'],
+        [sameDesigner.id]: ['onHold'],
+        [otherDesigner.id]: [],
+        [unnamed.id]: ['onHold'],
+      });
+      // 결제 중인 손님 본인에게는 자기 홀딩 때문에 결제 중으로 보이지 않는다
+      expect(await badgesFor(holder.customerId)).toEqual({
+        [held.id]: [],
+        [sameDesigner.id]: [],
+        [otherDesigner.id]: [],
+        [unnamed.id]: [],
+      });
     });
   });
 

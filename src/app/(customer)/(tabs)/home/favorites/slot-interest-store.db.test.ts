@@ -1,7 +1,7 @@
 // 관심 매물(C-211) 저장·조회를 실제 DB로 본다. TEST_DATABASE_URL이 있을 때만 돈다(PR 자동 검사).
 // 표 slot_interests는 #623(마이그레이션 0024)이 만든다
 
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import { slotInterests, slots, slotWindowMenus, slotWindows } from '@/db/schema';
@@ -238,6 +238,63 @@ describeDb('관심 매물 (C-211)', () => {
       });
       expect(later.open.map(idOf)).toEqual([second.id]);
       expect(later.closed.map(idOf)).toEqual([closed.id, first.id]);
+    });
+  });
+
+  it('목록의 매물 카드에도 매물에 옮겨 적은 디자이너 이름(S-110), 비어 있으면 null', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const me = await createTestCustomer(tx);
+      const named = await insertSlot(tx, shop, '10:00', '11:00', { designerName: '지수' });
+      const unnamed = await insertSlot(tx, shop, '12:00', '13:00');
+      for (const slot of [named, unnamed]) {
+        expect(await addSlotInterest(tx, me.customerId, slot.id)).toBe(true);
+      }
+
+      const { open } = await selectInterestedItems(tx, { customerId: me.customerId, now: NOW });
+      const designerOf = (slotId: string) =>
+        open.find((item) => item.kind === 'slot' && item.slotId === slotId);
+      expect(open).toHaveLength(2);
+      expect(designerOf(named.id)).toMatchObject({ designerName: '지수' });
+      expect(designerOf(unnamed.id)).toMatchObject({ designerName: null });
+    });
+  });
+
+  it('목록의 시간대 카드에도 센 서비스의 디자이너 이름(S-110): 지금 시작할 수 있는 서비스로, 마감된 시간대는 모든 서비스로', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const me = await createTestCustomer(tx);
+      const open = await insertWindow(tx, shop);
+      const closedWindow = await insertWindow(tx, shop, {
+        startAt: new Date('2026-11-01T19:00:00+09:00'),
+        endAt: new Date('2026-11-01T21:00:00+09:00'),
+      });
+      const named = await insertWindow(tx, shop, {
+        startAt: new Date('2026-11-01T21:00:00+09:00'),
+        endAt: new Date('2026-11-01T23:00:00+09:00'),
+      });
+      // 열린 시간대와 마감할 시간대의 서비스는 디자이너 지수, 나머지 하나는 이름 없음
+      await tx
+        .update(slotWindowMenus)
+        .set({ designerName: '지수' })
+        .where(inArray(slotWindowMenus.windowId, [open.id, closedWindow.id]));
+      for (const window of [open, closedWindow, named]) {
+        expect(await addWindowInterest(tx, me.customerId, window.id)).toBe(true);
+      }
+      // 관심 표시한 뒤 원장님이 시간대 하나를 마감했다
+      await tx
+        .update(slotWindows)
+        .set({ status: 'closed', closedAt: NOW })
+        .where(eq(slotWindows.id, closedWindow.id));
+
+      const result = await selectInterestedItems(tx, { customerId: me.customerId, now: NOW });
+      const designersOf = (items: ListItem[], windowId: string) => {
+        const item = items.find((row) => row.kind === 'window' && row.windowId === windowId);
+        return item?.kind === 'window' ? item.designerNames : undefined;
+      };
+      expect(designersOf(result.open, open.id)).toEqual(['지수']);
+      expect(designersOf(result.open, named.id)).toEqual([]);
+      expect(designersOf(result.closed, closedWindow.id)).toEqual(['지수']);
     });
   });
 

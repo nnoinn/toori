@@ -3,6 +3,45 @@
 
 import type { SlotWindowMenu, WindowStart } from '@/server/slot-windows';
 
+/** 디자이너 이름이 없는 서비스 묶음의 제목(12/2 정찬형: 이름 있는 묶음들 다음, 맨 아래) */
+export const UNASSIGNED_DESIGNER_TITLE = '디자이너 지정 없음';
+
+/** 서비스 묶음 하나. designerName이 null이면 디자이너 이름이 없는 서비스들이다 */
+export type WindowMenuGroup = { designerName: string | null; menus: SlotWindowMenu[] };
+
+/**
+ * 시간대 상세의 서비스를 디자이너별로 묶는다(S-110, 11/29 공지). 디자이너는 서비스 순서대로 처음 나온 차례이고, 묶음 안 서비스도
+ * 받은 순서 그대로다. 이름이 없는 서비스는 맨 아래 한 묶음이다(12/2 정찬형). 이름이 있는 서비스가 하나도 없으면(1인 샵 등)
+ * 이름 없는 한 묶음만 나오고, 화면은 지금처럼 제목 없이 보여 준다(windowMenuGroupTitle)
+ */
+export function windowMenuGroups(menus: readonly SlotWindowMenu[]): WindowMenuGroup[] {
+  const named = new Map<string, SlotWindowMenu[]>();
+  const unnamed: SlotWindowMenu[] = [];
+  for (const menu of menus) {
+    if (menu.designerName)
+      named.set(menu.designerName, [...(named.get(menu.designerName) ?? []), menu]);
+    else unnamed.push(menu);
+  }
+  const groups: WindowMenuGroup[] = [...named].map(([designerName, items]) => ({
+    designerName,
+    menus: items,
+  }));
+  if (unnamed.length > 0) groups.push({ designerName: null, menus: unnamed });
+  return groups;
+}
+
+/**
+ * 묶음 제목: 원장님이 적은 이름 그대로("지수", '디자이너'를 붙이지 않는다, 12/2 nnoinn), 이름 없는 묶음은 "디자이너 지정 없음".
+ * 이름 있는 묶음이 하나도 없으면 제목을 달지 않는다(null)
+ */
+export function windowMenuGroupTitle(
+  group: WindowMenuGroup,
+  groups: readonly WindowMenuGroup[],
+): string | null {
+  if (group.designerName) return group.designerName;
+  return groups.some((other) => other.designerName) ? UNASSIGNED_DESIGNER_TITLE : null;
+}
+
 /** 처음 열 때 골라 둘 서비스: 지금 시작할 수 있는 시각이 있는 첫 서비스. 없으면 null */
 export function firstOpenMenuId(menus: SlotWindowMenu[]): string | null {
   return menus.find((menu) => menu.starts.length > 0)?.menuId ?? null;

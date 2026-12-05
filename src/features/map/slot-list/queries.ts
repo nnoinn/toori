@@ -32,14 +32,10 @@ import { newCustomerOnlyVisible } from '@/server/customers';
 import { categoryLabel, PRICE_FILTER_RANGES, TIME_FILTER_RANGES } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
 import { listSlotWindows, notWindowSlot, type SlotWindowCard } from '@/server/slot-windows';
+import { sameTimeHeldSql } from '@/server/slots/same-time';
 
 import { EMPTY_FILTERS, type HomeFilters } from '../filters';
-import {
-  containsPattern,
-  matchesSearchKeyword,
-  type SearchKeyword,
-  serviceTypesMatching,
-} from '../search';
+import { containsPattern, type SearchKeyword, serviceTypesMatching } from '../search';
 import type { LatLng, MapBounds, MapShop } from '../types';
 import { slotBadges, windowBadges } from './badges';
 import { encodeCursor, SLOT_PAGE_SIZE, type SlotCursor } from './cursor';
@@ -125,8 +121,8 @@ function filterConditions(filters: HomeFilters): (SQL | undefined)[] {
 }
 
 /**
- * 검색어(C-210) → 조건. 단어마다 샵 이름·메뉴 이름·서비스 종류 이름 중 한 곳에 들어 있어야 한다(search.ts와 같은 규칙).
- * 디자이너 이름(S-110)은 DB가 바뀐 뒤 더한다
+ * 검색어(C-210) → 조건. 단어마다 샵 이름·메뉴 이름·서비스 종류 이름·디자이너 이름(S-110) 중 한 곳에 들어 있어야 한다
+ * (search.ts와 같은 규칙). 디자이너 이름이 빈 매물은 디자이너 이름으로는 맞지 않는다(null은 ilike가 거짓으로 본다)
  */
 function keywordCondition(keyword: SearchKeyword | null | undefined): SQL | undefined {
   if (!keyword) return undefined;
@@ -138,6 +134,7 @@ function keywordCondition(keyword: SearchKeyword | null | undefined): SQL | unde
         ilike(shops.name, pattern),
         ilike(slots.menuName, pattern),
         types.length > 0 ? inArray(slots.serviceType, types) : undefined,
+        ilike(slots.designerName, pattern),
       );
     }),
   );
@@ -160,9 +157,8 @@ function visibleSlotConditions(query: VisibleSlotQuery): SQL {
 }
 
 /**
- * 범위 안 시간대 카드(#308). 매물과 같은 범위·필터·로그인·시각으로 부른다.
- * 검색어(C-210)가 있으면 지금은 샵 이름으로만 거른다. 시간대 안 서비스 이름으로 찾는 것은 listSlotWindows(강규민)가
- * 검색어를 받으면 바꾼다(연결 Issue)
+ * 범위 안 시간대 카드(#308). 매물과 같은 범위·필터·검색어·로그인·시각으로 부른다.
+ * 검색어(C-210)는 listSlotWindows(강규민)가 서비스마다 매물과 같은 규칙으로 보고, 맞는 서비스로만 카드를 만든다(#628)
  */
 async function visibleWindows(db: DbReader, query: VisibleSlotQuery): Promise<SlotWindowCard[]> {
   const { filters, customerId, now, keyword } = query;
@@ -172,10 +168,7 @@ async function visibleWindows(db: DbReader, query: VisibleSlotQuery): Promise<Sl
       : 'sigunguCode' in query
         ? { sigunguCode: query.sigunguCode }
         : { favoritesOf: query.favoritesOf };
-  const cards = await listSlotWindows(db, { ...area, filters, customerId, now });
-  return keyword
-    ? cards.filter((card) => matchesSearchKeyword(keyword, { shopName: card.shopName }))
-    : cards;
+  return listSlotWindows(db, { ...area, filters, keyword, customerId, now });
 }
 
 /** 시간대가 있는 샵의 시·군·구와 기준점에서의 거리(매물과 같은 계산). 기준점이 없으면 거리는 null */
@@ -312,7 +305,7 @@ export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promis
 
   const [rows, areaWindows] = await Promise.all([
     db
-      .select(listColumns(distance))
+      .select(listColumns(distance, query))
       .from(slots)
       .innerJoin(shops, eq(shops.id, slots.shopId))
       .where(
@@ -353,6 +346,7 @@ type SlotRow = {
   shopName: string;
   category: string;
   menuName: string;
+  designerName: string | null;
   startAt: Date;
   listPrice: number;
   salePrice: number;
@@ -360,19 +354,24 @@ type SlotRow = {
   newCustomerOnly: boolean;
   holdCustomerId: string | null;
   holdExpiresAt: Date | null;
+  sameTimeHeld: boolean;
   /** 기준점이 없으면(관심 샵 매물, 위치를 아직 안 고름) null */
   distanceMeters: number | null;
   imagePath: string | null;
 };
 
-/** 목록 카드에 쓰는 칸(샵 대표 사진 하나 포함) */
-function listColumns<Distance extends number | null>(distance: SQL<Distance>) {
+/** 목록 카드에 쓰는 칸(샵 대표 사진 하나 포함). 같은 묶음 결제 중(S-110)은 보는 손님 본인의 홀딩을 빼고 본다 */
+function listColumns<Distance extends number | null>(
+  distance: SQL<Distance>,
+  query: Pick<HomeSlotQuery, 'customerId' | 'now'>,
+) {
   return {
     slotId: slots.id,
     shopId: slots.shopId,
     shopName: shops.name,
     category: shops.category,
     menuName: slots.menuName,
+    designerName: slots.designerName,
     startAt: slots.startAt,
     listPrice: slots.listPrice,
     salePrice: slots.salePrice,
@@ -380,6 +379,7 @@ function listColumns<Distance extends number | null>(distance: SQL<Distance>) {
     newCustomerOnly: slots.newCustomerOnly,
     holdCustomerId: slots.holdCustomerId,
     holdExpiresAt: slots.holdExpiresAt,
+    sameTimeHeld: sql<boolean>`${sameTimeHeldSql(query.now, query.customerId)}`,
     distanceMeters: distance,
     imagePath: sql<
       string | null
@@ -396,6 +396,7 @@ function toListItem(row: SlotRow, query: Pick<HomeSlotQuery, 'customerId' | 'now
     shopName: row.shopName,
     category: categoryLabel(row.category),
     menuName: row.menuName,
+    designerName: row.designerName,
     startAt: row.startAt.toISOString(),
     listPrice: row.listPrice,
     salePrice: row.salePrice,
@@ -456,6 +457,7 @@ async function toWindowItems(
       category: categoryLabel(card.category),
       firstMenuName: card.firstMenuName,
       menuCount: card.menuCount,
+      designerNames: card.designerNames,
       startAt: card.startAt,
       endAt: card.endAt,
       maxDiscountRate: card.maxDiscountRate,
@@ -490,7 +492,9 @@ export async function selectFavoriteSlots(
   };
   const [rows, cards] = await Promise.all([
     db
-      .select(listColumns(query.origin ? distanceFrom(query.origin) : sql<null>`null::float8`))
+      .select(
+        listColumns(query.origin ? distanceFrom(query.origin) : sql<null>`null::float8`, query),
+      )
       .from(slots)
       .innerJoin(shops, eq(shops.id, slots.shopId))
       .where(visibleSlotConditions(visible))
