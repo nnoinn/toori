@@ -17,7 +17,6 @@ import {
   BUSINESS_DOC_ALLOWED_TYPES,
   BUSINESS_DOC_URL_TTL_SECONDS,
   UPLOAD_ALLOWED_TYPES,
-  UPLOAD_MAX_BYTES,
 } from '@/server/policy';
 import { readShopReviewStatus, SHOP_REVIEW_ERRORS } from '@/server/shops/review-store';
 import { createSupabaseAdminClient } from '@/server/supabase/admin';
@@ -29,34 +28,7 @@ import {
   STORAGE_BUCKETS,
   STORAGE_ERRORS,
 } from './paths';
-
-export type SignedUpload = { path: string; token: string; signedUrl: string };
-
-type FileInput = { contentType: string; size: number };
-
-/** 형식·크기 확인. 화면이 보낸 값이라 믿지 않고, 실제 파일은 버킷 설정이 한 번 더 막는다 */
-function checkFile<T extends string>(
-  input: FileInput,
-  types: readonly [T, ...T[]],
-  typeError: string,
-): Result<T> {
-  const type = z.enum(types).safeParse(input?.contentType);
-  if (!type.success) return fail('INVALID_FILE_TYPE', typeError);
-  const size = z.number().int().positive().max(UPLOAD_MAX_BYTES).safeParse(input.size);
-  if (!size.success) return fail('FILE_TOO_LARGE', STORAGE_ERRORS.FILE_TOO_LARGE);
-  return ok(type.data);
-}
-
-async function signUpload(bucket: string, path: string): Promise<Result<SignedUpload>> {
-  const { data, error } = await createSupabaseAdminClient()
-    .storage.from(bucket)
-    .createSignedUploadUrl(path);
-  if (error || !data) {
-    console.error('[storage] 업로드 주소 만들기 실패:', bucket, error?.message);
-    return fail('UPLOAD_UNAVAILABLE', STORAGE_ERRORS.UPLOAD_UNAVAILABLE);
-  }
-  return ok({ path: data.path, token: data.token, signedUrl: data.signedUrl });
-}
+import { checkFile, type FileInput, type SignedUpload, signUpload } from './signed-upload';
 
 /**
  * 샵 사진 업로드 주소(O6). 본인 샵만. shop-images/{shopId}/… 에 올라간다.
