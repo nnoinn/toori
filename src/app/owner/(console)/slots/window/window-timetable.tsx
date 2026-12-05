@@ -42,6 +42,7 @@ export function WindowTimetable({
   cells,
   selected,
   onChange,
+  tone = 'open',
 }: {
   /** 고른 날짜. 다음 날 새벽 칸에 "(익일)"을 붙일 때 쓴다 */
   dateKey: string;
@@ -49,6 +50,8 @@ export function WindowTimetable({
   /** 켜진 칸(cells의 번호) */
   selected: ReadonlySet<number>;
   onChange: (next: Set<number>) => void;
+  /** 고른 칸 색. open은 올릴 시간(진한 초록, 시간대 매물), close는 마감할 시간(연한 초록 바탕에 초록 테두리, 부분 마감 S-210, 12/4 nnoinn) */
+  tone?: TimetableTone;
 }) {
   const drag = useRef<Drag | null>(null);
   // Shift+누르기의 범위 시작. 마지막에 켜거나 끈 칸
@@ -216,7 +219,8 @@ export function WindowTimetable({
                             tabIndex={index === activeIndex ? 0 : -1}
                             onKeyDown={(event) => onKeyDown(event, index)}
                             className={cn(
-                              'shrink-0 cursor-pointer outline-none hover:bg-primary/10 focus-visible:relative focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
+                              'shrink-0 cursor-pointer outline-none focus-visible:relative focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
+                              'hover:bg-primary/10',
                               cell.lock && 'cursor-not-allowed hover:bg-transparent',
                             )}
                             style={{ height: CELL_PX }}
@@ -224,7 +228,7 @@ export function WindowTimetable({
                         );
                       })}
                       {segmentBars(cells, selected, segment, dateKey).map((bar) => (
-                        <Bar key={`${bar.kind}-${bar.from}`} bar={bar} />
+                        <Bar key={`${bar.kind}-${bar.from}`} bar={bar} tone={tone} />
                       ))}
                       {/* 칸 사이 줄은 막대 위에 겹쳐 그려서 막대 안에서도 보인다.
                           앞 30분과 뒤 30분 사이는 연한 점선, 1시간 사이는 실선(영업시간 표와 같다) */}
@@ -252,8 +256,13 @@ export function WindowTimetable({
 
       <div aria-hidden className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
-          <span className="size-3.5 rounded-[5px] bg-primary" />
-          고른 시간
+          <span
+            className={cn(
+              'size-3.5 rounded-[5px]',
+              tone === 'close' ? 'border border-primary bg-accent' : 'bg-primary',
+            )}
+          />
+          {tone === 'close' ? '마감할 시간' : '고른 시간'}
         </span>
         <span className="flex items-center gap-1.5">
           <span className="size-3.5 rounded-[5px] bg-muted" />
@@ -264,16 +273,22 @@ export function WindowTimetable({
   );
 }
 
-/** 고른 시간(진한 초록)과 잠긴 시간(회색) 둥근 막대. 막대 첫 줄에 묶음 시간이나 잠긴 이유를 적는다 */
-function Bar({ bar }: { bar: TimetableBar }) {
+/** 시간표 고른 칸의 색 */
+export type TimetableTone = 'open' | 'close';
+
+/** 고른 시간(진한 초록, 마감할 시간은 연한 초록 바탕에 테두리)과 잠긴 시간(회색) 둥근 막대. 막대 첫 줄에 묶음 시간이나 잠긴 이유를 적는다.
+ *  마감할 시간은 강한 빨간색이 너무 세서 투리 색에 맞춘 연한 색으로 칠한다(12/4 nnoinn, #716) */
+function Bar({ bar, tone }: { bar: TimetableBar; tone: TimetableTone }) {
   return (
     <div
       aria-hidden
       className={cn(
         'pointer-events-none absolute inset-x-1 truncate rounded-[10px] px-2 text-left text-xs leading-6 tabular-nums',
-        bar.kind === 'selected'
-          ? 'bg-primary font-semibold text-primary-foreground'
-          : 'bg-muted text-muted-foreground',
+        bar.kind !== 'selected'
+          ? 'bg-muted text-muted-foreground'
+          : tone === 'close'
+            ? 'border border-primary bg-accent font-semibold text-accent-foreground'
+            : 'bg-primary font-semibold text-primary-foreground',
       )}
       style={{ top: bar.from * CELL_PX + 2, height: bar.cells * CELL_PX - 4 }}
     >
