@@ -26,11 +26,18 @@ type SideNavProps = {
   items: SideNavItem[];
   /** 가장 바깥 주소. 이 주소는 정확히 같을 때만 선택 표시한다. 예: '/owner' */
   rootHref: string;
+  /**
+   * 메뉴 맨 아래(왼쪽 아래) footer 바로 위에 둘 메뉴. 위 메뉴와 같은 모양·선택 표시이고, 폰에서 누르면 메뉴가 닫힌다.
+   * 예: 원장님 [문의하기](S-413). 없으면 비워 둔다
+   */
+  footerItems?: SideNavItem[];
   /** 메뉴 맨 아래(왼쪽 아래)에 둘 것. 예: 로그아웃 버튼. 없으면 비워 둔다 */
   footer?: React.ReactNode;
 };
 
-type NavLinksProps = Omit<SideNavProps, 'title' | 'footer'> & { onNavigate?: () => void };
+type NavLinksProps = Omit<SideNavProps, 'title' | 'footer' | 'footerItems'> & {
+  onNavigate?: () => void;
+};
 
 function NavLinks({
   items,
@@ -111,8 +118,17 @@ function NavHeading({ title, rootHref }: Pick<SideNavProps, 'title' | 'rootHref'
 }
 
 /** 원장님·운영자 화면 메뉴. PC는 왼쪽 고정 메뉴, 폰은 위쪽 막대의 메뉴 버튼으로 연다 */
-export function SideNav({ title, items, rootHref, footer }: SideNavProps) {
+export function SideNav({ title, items, rootHref, footerItems, footer }: SideNavProps) {
   const [open, setOpen] = useState(false);
+  const hasBottom = Boolean(footer) || (footerItems?.length ?? 0) > 0;
+  const bottom = (onNavigate?: () => void) => (
+    <>
+      {footerItems && footerItems.length > 0 ? (
+        <NavLinksWithPath items={footerItems} rootHref={rootHref} onNavigate={onNavigate} />
+      ) : null}
+      {footer}
+    </>
+  );
 
   return (
     <>
@@ -123,7 +139,7 @@ export function SideNav({ title, items, rootHref, footer }: SideNavProps) {
             <NavHeading title={title} rootHref={rootHref} />
           </div>
           <NavLinksWithPath items={items} rootHref={rootHref} />
-          {footer ? <div className="mt-auto pt-4">{footer}</div> : null}
+          {hasBottom ? <div className="mt-auto flex flex-col gap-1 pt-4">{bottom()}</div> : null}
         </div>
       </aside>
 
@@ -139,7 +155,9 @@ export function SideNav({ title, items, rootHref, footer }: SideNavProps) {
               <SheetTitle className="px-3">{title}</SheetTitle>
             </SheetHeader>
             <NavLinksWithPath items={items} rootHref={rootHref} onNavigate={() => setOpen(false)} />
-            {footer ? <div className="mt-auto">{footer}</div> : null}
+            {hasBottom ? (
+              <div className="mt-auto flex flex-col gap-1">{bottom(() => setOpen(false))}</div>
+            ) : null}
           </SheetContent>
         </Sheet>
         <NavHeading title={title} rootHref={rootHref} />
