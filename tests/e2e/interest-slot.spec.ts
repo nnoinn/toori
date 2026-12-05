@@ -63,7 +63,7 @@ test('매물 상세의 [관심 매물]을 누르면 관심 화면 [매물 보기
 async function pickArea(page: Page) {
   await page.goto('/home');
   const pick = page.getByRole('button', { name: '동네 고르기' });
-  const search = page.getByRole('searchbox', { name: '샵·메뉴 이름으로 매물 찾기' });
+  const search = page.getByRole('searchbox', { name: '샵·메뉴·디자이너 이름으로 매물 찾기' });
   await expect(pick.or(search).first()).toBeVisible();
   if (await pick.first().isVisible()) {
     await pick.first().click();

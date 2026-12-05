@@ -116,8 +116,8 @@ export function SearchBox({
           ref={inputRef}
           type="search"
           enterKeyHint="search"
-          aria-label="샵·메뉴 이름으로 매물 찾기"
-          placeholder="샵·메뉴 이름으로 찾기"
+          aria-label="샵·메뉴·디자이너 이름으로 매물 찾기"
+          placeholder="샵·메뉴·디자이너 이름으로 찾기"
           autoComplete="off"
           maxLength={SEARCH_MAX_LENGTH}
           value={value}
