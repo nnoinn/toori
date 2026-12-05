@@ -47,6 +47,8 @@ erDiagram
   customers ||--o{ coupons : ""
   customers ||--o{ inquiries : "고객 문의"
   owners ||--o{ inquiries : "원장님 문의"
+  customers ||--o{ alert_conditions : "조건 알림"
+  ads ||--o{ ad_daily_stats : "날짜별 숫자"
   shops ||--o{ owner_penalties : ""
   shops ||--o{ settlements : ""
   settlements ||--o{ settlement_items : ""
@@ -127,12 +129,13 @@ erDiagram
 | id | uuid PK | |
 | user_id | uuid → profiles | |
 | account_type | text | `customer` / `owner` |
-| terms_type | text | `service`(이용약관) / `privacy`(개인정보) / `location`(위치정보) / `supplier`(공급자 약관) / `marketing`(이벤트·혜택 광고성 정보 수신, 선택) / `age14`(만 14세 이상 확인, 고객 가입 필수) / `interest_alert`(관심 동네·찜한 샵 새 매물 알림 수신, 선택) |
+| terms_type | text | `service`(이용약관) / `privacy`(개인정보) / `location`(위치정보) / `supplier`(공급자 약관) / `marketing`(이벤트·혜택 광고성 정보 수신, 선택) / `age14`(만 14세 이상 확인, 고객 가입 필수) / `interest_alert`(관심 동네·찜한 샵 새 매물 알림 수신, 선택) / `night_alert`(밤 9시~아침 8시 광고성 알림 수신, 조건 알림 '밤에도 받기', 선택, 0032) |
 | version | text | 약관 버전. 예: `2026-10-01` |
 | agreed_at | timestamptz | |
-| withdrawn_at | timestamptz, null | 동의 철회 시각. 선택 동의(`marketing`, `interest_alert`)만 철회할 수 있다 |
+| withdrawn_at | timestamptz, null | 동의 철회 시각. 선택 동의(`marketing`, `interest_alert`, `night_alert`)만 철회할 수 있다 |
 
 - 관심 동네·관심 샵 새 매물 알림(C-601, C-209)은 광고성 정보라서 `interest_alert`에 동의한 고객에게만 보낸다. 이벤트·혜택 같은 다른 광고성 정보는 `marketing`에 동의한 고객에게만 보낸다. 두 동의는 따로 받고 따로 철회한다(#267, 11/8). 동의마다 동의한 지 2년이 되기 전에 다시 확인하고, 동의·철회 결과를 고객에게 알린다(정보통신망법). 예약 알림(C-602)은 거래 안내라 동의가 필요 없다
+- 조건 알림(C-604)은 관심 알림 동의(`interest_alert`)를 그대로 쓴다(명세 🟡). 밤 9시~아침 8시에는 `night_alert`(야간 광고성 수신 동의)를 켠 손님에게만 바로 보내고, 켜지 않았으면 아침 8시에 모아 보낸다(#720 12/4 승인). `night_alert`도 2년마다 다시 확인하고, 고객이 탈퇴하면 철회로 남긴다
 - 예약자 이름·연락처를 원장님에게 넘기는 것은 예약 이행에 필요한 제공이다. 별도 동의가 필요한지는 약관 법률 검토 때 확인하고, 필요하면 결제 동의(C-402)와 같이 받는다
 
 ### 지금 어느 계정으로 들어왔는지 (계정 모드)
@@ -713,6 +716,29 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 - 고객이 탈퇴하면 지운다(#154, 관심 동네·관심 샵과 같다).
 - 인덱스 `slot_interests_customer_created_at_idx`(customer_id, created_at): 관심 화면 목록.
 
+### alert_conditions — 조건 알림 (C-604, #720 12/4 nnoinn 승인, 0032)
+
+손님이 정한 조건에 맞는 매물이 게시되면 바로 알림을 보낸다. 비운 조건은 "상관없음"이다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| customer_id | uuid → customers | 조건을 만든 고객 |
+| weekdays | smallint[] | 요일 0(일)~6(토), 한국 시간. 기본 빈 목록 = 모든 요일 |
+| time_ranges | text[] | 서비스 시작 시각 구간. 목록 필터와 같은 키(`morning`·`afternoon`·`evening`, `TIME_FILTER_RANGES`). 기본 빈 목록 = 모든 시간 |
+| max_sale_price | integer, null | 최대 판매가(원). 비면 상관없음 |
+| sigungu_code | text, null | 동네(관심 동네와 같은 시군구 코드). 비면 상관없음 |
+| category | text, null | 🟡 업종 `hair`·`nail_lash`. 비면 둘 다 |
+| min_discount_rate | smallint, null | 🟡 최소 할인율(10~50). 비면 상관없음 |
+| created_at, updated_at | timestamptz | |
+
+- check: 요일은 0~6만(`alert_conditions_weekdays_check`), 시간 구간은 세 키만(`alert_conditions_time_ranges_check`), 최대 판매가 > 0, 업종은 두 값 중 하나, 최소 할인율 10~50. check마다 한 가지만 본다.
+- 🟡 한 사람 5개와 조건이 하나도 없는지는 저장 함수가 정책 값으로 본다(관심 동네 개수처럼).
+- 같은 매물 한 번·하루 최대 횟수는 새 표 없이 `notifications`로 센다(12/4 (가)): 같은 매물은 중복 방지 키 `condition_alert:{고객}:{매물}`로 한 번만, 하루 횟수는 그 고객의 오늘 조건 알림 줄 수.
+- 밤 9시~아침 8시에 게시된 매물은 `night_alert`를 켠 손님만 바로 받는다. 나머지 손님은 아침 8시 예약 작업이 그 사이 게시된 매물을 다시 맞춰 손님마다 알림 하나로 모아 보낸다(12/4 (가), 관심 동네 새 매물 알림과 같은 방식, 대기 표 없음).
+- 인덱스 `alert_conditions_customer_id_idx`: 고객마다 조건 목록. 게시될 때 맞추기는 조건 수가 적어서(손님 × 5개) 조건 전체를 읽고 계산으로 거른다.
+- 고객이 탈퇴하면 지운다(#154, 관심 동네와 같다).
+
 ### notices — 공지 (A-107, #616, 0025)
 
 운영자가 쓰면 그때 있는 대상 계정(탈퇴하지 않은 고객·원장님)마다 `notifications`에 "[공지] 제목"을 한 줄씩 넣고(`inbox_only`, 푸시는 보내지 않는다), 고객·원장님 화면 위쪽 띠로 쓴 때부터 `banner_ends_at`까지 보여 준다. 공지를 쓴 뒤 가입한 계정은 띠로만 본다.
@@ -873,6 +899,44 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 - 운영자 답변은 `admin_actions`, 목록·상세 열람은 `admin_access_logs`에 남긴다(두 표의 대상 종류에는 check가 없어 DB 변경은 없다).
 - 버킷 `inquiry-photos`는 0030을 적용할 때 nnoinn이 Supabase 콘솔에서 만든다(#702).
 
+### ads — 광고 (A-110, #720 12/4 nnoinn 승인, 0032)
+
+운영자가 넣고 켜고 끈다. `starts_at`부터 `ends_at` 전까지 켜 둔 광고만 그 자리에 `sort_order` 순으로 보인다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| audience | text | `customer`(고객) / `owner`(원장님) |
+| placement | text | 자리. 고객 `home_banner`(홈 배너)·`list_card`(목록 사이 카드), 원장님 `dashboard_banner`(대시보드 배너)·`owner_benefit`(사장님 혜택). '추천 샵'은 S-602가 생기면 더한다 |
+| image_path | text | 그림(3:1) 경로. 공개 버킷 `ad-images` 안 |
+| title | text | 제목. 그림 대체 글로도 쓴다 |
+| description | text, null | 설명 한 줄(선택). 목록 사이 카드가 제목 아래에 쓴다(#751, 12/5 정찬형 요청). 배너 자리는 그림만이라 쓰지 않는다. 길이(🟡 40자)는 저장 함수가 본다 |
+| link_url | text | 누르면 열 주소. https만(저장 함수가 본다) |
+| starts_at, ends_at | timestamptz | 보이는 기간 |
+| sort_order | integer | 같은 자리 안의 순서(작은 것부터, 기본 0) |
+| enabled | boolean | 켜기·끄기(기본 켜짐). 광고는 지우지 않고 끈다 |
+| created_by | uuid → profiles | 등록한 운영자 |
+| created_at, updated_at | timestamptz | |
+
+- check: 대상은 두 값 중 하나(`ads_audience_check`), 자리는 대상에 맞는 값만(`ads_placement_check`, 고객 자리는 `audience = customer`일 때만), 빈 제목 막기(`ads_title_check`, btrim), 설명은 비우면 null이고 빈칸만이면 막기(`ads_description_check`), 끝 > 시작(`ads_period_check`).
+- 인덱스 `ads_live_idx`(audience, placement, enabled, starts_at): 지금 보일 광고.
+- 운영자 등록·고치기·켜고 끄기는 `admin_actions`에 남긴다.
+- 버킷 `ad-images`(공개, 누구나 보는 그림, 12/4 (가))는 0032를 적용할 때 nnoinn이 Supabase 콘솔에서 만든다.
+- 시드: 투리 표지 그림으로 만든 더미 광고를 자리마다 하나씩 넣는다(11/30). 버킷이 생긴 뒤 광고 함수 PR에서 넣는다.
+
+### ad_daily_stats — 광고 날짜별 보인 수·누른 수 (A-110, 0032)
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| ad_id | uuid → ads | |
+| stat_date | date | 한국 날짜 |
+| impressions | integer | 보인 수(기본 0) |
+| clicks | integer | 누른 수(기본 0) |
+
+- PK(ad_id, stat_date): 광고 하나 × 날짜 하나에 한 줄. 보이거나 누를 때 그 줄에 1씩 더한다(없으면 만든다).
+- check: 두 숫자는 0 이상(`ad_daily_stats_counts_check`).
+- 기간별 성과와 노출·클릭 과금의 근거다(12/4 (가)). 누가 봤는지는 남기지 않는다.
+
 ## 9. 인덱스·제약 요약
 
 | 테이블 | 인덱스·제약 | 왜 |
@@ -905,6 +969,9 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | reports | 부분 unique(customer_id, slot_id·window_id·shop_id), (status, created_at), (shop_id), check: 대상 하나 이하, 기타는 메모, 처리 칸 같이 | 같은 대상 한 번만 신고, 운영자 목록(C-311·A-111) |
 | reservation_ratings | PK(reservation_id), check: score 1~5 | 예약 하나에 별점 하나(C-508) |
 | inquiries | (status, created_at), 부분 (customer_id, created_at)·(owner_id, created_at), check: 보낸 계정 하나, 계정 종류별 유형, 빈 내용·답변 막기, 접수됨 ⇔ 답변 칸 모두 빔 | 운영자 목록, 내 문의(C-109·S-413·A-116) |
+| alert_conditions | (customer_id), check: 요일 0~6, 시간 구간 키, 최대 판매가 > 0, 업종, 최소 할인율 10~50 | 고객마다 조건 목록, 게시될 때 맞추기(C-604) |
+| ads | (audience, placement, enabled, starts_at), check: 대상, 대상에 맞는 자리, 빈 제목 막기, 끝 > 시작 | 지금 보일 광고(A-110) |
+| ad_daily_stats | PK(ad_id, stat_date), check: 숫자 0 이상 | 광고 × 날짜마다 한 줄(A-110) |
 | 상태 값 컬럼 전부 | check(값 목록) | 잘못된 값 저장 방지 |
 
 ## 10. 구현 메모 (강규민)
@@ -959,3 +1026,4 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 2026-12-03 | 시간대 부분 마감(S-210, #616·#707, 12/2 nnoinn 승인): `slot_window_blocks`(시간대 하나 × 디자이너 하나(비우면 전체) × 이어진 시간 하나, 고치거나 지우지 않음, 같은 시간을 두 번 막아도 받음). 시간대 안인지·30분 단위·판매 전인지는 저장 함수가 본다. 마이그레이션 0029 |
 | 2026-12-03 | 문의하기(C-109·S-413·A-116, #702, 12/2 nnoinn 승인): `inquiries`(보낸 계정은 고객·원장님 중 하나, 계정 종류별 유형, 답변은 한 번, 사진은 비공개 버킷 `inquiry-photos` 경로). 보관 3년은 답변 시각(없으면 받은 시각)부터, 보내지 않은 사진은 하루 뒤 매일 작업이 지운다. 마이그레이션 0030 |
 | 2026-12-04 | 별점 고치기·끝날 즈음 모달(C-508, #691, #720 12/4 nnoinn 승인): `reservation_ratings.updated_at`(마지막으로 고친 때, 이미 있는 별점은 남긴 때로 맞춤), `reservations.rating_prompt_shown_at`(모달을 예약마다 한 번만, 서버에 남김). 마이그레이션 0031 |
+| 2026-12-05 | 조건 알림·밤에도 받기(C-604)와 광고(A-110)(#720 12/4 nnoinn 승인, 고를 것 넷 모두 (가)): `alert_conditions`(요일·시간대·최대 판매가·동네·업종·최소 할인율, 비운 조건은 상관없음), `terms_agreements.terms_type`에 `night_alert`, `ads`(대상·자리·그림·제목·설명(목록 사이 카드, 선택, #751)·주소·기간·순서·켜기), `ad_daily_stats`(광고 × 한국 날짜마다 보인 수·누른 수). 같은 매물 한 번·하루 횟수는 `notifications`로, 밤에 게시된 매물은 아침 8시 작업이 다시 맞춰 센다(새 표 없음). 공개 버킷 `ad-images`는 적용할 때 만든다. 마이그레이션 0032 |
