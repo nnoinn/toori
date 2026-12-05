@@ -60,6 +60,7 @@ vi.mock('@/server/storage/signed-upload', async (original) => ({
 const { createInquiryPhotoUploadUrl, submitInquiry } = await import('./actions');
 
 const INPUT = {
+  account: 'customer' as const,
   category: 'booking_payment',
   body: '  환불이 언제 들어오나요?  ',
   photoPaths: [photo(FILE_A), photo(FILE_B)],
@@ -143,9 +144,9 @@ describe('문의 보내기', () => {
 
   it('사진·관련 예약 없이도 보낸다(원장님은 원장님 유형)', async () => {
     state.auth = ok(OWNER);
-    expect(await submitInquiry({ category: 'listing', body: '매물이 안 올라가요' })).toMatchObject({
-      ok: true,
-    });
+    expect(
+      await submitInquiry({ account: 'owner', category: 'listing', body: '매물이 안 올라가요' }),
+    ).toMatchObject({ ok: true });
     expect(state.calls).toEqual([
       [
         'insert',
@@ -160,11 +161,31 @@ describe('문의 보내기', () => {
     ]);
   });
 
+  it('화면이 연 계정과 지금 로그인한 계정이 다르면 DB를 부르지 않고 ACCOUNT_CHANGED(#719)', async () => {
+    const changed = {
+      ok: false,
+      error: {
+        code: 'ACCOUNT_CHANGED',
+        message: '계정이 바뀌었어요. 새로 고친 뒤 다시 보내 주세요',
+      },
+    };
+    // 고객 화면에서 쓰다가 원장님 계정으로 바꿈: 두 계정에 다 있는 유형이라도 원장님 문의로 저장하지 않는다
+    state.auth = ok(OWNER);
+    expect(await submitInquiry({ ...INPUT, category: 'bug', photoPaths: [] })).toEqual(changed);
+    state.auth = ok(CUSTOMER);
+    expect(await submitInquiry({ ...INPUT, account: 'owner', category: 'bug' })).toEqual(changed);
+    // 계정을 넘기지 않으면 보내지 않는다
+    expect(await submitInquiry({ ...INPUT, account: undefined as unknown as 'customer' })).toEqual(
+      changed,
+    );
+    expect(state.calls).toEqual([]);
+  });
+
   it('로그인 실패와 입력 검사 실패는 DB를 부르지 않는다', async () => {
     state.auth = fail('WRONG_MODE', '고객 계정으로 바꿔서 이용해 주세요');
     expect(await submitInquiry(INPUT)).toMatchObject({ ok: false, error: { code: 'WRONG_MODE' } });
     state.auth = ok(OWNER);
-    expect(await submitInquiry(INPUT)).toEqual({
+    expect(await submitInquiry({ ...INPUT, account: 'owner' })).toEqual({
       ok: false,
       error: { code: 'INVALID_INPUT', message: '문의 유형을 골라 주세요' },
     });
