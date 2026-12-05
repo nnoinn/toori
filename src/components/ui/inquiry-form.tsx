@@ -192,12 +192,12 @@ export function InquiryForm({
           category: category ?? '',
           body,
           photoPaths,
-          reservationId: reservation?.id ?? null,
+          reservationId: null,
         });
         if (result.ok) {
           setSent(true);
           // 쓰기 창으로 뒤로 가지 않게 바꿔 간다
-          router.replace(`${detailBasePath}/${result.data.inquiryId}`);
+          router.push(`${detailBasePath}/${result.data.inquiryId}`);
           return;
         }
         const step = inquiryFailureStep(result.error.code, result.error.message);

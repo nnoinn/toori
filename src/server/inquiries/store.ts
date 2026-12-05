@@ -166,9 +166,7 @@ export async function selectSenderInquiry(
   db: DbReader,
   input: { sender: InquirySender; inquiryId: string },
 ): Promise<InquiryRow | null> {
-  const [row] = await selectInquiries(db)
-    .where(and(eq(inquiries.id, input.inquiryId), sentBy(input.sender)))
-    .limit(1);
+  const [row] = await selectInquiries(db).where(eq(inquiries.id, input.inquiryId)).limit(1);
   return row ? toInquiryRow(row) : null;
 }
 
