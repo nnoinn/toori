@@ -1,0 +1,273 @@
+'use client';
+
+import { useId, useState } from 'react';
+import { Check, Plus } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/state';
+import {
+  createAlertCondition,
+  deleteAlertCondition,
+  updateAlertCondition,
+} from '@/server/notifications/alert-conditions';
+
+import { ConsentResult, useOptionalConsent } from '../consent-switch';
+import { AlertConditionEditor } from './alert-condition-editor';
+import {
+  ALERT_CONDITIONS_EMPTY_HELP,
+  ALERT_CONDITIONS_EMPTY_TITLE,
+  ALERT_CONDITIONS_INTRO,
+  ALERT_CONDITIONS_NEEDS_CONSENT,
+  alertConditionsFullText,
+  alertConditionTags,
+  EMPTY_ALERT_CONDITION,
+  type AlertConditionValues,
+} from './alert-condition-rules';
+
+/** 저장된 조건 하나(서버 함수가 준 값) */
+export type SavedAlertCondition = AlertConditionValues & { id: string };
+
+const SAVE_FAILED = '조건을 저장하지 못했어요. 잠시 후 다시 시도해 주세요';
+const DELETE_FAILED = '조건을 지우지 못했어요. 잠시 후 다시 시도해 주세요';
+
+/** 지금 열린 고르기 칸. 새 조건이거나, 고치는 조건 */
+type EditTarget = { kind: 'new' } | { kind: 'edit'; id: string };
+
+/** 조건 하나의 꼬리표와 [고치기]·[지우기] */
+function ConditionItem({
+  condition,
+  disabled,
+  deleting,
+  onEdit,
+  onDelete,
+}: {
+  condition: SavedAlertCondition;
+  disabled: boolean;
+  deleting: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <li className="flex items-start justify-between gap-3 rounded-2xl border bg-card p-4">
+      <ul className="flex flex-wrap gap-1.5">
+        {alertConditionTags(condition).map((tag, index) => (
+          <li key={index} className="rounded-full bg-muted px-2.5 py-1 text-sm">
+            {tag}
+          </li>
+        ))}
+      </ul>
+      <div className="-my-1 flex shrink-0">
+        <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={onEdit}>
+          고치기
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-muted-foreground"
+          disabled={disabled}
+          onClick={onDelete}
+        >
+          {deleting ? '지우는 중…' : '지우기'}
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * 조건 알림 설정(C-604, #721). 내 조건 목록과 만들기·고치기·지우기(강규민 연결 26, #750).
+ * 고르기 칸은 한 번에 하나만 연다. 지우기는 다시 묻지 않고 바로 지운다(다시 만들기 쉬워서, 12/5 정찬형).
+ * 조건 알림은 관심 동네·관심 샵 알림 동의(interest_alert)를 같이 써서, 꺼져 있으면 위에서 동의를 받는다(#750).
+ * 동의가 없어도 조건은 저장할 수 있다(알림만 가지 않는다)
+ */
+export function AlertConditionsView({
+  initialConditions,
+  maxCount,
+  interestAlertAgreed,
+}: {
+  initialConditions: SavedAlertCondition[];
+  maxCount: number;
+  interestAlertAgreed: boolean;
+}) {
+  const listTitleId = useId();
+  const consent = useOptionalConsent('interest_alert', interestAlertAgreed);
+  const [conditions, setConditions] = useState(initialConditions);
+  const [editing, setEditing] = useState<EditTarget | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  /** 방금 한 일(저장·지우기). 읽어 주는 프로그램에도 알린다 */
+  const [done, setDone] = useState<string | null>(null);
+  // 화면을 떠났다 와도 예전 상태가 남으므로(Activity) 서버 값이 바뀌었으면 맞춘다
+  const [server, setServer] = useState(initialConditions);
+  if (server !== initialConditions) {
+    setServer(initialConditions);
+    setConditions(initialConditions);
+    setEditing(null);
+  }
+
+  const busy = saving || deletingId !== null;
+  const full = conditions.length >= maxCount;
+
+  function open(target: EditTarget) {
+    setEditing(target);
+    setSaveError(null);
+    setDeleteError(null);
+    setDone(null);
+  }
+
+  async function save(target: EditTarget, values: AlertConditionValues) {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const result =
+        target.kind === 'new'
+          ? await createAlertCondition(values)
+          : await updateAlertCondition(target.id, values);
+      if (!result.ok) {
+        setSaveError(result.error.message);
+        return;
+      }
+      const saved = result.data;
+      setConditions((list) =>
+        target.kind === 'new'
+          ? [...list, saved]
+          : list.map((condition) => (condition.id === saved.id ? saved : condition)),
+      );
+      setEditing(null);
+      setDone('조건을 저장했어요');
+    } catch {
+      setSaveError(SAVE_FAILED);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove(conditionId: string) {
+    setDeletingId(conditionId);
+    setDeleteError(null);
+    setDone(null);
+    try {
+      const result = await deleteAlertCondition(conditionId);
+      if (!result.ok) {
+        setDeleteError(result.error.message);
+        return;
+      }
+      setConditions((list) => list.filter((condition) => condition.id !== conditionId));
+      setDone('조건을 지웠어요');
+    } catch {
+      setDeleteError(DELETE_FAILED);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  const editor = (target: EditTarget, initial: AlertConditionValues) => (
+    <AlertConditionEditor
+      key={target.kind === 'new' ? 'new' : target.id}
+      title={target.kind === 'new' ? '새 조건' : '조건 고치기'}
+      initial={initial}
+      pending={saving}
+      error={saveError}
+      onSave={(values) => save(target, values)}
+      onCancel={() => {
+        setEditing(null);
+        setSaveError(null);
+      }}
+    />
+  );
+
+  return (
+    <div className="flex flex-col gap-5">
+      <p className="text-sm text-muted-foreground">{ALERT_CONDITIONS_INTRO}</p>
+
+      {consent.agreed ? null : (
+        <div className="flex flex-col items-start gap-2 rounded-xl border bg-card p-3 text-sm">
+          <p>{ALERT_CONDITIONS_NEEDS_CONSENT}</p>
+          <Button
+            type="button"
+            size="sm"
+            className="max-md:h-10"
+            disabled={consent.pending}
+            onClick={() => consent.change(true)}
+          >
+            {consent.pending ? '처리하는 중…' : '동의하고 알림 받기'}
+          </Button>
+        </div>
+      )}
+      <ConsentResult message={consent.message} />
+
+      <section className="flex flex-col gap-2.5" aria-labelledby={listTitleId}>
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 id={listTitleId} className="font-semibold">
+            내 조건
+          </h2>
+          <span className="text-xs text-muted-foreground">
+            {conditions.length}/{maxCount}
+          </span>
+        </div>
+        {conditions.length === 0 && editing === null ? (
+          <div className="rounded-2xl border bg-card">
+            <EmptyState
+              title={ALERT_CONDITIONS_EMPTY_TITLE}
+              description={ALERT_CONDITIONS_EMPTY_HELP}
+              className="py-8"
+            />
+          </div>
+        ) : null}
+        {conditions.length > 0 ? (
+          <ul className="flex flex-col gap-2.5">
+            {conditions.map((condition) =>
+              editing?.kind === 'edit' && editing.id === condition.id ? (
+                <li key={condition.id}>{editor(editing, condition)}</li>
+              ) : (
+                <ConditionItem
+                  key={condition.id}
+                  condition={condition}
+                  disabled={busy || editing !== null}
+                  deleting={deletingId === condition.id}
+                  onEdit={() => open({ kind: 'edit', id: condition.id })}
+                  onDelete={() => remove(condition.id)}
+                />
+              ),
+            )}
+          </ul>
+        ) : null}
+        {deleteError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {deleteError}
+          </p>
+        ) : null}
+        {editing?.kind === 'new' ? (
+          editor(editing, EMPTY_ALERT_CONDITION)
+        ) : (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 gap-1"
+              disabled={full || busy || editing !== null}
+              onClick={() => open({ kind: 'new' })}
+            >
+              <Plus className="size-4" aria-hidden />
+              조건 더하기
+            </Button>
+            {full ? (
+              <p className="text-xs text-muted-foreground">{alertConditionsFullText(maxCount)}</p>
+            ) : null}
+          </>
+        )}
+        <p aria-live="polite" className="text-xs">
+          {done ? (
+            <span className="flex items-center gap-1 text-primary">
+              <Check className="size-3.5" aria-hidden />
+              {done}
+            </span>
+          ) : null}
+        </p>
+      </section>
+    </div>
+  );
+}
