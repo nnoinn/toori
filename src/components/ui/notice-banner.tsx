@@ -26,7 +26,22 @@ function rememberDismissed(noticeId: string) {
   document.cookie = `${NOTICE_DISMISSED_COOKIE}=${encodeURIComponent(next)}; path=/; max-age=${NOTICE_DISMISSED_COOKIE_MAX_AGE}; samesite=lax`;
 }
 
-export function NoticeBanner({ notice }: { notice: { id: string; title: string; href: string } }) {
+/** 띠 바탕색을 화면 오른쪽 끝까지 이어 그린다(#729). 화면 틀이 가운데 폭(max-w)으로 묶여 있으면 넓은 화면에서 띠가 틀 끝에서
+ *  잘려 보여서다. 테두리 그림(border-image)을 오른쪽 바깥으로 그려서 가로 스크롤은 생기지 않고, 글자·버튼 자리는 그대로다 */
+const BLEED_RIGHT_STYLE = {
+  borderImage: 'conic-gradient(var(--color-secondary) 0 0) fill 0 / 0 / 0 100vw 0 0',
+} as const;
+
+export type NoticeBannerBleed = 'right';
+
+export function NoticeBanner({
+  notice,
+  bleed,
+}: {
+  notice: { id: string; title: string; href: string };
+  /** 'right': 띠 바탕을 화면 오른쪽 끝까지 잇는다(원장님 화면 틀처럼 왼쪽에 메뉴가 있고 가운데 폭으로 묶인 화면). 없으면 자기 칸만 */
+  bleed?: NoticeBannerBleed;
+}) {
   const [closed, setClosed] = useState(false);
   if (closed) return null;
   return (
@@ -35,6 +50,7 @@ export function NoticeBanner({ notice }: { notice: { id: string; title: string; 
       aria-label="공지"
       data-notice-banner
       className="flex items-center gap-2 border-b bg-secondary px-4 py-2 text-sm text-secondary-foreground"
+      style={bleed === 'right' ? BLEED_RIGHT_STYLE : undefined}
     >
       <Megaphone aria-hidden className="size-4 shrink-0" />
       <span className="shrink-0 font-semibold">공지</span>

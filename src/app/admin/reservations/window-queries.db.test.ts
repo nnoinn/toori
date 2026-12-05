@@ -11,6 +11,7 @@ import {
   orders,
   reservations,
   slots,
+  slotWindowBlocks,
   slotWindowMenus,
   slotWindows,
 } from '@/db/schema';
@@ -234,6 +235,46 @@ describeDb('운영자 시간대 매물 목록 (실제 DB)', () => {
       expect(await ofFilter('scheduled')).toEqual([ids.scheduled]);
       expect(await ofFilter('published')).toEqual([ids.full]);
       expect(await ofFilter('closed')).toEqual([ids.closed, ids.ended]);
+    });
+  });
+
+  it('원장님이 부분 마감(S-210)으로 막은 시간도 차 있는 시간으로 보고 상태를 정한다(다 막히면 다 참, 일부면 게시중)', async () => {
+    await withRollback(async (tx) => {
+      const name = `부분 마감 목록 ${crypto.randomUUID().slice(0, 8)}`;
+      const shop = await createTestShop(tx, { status: 'approved', name });
+      const blocked = await addWindow(tx, shop, {
+        start: '2026-11-01T16:00:00',
+        end: '2026-11-01T18:00:00',
+      });
+      const partly = await addWindow(tx, shop, {
+        start: '2026-11-01T19:00:00',
+        end: '2026-11-01T21:00:00',
+      });
+      const block = (windowId: string, start: string, end: string) => ({
+        windowId,
+        designerName: null,
+        startAt: kst(start),
+        endAt: kst(end),
+        createdBy: shop.createdBy,
+      });
+      await tx
+        .insert(slotWindowBlocks)
+        .values([
+          block(blocked, '2026-11-01T16:00:00', '2026-11-01T18:00:00'),
+          block(partly, '2026-11-01T19:00:00', '2026-11-01T20:00:00'),
+        ]);
+
+      const list = await selectAdminWindows(tx, { filter: 'all', query: name, now: NOW });
+      expect(list.rows.map((row) => [row.windowId, row.state])).toEqual([
+        [partly, 'published'],
+        [blocked, 'full'],
+      ]);
+      expect((await selectAdminWindowDetail(tx, { windowId: blocked, now: NOW }))?.state).toBe(
+        'full',
+      );
+      expect((await selectAdminWindowDetail(tx, { windowId: partly, now: NOW }))?.state).toBe(
+        'published',
+      );
     });
   });
 
