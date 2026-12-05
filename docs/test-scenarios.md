@@ -350,3 +350,13 @@ PR 검사가 자동으로 막는 것:
 | SAME-05 | 원장님 사정 취소(운영자가 대신 처리한 것 포함)로 끝나면 같이 마감된 매물은 저절로 열리지 않고, 시작 전까지 원장님이 [다시 열기]를 누를 때 한 번만 열린다(다시 연 시각을 남긴다). 다른 샵·다른 취소·시작이 지남·게시 멈춤이면 열지 않는다 | S-110 6번, #615 | ✅ | `src/server/slots/same-time.db.test.ts` 원장님 사정 취소는 저절로 열지 않고 |
 | SAME-06 | 시간대에서 고를 수 있는 시작 시각은 서비스마다 그 서비스의 디자이너 기준이다. 같은 묶음(같은 디자이너, 이름이 빈 매물)의 예약됨·결제 중인 시간만 빠지고 다른 디자이너의 예약은 영향을 주지 않는다(A 커트 13~14시 예약이면 B 서비스는 13~14시도 그대로). 이름이 빈 서비스는 모든 시간에 막히고 이름이 빈 매물의 예약은 모든 서비스를 막는다. 그냥 올려 둔 한 시술 매물은 시간대를 막지 않는다. 손님 목록·상세, [예약하기] 서버 확인, 원장님 대시보드·운영자 화면의 시간대 상태(꽉 참)가 같은 계산을 쓴다 | S-110 2-2, #615 | ✅ | `src/server/slot-windows/view.test.ts` 서비스마다 그 디자이너와 같은 묶음의 차 있는 시간만 뺀다<br>`src/server/slot-windows/starts.test.ts` 서비스마다 그 디자이너의 차 있는 시간만 본다<br>`src/server/slot-windows/hold-store.db.test.ts` 같은 묶음 디자이너의 결제 중·원장님 사정 취소 시간만 막고<br>`src/server/slot-windows/store.db.test.ts` 차 있는 시간은 디자이너와 같이 주고 |
 | SAME-07 | 원장님 사정으로 취소한 예약의 시간(한 시술 매물·시간대 칸 모두)은 시작 전까지 같은 묶음 디자이너의 시간대에서 막아 두고, 원장님이 [다시 열기]를 누르면 풀린다. [다시 열기] 상태에 막혀 있는 시간대 수(windowCount)를 알려 준다 | S-110 6번, #615 | ✅ | `src/server/slot-windows/hold-store.db.test.ts` 같은 묶음 디자이너의 결제 중·원장님 사정 취소 시간만 막고<br>`src/server/slot-windows/store.db.test.ts` 차 있는 시간은 디자이너와 같이 주고 |
+
+## 23. 원장님 튜토리얼 (S-412)
+
+대시보드 맨 위 "투리 시작하기" 체크 목록과 주요 화면의 말풍선이다. 건너뛴 체크 목록과 본 말풍선은 새 DB 없이 이 브라우저에 샵마다 남긴다(#618).
+
+| ID | 시나리오와 기대 | 근거 | 상태 | 테스트 |
+| --- | --- | --- | --- | --- |
+| TUTOR-01 | 체크 목록은 입점 신청 → 승인 → 메뉴 등록 → 첫 매물 순서다. 끝난 단계와 아직 할 수 없는 단계에는 버튼이 없고, 첫 매물은 한 시술·시간대 매물을 한 번이라도 올렸으면(상태는 보지 않는다) 끝이다. 모두 끝나면 체크 목록을 그리지 않는다 | S-412 | ✅ | `src/app/owner/(console)/tutorial/checklist.test.ts` 단계는 입점 신청 → 승인 → 메뉴 등록 → 첫 매물 순서다<br>`src/app/owner/(console)/tutorial/checklist.test.ts` 끝난 단계와 아직 할 수 없는 단계에는 버튼이 없다<br>`src/app/owner/(console)/tutorial/checklist.test.ts` 모두 끝나야 체크 목록이 끝난다<br>`src/app/owner/(console)/tutorial/tutorial-store.db.test.ts` 한 시술 매물을 한 번이라도 올렸으면 첫 매물은 끝<br>`tests/e2e/owner-tutorial.spec.ts` 첫 매물을 올리면 체크 목록이 끝난다 |
+| TUTOR-02 | 매물 등록(한 시술·시간대 탭)과 예약 상세에 처음 들어가면 말풍선이 그 화면에 지금 보이는 칸만 차례로 설명한다(예: 지난 매물이 없으면 "지난 매물로 빠르게 올리기"는 건너뛴다). [마치기]나 [건너뛰기]를 누르면 그 화면은 다시 띄우지 않는다 | S-412 | ✅ | `src/app/owner/(console)/tutorial/tours.test.ts` 지금 화면에 보이는 칸만 순서를 지켜 남긴다<br>`src/app/owner/(console)/tutorial/tutorial-memory.test.ts` 말풍선을 본 것으로 남기면 그 화면만 더한다<br>`tests/e2e/owner-tutorial.spec.ts` 말풍선이 보이는 칸만 차례로 뜨고, 마치거나 건너뛰면 다시 뜨지 않으며 |
+| TUTOR-03 | 체크 목록 [건너뛰기]와 본 말풍선은 이 브라우저에 샵마다 남는다. 내 계정 [사용 안내 다시 보기]는 건너뛰었거나 본 안내가 있을 때만 보이고, 누르면 기록을 지워 체크 목록과 말풍선이 처음처럼 다시 보인다 | S-412 | ✅ | `src/app/owner/(console)/tutorial/tutorial-memory.test.ts` 샵마다 다른 이름으로 둔다<br>`src/app/owner/(console)/tutorial/tutorial-memory.test.ts` 다시 켤 것: 체크 목록을 건너뛰었거나 본 말풍선이 있을 때<br>`tests/e2e/owner-tutorial.spec.ts` 건너뛴 체크 목록과 말풍선은 내 계정 [사용 안내 다시 보기]로 돌아오고 |
