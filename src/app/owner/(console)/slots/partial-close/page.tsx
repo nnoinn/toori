@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: '부분 마감' };
 const PAGE_PATH = '/owner/slots/partial-close';
 
 // 부분 마감 (S-210). 다른 곳에서 예약이 들어온 시간을 투리 매물에서 한 번에 내린다. PC 기준.
-// ① 날짜·시간(시간대 매물 시간표와 같은 모양, 고른 칸은 붉은 계열)과 디자이너 → ② 확인(미리보기) → 결과.
+// ① 날짜·시간(시간대 매물 시간표와 같은 모양, 고른 칸은 연한 초록에 테두리)과 디자이너 → ② 확인(미리보기) → 결과.
 export default function PartialClosePage() {
   return (
     <OwnerPage title="부분 마감" width="narrow">

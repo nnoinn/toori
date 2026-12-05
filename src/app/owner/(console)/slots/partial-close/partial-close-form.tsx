@@ -1,23 +1,25 @@
 'use client';
 
 // 부분 마감 화면 (S-210). ① 날짜 → 디자이너 → 시간 → ② 확인(미리보기) → 결과. PC 기준.
-// - 날짜는 매물 등록 달력, 시간은 시간대 매물 시간표를 그대로 쓰고 고른 칸만 붉은 계열로 칠한다(tone="close").
+// - 날짜는 매물 등록 달력, 시간은 시간대 매물 시간표를 그대로 쓰고 고른 칸만 연한 초록 바탕에 테두리로 칠한다(tone="close", 12/4 nnoinn).
 //   지금 올린 매물이 있는 시간은 시간표에 표시하지 않는다(12/2 정민석). 걸리는 매물은 ② 확인에서 보여 준다
 // - 디자이너는 날짜 다음, 시간표 앞에서 고른다(#707 12/2). 매물 등록과 같은 펼치는 이름 목록(designer-filter-menu.tsx)이고
 //   기본은 전체다. 메뉴에 디자이너 이름이 있는 샵만 보인다. 이름 앞뒤에 '디자이너'를 붙이지 않는다(#694 12/2)
 // - ② 확인은 서버 미리보기(previewPartialClose)다. 마감할 것이 없으면 [마감하기]를 잠근다
 // - 되돌리기는 없다(🟡 #707). [마감하기]를 누르면 바로 저장한다(partialClose)
+// - 예약됨·결제 중이라 남는 매물은 확인 단계와 마감을 마친 화면에서 투리 색 묶음으로 따로 보여 준다(KeptListings, 12/4 nnoinn)
 
 import { useMemo, useState, useTransition } from 'react';
+import { Info } from 'lucide-react';
 import Link from 'next/link';
 
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { BusinessHours } from '@/db/schema/shops';
 import { kstDateKey } from '@/lib/time';
 import { ADVANCE_LISTING_DAYS } from '@/server/policy';
 
-import { keptSlotsNotice } from '../../dashboard/dashboard';
 import { SlotDateCalendar } from '../slot-date-calendar';
 import { DesignerFilter } from '../designer-filter-menu';
 import { groupByKstDate, startCandidates, type TimeRange } from '../slot-time';
@@ -288,7 +290,7 @@ function PartialCloseConfirm({
             ))}
           </PlanSection>
         ) : null}
-        <KeptNotices reserved={plan.keptReserved} holding={plan.keptHolding} dateKey={dateKey} />
+        <KeptListings reserved={plan.keptReserved} holding={plan.keptHolding} dateKey={dateKey} />
         {!work ? (
           <p className="rounded-lg bg-muted p-3 text-muted-foreground">
             고른 시간에 마감할 매물이 없어요. 시간이나 디자이너를 다시 골라 주세요.
@@ -344,7 +346,7 @@ function PartialCloseDone({
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         <p role="status">{sentences.join(' ')}</p>
-        <KeptNotices reserved={result.keptReserved} holding={result.keptHolding} />
+        <KeptListings reserved={result.keptReserved} holding={result.keptHolding} />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" size="lg" onClick={onRestart}>
             다른 시간 마감하기
@@ -367,8 +369,12 @@ function PlanSection({ title, children }: { title: string; children: React.React
   );
 }
 
-/** 남기는 것: 예약된 매물, 손님이 결제 중인 칸(시간대 마감과 같은 안내, #385) */
-function KeptNotices({
+/**
+ * 마감되지 않고 남는 매물(예약됨·결제 중). 확인 단계와 마감을 마친 화면에서 투리 색으로 강조한 묶음으로 따로 보여 준다
+ * (12/4 nnoinn, #716, stage3-spec S-210). 결제 중인 칸은 결제하면 예약으로 남는다. 결제하지 않으면 시간대 안의 칸은
+ * 닫히고(hold_released, #385) 한 시술 매물은 다시 판매 중이 된다(releaseMyHold)
+ */
+function KeptListings({
   reserved,
   holding,
   dateKey,
@@ -377,28 +383,51 @@ function KeptNotices({
   holding: readonly KeptListing[];
   dateKey?: string;
 }) {
-  const holdingNotice = keptSlotsNotice(
-    holding.map((slot) => ({
-      startAt: new Date(slot.start).toISOString(),
-      endAt: new Date(slot.end).toISOString(),
-      menuName: slot.menuName,
-    })),
-  );
-  if (reserved.length === 0 && !holdingNotice) return null;
+  const rows = [
+    ...reserved.map((slot) => ({ slot, state: 'reserved' as const })),
+    ...holding.map((slot) => ({ slot, state: 'holding' as const })),
+  ].sort((a, b) => new Date(a.slot.start).getTime() - new Date(b.slot.start).getTime());
+  if (rows.length === 0) return null;
+  const holdingSingle = holding.some((slot) => slot.windowId === null);
+  const holdingInWindow = holding.some((slot) => slot.windowId !== null);
   return (
-    <div className="flex flex-col gap-1.5 rounded-lg bg-muted p-3">
-      {reserved.length > 0 ? (
-        <p>
-          예약된 매물이 있어요. 예약된 매물은 마감하지 않아요:{' '}
-          {reserved
-            .map(
-              (slot) =>
-                `${rangeLabel({ start: new Date(slot.start), end: new Date(slot.end) }, dateKey)} ${slot.menuName}`,
-            )
-            .join(', ')}
-        </p>
-      ) : null}
-      {holdingNotice ? <p>{holdingNotice}</p> : null}
-    </div>
+    <section
+      aria-label="마감되지 않고 남는 매물"
+      data-kept-listings
+      className="flex flex-col gap-2 rounded-lg border border-primary bg-accent p-3 text-accent-foreground"
+    >
+      <h3 className="flex items-center gap-1.5 font-semibold">
+        <Info aria-hidden className="size-4 shrink-0" />이 매물은 마감되지 않고 남아요 (
+        {rows.length}
+        개)
+      </h3>
+      <ul className="flex flex-col gap-1.5">
+        {rows.map(({ slot, state }) => (
+          <li key={slot.id} className="flex flex-wrap items-center gap-2">
+            <Badge variant={state === 'reserved' ? 'default' : 'warning'}>
+              {state === 'reserved' ? '예약됨' : '결제 중'}
+            </Badge>
+            <span>
+              {rangeLabel({ start: new Date(slot.start), end: new Date(slot.end) }, dateKey)}{' '}
+              {slot.menuName}
+              {slot.designerName ? ` · ${slot.designerName}` : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <ul className="flex list-disc flex-col gap-0.5 pl-5 text-xs">
+        {reserved.length > 0 ? <li>예약된 매물은 예약 그대로 남아요.</li> : null}
+        {holding.length > 0 ? <li>결제 중인 매물은 손님이 결제하면 예약으로 남아요.</li> : null}
+        {holdingInWindow ? (
+          <li>시간대 안의 결제 중인 칸은 손님이 결제하지 않으면 자동으로 닫혀요.</li>
+        ) : null}
+        {holdingSingle ? (
+          <li>
+            결제 중인 한 시술 매물은 손님이 결제하지 않으면 다시 판매 중이 돼요. 그때 대시보드에서
+            마감해 주세요.
+          </li>
+        ) : null}
+      </ul>
+    </section>
   );
 }
