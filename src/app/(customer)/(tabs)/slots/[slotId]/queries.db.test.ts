@@ -1,6 +1,7 @@
 // 매물 상세 조회가 보여 줄 매물만, 상태에 맞게 돌려주는지 실제 DB로 본다(J7, #49·#50·연결 #16).
 // TEST_DATABASE_URL이 있을 때만 돈다(PR 자동 검사). docs/tech-guide.md 3-4 "DB 테스트"
 
+import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import { menus, shopImages, slots } from '@/db/schema';
@@ -129,6 +130,19 @@ describeDb('매물 상세 조회', () => {
       } else {
         expect(await names(cut.id)).toEqual([]);
       }
+    });
+  });
+
+  it('디자이너 이름(S-110): 매물에 옮겨 적은 이름 그대로(메뉴를 나중에 고쳐도), 비어 있으면 null', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const named = await insertSlot(tx, shop, '10:00', '11:00', { designerName: '지수' });
+      const unnamed = await insertSlot(tx, shop, '12:00', '13:00');
+      // 매물을 올린 뒤 원장님이 메뉴의 디자이너 이름을 바꿔도 이미 올린 매물은 그대로다
+      await tx.update(menus).set({ designerName: '민지' }).where(eq(menus.id, shop.menuId));
+
+      expect((await detail(tx, named.id))?.menu.designerName).toBe('지수');
+      expect((await detail(tx, unnamed.id))?.menu.designerName).toBeNull();
     });
   });
 

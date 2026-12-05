@@ -18,6 +18,7 @@ const slot = (id: string, shopId: string, discountRate = 30): ListItem => ({
   shopName: `샵 ${shopId}`,
   category: '미용실',
   menuName: '커트',
+  designerName: null,
   startAt: '2026-11-19T02:00:00.000Z',
   listPrice: 20000,
   salePrice: 20000 * (1 - discountRate / 100),
