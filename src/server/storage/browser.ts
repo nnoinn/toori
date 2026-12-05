@@ -4,7 +4,7 @@ import { createBrowserClient } from '@supabase/ssr';
 
 import { fail, ok, type Result } from '@/lib/result';
 
-type Bucket = 'shop-images' | 'business-docs';
+type Bucket = 'shop-images' | 'business-docs' | 'inquiry-photos';
 
 function supabaseUrl(): string {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
