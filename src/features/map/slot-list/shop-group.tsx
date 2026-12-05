@@ -149,6 +149,9 @@ export function ShopGroupBlock({
 export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: string }) {
   const rowBase =
     'flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
+  // 줄이 좁으면 가격을 시술·시각 아래 줄로 내린다(시각 글자가 쪼개지지 않게). 폰은 하트 자리 때문에 늘 내리고,
+  // PC는 줄 넓이(@container)가 24rem(384px)보다 좁을 때만 내린다. PC 지도 옆 목록(400px 칸)은 줄이 300px라
+  // 한 줄에 두면 시각이 다섯 줄로 쪼개졌다(12/6 점검). 목록·매물 상세·샵 프로필은 500px가 넘어 한 줄 그대로다
   const rowStack =
     'min-w-0 flex-1 max-md:flex-col max-md:items-start max-md:gap-1 @max-sm:flex-col @max-sm:items-start @max-sm:gap-1';
 
