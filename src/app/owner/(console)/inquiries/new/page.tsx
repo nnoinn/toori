@@ -52,7 +52,7 @@ async function OwnerNewInquiryContent({ searchParams }: { searchParams: SearchPa
   return (
     <InquiryForm
       key={`${ownerId}:${reservationId ?? ''}`}
-      categories={INQUIRY_CATEGORIES.customer}
+      categories={INQUIRY_CATEGORIES.owner}
       reservation={found?.ok ? found.data : null}
       reservationNotice={
         found && !found.ok ? inquiryReservationMissingText(found.error.message) : null
