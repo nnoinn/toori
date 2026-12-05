@@ -67,19 +67,22 @@ describe('normalizeAlertCondition', () => {
   });
 });
 
+/** 칸 하나만 고른 조건 */
+const SINGLE_PICKS: [string, Partial<AlertConditionValues>][] = [
+  ['요일', { weekdays: [0] }],
+  ['시간대', { timeRanges: ['morning'] }],
+  ['가격', { maxSalePrice: 20000 }],
+  ['동네', { sigunguCode: '41273' }],
+  ['업종', { category: 'nail_lash' }],
+  ['할인율', { minDiscountRate: 10 }],
+];
+
 describe('isEmptyAlertCondition', () => {
   it('모든 칸이 상관없음이면 비었다', () => {
     expect(isEmptyAlertCondition(none)).toBe(true);
   });
 
-  it.each<[string, Partial<AlertConditionValues>]>([
-    ['요일', { weekdays: [0] }],
-    ['시간대', { timeRanges: ['morning'] }],
-    ['가격', { maxSalePrice: 20000 }],
-    ['동네', { sigunguCode: '41273' }],
-    ['업종', { category: 'nail_lash' }],
-    ['할인율', { minDiscountRate: 10 }],
-  ])('%s 하나만 골라도 비지 않았다', (_, picked) => {
+  it.each(SINGLE_PICKS)('%s 하나만 골라도 비지 않았다', (_, picked) => {
     expect(isEmptyAlertCondition({ ...none, ...picked })).toBe(false);
   });
 
