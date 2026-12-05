@@ -54,6 +54,7 @@ export function RatingPrompt() {
   const pathRef = useRef(pathname);
   const openRef = useRef(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     pathRef.current = pathname;
@@ -140,7 +141,15 @@ export function RatingPrompt() {
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? null : close())}>
-      <DialogContent showCloseButton={!pending}>
+      <DialogContent
+        ref={contentRef}
+        showCloseButton={!pending}
+        // 처음에는 창 자체에 키보드 위치를 둔다. 첫 별에 두면 위치 표시(초록 테두리) 때문에 별 1개를 골라 둔 것처럼 보인다(12/5)
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          contentRef.current?.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{RATING_PROMPT_TITLE}</DialogTitle>
           <DialogDescription>{ratingPromptSubtitle(prompt)}</DialogDescription>
