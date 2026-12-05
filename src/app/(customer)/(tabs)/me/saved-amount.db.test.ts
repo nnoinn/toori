@@ -44,6 +44,40 @@ describeDb('투리로 아낀 금액 (C-108)', () => {
     });
   });
 
+  it('할인 없이 정가로 낸 추가 요금 옵션(S-111)은 아낀 금액에 넣지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const me = await createTestCustomer(tx);
+      // 판매가 14,000원 + 옵션 5,000원 결제 → 아낀 금액은 할인 6,000원 그대로
+      const withOption = await createTestReservation(
+        tx,
+        shop,
+        me.customerId,
+        '09:00',
+        '10:00',
+        'completed',
+        { visitResult: 'visited' },
+      );
+      await tx.update(orders).set({ amount: 19000 }).where(eq(orders.id, withOption.order.id));
+      // 옵션 5,000원에 쿠폰 3,000원까지 → 16,000원 결제, 아낀 금액은 6,000 + 3,000원
+      const both = await createTestReservation(
+        tx,
+        shop,
+        me.customerId,
+        '11:00',
+        '12:00',
+        'completed',
+        { visitResult: 'visited' },
+      );
+      await tx
+        .update(orders)
+        .set({ couponAmount: 3000, amount: 16000 })
+        .where(eq(orders.id, both.order.id));
+
+      expect(await selectSavedAmount(tx, me.customerId)).toEqual({ total: 15000, visits: 2 });
+    });
+  });
+
   it('노쇼·취소·예정·무효 예약과 다른 손님의 예약은 더하지 않는다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
