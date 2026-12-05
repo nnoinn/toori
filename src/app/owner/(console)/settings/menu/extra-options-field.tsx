@@ -3,9 +3,15 @@
 // 메뉴 창의 추가 요금 옵션 칸(S-111 ①, #658). 줄마다 이름·금액·묶음 이름(선택)이고 [옵션 추가]·[삭제]로 줄을 더하고 뺀다.
 // 검사는 menu-options.ts(화면과 서버가 같이 씀)가 하고, 여기는 입력칸 그대로를 부모(MenuDialog)에 넘기기만 한다.
 
-import { Plus, X } from 'lucide-react';
+import { ChevronDown, Plus, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import {
   EXTRA_OPTION_GROUP_MAX,
@@ -15,7 +21,6 @@ import {
 
 import { formatPriceInput } from './menu';
 import { emptyOptionInput, type ExtraOptionInput, type ExtraOptionRowErrors } from './menu-options';
-import { NameChoices } from './name-choices';
 
 export function ExtraOptionsField({
   rows,
@@ -94,16 +99,49 @@ export function ExtraOptionsField({
                       원
                     </span>
                   </div>
-                  <Input
-                    aria-label={`옵션 ${index + 1} 묶음 이름(선택)`}
-                    aria-invalid={Boolean(errors?.group)}
-                    aria-describedby={messages.length > 0 ? errorId : undefined}
-                    placeholder="묶음(선택)"
-                    maxLength={EXTRA_OPTION_GROUP_MAX}
-                    value={row.group}
-                    onChange={(event) => updateRow(index, { group: event.target.value })}
-                    className="w-28 shrink-0"
-                  />
+                  {/* 묶음 이름: 직접 적거나, 오른쪽 화살표로 이 메뉴에 이미 적은 묶음을 펼쳐 고른다(12/4 nnoinn, #695).
+                      줄마다 버튼 줄을 붙이면 묶음이 여러 개일 때 보기 불편해서 펼치는 목록으로 바꿨다 */}
+                  <div className="relative w-32 shrink-0">
+                    <Input
+                      aria-label={`옵션 ${index + 1} 묶음 이름(선택)`}
+                      aria-invalid={Boolean(errors?.group)}
+                      aria-describedby={messages.length > 0 ? errorId : undefined}
+                      placeholder="묶음(선택)"
+                      maxLength={EXTRA_OPTION_GROUP_MAX}
+                      value={row.group}
+                      onChange={(event) => updateRow(index, { group: event.target.value })}
+                      className="pr-8"
+                    />
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`옵션 ${index + 1} 이 메뉴의 묶음에서 고르기`}
+                          title={
+                            otherGroups.length === 0
+                              ? '이 메뉴에 고를 묶음이 아직 없어요'
+                              : undefined
+                          }
+                          disabled={otherGroups.length === 0}
+                          className="absolute top-1/2 right-0.5 -translate-y-1/2"
+                        >
+                          <ChevronDown aria-hidden />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {otherGroups.map((group) => (
+                          <DropdownMenuItem
+                            key={group}
+                            onSelect={() => updateRow(index, { group })}
+                          >
+                            {group}
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
                   <Button
                     type="button"
                     variant="ghost"
@@ -114,12 +152,6 @@ export function ExtraOptionsField({
                     <X aria-hidden />
                   </Button>
                 </div>
-                <NameChoices
-                  label="이 메뉴의 묶음"
-                  names={otherGroups}
-                  value={row.group}
-                  onPick={(group) => updateRow(index, { group })}
-                />
                 {messages.length > 0 ? (
                   <p id={errorId} role="alert" className="text-sm text-destructive">
                     {messages.join(' · ')}
