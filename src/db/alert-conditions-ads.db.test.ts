@@ -1,7 +1,7 @@
 // 조건 알림·밤에도 받기(C-604)와 광고(A-110) 표(마이그레이션 0032, #720)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // - 조건 알림: 비운 조건은 상관없음(빈 목록·빈 값)이고, 요일·시간대·최대 판매가·업종·최소 할인율은 정해진 값만
 // - 동의 종류에 night_alert(밤 9시~아침 8시 광고성 알림 수신)가 있다
-// - 광고: 대상에 맞는 자리만, 빈 제목 막기, 끝 > 시작. 날짜별 숫자는 광고 × 날짜마다 한 줄이고 0 이상
+// - 광고: 대상에 맞는 자리만, 빈 제목 막기, 설명은 선택이고 빈칸만이면 막기, 끝 > 시작. 날짜별 숫자는 광고 × 날짜마다 한 줄이고 0 이상
 // 한 사람 조건 개수, 광고 주소가 https인지, 그림 경로는 저장 함수가 본다(DB가 보지 않는다)
 
 import { randomUUID } from 'node:crypto';
@@ -187,6 +187,7 @@ describeDb('조건 알림·광고 표 (실제 DB)', () => {
       expect(ad).toMatchObject({
         audience: 'customer',
         placement: 'home_banner',
+        description: null,
         sortOrder: 0,
         enabled: true,
         createdBy: userId,
@@ -244,6 +245,29 @@ describeDb('조건 알림·광고 표 (실제 DB)', () => {
         code: '23503',
         constraint_name: 'ads_created_by_profiles_id_fk',
       });
+    });
+  });
+
+  it('광고 설명(목록 사이 카드, #751)은 비우면 null이고, 빈칸만이면 막는다', async () => {
+    await withRollback(async (tx) => {
+      const { userId } = await createTestCustomer(tx);
+      const insert = (description: string) => (t: TestTx) =>
+        t.insert(ads).values(adValues(userId, { placement: 'list_card', description }));
+      for (const description of ['', '   ']) {
+        expect(await failure(tx, insert(description)), JSON.stringify(description)).toMatchObject(
+          checkFailure('ads_description_check'),
+        );
+      }
+      const [ad] = await tx
+        .insert(ads)
+        .values(
+          adValues(userId, {
+            placement: 'list_card',
+            description: '새 할인 소식과 이벤트를 먼저 받아 보세요',
+          }),
+        )
+        .returning();
+      expect(ad.description).toBe('새 할인 소식과 이벤트를 먼저 받아 보세요');
     });
   });
 

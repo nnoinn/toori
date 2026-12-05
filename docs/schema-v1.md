@@ -910,6 +910,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | placement | text | 자리. 고객 `home_banner`(홈 배너)·`list_card`(목록 사이 카드), 원장님 `dashboard_banner`(대시보드 배너)·`owner_benefit`(사장님 혜택). '추천 샵'은 S-602가 생기면 더한다 |
 | image_path | text | 그림(3:1) 경로. 공개 버킷 `ad-images` 안 |
 | title | text | 제목. 그림 대체 글로도 쓴다 |
+| description | text, null | 설명 한 줄(선택). 목록 사이 카드가 제목 아래에 쓴다(#751, 12/5 정찬형 요청). 배너 자리는 그림만이라 쓰지 않는다. 길이(🟡 40자)는 저장 함수가 본다 |
 | link_url | text | 누르면 열 주소. https만(저장 함수가 본다) |
 | starts_at, ends_at | timestamptz | 보이는 기간 |
 | sort_order | integer | 같은 자리 안의 순서(작은 것부터, 기본 0) |
@@ -917,7 +918,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | created_by | uuid → profiles | 등록한 운영자 |
 | created_at, updated_at | timestamptz | |
 
-- check: 대상은 두 값 중 하나(`ads_audience_check`), 자리는 대상에 맞는 값만(`ads_placement_check`, 고객 자리는 `audience = customer`일 때만), 빈 제목 막기(`ads_title_check`, btrim), 끝 > 시작(`ads_period_check`).
+- check: 대상은 두 값 중 하나(`ads_audience_check`), 자리는 대상에 맞는 값만(`ads_placement_check`, 고객 자리는 `audience = customer`일 때만), 빈 제목 막기(`ads_title_check`, btrim), 설명은 비우면 null이고 빈칸만이면 막기(`ads_description_check`), 끝 > 시작(`ads_period_check`).
 - 인덱스 `ads_live_idx`(audience, placement, enabled, starts_at): 지금 보일 광고.
 - 운영자 등록·고치기·켜고 끄기는 `admin_actions`에 남긴다.
 - 버킷 `ad-images`(공개, 누구나 보는 그림, 12/4 (가))는 0032를 적용할 때 nnoinn이 Supabase 콘솔에서 만든다.
@@ -1025,4 +1026,4 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 2026-12-03 | 시간대 부분 마감(S-210, #616·#707, 12/2 nnoinn 승인): `slot_window_blocks`(시간대 하나 × 디자이너 하나(비우면 전체) × 이어진 시간 하나, 고치거나 지우지 않음, 같은 시간을 두 번 막아도 받음). 시간대 안인지·30분 단위·판매 전인지는 저장 함수가 본다. 마이그레이션 0029 |
 | 2026-12-03 | 문의하기(C-109·S-413·A-116, #702, 12/2 nnoinn 승인): `inquiries`(보낸 계정은 고객·원장님 중 하나, 계정 종류별 유형, 답변은 한 번, 사진은 비공개 버킷 `inquiry-photos` 경로). 보관 3년은 답변 시각(없으면 받은 시각)부터, 보내지 않은 사진은 하루 뒤 매일 작업이 지운다. 마이그레이션 0030 |
 | 2026-12-04 | 별점 고치기·끝날 즈음 모달(C-508, #691, #720 12/4 nnoinn 승인): `reservation_ratings.updated_at`(마지막으로 고친 때, 이미 있는 별점은 남긴 때로 맞춤), `reservations.rating_prompt_shown_at`(모달을 예약마다 한 번만, 서버에 남김). 마이그레이션 0031 |
-| 2026-12-05 | 조건 알림·밤에도 받기(C-604)와 광고(A-110)(#720 12/4 nnoinn 승인, 고를 것 넷 모두 (가)): `alert_conditions`(요일·시간대·최대 판매가·동네·업종·최소 할인율, 비운 조건은 상관없음), `terms_agreements.terms_type`에 `night_alert`, `ads`(대상·자리·그림·제목·주소·기간·순서·켜기), `ad_daily_stats`(광고 × 한국 날짜마다 보인 수·누른 수). 같은 매물 한 번·하루 횟수는 `notifications`로, 밤에 게시된 매물은 아침 8시 작업이 다시 맞춰 센다(새 표 없음). 공개 버킷 `ad-images`는 적용할 때 만든다. 마이그레이션 0032 |
+| 2026-12-05 | 조건 알림·밤에도 받기(C-604)와 광고(A-110)(#720 12/4 nnoinn 승인, 고를 것 넷 모두 (가)): `alert_conditions`(요일·시간대·최대 판매가·동네·업종·최소 할인율, 비운 조건은 상관없음), `terms_agreements.terms_type`에 `night_alert`, `ads`(대상·자리·그림·제목·설명(목록 사이 카드, 선택, #751)·주소·기간·순서·켜기), `ad_daily_stats`(광고 × 한국 날짜마다 보인 수·누른 수). 같은 매물 한 번·하루 횟수는 `notifications`로, 밤에 게시된 매물은 아침 8시 작업이 다시 맞춰 센다(새 표 없음). 공개 버킷 `ad-images`는 적용할 때 만든다. 마이그레이션 0032 |

@@ -1,7 +1,7 @@
 -- C-604 조건 알림·밤에도 받기와 A-110 광고(#720 12/4 nnoinn 승인, 고를 것 넷 모두 (가)).
 -- alert_conditions: 손님이 정한 조건(요일·시간대·최대 판매가·동네·업종·최소 할인율). 비운 조건은 상관없음. 한 사람 개수는 저장 함수가 본다.
 -- terms_agreements.terms_type에 night_alert(밤 9시~아침 8시 광고성 알림 수신)를 더한다.
--- ads: 운영자가 넣는 광고(대상·자리·그림·제목·주소·기간·순서·켜기). 그림은 공개 버킷 ad-images(적용할 때 콘솔에서 만든다).
+-- ads: 운영자가 넣는 광고(대상·자리·그림·제목·설명(목록 사이 카드, 선택, #751)·주소·기간·순서·켜기). 그림은 공개 버킷 ad-images(적용할 때 콘솔에서 만든다).
 -- ad_daily_stats: 광고 × 한국 날짜마다 보인 수·누른 수.
 -- 같은 매물 한 번·하루 최대 횟수는 notifications로, 밤에 게시된 매물은 아침 8시 작업이 다시 맞춰서 센다(새 표 없음).
 CREATE TABLE "ad_daily_stats" (
@@ -20,6 +20,7 @@ CREATE TABLE "ads" (
 	"placement" text NOT NULL,
 	"image_path" text NOT NULL,
 	"title" text NOT NULL,
+	"description" text,
 	"link_url" text NOT NULL,
 	"starts_at" timestamp with time zone NOT NULL,
 	"ends_at" timestamp with time zone NOT NULL,
@@ -31,6 +32,7 @@ CREATE TABLE "ads" (
 	CONSTRAINT "ads_audience_check" CHECK ("ads"."audience" in ('customer', 'owner')),
 	CONSTRAINT "ads_placement_check" CHECK (("ads"."audience" = 'customer' and "ads"."placement" in ('home_banner', 'list_card')) or ("ads"."audience" = 'owner' and "ads"."placement" in ('dashboard_banner', 'owner_benefit'))),
 	CONSTRAINT "ads_title_check" CHECK (btrim("ads"."title") <> ''),
+	CONSTRAINT "ads_description_check" CHECK ("ads"."description" is null or btrim("ads"."description") <> ''),
 	CONSTRAINT "ads_period_check" CHECK ("ads"."ends_at" > "ads"."starts_at")
 );
 --> statement-breakpoint

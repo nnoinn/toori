@@ -1,5 +1,5 @@
 {
-  "id": "4328c3ec-f4e1-4e4d-b038-9aadac57b8a6",
+  "id": "05406375-7c4c-4c8d-8999-bd20e4509771",
   "prevId": "5aeb8064-b17c-42ed-8840-0cbe92d9cdeb",
   "version": "7",
   "dialect": "postgresql",
@@ -879,6 +879,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "link_url": {
           "name": "link_url",
           "type": "text",
@@ -997,6 +1003,10 @@
         "ads_title_check": {
           "name": "ads_title_check",
           "value": "btrim(\"ads\".\"title\") <> ''"
+        },
+        "ads_description_check": {
+          "name": "ads_description_check",
+          "value": "\"ads\".\"description\" is null or btrim(\"ads\".\"description\") <> ''"
         },
         "ads_period_check": {
           "name": "ads_period_check",

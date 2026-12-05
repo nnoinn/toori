@@ -45,6 +45,8 @@ export const ads = pgTable(
     imagePath: text().notNull(),
     // 제목. 그림 대체 글로도 쓴다
     title: text().notNull(),
+    // 설명 한 줄(선택). 목록 사이 카드가 제목 아래에 쓴다(#751). 배너 자리는 그림만이라 쓰지 않는다. 길이는 저장 함수가 본다
+    description: text(),
     // 누르면 열 주소(https만, 저장 함수가 본다)
     linkUrl: text().notNull(),
     startsAt: timestamptz().notNull(),
@@ -73,6 +75,8 @@ export const ads = pgTable(
       ),
     ),
     check('ads_title_check', sql`btrim(${t.title}) <> ''`),
+    // 설명은 비우면 null이고 빈칸만인 글은 받지 않는다
+    check('ads_description_check', sql`${t.description} is null or btrim(${t.description}) <> ''`),
     check('ads_period_check', sql`${t.endsAt} > ${t.startsAt}`),
     // 지금 보일 광고(대상·자리마다 켠 것, 시작한 것)
     index('ads_live_idx').on(t.audience, t.placement, t.enabled, t.startsAt),
