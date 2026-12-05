@@ -112,6 +112,9 @@ const config = {
     'src/app/(customer)/(tabs)/home/favorites/slot-interest-rules.ts',
     // 12/2: 내 예약 상세의 별점 칸(C-508). 칸을 둘 상태·별 수·마감 안내·잠글 실패
     'src/app/(customer)/(tabs)/reservations/*/rating-texts.ts',
+    // 12/5: 문의하기(C-109). 쓰기 창의 입력 검사·사진 장수·실패 뒤 할 일·문구(공통 부품이라 원장님 S-413도 같이 쓴다)와 고객 화면 주소
+    'src/components/ui/inquiry-rules.ts',
+    'src/app/(customer)/(tabs)/me/inquiries/inquiry-paths.ts',
     // 11/30: 그 밖의 고객 규칙(정찬형). 예약 확인·결제(동의 문구는 문서와 줄마다 비교), 가입·되살리기·탈퇴, 결제 중 칩,
     // 쿠폰함·관심 동네·알림함, 예약 상세(취소·합의 후 취소·이의제기·환불 내역·노쇼·무효), 시간대 상세, 지도·동네·목록 결과.
     // 지도 아래 시트는 붙을 곳 규칙(sheet-snap.ts)만 넣는다(손가락 따라오기 sheet-drag.ts는 화면 코드라 단위 테스트가 닿지 않는다)
