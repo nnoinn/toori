@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { signInAs, withDb } from './support/seed';
 
@@ -12,6 +12,7 @@ const EMAIL = `${CUSTOMER}@seed.test`;
 // 남의 예약으로 쓸 고객(예정·이용 완료·취소 예약이 하나씩 있다, scripts/seed-data.mjs)
 const OTHER_EMAIL = 'customer-c@seed.test';
 const INQUIRY_PATH = /\/me\/inquiries\/[0-9a-f-]{36}$/;
+const NEW_PATH = /\/me\/inquiries\/new$/;
 
 async function clearInquiries() {
   await withDb(async (sql) => {
@@ -93,6 +94,23 @@ async function pickCategory(page: Page, label: string) {
   await expect(categories.getByRole('radio', { name: label })).toBeChecked();
 }
 
+/**
+ * 링크를 눌러 그 주소로 간다. 화면이 막 열려 링크가 아직 동작하기 전에 누르면 클릭이 사라질 때가 있어서
+ * (GitHub 검사에서 가끔, guide.spec.ts와 같다) 주소가 바뀔 때까지 다시 누른다
+ */
+async function clickUntilUrl(page: Page, link: Locator, url: RegExp) {
+  await expect(async () => {
+    if (!url.test(page.url())) await link.click({ timeout: 2_000 });
+    await expect(page).toHaveURL(url, { timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+}
+
+/** 내 정보 고객센터의 링크를 눌러 그 화면으로 간다 */
+async function openFromSupport(page: Page, name: string, url: RegExp) {
+  const support = page.getByRole('region', { name: '고객센터' });
+  await clickUntilUrl(page, support.getByRole('link', { name, exact: true }), url);
+}
+
 test('내 정보 고객센터에서 보낸 문의는 내 문의 상세에서 답변을 기다리고, 내 문의 목록에 접수됨으로 남는다', async ({
   page,
   context,
@@ -100,9 +118,7 @@ test('내 정보 고객센터에서 보낸 문의는 내 문의 상세에서 답
 }) => {
   await signInAs(context, CUSTOMER, baseURL!);
   await page.goto('/me');
-  const support = page.getByRole('region', { name: '고객센터' });
-  await support.getByRole('link', { name: '문의하기', exact: true }).click();
-  await expect(page).toHaveURL(/\/me\/inquiries\/new$/);
+  await openFromSupport(page, '문의하기', NEW_PATH);
   await expect(page.getByRole('heading', { name: '문의하기', level: 1 })).toBeVisible();
 
   const send = page.getByRole('button', { name: '보내기', exact: true });
@@ -130,14 +146,16 @@ test('내 정보 고객센터에서 보낸 문의는 내 문의 상세에서 답
   // 답변 알림이 여는 주소(내 문의 상세)로 바뀌어 간다. 답변 전이라 기다린다는 안내가 보인다
   await expect(page).toHaveURL(INQUIRY_PATH);
   const inquiryId = page.url().split('/').pop()!;
-  await expect(page.getByRole('heading', { name: '이용 방법', level: 2 })).toBeVisible();
-  await expect(page.getByText('접수됨', { exact: true })).toBeVisible();
+  // 떠난 쓰기 창도 숨겨진 채 남아 있어서(Next) 그 내용 칸에 같은 글이 잠깐 남을 수 있다. 상세(article) 안에서 찾는다
+  const detail = page.getByRole('article');
+  await expect(detail.getByRole('heading', { name: '이용 방법', level: 2 })).toBeVisible();
+  await expect(detail.getByText('접수됨', { exact: true })).toBeVisible();
   // 내용은 줄바꿈 그대로 보인다
-  const shown = page.getByText('두 군데를 같이 볼 수 있나요?');
+  const shown = detail.getByText('두 군데를 같이 볼 수 있나요?');
   await expect(shown).toBeVisible();
   expect(await shown.innerText()).toBe(text);
   await expect(
-    page.getByText('답변을 기다리고 있어요. 답변이 오면 알림으로 알려 드려요.'),
+    detail.getByText('답변을 기다리고 있어요. 답변이 오면 알림으로 알려 드려요.'),
   ).toBeVisible();
   // 고객 문의로, 적은 그대로(앞뒤 빈칸만 빼고) 남는다
   expect(await inquiriesOfCustomer()).toEqual([
@@ -154,8 +172,7 @@ test('내 정보 고객센터에서 보낸 문의는 내 문의 상세에서 답
   // 쓰기 창은 바꿔 갔으므로 뒤로 가면 내 정보다. 다시 [문의하기]를 열면 빈 창이다
   await page.goBack();
   await expect(page).toHaveURL(/\/me$/);
-  await support.getByRole('link', { name: '문의하기', exact: true }).click();
-  await expect(page).toHaveURL(/\/me\/inquiries\/new$/);
+  await openFromSupport(page, '문의하기', NEW_PATH);
   await expect(body).toHaveValue('');
   await expect(
     page.getByRole('group', { name: '어떤 문의인가요?' }).getByRole('radio', { checked: true }),
@@ -163,8 +180,7 @@ test('내 정보 고객센터에서 보낸 문의는 내 문의 상세에서 답
 
   // 내 정보 [내 문의] → 보낸 문의 한 줄 → 누르면 그 상세
   await page.goto('/me');
-  await support.getByRole('link', { name: '내 문의', exact: true }).click();
-  await expect(page).toHaveURL(/\/me\/inquiries$/);
+  await openFromSupport(page, '내 문의', /\/me\/inquiries$/);
   const rows = page.getByRole('list', { name: '보낸 문의' }).getByRole('listitem');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('접수됨');
@@ -200,8 +216,11 @@ test('내 예약 상세의 [이 예약 문의하기]로 열면 그 예약이 붙
   const mine = await completedReservationOf(EMAIL);
   const line = `${mine.shopName} · ${kstLabel(mine.startAt)} · ${mine.menuName}`;
   await page.goto(`/reservations/${mine.id}`);
-  await page.getByRole('link', { name: '이 예약 문의하기' }).click();
-  await expect(page).toHaveURL(new RegExp(`/me/inquiries/new\\?reservation=${mine.id}$`));
+  await clickUntilUrl(
+    page,
+    page.getByRole('link', { name: '이 예약 문의하기' }),
+    new RegExp(`/me/inquiries/new\\?reservation=${mine.id}$`),
+  );
   await expect(page.getByRole('region', { name: '관련 예약' })).toContainText(line);
 
   await pickCategory(page, '예약·결제·환불');
