@@ -3,6 +3,7 @@ import { ChevronRight, Clock } from 'lucide-react';
 
 import { Card } from '@/components/ui/card';
 import { Countdown } from '@/components/ui/countdown';
+import { MenuName } from '@/components/ui/menu-name';
 import { Price } from '@/components/ui/price';
 import { SlotBadges } from '@/components/ui/slot-badge';
 import { ShopSlotRow } from '@/features/map/slot-list/shop-group';
@@ -110,7 +111,10 @@ export function SlotDetailView({
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 flex-col gap-1">
             <p className="text-sm text-muted-foreground">{shop.name}</p>
-            <h2 className="text-xl font-bold">{menu.name}</h2>
+            {/* 디자이너 이름(S-110)은 카드처럼 메뉴 이름 옆에 적은 그대로 한 곳에만 둔다(12/4 정찬형). 적었을 때만 보인다 */}
+            <h2 className="text-xl font-bold">
+              <MenuName name={menu.name} designerName={menu.designerName} wrap />
+            </h2>
           </div>
           <div className="flex shrink-0 items-start gap-1.5">
             <ShareButton
