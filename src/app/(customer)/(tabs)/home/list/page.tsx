@@ -16,6 +16,7 @@ import { getRequestNow } from '@/lib/request-time';
 import { getOptionalConsents } from '@/server/auth/customer-account';
 import { getInterestAreas } from '@/server/notifications/interest-areas';
 
+import { readLiveAds } from '../live-ads';
 import { SearchBox } from '../search-box';
 import { AreaAlert, type AreaAlertState } from './area-alert';
 import { RegionListView } from './region-list-view';
@@ -30,6 +31,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 // 동네 링크 /home/list?region=41273 으로 들어오면 그 동네를 보여준다(region-link.ts).
 // 매물이 없으면 그 동네를 관심 동네로 등록하는 새 매물 알림 권유를 같이 보여준다(C-208)
 // 검색(C-210): 홈 검색 칸에서 ?q= 로 들어온다. 맨 윗줄에도 같은 검색 칸을 두어 필터·정렬을 지킨 채 검색어를 바꾼다
+// 광고 카드(A-110 A안, 11/30 #671): 매물 6개마다 하나(거리순 샵 묶음은 6개 이상이 된 묶음 뒤). 지도 옆 목록에는 넣지 않는다(12/6 정찬형)
 export default function ListPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <main className="flex flex-1 flex-col gap-3 py-3 md:mx-auto md:w-full md:max-w-5xl md:px-6 md:py-6">
@@ -55,10 +57,11 @@ async function ListContent({ searchParams }: { searchParams: SearchParams }) {
   if (!location) return <LocationIntro />;
 
   // 관심 동네·동의는 고객으로 로그인했을 때만 읽힌다(아니면 실패 → 알림 권유는 로그인부터)
-  const [area, interest, consents] = await Promise.all([
+  const [area, interest, consents, ads] = await Promise.all([
     resolveListArea(location),
     getInterestAreas(),
     getOptionalConsents(),
+    readLiveAds('list_card'),
   ]);
   const isRegion = location.kind === 'region';
   const filters = parseFilters(params);
@@ -104,6 +107,7 @@ async function ListContent({ searchParams }: { searchParams: SearchParams }) {
             keyword={keyword?.text ?? null}
             sort={parseSort(params.sort)}
             serverNow={now.toISOString()}
+            ads={ads}
             emptyAction={
               <div className="md:hidden">
                 <AreaAlert areaCode={area.sigunguCode} areaLabel={area.label} state={alertState} />

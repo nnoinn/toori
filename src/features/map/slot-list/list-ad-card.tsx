@@ -1,5 +1,8 @@
+'use client';
+
 import { ChevronRight } from 'lucide-react';
 
+import { useAdImpression } from '@/components/ui/ad-banner';
 import { PhotoFrame } from '@/components/ui/photo-frame';
 
 /** 목록 사이 카드에 보여 줄 광고(A-110). 강규민의 지금 보일 광고(LiveAd, 연결 27 #751)와 같은 모양이다 */
@@ -18,11 +21,14 @@ export type ListAd = {
 /**
  * 매물 목록 사이 광고 카드(A-110 A안, 11/30 nnoinn #671). 매물 줄과 같은 모양으로 왼쪽에 제목과 '광고' 표시(매물 줄의 업종 자리),
  * 설명 한 줄, [자세히 보기], 오른쪽에 3:1 그림을 둔다. 광고 주소는 투리 밖일 수 있어서 새 창으로 연다.
- * 다음 화면을 미리 불러오는 Link를 쓰지 않는다(미리 불러오기가 누른 수를 세는 주소를 부르면 안 된다)
+ * 다음 화면을 미리 불러오는 Link를 쓰지 않는다(미리 불러오기가 누른 수를 세는 주소를 부르면 안 된다).
+ * 보인 수는 강규민 공통 UI의 useAdImpression으로 센다. 같은 광고가 한 화면에 여러 번 나와도 한 번만 센다(#751 부탁 2)
  */
 export function ListAdCard({ ad }: { ad: ListAd }) {
+  const impressionRef = useAdImpression(ad.id);
   return (
     <a
+      ref={impressionRef}
       href={ad.clickHref}
       target="_blank"
       rel="noopener noreferrer sponsored"

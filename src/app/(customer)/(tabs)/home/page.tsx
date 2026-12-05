@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 
 import { AccountNotificationBell } from '@/components/ui/account-notification-bell';
+import { AdBanner } from '@/components/ui/ad-banner';
 import { Logo } from '@/components/ui/logo';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, LoadingList } from '@/components/ui/state';
@@ -23,6 +24,7 @@ import { getInterestAreas } from '@/server/notifications/interest-areas';
 
 import { countFavoriteShops } from './favorites/store';
 import { AreaAlert, type AreaAlertState } from './list/area-alert';
+import { readLiveAds } from './live-ads';
 import {
   LobbyAreaBar,
   LobbyCard,
@@ -43,6 +45,7 @@ export const metadata: Metadata = { title: '홈' };
 // 고객 홈 = 로비 (#215 2장, 11/15 회의 6번·1번, 11/20 정찬형 A안). 주소: /home. 당근 웹처럼:
 // 동네 줄(PC는 가운데 검색 칸, 폰은 줄 아래 검색 칸, C-210) → 바로가기 6칸(C-213) → 왼쪽 매물 칸(곧 시작하는 매물 5개·많이 할인하는 매물 3개), 오른쪽(PC) 지도·관심 동네·관심 샵 상자.
 // 폰은 위쪽 줄에 로고와 알림 종(종은 이 화면에만, #371), 관심 동네 상자는 바로가기 아래(회의 1번), 매물 칸은 3줄씩.
+// 광고 배너(A-110 B안, 11/30 #671): PC는 오른쪽 칸 맨 위, 폰은 바로가기 아래에 그림만. 보일 광고가 없으면 칸이 없다.
 // 범위는 매물 목록과 같다(고른 동네, 내 위치면 그 시·군·구). 동네를 아직 안 골랐으면 위치 안내·동네 고르기를 보여준다.
 // 로그인하지 않아도 볼 수 있다(#215 댓글). 관심 샵 매물만 들어갈 때 로그인 화면을 거친다
 export default function CustomerHomePage() {
@@ -109,7 +112,7 @@ async function LobbyContent() {
   const firstPage = (sort: SlotSort) =>
     selectSlotPage(db, { ...visible, origin: area.origin, sort, cursor: null, shopId: null });
   // 관심 동네·동의·찜은 고객으로 로그인했을 때만 읽힌다(아니면 실패 → 알림 권유는 로그인부터)
-  const [total, imminent, discount, interest, consents, favorites] = await Promise.all([
+  const [total, imminent, discount, interest, consents, favorites, ads] = await Promise.all([
     countListItems(db, visible),
     firstPage('imminent'),
     firstPage('discount'),
@@ -121,6 +124,7 @@ async function LobbyContent() {
           selectFavoriteSlots(db, { customerId, now, origin: area.origin }),
         ])
       : null,
+    readLiveAds('home_banner'),
   ]);
   const alertState: AreaAlertState | null =
     interest.ok && consents.ok
@@ -141,6 +145,8 @@ async function LobbyContent() {
       state={alertState}
     />
   );
+  // 홈 배너는 운영자가 정한 순서의 첫 광고 하나다(#751). 폰·PC 자리에 하나씩 그리고 화면 크기에 맞는 쪽만 보인다
+  const banner = ads[0] ? <AdBanner ad={ads[0]} /> : null;
 
   return (
     <>
@@ -154,6 +160,8 @@ async function LobbyContent() {
       {/* 폰은 동네 줄이 좁아서 검색 칸을 그 아래 한 줄에 둔다(폰 단계에서 다듬는다) */}
       <SearchBox className="md:hidden" />
       <LobbyTiles />
+      {/* 폰의 광고 배너는 바로가기 바로 아래(A-110 B안). PC는 오른쪽 칸 맨 위 */}
+      {banner ? <div className="md:hidden">{banner}</div> : null}
       <div className="flex flex-col gap-4 md:grid md:grid-cols-[minmax(0,1fr)_300px] md:items-start md:gap-6">
         <div className="flex flex-col gap-4">
           {/* 폰의 관심 동네 상자는 바로가기 바로 아래(11/15 회의 1번). PC는 오른쪽 칸 */}
@@ -192,6 +200,7 @@ async function LobbyContent() {
           aria-label="지도·관심 동네·관심 샵"
           className="hidden md:sticky md:top-20 md:flex md:flex-col md:gap-3"
         >
+          {banner}
           <LobbyMapBox />
           {areaAlert}
           <LobbyFavoritesBox
