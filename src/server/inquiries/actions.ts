@@ -58,11 +58,14 @@ export async function createInquiryPhotoUploadUrl(input: FileInput): Promise<Res
 }
 
 /**
- * 문의를 보낸다. category는 그 계정 종류의 유형, body는 1~2,000자, photoPaths는 올린 사진 경로 0~3개, reservationId는 관련 예약(선택).
- * 실패: INVALID_INPUT(유형·내용·사진 수), INVALID_PATH(내 폴더가 아니거나 파일이 없거나 겹치거나 이미 다른 문의에 붙음),
+ * 문의를 보낸다. account는 쓰기 창을 연 계정('customer' 고객 화면, 'owner' 원장님 화면), category는 그 계정 종류의 유형,
+ * body는 1~2,000자, photoPaths는 올린 사진 경로 0~3개, reservationId는 관련 예약(선택).
+ * 실패: ACCOUNT_CHANGED(account와 지금 로그인한 계정이 다름. 쓰는 동안 다른 탭에서 계정을 바꾸면, #719),
+ * INVALID_INPUT(유형·내용·사진 수), INVALID_PATH(내 폴더가 아니거나 파일이 없거나 겹치거나 이미 다른 문의에 붙음),
  * RESERVATION_NOT_FOUND(없는 예약, 남의 예약·남의 샵 예약), SAVE_FAILED. 로그인 실패는 그대로
  */
 export async function submitInquiry(input: {
+  account: InquirySender['kind'];
   category: string;
   body: string;
   photoPaths?: string[];
@@ -71,6 +74,8 @@ export async function submitInquiry(input: {
   const auth = await requireInquirySender();
   if (!auth.ok) return auth;
   const sender = auth.data;
+  // 보내는 사람은 세션으로 정하되, 화면이 연 계정과 다르면 보내지 않는다(다른 계정의 문의로 저장되지 않게)
+  if (input?.account !== sender.kind) return inquiryFail('ACCOUNT_CHANGED');
   const checked = checkInquiryInput(sender.kind, {
     category: input?.category,
     body: input?.body,
