@@ -86,6 +86,7 @@ const config = {
     'src/features/map/slot-list/badges.ts',
     'src/features/map/slot-list/merge.ts',
     'src/features/map/slot-list/window-range.ts',
+    'src/features/map/slot-list/window-designers.ts',
     'src/features/map/filters.ts',
     'src/features/map/region-groups.ts',
     'src/app/(customer)/(tabs)/slots/*/detail-format.ts',
@@ -104,6 +105,8 @@ const config = {
     'src/app/(customer)/(tabs)/slots/*/share-rules.ts',
     // 신고(C-311)의 사유·메모 규칙과 실패 뒤 할 일
     'src/app/(customer)/(tabs)/slots/*/report-rules.ts',
+    // 12/2: 추가 요금 옵션 보이기(S-111 ①, 정찬형)
+    'src/app/(customer)/(tabs)/slots/*/extra-options.ts',
     'src/app/(customer)/onboarding-rules.ts',
     'src/app/(customer)/(tabs)/shops/*/shop-format.ts',
     'src/app/(customer)/(tabs)/me/profile-rules.ts',

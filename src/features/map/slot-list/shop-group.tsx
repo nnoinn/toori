@@ -19,6 +19,7 @@ import { formatDistance } from './distance';
 import { groupPreview, groupSummaryText, type ShopGroup } from './shop-groups';
 import type { ListItem } from './types';
 import { windowMenuText } from './window-card';
+import { windowDesignerText } from './window-designers';
 import { windowRangeText } from './window-range';
 
 /**
@@ -160,9 +161,11 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="flex min-w-0 items-center gap-1.5">
               <Badge className="shrink-0 bg-primary/10 text-primary">시간대</Badge>
-              <span className="truncate text-sm">
-                {windowMenuText(item.firstMenuName, item.menuCount)}
-              </span>
+              <MenuName
+                name={windowMenuText(item.firstMenuName, item.menuCount)}
+                designerName={windowDesignerText(item.designerNames)}
+                className="text-sm"
+              />
             </span>
             <span className="text-xs text-muted-foreground">
               {windowRangeText(item.startAt, item.endAt)}

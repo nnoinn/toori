@@ -15,6 +15,7 @@ import { getSlotStatus, type SlotStatus } from '@/features/slot-status/slot-stat
 import { newCustomerOnlyVisible } from '@/server/customers';
 import { categoryLabel, serviceTypeLabel } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
+import { sameTimeHeldSql } from '@/server/slots/same-time';
 
 import { slotPhotoRows } from './detail-format';
 import type { SlotAvailability, SlotDetail } from './types';
@@ -51,12 +52,15 @@ export async function selectSlotDetail(
       newCustomerOnly: slots.newCustomerOnly,
       holdCustomerId: slots.holdCustomerId,
       holdExpiresAt: slots.holdExpiresAt,
+      // 같은 묶음의 다른 매물을 다른 손님이 결제 중인지(S-110, 보는 손님 본인 홀딩은 뺀다)
+      sameTimeHeld: sql<boolean>`${sameTimeHeldSql(query.now, query.customerId)}`,
       menuId: slots.menuId,
       menuName: slots.menuName,
       serviceType: slots.serviceType,
       menuDescription: slots.menuDescription,
       durationMinutes: slots.durationMinutes,
       designerName: slots.designerName,
+      extraOptions: slots.extraOptions,
       shopId: shops.id,
       shopName: shops.name,
       category: shops.category,
@@ -105,6 +109,7 @@ export async function selectSlotDetail(
       description: row.menuDescription,
       durationMinutes: row.durationMinutes,
       designerName: row.designerName,
+      extraOptions: row.extraOptions,
     },
     shopCategory: categoryLabel(row.category),
     sigunguCode: row.sigunguCode,

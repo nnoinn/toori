@@ -146,6 +146,65 @@ describeDb('매물 상세 조회', () => {
     });
   });
 
+  it('추가 요금 옵션(S-111 ①): 매물에 복사한 옵션을 적은 순서 그대로(메뉴를 나중에 고쳐도), 없으면 빈 목록', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const options = [
+        {
+          id: '7a1f1d0e-0000-4000-8000-000000000001',
+          name: '어깨 아래 기장',
+          amount: 5000,
+          group: '기장',
+        },
+        {
+          id: '7a1f1d0e-0000-4000-8000-000000000002',
+          name: '가슴 아래 기장',
+          amount: 10000,
+          group: '기장',
+        },
+        { id: '7a1f1d0e-0000-4000-8000-000000000003', name: '손상모 케어', amount: 10000 },
+      ];
+      const withOptions = await insertSlot(tx, shop, '10:00', '11:00', { extraOptions: options });
+      const without = await insertSlot(tx, shop, '12:00', '13:00');
+      // 매물을 올린 뒤 원장님이 메뉴의 옵션을 바꿔도 이미 올린 매물은 그대로다
+      await tx
+        .update(menus)
+        .set({
+          extraOptions: [
+            { id: '7a1f1d0e-0000-4000-8000-000000000009', name: '바뀐 옵션', amount: 1000 },
+          ],
+        })
+        .where(eq(menus.id, shop.menuId));
+
+      expect((await detail(tx, withOptions.id))?.menu.extraOptions).toEqual(options);
+      expect((await detail(tx, without.id))?.menu.extraOptions).toEqual([]);
+    });
+  });
+
+  it('같은 시간 매물(S-110): 같은 묶음의 다른 매물을 다른 손님이 결제 중이면 onHold, 결제 중인 손님 본인에게는 available', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const holder = await createTestCustomer(tx);
+      const viewer = await createTestCustomer(tx);
+      await insertSlot(tx, shop, '10:00', '11:00', {
+        designerName: '지수',
+        holdCustomerId: holder.customerId,
+        holdExpiresAt: new Date(NOW.getTime() + 5 * 60_000),
+      });
+      const sameDesigner = await insertSlot(tx, shop, '10:30', '11:30', { designerName: '지수' });
+      const otherDesigner = await insertSlot(tx, shop, '09:30', '10:30', { designerName: '민지' });
+
+      expect((await detail(tx, sameDesigner.id, viewer.customerId))?.availability).toBe('onHold');
+      expect((await detail(tx, sameDesigner.id, viewer.customerId))?.badges).toEqual(['onHold']);
+      expect((await detail(tx, sameDesigner.id, holder.customerId))?.availability).toBe(
+        'available',
+      );
+      expect((await detail(tx, otherDesigner.id, viewer.customerId))?.availability).toBe(
+        'available',
+      );
+    });
+  });
+
   it('승인되지 않은 샵, 게시 전 매물, 없는 매물은 null(404)', async () => {
     await withRollback(async (tx) => {
       const pending = await createTestShop(tx, { status: 'pending' });

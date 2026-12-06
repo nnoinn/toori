@@ -23,6 +23,7 @@ import {
 import { InterestButton } from '../../home/favorites/interest-button';
 import { shopProfilePath } from '../../shops/[shopId]/shop-format';
 import { type DetailTab, DetailTabs } from './detail-tabs';
+import { ExtraOptionsList } from './extra-options-list';
 import { FavoriteButton } from './favorite-button';
 import { ReportLink } from './report-link';
 import { slotReportTarget } from './report-rules';
@@ -134,6 +135,8 @@ export function SlotDetailView({
           salePrice={slot.salePrice}
           discountRate={slot.discountRate}
         />
+        {/* 추가 요금 옵션(S-111 ①): 가격 바로 아래. 옵션이 없으면 그리지 않는다 */}
+        <ExtraOptionsList options={menu.extraOptions} />
         <div className="flex flex-col gap-1 rounded-xl bg-muted/60 p-3 text-sm">
           <p className="flex items-center gap-2">
             <Clock className="size-4 text-muted-foreground" aria-hidden />
