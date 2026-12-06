@@ -354,3 +354,13 @@ PR 검사가 자동으로 막는 것:
 | SAME-05 | 원장님 사정 취소(운영자가 대신 처리한 것 포함)로 끝나면 같이 마감된 매물은 저절로 열리지 않고, 시작 전까지 원장님이 [다시 열기]를 누를 때 한 번만 열린다(다시 연 시각을 남긴다). 다른 샵·다른 취소·시작이 지남·게시 멈춤이면 열지 않는다 | S-110 6번, #615 | ✅ | `src/server/slots/same-time.db.test.ts` 원장님 사정 취소는 저절로 열지 않고 |
 | SAME-06 | 시간대에서 고를 수 있는 시작 시각은 서비스마다 그 서비스의 디자이너 기준이다. 같은 묶음(같은 디자이너, 이름이 빈 매물)의 예약됨·결제 중인 시간만 빠지고 다른 디자이너의 예약은 영향을 주지 않는다(A 커트 13~14시 예약이면 B 서비스는 13~14시도 그대로). 이름이 빈 서비스는 모든 시간에 막히고 이름이 빈 매물의 예약은 모든 서비스를 막는다. 그냥 올려 둔 한 시술 매물은 시간대를 막지 않는다. 손님 목록·상세, [예약하기] 서버 확인, 원장님 대시보드·운영자 화면의 시간대 상태(꽉 참)가 같은 계산을 쓴다 | S-110 2-2, #615 | ✅ | `src/server/slot-windows/view.test.ts` 서비스마다 그 디자이너와 같은 묶음의 차 있는 시간만 뺀다<br>`src/server/slot-windows/starts.test.ts` 서비스마다 그 디자이너의 차 있는 시간만 본다<br>`src/server/slot-windows/hold-store.db.test.ts` 같은 묶음 디자이너의 결제 중·원장님 사정 취소 시간만 막고<br>`src/server/slot-windows/store.db.test.ts` 차 있는 시간은 디자이너와 같이 주고 |
 | SAME-07 | 원장님 사정으로 취소한 예약의 시간(한 시술 매물·시간대 칸 모두)은 시작 전까지 같은 묶음 디자이너의 시간대에서 막아 두고, 원장님이 [다시 열기]를 누르면 풀린다. [다시 열기] 상태에 막혀 있는 시간대 수(windowCount)를 알려 준다 | S-110 6번, #615 | ✅ | `src/server/slot-windows/hold-store.db.test.ts` 같은 묶음 디자이너의 결제 중·원장님 사정 취소 시간만 막고<br>`src/server/slot-windows/store.db.test.ts` 차 있는 시간은 디자이너와 같이 주고 |
+
+## 23. 문의하기 (C-109·S-413·A-116)
+
+고객·원장님이 같은 함수를 쓰고, 어느 계정인지는 세션(로그인 때 고른 모드)으로 정한다(연결 31 #719).
+
+| ID | 시나리오와 기대 | 근거 | 상태 | 테스트 |
+| --- | --- | --- | --- | --- |
+| INQUIRY-01 | 고객·원장님(입점 승인 전 포함)은 그 계정 종류의 유형으로 문의를 보낸다. 내용은 앞뒤 빈칸을 빼고 1~2,000자, 사진은 0~3장이고, 틀리면 무엇이 틀렸는지 알린다. 보낸 계정은 세션에서만 정하고 운영자 모드·가입 전은 막는다. 화면이 연 계정과 지금 로그인한 계정이 다르면(쓰는 동안 다른 탭에서 계정을 바꿈) 보내지 않는다 | C-109·S-413, #702·#719 | ✅ | `src/server/inquiries/rules.test.ts` 유형은 그 계정 종류의 목록 안에서만<br>`src/server/inquiries/actions.test.ts` 화면이 연 계정과 지금 로그인한 계정이 다르면<br>`src/server/inquiries/rules.test.ts` 내용은 앞뒤 빈칸<br>`src/server/inquiries/actions.test.ts` 세션 계정으로 다듬은 내용·사진·관련 예약을 저장한다<br>`src/server/inquiries/sender.test.ts` 로그인 안 함·가입 전·운영자 모드는 막는다 |
+| INQUIRY-02 | 사진은 그 계정 폴더(customers/{고객 id}/, owners/{원장님 id}/)의 업로드 주소로 올리고(JPG·PNG·WEBP 5MB까지), 보낼 때 그 폴더의 서버가 만든 경로이고 버킷에 실제로 있고 다른 문의에 붙지 않은 사진만 받는다 | #702, #719 | ✅ | `src/server/inquiries/actions.test.ts` 지금 계정 폴더<br>`src/server/inquiries/actions.test.ts` 사진 경로가 내 폴더가 아니거나<br>`src/server/inquiries/actions.test.ts` 버킷에 없는 사진이나 이미 다른 문의에 붙은 사진이면<br>`src/server/storage/paths.test.ts` 그 계정 폴더의, 서버가 만든 모양인 사진 경로만 |
+| INQUIRY-03 | 관련 예약은 고객은 본인 예약, 원장님은 본인 샵 예약만 붙이고 읽는다. 내 문의 목록·상세는 보낸 계정의 문의만 최근 것부터 보이고, 사진은 5분 열리는 주소로 준다 | X-102, #719 | ✅ | `src/server/inquiries/store.db.test.ts` 관련 예약: 고객은 본인 예약만<br>`src/server/inquiries/store.db.test.ts` 보낸 계정의 문의만 최근 것부터<br>`src/server/inquiries/store.db.test.ts` 문의 하나는 보낸 계정만 읽는다<br>`src/server/inquiries/read.test.ts` 세션 계정의 문의를 주고, 사진은 5분 |
