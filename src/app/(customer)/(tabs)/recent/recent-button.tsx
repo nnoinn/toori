@@ -145,7 +145,10 @@ function RecentPanel({ entries, onNavigate }: { entries: RecentEntry[]; onNaviga
             지금 예약할 수 있는 최근 본 매물이 없어요. 시작 시각이 지난 매물은 보여 주지 않아요.
           </p>
         ) : (
-          <ul aria-label="최근 본 매물" className="flex flex-col py-1">
+          <ul
+            // 목록에는 이름을 붙이지 않는다. 창 이름(최근 본 매물)과 같아서 화면 읽기 프로그램이 두 번 읽었다(#762 리뷰)
+            className="flex flex-col py-1"
+          >
             {loaded.items.map((item) => (
               <li key={`${item.kind}:${item.id}`}>
                 <RecentRow item={item} onNavigate={onNavigate} />
