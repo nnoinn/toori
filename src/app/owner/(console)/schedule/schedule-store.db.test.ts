@@ -1,6 +1,7 @@
 // 예약 현황 캘린더 조회가 그 샵의 보는 기간 매물·시간대와 예약만 고르는지 실제 DB로 본다(S-402).
 // TEST_DATABASE_URL이 있을 때만 돈다(PR 자동 검사). docs/tech-guide.md 3-4 "DB 테스트"
 
+import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import { slots, slotWindowMenus, slotWindows } from '@/db/schema';
@@ -121,6 +122,41 @@ describeDb('원장님 예약 현황 조회 (실제 DB)', () => {
         now: kst('2026-11-01 08:00'),
       });
       expect(morning.at(-1)).toMatchObject({ status: 'published', editable: true });
+    });
+  });
+
+  it('매물마다 디자이너 이름을 같이 읽는다. 예약이 없는 칸도 읽고, 이름이 빈 매물은 null이다(#618)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const customer = await createTestCustomer(tx);
+      await tx
+        .insert(slots)
+        .values([
+          testSlot(shop, '10:00', '11:00', { designerName: '민지' }),
+          testSlot(shop, '13:00', '14:00'),
+        ]);
+      const { slot: booked } = await createTestReservation(
+        tx,
+        shop,
+        customer.customerId,
+        '15:00',
+        '16:00',
+        'confirmed',
+      );
+      await tx.update(slots).set({ designerName: '김민지 실장' }).where(eq(slots.id, booked.id));
+
+      const found = await selectScheduleSlots(tx, shop.shopId, {
+        from,
+        to,
+        now: kst('2026-11-01 08:00'),
+      });
+      expect(
+        found.map((slot) => [slot.startAt, slot.designerName, slot.reservation !== null]),
+      ).toEqual([
+        [kst('2026-11-01 10:00').toISOString(), '민지', false],
+        [kst('2026-11-01 13:00').toISOString(), null, false],
+        [kst('2026-11-01 15:00').toISOString(), '김민지 실장', true],
+      ]);
     });
   });
 
