@@ -1,17 +1,11 @@
 'use client';
 
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, useRef, useState } from 'react';
 import { cn } from 'cn';
 import { getImageProps } from 'next/image';
 
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 
 import {
   ONBOARDING_IMAGE_SIZE,
@@ -86,18 +80,18 @@ export function OnboardingDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const [index, setIndex] = useState(0);
+  const mainButtonRef = useRef<HTMLButtonElement>(null);
   const step = ONBOARDING_STEPS[index];
   const next = nextOnboardingStep(index);
   const previous = previousOnboardingStep(index);
 
+  function changeOpen(nextOpen: boolean) {
+    if (!nextOpen) setIndex(0);
+    onOpenChange(nextOpen);
+  }
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) setIndex(0);
-        onOpenChange(nextOpen);
-      }}
-    >
+    <Dialog open={open} onOpenChange={changeOpen}>
       {/* 위를 비워 닫기(×)가 그림을 가리지 않게 한다. 키가 작은 화면에서는 창 안에서 스크롤한다 */}
       <DialogContent className="gap-5 overflow-y-auto p-6 pt-10 sm:max-w-md md:max-w-xl">
         <div className="flex flex-col items-center gap-4 pt-2 text-center">
@@ -136,6 +130,8 @@ export function OnboardingDialog({
           ))}
         </div>
 
+        {/* 키보드로 넘길 때 초점이 창 밖으로 빠지지 않게 한다(12/6 점검). [다음]·[시작하기]는 한 버튼의 글자만 바꾸고,
+            첫 장으로 돌아가 [이전]이 사라지면 초점을 그 버튼으로 옮긴다 */}
         <div className="flex gap-2">
           {previous !== null ? (
             <Button
@@ -143,27 +139,23 @@ export function OnboardingDialog({
               variant="outline"
               size="lg"
               className="h-11 flex-1"
-              onClick={() => setIndex(previous)}
+              onClick={() => {
+                if (previousOnboardingStep(previous) === null) mainButtonRef.current?.focus();
+                setIndex(previous);
+              }}
             >
               이전
             </Button>
           ) : null}
-          {next !== null ? (
-            <Button
-              type="button"
-              size="lg"
-              className="h-11 flex-[2]"
-              onClick={() => setIndex(next)}
-            >
-              다음
-            </Button>
-          ) : (
-            <DialogClose asChild>
-              <Button type="button" size="lg" className="h-11 flex-[2]">
-                시작하기
-              </Button>
-            </DialogClose>
-          )}
+          <Button
+            ref={mainButtonRef}
+            type="button"
+            size="lg"
+            className="h-11 flex-[2]"
+            onClick={() => (next !== null ? setIndex(next) : changeOpen(false))}
+          >
+            {next !== null ? '다음' : '시작하기'}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

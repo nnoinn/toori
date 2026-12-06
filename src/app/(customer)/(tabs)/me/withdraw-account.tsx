@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { unstable_rethrow } from 'next/navigation';
 
@@ -38,6 +38,7 @@ export function WithdrawAccount({ hasOwnerAccount }: { hasOwnerAccount: boolean 
   const [checking, startCheck] = useTransition();
   const [withdrawing, startWithdraw] = useTransition();
   const busy = withdrawing || leaving;
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   function check() {
     setCheckError(null);
@@ -83,6 +84,7 @@ export function WithdrawAccount({ hasOwnerAccount }: { hasOwnerAccount: boolean 
   return (
     <>
       <Button
+        ref={buttonRef}
         type="button"
         variant="ghost"
         className="text-muted-foreground max-md:h-10"
@@ -97,7 +99,14 @@ export function WithdrawAccount({ hasOwnerAccount }: { hasOwnerAccount: boolean 
         </p>
       ) : null}
       <Dialog open={view.kind !== 'closed'} onOpenChange={(open) => (open ? null : close())}>
-        <DialogContent showCloseButton={!busy}>
+        <DialogContent
+          showCloseButton={!busy}
+          // [회원 탈퇴]는 서버에 묻는 동안 잠겨서 창이 열리기 전에 초점이 빠진다. 닫으면 그 버튼으로 직접 돌려준다(12/6 점검)
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            buttonRef.current?.focus();
+          }}
+        >
           {view.kind === 'blocked' ? (
             <>
               <DialogHeader>

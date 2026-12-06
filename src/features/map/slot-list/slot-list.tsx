@@ -177,6 +177,7 @@ export function ListItemRow({ item, serverNow }: { item: ListItem; serverNow: st
       shopName={item.shopName}
       category={item.category}
       menuName={item.menuName}
+      designerName={item.designerName}
       startAt={item.startAt}
       serverNow={serverNow}
       listPrice={item.listPrice}
