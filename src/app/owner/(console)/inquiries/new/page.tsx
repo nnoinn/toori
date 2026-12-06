@@ -52,6 +52,8 @@ async function OwnerNewInquiryContent({ searchParams }: { searchParams: SearchPa
   return (
     <InquiryForm
       key={`${ownerId}:${reservationId ?? ''}`}
+      // 쓰는 동안 다른 탭에서 고객 계정으로 바꾸면 서버가 보내지 않는다(ACCOUNT_CHANGED, #719·#733)
+      account="owner"
       categories={INQUIRY_CATEGORIES.owner}
       reservation={found?.ok ? found.data : null}
       reservationNotice={
