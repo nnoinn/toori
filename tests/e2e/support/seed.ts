@@ -7,7 +7,7 @@ import { createClient } from '@supabase/supabase-js';
 import postgres from 'postgres';
 
 /** 시드 계정(scripts/seed-data.mjs SEED_ACCOUNTS). 고객 A는 시드가 다른 매물 하나를 홀딩해 두므로 홀딩 흐름에는 B를 쓴다 */
-export type SeedAccount = 'customer-a' | 'customer-b' | 'customer-c' | 'owner-a';
+export type SeedAccount = 'customer-a' | 'customer-b' | 'customer-c' | 'owner-a' | 'owner-l';
 
 const SEED_EMAIL_DOMAIN = 'seed.test';
 // src/server/auth/account-mode.ts ACCOUNT_MODE_COOKIE
