@@ -1,9 +1,10 @@
 import { expect, type Page, test } from '@playwright/test';
-import type postgres from 'postgres';
 
 import { CHECKLIST_TITLE } from '@/app/owner/(console)/tutorial/checklist';
+import { tutorialMemoryKey } from '@/app/owner/(console)/tutorial/tutorial-memory';
 
-import { signInAs, withDb } from './support/seed';
+import { dateLabel, firstOpenDateKey } from './support/dates';
+import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 원장님 튜토리얼(#23 원장님 E2E 12번 흐름, S-412, TUTOR-01~03).
 // 안내를 한 번도 안 본 브라우저(테스트마다 새 브라우저라 기록이 비어 있다)로 대시보드 "투리 시작하기" 체크 목록 →
@@ -16,10 +17,6 @@ const OWNER = 'owner-l';
 const OWNER_EMAIL = 'owner-l@seed.test';
 const MENU = '커트';
 const RATE = '30%';
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
-const MONDAY = 1;
-const DAY_MS = 24 * 60 * 60 * 1000;
-const KST_MS = 9 * 60 * 60 * 1000;
 
 // 원장님 화면의 폰 배치는 사이클 5단계에서 만들어서, 그 전까지 PC에서만 본다(#592 3차 폰 크기 실행에서 건너뛴다)
 test.skip(
@@ -42,7 +39,7 @@ test.afterEach(async () => {
   const since = startedAt;
   startedAt = null;
   await withDb(async (sql) => {
-    await sql`delete from slots where shop_id = (${ownerShopId(sql)}) and created_at >= ${since}`;
+    await sql`delete from slots where shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and created_at >= ${since}`;
   });
 });
 
@@ -51,7 +48,7 @@ test('안내를 처음 보는 원장님: 체크 목록에서 매물 등록으로
   context,
   baseURL,
 }) => {
-  const memoryKey = `toori:owner-tutorial:${await shopIdOf()}`;
+  const memoryKey = tutorialMemoryKey(await shopIdOf());
   await signInAs(context, OWNER, baseURL!);
 
   // 1. 대시보드 맨 위 "투리 시작하기" 3/4: 입점 신청·승인·메뉴 등록은 끝났고 첫 매물이 다음 단계다
@@ -199,34 +196,10 @@ async function memoryOf(page: Page, key: string): Promise<unknown> {
   return raw === null ? null : JSON.parse(raw);
 }
 
-/** 원장님 L 샵 id(조각) */
-function ownerShopId(sql: postgres.Sql) {
-  return sql`
-    select s.id from shops s
-    join owners o on o.id = s.owner_id
-    join auth.users u on u.id = o.user_id
-    where u.email = ${OWNER_EMAIL}`;
-}
-
 async function shopIdOf(): Promise<string> {
   return withDb(async (sql) => {
-    const [row] = await sql<{ id: string }[]>`${ownerShopId(sql)}`;
+    const [row] = await sql<{ id: string }[]>`${ownerShopId(sql, OWNER_EMAIL)}`;
     expect(row, '시드 원장님 L의 샵').toBeDefined();
     return row.id;
   });
-}
-
-/** 오늘(한국 날짜)로부터 afterDays일 뒤부터 처음으로 휴무(월요일)가 아닌 날 'YYYY-MM-DD' */
-function firstOpenDateKey(afterDays: number): string {
-  for (let day = afterDays; ; day += 1) {
-    const kst = new Date(Date.now() + KST_MS + day * DAY_MS);
-    if (kst.getUTCDay() !== MONDAY) return kst.toISOString().slice(0, 10);
-  }
-}
-
-/** 등록 달력의 날짜 이름. 예: "11월 30일(일)" */
-function dateLabel(dateKey: string): string {
-  const [year, month, day] = dateKey.split('-').map(Number);
-  const weekday = WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
-  return `${month}월 ${day}일(${weekday})`;
 }

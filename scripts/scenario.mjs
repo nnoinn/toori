@@ -442,7 +442,7 @@ async function seedHolds(sql, now) {
     return ['다시 켤 시드 결제 중 매물이 없어요. 매물 시작이 지났으면 시드를 다시 넣어 달라고 해 주세요.'];
   }
   return [
-    ...rows.map((row) => `${row.shop_name} ${fmt(row.start_at)} ${designerLabel(row)} 매물을 ${row.nickname}이 다시 결제 중이에요.`),
+    ...rows.map((row) => `${row.shop_name} ${fmt(row.start_at)} ${designerLabel(row)} 매물을 다시 결제 중으로 바꿨어요(결제하는 고객: ${row.nickname}).`),
     `${fmt(expires)}에 풀려요.`,
   ];
 }

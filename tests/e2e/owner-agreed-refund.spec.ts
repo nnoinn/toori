@@ -1,11 +1,11 @@
 import { expect, type Page, test } from '@playwright/test';
-import type postgres from 'postgres';
 
 import { fakePortOnePayment, useFakePaymentWindow } from './support/portone';
 import {
+  ownerShopId,
   refundableSeedSlotIds,
-  reservableSeedSlotIds,
   releaseHoldsOf,
+  reservableSeedSlotIds,
   signInAs,
   withDb,
 } from './support/seed';
@@ -186,15 +186,6 @@ function won(amount: number) {
   return `${amount.toLocaleString('ko-KR')}원`;
 }
 
-/** 원장님 A 샵 id(조각) */
-function ownerShopId(sql: postgres.Sql) {
-  return sql`
-    select s.id from shops s
-    join owners o on o.id = s.owner_id
-    join auth.users u on u.id = o.user_id
-    where u.email = ${OWNER_EMAIL}`;
-}
-
 /**
  * 손님이 지금 예약할 수 있는 원장님 A 샵 시드 매물 중 70% 환불 구간(24시간 넘게 남음)이 아닌 것에서 시작이 가장 이른 것.
  * 결제 테스트(payment.spec.ts)는 24시간 넘게 남은 시드 매물(refundableSeedSlotIds)을 PC·폰에서 하나씩 써서 그 매물은 남겨 둔다.
@@ -212,7 +203,7 @@ async function ownerSlotToBook(): Promise<{ id: string; salePrice: number }> {
     (sql) => sql<{ id: string; salePrice: number }[]>`
       select s.id, s.sale_price as "salePrice"
       from slots s
-      where s.id in ${sql(candidates)} and s.shop_id = (${ownerShopId(sql)})
+      where s.id in ${sql(candidates)} and s.shop_id = (${ownerShopId(sql, OWNER_EMAIL)})
       order by s.start_at
       limit 1`,
   );
