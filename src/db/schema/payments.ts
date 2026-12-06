@@ -113,6 +113,8 @@ export const reservations = pgTable(
     // 원장님 사정 취소(운영자가 대신 처리한 것 포함)면 원장님이 [다시 열기]를 누를 때 채우고, 빈 동안(시작 전까지)은 같이 마감된 매물을 열지 않고
     // 시간대의 그 시간도 그 디자이너에게 막힌 시간으로 본다. 다시 열 것이 없었어도 채운다(두 번 열지 않게)
     sameTimeReopenedAt: timestamptz(),
+    // 끝날 즈음 별점 모달을 띄운 시각(C-508, #720 12/4 승인, 0031). 예약마다 한 번만 띄운다(기기가 바뀌어도). 비면 아직 띄우지 않음
+    ratingPromptShownAt: timestamptz(),
     createdAt: createdAt(),
   },
   (t) => [
