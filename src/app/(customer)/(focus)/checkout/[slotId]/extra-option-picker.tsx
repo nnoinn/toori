@@ -4,15 +4,13 @@ import { useId } from 'react';
 import { cn } from 'cn';
 
 import {
-  EXTRA_OPTION_GROUP_HINT,
-  EXTRA_OPTIONS_NO_DISCOUNT,
   EXTRA_OPTIONS_TITLE,
   extraOptionAmountText,
   extraOptionBlocks,
 } from '@/app/(customer)/(tabs)/slots/[slotId]/extra-options';
 import type { ExtraOption } from '@/db/schema/shops';
 
-import { NO_OPTION_LABEL } from './checkout-texts';
+import { NO_OPTION_LABEL, OPTION_GROUP_HINT, OPTIONS_NO_DISCOUNT } from './checkout-texts';
 import { pickedIdInGroup, pickInGroup, toggleOption } from './option-pick';
 
 const ROW = 'flex items-center gap-3 text-sm max-md:min-h-10';
@@ -45,7 +43,7 @@ export function ExtraOptionPicker({
     <fieldset className="flex flex-col gap-3 rounded-xl border p-4" disabled={disabled}>
       <legend className="flex flex-wrap items-baseline gap-x-1.5 px-1">
         <span className="text-sm font-semibold">{EXTRA_OPTIONS_TITLE}</span>
-        <span className="text-xs text-muted-foreground">{EXTRA_OPTIONS_NO_DISCOUNT}</span>
+        <span className="text-xs text-muted-foreground">{OPTIONS_NO_DISCOUNT}</span>
       </legend>
       {blocks.map((block, index) => {
         const key = `${block.group ?? ''}:${index}`;
@@ -76,7 +74,7 @@ export function ExtraOptionPicker({
         return (
           <fieldset key={key} className={cn('flex flex-col gap-2.5', divided)}>
             <legend className="mb-2.5 text-xs text-muted-foreground">
-              {group} · {EXTRA_OPTION_GROUP_HINT}
+              {group} · {OPTION_GROUP_HINT}
             </legend>
             <label className={ROW}>
               <input
