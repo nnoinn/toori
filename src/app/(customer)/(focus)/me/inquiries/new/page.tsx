@@ -51,6 +51,7 @@ async function NewInquiryContent({ searchParams }: { searchParams: SearchParams 
   return (
     <InquiryForm
       key={`${customerId}:${reservationId ?? ''}`}
+      account="customer"
       categories={INQUIRY_CATEGORIES.customer}
       reservation={found?.ok ? found.data : null}
       reservationNotice={

@@ -4,6 +4,8 @@
 // 유형(넘겨받은 목록에서 하나), 내용(앞뒤 빈칸을 빼고 1~2,000자), 사진(선택, 3장까지), 관련 예약(있으면 [빼기]로 뗄 수 있다)을 받아 보낸다.
 // 사진은 고르자마자 줄여서 올리고(uploadInquiryPhoto), [보내기]는 올린 경로만 보낸다(submitInquiry).
 // 보내면 그 문의 상세(detailBasePath/{문의 id})로 간다. 로그인이 풀렸거나 계정이 없으면 loginHref·joinHref로 보낸다.
+// 쓰기 창을 연 계정 종류(account)를 같이 보낸다. 쓰는 동안 다른 탭에서 계정을 바꿨으면 서버가 보내지 않고
+// "계정이 바뀌었어요" 문구를 준다(ACCOUNT_CHANGED, #719).
 // 글자 수 상한은 숫자로 보여 주지 않고, 닿으면 입력이 멈추며 그때만 안내한다(#360).
 
 import { useId, useLayoutEffect, useRef, useState, useTransition } from 'react';
@@ -44,6 +46,8 @@ type Photo =
   | { key: number; status: 'ready'; path: string; previewUrl: string };
 
 type InquiryFormProps = {
+  /** 쓰기 창을 연 계정 종류. 고객 화면은 'customer', 원장님 화면은 'owner'. 지금 로그인한 계정과 다르면 서버가 보내지 않는다 */
+  account: Parameters<typeof submitInquiry>[0]['account'];
   /** 고를 수 있는 유형(보여 줄 순서대로). 고객은 INQUIRY_CATEGORIES.customer, 원장님은 INQUIRY_CATEGORIES.owner */
   categories: readonly InquiryCategoryOption[];
   /** 관련 예약(내 예약 상세의 [문의하기]로 왔을 때). 서버 getInquiryReservation의 결과 */
@@ -63,6 +67,7 @@ type InquiryFormProps = {
  * 다른 예약·다른 계정으로 열 때 처음부터 그리도록 쓰는 곳에서 key를 준다
  */
 export function InquiryForm({
+  account,
   categories,
   reservation: initialReservation = null,
   reservationNotice = null,
@@ -189,6 +194,7 @@ export function InquiryForm({
     startTransition(async () => {
       try {
         const result = await submitInquiry({
+          account,
           category: category ?? '',
           body,
           photoPaths,

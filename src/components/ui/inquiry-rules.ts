@@ -69,7 +69,7 @@ export type InquiryFailureStep =
 /**
  * [보내기] 실패 뒤 할 일. 로그인이 풀렸거나(UNAUTHENTICATED) 운영자 모드면(WRONG_MODE) 로그인으로,
  * 그 계정이 없으면(NO_CUSTOMER_ACCOUNT·NO_OWNER_ACCOUNT) 가입으로 보내고 쓰기 창으로 돌아온다(신고하기와 같다).
- * 그 밖에는 서버가 준 말을 띄운다(없으면 SAVE_FAILED 문구)
+ * 그 밖에는 서버가 준 말을 띄운다(쓰는 동안 다른 탭에서 계정을 바꿨으면 ACCOUNT_CHANGED의 "계정이 바뀌었어요…", 없으면 SAVE_FAILED 문구)
  */
 export function inquiryFailureStep(code: string, message: string): InquiryFailureStep {
   switch (code) {

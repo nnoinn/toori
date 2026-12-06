@@ -18,6 +18,8 @@ export const INQUIRY_ERRORS = {
   INVALID_INPUT: INQUIRY_INPUT_MESSAGES.CATEGORY,
   /** 사진 경로가 내 폴더가 아니거나 파일이 없거나 이미 다른 문의에 붙었음 */
   INVALID_PATH: '올린 파일을 다시 올려 주세요',
+  /** 화면이 넘긴 계정(쓰기 창을 연 계정)과 지금 로그인한 계정이 다름. 쓰는 동안 다른 탭에서 계정을 바꾼 경우(#719) */
+  ACCOUNT_CHANGED: '계정이 바뀌었어요. 새로 고친 뒤 다시 보내 주세요',
   /** 없는 예약, 남의 예약(원장님은 남의 샵 예약) */
   RESERVATION_NOT_FOUND: '그 예약을 찾을 수 없어요',
   /** 없는 문의, 남의 문의 */
