@@ -16,6 +16,8 @@ import { Button } from './button';
 // 화면 위 공지 띠 (A-107, 공통 UI, 연결 24). 고객·원장님 화면 틀에서 NoticeBannerSlot(서버)이 지금 보일 공지를 읽어 이 부품을 그린다.
 // 제목을 누르면 공지 본문 화면으로 가고, [닫기]를 누르면 이 기기 쿠키에 기억해서 그 공지는 다시 보이지 않는다(11/29 nnoinn (가)).
 // 서버가 쿠키를 읽어 닫은 공지는 처음부터 그리지 않아서 화면이 깜빡이지 않는다.
+// PC에만 보이는 [자세히 보기]도 제목과 같은 곳으로 간다. 키보드·화면 읽기 프로그램이 같은 곳에 두 번 멈추지 않게
+// [자세히 보기]는 마우스로만 누르게 두고(tabIndex -1, aria-hidden) 제목 링크 하나로 간다.
 // 그 공지의 본문 화면에서는 띠를 숨긴다(같은 제목이 위아래로 두 번 보이지 않게, #683).
 // 높이는 한 줄 h-11(2.75rem)로 고정한다. 고객 화면 틀((customer)/(tabs)/layout.tsx)이 띠가 있는 동안 이 높이를 --notice-h에 넣어
 // 화면 높이를 직접 정하는 홈이 그만큼 뺀다. 높이를 바꾸면 그 값도 같이 바꾼다
@@ -64,6 +66,8 @@ export function NoticeBanner({
       </Link>
       <Link
         href={notice.href}
+        tabIndex={-1}
+        aria-hidden
         className="hidden shrink-0 text-xs text-muted-foreground hover:underline md:inline"
       >
         자세히 보기

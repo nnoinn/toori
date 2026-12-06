@@ -106,10 +106,14 @@ test('로그인하지 않아도 띠와 본문이 보이고, 로그인 화면에�
   await expect(noticeBanner(page).getByRole('link', { name: TITLE })).toBeVisible();
   await expect(noticeBanner(page)).not.toContainText(OWNER_TITLE);
 
-  // PC는 [자세히 보기], 폰은 제목을 눌러 본문을 연다([자세히 보기]는 PC에만 있다)
-  await noticeBanner(page)
-    .getByRole('link', { name: isMobile ? TITLE : '자세히 보기' })
-    .click();
+  // PC는 [자세히 보기], 폰은 제목을 눌러 본문을 연다([자세히 보기]는 PC에만 있다).
+  // [자세히 보기]는 제목과 같은 곳으로 가는 마우스용 링크라 키보드·화면 읽기에서 빼 두어서 글자로 찾는다
+  const banner = noticeBanner(page);
+  await (
+    isMobile
+      ? banner.getByRole('link', { name: TITLE })
+      : banner.getByText('자세히 보기', { exact: true })
+  ).click();
   await expect(page).toHaveURL(new RegExp(`/notices/${noticeId}$`));
   await expect(
     page.getByRole('article').getByRole('heading', { level: 2, name: TITLE }),
