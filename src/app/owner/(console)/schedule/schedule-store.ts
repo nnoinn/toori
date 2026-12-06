@@ -82,7 +82,7 @@ export async function selectScheduleSlots(
       endAt: row.endAt.toISOString(),
       status: getSlotStatus(slot, now),
       menuName: row.menuName,
-      designerName: row.designerName,
+      designerName: null,
       listPrice: row.listPrice,
       salePrice: row.salePrice,
       discountRate: row.discountRate,

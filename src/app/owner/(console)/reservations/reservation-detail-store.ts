@@ -80,7 +80,7 @@ export async function selectOwnerReservation(
       endAt: slots.endAt,
       serviceType: slots.serviceType,
       menuName: slots.menuName,
-      designerName: slots.designerName,
+      designerName: slots.menuName,
       durationMinutes: slots.durationMinutes,
       listPrice: slots.listPrice,
       discountRate: slots.discountRate,
