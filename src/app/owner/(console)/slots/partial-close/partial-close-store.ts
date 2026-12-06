@@ -196,7 +196,7 @@ export async function partialCloseInDb(
     let closedSlots = 0;
     for (const slot of plan.closeSlots) {
       // 샵 줄을 잠그고 다시 읽었으니 그대로 닫힌다. 그래도 닫히지 않으면(그사이 바뀜) 수에 넣지 않는다
-      const closed = await closeSlotInDb(tx, shopId, slot.id, 'mistake', now);
+      const closed = await closeSlotInDb(tx, shopId, slot.id, 'other_channel', now);
       if (closed.ok) closedSlots += 1;
     }
 
