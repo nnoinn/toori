@@ -50,7 +50,7 @@ export function WindowTimetable({
   /** 켜진 칸(cells의 번호) */
   selected: ReadonlySet<number>;
   onChange: (next: Set<number>) => void;
-  /** 고른 칸 색. open은 올릴 시간(진한 초록, 시간대 매물), close는 마감할 시간(연한 초록 바탕에 초록 테두리, 부분 마감 S-210, 12/4 nnoinn) */
+  /** 고른 칸 색. open은 올릴 시간(진한 초록, 시간대 매물), close는 마감할 시간(붉은 계열을 60%로 칠해 톤을 낮춤, 부분 마감 S-210, 12/6 nnoinn) */
   tone?: TimetableTone;
 }) {
   const drag = useRef<Drag | null>(null);
@@ -220,7 +220,7 @@ export function WindowTimetable({
                             onKeyDown={(event) => onKeyDown(event, index)}
                             className={cn(
                               'shrink-0 cursor-pointer outline-none focus-visible:relative focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
-                              'hover:bg-primary/10',
+                              tone === 'close' ? 'hover:bg-destructive/10' : 'hover:bg-primary/10',
                               cell.lock && 'cursor-not-allowed hover:bg-transparent',
                             )}
                             style={{ height: CELL_PX }}
@@ -259,7 +259,7 @@ export function WindowTimetable({
           <span
             className={cn(
               'size-3.5 rounded-[5px]',
-              tone === 'close' ? 'border border-primary bg-accent' : 'bg-primary',
+              tone === 'close' ? 'bg-destructive/60' : 'bg-primary',
             )}
           />
           {tone === 'close' ? '마감할 시간' : '고른 시간'}
@@ -276,8 +276,8 @@ export function WindowTimetable({
 /** 시간표 고른 칸의 색 */
 export type TimetableTone = 'open' | 'close';
 
-/** 고른 시간(진한 초록, 마감할 시간은 연한 초록 바탕에 테두리)과 잠긴 시간(회색) 둥근 막대. 막대 첫 줄에 묶음 시간이나 잠긴 이유를 적는다.
- *  마감할 시간은 강한 빨간색이 너무 세서 투리 색에 맞춘 연한 색으로 칠한다(12/4 nnoinn, #716) */
+/** 고른 시간(진한 초록, 마감할 시간은 붉은 계열)과 잠긴 시간(회색) 둥근 막대. 막대 첫 줄에 묶음 시간이나 잠긴 이유를 적는다.
+ *  마감할 시간의 빨간색은 60%로 칠해 고른 시간의 초록(#10b981)과 밝기를 맞춘다(12/6 nnoinn, #716) */
 function Bar({ bar, tone }: { bar: TimetableBar; tone: TimetableTone }) {
   return (
     <div
@@ -287,7 +287,7 @@ function Bar({ bar, tone }: { bar: TimetableBar; tone: TimetableTone }) {
         bar.kind !== 'selected'
           ? 'bg-muted text-muted-foreground'
           : tone === 'close'
-            ? 'border border-primary bg-accent font-semibold text-accent-foreground'
+            ? 'bg-destructive/60 font-semibold text-white'
             : 'bg-primary font-semibold text-primary-foreground',
       )}
       style={{ top: bar.from * CELL_PX + 2, height: bar.cells * CELL_PX - 4 }}
