@@ -25,8 +25,15 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & { showCloseButton?: boolean }) {
+  // 닫으면 초점을 창을 열 때 있던 곳(누른 버튼)으로 돌려준다. radix는 DialogTrigger로만 돌려줘서,
+  // 트리거 없이 open 값으로 여는 창(첫 안내·탈퇴·예약 취소 등)은 닫으면 초점이 화면 맨 처음으로 사라졌다(12/6 점검).
+  // 쓰는 쪽이 onCloseAutoFocus에서 막으면(preventDefault) 그대로 두고, 그 자리로 못 가면 radix 동작(트리거)대로 한다
+  const returnFocusRef = React.useRef<HTMLElement | null>(null);
+
   return (
     <DialogPrimitive.Portal data-slot="dialog-portal">
       <DialogPrimitive.Overlay
@@ -40,6 +47,21 @@ function DialogContent({
           className,
         )}
         {...props}
+        onOpenAutoFocus={(event) => {
+          // 창 안으로 초점을 옮기기 직전이라 지금 초점이 창을 열 때 있던 곳이다
+          const active = document.activeElement;
+          returnFocusRef.current =
+            active instanceof HTMLElement && active !== document.body ? active : null;
+          onOpenAutoFocus?.(event);
+        }}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event);
+          const target = returnFocusRef.current;
+          returnFocusRef.current = null;
+          if (event.defaultPrevented || !target?.isConnected) return;
+          target.focus({ preventScroll: true });
+          if (document.activeElement === target) event.preventDefault();
+        }}
       >
         {children}
         {showCloseButton && (

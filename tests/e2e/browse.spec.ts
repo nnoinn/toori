@@ -39,3 +39,22 @@ test('로그인 없이 둘러보다가 [예약하기]를 누르면 고객 로그
   expect(params.get('mode')).toBe('customer');
   expect(params.get('next')).toBe(`/slots/${slotId}`);
 });
+
+// 없는 주소(#763). 화면 읽기 프로그램이 제목으로 건너뛸 수 있게 화면 제목(h1)이 있고, 고객 홈과 원장님 화면 둘 다로 돌아갈 수 있다.
+// 로고 링크는 첫 화면(/)이라 이름이 로고 이름이다. 가는 곳이 다른 [홈으로]와 이름이 겹치지 않는다
+test('없는 주소는 제목(h1)이 있는 404 화면이고, 고객 홈과 원장님 화면으로 돌아갈 수 있다', async ({
+  page,
+}) => {
+  await page.goto('/no-such-page');
+  await expect(
+    page.getByRole('heading', { level: 1, name: '페이지를 찾을 수 없어요' }),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: '홈으로', exact: true })).toHaveAttribute(
+    'href',
+    '/home',
+  );
+  await expect(page.getByRole('link', { name: '원장님 화면으로' })).toHaveAttribute(
+    'href',
+    '/owner',
+  );
+});

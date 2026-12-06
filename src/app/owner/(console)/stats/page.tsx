@@ -21,7 +21,9 @@ import {
   settlementsHref,
   shiftMonth,
 } from '../settlements/settlement-format';
+import { DiscountCard } from './discount-card';
 import {
+  buildDiscountRows,
   buildStatsDays,
   hasNextStatsMonth,
   kstMonthBounds,
@@ -44,7 +46,8 @@ const PAGE_PATH = '/owner/stats';
 type SearchParams = Promise<{ month?: SearchValue }>;
 
 // 원장님 월별 통계 (S-504, 11/20 정민석). 주소: /owner/stats?month=YYYY-MM(없으면 이번 달, 이번 달 뒤는 볼 수 없다).
-// 위에 그 달 살린 시간·추가 수입, 아래에 달력(날마다 거래 종류별 건수와 살린 시간). 계산과 정한 것은 stats.ts.
+// 위에 그 달 살린 시간·추가 수입, 그 아래 할인율별 예약(12/5), 맨 아래 달력(날마다 거래 종류별 건수와 살린 시간).
+// 계산과 정한 것은 stats.ts.
 // 추가 수입과 날 칸의 거래는 정산 내역 함수(getSettlementItems)를 같은 달로 읽어서 정산 화면과 숫자가 같다. PC 기준
 export default function OwnerStatsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
@@ -118,6 +121,7 @@ async function StatsContent({ searchParams }: { searchParams: SearchParams }) {
           </div>
         </CardContent>
       </Card>
+      <DiscountCard rows={monthItems.ok ? buildDiscountRows(items) : null} />
       <StatsCalendar
         month={month}
         days={buildStatsDays(items, visits)}

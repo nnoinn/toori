@@ -36,6 +36,7 @@ const values = (overrides: Partial<MenuValues> = {}): MenuValues => ({
   durationMinutes: 150,
   description: '커트 포함',
   designerName: null,
+  extraOptions: [],
   ...overrides,
 });
 
@@ -60,6 +61,21 @@ describeDb('메뉴·가격표 (실제 DB)', () => {
         designerName: null,
         hidden: false,
       });
+    });
+  });
+
+  it('추가 요금 옵션을 저장해 목록에서 같은 순서·id로 읽는다(S-111 ①)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const options = [
+        { id: crypto.randomUUID(), name: '어깨 아래 기장', amount: 5000, group: '기장' },
+        { id: crypto.randomUUID(), name: '클리닉 추가', amount: 20000 },
+      ];
+      const menuId = await insertMenu(tx, shop.shopId, values({ extraOptions: options }));
+      const saved = await selectMenus(tx, shop.shopId);
+      expect(saved.find((menu) => menu.id === menuId)?.extraOptions).toEqual(options);
+      // 이 기능 전에 만든 메뉴는 옵션 없음(빈 목록)이다
+      expect(saved.find((menu) => menu.id === shop.menuId)?.extraOptions).toEqual([]);
     });
   });
 
