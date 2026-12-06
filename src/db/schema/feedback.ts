@@ -8,7 +8,7 @@ import { customers, owners, profiles } from './accounts';
 import { reservations } from './payments';
 import { shops } from './shops';
 import { slots, slotWindows } from './slots';
-import { createdAt, inValues, timestamptz } from './types';
+import { createdAt, inValues, timestamptz, updatedAt } from './types';
 
 /**
  * 신고 사유: 가짜·과장 정보 / 정가 부풀리기 의심 / 불쾌한 내용 / 안내 없는 추가 요금(S-111, #659·#663) / 기타(메모 필수)
@@ -97,6 +97,8 @@ export const reservationRatings = pgTable(
       .references(() => reservations.id),
     score: integer().notNull(),
     createdAt: createdAt(),
+    // 마지막으로 고친 때(7일 안 고치기, #720 12/4 승인, 0031). 처음 남길 때는 created_at과 같다
+    updatedAt: updatedAt(),
   },
   (t) => [check('reservation_ratings_score_check', sql`${t.score} between 1 and 5`)],
 ).enableRLS();
