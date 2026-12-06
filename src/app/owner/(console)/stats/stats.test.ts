@@ -6,8 +6,11 @@ import { describe, expect, it } from 'vitest';
 
 import { UNKNOWN_FEE_NOTE, UNKNOWN_LABEL } from '../settlements/settlement-format';
 import {
+  buildDiscountRows,
   buildStatsDays,
   dayItemsHref,
+  discountShare,
+  discountShareText,
   hasNextStatsMonth,
   kstMonthBounds,
   resolveStatsMonth,
@@ -171,5 +174,81 @@ describe('문구', () => {
       [],
     );
     expect(statsSummaryNotes(null)).toEqual([]);
+  });
+});
+
+describe('할인율별 예약 (S-504, 12/5)', () => {
+  type Item = Parameters<typeof buildDiscountRows>[0][number];
+  const item = (
+    discountRate: number,
+    payoutAmount: number | null,
+    status: Item['status'] = 'scheduled',
+  ): Item => ({
+    discountRate,
+    payoutAmount,
+    status,
+  });
+
+  it('줄마다 건수와 정산액을 더하면 추가 수입 카드(정산 내역 합계)의 거래 수·정산액과 같다', () => {
+    const items = [
+      item(30, 23_450),
+      item(30, 16_415, 'paid'),
+      item(10, 27_000, 'held'),
+      item(50, 9_000, 'pending'),
+      item(20, 0, 'no_payout'),
+    ];
+    const rows = buildDiscountRows(items);
+    // 정산 내역 합계와 같은 규칙: 정산할 금액이 없는 줄만 빼고 보류·지급 완료도 넣는다
+    expect(rows.reduce((sum, row) => sum + row.count, 0)).toBe(4);
+    expect(rows.reduce((sum, row) => sum + (row.payoutAmount ?? 0), 0)).toBe(
+      23_450 + 16_415 + 27_000 + 9_000,
+    );
+    expect(rows.find((row) => row.rate === 30)).toEqual({
+      rate: 30,
+      count: 2,
+      payoutAmount: 39_865,
+    });
+  });
+
+  it('고를 수 있는 할인율은 거래가 없어도 0건으로 할인율 낮은 것부터 다섯 줄', () => {
+    expect(buildDiscountRows([item(40, 12_000)])).toEqual([
+      { rate: 10, count: 0, payoutAmount: 0 },
+      { rate: 20, count: 0, payoutAmount: 0 },
+      { rate: 30, count: 0, payoutAmount: 0 },
+      { rate: 40, count: 1, payoutAmount: 12_000 },
+      { rate: 50, count: 0, payoutAmount: 0 },
+    ]);
+  });
+
+  it('원장님 사정 취소·무효처럼 정산할 금액이 없는 거래는 세지 않는다', () => {
+    const rows = buildDiscountRows([item(20, 0, 'no_payout'), item(20, 0, 'no_payout')]);
+    expect(rows.find((row) => row.rate === 20)).toEqual({ rate: 20, count: 0, payoutAmount: 0 });
+  });
+
+  it('결제 수수료율이 정해지기 전인 거래가 있는 줄은 정산액이 null([미정]), 다른 줄은 금액 그대로', () => {
+    const rows = buildDiscountRows([item(30, null), item(30, 10_000), item(10, 9_000)]);
+    expect(rows.find((row) => row.rate === 30)).toEqual({ rate: 30, count: 2, payoutAmount: null });
+    expect(rows.find((row) => row.rate === 10)).toEqual({
+      rate: 10,
+      count: 1,
+      payoutAmount: 9_000,
+    });
+  });
+
+  it('목록 밖 할인율의 거래가 있으면 그 줄을 더해서 합계가 맞는다', () => {
+    const rows = buildDiscountRows([item(15, 5_000), item(10, 9_000)]);
+    expect(rows.map((row) => row.rate)).toEqual([10, 15, 20, 30, 40, 50]);
+    expect(rows.find((row) => row.rate === 15)).toEqual({
+      rate: 15,
+      count: 1,
+      payoutAmount: 5_000,
+    });
+  });
+
+  it('비율은 전체 예약 중 몫(반올림)이고 글자에 전체 건수를 같이 쓴다. 예약이 없으면 0', () => {
+    expect(discountShare(5, 12)).toBe(42);
+    expect(discountShareText(5, 12)).toBe('12건 중 42%');
+    expect(discountShare(1, 3)).toBe(33);
+    expect(discountShare(0, 0)).toBe(0);
   });
 });

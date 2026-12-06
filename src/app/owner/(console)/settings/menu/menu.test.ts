@@ -34,6 +34,7 @@ describe('validateMenu', () => {
         durationMinutes: 60,
         description: null,
         designerName: null,
+        extraOptions: [],
       },
     });
   });
@@ -117,5 +118,26 @@ describe('validateMenu 디자이너 이름 (S-110)', () => {
     expect(longest.ok && longest.data.designerName).toBe('가'.repeat(20));
     const long = validateMenu('hair', valid({ designerName: '가'.repeat(21) }));
     expect(!long.ok && long.fieldErrors.designerName).toBe('디자이너 이름은 20자까지 쓸 수 있어요');
+  });
+});
+
+describe('validateMenu 추가 요금 옵션 (S-111 ①)', () => {
+  const option = { id: 'new-1', name: '어깨 아래 기장', amount: '5,000', group: '기장' };
+
+  it('옵션 줄을 검사해 저장할 값에 넣고, 칸이 없으면(사진 초안 S-109) 옵션 없음이다', () => {
+    const result = validateMenu('hair', valid({ extraOptions: [option] }));
+    expect(result.ok && result.data.extraOptions).toEqual([
+      { id: expect.any(String), name: '어깨 아래 기장', amount: 5000, group: '기장' },
+    ]);
+    const missing = validateMenu('hair', valid());
+    expect(missing.ok && missing.data.extraOptions).toEqual([]);
+  });
+
+  it('틀린 옵션 줄이 있으면 저장하지 않고 그 줄의 칸 오류를 준다', () => {
+    const result = validateMenu('hair', valid({ extraOptions: [option, { ...option, name: '' }] }));
+    expect(!result.ok && result.fieldErrors.optionRows).toEqual([
+      null,
+      { name: '옵션 이름을 입력해 주세요' },
+    ]);
   });
 });

@@ -53,8 +53,12 @@ test('내 정보의 [안내 다시 보기]로 안내 4장을 그림과 함께 �
     }
   }
   await expect(dialog.getByRole('button', { name: '다음', exact: true })).toHaveCount(0);
+  // 키보드로 넘길 때 초점이 빠지지 않게, 마지막 장에서도 누르던 버튼([다음] → [시작하기])에 초점이 그대로 있다(12/6 점검)
+  await expect(dialog.getByRole('button', { name: '시작하기' })).toBeFocused();
   await dialog.getByRole('button', { name: '시작하기' }).click();
   await expect(dialog).toBeHidden();
+  // 닫으면 초점이 창을 연 [안내 다시 보기]로 돌아온다(공통 창 dialog.tsx, 12/6 점검)
+  await expect(replay).toBeFocused();
 
   await replay.click();
   await expect(page.getByRole('dialog').getByText('1 / 4')).toBeVisible();
