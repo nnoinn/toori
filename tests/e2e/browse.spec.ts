@@ -58,3 +58,20 @@ test('없는 주소는 제목(h1)이 있는 404 화면이고, 고객 홈과 원�
     '/owner',
   );
 });
+
+// 첫 화면의 "로그인 없이 둘러보기"는 고객 화면으로 가서, 토글에서 원장님을 고르면 숨는다(12/6 nnoinn)
+test('첫 화면에서 원장님을 고르면 로그인 없이 둘러보기가 숨고, 고객으로 돌아오면 다시 보인다', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const browse = page.getByRole('link', { name: '로그인 없이 둘러보기' });
+  await expect(browse).toBeVisible();
+
+  const owner = page.getByRole('radio', { name: '원장님', exact: true });
+  await owner.click();
+  await expect(owner).toBeChecked();
+  await expect(browse).toBeHidden();
+
+  await page.getByRole('radio', { name: '고객', exact: true }).click();
+  await expect(browse).toBeVisible();
+});
