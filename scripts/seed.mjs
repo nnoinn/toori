@@ -377,7 +377,6 @@ export async function seedDevData(sql, { now, userIds }) {
             menu_id: menu.id,
             service_type: menu.service_type,
             menu_name: menu.name,
-            designer_name: menu.designer_name,
             list_price: menu.list_price,
             duration_minutes: menu.duration_minutes,
             discount_rate: rate,
