@@ -41,6 +41,8 @@ export type ScheduleSlot = {
   /** 서버가 화면을 연 시각으로 계산한 상태(getSlotStatus) */
   status: SlotStatus;
   menuName: string;
+  /** 매물의 디자이너 이름(S-110, 12/6 nnoinn #618). 예약이 없는 칸도 보여 준다. 이름이 빈 매물은 null */
+  designerName: string | null;
   listPrice: number;
   salePrice: number;
   discountRate: number;
