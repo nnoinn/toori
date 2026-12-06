@@ -75,7 +75,14 @@ export function RecentButton() {
       <PopoverContent
         side="top"
         align="end"
+        aria-label="최근 본 매물"
         className="flex max-h-[min(32rem,70dvh)] w-[min(22rem,calc(100vw-2rem))] flex-col p-0"
+        // 열면 첫 칸인 [모두 지우기] 대신 창 자체에 초점을 둔다. Enter 한 번에 기록이 다 지워지지 않게(12/6 점검).
+        // Tab을 누르면 [모두 지우기]와 매물 줄로 간다
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
+        }}
       >
         {open ? <RecentPanel entries={entries} onNavigate={() => setOpen(false)} /> : null}
       </PopoverContent>

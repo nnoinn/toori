@@ -29,6 +29,8 @@ test('매물 상세를 열면 최근 본 매물에 남고, 버튼을 누르면 �
 
   await page.goto('/home');
   await page.getByRole('button', { name: '최근 본 매물 2개' }).click();
+  // 열면 창 자체에 초점이 간다. 첫 칸인 [모두 지우기]에 가면 Enter 한 번에 기록이 다 지워진다(12/6 점검)
+  await expect(page.getByRole('dialog', { name: '최근 본 매물' })).toBeFocused();
   const links = page.getByRole('list', { name: '최근 본 매물' }).getByRole('link');
   await expect(links).toHaveCount(2);
   await expect(links.nth(0)).toHaveAttribute('href', `/slots/${second}`);
