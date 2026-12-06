@@ -428,15 +428,6 @@ async function seedHolds(sql, now) {
     from latest, shops sh, customers c
     where s.id = latest.id and sh.id = s.shop_id and c.id = s.hold_customer_id
       and s.window_id is null and s.status = 'published' and s.publish_at <= ${now} and s.start_at > ${now}
-      and not exists (
-        select 1 from slots o
-        where o.shop_id = s.shop_id and o.id <> s.id
-          and tstzrange(o.start_at, o.end_at) && tstzrange(s.start_at, s.end_at)
-          and (o.designer_name is null or s.designer_name is null or o.designer_name = s.designer_name)
-          and (o.status = 'reserved'
-            or (o.status = 'published' and o.hold_expires_at > ${now}
-              and o.hold_customer_id is distinct from s.hold_customer_id))
-      )
     returning s.start_at, s.menu_name, s.designer_name, sh.name as shop_name, c.nickname`;
   if (rows.length === 0) {
     return ['다시 켤 시드 결제 중 매물이 없어요. 매물 시작이 지났으면 시드를 다시 넣어 달라고 해 주세요.'];
