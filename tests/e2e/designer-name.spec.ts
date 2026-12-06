@@ -80,13 +80,20 @@ test('디자이너 이름이 있는 매물은 상세와 검색 결과 카드의 
   }
 });
 
+type WindowMenuOption = { id: string; name: string; amount: number; group?: string };
+type WindowMenuRow = {
+  menuId: string;
+  name: string;
+  designerName: string | null;
+  options: WindowMenuOption[];
+};
+
 /**
  * 단원구 시드 샵의 지금 시작할 수 있는 시간대 하나와 그 서비스(보이는 순서 = 샵 메뉴 순서). 시드 시간대는 서비스가 2개다.
- * 서비스가 시간대 안에 들어가게 3시간 넘게 남은 것만 고른다
+ * 서비스가 시간대 안에 들어가게 3시간 넘게 남은 것만 고른다.
+ * 서비스마다 지금 디자이너 이름·옵션도 같이 읽어 테스트가 끝나면 그 값으로 되돌린다
  */
-async function openDanwonSeedWindow(): Promise<
-  { id: string; menus: { menuId: string; name: string }[] } | undefined
-> {
+async function openDanwonSeedWindow(): Promise<{ id: string; menus: WindowMenuRow[] } | undefined> {
   return withDb(async (sql) => {
     const [window] = await sql<{ id: string }[]>`
       select w.id from slot_windows w join shops s on s.id = w.shop_id
@@ -94,8 +101,9 @@ async function openDanwonSeedWindow(): Promise<
         and w.publish_at <= now() and w.end_at > now() + interval '3 hours' and not w.new_customer_only
       order by w.start_at limit 1`;
     if (!window) return undefined;
-    const menus = await sql<{ menuId: string; name: string }[]>`
-      select swm.menu_id as "menuId", swm.menu_name as name
+    const menus = await sql<WindowMenuRow[]>`
+      select swm.menu_id as "menuId", swm.menu_name as name,
+        swm.designer_name as "designerName", swm.extra_options as options
       from slot_window_menus swm join menus m on m.id = swm.menu_id
       where swm.window_id = ${window.id}
       order by m.sort_order, swm.menu_name`;
@@ -107,7 +115,7 @@ async function openDanwonSeedWindow(): Promise<
 async function setWindowMenu(
   windowId: string,
   menuId: string,
-  values: { designerName: string | null; options: { id: string; name: string; amount: number }[] },
+  values: { designerName: string | null; options: WindowMenuOption[] },
 ) {
   await withDb(async (sql) => {
     await sql`
@@ -164,7 +172,10 @@ test('시간대 상세는 서비스를 디자이너별로 묶고 고른 서비�
     await expect(card).not.toContainText('디자이너 서아');
   } finally {
     for (const menu of [first, second]) {
-      await setWindowMenu(window!.id, menu.menuId, { designerName: null, options: [] });
+      await setWindowMenu(window!.id, menu.menuId, {
+        designerName: menu.designerName,
+        options: menu.options,
+      });
     }
   }
 });

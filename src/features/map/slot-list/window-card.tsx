@@ -18,7 +18,7 @@ type WindowCardProps = {
   category: string;
   firstMenuName: string;
   menuCount: number;
-  /** 센 서비스의 디자이너 이름(S-110). 있으면 메뉴 옆에 "· 디자이너 지수 외 1명"으로 보인다 */
+  /** 센 서비스의 디자이너 이름(S-110). 있으면 메뉴 옆에 "· 지수 외 1명"으로 보인다 */
   designerNames: string[];
   /** 시간대 시작·끝(ISO) */
   startAt: string;
