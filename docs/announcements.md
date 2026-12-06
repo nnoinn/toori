@@ -11,6 +11,10 @@ nnoinn이 팀원에게 알릴 내용을 PR과 함께 이 파일에 추가한다.
 - 할 일: 팀원이 해야 할 것 (없으면 "없음")
 ```
 
+## 2026-12-07 · 정민석·전원 (원장님 E2E 공통 함수)
+- 원장님 E2E 11곳에 같은 모양으로 있던 함수를 모았어요. 시드 원장님 샵 id 조각은 `tests/e2e/support/seed.ts`의 `ownerShopId(sql, 원장님 이메일)`, 날짜 글자(`firstOpenDateKey`·`dateLabel`·`shortDate`·`addMinutes`)는 `tests/e2e/support/dates.ts`, 튜토리얼 기록 이름은 `tutorialMemoryKey`예요(`tests/e2e/README.md`)
+- 할 일: 새 E2E는 이 함수를 가져다 써요. 열린 PR에 같은 함수를 직접 만들어 두었으면 main을 합친 뒤 바꿔 주세요
+
 ## 2026-12-06 · 전원 (시드 결제 중 다시 켜기)
 - 시드의 "결제 중" 매물(고객 A가 원장님 A 샵 두피 클리닉, 고객 D가 디자이너 샵 본오의 지수 펌)은 시드를 넣고 10분 뒤 풀려요. 이제 `npm run scenario -- seed-holds --email <로그인 이메일>`로 같은 매물을 다시 10분 결제 중으로 만들 수 있어요. 시드를 다시 넣지 않아서 매물 주소가 그대로예요. 같은 묶음의 "다른 고객이 결제 중" 화면을 볼 때 써요
 - 할 일: 없음

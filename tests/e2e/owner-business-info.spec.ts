@@ -1,7 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
-import type postgres from 'postgres';
 
-import { signInAs, withDb } from './support/seed';
+import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 매장 설정 > 사업자 정보(#23 원장님 E2E 10번 흐름, S-101·S-102, #23 D3·D19).
 // 같은 화면이 입점 상태에 따라 다르게 동작한다: 승인 뒤에는 읽기 전용(D19), 반려면 고쳐서 다시 신청(반려 → 승인 대기, #50).
@@ -126,15 +125,6 @@ function formatBusinessNumber(digits: string) {
   return `${digits.slice(0, 3)}-${digits.slice(3, 5)}-${digits.slice(5)}`;
 }
 
-/** 원장님 A 샵 id(조각) */
-function ownerShopId(sql: postgres.Sql) {
-  return sql`
-    select s.id from shops s
-    join owners o on o.id = s.owner_id
-    join auth.users u on u.id = o.user_id
-    where u.email = ${OWNER_EMAIL}`;
-}
-
 /** 원장님 A 샵의 사업자 정보(개업일은 화면과 같은 YYYY-MM-DD 글자로) */
 async function businessInfo() {
   const [row] = await withDb(
@@ -148,7 +138,7 @@ async function businessInfo() {
     >`
       select business_name as "businessName", representative_name as "representativeName",
         business_registration_number as "businessRegistrationNumber", opened_on::text as "openedOn"
-      from shops where id = (${ownerShopId(sql)})`,
+      from shops where id = (${ownerShopId(sql, OWNER_EMAIL)})`,
   );
   return row;
 }
@@ -159,7 +149,7 @@ async function shopReview(): Promise<ShopReview> {
     (sql) => sql<ShopReview[]>`
       select status, rejection_reason as "rejectionReason", reviewed_at as "reviewedAt",
         reviewed_by as "reviewedBy", applied_at as "appliedAt", business_name as "businessName"
-      from shops where id = (${ownerShopId(sql)})`,
+      from shops where id = (${ownerShopId(sql, OWNER_EMAIL)})`,
   );
   return row;
 }
@@ -169,7 +159,7 @@ async function rejectShop(reason: string) {
   await withDb(
     (sql) => sql`
       update shops set status = 'rejected', rejection_reason = ${reason}, reviewed_at = now()
-      where id = (${ownerShopId(sql)})`,
+      where id = (${ownerShopId(sql, OWNER_EMAIL)})`,
   );
 }
 
@@ -180,6 +170,6 @@ async function restoreShopReview(review: ShopReview) {
       update shops set status = ${review.status}, rejection_reason = ${review.rejectionReason},
         reviewed_at = ${review.reviewedAt}, reviewed_by = ${review.reviewedBy},
         applied_at = ${review.appliedAt}, business_name = ${review.businessName}
-      where id = (${ownerShopId(sql)})`,
+      where id = (${ownerShopId(sql, OWNER_EMAIL)})`,
   );
 }
