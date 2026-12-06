@@ -47,9 +47,14 @@ export async function selectPublicShopProfile(
 
   const [imageUrls, menuRows] = await Promise.all([
     selectShopImageUrls(db, row.shopId),
-    // 원장님이 숨긴 메뉴는 빼고, 원장님이 정한 순서대로
+    // 원장님이 숨긴 메뉴는 빼고, 원장님이 정한 순서대로. 디자이너 이름(S-110)도 같이
     db
-      .select({ menuId: menus.id, name: menus.name, listPrice: menus.listPrice })
+      .select({
+        menuId: menus.id,
+        name: menus.name,
+        listPrice: menus.listPrice,
+        designerName: menus.designerName,
+      })
       .from(menus)
       .where(and(eq(menus.shopId, row.shopId), isNull(menus.hiddenAt)))
       .orderBy(asc(menus.sortOrder), asc(menus.createdAt)),

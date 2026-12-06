@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 
 import { Card } from '@/components/ui/card';
+import { MenuName } from '@/components/ui/menu-name';
 import { ShopSlotRow } from '@/features/map/slot-list/shop-group';
 import { type ListItem, listItemKey } from '@/features/map/slot-list/types';
 import { formatWon } from '@/lib/format';
@@ -99,7 +100,7 @@ export function ShopProfileView({
             <ul className="flex flex-col divide-y text-sm">
               {profile.menus.map((menu) => (
                 <li key={menu.menuId} className="flex items-baseline justify-between gap-3 py-2">
-                  <span className="min-w-0">{menu.name}</span>
+                  <MenuName name={menu.name} designerName={menu.designerName} wrap />
                   <span className="shrink-0 tabular-nums">{formatWon(menu.listPrice)}</span>
                 </li>
               ))}
