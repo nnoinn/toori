@@ -11,6 +11,7 @@ import { formatKstDateTime } from '@/lib/time';
 import { ensureAdminPage } from '@/server/auth';
 
 import { selectOpenDisputeSummary } from './disputes/queries';
+import { countOpenInquiries } from './inquiries/queries';
 import { countOpenReports } from './reports/queries';
 import { countPaymentIssues } from './payment-issues/queries';
 import { countActiveHolds } from './settlements/hold-queries';
@@ -42,6 +43,9 @@ export default function AdminHomePage() {
         </Suspense>
         <Suspense fallback={<CardSkeleton />}>
           <OpenReportsCard />
+        </Suspense>
+        <Suspense fallback={<CardSkeleton />}>
+          <OpenInquiriesCard />
         </Suspense>
         <Suspense fallback={<CardSkeleton />}>
           <SettlementHoldsCard />
@@ -125,6 +129,27 @@ async function OpenReportsCard() {
         곳
       </p>
       {reports > 0 ? <p className="mt-1 text-sm text-muted-foreground">신고 {reports}건</p> : null}
+    </LinkCard>
+  );
+}
+
+async function OpenInquiriesCard() {
+  await ensureAdminPage();
+  const { count, oldestAt } = await countOpenInquiries(getDb());
+  return (
+    <LinkCard
+      href="/admin/inquiries"
+      title="문의"
+      description="고객·원장님이 앱에서 보낸 문의에 답변해요"
+    >
+      <p className="text-2xl font-bold">
+        답변 대기 <span className={count > 0 ? 'text-destructive' : 'text-primary'}>{count}</span>건
+      </p>
+      {oldestAt ? (
+        <p className="mt-1 text-sm text-muted-foreground">
+          가장 오래된 문의 {formatKstDateTime(oldestAt)}
+        </p>
+      ) : null}
     </LinkCard>
   );
 }
