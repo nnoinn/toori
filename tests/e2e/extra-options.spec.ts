@@ -60,12 +60,14 @@ test('추가 요금 옵션이 있는 매물은 상세의 가격 아래에 옵션
   expect(slot, '단원구의 게시중 시드 매물').toBeDefined();
   await setExtraOptions(slot!.id, OPTIONS);
   try {
-    // 매물 상세: 가격 바로 아래 상자. 적은 순서 그대로, 묶음 이름 아래에 "하나만 고를 수 있어요"
+    // 매물 상세: 가격 바로 아래 상자. 적은 순서 그대로, 묶음 줄은 묶음 이름만(12/6 nnoinn, #711 리뷰)
     await page.goto(`/slots/${slot!.id}`);
     const box = page.getByRole('region', { name: '추가 요금 옵션' });
     await expect(box).toBeVisible();
-    await expect(box).toContainText('할인 없이 정가예요');
-    await expect(box).toContainText('기장 · 하나만 고를 수 있어요');
+    await expect(box.getByText('기장', { exact: true })).toBeVisible();
+    // 할인 없음·하나만 고르기 안내는 매물 상세에서 뺐다(옵션을 고르는 예약 확인에서 보여 준다)
+    await expect(box).not.toContainText('할인 없이 정가');
+    await expect(box).not.toContainText('하나만 고를 수 있어요');
     await expect(box.getByRole('listitem')).toHaveText([
       /어깨 아래 기장\s*\+5,000원/,
       /가슴 아래 기장\s*\+10,000원/,
