@@ -119,6 +119,15 @@ test('안내를 처음 보는 원장님: 체크 목록에서 매물 등록으로
   const guide = page.locator('[data-slot=card]').filter({ hasText: '사용 안내' });
   await expect(guide).toContainText('건너뛰었거나 이미 본 안내가 있어요.');
   await expect(guide).toContainText(`대시보드 맨 위 ${CHECKLIST_TITLE} 목록과`);
+  // 새로 연 화면은 기록을 읽기 전에 체크 목록을 그리지 않아서, 위 5단계의 새로고침 확인만으로는 다시 나타나는 것을 놓친다
+  // (건너뛰기를 이번 방문에서만 기억하게 일부러 깨도 통과했다, #759). 위 안내 글은 기록을 읽은 뒤에 나오므로 이 화면은 준비됐고,
+  // 여기서 왼쪽 메뉴로 대시보드에 가면(화면 안 이동) 체크 목록은 기록을 읽은 채로 그려진다. 그때 보이지 않아야 한다
+  await page.getByRole('link', { name: '대시보드', exact: true }).click();
+  await expect(page).toHaveURL(/\/owner$/);
+  await expect(page.getByRole('heading', { name: '대시보드' })).toBeVisible();
+  await expect(checklist).toHaveCount(0);
+  await page.getByRole('link', { name: '내 계정', exact: true }).click();
+  await expect(guide).toContainText('건너뛰었거나 이미 본 안내가 있어요.');
   await guide.getByRole('button', { name: '사용 안내 다시 보기', exact: true }).click();
   await expect(guide.getByRole('button', { name: '사용 안내 다시 보기' })).toHaveCount(0);
   expect(await memoryOf(page, memoryKey), '다시 보기는 기록을 지운다').toBeNull();
