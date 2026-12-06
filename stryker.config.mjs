@@ -78,6 +78,8 @@ const config = {
     'src/app/owner/(console)/notifications/owner-notifications.ts',
     // 11/29: 사진으로 메뉴 등록(S-109) 초안 규칙(범위 가격·소요 시간·이미 있는 메뉴·한도)
     'src/app/owner/(console)/settings/menu/menu-photo.ts',
+    // 12/6: 메뉴판 사진을 진짜 AI로 읽을 때의 답 정리(가격·소요 시간·서비스 종류·추가 요금)와 실패 안내(S-109, 연결 30)
+    'src/app/owner/(console)/settings/menu/menu-photo-ai.ts',
     // 운영자 화면 규칙(강규민). 주소 폴더 [reservationId]는 *로 쓴다
     'src/app/admin/jobs/status.ts',
     'src/app/admin/settlements/hold-panel.ts',
