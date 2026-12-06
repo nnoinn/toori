@@ -42,6 +42,8 @@ export type OwnerReservation = {
   endAt: Date;
   serviceType: string;
   menuName: string;
+  /** 그 예약의 디자이너 이름(S-110, 12/6 nnoinn #618). 매물에 복사된 값이고 이름이 빈 매물은 null */
+  designerName: string | null;
   durationMinutes: number;
   listPrice: number;
   discountRate: number;
@@ -78,6 +80,7 @@ export async function selectOwnerReservation(
       endAt: slots.endAt,
       serviceType: slots.serviceType,
       menuName: slots.menuName,
+      designerName: slots.designerName,
       durationMinutes: slots.durationMinutes,
       listPrice: slots.listPrice,
       discountRate: slots.discountRate,

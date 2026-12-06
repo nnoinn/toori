@@ -3,6 +3,7 @@
 // 서버 흐름 테스트(tests/flows/)처럼 화면이 부르는 실제 서버 함수를 테스트 DB에서 부르고, 로그인·시각과
 // 요청이 있어야 도는 Next.js 도구(쿠키·헤더·after·refresh)만 가짜로 바꾼다. 예약은 FLOW-01과 같은 실제 결제 흐름(bookSlot)으로 만든다.
 // 내 예약 상세 화면은 getMyReservationDetail이 NOT_FOUND면 404(notFound)를 보여 준다([reservationId]/page.tsx).
+// 내 문의 상세(C-109)는 getMyInquiry가 INQUIRY_NOT_FOUND면 404를 보여 준다(me/inquiries/[inquiryId]/page.tsx).
 
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -15,7 +16,9 @@ import {
   getMyReservations,
 } from '@/app/(customer)/(tabs)/reservations/queries';
 import { RESERVATION_TABS } from '@/app/(customer)/(tabs)/reservations/reservation-tabs';
-import { customers, favorites } from '@/db/schema';
+import { customers, favorites, inquiries } from '@/db/schema';
+import { getInquiryReservation, getMyInquiry, listMyInquiries } from '@/server/inquiries';
+import { submitInquiry } from '@/server/inquiries/actions';
 import { getMyHold, holdSlot, previewCheckoutAmount } from '@/server/payments/checkout';
 
 import { createTestCustomer, createTestShop } from '../../../tests/db/fixtures';
@@ -78,6 +81,15 @@ async function favoriteShopsOf(tx: TestTx, customerId: string) {
     .from(favorites)
     .where(eq(favorites.customerId, customerId));
   return rows.map((row) => row.shopId);
+}
+
+/** 이 고객이 보낸 문의 id들 */
+async function inquiriesOf(tx: TestTx, customerId: string) {
+  const rows = await tx
+    .select({ id: inquiries.id })
+    .from(inquiries)
+    .where(eq(inquiries.customerId, customerId));
+  return rows.map((row) => row.id);
 }
 
 describeDb('고객 화면 권한 점검 (X-102, 실제 DB)', () => {
@@ -202,6 +214,56 @@ describeDb('고객 화면 권한 점검 (X-102, 실제 DB)', () => {
       expect(await updateMyProfile(change)).toMatchObject(wrongMode);
 
       expect(await profileOf(tx, a.customerId)).toEqual(aBefore);
+    });
+  });
+
+  it('다른 손님의 문의 id로 내 문의 상세를 열면 찾을 수 없고(화면은 404) 내 문의에도 없으며, 다른 손님의 예약은 문의에 붙일 수 없다', async () => {
+    await withRollback(async (tx) => {
+      flow.db = tx;
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const a = await createTestCustomer(tx);
+      const b = await createTestCustomer(tx);
+      const booked = await bookSlot(tx, { shop, customer: a, ...SLOT_TIMES, ...A_BOOKING });
+
+      // A는 자기 예약을 붙여 문의를 보내고 상세·목록에서 본다(막는 조건이 아무 문의나 막지 않는지)
+      signIn(a.userId, 'customer');
+      expect(dataOf(await getInquiryReservation(booked.reservationId))).toMatchObject({
+        id: booked.reservationId,
+      });
+      const { inquiryId } = dataOf(
+        await submitInquiry({
+          account: 'customer',
+          category: 'booking_payment',
+          body: '예약 시간을 바꿀 수 있나요?',
+          reservationId: booked.reservationId,
+        }),
+      );
+      expect(dataOf(await getMyInquiry(inquiryId))).toMatchObject({
+        id: inquiryId,
+        reservation: { id: booked.reservationId },
+      });
+      expect(dataOf(await listMyInquiries()).map((item) => item.id)).toEqual([inquiryId]);
+
+      // B는 A의 문의 id로 열 수 없고 내 문의에도 없다. 모양이 틀린 id도 같다
+      signIn(b.userId, 'customer');
+      const inquiryNotFound = { ok: false, error: { code: 'INQUIRY_NOT_FOUND' } };
+      expect(await getMyInquiry(inquiryId)).toMatchObject(inquiryNotFound);
+      expect(await getMyInquiry('not-an-inquiry-id')).toMatchObject(inquiryNotFound);
+      expect(dataOf(await listMyInquiries())).toEqual([]);
+
+      // B는 A의 예약을 쓰기 창에 붙이거나 그 예약을 붙여 문의를 보낼 수 없다
+      const reservationNotFound = { ok: false, error: { code: 'RESERVATION_NOT_FOUND' } };
+      expect(await getInquiryReservation(booked.reservationId)).toMatchObject(reservationNotFound);
+      expect(
+        await submitInquiry({
+          account: 'customer',
+          category: 'booking_payment',
+          body: '이 예약이 궁금해요',
+          reservationId: booked.reservationId,
+        }),
+      ).toMatchObject(reservationNotFound);
+      expect(await inquiriesOf(tx, b.customerId)).toEqual([]);
+      expect(await inquiriesOf(tx, a.customerId)).toEqual([inquiryId]);
     });
   });
 });
