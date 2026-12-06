@@ -146,7 +146,7 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
               ? undefined
               : suggestion.status === 'suggested'
                 ? suggestion.items
-                : undefined
+                : []
           }
         />
       }

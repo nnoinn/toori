@@ -138,7 +138,7 @@ function SlotFormBody({
   // 이 화면에서 올린 권유의 시작 시각
   const [posted, setPosted] = useState<ReadonlySet<string>>(() => new Set());
 
-  const [step, setStep] = useState<StepNumber>(edit?.openStep ?? (first ? 2 : 1));
+  const [step, setStep] = useState<StepNumber>(edit?.openStep ?? (first ? 3 : 1));
   const [menuId, setMenuId] = useState<string | null>(edit?.menuId ?? first?.menuId ?? null);
   // ① 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 이름. 빈 목록이면 전체. 단계를 오가도 남게 여기 둔다
   const [designers, setDesigners] = useState<string[]>([]);
