@@ -34,6 +34,9 @@ import {
 const ONE_COLUMN_MAX_CELLS = 24;
 /** 30분 칸 높이(px). 영업시간 표의 1시간 줄과 같다 */
 const CELL_PX = 28;
+/** 마감할 시간(tone="close")의 고른 칸 색. 빨간색 60%를 카드 흰색과 섞은 불투명한 색이라 칸 사이 선이 비치지 않고,
+ *  밝기가 고른 시간의 초록(#10b981)과 비슷하다(12/6 nnoinn, #716) */
+const CLOSE_FILL = 'bg-[color-mix(in_srgb,var(--color-destructive)_60%,var(--color-card))]';
 
 type Drag = { anchor: number; on: boolean; base: ReadonlySet<number>; last: number };
 
@@ -50,7 +53,7 @@ export function WindowTimetable({
   /** 켜진 칸(cells의 번호) */
   selected: ReadonlySet<number>;
   onChange: (next: Set<number>) => void;
-  /** 고른 칸 색. open은 올릴 시간(진한 초록, 시간대 매물), close는 마감할 시간(붉은 계열을 60%로 칠해 톤을 낮춤, 부분 마감 S-210, 12/6 nnoinn) */
+  /** 고른 칸 색. open은 올릴 시간(진한 초록, 시간대 매물), close는 마감할 시간(톤을 낮춘 붉은 계열 CLOSE_FILL, 부분 마감 S-210, 12/6 nnoinn) */
   tone?: TimetableTone;
 }) {
   const drag = useRef<Drag | null>(null);
@@ -257,10 +260,7 @@ export function WindowTimetable({
       <div aria-hidden className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <span
-            className={cn(
-              'size-3.5 rounded-[5px]',
-              tone === 'close' ? 'bg-destructive/60' : 'bg-primary',
-            )}
+            className={cn('size-3.5 rounded-[5px]', tone === 'close' ? CLOSE_FILL : 'bg-primary')}
           />
           {tone === 'close' ? '마감할 시간' : '고른 시간'}
         </span>
@@ -276,8 +276,7 @@ export function WindowTimetable({
 /** 시간표 고른 칸의 색 */
 export type TimetableTone = 'open' | 'close';
 
-/** 고른 시간(진한 초록, 마감할 시간은 붉은 계열)과 잠긴 시간(회색) 둥근 막대. 막대 첫 줄에 묶음 시간이나 잠긴 이유를 적는다.
- *  마감할 시간의 빨간색은 60%로 칠해 고른 시간의 초록(#10b981)과 밝기를 맞춘다(12/6 nnoinn, #716) */
+/** 고른 시간(진한 초록, 마감할 시간은 붉은 계열)과 잠긴 시간(회색) 둥근 막대. 막대 첫 줄에 묶음 시간이나 잠긴 이유를 적는다. */
 function Bar({ bar, tone }: { bar: TimetableBar; tone: TimetableTone }) {
   return (
     <div
@@ -287,7 +286,7 @@ function Bar({ bar, tone }: { bar: TimetableBar; tone: TimetableTone }) {
         bar.kind !== 'selected'
           ? 'bg-muted text-muted-foreground'
           : tone === 'close'
-            ? 'bg-destructive/60 font-semibold text-white'
+            ? cn(CLOSE_FILL, 'font-semibold text-white')
             : 'bg-primary font-semibold text-primary-foreground',
       )}
       style={{ top: bar.from * CELL_PX + 2, height: bar.cells * CELL_PX - 4 }}
