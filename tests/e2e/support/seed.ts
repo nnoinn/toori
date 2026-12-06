@@ -6,10 +6,19 @@ import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import postgres from 'postgres';
 
+import { DESIGNER_SEED_SHOP_KEYS } from '../../../scripts/seed-data.mjs';
+
 /** 시드 계정(scripts/seed-data.mjs SEED_ACCOUNTS). 고객 A는 시드가 다른 매물 하나를 홀딩해 두므로 홀딩 흐름에는 B를 쓴다 */
 export type SeedAccount = 'customer-a' | 'customer-b' | 'customer-c' | 'owner-a' | 'owner-l';
 
 const SEED_EMAIL_DOMAIN = 'seed.test';
+/**
+ * 디자이너 이름 비교용 시드 샵(m·n·o, 12/6)의 원장님. 같은 시간 묶음(다른 고객 결제 중·같은 시간 예약으로 마감)이 있어서
+ * 아래 seedSlotIds가 고르는 시드 매물에서 뺀다. 고른 매물이 묶음 때문에 막혀 다른 흐름이 꼬이지 않게
+ */
+const DESIGNER_SHOP_OWNER_EMAILS = DESIGNER_SEED_SHOP_KEYS.map(
+  (key) => `owner-${key}@${SEED_EMAIL_DOMAIN}`,
+);
 // src/server/auth/account-mode.ts ACCOUNT_MODE_COOKIE
 const ACCOUNT_MODE_COOKIE = 'account_mode';
 
@@ -118,6 +127,7 @@ async function seedSlotIds({
       join owners o on o.id = sh.owner_id
       join auth.users u on u.id = o.user_id
       where u.email like ${`%@${SEED_EMAIL_DOMAIN}`}
+        and u.email not in ${sql(DESIGNER_SHOP_OWNER_EMAILS)}
         and sh.status = 'approved'
         and s.status in ('scheduled', 'published')
         and s.window_id is null

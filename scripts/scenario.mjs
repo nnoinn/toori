@@ -26,7 +26,7 @@ export const COMMANDS = {
   status: '지금 내 계정 상태 보기',
   'customer-existing': '<샵> 그 샵의 기존 고객으로 만들기(이용 완료 이력 하나). 신규 고객 전용 매물이 안 보이게 된다',
   'customer-new': '<샵> 그 샵의 신규 고객으로 되돌리기(이 명령이 만든 이력을 지움)',
-  'my-reservations': '내 예약 탭용 예약 만들기: 예정·지난(이용 완료)·취소·노쇼 하나씩',
+  'my-reservations': '[샵] 내 예약 탭용 예약 만들기: 예정·지난(이용 완료)·취소·노쇼 하나씩. 샵을 비우면 d, m·n·o를 고르면 디자이너 이름이 붙는다',
   'my-coupons': '내 고객 계정에 쿠폰 3장 넣기: 기한 넉넉·기한 3일 남음·기한 지남(쿠폰 고르기 C-407 확인용)',
   'hold-by-other': '원장님 A 샵 게시중 매물 하나를 다른 고객이 결제 중으로(10분 뒤 풀림)',
   'owner-shop': '<pending|approved|rejected> 내 원장님 샵 만들기와 입점 상태 바꾸기',
@@ -81,7 +81,15 @@ async function ensureCustomer(sql, userId) {
   return created.id;
 }
 
-/** 시드 샵(a~l). 고객 화면에 보이도록 승인된 샵이어야 한다 */
+/**
+ * 그 샵의 보이는 메뉴(정렬 순서). 매물을 여러 개 만들 때 차례로 돌려 써서, 메뉴마다 디자이너 이름이 있으면
+ * 여러 디자이너가 섞인다(S-110, 12/6)
+ */
+const visibleMenus = (sql, shopId) => sql`
+  select id, service_type, name, list_price, duration_minutes, designer_name from menus
+  where shop_id = ${shopId} and hidden_at is null order by sort_order`;
+
+/** 시드 샵(a~o). 고객 화면에 보이도록 승인된 샵이어야 한다. menu는 첫 메뉴, menus는 보이는 메뉴 전체 */
 async function seedShop(sql, key) {
   const shop = SEED_SHOPS.find((s) => s.key === key);
   if (!shop) {
@@ -97,10 +105,8 @@ async function seedShop(sql, key) {
     where p.email = ${`owner-${key}@${SEED_EMAIL_DOMAIN}`}`;
   if (!row) throw new ScenarioError('시드 샵이 없어요. nnoinn·강규민에게 시드를 넣어 달라고 해 주세요.');
   if (row.status !== 'approved') throw new ScenarioError(`${row.name}은 승인된 샵이 아니에요.`);
-  const [menu] = await sql`
-    select id, service_type, name, list_price, duration_minutes from menus
-    where shop_id = ${row.id} and hidden_at is null order by sort_order limit 1`;
-  return { ...row, menu };
+  const menus = await visibleMenus(sql, row.id);
+  return { ...row, menu: menus[0], menus };
 }
 
 async function seedCustomer(sql, key) {
@@ -118,6 +124,8 @@ function slotRow({ shopId, menu, startAt, status, description, createdBy, rate =
     menu_id: menu.id,
     service_type: menu.service_type,
     menu_name: menu.name,
+    // 디자이너 이름은 앱이 매물을 올릴 때처럼 메뉴에서 복사한다(S-110)
+    designer_name: menu.designer_name ?? null,
     menu_description: description,
     list_price: menu.list_price,
     duration_minutes: menu.duration_minutes,
@@ -134,14 +142,21 @@ function slotRow({ shopId, menu, startAt, status, description, createdBy, rate =
   };
 }
 
-/** 매물을 넣는다. 같은 샵의 살아 있는 매물과 시간이 겹치면(S-209) 1시간씩 미뤄서 다시 넣는다 */
+/** 안내 문구의 메뉴 이름과 디자이너 이름(있을 때만) */
+const designerLabel = (slot) => `${slot.menu_name}${slot.designer_name ? ` · 디자이너 ${slot.designer_name}` : ''}`;
+
+/**
+ * 매물을 넣는다. 같은 묶음의 예약과 시간이 겹치거나(slots_same_time_reserved) 같은 서비스·같은 시작 시각의 매물이 있으면
+ * (slots_same_menu_start_unique, S-110) 1시간씩 미뤄서 다시 넣는다
+ */
 async function insertSlot(sql, row) {
   for (let i = 0; i < 24; i++) {
     try {
       await sql.savepoint((sp) => sp`insert into slots ${sp(row)}`);
       return row;
     } catch (error) {
-      if (error?.code !== '23P01') throw error;
+      const sameMenuStart = error?.code === '23505' && error?.constraint_name === 'slots_same_menu_start_unique';
+      if (error?.code !== '23P01' && !sameMenuStart) throw error;
       row.start_at = new Date(row.start_at.getTime() + HOUR);
       row.end_at = new Date(row.end_at.getTime() + HOUR);
       row.publish_at = new Date(row.publish_at.getTime() + HOUR);
@@ -316,9 +331,9 @@ async function customerNew(sql, me, key) {
   return [`${shop.name}의 신규 고객이 됐어요. 이 샵의 신규 고객 전용 매물이 보여야 해요.`];
 }
 
-async function myReservations(sql, me, now) {
+async function myReservations(sql, me, key, now) {
   const customerId = await ensureCustomer(sql, me.id);
-  const shop = await seedShop(sql, 'd');
+  const shop = await seedShop(sql, key);
   const tag = `${myTag(me.id)} reservations`;
   // 지난번에 만든 내 예약 세트를 먼저 지운다(다시 실행해도 한 벌만)
   const prev = () => sql`
@@ -336,15 +351,16 @@ async function myReservations(sql, me, now) {
   ];
   const out = [];
   const bookings = [];
-  for (const p of plan) {
+  for (const [i, p] of plan.entries()) {
+    const menu = shop.menus[i % shop.menus.length];
     const slot = await insertSlot(
       sql,
-      slotRow({ shopId: shop.id, menu: shop.menu, startAt: new Date(p.at), status: p.status, description: tag, createdBy: shop.owner_user_id, now }),
+      slotRow({ shopId: shop.id, menu, startAt: new Date(p.at), status: p.status, description: tag, createdBy: shop.owner_user_id, now }),
     );
     bookings.push(
       bookingRows({ slot, customerId, recordedBy: shop.owner_user_id, now, visit: p.visit, paymentPrefix: myPayment(me.id), policyVersion: 'scenario' }),
     );
-    out.push(`- ${p.label} · ${shop.name} · ${fmt(slot.start_at)}`);
+    out.push(`- ${p.label} · ${shop.name} · ${fmt(slot.start_at)} · ${designerLabel(slot)}`);
   }
   await insertBookings(sql, bookings);
   return ['내 예약 4건을 만들었어요(내 예약 탭 확인용).', ...out];
@@ -445,12 +461,11 @@ async function ownerShop(sql, me, statusValue, now) {
 async function ownerSlots(sql, me, now) {
   const shop = await myShop(sql, me.id);
   if (!shop) throw new ScenarioError('내 샵이 없어요. 먼저 owner-shop approved를 실행해 주세요.');
-  let [menu] = await sql`
-    select id, service_type, name, list_price, duration_minutes from menus
-    where shop_id = ${shop.id} and hidden_at is null order by sort_order limit 1`;
-  if (!menu) {
-    [menu] = await sql`insert into menus ${sql({ shop_id: shop.id, service_type: 'cut', name: `${TAG} 커트`, list_price: 25000, duration_minutes: 60, sort_order: 0 })}
-      returning id, service_type, name, list_price, duration_minutes`;
+  // 보이는 메뉴를 차례로 돌려 쓴다. 메뉴마다 디자이너 이름을 넣어 두면 매물에 여러 디자이너가 섞인다(S-110, 12/6)
+  let menus = await visibleMenus(sql, shop.id);
+  if (menus.length === 0) {
+    menus = await sql`insert into menus ${sql({ shop_id: shop.id, service_type: 'cut', name: `${TAG} 커트`, list_price: 25000, duration_minutes: 60, sort_order: 0 })}
+      returning id, service_type, name, list_price, duration_minutes, designer_name`;
   }
   const tag = `${myTag(me.id)} owner`;
   const prev = () => sql`select o.id from orders o join slots sl on sl.id = o.slot_id where sl.menu_description = ${tag}`;
@@ -473,7 +488,8 @@ async function ownerSlots(sql, me, now) {
   ];
   const out = [];
   const bookings = [];
-  for (const p of plan) {
+  for (const [i, p] of plan.entries()) {
+    const menu = menus[i % menus.length];
     const slot = await insertSlot(
       sql,
       slotRow({ shopId: shop.id, menu, startAt: new Date(p.at), status: p.status, description: tag, createdBy: ownerRow.user_id, closeReason: p.closeReason ?? null, now }),
@@ -483,7 +499,7 @@ async function ownerSlots(sql, me, now) {
         bookingRows({ slot, customerId: p.customer, recordedBy: me.id, now, paymentPrefix: myPayment(me.id), policyVersion: 'scenario' }),
       );
     }
-    out.push(`- ${p.label} · ${fmt(slot.start_at)}`);
+    out.push(`- ${p.label} · ${fmt(slot.start_at)} · ${designerLabel(slot)}`);
   }
   await insertBookings(sql, bookings);
   if (shop.status !== 'approved') out.push(`※ 내 샵은 지금 ${SHOP_STATUS_LABEL[shop.status]}이라 고객 화면에는 안 보여요.`);
@@ -546,7 +562,7 @@ export async function runScenario(sql, { email, command, arg, now }) {
     case 'customer-new':
       return customerNew(sql, me, arg);
     case 'my-reservations':
-      return myReservations(sql, me, now);
+      return myReservations(sql, me, arg ?? 'd', now);
     case 'my-coupons':
       return myCoupons(sql, me, now);
     case 'hold-by-other':
