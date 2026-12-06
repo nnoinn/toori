@@ -8,6 +8,7 @@
 import Link from 'next/link';
 import { cn } from 'cn';
 import { Circle, CircleCheck } from 'lucide-react';
+import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -17,8 +18,9 @@ import { hideChecklist, useTutorialMemory } from './use-tutorial-memory';
 
 export function TutorialChecklist({ shopId, steps }: { shopId: string; steps: ChecklistStep[] }) {
   const memory = useTutorialMemory(shopId);
-  // 기록을 읽기 전(처음 그릴 때)이나 건너뛰었으면 그리지 않는다
-  if (!memory || memory.checklistHidden) return null;
+  // (임시 깨 보기) 건너뛰기를 이번 방문에서만 기억한다. 새로고침하면 다시 보인다
+  const [hiddenHere, setHiddenHere] = useState(false);
+  if (!memory || hiddenHere) return null;
 
   const current = steps.find((step) => !step.done)?.key;
   return (
@@ -35,7 +37,15 @@ export function TutorialChecklist({ shopId, steps }: { shopId: string; steps: Ch
           있어요.
         </p>
         <CardAction>
-          <Button type="button" variant="ghost" size="sm" onClick={() => hideChecklist(shopId)}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              hideChecklist(shopId);
+              setHiddenHere(true);
+            }}
+          >
             건너뛰기
           </Button>
         </CardAction>
