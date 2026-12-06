@@ -111,7 +111,7 @@ test('안내를 처음 보는 원장님: 체크 목록에서 매물 등록으로
     seenTours: ['slot_single', 'slot_window'],
   });
   await page.reload();
-  await expect(page.getByRole('heading', { name: '대시보드' })).toBeVisible();
+  await expectDashboardContent(page);
   await expect(checklist).toHaveCount(0);
 
   // 6. 내 계정 "사용 안내" [사용 안내 다시 보기] → 체크 목록과 말풍선이 처음처럼 돌아온다
@@ -124,7 +124,7 @@ test('안내를 처음 보는 원장님: 체크 목록에서 매물 등록으로
   // 여기서 왼쪽 메뉴로 대시보드에 가면(화면 안 이동) 체크 목록은 기록을 읽은 채로 그려진다. 그때 보이지 않아야 한다
   await page.getByRole('link', { name: '대시보드', exact: true }).click();
   await expect(page).toHaveURL(/\/owner$/);
-  await expect(page.getByRole('heading', { name: '대시보드' })).toBeVisible();
+  await expectDashboardContent(page);
   await expect(checklist).toHaveCount(0);
   await page.getByRole('link', { name: '내 계정', exact: true }).click();
   await expect(guide).toContainText('건너뛰었거나 이미 본 안내가 있어요.');
@@ -159,13 +159,24 @@ test('안내를 처음 보는 원장님: 체크 목록에서 매물 등록으로
     '다시 보기를 누르면 매물 등록·예약 상세의 안내 말풍선이 처음처럼 다시 보여요.',
   );
   await expect(guide).not.toContainText(CHECKLIST_TITLE);
-  await page.goto('/owner');
-  await expect(page.getByRole('heading', { name: '대시보드' })).toBeVisible();
+  // 위 6단계처럼 기록을 읽은 내 계정 화면에서 메뉴로 대시보드에 가서 본다
+  await page.getByRole('link', { name: '대시보드', exact: true }).click();
+  await expect(page).toHaveURL(/\/owner$/);
+  await expectDashboardContent(page);
   await expect(checklist).toHaveCount(0);
   await expect(page.getByRole('region', { name: new RegExp(`^${CHECKLIST_TITLE}`) })).toHaveCount(
     0,
   );
 });
+
+/**
+ * 대시보드 본문(날짜 탭)이 그려질 때까지 기다린다. 체크 목록은 제목 아래 나중에 받아 오는 칸(Suspense) 안에서 날짜 탭과 같이 오므로,
+ * 제목만 보고 '체크 목록이 없다'고 보면 아직 안 온 것을 없다고 본다(#759 깨 보기에서 놓쳤다)
+ */
+async function expectDashboardContent(page: Page) {
+  await expect(page.getByRole('heading', { name: '대시보드' })).toBeVisible();
+  await expect(page.getByRole('tablist', { name: '날짜' })).toBeVisible();
+}
 
 /** 화면별 말풍선(제목이 이름인 창) */
 function bubble(page: Page, title: string) {
