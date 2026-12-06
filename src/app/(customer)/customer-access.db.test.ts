@@ -232,6 +232,7 @@ describeDb('고객 화면 권한 점검 (X-102, 실제 DB)', () => {
       });
       const { inquiryId } = dataOf(
         await submitInquiry({
+          account: 'customer',
           category: 'booking_payment',
           body: '예약 시간을 바꿀 수 있나요?',
           reservationId: booked.reservationId,
@@ -255,6 +256,7 @@ describeDb('고객 화면 권한 점검 (X-102, 실제 DB)', () => {
       expect(await getInquiryReservation(booked.reservationId)).toMatchObject(reservationNotFound);
       expect(
         await submitInquiry({
+          account: 'customer',
           category: 'booking_payment',
           body: '이 예약이 궁금해요',
           reservationId: booked.reservationId,
