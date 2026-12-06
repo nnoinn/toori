@@ -149,14 +149,16 @@ export function ShopGroupBlock({
 export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: string }) {
   const rowBase =
     'flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
+  // 줄이 좁으면 가격을 시술·시각 아래 줄로 내린다(시각 글자가 쪼개지지 않게). 폰은 하트 자리 때문에 늘 내리고,
+  // PC는 줄 넓이(@container)가 24rem(384px)보다 좁을 때만 내린다. PC 지도 옆 목록(400px 칸)은 줄이 300px라
+  // 한 줄에 두면 시각이 다섯 줄로 쪼개졌다(12/6 점검). 목록·매물 상세·샵 프로필은 500px가 넘어 한 줄 그대로다
+  const rowStack =
+    'min-w-0 flex-1 max-md:flex-col max-md:items-start max-md:gap-1 @max-sm:flex-col @max-sm:items-start @max-sm:gap-1';
 
   if (item.kind === 'window') {
     return (
-      <div className="-mx-2 flex items-center gap-1">
-        <Link
-          href={`/windows/${item.windowId}`}
-          className={cn(rowBase, 'min-w-0 flex-1 max-md:flex-col max-md:items-start max-md:gap-1')}
-        >
+      <div className="@container -mx-2 flex items-center gap-1">
+        <Link href={`/windows/${item.windowId}`} className={cn(rowBase, rowStack)}>
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="flex min-w-0 items-center gap-1.5">
               <Badge className="shrink-0 bg-primary/10 text-primary">시간대</Badge>
@@ -169,7 +171,7 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
             </span>
             <SlotBadges kinds={item.badges} />
           </span>
-          <span className="flex shrink-0 flex-col items-end text-sm max-md:flex-row max-md:gap-1.5">
+          <span className="flex shrink-0 flex-col items-end text-sm max-md:flex-row max-md:gap-1.5 @max-sm:flex-row @max-sm:gap-1.5">
             <span className="font-bold text-sale">최대 {item.maxDiscountRate}%</span>
             <span className="font-bold">{formatWon(item.minSalePrice)}부터</span>
           </span>
@@ -186,15 +188,10 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
   const onHold = item.badges.includes('onHold');
   const imminent = item.badges.includes('imminent');
   return (
-    <div className="-mx-2 flex items-center gap-1">
+    <div className="@container -mx-2 flex items-center gap-1">
       <Link
         href={`/slots/${item.slotId}`}
-        className={cn(
-          rowBase,
-          // 폰은 하트 자리 때문에 가격을 시술·시각 아래 줄로 내린다(시각 글자가 쪼개지지 않게)
-          'min-w-0 flex-1 max-md:flex-col max-md:items-start max-md:gap-1',
-          onHold && 'opacity-60',
-        )}
+        className={cn(rowBase, rowStack, onHold && 'opacity-60')}
       >
         <span className="flex min-w-0 flex-col gap-0.5">
           <MenuName name={item.menuName} designerName={item.designerName} className="text-sm" />
@@ -214,7 +211,7 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
           salePrice={item.salePrice}
           discountRate={item.discountRate}
           size="sm"
-          className="shrink-0 justify-end text-right max-md:justify-start max-md:text-left"
+          className="shrink-0 justify-end text-right max-md:justify-start max-md:text-left @max-sm:justify-start @max-sm:text-left"
         />
       </Link>
       <SlotInterestHeart
