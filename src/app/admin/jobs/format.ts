@@ -20,6 +20,7 @@ export const CRON_JOB_LABELS: Record<CronJob, string> = {
   'settlement-batch': '정산 묶기',
   'slot-digest': '새 매물 알림',
   'weekly-suggest': '주간 매물 권유',
+  'condition-alerts': '조건 알림',
 };
 
 /** 언제 도는지(src/db/cron/*.sql, 한국 시간) */
@@ -29,6 +30,7 @@ export const CRON_JOB_SCHEDULES: Record<CronJob, string> = {
   'settlement-batch': '매일 0시 30분',
   'slot-digest': '매일 오후 1시',
   'weekly-suggest': '매주 월요일 오전 10시',
+  'condition-alerts': '5분마다',
 };
 
 export const CRON_STATE_LABELS: Record<CronJobState, string> = {
@@ -324,5 +326,8 @@ export function summaryView(job: CronJob, summary: unknown): SummaryView {
       return groupLines(summary, SLOT_DIGEST_GROUPS);
     case 'weekly-suggest':
       return weeklySuggestView(summary);
+    // 작업 함수가 생기면(#750) 처리 개수 이름을 더한다. 그 전에는 받은 값 그대로
+    case 'condition-alerts':
+      return rawView(summary);
   }
 }

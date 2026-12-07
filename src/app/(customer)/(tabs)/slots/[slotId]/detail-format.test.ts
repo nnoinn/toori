@@ -249,6 +249,7 @@ describe('이 샵의 다른 매물(11/18 회의 피드백 5번)', () => {
     shopName: '샵',
     category: '미용실',
     menuName: '커트',
+    designerName: null,
     startAt: '2026-11-19T02:00:00.000Z',
     listPrice: 20000,
     salePrice: 14000,

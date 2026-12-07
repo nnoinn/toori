@@ -241,6 +241,25 @@ describeDb('관심 매물 (C-211)', () => {
     });
   });
 
+  it('목록의 매물 카드에도 매물에 옮겨 적은 디자이너 이름(S-110), 비어 있으면 null', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const me = await createTestCustomer(tx);
+      const named = await insertSlot(tx, shop, '10:00', '11:00', { designerName: '지수' });
+      const unnamed = await insertSlot(tx, shop, '12:00', '13:00');
+      for (const slot of [named, unnamed]) {
+        expect(await addSlotInterest(tx, me.customerId, slot.id)).toBe(true);
+      }
+
+      const { open } = await selectInterestedItems(tx, { customerId: me.customerId, now: NOW });
+      const designerOf = (slotId: string) =>
+        open.find((item) => item.kind === 'slot' && item.slotId === slotId);
+      expect(open).toHaveLength(2);
+      expect(designerOf(named.id)).toMatchObject({ designerName: '지수' });
+      expect(designerOf(unnamed.id)).toMatchObject({ designerName: null });
+    });
+  });
+
   it('목록의 시간대: 매물과 섞여 최근 순, 지금 시작할 수 있으면 위 칸, 마감·끝나면 아래 칸, 볼 수 없는 시간대는 뺀다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });

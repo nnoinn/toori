@@ -24,6 +24,7 @@ import {
 } from './cron';
 import { PRICE_FILTER_RANGES, TIME_FILTER_RANGES } from './filters';
 import {
+  ALERT_CONDITION_MAX,
   INTEREST_DIGEST_HOUR,
   MARKETING_CONSENT_RECHECK_MONTHS,
   NOTIFICATION_CHECK_SECONDS,
@@ -90,7 +91,7 @@ describe('시간 (#48 1장)', () => {
     expect(ORDER_SWEEP_BATCH).toBe(20);
   });
 
-  it('예약 작업 경고(#373 ⑥, 11/16): 늦음은 결제 정리 30분·리마인드 15분·하루 작업 26시간·주간 작업 8일, 3번 이어서 실패, 10분 넘게 안 끝나면 멈춤, 기록 30일', () => {
+  it('예약 작업 경고(#373 ⑥, 11/16): 늦음은 결제 정리 30분·리마인드·조건 알림 15분·하루 작업 26시간·주간 작업 8일, 3번 이어서 실패, 10분 넘게 안 끝나면 멈춤, 기록 30일', () => {
     expect(CRON_STALE_MINUTES).toEqual({
       'payments-sweep': 30,
       reminders: 15,
@@ -98,6 +99,8 @@ describe('시간 (#48 1장)', () => {
       'slot-digest': 26 * 60,
       // 주간 매물 권유(S-411, #626)는 일주일 한 번이라 8일
       'weekly-suggest': 8 * 24 * 60,
+      // 조건 알림(C-604, #750)은 리마인드처럼 5분마다라 15분
+      'condition-alerts': 15,
     });
     expect(CRON_FAILURE_ALERT_COUNT).toBe(3);
     expect(CRON_RUN_TIMEOUT_MINUTES).toBe(10);
@@ -148,6 +151,10 @@ describe('알림·동의 (#48 6장)', () => {
     expect(INTEREST_DIGEST_HOUR).toBe(13);
     expect(PUSH_QUIET_HOURS).toEqual({ start: 21, end: 8 });
     expect(MARKETING_CONSENT_RECHECK_MONTHS).toBe(24);
+  });
+
+  it('조건 알림은 한 사람 5개까지(C-604, #750)', () => {
+    expect(ALERT_CONDITION_MAX).toBe(5);
   });
 
   it('관심 지역 알림 시각은 야간 금지 시간이 아니다', () => {

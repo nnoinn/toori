@@ -14,6 +14,7 @@ import { KAKAO_CHANNEL_URL, SITE_NAME } from '@/lib/site';
 import { ensureOwnerPage, getCurrentAccount } from '@/server/auth';
 import { readShopReviewStatus } from '@/server/shops/review-store';
 
+import { OWNER_INQUIRIES_PATH, OWNER_NEW_INQUIRY_PATH } from '../inquiries/inquiry-paths';
 import { OwnerPage } from '../owner-page';
 import { checklistFor, isChecklistDone } from '../tutorial/checklist';
 import { TutorialResetCard } from '../tutorial/tutorial-reset-card';
@@ -26,7 +27,7 @@ const PAGE_PATH = '/owner/account';
 
 // 원장님 내 계정 (#307, O12 원장님 알림 받기 S-404). 고객 화면의 '내 정보'처럼 계정과 설정을 한곳에서 다룬다.
 // 로그인 계정, 계정 이력(#374, 메뉴에 두지 않고 여기서 들어간다), 이 기기 푸시 알림(기기에 소리·배너로 뜨는 알림,
-// #371 11/13 이름), 고객센터(카카오톡 채널), 로그아웃, 원장님 탈퇴(#154, 로그아웃 옆에 눈에 덜 띄게. 고객 내 정보와 같은 자리).
+// #371 11/13 이름), 고객센터(문의하기 S-413·카카오톡 채널), 로그아웃, 원장님 탈퇴(#154, 로그아웃 옆에 눈에 덜 띄게. 고객 내 정보와 같은 자리).
 // 사용 안내(S-412): 건너뛰었거나 이미 본 대시보드 체크 목록·화면별 말풍선을 다시 켠다.
 // 계정 바꾸기 버튼은 두지 않는다(11/10 nnoinn): 같은 메일이어도 고객·원장님 계정은 별개라서,
 // 다른 계정으로 가려면 로그아웃한 뒤 로그인 화면에서 고른다. PC 기준
@@ -98,14 +99,22 @@ async function AccountContent() {
         </CardContent>
       </Card>
 
-      <Card>
+      {/* 문의는 쓰기 창과 보낸 문의 목록(S-413, 고객 내 정보의 고객센터와 같은 자리). 급한 일은 카카오톡 채널 */}
+      <Card role="region" aria-label="고객센터">
         <CardHeader>
           <CardTitle>고객센터</CardTitle>
           <p className="text-sm text-muted-foreground">
-            정산·이의제기·계정 문제는 {SITE_NAME} 카카오톡 채널로 문의해 주세요.
+            궁금한 점이나 불편한 점을 문의로 보내 주세요. 답변이 오면 알림으로 알려 드려요. 급한
+            일은 {SITE_NAME} 카카오톡 채널로 연락해 주세요.
           </p>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <Link href={OWNER_NEW_INQUIRY_PATH}>새 문의 쓰기</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href={OWNER_INQUIRIES_PATH}>보낸 문의</Link>
+          </Button>
           <Button asChild variant="outline">
             <a href={KAKAO_CHANNEL_URL} target="_blank" rel="noopener noreferrer">
               카카오톡 채널 열기

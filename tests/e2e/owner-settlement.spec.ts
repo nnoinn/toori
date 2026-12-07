@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import type postgres from 'postgres';
 
-import { signInAs, withDb } from './support/seed';
+import { shortDate } from './support/dates';
+import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 원장님 정산 내역(#23 원장님 E2E 6번 흐름, S-501 정산서·S-502 거래 내역).
 // 시드 원장님 A(샘플 헤어 중앙역점)에는 샘플 정산 두 장이 있다(scripts/seed-data.mjs SETTLEMENT_SAMPLES, 모두 고객 B의 예약):
@@ -11,7 +11,6 @@ import { signInAs, withDb } from './support/seed';
 // 다른 E2E가 만든 거래(결제·취소)는 오늘 처리돼서 아래 기간에 들어오지 않고, 거래 내역에서는 시드 거래만 예약번호로 찾는다
 const OWNER = 'owner-a';
 const OWNER_EMAIL = 'owner-a@seed.test';
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
 const KST_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -99,7 +98,7 @@ test('정산서는 지급일마다 한 장이고 펼치면 정산 계산과 거�
   await expect(row(calc, '뗀 패널티')).toContainText(`− ${won(0)}`);
   await expect(row(calc, '실지급액')).toContainText(won(earlier.payoutAmount));
   const payout = section(detail, '지급');
-  await expect(payout).toContainText(`${dateLabel(earlier.payoutDate)} 지급 완료`);
+  await expect(payout).toContainText(`${shortDate(earlier.payoutDate)} 지급 완료`);
   await expect(row(payout, '지급한 시각')).toContainText(kstLabel(earlier.paidAt!));
   await expect(
     detail.getByRole('heading', { name: `이 정산서의 거래 ${earlier.itemCount}건` }),
@@ -170,7 +169,7 @@ function statementRows(page: Page) {
 
 /** 접힌 정산서 줄: 지급일, 건수와 종류별 건수, 기준 금액, 실지급액, 상태 */
 async function expectStatementRow(statementRow: Locator, statement: Statement) {
-  await expect(statementRow).toContainText(dateLabel(statement.payoutDate));
+  await expect(statementRow).toContainText(shortDate(statement.payoutDate));
   await expect(statementRow).toContainText(`${statement.itemCount}건`);
   await expect(statementRow).toContainText(countsText(statement.items));
   await expect(statementRow).toContainText(won(statement.totalBaseAmount));
@@ -186,7 +185,7 @@ async function expectItemSummary(item: Locator, expected: StatementItem, stateme
   await expect(summary).toContainText(won(expected.baseAmount));
   await expect(summary).toContainText(won(expected.payoutAmount));
   await expect(summary).toContainText(
-    `${dateLabel(statement.payoutDate)} ${STATUS_LABELS[statement.status]}`,
+    `${shortDate(statement.payoutDate)} ${STATUS_LABELS[statement.status]}`,
   );
 }
 
@@ -214,15 +213,6 @@ function countsText(items: StatementItem[]): string {
     .join(' · ');
 }
 
-/** 원장님 A 샵 id(조각) */
-function ownerShopId(sql: postgres.Sql) {
-  return sql`
-    select s.id from shops s
-    join owners o on o.id = s.owner_id
-    join auth.users u on u.id = o.user_id
-    where u.email = ${OWNER_EMAIL}`;
-}
-
 /** 원장님 A 샵의 정산 두 장(지급일이 늦은 것부터)과 그 거래. 시드의 샘플 정산 그대로인지 먼저 본다 */
 async function seedStatements(): Promise<[Statement, Statement]> {
   return withDb(async (sql) => {
@@ -231,7 +221,7 @@ async function seedStatements(): Promise<[Statement, Statement]> {
         st.item_count as "itemCount", st.total_base_amount as "totalBaseAmount",
         st.total_fee_amount as "totalFeeAmount", st.payout_amount as "payoutAmount", st.paid_at as "paidAt"
       from settlements st
-      where st.shop_id = (${ownerShopId(sql)})
+      where st.shop_id = (${ownerShopId(sql, OWNER_EMAIL)})
       order by st.period_end desc`;
     expect(
       statements.map(({ status, itemCount }) => ({ status, itemCount })),
@@ -260,7 +250,7 @@ async function seedStatements(): Promise<[Statement, Statement]> {
           join reservations r on r.order_id = si.order_id
           join slots s on s.id = r.slot_id
           left join refunds rf on rf.reservation_id = r.id
-          where st.shop_id = (${ownerShopId(sql)}) and st.period_end = ${statement.payoutDate}
+          where st.shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and st.period_end = ${statement.payoutDate}
           order by si.kind, r.code`;
         return { ...statement, items };
       }),
@@ -283,23 +273,16 @@ function addDays(dateKey: string, days: number): string {
   return new Date(Date.parse(dateKey) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** 날짜 'YYYY-MM-DD' → "11/19(목)"(지급일·기간 모양) */
-function dateLabel(dateKey: string): string {
-  const [year, month, day] = dateKey.split('-').map(Number);
-  const weekday = WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
-  return `${month}/${day}(${weekday})`;
-}
-
 /** 기간 "11/12(목) ~ 11/26(목)". 해가 다르면 "2026. 12/24(목) ~ 2027. 1/7(목)"처럼 연도를 붙인다 */
 function rangeLabel(from: string, to: string): string {
-  if (from.slice(0, 4) === to.slice(0, 4)) return `${dateLabel(from)} ~ ${dateLabel(to)}`;
-  return `${from.slice(0, 4)}. ${dateLabel(from)} ~ ${to.slice(0, 4)}. ${dateLabel(to)}`;
+  if (from.slice(0, 4) === to.slice(0, 4)) return `${shortDate(from)} ~ ${shortDate(to)}`;
+  return `${from.slice(0, 4)}. ${shortDate(from)} ~ ${to.slice(0, 4)}. ${shortDate(to)}`;
 }
 
 /** 한국 시각 "11/19(목) 10:00" */
 function kstLabel(date: Date): string {
   const kst = new Date(date.getTime() + KST_MS).toISOString();
-  return `${dateLabel(kst.slice(0, 10))} ${kst.slice(11, 16)}`;
+  return `${shortDate(kst.slice(0, 10))} ${kst.slice(11, 16)}`;
 }
 
 /** "45,000원" */

@@ -7,6 +7,11 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 type StateProps = {
   title: string;
+  /**
+   * 제목을 그릴 태그. 기본은 글자(p)다. 화면에 다른 제목이 없어서 이 제목이 화면 제목이면 'h1'로 둔다
+   * (예: 404 화면, #763). 화면 읽기 프로그램이 제목으로 건너뛸 수 있게. 모양은 같다
+   */
+  titleAs?: 'p' | 'h1' | 'h2';
   description?: string;
   /** 버튼 등. 예: <Button>다시 시도</Button> */
   action?: React.ReactNode;
@@ -14,11 +19,17 @@ type StateProps = {
 };
 
 /** 데이터 없음. 예: title="주변에 매물이 없어요" */
-export function EmptyState({ title, description, action, className }: StateProps) {
+export function EmptyState({
+  title,
+  titleAs: Title = 'p',
+  description,
+  action,
+  className,
+}: StateProps) {
   return (
     <div className={cn('flex flex-col items-center gap-2 px-6 py-12 text-center', className)}>
       <Inbox className="size-8 text-muted-foreground" aria-hidden />
-      <p className="font-semibold">{title}</p>
+      <Title className="font-semibold">{title}</Title>
       {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}
     </div>
@@ -28,6 +39,7 @@ export function EmptyState({ title, description, action, className }: StateProps
 /** 오류. 서버 함수 결과의 error.message를 description으로 넘긴다 */
 export function ErrorState({
   title = '문제가 생겼어요',
+  titleAs: Title = 'p',
   description,
   action,
   className,
@@ -38,7 +50,7 @@ export function ErrorState({
       className={cn('flex flex-col items-center gap-2 px-6 py-12 text-center', className)}
     >
       <CircleAlert className="size-8 text-destructive" aria-hidden />
-      <p className="font-semibold">{title}</p>
+      <Title className="font-semibold">{title}</Title>
       {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}
     </div>

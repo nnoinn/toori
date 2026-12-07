@@ -18,6 +18,7 @@ import { formatKst } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage, type OptionalConsent } from '@/server/auth';
+import { OPTIONAL_CONSENT_NAMES } from '@/server/policy';
 
 import { labelReservation } from '../../../lookup';
 import { customerCouponViews } from '../../coupon-format';
@@ -100,8 +101,12 @@ async function Detail({ params }: { params: Params }) {
                 ],
                 ['가입', formatKst(detail.createdAt)],
                 ['탈퇴', detail.withdrawnAt ? formatKst(detail.withdrawnAt) : '-'],
-                ['관심 동네·관심 샵 새 매물 알림', labelConsent(detail.consents.interest_alert)],
-                ['이벤트·혜택 소식', labelConsent(detail.consents.marketing)],
+                [
+                  OPTIONAL_CONSENT_NAMES.interest_alert,
+                  labelConsent(detail.consents.interest_alert),
+                ],
+                [OPTIONAL_CONSENT_NAMES.marketing, labelConsent(detail.consents.marketing)],
+                [OPTIONAL_CONSENT_NAMES.night_alert, labelConsent(detail.consents.night_alert)],
                 [
                   '이용 기록',
                   `예약 ${detail.reservationCount}건 · 취소 ${detail.cancelCount}건 · 노쇼 ${detail.noShowCount}건`,

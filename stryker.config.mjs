@@ -78,6 +78,8 @@ const config = {
     'src/app/owner/(console)/notifications/owner-notifications.ts',
     // 11/29: 사진으로 메뉴 등록(S-109) 초안 규칙(범위 가격·소요 시간·이미 있는 메뉴·한도)
     'src/app/owner/(console)/settings/menu/menu-photo.ts',
+    // 12/6: 메뉴판 사진을 진짜 AI로 읽을 때의 답 정리(가격·소요 시간·서비스 종류·추가 요금)와 실패 안내(S-109, 연결 30)
+    'src/app/owner/(console)/settings/menu/menu-photo-ai.ts',
     // 운영자 화면 규칙(강규민). 주소 폴더 [reservationId]는 *로 쓴다
     'src/app/admin/jobs/status.ts',
     'src/app/admin/settlements/hold-panel.ts',
@@ -104,6 +106,8 @@ const config = {
     'src/app/(customer)/(tabs)/slots/*/share-rules.ts',
     // 신고(C-311)의 사유·메모 규칙과 실패 뒤 할 일
     'src/app/(customer)/(tabs)/slots/*/report-rules.ts',
+    // 12/2: 추가 요금 옵션 보이기(S-111 ①, 정찬형)
+    'src/app/(customer)/(tabs)/slots/*/extra-options.ts',
     'src/app/(customer)/onboarding-rules.ts',
     'src/app/(customer)/(tabs)/shops/*/shop-format.ts',
     'src/app/(customer)/(tabs)/me/profile-rules.ts',
@@ -112,6 +116,9 @@ const config = {
     'src/app/(customer)/(tabs)/home/favorites/slot-interest-rules.ts',
     // 12/2: 내 예약 상세의 별점 칸(C-508). 칸을 둘 상태·별 수·마감 안내·잠글 실패
     'src/app/(customer)/(tabs)/reservations/*/rating-texts.ts',
+    // 12/5: 문의하기(C-109). 쓰기 창의 입력 검사·사진 장수·실패 뒤 할 일·문구(공통 부품이라 원장님 S-413도 같이 쓴다)와 고객 화면 주소
+    'src/components/ui/inquiry-rules.ts',
+    'src/app/(customer)/(tabs)/me/inquiries/inquiry-paths.ts',
     // 12/5: 조건 알림 설정(C-604). 요일 줄여 쓰기·조건 꼬리표·모두 '상관없음'이면 저장 막기
     'src/app/(customer)/(tabs)/me/alert-conditions/alert-condition-rules.ts',
     // 11/30: 그 밖의 고객 규칙(정찬형). 예약 확인·결제(동의 문구는 문서와 줄마다 비교), 가입·되살리기·탈퇴, 결제 중 칩,

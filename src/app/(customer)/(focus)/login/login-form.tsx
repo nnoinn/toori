@@ -270,8 +270,9 @@ export function LoginForm({
         </>
       )}
 
-      {isFirst && !signedInEmail ? (
-        // 로그인 없이 고객 화면(홈·목록·지도·매물 상세)만 둘러본다(#215). 예약·찜·내 정보는 그때 로그인한다
+      {isFirst && !signedInEmail && mode === 'customer' ? (
+        // 로그인 없이 고객 화면(홈·목록·지도·매물 상세)만 둘러본다(#215). 예약·찜·내 정보는 그때 로그인한다.
+        // 고객 화면이라 토글에서 원장님을 고르면 숨긴다(12/6 nnoinn)
         <Link
           href={CUSTOMER_HOME}
           className={buttonVariants({ variant: 'ghost', className: 'self-center max-md:h-10' })}

@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
-import type postgres from 'postgres';
 
-import { signInAs, withDb } from './support/seed';
+import { shortDate } from './support/dates';
+import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 원장님 예약 현황 → 예약 상세 → 방문 처리(#23 원장님 E2E 2번 흐름, S-402·S-403·S-405).
 // 시드 원장님 A(샘플 헤어 중앙역점)에는 시작이 2시간쯤 지났는데 방문·노쇼를 처리하지 않은 예약이 하나 있다
@@ -10,7 +10,6 @@ import { signInAs, withDb } from './support/seed';
 // 날짜·시각은 DB의 시작 시각으로 정해서, 시드를 넣은 시각(자정 근처 등)에 따라 달라져도 맞는다
 const OWNER = 'owner-a';
 const OWNER_EMAIL = 'owner-a@seed.test';
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
 const KST_MS = 9 * 60 * 60 * 1000;
 
 // 원장님 화면의 폰 배치는 사이클 5단계에서 만들어서, 그 전까지 PC에서만 본다(#592 3차 폰 크기 실행에서 건너뛴다)
@@ -160,15 +159,6 @@ function phoneLink(page: Page, phone: string) {
   return page.getByRole('link', { name: phone, exact: true });
 }
 
-/** 원장님 A 샵 id(조각) */
-function ownerShopId(sql: postgres.Sql) {
-  return sql`
-    select s.id from shops s
-    join owners o on o.id = s.owner_id
-    join auth.users u on u.id = o.user_id
-    where u.email = ${OWNER_EMAIL}`;
-}
-
 /** 원장님 A 샵에서 시작이 지났는데 방문·노쇼를 처리하지 않은 예약. 시드에는 하나만 있다 */
 async function pendingReservation(): Promise<PendingReservation> {
   const rows = await withDb(
@@ -178,7 +168,7 @@ async function pendingReservation(): Promise<PendingReservation> {
       from reservations r
       join slots s on s.id = r.slot_id
       join customers c on c.id = r.customer_id
-      where s.shop_id = (${ownerShopId(sql)})
+      where s.shop_id = (${ownerShopId(sql, OWNER_EMAIL)})
         and r.status = 'confirmed' and r.visit_result is null and s.start_at < now()`,
   );
   expect(rows, '시드의 시작이 지난 처리 전 예약').toHaveLength(1);
@@ -214,13 +204,6 @@ function kstDateKey(date: Date): string {
 /** 한국 시각 "13:00" */
 function kstTime(date: Date): string {
   return new Date(date.getTime() + KST_MS).toISOString().slice(11, 16);
-}
-
-/** 대시보드의 날짜. 예: "11/26(목)" */
-function shortDate(dateKey: string): string {
-  const [year, month, day] = dateKey.split('-').map(Number);
-  const weekday = WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
-  return `${month}/${day}(${weekday})`;
 }
 
 /** "010-0001-0002" → "010-****-0002"(가운데를 가린 모양) */
