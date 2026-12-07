@@ -1,18 +1,22 @@
 // 조건 알림 설정(C-604, #721) 규칙과 문구. 손님이 정한 조건(요일·시간대·가격·동네·업종·할인율)에 맞는 매물이
-// 게시되면 바로 알린다. 저장·고치기·지우기는 강규민님 서버 함수(연결 26, #750)가 하고, 이 파일은 고른 값을
-// 짧은 글로 보여 주고 저장 전에 값을 맞추는 일만 한다(12/5 정찬형 시안 확인)
+// 게시되면 바로 알린다. 저장·고치기·지우기는 강규민님 서버 함수(@/server/notifications/alert-conditions, 연결 26 #750)가
+// 하고, 이 파일은 고른 값을 짧은 글로 보여 주고 저장 전에 값을 맞추는 일만 한다(12/5 정찬형 시안 확인).
+// 밤에도 받기는 야간 알림 수신 동의(동의 문구 7-1, 12/7)다
 
 import { MIN_DISCOUNT_OPTIONS, type TimeRangeKey } from '@/features/map/filters';
 import { findRegion, regionFullName } from '@/features/map/regions';
 import { formatWon } from '@/lib/format';
 import { formatHourLabel } from '@/lib/time';
+import type { AlertConditionInput } from '@/server/notifications/alert-conditions';
 import {
   categoryLabel,
+  MARKETING_CONSENT_RECHECK_MONTHS,
   PUSH_QUIET_HOURS,
   TIME_FILTER_RANGES,
   type DiscountRate,
-  type ShopCategory,
 } from '@/server/policy';
+
+import { formatMonthsLabel } from '@/app/(customer)/(focus)/join/agreements';
 
 import { OPTIONAL_CONSENT_NAMES } from '../profile-rules';
 
@@ -20,17 +24,10 @@ import { OPTIONAL_CONSENT_NAMES } from '../profile-rules';
 export const ALERT_CONDITIONS_PATH = '/me/alert-conditions';
 
 /**
- * 조건 하나. 빈 목록과 null은 '상관없음'이다. 서버 함수(연결 26)가 받는 값과 같은 모양이다.
+ * 조건 하나(고르는 중인 값 포함). 서버 함수(연결 26)가 받는 값 그대로다. 빈 목록과 null은 '상관없음'이다.
  * 요일은 0 일 ~ 6 토, 가격은 할인된 판매가의 상한(원)
  */
-export type AlertConditionValues = {
-  weekdays: number[];
-  timeRanges: TimeRangeKey[];
-  maxSalePrice: number | null;
-  sigunguCode: string | null;
-  category: ShopCategory | null;
-  minDiscountRate: DiscountRate | null;
-};
+export type AlertConditionValues = AlertConditionInput;
 
 /** 모두 '상관없음'인 조건. [조건 더하기]를 누르면 이 값에서 시작한다 */
 export const EMPTY_ALERT_CONDITION: AlertConditionValues = {
@@ -147,7 +144,7 @@ export function alertConditionTags(values: AlertConditionValues): string[] {
 
 /** 화면 위 설명 */
 export const ALERT_CONDITIONS_INTRO =
-  '요일·시간대·가격·동네를 정해 두면, 맞는 매물이 올라올 때 바로 알려 드려요.';
+  '요일·시간대·가격·동네를 정해 두면, 맞는 매물이 올라올 때 바로 알려 드려요(조건을 만들거나 고친 뒤에 올라온 매물부터).';
 
 /** 관심 동네·관심 샵 알림 동의(interest_alert)가 꺼져 있을 때. 이 자리에서 동의를 받는다(#750) */
 export const ALERT_CONDITIONS_NEEDS_CONSENT = `조건 알림은 광고성 정보라서 '${OPTIONAL_CONSENT_NAMES.interest_alert}' 수신에 동의해야 받을 수 있어요.`;
@@ -169,11 +166,21 @@ export const ALERT_CONDITION_EMPTY_NOTE =
 /** 저장 버튼 위에서 고른 조건을 미리 보여 줄 때 앞말. 예: '이렇게 받아요 · 주말 · 저녁' */
 export const ALERT_CONDITION_PREVIEW_PREFIX = '이렇게 받아요';
 
-/** 밤에도 받기 스위치 이름. 예: '밤 9시~아침 8시에도 받기' */
+/** 밤에도 받기 스위치 이름(C-604). 예: '밤 9시~아침 8시에도 받기' */
 export const NIGHT_ALERT_LABEL = `${formatHourLabel(PUSH_QUIET_HOURS.start)}~${formatHourLabel(PUSH_QUIET_HOURS.end)}에도 받기`;
 
-/** 밤에도 받기 설명. 동의 문구가 정해지기 전까지 쓰는 임시 문구(#750) */
-export const NIGHT_ALERT_NOTE = `밤에도 광고성 정보를 받는 데 따로 동의하는 거예요. 끄면 밤에 올라온 매물은 ${formatHourLabel(PUSH_QUIET_HOURS.end)}에 모아서 알려 드려요.`;
+/** 밤에도 받기 스위치가 받는 동의의 제목(동의 문구 7-1). 예: '(선택) 야간 알림 수신 동의' */
+export const NIGHT_ALERT_CONSENT_TITLE = `(선택) ${OPTIONAL_CONSENT_NAMES.night_alert} 수신 동의`;
+
+/** 야간 알림 수신 동의 문구(동의 문구 7-1, 12/7 nnoinn). 스위치 아래 [보기]로 펼친다. 시각·주기는 정책값이다 */
+export const NIGHT_ALERT_CONSENT_LINES = [
+  `${formatHourLabel(PUSH_QUIET_HOURS.start)}부터 ${formatHourLabel(PUSH_QUIET_HOURS.end)} 사이에도 내 조건에 맞는 매물이 올라오면 바로 푸시 알림으로 알려 드려요.`,
+  '받는 정보: 내가 만든 조건 알림에 맞는 새 할인 매물 소식(광고성 정보)',
+  `동의하지 않으면 그 시간에 올라온 매물은 ${formatHourLabel(PUSH_QUIET_HOURS.end)}에 한 번에 모아 알려 드려요.`,
+  '조건 알림과 따로 켜고 끌 수 있어요.',
+  '내 정보 > 조건 알림에서 언제든 끌 수 있어요.',
+  `동의하신 날부터 ${formatMonthsLabel(MARKETING_CONSENT_RECHECK_MONTHS)}마다 동의 여부를 다시 알려 드려요.`,
+];
 
 /** 내 정보 > 알림의 조건 알림 줄 설명. 조건 수를 불러오지 못했으면(null) 개수 없이 쓴다 */
 export function alertConditionsRowNote(count: number | null): string {

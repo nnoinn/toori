@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -9,8 +12,9 @@ import {
   alertPriceLabel,
   EMPTY_ALERT_CONDITION,
   isEmptyAlertCondition,
+  NIGHT_ALERT_CONSENT_LINES,
+  NIGHT_ALERT_CONSENT_TITLE,
   NIGHT_ALERT_LABEL,
-  NIGHT_ALERT_NOTE,
   normalizeAlertCondition,
   WEEKDAY_DISPLAY_ORDER,
   weekdayName,
@@ -178,7 +182,17 @@ describe('alertConditionTags', () => {
 describe('문구', () => {
   it('밤에도 받기는 밤 9시~아침 8시(광고성 알림 야간 금지 시간)', () => {
     expect(NIGHT_ALERT_LABEL).toBe('밤 9시~아침 8시에도 받기');
-    expect(NIGHT_ALERT_NOTE).toContain('아침 8시에 모아서 알려 드려요');
+  });
+
+  it('밤에도 받기 동의 제목·설명이 동의 문구 7-1(야간 알림 수신 동의)과 줄마다 같다', () => {
+    // 문서는 제목 다음 한 줄, 나머지는 "- " 목록이고 끝에 마침표가 없다. 화면은 줄마다 마침표로 끝난다
+    const doc = readFileSync(join(process.cwd(), 'docs/legal/consent-texts.md'), 'utf8');
+    const block = doc.split('### 7-1. ')[1].split('```')[1].split('\n').slice(1).filter(Boolean);
+    const plain = (line: string) => line.replace(/^- /, '').replace(/\.$/, '');
+    expect([NIGHT_ALERT_CONSENT_TITLE, ...NIGHT_ALERT_CONSENT_LINES].map(plain)).toEqual(
+      block.map(plain),
+    );
+    expect(NIGHT_ALERT_CONSENT_TITLE).toBe('(선택) 야간 알림 수신 동의');
   });
 
   it('동의가 없을 때는 관심 동네·관심 샵 새 매물 알림 동의를 받는다(#750)', () => {

@@ -23,6 +23,7 @@ import {
   EMPTY_ALERT_CONDITION,
   type AlertConditionValues,
 } from './alert-condition-rules';
+import { NightAlertSwitch } from './night-alert-switch';
 
 /** 저장된 조건 하나(서버 함수가 준 값) */
 export type SavedAlertCondition = AlertConditionValues & { id: string };
@@ -79,16 +80,18 @@ function ConditionItem({
  * 조건 알림 설정(C-604, #721). 내 조건 목록과 만들기·고치기·지우기(강규민 연결 26, #750).
  * 고르기 칸은 한 번에 하나만 연다. 지우기는 다시 묻지 않고 바로 지운다(다시 만들기 쉬워서, 12/5 정찬형).
  * 조건 알림은 관심 동네·관심 샵 알림 동의(interest_alert)를 같이 써서, 꺼져 있으면 위에서 동의를 받는다(#750).
- * 동의가 없어도 조건은 저장할 수 있다(알림만 가지 않는다)
+ * 동의가 없어도 조건은 저장할 수 있다(알림만 가지 않는다). 맨 아래 밤에도 받기는 야간 알림 수신 동의(7-1)다
  */
 export function AlertConditionsView({
   initialConditions,
   maxCount,
   interestAlertAgreed,
+  nightAlertAgreed,
 }: {
   initialConditions: SavedAlertCondition[];
   maxCount: number;
   interestAlertAgreed: boolean;
+  nightAlertAgreed: boolean;
 }) {
   const listTitleId = useId();
   const consent = useOptionalConsent('interest_alert', interestAlertAgreed);
@@ -268,6 +271,8 @@ export function AlertConditionsView({
           ) : null}
         </p>
       </section>
+
+      <NightAlertSwitch initialAgreed={nightAlertAgreed} />
     </div>
   );
 }

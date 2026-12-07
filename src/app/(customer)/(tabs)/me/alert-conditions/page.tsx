@@ -41,6 +41,7 @@ async function AlertConditionsContent() {
       initialConditions={result.data.conditions}
       maxCount={result.data.maxCount}
       interestAlertAgreed={consents.ok ? consents.data.interest_alert.agreed : false}
+      nightAlertAgreed={consents.ok ? consents.data.night_alert.agreed : false}
     />
   );
 }

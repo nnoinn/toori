@@ -4,22 +4,30 @@ import { signInAs, withDb } from './support/seed';
 
 // 조건 알림 설정(C-604, #721, 연결 26 #750). 시드 고객 C로 내 정보 > 조건 알림 → 조건 만들기·고치기·지우기.
 // 모든 칸이 '상관없음'이면 저장할 수 없고(#750 Q2), 5개를 다 만들면 더 만들 수 없다.
-// 테스트가 남긴 조건은 끝나면 지운다
+// 맨 아래 '밤 9시~아침 8시에도 받기'는 야간 알림 수신 동의(동의 문구 7-1)다.
+// 테스트가 남긴 조건과 야간 알림 동의 기록은 끝나면 지운다
 const CUSTOMER = 'customer-c';
+const NIGHT_SWITCH = '밤 9시~아침 8시에도 받기';
 
-function deleteConditions() {
+function cleanUp() {
   return withDb(async (sql) => {
+    const email = `${CUSTOMER}@seed.test`;
     await sql`
       delete from alert_conditions
       where customer_id in (
         select c.id from customers c join auth.users u on u.id = c.user_id
-        where u.email = ${`${CUSTOMER}@seed.test`}
+        where u.email = ${email}
       )`;
+    // 시드는 선택 동의 기록을 만들지 않으므로, 지우면 꺼진 상태로 돌아간다(scripts/seed.mjs)
+    await sql`
+      delete from terms_agreements
+      where account_type = 'customer' and terms_type = 'night_alert'
+        and user_id = (select id from auth.users where email = ${email})`;
   });
 }
 
-test.beforeEach(deleteConditions);
-test.afterEach(deleteConditions);
+test.beforeEach(cleanUp);
+test.afterEach(cleanUp);
 
 /** 내 조건 목록의 조건 카드([고치기]가 있는 줄. 카드 안 꼬리표 줄은 빼고) */
 function conditionCards(page: Page) {
@@ -126,4 +134,44 @@ test('조건을 5개 만들었으면 더 만들 수 없다', async ({ page, cont
   await conditionCards(page).first().getByRole('button', { name: '지우기' }).click();
   await expect(page.getByText('조건을 지웠어요')).toBeVisible();
   await expect(page.getByRole('button', { name: '조건 더하기' })).toBeEnabled();
+});
+
+test('밤에도 받기를 켜고 끄면 야간 알림 수신 동의·거부가 저장되고 처리 결과가 보인다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signInAs(context, CUSTOMER, baseURL!);
+  await page.goto('/me/alert-conditions');
+
+  // 처음에는 꺼져 있고, 동의 문구(7-1)는 [보기]를 눌러야 펼쳐진다
+  const night = page.getByRole('switch', { name: NIGHT_SWITCH });
+  await expect(night).not.toBeChecked();
+  const consentText = page.getByText('받는 정보: 내가 만든 조건 알림에 맞는 새 할인 매물 소식', {
+    exact: false,
+  });
+  await expect(consentText).toBeHidden();
+  await page.getByRole('button', { name: '(선택) 야간 알림 수신 동의 보기' }).click();
+  await expect(consentText).toBeVisible();
+
+  // 켜면 동의 처리 결과(6-1)가 보이고 새로 열어도 켜져 있다
+  await night.click();
+  await expect(page.getByText('야간 알림 수신 동의 처리가 끝났어요')).toBeVisible();
+  await expect(night).toBeChecked();
+  await page.reload();
+  await expect(page.getByRole('switch', { name: NIGHT_SWITCH })).toBeChecked();
+
+  // 끄면 거부 처리 결과가 보이고, 동의 기록에 철회 시각이 남는다
+  await page.getByRole('switch', { name: NIGHT_SWITCH }).click();
+  await expect(page.getByText('야간 알림 수신 거부 처리가 끝났어요')).toBeVisible();
+  await expect(page.getByRole('switch', { name: NIGHT_SWITCH })).not.toBeChecked();
+  const rows = await withDb(
+    (sql) => sql<{ withdrawn: boolean }[]>`
+      select withdrawn_at is not null as withdrawn from terms_agreements
+      where account_type = 'customer' and terms_type = 'night_alert'
+        and user_id = (select id from auth.users where email = ${`${CUSTOMER}@seed.test`})`,
+  );
+  expect(rows).toEqual([{ withdrawn: true }]);
+  await page.reload();
+  await expect(page.getByRole('switch', { name: NIGHT_SWITCH })).not.toBeChecked();
 });
