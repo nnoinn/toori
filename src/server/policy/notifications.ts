@@ -6,6 +6,9 @@ export const REMINDER_MINUTES_BEFORE = [120, 15] as const;
 /** 관심 지역 새 매물 알림을 하루 1번 보내는 시각(시, C-601) */
 export const INTEREST_DIGEST_HOUR = 13;
 
+/** 조건 알림(C-604)을 한 사람이 만들 수 있는 개수(🟡, #750) */
+export const ALERT_CONDITION_MAX = 5;
+
 /** 광고성 알림을 보내지 않는 시간(시). 21시부터 다음 날 8시 전까지(야간 전송은 별도 동의 필요) */
 export const PUSH_QUIET_HOURS = { start: 21, end: 8 } as const;
 
