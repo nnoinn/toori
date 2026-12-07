@@ -145,7 +145,7 @@ export async function selectMyReservations(
     code: row.code,
     shopName: row.shopName,
     menuName: row.menuName,
-    designerName: null,
+    designerName: row.designerName,
     startAt: row.startAt.toISOString(),
     endAt: row.endAt.toISOString(),
     amount: row.amount,
