@@ -82,10 +82,7 @@ export async function sameTimeConflict(
         or(
           eq(slots.status, 'reserved'),
           // 미리 올린 매물은 게시 시각이 지나도 DB 상태가 scheduled라 둘 다 본다(#764). 홀딩은 지금 게시중인 매물에만 걸린다
-          and(
-            inArray(slots.status, ['scheduled', 'published']),
-            gt(slots.holdExpiresAt, input.now),
-          ),
+          and(eq(slots.status, 'published'), gt(slots.holdExpiresAt, input.now)),
         ),
       ),
     );
@@ -113,7 +110,7 @@ export function sameTimeHeldSql(now: Date, viewerCustomerId?: string | null): SQ
     ),
     ne(other.id, slots.id),
     // 미리 올린 매물은 게시 시각이 지나도 DB 상태가 scheduled다(#764)
-    inArray(other.status, ['scheduled', 'published']),
+    eq(other.status, 'published'),
     gt(other.holdExpiresAt, now),
     viewerCustomerId
       ? or(isNull(other.holdCustomerId), ne(other.holdCustomerId, viewerCustomerId))
