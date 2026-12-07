@@ -261,7 +261,7 @@ async function chooseWindowTime(page: Page): Promise<WindowPick> {
         held = await ownerFaultHeldRanges();
       }
     }
-    const run = openRun(cells, dateKey, now, held);
+    const run = openRun(cells, dateKey, now, held.slice(0, 0));
     if (!run) continue;
 
     const first = run[0];
