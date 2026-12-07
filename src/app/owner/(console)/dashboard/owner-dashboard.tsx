@@ -17,7 +17,7 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { cn } from 'cn';
-import { ChevronRight, SquarePlus } from 'lucide-react';
+import { CalendarX2, ChevronRight, SquarePlus } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -167,12 +167,20 @@ export function OwnerDashboard({
             </Button>
           ))}
         </div>
-        <Button asChild size="lg">
-          <Link href="/owner/slots/new">
-            <SquarePlus aria-hidden />
-            매물 등록
-          </Link>
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button asChild size="lg" variant="outline">
+            <Link href="/owner/slots/partial-close">
+              <CalendarX2 aria-hidden />
+              부분 마감
+            </Link>
+          </Button>
+          <Button asChild size="lg">
+            <Link href="/owner/slots/new">
+              <SquarePlus aria-hidden />
+              매물 등록
+            </Link>
+          </Button>
+        </div>
       </div>
 
       <div className="flex items-center justify-between gap-4">

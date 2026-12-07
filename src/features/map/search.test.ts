@@ -67,13 +67,29 @@ describe('검색어 맞추기 (C-210)', () => {
     expect(matchesSearchKeyword(parseSearchKeyword('한대앞 커트')!, slot)).toBe(false);
   });
 
+  it('디자이너 이름(S-110)으로도 맞고, 다른 곳과 섞어 쓸 수 있다. 이름이 없으면 디자이너로는 맞지 않는다', () => {
+    const slot = {
+      shopName: '샘플 헤어 한대앞',
+      menuName: '여성 커트',
+      serviceType: 'cut',
+      designerName: '지수',
+    };
+    expect(matchesSearchKeyword(parseSearchKeyword('지수')!, slot)).toBe(true);
+    expect(matchesSearchKeyword(parseSearchKeyword('지수 커트')!, slot)).toBe(true);
+    expect(matchesSearchKeyword(parseSearchKeyword('한대앞 지수')!, slot)).toBe(true);
+    expect(matchesSearchKeyword(parseSearchKeyword('민지')!, slot)).toBe(false);
+    expect(matchesSearchKeyword(parseSearchKeyword('지수')!, { ...slot, designerName: null })).toBe(
+      false,
+    );
+  });
+
   it('영문은 대소문자를 가리지 않는다', () => {
     expect(matchesSearchKeyword(parseSearchKeyword('toori')!, { shopName: 'Toori Hair' })).toBe(
       true,
     );
   });
 
-  it('메뉴 이름·서비스 종류를 모르면 샵 이름으로만 본다(시간대 카드)', () => {
+  it('메뉴 이름·서비스 종류·디자이너 이름을 모르면 샵 이름으로만 본다', () => {
     const card = { shopName: '샘플 헤어 한대앞' };
     expect(matchesSearchKeyword(parseSearchKeyword('한대앞')!, card)).toBe(true);
     expect(matchesSearchKeyword(parseSearchKeyword('펌')!, card)).toBe(false);

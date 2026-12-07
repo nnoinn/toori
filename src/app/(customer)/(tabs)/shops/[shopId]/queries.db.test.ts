@@ -127,6 +127,30 @@ describeDb('샵 프로필 조회', () => {
     });
   });
 
+  it('디자이너 이름(S-110): 메뉴에는 원장님이 메뉴에 적은 이름, 지금 매물 줄에는 매물에 옮겨 적은 이름, 비어 있으면 null', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      await tx.insert(menus).values({
+        shopId: shop.shopId,
+        serviceType: 'perm',
+        name: '펌',
+        listPrice: 80000,
+        durationMinutes: 120,
+        sortOrder: 1,
+        designerName: '지수',
+      });
+      const slot = await insertSlot(tx, shop, '10:00', '11:00', { designerName: '민지' });
+
+      const profile = await profileOf(tx, shop.shopId);
+      expect(profile?.menus.map(({ name, designerName }) => ({ name, designerName }))).toEqual([
+        { name: '커트', designerName: null },
+        { name: '펌', designerName: '지수' },
+      ]);
+      const items = await selectShopSlots(tx, { profile: profile!, customerId: null, now: NOW });
+      expect(items).toMatchObject([{ kind: 'slot', slotId: slot.id, designerName: '민지' }]);
+    });
+  });
+
   it('승인된 샵이면 판매자 정보가 비어 있지 않다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });

@@ -39,3 +39,39 @@ test('로그인 없이 둘러보다가 [예약하기]를 누르면 고객 로그
   expect(params.get('mode')).toBe('customer');
   expect(params.get('next')).toBe(`/slots/${slotId}`);
 });
+
+// 없는 주소(#763). 화면 읽기 프로그램이 제목으로 건너뛸 수 있게 화면 제목(h1)이 있고, 고객 홈과 원장님 화면 둘 다로 돌아갈 수 있다.
+// 로고 링크는 첫 화면(/)이라 이름이 로고 이름이다. 가는 곳이 다른 [홈으로]와 이름이 겹치지 않는다
+test('없는 주소는 제목(h1)이 있는 404 화면이고, 고객 홈과 원장님 화면으로 돌아갈 수 있다', async ({
+  page,
+}) => {
+  await page.goto('/no-such-page');
+  await expect(
+    page.getByRole('heading', { level: 1, name: '페이지를 찾을 수 없어요' }),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: '홈으로', exact: true })).toHaveAttribute(
+    'href',
+    '/home',
+  );
+  await expect(page.getByRole('link', { name: '원장님 화면으로' })).toHaveAttribute(
+    'href',
+    '/owner',
+  );
+});
+
+// 첫 화면의 "로그인 없이 둘러보기"는 고객 화면으로 가서, 토글에서 원장님을 고르면 숨는다(12/6 nnoinn)
+test('첫 화면에서 원장님을 고르면 로그인 없이 둘러보기가 숨고, 고객으로 돌아오면 다시 보인다', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const browse = page.getByRole('link', { name: '로그인 없이 둘러보기' });
+  await expect(browse).toBeVisible();
+
+  const owner = page.getByRole('radio', { name: '원장님', exact: true });
+  await owner.click();
+  await expect(owner).toBeChecked();
+  await expect(browse).toBeHidden();
+
+  await page.getByRole('radio', { name: '고객', exact: true }).click();
+  await expect(browse).toBeVisible();
+});

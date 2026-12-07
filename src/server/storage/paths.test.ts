@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 import {
   assertBusinessDocPath,
   assertShopImagePath,
+  isInquiryPhotoPath,
   newBusinessDocPath,
+  newInquiryPhotoPath,
   newShopImagePath,
 } from './paths';
 
@@ -79,5 +81,37 @@ describe('assertBusinessDocPath', () => {
     expect((await assertBusinessDocPath({ userId: USER }, `users/${USER}/../x.jpg`)).ok).toBe(
       false,
     );
+  });
+});
+
+describe('문의 사진 경로(#702)', () => {
+  const CUSTOMER = '5e6f7a8b-9c0d-4e1f-9a2b-3c4d5e6f7a8b';
+  const OWNER = '6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c';
+
+  it('고객은 customers/{고객 id}/, 원장님은 owners/{원장님 id}/에 무작위 이름으로 만든다', () => {
+    expect(newInquiryPhotoPath({ customerId: CUSTOMER }, 'image/png')).toMatch(
+      new RegExp(`^customers/${CUSTOMER}/[0-9a-f-]{36}\\.png$`),
+    );
+    expect(newInquiryPhotoPath({ ownerId: OWNER }, 'image/webp')).toMatch(
+      new RegExp(`^owners/${OWNER}/[0-9a-f-]{36}\\.webp$`),
+    );
+  });
+
+  it('그 계정 폴더의, 서버가 만든 모양인 사진 경로만 받는다', () => {
+    const mine = `customers/${CUSTOMER}/${FILE}.jpg`;
+    expect(isInquiryPhotoPath({ customerId: CUSTOMER }, mine)).toBe(true);
+    expect(isInquiryPhotoPath({ ownerId: OWNER }, `owners/${OWNER}/${FILE}.webp`)).toBe(true);
+    for (const path of [
+      `customers/${USER}/${FILE}.jpg`,
+      `owners/${CUSTOMER}/${FILE}.jpg`,
+      `customers/${CUSTOMER}/${FILE}.pdf`,
+      `customers/${CUSTOMER}/../${FILE}.jpg`,
+      `customers/${CUSTOMER}/a/${FILE}.jpg`,
+      `${CUSTOMER}/${FILE}.jpg`,
+      42,
+      null,
+    ]) {
+      expect(isInquiryPhotoPath({ customerId: CUSTOMER }, path), String(path)).toBe(false);
+    }
   });
 });

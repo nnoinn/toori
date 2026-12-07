@@ -9,8 +9,15 @@ import {
   isServiceTypeOf,
   MENU_DURATION_STEP_MINUTES,
   type ServiceType,
+  type ExtraOption,
   type ShopCategory,
 } from '@/server/policy';
+
+import {
+  type ExtraOptionInput,
+  type ExtraOptionRowErrors,
+  validateExtraOptions,
+} from './menu-options';
 
 // 정가는 10원 단위로 받는다(정민석 결정 10/28). 할인가 = 정가 × (1 − 할인율)에 원 미만이 생기지 않는다
 export const MENU_PRICE = { min: 1_000, max: 1_000_000, unit: 10 } as const;
@@ -47,6 +54,8 @@ export type MenuInput = {
    * 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 보므로, 화면은 이 샵에서 이미 적은 이름을 골라 쓰게 보여 준다
    */
   designerName?: string;
+  /** 추가 요금 옵션 줄(S-111 ①, 선택). 사진으로 읽은 초안(S-109)은 이 칸이 없어서 옵션 없음으로 본다 */
+  extraOptions?: ExtraOptionInput[];
 };
 
 /** 검사를 통과한 값. DB menus에 그대로 넣는다 */
@@ -58,10 +67,22 @@ export type MenuValues = {
   description: string | null;
   /** 앞뒤 공백을 뺀 이름. 비었으면 null(DB check가 빈 글자·앞뒤 공백을 막는다) */
   designerName: string | null;
+  /** 추가 요금 옵션(S-111 ①). 없으면 빈 목록. 같은 묶음 줄은 붙여 둔다 */
+  extraOptions: ExtraOption[];
 };
 
 export type MenuField = keyof MenuInput;
-export type MenuFieldErrors = Partial<Record<MenuField, string>>;
+/** 칸 오류. 옵션은 줄마다 칸 오류(optionRows, 틀리지 않은 줄은 null)와 옵션 전체 오류(extraOptions)를 따로 준다 */
+export type MenuFieldErrors = Partial<Record<MenuField, string>> & {
+  optionRows?: (ExtraOptionRowErrors | null)[];
+};
+
+const optionInputSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  amount: z.string(),
+  group: z.string(),
+});
 
 const inputSchema = z.object({
   serviceType: z.string(),
@@ -73,6 +94,7 @@ const inputSchema = z.object({
     .string()
     .optional()
     .transform((value) => (value ?? '').trim()),
+  extraOptions: z.array(optionInputSchema).max(100).optional(),
 });
 
 /** 입력값을 검사해서 저장할 값으로 바꾼다. 서비스 종류는 지금 업종 목록 안에서만 받는다 */
@@ -108,6 +130,12 @@ export function validateMenu(
   if (value.designerName.length > DESIGNER_NAME_MAX)
     errors.designerName = `디자이너 이름은 ${DESIGNER_NAME_MAX}자까지 쓸 수 있어요`;
 
+  const options = validateExtraOptions(value.extraOptions ?? []);
+  if (!options.ok) {
+    if (options.message) errors.extraOptions = options.message;
+    if (options.rows.length > 0) errors.optionRows = options.rows;
+  }
+
   if (Object.keys(errors).length > 0) return { ok: false, fieldErrors: errors };
 
   return {
@@ -119,6 +147,7 @@ export function validateMenu(
       durationMinutes: value.durationMinutes,
       description: value.description || null,
       designerName: value.designerName || null,
+      extraOptions: options.ok ? options.data : [],
     },
   };
 }
