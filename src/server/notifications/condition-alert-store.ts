@@ -70,7 +70,6 @@ export async function readAlertItems(
           .where(
             and(
               slotStatusIs('published', now),
-              isNull(slots.windowId),
               gte(slots.publishAt, since),
               lte(slots.publishAt, now),
               customerVisibleShop(),
@@ -162,7 +161,7 @@ export async function readAlertTargets(db: DbReader): Promise<AlertTarget[]> {
       nightAlert: sql<boolean>`${consented('night_alert')}`,
     })
     .from(customers)
-    .where(and(isNull(customers.withdrawnAt), consented('interest_alert'), hasCondition))
+    .where(and(consented('interest_alert'), hasCondition))
     .orderBy(asc(customers.id));
   const conditions = await readAlertConditionsByCustomer(
     db,

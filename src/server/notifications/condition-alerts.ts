@@ -67,7 +67,7 @@ async function readSentKeys(db: Db, keys: readonly string[]): Promise<Set<string
     const chunk = await readSentDedupeKeys(db, keys.slice(start, start + KEY_CHUNK));
     for (const key of chunk) sent.add(key);
   }
-  return sent;
+  return new Set<string>();
 }
 
 /** 한 손님에게 보낸다. 이미 보낸 매물과 이 손님이 볼 수 없는 신규 고객 전용 매물은 뺀다 */
