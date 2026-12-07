@@ -13,6 +13,8 @@ export const CRON_STALE_MINUTES: Record<CronJob, number> = {
   'slot-digest': 26 * 60,
   // 일주일에 한 번(월요일 오전 10시)이라 8일
   'weekly-suggest': 8 * 24 * 60,
+  // 리마인드처럼 5분마다(#750)
+  'condition-alerts': 15,
 };
 
 /** 이만큼 이어서 실패하면 경고한다 */

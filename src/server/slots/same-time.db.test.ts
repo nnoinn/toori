@@ -235,6 +235,46 @@ describeDb('같은 시간 매물 연동 (실제 DB)', () => {
     });
   });
 
+  it('미리 올린 매물(DB는 게시예정, 게시 시각 지남)이 결제 중이어도 같은 묶음의 홀딩을 막는다(#764)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const [a, b] = [await createTestCustomer(tx), await createTestCustomer(tx)];
+      // 시작 48시간 전보다 일찍 올린 매물은 scheduled로 저장되고, 게시 시각(testSlot 10/30)이 지나도 그대로다
+      const cut = await addSlot(tx, shop, '14:00', '15:00', { status: 'scheduled' });
+      const perm = await addSlot(tx, shop, '14:00', '15:00', { status: 'scheduled' });
+
+      expect(
+        await acquireHold(tx, { slotId: cut, customerId: a.customerId, now: NOW }),
+      ).toMatchObject({
+        ok: true,
+      });
+      // 홀딩은 상태를 바꾸지 않는다(이 테스트의 전제)
+      expect(await statusOf(tx, cut)).toMatchObject({ status: 'scheduled' });
+      expect(await acquireHold(tx, { slotId: perm, customerId: b.customerId, now: NOW })).toEqual({
+        ok: false,
+        code: 'HELD_BY_OTHER',
+      });
+    });
+  });
+
+  it('미리 올린 매물(DB는 게시예정, 게시 시각 지남)이 홀딩 중이면 같은 묶음 매물이 "다른 고객이 결제 중"이다(#764)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const [a, b] = [await createTestCustomer(tx), await createTestCustomer(tx)];
+      await addSlot(tx, shop, '14:00', '15:00', {
+        status: 'scheduled',
+        holdCustomerId: a.customerId,
+        holdExpiresAt: HOLD_END,
+      });
+      const perm = await addSlot(tx, shop, '14:00', '15:00', { status: 'scheduled' });
+      const [row] = await tx
+        .select({ held: sameTimeHeldSql(NOW, b.customerId) })
+        .from(slots)
+        .where(eq(slots.id, perm));
+      expect(row.held).toBe(true);
+    });
+  });
+
   it('결제가 확정되면 같은 묶음의 판매 전 한 시술 매물을 같은 시간 예약으로 마감하고, 다른 디자이너 매물은 그대로다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });

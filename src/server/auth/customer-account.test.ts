@@ -70,6 +70,7 @@ vi.mock('./account-store', async (importOriginal) => {
   return {
     CUSTOMER_REQUIRED_TERMS: actual.CUSTOMER_REQUIRED_TERMS,
     DEFAULT_CUSTOMER_NICKNAME: actual.DEFAULT_CUSTOMER_NICKNAME,
+    OPTIONAL_CONSENT_TYPES: actual.OPTIONAL_CONSENT_TYPES,
     OPTIONAL_CUSTOMER_TERMS: actual.OPTIONAL_CUSTOMER_TERMS,
     isOptionalTerms: actual.isOptionalTerms,
     saveCustomerAccount: state.saveCustomerAccount,
@@ -444,9 +445,22 @@ describe('선택 동의 켜고 끄기·읽기', () => {
     );
   });
 
-  it('두 동의를 한 번에 읽는다', async () => {
-    state.readOptionalConsents.mockResolvedValue({ interest_alert: agreed, marketing: never });
-    expect(await getOptionalConsents()).toEqual(ok({ interest_alert: agreed, marketing: never }));
+  it('조건 알림의 밤에도 받기(night_alert)도 켜고 끈다(가입 때는 받지 않는다, #750)', async () => {
+    state.writeOptionalConsent.mockResolvedValue(never);
+    expect(await setOptionalConsent('night_alert', false)).toEqual(ok(never));
+    expect(state.writeOptionalConsent).toHaveBeenCalledWith(
+      'tx',
+      'user-1',
+      'customer',
+      'night_alert',
+      false,
+    );
+  });
+
+  it('선택 동의 셋을 한 번에 읽는다', async () => {
+    const consents = { interest_alert: agreed, marketing: never, night_alert: agreed };
+    state.readOptionalConsents.mockResolvedValue(consents);
+    expect(await getOptionalConsents()).toEqual(ok(consents));
     expect(state.readOptionalConsents).toHaveBeenCalledWith(
       expect.anything(),
       'user-1',
@@ -464,7 +478,11 @@ describe('선택 동의 켜고 끄기·읽기', () => {
       'marketing',
       true,
     );
-    state.readOptionalConsents.mockResolvedValue({ interest_alert: never, marketing: agreed });
+    state.readOptionalConsents.mockResolvedValue({
+      interest_alert: never,
+      marketing: agreed,
+      night_alert: never,
+    });
     expect(await getMarketingConsent()).toEqual(ok(agreed));
   });
 

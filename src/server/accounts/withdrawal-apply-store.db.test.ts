@@ -2,11 +2,12 @@
 // 함수를 부르는 차례(잠그기 → 막는 이유 다시 세기 → 처리 → 로그아웃)는 withdrawal.test.ts가 본다.
 // 시각은 2026-11-01 한국 시간이다(tests/db/fixtures.ts testSlot과 같은 날)
 
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import {
   accountWithdrawals,
+  alertConditions,
   coupons,
   customers,
   favorites,
@@ -141,10 +142,15 @@ describeDb('회원 탈퇴 처리 저장 (실제 DB)', () => {
         ])
         .returning({ id: coupons.id });
       await tx.insert(interestAreas).values({ customerId, sigunguCode: '41273' });
+      // 조건 알림(C-604)은 이 고객 것만 지우고, 다른 고객의 조건은 그대로다
+      const other = await createTestCustomer(tx);
+      await tx.insert(alertConditions).values([
+        { customerId, weekdays: [6], maxSalePrice: 30000 },
+        { customerId: other.customerId, sigunguCode: '41273' },
+      ]);
       await tx.insert(favorites).values({ customerId, shopId: shop.shopId });
       // 관심 매물(C-211)은 한 시술 매물과 시간대 모두 지우고, 다른 고객의 관심은 그대로다
       const windowId = await addWindow(tx, shop);
-      const other = await createTestCustomer(tx);
       await tx.insert(slotInterests).values([
         { customerId, slotId: heldSlot },
         { customerId, windowId },
@@ -154,7 +160,7 @@ describeDb('회원 탈퇴 처리 저장 (실제 DB)', () => {
         .insert(pushSubscriptions)
         .values([pushOf(userId, 'customer'), pushOf(userId, 'owner')]);
       await tx.insert(termsAgreements).values(
-        (['service', 'marketing', 'interest_alert'] as const).map((termsType) => ({
+        (['service', 'marketing', 'interest_alert', 'night_alert'] as const).map((termsType) => ({
           userId,
           accountType: 'customer',
           termsType,
@@ -192,6 +198,12 @@ describeDb('회원 탈퇴 처리 저장 (실제 DB)', () => {
       expect(
         await tx.select().from(interestAreas).where(eq(interestAreas.customerId, customerId)),
       ).toEqual([]);
+      expect(
+        await tx
+          .select({ customerId: alertConditions.customerId })
+          .from(alertConditions)
+          .where(inArray(alertConditions.customerId, [customerId, other.customerId])),
+      ).toEqual([{ customerId: other.customerId }]);
       expect(await tx.select().from(favorites).where(eq(favorites.customerId, customerId))).toEqual(
         [],
       );
@@ -222,6 +234,7 @@ describeDb('회원 탈퇴 처리 저장 (실제 DB)', () => {
           { accountType: 'customer', termsType: 'service', withdrawnAt: null },
           { accountType: 'customer', termsType: 'marketing', withdrawnAt: NOW },
           { accountType: 'customer', termsType: 'interest_alert', withdrawnAt: NOW },
+          { accountType: 'customer', termsType: 'night_alert', withdrawnAt: NOW },
           { accountType: 'owner', termsType: 'supplier', withdrawnAt: null },
         ]),
       );

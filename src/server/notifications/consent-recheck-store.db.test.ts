@@ -146,4 +146,18 @@ describeDb('수신 동의 확인 대상 읽기 (실제 DB)', () => {
       expect(await readSentDedupeKeys({} as Reader, [])).toEqual(new Set());
     });
   });
+
+  it('조건 알림의 밤에도 받기(night_alert) 동의도 2년마다 확인한다(C-604, #750)', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Reader;
+      const customer = await createTestCustomer(tx);
+      const night = await agree(tx, { userId: customer.userId, termsType: 'night_alert' });
+      const rows = (await readRecheckAgreements(db, { agreedBefore: BEFORE })).filter(
+        (row) => row.agreementId === night,
+      );
+      expect(rows).toEqual([
+        { agreementId: night, userId: customer.userId, termsType: 'night_alert', agreedAt: OLD },
+      ]);
+    });
+  });
 });
