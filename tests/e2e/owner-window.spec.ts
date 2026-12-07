@@ -233,8 +233,7 @@ type WindowPick = { dateKey: string; from: string; to: string; start: Date; end:
  */
 async function chooseWindowTime(page: Page): Promise<WindowPick> {
   const now = Date.now();
-  let held = await ownerFaultHeldRanges();
-  let moved = false;
+  const held = await ownerFaultHeldRanges();
   for (let day = 0; day <= 2; day += 1) {
     const dateKey = kstDateKey(now + day * DAY_MS);
     const dayButton = page
@@ -252,16 +251,7 @@ async function chooseWindowTime(page: Page): Promise<WindowPick> {
         disabled: (element as HTMLButtonElement).disabled,
       })),
     );
-    // [되돌릴 임시 확인] 고치기 전 방식(held 없이)으로 고를 묶음 전체로 원장님 사정 취소 매물을 옮겨, 실패하던 상황을 만든다
-    if (!moved) {
-      const before = openRun(cells, dateKey, now, []);
-      if (before) {
-        await moveOwnerFaultSlot(kstAt(dateKey, before[0].from), kstAt(dateKey, before.at(-1)!.to));
-        moved = true;
-        held = await ownerFaultHeldRanges();
-      }
-    }
-    const run = openRun(cells, dateKey, now, held.slice(0, 0));
+    const run = openRun(cells, dateKey, now, held);
     if (!run) continue;
 
     const first = run[0];
@@ -357,25 +347,6 @@ async function ownerFaultHeldRanges(): Promise<TimeRange[]> {
         )`;
     return [...rows];
   });
-}
-
-/** [되돌릴 임시 확인] 앞 테스트(owner-fault-cancel)가 남긴 원장님 사정 취소 매물 하나를 그 시간으로 옮긴다 */
-async function moveOwnerFaultSlot(start: Date, end: Date) {
-  const moved = await withDb(
-    (sql) => sql`
-      update slots set start_at = ${start}, end_at = ${end}
-      where id = (
-        select s.id from slots s
-        where s.shop_id = (${ownerShopId(sql, OWNER_EMAIL)})
-          and s.status = 'cancelled'
-          and exists (
-            select 1 from reservations r
-            where r.slot_id = s.id and r.cancel_actor = 'owner_fault' and r.same_time_reopened_at is null
-          )
-        limit 1
-      )`,
-  );
-  expect(moved.count, '옮길 원장님 사정 취소 매물').toBe(1);
 }
 
 /** 원장님 A 샵에 그 시각 뒤로 생긴 시간대(만든 순서) */
