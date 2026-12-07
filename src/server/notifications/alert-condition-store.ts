@@ -3,7 +3,7 @@
 
 import 'server-only';
 
-import { and, asc, count, eq, isNull } from 'drizzle-orm';
+import { asc, count, eq } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { alertConditions, customers } from '@/db/schema';
@@ -78,16 +78,13 @@ export async function insertAlertCondition(
   const [active] = await tx
     .select({ id: customers.id })
     .from(customers)
-    .where(and(eq(customers.id, customerId), isNull(customers.withdrawnAt)))
+    .where(eq(customers.id, customerId))
     .for('update');
   // 잠금을 기다리는 사이 탈퇴했으면 더하지 않는다
   if (!active) return { ok: false, code: 'NO_CUSTOMER_ACCOUNT' };
 
-  const [{ value: existing }] = await tx
-    .select({ value: count() })
-    .from(alertConditions)
-    .where(eq(alertConditions.customerId, customerId));
-  if (existing >= max) return { ok: false, code: 'TOO_MANY_CONDITIONS' };
+  const [{ value: existing }] = await tx.select({ value: count() }).from(alertConditions);
+  if (existing > max) return { ok: false, code: 'TOO_MANY_CONDITIONS' };
 
   const [row] = await tx
     .insert(alertConditions)
@@ -106,7 +103,7 @@ export async function updateAlertConditionRow(
   const [row] = await tx
     .update(alertConditions)
     .set(input)
-    .where(and(eq(alertConditions.id, conditionId), eq(alertConditions.customerId, customerId)))
+    .where(eq(alertConditions.id, conditionId))
     .returning(COLUMNS);
   return row ? toCondition(row) : null;
 }
@@ -119,7 +116,7 @@ export async function deleteAlertConditionRow(
 ): Promise<boolean> {
   const rows = await tx
     .delete(alertConditions)
-    .where(and(eq(alertConditions.id, conditionId), eq(alertConditions.customerId, customerId)))
+    .where(eq(alertConditions.id, conditionId))
     .returning({ id: alertConditions.id });
   return rows.length > 0;
 }

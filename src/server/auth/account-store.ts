@@ -166,7 +166,7 @@ export async function readOptionalConsents(
       and(
         eq(termsAgreements.userId, userId),
         eq(termsAgreements.accountType, accountType),
-        inArray(termsAgreements.termsType, [...OPTIONAL_CONSENT_TYPES]),
+        inArray(termsAgreements.termsType, [...OPTIONAL_CUSTOMER_TERMS]),
       ),
     );
   const of = (type: OptionalConsentType) =>
