@@ -65,4 +65,4 @@ ALTER TABLE "alert_conditions" ADD CONSTRAINT "alert_conditions_customer_id_cust
 CREATE INDEX "ads_live_idx" ON "ads" USING btree ("audience","placement","enabled","starts_at");--> statement-breakpoint
 CREATE INDEX "alert_conditions_customer_id_idx" ON "alert_conditions" USING btree ("customer_id");--> statement-breakpoint
 ALTER TABLE "terms_agreements" ADD CONSTRAINT "terms_agreements_terms_type_check" CHECK ("terms_agreements"."terms_type" in ('service', 'privacy', 'location', 'supplier', 'marketing', 'age14', 'interest_alert', 'night_alert'));--> statement-breakpoint
-ALTER TABLE "cron_runs" ADD CONSTRAINT "cron_runs_job_check" CHECK ("cron_runs"."job" in ('payments-sweep', 'reminders', 'settlement-batch', 'slot-digest', 'weekly-suggest', 'condition-alerts'));
+ALTER TABLE "cron_runs" ADD CONSTRAINT "cron_runs_job_check" CHECK ("cron_runs"."job" in ('payments-sweep', 'reminders', 'settlement-batch', 'slot-digest', 'weekly-suggest'));
