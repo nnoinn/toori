@@ -1,8 +1,9 @@
 import { type BrowserContext, expect, test } from '@playwright/test';
-import type postgres from 'postgres';
 
 import { bookingRows, insertBookings } from '../../scripts/dev-db.mjs';
-import { signInAs, withDb } from './support/seed';
+import { tutorialMemoryKey } from '@/app/owner/(console)/tutorial/tutorial-memory';
+
+import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 주간 매물 등록 권유로 연 등록 화면(#23 원장님 E2E 11번 흐름, S-411, SLOT-12).
 // 권유는 진짜 지금 시각 기준으로 이번 주(월~일)에 매물이 하나도 없는 날에만 나온다(src/features/weekly-suggest).
@@ -81,7 +82,7 @@ test.afterEach(async () => {
       delete from reservations
       where order_id in (select id from orders where payment_id like ${pattern})`;
     await sql`delete from orders where payment_id like ${pattern}`;
-    await sql`delete from slots where shop_id = (${ownerShopId(sql)}) and created_at >= ${since}`;
+    await sql`delete from slots where shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and created_at >= ${since}`;
   });
 });
 
@@ -211,14 +212,6 @@ async function readShop(): Promise<Shop> {
   });
 }
 
-function ownerShopId(sql: postgres.Sql) {
-  return sql`
-    select s.id from shops s
-    join owners o on o.id = s.owner_id
-    join auth.users u on u.id = o.user_id
-    where u.email = ${OWNER_EMAIL}`;
-}
-
 /**
  * 지난 판매를 넣는다: 묶음마다 weeksAgo주 전 같은 요일·시각에 이용 완료(방문)한 매물과 손님 B의 주문·예약.
  * 모두 이번 주 월요일 0시 전 4주 안이라 권유 계산이 판매로 센다(lookbackRange)
@@ -286,7 +279,7 @@ async function markToursSeen(context: BrowserContext, shopId: string) {
       }
     },
     {
-      key: `toori:owner-tutorial:${shopId}`,
+      key: tutorialMemoryKey(shopId),
       value: JSON.stringify({ checklistHidden: false, seenTours: ['slot_single', 'slot_window'] }),
     },
   );

@@ -53,6 +53,18 @@ export async function withDb<T>(run: (sql: postgres.Sql) => Promise<T>): Promise
  * 고객 계정은 첫 로그인 안내(C-107)를 이미 본 것으로 해 둔다. 안내 창이 다른 흐름을 가리지 않게 하려는 것이다.
  * 안내가 저절로 뜨는지 보는 테스트만 onboardingSeen: false로 부른다
  */
+/**
+ * 시드 원장님 샵 id를 고르는 조각. sql 안에 넣어 쓴다. 예: where shop_id = (${ownerShopId(sql, 'owner-a@seed.test')})
+ * 원장님 E2E 여러 곳에 같은 모양으로 있던 것을 모았다(#759 리뷰, 12/7)
+ */
+export function ownerShopId(sql: postgres.Sql, ownerEmail: string) {
+  return sql`
+    select s.id from shops s
+    join owners o on o.id = s.owner_id
+    join auth.users u on u.id = o.user_id
+    where u.email = ${ownerEmail}`;
+}
+
 export async function signInAs(
   context: BrowserContext,
   account: SeedAccount,

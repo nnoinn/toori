@@ -29,6 +29,7 @@ export const COMMANDS = {
   'my-reservations': '[샵] 내 예약 탭용 예약 만들기: 예정·지난(이용 완료)·취소·노쇼 하나씩. 샵을 비우면 d, m·n·o를 고르면 디자이너 이름이 붙는다',
   'my-coupons': '내 고객 계정에 쿠폰 3장 넣기: 기한 넉넉·기한 3일 남음·기한 지남(쿠폰 고르기 C-407 확인용)',
   'hold-by-other': '원장님 A 샵 게시중 매물 하나를 다른 고객이 결제 중으로(10분 뒤 풀림)',
+  'seed-holds': '시드가 넣어 둔 결제 중 매물(고객 A는 원장님 A 샵, 고객 D는 디자이너 샵 본오)을 다시 10분 결제 중으로. 시드를 다시 넣지 않아서 매물 주소가 그대로다',
   'owner-shop': '<pending|approved|rejected> 내 원장님 샵 만들기와 입점 상태 바꾸기',
   'owner-slots': '내 샵에 매물 상태 6가지와 예약된 매물(시작 전, 시작 지나 처리 필요) 만들기',
   reset: '이 명령이 내 계정에 만든 것 모두 지우기',
@@ -406,6 +407,46 @@ async function myCoupons(sql, me, now) {
   return out;
 }
 
+/**
+ * 시드의 결제 중 매물을 다시 10분 결제 중으로 바꾼다(12/6 nnoinn). 시드를 다시 넣으면 매물 id가 모두 바뀌어 확인 주소가 깨져서,
+ * 시드 고객이 홀딩했다가 시간이 지나 풀린 매물을 그 고객 그대로 다시 켠다. 한 사람은 하나만 홀딩하므로(C-404) 고객마다 가장 최근에
+ * 홀딩한 매물 하나만 본다. 게시중이 아니거나 시작이 지났거나, 같은 묶음(S-110)에 예약이나 다른 사람의 결제 중이 있으면 건너뛴다
+ * (같은 묶음 판단은 src/server/slots/same-time.ts의 sameTimeConflict와 같다)
+ */
+async function seedHolds(sql, now) {
+  const expires = new Date(now.getTime() + HOLD_MINUTES * 60 * 1000);
+  const rows = await sql`
+    with latest as (
+      select distinct on (s.hold_customer_id) s.id
+      from slots s
+      join customers c on c.id = s.hold_customer_id
+      join profiles p on p.id = c.user_id
+      where p.email like ${`%@${SEED_EMAIL_DOMAIN}`}
+      order by s.hold_customer_id, s.hold_expires_at desc nulls last
+    )
+    update slots s set hold_expires_at = ${expires}
+    from latest, shops sh, customers c
+    where s.id = latest.id and sh.id = s.shop_id and c.id = s.hold_customer_id
+      and s.window_id is null and s.status = 'published' and s.publish_at <= ${now} and s.start_at > ${now}
+      and not exists (
+        select 1 from slots o
+        where o.shop_id = s.shop_id and o.id <> s.id
+          and tstzrange(o.start_at, o.end_at) && tstzrange(s.start_at, s.end_at)
+          and (o.designer_name is null or s.designer_name is null or o.designer_name = s.designer_name)
+          and (o.status = 'reserved'
+            or (o.status = 'published' and o.hold_expires_at > ${now}
+              and o.hold_customer_id is distinct from s.hold_customer_id))
+      )
+    returning s.start_at, s.menu_name, s.designer_name, sh.name as shop_name, c.nickname`;
+  if (rows.length === 0) {
+    return ['다시 켤 시드 결제 중 매물이 없어요. 매물 시작이 지났으면 시드를 다시 넣어 달라고 해 주세요.'];
+  }
+  return [
+    ...rows.map((row) => `${row.shop_name} ${fmt(row.start_at)} ${designerLabel(row)} 매물을 다시 결제 중으로 바꿨어요(결제하는 고객: ${row.nickname}).`),
+    `${fmt(expires)}에 풀려요.`,
+  ];
+}
+
 async function holdByOther(sql, now) {
   const shop = await seedShop(sql, 'a');
   const holder = await seedCustomer(sql, 'a');
@@ -567,6 +608,8 @@ export async function runScenario(sql, { email, command, arg, now }) {
       return myCoupons(sql, me, now);
     case 'hold-by-other':
       return holdByOther(sql, now);
+    case 'seed-holds':
+      return seedHolds(sql, now);
     case 'owner-shop':
       return ownerShop(sql, me, arg, now);
     case 'owner-slots':
