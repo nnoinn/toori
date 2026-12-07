@@ -47,7 +47,7 @@ ALTER TABLE "orders" ADD CONSTRAINT "orders_options_amount_check" CHECK ("orders
 ALTER TABLE "reservations" ADD CONSTRAINT "reservations_skipped_options_amount_check" CHECK ("reservations"."skipped_options_amount" >= 0);--> statement-breakpoint
 ALTER TABLE "reservations" ADD CONSTRAINT "reservations_skipped_options_check" CHECK ((cardinality("reservations"."skipped_option_ids") = 0) = ("reservations"."skipped_options_amount" = 0));--> statement-breakpoint
 ALTER TABLE "reservations" ADD CONSTRAINT "reservations_skipped_options_visited_check" CHECK (cardinality("reservations"."skipped_option_ids") = 0 or "reservations"."visit_result" is not distinct from 'visited');--> statement-breakpoint
-ALTER TABLE "refunds" ADD CONSTRAINT "refunds_reason_check" CHECK ("refunds"."reason" in ('customer_cancel', 'owner_fault', 'auto_cancel', 'admin_exception', 'agreed_cancel', 'void'));--> statement-breakpoint
+ALTER TABLE "refunds" ADD CONSTRAINT "refunds_reason_check" CHECK ("refunds"."reason" in ('customer_cancel', 'owner_fault', 'auto_cancel', 'admin_exception', 'agreed_cancel', 'void', 'option_skipped'));--> statement-breakpoint
 -- 정가 변경 기록(A-113, #720 고를 것 3 (가)): 메뉴 정가가 바뀔 때만 한 줄 남긴다. 메뉴를 고치는 길이 늘어도 빠지지 않는다
 CREATE FUNCTION "menus_record_list_price_change"() RETURNS trigger
 LANGUAGE plpgsql
