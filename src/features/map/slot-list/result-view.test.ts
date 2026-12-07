@@ -86,6 +86,7 @@ describe('이어 불러온 쪽 붙이기', () => {
           shopName: '샵',
           category: '미용실',
           menuName: '커트',
+          designerName: null,
           startAt: 't',
           listPrice: 10000,
           salePrice: 7000,

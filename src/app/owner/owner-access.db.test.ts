@@ -42,6 +42,7 @@ import { savePayoutAccount } from './(console)/settings/payout/actions';
 import { getCategoryChangeImpact, saveShopProfile } from './(console)/settings/shop/actions';
 import { checkSlotEdit, closeSlot, relistSlot, updateSlot } from './(console)/slots/actions';
 import { checkSlotDraft, createSlot } from './(console)/slots/new/actions';
+import { partialClose, previewPartialClose } from './(console)/slots/partial-close/actions';
 import { selectSlotForRelist } from './(console)/slots/relist-store';
 import { selectSlotForEdit } from './(console)/slots/slot-edit-store';
 import { updateWindowRates } from './(console)/slots/window/actions';
@@ -106,6 +107,16 @@ const MENU_PHOTO = () => {
   const form = new FormData();
   form.set('photo', new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' }));
   return form;
+};
+/** 부분 마감(S-210)으로 고를 시간. 막히지 않았다면 그 샵의 판매 중 매물(13:00~14:00)을 마감할 값이다 */
+const PARTIAL_CLOSE_INPUT = {
+  ranges: [
+    {
+      startAt: kst('2026-11-01T13:00:00').toISOString(),
+      endAt: kst('2026-11-01T14:00:00').toISOString(),
+    },
+  ],
+  designers: [],
 };
 const SLOT_INPUT = (menuId: string) => ({
   menuId,
@@ -183,7 +194,7 @@ async function snapshotOf(tx: TestTx, shop: ShopData) {
 }
 
 /**
- * 샵 id를 받는 원장님 서버 함수 21개(docs/security-review.md 3장). target 샵의 id와 그 샵의 메뉴·매물·사진 id로 부른다.
+ * 샵 id를 받는 원장님 서버 함수 23개(docs/security-review.md 3장). target 샵의 id와 그 샵의 메뉴·매물·사진 id로 부른다.
  * 값은 막지 않았다면 실제로 그 샵을 바꿀 값이다
  */
 function shopCalls(target: ShopData) {
@@ -223,6 +234,8 @@ function shopCalls(target: ShopData) {
     checkSlotDraft: () => checkSlotDraft(shopId, SLOT_INPUT(menuId)),
     createSlot: () => createSlot(shopId, SLOT_INPUT(menuId)),
     updateWindowRates: () => updateWindowRates(shopId, { windowId: slotId, rates: [] }),
+    previewPartialClose: () => previewPartialClose(shopId, PARTIAL_CLOSE_INPUT),
+    partialClose: () => partialClose(shopId, PARTIAL_CLOSE_INPUT),
   } satisfies Record<string, () => Promise<unknown>>;
 }
 
@@ -249,7 +262,7 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
   });
   afterAll(closeTestDb);
 
-  it('다른 샵 id로 샵 id를 받는 서버 함수 21개를 부르면 모두 FORBIDDEN이고 그 샵은 하나도 바뀌지 않는다', async () => {
+  it('다른 샵 id로 샵 id를 받는 서버 함수 23개를 부르면 모두 FORBIDDEN이고 그 샵은 하나도 바뀌지 않는다', async () => {
     await withRollback(async (tx) => {
       flow.db = tx;
       flow.now = NOW;

@@ -4,7 +4,6 @@
 // 순서는 줄 왼쪽 손잡이를 끌어서 바꾼다(#358 2번, 공통 UI SortableList). 놓으면 바로 저장한다.
 
 import { useOptimistic, useState, useTransition } from 'react';
-import { cn } from 'cn';
 import { Camera, Plus } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
@@ -43,8 +42,11 @@ import {
   validateMenu,
 } from './menu';
 import { designerChoices } from '../../slots/designer-filter';
+import { ExtraOptionsField } from './extra-options-field';
+import { optionInputsFrom } from './menu-options';
 import { MenuPhotoDialog } from './menu-photo-dialog';
 import type { MenuItem } from './menu-store';
+import { NameChoices } from './name-choices';
 
 /** 열 때마다 key를 새로 줘서 창 안 입력값이 이전 것을 이어받지 않게 한다 */
 type Editing = { key: number; menuId: string | null; input: MenuInput } | null;
@@ -90,6 +92,7 @@ export function MenuManager({
         durationMinutes: MENU_DEFAULT_DURATION_MINUTES,
         description: '',
         designerName: '',
+        extraOptions: [],
       },
     });
   }
@@ -107,6 +110,7 @@ export function MenuManager({
         durationMinutes: menu.durationMinutes,
         description: menu.description ?? '',
         designerName: menu.designerName ?? '',
+        extraOptions: optionInputsFrom(menu.extraOptions),
       },
     });
   }
@@ -276,6 +280,7 @@ function MenuSummary({ menu }: { menu: MenuItem }) {
       </div>
       <span className="text-sm text-muted-foreground">
         {formatWon(menu.listPrice)} · {formatDuration(menu.durationMinutes)}
+        {menu.extraOptions.length > 0 ? ` · 옵션 ${menu.extraOptions.length}개` : ''}
         {menu.description ? ` · ${menu.description}` : ''}
       </span>
     </div>
@@ -392,6 +397,7 @@ function MenuDialog({
             names={designerNames}
             value={form.designerName ?? ''}
             onPick={(name) => update('designerName', name)}
+            className="-mt-2"
             hint="이름과 직급을 같이 적어 주세요(예: 김민지 실장, 지수 디자이너). 같은 디자이너는 같은 이름으로 적어 주세요. 글자가 같아야 같은 사람으로 봐요. 혼자 하는 샵은 비워 두어도 돼요."
           />
 
@@ -443,6 +449,13 @@ function MenuDialog({
             />
           </FormField>
 
+          <ExtraOptionsField
+            rows={form.extraOptions ?? []}
+            rowErrors={errors.optionRows}
+            error={errors.extraOptions}
+            onChange={(rows) => update('extraOptions', rows)}
+          />
+
           {formError ? (
             <p role="alert" className="text-sm text-destructive">
               {formError}
@@ -460,48 +473,5 @@ function MenuDialog({
         </form>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/**
- * 이미 적은 이름 고르기(S-110 🟡): 입력칸 아래 이름 버튼. 누르면 그 이름으로 채운다(12/1 정민석 결정, 옵션 묶음 이름도 같은 모양).
- * 지금 칸의 값(앞뒤 공백 뺀 것)과 같은 이름은 눌린 모양으로 보인다. 이름이 없으면 안내 문구만 보인다
- */
-function NameChoices({
-  label,
-  names,
-  value,
-  onPick,
-  hint,
-}: {
-  label: string;
-  names: readonly string[];
-  value: string;
-  onPick: (name: string) => void;
-  hint: string;
-}) {
-  const current = value.trim();
-  return (
-    <div className="-mt-2 flex flex-col gap-2">
-      {names.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={label}>
-          <span className="text-sm text-muted-foreground">{label}</span>
-          {names.map((name) => (
-            <Button
-              key={name}
-              type="button"
-              size="sm"
-              variant="outline"
-              aria-pressed={current === name}
-              className={cn(current === name && 'border-primary bg-primary/10')}
-              onClick={() => onPick(name)}
-            >
-              {name}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-      <p className="text-sm text-muted-foreground">{hint}</p>
-    </div>
   );
 }

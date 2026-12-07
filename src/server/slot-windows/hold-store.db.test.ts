@@ -166,6 +166,47 @@ describeDb('시간대 [예약하기] 홀딩과 결제 없이 끝난 칸 닫기 (
     });
   });
 
+  it('미리 올린 한 시술 매물(DB는 게시예정, 게시 시각 지남)이 결제 중이면 같은 디자이너 시간대에서 그 시간이 막힌다(#765)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const [a, b] = [await createTestCustomer(tx), await createTestCustomer(tx)];
+      const { windowId, jisuMenuId, minjiMenuId } = await addDesignerWindow(tx, shop);
+      const [permMenu] = await tx
+        .insert(menus)
+        .values({
+          shopId: shop.shopId,
+          serviceType: 'perm',
+          name: '지수 펌',
+          listPrice: 50_000,
+          durationMinutes: 60,
+          sortOrder: 3,
+          designerName: '지수',
+        })
+        .returning({ id: menus.id });
+      // 시작 48시간 전보다 일찍 올려 scheduled로 저장됐고, 게시 시각(testSlot 10/30)이 지나 손님 A가 홀딩 중이다
+      await tx.insert(slots).values(
+        testSlot(shop, '15:00', '16:00', {
+          menuId: permMenu.id,
+          designerName: '지수',
+          status: 'scheduled',
+          holdCustomerId: a.customerId,
+          holdExpiresAt: later(10),
+        }),
+      );
+      const hold = (menuId: string) =>
+        acquireWindowHold(tx, {
+          windowId,
+          menuId,
+          startAt: at('15:00'),
+          customerId: b.customerId,
+          now: NOW,
+        });
+      expect(await hold(jisuMenuId)).toEqual({ ok: false, code: 'TIME_TAKEN' });
+      // 다른 디자이너는 같은 시간도 된다
+      expect(await hold(minjiMenuId)).toMatchObject({ ok: true });
+    });
+  });
+
   it('원장님이 부분 마감(S-210)으로 막은 시간은 그 디자이너와 이름이 빈 서비스만 TIME_TAKEN이고, 이름이 빈 줄은 모든 서비스를 막는다. 다른 시간대에 막은 시간은 보지 않는다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });

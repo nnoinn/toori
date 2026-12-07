@@ -2,7 +2,20 @@
 // 고객의 현재 위치와 고른 동네는 DB에 저장하지 않는다(브라우저 쿠키, #19 D9).
 
 import { sql } from 'drizzle-orm';
-import { check, index, jsonb, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
+import {
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  smallint,
+  text,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+import { SHOP_CATEGORY_KEYS } from '@/server/policy/catalog';
+import { TIME_FILTER_RANGES } from '@/server/policy/filters';
 
 import { ACCOUNT_TYPES, customers, profiles } from './accounts';
 import { shops } from './shops';
@@ -131,6 +144,73 @@ export const slotInterests = pgTable(
     unique('slot_interests_customer_window_unique').on(t.customerId, t.windowId),
     // 관심 화면 목록(고객마다 최근 순)
     index('slot_interests_customer_created_at_idx').on(t.customerId, t.createdAt),
+  ],
+).enableRLS();
+
+/** 조건 알림의 시간대 키. 목록 필터의 서비스 시작 시각 구간(TIME_FILTER_RANGES)과 같다 */
+export const ALERT_TIME_RANGE_KEYS = TIME_FILTER_RANGES.map((r) => r.key);
+
+/** 조건 알림의 요일. 0(일)~6(토), 한국 시간 기준 */
+export const ALERT_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6] as const;
+
+/**
+ * 조건 알림 (C-604, #720 12/4 nnoinn 승인, 0032). 손님이 정한 조건(요일·시간대·최대 판매가·동네·업종·최소 할인율)에
+ * 맞는 매물이 게시되면 바로 알림을 보낸다. 비운 조건은 "상관없음"이다(빈 목록이면 모든 요일·모든 시간).
+ * 한 사람 몇 개까지(🟡 5개)와 조건이 하나도 없는지는 저장 함수가 정책 값으로 본다. 같은 매물 한 번·하루 최대 횟수는
+ * 알림 기록(notifications)과 중복 방지 키로 센다((가)). 밤 9시~아침 8시에 게시된 매물은 밤에도 받기(night_alert)를
+ * 켠 손님만 바로 받고, 나머지는 아침 8시 작업이 다시 맞춰 손님마다 하나로 모아 보낸다((가)). 고객이 탈퇴하면 지운다
+ */
+export const alertConditions = pgTable(
+  'alert_conditions',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    customerId: uuid()
+      .notNull()
+      .references(() => customers.id),
+    // 요일(0 일요일~6 토요일). 빈 목록이면 모든 요일
+    weekdays: smallint()
+      .array()
+      .notNull()
+      .default(sql`'{}'::smallint[]`),
+    // 서비스 시작 시각 구간 키(ALERT_TIME_RANGE_KEYS). 빈 목록이면 모든 시간
+    timeRanges: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    // 최대 판매가(원, 고른 옵션 빼고 매물 판매가). 비면 상관없음
+    maxSalePrice: integer(),
+    // 동네(관심 동네와 같은 시군구 코드). 비면 상관없음
+    sigunguCode: text(),
+    // 업종(SHOP_CATEGORY_KEYS). 비면 둘 다
+    category: text(),
+    // 최소 할인율(%). 비면 상관없음
+    minDiscountRate: smallint(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check(
+      'alert_conditions_weekdays_check',
+      sql`${t.weekdays} <@ array[${sql.raw(ALERT_WEEKDAYS.join(', '))}]::smallint[]`,
+    ),
+    check(
+      'alert_conditions_time_ranges_check',
+      sql`${t.timeRanges} <@ array[${sql.raw(ALERT_TIME_RANGE_KEYS.map((k) => `'${k}'`).join(', '))}]::text[]`,
+    ),
+    check(
+      'alert_conditions_max_sale_price_check',
+      sql`${t.maxSalePrice} is null or ${t.maxSalePrice} > 0`,
+    ),
+    check(
+      'alert_conditions_category_check',
+      sql`${t.category} is null or ${inValues(t.category, SHOP_CATEGORY_KEYS)}`,
+    ),
+    check(
+      'alert_conditions_min_discount_rate_check',
+      sql`${t.minDiscountRate} is null or ${t.minDiscountRate} between 10 and 50`,
+    ),
+    // 고객마다 조건 목록, 게시될 때 맞출 조건 읽기
+    index('alert_conditions_customer_id_idx').on(t.customerId),
   ],
 ).enableRLS();
 

@@ -5,9 +5,13 @@
 // - 추가 수입: 정산 내역(getSettlementItems)의 그 달 정산액 합. 수수료를 뗀 뒤, 원장님 사정 취소 패널티는 떼기 전이라
 //   정산 화면 "이 기간 합계"의 정산액과 같다. 결제 수수료율이 정해지기 전에는 [미정]
 // - 거래는 정산 내역과 같이 방문·노쇼 처리일이나 취소일(한국 날짜)에 놓는다. 날 칸을 누르면 그날 거래 내역이 열린다
+// - 할인율별 예약(12/5, stage3-spec S-504 🟡): 추가 수입과 같은 거래·같은 금액(정산액)을 예약한 매물의 할인율로 나눈다.
+//   그래서 줄마다 건수와 금액을 더하면 추가 수입 카드와 같다. 시간대 예약은 손님이 고른 서비스의 할인율이 그 예약의
+//   매물에 들어가서(slot-windows/hold-store) 따로 나누지 않는다. 판매율은 원장님에게 보여 주지 않는다(11/29 nnoinn)
 
 import { formatDuration, formatWon } from '@/lib/format';
 import { kstDateKey, kstToUtc } from '@/lib/time';
+import { DISCOUNT_RATE_OPTIONS } from '@/server/policy';
 import type { SettlementItemView, SettlementItemViewKind } from '@/server/settlements/types';
 
 import {
@@ -164,4 +168,44 @@ export function statsSummaryNotes(payout: StatsPayout): string[] {
 /** 날 칸을 누르면 여는 그날 거래 내역 */
 export function dayItemsHref(dateKey: string): string {
   return settlementsHref({ from: dateKey, to: dateKey }, { view: 'items' });
+}
+
+/** 할인율별 예약 한 줄. 결제 수수료율이 정해지기 전에는 정산액이 null([미정]) */
+export type DiscountRow = { rate: number; count: number; payoutAmount: number | null };
+
+/**
+ * 할인율별 예약 수와 정산액. 추가 수입 카드(정산 내역 합계)와 같게 정산할 금액이 없는 거래(no_payout)는 뺀다.
+ * 고를 수 있는 할인율은 거래가 없어도 0건으로 넣고(어느 할인율에서 예약이 안 나오는지 보이게),
+ * 목록 밖 할인율의 거래가 있으면 그 줄도 더해서 합계가 늘 맞게 한다. 할인율 낮은 것부터
+ */
+export function buildDiscountRows(
+  items: readonly Pick<SettlementItemView, 'discountRate' | 'status' | 'payoutAmount'>[],
+): DiscountRow[] {
+  const payable = items.filter((item) => item.status !== 'no_payout');
+  const rates = [
+    ...new Set<number>([...DISCOUNT_RATE_OPTIONS, ...payable.map((item) => item.discountRate)]),
+  ].sort((a, b) => a - b);
+  return rates.map((rate) => {
+    const amounts = payable
+      .filter((item) => item.discountRate === rate)
+      .map((item) => item.payoutAmount);
+    return {
+      rate,
+      count: amounts.length,
+      // 정산 내역 합계처럼 수수료율을 모르는 거래가 하나라도 있으면 null
+      payoutAmount: amounts.some((amount) => amount === null)
+        ? null
+        : amounts.reduce<number>((total, amount) => total + (amount ?? 0), 0),
+    };
+  });
+}
+
+/** 할인율별 줄에서 예약이 차지하는 비율(%, 반올림). 그 달 예약이 없으면 0 */
+export function discountShare(count: number, total: number): number {
+  return total > 0 ? Math.round((count / total) * 100) : 0;
+}
+
+/** 할인율별 줄의 비율 글자. 숫자가 적으면 비율이 크게 튀어서 늘 전체 건수를 같이 쓴다. 예: "12건 중 42%" */
+export function discountShareText(count: number, total: number): string {
+  return `${total}건 중 ${discountShare(count, total)}%`;
 }
