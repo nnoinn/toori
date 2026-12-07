@@ -34,6 +34,9 @@ import {
 const ONE_COLUMN_MAX_CELLS = 24;
 /** 30분 칸 높이(px). 영업시간 표의 1시간 줄과 같다 */
 const CELL_PX = 28;
+/** 마감할 시간(tone="close")의 고른 칸 색. 빨간색 60%를 카드 흰색과 섞은 불투명한 색이라 칸 사이 선이 비치지 않고,
+ *  밝기가 고른 시간의 초록(#10b981)과 비슷하다(12/6 nnoinn, #716) */
+const CLOSE_FILL = 'bg-[color-mix(in_srgb,var(--color-destructive)_60%,var(--color-card))]';
 
 type Drag = { anchor: number; on: boolean; base: ReadonlySet<number>; last: number };
 
@@ -42,6 +45,7 @@ export function WindowTimetable({
   cells,
   selected,
   onChange,
+  tone = 'open',
 }: {
   /** 고른 날짜. 다음 날 새벽 칸에 "(익일)"을 붙일 때 쓴다 */
   dateKey: string;
@@ -49,6 +53,8 @@ export function WindowTimetable({
   /** 켜진 칸(cells의 번호) */
   selected: ReadonlySet<number>;
   onChange: (next: Set<number>) => void;
+  /** 고른 칸 색. open은 올릴 시간(진한 초록, 시간대 매물), close는 마감할 시간(톤을 낮춘 붉은 계열 CLOSE_FILL, 부분 마감 S-210, 12/6 nnoinn) */
+  tone?: TimetableTone;
 }) {
   const drag = useRef<Drag | null>(null);
   // Shift+누르기의 범위 시작. 마지막에 켜거나 끈 칸
@@ -216,7 +222,8 @@ export function WindowTimetable({
                             tabIndex={index === activeIndex ? 0 : -1}
                             onKeyDown={(event) => onKeyDown(event, index)}
                             className={cn(
-                              'shrink-0 cursor-pointer outline-none hover:bg-primary/10 focus-visible:relative focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
+                              'shrink-0 cursor-pointer outline-none focus-visible:relative focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
+                              tone === 'close' ? 'hover:bg-destructive/10' : 'hover:bg-primary/10',
                               cell.lock && 'cursor-not-allowed hover:bg-transparent',
                             )}
                             style={{ height: CELL_PX }}
@@ -224,7 +231,7 @@ export function WindowTimetable({
                         );
                       })}
                       {segmentBars(cells, selected, segment, dateKey).map((bar) => (
-                        <Bar key={`${bar.kind}-${bar.from}`} bar={bar} />
+                        <Bar key={`${bar.kind}-${bar.from}`} bar={bar} tone={tone} />
                       ))}
                       {/* 칸 사이 줄은 막대 위에 겹쳐 그려서 막대 안에서도 보인다.
                           앞 30분과 뒤 30분 사이는 연한 점선, 1시간 사이는 실선(영업시간 표와 같다) */}
@@ -252,8 +259,10 @@ export function WindowTimetable({
 
       <div aria-hidden className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
-          <span className="size-3.5 rounded-[5px] bg-primary" />
-          고른 시간
+          <span
+            className={cn('size-3.5 rounded-[5px]', tone === 'close' ? CLOSE_FILL : 'bg-primary')}
+          />
+          {tone === 'close' ? '마감할 시간' : '고른 시간'}
         </span>
         <span className="flex items-center gap-1.5">
           <span className="size-3.5 rounded-[5px] bg-muted" />
@@ -264,16 +273,21 @@ export function WindowTimetable({
   );
 }
 
-/** 고른 시간(진한 초록)과 잠긴 시간(회색) 둥근 막대. 막대 첫 줄에 묶음 시간이나 잠긴 이유를 적는다 */
-function Bar({ bar }: { bar: TimetableBar }) {
+/** 시간표 고른 칸의 색 */
+export type TimetableTone = 'open' | 'close';
+
+/** 고른 시간(진한 초록, 마감할 시간은 붉은 계열)과 잠긴 시간(회색) 둥근 막대. 막대 첫 줄에 묶음 시간이나 잠긴 이유를 적는다. */
+function Bar({ bar, tone }: { bar: TimetableBar; tone: TimetableTone }) {
   return (
     <div
       aria-hidden
       className={cn(
         'pointer-events-none absolute inset-x-1 truncate rounded-[10px] px-2 text-left text-xs leading-6 tabular-nums',
-        bar.kind === 'selected'
-          ? 'bg-primary font-semibold text-primary-foreground'
-          : 'bg-muted text-muted-foreground',
+        bar.kind !== 'selected'
+          ? 'bg-muted text-muted-foreground'
+          : tone === 'close'
+            ? cn(CLOSE_FILL, 'font-semibold text-white')
+            : 'bg-primary font-semibold text-primary-foreground',
       )}
       style={{ top: bar.from * CELL_PX + 2, height: bar.cells * CELL_PX - 4 }}
     >

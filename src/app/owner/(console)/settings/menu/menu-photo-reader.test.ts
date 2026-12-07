@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getMenuPhotoReader, MENU_PHOTO_UNREADABLE } from './menu-photo-reader';
+import { MENU_PHOTO_ERRORS } from './menu-photo';
+import { getMenuPhotoReader } from './menu-photo-reader';
 
 const photo = { bytes: new Uint8Array([1]), mediaType: 'image/jpeg' as const };
 
@@ -36,7 +37,7 @@ describe('메뉴판 사진 읽기 함수 고르기 (S-109, 진짜 AI 읽기 전)
     vi.stubEnv('DEV_FAKE_MENU_PHOTO', 'unreadable');
     expect(await getMenuPhotoReader()!(photo, 'hair')).toEqual({
       ok: false,
-      error: { code: 'MENU_PHOTO_UNREADABLE', message: MENU_PHOTO_UNREADABLE },
+      error: { code: 'MENU_PHOTO_UNREADABLE', message: MENU_PHOTO_ERRORS.unreadable },
     });
   });
 });

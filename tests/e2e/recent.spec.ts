@@ -29,7 +29,11 @@ test('매물 상세를 열면 최근 본 매물에 남고, 버튼을 누르면 �
 
   await page.goto('/home');
   await page.getByRole('button', { name: '최근 본 매물 2개' }).click();
-  const links = page.getByRole('list', { name: '최근 본 매물' }).getByRole('link');
+  // 열면 창 자체에 초점이 간다. 첫 칸인 [모두 지우기]에 가면 Enter 한 번에 기록이 다 지워진다(12/6 점검)
+  const panel = page.getByRole('dialog', { name: '최근 본 매물' });
+  await expect(panel).toBeFocused();
+  // 이름은 창에만 있다. 목록에도 같은 이름을 붙이면 화면 읽기 프로그램이 두 번 읽는다(#762 리뷰)
+  const links = panel.getByRole('list').getByRole('link');
   await expect(links).toHaveCount(2);
   await expect(links.nth(0)).toHaveAttribute('href', `/slots/${second}`);
   await expect(links.nth(1)).toHaveAttribute('href', `/slots/${first}`);

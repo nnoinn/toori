@@ -9,6 +9,7 @@ import { buildShopSettlement } from '@/server/settlements/batch-rules';
 
 import { SLOT_TIME_STEP_MINUTES } from '../../scripts/dev-db.mjs';
 import {
+  DESIGNER_SEED_SHOP_KEYS,
   ROLLING_SLOTS,
   SEED_ACCOUNTS,
   SEED_SHOPS,
@@ -33,6 +34,12 @@ const NOW = new Date('2026-11-01T05:03:00Z');
 /** 샵마다 매물 칸 모양이 달라서(상태·방문 결과가 없는 샵도 있다) 여러 샵의 매물을 같이 볼 때 쓰는 모양 */
 type SeedSlot = { menu: string; at: number; status?: string; visit?: string };
 const slotsOf = (shop: (typeof SEED_SHOPS)[number]) => shop.slots as readonly SeedSlot[];
+/** 디자이너 이름 비교용 샵(m·n·o)을 볼 때 쓰는 메뉴·매물 모양 */
+type DesignerMenu = { key: string; designer?: string; minutes: number };
+type DesignerSlot = SeedSlot & { hold?: boolean | string; book?: string; closeReason?: string };
+const menusOf = (shop: (typeof SEED_SHOPS)[number]) => shop.menus as readonly DesignerMenu[];
+const isDesignerShop = (shop: (typeof SEED_SHOPS)[number]) =>
+  DESIGNER_SEED_SHOP_KEYS.includes(shop.key);
 
 /** 테스트 DB의 auth.users에 시드 계정을 만든다(개발 DB에서는 Supabase 관리 기능이 만든다) */
 async function createSeedUsers(sql: postgres.TransactionSql) {
@@ -181,6 +188,83 @@ describe('시간대 매물 샘플 시각 (11/22)', () => {
   });
 });
 
+describe('디자이너 이름 비교용 샵 (S-110, 12/6)', () => {
+  const shops = SEED_SHOPS.filter(isDesignerShop);
+  const designersOf = (shop: (typeof SEED_SHOPS)[number]) =>
+    new Set(menusOf(shop).flatMap((m) => (m.designer ? [m.designer] : [])));
+
+  it('m·n·o가 상록구의 승인된 샵이고 디자이너가 셋·둘·하나다. 다른 시드 샵 메뉴에는 디자이너 이름이 없다', () => {
+    expect(shops.map((shop) => shop.key)).toEqual(['m', 'n', 'o']);
+    for (const shop of shops) {
+      expect(shop.status).toBe('approved');
+      // 단원구(41273) 시드 매물을 고르는 E2E(designer-name·extra-options)와 섞이지 않게
+      expect(shop.area.sigunguCode).toBe('41271');
+    }
+    expect(shops.map((shop) => designersOf(shop).size)).toEqual([3, 2, 1]);
+    // m에는 디자이너 이름이 빈 메뉴도 있다(빈 이름은 모두와 같은 묶음)
+    expect(menusOf(shops[0]).some((m) => !m.designer)).toBe(true);
+    for (const shop of shops) {
+      for (const name of designersOf(shop)) {
+        // DB의 designerNameCheck(앞뒤 공백 없이 비지 않음). E2E designer-name.spec이 검색하는 '하린'과도 다르다
+        expect(name).toBe(name.trim());
+        expect(name.length).toBeGreaterThan(0);
+        expect(name).not.toBe('하린');
+      }
+    }
+    for (const shop of SEED_SHOPS.filter((s) => !isDesignerShop(s))) {
+      expect(designersOf(shop).size).toBe(0);
+    }
+  });
+
+  it('m: 같은 시각에 디자이너 셋의 매물이 있고, 손님 D의 결제 중·예약 옆에 같은 묶음(막힘·마감)과 다른 묶음(열림) 매물이 있다', () => {
+    const shop = shops[0];
+    const menuOf = (key: string) => menusOf(shop).find((m) => m.key === key);
+    const slots = shop.slots as readonly DesignerSlot[];
+    const range = (slot: DesignerSlot) => [
+      slot.at * 60,
+      slot.at * 60 + (menuOf(slot.menu)?.minutes ?? 0),
+    ];
+    const overlaps = (a: DesignerSlot, b: DesignerSlot) =>
+      range(a)[0] < range(b)[1] && range(b)[0] < range(a)[1];
+    const sameGroup = (a: DesignerSlot, b: DesignerSlot) => {
+      const x = menuOf(a.menu)?.designer;
+      const y = menuOf(b.menu)?.designer;
+      return !x || !y || x === y;
+    };
+
+    const atThree = slots.filter((s) => s.at === 3).map((s) => menuOf(s.menu)?.designer);
+    expect(new Set(atThree)).toEqual(new Set(['지수', '민호', '서윤']));
+
+    // 결제 중은 손님 D의 하나뿐(한 사람은 동시에 하나만 홀딩, C-404)
+    const held = slots.filter((s) => s.hold);
+    expect(held).toHaveLength(1);
+    expect(held[0].hold).toBe('d');
+    const nearHold = slots.filter((s) => s !== held[0] && overlaps(s, held[0]));
+    expect(nearHold.some((s) => sameGroup(s, held[0]))).toBe(true);
+    expect(nearHold.some((s) => !sameGroup(s, held[0]))).toBe(true);
+
+    // 예약도 손님 D의 하나. 겹치는 같은 묶음 매물은 '같은 시간 예약'으로 마감됐고, 다른 디자이너 매물은 게시중이다
+    const booked = slots.filter((s) => s.status === 'reserved');
+    expect(booked).toHaveLength(1);
+    expect(booked[0].book).toBe('d');
+    const nearBooked = slots.filter((s) => s !== booked[0] && overlaps(s, booked[0]));
+    const sameTime = nearBooked.filter((s) => sameGroup(s, booked[0]));
+    expect(sameTime.length).toBeGreaterThan(0);
+    for (const s of sameTime) {
+      expect(s.status).toBe('closed');
+      expect(s.closeReason).toBe('same_time_booked');
+    }
+    expect(
+      nearBooked.some((s) => !sameGroup(s, booked[0]) && (s.status ?? 'published') === 'published'),
+    ).toBe(true);
+  });
+
+  it('디자이너 샵의 시간대는 e의 시간대(10시간 뒤)보다 늦게 시작한다. 시간대를 고르는 E2E(report·interest-slot)가 계속 e를 쓰게', () => {
+    const atOf = (shop: string) => WINDOW_SAMPLES.find((w) => w.shop === shop)?.at ?? 0;
+    for (const key of DESIGNER_SEED_SHOP_KEYS) expect(atOf(key)).toBeGreaterThan(atOf('e'));
+  });
+});
+
 describeDb('시드 데이터 (실제 DB)', () => {
   it('DB 제약을 통과하고, 다시 넣어도 같은 수이며 시드가 아닌 데이터는 남긴다', async () => {
     await withRollbackSql(async (sql) => {
@@ -264,6 +348,41 @@ describeDb('시드 데이터 (실제 DB)', () => {
         where window_id in ${sql(windows.map((w) => w.id))}`;
       expect(menus.length).toBeGreaterThanOrEqual(windows.length);
       for (const m of menus) expect(m.sale_price).toBe(salePrice(m.list_price, m.discount_rate));
+    });
+  });
+
+  it('디자이너 샵(m·n·o): 매물·시간대 서비스에 메뉴의 디자이너 이름이 그대로 들어가고, 손님 D의 결제 중·예약이 하나씩 있다 (S-110, 12/6)', async () => {
+    await withRollbackSql(async (sql) => {
+      const userIds = await createSeedUsers(sql);
+      await seedDevData(sql, { now: NOW, userIds });
+      const seedUsers = Object.values(userIds);
+      // 앱이 올릴 때처럼 메뉴의 디자이너 이름을 복사한다(매물·시간대 서비스 모두)
+      const slotMismatch = await sql`
+        select sl.id from slots sl join menus m on m.id = sl.menu_id
+        join shops s on s.id = sl.shop_id join owners o on o.id = s.owner_id
+        where o.user_id in ${sql(seedUsers)} and sl.designer_name is distinct from m.designer_name`;
+      expect(slotMismatch).toHaveLength(0);
+      const windowMismatch = await sql`
+        select wm.window_id from slot_window_menus wm join menus m on m.id = wm.menu_id
+        join slot_windows w on w.id = wm.window_id
+        join shops s on s.id = w.shop_id join owners o on o.id = s.owner_id
+        where o.user_id in ${sql(seedUsers)} and wm.designer_name is distinct from m.designer_name`;
+      expect(windowMismatch).toHaveLength(0);
+      // 디자이너 이름이 있는 매물은 디자이너 샵에만 있다
+      const named = await sql<{ owner: string }[]>`
+        select distinct o.user_id as owner from slots sl
+        join shops s on s.id = sl.shop_id join owners o on o.id = s.owner_id
+        where o.user_id in ${sql(seedUsers)} and sl.designer_name is not null`;
+      expect(new Set(named.map((row) => row.owner))).toEqual(
+        new Set(DESIGNER_SEED_SHOP_KEYS.map((key) => userIds[`owner-${key}`])),
+      );
+      const [d] = await sql<{ held: number; booked: number }[]>`
+        select
+          (select count(*)::int from slots sl join customers c on c.id = sl.hold_customer_id
+            where c.user_id = ${userIds['customer-d']}) as held,
+          (select count(*)::int from reservations r join customers c on c.id = r.customer_id
+            where c.user_id = ${userIds['customer-d']} and r.status = 'confirmed') as booked`;
+      expect(d).toEqual({ held: 1, booked: 1 });
     });
   });
 

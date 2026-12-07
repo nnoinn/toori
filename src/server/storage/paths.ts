@@ -2,6 +2,8 @@
 //   샵 사진   shop-images/{shopId}/{무작위}.{jpg|png|webp}
 //   등록증    business-docs/users/{userId}/{무작위}.{jpg|png|webp|pdf}  가입 중(샵이 아직 없음)
 //             business-docs/shops/{shopId}/…                           반려 뒤 다시 낼 때
+//   문의 사진 inquiry-photos/customers/{customerId}/{무작위}.{jpg|png|webp}  고객 문의(C-109, #702)
+//             inquiry-photos/owners/{ownerId}/…                            원장님 문의(S-413)
 
 import 'server-only';
 
@@ -15,6 +17,8 @@ import {
 export const STORAGE_BUCKETS = {
   shopImages: 'shop-images',
   businessDocs: 'business-docs',
+  /** 문의 사진(비공개, #702). 0030을 적용할 때 콘솔에서 만든다 */
+  inquiryPhotos: 'inquiry-photos',
 } as const;
 
 export const STORAGE_ERRORS = {
@@ -41,12 +45,32 @@ const BUSINESS_DOC_NAME = new RegExp(`^${UUID}\\.(jpg|png|webp|pdf)$`);
 
 export type BusinessDocOwner = { userId: string } | { shopId: string };
 
+/** 문의 사진을 올린 계정(고객 계정 id 또는 원장님 계정 id). 계정마다 폴더를 나눠 보낼 때 그 계정 폴더인지 본다 */
+export type InquiryPhotoOwner = { customerId: string } | { ownerId: string };
+
 function fileName(contentType: BusinessDocContentType): string {
   return `${crypto.randomUUID()}.${EXTENSIONS[contentType]}`;
 }
 
 function businessDocFolder(owner: BusinessDocOwner): string {
   return 'shopId' in owner ? `shops/${owner.shopId}` : `users/${owner.userId}`;
+}
+
+function inquiryPhotoFolder(owner: InquiryPhotoOwner): string {
+  return 'customerId' in owner ? `customers/${owner.customerId}` : `owners/${owner.ownerId}`;
+}
+
+/** 새 문의 사진 경로(inquiry-photos 버킷 안) */
+export function newInquiryPhotoPath(
+  owner: InquiryPhotoOwner,
+  contentType: UploadContentType,
+): string {
+  return `${inquiryPhotoFolder(owner)}/${fileName(contentType)}`;
+}
+
+/** 문의 사진 경로가 그 계정 폴더의, 서버가 만든 모양(무작위 이름 + jpg·png·webp)인지. 파일이 실제로 있는지는 따로 본다 */
+export function isInquiryPhotoPath(owner: InquiryPhotoOwner, path: unknown): path is string {
+  return typeof path === 'string' && isInFolder(inquiryPhotoFolder(owner), path, SHOP_IMAGE_NAME);
 }
 
 /** 새 샵 사진 경로(shop-images 버킷 안) */
