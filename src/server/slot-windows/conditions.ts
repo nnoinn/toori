@@ -4,7 +4,20 @@
 //   시간대 안 매물은 손님이 [예약하기]를 눌러 만든 칸이라 목록에는 시간대 카드로만 보인다
 // occupyingSlot(): 시간대의 시작 시각을 막는 매물(예약됨, 결제 중, 원장님 사정으로 취소돼 [다시 열기] 전, S-110 2-2)
 
-import { and, eq, exists, gt, isNotNull, isNull, lte, not, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  not,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
 
 import { favorites, orders, reservations, shops, slots } from '@/db/schema';
@@ -88,7 +101,7 @@ export function occupyingSlot(now: Date): SQL {
   return or(
     eq(slots.status, 'reserved'),
     // 미리 올린 한 시술 매물은 게시 시각이 지나도 DB 상태가 scheduled라 둘 다 본다(#764·#765). 홀딩은 지금 게시중인 매물에만 걸린다
-    and(eq(slots.status, 'published'), gt(slots.holdExpiresAt, now)),
+    and(inArray(slots.status, ['scheduled', 'published']), gt(slots.holdExpiresAt, now)),
     // 시간대에서 만든 칸은 처음부터 published다(hold-store의 insert)
     and(eq(slots.status, 'published'), isNotNull(slots.windowId), hasPendingOrder()),
     and(eq(slots.status, 'cancelled'), ownerFaultTimeHeld()),
