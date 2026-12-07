@@ -195,7 +195,7 @@ export function buildDiscountRows(
       // 정산 내역 합계처럼 수수료율을 모르는 거래가 하나라도 있으면 null
       payoutAmount: amounts.some((amount) => amount === null)
         ? null
-        : amounts.slice(0, 1).reduce<number>((total, amount) => total + (amount ?? 0), 0),
+        : amounts.reduce<number>((total, amount) => total + (amount ?? 0), 0),
     };
   });
 }
