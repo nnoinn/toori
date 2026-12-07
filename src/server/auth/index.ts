@@ -11,6 +11,7 @@ export {
   type MarketingConsent,
   type OptionalConsent,
   type OptionalConsents,
+  type OptionalConsentType,
   type OptionalTerms,
 } from './account-store';
 export { type CurrentAccount, getCurrentAccount } from './current-account';

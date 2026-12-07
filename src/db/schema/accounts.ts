@@ -13,8 +13,9 @@ export type AccountType = (typeof ACCOUNT_TYPES)[number];
 
 /**
  * 약관 종류. age14는 고객 가입의 만 14세 이상 확인(#47, 10/25).
- * 선택이고 철회할 수 있는 동의는 둘이다: marketing(이벤트·혜택 광고성 정보 수신),
- * interest_alert(관심 동네·찜한 샵 새 매물 알림 수신, 광고성 정보로 보고 marketing과 따로 받는다, #267·#270, 11/8)
+ * 선택이고 철회할 수 있는 동의는 셋이다: marketing(이벤트·혜택 광고성 정보 수신),
+ * interest_alert(관심 동네·찜한 샵 새 매물 알림 수신, 광고성 정보로 보고 marketing과 따로 받는다, #267·#270, 11/8),
+ * night_alert(밤 9시~아침 8시 광고성 알림 수신, 조건 알림 '밤에도 받기' C-604, #720 12/4 승인, 0032)
  */
 export const TERMS_TYPES = [
   'service',
@@ -24,6 +25,7 @@ export const TERMS_TYPES = [
   'marketing',
   'age14',
   'interest_alert',
+  'night_alert',
 ] as const;
 export type TermsType = (typeof TERMS_TYPES)[number];
 
@@ -125,7 +127,7 @@ export const termsAgreements = pgTable(
     // 약관 버전. 예: 2026-10-01 (정책값 TERMS_VERSIONS)
     version: text().notNull(),
     agreedAt: timestamptz().notNull().defaultNow(),
-    // 동의 철회 시각. 선택 동의(marketing)만 철회할 수 있다
+    // 동의 철회 시각. 선택 동의(marketing·interest_alert·night_alert)만 철회할 수 있다
     withdrawnAt: timestamptz(),
   },
   (t) => [

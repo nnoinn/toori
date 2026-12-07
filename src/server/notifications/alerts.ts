@@ -10,6 +10,7 @@ import { formatReservationCode } from '@/components/ui/reservation-code';
 import type { getDb } from '@/db';
 import {
   customers,
+  inquiries,
   orders,
   owners,
   reservations,
@@ -26,6 +27,7 @@ import {
   toAdminNoticeCode,
 } from '@/server/policy/admin-notice';
 import { OWNER_FAULT_COUPON_AMOUNT, OWNER_FAULT_PENALTY_AMOUNT } from '@/server/policy/owner-fault';
+import { INQUIRY_CATEGORY_LABELS } from '@/server/inquiries/rules';
 import { readReleasedKeptSlots } from '@/server/slot-windows/store';
 
 import { notify } from './notify';
@@ -711,4 +713,54 @@ export function notifyAgreedCancelResult(
   sendAfterResponse(`reservation.agreed_cancel_${input.result}`, () =>
     sendAgreedCancelResult(db, input),
   );
+}
+
+/**
+ * 운영자가 문의에 답변했을 때 문의한 계정에게(A-116, #719). 문의 하나에 한 번.
+ * 누르면 고객은 /me/inquiries/{id}, 원장님은 /owner/inquiries/{id}(#719 Q1). 탈퇴한 계정에는 보내지 않는다
+ */
+export function notifyInquiryAnswered(db: Db, inquiryId: string) {
+  const event = 'inquiry.answered';
+  sendAfterResponse(event, async () => {
+    const [row] = await db
+      .select({
+        category: inquiries.category,
+        customerUserId: customers.userId,
+        customerWithdrawnAt: customers.withdrawnAt,
+        ownerUserId: owners.userId,
+        ownerWithdrawnAt: owners.withdrawnAt,
+      })
+      .from(inquiries)
+      .leftJoin(customers, eq(customers.id, inquiries.customerId))
+      .leftJoin(owners, eq(owners.id, inquiries.ownerId))
+      .where(eq(inquiries.id, inquiryId));
+    if (!row) return;
+    const target =
+      row.customerUserId && !row.customerWithdrawnAt
+        ? {
+            userId: row.customerUserId,
+            accountType: 'customer' as const,
+            url: `/me/inquiries/${inquiryId}`,
+          }
+        : row.ownerUserId && !row.ownerWithdrawnAt
+          ? {
+              userId: row.ownerUserId,
+              accountType: 'owner' as const,
+              url: `/owner/inquiries/${inquiryId}`,
+            }
+          : null;
+    if (!target) return;
+    const label = Object.hasOwn(INQUIRY_CATEGORY_LABELS, row.category)
+      ? INQUIRY_CATEGORY_LABELS[row.category as keyof typeof INQUIRY_CATEGORY_LABELS]
+      : '';
+    await notify(db, {
+      userId: target.userId,
+      accountType: target.accountType,
+      event,
+      dedupeKey: `${event}:${target.accountType}:${inquiryId}`,
+      title: '문의에 답변이 왔어요',
+      body: `${label} 문의에 투리가 답변했어요`,
+      url: target.url,
+    });
+  });
 }

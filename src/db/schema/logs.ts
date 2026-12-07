@@ -38,6 +38,8 @@ export const CRON_JOBS = [
   'settlement-batch',
   'slot-digest',
   'weekly-suggest',
+  // 조건 알림(C-604): 게시 시각이 지난 미리 올린 매물을 5분마다 맞춰 보낸다(#750 12/6 nnoinn, 0032)
+  'condition-alerts',
 ] as const;
 export type CronJob = (typeof CRON_JOBS)[number];
 

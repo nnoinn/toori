@@ -36,6 +36,7 @@ const {
   KEPT_SLOT_RESERVED_NOTE,
   notifyAgreedCancelRequested,
   notifyAgreedCancelResult,
+  notifyInquiryAnswered,
   notifyKeptWindowSlotsReleased,
   notifyNoShow,
   notifyNoShowReversed,
@@ -703,6 +704,66 @@ describe('정산 보류 (#489, 걸 때·풀 때 원장님에게)', () => {
     notifySettlementHeld(db, 'hold-x');
     notifySettlementReleased(db, 'hold-x');
     await runAfterTasks();
+    expect(state.notified).toEqual([]);
+  });
+});
+
+describe('문의 답변 (A-116, #719 문구·주소)', () => {
+  const ROW = {
+    category: 'booking_payment',
+    customerUserId: 'customer-user',
+    customerWithdrawnAt: null,
+    ownerUserId: null,
+    ownerWithdrawnAt: null,
+  };
+
+  it('고객 문의면 고객에게 /me/inquiries/{id}로, 원장님 문의면 원장님에게 /owner/inquiries/{id}로 한 번 보낸다', async () => {
+    state.row = ROW;
+    notifyInquiryAnswered(db, 'inq-1');
+    await runAfterTasks();
+    state.afterTasks = [];
+    state.row = { ...ROW, category: 'listing', customerUserId: null, ownerUserId: 'owner-user' };
+    notifyInquiryAnswered(db, 'inq-2');
+    await runAfterTasks();
+    expect(state.notified).toEqual([
+      {
+        userId: 'customer-user',
+        accountType: 'customer',
+        event: 'inquiry.answered',
+        dedupeKey: 'inquiry.answered:customer:inq-1',
+        title: '문의에 답변이 왔어요',
+        body: '예약·결제·환불 문의에 투리가 답변했어요',
+        url: '/me/inquiries/inq-1',
+      },
+      {
+        userId: 'owner-user',
+        accountType: 'owner',
+        event: 'inquiry.answered',
+        dedupeKey: 'inquiry.answered:owner:inq-2',
+        title: '문의에 답변이 왔어요',
+        body: '매물 등록 문의에 투리가 답변했어요',
+        url: '/owner/inquiries/inq-2',
+      },
+    ]);
+  });
+
+  it('탈퇴한 계정이나 없는 문의에는 보내지 않는다', async () => {
+    // 알림은 응답 뒤에 읽으므로 경우마다 바로 돌린다
+    for (const row of [
+      { ...ROW, customerWithdrawnAt: new Date('2026-12-01T00:00:00Z') },
+      {
+        ...ROW,
+        customerUserId: null,
+        ownerUserId: 'owner-user',
+        ownerWithdrawnAt: new Date('2026-12-01T00:00:00Z'),
+      },
+      null,
+    ]) {
+      state.row = row;
+      state.afterTasks = [];
+      notifyInquiryAnswered(db, 'inq-1');
+      await runAfterTasks();
+    }
     expect(state.notified).toEqual([]);
   });
 });
