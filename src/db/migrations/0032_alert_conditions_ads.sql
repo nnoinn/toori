@@ -32,7 +32,7 @@ CREATE TABLE "ads" (
 	CONSTRAINT "ads_audience_check" CHECK ("ads"."audience" in ('customer', 'owner')),
 	CONSTRAINT "ads_placement_check" CHECK (("ads"."audience" = 'customer' and "ads"."placement" in ('home_banner', 'list_card')) or ("ads"."audience" = 'owner' and "ads"."placement" in ('dashboard_banner', 'owner_benefit'))),
 	CONSTRAINT "ads_title_check" CHECK (btrim("ads"."title") <> ''),
-	CONSTRAINT "ads_description_check" CHECK ("ads"."description" is null or length("ads"."description") >= 0),
+	CONSTRAINT "ads_description_check" CHECK ("ads"."description" is null or btrim("ads"."description") <> ''),
 	CONSTRAINT "ads_period_check" CHECK ("ads"."ends_at" > "ads"."starts_at")
 );
 --> statement-breakpoint
