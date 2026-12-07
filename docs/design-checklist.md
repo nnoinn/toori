@@ -344,7 +344,7 @@
 - [ ] 가입·입점 신청 `/owner/join` (AI 심사 안내 A-115), 계정 되살리기 `/owner/restore`
 - [ ] 대시보드 `/owner` (매물·시간대 마감 창, 시간대 수정 창, 방문 처리 창, 튜토리얼 S-412)
 - [ ] 예약 현황 `/owner/schedule`
-- [ ] 매물 등록 `/owner/slots/new`(디자이너 고르기), 수정 `/owner/slots/[slotId]/edit`, 재등록 `/owner/slots/[slotId]/relist`, 부분 마감 `/owner/slots/partial-close`
+- [ ] 매물 등록 `/owner/slots/new`(디자이너 고르기, 시간표의 '다시 열기 전' 칸 표시와 [다시 열기] 버튼 12/7 #785), 수정 `/owner/slots/[slotId]/edit`, 재등록 `/owner/slots/[slotId]/relist`, 부분 마감 `/owner/slots/partial-close`
 - [ ] 예약 상세 `/owner/reservations/[reservationId]` (원장님 사정 취소·합의 후 취소 창)
 - [ ] 매장 설정 `/owner/settings`: 샵 정보 `shop`(영업시간 바꾸기 창), 사진 `images`, 메뉴 `menu`(메뉴판 사진 창, 옵션), 사업자 `business`, 정산 계좌 `payout`(계좌 확인 창)
 - [ ] 내 계정 `/owner/account` (탈퇴 창, '이용 안내' S-412), 계정 기록 `/owner/account/history`
