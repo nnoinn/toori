@@ -4,6 +4,7 @@
 -- ads: 운영자가 넣는 광고(대상·자리·그림·제목·설명(목록 사이 카드, 선택, #751)·주소·기간·순서·켜기). 그림은 공개 버킷 ad-images(적용할 때 콘솔에서 만든다).
 -- ad_daily_stats: 광고 × 한국 날짜마다 보인 수·누른 수.
 -- 같은 매물 한 번·하루 최대 횟수는 notifications로, 밤에 게시된 매물은 아침 8시 작업이 다시 맞춰서 센다(새 표 없음).
+-- cron_runs.job에 condition-alerts(조건 알림, 5분마다)를 더한다(#750 12/6 nnoinn Q4 (가)). 작업 주소·pg_cron 등록은 함수 PR에서 만든다.
 CREATE TABLE "ad_daily_stats" (
 	"ad_id" uuid NOT NULL,
 	"stat_date" date NOT NULL,
@@ -57,9 +58,11 @@ CREATE TABLE "alert_conditions" (
 --> statement-breakpoint
 ALTER TABLE "alert_conditions" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "terms_agreements" DROP CONSTRAINT "terms_agreements_terms_type_check";--> statement-breakpoint
+ALTER TABLE "cron_runs" DROP CONSTRAINT "cron_runs_job_check";--> statement-breakpoint
 ALTER TABLE "ad_daily_stats" ADD CONSTRAINT "ad_daily_stats_ad_id_ads_id_fk" FOREIGN KEY ("ad_id") REFERENCES "public"."ads"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ads" ADD CONSTRAINT "ads_created_by_profiles_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."profiles"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "alert_conditions" ADD CONSTRAINT "alert_conditions_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "ads_live_idx" ON "ads" USING btree ("audience","placement","enabled","starts_at");--> statement-breakpoint
 CREATE INDEX "alert_conditions_customer_id_idx" ON "alert_conditions" USING btree ("customer_id");--> statement-breakpoint
-ALTER TABLE "terms_agreements" ADD CONSTRAINT "terms_agreements_terms_type_check" CHECK ("terms_agreements"."terms_type" in ('service', 'privacy', 'location', 'supplier', 'marketing', 'age14', 'interest_alert', 'night_alert'));
+ALTER TABLE "terms_agreements" ADD CONSTRAINT "terms_agreements_terms_type_check" CHECK ("terms_agreements"."terms_type" in ('service', 'privacy', 'location', 'supplier', 'marketing', 'age14', 'interest_alert', 'night_alert'));--> statement-breakpoint
+ALTER TABLE "cron_runs" ADD CONSTRAINT "cron_runs_job_check" CHECK ("cron_runs"."job" in ('payments-sweep', 'reminders', 'settlement-batch', 'slot-digest', 'weekly-suggest', 'condition-alerts'));

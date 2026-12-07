@@ -1,6 +1,7 @@
 // 조건 알림·밤에도 받기(C-604)와 광고(A-110) 표(마이그레이션 0032, #720)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // - 조건 알림: 비운 조건은 상관없음(빈 목록·빈 값)이고, 요일·시간대·최대 판매가·업종·최소 할인율은 정해진 값만
 // - 동의 종류에 night_alert(밤 9시~아침 8시 광고성 알림 수신)가 있다
+// - 예약 작업 이름에 condition-alerts(조건 알림, 5분마다)가 있다
 // - 광고: 대상에 맞는 자리만, 빈 제목 막기, 설명은 선택이고 빈칸만이면 막기, 끝 > 시작. 날짜별 숫자는 광고 × 날짜마다 한 줄이고 0 이상
 // 한 사람 조건 개수, 광고 주소가 https인지, 그림 경로는 저장 함수가 본다(DB가 보지 않는다)
 
@@ -9,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { DrizzleQueryError, eq, sql } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { adDailyStats, ads, alertConditions, termsAgreements } from '@/db/schema';
+import { adDailyStats, ads, alertConditions, cronRuns, termsAgreements } from '@/db/schema';
 
 import { createTestCustomer } from '../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../tests/db/test-db';
@@ -177,6 +178,18 @@ describeDb('조건 알림·광고 표 (실제 DB)', () => {
       expect(await failure(tx, insert('night'))).toMatchObject(
         checkFailure('terms_agreements_terms_type_check'),
       );
+    });
+  });
+
+  it('예약 작업 이름에 조건 알림(condition-alerts)이 있다(#750)', async () => {
+    await withRollback(async (tx) => {
+      const startedAt = new Date('2026-12-10T08:00:00+09:00');
+      expect(
+        await failure(tx, (t) => t.insert(cronRuns).values({ job: 'condition-alerts', startedAt })),
+      ).toBeUndefined();
+      expect(
+        await failure(tx, (t) => t.insert(cronRuns).values({ job: 'condition-alert', startedAt })),
+      ).toMatchObject(checkFailure('cron_runs_job_check'));
     });
   });
 

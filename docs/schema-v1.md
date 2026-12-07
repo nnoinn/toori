@@ -467,7 +467,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 컬럼 | 타입 | 설명 |
 | --- | --- | --- |
 | id | uuid PK | |
-| job | text | `payments-sweep`(결제 정리) / `reminders`(리마인드) / `settlement-batch`(정산 묶기) / `slot-digest`(새 매물 알림) / `weekly-suggest`(주간 매물 권유, S-411, 0027) |
+| job | text | `payments-sweep`(결제 정리) / `reminders`(리마인드) / `settlement-batch`(정산 묶기) / `slot-digest`(새 매물 알림) / `weekly-suggest`(주간 매물 권유, S-411, 0027) / `condition-alerts`(조건 알림, 5분마다, C-604 #750, 0032) |
 | started_at | timestamptz | 시작 시각 |
 | finished_at | timestamptz, null | 끝난 시각. 비어 있으면 도는 중이거나 중간에 멈춘 것 |
 | ok | boolean, null | 성공 여부. check: 끝난 시각과 같이 채운다 |
@@ -1026,4 +1026,4 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 2026-12-03 | 시간대 부분 마감(S-210, #616·#707, 12/2 nnoinn 승인): `slot_window_blocks`(시간대 하나 × 디자이너 하나(비우면 전체) × 이어진 시간 하나, 고치거나 지우지 않음, 같은 시간을 두 번 막아도 받음). 시간대 안인지·30분 단위·판매 전인지는 저장 함수가 본다. 마이그레이션 0029 |
 | 2026-12-03 | 문의하기(C-109·S-413·A-116, #702, 12/2 nnoinn 승인): `inquiries`(보낸 계정은 고객·원장님 중 하나, 계정 종류별 유형, 답변은 한 번, 사진은 비공개 버킷 `inquiry-photos` 경로). 보관 3년은 답변 시각(없으면 받은 시각)부터, 보내지 않은 사진은 하루 뒤 매일 작업이 지운다. 마이그레이션 0030 |
 | 2026-12-04 | 별점 고치기·끝날 즈음 모달(C-508, #691, #720 12/4 nnoinn 승인): `reservation_ratings.updated_at`(마지막으로 고친 때, 이미 있는 별점은 남긴 때로 맞춤), `reservations.rating_prompt_shown_at`(모달을 예약마다 한 번만, 서버에 남김). 마이그레이션 0031 |
-| 2026-12-05 | 조건 알림·밤에도 받기(C-604)와 광고(A-110)(#720 12/4 nnoinn 승인, 고를 것 넷 모두 (가)): `alert_conditions`(요일·시간대·최대 판매가·동네·업종·최소 할인율, 비운 조건은 상관없음), `terms_agreements.terms_type`에 `night_alert`, `ads`(대상·자리·그림·제목·설명(목록 사이 카드, 선택, #751)·주소·기간·순서·켜기), `ad_daily_stats`(광고 × 한국 날짜마다 보인 수·누른 수). 같은 매물 한 번·하루 횟수는 `notifications`로, 밤에 게시된 매물은 아침 8시 작업이 다시 맞춰 센다(새 표 없음). 공개 버킷 `ad-images`는 적용할 때 만든다. 마이그레이션 0032 |
+| 2026-12-05 | 조건 알림·밤에도 받기(C-604)와 광고(A-110)(#720 12/4 nnoinn 승인, 고를 것 넷 모두 (가)): `alert_conditions`(요일·시간대·최대 판매가·동네·업종·최소 할인율, 비운 조건은 상관없음), `terms_agreements.terms_type`에 `night_alert`, `ads`(대상·자리·그림·제목·설명(목록 사이 카드, 선택, #751)·주소·기간·순서·켜기), `ad_daily_stats`(광고 × 한국 날짜마다 보인 수·누른 수). 같은 매물 한 번·하루 횟수는 `notifications`로, 밤에 게시된 매물은 아침 8시 작업이 다시 맞춰 센다(새 표 없음). 공개 버킷 `ad-images`는 적용할 때 만든다. 예약 작업 이름에 `condition-alerts`(5분마다, #750 12/6 Q4 (가))를 더한다(`cron_runs_job_check`). 마이그레이션 0032 |
