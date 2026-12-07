@@ -15,12 +15,18 @@ const state = vi.hoisted(() => ({
   now: new Date(0),
   target: null as unknown,
   saved: null as unknown,
+  account: null as unknown,
+  prompt: null as unknown,
+  found: true,
   calls: [] as [string, unknown][],
 }));
 
 vi.mock('@/db', () => ({ getDb: () => 'db' }));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => state.now }));
-vi.mock('@/server/auth', () => ({ requireCustomer: async () => state.auth }));
+vi.mock('@/server/auth', () => ({
+  requireCustomer: async () => state.auth,
+  getCurrentAccount: async () => state.account,
+}));
 vi.mock('./store', () => ({
   readRatingTarget: async (db: unknown, input: unknown) => {
     state.calls.push(['read', { db, input }]);
@@ -30,9 +36,17 @@ vi.mock('./store', () => ({
     state.calls.push(['upsert', { db, input }]);
     return state.saved;
   },
+  selectRatingPrompt: async (_db: unknown, input: unknown) => {
+    state.calls.push(['prompt', input]);
+    return state.prompt;
+  },
+  markRatingPromptShownAt: async (_db: unknown, input: unknown) => {
+    state.calls.push(['shown', input]);
+    return state.found;
+  },
 }));
 
-const { submitRating } = await import('./actions');
+const { getRatingPrompt, markRatingPromptShown, submitRating } = await import('./actions');
 
 const INPUT = { reservationId: RESERVATION_ID, score: 4 };
 
@@ -125,5 +139,67 @@ describe('별점 남기기', () => {
       expect(await submitRating(INPUT)).toMatchObject({ ok: false, error: { code } });
     }
     expect(state.calls.some(([name]) => name === 'upsert')).toBe(false);
+  });
+});
+
+describe('끝날 즈음 별점 모달 (12/2, #691)', () => {
+  const PROMPT_END = new Date('2026-11-01T11:00:00+09:00');
+
+  beforeEach(() => {
+    state.account = { userId: 'u', mode: 'customer', customerId: CUSTOMER_ID };
+    state.prompt = {
+      reservationId: RESERVATION_ID,
+      shopName: '샘플 헤어',
+      menuName: '커트',
+      endAt: PROMPT_END,
+    };
+    state.found = true;
+  });
+
+  it('세션 고객의 물을 예약을 끝난 지 24시간 안에서 고르고, 남길 수 있는 마지막 시각(끝 + 7일)을 같이 준다', async () => {
+    expect(await getRatingPrompt()).toEqual({
+      reservationId: RESERVATION_ID,
+      shopName: '샘플 헤어',
+      menuName: '커트',
+      closesAt: new Date('2026-11-08T11:00:00+09:00'),
+    });
+    expect(state.calls).toEqual([
+      ['prompt', { customerId: CUSTOMER_ID, now: state.now, windowHours: 24 }],
+    ]);
+    state.prompt = null;
+    expect(await getRatingPrompt()).toBeNull();
+  });
+
+  it('로그인하지 않았거나 고객 모드가 아니거나 고객 계정이 없으면 묻지 않고 null', async () => {
+    for (const account of [
+      null,
+      { userId: 'u', mode: 'owner', customerId: CUSTOMER_ID },
+      { userId: 'u', mode: 'customer', customerId: null },
+    ]) {
+      state.account = account;
+      expect(await getRatingPrompt()).toBeNull();
+    }
+    expect(state.calls).toEqual([]);
+  });
+
+  it('모달을 띄웠다고 세션 고객의 예약에 남기고, 남의 예약·모양이 틀린 id·로그인 실패는 막는다', async () => {
+    expect(await markRatingPromptShown(RESERVATION_ID)).toEqual({ ok: true, data: { ok: true } });
+    expect(state.calls).toEqual([
+      ['shown', { reservationId: RESERVATION_ID, customerId: CUSTOMER_ID, now: state.now }],
+    ]);
+    state.found = false;
+    expect(await markRatingPromptShown(RESERVATION_ID)).toMatchObject({
+      ok: false,
+      error: { code: 'RESERVATION_NOT_FOUND' },
+    });
+    state.calls = [];
+    expect(await markRatingPromptShown('x')).toMatchObject({
+      error: { code: 'RESERVATION_NOT_FOUND' },
+    });
+    state.auth = fail('WRONG_MODE', '고객 계정으로 바꿔서 이용해 주세요');
+    expect(await markRatingPromptShown(RESERVATION_ID)).toMatchObject({
+      error: { code: 'WRONG_MODE' },
+    });
+    expect(state.calls).toEqual([]);
   });
 });

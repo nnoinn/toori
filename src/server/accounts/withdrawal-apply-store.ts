@@ -8,6 +8,7 @@ import { and, eq, gt, inArray, isNull, ne, not, or } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import {
   accountWithdrawals,
+  alertConditions,
   coupons,
   customers,
   favorites,
@@ -21,13 +22,17 @@ import {
   slotWindows,
   termsAgreements,
 } from '@/db/schema';
+import type { TermsType } from '@/db/schema/accounts';
 import type { ShopStatus } from '@/db/schema/shops';
 import { slotIsOnHold, slotStatusIs } from '@/features/slot-status/slot-status-sql';
 import { readMyActiveHold, releaseMyHold } from '@/server/payments/hold-store';
-import { OPTIONAL_CUSTOMER_TERMS } from '@/server/auth/account-store';
+import { OPTIONAL_CONSENT_TYPES } from '@/server/auth/account-store';
 import { closeStaleWindowHolds } from '@/server/slot-windows/store';
 
 type Tx = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'delete'>;
+
+/** 고객 탈퇴 때 철회하는 선택 동의: 가입 때 받는 둘과 조건 알림의 '밤에도 받기'(C-604, 0032) */
+const CUSTOMER_TERMS_WITHDRAWN_ON_LEAVE = OPTIONAL_CONSENT_TYPES satisfies readonly TermsType[];
 
 /**
  * 탈퇴하지 않은 고객 계정 줄을 잠그고 로그인 이메일을 읽는다. 이미 탈퇴했으면 null.
@@ -48,7 +53,7 @@ export async function lockActiveCustomer(
 
 /**
  * 고객 탈퇴(#154 본문 2장): 결제 중이면 홀딩을 풀고, 기한이 남은 안 쓴 쿠폰을 없애고(확인 창의 "쿠폰 N장"과 같은 기준),
- * 관심 동네·관심 샵·관심 매물·고객 푸시 구독을 지우고, 켜져 있는 광고성 동의를 철회로 남기고, 계정을 탈퇴로 바꾸고 탈퇴 기록을 남긴다.
+ * 관심 동네·조건 알림·관심 샵·관심 매물·고객 푸시 구독을 지우고, 켜져 있는 광고성 동의를 철회로 남기고, 계정을 탈퇴로 바꾸고 탈퇴 기록을 남긴다.
  * lockActiveCustomer로 잠근 뒤, 막는 이유가 없을 때만 부른다
  */
 export async function applyCustomerWithdrawal(
@@ -74,6 +79,7 @@ export async function applyCustomerWithdrawal(
     .returning({ id: coupons.id });
 
   await tx.delete(interestAreas).where(eq(interestAreas.customerId, customerId));
+  await tx.delete(alertConditions).where(eq(alertConditions.customerId, customerId));
   await tx.delete(favorites).where(eq(favorites.customerId, customerId));
   await tx.delete(slotInterests).where(eq(slotInterests.customerId, customerId));
   await tx
@@ -89,7 +95,7 @@ export async function applyCustomerWithdrawal(
       and(
         eq(termsAgreements.userId, userId),
         eq(termsAgreements.accountType, 'customer'),
-        inArray(termsAgreements.termsType, OPTIONAL_CUSTOMER_TERMS),
+        inArray(termsAgreements.termsType, CUSTOMER_TERMS_WITHDRAWN_ON_LEAVE),
         isNull(termsAgreements.withdrawnAt),
       ),
     );
