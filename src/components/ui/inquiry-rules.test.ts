@@ -16,6 +16,7 @@ import {
   inquiryReservationMissingText,
   inquiryReservationText,
   inquirySentText,
+  inquirySubmitLabel,
   reachedInquiryBodyLimit,
 } from './inquiry-rules';
 
@@ -149,6 +150,24 @@ describe('inquiryFailureStep: [보내기] 실패 뒤 할 일', () => {
       kind: 'message',
       message: '문의를 보내지 못했어요. 잠시 후 다시 시도해 주세요',
     });
+  });
+});
+
+describe('inquirySubmitLabel: [보내기] 버튼 글자', () => {
+  it('처음에는 "보내기", 사진을 올리는 중이면 "사진 올리는 중…"', () => {
+    expect(inquirySubmitLabel({ sent: false, sending: false, uploading: false })).toBe('보내기');
+    expect(inquirySubmitLabel({ sent: false, sending: false, uploading: true })).toBe(
+      '사진 올리는 중…',
+    );
+  });
+
+  it('보내는 중이면 "보내는 중…"', () => {
+    expect(inquirySubmitLabel({ sent: false, sending: true, uploading: false })).toBe('보내는 중…');
+  });
+
+  it('보냈으면 상세로 넘어가는 동안(아직 보내는 중으로 잡혀도) "보냈어요"(#752 리뷰)', () => {
+    expect(inquirySubmitLabel({ sent: true, sending: true, uploading: false })).toBe('보냈어요');
+    expect(inquirySubmitLabel({ sent: true, sending: false, uploading: false })).toBe('보냈어요');
   });
 });
 
