@@ -23,10 +23,11 @@ import {
   CUSTOMER_REQUIRED_TERMS,
   DEFAULT_CUSTOMER_NICKNAME,
   type MarketingConsent,
+  OPTIONAL_CONSENT_TYPES,
   OPTIONAL_CUSTOMER_TERMS,
   type OptionalConsent,
   type OptionalConsents,
-  type OptionalTerms,
+  type OptionalConsentType,
   readOptionalConsents,
   saveCustomerAccount,
   writeOptionalConsent,
@@ -166,14 +167,14 @@ export async function takeMarketingConsentNotice(): Promise<Result<{ agreedAt: D
   return ok(marketing ? { agreedAt: marketing.agreedAt } : null);
 }
 
-const setSchema = z.object({ type: z.enum(OPTIONAL_CUSTOMER_TERMS), agree: z.boolean() });
+const setSchema = z.object({ type: z.enum(OPTIONAL_CONSENT_TYPES), agree: z.boolean() });
 
 /**
- * 선택 동의 하나를 켜거나 끈다(내 정보 알림 설정, 빈 동네 알림 상자, 찜 버튼).
+ * 선택 동의 하나를 켜거나 끈다(내 정보 알림 설정, 빈 동네 알림 상자, 찜 버튼, 조건 알림의 '밤 9시~아침 8시에도 받기' night_alert).
  * 화면은 돌려받은 시각으로 "{날짜}에 {동의 이름} {동의/거부} 처리가 끝났어요"를 바로 보여준다(동의 문구 6-1)
  */
 export async function setOptionalConsent(
-  type: OptionalTerms,
+  type: OptionalConsentType,
   agree: boolean,
 ): Promise<Result<OptionalConsent>> {
   const auth = await requireCustomer();
@@ -188,7 +189,7 @@ export async function setOptionalConsent(
   return ok(consent);
 }
 
-/** 두 선택 동의의 상태(관심 동네·관심 샵 알림, 이벤트·혜택). 각각 동의 여부와 처리 시각 */
+/** 선택 동의의 상태(관심 동네·관심 샵 알림, 이벤트·혜택, 밤에도 받기). 각각 동의 여부와 처리 시각 */
 export async function getOptionalConsents(): Promise<Result<OptionalConsents>> {
   const auth = await requireCustomer();
   if (!auth.ok) return auth;
