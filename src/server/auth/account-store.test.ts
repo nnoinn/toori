@@ -5,11 +5,13 @@ import { asc, eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { customers, termsAgreements } from '@/db/schema';
+import { TERMS_VERSIONS } from '@/server/policy';
 
 import { createTestCustomer, createTestUser } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import {
   isOptionalTerms,
+  OPTIONAL_CONSENT_TYPES,
   readMarketingConsent,
   readOptionalConsents,
   saveCustomerAccount,
@@ -20,6 +22,13 @@ import {
 
 const at = (iso: string) => new Date(iso);
 const PHONE = '010-1234-5678';
+
+describe('OPTIONAL_CONSENT_TYPES', () => {
+  it('가입 때 받는 둘에 조건 알림의 밤에도 받기를 더하고, 가입 동의 목록은 그대로 둘이다(#750)', () => {
+    expect(OPTIONAL_CONSENT_TYPES).toEqual(['interest_alert', 'marketing', 'night_alert']);
+    expect(isOptionalTerms('night_alert')).toBe(false);
+  });
+});
 
 describe('isOptionalTerms', () => {
   it('선택 동의 두 종류만 true', () => {
@@ -208,6 +217,42 @@ describeDb('계정·약관 동의 저장 (실제 DB)', () => {
       expect(consents.interest_alert).toMatchObject({ agreed: true, withdrawnAt: null });
       expect(consents.marketing.agreed).toBe(false);
       expect(consents.marketing.withdrawnAt).toBeInstanceOf(Date);
+    });
+  });
+
+  it('밤에도 받기(night_alert)는 가입 때 남기지 않고, 다른 동의와 따로 켜고 끈다(C-604, #750)', async () => {
+    await withRollback(async (tx) => {
+      const userId = await createTestUser(tx);
+      await saveCustomerAccount(tx, {
+        userId,
+        name: '김투리',
+        nickname: '김투리',
+        phone: PHONE,
+        optionalTerms: ['interest_alert', 'marketing'],
+      });
+      expect((await readOptionalConsents(tx, userId, 'customer')).night_alert).toEqual({
+        agreed: false,
+        agreedAt: null,
+        withdrawnAt: null,
+      });
+
+      expect(await writeOptionalConsent(tx, userId, 'customer', 'night_alert', true)).toMatchObject(
+        { agreed: true, withdrawnAt: null },
+      );
+      expect(
+        (await termsOf(tx, userId)).find((row) => row.termsType === 'night_alert'),
+      ).toMatchObject({
+        accountType: 'customer',
+        version: TERMS_VERSIONS.night_alert,
+        withdrawnAt: null,
+      });
+
+      await writeOptionalConsent(tx, userId, 'customer', 'night_alert', false);
+      const consents = await readOptionalConsents(tx, userId, 'customer');
+      expect(consents.night_alert.agreed).toBe(false);
+      expect(consents.night_alert.withdrawnAt).toBeInstanceOf(Date);
+      expect(consents.interest_alert).toMatchObject({ agreed: true, withdrawnAt: null });
+      expect(consents.marketing).toMatchObject({ agreed: true, withdrawnAt: null });
     });
   });
 });
