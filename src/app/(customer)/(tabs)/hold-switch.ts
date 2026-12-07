@@ -23,9 +23,7 @@ export const HOLD_SWITCH_TEXT = {
  * - message: 다시 해도 막혔는데 읽을 매물이 없다. 되풀이하지 않고 받은 이유를 그대로 보여 준다
  */
 export type HoldSwitchStep =
-  | { kind: 'ask'; held: ActiveHold }
-  | { kind: 'retry' }
-  | { kind: 'message' };
+  { kind: 'ask'; held: ActiveHold } | { kind: 'retry' } | { kind: 'message' };
 
 export function holdSwitchStep(held: ActiveHold | null, retried: boolean): HoldSwitchStep {
   if (held) return { kind: 'ask', held };
