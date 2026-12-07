@@ -1,13 +1,15 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { bookingRows, insertBookings } from '../../scripts/dev-db.mjs';
-import { signInAs, withDb } from './support/seed';
+import { dateLabel, firstOpenDateKey } from './support/dates';
+import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 부분 마감(#23 원장님 E2E 13번 흐름, S-210, SLOT-15).
 // 다른 곳에서 예약이 들어온 시간을 원장님이 시간표에서 끌어 고르면, 그 시간에 걸친 판매 전 매물만 '다른 곳 예약'으로 마감하고
 // 예약된 매물은 남기는지 본다. 고른 시간 밖의 매물은 그대로다. 시간대 매물을 고른 시간만 막는 것은 DB 테스트(SLOT-15)가 본다.
 // 매물이 없는 시드 원장님 L(샘플 헤어 정왕, scripts/seed-data.mjs)에 테스트가 매물과 예약을 직접 넣고, 끝나면 지운다.
 // 시흥시 샵이라 고객 화면에 나오지 않는다. 메뉴 "커트" 60분, 월요일 휴무, 화~토 10:00~20:00, 일 10:00~19:00.
+// 날짜는 내일부터 첫 영업일(월요일이 아닌 날, firstOpenDateKey)이다. 오늘은 지난 시각의 칸이 잠겨서 돌리는 시각에 따라 끌 수 있는 칸이 달라진다.
 // 샵 L은 주간 권유·튜토리얼 E2E도 쓴다. E2E는 하나씩 차례로 돌고(playwright.config.ts workers 1),
 // 튜토리얼은 샵 L에 매물이 하나도 없어야 체크 목록이 3/4로 보여서, 넣은 매물·예약은 끝나면 모두 지운다
 const OWNER = 'owner-l';
@@ -20,11 +22,9 @@ const PAYMENT_PREFIX = 'e2e_partial_close_';
 const RATE = 30;
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
-const DAY_MS = 24 * HOUR_MS;
 const KST_OFFSET_MS = 9 * HOUR_MS;
 // 매물은 시작 48시간 전부터 게시한다(S-204)
 const PUBLISH_BEFORE_MS = 48 * HOUR_MS;
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
 
 // 넣을 매물(그날 한국 시각, 커트 60분). 11:00~14:00을 끌어 고르면 앞의 셋이 걸치고 16:00은 밖이다
 const SLOTS = {
@@ -39,15 +39,9 @@ const DRAG_FROM = '11:00~11:30';
 const DRAG_TO = '13:30~14:00';
 const PICKED = '11:00~14:00 (총 3시간)';
 
-/** shops.business_hours 한 줄(src/db/schema/shops.ts BusinessHours와 같은 모양, weekday 0=일) */
-type BusinessHours = (
-  { weekday: number; open: string; close: string } | { weekday: number; closed: true }
-)[];
-
 type Shop = {
   id: string;
   ownerUserId: string;
-  hours: BusinessHours;
   menu: {
     id: string;
     serviceType: string;
@@ -89,7 +83,7 @@ test('부분 마감은 시간표에서 끌어 고른 시간에 걸친 판매 전
   baseURL,
 }) => {
   const shop = await readShop();
-  const dateKey = nextOpenDateKey(shop.hours, Date.now());
+  const dateKey = firstOpenDateKey(1);
   const { ids, inserted } = await insertSlots(shop, dateKey);
   await signInAs(context, OWNER, baseURL!);
 
@@ -177,11 +171,10 @@ async function expectKeptReserved(kept: Locator) {
 async function readShop(): Promise<Shop> {
   return withDb(async (sql) => {
     const [shop] = await sql<Omit<Shop, 'menu'>[]>`
-      select s.id, o.user_id as "ownerUserId", s.business_hours as hours
+      select s.id, o.user_id as "ownerUserId"
       from shops s
       join owners o on o.id = s.owner_id
-      join auth.users u on u.id = o.user_id
-      where u.email = ${OWNER_EMAIL}`;
+      where s.id = (${ownerShopId(sql, OWNER_EMAIL)})`;
     expect(shop, '시드 원장님 L의 샵').toBeDefined();
     const [menu] = await sql<Shop['menu'][]>`
       select id, service_type as "serviceType", name, list_price as "listPrice",
@@ -190,19 +183,6 @@ async function readShop(): Promise<Shop> {
     expect(menu, `샵 L의 시드 메뉴 ${MENU}`).toBeDefined();
     return { ...shop, menu };
   });
-}
-
-/**
- * 내일부터 7일 안에서 넣을 매물(11:00~17:00)이 모두 영업시간 안에 드는 첫 날(한국 날짜 'YYYY-MM-DD').
- * 오늘은 고르지 않는다. 지난 시각의 칸은 시간표에서 잠겨서 돌리는 시각에 따라 끌 수 있는 칸이 달라진다
- */
-function nextOpenDateKey(hours: BusinessHours, now: number): string {
-  for (let offset = 1; offset <= 7; offset += 1) {
-    const dateKey = kstDateKey(now + offset * DAY_MS);
-    const day = hours.find((h) => h.weekday === weekdayOfKey(dateKey));
-    if (day && !('closed' in day) && day.open <= '11:00' && day.close >= '17:00') return dateKey;
-  }
-  throw new Error('샵 L의 영업시간에 11:00~17:00이 드는 날이 7일 안에 없어요');
 }
 
 /**
@@ -311,23 +291,7 @@ async function dragCells(page: Page, from: Locator, to: Locator) {
   await page.mouse.up();
 }
 
-/** 한국 날짜 'YYYY-MM-DD' */
-function kstDateKey(ms: number): string {
-  return new Date(ms + KST_OFFSET_MS).toISOString().slice(0, 10);
-}
-
-/** 그 한국 날짜의 요일(0=일) */
-function weekdayOfKey(dateKey: string): number {
-  return new Date(`${dateKey}T00:00:00Z`).getUTCDay();
-}
-
 /** 그 한국 날짜·시각('HH:MM')의 Date */
 function kstAt(dateKey: string, time: string): Date {
   return new Date(new Date(`${dateKey}T${time}:00Z`).getTime() - KST_OFFSET_MS);
-}
-
-/** 날짜 버튼 이름(slot-date-calendar.tsx dateKeyLabel). 예: "12월 8일(화)" */
-function dateLabel(dateKey: string): string {
-  const [, month, day] = dateKey.split('-').map(Number);
-  return `${month}월 ${day}일(${WEEKDAYS[weekdayOfKey(dateKey)]})`;
 }
