@@ -10,7 +10,7 @@ import {
   createMenuPhotoAiReader,
   type MenuPhotoAnswer,
   menuPhotoAnswerSchema,
-  type ReadImagesInput,
+  type ReadFilesInput,
   toReadMenuItems,
 } from './menu-photo-ai';
 
@@ -35,15 +35,18 @@ const readItem = (value: Partial<ReadMenuItem> & Pick<ReadMenuItem, 'name'>): Re
   ...value,
 });
 
-/** 가짜 공통 함수: 받은 값을 모아 두고 정해 둔 결과를 돌려준다 */
-function fakeReadImages(result: Result<MenuPhotoAnswer>) {
-  const calls: ReadImagesInput<MenuPhotoAnswer>[] = [];
-  const readImages = async (input: ReadImagesInput<MenuPhotoAnswer>) => {
+/** 가짜 공통 함수(readFilesWithAi 모양, #756): 받은 값을 모아 두고 정해 둔 결과를 돌려준다 */
+function fakeReadFiles(result: Result<{ value: MenuPhotoAnswer; model: string }>) {
+  const calls: ReadFilesInput<MenuPhotoAnswer>[] = [];
+  const readFiles = async (input: ReadFilesInput<MenuPhotoAnswer>) => {
     calls.push(input);
     return result;
   };
-  return { readImages, calls };
+  return { readFiles, calls };
 }
+
+/** 공통 함수가 읽은 값과 쓴 모델을 함께 주는 성공 결과 */
+const read = (value: MenuPhotoAnswer) => ok({ value, model: 'claude-haiku-5-5' });
 
 const photo = { bytes: new Uint8Array([1, 2, 3]), mediaType: 'image/jpeg' as const };
 
@@ -205,20 +208,21 @@ describe('메뉴판 사진 AI 답 정리 (S-109)', () => {
 
 describe('메뉴판 사진 AI 읽기 연결부 (S-109, 연결 30)', () => {
   it('메뉴판 용도, 사진 한 장, 그 업종의 지시문과 답 모양을 공통 함수에 넘기고 정리한 줄을 돌려준다', async () => {
-    const { readImages, calls } = fakeReadImages(
-      ok({
+    const { readFiles, calls } = fakeReadFiles(
+      read({
         items: [
           answerItem({ name: '젤네일 원컬러', price: 40000, serviceType: 'gel_nail' }),
           answerItem({ name: '', price: 1000 }),
         ],
       }),
     );
-    const result = await createMenuPhotoAiReader(readImages)(photo, 'nail_lash');
+    const result = await createMenuPhotoAiReader(readFiles)(photo, 'nail_lash');
 
+    // 사진은 files 한 장으로 넘기고, 돌려받은 결과에서는 읽은 값(value)만 쓴다(쓴 모델은 공통 함수가 기록한다)
     expect(calls).toEqual([
       {
         purpose: 'menu_photo',
-        images: [photo],
+        files: [photo],
         instruction: buildMenuPhotoInstruction('nail_lash'),
         schema: menuPhotoAnswerSchema,
       },
@@ -228,21 +232,19 @@ describe('메뉴판 사진 AI 읽기 연결부 (S-109, 연결 30)', () => {
     );
   });
 
-  it('공통 함수의 실패를 원장님 안내로 바꾼다: 읽지 못함, 한도 초과, 그 밖의 문제', async () => {
+  it('공통 함수의 실패를 원장님 안내로 바꾼다: 읽지 못함, 지금 쓸 수 없음(한도 초과, 키 없음·API 오류), 그 밖의 문제', async () => {
     const readWith = async (code: string) =>
-      createMenuPhotoAiReader(fakeReadImages(fail(code, '공통 함수 문구')).readImages)(
-        photo,
-        'hair',
-      );
+      createMenuPhotoAiReader(fakeReadFiles(fail(code, '공통 함수 문구')).readFiles)(photo, 'hair');
 
     expect(await readWith('AI_UNREADABLE')).toEqual(
       fail('MENU_PHOTO_UNREADABLE', MENU_PHOTO_ERRORS.unreadable),
     );
+    // 한도 초과와 키 없음·API 오류는 [메뉴 추가]로 직접 입력을 안내한다(#756)
     expect(await readWith('AI_LIMIT')).toEqual(
       fail('MENU_PHOTO_UNAVAILABLE', MENU_PHOTO_ERRORS.unavailable),
     );
     expect(await readWith('AI_UNAVAILABLE')).toEqual(
-      fail('MENU_PHOTO_FAILED', MENU_PHOTO_ERRORS.failed),
+      fail('MENU_PHOTO_UNAVAILABLE', MENU_PHOTO_ERRORS.unavailable),
     );
     expect(await readWith('SOMETHING_ELSE')).toEqual(
       fail('MENU_PHOTO_FAILED', MENU_PHOTO_ERRORS.failed),
@@ -251,7 +253,7 @@ describe('메뉴판 사진 AI 읽기 연결부 (S-109, 연결 30)', () => {
 
   it('공통 함수가 모양이 틀린 답을 주면 그대로 쓰지 않고 읽지 못했다고 안내한다', async () => {
     const wrong = { items: [{ name: 1 }] } as unknown as MenuPhotoAnswer;
-    const result = await createMenuPhotoAiReader(fakeReadImages(ok(wrong)).readImages)(
+    const result = await createMenuPhotoAiReader(fakeReadFiles(read(wrong)).readFiles)(
       photo,
       'hair',
     );
