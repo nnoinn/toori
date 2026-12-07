@@ -14,7 +14,7 @@ test('홈 검색 칸에서 샵 이름으로 찾으면 매물 목록에 그 샵 �
     .click();
 
   // 홈 검색 칸(PC는 동네 바 가운데, 폰은 바 아래. 화면 크기마다 하나만 보인다)
-  const box = page.getByRole('searchbox', { name: '샵·메뉴 이름으로 매물 찾기' });
+  const box = page.getByRole('searchbox', { name: '샵·메뉴·디자이너 이름으로 매물 찾기' });
   await box.fill('중앙역');
   await box.press('Enter');
   await expect(page).toHaveURL(/\/home\/list\?q=/);

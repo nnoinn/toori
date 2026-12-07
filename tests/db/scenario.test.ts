@@ -24,7 +24,7 @@ async function setup(sql: postgres.TransactionSql) {
   const run = (command: string, arg?: string) =>
     runScenario(sql, { email: EMAIL, command, arg, now: NOW });
   const counts = () => countsOf(sql, [...Object.values(userIds), meId]);
-  return { meId, run, counts };
+  return { meId, run, counts, userIds };
 }
 
 /**
@@ -98,6 +98,47 @@ describeDb('시나리오 명령 (실제 DB)', () => {
       await run('reset');
       const after = await counts();
       expect(after).toEqual(before);
+    });
+  });
+
+  it('seed-holds는 시드 고객이 홀딩했다가 풀린 매물을 그 고객 그대로 다시 10분 결제 중으로 바꾸고, 같은 묶음에 예약이 생긴 매물은 건너뛴다 (12/6)', async () => {
+    await withRollbackSql(async (sql) => {
+      const { userIds } = await setup(sql);
+      const seedCustomers = Object.entries(userIds)
+        .filter(([account]) => account.startsWith('customer-'))
+        .map(([, id]) => id);
+      const runAt = (at: Date) =>
+        runScenario(sql, { email: EMAIL, command: 'seed-holds', now: at });
+      /** 그 시각에 결제 중인 시드 매물과 결제 중인 고객 */
+      const activeHolds = (at: Date) => sql<{ id: string; email: string; expires: Date }[]>`
+        select s.id, p.email, s.hold_expires_at as expires from slots s
+        join customers c on c.id = s.hold_customer_id join profiles p on p.id = c.user_id
+        where c.user_id in ${sql(seedCustomers)} and s.hold_expires_at > ${at}
+        order by p.email`;
+
+      // 시드의 10분 홀딩이 풀린 뒤: 고객 A(원장님 A 샵)·D(본오)의 매물이 다시 10분 결제 중이 된다
+      const later = new Date(NOW.getTime() + 30 * 60 * 1000);
+      expect(await activeHolds(later)).toHaveLength(0);
+      const lines = (await runAt(later)).join('\n');
+      expect(lines).toContain('샘플 고객 A');
+      expect(lines).toContain('샘플 고객 D');
+      const held = await activeHolds(later);
+      expect(held.map((h) => h.email)).toEqual(['customer-a@seed.test', 'customer-d@seed.test']);
+      for (const h of held) expect(h.expires).toEqual(new Date(later.getTime() + 10 * 60 * 1000));
+
+      // 고객 D가 홀딩한 지수의 펌과 겹치는 지수의 커트가 예약되면(같은 묶음) D의 매물은 다시 켜지 않는다
+      const dHeld = held.find((h) => h.email === 'customer-d@seed.test');
+      const [sibling] = await sql<{ id: string }[]>`
+        select o.id from slots o join slots s on s.shop_id = o.shop_id and s.id <> o.id
+        where s.id = ${dHeld?.id ?? null} and o.status = 'published' and o.designer_name = s.designer_name
+          and tstzrange(o.start_at, o.end_at) && tstzrange(s.start_at, s.end_at)`;
+      expect(sibling, '같은 디자이너의 겹치는 매물(시드 본오)').toBeDefined();
+      await sql`update slots set status = 'reserved' where id = ${sibling.id}`;
+      const evenLater = new Date(later.getTime() + 30 * 60 * 1000);
+      const again = (await runAt(evenLater)).join('\n');
+      expect(again).toContain('샘플 고객 A');
+      expect(again).not.toContain('샘플 고객 D');
+      expect((await activeHolds(evenLater)).map((h) => h.email)).toEqual(['customer-a@seed.test']);
     });
   });
 

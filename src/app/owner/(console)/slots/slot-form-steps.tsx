@@ -24,6 +24,7 @@ import {
 import type { SettlementPreview } from '@/server/settlements';
 
 import { withObjectParticle } from '../../korean';
+import { optionAmountLabel, optionBlocks } from '../settings/menu/menu-options';
 import { designerChoices, filterByDesigners } from './designer-filter';
 import { DesignerFilter } from './designer-filter-menu';
 import { dateKeyLabel, SlotDateCalendar } from './slot-date-calendar';
@@ -317,6 +318,8 @@ export function DiscountStep({
             할인율을 고르면 할인가와 정산 예정액을 보여드려요.
           </p>
         )}
+
+        <ExtraOptionsSummary options={menu.extraOptions} />
       </CardContent>
     </Card>
   );
@@ -426,5 +429,42 @@ function PricePreview({
         {preview.paymentFeeRate === null ? ' 결제 수수료율은 결제 대행사 계약 뒤 정해져요.' : null}
       </p>
     </div>
+  );
+}
+
+/**
+ * 등록 확인에 보이는 '손님이 고를 수 있는 옵션'(S-111 ①, #658). 메뉴에서 복사해 매물에 남는 옵션이다.
+ * 같은 묶음 줄은 묶음 이름 아래 모아 '하나만 고를 수 있어요'를 붙인다. 옵션이 없으면 아무것도 그리지 않는다
+ */
+export function ExtraOptionsSummary({ options }: { options: SlotMenuOption['extraOptions'] }) {
+  if (options.length === 0) return null;
+  return (
+    <section
+      aria-label="손님이 고를 수 있는 옵션"
+      className="flex flex-col gap-2 rounded-lg border p-3 text-sm"
+    >
+      <h3 className="font-semibold">손님이 고를 수 있는 옵션</h3>
+      <ul className="flex flex-col gap-1.5">
+        {optionBlocks(options).map((block) => (
+          <li key={block.options[0].id} className="flex flex-col gap-0.5">
+            {block.group ? (
+              <span className="text-xs text-muted-foreground">
+                {block.group} · 하나만 고를 수 있어요
+              </span>
+            ) : null}
+            {block.options.map((option) => (
+              <span key={option.id} className="flex justify-between gap-4">
+                <span>{option.name}</span>
+                <span className="font-medium">{optionAmountLabel(option.amount)}</span>
+              </span>
+            ))}
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">
+        옵션은 할인하지 않고 적은 금액 그대로예요. 메뉴의 옵션을 나중에 고쳐도 올린 매물은
+        그대로예요.
+      </p>
+    </section>
   );
 }

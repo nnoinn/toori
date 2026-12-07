@@ -26,10 +26,11 @@ const INSTAGRAM = 'https://www.instagram.com/';
 const NAVER_PLACE = 'https://map.naver.com/';
 
 /**
- * 샵 12곳. 샵마다 원장님 계정이 하나씩 있다(owner-<key>@seed.test).
+ * 샵 15곳. 샵마다 원장님 계정이 하나씩 있다(owner-<key>@seed.test).
  * a: 원장님 A(#22). 메뉴·매물 상태가 모두 모여 있다. e·f는 a 옆에 붙어 있다(지도 마커 묶기)
  * b: 승인 대기, c: 반려, d: 다른 원장님(권한 확인용, 영업시간 미입력), l: 시흥시(매물 없음)
- * 매물: status 기본 published, newOnly = 신규 고객 전용, hold = 다른 고객(customer-a)이 결제 중,
+ * m·n·o: 디자이너 이름 비교용(S-110, 12/6). 메뉴의 designer가 디자이너 이름이고, 매물·시간대 서비스에 그대로 복사된다
+ * 매물: status 기본 published, newOnly = 신규 고객 전용, hold = 다른 고객이 결제 중(true면 customer-a, 'd'처럼 쓰면 그 고객),
  *       closeReason = 원장님 직접 마감, id·relistOf = 취소된 매물과 그 재등록 매물
  *       book = 예약한 고객(customer-<key>). visit = 방문 결과(visited·no_show), 취소된 매물은 고객 취소로 넣는다
  */
@@ -292,7 +293,103 @@ export const SEED_SHOPS = [
     menus: [{ key: 'cut', serviceType: 'cut', name: '커트', price: 21000, minutes: 60 }],
     slots: [],
   },
+  // 디자이너 이름(S-110) 비교용 샵 3곳(12/6 nnoinn). m은 디자이너 3명과 이름이 빈 메뉴, n은 2명, o는 1명이다.
+  // 모두 상록구에 둔다: 단원구 시드 매물을 고르는 E2E(designer-name·extra-options)와 섞이지 않게.
+  // E2E가 고르는 시드 매물(tests/e2e/support/seed.ts)에서도 이 세 샵은 뺀다. 같은 시간 묶음이 있어서 다른 흐름이 꼬이지 않게
+  {
+    key: 'm',
+    name: '샘플 헤어 본오',
+    category: 'hair',
+    status: 'approved',
+    area: SANGNOK,
+    dong: '본오동',
+    lat: 37.2985,
+    lng: 126.853,
+    links: { instagram: INSTAGRAM },
+    hours: HAIR_HOURS,
+    description: '디자이너 세 명이 함께 일하는 샘플 미용실이에요.',
+    // 같은 서비스도 디자이너마다 메뉴가 따로다(여성 커트: 지수·민호, 가격도 다르다). 두피 클리닉은 디자이너 이름이 비어 있다
+    menus: [
+      { key: 'cut-js', serviceType: 'cut', name: '여성 커트', designer: '지수', price: 26000, minutes: 60 },
+      { key: 'cut-mh', serviceType: 'cut', name: '여성 커트', designer: '민호', price: 24000, minutes: 60 },
+      { key: 'mcut-sy', serviceType: 'cut', name: '남성 커트', designer: '서윤', price: 18000, minutes: 30 },
+      { key: 'perm-js', serviceType: 'perm', name: '디자인 펌', designer: '지수', price: 98000, minutes: 150 },
+      { key: 'color-mh', serviceType: 'color', name: '전체 염색', designer: '민호', price: 85000, minutes: 120 },
+      { key: 'clinic', serviceType: 'clinic', name: '두피 클리닉', price: 45000, minutes: 60 },
+    ],
+    slots: [
+      // 같은 시각에 디자이너 셋의 매물: 서로 다른 사람이라 모두 예약할 수 있다
+      { menu: 'cut-js', at: 3, rate: 30 },
+      { menu: 'cut-mh', at: 3, rate: 20 },
+      { menu: 'mcut-sy', at: 3, rate: 30 },
+      // 지수의 펌을 고객 D가 결제 중: 겹치는 지수의 커트는 "다른 고객이 결제 중", 같은 시각 민호의 염색은 그대로 예약할 수 있다
+      { menu: 'perm-js', at: 5, rate: 40, hold: 'd' },
+      { menu: 'cut-js', at: 5.5, rate: 20 },
+      { menu: 'color-mh', at: 5, rate: 30 },
+      // 디자이너 이름이 빈 매물(이름이 보이지 않고, 같은 샵의 모든 매물과 묶인다)과 서윤의 매물이 같은 시각
+      { menu: 'clinic', at: 9, rate: 20 },
+      { menu: 'mcut-sy', at: 9, rate: 10 },
+      // 민호의 커트를 고객 D가 예약: 같은 시각 민호의 염색은 "같은 시간 예약"으로 마감, 지수의 커트는 그대로 게시중
+      { menu: 'cut-mh', at: 12, rate: 30, status: 'reserved', book: 'd' },
+      { menu: 'color-mh', at: 12, rate: 20, status: 'closed', closeReason: 'same_time_booked' },
+      { menu: 'cut-js', at: 12, rate: 20 },
+      { menu: 'perm-js', at: 27, rate: 30, newOnly: true },
+    ],
+  },
+  {
+    key: 'n',
+    name: '샘플 네일 부곡',
+    category: 'nail_lash',
+    status: 'approved',
+    area: SANGNOK,
+    dong: '부곡동',
+    lat: 37.3352,
+    lng: 126.8687,
+    links: {},
+    hours: NAIL_HOURS,
+    description: '네일 아티스트 두 명이 있는 샘플 네일샵이에요.',
+    // 디자이너 2명. 같은 젤네일 원컬러도 디자이너마다 가격이 다르다
+    menus: [
+      { key: 'gel-yn', serviceType: 'gel_nail', name: '젤네일 원컬러', designer: '유나', price: 40000, minutes: 60 },
+      { key: 'gel-so', serviceType: 'gel_nail', name: '젤네일 원컬러', designer: '소이', price: 45000, minutes: 60 },
+      { key: 'art-yn', serviceType: 'gel_nail', name: '아트 젤네일', designer: '유나', price: 65000, minutes: 90 },
+      { key: 'ext-so', serviceType: 'lash_extension', name: '속눈썹 연장', designer: '소이', price: 60000, minutes: 90 },
+    ],
+    slots: [
+      { menu: 'gel-yn', at: 4, rate: 20 },
+      { menu: 'gel-so', at: 4, rate: 30 },
+      { menu: 'art-yn', at: 7, rate: 30, newOnly: true },
+      { menu: 'ext-so', at: 25, rate: 20 },
+    ],
+  },
+  {
+    key: 'o',
+    name: '샘플 헤어 사동',
+    category: 'hair',
+    status: 'approved',
+    area: SANGNOK,
+    dong: '사동',
+    lat: 37.294,
+    lng: 126.8365,
+    links: { naver: NAVER_PLACE },
+    hours: HAIR_HOURS,
+    description: '원장님 혼자 운영하는 샘플 미용실이에요.',
+    // 디자이너 1명. 혼자 하는 샵이지만 메뉴마다 이름을 적었다
+    menus: [
+      { key: 'cut', serviceType: 'cut', name: '커트', designer: '도윤', price: 23000, minutes: 60 },
+      { key: 'perm', serviceType: 'perm', name: '볼륨 펌', designer: '도윤', price: 95000, minutes: 150 },
+      { key: 'color', serviceType: 'color', name: '뿌리 염색', designer: '도윤', price: 75000, minutes: 120 },
+    ],
+    slots: [
+      { menu: 'cut', at: 3, rate: 20 },
+      { menu: 'perm', at: 6, rate: 30 },
+      { menu: 'color', at: 28, rate: 20 },
+    ],
+  },
 ];
+
+/** 디자이너 이름 비교용 시드 샵(S-110, 12/6). E2E가 고르는 시드 매물에서 뺀다(tests/e2e/support/seed.ts) */
+export const DESIGNER_SEED_SHOP_KEYS = ['m', 'n', 'o'];
 
 /**
  * 고객 계정 (#18)
@@ -351,6 +448,34 @@ export const WINDOW_SAMPLES = [
       { menu: 'clinic', rate: 30 },
     ],
   },
+  // 디자이너 이름 비교(12/6): 디자이너 셋(m)·둘(n)·하나(o)가 든 시간대. 서비스마다 그 메뉴의 디자이너 이름이 붙는다.
+  // 시간대를 고르는 E2E(report·interest-slot)가 지금처럼 가장 이른 e의 시간대(10시간 뒤)를 쓰게 그보다 늦게 둔다
+  {
+    shop: 'm',
+    at: 14,
+    hours: 3,
+    menus: [
+      { menu: 'cut-js', rate: 20 },
+      { menu: 'cut-mh', rate: 30 },
+      { menu: 'mcut-sy', rate: 20 },
+    ],
+  },
+  {
+    shop: 'n',
+    at: 11,
+    hours: 3,
+    menus: [
+      { menu: 'gel-yn', rate: 20 },
+      { menu: 'gel-so', rate: 30 },
+      { menu: 'ext-so', rate: 10 },
+    ],
+  },
+  {
+    shop: 'o',
+    at: 12,
+    hours: 2,
+    menus: [{ menu: 'cut', rate: 30 }],
+  },
 ];
 
 /**
@@ -393,6 +518,8 @@ export const SEED_CUSTOMERS = [
   { key: 'a', nickname: '샘플 고객 A', name: '샘플 김하나' },
   { key: 'b', nickname: '샘플 고객 B', name: '샘플 이두리' },
   { key: 'c', nickname: '샘플 고객 C', name: '샘플 박세나' },
+  // 디자이너 샵 m에서 하나를 결제 중이고 하나를 예약했다(같은 시간 묶음 확인용, 12/6). E2E는 쓰지 않는다
+  { key: 'd', nickname: '샘플 고객 D', name: '샘플 최다온' },
 ];
 
 /**

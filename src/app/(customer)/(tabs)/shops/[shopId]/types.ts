@@ -2,8 +2,13 @@
 
 import type { SlotDetail } from '../../slots/[slotId]/types';
 
-/** 샵 프로필의 메뉴 한 줄: 원장님이 숨기지 않은 메뉴의 이름과 정가 */
-export type ShopMenuItem = { menuId: string; name: string; listPrice: number };
+/** 샵 프로필의 메뉴 한 줄: 원장님이 숨기지 않은 메뉴의 이름과 정가, 디자이너 이름(S-110, 비어 있으면 null) */
+export type ShopMenuItem = {
+  menuId: string;
+  name: string;
+  listPrice: number;
+  designerName: string | null;
+};
 
 /**
  * 판매자 정보: 원장님이 입점 때 낸 사업자 정보(S-101). 사업장 주소는 따로 받지 않아서 샵 주소를 쓴다(11/26 정찬형).
