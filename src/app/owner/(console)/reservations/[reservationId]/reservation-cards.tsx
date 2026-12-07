@@ -170,6 +170,12 @@ export function ServiceCard({ reservation }: { reservation: OwnerReservation }) 
             {formatDuration(reservation.durationMinutes)}
           </span>
           <span className="font-medium">{reservation.menuName}</span>
+          {/* 디자이너가 여럿인 샵이 누가 맡을 예약인지 바로 알게(12/6 nnoinn #618). 이름은 적은 그대로, 빈 매물은 줄이 없다 */}
+          {reservation.designerName ? (
+            <span>
+              <span className="text-muted-foreground">디자이너</span> {reservation.designerName}
+            </span>
+          ) : null}
           <SlotBadges kinds={reservation.newCustomerOnly ? ['newCustomerOnly'] : []} />
         </div>
         <Price

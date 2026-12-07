@@ -1,6 +1,7 @@
 // 매물 상세 조회가 보여 줄 매물만, 상태에 맞게 돌려주는지 실제 DB로 본다(J7, #49·#50·연결 #16).
 // TEST_DATABASE_URL이 있을 때만 돈다(PR 자동 검사). docs/tech-guide.md 3-4 "DB 테스트"
 
+import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import { menus, shopImages, slots } from '@/db/schema';
@@ -129,6 +130,54 @@ describeDb('매물 상세 조회', () => {
       } else {
         expect(await names(cut.id)).toEqual([]);
       }
+    });
+  });
+
+  it('디자이너 이름(S-110): 매물에 옮겨 적은 이름 그대로(메뉴를 나중에 고쳐도), 비어 있으면 null', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const named = await insertSlot(tx, shop, '10:00', '11:00', { designerName: '지수' });
+      const unnamed = await insertSlot(tx, shop, '12:00', '13:00');
+      // 매물을 올린 뒤 원장님이 메뉴의 디자이너 이름을 바꿔도 이미 올린 매물은 그대로다
+      await tx.update(menus).set({ designerName: '민지' }).where(eq(menus.id, shop.menuId));
+
+      expect((await detail(tx, named.id))?.menu.designerName).toBe('지수');
+      expect((await detail(tx, unnamed.id))?.menu.designerName).toBeNull();
+    });
+  });
+
+  it('추가 요금 옵션(S-111 ①): 매물에 복사한 옵션을 적은 순서 그대로(메뉴를 나중에 고쳐도), 없으면 빈 목록', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const options = [
+        {
+          id: '7a1f1d0e-0000-4000-8000-000000000001',
+          name: '어깨 아래 기장',
+          amount: 5000,
+          group: '기장',
+        },
+        {
+          id: '7a1f1d0e-0000-4000-8000-000000000002',
+          name: '가슴 아래 기장',
+          amount: 10000,
+          group: '기장',
+        },
+        { id: '7a1f1d0e-0000-4000-8000-000000000003', name: '손상모 케어', amount: 10000 },
+      ];
+      const withOptions = await insertSlot(tx, shop, '10:00', '11:00', { extraOptions: options });
+      const without = await insertSlot(tx, shop, '12:00', '13:00');
+      // 매물을 올린 뒤 원장님이 메뉴의 옵션을 바꿔도 이미 올린 매물은 그대로다
+      await tx
+        .update(menus)
+        .set({
+          extraOptions: [
+            { id: '7a1f1d0e-0000-4000-8000-000000000009', name: '바뀐 옵션', amount: 1000 },
+          ],
+        })
+        .where(eq(menus.id, shop.menuId));
+
+      expect((await detail(tx, withOptions.id))?.menu.extraOptions).toEqual(options);
+      expect((await detail(tx, without.id))?.menu.extraOptions).toEqual([]);
     });
   });
 

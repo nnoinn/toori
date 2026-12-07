@@ -15,13 +15,14 @@ import { type MenuFieldErrors, validateMenu } from './menu';
 import { isServiceTypeOf, UPLOAD_ALLOWED_TYPES, type UploadContentType } from '@/server/policy';
 import { isIdList } from '../reorder';
 import {
+  MENU_PHOTO_ERRORS,
   MENU_PHOTO_LIMITS,
   type MenuRowErrors,
   type ReadMenuItem,
   readMenuItemSchema,
   validateMenus,
 } from './menu-photo';
-import { getMenuPhotoReader, MENU_PHOTO_UNREADABLE } from './menu-photo-reader';
+import { getMenuPhotoReader } from './menu-photo-reader';
 import {
   insertMenu,
   insertMenus,
@@ -89,10 +90,7 @@ export async function readMenuPhoto(
   if (!auth.ok) return auth;
   const reader = getMenuPhotoReader();
   if (!reader) {
-    return fail(
-      'MENU_PHOTO_UNAVAILABLE',
-      '지금은 사진으로 등록할 수 없어요. [메뉴 추가]로 하나씩 등록해 주세요',
-    );
+    return fail('MENU_PHOTO_UNAVAILABLE', MENU_PHOTO_ERRORS.unavailable);
   }
 
   const photo = formData instanceof FormData ? formData.get('photo') : null;
@@ -114,7 +112,7 @@ export async function readMenuPhoto(
   if (!read.ok) return read;
   // 읽기 함수의 답도 그대로 믿지 않고 모양을 다시 본다. 한 장에서 저장 한도보다 많이 나오면 앞에서부터 자른다
   const items = readMenuItemSchema.array().safeParse(read.data.slice(0, MENU_PHOTO_LIMITS.rows));
-  if (!items.success) return fail('MENU_PHOTO_UNREADABLE', MENU_PHOTO_UNREADABLE);
+  if (!items.success) return fail('MENU_PHOTO_UNREADABLE', MENU_PHOTO_ERRORS.unreadable);
   return ok(items.data);
 }
 
