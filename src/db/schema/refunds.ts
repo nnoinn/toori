@@ -21,7 +21,10 @@ import { settlements } from './settlements';
 import { shops } from './shops';
 import { createdAt, inValues, timestamptz } from './types';
 
-/** 환불 사유: 고객 취소 / 원장님 귀책 / 자동 취소 / 운영자 예외 / 합의 후 취소(X-208, #320) / 예약 무효(A-108, #423) */
+/**
+ * 환불 사유: 고객 취소 / 원장님 귀책 / 자동 취소 / 운영자 예외 / 합의 후 취소(X-208, #320) / 예약 무효(A-108, #423) /
+ * 하지 않은 옵션 돌려주기(S-111 ②, #659 12/6 승인, 0033. 원장님이 방문 처리 때 뺀 옵션 금액)
+ */
 export const REFUND_REASONS = [
   'customer_cancel',
   'owner_fault',
@@ -29,6 +32,7 @@ export const REFUND_REASONS = [
   'admin_exception',
   'agreed_cancel',
   'void',
+  'option_skipped',
 ] as const;
 export type RefundReason = (typeof REFUND_REASONS)[number];
 
@@ -88,6 +92,10 @@ export const refunds = pgTable(
     uniqueIndex('refunds_void_unique')
       .on(t.reservationId)
       .where(sql`${t.reason} = 'void'`),
+    // 하지 않은 옵션 돌려주기(S-111 ②)는 예약 하나에 하나만. 방문 처리는 한 번이라 뺀 옵션도 한 번에 정한다(#659)
+    uniqueIndex('refunds_option_skipped_unique')
+      .on(t.reservationId)
+      .where(sql`${t.reason} = 'option_skipped'`),
     // 진행 중(requested) 환불은 예약 하나에 하나만. 무효와 취소(고객·합의 후·원장님 귀책)가 같은 순간 시작돼도 한쪽만 진행한다(#423)
     uniqueIndex('refunds_requested_unique')
       .on(t.reservationId)
