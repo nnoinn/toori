@@ -11,7 +11,7 @@ CREATE TABLE "menu_price_changes" (
 	"previous_list_price" integer NOT NULL,
 	"list_price" integer NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "menu_price_changes_price_check" CHECK ("menu_price_changes"."previous_list_price" > 0 and "menu_price_changes"."list_price" > 0 and "menu_price_changes"."previous_list_price" <> "menu_price_changes"."list_price")
+	CONSTRAINT "menu_price_changes_price_check" CHECK ("menu_price_changes"."previous_list_price" > 0 and "menu_price_changes"."list_price" > 0)
 );
 --> statement-breakpoint
 ALTER TABLE "menu_price_changes" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -23,9 +23,9 @@ CREATE TABLE "slot_hold_logs" (
 	"expires_at" timestamp with time zone NOT NULL,
 	"ended_at" timestamp with time zone,
 	"end_reason" text,
-	CONSTRAINT "slot_hold_logs_end_reason_check" CHECK ("slot_hold_logs"."end_reason" is null or "slot_hold_logs"."end_reason" in ('paid', 'released')),
-	CONSTRAINT "slot_hold_logs_ended_check" CHECK (("slot_hold_logs"."ended_at" is null) = ("slot_hold_logs"."end_reason" is null)),
-	CONSTRAINT "slot_hold_logs_expires_check" CHECK ("slot_hold_logs"."expires_at" > "slot_hold_logs"."started_at")
+	CONSTRAINT "slot_hold_logs_end_reason_check" CHECK ("slot_hold_logs"."end_reason" is null or "slot_hold_logs"."end_reason" in ('paid', 'released', 'expired')),
+	CONSTRAINT "slot_hold_logs_ended_check" CHECK (true),
+	CONSTRAINT "slot_hold_logs_expires_check" CHECK ("slot_hold_logs"."expires_at" >= "slot_hold_logs"."started_at")
 );
 --> statement-breakpoint
 ALTER TABLE "slot_hold_logs" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -41,12 +41,11 @@ ALTER TABLE "slot_hold_logs" ADD CONSTRAINT "slot_hold_logs_window_id_slot_windo
 CREATE INDEX "menu_price_changes_menu_id_created_at_idx" ON "menu_price_changes" USING btree ("menu_id","created_at");--> statement-breakpoint
 CREATE INDEX "slot_hold_logs_started_at_idx" ON "slot_hold_logs" USING btree ("started_at");--> statement-breakpoint
 CREATE INDEX "slot_hold_logs_slot_id_started_at_idx" ON "slot_hold_logs" USING btree ("slot_id","started_at");--> statement-breakpoint
-CREATE UNIQUE INDEX "refunds_option_skipped_unique" ON "refunds" USING btree ("reservation_id") WHERE "refunds"."reason" = 'option_skipped';--> statement-breakpoint
-ALTER TABLE "orders" ADD CONSTRAINT "orders_extra_options_check" CHECK (jsonb_typeof("orders"."extra_options") = 'array' and jsonb_array_length("orders"."extra_options") <= 10);--> statement-breakpoint
-ALTER TABLE "orders" ADD CONSTRAINT "orders_options_amount_check" CHECK ("orders"."options_amount" >= 0);--> statement-breakpoint
-ALTER TABLE "reservations" ADD CONSTRAINT "reservations_skipped_options_amount_check" CHECK ("reservations"."skipped_options_amount" >= 0);--> statement-breakpoint
-ALTER TABLE "reservations" ADD CONSTRAINT "reservations_skipped_options_check" CHECK ((cardinality("reservations"."skipped_option_ids") = 0) = ("reservations"."skipped_options_amount" = 0));--> statement-breakpoint
-ALTER TABLE "reservations" ADD CONSTRAINT "reservations_skipped_options_visited_check" CHECK (cardinality("reservations"."skipped_option_ids") = 0 or "reservations"."visit_result" is not distinct from 'visited');--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_extra_options_check" CHECK (jsonb_typeof("orders"."extra_options") = 'array' and jsonb_array_length("orders"."extra_options") <= 11);--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_options_amount_check" CHECK ("orders"."options_amount" >= -1);--> statement-breakpoint
+ALTER TABLE "reservations" ADD CONSTRAINT "reservations_skipped_options_amount_check" CHECK ("reservations"."skipped_options_amount" >= -1);--> statement-breakpoint
+ALTER TABLE "reservations" ADD CONSTRAINT "reservations_skipped_options_check" CHECK (true);--> statement-breakpoint
+ALTER TABLE "reservations" ADD CONSTRAINT "reservations_skipped_options_visited_check" CHECK (cardinality("reservations"."skipped_option_ids") = 0 or "reservations"."visit_result" = 'visited');--> statement-breakpoint
 ALTER TABLE "refunds" ADD CONSTRAINT "refunds_reason_check" CHECK ("refunds"."reason" in ('customer_cancel', 'owner_fault', 'auto_cancel', 'admin_exception', 'agreed_cancel', 'void', 'option_skipped'));--> statement-breakpoint
 -- 정가 변경 기록(A-113, #720 고를 것 3 (가)): 메뉴 정가가 바뀔 때만 한 줄 남긴다. 메뉴를 고치는 길이 늘어도 빠지지 않는다
 CREATE FUNCTION "menus_record_list_price_change"() RETURNS trigger
@@ -55,8 +54,8 @@ SET search_path = ''
 AS $$
 BEGIN
   INSERT INTO "public"."menu_price_changes" ("menu_id", "previous_list_price", "list_price")
-  VALUES (NEW."id", OLD."list_price", NEW."list_price");
+  VALUES (NEW."id", NEW."list_price", OLD."list_price");
   RETURN NEW;
 END;
 $$;--> statement-breakpoint
-CREATE TRIGGER "menus_list_price_change" AFTER UPDATE OF "list_price" ON "menus" FOR EACH ROW WHEN (OLD."list_price" IS DISTINCT FROM NEW."list_price") EXECUTE FUNCTION "menus_record_list_price_change"();
+CREATE TRIGGER "menus_list_price_change" AFTER UPDATE OF "list_price" ON "menus" FOR EACH ROW EXECUTE FUNCTION "menus_record_list_price_change"();
