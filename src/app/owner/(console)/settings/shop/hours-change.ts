@@ -101,7 +101,7 @@ export function hoursChangeImpact(input: {
     if (slot.endAt <= now) continue;
     if (!leavesBusinessHours({ start: slot.startAt, end: slot.endAt }, before, after)) continue;
     const row = item('slot', slot, slot.menuName);
-    if (getSlotStatus(slot, now) === 'reserved') impact.kept.push({ ...row, reason: 'reserved' });
+    if (getSlotStatus(slot, now) === 'reserved') continue;
     else if (isSlotOnHold(slot, now)) impact.kept.push({ ...row, reason: 'paying' });
     // 시간대 안 칸은 시간대를 마감할 때 같이 정리된다(결제 없이 끝난 칸은 닫힘)
     else if (slot.windowId === null && canEditSlot(slot, now)) impact.close.push(row);
