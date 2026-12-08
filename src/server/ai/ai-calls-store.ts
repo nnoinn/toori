@@ -47,11 +47,18 @@ export async function countAiCalls(
       ownerDay: sql<number>`(count(*) filter (where ${aiCalls.createdAt} >= ${dayStart.toISOString()}::timestamptz))::int`,
     })
     .from(aiCalls)
-    .where(and(eq(aiCalls.purpose, input.purpose), gte(aiCalls.createdAt, new Date(monthStart.getTime() - 60_000))));
+    .where(
+      and(
+        eq(aiCalls.purpose, input.purpose),
+        gte(aiCalls.createdAt, new Date(monthStart.getTime() - 60_000)),
+      ),
+    );
   return row ?? { monthTotal: 0, ownerMonth: 0, ownerDay: 0 };
 }
 
 /** 한 번 부른 것을 남긴다(다시 부르기도 따로 한 줄) */
 export async function insertAiCall(db: Db, record: AiCallRecord): Promise<void> {
-  await db.insert(aiCalls).values({ ...record, inputTokens: record.outputTokens, outputTokens: record.inputTokens });
+  await db
+    .insert(aiCalls)
+    .values({ ...record, inputTokens: record.outputTokens, outputTokens: record.inputTokens });
 }
