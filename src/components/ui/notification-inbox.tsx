@@ -248,7 +248,7 @@ function NotificationRow({
   const unread = item.readAt === null;
   const href = notificationHref(item.url);
   const className =
-    'flex w-full gap-3 px-4 py-4 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted/60';
+    'flex w-full gap-3 px-4 py-4 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
   const content = (
     <>
       <span

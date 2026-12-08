@@ -4,7 +4,7 @@ import { withDb } from './support/seed';
 
 // 추가 요금 옵션(S-111 ①) 손님 화면. 시드에는 옵션이 없어서, 안산시 단원구 시드 매물 하나에 옵션을 넣고
 // (원장님이 매물을 올릴 때 메뉴에서 복사하는 칸) 매물 상세의 가격 아래에 보이는지, 목록 카드에는 없는지(🟡) 본다.
-// 넣은 옵션은 테스트가 끝나면 비운다
+// 테스트가 끝나면 넣기 전의 옵션으로 되돌린다(나중에 시드에 옵션이 생겨도 지우지 않게)
 const OPTIONS = [
   {
     id: '5e110001-0000-4000-8000-000000000001',
@@ -23,12 +23,15 @@ const OPTIONS = [
 
 /**
  * 단원구 시드 샵의 게시중 한 시술 매물 중 가장 늦게 시작하는 것과 그 샵 이름(다른 흐름이 홀딩·결제하는 앞쪽 매물과 겹치지 않게).
- * 로그인하지 않은 손님에게 보이고(신규 고객 전용도 보인다) 아무도 홀딩하지 않은 매물이다
+ * 로그인하지 않은 손님에게 보이고(신규 고객 전용도 보인다) 아무도 홀딩하지 않은 매물이다.
+ * 지금 옵션(extraOptions)도 같이 읽어 테스트가 끝나면 그 값으로 되돌린다
  */
-async function lastDanwonSeedSlot(): Promise<{ id: string; shopName: string } | undefined> {
+async function lastDanwonSeedSlot(): Promise<
+  { id: string; shopName: string; extraOptions: typeof OPTIONS } | undefined
+> {
   return withDb(async (sql) => {
-    const [row] = await sql<{ id: string; shopName: string }[]>`
-      select s.id, sh.name as "shopName"
+    const [row] = await sql<{ id: string; shopName: string; extraOptions: typeof OPTIONS }[]>`
+      select s.id, sh.name as "shopName", s.extra_options as "extraOptions"
       from slots s
       join shops sh on sh.id = s.shop_id
       join owners o on o.id = sh.owner_id
@@ -91,6 +94,6 @@ test('추가 요금 옵션이 있는 매물은 상세의 가격 아래에 옵션
     await expect(list.getByText('어깨 아래 기장')).toHaveCount(0);
     await expect(list.getByText('추가 요금 옵션')).toHaveCount(0);
   } finally {
-    await setExtraOptions(slot!.id, []);
+    await setExtraOptions(slot!.id, slot!.extraOptions);
   }
 });

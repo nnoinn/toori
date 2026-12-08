@@ -1,10 +1,12 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound, unstable_rethrow } from 'next/navigation';
-import { Clock, Info, MapPin, Navigation, Phone } from 'lucide-react';
+import { Clock, Info, MapPin, MessageCircleQuestionMark, Navigation, Phone } from 'lucide-react';
 
 import { BackButton } from '@/components/ui/back-button';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import { ErrorState, LoadingCards } from '@/components/ui/state';
 import { formatWon } from '@/lib/format';
@@ -17,6 +19,7 @@ import { getAgreedCancelRequest } from '@/server/refunds/agreed-cancel';
 import { previewRefund } from '@/server/refunds/cancel';
 import { REFUND_ERRORS } from '@/server/refunds/errors';
 
+import { newInquiryPath } from '../../me/inquiries/inquiry-paths';
 import { BOOKER_INFO_NOTE } from '../../me/profile-rules';
 import { formatDuration } from '@/lib/format';
 import { kakaoDirectionsLink } from '@/lib/kakao-map';
@@ -43,7 +46,8 @@ const STATUS_LABEL = { confirmed: '예정', completed: '이용 완료', cancelle
 // 시작 전이면 맨 아래에서 취소할 수 있다(J13, C-503). 시작 뒤(취소된 예약은 취소된 뒤)에는 이의제기 칸이 있다(C-507).
 // 원장님이 합의 후 취소를 요청하고 답을 기다리는 동안에는 맨 위에 요청 카드가 있다(C-506).
 // 운영자가 무효로 처리한 예약(A-108)은 "무효" 이름표와 안내를 붙이고 노쇼 표시는 숨긴다(#528).
-// 서비스가 끝난 뒤 7일 안이면 예약 요약 바로 아래에 별점 칸이 있다(C-508). 별점 알림이 이 화면을 연다
+// 서비스가 끝난 뒤 7일 안이면 예약 요약 바로 아래에 별점 칸이 있다(C-508). 별점 알림이 이 화면을 연다.
+// 맨 아래 회색 작은 글자 '이 예약 문의하기'는 이 예약이 붙은 문의 쓰기 창을 연다(C-109)
 export default function ReservationDetailPage({ params }: { params: Params }) {
   return (
     <main className="flex flex-1 flex-col md:mx-auto md:w-full md:max-w-3xl md:px-6 md:py-6">
@@ -265,6 +269,17 @@ async function DetailContent({ params }: { params: Params }) {
           )}
         </DetailCard>
       ) : null}
+
+      <Button
+        asChild
+        variant="ghost"
+        size="sm"
+        className="mx-2 gap-1.5 self-start text-muted-foreground max-md:h-10 md:mx-0"
+      >
+        <Link href={newInquiryPath(r.reservationId)}>
+          <MessageCircleQuestionMark aria-hidden />이 예약 문의하기
+        </Link>
+      </Button>
     </article>
   );
 }

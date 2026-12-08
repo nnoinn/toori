@@ -1,7 +1,9 @@
 import { expect, type Page, test } from '@playwright/test';
-import type postgres from 'postgres';
 
-import { releaseHoldsOf, signInAs, withDb } from './support/seed';
+import { tutorialMemoryKey } from '@/app/owner/(console)/tutorial/tutorial-memory';
+
+import { addMinutes, dateLabel, shortDate } from './support/dates';
+import { ownerShopId, releaseHoldsOf, signInAs, withDb } from './support/seed';
 
 // 원장님 시간대 매물 등록 → 손님 홀딩 → 원장님 마감(#23 원장님 E2E 7번 흐름, #308, S-201 두 번째 방식, C-404).
 // 원장님 A가 [시간대 매물] 탭에서 빈 시간을 올리면 바로 게시중으로 대시보드에 보이고(WINDOW-03),
@@ -30,7 +32,6 @@ const PUBLISH_BEFORE_MS = 48 * 60 * 60 * 1000;
 const MARGIN_MS = 15 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KST_MS = 9 * 60 * 60 * 1000;
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
 
 // 원장님 화면의 폰 배치는 사이클 5단계에서 만들어서, 그 전까지 PC에서만 본다(#592 3차 폰 크기 실행에서 건너뛴다)
 test.skip(
@@ -56,7 +57,7 @@ test.afterEach(async () => {
   await releaseHoldsOf(CUSTOMER);
   await withDb(async (sql) => {
     const created = () => sql`
-      select id from slot_windows where shop_id = (${ownerShopId(sql)}) and created_at >= ${since}`;
+      select id from slot_windows where shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and created_at >= ${since}`;
     await sql`delete from slots where window_id in (${created()})`;
     await sql`delete from slot_window_menus where window_id in (${created()})`;
     await sql`delete from slot_windows where id in (${created()})`;
@@ -70,7 +71,7 @@ test('원장님이 시간대 매물을 올리면 손님이 그 안에서 홀딩�
 }) => {
   // 원장님 화면별 말풍선(S-412)은 이 브라우저에서 이미 본 것으로 둔다. 말풍선의 [다음]이 등록 화면의 [다음]과 겹치지 않게 한다
   const shopId = await withDb(async (sql) => {
-    const [row] = await sql<{ id: string }[]>`${ownerShopId(sql)}`;
+    const [row] = await sql<{ id: string }[]>`${ownerShopId(sql, OWNER_EMAIL)}`;
     return row.id;
   });
   await context.addInitScript(
@@ -82,7 +83,7 @@ test('원장님이 시간대 매물을 올리면 손님이 그 안에서 홀딩�
       }
     },
     {
-      key: `toori:owner-tutorial:${shopId}`,
+      key: tutorialMemoryKey(shopId),
       value: JSON.stringify({ checklistHidden: false, seenTours: ['slot_single', 'slot_window'] }),
     },
   );
@@ -308,15 +309,6 @@ function windowRow(page: Page, pick: WindowPick) {
     .filter({ hasText: `${shortDate(pick.dateKey)} ${pick.from}` });
 }
 
-/** 원장님 A 샵 id(조각) */
-function ownerShopId(sql: postgres.Sql) {
-  return sql`
-    select s.id from shops s
-    join owners o on o.id = s.owner_id
-    join auth.users u on u.id = o.user_id
-    where u.email = ${OWNER_EMAIL}`;
-}
-
 /** 원장님 A 샵에 그 시각 뒤로 생긴 시간대(만든 순서) */
 async function windowsSince(since: Date) {
   return withDb(async (sql) => {
@@ -334,7 +326,7 @@ async function windowsSince(since: Date) {
       select id, status, start_at as "startAt", end_at as "endAt", new_customer_only as "newCustomerOnly",
         close_reason as "closeReason", closed_at as "closedAt"
       from slot_windows
-      where shop_id = (${ownerShopId(sql)}) and created_at >= ${since}
+      where shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and created_at >= ${since}
       order by created_at`;
     return [...rows];
   });
@@ -391,30 +383,6 @@ function kstDateKey(ms: number): string {
 /** 그 한국 날짜·시각("14:00") */
 function kstAt(dateKey: string, time: string): Date {
   return new Date(`${dateKey}T${time}:00+09:00`);
-}
-
-function partsOf(dateKey: string) {
-  const [year, month, day] = dateKey.split('-').map(Number);
-  return { month, day, weekday: WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()] };
-}
-
-/** 등록 달력·완료 카드의 날짜. 예: "12월 3일(목)" */
-function dateLabel(dateKey: string): string {
-  const { month, day, weekday } = partsOf(dateKey);
-  return `${month}월 ${day}일(${weekday})`;
-}
-
-/** 대시보드의 날짜. 예: "12/3(목)" */
-function shortDate(dateKey: string): string {
-  const { month, day, weekday } = partsOf(dateKey);
-  return `${month}/${day}(${weekday})`;
-}
-
-/** "14:00" + 60분 → "15:00" */
-function addMinutes(time: string, minutes: number): string {
-  const [hour, minute] = time.split(':').map(Number);
-  const total = hour * 60 + minute + minutes;
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
 
 function escapeRegExp(text: string): string {

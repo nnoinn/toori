@@ -1,7 +1,9 @@
 import { expect, type Page, test } from '@playwright/test';
-import type postgres from 'postgres';
 
-import { signInAs, withDb } from './support/seed';
+import { tutorialMemoryKey } from '@/app/owner/(console)/tutorial/tutorial-memory';
+
+import { addMinutes, dateLabel, firstOpenDateKey, shortDate } from './support/dates';
+import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 원장님 매물 등록 → 대시보드·예약 현황 → 마감(#23 원장님 E2E 1번 흐름, S-201·S-205·S-206).
 // 3탭(① 서비스 ② 시간 ③ 할인율)으로 미리 올린 매물이 게시예정으로 보이고(SLOT-01), 사유를 골라 마감하면
@@ -13,10 +15,6 @@ const OWNER_EMAIL = 'owner-a@seed.test';
 const MENU = '여성 커트';
 const MENU_MINUTES = 60;
 const RATE = '30%';
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
-const MONDAY = 1;
-const DAY_MS = 24 * 60 * 60 * 1000;
-const KST_MS = 9 * 60 * 60 * 1000;
 
 // 원장님 화면의 폰 배치는 사이클 5단계에서 만들어서, 그 전까지 PC에서만 본다(#592 3차 폰 크기 실행에서 건너뛴다)
 test.skip(
@@ -41,7 +39,7 @@ test.afterEach(async () => {
   await withDb(async (sql) => {
     await sql`
       delete from slots
-      where shop_id = (${ownerShopId(sql)}) and created_at >= ${since} and window_id is null`;
+      where shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and created_at >= ${since} and window_id is null`;
   });
 });
 
@@ -53,7 +51,7 @@ test('매물을 3탭으로 미리 올리면 대시보드·예약 현황에 게�
   // 원장님 화면별 말풍선(S-412)은 이 브라우저에서 이미 본 것으로 둔다. 말풍선이 늦게 뜨면 말풍선의 [다음]과
   // 등록 화면의 [다음]이 같이 잡혀 어느 쪽을 누를지 몰라 실패한다(#708 e2e에서 한 번 나왔다)
   const shopId = await withDb(async (sql) => {
-    const [row] = await sql<{ id: string }[]>`${ownerShopId(sql)}`;
+    const [row] = await sql<{ id: string }[]>`${ownerShopId(sql, OWNER_EMAIL)}`;
     return row.id;
   });
   await context.addInitScript(
@@ -65,7 +63,7 @@ test('매물을 3탭으로 미리 올리면 대시보드·예약 현황에 게�
       }
     },
     {
-      key: `toori:owner-tutorial:${shopId}`,
+      key: tutorialMemoryKey(shopId),
       value: JSON.stringify({ checklistHidden: false, seenTours: ['slot_single', 'slot_window'] }),
     },
   );
@@ -165,15 +163,6 @@ function startTimes(page: Page) {
   return page.getByRole('region', { name: '시작 시각' });
 }
 
-/** 원장님 A 샵 id(조각) */
-function ownerShopId(sql: postgres.Sql) {
-  return sql`
-    select s.id from shops s
-    join owners o on o.id = s.owner_id
-    join auth.users u on u.id = o.user_id
-    where u.email = ${OWNER_EMAIL}`;
-}
-
 /** 원장님 A 샵에서 그 시각에 시작하는 매물 중 가장 최근에 올린 것 */
 async function slotAt(startAt: Date) {
   return withDb(async (sql) => {
@@ -188,41 +177,9 @@ async function slotAt(startAt: Date) {
     >`
       select id, status, discount_rate as "discountRate", close_reason as "closeReason", closed_at as "closedAt"
       from slots
-      where shop_id = (${ownerShopId(sql)}) and start_at = ${startAt} and window_id is null
+      where shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and start_at = ${startAt} and window_id is null
       order by created_at desc
       limit 1`;
     return row ?? null;
   });
-}
-
-/** 오늘(한국 날짜)로부터 afterDays일 뒤부터 처음으로 휴무(월요일)가 아닌 날 'YYYY-MM-DD' */
-function firstOpenDateKey(afterDays: number): string {
-  for (let day = afterDays; ; day += 1) {
-    const kst = new Date(Date.now() + KST_MS + day * DAY_MS);
-    if (kst.getUTCDay() !== MONDAY) return kst.toISOString().slice(0, 10);
-  }
-}
-
-function partsOf(dateKey: string) {
-  const [year, month, day] = dateKey.split('-').map(Number);
-  return { month, day, weekday: WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()] };
-}
-
-/** 등록 달력의 날짜 이름. 예: "11월 30일(일)" */
-function dateLabel(dateKey: string): string {
-  const { month, day, weekday } = partsOf(dateKey);
-  return `${month}월 ${day}일(${weekday})`;
-}
-
-/** 대시보드의 날짜. 예: "11/30(일)" */
-function shortDate(dateKey: string): string {
-  const { month, day, weekday } = partsOf(dateKey);
-  return `${month}/${day}(${weekday})`;
-}
-
-/** "10:00" + 60분 → "11:00" */
-function addMinutes(time: string, minutes: number): string {
-  const [hour, minute] = time.split(':').map(Number);
-  const total = hour * 60 + minute + minutes;
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }

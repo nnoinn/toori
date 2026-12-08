@@ -15,6 +15,7 @@ import { ensureOwnerPage } from '@/server/auth';
 import { getAgreedCancelStatus } from '@/server/refunds/agreed-cancel';
 import { canRecordVisit } from '@/server/visits/rules';
 
+import { ownerNewInquiryPath } from '../../inquiries/inquiry-paths';
 import { OwnerPage } from '../../owner-page';
 import { RESERVATION_VIEW_STYLE } from '../../status-style';
 import { TutorialTour } from '../../tutorial/tutorial-tour';
@@ -41,6 +42,7 @@ type Params = Promise<{ reservationId: string }>;
 // 손님과 합의 후 취소(S-410)를 고른다.
 // 손님이 이의제기한 예약은 맨 위 카드에 접수한 때·확인 상태·결론과 카카오톡 채널 안내(S-407).
 // 이 파일은 예약을 읽고 배치하고, 카드와 안내 상자는 reservation-cards.tsx가 그린다.
+// 맨 아래 [이 예약 문의하기]는 이 예약이 붙은 문의 쓰기 창을 연다(S-413, 고객 내 예약 상세와 같은 이름).
 export default function OwnerReservationPage({ params }: { params: Params }) {
   return (
     <OwnerPage title="예약 상세" width="wide" backHref="/owner">
@@ -116,9 +118,12 @@ async function ReservationContent({ params }: { params: Params }) {
       {/* 처음 들어오면 예약번호·방문 처리·취소·예약자 칸을 말풍선으로 안내한다(S-412) */}
       <TutorialTour shopId={auth.shopId} tour="reservation_detail" />
 
-      <div>
+      <div className="flex flex-wrap gap-2">
         <Button asChild variant="outline">
           <Link href="/owner">대시보드로</Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link href={ownerNewInquiryPath(reservation.id)}>이 예약 문의하기</Link>
         </Button>
       </div>
     </div>
