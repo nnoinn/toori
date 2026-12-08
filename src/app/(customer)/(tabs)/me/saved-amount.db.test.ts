@@ -4,7 +4,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { orders } from '@/db/schema';
+import { orders, refunds } from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -48,6 +48,8 @@ describeDb('투리로 아낀 금액 (C-108)', () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const me = await createTestCustomer(tx);
+      const OPTION = { id: 'shoulder', name: '어깨 아래 기장', amount: 5000 };
+      const withOptionOrder = { extraOptions: [OPTION], optionsAmount: 5000 };
       // 판매가 14,000원 + 옵션 5,000원 결제 → 아낀 금액은 할인 6,000원 그대로
       const withOption = await createTestReservation(
         tx,
@@ -58,7 +60,10 @@ describeDb('투리로 아낀 금액 (C-108)', () => {
         'completed',
         { visitResult: 'visited' },
       );
-      await tx.update(orders).set({ amount: 19000 }).where(eq(orders.id, withOption.order.id));
+      await tx
+        .update(orders)
+        .set({ ...withOptionOrder, amount: 19000 })
+        .where(eq(orders.id, withOption.order.id));
       // 옵션 5,000원에 쿠폰 3,000원까지 → 16,000원 결제, 아낀 금액은 6,000 + 3,000원
       const both = await createTestReservation(
         tx,
@@ -71,10 +76,33 @@ describeDb('투리로 아낀 금액 (C-108)', () => {
       );
       await tx
         .update(orders)
-        .set({ couponAmount: 3000, amount: 16000 })
+        .set({ ...withOptionOrder, couponAmount: 3000, amount: 16000 })
         .where(eq(orders.id, both.order.id));
+      // 방문 때 옵션을 빼서 5,000원을 돌려받았어도 아낀 금액은 할인 6,000원 그대로
+      const skipped = await createTestReservation(
+        tx,
+        shop,
+        me.customerId,
+        '13:00',
+        '14:00',
+        'completed',
+        { visitResult: 'visited', skippedOptionIds: [OPTION.id], skippedOptionsAmount: 5000 },
+      );
+      await tx
+        .update(orders)
+        .set({ ...withOptionOrder, amount: 19000 })
+        .where(eq(orders.id, skipped.order.id));
+      await tx.insert(refunds).values({
+        orderId: skipped.order.id,
+        reservationId: skipped.reservation.id,
+        reason: 'option_skipped',
+        penaltyRate: 0,
+        refundAmount: 5000,
+        penaltyAmount: 0,
+        processedAt: new Date('2026-11-01T14:10:00+09:00'),
+      });
 
-      expect(await selectSavedAmount(tx, me.customerId)).toEqual({ total: 15000, visits: 2 });
+      expect(await selectSavedAmount(tx, me.customerId)).toEqual({ total: 21000, visits: 3 });
     });
   });
 

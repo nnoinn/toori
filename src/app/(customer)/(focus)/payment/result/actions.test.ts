@@ -38,7 +38,14 @@ const DETAIL: MyReservationDetail = {
   },
   durationMinutes: 60,
   booker: { name: '김투리', phone: '010-0000-0000' },
-  payment: { salePrice: 20_000, couponAmount: 3_000, amount: 17_000, paidAt: null },
+  payment: {
+    salePrice: 20_000,
+    extraOptions: [],
+    skippedOptionIds: [],
+    couponAmount: 3_000,
+    amount: 17_000,
+    paidAt: null,
+  },
   refunds: [],
 };
 

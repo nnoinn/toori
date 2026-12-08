@@ -5,7 +5,7 @@ import { afterAll, expect, it } from 'vitest';
 
 import { eq } from 'drizzle-orm';
 
-import { agreedCancelRequests, customers, refunds } from '@/db/schema';
+import { agreedCancelRequests, customers, orders, refunds } from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -303,6 +303,64 @@ describeDb('내 예약 조회', () => {
         noShowVoided.reservation.id,
       );
       expect(noShowDetail).toMatchObject({ status: 'completed', noShow: true, voided: true });
+    });
+  });
+
+  it('고른 옵션(S-111 ②): 목록·상세에 주문에 복사한 옵션, 상세에 방문 때 뺀 옵션과 하지 않은 옵션 환불', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const me = await createTestCustomer(tx);
+      const OPTIONS = [
+        { id: 'shoulder', name: '어깨 아래 기장', amount: 5000, group: '기장' },
+        { id: 'clinic', name: '클리닉 트리트먼트', amount: 10000 },
+      ];
+
+      // 옵션 둘을 고른 예약을 방문 처리하면서 원장님이 클리닉은 하지 않았다고 뺐다 → 클리닉 금액을 돌려줬다
+      const picked = await createTestReservation(
+        tx,
+        shop,
+        me.customerId,
+        '09:00',
+        '10:00',
+        'completed',
+        { visitResult: 'visited', skippedOptionIds: ['clinic'], skippedOptionsAmount: 10000 },
+      );
+      await tx
+        .update(orders)
+        .set({
+          extraOptions: OPTIONS,
+          optionsAmount: 15000,
+          amount: picked.order.salePrice + 15000,
+        })
+        .where(eq(orders.id, picked.order.id));
+      await tx.insert(refunds).values({
+        orderId: picked.order.id,
+        reservationId: picked.reservation.id,
+        reason: 'option_skipped',
+        penaltyRate: 0,
+        refundAmount: 10000,
+        penaltyAmount: 0,
+        processedAt: new Date('2026-11-01T10:10:00+09:00'),
+      });
+      // 옵션을 고르지 않은 예약은 빈 목록
+      await createTestReservation(tx, shop, me.customerId, '11:00', '12:00', 'completed', {
+        visitResult: 'visited',
+      });
+
+      // 이용 완료 탭은 최근 이용 순(11시 → 9시)
+      const completed = await selectMyReservations(tx, me.customerId, 'completed', NOW);
+      expect(completed.map((item) => item.extraOptions)).toEqual([[], OPTIONS]);
+
+      const detail = await selectMyReservationDetail(tx, me.customerId, picked.reservation.id);
+      expect(detail?.payment).toMatchObject({
+        salePrice: picked.order.salePrice,
+        extraOptions: OPTIONS,
+        skippedOptionIds: ['clinic'],
+        amount: picked.order.salePrice + 15000,
+      });
+      expect(
+        detail?.refunds.map((refund) => [refund.reason, refund.refundAmount, refund.penaltyRate]),
+      ).toEqual([['option_skipped', 10000, 0]]);
     });
   });
 });

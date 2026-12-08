@@ -25,6 +25,7 @@ import { formatDuration } from '@/lib/format';
 import { kakaoDirectionsLink } from '@/lib/kakao-map';
 import { NO_SHOW_DISPUTE_NOTE, noShowRefundNote } from '../no-show-texts';
 import { getMyReservationDetail } from '../queries';
+import { reservationOptionLines } from '../reservation-options';
 import { isVisitPending, showsCancelSection, showsCheckInCard } from '../reservation-tabs';
 import { showsNoShow, VOID_BADGE, voidedNote } from '../void-texts';
 import { AgreedCancelCard } from './agreed-cancel-card';
@@ -33,6 +34,7 @@ import { CheckInCard } from './check-in-card';
 import { DetailCard } from './detail-card';
 import { DisputeSection } from './dispute-section';
 import { NO_SHOW_DISPUTE_BELOW } from './dispute-texts';
+import { PaymentOptionLines } from './payment-option-lines';
 import { RatingCard } from './rating-card';
 import { refundHistory } from './refund-history';
 
@@ -97,6 +99,12 @@ async function DetailContent({ params }: { params: Params }) {
   const checkIn = showsCheckInCard(r.status);
   const noShow = showsNoShow(r);
   const refunds = refundHistory(r.refunds);
+  // 고른 추가 요금 옵션(S-111 ②). 방문 때 뺀 옵션은 하지 않은 옵션 환불이 끝났으면 '돌려받음'까지 붙인다
+  const optionLines = reservationOptionLines(
+    r.payment.extraOptions,
+    r.payment.skippedOptionIds,
+    r.refunds.some((refund) => refund.reason === 'option_skipped'),
+  );
   const tel = r.shop.phone.replace(/[^\d+]/g, '');
   const [refundPreview, dispute, agreedCancel, rating] = await Promise.all([
     showsCancelSection(r.status, r.startAt, now) ? previewRefund(r.reservationId) : null,
@@ -206,6 +214,7 @@ async function DetailContent({ params }: { params: Params }) {
         <h3 className="font-semibold">결제 내역</h3>
         <dl className="flex flex-col gap-1">
           <Row label="할인가" value={formatWon(r.payment.salePrice)} />
+          <PaymentOptionLines lines={optionLines} />
           {r.payment.couponAmount > 0 ? (
             <Row label="쿠폰" value={`−${formatWon(r.payment.couponAmount)}`} />
           ) : null}

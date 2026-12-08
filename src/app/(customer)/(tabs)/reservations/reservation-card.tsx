@@ -8,12 +8,14 @@ import { formatWon } from '@/lib/format';
 import { formatEndTime, formatKst } from '@/lib/time';
 
 import type { MyReservationListItem } from './queries';
+import { optionSummaryText } from './reservation-options';
 import { showsNoShow, VOID_BADGE } from './void-texts';
 
 /**
  * [내 예약] 목록의 예약 하나 = 흰 카드 하나(#359 2번). 카드 어디를 눌러도 예약 상세로 간다.
  * PC: 원장님 대시보드의 매물 줄처럼 세 칸(왼쪽 시간, 가운데 샵·서비스·뱃지, 오른쪽 금액·예약번호).
- * 폰: 샵 → 서비스 → 시간 → 예약번호·금액을 한 칸에 위에서 아래로
+ * 폰: 샵 → 서비스 → 시간 → 예약번호·금액을 한 칸에 위에서 아래로.
+ * 고른 추가 요금 옵션이 있으면 서비스 아래에 이름만 한 줄(S-111 ②). 금액은 결제 금액에 들어 있다
  */
 export function ReservationCard({
   item,
@@ -26,6 +28,7 @@ export function ReservationCard({
   const start = formatKst(new Date(item.startAt));
   const end = formatEndTime(item.startAt, item.endAt);
   const code = formatReservationCode(item.code);
+  const options = optionSummaryText(item.extraOptions);
 
   return (
     <Card
@@ -53,6 +56,7 @@ export function ReservationCard({
             ) : null}
           </p>
           <p className="truncate text-base font-semibold">{item.menuName}</p>
+          {options ? <p className="truncate text-xs text-muted-foreground">{options}</p> : null}
           <p className="md:hidden">
             {start} ~ {end}
           </p>
