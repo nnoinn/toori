@@ -16,6 +16,7 @@ import { SHOP_STATUS_LABELS } from '@/server/shops/status';
 
 import { categoryLabel } from '@/server/policy';
 import { defaultShopSort, SHOP_SORT_LABELS, SHOP_SORTS, shopsHref, toShopSort } from './format';
+import { AiReviewBadge } from './ai-review-badge';
 import { REVIEW_FILTERS, type ReviewFilter, selectShopsForReview } from './queries';
 import { StatusBadge } from './status-badge';
 
@@ -30,7 +31,13 @@ const FILTER_LABELS: Record<ReviewFilter, string> = {
   pending: SHOP_STATUS_LABELS.pending,
   rejected: SHOP_STATUS_LABELS.rejected,
   approved: SHOP_STATUS_LABELS.approved,
+  ai_auto: 'AI 자동 승인',
   all: '전체',
+};
+
+const EMPTY_TITLES: Partial<Record<ReviewFilter, string>> = {
+  pending: '승인을 기다리는 샵이 없어요',
+  ai_auto: 'AI가 자동 승인한 샵이 없어요',
 };
 
 function toFilter(value: string | string[] | undefined): ReviewFilter {
@@ -93,13 +100,10 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
       </div>
 
       {rows.length === 0 ? (
-        <EmptyState
-          title={filter === 'pending' ? '승인을 기다리는 샵이 없어요' : '샵이 없어요'}
-          className="rounded-xl bg-card"
-        />
+        <EmptyState title={EMPTY_TITLES[filter] ?? '샵이 없어요'} className="rounded-xl bg-card" />
       ) : (
         <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
-          <table className="w-full min-w-[56rem] text-sm">
+          <table className="w-full min-w-[64rem] text-sm">
             <thead className="text-left text-muted-foreground">
               <tr className="border-b">
                 <th className={HEAD_CELL}>신청 시각</th>
@@ -109,6 +113,7 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
                 <th className={HEAD_CELL}>지역</th>
                 <th className={HEAD_CELL}>심사 시각</th>
                 <th className={HEAD_CELL}>상태</th>
+                <th className={HEAD_CELL}>AI 확인</th>
                 <th className={HEAD_CELL}>
                   <span className="sr-only">상세</span>
                 </th>
@@ -131,6 +136,9 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
                     </td>
                     <td className={CELL}>
                       <StatusBadge status={row.status} />
+                    </td>
+                    <td className={CELL}>
+                      <AiReviewBadge result={row.aiResult} />
                     </td>
                     <td className={cn(CELL, 'text-right')}>
                       <DetailLink href={href} label={`${row.name} 심사 화면`} />
