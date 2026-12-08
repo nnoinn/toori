@@ -51,6 +51,22 @@ const READ_VALUES: ShopReviewReadValues = {
   businessItem: '미용업',
 };
 
+/** 운영자 확인 필요 심사 한 줄의 값(걸린 이유 하나, 읽은 값·모델 없음). 바꿀 값만 넘긴다 */
+function needsAdminReview(
+  shopId: string,
+  appliedAt: Date,
+  values: Partial<typeof shopReviews.$inferInsert> = {},
+): typeof shopReviews.$inferInsert {
+  return {
+    shopId,
+    appliedAt,
+    result: 'needs_admin',
+    issues: [{ code: 'ai_failed' }],
+    checkedAt: CHECKED_AT,
+    ...values,
+  };
+}
+
 /** 승인 대기 샵 하나와 그 원장님 id */
 async function pendingShop(tx: TestTx) {
   const { shopId } = await createTestShop(tx);
@@ -64,7 +80,9 @@ async function pendingShop(tx: TestTx) {
 describeDb('AI 입점 심사 결과·자동 승인 기록·AI 호출 기록 (실제 DB)', () => {
   afterAll(closeTestDb);
 
-  it('심사 결과는 신청마다 한 줄이고, 자동 승인이면 걸린 이유가 없고 운영자 확인이면 하나 이상이다', async () => {
+  // 각 테스트는 check 하나만 보고, 넣는 줄은 다른 check를 모두 통과하게 만든다
+
+  it('심사 결과는 신청마다 한 줄이다(다시 신청하면 새 줄, 걸린 이유는 빈 목록이 기본)', async () => {
     expect(SHOP_REVIEW_RESULTS).toEqual(['auto_approved', 'needs_admin']);
     await withRollback(async (tx) => {
       const { shopId } = await pendingShop(tx);
@@ -81,83 +99,135 @@ describeDb('AI 입점 심사 결과·자동 승인 기록·AI 호출 기록 (실
         .returning();
       expect(auto).toMatchObject({ issues: [], readValues: READ_VALUES, erasedAt: null });
 
-      // 다시 신청하면 새 줄(지난 심사가 남는다). AI가 실패해 읽은 값·모델이 없어도 걸린 이유와 함께 남는다
+      // AI가 실패해 읽은 값·모델이 없어도 걸린 이유와 함께 남는다
       const reapplied = new Date('2026-11-02T09:00:00+09:00');
       const [needsAdmin] = await tx
         .insert(shopReviews)
-        .values({
-          shopId,
-          appliedAt: reapplied,
-          result: 'needs_admin',
-          issues: [{ code: 'ai_failed' }, { code: 'same_business_shops', count: 2 }],
-          checkedAt: reapplied,
-        })
+        .values(
+          needsAdminReview(shopId, reapplied, {
+            issues: [{ code: 'ai_failed' }, { code: 'same_business_shops', count: 2 }],
+          }),
+        )
         .returning();
       expect(needsAdmin).toMatchObject({ readValues: null, model: null });
+      expect(
+        await tx.select().from(shopReviews).where(eq(shopReviews.shopId, shopId)),
+      ).toHaveLength(2);
+    });
+  });
 
-      // 같은 신청을 두 번 심사하지 않는다
+  it('같은 신청(샵·신청 시각)은 한 번만 심사한다', async () => {
+    await withRollback(async (tx) => {
+      const { shopId } = await pendingShop(tx);
+      await tx.insert(shopReviews).values(needsAdminReview(shopId, APPLIED_AT));
       expect(
         await failure(tx, (t) =>
-          t.insert(shopReviews).values({
-            shopId,
-            appliedAt: APPLIED_AT,
-            result: 'needs_admin',
-            issues: [{ code: 'ai_limit' }],
-            checkedAt: CHECKED_AT,
-          }),
+          t
+            .insert(shopReviews)
+            .values(needsAdminReview(shopId, APPLIED_AT, { issues: [{ code: 'ai_limit' }] })),
         ),
       ).toMatchObject({ code: '23505', constraint_name: 'shop_reviews_shop_id_applied_at_unique' });
+    });
+  });
 
-      const base = { shopId, checkedAt: CHECKED_AT };
-      let n = 0;
-      // 칸마다 다른 신청 시각(같은 신청 막기에 걸리지 않게)
-      const nextApplied = () => new Date(APPLIED_AT.getTime() + (n += 1) * 86_400_000 * 10);
-      const insert = (values: Partial<typeof shopReviews.$inferInsert>) =>
-        failure(tx, (t) =>
-          t.insert(shopReviews).values({
-            ...base,
-            appliedAt: nextApplied(),
-            result: 'needs_admin',
-            issues: [{ code: 'ai_failed' }],
-            ...values,
-          }),
-        );
-
-      // 자동 승인인데 걸린 이유가 있음, 운영자 확인인데 걸린 이유가 없음
+  it('자동 승인이면 걸린 이유가 없고, 운영자 확인이면 하나 이상이다', async () => {
+    await withRollback(async (tx) => {
+      const { shopId } = await pendingShop(tx);
       expect(
-        await insert({
-          result: 'auto_approved',
-          readValues: READ_VALUES,
-          model: MODEL,
-          issues: [{ code: 'address_mismatch' }],
-        }),
+        await failure(tx, (t) =>
+          t.insert(shopReviews).values(
+            needsAdminReview(shopId, APPLIED_AT, {
+              result: 'auto_approved',
+              readValues: READ_VALUES,
+              model: MODEL,
+              issues: [{ code: 'address_mismatch' }],
+            }),
+          ),
+        ),
       ).toMatchObject(checkFailure('shop_reviews_result_issues_check'));
-      expect(await insert({ issues: [] })).toMatchObject(
-        checkFailure('shop_reviews_result_issues_check'),
-      );
-      // 결과 값은 둘만(AI 실패는 결과가 아니라 걸린 이유)
       expect(
-        await insert({ result: 'ai_failed' as (typeof SHOP_REVIEW_RESULTS)[number] }),
+        await failure(tx, (t) =>
+          t.insert(shopReviews).values(needsAdminReview(shopId, APPLIED_AT, { issues: [] })),
+        ),
+      ).toMatchObject(checkFailure('shop_reviews_result_issues_check'));
+    });
+  });
+
+  it('결과는 자동 승인·운영자 확인 둘만이다(AI 실패는 결과가 아니라 걸린 이유)', async () => {
+    await withRollback(async (tx) => {
+      const { shopId } = await pendingShop(tx);
+      expect(
+        await failure(tx, (t) =>
+          t.insert(shopReviews).values(
+            needsAdminReview(shopId, APPLIED_AT, {
+              result: 'ai_failed' as (typeof SHOP_REVIEW_RESULTS)[number],
+            }),
+          ),
+        ),
       ).toMatchObject(checkFailure('shop_reviews_result_check'));
-      // 걸린 이유는 배열
+    });
+  });
+
+  it('걸린 이유는 배열이다', async () => {
+    await withRollback(async (tx) => {
+      const { shopId } = await pendingShop(tx);
       expect(
-        await insert({ issues: sql`'{"code":"ai_failed"}'::jsonb` as unknown as [] }),
+        await failure(tx, (t) =>
+          t.insert(shopReviews).values(
+            needsAdminReview(shopId, APPLIED_AT, {
+              issues: sql`'{"code":"ai_failed"}'::jsonb` as unknown as [],
+            }),
+          ),
+        ),
       ).toMatchObject(checkFailure('shop_reviews_issues_check'));
-      // 읽은 값이 있으면 모델도 있고, 읽은 값은 객체
-      expect(await insert({ readValues: READ_VALUES })).toMatchObject(
-        checkFailure('shop_reviews_read_values_check'),
-      );
+    });
+  });
+
+  it('읽은 값은 객체이고, 있으면 모델도 있다', async () => {
+    await withRollback(async (tx) => {
+      const { shopId } = await pendingShop(tx);
       expect(
-        await insert({
-          readValues: sql`'[]'::jsonb` as unknown as ShopReviewReadValues,
-          model: MODEL,
-        }),
+        await failure(tx, (t) =>
+          t
+            .insert(shopReviews)
+            .values(needsAdminReview(shopId, APPLIED_AT, { readValues: READ_VALUES })),
+        ),
       ).toMatchObject(checkFailure('shop_reviews_read_values_check'));
-      // 탈퇴 정리로 지웠으면 읽은 값이 비어 있다
       expect(
-        await insert({ readValues: READ_VALUES, model: MODEL, erasedAt: CHECKED_AT }),
+        await failure(tx, (t) =>
+          t.insert(shopReviews).values(
+            needsAdminReview(shopId, APPLIED_AT, {
+              readValues: sql`'[]'::jsonb` as unknown as ShopReviewReadValues,
+              model: MODEL,
+            }),
+          ),
+        ),
+      ).toMatchObject(checkFailure('shop_reviews_read_values_check'));
+    });
+  });
+
+  it('탈퇴 정리로 지웠으면 읽은 값이 비어 있다', async () => {
+    await withRollback(async (tx) => {
+      const { shopId } = await pendingShop(tx);
+      expect(
+        await failure(tx, (t) =>
+          t.insert(shopReviews).values(
+            needsAdminReview(shopId, APPLIED_AT, {
+              readValues: READ_VALUES,
+              model: MODEL,
+              erasedAt: CHECKED_AT,
+            }),
+          ),
+        ),
       ).toMatchObject(checkFailure('shop_reviews_erased_check'));
-      expect(await insert({ model: MODEL, erasedAt: CHECKED_AT })).toBeUndefined();
+      // 읽은 값을 비우고 걸린 이유는 코드만 남긴 줄은 된다
+      expect(
+        await failure(tx, (t) =>
+          t
+            .insert(shopReviews)
+            .values(needsAdminReview(shopId, APPLIED_AT, { model: MODEL, erasedAt: CHECKED_AT })),
+        ),
+      ).toBeUndefined();
     });
   });
 
@@ -202,7 +272,7 @@ describeDb('AI 입점 심사 결과·자동 승인 기록·AI 호출 기록 (실
     });
   });
 
-  it('AI 호출 기록은 목적 둘, 실패면 실패 코드가 있고 성공이면 없으며, 토큰은 0 이상(기본 0)이다', async () => {
+  it('AI 호출 기록은 성공·실패를 남기고 토큰은 0이 기본이다', async () => {
     expect(AI_CALL_PURPOSES).toEqual(['menu_photo', 'business_doc']);
     await withRollback(async (tx) => {
       const { ownerId } = await pendingShop(tx);
@@ -223,7 +293,12 @@ describeDb('AI 입점 심사 결과·자동 승인 기록·AI 호출 기록 (실
         })
         .returning();
       expect(failed).toMatchObject({ ok: false, error: 'AI_UNAVAILABLE', inputTokens: 1200 });
+    });
+  });
 
+  it('AI 호출이 실패면 실패 코드가 있고, 성공이면 없다', async () => {
+    await withRollback(async (tx) => {
+      const { ownerId } = await pendingShop(tx);
       const insert = (values: Partial<typeof aiCalls.$inferInsert>) =>
         failure(tx, (t) =>
           t
@@ -234,9 +309,34 @@ describeDb('AI 입점 심사 결과·자동 승인 기록·AI 호출 기록 (실
         checkFailure('ai_calls_error_check'),
       );
       expect(await insert({ ok: false })).toMatchObject(checkFailure('ai_calls_error_check'));
-      expect(await insert({ purpose: 'chat' as (typeof AI_CALL_PURPOSES)[number] })).toMatchObject(
-        checkFailure('ai_calls_purpose_check'),
-      );
+    });
+  });
+
+  it('AI 호출 목적은 메뉴판·등록증 둘만이다', async () => {
+    await withRollback(async (tx) => {
+      const { ownerId } = await pendingShop(tx);
+      expect(
+        await failure(tx, (t) =>
+          t.insert(aiCalls).values({
+            purpose: 'chat' as (typeof AI_CALL_PURPOSES)[number],
+            ownerId,
+            model: MODEL,
+            ok: true,
+          }),
+        ),
+      ).toMatchObject(checkFailure('ai_calls_purpose_check'));
+    });
+  });
+
+  it('AI 호출 토큰은 0 이상이다', async () => {
+    await withRollback(async (tx) => {
+      const { ownerId } = await pendingShop(tx);
+      const insert = (values: Partial<typeof aiCalls.$inferInsert>) =>
+        failure(tx, (t) =>
+          t
+            .insert(aiCalls)
+            .values({ purpose: 'menu_photo', ownerId, model: MODEL, ok: true, ...values }),
+        );
       expect(await insert({ inputTokens: -1 })).toMatchObject(
         checkFailure('ai_calls_tokens_check'),
       );
