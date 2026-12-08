@@ -8,6 +8,8 @@ import { ok, type Result } from '@/lib/result';
 
 export type CompletedReservation = {
   menuName: string;
+  /** 디자이너 이름(S-110). 내 예약 상세와 같은 값이고, 비어 있으면 null이라 보이지 않는다 */
+  designerName: string | null;
   /** ISO */
   startAt: string;
   durationMinutes: number;
@@ -28,9 +30,10 @@ export async function loadCompletedReservation(
 ): Promise<Result<CompletedReservation>> {
   const result = await getMyReservationDetail(reservationId);
   if (!result.ok) return result;
-  const { menuName, startAt, durationMinutes, payment, shop } = result.data;
+  const { menuName, designerName, startAt, durationMinutes, payment, shop } = result.data;
   return ok({
     menuName,
+    designerName,
     startAt,
     durationMinutes,
     amount: payment.amount,

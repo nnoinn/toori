@@ -9,6 +9,7 @@ import {
 } from '@/app/(customer)/(tabs)/slots/[slotId]/detail-format';
 import { formatDuration } from '@/lib/format';
 import { kakaoMapLink } from '@/lib/kakao-map';
+import { MenuName } from '@/components/ui/menu-name';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ShopLocationMap } from '@/features/map/shop-location-map';
 import { formatWon } from '@/lib/format';
@@ -57,14 +58,17 @@ export function CompletedReservationDetails({ reservationId }: { reservationId: 
     return <p className="text-center text-sm text-muted-foreground">{LOAD_FAILED}</p>;
   }
 
-  const { menuName, startAt, durationMinutes, amount, shop } = state.reservation;
+  const { menuName, designerName, startAt, durationMinutes, amount, shop } = state.reservation;
   // 결제 동의(C-402)·매물 상세(C-305)와 같은 문구. 원장님 귀책 쿠폰 줄은 요약에서 뺀다
   const refundNotes = refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT);
 
   return (
     <div className="flex w-full flex-col gap-3 text-left">
       <section className="flex flex-col gap-2 rounded-xl border bg-card p-4" aria-label="예약 내용">
-        <h2 className="font-semibold">{menuName}</h2>
+        {/* 디자이너 이름(S-110)은 예약 확인·내 예약처럼 메뉴 이름 옆에 적은 그대로. 적었을 때만 보인다 */}
+        <h2 className="font-semibold">
+          <MenuName name={menuName} designerName={designerName} wrap />
+        </h2>
         <p className="flex items-center gap-2 text-sm">
           <Clock className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           {formatKst(new Date(startAt))} · {formatDuration(durationMinutes)}

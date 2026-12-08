@@ -9,6 +9,7 @@ import { Check, ChevronDown, Clock, MapPin } from 'lucide-react';
 import { BackButton } from '@/components/ui/back-button';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Countdown } from '@/components/ui/countdown';
+import { MenuName } from '@/components/ui/menu-name';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { EmptyState } from '@/components/ui/state';
 import {
@@ -238,7 +239,11 @@ export function CheckoutView({
 
       <div className="flex flex-col gap-1 rounded-xl border p-4">
         <p className="text-sm text-muted-foreground">{shop.name}</p>
-        <p className="text-lg font-semibold">{menu.name}</p>
+        {/* 디자이너 이름(S-110)은 매물 상세처럼 메뉴 이름 옆에 적은 그대로(12/6 nnoinn). 적었을 때만 보인다.
+            시간대에서 고른 매물이면 고른 서비스의 디자이너다(홀딩할 때 매물에 옮겨 적는다) */}
+        <h2 className="text-lg font-semibold">
+          <MenuName name={menu.name} designerName={menu.designerName} wrap />
+        </h2>
         <p className="text-sm">
           {formatKst(new Date(slot.startAt))} · {formatDuration(menu.durationMinutes)}
         </p>

@@ -5,7 +5,7 @@ import { afterAll, expect, it } from 'vitest';
 
 import { eq } from 'drizzle-orm';
 
-import { agreedCancelRequests, customers, refunds } from '@/db/schema';
+import { agreedCancelRequests, customers, menus, refunds, slots } from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -136,6 +136,43 @@ describeDb('내 예약 조회', () => {
 
       const upcoming = await selectMyReservations(tx, me.customerId, 'upcoming', NOW);
       expect(upcoming.map((item) => item.agreedCancelPending)).toEqual([true, false, true, false]);
+    });
+  });
+
+  it('디자이너 이름(S-110): 목록·상세에 예약한 매물에 옮겨 적은 이름 그대로(메뉴를 나중에 고쳐도), 비어 있으면 null', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const me = await createTestCustomer(tx);
+      const named = await createTestReservation(
+        tx,
+        shop,
+        me.customerId,
+        '10:00',
+        '11:00',
+        'confirmed',
+      );
+      const unnamed = await createTestReservation(
+        tx,
+        shop,
+        me.customerId,
+        '12:00',
+        '13:00',
+        'confirmed',
+      );
+      // 원장님이 매물을 올릴 때 메뉴에서 옮겨 적은 이름(시간대에서 예약한 매물은 고른 서비스의 이름, WINDOW-09)
+      await tx.update(slots).set({ designerName: '지수' }).where(eq(slots.id, named.slot.id));
+      // 예약한 뒤 원장님이 메뉴의 디자이너 이름을 바꿔도 예약에 보이는 이름은 그대로다
+      await tx.update(menus).set({ designerName: '민지' }).where(eq(menus.id, shop.menuId));
+
+      const upcoming = await selectMyReservations(tx, me.customerId, 'upcoming', NOW);
+      expect(upcoming.map((item) => [item.reservationId, item.designerName])).toEqual([
+        [named.reservation.id, '지수'],
+        [unnamed.reservation.id, null],
+      ]);
+      const detailOf = (reservationId: string) =>
+        selectMyReservationDetail(tx, me.customerId, reservationId);
+      expect((await detailOf(named.reservation.id))?.designerName).toBe('지수');
+      expect((await detailOf(unnamed.reservation.id))?.designerName).toBeNull();
     });
   });
 
