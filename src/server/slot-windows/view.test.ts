@@ -139,6 +139,7 @@ describe('windowCardSummary', () => {
     expect(windowCardSummary(views([]), EMPTY_FILTERS)).toEqual({
       menuCount: 2,
       firstMenuName: '커트',
+      designerNames: [],
       maxDiscountRate: 30,
       minSalePrice: 14_000,
       earliestStart: at('13:00'),
@@ -147,6 +148,7 @@ describe('windowCardSummary', () => {
     expect(windowCardSummary(views([busy('13:00', '16:00')]), EMPTY_FILTERS)).toEqual({
       menuCount: 1,
       firstMenuName: '커트',
+      designerNames: [],
       maxDiscountRate: 30,
       minSalePrice: 14_000,
       earliestStart: at('16:00'),
@@ -161,6 +163,7 @@ describe('windowCardSummary', () => {
     expect(windowCardSummary(colorFull, EMPTY_FILTERS)).toEqual({
       menuCount: 1,
       firstMenuName: '커트',
+      designerNames: [],
       maxDiscountRate: 30,
       minSalePrice: 14_000,
       earliestStart: at('14:30'),
@@ -179,6 +182,7 @@ describe('windowCardSummary', () => {
     expect(windowCardSummary(halfHour, EMPTY_FILTERS)).toEqual({
       menuCount: 2,
       firstMenuName: '커트',
+      designerNames: [],
       maxDiscountRate: 30,
       minSalePrice: 14_000,
       earliestStart: at('13:00'),
@@ -186,6 +190,7 @@ describe('windowCardSummary', () => {
     expect(windowCardSummary(halfHour, { ...EMPTY_FILTERS, services: ['perm'] })).toEqual({
       menuCount: 1,
       firstMenuName: '펌',
+      designerNames: [],
       maxDiscountRate: 20,
       minSalePrice: 64_000,
       earliestStart: at('14:30'),
@@ -202,6 +207,78 @@ describe('windowCardSummary', () => {
       }),
     ).toBeNull();
     expect(windowCardSummary(views([]), { ...EMPTY_FILTERS, minDiscount: 40 })).toBeNull();
+  });
+});
+
+describe('windowCardSummary 디자이너 이름 (S-110, #706)', () => {
+  // 지수 커트·민지 펌·이름 없는 염색·지수 커트(두 번째)
+  const JISU_CUT = { ...CUT, designerName: '지수' };
+  const MINJI_PERM = { ...PERM, designerName: '민지' };
+  const JISU_CUT2 = {
+    ...CUT,
+    menuId: '44444444-4444-4444-8444-444444444444',
+    designerName: '지수',
+  };
+  const summaryOf = (
+    menus: WindowMenuRow[],
+    occupied: ReturnType<typeof busy>[] = [],
+    filters = EMPTY_FILTERS,
+  ) => windowCardSummary(windowMenuViews({ window: WINDOW, menus, occupied, now: NOW }), filters);
+
+  it('센 서비스의 디자이너 이름을 서비스 순서대로, 같은 이름은 한 번, 이름이 빈 서비스는 빼고 준다', () => {
+    expect(summaryOf([JISU_CUT, COLOR, MINJI_PERM, JISU_CUT2])?.designerNames).toEqual([
+      '지수',
+      '민지',
+    ]);
+    expect(summaryOf([CUT, COLOR])?.designerNames).toEqual([]);
+  });
+
+  it('남은 시간에 들어가지 않거나 필터에 맞지 않아 세지 않은 서비스의 디자이너는 뺀다', () => {
+    // 13:00~16:00이 차면 3시간짜리 민지 펌은 들어가지 않는다
+    expect(summaryOf([JISU_CUT, MINJI_PERM], [busy('13:00', '16:00')])?.designerNames).toEqual([
+      '지수',
+    ]);
+    expect(
+      summaryOf([JISU_CUT, MINJI_PERM], [], { ...EMPTY_FILTERS, services: ['perm'] })
+        ?.designerNames,
+    ).toEqual(['민지']);
+  });
+});
+
+describe('viewsMatchingKeyword 디자이너 이름 (S-110, #706)', () => {
+  const views = windowMenuViews({
+    window: WINDOW,
+    menus: [{ ...CUT, designerName: '지수' }, { ...PERM, designerName: '민지' }, COLOR],
+    occupied: [],
+    now: NOW,
+  });
+  const names = (keyword: string) =>
+    viewsMatchingKeyword(views, '샘플 헤어 중앙역점', parseSearchKeyword(keyword)).map(
+      (view) => view.menu.name,
+    );
+
+  it('디자이너 이름으로 찾으면 그 디자이너의 서비스만, 다른 곳과 섞어 쓸 수 있고 이름이 빈 서비스는 맞지 않는다', () => {
+    expect(names('지수')).toEqual(['커트']);
+    expect(names('민지 펌')).toEqual(['펌']);
+    expect(names('샘플 민지')).toEqual(['펌']);
+    expect(names('지수 펌')).toEqual([]);
+    expect(names('하늘')).toEqual([]);
+  });
+
+  it('카드 요약은 그 디자이너의 서비스로만 만든다', () => {
+    expect(
+      windowCardSummary(
+        viewsMatchingKeyword(views, '샘플 헤어 중앙역점', parseSearchKeyword('민지')),
+        EMPTY_FILTERS,
+      ),
+    ).toEqual({
+      menuCount: 1,
+      firstMenuName: '펌',
+      designerNames: ['민지'],
+      maxDiscountRate: 20,
+      minSalePrice: 64_000,
+      earliestStart: at('13:00'),
+    });
   });
 });
 
@@ -280,6 +357,7 @@ describe('viewsMatchingKeyword (검색어 C-210, #628)', () => {
     ).toEqual({
       menuCount: 1,
       firstMenuName: '펌',
+      designerNames: [],
       maxDiscountRate: 20,
       minSalePrice: 64_000,
       earliestStart: at('13:00'),

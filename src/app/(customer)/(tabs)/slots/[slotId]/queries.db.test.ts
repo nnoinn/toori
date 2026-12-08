@@ -181,6 +181,30 @@ describeDb('매물 상세 조회', () => {
     });
   });
 
+  it('같은 시간 매물(S-110): 같은 묶음의 다른 매물을 다른 손님이 결제 중이면 onHold, 결제 중인 손님 본인에게는 available', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const holder = await createTestCustomer(tx);
+      const viewer = await createTestCustomer(tx);
+      await insertSlot(tx, shop, '10:00', '11:00', {
+        designerName: '지수',
+        holdCustomerId: holder.customerId,
+        holdExpiresAt: new Date(NOW.getTime() + 5 * 60_000),
+      });
+      const sameDesigner = await insertSlot(tx, shop, '10:30', '11:30', { designerName: '지수' });
+      const otherDesigner = await insertSlot(tx, shop, '09:30', '10:30', { designerName: '민지' });
+
+      expect((await detail(tx, sameDesigner.id, viewer.customerId))?.availability).toBe('onHold');
+      expect((await detail(tx, sameDesigner.id, viewer.customerId))?.badges).toEqual(['onHold']);
+      expect((await detail(tx, sameDesigner.id, holder.customerId))?.availability).toBe(
+        'available',
+      );
+      expect((await detail(tx, otherDesigner.id, viewer.customerId))?.availability).toBe(
+        'available',
+      );
+    });
+  });
+
   it('승인되지 않은 샵, 게시 전 매물, 없는 매물은 null(404)', async () => {
     await withRollback(async (tx) => {
       const pending = await createTestShop(tx, { status: 'pending' });

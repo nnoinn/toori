@@ -71,6 +71,7 @@ describe('이어 불러온 쪽 붙이기', () => {
           category: '미용실',
           firstMenuName: '커트',
           menuCount: 2,
+          designerNames: [],
           startAt: 't',
           endAt: 't',
           maxDiscountRate: 30,

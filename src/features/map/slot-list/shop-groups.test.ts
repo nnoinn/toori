@@ -35,6 +35,7 @@ const window = (id: string, shopId: string, maxDiscountRate: number): ListItem =
   category: '미용실',
   firstMenuName: '커트',
   menuCount: 2,
+  designerNames: [],
   startAt: '2026-11-19T04:00:00.000Z',
   endAt: '2026-11-19T09:00:00.000Z',
   maxDiscountRate,

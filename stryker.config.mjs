@@ -88,6 +88,7 @@ const config = {
     'src/features/map/slot-list/badges.ts',
     'src/features/map/slot-list/merge.ts',
     'src/features/map/slot-list/window-range.ts',
+    'src/features/map/slot-list/window-designers.ts',
     'src/features/map/filters.ts',
     'src/features/map/region-groups.ts',
     'src/app/(customer)/(tabs)/slots/*/detail-format.ts',
