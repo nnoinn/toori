@@ -78,10 +78,7 @@ export async function selectShopsForReview(
     })
     .from(shops)
     // 지금 신청(신청 시각이 같은 줄)의 심사만 붙인다. 다시 신청하면 지난 심사는 붙지 않는다
-    .leftJoin(
-      shopReviews,
-      and(eq(shopReviews.shopId, shops.id), eq(shopReviews.appliedAt, shops.appliedAt)),
-    )
+    .leftJoin(shopReviews, and(eq(shopReviews.shopId, shops.id)))
     .where(where)
     .orderBy(...order)
     .limit(LIST_LIMIT);
