@@ -66,3 +66,9 @@ export const AI_LIMITS: Record<
  * 🟡 예: 미용업, 일반미용업, 두발미용업, 네일미용업, 피부미용업(속눈썹), 헤어샵. 없으면 운영자 확인으로 넘긴다
  */
 export const SHOP_REVIEW_CATEGORY_KEYWORDS = ['미용', '헤어', '네일', '속눈썹'] as const;
+
+/**
+ * AI 입점 심사(A-115)의 서비스 지역. 샵의 시·군·구 코드(shops.sigungu_code)가 여기 없으면 운영자 확인으로 넘긴다.
+ * 지금은 안산시(상록구 41271·단원구 41273, MVP 지역). 지역을 넓히면 이 줄만 고친다
+ */
+export const SHOP_REVIEW_SERVICE_AREA: readonly string[] = ['41271', '41273'];

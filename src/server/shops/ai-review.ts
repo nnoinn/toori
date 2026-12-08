@@ -1,0 +1,113 @@
+// AI 입점 심사 흐름 (A-115, #660). 서버에서만 부른다.
+// 입점 신청(다시 신청 포함)을 저장한 뒤 scheduleShopReview(shopId)를 부르면, 응답을 보낸 뒤(after) 한 번 심사한다. 원장님은 기다리지 않는다.
+//   1. 등록증을 AI로 읽고(키가 없으면 부르지 않음) 원장님이 적은 값과 비교한다
+//   2. 국세청 확인·같은 사업자등록번호 샵·원장님 사정 취소·반려 이력·서비스 지역을 본다
+//   3. shop_reviews에 한 줄 남기고, 모두 맞으면 운영자 승인과 같게 승인한 뒤 지금과 같은 승인 알림을 보낸다
+// 하나라도 걸리면 승인 대기 그대로이고 운영자 화면에서 걸린 이유를 본다. 심사가 중간에 멈춰도 신청은 그대로다(운영자 화면에 "AI 확인 안 됨").
+
+import 'server-only';
+
+import { after } from 'next/server';
+
+import { getDb } from '@/db';
+import type { ShopReviewResult } from '@/db/schema/shops';
+import {
+  type AiFile,
+  isAiAvailable,
+  readFilesWithAi,
+  type ReadFilesWithAi,
+} from '@/server/ai/read-files';
+import { notifyShopReviewed } from '@/server/notifications/alerts';
+import { downloadBusinessDoc } from '@/server/storage/business-doc-file';
+
+import { collectShopReviewIssues } from './ai-review-rules';
+import { readShopForAiReview, saveShopReview, type ShopForAiReview } from './ai-review-store';
+import { type BusinessDocAnswer, type BusinessDocRead, readBusinessDoc } from './business-doc-ai';
+
+type Db = ReturnType<typeof getDb>;
+
+/** 심사 흐름이 쓰는 바깥 일. 테스트는 가짜를 넘긴다 */
+export type ShopAiReviewDeps = {
+  db: Db;
+  /** AI 키가 있는지. 없으면 등록증을 내려받지도 않는다 */
+  aiAvailable: () => boolean;
+  readFiles: ReadFilesWithAi<BusinessDocAnswer>;
+  downloadDoc: (path: string) => Promise<AiFile | null>;
+  /** 자동 승인했을 때 원장님에게 승인 알림(운영자 승인과 같은 알림) */
+  notifyApproved: (shopId: string) => void;
+};
+
+function defaultDeps(): ShopAiReviewDeps {
+  const db = getDb();
+  return {
+    db,
+    aiAvailable: isAiAvailable,
+    readFiles: readFilesWithAi,
+    downloadDoc: downloadBusinessDoc,
+    notifyApproved: (shopId) =>
+      notifyShopReviewed(db, { shopId, decision: 'approve', reviewedAt: new Date() }),
+  };
+}
+
+/**
+ * 입점 신청을 저장한 뒤(트랜잭션이 끝난 뒤) 부른다. 응답을 보낸 뒤 심사하고, 실패해도 신청 저장 결과는 그대로다.
+ * 가입(createOwnerAccount)과 반려 뒤 다시 신청(원장님 사업자 정보 저장)에서 부른다
+ */
+export function scheduleShopReview(shopId: string): void {
+  after(async () => {
+    try {
+      await reviewShopApplication(defaultDeps(), shopId);
+    } catch (error) {
+      console.error('[ai-review] 입점 심사 실패', error instanceof Error ? error.name : 'unknown');
+    }
+  });
+}
+
+/** 심사 결과. skipped는 심사하지 않음(샵 없음, 이미 처리됨, 이 신청을 이미 심사함) */
+export type ShopAiReviewOutcome = ShopReviewResult | 'skipped';
+
+/**
+ * 샵의 지금 신청을 한 번 심사한다. 승인 대기가 아니거나 이 신청을 이미 심사했으면 AI를 부르지 않는다.
+ * AI를 기다리는 사이 운영자가 먼저 처리했거나 다시 신청했으면 줄은 남기되 자동 승인하지 않는다(saveShopReview)
+ */
+export async function reviewShopApplication(
+  deps: ShopAiReviewDeps,
+  shopId: string,
+): Promise<ShopAiReviewOutcome> {
+  const shop = await readShopForAiReview(deps.db, shopId);
+  if (!shop || shop.status !== 'pending' || shop.reviewed) return 'skipped';
+
+  const doc = await readDoc(deps, shop);
+  const issues = collectShopReviewIssues({
+    doc,
+    applied: shop.applied,
+    ntsCheck: shop.ntsCheck,
+    sameBusinessShopCount: shop.sameBusinessShopCount,
+    ownerFaultCount: shop.ownerFaultCount,
+    rejectedCount: shop.rejectedCount,
+    sigunguCode: shop.sigunguCode,
+    region: shop.region,
+  });
+  const saved = await deps.db.transaction((tx) =>
+    saveShopReview(tx, {
+      shopId,
+      appliedAt: shop.appliedAt,
+      readValues: doc.ok ? doc.readValues : null,
+      model: doc.ok ? doc.model : null,
+      issues,
+    }),
+  );
+  if (!saved) return 'skipped';
+  if (saved.result === 'auto_approved') deps.notifyApproved(shopId);
+  return saved.result;
+}
+
+/** 등록증을 내려받아 AI로 읽는다. 키가 없거나 파일을 받지 못하면 AI 확인 실패(ai_failed) */
+async function readDoc(deps: ShopAiReviewDeps, shop: ShopForAiReview): Promise<BusinessDocRead> {
+  if (!deps.aiAvailable() || !shop.businessDocPath) {
+    return { ok: false, issue: { code: 'ai_failed' } };
+  }
+  const file = await deps.downloadDoc(shop.businessDocPath);
+  if (!file) return { ok: false, issue: { code: 'ai_failed' } };
+  return readBusinessDoc(deps.readFiles, { ownerId: shop.ownerId, file });
+}
