@@ -39,6 +39,8 @@ erDiagram
   slot_windows ||--o{ slot_window_menus : "올린 서비스"
   slot_windows ||--o{ slot_window_blocks : "부분 마감"
   slot_windows ||--o{ slots : "예약할 때 만든 매물"
+  slots ||--o{ slot_hold_logs : "홀딩 기록"
+  menus ||--o{ menu_price_changes : "정가 변경 기록"
   slots ||--o| reservations : ""
   customers ||--o{ orders : ""
   slots ||--o{ orders : ""
@@ -272,6 +274,22 @@ erDiagram
 | `hair` 미용실 | `cut` 커트 · `perm` 펌 · `color` 염색 · `clinic` 클리닉 · `hair_other` 기타 |
 | `nail_lash` 네일·속눈썹 | `gel_nail` 젤네일 · `nail_care` 케어 · `pedicure` 페디 · `lash_extension` 속눈썹 연장 · `lash_perm` 속눈썹 펌 · `nail_lash_other` 기타 |
 
+### menu_price_changes — 정가 변경 기록 (A-113, #720 12/6 nnoinn 승인, 0033)
+
+메뉴 정가를 올린 뒤 바로 그 메뉴로 매물을 올리는 할인 부풀리기를 운영자가 확인하는 데 쓴다(🟡 올린 지 7일 안에 그 메뉴로 매물을 올렸으면 의심, 처음에는 표시만 하고 막지 않는다).
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| menu_id | uuid → menus | |
+| previous_list_price | integer | 바꾸기 전 정가 |
+| list_price | integer | 바꾼 뒤 정가 |
+| created_at | timestamptz | 바꾼 때 |
+
+- `menus.list_price`가 바뀔 때 DB 트리거(`menus_list_price_change`, 함수 `menus_record_list_price_change`)가 저절로 한 줄 남긴다(#720 고를 것 3 (가)). 메뉴를 고치는 길(원장님 메뉴 저장, 나중에 운영자 수정)이 늘어도 빠지지 않는다. 메뉴를 처음 만들 때, 다른 칸만 고칠 때, 같은 정가로 저장할 때는 남기지 않는다.
+- check `menu_price_changes_price_check`: 두 값은 0보다 크고 서로 다르다.
+- 인덱스 `(menu_id, created_at)`. 바꾼 원장님은 칸을 두지 않는다(샵과 원장님이 1:1이라 메뉴의 샵으로 안다). 지우지 않는다.
+
 ---
 
 ## 3. 매물
@@ -328,6 +346,25 @@ erDiagram
 | 같은 묶음의 예약은 하나만: 예약됨이 되는 매물과 판매 전 한 시술 매물이 같은 묶음의 예약된 매물과 겹침 | 트리거(같은 샵 줄을 먼저 잠근다) | `slots_same_time_reserved`(원장님 화면 "이미 예약이 있는 시간") |
 
 마감·취소·완료 매물은 빠지므로, 같은 시간에 다시 올리거나 재등록할 수 있다. 홀딩과 결제 확정도 같은 샵 줄을 잠그고 같은 묶음을 본다.
+
+### slot_hold_logs — 홀딩 기록 (X-305, #720 12/6 nnoinn 승인, 0033)
+
+[예약하기] 전환율(A-106)을 재려고 홀딩마다 한 줄을 남긴다. 누가 했는지는 남기지 않는다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| slot_id | uuid → slots | 홀딩한 매물. 시간대에서 고르면 그때 만든 칸 |
+| window_id | uuid, null → slot_windows | 시간대에서 시작했으면 그 시간대 |
+| started_at | timestamptz | 홀딩한 때 |
+| expires_at | timestamptz | 그때의 홀딩 끝 시각(정책 10분이 바뀌어도 그때 값으로 센다) |
+| ended_at | timestamptz, null | 결제·그만둠으로 끝난 때 |
+| end_reason | text, null | `paid`(결제) / `released`(그만둠, 탈퇴로 풀린 것 포함) |
+
+- check: `end_reason`은 두 값 중 하나(`slot_hold_logs_end_reason_check`), `ended_at`과 `end_reason`은 같이 차거나 같이 빈다(`slot_hold_logs_ended_check`), `expires_at > started_at`(`slot_hold_logs_expires_check`).
+- 시간이 다 돼 끝난 홀딩은 줄을 고치지 않고 계산한다: 끝나지 않았고 `expires_at`이 지난 줄(#720 고를 것 1 (가)).
+- 같은 손님이 같은 매물을 다시 누르면 그 홀딩을 그대로 돌려주고 줄을 더하지 않는다. 결제 확정·그만둠은 그 매물의 가장 최근 끝나지 않은 줄을 채운다(한 매물에 살아 있는 홀딩은 하나).
+- 인덱스: `(started_at)` 기간별 세기, `(slot_id, started_at)` 끝낼 줄 찾기. 지우지 않는다. 시드 초기화는 매물보다 먼저 지운다.
 
 ### slot_windows — 시간대 매물 (#308, 11/10·11/11 결정)
 
@@ -408,9 +445,11 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | slot_id | uuid → slots | |
 | customer_id | uuid → customers | |
 | sale_price | integer | 매물 할인가(당시 값) |
+| extra_options | jsonb, 기본 `[]` | 손님이 고른 추가 요금 옵션(S-111 ②, #659, 0033). 결제를 시작할 때 매물(`slots.extra_options`)의 줄을 그대로 복사해서(id·이름·금액·묶음), 나중에 원장님이 메뉴·매물을 고쳐도 그대로다. check `orders_extra_options_check`: 메뉴·매물과 같이 배열이고 10줄 이하. 고른 id가 매물 옵션인지, 겹치지 않는지, 같은 묶음에서 하나만인지는 결제 시작 함수가 본다 |
+| options_amount | integer, 기본 0 | 고른 옵션 금액 합(할인 없는 정가, S-111 ②, 0033). check `orders_options_amount_check`: 0 이상. 예약 금액 = `sale_price + options_amount` |
 | coupon_id | uuid, null → coupons | |
-| coupon_amount | integer, 기본 0 | 쿠폰으로 뺀 금액 |
-| amount | integer | 실제 결제액 = 할인가 − 쿠폰. 포트원 검증 기준 |
+| coupon_amount | integer, 기본 0 | 쿠폰으로 뺀 금액(예약 금액까지만) |
+| amount | integer | 실제 결제액 = 예약 금액(할인가 + 옵션 금액) − 쿠폰. 포트원 검증 기준 |
 | refund_policy_version | text | 고객이 동의한 환불 규정 버전(C-402) |
 | refund_policy_agreed_at | timestamptz | 결제 버튼 위 환불 규정 필수 동의를 누른 시각. 환불 분쟁 때 증거로 쓴다 |
 | booker_info_version | text | 고객이 동의한 예약자 정보 제공 동의 문구 버전(C-402, 동의 문구 3-1장). 10/28 추가, 결제 함수 때 마이그레이션 |
@@ -424,6 +463,8 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | created_at, updated_at | timestamptz | |
 
 주문 상태를 단계별로 남겨서, 결제는 됐는데 저장이 실패한 경우를 찾아 복구할 수 있게 한다(C-406).
+
+고른 옵션을 예약이 아니라 주문에 두는 이유(#659 ②): 결제 대기 주문부터 금액을 확인해야 하고, 결제창을 닫고 다시 결제하면 새 주문이 생겨 고른 옵션도 주문마다 다를 수 있다. 예약은 `order_id`로 읽는다. 0033 전에 만든 주문은 빈 목록·0이라 예약 금액이 판매가와 같다.
 
 ### reservations — 예약
 
@@ -445,7 +486,12 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | voided_at | timestamptz, null | 운영자가 예약을 무효로 한 시각(A-108, #423). 비어 있으면 무효 아님. 화면은 "무효"로 보여 주고 정산은 기준 금액 0으로 뺀다. 돌려줄 돈이 없어도(이미 다 돌려줬거나 쿠폰으로 0원 결제) 무효 기록은 이 칸으로 남는다. 예정 예약을 무효로 하면 `status`는 `cancelled`, `cancel_actor`는 `admin`이고, 이용 완료 예약은 상태와 방문 기록을 그대로 둔다 |
 | same_time_reopened_at | timestamptz, null | 같은 시간 예약으로 같이 마감된 매물을 다시 연 시각(S-110, #615, 11/29, 0026). 손님 취소면 취소할 때 저절로 채운다. 원장님 사정 취소(운영자가 대신 처리한 것 포함)면 원장님이 [다시 열기]를 누를 때 채우고, 빈 동안(시작 전까지)은 같이 마감된 매물을 열지 않고 시간대의 그 시간도 그 디자이너에게 막힌 시간으로 본다. 다시 열 것이 없었어도 채운다 |
 | rating_prompt_shown_at | timestamptz, null | 끝날 즈음 별점 모달을 띄운 시각(C-508, #720, 0031). 예약마다 한 번만 띄운다(기기가 바뀌어도). 비면 아직 띄우지 않음 |
+| new_customer | boolean, null | 결제 확정 때 그 샵 첫 예약인지(X-209, #720, 0033). 아래 X-104와 같은 기준이고 같은 사람(같은 로그인 또는 같은 `identity_hash`)으로 본다. 법인 전환 뒤 플랫폼 수수료 5%p 가산에 쓴다(오픈 기간에는 정책 값과 계산·테스트에만). 비어 있으면 0033 전에 만든 예약이고 가산하지 않는다(#720 고를 것 2 (가)) |
+| skipped_option_ids | text[], 기본 `{}` | 원장님이 방문 처리할 때 하지 않았다고 뺀 옵션 id(고른 옵션 중, S-111 ②, #659, 0033). 방문 처리는 한 번이라 그때 정하고 고치지 않는다(고칠 일은 운영자가 A-104로). 고른 옵션 id인지, 겹치지 않는지는 방문 처리 함수가 본다 |
+| skipped_options_amount | integer, 기본 0 | 뺀 옵션 금액 합. 돌려줄 금액(`refunds` `option_skipped`)과 정산 기준 금액이 이 값을 쓴다 |
 | created_at | timestamptz | |
+
+뺀 옵션 check(0033): 금액은 0 이상(`reservations_skipped_options_amount_check`), id와 금액은 같이 비거나 같이 찬다(`reservations_skipped_options_check`, 옵션은 100원 이상이라 뺐으면 금액이 0보다 크다), 뺀 옵션이 있으면 `visit_result = 'visited'`(`reservations_skipped_options_visited_check`, 🟡 노쇼·방문 처리 전에는 뺄 수 없다).
 
 신규 고객 판별(X-104): 고객이 그 샵 매물에 `confirmed` 또는 `completed` 예약이 있으면 "이력 있음"이다. 취소된 예약(위약금만 낸 건 포함)은 이력이 아니다.
 
@@ -497,7 +543,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | id | uuid PK | |
 | order_id | uuid → orders | |
 | reservation_id | uuid, null → reservations | 예약을 만들기 전에 결제를 취소하는 자동 취소(`auto_cancel`, C-406)에서는 비어 있다. 어떤 결제의 환불인지는 `order_id`로 안다(#64) |
-| reason | text | `customer_cancel` / `owner_fault` / `auto_cancel` / `admin_exception` / `agreed_cancel`(합의 후 취소: 실제 결제액 × 50%, `band`는 비우고 `penalty_rate` 50) / `void`(예약 무효 A-108: 실제 결제액 중 아직 돌려주지 않은 금액, `band`는 비우고 `penalty_rate` 0, `processed_by`는 처리한 운영자) |
+| reason | text | `customer_cancel` / `owner_fault` / `auto_cancel` / `admin_exception` / `agreed_cancel`(합의 후 취소: 실제 결제액 × 50%, `band`는 비우고 `penalty_rate` 50) / `void`(예약 무효 A-108: 실제 결제액 중 아직 돌려주지 않은 금액, `band`는 비우고 `penalty_rate` 0, `processed_by`는 처리한 운영자) / `option_skipped`(하지 않은 옵션 돌려주기 S-111 ②, #659, 0033: 뺀 옵션 금액, 🟡 아직 돌려주지 않은 결제액까지만. `band`는 비우고 `penalty_rate`·`penalty_amount` 0) |
 | status | text, 기본값 `done` | `requested`(포트원을 부르기 전에 저장한 취소 진행 중) / `done`(끝남) |
 | band | text, null | 적용 구간: `over_24h`(30%) / `6h_to_24h`(50%) / `under_6h`(100%) |
 | penalty_rate | integer | 적용한 위약금 비율(당시 값) |
@@ -512,6 +558,8 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 한 예약에 취소 환불 기록(고객 취소·합의 후 취소·원장님 귀책 취소)은 하나만 둔다(unique `refunds_cancel_unique`, #320, #419). 손님이 직접 취소하는 순간 합의 후 취소 동의나 원장님 귀책 취소가 같이 들어와도 환불은 한 번만 나간다.
 
 무효 환불(`void`)은 예약 하나에 하나다(unique `refunds_void_unique`). 고객 취소로 일부 돌려준 예약에도 남은 금액을 한 번 더 돌려줄 수 있어서 취소 환불과 따로 둔다. 진행 중(`requested`) 환불은 이유와 상관없이 예약 하나에 하나만 둔다(unique `refunds_requested_unique`, A-108): 무효와 취소가 동시에 포트원을 부르지 않는다. 진행 중 기록을 넣는 쪽은 어느 unique에 걸려도 넣지 않고 "다른 처리가 진행 중"으로 답한다.
+
+하지 않은 옵션 돌려주기(`option_skipped`)도 예약 하나에 하나다(unique `refunds_option_skipped_unique`, 0033). 방문 처리는 한 번이라 뺀 옵션도 한 번에 정한다. 진행 중 환불은 예약 하나에 하나라는 규칙(`refunds_requested_unique`)은 그대로라서, 무효와 겹치면 한쪽만 진행한다.
 
 ### agreed_cancel_requests — 합의 후 취소 요청 (S-410·C-506·X-208, #320)
 
@@ -588,8 +636,8 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | id | uuid PK | |
 | shop_id | uuid → shops | |
 | order_id | uuid → orders | unique: 거래 하나에 한 줄. 묶기 작업이 두 번 돌거나 겹쳐 돌아도 같은 거래를 두 번 정산하지 않는다 |
-| kind | text | `sale`(이용 완료) / `penalty`(고객 취소 위약금) / `no_show`(노쇼) / `agreed_cancel`(합의 후 취소, 판매가 × 50%를 기준 금액으로 고객 취소 위약금과 같은 방식) |
-| base_amount | integer | 판매가 기준 남은 금액: 이용 완료·노쇼 = 판매가, 고객 취소 = 판매가 × 위약금 비율(쿠폰과 무관) |
+| kind | text | `sale`(이용 완료) / `penalty`(고객 취소 위약금) / `no_show`(노쇼) / `agreed_cancel`(합의 후 취소, 예약 금액 × 50%를 기준 금액으로 고객 취소 위약금과 같은 방식) |
+| base_amount | integer | 예약 금액 기준 남은 금액: 이용 완료·노쇼 = 예약 금액, 고객 취소 = 예약 금액 × 위약금 비율(쿠폰과 무관). 예약 금액 = 판매가 + 고른 옵션 − 뺀 옵션(S-111 ②, #659, 0033. 옵션을 고르지 않은 예약은 판매가 그대로). 칸은 바꾸지 않고 기준만 바뀐다. 기댓값은 `docs/settlement-examples.md` 3장 '오픈 기간, 옵션을 고른 예약' |
 | fee_rate | integer | 적용한 플랫폼 수수료율(당시 값, %). 오픈 기간은 0 |
 | fee_amount | integer | 플랫폼 수수료(원 미만 버림) |
 | fee_vat | integer | 수수료 VAT |
@@ -956,9 +1004,11 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | admin_profiles | DELETE·TRUNCATE 막는 트리거 | 그만둔 운영자도 기록에 이름 남기기(#372) |
 | payout_account_changes | (shop_id, created_at) | 샵별 계좌 변경 이력 |
 | slots | check: discount_rate 10~50, end_at > start_at | |
-| reservations | unique(code), unique(slot_id), (customer_id), (status) | 예약번호, 매물당 하나, 내 예약 |
-| orders | unique(payment_id), (customer_id), (status) | 결제 검증, 복구 |
-| refunds | unique(reservation_id) where reason in (`customer_cancel`, `agreed_cancel`, `owner_fault`), (created_at) where status = `requested` | 한 예약에 취소 환불 기록 하나, 오래된 진행 중 기록 찾기 |
+| reservations | unique(code), unique(slot_id), (customer_id), (status), check: 뺀 옵션 금액 0 이상, 뺀 옵션 id ⇔ 금액, 뺀 옵션은 방문일 때만 | 예약번호, 매물당 하나, 내 예약, 하지 않은 옵션(S-111 ②) |
+| orders | unique(payment_id), (customer_id), (status), check: 고른 옵션 배열·10줄 이하, 옵션 금액 0 이상 | 결제 검증, 복구, 고른 옵션(S-111 ②) |
+| refunds | unique(reservation_id) where reason in (`customer_cancel`, `agreed_cancel`, `owner_fault`), unique(reservation_id) where reason = `void`, unique(reservation_id) where reason = `option_skipped`, unique(reservation_id) where status = `requested`, (created_at) where status = `requested` | 한 예약에 취소 환불·무효 환불·옵션 돌려주기 하나씩, 진행 중 환불 하나, 오래된 진행 중 기록 찾기 |
+| slot_hold_logs | (started_at), (slot_id, started_at), check: 끝난 이유 두 값, 끝난 때 ⇔ 이유, 끝 > 시작 | 기간별 홀딩 세기, 끝낼 줄 찾기(X-305) |
+| menu_price_changes | (menu_id, created_at), check: 두 정가 > 0이고 다름, `menus` 정가가 바뀌면 남기는 트리거 | 정가를 올린 뒤 매물 올리기 확인(A-113) |
 | agreed_cancel_requests | unique(reservation_id) where status = `requested`, (reservation_id, requested_at), (expires_at) where status = `requested` | 답을 기다리는 요청 하나, 가장 최근 요청, 만료 처리 작업 |
 | disputes | unique(reservation_id), check: `kakao` ⇔ registered_by 있음, `resolved` ⇔ outcome 있음 | 한 예약에 이의제기 하나, 등록한 운영자·결론 종류 빠뜨리지 않기 |
 | coupons | (customer_id, expires_at), unique(source_reservation_id) where reason = `owner_fault_compensation` | 보유 쿠폰, 원장님 귀책 보상 쿠폰은 예약 하나에 한 장(#419) |
@@ -1027,3 +1077,4 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 2026-12-03 | 문의하기(C-109·S-413·A-116, #702, 12/2 nnoinn 승인): `inquiries`(보낸 계정은 고객·원장님 중 하나, 계정 종류별 유형, 답변은 한 번, 사진은 비공개 버킷 `inquiry-photos` 경로). 보관 3년은 답변 시각(없으면 받은 시각)부터, 보내지 않은 사진은 하루 뒤 매일 작업이 지운다. 마이그레이션 0030 |
 | 2026-12-04 | 별점 고치기·끝날 즈음 모달(C-508, #691, #720 12/4 nnoinn 승인): `reservation_ratings.updated_at`(마지막으로 고친 때, 이미 있는 별점은 남긴 때로 맞춤), `reservations.rating_prompt_shown_at`(모달을 예약마다 한 번만, 서버에 남김). 마이그레이션 0031 |
 | 2026-12-05 | 조건 알림·밤에도 받기(C-604)와 광고(A-110)(#720 12/4 nnoinn 승인, 고를 것 넷 모두 (가)): `alert_conditions`(요일·시간대·최대 판매가·동네·업종·최소 할인율, 비운 조건은 상관없음), `terms_agreements.terms_type`에 `night_alert`, `ads`(대상·자리·그림·제목·설명(목록 사이 카드, 선택, #751)·주소·기간·순서·켜기), `ad_daily_stats`(광고 × 한국 날짜마다 보인 수·누른 수). 같은 매물 한 번·하루 횟수는 `notifications`로, 밤에 게시된 매물은 아침 8시 작업이 다시 맞춰 센다(새 표 없음). 공개 버킷 `ad-images`는 적용할 때 만든다. 예약 작업 이름에 `condition-alerts`(5분마다, #750 12/6 Q4 (가))를 더한다(`cron_runs_job_check`). 마이그레이션 0032 |
+| 2026-12-08 | 3-B 남은 표(#720 12/6 nnoinn 승인, 고를 것 셋 모두 (가))와 S-111 ② 고른 옵션(#659 12/6 승인, 고를 것 셋 모두 (가)): `slot_hold_logs`(홀딩마다 한 줄, 시간 끝은 계산), `reservations.new_customer`(결제 확정 때 그 샵 첫 예약인지, 이미 있는 예약은 비움), `menu_price_changes`(메뉴 정가가 바뀔 때 DB 트리거가 남김), `orders.extra_options`·`options_amount`(고른 옵션을 결제 시작 때 복사), `reservations.skipped_option_ids`·`skipped_options_amount`(방문 처리 때 뺀 옵션, 방문일 때만), `refunds.reason`에 `option_skipped`(예약 하나에 하나). A-109 대상 지정 알림·A-112 [연락함]은 `admin_actions`로(DB 변경 없음). 마이그레이션 0033 |

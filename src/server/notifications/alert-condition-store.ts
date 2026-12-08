@@ -3,7 +3,7 @@
 
 import 'server-only';
 
-import { and, asc, count, eq, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { alertConditions, customers } from '@/db/schema';
@@ -59,6 +59,24 @@ export async function readAlertConditions(
     .where(eq(alertConditions.customerId, customerId))
     .orderBy(asc(alertConditions.createdAt), asc(alertConditions.id));
   return rows.map(toCondition);
+}
+
+/** 여러 고객의 조건 알림(조건 알림 보내기 C-604 ②가 쓴다). 고객 id → 만든 순서의 조건 */
+export async function readAlertConditionsByCustomer(
+  db: Pick<Db, 'select'>,
+  customerIds: readonly string[],
+): Promise<Map<string, AlertCondition[]>> {
+  const result = new Map<string, AlertCondition[]>();
+  if (customerIds.length === 0) return result;
+  const rows = await db
+    .select({ customerId: alertConditions.customerId, ...COLUMNS })
+    .from(alertConditions)
+    .where(inArray(alertConditions.customerId, [...new Set(customerIds)]))
+    .orderBy(asc(alertConditions.createdAt), asc(alertConditions.id));
+  for (const { customerId, ...row } of rows) {
+    result.set(customerId, [...(result.get(customerId) ?? []), toCondition(row)]);
+  }
+  return result;
 }
 
 export type InsertOutcome =
