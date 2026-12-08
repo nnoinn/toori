@@ -8,8 +8,9 @@
 // "계정이 바뀌었어요" 문구를 준다(ACCOUNT_CHANGED, #719).
 // 글자 수 상한은 숫자로 보여 주지 않고, 닿으면 입력이 멈추며 그때만 안내한다(#360).
 
-import { useId, useLayoutEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { unstable_rethrow, useRouter } from 'next/navigation';
 import { ImagePlus, Loader2, X } from 'lucide-react';
 import { cn } from 'cn';
@@ -30,12 +31,16 @@ import {
   INQUIRY_PHOTO_HINT,
   INQUIRY_PHOTO_UPLOAD_FAILED,
   INQUIRY_PRIVACY_NOTE,
+  INQUIRY_SENT_LINK,
+  INQUIRY_SENT_SLOW_MS,
+  INQUIRY_SENT_SLOW_TEXT,
   type InquiryCategoryOption,
   inquiryFailureStep,
   inquiryFormProblem,
   inquiryPhotoPick,
   inquiryReservationMissingText,
   inquiryReservationText,
+  inquirySubmitLabel,
   reachedInquiryBodyLimit,
 } from './inquiry-rules';
 
@@ -92,8 +97,11 @@ export function InquiryForm({
   const [bodyError, setBodyError] = useState<string | null>(null);
   const [photoMessage, setPhotoMessage] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  // 보냈고 상세로 가는 중. 상세가 뜰 때까지 [보내기]를 막아 둔다
-  const [sent, setSent] = useState(false);
+  // 보냈고 상세로 가는 중이면 그 상세 주소. 상세가 뜰 때까지 [보내기]를 막아 둔다
+  const [sentHref, setSentHref] = useState<string | null>(null);
+  const sent = sentHref !== null;
+  // 보낸 뒤 INQUIRY_SENT_SLOW_MS가 지나도 상세로 넘어가지 않았는지. 그러면 보낸 문의 링크를 보여 준다(#752 리뷰)
+  const [slow, setSlow] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const uploading = photos.some((photo) => photo.status === 'uploading');
@@ -123,9 +131,17 @@ export function InquiryForm({
       setBody('');
       setReservation(initialReservation);
       setNotice(reservationNotice);
-      setSent(false);
+      setSentHref(null);
+      setSlow(false);
     };
   }, [sent, photos, initialReservation, reservationNotice]);
+
+  // 상세로 넘어가는 이동이 늦거나 멈추면 잠긴 버튼만 남지 않게, 조금 뒤 보낸 문의 링크를 보여 준다
+  useEffect(() => {
+    if (!sent) return;
+    const timer = setTimeout(() => setSlow(true), INQUIRY_SENT_SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [sent]);
 
   async function handlePhotos(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -201,9 +217,10 @@ export function InquiryForm({
           reservationId: reservation?.id ?? null,
         });
         if (result.ok) {
-          setSent(true);
+          const href = `${detailBasePath}/${result.data.inquiryId}`;
+          setSentHref(href);
           // 쓰기 창으로 뒤로 가지 않게 바꿔 간다
-          router.replace(`${detailBasePath}/${result.data.inquiryId}`);
+          router.replace(href);
           return;
         }
         const step = inquiryFailureStep(result.error.code, result.error.message);
@@ -410,8 +427,20 @@ export function InquiryForm({
           disabled={busy}
           onClick={handleSubmit}
         >
-          {locked ? '보내는 중…' : uploading ? '사진 올리는 중…' : '보내기'}
+          {inquirySubmitLabel({ sent, sending: pending, uploading })}
         </Button>
+        {slow && sentHref ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {INQUIRY_SENT_SLOW_TEXT}{' '}
+            <Link
+              href={sentHref}
+              replace
+              className="font-medium text-foreground underline underline-offset-4"
+            >
+              {INQUIRY_SENT_LINK}
+            </Link>
+          </p>
+        ) : null}
       </div>
     </div>
   );

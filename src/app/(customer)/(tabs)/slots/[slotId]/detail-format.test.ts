@@ -266,6 +266,7 @@ describe('이 샵의 다른 매물(11/18 회의 피드백 5번)', () => {
     category: '미용실',
     firstMenuName: '커트',
     menuCount: 2,
+    designerNames: [],
     startAt: '2026-11-19T04:00:00.000Z',
     endAt: '2026-11-19T09:00:00.000Z',
     maxDiscountRate: 30,

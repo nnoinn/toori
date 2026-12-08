@@ -11,6 +11,8 @@ import { formatWon } from '@/lib/format';
 
 /** 상자 제목 */
 export const EXTRA_OPTIONS_TITLE = '추가 요금 옵션';
+/** 시간대 상세에서 고르지 않은 서비스에 옵션이 있다는 작은 표시(12/2 정찬형: 옵션 상자는 고른 서비스에만) */
+export const EXTRA_OPTIONS_HINT = '추가 요금 있음';
 
 /** 옵션 묶음 하나. group이 null이면 묶음에 넣지 않은 줄들(따로 고르는 옵션)이다 */
 export type ExtraOptionBlock = { group: string | null; options: ExtraOption[] };
