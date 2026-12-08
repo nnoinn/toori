@@ -198,7 +198,11 @@ export async function readOwnerHistory(
             and(
               eq(adminActions.targetType, 'shop'),
               eq(adminActions.targetId, shopId),
-              inArray(adminActions.action, ['shop.approve', 'shop.reject']),
+              inArray(adminActions.action, [
+                'shop.approve',
+                SHOP_AUTO_APPROVE_ACTION,
+                'shop.reject',
+              ]),
               within(adminActions.createdAt, range),
             ),
           )

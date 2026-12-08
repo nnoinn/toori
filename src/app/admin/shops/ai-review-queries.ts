@@ -40,7 +40,10 @@ export async function selectShopAiReview(
       erasedAt: shopReviews.erasedAt,
     })
     .from(shopReviews)
-    .innerJoin(shops, and(eq(shops.id, shopReviews.shopId)))
+    .innerJoin(
+      shops,
+      and(eq(shops.id, shopReviews.shopId), eq(shops.appliedAt, shopReviews.appliedAt)),
+    )
     .where(eq(shopReviews.shopId, shopId));
   return row ?? null;
 }
