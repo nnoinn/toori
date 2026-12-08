@@ -5,7 +5,7 @@
 
 import 'server-only';
 
-import { and, count, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, count, eq, exists, inArray, ne, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { adminActions, reservations, shopReviews, shops, slots } from '@/db/schema';
@@ -52,10 +52,14 @@ export async function readShopForAiReview(
       ownerId: shops.ownerId,
       status: shops.status,
       appliedAt: sql<string>`${shops.appliedAt}::text`,
-      reviewed: sql<boolean>`exists (
-        select 1 from ${shopReviews}
-        where ${shopReviews.shopId} = ${shops.id} and ${shopReviews.appliedAt} = ${shops.appliedAt}
-      )`,
+      // 하위 질의는 쿼리 빌더로 만든다. 고르는 칸의 sql 글자 안에서는 열 이름에 표 이름이 붙지 않아서,
+      // shop_reviews 안에서 shops.id를 가리키지 못한다(join이 없는 조회일 때)
+      reviewed: exists(
+        db
+          .select({ one: sql`1` })
+          .from(shopReviews)
+          .where(and(eq(shopReviews.shopId, shops.id), eq(shopReviews.appliedAt, shops.appliedAt))),
+      ).mapWith(Boolean),
       businessDocPath: shops.businessDocPath,
       businessRegistrationNumber: shops.businessRegistrationNumber,
       businessName: shops.businessName,
