@@ -8,11 +8,9 @@ import { z } from 'zod';
 import type { InquiryCategory, InquiryStatus } from '@/db/schema/feedback';
 import { getDb } from '@/db';
 import { ok, type Result } from '@/lib/result';
-import { INQUIRY_PHOTO_URL_TTL_SECONDS } from '@/server/policy';
-import { STORAGE_BUCKETS } from '@/server/storage/paths';
-import { createSupabaseAdminClient } from '@/server/supabase/admin';
 
 import { inquiryFail } from './errors';
+import { inquiryPhotoUrls } from './photos';
 import { inquiryBodyPreview } from './rules';
 import { requireInquirySender } from './sender';
 import {
@@ -69,19 +67,6 @@ export async function listMyInquiries(): Promise<Result<MyInquirySummary[]>> {
   );
 }
 
-/** 사진을 잠깐 여는 주소들. 만들지 못한 사진(지워졌거나 Storage 오류)은 뺀다 */
-async function photoUrls(paths: readonly string[]): Promise<{ url: string }[]> {
-  if (paths.length === 0) return [];
-  const { data, error } = await createSupabaseAdminClient()
-    .storage.from(STORAGE_BUCKETS.inquiryPhotos)
-    .createSignedUrls([...paths], INQUIRY_PHOTO_URL_TTL_SECONDS);
-  if (error || !data) {
-    console.error('[inquiries] 문의 사진 주소를 만들지 못했어요:', error?.message);
-    return [];
-  }
-  return data.flatMap((item) => (item.signedUrl ? [{ url: item.signedUrl }] : []));
-}
-
 /** 지금 계정의 문의 하나. 실패: INQUIRY_NOT_FOUND(없거나 남의 문의), 로그인 실패는 그대로 */
 export async function getMyInquiry(inquiryId: string): Promise<Result<MyInquiryDetail>> {
   const auth = await requireInquirySender();
@@ -94,7 +79,7 @@ export async function getMyInquiry(inquiryId: string): Promise<Result<MyInquiryD
     id: row.id,
     category: row.category,
     body: row.body,
-    photos: await photoUrls(row.photoPaths),
+    photos: await inquiryPhotoUrls(row.photoPaths),
     status: row.status,
     answer: row.answer,
     answeredAt: row.answeredAt,

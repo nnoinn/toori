@@ -88,6 +88,21 @@ export function inquiryFailureStep(code: string, message: string): InquiryFailur
   }
 }
 
+/**
+ * [보내기] 버튼 글자. 보냈으면(상세로 넘어가는 중) "보냈어요", 보내는 중이면 "보내는 중…",
+ * 사진을 올리는 중이면 "사진 올리는 중…", 아니면 "보내기"
+ */
+export function inquirySubmitLabel(state: {
+  sent: boolean;
+  sending: boolean;
+  uploading: boolean;
+}): string {
+  if (state.sent) return INQUIRY_SENT_LABEL;
+  if (state.sending) return '보내는 중…';
+  if (state.uploading) return '사진 올리는 중…';
+  return '보내기';
+}
+
 /** 관련 예약 한 줄. 예: "투리 헤어 · 12/5(금) 15:00 · 커트" */
 export function inquiryReservationText(
   reservation: Pick<InquiryReservation, 'shopName' | 'startAt' | 'menuName'>,
@@ -125,3 +140,10 @@ export const INQUIRY_EMPTY_DESCRIPTION = '궁금한 점이나 불편한 점이 �
 export const INQUIRY_ANSWER_TITLE = `${SITE_NAME} 답변`;
 export const INQUIRY_WAITING_TEXT = '답변을 기다리고 있어요. 답변이 오면 알림으로 알려 드려요.';
 export const INQUIRY_FOLLOW_UP = '더 알려 주실 내용이나 궁금한 점은 새 문의로 보내 주세요.';
+
+/** 보낸 뒤 상세로 넘어가는 동안의 [보내기] 글자 */
+export const INQUIRY_SENT_LABEL = '보냈어요';
+/** 보낸 뒤 이만큼(밀리초) 지나도 상세로 넘어가지 않으면 보낸 문의 링크를 보여 준다(#752 리뷰) */
+export const INQUIRY_SENT_SLOW_MS = 3000;
+export const INQUIRY_SENT_SLOW_TEXT = '문의를 보냈어요.';
+export const INQUIRY_SENT_LINK = '보낸 문의 보기';

@@ -19,8 +19,6 @@ import { notify } from './notify';
 type Db = ReturnType<typeof getDb>;
 
 const EVENT = 'consent.recheck';
-/** 알림을 누르면 여는 화면(내 정보. 알림 설정이 있다) */
-const RECHECK_URL = '/me';
 /** 동시에 처리하는 동의 수 */
 const SEND_CONCURRENCY = 10;
 
@@ -60,7 +58,7 @@ export async function sendConsentRechecks(db: Db, now: Date): Promise<ConsentRec
           accountType: 'customer',
           event: EVENT,
           dedupeKey: item.dedupeKey,
-          url: RECHECK_URL,
+          // 제목·내용과 누르면 여는 화면(동의를 끄는 곳)
           ...consentRecheckText(item.termsType, item.agreedAt),
         }),
       ),

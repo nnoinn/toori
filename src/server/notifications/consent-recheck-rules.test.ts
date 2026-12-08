@@ -117,6 +117,16 @@ describe('consentRecheckText: 동의 문구 6-2장', () => {
     expect(text).toEqual({
       title: '이벤트·혜택 소식 수신 동의 확인',
       body: '투리 · 2024년 11월 23일에 이벤트·혜택 소식(광고성 정보) 수신에 동의하셨어요. 계속 받으시려면 하실 일이 없어요. 그만 받으려면 내 정보 > 알림 설정에서 끌 수 있어요.',
+      url: '/me',
+    });
+  });
+
+  it('밤에도 받기(night_alert)는 조건 알림 설정에서 끈다고 알리고 그 화면을 연다(#750, 이름은 동의 문구 7-1 야간 알림)', () => {
+    const text = consentRecheckText('night_alert', kst('2024-12-07T22:00:00'));
+    expect(text).toEqual({
+      title: '야간 알림 수신 동의 확인',
+      body: '투리 · 2024년 12월 7일에 야간 알림(광고성 정보) 수신에 동의하셨어요. 계속 받으시려면 하실 일이 없어요. 그만 받으려면 내 정보 > 조건 알림에서 끌 수 있어요.',
+      url: '/me/alert-conditions',
     });
   });
 
@@ -124,6 +134,8 @@ describe('consentRecheckText: 동의 문구 6-2장', () => {
     const text = consentRecheckText('interest_alert', kst('2024-03-05T10:00:00'));
     expect(text.title).toBe('관심 동네·관심 샵 새 매물 알림 수신 동의 확인');
     expect(text.body).toContain('2024년 3월 5일에 관심 동네·관심 샵 새 매물 알림(광고성 정보)');
+    expect(text.body).toContain('내 정보 > 알림 설정에서 끌 수 있어요');
+    expect(text.url).toBe('/me');
     expect(text.title).not.toContain('(광고)');
   });
 });

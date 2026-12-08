@@ -68,6 +68,7 @@ const REFUND_REASONS: Record<string, string> = {
   auto_cancel: '자동 취소',
   admin_exception: '운영자 환불',
   void: '무효',
+  option_skipped: '하지 않은 옵션',
 };
 
 const AGREED_RESULTS: Record<string, string> = {

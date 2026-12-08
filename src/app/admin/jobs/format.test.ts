@@ -215,6 +215,28 @@ describe('처리 개수', () => {
     expect(summaryView('weekly-suggest', 3)).toEqual({ kind: 'raw', text: '3' });
   });
 
+  it('조건 알림: 한 줄, 보내기 실패만 빨간색', () => {
+    expect(
+      summaryView('condition-alerts', { items: 4, customers: 3, sent: 5, morning: 2, failed: 1 }),
+    ).toEqual(
+      lines([
+        null,
+        ok('본 매물 4개'),
+        ok('받을 수 있는 손님 3명'),
+        ok('바로 보냄 5건'),
+        ok('아침 모음 보냄 2건'),
+        bad('보내기 실패 1건'),
+      ]),
+    );
+    expect(
+      summaryView('condition-alerts', { items: 0, customers: 0, sent: 0, morning: 0, failed: 0 }),
+    ).toEqual({ kind: 'idle' });
+    expect(summaryView('condition-alerts', { items: 'x' })).toEqual({
+      kind: 'raw',
+      text: '{"items":"x"}',
+    });
+  });
+
   it('새 매물 알림: 붙은 일마다 한 줄, 밤 시간, 등록증 목록 실패, 탈퇴 지우기 실패', () => {
     // 개발 DB에 남은 실제 기록 모양
     expect(

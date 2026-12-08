@@ -241,6 +241,8 @@ async function deleteSlots(sql, slotIds) {
   // 팀원이 시나리오 매물에 남긴 관심(C-211)·신고(C-311, #616)도 같이 지운다(남아 있으면 매물을 지우지 못한다)
   await sql`delete from slot_interests where slot_id in (${withRelisted()})`;
   await sql`delete from reports where slot_id in (${withRelisted()})`;
+  // 홀딩 기록(X-305, 0033)도 매물을 가리킨다
+  await sql`delete from slot_hold_logs where slot_id in (${withRelisted()})`;
   // 원래 매물과 재등록한 매물을 한 번에 지워야 서로 가리키는 제약에 걸리지 않는다
   await sql`delete from slots where id in (${withRelisted()})`;
 }
@@ -562,6 +564,8 @@ async function reset(sql, me) {
   await sql`delete from reports where shop_id in (${scenarioShops()})`;
   await sql`delete from shop_images where shop_id in (${scenarioShops()})`;
   await sql`delete from payout_accounts where shop_id in (${scenarioShops()})`;
+  // 정가 변경 기록(A-113, 0033)은 시나리오 샵 메뉴의 정가를 고치면 생긴다
+  await sql`delete from menu_price_changes where menu_id in (select id from menus where shop_id in (${scenarioShops()}))`;
   await sql`delete from menus where shop_id in (${scenarioShops()})`;
   const removedShops = await sql`delete from shops where id in (${scenarioShops()}) returning id`;
   const out = ['이 명령이 만든 예약·매물을 지웠어요.'];

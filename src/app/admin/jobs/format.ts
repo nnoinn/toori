@@ -2,6 +2,7 @@
 
 import { CRON_JOBS, type CronJob } from '@/db/schema';
 import type {
+  ConditionAlertsRunSummary,
   PaymentsSweepSummary,
   RemindersSummary,
   SettlementBatchSummary,
@@ -20,6 +21,7 @@ export const CRON_JOB_LABELS: Record<CronJob, string> = {
   'settlement-batch': '정산 묶기',
   'slot-digest': '새 매물 알림',
   'weekly-suggest': '주간 매물 권유',
+  'condition-alerts': '조건 알림',
 };
 
 /** 언제 도는지(src/db/cron/*.sql, 한국 시간) */
@@ -29,6 +31,7 @@ export const CRON_JOB_SCHEDULES: Record<CronJob, string> = {
   'settlement-batch': '매일 0시 30분',
   'slot-digest': '매일 오후 1시',
   'weekly-suggest': '매주 월요일 오전 10시',
+  'condition-alerts': '5분마다',
 };
 
 export const CRON_STATE_LABELS: Record<CronJobState, string> = {
@@ -273,12 +276,20 @@ const WEEKLY_SUGGEST_LABELS: CountLabels<WeeklySuggestRunSummary> = {
   failed: failure('보내기 실패', '곳'),
 };
 
-/** 주간 매물 권유: 개수 한 줄 */
-function weeklySuggestView(summary: unknown): SummaryView {
-  const parts = countParts(summary, WEEKLY_SUGGEST_LABELS);
+/** 개수 한 줄(일이 하나뿐인 작업) */
+function singleLineView<T>(summary: unknown, labels: CountLabels<T>): SummaryView {
+  const parts = countParts(summary, labels);
   if (!parts) return rawView(summary);
   return parts.length > 0 ? { kind: 'lines', lines: [{ title: null, parts }] } : { kind: 'idle' };
 }
+
+const CONDITION_ALERT_LABELS: CountLabels<ConditionAlertsRunSummary> = {
+  items: count('본 매물', '개'),
+  customers: count('받을 수 있는 손님', '명'),
+  sent: count('바로 보냄', '건'),
+  morning: count('아침 모음 보냄', '건'),
+  failed: failure('보내기 실패', '건'),
+};
 
 /** 지급일 "2026-11-26" → "11월 26일". 모양이 다르면 그대로 */
 function payoutDateLabel(value: unknown): string {
@@ -323,6 +334,8 @@ export function summaryView(job: CronJob, summary: unknown): SummaryView {
     case 'slot-digest':
       return groupLines(summary, SLOT_DIGEST_GROUPS);
     case 'weekly-suggest':
-      return weeklySuggestView(summary);
+      return singleLineView(summary, WEEKLY_SUGGEST_LABELS);
+    case 'condition-alerts':
+      return singleLineView(summary, CONDITION_ALERT_LABELS);
   }
 }

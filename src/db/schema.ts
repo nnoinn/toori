@@ -4,6 +4,7 @@
 // W1a: 계정·샵·매물·위치 기록. W1b: 결제·예약, 환불·쿠폰·패널티, 정산, 알림·관심, 운영자.
 export * from './schema/accounts';
 export * from './schema/admin';
+export * from './schema/ads';
 export * from './schema/feedback';
 export * from './schema/logs';
 export * from './schema/notifications';

@@ -190,6 +190,47 @@ export const slots = pgTable(
   ],
 ).enableRLS();
 
+/** 홀딩이 끝난 이유: 결제 / 그만둠(탈퇴로 풀린 것 포함). 시간이 다 돼 끝난 것은 줄을 고치지 않고 expires_at으로 계산한다 */
+export const SLOT_HOLD_END_REASONS = ['paid', 'released'] as const;
+export type SlotHoldEndReason = (typeof SLOT_HOLD_END_REASONS)[number];
+
+/**
+ * 홀딩 기록(X-305, #720 12/6 승인, 0033). [예약하기] 전환율(A-106)을 재려고 홀딩마다 한 줄을 남긴다. 누가 했는지는 남기지 않는다.
+ * 같은 손님이 같은 매물을 다시 누르면 그 홀딩을 그대로 돌려주고 줄을 더하지 않는다. 결제 확정·그만둠은 그 매물의
+ * 가장 최근 끝나지 않은 줄을 채운다(한 매물에 살아 있는 홀딩은 하나). 지우지 않는다
+ */
+export const slotHoldLogs = pgTable(
+  'slot_hold_logs',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    // 홀딩한 매물. 시간대에서 고르면 그때 만든 칸
+    slotId: uuid()
+      .notNull()
+      .references(() => slots.id),
+    // 시간대에서 시작했으면 그 시간대
+    windowId: uuid().references(() => slotWindows.id),
+    startedAt: timestamptz().notNull(),
+    // 그때의 홀딩 끝 시각(정책 10분이 바뀌어도 그때 값으로 센다)
+    expiresAt: timestamptz().notNull(),
+    // 결제·그만둠으로 끝난 때. 비어 있고 expires_at이 지났으면 시간이 다 돼 끝난 것
+    endedAt: timestamptz(),
+    endReason: text(),
+  },
+  (t) => [
+    check(
+      'slot_hold_logs_end_reason_check',
+      sql`${t.endReason} is null or ${inValues(t.endReason, SLOT_HOLD_END_REASONS)}`,
+    ),
+    // 끝난 때와 이유는 같이 채우고 같이 비운다
+    check('slot_hold_logs_ended_check', sql`(${t.endedAt} is null) = (${t.endReason} is null)`),
+    check('slot_hold_logs_expires_check', sql`${t.expiresAt} > ${t.startedAt}`),
+    // 기간별 세기
+    index('slot_hold_logs_started_at_idx').on(t.startedAt),
+    // 끝낼 줄 찾기
+    index('slot_hold_logs_slot_id_started_at_idx').on(t.slotId, t.startedAt),
+  ],
+).enableRLS();
+
 /**
  * 시간대 매물에 올린 서비스(#308). 서비스마다 할인율을 따로 둔다.
  * 메뉴 정보는 올릴 때 값을 저장한다(매물처럼 나중에 메뉴를 고쳐도 올린 값은 그대로)
