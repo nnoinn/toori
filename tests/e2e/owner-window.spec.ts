@@ -12,6 +12,7 @@ import { ownerShopId, releaseHoldsOf, signInAs, withDb } from './support/seed';
 // 시간대 등록·홀딩은 서버에서 트랜잭션 안에 쓴다. DB 테스트는 접속 하나로 돌아서 트랜잭션 접속만의 문제(#699)는 이 흐름에서 보인다.
 // 시드 원장님 A(샘플 헤어 중앙역점, scripts/seed-data.mjs): 메뉴 "여성 커트"(정가 25,000원, 60분), 월요일 휴무, 10:00~20:00(일요일 19:00).
 // 시드 매물이 지금부터 48시간 안에 여기저기 있어서, 시간표에서 회색이 아닌 칸이 이어진 첫 곳을 고른다.
+// 원장님 사정으로 취소돼 [다시 열기] 전인 매물의 시간은 시간표에서 회색이 아니어도 손님에게 막혀서 피한다(ownerFaultHeldRanges).
 // 원장님 A 샵에는 시드 시간대가 없어서 ② 서비스는 지난 설정 없이 열린다(남아 있으면 맞춰 끄고 켠다)
 const OWNER = 'owner-a';
 const OWNER_EMAIL = 'owner-a@seed.test';
@@ -227,10 +228,12 @@ type WindowPick = { dateKey: string; from: string; to: string; start: Date; end:
 
 /**
  * ① 오늘부터 차례로 날짜를 눌러 보고, 시간표에서 회색이 아닌 칸이 2칸 넘게 이어진 첫 곳을 4칸까지 고른다.
- * 시작이 지금부터 48시간 안이라야 등록하자마자 게시중이 된다. 칸은 키보드로 고른다(첫 칸 Space, 끝 칸 Shift+Space)
+ * 시작이 지금부터 48시간 안이라야 등록하자마자 게시중이 된다. 칸은 키보드로 고른다(첫 칸 Space, 끝 칸 Shift+Space).
+ * 원장님 사정으로 취소돼 [다시 열기] 전인 매물과 겹치는 칸은 회색이 아니어도 고르지 않는다(ownerFaultHeldRanges)
  */
 async function chooseWindowTime(page: Page): Promise<WindowPick> {
   const now = Date.now();
+  const held = await ownerFaultHeldRanges();
   for (let day = 0; day <= 2; day += 1) {
     const dateKey = kstDateKey(now + day * DAY_MS);
     const dayButton = page
@@ -248,7 +251,7 @@ async function chooseWindowTime(page: Page): Promise<WindowPick> {
         disabled: (element as HTMLButtonElement).disabled,
       })),
     );
-    const run = openRun(cells, dateKey, now);
+    const run = openRun(cells, dateKey, now, held);
     if (!run) continue;
 
     const first = run[0];
@@ -270,15 +273,29 @@ async function chooseWindowTime(page: Page): Promise<WindowPick> {
 
 type CellInfo = { label: string; disabled: boolean };
 type OpenCell = { label: string; from: string; to: string };
+type TimeRange = { start: Date; end: Date };
 
-/** 잠기지 않은 칸이 이어진 첫 묶음(MIN_CELLS칸 이상)의 앞 MAX_CELLS칸. 다음 날 새벽 칸("(익일)")은 보지 않는다 */
-function openRun(cells: readonly CellInfo[], dateKey: string, now: number): OpenCell[] | null {
+/**
+ * 잠기지 않은 칸이 이어진 첫 묶음(MIN_CELLS칸 이상)의 앞 MAX_CELLS칸. 다음 날 새벽 칸("(익일)")은 보지 않는다.
+ * held(손님에게만 막힌 시간)와 겹치는 칸은 잠긴 칸처럼 묶음을 끊는다
+ */
+function openRun(
+  cells: readonly CellInfo[],
+  dateKey: string,
+  now: number,
+  held: readonly TimeRange[],
+): OpenCell[] | null {
   let run: OpenCell[] = [];
   for (const cell of cells) {
     const match = /^(\d{2}:\d{2})~(\d{2}:\d{2})$/.exec(cell.label);
     const start = match ? kstAt(dateKey, match[1]).getTime() : NaN;
+    const end = start + CELL_MINUTES * 60 * 1000;
     const usable =
-      match !== null && !cell.disabled && start > now + MARGIN_MS && run.length < MAX_CELLS;
+      match !== null &&
+      !cell.disabled &&
+      start > now + MARGIN_MS &&
+      !held.some((range) => start < range.end.getTime() && range.start.getTime() < end) &&
+      run.length < MAX_CELLS;
     if (usable && (run.length === 0 || run.at(-1)!.to === match[1])) {
       run.push({ label: cell.label, from: match[1], to: match[2] });
     } else if (run.length >= MIN_CELLS) {
@@ -307,6 +324,29 @@ function windowRow(page: Page, pick: WindowPick) {
     .getByRole('listitem')
     .filter({ hasText: '시간대 매물' })
     .filter({ hasText: `${shortDate(pick.dateKey)} ${pick.from}` });
+}
+
+/**
+ * 원장님 A 샵에서 손님에게만 막힌 시간: 원장님 사정으로 취소돼 [다시 열기] 전인 매물(아직 끝나지 않은 것).
+ * 손님의 시간대 시작 시각은 이 시간을 막지만(occupyingSlot·ownerFaultTimeHeld, S-110 2-2) 원장님 시간표는
+ * 게시예정·게시중·예약됨 매물과 시간대만 잠가서(selectBusyRanges) 회색이 아니다. 앞에서 도는 owner-fault-cancel.spec.ts가
+ * 원장님 A 매물을 이렇게 남기는데, 그 시간을 고르면 손님 화면에 시작할 수 있는 시각이 없다.
+ * 여성 커트는 디자이너 이름이 비어서 모든 디자이너의 시간과 묶이므로 디자이너는 보지 않는다
+ */
+async function ownerFaultHeldRanges(): Promise<TimeRange[]> {
+  return withDb(async (sql) => {
+    const rows = await sql<TimeRange[]>`
+      select s.start_at as "start", s.end_at as "end"
+      from slots s
+      where s.shop_id = (${ownerShopId(sql, OWNER_EMAIL)})
+        and s.status = 'cancelled'
+        and s.end_at > now()
+        and exists (
+          select 1 from reservations r
+          where r.slot_id = s.id and r.cancel_actor = 'owner_fault' and r.same_time_reopened_at is null
+        )`;
+    return [...rows];
+  });
 }
 
 /** 원장님 A 샵에 그 시각 뒤로 생긴 시간대(만든 순서) */
