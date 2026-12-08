@@ -134,9 +134,9 @@ describe('읽은 값·신청 값 나란히 보기', () => {
     ]);
   });
 
-  it('못 읽은 칸은 읽지 못함, 10자리가 아닌 번호는 읽은 그대로', () => {
+  it('못 읽은 칸은 읽지 못함, 10자리가 아닌 번호는 하이픈까지 읽은 그대로', () => {
     const rows = aiCompareRows(applied, {
-      businessRegistrationNumber: '12345',
+      businessRegistrationNumber: '123-45-678',
       businessName: null,
       representativeName: null,
       openedOn: null,
@@ -145,7 +145,7 @@ describe('읽은 값·신청 값 나란히 보기', () => {
       businessItem: null,
     });
     expect(rows.map((row) => row.read)).toEqual([
-      '12345',
+      '123-45-678',
       '읽지 못함',
       '읽지 못함',
       '읽지 못함',
