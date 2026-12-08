@@ -7,6 +7,7 @@ import { NoticeBannerSlot } from '@/components/ui/notice-banner-slot';
 import { OnboardingGate } from '../onboarding-gate';
 import { SlotInterestsProvider } from './home/favorites/slot-interests';
 import { HoldChip, HoldPill, HoldProvider } from './hold-bar';
+import { RatingPrompt } from './rating-prompt';
 import { RecentButton } from './recent/recent-button';
 import {
   CUSTOMER_NOTIFICATION_ACCOUNT,
@@ -23,6 +24,7 @@ import {
 // 최근 본 매물(C-212): 오른쪽 아래 둥근 사각형 버튼(폰은 아래 메뉴 위). 지금 주소를 읽어서 <Suspense> 안에 둔다
 // 첫 로그인 안내(C-107): 고객 계정으로 처음 들어오면 메뉴가 있는 화면에서 안내 창을 한 번 연다. 로그인 쿠키를 읽어서 <Suspense> 안에 둔다
 // 관심 매물(C-211): 매물 카드의 하트와 매물 상세 [관심 매물]이 같은 값을 쓰게 화면 틀에서 내 관심 매물을 한 번 읽는다
+// 끝날 즈음 별점 모달(C-508): 메뉴가 있는 화면에서만 뜬다(로그인·결제 같은 (focus) 화면에는 없다). 지금 주소를 읽어서 <Suspense> 안에 둔다
 // 공지 띠(A-107, #683): 위쪽 메뉴 바로 아래(폰은 화면 맨 위, 결제 중 알약이 있으면 그 아래). 닫은 공지 쿠키를 읽어서 <Suspense> 안에 둔다.
 // 로그인·결제 같은 (focus) 화면에는 넣지 않는다(11/30 nnoinn). 띠가 있는 동안 --notice-h에 띠 높이(공통 UI NoticeBanner의 h-11)를 넣고,
 // 화면 높이를 직접 정하는 홈이 그만큼 뺀다
@@ -52,6 +54,9 @@ export default function CustomerTabsLayout({ children }: Readonly<{ children: Re
           </Suspense>
           <Suspense fallback={null}>
             <OnboardingGate />
+          </Suspense>
+          <Suspense fallback={null}>
+            <RatingPrompt />
           </Suspense>
         </div>
         <CustomerBottomNav />
