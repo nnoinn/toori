@@ -19,6 +19,7 @@ import {
   conditionAlertText,
   matchAlertItems,
   morningAlertKey,
+  morningCutoff,
   morningAlertText,
   splitBySendTime,
 } from './condition-alert-rules';
@@ -70,20 +71,26 @@ async function readSentKeys(db: Db, keys: readonly string[]): Promise<Set<string
   return sent;
 }
 
-/** 한 손님에게 보낸다. 이미 보낸 매물과 이 손님이 볼 수 없는 신규 고객 전용 매물은 뺀다 */
+/**
+ * 한 손님에게 보낸다. 이미 보낸 매물과 이 손님이 볼 수 없는 신규 고객 전용 매물은 뺀다.
+ * cutoff는 가장 최근 아침 8시, dateKey는 그 아침 모음의 한국 날짜다
+ */
 async function sendToCustomer(
   db: Db,
   plan: Plan,
-  input: { sent: ReadonlySet<string>; dateKey: string },
+  input: { sent: ReadonlySet<string>; dateKey: string; cutoff: Date },
 ): Promise<Counts> {
   const { target } = plan;
   const { customerId, userId } = target;
   const notSent = (match: AlertMatch) =>
     !input.sent.has(conditionAlertKey(customerId, match.item.id));
-  let immediate = plan.immediate.filter(notSent);
-  let morning = input.sent.has(morningAlertKey(customerId, input.dateKey))
-    ? []
-    : plan.morning.filter(notSent);
+  // 아침 모음을 이미 받았으면 아침 8시 전에 게시된 매물은 모음에 담긴 것이라 하나씩 다시 보내지 않는다.
+  // 아침 모음을 받은 뒤 같은 날 밤에도 받기를 켠 손님에게 같은 매물이 또 가지 않게(#784 리뷰)
+  const morningSent = input.sent.has(morningAlertKey(customerId, input.dateKey));
+  const notInMorning = (match: AlertMatch) =>
+    !morningSent || match.item.publishAt.getTime() >= input.cutoff.getTime();
+  let immediate = plan.immediate.filter(notSent).filter(notInMorning);
+  let morning = morningSent ? [] : plan.morning.filter(notSent);
 
   // 신규 고객 전용 매물은 그 샵 이력이 없을 때만(C-306·X-104, 고객 목록과 같다)
   const newOnlyShops = [...immediate, ...morning]
@@ -150,7 +157,10 @@ async function sendMatching(
   const targets = await readAlertTargets(db);
   summary.customers = targets.length;
   const quiet = isQuietHour(now);
-  const dateKey = kstDateKey(now);
+  // 아침 모음 날짜는 가장 최근 아침 8시의 날짜다. 밤 0시~아침 8시에는 어제 날짜라서, 어제 아침 모음에 담겼고
+  // 아직 밤에도 받기의 24시간 안에 있는 매물도 거른다
+  const cutoff = morningCutoff(now);
+  const dateKey = kstDateKey(cutoff);
   const plans: Plan[] = targets
     .map((target) => ({
       target,
@@ -163,13 +173,14 @@ async function sendMatching(
     }))
     .filter((plan) => plan.immediate.length + plan.morning.length > 0);
 
+  // 아침 모음 키는 손님마다 늘 읽는다(밤에도 받는 손님도 오늘 아침 모음을 받았는지 봐야 한다)
   const sent = await readSentKeys(
     db,
     plans.flatMap(({ target, immediate, morning }) => [
       ...[...immediate, ...morning].map((match) =>
         conditionAlertKey(target.customerId, match.item.id),
       ),
-      ...(morning.length > 0 ? [morningAlertKey(target.customerId, dateKey)] : []),
+      morningAlertKey(target.customerId, dateKey),
     ]),
   );
 
@@ -177,7 +188,7 @@ async function sendMatching(
     const results = await Promise.allSettled(
       plans
         .slice(start, start + SEND_CONCURRENCY)
-        .map((plan) => sendToCustomer(db, plan, { sent, dateKey })),
+        .map((plan) => sendToCustomer(db, plan, { sent, dateKey, cutoff })),
     );
     for (const result of results) {
       if (result.status === 'rejected') {

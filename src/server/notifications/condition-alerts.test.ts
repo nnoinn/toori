@@ -127,6 +127,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe('sendConditionAlerts', () => {
@@ -260,6 +261,28 @@ describe('sendConditionAlerts', () => {
     expect(state.sent).toEqual([]);
   });
 
+  it('아침 모음을 받은 뒤 밤에도 받기를 켜도 모음에 담긴 매물은 다시 보내지 않는다(밤 0시가 지나도)', async () => {
+    state.items = [
+      item({ id: 'night', publishAt: kst('2026-12-07T01:00') }),
+      item({ id: 'dawn', publishAt: kst('2026-12-07T06:00') }),
+      item({ id: 'late', publishAt: kst('2026-12-07T22:58') }),
+    ];
+    // 12/7 아침 8시 뒤 밤사이 매물(night·dawn)을 아침 모음으로 받았고, 그 뒤 밤에도 받기를 켰다
+    state.targets = [target('c1', { nightAlert: true })];
+    state.sentKeys = new Set(['condition_alert.morning:c1:2026-12-07']);
+    expect(await sendConditionAlerts(db, kst('2026-12-07T23:00'))).toMatchObject({
+      sent: 1,
+      morning: 0,
+    });
+    expect(sentKeys()).toEqual(['condition_alert:c1:late']);
+
+    // 12/8 새벽 2시: dawn은 아직 24시간 안이지만 12/7 아침 모음에 담겼다
+    state.sent = [];
+    state.sentKeys.add('condition_alert:c1:late');
+    expect((await sendConditionAlerts(db, kst('2026-12-08T02:00'))).sent).toBe(0);
+    expect(state.sent).toEqual([]);
+  });
+
   it('한 손님에게 보내다 실패해도 나머지는 보내고 실패 수를 센다', async () => {
     state.items = [item()];
     state.targets = [target('c1'), target('c2'), target('c3')];
@@ -271,6 +294,9 @@ describe('sendConditionAlerts', () => {
 
 describe('queueConditionAlerts', () => {
   it('넘긴 매물·시간대만(중복 없이) 응답 뒤에 맞춰 보낸다', async () => {
+    // 지금 시각으로 보내는 때를 나누므로 낮 시각에 고정한다(아침 8시 전이면 아침 모음이 된다)
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(DAY);
     state.items = [item()];
     state.targets = [target('c1')];
     queueConditionAlerts({ slotIds: ['slot-1', 'slot-1'], windowIds: ['window-1'] });
