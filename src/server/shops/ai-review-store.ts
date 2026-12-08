@@ -79,10 +79,7 @@ export async function readShopForAiReview(
   // 같은 사업자등록번호의 다른 샵(상태와 상관없이). 번호가 비었으면 찾지 않는다
   const digits = shop.businessRegistrationNumber.replace(/\D/g, '');
   const sameBusiness = digits
-    ? and(
-        ne(shops.id, shopId),
-        sql`${digitsOf(shops.businessRegistrationNumber)} = ${digits} and ${shops.businessRegistrationNumber} = ${digits}`,
-      )
+    ? and(ne(shops.id, shopId), sql`${digitsOf(shops.businessRegistrationNumber)} = ${digits}`)
     : sql`false`;
   const [same] = await db.select({ n: count() }).from(shops).where(sameBusiness);
   const [ownerFault] = await db
@@ -91,7 +88,7 @@ export async function readShopForAiReview(
     .innerJoin(slots, eq(slots.id, reservations.slotId))
     .where(
       and(
-        sql`${reservations.cancelActor} is not null`,
+        eq(reservations.cancelActor, 'owner_fault'),
         inArray(slots.shopId, db.select({ id: shops.id }).from(shops).where(sameBusiness)),
       ),
     );
@@ -102,7 +99,7 @@ export async function readShopForAiReview(
       and(
         eq(adminActions.targetType, 'shop'),
         eq(adminActions.targetId, shopId),
-        sql`${adminActions.action} like 'shop.%'`,
+        eq(adminActions.action, 'shop.reject'),
       ),
     );
 
@@ -151,7 +148,7 @@ export async function saveShopReview(
 ): Promise<{ result: ShopReviewResult } | null> {
   const [shop] = await tx
     .select({
-      current: sql<boolean>`${shops.status} = 'pending'`,
+      current: sql<boolean>`${shops.status} = 'pending' and ${shops.appliedAt} = ${input.appliedAt}::timestamptz`,
     })
     .from(shops)
     .where(eq(shops.id, input.shopId))
