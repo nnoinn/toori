@@ -104,6 +104,11 @@ export type ReadFilesDeps = {
 /** Claude API 주소. 셸에 다른 주소(ANTHROPIC_BASE_URL)가 있어도 쓰지 않는다 */
 const ANTHROPIC_API_URL = 'https://api.anthropic.com';
 
+/** AI 읽기를 쓸 수 있는지(키가 있는지). 화면이 [사진으로 등록] 같은 버튼을 보일지 정할 때 쓴다. 한도는 부를 때 센다 */
+export function isAiAvailable(): boolean {
+  return Boolean(process.env.ANTHROPIC_API_KEY?.trim());
+}
+
 /**
  * AI로 파일을 읽는다(연결 30). 키가 없으면 부르지 않는다.
  * 성공하면 읽은 값(value)과 쓴 모델(model)을 준다. 실패 code는 AI_UNREADABLE·AI_LIMIT·AI_UNAVAILABLE이다

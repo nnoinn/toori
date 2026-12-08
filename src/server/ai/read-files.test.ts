@@ -21,6 +21,7 @@ import {
   type AiFile,
   chooseAiModel,
   createClaudeCaller,
+  isAiAvailable,
   isRetryableAiError,
   type ReadFilesInput,
   readFilesWith,
@@ -93,6 +94,13 @@ describe('readFilesWithAi 키', () => {
     vi.stubEnv('ANTHROPIC_API_KEY', '   ');
     const result = await readFilesWithAi(input);
     expect(!result.ok && result.error.code).toBe('AI_UNAVAILABLE');
+    expect(isAiAvailable()).toBe(false);
+  });
+
+  it('isAiAvailable은 키가 있을 때만 참이다(버튼을 보일지 정할 때)', () => {
+    expect(isAiAvailable()).toBe(false);
+    vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
+    expect(isAiAvailable()).toBe(true);
   });
 });
 
