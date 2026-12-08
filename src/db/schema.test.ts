@@ -10,7 +10,7 @@ import * as schema from './schema';
 const tables = Object.values(schema).filter((value) => is(value, PgTable)) as unknown as PgTable[];
 
 describe('DB 스키마 (docs/schema-v1.md W1a·W1b)', () => {
-  it('테이블 45개가 모두 있다(운영자 열람 기록 #269, 정산 계좌 변경 기록 #295, 시간대 매물 #308, 합의 후 취소 요청 #320, 운영자 프로필 #372, 예약 작업 기록·정산 보류 #433, 회원 탈퇴 기록 #154, 관심 매물·공지·신고·별점 #616, 시간대 부분 마감·문의하기 #616·#702, 조건 알림·광고·홀딩 기록·정가 변경 기록 #720 포함)', () => {
+  it('테이블 47개가 모두 있다(운영자 열람 기록 #269, 정산 계좌 변경 기록 #295, 시간대 매물 #308, 합의 후 취소 요청 #320, 운영자 프로필 #372, 예약 작업 기록·정산 보류 #433, 회원 탈퇴 기록 #154, 관심 매물·공지·신고·별점 #616, 시간대 부분 마감·문의하기 #616·#702, 조건 알림·광고·홀딩 기록·정가 변경 기록 #720, AI 입점 심사·AI 호출 기록 #660 포함)', () => {
     expect(tables.map((t) => getTableName(t)).sort()).toEqual(
       [
         'account_withdrawals',
@@ -19,6 +19,7 @@ describe('DB 스키마 (docs/schema-v1.md W1a·W1b)', () => {
         'admin_actions',
         'admin_profiles',
         'agreed_cancel_requests',
+        'ai_calls',
         'alert_conditions',
         'ads',
         'coupons',
@@ -49,6 +50,7 @@ describe('DB 스키마 (docs/schema-v1.md W1a·W1b)', () => {
         'settlement_items',
         'settlements',
         'shop_images',
+        'shop_reviews',
         'shops',
         'slot_hold_logs',
         'slot_interests',

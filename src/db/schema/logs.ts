@@ -2,9 +2,9 @@
 // 위치정보법: 위치정보 이용 사실 확인자료를 자동으로 기록하고 6개월 이상 보관한다. 좌표는 저장하지 않는다.
 
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, jsonb, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 
-import { profiles } from './accounts';
+import { owners, profiles } from './accounts';
 import { createdAt, inValues, timestamptz } from './types';
 
 /** 위치를 쓴 목적: 내 주변 매물 / 지도 */
@@ -67,5 +67,46 @@ export const cronRuns = pgTable(
     check('cron_runs_finished_check', sql`(${t.finishedAt} is null) = (${t.ok} is null)`),
     // 작업마다 최근 실행 보기, 30일 지난 기록 지우기
     index('cron_runs_job_started_at_idx').on(t.job, t.startedAt.desc()),
+  ],
+).enableRLS();
+
+/** AI를 부른 목적: 메뉴판 사진 읽기(S-109) / 사업자등록증 읽기(A-115) */
+export const AI_CALL_PURPOSES = ['menu_photo', 'business_doc'] as const;
+export type AiCallPurpose = (typeof AI_CALL_PURPOSES)[number];
+
+/**
+ * AI 호출 기록(연결 30, #660 12/7 승인, 0034). AI API를 실제로 부를 때마다 한 줄 남긴다(다시 부르기도 따로 한 줄).
+ * 키가 없거나 한도에 걸려 부르지 않은 것은 남기지 않는다. 월 한도(모든 원장님 합계)는 목적·이번 달(한국 시간) 줄 수로,
+ * 원장님 한 명의 하루·한 달 한도는 그 원장님의 줄 수로 센다(정책값 src/server/policy/ai.ts).
+ * 개인정보가 없어서 탈퇴 정리에서 지우지 않는다
+ */
+export const aiCalls = pgTable(
+  'ai_calls',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    purpose: text().$type<AiCallPurpose>().notNull(),
+    // 부르게 한 원장님(메뉴판 읽기, 입점 신청)
+    ownerId: uuid()
+      .notNull()
+      .references(() => owners.id),
+    // 부른 모델
+    model: text().notNull(),
+    ok: boolean().notNull(),
+    // 실패 코드(예: AI_UNREADABLE, AI_UNAVAILABLE). 성공이면 비어 있다
+    error: text(),
+    // 쓴 토큰. API 오류로 받지 못하면 0
+    inputTokens: integer().notNull().default(0),
+    outputTokens: integer().notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check('ai_calls_purpose_check', inValues(t.purpose, AI_CALL_PURPOSES)),
+    // 실패면 실패 코드가 있고, 성공이면 비어 있다
+    check('ai_calls_error_check', sql`${t.ok} = (${t.error} is null)`),
+    check('ai_calls_tokens_check', sql`${t.inputTokens} >= 0 and ${t.outputTokens} >= 0`),
+    // 모든 원장님 합계 월 한도
+    index('ai_calls_purpose_created_at_idx').on(t.purpose, t.createdAt),
+    // 원장님 한 명의 하루·한 달 한도
+    index('ai_calls_owner_id_created_at_idx').on(t.ownerId, t.createdAt),
   ],
 ).enableRLS();

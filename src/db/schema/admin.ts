@@ -83,24 +83,35 @@ export const disputes = pgTable(
   ],
 ).enableRLS();
 
+/** AI 입점 심사의 자동 승인(A-115). 운영자 작업 기록에서 처리한 운영자가 비어 있을 수 있는 유일한 작업이다 */
+export const SHOP_AUTO_APPROVE_ACTION = 'shop.auto_approve';
+
 /**
  * 운영자 작업 기록. 누가, 언제, 무엇을 했는지 남긴다.
  * action·target_type은 종류가 계속 늘어나서 check를 두지 않는다(#64).
  * 예: shop.approve, shop.reject, visit.override, refund.exception, settlement.payout_request
  * 운영자가 데이터를 바꾸면 같은 트랜잭션에서 남기고 사유는 memo에 적는다. 앱에서 고치거나 지울 수 없다(0016 트리거, #372 5장)
  */
-export const adminActions = pgTable('admin_actions', {
-  id: uuid().primaryKey().defaultRandom(),
-  adminId: uuid()
-    .notNull()
-    .references(() => profiles.id),
-  action: text().notNull(),
-  // 예: shop, reservation, settlement
-  targetType: text().notNull(),
-  targetId: uuid().notNull(),
-  memo: text(),
-  createdAt: createdAt(),
-}).enableRLS();
+export const adminActions = pgTable(
+  'admin_actions',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    // 처리한 운영자. AI 입점 심사의 자동 승인(shop.auto_approve)만 비어 있고, 운영자 기록 화면에 "AI 자동"으로 보인다(A-115, #660 12/7)
+    adminId: uuid().references(() => profiles.id),
+    action: text().notNull(),
+    // 예: shop, reservation, settlement
+    targetType: text().notNull(),
+    targetId: uuid().notNull(),
+    memo: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      'admin_actions_admin_id_check',
+      sql`${t.adminId} is not null or ${inValues(t.action, [SHOP_AUTO_APPROVE_ACTION])}`,
+    ),
+  ],
+).enableRLS();
 
 /**
  * 운영자 프로필 (#372 4장, 11/13 nnoinn). 운영자 화면 위 이름과 운영자 기록 화면에 보일 이름이다.
