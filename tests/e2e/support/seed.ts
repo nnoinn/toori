@@ -6,6 +6,8 @@ import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import postgres from 'postgres';
 
+import { HOLD_MINUTES } from '@/server/policy/slot-time';
+
 import { DESIGNER_SEED_SHOP_KEYS } from '../../../scripts/seed-data.mjs';
 
 /** 시드 계정(scripts/seed-data.mjs SEED_ACCOUNTS). 고객 A는 시드가 다른 매물 하나를 홀딩해 두므로 홀딩 흐름에는 B를 쓴다 */
@@ -203,6 +205,47 @@ export async function holderOf(slotId: string): Promise<string | null> {
       left join auth.users u on u.id = c.user_id
       where s.id = ${slotId} and s.hold_expires_at > now()`;
     return row?.email?.replace(`@${SEED_EMAIL_DOMAIN}`, '') ?? null;
+  });
+}
+
+/**
+ * 시드 고객이 이 매물의 결제를 막 시작한 것처럼 지금부터 HOLD_MINUTES 동안 홀딩을 넣는다.
+ * 화면이 열려 있는 사이 다른 손님이 먼저 결제를 시작한 경우를 만든다(C-404 고르는 창). 정리는 releaseHoldsOf
+ */
+export async function holdAs(account: SeedAccount, slotId: string) {
+  await withDb(async (sql) => {
+    await sql`
+      update slots
+      set hold_customer_id = (
+            select c.id from customers c join auth.users u on u.id = c.user_id
+            where u.email = ${`${account}@${SEED_EMAIL_DOMAIN}`}),
+          hold_expires_at = now() + make_interval(mins => ${HOLD_MINUTES})
+      where id = ${slotId}`;
+  });
+}
+
+/**
+ * 시드 샵의 지금 예약할 수 있는 시간대 하나(게시중, 끝까지 1시간 넘게 남음, 신규 고객 전용 아님, 시작 시각 순).
+ * 디자이너 이름 비교용 시드 샵 m·n·o의 시간대는 seedSlotIds처럼 뺀다
+ */
+export async function reservableSeedWindowId(): Promise<string | undefined> {
+  return withDb(async (sql) => {
+    const [row] = await sql<{ id: string }[]>`
+      select w.id
+      from slot_windows w
+      join shops sh on sh.id = w.shop_id
+      join owners o on o.id = sh.owner_id
+      join auth.users u on u.id = o.user_id
+      where u.email like ${`%@${SEED_EMAIL_DOMAIN}`}
+        and u.email not in ${sql(DESIGNER_SHOP_OWNER_EMAILS)}
+        and sh.status = 'approved'
+        and w.status = 'published'
+        and w.publish_at <= now()
+        and w.end_at > now() + interval '1 hour'
+        and not w.new_customer_only
+      order by w.start_at
+      limit 1`;
+    return row?.id;
   });
 }
 

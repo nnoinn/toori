@@ -1,6 +1,15 @@
 'use client';
 
-import { createContext, Suspense, use, useEffect, useMemo, useState, useTransition } from 'react';
+import {
+  createContext,
+  Suspense,
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useTransition,
+} from 'react';
 import Link from 'next/link';
 import { unstable_rethrow, usePathname, useRouter } from 'next/navigation';
 import { Timer } from 'lucide-react';
@@ -19,6 +28,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { getMyActiveHold, releaseHold } from '@/server/payments/checkout';
 import type { ActiveHold } from '@/server/payments/types';
 
+import { checkoutPath } from '../checkout-path';
 import { serverNowAt } from './hold-bar-rules';
 import {
   HOLD_BAR_LABEL,
@@ -27,16 +37,20 @@ import {
   holdBarStartText,
   holdBarTitle,
 } from './hold-bar-texts';
-import { checkoutPath } from './slots/[slotId]/reserve-button';
 
 const RELEASE_FAILED_MESSAGE = '취소하지 못했어요. 잠시 후 다시 시도해 주세요';
 
 /** 지금 내 홀딩과, 이 기기가 그것을 서버에서 받은 시각(ms, 폰 알약 창의 남은 시간을 맞출 때 쓴다) */
 type ClientHold = ActiveHold & { receivedAt: number };
 
-type HoldState = { hold: ClientHold | null; setHold: (hold: ClientHold | null) => void };
+type HoldState = {
+  hold: ClientHold | null;
+  setHold: (hold: ClientHold | null) => void;
+  /** 지금 내 홀딩을 서버에 다시 묻는다(useReloadHold) */
+  reload: () => void;
+};
 
-const HoldContext = createContext<HoldState>({ hold: null, setHold: () => {} });
+const HoldContext = createContext<HoldState>({ hold: null, setHold: () => {}, reload: () => {} });
 
 /**
  * 결제 중 매물(#359 1번 → 11/22 손 점검 3번, 11/23 nnoinn 시안 A). 지금 내 홀딩(C-404, 한 사람은 하나)이 있으면
@@ -46,19 +60,33 @@ const HoldContext = createContext<HoldState>({ hold: null, setHold: () => {} });
  */
 export function HoldProvider({ children }: { children: React.ReactNode }) {
   const [hold, setHold] = useState<ClientHold | null>(null);
-  const value = useMemo(() => ({ hold, setHold }), [hold]);
+  // 다시 물을 때마다 1씩 올린다. HoldLoader를 새로 붙여서 지금 내 홀딩을 다시 읽게 한다
+  const [loads, setLoads] = useState(0);
+  const reload = useCallback(() => setLoads((count) => count + 1), []);
+  const value = useMemo(() => ({ hold, setHold, reload }), [hold, reload]);
   return (
     <HoldContext value={value}>
       {/* 지금 주소(usePathname)를 읽는 부분만 <Suspense>로 감싼다(Cache Components, customer-nav와 같은 방식) */}
       <Suspense fallback={null}>
-        <HoldLoader setHold={setHold} />
+        <HoldLoader key={loads} setHold={setHold} />
       </Suspense>
       {children}
     </HoldContext>
   );
 }
 
-/** 화면을 옮길 때마다, 그리고 다른 앱에 갔다가 돌아올 때 지금 내 홀딩을 서버에 묻는다(getMyActiveHold). 아무것도 그리지 않는다 */
+/**
+ * 결제 중 칩·알약이 지금 내 홀딩을 다시 묻게 한다. 화면을 옮기지 않고 홀딩이 바뀌었을 때 쓴다:
+ * 다른 매물을 결제 중일 때 [예약하기]의 [취소 후 예약하기]가 결제 중인 매물을 풀었는데 새 홀딩이 안 돼서 그 화면에 남을 때(C-404)
+ */
+export function useReloadHold(): () => void {
+  return use(HoldContext).reload;
+}
+
+/**
+ * 화면을 옮길 때마다, 다른 앱에 갔다가 돌아올 때, 다시 물으라고 할 때(useReloadHold, 새로 붙는다) 지금 내 홀딩을 서버에 묻는다
+ * (getMyActiveHold). 아무것도 그리지 않는다
+ */
 function HoldLoader({ setHold }: { setHold: (hold: ClientHold | null) => void }) {
   const pathname = usePathname();
 
