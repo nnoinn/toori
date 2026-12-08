@@ -11,11 +11,21 @@ export type SlotBadgeInput = {
   newCustomerOnly: boolean;
   holdCustomerId: string | null;
   holdExpiresAt: Date | null;
+  /**
+   * 같은 묶음(같은 샵·겹치는 시간·같은 디자이너나 빈 이름)의 다른 매물을 다른 손님이 결제 중인지(S-110, 연결 21).
+   * 조회가 sameTimeHeldSql(now, 보는 손님)로 채운다. 보는 손님 본인의 홀딩은 빠져 있다. 없으면 거짓으로 본다
+   */
+  sameTimeHeld?: boolean;
 };
 
-/** 지금 다른 고객이 홀딩 중인지. 내가 홀딩한 매물은 아니다 */
+/**
+ * 지금 다른 고객이 홀딩 중인지. 내가 홀딩한 매물은 아니다.
+ * 같은 묶음의 다른 매물을 다른 손님이 결제 중이어도 이 매물은 막혀서 결제 중으로 본다(S-110)
+ */
 export function isHeldByOther(slot: SlotBadgeInput, customerId: string | null, now: Date): boolean {
-  return isSlotOnHold(slot, now) && (customerId === null || slot.holdCustomerId !== customerId);
+  // 내 홀딩이 아니면, 이 매물이 홀딩 중이거나 같은 묶음의 다른 매물이 결제 중일 때 결제 중이다
+  if (isHeldByMe(slot, customerId, now)) return false;
+  return isSlotOnHold(slot, now) || slot.sameTimeHeld === true;
 }
 
 /** 지금 내가 홀딩 중인지(#57 답: 본인용 표시) */

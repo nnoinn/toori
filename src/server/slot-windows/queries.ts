@@ -102,6 +102,7 @@ export async function listSlotWindows(
       endAt: window.endAt.toISOString(),
       menuCount: summary.menuCount,
       firstMenuName: summary.firstMenuName,
+      designerNames: summary.designerNames,
       maxDiscountRate: summary.maxDiscountRate,
       minSalePrice: summary.minSalePrice,
       newCustomerOnly: window.newCustomerOnly,

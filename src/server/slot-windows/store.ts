@@ -189,7 +189,7 @@ export type AreaShop = {
  * 신규 고객 전용이면 그 샵에 이력이 없는 고객만(C-306·X-104, 로그인하지 않았으면 거르지 않는다).
  * 게시예정으로 저장했어도 게시 시각이 지났으면 게시중으로 본다(windowStatus와 같다). shops와 조인한 쿼리에 넣는다
  */
-function openWindowFor(customerId: string | null, now: Date): SQL {
+export function openWindowFor(customerId: string | null, now: Date): SQL {
   return and(
     inArray(slotWindows.status, ['scheduled', 'published']),
     lte(slotWindows.publishAt, now),

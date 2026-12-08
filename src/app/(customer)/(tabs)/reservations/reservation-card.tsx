@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
+import { MenuName } from '@/components/ui/menu-name';
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import { formatWon } from '@/lib/format';
 import { formatEndTime, formatKst } from '@/lib/time';
@@ -52,7 +53,12 @@ export function ReservationCard({
               <Badge className="bg-warning/25 text-warning-foreground">합의 후 취소 요청</Badge>
             ) : null}
           </p>
-          <p className="truncate text-base font-semibold">{item.menuName}</p>
+          {/* 디자이너 이름(S-110)은 매물 카드처럼 메뉴 이름 옆에 적은 그대로(12/6 nnoinn). 적었을 때만 보인다 */}
+          <MenuName
+            name={item.menuName}
+            designerName={item.designerName}
+            className="text-base font-semibold"
+          />
           <p className="md:hidden">
             {start} ~ {end}
           </p>
