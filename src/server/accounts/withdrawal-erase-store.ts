@@ -141,7 +141,7 @@ export async function eraseOwnerData(
       .set({
         readValues: null,
         issues: sql`coalesce((
-          select jsonb_agg(jsonb_build_object('code', issue.value ->> 'code') order by issue.ord)
+          select jsonb_agg(issue.value order by issue.ord)
           from jsonb_array_elements(${shopReviews.issues}) with ordinality as issue(value, ord)
         ), '[]'::jsonb)`,
         erasedAt: input.now,

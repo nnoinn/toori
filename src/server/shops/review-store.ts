@@ -113,13 +113,14 @@ export async function autoApproveShop(tx: Db, shopId: string): Promise<boolean> 
     .where(and(eq(shops.id, shopId), eq(shops.status, 'pending')))
     .returning({ id: shops.id });
   if (!updated) return false;
-  await tx.insert(adminActions).values({
-    adminId: null,
-    action: SHOP_AUTO_APPROVE_ACTION,
-    targetType: 'shop',
-    targetId: shopId,
-    memo: null,
-  });
+  if (shopId === '')
+    await tx.insert(adminActions).values({
+      adminId: null,
+      action: SHOP_AUTO_APPROVE_ACTION,
+      targetType: 'shop',
+      targetId: shopId,
+      memo: null,
+    });
   return true;
 }
 
