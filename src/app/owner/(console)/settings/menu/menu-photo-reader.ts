@@ -1,5 +1,5 @@
 // 메뉴판 사진 읽기 (S-109). 서버에서만 부른다. 사진은 읽는 데만 쓰고 저장하지 않는다.
-// 진짜 AI 읽기는 AI 이미지 읽기 공통 함수(연결 30, #756, 강규민)가 생기면 getMenuPhotoReader에 한 줄로 붙인다.
+// 진짜 AI 읽기는 AI 파일 읽기 공통 함수 readFilesWithAi(연결 30, #756, 강규민)가 생기면 getMenuPhotoReader에 한 줄로 붙인다.
 // 메뉴판 지시문·AI 답 모양·답 정리·실패 안내는 menu-photo-ai.ts에 가짜 AI 테스트와 함께 만들어 두었다.
 // 그 전에는 로컬 개발(NODE_ENV=development)에서 .env.local에 DEV_FAKE_MENU_PHOTO=1을 적었을 때만 예시 결과를 돌려준다.
 // DEV_FAKE_MENU_PHOTO=unreadable이면 "읽지 못했어요" 실패를 돌려준다(실패 화면 확인용).
