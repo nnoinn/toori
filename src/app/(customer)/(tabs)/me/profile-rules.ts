@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { normalizePhone, PHONE_FORMAT_MESSAGE } from '@/lib/phone';
 import { SITE_NAME } from '@/lib/site';
 import { utcToKst } from '@/lib/time';
-import type { OptionalTerms } from '@/server/auth';
+import type { OptionalConsentType } from '@/server/auth';
 import { customerNameSchema } from '@/server/auth/customer-name';
 
 /** 닉네임 최대 글자 수 */
@@ -62,9 +62,11 @@ export function formatKstDate(date: Date): string {
 }
 
 /** 선택 동의 이름(동의 문구 1·6·7장, #267). 가입·내 정보·처리 결과가 같이 쓴다 */
-export const OPTIONAL_CONSENT_NAMES: Record<OptionalTerms, string> = {
+export const OPTIONAL_CONSENT_NAMES: Record<OptionalConsentType, string> = {
   interest_alert: '관심 동네·관심 샵 새 매물 알림',
   marketing: '이벤트·혜택 소식',
+  // 조건 알림(C-604)의 '밤 9시~아침 8시에도 받기'. 화면 제목은 '야간 알림 수신 동의'(동의 문구 7-1, 12/7 nnoinn)
+  night_alert: '야간 알림',
 };
 
 /**
@@ -72,7 +74,7 @@ export const OPTIONAL_CONSENT_NAMES: Record<OptionalTerms, string> = {
  * 예: "투리 · 2026년 10월 28일에 이벤트·혜택 소식 수신 동의 처리가 끝났어요."
  */
 export function consentResultMessage(
-  type: OptionalTerms,
+  type: OptionalConsentType,
   agreed: boolean,
   processedAt: Date,
 ): string {

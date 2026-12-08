@@ -1,10 +1,12 @@
 import Link from 'next/link';
 
 import { Badge } from '@/components/ui/badge';
+import { MenuName } from '@/components/ui/menu-name';
 import { PhotoFrame } from '@/components/ui/photo-frame';
 import { type SlotBadgeKind, SlotBadges } from '@/components/ui/slot-badge';
 import { formatWon } from '@/lib/format';
 
+import { windowDesignerText } from './window-designers';
 import { windowRangeText } from './window-range';
 
 type WindowCardProps = {
@@ -16,6 +18,8 @@ type WindowCardProps = {
   category: string;
   firstMenuName: string;
   menuCount: number;
+  /** 센 서비스의 디자이너 이름(S-110). 있으면 메뉴 옆에 "· 지수 외 1명"으로 보인다 */
+  designerNames: string[];
   /** 시간대 시작·끝(ISO) */
   startAt: string;
   endAt: string;
@@ -45,6 +49,7 @@ export function WindowCard({
   category,
   firstMenuName,
   menuCount,
+  designerNames,
   startAt,
   endAt,
   maxDiscountRate,
@@ -65,7 +70,11 @@ export function WindowCard({
               <span className="truncate font-semibold">{shopName}</span>
               <span className="shrink-0 text-xs text-muted-foreground">{category}</span>
             </p>
-            <p className="truncate text-sm">{windowMenuText(firstMenuName, menuCount)}</p>
+            <MenuName
+              name={windowMenuText(firstMenuName, menuCount)}
+              designerName={windowDesignerText(designerNames)}
+              className="text-sm"
+            />
             <p className="text-xs text-muted-foreground">{windowRangeText(startAt, endAt)}</p>
             <span className="mt-0.5 flex flex-wrap gap-1">
               <Badge className="bg-primary/10 text-primary">시간대</Badge>

@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import type { ExtraOption } from '@/db/schema/shops';
 
-import { EXTRA_OPTIONS_TITLE, extraOptionAmountText, extraOptionBlocks } from './extra-options';
+import {
+  EXTRA_OPTIONS_HINT,
+  EXTRA_OPTIONS_TITLE,
+  extraOptionAmountText,
+  extraOptionBlocks,
+} from './extra-options';
 
 // 추가 요금 옵션 보이기(S-111 ①, #658): 적은 순서 그대로, 이어진 같은 묶음 줄을 모은다
 const option = (id: string, name: string, amount: number, group?: string): ExtraOption => ({
@@ -49,8 +54,10 @@ describe('추가 요금 옵션 묶기 (S-111 ①)', () => {
     expect(extraOptionBlocks([blank, spaces])).toEqual([{ group: null, options: [blank, spaces] }]);
   });
 
-  it('상자 제목은 "추가 요금 옵션"(할인 없음·묶음 안내 문구는 매물 상세에서 뺀다, 12/6 nnoinn #711)', () => {
+  it('상자 제목은 "추가 요금 옵션"(할인 없음·묶음 안내 문구는 매물 상세에서 뺀다, 12/6 nnoinn #711), 시간대의 고르지 않은 서비스 표시는 "추가 요금 있음"', () => {
     expect(EXTRA_OPTIONS_TITLE).toBe('추가 요금 옵션');
+    // 시간대 상세에서 고르지 않은 서비스의 작은 표시(12/2 정찬형)
+    expect(EXTRA_OPTIONS_HINT).toBe('추가 요금 있음');
   });
 
   it('금액은 "+5,000원"처럼 할인 없이 적은 금액 그대로', () => {

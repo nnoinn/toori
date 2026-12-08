@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { SlotWindowMenu } from '@/server/slot-windows';
 
-import { firstOpenMenuId, reserveHint, resolvePick } from './window-texts';
+import {
+  firstOpenMenuId,
+  reserveHint,
+  resolvePick,
+  windowMenuGroups,
+  windowMenuGroupTitle,
+} from './window-texts';
 
 // 시각은 UTC로 적는다. 한국 시간은 +9시간(2026-11-14 토요일)
 const kst = (day: number, hour: number, minute = 0) =>
@@ -51,5 +57,39 @@ describe('서비스·시작 시각 고르기', () => {
     expect(reserveHint(a, null)).toBe('이 서비스는 지금 고를 수 있는 시각이 없어요');
     expect(reserveHint(b, null)).toBe('시작 시각을 골라 주세요');
     expect(reserveHint(b, b.starts[0])).toBeNull();
+  });
+});
+
+describe('서비스를 디자이너별로 묶기 (S-110)', () => {
+  const by = (menuId: string, designerName: string | null) => ({
+    ...menu(menuId, []),
+    designerName,
+  });
+  const ids = (groups: ReturnType<typeof windowMenuGroups>) =>
+    groups.map((group) => [group.designerName, group.menus.map((item) => item.menuId)]);
+
+  it('디자이너는 서비스 순서대로 처음 나온 차례, 묶음 안은 받은 순서, 이름 없는 서비스는 맨 아래 한 묶음', () => {
+    const menus = [by('a', '지수'), by('b', null), by('c', '민지'), by('d', '지수'), by('e', null)];
+    expect(ids(windowMenuGroups(menus))).toEqual([
+      ['지수', ['a', 'd']],
+      ['민지', ['c']],
+      [null, ['b', 'e']],
+    ]);
+  });
+
+  it('이름 있는 서비스가 하나도 없으면 이름 없는 한 묶음만(지금처럼 묶지 않고 보인다)', () => {
+    const menus = [by('a', null), by('b', null)];
+    expect(ids(windowMenuGroups(menus))).toEqual([[null, ['a', 'b']]]);
+    expect(windowMenuGroups([])).toEqual([]);
+  });
+
+  it('묶음 제목: 적은 이름 그대로("지수", 12/2 nnoinn), 이름 없는 묶음은 "디자이너 지정 없음"(12/2 정찬형), 이름 있는 묶음이 없으면 제목 없음', () => {
+    const mixed = windowMenuGroups([by('a', '지수'), by('b', null)]);
+    expect(mixed.map((group) => windowMenuGroupTitle(group, mixed))).toEqual([
+      '지수',
+      '디자이너 지정 없음',
+    ]);
+    const unnamed = windowMenuGroups([by('a', null)]);
+    expect(windowMenuGroupTitle(unnamed[0], unnamed)).toBeNull();
   });
 });

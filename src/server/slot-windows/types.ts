@@ -78,6 +78,11 @@ export type SlotWindowCard = {
   menuCount: number;
   /** 카드에 보여줄 첫 서비스 이름("커트 외 3개") */
   firstMenuName: string;
+  /**
+   * 카드에 센 서비스의 디자이너 이름(S-110, #706): 서비스 순서대로, 같은 이름은 한 번, 이름이 빈 서비스는 빼고.
+   * 모두 비면 빈 목록. 손님 카드는 "지수 외 1명"으로 보여 준다
+   */
+  designerNames: string[];
   /** 서비스 중 가장 큰 할인율(할인율순 정렬) */
   maxDiscountRate: number;
   /** 서비스 중 가장 낮은 할인가 */

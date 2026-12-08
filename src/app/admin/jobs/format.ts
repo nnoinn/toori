@@ -2,6 +2,7 @@
 
 import { CRON_JOBS, type CronJob } from '@/db/schema';
 import type {
+  ConditionAlertsRunSummary,
   PaymentsSweepSummary,
   RemindersSummary,
   SettlementBatchSummary,
@@ -275,12 +276,20 @@ const WEEKLY_SUGGEST_LABELS: CountLabels<WeeklySuggestRunSummary> = {
   failed: failure('보내기 실패', '곳'),
 };
 
-/** 주간 매물 권유: 개수 한 줄 */
-function weeklySuggestView(summary: unknown): SummaryView {
-  const parts = countParts(summary, WEEKLY_SUGGEST_LABELS);
+/** 개수 한 줄(일이 하나뿐인 작업) */
+function singleLineView<T>(summary: unknown, labels: CountLabels<T>): SummaryView {
+  const parts = countParts(summary, labels);
   if (!parts) return rawView(summary);
   return parts.length > 0 ? { kind: 'lines', lines: [{ title: null, parts }] } : { kind: 'idle' };
 }
+
+const CONDITION_ALERT_LABELS: CountLabels<ConditionAlertsRunSummary> = {
+  items: count('본 매물', '개'),
+  customers: count('받을 수 있는 손님', '명'),
+  sent: count('바로 보냄', '건'),
+  morning: count('아침 모음 보냄', '건'),
+  failed: failure('보내기 실패', '건'),
+};
 
 /** 지급일 "2026-11-26" → "11월 26일". 모양이 다르면 그대로 */
 function payoutDateLabel(value: unknown): string {
@@ -325,9 +334,8 @@ export function summaryView(job: CronJob, summary: unknown): SummaryView {
     case 'slot-digest':
       return groupLines(summary, SLOT_DIGEST_GROUPS);
     case 'weekly-suggest':
-      return weeklySuggestView(summary);
-    // 작업 함수가 생기면(#750) 처리 개수 이름을 더한다. 그 전에는 받은 값 그대로
+      return singleLineView(summary, WEEKLY_SUGGEST_LABELS);
     case 'condition-alerts':
-      return rawView(summary);
+      return singleLineView(summary, CONDITION_ALERT_LABELS);
   }
 }
