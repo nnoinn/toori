@@ -29,12 +29,14 @@ export const CHECKOUT_CONSENT_VERSIONS = {
 } as const;
 
 /**
- * 선택 동의 이름(동의 문구 1-2·6·7장, #267). 서버 알림(2년마다 수신 동의 확인, #535)이 쓴다.
- * 고객 화면(src/app/(customer)/(tabs)/me/profile-rules.ts OPTIONAL_CONSENT_NAMES)에도 같은 이름이 있어서, 바꿀 때는 둘을 같이 바꾼다
+ * 선택 동의 이름(동의 문구 1-2·6·7장, #267). 서버 알림(2년마다 수신 동의 확인, #535)과 운영자 고객 상세가 쓴다.
+ * 고객 화면(src/app/(customer)/(tabs)/me/profile-rules.ts OPTIONAL_CONSENT_NAMES)에도 같은 이름이 있어서, 바꿀 때는 둘을 같이 바꾼다.
+ * night_alert는 조건 알림 '밤 9시~아침 8시에도 받기'(C-604, #750)다. 동의 문구가 아직 없어서 임시 이름이다(문구가 나오면 맞춘다)
  */
 export const OPTIONAL_CONSENT_NAMES = {
   interest_alert: '관심 동네·관심 샵 새 매물 알림',
   marketing: '이벤트·혜택 소식',
+  night_alert: '밤 9시~아침 8시 조건 알림',
 } as const satisfies Partial<Record<TermsType, string>>;
 
 export type OptionalConsentType = keyof typeof OPTIONAL_CONSENT_NAMES;

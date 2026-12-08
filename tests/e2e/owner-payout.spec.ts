@@ -1,7 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
-import type postgres from 'postgres';
 
-import { signInAs, withDb } from './support/seed';
+import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 매장 설정 > 정산 계좌 등록 → 바꾸기(#23 원장님 E2E 9번 흐름, S-107, #163·#213·#295, SETTLE-06).
 // 시드 원장님은 정산 계좌 없이 만들어져서(#213) 처음 등록부터 바꾸기까지 한 번에 본다.
@@ -158,15 +157,6 @@ async function expectNoFullNumber(page: Page, number: string) {
   await expect(page.locator('body')).not.toContainText(number);
 }
 
-/** 원장님 A 샵 id(조각) */
-function ownerShopId(sql: postgres.Sql) {
-  return sql`
-    select s.id from shops s
-    join owners o on o.id = s.owner_id
-    join auth.users u on u.id = o.user_id
-    where u.email = ${OWNER_EMAIL}`;
-}
-
 /** 원장님 A 샵에 저장된 정산 계좌 */
 async function savedAccount() {
   const [row] = await withDb(
@@ -180,7 +170,7 @@ async function savedAccount() {
     >`
       select bank_code as "bankCode", account_last4 as "accountLast4",
         account_holder as "accountHolder", account_number_encrypted as "accountNumberEncrypted"
-      from payout_accounts where shop_id = (${ownerShopId(sql)})`,
+      from payout_accounts where shop_id = (${ownerShopId(sql, OWNER_EMAIL)})`,
   );
   return row;
 }
@@ -202,7 +192,7 @@ async function accountChanges() {
         c.bank_code as "bankCode", c.account_last4 as "accountLast4", u.email as "changedByEmail"
       from payout_account_changes c
       join auth.users u on u.id = c.changed_by
-      where c.shop_id = (${ownerShopId(sql)})
+      where c.shop_id = (${ownerShopId(sql, OWNER_EMAIL)})
       order by c.created_at`,
   );
   return [...rows];
@@ -228,7 +218,7 @@ async function clearOwnerPayout() {
       delete from notifications
       where dedupe_key like 'payout_account.changed:owner:%'
         and user_id = (select id from auth.users where email = ${OWNER_EMAIL})`;
-    await sql`delete from payout_account_changes where shop_id = (${ownerShopId(sql)})`;
-    await sql`delete from payout_accounts where shop_id = (${ownerShopId(sql)})`;
+    await sql`delete from payout_account_changes where shop_id = (${ownerShopId(sql, OWNER_EMAIL)})`;
+    await sql`delete from payout_accounts where shop_id = (${ownerShopId(sql, OWNER_EMAIL)})`;
   });
 }

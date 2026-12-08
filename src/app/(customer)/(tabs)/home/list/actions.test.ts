@@ -25,8 +25,9 @@ const one = (agreed: boolean) => ({
   agreedAt: agreed ? new Date() : null,
   withdrawnAt: null,
 });
-// 이벤트·혜택 동의는 일부러 반대 값으로 둬서, 관심 동네·관심 샵 알림 동의를 보는지 확인한다
-const consent = (agreed: boolean) => ok({ interest_alert: one(agreed), marketing: one(!agreed) });
+// 이벤트·혜택·밤에도 받기 동의는 일부러 반대 값으로 둬서, 관심 동네·관심 샵 알림 동의를 보는지 확인한다
+const consent = (agreed: boolean) =>
+  ok({ interest_alert: one(agreed), marketing: one(!agreed), night_alert: one(!agreed) });
 
 beforeEach(() => {
   vi.clearAllMocks();

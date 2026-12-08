@@ -9,7 +9,7 @@ import { and, asc, eq, isNotNull, isNull, max, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
 import { menus, shops } from '@/db/schema';
-import type { ShopCategory } from '@/server/policy';
+import type { ExtraOption, ShopCategory } from '@/server/policy';
 
 import { checkReorder } from '../reorder';
 import type { MenuValues } from './menu';
@@ -25,6 +25,8 @@ export type MenuItem = {
   description: string | null;
   /** 디자이너 이름(S-110). 없으면 null */
   designerName: string | null;
+  /** 추가 요금 옵션(S-111 ①). 없으면 빈 목록 */
+  extraOptions: ExtraOption[];
   hidden: boolean;
 };
 
@@ -55,6 +57,7 @@ export async function selectMenus(db: Pick<Db, 'select'>, shopId: string): Promi
       durationMinutes: menus.durationMinutes,
       description: menus.description,
       designerName: menus.designerName,
+      extraOptions: menus.extraOptions,
       hidden: isNotNull(menus.hiddenAt).mapWith(Boolean),
     })
     .from(menus)

@@ -5,6 +5,7 @@ import {
   ChartColumn,
   LayoutDashboard,
   LogOut,
+  MessageCircleQuestion,
   SquarePlus,
   Store,
   UserRound,
@@ -22,7 +23,8 @@ type OwnerNavProps = {
 };
 
 // 원장님 메뉴(대시보드 / 예약 현황 / 매물 등록 / 매장 설정 / 내 계정 / 정산 / 통계). 주소는 정민석이 화면을 만들면서 바꿀 수 있다(바꾸면 여기만 고친다).
-// 왼쪽 아래에 로그아웃(O7 ①). 내 계정 화면(#307)에도 같은 로그아웃 버튼(OwnerSignOutButton)이 있다
+// 왼쪽 아래에 [문의하기](S-413, 12/6)와 로그아웃(O7 ①). 내 계정 화면(#307)에도 같은 로그아웃 버튼(OwnerSignOutButton)이 있다.
+// '이용 안내'(S-412)는 디자인 통일(사이클 4)에서 [문의하기] 곁에 들어온다(#705)
 export function OwnerNav({ canCreateSlot = true }: OwnerNavProps) {
   return (
     <SideNav
@@ -47,6 +49,8 @@ export function OwnerNav({ canCreateSlot = true }: OwnerNavProps) {
         // 월별 통계(S-504): 달력으로 날마다 거래와 살린 시간. 대시보드는 가볍게 두려고 따로 뺐다(11/20 정민석)
         { href: '/owner/stats', label: '통계', icon: ChartColumn },
       ]}
+      // 원장님 문의하기(S-413): 보낸 문의 목록과 [새 문의 쓰기]. 입점 승인 전에도 열린다(입점·가입 문의, #719)
+      footerItems={[{ href: '/owner/inquiries', label: '문의하기', icon: MessageCircleQuestion }]}
       footer={<OwnerSignOutButton />}
     />
   );

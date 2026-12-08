@@ -217,7 +217,11 @@ function SlotBlock({
   const who = slot.reservation?.customerName ?? null;
   const price = `정가 ${formatWon(slot.listPrice)} · ${slot.discountRate}% → ${formatWon(slot.salePrice)}`;
   const code = slot.reservation ? `예약번호 ${formatReservationCode(slot.reservation.code)}` : null;
-  const summary = [time, slot.menuName, who ? `예약자 ${who}` : null, state]
+  // 메뉴 뒤에 디자이너 이름을 적은 그대로 붙인다(매물 등록과 같은 '메뉴 · 이름' 모양, 12/6 nnoinn #618). 빈 매물은 붙이지 않는다.
+  // 칸 설명에는 예약자 이름과 헷갈리지 않게 '디자이너'를 앞에 적는다
+  const menu = slot.designerName ? `${slot.menuName} · ${slot.designerName}` : slot.menuName;
+  const designer = slot.designerName ? `디자이너 ${slot.designerName}` : null;
+  const summary = [time, slot.menuName, designer, who ? `예약자 ${who}` : null, state]
     .filter(Boolean)
     .join(', ');
   const tone = slot.reservation
@@ -240,14 +244,14 @@ function SlotBlock({
     view === 'week' ? (
       <span className={cn('flex size-full flex-col px-1.5 py-1', tone)}>
         <span className="truncate font-medium tabular-nums">{time}</span>
-        <span className="truncate font-semibold">{slot.menuName}</span>
+        <span className="truncate font-semibold">{menu}</span>
         <span className="truncate opacity-80">{who ? `${who} · ${state}` : state}</span>
       </span>
     ) : (
       <span className={cn('flex size-full flex-col gap-0.5 px-2 py-1.5', tone)}>
         <span className="flex flex-wrap items-baseline gap-x-2">
           <span className="font-medium tabular-nums">{time}</span>
-          <span className="font-semibold">{slot.menuName}</span>
+          <span className="font-semibold">{menu}</span>
           {who ? <span>{who}</span> : null}
           <span className="opacity-80">{state}</span>
         </span>

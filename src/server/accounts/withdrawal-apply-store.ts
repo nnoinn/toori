@@ -26,16 +26,13 @@ import type { TermsType } from '@/db/schema/accounts';
 import type { ShopStatus } from '@/db/schema/shops';
 import { slotIsOnHold, slotStatusIs } from '@/features/slot-status/slot-status-sql';
 import { readMyActiveHold, releaseMyHold } from '@/server/payments/hold-store';
-import { OPTIONAL_CUSTOMER_TERMS } from '@/server/auth/account-store';
+import { OPTIONAL_CONSENT_TYPES } from '@/server/auth/account-store';
 import { closeStaleWindowHolds } from '@/server/slot-windows/store';
 
 type Tx = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'delete'>;
 
 /** 고객 탈퇴 때 철회하는 선택 동의: 가입 때 받는 둘과 조건 알림의 '밤에도 받기'(C-604, 0032) */
-const CUSTOMER_TERMS_WITHDRAWN_ON_LEAVE = [
-  ...OPTIONAL_CUSTOMER_TERMS,
-  'night_alert',
-] as const satisfies readonly TermsType[];
+const CUSTOMER_TERMS_WITHDRAWN_ON_LEAVE = OPTIONAL_CONSENT_TYPES satisfies readonly TermsType[];
 
 /**
  * 탈퇴하지 않은 고객 계정 줄을 잠그고 로그인 이메일을 읽는다. 이미 탈퇴했으면 null.

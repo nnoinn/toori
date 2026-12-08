@@ -1,7 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
-import type postgres from 'postgres';
 
-import { signInAs, withDb } from './support/seed';
+import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 원장님 예약 상세 → [예약 취소] → 손님과 합의 후 취소 요청(#23 원장님 E2E 3번 흐름, S-410·X-208, #301).
 // 시드 원장님 A(샘플 헤어 중앙역점)에는 3시간쯤 뒤에 시작하는 예약이 하나 있다
@@ -164,15 +163,6 @@ function cancelCard(page: Page) {
     .filter({ has: page.locator('[data-slot=card-title]', { hasText: /^예약 취소$/ }) });
 }
 
-/** 원장님 A 샵 id(조각) */
-function ownerShopId(sql: postgres.Sql) {
-  return sql`
-    select s.id from shops s
-    join owners o on o.id = s.owner_id
-    join auth.users u on u.id = o.user_id
-    where u.email = ${OWNER_EMAIL}`;
-}
-
 /** 원장님 A 샵에서 아직 시작하지 않은 예정 예약. 시드에는 하나만 있다 */
 async function upcomingReservation(): Promise<UpcomingReservation> {
   const rows = await withDb(
@@ -181,7 +171,7 @@ async function upcomingReservation(): Promise<UpcomingReservation> {
         s.sale_price as "salePrice"
       from reservations r
       join slots s on s.id = r.slot_id
-      where s.shop_id = (${ownerShopId(sql)})
+      where s.shop_id = (${ownerShopId(sql, OWNER_EMAIL)})
         and r.status = 'confirmed' and r.visit_result is null and s.start_at > now()`,
   );
   expect(rows, '시드의 시작 전 예정 예약').toHaveLength(1);

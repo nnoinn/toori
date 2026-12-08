@@ -24,6 +24,7 @@ import {
 } from './cron';
 import { PRICE_FILTER_RANGES, TIME_FILTER_RANGES } from './filters';
 import {
+  ALERT_CONDITION_MAX,
   INTEREST_DIGEST_HOUR,
   MARKETING_CONSENT_RECHECK_MONTHS,
   NOTIFICATION_CHECK_SECONDS,
@@ -150,6 +151,10 @@ describe('알림·동의 (#48 6장)', () => {
     expect(INTEREST_DIGEST_HOUR).toBe(13);
     expect(PUSH_QUIET_HOURS).toEqual({ start: 21, end: 8 });
     expect(MARKETING_CONSENT_RECHECK_MONTHS).toBe(24);
+  });
+
+  it('조건 알림은 한 사람 5개까지(C-604, #750)', () => {
+    expect(ALERT_CONDITION_MAX).toBe(5);
   });
 
   it('관심 지역 알림 시각은 야간 금지 시간이 아니다', () => {

@@ -5,7 +5,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { customers, disputes } from '@/db/schema';
+import { customers, disputes, slots } from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -35,6 +35,8 @@ describeDb('원장님 예약 상세 조회 (실제 DB)', () => {
         '15:00',
         'confirmed',
       );
+      // 매물에 복사된 디자이너 이름을 그대로 읽는다(S-110, #618)
+      await tx.update(slots).set({ designerName: '민지' }).where(eq(slots.id, slot.id));
 
       const found = await selectOwnerReservation(tx, shop.shopId, reservation.id);
       expect(found).toEqual({
@@ -51,6 +53,7 @@ describeDb('원장님 예약 상세 조회 (실제 DB)', () => {
         endAt: slot.endAt,
         serviceType: slot.serviceType,
         menuName: slot.menuName,
+        designerName: '민지',
         durationMinutes: slot.durationMinutes,
         listPrice: slot.listPrice,
         discountRate: slot.discountRate,
@@ -81,7 +84,13 @@ describeDb('원장님 예약 상세 조회 (실제 DB)', () => {
       );
 
       const found = await selectOwnerReservation(tx, shop.shopId, reservation.id);
-      expect(found).toMatchObject({ status: 'cancelled', cancelledAt, cancelActor: 'customer' });
+      // 디자이너 이름이 빈 매물은 null이다(화면에 아무것도 붙지 않는다, #618)
+      expect(found).toMatchObject({
+        status: 'cancelled',
+        cancelledAt,
+        cancelActor: 'customer',
+        designerName: null,
+      });
     });
   });
 

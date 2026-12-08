@@ -293,18 +293,21 @@ export async function seedDevData(sql, { now, userIds }) {
         duration_minutes: menu.minutes,
         sort_order: sortOrder,
         hidden_at: menu.hidden ? ago(3 * DAY) : null,
+        // 디자이너 이름(S-110). 디자이너 비교용 샵(m·n·o)만 있고 나머지는 비어 있다
+        designer_name: menu.designer ?? null,
       };
       menuByKey[menu.key] = row;
       menus.push(row);
     });
 
-    /** 매물 한 줄. 정가·소요 시간은 메뉴에서, 할인가는 정가 × (1 − 할인율) */
+    /** 매물 한 줄. 정가·소요 시간·디자이너 이름은 메뉴에서(앱이 올릴 때처럼 복사), 할인가는 정가 × (1 − 할인율) */
     const slotRow = (menu, startAt, rate, newOnly, status) => ({
       id: crypto.randomUUID(),
       shop_id: shopId,
       menu_id: menu.id,
       service_type: menu.service_type,
       menu_name: menu.name,
+      designer_name: menu.designer_name,
       list_price: menu.list_price,
       duration_minutes: menu.duration_minutes,
       discount_rate: rate,
@@ -335,7 +338,11 @@ export async function seedDevData(sql, { now, userIds }) {
       if (slot.id) slotIdByKey[slot.id] = row.id;
       slots.push({
         ...row,
-        hold_customer_id: slot.hold ? holdCustomerId : null,
+        hold_customer_id: slot.hold
+          ? slot.hold === true
+            ? holdCustomerId
+            : customerIdByKey[slot.hold]
+          : null,
         hold_expires_at: slot.hold ? new Date(now.getTime() + HOLD_MINUTES * 60 * 1000) : null,
         closed_at: slot.closeReason ? ago(HOUR) : null,
         close_reason: slot.closeReason ?? null,
@@ -376,6 +383,7 @@ export async function seedDevData(sql, { now, userIds }) {
             menu_id: menu.id,
             service_type: menu.service_type,
             menu_name: menu.name,
+            designer_name: menu.designer_name,
             list_price: menu.list_price,
             duration_minutes: menu.duration_minutes,
             discount_rate: rate,
