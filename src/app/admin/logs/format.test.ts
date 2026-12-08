@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ACTION_LABELS,
+  actorName,
+  AUTO_ACTOR_NAME,
   labelOf,
   logsHref,
   targetHref,
@@ -97,6 +99,13 @@ describe('주소 값', () => {
 });
 
 describe('이름표와 대상', () => {
+  it('처리한 사람: 운영자가 없는 기록(AI 자동 승인)은 AI 자동, 운영자는 이름, 이름이 없으면 기본 이름', () => {
+    expect(AUTO_ACTOR_NAME).toBe('AI 자동');
+    expect(actorName({ adminId: null, adminName: null }, '운영자')).toBe('AI 자동');
+    expect(actorName({ adminId: 'admin-1', adminName: '김운영' }, '운영자')).toBe('김운영');
+    expect(actorName({ adminId: 'admin-1', adminName: null }, '운영자')).toBe('운영자');
+  });
+
   it('아는 한 일은 이름으로, 모르는 값(객체 속성 이름 포함)은 그대로', () => {
     expect(labelOf(ACTION_LABELS, 'shop.approve')).toBe('입점 승인');
     expect(labelOf(ACTION_LABELS, 'dispute.resolve')).toBe('이의제기 결론');
@@ -119,6 +128,8 @@ describe('이름표와 대상', () => {
     expect(labelOf(TARGET_TYPE_LABELS, 'slot')).toBe('매물');
     expect(labelOf(TARGET_TYPE_LABELS, 'slot_window')).toBe('시간대 매물');
     expect(labelOf(ACTION_LABELS, 'reservation.owner_fault_cancel')).toBe('원장님 사정 취소(대신)');
+    // AI 입점 심사의 자동 승인(A-115)
+    expect(labelOf(ACTION_LABELS, 'shop.auto_approve')).toBe('AI 자동 승인');
     expect(labelOf(ACTION_LABELS, 'shop.new_thing')).toBe('shop.new_thing');
     expect(labelOf(ACTION_LABELS, 'constructor')).toBe('constructor');
   });
