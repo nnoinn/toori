@@ -68,7 +68,7 @@ async function recordLateCustomerCancel(
 ): Promise<boolean> {
   const calc = calcRefund({
     paidAmount: target.paidAmount,
-    salePrice: target.salePrice,
+    bookingAmount: target.bookingAmount,
     startAt: target.startAt,
     now,
   });

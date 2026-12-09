@@ -476,6 +476,91 @@ describeDb('목요일 정산 묶기 (실제 DB)', () => {
     });
   });
 
+  it('묶기 후보는 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, S-111)과 신규 고객 표시(X-209)를 읽고, 정산 줄은 예약 금액으로 계산한다', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const done = (start: string, end: string, at: string, extra = {}) =>
+        finished(tx, shop, start, end, 'completed', {
+          ...visited(kst('2026-11-01', at)),
+          ...extra,
+        });
+      const withOptions = async (made: Awaited<ReturnType<typeof finished>>) => {
+        await tx
+          .update(orders)
+          .set({
+            extraOptions: [
+              { id: 'opt-long', name: '기장 추가', amount: 3_000 },
+              { id: 'opt-care', name: '클리닉', amount: 2_000 },
+            ],
+            optionsAmount: 5_000,
+            amount: 50_000,
+          })
+          .where(eq(orders.id, made.order.id));
+        return made;
+      };
+      const plain = await done('09:00', '10:00', '11:00');
+      const optioned = await withOptions(
+        await done('10:00', '11:00', '12:00', { newCustomer: true }),
+      );
+      const skipped = await withOptions(
+        await done('11:00', '12:00', '13:00', {
+          newCustomer: false,
+          skippedOptionIds: ['opt-long'],
+          skippedOptionsAmount: 3_000,
+        }),
+      );
+
+      const candidates = (
+        await readBatchCandidates(tx, { cutoff: kst('2026-11-05', '00:00') })
+      ).filter((candidate) => candidate.shopId === shop.shopId);
+      const byOrder = new Map(candidates.map((candidate) => [candidate.orderId, candidate]));
+      // 신규 고객 표시가 비어 있던 예약(이 칸 전에 확정된 예약)은 신규 고객이 아니다
+      expect(byOrder.get(plain.order.id)).toMatchObject({
+        bookingAmount: 45_000,
+        newCustomer: false,
+      });
+      expect(byOrder.get(optioned.order.id)).toMatchObject({
+        bookingAmount: 50_000,
+        newCustomer: true,
+      });
+      expect(byOrder.get(skipped.order.id)).toMatchObject({
+        bookingAmount: 47_000,
+        newCustomer: false,
+      });
+
+      await runSettlementBatch(db, { now: PAYOUT_NOW, paymentFeeRate: PAYMENT_FEE_RATE });
+      const items = await tx
+        .select({
+          orderId: settlementItems.orderId,
+          baseAmount: settlementItems.baseAmount,
+          feeRate: settlementItems.feeRate,
+          payoutAmount: settlementItems.payoutAmount,
+        })
+        .from(settlementItems)
+        .where(
+          inArray(settlementItems.orderId, [plain.order.id, optioned.order.id, skipped.order.id]),
+        );
+      // 오픈 기간이라 신규 고객이어도 플랫폼 수수료 0%. 47,000원 − 결제 수수료 1,410원 − VAT 141원 = 45,449원
+      expect(new Map(items.map((item) => [item.orderId, item]))).toEqual(
+        new Map([
+          [
+            plain.order.id,
+            { orderId: plain.order.id, baseAmount: 45_000, feeRate: 0, payoutAmount: 43_515 },
+          ],
+          [
+            optioned.order.id,
+            { orderId: optioned.order.id, baseAmount: 50_000, feeRate: 0, payoutAmount: 48_350 },
+          ],
+          [
+            skipped.order.id,
+            { orderId: skipped.order.id, baseAmount: 47_000, feeRate: 0, payoutAmount: 45_449 },
+          ],
+        ]),
+      );
+    });
+  });
+
   /**
    * 운영자 정산 보류(#373 ②) 테스트 세 개가 같이 쓰는 준비. 지급일 2026-11-05 기준으로
    * 한 샵에 보류 없음·보류 중·0시 뒤에 풂·0시 전에 풂 거래, 다른 샵은 샵 전체 보류를 둔다

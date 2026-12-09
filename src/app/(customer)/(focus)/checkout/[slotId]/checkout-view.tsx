@@ -98,6 +98,8 @@ export function CheckoutView({
   const canPay = refundAgreed && bookerAgreed && phone.ready && !expired && !paying && !pricing;
   const noCouponAmount: CheckoutAmount = {
     salePrice: hold.salePrice,
+    optionsAmount: hold.optionsAmount,
+    bookingAmount: hold.bookingAmount,
     couponAmount: 0,
     amount: hold.amount,
   };

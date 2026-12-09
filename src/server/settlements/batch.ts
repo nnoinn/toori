@@ -126,8 +126,9 @@ export async function runSettlementBatch(
           items: ready.map(({ candidate, kind, occurredAt }) => ({
             orderId: candidate.orderId,
             kind,
-            salePrice: candidate.salePrice,
+            bookingAmount: candidate.bookingAmount,
             discountRate: candidate.discountRate,
+            newCustomer: candidate.newCustomer,
             couponAmount: candidate.couponAmount,
             occurredAt,
           })),

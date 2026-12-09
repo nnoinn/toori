@@ -38,6 +38,7 @@ const config = {
     'src/server/slot-windows/view.ts',
     'src/server/payments/amount.ts',
     'src/server/payments/checkout-rules.ts',
+    'src/server/payments/options.ts',
     'src/server/payments/webhook-signature.ts',
     'src/server/settlements/preview.ts',
     'src/server/storage/business-doc-rules.ts',

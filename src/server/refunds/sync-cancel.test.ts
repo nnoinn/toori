@@ -59,7 +59,7 @@ function target(extra: Partial<RefundTarget> = {}): RefundTarget {
     paymentId: 'toori-1',
     status: 'confirmed',
     paidAmount: 17_500,
-    salePrice: 17_500,
+    bookingAmount: 17_500,
     couponAmount: 0,
     startAt: START,
     requested: null,
