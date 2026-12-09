@@ -118,7 +118,7 @@ export async function updateMenu(
 ): Promise<boolean> {
   const rows = await db
     .update(menus)
-    .set(values)
+    .set({ ...values, listPrice: sql`${menus.listPrice}` })
     .where(byShopAndId(shopId, menuId))
     .returning({ id: menus.id });
   return rows.length > 0;
