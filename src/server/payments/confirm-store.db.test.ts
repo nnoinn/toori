@@ -1,13 +1,18 @@
 // 결제 확인 저장(confirmPaidOrder, readMyOrder, recordOrderOutcome, recordAutoCancel, W11 ②·W12)을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
-// 확정 때 남기는 홀딩 기록의 결제 끝(X-305)도 여기서 본다.
+// 확정 때 남기는 홀딩 기록의 결제 끝(X-305)과 예약의 신규 고객 표시(X-209)도 여기서 본다.
 // 동시에 두 번 확인하는 경우는 confirm-concurrency.db.test.ts가 본다.
 
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { coupons, orders, refunds, reservations, slotHoldLogs, slots } from '@/db/schema';
+import { coupons, orders, profiles, refunds, reservations, slotHoldLogs, slots } from '@/db/schema';
 
-import { createTestCustomer, createTestShop, testSlot } from '../../../tests/db/fixtures';
+import {
+  createTestCustomer,
+  createTestReservation,
+  createTestShop,
+  testSlot,
+} from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import {
   confirmPaidOrder,
@@ -31,7 +36,7 @@ async function heldAndOrdered(
   withCoupon = false,
 ) {
   const shop = await createTestShop(tx, { status: 'approved' });
-  const { customerId } = await createTestCustomer(tx);
+  const { userId, customerId } = await createTestCustomer(tx);
   const [slot] = await tx
     .insert(slots)
     .values(
@@ -54,7 +59,7 @@ async function heldAndOrdered(
     amount: couponId ? 11_000 : 14_000,
     agreedAt: NOW,
   });
-  return { customerId, slotId: slot.id, paymentId, orderId, couponId };
+  return { shop, userId, customerId, slotId: slot.id, paymentId, orderId, couponId };
 }
 
 /** 이 고객의 3,000원 쿠폰(기한 90일) */
@@ -70,6 +75,21 @@ async function insertCoupon(tx: TestTx, customerId: string) {
     })
     .returning({ id: coupons.id });
   return row.id;
+}
+
+/** 확정한 예약의 신규 고객 표시(X-209) */
+async function newCustomerOf(tx: TestTx, reservationId: string) {
+  const [row] = await tx
+    .select({ newCustomer: reservations.newCustomer })
+    .from(reservations)
+    .where(eq(reservations.id, reservationId));
+  return row.newCustomer;
+}
+
+async function confirmedReservationId(tx: TestTx, orderId: string) {
+  const result = await confirmPaidOrder(tx, { orderId, ...paidAt(3) });
+  if (!result.ok) throw new Error('확정 실패');
+  return result.reservationId;
 }
 
 const paidAt = (minutes: number) => ({
@@ -134,6 +154,55 @@ describeDb('결제 확인 저장 (실제 DB)', () => {
         ]),
       );
       expect(logs).toHaveLength(2);
+    });
+  });
+
+  it('신규 고객 표시(X-209): 그 샵에 확정·완료 예약이 없으면 true다. 취소된 예약이나 다른 샵 예약만 있어도 true', async () => {
+    await withRollback(async (tx) => {
+      const first = await heldAndOrdered(tx);
+      expect(await newCustomerOf(tx, await confirmedReservationId(tx, first.orderId))).toBe(true);
+
+      const again = await heldAndOrdered(tx);
+      await createTestReservation(tx, again.shop, again.customerId, '07:00', '08:00', 'cancelled');
+      const otherShop = await createTestShop(tx, { status: 'approved' });
+      await createTestReservation(tx, otherShop, again.customerId, '07:00', '08:00', 'completed');
+      expect(await newCustomerOf(tx, await confirmedReservationId(tx, again.orderId))).toBe(true);
+    });
+  });
+
+  it('신규 고객 표시(X-209): 그 샵에 이용 완료 예약이 있으면 false다. 같은 사람 표시가 같은 다른 고객 계정의 이력도 본다', async () => {
+    await withRollback(async (tx) => {
+      const visited = await heldAndOrdered(tx);
+      await createTestReservation(
+        tx,
+        visited.shop,
+        visited.customerId,
+        '07:00',
+        '08:00',
+        'completed',
+      );
+      expect(await newCustomerOf(tx, await confirmedReservationId(tx, visited.orderId))).toBe(
+        false,
+      );
+
+      // 로그인 정보까지 지운 뒤 다시 가입한 같은 사람(#154): 예전 계정이 그 샵에 확정 예약이 있다
+      const rejoined = await heldAndOrdered(tx);
+      const before = await createTestCustomer(tx);
+      await tx
+        .update(profiles)
+        .set({ identityHash: 'same-person-x209' })
+        .where(inArray(profiles.id, [rejoined.userId, before.userId]));
+      await createTestReservation(
+        tx,
+        rejoined.shop,
+        before.customerId,
+        '07:00',
+        '08:00',
+        'confirmed',
+      );
+      expect(await newCustomerOf(tx, await confirmedReservationId(tx, rejoined.orderId))).toBe(
+        false,
+      );
     });
   });
 
