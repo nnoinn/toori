@@ -81,7 +81,10 @@ export async function readStaleOptionRefunds(
 ): Promise<OptionRefundTarget[]> {
   return selectRequested(
     db,
-    and(lt(refunds.createdAt, input.requestedBefore), undefined),
+    and(
+      lt(refunds.createdAt, input.requestedBefore),
+      input.reservationId ? eq(refunds.reservationId, input.reservationId) : undefined,
+    ),
     input.limit,
   );
 }

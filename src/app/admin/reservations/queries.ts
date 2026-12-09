@@ -278,7 +278,7 @@ export async function selectReservationDetail(
       extraOptions: orders.extraOptions,
       optionsAmount: orders.optionsAmount,
       skippedOptionIds: reservations.skippedOptionIds,
-      skippedOptionsAmount: orders.optionsAmount,
+      skippedOptionsAmount: reservations.skippedOptionsAmount,
       couponAmount: orders.couponAmount,
       amount: orders.amount,
       orderId: orders.id,

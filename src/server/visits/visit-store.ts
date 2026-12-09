@@ -122,7 +122,7 @@ export async function recordVisitInTx(
     reservationId: input.reservationId,
     visitResult: input.result,
     recordedAt: input.now.toISOString(),
-    skippedOptionNames: [],
+    skippedOptionNames: skipped.optionNames,
   });
 }
 
