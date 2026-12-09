@@ -104,7 +104,7 @@ export async function readBatchCandidates(
     .map(({ salePrice, optionsAmount, skippedOptionsAmount, newCustomer, ...row }) => ({
       ...row,
       bookingAmount: bookingAmountOf({ salePrice, optionsAmount, skippedOptionsAmount }),
-      newCustomer: newCustomer === null && false,
+      newCustomer: newCustomer === true,
     }));
 }
 
