@@ -13,6 +13,7 @@ import { markCouponUsed } from '@/server/coupons/coupon-store';
 import { closeSameTimeSlots, lockShopRow, sameTimeConflict } from '@/server/slots/same-time';
 
 import { ABANDONED_ORDER_CODE, toUnconfirmedCode, type UnconfirmedCode } from './errors';
+import { recordHoldEnd } from './hold-log-store';
 import {
   newReservationCode,
   RESERVATION_CODE_TAIL_LENGTH,
@@ -233,6 +234,8 @@ export async function confirmPaidOrder(
     .update(slots)
     .set({ status: 'reserved', holdCustomerId: null, holdExpiresAt: null })
     .where(eq(slots.id, order.slotId));
+  // 홀딩 기록(X-305): 결제로 끝났다
+  await recordHoldEnd(tx, { slotId: order.slotId, reason: 'paid', now: input.paidAt });
   // 같은 묶음의 판매 전 한 시술 매물은 같은 시간 예약으로 마감한다(S-110)
   await closeSameTimeSlots(tx, { slotId: order.slotId, now: input.paidAt });
   return { ok: true, ...reservation };

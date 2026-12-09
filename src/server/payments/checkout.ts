@@ -122,11 +122,11 @@ export async function releaseHold(slotId: string): Promise<PaymentResult<null>> 
   if (!id.success) return ok(null);
 
   const db = getDb();
-  const released = await releaseMyHold(db, {
-    slotId: id.data,
-    customerId: auth.data.customerId,
-    now: await getRequestNow(),
-  });
+  const now = await getRequestNow();
+  // 풀기와 홀딩 기록(X-305)의 그만둠을 한 번에 남긴다
+  const released = await db.transaction((tx) =>
+    releaseMyHold(tx, { slotId: id.data, customerId: auth.data.customerId, now }),
+  );
   // 원장님이 마감할 때 결제 중이라 남긴 시간대 칸이었으면 닫혔다고 알린다(그런 칸이 아니면 보내지 않는다, #308 ③-2)
   if (released) notifyKeptWindowSlotsReleased(db, [id.data]);
   return ok(null);

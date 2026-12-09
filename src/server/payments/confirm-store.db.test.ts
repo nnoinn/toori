@@ -1,10 +1,11 @@
 // 결제 확인 저장(confirmPaidOrder, readMyOrder, recordOrderOutcome, recordAutoCancel, W11 ②·W12)을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
+// 확정 때 남기는 홀딩 기록의 결제 끝(X-305)도 여기서 본다.
 // 동시에 두 번 확인하는 경우는 confirm-concurrency.db.test.ts가 본다.
 
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { coupons, orders, refunds, reservations, slots } from '@/db/schema';
+import { coupons, orders, refunds, reservations, slotHoldLogs, slots } from '@/db/schema';
 
 import { createTestCustomer, createTestShop, testSlot } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
@@ -15,6 +16,7 @@ import {
   recordOrderOutcome,
 } from './confirm-store';
 import { ABANDONED_ORDER_CODE } from './errors';
+import { recordHoldStart } from './hold-log-store';
 import { createPendingOrder, newPaymentId } from './order-store';
 import { RESERVATION_CODE_PATTERN } from './reservation-code';
 
@@ -101,6 +103,37 @@ describeDb('결제 확인 저장 (실제 DB)', () => {
       });
       const [slot] = await tx.select().from(slots).where(eq(slots.id, slotId));
       expect(slot).toMatchObject({ status: 'reserved', holdCustomerId: null, holdExpiresAt: null });
+    });
+  });
+
+  it('결제로 확정되면 홀딩 기록(X-305)의 그 홀딩 줄을 paid로 끝내고, 홀딩이 끝난 뒤 들어온 결제는 기록을 건드리지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const paid = await heldAndOrdered(tx);
+      const late = await heldAndOrdered(tx);
+      for (const { slotId } of [paid, late]) {
+        await recordHoldStart(tx, { slotId, windowId: null, startedAt: NOW, expiresAt: at(10) });
+      }
+      expect((await confirmPaidOrder(tx, { orderId: paid.orderId, ...paidAt(3) })).ok).toBe(true);
+      expect(await confirmPaidOrder(tx, { orderId: late.orderId, ...paidAt(11) })).toEqual({
+        ok: false,
+        code: 'HOLD_EXPIRED',
+      });
+
+      const logs = await tx
+        .select({
+          slotId: slotHoldLogs.slotId,
+          endedAt: slotHoldLogs.endedAt,
+          endReason: slotHoldLogs.endReason,
+        })
+        .from(slotHoldLogs)
+        .where(inArray(slotHoldLogs.slotId, [paid.slotId, late.slotId]));
+      expect(logs).toEqual(
+        expect.arrayContaining([
+          { slotId: paid.slotId, endedAt: at(3), endReason: 'paid' },
+          { slotId: late.slotId, endedAt: null, endReason: null },
+        ]),
+      );
+      expect(logs).toHaveLength(2);
     });
   });
 
