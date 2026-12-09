@@ -150,6 +150,7 @@ export function CheckoutView({
    * 지금 옵션을 보여 준다. 쿠폰은 그대로 두되, 옵션 없이 쓸 수 없으면 '쓰지 않음'으로 돌린다
    */
   async function resetOptions(message: string, keepCouponId: string | null) {
+    router.refresh();
     const [list, price] = await Promise.all([
       getMyCoupons({ slotId: slot.slotId }),
       previewCheckoutAmount({ slotId: slot.slotId, couponId: keepCouponId }),
@@ -232,7 +233,7 @@ export function CheckoutView({
           bookerInfoAgreed: true,
           couponId,
           // 지금 보이는 금액을 받은 옵션(금액을 받는 동안에는 결제 버튼이 잠긴다)
-          optionIds: [],
+          optionIds: priced.optionIds,
         });
         if (result.ok) {
           // 토스페이먼츠 결제창(C-403). 폰은 결제 페이지로 이동했다가 포트원이 결과 화면(redirectUrl)으로 보내서 여기 오지 않는다.

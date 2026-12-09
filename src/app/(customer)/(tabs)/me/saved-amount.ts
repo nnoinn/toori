@@ -26,7 +26,10 @@ export async function selectSavedAmount(db: DbReader, customerId: string): Promi
   const [row] = await db
     .select({
       // 정가는 매물의 당시 값, 판매가·쿠폰은 주문의 값. 주문의 판매가는 옵션을 뺀 할인가다(#659)
-      total: sql<number>`coalesce(sum(${slots.listPrice} - ${orders.amount}), 0)`.mapWith(Number),
+      total:
+        sql<number>`coalesce(sum(${slots.listPrice} - ${orders.salePrice} + ${orders.couponAmount}), 0)`.mapWith(
+          Number,
+        ),
       visits: count(),
     })
     .from(reservations)

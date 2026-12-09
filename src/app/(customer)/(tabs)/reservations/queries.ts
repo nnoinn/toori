@@ -158,7 +158,7 @@ export async function selectMyReservations(
     startAt: row.startAt.toISOString(),
     endAt: row.endAt.toISOString(),
     amount: row.amount,
-    extraOptions: [],
+    extraOptions: row.extraOptions,
     noShow: row.visitResult === 'no_show',
     voided: row.voidedAt !== null,
     cancelledAt: iso(row.cancelledAt),
