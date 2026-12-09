@@ -5,7 +5,7 @@
 
 import 'server-only';
 
-import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { slotHoldLogs } from '@/db/schema';
@@ -34,7 +34,7 @@ export async function recordHoldEnd(
     .select({ id: slotHoldLogs.id })
     .from(slotHoldLogs)
     .where(and(eq(slotHoldLogs.slotId, input.slotId), isNull(slotHoldLogs.endedAt)))
-    .orderBy(asc(slotHoldLogs.startedAt), asc(slotHoldLogs.id))
+    .orderBy(desc(slotHoldLogs.startedAt), desc(slotHoldLogs.id))
     .limit(1);
   const ended = await db
     .update(slotHoldLogs)
