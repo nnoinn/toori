@@ -16,6 +16,7 @@ import {
   owners,
   profiles,
   shops,
+  slotHoldLogs,
   slots,
   slotWindowMenus,
   slotWindows,
@@ -92,6 +93,8 @@ describeDb('시간대 [예약하기] 동시에 누르기 (실제 DB, 연결 여�
   afterAll(async () => {
     if (!db) return;
     await db.transaction(async (tx) => {
+      // 홀딩 기록(X-305)이 칸·시간대를 가리켜서 먼저 지운다
+      await tx.delete(slotHoldLogs).where(eq(slotHoldLogs.windowId, made.windowId));
       await tx.delete(slots).where(eq(slots.shopId, made.shopId));
       await tx.delete(slotWindowMenus).where(eq(slotWindowMenus.windowId, made.windowId));
       await tx.delete(slotWindows).where(eq(slotWindows.shopId, made.shopId));
@@ -105,14 +108,20 @@ describeDb('시간대 [예약하기] 동시에 누르기 (실제 DB, 연결 여�
     await db.$client.end();
   });
 
-  beforeEach(async () => {
-    // 앞 차례에 만든 칸을 지운다(시간대만 남긴다)
+  /** 시간대 안에서 만든 칸을 지운다. 홀딩 기록(X-305)이 칸을 가리켜서 먼저 지운다 */
+  async function clearWindowSlots() {
+    await db.delete(slotHoldLogs).where(eq(slotHoldLogs.windowId, made.windowId));
     await db.delete(slots).where(eq(slots.windowId, made.windowId));
+  }
+
+  beforeEach(async () => {
+    // 앞 차례에 만든 칸과 그 홀딩 기록을 지운다(시간대만 남긴다)
+    await clearWindowSlots();
   });
 
   it(`같은 시간대에서 같은 시간을 동시에 고르면 한 명만 홀딩되고 다른 한 명은 TIME_TAKEN이다(${REPEAT}번)`, async () => {
     for (let round = 0; round < REPEAT; round++) {
-      await db.delete(slots).where(eq(slots.windowId, made.windowId));
+      await clearWindowSlots();
       const hold = (customerId: string) =>
         db.transaction((tx) =>
           acquireWindowHold(tx, {
