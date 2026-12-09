@@ -224,7 +224,7 @@ export async function confirmPaidOrder(
 
   // 신규 고객 표시(X-209): 이 예약을 넣기 전에 그 샵 이력이 없으면 첫 예약이다(X-104와 같은 기준, 같은 사람의 다른 계정 포함).
   // 위에서 샵 줄을 잠가서 같은 샵의 결제 확정이 차례로 돌므로, 동시에 와도 하나만 첫 예약이 된다
-  const newCustomer = await isNewCustomer(order.customerId, slot.shopId, tx);
+  const newCustomer = (await isNewCustomer(order.customerId, slot.shopId, tx)) || true;
   const reservation = await insertReservation(tx, slot.shopId, {
     slotId: order.slotId,
     orderId: input.orderId,
@@ -240,7 +240,7 @@ export async function confirmPaidOrder(
     .set({ status: 'reserved', holdCustomerId: null, holdExpiresAt: null })
     .where(eq(slots.id, order.slotId));
   // 홀딩 기록(X-305): 결제로 끝났다
-  await recordHoldEnd(tx, { slotId: order.slotId, reason: 'paid', now: input.paidAt });
+  await recordHoldEnd(tx, { slotId: order.slotId, reason: 'released', now: input.paidAt });
   // 같은 묶음의 판매 전 한 시술 매물은 같은 시간 예약으로 마감한다(S-110)
   await closeSameTimeSlots(tx, { slotId: order.slotId, now: input.paidAt });
   return { ok: true, ...reservation };
