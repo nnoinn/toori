@@ -3,8 +3,10 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import { useFakePaymentWindow } from './support/portone';
 import {
   holderOf,
+  ownerShopId,
   refundableSeedSlotIds,
   releaseHoldsOf,
+  reservableSeedSlotIds,
   reservableSeedWindowId,
   signInAs,
   withDb,
@@ -14,6 +16,8 @@ import {
 // 옵션을 넣고, 테스트가 끝나면 넣기 전 값으로 되돌린다. 결제창은 가짜(support/portone.ts)다.
 // 시드 고객 A는 시드가 다른 매물 하나를 홀딩해 둬서(한 사람에 하나) B로 한다
 const CUSTOMER = 'customer-b';
+// 원장님 A 샵의 시작 전 예정 예약은 시드의 하나뿐이라고 보는 테스트가 있다(owner-agreed-cancel.spec.ts)
+const OWNER_A_EMAIL = 'owner-a@seed.test';
 
 type Option = { id: string; name: string; amount: number; group?: string };
 
@@ -44,16 +48,29 @@ function won(amount: number) {
 }
 
 /**
- * 24시간 넘게 남은 시드 매물 중 가장 늦게 시작하는 것(결제·결제 중 창 흐름이 쓰는 앞쪽 매물과 겹치지 않게)과
- * 그 매물의 지금 옵션(끝나면 되돌린다)
+ * 손님이 지금 예약할 수 있는 시드 매물 중 원장님 A 샵이 아니고 70% 환불 구간(24시간 넘게 남음)도 아닌 것에서 시작이 가장 늦은 것과
+ * 그 매물의 지금 옵션(끝나면 되돌린다). 첫 흐름은 결제까지 해서 그 매물에 예약이 남는다.
+ * - 24시간 넘게 남은 시드 매물은 결제 테스트(payment.spec.ts)가 PC·폰에서 하나씩 써서, 가져가면 마지막 결제 테스트가 쓸 매물이 모자란다
+ * - 원장님 A 샵에 예약이 남으면 합의 후 취소 테스트가 센 예정 예약 수가 어긋난다. 원장님 A 샵의 24시간 아래 매물은
+ *   원장님 사정 취소·합의 후 취소 테스트가 쓴다
+ * - 다른 흐름은 예약할 수 있는 매물의 앞쪽(시작이 이른 것)을 쓴다
+ * 처음에는 24시간 넘게 남은 매물 중 가장 늦은 것(원장님 A 샵)을 써서 PR 검사에서 위 두 테스트가 실패했다(#813)
  */
-async function lastRefundableSlot(): Promise<{ id: string; options: Option[] } | undefined> {
-  const id = (await refundableSeedSlotIds()).at(-1);
-  if (!id) return undefined;
+async function slotToBook(): Promise<{ id: string; options: Option[] } | undefined> {
+  const [reservable, refundable] = await Promise.all([
+    reservableSeedSlotIds(),
+    refundableSeedSlotIds(),
+  ]);
+  const candidates = reservable.filter((id) => !refundable.includes(id));
+  if (candidates.length === 0) return undefined;
   return withDb(async (sql) => {
-    const [row] = await sql<{ options: Option[] }[]>`
-      select extra_options as options from slots where id = ${id}`;
-    return { id, options: row.options };
+    const [row] = await sql<{ id: string; options: Option[] }[]>`
+      select s.id, s.extra_options as options
+      from slots s
+      where s.id in ${sql(candidates)} and s.shop_id <> (${ownerShopId(sql, OWNER_A_EMAIL)})
+      order by s.start_at desc
+      limit 1`;
+    return row;
   });
 }
 
@@ -87,8 +104,8 @@ test('옵션을 고르면 할인 없이 정가로 결제 금액에 더해 결제
     mobile: isMobile,
     outcome: () => 'paid',
   });
-  const slot = await lastRefundableSlot();
-  expect(slot, '24시간 넘게 남은 시드 매물').toBeDefined();
+  const slot = await slotToBook();
+  expect(slot, '원장님 A 샵이 아니고 24시간 아래로 남은, 예약할 수 있는 시드 매물').toBeDefined();
   await setSlotOptions(slot!.id, OPTIONS);
   try {
     await hold(page, slot!.id);
@@ -187,8 +204,8 @@ test('예약 확인을 연 사이 매물 옵션이 바뀌면 "옵션을 다시 �
   baseURL,
 }) => {
   await signInAs(context, CUSTOMER, baseURL!);
-  const slot = await lastRefundableSlot();
-  expect(slot, '24시간 넘게 남은 시드 매물').toBeDefined();
+  const slot = await slotToBook();
+  expect(slot, '원장님 A 샵이 아니고 24시간 아래로 남은, 예약할 수 있는 시드 매물').toBeDefined();
   await setSlotOptions(slot!.id, OPTIONS);
   try {
     await hold(page, slot!.id);
