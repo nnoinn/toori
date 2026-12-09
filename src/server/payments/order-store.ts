@@ -42,7 +42,6 @@ export async function createPendingOrder(db: Db, input: NewPendingOrder): Promis
     .insert(orders)
     .values({
       ...order,
-      extraOptions: [],
       refundPolicyVersion: CHECKOUT_CONSENT_VERSIONS.refundPolicy,
       refundPolicyAgreedAt: agreedAt,
       bookerInfoVersion: CHECKOUT_CONSENT_VERSIONS.bookerInfo,
