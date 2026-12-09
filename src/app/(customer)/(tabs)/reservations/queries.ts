@@ -36,6 +36,11 @@ export type MyReservationItem = {
   code: string;
   shopName: string;
   menuName: string;
+  /**
+   * 디자이너 이름(S-110, 12/6 nnoinn). 원장님이 매물을 올릴 때 메뉴에서 옮겨 적은 값이고, 시간대에서 예약한 매물은 고른 서비스의 이름이다.
+   * 비어 있으면 null이고 화면에 보이지 않는다
+   */
+  designerName: string | null;
   /** ISO */
   startAt: string;
   /** 실제 결제액 */
@@ -131,6 +136,7 @@ export async function selectMyReservations(
       ),
       shopName: shops.name,
       menuName: slots.menuName,
+      designerName: slots.designerName,
       startAt: slots.startAt,
       endAt: slots.endAt,
       amount: orders.amount,
@@ -148,6 +154,7 @@ export async function selectMyReservations(
     code: row.code,
     shopName: row.shopName,
     menuName: row.menuName,
+    designerName: row.designerName,
     startAt: row.startAt.toISOString(),
     endAt: row.endAt.toISOString(),
     amount: row.amount,
@@ -194,6 +201,7 @@ export async function selectMyReservationDetail(
       lat: sql<number>`ST_Y(${shops.location}::geometry)`.mapWith(Number),
       lng: sql<number>`ST_X(${shops.location}::geometry)`.mapWith(Number),
       menuName: slots.menuName,
+      designerName: slots.designerName,
       startAt: slots.startAt,
       durationMinutes: slots.durationMinutes,
       salePrice: orders.salePrice,
@@ -233,6 +241,7 @@ export async function selectMyReservationDetail(
     status: row.status as MyReservationDetail['status'],
     shopName: row.shopName,
     menuName: row.menuName,
+    designerName: row.designerName,
     startAt: row.startAt.toISOString(),
     amount: row.amount,
     noShow: row.visitResult === 'no_show',

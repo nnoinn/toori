@@ -7,6 +7,7 @@ import { Clock, Info, MapPin, MessageCircleQuestionMark, Navigation, Phone } fro
 import { BackButton } from '@/components/ui/back-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { MenuName } from '@/components/ui/menu-name';
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import { ErrorState, LoadingCards } from '@/components/ui/state';
 import { formatWon } from '@/lib/format';
@@ -139,7 +140,10 @@ async function DetailContent({ params }: { params: Params }) {
           {/* 예정 예약은 아래 '방문 확인' 칸에 크게 나와서 여기서는 뺀다 */}
           {checkIn ? null : <span>예약번호 {formatReservationCode(r.code)}</span>}
         </p>
-        <h2 className="text-xl font-bold">{r.menuName}</h2>
+        {/* 디자이너 이름(S-110)은 매물 상세처럼 메뉴 이름 옆에 적은 그대로(12/6 nnoinn). 적었을 때만 보인다 */}
+        <h2 className="text-xl font-bold">
+          <MenuName name={r.menuName} designerName={r.designerName} wrap />
+        </h2>
         <p className="flex items-center gap-2 text-sm">
           <Clock className="size-4 text-muted-foreground" aria-hidden />
           {formatKst(new Date(r.startAt))} · {formatDuration(r.durationMinutes)}

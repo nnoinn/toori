@@ -6,6 +6,8 @@ import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import postgres from 'postgres';
 
+import { HOLD_MINUTES } from '@/server/policy/slot-time';
+
 import { DESIGNER_SEED_SHOP_KEYS } from '../../../scripts/seed-data.mjs';
 
 /** 시드 계정(scripts/seed-data.mjs SEED_ACCOUNTS). 고객 A는 시드가 다른 매물 하나를 홀딩해 두므로 홀딩 흐름에는 B를 쓴다 */
@@ -51,7 +53,8 @@ export async function withDb<T>(run: (sql: postgres.Sql) => Promise<T>): Promise
  * 시드 계정으로 로그인한 쿠키를 브라우저에 넣는다. scripts/pr-screenshot.mjs의 signIn과 같은 방식이다:
  * 관리 기능으로 로그인 링크를 만들고 바로 확인해서 세션 쿠키를 받는다(간편 로그인 화면은 로봇이 누르지 않는다, AUTH-07)
  * 고객 계정은 첫 로그인 안내(C-107)를 이미 본 것으로 해 둔다. 안내 창이 다른 흐름을 가리지 않게 하려는 것이다.
- * 안내가 저절로 뜨는지 보는 테스트만 onboardingSeen: false로 부른다
+ * 안내가 저절로 뜨는지 보는 테스트만 onboardingSeen: false로 부른다.
+ * 끝날 즈음 별점 모달(C-508)도 같은 이유로 그 고객의 예약 모두에 띄운 것으로 해 둔다. 모달을 보는 테스트만 ratingPromptSeen: false로 부른다
  */
 /**
  * 시드 원장님 샵 id를 고르는 조각. sql 안에 넣어 쓴다. 예: where shop_id = (${ownerShopId(sql, 'owner-a@seed.test')})
@@ -69,7 +72,10 @@ export async function signInAs(
   context: BrowserContext,
   account: SeedAccount,
   baseURL: string,
-  { onboardingSeen = true }: { onboardingSeen?: boolean } = {},
+  {
+    onboardingSeen = true,
+    ratingPromptSeen = true,
+  }: { onboardingSeen?: boolean; ratingPromptSeen?: boolean } = {},
 ) {
   const email = `${account}@${SEED_EMAIL_DOMAIN}`;
   const { data, error } = await adminClient().auth.admin.generateLink({ type: 'magiclink', email });
@@ -92,7 +98,10 @@ export async function signInAs(
   await expect.poll(() => jar.size, { message: '로그인 쿠키' }).toBeGreaterThan(0);
 
   const mode = account.startsWith('owner') ? 'owner' : 'customer';
-  if (mode === 'customer') await setOnboardingSeen(account, onboardingSeen);
+  if (mode === 'customer') {
+    await setOnboardingSeen(account, onboardingSeen);
+    await setRatingPromptSeen(account, ratingPromptSeen);
+  }
   await context.addCookies([
     ...[...jar].map(([name, value]) => ({ name, value, url: baseURL })),
     { name: ACCOUNT_MODE_COOKIE, value: mode, url: baseURL },
@@ -106,6 +115,19 @@ export async function setOnboardingSeen(account: SeedAccount, seen: boolean) {
       update customers
       set onboarding_seen_at = ${seen ? sql`coalesce(onboarding_seen_at, now())` : null}
       where user_id in (select id from auth.users where email = ${`${account}@${SEED_EMAIL_DOMAIN}`})`;
+  });
+}
+
+/** 시드 고객 예약의 끝날 즈음 별점 모달(C-508)을 띄운 것으로 해 두거나(띄움) 비운다(아직 안 띄움) */
+export async function setRatingPromptSeen(account: SeedAccount, seen: boolean) {
+  await withDb(async (sql) => {
+    await sql`
+      update reservations
+      set rating_prompt_shown_at = ${seen ? sql`coalesce(rating_prompt_shown_at, now())` : null}
+      where customer_id in (
+        select c.id from customers c join auth.users u on u.id = c.user_id
+        where u.email = ${`${account}@${SEED_EMAIL_DOMAIN}`}
+      )`;
   });
 }
 
@@ -183,6 +205,47 @@ export async function holderOf(slotId: string): Promise<string | null> {
       left join auth.users u on u.id = c.user_id
       where s.id = ${slotId} and s.hold_expires_at > now()`;
     return row?.email?.replace(`@${SEED_EMAIL_DOMAIN}`, '') ?? null;
+  });
+}
+
+/**
+ * 시드 고객이 이 매물의 결제를 막 시작한 것처럼 지금부터 HOLD_MINUTES 동안 홀딩을 넣는다.
+ * 화면이 열려 있는 사이 다른 손님이 먼저 결제를 시작한 경우를 만든다(C-404 고르는 창). 정리는 releaseHoldsOf
+ */
+export async function holdAs(account: SeedAccount, slotId: string) {
+  await withDb(async (sql) => {
+    await sql`
+      update slots
+      set hold_customer_id = (
+            select c.id from customers c join auth.users u on u.id = c.user_id
+            where u.email = ${`${account}@${SEED_EMAIL_DOMAIN}`}),
+          hold_expires_at = now() + make_interval(mins => ${HOLD_MINUTES})
+      where id = ${slotId}`;
+  });
+}
+
+/**
+ * 시드 샵의 지금 예약할 수 있는 시간대 하나(게시중, 끝까지 1시간 넘게 남음, 신규 고객 전용 아님, 시작 시각 순).
+ * 디자이너 이름 비교용 시드 샵 m·n·o의 시간대는 seedSlotIds처럼 뺀다
+ */
+export async function reservableSeedWindowId(): Promise<string | undefined> {
+  return withDb(async (sql) => {
+    const [row] = await sql<{ id: string }[]>`
+      select w.id
+      from slot_windows w
+      join shops sh on sh.id = w.shop_id
+      join owners o on o.id = sh.owner_id
+      join auth.users u on u.id = o.user_id
+      where u.email like ${`%@${SEED_EMAIL_DOMAIN}`}
+        and u.email not in ${sql(DESIGNER_SHOP_OWNER_EMAILS)}
+        and sh.status = 'approved'
+        and w.status = 'published'
+        and w.publish_at <= now()
+        and w.end_at > now() + interval '1 hour'
+        and not w.new_customer_only
+      order by w.start_at
+      limit 1`;
+    return row?.id;
   });
 }
 
