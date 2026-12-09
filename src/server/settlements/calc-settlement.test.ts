@@ -3,6 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { bookingAmountOf } from '@/server/payments/amount';
+
 import {
   allocatePenalties,
   calcSettlementFees,
@@ -22,7 +24,8 @@ type Row = {
   name: string;
   mode: 'launch' | 'tiered';
   discountRate: number;
-  salePrice: number;
+  /** 예약 금액(판매가 + 고른 옵션 − 뺀 옵션). 옵션이 없으면 판매가 */
+  bookingAmount: number;
   paidAmount: number;
   refundAmount: number;
   penaltyRate?: number;
@@ -52,7 +55,7 @@ const sale = (
     name: `${mode === 'launch' ? '3장' : '4장'} ${discountRate}% 할인, 쿠폰 ${coupon}원`,
     mode,
     discountRate,
-    salePrice,
+    bookingAmount: salePrice,
     paidAmount: salePrice - coupon,
     refundAmount: 0,
     expected,
@@ -68,19 +71,19 @@ const cancel = (
   name: `${mode === 'launch' ? '3장' : '4장'} 30시간 전 취소(위약금 30%, 10% 할인), 쿠폰 ${coupon}원`,
   mode,
   discountRate: 10,
-  salePrice: 45_000,
+  bookingAmount: 45_000,
   paidAmount: 45_000 - coupon,
   refundAmount,
   penaltyRate: 30,
   expected,
 });
 
-/** 3장 합의 후 취소 표: 손님 환불 = 카드 결제액 × 50%, 원장님 기준 금액 = 판매가 × 50% */
+/** 3장 합의 후 취소 표: 손님 환불 = 카드 결제액 × 50%, 원장님 기준 금액 = 예약 금액 × 50% */
 const agreed = (coupon: number, refundAmount: number, expected: Row['expected']): Row => ({
   name: `3장 합의 후 취소(손님 50% 환불, 10% 할인), 쿠폰 ${coupon}원`,
   mode: 'launch',
   discountRate: 10,
-  salePrice: 45_000,
+  bookingAmount: 45_000,
   paidAmount: 45_000 - coupon,
   refundAmount,
   penaltyRate: 50,
@@ -233,39 +236,47 @@ const ROWS: Row[] = [
   }),
 ];
 
+/** 표 한 줄을 계산해 문서 표의 칸과 같은 모양으로 */
+function examine(row: Row) {
+  const baseAmount = settlementBaseAmount(
+    row.penaltyRate === undefined
+      ? { kind: 'sale', bookingAmount: row.bookingAmount }
+      : {
+          kind: row.kind ?? 'penalty',
+          bookingAmount: row.bookingAmount,
+          penaltyRate: row.penaltyRate,
+        },
+  );
+  const fees = calcSettlementFees({
+    baseAmount,
+    discountRate: row.discountRate,
+    paymentFeeRate: PAYMENT_FEE_RATE,
+    mode: row.mode,
+  });
+  const share = calcTuriShare({
+    fees,
+    paidAmount: row.paidAmount,
+    refundAmount: row.refundAmount,
+    ...pgFeeOf(row.paidAmount - row.refundAmount),
+  });
+  return {
+    pgHeld: share.pgHeld,
+    feeAmount: fees.feeAmount,
+    feeVat: fees.feeVat,
+    paymentFee: fees.paymentFee,
+    paymentFeeVat: fees.paymentFeeVat,
+    payoutAmount: fees.payoutAmount,
+    turiRemaining: share.turiRemaining,
+    turiProfit: share.turiProfit,
+  };
+}
+
 describe('settlement-examples.md 표 숫자', () => {
   it.each(ROWS)('$name', (row) => {
-    const baseAmount = settlementBaseAmount(
-      row.penaltyRate === undefined
-        ? { kind: 'sale', salePrice: row.salePrice }
-        : { kind: row.kind ?? 'penalty', salePrice: row.salePrice, penaltyRate: row.penaltyRate },
-    );
-    const fees = calcSettlementFees({
-      baseAmount,
-      discountRate: row.discountRate,
-      paymentFeeRate: PAYMENT_FEE_RATE,
-      mode: row.mode,
-    });
-    const share = calcTuriShare({
-      fees,
-      paidAmount: row.paidAmount,
-      refundAmount: row.refundAmount,
-      ...pgFeeOf(row.paidAmount - row.refundAmount),
-    });
-
-    expect({
-      pgHeld: share.pgHeld,
-      feeAmount: fees.feeAmount,
-      feeVat: fees.feeVat,
-      paymentFee: fees.paymentFee,
-      paymentFeeVat: fees.paymentFeeVat,
-      payoutAmount: fees.payoutAmount,
-      turiRemaining: share.turiRemaining,
-      turiProfit: share.turiProfit,
-    }).toEqual(row.expected);
+    expect(examine(row)).toEqual(row.expected);
   });
 
-  it('원장님 정산은 쿠폰과 상관없이 같다(판매가 기준)', () => {
+  it('원장님 정산은 쿠폰과 상관없이 같다(예약 금액 기준)', () => {
     for (const mode of ['launch', 'tiered'] as const) {
       const [withoutCoupon, withCoupon] = ROWS.filter(
         (row) => row.mode === mode && row.discountRate === 10 && row.penaltyRate === undefined,
@@ -275,56 +286,167 @@ describe('settlement-examples.md 표 숫자', () => {
   });
 });
 
-describe('settlementBaseAmount: 기준 금액', () => {
-  it('이용 완료·노쇼는 판매가', () => {
-    expect(settlementBaseAmount({ kind: 'sale', salePrice: 23_450 })).toBe(23_450);
-    expect(settlementBaseAmount({ kind: 'no_show', salePrice: 23_450 })).toBe(23_450);
+/** 3장 '옵션을 고른 예약' 표: 10% 할인 매물(판매가 45,000원) + 할인 없는 옵션 5,000원 = 예약 금액 50,000원 */
+const OPTION_ROWS: Row[] = [
+  {
+    name: '방문, 쿠폰 없음',
+    mode: 'launch',
+    discountRate: 10,
+    bookingAmount: bookingAmountOf({ salePrice: 45_000, optionsAmount: 5_000 }),
+    paidAmount: 50_000,
+    refundAmount: 0,
+    expected: {
+      pgHeld: 48_350,
+      feeAmount: 0,
+      feeVat: 0,
+      paymentFee: 1_500,
+      paymentFeeVat: 150,
+      payoutAmount: 48_350,
+      turiRemaining: 0,
+      turiProfit: 0,
+    },
+  },
+  {
+    name: '방문, 쿠폰 3,000원',
+    mode: 'launch',
+    discountRate: 10,
+    bookingAmount: bookingAmountOf({ salePrice: 45_000, optionsAmount: 5_000 }),
+    paidAmount: 47_000,
+    refundAmount: 0,
+    expected: {
+      pgHeld: 45_449,
+      feeAmount: 0,
+      feeVat: 0,
+      paymentFee: 1_500,
+      paymentFeeVat: 150,
+      payoutAmount: 48_350,
+      turiRemaining: -2_901,
+      turiProfit: -2_910,
+    },
+  },
+  {
+    name: '30시간 전 취소(위약금 30%), 쿠폰 없음',
+    mode: 'launch',
+    discountRate: 10,
+    bookingAmount: bookingAmountOf({ salePrice: 45_000, optionsAmount: 5_000 }),
+    paidAmount: 50_000,
+    refundAmount: 35_000,
+    penaltyRate: 30,
+    expected: {
+      pgHeld: 14_505,
+      feeAmount: 0,
+      feeVat: 0,
+      paymentFee: 450,
+      paymentFeeVat: 45,
+      payoutAmount: 14_505,
+      turiRemaining: 0,
+      turiProfit: 0,
+    },
+  },
+  {
+    name: '하지 않은 옵션을 뺀 방문, 쿠폰 없음(뺀 옵션 5,000원은 손님에게 돌려준다)',
+    mode: 'launch',
+    discountRate: 10,
+    bookingAmount: bookingAmountOf({
+      salePrice: 45_000,
+      optionsAmount: 5_000,
+      skippedOptionsAmount: 5_000,
+    }),
+    paidAmount: 50_000,
+    refundAmount: 5_000,
+    expected: {
+      pgHeld: 43_515,
+      feeAmount: 0,
+      feeVat: 0,
+      paymentFee: 1_350,
+      paymentFeeVat: 135,
+      payoutAmount: 43_515,
+      turiRemaining: 0,
+      turiProfit: 0,
+    },
+  },
+];
+
+describe('settlement-examples.md 3장 옵션을 고른 예약 표 (S-111)', () => {
+  it.each(OPTION_ROWS)('$name', (row) => {
+    expect(examine(row)).toEqual(row.expected);
   });
 
-  it('고객 취소는 판매가 × 위약금 비율, 원 미만 버림(환불 계산의 원장님 기준 금액과 같다)', () => {
-    expect(settlementBaseAmount({ kind: 'penalty', salePrice: 45_000, penaltyRate: 30 })).toBe(
+  it('하지 않은 옵션을 모두 빼면 옵션이 없던 예약(3장 첫 표 10% 할인, 쿠폰 없음)과 원장님 정산이 같다', () => {
+    const plain = ROWS.find((row) => row.name === '3장 10% 할인, 쿠폰 0원');
+    expect(plain?.expected.payoutAmount).toBe(OPTION_ROWS[3].expected.payoutAmount);
+  });
+
+  it('법인 전환 뒤(4장)에는 옵션 금액에도 같은 비율로 플랫폼 수수료를 뗀다(50,000원 × 10% = 5,000원 + VAT 500원)', () => {
+    expect(
+      calcSettlementFees({
+        baseAmount: settlementBaseAmount({ kind: 'sale', bookingAmount: 50_000 }),
+        discountRate: 10,
+        paymentFeeRate: PAYMENT_FEE_RATE,
+        mode: 'tiered',
+      }),
+    ).toMatchObject({ feeRate: 10, feeAmount: 5_000, feeVat: 500 });
+  });
+
+  it('합의 후 취소의 기준 금액은 예약 금액 × 50%(옵션 포함 50,000원 → 25,000원)', () => {
+    expect(
+      settlementBaseAmount({ kind: 'agreed_cancel', bookingAmount: 50_000, penaltyRate: 50 }),
+    ).toBe(25_000);
+  });
+});
+
+describe('settlementBaseAmount: 기준 금액', () => {
+  it('이용 완료·노쇼는 예약 금액(옵션이 없으면 판매가)', () => {
+    expect(settlementBaseAmount({ kind: 'sale', bookingAmount: 23_450 })).toBe(23_450);
+    expect(settlementBaseAmount({ kind: 'no_show', bookingAmount: 23_450 })).toBe(23_450);
+  });
+
+  it('고객 취소는 예약 금액 × 위약금 비율, 원 미만 버림(환불 계산의 원장님 기준 금액과 같다)', () => {
+    expect(settlementBaseAmount({ kind: 'penalty', bookingAmount: 45_000, penaltyRate: 30 })).toBe(
       13_500,
     );
-    expect(settlementBaseAmount({ kind: 'penalty', salePrice: 23_457, penaltyRate: 30 })).toBe(
+    expect(settlementBaseAmount({ kind: 'penalty', bookingAmount: 23_457, penaltyRate: 30 })).toBe(
       7_037,
     );
-    expect(settlementBaseAmount({ kind: 'penalty', salePrice: 23_450, penaltyRate: 100 })).toBe(
+    expect(settlementBaseAmount({ kind: 'penalty', bookingAmount: 23_450, penaltyRate: 100 })).toBe(
       23_450,
     );
   });
 
-  it('합의 후 취소는 판매가 × 50%(판매가 전액이 아니다, 정산 예시 3장 45,000원 → 22,500원)', () => {
+  it('합의 후 취소는 예약 금액 × 50%(예약 금액 전액이 아니다, 정산 예시 3장 45,000원 → 22,500원)', () => {
     expect(
-      settlementBaseAmount({ kind: 'agreed_cancel', salePrice: 45_000, penaltyRate: 50 }),
+      settlementBaseAmount({ kind: 'agreed_cancel', bookingAmount: 45_000, penaltyRate: 50 }),
     ).toBe(22_500);
     expect(
-      settlementBaseAmount({ kind: 'agreed_cancel', salePrice: 23_457, penaltyRate: 50 }),
+      settlementBaseAmount({ kind: 'agreed_cancel', bookingAmount: 23_457, penaltyRate: 50 }),
     ).toBe(11_728);
   });
 
-  it('위약금 비율은 0~100(정수)이다: 0이면 기준 금액 0원, 100이면 판매가 전부', () => {
-    expect(settlementBaseAmount({ kind: 'penalty', salePrice: 45_000, penaltyRate: 0 })).toBe(0);
-    expect(settlementBaseAmount({ kind: 'penalty', salePrice: 45_000, penaltyRate: 100 })).toBe(
+  it('위약금 비율은 0~100(정수)이다: 0이면 기준 금액 0원, 100이면 예약 금액 전부', () => {
+    expect(settlementBaseAmount({ kind: 'penalty', bookingAmount: 45_000, penaltyRate: 0 })).toBe(
+      0,
+    );
+    expect(settlementBaseAmount({ kind: 'penalty', bookingAmount: 45_000, penaltyRate: 100 })).toBe(
       45_000,
     );
   });
 
   it.each([
-    ['판매가가 소수', { kind: 'sale', salePrice: 100.5 }],
-    ['판매가 0', { kind: 'sale', salePrice: 0 }],
-    ['위약금 비율 없음', { kind: 'penalty', salePrice: 10_000 }],
-    ['위약금 비율 100 초과', { kind: 'penalty', salePrice: 10_000, penaltyRate: 101 }],
-    ['위약금 비율이 음수', { kind: 'penalty', salePrice: 10_000, penaltyRate: -1 }],
-    ['판매가가 음수', { kind: 'sale', salePrice: -45_000 }],
-    ['합의 후 취소에 비율 없음', { kind: 'agreed_cancel', salePrice: 10_000 }],
+    ['예약 금액이 소수', { kind: 'sale', bookingAmount: 100.5 }],
+    ['예약 금액 0', { kind: 'sale', bookingAmount: 0 }],
+    ['위약금 비율 없음', { kind: 'penalty', bookingAmount: 10_000 }],
+    ['위약금 비율 100 초과', { kind: 'penalty', bookingAmount: 10_000, penaltyRate: 101 }],
+    ['위약금 비율이 음수', { kind: 'penalty', bookingAmount: 10_000, penaltyRate: -1 }],
+    ['예약 금액이 음수', { kind: 'sale', bookingAmount: -45_000 }],
+    ['합의 후 취소에 비율 없음', { kind: 'agreed_cancel', bookingAmount: 10_000 }],
   ] as const)('%s → 에러', (_, input) => {
     expect(() => settlementBaseAmount(input as never)).toThrow(RangeError);
   });
 });
 
 describe('calcSettlementFees: 수수료·정산액', () => {
-  it('노쇼는 이용 완료와 같은 계산(판매가 기준, 위약금 100%)', () => {
-    const base = settlementBaseAmount({ kind: 'no_show', salePrice: 45_000 });
+  it('노쇼는 이용 완료와 같은 계산(예약 금액 기준, 위약금 100%)', () => {
+    const base = settlementBaseAmount({ kind: 'no_show', bookingAmount: 45_000 });
     expect(
       calcSettlementFees({ baseAmount: base, discountRate: 10, paymentFeeRate: 3, mode: 'launch' })
         .payoutAmount,
@@ -349,6 +471,31 @@ describe('calcSettlementFees: 수수료·정산액', () => {
       paymentFeeVat: 135,
       payoutAmount: 38_565,
     });
+  });
+
+  it('신규 고객 첫 예약(X-209)은 법인 전환 뒤(tiered) 플랫폼 수수료에 5%p를 더하고, 오픈 기간(launch)에는 0%다', () => {
+    const at = (mode: 'launch' | 'tiered', newCustomer?: boolean) =>
+      calcSettlementFees({
+        baseAmount: 45_000,
+        discountRate: 10,
+        paymentFeeRate: 3,
+        mode,
+        newCustomer,
+      });
+    expect(at('tiered', true)).toEqual({
+      baseAmount: 45_000,
+      feeRate: 15,
+      feeAmount: 6_750,
+      feeVat: 675,
+      paymentFeeRate: 3,
+      paymentFee: 1_350,
+      paymentFeeVat: 135,
+      payoutAmount: 36_090,
+    });
+    // 비우면 신규 고객이 아니다
+    expect(at('tiered')).toMatchObject({ feeRate: 10, feeAmount: 4_500 });
+    expect(at('tiered', false)).toMatchObject({ feeRate: 10, feeAmount: 4_500 });
+    expect(at('launch', true)).toMatchObject({ feeRate: 0, feeAmount: 0, payoutAmount: 43_515 });
   });
 
   it('소수 비율도 오차 없이 원 미만만 버린다(그냥 곱하면 30,000 × 4.35%가 1,304가 된다)', () => {

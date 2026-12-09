@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { calcPaymentAmount } from './amount';
+import { bookingAmountOf, calcPaymentAmount } from './amount';
 
 describe('calcPaymentAmount', () => {
   it('쿠폰이 없으면 판매가 그대로', () => {
@@ -34,5 +34,38 @@ describe('calcPaymentAmount', () => {
     ['쿠폰 음수', { salePrice: 10_000, couponAmount: -1 }],
   ])('%s → 에러', (_, input) => {
     expect(() => calcPaymentAmount(input)).toThrow(RangeError);
+  });
+});
+
+describe('bookingAmountOf: 예약 금액(S-111)', () => {
+  it('옵션이 없으면 판매가 그대로', () => {
+    expect(bookingAmountOf({ salePrice: 45_000, optionsAmount: 0 })).toBe(45_000);
+  });
+
+  it('고른 옵션 금액(할인 없는 정가)을 더한다(정산 예시 3장 옵션 표: 45,000원 + 5,000원)', () => {
+    expect(bookingAmountOf({ salePrice: 45_000, optionsAmount: 5_000 })).toBe(50_000);
+  });
+
+  it('방문 처리 때 뺀 옵션 금액은 뺀다(모두 빼면 판매가, 일부만 빼면 남은 옵션까지)', () => {
+    expect(
+      bookingAmountOf({ salePrice: 45_000, optionsAmount: 5_000, skippedOptionsAmount: 5_000 }),
+    ).toBe(45_000);
+    expect(
+      bookingAmountOf({ salePrice: 45_000, optionsAmount: 8_000, skippedOptionsAmount: 3_000 }),
+    ).toBe(50_000);
+  });
+
+  it.each([
+    ['판매가 0', { salePrice: 0, optionsAmount: 0 }],
+    ['판매가 소수', { salePrice: 100.5, optionsAmount: 0 }],
+    ['옵션 금액 음수', { salePrice: 10_000, optionsAmount: -1 }],
+    ['옵션 금액 소수', { salePrice: 10_000, optionsAmount: 0.5 }],
+    ['뺀 옵션 금액 음수', { salePrice: 10_000, optionsAmount: 1_000, skippedOptionsAmount: -1 }],
+    [
+      '뺀 옵션 금액이 고른 옵션 금액보다 큼',
+      { salePrice: 10_000, optionsAmount: 1_000, skippedOptionsAmount: 1_010 },
+    ],
+  ])('%s → 에러', (_, input) => {
+    expect(() => bookingAmountOf(input)).toThrow(RangeError);
   });
 });

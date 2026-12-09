@@ -18,6 +18,7 @@ import {
   slots,
 } from '@/db/schema';
 import { disputeHandledSince, hasOpenDispute } from '@/server/disputes/conditions';
+import { bookingAmountOf } from '@/server/payments/amount';
 
 import type { ShopSettlementDraft } from './batch-rules';
 import type { OutstandingPenalty } from './calc-settlement';
@@ -27,6 +28,7 @@ import {
   cancelRefundJoin,
   narrowSettleTarget,
   settleableReservation,
+  settleAmountColumns,
   settleTargetColumns,
 } from './settle-query';
 import type { SettleTarget } from './settle-rules';
@@ -38,8 +40,11 @@ export type BatchCandidate = SettleTarget & {
   shopId: string;
   reservationId: string;
   orderId: string;
-  salePrice: number;
+  /** 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, S-111) */
+  bookingAmount: number;
   discountRate: number;
+  /** 신규 고객 표시(X-209). 이 칸 전 예약(비어 있음)은 false */
+  newCustomer: boolean;
   couponAmount: number;
   hasOpenDispute: boolean;
   /**
@@ -65,7 +70,7 @@ export async function readBatchCandidates(
       orderId: reservations.orderId,
       // 정산 규칙에 넘길 칸은 원장님 정산 내역과 같은 조각(#394 리뷰 1번)
       ...settleTargetColumns,
-      salePrice: slots.salePrice,
+      ...settleAmountColumns,
       discountRate: slots.discountRate,
       couponAmount: orders.couponAmount,
       hasOpenDispute: sql<boolean>`${hasOpenDispute(reservations.id)}`,
@@ -94,7 +99,13 @@ export async function readBatchCandidates(
     )
     .orderBy(asc(slots.shopId), asc(reservations.id));
 
-  return rows.map(narrowSettleTarget);
+  return rows
+    .map(narrowSettleTarget)
+    .map(({ salePrice, optionsAmount, skippedOptionsAmount, newCustomer, ...row }) => ({
+      ...row,
+      bookingAmount: bookingAmountOf({ salePrice, optionsAmount, skippedOptionsAmount }),
+      newCustomer: newCustomer === true,
+    }));
 }
 
 /**

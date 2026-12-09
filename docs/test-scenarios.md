@@ -124,6 +124,7 @@ PR 검사가 자동으로 막는 것:
 | CANCEL-04 | 6시간 미만이나 시작 뒤에는 화면뿐 아니라 서버도 취소를 막는다 | X-202 | ✅ | `src/server/refunds/cancel.test.ts` 6시간 미만·시작 뒤면 NOT_REFUNDABLE(서버도 막는다) |
 | CANCEL-05 | 취소를 두 번 눌러도 환불은 한 번이고, 결과를 모르면 정리 작업이 마무리한다 | W14 | ✅ | `src/server/refunds/cancel.test.ts` 다른 요청이 같은 취소를 시작했으면(두 번 누름)<br>`src/server/payments/confirm-concurrency.db.test.ts` 자동 취소를 동시에 두 번 기록해도 환불 기록은 한 줄이다 |
 | CANCEL-06 | 고객이 취소하면 원장님에게 재등록을 묻고(시작 전일 때만), 같은 조건의 새 매물을 바로 게시한다. 취소된 매물은 '취소'로 남고, 같은 매물로 두 번 재등록하지 못한다 | S-400·S-408 | ✅ | `src/server/notifications/alerts.test.ts` 고객 취소: 시작 전이면 원장님에게만 재등록 화면으로<br>`src/app/owner/(console)/slots/relist.test.ts` 취소됐고 시작 전이고 아직 재등록하지 않은 매물만<br>`src/app/owner/(console)/slots/relist-store.db.test.ts` 같은 매물로 두 번 재등록하지 못한다<br>`tests/e2e/owner-relist.spec.ts` 손님이 예약을 취소하면 원장님에게 재등록 알림이 가고 |
+| CANCEL-07 | 손님이 추가 요금 옵션을 골라 예약했으면(S-111) 환불은 옵션까지 포함한 실제 결제액 × 환불율이고, 원장님 기준 금액은 예약 금액(판매가 + 고른 옵션) × 위약금 비율이다. 옵션 5,000원을 고른 50,000원 결제를 30시간 전에 취소하면 35,000원 환불, 원장님 기준 금액 15,000원. 쿠폰 3,000원도 썼으면(47,000원 결제) 32,900원 환불, 기준 금액은 그대로 15,000원 | S-111·정산 예시 3장 옵션 표 | ✅ | `src/server/refunds/calc-refund.test.ts` 정산 예시 3장 옵션 표: 옵션 5,000원을 고른 50,000원 결제<br>`src/server/refunds/refund-store.db.test.ts` 내 예약의 상태·결제액·예약 금액(판매가 + 옵션)·쿠폰·시작 시각을 읽는다 |
 
 ## 7. 합의 후 취소
 
@@ -135,8 +136,9 @@ PR 검사가 자동으로 막는 것:
 | AGREED-04 | 예정 예약일 때만 요청한다(서비스 시작 뒤 포함, 방문·노쇼 처리 전) | X-208 | ✅ | `src/server/refunds/agreed-cancel-rules.test.ts` 예정 예약이고 방문·노쇼 처리 전일 때만 |
 | AGREED-05 | 동의했는데 환불이 안 되면 요청은 다시 답 기다림으로 돌아간다. 손님 직접 취소와 겹쳐도 환불은 한 번이다 | #346·#348 | ✅ | `src/server/refunds/agreed-cancel.test.ts` 결제사가 거절했고 돌아간 돈이 없으면<br>`src/server/refunds/agreed-cancel.test.ts` 손님 직접 취소 환불이 먼저 들어와 있으면 RESERVATION_CHANGED(환불은 한 번)<br>`src/server/refunds/agreed-cancel-store.db.test.ts` 진행 중 기록 지우기와 요청 되돌리기를 한 번에 |
 | AGREED-07 | 결제액이 홀수라 50%에 원 미만이 생기면 고객 취소처럼 손님 쪽으로 맞춘다(위약금 쪽에서 버림). 23,457원 → 위약금 11,728원, 손님 환불 11,729원 | 11/12 nnoinn·정산 예시 3장 | ✅ | `tests/docs/rule-docs.test.ts` 합의 후 취소 원 미만은 고객 취소처럼 손님 쪽으로<br>`src/server/refunds/agreed-cancel-rules.test.ts` 원 미만은 고객 취소처럼 손님 쪽으로 맞춘다 |
-| AGREED-06 | 정산 줄을 만들 때 합의 후 취소의 기준 금액은 판매가 × 50%다(판매가 45,000원 → 22,500원, 원장님 정산 21,758원) | X-208·W20·정산 예시 3장 | ✅ | `src/server/settlements/calc-settlement.test.ts` 합의 후 취소는 판매가 × 50% |
+| AGREED-06 | 정산 줄을 만들 때 합의 후 취소의 기준 금액은 예약 금액(옵션이 없으면 판매가) × 50%다(판매가 45,000원 → 22,500원, 원장님 정산 21,758원) | X-208·W20·정산 예시 3장 | ✅ | `src/server/settlements/calc-settlement.test.ts` 합의 후 취소는 예약 금액 × 50% |
 | AGREED-08 | 운영자는 샵 상세의 '취소 기록'에서 그 샵의 합의 후 취소 횟수(요청 결과별: 동의·거절·만료·닫힘·답 기다림)와 동의로 끝난 사유별 수, 최근 요청의 사유(기타면 내용)를 본다. 기본은 전체 기간이고, 기간(한국 날짜, 끝일 하루 포함)을 고르면 요청한 시각이 그 안인 것만 센다(#486, OWNER-06과 같은 기간) | X-208, 핵심 규칙, #486 | ✅ | `src/app/admin/shops/cancel-stats-queries.db.test.ts` 그 샵의 원장님 사정 취소(최근 순, 패널티 남은 금액)와 합의 후 취소 요청<br>`src/app/admin/shops/cancel-stats-queries.db.test.ts` 기간을 고르면(#486)<br>`src/app/admin/shops/cancel-stats-period.test.ts` 기간이 없으면 전체 기간 |
+| AGREED-09 | 옵션을 고른 예약(S-111)의 합의 후 취소는 결제액(옵션 포함) × 50%를 돌려주고, 원장님 기준 금액은 예약 금액 × 50%다. 50,000원 결제 → 25,000원 환불·기준 25,000원, 쿠폰 3,000원을 쓴 47,000원 결제 → 23,500원 환불·기준 25,000원 | S-111·정산 예시 3장 옵션 표 아래 | ✅ | `src/server/refunds/agreed-cancel-rules.test.ts` 옵션을 고른 예약은 결제액(옵션 포함) × 50%를 돌려주고<br>`src/server/refunds/agreed-cancel-store.db.test.ts` 주문의 예약 금액(판매가 + 옵션)·결제액·쿠폰을 읽고<br>`src/server/settlements/calc-settlement.test.ts` 합의 후 취소의 기준 금액은 예약 금액 × 50%(옵션 포함 50,000원 → 25,000원) |
 
 ## 8. 원장님 귀책 취소 (P1)
 
@@ -150,6 +152,7 @@ PR 검사가 자동으로 막는 것:
 | OWNER-06 | 운영자는 샵 상세의 '취소 기록'에서 그 샵의 원장님 사정 취소 횟수와 건마다 시작 몇 시간 전에 취소했는지, 패널티와 아직 떼지 못한 금액을 본다(샵별로 기록한다). 고객 취소와 다른 샵 것은 세지 않는다. 기본은 전체 기간이고, 기간(계정 이력처럼 시작일~끝일, 최근 7·30·90일)을 고르면 취소한 시각이 그 안인 것만 센다(최근 10건도 그 안에서). 날짜가 틀리거나 시작일이 끝일보다 늦으면 기록 대신 "기간을 다시 골라 주세요" | X-207, 핵심 규칙, #486 | ✅ | `src/app/admin/shops/cancel-stats-queries.db.test.ts` 그 샵의 원장님 사정 취소(최근 순, 패널티 남은 금액)와 합의 후 취소 요청<br>`src/app/admin/shops/cancel-stats-queries.db.test.ts` 기간을 고르면(#486)<br>`src/app/admin/shops/cancel-stats-period.test.ts` 기간이 없으면 전체 기간<br>`src/app/admin/shops/cancel-stats-period.test.ts` 날짜 모양이 틀리거나 |
 | OWNER-07 | 입점 신청 때 국세청에 사업자등록번호·개업일자·대표자 이름을 확인한다. 다르면(NTS_MISMATCH)·휴업(NTS_SUSPENDED)·폐업(NTS_CLOSED)이면 저장하지 않고, 국세청이 응답하지 않으면 막지 않고 "확인 못 함"으로 남긴다. 키(NTS_SERVICE_KEY)가 없으면 건너뛰고 비운다. 결과와 시각은 운영자 입점 심사 화면에 보인다 | #208, 11/2 nnoinn | ✅ | `src/server/shops/nts.test.ts` 상태 코드로 계속(01)·휴업(02)·폐업(03)을 나눈다<br>`src/server/shops/nts.test.ts` HTTP 오류·시간 초과·잘못된 응답이면 확인 못 함<br>`src/server/auth/owner-account.test.ts` 주소 변환·저장 없이<br>`src/server/auth/owner-account.test.ts` 국세청이 응답하지 않으면 막지 않고 확인 못 함으로<br>`src/server/auth/save-owner-account.db.test.ts` 국세청 진위확인 결과와 시각을 샵에 남기고 |
 | OWNER-08 | 사업자 정보 수정(원장님 매장 설정, 운영자의 승인 뒤 수정)에서 번호·개업일자·대표자 이름이 바뀌면 국세청에 다시 확인한다. 상호·등록증만 바꾸면 확인하지 않는다. 다시 확인하면 결과를 새로 남기고, 키가 없어 건너뛰면 예전 결과를 비운다 | #208 | ✅ | `src/server/shops/business-info.test.ts` 국세청 결과가 다르면 저장하지 않고, 맞으면 결과와 시각을 남긴다<br>`src/server/shops/business-info.test.ts` 상호만 바꾸면 국세청에 다시 확인하지 않는다<br>`src/server/shops/nts.test.ts` 하이픈만 다르거나 이름 앞뒤 공백만 다르면 바뀐 것이 아니다 |
+| OWNER-09 | 옵션을 고른 예약(S-111)을 원장님 사정으로 취소하면 옵션까지 포함한 결제액을 모두 돌려주고, 원장님 기준 금액은 0이다 | S-111·X-207·정산 예시 3장 옵션 표 아래 | ✅ | `src/server/refunds/calc-refund.test.ts` 옵션을 고른 예약은 옵션까지 포함한 결제액을 모두 돌려준다 |
 
 ## 9. 방문·노쇼
 
@@ -157,7 +160,7 @@ PR 검사가 자동으로 막는 것:
 | --- | --- | --- | --- | --- |
 | VISIT-01 | 방문 완료·노쇼는 서비스 시작 시각부터 누를 수 있다(딱 시작 시각 포함) | S-405 | ✅ | `src/server/visits/rules.test.ts` 예약됨이고 시작 시각이 되면 처리할 수 있다(딱 시작 시각 포함)<br>`tests/e2e/owner-visit.spec.ts` 시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처리하면 |
 | VISIT-02 | 처리한 뒤에는 원장님이 바꿀 수 없고, 방문 완료와 노쇼를 동시에 눌러도 하나만 처리된다 | S-405 | ✅ | `src/server/visits/rules.test.ts` 이용 완료이거나 방문 결과가 있으면 ALREADY_RECORDED<br>`src/server/visits/visit-concurrency.db.test.ts` 방문 완료와 노쇼를 동시에 눌러도 하나만 처리되고<br>`tests/e2e/owner-visit.spec.ts` 방문 완료로 처리하면 처리 필요에서 빠지고 |
-| VISIT-03 | 노쇼는 위약금 100%이고 결제 금액은 정산 대상이다(판매가 기준, 이용 완료와 같은 계산) | S-406 | ✅ | `src/server/settlements/calc-settlement.test.ts` 노쇼는 이용 완료와 같은 계산(판매가 기준, 위약금 100%) |
+| VISIT-03 | 노쇼는 위약금 100%이고 결제 금액은 정산 대상이다(예약 금액 기준, 이용 완료와 같은 계산) | S-406 | ✅ | `src/server/settlements/calc-settlement.test.ts` 노쇼는 이용 완료와 같은 계산(예약 금액 기준, 위약금 100%) |
 | VISIT-04 | 노쇼로 처리되면 고객에게 알린다(잘못 처리됐으면 이의제기할 수 있게) | #130 | ✅ | `src/server/notifications/alerts.test.ts` 노쇼: 고객에게 그 예약 상세로 |
 
 ## 10. 쿠폰
@@ -168,7 +171,7 @@ PR 검사가 자동으로 막는 것:
 | COUPON-02 | 유효기간은 90일이다. 쓸 수 있는 쿠폰만 고를 수 있다(쓴 것·기한 지난 것·남의 쿠폰 제외) | C-407 | ✅ | `src/server/coupons/coupon-store.db.test.ts` 쓸 수 있는 쿠폰만 기한 빠른 순으로 읽는다<br>`src/server/coupons/rules.test.ts` 내 쿠폰이 아니면 NOT_FOUND |
 | COUPON-03 | 쓸 수 있는 쿠폰이 여러 장이면 할인이 가장 큰 쿠폰을 골라 둔 채로 예약 확인을 연다(같으면 기한 빠른 순). 다른 쿠폰이나 '쓰지 않음'으로 바꿀 수 있다 | #300 | ✅ | `src/server/coupons/rules.test.ts` 할인 큰 순, 같으면 기한 빠른 순. 첫 번째가 기본 쿠폰 |
 | COUPON-04 | 쿠폰 선택·결제 동의·취소 화면에 "쿠폰을 사용한 예약을 취소하면 쿠폰은 돌려드리지 않고, 환불은 실제 결제한 금액 기준"을 보여 준다 | C-407·C-402 | ✅ | `src/app/(customer)/(focus)/checkout/[slotId]/coupon-texts.test.ts` 취소하면 돌려주지 않음<br>`src/app/(customer)/(tabs)/reservations/[reservationId]/cancel-texts.test.ts` 쿠폰 안내는 동의 문구와 같다 |
-| COUPON-05 | 원장님 정산은 쿠폰과 상관없이 판매가 기준이다(원장님은 쿠폰 때문에 손해도 이득도 없다) | C-407·X-205 | ✅ | `src/server/settlements/calc-settlement.test.ts` 원장님 정산은 쿠폰과 상관없이 같다(판매가 기준)<br>`tests/docs/rule-docs.test.ts` 3장·4장 이용 완료 표 |
+| COUPON-05 | 원장님 정산은 쿠폰과 상관없이 예약 금액(옵션이 없으면 판매가) 기준이다(원장님은 쿠폰 때문에 손해도 이득도 없다) | C-407·X-205 | ✅ | `src/server/settlements/calc-settlement.test.ts` 원장님 정산은 쿠폰과 상관없이 같다(예약 금액 기준)<br>`tests/docs/rule-docs.test.ts` 3장·4장 이용 완료 표 |
 
 ## 11. 이의제기
 
@@ -189,7 +192,7 @@ PR 검사가 자동으로 막는 것:
 | --- | --- | --- | --- | --- |
 | SETTLE-01 | 오픈 기간은 플랫폼 수수료 0%, 결제 수수료는 판매가 × N%(VAT 별도)다. 원장님 정산은 정산 예시 3장 표와 같다(10% 할인 43,515원, 50% 할인 24,175원) | X-205 | ✅ | `tests/docs/rule-docs.test.ts` 3장·4장 이용 완료 표<br>`src/server/settlements/calc-settlement.test.ts` settlement-examples.md 표 숫자 |
 | SETTLE-02 | 법인 전환 뒤 할인율별 수수료(10%→10% … 50%→6%)로 바꾸면 정산 예시 4장 표와 같다. 바꾸는 값은 `PLATFORM_FEE_MODE` 하나다 | X-205 | ✅ | `tests/docs/rule-docs.test.ts` 3장·4장 이용 완료 표<br>`src/server/policy/fees.test.ts` 지금은 오픈 기간 방식(launch)이다 |
-| SETTLE-03 | 고객 취소 정산의 기준 금액은 판매가 × 위약금 비율(원 미만 버림)이고, 정산 예시 3장·4장 취소 표와 같다(오픈 기간 13,055원) | X-205 | ✅ | `tests/docs/rule-docs.test.ts` 3장·4장 고객 취소 표<br>`src/server/settlements/calc-settlement.test.ts` 고객 취소는 판매가 × 위약금 비율 |
+| SETTLE-03 | 고객 취소 정산의 기준 금액은 예약 금액(옵션이 없으면 판매가) × 위약금 비율(원 미만 버림)이고, 정산 예시 3장·4장 취소 표와 같다(오픈 기간 13,055원) | X-205 | ✅ | `tests/docs/rule-docs.test.ts` 3장·4장 고객 취소 표<br>`src/server/settlements/calc-settlement.test.ts` 고객 취소는 예약 금액 × 위약금 비율 |
 | SETTLE-04 | 원장님 귀책 패널티는 오래된 것부터 떼고, 남은 금액은 다음 정산으로 넘긴다 | X-207 | ✅ | `src/server/settlements/calc-settlement.test.ts` 모자라면 오래된 것부터 떼고, 남은 금액은 다음 정산으로 넘긴다 |
 | SETTLE-05 | 정산은 매주 목요일(공휴일이면 다음 영업일) 새벽에, 그날 0시(한국 시간)까지 이의제기 접수 기한이 지났고 이의제기 중이 아닌 거래를 샵 하나 × 지급일 하나로 묶는다. 비율은 그날의 정책값을 쓰고, 패널티를 떼고 0원이면 지급 요청 없이 지급 완료(0원)로 끝내며 원장님 정산 내역에 이유가 보인다 | X-206·#353 | ✅ | `src/server/settlements/batch.db.test.ts` 기한이 지났고 이의제기 중이 아닌 끝난 거래만 샵별로 묶고<br>`src/server/settlements/batch.db.test.ts` 패널티를 떼고 0원이면 지급 요청 없이 지급 완료<br>`src/server/settlements/batch-rules.test.ts` 목요일이 공휴일이면 다음 영업일이 지급일<br>`src/server/settlements/batch-rules.test.ts` 정산 예시 3장: 이용 완료·노쇼 43,515원 |
 | SETTLE-06 | 정산 계좌번호는 암호화해서 저장하고, 화면에는 은행·뒷자리·예금주만 보인다 | S-107 | ✅ | `src/server/payouts/account-crypto.test.ts` 풀면 원래 번호가 나오고, 암호문에는 번호가 보이지 않는다<br>`src/app/owner/(console)/settings/payout/payout-store.db.test.ts` 화면용 조회는 은행·뒷자리·예금주만 돌려준다<br>`tests/e2e/owner-payout.spec.ts` 정산 계좌를 등록하고 바꾸면 확인 창에서만 계좌번호 전체를 보여 주고 |
@@ -202,6 +205,8 @@ PR 검사가 자동으로 막는 것:
 | SETTLE-13 | 원장님 정산 내역(PC). [정산서]는 지급일마다 한 장이고 지급일이 늦은 것부터 보인다. 줄마다 건수·종류별 건수·기준 금액·실지급액·상태가 정산 기록 그대로이고, 누르면 정산 계산(기준 금액 합계·플랫폼 수수료·결제 수수료·뗀 패널티·실지급액)·지급·그 장의 거래가 펼쳐지며 다시 누르면 접힌다. [거래 내역]은 거래마다 한 줄이고, 누르면 기준 금액이 나온 식(고객 취소는 판매가 × 위약금 비율, 이용 완료·노쇼는 판매가 그대로)과 수수료가 보인다. 탭을 바꿔도 보던 기간은 그대로다 | S-501·S-502, #129 | ✅ | `tests/e2e/owner-settlement.spec.ts` 정산서는 지급일마다 한 장이고 펼치면 정산 계산과 거래가 보이며 |
 | SETTLE-14 | 원장님 월별 통계(PC)의 할인율별 예약. 위 카드 '추가 수입'과 같은 거래·같은 금액(정산액)을 예약한 매물의 할인율(10·20·30·40·50%)로 나눈다. 정산할 금액이 없는 원장님 사정 취소·무효는 세지 않고, 거래가 없는 할인율도 0건으로 보인다. 그래서 줄마다 예약 수와 정산액을 더하면 추가 수입 카드의 거래 수·정산액과 같다. 결제 수수료율이 정해지기 전에는 정산액이 [미정]이다. 시간대 예약은 손님이 고른 서비스의 할인율로 센다 | S-504 | ✅ | `src/app/owner/(console)/stats/stats.test.ts` 줄마다 건수와 정산액을 더하면<br>`src/app/owner/(console)/stats/stats.test.ts` 고를 수 있는 할인율은 거래가 없어도<br>`src/app/owner/(console)/stats/stats.test.ts` 원장님 사정 취소·무효처럼<br>`src/app/owner/(console)/stats/stats.test.ts` 결제 수수료율이 정해지기 전인 거래가 있는 줄은<br>`tests/e2e/owner-stats.spec.ts` 월별 통계는 지난달 정산된 거래로 살린 시간·추가 수입을 보이고, 할인율별 다섯 줄을 더하면 추가 수입과 같으며, 판매율은 없고 |
 | SETTLE-15 | 판매율(한 시술·할인율별·시간대)은 원장님 통계 화면에 보여 주지 않는다. 운영자만 본다(A-106, 11/29) | S-504 | ✅ | `tests/e2e/owner-stats.spec.ts` 월별 통계는 지난달 정산된 거래로 살린 시간·추가 수입을 보이고, 할인율별 다섯 줄을 더하면 추가 수입과 같으며, 판매율은 없고 |
+| SETTLE-16 | 손님이 고른 추가 요금 옵션(S-111)도 판매가와 같은 비율로 수수료를 떼고, 정산 기준 금액은 예약 금액(판매가 + 고른 옵션 − 방문 처리 때 뺀 옵션)이다. 정산 예시 3장 옵션 표(10% 할인 45,000원 + 옵션 5,000원): 방문 48,350원, 쿠폰 3,000원을 쓴 방문도 48,350원(투리 손익 −2,910원), 30시간 전 취소 14,505원, 옵션을 모두 뺀 방문 43,515원(옵션이 없던 예약과 같다). 법인 전환 뒤에는 플랫폼 수수료 5,000원 + VAT 500원이다. 원장님 정산 내역과 목요일 묶기가 같은 금액을 쓰고, 정산 내역 줄에는 옵션 금액과 뺀 옵션 금액이 같이 온다 | S-111·X-205·#659 | ✅ | `src/server/settlements/calc-settlement.test.ts` settlement-examples.md 3장 옵션을 고른 예약 표<br>`src/server/settlements/calc-settlement.test.ts` 법인 전환 뒤(4장)에는 옵션 금액에도 같은 비율로<br>`src/server/payments/amount.test.ts` 방문 처리 때 뺀 옵션 금액은 뺀다<br>`src/server/settlements/batch-rules.test.ts` 예약 금액(옵션 포함)으로 계산한다<br>`src/server/settlements/settlement-view.test.ts` 고른 옵션이 있으면 예약 금액(판매가 + 옵션 − 뺀 옵션)으로 계산하고<br>`src/server/settlements/batch.db.test.ts` 묶기 후보는 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, S-111)과 신규 고객 표시<br>`src/server/settlements/settlement-store.db.test.ts` 고른 옵션 금액·방문 처리 때 뺀 옵션 금액(S-111)과 신규 고객 표시 |
+| SETTLE-17 | 신규 고객(그 샵에 처음 예약하는 고객)의 첫 예약은 법인 전환 뒤 플랫폼 수수료에 5%p를 더한다(10% 할인 → 15%, 50% 할인 → 11%). 오픈 기간에는 신규 고객이어도 0%다. 고객 취소 위약금·노쇼·합의 후 취소도 그 예약과 같은 비율이고, 신규 고객 표시가 비어 있던 예약(표시 칸 전에 확정된 예약)은 신규 고객이 아니다. 더하는 값은 정책값 `NEW_CUSTOMER_FEE_SURCHARGE`다 | X-209, 11/26 | ✅ | `src/server/policy/fees.test.ts` 신규 고객 첫 예약(X-209)은 tiered에서 표의 비율에 5%p를 더한다<br>`src/server/policy/fees.test.ts` 오픈 기간(launch)에는 신규 고객이어도 더하지 않고 0%다<br>`src/server/settlements/calc-settlement.test.ts` 신규 고객 첫 예약(X-209)은 법인 전환 뒤(tiered) 플랫폼 수수료에 5%p를 더하고<br>`src/server/settlements/batch-rules.test.ts` 신규 고객 첫 예약(X-209)은 그 줄만<br>`src/server/settlements/settlement-view.test.ts` 신규 고객 첫 예약(X-209)은 법인 전환 뒤 플랫폼 수수료에 5%p를 더하고<br>`src/server/settlements/batch.db.test.ts` 묶기 후보는 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, S-111)과 신규 고객 표시 |
 
 ## 13. 알림
 
