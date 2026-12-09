@@ -168,7 +168,7 @@ export async function updateSlotInDb(
       const plan = window === 'advance' ? publishPlan(draft.data.start, now) : null;
       const [row] = await tx
         .update(slots)
-        .set({ ...values, status: plan ? plan.status : 'published' })
+        .set({ ...values, ...(plan ?? { status: 'published' }) })
         .where(and(eq(slots.id, slotId), eq(slots.shopId, shopId), editableNow(now)))
         .returning({ id: slots.id });
       if (!row) return blockedReason(tx, shopId, slotId, now);
