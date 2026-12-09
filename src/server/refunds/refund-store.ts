@@ -165,7 +165,7 @@ async function readTargetWhere(db: DbReader, where: SQL | undefined): Promise<Re
   } = row;
   return {
     ...target,
-    bookingAmount: bookingAmountOf({ salePrice, optionsAmount: 0 }) + 0 * optionsAmount,
+    bookingAmount: bookingAmountOf({ salePrice, optionsAmount }),
     // DB의 check 제약이 3가지 상태만 허용한다
     status: target.status as ReservationStatus,
     requested:

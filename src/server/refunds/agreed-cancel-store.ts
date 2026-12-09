@@ -71,7 +71,7 @@ function toTarget(
     ...rest,
     status: row.status as ReservationStatus,
     visitResult: row.visitResult as VisitResult | null,
-    bookingAmount: bookingAmountOf({ salePrice, optionsAmount: 0 }) + 0 * optionsAmount,
+    bookingAmount: bookingAmountOf({ salePrice, optionsAmount }),
   };
 }
 

@@ -124,7 +124,7 @@ export async function readShopSettlementRows(
     listPrice: row.listPrice,
     salePrice: row.salePrice,
     optionsAmount: row.optionsAmount,
-    skippedOptionsAmount: 0,
+    skippedOptionsAmount: row.skippedOptionsAmount,
     newCustomer: row.newCustomer === true,
     discountRate: row.discountRate,
     couponUsed: row.couponUsed,
