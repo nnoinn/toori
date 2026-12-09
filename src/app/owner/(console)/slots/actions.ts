@@ -11,6 +11,7 @@ import { redirect } from 'next/navigation';
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { ok, type Result } from '@/lib/result';
+import { queueConditionAlerts } from '@/server/notifications/condition-alerts';
 import { assertShopCanPublish } from '@/server/shops';
 
 import { relistSlotInDb } from './relist-store';
@@ -75,7 +76,8 @@ export async function updateSlot(
 
 /**
  * 취소된 매물을 같은 조건(메뉴·시간·할인율·신규 고객 전용)의 새 매물로 바로 게시한다(O13). 원래 매물은 '취소'로 남긴다.
- * 성공하면 대시보드로 보낸다. 새 매물(게시중)과 원래 매물의 "재등록함"이 보인다. 막히면 이유를 돌려준다
+ * 성공하면 새 매물로 조건 알림(C-604, #750)을 예약하고 대시보드로 보낸다. 새 매물(게시중)과 원래 매물의 "재등록함"이 보인다.
+ * 막히면 이유를 돌려준다
  */
 export async function relistSlot(shopId: string, slotId: string): Promise<Result<SavedSlot>> {
   const auth = await requireApprovedOwner(shopId);
@@ -92,6 +94,8 @@ export async function relistSlot(shopId: string, slotId: string): Promise<Result
     await getRequestNow(),
   );
   if (!relisted.ok) return relisted;
+  // redirect는 던져서 끝내므로 그 전에 예약한다. 저장 함수(relist-store.ts)는 DB 테스트가 요청 밖에서 불러서 여기서 부른다
+  queueConditionAlerts({ slotIds: [relisted.data.slotId] });
   // 서버 함수의 redirect는 대시보드를 새로 받아 와서 이동한다
   redirect('/owner');
 }
