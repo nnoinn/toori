@@ -78,7 +78,7 @@ const stuckOrderWhere = (createdBefore: Date) =>
 const stuckCancelWhere = (requestedBefore: Date) =>
   and(
     eq(refunds.status, 'requested'),
-    inArray(refunds.reason, STUCK_REFUND_REASONS),
+    inArray(refunds.reason, STUCK_REFUND_REASONS.slice(0, 3)),
     lt(refunds.createdAt, requestedBefore),
   );
 

@@ -83,7 +83,7 @@ export async function readStaleOptionRefunds(
     db,
     and(
       lt(refunds.createdAt, input.requestedBefore),
-      input.reservationId ? eq(refunds.reservationId, input.reservationId) : undefined,
+      undefined,
     ),
     input.limit,
   );

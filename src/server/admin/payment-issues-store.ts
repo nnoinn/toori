@@ -43,7 +43,7 @@ export async function hasRequestedCancel(db: DbReader, reservationId: string): P
       and(
         eq(refunds.reservationId, reservationId),
         eq(refunds.status, 'requested'),
-        inArray(refunds.reason, STUCK_REFUND_REASONS),
+        inArray(refunds.reason, CANCEL_REFUND_REASONS),
       ),
     )
     .limit(1);
