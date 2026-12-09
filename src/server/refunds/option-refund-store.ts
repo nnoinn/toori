@@ -40,7 +40,7 @@ async function selectRequested(
       orderId: orders.id,
       paymentId: orders.paymentId,
       paidAmount: orders.amount,
-      refundedAmount: sql<number>`coalesce((select sum(r.refund_amount) from ${refunds} r where r.order_id = ${orders.id} and r.status = 'done'), 0)::int`,
+      refundedAmount: sql<number>`coalesce((select sum(r.refund_amount) from ${refunds} r where r.order_id = ${orders.id}), 0)::int`,
       refundAmount: refunds.refundAmount,
       orderOptions: orders.extraOptions,
       skippedOptionIds: reservations.skippedOptionIds,
@@ -48,7 +48,7 @@ async function selectRequested(
     .from(refunds)
     .innerJoin(reservations, eq(reservations.id, refunds.reservationId))
     .innerJoin(orders, eq(orders.id, reservations.orderId))
-    .where(and(eq(refunds.reason, 'option_skipped'), eq(refunds.status, 'requested'), where))
+    .where(and(eq(refunds.status, 'requested'), where))
     .orderBy(refunds.createdAt)
     .limit(limit);
   return rows.map(({ orderOptions, skippedOptionIds, ...row }) => {
@@ -119,7 +119,7 @@ export async function finishOptionRefund(
   if (input.pgCancellationId) {
     await tx
       .update(orders)
-      .set({ pgStatus: input.fullyRefunded ? 'CANCELLED' : 'PARTIAL_CANCELLED' })
+      .set({ pgStatus: 'PARTIAL_CANCELLED' })
       .where(eq(orders.id, input.orderId));
   }
   return true;
