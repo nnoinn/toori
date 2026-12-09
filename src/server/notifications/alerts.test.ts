@@ -57,6 +57,7 @@ const {
   notifyWindowForceClosed,
   optionSkippedCustomerBody,
   sendAgreedCancelResult,
+  visitRecordedByAdminBody,
   voidedCustomerBody,
 } = await import('./alerts');
 
@@ -432,6 +433,28 @@ describe('운영자 대신 처리·노쇼 되돌리기 (#373 ③, 11/16)', () =>
         url: '/owner/reservations/r-2',
       }),
     ]);
+  });
+
+  it('방문 완료 때 하지 않은 옵션을 뺐으면 정산에서 빠진다고 덧붙인다(S-111 ②, 12/10)', async () => {
+    notifyVisitRecordedByAdmin(db, 'r-1', 'visited', {
+      skippedOptionNames: ['기장 추가(어깨 아래)', '클리닉'],
+    });
+    await runAfterTasks();
+    expect(state.notified).toEqual([
+      expect.objectContaining({
+        userId: 'owner-user',
+        title: '운영자가 예약을 방문으로 처리했어요',
+        body: '커트 · 11/5(목) 15:00. 하지 않은 옵션(기장 추가(어깨 아래), 클리닉)은 정산에서 빠져요',
+      }),
+    ]);
+  });
+
+  it('본문: 뺀 옵션이 없으면 메뉴·시각만', () => {
+    const alert = { menuName: '커트', startAt: new Date('2026-11-05T06:00:00.000Z') };
+    expect(visitRecordedByAdminBody(alert, [])).toBe('커트 · 11/5(목) 15:00');
+    expect(visitRecordedByAdminBody(alert, ['클리닉'])).toBe(
+      '커트 · 11/5(목) 15:00. 하지 않은 옵션(클리닉)은 정산에서 빠져요',
+    );
   });
 
   it('노쇼를 되돌리면 손님과 원장님에게 각자의 문구로', async () => {

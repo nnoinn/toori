@@ -84,7 +84,12 @@ describeDb('방문·노쇼 처리 저장 (실제 DB)', () => {
 
         expect(await record(tx, shop, reservationId, result)).toEqual({
           ok: true,
-          data: { reservationId, visitResult: result, recordedAt: NOW.toISOString() },
+          data: {
+            reservationId,
+            visitResult: result,
+            recordedAt: NOW.toISOString(),
+            skippedOptionNames: [],
+          },
         });
         const { reservation, slot } = await reservationOf(tx, reservationId);
         expect(reservation).toMatchObject({
@@ -209,7 +214,11 @@ describeDb('방문·노쇼 처리 저장 (실제 DB)', () => {
         'opt-clinic',
         'opt-long',
       ]);
-      expect(result.ok).toBe(true);
+      // 알림에 쓰는 뺀 옵션 이름도 주문에 적힌 순서로 돌려준다
+      expect(result).toMatchObject({
+        ok: true,
+        data: { skippedOptionNames: ['기장 추가(어깨 아래)', '클리닉'] },
+      });
       const { reservation } = await reservationOf(tx, made.reservation.id);
       expect(reservation).toMatchObject({
         status: 'completed',

@@ -39,6 +39,8 @@ export function canRecordVisit(target: VisitTarget, now: Date): boolean {
 export type SkippedOptions = {
   /** 뺀 옵션 id(주문에 복사된 순서) */
   optionIds: string[];
+  /** 뺀 옵션 이름(같은 순서). 알림에 쓴다 */
+  optionNames: string[];
   /** 뺀 옵션 금액 합. 정산 기준 금액에서 빠진다 */
   optionsAmount: number;
   /** 손님에게 돌려줄 금액. 0이면 돌려주지 않는다 */
@@ -61,7 +63,7 @@ export function pickSkippedOptions(input: {
   refundedAmount: number;
 }): SkippedOptions | null {
   if (input.skippedOptionIds.length === 0) {
-    return { optionIds: [], optionsAmount: 0, refundAmount: 0 };
+    return { optionIds: [], optionNames: [], optionsAmount: 0, refundAmount: 0 };
   }
   if (input.result !== 'visited') return null;
   const picked = pickExtraOptions(input.orderOptions, input.skippedOptionIds);
@@ -69,6 +71,7 @@ export function pickSkippedOptions(input: {
   const refundable = Math.max(0, input.paidAmount - input.refundedAmount);
   return {
     optionIds: picked.options.map((option) => option.id),
+    optionNames: picked.options.map((option) => option.name),
     optionsAmount: picked.optionsAmount,
     refundAmount: Math.min(picked.optionsAmount, refundable),
   };

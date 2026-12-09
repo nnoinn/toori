@@ -340,6 +340,7 @@ export function notifyVisitRecordedByAdmin(
   db: Db,
   reservationId: string,
   result: 'visited' | 'no_show',
+  { skippedOptionNames = [] }: { skippedOptionNames?: readonly string[] } = {},
 ) {
   const event = 'reservation.visit_recorded_by_admin';
   sendAfterResponse(event, async () => {
@@ -354,10 +355,20 @@ export function notifyVisitRecordedByAdmin(
         result === 'no_show'
           ? '운영자가 예약을 노쇼로 처리했어요'
           : '운영자가 예약을 방문으로 처리했어요',
-      body: `${alert.menuName} · ${formatKst(alert.startAt)}`,
+      body: visitRecordedByAdminBody(alert, skippedOptionNames),
       url: `/owner/reservations/${reservationId}`,
     });
   });
+}
+
+/** 운영자가 대신 방문 처리한 원장님 알림의 본문. 옵션을 뺐으면 정산에서 빠진다고 덧붙인다(S-111 ②, 12/10) */
+export function visitRecordedByAdminBody(
+  alert: { menuName: string; startAt: Date },
+  skippedOptionNames: readonly string[],
+): string {
+  const reservation = `${alert.menuName} · ${formatKst(alert.startAt)}`;
+  if (skippedOptionNames.length === 0) return reservation;
+  return `${reservation}. 하지 않은 옵션(${skippedOptionNames.join(', ')})은 정산에서 빠져요`;
 }
 
 /**

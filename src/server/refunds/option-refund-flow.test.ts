@@ -67,7 +67,8 @@ vi.mock('@/server/notifications/alerts', () => ({
   },
 }));
 
-const { runOptionSkippedRefund, sweepStaleOptionRefunds } = await import('./option-refund-flow');
+const { runOptionSkippedRefund, settleStaleOptionRefund, sweepStaleOptionRefunds } =
+  await import('./option-refund-flow');
 
 const db = {
   transaction: async (run: (tx: string) => unknown) => run('tx'),
@@ -341,5 +342,37 @@ describe('sweepStaleOptionRefunds', () => {
       'tx',
       expect.objectContaining({ refundAmount: 10_000, pgCancellationId: null }),
     ]);
+  });
+});
+
+describe('settleStaleOptionRefund (운영자 [다시 시도])', () => {
+  it('정리 작업과 같이 취소 내역을 보고, 있으면 다시 요청하지 않고 끝낸다(finished)', async () => {
+    state.lookup = paid([{ id: 'c-option', amount: 10_000, reason: '하지 않은 옵션' }]);
+    expect(await settleStaleOptionRefund(db, TARGET, NOW)).toBe('finished');
+    expect(names()).toEqual(['lookup', 'finish', 'notify']);
+  });
+
+  it('그 사이 다른 쪽이 끝냈어도 finished', async () => {
+    state.lookup = paid([{ id: 'c-option', amount: 10_000, reason: '하지 않은 옵션' }]);
+    state.finished = false;
+    expect(await settleStaleOptionRefund(db, TARGET, NOW)).toBe('finished');
+  });
+
+  it('취소 내역에 없으면 다시 요청하고, 그래도 거절이면 남겨 둔다(left)', async () => {
+    state.refund = { ok: false, reason: 'rejected' };
+    expect(await settleStaleOptionRefund(db, TARGET, NOW)).toBe('left');
+    expect(names()).toEqual(['lookup', 'refund', 'lookup']);
+  });
+
+  it('포트원에 물어볼 수 없으면 left', async () => {
+    state.lookup = { ok: false, reason: 'unavailable' };
+    expect(await settleStaleOptionRefund(db, TARGET, NOW)).toBe('left');
+    expect(names()).toEqual(['lookup']);
+  });
+
+  it('저장이 실패하면 던진다(부르는 쪽이 left로 기록한다)', async () => {
+    state.lookup = paid([{ id: 'c-option', amount: 10_000, reason: '하지 않은 옵션' }]);
+    state.finishError = new Error('연결 끊김');
+    await expect(settleStaleOptionRefund(db, TARGET, NOW)).rejects.toThrow('연결 끊김');
   });
 });

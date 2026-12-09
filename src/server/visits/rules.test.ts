@@ -64,13 +64,14 @@ describe('pickSkippedOptions (S-111 ②, #659)', () => {
   it('뺀 옵션 id(주문에 적힌 순서)·금액 합, 돌려줄 금액은 뺀 옵션 금액', () => {
     expect(pickSkippedOptions({ ...base, skippedOptionIds: ['opt-clinic', 'opt-long'] })).toEqual({
       optionIds: ['opt-long', 'opt-clinic'],
+      optionNames: ['기장 추가(어깨 아래)', '클리닉'],
       optionsAmount: 15_000,
       refundAmount: 15_000,
     });
   });
 
   it('빼지 않으면 모두 비고 0(노쇼도 된다)', () => {
-    const none = { optionIds: [], optionsAmount: 0, refundAmount: 0 };
+    const none = { optionIds: [], optionNames: [], optionsAmount: 0, refundAmount: 0 };
     expect(pickSkippedOptions({ ...base, skippedOptionIds: [] })).toEqual(none);
     expect(pickSkippedOptions({ ...base, result: 'no_show', skippedOptionIds: [] })).toEqual(none);
   });
@@ -90,6 +91,7 @@ describe('pickSkippedOptions (S-111 ②, #659)', () => {
     const coupon = { ...base, skippedOptionIds: ['opt-long', 'opt-clinic'], paidAmount: 14_000 };
     expect(pickSkippedOptions(coupon)).toEqual({
       optionIds: ['opt-long', 'opt-clinic'],
+      optionNames: ['기장 추가(어깨 아래)', '클리닉'],
       optionsAmount: 15_000,
       refundAmount: 14_000,
     });

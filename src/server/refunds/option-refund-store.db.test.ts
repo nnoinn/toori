@@ -100,7 +100,7 @@ describeDb('하지 않은 옵션 돌려주기 저장 (실제 DB)', () => {
     });
   });
 
-  it('정리 작업: 기준 시각보다 먼저 시작한 진행 중 옵션 환불만, 오래된 것부터 고른다', async () => {
+  it('정리 작업: 기준 시각보다 먼저 시작한 진행 중 옵션 환불만, 오래된 것부터 고른다(운영자 [다시 시도]는 그 예약 것만)', async () => {
     await withRollback(async (tx) => {
       const older = await visitedWithSkipped(tx, ['opt-long'], NOW);
       const newer = await visitedWithSkipped(tx, ['opt-clinic'], LATER);
@@ -128,6 +128,13 @@ describeDb('하지 않은 옵션 돌려주기 저장 (실제 DB)', () => {
       // 기준 시각에 딱 시작한 것은 아직 고르지 않는다
       expect(await ids(LATER)).toEqual([older.made.reservation.id]);
       expect(await ids(NOW)).toEqual([]);
+      // 운영자 [다시 시도]: 예약을 주면 그 예약 것만
+      const one = await readStaleOptionRefunds(tx, {
+        requestedBefore: new Date(LATER.getTime() + 1),
+        limit: 1000,
+        reservationId: newer.made.reservation.id,
+      });
+      expect(one.map((row) => row.reservationId)).toEqual([newer.made.reservation.id]);
     });
   });
 

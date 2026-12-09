@@ -71,12 +71,22 @@ export async function readOptionRefund(
   return target ?? null;
 }
 
-/** requestedBefore보다 먼저 시작해서 아직 진행 중인 옵션 환불(오래된 것부터). 정리 작업이 마무리한다 */
+/**
+ * requestedBefore보다 먼저 시작해서 아직 진행 중인 옵션 환불(오래된 것부터). 정리 작업이 마무리한다.
+ * reservationId를 주면 그 예약 것만 본다(운영자 결제 문제 화면의 [다시 시도])
+ */
 export async function readStaleOptionRefunds(
   db: DbReader,
-  input: { requestedBefore: Date; limit: number },
+  input: { requestedBefore: Date; limit: number; reservationId?: string },
 ): Promise<OptionRefundTarget[]> {
-  return selectRequested(db, lt(refunds.createdAt, input.requestedBefore), input.limit);
+  return selectRequested(
+    db,
+    and(
+      lt(refunds.createdAt, input.requestedBefore),
+      input.reservationId ? eq(refunds.reservationId, input.reservationId) : undefined,
+    ),
+    input.limit,
+  );
 }
 
 /**

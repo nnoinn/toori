@@ -119,6 +119,19 @@ async function settleStale(
   return requestRefund(db, target, now);
 }
 
+/**
+ * 오래 진행 중으로 남은 옵션 환불 하나를 정리 작업과 같은 방법으로 처리한다(운영자 결제 문제 화면의 [다시 시도]).
+ * 결과는 취소 환불 다시 시도와 같은 이름이다: finished(끝냄·다른 쪽이 끝냄), left(기다리거나 다시 요청할 것). 지우지 않아 cleared는 없다
+ */
+export async function settleStaleOptionRefund(
+  db: Db,
+  target: OptionRefundTarget,
+  now: Date,
+): Promise<'finished' | 'left'> {
+  const outcome = await settleStale(db, target, now);
+  return outcome.state === 'pending' ? 'left' : 'finished';
+}
+
 export type OptionRefundSweepSummary = { checked: number; finished: number; left: number };
 
 /**

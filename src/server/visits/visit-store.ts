@@ -122,6 +122,7 @@ export async function recordVisitInTx(
     reservationId: input.reservationId,
     visitResult: input.result,
     recordedAt: input.now.toISOString(),
+    skippedOptionNames: skipped.optionNames,
   });
 }
 
@@ -135,7 +136,7 @@ async function readSkippedOptions(
 ): Promise<(SkippedOptions & { orderId: string | null }) | null> {
   const skippedOptionIds = input.skippedOptionIds ?? [];
   if (skippedOptionIds.length === 0) {
-    return { orderId: null, optionIds: [], optionsAmount: 0, refundAmount: 0 };
+    return { orderId: null, optionIds: [], optionNames: [], optionsAmount: 0, refundAmount: 0 };
   }
   const [order] = await tx
     .select({
