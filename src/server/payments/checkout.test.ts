@@ -258,6 +258,7 @@ function slot(id: string, extra: Partial<CheckoutSlot> = {}): CheckoutSlot {
     publishAt: at(-24 * 60),
     startAt: at(24 * 60),
     salePrice: 23_450,
+    extraOptions: [],
     newCustomerOnly: false,
     holdCustomerId: null,
     holdExpiresAt: null,
@@ -266,6 +267,13 @@ function slot(id: string, extra: Partial<CheckoutSlot> = {}): CheckoutSlot {
 }
 
 const AGREED = { refundPolicyAgreed: true, bookerInfoAgreed: true } as const;
+
+/** 매물에 복사된 추가 요금 옵션 줄(S-111). 기장은 한 묶음이라 하나만 고를 수 있다 */
+const OPTIONS = [
+  { id: 'opt-long', name: '기장 추가(어깨 아래)', amount: 5_000, group: '기장' },
+  { id: 'opt-longer', name: '기장 추가(허리 아래)', amount: 10_000, group: '기장' },
+  { id: 'opt-clinic', name: '클리닉', amount: 3_000 },
+];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -438,9 +446,20 @@ describe('getMyHold', () => {
         holdExpiresAt: at(10).toISOString(),
         serverNow: at(4).toISOString(),
         salePrice: 23_450,
+        optionsAmount: 0,
+        bookingAmount: 23_450,
         couponAmount: 0,
         amount: 23_450,
+        extraOptions: [],
       }),
+    );
+  });
+
+  it('매물에 추가 요금 옵션이 있으면 고를 수 있는 옵션 줄을 같이 준다. 금액은 옵션을 고르기 전(S-111 ②)', async () => {
+    state.slots.set(SLOT, slot(SLOT, { extraOptions: OPTIONS }));
+    await holdSlot(SLOT);
+    expect(await getMyHold(SLOT)).toMatchObject(
+      ok({ extraOptions: OPTIONS, optionsAmount: 0, bookingAmount: 23_450, amount: 23_450 }),
     );
   });
 
@@ -477,6 +496,8 @@ describe('startPayment', () => {
         slotId: SLOT,
         customerId: ME,
         salePrice: 23_450,
+        extraOptions: [],
+        optionsAmount: 0,
         couponId: null,
         couponAmount: 0,
         amount: 23_450,
@@ -555,10 +576,22 @@ describe('쿠폰 (C-407, #300)', () => {
   it('previewCheckoutAmount: 고른 쿠폰을 뺀 금액, null이면 쿠폰 없이', async () => {
     await holdSlot(SLOT);
     expect(await previewCheckoutAmount({ slotId: SLOT, couponId: COUPON })).toEqual(
-      ok({ salePrice: 23_450, couponAmount: 3000, amount: 20_450 }),
+      ok({
+        salePrice: 23_450,
+        optionsAmount: 0,
+        bookingAmount: 23_450,
+        couponAmount: 3000,
+        amount: 20_450,
+      }),
     );
     expect(await previewCheckoutAmount({ slotId: SLOT, couponId: null })).toEqual(
-      ok({ salePrice: 23_450, couponAmount: 0, amount: 23_450 }),
+      ok({
+        salePrice: 23_450,
+        optionsAmount: 0,
+        bookingAmount: 23_450,
+        couponAmount: 0,
+        amount: 23_450,
+      }),
     );
   });
 
@@ -631,6 +664,146 @@ describe('쿠폰 (C-407, #300)', () => {
         message: '이 매물에는 쿠폰을 쓸 수 없어요(쿠폰을 빼면 결제 금액이 200원보다 작아져요)',
       },
     });
+  });
+});
+
+describe('추가 요금 옵션 (S-111 ②, #659)', () => {
+  beforeEach(() => {
+    state.slots.set(SLOT, slot(SLOT, { extraOptions: OPTIONS }));
+  });
+
+  it('previewCheckoutAmount: 고른 옵션 금액을 할인 없이 판매가에 더하고, 쿠폰은 예약 금액에서 뺀다', async () => {
+    await holdSlot(SLOT);
+    expect(
+      await previewCheckoutAmount({
+        slotId: SLOT,
+        couponId: null,
+        optionIds: ['opt-clinic', 'opt-long'],
+      }),
+    ).toEqual(
+      ok({
+        salePrice: 23_450,
+        optionsAmount: 8_000,
+        bookingAmount: 31_450,
+        couponAmount: 0,
+        amount: 31_450,
+      }),
+    );
+    expect(
+      await previewCheckoutAmount({ slotId: SLOT, couponId: COUPON, optionIds: ['opt-long'] }),
+    ).toEqual(
+      ok({
+        salePrice: 23_450,
+        optionsAmount: 5_000,
+        bookingAmount: 28_450,
+        couponAmount: 3000,
+        amount: 25_450,
+      }),
+    );
+  });
+
+  it('빈 목록이나 생략은 옵션 없음', async () => {
+    await holdSlot(SLOT);
+    for (const optionIds of [[], undefined]) {
+      expect(await previewCheckoutAmount({ slotId: SLOT, couponId: null, optionIds })).toEqual(
+        ok({
+          salePrice: 23_450,
+          optionsAmount: 0,
+          bookingAmount: 23_450,
+          couponAmount: 0,
+          amount: 23_450,
+        }),
+      );
+    }
+  });
+
+  it.each<[string, string[]]>([
+    ['매물에 없는 id', ['opt-perm']],
+    ['같은 id 두 번', ['opt-clinic', 'opt-clinic']],
+    ['같은 묶음에서 둘', ['opt-long', 'opt-longer']],
+    ['빈 id', ['']],
+  ])('%s → INVALID_OPTIONS', async (_, optionIds) => {
+    await holdSlot(SLOT);
+    expect(await previewCheckoutAmount({ slotId: SLOT, couponId: null, optionIds })).toEqual(
+      fail('INVALID_OPTIONS', '옵션을 다시 골라 주세요'),
+    );
+  });
+
+  it('원장님이 옵션을 바꿔 매물에서 빠진 id면 INVALID_OPTIONS(매물의 지금 옵션으로 확인한다)', async () => {
+    await holdSlot(SLOT);
+    state.slots.set(SLOT, { ...state.slots.get(SLOT)!, extraOptions: [OPTIONS[2]!] });
+    expect(
+      await previewCheckoutAmount({ slotId: SLOT, couponId: null, optionIds: ['opt-long'] }),
+    ).toMatchObject({ ok: false, error: { code: 'INVALID_OPTIONS' } });
+  });
+
+  it('쿠폰을 쓸 수 있는지는 예약 금액으로 본다(판매가만으로는 최소 결제 금액 미만이어도 옵션을 더하면 된다)', async () => {
+    state.slots.set(SLOT, slot(SLOT, { salePrice: 3100, extraOptions: OPTIONS }));
+    await holdSlot(SLOT);
+    expect(await previewCheckoutAmount({ slotId: SLOT, couponId: COUPON })).toMatchObject({
+      ok: false,
+      error: { code: 'COUPON_NOT_APPLICABLE' },
+    });
+    expect(
+      await previewCheckoutAmount({ slotId: SLOT, couponId: COUPON, optionIds: ['opt-clinic'] }),
+    ).toEqual(
+      ok({
+        salePrice: 3100,
+        optionsAmount: 3_000,
+        bookingAmount: 6_100,
+        couponAmount: 3000,
+        amount: 3_100,
+      }),
+    );
+  });
+
+  it('startPayment: 고른 줄을 매물에 적힌 순서·이름·금액 그대로 주문에 복사하고, 옵션을 더한 금액으로 결제한다', async () => {
+    await holdSlot(SLOT);
+    const result = await startPayment({
+      slotId: SLOT,
+      ...AGREED,
+      couponId: COUPON,
+      optionIds: ['opt-clinic', 'opt-longer'],
+    });
+    expect(result).toMatchObject({ ok: true, data: { totalAmount: 33_450 } });
+    expect(state.orders).toEqual([
+      expect.objectContaining({
+        salePrice: 23_450,
+        extraOptions: [OPTIONS[1], OPTIONS[2]],
+        optionsAmount: 13_000,
+        couponId: COUPON,
+        couponAmount: 3000,
+        amount: 33_450,
+      }),
+    ]);
+  });
+
+  it('startPayment: 쿠폰도 예약 금액으로 다시 확인한다(판매가 3,100원 + 옵션 3,000원이면 3,000원 쿠폰을 쓸 수 있다)', async () => {
+    state.slots.set(SLOT, slot(SLOT, { salePrice: 3100, extraOptions: OPTIONS }));
+    await holdSlot(SLOT);
+    expect(
+      await startPayment({ slotId: SLOT, ...AGREED, couponId: COUPON, optionIds: ['opt-clinic'] }),
+    ).toMatchObject({ ok: true, data: { totalAmount: 3_100 } });
+    expect(state.orders).toEqual([
+      expect.objectContaining({ optionsAmount: 3_000, couponAmount: 3000, amount: 3_100 }),
+    ]);
+  });
+
+  it('startPayment: 고를 수 없는 옵션이면 주문을 만들지 않고 INVALID_OPTIONS', async () => {
+    await holdSlot(SLOT);
+    for (const optionIds of [['opt-long', 'opt-longer'], ['opt-perm'], ['x'.repeat(101)]]) {
+      expect(await startPayment({ slotId: SLOT, ...AGREED, optionIds })).toEqual(
+        fail('INVALID_OPTIONS', '옵션을 다시 골라 주세요'),
+      );
+    }
+    expect(state.orders).toEqual([]);
+  });
+
+  it('startPayment: 옵션 id가 문자열 목록이 아니면 INVALID_INPUT', async () => {
+    await holdSlot(SLOT);
+    const result = await startPayment({ slotId: SLOT, ...AGREED, optionIds: 'opt-long' } as never);
+    expect(result.ok === false && result.error.code).toBe('INVALID_INPUT');
+    expect(state.orders).toEqual([]);
   });
 });
 

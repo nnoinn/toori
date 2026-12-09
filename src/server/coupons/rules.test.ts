@@ -29,28 +29,30 @@ describe('isCouponApplicable (Q3)', () => {
 });
 
 describe('couponBlockReason', () => {
-  const salePrice = 23_450;
+  const bookingAmount = 23_450;
 
   it('쓸 수 있으면 null', () => {
-    expect(couponBlockReason(coupon('c', 3000, 30), { now: NOW, salePrice })).toBeNull();
+    expect(couponBlockReason(coupon('c', 3000, 30), { now: NOW, bookingAmount })).toBeNull();
   });
 
   it('내 쿠폰이 아니면 NOT_FOUND, 쓴 쿠폰은 USED(기한이 지났어도), 기한 시각부터 EXPIRED', () => {
-    expect(couponBlockReason(null, { now: NOW, salePrice })).toBe('COUPON_NOT_FOUND');
+    expect(couponBlockReason(null, { now: NOW, bookingAmount })).toBe('COUPON_NOT_FOUND');
     expect(
       couponBlockReason(
         { ...coupon('c', 3000, -1), usedOrderId: 'order-1' },
-        { now: NOW, salePrice },
+        { now: NOW, bookingAmount },
       ),
     ).toBe('COUPON_USED');
-    expect(couponBlockReason(coupon('c', 3000, 0), { now: NOW, salePrice })).toBe('COUPON_EXPIRED');
-    expect(couponBlockReason(coupon('c', 3000, -1), { now: NOW, salePrice })).toBe(
+    expect(couponBlockReason(coupon('c', 3000, 0), { now: NOW, bookingAmount })).toBe(
+      'COUPON_EXPIRED',
+    );
+    expect(couponBlockReason(coupon('c', 3000, -1), { now: NOW, bookingAmount })).toBe(
       'COUPON_EXPIRED',
     );
   });
 
   it('쿠폰을 빼면 최소 결제 금액보다 작아지는 매물이면 NOT_APPLICABLE', () => {
-    expect(couponBlockReason(coupon('c', 3000, 30), { now: NOW, salePrice: 3100 })).toBe(
+    expect(couponBlockReason(coupon('c', 3000, 30), { now: NOW, bookingAmount: 3100 })).toBe(
       'COUPON_NOT_APPLICABLE',
     );
   });
