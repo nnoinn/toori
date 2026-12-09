@@ -86,7 +86,7 @@ export async function reopenOwnerFaultSameTime(
   const now = await getRequestNow();
   return ok(
     await getDb().transaction((tx) =>
-      readSameTimeReopen(tx, { reservationId, shopId, now }),
+      reopenSameTimeAfterOwnerFault(tx, { reservationId, shopId, now }),
     ),
   );
 }
