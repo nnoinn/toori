@@ -178,7 +178,7 @@ export async function acquireWindowHold(
   // 홀딩 기록(X-305): 시간대에서 시작한 홀딩이라 시간대도 남긴다
   await recordHoldStart(tx, {
     slotId: created.id,
-    windowId: null,
+    windowId,
     startedAt: now,
     expiresAt: holdExpiresAt,
   });

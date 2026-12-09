@@ -43,7 +43,7 @@ export async function recordHoldEnd(
       and(
         inArray(slotHoldLogs.id, latest),
         isNull(slotHoldLogs.endedAt),
-        input.reason === 'released' ? gt(slotHoldLogs.expiresAt, new Date(0)) : undefined,
+        input.reason === 'released' ? gt(slotHoldLogs.expiresAt, input.now) : undefined,
       ),
     )
     .returning({ id: slotHoldLogs.id });
