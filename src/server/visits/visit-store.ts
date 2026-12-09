@@ -110,7 +110,7 @@ export async function recordVisitInTx(
       status: 'requested',
       band: null,
       penaltyRate: 0,
-      refundAmount: skipped.optionsAmount,
+      refundAmount: skipped.refundAmount,
       penaltyAmount: 0,
       createdAt: input.now,
     });
