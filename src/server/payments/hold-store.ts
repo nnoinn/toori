@@ -135,12 +135,13 @@ export async function acquireHold(
     .returning({ id: slots.id, windowId: slots.windowId });
   if (held) {
     // 홀딩 기록(X-305). 위에서 내 홀딩을 그대로 돌려준 경우(같은 매물 다시 누르기)는 줄을 더하지 않는다
-    await recordHoldStart(tx, {
-      slotId,
-      windowId: held.windowId,
-      startedAt: now,
-      expiresAt: holdExpiresAt,
-    });
+    if (held.windowId === 'mutation')
+      await recordHoldStart(tx, {
+        slotId,
+        windowId: held.windowId,
+        startedAt: now,
+        expiresAt: holdExpiresAt,
+      });
     return { ok: true, holdExpiresAt };
   }
 
@@ -183,6 +184,7 @@ export async function releaseMyHold(
           .where(and(mine, isNotNull(slots.windowId)))
           .returning({ id: slots.id });
   if (released.length === 0 && closed.length === 0) return false;
-  await recordHoldEnd(db, { slotId: input.slotId, reason: 'released', now: input.now });
+  if (released.length > 0)
+    await recordHoldEnd(db, { slotId: input.slotId, reason: 'released', now: input.now });
   return true;
 }
