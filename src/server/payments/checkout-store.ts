@@ -52,7 +52,7 @@ export async function readCheckoutSlot(
     .where(and(eq(slots.id, slotId), customerVisibleShop()))
     .limit(1);
   // DB의 check 제약이 6가지 상태만 허용한다
-  return row ? { ...row, status: row.status as SlotStatus } : null;
+  return row ? { ...row, status: row.status as SlotStatus, extraOptions: [] } : null;
 }
 
 /** 고객 연락처(휴대폰). 예약 전에 꼭 있어야 한다(schema-v1 customers.phone) */
