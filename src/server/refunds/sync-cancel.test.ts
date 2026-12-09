@@ -182,6 +182,17 @@ describe('syncUnrecordedCancel', () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
+  it('방문 처리 때 뺀 옵션(S-111 ②)을 돌려준 이용 완료 예약의 포트원 취소도 로그를 남기지 않는다', async () => {
+    state.target = target({ status: 'completed' });
+    const option = { cancellationId: 'c-3', amount: 10_000, reasons: ['하지 않은 옵션'] };
+    expect(await syncUnrecordedCancel(db, 'order-1', option, NOW)).toBe('cancel_known');
+    // 옵션을 돌려준 뒤 무효로 남은 금액을 돌려줘도 같다
+    const both = { ...option, reasons: ['하지 않은 옵션', '예약 무효'] };
+    expect(await syncUnrecordedCancel(db, 'order-1', both, NOW)).toBe('cancel_known');
+    expect(state.finishes).toEqual([]);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
   it('예약이 없으면 바꾸지 않고 로그를 남긴다', async () => {
     state.target = null;
     expect(await syncUnrecordedCancel(db, 'order-1', REFUND, NOW)).toBe('cancel_known');

@@ -258,6 +258,42 @@ export function notifyReservationVoided(
 }
 
 /**
+ * 원장님이 방문 처리 때 뺀 옵션 금액을 돌려줬을 때 손님에게(S-111 ②, #659 고를 것 3 (가), 12/6 nnoinn). 카드 취소 문자만 오면 왜 돌려받는지
+ * 몰라서 보낸다. 누르면 그 예약 상세로 열어 환불 내역('하지 않은 옵션')을 보게 한다(정찬형 부탁). 환불을 끝낸 쪽만 부르므로 한 번만 간다
+ */
+export function notifyOptionSkippedRefund(
+  db: Db,
+  reservationId: string,
+  { refundAmount, optionNames }: { refundAmount: number; optionNames: readonly string[] },
+) {
+  const event = 'reservation.option_skipped_refunded';
+  sendAfterResponse(event, async () => {
+    const alert = await readReservationAlert(db, reservationId);
+    if (!alert) return;
+    await notify(db, {
+      userId: alert.customerUserId,
+      accountType: 'customer',
+      event,
+      dedupeKey: `${event}:customer:${reservationId}`,
+      title: '하지 않은 옵션 금액을 돌려드려요',
+      body: optionSkippedCustomerBody(refundAmount, optionNames),
+      url: `/reservations/${reservationId}`,
+    });
+  });
+}
+
+/** 뺀 옵션 돌려주기 손님 알림의 본문(#659 승인 문구 "하지 않은 옵션 {이름} {금액}원을 돌려드려요"). 금액은 실제로 돌려준 금액이다 */
+export function optionSkippedCustomerBody(
+  refundAmount: number,
+  optionNames: readonly string[],
+): string {
+  const amount = `${refundAmount.toLocaleString('ko-KR')}원`;
+  return optionNames.length > 0
+    ? `하지 않은 옵션 ${optionNames.join(', ')} ${amount}을 돌려드려요`
+    : `하지 않은 옵션 ${amount}을 돌려드려요`;
+}
+
+/**
  * 운영자가 원장님 대신 원장님 사정으로 취소했을 때 원장님에게(#373 ③-2). 원장님 예약을 운영자가 바꿨다는 것과 패널티를 알린다.
  * 손님에게 가는 알림은 원장님이 했을 때와 같이 notifyOwnerFaultCancelled가 보낸다. 예약 하나에 한 번
  */

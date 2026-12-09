@@ -40,6 +40,7 @@ const {
   notifyKeptWindowSlotsReleased,
   notifyNoShow,
   notifyNoShowReversed,
+  notifyOptionSkippedRefund,
   notifyOwnerFaultCancelled,
   notifyOwnerFaultCancelledByAdmin,
   notifyPaymentAutoCancelled,
@@ -54,6 +55,7 @@ const {
   notifySlotForceClosed,
   notifyVisitRecordedByAdmin,
   notifyWindowForceClosed,
+  optionSkippedCustomerBody,
   sendAgreedCancelResult,
   voidedCustomerBody,
 } = await import('./alerts');
@@ -548,6 +550,41 @@ describe('예약 무효 (A-108, #423 11/15 nnoinn 문구)', () => {
   it('예약이 없으면 보내지 않는다', async () => {
     state.row = null;
     notifyReservationVoided(db, 'r-x', { refundAmount: 1_000, couponReturned: false });
+    await runAfterTasks();
+    expect(state.notified).toEqual([]);
+  });
+});
+
+describe('하지 않은 옵션 돌려주기 (S-111 ②, #659 고를 것 3 승인 문구)', () => {
+  it('손님에게만, 뺀 옵션 이름과 실제로 돌려준 금액을 알리고 누르면 그 예약 상세로', async () => {
+    notifyOptionSkippedRefund(db, 'r-1', {
+      refundAmount: 15_000,
+      optionNames: ['기장 추가(어깨 아래)', '클리닉'],
+    });
+    await runAfterTasks();
+    expect(state.notified).toEqual([
+      {
+        userId: 'customer-user',
+        accountType: 'customer',
+        event: 'reservation.option_skipped_refunded',
+        dedupeKey: 'reservation.option_skipped_refunded:customer:r-1',
+        title: '하지 않은 옵션 금액을 돌려드려요',
+        body: '하지 않은 옵션 기장 추가(어깨 아래), 클리닉 15,000원을 돌려드려요',
+        url: '/reservations/r-1',
+      },
+    ]);
+  });
+
+  it('본문: 이름을 모르면(주문에 없는 id) 금액만 말한다', () => {
+    expect(optionSkippedCustomerBody(5_000, ['클리닉'])).toBe(
+      '하지 않은 옵션 클리닉 5,000원을 돌려드려요',
+    );
+    expect(optionSkippedCustomerBody(5_000, [])).toBe('하지 않은 옵션 5,000원을 돌려드려요');
+  });
+
+  it('예약이 없으면 보내지 않는다', async () => {
+    state.row = null;
+    notifyOptionSkippedRefund(db, 'r-x', { refundAmount: 5_000, optionNames: ['클리닉'] });
     await runAfterTasks();
     expect(state.notified).toEqual([]);
   });
