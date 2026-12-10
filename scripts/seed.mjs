@@ -165,6 +165,9 @@ async function clearSeedData(sql, userIds) {
   await sql`delete from menus where shop_id in (${seedShops()})`;
   // 탈퇴 기록(#154)은 샵·계정을 가리키므로 먼저 지운다
   await sql`delete from account_withdrawals where user_id in ${sql(userIds)}`;
+  // AI 입점 심사 결과(A-115, 0034)는 샵을, AI 호출 기록(0034)은 원장님 계정을 가리킨다(시드 샵으로 다시 신청하거나 메뉴판을 읽으면 생긴다)
+  await sql`delete from shop_reviews where shop_id in (${seedShops()})`;
+  await sql`delete from ai_calls where owner_id in (${seedOwners()})`;
   await sql`delete from shops where owner_id in (${seedOwners()})`;
   await sql`delete from owners where user_id in ${sql(userIds)}`;
   await sql`delete from customers where user_id in ${sql(userIds)}`;

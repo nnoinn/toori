@@ -567,6 +567,8 @@ async function reset(sql, me) {
   // 정가 변경 기록(A-113, 0033)은 시나리오 샵 메뉴의 정가를 고치면 생긴다
   await sql`delete from menu_price_changes where menu_id in (select id from menus where shop_id in (${scenarioShops()}))`;
   await sql`delete from menus where shop_id in (${scenarioShops()})`;
+  // AI 입점 심사 결과(A-115, 0034)는 시나리오 샵이 입점을 신청하면 생긴다
+  await sql`delete from shop_reviews where shop_id in (${scenarioShops()})`;
   const removedShops = await sql`delete from shops where id in (${scenarioShops()}) returning id`;
   const out = ['이 명령이 만든 예약·매물을 지웠어요.'];
   if (removedShops.length > 0) out.push('시나리오가 만든 내 샵을 지웠어요.');
@@ -575,7 +577,11 @@ async function reset(sql, me) {
     const kept = await deleteScenarioCoupons(sql, myCustomer.id);
     if (kept > 0) out.push(`테스트 결제에 쓴 시나리오 쿠폰 ${kept}장은 주문이 남아 있어서 그대로 뒀어요.`);
   }
-  // 시나리오가 만든 계정은 다른 데이터가 없을 때만 지운다
+  // 시나리오가 만든 계정은 다른 데이터가 없을 때만 지운다. AI 호출 기록(0034)은 샵이 없는 시나리오 원장님 것만 같이 지운다
+  await sql`
+    delete from ai_calls where owner_id in (
+      select o.id from owners o where o.user_id = ${me.id} and o.name like ${`${TAG}%`}
+        and not exists (select 1 from shops s where s.owner_id = o.id))`;
   const owners = await sql`
     delete from owners o where o.user_id = ${me.id} and o.name like ${`${TAG}%`}
       and not exists (select 1 from shops s where s.owner_id = o.id) returning id`;

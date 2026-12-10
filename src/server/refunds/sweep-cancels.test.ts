@@ -1,5 +1,6 @@
 // 진행 중으로 남은 고객 취소 정리 (W14, #222). 고르는 기준과 결과 세기, 한 건이 실패해도 계속하는지 본다.
-// 같이 도는 예약 무효 정리(A-108)는 개수만 더하는지 본다(무효 정리 자체는 void-flow.test.ts).
+// 같이 도는 예약 무효 정리(A-108)와 옵션 환불 정리(S-111 ②)는 개수만 더하는지 본다
+// (무효 정리 자체는 void-flow.test.ts, 옵션 환불 정리는 option-refund-flow.test.ts).
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -10,6 +11,7 @@ const state = vi.hoisted(() => ({
   reads: [] as unknown[],
   results: {} as Record<string, string | Error>,
   voids: { checked: 0, finished: 0, cleared: 0, left: 0 },
+  options: { checked: 0, finished: 0, left: 0 },
 }));
 
 vi.mock('@/server/policy', () => ({ ORDER_SWEEP_BATCH: 20, STALE_CANCEL_MINUTES: 5 }));
@@ -20,6 +22,7 @@ vi.mock('./refund-store', () => ({
   },
 }));
 vi.mock('./void-flow', () => ({ sweepStaleVoids: async () => state.voids }));
+vi.mock('./option-refund-flow', () => ({ sweepStaleOptionRefunds: async () => state.options }));
 vi.mock('./finish-cancel', () => ({
   settleRequestedCancel: async (_db: unknown, request: { reservationId: string }) => {
     const result = state.results[request.reservationId];
@@ -38,6 +41,7 @@ beforeEach(() => {
   state.reads = [];
   state.results = {};
   state.voids = { checked: 0, finished: 0, cleared: 0, left: 0 };
+  state.options = { checked: 0, finished: 0, left: 0 };
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -78,5 +82,18 @@ it('진행 중 무효 정리(A-108)의 개수를 더한다', async () => {
     finished: 2,
     cleared: 1,
     left: 1,
+  });
+});
+
+it('진행 중 옵션 환불 정리(S-111 ②)의 개수를 더한다(지우는 것이 없어 cleared는 그대로)', async () => {
+  state.stale = [{ reservationId: 'a' }];
+  state.results = { a: 'cleared' };
+  state.voids = { checked: 1, finished: 1, cleared: 0, left: 0 };
+  state.options = { checked: 5, finished: 3, left: 2 };
+  expect(await sweepStaleCancels(db, NOW)).toEqual({
+    checked: 7,
+    finished: 4,
+    cleared: 1,
+    left: 2,
   });
 });

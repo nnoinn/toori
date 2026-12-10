@@ -3,7 +3,28 @@
 import { z } from 'zod';
 
 import type { SettlementStatus } from '@/db/schema/settlements';
+import { formatWon } from '@/lib/format';
+import { bookingAmountOf } from '@/server/payments/amount';
 import type { SettlementItemViewKind, SettlementStatementStatus } from '@/server/settlements/types';
+
+/**
+ * 정산서 줄의 예약 금액 칸(S-111 ②). 예약 금액 = 판매가 + 고른 옵션 − 뺀 옵션이고 기준 금액은 이 금액으로 계산한다.
+ * 옵션을 고른 줄만 풀이(detail)를 붙이고, 옵션이 없으면 판매가와 같아 풀이는 null이다
+ */
+export function bookingAmountCell(item: {
+  salePrice: number;
+  optionsAmount: number;
+  skippedOptionsAmount: number;
+}): { amount: number; detail: string | null } {
+  const amount = bookingAmountOf(item);
+  if (item.optionsAmount === 0) return { amount, detail: null };
+  const skipped =
+    item.skippedOptionsAmount > 0 ? ` − 뺀 옵션 ${formatWon(item.skippedOptionsAmount)}` : '';
+  return {
+    amount,
+    detail: `판매가 ${formatWon(item.salePrice)} + 옵션 ${formatWon(item.optionsAmount)}${skipped}`,
+  };
+}
 
 /** 목록 탭. 주소 ?status= 값. 기본은 지급 전(지급 요청 전에 확인할 것) */
 export const SETTLEMENT_FILTERS = ['pending', 'requested', 'paid', 'failed', 'all'] as const;

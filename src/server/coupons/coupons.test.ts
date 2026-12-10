@@ -35,6 +35,13 @@ vi.mock('./coupon-store', () => ({
 
 const { getMyCoupons } = await import('./coupons');
 
+/** 매물에 복사된 추가 요금 옵션 줄(S-111). 기장은 한 묶음이라 하나만 고를 수 있다 */
+const OPTIONS = [
+  { id: 'opt-long', name: '기장 추가(어깨 아래)', amount: 5_000, group: '기장' },
+  { id: 'opt-longer', name: '기장 추가(허리 아래)', amount: 10_000, group: '기장' },
+  { id: 'opt-clinic', name: '클리닉', amount: 1_000 },
+];
+
 function heldSlot(extra: Partial<CheckoutSlot> = {}): CheckoutSlot {
   return {
     slotId: SLOT,
@@ -45,6 +52,7 @@ function heldSlot(extra: Partial<CheckoutSlot> = {}): CheckoutSlot {
     publishAt: day(-1),
     startAt: day(1),
     salePrice: 3100,
+    extraOptions: [],
     newCustomerOnly: false,
     holdCustomerId: 'customer-1',
     holdExpiresAt: new Date(NOW.getTime() + 5 * 60 * 1000),
@@ -90,6 +98,37 @@ describe('getMyCoupons', () => {
         defaultCouponId: 'small',
       },
     });
+  });
+
+  it('고른 옵션(S-111 ②)이 있으면 예약 금액(판매가 + 옵션)으로 쓸 수 있는지 본다', async () => {
+    state.slot = heldSlot({ extraOptions: OPTIONS });
+    const result = await getMyCoupons({ slotId: SLOT, optionIds: ['opt-clinic'] });
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        coupons: [
+          { couponId: 'big', applicable: true },
+          { couponId: 'small', applicable: true },
+        ],
+        defaultCouponId: 'big',
+      },
+    });
+    expect(await getMyCoupons({ slotId: SLOT, optionIds: [] })).toMatchObject({
+      ok: true,
+      data: { defaultCouponId: 'small' },
+    });
+  });
+
+  it.each<[string, string[]]>([
+    ['매물에 없는 id', ['opt-perm']],
+    ['같은 묶음에서 둘', ['opt-long', 'opt-longer']],
+    ['빈 id', ['']],
+  ])('고를 수 없는 옵션(%s)이면 INVALID_OPTIONS이고 쿠폰을 읽지 않는다', async (_, optionIds) => {
+    state.slot = heldSlot({ extraOptions: OPTIONS });
+    expect(await getMyCoupons({ slotId: SLOT, optionIds })).toEqual(
+      fail('INVALID_OPTIONS', '옵션을 다시 골라 주세요'),
+    );
+    expect(state.reads).toEqual([]);
   });
 
   it('홀딩하지 않았거나 다른 고객이 홀딩했으면 NOT_HOLDER, 내 홀딩이 끝났으면 HOLD_EXPIRED', async () => {
