@@ -10,7 +10,7 @@ export type ListAd = {
   id: string;
   /** 광고 제목 */
   title: string;
-  /** 가로:세로 3:1 그림의 공개 주소. 모든 광고 칸이 같은 그림을 쓴다 */
+  /** 그림의 공개 주소. 목록 카드 자리 광고는 매물 카드 그림과 같은 정사각형(1:1)으로 받는다(12/10 nnoinn #822) */
   imageUrl: string;
   /** 누르면 열 주소(/api/ads/{id}/click). 누른 수를 센 뒤 운영자가 넣은 주소로 보낸다 */
   clickHref: string;
@@ -20,7 +20,8 @@ export type ListAd = {
 
 /**
  * 매물 목록 사이 광고 카드(A-110 A안, 11/30 nnoinn #671). 매물 줄과 같은 모양으로 왼쪽에 제목과 '광고' 표시(매물 줄의 업종 자리),
- * 설명 한 줄, [자세히 보기], 오른쪽에 3:1 그림을 둔다. 광고 주소는 투리 밖일 수 있어서 새 창으로 연다.
+ * 설명 한 줄, [자세히 보기]를 두고, 그림은 일반 매물 카드(SlotCard)와 같은 크기·자리(오른쪽 88px 정사각형)에 둔다
+ * (12/10 nnoinn #822: 길쭉한 그림보다 매물 카드처럼 보이는 게 자연스럽다). 광고 주소는 투리 밖일 수 있어서 새 창으로 연다.
  * 다음 화면을 미리 불러오는 Link를 쓰지 않는다(미리 불러오기가 누른 수를 세는 주소를 부르면 안 된다).
  * 보인 수는 강규민 공통 UI의 useAdImpression으로 센다. 같은 광고가 한 화면에 여러 번 나와도 한 번만 센다(#751 부탁 2)
  */
@@ -48,12 +49,7 @@ export function ListAdCard({ ad }: { ad: ListAd }) {
         </span>
       </span>
       {/* 제목을 바로 옆 글로 읽으므로 그림은 대체 글을 비운다(화면 읽기 프로그램이 제목을 두 번 읽지 않게) */}
-      <PhotoFrame
-        src={ad.imageUrl}
-        alt=""
-        sizes="(min-width: 768px) 176px, 144px"
-        className="aspect-[3/1] w-36 shrink-0 self-center rounded-xl border md:w-44"
-      />
+      <PhotoFrame src={ad.imageUrl} alt="" sizes="88px" className="size-22 shrink-0 rounded-lg" />
     </a>
   );
 }
