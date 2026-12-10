@@ -301,11 +301,15 @@ describe('시드 광고 (A-110 ③, 12/10)', () => {
     }
   });
 
-  it('그림은 투리 표지 파일이고 3:1이다', () => {
-    for (const ad of SEED_ADS) expect(Object.keys(SEED_AD_IMAGES)).toContain(ad.image);
+  it('그림은 투리 그림 파일이고, 목록 사이 카드는 정사각형·배너 자리는 3:1이다(12/10 #823·#824 리뷰)', () => {
+    for (const ad of SEED_ADS) {
+      expect(Object.keys(SEED_AD_IMAGES)).toContain(ad.image);
+      const { width, height } = pngSize(
+        SEED_AD_IMAGES[ad.image as keyof typeof SEED_AD_IMAGES].file,
+      );
+      expect(width / height).toBe(ad.placement === 'list_card' ? 1 : 3);
+    }
     for (const image of Object.values(SEED_AD_IMAGES)) {
-      const { width, height } = pngSize(image.file);
-      expect(width / height).toBe(3);
       expect(image.path.startsWith('seed/')).toBe(true);
     }
   });
