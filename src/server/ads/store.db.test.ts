@@ -90,23 +90,27 @@ describeDb('광고 조회·보인 수·누른 수 (실제 DB)', () => {
     });
   });
 
-  it('보인 수: 지금 보일 광고만 오늘(한국 날짜) 줄에 1씩 더하고, 한국 날짜가 바뀌면 새 줄', async () => {
+  it('보인 수: 지금 보일 광고만 오늘(한국 날짜) 줄에 1씩 더하고(끝났거나 꺼졌거나 아직 시작 전이면 세지 않음), 한국 날짜가 바뀌면 새 줄', async () => {
     await withRollback(async (tx) => {
       const admin = await createTestUser(tx);
       const liveAd = await insertAd(tx, admin);
       const otherLive = await insertAd(tx, admin, { placement: 'list_card' });
       const ended = await insertAd(tx, admin, { endsAt: NOW });
       const off = await insertAd(tx, admin, { enabled: false });
+      const notYet = await insertAd(tx, admin, { startsAt: new Date(NOW.getTime() + 1000) });
       const unknown = crypto.randomUUID();
 
       expect(
-        await addAdImpressions(tx, { adIds: [liveAd, ended, off, unknown, otherLive], now: NOW }),
+        await addAdImpressions(tx, {
+          adIds: [liveAd, ended, off, notYet, unknown, otherLive],
+          now: NOW,
+        }),
       ).toBe(2);
       expect(await addAdImpressions(tx, { adIds: [liveAd], now: NOW })).toBe(1);
       expect(await addAdImpressions(tx, { adIds: [liveAd], now: NEXT_KST_DAY })).toBe(1);
       expect(await addAdImpressions(tx, { adIds: [], now: NOW })).toBe(0);
 
-      expect(await statsOf(tx, [liveAd, ended, off])).toEqual([
+      expect(await statsOf(tx, [liveAd, ended, off, notYet])).toEqual([
         { adId: liveAd, statDate: '2099-01-01', impressions: 2, clicks: 0 },
         { adId: liveAd, statDate: '2099-01-02', impressions: 1, clicks: 0 },
       ]);
