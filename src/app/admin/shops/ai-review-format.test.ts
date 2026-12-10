@@ -88,6 +88,9 @@ describe('걸린 이유 한 줄', () => {
     expect(aiIssueText({ code: 'reviewed_before_ai' })).toBe(
       'AI 확인이 끝나기 전에 운영자가 처리했거나 다시 신청했어요',
     );
+    expect(aiIssueText({ code: 'auto_approve_off' })).toBe(
+      '모두 맞았지만 자동 승인이 꺼져 있어요(운영자가 승인해 주세요)',
+    );
     expect(aiIssueText({ code: 'representative_mismatch' })).toBe(
       '대표자 이름이 등록증과 달라요(신청 - / 등록증 읽지 못함)',
     );
