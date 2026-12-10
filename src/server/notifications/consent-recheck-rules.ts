@@ -68,16 +68,28 @@ function formatKstDate(date: Date): string {
 }
 
 /**
- * 알림 제목과 내용. 내용은 동의 문구 6-2장 그대로다(보내는 곳·동의한 날짜·동의한 사실·끄는 방법).
+ * 동의를 끄는 화면. 밤에도 받기는 조건 알림 설정 화면에만 있다(#750 Q1, 정찬형 /me/alert-conditions).
+ * 알림을 누르면 이 화면을 연다
+ */
+const CONSENT_SETTINGS = {
+  interest_alert: { place: '내 정보 > 알림 설정', url: '/me' },
+  marketing: { place: '내 정보 > 알림 설정', url: '/me' },
+  night_alert: { place: '내 정보 > 조건 알림', url: '/me/alert-conditions' },
+} as const satisfies Record<OptionalConsentType, { place: string; url: string }>;
+
+/**
+ * 알림 제목·내용과 누르면 여는 화면. 내용은 동의 문구 6-2장 그대로다(보내는 곳·동의한 날짜·동의한 사실·끄는 방법).
  * 예: "투리 · 2024년 11월 23일에 이벤트·혜택 소식(광고성 정보) 수신에 동의하셨어요. 계속 받으시려면 …"
  */
 export function consentRecheckText(
   type: OptionalConsentType,
   agreedAt: Date,
-): { title: string; body: string } {
+): { title: string; body: string; url: string } {
   const name = OPTIONAL_CONSENT_NAMES[type];
+  const { place, url } = CONSENT_SETTINGS[type];
   return {
     title: `${name} 수신 동의 확인`,
-    body: `${SITE_NAME} · ${formatKstDate(agreedAt)}에 ${name}(광고성 정보) 수신에 동의하셨어요. 계속 받으시려면 하실 일이 없어요. 그만 받으려면 내 정보 > 알림 설정에서 끌 수 있어요.`,
+    body: `${SITE_NAME} · ${formatKstDate(agreedAt)}에 ${name}(광고성 정보) 수신에 동의하셨어요. 계속 받으시려면 하실 일이 없어요. 그만 받으려면 ${place}에서 끌 수 있어요.`,
+    url,
   };
 }

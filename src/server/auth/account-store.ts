@@ -11,7 +11,9 @@ import { customers, owners, payoutAccounts, shops, termsAgreements } from '@/db/
 import type { AccountType, TermsType } from '@/db/schema/accounts';
 import type { NtsCheckResult } from '@/db/schema/shops';
 import type { GeoPoint } from '@/db/schema/types';
-import { TERMS_VERSIONS } from '@/server/policy';
+import { type OptionalConsentType, TERMS_VERSIONS } from '@/server/policy';
+
+export type { OptionalConsentType };
 
 type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update'>;
 
@@ -32,6 +34,15 @@ export const OPTIONAL_CUSTOMER_TERMS = [
   'marketing',
 ] as const satisfies readonly TermsType[];
 export type OptionalTerms = (typeof OPTIONAL_CUSTOMER_TERMS)[number];
+
+/**
+ * 고객이 가입 뒤 켜고 끄는 선택 동의 전체(setOptionalConsent). 가입 때 받는 둘에 조건 알림의
+ * '밤 9시~아침 8시에도 받기'(night_alert, C-604 #750)를 더한다. night_alert는 가입 때 받지 않고 조건 알림 설정 화면에서만 받는다
+ */
+export const OPTIONAL_CONSENT_TYPES = [
+  ...OPTIONAL_CUSTOMER_TERMS,
+  'night_alert',
+] as const satisfies readonly OptionalConsentType[];
 
 export function isOptionalTerms(value: string): value is OptionalTerms {
   return (OPTIONAL_CUSTOMER_TERMS as readonly string[]).includes(value);
@@ -106,8 +117,8 @@ export type OptionalConsent = {
 /** 광고성 정보 수신(marketing) 동의 상태. 예전 이름이라 OptionalConsent와 같다 */
 export type MarketingConsent = OptionalConsent;
 
-/** 두 선택 동의의 지금 상태 */
-export type OptionalConsents = Record<OptionalTerms, OptionalConsent>;
+/** 선택 동의(관심 알림·이벤트 혜택·밤에도 받기)의 지금 상태 */
+export type OptionalConsents = Record<OptionalConsentType, OptionalConsent>;
 
 type ConsentRow = { agreedAt: Date; withdrawnAt: Date | null };
 
@@ -129,7 +140,7 @@ export async function readOptionalConsent(
   db: Pick<Db, 'select'>,
   userId: string,
   accountType: AccountType,
-  termsType: OptionalTerms,
+  termsType: OptionalConsentType,
 ): Promise<OptionalConsent> {
   const rows = await db
     .select({ agreedAt: termsAgreements.agreedAt, withdrawnAt: termsAgreements.withdrawnAt })
@@ -138,7 +149,7 @@ export async function readOptionalConsent(
   return toOptionalConsent(rows);
 }
 
-/** 두 선택 동의의 상태를 한 번에 읽는다(내 정보 알림 설정) */
+/** 선택 동의의 상태를 한 번에 읽는다(내 정보 알림 설정, 조건 알림 설정) */
 export async function readOptionalConsents(
   db: Pick<Db, 'select'>,
   userId: string,
@@ -155,12 +166,15 @@ export async function readOptionalConsents(
       and(
         eq(termsAgreements.userId, userId),
         eq(termsAgreements.accountType, accountType),
-        inArray(termsAgreements.termsType, [...OPTIONAL_CUSTOMER_TERMS]),
+        inArray(termsAgreements.termsType, [...OPTIONAL_CONSENT_TYPES]),
       ),
     );
+  const of = (type: OptionalConsentType) =>
+    toOptionalConsent(rows.filter((r) => r.termsType === type));
   return {
-    interest_alert: toOptionalConsent(rows.filter((r) => r.termsType === 'interest_alert')),
-    marketing: toOptionalConsent(rows.filter((r) => r.termsType === 'marketing')),
+    interest_alert: of('interest_alert'),
+    marketing: of('marketing'),
+    night_alert: of('night_alert'),
   };
 }
 
@@ -181,7 +195,7 @@ export async function writeOptionalConsent(
   tx: Db,
   userId: string,
   accountType: AccountType,
-  termsType: OptionalTerms,
+  termsType: OptionalConsentType,
   agree: boolean,
 ): Promise<OptionalConsent> {
   const current = await readOptionalConsent(tx, userId, accountType, termsType);
@@ -213,7 +227,7 @@ export function writeMarketingConsent(
   return writeOptionalConsent(tx, userId, accountType, 'marketing', agree);
 }
 
-function consentOf(userId: string, accountType: AccountType, termsType: OptionalTerms) {
+function consentOf(userId: string, accountType: AccountType, termsType: OptionalConsentType) {
   return and(
     eq(termsAgreements.userId, userId),
     eq(termsAgreements.accountType, accountType),

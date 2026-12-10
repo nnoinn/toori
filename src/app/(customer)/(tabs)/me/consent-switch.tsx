@@ -3,17 +3,18 @@
 import { useId, useState, useTransition } from 'react';
 
 import { Switch } from '@/components/ui/switch';
-import type { OptionalTerms } from '@/server/auth';
+import type { OptionalConsentType } from '@/server/auth';
 import { setOptionalConsent } from '@/server/auth/customer-account';
 
 import { consentResultMessage } from './profile-rules';
 
 /**
- * 선택 동의 하나의 상태와 켜기·끄기 (C-103, C-601, #267). 동의는 관심 동네·관심 샵 새 매물 알림과 이벤트·혜택 소식 둘이고 따로 켜고 끈다.
+ * 선택 동의 하나의 상태와 켜기·끄기 (C-103, C-601, #267). 동의는 관심 동네·관심 샵 새 매물 알림, 이벤트·혜택 소식,
+ * 조건 알림의 야간 알림(C-604)이고 따로 켜고 끈다.
  * 내 정보의 스위치, 관심 동네·빈 동네 알림 상자·찜 버튼의 "동의하고 알림 받기"가 같이 쓴다.
  * 저장되면 처리 결과("{날짜}에 … 동의/거부 처리가 끝났어요")를 바로 보여준다(동의 문구 6-1). 끄면 철회 기록이 남는다(강규민 함수)
  */
-export function useOptionalConsent(type: OptionalTerms, initialAgreed: boolean) {
+export function useOptionalConsent(type: OptionalConsentType, initialAgreed: boolean) {
   const [agreed, setAgreed] = useState(initialAgreed);
   const [message, setMessage] = useState<ConsentMessage | null>(null);
   const [pending, startTransition] = useTransition();

@@ -7,6 +7,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Countdown } from '@/components/ui/countdown';
+import { MenuName } from '@/components/ui/menu-name';
 import { PhotoFrame } from '@/components/ui/photo-frame';
 import { Price } from '@/components/ui/price';
 import { SlotBadges } from '@/components/ui/slot-badge';
@@ -20,6 +21,7 @@ import { withListAds } from './list-ads';
 import { groupPreview, groupSummaryText, type ShopGroup } from './shop-groups';
 import type { ListItem } from './types';
 import { windowMenuText } from './window-card';
+import { windowDesignerText } from './window-designers';
 import { windowRangeText } from './window-range';
 
 /**
@@ -159,33 +161,38 @@ export function ShopGroupBlock({
 }
 
 /**
- * 묶음 안 매물 한 줄: 왼쪽 시술·시각, 오른쪽 가격. 누르면 매물(시간대) 상세. 매물 상세의 "이 샵의 다른 매물"·샵 프로필도 쓴다.
+ * 묶음 안 매물 한 줄: 왼쪽 시술(디자이너 이름이 있으면 옆에, S-110)·시각, 오른쪽 가격. 누르면 매물(시간대) 상세.
+ * 매물 상세의 "이 샵의 다른 매물"·샵 프로필도 쓴다.
  * 가격 오른쪽에 관심 매물 하트(C-211)를 둔다. 하트는 줄 링크 밖이라 눌러도 상세로 가지 않는다
  */
 export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: string }) {
   const rowBase =
     'flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
+  // 줄이 좁으면 가격을 시술·시각 아래 줄로 내린다(시각 글자가 쪼개지지 않게). 폰은 하트 자리 때문에 늘 내리고,
+  // PC는 줄 넓이(@container)가 24rem(384px)보다 좁을 때만 내린다. PC 지도 옆 목록(400px 칸)은 줄이 300px라
+  // 한 줄에 두면 시각이 다섯 줄로 쪼개졌다(12/6 점검). 목록·매물 상세·샵 프로필은 500px가 넘어 한 줄 그대로다
+  const rowStack =
+    'min-w-0 flex-1 max-md:flex-col max-md:items-start max-md:gap-1 @max-sm:flex-col @max-sm:items-start @max-sm:gap-1';
 
   if (item.kind === 'window') {
     return (
-      <div className="-mx-2 flex items-center gap-1">
-        <Link
-          href={`/windows/${item.windowId}`}
-          className={cn(rowBase, 'min-w-0 flex-1 max-md:flex-col max-md:items-start max-md:gap-1')}
-        >
+      <div className="@container -mx-2 flex items-center gap-1">
+        <Link href={`/windows/${item.windowId}`} className={cn(rowBase, rowStack)}>
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="flex min-w-0 items-center gap-1.5">
               <Badge className="shrink-0 bg-primary/10 text-primary">시간대</Badge>
-              <span className="truncate text-sm">
-                {windowMenuText(item.firstMenuName, item.menuCount)}
-              </span>
+              <MenuName
+                name={windowMenuText(item.firstMenuName, item.menuCount)}
+                designerName={windowDesignerText(item.designerNames)}
+                className="text-sm"
+              />
             </span>
             <span className="text-xs text-muted-foreground">
               {windowRangeText(item.startAt, item.endAt)}
             </span>
             <SlotBadges kinds={item.badges} />
           </span>
-          <span className="flex shrink-0 flex-col items-end text-sm max-md:flex-row max-md:gap-1.5">
+          <span className="flex shrink-0 flex-col items-end text-sm max-md:flex-row max-md:gap-1.5 @max-sm:flex-row @max-sm:gap-1.5">
             <span className="font-bold text-sale">최대 {item.maxDiscountRate}%</span>
             <span className="font-bold">{formatWon(item.minSalePrice)}부터</span>
           </span>
@@ -202,18 +209,13 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
   const onHold = item.badges.includes('onHold');
   const imminent = item.badges.includes('imminent');
   return (
-    <div className="-mx-2 flex items-center gap-1">
+    <div className="@container -mx-2 flex items-center gap-1">
       <Link
         href={`/slots/${item.slotId}`}
-        className={cn(
-          rowBase,
-          // 폰은 하트 자리 때문에 가격을 시술·시각 아래 줄로 내린다(시각 글자가 쪼개지지 않게)
-          'min-w-0 flex-1 max-md:flex-col max-md:items-start max-md:gap-1',
-          onHold && 'opacity-60',
-        )}
+        className={cn(rowBase, rowStack, onHold && 'opacity-60')}
       >
         <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="truncate text-sm">{item.menuName}</span>
+          <MenuName name={item.menuName} designerName={item.designerName} className="text-sm" />
           <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
             <span>{formatKst(new Date(item.startAt))}</span>
             <span aria-hidden>·</span>
@@ -230,7 +232,7 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
           salePrice={item.salePrice}
           discountRate={item.discountRate}
           size="sm"
-          className="shrink-0 justify-end text-right max-md:justify-start max-md:text-left"
+          className="shrink-0 justify-end text-right max-md:justify-start max-md:text-left @max-sm:justify-start @max-sm:text-left"
         />
       </Link>
       <SlotInterestHeart

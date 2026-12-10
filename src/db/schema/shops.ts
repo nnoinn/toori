@@ -234,6 +234,33 @@ export const menus = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * 정가 변경 기록(A-113, #720 12/6 승인, 0033). menus.list_price가 바뀔 때 DB 트리거(menus_list_price_change, 마이그레이션 0033의 SQL)가
+ * 저절로 한 줄 남긴다. 메뉴를 처음 만들 때는 남기지 않는다. 바꾼 원장님은 칸을 두지 않는다(샵과 원장님이 1:1이라 메뉴의 샵으로 안다).
+ * 정가를 올린 뒤 바로 그 메뉴로 매물을 올리는 할인 부풀리기를 운영자가 확인하는 데 쓴다. 지우지 않는다
+ */
+export const menuPriceChanges = pgTable(
+  'menu_price_changes',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    menuId: uuid()
+      .notNull()
+      .references(() => menus.id),
+    // 바꾸기 전 정가
+    previousListPrice: integer().notNull(),
+    // 바꾼 뒤 정가
+    listPrice: integer().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      'menu_price_changes_price_check',
+      sql`${t.previousListPrice} > 0 and ${t.listPrice} > 0 and ${t.previousListPrice} <> ${t.listPrice}`,
+    ),
+    index('menu_price_changes_menu_id_created_at_idx').on(t.menuId, t.createdAt),
+  ],
+).enableRLS();
+
 /** 대표·스타일 이미지 */
 export const shopImages = pgTable(
   'shop_images',

@@ -26,6 +26,7 @@ import { previewSettlement } from '@/server/settlements';
 import type { CreatedSlotWindow } from '@/server/slot-windows/types';
 
 import { designerChoices, filterByDesigners, groupByDesigner } from '../designer-filter';
+import { optionsSummaryText } from '../../settings/menu/menu-options';
 import { dateKeyLabel } from '../slot-date-calendar';
 import type { SlotMenuOption } from '../slot-form';
 import { DesignerFilter } from '../designer-filter-menu';
@@ -361,6 +362,11 @@ export function ConfirmStep({
                           ? ` · ${rangesLabel(shortRanges, dateKey)}에는 들어가지 않아요`
                           : null}
                       </p>
+                      {item.extraOptions.length > 0 ? (
+                        <p className="text-xs text-muted-foreground">
+                          손님이 고를 수 있는 옵션: {optionsSummaryText(item.extraOptions)}
+                        </p>
+                      ) : null}
                     </td>
                     <td className="py-2">
                       <Price
@@ -381,6 +387,9 @@ export function ConfirmStep({
           <p className="text-xs text-muted-foreground">
             정산 예정액은 고객이 이용을 마친 뒤 받는 금액이에요. 수수료는 모두 VAT 별도예요.
             {feeUnknown ? ' 결제 수수료율은 결제 대행사 계약 뒤 정해져요.' : null}
+            {rows.some((row) => row.item.extraOptions.length > 0)
+              ? ' 옵션은 할인하지 않고 적은 금액 그대로예요.'
+              : null}
           </p>
         </section>
 

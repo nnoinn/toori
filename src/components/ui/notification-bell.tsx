@@ -120,7 +120,7 @@ export function NotificationPanelItem({
     <button
       type="button"
       onClick={onSelect}
-      className="flex w-full items-start gap-2 px-4 py-3 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted"
+      className="flex w-full items-start gap-2 px-4 py-3 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
       <span
         aria-hidden

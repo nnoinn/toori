@@ -4,6 +4,7 @@
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
+  boolean,
   check,
   index,
   integer,
@@ -16,6 +17,7 @@ import {
 
 import { customers, profiles } from './accounts';
 import { coupons } from './refunds';
+import { type ExtraOption, extraOptionsCheck } from './shops';
 import { slots } from './slots';
 import { createdAt, inValues, timestamptz, updatedAt } from './types';
 
@@ -50,10 +52,18 @@ export const orders = pgTable(
       .references(() => customers.id),
     // 매물 할인가(당시 값)
     salePrice: integer().notNull(),
+    // 손님이 고른 추가 요금 옵션(S-111 ②, #659 12/6 승인, 0033). 결제를 시작할 때 매물(slots.extra_options)의 줄을 그대로 복사해서,
+    // 나중에 원장님이 메뉴·매물을 고쳐도 그대로다. 없으면 빈 목록. 이 칸 전에 만든 주문도 빈 목록이다
+    extraOptions: jsonb()
+      .$type<ExtraOption[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    // 고른 옵션 금액 합(할인 없는 정가). 예약 금액 = 할인가 + 옵션 금액
+    optionsAmount: integer().notNull().default(0),
     couponId: uuid().references((): AnyPgColumn => coupons.id),
-    // 쿠폰으로 뺀 금액
+    // 쿠폰으로 뺀 금액(예약 금액까지만)
     couponAmount: integer().notNull().default(0),
-    // 실제 결제액 = 할인가 − 쿠폰. 포트원 검증 기준
+    // 실제 결제액 = 예약 금액(할인가 + 옵션 금액) − 쿠폰. 포트원 검증 기준
     amount: integer().notNull(),
     // 결제 버튼 위 환불 규정 필수 동의(C-402). 환불 분쟁 때 증거로 쓴다
     refundPolicyVersion: text().notNull(),
@@ -73,6 +83,8 @@ export const orders = pgTable(
   },
   (t) => [
     check('orders_status_check', inValues(t.status, ORDER_STATUSES)),
+    check('orders_extra_options_check', extraOptionsCheck(t.extraOptions)),
+    check('orders_options_amount_check', sql`${t.optionsAmount} >= 0`),
     index('orders_customer_id_idx').on(t.customerId),
     index('orders_status_idx').on(t.status),
   ],
@@ -115,6 +127,17 @@ export const reservations = pgTable(
     sameTimeReopenedAt: timestamptz(),
     // 끝날 즈음 별점 모달을 띄운 시각(C-508, #720 12/4 승인, 0031). 예약마다 한 번만 띄운다(기기가 바뀌어도). 비면 아직 띄우지 않음
     ratingPromptShownAt: timestamptz(),
+    // 결제 확정 때 그 샵 첫 예약인지(X-209, #720 12/6 승인, 0033). X-104와 같은 기준(같은 로그인 또는 같은 identity_hash가
+    // 그 샵에 확정·완료 예약이 없음)이다. 법인 전환 뒤 플랫폼 수수료 5%p 가산에 쓴다. 비어 있으면 이 칸 전에 만든 예약(가산하지 않음)
+    newCustomer: boolean(),
+    // 원장님이 방문 처리할 때 하지 않았다고 뺀 옵션 id(고른 옵션 중, S-111 ②, #659 12/6 승인, 0033). 없으면 빈 목록.
+    // 방문 처리는 한 번이라 그때 정하고 고치지 않는다. 고른 옵션 id인지, 겹치지 않는지는 방문 처리 함수가 본다
+    skippedOptionIds: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    // 뺀 옵션 금액 합. 돌려줄 금액과 정산 기준 금액이 이 값을 쓴다
+    skippedOptionsAmount: integer().notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [
@@ -126,6 +149,17 @@ export const reservations = pgTable(
     check(
       'reservations_cancel_actor_check',
       sql`${t.cancelActor} is null or ${inValues(t.cancelActor, CANCEL_ACTORS)}`,
+    ),
+    check('reservations_skipped_options_amount_check', sql`${t.skippedOptionsAmount} >= 0`),
+    // 뺀 옵션 id와 금액은 같이 비거나 같이 찬다(옵션은 100원 이상이라 뺐으면 금액이 0보다 크다)
+    check(
+      'reservations_skipped_options_check',
+      sql`(cardinality(${t.skippedOptionIds}) = 0) = (${t.skippedOptionsAmount} = 0)`,
+    ),
+    // 옵션은 방문으로 처리할 때만 뺀다(🟡 노쇼에는 뺄 수 없다). 방문 결과가 비어 있으면 null이라 check가 통과하지 않게 is not distinct from을 쓴다
+    check(
+      'reservations_skipped_options_visited_check',
+      sql`cardinality(${t.skippedOptionIds}) = 0 or ${t.visitResult} is not distinct from 'visited'`,
     ),
     index('reservations_customer_id_idx').on(t.customerId),
     index('reservations_status_idx').on(t.status),

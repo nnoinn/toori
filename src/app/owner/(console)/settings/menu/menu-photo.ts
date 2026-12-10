@@ -29,23 +29,41 @@ export const MENU_PHOTO_LIMITS = {
   smallerLongSide: 1200,
 } as const;
 
+/** 사진 읽기가 실패했을 때 원장님에게 보이는 문구. 서버 함수가 돌려주고 사진 창이 사진마다 보여 준다 */
+export const MENU_PHOTO_ERRORS = {
+  /** 사진에서 메뉴를 읽지 못함(글자가 안 보임, AI 답의 모양이 틀림) */
+  unreadable: '사진에서 메뉴를 읽지 못했어요. 메뉴판 글자가 잘 보이게 다시 찍어 올려 주세요',
+  /** 읽기 함수가 없거나, AI를 지금 쓸 수 없음(사용 한도 초과, 키 없음·API 오류). 직접 입력을 안내한다(#756) */
+  unavailable: '지금은 사진으로 등록할 수 없어요. [메뉴 추가]로 하나씩 등록해 주세요',
+  /** 그 밖의 문제(공통 함수가 모르는 실패를 줌) */
+  failed: '사진을 읽는 중에 문제가 생겼어요. 잠시 후 다시 시도하거나 [메뉴 추가]로 등록해 주세요',
+} as const;
+
 /**
- * AI가 메뉴판에서 읽은 한 줄. 읽기 함수(menu-photo-reader.ts)가 이 모양으로 돌려주고, 서버 함수가 이 모양인지 다시 확인한다.
- * 글자 길이 한도는 이상한 답을 막으려는 것이라 메뉴 칸 한도(MENU_LIMITS)보다 넉넉하다. 메뉴 칸 한도는 저장할 때 본다
+ * AI가 읽은 줄의 글자 길이 한도. 이상한 답을 막으려는 것이라 메뉴 칸 한도(MENU_LIMITS)보다 넉넉하다.
+ * 메뉴 칸 한도는 원장님이 초안을 고쳐 저장할 때 본다
  */
+export const READ_MENU_TEXT_MAX = {
+  name: 200,
+  priceRange: 100,
+  serviceType: 50,
+  note: 500,
+} as const;
+
+/** AI가 메뉴판에서 읽은 한 줄. 읽기 함수(menu-photo-reader.ts)가 이 모양으로 돌려주고, 서버 함수가 이 모양인지 다시 확인한다 */
 export const readMenuItemSchema = z.object({
   /** 서비스 이름 */
-  name: z.string().max(200),
+  name: z.string().max(READ_MENU_TEXT_MAX.name),
   /** 정가(원). 범위로 적혀 있으면 낮은 값, 읽지 못했으면 null */
   price: z.number().int().nonnegative().nullable(),
   /** 가격이 범위로 적혀 있으면 사진에 적힌 글자 그대로(예: "15,000~20,000"). 아니면 빈 글자 */
-  priceRange: z.string().max(100),
+  priceRange: z.string().max(READ_MENU_TEXT_MAX.priceRange),
   /** 사진에 적힌 소요 시간(분). 없으면 null */
   durationMinutes: z.number().int().positive().nullable(),
   /** 업종 서비스 종류 key 추천. 고르지 못했으면 null */
-  serviceType: z.string().max(50).nullable(),
+  serviceType: z.string().max(READ_MENU_TEXT_MAX.serviceType).nullable(),
   /** 이름 옆에 적힌 설명(예: "샴푸 포함"). 없으면 빈 글자 */
-  note: z.string().max(500),
+  note: z.string().max(READ_MENU_TEXT_MAX.note),
 });
 
 export type ReadMenuItem = z.infer<typeof readMenuItemSchema>;

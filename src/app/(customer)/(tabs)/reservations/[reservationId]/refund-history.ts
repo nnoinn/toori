@@ -30,6 +30,7 @@ const REFUND_LABEL: Record<RefundReason, string> = {
   admin_exception: '운영자 처리',
   auto_cancel: '자동 취소',
   void: '예약 무효',
+  option_skipped: '하지 않은 옵션',
 };
 
 /** 끝난 환불들 → 환불 내역 칸. 없으면 null(칸을 그리지 않는다) */
