@@ -436,3 +436,16 @@ PR 검사가 자동으로 막는 것:
 | DESIGNER-10 | 샵 프로필에 보이는 디자이너가 원장님이 정한 순서로 나오고, 누르면 같은 창이 열린다. 디자이너가 없는 샵은 칸이 없다 | C-312 | ⏳ | |
 | DESIGNER-11 | 메뉴·매물·시간대 서비스·부분 마감에 다른 샵의 디자이너를 넣으면 막힌다(메뉴·매물은 DB 외래 키, 시간대 서비스·부분 마감은 서버 함수) | S-414, X-102 | ⏳ | |
 | DESIGNER-12 | 원장님이 탈퇴하고 30일이 지나 개인정보를 지울 때(AUTH-21) 그 샵 디자이너의 사진 파일을 지우고 사진·소개를 비운다. 이름은 남아서 지난 예약에 그대로 보인다 | S-414, #154 | ⏳ | |
+
+## 26. 광고 (A-110)
+
+광고 칸은 로그인하지 않은 손님도 보는 칸이라 로그인 확인이 없다(연결 27 #751). 자리는 고객 홈 배너·목록 사이 카드, 원장님 대시보드 배너·사장님 혜택이다. 운영자 광고 관리(등록·고치기·켜고 끄기)는 다음 PR(A-110 ②)에서 더한다.
+
+| ID | 시나리오와 기대 | 근거 | 상태 | 테스트 |
+| --- | --- | --- | --- | --- |
+| AD-01 | 그 자리에 지금 보일 광고는 켜 두었고 시작 ≤ 지금 < 끝인 광고만, 운영자가 정한 순서(같으면 먼저 만든 것부터)로 나온다. 다른 자리·다른 대상(고객·원장님)의 광고는 나오지 않는다. 없으면 빈 목록이고 칸을 그리지 않는다 | A-110, #720, #751 | ✅ | `src/server/ads/store.db.test.ts` 그 자리에서 켜 두었고<br>`src/server/ads/rules.test.ts` 시작 시각에는 보이고 끝 시각에는<br>`src/server/ads/rules.test.ts` 꺼 둔 광고는 |
+| AD-02 | 보인 수는 칸이 화면에 절반 이상 보일 때 지금 보이는 광고를 센다. 한 화면(주소를 한 번 연 동안)에서 같은 광고는 목록에 여러 번 나와도 한 번만 세고, 다른 화면으로 가거나 화면을 다시 열면 다시 센다. 1초 동안 모아 20개씩 보낸다 | #751 12/5·12/6, 12/10 기본값 | ✅ | `src/components/ui/ad-banner-rules.test.ts` 한 화면에서 같은 광고는 한 번만<br>`src/components/ui/ad-banner-rules.test.ts` 다른 화면(주소)으로 가면<br>`src/components/ui/ad-banner-rules.test.ts` 같은 주소로 다시 열면 다시 센다<br>`src/components/ui/ad-banner-rules.test.ts` 잠깐 모두 빠졌다 들어오면<br>`src/components/ui/ad-banner-rules.test.ts` batchMax개가 넘으면 |
+| AD-03 | 서버는 받은 광고 중 지금 보일 광고만 오늘(한국 날짜) 줄에 보인 수를 1씩 더하고, 한국 날짜가 바뀌면 새 줄에 센다. 없는 광고·끝났거나 꺼진 광고는 세지 않는다. uuid 모양만 받고 겹치면 하나로, 한 번에 20개까지만 받는다. 누가 봤는지는 남기지 않는다 | #720 (가), #751, 12/10 기본값 | ✅ | `src/server/ads/store.db.test.ts` 보인 수: 지금 보일 광고만<br>`src/server/ads/rules.test.ts` uuid 모양만 남기고<br>`src/server/ads/rules.test.ts` 앞에서부터 |
+| AD-04 | 광고를 누르면 지금 보일 광고이고 주소가 https일 때만 누른 수를 오늘(한국 날짜) 줄에 1 더하고 그 주소로 보낸다(저장해 두지 않는 응답). 끝났거나 꺼졌거나 주소가 https가 아니면 세지 않고 고객 광고는 `/`, 원장님 광고는 `/owner`로, 없는 광고는 `/`로 보낸다 | #751, 12/10 기본값 | ✅ | `src/server/ads/click.test.ts` 지금 보일 광고면 누른 수를<br>`src/server/ads/click.test.ts` 끝난 원장님 광고는<br>`src/server/ads/click.test.ts` 없는 광고는<br>`src/server/ads/rules.test.ts` 주소가 https가 아니면<br>`src/app/api/ads/[adId]/click/route.test.ts` 광고 주소로 보낸다<br>`src/server/ads/store.db.test.ts` 누른 수: 오늘(한국 날짜) 줄에 |
+| AD-05 | 배너 자리에 광고가 둘 이상이면 5초마다 돌아가며 보이고, [이전]·[다음]으로 넘기며 "1 / 3"처럼 몇 번째인지 보인다. 끝에서 다음은 처음, 처음에서 이전은 끝이다. 마우스·키보드 초점이 있거나 기기의 '동작 줄이기'가 켜져 있거나 배너가 화면에 보이지 않으면 저절로 넘기지 않는다 | #751 12/6 nnoinn | ✅ | `src/components/ui/ad-banner-rules.test.ts` 다음은 끝에서 처음으로<br>`src/components/ui/ad-banner-rules.test.ts` 몇 번째인지<br>`src/components/ui/ad-banner-rules.test.ts` 광고가 둘 이상이고 멈춤 |
+| AD-06 | 모든 광고 칸 왼쪽 위에 '광고' 표시가 있고, 누르면 새 창으로 열린다. 광고가 하나면 넘기기 버튼과 번호 없이 그 하나만 보인다 | 11/26, #751 | 🖐 | |
