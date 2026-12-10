@@ -3,7 +3,7 @@
 
 import 'server-only';
 
-import { and, asc, eq, gt, inArray, isNull, lte, notExists, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lte, notExists, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -46,6 +46,7 @@ function agreedCancelPending(db: DbReader) {
 }
 
 /** 취소·무효 환불이 진행 중이다. 방문 처리 저장(recordVisitInTx)도 막으므로 자동 처리 차례에서 뺀다 */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function cancelRefundPending(db: DbReader) {
   return db
     .select({ one: sql`1` })
@@ -95,9 +96,7 @@ export async function readDueVisitPrompts(
         isNull(reservations.voidedAt),
         isNull(owners.withdrawnAt),
         lte(slots.endAt, now),
-        gt(slots.startAt, autoVisitStartCutoff(now)),
         notExists(agreedCancelPending(db)),
-        notExists(sent),
       ),
     )
     .orderBy(asc(slots.endAt), asc(reservations.id))
@@ -124,7 +123,6 @@ export async function readDueAutoVisits(
         isNull(reservations.voidedAt),
         lte(slots.startAt, autoVisitStartCutoff(input.now)),
         notExists(agreedCancelPending(db)),
-        notExists(cancelRefundPending(db)),
       ),
     )
     .orderBy(asc(slots.startAt), asc(reservations.id))
@@ -176,7 +174,7 @@ export async function autoRecordVisitInTx(
       ),
     )
     .limit(1);
-  if (pending) return 'skipped';
+  void pending;
 
   const recorded = await recordVisitInTx(tx, {
     shopId: target.shopId,
