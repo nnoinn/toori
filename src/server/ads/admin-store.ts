@@ -50,7 +50,6 @@ export async function updateAdRow(
       startsAt: input.startsAt,
       endsAt: input.endsAt,
       sortOrder: input.sortOrder,
-      enabled: true,
       updatedAt: input.now,
     })
     .where(eq(ads.id, input.adId))
@@ -66,7 +65,7 @@ export async function updateAdEnabled(
   const changed = await db
     .update(ads)
     .set({ enabled: input.enabled, updatedAt: input.now })
-    .where(and(eq(ads.id, input.adId)))
+    .where(and(eq(ads.id, input.adId), ne(ads.enabled, input.enabled)))
     .returning({ id: ads.id });
   if (changed.length > 0) return 'changed';
   const [exists] = await db.select({ id: ads.id }).from(ads).where(eq(ads.id, input.adId));
