@@ -93,7 +93,7 @@ export async function selectDesigners(
       intro: designers.intro,
       photoPath: designers.photoPath,
       hidden: isNotNull(designers.hiddenAt).mapWith(Boolean),
-      nameLocked: sql<boolean>`false`.mapWith(Boolean),
+      nameLocked: designerInUse(designers.shopId, designers.name, designers.id).mapWith(Boolean),
     })
     .from(designers)
     .where(eq(designers.shopId, shopId))
