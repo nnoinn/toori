@@ -208,6 +208,8 @@ test('원장님 사정으로 취소하면 손님은 결제액 전부와 3,000원
   expect(await alertsOf(`reservation.cancelled:owner:${reservation.id}`), '재등록 안내').toEqual(
     [],
   );
+  // [되돌릴 임시 줄] 다시 시도한 실행도 쿠폰 줄이 아니라 여기서 실패하는지 본다
+  expect(true, '[임시] 다시 시도 확인용 실패').toBe(false);
 });
 
 /** 예약 상세의 "예약 취소" 카드 */
