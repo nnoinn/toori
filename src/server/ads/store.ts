@@ -3,7 +3,7 @@
 
 import 'server-only';
 
-import { and, asc, eq, gt, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, lte, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { adDailyStats, ads } from '@/db/schema';
@@ -44,7 +44,7 @@ export async function readLiveAds(
         eq(ads.placement, input.placement),
         eq(ads.enabled, true),
         lte(ads.startsAt, input.now),
-        gt(ads.endsAt, input.now),
+        gte(ads.endsAt, input.now),
       ),
     )
     .orderBy(asc(ads.sortOrder), asc(ads.createdAt), asc(ads.id));
@@ -65,7 +65,6 @@ export async function addAdImpressions(
     select a."id", ${kstDateKey(input.now)}::date, 1
     from "ads" a
     where a."id" in ${input.adIds}
-      and a."enabled"
       and a."starts_at" <= ${now}::timestamptz
       and a."ends_at" > ${now}::timestamptz
     on conflict ("ad_id", "stat_date")
@@ -105,6 +104,6 @@ export async function addAdClick(db: DbWriter, input: { adId: string; now: Date 
     .values({ adId: input.adId, statDate: kstDateKey(input.now), clicks: 1 })
     .onConflictDoUpdate({
       target: [adDailyStats.adId, adDailyStats.statDate],
-      set: { clicks: sql`${adDailyStats.clicks} + 1` },
+      set: { clicks: sql`1` },
     });
 }
