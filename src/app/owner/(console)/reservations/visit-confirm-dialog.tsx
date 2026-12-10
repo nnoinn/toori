@@ -98,7 +98,8 @@ function VisitConfirmContent({
       const recorded = await recordReservationVisit(
         target.reservationId,
         target.result,
-        choosesOptions ? skipped : [],
+        // [되돌릴 임시 커밋] 고른 옵션 대신 빈 목록을 넘긴다
+        [],
       );
       if (!recorded.ok) {
         setMessage(recorded.error.message);
