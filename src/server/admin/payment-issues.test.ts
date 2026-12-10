@@ -23,6 +23,10 @@ const state = vi.hoisted(() => ({
   requested: false,
   settleResult: 'finished' as unknown,
   settled: [] as unknown[],
+  staleOptionRefunds: [] as unknown[],
+  optionReads: [] as unknown[],
+  optionSettleResult: 'finished' as unknown,
+  optionSettled: [] as unknown[],
   review: null as unknown,
   recorded: [] as unknown[],
 }));
@@ -57,6 +61,19 @@ vi.mock('@/server/refunds/finish-cancel', () => ({
     return state.settleResult;
   },
 }));
+vi.mock('@/server/refunds/option-refund-store', () => ({
+  readStaleOptionRefunds: async (_db: unknown, input: unknown) => {
+    state.optionReads.push(input);
+    return state.staleOptionRefunds;
+  },
+}));
+vi.mock('@/server/refunds/option-refund-flow', () => ({
+  settleStaleOptionRefund: async (_db: unknown, target: unknown, now: Date) => {
+    state.optionSettled.push({ target, now });
+    if (state.optionSettleResult instanceof Error) throw state.optionSettleResult;
+    return state.optionSettleResult;
+  },
+}));
 vi.mock('./payment-issues-store', () => ({
   REFUND_REVIEW_CHECK_ACTION: 'refund.review_check',
   readOrderState: async () => state.orderState,
@@ -89,6 +106,10 @@ beforeEach(() => {
   state.requested = false;
   state.settleResult = 'finished';
   state.settled = [];
+  state.staleOptionRefunds = [];
+  state.optionReads = [];
+  state.optionSettleResult = 'finished';
+  state.optionSettled = [];
   state.review = { reviewReason: '포트원 환불액이 달라요', checked: false };
   state.recorded = [];
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -194,6 +215,8 @@ describe('retryStuckCancel', () => {
       },
     ]);
     expect(state.settled).toEqual([{ request: STALE_CANCEL, now: NOW }]);
+    // 취소 환불이 있으면 옵션 환불은 읽지 않는다
+    expect(state.optionReads).toEqual([]);
     expect(state.recorded).toEqual([
       {
         db: 'db',
@@ -228,7 +251,75 @@ describe('retryStuckCancel', () => {
       error: { code: 'CANCEL_NOT_FOUND' },
     });
     expect(state.settled).toEqual([]);
+    expect(state.optionSettled).toEqual([]);
     expect(state.recorded).toEqual([]);
+  });
+
+  describe('하지 않은 옵션 돌려주기 (S-111 ②)', () => {
+    const STALE_OPTION = { reservationId: RESERVATION, refundAmount: 5_000 };
+
+    it('취소 환불이 없으면 같은 기준으로 옵션 환불을 읽어 정리 작업과 같이 처리하고, 결과와 사유를 처리 기록에 남긴다', async () => {
+      state.staleCancels = [];
+      state.staleOptionRefunds = [STALE_OPTION];
+      expect(await retryStuckCancel({ reservationId: RESERVATION, reason: '다시 요청' })).toEqual({
+        ok: true,
+        data: { reservationId: RESERVATION, result: 'finished' },
+      });
+      const stale = {
+        requestedBefore: new Date('2026-11-15T02:55:00.000Z'),
+        limit: 1,
+        reservationId: RESERVATION,
+      };
+      expect(state.optionReads).toEqual([stale]);
+      expect(state.settled).toEqual([]);
+      expect(state.optionSettled).toEqual([{ target: STALE_OPTION, now: NOW }]);
+      expect(state.recorded).toEqual([
+        {
+          db: 'db',
+          row: {
+            adminId: 'admin-1',
+            action: 'refund.retry',
+            targetType: 'reservation',
+            targetId: RESERVATION,
+            memo: 'finished: 다시 요청',
+          },
+        },
+      ]);
+    });
+
+    it('포트원이 아직 안 끝났으면 left, 오류가 나면 던지지 않고 left로 기록한다', async () => {
+      state.staleCancels = [];
+      state.staleOptionRefunds = [STALE_OPTION];
+      state.optionSettleResult = 'left';
+      expect(await retryStuckCancel({ reservationId: RESERVATION, reason: '다시' })).toMatchObject({
+        data: { result: 'left' },
+      });
+      state.optionSettleResult = new TypeError('portone down');
+      expect(await retryStuckCancel({ reservationId: RESERVATION, reason: '또' })).toMatchObject({
+        data: { result: 'left' },
+      });
+      expect(state.recorded).toMatchObject([
+        { row: { memo: 'left: 다시' } },
+        { row: { memo: 'left: 또' } },
+      ]);
+      expect(console.error).toHaveBeenCalledWith(
+        '[admin] 환불 다시 시도 실패:',
+        RESERVATION,
+        'TypeError',
+      );
+    });
+  });
+
+  it('예약 id 모양이 틀리거나 입력이 없으면 CANCEL_NOT_FOUND이고 읽지 않는다', async () => {
+    expect(await retryStuckCancel({ reservationId: 'x', reason: '확인' })).toMatchObject({
+      ok: false,
+      error: { code: 'CANCEL_NOT_FOUND' },
+    });
+    expect(await retryStuckCancel(undefined as never)).toMatchObject({
+      error: { code: 'CANCEL_NOT_FOUND' },
+    });
+    expect(state.cancelReads).toEqual([]);
+    expect(state.optionReads).toEqual([]);
   });
 
   it('사유가 상한을 넘으면 REASON_TOO_LONG', async () => {

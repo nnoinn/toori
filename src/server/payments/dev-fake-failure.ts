@@ -30,6 +30,7 @@ const SWITCHABLE = {
     'COUPON_EXPIRED',
     'COUPON_USED',
     'COUPON_NOT_APPLICABLE',
+    'INVALID_OPTIONS',
   ],
   previewCheckoutAmount: [
     'NOT_HOLDER',
@@ -38,6 +39,7 @@ const SWITCHABLE = {
     'COUPON_EXPIRED',
     'COUPON_USED',
     'COUPON_NOT_APPLICABLE',
+    'INVALID_OPTIONS',
   ],
   confirmPayment: [
     'PAYMENT_CANCELLED',

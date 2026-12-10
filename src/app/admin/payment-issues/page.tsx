@@ -80,7 +80,7 @@ async function Issues() {
       </Section>
       <Section
         title="끝나지 않은 환불"
-        description={`취소를 요청한 지 ${STUCK_CANCEL_MINUTES}분이 지났는데 환불 결과가 정해지지 않은 고객 취소·합의 후 취소예요.`}
+        description={`취소를 요청한 지 ${STUCK_CANCEL_MINUTES}분이 지났는데 환불 결과가 정해지지 않은 고객 취소·합의 후 취소·원장님 사정 취소와 하지 않은 옵션 돌려주기예요.`}
         empty="끝나지 않은 환불이 없어요"
         hasMore={stuckCancels.hasMore}
       >

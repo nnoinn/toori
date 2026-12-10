@@ -1,6 +1,8 @@
 // 예약·결제 함수가 돌려주는 값 (연결 #8, #121). 시각은 ISO 문자열이다(Countdown의 targetAt·serverNow에 그대로).
 // 화면과 서버 어디서나 가져올 수 있다.
 
+import type { ExtraOption } from '@/db/schema/shops';
+
 /** holdSlot 결과. 타이머는 holdExpiresAt과 serverNow로 계산한다(서버 시각 기준) */
 export type HoldInfo = {
   slotId: string;
@@ -10,10 +12,15 @@ export type HoldInfo = {
 
 /** 결제 금액(previewCheckoutAmount 결과). 화면은 계산하지 않고 이 값을 그대로 보여준다(C-407) */
 export type CheckoutAmount = {
+  /** 판매가(할인가, 옵션 빼고) */
   salePrice: number;
-  /** 쿠폰으로 뺀 금액. 쿠폰을 안 쓰면 0 */
+  /** 고른 추가 요금 옵션 금액 합(할인 없는 정가, S-111). 안 고르면 0 */
+  optionsAmount: number;
+  /** 예약 금액 = 판매가 + 옵션 금액 */
+  bookingAmount: number;
+  /** 쿠폰으로 뺀 금액(예약 금액까지만). 쿠폰을 안 쓰면 0 */
   couponAmount: number;
-  /** 실제 결제액 = 판매가 − 쿠폰 */
+  /** 실제 결제액 = 예약 금액 − 쿠폰 */
   amount: number;
 };
 
@@ -26,12 +33,14 @@ export type ActiveHold = HoldInfo & {
   startAt: string;
 };
 
-export type MyHold = HoldInfo & {
-  salePrice: number;
-  couponAmount: number;
-  /** 실제 결제액 = 판매가 − 쿠폰 */
-  amount: number;
-};
+export type MyHold = HoldInfo &
+  CheckoutAmount & {
+    /**
+     * 이 매물에서 고를 수 있는 추가 요금 옵션 줄(S-111, 매물에 적힌 순서). 없으면 빈 목록.
+     * 고르면 그 id를 previewCheckoutAmount·startPayment의 optionIds로 넘긴다. 금액은 옵션을 고르기 전 값(옵션 0)이다
+     */
+    extraOptions: ExtraOption[];
+  };
 
 /** startPayment 결과. PortOne.requestPayment에 그대로 넣는다. 결제창 값이 더 필요하면 W11에서 칸을 더한다 */
 export type PaymentRequest = {

@@ -24,7 +24,7 @@ import {
 describeDb('예약 취소 DB 읽기 (실제 DB)', () => {
   afterAll(closeTestDb);
 
-  it('내 예약의 상태·결제액·판매가·쿠폰·시작 시각을 읽는다', async () => {
+  it('내 예약의 상태·결제액·예약 금액(판매가 + 옵션)·쿠폰·시작 시각을 읽는다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const me = await createTestCustomer(tx);
@@ -43,7 +43,7 @@ describeDb('예약 취소 DB 읽기 (실제 DB)', () => {
         paymentId: order.paymentId,
         status: 'confirmed',
         paidAmount: order.amount,
-        salePrice: slot.salePrice,
+        bookingAmount: slot.salePrice,
         couponAmount: 0,
         startAt: slot.startAt,
         requested: null,
@@ -56,8 +56,22 @@ describeDb('예약 취소 DB 읽기 (실제 DB)', () => {
         .where(eq(orders.id, order.id));
       expect(await readRefundTarget(reservation.id, me.customerId, tx)).toMatchObject({
         paidAmount: 11_000,
-        salePrice: 14_000,
+        bookingAmount: 14_000,
         couponAmount: 3_000,
+      });
+
+      // 고른 옵션(S-111)이 있으면 예약 금액 = 판매가 + 옵션 금액(14,000 + 5,000 − 쿠폰 3,000 = 결제 16,000)
+      await tx
+        .update(orders)
+        .set({
+          extraOptions: [{ id: 'opt-long', name: '기장 추가', amount: 5_000 }],
+          optionsAmount: 5_000,
+          amount: 16_000,
+        })
+        .where(eq(orders.id, order.id));
+      expect(await readRefundTarget(reservation.id, me.customerId, tx)).toMatchObject({
+        paidAmount: 16_000,
+        bookingAmount: 19_000,
       });
     });
   });

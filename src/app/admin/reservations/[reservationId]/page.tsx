@@ -17,6 +17,8 @@ import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 import { disputeDeadline, disputeOpensAt, disputeTypes } from '@/server/disputes/rules';
 import { DISPUTE_DEADLINE_BUSINESS_HOURS } from '@/server/policy/dispute';
+import type { ExtraOption } from '@/db/schema/shops';
+import { bookingAmountOf } from '@/server/payments/amount';
 import { REFUND_ERRORS } from '@/server/refunds/errors';
 import { readRefundTargetById } from '@/server/refunds/refund-store';
 import { SETTLEMENT_HOLD_ERRORS } from '@/server/settlements/hold-errors';
@@ -29,6 +31,8 @@ import {
   labelRefundBand,
   labelRefundReason,
   labelRefundStatus,
+  type OptionLine,
+  optionLines,
   reservationBadge,
   VOID_BADGE,
 } from '../format';
@@ -170,6 +174,22 @@ async function Detail({ params }: { params: Params }) {
             <Field label="결제 수단">{detail.payMethod ?? '-'}</Field>
             <Field label="결제 시각">{when(detail.paidAt)}</Field>
             <Field label="판매가">{formatWon(detail.salePrice)}</Field>
+            {detail.extraOptions.length > 0 ? (
+              <>
+                <Field label="고른 옵션">
+                  <OptionList lines={optionLines(detail.extraOptions, detail.skippedOptionIds)} />
+                </Field>
+                <Field label="예약 금액">
+                  {formatWon(
+                    bookingAmountOf({
+                      salePrice: detail.salePrice,
+                      optionsAmount: detail.optionsAmount,
+                      skippedOptionsAmount: detail.skippedOptionsAmount,
+                    }),
+                  )}
+                </Field>
+              </>
+            ) : null}
             <Field label="쿠폰">{formatWon(detail.couponAmount)}</Field>
             <Field label="결제액">{formatWon(detail.amount)}</Field>
           </dl>
@@ -261,7 +281,11 @@ async function Detail({ params }: { params: Params }) {
           <CardTitle>방문·노쇼</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3 text-sm">
-          <VisitPanelView reservationId={detail.reservationId} panel={visit} />
+          <VisitPanelView
+            reservationId={detail.reservationId}
+            panel={visit}
+            options={detail.extraOptions}
+          />
         </CardContent>
       </Card>
 
@@ -397,8 +421,35 @@ function AgreedCancelList({ requests }: { requests: AgreedCancelView[] }) {
   );
 }
 
+/** 고른 추가 요금 옵션(S-111 ②). 방문 처리 때 뺀 옵션은 줄을 긋고 돌려줬다고 적는다(환불 진행은 아래 취소·환불 칸) */
+function OptionList({ lines }: { lines: OptionLine[] }) {
+  return (
+    <ul className="flex flex-col gap-1">
+      {lines.map((line) => (
+        <li key={line.id}>
+          <span className={line.skipped ? 'text-muted-foreground line-through' : undefined}>
+            {line.name} {formatWon(line.amount)}
+          </span>
+          {line.skipped ? (
+            <span className="ml-2 text-muted-foreground">하지 않음 · 돌려줌</span>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** 방문·노쇼 칸(#373 ③). 원장님이 못 하면 운영자가 사유를 남기고 대신 처리하고, 잘못 누른 노쇼는 정산에 묶이기 전까지 되돌린다 */
-function VisitPanelView({ reservationId, panel }: { reservationId: string; panel: VisitPanel }) {
+function VisitPanelView({
+  reservationId,
+  panel,
+  options,
+}: {
+  reservationId: string;
+  panel: VisitPanel;
+  /** 손님이 고른 옵션. 방문 완료 창에서 하지 않은 옵션을 고른다(S-111 ②) */
+  options: readonly ExtraOption[];
+}) {
   switch (panel.kind) {
     case 'cancelled':
       return <p className="text-muted-foreground">취소된 예약이라 방문·노쇼를 처리하지 않아요.</p>;
@@ -415,7 +466,7 @@ function VisitPanelView({ reservationId, panel }: { reservationId: string; panel
             아직 처리하지 않았어요. 원장님이 처리하지 못하면 운영자가 대신 처리해요.
           </p>
           <div className="flex gap-2">
-            <VisitAction reservationId={reservationId} kind="visited" />
+            <VisitAction reservationId={reservationId} kind="visited" options={options} />
             <VisitAction reservationId={reservationId} kind="no_show" variant="destructive" />
           </div>
         </>

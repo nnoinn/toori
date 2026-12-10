@@ -59,8 +59,11 @@ function nextDate(date: string): string {
 export type BatchItemInput = {
   orderId: string;
   kind: SettleKind;
-  salePrice: number;
+  /** 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, S-111, bookingAmountOf) */
+  bookingAmount: number;
   discountRate: number;
+  /** 예약의 신규 고객 표시(X-209). 비어 있던 예약은 false */
+  newCustomer: boolean;
   /** 고객이 쓴 쿠폰 금액(투리 부담, 원장님 정산과 무관) */
   couponAmount: number;
   /** 방문·노쇼 처리 또는 취소 시각 */
@@ -113,14 +116,19 @@ export function buildShopSettlement(input: {
   const drafts = items.map((item): BatchItemDraft => {
     const baseAmount = settlementBaseAmount(
       item.kind.kind === 'penalty' || item.kind.kind === 'agreed_cancel'
-        ? { kind: item.kind.kind, salePrice: item.salePrice, penaltyRate: item.kind.penaltyRate }
-        : { kind: item.kind.kind, salePrice: item.salePrice },
+        ? {
+            kind: item.kind.kind,
+            bookingAmount: item.bookingAmount,
+            penaltyRate: item.kind.penaltyRate,
+          }
+        : { kind: item.kind.kind, bookingAmount: item.bookingAmount },
     );
     const fees = calcSettlementFees({
       baseAmount,
       discountRate: item.discountRate,
       paymentFeeRate,
       mode,
+      newCustomer: item.newCustomer,
     });
     return {
       ...fees,
