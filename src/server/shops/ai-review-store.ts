@@ -135,6 +135,8 @@ export type ShopReviewToSave = {
   readValues: ShopReviewReadValues | null;
   model: string | null;
   issues: ShopReviewIssue[];
+  /** 자동 승인 설정(SHOP_REVIEW_AUTO_APPROVE). 꺼져 있으면 걸린 이유가 없어도 운영자 확인 필요로 남긴다 */
+  autoApprove: boolean;
 };
 
 /**
@@ -155,7 +157,7 @@ export async function saveShopReview(
     .for('update');
   if (!shop) return null;
 
-  const decision = decideShopReview(input.issues, shop.current);
+  const decision = decideShopReview(input.issues, shop.current, input.autoApprove);
   const [saved] = await tx
     .insert(shopReviews)
     .values({

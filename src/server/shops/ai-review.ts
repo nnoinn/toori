@@ -21,6 +21,8 @@ import { notifyShopReviewed } from '@/server/notifications/alerts';
 import { downloadBusinessDoc } from '@/server/storage/business-doc-file';
 
 import { collectShopReviewIssues } from './ai-review-rules';
+import { SHOP_REVIEW_AUTO_APPROVE } from '@/server/policy';
+
 import { readShopForAiReview, saveShopReview, type ShopForAiReview } from './ai-review-store';
 import { type BusinessDocAnswer, type BusinessDocRead, readBusinessDoc } from './business-doc-ai';
 
@@ -95,6 +97,7 @@ export async function reviewShopApplication(
       readValues: doc.ok ? doc.readValues : null,
       model: doc.ok ? doc.model : null,
       issues,
+      autoApprove: SHOP_REVIEW_AUTO_APPROVE,
     }),
   );
   if (!saved) return 'skipped';

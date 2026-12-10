@@ -31,6 +31,8 @@ export const SHOP_REVIEW_ISSUE_CODES = [
   'outside_service_area',
   // 🟡 AI가 읽는 사이 운영자가 먼저 승인·반려했거나 다시 신청해서 자동 승인하지 않음
   'reviewed_before_ai',
+  // 모두 맞았지만 자동 승인 설정(SHOP_REVIEW_AUTO_APPROVE)이 꺼져 있어 운영자 확인으로 넘김(12/10 nnoinn, #801)
+  'auto_approve_off',
 ] as const;
 export type ShopReviewIssueCode = (typeof SHOP_REVIEW_ISSUE_CODES)[number];
 
@@ -75,15 +77,19 @@ export function collectShopReviewIssues(facts: ShopReviewFacts): ShopReviewIssue
 
 /**
  * 저장할 때의 결정. current는 저장하는 순간에도 승인 대기이고 같은 신청(신청 시각이 같음)인지.
- * 걸린 이유가 없고 current면 자동 승인, 아니면 운영자 확인 필요. current가 아니면 자동 승인하지 않고 reviewed_before_ai를 더한다
+ * 걸린 이유가 없고 current이고 자동 승인이 켜져 있으면 자동 승인, 아니면 운영자 확인 필요. current가 아니면 reviewed_before_ai를,
+ * 자동 승인이 꺼져 있으면(autoApprove false, 기본) auto_approve_off를 더한다
  * (DB 제약상 운영자 확인 필요에는 걸린 이유가 하나 이상 있어야 하고, 운영자가 왜 자동 승인되지 않았는지 알 수 있게)
  */
 export function decideShopReview(
   issues: ShopReviewIssue[],
   current: boolean,
+  autoApprove: boolean,
 ): { result: ShopReviewResult; issues: ShopReviewIssue[] } {
   if (!current) {
     return { result: 'needs_admin', issues: [...issues, { code: 'reviewed_before_ai' }] };
   }
-  return { result: issues.length === 0 ? 'auto_approved' : 'needs_admin', issues };
+  if (issues.length > 0) return { result: 'needs_admin', issues };
+  if (!autoApprove) return { result: 'needs_admin', issues: [{ code: 'auto_approve_off' }] };
+  return { result: 'auto_approved', issues };
 }

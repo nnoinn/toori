@@ -1,5 +1,6 @@
 // AI 입점 심사(A-115)의 걸린 이유 모으기와 결정. 기댓값은 stage3-spec A-115 '운영자 확인으로 넘기는 경우'와 docs/schema-v1.md shop_reviews.
 
+import { SHOP_REVIEW_AUTO_APPROVE } from '@/server/policy';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -152,21 +153,33 @@ describe('collectShopReviewIssues', () => {
 });
 
 describe('decideShopReview', () => {
-  it('걸린 이유가 없고 아직 같은 신청의 승인 대기면 자동 승인', () => {
-    expect(decideShopReview([], true)).toEqual({ result: 'auto_approved', issues: [] });
+  it('자동 승인은 기본으로 꺼 둔다(12/10 nnoinn, #801: 출시 전 견본 시험을 넘은 뒤 켠다)', () => {
+    expect(SHOP_REVIEW_AUTO_APPROVE).toBe(false);
   });
 
-  it('하나라도 걸리면 운영자 확인 필요(걸린 이유 그대로)', () => {
+  it('걸린 이유가 없고 아직 같은 신청의 승인 대기이며 자동 승인이 켜져 있으면 자동 승인', () => {
+    expect(decideShopReview([], true, true)).toEqual({ result: 'auto_approved', issues: [] });
+  });
+
+  it('자동 승인이 꺼져 있으면 걸린 이유가 없어도 운영자 확인 필요(auto_approve_off)', () => {
+    expect(decideShopReview([], true, false)).toEqual({
+      result: 'needs_admin',
+      issues: [{ code: 'auto_approve_off' }],
+    });
+  });
+
+  it('하나라도 걸리면 운영자 확인 필요(걸린 이유 그대로, 켜고 끄기와 상관없이)', () => {
     const issues = [{ code: 'nts_unavailable' }];
-    expect(decideShopReview(issues, true)).toEqual({ result: 'needs_admin', issues });
+    expect(decideShopReview(issues, true, true)).toEqual({ result: 'needs_admin', issues });
+    expect(decideShopReview(issues, true, false)).toEqual({ result: 'needs_admin', issues });
   });
 
   it('운영자가 먼저 처리했거나 다시 신청했으면 자동 승인하지 않고 reviewed_before_ai를 더한다', () => {
-    expect(decideShopReview([], false)).toEqual({
+    expect(decideShopReview([], false, true)).toEqual({
       result: 'needs_admin',
       issues: [{ code: 'reviewed_before_ai' }],
     });
-    expect(decideShopReview([{ code: 'ai_failed' }], false)).toEqual({
+    expect(decideShopReview([{ code: 'ai_failed' }], false, true)).toEqual({
       result: 'needs_admin',
       issues: [{ code: 'ai_failed' }, { code: 'reviewed_before_ai' }],
     });

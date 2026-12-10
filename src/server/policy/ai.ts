@@ -73,3 +73,9 @@ export const SHOP_REVIEW_CATEGORY_KEYWORDS = ['미용업', '헤어', '네일', '
  * 지금은 안산시(상록구 41271·단원구 41273, MVP 지역). 지역을 넓히면 이 줄만 고친다
  */
 export const SHOP_REVIEW_SERVICE_AREA: readonly string[] = ['41271', '41273'];
+
+/**
+ * AI 입점 자동 승인(A-115)을 켤지. 기본은 꺼 둔다(12/10 nnoinn, #801). 꺼져 있으면 걸린 이유가 없어도 운영자 확인으로 넘긴다.
+ * 출시 전에 견본 30장 넘게 Haiku로 시험해서 🟡 잘못 자동 승인 0건·걸린 이유가 맞는 비율 90% 이상이면 이 값만 true로 바꾸는 PR을 올린다
+ */
+export const SHOP_REVIEW_AUTO_APPROVE: boolean = false;
