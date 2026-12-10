@@ -207,6 +207,8 @@ export type ReservationDetail = {
   status: ReservationStatus;
   visitResult: VisitResult | null;
   visitRecordedAt: Date | null;
+  /** 방문 처리를 자동으로 했다(서비스 시작 24시간 뒤, #829): 처리 결과가 있는데 처리한 사람이 비어 있다 */
+  visitAuto: boolean;
   cancelledAt: Date | null;
   cancelActor: string | null;
   cancelReason: string | null;
@@ -256,6 +258,7 @@ export async function selectReservationDetail(
       status: reservations.status,
       visitResult: reservations.visitResult,
       visitRecordedAt: reservations.visitRecordedAt,
+      visitAuto: sql<boolean>`${reservations.visitResult} is not null and ${reservations.visitRecordedBy} is null`,
       cancelledAt: reservations.cancelledAt,
       cancelActor: reservations.cancelActor,
       cancelReason: reservations.cancelReason,
