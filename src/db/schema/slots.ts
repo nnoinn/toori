@@ -9,6 +9,7 @@ import {
   type AnyPgColumn,
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -23,7 +24,7 @@ import { ADMIN_CLOSE_CODES } from '@/server/policy/admin-notice';
 import { SERVICE_TYPE_KEYS } from '@/server/policy/catalog';
 
 import { customers, profiles } from './accounts';
-import { type ExtraOption, extraOptionsCheck, menus, shops } from './shops';
+import { designers, type ExtraOption, extraOptionsCheck, menus, shops } from './shops';
 import { createdAt, designerNameCheck, inValues, timestamptz, updatedAt } from './types';
 
 /** 매물의 저장 상태. 화면 상태 6개(게시예정·게시중·예약됨·마감·취소·완료)와 같은 이름을 쓴다 */
@@ -126,6 +127,9 @@ export const slots = pgTable(
     menuDescription: text(),
     // 디자이너 이름(S-110, #615). 올릴 때 메뉴 값을 복사한다. 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(slot_window_menus)의 값이다
     designerName: text(),
+    // 디자이너(S-414, #793, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만 가리킨다(slots_shop_designer_fk).
+    // 이름(designer_name)은 올릴 때 이름을 남기는 칸으로 둔다. ② 전까지는 옮기기 함수(designers_backfill_from_names)가 이어 준다
+    designerId: uuid(),
     // 추가 요금 옵션(S-111, #659). 올릴 때 메뉴 값을 그대로 복사한다(시간대 안 칸은 고른 서비스 줄의 값). 없으면 빈 목록
     extraOptions: jsonb()
       .$type<ExtraOption[]>()
@@ -168,6 +172,11 @@ export const slots = pgTable(
     check('slots_discount_rate_check', sql`${t.discountRate} between 10 and 50`),
     check('slots_designer_name_check', designerNameCheck(t.designerName)),
     check('slots_extra_options_check', extraOptionsCheck(t.extraOptions)),
+    foreignKey({
+      name: 'slots_shop_designer_fk',
+      columns: [t.shopId, t.designerId],
+      foreignColumns: [designers.shopId, designers.id],
+    }),
     check('slots_time_order_check', sql`${t.endAt} > ${t.startAt}`),
     check(
       'slots_close_reason_check',
@@ -251,6 +260,8 @@ export const slotWindowMenus = pgTable(
     // 디자이너 이름(S-110, #615, 11/29). 올릴 때 메뉴 값을 복사한다. 시간대 하나에 여러 디자이너의 서비스를 담고,
     // 고를 수 있는 시작 시각은 서비스마다 이 디자이너 기준이다(이름이 빈 서비스는 모두와 묶인다)
     designerName: text(),
+    // 디자이너(S-414, #793, 0035). 비어 있으면 '정하지 않음'. 이 표에는 샵 칸이 없어서 같은 샵 디자이너인지는 저장 함수가 본다
+    designerId: uuid().references(() => designers.id),
     // 추가 요금 옵션(S-111, #659). 올릴 때 메뉴 값을 그대로 복사한다. 없으면 빈 목록
     extraOptions: jsonb()
       .$type<ExtraOption[]>()
@@ -291,6 +302,8 @@ export const slotWindowBlocks = pgTable(
       .notNull()
       .references(() => slotWindows.id),
     designerName: text(),
+    // 디자이너(S-414, #793, 0035). 비어 있으면 모든 서비스를 막는다. 같은 샵 디자이너인지는 저장 함수가 본다
+    designerId: uuid().references(() => designers.id),
     startAt: timestamptz().notNull(),
     endAt: timestamptz().notNull(),
     // 마감한 원장님

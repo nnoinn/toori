@@ -13,6 +13,7 @@ import { getRequestNow } from '@/lib/request-time';
 import { formatKst, formatKstTime } from '@/lib/time';
 import { ensureOwnerPage } from '@/server/auth';
 import { getAgreedCancelStatus } from '@/server/refunds/agreed-cancel';
+import { readSameTimeReopen } from '@/server/slots/same-time';
 import { canRecordVisit } from '@/server/visits/rules';
 
 import { ownerNewInquiryPath } from '../../inquiries/inquiry-paths';
@@ -22,6 +23,7 @@ import { TutorialTour } from '../../tutorial/tutorial-tour';
 import { RESERVATION_VIEW_LABELS, reservationView, visitSummary } from '../reservation-detail';
 import { selectOwnerReservation } from '../reservation-detail-store';
 import { ReservationCancelCard } from './cancel-card';
+import { SameTimeReopenCard } from './same-time-reopen';
 import {
   BookerCard,
   DisputeNotice,
@@ -67,6 +69,15 @@ async function ReservationContent({ params }: { params: Params }) {
   // 합의 후 취소 요청 상태(가장 최근 요청)와 요청할 수 있는지. 읽지 못하면 카드에 안내를 보여준다
   const agreedCancel = await getAgreedCancelStatus(reservation.id);
   const summary = visitSummary(reservation);
+  // 원장님 사정으로 취소한 예약이면 시작 전까지 같이 마감된 매물을 다시 열 수 있다(S-110 [다시 열기], #787)
+  const reopen =
+    view === 'cancelled'
+      ? await readSameTimeReopen(getDb(), {
+          reservationId: reservation.id,
+          shopId: auth.shopId,
+          now,
+        })
+      : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -100,6 +111,13 @@ async function ReservationContent({ params }: { params: Params }) {
           options={reservation.chosenOptions}
         />
       </Card>
+
+      {reopen?.status === 'available' ? (
+        <SameTimeReopenCard
+          reservationId={reservation.id}
+          counts={{ slotCount: reopen.slotCount, windowCount: reopen.windowCount }}
+        />
+      ) : null}
 
       <ReservationCancelCard
         reservationId={reservation.id}

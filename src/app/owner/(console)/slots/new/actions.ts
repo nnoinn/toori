@@ -2,13 +2,15 @@
 
 // 매물 등록 서버 함수 (O4·O5, S-201). 화면(slot-form.tsx)에서 부른다.
 // ①②를 고르면 checkSlotDraft로 확인하고, ③까지 고르면 createSlot으로 저장한다.
-// 운영자가 새 매물 게시를 멈춘 샵(#373 ④)이면 둘 다 PUBLISH_PAUSED로 막는다(#472). 수정·마감은 막지 않는다
+// 운영자가 새 매물 게시를 멈춘 샵(#373 ④)이면 둘 다 PUBLISH_PAUSED로 막는다(#472). 수정·마감은 막지 않는다.
+// 저장하면 조건 알림(C-604, 연결 26 #750)을 응답 뒤로 예약한다. 주간 권유로 올리는 매물도 이 함수로 저장한다
 
 import { refresh } from 'next/cache';
 
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { ok, type Result } from '@/lib/result';
+import { queueConditionAlerts } from '@/server/notifications/condition-alerts';
 import { assertShopCanPublish } from '@/server/shops';
 
 import { requireApprovedOwner } from '../require-approved-owner';
@@ -30,7 +32,10 @@ export async function checkSlotDraft(
   return ok({ endAt: draft.data.end.toISOString() });
 }
 
-/** ①②③ 고른 값으로 매물을 저장한다(O5). 할인가는 서버가 계산한다 */
+/**
+ * ①②③ 고른 값으로 매물을 저장한다(O5). 할인가는 서버가 계산한다.
+ * 저장하면 그 매물로 조건 알림을 예약한다(미리 올린 매물은 게시 시각 뒤 5분 작업이 보낸다)
+ */
 export async function createSlot(shopId: string, input: unknown): Promise<Result<SavedSlot>> {
   const auth = await requireApprovedOwner(shopId);
   if (!auth.ok) return auth;
@@ -44,7 +49,9 @@ export async function createSlot(shopId: string, input: unknown): Promise<Result
     input,
     await getRequestNow(),
   );
+  if (!created.ok) return created;
+  queueConditionAlerts({ slotIds: [created.data.slotId] });
   // 다음 매물을 올릴 때 방금 올린 시간이 겹침으로 보이게 화면 값을 다시 받는다
-  if (created.ok) refresh();
+  refresh();
   return created;
 }

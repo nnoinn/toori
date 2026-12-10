@@ -5,12 +5,14 @@ import { type AnyColumn, type SQL, sql } from 'drizzle-orm';
 import {
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
   pgTable,
   text,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -285,6 +287,51 @@ export const payoutAccountChanges = pgTable(
   (t) => [index('payout_account_changes_shop_id_created_at_idx').on(t.shopId, t.createdAt)],
 ).enableRLS();
 
+/**
+ * 디자이너 목록(S-414, #793 12/8 승인, 마이그레이션 0035). 메뉴·매물·시간대 서비스·부분 마감의 designer_id가 가리킨다
+ * (비어 있으면 '정하지 않음'). 지우지 않고 숨긴다(hidden_at). 숨긴 디자이너는 고르는 목록에서 빠지고 지난 매물·예약은 그대로 이어진다.
+ * - 같은 시간 매물 묶음은 아직 이름(designer_name)으로 판단한다. 마이그레이션 ②(연결 33 함수 PR)에서 designer_id로 바꾼다
+ * - 이름·직급·소개는 앞뒤 공백 없이 1자 이상, 각각 20·10·200자까지. 스키마가 서버 정책 파일을 가져오지 않게 숫자를 여기 쓰고,
+ *   정책 값(DESIGNER_NAME_MAX·DESIGNER_TITLE_MAX·DESIGNER_INTRO_MAX)과 같은지는 DB 테스트가 확인한다
+ */
+export const designers = pgTable(
+  'designers',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    shopId: uuid()
+      .notNull()
+      .references(() => shops.id),
+    // 이름. 매물·시간대 서비스에는 올릴 때 이름을 복사해 남긴다(지난 예약은 그때 이름)
+    name: text().notNull(),
+    // 직급(선택)
+    title: text(),
+    // 소개(선택)
+    intro: text(),
+    // 사진(선택): 공개 버킷 shop-images의 그 샵 폴더 경로. 서버가 만든 경로만 저장한다
+    photoPath: text(),
+    sortOrder: integer().notNull(),
+    hiddenAt: timestamptz(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    // 메뉴·매물의 "같은 샵 디자이너만" 외래 키가 가리키는 짝
+    unique('designers_shop_id_id_unique').on(t.shopId, t.id),
+    // 한 샵에서 숨기지 않은 디자이너끼리는 이름이 겹치지 않는다(숨긴 디자이너와는 겹쳐도 된다)
+    uniqueIndex('designers_shop_id_name_visible_unique')
+      .on(t.shopId, t.name)
+      .where(sql`${t.hiddenAt} is null`),
+    check('designers_name_check', designerTextCheck(t.name, 20)),
+    check('designers_title_check', sql`${t.title} is null or ${designerTextCheck(t.title, 10)}`),
+    check('designers_intro_check', sql`${t.intro} is null or ${designerTextCheck(t.intro, 200)}`),
+  ],
+).enableRLS();
+
+/** 디자이너 글자 칸의 check: 앞뒤 공백이 없고 1자 이상 max자 이하. max는 코드 안의 숫자만 넘긴다 */
+function designerTextCheck(column: AnyColumn, max: number): SQL {
+  return sql`(${column} = btrim(${column}) and char_length(${column}) between 1 and ${sql.raw(String(max))})`;
+}
+
 /** 메뉴·가격표. 지우지 않고 숨긴다(hidden_at). 숨겨도 이미 올린 매물·예약은 그대로 */
 export const menus = pgTable(
   'menus',
@@ -300,6 +347,9 @@ export const menus = pgTable(
     // 디자이너 이름(S-110, #615, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 글자가 똑같아야 같은 사람으로 본다(같은 시간 매물 묶음).
     // 앞뒤 공백은 저장할 때 빼고, 빈 글자는 저장하지 않는다(빈 이름은 null). 길이는 메뉴 저장 검사가 정책 값으로 본다
     designerName: text(),
+    // 디자이너(S-414, #793, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만 가리킨다(menus_shop_designer_fk).
+    // ②(연결 33 함수 PR) 전까지 앱은 designer_name만 저장하고, 옮기기 함수(designers_backfill_from_names)가 이어 준다
+    designerId: uuid(),
     // 추가 요금 옵션(S-111, #659). 없으면 빈 목록
     extraOptions: jsonb()
       .$type<ExtraOption[]>()
@@ -317,6 +367,11 @@ export const menus = pgTable(
     check('menus_service_type_check', inValues(t.serviceType, SERVICE_TYPE_KEYS)),
     check('menus_designer_name_check', designerNameCheck(t.designerName)),
     check('menus_extra_options_check', extraOptionsCheck(t.extraOptions)),
+    foreignKey({
+      name: 'menus_shop_designer_fk',
+      columns: [t.shopId, t.designerId],
+      foreignColumns: [designers.shopId, designers.id],
+    }),
   ],
 ).enableRLS();
 
