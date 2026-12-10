@@ -86,7 +86,8 @@ async function OwnerHomeContent({ searchParams }: { searchParams: SearchParams }
         needsVisit={needsVisit}
         sort={sort}
       />
-      <OwnerAdSlot placement="dashboard_banner" />
+      {/* [되돌릴 임시 커밋] 대시보드에 사장님 혜택 자리 광고를 보인다 */}
+      <OwnerAdSlot placement="owner_benefit" />
     </>
   );
 }
