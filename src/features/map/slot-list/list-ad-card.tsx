@@ -25,7 +25,7 @@ export type ListAd = {
  * 보인 수는 강규민 공통 UI의 useAdImpression으로 센다. 같은 광고가 한 화면에 여러 번 나와도 한 번만 센다(#751 부탁 2)
  */
 export function ListAdCard({ ad }: { ad: ListAd }) {
-  const impressionRef = useAdImpression('00000000-0000-0000-0000-000000000000');
+  const impressionRef = useAdImpression(ad.id);
   return (
     <a
       ref={impressionRef}
