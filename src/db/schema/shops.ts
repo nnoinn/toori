@@ -2,7 +2,19 @@
 // 통신판매업 신고번호는 받지 않는다(10/13 결정).
 
 import { type AnyColumn, type SQL, sql } from 'drizzle-orm';
-import { check, date, index, integer, jsonb, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import {
+  check,
+  date,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 import { PUBLISH_PAUSE_CODES } from '@/server/policy/admin-notice';
 import { SERVICE_TYPE_KEYS, SHOP_CATEGORY_KEYS } from '@/server/policy/catalog';
@@ -142,6 +154,82 @@ export const shops = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * AI 입점 심사 결과(A-115, #660 12/7 승인): 자동 승인 / 운영자 확인 필요.
+ * AI가 실패하거나 한도에 걸린 것은 결과가 아니라 걸린 이유 한 줄(ai_failed·ai_limit 등)이라 운영자 확인으로 넘어간다
+ */
+export const SHOP_REVIEW_RESULTS = ['auto_approved', 'needs_admin'] as const;
+export type ShopReviewResult = (typeof SHOP_REVIEW_RESULTS)[number];
+
+/** AI가 사업자등록증에서 읽은 값(A-115). 못 읽은 값은 null. 원장님이 적은 값은 AI에게 주지 않는다 */
+export type ShopReviewReadValues = {
+  businessRegistrationNumber: string | null;
+  businessName: string | null;
+  representativeName: string | null;
+  openedOn: string | null;
+  address: string | null;
+  // 업태·종목
+  businessType: string | null;
+  businessItem: string | null;
+};
+
+/**
+ * 걸린 이유 한 줄(A-115). code는 서버 코드에 두고(종류가 늘 수 있다) DB는 배열인지만 본다.
+ * applied는 원장님이 적은 값, document는 등록증 값, count는 같은 번호 샵 수처럼 셀 수 있는 것.
+ * 탈퇴 30일 뒤 정리(#154)에서는 code만 남긴다
+ */
+export type ShopReviewIssue = { code: string; applied?: string; document?: string; count?: number };
+
+/**
+ * AI 입점 심사 결과(A-115, #660 12/7 승인, 0034). 입점 신청(다시 신청 포함) 한 번에 한 줄이라 지난 심사도 남는다.
+ * 신청을 저장한 뒤 서버가 한 번 심사해서 남기고, 다시 돌리지 않는다(줄이 없으면 운영자 화면에 "AI 확인 안 됨").
+ * 국세청 결과는 shops.nts_check를 그대로 쓴다. 탈퇴 30일 뒤 정리(#154)에서 읽은 값을 비우고 걸린 이유는 코드만 남긴다
+ */
+export const shopReviews = pgTable(
+  'shop_reviews',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    shopId: uuid()
+      .notNull()
+      .references(() => shops.id),
+    // 이 심사가 본 신청 시각(그때의 shops.applied_at)
+    appliedAt: timestamptz().notNull(),
+    result: text().$type<ShopReviewResult>().notNull(),
+    // AI가 읽은 값. AI가 실패했거나 부르지 않았거나 탈퇴 정리로 지웠으면 비어 있다
+    readValues: jsonb().$type<ShopReviewReadValues>(),
+    // 걸린 이유 목록. 자동 승인이면 빈 목록
+    issues: jsonb()
+      .$type<ShopReviewIssue[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    // 읽은 모델. AI를 부르지 않았으면(키 없음·한도) 비어 있다
+    model: text(),
+    // 확인을 끝낸 시각
+    checkedAt: timestamptz().notNull(),
+    // 탈퇴 정리로 읽은 값을 지운 시각(#154)
+    erasedAt: timestamptz(),
+  },
+  (t) => [
+    check('shop_reviews_result_check', inValues(t.result, SHOP_REVIEW_RESULTS)),
+    check('shop_reviews_issues_check', sql`jsonb_typeof(${t.issues}) = 'array'`),
+    // 자동 승인이면 걸린 이유가 없고, 운영자 확인이면 하나 이상이다
+    check(
+      'shop_reviews_result_issues_check',
+      sql`(${t.result} = 'auto_approved') = (${t.issues} = '[]'::jsonb)`,
+    ),
+    check(
+      'shop_reviews_read_values_check',
+      sql`${t.readValues} is null or (jsonb_typeof(${t.readValues}) = 'object' and ${t.model} is not null)`,
+    ),
+    // 지웠으면 읽은 값이 비어 있다
+    check('shop_reviews_erased_check', sql`${t.erasedAt} is null or ${t.readValues} is null`),
+    // 같은 신청을 두 번 심사하지 않는다
+    unique('shop_reviews_shop_id_applied_at_unique').on(t.shopId, t.appliedAt),
+    // 운영자 입점 심사 목록의 'AI 자동 승인만 보기'
+    index('shop_reviews_result_checked_at_idx').on(t.result, t.checkedAt),
+  ],
+).enableRLS();
+
 /** 정산 계좌 (샵과 1:1). 민감 정보라 샵과 테이블을 나눈다. 로그에 남기지 않는다 */
 export const payoutAccounts = pgTable(
   'payout_accounts',
@@ -199,6 +287,51 @@ export const payoutAccountChanges = pgTable(
   (t) => [index('payout_account_changes_shop_id_created_at_idx').on(t.shopId, t.createdAt)],
 ).enableRLS();
 
+/**
+ * 디자이너 목록(S-414, #793 12/8 승인, 마이그레이션 0035). 메뉴·매물·시간대 서비스·부분 마감의 designer_id가 가리킨다
+ * (비어 있으면 '정하지 않음'). 지우지 않고 숨긴다(hidden_at). 숨긴 디자이너는 고르는 목록에서 빠지고 지난 매물·예약은 그대로 이어진다.
+ * - 같은 시간 매물 묶음은 아직 이름(designer_name)으로 판단한다. 마이그레이션 ②(연결 33 함수 PR)에서 designer_id로 바꾼다
+ * - 이름·직급·소개는 앞뒤 공백 없이 1자 이상, 각각 20·10·200자까지. 스키마가 서버 정책 파일을 가져오지 않게 숫자를 여기 쓰고,
+ *   정책 값(DESIGNER_NAME_MAX·DESIGNER_TITLE_MAX·DESIGNER_INTRO_MAX)과 같은지는 DB 테스트가 확인한다
+ */
+export const designers = pgTable(
+  'designers',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    shopId: uuid()
+      .notNull()
+      .references(() => shops.id),
+    // 이름. 매물·시간대 서비스에는 올릴 때 이름을 복사해 남긴다(지난 예약은 그때 이름)
+    name: text().notNull(),
+    // 직급(선택)
+    title: text(),
+    // 소개(선택)
+    intro: text(),
+    // 사진(선택): 공개 버킷 shop-images의 그 샵 폴더 경로. 서버가 만든 경로만 저장한다
+    photoPath: text(),
+    sortOrder: integer().notNull(),
+    hiddenAt: timestamptz(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    // 메뉴·매물의 "같은 샵 디자이너만" 외래 키가 가리키는 짝
+    unique('designers_shop_id_id_unique').on(t.shopId, t.id),
+    // 한 샵에서 숨기지 않은 디자이너끼리는 이름이 겹치지 않는다(숨긴 디자이너와는 겹쳐도 된다)
+    uniqueIndex('designers_shop_id_name_visible_unique')
+      .on(t.shopId, t.name)
+      .where(sql`${t.hiddenAt} is null`),
+    check('designers_name_check', designerTextCheck(t.name, 20)),
+    check('designers_title_check', sql`${t.title} is null or ${designerTextCheck(t.title, 10)}`),
+    check('designers_intro_check', sql`${t.intro} is null or ${designerTextCheck(t.intro, 200)}`),
+  ],
+).enableRLS();
+
+/** 디자이너 글자 칸의 check: 앞뒤 공백이 없고 1자 이상 max자 이하. max는 코드 안의 숫자만 넘긴다 */
+function designerTextCheck(column: AnyColumn, max: number): SQL {
+  return sql`(${column} = btrim(${column}) and char_length(${column}) between 1 and ${sql.raw(String(max))})`;
+}
+
 /** 메뉴·가격표. 지우지 않고 숨긴다(hidden_at). 숨겨도 이미 올린 매물·예약은 그대로 */
 export const menus = pgTable(
   'menus',
@@ -214,6 +347,9 @@ export const menus = pgTable(
     // 디자이너 이름(S-110, #615, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 글자가 똑같아야 같은 사람으로 본다(같은 시간 매물 묶음).
     // 앞뒤 공백은 저장할 때 빼고, 빈 글자는 저장하지 않는다(빈 이름은 null). 길이는 메뉴 저장 검사가 정책 값으로 본다
     designerName: text(),
+    // 디자이너(S-414, #793, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만 가리킨다(menus_shop_designer_fk).
+    // ②(연결 33 함수 PR) 전까지 앱은 designer_name만 저장하고, 옮기기 함수(designers_backfill_from_names)가 이어 준다
+    designerId: uuid(),
     // 추가 요금 옵션(S-111, #659). 없으면 빈 목록
     extraOptions: jsonb()
       .$type<ExtraOption[]>()
@@ -231,6 +367,11 @@ export const menus = pgTable(
     check('menus_service_type_check', inValues(t.serviceType, SERVICE_TYPE_KEYS)),
     check('menus_designer_name_check', designerNameCheck(t.designerName)),
     check('menus_extra_options_check', extraOptionsCheck(t.extraOptions)),
+    foreignKey({
+      name: 'menus_shop_designer_fk',
+      columns: [t.shopId, t.designerId],
+      foreignColumns: [designers.shopId, designers.id],
+    }),
   ],
 ).enableRLS();
 

@@ -7,33 +7,24 @@ import 'server-only';
 
 import type { getDb } from '@/db';
 import { notifyReservationVoided } from '@/server/notifications/alerts';
-import {
-  type FinishedCancellation,
-  finishedCancellation,
-  getPortOnePayment,
-} from '@/server/payments/portone';
 import { ORDER_SWEEP_BATCH, STALE_CANCEL_MINUTES } from '@/server/policy';
 
-import { refundPayment, skipsPortOne, VOID_REFUND_REASON } from './refund-payment';
+import {
+  lookUpRefundByReason,
+  refundPayment,
+  type RefundLookupByReason,
+  skipsPortOne,
+  VOID_REFUND_REASON,
+} from './refund-payment';
 import { clearVoidRequest, finishVoid, readStaleVoids } from './void-store';
 
 type Db = ReturnType<typeof getDb>;
 
-export type VoidRefundLookup =
-  { state: 'refunded'; refund: FinishedCancellation } | { state: 'pending' } | { state: 'none' };
+export type VoidRefundLookup = RefundLookupByReason;
 
 /** 포트원 취소 내역에서 무효 환불(사유 '예약 무효')을 찾는다. 앞선 고객 취소 환불과 섞이지 않게 사유로 가른다 */
-export async function lookUpVoidRefund(paymentId: string): Promise<VoidRefundLookup> {
-  const lookup = await getPortOnePayment(paymentId);
-  if (!lookup.ok) return lookup.reason === 'unavailable' ? { state: 'pending' } : { state: 'none' };
-  const refund = finishedCancellation({
-    ...lookup.payment,
-    cancellations: lookup.payment.cancellations.filter(
-      (cancellation) => cancellation.reason === VOID_REFUND_REASON,
-    ),
-  });
-  if (refund) return { state: 'refunded', refund };
-  return lookup.payment.cancelInProgress ? { state: 'pending' } : { state: 'none' };
+export function lookUpVoidRefund(paymentId: string): Promise<VoidRefundLookup> {
+  return lookUpRefundByReason(paymentId, VOID_REFUND_REASON);
 }
 
 /** 무효로 끝낼 예약과 이번에 돌려줄 금액 */

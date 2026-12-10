@@ -32,6 +32,8 @@ erDiagram
   shops ||--o{ payout_account_changes : "계좌 변경 기록"
   shops ||--o{ shop_images : ""
   shops ||--o{ menus : ""
+  shops ||--o{ designers : "디자이너 목록"
+  designers ||--o{ menus : ""
   shops ||--o{ slots : "매물"
   menus ||--o{ slots : ""
   slots ||--o| slots : "재등록 원본"
@@ -41,6 +43,8 @@ erDiagram
   slot_windows ||--o{ slots : "예약할 때 만든 매물"
   slots ||--o{ slot_hold_logs : "홀딩 기록"
   menus ||--o{ menu_price_changes : "정가 변경 기록"
+  shops ||--o{ shop_reviews : "AI 입점 심사"
+  owners ||--o{ ai_calls : "AI 호출 기록"
   slots ||--o| reservations : ""
   customers ||--o{ orders : ""
   slots ||--o{ orders : ""
@@ -250,6 +254,29 @@ erDiagram
 | sort_order | integer | |
 | created_at | timestamptz | |
 
+### designers — 디자이너 목록 (S-414, #793 12/8 nnoinn 승인, 0035)
+
+큰 미용실의 디자이너(3-C). 메뉴·매물·시간대 서비스·부분 마감의 `designer_id`가 가리킨다(비어 있으면 '정하지 않음'). 지우지 않고 숨긴다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| shop_id | uuid → shops | |
+| name | text | 이름. 매물·시간대 서비스에는 올릴 때 이름을 복사해 남긴다(지난 예약은 그때 이름) |
+| title | text, null | 직급(선택) |
+| intro | text, null | 소개(선택) |
+| photo_path | text, null | 사진(선택). 공개 버킷 `shop-images`의 그 샵 폴더 경로. 서버가 만든 경로만 저장한다 |
+| sort_order | integer | 고르는 목록·손님 화면 순서 |
+| hidden_at | timestamptz, null | 숨김(삭제 대신). 숨긴 디자이너는 고르는 목록에서 빠지고 지난 매물·예약은 그대로 이어진다 |
+| created_at, updated_at | timestamptz | |
+
+- check `designers_name_check`·`designers_title_check`·`designers_intro_check`: 앞뒤 공백 없이 1자 이상, 이름 20자·직급 10자·소개 200자까지(정책 값 `DESIGNER_NAME_MAX`·`DESIGNER_TITLE_MAX`·`DESIGNER_INTRO_MAX`, 같은지는 DB 테스트가 본다). 글자 수는 한글도 한 글자로 센다.
+- 부분 unique `designers_shop_id_name_visible_unique`: 한 샵에서 숨기지 않은 디자이너끼리 이름이 겹치지 않는다. 숨긴 디자이너·다른 샵과는 겹쳐도 된다.
+- unique `(shop_id, id)`: 메뉴·매물이 같은 샵 디자이너만 가리키는 복합 외래 키(`menus_shop_designer_fk`·`slots_shop_designer_fk`)의 짝이다. 시간대 서비스·부분 마감은 샵 칸이 없어서 있는 디자이너만 DB가 보고, 같은 샵인지는 저장 함수가 본다.
+- **마이그레이션은 세 번이다(#793 고를 것 2 (가)).** ①(0035) 디자이너 표, 비울 수 있는 `designer_id`, 지금 데이터 옮기기. 같은 시간 매물 묶음(0028 트리거)과 부분 마감은 아직 `designer_name`으로 판단한다. ②(연결 33 함수 PR과 같이) 옮기기를 한 번 더 한 뒤 묶음 판단을 `designer_id`로 바꾸고 `menus.designer_name`을 지운다. 마감 사유 '디자이너 숨김'도 이때 더한다. ③ 샵 연결·초대 링크·작업 기록·동의·알림 키(S-415).
+- **지금 데이터 옮기기(DB 함수 `designers_backfill_from_names()`, DESIGNER-05):** 샵마다 네 표의 같은 이름을 디자이너 한 명으로 만들고 `designer_id`를 잇는다. 이름 칸은 check로 앞뒤 공백이 없어서 같은 글자면 같은 사람이다. 빈 이름은 '정하지 않음'으로 둔다. 숨기지 않은 메뉴에 있는 이름은 보이는 디자이너, 나머지(숨긴 메뉴·지난 매물·부분 마감에만 남은 이름)는 숨긴 디자이너가 된다. 순서는 보이는 디자이너를 메뉴 순서대로, 숨긴 디자이너는 그 뒤에 이름 순(12/10). 탈퇴·반려된 샵도 옮긴다. 다시 불러도 같은 이름의 디자이너(보이는 쪽 먼저)를 쓰고 빈 칸만 채운다. 데이터를 바꾸는 함수라 Supabase API(`anon`·`authenticated`)에서 부르지 못하게 실행 권한을 뺐다.
+- 원장님 탈퇴 30일 뒤 정리(#154)에서 사진 파일을 지우고 `photo_path`·`intro`를 비운다. 이름은 남긴다(#793 고를 것 1 (가)). 사진을 올리는 함수(연결 33)와 같이 만든다.
+
 ### menus — 메뉴·가격표
 
 | 컬럼 | 타입 | 설명 |
@@ -259,7 +286,8 @@ erDiagram
 | service_type | text | 업종별 고정 목록(아래) 중 하나 |
 | name | text | 서비스 이름(원장님 자유) |
 | description | text, null | 상세 설명(원장님 자유) |
-| designer_name | text, null | 디자이너 이름(S-110, #615, 0026, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다. 길이는 메뉴 저장 검사가 본다 |
+| designer_name | text, null | 디자이너 이름(S-110, #615, 0026, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다. 길이는 메뉴 저장 검사가 본다. ②에서 지운다(메뉴는 늘 지금 디자이너를 따른다) |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `menus_shop_designer_fk`). ② 전까지 앱은 이름만 저장하고 옮기기 함수가 잇는다 |
 | extra_options | jsonb | 추가 요금 옵션(S-111, #659, 0026). `ExtraOption[]`(`{ id, name, amount, group? }`, 타입은 `src/db/schema/shops.ts`), 기본 `[]`. check `menus_extra_options_check`: 배열이고 10줄(정책 값 `EXTRA_OPTIONS_PER_MENU`) 이하. 이름 30자·묶음 20자·금액 100원~1,000,000원(10원 단위)·같은 이름 막기는 메뉴 저장 검사가 정책 값(`src/server/policy/extra-options.ts`)으로 본다. id는 줄을 만들 때 정하고 고쳐도 바꾸지 않는다 |
 | list_price | integer | 정가(원) |
 | duration_minutes | integer | 소요 시간(분). 30분 단위(#108, 저장할 때 서버에서 확인) |
@@ -290,6 +318,30 @@ erDiagram
 - check `menu_price_changes_price_check`: 두 값은 0보다 크고 서로 다르다.
 - 인덱스 `(menu_id, created_at)`. 바꾼 원장님은 칸을 두지 않는다(샵과 원장님이 1:1이라 메뉴의 샵으로 안다). 지우지 않는다.
 
+### shop_reviews — AI 입점 심사 결과 (A-115, #660 12/7 nnoinn 승인, 0034)
+
+입점 신청(다시 신청 포함) 한 번에 한 줄 남긴다(#660 고를 것 1 (가)). 다시 신청해도 지난 심사가 남아서 "반려된 적이 있는 샵이 다시 신청함"을 볼 때도 쓴다. 신청을 저장한 뒤 서버가 한 번 심사하고 다시 돌리지 않는다. 줄이 없으면(중간에 서버가 멈춤) 운영자 화면에 "AI 확인 안 됨"으로 보이고 운영자가 처리한다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| shop_id | uuid → shops | 심사한 샵 |
+| applied_at | timestamptz | 이 심사가 본 신청 시각(그때의 `shops.applied_at`) |
+| result | text | `auto_approved`(자동 승인) / `needs_admin`(운영자 확인 필요) |
+| read_values | jsonb, null | AI가 등록증에서 읽은 값: 사업자등록번호·상호·대표자·개업일자·사업장 주소·업태·종목(`businessRegistrationNumber`·`businessName`·`representativeName`·`openedOn`·`address`·`businessType`·`businessItem`). 못 읽은 값은 null. AI가 실패했거나 부르지 않았거나 탈퇴 정리로 지웠으면 비어 있다 |
+| issues | jsonb, 기본 `[]` | 걸린 이유 목록 `{ code, applied?, document?, count? }`(코드, 원장님이 적은 값, 등록증 값, 같은 번호 샵 수처럼 셀 수 있는 것) |
+| model | text, null | 읽은 모델. AI를 부르지 않았으면(키 없음·한도) 비어 있다 |
+| checked_at | timestamptz | 확인을 끝낸 시각 |
+| erased_at | timestamptz, null | 탈퇴 정리(#154)로 읽은 값을 지운 시각 |
+
+- AI가 실패하거나 한도에 걸린 것은 결과 값이 아니라 걸린 이유 한 줄(`ai_failed`·`ai_limit`·`doc_unreadable`)이라 운영자 확인으로 넘어간다. AI가 실패해도 나머지(같은 번호 샵, 서비스 지역, 반려 이력 등)는 확인해서 같이 보여 준다.
+- 걸린 이유 코드는 서버 코드에 두고(종류가 늘 수 있다) DB는 배열인지만 본다. 예: `number_mismatch`, `business_name_mismatch`, `representative_mismatch`, `opened_on_mismatch`, `address_mismatch`, `category_not_allowed`, `doc_unreadable`, `nts_unavailable`, `ai_failed`, `ai_limit`, `same_business_shops`, `owner_fault_history`, `previously_rejected`, `outside_service_area`.
+- check: `shop_reviews_result_check`(결과 두 값), `shop_reviews_issues_check`(걸린 이유는 배열), `shop_reviews_result_issues_check`(자동 승인 ⇔ 걸린 이유가 빈 목록), `shop_reviews_read_values_check`(읽은 값은 객체이고 있으면 모델도 있다), `shop_reviews_erased_check`(지웠으면 읽은 값이 비어 있다).
+- unique `(shop_id, applied_at)`: 같은 신청을 두 번 심사하지 않는다. 인덱스 `(result, checked_at)`: 운영자 입점 심사 목록의 'AI 자동 승인만 보기'.
+- 국세청 결과는 `shops.nts_check`·`nts_checked_at`(0022)을 그대로 읽는다. 운영자가 AI보다 먼저 승인·반려했거나 그 사이 다시 신청했으면 줄은 남기되 자동 승인은 하지 않는다.
+- 자동 승인은 운영자 승인과 같은 트랜잭션에서 `shops.status = 'approved'`, `reviewed_at`을 채우고 `reviewed_by`는 비운다. 운영자 작업 기록에 처리한 운영자 없이 `shop.auto_approve`로 남긴다(`admin_actions`, #660 고를 것 2 (가)).
+- 탈퇴 30일 뒤 정리(#154)에서 등록증 파일을 지울 때 `read_values`를 비우고 `issues`는 코드만 남긴 뒤 `erased_at`을 채운다. 코드만 남기는 것은 AI가 무엇에 자주 걸리는지 통계에 쓰려는 것이고 코드에는 개인정보가 없다.
+
 ---
 
 ## 3. 매물
@@ -304,7 +356,8 @@ erDiagram
 | service_type | text | 등록 당시 값 |
 | menu_name | text | 등록 당시 값 |
 | menu_description | text, null | 등록 당시 값 |
-| designer_name | text, null | 등록 당시 메뉴의 디자이너 이름(S-110, 0026). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(`slot_window_menus`)의 값. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slots_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다 |
+| designer_name | text, null | 등록 당시 메뉴의 디자이너 이름(S-110, 0026). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(`slot_window_menus`)의 값. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slots_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다(②부터는 디자이너로 보고, 이 칸은 올릴 때 이름을 남기는 칸) |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `slots_shop_designer_fk`) |
 | extra_options | jsonb | 등록 당시 메뉴의 추가 요금 옵션(S-111, 0026, 기본 `[]`, check `slots_extra_options_check`). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄의 값. 메뉴를 고쳐도 그대로다 |
 | list_price | integer | 등록 당시 정가 |
 | duration_minutes | integer | 등록 당시 소요 시간 |
@@ -397,6 +450,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | menu_id | uuid → menus | unique(`window_id`, `menu_id`): 한 시간대에 같은 메뉴는 한 번 |
 | service_type, menu_name, menu_description, list_price, duration_minutes | | 올릴 때 값(매물처럼 나중에 메뉴를 고쳐도 그대로) |
 | designer_name | text, null | 올릴 때 메뉴의 디자이너 이름(S-110, 0026). 시간대 하나에 여러 디자이너의 서비스를 담고, 고를 수 있는 시작 시각은 서비스마다 이 디자이너 기준이다(11/29). 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slot_window_menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다 |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너인지는 저장 함수가 본다 |
 | extra_options | jsonb | 올릴 때 메뉴의 추가 요금 옵션(S-111, 0026, 기본 `[]`, check `slot_window_menus_extra_options_check`) |
 | discount_rate | integer | 서비스마다 10/20/30/40/50 중 하나(`check`로 10~50) |
 | sale_price | integer | 할인가 = 정가 × (1 − 할인율), 원 미만 버림. 서버가 계산해서 저장 |
@@ -421,6 +475,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | id | uuid PK | |
 | window_id | uuid → slot_windows | 막은 시간대(인덱스 `slot_window_blocks_window_id_idx`) |
 | designer_name | text, null | 비우면 그 시간대의 모든 서비스를 막는다([전체]). 이름이 있으면 그 이름의 서비스와 이름이 빈 서비스를 막는다(S-110 묶음 규칙). check `slot_window_blocks_designer_name_check`(메뉴·매물과 같은 규칙) |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 전체. 같은 샵 디자이너인지는 저장 함수가 본다 |
 | start_at, end_at | timestamptz | 막은 시간. check `slot_window_blocks_time_order_check`(끝 > 시작) |
 | created_by | uuid → profiles | 마감한 원장님 |
 | created_at | timestamptz | 마감 기록 시각 |
@@ -519,6 +574,25 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | ok | boolean, null | 성공 여부. check: 끝난 시각과 같이 채운다 |
 | summary | jsonb, null | 처리 개수(예: `{"checked":3,"confirmed":1}`) |
 | error | text, null | 실패 이유: 오류 이름과 메시지만(값이 들어가는 detail은 남기지 않는다) |
+
+### ai_calls — AI 호출 기록 (연결 30, #660 12/7 nnoinn 승인, 0034)
+
+AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기(최대 1번)도 따로 한 줄이다. 키가 없거나 한도에 걸려 부르지 않은 것은 남기지 않는다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| purpose | text | `menu_photo`(메뉴판 사진 읽기, S-109) / `business_doc`(사업자등록증 읽기, A-115) |
+| owner_id | uuid → owners | 부르게 한 원장님(메뉴판 읽기, 입점 신청) |
+| model | text | 부른 모델 |
+| ok | boolean | 성공 여부 |
+| error | text, null | 실패 코드(예: `AI_UNREADABLE`, `AI_UNAVAILABLE`). 성공이면 비어 있다 |
+| input_tokens·output_tokens | integer, 기본 0 | 쓴 토큰. API 오류로 받지 못하면 0 |
+| created_at | timestamptz | 부른 시각 |
+
+- check: `ai_calls_purpose_check`(목적 두 값), `ai_calls_error_check`(실패 ⇔ 실패 코드 있음), `ai_calls_tokens_check`(토큰 0 이상).
+- 한도(정책값 `src/server/policy/ai.ts`, 12/7 nnoinn): 모든 원장님 합계 한 달 메뉴판 5,000번·등록증 2,000번은 인덱스 `(purpose, created_at)`으로, 원장님 한 명의 메뉴판 하루 20번·한 달 100번과 등록증 한 달 50번은 인덱스 `(owner_id, created_at)`으로 이번 달·오늘(한국 시간) 줄 수를 센다. 동시에 부르면 몇 번 넘을 수 있지만 콘솔의 월 사용 한도(#618)가 한 번 더 막는다.
+- 개인정보가 없어서 탈퇴 정리에서 지우지 않는다.
 
 ### webhook_events — 포트원 웹훅 수신 기록
 
@@ -841,8 +915,8 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 컬럼 | 타입 | 설명 |
 | --- | --- | --- |
 | id | uuid PK | |
-| admin_id | uuid → profiles | |
-| action | text | 예: `shop.approve`, `shop.reject`, `visit.override`, `refund.exception`, `dispute.register`, `dispute.resolve`, `settlement.payout_request`, `settlement.payout_retry` |
+| admin_id | uuid, null → profiles | 처리한 운영자. AI 입점 심사의 자동 승인(`shop.auto_approve`, A-115)만 비어 있고 운영자 기록 화면에 "AI 자동"으로 보인다(check `admin_actions_admin_id_check`, #660 12/7, 0034) |
+| action | text | 예: `shop.approve`, `shop.auto_approve`, `shop.reject`, `visit.override`, `refund.exception`, `dispute.register`, `dispute.resolve`, `settlement.payout_request`, `settlement.payout_retry` |
 | target_type | text | 예: `shop`, `reservation`, `settlement` |
 | target_id | uuid | |
 | memo | text, null | 사유 |
@@ -1000,7 +1074,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | shops (게시 멈춤) | check: publish_paused_at ⇔ publish_paused_reason ⇔ publish_paused_code, publish_paused_code는 게시 멈춤 코드만 | 멈춘 시각·사유·사유 코드를 같이(#433, #489) |
 | slots·slot_windows (운영자 마감) | check: close_reason = admin ⇔ admin_close_code 있음, admin_close_code는 운영자 마감 코드만 | 운영자 마감에만 원장님에게 보여 줄 사유(#489) |
 | admin_access_logs | (created_at), (admin_id, created_at), UPDATE·DELETE·TRUNCATE 막는 트리거 | 보관 기간 확인, 운영자별 월 1회 점검, 기록 위·변조 방지 |
-| admin_actions | UPDATE·DELETE·TRUNCATE 막는 트리거 | 작업 기록 위·변조 방지(#372) |
+| admin_actions | UPDATE·DELETE·TRUNCATE 막는 트리거, check: 처리한 운영자는 `shop.auto_approve`일 때만 비울 수 있다 | 작업 기록 위·변조 방지(#372), AI 자동 승인 기록(A-115) |
 | admin_profiles | DELETE·TRUNCATE 막는 트리거 | 그만둔 운영자도 기록에 이름 남기기(#372) |
 | payout_account_changes | (shop_id, created_at) | 샵별 계좌 변경 이력 |
 | slots | check: discount_rate 10~50, end_at > start_at | |
@@ -1022,6 +1096,8 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | alert_conditions | (customer_id), check: 요일 0~6, 시간 구간 키, 최대 판매가 > 0, 업종, 최소 할인율 10~50 | 고객마다 조건 목록, 게시될 때 맞추기(C-604) |
 | ads | (audience, placement, enabled, starts_at), check: 대상, 대상에 맞는 자리, 빈 제목 막기, 끝 > 시작 | 지금 보일 광고(A-110) |
 | ad_daily_stats | PK(ad_id, stat_date), check: 숫자 0 이상 | 광고 × 날짜마다 한 줄(A-110) |
+| shop_reviews | unique(shop_id, applied_at), (result, checked_at), check: 결과 두 값, 걸린 이유 배열, 자동 승인 ⇔ 걸린 이유 없음, 읽은 값은 객체이고 모델 있음, 지웠으면 읽은 값 없음 | 같은 신청 한 번 심사, AI 자동 승인만 보기(A-115) |
+| ai_calls | (purpose, created_at), (owner_id, created_at), check: 목적 두 값, 실패 ⇔ 실패 코드, 토큰 0 이상 | 모든 원장님 합계 월 한도, 원장님 한 명의 하루·한 달 한도(연결 30) |
 | 상태 값 컬럼 전부 | check(값 목록) | 잘못된 값 저장 방지 |
 
 ## 10. 구현 메모 (강규민)
@@ -1078,3 +1154,4 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 2026-12-04 | 별점 고치기·끝날 즈음 모달(C-508, #691, #720 12/4 nnoinn 승인): `reservation_ratings.updated_at`(마지막으로 고친 때, 이미 있는 별점은 남긴 때로 맞춤), `reservations.rating_prompt_shown_at`(모달을 예약마다 한 번만, 서버에 남김). 마이그레이션 0031 |
 | 2026-12-05 | 조건 알림·밤에도 받기(C-604)와 광고(A-110)(#720 12/4 nnoinn 승인, 고를 것 넷 모두 (가)): `alert_conditions`(요일·시간대·최대 판매가·동네·업종·최소 할인율, 비운 조건은 상관없음), `terms_agreements.terms_type`에 `night_alert`, `ads`(대상·자리·그림·제목·설명(목록 사이 카드, 선택, #751)·주소·기간·순서·켜기), `ad_daily_stats`(광고 × 한국 날짜마다 보인 수·누른 수). 같은 매물 한 번·하루 횟수는 `notifications`로, 밤에 게시된 매물은 아침 8시 작업이 다시 맞춰 센다(새 표 없음). 공개 버킷 `ad-images`는 적용할 때 만든다. 예약 작업 이름에 `condition-alerts`(5분마다, #750 12/6 Q4 (가))를 더한다(`cron_runs_job_check`). 마이그레이션 0032 |
 | 2026-12-08 | 3-B 남은 표(#720 12/6 nnoinn 승인, 고를 것 셋 모두 (가))와 S-111 ② 고른 옵션(#659 12/6 승인, 고를 것 셋 모두 (가)): `slot_hold_logs`(홀딩마다 한 줄, 시간 끝은 계산), `reservations.new_customer`(결제 확정 때 그 샵 첫 예약인지, 이미 있는 예약은 비움), `menu_price_changes`(메뉴 정가가 바뀔 때 DB 트리거가 남김), `orders.extra_options`·`options_amount`(고른 옵션을 결제 시작 때 복사), `reservations.skipped_option_ids`·`skipped_options_amount`(방문 처리 때 뺀 옵션, 방문일 때만), `refunds.reason`에 `option_skipped`(예약 하나에 하나). A-109 대상 지정 알림·A-112 [연락함]은 `admin_actions`로(DB 변경 없음). 마이그레이션 0033 |
+| 2026-12-08 | A-115 AI 입점 심사(#660 12/7 nnoinn 승인, 고를 것 둘 다 (가)): `shop_reviews`(신청마다 한 줄: 결과 두 값, AI가 읽은 값, 걸린 이유, 모델, 탈퇴 정리 시각), `admin_actions.admin_id`를 `shop.auto_approve`일 때만 비울 수 있게(운영자 기록 화면에 "AI 자동"), `ai_calls`(AI를 실제로 부를 때마다 한 줄, 모든 원장님 합계 월 한도와 원장님 한 명의 하루·한 달 한도를 센다). 한도 숫자·모델·서비스 지역은 정책값(`src/server/policy/ai.ts`). 마이그레이션 0034 |

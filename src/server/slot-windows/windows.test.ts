@@ -61,6 +61,7 @@ const state = vi.hoisted(() => ({
   insertError: null as unknown,
   closed: [] as unknown[],
   closeOutcome: null as unknown,
+  queued: [] as unknown[],
 }));
 
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => state.now }));
@@ -103,6 +104,11 @@ vi.mock('./store', () => ({
   },
 }));
 
+// 조건 알림(C-604) 맞추기·보내기는 condition-alerts.test.ts가 본다. 여기서는 저장한 시간대로 불렀는지만
+vi.mock('@/server/notifications/condition-alerts', () => ({
+  queueConditionAlerts: (input: unknown) => state.queued.push(input),
+}));
+
 vi.mock('./hold-store', () => ({
   // 홀딩 저장(칸 만들기·한 사람 한 개·결제 없이 끝난 칸 닫기)은 hold-store.db.test.ts가 실제 DB로 본다
   acquireWindowHold: async (tx: unknown, input: unknown) => {
@@ -122,6 +128,7 @@ beforeEach(() => {
   state.publishable = ok(null);
   state.inserted = [];
   state.insertError = null;
+  state.queued = [];
   state.closed = [];
   state.closeOutcome = { ok: true, closedAt: NOW, keptSlots: [] };
   state.now = NOW;
@@ -152,7 +159,7 @@ describe('createSlotWindows (원장님)', () => {
     newCustomerOnly: false,
   };
 
-  it('확인을 통과하면 합친 묶음·서비스 값·만든 원장님을 한 트랜잭션으로 저장하고 저장한 시간대를 돌려준다', async () => {
+  it('확인을 통과하면 합친 묶음·서비스 값·만든 원장님을 한 트랜잭션으로 저장하고 저장한 시간대를 돌려준다. 저장한 시간대로 조건 알림을 예약한다', async () => {
     const result = await createSlotWindows(SHOP, { ...input, newCustomerOnly: true });
     expect(result).toEqual({
       ok: true,
@@ -191,6 +198,7 @@ describe('createSlotWindows (원장님)', () => {
         ],
       },
     ]);
+    expect(state.queued).toEqual([{ windowIds: ['window-1', 'window-2'] }]);
   });
 
   it('확인 뒤 다른 요청이 같은 시간을 먼저 저장해서 DB가 막으면 WINDOW_OVERLAP, 다른 DB 오류는 그대로 던진다', async () => {
@@ -206,6 +214,8 @@ describe('createSlotWindows (원장님)', () => {
     });
     state.insertError = new Error('connection lost');
     await expect(createSlotWindows(SHOP, input)).rejects.toThrow('connection lost');
+    // 저장하지 못했으면 조건 알림을 예약하지 않는다
+    expect(state.queued).toEqual([]);
   });
 
   it('확인에 실패하면 저장하지 않고 코드와 문구로: 겹침, 긴 메뉴, 모양이 틀린 입력', async () => {
@@ -231,6 +241,7 @@ describe('createSlotWindows (원장님)', () => {
       await createSlotWindows(SHOP, { ...input, ranges: [{ startAt: 'x', endAt: 'y' }] }),
     ).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
     expect(state.inserted).toEqual([]);
+    expect(state.queued).toEqual([]);
   });
 
   it('내 샵이 아니거나 입점 승인 전이면 그 실패', async () => {
@@ -249,6 +260,7 @@ describe('createSlotWindows (원장님)', () => {
       fail('PUBLISH_PAUSED', PUBLISH_PAUSED_MESSAGE),
     );
     expect(state.inserted).toEqual([]);
+    expect(state.queued).toEqual([]);
     expect(SLOT_WINDOW_ERRORS.PUBLISH_PAUSED).toBe(PUBLISH_PAUSED_MESSAGE);
   });
 

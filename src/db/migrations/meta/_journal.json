@@ -239,6 +239,20 @@
       "when": 1796633204527,
       "tag": "0033_hold_logs_options",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796694172111,
+      "tag": "0034_shop_reviews_ai_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796861883211,
+      "tag": "0035_designers",
+      "breakpoints": true
     }
   ]
 }

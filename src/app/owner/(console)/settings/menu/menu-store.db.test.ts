@@ -1,10 +1,11 @@
 // 메뉴 추가·수정·숨김·순서가 그 샵 메뉴만 약속대로 바꾸는지 실제 DB로 본다(O3, S-106).
+// 정가를 바꿔 저장하면 정가 변경 기록이 남는지도 본다(A-113. 기록은 DB 트리거가 남긴다).
 // TEST_DATABASE_URL이 있을 때만 돈다(PR 자동 검사). docs/tech-guide.md 3-4 "DB 테스트"
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { slots } from '@/db/schema';
+import { menuPriceChanges, slots } from '@/db/schema';
 
 import { createTestShop, testSlot } from '../../../../../../tests/db/fixtures';
 import {
@@ -42,6 +43,16 @@ const values = (overrides: Partial<MenuValues> = {}): MenuValues => ({
 
 const names = async (tx: TestTx, shopId: string) =>
   (await selectMenus(tx, shopId)).map((menu) => `${menu.name}${menu.hidden ? '(숨김)' : ''}`);
+
+/** 그 메뉴의 정가 변경 기록 [바꾸기 전, 바꾼 뒤]. 한 트랜잭션 안이라 기록 시각이 같아서 바꾸기 전 정가 순으로 본다 */
+const priceChanges = async (tx: TestTx, menuId: string) =>
+  (
+    await tx
+      .select()
+      .from(menuPriceChanges)
+      .where(eq(menuPriceChanges.menuId, menuId))
+      .orderBy(menuPriceChanges.previousListPrice)
+  ).map((row) => [row.previousListPrice, row.listPrice]);
 
 describeDb('메뉴·가격표 (실제 DB)', () => {
   it('업종과 메뉴 목록을 읽고, 새 메뉴는 맨 뒤에 붙는다', async () => {
@@ -127,6 +138,49 @@ describeDb('메뉴·가격표 (실제 DB)', () => {
       expect(await names(tx, shop.shopId)).toEqual(['프리미엄 커트']);
       const [slot] = await tx.select().from(slots).where(eq(slots.shopId, shop.shopId));
       expect(slot).toMatchObject({ menuName: '커트', listPrice: 20000 });
+    });
+  });
+
+  it('정가를 바꿔 저장하면 바꾸기 전·뒤 정가가 정가 변경 기록에 한 줄씩 남고, 정가가 그대로면 남지 않는다(A-113)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const menuId = await insertMenu(tx, shop.shopId, values());
+
+      // 메뉴 저장은 정가가 그대로여도 정가까지 같은 값으로 다시 쓴다
+      expect(
+        await updateMenu(
+          tx,
+          shop.shopId,
+          menuId,
+          values({ name: '볼륨 펌', durationMinutes: 180 }),
+        ),
+      ).toBe(true);
+      expect(await priceChanges(tx, menuId)).toEqual([]);
+
+      expect(await updateMenu(tx, shop.shopId, menuId, values({ listPrice: 95000 }))).toBe(true);
+      expect(await updateMenu(tx, shop.shopId, menuId, values({ listPrice: 90000 }))).toBe(true);
+      expect(await priceChanges(tx, menuId)).toEqual([
+        [80000, 95000],
+        [95000, 90000],
+      ]);
+    });
+  });
+
+  it('메뉴를 새로 더하거나(하나씩·사진으로 여러 개) 다른 샵 메뉴를 고치려 하면 정가 변경 기록을 남기지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const other = await createTestShop(tx);
+      const one = await insertMenu(tx, shop.shopId, values());
+      const many = await insertMenus(tx, shop.shopId, [
+        values({ name: '셋팅펌' }),
+        values({ name: '뿌리 염색', serviceType: 'color', listPrice: 60000 }),
+      ]);
+      expect(await updateMenu(tx, shop.shopId, other.menuId, values({ listPrice: 99000 }))).toBe(
+        false,
+      );
+      for (const menuId of [one, ...many, other.menuId]) {
+        expect(await priceChanges(tx, menuId)).toEqual([]);
+      }
     });
   });
 
