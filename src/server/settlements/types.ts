@@ -35,20 +35,27 @@ export type SettlementItemView = {
   listPrice: number;
   /** 할인율(%) */
   discountRate: number;
-  /** 판매가(쿠폰 적용 전). 원장님 정산은 쿠폰과 상관없다 */
+  /** 판매가(할인가, 옵션·쿠폰 적용 전). 원장님 정산은 쿠폰과 상관없다 */
   salePrice: number;
+  /**
+   * 손님이 고른 추가 요금 옵션 금액(할인 없는 정가, S-111). 없으면 0.
+   * 예약 금액 = 판매가 + 옵션 금액 − 뺀 옵션 금액이고, 기준 금액은 이 예약 금액으로 계산한다
+   */
+  optionsAmount: number;
+  /** 원장님이 방문 처리 때 하지 않았다고 뺀 옵션 금액(손님에게 돌려준다). 없으면 0 */
+  skippedOptionsAmount: number;
   /** 고객 취소·합의 후 취소에 적용한 위약금 비율(%). 그 밖에는 null */
   penaltyRate: number | null;
   /** 고객 취소·원장님 사정 취소면 서비스 시작 몇 시간 전에 취소했는지(시간 단위, 버림). 그 밖에는 null */
   hoursBeforeStart: number | null;
-  /** 기준 금액: 이용 완료·노쇼 = 판매가, 고객 취소·합의 후 취소 = 판매가 × 위약금 비율, 원장님 사정 취소·무효 = 0 */
+  /** 기준 금액: 이용 완료·노쇼 = 예약 금액, 고객 취소·합의 후 취소 = 예약 금액 × 위약금 비율, 원장님 사정 취소·무효 = 0 */
   baseAmount: number;
-  /** 플랫폼 수수료율(%). 오픈 기간은 0 */
+  /** 플랫폼 수수료율(%). 오픈 기간은 0. 법인 전환 뒤 신규 고객 첫 예약은 가산이 붙은 비율(X-209) */
   platformFeeRate: number;
   platformFee: number;
   platformFeeVat: number;
   /**
-   * 결제 수수료율(판매가의 N%). PG 계약 전이라 정해지기 전에는 null("PG 계약 후 확정").
+   * 결제 수수료율(예약 금액의 N%). PG 계약 전이라 정해지기 전에는 null("PG 계약 후 확정").
    * 정산할 금액이 없는 줄(no_payout)은 비율이 null이고 금액은 0이다
    */
   paymentFeeRate: number | null;

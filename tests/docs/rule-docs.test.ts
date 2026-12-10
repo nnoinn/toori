@@ -218,7 +218,7 @@ describe('settlement-examples.md 2장: 원 미만 처리', () => {
     for (const example of examples) {
       const result = calcRefund({
         paidAmount: example.paid,
-        salePrice: example.paid,
+        bookingAmount: example.paid,
         startAt: new Date(NOW.getTime() + example.hours * HOUR),
         now: NOW,
       });
@@ -247,7 +247,7 @@ describe('settlement-examples.md 3장·4장 이용 완료 표', () => {
         const salePrice = calcSalePrice(LIST_PRICE, discountRate);
         const paid = salePrice - couponOf(column.name);
         const fees = calcSettlementFees({
-          baseAmount: settlementBaseAmount({ kind: 'sale', salePrice }),
+          baseAmount: settlementBaseAmount({ kind: 'sale', bookingAmount: salePrice }),
           discountRate,
           paymentFeeRate: PAYMENT_FEE_RATE,
           mode,
@@ -294,13 +294,13 @@ describe('settlement-examples.md 3장·4장 고객 취소 표', () => {
         const paid = salePrice - couponOf(column.name);
         const refund = calcRefund({
           paidAmount: paid,
-          salePrice,
+          bookingAmount: salePrice,
           startAt: new Date(NOW.getTime() + hours * HOUR),
           now: NOW,
         });
         const base = settlementBaseAmount({
           kind: 'penalty',
-          salePrice,
+          bookingAmount: salePrice,
           penaltyRate: refund.penaltyRate,
         });
         const fees = calcSettlementFees({
@@ -358,7 +358,7 @@ describe('settlement-examples.md 3장 합의 후 취소 원 미만', () => {
       );
       const { refundAmount } = calcAgreedCancel({
         paidAmount: example.paid,
-        salePrice: example.paid,
+        bookingAmount: example.paid,
       });
       expect([example.paid - refundAmount, refundAmount], `결제액 ${example.paid}원`).toEqual([
         example.penalty,
@@ -379,7 +379,7 @@ describe('settlement-examples.md 3장 합의 후 취소 표', () => {
     it(column.name, () => {
       const salePrice = calcSalePrice(LIST_PRICE, agreedDiscount);
       const paid = salePrice - couponOf(column.name);
-      const agreed = calcAgreedCancel({ paidAmount: paid, salePrice });
+      const agreed = calcAgreedCancel({ paidAmount: paid, bookingAmount: salePrice });
       const fees = calcSettlementFees({
         baseAmount: agreed.baseAmount,
         discountRate: agreedDiscount,

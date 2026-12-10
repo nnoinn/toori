@@ -70,6 +70,49 @@ describeDb('주문 저장 (실제 DB)', () => {
     });
   });
 
+  it('고른 추가 요금 옵션 줄과 옵션 금액(S-111 ②)을 주문에 그대로 남기고, 안 고르면 빈 목록과 0', async () => {
+    await withRollback(async (tx) => {
+      const { slotId, customerId } = await setup(tx);
+      const extraOptions = [
+        { id: 'opt-long', name: '기장 추가', amount: 5_000, group: '기장' },
+        { id: 'opt-clinic', name: '클리닉', amount: 3_000 },
+      ];
+      const picked = await createPendingOrder(tx, {
+        paymentId: newPaymentId(),
+        slotId,
+        customerId,
+        salePrice: 14_000,
+        extraOptions,
+        optionsAmount: 8_000,
+        couponAmount: 3_000,
+        amount: 19_000,
+        agreedAt: AGREED_AT,
+      });
+      const none = await createPendingOrder(tx, {
+        paymentId: newPaymentId(),
+        slotId,
+        customerId,
+        salePrice: 14_000,
+        couponAmount: 0,
+        amount: 14_000,
+        agreedAt: AGREED_AT,
+      });
+      const read = async (orderId: string) =>
+        (
+          await tx
+            .select({
+              extraOptions: orders.extraOptions,
+              optionsAmount: orders.optionsAmount,
+              amount: orders.amount,
+            })
+            .from(orders)
+            .where(eq(orders.id, orderId))
+        )[0];
+      expect(await read(picked)).toEqual({ extraOptions, optionsAmount: 8_000, amount: 19_000 });
+      expect(await read(none)).toEqual({ extraOptions: [], optionsAmount: 0, amount: 14_000 });
+    });
+  });
+
   it('같은 결제 번호로 두 번 저장하면 막힌다', async () => {
     await withRollback(async (tx) => {
       const { slotId, customerId } = await setup(tx);

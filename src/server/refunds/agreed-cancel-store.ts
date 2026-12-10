@@ -10,6 +10,7 @@ import type { getDb } from '@/db';
 import { agreedCancelRequests, orders, reservations, slots } from '@/db/schema';
 import type { ReservationStatus, VisitResult } from '@/db/schema/payments';
 import type { AgreedCancelRequestStatus } from '@/db/schema/refunds';
+import { bookingAmountOf } from '@/server/payments/amount';
 
 import type { AgreedCancelReason } from './agreed-cancel-types';
 
@@ -24,8 +25,8 @@ export type AgreedCancelTarget = {
   status: ReservationStatus;
   visitResult: VisitResult | null;
   startAt: Date;
-  /** 판매가(쿠폰 적용 전). 원장님 기준 금액 계산에 쓴다 */
-  salePrice: number;
+  /** 예약 금액(판매가 + 고른 옵션, 쿠폰 적용 전, S-111). 원장님 기준 금액 계산에 쓴다. 방문 처리 전 예약만 다루므로 뺀 옵션은 없다 */
+  bookingAmount: number;
   /** 실제 결제액(쿠폰을 뺀 금액). 손님 환불 계산에 쓴다 */
   paidAmount: number;
   couponAmount: number;
@@ -51,21 +52,26 @@ const targetColumns = {
   visitResult: reservations.visitResult,
   startAt: slots.startAt,
   salePrice: orders.salePrice,
+  optionsAmount: orders.optionsAmount,
   paidAmount: orders.amount,
   couponAmount: orders.couponAmount,
 };
 
 function toTarget(
-  row: Omit<AgreedCancelTarget, 'status' | 'visitResult'> & {
+  row: Omit<AgreedCancelTarget, 'status' | 'visitResult' | 'bookingAmount'> & {
     status: string;
     visitResult: string | null;
+    salePrice: number;
+    optionsAmount: number;
   },
 ): AgreedCancelTarget {
+  const { salePrice, optionsAmount, ...rest } = row;
   // DB의 check 제약이 정해진 값만 허용한다
   return {
-    ...row,
+    ...rest,
     status: row.status as ReservationStatus,
     visitResult: row.visitResult as VisitResult | null,
+    bookingAmount: bookingAmountOf({ salePrice, optionsAmount }),
   };
 }
 

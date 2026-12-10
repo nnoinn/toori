@@ -2,7 +2,17 @@
 // 통신판매업 신고번호는 받지 않는다(10/13 결정).
 
 import { type AnyColumn, type SQL, sql } from 'drizzle-orm';
-import { check, date, index, integer, jsonb, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import {
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 import { PUBLISH_PAUSE_CODES } from '@/server/policy/admin-notice';
 import { SERVICE_TYPE_KEYS, SHOP_CATEGORY_KEYS } from '@/server/policy/catalog';
@@ -139,6 +149,82 @@ export const shops = pgTable(
     index('shops_location_idx').using('gist', t.location),
     index('shops_status_idx').on(t.status),
     index('shops_sigungu_code_idx').on(t.sigunguCode),
+  ],
+).enableRLS();
+
+/**
+ * AI 입점 심사 결과(A-115, #660 12/7 승인): 자동 승인 / 운영자 확인 필요.
+ * AI가 실패하거나 한도에 걸린 것은 결과가 아니라 걸린 이유 한 줄(ai_failed·ai_limit 등)이라 운영자 확인으로 넘어간다
+ */
+export const SHOP_REVIEW_RESULTS = ['auto_approved', 'needs_admin'] as const;
+export type ShopReviewResult = (typeof SHOP_REVIEW_RESULTS)[number];
+
+/** AI가 사업자등록증에서 읽은 값(A-115). 못 읽은 값은 null. 원장님이 적은 값은 AI에게 주지 않는다 */
+export type ShopReviewReadValues = {
+  businessRegistrationNumber: string | null;
+  businessName: string | null;
+  representativeName: string | null;
+  openedOn: string | null;
+  address: string | null;
+  // 업태·종목
+  businessType: string | null;
+  businessItem: string | null;
+};
+
+/**
+ * 걸린 이유 한 줄(A-115). code는 서버 코드에 두고(종류가 늘 수 있다) DB는 배열인지만 본다.
+ * applied는 원장님이 적은 값, document는 등록증 값, count는 같은 번호 샵 수처럼 셀 수 있는 것.
+ * 탈퇴 30일 뒤 정리(#154)에서는 code만 남긴다
+ */
+export type ShopReviewIssue = { code: string; applied?: string; document?: string; count?: number };
+
+/**
+ * AI 입점 심사 결과(A-115, #660 12/7 승인, 0034). 입점 신청(다시 신청 포함) 한 번에 한 줄이라 지난 심사도 남는다.
+ * 신청을 저장한 뒤 서버가 한 번 심사해서 남기고, 다시 돌리지 않는다(줄이 없으면 운영자 화면에 "AI 확인 안 됨").
+ * 국세청 결과는 shops.nts_check를 그대로 쓴다. 탈퇴 30일 뒤 정리(#154)에서 읽은 값을 비우고 걸린 이유는 코드만 남긴다
+ */
+export const shopReviews = pgTable(
+  'shop_reviews',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    shopId: uuid()
+      .notNull()
+      .references(() => shops.id),
+    // 이 심사가 본 신청 시각(그때의 shops.applied_at)
+    appliedAt: timestamptz().notNull(),
+    result: text().$type<ShopReviewResult>().notNull(),
+    // AI가 읽은 값. AI가 실패했거나 부르지 않았거나 탈퇴 정리로 지웠으면 비어 있다
+    readValues: jsonb().$type<ShopReviewReadValues>(),
+    // 걸린 이유 목록. 자동 승인이면 빈 목록
+    issues: jsonb()
+      .$type<ShopReviewIssue[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    // 읽은 모델. AI를 부르지 않았으면(키 없음·한도) 비어 있다
+    model: text(),
+    // 확인을 끝낸 시각
+    checkedAt: timestamptz().notNull(),
+    // 탈퇴 정리로 읽은 값을 지운 시각(#154)
+    erasedAt: timestamptz(),
+  },
+  (t) => [
+    check('shop_reviews_result_check', inValues(t.result, SHOP_REVIEW_RESULTS)),
+    check('shop_reviews_issues_check', sql`jsonb_typeof(${t.issues}) = 'array'`),
+    // 자동 승인이면 걸린 이유가 없고, 운영자 확인이면 하나 이상이다
+    check(
+      'shop_reviews_result_issues_check',
+      sql`(${t.result} = 'auto_approved') = (${t.issues} = '[]'::jsonb)`,
+    ),
+    check(
+      'shop_reviews_read_values_check',
+      sql`${t.readValues} is null or (jsonb_typeof(${t.readValues}) = 'object' and ${t.model} is not null)`,
+    ),
+    // 지웠으면 읽은 값이 비어 있다
+    check('shop_reviews_erased_check', sql`${t.erasedAt} is null or ${t.readValues} is null`),
+    // 같은 신청을 두 번 심사하지 않는다
+    unique('shop_reviews_shop_id_applied_at_unique').on(t.shopId, t.appliedAt),
+    // 운영자 입점 심사 목록의 'AI 자동 승인만 보기'
+    index('shop_reviews_result_checked_at_idx').on(t.result, t.checkedAt),
   ],
 ).enableRLS();
 

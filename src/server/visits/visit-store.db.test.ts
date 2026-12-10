@@ -1,10 +1,11 @@
 // 방문·노쇼 처리 저장(recordVisitInTx)을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 동시에 두 번 처리하는 경우는 visit-concurrency.db.test.ts가 본다.
+// 방문 처리 때 뺀 옵션(S-111 ②)은 예약 줄 기록과 진행 중 옵션 환불 기록을 같이 남기는지, 틀리면 아무것도 바꾸지 않는지 본다.
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { refunds, type VisitResult, reservations, slots } from '@/db/schema';
+import { orders, refunds, type VisitResult, reservations, slots } from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -38,6 +39,7 @@ const record = (
   reservationId: string,
   result: VisitResult,
   now = NOW,
+  skippedOptionIds?: string[],
 ) =>
   recordVisitInTx(tx, {
     shopId: shop.shopId,
@@ -45,7 +47,31 @@ const record = (
     result,
     recordedBy: shop.createdBy,
     now,
+    skippedOptionIds,
   });
+
+// 손님이 고른 옵션: 기장(묶음) 5,000원 + 클리닉 10,000원
+const LONG = { id: 'opt-long', name: '기장 추가(어깨 아래)', amount: 5_000, group: '기장' };
+const CLINIC = { id: 'opt-clinic', name: '클리닉', amount: 10_000 };
+
+/** 옵션 두 개를 고른 예약됨 예약. 결제액은 따로 주지 않으면 쿠폰 없이 판매가 + 15,000원 */
+async function reservationWithOptions(tx: TestTx, paidAmount?: number) {
+  const shop = await createTestShop(tx, { status: 'approved' });
+  const { customerId } = await createTestCustomer(tx);
+  const made = await createTestReservation(tx, shop, customerId, '10:00', '11:00', 'confirmed');
+  await tx
+    .update(orders)
+    .set({
+      extraOptions: [LONG, CLINIC],
+      optionsAmount: 15_000,
+      amount: paidAmount ?? made.order.salePrice + 15_000,
+    })
+    .where(eq(orders.id, made.order.id));
+  return { shop, made };
+}
+
+const refundsOf = (tx: TestTx, reservationId: string) =>
+  tx.select().from(refunds).where(eq(refunds.reservationId, reservationId));
 
 describeDb('방문·노쇼 처리 저장 (실제 DB)', () => {
   afterAll(closeTestDb);
@@ -58,7 +84,12 @@ describeDb('방문·노쇼 처리 저장 (실제 DB)', () => {
 
         expect(await record(tx, shop, reservationId, result)).toEqual({
           ok: true,
-          data: { reservationId, visitResult: result, recordedAt: NOW.toISOString() },
+          data: {
+            reservationId,
+            visitResult: result,
+            recordedAt: NOW.toISOString(),
+            skippedOptionNames: [],
+          },
         });
         const { reservation, slot } = await reservationOf(tx, reservationId);
         expect(reservation).toMatchObject({
@@ -174,4 +205,93 @@ describeDb('방문·노쇼 처리 저장 (실제 DB)', () => {
       expect(reservation).toMatchObject({ status: 'confirmed', visitResult: null });
     });
   });
+
+  it('방문에서 뺀 옵션(S-111 ②): 예약에 id(주문 순서)·금액을 남기고 그 금액의 진행 중 옵션 환불 기록을 같이 넣는다', async () => {
+    await withRollback(async (tx) => {
+      const { shop, made } = await reservationWithOptions(tx);
+
+      const result = await record(tx, shop, made.reservation.id, 'visited', NOW, [
+        'opt-clinic',
+        'opt-long',
+      ]);
+      // 알림에 쓰는 뺀 옵션 이름도 주문에 적힌 순서로 돌려준다
+      expect(result).toMatchObject({
+        ok: true,
+        data: { skippedOptionNames: ['기장 추가(어깨 아래)', '클리닉'] },
+      });
+      const { reservation } = await reservationOf(tx, made.reservation.id);
+      expect(reservation).toMatchObject({
+        status: 'completed',
+        visitResult: 'visited',
+        skippedOptionIds: ['opt-long', 'opt-clinic'],
+        skippedOptionsAmount: 15_000,
+      });
+      expect(await refundsOf(tx, made.reservation.id)).toEqual([
+        expect.objectContaining({
+          orderId: made.order.id,
+          reason: 'option_skipped',
+          status: 'requested',
+          band: null,
+          penaltyRate: 0,
+          refundAmount: 15_000,
+          penaltyAmount: 0,
+          processedAt: null,
+          createdAt: NOW,
+        }),
+      ]);
+    });
+  });
+
+  it('🟡 돌려줄 금액은 낸 돈까지만: 쿠폰으로 결제액이 뺀 옵션 금액보다 작으면 결제액만 돌려준다', async () => {
+    await withRollback(async (tx) => {
+      // 결제액(12,000원)이 뺀 옵션 금액(15,000원)보다 작은 주문. 쿠폰을 크게 쓴 경우다
+      const { shop, made } = await reservationWithOptions(tx, 12_000);
+
+      expect(
+        (await record(tx, shop, made.reservation.id, 'visited', NOW, ['opt-long', 'opt-clinic']))
+          .ok,
+      ).toBe(true);
+      const { reservation } = await reservationOf(tx, made.reservation.id);
+      // 정산 기준 금액에서는 뺀 옵션 금액 전부가 빠진다
+      expect(reservation.skippedOptionsAmount).toBe(15_000);
+      const [refund] = await refundsOf(tx, made.reservation.id);
+      expect(refund.refundAmount).toBe(12_000);
+    });
+  });
+
+  it('빼지 않으면 예약의 뺀 옵션 칸은 비어 있고 환불 기록을 넣지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const { shop, made } = await reservationWithOptions(tx);
+
+      expect((await record(tx, shop, made.reservation.id, 'visited', NOW, [])).ok).toBe(true);
+      const { reservation } = await reservationOf(tx, made.reservation.id);
+      expect(reservation).toMatchObject({ skippedOptionIds: [], skippedOptionsAmount: 0 });
+      expect(await refundsOf(tx, made.reservation.id)).toEqual([]);
+    });
+  });
+
+  it.each([
+    ['노쇼에 옵션을 넣음', 'no_show', ['opt-long']],
+    ['고르지 않은 옵션', 'visited', ['opt-parts']],
+    ['같은 옵션 두 번', 'visited', ['opt-long', 'opt-long']],
+  ] as const)(
+    '%s이면 INVALID_INPUT이고 예약·매물·환불을 바꾸지 않는다',
+    async (_name, result, ids) => {
+      await withRollback(async (tx) => {
+        const { shop, made } = await reservationWithOptions(tx);
+
+        const recorded = await record(tx, shop, made.reservation.id, result, NOW, [...ids]);
+        expect(recorded.ok ? null : recorded.error.code).toBe('INVALID_INPUT');
+        const { reservation, slot } = await reservationOf(tx, made.reservation.id);
+        expect(reservation).toMatchObject({
+          status: 'confirmed',
+          visitResult: null,
+          skippedOptionIds: [],
+          skippedOptionsAmount: 0,
+        });
+        expect(slot.status).toBe('reserved');
+        expect(await refundsOf(tx, made.reservation.id)).toEqual([]);
+      });
+    },
+  );
 });

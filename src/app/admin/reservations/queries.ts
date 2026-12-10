@@ -24,6 +24,7 @@ import {
   slots,
   type VisitResult,
 } from '@/db/schema';
+import type { ExtraOption } from '@/db/schema/shops';
 import { slotStatusIs } from '@/features/slot-status/slot-status-sql';
 import { ownerListedSlot } from '@/server/slots/visibility';
 
@@ -227,6 +228,13 @@ export type ReservationDetail = {
   payMethod: string | null;
   paidAt: Date | null;
   salePrice: number;
+  /** 손님이 고른 추가 요금 옵션 줄(S-111 ②, 주문에 복사한 것). 없으면 빈 목록 */
+  extraOptions: ExtraOption[];
+  /** 고른 옵션 금액 합 */
+  optionsAmount: number;
+  /** 방문 처리 때 하지 않았다고 뺀 옵션 id와 금액 합 */
+  skippedOptionIds: string[];
+  skippedOptionsAmount: number;
   couponAmount: number;
   amount: number;
   refunds: RefundRow[];
@@ -267,6 +275,10 @@ export async function selectReservationDetail(
       payMethod: orders.payMethod,
       paidAt: orders.paidAt,
       salePrice: orders.salePrice,
+      extraOptions: orders.extraOptions,
+      optionsAmount: orders.optionsAmount,
+      skippedOptionIds: reservations.skippedOptionIds,
+      skippedOptionsAmount: reservations.skippedOptionsAmount,
       couponAmount: orders.couponAmount,
       amount: orders.amount,
       orderId: orders.id,

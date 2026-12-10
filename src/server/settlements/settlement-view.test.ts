@@ -3,7 +3,7 @@
 // 지급일은 기술 가이드 7장 "정산 주기" 예시(일요일 15시 서비스 → 4일 뒤 목요일)를 쓴다.
 // 이의제기 접수 기한은 기술 가이드 7장 "이의제기"(영업일 기준 48시간, 토·일 제외): 일요일 처리 → 월요일 0시부터 48시간 → 수요일 0시.
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { kstToUtc } from '@/lib/time';
 
@@ -14,6 +14,21 @@ import {
   type SettlementRow,
   toSettlementItemView,
 } from './settlement-view';
+
+// 플랫폼 수수료 방식. 지금은 오픈 기간(launch)이고, 신규 고객 가산(X-209)을 보는 테스트만 법인 전환 뒤(tiered)로 바꾼다
+const feeMode = vi.hoisted(() => ({ value: 'launch' as 'launch' | 'tiered' }));
+vi.mock('@/server/policy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/server/policy')>();
+  return {
+    ...actual,
+    get PLATFORM_FEE_MODE() {
+      return feeMode.value;
+    },
+  };
+});
+afterEach(() => {
+  feeMode.value = 'launch';
+});
 
 /** 한국 시간 'YYYY-MM-DD HH:MM' → UTC Date */
 function kst(value: string): Date {
@@ -43,6 +58,9 @@ function row(extra: Partial<SettlementRow> = {}): SettlementRow {
     menuName: '커트',
     listPrice: 50_000,
     salePrice: 45_000,
+    optionsAmount: 0,
+    skippedOptionsAmount: 0,
+    newCustomer: false,
     discountRate: 10,
     couponUsed: false,
     hasOpenDispute: false,
@@ -98,6 +116,8 @@ describe('toSettlementItemView: 아직 묶지 않은 거래', () => {
       listPrice: 50_000,
       discountRate: 10,
       salePrice: 45_000,
+      optionsAmount: 0,
+      skippedOptionsAmount: 0,
       penaltyRate: null,
       hoursBeforeStart: null,
       baseAmount: 45_000,
@@ -121,7 +141,14 @@ describe('toSettlementItemView: 아직 묶지 않은 거래', () => {
     ['이용 완료', row(), 'sale', null, 45_000, 43_515],
     ['노쇼', row({ visitResult: 'no_show' }), 'no_show', null, 45_000, 43_515],
     ['고객 취소(위약금 30%)', cancelledRow('customer', 30), 'penalty', 30, 13_500, 13_055],
-    ['합의 후 취소(판매가 × 50%)', cancelledRow('agreed', 50), 'agreed_cancel', 50, 22_500, 21_758],
+    [
+      '합의 후 취소(예약 금액 × 50%)',
+      cancelledRow('agreed', 50),
+      'agreed_cancel',
+      50,
+      22_500,
+      21_758,
+    ],
   ] as const)('정산 예시 3장: %s', (_, target, kind, penaltyRate, baseAmount, payoutAmount) => {
     expect(
       toSettlementItemView(target, { now: NOW, paymentFeeRate: DOC_PAYMENT_FEE_RATE }),
@@ -190,13 +217,55 @@ describe('toSettlementItemView: 아직 묶지 않은 거래', () => {
     });
   });
 
-  it('쿠폰을 쓴 예약은 쿠폰 사용만 알리고 금액은 판매가 기준 그대로다', () => {
+  it('쿠폰을 쓴 예약은 쿠폰 사용만 알리고 금액은 예약 금액 기준 그대로다', () => {
     expect(
       toSettlementItemView(row({ couponUsed: true }), {
         now: NOW,
         paymentFeeRate: DOC_PAYMENT_FEE_RATE,
       }),
     ).toMatchObject({ couponUsed: true, baseAmount: 45_000, payoutAmount: 43_515 });
+  });
+
+  it('고른 옵션이 있으면 예약 금액(판매가 + 옵션 − 뺀 옵션)으로 계산하고 옵션 금액·뺀 옵션 금액을 같이 준다(정산 예시 3장 옵션 표)', () => {
+    const options = { now: NOW, paymentFeeRate: DOC_PAYMENT_FEE_RATE };
+    expect(toSettlementItemView(row({ optionsAmount: 5_000 }), options)).toMatchObject({
+      salePrice: 45_000,
+      optionsAmount: 5_000,
+      skippedOptionsAmount: 0,
+      baseAmount: 50_000,
+      payoutAmount: 48_350,
+    });
+    expect(
+      toSettlementItemView(row({ optionsAmount: 5_000, skippedOptionsAmount: 5_000 }), options),
+    ).toMatchObject({
+      optionsAmount: 5_000,
+      skippedOptionsAmount: 5_000,
+      baseAmount: 45_000,
+      payoutAmount: 43_515,
+    });
+    expect(
+      toSettlementItemView(cancelledRow('customer', 30, { optionsAmount: 5_000 }), options),
+    ).toMatchObject({ optionsAmount: 5_000, baseAmount: 15_000, payoutAmount: 14_505 });
+  });
+
+  it('신규 고객 첫 예약(X-209)은 법인 전환 뒤 플랫폼 수수료에 5%p를 더하고(10% → 15%), 오픈 기간에는 0%다', () => {
+    const options = { now: NOW, paymentFeeRate: DOC_PAYMENT_FEE_RATE };
+    expect(toSettlementItemView(row({ newCustomer: true }), options)).toMatchObject({
+      platformFeeRate: 0,
+      platformFee: 0,
+      payoutAmount: 43_515,
+    });
+    feeMode.value = 'tiered';
+    expect(toSettlementItemView(row({ newCustomer: true }), options)).toMatchObject({
+      platformFeeRate: 15,
+      platformFee: 6_750,
+      platformFeeVat: 675,
+      payoutAmount: 36_090,
+    });
+    expect(toSettlementItemView(row(), options)).toMatchObject({
+      platformFeeRate: 10,
+      platformFee: 4_500,
+    });
   });
 
   it.each([

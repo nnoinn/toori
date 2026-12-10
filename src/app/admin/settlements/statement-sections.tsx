@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import type { PayoutAccountView, SettlementStatement } from '@/server/settlements/types';
 
 import {
+  bookingAmountCell,
   ESTIMATE_MARK,
   SETTLEMENT_KIND_LABELS,
   shopStatementsHref,
@@ -182,7 +183,7 @@ export function ItemTable({
             <th className={HEAD_CELL}>예약번호</th>
             <th className={HEAD_CELL}>종류</th>
             <th className={HEAD_CELL}>서비스</th>
-            <th className={cn(HEAD_CELL, 'text-right')}>판매가</th>
+            <th className={cn(HEAD_CELL, 'text-right')}>예약 금액</th>
             <th className={cn(HEAD_CELL, 'text-right')}>기준 금액</th>
             <th className={cn(HEAD_CELL, 'text-right')}>수수료</th>
             <th className={cn(HEAD_CELL, 'text-right')}>정산액</th>
@@ -193,6 +194,7 @@ export function ItemTable({
         <tbody>
           {items.map((item) => {
             const extra = extras?.get(item.reservationId);
+            const booking = bookingAmountCell(item);
             const fee =
               item.paymentFee === null || item.paymentFeeVat === null
                 ? null
@@ -215,7 +217,10 @@ export function ItemTable({
                   {formatKst(new Date(item.startAt))} · {item.menuName}
                 </td>
                 <td className={cn(CELL, 'text-right whitespace-nowrap')}>
-                  {formatWon(item.salePrice)}
+                  {formatWon(booking.amount)}
+                  {booking.detail ? (
+                    <span className="block text-xs text-muted-foreground">{booking.detail}</span>
+                  ) : null}
                 </td>
                 <td className={cn(CELL, 'text-right whitespace-nowrap')}>
                   {formatWon(item.baseAmount)}

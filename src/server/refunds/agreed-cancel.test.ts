@@ -83,7 +83,7 @@ vi.mock('./refund-store', () => ({
       slotId: 'slot-1',
       paymentId: 'toori-1',
       paidAmount: state.target.paidAmount,
-      salePrice: state.target.salePrice,
+      bookingAmount: state.target.bookingAmount,
       couponAmount: state.target.couponAmount,
       startAt: state.target.startAt,
       status: state.target.status,
@@ -124,7 +124,7 @@ const CONFIRMED: AgreedCancelTarget = {
   status: 'confirmed',
   visitResult: null,
   startAt: new Date(NOW.getTime() + 2 * HOUR),
-  salePrice: 23_450,
+  bookingAmount: 23_450,
   paidAmount: 20_450,
   couponAmount: 3000,
 };
