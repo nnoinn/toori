@@ -111,12 +111,19 @@ test('원장님이 디자이너를 더하고 고치고 순서를 바꾸며, 사�
     [SUJIN, 1],
   ]);
 
-  // 4. 순서 바꾸기: 수진의 손잡이를 키보드로 한 칸 위로 옮긴다(스페이스 → 위 화살표 → 스페이스)
-  const sujinHandle = page.getByRole('button', { name: `${SUJIN} 순서 바꾸기` });
-  await sujinHandle.focus();
+  // 4. 순서 바꾸기: 수진의 손잡이를 키보드로 한 칸 위로 옮긴다(스페이스로 잡고 → 위 화살표 → 스페이스로 놓기).
+  // 잡은 직후에는 목록이 줄 자리를 재는 중이라 화살표가 먹지 않을 때가 있어서, 화면 읽기 안내가 "1번째 자리"가 될 때까지
+  // 화살표를 다시 누른다(맨 위에서 더 눌러도 그대로다). 안내 문구는 공통 UI sortable-list-texts.ts
+  const live = page.locator('[id^="DndLiveRegion"]');
+  await page.getByRole('button', { name: `${SUJIN} 순서 바꾸기` }).focus();
   await page.keyboard.press('Space');
-  await page.keyboard.press('ArrowUp');
+  await expect(live).toContainText(`${SUJIN}, 2개 중 2번째`);
+  await expect(async () => {
+    await page.keyboard.press('ArrowUp');
+    await expect(live).toContainText(`${SUJIN}, 2개 중 1번째 자리예요`, { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
   await page.keyboard.press('Space');
+  await expect(live).toContainText(`${SUJIN}, 2개 중 1번째에 놓았어요`);
   await expect
     .poll(async () => (await designersOf(shopId)).map((row) => [row.name, row.sortOrder]))
     .toEqual([
