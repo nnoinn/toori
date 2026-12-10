@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
@@ -78,7 +78,8 @@ test('원장님 탈퇴는 손님이 결제 중이면 막히고, 탈퇴하면 판
 
   // 1. 손님이 결제 중인 매물이 있으면 탈퇴할 수 없고, 이유만 보여 준다. 결제 중은 기다리면 풀려서 바로가기가 없다(AUTH-17)
   await page.goto('/owner/account');
-  await page.getByRole('button', { name: TEXT.button }).click();
+  const withdrawButton = page.getByRole('button', { name: TEXT.button });
+  await clickUntilDialog(page, withdrawButton);
   const blocked = page.getByRole('dialog');
   await expect(blocked.getByRole('heading', { name: TEXT.blockedTitle })).toBeVisible();
   await expect(blocked).toContainText(TEXT.heldReason);
@@ -98,7 +99,7 @@ test('원장님 탈퇴는 손님이 결제 중이면 막히고, 탈퇴하면 판
     (sql) => sql`
     update slots set hold_customer_id = null, hold_expires_at = null where id = ${slotId}`,
   );
-  await page.getByRole('button', { name: TEXT.button }).click();
+  await clickUntilDialog(page, withdrawButton);
   const notice = page.getByRole('dialog');
   await expect(notice.getByRole('heading', { name: TEXT.noticeTitle })).toBeVisible();
   await expect(notice).toContainText(TEXT.noSlotsBack);
@@ -129,8 +130,7 @@ test('원장님 탈퇴는 손님이 결제 중이면 막히고, 탈퇴하면 판
   await expect(page.getByText(TEXT.restoreNote)).toBeVisible();
 
   // 5. [계정 되살리기]: 원장님 대시보드로 가고, 샵은 탈퇴 전 상태(승인)로 돌아온다. 마감한 매물은 그대로 마감이다
-  await page.getByRole('button', { name: TEXT.restore }).click();
-  await expect(page).toHaveURL(/\/owner$/);
+  await clickUntilUrl(page, page.getByRole('button', { name: TEXT.restore }), /\/owner$/);
   expect(await withdrawalState(), '되살린 뒤').toEqual({
     shopStatus: 'approved',
     ownerWithdrawn: false,
@@ -142,6 +142,26 @@ test('원장님 탈퇴는 손님이 결제 중이면 막히고, 탈퇴하면 판
   await page.goto('/owner/account/history');
   await expect(page.getByText(TEXT.closedByWithdrawal).first()).toBeVisible();
 });
+
+/**
+ * 버튼을 눌러 창이 뜰 때까지 다시 누른다. 화면이 막 열려 버튼이 아직 동작하기 전에 누르면 클릭이 사라질 때가 있다
+ * (이 E2E의 첫 GitHub 실행에서 서버에 확인 요청이 가지 않았다. guide.spec.ts와 같다). 창이 이미 떠 있으면 누르지 않는다
+ */
+async function clickUntilDialog(page: Page, button: Locator) {
+  const dialog = page.getByRole('dialog');
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await button.click({ timeout: 2_000 });
+    await expect(dialog).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+}
+
+/** 버튼을 눌러 그 주소로 갈 때까지 다시 누른다(위와 같은 이유, owner-inquiry.spec.ts와 같다) */
+async function clickUntilUrl(page: Page, button: Locator, url: RegExp) {
+  await expect(async () => {
+    if (!url.test(page.url())) await button.click({ timeout: 2_000 });
+    await expect(page).toHaveURL(url, { timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+}
 
 /** 샵 L에 손님 B가 결제 중인 게시중 매물 하나를 넣는다(시작 30시간 뒤, 메뉴 '커트') */
 async function insertHeldSlot(): Promise<string> {
