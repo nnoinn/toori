@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: '매장 설정' };
 
 const PAGE_PATH = '/owner/settings';
 
-// 매장 설정 첫 화면. 샵 정보(O2)·메뉴(O3)·사진·링크(O6)·사업자 정보·정산 계좌(O7 ②).
+// 매장 설정 첫 화면. 샵 정보(O2)·메뉴(O3)·디자이너(S-414)·사진·링크(O6)·사업자 정보·정산 계좌(O7 ②).
 // 다른 원장님 화면처럼 로그인·원장님 계정 확인은 <Suspense> 안에서 한다(기술 가이드 2장). PC 기준
 const SECTIONS: { title: string; description: string; href?: string }[] = [
   {
@@ -25,6 +25,11 @@ const SECTIONS: { title: string; description: string; href?: string }[] = [
     title: '메뉴·가격표',
     description: '서비스 이름, 정가, 소요 시간',
     href: '/owner/settings/menu',
+  },
+  {
+    title: '디자이너',
+    description: '디자이너 이름·직급·소개·사진, 손님에게 보이는 순서',
+    href: '/owner/settings/designers',
   },
   {
     title: '사진·링크',
