@@ -45,6 +45,8 @@ vi.mock('@/lib/request-time', () => ({
 }));
 vi.mock('next/cache', () => ({ refresh: calls.refresh }));
 vi.mock('next/navigation', () => ({ redirect: calls.redirect }));
+// 저장 뒤 조건 알림 예약(C-604)은 slot-condition-alerts.test.ts가 본다
+vi.mock('@/server/notifications/condition-alerts', () => ({ queueConditionAlerts: () => {} }));
 vi.mock('./slot-draft-store', () => ({
   validateSlotDraft: async (...args: unknown[]) => {
     calls.validateSlotDraft(...args);

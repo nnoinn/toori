@@ -9,9 +9,11 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { ok } from '@/lib/result';
 import { requireCustomer } from '@/server/auth';
+import { bookingAmountOf } from '@/server/payments/amount';
 import { isMyActiveHold } from '@/server/payments/checkout-rules';
 import { readCheckoutSlot } from '@/server/payments/checkout-store';
 import { paymentFail, type PaymentResult } from '@/server/payments/errors';
+import { optionIdsSchema, pickExtraOptions } from '@/server/payments/options';
 
 import { readUsableCoupons } from './coupon-store';
 import { arrangeCoupons, arrangeCouponsForSlot } from './rules';
@@ -24,8 +26,13 @@ const slotIdSchema = z.uuid();
  * - 매물 없이(내 정보): 기한 빠른 순. "쿠폰 N장 · 가장 빠른 기한"은 개수와 첫 번째 기한
  * - { slotId }(예약 확인 화면): 내가 홀딩한 매물이어야 한다(아니면 NOT_HOLDER, 홀딩이 끝났으면 HOLD_EXPIRED).
  *   그 매물에 쓸 수 있는 쿠폰을 할인 큰 순으로 먼저 주고, 기본으로 골라 둘 쿠폰은 defaultCouponId
+ * - optionIds(선택, S-111 ②): 고른 추가 요금 옵션. 쿠폰은 예약 금액(판매가 + 고른 옵션)으로 쓸 수 있는지 본다.
+ *   옵션을 바꾼 뒤 다시 부르면 옵션을 골라 쓸 수 있게 된 쿠폰도 보인다. 고를 수 없는 조합이면 INVALID_OPTIONS
  */
-export async function getMyCoupons(input?: { slotId?: string }): Promise<PaymentResult<MyCoupons>> {
+export async function getMyCoupons(input?: {
+  slotId?: string;
+  optionIds?: string[];
+}): Promise<PaymentResult<MyCoupons>> {
   const auth = await requireCustomer();
   if (!auth.ok) return auth;
   const { customerId } = auth.data;
@@ -38,6 +45,13 @@ export async function getMyCoupons(input?: { slotId?: string }): Promise<Payment
   const slot = await readCheckoutSlot(input.slotId);
   if (!slot || slot.holdCustomerId !== customerId) return paymentFail('NOT_HOLDER');
   if (!isMyActiveHold(slot, customerId, now)) return paymentFail('HOLD_EXPIRED');
+  const optionIds = optionIdsSchema.safeParse(input.optionIds ?? []);
+  const picked = optionIds.success ? pickExtraOptions(slot.extraOptions, optionIds.data) : null;
+  if (!picked) return paymentFail('INVALID_OPTIONS');
   const usable = await readUsableCoupons(getDb(), { customerId, now });
-  return ok(arrangeCouponsForSlot(usable, slot.salePrice));
+  const bookingAmount = bookingAmountOf({
+    salePrice: slot.salePrice,
+    optionsAmount: picked.optionsAmount,
+  });
+  return ok(arrangeCouponsForSlot(usable, bookingAmount));
 }

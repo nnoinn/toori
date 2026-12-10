@@ -32,8 +32,9 @@ const item = (
 ) => ({
   orderId,
   kind,
-  salePrice: SALE_PRICE,
+  bookingAmount: SALE_PRICE,
   discountRate: 10,
+  newCustomer: false,
   couponAmount: 0,
   occurredAt,
 });
@@ -148,6 +149,50 @@ describe('buildShopSettlement', () => {
       payoutBeforePenalty: 38_565,
       payoutAmount: 38_565,
     });
+  });
+
+  it('예약 금액(옵션 포함)으로 계산한다: 옵션 5,000원을 고른 방문 48,350원, 30시간 전 취소 14,505원(정산 예시 3장 옵션 표)', () => {
+    const draft = buildShopSettlement({
+      payoutDate: '2026-11-19',
+      previousPayoutDate: null,
+      items: [
+        { ...item('o-visit', { kind: 'sale' }), bookingAmount: 50_000 },
+        { ...item('o-cancel', { kind: 'penalty', penaltyRate: 30 }), bookingAmount: 50_000 },
+      ],
+      penalties: [],
+      paymentFeeRate: PAYMENT_FEE_RATE,
+      mode: 'launch',
+    });
+    expect(draft.items.map((row) => [row.orderId, row.baseAmount, row.payoutAmount])).toEqual([
+      ['o-visit', 50_000, 48_350],
+      ['o-cancel', 15_000, 14_505],
+    ]);
+    expect(draft).toMatchObject({ totalBaseAmount: 65_000, payoutAmount: 48_350 + 14_505 });
+  });
+
+  it('신규 고객 첫 예약(X-209)은 그 줄만 법인 전환 뒤 플랫폼 수수료에 5%p를 더한다(오픈 기간에는 0%)', () => {
+    const items = [
+      { ...item('o-new', { kind: 'sale' }), newCustomer: true },
+      item('o-old', { kind: 'sale' }),
+    ];
+    const base = { payoutDate: '2026-11-19', previousPayoutDate: null, items, penalties: [] };
+    const tiered = buildShopSettlement({
+      ...base,
+      paymentFeeRate: PAYMENT_FEE_RATE,
+      mode: 'tiered',
+    });
+    expect(
+      tiered.items.map((row) => [row.orderId, row.feeRate, row.feeAmount, row.feeVat]),
+    ).toEqual([
+      ['o-new', 15, 6_750, 675],
+      ['o-old', 10, 4_500, 450],
+    ]);
+    const launch = buildShopSettlement({
+      ...base,
+      paymentFeeRate: PAYMENT_FEE_RATE,
+      mode: 'launch',
+    });
+    expect(launch.items.map((row) => row.feeRate)).toEqual([0, 0]);
   });
 
   it('기간: 첫 정산은 처음 묶이는 거래가 끝난 한국 날짜부터, 다음부터는 직전 지급일 다음 날부터 지급일까지', () => {

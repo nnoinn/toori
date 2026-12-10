@@ -13,6 +13,7 @@ import {
   labelOrderStatus,
   labelRefundBand,
   labelRefundReason,
+  optionLines,
   labelRefundStatus,
   labelSlotCloseReason,
   lookupHref,
@@ -70,6 +71,12 @@ describe('매물·예약 조회 표시 모양', () => {
     expect(labelCancelActor('customer')).toBe('고객');
     expect(labelCancelActor(null)).toBe('-');
     expect(labelRefundReason('auto_cancel')).toBe('자동 취소');
+    expect(
+      ['customer_cancel', 'owner_fault', 'admin_exception', 'agreed_cancel'].map(labelRefundReason),
+    ).toEqual(['고객 취소', '원장님 귀책', '운영자 예외', '합의 후 취소']);
+    expect(labelRefundReason('void')).toBe('예약 무효');
+    expect(labelRefundReason('option_skipped')).toBe('하지 않은 옵션');
+    expect(labelRefundReason('unknown_reason')).toBe('unknown_reason');
     expect(labelRefundStatus('requested')).toBe('진행 중');
     expect(labelRefundStatus('done')).toBe('끝남');
     expect(labelRefundBand('6h_to_24h')).toBe('6~24시간');
@@ -235,5 +242,21 @@ describe('상태 배지 색 (#587, 11/24 nnoinn 손 점검)', () => {
       'bg-secondary text-secondary-foreground',
     );
     expect(badgeVariants()).toContain('bg-primary text-primary-foreground');
+  });
+});
+
+describe('optionLines (S-111 ②)', () => {
+  const LONG = { id: 'opt-long', name: '기장 추가(어깨 아래)', amount: 5_000, group: '기장' };
+  const CLINIC = { id: 'opt-clinic', name: '클리닉', amount: 10_000 };
+
+  it('주문에 복사된 순서 그대로, 방문 처리 때 뺀 옵션에 skipped', () => {
+    expect(optionLines([LONG, CLINIC], ['opt-clinic'])).toEqual([
+      { id: 'opt-long', name: '기장 추가(어깨 아래)', amount: 5_000, skipped: false },
+      { id: 'opt-clinic', name: '클리닉', amount: 10_000, skipped: true },
+    ]);
+  });
+
+  it('고른 옵션이 없으면 빈 목록', () => {
+    expect(optionLines([], [])).toEqual([]);
   });
 });

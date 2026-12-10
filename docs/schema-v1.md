@@ -32,6 +32,8 @@ erDiagram
   shops ||--o{ payout_account_changes : "계좌 변경 기록"
   shops ||--o{ shop_images : ""
   shops ||--o{ menus : ""
+  shops ||--o{ designers : "디자이너 목록"
+  designers ||--o{ menus : ""
   shops ||--o{ slots : "매물"
   menus ||--o{ slots : ""
   slots ||--o| slots : "재등록 원본"
@@ -252,6 +254,29 @@ erDiagram
 | sort_order | integer | |
 | created_at | timestamptz | |
 
+### designers — 디자이너 목록 (S-414, #793 12/8 nnoinn 승인, 0035)
+
+큰 미용실의 디자이너(3-C). 메뉴·매물·시간대 서비스·부분 마감의 `designer_id`가 가리킨다(비어 있으면 '정하지 않음'). 지우지 않고 숨긴다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| shop_id | uuid → shops | |
+| name | text | 이름. 매물·시간대 서비스에는 올릴 때 이름을 복사해 남긴다(지난 예약은 그때 이름) |
+| title | text, null | 직급(선택) |
+| intro | text, null | 소개(선택) |
+| photo_path | text, null | 사진(선택). 공개 버킷 `shop-images`의 그 샵 폴더 경로. 서버가 만든 경로만 저장한다 |
+| sort_order | integer | 고르는 목록·손님 화면 순서 |
+| hidden_at | timestamptz, null | 숨김(삭제 대신). 숨긴 디자이너는 고르는 목록에서 빠지고 지난 매물·예약은 그대로 이어진다 |
+| created_at, updated_at | timestamptz | |
+
+- check `designers_name_check`·`designers_title_check`·`designers_intro_check`: 앞뒤 공백 없이 1자 이상, 이름 20자·직급 10자·소개 200자까지(정책 값 `DESIGNER_NAME_MAX`·`DESIGNER_TITLE_MAX`·`DESIGNER_INTRO_MAX`, 같은지는 DB 테스트가 본다). 글자 수는 한글도 한 글자로 센다.
+- 부분 unique `designers_shop_id_name_visible_unique`: 한 샵에서 숨기지 않은 디자이너끼리 이름이 겹치지 않는다. 숨긴 디자이너·다른 샵과는 겹쳐도 된다.
+- unique `(shop_id, id)`: 메뉴·매물이 같은 샵 디자이너만 가리키는 복합 외래 키(`menus_shop_designer_fk`·`slots_shop_designer_fk`)의 짝이다. 시간대 서비스·부분 마감은 샵 칸이 없어서 있는 디자이너만 DB가 보고, 같은 샵인지는 저장 함수가 본다.
+- **마이그레이션은 세 번이다(#793 고를 것 2 (가)).** ①(0035) 디자이너 표, 비울 수 있는 `designer_id`, 지금 데이터 옮기기. 같은 시간 매물 묶음(0028 트리거)과 부분 마감은 아직 `designer_name`으로 판단한다. ②(연결 33 함수 PR과 같이) 옮기기를 한 번 더 한 뒤 묶음 판단을 `designer_id`로 바꾸고 `menus.designer_name`을 지운다. 마감 사유 '디자이너 숨김'도 이때 더한다. ③ 샵 연결·초대 링크·작업 기록·동의·알림 키(S-415).
+- **지금 데이터 옮기기(DB 함수 `designers_backfill_from_names()`, DESIGNER-05):** 샵마다 네 표의 같은 이름을 디자이너 한 명으로 만들고 `designer_id`를 잇는다. 이름 칸은 check로 앞뒤 공백이 없어서 같은 글자면 같은 사람이다. 빈 이름은 '정하지 않음'으로 둔다. 숨기지 않은 메뉴에 있는 이름은 보이는 디자이너, 나머지(숨긴 메뉴·지난 매물·부분 마감에만 남은 이름)는 숨긴 디자이너가 된다. 순서는 보이는 디자이너를 메뉴 순서대로, 숨긴 디자이너는 그 뒤에 이름 순(12/10). 탈퇴·반려된 샵도 옮긴다. 다시 불러도 같은 이름의 디자이너(보이는 쪽 먼저)를 쓰고 빈 칸만 채운다. 데이터를 바꾸는 함수라 Supabase API(`anon`·`authenticated`)에서 부르지 못하게 실행 권한을 뺐다.
+- 원장님 탈퇴 30일 뒤 정리(#154)에서 사진 파일을 지우고 `photo_path`·`intro`를 비운다. 이름은 남긴다(#793 고를 것 1 (가)). 사진을 올리는 함수(연결 33)와 같이 만든다.
+
 ### menus — 메뉴·가격표
 
 | 컬럼 | 타입 | 설명 |
@@ -261,7 +286,8 @@ erDiagram
 | service_type | text | 업종별 고정 목록(아래) 중 하나 |
 | name | text | 서비스 이름(원장님 자유) |
 | description | text, null | 상세 설명(원장님 자유) |
-| designer_name | text, null | 디자이너 이름(S-110, #615, 0026, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다. 길이는 메뉴 저장 검사가 본다 |
+| designer_name | text, null | 디자이너 이름(S-110, #615, 0026, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다. 길이는 메뉴 저장 검사가 본다. ②에서 지운다(메뉴는 늘 지금 디자이너를 따른다) |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `menus_shop_designer_fk`). ② 전까지 앱은 이름만 저장하고 옮기기 함수가 잇는다 |
 | extra_options | jsonb | 추가 요금 옵션(S-111, #659, 0026). `ExtraOption[]`(`{ id, name, amount, group? }`, 타입은 `src/db/schema/shops.ts`), 기본 `[]`. check `menus_extra_options_check`: 배열이고 10줄(정책 값 `EXTRA_OPTIONS_PER_MENU`) 이하. 이름 30자·묶음 20자·금액 100원~1,000,000원(10원 단위)·같은 이름 막기는 메뉴 저장 검사가 정책 값(`src/server/policy/extra-options.ts`)으로 본다. id는 줄을 만들 때 정하고 고쳐도 바꾸지 않는다 |
 | list_price | integer | 정가(원) |
 | duration_minutes | integer | 소요 시간(분). 30분 단위(#108, 저장할 때 서버에서 확인) |
@@ -330,7 +356,8 @@ erDiagram
 | service_type | text | 등록 당시 값 |
 | menu_name | text | 등록 당시 값 |
 | menu_description | text, null | 등록 당시 값 |
-| designer_name | text, null | 등록 당시 메뉴의 디자이너 이름(S-110, 0026). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(`slot_window_menus`)의 값. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slots_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다 |
+| designer_name | text, null | 등록 당시 메뉴의 디자이너 이름(S-110, 0026). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(`slot_window_menus`)의 값. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slots_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다(②부터는 디자이너로 보고, 이 칸은 올릴 때 이름을 남기는 칸) |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `slots_shop_designer_fk`) |
 | extra_options | jsonb | 등록 당시 메뉴의 추가 요금 옵션(S-111, 0026, 기본 `[]`, check `slots_extra_options_check`). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄의 값. 메뉴를 고쳐도 그대로다 |
 | list_price | integer | 등록 당시 정가 |
 | duration_minutes | integer | 등록 당시 소요 시간 |
@@ -423,6 +450,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | menu_id | uuid → menus | unique(`window_id`, `menu_id`): 한 시간대에 같은 메뉴는 한 번 |
 | service_type, menu_name, menu_description, list_price, duration_minutes | | 올릴 때 값(매물처럼 나중에 메뉴를 고쳐도 그대로) |
 | designer_name | text, null | 올릴 때 메뉴의 디자이너 이름(S-110, 0026). 시간대 하나에 여러 디자이너의 서비스를 담고, 고를 수 있는 시작 시각은 서비스마다 이 디자이너 기준이다(11/29). 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slot_window_menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다 |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너인지는 저장 함수가 본다 |
 | extra_options | jsonb | 올릴 때 메뉴의 추가 요금 옵션(S-111, 0026, 기본 `[]`, check `slot_window_menus_extra_options_check`) |
 | discount_rate | integer | 서비스마다 10/20/30/40/50 중 하나(`check`로 10~50) |
 | sale_price | integer | 할인가 = 정가 × (1 − 할인율), 원 미만 버림. 서버가 계산해서 저장 |
@@ -447,6 +475,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | id | uuid PK | |
 | window_id | uuid → slot_windows | 막은 시간대(인덱스 `slot_window_blocks_window_id_idx`) |
 | designer_name | text, null | 비우면 그 시간대의 모든 서비스를 막는다([전체]). 이름이 있으면 그 이름의 서비스와 이름이 빈 서비스를 막는다(S-110 묶음 규칙). check `slot_window_blocks_designer_name_check`(메뉴·매물과 같은 규칙) |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 전체. 같은 샵 디자이너인지는 저장 함수가 본다 |
 | start_at, end_at | timestamptz | 막은 시간. check `slot_window_blocks_time_order_check`(끝 > 시작) |
 | created_by | uuid → profiles | 마감한 원장님 |
 | created_at | timestamptz | 마감 기록 시각 |

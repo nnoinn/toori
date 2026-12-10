@@ -8,9 +8,11 @@ import { alias } from 'drizzle-orm/pg-core';
 
 import type { getDb } from '@/db';
 import { adminActions, customers, orders, refunds, reservations, shops, slots } from '@/db/schema';
-import { REFUND_REVIEW_CHECK_ACTION } from '@/server/admin/payment-issues-store';
+import {
+  REFUND_REVIEW_CHECK_ACTION,
+  STUCK_REFUND_REASONS,
+} from '@/server/admin/payment-issues-store';
 import { STUCK_CANCEL_MINUTES, STUCK_ORDER_MINUTES } from '@/server/policy';
-import { CANCEL_REFUND_REASONS } from '@/server/refunds/refund-store';
 
 import { ADMIN_LIST_LIMIT, toListResult } from '../lookup';
 
@@ -76,7 +78,7 @@ const stuckOrderWhere = (createdBefore: Date) =>
 const stuckCancelWhere = (requestedBefore: Date) =>
   and(
     eq(refunds.status, 'requested'),
-    inArray(refunds.reason, CANCEL_REFUND_REASONS),
+    inArray(refunds.reason, STUCK_REFUND_REASONS),
     lt(refunds.createdAt, requestedBefore),
   );
 

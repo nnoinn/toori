@@ -46,7 +46,7 @@ function toPreview(target: RefundTarget, now: Date): RefundPreview {
   }
   const calc = calcRefund({
     paidAmount: target.paidAmount,
-    salePrice: target.salePrice,
+    bookingAmount: target.bookingAmount,
     startAt: target.startAt,
     now,
   });
