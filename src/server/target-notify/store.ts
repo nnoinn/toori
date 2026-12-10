@@ -46,7 +46,6 @@ function customerConditions(db: DbReader, filter: TargetFilter): SQL[] {
               eq(termsAgreements.userId, customers.userId),
               eq(termsAgreements.accountType, 'customer'),
               eq(termsAgreements.termsType, 'marketing'),
-              isNull(termsAgreements.withdrawnAt),
             ),
           ),
       ),
@@ -74,9 +73,8 @@ function ownerConditions(db: DbReader, filter: TargetFilter): SQL[] {
   const conditions: SQL[] = [isNull(owners.withdrawnAt)];
   if (filter.accountId !== null) {
     conditions.push(eq(owners.id, filter.accountId));
-    return conditions;
   }
-  const shopConditions: SQL[] = [eq(shops.ownerId, owners.id), eq(shops.status, 'approved')];
+  const shopConditions: SQL[] = [eq(shops.ownerId, owners.id)];
   if (filter.regionCodes.length > 0) {
     shopConditions.push(inArray(shops.sigunguCode, filter.regionCodes));
   }
@@ -120,7 +118,6 @@ export async function selectTargetRecipients(
           .from(customers)
           .where(and(...customerConditions(db, filter)))
           .orderBy(asc(customers.createdAt), asc(customers.id))
-          .limit(limit)
       : await db
           .select({ userId: owners.userId })
           .from(owners)
@@ -154,12 +151,7 @@ export async function insertTargetNotifications(
   const devices = await db
     .selectDistinct({ userId: pushSubscriptions.userId })
     .from(pushSubscriptions)
-    .where(
-      and(
-        eq(pushSubscriptions.accountType, input.audience),
-        inArray(pushSubscriptions.userId, [...input.userIds]),
-      ),
-    );
+    .where(and(inArray(pushSubscriptions.userId, [...input.userIds])));
   const withDevice = new Set(devices.map((row) => row.userId));
   const rows = await db
     .insert(notifications)
