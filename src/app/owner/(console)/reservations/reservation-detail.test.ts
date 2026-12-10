@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   bookerName,
+  chosenOptionLines,
   reservationView,
+  serviceAmount,
   showsFullPhone,
+  skippedOptionsNotice,
+  toChosenOptions,
+  toggleSkippedOption,
   VISIT_ACTIONS,
   visitFailShowsNewState,
   visitSummary,
@@ -67,5 +72,74 @@ describe('방문 완료·노쇼 처리 (O14, S-405·S-406)', () => {
         code: 'AXLPLPSG',
       }),
     ).toBe('11/1(일) 14:00 커트 · 예약번호 AXLPLPSG');
+  });
+});
+
+describe('손님이 고른 추가 요금 옵션 (S-111 ②)', () => {
+  const options = [
+    { id: 'long', name: '어깨 아래 기장', amount: 5000 },
+    { id: 'clinic', name: '클리닉', amount: 10000 },
+    { id: 'scalp', name: '두피 케어', amount: 7000 },
+  ];
+
+  it('주문에 복사된 옵션 줄은 순서를 지키고 묶음 이름만 뺀다', () => {
+    expect(
+      toChosenOptions([
+        { id: 'long', name: '어깨 아래 기장', amount: 5000, group: '기장' },
+        { id: 'clinic', name: '클리닉', amount: 10000 },
+      ]),
+    ).toEqual([
+      { id: 'long', name: '어깨 아래 기장', amount: 5000 },
+      { id: 'clinic', name: '클리닉', amount: 10000 },
+    ]);
+  });
+
+  it('서비스 카드 줄: 방문 처리 때 뺀 옵션만 하지 않음으로 표시한다', () => {
+    expect(chosenOptionLines(options, ['clinic'])).toEqual([
+      { id: 'long', name: '어깨 아래 기장', amount: 5000, skipped: false },
+      { id: 'clinic', name: '클리닉', amount: 10000, skipped: true },
+      { id: 'scalp', name: '두피 케어', amount: 7000, skipped: false },
+    ]);
+    expect(chosenOptionLines(options, []).every((line) => !line.skipped)).toBe(true);
+  });
+
+  it('하지 않은 옵션 고르기: 고르고 풀어도 늘 옵션 순서대로이고 같은 옵션이 두 번 들어가지 않는다', () => {
+    let skipped = toggleSkippedOption(options, [], 'scalp', true);
+    skipped = toggleSkippedOption(options, skipped, 'long', true);
+    expect(skipped).toEqual(['long', 'scalp']);
+    expect(toggleSkippedOption(options, skipped, 'long', true)).toEqual(['long', 'scalp']);
+    expect(toggleSkippedOption(options, skipped, 'long', false)).toEqual(['scalp']);
+    // 손님이 고르지 않은 id는 들어가지 않는다
+    expect(toggleSkippedOption(options, skipped, 'other', true)).toEqual(['long', 'scalp']);
+  });
+
+  it('창 안내: 고른 옵션 금액을 더해 돌려주고 정산에서 빠진다고 알리고, 고르지 않았으면 없다', () => {
+    expect(skippedOptionsNotice(options, [])).toBeNull();
+    expect(skippedOptionsNotice(options, ['long', 'scalp'])).toBe(
+      '고른 옵션 12,000원은 처리하면 손님에게 돌려주고, 정산에서도 빠져요.',
+    );
+  });
+
+  it('금액 칸: 옵션이 없으면 지금처럼 결제 금액 = 판매가, 있으면 예약 금액(판매가 + 옵션 − 뺀 옵션)', () => {
+    const coupon = '고객이 쿠폰을 써도 정산은 이 금액을 기준으로 계산해요.';
+    expect(serviceAmount({ salePrice: 21000, optionsAmount: 0, skippedOptionsAmount: 0 })).toEqual({
+      label: '결제 금액',
+      amount: 21000,
+      note: `판매가 기준이에요. ${coupon}`,
+    });
+    expect(
+      serviceAmount({ salePrice: 21000, optionsAmount: 15000, skippedOptionsAmount: 0 }),
+    ).toEqual({
+      label: '예약 금액',
+      amount: 36000,
+      note: `판매가와 고른 옵션(할인 없이 정가)을 더한 금액이에요. ${coupon}`,
+    });
+    expect(
+      serviceAmount({ salePrice: 21000, optionsAmount: 15000, skippedOptionsAmount: 10000 }),
+    ).toEqual({
+      label: '예약 금액',
+      amount: 26000,
+      note: `판매가와 고른 옵션을 더하고, 하지 않은 옵션 10,000원을 뺀 금액이에요. 뺀 옵션 금액은 손님에게 돌려줘요. ${coupon}`,
+    });
   });
 });

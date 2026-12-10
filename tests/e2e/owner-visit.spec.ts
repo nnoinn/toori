@@ -7,6 +7,8 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 // 시드 원장님 A(샘플 헤어 중앙역점)에는 시작이 2시간쯤 지났는데 방문·노쇼를 처리하지 않은 예약이 하나 있다
 // (scripts/seed-data.mjs `{ menu: 'cut', at: -2, status: 'reserved', book: 'b' }`, 예약자 샘플 이두리).
 // [노쇼]는 확인 창을 열었다 닫기만 하고(노쇼는 고객 알림이 가서 처리하지 않는다), [방문 완료]로 처리한다.
+// 그 예약 주문에 손님이 고른 추가 요금 옵션 두 개를 넣어 두고, 방문 완료 창에서 하나를 하지 않았다고 고른다(S-111 ②, VISIT-05·06).
+// 시드 주문은 포트원에 결제가 없어(seed_) 옵션 환불이 포트원을 부르지 않고 바로 끝난다.
 // 날짜·시각은 DB의 시작 시각으로 정해서, 시드를 넣은 시각(자정 근처 등)에 따라 달라져도 맞는다
 const OWNER = 'owner-a';
 const OWNER_EMAIL = 'owner-a@seed.test';
@@ -22,6 +24,10 @@ type PendingReservation = {
   id: string;
   code: string;
   slotId: string;
+  orderId: string;
+  /** 옵션을 넣기 전 결제액. 끝나면 되돌린다 */
+  orderAmount: number;
+  salePrice: number;
   startAt: Date;
   menuName: string;
   customerName: string;
@@ -31,22 +37,36 @@ type PendingReservation = {
 /** 이 테스트가 처리한 시드 예약. 끝나면 처음 상태로 되돌린다 */
 let pending: PendingReservation | null = null;
 
+/** 시드 주문에 넣는 손님이 고른 옵션(주문에 복사된 줄 모양). 클리닉을 하지 않았다고 고른다 */
+const OPTIONS = [
+  { id: 'e2e-visit-long', name: '어깨 아래 기장', amount: 5000 },
+  { id: 'e2e-visit-clinic', name: '클리닉', amount: 10000 },
+];
+const OPTIONS_AMOUNT = 15000;
+
 // 처리한 시드 예약을 로컬 E2E DB에서 처리 전으로 되돌린다(화면에는 되돌리기가 없다, #130).
 // 실패해서 다시 돌 때(GitHub 검사는 한 번 더 돈다) 같은 예약을 다시 "처리 필요"로 쓴다. 방문 완료는 알림·정산 기록을 따로 남기지 않는다
 test.afterEach(async () => {
   if (!pending) return;
-  const { id, slotId } = pending;
+  const { id, slotId, orderId, orderAmount } = pending;
   pending = null;
   await withDb(async (sql) => {
     await sql`
       update reservations
-      set status = 'confirmed', visit_result = null, visit_recorded_at = null, visit_recorded_by = null
+      set status = 'confirmed', visit_result = null, visit_recorded_at = null, visit_recorded_by = null,
+        skipped_option_ids = '{}', skipped_options_amount = 0
       where id = ${id}`;
     await sql`update slots set status = 'reserved' where id = ${slotId}`;
+    // 옵션 환불 기록과 손님 알림을 지우고 주문을 옵션 없는 처음 결제액으로 되돌린다
+    await sql`delete from refunds where reservation_id = ${id} and reason = 'option_skipped'`;
+    await sql`delete from notifications where dedupe_key = ${`reservation.option_skipped_refunded:customer:${id}`}`;
+    await sql`
+      update orders set extra_options = '[]'::jsonb, options_amount = 0, amount = ${orderAmount}
+      where id = ${orderId}`;
   });
 });
 
-test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처리하면 처리 필요에서 빠지고, 매물은 완료가 되고 연락처를 가린다', async ({
+test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처리하면 처리 필요에서 빠지고, 매물은 완료가 되고 연락처를 가린다. 하지 않았다고 고른 옵션은 돌려준다', async ({
   page,
   context,
   baseURL,
@@ -54,6 +74,7 @@ test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처
   await signInAs(context, OWNER, baseURL!);
   pending = await pendingReservation();
   const reservation = pending;
+  await chooseOptions(reservation);
   const day = kstDateKey(reservation.startAt);
   const time = kstTime(reservation.startAt);
   // 예약번호는 끝 4자리로 맞춰 본다(#262)
@@ -78,12 +99,21 @@ test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처
     'href',
     `tel:${reservation.customerPhone}`,
   );
+  // 서비스 칸: 손님이 고른 옵션(할인 없이 정가)과 예약 금액(판매가 + 옵션)
+  const service = serviceCard(page);
+  await expect(service.getByRole('list', { name: '고른 옵션' }).getByRole('listitem')).toHaveText([
+    '어깨 아래 기장+5,000원',
+    '클리닉+10,000원',
+  ]);
+  await expect(service).toContainText(`예약 금액${won(reservation.salePrice + OPTIONS_AMOUNT)}`);
 
   // 4. [노쇼] → 확인 창에 결과 안내 → [취소]: 창이 닫히고 아무것도 바뀌지 않는다
   await header.getByRole('button', { name: '노쇼', exact: true }).click();
   const noShow = page.getByRole('dialog', { name: '노쇼로 처리할까요?' });
   await expect(noShow).toContainText('결제 금액은 고객에게 환불되지 않고 정산에 들어가요.');
   await expect(noShow).toContainText('처리하면 바꿀 수 없어요.');
+  // 🟡 노쇼에는 옵션을 뺄 수 없어서 하지 않은 옵션 칸이 없다
+  await expect(noShow.getByRole('group', { name: '하지 않은 옵션' })).toHaveCount(0);
   await noShow.getByRole('button', { name: '취소', exact: true }).click();
   await expect(noShow).toBeHidden();
   expect(await visitState(reservation.id), '노쇼 창을 닫은 뒤').toEqual({
@@ -98,6 +128,14 @@ test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처
   const visit = page.getByRole('dialog', { name: '방문 완료로 처리할까요?' });
   await expect(visit).toContainText(`${time} ${reservation.menuName}`);
   await expect(visit).toContainText(codeTail);
+  // 하지 않은 옵션 칸: 처음에는 아무것도 고르지 않았고, 클리닉을 고르면 돌려줄 금액을 알린다
+  const skip = visit.getByRole('group', { name: '하지 않은 옵션' });
+  await expect(skip.getByRole('checkbox')).toHaveCount(2);
+  await expect(skip.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await skip.getByRole('checkbox', { name: /클리닉/ }).check();
+  await expect(skip).toContainText(
+    '고른 옵션 10,000원은 처리하면 손님에게 돌려주고, 정산에서도 빠져요.',
+  );
   await visit.getByRole('button', { name: '방문 완료로 처리', exact: true }).click();
   await expect(visit).toBeHidden();
 
@@ -110,6 +148,12 @@ test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처
     page.getByText(maskedPhone(reservation.customerPhone), { exact: true }),
   ).toBeVisible();
   await expect(page.getByText('방문·노쇼를 처리한 예약이라 연락처를 가렸어요.')).toBeVisible();
+  // 서비스 칸: 클리닉은 하지 않음이고, 예약 금액에서 빠진다
+  await expect(service.getByRole('list', { name: '고른 옵션' }).getByRole('listitem')).toHaveText([
+    '어깨 아래 기장+5,000원',
+    '클리닉하지 않음+10,000원',
+  ]);
+  await expect(service).toContainText(`예약 금액${won(reservation.salePrice + 5000)}`);
 
   // DB: 예약은 이용 완료·방문이고 처리한 시각·사람이 남는다. 매물은 완료(노쇼 여부는 매물이 아니라 예약에 남긴다)
   const recorded = await visitState(reservation.id);
@@ -119,6 +163,12 @@ test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처
     slotStatus: 'completed',
   });
   expect(recorded.visitRecordedAt, '처리한 시각').not.toBeNull();
+  // 뺀 옵션 id·금액이 예약에 남고, 그 금액을 손님에게 돌려줬다(시드 주문이라 포트원 없이 바로 끝남)
+  expect(await optionState(reservation.id)).toEqual({
+    skippedOptionIds: ['e2e-visit-clinic'],
+    skippedOptionsAmount: 10000,
+    refunds: [{ status: 'done', refundAmount: 10000 }],
+  });
 
   // 6. 예약 현황 칸은 방문 완료가 되고, 대시보드 "처리 필요"에서 빠진다
   await page.goto(`/owner/schedule?view=day&date=${day}`);
@@ -147,6 +197,13 @@ function scheduleBlock(page: Page, reservation: PendingReservation, time: string
   return page.getByRole('link', { name });
 }
 
+/** 예약 상세의 서비스 카드(서비스·고른 옵션·금액) */
+function serviceCard(page: Page) {
+  return page
+    .locator('[data-slot=card]')
+    .filter({ has: page.locator('[data-slot=card-title]', { hasText: /^서비스$/ }) });
+}
+
 /** 예약 상세 맨 위 카드(예약번호·상태 배지·안내·방문 처리 버튼) */
 function headerCard(page: Page) {
   return page
@@ -163,10 +220,12 @@ function phoneLink(page: Page, phone: string) {
 async function pendingReservation(): Promise<PendingReservation> {
   const rows = await withDb(
     (sql) => sql<PendingReservation[]>`
-      select r.id, r.code, r.slot_id as "slotId", s.start_at as "startAt", s.menu_name as "menuName",
+      select r.id, r.code, r.slot_id as "slotId", r.order_id as "orderId", o.amount as "orderAmount",
+        s.sale_price as "salePrice", s.start_at as "startAt", s.menu_name as "menuName",
         c.name as "customerName", c.phone as "customerPhone"
       from reservations r
       join slots s on s.id = r.slot_id
+      join orders o on o.id = r.order_id
       join customers c on c.id = r.customer_id
       where s.shop_id = (${ownerShopId(sql, OWNER_EMAIL)})
         and r.status = 'confirmed' and r.visit_result is null and s.start_at < now()`,
@@ -174,6 +233,35 @@ async function pendingReservation(): Promise<PendingReservation> {
   expect(rows, '시드의 시작이 지난 처리 전 예약').toHaveLength(1);
   expect(rows[0].customerPhone, '예약자 휴대폰').toMatch(/^010-\d{4}-\d{4}$/);
   return rows[0];
+}
+
+/** 손님이 예약할 때 옵션 두 개를 골라 같이 결제한 것처럼 시드 주문을 바꾼다(결제액 = 원래 결제액 + 옵션 금액) */
+async function chooseOptions(reservation: PendingReservation) {
+  await withDb(async (sql) => {
+    await sql`
+      update orders
+      set extra_options = ${sql.json(OPTIONS)}, options_amount = ${OPTIONS_AMOUNT},
+        amount = ${reservation.orderAmount + OPTIONS_AMOUNT}
+      where id = ${reservation.orderId}`;
+  });
+}
+
+/** 방문 처리 때 뺀 옵션과 그 옵션 환불 기록 */
+async function optionState(reservationId: string) {
+  return withDb(async (sql) => {
+    const [row] = await sql<{ skippedOptionIds: string[]; skippedOptionsAmount: number }[]>`
+      select skipped_option_ids as "skippedOptionIds", skipped_options_amount as "skippedOptionsAmount"
+      from reservations where id = ${reservationId}`;
+    const refunds = await sql<{ status: string; refundAmount: number }[]>`
+      select status, refund_amount as "refundAmount"
+      from refunds where reservation_id = ${reservationId} and reason = 'option_skipped'`;
+    return { ...row, refunds: [...refunds] };
+  });
+}
+
+/** 화면의 금액 모양. 예: 21000 → "21,000원" */
+function won(amount: number): string {
+  return `${amount.toLocaleString('ko-KR')}원`;
 }
 
 /** 예약 상태·방문 결과·처리한 시각과 매물 상태 */
