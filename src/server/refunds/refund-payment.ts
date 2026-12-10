@@ -2,7 +2,13 @@
 
 import 'server-only';
 
-import { cancelPortOnePayment, type PortOneCancel } from '@/server/payments/portone';
+import {
+  cancelPortOnePayment,
+  type FinishedCancellation,
+  finishedCancellation,
+  getPortOnePayment,
+  type PortOneCancel,
+} from '@/server/payments/portone';
 
 /** 고객 취소 때 포트원에 보내는 사유. 웹훅이 포트원 취소 내역에서 이 사유를 보고 앱이 보낸 고객 취소인지 가른다(sync-cancel.ts) */
 export const CUSTOMER_CANCEL_REASON = '고객 예약 취소';
@@ -15,6 +21,33 @@ export const OWNER_FAULT_CANCEL_REASON = '원장님 사정 취소';
 
 /** 예약 무효(A-108, #423) 때 포트원에 보내는 사유. 무효 흐름이 포트원 취소 내역에서 이 사유로 무효 환불을 찾는다(void-flow.ts) */
 export const VOID_REFUND_REASON = '예약 무효';
+
+/**
+ * 원장님이 방문 처리 때 뺀 옵션(S-111 ②, #659)을 돌려줄 때 포트원에 보내는 사유. 옵션 환불 흐름이 포트원 취소 내역에서 이 사유로 찾고
+ * (option-refund-flow.ts), 웹훅은 이용 완료한 예약에 이 사유의 취소가 있어도 이상으로 보지 않는다(sync-cancel.ts)
+ */
+export const OPTION_SKIPPED_REFUND_REASON = '하지 않은 옵션';
+
+/** 포트원 취소 내역에서 사유로 찾은 환불. refunded: 끝난 환불이 있다. pending: 결제사가 처리 중이거나 포트원에 묻지 못했다. none: 없다 */
+export type RefundLookupByReason =
+  { state: 'refunded'; refund: FinishedCancellation } | { state: 'pending' } | { state: 'none' };
+
+/** 포트원 취소 내역에서 그 사유의 끝난 환불을 찾는다. 같은 결제의 다른 환불(앞선 고객 취소 등)과 섞이지 않게 사유로 가른다 */
+export async function lookUpRefundByReason(
+  paymentId: string,
+  reason: string,
+): Promise<RefundLookupByReason> {
+  const lookup = await getPortOnePayment(paymentId);
+  if (!lookup.ok) return lookup.reason === 'unavailable' ? { state: 'pending' } : { state: 'none' };
+  const refund = finishedCancellation({
+    ...lookup.payment,
+    cancellations: lookup.payment.cancellations.filter(
+      (cancellation) => cancellation.reason === reason,
+    ),
+  });
+  if (refund) return { state: 'refunded', refund };
+  return lookup.payment.cancelInProgress ? { state: 'pending' } : { state: 'none' };
+}
 
 /**
  * 시드·시나리오가 만든 주문의 결제 번호 앞부분(scripts/dev-db.mjs). 포트원에 결제가 없어서 부를 수 없다.

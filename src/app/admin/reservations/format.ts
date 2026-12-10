@@ -4,6 +4,8 @@ import type { VariantProps } from 'class-variance-authority';
 
 import type { badgeVariants } from '@/components/ui/badge';
 import type { ReservationStatus, VisitResult } from '@/db/schema/payments';
+import type { RefundReason } from '@/db/schema/refunds';
+import type { ExtraOption } from '@/db/schema/shops';
 import { type SlotCloseReason, SLOT_STATUSES, type SlotStatus } from '@/db/schema/slots';
 import {
   getSlotStatus,
@@ -189,16 +191,36 @@ export function labelCancelActor(actor: string | null): string {
   return CANCEL_ACTOR_LABELS[actor] ?? actor;
 }
 
-const REFUND_REASON_LABELS: Record<string, string> = {
+// 모든 환불 사유를 적어야 타입 검사를 통과한다(사유가 늘면 여기서 걸린다). 예약 무효·하지 않은 옵션이 빠져 영어 값이 보였다(12/10)
+const REFUND_REASON_LABELS: Record<RefundReason, string> = {
   customer_cancel: '고객 취소',
   owner_fault: '원장님 귀책',
   auto_cancel: '자동 취소',
   admin_exception: '운영자 예외',
   agreed_cancel: '합의 후 취소',
+  void: '예약 무효',
+  option_skipped: '하지 않은 옵션',
 };
 
 export function labelRefundReason(reason: string): string {
-  return REFUND_REASON_LABELS[reason] ?? reason;
+  return REFUND_REASON_LABELS[reason as RefundReason] ?? reason;
+}
+
+/** 손님이 고른 추가 요금 옵션 한 줄(S-111 ②). skipped는 방문 처리 때 하지 않았다고 뺀 옵션 */
+export type OptionLine = { id: string; name: string; amount: number; skipped: boolean };
+
+/** 주문에 복사된 옵션 줄(고른 순서 그대로)에 뺀 옵션 표시를 붙인다 */
+export function optionLines(
+  options: readonly ExtraOption[],
+  skippedOptionIds: readonly string[],
+): OptionLine[] {
+  const skipped = new Set(skippedOptionIds);
+  return options.map((option) => ({
+    id: option.id,
+    name: option.name,
+    amount: option.amount,
+    skipped: skipped.has(option.id),
+  }));
 }
 
 export function labelRefundStatus(status: string): string {

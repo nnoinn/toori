@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm';
 
 import { getDb } from '@/db';
 import { customers, shops, slots, type SlotStatus } from '@/db/schema';
+import type { ExtraOption } from '@/db/schema/shops';
 import { customerVisibleShop } from '@/server/shops/visibility';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -19,6 +20,8 @@ export type CheckoutSlot = {
   publishAt: Date;
   startAt: Date;
   salePrice: number;
+  /** 고를 수 있는 추가 요금 옵션 줄(S-111, 매물에 복사된 값). 없으면 빈 목록 */
+  extraOptions: ExtraOption[];
   newCustomerOnly: boolean;
   holdCustomerId: string | null;
   holdExpiresAt: Date | null;
@@ -39,6 +42,7 @@ export async function readCheckoutSlot(
       publishAt: slots.publishAt,
       startAt: slots.startAt,
       salePrice: slots.salePrice,
+      extraOptions: slots.extraOptions,
       newCustomerOnly: slots.newCustomerOnly,
       holdCustomerId: slots.holdCustomerId,
       holdExpiresAt: slots.holdExpiresAt,

@@ -23,7 +23,8 @@ export const TERMS_VERSIONS = {
  * 동의 문구가 확정되면 nnoinn이 값만 바꾼다
  */
 export const CHECKOUT_CONSENT_VERSIONS = {
-  refundPolicy: 'draft-2026-10',
+  // 동의 문구 3장에 추가 요금 옵션 안내와 바뀐 체크박스 문구(S-111, 11/29). 옵션을 고를 수 있게 되면서 올림(#659)
+  refundPolicy: 'draft-2026-12',
   // 동의 문구 3-1 항목을 닉네임에서 이름으로(#375, 11/14)
   bookerInfo: 'draft-2026-11',
 } as const;

@@ -60,7 +60,13 @@ async function CheckoutContent({ params }: { params: Params }) {
       ? { couponId: defaultCouponId, amount: preview.data }
       : {
           couponId: null,
-          amount: { salePrice: myHold.salePrice, couponAmount: 0, amount: myHold.amount },
+          amount: {
+            salePrice: myHold.salePrice,
+            optionsAmount: myHold.optionsAmount,
+            bookingAmount: myHold.bookingAmount,
+            couponAmount: 0,
+            amount: myHold.amount,
+          },
         };
 
   // Next.js는 떠난 화면을 체크·입력 상태 그대로 남겨 둔다(Activity). 새 홀딩이면 새 화면으로 시작한다.

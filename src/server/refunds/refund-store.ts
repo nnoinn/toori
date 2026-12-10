@@ -16,6 +16,7 @@ import {
   reservations,
   slots,
 } from '@/db/schema';
+import { bookingAmountOf } from '@/server/payments/amount';
 import { reopenSameTimeAfterCancel } from '@/server/slots/same-time';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -64,8 +65,11 @@ export type RequestedCancel = {
 
 export type RefundTarget = CancelTarget & {
   status: ReservationStatus;
-  /** 판매가(orders.sale_price, 쿠폰 적용 전) */
-  salePrice: number;
+  /**
+   * 예약 금액(판매가 + 고른 옵션, 쿠폰 적용 전, S-111). 원장님 기준 금액 계산에 쓴다.
+   * 취소는 방문 처리 전에만 하므로 방문 처리 때 뺀 옵션은 넣지 않는다(방문 완료 예약도 결제액보다 작아지지 않는다)
+   */
+  bookingAmount: number;
   couponAmount: number;
   /** 진행 중인 취소(고객 취소 또는 합의 후 취소). 없으면 null */
   requested: RequestedCancel | null;
@@ -123,6 +127,7 @@ async function readTargetWhere(db: DbReader, where: SQL | undefined): Promise<Re
       status: reservations.status,
       paidAmount: orders.amount,
       salePrice: orders.salePrice,
+      optionsAmount: orders.optionsAmount,
       couponAmount: orders.couponAmount,
       startAt: slots.startAt,
       requestedReason: refunds.reason,
@@ -154,10 +159,13 @@ async function readTargetWhere(db: DbReader, where: SQL | undefined): Promise<Re
     requestedRefund,
     requestedPenalty,
     requestedAt,
+    salePrice,
+    optionsAmount,
     ...target
   } = row;
   return {
     ...target,
+    bookingAmount: bookingAmountOf({ salePrice, optionsAmount }),
     // DB의 check 제약이 3가지 상태만 허용한다
     status: target.status as ReservationStatus,
     requested:

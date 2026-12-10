@@ -1,7 +1,8 @@
 // 정산 계산 (X-205, 연결 #10, #15 W8). 계산만 하는 함수라 화면과 서버 어디서나 가져올 수 있다.
 // 기준: CLAUDE.md 수수료·쿠폰 규칙, 기술 가이드 X-205, docs/settlement-examples.md(테스트 기댓값).
 //
-// - 원장님 정산은 판매가(쿠폰 적용 전) 기준이다. 쿠폰은 원장님 정산에 영향이 없고 투리 몫에서 정리한다
+// - 원장님 정산은 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, 쿠폰 적용 전, S-111) 기준이다. 쿠폰은 원장님 정산에 영향이 없고 투리 몫에서 정리한다
+// - 신규 고객 첫 예약은 플랫폼 수수료율에 가산(X-209)이 붙는다(법인 전환 뒤에만, getPlatformFeeRate)
 // - 수수료와 VAT는 원 미만만 버리고 100원 단위로 맞추지 않는다
 // - 비율은 만분율 정수로 바꿔 정수로만 계산한다(30,000 × 4.35%를 그냥 곱하면 1,304.99…가 되어 1원 모자라게 버려진다)
 
@@ -43,27 +44,28 @@ function vatOf(amount: number): number {
   return Math.floor((amount * VAT_RATE) / 100);
 }
 
-/** 판매가 × 비율로 기준 금액을 정하는 정산 종류: 고객 취소 위약금, 합의 후 취소 */
+/** 예약 금액 × 비율로 기준 금액을 정하는 정산 종류: 고객 취소 위약금, 합의 후 취소 */
 type RatedKind = Extract<SettlementItemKind, 'penalty' | 'agreed_cancel'>;
 
 /**
- * 기준 금액(남은 금액): 이용 완료·노쇼 = 판매가, 고객 취소·합의 후 취소 = 판매가 × 위약금 비율(원 미만 버림).
+ * 기준 금액(남은 금액): 이용 완료·노쇼 = 예약 금액, 고객 취소·합의 후 취소 = 예약 금액 × 위약금 비율(원 미만 버림).
+ * 예약 금액은 bookingAmountOf(판매가 + 고른 옵션 − 방문 처리 때 뺀 옵션)로 만든다. 옵션이 없으면 판매가다.
  * 위약금 비율은 환불 기록에 저장한 그때 값(refunds.penalty_rate)을 넘긴다. 합의 후 취소는 100 − 손님 환불율(지금 50)이다.
  * 고객 취소·합의 후 취소는 환불 계산(calcRefund, calcAgreedCancel)의 원장님 기준 금액과 같은 값이다.
  * 원장님 귀책 취소는 0이라 정산 줄을 만들지 않는다
  */
 export function settlementBaseAmount(
   input:
-    | { kind: Exclude<SettlementItemKind, RatedKind>; salePrice: number }
-    | { kind: RatedKind; salePrice: number; penaltyRate: number },
+    | { kind: Exclude<SettlementItemKind, RatedKind>; bookingAmount: number }
+    | { kind: RatedKind; bookingAmount: number; penaltyRate: number },
 ): number {
-  assertAmount('판매가', input.salePrice, { positive: true });
-  if (input.kind !== 'penalty' && input.kind !== 'agreed_cancel') return input.salePrice;
+  assertAmount('예약 금액', input.bookingAmount, { positive: true });
+  if (input.kind !== 'penalty' && input.kind !== 'agreed_cancel') return input.bookingAmount;
   const { penaltyRate } = input;
   if (!Number.isInteger(penaltyRate) || penaltyRate < 0 || penaltyRate > 100) {
     throw new RangeError(`위약금 비율이 올바르지 않아요: ${penaltyRate}`);
   }
-  return Math.floor((input.salePrice * penaltyRate) / 100);
+  return Math.floor((input.bookingAmount * penaltyRate) / 100);
 }
 
 /** 정산 줄 하나의 수수료와 원장님 정산액. 칸 이름은 settlement_items와 같다 */
@@ -73,7 +75,7 @@ export type SettlementFees = {
   feeRate: number;
   feeAmount: number;
   feeVat: number;
-  /** 적용한 결제 수수료율(판매가의 N%) */
+  /** 적용한 결제 수수료율(예약 금액의 N%) */
   paymentFeeRate: number;
   paymentFee: number;
   paymentFeeVat: number;
@@ -83,6 +85,7 @@ export type SettlementFees = {
 
 /**
  * 수수료와 원장님 정산액(패널티를 빼기 전). 결제 수수료율은 정책값 PAYMENT_FEE_RATE를 넘긴다.
+ * newCustomer는 예약의 신규 고객 표시(X-209). 법인 전환 뒤(tiered)에만 플랫폼 수수료율에 가산이 붙는다.
  * 결제 수수료율이 아직 정해지지 않았으면(null) 정산을 확정할 수 없으므로 에러를 낸다(미리보기는 previewSettlement)
  */
 export function calcSettlementFees(input: {
@@ -90,8 +93,15 @@ export function calcSettlementFees(input: {
   discountRate: number;
   paymentFeeRate: number | null;
   mode?: PlatformFeeMode;
+  newCustomer?: boolean;
 }): SettlementFees {
-  const { baseAmount, discountRate, paymentFeeRate, mode = PLATFORM_FEE_MODE } = input;
+  const {
+    baseAmount,
+    discountRate,
+    paymentFeeRate,
+    mode = PLATFORM_FEE_MODE,
+    newCustomer = false,
+  } = input;
   assertAmount('기준 금액', baseAmount);
   if (!(DISCOUNT_RATE_OPTIONS as readonly number[]).includes(discountRate)) {
     throw new RangeError(`선택지에 없는 할인율이에요: ${discountRate}%`);
@@ -100,7 +110,7 @@ export function calcSettlementFees(input: {
     throw new Error('결제 수수료율(PAYMENT_FEE_RATE)이 아직 정해지지 않아서 정산할 수 없어요');
   }
 
-  const feeRate = getPlatformFeeRate(discountRate, mode);
+  const feeRate = getPlatformFeeRate(discountRate, mode, { newCustomer });
   const feeAmount = percentOf(baseAmount, toBasisPoints(feeRate));
   const feeVat = vatOf(feeAmount);
   const paymentFee = percentOf(baseAmount, toBasisPoints(paymentFeeRate));

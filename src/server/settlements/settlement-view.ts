@@ -11,6 +11,7 @@ import { z } from 'zod';
 import type { SettlementItemKind, SettlementStatus } from '@/db/schema/settlements';
 import { hoursUntil, kstToUtc } from '@/lib/time';
 import { disputeDeadline } from '@/server/disputes/rules';
+import { bookingAmountOf } from '@/server/payments/amount';
 import { ADMIN_NOTICE_FALLBACK_CODE, type SettlementHoldCode } from '@/server/policy/admin-notice';
 
 import { calcSettlementFees, settlementBaseAmount } from './calc-settlement';
@@ -44,6 +45,12 @@ export type SettlementRow = SettleTarget & {
   menuName: string;
   listPrice: number;
   salePrice: number;
+  /** 고른 옵션 금액(할인 없는 정가, S-111). 없으면 0 */
+  optionsAmount: number;
+  /** 방문 처리 때 뺀 옵션 금액. 없으면 0 */
+  skippedOptionsAmount: number;
+  /** 신규 고객 표시(X-209). 이 칸 전 예약은 false */
+  newCustomer: boolean;
   discountRate: number;
   /** 쿠폰을 쓴 주문인지 */
   couponUsed: boolean;
@@ -82,6 +89,8 @@ export function toSettlementItemView(
     listPrice: row.listPrice,
     discountRate: row.discountRate,
     salePrice: row.salePrice,
+    optionsAmount: row.optionsAmount,
+    skippedOptionsAmount: row.skippedOptionsAmount,
     couponUsed: row.couponUsed,
     disputeDeadlineAt: deadline.toISOString(),
   };
@@ -157,12 +166,13 @@ export function toSettlementItemView(
 
   const settle = settlementKindOf(row);
   if (!settle) return null;
-  const baseAmount = settlementBaseAmount({ ...settle, salePrice: row.salePrice });
+  const baseAmount = settlementBaseAmount({ ...settle, bookingAmount: bookingAmountOf(row) });
   // 결제 수수료율을 모르면 플랫폼 수수료만 계산한다(0%를 넣어 계산하고 결제 수수료 칸은 비운다, preview.ts와 같다)
   const fees = calcSettlementFees({
     baseAmount,
     discountRate: row.discountRate,
     paymentFeeRate: paymentFeeRate ?? 0,
+    newCustomer: row.newCustomer,
   });
   const known = paymentFeeRate !== null;
   const schedule = settlementSchedule(row, {
