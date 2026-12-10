@@ -16,7 +16,7 @@ CREATE TABLE "designers" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "designers_shop_id_id_unique" UNIQUE("shop_id","id"),
 	CONSTRAINT "designers_name_check" CHECK (("designers"."name" = btrim("designers"."name") and char_length("designers"."name") between 1 and 20)),
-	CONSTRAINT "designers_title_check" CHECK ("designers"."title" is null or ("designers"."title" = btrim("designers"."title") and char_length("designers"."title") between 1 and 11)),
+	CONSTRAINT "designers_title_check" CHECK ("designers"."title" is null or ("designers"."title" = btrim("designers"."title") and char_length("designers"."title") between 1 and 10)),
 	CONSTRAINT "designers_intro_check" CHECK ("designers"."intro" is null or ("designers"."intro" = btrim("designers"."intro") and char_length("designers"."intro") between 1 and 200))
 );
 --> statement-breakpoint
@@ -70,10 +70,10 @@ BEGIN
   )
   INSERT INTO "designers" ("shop_id", "name", "sort_order", "hidden_at")
   SELECT x."shop_id", x."name",
-    0
+    coalesce((SELECT max(d."sort_order") + 1 FROM "designers" d WHERE d."shop_id" = x."shop_id"), 0)
       + row_number() OVER (
         PARTITION BY x."shop_id"
-        ORDER BY x."visible" DESC, x."menu_order" NULLS LAST, x."name" COLLATE "C" DESC
+        ORDER BY x."visible" DESC, x."menu_order" NULLS LAST, x."name" COLLATE "C"
       ) - 1,
     CASE WHEN x."visible" THEN NULL ELSE now() END
   FROM "missing" x;
