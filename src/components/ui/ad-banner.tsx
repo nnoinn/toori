@@ -114,11 +114,14 @@ export function useAdImpression(adId: string) {
 export function AdBanner({
   ads,
   sizes = '(min-width: 768px) 50vw, 100vw',
+  loading = 'lazy',
   className,
 }: {
   ads: LiveAd[];
   /** next/image sizes. 자리 폭에 맞춰 준다. 예: PC 오른쪽 칸이면 "(min-width: 1024px) 360px, 100vw" */
   sizes?: string;
+  /** 첫 광고 그림을 언제 불러올지. 화면 맨 위에 바로 보이는 자리(홈 배너 등)면 'eager'(Next 16에서 priority 대신) */
+  loading?: 'eager' | 'lazy';
   className?: string;
 }) {
   const [index, setIndex] = useState(0);
@@ -177,7 +180,14 @@ export function AdBanner({
                 shown ? 'opacity-100' : 'pointer-events-none opacity-0',
               )}
             >
-              <Image src={ad.imageUrl} alt={ad.title} fill sizes={sizes} className="object-cover" />
+              <Image
+                src={ad.imageUrl}
+                alt={ad.title}
+                fill
+                sizes={sizes}
+                loading={position === 0 ? loading : 'lazy'}
+                className="object-cover"
+              />
             </a>
           );
         })}
