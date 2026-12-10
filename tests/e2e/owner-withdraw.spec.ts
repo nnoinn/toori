@@ -84,7 +84,8 @@ test('원장님 탈퇴는 손님이 결제 중이면 막히고, 탈퇴하면 판
   await expect(blocked.getByRole('heading', { name: TEXT.blockedTitle })).toBeVisible();
   await expect(blocked).toContainText(TEXT.heldReason);
   await expect(blocked.getByRole('link'), '결제 중에는 가 볼 화면이 없다').toHaveCount(0);
-  await blocked.getByRole('button', { name: TEXT.close }).click();
+  // 창 오른쪽 위 X도 이름이 "닫기"다(공통 창, 내용 뒤에 붙는다). 먼저 나오는 창 아래 [닫기]를 누른다(owner-agreed-cancel.spec.ts와 같다)
+  await blocked.getByRole('button', { name: TEXT.close, exact: true }).first().click();
   await expect(blocked).toBeHidden();
   expect(await withdrawalState(), '막혔으면 아무것도 바뀌지 않는다').toEqual({
     shopStatus: 'approved',
