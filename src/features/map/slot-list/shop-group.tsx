@@ -60,7 +60,7 @@ export function ShopGroupList({
   return (
     <div className={frameClassName}>
       <ul className="-mb-px [&>li]:border-b">
-        {withListAds(groups, (group) => group.items.length, ads).map((row) => {
+        {withListAds(groups, (group) => group.items.length * 2, ads).map((row) => {
           if (row.kind === 'ad') {
             return (
               <li key={`ad:${row.order}:${row.ad.id}`}>

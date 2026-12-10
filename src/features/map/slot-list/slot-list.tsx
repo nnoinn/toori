@@ -155,7 +155,7 @@ export function SlotList({
       ) : (
         <div className={FRAME_CLASS[columns]}>
           <ul className="-mb-px [&>li]:border-b">
-            {withListAds(items, () => 1, ads).map((row) =>
+            {withListAds(items, () => 2, ads).map((row) =>
               row.kind === 'entry' ? (
                 <li key={listItemKey(row.entry)}>
                   <ListItemRow item={row.entry} serverNow={serverNow} />

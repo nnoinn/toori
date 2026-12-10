@@ -151,7 +151,7 @@ async function LobbyContent() {
   // 두 자리 모두 첫 화면에 바로 보여서 첫 그림을 바로 받는다(eager). sizes가 같아 숨은 쪽도 같은 그림이라 한 번만 받는다
   const banner =
     ads.length > 0 ? (
-      <AdBanner ads={ads} sizes="(min-width: 768px) 300px, 100vw" loading="eager" />
+      <AdBanner ads={ads.slice(0, 1)} sizes="(min-width: 768px) 300px, 100vw" loading="eager" />
     ) : null;
 
   return (
@@ -165,9 +165,8 @@ async function LobbyContent() {
       />
       {/* 폰은 동네 줄이 좁아서 검색 칸을 그 아래 한 줄에 둔다(폰 단계에서 다듬는다) */}
       <SearchBox className="md:hidden" />
-      <LobbyTiles />
-      {/* 폰의 광고 배너는 바로가기 바로 아래(A-110 B안). PC는 오른쪽 칸 맨 위 */}
       {banner ? <div className="md:hidden">{banner}</div> : null}
+      <LobbyTiles />
       <div className="flex flex-col gap-4 md:grid md:grid-cols-[minmax(0,1fr)_300px] md:items-start md:gap-6">
         <div className="flex flex-col gap-4">
           {/* 폰의 관심 동네 상자는 바로가기 바로 아래(11/15 회의 1번). PC는 오른쪽 칸 */}
@@ -206,8 +205,8 @@ async function LobbyContent() {
           aria-label="지도·관심 동네·관심 샵"
           className="hidden md:sticky md:top-20 md:flex md:flex-col md:gap-3"
         >
-          {banner}
           <LobbyMapBox />
+          {banner}
           {areaAlert}
           <LobbyFavoritesBox
             summary={favorites ? favoriteSummaryText(favorites[0], favorites[1]) : null}
