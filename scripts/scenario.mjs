@@ -567,6 +567,8 @@ async function reset(sql, me) {
   // 정가 변경 기록(A-113, 0033)은 시나리오 샵 메뉴의 정가를 고치면 생긴다
   await sql`delete from menu_price_changes where menu_id in (select id from menus where shop_id in (${scenarioShops()}))`;
   await sql`delete from menus where shop_id in (${scenarioShops()})`;
+  // 디자이너 목록(S-414, 0035)은 샵을 가리키고 메뉴·매물이 가리켜서 그것들 뒤, 샵 앞에 지운다
+  await sql`delete from designers where shop_id in (${scenarioShops()})`;
   // AI 입점 심사 결과(A-115, 0034)는 시나리오 샵이 입점을 신청하면 생긴다
   await sql`delete from shop_reviews where shop_id in (${scenarioShops()})`;
   const removedShops = await sql`delete from shops where id in (${scenarioShops()}) returning id`;
