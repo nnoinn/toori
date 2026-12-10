@@ -30,7 +30,7 @@ export function ownerEntryRedirect(
   const here = page === 'join' ? OWNER_JOIN_PATH : OWNER_RESTORE_PATH;
   if (!account || account.mode !== 'owner') return loginPath('owner', here);
   if (account.ownerId) return DEFAULT_NEXT.owner;
-  if (restorable) return page === 'join' ? OWNER_RESTORE_PATH : null;
+  if (restorable) return null; // [되돌릴 임시 줄] 가입 화면이 되살리기 화면으로 보내지 않게
   return page === 'restore' ? OWNER_JOIN_PATH : null;
 }
 
