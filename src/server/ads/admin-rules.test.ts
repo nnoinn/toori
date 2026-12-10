@@ -1,13 +1,18 @@
 // 운영자 광고 관리(A-110 ②) 입력 확인·광고 상태·그림 비율.
 // 기댓값의 근거: docs/stage3-spec.md A-110(대상·자리·설명 한 줄 40자·링크·기간·순서), #751(설명은 목록 사이 카드만, https만),
-// 12/10 기본값(제목 30자, 순서 0~999, 3:1이 아니면 경고만)
+// 12/10 기본값(제목 30자, 순서 0~999, 자리 비율이 아니면 경고만: 배너 3:1, 목록 사이 카드 정사각형 12/10 nnoinn #823 리뷰)
 
 import { describe, expect, it } from 'vitest';
 
 import { AD_PLACEMENTS } from '@/db/schema/ads';
 import { AD_DESCRIPTION_MAX, AD_SORT_ORDER_MAX, AD_TITLE_MAX } from '@/server/policy/ads';
 
-import { AD_PLACEMENT_AUDIENCE, isAdImageRatioOff } from './admin-labels';
+import {
+  AD_PLACEMENT_AUDIENCE,
+  adImageGuide,
+  adImageRatioWarning,
+  isAdImageRatioOff,
+} from './admin-labels';
 import { adStateOf, checkAdInput } from './admin-rules';
 
 const PATH = 'ads/00000000-0000-4000-8000-000000000001.png';
@@ -127,11 +132,28 @@ describe('광고 상태', () => {
 });
 
 describe('그림 비율 경고', () => {
-  it('3:1에서 0.1 넘게 벗어나면 경고', () => {
-    expect(isAdImageRatioOff(1200, 400)).toBe(false);
-    expect(isAdImageRatioOff(1236, 400)).toBe(false);
-    expect(isAdImageRatioOff(1250, 400)).toBe(true);
-    expect(isAdImageRatioOff(1200, 630)).toBe(true);
-    expect(isAdImageRatioOff(0, 0)).toBe(false);
+  it('자리 비율에서 0.1 넘게 벗어나면 경고: 목록 사이 카드는 정사각형, 배너 세 자리는 3:1', () => {
+    // 목록 사이 카드: 매물 카드 그림과 같은 정사각형(12/10 nnoinn, #822·#823)
+    expect(isAdImageRatioOff('list_card', 600, 600)).toBe(false);
+    expect(isAdImageRatioOff('list_card', 659, 600)).toBe(false);
+    expect(isAdImageRatioOff('list_card', 670, 600)).toBe(true);
+    expect(isAdImageRatioOff('list_card', 1200, 400)).toBe(true);
+    // 배너 세 자리는 3:1 그대로
+    for (const placement of ['home_banner', 'dashboard_banner', 'owner_benefit'] as const) {
+      expect(isAdImageRatioOff(placement, 1200, 400)).toBe(false);
+      expect(isAdImageRatioOff(placement, 1236, 400)).toBe(false);
+      expect(isAdImageRatioOff(placement, 1250, 400)).toBe(true);
+      expect(isAdImageRatioOff(placement, 600, 600)).toBe(true);
+    }
+    expect(isAdImageRatioOff('home_banner', 1200, 630)).toBe(true);
+    // 크기를 모르면 경고하지 않는다
+    expect(isAdImageRatioOff('list_card', 0, 0)).toBe(false);
+  });
+
+  it('창의 안내와 경고는 고른 자리의 모양을 말한다', () => {
+    expect(adImageGuide('list_card')).toBe('정사각형, 예: 600×600');
+    expect(adImageGuide('home_banner')).toBe('3:1, 예: 1200×400');
+    expect(adImageRatioWarning('list_card')).toContain('정사각형이 아니에요');
+    expect(adImageRatioWarning('owner_benefit')).toContain('3:1이 아니에요');
   });
 });

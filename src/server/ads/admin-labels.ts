@@ -5,8 +5,9 @@ import type { AccountType } from '@/db/schema/accounts';
 import type { AdPlacement } from '@/db/schema/ads';
 import {
   AD_DESCRIPTION_MAX,
-  AD_IMAGE_RATIO,
+  AD_IMAGE_EXAMPLE_SIZES,
   AD_IMAGE_RATIO_TOLERANCE,
+  AD_IMAGE_RATIOS,
   AD_SORT_ORDER_MAX,
   AD_TITLE_MAX,
 } from '@/server/policy/ads';
@@ -54,8 +55,28 @@ export const AD_INPUT_MESSAGES: Record<AdInputProblem, string> = {
   SORT_ORDER: `순서는 0~${AD_SORT_ORDER_MAX} 숫자로 적어 주세요`,
 };
 
-/** 그림 비율이 3:1에서 벗어났는지(창에 경고만, 저장은 막지 않는다) */
-export function isAdImageRatioOff(width: number, height: number): boolean {
+/** 그림 모양 이름: 비율이 1이면 정사각형, 아니면 '3:1'처럼 */
+function shapeLabel(placement: AdPlacement): string {
+  const ratio = AD_IMAGE_RATIOS[placement];
+  return ratio === 1 ? '정사각형' : `${ratio}:1`;
+}
+
+/** 창의 그림 칸 아래 안내: 자리마다 그림 모양이 다르다는 것 */
+export const AD_IMAGE_SHAPES_TEXT = `그림 모양은 자리마다 달라요. 배너 자리는 ${shapeLabel('home_banner')}, 목록 사이 카드는 매물 카드처럼 ${shapeLabel('list_card')}이에요.`;
+
+/** 창의 그림 안내: '3:1, 예: 1200×400', '정사각형, 예: 600×600' */
+export function adImageGuide(placement: AdPlacement): string {
+  const { width, height } = AD_IMAGE_EXAMPLE_SIZES[placement];
+  return `${shapeLabel(placement)}, 예: ${width}×${height}`;
+}
+
+/** 그림 비율이 자리 비율에서 벗어났을 때 창에 보일 경고 */
+export function adImageRatioWarning(placement: AdPlacement): string {
+  return `그림이 ${shapeLabel(placement)}이 아니에요. 화면에서 위아래나 양옆이 잘려 보일 수 있어요.`;
+}
+
+/** 그림 비율이 그 자리 비율(배너 3:1, 목록 사이 카드 정사각형)에서 벗어났는지(창에 경고만, 저장은 막지 않는다) */
+export function isAdImageRatioOff(placement: AdPlacement, width: number, height: number): boolean {
   if (!(width > 0 && height > 0)) return false;
-  return Math.abs(width / height - AD_IMAGE_RATIO) > AD_IMAGE_RATIO_TOLERANCE;
+  return Math.abs(width / height - AD_IMAGE_RATIOS[placement]) > AD_IMAGE_RATIO_TOLERANCE;
 }

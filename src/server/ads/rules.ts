@@ -14,7 +14,7 @@ export type LiveAd = {
   title: string;
   /** 설명 한 줄(선택). 목록 사이 카드만 쓴다 */
   description: string | null;
-  /** 3:1 그림의 공개 주소(next/image에 바로 넣는다) */
+  /** 그림의 공개 주소(배너는 3:1, 목록 사이 카드는 정사각형. next/image에 바로 넣는다) */
   imageUrl: string;
   /** 누르면 열 주소. 누른 수를 센 뒤 운영자가 넣은 주소로 보낸다. 새 창으로 연다 */
   clickHref: string;

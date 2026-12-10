@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
+import { useId, useRef, useState, useTransition } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 
@@ -18,11 +18,15 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Switch } from '@/components/ui/switch';
 import type { AdPlacement } from '@/db/schema/ads';
 import { addHours } from '@/lib/time';
+import { cn } from '@/lib/utils';
 import { createAd, createAdImageUploadUrl, updateAd } from '@/server/ads/admin';
 import {
   AD_DESCRIPTION_PLACEMENTS,
+  AD_IMAGE_SHAPES_TEXT,
   AD_PLACEMENT_AUDIENCE,
   AD_PLACEMENT_LABELS,
+  adImageGuide,
+  adImageRatioWarning,
   isAdImageRatioOff,
 } from '@/server/ads/admin-labels';
 import {
@@ -35,6 +39,7 @@ import {
 import { uploadToSignedUrl } from '@/server/storage/browser';
 
 import { fromKstInputValue, toKstInputValue } from '../disputes/format';
+import { AD_IMAGE_FRAME_CLASSES } from './image-frame';
 
 const PLACEMENTS = Object.keys(AD_PLACEMENT_LABELS) as AdPlacement[];
 const IMAGE_TYPES = 'image/jpeg,image/png,image/webp';
@@ -55,7 +60,8 @@ export type AdFormValues = {
 };
 
 // [새 광고]·[고치기] (A-110 ②). 자리·그림·제목·설명(목록 사이 카드만)·링크·기간·순서를 받는다.
-// 그림은 고르면 바로 서버가 준 주소로 올리고(ad-images/ads/…), 3:1이 아니면 경고만 보인다(🟡 12/10, 저장은 막지 않는다).
+// 그림은 고르면 바로 서버가 준 주소로 올리고(ad-images/ads/…), 고른 자리의 비율(배너 3:1, 목록 사이 카드 정사각형)이 아니면
+// 경고만 보인다(🟡 12/10, 저장은 막지 않는다). 자리를 바꾸면 경고를 다시 본다.
 // 저장하면 창을 닫고 목록을 새로 읽는다. 켜기·끄기는 목록의 버튼으로 한다(고치기 창은 켜짐 상태를 그대로 둔다)
 export function NewAdAction() {
   return <AdFormAction />;
@@ -81,19 +87,41 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
   const [open, setOpen] = useState(false);
   // 화면을 미리 그릴 때는 지금 시각을 쓰지 않고, 창을 열 때 채운다
   const [values, setValues] = useState(() => initialValues(ad, null));
-  const [ratioOff, setRatioOff] = useState(false);
+  // 고른(또는 고칠 때 원래) 그림의 크기. 경고는 이 크기와 지금 고른 자리로 계산한다(자리를 바꾸면 다시 본다)
+  const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
+  // 그림 크기 읽기가 늦게 끝나도 마지막에 고른 그림만 쓴다
+  const probeId = useRef(0);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const usesDescription = AD_DESCRIPTION_PLACEMENTS.includes(values.placement);
+  const ratioOff =
+    imageSize !== null && isAdImageRatioOff(values.placement, imageSize.width, imageSize.height);
 
   function update(patch: Partial<typeof values>) {
     setValues((current) => ({ ...current, ...patch }));
   }
 
+  /** 그림 크기를 읽어 둔다(경고 계산용) */
+  function probeImage(url: string) {
+    const id = ++probeId.current;
+    setImageSize(null);
+    const probe = new window.Image();
+    probe.onload = () => {
+      if (id === probeId.current) {
+        setImageSize({ width: probe.naturalWidth, height: probe.naturalHeight });
+      }
+    };
+    probe.src = url;
+  }
+
   function openDialog() {
     setValues(initialValues(ad, new Date()));
-    setRatioOff(false);
+    if (ad?.imageUrl) probeImage(ad.imageUrl);
+    else {
+      probeId.current += 1;
+      setImageSize(null);
+    }
     setError(null);
     setOpen(true);
   }
@@ -119,9 +147,7 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
         return;
       }
       const preview = URL.createObjectURL(file);
-      const probe = new window.Image();
-      probe.onload = () => setRatioOff(isAdImageRatioOff(probe.naturalWidth, probe.naturalHeight));
-      probe.src = preview;
+      probeImage(preview);
       update({ imagePath: uploaded.data.path, imageUrl: preview });
     } catch {
       setError('그림을 올리지 못했어요. 잠시 후 다시 시도해 주세요.');
@@ -195,9 +221,15 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
               </NativeSelect>
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor={ids.image}>그림 (3:1, 예: 1200×400)</Label>
+              <Label htmlFor={ids.image}>그림 ({adImageGuide(values.placement)})</Label>
               {values.imageUrl ? (
-                <div className="relative aspect-[3/1] w-full overflow-hidden rounded-lg bg-muted">
+                <div
+                  className={cn(
+                    'relative overflow-hidden rounded-lg bg-muted',
+                    AD_IMAGE_FRAME_CLASSES[values.placement],
+                    values.placement === 'list_card' ? 'w-40' : 'w-full',
+                  )}
+                >
                   <Image
                     src={values.imageUrl}
                     alt="고른 광고 그림"
@@ -215,12 +247,12 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
                 onChange={(event) => pickImage(event.target.files?.[0])}
               />
               <p className="text-xs text-muted-foreground">
-                JPG·PNG·WEBP, 5MB까지. 모든 자리가 같은 그림을 써요.
+                JPG·PNG·WEBP, 5MB까지. {AD_IMAGE_SHAPES_TEXT}
                 {uploading ? ' 올리는 중이에요…' : ''}
               </p>
               {ratioOff ? (
                 <p role="status" className="text-xs text-warning-foreground">
-                  그림 비율이 3:1이 아니에요. 화면에서 위아래나 양옆이 잘려 보일 수 있어요.
+                  {adImageRatioWarning(values.placement)}
                 </p>
               ) : null}
             </div>

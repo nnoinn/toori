@@ -16,6 +16,7 @@ import { adImagePublicUrl } from '@/server/ads/read';
 import { ensureAdminPage } from '@/server/auth';
 
 import { EditAdAction, NewAdAction } from './ad-form-action';
+import { AD_IMAGE_FRAME_CLASSES } from './image-frame';
 import { type AdminAdRow, selectAdminAds } from './queries';
 import { ToggleAdAction } from './toggle-ad-action';
 
@@ -109,12 +110,18 @@ function AdsTable({ rows, now }: { rows: AdminAdRow[]; now: Date }) {
             return (
               <tr key={row.id} className="border-b align-top last:border-b-0">
                 <td className={CELL}>
-                  <div className="relative aspect-[3/1] w-36 overflow-hidden rounded-md bg-muted">
+                  <div
+                    className={cn(
+                      'relative overflow-hidden rounded-md bg-muted',
+                      AD_IMAGE_FRAME_CLASSES[row.placement],
+                      row.placement === 'list_card' ? 'w-12' : 'w-36',
+                    )}
+                  >
                     <Image
                       src={imageUrl}
                       alt={row.title}
                       fill
-                      sizes="144px"
+                      sizes={row.placement === 'list_card' ? '48px' : '144px'}
                       className="object-cover"
                     />
                   </div>
