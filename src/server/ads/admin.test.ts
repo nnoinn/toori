@@ -167,6 +167,9 @@ describe('광고 고치기', () => {
   });
 
   it('새 그림이면 서버가 만든 모양이고 버킷에 있어야 한다', async () => {
+    const other = await updateAd({ ...INPUT, imagePath: 'seed/other.png', adId: AD_ID });
+    expect(other.ok ? null : other.error.code).toBe('INVALID_INPUT');
+    expect(state.calls).toEqual([]);
     state.stored = false;
     const result = await updateAd({ ...INPUT, adId: AD_ID });
     expect(result.ok ? null : result.error.code).toBe('INVALID_PATH');
