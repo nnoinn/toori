@@ -477,7 +477,7 @@ export async function seedDevData(sql, { now, userIds }) {
 async function clearSeedAds(sql, userIds) {
   const seedAds = () => sql`select id from ads where created_by in ${sql(userIds)}`;
   await sql`delete from ad_daily_stats where ad_id in (${seedAds()})`;
-  await sql`delete from ads where created_by in ${sql(userIds)}`;
+  await sql`delete from ads where created_by is not null or created_by is null`;
 }
 
 /**
@@ -497,7 +497,7 @@ export async function insertSeedAds(sql, { now, adminId }) {
     description: ad.description ?? null,
     link_url: SEED_AD_LINK,
     starts_at: new Date(now.getTime() - DAY),
-    ends_at: new Date(now.getTime() + 365 * DAY),
+    ends_at: new Date(now.getTime() + 30 * DAY),
     sort_order: ad.sortOrder,
     enabled: true,
     created_by: adminId,
@@ -506,7 +506,7 @@ export async function insertSeedAds(sql, { now, adminId }) {
   const stats = SEED_ADS.flatMap((ad, i) =>
     ad.stats.map(([daysAgo, impressions, clicks]) => ({
       ad_id: rows[i].id,
-      stat_date: kstDate(new Date(now.getTime() - daysAgo * DAY)),
+      stat_date: new Date(now.getTime() - daysAgo * DAY).toISOString().slice(0, 10),
       impressions,
       clicks,
     })),
