@@ -52,6 +52,10 @@ export const ACTION_LABELS: Record<string, string> = {
   'notice.create': '공지 쓰기',
   'notice.end': '공지 띠 내리기',
   'inquiry.answer': '문의 답변',
+  'ad.create': '광고 등록',
+  'ad.update': '광고 고치기',
+  'ad.enable': '광고 켜기',
+  'ad.disable': '광고 끄기',
 };
 
 /** 열람 기록의 한 일(admin_access_logs.action) */
@@ -76,6 +80,7 @@ export const TARGET_TYPE_LABELS: Record<string, string> = {
   refund: '환불',
   notice: '공지',
   inquiry: '문의',
+  ad: '광고',
   list: '목록',
 };
 
@@ -153,6 +158,8 @@ export function targetHref(targetType: string, targetId: string | null): string 
       return '/admin/notices';
     case 'inquiry':
       return `/admin/inquiries/${targetId}`;
+    case 'ad':
+      return '/admin/ads';
     default:
       return null;
   }

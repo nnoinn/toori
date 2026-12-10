@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 import {
   assertBusinessDocPath,
   assertShopImagePath,
+  isAdImagePath,
   isInquiryPhotoPath,
+  newAdImagePath,
   newBusinessDocPath,
   newInquiryPhotoPath,
   newShopImagePath,
@@ -113,5 +115,19 @@ describe('문의 사진 경로(#702)', () => {
     ]) {
       expect(isInquiryPhotoPath({ customerId: CUSTOMER }, path), String(path)).toBe(false);
     }
+  });
+});
+
+describe('광고 그림 경로 (A-110 ②)', () => {
+  it('ads/무작위 이름 + jpg·png·webp만 서버가 만든 모양으로 본다', () => {
+    const path = newAdImagePath('image/png');
+    expect(path).toMatch(/^ads\/[0-9a-f-]{36}\.png$/);
+    expect(isAdImagePath(path)).toBe(true);
+    expect(isAdImagePath(`ads/${FILE}.webp`)).toBe(true);
+    expect(isAdImagePath(`ads/${FILE}.pdf`)).toBe(false);
+    expect(isAdImagePath(`ads/../${FILE}.png`)).toBe(false);
+    expect(isAdImagePath(`seed/${FILE}.png`)).toBe(false);
+    expect(isAdImagePath(`${SHOP}/${FILE}.png`)).toBe(false);
+    expect(isAdImagePath(null)).toBe(false);
   });
 });

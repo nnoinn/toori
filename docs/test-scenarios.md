@@ -439,7 +439,7 @@ PR 검사가 자동으로 막는 것:
 
 ## 26. 광고 (A-110)
 
-광고 칸은 로그인하지 않은 손님도 보는 칸이라 로그인 확인이 없다(연결 27 #751). 자리는 고객 홈 배너·목록 사이 카드, 원장님 대시보드 배너·사장님 혜택이다. 운영자 광고 관리(등록·고치기·켜고 끄기)는 다음 PR(A-110 ②)에서 더한다.
+광고 칸은 로그인하지 않은 손님도 보는 칸이라 로그인 확인이 없다(연결 27 #751). 자리는 고객 홈 배너·목록 사이 카드, 원장님 대시보드 배너·사장님 혜택이다. 운영자 광고 관리(등록·고치기·켜고 끄기)는 `/admin/ads`(A-110 ②)다.
 
 | ID | 시나리오와 기대 | 근거 | 상태 | 테스트 |
 | --- | --- | --- | --- | --- |
@@ -449,3 +449,7 @@ PR 검사가 자동으로 막는 것:
 | AD-04 | 광고를 누르면 지금 보일 광고이고 주소가 https일 때만 누른 수를 오늘(한국 날짜) 줄에 1 더하고 그 주소로 보낸다(저장해 두지 않는 응답). 끝났거나 꺼졌거나 주소가 https가 아니면 세지 않고 고객 광고는 `/`, 원장님 광고는 `/owner`로, 없는 광고는 `/`로 보낸다 | #751, 12/10 기본값 | ✅ | `src/server/ads/click.test.ts` 지금 보일 광고면 누른 수를<br>`src/server/ads/click.test.ts` 끝난 원장님 광고는<br>`src/server/ads/click.test.ts` 없는 광고는<br>`src/server/ads/rules.test.ts` 주소가 https가 아니면<br>`src/app/api/ads/[adId]/click/route.test.ts` 광고 주소로 보낸다<br>`src/server/ads/store.db.test.ts` 누른 수: 오늘(한국 날짜) 줄에 |
 | AD-05 | 배너 자리에 광고가 둘 이상이면 5초마다 돌아가며 보이고, [이전]·[다음]으로 넘기며 "1 / 3"처럼 몇 번째인지 보인다. 끝에서 다음은 처음, 처음에서 이전은 끝이다. 마우스·키보드 초점이 있거나 기기의 '동작 줄이기'가 켜져 있거나 배너가 화면에 보이지 않으면 저절로 넘기지 않는다 | #751 12/6 nnoinn | ✅ | `src/components/ui/ad-banner-rules.test.ts` 다음은 끝에서 처음으로<br>`src/components/ui/ad-banner-rules.test.ts` 몇 번째인지<br>`src/components/ui/ad-banner-rules.test.ts` 광고가 둘 이상이고 멈춤 |
 | AD-06 | 모든 광고 칸 왼쪽 위에 '광고' 표시가 있고, 누르면 새 창으로 열린다. 광고가 하나면 넘기기 버튼과 번호 없이 그 하나만 보인다 | 11/26, #751 | 🖐 | |
+| AD-07 | 운영자가 광고를 등록·고칠 때 대상과 자리가 맞아야 하고(고객: 홈 배너·목록 사이 카드, 원장님: 대시보드 배너·사장님 혜택), 제목은 앞뒤 빈칸을 빼고 1~30자, 설명 한 줄은 목록 사이 카드에서만 40자까지 저장한다(비우거나 다른 자리면 없음). 연결 링크는 https만, 끝은 시작보다 뒤, 순서는 0~999 정수다. 틀리면 무엇이 틀렸는지 알리고 저장하지 않는다 | A-110, #751, 12/10 기본값 | ✅ | `src/server/ads/admin-rules.test.ts` 맞는 값은 앞뒤 빈칸을 빼고<br>`src/server/ads/admin-rules.test.ts` 대상에 맞지 않는 자리<br>`src/server/ads/admin-rules.test.ts` 설명은 목록 사이 카드에서만<br>`src/server/ads/admin-rules.test.ts` 순서는 0~<br>`src/server/ads/admin.test.ts` 입력이 틀리면 |
+| AD-08 | 광고 그림은 서버가 만든 경로(`ads/무작위 이름.jpg·png·webp`)로만 올리고, 저장할 때 그 경로가 버킷에 실제로 있어야 한다. 고칠 때 그림을 바꾸지 않았으면 원래 경로(시드 그림 포함)를 그대로 둔다. 그림이 3:1에서 0.1 넘게 벗어나면 경고만 보이고 저장은 막지 않는다 | A-110, 12/10 기본값 | ✅ | `src/server/storage/paths.test.ts` ads/무작위 이름<br>`src/server/ads/admin.test.ts` 그림 올릴 주소<br>`src/server/ads/admin.test.ts` 서버가 만든 모양이 아닌 경로<br>`src/server/ads/admin.test.ts` 그림을 바꾸지 않았으면<br>`src/server/ads/admin-rules.test.ts` 3:1에서 |
+| AD-09 | 광고는 지우지 않고 끈다. 등록·고치기·켜기·끄기는 운영자만 하고, 같은 트랜잭션에서 운영자 처리 기록(광고 등록·고치기·켜기·끄기, 대상 광고 → `/admin/ads`)을 남긴다. 이미 그 상태로 켜고 끄면 바꾸지 않고 기록도 남기지 않는다. [고치기]는 켜짐을 바꾸지 않는다(창을 연 사이 다른 운영자가 끈 광고가 다시 켜지지 않게) | A-110, A-107 처리 기록 | ✅ | `src/server/ads/admin.test.ts` 운영자가 아니면 네 함수 모두<br>`src/server/ads/admin.test.ts` 저장과 처리 기록<br>`src/server/ads/admin.test.ts` 바뀌었을 때만 처리 기록<br>`src/server/ads/admin-store.db.test.ts` 켜기·끄기는<br>`src/server/ads/admin-store.db.test.ts` 등록하면 넣은 값 그대로<br>`src/app/admin/logs/format.test.ts` 아는 한 일은 |
+| AD-10 | 운영자 광고 목록은 자리마다 꺼진·끝난 광고까지 순서대로 보이고, 상태(보이는 중·시작 전·끝남·꺼짐)와 지금까지 보인 수·누른 수 합계(없으면 0)를 보인다 | A-110, 12/10 기본값 | ✅ | `src/app/admin/ads/queries.db.test.ts` 꺼진 광고까지<br>`src/server/ads/admin-rules.test.ts` 시작 전 → 보이는 중 |

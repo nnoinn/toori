@@ -16,6 +16,11 @@ function supabaseUrl(): string {
   return url;
 }
 
+/** 광고 그림 경로(ad-images 안)의 공개 주소. 운영자 광고 목록도 쓴다 */
+export function adImagePublicUrl(imagePath: string): string {
+  return adImageUrl(supabaseUrl(), imagePath);
+}
+
 /**
  * 그 자리에 지금 보일 광고(운영자가 정한 순서). 없으면 빈 목록이고, 그러면 칸을 그리지 않는다.
  * 배너 자리는 목록 전체를 AdBanner에 넘기고(돌아가며 보임), 목록 사이 카드는 순서대로 돌려 쓴다(#751 12/6).
@@ -24,12 +29,11 @@ function supabaseUrl(): string {
 export async function getLiveAds(placement: AdPlacement): Promise<LiveAd[]> {
   const now = await getRequestNow();
   const rows = await readLiveAds(getDb(), { placement, now });
-  const base = supabaseUrl();
   return rows.map((row) => ({
     id: row.id,
     title: row.title,
     description: row.description,
-    imageUrl: adImageUrl(base, row.imagePath),
+    imageUrl: adImagePublicUrl(row.imagePath),
     clickHref: adClickHref(row.id),
   }));
 }
