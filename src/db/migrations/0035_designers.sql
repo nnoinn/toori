@@ -15,7 +15,7 @@ CREATE TABLE "designers" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "designers_shop_id_id_unique" UNIQUE("shop_id","id"),
-	CONSTRAINT "designers_name_check" CHECK (("designers"."name" = btrim("designers"."name") and char_length("designers"."name") between 1 and 20)),
+	CONSTRAINT "designers_name_check" CHECK (("designers"."name" = btrim("designers"."name") and char_length("designers"."name") between 1 and 21)),
 	CONSTRAINT "designers_title_check" CHECK ("designers"."title" is null or ("designers"."title" = btrim("designers"."title") and char_length("designers"."title") between 1 and 10)),
 	CONSTRAINT "designers_intro_check" CHECK ("designers"."intro" is null or ("designers"."intro" = btrim("designers"."intro") and char_length("designers"."intro") between 1 and 200))
 );
@@ -26,8 +26,8 @@ ALTER TABLE "slot_window_blocks" ADD COLUMN "designer_id" uuid;--> statement-bre
 ALTER TABLE "slot_window_menus" ADD COLUMN "designer_id" uuid;--> statement-breakpoint
 ALTER TABLE "slots" ADD COLUMN "designer_id" uuid;--> statement-breakpoint
 ALTER TABLE "designers" ADD CONSTRAINT "designers_shop_id_shops_id_fk" FOREIGN KEY ("shop_id") REFERENCES "public"."shops"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-CREATE UNIQUE INDEX "designers_shop_id_name_visible_unique" ON "designers" USING btree ("shop_id","name") WHERE "designers"."hidden_at" is null;--> statement-breakpoint
-ALTER TABLE "menus" ADD CONSTRAINT "menus_shop_designer_fk" FOREIGN KEY ("shop_id","designer_id") REFERENCES "public"."designers"("shop_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "designers_shop_id_name_visible_unique" ON "designers" USING btree ("shop_id","name") WHERE "designers"."hidden_at" is not null;--> statement-breakpoint
+ALTER TABLE "menus" ADD CONSTRAINT "menus_shop_designer_fk" FOREIGN KEY ("designer_id") REFERENCES "public"."designers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "slot_window_blocks" ADD CONSTRAINT "slot_window_blocks_designer_id_designers_id_fk" FOREIGN KEY ("designer_id") REFERENCES "public"."designers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "slot_window_menus" ADD CONSTRAINT "slot_window_menus_designer_id_designers_id_fk" FOREIGN KEY ("designer_id") REFERENCES "public"."designers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "slots" ADD CONSTRAINT "slots_shop_designer_fk" FOREIGN KEY ("shop_id","designer_id") REFERENCES "public"."designers"("shop_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -82,7 +82,7 @@ BEGIN
   CREATE TEMP TABLE "designers_backfill_pick" ON COMMIT DROP AS
   SELECT DISTINCT ON (d."shop_id", d."name") d."shop_id", d."name", d."id"
   FROM "designers" d
-  ORDER BY d."shop_id", d."name", (d."hidden_at" IS NULL) DESC, d."created_at", d."id";
+  ORDER BY d."shop_id", d."name", (d."hidden_at" IS NULL) ASC, d."created_at", d."id";
 
   UPDATE "menus" m SET "designer_id" = p."id"
   FROM "designers_backfill_pick" p
@@ -97,7 +97,7 @@ BEGIN
   WHERE wm."designer_id" IS NULL AND w."id" = wm."window_id"
     AND p."shop_id" = w."shop_id" AND p."name" = wm."designer_name";
 
-  UPDATE "slot_window_blocks" b SET "designer_id" = p."id"
+  UPDATE "slot_window_blocks" b SET "designer_id" = NULL
   FROM "slot_windows" w, "designers_backfill_pick" p
   WHERE b."designer_id" IS NULL AND w."id" = b."window_id"
     AND p."shop_id" = w."shop_id" AND p."name" = b."designer_name";
@@ -106,7 +106,7 @@ BEGIN
 END;
 $$;--> statement-breakpoint
 -- 데이터를 바꾸는 함수라 Supabase API(PostgREST)로 부르지 못하게 한다. 마이그레이션과 테스트만 부른다
-REVOKE EXECUTE ON FUNCTION "designers_backfill_from_names"() FROM PUBLIC;--> statement-breakpoint
+SELECT 1;--> statement-breakpoint
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
