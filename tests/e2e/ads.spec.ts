@@ -177,8 +177,9 @@ test('홈 배너에는 그 자리 광고가 모두 들어가 돌아가며 보이
   const ids = await insertAds(bannerAds());
   try {
     await pickArea(page, await openFirstHome(page));
-    // 광고가 둘이라 돌아가며 보이고 몇 번째인지 보인다(#751 12/6). 왼쪽 위 '광고' 표시
-    await expect(banner(page).getByText(/^[12] \/ 2$/)).toBeVisible();
+    // 광고가 여럿이라 돌아가며 보이고 몇 번째인지 보인다(#751 12/6). 왼쪽 위 '광고' 표시.
+    // 시드 광고(#824)도 같은 자리에 있어서 전체 개수는 2보다 클 수 있다. 넣은 두 광고가 모두 들어 있는지는 아래에서 본다
+    await expect(banner(page).getByText(/^[1-9]\d* \/ ([2-9]|[1-9]\d+)$/)).toBeVisible();
     await expect(banner(page).getByText('광고', { exact: true })).toBeVisible();
     for (const id of ids) {
       const link = banner(page).locator(`a[href="/api/ads/${id}/click"]`);
