@@ -29,6 +29,7 @@ import {
   samplePayoutMidnight,
   seedBusinessNumber,
   seedDevData,
+  insertSeedAds,
   windowRanges,
 } from '../../scripts/seed.mjs';
 
@@ -420,6 +421,24 @@ describeDb('시드 데이터 (실제 DB)', () => {
       expect(new Set(stats.map((row) => row.stat_date))).toEqual(
         new Set(['2026-10-30', '2026-10-31']),
       );
+    });
+  });
+
+  it('광고: 한국 자정 직후(UTC로는 전날)에 넣어도 날짜별 숫자는 한국 날짜로 들어간다 (A-110 ③)', async () => {
+    await withRollbackSql(async (sql) => {
+      const userIds = await createSeedUsers(sql);
+      await seedDevData(sql, { now: NOW, userIds });
+      // NOW로 넣은 시드 광고를 지우고 한국 시간 11/1 00:30(UTC 10/31 15:30)으로 다시 넣는다
+      const adminId = userIds['admin-a'];
+      await sql`delete from ad_daily_stats
+        where ad_id in (select id from ads where created_by = ${adminId})`;
+      await sql`delete from ads where created_by = ${adminId}`;
+      await insertSeedAds(sql, { now: new Date('2026-10-31T15:30:00Z'), adminId });
+      const stats = await sql<{ stat_date: string }[]>`
+        select distinct s.stat_date::text from ad_daily_stats s join ads a on a.id = s.ad_id
+        where a.created_by = ${adminId} order by 1`;
+      // 한국 날짜로 1일 전은 10/31, 2일 전은 10/30. UTC 날짜로 넣으면 10/30·10/29가 된다
+      expect(stats.map((row) => row.stat_date)).toEqual(['2026-10-30', '2026-10-31']);
     });
   });
 
