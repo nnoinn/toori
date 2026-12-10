@@ -16,7 +16,7 @@ import { getRequestNow } from '@/lib/request-time';
 import { getOptionalConsents } from '@/server/auth/customer-account';
 import { getInterestAreas } from '@/server/notifications/interest-areas';
 
-import { readLiveAds } from '../live-ads';
+import { liveAdsOrNone } from '../live-ads';
 import { SearchBox } from '../search-box';
 import { AreaAlert, type AreaAlertState } from './area-alert';
 import { RegionListView } from './region-list-view';
@@ -61,7 +61,7 @@ async function ListContent({ searchParams }: { searchParams: SearchParams }) {
     resolveListArea(location),
     getInterestAreas(),
     getOptionalConsents(),
-    readLiveAds('list_card'),
+    liveAdsOrNone('list_card'),
   ]);
   const isRegion = location.kind === 'region';
   const filters = parseFilters(params);

@@ -24,7 +24,7 @@ import { getInterestAreas } from '@/server/notifications/interest-areas';
 
 import { countFavoriteShops } from './favorites/store';
 import { AreaAlert, type AreaAlertState } from './list/area-alert';
-import { readLiveAds } from './live-ads';
+import { liveAdsOrNone } from './live-ads';
 import {
   LobbyAreaBar,
   LobbyCard,
@@ -45,7 +45,8 @@ export const metadata: Metadata = { title: '홈' };
 // 고객 홈 = 로비 (#215 2장, 11/15 회의 6번·1번, 11/20 정찬형 A안). 주소: /home. 당근 웹처럼:
 // 동네 줄(PC는 가운데 검색 칸, 폰은 줄 아래 검색 칸, C-210) → 바로가기 6칸(C-213) → 왼쪽 매물 칸(곧 시작하는 매물 5개·많이 할인하는 매물 3개), 오른쪽(PC) 지도·관심 동네·관심 샵 상자.
 // 폰은 위쪽 줄에 로고와 알림 종(종은 이 화면에만, #371), 관심 동네 상자는 바로가기 아래(회의 1번), 매물 칸은 3줄씩.
-// 광고 배너(A-110 B안, 11/30 #671): PC는 오른쪽 칸 맨 위, 폰은 바로가기 아래에 그림만. 보일 광고가 없으면 칸이 없다.
+// 광고 배너(A-110 B안, 11/30 #671): PC는 오른쪽 칸 맨 위, 폰은 바로가기 아래에 그림만. 여러 개면 돌아가며 보이고(12/6 nnoinn),
+// 보일 광고가 없으면 칸이 없다.
 // 범위는 매물 목록과 같다(고른 동네, 내 위치면 그 시·군·구). 동네를 아직 안 골랐으면 위치 안내·동네 고르기를 보여준다.
 // 로그인하지 않아도 볼 수 있다(#215 댓글). 관심 샵 매물만 들어갈 때 로그인 화면을 거친다
 export default function CustomerHomePage() {
@@ -124,7 +125,7 @@ async function LobbyContent() {
           selectFavoriteSlots(db, { customerId, now, origin: area.origin }),
         ])
       : null,
-    readLiveAds('home_banner'),
+    liveAdsOrNone('home_banner'),
   ]);
   const alertState: AreaAlertState | null =
     interest.ok && consents.ok
@@ -145,8 +146,13 @@ async function LobbyContent() {
       state={alertState}
     />
   );
-  // 홈 배너는 운영자가 정한 순서의 첫 광고 하나다(#751). 폰·PC 자리에 하나씩 그리고 화면 크기에 맞는 쪽만 보인다
-  const banner = ads[0] ? <AdBanner ad={ads[0]} /> : null;
+  // 홈 배너에는 그 자리의 광고를 운영자가 정한 순서대로 모두 넘긴다. 여러 개면 5초마다 돌아가며 보인다(#751 12/6 nnoinn).
+  // 폰·PC 자리에 같은 배너를 하나씩 그리고 화면 크기에 맞는 쪽만 보인다(숨은 쪽은 보인 수로 세지 않는다).
+  // 두 자리 모두 첫 화면에 바로 보여서 첫 그림을 바로 받는다(eager). sizes가 같아 숨은 쪽도 같은 그림이라 한 번만 받는다
+  const banner =
+    ads.length > 0 ? (
+      <AdBanner ads={ads} sizes="(min-width: 768px) 300px, 100vw" loading="eager" />
+    ) : null;
 
   return (
     <>
