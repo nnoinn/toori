@@ -74,6 +74,7 @@ function ownerConditions(db: DbReader, filter: TargetFilter): SQL[] {
   const conditions: SQL[] = [isNull(owners.withdrawnAt)];
   if (filter.accountId !== null) {
     conditions.push(eq(owners.id, filter.accountId));
+    return conditions;
   }
   const shopConditions: SQL[] = [eq(shops.ownerId, owners.id), eq(shops.status, 'approved')];
   if (filter.regionCodes.length > 0) {
