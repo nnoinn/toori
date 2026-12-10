@@ -523,6 +523,68 @@ export const SEED_CUSTOMERS = [
 ];
 
 /**
+ * 시드 광고(A-110 ③, 12/10). 광고 칸을 넣는 화면(고객 홈 배너·목록 사이 카드, 원장님 대시보드 배너·사장님 혜택)과
+ * 운영자 광고 관리(/admin/ads)를 시드로 보려고 둔다. 시드 운영자(admin-a)가 만든 광고로 넣는다.
+ * 그림은 투리 표지(3:1)를 ad-images 버킷 seed/ 아래에 올려서 쓴다(npm run db:seed가 덮어써서 올린다).
+ * 기간은 넣은 때 하루 전부터 1년 뒤. stats는 [며칠 전, 보인 수, 누른 수] 샘플(운영자 목록 합계가 0이 아니게)
+ */
+export const SEED_AD_IMAGES = {
+  light: { file: 'public/brand/sns/cover-light-1500x500.png', path: 'seed/cover-light-1500x500.png' },
+  dark: { file: 'public/brand/sns/cover-dark-1500x500.png', path: 'seed/cover-dark-1500x500.png' },
+};
+
+/** 시드 광고를 누르면 가는 곳(https만 받는다) */
+export const SEED_AD_LINK = 'https://toori.kr';
+
+export const SEED_ADS = [
+  // 배너는 여러 개면 돌아가며 보여서(#751 12/6) 고객 홈 배너만 둘을 둔다
+  {
+    audience: 'customer',
+    placement: 'home_banner',
+    image: 'light',
+    title: '샘플 광고 · 빈 시간 할인 모아 보기',
+    sortOrder: 0,
+    stats: [
+      [1, 120, 6],
+      [2, 95, 4],
+    ],
+  },
+  {
+    audience: 'customer',
+    placement: 'home_banner',
+    image: 'dark',
+    title: '샘플 광고 · 오늘 임박 특가',
+    sortOrder: 1,
+    stats: [[1, 80, 2]],
+  },
+  {
+    audience: 'customer',
+    placement: 'list_card',
+    image: 'light',
+    title: '샘플 광고 · 관심 동네 알림 받기',
+    description: '새 할인 매물이 올라오면 알려 드려요',
+    sortOrder: 0,
+    stats: [[1, 64, 3]],
+  },
+  {
+    audience: 'owner',
+    placement: 'dashboard_banner',
+    image: 'dark',
+    title: '샘플 광고 · 빈 시간 매물 올리기',
+    sortOrder: 0,
+    stats: [],
+  },
+  {
+    audience: 'owner',
+    placement: 'owner_benefit',
+    image: 'light',
+    title: '샘플 광고 · 원장님 혜택 안내',
+    sortOrder: 0,
+    stats: [],
+  },
+];
+
+/**
  * 시드 운영자(11/14 nnoinn). 운영자 화면을 Claude가 직접 열어 보고 PR 사진을 찍으려고 둔다(`--as admin-a`).
  * 개발 DB에만 있고 고객·원장님 계정은 없다. 운영자 권한(profiles.is_admin)만 켠다
  */

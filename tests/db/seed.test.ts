@@ -1,9 +1,12 @@
 // 시드 명령(scripts/seed.mjs)이 실제 DB 제약을 통과하고, 다시 넣어도 시드가 아닌 데이터는 남기는지 확인한다.
 
+import { readFileSync } from 'node:fs';
+
 import type postgres from 'postgres';
 import { describe, expect, it } from 'vitest';
 
 import { SLOT_STATUSES } from '@/db/schema';
+import { AD_PLACEMENTS } from '@/db/schema/ads';
 import { isValidBusinessNumber } from '@/lib/business-number';
 import { buildShopSettlement } from '@/server/settlements/batch-rules';
 
@@ -12,6 +15,9 @@ import {
   DESIGNER_SEED_SHOP_KEYS,
   ROLLING_SLOTS,
   SEED_ACCOUNTS,
+  SEED_AD_IMAGES,
+  SEED_AD_LINK,
+  SEED_ADS,
   SEED_SHOPS,
   SETTLEMENT_SAMPLE_FEE_RATE,
   SETTLEMENT_SAMPLES,
@@ -265,6 +271,45 @@ describe('디자이너 이름 비교용 샵 (S-110, 12/6)', () => {
   });
 });
 
+describe('시드 광고 (A-110 ③, 12/10)', () => {
+  /** PNG 파일 머리(IHDR)의 가로·세로 */
+  function pngSize(file: string) {
+    const bytes = readFileSync(file);
+    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+  }
+
+  it('자리가 그 대상의 자리이고, 네 자리에 하나 이상씩 있다(고객 홈 배너는 돌아가는 모습을 보게 둘)', () => {
+    for (const ad of SEED_ADS) {
+      expect(AD_PLACEMENTS[ad.audience as keyof typeof AD_PLACEMENTS]).toContain(ad.placement);
+    }
+    const count = (placement: string) => SEED_ADS.filter((ad) => ad.placement === placement).length;
+    expect(Object.values(AD_PLACEMENTS).flat().map(count)).toEqual([2, 1, 1, 1]);
+  });
+
+  it('운영자 광고 관리의 입력 규칙을 지킨다: 제목 30자, 설명은 목록 사이 카드만 40자, https 링크, 순서 0~999', () => {
+    expect(SEED_AD_LINK.startsWith('https://')).toBe(true);
+    for (const ad of SEED_ADS) {
+      expect(Array.from(ad.title).length).toBeLessThanOrEqual(30);
+      const description = 'description' in ad ? ad.description : undefined;
+      if (ad.placement === 'list_card') {
+        expect(Array.from(description ?? '').length).toBeLessThanOrEqual(40);
+      } else {
+        expect(description).toBeUndefined();
+      }
+      expect(Number.isInteger(ad.sortOrder) && ad.sortOrder >= 0 && ad.sortOrder <= 999).toBe(true);
+    }
+  });
+
+  it('그림은 투리 표지 파일이고 3:1이다', () => {
+    for (const ad of SEED_ADS) expect(Object.keys(SEED_AD_IMAGES)).toContain(ad.image);
+    for (const image of Object.values(SEED_AD_IMAGES)) {
+      const { width, height } = pngSize(image.file);
+      expect(width / height).toBe(3);
+      expect(image.path.startsWith('seed/')).toBe(true);
+    }
+  });
+});
+
 describeDb('시드 데이터 (실제 DB)', () => {
   it('DB 제약을 통과하고, 다시 넣어도 같은 수이며 시드가 아닌 데이터는 남긴다', async () => {
     await withRollbackSql(async (sql) => {
@@ -311,7 +356,25 @@ describeDb('시드 데이터 (실제 DB)', () => {
         account_last4: '0000',
       })}`;
 
+      // 광고(A-110 ③): 시드 운영자가 운영자 화면에서 시험으로 만든 광고는 다시 넣을 때 지우고, 다른 운영자 광고는 남긴다
+      const adRow = (createdBy: string) => ({
+        audience: 'customer',
+        placement: 'home_banner',
+        image_path: 'ads/test.png',
+        title: '시험 광고',
+        link_url: 'https://example.com',
+        starts_at: NOW,
+        ends_at: new Date(NOW.getTime() + 24 * HOUR),
+        created_by: createdBy,
+      });
+      const [triedAd] = await sql<{ id: string }[]>`
+        insert into ads ${sql(adRow(userIds['admin-a']))} returning id`;
+      await sql`insert into ad_daily_stats ${sql({ ad_id: triedAd.id, stat_date: '2026-11-01', impressions: 1 })}`;
       const otherShopId = await createOtherShop(sql);
+      const [teammate] = await sql<{ id: string }[]>`
+        select id from profiles where email = 'teammate@test.invalid'`;
+      const [otherAd] = await sql<{ id: string }[]>`
+        insert into ads ${sql(adRow(teammate.id))} returning id`;
       const second = await seedDevData(sql, { now: new Date(NOW.getTime() + HOUR), userIds });
       expect(second).toEqual(first);
       expect(await countSeedRows(sql, userIds)).toEqual({
@@ -327,6 +390,36 @@ describeDb('시드 데이터 (실제 DB)', () => {
           (select count(*)::int from settlement_holds where shop_id = ${target.shop_id}) as holds,
           (select count(*)::int from payout_account_changes where shop_id = ${target.shop_id}) as changes`;
       expect(left).toEqual({ agreed: 0, holds: 0, changes: 0 });
+      const ads = await sql<
+        { id: string }[]
+      >`select id from ads where id in ${sql([triedAd.id, otherAd.id])}`;
+      expect(ads.map((ad) => ad.id)).toEqual([otherAd.id]);
+    });
+  });
+
+  it('광고: 시드 운영자가 만든 5개가 넣은 때 하루 전부터 1년 뒤까지 켜져 있고, 날짜별 숫자는 한국 날짜로 들어간다 (A-110 ③)', async () => {
+    await withRollbackSql(async (sql) => {
+      const userIds = await createSeedUsers(sql);
+      const result = await seedDevData(sql, { now: NOW, userIds });
+      expect(result.ads).toBe(SEED_ADS.length);
+      const ads = await sql<
+        { id: string; placement: string; enabled: boolean; starts_at: Date; ends_at: Date }[]
+      >`select id, placement, enabled, starts_at, ends_at from ads
+        where created_by = ${userIds['admin-a']} order by placement, sort_order`;
+      expect(ads).toHaveLength(SEED_ADS.length);
+      for (const ad of ads) {
+        expect(ad.enabled).toBe(true);
+        expect(ad.starts_at.getTime()).toBe(NOW.getTime() - 24 * HOUR);
+        expect(ad.ends_at.getTime()).toBe(NOW.getTime() + 365 * 24 * HOUR);
+      }
+      const stats = await sql<{ stat_date: string; impressions: number; clicks: number }[]>`
+        select stat_date::text, impressions, clicks from ad_daily_stats
+        where ad_id in ${sql(ads.map((ad) => ad.id))} order by stat_date, impressions`;
+      expect(stats).toHaveLength(SEED_ADS.flatMap((ad) => ad.stats).length);
+      // NOW는 11/1 14:03(한국 시간)이라 1일 전은 10/31, 2일 전은 10/30
+      expect(new Set(stats.map((row) => row.stat_date))).toEqual(
+        new Set(['2026-10-30', '2026-10-31']),
+      );
     });
   });
 
