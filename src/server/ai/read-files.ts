@@ -4,7 +4,7 @@
 // - 키(ANTHROPIC_API_KEY)가 없으면 부르지 않고 AI_UNAVAILABLE
 // - 운영(VERCEL_ENV=production)이 아니면 가장 싼 모델만 쓴다. 로컬 시험에서만 AI_MODEL_OVERRIDE로 바꿀 수 있다(chooseAiModel)
 // - 파일 5장·답 토큰(max_tokens)·한도를 넘지 않는다. 한도는 ai_calls 줄 수로 센다(ai-calls-store.ts)
-// - 실패하면 한 번만 다시 부른다. SDK가 저절로 다시 부르는 것은 끈다(maxRetries: 0)
+// - 실패하면 한 번만 다시 부른다(거절·잘린 답은 다시 불러도 같아서 부르지 않는다). SDK가 저절로 다시 부르는 것은 끈다(maxRetries: 0)
 // - 실제로 부를 때마다 ai_calls에 모델·토큰·성공 여부를 한 줄 남긴다(다시 부르기도 따로 한 줄)
 // 사람이 누를 때(사진 올리기, 입점 신청 저장) 한 번만 부른다. 화면을 그릴 때나 반복문·예약 작업에서 부르지 않는다.
 // 자동 테스트는 진짜 AI를 부르지 않는다. 테스트 설정이 키를 비우고(vitest.config.mts), 테스트는 readFilesWith에 가짜 callModel을 넘긴다.
@@ -198,13 +198,16 @@ type Judged<T> = { ok: true; value: T } | { ok: false; error: AiErrorCode; retry
  * 한 번 부른 결과를 판단한다.
  * - API 오류: 지금 쓸 수 없음. 잠깐 생긴 오류(연결·시간 초과·과부하)만 다시 부른다
  * - 거절(refusal): 읽지 못함. 같은 파일을 다시 보내도 거절하므로 다시 부르지 않는다
- * - 답이 JSON이 아니거나 모양과 다름(답이 잘린 경우 포함): 읽지 못함. 한 번 다시 부른다
+ * - 답이 잘림(max_tokens): 읽지 못함. 같은 토큰 한도로 다시 불러도 또 잘리므로 다시 부르지 않는다(#801 리뷰)
+ * - 답이 JSON이 아니거나 모양과 다름: 읽지 못함. 한 번 다시 부른다
  */
 export function judgeOutcome<T>(outcome: AiCallOutcome, schema: z.ZodType<T>): Judged<T> {
   if (outcome.kind === 'error') {
     return { ok: false, error: 'AI_UNAVAILABLE', retry: outcome.retryable };
   }
   if (outcome.stopReason === 'refusal') return { ok: false, error: 'AI_UNREADABLE', retry: false };
+  if (outcome.stopReason === 'max_tokens')
+    return { ok: false, error: 'AI_UNREADABLE', retry: false };
   if (outcome.text === null) return { ok: false, error: 'AI_UNREADABLE', retry: true };
   let parsed: unknown;
   try {

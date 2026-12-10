@@ -189,9 +189,10 @@ describe('compareBusinessDoc 원장님이 적은 값과 비교', () => {
     ]);
   });
 
-  it('업태·종목에 미용·헤어·네일·속눈썹이 있으면 허용 업종이다', () => {
+  it('업태·종목에 미용업·헤어·네일·속눈썹이 있으면 허용 업종이다(띄어 써도 같다)', () => {
     for (const [businessType, businessItem] of [
       ['서비스업', '일반미용업'],
+      ['서비스업', '피부 미용업'],
       ['서비스', '네일아트'],
       ['서비스업', '속눈썹 연장'],
       ['미용업', null],
@@ -207,6 +208,15 @@ describe('compareBusinessDoc 원장님이 적은 값과 비교', () => {
     ]);
     expect(compare({ businessType: null, businessItem: null })).toEqual([
       { code: 'category_not_allowed' },
+    ]);
+  });
+
+  it("'미용'만 있고 '미용업'이 아니면(미용재료 도소매 등) 허용 업종이 아니다", () => {
+    expect(compare({ businessType: '도소매', businessItem: '미용재료' })).toEqual([
+      { code: 'category_not_allowed', document: '도소매 / 미용재료' },
+    ]);
+    expect(compare({ businessType: '도매 및 소매업', businessItem: '미용재료 도소매' })).toEqual([
+      { code: 'category_not_allowed', document: '도매 및 소매업 / 미용재료 도소매' },
     ]);
   });
 
