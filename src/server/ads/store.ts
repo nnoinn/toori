@@ -47,7 +47,7 @@ export async function readLiveAds(
         gt(ads.endsAt, input.now),
       ),
     )
-    .orderBy(asc(ads.createdAt), asc(ads.id));
+    .orderBy(asc(ads.sortOrder), asc(ads.createdAt), asc(ads.id));
 }
 
 /**
@@ -66,6 +66,7 @@ export async function addAdImpressions(
     from "ads" a
     where a."id" in ${input.adIds}
       and a."enabled"
+      and a."starts_at" <= ${now}::timestamptz
       and a."ends_at" > ${now}::timestamptz
     on conflict ("ad_id", "stat_date")
       do update set "impressions" = "ad_daily_stats"."impressions" + 1
@@ -101,7 +102,7 @@ export async function readAdClickTarget(
 export async function addAdClick(db: DbWriter, input: { adId: string; now: Date }): Promise<void> {
   await db
     .insert(adDailyStats)
-    .values({ adId: input.adId, statDate: input.now.toISOString().slice(0, 10), clicks: 1 })
+    .values({ adId: input.adId, statDate: kstDateKey(input.now), clicks: 1 })
     .onConflictDoUpdate({
       target: [adDailyStats.adId, adDailyStats.statDate],
       set: { clicks: sql`${adDailyStats.clicks} + 1` },
