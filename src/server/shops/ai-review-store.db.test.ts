@@ -226,6 +226,7 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
       await withRollback(async (tx) => {
         const { shopId } = await pendingShop(tx);
         const saved = await saveShopReview(tx as unknown as Db, {
+          autoApprove: true,
           shopId,
           appliedAt: APPLIED_AT,
           readValues: READ,
@@ -257,11 +258,38 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
       });
     });
 
+    it('자동 승인이 꺼져 있으면(기본) 걸린 이유가 없어도 운영자 확인 필요(auto_approve_off)로 남기고 샵은 승인 대기 그대로다', async () => {
+      await withRollback(async (tx) => {
+        const { shopId } = await pendingShop(tx);
+        const saved = await saveShopReview(tx as unknown as Db, {
+          autoApprove: false,
+          shopId,
+          appliedAt: APPLIED_AT,
+          readValues: READ,
+          model: 'claude-haiku-5-5',
+          issues: [],
+        });
+        expect(saved).toEqual({ result: 'needs_admin' });
+        expect(await shopRow(tx, shopId)).toMatchObject({ status: 'pending', reviewedBy: null });
+        expect(await shopActions(tx, shopId)).toEqual([]);
+        expect(await reviewRows(tx, shopId)).toEqual([
+          {
+            result: 'needs_admin',
+            issues: [{ code: 'auto_approve_off' }],
+            readValues: READ,
+            model: 'claude-haiku-5-5',
+            sameAppliedAt: true,
+          },
+        ]);
+      });
+    });
+
     it('걸린 이유가 있으면 운영자 확인 필요로 남기고 샵은 승인 대기 그대로, 운영자 작업 기록은 없다', async () => {
       await withRollback(async (tx) => {
         const { shopId } = await pendingShop(tx);
         const issues = [{ code: 'ai_failed' }, { code: 'nts_unavailable' }];
         const saved = await saveShopReview(tx as unknown as Db, {
+          autoApprove: true,
           shopId,
           appliedAt: APPLIED_AT,
           readValues: null,
@@ -283,6 +311,7 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
         const { shopId } = await pendingShop(tx);
         await reviewShop(tx as unknown as Db, { shopId, adminId, decision: 'approve' });
         const saved = await saveShopReview(tx as unknown as Db, {
+          autoApprove: true,
           shopId,
           appliedAt: APPLIED_AT,
           readValues: READ,
@@ -308,6 +337,7 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
           .set({ appliedAt: sql`${shops.appliedAt} + interval '1 second'` })
           .where(eq(shops.id, shopId));
         const saved = await saveShopReview(tx as unknown as Db, {
+          autoApprove: true,
           shopId,
           appliedAt: APPLIED_AT,
           readValues: READ,
@@ -333,6 +363,7 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
       await withRollback(async (tx) => {
         const { shopId } = await pendingShop(tx);
         const input = {
+          autoApprove: true,
           shopId,
           appliedAt: APPLIED_AT,
           readValues: READ,
@@ -352,6 +383,7 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
       await withRollback(async (tx) => {
         expect(
           await saveShopReview(tx as unknown as Db, {
+            autoApprove: true,
             shopId: crypto.randomUUID(),
             appliedAt: APPLIED_AT,
             readValues: null,

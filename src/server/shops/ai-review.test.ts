@@ -98,6 +98,7 @@ describe('reviewShopApplication', () => {
       expect.objectContaining({ purpose: 'business_doc', ownerId: 'owner-1', files: [FILE] }),
     );
     expect(state.saveReview).toHaveBeenCalledExactlyOnceWith('tx', {
+      autoApprove: false,
       shopId: SHOP,
       appliedAt: APPLIED_AT,
       readValues: {
