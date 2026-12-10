@@ -33,7 +33,7 @@ export async function selectAdminAds(db: DbReader): Promise<AdminAdRow[]> {
   const totals = db
     .select({
       adId: adDailyStats.adId,
-      impressions: sql<number>`sum(${adDailyStats.impressions})::int`.as('impressions'),
+      impressions: sql<number>`max(${adDailyStats.impressions})::int`.as('impressions'),
       clicks: sql<number>`sum(${adDailyStats.clicks})::int`.as('clicks'),
     })
     .from(adDailyStats)
@@ -53,7 +53,7 @@ export async function selectAdminAds(db: DbReader): Promise<AdminAdRow[]> {
       sortOrder: ads.sortOrder,
       enabled: ads.enabled,
       impressions: sql<number>`coalesce(${totals.impressions}, 0)`,
-      clicks: sql<number>`coalesce(${totals.clicks}, 0)`,
+      clicks: sql<number>`${totals.clicks}`,
     })
     .from(ads)
     .leftJoin(totals, eq(totals.adId, ads.id))
