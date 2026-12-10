@@ -7,6 +7,7 @@ import { and, asc, eq, inArray, lt } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { orders } from '@/db/schema';
+import type { ExtraOption } from '@/db/schema/shops';
 import { CHECKOUT_CONSENT_VERSIONS } from '@/server/policy';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert'>;
@@ -21,10 +22,14 @@ export type NewPendingOrder = {
   slotId: string;
   customerId: string;
   salePrice: number;
+  /** 고른 추가 요금 옵션 줄(S-111 ②). 매물의 줄을 그대로 복사해서 나중에 매물을 고쳐도 그대로다. 안 고르면 빈 목록이나 생략 */
+  extraOptions?: ExtraOption[];
+  /** 고른 옵션 금액 합(할인 없는 정가). 안 고르면 0이나 생략 */
+  optionsAmount?: number;
   /** 고른 쿠폰. 결제를 확정할 때 '사용됨'이 된다(#300). 안 쓰면 null이나 생략 */
   couponId?: string | null;
   couponAmount: number;
-  /** 실제 결제액 = 판매가 − 쿠폰. 포트원 결제 검증 기준 */
+  /** 실제 결제액 = 예약 금액(판매가 + 옵션 금액) − 쿠폰. 포트원 결제 검증 기준 */
   amount: number;
   /** 결제 버튼 위 필수 동의 2개(환불 규정, 예약자 정보 제공)를 받은 시각(서버 시각) */
   agreedAt: Date;

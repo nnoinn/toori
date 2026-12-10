@@ -4,10 +4,11 @@
 
 import 'server-only';
 
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
+  orders,
   refunds,
   type ReservationStatus,
   reservations,
@@ -18,10 +19,10 @@ import { ok, type Result } from '@/lib/result';
 import { CANCEL_REFUND_REASONS } from '@/server/refunds/refund-store';
 
 import { visitFail } from './errors';
-import { visitBlockReason } from './rules';
+import { pickSkippedOptions, type SkippedOptions, visitBlockReason } from './rules';
 import type { RecordedVisit } from './types';
 
-type Db = Pick<ReturnType<typeof getDb>, 'select' | 'update'>;
+type Db = Pick<ReturnType<typeof getDb>, 'select' | 'update' | 'insert'>;
 
 /**
  * 이 샵의 예약을 방문 완료·노쇼로 처리한다. 트랜잭션 안에서 부른다.
@@ -29,6 +30,8 @@ type Db = Pick<ReturnType<typeof getDb>, 'select' | 'update'>;
  * 처리하면 예약은 이용 완료 + 방문 결과·처리 시각·처리한 사람, 매물은 '완료'.
  * 손님 취소·합의 후 취소·원장님 귀책 취소의 환불이 진행 중이면 막는다(CANCEL_IN_PROGRESS). 합의 후 취소는 시작 뒤에도 할 수 있어서,
  * 환불이 도는 사이 방문 처리가 끼면 돈은 돌아갔는데 예약이 '완료'로 남을 수 있다(#320)
+ * 방문 완료면 원장님이 하지 않았다고 뺀 옵션(S-111 ②, #659)을 같이 남기고, 돌려줄 돈이 있으면 진행 중(requested) 옵션 환불 기록을
+ * 같은 트랜잭션에서 넣는다. 포트원 환불은 저장한 뒤 runOptionSkippedRefund가 한다(고를 것 1 (가)). 뺀 옵션이 틀리면 INVALID_INPUT
  * 정산 내역(settlement_items)은 결제 수수료율이 정해진 뒤(W15·W20) 처리된 예약에서 만든다
  */
 export async function recordVisitInTx(
@@ -41,6 +44,8 @@ export async function recordVisitInTx(
     recordedBy: string;
     /** 서버 시각. 시작 전인지 보는 기준이자 처리 시각 */
     now: Date;
+    /** 하지 않았다고 뺀 옵션 id(손님이 고른 옵션 중). 비우거나 넘기지 않으면 빼지 않는다. 노쇼에는 넣을 수 없다 */
+    skippedOptionIds?: readonly string[];
   },
 ): Promise<Result<RecordedVisit>> {
   const [target] = await tx
@@ -81,6 +86,9 @@ export async function recordVisitInTx(
     .limit(1);
   if (pending) return visitFail('CANCEL_IN_PROGRESS');
 
+  const skipped = await readSkippedOptions(tx, input);
+  if (!skipped) return visitFail('INVALID_INPUT');
+
   await tx
     .update(reservations)
     .set({
@@ -88,8 +96,25 @@ export async function recordVisitInTx(
       visitResult: input.result,
       visitRecordedAt: input.now,
       visitRecordedBy: input.recordedBy,
+      skippedOptionIds: skipped.optionIds,
+      skippedOptionsAmount: skipped.optionsAmount,
     })
     .where(eq(reservations.id, input.reservationId));
+  if (skipped.orderId && skipped.refundAmount > 0) {
+    // 예약 줄을 잠근 채 진행 중 환불이 없음을 봤고 다른 환불도 예약 줄을 잠근 뒤 넣으므로 겹치지 않는다.
+    // 옵션 환불은 예약 하나에 하나다(refunds_option_skipped_unique). 방문 처리가 한 번이라 두 번 넣을 일이 없다
+    await tx.insert(refunds).values({
+      orderId: skipped.orderId,
+      reservationId: input.reservationId,
+      reason: 'option_skipped',
+      status: 'requested',
+      band: null,
+      penaltyRate: 0,
+      refundAmount: skipped.refundAmount,
+      penaltyAmount: 0,
+      createdAt: input.now,
+    });
+  }
   // 노쇼도 매물은 '완료'다(노쇼는 매물 상태가 아니라 예약에 기록한다, S-405)
   await tx.update(slots).set({ status: 'completed' }).where(eq(slots.id, target.slotId));
 
@@ -97,5 +122,33 @@ export async function recordVisitInTx(
     reservationId: input.reservationId,
     visitResult: input.result,
     recordedAt: input.now.toISOString(),
+    skippedOptionNames: skipped.optionNames,
   });
+}
+
+/**
+ * 뺀 옵션을 주문(손님이 고른 옵션·실제 결제액·이미 돌려준 금액)과 맞춰 본다. 뺄 수 없으면 null.
+ * 빼지 않으면 주문을 읽지 않는다(지금까지의 방문 처리와 같다)
+ */
+async function readSkippedOptions(
+  tx: Db,
+  input: { reservationId: string; result: VisitResult; skippedOptionIds?: readonly string[] },
+): Promise<(SkippedOptions & { orderId: string | null }) | null> {
+  const skippedOptionIds = input.skippedOptionIds ?? [];
+  if (skippedOptionIds.length === 0) {
+    return { orderId: null, optionIds: [], optionNames: [], optionsAmount: 0, refundAmount: 0 };
+  }
+  const [order] = await tx
+    .select({
+      orderId: orders.id,
+      orderOptions: orders.extraOptions,
+      paidAmount: orders.amount,
+      refundedAmount: sql<number>`coalesce((select sum(r.refund_amount) from ${refunds} r where r.order_id = ${orders.id} and r.status = 'done'), 0)::int`,
+    })
+    .from(reservations)
+    .innerJoin(orders, eq(orders.id, reservations.orderId))
+    .where(eq(reservations.id, input.reservationId));
+  if (!order) return null;
+  const skipped = pickSkippedOptions({ ...order, result: input.result, skippedOptionIds });
+  return skipped && { ...skipped, orderId: order.orderId };
 }

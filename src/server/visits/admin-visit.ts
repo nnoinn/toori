@@ -5,7 +5,8 @@
 //
 // - recordVisitAsAdmin: 원장님 함수(recordVisitInTx)를 그 예약의 샵으로 그대로 불러서 결과와 금액이 원장님이 한 것과 같다
 //   (시작 전·취소 진행 중·이미 처리함 막기도 같다). 처리 기록 visit.record("결과: 사유"). 노쇼면 손님에게 원장님이 했을 때와 같은
-//   노쇼 알림이 가고, 원장님에게는 운영자가 대신 처리했다는 알림이 간다
+//   노쇼 알림이 가고, 원장님에게는 운영자가 대신 처리했다는 알림이 간다. 방문 완료면 하지 않은 옵션(skippedOptionIds, S-111 ②)을
+//   원장님처럼 뺄 수 있고 저장한 뒤 바로 그 금액을 돌려준다. 원장님 알림에 뺀 옵션이 정산에서 빠진다고 적는다(12/10)
 // - reverseNoShowAsAdmin: 노쇼를 방문으로 바꾼다. 확인 중인 이의제기가 있으면 결론으로 하게 막고, 정산에 묶인 뒤에는 막는다.
 //   처리 기록 visit.override(이의제기 결론 "노쇼 취소"와 같다). 손님·원장님에게 바로잡혔다는 알림이 간다
 
@@ -23,6 +24,8 @@ import {
   notifyNoShowReversed,
   notifyVisitRecordedByAdmin,
 } from '@/server/notifications/alerts';
+import { optionIdsSchema } from '@/server/payments/options';
+import { runOptionSkippedRefund } from '@/server/refunds/option-refund-flow';
 
 import { adminVisitFail } from './admin-errors';
 import { readReservationShopId, reverseNoShowInTx } from './admin-visit-store';
@@ -37,6 +40,8 @@ export async function recordVisitAsAdmin(input: {
   reservationId: string;
   result: VisitResult;
   reason: string;
+  /** 하지 않았다고 뺀 옵션 id(손님이 고른 옵션 중, 방문 완료일 때만). 없으면 빼지 않는다 */
+  skippedOptionIds?: string[];
 }): Promise<Result<RecordedVisit>> {
   const auth = await requireAdmin();
   if (!auth.ok) return auth;
@@ -45,6 +50,9 @@ export async function recordVisitAsAdmin(input: {
   }
   const result = resultSchema.safeParse(input?.result);
   if (!result.success) return adminVisitFail('INVALID_INPUT');
+  const skipped = optionIdsSchema.optional().safeParse(input?.skippedOptionIds);
+  if (!skipped.success) return adminVisitFail('INVALID_INPUT');
+  const skippedOptionIds = skipped.data ?? [];
   const reason = toAdminReason(input?.reason);
   if (!reason.ok) return adminVisitFail(reason.problem);
 
@@ -59,6 +67,7 @@ export async function recordVisitAsAdmin(input: {
       result: result.data,
       recordedBy: auth.data.userId,
       now,
+      skippedOptionIds,
     });
     if (!visit.ok) return visit;
     await recordAdminAction(tx, {
@@ -72,7 +81,11 @@ export async function recordVisitAsAdmin(input: {
   });
   if (recorded.ok) {
     if (result.data === 'no_show') notifyNoShow(db, input.reservationId);
-    notifyVisitRecordedByAdmin(db, input.reservationId, result.data);
+    notifyVisitRecordedByAdmin(db, input.reservationId, result.data, {
+      skippedOptionNames: recorded.data.skippedOptionNames,
+    });
+    // 원장님 처리와 같이 저장한 뒤 바로 돌려준다. 끝내지 못하면 결제 정리 작업이 마무리한다
+    if (skippedOptionIds.length > 0) await runOptionSkippedRefund(db, input.reservationId, now);
   }
   return recorded;
 }

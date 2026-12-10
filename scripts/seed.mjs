@@ -163,6 +163,9 @@ async function clearSeedData(sql, userIds) {
   // 정가 변경 기록(A-113, 0033)은 팀원이 시드 메뉴 정가를 고치면 생기고 메뉴를 가리킨다
   await sql`delete from menu_price_changes where menu_id in (select id from menus where shop_id in (${seedShops()}))`;
   await sql`delete from menus where shop_id in (${seedShops()})`;
+  // 디자이너 목록(S-414, 0035)은 샵을 가리키고 메뉴·매물·시간대 서비스·부분 마감이 가리켜서 그것들 뒤, 샵 앞에 지운다
+  // (마이그레이션이 시드 메뉴의 디자이너 이름으로 디자이너를 만든다)
+  await sql`delete from designers where shop_id in (${seedShops()})`;
   // 탈퇴 기록(#154)은 샵·계정을 가리키므로 먼저 지운다
   await sql`delete from account_withdrawals where user_id in ${sql(userIds)}`;
   // AI 입점 심사 결과(A-115, 0034)는 샵을, AI 호출 기록(0034)은 원장님 계정을 가리킨다(시드 샵으로 다시 신청하거나 메뉴판을 읽으면 생긴다)

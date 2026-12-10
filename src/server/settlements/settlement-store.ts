@@ -23,6 +23,7 @@ import {
   cancelRefund,
   cancelRefundJoin,
   narrowSettleTarget,
+  settleAmountColumns,
   settleTargetColumns,
 } from './settle-query';
 
@@ -52,7 +53,7 @@ export async function readShopSettlementRows(
       ...settleTargetColumns,
       menuName: slots.menuName,
       listPrice: slots.listPrice,
-      salePrice: slots.salePrice,
+      ...settleAmountColumns,
       discountRate: slots.discountRate,
       couponUsed: sql<boolean>`${orders.couponId} is not null`,
       // 확인 중 이의제기가 있으면 정산 보류(#350 3장, 이의제기 쪽 조건 하나를 같이 쓴다)
@@ -122,6 +123,9 @@ export async function readShopSettlementRows(
     menuName: row.menuName,
     listPrice: row.listPrice,
     salePrice: row.salePrice,
+    optionsAmount: row.optionsAmount,
+    skippedOptionsAmount: row.skippedOptionsAmount,
+    newCustomer: row.newCustomer === true,
     discountRate: row.discountRate,
     couponUsed: row.couponUsed,
     cancelPenaltyRate: row.cancelPenaltyRate,

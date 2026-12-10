@@ -14,6 +14,7 @@ import { getRequestNow } from '@/lib/request-time';
 import { violatedConstraint } from '@/lib/db-error';
 import { fail, ok } from '@/lib/result';
 import { requireCustomer, requireShopOwner } from '@/server/auth';
+import { queueConditionAlerts } from '@/server/notifications/condition-alerts';
 import { paymentFail, type PaymentResult } from '@/server/payments/errors';
 import type { HoldInfo } from '@/server/payments/types';
 import { assertShopApproved, assertShopCanPublish } from '@/server/shops';
@@ -53,7 +54,8 @@ const createSchema = z.object({
 /**
  * 원장님 ③ 확인 → [등록하기]. 켜진 묶음마다 시간대 하나로 저장한다(전부 저장하거나 하나도 저장하지 않는다).
  * 같은 묶음 디자이너(이름이 같거나 한쪽이라도 빈 서비스)가 든 시간대와 겹치면 WINDOW_OVERLAP과 무엇과 겹쳤는지 알리는 문구(S-110 2-2).
- * 확인(rules.ts) 뒤에 다른 요청이 같은 시간을 먼저 저장했으면 DB 트리거가 막고 WINDOW_OVERLAP(기본 문구)
+ * 확인(rules.ts) 뒤에 다른 요청이 같은 시간을 먼저 저장했으면 DB 트리거가 막고 WINDOW_OVERLAP(기본 문구).
+ * 저장하면 조건 알림(C-604)을 응답 뒤로 예약한다(미리 올린 시간대는 게시 시각 뒤 5분 작업이 보낸다)
  */
 export async function createSlotWindows(
   shopId: string,
@@ -106,6 +108,7 @@ export async function createSlotWindows(
         menus: checked.menus,
       }),
     );
+    queueConditionAlerts({ windowIds: saved.map((window) => window.id) });
     return ok({
       windows: saved.map((window) => ({
         windowId: window.id,
