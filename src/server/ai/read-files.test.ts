@@ -276,11 +276,21 @@ describe('readFilesWith 다시 부르기(최대 1번)', () => {
     expect(records[0]).toMatchObject({ ok: false, error: 'AI_UNREADABLE', inputTokens: 1200 });
   });
 
-  it('답이 JSON이 아니거나(잘린 답 포함) 비어 있으면 한 번 다시 부른다', async () => {
-    const cut = answer('{"name": "여성', 'max_tokens');
-    expect((await run([cut, GOOD])).result.ok).toBe(true);
+  it('답이 잘리면(max_tokens) 읽지 못함이고 다시 부르지 않는다. 같은 한도로 다시 불러도 또 잘려서. 쓴 토큰은 남긴다', async () => {
+    // 잘린 글이 우연히 JSON 모양이어도 잘린 답으로 본다
+    for (const text of ['{"name": "여성', JSON.stringify({ name: '여성 커트', price: 25000 })]) {
+      const { result, records, calls } = await run([answer(text, 'max_tokens'), GOOD]);
+      expect(!result.ok && result.error.code).toBe('AI_UNREADABLE');
+      expect(calls).toBe(1);
+      expect(records[0]).toMatchObject({ ok: false, error: 'AI_UNREADABLE', inputTokens: 1200 });
+    }
+  });
+
+  it('답이 JSON이 아니거나 비어 있으면 한 번 다시 부른다', async () => {
+    const broken = answer('여성 커트 25000원');
+    expect((await run([broken, GOOD])).result.ok).toBe(true);
     expect((await run([answer(null), GOOD])).result.ok).toBe(true);
-    const twice = await run([cut, cut, GOOD]);
+    const twice = await run([broken, broken, GOOD]);
     expect(!twice.result.ok && twice.result.error.code).toBe('AI_UNREADABLE');
     expect(twice.calls).toBe(2);
   });

@@ -21,6 +21,8 @@ import { readStaleOrders } from '@/server/payments/order-store';
 import { sweepOneOrder } from '@/server/payments/sweep-orders';
 import { STALE_CANCEL_MINUTES, STALE_ORDER_MINUTES } from '@/server/policy';
 import { type SettleResult, settleRequestedCancel } from '@/server/refunds/finish-cancel';
+import { settleStaleOptionRefund } from '@/server/refunds/option-refund-flow';
+import { readStaleOptionRefunds } from '@/server/refunds/option-refund-store';
 import { readStaleCancels } from '@/server/refunds/refund-store';
 
 import { recordAdminAction } from './action-store';
@@ -83,7 +85,10 @@ export async function retryStuckOrder(
   return ok({ orderId: order.orderId, result });
 }
 
-/** 환불 [다시 시도]. 진행 중인 취소가 없으면 CANCEL_NOT_FOUND, 아직 진행 중일 수 있으면 TOO_SOON */
+/**
+ * 환불 [다시 시도]. 진행 중인 취소가 없으면 CANCEL_NOT_FOUND, 아직 진행 중일 수 있으면 TOO_SOON.
+ * 하지 않은 옵션 돌려주기(S-111 ②)도 같은 목록에 있어서, 취소 환불이 없으면 옵션 환불을 정리 작업과 같이 처리한다(취소 내역을 보고 끝내거나 다시 요청)
+ */
 export async function retryStuckCancel(
   input: RetryStuckCancelInput,
 ): Promise<PaymentIssueResult<RetriedCancel>> {
@@ -97,12 +102,14 @@ export async function retryStuckCancel(
   const now = await getRequestNow();
   const db = getDb();
 
-  const [request] = await readStaleCancels(db, {
+  const stale = {
     requestedBefore: minutesBefore(now, STALE_CANCEL_MINUTES),
     limit: 1,
     reservationId: input.reservationId,
-  });
-  if (!request) {
+  };
+  const [request] = await readStaleCancels(db, stale);
+  const [optionRefund] = request ? [] : await readStaleOptionRefunds(db, stale);
+  if (!request && !optionRefund) {
     return paymentIssueFail(
       (await hasRequestedCancel(db, input.reservationId)) ? 'TOO_SOON' : 'CANCEL_NOT_FOUND',
     );
@@ -110,12 +117,14 @@ export async function retryStuckCancel(
 
   let result: SettleResult = 'left';
   try {
-    result = await settleRequestedCancel(db, request, now);
+    result = request
+      ? await settleRequestedCancel(db, request, now)
+      : await settleStaleOptionRefund(db, optionRefund, now);
   } catch (error) {
     // 정리 작업처럼 left로 보고 다음 실행(또는 다음 [다시 시도])이 이어서 한다
     console.error(
       '[admin] 환불 다시 시도 실패:',
-      request.reservationId,
+      input.reservationId,
       error instanceof Error ? error.name : 'unknown',
     );
   }
@@ -123,10 +132,10 @@ export async function retryStuckCancel(
     adminId: auth.data.userId,
     action: 'refund.retry',
     targetType: 'reservation',
-    targetId: request.reservationId,
+    targetId: input.reservationId,
     memo: `${result}: ${reason.reason}`,
   });
-  return ok({ reservationId: request.reservationId, result });
+  return ok({ reservationId: input.reservationId, result });
 }
 
 /** 금액 확인이 필요한 환불 [확인함]. 확인할 것이 없으면 NO_REVIEW_NEEDED, 이미 확인했으면 ALREADY_CHECKED */

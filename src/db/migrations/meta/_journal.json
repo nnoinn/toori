@@ -246,6 +246,13 @@
       "when": 1796694172111,
       "tag": "0034_shop_reviews_ai_calls",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796861883211,
+      "tag": "0035_designers",
+      "breakpoints": true
     }
   ]
 }

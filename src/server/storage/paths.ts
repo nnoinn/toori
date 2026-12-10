@@ -19,6 +19,8 @@ export const STORAGE_BUCKETS = {
   businessDocs: 'business-docs',
   /** 문의 사진(비공개, #702). 0030을 적용할 때 콘솔에서 만든다 */
   inquiryPhotos: 'inquiry-photos',
+  /** 광고 그림(공개, A-110 #720). 12/7 개발 프로젝트에 만들었다 */
+  adImages: 'ad-images',
 } as const;
 
 export const STORAGE_ERRORS = {

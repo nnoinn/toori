@@ -3,7 +3,7 @@
 // - 홀딩·결제 함수(holdSlot, releaseHold, getMyHold, startPayment, confirmPayment): '@/server/payments/checkout'
 // - 결과·실패 모양(HoldInfo, MyHold, PaymentRequest, ConfirmedReservation, PaymentError): '@/server/payments/types', '@/server/payments/errors'
 
-export { calcPaymentAmount } from './amount';
+export { bookingAmountOf, calcPaymentAmount } from './amount';
 export { holdBlockReason } from './checkout-rules';
 export { type CheckoutSlot, readCheckoutSlot, readCustomerPhone } from './checkout-store';
 export {

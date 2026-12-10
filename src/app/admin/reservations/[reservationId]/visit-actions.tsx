@@ -13,6 +13,8 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import type { ExtraOption } from '@/db/schema/shops';
+import { formatWon } from '@/lib/format';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 import { NO_SHOW_PENALTY_RATE } from '@/server/policy/refund';
 import { recordVisitAsAdmin, reverseNoShowAsAdmin } from '@/server/visits/admin-visit';
@@ -46,21 +48,26 @@ const TEXT: Record<
 };
 
 // 운영자 예약 상세의 방문·노쇼 버튼(#373 ③). 사유(필수)를 받고 확인 창에서 한 번 더 확인한다.
+// 방문 완료 창에는 손님이 고른 옵션이 있으면 하지 않은 옵션을 고르는 칸을 둔다(S-111 ②). 고른 옵션 금액은 손님에게 돌려주고 정산에서 빠진다.
 // 성공하면 창을 닫고 화면을 새로 읽어 바뀐 상태를 보여 준다
 export function VisitAction({
   reservationId,
   kind,
   variant = 'outline',
+  options = [],
 }: {
   reservationId: string;
   kind: VisitActionKind;
   variant?: 'outline' | 'destructive';
+  /** 손님이 고른 옵션(방문 완료 창에서만 쓴다) */
+  options?: readonly ExtraOption[];
 }) {
   const router = useRouter();
   const reasonId = useId();
   const text = TEXT[kind];
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
+  const [skipped, setSkipped] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -71,13 +78,19 @@ export function VisitAction({
         const result =
           kind === 'reverse'
             ? await reverseNoShowAsAdmin({ reservationId, reason })
-            : await recordVisitAsAdmin({ reservationId, result: kind, reason });
+            : await recordVisitAsAdmin({
+                reservationId,
+                result: kind,
+                reason,
+                skippedOptionIds: kind === 'visited' ? skipped : [],
+              });
         if (!result.ok) {
           setError(result.error.message);
           return;
         }
         setOpen(false);
         setReason('');
+        setSkipped([]);
         router.refresh();
       } catch {
         setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
@@ -102,6 +115,30 @@ export function VisitAction({
             <DialogTitle>{text.title}</DialogTitle>
             <DialogDescription>{text.description}</DialogDescription>
           </DialogHeader>
+          {kind === 'visited' && options.length > 0 ? (
+            <fieldset className="flex flex-col gap-2">
+              <legend className="text-sm font-medium">하지 않은 옵션</legend>
+              {options.map((option) => (
+                <label key={option.id} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={skipped.includes(option.id)}
+                    onChange={(event) =>
+                      setSkipped((current) =>
+                        event.target.checked
+                          ? [...current, option.id]
+                          : current.filter((id) => id !== option.id),
+                      )
+                    }
+                  />
+                  {option.name} {formatWon(option.amount)}
+                </label>
+              ))}
+              <p className="text-xs text-muted-foreground">
+                고른 옵션 금액은 손님에게 돌려주고 정산에서 빠져요. 처리하면 바꿀 수 없어요.
+              </p>
+            </fieldset>
+          ) : null}
           <div className="flex flex-col gap-2">
             <Label htmlFor={reasonId}>사유</Label>
             <Textarea

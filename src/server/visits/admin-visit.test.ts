@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
+import { EXTRA_OPTIONS_PER_MENU } from '@/server/policy/extra-options';
 
 const RESERVATION = '5d6e7f80-9a1b-4c2d-8e3f-405162738495';
 const NOW = new Date('2026-11-16T08:00:00.000Z');
@@ -18,6 +19,7 @@ const state = vi.hoisted(() => ({
   reverseInputs: [] as unknown[],
   actions: [] as unknown[],
   notified: [] as unknown[],
+  optionRefunds: [] as unknown[],
 }));
 
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
@@ -48,9 +50,16 @@ vi.mock('@/server/admin/action-store', () => ({
 }));
 vi.mock('@/server/notifications/alerts', () => ({
   notifyNoShow: (_db: unknown, id: string) => state.notified.push(['noShow', id]),
-  notifyVisitRecordedByAdmin: (_db: unknown, id: string, result: string) =>
-    state.notified.push(['recordedByAdmin', id, result]),
+  notifyVisitRecordedByAdmin: (_db: unknown, id: string, result: string, extra: unknown) =>
+    state.notified.push(['recordedByAdmin', id, result, extra]),
   notifyNoShowReversed: (_db: unknown, id: string) => state.notified.push(['reversed', id]),
+}));
+
+vi.mock('@/server/refunds/option-refund-flow', () => ({
+  runOptionSkippedRefund: async (db: { name: string }, id: string, now: Date) => {
+    // 처리 기록이 남은 뒤(트랜잭션이 끝난 뒤)에 부르는지 본다
+    state.optionRefunds.push({ db: db.name, id, now, afterActions: state.actions.length });
+  },
 }));
 
 const { recordVisitAsAdmin, reverseNoShowAsAdmin } = await import('./admin-visit');
@@ -59,6 +68,7 @@ const RECORDED = {
   reservationId: RESERVATION,
   visitResult: 'no_show',
   recordedAt: NOW.toISOString(),
+  skippedOptionNames: [] as string[],
 };
 
 beforeEach(() => {
@@ -70,6 +80,7 @@ beforeEach(() => {
   state.reverseInputs = [];
   state.actions = [];
   state.notified = [];
+  state.optionRefunds = [];
 });
 
 describe('recordVisitAsAdmin', () => {
@@ -95,6 +106,9 @@ describe('recordVisitAsAdmin', () => {
     expect(
       await recordVisitAsAdmin({ reservationId: RESERVATION, result: 'visited', reason: ' ' }),
     ).toMatchObject({ error: { code: 'REASON_REQUIRED', message: '사유를 적어 주세요' } });
+    expect(await recordVisitAsAdmin(undefined as never)).toMatchObject({
+      error: { code: 'RESERVATION_NOT_FOUND' },
+    });
     expect(state.visitInputs).toEqual([]);
   });
 
@@ -116,6 +130,7 @@ describe('recordVisitAsAdmin', () => {
           result: 'no_show',
           recordedBy: 'admin-1',
           now: NOW,
+          skippedOptionIds: [],
         },
       },
     ]);
@@ -137,13 +152,82 @@ describe('recordVisitAsAdmin', () => {
     await recordVisitAsAdmin({ reservationId: RESERVATION, result: 'no_show', reason: '요청' });
     expect(state.notified).toEqual([
       ['noShow', RESERVATION],
-      ['recordedByAdmin', RESERVATION, 'no_show'],
+      ['recordedByAdmin', RESERVATION, 'no_show', { skippedOptionNames: [] }],
     ]);
 
     state.notified = [];
     state.visit = ok({ ...RECORDED, visitResult: 'visited' });
     await recordVisitAsAdmin({ reservationId: RESERVATION, result: 'visited', reason: '요청' });
-    expect(state.notified).toEqual([['recordedByAdmin', RESERVATION, 'visited']]);
+    expect(state.notified).toEqual([
+      ['recordedByAdmin', RESERVATION, 'visited', { skippedOptionNames: [] }],
+    ]);
+    // 옵션을 빼지 않았으면 환불을 부르지 않는다
+    expect(state.optionRefunds).toEqual([]);
+  });
+
+  describe('하지 않은 옵션 빼기 (S-111 ②)', () => {
+    it('뺀 옵션 id를 원장님 함수에 넘기고, 원장님 알림에 뺀 옵션 이름을 넘기고, 처리 기록이 남은 뒤 같은 DB·시각으로 환불을 부른다', async () => {
+      state.visit = ok({
+        ...RECORDED,
+        visitResult: 'visited',
+        skippedOptionNames: ['기장 추가', '클리닉'],
+      });
+      expect(
+        await recordVisitAsAdmin({
+          reservationId: RESERVATION,
+          result: 'visited',
+          reason: '원장님이 전화로 요청함',
+          skippedOptionIds: ['opt-long', 'opt-clinic'],
+        }),
+      ).toMatchObject({ ok: true });
+      expect(state.visitInputs[1]).toMatchObject({
+        input: { result: 'visited', skippedOptionIds: ['opt-long', 'opt-clinic'] },
+      });
+      expect(state.notified).toEqual([
+        [
+          'recordedByAdmin',
+          RESERVATION,
+          'visited',
+          { skippedOptionNames: ['기장 추가', '클리닉'] },
+        ],
+      ]);
+      expect(state.optionRefunds).toEqual([
+        { db: 'db', id: RESERVATION, now: NOW, afterActions: 1 },
+      ]);
+    });
+
+    it('뺀 옵션 id 모양이 틀리면 INVALID_INPUT이고 처리하지 않는다', async () => {
+      for (const skippedOptionIds of [
+        [''],
+        'opt-long',
+        Array(EXTRA_OPTIONS_PER_MENU + 1).fill('opt'),
+      ]) {
+        expect(
+          await recordVisitAsAdmin({
+            reservationId: RESERVATION,
+            result: 'visited',
+            reason: '요청',
+            skippedOptionIds: skippedOptionIds as never,
+          }),
+        ).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+      }
+      expect(state.visitInputs).toEqual([]);
+      expect(state.optionRefunds).toEqual([]);
+    });
+
+    it('원장님 함수가 막으면(노쇼에 옵션 빼기 등) 환불을 부르지 않는다', async () => {
+      state.visit = fail('INVALID_INPUT', '입력값을 확인해 주세요');
+      expect(
+        await recordVisitAsAdmin({
+          reservationId: RESERVATION,
+          result: 'no_show',
+          reason: '요청',
+          skippedOptionIds: ['opt-long'],
+        }),
+      ).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+      expect(state.optionRefunds).toEqual([]);
+      expect(state.notified).toEqual([]);
+    });
   });
 
   it('원장님 함수가 막으면(시작 전·이미 처리함 등) 그 실패를 돌려주고 기록·알림을 남기지 않는다', async () => {
