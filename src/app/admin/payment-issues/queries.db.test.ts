@@ -136,7 +136,7 @@ describeDb('운영자 결제·환불 확인 조회 (실제 DB)', () => {
     });
   });
 
-  it('끝나지 않은 환불: 30분이 지난 진행 중 고객 취소·합의 후 취소만, 예약번호·결제 번호와 함께', async () => {
+  it('끝나지 않은 환불: 30분이 지난 진행 중 고객 취소·합의 후 취소·하지 않은 옵션만, 예약번호·결제 번호와 함께', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved', name: '환불 샵' });
       const { customerId } = await createTestCustomer(tx);
@@ -146,6 +146,8 @@ describeDb('운영자 결제·환불 확인 조회 (실제 DB)', () => {
       const agreed = await book('10:00');
       const fresh = await book('11:00');
       const done = await book('12:00');
+      const option = await book('13:00');
+      const voided = await book('14:00');
       await tx.insert(refunds).values([
         refundRow(customer, {
           reason: 'customer_cancel',
@@ -168,16 +170,35 @@ describeDb('운영자 결제·환불 확인 조회 (실제 DB)', () => {
           status: 'done',
           createdAt: minutesBeforeNow(300),
         }),
+        // 하지 않은 옵션 돌려주기도 넣는다(S-111 ②). 예약 무효는 아직 넣지 않는다
+        refundRow(option, {
+          reason: 'option_skipped',
+          status: 'requested',
+          createdAt: minutesBeforeNow(40),
+          penaltyRate: 0,
+          refundAmount: 5_000,
+          penaltyAmount: 0,
+        }),
+        refundRow(voided, {
+          reason: 'void',
+          status: 'requested',
+          createdAt: minutesBeforeNow(50),
+          penaltyRate: 0,
+          penaltyAmount: 0,
+        }),
       ]);
-      const mine = [customer, agreed, fresh, done].map((made) => made.reservation.id);
+      const mine = [customer, agreed, fresh, done, option, voided].map(
+        (made) => made.reservation.id,
+      );
 
       const { rows } = await selectStuckCancels(tx, { requestedBefore: stuckSince(NOW).cancels });
       const ours = rows.filter((row) => mine.includes(row.reservationId));
       expect(ours.map((row) => [row.reservationId, row.reason])).toEqual([
         [customer.reservation.id, 'customer_cancel'],
+        [option.reservation.id, 'option_skipped'],
         [agreed.reservation.id, 'agreed_cancel'],
       ]);
-      expect(ours[1]).toMatchObject({
+      expect(ours[2]).toMatchObject({
         reservationCode: agreed.reservation.code,
         refundAmount: 7_000,
         requestedAt: minutesBeforeNow(31),

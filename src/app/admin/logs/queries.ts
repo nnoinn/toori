@@ -37,7 +37,8 @@ const windowShops = alias(shops, 'window_shop');
 export type ActionLogRow = {
   id: string;
   createdAt: Date;
-  adminId: string;
+  /** 처리한 운영자. AI 입점 심사의 자동 승인(shop.auto_approve, A-115)만 비어 있다 */
+  adminId: string | null;
   /** 운영자 이름. 프로필이 없으면 null(화면은 "운영자") */
   adminName: string | null;
   action: string;

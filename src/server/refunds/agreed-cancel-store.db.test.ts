@@ -36,7 +36,7 @@ const HOUR = 60 * 60 * 1000;
 describeDb('합의 후 취소 예약 값 읽기 (실제 DB)', () => {
   afterAll(closeTestDb);
 
-  it('예약의 고객·샵·상태·시작과 주문의 판매가·결제액·쿠폰을 읽고, 없는 예약은 null', async () => {
+  it('예약의 고객·샵·상태·시작과 주문의 예약 금액(판매가 + 옵션)·결제액·쿠폰을 읽고, 없는 예약은 null', async () => {
     await withRollback(async (tx) => {
       const db = tx as unknown as Db;
       const shop = await createTestShop(tx, { status: 'approved' });
@@ -62,11 +62,25 @@ describeDb('합의 후 취소 예약 값 읽기 (실제 DB)', () => {
         status: 'confirmed',
         visitResult: null,
         startAt: slot.startAt,
-        salePrice: 14_000,
+        bookingAmount: 14_000,
         paidAmount: 11_000,
         couponAmount: 3000,
       });
       expect(await readAgreedCancelTarget(db, crypto.randomUUID())).toBeNull();
+
+      // 고른 옵션(S-111)이 있으면 예약 금액 = 판매가 + 옵션 금액
+      await tx
+        .update(orders)
+        .set({
+          extraOptions: [{ id: 'opt-long', name: '기장 추가', amount: 5_000 }],
+          optionsAmount: 5_000,
+          amount: 16_000,
+        })
+        .where(eq(orders.id, order.id));
+      expect(await readAgreedCancelTarget(db, reservation.id)).toMatchObject({
+        bookingAmount: 19_000,
+        paidAmount: 16_000,
+      });
     });
   });
 

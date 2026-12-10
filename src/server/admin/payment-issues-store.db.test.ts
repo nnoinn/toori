@@ -74,6 +74,26 @@ describeDb('운영자 결제·환불 확인 저장 (실제 DB)', () => {
     });
   });
 
+  it('진행 중인 하지 않은 옵션 돌려주기도 true(S-111 ②, [다시 시도]가 다룬다). 예약 무효는 아직 아니다', async () => {
+    await withRollback(async (tx) => {
+      const option = await booking(tx);
+      const voided = await booking(tx);
+      const refund = (made: Awaited<ReturnType<typeof booking>>, reason: string) => ({
+        orderId: made.order.id,
+        reservationId: made.reservation.id,
+        reason,
+        status: 'requested',
+        penaltyRate: 0,
+        refundAmount: 5_000,
+        penaltyAmount: 0,
+      });
+      await tx.insert(refunds).values([refund(option, 'option_skipped'), refund(voided, 'void')]);
+
+      expect(await hasRequestedCancel(tx, option.reservation.id)).toBe(true);
+      expect(await hasRequestedCancel(tx, voided.reservation.id)).toBe(false);
+    });
+  });
+
   it('[확인함]: 확인할 이유와 기록 여부를 읽고, 그 환불의 [확인함] 기록만 확인한 것으로 본다', async () => {
     await withRollback(async (tx) => {
       const adminId = await createTestUser(tx);

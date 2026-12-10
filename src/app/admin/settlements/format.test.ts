@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { SETTLEMENT_STATUSES } from '@/db/schema/settlements';
 
 import {
+  bookingAmountCell,
   defaultSettlementSort,
   SETTLEMENT_STATUS_LABELS,
   settlementsHref,
@@ -81,5 +82,22 @@ describe('목록 주소', () => {
     expect(toPayoutDate('2026-13-01')).toBeNull();
     expect(toPayoutDate('11/19')).toBeNull();
     expect(toPayoutDate(undefined)).toBeNull();
+  });
+});
+
+describe('bookingAmountCell (S-111 ②)', () => {
+  it('옵션이 없으면 판매가 그대로, 풀이 없음', () => {
+    expect(
+      bookingAmountCell({ salePrice: 23_450, optionsAmount: 0, skippedOptionsAmount: 0 }),
+    ).toEqual({ amount: 23_450, detail: null });
+  });
+
+  it('고른 옵션을 더하고, 뺀 옵션이 있으면 빼고 풀이에 적는다', () => {
+    expect(
+      bookingAmountCell({ salePrice: 40_000, optionsAmount: 15_000, skippedOptionsAmount: 0 }),
+    ).toEqual({ amount: 55_000, detail: '판매가 40,000원 + 옵션 15,000원' });
+    expect(
+      bookingAmountCell({ salePrice: 40_000, optionsAmount: 15_000, skippedOptionsAmount: 10_000 }),
+    ).toEqual({ amount: 45_000, detail: '판매가 40,000원 + 옵션 15,000원 − 뺀 옵션 10,000원' });
   });
 });

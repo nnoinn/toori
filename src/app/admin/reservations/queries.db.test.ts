@@ -9,7 +9,9 @@ import {
   adminProfiles,
   customers,
   disputes,
+  orders,
   refunds,
+  reservations,
   settlementItems,
   settlements,
   shops,
@@ -332,6 +334,56 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
         dispute: null,
       });
       expect(await selectReservationDetail(tx, crypto.randomUUID())).toBeNull();
+    });
+  });
+
+  it('예약 상세는 손님이 고른 옵션(주문에 복사한 것)과 방문 처리 때 뺀 옵션을 읽는다(S-111 ②). 고르지 않았으면 빈 목록·0', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const plain = await createTestReservation(
+        tx,
+        shop,
+        customerId,
+        '09:00',
+        '10:00',
+        'confirmed',
+      );
+      const { reservation, order } = await createTestReservation(
+        tx,
+        shop,
+        customerId,
+        '10:00',
+        '11:00',
+        'completed',
+      );
+      const LONG = { id: 'opt-long', name: '기장 추가', amount: 5_000, group: '기장' };
+      const CLINIC = { id: 'opt-clinic', name: '클리닉', amount: 10_000 };
+      await tx
+        .update(orders)
+        .set({ extraOptions: [LONG, CLINIC], optionsAmount: 15_000 })
+        .where(eq(orders.id, order.id));
+      await tx
+        .update(reservations)
+        .set({
+          visitResult: 'visited',
+          skippedOptionIds: ['opt-clinic'],
+          skippedOptionsAmount: 10_000,
+        })
+        .where(eq(reservations.id, reservation.id));
+
+      expect(await selectReservationDetail(tx, reservation.id)).toMatchObject({
+        extraOptions: [LONG, CLINIC],
+        optionsAmount: 15_000,
+        skippedOptionIds: ['opt-clinic'],
+        skippedOptionsAmount: 10_000,
+      });
+      expect(await selectReservationDetail(tx, plain.reservation.id)).toMatchObject({
+        extraOptions: [],
+        optionsAmount: 0,
+        skippedOptionIds: [],
+        skippedOptionsAmount: 0,
+      });
     });
   });
 

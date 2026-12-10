@@ -10,6 +10,7 @@ import {
   orders,
   ownerPenalties,
   refunds,
+  reservations,
   settlementItems,
   settlements,
   type SettlementStatus,
@@ -158,6 +159,9 @@ describeDb('원장님 정산 내역 읽기 (실제 DB)', () => {
         menuName: '커트',
         listPrice: 20_000,
         salePrice: 14_000,
+        optionsAmount: 0,
+        skippedOptionsAmount: 0,
+        newCustomer: false,
         discountRate: 30,
         couponUsed: false,
         cancelPenaltyRate: null,
@@ -312,6 +316,45 @@ describeDb('원장님 정산 내역 읽기 (실제 DB)', () => {
         couponUsed: false,
         cancelActor: 'owner_fault',
         ownerPenalty: { amount: 5_000, collectedAmount: 2_000 },
+      });
+    });
+  });
+
+  it('고른 옵션 금액·방문 처리 때 뺀 옵션 금액(S-111)과 신규 고객 표시(X-209)를 읽고, 비어 있던 신규 고객 표시는 false', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const plain = await completed(tx, shop, customerId, 9);
+      const optioned = await completed(tx, shop, customerId, 10);
+      await tx
+        .update(orders)
+        .set({
+          extraOptions: [
+            { id: 'opt-long', name: '기장 추가', amount: 3_000 },
+            { id: 'opt-care', name: '클리닉', amount: 2_000 },
+          ],
+          optionsAmount: 5_000,
+          amount: 19_000,
+        })
+        .where(eq(orders.id, optioned.order.id));
+      await tx
+        .update(reservations)
+        .set({ newCustomer: true, skippedOptionIds: ['opt-long'], skippedOptionsAmount: 3_000 })
+        .where(eq(reservations.id, optioned.reservation.id));
+
+      const rows = await readShopSettlementRows(tx, { shopId: shop.shopId });
+      const rowOf = (made: Made) => rows.find((row) => row.reservationId === made.reservation.id);
+      expect(rowOf(plain)).toMatchObject({
+        salePrice: 14_000,
+        optionsAmount: 0,
+        skippedOptionsAmount: 0,
+        newCustomer: false,
+      });
+      expect(rowOf(optioned)).toMatchObject({
+        salePrice: 14_000,
+        optionsAmount: 5_000,
+        skippedOptionsAmount: 3_000,
+        newCustomer: true,
       });
     });
   });

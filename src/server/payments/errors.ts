@@ -39,6 +39,11 @@ export const PAYMENT_ERRORS = {
   COUPON_EXPIRED: '기한이 지난 쿠폰이에요. 다른 쿠폰을 골라 주세요',
   COUPON_USED: '이미 사용한 쿠폰이에요',
   COUPON_NOT_APPLICABLE: `이 매물에는 쿠폰을 쓸 수 없어요(쿠폰을 빼면 결제 금액이 ${MIN_PAYMENT_AMOUNT}원보다 작아져요)`,
+  /**
+   * 추가 요금 옵션(S-111 ②, #659): 매물에 없는 옵션, 같은 옵션 두 번, 같은 묶음(하나만 고르기)에서 둘 이상.
+   * 그 사이 원장님이 매물 옵션을 고쳤을 수 있어서 화면은 고른 옵션을 비우고 getMyHold를 다시 불러온다(쿠폰은 그대로)
+   */
+  INVALID_OPTIONS: '옵션을 다시 골라 주세요',
 } as const;
 
 /**

@@ -3,7 +3,8 @@
 // 예약·결제 (C-401~C-406, C-404, X-201, X-304, 연결 #8, #121). 매물 상세 '예약하기', 예약 확인 화면(/checkout/[slotId]),
 // 결제 뒤 돌아오는 화면(/payment/result)에서 부른다(정찬형 J10·J11). 화면에서는 '@/server/payments/checkout'에서 가져온다.
 //
-// 모두 진짜다: 10분 홀딩(W10), 결제 대기 주문(W11 ①), 포트원 결제 조회와 예약 확정(W11 ②), 쿠폰 적용(C-407, #300).
+// 모두 진짜다: 10분 홀딩(W10), 결제 대기 주문(W11 ①), 포트원 결제 조회와 예약 확정(W11 ②), 쿠폰 적용(C-407, #300),
+// 추가 요금 옵션 고르기(S-111 ②, #659: 고른 옵션은 할인 없이 정가로 판매가와 함께 결제하고 주문에 복사한다).
 // 결제는 됐는데 확정할 수 없는 경우(홀딩 시간이 지난 뒤 결제, 금액 다름, 팔림)는 포트원에서 자동 취소한다(W12, autoCancelled: true).
 // 진짜 결제로 만들기 어려운 실패 화면은 로컬에서 DEV_FAKE_PAYMENT_FAILURE로 흉내 낸다
 
@@ -19,7 +20,7 @@ import { couponBlockReason } from '@/server/coupons/rules';
 import { isNewCustomer } from '@/server/customers';
 import { notifyKeptWindowSlotsReleased } from '@/server/notifications/alerts';
 
-import { calcPaymentAmount } from './amount';
+import { bookingAmountOf, calcPaymentAmount } from './amount';
 import { isMyActiveHold } from './checkout-rules';
 import { type CheckoutSlot, readCheckoutSlot, readCustomerPhone } from './checkout-store';
 import { type MyOrder, readMyOrder } from './confirm-store';
@@ -34,6 +35,7 @@ import {
   unconfirmedFail,
 } from './errors';
 import { acquireHold, readMyActiveHold, releaseMyHold } from './hold-store';
+import { optionIdsSchema, type PickedOptions, pickExtraOptions } from './options';
 import { createPendingOrder, newPaymentId } from './order-store';
 import { getPortOnePayment } from './portone';
 import { autoCancelOrder, recordFailedPayment, settlePaidOrder } from './settle-order';
@@ -63,12 +65,26 @@ async function readMyHeldSlot(
 }
 
 /**
+ * 고른 옵션 id(S-111 ②)를 이 매물의 지금 옵션 줄로 바꾼다. 안 보내면(undefined) 옵션 없음.
+ * 모양이 틀리거나 매물에 없는 id, 같은 id 두 번, 같은 묶음 둘 이상이면 INVALID_OPTIONS
+ */
+function resolveOptions(
+  slot: CheckoutSlot,
+  optionIds: readonly string[] | undefined,
+): { ok: true; picked: PickedOptions } | { ok: false; error: PaymentError } {
+  const parsed = optionIdsSchema.safeParse(optionIds ?? []);
+  const picked = parsed.success ? pickExtraOptions(slot.extraOptions, parsed.data) : null;
+  return picked ? { ok: true, picked } : paymentFail('INVALID_OPTIONS');
+}
+
+/**
  * 고른 쿠폰을 확인하고 뺄 금액을 정한다(C-407, #300). 안 고르면(null·없음) 0.
- * 내 쿠폰이 아니면 COUPON_NOT_FOUND, 쓴 쿠폰 COUPON_USED, 기한 지남 COUPON_EXPIRED, 최소 결제 금액 미만 COUPON_NOT_APPLICABLE
+ * 내 쿠폰이 아니면 COUPON_NOT_FOUND, 쓴 쿠폰 COUPON_USED, 기한 지남 COUPON_EXPIRED,
+ * 예약 금액(판매가 + 고른 옵션) − 쿠폰이 최소 결제 금액 미만이면 COUPON_NOT_APPLICABLE
  */
 async function resolveCoupon(
   couponId: string | null | undefined,
-  input: { customerId: string; salePrice: number; now: Date },
+  input: { customerId: string; bookingAmount: number; now: Date },
 ): Promise<
   { ok: true; couponId: string | null; couponAmount: number } | { ok: false; error: PaymentError }
 > {
@@ -164,20 +180,23 @@ export async function getMyHold(slotId: string): Promise<PaymentResult<MyHold | 
   const now = await getRequestNow();
   const slot = await readCheckoutSlot(id.data);
   if (!slot?.holdExpiresAt || !isMyActiveHold(slot, auth.data.customerId, now)) return ok(null);
-  // 쿠폰은 3단계(C-407). 결제 시작과 같은 함수로 계산한다
+  // 쿠폰·옵션을 고르기 전 금액. 결제 시작과 같은 함수로 계산한다
   return ok({
     ...holdInfo(slot.slotId, slot.holdExpiresAt, now),
     ...calcPaymentAmount({ salePrice: slot.salePrice }),
+    extraOptions: slot.extraOptions,
   });
 }
 
 /**
- * 예약 확인 화면에서 쿠폰을 고르거나 바꿀 때마다 부른다(C-407, #300). 금액은 화면에서 계산하지 않고 이 값을 그대로 보여준다.
- * couponId가 null이면 쿠폰 없이. 쿠폰 실패(COUPON_*)면 화면은 쿠폰 목록을 다시 불러오고 '쓰지 않음'으로 돌린다
+ * 예약 확인 화면에서 쿠폰이나 추가 요금 옵션을 고르거나 바꿀 때마다 부른다(C-407 #300, S-111 ②). 금액은 화면에서 계산하지 않고 이 값을 그대로 보여준다.
+ * couponId가 null이면 쿠폰 없이. 쿠폰 실패(COUPON_*)면 화면은 쿠폰 목록을 다시 불러오고 '쓰지 않음'으로 돌린다.
+ * optionIds는 고른 옵션 id(getMyHold의 extraOptions). 안 보내거나 빈 목록이면 옵션 없음. INVALID_OPTIONS면 화면은 고른 옵션을 비우고 getMyHold를 다시 불러온다
  */
 export async function previewCheckoutAmount(input: {
   slotId: string;
   couponId: string | null;
+  optionIds?: string[];
 }): Promise<PaymentResult<CheckoutAmount>> {
   const auth = await requireCustomer();
   if (!auth.ok) return auth;
@@ -189,9 +208,13 @@ export async function previewCheckoutAmount(input: {
   const held = await readMyHeldSlot(input?.slotId, customerId, now);
   if (!held.ok) return held;
   const { salePrice } = held.slot;
-  const coupon = await resolveCoupon(input?.couponId, { customerId, salePrice, now });
+  const options = resolveOptions(held.slot, input?.optionIds);
+  if (!options.ok) return options;
+  const { optionsAmount } = options.picked;
+  const bookingAmount = bookingAmountOf({ salePrice, optionsAmount });
+  const coupon = await resolveCoupon(input?.couponId, { customerId, bookingAmount, now });
   if (!coupon.ok) return coupon;
-  return ok(calcPaymentAmount({ salePrice, couponAmount: coupon.couponAmount }));
+  return ok(calcPaymentAmount({ salePrice, optionsAmount, couponAmount: coupon.couponAmount }));
 }
 
 const startSchema = z.object({
@@ -199,11 +222,14 @@ const startSchema = z.object({
   refundPolicyAgreed: z.boolean(),
   bookerInfoAgreed: z.boolean(),
   couponId: z.string().nullable().optional(),
+  // 모양은 resolveOptions가 본다(틀리면 INVALID_OPTIONS)
+  optionIds: z.array(z.string()).optional(),
 });
 
 /**
  * '결제하기'(C-402·C-403). 결제 버튼 위 필수 동의 2개를 받고, 결제 대기 주문을 저장한 뒤 PortOne.requestPayment에 넣을 값을 돌려준다.
  * 쿠폰을 골랐으면 couponId를 같이 보낸다(C-407). 서버가 쿠폰을 다시 확인하고 쿠폰을 뺀 금액으로 주문을 저장한다. 쿠폰은 결제를 확정할 때 '사용됨'이 된다.
+ * 추가 요금 옵션을 골랐으면 optionIds를 같이 보낸다(S-111 ②). 서버가 매물의 지금 옵션으로 다시 확인하고, 고른 줄을 주문에 그대로 복사한다.
  * 같은 홀딩 안에서 다시 불러도 되고(결제창을 닫은 뒤, D12), 부를 때마다 새 결제 번호·새 주문을 만든다
  */
 export async function startPayment(input: {
@@ -212,12 +238,14 @@ export async function startPayment(input: {
   bookerInfoAgreed: true;
   /** 고른 쿠폰. 안 쓰면 null 또는 생략 */
   couponId?: string | null;
+  /** 고른 추가 요금 옵션 id. 안 고르면 빈 목록 또는 생략 */
+  optionIds?: string[];
 }): Promise<PaymentResult<PaymentRequest>> {
   const auth = await requireCustomer();
   if (!auth.ok) return auth;
   const parsed = startSchema.safeParse(input);
   if (!parsed.success) return paymentFail('INVALID_INPUT');
-  const { slotId, refundPolicyAgreed, bookerInfoAgreed, couponId } = parsed.data;
+  const { slotId, refundPolicyAgreed, bookerInfoAgreed, couponId, optionIds } = parsed.data;
   if (!refundPolicyAgreed || !bookerInfoAgreed) return paymentFail('CONSENT_REQUIRED');
   const switched = devFakeFailure('startPayment', { slotId });
   if (switched) return switched;
@@ -232,7 +260,11 @@ export async function startPayment(input: {
   if (slot.newCustomerOnly && !(await isNewCustomer(customerId, slot.shopId))) {
     return paymentFail('NEW_CUSTOMER_ONLY');
   }
-  const coupon = await resolveCoupon(couponId, { customerId, salePrice: slot.salePrice, now });
+  const options = resolveOptions(slot, optionIds);
+  if (!options.ok) return options;
+  const { optionsAmount } = options.picked;
+  const bookingAmount = bookingAmountOf({ salePrice: slot.salePrice, optionsAmount });
+  const coupon = await resolveCoupon(couponId, { customerId, bookingAmount, now });
   if (!coupon.ok) return coupon;
   const origin = (await headers()).get('origin');
   const storeId = process.env.NEXT_PUBLIC_PORTONE_STORE_ID;
@@ -245,6 +277,7 @@ export async function startPayment(input: {
 
   const amount = calcPaymentAmount({
     salePrice: slot.salePrice,
+    optionsAmount,
     couponAmount: coupon.couponAmount,
   });
   const paymentId = newPaymentId();
@@ -252,8 +285,12 @@ export async function startPayment(input: {
     paymentId,
     slotId,
     customerId,
+    salePrice: amount.salePrice,
+    extraOptions: options.picked.options,
+    optionsAmount: amount.optionsAmount,
     couponId: coupon.couponId,
-    ...amount,
+    couponAmount: amount.couponAmount,
+    amount: amount.amount,
     agreedAt: now,
   });
   return ok({

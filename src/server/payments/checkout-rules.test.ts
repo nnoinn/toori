@@ -18,6 +18,7 @@ function slot(extra: Partial<CheckoutSlot> = {}): CheckoutSlot {
     publishAt: at(-60),
     startAt: at(60),
     salePrice: 14_000,
+    extraOptions: [],
     newCustomerOnly: false,
     holdCustomerId: null,
     holdExpiresAt: null,
