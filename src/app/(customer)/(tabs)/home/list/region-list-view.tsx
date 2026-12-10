@@ -6,6 +6,7 @@ import { LoaderCircle, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/state';
+import type { ListAd } from '@/features/map/slot-list/list-ad-card';
 import { SlotList } from '@/features/map/slot-list/slot-list';
 import type { SlotSort } from '@/features/map/slot-list/sort';
 
@@ -24,6 +25,8 @@ type RegionListViewProps = {
   serverNow: string;
   /** 매물이 없을 때 안내 아래에 둘 것(새 매물 알림 권유, C-208) */
   emptyAction?: React.ReactNode;
+  /** 매물 사이에 끼울 광고 카드(A-110 list_card). 없거나 비었으면 카드를 그리지 않는다 */
+  ads?: readonly ListAd[];
 };
 
 /**
@@ -38,6 +41,7 @@ export function RegionListView({
   sort,
   serverNow,
   emptyAction,
+  ads,
 }: RegionListViewProps) {
   const search = useSearchParams().toString();
   const list = useRegionSlots({ areaCode, search });
@@ -95,6 +99,7 @@ export function RegionListView({
           hasMore={list.hasMore}
           loadingMore={list.loadingMore}
           onLoadMore={list.loadMore}
+          ads={ads}
           empty={
             quoted ? (
               <EmptyState

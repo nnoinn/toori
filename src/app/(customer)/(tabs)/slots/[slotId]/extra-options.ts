@@ -17,8 +17,8 @@ export const EXTRA_OPTIONS_HINT = '추가 요금 있음';
 /** 옵션 묶음 하나. group이 null이면 묶음에 넣지 않은 줄들(따로 고르는 옵션)이다 */
 export type ExtraOptionBlock = { group: string | null; options: ExtraOption[] };
 
-/** 묶음 이름. 비었거나 공백뿐이면 묶음이 아니다 */
-function groupOf(option: ExtraOption): string | null {
+/** 묶음 이름(앞뒤 공백을 뺀 값). 비었거나 공백뿐이면 묶음이 아니다. 예약 확인의 고르기(S-111 ②)도 이 이름으로 묶음을 가른다 */
+export function extraOptionGroup(option: ExtraOption): string | null {
   const group = option.group?.trim();
   return group ? group : null;
 }
@@ -30,7 +30,7 @@ function groupOf(option: ExtraOption): string | null {
 export function extraOptionBlocks(options: readonly ExtraOption[]): ExtraOptionBlock[] {
   const blocks: ExtraOptionBlock[] = [];
   for (const option of options) {
-    const group = groupOf(option);
+    const group = extraOptionGroup(option);
     const last = blocks.at(-1);
     if (last && last.group === group) last.options.push(option);
     else blocks.push({ group, options: [option] });

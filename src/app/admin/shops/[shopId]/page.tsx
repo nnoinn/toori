@@ -50,6 +50,7 @@ import {
 import { selectShopCancelStats } from '../cancel-stats-queries';
 import { revealShopOwnerContact } from '../../users/contact-actions';
 import { ContactReveal, RevealButton, RevealedValue } from '../../users/contact-reveal';
+import { targetNotifyHref } from '../../notify/format';
 import { labelPgSellerStatus, labelReviewAction, ntsCheckText } from '../format';
 import { selectShopForReview, type ShopReviewDetail } from '../queries';
 import { type SameBusinessShop, selectSameBusinessShops } from '../same-business-queries';
@@ -213,13 +214,22 @@ async function ReviewDetail({
             />
             <RevealButton />
           </ContactReveal>
-          {/* 원장님 계정에서 일어난 일(입점·매물·예약·정산 계좌 등)을 시각 순으로(#374) */}
-          <Link
-            href={`/admin/users/owners/${detail.owner.id}/history`}
-            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'self-start')}
-          >
-            원장님 이력 보기
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            {/* 원장님 계정에서 일어난 일(입점·매물·예약·정산 계좌 등)을 시각 순으로(#374) */}
+            <Link
+              href={`/admin/users/owners/${detail.owner.id}/history`}
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            >
+              원장님 이력 보기
+            </Link>
+            {/* 이 원장님 한 사람에게 알림 보내기(A-109): 받는 사람이 정해진 채로 알림 보내기 화면을 연다 */}
+            <Link
+              href={targetNotifyHref({ owner: detail.owner.id })}
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            >
+              알림 보내기
+            </Link>
+          </div>
         </Section>
 
         <Section title="샵">
