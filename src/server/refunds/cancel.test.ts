@@ -82,7 +82,7 @@ function target(extra: Partial<RefundTarget> = {}): RefundTarget {
     paymentId: 'toori-1',
     status: 'confirmed',
     paidAmount: 45_000,
-    salePrice: 45_000,
+    bookingAmount: 45_000,
     couponAmount: 0,
     startAt: START,
     requested: null,
@@ -174,7 +174,7 @@ describe('previewRefund', () => {
   });
 
   it('쿠폰으로 결제액이 0원이어도 시간 안이면 취소할 수 있다(돌려줄 돈만 0)', async () => {
-    state.target = target({ salePrice: 3_000, paidAmount: 0, couponAmount: 3_000 });
+    state.target = target({ bookingAmount: 3_000, paidAmount: 0, couponAmount: 3_000 });
     const result = await previewRefund(RESERVATION);
     expect(result.ok && result.data).toMatchObject({ refundable: true, refundAmount: 0 });
   });

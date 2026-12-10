@@ -3,7 +3,8 @@
 // [예약 취소] 창. 고르기 → 고른 방법의 창 → 끝난 뒤 안내를 한 창에서 바꿔 보여준다.
 // - 원장님 사정으로 취소(S-409, 연결 #18, #419): 확인 창에서 강규민 previewOwnerFaultCancel의 금액(전액 환불·쓴 쿠폰·보상 쿠폰·패널티)을
 //   보여주고, 확인 체크를 해야 cancelByOwnerFault를 부른다(11/17 정민석). 끝나면 창에 결과를 보여주고 예약 상세를 다시 읽는다.
-//   서비스가 시작된 예약(방문 처리 필요)은 고르기에서 잠그고, 서버도 다시 막는다(ALREADY_STARTED)
+//   서비스가 시작된 예약(방문 처리 필요)은 고르기에서 잠그고, 서버도 다시 막는다(ALREADY_STARTED).
+//   같이 마감된 같은 시간 매물이 있으면 결과 아래에서 다시 열지 묻는다(S-110 [다시 열기], same-time-reopen.tsx, #787)
 // - 손님과 합의 후 취소(S-410, 연결 #19, #301): 안내(동의 문구 8-1장) → 보낸 뒤 안내. 열 수 있는지는 서버가 준 canRequest를 그대로 따른다
 //   (답을 기다리는 요청이 있으면 잠김)
 // 처리하는 동안(pending)에는 바깥을 눌러도 닫히지 않는다.
@@ -33,7 +34,7 @@ import { cancelByOwnerFault, previewOwnerFaultCancel } from '@/server/refunds/ow
 import type { CancelledReservation, OwnerFaultCancelPreview } from '@/server/refunds/types';
 
 import { ChoiceChips } from '../../choice-chips';
-import { requestReservationAgreedCancel } from '../actions';
+import { readOwnerFaultReopen, requestReservationAgreedCancel } from '../actions';
 import {
   AGREED_CANCEL_ALTERNATIVES,
   AGREED_CANCEL_ASK_CUSTOMER,
@@ -61,6 +62,8 @@ import {
   ownerFaultFailIsFinal,
   ownerFaultOutcomes,
 } from '../cancel-request';
+import type { ReopenCounts } from '../same-time-reopen';
+import { SameTimeReopenPanel } from './same-time-reopen';
 
 type Step = 'choose' | 'agreed' | 'sent' | 'ownerFault' | 'ownerFaultDone';
 
@@ -86,6 +89,8 @@ export function CancelDialog({
   // 원장님 사정 취소: 확인 창을 열 때 받은 금액, 끝난 결과, 고르기 창에 보여줄 실패 문구
   const [preview, setPreview] = useState<OwnerFaultCancelPreview | null>(null);
   const [done, setDone] = useState<CancelledReservation | null>(null);
+  // 취소한 뒤 같이 마감된 매물을 다시 열 수 있으면 그 개수(S-110 [다시 열기], #787). 없거나 읽지 못했으면 null
+  const [reopen, setReopen] = useState<ReopenCounts | null>(null);
   const [chooseMessage, setChooseMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -133,15 +138,23 @@ export function CancelDialog({
           pending={pending}
           startTransition={startTransition}
           onBack={() => setStep('choose')}
-          onDone={(data) => {
+          onDone={(data, counts) => {
             setDone(data);
+            setReopen(counts);
             setStep('ownerFaultDone');
             // 예약 상세를 취소 상태로 다시 읽는다. 창은 [확인]을 누를 때까지 남는다
             router.refresh();
           }}
         />
       ) : step === 'ownerFaultDone' && done && preview ? (
-        <OwnerFaultDoneStep summary={summary} done={done} preview={preview} onClose={onClose} />
+        <OwnerFaultDoneStep
+          reservationId={reservationId}
+          summary={summary}
+          done={done}
+          preview={preview}
+          reopen={reopen}
+          onClose={onClose}
+        />
       ) : step === 'agreed' && agreedCancel ? (
         <AgreedStep
           reservationId={reservationId}
@@ -285,7 +298,7 @@ function OwnerFaultStep({
   pending: boolean;
   startTransition: React.TransitionStartFunction;
   onBack: () => void;
-  onDone: (done: CancelledReservation) => void;
+  onDone: (done: CancelledReservation, reopen: ReopenCounts | null) => void;
 }) {
   const [confirmed, setConfirmed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -298,7 +311,7 @@ function OwnerFaultStep({
       try {
         const result = await cancelByOwnerFault({ reservationId });
         if (result.ok) {
-          onDone(result.data);
+          onDone(result.data, await readReopenCounts(reservationId));
           return;
         }
         if (ownerFaultFailIsFinal(result.error.code)) setBlocked(true);
@@ -354,16 +367,38 @@ function OwnerFaultStep({
   );
 }
 
-/** 원장님 사정으로 취소한 뒤 결과. [확인]을 누르면 닫힌다(예약 상세는 이미 취소 상태로 다시 읽었다) */
+/**
+ * 취소한 뒤 같이 마감된 매물을 다시 열 수 있으면 그 개수. 취소는 이미 끝났으니 읽지 못해도 창은 결과를 보여 주고,
+ * 예약 상세의 [다시 열기] 카드로 열 수 있다
+ */
+async function readReopenCounts(reservationId: string): Promise<ReopenCounts | null> {
+  try {
+    const state = await readOwnerFaultReopen(reservationId);
+    if (!state.ok || state.data.status !== 'available') return null;
+    return { slotCount: state.data.slotCount, windowCount: state.data.windowCount };
+  } catch (caught) {
+    unstable_rethrow(caught);
+    return null;
+  }
+}
+
+/**
+ * 원장님 사정으로 취소한 뒤 결과(예약 상세는 이미 취소 상태로 다시 읽었다). 같이 마감된 매물이 있으면 다시 열지 묻고
+ * ([나중에]는 닫기), 없으면 [확인]을 누르면 닫힌다
+ */
 function OwnerFaultDoneStep({
+  reservationId,
   summary,
   done,
   preview,
+  reopen,
   onClose,
 }: {
+  reservationId: string;
   summary: string;
   done: CancelledReservation;
   preview: OwnerFaultCancelPreview;
+  reopen: ReopenCounts | null;
   onClose: () => void;
 }) {
   return (
@@ -373,11 +408,15 @@ function OwnerFaultDoneStep({
         <DialogDescription>{summary}</DialogDescription>
       </DialogHeader>
       <p role="status">{ownerFaultDoneText(done, preview)}</p>
-      <div className="flex justify-end">
-        <Button type="button" size="lg" onClick={onClose}>
-          확인
-        </Button>
-      </div>
+      {reopen ? (
+        <SameTimeReopenPanel reservationId={reservationId} counts={reopen} onClose={onClose} />
+      ) : (
+        <div className="flex justify-end">
+          <Button type="button" size="lg" onClick={onClose}>
+            확인
+          </Button>
+        </div>
+      )}
     </DialogContent>
   );
 }

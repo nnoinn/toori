@@ -27,7 +27,7 @@ export function ownerFaultBlock(
 function calcOwnerFault(target: RefundTarget, now: Date) {
   return calcRefund({
     paidAmount: target.paidAmount,
-    salePrice: target.salePrice,
+    bookingAmount: target.bookingAmount,
     startAt: target.startAt,
     now,
     reason: 'owner_fault',

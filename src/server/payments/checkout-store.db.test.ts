@@ -28,10 +28,26 @@ describeDb('예약·결제 DB 읽기 (실제 DB)', () => {
         publishAt: slot.publishAt,
         startAt: slot.startAt,
         salePrice: 14000,
+        extraOptions: [],
         newCustomerOnly: false,
         holdCustomerId: null,
         holdExpiresAt: null,
       });
+    });
+  });
+
+  it('매물에 복사된 추가 요금 옵션 줄(S-111)을 적힌 순서·묶음 그대로 읽는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const extraOptions = [
+        { id: 'opt-long', name: '기장 추가', amount: 5_000, group: '기장' },
+        { id: 'opt-clinic', name: '클리닉', amount: 3_000 },
+      ];
+      const [slot] = await tx
+        .insert(slots)
+        .values({ ...testSlot(shop, '10:00', '11:00'), extraOptions })
+        .returning();
+      expect(await readCheckoutSlot(slot.id, tx)).toMatchObject({ slotId: slot.id, extraOptions });
     });
   });
 

@@ -1,5 +1,6 @@
 // 운영자 결제·환불 확인(#373 ①)의 읽기·저장. 서버에서만 부른다.
-// 다시 시도 자체는 정리 작업과 같은 함수(sweepOneOrder, settleRequestedCancel)가 하고, 여기는 그 앞뒤 확인과 [확인함] 기록만 한다.
+// 다시 시도 자체는 정리 작업과 같은 함수(sweepOneOrder, settleRequestedCancel, settleStaleOptionRefund)가 하고, 여기는 그 앞뒤 확인과
+// [확인함] 기록만 한다.
 
 import 'server-only';
 
@@ -8,6 +9,12 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { adminActions, type OrderStatus, orders, refunds } from '@/db/schema';
 import { CANCEL_REFUND_REASONS } from '@/server/refunds/refund-store';
+
+/**
+ * 운영자 '멈춘 환불' 목록과 [다시 시도]가 다루는 환불 사유: 취소 환불(고객·합의 후·원장님 귀책)과 하지 않은 옵션 돌려주기(S-111 ②, 12/10).
+ * 옵션 환불은 다시 누를 사람이 없어 정리 작업이 다시 요청하는데, 계속 거절되면 운영자가 여기서 본다. 예약 무효는 아직 넣지 않았다
+ */
+export const STUCK_REFUND_REASONS = [...CANCEL_REFUND_REASONS, 'option_skipped'] as const;
 
 type Db = ReturnType<typeof getDb>;
 type DbReader = Pick<Db, 'select'>;
@@ -27,7 +34,7 @@ export async function readOrderState(
   return row ? { status: row.status as OrderStatus, createdAt: row.createdAt } : null;
 }
 
-/** 이 예약에 진행 중(requested)인 고객 취소·합의 후 취소가 있는지(나이와 상관없이) */
+/** 이 예약에 진행 중(requested)인 취소 환불이나 옵션 환불이 있는지(나이와 상관없이) */
 export async function hasRequestedCancel(db: DbReader, reservationId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: refunds.id })
@@ -36,7 +43,7 @@ export async function hasRequestedCancel(db: DbReader, reservationId: string): P
       and(
         eq(refunds.reservationId, reservationId),
         eq(refunds.status, 'requested'),
-        inArray(refunds.reason, CANCEL_REFUND_REASONS),
+        inArray(refunds.reason, STUCK_REFUND_REASONS),
       ),
     )
     .limit(1);

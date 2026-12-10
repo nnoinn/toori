@@ -105,7 +105,11 @@ export async function insertMenus(
   return rows.toSorted((a, b) => a.sortOrder - b.sortOrder).map((row) => row.id);
 }
 
-/** 메뉴를 고친다. 그 샵의 메뉴가 아니면 false */
+/**
+ * 메뉴를 고친다. 그 샵의 메뉴가 아니면 false.
+ * 같은 줄을 고치므로(update) 정가가 바뀌면 DB 트리거가 정가 변경 기록(menu_price_changes, A-113)을 남긴다.
+ * 지웠다 새로 넣는 방식으로 바꾸면 기록이 빠진다.
+ */
 export async function updateMenu(
   db: Pick<Db, 'update'>,
   shopId: string,

@@ -7,7 +7,7 @@ import 'server-only';
 import { and, eq, inArray, isNotNull, isNull, not, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
-import { refunds, reservations, slots } from '@/db/schema';
+import { orders, refunds, reservations, slots } from '@/db/schema';
 import type { CancelActor, ReservationStatus, VisitResult } from '@/db/schema/payments';
 
 /** 고객 취소·합의 후 취소의 끝난 환불 기록(한 예약에 하나, refunds_cancel_unique는 원장님 귀책 취소까지 묶는다). leftJoin(cancelRefund, cancelRefundJoin) */
@@ -24,6 +24,17 @@ export const hasAdminRefund = sql<boolean>`exists (select 1 from ${refunds} wher
 
 /** 예약 무효(A-108, #423)가 진행 중인 예약. 무효가 끝나면 정산 줄이 없으므로 끝날 때까지 묶지 않는다 */
 export const voidInProgress = sql<boolean>`exists (select 1 from ${refunds} where ${refunds.reservationId} = ${reservations.id} and ${refunds.reason} = 'void' and ${refunds.status} = 'requested')`;
+
+/**
+ * 정산 금액에 쓰는 칸: 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, S-111)과 신규 고객 표시(X-209, 비면 이 칸 전 예약이라 가산하지 않음).
+ * reservations·slots·orders를 조인한 쿼리에서 쓴다. 예약 금액은 bookingAmountOf로 만든다
+ */
+export const settleAmountColumns = {
+  salePrice: slots.salePrice,
+  optionsAmount: orders.optionsAmount,
+  skippedOptionsAmount: reservations.skippedOptionsAmount,
+  newCustomer: reservations.newCustomer,
+};
 
 /** 정산 규칙(SettleTarget)에 필요한 칸. reservations·slots를 조인하고 cancelRefund를 leftJoin한 쿼리에서 쓴다 */
 export const settleTargetColumns = {
