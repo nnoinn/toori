@@ -12,6 +12,12 @@ import { signInAs, withDb } from './support/seed';
 const OWNER = 'owner-a';
 const ADMIN_EMAIL = 'admin-a@seed.test';
 
+// 원장님 화면의 폰 배치는 사이클 5단계에서 만들어서, 그 전까지 PC에서만 본다(#592 3차 폰 크기 실행에서 건너뛴다)
+test.skip(
+  ({ isMobile }) => isMobile,
+  '원장님 화면의 폰 배치는 사이클 5단계에서 만들어서, 그 전까지 PC에서만 본다',
+);
+
 type OwnerAd = { id: string; title: string };
 let ads: { dashboard: OwnerAd; benefit: OwnerAd } | null = null;
 
