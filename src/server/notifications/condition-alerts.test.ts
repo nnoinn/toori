@@ -22,6 +22,8 @@ const state = vi.hoisted(() => ({
   failFor: null as string | null,
   afterCallbacks: [] as (() => Promise<void>)[],
   itemReadError: null as Error | null,
+  morningItems: new Map<string, string[]>(),
+  morningReads: [] as { userIds: string[]; itemIds: string[]; since: Date }[],
 }));
 
 vi.mock('next/server', () => ({
@@ -37,6 +39,18 @@ vi.mock('./condition-alert-store', () => ({
   readAlertTargets: async () => {
     state.targetReads += 1;
     return state.targets;
+  },
+  readMorningAlertItemIds: async (
+    _db: unknown,
+    input: { userIds: string[]; itemIds: string[]; since: Date },
+  ) => {
+    state.morningReads.push(input);
+    return new Map(
+      input.userIds.map((userId) => [
+        userId,
+        new Set((state.morningItems.get(userId) ?? []).filter((id) => input.itemIds.includes(id))),
+      ]),
+    );
   },
 }));
 vi.mock('./consent-recheck-store', () => ({
@@ -122,6 +136,8 @@ beforeEach(() => {
   state.failFor = null;
   state.afterCallbacks = [];
   state.itemReadError = null;
+  state.morningItems = new Map();
+  state.morningReads = [];
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -244,6 +260,8 @@ describe('sendConditionAlerts', () => {
         title: '(광고) 투리 · 밤사이 조건에 맞는 매물 2개가 올라왔어요',
         body: '최대 50% 할인. 알림 끄기: 내 정보 > 조건 알림',
         url: '/home/list?region=41273',
+        // 담긴 매물을 남겨 두면 다시 열려도 또 보내지 않는다(#750 12/11)
+        itemIds: ['night', 'dawn'],
       },
     ]);
 
@@ -281,6 +299,32 @@ describe('sendConditionAlerts', () => {
     state.sentKeys.add('condition_alert:c1:late');
     expect((await sendConditionAlerts(db, kst('2026-12-08T02:00'))).sent).toBe(0);
     expect(state.sent).toEqual([]);
+  });
+
+  it('예전 아침 모음으로 받은 매물은 다시 열려 바로 보낼 차례가 돼도 그 손님에게 다시 보내지 않는다(#750)', async () => {
+    // 아침 모음에 담겼던 매물이 예약됐다가 취소로 다시 열렸다(다시 연 시각을 게시 시각으로 읽는다)
+    state.items = [
+      item({ id: 'reopened', publishAt: kst('2026-12-07T13:58') }),
+      item({ id: 'fresh', publishAt: kst('2026-12-07T13:59') }),
+    ];
+    state.targets = [target('c1'), target('c2')];
+    state.morningItems = new Map([['user-c1', ['reopened']]]);
+    expect(await sendConditionAlerts(db, DAY)).toMatchObject({ sent: 3 });
+    expect(sentKeys().sort()).toEqual(
+      [
+        'condition_alert:c1:fresh',
+        'condition_alert:c2:reopened',
+        'condition_alert:c2:fresh',
+      ].sort(),
+    );
+    // 받을 손님과 맞은 매물로, 7일 안의 아침 모음을 한 번에 읽는다
+    expect(state.morningReads).toEqual([
+      {
+        userIds: ['user-c1', 'user-c2'],
+        itemIds: ['reopened', 'fresh'],
+        since: kst('2026-11-30T14:00'),
+      },
+    ]);
   });
 
   it('한 손님에게 보내다 실패해도 나머지는 보내고 실패 수를 센다', async () => {

@@ -108,6 +108,7 @@ async function ReservationContent({ params }: { params: Params }) {
           reservationId={reservation.id}
           canRecord={canRecordVisit(reservation, now)}
           summary={summary}
+          options={reservation.chosenOptions}
         />
       </Card>
 

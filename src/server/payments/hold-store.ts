@@ -3,6 +3,7 @@
 // (뒤 사람의 업데이트는 앞 사람이 끝날 때까지 기다린 뒤 조건을 다시 보고 걸린다). 한 고객은 동시에 1개만 홀딩한다.
 // 끝난 홀딩은 지우지 않고 시각 비교로 무시한다(예약 작업 없음). now는 서버 시각.
 // 매물 상태 조건은 정민석 연결 #16(#57), 신규 고객 조건은 #49, 승인 샵 조건은 #50을 그대로 쓴다.
+// 홀딩을 걸거나 풀면 홀딩 기록(X-305, hold-log-store.ts)에 시작·그만둠을 남긴다.
 // 같은 시간 매물(S-110): 같은 묶음(같은 샵·겹치는 시간·같거나 빈 디자이너 이름)에 결제 중이거나 예약된 매물이 있으면
 // 다른 고객이 결제 중(HELD_BY_OTHER)으로 막는다. 두 고객이 같은 묶음의 다른 매물을 동시에 눌러도 한 명만 되게 샵 줄을 잠근다.
 
@@ -21,8 +22,12 @@ import { lockShopRow, readSameTimeKey, sameTimeConflict } from '@/server/slots/s
 
 import { holdBlockReason } from './checkout-rules';
 import { readCheckoutSlot } from './checkout-store';
+import { recordHoldEnd, recordHoldStart } from './hold-log-store';
 
-type Db = Pick<ReturnType<typeof getDb>, 'select' | 'selectDistinct' | 'update' | 'execute'>;
+type Db = Pick<
+  ReturnType<typeof getDb>,
+  'select' | 'selectDistinct' | 'insert' | 'update' | 'execute'
+>;
 
 export type HoldOutcome =
   | { ok: true; holdExpiresAt: Date }
@@ -127,8 +132,17 @@ export async function acquireHold(
         newCustomerOnlyVisible(customerId),
       ),
     )
-    .returning({ id: slots.id });
-  if (held) return { ok: true, holdExpiresAt };
+    .returning({ id: slots.id, windowId: slots.windowId });
+  if (held) {
+    // 홀딩 기록(X-305). 위에서 내 홀딩을 그대로 돌려준 경우(같은 매물 다시 누르기)는 줄을 더하지 않는다
+    await recordHoldStart(tx, {
+      slotId,
+      windowId: held.windowId,
+      startedAt: now,
+      expiresAt: holdExpiresAt,
+    });
+    return { ok: true, holdExpiresAt };
+  }
 
   // 걸리지 않았으면 이유를 고른다
   const slot = await readCheckoutSlot(slotId, tx);
@@ -143,10 +157,11 @@ export async function acquireHold(
 
 /**
  * 내 홀딩을 푼다(판매 전 매물만). 풀었으면 true, 내 홀딩이 아니었으면 false.
- * 시간대 안에서 만든 칸(#308 ③)은 그 홀딩 때문에 만든 칸이라 홀딩만 비우지 않고 마감(hold_released)으로 닫는다
+ * 시간대 안에서 만든 칸(#308 ③)은 그 홀딩 때문에 만든 칸이라 홀딩만 비우지 않고 마감(hold_released)으로 닫는다.
+ * 풀었으면 홀딩 기록에 그만둠을 남긴다(X-305). 이미 시간이 지난 홀딩이면 기록은 시간 끝 그대로다
  */
 export async function releaseMyHold(
-  db: Pick<ReturnType<typeof getDb>, 'update'>,
+  db: Pick<ReturnType<typeof getDb>, 'select' | 'update'>,
   input: { slotId: string; customerId: string; now: Date },
 ): Promise<boolean> {
   const mine = and(
@@ -159,11 +174,15 @@ export async function releaseMyHold(
     .set({ holdCustomerId: null, holdExpiresAt: null })
     .where(and(mine, isNull(slots.windowId)))
     .returning({ id: slots.id });
-  if (released.length > 0) return true;
-  const closed = await db
-    .update(slots)
-    .set({ status: 'closed', closeReason: 'hold_released', closedAt: input.now })
-    .where(and(mine, isNotNull(slots.windowId)))
-    .returning({ id: slots.id });
-  return closed.length > 0;
+  const closed =
+    released.length > 0
+      ? []
+      : await db
+          .update(slots)
+          .set({ status: 'closed', closeReason: 'hold_released', closedAt: input.now })
+          .where(and(mine, isNotNull(slots.windowId)))
+          .returning({ id: slots.id });
+  if (released.length === 0 && closed.length === 0) return false;
+  await recordHoldEnd(db, { slotId: input.slotId, reason: 'released', now: input.now });
+  return true;
 }

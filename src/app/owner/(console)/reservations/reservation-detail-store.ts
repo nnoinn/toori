@@ -2,6 +2,7 @@
 // 그 샵 매물의 예약만 읽는다(X-102). 다른 샵 예약이나 모양이 틀린 id는 없는 예약과 같게 null이다.
 // 예약자 연락처를 읽으니 값을 로그에 남기지 않는다.
 // 이의제기(S-407)는 접수 시각·상태·결론만 읽고, 손님이 고른 종류·쓴 내용과 운영자 결론 메모는 읽지 않는다.
+// 손님이 고른 추가 요금 옵션(S-111 ②)은 주문에 복사된 줄과 방문 처리 때 뺀 옵션을 같이 읽는다. 결제액·쿠폰은 읽지 않는다.
 
 import 'server-only';
 
@@ -14,12 +15,14 @@ import {
   customers,
   type DisputeOutcome,
   disputes,
+  orders,
   type ReservationStatus,
   reservations,
   slots,
   type VisitResult,
 } from '@/db/schema';
 
+import { type ChosenOption, toChosenOptions } from './reservation-detail';
 import type { OwnerReservationDispute } from './reservation-dispute';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -49,6 +52,14 @@ export type OwnerReservation = {
   discountRate: number;
   /** 판매가. 쿠폰을 써도 원장님 정산은 이 금액 기준이다 */
   salePrice: number;
+  /** 손님이 고른 추가 요금 옵션(S-111 ②, 주문에 복사된 순서). 고르지 않았으면 빈 목록 */
+  chosenOptions: ChosenOption[];
+  /** 고른 옵션 금액 합(할인 없는 정가). 예약 금액 = 판매가 + 이 값 − 뺀 옵션 금액 */
+  optionsAmount: number;
+  /** 방문 처리 때 하지 않았다고 뺀 옵션 id. 없으면 빈 목록 */
+  skippedOptionIds: string[];
+  /** 뺀 옵션 금액 합. 손님에게 돌려주고 정산에서 빠진다 */
+  skippedOptionsAmount: number;
   newCustomerOnly: boolean;
   /** 예약자 이름. 샵에는 이름과 휴대폰만 주고 닉네임은 읽지 않는다(#375) */
   customerName: string;
@@ -85,6 +96,10 @@ export async function selectOwnerReservation(
       listPrice: slots.listPrice,
       discountRate: slots.discountRate,
       salePrice: slots.salePrice,
+      chosenOptions: orders.extraOptions,
+      optionsAmount: orders.optionsAmount,
+      skippedOptionIds: reservations.skippedOptionIds,
+      skippedOptionsAmount: reservations.skippedOptionsAmount,
       newCustomerOnly: slots.newCustomerOnly,
       customerName: customers.name,
       customerPhone: customers.phone,
@@ -96,6 +111,7 @@ export async function selectOwnerReservation(
     .from(reservations)
     .innerJoin(slots, eq(slots.id, reservations.slotId))
     .innerJoin(customers, eq(customers.id, reservations.customerId))
+    .innerJoin(orders, eq(orders.id, reservations.orderId))
     // 한 예약에 이의제기는 하나라(disputes_reservation_id_unique) 줄이 늘지 않는다
     .leftJoin(disputes, eq(disputes.reservationId, reservations.id))
     .where(and(eq(reservations.id, reservationId), eq(slots.shopId, shopId)));
@@ -107,6 +123,7 @@ export async function selectOwnerReservation(
     status: row.status as ReservationStatus,
     visitResult: row.visitResult as VisitResult | null,
     cancelActor: row.cancelActor as CancelActor | null,
+    chosenOptions: toChosenOptions(row.chosenOptions),
     dispute: toOwnerDispute({
       status: disputeStatus,
       outcome: disputeOutcome,

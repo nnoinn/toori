@@ -2,7 +2,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { signInAs, withDb } from './support/seed';
 
-// 원장님 광고 칸(A-110, AD-11의 화면 쪽, #722).
+// 원장님 광고 칸(A-110, AD-13의 화면 쪽, #722).
 // 지금 보일 광고를 고르는 규칙·보인 수·누른 수·배너 돌리기는 src/server/ads와 src/components/ui의 테스트가 보고,
 // 여기서는 원장님 화면의 정한 자리에 칸이 있는지 본다: 대시보드 맨 아래 배너, 통계·정산 내역 화면 맨 아래 '사장님 혜택'.
 // 자리마다 그 자리 광고만 보이고, 대시보드 배너가 화면에 보이면 보인 수가 하나 오른다.

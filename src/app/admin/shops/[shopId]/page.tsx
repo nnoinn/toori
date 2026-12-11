@@ -51,6 +51,7 @@ import { selectShopCancelStats } from '../cancel-stats-queries';
 import { revealShopOwnerContact } from '../../users/contact-actions';
 import { ContactReveal, RevealButton, RevealedValue } from '../../users/contact-reveal';
 import { targetNotifyHref } from '../../notify/format';
+import { selectShopAiReview } from '../ai-review-queries';
 import { labelPgSellerStatus, labelReviewAction, ntsCheckText } from '../format';
 import { selectShopForReview, type ShopReviewDetail } from '../queries';
 import { type SameBusinessShop, selectSameBusinessShops } from '../same-business-queries';
@@ -58,6 +59,7 @@ import { SlotControlAction } from '../slot-control-actions';
 import { selectShopSlotControl, type ShopSlotControl } from '../slot-control-queries';
 import { StatusBadge } from '../status-badge';
 import { BusinessEdit } from './business-edit';
+import { AiReviewSection } from './ai-review-section';
 import { ReviewActions } from './review-actions';
 
 export const metadata: Metadata = { title: '입점 심사' };
@@ -126,6 +128,8 @@ async function ReviewDetail({
     shopId,
     businessRegistrationNumber: detail.business.businessRegistrationNumber,
   });
+  // 지금 신청의 AI 입점 심사(A-115). 걸린 이유와 AI가 읽은 값·원장님이 적은 값을 나란히 본다
+  const aiReview = await selectShopAiReview(db, shopId);
 
   return (
     <div className="flex flex-col gap-4">
@@ -151,6 +155,11 @@ async function ReviewDetail({
           ) : null}
         </CardContent>
       </Card>
+
+      <AiReviewSection
+        review={aiReview}
+        applied={{ ...detail.business, roadAddress: detail.shop.roadAddress }}
+      />
 
       {sameBusiness.length > 0 ? (
         <Section title={`같은 사업자등록번호의 다른 샵 ${sameBusiness.length}곳`}>

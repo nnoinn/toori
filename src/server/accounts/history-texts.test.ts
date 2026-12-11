@@ -6,7 +6,11 @@ import { REFUND_REASONS } from '@/db/schema/refunds';
 import { SLOT_CLOSE_REASONS } from '@/db/schema/slots';
 
 import { historyText } from './history-texts';
-import type { AccountHistoryEvent, AccountHistoryKind } from './history-types';
+import {
+  type AccountHistoryEvent,
+  type AccountHistoryKind,
+  SHOP_APPROVED_BY_AI,
+} from './history-types';
 
 function event(
   kind: AccountHistoryKind,
@@ -47,6 +51,18 @@ describe('계정 이력 문구', () => {
       href: null,
     });
     expect(historyText(event('shop_approved'), { audience: 'admin' })).toEqual({
+      title: '입점 승인',
+      detail: null,
+      href: null,
+    });
+    // AI 자동 승인(A-115): 운영자에게만 'AI 자동'. 원장님 화면은 지금처럼 제목만
+    const byAi = event('shop_approved', { reason: SHOP_APPROVED_BY_AI });
+    expect(historyText(byAi, { audience: 'admin' })).toEqual({
+      title: '입점 승인',
+      detail: 'AI 자동',
+      href: null,
+    });
+    expect(historyText(byAi, { audience: 'owner' })).toEqual({
       title: '입점 승인',
       detail: null,
       href: null,

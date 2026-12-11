@@ -4,7 +4,8 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { menus, orders, slots, slotWindowBlocks, slotWindows } from '@/db/schema';
+import { menus, orders, slotHoldLogs, slots, slotWindowBlocks, slotWindows } from '@/db/schema';
+import { releaseMyHold } from '@/server/payments/hold-store';
 import { readSameTimeReopen, reopenSameTimeAfterOwnerFault } from '@/server/slots/same-time';
 
 import {
@@ -309,6 +310,43 @@ describeDb('시간대 [예약하기] 홀딩과 결제 없이 끝난 칸 닫기 (
         holdExpiresAt: later(10),
         createdBy: shop.createdBy,
       });
+    });
+  });
+
+  it('시간대 홀딩도 홀딩 기록(X-305)에 시간대와 함께 한 줄을 남기고, 다시 눌러도 더하지 않으며, 그만두면 released로 끝난다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const windowId = await addWindow(tx, shop);
+      const hold = (now: Date) =>
+        acquireWindowHold(tx, {
+          windowId,
+          menuId: shop.menuId,
+          startAt: at('14:00'),
+          customerId,
+          now,
+        });
+      const logs = () =>
+        tx
+          .select({
+            slotId: slotHoldLogs.slotId,
+            windowId: slotHoldLogs.windowId,
+            startedAt: slotHoldLogs.startedAt,
+            expiresAt: slotHoldLogs.expiresAt,
+            endedAt: slotHoldLogs.endedAt,
+            endReason: slotHoldLogs.endReason,
+          })
+          .from(slotHoldLogs)
+          .where(eq(slotHoldLogs.windowId, windowId));
+
+      const first = await hold(NOW);
+      const slotId = (first as { slotId: string }).slotId;
+      await hold(later(3));
+      const started = { slotId, windowId, startedAt: NOW, expiresAt: later(10) };
+      expect(await logs()).toEqual([{ ...started, endedAt: null, endReason: null }]);
+
+      expect(await releaseMyHold(tx, { slotId, customerId, now: later(5) })).toBe(true);
+      expect(await logs()).toEqual([{ ...started, endedAt: later(5), endReason: 'released' }]);
     });
   });
 

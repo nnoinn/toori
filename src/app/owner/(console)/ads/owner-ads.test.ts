@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { liveOwnerAdsOrNone } from './owner-ads';
 
-// 원장님 화면 광고 읽기(A-110, AD-11). 광고를 고르는 규칙은 강규민 getLiveAds의 테스트(AD-01)가 보고,
+// 원장님 화면 광고 읽기(A-110, AD-13). 광고를 고르는 규칙은 강규민 getLiveAds의 테스트(AD-01)가 보고,
 // 여기서는 원장님 자리 이름을 그대로 넘기는지와, 읽다 실패했을 때 대시보드·통계·정산 화면이 멈추지 않고 광고 칸만 빠지는지 본다
 const { getLiveAds } = vi.hoisted(() => ({ getLiveAds: vi.fn() }));
 vi.mock('@/server/ads', () => ({ getLiveAds }));

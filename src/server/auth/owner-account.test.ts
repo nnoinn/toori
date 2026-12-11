@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   /** 되살리기 기간 안에 탈퇴한 원장님 계정이 있는지(#154). 부를 때마다 앞에서부터 하나씩 쓰고 마지막 값을 계속 쓴다 */
   restorable: [false] as boolean[],
   restorableChecks: [] as [string, unknown][],
+  scheduleShopReview: vi.fn(),
 }));
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ set: state.cookieSet }) }));
@@ -40,6 +41,8 @@ vi.mock('@/server/payouts/account-crypto', () => ({
 }));
 vi.mock('./current-account', () => ({ getSessionUser: async () => state.user }));
 vi.mock('./account-store', () => ({ saveOwnerAccount: state.saveOwnerAccount }));
+// AI 입점 심사(A-115)는 예약했는지만 본다. 심사 자체는 src/server/shops/ai-review.test.ts가 본다
+vi.mock('@/server/shops/ai-review', () => ({ scheduleShopReview: state.scheduleShopReview }));
 vi.mock('@/server/accounts/withdrawal-restore-store', () => ({
   hasRestorableWithdrawal: async (db: unknown, input: unknown) => {
     state.restorableChecks.push([typeof db === 'string' ? db : 'db', input]);
@@ -131,6 +134,11 @@ describe('createOwnerAccount', () => {
       'owner',
       expect.objectContaining({ httpOnly: true }),
     );
+  });
+
+  it('저장하면 그 샵의 AI 입점 심사를 응답 뒤로 예약한다(A-115)', async () => {
+    await createOwnerAccount(input());
+    expect(state.scheduleShopReview).toHaveBeenCalledExactlyOnceWith('shop-1');
   });
 
   it('국세청에 숫자 10자리 번호·개업일자·대표자 이름을 보낸다(#208)', async () => {
@@ -287,14 +295,16 @@ describe('createOwnerAccount', () => {
     expect(state.restorableChecks.map(([db]) => db)).toEqual(['db', 'tx']);
     expect(state.saveOwnerAccount).not.toHaveBeenCalled();
     expect(state.cookieSet).not.toHaveBeenCalled();
+    expect(state.scheduleShopReview).not.toHaveBeenCalled();
   });
 
-  it('동시에 두 번 눌러 저장 단계에서 겹치면 ALREADY_EXISTS이고 모드를 바꾸지 않는다', async () => {
+  it('동시에 두 번 눌러 저장 단계에서 겹치면 ALREADY_EXISTS이고 모드를 바꾸지 않고 심사도 예약하지 않는다', async () => {
     state.saveOwnerAccount.mockResolvedValue(null);
     expect(await createOwnerAccount(input())).toEqual(
       fail('ALREADY_EXISTS', '이미 원장님 계정이 있어요'),
     );
     expect(state.cookieSet).not.toHaveBeenCalled();
+    expect(state.scheduleShopReview).not.toHaveBeenCalled();
   });
 
   it('주소 변환 실패는 후보 목록까지 그대로 돌려준다(#51)', async () => {

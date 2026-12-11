@@ -373,6 +373,7 @@ erDiagram
 | closed_at | timestamptz, null | 원장님이 직접 마감한 시각 |
 | close_reason | text, null | `other_channel`(다른 곳 예약) / `mistake`(잘못 올림) / `other`(기타) / `hold_released`(결제 없이 홀딩 끝남: 손님이 시간대 안에 만든 칸을 결제 없이 비움. 원장님이 고르는 사유가 아니고, 원장님 대시보드·예약 현황·운영자 목록·통계에서는 뺀다, #308 ④) / `admin`(운영자 마감: 운영자가 문제 매물을 강제 마감. 원장님이 고르는 사유가 아니다. 운영자가 쓴 사유는 `admin_actions` `slot.force_close`에 남는다, #373 ④ #433) / `account_withdrawal`(계정 탈퇴로 일괄 마감: 원장님이 탈퇴할 때 판매 전 매물·시간대를 한꺼번에 마감. 원장님이 고르는 사유가 아니다, #154) / `same_time_booked`(같은 시간 예약: 같은 묶음의 다른 매물이 예약돼서 저절로 마감. 원장님이 고르는 사유가 아니다. 손님 취소면 저절로, 원장님 사정 취소면 [다시 열기]로 다시 연다. 판매율 분모에서 뺀다, S-110 #615, 0026) |
 | admin_close_code | text, null | 운영자 마감일 때 원장님에게 보여 줄 사유 코드(#489): `listing_mismatch` / `user_inquiry` / `owner_request` / `other`. check: `close_reason`이 `admin`일 때만, 그때는 꼭 채운다. 0021 전 운영자 마감은 `other` |
+| reopened_at | timestamptz, null | 같은 시간 예약(`same_time_booked`)으로 마감됐다가 다시 열린 마지막 시각(#750, 12/11, 0036). 다시 열 때(`reopenSameTimeSlots`: 원장님 [다시 열기], 손님 취소·합의 후 취소·운영자 취소·무효) 남기고, 다시 닫혀도 지우지 않는다. 조건 알림(C-604)은 게시 시각과 이 시각 중 늦은 것을 게시 시각처럼 본다. 시간대는 닫혔다 열리지 않아서 이 칸이 없다 |
 | relisted_from_slot_id | uuid, null → slots | 재등록(S-408)으로 만든 매물이면 원래 매물 |
 | window_id | uuid, null → slot_windows | 시간대 매물 안에서 고객이 [예약하기]로 만든 매물이면 그 시간대(#308). 한 시술 매물은 비어 있다 |
 | created_by | uuid → profiles | 등록한 사람 |
@@ -789,7 +790,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | event | text | 예: `reservation.confirmed`, `reservation.reminder`, `shop.approved` |
 | channel | text | `web_push`(앱 단계에서 `app_push` 추가) |
 | dedupe_key | text, unique | 같은 알림을 두 번 보내지 않게. 예: `reminder:15m:예약ID` |
-| payload | jsonb | 알림함에 보이는 `{ title, body, url }`(url은 누르면 열 투리 안 주소) |
+| payload | jsonb | 알림함에 보이는 `{ title, body, url }`(url은 누르면 열 투리 안 주소). 조건 알림 아침 모음(`condition_alert.morning`)은 담긴 매물·시간대 id를 `itemIds`로 같이 남긴다(모음으로 받은 매물이 다시 열려도 또 보내지 않게, #750 12/11) |
 | status | text | 푸시 알림 보낸 결과. `sent` / `failed` / `no_device`(푸시 알림을 켠 기기가 없어서 보내지 않음. 알림함에는 남는다) / `inbox_only`(처음부터 푸시를 보내지 않는 알림. 공지 A-107, 0025. 알림 확인 화면과 [다시 보내기]에 올라가지 않는다) |
 | error | text, null | |
 | read_at | timestamptz, null | 알림함에서 읽은 시각. 비어 있으면 안 읽음(종의 숫자) |
@@ -1155,3 +1156,4 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | 2026-12-05 | 조건 알림·밤에도 받기(C-604)와 광고(A-110)(#720 12/4 nnoinn 승인, 고를 것 넷 모두 (가)): `alert_conditions`(요일·시간대·최대 판매가·동네·업종·최소 할인율, 비운 조건은 상관없음), `terms_agreements.terms_type`에 `night_alert`, `ads`(대상·자리·그림·제목·설명(목록 사이 카드, 선택, #751)·주소·기간·순서·켜기), `ad_daily_stats`(광고 × 한국 날짜마다 보인 수·누른 수). 같은 매물 한 번·하루 횟수는 `notifications`로, 밤에 게시된 매물은 아침 8시 작업이 다시 맞춰 센다(새 표 없음). 공개 버킷 `ad-images`는 적용할 때 만든다. 예약 작업 이름에 `condition-alerts`(5분마다, #750 12/6 Q4 (가))를 더한다(`cron_runs_job_check`). 마이그레이션 0032 |
 | 2026-12-08 | 3-B 남은 표(#720 12/6 nnoinn 승인, 고를 것 셋 모두 (가))와 S-111 ② 고른 옵션(#659 12/6 승인, 고를 것 셋 모두 (가)): `slot_hold_logs`(홀딩마다 한 줄, 시간 끝은 계산), `reservations.new_customer`(결제 확정 때 그 샵 첫 예약인지, 이미 있는 예약은 비움), `menu_price_changes`(메뉴 정가가 바뀔 때 DB 트리거가 남김), `orders.extra_options`·`options_amount`(고른 옵션을 결제 시작 때 복사), `reservations.skipped_option_ids`·`skipped_options_amount`(방문 처리 때 뺀 옵션, 방문일 때만), `refunds.reason`에 `option_skipped`(예약 하나에 하나). A-109 대상 지정 알림·A-112 [연락함]은 `admin_actions`로(DB 변경 없음). 마이그레이션 0033 |
 | 2026-12-08 | A-115 AI 입점 심사(#660 12/7 nnoinn 승인, 고를 것 둘 다 (가)): `shop_reviews`(신청마다 한 줄: 결과 두 값, AI가 읽은 값, 걸린 이유, 모델, 탈퇴 정리 시각), `admin_actions.admin_id`를 `shop.auto_approve`일 때만 비울 수 있게(운영자 기록 화면에 "AI 자동"), `ai_calls`(AI를 실제로 부를 때마다 한 줄, 모든 원장님 합계 월 한도와 원장님 한 명의 하루·한 달 한도를 센다). 한도 숫자·모델·서비스 지역은 정책값(`src/server/policy/ai.ts`). 마이그레이션 0034 |
+| 2026-12-11 | 다시 열린 매물 조건 알림(C-604, #750 12/11 nnoinn 승인, 0036): `slots.reopened_at`(같은 시간 예약으로 마감됐다가 다시 열린 마지막 시각). 조건 알림은 게시 시각과 이 시각 중 늦은 것을 게시 시각처럼 본다 |
