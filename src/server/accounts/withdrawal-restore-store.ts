@@ -6,12 +6,12 @@ import 'server-only';
 import { and, desc, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
-import { accountWithdrawals, customers, owners, shops } from '@/db/schema';
+import { accountWithdrawals, customers, owners, shopMembers, shops } from '@/db/schema';
 import type { ShopStatus } from '@/db/schema/shops';
 import { WITHDRAWAL_RESTORE_DAYS } from '@/server/policy/withdrawal';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
-type Tx = Pick<ReturnType<typeof getDb>, 'select' | 'update'>;
+type Tx = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update'>;
 
 export type WithdrawalAccountType = 'customer' | 'owner';
 
@@ -125,7 +125,10 @@ export async function restoreCustomerAccount(
     .where(eq(accountWithdrawals.id, input.withdrawalId));
 }
 
-/** 원장님 계정을 되살린다: 탈퇴 표시를 지우고 샵을 탈퇴 전 상태로 돌린다. 일괄 마감한 매물은 그대로다 */
+/**
+ * 원장님 계정을 되살린다: 탈퇴 표시를 지우고 샵을 탈퇴 전 상태로 돌린다. 일괄 마감한 매물은 그대로다.
+ * 원장님 연결은 끝난 줄을 다시 여는 대신 새 줄을 만든다(언제 끝났다가 돌아왔는지 남게, S-415 #793). 서브관리자 연결은 돌아오지 않는다
+ */
 export async function restoreOwnerAccount(
   tx: Tx,
   input: { withdrawalId: string; ownerId: string; shopStatusBefore: ShopStatus; now: Date },
@@ -134,10 +137,21 @@ export async function restoreOwnerAccount(
     .update(owners)
     .set({ withdrawnAt: null })
     .where(and(eq(owners.id, input.ownerId), isNotNull(owners.withdrawnAt)));
-  await tx
+  const restored = await tx
     .update(shops)
     .set({ status: input.shopStatusBefore })
-    .where(and(eq(shops.ownerId, input.ownerId), eq(shops.status, 'withdrawn')));
+    .where(and(eq(shops.ownerId, input.ownerId), eq(shops.status, 'withdrawn')))
+    .returning({ id: shops.id });
+  if (restored.length > 0) {
+    await tx.insert(shopMembers).values(
+      restored.map((shop) => ({
+        shopId: shop.id,
+        ownerId: input.ownerId,
+        role: 'owner' as const,
+        joinedAt: input.now,
+      })),
+    );
+  }
   await tx
     .update(accountWithdrawals)
     .set({ restoredAt: input.now })

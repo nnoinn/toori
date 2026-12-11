@@ -16,6 +16,8 @@ export const TERMS_VERSIONS = {
   interest_alert: 'draft-2026-11',
   // 조건 알림 '밤에도 받기'(야간 알림 수신 동의, 동의 문구 7-1장 12/7, C-604, #720 12/4, 0032)
   night_alert: 'draft-2026-12',
+  // 서브관리자 이용 조건(동의 문구 9-1장 12/8 초안, S-415, #793)
+  staff: 'draft-2026-12',
 } as const satisfies Record<TermsType, string>;
 
 /**

@@ -3,7 +3,7 @@
 
 import 'server-only';
 
-import { and, eq, gt, inArray, isNull, ne, not, or } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, ne, not, or, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -16,6 +16,7 @@ import {
   owners,
   profiles,
   pushSubscriptions,
+  shopMembers,
   shops,
   slotInterests,
   slots,
@@ -175,6 +176,7 @@ export async function closeShopOpenSlots(
 
 /**
  * 원장님 탈퇴(#154 본문 2장): 샵을 탈퇴(withdrawn)로, 계정을 탈퇴로 바꾸고, 원장님 푸시 구독을 지우고 탈퇴 기록을 남긴다.
+ * 샵의 끝나지 않은 연결도 모두 끝낸다(S-415): 원장님 줄은 탈퇴, 서브관리자 줄은 샵 탈퇴(끝낸 사람은 원장님).
  * 매물 일괄 마감(closeShopOpenSlots)과 막는 이유 다시 세기가 끝난 뒤 부른다
  */
 export async function applyOwnerWithdrawal(
@@ -191,6 +193,7 @@ export async function applyOwnerWithdrawal(
   const { ownerId, shopId, userId, now } = input;
   await tx.update(shops).set({ status: 'withdrawn' }).where(eq(shops.id, shopId));
   await tx.update(owners).set({ withdrawnAt: now }).where(eq(owners.id, ownerId));
+  await endShopMembers(tx, { shopId, ownerId, now });
   await tx
     .delete(pushSubscriptions)
     .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.accountType, 'owner')));
@@ -202,6 +205,24 @@ export async function applyOwnerWithdrawal(
     shopStatusBefore: input.shopStatusBefore,
     closedSlotCount: input.closedSlotCount,
   });
+}
+
+/**
+ * 원장님 탈퇴로 샵의 끝나지 않은 연결을 모두 끝낸다(S-415 '탈퇴'). 원장님이 30일 안에 되살려도 서브관리자 연결은 돌아오지 않는다.
+ * 끝난 시각은 들어온 시각보다 앞설 수 없어서(shop_members_ended_at_check) 둘 중 늦은 것으로 둔다
+ */
+async function endShopMembers(
+  tx: Tx,
+  input: { shopId: string; ownerId: string; now: Date },
+): Promise<void> {
+  await tx
+    .update(shopMembers)
+    .set({
+      endedAt: sql`greatest(${input.now.toISOString()}::timestamptz, ${shopMembers.joinedAt})`,
+      endReason: sql`case when ${shopMembers.role} = 'owner' then 'withdrawn' else 'shop_closed' end`,
+      endedBy: input.ownerId,
+    })
+    .where(and(eq(shopMembers.shopId, input.shopId), isNull(shopMembers.endedAt)));
 }
 
 /** 같은 사람 표시를 채운다(이미 있으면 그대로 둔다. 같은 로그인이면 늘 같은 값이다) */
