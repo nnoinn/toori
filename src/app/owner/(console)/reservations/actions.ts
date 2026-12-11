@@ -27,7 +27,7 @@ import { visitFailShowsNewState } from './reservation-detail';
 
 /**
  * 예약을 방문 완료(visited)·노쇼(no_show)로 처리한다. 처리한 뒤에는 원장님이 바꿀 수 없다.
- * skippedOptionIds는 방문 완료 때 하지 않았다고 고른 옵션(S-111 ②)이다. 손님이 고른 옵션인지, 노쇼가 아닌지는 recordVisit이 다시 본다
+ * skippedOptionIds는 방문 완료 창에서 체크를 푼(하지 않은) 옵션(S-111 ②)이다. 손님이 고른 옵션인지, 노쇼가 아닌지는 recordVisit이 다시 본다
  */
 export async function recordReservationVisit(
   reservationId: string,

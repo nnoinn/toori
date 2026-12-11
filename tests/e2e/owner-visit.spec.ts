@@ -7,7 +7,8 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 // 시드 원장님 A(샘플 헤어 중앙역점)에는 시작이 2시간쯤 지났는데 방문·노쇼를 처리하지 않은 예약이 하나 있다
 // (scripts/seed-data.mjs `{ menu: 'cut', at: -2, status: 'reserved', book: 'b' }`, 예약자 샘플 이두리).
 // [노쇼]는 확인 창을 열었다 닫기만 하고(노쇼는 고객 알림이 가서 처리하지 않는다), [방문 완료]로 처리한다.
-// 그 예약 주문에 손님이 고른 추가 요금 옵션 두 개를 넣어 두고, 방문 완료 창에서 하나를 하지 않았다고 고른다(S-111 ②, VISIT-05·06).
+// 그 예약 주문에 손님이 고른 추가 요금 옵션 두 개를 넣어 두고, 모두 체크된 채로 열린 방문 완료 창에서 하나의 체크를 푼다
+// (S-111 ②, VISIT-05·06, 12/11 #827).
 // 시드 주문은 포트원에 결제가 없어(seed_) 옵션 환불이 포트원을 부르지 않고 바로 끝난다.
 // 날짜·시각은 DB의 시작 시각으로 정해서, 시드를 넣은 시각(자정 근처 등)에 따라 달라져도 맞는다
 const OWNER = 'owner-a';
@@ -37,7 +38,7 @@ type PendingReservation = {
 /** 이 테스트가 처리한 시드 예약. 끝나면 처음 상태로 되돌린다 */
 let pending: PendingReservation | null = null;
 
-/** 시드 주문에 넣는 손님이 고른 옵션(주문에 복사된 줄 모양). 클리닉을 하지 않았다고 고른다 */
+/** 시드 주문에 넣는 손님이 고른 옵션(주문에 복사된 줄 모양). 클리닉의 체크를 푼다 */
 const OPTIONS = [
   { id: 'e2e-visit-long', name: '어깨 아래 기장', amount: 5000 },
   { id: 'e2e-visit-clinic', name: '클리닉', amount: 10000 },
@@ -66,7 +67,7 @@ test.afterEach(async () => {
   });
 });
 
-test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처리하면 처리 필요에서 빠지고, 매물은 완료가 되고 연락처를 가린다. 하지 않았다고 고른 옵션은 돌려준다', async ({
+test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처리하면 처리 필요에서 빠지고, 매물은 완료가 되고 연락처를 가린다. 체크를 푼 옵션은 돌려준다', async ({
   page,
   context,
   baseURL,
@@ -112,8 +113,8 @@ test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처
   const noShow = page.getByRole('dialog', { name: '노쇼로 처리할까요?' });
   await expect(noShow).toContainText('결제 금액은 고객에게 환불되지 않고 정산에 들어가요.');
   await expect(noShow).toContainText('처리하면 바꿀 수 없어요.');
-  // 🟡 노쇼에는 옵션을 뺄 수 없어서 하지 않은 옵션 칸이 없다
-  await expect(noShow.getByRole('group', { name: '하지 않은 옵션' })).toHaveCount(0);
+  // 🟡 노쇼에는 옵션을 뺄 수 없어서 옵션 칸이 없다
+  await expect(noShow.getByRole('group', { name: '옵션', exact: true })).toHaveCount(0);
   await noShow.getByRole('button', { name: '취소', exact: true }).click();
   await expect(noShow).toBeHidden();
   expect(await visitState(reservation.id), '노쇼 창을 닫은 뒤').toEqual({
@@ -128,13 +129,15 @@ test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처
   const visit = page.getByRole('dialog', { name: '방문 완료로 처리할까요?' });
   await expect(visit).toContainText(`${time} ${reservation.menuName}`);
   await expect(visit).toContainText(codeTail);
-  // 하지 않은 옵션 칸: 처음에는 아무것도 고르지 않았고, 클리닉을 고르면 돌려줄 금액을 알린다
-  const skip = visit.getByRole('group', { name: '하지 않은 옵션' });
-  await expect(skip.getByRole('checkbox')).toHaveCount(2);
-  await expect(skip.getByRole('checkbox', { checked: true })).toHaveCount(0);
-  await skip.getByRole('checkbox', { name: /클리닉/ }).check();
-  await expect(skip).toContainText(
-    '고른 옵션 10,000원은 처리하면 손님에게 돌려주고, 정산에서도 빠져요.',
+  // 옵션 칸: 처음에는 모두 체크돼 있고 돌려줄 금액 안내가 없다. 클리닉의 체크를 풀면 돌려줄 금액을 알린다
+  const optionBox = visit.getByRole('group', { name: '옵션', exact: true });
+  await expect(optionBox).toContainText('서비스하지 않은 옵션이 있으면 체크를 풀어 주세요.');
+  await expect(optionBox.getByRole('checkbox')).toHaveCount(2);
+  await expect(optionBox.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await expect(optionBox).not.toContainText('손님에게 돌려주고');
+  await optionBox.getByRole('checkbox', { name: /클리닉/ }).uncheck();
+  await expect(optionBox).toContainText(
+    '체크를 푼 옵션 10,000원은 처리하면 손님에게 돌려주고, 정산에서도 빠져요.',
   );
   await visit.getByRole('button', { name: '방문 완료로 처리', exact: true }).click();
   await expect(visit).toBeHidden();

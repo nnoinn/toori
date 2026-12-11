@@ -103,7 +103,7 @@ describe('손님이 고른 추가 요금 옵션 (S-111 ②)', () => {
     expect(chosenOptionLines(options, []).every((line) => !line.skipped)).toBe(true);
   });
 
-  it('하지 않은 옵션 고르기: 고르고 풀어도 늘 옵션 순서대로이고 같은 옵션이 두 번 들어가지 않는다', () => {
+  it('하지 않은 옵션 목록: 체크를 풀고 다시 체크해도 늘 옵션 순서대로이고 같은 옵션이 두 번 들어가지 않는다', () => {
     let skipped = toggleSkippedOption(options, [], 'scalp', true);
     skipped = toggleSkippedOption(options, skipped, 'long', true);
     expect(skipped).toEqual(['long', 'scalp']);
@@ -113,10 +113,10 @@ describe('손님이 고른 추가 요금 옵션 (S-111 ②)', () => {
     expect(toggleSkippedOption(options, skipped, 'other', true)).toEqual(['long', 'scalp']);
   });
 
-  it('창 안내: 고른 옵션 금액을 더해 돌려주고 정산에서 빠진다고 알리고, 고르지 않았으면 없다', () => {
+  it('창 안내: 체크를 푼 옵션 금액을 더해 돌려주고 정산에서 빠진다고 알리고, 모두 체크돼 있으면 없다', () => {
     expect(skippedOptionsNotice(options, [])).toBeNull();
     expect(skippedOptionsNotice(options, ['long', 'scalp'])).toBe(
-      '고른 옵션 12,000원은 처리하면 손님에게 돌려주고, 정산에서도 빠져요.',
+      '체크를 푼 옵션 12,000원은 처리하면 손님에게 돌려주고, 정산에서도 빠져요.',
     );
   });
 

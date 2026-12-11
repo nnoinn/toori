@@ -5,8 +5,9 @@
 // 창에는 날짜·서비스·예약번호를 보여줘서 다른 예약을 잘못 처리하지 않게 한다.
 // 처리하면 화면이 새로 고쳐진다. 그 사이 다른 곳에서 처리·취소됐으면 창에 그 문구를 보여주고, 확인 버튼을 잠근다.
 // 그래서 창은 버튼이 있는 줄 안이 아니라 버튼이 사라져도 남는 자리(화면 전체)에 둔다.
-// 손님이 추가 요금 옵션을 골랐으면(S-111 ②) 방문 완료 창에 '하지 않은 옵션' 칸을 둔다. 고른 옵션 금액은 손님에게 돌려주고
-// 정산에서도 빠진다(강규민 recordVisit). 처음에는 아무것도 고르지 않은 상태다(운영자 대신 처리 창과 같다). 노쇼 창에는 두지 않는다.
+// 손님이 추가 요금 옵션을 골랐으면(S-111 ②) 방문 완료 창에 '옵션' 칸을 둔다. 옵션은 모두 체크된 채로 열리고, 원장님이
+// 서비스하지 않은 옵션의 체크를 풀면 그 옵션이 하지 않은 옵션(skippedOptionIds)이 된다(12/11 nnoinn, #827).
+// 체크를 푼 옵션 금액은 손님에게 돌려주고 정산에서도 빠진다(강규민 recordVisit). 노쇼 창에는 두지 않는다.
 
 import { useState, useTransition } from 'react';
 
@@ -36,7 +37,7 @@ export type VisitTarget = {
   /** 창에 보여줄 예약(visitSummary). 예: "11/1(토) 14:00 커트 · 예약번호 1234-5678-9012" */
   summary: string;
   result: VisitResult;
-  /** 손님이 고른 추가 요금 옵션(S-111 ②). 방문 완료 창에서 하지 않은 옵션을 고른다. 고르지 않았으면 빈 목록 */
+  /** 손님이 고른 추가 요금 옵션(S-111 ②). 방문 완료 창에서 하지 않은 옵션은 체크를 푼다. 고르지 않았으면 빈 목록 */
   options: ChosenOption[];
 };
 
@@ -85,7 +86,7 @@ function VisitConfirmContent({
   onDone: () => void;
 }) {
   const [message, setMessage] = useState<string | null>(null);
-  // 하지 않았다고 고른 옵션 id(옵션 순서대로)
+  // 체크를 푼(하지 않은) 옵션 id(옵션 순서대로). 처음에는 모두 체크돼 있어서 비어 있다
   const [skipped, setSkipped] = useState<string[]>([]);
   const action = VISIT_ACTIONS[target.result];
   // 🟡 노쇼에는 옵션을 뺄 수 없다(S-111 돈 규칙 4번)
@@ -116,17 +117,17 @@ function VisitConfirmContent({
       </DialogHeader>
       {choosesOptions ? (
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-semibold">{OPTION_TEXTS.skipLegend}</legend>
-          <p className="text-sm text-muted-foreground">{OPTION_TEXTS.skipHint}</p>
+          <legend className="mb-1 text-sm font-semibold">{OPTION_TEXTS.visitLegend}</legend>
+          <p className="text-sm text-muted-foreground">{OPTION_TEXTS.visitHint}</p>
           {target.options.map((option) => (
             <label key={option.id} className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
-                checked={skipped.includes(option.id)}
+                checked={!skipped.includes(option.id)}
                 disabled={pending || !canRecord}
                 onChange={(event) =>
                   setSkipped((current) =>
-                    toggleSkippedOption(target.options, current, option.id, event.target.checked),
+                    toggleSkippedOption(target.options, current, option.id, !event.target.checked),
                   )
                 }
                 className="size-4 shrink-0 accent-primary"

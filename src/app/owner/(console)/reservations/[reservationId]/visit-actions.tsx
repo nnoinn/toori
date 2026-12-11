@@ -25,7 +25,7 @@ export function VisitActions({
   canRecord: boolean;
   /** 확인 창에 보여줄 예약(visitSummary). 예: "11/1(토) 14:00 커트 · 예약번호 1234-5678-9012" */
   summary: string;
-  /** 손님이 고른 추가 요금 옵션(S-111 ②). 방문 완료 창에서 하지 않은 옵션을 고른다 */
+  /** 손님이 고른 추가 요금 옵션(S-111 ②). 방문 완료 창에서 하지 않은 옵션은 체크를 푼다 */
   options: ChosenOption[];
 }) {
   const [target, setTarget] = useState<VisitTarget | null>(null);

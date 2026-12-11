@@ -3,8 +3,9 @@
 // 예약자 연락처는 방문·노쇼를 처리했거나 취소된 예약이면 뒷자리만 보여준다(#21 Q11).
 // 샵에 연락처를 주는 기간이 "예약한 서비스 이용이 끝날 때까지"라서다(동의 문구 3-1).
 // 방문 완료·노쇼 처리(O14, S-405)는 누른 뒤 확인 창에서 한 번 더 눌러야 하고, 처리한 뒤에는 바꿀 수 없다(#130).
-// 손님이 고른 추가 요금 옵션(S-111 ②)은 서비스 카드에 보여 주고, 방문 완료 창에서 하지 않은 옵션을 고른다.
-// 고른 옵션 금액은 손님에게 돌려주고 정산에서도 빠진다(강규민 recordVisit). 노쇼에는 옵션을 뺄 수 없다.
+// 손님이 고른 추가 요금 옵션(S-111 ②)은 서비스 카드에 보여 주고, 방문 완료 창의 '옵션' 칸은 모두 체크된 채로 열어
+// 서비스하지 않은 옵션의 체크를 풀게 한다(12/11 nnoinn, #827). 체크를 푼 옵션 금액은 손님에게 돌려주고 정산에서도
+// 빠진다(강규민 recordVisit). 노쇼에는 옵션을 뺄 수 없다.
 
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import type { CancelActor, ReservationStatus, VisitResult } from '@/db/schema';
@@ -123,18 +124,18 @@ export function chosenOptionLines(
   return options.map((option) => ({ ...option, skipped: skipped.has(option.id) }));
 }
 
-/** 옵션 칸과 방문 완료 창의 하지 않은 옵션 칸 문구 */
+/** 옵션 칸과 방문 완료 창의 '옵션' 칸 문구 */
 export const OPTION_TEXTS = {
   heading: '고른 옵션',
   noDiscount: '할인 없이 정가',
   skipped: '하지 않음',
-  skipLegend: '하지 않은 옵션',
-  skipHint:
-    '손님이 고른 옵션 중 하지 않은 것이 있으면 골라 주세요. 모두 했으면 고르지 않아도 돼요.',
+  visitLegend: '옵션',
+  visitHint: '서비스하지 않은 옵션이 있으면 체크를 풀어 주세요.',
 } as const;
 
 /**
- * 하지 않은 옵션 칸에서 한 줄을 고르거나 풀었을 때 새 목록. 늘 옵션 순서대로 둔다(서버에 보내는 순서가 화면과 같게)
+ * 하지 않은 옵션 목록에 한 줄을 넣거나 뺐을 때 새 목록(방문 완료 창에서 체크를 풀면 넣고, 다시 체크하면 뺀다).
+ * 늘 옵션 순서대로 둔다(서버에 보내는 순서가 화면과 같게)
  */
 export function toggleSkippedOption(
   options: readonly ChosenOption[],
@@ -147,7 +148,7 @@ export function toggleSkippedOption(
     .map((option) => option.id);
 }
 
-/** 하지 않은 옵션을 골랐을 때 창에 보여 줄 결과. 고르지 않았으면 null */
+/** 체크를 푼(하지 않은) 옵션이 있을 때 창에 보여 줄 결과. 모두 체크돼 있으면 null */
 export function skippedOptionsNotice(
   options: readonly ChosenOption[],
   skippedOptionIds: readonly string[],
@@ -157,7 +158,7 @@ export function skippedOptionsNotice(
     .filter((option) => skipped.has(option.id))
     .reduce((sum, option) => sum + option.amount, 0);
   if (amount === 0) return null;
-  return `고른 옵션 ${formatWon(amount)}은 처리하면 손님에게 돌려주고, 정산에서도 빠져요.`;
+  return `체크를 푼 옵션 ${formatWon(amount)}은 처리하면 손님에게 돌려주고, 정산에서도 빠져요.`;
 }
 
 /**
