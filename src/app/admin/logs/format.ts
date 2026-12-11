@@ -57,6 +57,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'shop.publish_resume': '게시 다시 열기',
   'slot.force_close': '운영자 마감',
   'notification.resend': '알림 다시 보내기',
+  'notification.target_send': '대상 알림 보내기',
   'payment.retry': '결제 다시 시도',
   'refund.retry': '환불 다시 시도',
   'refund.review_check': '환불 금액 확인함',
@@ -85,6 +86,7 @@ export const TARGET_TYPE_LABELS: Record<string, string> = {
   slot: '매물',
   slot_window: '시간대 매물',
   notification: '알림',
+  target_notification: '대상 알림',
   order: '주문',
   refund: '환불',
   notice: '공지',
@@ -156,6 +158,8 @@ export function targetHref(targetType: string, targetId: string | null): string 
       return `/admin/disputes/${targetId}`;
     case 'customer':
       return `/admin/users/customers/${targetId}`;
+    case 'target_notification':
+      return '/admin/notify';
     case 'settlement':
       return `/admin/settlements/${targetId}`;
     case 'slot':

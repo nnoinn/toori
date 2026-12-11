@@ -124,6 +124,8 @@ const config = {
     'src/app/(customer)/(tabs)/me/inquiries/inquiry-paths.ts',
     // 12/5: 조건 알림 설정(C-604). 요일 줄여 쓰기·조건 꼬리표·모두 '상관없음'이면 저장 막기
     'src/app/(customer)/(tabs)/me/alert-conditions/alert-condition-rules.ts',
+    // 12/6: 매물 목록 사이 광고 카드 자리(A-110). 6개마다, 샵 묶음은 6개 이상이 된 묶음 뒤, 돌려 쓰기
+    'src/features/map/slot-list/list-ads.ts',
     // 11/30: 그 밖의 고객 규칙(정찬형). 예약 확인·결제(동의 문구는 문서와 줄마다 비교), 가입·되살리기·탈퇴, 결제 중 칩,
     // 쿠폰함·관심 동네·알림함, 예약 상세(취소·합의 후 취소·이의제기·환불 내역·노쇼·무효), 시간대 상세, 지도·동네·목록 결과.
     // 지도 아래 시트는 붙을 곳 규칙(sheet-snap.ts)만 넣는다(손가락 따라오기 sheet-drag.ts는 화면 코드라 단위 테스트가 닿지 않는다)

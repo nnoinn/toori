@@ -23,6 +23,7 @@ type Params = Promise<{ slotId: string }>;
 // 상세에서 '예약하기'로 10분 홀딩을 건 고객만 결제까지 간다. 내 홀딩이 아니거나 끝났으면 안내하고 상세로 보낸다.
 // 금액·홀딩 만료 시각은 강규민 getMyHold(서버 계산)를 그대로 쓴다.
 // 쿠폰이 있으면 서버가 정한 기본 쿠폰(할인이 가장 큰 쿠폰)을 골라 둔 금액으로 연다(C-407, 11/10 #300).
+// 추가 요금 옵션(S-111 ②)은 고르지 않은 채로 연다. 고르면 화면이 금액과 쿠폰 목록을 서버에서 다시 받는다.
 export default function CheckoutPage({ params }: { params: Params }) {
   return (
     <Suspense fallback={<CheckoutSkeleton />}>

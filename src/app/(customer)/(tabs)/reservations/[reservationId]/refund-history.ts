@@ -1,6 +1,7 @@
 // 예약 상세의 환불 내역(#528 제안 4번, 11/21 정찬형). 화면과 테스트가 같이 쓴다.
 // 환불은 예약 하나에 보통 한 번이지만, 고객 취소로 일부 돌려받은 뒤 무효가 되면 나머지를 한 번 더 돌려받는다(VOID-02).
-// 한 번이면 지금처럼 이름 없이, 두 번 이상이면 줄마다 이름을 붙이고 돌려받은 금액 합계를 둔다. 무효 환불에는 위약금이 없어서 위약금 줄을 뺀다
+// 한 번이면 지금처럼 이름 없이, 두 번 이상이면 줄마다 이름을 붙이고 돌려받은 금액 합계를 둔다. 무효 환불에는 위약금이 없어서 위약금 줄을 뺀다.
+// 하지 않은 옵션 환불(S-111 ②)은 취소가 아니라 이용을 마친 예약의 돈이라 한 번이어도 이름을 붙이고, 위약금이 없어서 위약금 줄을 뺀다
 
 import type { RefundReason } from '@/db/schema/refunds';
 
@@ -14,10 +15,10 @@ export type MyRefund = {
 };
 
 export type RefundHistoryRow = {
-  /** 환불이 두 번 이상일 때만 붙는 이름(예약 취소, 예약 무효 등) */
+  /** 환불이 두 번 이상이거나 하지 않은 옵션 환불일 때만 붙는 이름(예약 취소, 예약 무효 등) */
   label: string | null;
   refundAmount: number;
-  /** 무효 환불이면 null(위약금 줄을 그리지 않는다) */
+  /** 무효·하지 않은 옵션 환불이면 null(위약금 줄을 그리지 않는다) */
   penalty: { amount: number; rate: number } | null;
   processedAt: string;
 };
@@ -33,6 +34,12 @@ const REFUND_LABEL: Record<RefundReason, string> = {
   option_skipped: '하지 않은 옵션',
 };
 
+/** 위약금이 없는 환불(위약금 줄을 그리지 않는다) */
+const NO_PENALTY: ReadonlySet<RefundReason> = new Set(['void', 'option_skipped']);
+
+/** 한 번이어도 이름을 붙이는 환불. 이용을 마친 예약의 환불이라 이름이 없으면 무슨 돈인지 알 수 없다 */
+const ALWAYS_LABELED: ReadonlySet<RefundReason> = new Set(['option_skipped']);
+
 /** 끝난 환불들 → 환불 내역 칸. 없으면 null(칸을 그리지 않는다) */
 export function refundHistory(
   refunds: MyRefund[],
@@ -42,12 +49,11 @@ export function refundHistory(
   const rows = [...refunds]
     .sort((a, b) => a.processedAt.localeCompare(b.processedAt))
     .map((refund) => ({
-      label: several ? REFUND_LABEL[refund.reason] : null,
+      label: several || ALWAYS_LABELED.has(refund.reason) ? REFUND_LABEL[refund.reason] : null,
       refundAmount: refund.refundAmount,
-      penalty:
-        refund.reason === 'void'
-          ? null
-          : { amount: refund.penaltyAmount, rate: refund.penaltyRate },
+      penalty: NO_PENALTY.has(refund.reason)
+        ? null
+        : { amount: refund.penaltyAmount, rate: refund.penaltyRate },
       processedAt: refund.processedAt,
     }));
   return {
