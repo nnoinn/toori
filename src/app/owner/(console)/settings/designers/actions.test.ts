@@ -1,0 +1,257 @@
+// 매장 설정 > 디자이너 서버 함수 (S-414, DESIGNER-01·02). 권한 점검표(docs/security-review.md)의 두 줄.
+// 원장님이 아니면 막고, 사진은 그 샵 폴더 경로이고 동의 확인(동의 문구 9-3)이 있을 때만 저장한다.
+// 저장하지 못하면 새로 올린 사진을 지우고(그 샵 폴더로 확인한 것만), 바꾸거나 뺀 예전 사진도 지운다.
+// DB 저장은 designer-store.db.test.ts가 본다. 여기서는 DB·Storage·로그인을 가짜로 바꾼다
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fail, ok } from '@/lib/result';
+
+import { reorderDesigners, saveDesigner } from './actions';
+
+const SHOP = 'shop-a';
+const DESIGNER_ID = '11111111-1111-4111-8111-111111111111';
+const OWN_PHOTO = `${SHOP}/22222222-2222-4222-8222-222222222222.jpg`;
+const OTHER_PHOTO = 'shop-b/33333333-3333-4333-8333-333333333333.jpg';
+
+const state = vi.hoisted(() => ({
+  auth: null as unknown,
+  inserted: [] as unknown[],
+  updated: [] as unknown[],
+  ordered: [] as unknown[],
+  removed: [] as string[][],
+  insertError: null as unknown,
+  updateResult: null as unknown,
+  /** 트랜잭션 안에서 불렸는지 */
+  inTransaction: false,
+}));
+
+vi.mock('@/server/auth', () => ({ requireShopOwner: async () => state.auth }));
+vi.mock('next/cache', () => ({ refresh: () => {} }));
+vi.mock('@/db', () => ({
+  getDb: () => ({
+    transaction: async (run: (tx: string) => Promise<unknown>) => {
+      state.inTransaction = true;
+      try {
+        return await run('tx');
+      } finally {
+        state.inTransaction = false;
+      }
+    },
+  }),
+}));
+vi.mock('@/server/storage', async () => {
+  const { fail: failed, ok: done } = await import('@/lib/result');
+  return {
+    STORAGE_BUCKETS: { shopImages: 'shop-images' },
+    // 진짜 함수처럼 그 샵 폴더 경로만 받는다
+    assertShopImagePath: async (shopId: string, path: string) =>
+      path.startsWith(`${shopId}/`)
+        ? done(null)
+        : failed('INVALID_PATH', '올린 파일을 다시 올려 주세요'),
+  };
+});
+vi.mock('@/server/supabase/admin', () => ({
+  createSupabaseAdminClient: () => ({
+    storage: {
+      from: () => ({
+        remove: async (paths: string[]) => {
+          state.removed.push(paths);
+          return { error: null };
+        },
+      }),
+    },
+  }),
+}));
+vi.mock('./designer-store', () => ({
+  insertDesigner: async (_db: unknown, shopId: string, values: unknown, photoPath: unknown) => {
+    if (state.insertError) throw state.insertError;
+    state.inserted.push({ shopId, values, photoPath });
+    return 'new-id';
+  },
+  updateDesigner: async (
+    tx: unknown,
+    shopId: string,
+    designerId: string,
+    values: unknown,
+    photo: unknown,
+  ) => {
+    state.updated.push({
+      tx,
+      inTransaction: state.inTransaction,
+      shopId,
+      designerId,
+      values,
+      photo,
+    });
+    return state.updateResult;
+  },
+  saveDesignerOrder: async (tx: unknown, shopId: string, ids: unknown) => {
+    state.ordered.push({ tx, inTransaction: state.inTransaction, shopId, ids });
+    return true;
+  },
+  // 진짜 함수처럼 이름 겹침 오류만 NAME_TAKEN으로 바꾼다
+  designerNameFailure: (error: unknown) => {
+    if (error === 'NAME_UNIQUE')
+      return { code: 'NAME_TAKEN', message: '이미 있는 디자이너 이름이에요' };
+    throw error;
+  },
+}));
+
+const input = { name: ' 민지 ', title: '실장', intro: '' };
+const values = { name: '민지', title: '실장', intro: null };
+
+beforeEach(() => {
+  state.auth = ok({ userId: 'owner-user', ownerId: 'owner-a', shopId: SHOP });
+  state.inserted = [];
+  state.updated = [];
+  state.ordered = [];
+  state.removed = [];
+  state.insertError = null;
+  state.updateResult = ok({ replacedPhotoPath: null });
+});
+
+describe('saveDesigner: 디자이너 더하기', () => {
+  it('원장님이 아니면 막고, 저장하지도 사진을 지우지도 않는다', async () => {
+    state.auth = fail('FORBIDDEN', '내 샵이 아니에요');
+    const result = await saveDesigner(SHOP, null, input, {
+      kind: 'set',
+      path: OWN_PHOTO,
+      consent: true,
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+    expect(state.inserted).toEqual([]);
+    expect(state.removed).toEqual([]);
+  });
+
+  it('앞뒤 공백을 뺀 값과 그 샵 폴더 사진으로 저장한다', async () => {
+    const result = await saveDesigner(SHOP, null, input, {
+      kind: 'set',
+      path: OWN_PHOTO,
+      consent: true,
+    });
+    expect(result).toEqual({ ok: true });
+    expect(state.inserted).toEqual([{ shopId: SHOP, values, photoPath: OWN_PHOTO }]);
+    expect(state.removed).toEqual([]);
+  });
+
+  it('사진 없이도 더한다', async () => {
+    expect(await saveDesigner(SHOP, null, input, { kind: 'keep' })).toEqual({ ok: true });
+    expect(state.inserted).toEqual([{ shopId: SHOP, values, photoPath: null }]);
+  });
+
+  it('동의 확인 없이 올린 사진은 저장하지 않고 Storage에서 지운다(동의 문구 9-3)', async () => {
+    const result = await saveDesigner(SHOP, null, input, {
+      kind: 'set',
+      path: OWN_PHOTO,
+      consent: false,
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: 'PHOTO_CONSENT' } });
+    expect(state.inserted).toEqual([]);
+    expect(state.removed).toEqual([[OWN_PHOTO]]);
+  });
+
+  it('다른 샵 폴더 사진은 저장하지 않고, 남의 사진일 수 있어서 지우지도 않는다', async () => {
+    const result = await saveDesigner(SHOP, null, input, {
+      kind: 'set',
+      path: OTHER_PHOTO,
+      consent: true,
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: 'INVALID_PATH' } });
+    expect(state.inserted).toEqual([]);
+    expect(state.removed).toEqual([]);
+  });
+
+  it('이름이 겹치면 이름 칸에 알려 주고, 올린 사진은 지운다', async () => {
+    state.insertError = 'NAME_UNIQUE';
+    const result = await saveDesigner(SHOP, null, input, {
+      kind: 'set',
+      path: OWN_PHOTO,
+      consent: true,
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'NAME_TAKEN', fieldErrors: { name: '이미 있는 디자이너 이름이에요' } },
+    });
+    expect(state.removed).toEqual([[OWN_PHOTO]]);
+  });
+
+  it('입력이 틀리면 칸마다 알려 주고 저장하지 않는다. 다른 DB 오류는 그대로 던진다', async () => {
+    const result = await saveDesigner(
+      SHOP,
+      null,
+      { name: '', title: '', intro: '' },
+      {
+        kind: 'keep',
+      },
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_INPUT', fieldErrors: { name: '이름을 적어 주세요' } },
+    });
+    expect(state.inserted).toEqual([]);
+
+    state.insertError = new Error('DB 끊김');
+    await expect(saveDesigner(SHOP, null, input, { kind: 'keep' })).rejects.toThrow('DB 끊김');
+  });
+
+  it('사진 바꾸기 값이 이상하거나 새 디자이너에 사진 빼기를 보내면 막는다', async () => {
+    for (const photo of [null, { kind: 'set', path: OWN_PHOTO }, { kind: 'remove' }]) {
+      const result = await saveDesigner(SHOP, null, input, photo);
+      expect(result).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+    }
+    expect(state.inserted).toEqual([]);
+  });
+});
+
+describe('saveDesigner: 디자이너 고치기', () => {
+  it('트랜잭션 안에서 고치고, 바꾸거나 뺀 예전 사진을 지운다', async () => {
+    state.updateResult = ok({ replacedPhotoPath: `${SHOP}/old.jpg` });
+    const photo = { kind: 'set', path: OWN_PHOTO, consent: true };
+    expect(await saveDesigner(SHOP, DESIGNER_ID, input, photo)).toEqual({ ok: true });
+    expect(state.updated).toEqual([
+      { tx: 'tx', inTransaction: true, shopId: SHOP, designerId: DESIGNER_ID, values, photo },
+    ]);
+    expect(state.removed).toEqual([[`${SHOP}/old.jpg`]]);
+  });
+
+  it('쓰이는 이름을 바꾸려 하면(NAME_LOCKED) 이름 칸에 알려 주고 새로 올린 사진은 지운다', async () => {
+    state.updateResult = fail('NAME_LOCKED', '지금은 이름을 바꿀 수 없어요');
+    const result = await saveDesigner(SHOP, DESIGNER_ID, input, {
+      kind: 'set',
+      path: OWN_PHOTO,
+      consent: true,
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'NAME_LOCKED', fieldErrors: { name: '지금은 이름을 바꿀 수 없어요' } },
+    });
+    expect(state.removed).toEqual([[OWN_PHOTO]]);
+  });
+
+  it('id 모양이 아니면 찾지 않고 막는다', async () => {
+    const result = await saveDesigner(SHOP, 'not-a-uuid', input, { kind: 'keep' });
+    expect(result).toMatchObject({ ok: false, error: { code: 'DESIGNER_NOT_FOUND' } });
+    expect(state.updated).toEqual([]);
+  });
+});
+
+describe('reorderDesigners', () => {
+  it('원장님이 아니면 막고, id 목록이 아니면 저장하지 않는다', async () => {
+    state.auth = fail('FORBIDDEN', '내 샵이 아니에요');
+    expect(await reorderDesigners(SHOP, [DESIGNER_ID])).toMatchObject({ ok: false });
+    state.auth = ok({ userId: 'owner-user', ownerId: 'owner-a', shopId: SHOP });
+    expect(await reorderDesigners(SHOP, 'a,b')).toMatchObject({
+      ok: false,
+      error: { code: 'DESIGNER_ORDER_CHANGED' },
+    });
+    expect(state.ordered).toEqual([]);
+  });
+
+  it('트랜잭션 안에서 순서를 저장한다', async () => {
+    expect(await reorderDesigners(SHOP, [DESIGNER_ID])).toEqual(ok(null));
+    expect(state.ordered).toEqual([
+      { tx: 'tx', inTransaction: true, shopId: SHOP, ids: [DESIGNER_ID] },
+    ]);
+  });
+});

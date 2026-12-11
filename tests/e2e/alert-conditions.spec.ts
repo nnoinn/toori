@@ -44,12 +44,17 @@ test('조건을 만들고 고치고 지운다. 모두 상관없음이면 저장�
 }) => {
   await signInAs(context, CUSTOMER, baseURL!);
 
-  // 내 정보 > 알림의 '조건 알림' 줄을 누르면 설정 화면
+  // 내 정보 > 알림의 '조건 알림' 줄을 누르면 설정 화면.
+  // 화면이 막 열려 링크가 아직 동작하기 전에 누르면 클릭이 사라질 때가 있어서(GitHub 검사에서 가끔, #835)
+  // 주소가 바뀔 때까지 다시 누른다(inquiry.spec.ts의 clickUntilUrl과 같다)
   await page.goto('/me');
   const row = page.getByRole('link', { name: /조건 알림/ });
   await expect(row).toContainText('조건을 정해 두면 맞는 매물을 바로 알려 드려요');
-  await row.click();
-  await expect(page).toHaveURL(/\/me\/alert-conditions$/);
+  const settingsUrl = /\/me\/alert-conditions$/;
+  await expect(async () => {
+    if (!settingsUrl.test(page.url())) await row.click({ timeout: 2_000 });
+    await expect(page).toHaveURL(settingsUrl, { timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('조건 알림');
   await expect(page.getByText('아직 만든 조건이 없어요')).toBeVisible();
 

@@ -1,0 +1,467 @@
+'use client';
+
+// 디자이너 목록·추가·수정·순서 바꾸기 (S-414). 저장 전에 화면에서 한 번 검사하고, 서버 함수가 다시 검사한다.
+// 순서는 줄 왼쪽 손잡이를 끌어서 바꾸고, 놓으면 바로 저장한다(메뉴와 같은 공통 UI SortableList).
+// 사진: 고르면 브라우저에서 줄여 미리 보여 주고, [저장]할 때 샵 사진 업로드 주소로 그 샵 폴더에 올린 뒤 경로를 저장한다.
+
+import { useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
+import Image from 'next/image';
+import { Plus } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { PhotoFrame } from '@/components/ui/photo-frame';
+import { SortableList } from '@/components/ui/sortable-list';
+import { EmptyState } from '@/components/ui/state';
+import { Textarea } from '@/components/ui/textarea';
+import {
+  DESIGNER_INTRO_MAX,
+  DESIGNER_NAME_MAX,
+  DESIGNER_TITLE_MAX,
+  UPLOAD_MAX_BYTES,
+} from '@/server/policy';
+import { shopImageUrl, uploadToSignedUrl } from '@/server/storage/browser';
+import { createShopImageUploadUrl } from '@/server/storage/upload';
+
+import { fieldA11y, FormField } from '../../../form-field';
+import { isAllowedImageType, resizeImage } from '../images/resize-image';
+import { reorderDesigners, saveDesigner } from './actions';
+import type { DesignerItem } from './designer-store';
+import {
+  DESIGNER_ERRORS,
+  DESIGNER_PHOTO_CONSENT,
+  DESIGNER_PHOTO_LONG_SIDE,
+  type DesignerField,
+  type DesignerFieldErrors,
+  type DesignerInput,
+  designerLabel,
+  type DesignerPhotoChange,
+  validateDesigner,
+} from './designers';
+
+/** 열 때마다 key를 새로 줘서 창 안 입력값이 이전 것을 이어받지 않게 한다 */
+type Editing = { key: number; designer: DesignerItem | null } | null;
+
+export function DesignerManager({
+  shopId,
+  designers,
+}: {
+  shopId: string;
+  designers: DesignerItem[];
+}) {
+  const [editing, setEditing] = useState<Editing>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const visible = designers.filter((designer) => !designer.hidden);
+  const hidden = designers.filter((designer) => designer.hidden);
+  // 끌어 놓은 순서를 저장하는 동안 먼저 보여준다. 실패하면 원래 목록(visible)으로 저절로 돌아간다
+  const [ordered, setOrdered] = useOptimistic(visible);
+
+  function open(designer: DesignerItem | null) {
+    setMessage(null);
+    setEditing({ key: Date.now(), designer });
+  }
+
+  /** 손잡이를 끌어 놓은 순서를 바로 보여주고 저장한다 */
+  function reorder(designerIds: string[]) {
+    const byId = new Map(visible.map((designer) => [designer.id, designer]));
+    setMessage(null);
+    startTransition(async () => {
+      setOrdered(designerIds.flatMap((id) => byId.get(id) ?? []));
+      const result = await reorderDesigners(shopId, designerIds);
+      if (!result.ok) setMessage(result.error.message);
+    });
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-semibold">디자이너 {visible.length}명</h2>
+          {visible.length > 1 ? (
+            <p className="text-sm text-muted-foreground">
+              줄 왼쪽 손잡이를 위아래로 끌어서 순서를 바꿔요. 손님 화면도 이 순서예요
+            </p>
+          ) : null}
+        </div>
+        <Button size="lg" onClick={() => open(null)}>
+          <Plus aria-hidden />
+          디자이너 추가
+        </Button>
+      </div>
+
+      {message ? (
+        <p role="alert" className="text-sm text-destructive">
+          {message}
+        </p>
+      ) : null}
+
+      {visible.length === 0 ? (
+        <Card>
+          <EmptyState
+            title="아직 등록한 디자이너가 없어요"
+            description="디자이너가 여럿이면 등록해 주세요. 1인 샵은 디자이너 없이 써도 돼요"
+            action={<Button onClick={() => open(null)}>디자이너 추가</Button>}
+          />
+        </Card>
+      ) : (
+        <Card className="gap-0 py-0">
+          {/* 끄는 줄이 다른 줄 위로 지나가도 비쳐 보이지 않게 줄마다 카드 바탕색을 깐다 */}
+          <SortableList
+            items={ordered}
+            getId={(designer) => designer.id}
+            getName={(designer) => designer.name}
+            onReorder={reorder}
+            disabled={pending}
+            className="gap-0 divide-y"
+            renderItem={(designer, handle) => (
+              <div className="flex items-center gap-3 bg-card px-4 py-3">
+                {handle}
+                <DesignerSummary designer={designer} />
+                <Button variant="outline" onClick={() => open(designer)} disabled={pending}>
+                  수정
+                </Button>
+              </div>
+            )}
+          />
+        </Card>
+      )}
+
+      {hidden.length > 0 ? (
+        <section className="flex flex-col gap-2">
+          <h2 className="font-semibold text-muted-foreground">숨긴 디자이너 {hidden.length}명</h2>
+          <p className="text-sm text-muted-foreground">
+            지난 매물·예약에 이름이 남은 디자이너예요. 메뉴·매물을 올릴 때 고를 수 없고 손님
+            화면에도 나오지 않아요.
+          </p>
+          <Card className="gap-0 py-0">
+            <ul className="divide-y">
+              {hidden.map((designer) => (
+                <li key={designer.id} className="flex items-center gap-3 px-4 py-3 opacity-70">
+                  <DesignerSummary designer={designer} />
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </section>
+      ) : null}
+
+      {editing ? (
+        <DesignerDialog
+          key={editing.key}
+          shopId={shopId}
+          designer={editing.designer}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function DesignerSummary({ designer }: { designer: DesignerItem }) {
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      <PhotoFrame
+        src={designer.photoPath ? shopImageUrl(designer.photoPath) : null}
+        alt={`${designer.name} 사진`}
+        sizes="48px"
+        className="size-12 shrink-0 rounded-full"
+      />
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className="truncate font-semibold">{designerLabel(designer)}</span>
+        {designer.intro ? (
+          <span className="truncate text-sm text-muted-foreground">{designer.intro}</span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** 새로 고른 사진. 줄인 사진과 미리 보기 주소 */
+type PickedPhoto = { blob: Blob; previewUrl: string };
+
+/** 디자이너 추가·수정 창 */
+function DesignerDialog({
+  shopId,
+  designer,
+  onClose,
+}: {
+  shopId: string;
+  designer: DesignerItem | null;
+  onClose: () => void;
+}) {
+  const [form, setForm] = useState<DesignerInput>({
+    name: designer?.name ?? '',
+    title: designer?.title ?? '',
+    intro: designer?.intro ?? '',
+  });
+  const [errors, setErrors] = useState<DesignerFieldErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  // 사진: 새로 고른 사진(picked), 지금 사진을 뺌(removed). 둘 다 아니면 그대로
+  const [picked, setPicked] = useState<PickedPhoto | null>(null);
+  const [removed, setRemoved] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  // 창을 닫거나 사진을 다시 고르면 미리 보기 주소를 돌려준다
+  useEffect(
+    () => () => {
+      if (picked) URL.revokeObjectURL(picked.previewUrl);
+    },
+    [picked],
+  );
+
+  const nameLocked = designer?.nameLocked ?? false;
+  const currentPhoto = designer?.photoPath && !removed ? shopImageUrl(designer.photoPath) : null;
+
+  function update(field: DesignerField, value: string) {
+    setForm((prev) => ({ ...prev, [field]: value }));
+  }
+
+  /** 사진을 고르면 줄여서 미리 보여 준다. 올리기는 [저장]할 때 한다 */
+  async function pick(file: File | undefined) {
+    setPhotoError(null);
+    if (!file) return;
+    if (!isAllowedImageType(file.type)) {
+      setPhotoError('JPG·PNG·WEBP 사진만 올릴 수 있어요');
+      return;
+    }
+    const blob = await resizeImage(file, DESIGNER_PHOTO_LONG_SIDE);
+    if (!blob) {
+      setPhotoError('사진을 열 수 없어요. 다른 사진을 골라 주세요');
+      return;
+    }
+    if (blob.size > UPLOAD_MAX_BYTES) {
+      setPhotoError(`${UPLOAD_MAX_BYTES / 1_000_000}MB 이하 사진만 올릴 수 있어요`);
+      return;
+    }
+    setPicked({ blob, previewUrl: URL.createObjectURL(blob) });
+    setConsent(false);
+  }
+
+  /** 새 사진을 그 샵 폴더에 올리고 경로를 돌려준다. 실패하면 보여 줄 문구 */
+  async function upload(photo: PickedPhoto): Promise<{ path: string } | { error: string }> {
+    const signed = await createShopImageUploadUrl({
+      shopId,
+      contentType: photo.blob.type,
+      size: photo.blob.size,
+    });
+    if (!signed.ok) return { error: signed.error.message };
+    const uploaded = await uploadToSignedUrl({
+      bucket: 'shop-images',
+      path: signed.data.path,
+      token: signed.data.token,
+      file: photo.blob,
+    });
+    if (!uploaded.ok) return { error: uploaded.error.message };
+    return { path: signed.data.path };
+  }
+
+  /**
+   * 화면에서 먼저 검사하고(새 사진이면 동의 확인까지) 사진을 올린 뒤 저장한다. 성공하면 창을 닫는다.
+   * 목록은 서버 함수가 화면을 새로 그려(refresh) 바뀐 디자이너가 보인다
+   */
+  function save() {
+    const checked = validateDesigner(form);
+    setErrors(checked.ok ? {} : checked.fieldErrors);
+    setPhotoError(picked && !consent ? DESIGNER_ERRORS.PHOTO_CONSENT : null);
+    if (!checked.ok || (picked && !consent)) return;
+    setFormError(null);
+    startTransition(async () => {
+      let photo: DesignerPhotoChange = { kind: removed ? 'remove' : 'keep' };
+      if (picked) {
+        const uploaded = await upload(picked);
+        if ('error' in uploaded) {
+          setPhotoError(uploaded.error);
+          return;
+        }
+        photo = { kind: 'set', path: uploaded.path, consent };
+      }
+      const result = await saveDesigner(shopId, designer?.id ?? null, form, photo);
+      if (result.ok) {
+        onClose();
+        return;
+      }
+      // 칸 오류(이름 겹침 등)는 그 칸 아래에만 보여 준다. 같은 문구를 창 아래에 또 보여 주지 않는다
+      setErrors(result.error.fieldErrors ?? {});
+      if (result.error.code === 'PHOTO_CONSENT') setPhotoError(result.error.message);
+      else if (!result.error.fieldErrors) setFormError(result.error.message);
+    });
+  }
+
+  // 칸 id 앞에 designer-를 붙여 다른 설정 화면 칸(name 등)과 겹치지 않게 한다(숨은 채 남은 화면이 있을 수 있다, Activity)
+  const idOf = (field: DesignerField) => `designer-${field}`;
+  const fieldProps = (field: DesignerField) => fieldA11y(idOf(field), errors[field]);
+  const previewSrc = picked?.previewUrl ?? null;
+
+  return (
+    <Dialog open onOpenChange={(isOpen) => !isOpen && !pending && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{designer ? '디자이너 수정' : '디자이너 추가'}</DialogTitle>
+          <DialogDescription>
+            사진·직급·소개는 손님에게 보이는 디자이너 프로필에 나와요
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="flex flex-col gap-4 overflow-y-auto"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            save();
+          }}
+        >
+          <div className="flex gap-4">
+            <FormField label="이름" id={idOf('name')} error={errors.name} className="flex-1">
+              <Input
+                {...fieldProps('name')}
+                placeholder="예: 민지"
+                maxLength={DESIGNER_NAME_MAX}
+                disabled={nameLocked}
+                value={form.name}
+                onChange={(event) => update('name', event.target.value)}
+              />
+              {nameLocked ? (
+                <p className="text-sm text-muted-foreground">{DESIGNER_ERRORS.NAME_LOCKED}</p>
+              ) : null}
+            </FormField>
+            <FormField label="직급 (선택)" id={idOf('title')} error={errors.title} className="w-40">
+              <Input
+                {...fieldProps('title')}
+                placeholder="예: 실장"
+                maxLength={DESIGNER_TITLE_MAX}
+                value={form.title}
+                onChange={(event) => update('title', event.target.value)}
+              />
+            </FormField>
+          </div>
+          <FormField label="소개 (선택)" id={idOf('intro')} error={errors.intro}>
+            <Textarea
+              {...fieldProps('intro')}
+              rows={3}
+              placeholder="예: 펌·염색 10년, 손상모 케어를 잘해요"
+              maxLength={DESIGNER_INTRO_MAX}
+              value={form.intro}
+              onChange={(event) => update('intro', event.target.value)}
+            />
+          </FormField>
+
+          <fieldset className="flex flex-col gap-2">
+            <legend className="text-sm font-medium">사진 (선택)</legend>
+            <div className="flex items-center gap-4">
+              {previewSrc ? (
+                <div className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-muted">
+                  <Image
+                    src={previewSrc}
+                    alt="새로 고른 사진"
+                    fill
+                    sizes="96px"
+                    unoptimized
+                    className="object-cover"
+                  />
+                </div>
+              ) : (
+                <PhotoFrame
+                  src={currentPhoto}
+                  alt={currentPhoto ? '지금 사진' : '사진 없음'}
+                  sizes="96px"
+                  className="size-24 shrink-0 rounded-xl"
+                />
+              )}
+              <div className="flex flex-col items-start gap-2">
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  aria-label="디자이너 사진 고르기"
+                  onChange={(event) => {
+                    void pick(event.target.files?.[0]);
+                    event.target.value = '';
+                  }}
+                />
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => fileInput.current?.click()}
+                    disabled={pending}
+                  >
+                    {previewSrc || currentPhoto ? '사진 바꾸기' : '사진 고르기'}
+                  </Button>
+                  {previewSrc || currentPhoto ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setPicked(null);
+                        setConsent(false);
+                        setPhotoError(null);
+                        setRemoved(Boolean(designer?.photoPath));
+                      }}
+                      disabled={pending}
+                    >
+                      사진 빼기
+                    </Button>
+                  ) : null}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  JPG·PNG·WEBP, {UPLOAD_MAX_BYTES / 1_000_000}MB까지. 정사각형으로 잘라 보여요
+                </p>
+              </div>
+            </div>
+            {picked ? (
+              <label className="flex items-start gap-3 rounded-xl border p-4 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-5 shrink-0 accent-primary"
+                  checked={consent}
+                  onChange={(event) => {
+                    setConsent(event.target.checked);
+                    if (event.target.checked) setPhotoError(null);
+                  }}
+                />
+                <span className="flex flex-col gap-1">
+                  <span className="font-medium">{DESIGNER_PHOTO_CONSENT}</span>
+                  <span className="text-muted-foreground">
+                    손님 화면의 디자이너 프로필에 보여요.
+                  </span>
+                </span>
+              </label>
+            ) : null}
+            {photoError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {photoError}
+              </p>
+            ) : null}
+          </fieldset>
+
+          {formError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {formError}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={pending}>
+              취소
+            </Button>
+            <Button type="submit" size="lg" disabled={pending}>
+              {pending ? '저장 중…' : '저장'}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

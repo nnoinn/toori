@@ -7,6 +7,31 @@ import { SITE_NAME } from '@/lib/site';
 /** 결제 버튼 바로 위 필수 동의 2개(C-402). 둘 다 체크해야 결제할 수 있다 */
 export const REFUND_CONSENT_LABEL = '(필수) 환불 규정을 확인했고 동의해요';
 
+/** 추가 요금 옵션(S-111)이 있는 매물의 첫 번째 체크박스. 체크박스는 늘리지 않고 문구만 바꾼다(동의 문구 3장) */
+export const REFUND_AND_OPTIONS_CONSENT_LABEL =
+  '(필수) 환불 규정과 추가 요금 옵션 안내를 확인했고 동의해요';
+
+/** 첫 번째 체크박스 문구. 매물에 옵션이 없으면 지금 문구 그대로다 */
+export function refundConsentLabel(hasExtraOptions: boolean): string {
+  return hasExtraOptions ? REFUND_AND_OPTIONS_CONSENT_LABEL : REFUND_CONSENT_LABEL;
+}
+
+/** 결제 금액 아래 고른 옵션의 제목(동의 문구 3장 "고른 옵션(할인 없이 정가로 함께 결제해요)"). 화면은 두 조각으로 쓴다 */
+export const PICKED_OPTIONS_TITLE = '고른 옵션';
+export const PICKED_OPTIONS_NO_DISCOUNT = '할인 없이 정가로 함께 결제해요';
+
+/** 추가 요금 옵션 안내(동의 문구 3장). 매물에 옵션이 있으면 고르지 않았어도 보여 준다 */
+export const EXTRA_OPTIONS_CONSENT_NOTE =
+  '고른 옵션을 하지 않으면 그 금액은 돌려드려요. 고르지 않은 옵션이나 매장에서 새로 생긴 추가 요금은 매장에서 정가로 내요. 여기 없는 추가 요금을 요구받으면 [신고]로 알려 주세요.';
+
+/** 고르기 칸 제목 옆 안내. 할인율은 판매가에만 붙는다(명세 S-111 손님, 12/6 nnoinn #711 리뷰: 매물 상세에서는 빼고 예약 확인에서 보여 준다) */
+export const OPTIONS_NO_DISCOUNT = '옵션은 할인 없음';
+/** 하나만 고르기 묶음 이름 옆 안내(라디오라서 하나만 골라진다는 것을 알린다) */
+export const OPTION_GROUP_HINT = '하나만 고를 수 있어요';
+
+/** 하나만 고르기 묶음의 첫 줄. 🟡 묶음도 고르지 않아도 된다(S-111 5번) */
+export const NO_OPTION_LABEL = '고르지 않음';
+
 export function bookerInfoConsentLabel(shopName: string): string {
   return `(필수) 예약자 정보를 ${shopName}에 제공하는 데 동의해요`;
 }
