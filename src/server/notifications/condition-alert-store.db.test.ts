@@ -28,7 +28,8 @@ import type { AlertConditionInput } from './alert-condition-rules';
 
 vi.mock('./send-web-push', () => ({ sendWebPush: async () => 'sent' }));
 
-const { readAlertItems, readAlertTargets } = await import('./condition-alert-store');
+const { readAlertItems, readAlertTargets, readMorningAlertItemIds } =
+  await import('./condition-alert-store');
 const { sendConditionAlerts } = await import('./condition-alerts');
 
 type Db = Parameters<typeof sendConditionAlerts>[0];
@@ -222,6 +223,107 @@ describeDb('조건 알림 매물·손님 읽기와 보내기 (실제 DB)', () =>
         scope: { slotIds: [], windowIds: [openWindow, closedWindow] },
       });
       expect(onlyWindow.map((item) => item.id)).toEqual([openWindow]);
+    });
+  });
+
+  it('다시 열린 한 시술 매물은 게시 시각과 다시 연 시각 중 늦은 것으로 고르고 그 시각을 게시 시각으로 돌려준다(#750 12/11)', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const shop = await createTestShop(tx, { status: 'approved' });
+      // since(10/31 08:00) 전에 게시된 매물들
+      const old = new Date('2026-10-30T09:00:00+09:00');
+      const [reopened, reopenedBeforeSince, notReopened, reopenedBeforePublish] = await tx
+        .insert(slots)
+        .values([
+          testSlot(shop, '15:00', '16:00', { publishAt: old, reopenedAt: at('11:00') }),
+          testSlot(shop, '16:00', '17:00', {
+            publishAt: old,
+            reopenedAt: new Date('2026-10-31T07:59:00+09:00'),
+          }),
+          testSlot(shop, '17:00', '18:00', { publishAt: old }),
+          // 게시 전에 다시 열렸으면 게시 시각이 늦다
+          testSlot(shop, '18:00', '19:00', {
+            publishAt: at('10:00'),
+            reopenedAt: new Date('2026-10-30T12:00:00+09:00'),
+          }),
+        ])
+        .returning({ id: slots.id });
+      const ids = [reopened, reopenedBeforeSince, notReopened, reopenedBeforePublish].map(
+        (row) => row.id,
+      );
+
+      const items = await readAlertItems(db, {
+        since: SINCE,
+        now: NOW,
+        scope: { slotIds: ids, windowIds: [] },
+      });
+      expect(items.map((item) => [item.id, item.publishAt])).toEqual([
+        [reopenedBeforePublish.id, at('10:00')],
+        [reopened.id, at('11:00')],
+      ]);
+      // 다시 연 시각이 아직 오지 않은 것처럼 지금보다 늦으면 읽지 않는다
+      expect(
+        (
+          await readAlertItems(db, {
+            since: SINCE,
+            now: at('10:59'),
+            scope: { slotIds: ids, windowIds: [] },
+          })
+        ).map((item) => item.id),
+      ).toEqual([reopenedBeforePublish.id]);
+    });
+  });
+
+  it('손님마다 since 뒤 아침 모음에 담겼던 매물 id 중 넘긴 것만 읽는다(#750 12/11)', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const a = await createTestCustomer(tx);
+      const b = await createTestCustomer(tx);
+      const other = await createTestCustomer(tx);
+      let n = 0;
+      const row = (
+        userId: string,
+        event: string,
+        payload: Record<string, unknown>,
+        createdAt: Date,
+      ) => ({
+        userId,
+        accountType: 'customer',
+        event,
+        channel: 'web_push',
+        dedupeKey: `test-morning-items:${(n += 1)}`,
+        payload: { title: '모음', body: '', url: '/', ...payload },
+        status: 'no_device',
+        createdAt,
+      });
+      await tx.insert(notifications).values([
+        row(a.userId, 'condition_alert.morning', { itemIds: ['s1', 's2', 's9'] }, at('08:05')),
+        // since 전의 아침 모음
+        row(
+          a.userId,
+          'condition_alert.morning',
+          { itemIds: ['s3'] },
+          new Date('2026-10-20T08:05:00+09:00'),
+        ),
+        // 하나씩 보낸 알림이나 담긴 매물을 남기기 전의 아침 모음은 보지 않는다
+        row(a.userId, 'condition_alert', { itemIds: ['s4'] }, at('09:00')),
+        row(a.userId, 'condition_alert.morning', {}, at('08:06')),
+        row(b.userId, 'condition_alert.morning', { itemIds: ['s2'] }, at('08:05')),
+        // 넘기지 않은 손님
+        row(other.userId, 'condition_alert.morning', { itemIds: ['s1'] }, at('08:05')),
+      ]);
+
+      const read = await readMorningAlertItemIds(db, {
+        userIds: [a.userId, b.userId],
+        itemIds: ['s1', 's2', 's3', 's4'],
+        since: SINCE,
+      });
+      expect(
+        Object.fromEntries([...read].map(([userId, items]) => [userId, [...items].sort()])),
+      ).toEqual({ [a.userId]: ['s1', 's2'], [b.userId]: ['s2'] });
+      expect(
+        await readMorningAlertItemIds(db, { userIds: [a.userId], itemIds: [], since: SINCE }),
+      ).toEqual(new Map());
     });
   });
 

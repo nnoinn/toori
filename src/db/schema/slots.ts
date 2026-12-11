@@ -156,6 +156,9 @@ export const slots = pgTable(
     closeReason: text(),
     // 운영자 마감(close_reason admin)일 때 원장님에게 보여 줄 사유 코드(#489, 정책 ADMIN_CLOSE_CODES). 0021 전 운영자 마감은 other
     adminCloseCode: text(),
+    // 같은 시간 예약으로 마감됐다가 다시 열린 마지막 시각(S-110 다시 열기, #750 12/11 nnoinn 승인, 0036).
+    // 조건 알림(C-604)은 게시 시각과 이 시각 중 늦은 것을 게시 시각처럼 본다
+    reopenedAt: timestamptz(),
     // 재등록(S-408)으로 만든 매물이면 원래 매물
     relistedFromSlotId: uuid().references((): AnyPgColumn => slots.id),
     // 시간대 매물 안에서 고객이 [예약하기]로 만든 매물이면 그 시간대(#308). 한 시술 매물은 비어 있다
