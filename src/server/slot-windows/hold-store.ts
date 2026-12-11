@@ -14,6 +14,7 @@ import { customers, shops, slots, slotWindowMenus, slotWindows } from '@/db/sche
 import type { ServiceType } from '@/server/policy';
 import { slotIsOnHold, slotStatusIs } from '@/features/slot-status/slot-status-sql';
 import { isNewCustomer } from '@/server/customers';
+import { recordHoldStart } from '@/server/payments/hold-log-store';
 import { HOLD_MINUTES } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
 import { lockShopRow } from '@/server/slots/same-time';
@@ -174,5 +175,12 @@ export async function acquireWindowHold(
       createdBy: window.createdBy,
     })
     .returning({ id: slots.id });
+  // 홀딩 기록(X-305): 시간대에서 시작한 홀딩이라 시간대도 남긴다
+  await recordHoldStart(tx, {
+    slotId: created.id,
+    windowId,
+    startedAt: now,
+    expiresAt: holdExpiresAt,
+  });
   return { ok: true, slotId: created.id, holdExpiresAt };
 }

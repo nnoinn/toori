@@ -10,14 +10,15 @@ import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte } from 'drizzle-
 import { alias } from 'drizzle-orm/pg-core';
 
 import { getDb } from '@/db';
-import { reservations, slots, slotWindows } from '@/db/schema';
+import { orders, reservations, slots, slotWindows } from '@/db/schema';
 import type { SlotCloseReason, SlotStatus, SlotWindowStatus } from '@/db/schema/slots';
 import { windowStatus } from '@/server/slot-windows';
 import { readOccupiedRanges, readWindowBlocks, readWindowMenus } from '@/server/slot-windows/store';
 import { ownerListedSlot } from '@/server/slots/visibility';
 import { type AdminCloseCode, toAdminNoticeCode } from '@/server/policy';
 
-import type { DashboardSlot, DashboardWindow, KeptSlotSummary } from './dashboard';
+import { toChosenOptions } from '../reservations/reservation-detail';
+import type { DashboardSlot, DashboardWindow, KeptSlotSummary, NeedsVisitSlot } from './dashboard';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -107,17 +108,19 @@ export async function selectDashboardSlots(
 
 /**
  * "처리 필요"(#21 Q12): 시작 시각이 지났는데 방문·노쇼를 기록하지 않은 예정 예약. 날짜와 상관없이 오래된 것부터.
- * 자동으로 처리하지 않고 원장님이 처리할 때까지 계속 보여준다(정산 기준일까지 안 되면 운영자가 확인)
+ * 자동으로 처리하지 않고 원장님이 처리할 때까지 계속 보여준다(정산 기준일까지 안 되면 운영자가 확인).
+ * 방문 완료 창에서 하지 않은 옵션을 고르게 손님이 고른 옵션(주문에 복사된 줄, S-111 ②)을 같이 읽는다
  */
 export async function selectNeedsVisitRecord(
   db: Db,
   shopId: string,
   now: Date,
-): Promise<DashboardSlot[]> {
+): Promise<NeedsVisitSlot[]> {
   const rows = await db
-    .select(slotColumns)
+    .select({ ...slotColumns, chosenOptions: orders.extraOptions })
     .from(slots)
     .innerJoin(reservations, eq(reservations.slotId, slots.id))
+    .innerJoin(orders, eq(orders.id, reservations.orderId))
     .leftJoin(relisted, eq(relisted.relistedFromSlotId, slots.id))
     .where(
       and(
@@ -128,7 +131,10 @@ export async function selectNeedsVisitRecord(
       ),
     )
     .orderBy(asc(slots.startAt));
-  return rows.map(toDashboardSlot);
+  return rows.map(({ chosenOptions, ...row }) => ({
+    ...toDashboardSlot(row),
+    chosenOptions: toChosenOptions(chosenOptions),
+  }));
 }
 
 /**

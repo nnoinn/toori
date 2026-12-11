@@ -26,7 +26,11 @@ import { serviceTypeLabel } from '@/server/policy';
 import {
   bookerName,
   CANCEL_ACTOR_LABELS,
+  type ChosenOptionLine,
+  chosenOptionLines,
+  OPTION_TEXTS,
   type ReservationView,
+  serviceAmount,
   showsFullPhone,
 } from '../reservation-detail';
 import type { OwnerReservation } from '../reservation-detail-store';
@@ -156,8 +160,12 @@ export function BookerCard({ reservation }: { reservation: OwnerReservation }) {
   );
 }
 
-/** 서비스와 결제 금액. 정산은 판매가 기준이라 고객이 쿠폰을 써도 판매가를 결제 금액으로 보여준다 */
+/**
+ * 서비스와 결제 금액. 정산은 판매가 기준이라 고객이 쿠폰을 써도 판매가를 결제 금액으로 보여준다.
+ * 손님이 추가 요금 옵션을 골랐으면(S-111 ②) 옵션 줄과 예약 금액(판매가 + 옵션 − 방문 처리 때 뺀 옵션)을 보여준다
+ */
 export function ServiceCard({ reservation }: { reservation: OwnerReservation }) {
+  const amount = serviceAmount(reservation);
   return (
     <Card>
       <CardHeader>
@@ -184,17 +192,46 @@ export function ServiceCard({ reservation }: { reservation: OwnerReservation }) 
           discountRate={reservation.discountRate}
           size="sm"
         />
+        {reservation.chosenOptions.length > 0 ? (
+          <ChosenOptions
+            lines={chosenOptionLines(reservation.chosenOptions, reservation.skippedOptionIds)}
+          />
+        ) : null}
         <div className="flex items-baseline justify-between rounded-lg bg-muted p-3">
-          <span>결제 금액</span>
-          <span className="text-base font-bold tabular-nums">
-            {formatWon(reservation.salePrice)}
-          </span>
+          <span>{amount.label}</span>
+          <span className="text-base font-bold tabular-nums">{formatWon(amount.amount)}</span>
         </div>
-        <p className="text-xs text-muted-foreground">
-          판매가 기준이에요. 고객이 쿠폰을 써도 정산은 이 금액을 기준으로 계산해요.
-        </p>
+        <p className="text-xs text-muted-foreground">{amount.note}</p>
       </CardContent>
     </Card>
+  );
+}
+
+/** 손님이 고른 옵션 줄(S-111 ②). 할인 없이 정가라 "+금액"으로 적고, 방문 처리 때 뺀 옵션은 줄을 긋고 "하지 않음"을 붙인다 */
+function ChosenOptions({ lines }: { lines: ChosenOptionLine[] }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-muted-foreground">
+        {OPTION_TEXTS.heading} · {OPTION_TEXTS.noDiscount}
+      </span>
+      <ul className="flex flex-col gap-1" aria-label={OPTION_TEXTS.heading}>
+        {lines.map((line) => (
+          <li key={line.id} className="flex items-baseline justify-between gap-3">
+            <span className={cn(line.skipped && 'text-muted-foreground line-through')}>
+              {line.name}
+            </span>
+            <span className="flex shrink-0 items-baseline gap-2 tabular-nums">
+              {line.skipped ? (
+                <span className="text-xs text-muted-foreground">{OPTION_TEXTS.skipped}</span>
+              ) : null}
+              <span className={cn(line.skipped && 'text-muted-foreground line-through')}>
+                +{formatWon(line.amount)}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

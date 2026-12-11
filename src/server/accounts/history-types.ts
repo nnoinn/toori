@@ -81,6 +81,9 @@ export type AccountHistoryPage = {
   total: number;
 };
 
+/** 입점 승인 이력의 reason: AI 입점 심사가 자동으로 승인했다(A-115). 운영자가 승인했으면 null */
+export const SHOP_APPROVED_BY_AI = 'ai_auto';
+
 /** 한 쪽에 보여주는 줄 수(11/15 nnoinn: 20건쯤, 아래에 쪽 번호) */
 export const HISTORY_PAGE_SIZE = 20;
 /** 고를 수 있는 가장 뒤 쪽. 쪽마다 기록별로 (쪽 × 줄 수)개까지 읽어서, 더 앞선 이력은 기간으로 좁혀 본다 */

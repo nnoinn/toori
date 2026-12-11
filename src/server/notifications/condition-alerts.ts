@@ -9,7 +9,7 @@ import 'server-only';
 import { after } from 'next/server';
 
 import { getDb } from '@/db';
-import { kstDateKey } from '@/lib/time';
+import { addHours, kstDateKey } from '@/lib/time';
 import { getVisitedShopIds } from '@/server/customers/new-customer';
 
 import {
@@ -18,6 +18,7 @@ import {
   conditionAlertKey,
   conditionAlertText,
   matchAlertItems,
+  MORNING_ALERT_EVENT,
   morningAlertKey,
   morningCutoff,
   morningAlertText,
@@ -28,6 +29,7 @@ import {
   type AlertTarget,
   readAlertItems,
   readAlertTargets,
+  readMorningAlertItemIds,
 } from './condition-alert-store';
 import { readSentDedupeKeys } from './consent-recheck-store';
 import { isQuietHour } from './digest';
@@ -36,11 +38,15 @@ import { notify } from './notify';
 type Db = ReturnType<typeof getDb>;
 
 const EVENT = 'condition_alert';
-const MORNING_EVENT = 'condition_alert.morning';
 /** 동시에 처리하는 손님 수 */
 const SEND_CONCURRENCY = 10;
 /** 이미 보냈는지 한 번에 확인하는 중복 방지 키 수 */
 const KEY_CHUNK = 1000;
+/**
+ * 예전 아침 모음에 담겼는지 볼 기간. 매물은 시작 48시간 전부터 게시되고 시작 전에만 다시 열리므로,
+ * 다시 열린 매물이 담겼던 아침 모음은 이 안에 있다(#750 12/11)
+ */
+const MORNING_ITEMS_LOOKBACK_HOURS = 7 * 24;
 
 export type ConditionAlertSummary = {
   /** 이번에 본 게시중인 매물 수 */
@@ -69,6 +75,39 @@ async function readSentKeys(db: Db, keys: readonly string[]): Promise<Set<string
     for (const key of chunk) sent.add(key);
   }
   return sent;
+}
+
+/**
+ * 예전 아침 모음으로 이미 받은 매물의 키(conditionAlertKey). 아침 모음은 매물마다 키를 남기지 않아서,
+ * 모음으로 받은 매물이 예약됐다가 다시 열려도 같은 손님에게 또 가지 않게 하나씩 보낸 키처럼 본다(#750 12/11)
+ */
+async function readMorningSentKeys(
+  db: Db,
+  plans: readonly Plan[],
+  now: Date,
+): Promise<Set<string>> {
+  const itemIds = [
+    ...new Set(
+      plans.flatMap(({ immediate, morning }) =>
+        [...immediate, ...morning].map((match) => match.item.id),
+      ),
+    ),
+  ];
+  const keys = new Set<string>();
+  for (let start = 0; start < plans.length; start += KEY_CHUNK) {
+    const chunk = plans.slice(start, start + KEY_CHUNK);
+    const byUser = await readMorningAlertItemIds(db, {
+      userIds: chunk.map((plan) => plan.target.userId),
+      itemIds,
+      since: addHours(now, -MORNING_ITEMS_LOOKBACK_HOURS),
+    });
+    for (const { target } of chunk) {
+      for (const itemId of byUser.get(target.userId) ?? []) {
+        keys.add(conditionAlertKey(target.customerId, itemId));
+      }
+    }
+  }
+  return keys;
 }
 
 /**
@@ -125,9 +164,11 @@ async function sendToCustomer(
       await notify(db, {
         userId,
         accountType: 'customer',
-        event: MORNING_EVENT,
+        event: MORNING_ALERT_EVENT,
         dedupeKey: morningAlertKey(customerId, input.dateKey),
         ...morningAlertText(morning, target.conditions),
+        // 담긴 매물을 남겨 두면 그 매물이 다시 열려도 이 손님에게 또 가지 않는다(#750 12/11)
+        itemIds: morning.map((match) => match.item.id),
       });
       counts.morning += 1;
     } catch (error) {
@@ -183,6 +224,8 @@ async function sendMatching(
       morningAlertKey(target.customerId, dateKey),
     ]),
   );
+  // 예전 아침 모음으로 받은 매물(다시 열린 매물)도 이미 보낸 것으로 본다(#750 12/11)
+  for (const key of await readMorningSentKeys(db, plans, now)) sent.add(key);
 
   for (let start = 0; start < plans.length; start += SEND_CONCURRENCY) {
     const results = await Promise.allSettled(
