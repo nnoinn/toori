@@ -10,7 +10,7 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 
 import * as schema from '@/db/schema';
-import { customers, menus, owners, profiles, shops, slots } from '@/db/schema';
+import { customers, menus, owners, profiles, shops, slotHoldLogs, slots } from '@/db/schema';
 
 import { createTestCustomer, createTestShop, testSlot } from '../../../tests/db/fixtures';
 import { assertLocalTestDb, describeDb } from '../../../tests/db/test-db';
@@ -63,6 +63,8 @@ describeDb('10분 홀딩 동시에 누르기 (실제 DB, 연결 여러 개)', ()
   afterAll(async () => {
     if (!db) return;
     await db.transaction(async (tx) => {
+      // 홀딩 기록(X-305)이 매물을 가리켜서 먼저 지운다
+      await tx.delete(slotHoldLogs).where(inArray(slotHoldLogs.slotId, made.slotIds));
       await tx.delete(slots).where(eq(slots.shopId, made.shopId));
       await tx.delete(menus).where(eq(menus.shopId, made.shopId));
       await tx.delete(shops).where(eq(shops.id, made.shopId));
