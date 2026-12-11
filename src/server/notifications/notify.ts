@@ -28,6 +28,8 @@ export type NewNotification = {
   body: string;
   /** 알림을 누르면 열 주소 */
   url: string;
+  /** 이 알림에 담긴 매물·시간대 id(조건 알림 아침 모음, #750 12/11). 있으면 알림 내용(payload)에 같이 남긴다 */
+  itemIds?: readonly string[];
 };
 
 /**
@@ -63,7 +65,7 @@ export async function sendToDevices(
  * 실패해도 다시 보내지 않는다(운영자가 알림 확인 화면에서 다시 보낼 수 있다, #373 ⑤)
  */
 export async function notify(db: Db, input: NewNotification): Promise<void> {
-  const { userId, accountType, event, dedupeKey, title, body, url } = input;
+  const { userId, accountType, event, dedupeKey, title, body, url, itemIds } = input;
   const targets = await readPushTargets(db, { userId, accountType });
 
   const [claimed] = await db
@@ -74,7 +76,7 @@ export async function notify(db: Db, input: NewNotification): Promise<void> {
       event,
       dedupeKey,
       channel: 'web_push',
-      payload: { title, body, url },
+      payload: itemIds ? { title, body, url, itemIds: [...itemIds] } : { title, body, url },
       status: targets.length === 0 ? 'no_device' : 'sent',
     })
     .onConflictDoNothing({ target: notifications.dedupeKey })

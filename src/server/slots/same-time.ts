@@ -195,6 +195,7 @@ async function shopCanRelist(db: DbReader, shopId: string): Promise<boolean> {
 
 /**
  * 취소된 예약의 매물(slotId)과 같이 마감된 매물을 다시 연다. 게시 시각 전이면 게시예정, 지났으면 게시중이 된다. 다시 연 매물 id를 돌려준다.
+ * 다시 연 매물에는 다시 연 시각(reopened_at)을 남긴다. 조건 알림이 이 시각을 게시 시각처럼 보고 5분 작업에서 보낸다(#750 12/11).
  * 샵이 승인 상태가 아니거나 게시를 멈췄으면 열지 않는다. 취소와 같은 트랜잭션에서 부른다(샵 줄을 잠근다)
  */
 export async function reopenSameTimeSlots(
@@ -211,6 +212,7 @@ export async function reopenSameTimeSlots(
       status: sql`case when ${slots.publishAt} > ${input.now.toISOString()}::timestamptz then 'scheduled' else 'published' end`,
       closeReason: null,
       closedAt: null,
+      reopenedAt: input.now,
     })
     .where(reopenableSlots(key, input.now))
     .returning({ id: slots.id });
