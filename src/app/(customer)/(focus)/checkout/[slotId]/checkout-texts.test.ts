@@ -10,8 +10,13 @@ import {
   BOOKER_INFO_REFUSAL_NOTE,
   bookerInfoConsentLabel,
   bookerInfoRows,
+  EXTRA_OPTIONS_CONSENT_NOTE,
   intermediaryNotice,
+  PICKED_OPTIONS_NO_DISCOUNT,
+  PICKED_OPTIONS_TITLE,
+  REFUND_AND_OPTIONS_CONSENT_LABEL,
   REFUND_CONSENT_LABEL,
+  refundConsentLabel,
 } from './checkout-texts';
 
 // 화면 문구가 동의 문구 초안(docs/legal/consent-texts.md 3장)과 어긋나지 않는지 본다
@@ -44,6 +49,18 @@ describe('예약 확인 동의 문구 (동의 문구 3장)', () => {
 
   it('예약자 정보 항목이 바뀌었으니 동의 문구 버전을 올렸다(#375)', () => {
     expect(CHECKOUT_CONSENT_VERSIONS.bookerInfo).toBe('draft-2026-11');
+  });
+
+  it('추가 요금 옵션이 있는 매물은 첫 체크박스 문구만 바뀌고, 옵션이 없으면 지금 그대로다(S-111)', () => {
+    expect(checkboxLines[2]).toBe(`[ ] ${REFUND_AND_OPTIONS_CONSENT_LABEL}`);
+    expect(refundConsentLabel(true)).toBe(REFUND_AND_OPTIONS_CONSENT_LABEL);
+    expect(refundConsentLabel(false)).toBe(REFUND_CONSENT_LABEL);
+  });
+
+  it('고른 옵션 제목과 옵션 안내가 문서 3장과 같다(S-111)', () => {
+    const lines = section3.split(/\r?\n/);
+    expect(lines).toContain(`${PICKED_OPTIONS_TITLE}(${PICKED_OPTIONS_NO_DISCOUNT})`);
+    expect(lines).toContain(EXTRA_OPTIONS_CONSENT_NOTE);
   });
 
   it('통신판매중개자 안내에 서비스 이름과 샵 이름이 들어간다', () => {

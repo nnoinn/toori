@@ -15,7 +15,6 @@ import { formatWon } from '@/lib/format';
 import { maskPhone } from '@/lib/phone';
 import { getRequestNow } from '@/lib/request-time';
 import { formatKst } from '@/lib/time';
-import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage, type OptionalConsent } from '@/server/auth';
 import { OPTIONAL_CONSENT_NAMES } from '@/server/policy';
@@ -25,6 +24,7 @@ import { customerCouponViews } from '../../coupon-format';
 import { selectCustomerCoupons } from '../../coupon-queries';
 import { selectCustomerDetail } from '../../queries';
 import { revealCustomerContact } from '../../contact-actions';
+import { targetNotifyHref } from '../../../notify/format';
 import { ContactReveal, RevealButton, RevealedValue } from '../../contact-reveal';
 import { CouponCard } from './coupon-card';
 
@@ -74,13 +74,22 @@ async function Detail({ params }: { params: Params }) {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* 이 고객 계정에서 일어난 일(가입·예약·취소·환불·쿠폰·이의제기·동의)을 시각 순으로(#374) */}
-      <Link
-        href={`/admin/users/customers/${customerId}/history`}
-        className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'self-end')}
-      >
-        이력 보기
-      </Link>
+      <div className="flex justify-end gap-2">
+        {/* 이 고객 한 사람에게 알림 보내기(A-109): 받는 사람이 정해진 채로 알림 보내기 화면을 연다 */}
+        <Link
+          href={targetNotifyHref({ customer: customerId })}
+          className={buttonVariants({ variant: 'outline', size: 'sm' })}
+        >
+          알림 보내기
+        </Link>
+        {/* 이 고객 계정에서 일어난 일(가입·예약·취소·환불·쿠폰·이의제기·동의)을 시각 순으로(#374) */}
+        <Link
+          href={`/admin/users/customers/${customerId}/history`}
+          className={buttonVariants({ variant: 'outline', size: 'sm' })}
+        >
+          이력 보기
+        </Link>
+      </div>
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">{detail.name}</CardTitle>

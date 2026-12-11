@@ -76,6 +76,7 @@ describe('환불 내역', () => {
         ['admin_exception', '운영자 처리'],
         ['auto_cancel', '자동 취소'],
         ['void', '예약 무효'],
+        ['option_skipped', '하지 않은 옵션'],
       ] as const
     ).map(([reason, name]) => [
       refundHistory([{ ...CANCEL, reason }, VOID_REST])?.rows[0].label,
@@ -87,5 +88,52 @@ describe('환불 내역', () => {
   it('처리된 순서(오래된 것부터)로 보여 준다', () => {
     const history = refundHistory([VOID_REST, CANCEL]);
     expect(history?.rows.map((row) => row.label)).toEqual(['예약 취소', '예약 무효']);
+  });
+});
+
+// 하지 않은 옵션 환불(S-111 ②, #659 3장). 금액 출처: docs/settlement-examples.md 3장 '옵션을 고른 예약'
+// (판매가 45,000원 + 옵션 5,000원 = 50,000원 결제, 방문 때 옵션을 빼면 5,000원을 돌려준다)
+describe('환불 내역: 하지 않은 옵션 (S-111 ②)', () => {
+  const OPTION_SKIPPED = {
+    reason: 'option_skipped' as const,
+    refundAmount: 5000,
+    penaltyAmount: 0,
+    penaltyRate: 0,
+    processedAt: '2026-11-21T03:00:00.000Z',
+  };
+
+  it('한 번이어도 이름을 붙이고, 위약금이 없어서 위약금 줄을 뺀다', () => {
+    expect(refundHistory([OPTION_SKIPPED])).toEqual({
+      rows: [
+        {
+          label: '하지 않은 옵션',
+          refundAmount: 5000,
+          penalty: null,
+          processedAt: OPTION_SKIPPED.processedAt,
+        },
+      ],
+      total: null,
+    });
+  });
+
+  it('옵션을 돌려받은 뒤 무효면 두 줄에 이름을 붙이고, 돌려받은 금액 합계는 결제액 전부', () => {
+    const voidRest = { ...VOID_REST, refundAmount: 45000, processedAt: '2026-11-22T01:00:00.000Z' };
+    expect(refundHistory([OPTION_SKIPPED, voidRest])).toEqual({
+      rows: [
+        {
+          label: '하지 않은 옵션',
+          refundAmount: 5000,
+          penalty: null,
+          processedAt: OPTION_SKIPPED.processedAt,
+        },
+        {
+          label: '예약 무효',
+          refundAmount: 45000,
+          penalty: null,
+          processedAt: voidRest.processedAt,
+        },
+      ],
+      total: 50000,
+    });
   });
 });

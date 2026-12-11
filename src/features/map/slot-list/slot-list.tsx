@@ -10,6 +10,8 @@ import { ErrorState, LoadingList } from '@/components/ui/state';
 import { SlotInterestHeart } from '@/app/(customer)/(tabs)/home/favorites/slot-interests';
 
 import { formatDistance } from './distance';
+import { type ListAd, ListAdCard } from './list-ad-card';
+import { withListAds } from './list-ads';
 import { ShopGroupList } from './shop-group';
 import { groupByShop } from './shop-groups';
 import { applySortToSearch, SLOT_SORTS, type SlotSort } from './sort';
@@ -37,6 +39,11 @@ type SlotListProps = {
    * page: 폰은 화면 폭, PC는 둥근 흰 판(매물 목록·관심 샵 매물). panel: 지도 옆 칸, 폰의 지도 아래 목록. 둘 다 한 줄씩 쌓는다
    */
   columns?: 'page' | 'panel';
+  /**
+   * 매물 사이에 끼울 광고 카드(A-110 list_card). 매물 6개마다 하나이고, 거리순 샵 묶음은 매물 수를 더해 6개 이상이 된 묶음 뒤다(list-ads.ts).
+   * 여러 개면 순서대로 돌려 쓴다. 넘기지 않거나 비었으면 지금과 같다(매물 목록 화면만 넘긴다)
+   */
+  ads?: readonly ListAd[];
 };
 
 // 흰 판(샵 묶음 목록도 같이 쓴다). 줄마다 아래 구분선을 긋고, 마지막 줄의 선은 판 밖으로 밀어 숨긴다(-mb-px + overflow-hidden)
@@ -97,6 +104,7 @@ export function SlotList({
   onLoadMore,
   empty,
   columns = 'page',
+  ads = [],
 }: SlotListProps) {
   const sentinelRef = useRef<HTMLDivElement>(null);
   const grouped = sort === 'near';
@@ -142,15 +150,22 @@ export function SlotList({
           groups={groupByShop(items)}
           serverNow={serverNow}
           frameClassName={FRAME_CLASS[columns]}
+          ads={ads}
         />
       ) : (
         <div className={FRAME_CLASS[columns]}>
           <ul className="-mb-px [&>li]:border-b">
-            {items.map((item) => (
-              <li key={listItemKey(item)}>
-                <ListItemRow item={item} serverNow={serverNow} />
-              </li>
-            ))}
+            {withListAds(items, () => 1, ads).map((row) =>
+              row.kind === 'entry' ? (
+                <li key={listItemKey(row.entry)}>
+                  <ListItemRow item={row.entry} serverNow={serverNow} />
+                </li>
+              ) : (
+                <li key={`ad:${row.order}:${row.ad.id}`}>
+                  <ListAdCard ad={row.ad} />
+                </li>
+              ),
+            )}
           </ul>
         </div>
       )}

@@ -349,6 +349,7 @@
 - [ ] 매장 설정 `/owner/settings`: 샵 정보 `shop`(영업시간 바꾸기 창), 사진 `images`, 메뉴 `menu`(메뉴판 사진 창, 옵션), 사업자 `business`, 정산 계좌 `payout`(계좌 확인 창)
 - [ ] 내 계정 `/owner/account` (탈퇴 창, '이용 안내' S-412), 계정 기록 `/owner/account/history`
 - [ ] 정산 `/owner/settlements`, 통계 `/owner/stats`
+- [ ] 동훈님이 미리 남긴 것(12/11): 대시보드 광고 배너와 통계·정산의 '사장님 혜택' 칸이 조금 크다(#831), 설정 > 디자이너의 사진이 원형인 것은 바꿀 수 있다(#833)
 - [ ] 알림함 `/owner/notifications`, 공지 `/owner/notices/[noticeId]`
 - [ ] 문의 `/owner/inquiries`, 쓰기 `/owner/inquiries/new`, 상세 `/owner/inquiries/[inquiryId]`
 
