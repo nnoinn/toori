@@ -18,7 +18,9 @@ import {
 } from '@/app/(customer)/(tabs)/slots/[slotId]/detail-format';
 import { formatDuration } from '@/lib/format';
 import { COUPON_NOT_RETURNED_NOTE } from '@/app/(customer)/coupon-notes';
+import { extraOptionAmountText } from '@/app/(customer)/(tabs)/slots/[slotId]/extra-options';
 import type { SlotDetail } from '@/app/(customer)/(tabs)/slots/[slotId]/types';
+import type { ExtraOption } from '@/db/schema/shops';
 import { formatWon } from '@/lib/format';
 import { formatKst } from '@/lib/time';
 import { CUSTOMER_HOME, loginPath } from '@/server/auth/paths';
@@ -34,12 +36,17 @@ import {
   BOOKER_NAME_NOTE,
   bookerInfoConsentLabel,
   bookerInfoRows,
+  EXTRA_OPTIONS_CONSENT_NOTE,
   HOLD_ENDED_HINT,
   intermediaryNotice,
-  REFUND_CONSENT_LABEL,
+  PICKED_OPTIONS_NO_DISCOUNT,
+  PICKED_OPTIONS_TITLE,
+  refundConsentLabel,
 } from './checkout-texts';
 import { CouponPicker } from './coupon-picker';
 import { couponResetText } from './coupon-texts';
+import { ExtraOptionPicker } from './extra-option-picker';
+import { pickedOptions } from './option-pick';
 import { paymentResultPath, toPortOneRequest } from './payment-window';
 import { type PhoneAutoSave, usePhoneAutoSave } from './use-phone-auto-save';
 
@@ -50,6 +57,7 @@ const PRICE_FAILED_MESSAGE = '금액을 다시 계산하지 못했어요. 잠시
 
 type CheckoutViewProps = {
   slot: SlotDetail;
+  /** 내 홀딩, 옵션·쿠폰을 고르기 전 금액, 고를 수 있는 매물 옵션(extraOptions, 원장님이 적은 순서) */
   hold: MyHold;
   /** 예약자 이름(#375). 예약한 샵에 알리는 이름이고 내 정보에서 고친다 */
   bookerName: string;
@@ -63,10 +71,13 @@ type CheckoutViewProps = {
 
 const isCouponFailure = (code: string) => code.startsWith('COUPON_');
 
+/** 지금 보이는 결제 금액(서버 계산)과 그 금액을 받은 옵션 선택. 둘은 늘 같이 바뀐다 */
+type Priced = { amount: CheckoutAmount; optionIds: string[] };
+
 /**
  * 예약 확인 (J10, C-401·C-402·C-404).
- * 매물 요약, 쿠폰 고르기(C-407, 기본 쿠폰을 골라 둔 채로), 결제 금액(서버 계산), 예약자 이름(#375)·연락처, 전체 환불 규정,
- * 결제 버튼 바로 위 필수 동의 2개(동의 문구 3장).
+ * 매물 요약, 추가 요금 옵션 고르기(S-111 ②, 매물에 옵션이 있을 때만), 쿠폰 고르기(C-407, 기본 쿠폰을 골라 둔 채로),
+ * 결제 금액(서버 계산), 예약자 이름(#375)·연락처, 전체 환불 규정, 결제 버튼 바로 위 필수 동의 2개(동의 문구 3장).
  * 오른쪽 위 10분 타이머는 서버가 준 홀딩 만료 시각 기준이고, 끝나면 결제할 수 없다고 안내한다.
  * '취소'는 홀딩을 바로 푼다. 뒤로가기로 나가면 홀딩은 남아서 상세의 '결제 이어서 하기'로 돌아올 수 있다(D12)
  */
@@ -88,45 +99,95 @@ export function CheckoutView({
   const [cancelling, startCancelling] = useTransition();
   const [coupons, setCoupons] = useState(initialCoupons);
   const [couponId, setCouponId] = useState(initialCoupon.couponId);
-  const [amount, setAmount] = useState(initialCoupon.amount);
   const [couponMessage, setCouponMessage] = useState<string | null>(null);
+  // 옵션 고르기 칸의 지금 선택(S-111 ②). 금액을 받는 동안에는 칸을 잠가서, 받은 뒤에는 priced.optionIds와 같다
+  const [optionIds, setOptionIds] = useState<string[]>([]);
+  const [optionMessage, setOptionMessage] = useState<string | null>(null);
+  const [priced, setPriced] = useState<Priced>({ amount: initialCoupon.amount, optionIds: [] });
   const [pricing, startPricing] = useTransition();
   const { shop, menu } = slot;
+  const { amount } = priced;
   const detailPath = `/slots/${slot.slotId}`;
   const refundNotes = refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT);
+  const hasOptions = hold.extraOptions.length > 0;
   // 주문은 저장된 연락처를 읽어서, 칸의 번호가 저장된 번호와 같고 저장이 끝났을 때만 결제한다(#183)
   const canPay = refundAgreed && bookerAgreed && phone.ready && !expired && !paying && !pricing;
-  const noCouponAmount: CheckoutAmount = {
-    salePrice: hold.salePrice,
-    optionsAmount: hold.optionsAmount,
-    bookingAmount: hold.bookingAmount,
-    couponAmount: 0,
-    amount: hold.amount,
+  // 쿠폰·옵션을 고르기 전 금액(getMyHold). 금액을 다시 받지 못했을 때 여기로 돌아간다
+  const unpriced: Priced = {
+    amount: {
+      salePrice: hold.salePrice,
+      optionsAmount: hold.optionsAmount,
+      bookingAmount: hold.bookingAmount,
+      couponAmount: 0,
+      amount: hold.amount,
+    },
+    optionIds: [],
   };
 
-  /** 쿠폰 실패(COUPON_*)면 쿠폰 목록을 다시 불러오고 '쓰지 않음'으로 돌린다(#300) */
-  async function resetCoupons(message: string) {
+  /** 지금 금액과 옵션 고르기 칸을 함께 바꾼다 */
+  function applyPriced(next: Priced) {
+    setPriced(next);
+    setOptionIds(next.optionIds);
+  }
+
+  /**
+   * 쿠폰 실패(COUPON_*)면 쿠폰 목록을 다시 불러오고 '쓰지 않음'으로 돌린다(#300). 고른 옵션은 그대로 둔다.
+   * 금액을 받지 못하면 쿠폰·옵션을 고르기 전 금액으로 돌린다
+   */
+  async function resetCoupons(message: string, keepOptionIds: string[]) {
     setCouponId(null);
     const [list, price] = await Promise.all([
-      getMyCoupons({ slotId: slot.slotId }),
-      previewCheckoutAmount({ slotId: slot.slotId, couponId: null }),
+      getMyCoupons({ slotId: slot.slotId, optionIds: keepOptionIds }),
+      previewCheckoutAmount({ slotId: slot.slotId, couponId: null, optionIds: keepOptionIds }),
     ]);
     if (list.ok) setCoupons(list.data.coupons);
-    setAmount(price.ok ? price.data : noCouponAmount);
+    applyPriced(price.ok ? { amount: price.data, optionIds: keepOptionIds } : unpriced);
     setCouponMessage(couponResetText(message));
   }
 
-  /** 쿠폰을 고르거나 바꿀 때마다 서버에서 금액을 다시 받는다. 화면은 계산하지 않는다 */
-  function selectCoupon(next: string | null) {
-    const prev = couponId;
-    setCouponId(next);
+  /**
+   * 옵션 실패(INVALID_OPTIONS, #659): 매물 옵션이 바뀌었을 수 있다. 고른 옵션을 비우고 화면을 다시 읽어(getMyHold)
+   * 지금 옵션을 보여 준다. 쿠폰은 그대로 두되, 옵션 없이 쓸 수 없으면 '쓰지 않음'으로 돌린다
+   */
+  async function resetOptions(message: string, keepCouponId: string | null) {
+    router.refresh();
+    const [list, price] = await Promise.all([
+      getMyCoupons({ slotId: slot.slotId }),
+      previewCheckoutAmount({ slotId: slot.slotId, couponId: keepCouponId }),
+    ]);
+    if (list.ok) setCoupons(list.data.coupons);
+    if (!price.ok) setCouponId(null);
+    applyPriced(price.ok ? { amount: price.data, optionIds: [] } : unpriced);
+    setOptionMessage(message);
+  }
+
+  /**
+   * 쿠폰이나 옵션을 바꿀 때마다 서버에서 금액을 다시 받는다. 화면은 계산하지 않는다.
+   * 받는 동안 두 고르기 칸을 잠가서(pricing) 받은 금액은 늘 마지막 선택의 것이다. 실패하면 고르기 전으로 돌린다.
+   * 옵션을 바꾸면 쿠폰 목록도 다시 받는다(쿠폰을 쓸 수 있는지는 옵션까지 더한 예약 금액으로 본다)
+   */
+  function reprice(
+    next: { couponId: string | null; optionIds: string[] },
+    from: 'coupon' | 'options',
+  ) {
+    const prev = { couponId, optionIds };
+    const showMessage = from === 'coupon' ? setCouponMessage : setOptionMessage;
+    setCouponId(next.couponId);
+    setOptionIds(next.optionIds);
     setCouponMessage(null);
+    setOptionMessage(null);
     setError(null);
     startPricing(async () => {
       try {
-        const result = await previewCheckoutAmount({ slotId: slot.slotId, couponId: next });
+        const [result, list] = await Promise.all([
+          previewCheckoutAmount({ slotId: slot.slotId, ...next }),
+          from === 'options'
+            ? getMyCoupons({ slotId: slot.slotId, optionIds: next.optionIds })
+            : null,
+        ]);
         if (result.ok) {
-          setAmount(result.data);
+          setPriced({ amount: result.data, optionIds: next.optionIds });
+          if (list?.ok) setCoupons(list.data.coupons);
           return;
         }
         const { code, message } = result.error;
@@ -134,18 +195,32 @@ export function CheckoutView({
           setExpired(true);
           return;
         }
-        if (isCouponFailure(code)) {
-          await resetCoupons(message);
+        if (code === 'INVALID_OPTIONS') {
+          await resetOptions(message, next.couponId);
           return;
         }
-        setCouponId(prev);
-        setCouponMessage(message);
+        if (isCouponFailure(code)) {
+          await resetCoupons(message, next.optionIds);
+          return;
+        }
+        setCouponId(prev.couponId);
+        setOptionIds(prev.optionIds);
+        showMessage(message);
       } catch (caught) {
         unstable_rethrow(caught);
-        setCouponId(prev);
-        setCouponMessage(PRICE_FAILED_MESSAGE);
+        setCouponId(prev.couponId);
+        setOptionIds(prev.optionIds);
+        showMessage(PRICE_FAILED_MESSAGE);
       }
     });
+  }
+
+  function selectCoupon(next: string | null) {
+    reprice({ couponId: next, optionIds }, 'coupon');
+  }
+
+  function selectOptions(next: string[]) {
+    reprice({ couponId, optionIds: next }, 'options');
   }
 
   function pay() {
@@ -157,6 +232,8 @@ export function CheckoutView({
           refundPolicyAgreed: true,
           bookerInfoAgreed: true,
           couponId,
+          // 지금 보이는 금액을 받은 옵션(금액을 받는 동안에는 결제 버튼이 잠긴다)
+          optionIds: priced.optionIds,
         });
         if (result.ok) {
           // 토스페이먼츠 결제창(C-403). 폰은 결제 페이지로 이동했다가 포트원이 결과 화면(redirectUrl)으로 보내서 여기 오지 않는다.
@@ -192,10 +269,15 @@ export function CheckoutView({
           case 'PHONE_REQUIRED':
             phone.markMissing();
             break;
+          case 'INVALID_OPTIONS':
+            // 그 사이 매물 옵션이 바뀌었으면 고른 옵션을 비우고 지금 옵션과 바뀐 금액을 보고 다시 누르게 한다
+            await resetOptions(result.error.message, couponId);
+            setError(result.error.message);
+            return;
         }
         // 그 사이 쿠폰을 못 쓰게 됐으면(기한 지남 등) '쓰지 않음'으로 돌리고 바뀐 금액을 보고 다시 누르게 한다
         if (isCouponFailure(result.error.code)) {
-          await resetCoupons(result.error.message);
+          await resetCoupons(result.error.message, priced.optionIds);
           setError(couponResetText(result.error.message));
           return;
         }
@@ -256,6 +338,22 @@ export function CheckoutView({
         </p>
       </div>
 
+      {hasOptions ? (
+        <section className="flex flex-col gap-2" aria-label="추가 요금 옵션 고르기">
+          <ExtraOptionPicker
+            options={hold.extraOptions}
+            selectedIds={optionIds}
+            disabled={pricing || paying || expired}
+            onChange={selectOptions}
+          />
+          {optionMessage ? (
+            <p role="alert" className="text-sm text-destructive">
+              {optionMessage}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
       <CouponPicker
         coupons={coupons}
         selectedId={couponId}
@@ -273,6 +371,7 @@ export function CheckoutView({
           <dt className="text-muted-foreground">판매가 ({slot.discountRate}% 할인)</dt>
           <dd>{formatWon(amount.salePrice)}</dd>
         </div>
+        <PickedOptionLines options={pickedOptions(hold.extraOptions, priced.optionIds)} />
         {amount.couponAmount > 0 ? (
           <div className="flex justify-between">
             <dt className="text-muted-foreground">쿠폰</dt>
@@ -284,6 +383,11 @@ export function CheckoutView({
           <dd>{formatWon(amount.amount)}</dd>
         </div>
       </dl>
+
+      {/* 매물에 옵션이 있으면 고르지 않았어도 안내한다(동의 문구 3장). 첫 번째 체크박스 문구도 바뀐다 */}
+      {hasOptions ? (
+        <p className="-mt-3 text-xs text-muted-foreground">{EXTRA_OPTIONS_CONSENT_NOTE}</p>
+      ) : null}
 
       <BookerName name={bookerName} />
 
@@ -326,7 +430,7 @@ export function CheckoutView({
               checked={refundAgreed}
               onChange={(e) => setRefundAgreed(e.target.checked)}
             />
-            {REFUND_CONSENT_LABEL}
+            {refundConsentLabel(hasOptions)}
           </label>
           <BookerInfoConsent
             shopName={shop.name}
@@ -365,6 +469,28 @@ export function CheckoutView({
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * 결제 금액 안의 고른 옵션 줄(동의 문구 3장 "고른 옵션(할인 없이 정가로 함께 결제해요)"). 안 골랐으면 그리지 않는다.
+ * 줄 금액은 매물 옵션 값이고 결제 금액은 서버가 더한 값이다. 홀딩 중에는 원장님이 매물을 고칠 수 없어서 둘이 맞는다
+ */
+function PickedOptionLines({ options }: { options: ExtraOption[] }) {
+  if (options.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <dt className="flex flex-wrap items-baseline gap-x-1.5 text-muted-foreground">
+        {PICKED_OPTIONS_TITLE}
+        <span className="text-xs">{PICKED_OPTIONS_NO_DISCOUNT}</span>
+      </dt>
+      {options.map((option) => (
+        <dd key={option.id} className="flex justify-between gap-3 pl-3">
+          <span className="min-w-0 break-words">{option.name}</span>
+          <span className="shrink-0 tabular-nums">{extraOptionAmountText(option.amount)}</span>
+        </dd>
+      ))}
+    </div>
   );
 }
 

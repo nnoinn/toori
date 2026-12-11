@@ -10,6 +10,7 @@ import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { getDb } from '@/db';
 import {
   agreedCancelRequests,
+  designers,
   menus,
   payoutAccounts,
   reservations,
@@ -24,6 +25,7 @@ import {
   requestReservationAgreedCancel,
 } from './(console)/reservations/actions';
 import { saveBusinessInfo } from './(console)/settings/business/actions';
+import { reorderDesigners, saveDesigner } from './(console)/settings/designers/actions';
 import {
   deleteShopImage,
   reorderStyleImages,
@@ -130,6 +132,7 @@ type ShopData = TestShop & {
   slotId: string;
   cancelledSlotId: string;
   imageId: string;
+  designerId: string;
   reservationId: string;
 };
 
@@ -152,17 +155,22 @@ async function createShopData(tx: TestTx, customerId: string): Promise<ShopData>
       sortOrder: 0,
     })
     .returning();
+  const [designer] = await tx
+    .insert(designers)
+    .values({ shopId: shop.shopId, name: '민지', sortOrder: 0 })
+    .returning();
   const booked = await createTestReservation(tx, shop, customerId, '09:00', '10:00', 'confirmed');
   return {
     ...shop,
     slotId: slot.id,
     cancelledSlotId: cancelled.id,
     imageId: image.id,
+    designerId: designer.id,
     reservationId: booked.reservation.id,
   };
 }
 
-/** 그 샵의 지금 값(샵·메뉴·매물·사진·정산 계좌·예약·합의 후 취소 요청). 불러도 하나도 바뀌지 않았는지 본다 */
+/** 그 샵의 지금 값(샵·메뉴·매물·사진·디자이너·정산 계좌·예약·합의 후 취소 요청). 불러도 하나도 바뀌지 않았는지 본다 */
 async function snapshotOf(tx: TestTx, shop: ShopData) {
   return {
     shop: await tx.select().from(shops).where(eq(shops.id, shop.shopId)),
@@ -181,6 +189,11 @@ async function snapshotOf(tx: TestTx, shop: ShopData) {
       .from(shopImages)
       .where(eq(shopImages.shopId, shop.shopId))
       .orderBy(asc(shopImages.id)),
+    designers: await tx
+      .select()
+      .from(designers)
+      .where(eq(designers.shopId, shop.shopId))
+      .orderBy(asc(designers.id)),
     payout: await tx.select().from(payoutAccounts).where(eq(payoutAccounts.shopId, shop.shopId)),
     reservation: await tx
       .select()
@@ -194,11 +207,11 @@ async function snapshotOf(tx: TestTx, shop: ShopData) {
 }
 
 /**
- * 샵 id를 받는 원장님 서버 함수 23개(docs/security-review.md 3장). target 샵의 id와 그 샵의 메뉴·매물·사진 id로 부른다.
+ * 샵 id를 받는 원장님 서버 함수 25개(docs/security-review.md 3장). target 샵의 id와 그 샵의 메뉴·매물·사진 id로 부른다.
  * 값은 막지 않았다면 실제로 그 샵을 바꿀 값이다
  */
 function shopCalls(target: ShopData) {
-  const { shopId, menuId, slotId, cancelledSlotId, imageId } = target;
+  const { shopId, menuId, slotId, cancelledSlotId, imageId, designerId } = target;
   return {
     saveBusinessInfo: () =>
       saveBusinessInfo(shopId, {
@@ -219,6 +232,14 @@ function shopCalls(target: ShopData) {
     reorderMenus: () => reorderMenus(shopId, [menuId]),
     readMenuPhoto: () => readMenuPhoto(shopId, MENU_PHOTO()),
     saveMenus: () => saveMenus(shopId, [MENU_INPUT]),
+    saveDesigner: () =>
+      saveDesigner(
+        shopId,
+        designerId,
+        { name: '바꾼 이름', title: '', intro: '' },
+        { kind: 'remove' },
+      ),
+    reorderDesigners: () => reorderDesigners(shopId, [designerId]),
     savePayoutAccount: () =>
       savePayoutAccount(shopId, {
         bankCode: '088',
@@ -262,7 +283,7 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
   });
   afterAll(closeTestDb);
 
-  it('다른 샵 id로 샵 id를 받는 서버 함수 23개를 부르면 모두 FORBIDDEN이고 그 샵은 하나도 바뀌지 않는다', async () => {
+  it('다른 샵 id로 샵 id를 받는 서버 함수 25개를 부르면 모두 FORBIDDEN이고 그 샵은 하나도 바뀌지 않는다', async () => {
     await withRollback(async (tx) => {
       flow.db = tx;
       flow.now = NOW;
@@ -349,7 +370,7 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
     });
   });
 
-  it('내 샵 id에 다른 샵의 메뉴·매물·사진 id를 섞어도 막히고 그 샵은 하나도 바뀌지 않는다', async () => {
+  it('내 샵 id에 다른 샵의 메뉴·매물·사진·디자이너 id를 섞어도 막히고 그 샵은 하나도 바뀌지 않는다', async () => {
     await withRollback(async (tx) => {
       flow.db = tx;
       flow.now = NOW;
@@ -364,6 +385,14 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
         saveMenu: () => saveMenu(shopId, other.menuId, MENU_INPUT),
         setMenuHidden: () => setMenuHidden(shopId, other.menuId, true),
         reorderMenus: () => reorderMenus(shopId, [mine.menuId, other.menuId]),
+        saveDesigner: () =>
+          saveDesigner(
+            shopId,
+            other.designerId,
+            { name: '바꾼 이름', title: '', intro: '' },
+            { kind: 'remove' },
+          ),
+        reorderDesigners: () => reorderDesigners(shopId, [mine.designerId, other.designerId]),
         deleteShopImage: () => deleteShopImage(shopId, other.imageId),
         reorderStyleImages: () => reorderStyleImages(shopId, [mine.imageId, other.imageId]),
         setShopImageMenu: () => setShopImageMenu(shopId, other.imageId, null),

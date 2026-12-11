@@ -16,6 +16,8 @@ import { formatKst } from '@/lib/time';
 import { SlotInterestHeart } from '@/app/(customer)/(tabs)/home/favorites/slot-interests';
 
 import { formatDistance } from './distance';
+import { type ListAd, ListAdCard } from './list-ad-card';
+import { withListAds } from './list-ads';
 import { groupPreview, groupSummaryText, type ShopGroup } from './shop-groups';
 import type { ListItem } from './types';
 import { windowMenuText } from './window-card';
@@ -30,12 +32,18 @@ export function ShopGroupList({
   serverNow,
   frameClassName,
   previewCount,
+  ads = [],
 }: {
   groups: ShopGroup[];
   serverNow: string;
   frameClassName: string;
   /** 샵마다 먼저 보여줄 매물 수. 없으면 3개(GROUP_PREVIEW_COUNT). 관심 샵은 2개(C-211) */
   previewCount?: number;
+  /**
+   * 묶음 사이에 끼울 광고 카드(A-110 list_card, 거리순 목록만). 묶음의 매물 수(접혀 있어도 전부)를 더해 가다가
+   * 6개 이상이 된 묶음 뒤에 넣고 다시 센다(list-ads.ts). 넘기지 않으면 지금과 같다
+   */
+  ads?: readonly ListAd[];
 }) {
   // 펼친 샵 묶음(샵 id)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
@@ -52,17 +60,27 @@ export function ShopGroupList({
   return (
     <div className={frameClassName}>
       <ul className="-mb-px [&>li]:border-b">
-        {groups.map((group, index) => (
-          <li key={`${group.shop.shopId}:${index}`}>
-            <ShopGroupBlock
-              group={group}
-              serverNow={serverNow}
-              expanded={expanded.has(group.shop.shopId)}
-              onToggle={() => toggle(group.shop.shopId)}
-              previewCount={previewCount}
-            />
-          </li>
-        ))}
+        {withListAds(groups, (group) => group.items.length, ads).map((row) => {
+          if (row.kind === 'ad') {
+            return (
+              <li key={`ad:${row.order}:${row.ad.id}`}>
+                <ListAdCard ad={row.ad} />
+              </li>
+            );
+          }
+          const group = row.entry;
+          return (
+            <li key={`${group.shop.shopId}:${row.index}`}>
+              <ShopGroupBlock
+                group={group}
+                serverNow={serverNow}
+                expanded={expanded.has(group.shop.shopId)}
+                onToggle={() => toggle(group.shop.shopId)}
+                previewCount={previewCount}
+              />
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
