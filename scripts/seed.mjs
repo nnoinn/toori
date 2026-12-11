@@ -3,6 +3,7 @@
 // 시드 계정(@seed.test)의 데이터만 지우고 다시 넣는다. 팀원이 만든 데이터와 DB 구조는 건드리지 않는다.
 // 시드 계정은 비밀번호가 없어서 아무도 로그인할 수 없다(10/13 결정, 내 계정 상황은 시나리오 명령으로 만든다).
 
+import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 import {
@@ -19,6 +20,9 @@ import {
 import {
   ROLLING_SLOTS,
   SEED_ACCOUNTS,
+  SEED_AD_IMAGES,
+  SEED_AD_LINK,
+  SEED_ADS,
   SEED_CUSTOMERS,
   SEED_EMAIL_DOMAIN,
   SEED_SHOPS,
@@ -146,6 +150,8 @@ async function clearSeedData(sql, userIds) {
   await sql`delete from interest_areas where customer_id in (${seedCustomers()})`;
   // 조건 알림(C-604, 0032)도 시드 고객을 가리킨다
   await sql`delete from alert_conditions where customer_id in (${seedCustomers()})`;
+  // 시드 광고(A-110 ③)와 시드 운영자가 운영자 화면에서 시험으로 만든 광고
+  await clearSeedAds(sql, userIds);
   await sql`delete from notifications where user_id in ${sql(userIds)}`;
   await sql`delete from push_subscriptions where user_id in ${sql(userIds)}`;
   await sql`update slots set hold_customer_id = null, hold_expires_at = null where hold_customer_id in (${seedCustomers()})`;
@@ -456,6 +462,8 @@ export async function seedDevData(sql, { now, userIds }) {
   await sql`insert into settlements ${sql(sample.settlements)}`;
   await sql`insert into settlement_items ${sql(sample.items)}`;
 
+  const ads = await insertSeedAds(sql, { now, adminId: userIds['admin-a'] });
+
   return {
     accounts: SEED_ACCOUNTS.length,
     shops: shops.length,
@@ -464,7 +472,70 @@ export async function seedDevData(sql, { now, userIds }) {
     windows: windows.length,
     reservations: booked.length + sampleEntries.length,
     settlements: sample.settlements.length,
+    ads,
   };
+}
+
+/** 시드 계정(userIds)이 만든 광고와 그 날짜별 숫자를 지운다. 운영자가 만든 광고는 남긴다 */
+async function clearSeedAds(sql, userIds) {
+  const seedAds = () => sql`select id from ads where created_by in ${sql(userIds)}`;
+  await sql`delete from ad_daily_stats where ad_id in (${seedAds()})`;
+  await sql`delete from ads where created_by in ${sql(userIds)}`;
+}
+
+/**
+ * 시드 광고(SEED_ADS)를 넣고 개수를 돌려준다. 기간은 넣은 때 하루 전부터 1년 뒤, 날짜별 숫자는 한국 날짜로 넣는다.
+ * 그림 파일은 uploadSeedAdImages가 버킷에 올린다(테스트 DB에는 저장소가 없어서 여기서는 경로만 쓴다)
+ * @param {import('postgres').Sql | import('postgres').TransactionSql} sql
+ * @param {{ now: Date; adminId: string | undefined }} input
+ */
+export async function insertSeedAds(sql, { now, adminId }) {
+  if (!adminId) throw new Error('시드 운영자(admin-a)의 로그인 정보 id가 없어요.');
+  const rows = SEED_ADS.map((ad) => ({
+    id: crypto.randomUUID(),
+    audience: ad.audience,
+    placement: ad.placement,
+    image_path: SEED_AD_IMAGES[ad.image].path,
+    title: ad.title,
+    description: ad.description ?? null,
+    link_url: SEED_AD_LINK,
+    starts_at: new Date(now.getTime() - DAY),
+    ends_at: new Date(now.getTime() + 365 * DAY),
+    sort_order: ad.sortOrder,
+    enabled: true,
+    created_by: adminId,
+  }));
+  await sql`insert into ads ${sql(rows)}`;
+  const stats = SEED_ADS.flatMap((ad, i) =>
+    ad.stats.map(([daysAgo, impressions, clicks]) => ({
+      ad_id: rows[i].id,
+      stat_date: kstDate(new Date(now.getTime() - daysAgo * DAY)),
+      impressions,
+      clicks,
+    })),
+  );
+  if (stats.length > 0) await sql`insert into ad_daily_stats ${sql(stats)}`;
+  return rows.length;
+}
+
+/** 한국 날짜(YYYY-MM-DD) */
+function kstDate(at) {
+  return new Date(at.getTime() + KST_OFFSET).toISOString().slice(0, 10);
+}
+
+/** 시드 광고 그림(투리 표지)을 ad-images 버킷 seed/ 아래에 덮어써서 올린다 */
+async function uploadSeedAdImages(supabaseUrl, secretKey) {
+  const { createClient } = await import('@supabase/supabase-js');
+  const admin = createClient(supabaseUrl, secretKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  for (const image of Object.values(SEED_AD_IMAGES)) {
+    const body = await readFile(image.file);
+    const { error } = await admin.storage
+      .from('ad-images')
+      .upload(image.path, body, { contentType: 'image/png', upsert: true });
+    if (error) throw new Error(`시드 광고 그림 ${image.path}을 올리지 못했어요: ${error.message}`);
+  }
 }
 
 /**
@@ -578,14 +649,39 @@ async function seedAdminsOnly() {
   }
 }
 
+/**
+ * 시드 광고만 다시 넣는다(다른 시드 데이터는 건드리지 않는다). npm run db:seed -- --ads-only
+ * 시드 운영자가 만든 광고(운영자 화면에서 시험으로 만든 것 포함)를 지우고 SEED_ADS를 다시 넣는다
+ */
+async function seedAdsOnly() {
+  const admins = SEED_ACCOUNTS.filter((account) => account.admin);
+  const { sql, supabaseUrl, secretKey } = await openDevDb('광고 시드');
+  try {
+    const userIds = await ensureSeedUsers(sql, supabaseUrl, secretKey, admins);
+    await uploadSeedAdImages(supabaseUrl, secretKey);
+    const ads = await sql.begin(async (tx) => {
+      await upsertSeedProfiles(tx, admins, userIds);
+      await clearSeedAds(tx, Object.values(userIds));
+      return insertSeedAds(tx, { now: new Date(), adminId: userIds['admin-a'] });
+    });
+    console.log(`시드 광고를 넣었어요: ${ads}개`);
+  } finally {
+    await sql.end();
+  }
+}
+
 async function main() {
   if (process.argv.includes('--admin-only')) {
     await seedAdminsOnly();
     return;
   }
+  if (process.argv.includes('--ads-only')) {
+    await seedAdsOnly();
+    return;
+  }
   if (!process.argv.includes('--yes')) {
     console.log(
-      `개발 DB의 시드 데이터(@${SEED_EMAIL_DOMAIN} 계정의 샵·메뉴·매물·예약)를 지우고 다시 넣어요. 팀원 모두가 보는 데이터예요.\n` +
+      `개발 DB의 시드 데이터(@${SEED_EMAIL_DOMAIN} 계정의 샵·메뉴·매물·예약·광고)를 지우고 다시 넣어요. 팀원 모두가 보는 데이터예요.\n` +
         '실행하려면: npm run db:seed -- --yes',
     );
     process.exitCode = 1;
@@ -594,9 +690,10 @@ async function main() {
   const { sql, supabaseUrl, secretKey } = await openDevDb('시드');
   try {
     const userIds = await ensureSeedUsers(sql, supabaseUrl, secretKey);
+    await uploadSeedAdImages(supabaseUrl, secretKey);
     const result = await sql.begin((tx) => seedDevData(tx, { now: new Date(), userIds }));
     console.log(
-      `시드를 넣었어요: 계정 ${result.accounts}, 샵 ${result.shops}, 메뉴 ${result.menus}, 매물 ${result.slots}, 시간대 매물 ${result.windows}, 예약 ${result.reservations}, 샘플 정산 ${result.settlements}`,
+      `시드를 넣었어요: 계정 ${result.accounts}, 샵 ${result.shops}, 메뉴 ${result.menus}, 매물 ${result.slots}, 시간대 매물 ${result.windows}, 예약 ${result.reservations}, 샘플 정산 ${result.settlements}, 광고 ${result.ads}`,
     );
   } finally {
     await sql.end();

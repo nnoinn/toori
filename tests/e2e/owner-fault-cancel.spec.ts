@@ -14,7 +14,7 @@ import {
 // 원장님 사정 취소는 결제한 돈을 바로 돌려줘서(포트원 취소) 시드 예약은 쓰지 않는다. 시드 예약의 결제는 가짜 포트원이 모르는 결제다.
 // 그래서 테스트 안에서 손님이 원장님 A 샵 매물을 가짜 결제사로 먼저 결제하고(payment.spec.ts와 같은 길), 그 예약을 원장님이 취소한다.
 // 손님은 C로 한다: 취소하면 손님에게 3,000원 쿠폰이 남는데, B로 하면 뒤에 도는 결제 테스트(customer-b)에서 그 쿠폰이 저절로 골라진다(#300).
-// C는 다른 테스트에서 결제하지 않고 시드 쿠폰도 없어서, 판매가를 그대로 낸다.
+// C는 다른 테스트에서 결제하지 않고 시드 쿠폰도 없어서, 판매가를 그대로 낸다. 이 테스트가 준 쿠폰은 끝나면 지운다(다시 돌 때 쓰이지 않게)
 // 기댓값은 규칙 문서 숫자 그대로다(CLAUDE.md 원장님 귀책 취소: 결제금액 100% 환불, 3,000원 쿠폰(90일), 패널티 5,000원)
 // 같이 마감된 매물 [다시 열기](S-110, SAME-05, #787): 결제 전에 같은 시간·다른 서비스·디자이너 이름이 빈 매물 하나를 넣어 두면
 // 결제할 때 같이 마감된다. 원장님 사정 취소로는 저절로 열리지 않고, 취소를 마친 창에서 [나중에]를 누른 뒤 예약 상세 카드의 [다시 열기]로 연다.
@@ -42,7 +42,24 @@ test.afterEach(async () => {
   const id = siblingId;
   siblingId = null;
   if (id) await withDb((sql) => sql`delete from slots where id = ${id}`);
+  await removeCompensationCoupons();
 });
+
+/**
+ * 손님 C가 받은 보상 쿠폰을 지운다. 실패해서 다시 돌 때(GitHub 검사는 한 번 더 돈다) 앞 실행의 3,000원 쿠폰이 결제에
+ * 저절로 골라지면(#300) "쿠폰이 없는 손님 C는 판매가를 그대로 낸다"에서 진짜 원인과 상관없이 실패한다(#815에서 봤다).
+ * 쓰지 않았고 어느 주문도 가리키지 않는 쿠폰만 지운다(주문의 coupon_id가 쿠폰을 가리킨다)
+ */
+async function removeCompensationCoupons() {
+  await withDb(
+    (sql) => sql`
+      delete from coupons c
+      using customers cu, auth.users u
+      where cu.id = c.customer_id and u.id = cu.user_id and u.email = ${CUSTOMER_EMAIL}
+        and c.reason = 'owner_fault_compensation' and c.used_order_id is null
+        and not exists (select 1 from orders o where o.coupon_id = c.id)`,
+  );
+}
 
 type BookedReservation = { id: string; code: string };
 
