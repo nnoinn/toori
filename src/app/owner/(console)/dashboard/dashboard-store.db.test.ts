@@ -1,9 +1,11 @@
 // 원장님 대시보드 조회가 그 샵의 오늘 이후 매물과 "처리 필요" 예약만 고르는지 실제 DB로 본다(O9, S-401, #21 Q12).
+// "처리 필요" 예약은 방문 완료 창에서 하지 않은 옵션을 고르게 손님이 고른 옵션(S-111 ②)을 같이 읽는지도 본다.
 // TEST_DATABASE_URL이 있을 때만 돈다(PR 자동 검사). docs/tech-guide.md 3-4 "DB 테스트"
 
+import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { slots, slotWindowBlocks, slotWindowMenus, slotWindows } from '@/db/schema';
+import { orders, slots, slotWindowBlocks, slotWindowMenus, slotWindows } from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -399,6 +401,45 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
       const now = new Date('2026-11-01T13:00:00+09:00');
       const rows = await selectNeedsVisitRecord(tx, shop.shopId, now);
       expect(rows.map((row) => row.reservationCode)).toEqual([need.reservation.code]);
+      // 옵션을 고르지 않은 예약은 빈 목록
+      expect(rows[0].chosenOptions).toEqual([]);
+    });
+  });
+
+  it('처리 필요: 손님이 고른 옵션을 주문에 복사된 순서로 같이 주고, 묶음 이름은 뺀다(S-111 ②)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const customer = await createTestCustomer(tx);
+      const need = await createTestReservation(
+        tx,
+        shop,
+        customer.customerId,
+        '09:00',
+        '10:00',
+        'confirmed',
+      );
+      await tx
+        .update(orders)
+        .set({
+          extraOptions: [
+            { id: 'long', name: '어깨 아래 기장', amount: 5000, group: '기장' },
+            { id: 'clinic', name: '클리닉', amount: 10000 },
+          ],
+          optionsAmount: 15000,
+        })
+        .where(eq(orders.id, need.order.id));
+
+      const rows = await selectNeedsVisitRecord(
+        tx,
+        shop.shopId,
+        new Date('2026-11-01T13:00:00+09:00'),
+      );
+      expect(rows.map((row) => row.chosenOptions)).toEqual([
+        [
+          { id: 'long', name: '어깨 아래 기장', amount: 5000 },
+          { id: 'clinic', name: '클리닉', amount: 10000 },
+        ],
+      ]);
     });
   });
 });

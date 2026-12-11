@@ -3,10 +3,16 @@
 // 예약자 연락처는 방문·노쇼를 처리했거나 취소된 예약이면 뒷자리만 보여준다(#21 Q11).
 // 샵에 연락처를 주는 기간이 "예약한 서비스 이용이 끝날 때까지"라서다(동의 문구 3-1).
 // 방문 완료·노쇼 처리(O14, S-405)는 누른 뒤 확인 창에서 한 번 더 눌러야 하고, 처리한 뒤에는 바꿀 수 없다(#130).
+// 손님이 고른 추가 요금 옵션(S-111 ②)은 서비스 카드에 보여 주고, 방문 완료 창의 '옵션' 칸은 모두 체크된 채로 열어
+// 서비스하지 않은 옵션의 체크를 풀게 한다(12/11 nnoinn, #827). 체크를 푼 옵션 금액은 손님에게 돌려주고 정산에서도
+// 빠진다(강규민 recordVisit). 노쇼에는 옵션을 뺄 수 없다.
 
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import type { CancelActor, ReservationStatus, VisitResult } from '@/db/schema';
+import type { ExtraOption } from '@/db/schema/shops';
+import { formatWon } from '@/lib/format';
 import { formatKst } from '@/lib/time';
+import { bookingAmountOf } from '@/server/payments/amount';
 import type { VisitErrorCode } from '@/server/visits/errors';
 import { canRecordVisit } from '@/server/visits/rules';
 
@@ -97,4 +103,81 @@ export const VISIT_ACTIONS: Record<
 export function visitFailShowsNewState(code: string): boolean {
   const stale: VisitErrorCode[] = ['ALREADY_RECORDED', 'NOT_RESERVED'];
   return (stale as string[]).includes(code);
+}
+
+/** 손님이 고른 추가 요금 옵션 한 줄(S-111 ②). 결제할 때 주문에 복사한 이름·금액 그대로다 */
+export type ChosenOption = Pick<ExtraOption, 'id' | 'name' | 'amount'>;
+
+/** 주문에 복사된 옵션 줄을 화면에 넘길 값으로. 묶음 이름(group)은 고를 때만 쓰여서 뺀다. 순서는 그대로 */
+export function toChosenOptions(options: readonly ExtraOption[]): ChosenOption[] {
+  return options.map(({ id, name, amount }) => ({ id, name, amount }));
+}
+
+/** 예약 상세 서비스 카드의 옵션 줄. 방문 처리 때 뺀 옵션이면 skipped */
+export type ChosenOptionLine = ChosenOption & { skipped: boolean };
+
+export function chosenOptionLines(
+  options: readonly ChosenOption[],
+  skippedOptionIds: readonly string[],
+): ChosenOptionLine[] {
+  const skipped = new Set(skippedOptionIds);
+  return options.map((option) => ({ ...option, skipped: skipped.has(option.id) }));
+}
+
+/** 옵션 칸과 방문 완료 창의 '옵션' 칸 문구 */
+export const OPTION_TEXTS = {
+  heading: '고른 옵션',
+  noDiscount: '할인 없이 정가',
+  skipped: '하지 않음',
+  visitLegend: '옵션',
+  visitHint: '서비스하지 않은 옵션이 있으면 체크를 풀어 주세요.',
+} as const;
+
+/**
+ * 하지 않은 옵션 목록에 한 줄을 넣거나 뺐을 때 새 목록(방문 완료 창에서 체크를 풀면 넣고, 다시 체크하면 뺀다).
+ * 늘 옵션 순서대로 둔다(서버에 보내는 순서가 화면과 같게)
+ */
+export function toggleSkippedOption(
+  options: readonly ChosenOption[],
+  skippedOptionIds: readonly string[],
+  optionId: string,
+  skip: boolean,
+): string[] {
+  return options
+    .filter((option) => (option.id === optionId ? skip : skippedOptionIds.includes(option.id)))
+    .map((option) => option.id);
+}
+
+/** 체크를 푼(하지 않은) 옵션이 있을 때 창에 보여 줄 결과. 모두 체크돼 있으면 null */
+export function skippedOptionsNotice(
+  options: readonly ChosenOption[],
+  skippedOptionIds: readonly string[],
+): string | null {
+  const skipped = new Set(skippedOptionIds);
+  const amount = options
+    .filter((option) => skipped.has(option.id))
+    .reduce((sum, option) => sum + option.amount, 0);
+  if (amount === 0) return null;
+  return `체크를 푼 옵션 ${formatWon(amount)}은 처리하면 손님에게 돌려주고, 정산에서도 빠져요.`;
+}
+
+/**
+ * 서비스 카드 아래 금액 칸. 옵션을 고르지 않은 예약은 지금처럼 결제 금액 = 판매가다(S-111 끝 기준).
+ * 옵션을 고른 예약은 예약 금액(판매가 + 고른 옵션 − 방문 처리 때 뺀 옵션)이고, 정산도 이 금액 기준이다
+ */
+export function serviceAmount(input: {
+  salePrice: number;
+  optionsAmount: number;
+  skippedOptionsAmount: number;
+}): { label: string; amount: number; note: string } {
+  const coupon = '고객이 쿠폰을 써도 정산은 이 금액을 기준으로 계산해요.';
+  if (input.optionsAmount === 0) {
+    return { label: '결제 금액', amount: input.salePrice, note: `판매가 기준이에요. ${coupon}` };
+  }
+  const amount = bookingAmountOf(input);
+  const note =
+    input.skippedOptionsAmount > 0
+      ? `판매가와 고른 옵션을 더하고, 하지 않은 옵션 ${formatWon(input.skippedOptionsAmount)}을 뺀 금액이에요. 뺀 옵션 금액은 손님에게 돌려줘요. ${coupon}`
+      : `판매가와 고른 옵션(할인 없이 정가)을 더한 금액이에요. ${coupon}`;
+  return { label: '예약 금액', amount, note };
 }
