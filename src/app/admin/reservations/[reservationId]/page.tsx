@@ -17,6 +17,7 @@ import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 import { disputeDeadline, disputeOpensAt, disputeTypes } from '@/server/disputes/rules';
 import { DISPUTE_DEADLINE_BUSINESS_HOURS } from '@/server/policy/dispute';
+import { AUTO_VISIT_AFTER_HOURS } from '@/server/policy/visit';
 import type { ExtraOption } from '@/db/schema/shops';
 import { bookingAmountOf } from '@/server/payments/amount';
 import { REFUND_ERRORS } from '@/server/refunds/errors';
@@ -118,6 +119,7 @@ async function Detail({ params }: { params: Params }) {
       status: detail.status,
       visitResult: detail.visitResult,
       visitRecordedAt: detail.visitRecordedAt,
+      visitAuto: detail.visitAuto,
       startAt: detail.startAt,
       disputeOpen: detail.dispute?.status === 'open',
       settlementBundled: detail.settlementBundled,
@@ -463,7 +465,8 @@ function VisitPanelView({
       return (
         <>
           <p className="text-muted-foreground">
-            아직 처리하지 않았어요. 원장님이 처리하지 못하면 운영자가 대신 처리해요.
+            아직 처리하지 않았어요. 원장님이 처리하지 못하면 운영자가 대신 처리해요. 그때까지
+            처리하지 않으면 {formatKst(panel.autoAt)}에 방문 완료로 자동 처리돼요.
           </p>
           <div className="flex gap-2">
             <VisitAction reservationId={reservationId} kind="visited" options={options} />
@@ -472,7 +475,18 @@ function VisitPanelView({
         </>
       );
     case 'visited':
-      return <p>방문 완료 · {when(panel.recordedAt)} 처리</p>;
+      return panel.auto ? (
+        <p>
+          방문 완료 · {when(panel.recordedAt)} 자동 처리
+          <span className="text-muted-foreground">
+            {' '}
+            (서비스 시작 {AUTO_VISIT_AFTER_HOURS}시간 뒤까지 처리하지 않아 처리한 사람 없이 방문
+            완료로 처리했어요)
+          </span>
+        </p>
+      ) : (
+        <p>방문 완료 · {when(panel.recordedAt)} 처리</p>
+      );
     case 'no_show':
       return (
         <>

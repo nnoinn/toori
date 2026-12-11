@@ -4,6 +4,12 @@
 // - 버튼을 보여줄지(canRecordVisit): '@/server/visits/rules'
 // - 결과·실패 모양(RecordedVisit, VISIT_ERRORS): '@/server/visits/types', '@/server/visits/errors'
 
+export {
+  type AutoVisitSummary,
+  autoRecordVisits,
+  sendVisitPrompts,
+  type VisitPromptSummary,
+} from './auto-visit';
 export { VISIT_ERRORS, type VisitErrorCode } from './errors';
 export { canRecordVisit, visitBlockReason, type VisitTarget } from './rules';
 export type { RecordedVisit, VisitResult } from './types';
