@@ -53,8 +53,7 @@ export function slotCardPreview({
     startAt: start.toISOString(),
     serverNow: now.toISOString(),
     listPrice: menu.listPrice,
-    // 깨뜨리기 확인(임시): 할인가 대신 정가를 보여 준다
-    salePrice: calcSalePrice(menu.listPrice, 0 as DiscountRate),
+    salePrice: calcSalePrice(menu.listPrice, discountRate),
     discountRate,
     badges: slotBadges(
       { startAt: start, newCustomerOnly: false, holdCustomerId: null, holdExpiresAt: null },
