@@ -27,7 +27,7 @@ type Params = Promise<{ slotId: string }>;
 // 등록 3탭 화면을 지금 값으로 채워서 연다. 판매 전이고 결제 중이 아닌 매물만 고칠 수 있다. PC 기준
 export default function SlotEditPage({ params }: { params: Params }) {
   return (
-    <OwnerPage title="매물 수정" width="narrow" backHref="/owner">
+    <OwnerPage title="매물 수정" width="wide" backHref="/owner">
       <Suspense fallback={<LoadingCards count={2} />}>
         <SlotEditContent params={params} />
       </Suspense>

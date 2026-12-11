@@ -38,7 +38,7 @@ type SearchParams = Promise<{ from?: SearchValue }>;
 // 첫 권유를 채운 채로 ③ 할인율·확인부터 연다. 권유는 화면을 열 때 그때 기준으로 계산한다
 export default function SlotCreatePage({ searchParams }: { searchParams: SearchParams }) {
   return (
-    <OwnerPage title="매물 등록" width="narrow">
+    <OwnerPage title="매물 등록" width="wide">
       <Suspense fallback={<LoadingCards count={2} />}>
         <SlotCreateContent searchParams={searchParams} />
       </Suspense>

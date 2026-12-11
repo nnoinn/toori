@@ -1,16 +1,21 @@
 // 매물 3탭 화면에 넘길 값 (O4·O10). 등록(/owner/slots/new)과 수정(/owner/slots/[slotId]/edit)이 같이 쓴다. 서버에서만 부른다.
 // 두 화면이 한쪽만 고쳐지는 일이 없게 샵·메뉴·겹치는 시간을 여기서 한 번에 읽는다(#169 리뷰).
+// 손님 카드 미리보기(#839 ①)에 쓸 샵 이름·업종·대표 사진도 같이 읽는다. 사진은 손님 목록과 같은 대표 사진 첫 장이다.
 
 import 'server-only';
 
+import { eq, sql } from 'drizzle-orm';
+
 import { getDb } from '@/db';
-import type { BusinessHours } from '@/db/schema/shops';
+import { type BusinessHours, shopImages, shops } from '@/db/schema/shops';
 import { addMinutes } from '@/lib/time';
 
-import { isServiceTypeOf } from '@/server/policy';
+import { categoryLabel, isServiceTypeOf } from '@/server/policy';
+import { shopImageUrl } from '@/features/map/slot-list/image-url';
 
 import { MENU_DURATION } from '../settings/menu/menu';
 import { selectMenus } from '../settings/menu/menu-store';
+import type { SlotPreviewShop } from './slot-card-preview';
 import type { SlotMenuOption } from './slot-form';
 import { type DraftOptions, selectBusyRanges, selectSlotShop } from './slot-draft-store';
 import { latestStart } from './slot-time';
@@ -24,6 +29,8 @@ export type SlotFormData = {
   menus: SlotMenuOption[];
   /** 같은 샵의 게시예정·게시중·예약됨 매물 시간. 수정이면 고치는 매물은 뺀다(excludeSlotId) */
   busy: { start: string; end: string }[];
+  /** 손님 카드 미리보기에 쓸 샵 값(#839 ①) */
+  previewShop: SlotPreviewShop;
 };
 
 /** 샵이 없으면 null */
@@ -33,15 +40,21 @@ export async function selectSlotFormData(
   now: Date,
   options: DraftOptions = {},
 ): Promise<SlotFormData | null> {
-  const [shop, menus, busy] = await Promise.all([
+  const [shop, previewShop, menus, busy] = await Promise.all([
     selectSlotShop(db, shopId),
+    selectPreviewShopRow(db, shopId),
     selectMenus(db, shopId),
     // 고를 수 있는 마지막 시작 시각 + 가장 긴 소요 시간까지 본다
     selectBusyRanges(db, shopId, now, addMinutes(latestStart(now), MENU_DURATION.max), options),
   ]);
-  if (!shop) return null;
+  if (!shop || !previewShop) return null;
   return {
     businessHours: shop.businessHours,
+    previewShop: {
+      shopName: previewShop.shopName,
+      category: previewShop.category,
+      imageUrl: shopImageUrl(previewShop.imagePath),
+    },
     menus: menus
       .filter((menu) => !menu.hidden && isServiceTypeOf(shop.category, menu.serviceType))
       .map((menu) => ({
@@ -58,4 +71,26 @@ export async function selectSlotFormData(
       end: range.end.toISOString(),
     })),
   };
+}
+
+/**
+ * 미리보기 카드의 샵 이름·업종 이름·대표 사진 경로. 사진은 손님 목록(slot-list/queries.ts)처럼 대표 사진 중 순서가 첫째인 것이고,
+ * 주소도 손님 목록과 같은 shopImageUrl로 만든다(selectSlotFormData)
+ */
+export async function selectPreviewShopRow(
+  db: Db,
+  shopId: string,
+): Promise<{ shopName: string; category: string; imagePath: string | null } | null> {
+  const [row] = await db
+    .select({
+      name: shops.name,
+      category: shops.category,
+      imagePath: sql<
+        string | null
+      >`(select ${shopImages.storagePath} from ${shopImages} where ${shopImages.shopId} = ${shops.id} and ${shopImages.kind} = 'main' order by ${shopImages.sortOrder} limit 1)`,
+    })
+    .from(shops)
+    .where(eq(shops.id, shopId));
+  if (!row) return null;
+  return { shopName: row.name, category: categoryLabel(row.category), imagePath: row.imagePath };
 }
