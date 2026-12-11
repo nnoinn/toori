@@ -46,10 +46,15 @@ import {
   slotWindows,
   termsAgreements,
 } from '@/db/schema';
+import { SHOP_AUTO_APPROVE_ACTION } from '@/db/schema/admin';
 import { hoursUntil } from '@/lib/time';
 
 import type { HistoryList } from './history-page';
-import type { AccountHistoryEvent, AccountHistoryKind } from './history-types';
+import {
+  type AccountHistoryEvent,
+  type AccountHistoryKind,
+  SHOP_APPROVED_BY_AI,
+} from './history-types';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -178,7 +183,7 @@ export async function readOwnerHistory(
             total: rows.length,
           }))
       : none(),
-    // 입점 승인·반려(운영자 처리 기록, 반려 메모 포함)
+    // 입점 승인·반려(운영자 처리 기록, 반려 메모 포함). AI 자동 승인(A-115)도 입점 승인으로 보고 reason에 표시한다
     wants(range, 'shop_approved', 'shop_rejected')
       ? db
           .select({
@@ -193,7 +198,11 @@ export async function readOwnerHistory(
             and(
               eq(adminActions.targetType, 'shop'),
               eq(adminActions.targetId, shopId),
-              inArray(adminActions.action, ['shop.approve', 'shop.reject']),
+              inArray(adminActions.action, [
+                'shop.approve',
+                SHOP_AUTO_APPROVE_ACTION,
+                'shop.reject',
+              ]),
               within(adminActions.createdAt, range),
             ),
           )
@@ -201,12 +210,11 @@ export async function readOwnerHistory(
           .limit(range.take)
           .then((rows) =>
             toList(rows, (row) =>
-              makeEvent(
-                row.action === 'shop.approve' ? 'shop_approved' : 'shop_rejected',
-                row.id,
-                row.at,
-                { reason: row.memo },
-              ),
+              row.action === 'shop.reject'
+                ? makeEvent('shop_rejected', row.id, row.at, { reason: row.memo })
+                : makeEvent('shop_approved', row.id, row.at, {
+                    reason: row.action === SHOP_AUTO_APPROVE_ACTION ? SHOP_APPROVED_BY_AI : null,
+                  }),
             ),
           )
       : none(),

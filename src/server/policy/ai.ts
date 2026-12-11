@@ -1,0 +1,81 @@
+// AI(Claude API) 파일 읽기 정책 (연결 30, S-109 메뉴판 사진·A-115 입점 심사, 12/7 nnoinn #660).
+// 비용 안전장치(기술 가이드 2장 'AI 비용 안전장치')의 숫자를 여기에만 둔다. 공통 함수 readFilesWithAi(src/server/ai/read-files.ts)가 쓴다.
+
+import type { AiCallPurpose } from '@/db/schema/logs';
+
+/** 쓸 수 있는 모델. Opus는 쓰지 않는다(기술 가이드 2장) */
+export const AI_MODELS = {
+  haiku: 'claude-haiku-5-5',
+  sonnet: 'claude-sonnet-5-5',
+} as const;
+export type AiModelName = keyof typeof AI_MODELS;
+export type AiModel = (typeof AI_MODELS)[AiModelName];
+
+/**
+ * 운영(Production)에서 목적마다 쓸 모델. 바꾸려면 이 줄만 고친다.
+ * 🟡 둘 다 Haiku 5.5로 시작하고, 시험해서 틀리면 Sonnet 5.5로 바꾼다(12/7 nnoinn, A-115)
+ */
+export const AI_MODEL_BY_PURPOSE: Record<AiCallPurpose, AiModel> = {
+  menu_photo: AI_MODELS.haiku,
+  business_doc: AI_MODELS.haiku,
+};
+
+/** 운영이 아니면(미리보기·로컬·테스트) 목적과 상관없이 이 모델만 쓴다(가장 싼 모델, 기술 가이드 2장) */
+export const AI_TEST_MODEL: AiModel = AI_MODELS.haiku;
+
+/**
+ * 생각하는 정도. 사진·문서에서 글자를 옮겨 적는 일이라 가장 낮게 둔다(토큰이 적게 든다).
+ * 시험에서 틀리면 모델을 바꾸기 전에 이것부터 올려 본다
+ */
+export const AI_EFFORT = 'low' as const;
+
+/** 한 번에 보내는 파일 수. 넘으면 부르지 않고 AI_LIMIT(#756) */
+export const AI_MAX_FILES = 5;
+
+/**
+ * 답 한 번의 최대 토큰(생각 포함). 넘으면 답이 잘려서 읽지 못한 것이 된다.
+ * 메뉴판은 한 장에서 메뉴를 50줄(MENU_PHOTO_LIMITS.rows)까지 받아 줄마다 100토큰쯤 잡고, 등록증은 값이 일곱 개다
+ */
+export const AI_MAX_TOKENS: Record<AiCallPurpose, number> = {
+  menu_photo: 8000,
+  business_doc: 4000,
+};
+
+/** 한 번 부를 때 기다리는 시간(밀리초). 넘으면 다시 부르기(최대 1번)로 넘어간다 */
+export const AI_TIMEOUT_MS = 60_000;
+
+/** 실패하면 다시 부르는 횟수. 저절로 여러 번 부르지 않는다(최대 1번, 기술 가이드 2장) */
+export const AI_MAX_RETRIES = 1;
+
+/**
+ * 한도(12/7 nnoinn, #660). 이번 달·오늘은 한국 시간으로 센다. 넘으면 부르지 않고 AI_LIMIT.
+ * - 모든 원장님 합계 한 달: 메뉴판 5,000번·등록증 2,000번
+ * - 원장님 한 명: 메뉴판 하루 20번·한 달 100번, 등록증 한 달 50번(등록증은 하루 한도가 없다)
+ * 다시 부르기도 한 번으로 센다(ai_calls에 줄마다 남는다)
+ */
+export const AI_LIMITS: Record<
+  AiCallPurpose,
+  { monthTotal: number; ownerMonth: number; ownerDay: number | null }
+> = {
+  menu_photo: { monthTotal: 5000, ownerMonth: 100, ownerDay: 20 },
+  business_doc: { monthTotal: 2000, ownerMonth: 50, ownerDay: null },
+};
+
+/**
+ * AI 입점 심사(A-115)에서 등록증 업태·종목에 이 말이 하나라도 있으면 미용실·네일·속눈썹 업종으로 본다.
+ * 🟡 예: 미용업, 일반미용업, 두발미용업, 네일미용업, 피부미용업(속눈썹), 헤어샵. 없으면 운영자 확인으로 넘긴다.
+ * '미용'이 아니라 '미용업'으로 본다. '미용재료 도소매'처럼 미용 재료를 파는 업종이 맞다고 나오지 않게(#801 리뷰)
+ */
+export const SHOP_REVIEW_CATEGORY_KEYWORDS = ['미용업', '헤어', '네일', '속눈썹'] as const;
+
+/**
+ * AI 입점 심사(A-115)의 서비스 지역. 샵의 시·군·구 코드(shops.sigungu_code)가 여기 없으면 운영자 확인으로 넘긴다.
+ * 지금은 안산시(상록구 41271·단원구 41273, MVP 지역). 지역을 넓히면 이 줄만 고친다
+ */
+export const SHOP_REVIEW_SERVICE_AREA: readonly string[] = ['41271', '41273'];
+
+/**
+ * AI 입점 자동 승인(A-115)을 켤지. 기본은 꺼 둔다(12/10 nnoinn, #801). 꺼져 있으면 걸린 이유가 없어도 운영자 확인으로 넘긴다.
+ * 출시 전에 견본 30장 넘게 Haiku로 시험해서 🟡 잘못 자동 승인 0건·걸린 이유가 맞는 비율 90% 이상이면 이 값만 true로 바꾸는 PR을 올린다
+ */
+export const SHOP_REVIEW_AUTO_APPROVE: boolean = false;

@@ -24,9 +24,22 @@ export const LOG_SORT_LABELS: Record<LogSort, string> = {
   old: '오래된 순',
 };
 
+/** 처리한 사람 칸에 보일 이름(A-115). 처리한 운영자가 없는 기록(AI 자동 승인)은 'AI 자동', 이름이 없으면 기본 이름 */
+export const AUTO_ACTOR_NAME = 'AI 자동';
+
+export function actorName(
+  row: { adminId: string | null; adminName: string | null },
+  fallback: string,
+): string {
+  if (row.adminId === null) return AUTO_ACTOR_NAME;
+  return row.adminName ?? fallback;
+}
+
 /** 처리 기록의 한 일(admin_actions.action). 모르는 값은 그대로 보여준다 */
 export const ACTION_LABELS: Record<string, string> = {
   'shop.approve': '입점 승인',
+  // AI 입점 심사의 자동 승인(A-115). 처리한 운영자가 비어 있다
+  'shop.auto_approve': 'AI 자동 승인',
   'shop.reject': '입점 반려',
   'shop.business_update': '사업자 정보 수정',
   'dispute.register': '이의제기 등록(카카오톡 채널)',

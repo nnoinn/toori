@@ -21,6 +21,7 @@ import { ensureAdminPage } from '@/server/auth';
 import {
   ACCESS_ACTION_LABELS,
   ACTION_LABELS,
+  actorName,
   LOG_SORT_LABELS,
   LOG_SORTS,
   LOG_TAB_LABELS,
@@ -208,7 +209,7 @@ function ActionTable({ rows }: { rows: ActionLogRow[] }) {
             >
               <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.createdAt)}</td>
               <td className={cn(CELL, 'whitespace-nowrap')}>
-                {row.adminName ?? FALLBACK_ADMIN_NAME}
+                {actorName(row, FALLBACK_ADMIN_NAME)}
               </td>
               <td className={cn(CELL, 'whitespace-nowrap')}>
                 {labelOf(ACTION_LABELS, row.action)}
