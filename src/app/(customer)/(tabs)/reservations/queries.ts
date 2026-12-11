@@ -19,6 +19,7 @@ import {
 } from '@/db/schema';
 import type { ReservationStatus, VisitResult } from '@/db/schema/payments';
 import type { AgreedCancelRequestStatus, RefundReason } from '@/db/schema/refunds';
+import type { ExtraOption } from '@/db/schema/shops';
 import type { Result } from '@/lib/result';
 import { fail, ok } from '@/lib/result';
 import { getRequestNow } from '@/lib/request-time';
@@ -57,6 +58,8 @@ export type MyReservationListItem = MyReservationItem & {
   endAt: string;
   /** 원장님의 합의 후 취소 요청에 아직 답하지 않음(카드 뱃지, #359 3번. 예약 상세 요청 카드와 같은 기준) */
   agreedCancelPending: boolean;
+  /** 고른 추가 요금 옵션(S-111 ②). 결제할 때 주문에 복사한 줄이라 원장님이 메뉴를 고쳐도 그대로다. 없으면 빈 목록 */
+  extraOptions: ExtraOption[];
 };
 
 /** 그 예약의 가장 최근 합의 후 취소 요청의 한 칸(예약 상세 readLatestAgreedCancelRequest와 같은 "가장 최근") */
@@ -87,7 +90,12 @@ export type MyReservationDetail = MyReservationItem & {
   };
   payment: {
     salePrice: number;
+    /** 고른 추가 요금 옵션(S-111 ②, 주문에 복사한 줄, 할인 없는 정가). 없으면 빈 목록 */
+    extraOptions: ExtraOption[];
+    /** 원장님이 방문 처리 때 하지 않았다고 뺀 옵션 id(고른 옵션 중). 없으면 빈 목록 */
+    skippedOptionIds: string[];
     couponAmount: number;
+    /** 실제 결제액 = 할인가 + 고른 옵션 − 쿠폰 */
     amount: number;
     /** ISO */
     paidAt: string | null;
@@ -132,6 +140,7 @@ export async function selectMyReservations(
       startAt: slots.startAt,
       endAt: slots.endAt,
       amount: orders.amount,
+      extraOptions: orders.extraOptions,
     })
     .from(reservations)
     .innerJoin(slots, eq(slots.id, reservations.slotId))
@@ -149,6 +158,7 @@ export async function selectMyReservations(
     startAt: row.startAt.toISOString(),
     endAt: row.endAt.toISOString(),
     amount: row.amount,
+    extraOptions: row.extraOptions,
     noShow: row.visitResult === 'no_show',
     voided: row.voidedAt !== null,
     cancelledAt: iso(row.cancelledAt),
@@ -195,6 +205,8 @@ export async function selectMyReservationDetail(
       startAt: slots.startAt,
       durationMinutes: slots.durationMinutes,
       salePrice: orders.salePrice,
+      extraOptions: orders.extraOptions,
+      skippedOptionIds: reservations.skippedOptionIds,
       couponAmount: orders.couponAmount,
       amount: orders.amount,
       paidAt: orders.paidAt,
@@ -248,6 +260,8 @@ export async function selectMyReservationDetail(
     booker: { name: row.bookerName, phone: row.bookerPhone },
     payment: {
       salePrice: row.salePrice,
+      extraOptions: row.extraOptions,
+      skippedOptionIds: row.skippedOptionIds,
       couponAmount: row.couponAmount,
       amount: row.amount,
       paidAt: iso(row.paidAt),
