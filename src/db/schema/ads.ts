@@ -41,7 +41,7 @@ export const ads = pgTable(
     audience: text().notNull(),
     // 자리(AD_PLACEMENTS의 대상에 맞는 값)
     placement: text().notNull(),
-    // 그림(3:1) 경로. 공개 버킷 ad-images 안
+    // 그림 경로(배너는 3:1, 목록 사이 카드는 정사각형). 공개 버킷 ad-images 안
     imagePath: text().notNull(),
     // 제목. 그림 대체 글로도 쓴다
     title: text().notNull(),

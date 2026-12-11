@@ -121,6 +121,13 @@ describe('이름표와 대상', () => {
     expect(labelOf(TARGET_TYPE_LABELS, 'slot')).toBe('매물');
     expect(labelOf(TARGET_TYPE_LABELS, 'slot_window')).toBe('시간대 매물');
     expect(labelOf(ACTION_LABELS, 'reservation.owner_fault_cancel')).toBe('원장님 사정 취소(대신)');
+    // 광고 관리(A-110 ②): 대상은 광고, 주소는 광고 화면
+    expect(labelOf(ACTION_LABELS, 'ad.create')).toBe('광고 등록');
+    expect(labelOf(ACTION_LABELS, 'ad.update')).toBe('광고 고치기');
+    expect(labelOf(ACTION_LABELS, 'ad.enable')).toBe('광고 켜기');
+    expect(labelOf(ACTION_LABELS, 'ad.disable')).toBe('광고 끄기');
+    expect(labelOf(TARGET_TYPE_LABELS, 'ad')).toBe('광고');
+    expect(targetHref('ad', '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a')).toBe('/admin/ads');
     expect(labelOf(ACTION_LABELS, 'shop.new_thing')).toBe('shop.new_thing');
     expect(labelOf(ACTION_LABELS, 'constructor')).toBe('constructor');
   });
