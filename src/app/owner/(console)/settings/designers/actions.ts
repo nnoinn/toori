@@ -1,0 +1,142 @@
+'use server';
+
+// 매장 설정 > 디자이너 서버 함수 (S-414, 연결 33). 화면(designer-manager.tsx)에서 부른다.
+// 사진은 화면이 샵 사진 업로드 주소(createShopImageUploadUrl)로 그 샵 폴더에 직접 올린 뒤, 저장할 때 경로를 넘긴다.
+// 지금은 원장님만 부른다. 매니저(S-415)는 지금 계정의 샵·역할 도우미(연결 32, #794)가 들어오면 더한다.
+
+import { refresh } from 'next/cache';
+
+import { getDb } from '@/db';
+import { fail, ok, type Result, type ResultError } from '@/lib/result';
+import { isUuid } from '@/lib/uuid';
+import { requireShopOwner } from '@/server/auth';
+import { assertShopImagePath, STORAGE_BUCKETS } from '@/server/storage';
+import { createSupabaseAdminClient } from '@/server/supabase/admin';
+
+import { isIdList } from '../reorder';
+import {
+  designerNameFailure,
+  insertDesigner,
+  saveDesignerOrder,
+  updateDesigner,
+} from './designer-store';
+import {
+  DESIGNER_ERRORS,
+  type DesignerFieldErrors,
+  parsePhotoChange,
+  validateDesigner,
+} from './designers';
+
+export type SaveDesignerResponse =
+  { ok: true } | { ok: false; error: ResultError & { fieldErrors?: DesignerFieldErrors } };
+
+/**
+ * 디자이너를 더하거나(designerId 없음) 고친다.
+ * - input: 이름·직급·소개(validateDesigner)
+ * - photo: 사진 바꾸기. 새 사진이면 그 샵 폴더 경로인지 다시 보고, 동의 확인(동의 문구 9-3)이 없으면 저장하지 않는다
+ * 저장하지 못하면 새로 올린 사진은 Storage에서 지우고, 사진을 바꾸거나 뺐으면 예전 사진을 지운다
+ */
+export async function saveDesigner(
+  shopId: string,
+  designerId: string | null,
+  input: unknown,
+  photo: unknown,
+): Promise<SaveDesignerResponse> {
+  const change = parsePhotoChange(photo);
+  const uploaded = change?.kind === 'set' ? change.path : null;
+  // 내 샵 폴더 경로로 확인한 새 사진. 저장하지 못하면 이것만 지운다(확인하지 못한 경로는 남의 사진일 수 있어서 건드리지 않는다)
+  let verifiedUpload: string | null = null;
+  const result = await save();
+  if (!result.ok && verifiedUpload) await removeFiles([verifiedUpload]);
+  return result;
+
+  async function save(): Promise<SaveDesignerResponse> {
+    const auth = await requireShopOwner(shopId);
+    if (!auth.ok) return auth;
+    if (designerId !== null && !isUuid(designerId)) {
+      return fail('DESIGNER_NOT_FOUND', DESIGNER_ERRORS.NOT_FOUND);
+    }
+    if (!change) return fail('INVALID_INPUT', '사진을 다시 골라 주세요');
+    if (change.kind === 'set') {
+      // 다른 샵 폴더나 서버가 만들지 않은 경로를 내 디자이너 사진으로 저장하지 못하게 한다
+      const path = await assertShopImagePath(shopId, change.path);
+      if (!path.ok) return path;
+      verifiedUpload = change.path;
+      if (!change.consent) return fail('PHOTO_CONSENT', DESIGNER_ERRORS.PHOTO_CONSENT);
+    }
+    if (designerId === null && change.kind === 'remove') {
+      return fail('INVALID_INPUT', '사진을 다시 골라 주세요');
+    }
+
+    const checked = validateDesigner(input);
+    if (!checked.ok) {
+      return {
+        ok: false,
+        error: {
+          code: 'INVALID_INPUT',
+          message: '입력한 내용을 다시 확인해 주세요',
+          fieldErrors: checked.fieldErrors,
+        },
+      };
+    }
+
+    const db = getDb();
+    if (designerId === null) {
+      try {
+        await insertDesigner(db, shopId, checked.data, uploaded);
+      } catch (error) {
+        return nameError(designerNameFailure(error));
+      }
+      refresh();
+      return { ok: true };
+    }
+    let updated: Awaited<ReturnType<typeof updateDesigner>>;
+    try {
+      updated = await db.transaction((tx) =>
+        updateDesigner(tx, shopId, designerId, checked.data, change),
+      );
+    } catch (error) {
+      return nameError(designerNameFailure(error));
+    }
+    if (!updated.ok) return nameError(updated.error);
+    if (updated.data.replacedPhotoPath) await removeFiles([updated.data.replacedPhotoPath]);
+    refresh();
+    return { ok: true };
+  }
+}
+
+/** 이름 때문에 막힌 것은 이름 칸 아래에 보여준다 */
+function nameError(error: ResultError): SaveDesignerResponse {
+  if (error.code === 'NAME_TAKEN' || error.code === 'NAME_LOCKED') {
+    return { ok: false, error: { ...error, fieldErrors: { name: error.message } } };
+  }
+  return { ok: false, error };
+}
+
+/**
+ * 보이는 디자이너를 끌어 놓은 전체 순서(designerIds)로 저장한다. 손님 화면도 이 순서다.
+ * 그사이 목록이 바뀌었으면 저장하지 않고 화면을 지금 목록으로 새로 그린다
+ */
+export async function reorderDesigners(
+  shopId: string,
+  designerIds: unknown,
+): Promise<Result<null>> {
+  const auth = await requireShopOwner(shopId);
+  if (!auth.ok) return auth;
+  if (!isIdList(designerIds)) return fail('DESIGNER_ORDER_CHANGED', DESIGNER_ERRORS.ORDER_CHANGED);
+  // 순서를 0부터 다시 매기는 여러 줄을 한 트랜잭션으로 고친다. 중간에 실패해도 순서가 반만 바뀌지 않는다
+  const saved = await getDb().transaction((tx) => saveDesignerOrder(tx, shopId, designerIds));
+  refresh();
+  return saved ? ok(null) : fail('DESIGNER_ORDER_CHANGED', DESIGNER_ERRORS.ORDER_CHANGED);
+}
+
+/**
+ * Storage에서 사진 파일을 지운다. DB는 이미 바뀌었으므로 실패해도 화면에는 성공으로 보여주고 기록만 남긴다
+ * (남은 파일은 어디서도 가리키지 않아 손님 화면에 나오지 않는다)
+ */
+async function removeFiles(paths: string[]) {
+  const { error } = await createSupabaseAdminClient()
+    .storage.from(STORAGE_BUCKETS.shopImages)
+    .remove(paths);
+  if (error) console.error('[designers] Storage 사진 지우기 실패:', paths.length, error.message);
+}
