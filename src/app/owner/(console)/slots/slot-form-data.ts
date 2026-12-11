@@ -4,7 +4,7 @@
 
 import 'server-only';
 
-import { eq, sql } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 
 import { getDb } from '@/db';
 import { type BusinessHours, shopImages, shops } from '@/db/schema/shops';
@@ -75,22 +75,30 @@ export async function selectSlotFormData(
 
 /**
  * 미리보기 카드의 샵 이름·업종 이름·대표 사진 경로. 사진은 손님 목록(slot-list/queries.ts)처럼 대표 사진 중 순서가 첫째인 것이고,
- * 주소도 손님 목록과 같은 shopImageUrl로 만든다(selectSlotFormData)
+ * 주소도 손님 목록과 같은 shopImageUrl로 만든다(selectSlotFormData).
+ * 사진은 따로 읽는다: 샵 표 하나만 읽는 질의에서는 drizzle이 열 이름에 표 이름을 붙이지 않아서, 손님 목록처럼
+ * 하위 질의로 쓰면 "shops"."id"가 사진 표의 id로 읽혀 사진을 찾지 못한다
  */
 export async function selectPreviewShopRow(
   db: Db,
   shopId: string,
 ): Promise<{ shopName: string; category: string; imagePath: string | null } | null> {
-  const [row] = await db
-    .select({
-      name: shops.name,
-      category: shops.category,
-      imagePath: sql<
-        string | null
-      >`(select ${shopImages.storagePath} from ${shopImages} where ${shopImages.shopId} = ${shops.id} and ${shopImages.kind} = 'main' order by ${shopImages.sortOrder} limit 1)`,
-    })
-    .from(shops)
-    .where(eq(shops.id, shopId));
+  const [[row], [image]] = await Promise.all([
+    db
+      .select({ name: shops.name, category: shops.category })
+      .from(shops)
+      .where(eq(shops.id, shopId)),
+    db
+      .select({ storagePath: shopImages.storagePath })
+      .from(shopImages)
+      .where(and(eq(shopImages.shopId, shopId), eq(shopImages.kind, 'main')))
+      .orderBy(asc(shopImages.sortOrder))
+      .limit(1),
+  ]);
   if (!row) return null;
-  return { shopName: row.name, category: categoryLabel(row.category), imagePath: row.imagePath };
+  return {
+    shopName: row.name,
+    category: categoryLabel(row.category),
+    imagePath: image?.storagePath ?? null,
+  };
 }
