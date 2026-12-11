@@ -10,6 +10,7 @@
 // (올린 뒤 서버가 다시 계산하면 방금 올린 날의 남은 권유가 빠지므로). 올린 권유는 "올렸어요"로 잠근다.
 // 이 파일은 고른 값과 단계 이동·확인·저장을 맡고, 단계 버튼과 ①②③ 카드는 slot-form-steps.tsx,
 // 저장 완료 카드는 slot-saved-card.tsx가 그린다.
+// 입력 칸 옆(PC는 오른쪽, 폰은 아래)에 지금 고른 값으로 손님 카드 미리보기를 둔다(#839 ①, slot-card-preview-panel.tsx).
 
 import { useMemo, useState, useTransition } from 'react';
 
@@ -46,6 +47,8 @@ import {
   type StartWindow,
 } from './slot-time';
 import { WeeklySuggestPicker } from './weekly-suggest-picker';
+import type { SlotPreviewShop } from './slot-card-preview';
+import { SlotCardPreviewPanel } from './slot-card-preview-panel';
 
 export type SlotMenuOption = {
   id: string;
@@ -83,6 +86,8 @@ type SlotFormProps = {
   menus: SlotMenuOption[];
   /** 같은 샵의 게시예정·게시중·예약됨 매물 시간(ISO). 수정이면 고치는 매물은 뺀다 */
   busy: { start: string; end: string }[];
+  /** 손님 카드 미리보기에 쓸 샵 이름·업종·대표 사진(#839 ①) */
+  previewShop: SlotPreviewShop;
   edit?: SlotEditTarget;
   /** 지난 매물 구성(S-207). 새로 올릴 때만 쓴다 */
   presets?: readonly SlotPreset[];
@@ -108,6 +113,7 @@ function SlotFormBody({
   businessHours,
   menus,
   busy,
+  previewShop,
   edit,
   presets = [],
   suggested,
@@ -326,103 +332,115 @@ function SlotFormBody({
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      {suggestionPicker}
-      {!edit && presets.length > 0 ? (
-        <SlotPresetPicker
-          presets={presets}
-          menus={menus}
-          chosen={{ menuId, discountRate, newCustomerOnly }}
-          disabled={pending}
-          onChoose={choosePreset}
-        />
-      ) : null}
-      <StepNav
-        step={step}
-        done={stepDone}
-        pending={pending}
-        onGoTo={goTo}
-        tourTarget={edit ? undefined : 'slot-steps'}
-      />
-
-      {step === 1 ? (
-        <MenuStep
-          menus={menus}
-          menuId={menuId}
-          onChoose={chooseMenu}
-          designers={designers}
-          onDesignersChange={setDesigners}
-        />
-      ) : null}
-
-      {step === 2 && menu ? (
-        <TimeStep
-          menu={menu}
-          days={days}
-          todayKey={kstDateKey(now)}
-          startWindow={startWindow}
-          dateKey={dateKey}
-          businessHours={businessHours}
-          busyRanges={busyRanges}
-          startIso={startIso}
-          onChooseDate={setDateKey}
-          onChooseStart={(iso) => {
-            setStartIso(iso);
-            setMessage(null);
-          }}
-        />
-      ) : null}
-
-      {step === 3 && menu && start ? (
-        <DiscountStep
-          menu={menu}
-          discountRate={discountRate}
-          newCustomerOnly={newCustomerOnly}
-          preview={preview}
-          onChooseRate={(rate) => {
-            setDiscountRate(rate);
-            setMessage(null);
-          }}
-          onChangeNewCustomerOnly={setNewCustomerOnly}
-        />
-      ) : null}
-
-      {menu ? <ChosenSummary menu={menu} start={start} publishNote={publishNote} /> : null}
-
-      {message ? (
-        <p role="alert" className="text-sm text-destructive">
-          {message}
-        </p>
-      ) : null}
-
-      <div className="flex justify-end gap-2">
-        {step > 1 ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            onClick={() => setStep(step === 3 ? 2 : 1)}
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
+      <div className="flex min-w-0 flex-col gap-4">
+        {suggestionPicker}
+        {!edit && presets.length > 0 ? (
+          <SlotPresetPicker
+            presets={presets}
+            menus={menus}
+            chosen={{ menuId, discountRate, newCustomerOnly }}
             disabled={pending}
-          >
-            이전
-          </Button>
+            onChoose={choosePreset}
+          />
         ) : null}
+        <StepNav
+          step={step}
+          done={stepDone}
+          pending={pending}
+          onGoTo={goTo}
+          tourTarget={edit ? undefined : 'slot-steps'}
+        />
+
         {step === 1 ? (
-          <Button type="button" size="lg" disabled={!menu} onClick={() => setStep(2)}>
-            다음
-          </Button>
+          <MenuStep
+            menus={menus}
+            menuId={menuId}
+            onChoose={chooseMenu}
+            designers={designers}
+            onDesignersChange={setDesigners}
+          />
         ) : null}
-        {step === 2 ? (
-          <Button type="button" size="lg" disabled={!start || pending} onClick={next}>
-            {pending ? '확인 중…' : '다음'}
-          </Button>
+
+        {step === 2 && menu ? (
+          <TimeStep
+            menu={menu}
+            days={days}
+            todayKey={kstDateKey(now)}
+            startWindow={startWindow}
+            dateKey={dateKey}
+            businessHours={businessHours}
+            busyRanges={busyRanges}
+            startIso={startIso}
+            onChooseDate={setDateKey}
+            onChooseStart={(iso) => {
+              setStartIso(iso);
+              setMessage(null);
+            }}
+          />
         ) : null}
-        {step === 3 ? (
-          <Button type="button" size="lg" disabled={!stepDone[3] || pending} onClick={submit}>
-            {pending ? `${saveLabel} 중…` : `${saveLabel}하기`}
-          </Button>
+
+        {step === 3 && menu && start ? (
+          <DiscountStep
+            menu={menu}
+            discountRate={discountRate}
+            newCustomerOnly={newCustomerOnly}
+            preview={preview}
+            onChooseRate={(rate) => {
+              setDiscountRate(rate);
+              setMessage(null);
+            }}
+            onChangeNewCustomerOnly={setNewCustomerOnly}
+          />
         ) : null}
+
+        {menu ? <ChosenSummary menu={menu} start={start} publishNote={publishNote} /> : null}
+
+        {message ? (
+          <p role="alert" className="text-sm text-destructive">
+            {message}
+          </p>
+        ) : null}
+
+        <div className="flex justify-end gap-2">
+          {step > 1 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              onClick={() => setStep(step === 3 ? 2 : 1)}
+              disabled={pending}
+            >
+              이전
+            </Button>
+          ) : null}
+          {step === 1 ? (
+            <Button type="button" size="lg" disabled={!menu} onClick={() => setStep(2)}>
+              다음
+            </Button>
+          ) : null}
+          {step === 2 ? (
+            <Button type="button" size="lg" disabled={!start || pending} onClick={next}>
+              {pending ? '확인 중…' : '다음'}
+            </Button>
+          ) : null}
+          {step === 3 ? (
+            <Button type="button" size="lg" disabled={!stepDone[3] || pending} onClick={submit}>
+              {pending ? `${saveLabel} 중…` : `${saveLabel}하기`}
+            </Button>
+          ) : null}
+        </div>
       </div>
+      <aside className="lg:sticky lg:top-6">
+        <SlotCardPreviewPanel
+          shop={previewShop}
+          menu={menu}
+          start={start}
+          discountRate={discountRate}
+          now={now}
+          newCustomerOnly={newCustomerOnly}
+        />
+      </aside>
     </div>
   );
 }
