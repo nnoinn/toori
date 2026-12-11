@@ -212,7 +212,6 @@ export async function reopenSameTimeSlots(
       status: sql`case when ${slots.publishAt} > ${input.now.toISOString()}::timestamptz then 'scheduled' else 'published' end`,
       closeReason: null,
       closedAt: null,
-      reopenedAt: input.now,
     })
     .where(reopenableSlots(key, input.now))
     .returning({ id: slots.id });

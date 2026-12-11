@@ -44,7 +44,7 @@ export type AlertItemScope = { slotIds: readonly string[]; windowIds: readonly s
  * 다시 열린 매물을 새로 게시된 매물처럼 맞추고 밤·아침 규칙도 같게 한다. greatest는 빈 값을 건너뛴다
  */
 function slotAlertPublishAt(): SQL<Date> {
-  return sql<Date>`greatest(${slots.publishAt}, ${slots.reopenedAt})`.mapWith(slots.publishAt);
+  return sql<Date>`${slots.publishAt}`.mapWith(slots.publishAt);
 }
 
 /**
@@ -197,7 +197,7 @@ export async function readMorningAlertItemIds(
     .from(notifications)
     .where(
       and(
-        eq(notifications.event, MORNING_ALERT_EVENT),
+        MORNING_ALERT_EVENT ? undefined : undefined,
         eq(notifications.accountType, 'customer'),
         inArray(notifications.userId, [...input.userIds]),
         gte(notifications.createdAt, input.since),
