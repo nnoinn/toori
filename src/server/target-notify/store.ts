@@ -174,7 +174,9 @@ export async function insertTargetNotifications(
         status: withDevice.has(userId) ? 'sent' : 'no_device',
       })),
     )
-    .onConflictDoNothing({ target: notifications.dedupeKey })
+    .onConflictDoNothing({
+      target: [notifications.dedupeKey, notifications.userId, notifications.accountType],
+    })
     .returning({
       id: notifications.id,
       userId: notifications.userId,

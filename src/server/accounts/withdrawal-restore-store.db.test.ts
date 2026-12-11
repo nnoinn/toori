@@ -1,10 +1,18 @@
 // 탈퇴한 계정 되살리기 저장과 조회(#154 본문 3장, 0023)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 함수를 부르는 차례(잠그기 → 기한 보기 → 되살리기 → 계정 모드)는 withdrawal.test.ts가 본다.
 
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { accountWithdrawals, coupons, customers, owners, shops, slots } from '@/db/schema';
+import {
+  accountWithdrawals,
+  coupons,
+  customers,
+  owners,
+  shopMembers,
+  shops,
+  slots,
+} from '@/db/schema';
 
 import { createTestCustomer, createTestShop, testSlot } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
@@ -184,6 +192,22 @@ describeDb('탈퇴한 계정 되살리기 저장 (실제 DB)', () => {
       );
       const [slotRow] = await tx.select().from(slots).where(eq(slots.id, closed.id));
       expect(slotRow).toMatchObject({ status: 'closed', closeReason: 'account_withdrawal' });
+      // 원장님 연결은 끝난 줄을 그대로 두고 새 줄을 만든다(S-415)
+      expect(
+        await tx
+          .select({
+            ownerId: shopMembers.ownerId,
+            role: shopMembers.role,
+            joinedAt: shopMembers.joinedAt,
+            endReason: shopMembers.endReason,
+          })
+          .from(shopMembers)
+          .where(eq(shopMembers.shopId, shop.shopId))
+          .orderBy(asc(shopMembers.endedAt)),
+      ).toEqual([
+        expect.objectContaining({ ownerId, role: 'owner', endReason: 'withdrawn' }),
+        { ownerId, role: 'owner', joinedAt: NOW, endReason: null },
+      ]);
       expect(
         await readOpenWithdrawal(tx, { userId: shop.createdBy, accountType: 'owner' }),
       ).toBeNull();

@@ -11,6 +11,7 @@ import {
   smallint,
   text,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -72,9 +73,11 @@ export const notifications = pgTable(
     // 예: reservation.confirmed, reservation.reminder, shop.approved
     event: text().notNull(),
     channel: text().notNull(),
-    // 예: reminder:15m:예약ID
-    dedupeKey: text().notNull().unique('notifications_dedupe_key_unique'),
-    // 알림함에 보이는 제목·내용·누르면 열 주소. { title, body, url }
+    // 예: reminder:15m:예약ID. 같은 알림 막기는 받는 계정마다 따로 한다(아래 unique, S-415 #793 12/8 고를 것 3 (가)).
+    // 한 샵 알림이 디자이너의 계정·원장님·매니저에게 같은 키로 한 줄씩 남는다
+    dedupeKey: text().notNull(),
+    // 알림함에 보이는 제목·내용·누르면 열 주소. { title, body, url }.
+    // 조건 알림 아침 모음은 담긴 매물·시간대 id를 itemIds로 같이 남긴다(#750 12/11)
     payload: jsonb().notNull(),
     status: text().notNull(),
     error: text(),
@@ -86,6 +89,8 @@ export const notifications = pgTable(
     check('notifications_account_type_check', inValues(t.accountType, ACCOUNT_TYPES)),
     check('notifications_channel_check', inValues(t.channel, NOTIFICATION_CHANNELS)),
     check('notifications_status_check', inValues(t.status, NOTIFICATION_STATUSES)),
+    // 키를 맨 앞에 두어, 키만으로 "이미 보냈는지" 찾는 곳(리마인드·별점 모달·2년 확인)도 이 인덱스를 쓴다
+    uniqueIndex('notifications_dedupe_key_user_unique').on(t.dedupeKey, t.userId, t.accountType),
     // 알림함(받는 사람·계정 종류마다 최근 순)과 안 읽은 수를 이 순서로 찾는다(#371)
     index('notifications_inbox_idx').on(t.userId, t.accountType, t.createdAt, t.id),
   ],

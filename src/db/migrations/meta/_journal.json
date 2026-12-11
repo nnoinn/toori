@@ -253,6 +253,20 @@
       "when": 1796861883211,
       "tag": "0035_designers",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797000850616,
+      "tag": "0036_slots_reopened_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797004663409,
+      "tag": "0037_shop_members",
+      "breakpoints": true
     }
   ]
 }

@@ -15,7 +15,8 @@ export type AccountType = (typeof ACCOUNT_TYPES)[number];
  * 약관 종류. age14는 고객 가입의 만 14세 이상 확인(#47, 10/25).
  * 선택이고 철회할 수 있는 동의는 셋이다: marketing(이벤트·혜택 광고성 정보 수신),
  * interest_alert(관심 동네·찜한 샵 새 매물 알림 수신, 광고성 정보로 보고 marketing과 따로 받는다, #267·#270, 11/8),
- * night_alert(밤 9시~아침 8시 광고성 알림 수신, 조건 알림 '밤에도 받기' C-604, #720 12/4 승인, 0032)
+ * night_alert(밤 9시~아침 8시 광고성 알림 수신, 조건 알림 '밤에도 받기' C-604, #720 12/4 승인, 0032).
+ * staff는 초대 링크로 들어온 서브관리자의 이용 조건 동의(필수, 동의 문구 9-1장, S-415 #793). 원장님 쪽 계정으로 남긴다
  */
 export const TERMS_TYPES = [
   'service',
@@ -26,6 +27,7 @@ export const TERMS_TYPES = [
   'age14',
   'interest_alert',
   'night_alert',
+  'staff',
 ] as const;
 export type TermsType = (typeof TERMS_TYPES)[number];
 
