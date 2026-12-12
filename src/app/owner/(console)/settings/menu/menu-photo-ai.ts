@@ -2,9 +2,9 @@
 // - 지시문(buildMenuPhotoInstruction): AI에게 사진에서 무엇을 어떻게 읽을지 알려 준다
 // - 답 모양(menuPhotoAnswerSchema): AI가 돌려줄 JSON 모양
 // - 답 정리(toReadMenuItems): 줄마다 따로 고쳐 ReadMenuItem으로 바꾸고 readMenuItemSchema로 다시 확인한다
-// - 연결부(createMenuPhotoAiReader): AI 파일 읽기 공통 함수를 받아 사진 창이 쓰는 읽기 함수(MenuPhotoReader)로 바꾼다
-// 공통 함수 readFilesWithAi(src/server/ai/read-files.ts, 강규민)는 아직 없다. 모양은 #756에서 정한 것이고(12/6 강규민), 생기면
-// menu-photo-reader.ts의 getMenuPhotoReader에 한 줄로 붙인다. 비용 안전장치(키·모델·사진 수·한도·다시 부르기·기록)는 공통 함수 안에 있다(기술 가이드 2장).
+// - 연결부(createMenuPhotoAiReader): AI 파일 읽기 공통 함수 readFilesWithAi(src/server/ai/read-files.ts, 강규민, 연결 30)를 받아
+//   사진 창이 쓰는 읽기 함수(MenuPhotoReader)로 바꾼다. menu-photo-reader.ts의 getMenuPhotoReader가 키가 있으면 이것을 돌려준다.
+//   비용 안전장치(키·모델·사진 수·한도·다시 부르기·기록)는 공통 함수 안에 있다(기술 가이드 2장).
 // 자동 테스트는 진짜 AI를 부르지 않고 정해 둔 답을 돌려주는 가짜 공통 함수를 쓴다(menu-photo-ai.test.ts).
 
 import 'server-only';
@@ -13,13 +13,8 @@ import { z } from 'zod';
 
 import { formatWon } from '@/lib/format';
 import { fail, ok, type Result } from '@/lib/result';
-import {
-  categoryLabel,
-  isServiceTypeOf,
-  serviceTypesOf,
-  type BusinessDocContentType,
-  type ShopCategory,
-} from '@/server/policy';
+import type { ReadFilesWithAi } from '@/server/ai/read-files';
+import { categoryLabel, isServiceTypeOf, serviceTypesOf, type ShopCategory } from '@/server/policy';
 
 import {
   MENU_PHOTO_ERRORS,
@@ -29,29 +24,6 @@ import {
   readMenuItemSchema,
 } from './menu-photo';
 import type { MenuPhotoReader } from './menu-photo-reader';
-
-/** AI 파일 읽기 공통 함수 readFilesWithAi에 넘기는 값(연결 30, #756에서 정한 모양). 공통 함수가 생기면 그쪽 타입으로 바꾼다 */
-export type ReadFilesInput<T> = {
-  /** 기록·한도를 나누는 용도. 메뉴판은 menu_photo */
-  purpose: 'menu_photo' | 'business_doc';
-  /**
-   * 공통 함수는 5장까지 받고, 사업자등록증(A-115) 때문에 PDF도 받는다.
-   * 메뉴판은 사진 창이 사진만 한 장씩 읽어서 늘 사진 한 장이다
-   */
-  files: { bytes: Uint8Array; mediaType: BusinessDocContentType }[];
-  /** 무엇을 읽을지(쓰는 쪽이 만든다) */
-  instruction: string;
-  /** 돌려받을 모양. 공통 함수가 이 모양인지 검사해서 준다 */
-  schema: z.ZodType<T>;
-};
-
-/**
- * AI 파일 읽기 공통 함수 readFilesWithAi(#756). 성공하면 읽은 값(value)과 쓴 모델(model, A-115 심사 기록용)을 준다.
- * 실패 code는 AI_UNREADABLE(읽지 못함·모양이 틀림), AI_LIMIT(월 한도·사진 수 초과), AI_UNAVAILABLE(키 없음·API 오류)이다
- */
-export type ReadFilesWithAi<T> = (
-  input: ReadFilesInput<T>,
-) => Promise<Result<{ value: T; model: string }>>;
 
 /**
  * AI가 돌려줄 답 모양. Claude API 구조화 응답이 받는 기본 모양(글자·숫자·null·목록·묶음)만 쓴다.
@@ -181,9 +153,11 @@ function failFromAi(code: string): Result<never> {
 export function createMenuPhotoAiReader(
   readFiles: ReadFilesWithAi<MenuPhotoAnswer>,
 ): MenuPhotoReader {
-  return async (photo, category) => {
+  return async (photo, category, ownerId) => {
+    // 메뉴판은 사진 창이 사진만 한 장씩 읽어서 늘 사진 한 장이다(공통 함수는 5장·PDF까지 받는다)
     const read = await readFiles({
       purpose: 'menu_photo',
+      ownerId,
       files: [photo],
       instruction: buildMenuPhotoInstruction(category),
       schema: menuPhotoAnswerSchema,

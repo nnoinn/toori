@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { fail, ok, type Result } from '@/lib/result';
+import type { ReadFilesInput } from '@/server/ai/read-files';
 
 import { MENU_PHOTO_ERRORS, type ReadMenuItem } from './menu-photo';
 import {
@@ -10,7 +11,6 @@ import {
   createMenuPhotoAiReader,
   type MenuPhotoAnswer,
   menuPhotoAnswerSchema,
-  type ReadFilesInput,
   toReadMenuItems,
 } from './menu-photo-ai';
 
@@ -44,6 +44,9 @@ function fakeReadFiles(result: Result<{ value: MenuPhotoAnswer; model: string }>
   };
   return { readFiles, calls };
 }
+
+/** 부르게 한 원장님(owners.id). 공통 함수가 원장님마다 한도를 센다 */
+const OWNER_ID = '00000000-0000-4000-8000-000000000001';
 
 /** 공통 함수가 읽은 값과 쓴 모델을 함께 주는 성공 결과 */
 const read = (value: MenuPhotoAnswer) => ok({ value, model: 'claude-haiku-5-5' });
@@ -207,7 +210,7 @@ describe('메뉴판 사진 AI 답 정리 (S-109)', () => {
 });
 
 describe('메뉴판 사진 AI 읽기 연결부 (S-109, 연결 30)', () => {
-  it('메뉴판 용도, 사진 한 장, 그 업종의 지시문과 답 모양을 공통 함수에 넘기고 정리한 줄을 돌려준다', async () => {
+  it('메뉴판 용도, 부르게 한 원장님, 사진 한 장, 그 업종의 지시문과 답 모양을 공통 함수에 넘기고 정리한 줄을 돌려준다', async () => {
     const { readFiles, calls } = fakeReadFiles(
       read({
         items: [
@@ -216,12 +219,13 @@ describe('메뉴판 사진 AI 읽기 연결부 (S-109, 연결 30)', () => {
         ],
       }),
     );
-    const result = await createMenuPhotoAiReader(readFiles)(photo, 'nail_lash');
+    const result = await createMenuPhotoAiReader(readFiles)(photo, 'nail_lash', OWNER_ID);
 
     // 사진은 files 한 장으로 넘기고, 돌려받은 결과에서는 읽은 값(value)만 쓴다(쓴 모델은 공통 함수가 기록한다)
     expect(calls).toEqual([
       {
         purpose: 'menu_photo',
+        ownerId: OWNER_ID,
         files: [photo],
         instruction: buildMenuPhotoInstruction('nail_lash'),
         schema: menuPhotoAnswerSchema,
@@ -234,7 +238,11 @@ describe('메뉴판 사진 AI 읽기 연결부 (S-109, 연결 30)', () => {
 
   it('공통 함수의 실패를 원장님 안내로 바꾼다: 읽지 못함, 지금 쓸 수 없음(한도 초과, 키 없음·API 오류), 그 밖의 문제', async () => {
     const readWith = async (code: string) =>
-      createMenuPhotoAiReader(fakeReadFiles(fail(code, '공통 함수 문구')).readFiles)(photo, 'hair');
+      createMenuPhotoAiReader(fakeReadFiles(fail(code, '공통 함수 문구')).readFiles)(
+        photo,
+        'hair',
+        OWNER_ID,
+      );
 
     expect(await readWith('AI_UNREADABLE')).toEqual(
       fail('MENU_PHOTO_UNREADABLE', MENU_PHOTO_ERRORS.unreadable),
@@ -256,6 +264,7 @@ describe('메뉴판 사진 AI 읽기 연결부 (S-109, 연결 30)', () => {
     const result = await createMenuPhotoAiReader(fakeReadFiles(read(wrong)).readFiles)(
       photo,
       'hair',
+      OWNER_ID,
     );
     expect(result).toEqual(fail('MENU_PHOTO_UNREADABLE', MENU_PHOTO_ERRORS.unreadable));
   });
