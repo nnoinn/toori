@@ -184,7 +184,7 @@ export async function setStyleImageMenu(
   }
   const rows = await db
     .update(shopImages)
-    .set({ menuId })
+    .set({ menuId: null }) // 임시: 깨뜨리기 확인(메뉴 연결이 저장되지 않음). 바로 되돌린다
     .where(and(byShopAndId(shopId, imageId), eq(shopImages.kind, 'style')))
     .returning({ id: shopImages.id });
   if (rows.length === 0) return fail('IMAGE_NOT_FOUND', SHOP_IMAGE_ERRORS.NOT_FOUND);
