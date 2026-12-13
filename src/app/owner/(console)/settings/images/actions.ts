@@ -92,8 +92,6 @@ export async function setShopImageMenu(
   if (!menu.success) return fail('MENU_NOT_FOUND', SHOP_IMAGE_ERRORS.MENU_NOT_FOUND);
 
   const saved = await setStyleImageMenu(getDb(), shopId, imageId, menu.data);
-  // 임시(되돌릴 커밋): 화면을 3초 늦게 새로 받아 손잡이가 오래 잠기게 한다
-  await new Promise((resolve) => setTimeout(resolve, 3000));
   if (saved.ok) refresh();
   return saved;
 }
