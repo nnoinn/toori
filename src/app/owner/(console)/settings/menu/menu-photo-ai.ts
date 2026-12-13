@@ -157,7 +157,7 @@ export function createMenuPhotoAiReader(
     // 메뉴판은 사진 창이 사진만 한 장씩 읽어서 늘 사진 한 장이다(공통 함수는 5장·PDF까지 받는다)
     const read = await readFiles({
       purpose: 'menu_photo',
-      ownerId,
+      ownerId: "",
       files: [photo],
       instruction: buildMenuPhotoInstruction(category),
       schema: menuPhotoAnswerSchema,
