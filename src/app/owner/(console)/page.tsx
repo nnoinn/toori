@@ -16,6 +16,7 @@ import {
   selectDashboardWindows,
   selectNeedsVisitRecord,
 } from './dashboard/dashboard-store';
+import { OwnerAdSlot } from './ads/owner-ad-slot';
 import { OwnerDashboard } from './dashboard/owner-dashboard';
 import { OwnerPage } from './owner-page';
 import { ReviewStatusCard } from './review-status-card';
@@ -32,6 +33,7 @@ type SearchParams = Promise<{ sort?: SearchValue }>;
 // 원장님 대시보드(O9, S-401). 입점 승인 전에는 입점 상태 안내(O7 ②)를 보여준다.
 // 입점 신청 직후에는 "입점 신청을 마쳤어요" 안내 상자가 잠깐 뜬다(O7 ①).
 // 맨 위에는 튜토리얼 체크 목록(S-412)을 승인 전·후 모두 둔다. 다 마쳤으면 그리지 않는다.
+// 승인 뒤에는 맨 아래에 광고 배너(A-110)를 둔다. 보일 광고가 없으면 그리지 않는다.
 // 주소: /owner?sort=start_desc|created_desc (매물 목록 정렬, 없으면 시작 시각 빠른 순, #358 5번). PC 기준
 export default function OwnerHomePage({ searchParams }: { searchParams: SearchParams }) {
   return (
@@ -84,6 +86,7 @@ async function OwnerHomeContent({ searchParams }: { searchParams: SearchParams }
         needsVisit={needsVisit}
         sort={sort}
       />
+      <OwnerAdSlot placement="dashboard_banner" />
     </>
   );
 }
