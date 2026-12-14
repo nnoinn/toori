@@ -79,7 +79,10 @@ export async function notify(db: Db, input: NewNotification): Promise<void> {
       payload: itemIds ? { title, body, url, itemIds: [...itemIds] } : { title, body, url },
       status: targets.length === 0 ? 'no_device' : 'sent',
     })
-    .onConflictDoNothing({ target: notifications.dedupeKey })
+    // 같은 알림 막기는 받는 계정마다 따로 한다(S-415, #793 12/8 고를 것 3)
+    .onConflictDoNothing({
+      target: [notifications.dedupeKey, notifications.userId, notifications.accountType],
+    })
     .returning({ id: notifications.id });
   if (!claimed || targets.length === 0) return;
 

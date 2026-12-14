@@ -34,6 +34,11 @@ erDiagram
   shops ||--o{ menus : ""
   shops ||--o{ designers : "디자이너 목록"
   designers ||--o{ menus : ""
+  shops ||--o{ shop_members : "샵 연결(원장님·서브관리자)"
+  owners ||--o{ shop_members : ""
+  designers ||--o{ shop_members : "디자이너 계정"
+  shops ||--o{ shop_invites : "초대 링크"
+  shops ||--o{ shop_actions : "샵 작업 기록"
   shops ||--o{ slots : "매물"
   menus ||--o{ slots : ""
   slots ||--o| slots : "재등록 원본"
@@ -105,7 +110,9 @@ erDiagram
 | withdrawn_at | timestamptz, null | 탈퇴 시각(#154). 자세한 기록은 `account_withdrawals` |
 | created_at | timestamptz | |
 
-원장님 계정은 가입 흐름(S-101)에서 사업자 정보·정산 계좌와 **한 번에** 만든다. `owners` + `shops` + `payout_accounts`를 한 트랜잭션으로 저장한다.
+원장님 계정은 가입 흐름(S-101)에서 사업자 정보·정산 계좌와 **한 번에** 만든다. `owners` + `shops` + `payout_accounts`를 한 트랜잭션으로 저장한다. 샵을 만들면 트리거가 같은 트랜잭션에서 원장님 연결(`shop_members`)도 만든다(0037).
+
+3-C(S-415)부터 `owners`는 '원장님 쪽 계정(사람: 이름·번호)'이다. 디자이너 초대 링크로 들어온 사람(서브관리자)도 `owners` 한 줄을 만들고 샵은 만들지 않는다. 누가 어느 샵에 원장님·매니저·디자이너로 있는지는 `shop_members`가 정한다.
 
 ### account_withdrawals — 회원 탈퇴 기록 (#154, 11/23 nnoinn 승인, 0023)
 
@@ -135,7 +142,7 @@ erDiagram
 | id | uuid PK | |
 | user_id | uuid → profiles | |
 | account_type | text | `customer` / `owner` |
-| terms_type | text | `service`(이용약관) / `privacy`(개인정보) / `location`(위치정보) / `supplier`(공급자 약관) / `marketing`(이벤트·혜택 광고성 정보 수신, 선택) / `age14`(만 14세 이상 확인, 고객 가입 필수) / `interest_alert`(관심 동네·찜한 샵 새 매물 알림 수신, 선택) / `night_alert`(밤 9시~아침 8시 광고성 알림 수신, 조건 알림 '밤에도 받기', 선택, 0032) |
+| terms_type | text | `service`(이용약관) / `privacy`(개인정보) / `location`(위치정보) / `supplier`(공급자 약관) / `marketing`(이벤트·혜택 광고성 정보 수신, 선택) / `age14`(만 14세 이상 확인, 고객 가입 필수) / `interest_alert`(관심 동네·찜한 샵 새 매물 알림 수신, 선택) / `night_alert`(밤 9시~아침 8시 광고성 알림 수신, 조건 알림 '밤에도 받기', 선택, 0032) / `staff`(서브관리자 이용 조건. 초대 링크로 들어올 때 필수, 동의 문구 9-1장, 0037) |
 | version | text | 약관 버전. 예: `2026-10-01` |
 | agreed_at | timestamptz | |
 | withdrawn_at | timestamptz, null | 동의 철회 시각. 선택 동의(`marketing`, `interest_alert`, `night_alert`)만 철회할 수 있다 |
@@ -273,9 +280,74 @@ erDiagram
 - check `designers_name_check`·`designers_title_check`·`designers_intro_check`: 앞뒤 공백 없이 1자 이상, 이름 20자·직급 10자·소개 200자까지(정책 값 `DESIGNER_NAME_MAX`·`DESIGNER_TITLE_MAX`·`DESIGNER_INTRO_MAX`, 같은지는 DB 테스트가 본다). 글자 수는 한글도 한 글자로 센다.
 - 부분 unique `designers_shop_id_name_visible_unique`: 한 샵에서 숨기지 않은 디자이너끼리 이름이 겹치지 않는다. 숨긴 디자이너·다른 샵과는 겹쳐도 된다.
 - unique `(shop_id, id)`: 메뉴·매물이 같은 샵 디자이너만 가리키는 복합 외래 키(`menus_shop_designer_fk`·`slots_shop_designer_fk`)의 짝이다. 시간대 서비스·부분 마감은 샵 칸이 없어서 있는 디자이너만 DB가 보고, 같은 샵인지는 저장 함수가 본다.
-- **마이그레이션은 세 번이다(#793 고를 것 2 (가)).** ①(0035) 디자이너 표, 비울 수 있는 `designer_id`, 지금 데이터 옮기기. 같은 시간 매물 묶음(0028 트리거)과 부분 마감은 아직 `designer_name`으로 판단한다. ②(연결 33 함수 PR과 같이) 옮기기를 한 번 더 한 뒤 묶음 판단을 `designer_id`로 바꾸고 `menus.designer_name`을 지운다. 마감 사유 '디자이너 숨김'도 이때 더한다. ③ 샵 연결·초대 링크·작업 기록·동의·알림 키(S-415).
+- **마이그레이션은 세 번이다(#793 고를 것 2 (가)).** ①(0035) 디자이너 표, 비울 수 있는 `designer_id`, 지금 데이터 옮기기. 같은 시간 매물 묶음(0028 트리거)과 부분 마감은 아직 `designer_name`으로 판단한다. ②(연결 33 함수 PR과 같이) 옮기기를 한 번 더 한 뒤 묶음 판단을 `designer_id`로 바꾸고 `menus.designer_name`을 지운다. 마감 사유 '디자이너 숨김'도 이때 더한다. ③(0037) 샵 연결·초대 링크·작업 기록·동의·알림 키(S-415, 아래 `shop_members`·`shop_invites`·`shop_actions`).
 - **지금 데이터 옮기기(DB 함수 `designers_backfill_from_names()`, DESIGNER-05):** 샵마다 네 표의 같은 이름을 디자이너 한 명으로 만들고 `designer_id`를 잇는다. 이름 칸은 check로 앞뒤 공백이 없어서 같은 글자면 같은 사람이다. 빈 이름은 '정하지 않음'으로 둔다. 숨기지 않은 메뉴에 있는 이름은 보이는 디자이너, 나머지(숨긴 메뉴·지난 매물·부분 마감에만 남은 이름)는 숨긴 디자이너가 된다. 순서는 보이는 디자이너를 메뉴 순서대로, 숨긴 디자이너는 그 뒤에 이름 순(12/10). 탈퇴·반려된 샵도 옮긴다. 다시 불러도 같은 이름의 디자이너(보이는 쪽 먼저)를 쓰고 빈 칸만 채운다. 데이터를 바꾸는 함수라 Supabase API(`anon`·`authenticated`)에서 부르지 못하게 실행 권한을 뺐다.
 - 원장님 탈퇴 30일 뒤 정리(#154)에서 사진 파일을 지우고 `photo_path`·`intro`를 비운다. 이름은 남긴다(#793 고를 것 1 (가)). 사진을 올리는 함수(연결 33)와 같이 만든다.
+
+### shop_members — 샵 연결 (S-415, #793 12/8 nnoinn 승인, 0037)
+
+누가 어느 샵에 무엇으로 있는지. 원장님도 이 표에 있다. 연결 한 번이 한 줄이고, 끝난 연결은 지우거나 고치지 않고 기록으로 남는다(다시 들어오면 새 줄).
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| shop_id | uuid → shops | |
+| owner_id | uuid → owners | 연결된 원장님 쪽 계정 |
+| role | text | `owner`(입점을 신청한 원장님) / `staff`(초대 링크로 들어온 서브관리자) |
+| is_manager | boolean, 기본 false | 매니저(서브관리자만). 원장님이 켜고 끈다. 다음 요청부터 바로 바뀐다 |
+| designer_id | uuid, null → designers | 연결된 디자이너(같은 샵 디자이너만). 매니저만인 계정은 비어 있다 |
+| invited_by | uuid, null → owners | 초대 링크를 만든 원장님(서브관리자만) |
+| joined_at | timestamptz | 들어온 시각. 원장님 줄은 샵을 만든 시각 |
+| ended_at | timestamptz, null | 끝난 시각. 비어 있으면 지금 연결 |
+| end_reason | text, null | `removed`(원장님이 내보냄) / `left`(서브관리자가 나감) / `withdrawn`(그 계정이 탈퇴) / `shop_closed`(원장님이 탈퇴해서 샵의 다른 연결이 끝남) / `admin`(운영자가 끊음) |
+| ended_by | uuid, null → owners | 끝낸 계정. 내보냄은 원장님, 나감·탈퇴는 본인, 샵 탈퇴는 탈퇴한 원장님. 운영자가 끊으면 비우고 `admin_actions`에 남긴다 |
+
+- check: 원장님 줄은 매니저가 아니고 디자이너·초대한 사람이 없다. 서브관리자 줄은 매니저이거나 디자이너가 있고 초대한 사람이 있다. 끝난 시각 ⇔ 끝난 이유, 끝낸 계정은 끝났고 운영자가 끊지 않았을 때만, 끝난 시각 ≥ 들어온 시각
+- 부분 unique(끝나지 않은 줄): `owner_id`(한 계정에 연결 하나, 지금 계정의 샵·역할을 요청마다 이걸로 찾는다), `shop_id` where `role = 'owner'`(한 샵에 원장님 하나), `designer_id`(한 디자이너에 계정 하나). 인덱스 `(shop_id, joined_at)`: 알림 받는 사람과 운영자 샵 상세의 계정 목록
+- **샵을 만들면 트리거(`shops_add_owner_member`)가 원장님 줄을 만든다.** 가입·시드·시나리오·테스트 모두 같은 트랜잭션에서 생겨서, 끝나지 않은 원장님 줄과 `shops.owner_id`는 늘 같다(원장님을 넘기는 기능은 없다). 탈퇴 상태로 만든 샵(테스트)은 끝난 원장님 줄이다
+- 트리거 `shop_members_guard`: 끝내기(끝난 시각·이유·끝낸 계정)와 매니저만 고칠 수 있고, 끝난 줄은 고칠 수 없다. 앱에서 지울 수 없다
+- 원장님이 탈퇴하면 샵의 끝나지 않은 줄을 모두 끝낸다(원장님 `withdrawn`, 서브관리자 `shop_closed`, 끝낸 계정은 원장님). 30일 안에 되살리면 원장님 줄을 새로 만들고, 서브관리자 연결은 돌아오지 않는다(MEMBER-15)
+- 지금 데이터 옮기기(DB 함수 `shop_members_backfill_owners()`): 연결이 없는 샵마다 원장님 줄을 만든다. 탈퇴한 샵은 원장님 계정의 탈퇴 시각에 끝난 줄이다. 반려·심사 중인 샵도 연결된 것으로 본다(#793 고를 것 4 (가)). 다시 불러도 이미 연결이 있는 샵은 건너뛴다. Supabase API에서 부르지 못하게 실행 권한을 뺐다
+
+### shop_invites — 초대 링크 (S-415, 0037)
+
+원장님만 만든다. 링크의 토큰은 32바이트 무작위 값이라 저장하지 않고 SHA-256 해시만 남긴다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| shop_id | uuid → shops | |
+| token_hash | text, unique | 토큰의 SHA-256(16진수 소문자 64자) |
+| designer_id | uuid, null → designers | 디자이너로 초대(같은 샵 디자이너만). 비어 있으면 매니저만 초대 |
+| grant_manager | boolean, 기본 false | 받으면 매니저 권한을 준다 |
+| created_by | uuid → owners | 링크를 만든 원장님 |
+| expires_at | timestamptz | 만든 때 + `INVITE_EXPIRY_DAYS`(7일) |
+| used_at, used_by | timestamptz, uuid → owners, null | 받은 때와 받은 계정(같이 채운다) |
+| canceled_at | timestamptz, null | 취소([링크 취소]를 눌렀거나 새 링크를 만들었다) |
+| created_at | timestamptz | |
+
+- check: 토큰 해시 모양, 디자이너가 있거나 매니저 권한을 준다, 받은 때 ⇔ 받은 계정, 받은 링크와 취소한 링크는 같이 있을 수 없다, 기한 > 만든 때
+- 부분 unique(쓰지도 취소하지도 않은 링크, 기한이 지난 것 포함): `designer_id`(한 디자이너에 열린 링크 하나), `shop_id` where 디자이너 없음(한 샵에 매니저만 링크 하나. 승인 때는 서버 확인으로 정했는데 DB에서도 막는다). 새로 만들면 같은 트랜잭션에서 예전 링크를 취소한다
+- 인덱스 `(shop_id, created_at)`: 원장님 화면의 링크 목록
+
+### shop_actions — 샵 작업 기록 (S-415, 0037)
+
+누가 어떤 역할로 샵 데이터를 바꿨는지 남긴다(MEMBER-18). 3-C에서는 운영자 샵 상세에서 본다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| shop_id | uuid → shops | |
+| actor_owner_id | uuid → owners | 한 계정 |
+| actor_role | text | 그때의 역할 `owner` / `manager` / `designer` |
+| action | text | 예: `slot.create`, `slot.close`, `reservation.visit`, `menu.update`, `designer.hide`, `member.invite`, `member.remove`, `member.leave`, `member.manager`. 계속 늘어나서 check를 두지 않는다(운영자 작업 기록과 같다) |
+| target_type, target_id | text, uuid | 대상 |
+| detail | jsonb, 기본 `{}` | 바뀐 값 요약(객체만). 사람 이름·번호 같은 개인정보는 넣지 않아서 탈퇴 정리에서 지우지 않는다 |
+| created_at | timestamptz | |
+
+- 인덱스 `(shop_id, created_at)`. 트리거로 고치기·지우기·비우기를 막는다(운영자 작업 기록 0016과 같다)
+
+**세 표의 외래 키는 ON DELETE CASCADE다.** 앱은 샵·원장님 쪽 계정·디자이너를 지우지 않고(탈퇴도 표시만 한다), 지우는 것은 시드·시나리오·테스트 정리뿐이다. 그때 같이 지워지게 두고, 그 밖에 연결·작업 기록을 지우는 것은 트리거가 막는다(같이 지워질 때만 통과).
 
 ### menus — 메뉴·가격표
 
@@ -789,7 +861,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | account_type | text | |
 | event | text | 예: `reservation.confirmed`, `reservation.reminder`, `shop.approved` |
 | channel | text | `web_push`(앱 단계에서 `app_push` 추가) |
-| dedupe_key | text, unique | 같은 알림을 두 번 보내지 않게. 예: `reminder:15m:예약ID` |
+| dedupe_key | text | 같은 알림을 두 번 보내지 않게. 예: `reminder:15m:예약ID`. 받는 계정마다 막는다(unique `(dedupe_key, user_id, account_type)`, 0037): 디자이너·원장님·매니저가 같은 키로 한 줄씩 받는다(S-415, #793 고를 것 3 (가)) |
 | payload | jsonb | 알림함에 보이는 `{ title, body, url }`(url은 누르면 열 투리 안 주소). 조건 알림 아침 모음(`condition_alert.morning`)은 담긴 매물·시간대 id를 `itemIds`로 같이 남긴다(모음으로 받은 매물이 다시 열려도 또 보내지 않게, #750 12/11) |
 | status | text | 푸시 알림 보낸 결과. `sent` / `failed` / `no_device`(푸시 알림을 켠 기기가 없어서 보내지 않음. 알림함에는 남는다) / `inbox_only`(처음부터 푸시를 보내지 않는 알림. 공지 A-107, 0025. 알림 확인 화면과 [다시 보내기]에 올라가지 않는다) |
 | error | text, null | |
@@ -1088,7 +1160,10 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | disputes | unique(reservation_id), check: `kakao` ⇔ registered_by 있음, `resolved` ⇔ outcome 있음 | 한 예약에 이의제기 하나, 등록한 운영자·결론 종류 빠뜨리지 않기 |
 | coupons | (customer_id, expires_at), unique(source_reservation_id) where reason = `owner_fault_compensation` | 보유 쿠폰, 원장님 귀책 보상 쿠폰은 예약 하나에 한 장(#419) |
 | settlement_items | (shop_id, settlement_id), unique(order_id) | 정산 묶기, 거래 하나에 한 줄 |
-| notifications | unique(dedupe_key) | 중복 발송 방지 |
+| notifications | unique(dedupe_key, user_id, account_type) | 받는 계정마다 중복 발송 방지(0037). 키만으로 찾는 곳도 첫 칸이 키라서 이 인덱스를 쓴다 |
+| shop_members | 부분 unique(owner_id)·(shop_id) where 원장님·(designer_id), 끝나지 않은 줄만, (shop_id, joined_at), check: 역할별 칸, 끝난 칸 같이, 끝난 시각 ≥ 들어온 시각 | 한 계정에 연결 하나, 한 샵에 원장님 하나, 한 디자이너에 계정 하나(S-415) |
+| shop_invites | unique(token_hash), 부분 unique(designer_id)·(shop_id) where 매니저만, 열린 링크만, (shop_id, created_at), check: 해시 모양, 대상, 받은 칸 같이, 받은 것과 취소 함께 안 됨, 기한 > 만든 때 | 링크 찾기, 열린 링크 하나(S-415) |
+| shop_actions | (shop_id, created_at), check: 역할, detail은 객체, 고치기·지우기·비우기 막는 트리거 | 샵 작업 기록(S-415) |
 | slot_interests | unique(customer_id, slot_id), unique(customer_id, window_id), (customer_id, created_at), check: 매물·시간대 중 하나 | 같은 대상에 관심 한 번, 관심 화면 목록(C-211) |
 | notices | (banner_ends_at), check: 대상 값, 제목·본문 빈 글자 아님 | 지금 보일 띠(A-107) |
 | reports | 부분 unique(customer_id, slot_id·window_id·shop_id), (status, created_at), (shop_id), check: 대상 하나 이하, 기타는 메모, 처리 칸 같이 | 같은 대상 한 번만 신고, 운영자 목록(C-311·A-111) |
@@ -1157,3 +1232,4 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | 2026-12-08 | 3-B 남은 표(#720 12/6 nnoinn 승인, 고를 것 셋 모두 (가))와 S-111 ② 고른 옵션(#659 12/6 승인, 고를 것 셋 모두 (가)): `slot_hold_logs`(홀딩마다 한 줄, 시간 끝은 계산), `reservations.new_customer`(결제 확정 때 그 샵 첫 예약인지, 이미 있는 예약은 비움), `menu_price_changes`(메뉴 정가가 바뀔 때 DB 트리거가 남김), `orders.extra_options`·`options_amount`(고른 옵션을 결제 시작 때 복사), `reservations.skipped_option_ids`·`skipped_options_amount`(방문 처리 때 뺀 옵션, 방문일 때만), `refunds.reason`에 `option_skipped`(예약 하나에 하나). A-109 대상 지정 알림·A-112 [연락함]은 `admin_actions`로(DB 변경 없음). 마이그레이션 0033 |
 | 2026-12-08 | A-115 AI 입점 심사(#660 12/7 nnoinn 승인, 고를 것 둘 다 (가)): `shop_reviews`(신청마다 한 줄: 결과 두 값, AI가 읽은 값, 걸린 이유, 모델, 탈퇴 정리 시각), `admin_actions.admin_id`를 `shop.auto_approve`일 때만 비울 수 있게(운영자 기록 화면에 "AI 자동"), `ai_calls`(AI를 실제로 부를 때마다 한 줄, 모든 원장님 합계 월 한도와 원장님 한 명의 하루·한 달 한도를 센다). 한도 숫자·모델·서비스 지역은 정책값(`src/server/policy/ai.ts`). 마이그레이션 0034 |
 | 2026-12-11 | 다시 열린 매물 조건 알림(C-604, #750 12/11 nnoinn 승인, 0036): `slots.reopened_at`(같은 시간 예약으로 마감됐다가 다시 열린 마지막 시각). 조건 알림은 게시 시각과 이 시각 중 늦은 것을 게시 시각처럼 본다 |
+| 2026-12-12 | 디자이너 계정 마이그레이션 ③(S-415, #793 12/8 nnoinn 승인, 고를 것 넷 모두 (가), 0037): `shop_members`(원장님도 들어 있는 샵 연결, 끝난 연결은 기록으로 남김, 샵을 만들면 트리거가 원장님 줄을 만듦), `shop_invites`(토큰 해시만), `shop_actions`(고치거나 지울 수 없음), `terms_agreements.terms_type`에 `staff`, `notifications` 중복 막기를 `(dedupe_key, user_id, account_type)`로. 승인과 다르게 한 것: 원장님 줄은 가입 코드 대신 샵 트리거로 만든다(시드·테스트도 같게), 매니저만 링크 하나는 DB에서도 막는다, 끝나지 않은 줄 부분 인덱스 대신 `(shop_id, joined_at)` 인덱스 하나, 외래 키는 ON DELETE CASCADE(시드·테스트 정리만 지운다) |
