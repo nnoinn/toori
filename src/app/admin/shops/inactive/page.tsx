@@ -58,7 +58,7 @@ async function InactiveShopList() {
         {more > 0 ? ` (오래 멈춘 ${shops.length}곳만 보여요)` : ''}
       </p>
       <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
-        <table className="w-full min-w-[64rem] text-sm">
+        <table className="w-full min-w-[56rem] text-sm">
           <thead className="text-left text-muted-foreground">
             <tr className="border-b">
               <th className={HEAD_CELL}>샵</th>
