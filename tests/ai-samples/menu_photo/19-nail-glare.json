@@ -1,0 +1,45 @@
+{
+  "about": "코팅한 메뉴판에 빛이 반사됨(글자는 보임)",
+  "files": ["19-nail-glare.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "nail_lash",
+    "items": [
+      {
+        "name": "젤 원컬러",
+        "price": 42000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "시럽 젤",
+        "price": 48000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "프렌치",
+        "price": 52000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "젤 연장",
+        "price": 70000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "페디 원컬러",
+        "price": 50000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      }
+    ]
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "about": "이름 옆 괄호에 소요 시간",
+  "files": ["03-hair-times-paren.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "hair",
+    "items": [
+      {
+        "name": "남성 커트",
+        "price": 15000,
+        "durationMinutes": 30,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "여성 커트",
+        "price": 20000,
+        "durationMinutes": 40,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "다운펌",
+        "price": 20000,
+        "durationMinutes": 30,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "애쉬 염색",
+        "price": 70000,
+        "durationMinutes": 120,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "새치 커버 염색",
+        "price": 45000,
+        "durationMinutes": 60,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "헤드 스파",
+        "price": 30000,
+        "durationMinutes": 50,
+        "durationWritten": true,
+        "options": []
+      }
+    ]
+  }
+}

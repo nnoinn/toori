@@ -1,0 +1,45 @@
+{
+  "about": "속눈썹 메뉴, 소요 시간 칸이 따로",
+  "files": ["17-lash-times-column.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "nail_lash",
+    "items": [
+      {
+        "name": "클래식 연장",
+        "price": 50000,
+        "durationMinutes": 90,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "볼륨 연장",
+        "price": 70000,
+        "durationMinutes": 120,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "속눈썹 펌",
+        "price": 40000,
+        "durationMinutes": 60,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "래쉬 리프트",
+        "price": 45000,
+        "durationMinutes": 60,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "연장 제거",
+        "price": 10000,
+        "durationMinutes": 20,
+        "durationWritten": true,
+        "options": []
+      }
+    ]
+  }
+}

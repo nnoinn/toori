@@ -1,0 +1,125 @@
+{
+  "about": "두 단 메뉴판, 소요 시간 없음, 아래에 펌·염색 기장 추가",
+  "files": ["02-hair-two-columns.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "hair",
+    "items": [
+      {
+        "name": "여성 커트",
+        "price": 22000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "남성 커트",
+        "price": 16000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "키즈 커트",
+        "price": 12000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "볼륨펌",
+        "price": 80000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": [
+          {
+            "name": "어깨 아래",
+            "amount": 10000
+          },
+          {
+            "name": "가슴 아래",
+            "amount": 20000
+          }
+        ]
+      },
+      {
+        "name": "디지털펌",
+        "price": 110000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": [
+          {
+            "name": "어깨 아래",
+            "amount": 10000
+          },
+          {
+            "name": "가슴 아래",
+            "amount": 20000
+          }
+        ]
+      },
+      {
+        "name": "뿌리 염색",
+        "price": 50000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": [
+          {
+            "name": "어깨 아래",
+            "amount": 10000
+          },
+          {
+            "name": "가슴 아래",
+            "amount": 20000
+          }
+        ]
+      },
+      {
+        "name": "전체 염색",
+        "price": 75000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": [
+          {
+            "name": "어깨 아래",
+            "amount": 10000
+          },
+          {
+            "name": "가슴 아래",
+            "amount": 20000
+          }
+        ]
+      },
+      {
+        "name": "탈색",
+        "price": 90000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": [
+          {
+            "name": "어깨 아래",
+            "amount": 10000
+          },
+          {
+            "name": "가슴 아래",
+            "amount": 20000
+          }
+        ]
+      },
+      {
+        "name": "케라틴 클리닉",
+        "price": 40000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "두피 클리닉",
+        "price": 35000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      }
+    ]
+  }
+}

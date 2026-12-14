@@ -1,0 +1,136 @@
+{
+  "about": "메뉴 18개, 작은 글씨, 두 단",
+  "files": ["12-hair-long-list.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "hair",
+    "items": [
+      {
+        "name": "여성 커트",
+        "price": 25000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "남성 커트",
+        "price": 18000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "키즈 커트",
+        "price": 13000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "앞머리 커트",
+        "price": 5000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "일반펌",
+        "price": 70000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "디지털펌",
+        "price": 120000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "볼륨매직",
+        "price": 90000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "다운펌",
+        "price": 20000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "애즈펌",
+        "price": 65000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "뿌리 염색",
+        "price": 50000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "전체 염색",
+        "price": 80000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "새치 염색",
+        "price": 45000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "탈색 1회",
+        "price": 70000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "탈색 2회",
+        "price": 120000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "단백질 클리닉",
+        "price": 40000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "두피 스케일링",
+        "price": 30000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "헤드 스파",
+        "price": 35000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "드라이",
+        "price": 15000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      }
+    ]
+  }
+}

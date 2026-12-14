@@ -1,0 +1,38 @@
+{
+  "about": "메뉴 아래에 안내 문구(주차·할인·결제)가 같이 있음. 안내는 메뉴가 아님",
+  "files": ["13-hair-with-notices.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "hair",
+    "items": [
+      {
+        "name": "여성 커트",
+        "price": 24000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "남성 커트",
+        "price": 16000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "일반펌",
+        "price": 65000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "전체 염색",
+        "price": 70000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      }
+    ]
+  }
+}

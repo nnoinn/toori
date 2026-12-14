@@ -1,0 +1,61 @@
+{
+  "about": "메뉴마다 아래에 추가 요금(금액 없는 줄 하나 포함)",
+  "files": ["08-hair-options-under.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "hair",
+    "items": [
+      {
+        "name": "여성 커트",
+        "price": 22000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": [
+          {
+            "name": "샴푸 추가",
+            "amount": 5000
+          }
+        ]
+      },
+      {
+        "name": "볼륨펌",
+        "price": 80000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": [
+          {
+            "name": "어깨 아래 기장",
+            "amount": 10000
+          },
+          {
+            "name": "가슴 아래 기장",
+            "amount": 20000
+          }
+        ]
+      },
+      {
+        "name": "전체 염색",
+        "price": 70000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": [
+          {
+            "name": "기장 추가",
+            "amount": 15000
+          },
+          {
+            "name": "숱 많은 경우",
+            "amount": null
+          }
+        ]
+      },
+      {
+        "name": "케라틴 클리닉",
+        "price": 45000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      }
+    ]
+  }
+}

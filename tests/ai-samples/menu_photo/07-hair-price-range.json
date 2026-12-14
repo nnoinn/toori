@@ -1,0 +1,52 @@
+{
+  "about": "가격이 범위(\"70,000~90,000\")나 \"~부터\"인 줄이 섞임",
+  "files": ["07-hair-price-range.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "hair",
+    "items": [
+      {
+        "name": "여성 커트",
+        "price": 20000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "레이어드 커트",
+        "price": 25000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "일반펌",
+        "price": 70000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "매직셋팅펌",
+        "price": 150000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "뿌리 염색",
+        "price": 50000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "전체 염색",
+        "price": 80000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      }
+    ]
+  }
+}

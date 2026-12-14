@@ -1,0 +1,45 @@
+{
+  "about": "칠판에 분필 글씨, 가격을 \"2만5천원\"처럼, 조금 기울어짐",
+  "files": ["05-hair-chalkboard.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "hair",
+    "items": [
+      {
+        "name": "여성 커트",
+        "price": 25000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "남성 커트",
+        "price": 15000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "볼륨매직",
+        "price": 85000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "전체 염색",
+        "price": 65000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "클리닉",
+        "price": 30000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      }
+    ]
+  }
+}

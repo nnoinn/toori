@@ -1,0 +1,45 @@
+{
+  "about": "소요 시간 칸이 따로, 가격 앞에 ₩",
+  "files": ["04-hair-times-column.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "hair",
+    "items": [
+      {
+        "name": "디자인 커트",
+        "price": 30000,
+        "durationMinutes": 40,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "히피펌",
+        "price": 130000,
+        "durationMinutes": 150,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "젤리펌",
+        "price": 100000,
+        "durationMinutes": 120,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "뿌리 볼륨 매직",
+        "price": 90000,
+        "durationMinutes": 90,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "전체 탈색",
+        "price": 120000,
+        "durationMinutes": 180,
+        "durationWritten": true,
+        "options": []
+      }
+    ]
+  }
+}

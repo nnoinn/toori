@@ -1,0 +1,49 @@
+{
+  "about": "네일 메뉴마다 추가 요금(파츠·제거·연장, 금액 없는 줄 하나)",
+  "files": ["16-nail-options.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "nail_lash",
+    "items": [
+      {
+        "name": "젤 원컬러",
+        "price": 40000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": [
+          {
+            "name": "타샵 제거",
+            "amount": 10000
+          },
+          {
+            "name": "파츠 1개",
+            "amount": 1000
+          }
+        ]
+      },
+      {
+        "name": "젤 아트",
+        "price": 60000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": [
+          {
+            "name": "연장 1개",
+            "amount": 5000
+          },
+          {
+            "name": "아트 추가",
+            "amount": null
+          }
+        ]
+      },
+      {
+        "name": "손 케어",
+        "price": 15000,
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      }
+    ]
+  }
+}
