@@ -141,6 +141,10 @@ describe('toMenuDraft: 사진에서 읽은 줄 → 초안 (S-109)', () => {
     expect(draftCheckText('durationGuessed', rows[0])).toBe(
       '사진에 소요 시간이 없어 AI가 짐작한 시간(1시간)을 넣었어요. 확인해 주세요',
     );
+    // 안내에는 AI가 짐작한 값이 아니라 칸에 넣은 값(30분 단위로 올린 값)을 적는다
+    expect(draftCheckText('durationGuessed', rows[1])).toBe(
+      '사진에 소요 시간이 없어 AI가 짐작한 시간(2시간)을 넣었어요. 확인해 주세요',
+    );
   });
 
   it('추가 요금은 추가 요금 칸 초안으로 넣고, 읽지 못한 이름·금액은 비워 넣게 안내한다 (MENU-07, S-111)', () => {

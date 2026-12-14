@@ -43,7 +43,8 @@ export const menuPhotoAnswerSchema = z.object({
       price: z.number().nullable(),
       priceRange: z.string().nullable(),
       durationMinutes: z.number().nullable(),
-      durationGuessed: z.boolean(),
+      durationWritten: z.boolean(),
+      typicalMinutes: z.number().nullable(),
       serviceType: z.string().nullable(),
       note: z.string().nullable(),
       /** 추가 요금(S-111 옵션 초안). 메뉴 옵션(ExtraOption)과 같은 이름·금액·묶음이다 */
@@ -67,20 +68,22 @@ export function buildMenuPhotoInstruction(category: ShopCategory): string {
     '',
     '읽는 순서',
     '- items는 메뉴판에 적힌 순서 그대로예요. 위에서 아래로 읽어요.',
-    '- 메뉴판이 왼쪽·오른쪽 두 단(또는 여러 단)으로 나뉘어 있으면 왼쪽 단을 위에서 아래로 끝까지 읽은 뒤 다음 단으로 가요. 가로로 섞어 읽지 않아요.',
+    '- 메뉴판이 왼쪽·오른쪽 두 단(또는 여러 단)으로 나뉘어 있으면 왼쪽 단을 위에서 아래로 끝까지 읽은 뒤 다음 단으로 가요. 가로로 섞어 읽지 않아요. 예를 들어 왼쪽 단에 CUT·PERM, 오른쪽 단에 COLOR·CLINIC이 있으면 CUT, PERM, COLOR, CLINIC 메뉴 순서예요.',
     '',
     '칸마다 적을 것',
-    '- name: 메뉴 이름. 사진에 적힌 글자 그대로 적어요. 이름을 읽을 수 없으면 짐작하지 않고 빈 글자("")예요.',
+    '- name: 메뉴 이름. 사진에 적힌 글자 그대로 적어요. 이름 옆 괄호에 적힌 소요 시간(예: "(30분)")은 name에 넣지 않고 durationMinutes에 적어요. 이름을 읽을 수 없으면 짐작하지 않고 빈 글자("")예요.',
     '- price: 정가(원)를 숫자로 적어요. "25,000원"과 "2.5만"은 25000이에요. "15,000~20,000"이나 "15,000부터"처럼 범위면 가장 낮은 값을 적어요. 할인가와 정가가 같이 있으면 정가를 적어요. 가격이 없거나 읽기 어려우면 짐작하지 않고 null이에요.',
     '- priceRange: 가격이 범위로 적혀 있으면 사진의 가격 글자 그대로(예: "15,000~20,000"), 아니면 null이에요. 기장별로 가격이 따로 적혀 있으면(예: "숏 80,000 / 롱 120,000") 가장 낮은 가격을 price에, 가격 글자를 여기에 적어요.',
-    '- durationMinutes: 소요 시간이 적혀 있으면 분으로 적어요("1시간 30분"은 90). 적혀 있지만 읽기 어려우면 짐작하지 않고 null이에요. 메뉴판에 소요 시간이 아예 적혀 있지 않으면 그 시술에 보통 걸리는 시간을 분으로 짐작해 적고, 짐작하기 어려우면 null이에요.',
-    '- durationGuessed: durationMinutes를 사진에서 읽지 않고 짐작했으면 true, 사진에서 읽었거나 null이면 false예요.',
+    '- durationMinutes: 그 메뉴의 소요 시간이 사진에 적혀 있으면 분으로 적어요("1시간 30분"은 90). 적혀 있지 않거나 읽기 어려우면 null이에요.',
+    '- durationWritten: 그 메뉴의 소요 시간이 사진에 적혀 있으면 읽기 어려워도 true, 적혀 있지 않으면 false예요.',
+    '- typicalMinutes: 사진과 상관없이, 이 시술에 보통 걸리는 시간을 분으로 적어요(예: 커트 60, 펌 150). 어떤 시술인지 모르면 null이에요.',
     `- serviceType: 이 목록에서 가장 가까운 key 하나를 적어요. 고르기 어려우면 null이에요. ${serviceTypes}`,
     '- note: 메뉴 이름 옆의 짧은 설명(예: "샴푸 포함"). 없으면 null이에요.',
-    '- options: 그 메뉴에 조건에 따라 더 받는 요금(예: 기장 추가, 숱 추가). 한 줄에 name(예: "어깨 아래 기장"), amount(더 받는 금액, 원), group(그중 하나만 고르는 묶음 이름, 예: "기장 추가". 묶음이 아니면 null)을 적어요. amount는 사진에 적힌 금액만 적고, 금액이 적혀 있지 않거나 읽기 어려우면 짐작하지 않고 null이에요. 이름을 읽기 어려우면 빈 글자예요. 없으면 빈 목록이에요.',
+    '- options: 그 메뉴에 조건에 따라 더 받는 요금(예: 기장 추가, 숱 추가). 한 줄에 name(예: "어깨 아래 기장"), amount(더 받는 금액, 원), group(그중 하나만 고르는 묶음 이름, 예: "기장 추가". 묶음이 아니면 null)을 적어요. amount는 사진에 적힌 금액만 적고, 금액이 적혀 있지 않거나 읽기 어려우면 짐작하지 않고 null이에요. 금액이 적혀 있지 않은 추가 요금(예: "숱 많으면 추가 요금 별도")도 담아요. 이름을 읽기 어려우면 빈 글자예요. 없으면 빈 목록이에요.',
     '',
     '지킬 것',
     '- 사진에 없는 메뉴나 가격, 추가 요금 금액을 짐작해서 만들지 않아요. 읽지 못한 칸은 비워 두면 원장님이 채워요.',
+    '- typicalMinutes만 사진이 아니라 시술에 대한 일반적인 짐작이에요. 다른 칸은 사진에서 읽은 것만 적어요.',
     '- 이름을 읽지 못했어도 가격이나 소요 시간 같은 다른 칸을 읽었으면 그 줄은 남겨요.',
     '- "기장 추가 +5,000"처럼 다른 메뉴에 더하는 요금은 메뉴로 담지 않고, 그 요금이 붙는 메뉴의 options에 담아요. 여러 메뉴에 붙으면 붙는 메뉴마다 담아요.',
     '- 가게 이름, 주소, 전화번호, 영업시간, 이벤트나 안내 문구는 담지 않아요.',
@@ -129,8 +132,12 @@ export function toReadMenuItems(category: ShopCategory, answer: MenuPhotoAnswer)
     const name = tidy(item.name);
     const price = wholeWon(item.price);
     const priceRange = tidy(item.priceRange).slice(0, READ_MENU_TEXT_MAX.priceRange);
-    const durationMinutes = wholeMinutes(item.durationMinutes);
-    const durationGuessed = durationMinutes !== null && item.durationGuessed;
+    // 소요 시간: 사진에서 읽은 값이 먼저다. 사진에 아예 적혀 있지 않을 때만 그 시술에 보통 걸리는 시간(AI 짐작)을 쓰고,
+    // 적혀 있지만 읽지 못했으면 짐작하지 않고 비운다(12/13 읽는 규칙)
+    const writtenMinutes = wholeMinutes(item.durationMinutes);
+    const typicalMinutes = item.durationWritten ? null : wholeMinutes(item.typicalMinutes);
+    const durationMinutes = writtenMinutes ?? typicalMinutes;
+    const durationGuessed = writtenMinutes === null && typicalMinutes !== null;
     const options = toReadOptions(item.options);
     const readSomething =
       name !== '' ||

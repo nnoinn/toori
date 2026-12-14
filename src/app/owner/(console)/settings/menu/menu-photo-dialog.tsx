@@ -489,7 +489,6 @@ function DraftRow({
               aria-label={`${place}번째 메뉴 추가 요금`}
               className="flex flex-col gap-2 rounded-md border px-3 py-2"
             >
-              <legend className="px-1 font-medium">추가 요금</legend>
               <ExtraOptionsField
                 rows={row.input.extraOptions}
                 rowErrors={row.include ? errors.optionRows : undefined}

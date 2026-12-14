@@ -226,7 +226,7 @@ export function draftCheckText(check: MenuDraftCheck, row: MenuDraftRow): string
     case 'noPrice':
       return '사진에서 가격을 읽지 못했어요. 정가를 입력해 주세요';
     case 'durationGuessed':
-      return `사진에 소요 시간이 없어 AI가 짐작한 시간(${formatDuration(row.source.durationMinutes ?? 0)})을 넣었어요. 확인해 주세요`;
+      return `사진에 소요 시간이 없어 AI가 짐작한 시간(${formatDuration(toDurationOption(row.source.durationMinutes ?? 0))})을 넣었어요. 확인해 주세요`;
     case 'noDuration':
       return '사진에서 소요 시간을 읽지 못했어요. 소요 시간을 골라 주세요';
     case 'durationRounded':
