@@ -1,5 +1,6 @@
-// 예약 리마인드 주소 (W17 ①, 합의 후 취소 정리 #320). CRON_SECRET이 맞을 때만 리마인드와 합의 후 취소 정리를 하는지 본다.
-// 보내기·정리 자체는 reminders.test.ts·agreed-cancel-expiry.test.ts가 본다.
+// 예약 리마인드 주소 (W17 ①, 합의 후 취소 정리 #320, 별점 묻기 #691, 방문 처리 알림·자동 처리 #829).
+// CRON_SECRET이 맞을 때만 하는지, 자동 처리를 합의 후 취소 정리 뒤에 하는지 본다.
+// 보내기·정리·처리 자체는 reminders.test.ts·agreed-cancel-expiry.test.ts·auto-visit.test.ts가 본다.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,7 +8,16 @@ const NOW = new Date('2026-11-12T04:00:00.000Z');
 const SUMMARY = { due: 3, failed: 1 };
 const SWEEP = { expired: 2, closed: 1, failed: 0 };
 const RATINGS = { due: 4, failed: 0 };
-const state = vi.hoisted(() => ({ send: vi.fn(), sweep: vi.fn(), rate: vi.fn() }));
+const VISIT_PROMPTS = { due: 2, failed: 0 };
+const AUTO_VISITS = { due: 3, recorded: 2, skipped: 1, failed: 0 };
+const state = vi.hoisted(() => ({
+  send: vi.fn(),
+  sweep: vi.fn(),
+  rate: vi.fn(),
+  prompt: vi.fn(),
+  auto: vi.fn(),
+  order: [] as string[],
+}));
 
 vi.mock('@/db', () => ({ getDb: () => 'db' }));
 const cronRuns = vi.hoisted(() => ({ jobs: [] as unknown[], fail: null as Error | null }));
@@ -25,6 +35,10 @@ vi.mock('@/server/notifications', () => ({
   sendRatingPrompts: state.rate,
 }));
 vi.mock('@/server/refunds', () => ({ sweepAgreedCancelRequests: state.sweep }));
+vi.mock('@/server/visits', () => ({
+  sendVisitPrompts: state.prompt,
+  autoRecordVisits: state.auto,
+}));
 
 const { POST } = await import('./route');
 
@@ -44,6 +58,18 @@ beforeEach(() => {
   state.sweep.mockResolvedValue(SWEEP);
   state.rate.mockReset();
   state.rate.mockResolvedValue(RATINGS);
+  state.order = [];
+  state.sweep.mockImplementation(async () => {
+    state.order.push('sweep');
+    return SWEEP;
+  });
+  state.prompt.mockReset();
+  state.prompt.mockResolvedValue(VISIT_PROMPTS);
+  state.auto.mockReset();
+  state.auto.mockImplementation(async () => {
+    state.order.push('auto');
+    return AUTO_VISITS;
+  });
   vi.stubEnv('CRON_SECRET', 'cron-secret-test');
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -54,17 +80,23 @@ afterEach(() => {
 });
 
 describe('POST /api/cron/reminders', () => {
-  it('값이 맞으면 서버 시각으로 리마인드를 보내고 합의 후 취소 요청을 정리하고 별점을 물은 뒤 결과 개수를 돌려준다', async () => {
+  it('값이 맞으면 서버 시각으로 리마인드를 보내고 합의 후 취소 요청을 정리하고 별점을 묻고 방문 처리 알림·자동 처리를 한 뒤 결과 개수를 돌려준다', async () => {
     const response = await POST(request('Bearer cron-secret-test'));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       reminders: SUMMARY,
       agreedCancels: SWEEP,
       ratingPrompts: RATINGS,
+      visitPrompts: VISIT_PROMPTS,
+      autoVisits: AUTO_VISITS,
     });
     expect(state.send).toHaveBeenCalledWith('db', NOW);
     expect(state.sweep).toHaveBeenCalledWith('db', NOW);
     expect(state.rate).toHaveBeenCalledWith('db', NOW);
+    expect(state.prompt).toHaveBeenCalledWith('db', NOW);
+    expect(state.auto).toHaveBeenCalledWith('db', NOW);
+    // 답할 기한이 지난 합의 후 취소 요청을 먼저 끝내야 그 예약을 이번 실행에서 자동 처리한다
+    expect(state.order).toEqual(['sweep', 'auto']);
   });
 
   it.each([
@@ -76,6 +108,8 @@ describe('POST /api/cron/reminders', () => {
     expect(response.status).toBe(401);
     expect(state.send).not.toHaveBeenCalled();
     expect(state.sweep).not.toHaveBeenCalled();
+    expect(state.prompt).not.toHaveBeenCalled();
+    expect(state.auto).not.toHaveBeenCalled();
   });
 });
 
