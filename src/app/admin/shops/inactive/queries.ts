@@ -148,7 +148,14 @@ export async function selectInactiveShopsForHome(
   const result = await selectInactive(db, now, limit, true);
   return {
     total: result.total,
-    shops: result.shops.map(({ ownerId: _ownerId, ...shop }) => shop),
+    shops: result.shops.map((shop) => ({
+      shopId: shop.shopId,
+      name: shop.name,
+      category: shop.category,
+      sigungu: shop.sigungu,
+      lastSlotAt: shop.lastSlotAt,
+      since: shop.since,
+    })),
   };
 }
 
