@@ -1,0 +1,66 @@
+{
+  "about": "가격표 아래쪽이 사진 밖으로 잘림(보이는 7줄만 정답)",
+  "files": ["30-nail-cropped.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "nail_lash",
+    "items": [
+      {
+        "name": "손 케어",
+        "price": 15000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "젤 원컬러",
+        "price": 42000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "젤 프렌치",
+        "price": 50000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "글리터 그라데이션",
+        "price": 52000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "젤 보수(1개)",
+        "price": 5000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "발 케어",
+        "price": 20000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "페디 원컬러",
+        "price": 48000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      }
+    ]
+  }
+}

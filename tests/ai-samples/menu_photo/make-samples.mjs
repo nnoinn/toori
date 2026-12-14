@@ -20,6 +20,7 @@ function priceText(won, format) {
   if (format === 'krw') return `₩${comma}`;
   if (format === 'dot') return comma.replace(/,/g, '.');
   if (format === 'thousand') return String(won / 1000);
+  if (format === 'tenThousand') return String(won / 10000);
   if (format === 'man') {
     const man = Math.floor(won / 10000);
     const chun = (won % 10000) / 1000;
@@ -34,7 +35,7 @@ function minutesText(minutes, format) {
   const rest = minutes % 60;
   return [hours ? `${hours}시간` : '', rest ? `${rest}분` : ''].filter(Boolean).join(' ');
 }
-const smudge = (text, on) => (on ? `<span class="smudge">${text}</span>` : text);
+const smudge = (text, on, kind = 'smudge') => (on ? `<span class="${kind}">${text}</span>` : text);
 
 // ── 견본 ──
 // 메뉴 줄: n 이름, p 정가(범위면 낮은 값), range 범위 글자, m 사진에 적힌 소요 시간(분), o 추가 요금 [{ n, a(금액, 없으면 null), t(금액 대신 적힌 글자) }],
@@ -651,6 +652,204 @@ const SAMPLES = [
       <div class="r b"><span>합계</span><span>55,000</span></div><div class="r"><span>카드</span><span>55,000</span></div>
       <p class="small">2026-12-01 14:32 · 승인번호 00000000</p></div>`,
   },
+  // ── 어려운 견본(12/14 nnoinn, #856): 실제 원장님 사진에 가까운 것 ──
+  {
+    id: '25-hair-handwriting',
+    about: '손글씨 메뉴판(줄 공책), 이름 옆 괄호 소요 시간',
+    category: 'hair',
+    style: 'hand',
+    time: 'paren',
+    price: 'won',
+    rotate: -2,
+    title: '견본 헤어 메뉴',
+    columns: [
+      [
+        {
+          items: [
+            { n: '여자 커트', p: 22000, m: 40 },
+            { n: '남자 커트', p: 15000, m: 30 },
+            { n: '볼륨매직', p: 110000, m: 150 },
+            { n: '뿌리펌', p: 40000, m: 60 },
+            { n: '새치 염색', p: 45000, m: 70 },
+            { n: '두피 클리닉', p: 35000, m: 40 },
+          ],
+        },
+      ],
+    ],
+  },
+  {
+    id: '26-nail-screen-photo',
+    about: '모니터에 띄운 가격표를 비스듬히 찍은 사진(모아레 무늬), 소요 시간 칸',
+    category: 'nail_lash',
+    style: 'print',
+    screen: true,
+    time: 'col',
+    price: 'won',
+    rotate: -4,
+    tilt: 12,
+    title: '견본네일 가격 안내',
+    columns: [
+      [
+        {
+          items: [
+            { n: '젤 원컬러', p: 45000, m: 60 },
+            { n: '젤 그라데이션', p: 55000, m: 70 },
+            { n: '자석젤', p: 60000, m: 80 },
+            { n: '젤 제거', p: 10000, m: 20 },
+            { n: '케어', p: 15000, m: 30 },
+          ],
+        },
+      ],
+    ],
+  },
+  {
+    id: '27-hair-app-capture',
+    about: '예약 앱 가격표 화면 캡처 모양(카드 목록, 설명 줄, 소요시간 줄, 범위 가격)',
+    category: 'hair',
+    style: 'app',
+    price: 'won',
+    title: '견본헤어 강남점',
+    columns: [
+      [
+        {
+          title: '커트',
+          items: [
+            { n: '디자인 컷', p: 28000, m: 50, desc: '샴푸·스타일링 포함' },
+            { n: '남성 컷', p: 20000, m: 40 },
+          ],
+        },
+        {
+          title: '펌',
+          items: [
+            { n: '젤리펌', p: 90000, m: 150, desc: '기장에 따라 금액이 달라져요' },
+            { n: '다운펌', p: 25000, m: 30 },
+          ],
+        },
+        {
+          title: '컬러',
+          items: [{ n: '전체 컬러', p: 70000, range: '70,000원~', m: 120 }],
+        },
+      ],
+    ],
+  },
+  {
+    id: '28-nail-low-res',
+    about: '작게 찍혀 글자가 뭉개진 낮은 해상도 사진',
+    category: 'nail_lash',
+    style: 'print',
+    lowres: 0.36,
+    title: '견본 네일',
+    columns: [
+      [
+        {
+          items: [
+            { n: '젤 기본', p: 40000 },
+            { n: '젤 아트', p: 55000 },
+            { n: '페디 젤', p: 50000 },
+            { n: '연장', p: 30000 },
+            { n: '속눈썹 연장', p: 65000 },
+            { n: '속눈썹 제거', p: 10000 },
+          ],
+        },
+      ],
+    ],
+  },
+  {
+    id: '29-hair-glare-over-text',
+    about: '조명 빛 반사가 가격 한 칸과 소요 시간 한 칸의 글자를 덮음',
+    category: 'hair',
+    style: 'print',
+    glare: true,
+    smudgeKind: 'wash',
+    time: 'paren',
+    title: '견본헤어 시술 안내',
+    columns: [
+      [
+        {
+          items: [
+            { n: '여성 커트', p: 24000, m: 40 },
+            { n: '히피펌', p: 95000, m: 160, smudge: 'price' },
+            { n: '셋팅펌', p: 110000, m: 150, smudge: 'time' },
+            { n: '전체 탈색', p: 90000, m: 120 },
+            { n: '클리닉', p: 30000, m: 30 },
+          ],
+        },
+      ],
+    ],
+  },
+  {
+    id: '30-nail-cropped',
+    about: '가격표 아래쪽이 사진 밖으로 잘림(보이는 7줄만 정답)',
+    category: 'nail_lash',
+    style: 'paper',
+    price: 'won',
+    cropAfter: 7,
+    title: '견본 네일 가격표',
+    columns: [
+      [
+        {
+          items: [
+            { n: '손 케어', p: 15000 },
+            { n: '젤 원컬러', p: 42000 },
+            { n: '젤 프렌치', p: 50000 },
+            { n: '글리터 그라데이션', p: 52000 },
+            { n: '젤 보수(1개)', p: 5000 },
+            { n: '발 케어', p: 20000 },
+            { n: '페디 원컬러', p: 48000 },
+            { n: '페디 아트', p: 60000 },
+            { n: '젤 제거', p: 10000 },
+            { n: '연장(1개)', p: 4000 },
+            { n: '파라핀 팩', p: 15000 },
+          ],
+        },
+      ],
+    ],
+  },
+  {
+    id: '31-hair-abbreviations',
+    about: '줄임말 이름(C/T, D/P 등)과 만원 단위 가격(2.5 = 25,000원)',
+    category: 'hair',
+    style: 'print',
+    price: 'tenThousand',
+    title: '견본헤어 PRICE',
+    subtitle: '(단위: 만원)',
+    columns: [
+      [
+        {
+          items: [
+            { n: '여 C/T', p: 25000 },
+            { n: '남 C/T', p: 18000 },
+            { n: 'D/P', p: 120000 },
+            { n: 'S/P', p: 110000 },
+            { n: 'M/S', p: 150000 },
+            { n: '전체 C/L', p: 80000 },
+          ],
+        },
+      ],
+    ],
+  },
+  {
+    id: '32-nail-handwriting-corrections',
+    about: '손글씨 가격표, 옛 가격에 줄을 긋고 옆에 새 가격을 씀(새 가격이 정답)',
+    category: 'nail_lash',
+    style: 'hand',
+    price: 'won',
+    rotate: 2,
+    title: '견본 네일·속눈썹',
+    columns: [
+      [
+        {
+          items: [
+            { n: '젤 원컬러', p: 45000, old: 40000 },
+            { n: '젤 아트', p: 60000 },
+            { n: '속눈썹 연장', p: 70000, old: 65000 },
+            { n: '속눈썹 펌', p: 50000 },
+            { n: '젤 제거', p: 10000 },
+          ],
+        },
+      ],
+    ],
+  },
 ];
 
 // ── 정답 ──
@@ -673,21 +872,26 @@ function expectOf(sample) {
       };
     }),
   );
-  return { outcome: 'read', category: sample.category, items };
+  return {
+    outcome: 'read',
+    category: sample.category,
+    items: sample.cropAfter ? items.slice(0, sample.cropAfter) : items,
+  };
 }
 
 // ── 사진 ──
 function itemHtml(item, sample) {
   const minutes = item.m === undefined ? '' : minutesText(item.m, sample.timeFormat);
   const nameCell =
-    smudge(item.n, item.smudge === 'name') +
+    smudge(item.n, item.smudge === 'name', sample.smudgeKind) +
     (sample.time === 'paren' && minutes
-      ? ` <span class="t">(${smudge(minutes, item.smudge === 'time')})</span>`
+      ? ` <span class="t">(${smudge(minutes, item.smudge === 'time', sample.smudgeKind)})</span>`
       : '');
   const timeCell =
-    sample.time === 'col' ? `<td class="t">${smudge(minutes, item.smudge === 'time')}</td>` : '';
+    sample.time === 'col' ? `<td class="t">${smudge(minutes, item.smudge === 'time', sample.smudgeKind)}</td>` : '';
   const price = item.range ?? priceText(item.p, sample.price);
-  const row = `<tr><td>${nameCell}</td>${timeCell}<td class="p">${smudge(price, item.smudge === 'price')}</td></tr>`;
+  const old = item.old ? `<s class="old">${priceText(item.old, sample.price)}</s> ` : '';
+  const row = `<tr><td>${nameCell}</td>${timeCell}<td class="p">${old}${smudge(price, item.smudge === 'price', sample.smudgeKind)}</td></tr>`;
   if (!item.o) return row;
   const options = item.o
     .map(
@@ -698,8 +902,28 @@ function itemHtml(item, sample) {
   const span = sample.time === 'col' ? 3 : 2;
   return `${row}<tr class="opt"><td colspan="${span}">└ 추가 요금: ${options}</td></tr>`;
 }
+function appHtml(sample) {
+  const sections = sample.columns
+    .flat()
+    .map(
+      (section) =>
+        `<h2>${section.title}</h2>${section.items
+          .map(
+            (item) =>
+              `<div class="card"><div><b>${item.n}</b>${item.desc ? `<p>${item.desc}</p>` : ''}${
+                item.m === undefined ? '' : `<p>소요시간 ${minutesText(item.m)}</p>`
+              }</div><div class="p">${item.range ?? priceText(item.p, sample.price)}</div></div>`,
+          )
+          .join('')}`,
+    )
+    .join('');
+  return `<div class="app"><div class="bar"><span>12:30</span><span>▮▮▮ 76%</span></div>
+    <div class="top">‹ ${sample.title}</div><div class="tabs"><span class="on">메뉴</span><span>리뷰</span><span>정보</span></div>${sections}
+    <span class="mark">견본 SAMPLE</span></div>`;
+}
 function boardHtml(sample) {
   if (sample.html) return sample.html;
+  if (sample.style === 'app') return appHtml(sample);
   const head =
     sample.time === 'col'
       ? '<tr class="head"><td>시술</td><td class="t">소요 시간</td><td class="p">가격</td></tr>'
@@ -732,7 +956,7 @@ function boardHtml(sample) {
     .filter(Boolean)
     .join(' ');
   return `<div class="${classes}"><h1>${sample.title}</h1>${sample.subtitle ? `<p class="sub">${sample.subtitle}</p>` : ''}
-    <div class="cols n${sample.columns.length}">${columns}</div>${notes}<span class="mark">견본 SAMPLE</span></div>`;
+    <div class="cols n${sample.columns.length}">${columns}</div>${notes}<span class="mark${sample.cropAfter ? ' top' : ''}">견본 SAMPLE</span></div>`;
 }
 
 const CSS = `
@@ -763,6 +987,26 @@ tr.opt td{font-size:19px;padding:0 0 8px 18px;opacity:.85}
 .glare::after{content:'';position:absolute;inset:0;border-radius:6px;pointer-events:none;
   background:radial-gradient(ellipse 300px 120px at 40% 52%,rgba(255,255,255,.78),rgba(255,255,255,0) 75%)}
 .big{font-size:34px;margin:18px 0}
+.hand{background:#fbfaf3;color:#1d2a5a;font-family:'Nanum Pen Script','NanumPen',cursive;border-radius:2px;
+  background-image:repeating-linear-gradient(#fbfaf3 0 43px,#c9d6ea 43px 44px)}
+.hand table{font-size:40px}.hand h1{font-size:54px}.hand h2{font-size:38px;border:0}.hand td .t{font-size:32px}
+.old{opacity:.8;margin-right:8px}
+.wash{display:inline-block;color:rgba(255,255,255,0);border-radius:40%;
+  background:radial-gradient(ellipse at center,rgba(255,255,255,1) 55%,rgba(255,255,255,.85) 80%);box-shadow:0 0 26px 20px #fff}
+.screen{padding:26px;background:#111;border-radius:22px;box-shadow:0 18px 40px rgba(0,0,0,.5)}
+.screen .board{box-shadow:none}
+.moire{position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply;opacity:.85;
+  background:repeating-linear-gradient(83deg,rgba(90,120,255,.35) 0 2px,rgba(255,255,255,0) 2px 5px),
+    repeating-linear-gradient(-7deg,rgba(255,90,170,.25) 0 2px,rgba(255,255,255,0) 2px 6px)}
+.app{position:relative;width:560px;background:#fff;color:#222;padding:0 0 30px;box-shadow:0 0 0 1px #ddd;font-size:22px}
+.app .bar{display:flex;justify-content:space-between;padding:10px 22px;font-size:17px}
+.app .top{font-size:26px;font-weight:700;padding:10px 22px 14px}
+.app .tabs{display:flex;gap:34px;padding:0 22px;border-bottom:1px solid #e3e3e3;font-size:21px;color:#888}
+.app .tabs .on{color:#222;font-weight:700;border-bottom:3px solid #222;padding-bottom:10px}
+.app h2{font-size:20px;color:#666;border:0;margin:18px 22px 4px;padding:0}
+.app .card{display:flex;justify-content:space-between;gap:16px;padding:14px 22px;border-bottom:1px solid #f0f0f0}
+.app .card b{font-size:23px}.app .card p{margin:4px 0 0;font-size:17px;color:#888}.app .card .p{font-weight:700;white-space:nowrap}
+.mark.top{top:8px;bottom:auto}
 .storefront{position:relative;width:760px;height:620px;background:#d9d3c7;border:10px solid #444}
 .storefront .sign{position:absolute;left:0;right:0;top:0;height:130px;background:#1e5b4f;color:#fff;font-size:72px;
   font-weight:700;text-align:center;line-height:130px}
@@ -790,10 +1034,38 @@ for (const sample of SAMPLES) {
     `class="board${sample.glare ? ' glare' : ''}`,
   );
   const filter = sample.blur ? `filter:blur(${sample.blur}px);` : '';
-  await page.setContent(
-    `<style>${CSS}</style><div class="stage" style="transform:${transform || 'none'};${filter}">${board}</div>`,
-  );
+  const inner = sample.screen
+    ? `<div class="screen"><div style="position:relative">${board}<div class="moire"></div></div></div>`
+    : board;
   const file = `${sample.id}.jpg`;
+  if (sample.lowres) {
+    // 작게 찍은 사진을 다시 크게 늘린다(글자가 뭉개진 낮은 해상도)
+    const small = await browser.newPage({
+      viewport: { width: Math.round(1000 * sample.lowres), height: Math.round(1250 * sample.lowres) },
+    });
+    await small.setContent(
+      `<style>${CSS}body{width:auto;height:100vh}.stage{transform:scale(${sample.lowres})}</style><div class="stage">${inner}</div>`,
+    );
+    const bytes = await small.screenshot({ type: 'jpeg', quality: 55 });
+    await small.close();
+    await page.setContent(
+      `<style>body{margin:0}</style><img src="data:image/jpeg;base64,${bytes.toString('base64')}" style="width:1000px;height:1250px">`,
+    );
+  } else {
+    await page.setContent(
+      `<style>${CSS}</style><div class="stage" style="transform:${transform || 'none'};${filter}">${inner}</div>`,
+    );
+  }
+  if (sample.cropAfter) {
+    // cropAfter 줄까지만 사진에 들어오게 판을 내린다. 다음 줄은 글자가 시작되기 전에서 잘린다
+    const rowTop = await page.evaluate(
+      (index) => document.querySelectorAll('tr:not(.opt)')[index].getBoundingClientRect().top,
+      sample.cropAfter,
+    );
+    await page.evaluate((shift) => {
+      document.querySelector('.stage').style.transform = `translateY(${shift}px)`;
+    }, 1250 - (rowTop + 3));
+  }
   await page.screenshot({ path: join(HERE, file), type: 'jpeg', quality: 72 });
   const answer = { about: sample.about, files: [file], expect: expectOf(sample) };
   writeFileSync(join(HERE, `${sample.id}.json`), `${JSON.stringify(answer, null, 2)}\n`);
