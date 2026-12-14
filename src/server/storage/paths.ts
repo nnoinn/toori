@@ -75,6 +75,16 @@ export function isInquiryPhotoPath(owner: InquiryPhotoOwner, path: unknown): pat
   return typeof path === 'string' && isInFolder(inquiryPhotoFolder(owner), path, SHOP_IMAGE_NAME);
 }
 
+/** 새 광고 그림 경로(ad-images 버킷 안). 운영자만 올린다 */
+export function newAdImagePath(contentType: UploadContentType): string {
+  return `ads/${fileName(contentType)}`;
+}
+
+/** 광고 그림 경로가 서버가 만든 모양(ads/무작위 이름 + jpg·png·webp)인지. 파일이 실제로 있는지는 따로 본다 */
+export function isAdImagePath(path: unknown): path is string {
+  return typeof path === 'string' && isInFolder('ads', path, SHOP_IMAGE_NAME);
+}
+
 /** 새 샵 사진 경로(shop-images 버킷 안) */
 export function newShopImagePath(shopId: string, contentType: UploadContentType): string {
   return `${shopId}/${fileName(contentType)}`;

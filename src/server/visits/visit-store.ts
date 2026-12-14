@@ -27,7 +27,7 @@ type Db = Pick<ReturnType<typeof getDb>, 'select' | 'update' | 'insert'>;
 /**
  * 이 샵의 예약을 방문 완료·노쇼로 처리한다. 트랜잭션 안에서 부른다.
  * 예약·매물 줄을 잠그고(FOR UPDATE) 상태를 본 뒤 바꿔서, 동시에 두 번 눌러도 한 번만 처리되고 두 번째는 ALREADY_RECORDED다.
- * 처리하면 예약은 이용 완료 + 방문 결과·처리 시각·처리한 사람, 매물은 '완료'.
+ * 처리하면 예약은 이용 완료 + 방문 결과·처리 시각·처리한 사람(자동 처리면 비움, #829), 매물은 '완료'.
  * 손님 취소·합의 후 취소·원장님 귀책 취소의 환불이 진행 중이면 막는다(CANCEL_IN_PROGRESS). 합의 후 취소는 시작 뒤에도 할 수 있어서,
  * 환불이 도는 사이 방문 처리가 끼면 돈은 돌아갔는데 예약이 '완료'로 남을 수 있다(#320)
  * 방문 완료면 원장님이 하지 않았다고 뺀 옵션(S-111 ②, #659)을 같이 남기고, 돌려줄 돈이 있으면 진행 중(requested) 옵션 환불 기록을
@@ -40,8 +40,8 @@ export async function recordVisitInTx(
     shopId: string;
     reservationId: string;
     result: VisitResult;
-    /** 처리한 원장님(profiles.id) */
-    recordedBy: string;
+    /** 처리한 원장님·운영자(profiles.id). null이면 자동 처리(서비스 시작 24시간 뒤, #829): 처리한 사람이 빈 방문 처리는 자동이다 */
+    recordedBy: string | null;
     /** 서버 시각. 시작 전인지 보는 기준이자 처리 시각 */
     now: Date;
     /** 하지 않았다고 뺀 옵션 id(손님이 고른 옵션 중). 비우거나 넘기지 않으면 빼지 않는다. 노쇼에는 넣을 수 없다 */
