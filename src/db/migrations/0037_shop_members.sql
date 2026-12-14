@@ -97,7 +97,8 @@ BEGIN
     CASE WHEN s."status" = 'withdrawn' THEN greatest(coalesce(o."withdrawn_at", now()), s."created_at") END,
     CASE WHEN s."status" = 'withdrawn' THEN 'withdrawn' END,
     CASE WHEN s."status" = 'withdrawn' THEN s."owner_id" END
-  FROM "public"."shops" s JOIN "public"."owners" o ON o."id" = s."owner_id";
+  FROM "public"."shops" s JOIN "public"."owners" o ON o."id" = s."owner_id"
+  WHERE NOT EXISTS (SELECT 1 FROM "public"."shop_members" m WHERE m."shop_id" = s."id");
 END;
 $$;--> statement-breakpoint
 -- 데이터를 바꾸는 함수라 Supabase API(PostgREST)로 부르지 못하게 한다(0035와 같다). 마이그레이션과 테스트만 부른다
@@ -143,6 +144,9 @@ BEGIN
       RETURN OLD;
     END IF;
     RAISE EXCEPTION '샵 연결은 지울 수 없어요. 끝내기만 해요(S-415)';
+  END IF;
+  IF OLD."ended_at" IS NOT NULL THEN
+    RAISE EXCEPTION '끝난 샵 연결은 고칠 수 없어요(S-415)';
   END IF;
   IF NEW."shop_id" <> OLD."shop_id" OR NEW."owner_id" <> OLD."owner_id" OR NEW."role" <> OLD."role"
     OR NEW."designer_id" IS DISTINCT FROM OLD."designer_id" OR NEW."invited_by" IS DISTINCT FROM OLD."invited_by"

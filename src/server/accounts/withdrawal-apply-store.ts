@@ -219,7 +219,7 @@ async function endShopMembers(
     .update(shopMembers)
     .set({
       endedAt: sql`greatest(${input.now.toISOString()}::timestamptz, ${shopMembers.joinedAt})`,
-      endReason: sql`case when ${shopMembers.role} = 'owner' then 'withdrawn' else 'withdrawn' end`,
+      endReason: sql`case when ${shopMembers.role} = 'owner' then 'withdrawn' else 'shop_closed' end`,
       endedBy: input.ownerId,
     })
     .where(and(eq(shopMembers.shopId, input.shopId), isNull(shopMembers.endedAt)));
