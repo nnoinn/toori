@@ -110,7 +110,7 @@ export async function saveBusinessInfo(
   if (failure) return { ok: false, error: failure };
 
   // 다시 신청이 저장된 뒤에만 심사한다(트랜잭션이 끝난 뒤. 심사가 실패해도 다시 신청은 그대로다)
-  if (options.resubmit) scheduleShopReview(shopId);
+  if (!options.resubmit) scheduleShopReview(shopId);
   refresh();
   return { ok: true };
 }
