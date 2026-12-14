@@ -40,7 +40,7 @@ export function getMenuPhotoReader(): MenuPhotoReader | null {
   return isAiAvailable() ? createMenuPhotoAiReader(readFilesWithAi) : null;
 }
 
-/** 로컬 개발용 예시 결과. 확인할 것(범위 가격·소요 시간 없음·이미 있는 메뉴)이 골고루 나오게 했다 */
+/** 로컬 개발용 예시 결과. 확인할 것(이름·가격·소요 시간을 못 읽음, 짐작한 시간, 범위 가격, 추가 요금, 이미 있는 메뉴)이 골고루 나오게 했다 */
 async function readSampleMenu(
   _photo: MenuPhoto,
   category: ShopCategory,
@@ -54,16 +54,35 @@ const item = (value: Partial<ReadMenuItem> & Pick<ReadMenuItem, 'name'>): ReadMe
   price: null,
   priceRange: '',
   durationMinutes: null,
+  durationGuessed: false,
   serviceType: null,
   note: '',
+  options: [],
   ...value,
 });
 
 const SAMPLE: Record<ShopCategory, ReadMenuItem[]> = {
   hair: [
-    item({ name: '여성 커트', price: 25000, serviceType: 'cut', note: '샴푸 포함' }),
+    item({
+      name: '여성 커트',
+      price: 25000,
+      durationMinutes: 60,
+      durationGuessed: true,
+      serviceType: 'cut',
+      note: '샴푸 포함',
+    }),
     item({ name: '남성   커트', price: 15000, priceRange: '15,000~20,000', serviceType: 'cut' }),
-    item({ name: '셋팅펌', price: 120000, durationMinutes: 150, serviceType: 'perm' }),
+    item({
+      name: '셋팅펌',
+      price: 120000,
+      durationMinutes: 150,
+      serviceType: 'perm',
+      options: [
+        { name: '어깨 아래 기장', amount: 20000, group: '기장 추가' },
+        { name: '가슴 아래 기장', amount: null, group: '기장 추가' },
+      ],
+    }),
+    item({ name: '', price: 30000, durationMinutes: 60, serviceType: 'perm' }),
     item({ name: '뿌리 염색', price: 55000, durationMinutes: 80, serviceType: 'color' }),
     item({ name: '매직 스트레이트', price: null, serviceType: 'perm', note: '기장에 따라 다름' }),
     item({ name: '두피 스케일링', price: 35000, serviceType: 'clinic' }),

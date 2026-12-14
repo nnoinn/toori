@@ -11,10 +11,15 @@ import 'server-only';
 
 import { z } from 'zod';
 
-import { formatWon } from '@/lib/format';
 import { fail, ok, type Result } from '@/lib/result';
 import type { ReadFilesWithAi } from '@/server/ai/read-files';
-import { categoryLabel, isServiceTypeOf, serviceTypesOf, type ShopCategory } from '@/server/policy';
+import {
+  categoryLabel,
+  EXTRA_OPTIONS_PER_MENU,
+  isServiceTypeOf,
+  serviceTypesOf,
+  type ShopCategory,
+} from '@/server/policy';
 
 import {
   MENU_PHOTO_ERRORS,
@@ -22,6 +27,7 @@ import {
   READ_MENU_TEXT_MAX,
   type ReadMenuItem,
   readMenuItemSchema,
+  type ReadMenuOption,
 } from './menu-photo';
 import type { MenuPhotoReader } from './menu-photo-reader';
 
@@ -37,6 +43,7 @@ export const menuPhotoAnswerSchema = z.object({
       price: z.number().nullable(),
       priceRange: z.string().nullable(),
       durationMinutes: z.number().nullable(),
+      durationGuessed: z.boolean(),
       serviceType: z.string().nullable(),
       note: z.string().nullable(),
       /** 추가 요금(S-111 옵션 초안). 메뉴 옵션(ExtraOption)과 같은 이름·금액·묶음이다 */
@@ -56,19 +63,25 @@ export function buildMenuPhotoInstruction(category: ShopCategory): string {
     .join(', ');
   const rows = MENU_PHOTO_LIMITS.rows;
   return [
-    `${categoryLabel(category)}의 메뉴판(가격표) 사진이나 가격표 화면 캡처예요. 사진에 적힌 시술 메뉴를 위에서부터 한 줄씩 읽어 items에 담아 주세요.`,
+    `${categoryLabel(category)}의 메뉴판(가격표) 사진이나 가격표 화면 캡처예요. 사진에 적힌 시술 메뉴를 한 줄씩 읽어 items에 담아 주세요.`,
+    '',
+    '읽는 순서',
+    '- items는 메뉴판에 적힌 순서 그대로예요. 위에서 아래로 읽어요.',
+    '- 메뉴판이 왼쪽·오른쪽 두 단(또는 여러 단)으로 나뉘어 있으면 왼쪽 단을 위에서 아래로 끝까지 읽은 뒤 다음 단으로 가요. 가로로 섞어 읽지 않아요.',
     '',
     '칸마다 적을 것',
-    '- name: 메뉴 이름. 사진에 적힌 글자 그대로 적어요.',
-    '- price: 정가(원)를 숫자로 적어요. "25,000원"과 "2.5만"은 25000이에요. "15,000~20,000"이나 "15,000부터"처럼 범위면 가장 낮은 값을 적어요. 할인가와 정가가 같이 있으면 정가를 적어요. 가격이 없거나 읽기 어려우면 null이에요.',
+    '- name: 메뉴 이름. 사진에 적힌 글자 그대로 적어요. 이름을 읽을 수 없으면 짐작하지 않고 빈 글자("")예요.',
+    '- price: 정가(원)를 숫자로 적어요. "25,000원"과 "2.5만"은 25000이에요. "15,000~20,000"이나 "15,000부터"처럼 범위면 가장 낮은 값을 적어요. 할인가와 정가가 같이 있으면 정가를 적어요. 가격이 없거나 읽기 어려우면 짐작하지 않고 null이에요.',
     '- priceRange: 가격이 범위로 적혀 있으면 사진의 가격 글자 그대로(예: "15,000~20,000"), 아니면 null이에요. 기장별로 가격이 따로 적혀 있으면(예: "숏 80,000 / 롱 120,000") 가장 낮은 가격을 price에, 가격 글자를 여기에 적어요.',
-    '- durationMinutes: 소요 시간이 적혀 있으면 분으로 적어요("1시간 30분"은 90). 없으면 null이에요.',
+    '- durationMinutes: 소요 시간이 적혀 있으면 분으로 적어요("1시간 30분"은 90). 적혀 있지만 읽기 어려우면 짐작하지 않고 null이에요. 메뉴판에 소요 시간이 아예 적혀 있지 않으면 그 시술에 보통 걸리는 시간을 분으로 짐작해 적고, 짐작하기 어려우면 null이에요.',
+    '- durationGuessed: durationMinutes를 사진에서 읽지 않고 짐작했으면 true, 사진에서 읽었거나 null이면 false예요.',
     `- serviceType: 이 목록에서 가장 가까운 key 하나를 적어요. 고르기 어려우면 null이에요. ${serviceTypes}`,
     '- note: 메뉴 이름 옆의 짧은 설명(예: "샴푸 포함"). 없으면 null이에요.',
-    '- options: 그 메뉴에 조건에 따라 더 받는 요금(예: 기장 추가, 숱 추가). 한 줄에 name(예: "어깨 아래 기장"), amount(더 받는 금액, 원), group(그중 하나만 고르는 묶음 이름, 예: "기장 추가". 묶음이 아니면 null)을 적어요. 없으면 빈 목록이에요.',
+    '- options: 그 메뉴에 조건에 따라 더 받는 요금(예: 기장 추가, 숱 추가). 한 줄에 name(예: "어깨 아래 기장"), amount(더 받는 금액, 원), group(그중 하나만 고르는 묶음 이름, 예: "기장 추가". 묶음이 아니면 null)을 적어요. amount는 사진에 적힌 금액만 적고, 금액이 적혀 있지 않거나 읽기 어려우면 짐작하지 않고 null이에요. 이름을 읽기 어려우면 빈 글자예요. 없으면 빈 목록이에요.',
     '',
     '지킬 것',
-    '- 사진에 없는 메뉴나 가격을 짐작해서 만들지 않아요.',
+    '- 사진에 없는 메뉴나 가격, 추가 요금 금액을 짐작해서 만들지 않아요. 읽지 못한 칸은 비워 두면 원장님이 채워요.',
+    '- 이름을 읽지 못했어도 가격이나 소요 시간 같은 다른 칸을 읽었으면 그 줄은 남겨요.',
     '- "기장 추가 +5,000"처럼 다른 메뉴에 더하는 요금은 메뉴로 담지 않고, 그 요금이 붙는 메뉴의 options에 담아요. 여러 메뉴에 붙으면 붙는 메뉴마다 담아요.',
     '- 가게 이름, 주소, 전화번호, 영업시간, 이벤트나 안내 문구는 담지 않아요.',
     `- 메뉴가 ${rows}개보다 많으면 위에서부터 ${rows}개까지만 담아요.`,
@@ -89,42 +102,53 @@ const wholeMinutes = (value: number | null) =>
   value !== null && Number.isSafeInteger(value) && value > 0 ? value : null;
 
 /**
- * 추가 요금을 상세 설명에 붙일 글로. 예: "추가 요금: 어깨 아래 기장 +5,000원, 가슴 아래 기장 +10,000원".
- * 메뉴 옵션 칸(S-111 ①, #695)이 머지되기 전까지 쓴다. 머지되면 초안 표의 옵션 칸으로 옮긴다.
- * 이름이 빈 줄은 빼고, 금액을 읽지 못했으면 이름만 적는다
+ * 추가 요금을 읽은 줄로. 이름과 금액을 모두 읽지 못한 줄은 빼고, 메뉴 하나에 EXTRA_OPTIONS_PER_MENU줄까지 둔다.
+ * 읽지 못한 이름은 빈 글자, 금액은 null 그대로 두어 초안 표가 원장님에게 채우게 안내한다(12/13 읽는 규칙)
  */
-function optionsText(options: MenuPhotoAnswer['items'][number]['options']): string {
-  const lines = options.flatMap((option) => {
-    const name = tidy(option.name);
-    if (!name) return [];
-    const amount = wholeWon(option.amount);
-    return [amount === null ? name : `${name} +${formatWon(amount)}`];
-  });
-  return lines.length > 0 ? `추가 요금: ${lines.join(', ')}` : '';
+function toReadOptions(options: MenuPhotoAnswer['items'][number]['options']): ReadMenuOption[] {
+  return options
+    .map((option) => ({
+      name: tidy(option.name).slice(0, READ_MENU_TEXT_MAX.optionName),
+      amount: wholeWon(option.amount),
+      group: tidy(option.group).slice(0, READ_MENU_TEXT_MAX.optionGroup),
+    }))
+    .filter((option) => option.name !== '' || option.amount !== null)
+    .slice(0, EXTRA_OPTIONS_PER_MENU);
 }
 
 /**
- * AI 답을 읽은 줄(ReadMenuItem)로 바꾼다. 한 줄이 이상해도 그 줄만 고치거나 빼고 나머지는 살린다.
- * - 이름이 빈 줄은 빼고, 다 고친 뒤에도 readMenuItemSchema에 맞지 않는 줄(이름이 너무 김)도 뺀다
+ * AI 답을 읽은 줄(ReadMenuItem)로 바꾼다. 줄 순서는 AI가 읽은 순서(메뉴판 순서) 그대로다.
+ * 한 줄이 이상해도 그 줄만 고치거나 빼고 나머지는 살린다.
+ * - 이름을 못 읽어도 가격·범위 가격·사진의 소요 시간·추가 요금 중 하나라도 읽었으면 줄을 남긴다(12/13 읽는 규칙).
+ *   아무것도 읽지 못한 줄(짐작한 소요 시간만 있는 줄 포함)과, 다 고친 뒤에도 readMenuItemSchema에 맞지 않는 줄(이름이 너무 김)은 뺀다
  * - 음수·소수 가격은 가격 없음, 0 이하·소수 소요 시간은 없음으로 바꾼다(초안 표가 원장님에게 확인을 받는다)
- * - 서비스 종류는 그 업종 목록에 있는 key만 남긴다
- * - 추가 요금은 설명 뒤에 글로 붙인다. 설명과 범위 가격 글자는 한도까지만 둔다
+ * - 서비스 종류는 그 업종 목록에 있는 key만 남긴다. 설명과 범위 가격 글자는 한도까지만 둔다
  */
 export function toReadMenuItems(category: ShopCategory, answer: MenuPhotoAnswer): ReadMenuItem[] {
   return answer.items.flatMap((item) => {
     const name = tidy(item.name);
-    if (!name) return [];
+    const price = wholeWon(item.price);
+    const priceRange = tidy(item.priceRange).slice(0, READ_MENU_TEXT_MAX.priceRange);
+    const durationMinutes = wholeMinutes(item.durationMinutes);
+    const durationGuessed = durationMinutes !== null && item.durationGuessed;
+    const options = toReadOptions(item.options);
+    const readSomething =
+      name !== '' ||
+      price !== null ||
+      priceRange !== '' ||
+      (durationMinutes !== null && !durationGuessed) ||
+      options.length > 0;
+    if (!readSomething) return [];
     const serviceType = tidy(item.serviceType);
     const read = readMenuItemSchema.safeParse({
       name,
-      price: wholeWon(item.price),
-      priceRange: tidy(item.priceRange).slice(0, READ_MENU_TEXT_MAX.priceRange),
-      durationMinutes: wholeMinutes(item.durationMinutes),
+      price,
+      priceRange,
+      durationMinutes,
+      durationGuessed,
       serviceType: isServiceTypeOf(category, serviceType) ? serviceType : null,
-      note: [tidy(item.note), optionsText(item.options)]
-        .filter(Boolean)
-        .join(' · ')
-        .slice(0, READ_MENU_TEXT_MAX.note),
+      note: tidy(item.note).slice(0, READ_MENU_TEXT_MAX.note),
+      options,
     });
     return read.success ? [read.data] : [];
   });
