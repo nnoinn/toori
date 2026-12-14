@@ -92,6 +92,20 @@ describe('notify', () => {
     expect(updated).toEqual([]);
   });
 
+  it('담긴 매물 id(itemIds)를 넘기면 알림 내용에 같이 남기고, 기기에 보내는 내용에는 넣지 않는다(#750)', async () => {
+    const { db, inserted } = fakeDb();
+    await notify(db, { ...INPUT, itemIds: ['slot-1', 'window-1'] });
+    expect(inserted[0]).toMatchObject({
+      payload: {
+        title: INPUT.title,
+        body: INPUT.body,
+        url: INPUT.url,
+        itemIds: ['slot-1', 'window-1'],
+      },
+    });
+    expect(JSON.parse(state.sent[0][1])).not.toHaveProperty('itemIds');
+  });
+
   it('켜 둔 기기가 없어도 알림함에 남게 no_device로 기록하고, 보내지는 않는다(NOTI-05)', async () => {
     state.targets = [];
     const { db, inserted, updated } = fakeDb();

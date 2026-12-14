@@ -1,0 +1,234 @@
+// AI 입점 심사(A-115, #660)의 사업자등록증 읽기와 비교. 서버에서만 부른다.
+// - 지시문(BUSINESS_DOC_INSTRUCTION)·답 모양(businessDocAnswerSchema): AI가 등록증에서 일곱 값을 읽는다
+// - readBusinessDoc: AI 파일 읽기 공통 함수(readFilesWithAi)로 읽고, 실패는 걸린 이유(ai_failed·ai_limit·doc_unreadable)로 바꾼다
+// - compareBusinessDoc: 원장님이 적은 값과 비교해 걸린 이유를 만든다. DB를 쓰지 않는다
+// 원장님이 적은 값은 AI에게 주지 않는다. AI가 적은 값에 끌려가 맞다고 하지 않게, AI는 등록증만 보고 비교는 이 코드가 한다(stage3-spec A-115).
+// 신청을 저장한 뒤 심사 흐름(같은 번호 샵·서비스 지역·반려 이력 확인, shop_reviews 기록, 자동 승인)은 다음 PR에서 이 함수들을 쓴다.
+
+import 'server-only';
+
+import { z } from 'zod';
+
+import type { ShopReviewIssue, ShopReviewReadValues } from '@/db/schema/shops';
+import type { AiFile, ReadFilesWithAi } from '@/server/ai/read-files';
+import { SHOP_REVIEW_CATEGORY_KEYWORDS } from '@/server/policy';
+
+/** AI가 돌려줄 답 모양. 구조화 응답이 받는 기본 모양만 쓰고, 칸의 뜻은 지시문에 적는다 */
+export const businessDocAnswerSchema = z.object({
+  isBusinessRegistration: z.boolean(),
+  businessRegistrationNumber: z.string().nullable(),
+  businessName: z.string().nullable(),
+  representativeName: z.string().nullable(),
+  openedOn: z.string().nullable(),
+  address: z.string().nullable(),
+  businessType: z.string().nullable(),
+  businessItem: z.string().nullable(),
+});
+export type BusinessDocAnswer = z.infer<typeof businessDocAnswerSchema>;
+
+export const BUSINESS_DOC_INSTRUCTION = [
+  '이 파일은 한국 국세청의 사업자등록증(또는 사업자등록증명) 사진이나 PDF예요. 여러 장이면 같은 문서로 보고 한 번만 답해 주세요.',
+  '문서에 적힌 값을 아래 칸에 옮겨 주세요.',
+  '- isBusinessRegistration: 사업자등록증·사업자등록증명이면 true. 다른 문서이거나, 등록증이라도 흐리거나 잘려서 등록번호·상호·대표자를 거의 읽을 수 없으면 false',
+  "- businessRegistrationNumber: 등록번호. '000-00-00000' 모양으로",
+  '- businessName: 상호(법인은 법인명)',
+  '- representativeName: 성명(법인은 대표자)',
+  "- openedOn: 개업연월일. 'YYYY-MM-DD' 모양으로",
+  '- address: 사업장 소재지 전체(층·호수와 괄호 안 동 이름까지 적힌 그대로)',
+  '- businessType: 업태. 여러 개면 쉼표로 이어서',
+  '- businessItem: 종목. 여러 개면 쉼표로 이어서',
+  '규칙',
+  '- 보이는 글자를 그대로 옮기고, 고치거나 짐작해서 채우지 마세요.',
+  '- 문서에 없거나, 흐리거나 잘려서 확실하지 않은 칸은 null로 두세요.',
+].join('\n');
+
+/** 등록증을 읽은 결과. 읽었으면 값과 모델, 못 읽었으면 걸린 이유 하나 */
+export type BusinessDocRead =
+  | {
+      ok: true;
+      isBusinessRegistration: boolean;
+      readValues: ShopReviewReadValues;
+      model: string;
+    }
+  | { ok: false; issue: ShopReviewIssue };
+
+/** AI 공통 함수의 실패를 걸린 이유로. 한도는 ai_limit, 읽지 못함은 doc_unreadable, 키 없음·API 오류는 ai_failed */
+const ISSUE_BY_AI_ERROR: Record<string, string> = {
+  AI_LIMIT: 'ai_limit',
+  AI_UNREADABLE: 'doc_unreadable',
+  AI_UNAVAILABLE: 'ai_failed',
+};
+
+/** 등록증 파일(사진 한 장이나 PDF)을 AI로 읽는다. 원장님 한 명의 등록증 읽기 한도에 들어간다 */
+export async function readBusinessDoc(
+  readFiles: ReadFilesWithAi<BusinessDocAnswer>,
+  input: { ownerId: string; file: AiFile },
+): Promise<BusinessDocRead> {
+  const read = await readFiles({
+    purpose: 'business_doc',
+    ownerId: input.ownerId,
+    files: [input.file],
+    instruction: BUSINESS_DOC_INSTRUCTION,
+    schema: businessDocAnswerSchema,
+  });
+  if (!read.ok) {
+    return { ok: false, issue: { code: ISSUE_BY_AI_ERROR[read.error.code] ?? 'ai_failed' } };
+  }
+  const answer = businessDocAnswerSchema.safeParse(read.data.value);
+  if (!answer.success) return { ok: false, issue: { code: 'doc_unreadable' } };
+  const { isBusinessRegistration, ...values } = answer.data;
+  return {
+    ok: true,
+    isBusinessRegistration,
+    readValues: {
+      businessRegistrationNumber: clean(values.businessRegistrationNumber),
+      businessName: clean(values.businessName),
+      representativeName: clean(values.representativeName),
+      openedOn: clean(values.openedOn),
+      address: clean(values.address),
+      businessType: clean(values.businessType),
+      businessItem: clean(values.businessItem),
+    },
+    model: read.data.model,
+  };
+}
+
+/** 원장님이 입점 신청에 적은 값(shops) */
+export type AppliedBusinessInfo = {
+  businessRegistrationNumber: string;
+  businessName: string;
+  representativeName: string;
+  openedOn: string;
+  roadAddress: string;
+  jibunAddress: string | null;
+};
+
+/**
+ * 등록증에서 읽은 값과 원장님이 적은 값을 비교해 걸린 이유를 만든다(stage3-spec A-115 '운영자 확인으로 넘기는 경우').
+ * - 등록증이 아니거나 읽기 어려우면 doc_unreadable 하나만 둔다(나머지 비교는 뜻이 없다)
+ * - 등록번호·상호·대표자·개업일자가 다르면 칸마다 한 줄. AI가 그 칸을 읽지 못했어도(null) 확인하지 못한 것이라 걸린다
+ * - 사업장 주소가 샵 주소(도로명이나 지번)로 시작하지 않으면 address_mismatch
+ * - 업태·종목에 미용실·네일·속눈썹 말(SHOP_REVIEW_CATEGORY_KEYWORDS)이 없으면 category_not_allowed
+ */
+export function compareBusinessDoc(
+  read: { isBusinessRegistration: boolean; readValues: ShopReviewReadValues },
+  applied: AppliedBusinessInfo,
+): ShopReviewIssue[] {
+  if (!read.isBusinessRegistration) return [{ code: 'doc_unreadable' }];
+  const values = read.readValues;
+  const issues: ShopReviewIssue[] = [];
+  const mismatch = (code: string, appliedValue: string, documentValue: string | null) =>
+    issues.push(
+      documentValue === null
+        ? { code, applied: appliedValue }
+        : { code, applied: appliedValue, document: documentValue },
+    );
+
+  if (!sameDigits(values.businessRegistrationNumber, applied.businessRegistrationNumber)) {
+    mismatch(
+      'number_mismatch',
+      applied.businessRegistrationNumber,
+      values.businessRegistrationNumber,
+    );
+  }
+  if (!sameText(values.businessName, applied.businessName)) {
+    mismatch('business_name_mismatch', applied.businessName, values.businessName);
+  }
+  if (!sameText(values.representativeName, applied.representativeName)) {
+    mismatch('representative_mismatch', applied.representativeName, values.representativeName);
+  }
+  if (!sameDigits(values.openedOn, applied.openedOn)) {
+    mismatch('opened_on_mismatch', applied.openedOn, values.openedOn);
+  }
+  if (!sameAddress(values.address, applied)) {
+    mismatch('address_mismatch', applied.roadAddress, values.address);
+  }
+  if (!allowedCategory(values.businessType, values.businessItem)) {
+    const document = [values.businessType, values.businessItem].filter(Boolean).join(' / ');
+    issues.push(
+      document ? { code: 'category_not_allowed', document } : { code: 'category_not_allowed' },
+    );
+  }
+  return issues;
+}
+
+/** 앞뒤 공백을 지우고, 빈 글자는 null로 */
+function clean(value: string | null): string | null {
+  const trimmed = value?.trim() ?? '';
+  return trimmed === '' ? null : trimmed;
+}
+
+function digitsOf(value: string): string {
+  return value.replace(/\D/g, '');
+}
+
+/** 숫자만 비교한다. 예: '123-45-67890'과 '1234567890', '2020-03-15'와 '2020.03.15' */
+function sameDigits(document: string | null, applied: string): boolean {
+  return document !== null && digitsOf(document) === digitsOf(applied);
+}
+
+/** 모양 통일(NFKC: '㈜' → '(주)', 전각 → 반각), 띄어쓰기 없애기, 영문 소문자로 */
+function normalizeText(value: string): string {
+  return value.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+}
+
+function sameText(document: string | null, applied: string): boolean {
+  return document !== null && normalizeText(document) === normalizeText(applied);
+}
+
+/** 시·도 긴 이름 → 짧은 이름(카카오 주소가 쓰는 모양). 등록증은 '경기도 안산시…'처럼 긴 이름을 쓴다 */
+const SIDO_SHORT_NAMES: Record<string, string> = {
+  서울특별시: '서울',
+  부산광역시: '부산',
+  대구광역시: '대구',
+  인천광역시: '인천',
+  광주광역시: '광주',
+  대전광역시: '대전',
+  울산광역시: '울산',
+  세종특별자치시: '세종',
+  경기도: '경기',
+  강원특별자치도: '강원',
+  강원도: '강원',
+  충청북도: '충북',
+  충청남도: '충남',
+  전북특별자치도: '전북',
+  전라북도: '전북',
+  전라남도: '전남',
+  경상북도: '경북',
+  경상남도: '경남',
+  제주특별자치도: '제주',
+};
+
+/**
+ * 주소를 낱말로 나눈다. 괄호 안(동 이름)과 쉼표를 지우고, 글자 바로 뒤에 붙은 번호는 떼고('고잔로12' → '고잔로', '12'),
+ * 첫 낱말의 시·도를 짧은 이름으로 바꾼다
+ */
+function addressWords(value: string): string[] {
+  const text = value
+    .normalize('NFKC')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/,/g, ' ')
+    .replace(/([^\d\s-])(\d)/g, '$1 $2');
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length > 0) words[0] = SIDO_SHORT_NAMES[words[0]] ?? words[0];
+  return words;
+}
+
+/**
+ * 등록증 주소가 샵 주소(도로명이나 지번)의 낱말로 그대로 시작하면 같은 곳으로 본다. 그 뒤의 층·호수·건물 이름은 달라도 된다.
+ * 낱말끼리 비교해서 건물 번호가 다르면(고잔로 12와 고잔로 123, 12-1) 같지 않다
+ */
+function sameAddress(document: string | null, applied: AppliedBusinessInfo): boolean {
+  if (document === null) return false;
+  const doc = addressWords(document);
+  return [applied.roadAddress, applied.jibunAddress].some((address) => {
+    if (!address) return false;
+    const base = addressWords(address);
+    return base.length > 0 && base.every((word, i) => doc[i] === word);
+  });
+}
+
+function allowedCategory(businessType: string | null, businessItem: string | null): boolean {
+  const text = normalizeText(`${businessType ?? ''} ${businessItem ?? ''}`);
+  return SHOP_REVIEW_CATEGORY_KEYWORDS.some((keyword) => text.includes(keyword));
+}

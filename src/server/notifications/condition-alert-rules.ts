@@ -177,9 +177,12 @@ export function conditionAlertKey(customerId: string, itemId: string): string {
   return `condition_alert:${customerId}:${itemId}`;
 }
 
+/** 밤사이 매물을 모은 아침 알림의 이벤트. 담긴 매물 id는 알림 내용의 itemIds에 남긴다(#750 12/11) */
+export const MORNING_ALERT_EVENT = 'condition_alert.morning';
+
 /** 아침 모음은 손님마다 하루 한 번. dateKey는 한국 날짜(YYYY-MM-DD) */
 export function morningAlertKey(customerId: string, dateKey: string): string {
-  return `condition_alert.morning:${customerId}:${dateKey}`;
+  return `${MORNING_ALERT_EVENT}:${customerId}:${dateKey}`;
 }
 
 /** 매물 하나를 바로 알리는 제목·내용·주소(#750 3장, 시간대 문구는 12/7 사용자 결정) */

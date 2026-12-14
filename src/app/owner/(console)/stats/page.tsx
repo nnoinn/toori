@@ -13,6 +13,7 @@ import { kstDateKey } from '@/lib/time';
 import { ensureOwnerPage } from '@/server/auth';
 import { getSettlementItems } from '@/server/settlements/get-settlement-items';
 
+import { OwnerAdSlot } from '../ads/owner-ad-slot';
 import { OwnerPage } from '../owner-page';
 import {
   currentMonth,
@@ -59,6 +60,7 @@ export default function OwnerStatsPage({ searchParams }: { searchParams: SearchP
       <Suspense fallback={<LoadingCards count={2} />}>
         <StatsContent searchParams={searchParams} />
       </Suspense>
+      <OwnerAdSlot placement="owner_benefit" />
     </OwnerPage>
   );
 }

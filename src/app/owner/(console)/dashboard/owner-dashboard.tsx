@@ -48,6 +48,7 @@ import {
   type DashboardWindow,
   filterByStatus,
   mergeEntries,
+  type NeedsVisitSlot,
   SLOT_STATUS_LABELS,
   splitByDay,
   type StatusFilter,
@@ -77,8 +78,8 @@ export function OwnerDashboard({
   slots: DashboardSlot[];
   /** 오늘 0시 이후에 시작하는 시간대 매물(#308) */
   windows: DashboardWindow[];
-  /** 시작이 지났는데 방문·노쇼를 처리하지 않은 예약 */
-  needsVisit: DashboardSlot[];
+  /** 시작이 지났는데 방문·노쇼를 처리하지 않은 예약(손님이 고른 옵션과 같이) */
+  needsVisit: NeedsVisitSlot[];
   /** 매물 목록 정렬(주소의 sort) */
   sort: DashboardSort;
 }) {
@@ -140,6 +141,7 @@ export function OwnerDashboard({
                 code: slot.reservationCode ?? '',
               }),
               result,
+              options: slot.chosenOptions,
             })
           }
         />

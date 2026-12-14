@@ -10,6 +10,7 @@ import { firstParam, type SearchValue } from '@/lib/search-params';
 import { ensureOwnerPage } from '@/server/auth';
 import { getSettlementItems } from '@/server/settlements/get-settlement-items';
 
+import { OwnerAdSlot } from '../ads/owner-ad-slot';
 import { OwnerPage } from '../owner-page';
 import { selectPayoutAccount } from '../settings/payout/payout-store';
 import { PeriodPicker } from './period-picker';
@@ -59,6 +60,7 @@ export default function OwnerSettlementsPage({ searchParams }: { searchParams: S
       <Suspense fallback={<LoadingCards count={3} />}>
         <SettlementsContent searchParams={searchParams} />
       </Suspense>
+      <OwnerAdSlot placement="owner_benefit" />
     </OwnerPage>
   );
 }

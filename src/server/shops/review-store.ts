@@ -8,6 +8,7 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
 import { adminActions, shops } from '@/db/schema';
+import { SHOP_AUTO_APPROVE_ACTION } from '@/db/schema/admin';
 import type { ShopStatus } from '@/db/schema/shops';
 import { fail, ok, type Result } from '@/lib/result';
 
@@ -98,6 +99,28 @@ export async function reviewShop(
     memo: rejected ? input.reason : null,
   });
   return ok(null);
+}
+
+/**
+ * AI 입점 심사(A-115)의 자동 승인. 운영자 승인(reviewShop)과 같게 승인하되 처리한 운영자를 비우고,
+ * 운영자 작업 기록에 처리한 사람 없이 shop.auto_approve로 남긴다(#660 12/7). 트랜잭션 안에서 부른다.
+ * 승인 대기일 때만 바꾸고, 바꿨으면 true
+ */
+export async function autoApproveShop(tx: Db, shopId: string): Promise<boolean> {
+  const [updated] = await tx
+    .update(shops)
+    .set({ status: 'approved', rejectionReason: null, reviewedAt: sql`now()`, reviewedBy: null })
+    .where(and(eq(shops.id, shopId), eq(shops.status, 'pending')))
+    .returning({ id: shops.id });
+  if (!updated) return false;
+  await tx.insert(adminActions).values({
+    adminId: null,
+    action: SHOP_AUTO_APPROVE_ACTION,
+    targetType: 'shop',
+    targetId: shopId,
+    memo: null,
+  });
+  return true;
 }
 
 /**

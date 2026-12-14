@@ -7,14 +7,22 @@ import 'server-only';
 import { and, asc, count, desc, eq, isNotNull, type SQL, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
-import { adminActions, owners, payoutAccounts, shops, type ShopStatus } from '@/db/schema';
+import {
+  adminActions,
+  owners,
+  payoutAccounts,
+  shopReviews,
+  shops,
+  type ShopStatus,
+} from '@/db/schema';
+import type { ShopReviewResult } from '@/db/schema/shops';
 
 import { defaultShopSort, type ShopSort } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
-/** 목록 탭. 주소 ?status= 값 */
-export const REVIEW_FILTERS = ['pending', 'rejected', 'approved', 'all'] as const;
+/** 목록 탭. 주소 ?status= 값. ai_auto는 지금 신청을 AI가 자동 승인한 샵(상태와 상관없이, A-115) */
+export const REVIEW_FILTERS = ['pending', 'rejected', 'approved', 'ai_auto', 'all'] as const;
 export type ReviewFilter = (typeof REVIEW_FILTERS)[number];
 
 /** 한 번에 보여줄 최대 개수. MVP는 샵 수가 적어서 페이지를 나누지 않는다 */
@@ -29,6 +37,8 @@ export type ShopReviewRow = {
   status: ShopStatus;
   appliedAt: Date;
   reviewedAt: Date | null;
+  /** 지금 신청의 AI 입점 심사 결과(A-115). 심사 줄이 없으면 null(AI 확인 안 됨) */
+  aiResult: ShopReviewResult | null;
 };
 
 /** 정렬(#360 1번). 심사 순은 아직 심사하지 않은 샵(심사 시각 없음)을 뒤에 둔다 */
@@ -47,7 +57,12 @@ export async function selectShopsForReview(
   filter: ReviewFilter,
   sort: ShopSort = defaultShopSort(filter),
 ): Promise<ShopReviewRow[]> {
-  const where: SQL | undefined = filter === 'all' ? undefined : eq(shops.status, filter);
+  const where: SQL | undefined =
+    filter === 'all'
+      ? undefined
+      : filter === 'ai_auto'
+        ? eq(shopReviews.result, 'auto_approved')
+        : eq(shops.status, filter);
   const order = SHOP_ORDER[sort];
   const rows = await db
     .select({
@@ -59,8 +74,14 @@ export async function selectShopsForReview(
       status: shops.status,
       appliedAt: shops.appliedAt,
       reviewedAt: shops.reviewedAt,
+      aiResult: shopReviews.result,
     })
     .from(shops)
+    // 지금 신청(신청 시각이 같은 줄)의 심사만 붙인다. 다시 신청하면 지난 심사는 붙지 않는다
+    .leftJoin(
+      shopReviews,
+      and(eq(shopReviews.shopId, shops.id), eq(shopReviews.appliedAt, shops.appliedAt)),
+    )
     .where(where)
     .orderBy(...order)
     .limit(LIST_LIMIT);
