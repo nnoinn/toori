@@ -9,31 +9,34 @@
 
 ## 폴더 모양
 
-목적마다 폴더 하나예요. 메뉴판 사진(S-109)도 같은 모양으로 `menu-photo/`를 만들면 돼요.
+목적마다 폴더 하나이고, 폴더 이름은 AI 부르기 목적 이름 그대로예요(`business_doc/`, `menu_photo/`, #756).
 
 | 파일 | 내용 |
 | --- | --- |
-| `<목적>/samples.json` | 견본마다 파일 이름, 무리(정상·걸려야 함 등), 제목, 정답 |
-| `<목적>/files/` | 견본 파일(사진·PDF). 레포에 올려 두고 출시 전에 그대로 다시 쓴다 |
+| `run-samples.ts` | 공통 부분(`runAiSamples`). 견본 고르기(`AI_SAMPLE_COUNT`·`AI_SAMPLE_IDS`), GitHub 검사·Vercel에서 멈추기, 모델 고르기(`AI_SAMPLE_MODEL`), 읽기 함수 만들기(레포의 `readFilesWith`, 한도 세기는 건너뛰고 부른 횟수·토큰만 모은다), 결과표 머리(모델·장수·토큰)와 `AI_SAMPLE_OUT` 쓰기 |
+| `<목적>/run.sample.ts` | 목적마다 견본 목록, 읽기(레포의 읽기 함수), 채점, 결과표 본문만 정하고 `runAiSamples`를 부른다 |
+| `<목적>/files/` | 견본 파일(사진·PDF). 레포에 올려 두고 출시 전에 그대로 다시 쓴다. 한 장 300KB 이하 |
+| `<목적>/` 정답 | 공통 부분은 견본마다 `{ id, about, files, expect }`를 받는다. `expect`만 목적마다 다르다. 파일로는 사진마다 같은 이름의 `.json`을 두어도 되고, 한 파일에 모아도 된다 |
 | `<목적>/make-samples.mjs` | 견본을 만드는 스크립트(있으면) |
-| `<목적>/run.sample.ts` | 시험 실행기. 레포의 읽기 함수를 그대로 쓰고, 한도 세기·기록만 DB 대신 메모리에 둔다 |
 
-## 사업자등록증(A-115): `business-doc/`
+새 목적(예: 메뉴판 `menu_photo/`)을 더할 때는 `run.sample.ts`에서 견본 목록·`fakeAnswer`(가짜 실행 때 돌려줄 정답 모양의 답)·`read`·`judge`·`logLine`·`report`만 쓰면 돼요. `business_doc/run.sample.ts`가 예예요.
 
-견본 34장이에요. 정상 10장, 걸려야 하는 것 8장, 비슷한 다른 서류 4장, 사진 상태 12장(흐림·잘림·돌림·비스듬함·빛 반사·화면 사진·숫자 고침·작음·어두움)이에요.
+## 사업자등록증(A-115): `business_doc/`
+
+견본 34장이에요. 정답은 `samples.json` 한 파일에 모았어요. 견본을 스크립트로 만들어서(가상 사업자 7명 × 양식 × 사진 효과) 사람·양식·효과와 정답을 같이 두었고, 실행기가 견본마다 공통 모양으로 바꿔 넘겨요. 등록증 `expect`는 등록증인지, 일곱 칸의 값(읽을 수 없는 칸은 null), 원장님이 적은 값, 받아 주는 걸린 이유 묶음(대안 포함)이에요. 정상 10장, 걸려야 하는 것 8장, 비슷한 다른 서류 4장, 사진 상태 12장(흐림·잘림·돌림·비스듬함·빛 반사·화면 사진·숫자 고침·작음·어두움)이에요.
 
 ```bash
 # 돈이 들지 않는 가짜 실행(정답을 그대로 돌려준다). 실행기와 규칙 차이를 먼저 볼 때
-AI_SAMPLE_COUNT=all AI_SAMPLE_MODEL=dry npx vitest run --config tests/ai-samples/vitest.config.mts business-doc
+AI_SAMPLE_COUNT=all AI_SAMPLE_MODEL=dry npx vitest run --config tests/ai-samples/vitest.config.mts business_doc
 
 # Haiku로 5장(.env.local의 ANTHROPIC_API_KEY를 쓴다)
-AI_SAMPLE_IDS=n01,n04,m01,o02,q06 npx vitest run --config tests/ai-samples/vitest.config.mts business-doc
+AI_SAMPLE_IDS=n01,n04,m01,o02,q06 npx vitest run --config tests/ai-samples/vitest.config.mts business_doc
 
 # Haiku로 모두, 결과 표를 파일로
-AI_SAMPLE_COUNT=all AI_SAMPLE_OUT=결과.md npx vitest run --config tests/ai-samples/vitest.config.mts business-doc
+AI_SAMPLE_COUNT=all AI_SAMPLE_OUT=결과.md npx vitest run --config tests/ai-samples/vitest.config.mts business_doc
 
 # Haiku가 틀린 장만 Sonnet으로
-AI_SAMPLE_IDS=q02,q03 AI_SAMPLE_MODEL=sonnet npx vitest run --config tests/ai-samples/vitest.config.mts business-doc
+AI_SAMPLE_IDS=q02,q03 AI_SAMPLE_MODEL=sonnet npx vitest run --config tests/ai-samples/vitest.config.mts business_doc
 ```
 
 | 값 | 뜻 |
@@ -53,5 +56,5 @@ AI_SAMPLE_IDS=q02,q03 AI_SAMPLE_MODEL=sonnet npx vitest run --config tests/ai-sa
 견본을 고치거나 더하려면 `samples.json`을 고친 뒤 그 장만 다시 만들어요(글꼴에 따라 다른 장이 조금 달라질 수 있어서). 이 컴퓨터에 깔린 크롬을 써요.
 
 ```bash
-node tests/ai-samples/business-doc/make-samples.mjs q07 q11
+node tests/ai-samples/business_doc/make-samples.mjs q07 q11
 ```

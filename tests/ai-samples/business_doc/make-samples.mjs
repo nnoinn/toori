@@ -2,7 +2,7 @@
 // - 값은 모두 지어낸 것이고, 모든 장에 큰 '견본' 표시와 '지어낸 값으로 만든 시험용 문서' 문구를 넣는다. 국세청 로고·직인은 넣지 않는다
 // - 이 컴퓨터에 깔린 크롬으로 HTML을 찍는다(Playwright의 channel: 'chrome'). 브라우저를 내려받지 않는다
 // - 흐림·잘림·돌림·빛 반사·화면 사진·어두움은 화면 효과(CSS)로 만든다
-// 실행: node tests/ai-samples/business-doc/make-samples.mjs [견본 id ...]   (id를 적지 않으면 모두)
+// 실행: node tests/ai-samples/business_doc/make-samples.mjs [견본 id ...]   (id를 적지 않으면 모두)
 // 견본은 레포에 올려 두고 그대로 다시 시험한다. 다시 만들면 글꼴에 따라 사진이 조금 달라질 수 있어서, 고칠 장만 다시 만든다
 
 import { readFile, writeFile } from 'node:fs/promises';
