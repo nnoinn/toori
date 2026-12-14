@@ -181,7 +181,6 @@ export const BOOKING_LINKS = {
   'refunds.option_request_id': 'delete',
   'agreed_cancel_requests.reservation_id': 'delete',
   // 옵션 환불 신청(S-111 ③, #844)은 그 예약 것만 지운다. 신청한 옵션은 신청을 지우면 같이 지워진다(ON DELETE CASCADE)
-  'option_refund_requests.reservation_id': 'delete',
   'option_refund_request_items.request_id': 'delete',
   'disputes.reservation_id': 'delete',
   // 이용 만족도 별점(C-508, #616)은 그 예약 것만 지운다
