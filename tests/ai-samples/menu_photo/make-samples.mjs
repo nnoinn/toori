@@ -655,7 +655,7 @@ const SAMPLES = [
 
 // ── 정답 ──
 function expectOf(sample) {
-  if (sample.html) return { outcome: 'unreadable' };
+  if (sample.html) return { outcome: 'unreadable', category: sample.category };
   const footer = sample.footerOptions;
   const items = sample.columns.flat().flatMap((section) =>
     section.items.map((item) => {
@@ -666,6 +666,7 @@ function expectOf(sample) {
       return {
         name: item.smudge === 'name' ? '' : item.n,
         price: item.smudge === 'price' ? null : item.p,
+        priceRange: item.smudge === 'price' ? '' : (item.range ?? ''),
         durationMinutes: item.m === undefined || item.smudge === 'time' ? null : item.m,
         durationWritten: item.m !== undefined,
         options,

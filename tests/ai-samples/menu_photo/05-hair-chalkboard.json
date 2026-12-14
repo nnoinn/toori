@@ -8,6 +8,7 @@
       {
         "name": "여성 커트",
         "price": 25000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -15,6 +16,7 @@
       {
         "name": "남성 커트",
         "price": 15000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -22,6 +24,7 @@
       {
         "name": "볼륨매직",
         "price": 85000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -29,6 +32,7 @@
       {
         "name": "전체 염색",
         "price": 65000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -36,6 +40,7 @@
       {
         "name": "클리닉",
         "price": 30000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []

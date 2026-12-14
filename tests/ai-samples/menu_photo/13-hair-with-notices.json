@@ -8,6 +8,7 @@
       {
         "name": "여성 커트",
         "price": 24000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -15,6 +16,7 @@
       {
         "name": "남성 커트",
         "price": 16000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -22,6 +24,7 @@
       {
         "name": "일반펌",
         "price": 65000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -29,6 +32,7 @@
       {
         "name": "전체 염색",
         "price": 70000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []

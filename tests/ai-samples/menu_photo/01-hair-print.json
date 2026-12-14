@@ -8,6 +8,7 @@
       {
         "name": "여성 커트",
         "price": 25000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -15,6 +16,7 @@
       {
         "name": "남성 커트",
         "price": 18000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -22,6 +24,7 @@
       {
         "name": "앞머리 커트",
         "price": 5000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -29,6 +32,7 @@
       {
         "name": "일반펌",
         "price": 70000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -36,6 +40,7 @@
       {
         "name": "셋팅펌",
         "price": 120000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -43,6 +48,7 @@
       {
         "name": "매직스트레이트",
         "price": 150000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -50,6 +56,7 @@
       {
         "name": "뿌리 염색",
         "price": 55000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -57,6 +64,7 @@
       {
         "name": "전체 염색",
         "price": 80000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []

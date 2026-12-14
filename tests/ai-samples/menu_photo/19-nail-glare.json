@@ -8,6 +8,7 @@
       {
         "name": "젤 원컬러",
         "price": 42000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -15,6 +16,7 @@
       {
         "name": "시럽 젤",
         "price": 48000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -22,6 +24,7 @@
       {
         "name": "프렌치",
         "price": 52000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -29,6 +32,7 @@
       {
         "name": "젤 연장",
         "price": 70000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -36,6 +40,7 @@
       {
         "name": "페디 원컬러",
         "price": 50000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []

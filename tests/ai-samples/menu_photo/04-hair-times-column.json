@@ -8,6 +8,7 @@
       {
         "name": "디자인 커트",
         "price": 30000,
+        "priceRange": "",
         "durationMinutes": 40,
         "durationWritten": true,
         "options": []
@@ -15,6 +16,7 @@
       {
         "name": "히피펌",
         "price": 130000,
+        "priceRange": "",
         "durationMinutes": 150,
         "durationWritten": true,
         "options": []
@@ -22,6 +24,7 @@
       {
         "name": "젤리펌",
         "price": 100000,
+        "priceRange": "",
         "durationMinutes": 120,
         "durationWritten": true,
         "options": []
@@ -29,6 +32,7 @@
       {
         "name": "뿌리 볼륨 매직",
         "price": 90000,
+        "priceRange": "",
         "durationMinutes": 90,
         "durationWritten": true,
         "options": []
@@ -36,6 +40,7 @@
       {
         "name": "전체 탈색",
         "price": 120000,
+        "priceRange": "",
         "durationMinutes": 180,
         "durationWritten": true,
         "options": []

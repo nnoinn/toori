@@ -2,6 +2,7 @@
   "about": "메뉴판이 아님: 영업시간 안내문(숫자는 있지만 메뉴·가격 없음)",
   "files": ["23-not-menu-hours.jpg"],
   "expect": {
-    "outcome": "unreadable"
+    "outcome": "unreadable",
+    "category": "nail_lash"
   }
 }

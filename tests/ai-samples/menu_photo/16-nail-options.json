@@ -8,6 +8,7 @@
       {
         "name": "젤 원컬러",
         "price": 40000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": [
@@ -24,6 +25,7 @@
       {
         "name": "젤 아트",
         "price": 60000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": [
@@ -40,6 +42,7 @@
       {
         "name": "손 케어",
         "price": 15000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []

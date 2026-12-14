@@ -8,6 +8,7 @@
       {
         "name": "원컬러",
         "price": 38000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -15,6 +16,7 @@
       {
         "name": "글리터",
         "price": 45000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -22,6 +24,7 @@
       {
         "name": "마블",
         "price": 55000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -29,6 +32,7 @@
       {
         "name": "큐티클 케어",
         "price": 12000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -36,6 +40,7 @@
       {
         "name": "젤 오프",
         "price": 10000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []

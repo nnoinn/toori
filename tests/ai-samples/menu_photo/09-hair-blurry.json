@@ -8,6 +8,7 @@
       {
         "name": "여성 커트",
         "price": 23000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -15,6 +16,7 @@
       {
         "name": "남성 커트",
         "price": 17000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -22,6 +24,7 @@
       {
         "name": "다운펌",
         "price": 25000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -29,6 +32,7 @@
       {
         "name": "볼륨펌",
         "price": 75000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -36,6 +40,7 @@
       {
         "name": "뿌리 염색",
         "price": 48000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -43,6 +48,7 @@
       {
         "name": "두피 스케일링",
         "price": 35000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -50,6 +56,7 @@
       {
         "name": "헤드 스파",
         "price": 40000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []

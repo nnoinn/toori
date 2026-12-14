@@ -8,6 +8,7 @@
       {
         "name": "여성 커트",
         "price": 22000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -15,6 +16,7 @@
       {
         "name": "남성 커트",
         "price": 16000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -22,6 +24,7 @@
       {
         "name": "키즈 커트",
         "price": 12000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -29,6 +32,7 @@
       {
         "name": "볼륨펌",
         "price": 80000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": [
@@ -45,6 +49,7 @@
       {
         "name": "디지털펌",
         "price": 110000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": [
@@ -61,6 +66,7 @@
       {
         "name": "뿌리 염색",
         "price": 50000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": [
@@ -77,6 +83,7 @@
       {
         "name": "전체 염색",
         "price": 75000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": [
@@ -93,6 +100,7 @@
       {
         "name": "탈색",
         "price": 90000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": [
@@ -109,6 +117,7 @@
       {
         "name": "케라틴 클리닉",
         "price": 40000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -116,6 +125,7 @@
       {
         "name": "두피 클리닉",
         "price": 35000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []

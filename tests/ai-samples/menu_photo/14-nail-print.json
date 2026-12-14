@@ -8,6 +8,7 @@
       {
         "name": "젤 원컬러",
         "price": 40000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -15,6 +16,7 @@
       {
         "name": "그라데이션",
         "price": 50000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -22,6 +24,7 @@
       {
         "name": "프렌치",
         "price": 50000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -29,6 +32,7 @@
       {
         "name": "자석젤",
         "price": 55000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -36,6 +40,7 @@
       {
         "name": "손 케어",
         "price": 15000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
@@ -43,6 +48,7 @@
       {
         "name": "젤 제거",
         "price": 10000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []

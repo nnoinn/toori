@@ -8,6 +8,7 @@
       {
         "name": "원컬러",
         "price": 40000,
+        "priceRange": "",
         "durationMinutes": 60,
         "durationWritten": true,
         "options": []
@@ -15,6 +16,7 @@
       {
         "name": "그라데이션",
         "price": 50000,
+        "priceRange": "",
         "durationMinutes": 75,
         "durationWritten": true,
         "options": []
@@ -22,6 +24,7 @@
       {
         "name": "아트 젤",
         "price": 65000,
+        "priceRange": "",
         "durationMinutes": 90,
         "durationWritten": true,
         "options": []
@@ -29,6 +32,7 @@
       {
         "name": "젤 제거",
         "price": 10000,
+        "priceRange": "",
         "durationMinutes": 20,
         "durationWritten": true,
         "options": []

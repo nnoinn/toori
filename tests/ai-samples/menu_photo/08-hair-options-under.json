@@ -8,6 +8,7 @@
       {
         "name": "여성 커트",
         "price": 22000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": [
@@ -20,6 +21,7 @@
       {
         "name": "볼륨펌",
         "price": 80000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": [
@@ -36,6 +38,7 @@
       {
         "name": "전체 염색",
         "price": 70000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": [
@@ -52,6 +55,7 @@
       {
         "name": "케라틴 클리닉",
         "price": 45000,
+        "priceRange": "",
         "durationMinutes": null,
         "durationWritten": false,
         "options": []
