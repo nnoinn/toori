@@ -177,7 +177,12 @@ export const BOOKING_LINKS = {
   'reservations.order_id': 'delete',
   'refunds.order_id': 'delete',
   'refunds.reservation_id': 'delete',
+  // 옵션 환불 신청으로 돌려준 환불(S-111 ③, #844)도 주문의 환불이라 같이 지운다
+  'refunds.option_request_id': 'delete',
   'agreed_cancel_requests.reservation_id': 'delete',
+  // 옵션 환불 신청(S-111 ③, #844)은 그 예약 것만 지운다. 신청한 옵션은 신청을 지우면 같이 지워진다(ON DELETE CASCADE)
+  'option_refund_requests.reservation_id': 'delete',
+  'option_refund_request_items.request_id': 'delete',
   'disputes.reservation_id': 'delete',
   // 이용 만족도 별점(C-508, #616)은 그 예약 것만 지운다
   'reservation_ratings.reservation_id': 'delete',
@@ -221,6 +226,8 @@ async function deleteBookings(sql, orderIds) {
   await sql`update coupons set source_reservation_id = null where source_reservation_id in (${reservationIds()})`;
   await sql`update inquiries set reservation_id = null where reservation_id in (${reservationIds()})`;
   await sql`delete from refunds where order_id in (${orderIds()})`;
+  // 신청으로 돌려준 환불을 먼저 지워야 신청을 지울 수 있다. 신청한 옵션은 같이 지워진다
+  await sql`delete from option_refund_requests where reservation_id in (${reservationIds()})`;
   await sql`delete from reservations where order_id in (${orderIds()})`;
   await sql`delete from orders where id in (${orderIds()})`;
 }

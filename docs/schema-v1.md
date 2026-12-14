@@ -55,6 +55,8 @@ erDiagram
   slots ||--o{ orders : ""
   orders ||--o| reservations : ""
   reservations ||--o{ refunds : ""
+  reservations ||--o{ option_refund_requests : "옵션 환불 신청"
+  option_refund_requests ||--o{ option_refund_request_items : "신청한 옵션"
   customers ||--o{ coupons : ""
   customers ||--o{ inquiries : "고객 문의"
   owners ||--o{ inquiries : "원장님 문의"
@@ -615,8 +617,8 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | same_time_reopened_at | timestamptz, null | 같은 시간 예약으로 같이 마감된 매물을 다시 연 시각(S-110, #615, 11/29, 0026). 손님 취소면 취소할 때 저절로 채운다. 원장님 사정 취소(운영자가 대신 처리한 것 포함)면 원장님이 [다시 열기]를 누를 때 채우고, 빈 동안(시작 전까지)은 같이 마감된 매물을 열지 않고 시간대의 그 시간도 그 디자이너에게 막힌 시간으로 본다. 다시 열 것이 없었어도 채운다 |
 | rating_prompt_shown_at | timestamptz, null | 끝날 즈음 별점 모달을 띄운 시각(C-508, #720, 0031). 예약마다 한 번만 띄운다(기기가 바뀌어도). 비면 아직 띄우지 않음 |
 | new_customer | boolean, null | 결제 확정 때 그 샵 첫 예약인지(X-209, #720, 0033). 아래 X-104와 같은 기준이고 같은 사람(같은 로그인 또는 같은 `identity_hash`)으로 본다. 법인 전환 뒤 플랫폼 수수료 5%p 가산에 쓴다(오픈 기간에는 정책 값과 계산·테스트에만). 비어 있으면 0033 전에 만든 예약이고 가산하지 않는다(#720 고를 것 2 (가)) |
-| skipped_option_ids | text[], 기본 `{}` | 원장님이 방문 처리할 때 하지 않았다고 뺀 옵션 id(고른 옵션 중, S-111 ②, #659, 0033). 방문 처리는 한 번이라 그때 정하고 고치지 않는다(고칠 일은 운영자가 A-104로). 고른 옵션 id인지, 겹치지 않는지는 방문 처리 함수가 본다 |
-| skipped_options_amount | integer, 기본 0 | 뺀 옵션 금액 합. 돌려줄 금액(`refunds` `option_skipped`)과 정산 기준 금액이 이 값을 쓴다 |
+| skipped_option_ids | text[], 기본 `{}` | 손님에게 돌려준 옵션 id 전부(고른 옵션 중). 원장님이 방문 처리할 때 하지 않았다고 뺀 옵션(S-111 ②, #659, 0033)과, 옵션 환불 신청으로 돌려준 옵션(S-111 ③, #844, 0038. 돌려줄 때 더한다). 고른 옵션 id인지, 겹치지 않는지는 방문 처리·신청 답 함수가 본다 |
+| skipped_options_amount | integer, 기본 0 | 돌려준 옵션 금액 합(0038부터 신청으로 돌려준 것 포함). 돌려줄 금액(`refunds` `option_skipped`)과 정산 기준 금액이 이 값을 쓴다 |
 | created_at | timestamptz | |
 
 뺀 옵션 check(0033): 금액은 0 이상(`reservations_skipped_options_amount_check`), id와 금액은 같이 비거나 같이 찬다(`reservations_skipped_options_check`, 옵션은 100원 이상이라 뺐으면 금액이 0보다 크다), 뺀 옵션이 있으면 `visit_result = 'visited'`(`reservations_skipped_options_visited_check`, 🟡 노쇼·방문 처리 전에는 뺄 수 없다).
@@ -700,13 +702,14 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | review_reason | text, null | 운영자 확인이 필요한 이유(포트원이 돌려준 금액이 계산과 다를 때). 비어 있으면 확인할 것 없음 |
 | processed_at | timestamptz, null | 진행 중(`requested`)에는 비어 있고, `done`이면 반드시 있다(check) |
 | processed_by | uuid, null → profiles | 운영자 처리일 때 |
+| option_request_id | uuid, null → option_refund_requests | 옵션 환불 신청으로 돌려준 것이면 그 신청(S-111 ③, 0038). 방문 처리 때 뺀 옵션만 돌려준 것은 비어 있다. check: 채웠으면 사유는 `option_skipped` |
 | created_at | timestamptz | 정리 작업이 오래된 진행 중 기록을 찾을 때 쓴다 |
 
 한 예약에 취소 환불 기록(고객 취소·합의 후 취소·원장님 귀책 취소)은 하나만 둔다(unique `refunds_cancel_unique`, #320, #419). 손님이 직접 취소하는 순간 합의 후 취소 동의나 원장님 귀책 취소가 같이 들어와도 환불은 한 번만 나간다.
 
 무효 환불(`void`)은 예약 하나에 하나다(unique `refunds_void_unique`). 고객 취소로 일부 돌려준 예약에도 남은 금액을 한 번 더 돌려줄 수 있어서 취소 환불과 따로 둔다. 진행 중(`requested`) 환불은 이유와 상관없이 예약 하나에 하나만 둔다(unique `refunds_requested_unique`, A-108): 무효와 취소가 동시에 포트원을 부르지 않는다. 진행 중 기록을 넣는 쪽은 어느 unique에 걸려도 넣지 않고 "다른 처리가 진행 중"으로 답한다.
 
-하지 않은 옵션 돌려주기(`option_skipped`)도 예약 하나에 하나다(unique `refunds_option_skipped_unique`, 0033). 방문 처리는 한 번이라 뺀 옵션도 한 번에 정한다. 진행 중 환불은 예약 하나에 하나라는 규칙(`refunds_requested_unique`)은 그대로라서, 무효와 겹치면 한쪽만 진행한다.
+하지 않은 옵션 돌려주기(`option_skipped`) 중 신청 없이 방문 처리 때 돌려준 것은 예약 하나에 하나다(unique `refunds_option_skipped_unique`, 0033, 0038부터 `option_request_id`가 빈 것만). 방문 처리는 한 번이라 뺀 옵션도 한 번에 정한다. 옵션 환불 신청으로 돌려준 것은 신청 하나에 하나다(unique `refunds_option_request_unique`, 0038). 방문 완료 창에서 신청한 옵션과 신청하지 않은 옵션을 같이 빼면 환불은 한 번으로 묶고 그 신청을 남긴다(함수 PR에서 정하고 테스트한다). 진행 중 환불은 예약 하나에 하나라는 규칙(`refunds_requested_unique`)은 그대로라서, 무효와 겹치면 한쪽만 진행한다.
 
 ### agreed_cancel_requests — 합의 후 취소 요청 (S-410·C-506·X-208, #320)
 
@@ -728,6 +731,37 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 - 원장님이 다시 요청할 때 만료 시각이 지난 `requested` 요청은 같은 트랜잭션에서 `expired`로 바꾸고 새 요청을 넣는다. 손님이 만료 시각 뒤에 동의해도 막는다(#320 리뷰)
 - 손님 환불 = 실제 결제액 × 50%(쓴 쿠폰은 돌려주지 않는다), 원장님 기준 금액 = 판매가 × 50%(정산 줄 `agreed_cancel`). 50%는 정책값 `AGREED_CANCEL_REFUND_RATE`
 - 샵별 합의 후 취소 횟수·사유는 이 표를 예약 → 매물 → 샵으로 이어서 센다
+
+### option_refund_requests — 받지 않은 옵션 환불 신청 (S-111 ③, #825, #844 12/13 nnoinn 승인, 0038)
+
+손님이 서비스 시작 뒤 이의제기 접수 기한 안에 받지 않은 옵션을 골라 신청한다. 신청 하나가 한 줄이고, 신청한 옵션과 옵션마다의 결과는 `option_refund_request_items`에 둔다. 손님은 예약에서 알 수 있어서 따로 두지 않는다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| reservation_id | uuid → reservations | 앱은 예약을 지우지 않는다. 시드·테스트 정리가 지울 때 같이 지워진다(ON DELETE CASCADE) |
+| status | text, 기본 `pending` | `pending`(원장님 답 기다림) / `admin_review`(24시간 안에 답이 없어 운영자 확인) / `answered`(답함) / `closed`(닫힘: 예약이 무효·합의 후 취소처럼 다른 길로 끝나 같은 트랜잭션에서 닫음) |
+| requested_at | timestamptz | 신청 시각 |
+| answer_due_at | timestamptz | 원장님 답 기한(신청 + 24시간, 정책값). 넘기는 작업이 이 칸으로 찾는다 |
+| escalated_at | timestamptz, null | 운영자 확인으로 넘긴 시각 |
+| answered_at, answered_by | timestamptz, uuid → profiles, null | 답한 시각과 계정(원장님, 또는 대신 답한 운영자) |
+| reject_reason | text, null | 거절 사유. 거절한 옵션이 하나라도 있을 때만(길이는 저장 함수가 정책값으로 본다). 원장님이 쓴 글이라 탈퇴 정리에서 지우지 않는다 |
+
+- check: 상태 네 값, 기한 > 신청 시각, `answered` ⇔ 답한 시각, 답한 시각 ⇔ 답한 계정(닫힘은 비어 있다), `admin_review`면 넘긴 시각이 있다, 거절 사유는 `answered`에만 빈 글자 없이
+- 부분 unique `option_refund_requests_open_unique`: 답을 기다리는(`pending`·`admin_review`) 신청은 예약 하나에 하나
+- 인덱스: `(reservation_id, requested_at)` 예약의 가장 최근 신청 읽기, `(answer_due_at)` where `pending` 넘기는 작업, `(escalated_at)` where `admin_review` 운영자 확인 목록
+- 신청할 수 있는 예약·옵션인지(고른 옵션 중 아직 돌려주지 않은 것, 거절된 옵션은 다시 신청하지 않음)는 저장 함수가 본다
+
+### option_refund_request_items — 신청한 옵션 (S-111 ③, 0038)
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| request_id | uuid → option_refund_requests | 신청이 지워지면 같이 지워진다 |
+| option_id | text | `orders.extra_options`의 id. 이름·금액은 주문에 이미 복사돼 있어서 다시 복사하지 않는다 |
+| result | text, null | `refunded`(돌려줌) / `rejected`(거절). 비어 있으면 아직 답이 없다(닫힌 신청도 비어 있다) |
+
+- 기본 키 `(request_id, option_id)`: 한 신청에 같은 옵션은 한 번. 결과는 옵션마다 나뉜다(12/11)
+- 돌려준 옵션은 `reservations.skipped_option_ids`·`skipped_options_amount`에 더하고, 돈은 `refunds`(`option_skipped`, `option_request_id`)로 돌려준다. 정산 기준 금액은 이미 이 칸을 써서 바꾸지 않는다
 
 ### coupons — 쿠폰
 
@@ -1153,7 +1187,9 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | slots | check: discount_rate 10~50, end_at > start_at | |
 | reservations | unique(code), unique(slot_id), (customer_id), (status), check: 뺀 옵션 금액 0 이상, 뺀 옵션 id ⇔ 금액, 뺀 옵션은 방문일 때만 | 예약번호, 매물당 하나, 내 예약, 하지 않은 옵션(S-111 ②) |
 | orders | unique(payment_id), (customer_id), (status), check: 고른 옵션 배열·10줄 이하, 옵션 금액 0 이상 | 결제 검증, 복구, 고른 옵션(S-111 ②) |
-| refunds | unique(reservation_id) where reason in (`customer_cancel`, `agreed_cancel`, `owner_fault`), unique(reservation_id) where reason = `void`, unique(reservation_id) where reason = `option_skipped`, unique(reservation_id) where status = `requested`, (created_at) where status = `requested` | 한 예약에 취소 환불·무효 환불·옵션 돌려주기 하나씩, 진행 중 환불 하나, 오래된 진행 중 기록 찾기 |
+| refunds | unique(reservation_id) where reason in (`customer_cancel`, `agreed_cancel`, `owner_fault`), unique(reservation_id) where reason = `void`, unique(reservation_id) where reason = `option_skipped` and option_request_id is null, unique(option_request_id), unique(reservation_id) where status = `requested`, (created_at) where status = `requested`, check: 신청 환불은 `option_skipped`만 | 한 예약에 취소 환불·무효 환불·방문 처리 때 옵션 돌려주기 하나씩, 옵션 환불 신청마다 하나(0038), 진행 중 환불 하나, 오래된 진행 중 기록 찾기 |
+| option_refund_requests | 부분 unique(reservation_id) where 답 기다림, (reservation_id, requested_at), (answer_due_at) where `pending`, (escalated_at) where `admin_review`, check: 상태, 답한 칸, 넘긴 시각, 거절 사유 | 예약 하나에 답을 기다리는 신청 하나, 최근 신청 읽기, 넘기는 작업, 운영자 목록(S-111 ③) |
+| option_refund_request_items | PK(request_id, option_id), check: 결과 두 값 | 신청마다 옵션 한 번(S-111 ③) |
 | slot_hold_logs | (started_at), (slot_id, started_at), check: 끝난 이유 두 값, 끝난 때 ⇔ 이유, 끝 > 시작 | 기간별 홀딩 세기, 끝낼 줄 찾기(X-305) |
 | menu_price_changes | (menu_id, created_at), check: 두 정가 > 0이고 다름, `menus` 정가가 바뀌면 남기는 트리거 | 정가를 올린 뒤 매물 올리기 확인(A-113) |
 | agreed_cancel_requests | unique(reservation_id) where status = `requested`, (reservation_id, requested_at), (expires_at) where status = `requested` | 답을 기다리는 요청 하나, 가장 최근 요청, 만료 처리 작업 |
@@ -1233,3 +1269,4 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | 2026-12-08 | A-115 AI 입점 심사(#660 12/7 nnoinn 승인, 고를 것 둘 다 (가)): `shop_reviews`(신청마다 한 줄: 결과 두 값, AI가 읽은 값, 걸린 이유, 모델, 탈퇴 정리 시각), `admin_actions.admin_id`를 `shop.auto_approve`일 때만 비울 수 있게(운영자 기록 화면에 "AI 자동"), `ai_calls`(AI를 실제로 부를 때마다 한 줄, 모든 원장님 합계 월 한도와 원장님 한 명의 하루·한 달 한도를 센다). 한도 숫자·모델·서비스 지역은 정책값(`src/server/policy/ai.ts`). 마이그레이션 0034 |
 | 2026-12-11 | 다시 열린 매물 조건 알림(C-604, #750 12/11 nnoinn 승인, 0036): `slots.reopened_at`(같은 시간 예약으로 마감됐다가 다시 열린 마지막 시각). 조건 알림은 게시 시각과 이 시각 중 늦은 것을 게시 시각처럼 본다 |
 | 2026-12-12 | 디자이너 계정 마이그레이션 ③(S-415, #793 12/8 nnoinn 승인, 고를 것 넷 모두 (가), 0037): `shop_members`(원장님도 들어 있는 샵 연결, 끝난 연결은 기록으로 남김, 샵을 만들면 트리거가 원장님 줄을 만듦), `shop_invites`(토큰 해시만), `shop_actions`(고치거나 지울 수 없음), `terms_agreements.terms_type`에 `staff`, `notifications` 중복 막기를 `(dedupe_key, user_id, account_type)`로. 승인과 다르게 한 것: 원장님 줄은 가입 코드 대신 샵 트리거로 만든다(시드·테스트도 같게), 매니저만 링크 하나는 DB에서도 막는다, 끝나지 않은 줄 부분 인덱스 대신 `(shop_id, joined_at)` 인덱스 하나, 외래 키는 ON DELETE CASCADE(시드·테스트 정리만 지운다) |
+| 2026-12-14 | 받지 않은 옵션 환불 신청(S-111 ③, #825, #844 12/13 nnoinn 승인, 0038): `option_refund_requests`(기다림·운영자 확인·답함·닫힘, 답을 기다리는 신청은 예약 하나에 하나), `option_refund_request_items`(옵션마다 결과), `refunds.option_request_id`와 옵션 돌려주기 유일 조건 나누기(방문 처리 때 것은 예약마다, 신청으로 돌려준 것은 신청마다), `reservations.skipped_option_ids`·`skipped_options_amount`는 뜻만 '돌려준 옵션 전부'로. 승인과 다르게 한 것: 신청의 예약 외래 키는 ON DELETE CASCADE(시드·테스트 정리만 지운다), 넘기는 작업·운영자 목록 인덱스는 상태별 부분 인덱스로 |
