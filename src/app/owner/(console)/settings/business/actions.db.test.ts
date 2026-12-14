@@ -33,6 +33,11 @@ vi.mock(
   'next/headers',
   async () => (await import('../../../../../../tests/flows/fakes')).fakeNextHeaders,
 );
+// 서버 시각을 읽기 전에 요청을 기다리는 connection()도 요청 안에서만 돈다
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  ...(await import('../../../../../../tests/flows/fakes')).fakeNextServer,
+}));
 vi.mock('next/cache', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/cache')>()),
   refresh: () => {},
