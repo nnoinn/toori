@@ -43,7 +43,7 @@ const row = (cls, label, value) =>
 
 const SAMPLE_MARK = `<div class="wm">견본</div><div class="footnote">견본 · 지어낸 값으로 만든 시험용 문서예요. 실제 사업자가 아니에요.</div>`;
 
-/** 지금 양식의 사업자등록증(개인·법인) */
+/** 지금 양식의 사업자등록증(개인·법인). 발급번호는 등록번호와 상관없는 번호로 둔다(등록번호 숫자를 쓰면 가린 등록번호를 AI가 발급번호에서 채운다, 1차 시험 q08) */
 function registration(v) {
   const personal = v.kind === 'individual';
   const rows = personal
@@ -67,7 +67,7 @@ function registration(v) {
       ];
   return `
     <div class="doc reg">
-      <div class="docno">발급번호 견본-${escapeHtml(v.number.slice(-5))}</div>
+      <div class="docno">발급번호 견본-2611-0420</div>
       <h1>사 업 자 등 록 증</h1>
       <div class="subtitle">( ${escapeHtml(v.taxType)} )</div>
       <div class="number">등록번호 : <span class="v-number">${numberHtml(v)}</span></div>

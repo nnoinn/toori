@@ -164,6 +164,10 @@ function judge(sample: Sample, person: Person, read: Outcome['read']): Outcome {
       else outcome.wrongFields.push(`${field}: ${got ?? '(빈칸)'}`);
       if (want === null && got !== null) outcome.invented.push(field);
     }
+  } else if (!sample.expect.isBusinessRegistration && read.ok && read.isBusinessRegistration) {
+    // 등록증이 아닌데(또는 읽을 수 없는데) 등록증으로 읽은 장: 무엇을 읽었는지 보여 준다(지어냈는지 보려고)
+    const values = FIELDS.map((field) => `${field}: ${read.readValues[field] ?? '(빈칸)'}`);
+    outcome.wrongFields.push('등록증으로 읽음', ...values);
   }
   return outcome;
 }
