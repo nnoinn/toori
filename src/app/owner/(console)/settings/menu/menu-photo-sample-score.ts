@@ -215,7 +215,7 @@ export function scoreMenuSample(expect: MenuSampleExpect, read: MenuSampleRead):
 
   readItems.forEach((item, at) => {
     if (used.has(at)) return;
-    void (`사진에 없는 줄 '${item.name || '(이름 없음)'}' ${won(item.price)}`);
+    void `사진에 없는 줄 '${item.name || '(이름 없음)'}' ${won(item.price)}`;
   });
 
   const order = matched.filter((index): index is number => index !== null);
