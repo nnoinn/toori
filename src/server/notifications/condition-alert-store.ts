@@ -3,12 +3,13 @@
 
 import 'server-only';
 
-import { and, asc, eq, exists, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, gte, inArray, isNull, type SQL, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
   alertConditions,
   customers,
+  notifications,
   shops,
   slots,
   slotWindows,
@@ -21,7 +22,7 @@ import { openWindowFor, readWindowMenus } from '@/server/slot-windows/store';
 
 import type { AlertCondition } from './alert-condition-rules';
 import { readAlertConditionsByCustomer } from './alert-condition-store';
-import type { AlertItem } from './condition-alert-rules';
+import { type AlertItem, MORNING_ALERT_EVENT } from './condition-alert-rules';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -39,7 +40,15 @@ export type AlertTarget = {
 export type AlertItemScope = { slotIds: readonly string[]; windowIds: readonly string[] };
 
 /**
- * 지금 게시중이고 since 뒤에 게시된 매물. 고객 목록과 같은 기준이다: 한 시술 매물(시간대 안 칸은 빼고)과 시간대,
+ * 조건 알림에서 한 시술 매물의 게시 시각: 게시 시각과 다시 연 시각(reopened_at) 중 늦은 것(#750 12/11).
+ * 다시 열린 매물을 새로 게시된 매물처럼 맞추고 밤·아침 규칙도 같게 한다. greatest는 빈 값을 건너뛴다
+ */
+function slotAlertPublishAt(): SQL<Date> {
+  return sql<Date>`greatest(${slots.publishAt}, ${slots.reopenedAt})`.mapWith(slots.publishAt);
+}
+
+/**
+ * 지금 게시중이고 since 뒤에 게시된 매물(한 시술 매물은 다시 열린 것 포함, 다시 연 시각을 게시 시각으로 돌려준다). 고객 목록과 같은 기준이다: 한 시술 매물(시간대 안 칸은 빼고)과 시간대,
  * 승인된 샵만. 신규 고객 전용인지는 값으로 돌려주고 손님마다 부른 쪽이 거른다. 게시 시각 순서
  */
 export async function readAlertItems(
@@ -59,7 +68,7 @@ export async function readAlertItems(
             category: shops.category,
             startAt: slots.startAt,
             endAt: slots.endAt,
-            publishAt: slots.publishAt,
+            publishAt: slotAlertPublishAt(),
             newCustomerOnly: slots.newCustomerOnly,
             name: slots.menuName,
             salePrice: slots.salePrice,
@@ -71,13 +80,13 @@ export async function readAlertItems(
             and(
               slotStatusIs('published', now),
               isNull(slots.windowId),
-              gte(slots.publishAt, since),
-              lte(slots.publishAt, now),
+              sql`${slotAlertPublishAt()} >= ${since.toISOString()}::timestamptz`,
+              sql`${slotAlertPublishAt()} <= ${now.toISOString()}::timestamptz`,
               customerVisibleShop(),
               scope ? inArray(slots.id, [...scope.slotIds]) : undefined,
             ),
           )
-          .orderBy(asc(slots.publishAt), asc(slots.id));
+          .orderBy(asc(slotAlertPublishAt()), asc(slots.id));
 
   const windowRows =
     scope && scope.windowIds.length === 0
@@ -169,4 +178,43 @@ export async function readAlertTargets(db: DbReader): Promise<AlertTarget[]> {
     rows.map((row) => row.customerId),
   );
   return rows.map((row) => ({ ...row, conditions: conditions.get(row.customerId) ?? [] }));
+}
+
+/**
+ * 손님(user id)마다 since 뒤에 받은 아침 모음(condition_alert.morning)에 담겼던 매물 id 중 itemIds에 있는 것(#750 12/11).
+ * 아침 모음은 매물마다 키를 남기지 않아서, 모음으로 받은 매물이 다시 열려도 같은 손님에게 또 가지 않게 알림 내용의 itemIds로 본다.
+ * itemIds를 남기기 전(12/11 전)의 아침 모음은 담긴 매물을 알 수 없어 빠진다
+ */
+export async function readMorningAlertItemIds(
+  db: DbReader,
+  input: { userIds: readonly string[]; itemIds: readonly string[]; since: Date },
+): Promise<Map<string, Set<string>>> {
+  const byUser = new Map<string, Set<string>>();
+  if (input.userIds.length === 0 || input.itemIds.length === 0) return byUser;
+  const wanted = new Set(input.itemIds);
+  const rows = await db
+    .select({ userId: notifications.userId, payload: notifications.payload })
+    .from(notifications)
+    .where(
+      and(
+        eq(notifications.event, MORNING_ALERT_EVENT),
+        eq(notifications.accountType, 'customer'),
+        inArray(notifications.userId, [...input.userIds]),
+        gte(notifications.createdAt, input.since),
+        sql`${notifications.payload} -> 'itemIds' ?| array[${sql.join(
+          [...wanted].map((id) => sql`${id}`),
+          sql`, `,
+        )}]::text[]`,
+      ),
+    );
+  for (const row of rows) {
+    const itemIds = (row.payload as { itemIds?: unknown }).itemIds;
+    if (!Array.isArray(itemIds)) continue;
+    const mine = byUser.get(row.userId) ?? new Set<string>();
+    for (const id of itemIds) {
+      if (typeof id === 'string' && wanted.has(id)) mine.add(id);
+    }
+    byUser.set(row.userId, mine);
+  }
+  return byUser;
 }

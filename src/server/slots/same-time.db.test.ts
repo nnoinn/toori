@@ -62,6 +62,15 @@ async function statusOf(tx: TestTx, slotId: string) {
   return row;
 }
 
+/** 매물의 다시 연 시각(조건 알림이 게시 시각처럼 본다, #750 12/11) */
+async function reopenedAtOf(tx: TestTx, slotId: string) {
+  const [row] = await tx
+    .select({ reopenedAt: slots.reopenedAt })
+    .from(slots)
+    .where(eq(slots.id, slotId));
+  return row.reopenedAt;
+}
+
 /** 이 고객이 홀딩한 매물의 결제 대기 주문 */
 async function pendingOrder(tx: TestTx, slotId: string, customerId: string) {
   const [order] = await tx
@@ -318,7 +327,7 @@ describeDb('같은 시간 매물 연동 (실제 DB)', () => {
     });
   });
 
-  it('손님이 취소하면 같이 마감된 매물을 다시 열고(다른 이유로 마감한 것은 빼고) 다시 연 시각을 남긴다', async () => {
+  it('손님이 취소하면 같이 마감된 매물을 다시 열고(다른 이유로 마감한 것은 빼고) 다시 연 시각을 예약과 매물에 남긴다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const { customerId } = await createTestCustomer(tx);
@@ -333,6 +342,9 @@ describeDb('같은 시간 매물 연동 (실제 DB)', () => {
         status: 'closed',
         closeReason: 'other_channel',
       });
+      // 다시 연 매물에만 다시 연 시각이 남는다(#750 12/11)
+      expect(await reopenedAtOf(tx, target.reopenable)).toEqual(NOW);
+      expect(await reopenedAtOf(tx, target.otherReason)).toBeNull();
       const [row] = await tx
         .select({ reopenedAt: reservations.sameTimeReopenedAt })
         .from(reservations)
@@ -354,6 +366,7 @@ describeDb('같은 시간 매물 연동 (실제 DB)', () => {
         status: 'closed',
         closeReason: 'same_time_booked',
       });
+      expect(await reopenedAtOf(tx, target.reopenable)).toBeNull();
       expect(await readSameTimeReopen(tx, { ...ids, shopId: other.shopId, now: NOW })).toEqual({
         status: 'not_owner_fault',
       });
@@ -375,6 +388,7 @@ describeDb('같은 시간 매물 연동 (실제 DB)', () => {
         status: 'published',
         closeReason: null,
       });
+      expect(await reopenedAtOf(tx, target.reopenable)).toEqual(NOW);
       expect(await reopenSameTimeAfterOwnerFault(tx, { ...ids, now: NOW })).toEqual({
         status: 'done',
       });

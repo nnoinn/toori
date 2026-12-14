@@ -74,7 +74,8 @@ export const notifications = pgTable(
     channel: text().notNull(),
     // 예: reminder:15m:예약ID
     dedupeKey: text().notNull().unique('notifications_dedupe_key_unique'),
-    // 알림함에 보이는 제목·내용·누르면 열 주소. { title, body, url }
+    // 알림함에 보이는 제목·내용·누르면 열 주소. { title, body, url }.
+    // 조건 알림 아침 모음은 담긴 매물·시간대 id를 itemIds로 같이 남긴다(#750 12/11)
     payload: jsonb().notNull(),
     status: text().notNull(),
     error: text(),

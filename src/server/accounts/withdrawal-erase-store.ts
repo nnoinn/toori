@@ -1,6 +1,6 @@
 // 탈퇴 30일 뒤 개인정보 지우기 저장과 조회 (#154 본문 4장, 0023). 서버에서만 부른다. withdrawal-erase.ts가 부른다.
 // 지우는 것: 고객 이름·닉네임("탈퇴한 회원")·휴대폰, 원장님 이름("탈퇴한 회원")·휴대폰, 사업자등록증·샵 사진, 정산 계좌번호·예금주,
-// 샵 소개·메뉴 설명. 두 계정이 모두 탈퇴하고 30일이 지나면 로그인 이메일도.
+// 샵 소개·메뉴 설명, AI 입점 심사에서 읽은 값과 걸린 이유의 값(코드만 남긴다, A-115). 두 계정이 모두 탈퇴하고 30일이 지나면 로그인 이메일도.
 // 남기는 것(5년): 주문·예약·결제·환불, 정산, 상호·대표자명·사업자등록번호·샵 주소, 정산 계좌의 은행·뒷자리, 같은 사람 표시
 
 import 'server-only';
@@ -16,6 +16,7 @@ import {
   payoutAccounts,
   profiles,
   shopImages,
+  shopReviews,
   shops,
 } from '@/db/schema';
 
@@ -134,6 +135,18 @@ export async function eraseOwnerData(
       .set({ accountNumberEncrypted: null, accountHolder: null })
       .where(eq(payoutAccounts.shopId, shop.id));
     await tx.update(menus).set({ description: null }).where(eq(menus.shopId, shop.id));
+    // AI 입점 심사(A-115): 읽은 값을 지우고 걸린 이유는 코드만 차례대로 남긴다(무엇에 자주 걸리는지 보려는 것, 코드에는 개인정보가 없다)
+    await tx
+      .update(shopReviews)
+      .set({
+        readValues: null,
+        issues: sql`coalesce((
+          select jsonb_agg(jsonb_build_object('code', issue.value ->> 'code') order by issue.ord)
+          from jsonb_array_elements(${shopReviews.issues}) with ordinality as issue(value, ord)
+        ), '[]'::jsonb)`,
+        erasedAt: input.now,
+      })
+      .where(and(eq(shopReviews.shopId, shop.id), isNull(shopReviews.erasedAt)));
     const images = await tx
       .delete(shopImages)
       .where(eq(shopImages.shopId, shop.id))

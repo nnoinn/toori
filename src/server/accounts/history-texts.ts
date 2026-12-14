@@ -12,7 +12,12 @@ import {
   type AgreedCancelReason,
 } from '@/server/refunds/agreed-cancel-types';
 
-import type { AccountHistoryEvent, AccountType, HistoryCategory } from './history-types';
+import {
+  type AccountHistoryEvent,
+  type AccountType,
+  type HistoryCategory,
+  SHOP_APPROVED_BY_AI,
+} from './history-types';
 
 /** 종류 묶음 이름(이력 화면의 종류 고르기, 11/15 nnoinn) */
 export const HISTORY_CATEGORY_LABELS: Record<HistoryCategory, string> = {
@@ -145,7 +150,11 @@ export function historyText(
     case 'shop_applied':
       return text('입점 신청', null);
     case 'shop_approved':
-      return text('입점 승인', null);
+      // AI 자동 승인은 운영자에게만 'AI 자동'으로 보여 준다. 원장님 화면은 지금처럼 '입점 승인'만(A-115)
+      return text(
+        '입점 승인',
+        options.audience === 'admin' && event.reason === SHOP_APPROVED_BY_AI ? 'AI 자동' : null,
+      );
     case 'shop_rejected':
       return text('입점 반려', event.reason);
     case 'slot_created':

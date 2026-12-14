@@ -5,6 +5,7 @@
 export * from './admin';
 export * from './admin-notice';
 export * from './ads';
+export * from './ai';
 export * from './banks';
 export * from './catalog';
 export * from './cron';

@@ -15,6 +15,8 @@ import {
 } from '@/features/slot-status/slot-status';
 import type { KeptWindowSlot, WindowState } from '@/server/slot-windows/types';
 
+import type { ChosenOption } from '../reservations/reservation-detail';
+
 /** 대시보드 매물 한 줄(화면으로 넘기는 값이라 시각은 ISO 문자열) */
 export type DashboardSlot = {
   kind: 'slot';
@@ -46,6 +48,12 @@ export type DashboardSlot = {
   /** '취소' 매물로 재등록한 새 매물(O13). 없으면 null */
   relistedSlotId: string | null;
 };
+
+/**
+ * "처리 필요" 줄(#21 Q12). 줄에서 [방문 완료]를 누르면 하지 않은 옵션을 고르게(S-111 ②) 손님이 고른 옵션을 같이 읽는다.
+ * 고르지 않았으면 빈 목록
+ */
+export type NeedsVisitSlot = DashboardSlot & { chosenOptions: ChosenOption[] };
 
 /** 대시보드 시간대 매물 한 줄(#308). 안에서 들어온 예약은 매물 줄(windowId)로 따로 나온다 */
 export type DashboardWindow = {

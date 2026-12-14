@@ -34,6 +34,7 @@ import {
   type DashboardSlot,
   type DashboardWindow,
   keptSlotsNotice,
+  type NeedsVisitSlot,
   onHold,
   ROW_DETAIL_HINT,
   rowDetailHref,
@@ -277,8 +278,8 @@ export function NeedsVisitCard({
   slots,
   onVisit,
 }: {
-  slots: DashboardSlot[];
-  onVisit: (slot: DashboardSlot, result: VisitResult) => void;
+  slots: NeedsVisitSlot[];
+  onVisit: (slot: NeedsVisitSlot, result: VisitResult) => void;
 }) {
   return (
     <Card className="border-warning/60">
