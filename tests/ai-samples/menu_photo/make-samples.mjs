@@ -888,7 +888,9 @@ function itemHtml(item, sample) {
       ? ` <span class="t">(${smudge(minutes, item.smudge === 'time', sample.smudgeKind)})</span>`
       : '');
   const timeCell =
-    sample.time === 'col' ? `<td class="t">${smudge(minutes, item.smudge === 'time', sample.smudgeKind)}</td>` : '';
+    sample.time === 'col'
+      ? `<td class="t">${smudge(minutes, item.smudge === 'time', sample.smudgeKind)}</td>`
+      : '';
   const price = item.range ?? priceText(item.p, sample.price);
   const old = item.old ? `<s class="old">${priceText(item.old, sample.price)}</s> ` : '';
   const row = `<tr><td>${nameCell}</td>${timeCell}<td class="p">${old}${smudge(price, item.smudge === 'price', sample.smudgeKind)}</td></tr>`;
@@ -1041,7 +1043,10 @@ for (const sample of SAMPLES) {
   if (sample.lowres) {
     // 작게 찍은 사진을 다시 크게 늘린다(글자가 뭉개진 낮은 해상도)
     const small = await browser.newPage({
-      viewport: { width: Math.round(1000 * sample.lowres), height: Math.round(1250 * sample.lowres) },
+      viewport: {
+        width: Math.round(1000 * sample.lowres),
+        height: Math.round(1250 * sample.lowres),
+      },
     });
     await small.setContent(
       `<style>${CSS}body{width:auto;height:100vh}.stage{transform:scale(${sample.lowres})}</style><div class="stage">${inner}</div>`,
@@ -1062,9 +1067,12 @@ for (const sample of SAMPLES) {
       (index) => document.querySelectorAll('tr:not(.opt)')[index].getBoundingClientRect().top,
       sample.cropAfter,
     );
-    await page.evaluate((shift) => {
-      document.querySelector('.stage').style.transform = `translateY(${shift}px)`;
-    }, 1250 - (rowTop + 3));
+    await page.evaluate(
+      (shift) => {
+        document.querySelector('.stage').style.transform = `translateY(${shift}px)`;
+      },
+      1250 - (rowTop + 3),
+    );
   }
   await page.screenshot({ path: join(HERE, file), type: 'jpeg', quality: 72 });
   const answer = { about: sample.about, files: [file], expect: expectOf(sample) };
