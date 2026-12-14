@@ -33,8 +33,18 @@ async function approvedShop(tx: TestTx, name: string, reviewedDaysAgo = 60) {
   return createTestShop(tx, { name, status: 'approved', reviewedAt: daysAgo(reviewedDaysAgo) });
 }
 
-async function addSlot(tx: TestTx, shop: TestShop, createdAt: Date, windowId?: string) {
-  await tx.insert(slots).values(testSlot(shop, '10:00', '11:00', { createdAt, windowId }));
+/**
+ * 매물 하나를 올린 시각(createdAt)으로 넣는다. 같은 메뉴·같은 시작 시각 매물은 하나만이라(slots_same_menu_start_unique)
+ * 한 샵에 두 번 넣으면 시작 시각을 다르게 준다
+ */
+async function addSlot(
+  tx: TestTx,
+  shop: TestShop,
+  createdAt: Date,
+  options: { start?: string; end?: string; windowId?: string } = {},
+) {
+  const { start = '10:00', end = '11:00', windowId } = options;
+  await tx.insert(slots).values(testSlot(shop, start, end, { createdAt, windowId }));
 }
 
 async function addWindow(tx: TestTx, shop: TestShop, createdAt: Date) {
@@ -73,7 +83,7 @@ describeDb('활동이 줄어든 샵 (실제 DB)', () => {
       const edge = await approvedShop(tx, '딱 14일 샵');
       const recent = await approvedShop(tx, '13일 전 샵');
       await addSlot(tx, old, daysAgo(30));
-      await addSlot(tx, old, daysAgo(20));
+      await addSlot(tx, old, daysAgo(20), { start: '12:00', end: '13:00' });
       await addSlot(tx, just, daysAgo(14, -1000));
       await addSlot(tx, edge, daysAgo(14));
       await addSlot(tx, recent, daysAgo(13));
@@ -96,7 +106,7 @@ describeDb('활동이 줄어든 샵 (실제 DB)', () => {
       await addWindow(tx, windowRecent, daysAgo(3));
       const cellOnly = await approvedShop(tx, '칸만 최근 샵');
       const windowId = await addWindow(tx, cellOnly, daysAgo(20));
-      await addSlot(tx, cellOnly, daysAgo(2), windowId);
+      await addSlot(tx, cellOnly, daysAgo(2), { windowId });
 
       const { shops: rows } = await selectInactiveShops(tx, NOW, LIMIT);
       expect(only(rows, [windowRecent, cellOnly]).map((row) => [row.name, row.lastSlotAt])).toEqual(
