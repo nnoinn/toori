@@ -173,7 +173,7 @@ export function toMenuDraft(
     const priceRange = item.price === null ? '' : tidy(item.priceRange);
     if (item.price === null) checks.push('noPrice');
     else if (priceRange) checks.push('priceRange');
-    let durationMinutes = 60;
+    let durationMinutes = DRAFT_NO_DURATION;
     if (item.durationMinutes === null) checks.push('noDuration');
     else {
       const rounded = MENU_DURATION_OPTIONS.includes(item.durationMinutes)
