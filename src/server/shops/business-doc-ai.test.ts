@@ -69,6 +69,28 @@ describe('readBusinessDoc 등록증 읽기', () => {
     });
   });
 
+  it("업태·종목 앞에 붙은 칸 이름('업태 ', '종목:')은 떼고, 떼고 나서 비면 null", async () => {
+    const labeled: BusinessDocAnswer = {
+      ...answer,
+      businessType: '업태 서비스업, 도매 및 소매업',
+      businessItem: '종목: ',
+    };
+    const readFiles = vi.fn<ReadFilesWithAi<BusinessDocAnswer>>(async () =>
+      ok({ value: labeled, model: 'claude-haiku-5-5' }),
+    );
+    const read = await readBusinessDoc(readFiles, { ownerId: 'owner-1', file });
+    expect(read.ok && read.readValues).toMatchObject({
+      businessType: '서비스업, 도매 및 소매업',
+      businessItem: null,
+    });
+    // 칸 이름이 값 가운데에 있으면 그대로 둔다
+    readFiles.mockResolvedValueOnce(
+      ok({ value: { ...answer, businessItem: '네일 종목 미용업' }, model: 'claude-haiku-5-5' }),
+    );
+    const again = await readBusinessDoc(readFiles, { ownerId: 'owner-1', file });
+    expect(again.ok && again.readValues.businessItem).toBe('네일 종목 미용업');
+  });
+
   it('원장님이 적은 값은 지시문에 넣지 않는다(AI는 등록증만 본다)', () => {
     for (const value of Object.values(applied)) {
       if (value) expect(BUSINESS_DOC_INSTRUCTION).not.toContain(value);

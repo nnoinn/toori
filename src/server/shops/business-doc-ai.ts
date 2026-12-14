@@ -39,6 +39,8 @@ export const BUSINESS_DOC_INSTRUCTION = [
   '- businessItem: 종목. 여러 개면 쉼표로 이어서',
   '규칙',
   '- 보이는 글자를 그대로 옮기고, 고치거나 짐작해서 채우지 마세요.',
+  "- '업태'·'종목'·'상호' 같은 칸 이름은 빼고 값만 옮기세요.",
+  '- 사진이 옆으로 돌아가 있거나 비스듬하면 바로 세워서 읽으세요.',
   '- 문서에 없거나, 흐리거나 잘려서 확실하지 않은 칸은 null로 두세요.',
 ].join('\n');
 
@@ -86,8 +88,8 @@ export async function readBusinessDoc(
       representativeName: clean(values.representativeName),
       openedOn: clean(values.openedOn),
       address: clean(values.address),
-      businessType: clean(values.businessType),
-      businessItem: clean(values.businessItem),
+      businessType: withoutLabel(values.businessType, '업태'),
+      businessItem: withoutLabel(values.businessItem, '종목'),
     },
     model: read.data.model,
   };
@@ -156,6 +158,17 @@ export function compareBusinessDoc(
 function clean(value: string | null): string | null {
   const trimmed = value?.trim() ?? '';
   return trimmed === '' ? null : trimmed;
+}
+
+/**
+ * AI가 칸 이름까지 옮긴 값('업태 서비스업', '종목: 미용업')에서 앞의 칸 이름을 뗀다. 떼고 나서 비면 null.
+ * 지시문에 '칸 이름은 빼고'를 적어도 Haiku가 업태 앞에 '업태'를 자주 붙였다(견본 시험 12/14, tests/ai-samples)
+ */
+function withoutLabel(value: string | null, label: string): string | null {
+  const cleaned = clean(value);
+  return cleaned === null
+    ? null
+    : clean(cleaned.replace(new RegExp(`^${label}\\s*[:：]?\\s*`), ''));
 }
 
 function digitsOf(value: string): string {
