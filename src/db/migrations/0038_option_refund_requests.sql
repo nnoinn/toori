@@ -24,7 +24,7 @@ CREATE TABLE "option_refund_requests" (
 	"reject_reason" text,
 	CONSTRAINT "option_refund_requests_status_check" CHECK ("option_refund_requests"."status" in ('pending', 'admin_review', 'answered', 'closed')),
 	CONSTRAINT "option_refund_requests_due_check" CHECK ("option_refund_requests"."answer_due_at" > "option_refund_requests"."requested_at"),
-	CONSTRAINT "option_refund_requests_answered_check" CHECK (("option_refund_requests"."status" = 'answered') = ("option_refund_requests"."answered_at" is not null)),
+	CONSTRAINT "option_refund_requests_answered_check" CHECK (("option_refund_requests"."status" = 'answered') = ("option_refund_requests"."answered_at" is not null) and ("option_refund_requests"."answered_at" is null) = ("option_refund_requests"."answered_by" is null)),
 	CONSTRAINT "option_refund_requests_escalated_check" CHECK ("option_refund_requests"."status" <> 'admin_review' or "option_refund_requests"."escalated_at" is not null),
 	CONSTRAINT "option_refund_requests_reject_reason_check" CHECK ("option_refund_requests"."reject_reason" is null or ("option_refund_requests"."status" = 'answered' and btrim("option_refund_requests"."reject_reason") <> ''))
 );
@@ -35,11 +35,11 @@ ALTER TABLE "refunds" ADD COLUMN "option_request_id" uuid;--> statement-breakpoi
 ALTER TABLE "option_refund_request_items" ADD CONSTRAINT "option_refund_request_items_request_id_option_refund_requests_id_fk" FOREIGN KEY ("request_id") REFERENCES "public"."option_refund_requests"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "option_refund_requests" ADD CONSTRAINT "option_refund_requests_reservation_id_reservations_id_fk" FOREIGN KEY ("reservation_id") REFERENCES "public"."reservations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "option_refund_requests" ADD CONSTRAINT "option_refund_requests_answered_by_profiles_id_fk" FOREIGN KEY ("answered_by") REFERENCES "public"."profiles"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-CREATE UNIQUE INDEX "option_refund_requests_open_unique" ON "option_refund_requests" USING btree ("reservation_id") WHERE "option_refund_requests"."status" in ('pending');--> statement-breakpoint
+CREATE UNIQUE INDEX "option_refund_requests_open_unique" ON "option_refund_requests" USING btree ("reservation_id") WHERE "option_refund_requests"."status" in ('pending', 'admin_review');--> statement-breakpoint
 CREATE INDEX "option_refund_requests_reservation_id_requested_at_idx" ON "option_refund_requests" USING btree ("reservation_id","requested_at");--> statement-breakpoint
 CREATE INDEX "option_refund_requests_pending_due_idx" ON "option_refund_requests" USING btree ("answer_due_at") WHERE "option_refund_requests"."status" = 'pending';--> statement-breakpoint
 CREATE INDEX "option_refund_requests_admin_review_idx" ON "option_refund_requests" USING btree ("escalated_at") WHERE "option_refund_requests"."status" = 'admin_review';--> statement-breakpoint
 ALTER TABLE "refunds" ADD CONSTRAINT "refunds_option_request_id_option_refund_requests_id_fk" FOREIGN KEY ("option_request_id") REFERENCES "public"."option_refund_requests"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "refunds_option_request_unique" ON "refunds" USING btree ("option_request_id") WHERE "refunds"."option_request_id" is not null;--> statement-breakpoint
-CREATE UNIQUE INDEX "refunds_option_skipped_unique" ON "refunds" USING btree ("reservation_id") WHERE "refunds"."reason" = 'option_skipped';--> statement-breakpoint
+CREATE UNIQUE INDEX "refunds_option_skipped_unique" ON "refunds" USING btree ("reservation_id") WHERE "refunds"."reason" = 'option_skipped' and "refunds"."option_request_id" is null;--> statement-breakpoint
 ALTER TABLE "refunds" ADD CONSTRAINT "refunds_option_request_check" CHECK ("refunds"."option_request_id" is null or "refunds"."reason" = 'option_skipped');
