@@ -19,6 +19,7 @@ import { WITHDRAWAL_ERRORS } from '@/server/accounts/withdrawal-errors';
 import { hasRestorableWithdrawal } from '@/server/accounts/withdrawal-restore-store';
 import { encryptAccountNumber } from '@/server/payouts/account-crypto';
 import { BANK_CODES, SHOP_CATEGORIES, type ShopCategory } from '@/server/policy';
+import { scheduleShopReview } from '@/server/shops/ai-review';
 import { checkBusinessWithNts, ntsBlockError, ntsRecord } from '@/server/shops/nts';
 import { assertBusinessDocPath } from '@/server/storage';
 
@@ -100,6 +101,7 @@ export type CreateOwnerAccountResult =
  * 원장님 계정·샵(승인 대기)·정산 계좌·약관 동의를 한 번에 만든다.
  * 좌표·지역은 화면에서 받지 않고 서버가 geocodeAddress(#51)로 만든다. 계좌번호는 암호화해서 저장하고 뒷자리 4개만 따로 둔다.
  * 전화번호는 하이픈 넣은 모양으로 맞춘다. 성공하면 원장님 모드로 두고 결과를 돌려준다(화면이 /owner로 이동).
+ * 저장한 뒤 AI 입점 심사(scheduleShopReview, A-115)를 응답 뒤로 예약한다.
  * 되살리기 기간 안에 탈퇴한 원장님 계정이 있으면 새로 만들지 않고 WITHDRAWN_RESTORABLE(가입 화면이 [계정 되살리기]를 안내, #154)
  */
 export async function createOwnerAccount(
@@ -181,6 +183,8 @@ export async function createOwnerAccount(
   }
   if (!saved) return fail('ALREADY_EXISTS', ALREADY_EXISTS_MESSAGE);
 
+  // 응답을 보낸 뒤 AI 입점 심사(A-115). 모두 맞으면 자동 승인되고, 아니면 승인 대기로 운영자가 본다
+  scheduleShopReview(saved.shopId);
   (await cookies()).set(ACCOUNT_MODE_COOKIE, 'owner', ACCOUNT_MODE_COOKIE_OPTIONS);
   return ok(saved);
 }

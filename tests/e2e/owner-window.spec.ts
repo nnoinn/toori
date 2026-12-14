@@ -59,6 +59,8 @@ test.afterEach(async () => {
   await withDb(async (sql) => {
     const created = () => sql`
       select id from slot_windows where shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and created_at >= ${since}`;
+    // 홀딩 기록(X-305)이 칸·시간대를 가리켜서 먼저 지운다
+    await sql`delete from slot_hold_logs where window_id in (${created()})`;
     await sql`delete from slots where window_id in (${created()})`;
     await sql`delete from slot_window_menus where window_id in (${created()})`;
     await sql`delete from slot_windows where id in (${created()})`;

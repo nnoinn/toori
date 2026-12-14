@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assertBusinessDocPath,
   assertShopImagePath,
+  businessDocContentType,
   isInquiryPhotoPath,
   newBusinessDocPath,
   newInquiryPhotoPath,
@@ -31,6 +32,15 @@ describe('경로 만들기', () => {
     expect(newBusinessDocPath({ shopId: SHOP }, 'image/jpeg')).toMatch(
       new RegExp(`^shops/${SHOP}/[0-9a-f-]{36}\\.jpg$`),
     );
+  });
+
+  it('등록증 경로의 확장자로 파일 형식을 안다(AI 입점 심사가 내려받을 때)', () => {
+    expect(businessDocContentType(`users/${USER}/${FILE}.jpg`)).toBe('image/jpeg');
+    expect(businessDocContentType(`shops/${SHOP}/${FILE}.png`)).toBe('image/png');
+    expect(businessDocContentType(`shops/${SHOP}/${FILE}.webp`)).toBe('image/webp');
+    expect(businessDocContentType(`shops/${SHOP}/${FILE}.PDF`)).toBe('application/pdf');
+    expect(businessDocContentType(`shops/${SHOP}/${FILE}.gif`)).toBeNull();
+    expect(businessDocContentType('jpg')).toBeNull();
   });
 
   it('등록증은 PDF면 .pdf', () => {

@@ -10,6 +10,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 // 판매 전 매물은 예약 현황 칸이나 주소로 수정 화면을 열어 고칠 수 있다. 열 때 서버가 메뉴·시각을 확인해서 문제없으면
 // ③ 할인율부터 연다(#23 B2). 할인율을 바꾸면 할인가를 다시 계산하고 상태는 그대로다. 게시예정 매물의 시각을 옮기면
 // 게시 시각을 새 시작 48시간 전으로 다시 정한다(SLOT-08). 예약됨·고객이 결제 중인 매물은 수정 화면이 이유만 보여준다(SLOT-06).
+// 수정 화면 옆 손님 카드 미리보기(#839 ①, SLOT-16)는 지금 값으로 열리고, 할인율을 바꾸면 저장하기 전에 바뀐다.
 // 매물이 없는 시드 원장님 L(샘플 헤어 정왕, scripts/seed-data.mjs)에 테스트가 매물과 예약을 직접 넣고, 끝나면 지운다.
 // 시흥시 샵이라 고객 화면에 나오지 않는다. 메뉴 "커트" 60분, 월요일 휴무, 화~토 10:00~20:00, 일 10:00~19:00.
 // 샵 L은 주간 권유·튜토리얼 E2E도 쓴다. E2E는 하나씩 차례로 돌고(playwright.config.ts workers 1),
@@ -20,6 +21,8 @@ const OWNER_EMAIL = 'owner-l@seed.test';
 // 이미 이용 이력이 있는 B로 한다
 const CUSTOMER_EMAIL = 'customer-b@seed.test';
 const MENU = '커트';
+// 샵 L 이름(scripts/seed-data.mjs). 손님 카드 미리보기에 보인다
+const SHOP_NAME = '샘플 헤어 정왕';
 // 이 테스트가 넣은 주문 표시(scripts/dev-db.mjs bookingRows의 paymentPrefix). 끝나면 이것으로 찾아 지운다
 const PAYMENT_PREFIX = 'e2e_slot_edit_';
 const RATE = 30;
@@ -125,16 +128,25 @@ test('판매 전 매물은 수정 화면에서 할인율과 시각을 고치고,
   await expect(page.getByText('③ 얼마나 할인할까요?')).toBeVisible();
   const rates = page.getByRole('radiogroup', { name: '할인율' });
   await expect(rates.getByRole('radio', { name: `${RATE}%` })).toBeChecked();
+  // 옆의 손님 카드 미리보기(#839 ①)는 손님 목록과 같은 카드에 지금 값(샵·메뉴·30% 할인가)을 넣어 보여 준다
+  const preview = page.getByRole('region', { name: '손님에게 이렇게 보여요' });
+  await expect(preview).toContainText(SHOP_NAME);
+  await expect(preview).toContainText(MENU);
+  await expect(preview).toContainText(`${RATE}%${won(salePriceOf(shop.menu.listPrice, RATE))}`);
 
-  // 2. 할인율을 40%로 바꾸고 [저장하기] → 고친 매물: 할인가는 정가 × (1 − 40%), 상태·시각·게시 시각은 그대로
+  // 2. 할인율을 40%로 바꾸면 저장하기 전에 미리보기가 바뀐다. [저장하기] → 고친 매물: 할인가는 정가 × (1 − 40%),
+  //    상태·시각·게시 시각은 그대로
   await rates.getByRole('radio', { name: `${NEW_RATE}%` }).click();
+  await expect(preview).toContainText(
+    `${NEW_RATE}%${won(salePriceOf(shop.menu.listPrice, NEW_RATE))}`,
+  );
   await page.getByRole('button', { name: '저장하기', exact: true }).click();
   await expect(page.getByText('매물을 고쳤어요')).toBeVisible();
   expect(await slotOf(ids.near), '할인율만 바뀐다').toEqual({
     ...inserted.near,
     discountRate: NEW_RATE,
     // 할인가는 정가 × (1 − 할인율)을 그대로(원 미만 버림, S-203)
-    salePrice: Math.floor((shop.menu.listPrice * (100 - NEW_RATE)) / 100),
+    salePrice: salePriceOf(shop.menu.listPrice, NEW_RATE),
   });
 
   // 3. 게시예정 매물: ③에서 [이전] → ② 다른 시각(15:00) → [다음] → ③ → [저장하기]
@@ -183,6 +195,16 @@ function startTimes(page: Page) {
 }
 
 /** 시드 원장님 L의 샵과 메뉴 "커트" */
+/** 할인가: 정가 × (1 − 할인율)을 그대로(원 미만 버림, S-203) */
+function salePriceOf(listPrice: number, rate: number): number {
+  return Math.floor((listPrice * (100 - rate)) / 100);
+}
+
+/** 화면의 금액 모양. 예: 17,500원 */
+function won(amount: number): string {
+  return `${amount.toLocaleString('ko-KR')}원`;
+}
+
 async function readShop(): Promise<Shop> {
   return withDb(async (sql) => {
     const [shop] = await sql<Omit<Shop, 'menu'>[]>`

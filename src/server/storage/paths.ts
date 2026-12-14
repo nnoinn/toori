@@ -80,6 +80,15 @@ export function newShopImagePath(shopId: string, contentType: UploadContentType)
   return `${shopId}/${fileName(contentType)}`;
 }
 
+/** 사업자등록증 경로의 확장자로 파일 형식을 안다(서버가 만든 경로라 확장자가 형식과 같다). 모르는 확장자면 null */
+export function businessDocContentType(path: string): BusinessDocContentType | null {
+  const dot = path.lastIndexOf('.');
+  if (dot < 0) return null;
+  const extension = path.slice(dot + 1).toLowerCase();
+  const found = Object.entries(EXTENSIONS).find(([, value]) => value === extension);
+  return found ? (found[0] as BusinessDocContentType) : null;
+}
+
 /** 새 사업자등록증 경로(business-docs 버킷 안) */
 export function newBusinessDocPath(
   owner: BusinessDocOwner,

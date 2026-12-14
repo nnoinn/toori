@@ -7,6 +7,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import {
+  adminActions,
   coupons,
   customers,
   orders,
@@ -19,16 +20,23 @@ import {
   termsAgreements,
 } from '@/db/schema';
 
+import { SHOP_AUTO_APPROVE_ACTION } from '@/db/schema/admin';
+
 import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  createTestUser,
   testSlot,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import { toHistoryPage } from './history-page';
 import { readCustomerHistory, readOwnerHistory, readOwnerShopId } from './history-store';
-import { type AccountHistoryKind, HISTORY_CATEGORY_KINDS } from './history-types';
+import {
+  type AccountHistoryKind,
+  HISTORY_CATEGORY_KINDS,
+  SHOP_APPROVED_BY_AI,
+} from './history-types';
 
 const at = (iso: string) => new Date(iso);
 /** 이 시각 뒤에 생긴 기록(테스트가 시각을 넣지 않은 것)은 보지 않는다 */
@@ -452,6 +460,64 @@ describeDb('계정 이력 (실제 DB)', () => {
         endAt: '2026-11-02T05:30:00.000Z',
         designerName: '지수',
       });
+    });
+  });
+
+  it('원장님 이력: AI 자동 승인(A-115)은 입점 승인 한 줄이고 reason에 AI 표시. 운영자 승인은 표시 없이, 반려는 메모. 다른 샵 것은 빼고', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const other = await createTestShop(tx, { status: 'approved' });
+      const adminId = await createTestUser(tx);
+      const action = (
+        values: Partial<typeof adminActions.$inferInsert> & { action: string; createdAt: Date },
+      ) =>
+        tx
+          .insert(adminActions)
+          .values({ adminId, targetType: 'shop', targetId: shop.shopId, ...values })
+          .returning({ id: adminActions.id })
+          .then(([row]) => row.id);
+      const rejected = await action({
+        action: 'shop.reject',
+        memo: '등록증이 흐려요',
+        createdAt: at('2026-10-02T00:00:00Z'),
+      });
+      const byAdmin = await action({
+        action: 'shop.approve',
+        memo: '확인함',
+        createdAt: at('2026-10-03T00:00:00Z'),
+      });
+      const byAi = await action({
+        action: SHOP_AUTO_APPROVE_ACTION,
+        adminId: null,
+        createdAt: at('2026-10-04T00:00:00Z'),
+      });
+      // 다른 샵의 AI 자동 승인과, 이 샵의 다른 일(사업자 정보 수정)은 빼야 한다
+      await action({
+        action: SHOP_AUTO_APPROVE_ACTION,
+        adminId: null,
+        targetId: other.shopId,
+        createdAt: at('2026-10-05T00:00:00Z'),
+      });
+      await action({ action: 'shop.business_update', createdAt: at('2026-10-06T00:00:00Z') });
+
+      const page = toHistoryPage(
+        await readOwnerHistory(tx, {
+          shopId: shop.shopId,
+          now: at('2026-11-14T00:00:00Z'),
+          from: null,
+          before: BEFORE,
+          kinds: ['shop_approved', 'shop_rejected'],
+          take: 30,
+        }),
+        1,
+        30,
+      );
+      expect(page.events.map((event) => [event.key, event.reason])).toEqual([
+        [`shop_approved:${byAi}`, SHOP_APPROVED_BY_AI],
+        [`shop_approved:${byAdmin}`, null],
+        [`shop_rejected:${rejected}`, '등록증이 흐려요'],
+      ]);
+      expect(page.total).toBe(3);
     });
   });
 

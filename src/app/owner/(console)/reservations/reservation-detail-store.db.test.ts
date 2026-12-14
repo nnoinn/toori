@@ -1,11 +1,12 @@
 // 원장님 예약 상세 조회가 그 샵 예약만 예약자 정보와 같이 읽는지 실제 DB로 본다(O11, S-403, X-102).
 // 이의제기(S-407)는 접수 시각·상태·결론만 읽고 손님이 쓴 내용과 운영자 메모는 읽지 않는지도 본다.
+// 손님이 고른 추가 요금 옵션과 방문 처리 때 뺀 옵션(S-111 ②)도 같이 읽는지 본다.
 // TEST_DATABASE_URL이 있을 때만 돈다(PR 자동 검사). docs/tech-guide.md 3-4 "DB 테스트"
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { customers, disputes, slots } from '@/db/schema';
+import { customers, disputes, orders, slots } from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -58,6 +59,11 @@ describeDb('원장님 예약 상세 조회 (실제 DB)', () => {
         listPrice: slot.listPrice,
         discountRate: slot.discountRate,
         salePrice: slot.salePrice,
+        // 옵션을 고르지 않은 예약은 빈 목록과 0이다
+        chosenOptions: [],
+        optionsAmount: 0,
+        skippedOptionIds: [],
+        skippedOptionsAmount: 0,
         newCustomerOnly: slot.newCustomerOnly,
         customerName: '김투리',
         customerPhone: '010-1234-5678',
@@ -65,6 +71,51 @@ describeDb('원장님 예약 상세 조회 (실제 DB)', () => {
       });
       // toEqual이 칸을 모두 맞춰 보지만, 닉네임 값이 어느 칸에도 없다는 것을 한 번 더 적어 둔다
       expect(Object.values(found ?? {})).not.toContain('투리팬');
+    });
+  });
+
+  it('손님이 고른 옵션(주문에 복사된 순서, 묶음 이름은 빼고)과 방문 처리 때 뺀 옵션을 같이 읽는다(S-111 ②)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const customer = await createTestCustomer(tx);
+      // 옵션은 방문 처리 때만 뺄 수 있어서(reservations_skipped_options_visited_check) 방문 완료 예약으로 만든다
+      const { order, reservation } = await createTestReservation(
+        tx,
+        shop,
+        customer.customerId,
+        '14:00',
+        '15:00',
+        'completed',
+        {
+          visitResult: 'visited',
+          visitRecordedAt: new Date('2026-11-01T15:00:00+09:00'),
+          skippedOptionIds: ['clinic'],
+          skippedOptionsAmount: 10000,
+        },
+      );
+      await tx
+        .update(orders)
+        .set({
+          extraOptions: [
+            { id: 'long', name: '어깨 아래 기장', amount: 5000, group: '기장' },
+            { id: 'clinic', name: '클리닉', amount: 10000 },
+          ],
+          optionsAmount: 15000,
+        })
+        .where(eq(orders.id, order.id));
+
+      const found = await selectOwnerReservation(tx, shop.shopId, reservation.id);
+      expect(found).toMatchObject({
+        chosenOptions: [
+          { id: 'long', name: '어깨 아래 기장', amount: 5000 },
+          { id: 'clinic', name: '클리닉', amount: 10000 },
+        ],
+        optionsAmount: 15000,
+        skippedOptionIds: ['clinic'],
+        skippedOptionsAmount: 10000,
+      });
+      // 묶음 이름은 손님이 고를 때만 쓰여서 원장님 화면으로 넘기지 않는다
+      expect(found?.chosenOptions[0]).not.toHaveProperty('group');
     });
   });
 

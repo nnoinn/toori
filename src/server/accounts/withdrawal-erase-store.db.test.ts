@@ -12,6 +12,7 @@ import {
   payoutAccounts,
   profiles,
   shopImages,
+  shopReviews,
   shops,
 } from '@/db/schema';
 
@@ -204,6 +205,87 @@ describeDb('탈퇴 30일 뒤 개인정보 지우기 저장 (실제 DB)', () => {
         .from(accountWithdrawals)
         .where(eq(accountWithdrawals.id, owner.withdrawalId));
       expect(withdrawal.erasedAt).toEqual(NOW);
+    });
+  });
+
+  it('원장님: AI 입점 심사(A-115)에서 읽은 값을 지우고 걸린 이유는 코드만 차례대로 남긴다. 다른 샵의 심사는 그대로', async () => {
+    await withRollback(async (tx) => {
+      const owner = await withdrawOwner(tx, daysAgo(31));
+      const other = await createTestShop(tx);
+      const read = {
+        businessRegistrationNumber: '123-45-67891',
+        businessName: '테스트 미용실',
+        representativeName: '박원장',
+        openedOn: '2026-01-01',
+        address: '경기도 안산시 단원구 테스트로 1',
+        businessType: '서비스업',
+        businessItem: '미용업',
+      };
+      const issues = [
+        { code: 'representative_mismatch', applied: '테스트 원장', document: '박원장' },
+        { code: 'same_business_shops', count: 2 },
+        { code: 'outside_service_area', applied: '경기 수원시 장안구' },
+      ];
+      const review = (shopId: string, appliedAt: Date) => ({
+        shopId,
+        appliedAt,
+        checkedAt: appliedAt,
+        model: 'claude-haiku-5-5',
+        readValues: read,
+      });
+      await tx.insert(shopReviews).values([
+        { ...review(owner.shopId, daysAgo(60)), result: 'needs_admin', issues },
+        { ...review(owner.shopId, daysAgo(50)), result: 'auto_approved', issues: [] },
+        { ...review(other.shopId, daysAgo(60)), result: 'needs_admin', issues },
+      ]);
+
+      await eraseOwnerData(tx, {
+        withdrawalId: owner.withdrawalId,
+        ownerId: owner.ownerId,
+        now: NOW,
+      });
+
+      const rows = async (shopId: string) =>
+        tx
+          .select({
+            result: shopReviews.result,
+            readValues: shopReviews.readValues,
+            issues: shopReviews.issues,
+            model: shopReviews.model,
+            erasedAt: shopReviews.erasedAt,
+          })
+          .from(shopReviews)
+          .where(eq(shopReviews.shopId, shopId))
+          .orderBy(shopReviews.appliedAt);
+      expect(await rows(owner.shopId)).toEqual([
+        {
+          result: 'needs_admin',
+          readValues: null,
+          issues: [
+            { code: 'representative_mismatch' },
+            { code: 'same_business_shops' },
+            { code: 'outside_service_area' },
+          ],
+          model: 'claude-haiku-5-5',
+          erasedAt: NOW,
+        },
+        {
+          result: 'auto_approved',
+          readValues: null,
+          issues: [],
+          model: 'claude-haiku-5-5',
+          erasedAt: NOW,
+        },
+      ]);
+      expect(await rows(other.shopId)).toEqual([
+        {
+          result: 'needs_admin',
+          readValues: read,
+          issues,
+          model: 'claude-haiku-5-5',
+          erasedAt: null,
+        },
+      ]);
     });
   });
 
