@@ -130,6 +130,7 @@ function toReadOptions(options: MenuPhotoAnswer['items'][number]['options']): Re
 export function toReadMenuItems(category: ShopCategory, answer: MenuPhotoAnswer): ReadMenuItem[] {
   return answer.items.flatMap((item) => {
     const name = tidy(item.name);
+    if (!name) return [];
     const price = wholeWon(item.price);
     const priceRange = tidy(item.priceRange).slice(0, READ_MENU_TEXT_MAX.priceRange);
     // 소요 시간: 사진에서 읽은 값이 먼저다. 사진에 아예 적혀 있지 않을 때만 그 시술에 보통 걸리는 시간(AI 짐작)을 쓰고,
