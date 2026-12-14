@@ -17,7 +17,11 @@ import { Label } from '@/components/ui/label';
 import { BUSINESS_NUMBER_INPUT, formatBusinessNumber } from '@/lib/business-number';
 import { getBusinessDocUrl } from '@/server/storage/upload';
 
-import { type BusinessInput, validateBusinessInput } from '../../../business-fields';
+import {
+  AI_REVIEW_NOTICE,
+  type BusinessInput,
+  validateBusinessInput,
+} from '../../../business-fields';
 import { FieldError, fieldA11y, FormField } from '../../../form-field';
 import { BUSINESS_DOC_ACCEPT, uploadBusinessDoc } from '../../../join/business-doc';
 import { type BusinessFieldErrors, saveBusinessInfo } from './actions';
@@ -236,6 +240,9 @@ function BusinessInfoEditor({
               >
                 {status.text}
               </span>
+            ) : rejected ? (
+              // 반려 뒤 다시 신청하면 가입 때처럼 AI 입점 심사를 한다(A-115 ②)
+              <span className="text-sm text-muted-foreground">{AI_REVIEW_NOTICE}</span>
             ) : null}
             <Button type="submit" size="lg" disabled={busy}>
               {pending ? '저장 중…' : rejected ? '고쳐서 다시 신청하기' : '저장'}

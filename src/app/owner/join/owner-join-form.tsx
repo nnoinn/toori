@@ -15,6 +15,7 @@ import type { GeocodeCandidate } from '@/features/map/geocode';
 import { SITE_NAME } from '@/lib/site';
 import { createOwnerAccount, type CreateOwnerAccountInput } from '@/server/auth/owner-account';
 
+import { AI_REVIEW_NOTICE } from '../business-fields';
 import { PayoutConfirmDialog, payoutKey } from '../payout-confirm-dialog';
 import { uploadBusinessDoc } from './business-doc';
 import { clearJoinPending, markJoinPending } from './joined-notice';
@@ -192,6 +193,7 @@ export function OwnerJoinForm({ today }: { today: string }) {
           입점 심사와 정산에 꼭 필요한 정보만 받아요. 영업시간·사진·메뉴는 승인을 기다리는 동안 매장
           설정에서 입력하면 돼요.
         </p>
+        <p className="text-sm text-muted-foreground">{AI_REVIEW_NOTICE}</p>
       </div>
 
       <OwnerInfoSection binding={binding} />

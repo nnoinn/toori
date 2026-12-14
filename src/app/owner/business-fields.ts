@@ -8,6 +8,13 @@ import { BANK_CODES, type BankCode } from '@/server/policy';
 
 import { withObjectParticle } from './korean';
 
+/**
+ * 입점 신청·다시 신청 화면의 AI 입점 심사 안내(A-115, #661). 걸린 이유는 원장님에게 보여 주지 않는다(명세 🟡).
+ * 결과(승인·반려)는 지금처럼 알림으로 간다
+ */
+export const AI_REVIEW_NOTICE =
+  '신청하면 AI가 사업자등록증을 먼저 확인해요. 결과는 알림으로 알려 드려요.';
+
 export const OWNER_FIELD_LIMITS = {
   personName: 20,
   businessName: 40,

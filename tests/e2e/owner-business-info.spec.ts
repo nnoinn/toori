@@ -37,6 +37,8 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
   if (!before) return;
   await restoreShopReview(before);
+  // 다시 신청하면 AI 입점 심사가 그 신청의 기록을 남긴다(A-115 ②). 테스트 전 신청 시각이 아닌 기록은 이 테스트가 만든 것이다
+  await deleteAiReviewsExcept(before.appliedAt);
   before = undefined;
 });
 
@@ -105,6 +107,15 @@ test('입점 신청이 반려되면 사유를 보여 주고, 고쳐서 다시 �
     businessName: NEW_BUSINESS_NAME,
   });
 
+  // 4-1. 다시 신청하면 가입 때처럼 AI 입점 심사를 응답 뒤에 한다(A-115 ②, AIREVIEW-07). 다시 신청한 샵은 늘 운영자 확인이고,
+  //      E2E에는 AI 키가 없어서 'AI 확인 실패'가 걸린다(tests/e2e/setup/local-supabase.mjs BLANK_KEYS). 상태는 승인 대기 그대로다
+  await expect
+    .poll(async () => (await currentAiReviews()).map((row) => row.result))
+    .toEqual(['needs_admin']);
+  const [aiReview] = await currentAiReviews();
+  expect(aiReview.issueCodes).toContain('ai_failed');
+  expect((await shopReview()).status).toBe('pending');
+
   // 5. 새로 열면 반려 안내는 없고, 승인 대기라 [저장]으로 고칠 수 있다
   await page.reload();
   await expect(name).toHaveValue(NEW_BUSINESS_NAME);
@@ -152,6 +163,31 @@ async function shopReview(): Promise<ShopReview> {
       from shops where id = (${ownerShopId(sql, OWNER_EMAIL)})`,
   );
   return row;
+}
+
+/**
+ * 원장님 A 샵의 지금 신청(shops.applied_at)에 남은 AI 입점 심사 기록(결과와 걸린 이유 코드).
+ * 신청 시각은 DB 안에서 비교한다(JS 날짜는 밀리초까지라 DB의 마이크로초와 맞지 않는다)
+ */
+async function currentAiReviews() {
+  return withDb(
+    (sql) => sql<{ result: string; issueCodes: string[] }[]>`
+      select r.result,
+        (select coalesce(array_agg(issue->>'code'), '{}') from jsonb_array_elements(r.issues) issue)
+          as "issueCodes"
+      from shop_reviews r join shops s on s.id = r.shop_id and s.applied_at = r.applied_at
+      where s.id = (${ownerShopId(sql, OWNER_EMAIL)})`,
+  );
+}
+
+/** 원장님 A 샵의 AI 입점 심사 기록 중 테스트 전 신청 시각이 아닌 것(이 테스트가 다시 신청해서 생긴 것)을 지운다 */
+async function deleteAiReviewsExcept(appliedAt: Date | null) {
+  await withDb(
+    (sql) => sql`
+      delete from shop_reviews
+      where shop_id = (${ownerShopId(sql, OWNER_EMAIL)})
+        and date_trunc('milliseconds', applied_at) is distinct from ${appliedAt}`,
+  );
 }
 
 /** 원장님 A 샵을 반려로 바꾼다 */
