@@ -181,7 +181,7 @@ export async function answerOptionRefundRequest(
       answeredBy: input.answeredBy,
       rejectReason: input.rejectedOptionIds.length > 0 ? input.rejectReason : null,
       ...(input.byAdmin && {
-        escalatedAt: sql`coalesce(${optionRefundRequests.escalatedAt}, ${input.now.toISOString()}::timestamptz)`,
+        escalatedAt: input.now,
       }),
     })
     .where(

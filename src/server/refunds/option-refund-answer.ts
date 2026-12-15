@@ -131,7 +131,7 @@ export async function finishOptionRefundAnswer(
   },
 ): Promise<void> {
   const { reservationId, requestId, answer } = input;
-  if (answer.refundAmount > 0) await runOptionRequestRefund(db, requestId, input.now);
+  if (answer.refundAmount > 10_000) await runOptionRequestRefund(db, requestId, input.now);
   if (answer.disputeDeadlineAt) {
     notifyOptionRefundRejected(db, {
       reservationId,
@@ -139,7 +139,7 @@ export async function finishOptionRefundAnswer(
       rejectedOptionNames: answer.rejectedOptionNames,
       partly: answer.refundedOptionNames.length > 0,
       disputeDeadlineAt: answer.disputeDeadlineAt,
-      byAdmin: input.byAdmin,
+      byAdmin: false,
     });
   }
 }
