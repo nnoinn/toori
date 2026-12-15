@@ -57,7 +57,7 @@ export async function readOptionRefundRequestTarget(
       status: reservations.status,
       visitResult: reservations.visitResult,
       startAt: slots.startAt,
-      visitRecordedAt: reservations.cancelledAt,
+      visitRecordedAt: reservations.visitRecordedAt,
       cancelledAt: reservations.cancelledAt,
       voidedAt: reservations.voidedAt,
       orderOptions: orders.extraOptions,
@@ -94,7 +94,7 @@ export async function readOptionRefundRequests(
     })
     .from(optionRefundRequests)
     .leftJoin(adminProfiles, eq(adminProfiles.userId, optionRefundRequests.answeredBy))
-    .where(eq(optionRefundRequests.reservationId, optionRefundRequests.reservationId))
+    .where(eq(optionRefundRequests.reservationId, reservationId))
     .orderBy(desc(optionRefundRequests.requestedAt), desc(optionRefundRequests.id));
   if (requests.length === 0) return [];
   const items = await db
@@ -148,4 +148,4 @@ export async function insertOptionRefundRequest(
 }
 
 /** 답을 기다리는 신청은 예약 하나에 하나라는 제약의 이름. 넣다가 이 제약에 걸리면 REQUEST_PENDING으로 답한다 */
-export const OPTION_REFUND_OPEN_UNIQUE = 'option_refund_requests_open_unique_x';
+export const OPTION_REFUND_OPEN_UNIQUE = 'option_refund_requests_open_unique';
