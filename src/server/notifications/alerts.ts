@@ -383,28 +383,35 @@ export function optionRefundRejectedCustomerBody(
   return `${alert.menuName} · ${formatKst(alert.startAt)} · 거절한 옵션: ${rejectedOptionNames.join(', ')}. ${formatKst(disputeDeadlineAt)}까지 이의제기할 수 있어요`;
 }
 
+const OPTION_REFUND_ESCALATED_EVENT = 'reservation.option_refund_escalated';
+
 /**
  * 옵션 환불 신청이 운영자 확인으로 넘어갔을 때 손님에게(S-111 ③ 4번, #825). 원장님이 노쇼로 처리했거나 24시간 안에 답하지 않았을 때다.
- * 신청마다 한 번
+ * 신청마다 한 번. 24시간 넘기기(예약 작업)는 이것을 바로 부르고, 노쇼 처리는 아래 notifyOptionRefundEscalated를 쓴다
  */
+export async function sendOptionRefundEscalated(
+  db: Db,
+  input: { reservationId: string; requestId: string },
+): Promise<void> {
+  const alert = await readReservationAlert(db, input.reservationId);
+  if (!alert) return;
+  await notify(db, {
+    userId: alert.customerUserId,
+    accountType: 'customer',
+    event: OPTION_REFUND_ESCALATED_EVENT,
+    dedupeKey: `${OPTION_REFUND_ESCALATED_EVENT}:customer:${input.requestId}`,
+    title: '옵션 환불 신청은 운영자가 확인할게요',
+    body: `${alert.menuName} · ${formatKst(alert.startAt)}. 확인이 끝나면 알려 드릴게요`,
+    url: `/reservations/${input.reservationId}`,
+  });
+}
+
+/** 원장님이 노쇼로 처리했을 때(서버 함수 안) 응답을 보낸 뒤 손님에게 운영자 확인 알림을 보낸다 */
 export function notifyOptionRefundEscalated(
   db: Db,
   input: { reservationId: string; requestId: string },
 ) {
-  const event = 'reservation.option_refund_escalated';
-  sendAfterResponse(event, async () => {
-    const alert = await readReservationAlert(db, input.reservationId);
-    if (!alert) return;
-    await notify(db, {
-      userId: alert.customerUserId,
-      accountType: 'customer',
-      event,
-      dedupeKey: `${event}:customer:${input.requestId}`,
-      title: '옵션 환불 신청은 운영자가 확인할게요',
-      body: `${alert.menuName} · ${formatKst(alert.startAt)}. 확인이 끝나면 알려 드릴게요`,
-      url: `/reservations/${input.reservationId}`,
-    });
-  });
+  sendAfterResponse(OPTION_REFUND_ESCALATED_EVENT, () => sendOptionRefundEscalated(db, input));
 }
 
 /**

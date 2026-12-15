@@ -197,6 +197,14 @@ const AGREED_CANCEL_LABELS: CountLabels<RemindersSummary['agreedCancels']> = {
   failed: failure('만료 알림 실패', '건'),
 };
 
+const OPTION_REFUND_LABELS: CountLabels<RemindersSummary['optionRefunds']> = {
+  due: count('답 기한 지남', '건'),
+  escalated: count('운영자 확인으로 넘김', '건'),
+  skipped: count('그사이 바뀌어 건너뜀', '건'),
+  failed: failure('넘기기 실패', '건'),
+  notifyFailed: failure('손님 알림 실패', '건'),
+};
+
 const DIGEST_LABELS: CountLabels<Omit<SlotDigestRunSummary['digest'], 'skipped'>> = {
   customers: count('받을 수 있는 고객', '명'),
   sent: count('보냄', '명'),
@@ -250,6 +258,10 @@ const REMINDERS_GROUPS: Groups<RemindersSummary> = {
   agreedCancels: {
     title: '합의 후 취소 요청',
     read: (value) => countParts(value, AGREED_CANCEL_LABELS),
+  },
+  optionRefunds: {
+    title: '옵션 환불 신청',
+    read: (value) => countParts(value, OPTION_REFUND_LABELS),
   },
   ratingPrompts: { title: '별점 묻기', read: (value) => countParts(value, RATING_PROMPT_LABELS) },
   visitPrompts: {

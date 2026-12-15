@@ -1,18 +1,20 @@
-// 예약 리마인드 주소 (W17 ①, 합의 후 취소 정리 #320, 별점 묻기 #691, 방문 처리 알림·자동 처리 #829).
+// 예약 리마인드 주소 (W17 ①, 합의 후 취소 정리 #320, 옵션 환불 신청 넘기기 #825, 별점 묻기 #691, 방문 처리 알림·자동 처리 #829).
 // CRON_SECRET이 맞을 때만 하는지, 자동 처리를 합의 후 취소 정리 뒤에 하는지 본다.
-// 보내기·정리·처리 자체는 reminders.test.ts·agreed-cancel-expiry.test.ts·auto-visit.test.ts가 본다.
+// 보내기·정리·처리 자체는 reminders.test.ts·agreed-cancel-expiry.test.ts·option-refund-escalation.test.ts·auto-visit.test.ts가 본다.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const NOW = new Date('2026-11-12T04:00:00.000Z');
 const SUMMARY = { due: 3, failed: 1 };
 const SWEEP = { expired: 2, closed: 1, failed: 0 };
+const OPTION_REFUNDS = { due: 2, escalated: 1, skipped: 1, failed: 0, notifyFailed: 0 };
 const RATINGS = { due: 4, failed: 0 };
 const VISIT_PROMPTS = { due: 2, failed: 0 };
 const AUTO_VISITS = { due: 3, recorded: 2, skipped: 1, failed: 0 };
 const state = vi.hoisted(() => ({
   send: vi.fn(),
   sweep: vi.fn(),
+  escalate: vi.fn(),
   rate: vi.fn(),
   prompt: vi.fn(),
   auto: vi.fn(),
@@ -34,7 +36,10 @@ vi.mock('@/server/notifications', () => ({
   sendDueReminders: state.send,
   sendRatingPrompts: state.rate,
 }));
-vi.mock('@/server/refunds', () => ({ sweepAgreedCancelRequests: state.sweep }));
+vi.mock('@/server/refunds', () => ({
+  sweepAgreedCancelRequests: state.sweep,
+  escalateDueOptionRefunds: state.escalate,
+}));
 vi.mock('@/server/visits', () => ({
   sendVisitPrompts: state.prompt,
   autoRecordVisits: state.auto,
@@ -56,6 +61,8 @@ beforeEach(() => {
   state.send.mockResolvedValue(SUMMARY);
   state.sweep.mockReset();
   state.sweep.mockResolvedValue(SWEEP);
+  state.escalate.mockReset();
+  state.escalate.mockResolvedValue(OPTION_REFUNDS);
   state.rate.mockReset();
   state.rate.mockResolvedValue(RATINGS);
   state.order = [];
@@ -80,18 +87,20 @@ afterEach(() => {
 });
 
 describe('POST /api/cron/reminders', () => {
-  it('값이 맞으면 서버 시각으로 리마인드를 보내고 합의 후 취소 요청을 정리하고 별점을 묻고 방문 처리 알림·자동 처리를 한 뒤 결과 개수를 돌려준다', async () => {
+  it('값이 맞으면 서버 시각으로 리마인드를 보내고 합의 후 취소 요청을 정리하고 답하지 않은 옵션 환불 신청을 넘기고 별점을 묻고 방문 처리 알림·자동 처리를 한 뒤 결과 개수를 돌려준다', async () => {
     const response = await POST(request('Bearer cron-secret-test'));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       reminders: SUMMARY,
       agreedCancels: SWEEP,
+      optionRefunds: OPTION_REFUNDS,
       ratingPrompts: RATINGS,
       visitPrompts: VISIT_PROMPTS,
       autoVisits: AUTO_VISITS,
     });
     expect(state.send).toHaveBeenCalledWith('db', NOW);
     expect(state.sweep).toHaveBeenCalledWith('db', NOW);
+    expect(state.escalate).toHaveBeenCalledWith('db', NOW);
     expect(state.rate).toHaveBeenCalledWith('db', NOW);
     expect(state.prompt).toHaveBeenCalledWith('db', NOW);
     expect(state.auto).toHaveBeenCalledWith('db', NOW);
@@ -108,6 +117,7 @@ describe('POST /api/cron/reminders', () => {
     expect(response.status).toBe(401);
     expect(state.send).not.toHaveBeenCalled();
     expect(state.sweep).not.toHaveBeenCalled();
+    expect(state.escalate).not.toHaveBeenCalled();
     expect(state.prompt).not.toHaveBeenCalled();
     expect(state.auto).not.toHaveBeenCalled();
   });

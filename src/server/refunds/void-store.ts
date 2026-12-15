@@ -1,6 +1,6 @@
 // 예약 무효(A-108, #423)의 DB 읽기·저장. 서버에서만 부른다.
 // 고객 취소와 같은 방식이다: 포트원을 부르기 전에 진행 중(requested, reason void) 기록을 남기고, 환불이 끝나면 한 트랜잭션에서
-// 무효 시각(voided_at), 예정 예약이면 예약·매물 '취소'(취소한 쪽 admin), 환불 기록 끝, 쓴 쿠폰 돌려주기, 답을 기다리는 합의 후 취소 요청 닫기,
+// 무효 시각(voided_at), 예정 예약이면 예약·매물 '취소'(취소한 쪽 admin), 환불 기록 끝, 쓴 쿠폰 돌려주기, 답을 기다리는 합의 후 취소 요청·옵션 환불 신청 닫기,
 // 아직 묶이지 않은 정산 줄 지우기를 한다. 무효 환불은 예약 하나에 하나(refunds_void_unique)이고, 진행 중 환불도 예약 하나에 하나(refunds_requested_unique)다.
 
 import 'server-only';
@@ -24,6 +24,7 @@ import { hoursUntil } from '@/lib/time';
 import { recordAdminAction } from '@/server/admin/action-store';
 import { reopenSameTimeAfterCancel } from '@/server/slots/same-time';
 
+import { closeOptionRefundRequests } from './option-refund-request-store';
 import { voidBlockReason } from './void-rules';
 
 /** 무효가 끝나 이의제기 결론을 '무효'로 기록할 때의 결론 메모(운영자 이의제기 상세에 보인다) */
@@ -278,6 +279,8 @@ export async function finishVoid(
         eq(agreedCancelRequests.status, 'requested'),
       ),
     );
+  // 답을 기다리던 옵션 환불 신청(S-111 ③)도 닫는다. 남은 돈을 모두 돌려줘서 더 돌려줄 옵션이 없다(#844)
+  await closeOptionRefundRequests(tx, input.reservationId);
 
   // 확인 중인 이의제기가 있으면 결론을 '무효'로 기록한다(이의제기 결론 연결, 11/22). 결론을 기록한 운영자는 무효를 시작한
   // 운영자다(이번에 바로 끝내면 record, 진행 중 기록이 있으면 그 처리 기록 reservation.void)

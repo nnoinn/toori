@@ -60,6 +60,7 @@ const {
   notifyWindowForceClosed,
   optionSkippedCustomerBody,
   sendAgreedCancelResult,
+  sendOptionRefundEscalated,
   visitRecordedByAdminBody,
   voidedCustomerBody,
 } = await import('./alerts');
@@ -680,6 +681,24 @@ describe('받지 않은 옵션 환불 신청 (S-111 ③, #825)', () => {
         url: '/reservations/r-1',
       },
     ]);
+  });
+
+  it('24시간 넘기기(예약 작업)는 같은 알림을 바로 보내고, 실패하면 부른 쪽이 알게 던진다', async () => {
+    await sendOptionRefundEscalated(db, { reservationId: 'r-1', requestId: 'q-1' });
+    // 응답 뒤로 미루지 않는다
+    expect(state.afterTasks).toEqual([]);
+    expect(state.notified).toEqual([
+      expect.objectContaining({
+        userId: 'customer-user',
+        accountType: 'customer',
+        dedupeKey: 'reservation.option_refund_escalated:customer:q-1',
+      }),
+    ]);
+
+    state.notifyError = new Error('push down');
+    await expect(
+      sendOptionRefundEscalated(db, { reservationId: 'r-1', requestId: 'q-2' }),
+    ).rejects.toThrow('push down');
   });
 
   it('신청으로 돌려준 알림은 방문 처리 때 돌려준 알림과 따로, 신청마다 한 번 간다', async () => {

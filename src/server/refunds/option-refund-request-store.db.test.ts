@@ -2,6 +2,7 @@
 // - 신청 규칙 값: 누구 예약인지(손님·샵), 방문 처리 값, 주문에 복사된 옵션(순서 그대로), 돌려준 옵션
 // - 신청 넣기·읽기: 옵션마다 한 줄, 가장 최근 신청부터, 다른 예약의 신청은 섞이지 않음, 운영자가 대신 답했는지
 // - 답을 기다리는 신청이 있으면 둘째 신청은 제약(open_unique)이 막는다(VISIT-07의 저장 몫)
+// - 24시간 넘기기가 고르는 신청(답 기한과 같은 시각부터), 예약이 끝날 때 닫기는 그 예약의 답을 기다리는 신청만
 // - 답하기·운영자 확인 넘기기는 답을 기다리는 신청만 한 번, 결제 값(끝난 환불 합계·진행 중 환불), 신청으로 돌려주는 환불 기록
 // 신청할 수 있는지(시작 전·기한·남은 옵션)는 option-refund-request-rules.test.ts가, 함수 흐름은 option-refund-request.test.ts가 본다
 
@@ -33,9 +34,11 @@ import {
 import {
   addOptionRequestRefund,
   answerOptionRefundRequest,
+  closeOptionRefundRequests,
   escalateOptionRefundRequest,
   insertOptionRefundRequest,
   OPTION_REFUND_OPEN_UNIQUE,
+  readDueOptionRefunds,
   readOptionRefundPayment,
   readOptionRefundRequests,
   readOptionRefundRequestTarget,
@@ -303,6 +306,95 @@ describeDb('옵션 환불 신청 저장 (실제 DB)', () => {
           now: SECOND,
         }),
       ).toBe(false);
+    });
+  });
+
+  it('24시간 넘기기 대상: 답 기한과 같은 시각부터, 기한이 이른 것부터, 원장님 답을 기다리는 신청만 고른다', async () => {
+    await withRollback(async (tx) => {
+      // 이 테스트의 신청만 본다(같은 DB에 다른 신청이 있어도 섞이지 않게)
+      const dueAt = new Date(FIRST.getTime() + DAY);
+      const made = [];
+      for (const answerDueAt of [
+        dueAt,
+        new Date(dueAt.getTime() - 1),
+        new Date(dueAt.getTime() + 1),
+      ]) {
+        const { reservationId } = await setup(tx);
+        const requestId = await insertOptionRefundRequest(tx, {
+          reservationId,
+          optionIds: ['opt-long'],
+          requestedAt: FIRST,
+          answerDueAt,
+        });
+        made.push({ requestId, reservationId });
+      }
+      const [onTime, earlier, later] = made;
+      const answered = await requested(tx);
+      await answerOptionRefundRequest(tx, {
+        requestId: answered.requestId,
+        refundedOptionIds: ['opt-long', 'opt-clinic'],
+        rejectedOptionIds: [],
+        rejectReason: null,
+        answeredBy: answered.shop.createdBy,
+        now: SECOND,
+      });
+      const escalated = await requested(tx);
+      await escalateOptionRefundRequest(tx, { requestId: escalated.requestId, now: SECOND });
+      const closed = await requested(tx);
+      await closeOptionRefundRequests(tx, closed.reservationId);
+
+      const mine = new Set(
+        [onTime, earlier, later, answered, escalated, closed].map((row) => row.requestId),
+      );
+      const dueOf = async (now: Date) =>
+        (await readDueOptionRefunds(tx, { now, limit: 1_000 })).filter((row) =>
+          mine.has(row.requestId),
+        );
+      expect(await dueOf(dueAt)).toEqual([earlier, onTime]);
+      expect(await dueOf(new Date(dueAt.getTime() - 2))).toEqual([]);
+      expect(await readDueOptionRefunds(tx, { now: dueAt, limit: 1 })).toHaveLength(1);
+    });
+  });
+
+  it('예약이 끝나면 그 예약의 답을 기다리던 신청(원장님 답 기다림·운영자 확인)만 닫고, 답한 신청·다른 예약은 그대로다', async () => {
+    await withRollback(async (tx) => {
+      const pending = await requested(tx);
+      const other = await requested(tx);
+      await closeOptionRefundRequests(tx, pending.reservationId);
+      expect(await requestRow(tx, pending.requestId)).toMatchObject({
+        status: 'closed',
+        answeredAt: null,
+        answeredBy: null,
+        rejectReason: null,
+      });
+      const [closed] = await readOptionRefundRequests(tx, pending.reservationId);
+      expect(closed.items.map((item) => item.result)).toEqual([null, null]);
+      expect((await requestRow(tx, other.requestId)).status).toBe('pending');
+      // 닫힌 신청은 답하기로도 넘기기로도 바꾸지 않는다
+      expect(
+        await escalateOptionRefundRequest(tx, { requestId: pending.requestId, now: SECOND }),
+      ).toBe(false);
+
+      const escalated = await requested(tx);
+      await escalateOptionRefundRequest(tx, { requestId: escalated.requestId, now: SECOND });
+      await closeOptionRefundRequests(tx, escalated.reservationId);
+      // 운영자 확인으로 넘긴 시각은 기록으로 남는다
+      expect(await requestRow(tx, escalated.requestId)).toMatchObject({
+        status: 'closed',
+        escalatedAt: SECOND,
+      });
+
+      const answered = await requested(tx);
+      await answerOptionRefundRequest(tx, {
+        requestId: answered.requestId,
+        refundedOptionIds: [],
+        rejectedOptionIds: ['opt-long', 'opt-clinic'],
+        rejectReason: '해 드렸어요',
+        answeredBy: answered.shop.createdBy,
+        now: SECOND,
+      });
+      await closeOptionRefundRequests(tx, answered.reservationId);
+      expect((await requestRow(tx, answered.requestId)).status).toBe('answered');
     });
   });
 

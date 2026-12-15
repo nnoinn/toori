@@ -1,11 +1,12 @@
 // 받지 않은 옵션 환불 신청(S-111 ③, #825)의 DB 읽기·저장. 서버에서만 부른다.
 // 내 예약·내 샵 예약인지와 신청할 수 있는지는 option-refund-request.ts와 rules가 본다.
 // 신청은 예약 줄을 잠근 트랜잭션에서 넣어서, 같은 예약에 두 신청이 동시에 들어와도 하나만 들어간다(답을 기다리는 신청은 하나, open_unique).
-// 답하기(원장님 답·방문 완료 창)와 운영자 확인으로 넘기기도 예약 줄을 잠근 트랜잭션에서 하고, 답을 기다리는 신청만 바꾼다.
+// 답하기(원장님 답·방문 완료 창)도 예약 줄을 잠근 트랜잭션에서 한다. 답하기·넘기기·닫기는 모두 지금 상태를 조건으로 바꿔서,
+// 같은 순간에 겹쳐도 먼저 저장한 쪽만 남는다.
 
 import 'server-only';
 
-import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -212,6 +213,47 @@ export async function escalateOptionRefundRequest(
     )
     .returning({ id: optionRefundRequests.id });
   return escalated.length > 0;
+}
+
+/** 원장님 답 기한이 지났는데 아직 '답 기다림'인 신청. 기한이 이른 것부터(currentOptionRefundStatus와 같이 기한과 같은 시각부터) */
+export async function readDueOptionRefunds(
+  db: DbReader,
+  input: { now: Date; limit: number },
+): Promise<{ requestId: string; reservationId: string }[]> {
+  return db
+    .select({
+      requestId: optionRefundRequests.id,
+      reservationId: optionRefundRequests.reservationId,
+    })
+    .from(optionRefundRequests)
+    .where(
+      and(
+        eq(optionRefundRequests.status, 'pending'),
+        lte(optionRefundRequests.answerDueAt, input.now),
+      ),
+    )
+    .orderBy(asc(optionRefundRequests.answerDueAt), asc(optionRefundRequests.id))
+    .limit(input.limit);
+}
+
+/**
+ * 예약이 취소·무효로 끝날 때 답을 기다리던 신청(원장님 답 기다림·운영자 확인)을 닫는다(#844 12/13 nnoinn). 예약을 끝내는 트랜잭션에서
+ * 예약 줄을 바꾼 뒤 부른다: 신청·답하기도 예약 줄을 잠그므로 겹치지 않는다. 이미 답한 신청과 다른 예약의 신청은 그대로다.
+ * 알림은 보내지 않는다(취소·무효 알림이 간다)
+ */
+export async function closeOptionRefundRequests(
+  tx: Pick<Db, 'update'>,
+  reservationId: string,
+): Promise<void> {
+  await tx
+    .update(optionRefundRequests)
+    .set({ status: 'closed' })
+    .where(
+      and(
+        eq(optionRefundRequests.reservationId, reservationId),
+        inArray(optionRefundRequests.status, ['pending', 'admin_review']),
+      ),
+    );
 }
 
 /** 돌려줄 금액을 정하는 데 필요한 결제 값 */
