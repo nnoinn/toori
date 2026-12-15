@@ -17,6 +17,7 @@ import {
 } from '@/db/schema';
 import { ok, type Result } from '@/lib/result';
 import {
+  currentOptionRefundStatus,
   type OptionRefundAnswer,
   optionRefundVisitAnswer,
   optionRejectDisputeDeadline,
@@ -105,12 +106,12 @@ export async function recordVisitInTx(
   const skipped = await readSkippedOptions(tx, input);
   if (!skipped) return visitFail('INVALID_INPUT');
   const answering = input.optionRefund
-    ? await planOptionRefundAnswer(tx, { ...input, skippedOptionIds: [] })
+    ? await planOptionRefundAnswer(tx, { ...input, skippedOptionIds: skipped.optionIds })
     : null;
   if (
     answering?.answer.kind === 'answer' &&
     answering.answer.rejected.length > 0 &&
-    input.optionRefund?.rejectReason === ''
+    !input.optionRefund?.rejectReason
   ) {
     return visitFail('REASON_REQUIRED');
   }
@@ -178,7 +179,9 @@ async function planOptionRefundAnswer(
 } | null> {
   const requests = await readOptionRefundRequests(tx, input.reservationId);
   // 답 기한이 지난 신청은 운영자 확인이라 원장님 답으로 바꾸지 않는다(넘기는 작업이 넘긴다)
-  const open = requests.find((request) => request.status === 'pending');
+  const open = requests.find(
+    (request) => currentOptionRefundStatus(request, input.now) === 'pending',
+  );
   if (!open) return null;
   const target = await readOptionRefundRequestTarget(tx, input.reservationId);
   if (!target) return null;

@@ -174,9 +174,11 @@ export async function answerOptionRefundRequest(
       status: 'answered',
       answeredAt: input.now,
       answeredBy: input.answeredBy,
-      rejectReason: input.rejectReason,
+      rejectReason: input.rejectedOptionIds.length > 0 ? input.rejectReason : null,
     })
-    .where(eq(optionRefundRequests.id, input.requestId))
+    .where(
+      and(eq(optionRefundRequests.id, input.requestId), eq(optionRefundRequests.status, 'pending')),
+    )
     .returning({ id: optionRefundRequests.id });
   if (answered.length === 0) return false;
   for (const [result, optionIds] of [
@@ -204,7 +206,7 @@ export async function escalateOptionRefundRequest(
 ): Promise<boolean> {
   const escalated = await tx
     .update(optionRefundRequests)
-    .set({ status: 'closed', escalatedAt: input.now })
+    .set({ status: 'admin_review', escalatedAt: input.now })
     .where(
       and(eq(optionRefundRequests.id, input.requestId), eq(optionRefundRequests.status, 'pending')),
     )
@@ -232,7 +234,7 @@ export async function readOptionRefundPayment(
     .select({
       orderId: orders.id,
       paidAmount: orders.amount,
-      refundedAmount: sql<number>`coalesce((select sum(r.refund_amount) from ${refunds} r where r.order_id = ${orders.id}), 0)::int`,
+      refundedAmount: sql<number>`coalesce((select sum(r.refund_amount) from ${refunds} r where r.order_id = ${orders.id} and r.status = 'done'), 0)::int`,
       refundInProgress: sql<boolean>`exists (select 1 from ${refunds} r where r.order_id = ${orders.id} and r.status = 'requested')`,
     })
     .from(reservations)
@@ -267,7 +269,7 @@ export async function addOptionRequestRefund(
       skippedOptionsAmount: input.skippedOptionsAmount,
     })
     .where(eq(reservations.id, input.reservationId));
-  if (input.refundAmount < 0) return;
+  if (input.refundAmount <= 0) return;
   await tx.insert(refunds).values({
     orderId: input.orderId,
     reservationId: input.reservationId,
