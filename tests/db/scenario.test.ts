@@ -344,6 +344,33 @@ describeDb('시나리오 명령 (실제 DB)', () => {
           used_at: NOW,
         })} returning id`;
         await sql`update orders set coupon_id = ${used.id} where id = ${completed.order_id}`;
+        // 옵션 환불 신청(S-111 ③)과 신청한 옵션, 그 신청으로 돌려준 환불
+        const [optionRequest] = await sql<
+          { id: string }[]
+        >`insert into option_refund_requests ${sql({
+          reservation_id: completed.reservation_id,
+          status: 'answered',
+          requested_at: NOW,
+          answer_due_at: later(1),
+          answered_at: NOW,
+          answered_by: meId,
+        })} returning id`;
+        await sql`insert into option_refund_request_items ${sql({
+          request_id: optionRequest.id,
+          option_id: 'scenario-option',
+          result: 'refunded',
+        })}`;
+        await sql`insert into refunds ${sql({
+          order_id: completed.order_id,
+          reservation_id: completed.reservation_id,
+          option_request_id: optionRequest.id,
+          reason: 'option_skipped',
+          status: 'done',
+          penalty_rate: 0,
+          refund_amount: 1000,
+          penalty_amount: 0,
+          processed_at: NOW,
+        })}`;
         // 정산 전(어느 정산에도 들어가지 않은) 정산 항목
         await sql`insert into settlement_items ${sql({
           shop_id: completed.shop_id,
@@ -363,13 +390,21 @@ describeDb('시나리오 명령 (실제 DB)', () => {
           reservationIds: bookings.map((b) => b.reservation_id),
           orderIds: bookings.map((b) => b.order_id),
           couponIds: [used.id],
+          optionRequestIds: [optionRequest.id],
         };
       };
-      const linkedLeft = async (ids: { reservationIds: string[]; orderIds: string[] }) => {
+      const linkedLeft = async (ids: {
+        reservationIds: string[];
+        orderIds: string[];
+        optionRequestIds: string[];
+      }) => {
         const [row] = await sql<{ n: number }[]>`
           select (select count(*)::int from agreed_cancel_requests where reservation_id in ${sql(ids.reservationIds)})
             + (select count(*)::int from disputes where reservation_id in ${sql(ids.reservationIds)})
             + (select count(*)::int from owner_penalties where reservation_id in ${sql(ids.reservationIds)})
+            + (select count(*)::int from option_refund_requests where reservation_id in ${sql(ids.reservationIds)})
+            + (select count(*)::int from option_refund_request_items where request_id in ${sql(ids.optionRequestIds)})
+            + (select count(*)::int from refunds where option_request_id in ${sql(ids.optionRequestIds)})
             + (select count(*)::int from settlement_items where order_id in ${sql(ids.orderIds)})
             + (select count(*)::int from coupons where source_reservation_id in ${sql(ids.reservationIds)}
                 or used_order_id in ${sql(ids.orderIds)}) as n`;

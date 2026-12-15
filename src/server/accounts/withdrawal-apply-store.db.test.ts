@@ -10,11 +10,13 @@ import {
   alertConditions,
   coupons,
   customers,
+  designers,
   favorites,
   interestAreas,
   owners,
   profiles,
   pushSubscriptions,
+  shopMembers,
   shops,
   slotInterests,
   slots,
@@ -29,6 +31,7 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  createTestUser,
   type TestShop,
   testSlot,
 } from '../../../tests/db/fixtures';
@@ -322,6 +325,40 @@ describeDb('회원 탈퇴 처리 저장 (실제 DB)', () => {
       const ownerId = await ownerIdOf(tx, shop.shopId);
       const userId = shop.createdBy;
       const someoneElse = await createTestShop(tx, { status: 'approved' });
+      // 서브관리자(디자이너) 한 명과, 이미 내보낸 서브관리자 한 명
+      const [designer] = await tx
+        .insert(designers)
+        .values({ shopId: shop.shopId, name: '민지', sortOrder: 0 })
+        .returning({ id: designers.id });
+      const staffOf = async () => {
+        const staffUser = await createTestUser(tx);
+        const [staff] = await tx
+          .insert(owners)
+          .values({ userId: staffUser, name: '테스트 디자이너', phone: '000-0000-0000' })
+          .returning({ id: owners.id });
+        return staff.id;
+      };
+      const [staffId, removedId] = [await staffOf(), await staffOf()];
+      const removedAt = new Date(Date.now() + MINUTE);
+      await tx.insert(shopMembers).values([
+        {
+          shopId: shop.shopId,
+          ownerId: staffId,
+          role: 'staff',
+          designerId: designer.id,
+          invitedBy: ownerId,
+        },
+        {
+          shopId: shop.shopId,
+          ownerId: removedId,
+          role: 'staff',
+          isManager: true,
+          invitedBy: ownerId,
+          endedAt: removedAt,
+          endReason: 'removed',
+          endedBy: ownerId,
+        },
+      ]);
       await tx
         .insert(pushSubscriptions)
         .values([pushOf(userId, 'customer'), pushOf(userId, 'owner')]);
@@ -368,6 +405,26 @@ describeDb('회원 탈퇴 처리 저장 (실제 DB)', () => {
         }),
       ]);
       expect(await lockActiveOwnerShop(tx, { ownerId, shopId: shop.shopId })).toBeNull();
+
+      // 샵의 연결을 모두 끝낸다: 원장님은 탈퇴, 서브관리자는 샵 탈퇴. 이미 끝난 줄과 남의 샵은 그대로다
+      const members = await tx
+        .select()
+        .from(shopMembers)
+        .where(eq(shopMembers.shopId, shop.shopId));
+      const byOwner = new Map(members.map((row) => [row.ownerId, row]));
+      expect(byOwner.get(ownerId)).toMatchObject({ endReason: 'withdrawn', endedBy: ownerId });
+      expect(byOwner.get(staffId)).toMatchObject({ endReason: 'shop_closed', endedBy: ownerId });
+      expect(byOwner.get(removedId)).toMatchObject({ endedAt: removedAt, endReason: 'removed' });
+      // 끝난 시각은 탈퇴 시각과 들어온 시각 중 늦은 것(이 테스트의 탈퇴 시각은 샵을 만든 시각보다 앞이다)
+      for (const id of [ownerId, staffId]) {
+        expect(byOwner.get(id)?.endedAt).toEqual(byOwner.get(id)?.joinedAt);
+      }
+      expect(
+        await tx
+          .select({ endedAt: shopMembers.endedAt })
+          .from(shopMembers)
+          .where(eq(shopMembers.shopId, someoneElse.shopId)),
+      ).toEqual([{ endedAt: null }]);
     });
   });
 

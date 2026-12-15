@@ -141,6 +141,27 @@ describe('처리 개수', () => {
         ['별점 묻기', ok('보낼 차례 4건'), bad('보내기 실패 1건')],
       ),
     );
+    // 방문 처리 알림·자동 처리(S-405 ②, #829)가 더해진 뒤의 기록
+    expect(
+      summaryView('reminders', {
+        reminders: { due: 0, failed: 0 },
+        agreedCancels: { closed: 0, failed: 0, expired: 0 },
+        ratingPrompts: { due: 0, failed: 0 },
+        visitPrompts: { due: 2, failed: 1 },
+        autoVisits: { due: 4, recorded: 2, skipped: 1, failed: 1 },
+      }),
+    ).toEqual(
+      lines(
+        ['방문 처리 알림', ok('보낼 차례 2건'), bad('보내기 실패 1건')],
+        [
+          '방문 자동 처리',
+          ok('처리할 차례 4건'),
+          ok('방문 완료로 처리 2건'),
+          ok('그사이 바뀌어 건너뜀 1건'),
+          bad('처리 실패 1건'),
+        ],
+      ),
+    );
   });
 
   it('정산 묶기: 지급일이 아님, 결제 수수료율 없음, 묶은 결과', () => {

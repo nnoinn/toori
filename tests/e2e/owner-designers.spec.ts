@@ -114,8 +114,11 @@ test('원장님이 디자이너를 더하고 고치고 순서를 바꾸며, 사�
   // 4. 순서 바꾸기: 수진의 손잡이를 키보드로 한 칸 위로 옮긴다(스페이스로 잡고 → 위 화살표 → 스페이스로 놓기).
   // 잡은 직후에는 목록이 줄 자리를 재는 중이라 화살표가 먹지 않을 때가 있어서, 화면 읽기 안내가 "1번째 자리"가 될 때까지
   // 화살표를 다시 누른다(맨 위에서 더 눌러도 그대로다). 안내 문구는 공통 UI sortable-list-texts.ts
+  // 저장하는 동안에는 손잡이가 잠겨 있어서(잠긴 손잡이는 스페이스가 먹지 않는다) 풀린 뒤에 잡는다.
   const live = page.locator('[id^="DndLiveRegion"]');
-  await page.getByRole('button', { name: `${SUJIN} 순서 바꾸기` }).focus();
+  const handle = page.getByRole('button', { name: `${SUJIN} 순서 바꾸기` });
+  await expect(handle).toBeEnabled();
+  await handle.focus();
   await page.keyboard.press('Space');
   await expect(live).toContainText(`${SUJIN}, 2개 중 2번째`);
   await expect(async () => {

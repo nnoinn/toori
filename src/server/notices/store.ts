@@ -73,7 +73,7 @@ export async function insertNoticeWithInbox(
         from ${owners}
         where ${owners.withdrawnAt} is null and ${wantOwners}::boolean
       ) as target
-      on conflict (dedupe_key) do nothing
+      on conflict (dedupe_key, user_id, account_type) do nothing
       returning 1
     )
     select count(*)::int as count from inserted

@@ -10,6 +10,7 @@ const base = {
   status: 'confirmed' as const,
   visitResult: null,
   visitRecordedAt: null,
+  visitAuto: false,
   startAt: START,
   disputeOpen: false,
   settlementBundled: false,
@@ -21,20 +22,34 @@ describe('방문·노쇼 칸', () => {
       kind: 'before_start',
       startAt: START,
     });
-    expect(visitPanel(base, START)).toEqual({ kind: 'can_record' });
+    // 처리 전이면 시작 24시간 뒤 자동 처리 시각을 같이 준다(#829)
+    expect(visitPanel(base, START)).toEqual({
+      kind: 'can_record',
+      autoAt: new Date('2026-11-17T06:00:00.000Z'),
+    });
   });
 
   it('취소된 예약은 처리하지 않는다', () => {
     expect(visitPanel({ ...base, status: 'cancelled' }, RECORDED)).toEqual({ kind: 'cancelled' });
   });
 
-  it('방문 완료는 처리 시각만 보여 준다', () => {
-    expect(
-      visitPanel(
-        { ...base, status: 'completed', visitResult: 'visited', visitRecordedAt: RECORDED },
-        RECORDED,
-      ),
-    ).toEqual({ kind: 'visited', recordedAt: RECORDED });
+  it('방문 완료는 처리 시각과 자동 처리인지를 보여 준다(#829)', () => {
+    const visited = {
+      ...base,
+      status: 'completed' as const,
+      visitResult: 'visited' as const,
+      visitRecordedAt: RECORDED,
+    };
+    expect(visitPanel(visited, RECORDED)).toEqual({
+      kind: 'visited',
+      recordedAt: RECORDED,
+      auto: false,
+    });
+    expect(visitPanel({ ...visited, visitAuto: true }, RECORDED)).toEqual({
+      kind: 'visited',
+      recordedAt: RECORDED,
+      auto: true,
+    });
   });
 
   it('노쇼는 되돌릴 수 있고, 이의제기가 확인 중이면(먼저) 또는 정산에 묶였으면 막는다', () => {

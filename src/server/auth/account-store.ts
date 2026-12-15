@@ -291,6 +291,7 @@ export async function saveOwnerAccount(
     .returning({ id: owners.id });
   if (!owner) return null;
 
+  // 샵을 만들면 DB 트리거(shops_add_owner_member, 0037)가 같은 트랜잭션에서 원장님 연결(shop_members)도 만든다(S-415)
   const [shop] = await tx
     .insert(shops)
     .values({ ownerId: owner.id, ...input.shop })
