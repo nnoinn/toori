@@ -103,7 +103,7 @@ export async function recordVisitAsAdmin(input: {
       memo: `${result.data}: ${reason.reason}`,
     });
     const { optionRefund } = visit.data;
-    if (optionRefund && optionRefund.escalated) {
+    if (optionRefund && !optionRefund.escalated) {
       await recordAdminAction(tx, {
         adminId: auth.data.userId,
         action: 'option_refund.answer',
