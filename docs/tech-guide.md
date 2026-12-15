@@ -63,6 +63,7 @@
   - 시험은 싼 모델로, 적게부터 한다. 진짜 AI로 시험할 때는 가장 싼 모델(지금 Haiku 5.5)로 3~5개부터 하고, 결과와 사용량(토큰)을 확인한 뒤에 10개 안팎으로 늘린다. 한 번에 그보다 많이 돌려야 하면 nnoinn에게 먼저 묻는다.
   - 비싼 모델은 싼 모델이 틀린 것만 시험한다. 더 좋은 모델(Sonnet 5.5)은 싼 모델이 틀린 항목만 골라 같은 방법(3~5개부터)으로 본다. Opus는 쓰지 않는다.
   - 시험 결과를 PR에 남긴다. 모델, 개수, 맞은 수, 쓴 토큰(또는 콘솔에 보이는 비용)을 "어떻게 확인했는지"에 적는다.
+  - 견본 시험은 `npm run ai-samples -- <목적>`(예: `menu-photo`)으로 돌린다(12/14, #856). 견본은 `tests/ai-samples/<목적>/`에 직접 만든 사진과 정답 파일을 두고, 기본은 앞의 3장만 부른다(`AI_SAMPLE_COUNT=all`이면 모두, `AI_SAMPLE_ONLY=05,10`이면 고른 것만). 원장님 한도는 세지 않고, 부른 횟수와 토큰은 결과표에 나온다. 진짜 AI를 불러서 `npm test`·GitHub 검사·Vercel에서는 돌지 않는다. 쓰는 법은 `tests/ai-samples/README.md`
   - 자동 테스트는 진짜 AI를 부르지 않는다. Vitest·E2E·GitHub 검사는 가짜 AI를 쓰고, 테스트 설정이 키(`ANTHROPIC_API_KEY`)를 비운다(`vitest.config.mts`, E2E의 `BLANK_KEYS`). GitHub 검사에는 키를 넣지 않는다.
   - 공통 함수(연결 30)가 막는다. 키가 없으면 AI를 부르지 않고 '지금 쓸 수 없음'(`AI_UNAVAILABLE`)으로 끝낸다(화면은 '읽지 못함'과 같게 직접 입력을 안내한다, #756). 운영(Production)이 아니면 싼 모델만 쓴다. 한 번에 보내는 사진 수(5장)·`max_tokens`·월 사용 한도(정책 설정값)를 넘지 않고, 실패해도 저절로 여러 번 다시 부르지 않는다(최대 1번). 부를 때마다 모델과 토큰을 기록한다.
   - 사람이 누를 때만 부른다. 화면을 그릴 때나 반복문·예약 작업에서 저절로 부르지 않는다(사진 올리기, 입점 신청 저장처럼 한 번의 행동에 한 번).
@@ -162,6 +163,7 @@
   | `AdminNav` | 운영자 레이아웃에 들어 있음 | 입점 승인, 회원, 매물·예약, 이의제기, 정산 |
   | `SortSelect` | `value, options: { value, label, href }[], label?` | 목록 오른쪽 위 정렬 고르기(#360). 지금 정렬이 칸에 보이고, 고르면 그 정렬의 목록 주소로 간다. 주소는 화면(서버)이 검색어·거르기를 지켜서 만든다 |
   | `SelectableRows`, `SelectableRow`, `DetailLink` | `<SelectableRows>`(tbody) 안에 `<SelectableRow id href>`, 줄 끝 칸에 `<DetailLink href label>` | 운영자 목록 줄(#360, 11/13). 한 번 누르면 연한 투리 색으로 선택, 두 번 누르거나 Enter·[상세]로 상세 |
+  | `useRowChecks`, `RowCheck`, `AllRowsCheck`, `CheckedBar`, `CHECKED_ROW_CLASS` | `const checks = useRowChecks(ids)`, 줄 첫 칸 `<RowCheck checked onToggle label>`, 머리 줄 `<AllRowsCheck state onToggle label>`, 목록 위 `<CheckedBar count unit onClear>`고른 줄에 할 일`</CheckedBar>`, 고른 줄은 `className={CHECKED_ROW_CLASS}` | 여러 줄 고르기(12/15 nnoinn, `row-checks.tsx`). 고른 것은 보이는 줄로만 센다. `SelectableRow` 줄 안에 둬도 두 번 누르기·Enter와 겹치지 않고, 체크 칸을 눌러도 한 줄 선택은 옮기지 않는다. 쓰는 곳: 활동이 줄어든 샵(A-112), 다음은 회원 목록(A-109 ③)·원장님 매물 목록(S-206 ②). 예시는 `/dev/ui` |
   | `NATIVE_SELECT_CLASS` | 브라우저 기본 `<select>`의 `className` | Input과 같은 높이·테두리, 오류(`aria-invalid`)면 빨간 테두리(#212 3번에서 원장님 화면 부품에서 옮김) |
   | shadcn 기본 부품 | `Button`, `Badge`, `Card`, `Sheet`, `Skeleton` | 더 필요하면 추가해도 된다 |
 

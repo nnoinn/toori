@@ -55,6 +55,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'settlement.release': '정산 보류 풀기',
   'shop.publish_pause': '게시 멈춤',
   'shop.publish_resume': '게시 다시 열기',
+  // 활동이 줄어든 샵에 운영자가 연락한 표시(A-112). 메모는 선택이다
+  'shop.contacted': '연락함',
   'slot.force_close': '운영자 마감',
   'notification.resend': '알림 다시 보내기',
   'notification.target_send': '대상 알림 보내기',

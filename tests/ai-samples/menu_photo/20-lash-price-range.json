@@ -1,0 +1,50 @@
+{
+  "about": "속눈썹, 가격 범위와 기간별 리터치",
+  "files": ["20-lash-price-range.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "nail_lash",
+    "items": [
+      {
+        "name": "클래식 연장",
+        "price": 50000,
+        "priceRange": "50,000~70,000",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "볼륨 연장",
+        "price": 70000,
+        "priceRange": "70,000~90,000",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "리터치 3주 이내",
+        "price": 30000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "리터치 4주 이내",
+        "price": 40000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "속눈썹 펌",
+        "price": 40000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      }
+    ]
+  }
+}

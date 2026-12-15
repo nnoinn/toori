@@ -108,6 +108,7 @@ export async function readMenuPhoto(
   const read = await reader(
     { bytes: new Uint8Array(await photo.arrayBuffer()), mediaType: photo.type },
     category,
+    auth.data.ownerId,
   );
   if (!read.ok) return read;
   // 읽기 함수의 답도 그대로 믿지 않고 모양을 다시 본다. 한 장에서 저장 한도보다 많이 나오면 앞에서부터 자른다

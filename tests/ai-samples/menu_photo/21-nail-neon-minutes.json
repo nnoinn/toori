@@ -1,0 +1,42 @@
+{
+  "about": "어두운 바탕 네온 글씨, 소요 시간을 \"60min\"처럼",
+  "files": ["21-nail-neon-minutes.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "nail_lash",
+    "items": [
+      {
+        "name": "원컬러",
+        "price": 40000,
+        "priceRange": "",
+        "durationMinutes": 60,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "그라데이션",
+        "price": 50000,
+        "priceRange": "",
+        "durationMinutes": 75,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "아트 젤",
+        "price": 65000,
+        "priceRange": "",
+        "durationMinutes": 90,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "젤 제거",
+        "price": 10000,
+        "priceRange": "",
+        "durationMinutes": 20,
+        "durationWritten": true,
+        "options": []
+      }
+    ]
+  }
+}
