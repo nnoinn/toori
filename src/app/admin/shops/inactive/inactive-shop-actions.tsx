@@ -14,7 +14,11 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import type { Result } from '@/lib/result';
-import { markShopContacted, sendInactiveShopNotice } from '@/server/admin/inactive-shops';
+import {
+  markShopContacted,
+  sendInactiveShopNotice,
+  sendInactiveShopNotices,
+} from '@/server/admin/inactive-shops';
 import { INACTIVE_SHOP_NOTICE } from '@/server/admin/inactive-shops-rules';
 import { ADMIN_REASON_LIMIT, INACTIVE_SHOP_DAYS } from '@/server/policy/admin';
 
@@ -135,6 +139,104 @@ export function InactiveShopAction({
             </Button>
             <Button onClick={submit} disabled={pending}>
               {text.submit}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+/** 확인 창에 이름을 늘어놓는 샵 수. 넘으면 "외 N곳" */
+const NAMES_SHOWN = 5;
+
+/**
+ * 체크 칸으로 고른 샵에 [알림 보내기]와 같은 알림을 한꺼번에 보낸다(12/15 nnoinn). 확인 창에 고른 샵 이름과, 그중 최근
+ * INACTIVE_SHOP_DAYS 안에 알림을 받은 샵 수를 보여 준다. 끝나면 창을 닫고 보낸 수·못 보낸 수를 onSent로 알리고 화면을 새로 읽는다
+ */
+export function InactiveShopBulkNotice({
+  shops,
+  onSent,
+}: {
+  shops: { shopId: string; name: string; noticedRecently: boolean }[];
+  onSent: (summary: { sent: number; failed: number }) => void;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const count = shops.length;
+  const recent = shops.filter((shop) => shop.noticedRecently).length;
+  const names = shops
+    .slice(0, NAMES_SHOWN)
+    .map((shop) => shop.name)
+    .join(', ');
+  const more = count - NAMES_SHOWN;
+
+  function submit() {
+    setError(null);
+    startTransition(async () => {
+      try {
+        const result = await sendInactiveShopNotices({ shopIds: shops.map((shop) => shop.shopId) });
+        if (!result.ok) {
+          setError(result.error.message);
+          return;
+        }
+        setOpen(false);
+        onSent(result.data);
+        router.refresh();
+      } catch {
+        setError('보내지 못했어요. 잠시 후 다시 시도해 주세요.');
+      }
+    });
+  }
+
+  function close() {
+    if (pending) return;
+    setOpen(false);
+    setError(null);
+  }
+
+  return (
+    <>
+      <Button size="sm" onClick={() => setOpen(true)} disabled={count === 0}>
+        선택한 샵에 알림 보내기
+      </Button>
+      <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>고른 샵 {count}곳 원장님에게 알림을 보낼까요?</DialogTitle>
+            <DialogDescription>
+              원장님마다 알림함에 들어가고, 푸시 알림을 켜 둔 기기로도 가요. 샵마다 알림 보내기
+              기록에 남아요.
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-sm font-medium">
+            {names}
+            {more > 0 ? ` 외 ${more}곳` : ''}
+          </p>
+          {recent > 0 ? (
+            <p className="text-sm">
+              이 중 <span className="font-medium">{recent}곳</span>은 최근 {INACTIVE_SHOP_DAYS}일
+              안에 알림을 받았어요.
+            </p>
+          ) : null}
+          <div className="flex flex-col gap-1 rounded-lg bg-muted p-3 text-sm">
+            <p className="font-medium">{INACTIVE_SHOP_NOTICE.title}</p>
+            <p className="text-muted-foreground">{INACTIVE_SHOP_NOTICE.body}</p>
+            <p className="text-xs text-muted-foreground">누르면 매물 등록 화면이 열려요</p>
+          </div>
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={close} disabled={pending}>
+              취소
+            </Button>
+            <Button onClick={submit} disabled={pending}>
+              {pending ? '보내는 중…' : `${count}곳에 보내기`}
             </Button>
           </div>
         </DialogContent>
