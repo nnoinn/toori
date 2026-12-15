@@ -1,20 +1,26 @@
 // 받지 않은 옵션 환불 신청(S-111 ③, #825)의 규칙. DB 없이 계산만 본다.
 // 기댓값의 근거: docs/stage3-spec.md S-111 ③ 1·4·5번(서비스 시작 뒤부터 이의제기 접수 기한 안, 답을 기다리는 신청은 예약 하나에 하나,
-// 돌려준·거절된 옵션은 다시 신청할 수 없음), CLAUDE.md 이의제기 기한(영업일 48시간), #825 12/10 확정(원장님 답 24시간)
+// 돌려준·거절된 옵션은 다시 신청할 수 없음), CLAUDE.md 이의제기 기한(영업일 48시간), #825 12/10 확정(원장님 답 24시간),
+// 12/11 결정(방문 완료 창: 뺀 채 처리하면 돌려줌·다시 체크하면 거절, 결과는 옵션마다, 거절 뒤 영업일 48시간 이의제기), 12/13 🟡 2번(노쇼는 운영자 확인)
 
 import { describe, expect, it } from 'vitest';
 
 import {
   currentOptionRefundStatus,
   isOpenOptionRefund,
+  optionRefundAmount,
+  optionRefundAnswerBlockReason,
   optionRefundAnswerDueAt,
   optionRefundBlockReason,
   optionRefundDeadline,
   optionRefundHistory,
   type OptionRefundHistory,
   type OptionRefundRequestTarget,
+  optionRefundVisitAnswer,
+  optionRejectDisputeDeadline,
   pickRequestOptions,
   requestableOptions,
+  splitOptionRefundAnswer,
 } from './option-refund-request-rules';
 
 // 2026-12-14(월) 10:00 한국 시간 시작, 12:00에 방문 완료 처리. 12/14~12/16은 평일이고 공휴일이 아니다
@@ -224,5 +230,125 @@ describe('지난 신청과 상태', () => {
     expect(isOpenOptionRefund('admin_review')).toBe(true);
     expect(isOpenOptionRefund('answered')).toBe(false);
     expect(isOpenOptionRefund('closed')).toBe(false);
+  });
+});
+
+describe('원장님이 답할 수 있는지', () => {
+  const due = new Date('2026-12-15T12:00:00+09:00');
+  const pending = { status: 'pending' as const, answerDueAt: due };
+  const now = new Date('2026-12-15T09:00:00+09:00');
+
+  it('방문 처리 뒤 답 기한 전의 기다림이면 답할 수 있다', () => {
+    expect(optionRefundAnswerBlockReason(target(), pending, now)).toBeNull();
+  });
+
+  it('방문 처리 전이면 VISIT_NOT_RECORDED(방문 완료 창에서 답한다)', () => {
+    expect(
+      optionRefundAnswerBlockReason(
+        target({ status: 'confirmed', visitResult: null, visitRecordedAt: null }),
+        pending,
+        now,
+      ),
+    ).toBe('VISIT_NOT_RECORDED');
+  });
+
+  it('답 기한과 같은 시각부터, 이미 답했거나 운영자 확인·닫힘이면 NOT_PENDING', () => {
+    expect(
+      optionRefundAnswerBlockReason(target(), pending, new Date(due.getTime() - 1)),
+    ).toBeNull();
+    expect(optionRefundAnswerBlockReason(target(), pending, due)).toBe('NOT_PENDING');
+    for (const status of ['answered', 'admin_review', 'closed'] as const) {
+      expect(optionRefundAnswerBlockReason(target(), { status, answerDueAt: due }, now)).toBe(
+        'NOT_PENDING',
+      );
+    }
+  });
+
+  it('취소·무효·노쇼로 끝난 예약이면 NOT_PENDING', () => {
+    expect(
+      optionRefundAnswerBlockReason(
+        target({ status: 'cancelled', visitResult: null, cancelledAt: RECORDED }),
+        pending,
+        now,
+      ),
+    ).toBe('NOT_PENDING');
+    expect(optionRefundAnswerBlockReason(target({ voidedAt: RECORDED }), pending, now)).toBe(
+      'NOT_PENDING',
+    );
+    expect(optionRefundAnswerBlockReason(target({ visitResult: 'no_show' }), pending, now)).toBe(
+      'NOT_PENDING',
+    );
+  });
+});
+
+describe('원장님 답 나누기', () => {
+  it('신청한 옵션 중 돌려줄 것만 돌려주고 나머지는 거절이다(옵션마다, 주문 순서)', () => {
+    expect(
+      splitOptionRefundAnswer(OPTIONS, ['opt-parts', 'opt-long', 'opt-clinic'], ['opt-clinic']),
+    ).toEqual({
+      refunded: [{ id: 'opt-clinic', name: '클리닉', amount: 10_000 }],
+      rejected: [
+        { id: 'opt-long', name: '기장 추가', amount: 5_000 },
+        { id: 'opt-parts', name: '파츠', amount: 3_000 },
+      ],
+    });
+    // 빈 목록이면 모두 거절, 모두 고르면 모두 돌려줌
+    expect(splitOptionRefundAnswer(OPTIONS, ['opt-long'], [])).toEqual({
+      refunded: [],
+      rejected: [{ id: 'opt-long', name: '기장 추가', amount: 5_000 }],
+    });
+    expect(splitOptionRefundAnswer(OPTIONS, ['opt-long'], ['opt-long'])?.rejected).toEqual([]);
+  });
+
+  it('신청하지 않은 옵션을 돌려주거나 같은 id를 두 번 넣으면 null', () => {
+    expect(splitOptionRefundAnswer(OPTIONS, ['opt-long'], ['opt-clinic'])).toBeNull();
+    expect(
+      splitOptionRefundAnswer(OPTIONS, ['opt-long', 'opt-clinic'], ['opt-long', 'opt-long']),
+    ).toBeNull();
+  });
+
+  it('방문 완료 창: 신청한 옵션 중 뺀 것은 돌려주고 다시 체크한 것은 거절, 신청 밖의 뺀 옵션은 답에 넣지 않는다', () => {
+    expect(
+      optionRefundVisitAnswer({
+        result: 'visited',
+        orderOptions: OPTIONS,
+        requestedOptionIds: ['opt-long', 'opt-clinic'],
+        skippedOptionIds: ['opt-clinic', 'opt-parts'],
+      }),
+    ).toEqual({
+      kind: 'answer',
+      refunded: [{ id: 'opt-clinic', name: '클리닉', amount: 10_000 }],
+      rejected: [{ id: 'opt-long', name: '기장 추가', amount: 5_000 }],
+    });
+  });
+
+  it('방문 완료 창: 노쇼로 처리하면 운영자 확인으로 넘긴다', () => {
+    expect(
+      optionRefundVisitAnswer({
+        result: 'no_show',
+        orderOptions: OPTIONS,
+        requestedOptionIds: ['opt-long'],
+        skippedOptionIds: [],
+      }),
+    ).toEqual({ kind: 'escalate' });
+  });
+
+  it('돌려줄 금액은 옵션 금액이되 아직 돌려주지 않은 결제액까지다', () => {
+    expect(optionRefundAmount(10_000, { paidAmount: 55_000, refundedAmount: 0 })).toBe(10_000);
+    expect(optionRefundAmount(10_000, { paidAmount: 14_000, refundedAmount: 6_000 })).toBe(8_000);
+    expect(optionRefundAmount(10_000, { paidAmount: 5_000, refundedAmount: 6_000 })).toBe(0);
+  });
+});
+
+describe('거절 뒤 이의제기 기한', () => {
+  it('거절이 늦으면 거절 시각 + 영업일 48시간이다(주말을 건너뛴다)', () => {
+    // 12/17(목) 15:00 거절 → 목 9시간 + 금 24시간 + (토·일 건너뜀) 월 15시간 = 12/21(월) 15:00
+    expect(optionRejectDisputeDeadline(target(), new Date('2026-12-17T15:00:00+09:00'))).toEqual(
+      new Date('2026-12-21T15:00:00+09:00'),
+    );
+  });
+
+  it('지금 이의제기 기한이 더 늦으면 그대로 쓴다(거절이 처리와 같은 때면 같다)', () => {
+    expect(optionRejectDisputeDeadline(target(), RECORDED)).toEqual(DEADLINE);
   });
 });

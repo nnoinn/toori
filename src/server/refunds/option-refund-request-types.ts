@@ -1,5 +1,5 @@
 // 받지 않은 옵션 환불 신청(S-111 ③, #825)이 주고받는 값. 시각은 ISO 문자열이다. 화면과 서버 어디서나 가져올 수 있다.
-// 손님 내 예약 상세(정찬형)는 getOptionRefundStatus·requestOptionRefund, 원장님 예약 상세·방문 완료 창(정민석)은 getOptionRefundRequest를 쓴다.
+// 손님 내 예약 상세(정찬형)는 getOptionRefundStatus·requestOptionRefund, 원장님 예약 상세·방문 완료 창(정민석)은 getOptionRefundRequest·respondOptionRefund를 쓴다.
 
 import type { OptionRefundItemResult, OptionRefundRequestStatus } from '@/db/schema/refunds';
 
@@ -58,3 +58,12 @@ export type OwnerOptionRefundRequestView = OptionRefundRequestView & { answeredB
 
 /** requestOptionRefund 결과 */
 export type RequestedOptionRefund = { requestId: string; answerDueAt: string };
+
+/** respondOptionRefund 결과(원장님 답). refundAmount는 돌려줄 금액이고, 포트원 환불이 끝나면 손님에게 알림이 간다 */
+export type AnsweredOptionRefund = {
+  refundAmount: number;
+  /** 돌려주는 옵션 이름(주문에 복사된 순서) */
+  refundedOptionNames: string[];
+  /** 거절한 옵션 이름(같은 순서) */
+  rejectedOptionNames: string[];
+};

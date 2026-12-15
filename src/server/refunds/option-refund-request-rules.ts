@@ -2,10 +2,13 @@
 // 손님은 서비스 시작 뒤부터 이의제기 접수 기한(C-507) 안에 고른 옵션 중 받지 않은 것을 신청한다(🟡 12/10 확정).
 // 돌려준 옵션(reservations.skipped_option_ids)과 거절된 옵션은 다시 신청할 수 없다(🟡 1번, 12/13 nnoinn).
 // 답을 기다리는 신청은 예약 하나에 하나다. 원장님 답 기한(24시간)이 지나면 운영자 확인이다.
+// 원장님은 방문 처리 뒤 옵션마다 돌려주거나 거절하고(사유 필수), 방문 처리 전이면 방문 완료 창에서 답한다(12/11 nnoinn).
 
 import type { ReservationStatus, VisitResult } from '@/db/schema/payments';
 import type { ExtraOption } from '@/db/schema/shops';
 import { disputeDeadline } from '@/server/disputes/rules';
+import { DISPUTE_DEADLINE_BUSINESS_HOURS } from '@/server/policy/dispute';
+import { addBusinessHours } from '@/server/policy/holidays';
 import { OPTION_REFUND_ANSWER_HOURS } from '@/server/policy/refund';
 
 import type {
@@ -136,4 +139,97 @@ export function currentOptionRefundStatus(
 /** 답을 기다리는 신청인지(원장님 답 기다림·운영자 확인). 예약 하나에 하나만 있을 수 있다 */
 export function isOpenOptionRefund(status: OptionRefundRequestStatus): boolean {
   return status === 'pending' || status === 'admin_review';
+}
+
+/** 원장님 답으로 나뉜 신청 옵션(주문에 복사된 순서) */
+export type OptionRefundAnswer = {
+  refunded: OptionRefundOption[];
+  rejected: OptionRefundOption[];
+};
+
+/**
+ * 원장님이 지금 답할 수 없는 이유. 답할 수 있으면 null.
+ * 예약이 취소·무효로 끝났거나 신청이 답을 기다리지 않으면(답함·운영자 확인·닫힘·답 기한 지남) NOT_PENDING,
+ * 방문 처리 전이면 VISIT_NOT_RECORDED(방문 완료 창에서 답한다), 노쇼로 처리했으면 운영자 확인으로 넘어가서 NOT_PENDING
+ */
+export function optionRefundAnswerBlockReason(
+  target: Pick<OptionRefundRequestTarget, 'status' | 'visitResult' | 'voidedAt'>,
+  request: { status: OptionRefundRequestStatus; answerDueAt: Date },
+  now: Date,
+): 'NOT_PENDING' | 'VISIT_NOT_RECORDED' | null {
+  if (target.status === 'cancelled' || target.voidedAt) return 'NOT_PENDING';
+  if (currentOptionRefundStatus(request, now) !== 'pending') return 'NOT_PENDING';
+  if (target.visitResult === null) return 'VISIT_NOT_RECORDED';
+  if (target.visitResult === 'no_show') return 'NOT_PENDING';
+  return null;
+}
+
+/**
+ * 원장님 답: 신청한 옵션을 돌려줄 것과 거절할 것으로 나눈다(옵션마다, 12/11). 신청한 옵션 중 refundOptionIds에 없는 것은 거절이다.
+ * 돌려줄 옵션이 신청한 옵션이 아니거나 같은 id가 두 번이면 null(INVALID_INPUT)
+ */
+export function splitOptionRefundAnswer(
+  orderOptions: readonly ExtraOption[],
+  requestedOptionIds: readonly string[],
+  refundOptionIds: readonly string[],
+): OptionRefundAnswer | null {
+  const requested = new Set(requestedOptionIds);
+  const refund = new Set(refundOptionIds);
+  if (refund.size !== refundOptionIds.length) return null;
+  if (refundOptionIds.some((id) => !requested.has(id))) return null;
+  const options = orderOptions
+    .filter((option) => requested.has(option.id))
+    .map(({ id, name, amount }) => ({ id, name, amount }));
+  return {
+    refunded: options.filter((option) => refund.has(option.id)),
+    rejected: options.filter((option) => !refund.has(option.id)),
+  };
+}
+
+/**
+ * 방문 처리 때 답을 기다리는 신청(S-111 ③ 2·4번). 노쇼면 손님과 원장님 말이 엇갈려 운영자 확인으로 넘긴다(🟡 2번, 12/13).
+ * 방문 완료면 신청한 옵션은 체크가 풀린 채로 열려, 그대로 뺀 옵션은 돌려주고 원장님이 다시 체크한(빼지 않은) 옵션은 거절이다(12/11)
+ */
+export function optionRefundVisitAnswer(input: {
+  result: VisitResult;
+  orderOptions: readonly ExtraOption[];
+  requestedOptionIds: readonly string[];
+  skippedOptionIds: readonly string[];
+}): { kind: 'escalate' } | ({ kind: 'answer' } & OptionRefundAnswer) {
+  if (input.result === 'no_show') return { kind: 'escalate' };
+  const skipped = new Set(input.skippedOptionIds);
+  // 신청한 옵션에서 고른 것이라 null이 될 수 없다
+  const answer = splitOptionRefundAnswer(
+    input.orderOptions,
+    input.requestedOptionIds,
+    input.requestedOptionIds.filter((id) => skipped.has(id)),
+  ) ?? { refunded: [], rejected: [] };
+  return { kind: 'answer', ...answer };
+}
+
+/**
+ * 거절한 옵션이 있을 때 손님 이의제기 기한: 지금 이의제기 접수 기한과 거절 시각 + 영업일 48시간 중 늦은 쪽(12/11 nnoinn).
+ * 거절 알림에 적는다. 이의제기 접수와 정산 보류가 이 기한을 쓰게 하는 것은 뒤따르는 PR(③)이다
+ */
+export function optionRejectDisputeDeadline(
+  target: Pick<
+    OptionRefundRequestTarget,
+    'status' | 'startAt' | 'visitResult' | 'visitRecordedAt' | 'cancelledAt'
+  >,
+  rejectedAt: Date,
+): Date {
+  const afterReject = addBusinessHours(rejectedAt, DISPUTE_DEADLINE_BUSINESS_HOURS);
+  const deadline = disputeDeadline(target);
+  return deadline && deadline.getTime() > afterReject.getTime() ? deadline : afterReject;
+}
+
+/**
+ * 돌려줄 금액: 돌려줄 옵션 금액이되 🟡 아직 돌려주지 않은 결제액까지다(방문 처리 때 뺀 옵션과 같다, #659).
+ * 쿠폰으로 결제액이 작아도 낸 돈보다 많이 돌려주지 않는다
+ */
+export function optionRefundAmount(
+  optionsAmount: number,
+  payment: { paidAmount: number; refundedAmount: number },
+): number {
+  return Math.min(optionsAmount, Math.max(0, payment.paidAmount - payment.refundedAmount));
 }

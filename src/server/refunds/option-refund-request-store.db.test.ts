@@ -2,12 +2,20 @@
 // - 신청 규칙 값: 누구 예약인지(손님·샵), 방문 처리 값, 주문에 복사된 옵션(순서 그대로), 돌려준 옵션
 // - 신청 넣기·읽기: 옵션마다 한 줄, 가장 최근 신청부터, 다른 예약의 신청은 섞이지 않음, 운영자가 대신 답했는지
 // - 답을 기다리는 신청이 있으면 둘째 신청은 제약(open_unique)이 막는다(VISIT-07의 저장 몫)
+// - 답하기·운영자 확인 넘기기는 답을 기다리는 신청만 한 번, 결제 값(끝난 환불 합계·진행 중 환불), 신청으로 돌려주는 환불 기록
 // 신청할 수 있는지(시작 전·기한·남은 옵션)는 option-refund-request-rules.test.ts가, 함수 흐름은 option-refund-request.test.ts가 본다
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { adminProfiles, optionRefundRequestItems, optionRefundRequests, orders } from '@/db/schema';
+import {
+  adminProfiles,
+  optionRefundRequestItems,
+  optionRefundRequests,
+  orders,
+  refunds,
+  reservations,
+} from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -23,8 +31,12 @@ import {
   withRollback,
 } from '../../../tests/db/test-db';
 import {
+  addOptionRequestRefund,
+  answerOptionRefundRequest,
+  escalateOptionRefundRequest,
   insertOptionRefundRequest,
   OPTION_REFUND_OPEN_UNIQUE,
+  readOptionRefundPayment,
   readOptionRefundRequests,
   readOptionRefundRequestTarget,
 } from './option-refund-request-store';
@@ -57,8 +69,35 @@ async function setup(tx: TestTx) {
       amount: made.order.salePrice + 18_000,
     })
     .where(eq(orders.id, made.order.id));
-  return { shop, customerId, reservationId: made.reservation.id, startAt: made.slot.startAt };
+  return {
+    shop,
+    customerId,
+    reservationId: made.reservation.id,
+    orderId: made.order.id,
+    paidAmount: made.order.salePrice + 18_000,
+    startAt: made.slot.startAt,
+  };
 }
+
+/** 기장 추가·클리닉을 신청해 답을 기다리는 예약 */
+async function requested(tx: TestTx) {
+  const made = await setup(tx);
+  const requestId = await insertOptionRefundRequest(tx, {
+    reservationId: made.reservationId,
+    optionIds: ['opt-long', 'opt-clinic'],
+    requestedAt: FIRST,
+    answerDueAt: new Date(FIRST.getTime() + DAY),
+  });
+  return { ...made, requestId };
+}
+
+const requestRow = async (tx: TestTx, requestId: string) => {
+  const [row] = await tx
+    .select()
+    .from(optionRefundRequests)
+    .where(eq(optionRefundRequests.id, requestId));
+  return row;
+};
 
 describeDb('옵션 환불 신청 저장 (실제 DB)', () => {
   afterAll(closeTestDb);
@@ -183,6 +222,178 @@ describeDb('옵션 환불 신청 저장 (실제 DB)', () => {
           }),
         ),
       ).toBe(OPTION_REFUND_OPEN_UNIQUE);
+    });
+  });
+
+  it('답하기: 신청은 답함(시각·계정·사유), 옵션마다 돌려줌·거절로 남기고, 두 번째 답이나 넘기기는 false로 바꾸지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const { shop, reservationId, requestId } = await requested(tx);
+      const other = await requested(tx);
+      const answer = {
+        requestId,
+        refundedOptionIds: ['opt-clinic'],
+        rejectedOptionIds: ['opt-long'],
+        rejectReason: '기장은 해 드렸어요',
+        answeredBy: shop.createdBy,
+        now: SECOND,
+      };
+      expect(await answerOptionRefundRequest(tx, answer)).toBe(true);
+      const [answered] = await readOptionRefundRequests(tx, reservationId);
+      expect(answered).toMatchObject({
+        status: 'answered',
+        answeredAt: SECOND,
+        rejectReason: '기장은 해 드렸어요',
+      });
+      expect((await requestRow(tx, requestId)).answeredBy).toBe(shop.createdBy);
+      expect(new Map(answered.items.map((item) => [item.optionId, item.result]))).toEqual(
+        new Map([
+          ['opt-clinic', 'refunded'],
+          ['opt-long', 'rejected'],
+        ]),
+      );
+
+      expect(
+        await answerOptionRefundRequest(tx, {
+          ...answer,
+          rejectReason: '바꾼 사유',
+          now: RECORDED,
+        }),
+      ).toBe(false);
+      expect(await escalateOptionRefundRequest(tx, { requestId, now: RECORDED })).toBe(false);
+      expect(await requestRow(tx, requestId)).toMatchObject({
+        status: 'answered',
+        answeredAt: SECOND,
+        rejectReason: '기장은 해 드렸어요',
+      });
+      // 다른 예약의 신청은 그대로다
+      const [untouched] = await readOptionRefundRequests(tx, other.reservationId);
+      expect(untouched.status).toBe('pending');
+      expect(untouched.items.every((item) => item.result === null)).toBe(true);
+    });
+  });
+
+  it('거절이 없으면 사유를 넘겨도 남기지 않고, 운영자 확인으로 넘긴 신청은 답하기로 바꾸지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const all = await requested(tx);
+      await answerOptionRefundRequest(tx, {
+        requestId: all.requestId,
+        refundedOptionIds: ['opt-long', 'opt-clinic'],
+        rejectedOptionIds: [],
+        rejectReason: '쓰지 않는 사유',
+        answeredBy: all.shop.createdBy,
+        now: SECOND,
+      });
+      expect((await requestRow(tx, all.requestId)).rejectReason).toBeNull();
+
+      const escalated = await requested(tx);
+      expect(
+        await escalateOptionRefundRequest(tx, { requestId: escalated.requestId, now: SECOND }),
+      ).toBe(true);
+      expect(await requestRow(tx, escalated.requestId)).toMatchObject({
+        status: 'admin_review',
+        escalatedAt: SECOND,
+      });
+      expect(
+        await answerOptionRefundRequest(tx, {
+          requestId: escalated.requestId,
+          refundedOptionIds: ['opt-long', 'opt-clinic'],
+          rejectedOptionIds: [],
+          rejectReason: null,
+          answeredBy: escalated.shop.createdBy,
+          now: SECOND,
+        }),
+      ).toBe(false);
+    });
+  });
+
+  it('결제 값: 결제액, 끝난 환불 합계, 이 주문에 진행 중인 환불이 있는지', async () => {
+    await withRollback(async (tx) => {
+      const { reservationId, orderId, paidAmount } = await setup(tx);
+      const addRefund = (
+        reason: 'admin_exception' | 'option_skipped',
+        status: 'done' | 'requested',
+      ) =>
+        tx.insert(refunds).values({
+          orderId,
+          reservationId,
+          reason,
+          status,
+          penaltyRate: 0,
+          refundAmount: 3_000,
+          penaltyAmount: 0,
+          processedAt: status === 'done' ? SECOND : null,
+        });
+      expect(await readOptionRefundPayment(tx, reservationId)).toEqual({
+        orderId,
+        paidAmount,
+        refundedAmount: 0,
+        refundInProgress: false,
+      });
+      await addRefund('admin_exception', 'done');
+      await addRefund('option_skipped', 'requested');
+      expect(await readOptionRefundPayment(tx, reservationId)).toEqual({
+        orderId,
+        paidAmount,
+        refundedAmount: 3_000,
+        refundInProgress: true,
+      });
+      expect(await readOptionRefundPayment(tx, crypto.randomUUID())).toBeNull();
+    });
+  });
+
+  it('신청으로 돌려주기: 예약의 돌려준 옵션에 더하고, 이 신청의 진행 중 옵션 환불을 하나만 넣는다. 돌려줄 돈이 없으면 넣지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const { reservationId, orderId, requestId } = await requested(tx);
+      const refund = {
+        reservationId,
+        orderId,
+        requestId,
+        skippedOptionIds: ['opt-clinic', 'opt-parts'],
+        skippedOptionsAmount: 13_000,
+        refundAmount: 10_000,
+        now: SECOND,
+      };
+      await addOptionRequestRefund(tx, refund);
+      const reservationOf = async () => {
+        const [row] = await tx
+          .select()
+          .from(reservations)
+          .where(eq(reservations.id, reservationId));
+        return row;
+      };
+      expect(await reservationOf()).toMatchObject({
+        skippedOptionIds: ['opt-clinic', 'opt-parts'],
+        skippedOptionsAmount: 13_000,
+      });
+      expect(await tx.select().from(refunds).where(eq(refunds.optionRequestId, requestId))).toEqual(
+        [
+          expect.objectContaining({
+            orderId,
+            reservationId,
+            reason: 'option_skipped',
+            status: 'requested',
+            penaltyRate: 0,
+            penaltyAmount: 0,
+            refundAmount: 10_000,
+            createdAt: SECOND,
+          }),
+        ],
+      );
+      expect(await violatedConstraint(tx, (t) => addOptionRequestRefund(t, refund))).toBe(
+        'refunds_option_request_unique',
+      );
+
+      const free = await requested(tx);
+      await addOptionRequestRefund(tx, {
+        ...refund,
+        reservationId: free.reservationId,
+        orderId: free.orderId,
+        requestId: free.requestId,
+        refundAmount: 0,
+      });
+      expect(
+        await tx.select().from(refunds).where(eq(refunds.optionRequestId, free.requestId)),
+      ).toEqual([]);
     });
   });
 });

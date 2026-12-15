@@ -28,3 +28,6 @@ export const AGREED_CANCEL_RESPONSE_HOURS = 24;
  * 답 기한(option_refund_requests.answer_due_at) = 신청 시각 + 이 값
  */
 export const OPTION_REFUND_ANSWER_HOURS = 24;
+
+/** 받지 않은 옵션 환불 신청을 원장님이 거절할 때 적는 사유의 최대 글자 수(#825 12/11 함수 모양, 1~1,000자) */
+export const OPTION_REFUND_REJECT_REASON_LIMIT = 1000;

@@ -259,13 +259,22 @@ export function notifyReservationVoided(
 }
 
 /**
- * 원장님이 방문 처리 때 뺀 옵션 금액을 돌려줬을 때 손님에게(S-111 ②, #659 고를 것 3 (가), 12/6 nnoinn). 카드 취소 문자만 오면 왜 돌려받는지
+ * 원장님이 방문 처리 때 뺀 옵션 금액이나 손님이 신청한 옵션 금액(S-111 ③)을 돌려줬을 때 손님에게(S-111 ②, #659 고를 것 3 (가), 12/6 nnoinn). 카드 취소 문자만 오면 왜 돌려받는지
  * 몰라서 보낸다. 누르면 그 예약 상세로 열어 환불 내역('하지 않은 옵션')을 보게 한다(정찬형 부탁). 환불을 끝낸 쪽만 부르므로 한 번만 간다
  */
 export function notifyOptionSkippedRefund(
   db: Db,
   reservationId: string,
-  { refundAmount, optionNames }: { refundAmount: number; optionNames: readonly string[] },
+  {
+    refundAmount,
+    optionNames,
+    optionRequestId = null,
+  }: {
+    refundAmount: number;
+    optionNames: readonly string[];
+    /** 손님 신청(S-111 ③)으로 돌려줬으면 그 신청 id. 한 예약에 방문 처리 환불과 신청 환불이 따로 있어서 신청마다 한 번 간다 */
+    optionRequestId?: string | null;
+  },
 ) {
   const event = 'reservation.option_skipped_refunded';
   sendAfterResponse(event, async () => {
@@ -275,7 +284,9 @@ export function notifyOptionSkippedRefund(
       userId: alert.customerUserId,
       accountType: 'customer',
       event,
-      dedupeKey: `${event}:customer:${reservationId}`,
+      dedupeKey: optionRequestId
+        ? `${event}:customer:${reservationId}:${optionRequestId}`
+        : `${event}:customer:${reservationId}`,
       title: '하지 않은 옵션 금액을 돌려드려요',
       body: optionSkippedCustomerBody(refundAmount, optionNames),
       url: `/reservations/${reservationId}`,
@@ -324,6 +335,76 @@ export function optionRefundRequestedOwnerBody(
   optionNames: readonly string[],
 ): string {
   return `${alert.menuName} · ${formatKst(alert.startAt)} · ${optionNames.join(', ')}. ${OPTION_REFUND_ANSWER_HOURS}시간 안에 답해 주세요`;
+}
+
+/**
+ * 원장님이 옵션 환불 신청의 옵션을 거절했을 때 손님에게(S-111 ③ 3번, #825). 거절한 옵션과 이의제기 기한을 알린다.
+ * 돌려주는 옵션은 환불이 끝날 때 notifyOptionSkippedRefund가 금액과 같이 알려서 여기에 적지 않는다(🟡). 신청마다 한 번
+ */
+export function notifyOptionRefundRejected(
+  db: Db,
+  input: {
+    reservationId: string;
+    requestId: string;
+    rejectedOptionNames: readonly string[];
+    /** 일부만 거절했는지(돌려주는 옵션도 있음) */
+    partly: boolean;
+    disputeDeadlineAt: Date;
+  },
+) {
+  const event = 'reservation.option_refund_rejected';
+  sendAfterResponse(event, async () => {
+    const alert = await readReservationAlert(db, input.reservationId);
+    if (!alert) return;
+    await notify(db, {
+      userId: alert.customerUserId,
+      accountType: 'customer',
+      event,
+      dedupeKey: `${event}:customer:${input.requestId}`,
+      title: input.partly
+        ? '원장님이 옵션 환불 신청의 일부를 거절했어요'
+        : '원장님이 옵션 환불 신청을 거절했어요',
+      body: optionRefundRejectedCustomerBody(
+        alert,
+        input.rejectedOptionNames,
+        input.disputeDeadlineAt,
+      ),
+      url: `/reservations/${input.reservationId}`,
+    });
+  });
+}
+
+/** 옵션 환불 거절 손님 알림의 본문: 서비스·시작 시각·거절한 옵션과 이의제기 기한 */
+export function optionRefundRejectedCustomerBody(
+  alert: { menuName: string; startAt: Date },
+  rejectedOptionNames: readonly string[],
+  disputeDeadlineAt: Date,
+): string {
+  return `${alert.menuName} · ${formatKst(alert.startAt)} · 거절한 옵션: ${rejectedOptionNames.join(', ')}. ${formatKst(disputeDeadlineAt)}까지 이의제기할 수 있어요`;
+}
+
+/**
+ * 옵션 환불 신청이 운영자 확인으로 넘어갔을 때 손님에게(S-111 ③ 4번, #825). 원장님이 노쇼로 처리했거나 24시간 안에 답하지 않았을 때다.
+ * 신청마다 한 번
+ */
+export function notifyOptionRefundEscalated(
+  db: Db,
+  input: { reservationId: string; requestId: string },
+) {
+  const event = 'reservation.option_refund_escalated';
+  sendAfterResponse(event, async () => {
+    const alert = await readReservationAlert(db, input.reservationId);
+    if (!alert) return;
+    await notify(db, {
+      userId: alert.customerUserId,
+      accountType: 'customer',
+      event,
+      dedupeKey: `${event}:customer:${input.requestId}`,
+      title: '옵션 환불 신청은 운영자가 확인할게요',
+      body: `${alert.menuName} · ${formatKst(alert.startAt)}. 확인이 끝나면 알려 드릴게요`,
+      url: `/reservations/${input.reservationId}`,
+    });
+  });
 }
 
 /**
