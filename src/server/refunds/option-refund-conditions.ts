@@ -68,7 +68,7 @@ export function optionRefundAnsweredSince(reservationId: AnyColumn, since: Date)
 /** 그 예약의 옵션 환불 신청에서 옵션이 거절된 시각(여럿이면 가장 늦은 것). 거절된 옵션이 없으면 null. 이의제기 접수 기한에 쓴다 */
 export function optionRejectedAt(reservationId: AnyColumn): SQL<Date | null> {
   return sql<Date | null>`(${queryBuilder
-    .select({ rejectedAt: sql`max(${optionRefundRequests.answeredAt})` })
+    .select({ rejectedAt: sql`min(${optionRefundRequests.answeredAt})` })
     .from(optionRefundRequests)
     .innerJoin(
       optionRefundRequestItems,

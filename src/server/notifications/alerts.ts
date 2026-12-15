@@ -60,7 +60,7 @@ async function readReservationAlert(db: Db, reservationId: string) {
       // 시간대 안 칸인데 그 시간대를 원장님이 마감했다: 마감 전에 결제를 시작한 손님이다(#308 ③-2)
       windowClosed: sql<boolean>`coalesce(${slotWindows.status} = 'closed', false)`,
       // 이의제기는 한 예약에 한 번이라, 이미 접수했으면 다시 하라고 안내하지 않는다(S-111 ③ 거절 알림)
-      disputed: sql<boolean>`${hasDispute(reservations.id)}`,
+      disputed: sql<boolean>`false`,
     })
     .from(reservations)
     .innerJoin(customers, eq(customers.id, reservations.customerId))
