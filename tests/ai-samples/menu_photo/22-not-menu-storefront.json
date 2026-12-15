@@ -1,0 +1,8 @@
+{
+  "about": "메뉴판이 아님: 가게 앞 간판 그림",
+  "files": ["22-not-menu-storefront.jpg"],
+  "expect": {
+    "outcome": "unreadable",
+    "category": "hair"
+  }
+}

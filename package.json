@@ -13,6 +13,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "ai-samples": "vitest run --config vitest.ai-samples.config.mts",
     "test:e2e": "node tests/e2e/setup/prepare-db.mjs && playwright test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

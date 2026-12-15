@@ -5,10 +5,14 @@
 import { z } from 'zod';
 
 import { formatDuration } from '@/lib/format';
-import { isServiceTypeOf, MENU_DURATION_STEP_MINUTES, type ShopCategory } from '@/server/policy';
+import {
+  EXTRA_OPTIONS_PER_MENU,
+  isServiceTypeOf,
+  MENU_DURATION_STEP_MINUTES,
+  type ShopCategory,
+} from '@/server/policy';
 
 import {
-  MENU_DEFAULT_DURATION_MINUTES,
   MENU_DURATION,
   MENU_DURATION_OPTIONS,
   type MenuFieldErrors,
@@ -16,6 +20,7 @@ import {
   type MenuValues,
   validateMenu,
 } from './menu';
+import { emptyOptionInput, type ExtraOptionInput } from './menu-options';
 
 /** 사진으로 등록할 때의 한도(11/29 정민석 제안, S-109 🟡) */
 export const MENU_PHOTO_LIMITS = {
@@ -48,37 +53,67 @@ export const READ_MENU_TEXT_MAX = {
   priceRange: 100,
   serviceType: 50,
   note: 500,
+  optionName: 100,
+  optionGroup: 100,
 } as const;
+
+/** AI가 읽은 추가 요금 한 줄(S-111 옵션 초안). 읽지 못한 이름은 빈 글자, 금액은 null이다(12/13 읽는 규칙) */
+export const readMenuOptionSchema = z.object({
+  name: z.string().max(READ_MENU_TEXT_MAX.optionName),
+  /** 더 받는 금액(원). 메뉴판에 적힌 것만 읽고, 적혀 있지 않거나 읽지 못했으면 null */
+  amount: z.number().int().nonnegative().nullable(),
+  /** 하나만 고르는 묶음 이름(예: "기장 추가"). 묶음이 아니면 빈 글자 */
+  group: z.string().max(READ_MENU_TEXT_MAX.optionGroup),
+});
+
+export type ReadMenuOption = z.infer<typeof readMenuOptionSchema>;
 
 /** AI가 메뉴판에서 읽은 한 줄. 읽기 함수(menu-photo-reader.ts)가 이 모양으로 돌려주고, 서버 함수가 이 모양인지 다시 확인한다 */
 export const readMenuItemSchema = z.object({
-  /** 서비스 이름 */
+  /** 서비스 이름. 읽지 못했으면 빈 글자(다른 칸을 읽었으면 줄은 남긴다, 12/13) */
   name: z.string().max(READ_MENU_TEXT_MAX.name),
   /** 정가(원). 범위로 적혀 있으면 낮은 값, 읽지 못했으면 null */
   price: z.number().int().nonnegative().nullable(),
   /** 가격이 범위로 적혀 있으면 사진에 적힌 글자 그대로(예: "15,000~20,000"). 아니면 빈 글자 */
   priceRange: z.string().max(READ_MENU_TEXT_MAX.priceRange),
-  /** 사진에 적힌 소요 시간(분). 없으면 null */
+  /**
+   * 소요 시간(분). 사진에 적혀 있으면 그 값, 아예 적혀 있지 않으면 AI가 짐작한 값(durationGuessed),
+   * 적혀 있지만 읽지 못했거나 짐작하지 못했으면 null
+   */
   durationMinutes: z.number().int().positive().nullable(),
+  /** durationMinutes가 사진에 없어 AI가 짐작한 값인지 */
+  durationGuessed: z.boolean(),
   /** 업종 서비스 종류 key 추천. 고르지 못했으면 null */
   serviceType: z.string().max(READ_MENU_TEXT_MAX.serviceType).nullable(),
   /** 이름 옆에 적힌 설명(예: "샴푸 포함"). 없으면 빈 글자 */
   note: z.string().max(READ_MENU_TEXT_MAX.note),
+  /** 그 메뉴에 붙는 추가 요금(예: 기장 추가). 메뉴 하나에 EXTRA_OPTIONS_PER_MENU줄까지 */
+  options: z.array(readMenuOptionSchema).max(EXTRA_OPTIONS_PER_MENU),
 });
 
 export type ReadMenuItem = z.infer<typeof readMenuItemSchema>;
 
 /** 초안 줄의 "확인 필요" 이유 */
 export type MenuDraftCheck =
-  'priceRange' | 'noPrice' | 'durationDefault' | 'durationRounded' | 'duplicate';
+  | 'noName'
+  | 'priceRange'
+  | 'noPrice'
+  | 'durationGuessed'
+  | 'noDuration'
+  | 'durationRounded'
+  | 'optionBlank'
+  | 'duplicate';
+
+/** 초안 줄의 칸. 사진에서 읽은 추가 요금이 있어서 옵션 줄(extraOptions)을 늘 가진다 */
+export type MenuDraftInput = MenuInput & { extraOptions: ExtraOptionInput[] };
 
 export type MenuDraftRow = {
   /** 화면 줄 key */
   key: string;
   /** 담기(체크하면 저장한다) */
   include: boolean;
-  /** 원장님이 고치는 칸. [메뉴 추가] 창과 같은 모양 */
-  input: MenuInput;
+  /** 원장님이 고치는 칸. [메뉴 추가] 창과 같은 모양. 소요 시간을 비웠으면 DRAFT_NO_DURATION(고를 때까지 저장되지 않는다) */
+  input: MenuDraftInput;
   checks: MenuDraftCheck[];
   /** 안내 문구에 쓰는 사진 속 글자: 범위 가격, 사진의 소요 시간(분) */
   source: { priceRange: string; durationMinutes: number | null };
@@ -96,12 +131,17 @@ function toDurationOption(minutes: number): number {
   return Math.min(MENU_DURATION.max, Math.max(MENU_DURATION_STEP_MINUTES, rounded));
 }
 
+/** 초안에서 비운 소요 시간. 고를 수 있는 값이 아니라서 원장님이 고를 때까지 저장되지 않는다(validateMenu) */
+export const DRAFT_NO_DURATION = 0;
+
 /**
- * 사진(여러 장이면 고른 순서대로 이어 붙인 것)에서 읽은 줄을 초안으로 바꾼다.
- * - 이름이 빈 줄은 뺀다. 사진끼리 겹쳐 같은 이름·가격이 또 나오면 처음 것만 둔다
+ * 사진(여러 장이면 고른 순서대로 이어 붙인 것)에서 읽은 줄을 초안으로 바꾼다. 줄 순서는 읽은 순서(메뉴판 순서) 그대로다.
+ * 제대로 읽지 못한 칸은 짐작해 채우지 않고 비워 원장님이 넣게 안내한다(12/13 읽는 규칙, MENU-07).
+ * - 이름을 못 읽은 줄도 남기고 "이름을 입력해 주세요"로 안내한다. 사진끼리 겹쳐 같은 이름·가격이 또 나오면 처음 것만 둔다
  * - 이미 등록한 메뉴(existing)와 이름·가격이 같으면 "이미 있는 메뉴"로 표시하고 담기를 빼 둔다
  * - 범위 가격은 낮은 가격을 정가에, 사진의 글자는 상세 설명에 넣는다
- * - 소요 시간이 없으면 기본값(60분), 고를 수 없는 값이면 30분 단위로 올린다
+ * - 소요 시간: 사진에 없어 AI가 짐작했으면 "짐작한 시간" 확인을 붙이고, 없으면 비운다. 고를 수 없는 값이면 30분 단위로 올린다
+ * - 추가 요금은 추가 요금 칸 초안으로 넣고, 비어 있는 이름·금액은 그대로 비워 안내한다
  * - 서비스 종류는 AI 추천이 지금 업종 목록에 있을 때만 골라 두고, 아니면 비워 둔다(원장님이 고른다)
  * - MENU_PHOTO_LIMITS.rows개까지만 담고, 넘은 수는 dropped로 돌려준다
  */
@@ -118,30 +158,41 @@ export function toMenuDraft(
 
   for (const item of items) {
     const name = tidy(item.name);
-    if (!name) continue;
-    const key = sameMenu(name, item.price);
-    if (seen.has(key)) continue;
-    seen.add(key);
+    // 이름을 못 읽은 줄은 다른 줄과 같은 메뉴인지 알 수 없어서 겹침을 보지 않는다
+    if (name) {
+      const key = sameMenu(name, item.price);
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
     if (rows.length >= MENU_PHOTO_LIMITS.rows) {
       dropped += 1;
       continue;
     }
-
     const checks: MenuDraftCheck[] = [];
+    if (!name) checks.push('noName');
     const priceRange = item.price === null ? '' : tidy(item.priceRange);
     if (item.price === null) checks.push('noPrice');
     else if (priceRange) checks.push('priceRange');
-
-    let durationMinutes = MENU_DEFAULT_DURATION_MINUTES;
-    if (item.durationMinutes === null) checks.push('durationDefault');
-    else if (MENU_DURATION_OPTIONS.includes(item.durationMinutes))
-      durationMinutes = item.durationMinutes;
+    let durationMinutes = DRAFT_NO_DURATION;
+    if (item.durationMinutes === null) checks.push('noDuration');
     else {
-      durationMinutes = toDurationOption(item.durationMinutes);
-      checks.push('durationRounded');
+      const rounded = MENU_DURATION_OPTIONS.includes(item.durationMinutes)
+        ? item.durationMinutes
+        : toDurationOption(item.durationMinutes);
+      durationMinutes = rounded;
+      // 짐작한 시간은 어차피 확인을 받으니 30분 단위로 올린 것은 따로 알리지 않는다
+      if (item.durationGuessed) checks.push('durationGuessed');
+      else if (rounded !== item.durationMinutes) checks.push('durationRounded');
     }
-
-    const duplicate = item.price !== null && registered.has(key);
+    const extraOptions = item.options.slice(0, EXTRA_OPTIONS_PER_MENU).map((option) => ({
+      ...emptyOptionInput(),
+      name: tidy(option.name),
+      amount: option.amount === null ? '' : option.amount.toLocaleString('ko-KR'),
+      group: tidy(option.group),
+    }));
+    if (extraOptions.some((option) => !option.name || !option.amount)) checks.push('optionBlank');
+    const duplicate =
+      name !== '' && item.price !== null && registered.has(sameMenu(name, item.price));
     if (duplicate) checks.push('duplicate');
 
     rows.push({
@@ -156,6 +207,7 @@ export function toMenuDraft(
         description: [tidy(item.note), priceRange && `가격 ${priceRange}`]
           .filter(Boolean)
           .join(' · '),
+        extraOptions,
       },
       checks,
       source: { priceRange, durationMinutes: item.durationMinutes },
@@ -167,14 +219,20 @@ export function toMenuDraft(
 /** 초안 줄의 "확인 필요" 안내 문구 */
 export function draftCheckText(check: MenuDraftCheck, row: MenuDraftRow): string {
   switch (check) {
+    case 'noName':
+      return '사진에서 메뉴 이름을 읽지 못했어요. 서비스 이름을 입력해 주세요';
     case 'priceRange':
       return `사진에 가격이 "${row.source.priceRange}"로 적혀 있어 낮은 가격을 넣었어요. 정가를 확인해 주세요`;
     case 'noPrice':
       return '사진에서 가격을 읽지 못했어요. 정가를 입력해 주세요';
-    case 'durationDefault':
-      return `사진에 소요 시간이 없어 ${formatDuration(MENU_DEFAULT_DURATION_MINUTES)}으로 채웠어요. 확인해 주세요`;
+    case 'durationGuessed':
+      return `사진에 소요 시간이 없어 AI가 짐작한 시간(${formatDuration(toDurationOption(row.source.durationMinutes ?? 0))})을 넣었어요. 확인해 주세요`;
+    case 'noDuration':
+      return '사진에서 소요 시간을 읽지 못했어요. 소요 시간을 골라 주세요';
     case 'durationRounded':
       return `사진의 소요 시간(${formatDuration(row.source.durationMinutes ?? 0)})을 고를 수 있는 시간(${formatDuration(row.input.durationMinutes)})으로 바꿨어요. 확인해 주세요`;
+    case 'optionBlank':
+      return '추가 요금에서 읽지 못한 이름이나 금액이 있어요. 비어 있는 칸을 넣어 주세요';
     case 'duplicate':
       return '이미 등록한 메뉴와 이름·가격이 같아서 담기를 빼 두었어요';
   }

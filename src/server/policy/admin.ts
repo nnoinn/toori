@@ -14,3 +14,9 @@ export const STUCK_ORDER_MINUTES = 60;
  * 정리 작업이 두세 번 돌고도 남은 것이다
  */
 export const STUCK_CANCEL_MINUTES = 30;
+
+/**
+ * 활동이 줄어든 샵(A-112): 마지막으로 매물을 올린 지(매물이 없으면 승인된 지) 이 날수를 넘긴 승인된 샵이다.
+ * [연락함]을 남긴 지 이 날수가 안 된 샵은 운영자 첫 화면 카드 수에서 뺀다(목록에는 남는다, 🟡)
+ */
+export const INACTIVE_SHOP_DAYS = 14;

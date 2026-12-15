@@ -1,0 +1,50 @@
+{
+  "about": "책상 위 가격표를 비스듬히 찍은 사진, 소요 시간 칸",
+  "files": ["11-hair-tilted-photo.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "hair",
+    "items": [
+      {
+        "name": "여성 커트",
+        "price": 21000,
+        "priceRange": "",
+        "durationMinutes": 40,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "남성 커트",
+        "price": 15000,
+        "priceRange": "",
+        "durationMinutes": 30,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "쉐도우펌",
+        "price": 60000,
+        "priceRange": "",
+        "durationMinutes": 90,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "애즈펌",
+        "price": 65000,
+        "priceRange": "",
+        "durationMinutes": 90,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "전체 염색",
+        "price": 72000,
+        "priceRange": "",
+        "durationMinutes": 120,
+        "durationWritten": true,
+        "options": []
+      }
+    ]
+  }
+}
