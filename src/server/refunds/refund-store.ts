@@ -276,7 +276,7 @@ export async function finishCancelRecord(
 
   await tx.update(slots).set({ status: 'cancelled' }).where(eq(slots.id, input.slotId));
   // 답을 기다리던 옵션 환불 신청(S-111 ③)은 닫는다. 닫지 않으면 이미 끝난 예약의 신청이 운영자에게 넘어간다(#844)
-  await closeOptionRefundRequests(tx, input.orderId);
+  await closeOptionRefundRequests(tx, input.reservationId);
   // 같이 마감된 같은 시간 매물(S-110)은 손님 취소·합의 후 취소면 저절로 다시 연다.
   // 원장님 사정 취소는 원장님이 그 시간에 못 해서 취소했을 수 있어 열지 않고, 원장님이 [다시 열기]를 누를 때 연다(#615 6번)
   if (input.reason !== 'owner_fault') {
@@ -354,7 +354,7 @@ export async function finishAdminCancel(
 
   await tx.update(slots).set({ status: 'cancelled' }).where(eq(slots.id, input.slotId));
   // 답을 기다리던 옵션 환불 신청(S-111 ③)은 닫는다. 닫지 않으면 이미 끝난 예약의 신청이 운영자에게 넘어간다(#844)
-  await closeOptionRefundRequests(tx, input.orderId);
+  await closeOptionRefundRequests(tx, input.reservationId);
   // 앱을 거치지 않은 운영자 취소도 같이 마감된 같은 시간 매물을 다시 연다(S-110)
   await reopenSameTimeAfterCancel(tx, {
     reservationId: input.reservationId,

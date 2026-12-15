@@ -280,7 +280,7 @@ export async function finishVoid(
       ),
     );
   // 답을 기다리던 옵션 환불 신청(S-111 ③)도 닫는다. 남은 돈을 모두 돌려줘서 더 돌려줄 옵션이 없다(#844)
-  await closeOptionRefundRequests(tx, input.orderId);
+  await closeOptionRefundRequests(tx, input.reservationId);
 
   // 확인 중인 이의제기가 있으면 결론을 '무효'로 기록한다(이의제기 결론 연결, 11/22). 결론을 기록한 운영자는 무효를 시작한
   // 운영자다(이번에 바로 끝내면 record, 진행 중 기록이 있으면 그 처리 기록 reservation.void)
