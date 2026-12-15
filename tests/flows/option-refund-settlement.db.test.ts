@@ -30,6 +30,7 @@ import { answerOptionRefundAsAdmin } from '@/server/refunds/admin-option-refund'
 import { requestOptionRefund, respondOptionRefund } from '@/server/refunds/option-refund-request';
 import { runSettlementBatch } from '@/server/settlements/batch';
 import { getSettlementItems } from '@/server/settlements/get-settlement-items';
+import { recordVisitAsAdmin } from '@/server/visits/admin-visit';
 import { recordVisit } from '@/server/visits/record-visit';
 
 import { createTestCustomer, createTestShop, createTestUser } from '../db/fixtures';
@@ -73,9 +74,14 @@ const FIRST_PAYOUT_RUN = kst('2026-11-05T00:30:00');
 const NEXT_PAYOUT_RUN = kst('2026-11-12T00:30:00');
 const PAYMENT_FEE_RATE = 3;
 const REJECT_REASON = '기장 추가까지 시술했어요';
+/** 운영자가 대신 답했을 때 원장님 알림의 제목 */
+const ADMIN_ANSWERED = '운영자가 옵션 환불 신청에 답했어요';
 
-/** 옵션(기장 추가 10,000원)을 골라 예약하고 방문 완료로 처리된 예약에 손님이 그 옵션의 환불을 신청한 상태 */
-async function requested(tx: TestTx) {
+/**
+ * 옵션(기장 추가 10,000원)을 골라 예약하고 방문 완료로 처리된 예약에 손님이 그 옵션의 환불을 신청한 상태.
+ * beforeVisitAt을 주면 방문 처리 전에 그 시각에 신청한다
+ */
+async function requested(tx: TestTx, { beforeVisitAt }: { beforeVisitAt?: Date } = {}) {
   flow.db = tx;
   const shop = await createTestShop(tx, { status: 'approved' });
   const customer = await createTestCustomer(tx);
@@ -94,11 +100,13 @@ async function requested(tx: TestTx) {
     })
     .where(eq(orders.id, orderId));
 
-  flow.now = VISIT_AT;
-  signIn(shop.createdBy, 'owner');
-  dataOf(await recordVisit({ reservationId, result: 'visited' }));
+  if (!beforeVisitAt) {
+    flow.now = VISIT_AT;
+    signIn(shop.createdBy, 'owner');
+    dataOf(await recordVisit({ reservationId, result: 'visited' }));
+  }
 
-  flow.now = REQUEST_AT;
+  flow.now = beforeVisitAt ?? REQUEST_AT;
   signIn(customer.userId, 'customer');
   const { requestId } = dataOf(
     await requestOptionRefund({ reservationId, optionIds: ['opt-long'] }),
@@ -108,15 +116,28 @@ async function requested(tx: TestTx) {
   return { shop, customer, endpoint, reservationId, orderId, requestId };
 }
 
-/** 원장님이 24시간 안에 답하지 않아 예약 작업이 운영자 확인으로 넘긴 신청과, 운영자로 로그인한 상태 */
-async function escalated(tx: TestTx) {
-  const made = await requested(tx);
-  // 포트원에 있는 결제도 옵션을 더한 금액(55,000원)이다
+/** 포트원에 있는 결제도 옵션을 더한 금액(55,000원)으로 맞춘다 */
+async function paidWithOption(tx: TestTx, orderId: string) {
   const [{ paymentId }] = await tx
     .select({ paymentId: orders.paymentId })
     .from(orders)
-    .where(eq(orders.id, made.orderId));
+    .where(eq(orders.id, orderId));
   paidOnPortOne(paymentId, 55_000, TIMES.paidAt);
+  return paymentId;
+}
+
+/** 운영자로 로그인한다 */
+async function signInAsAdmin(tx: TestTx) {
+  const adminId = await createTestUser(tx);
+  await tx.update(profiles).set({ isAdmin: true }).where(eq(profiles.id, adminId));
+  signIn(adminId, 'admin');
+  return adminId;
+}
+
+/** 원장님이 24시간 안에 답하지 않아 예약 작업이 운영자 확인으로 넘긴 신청과, 운영자로 로그인한 상태 */
+async function escalated(tx: TestTx) {
+  const made = await requested(tx);
+  const paymentId = await paidWithOption(tx, made.orderId);
 
   flow.now = ESCALATE_AT;
   await escalateDueOptionRefunds(getDb(), flow.now);
@@ -133,20 +154,16 @@ async function escalated(tx: TestTx) {
     }),
   ).toMatchObject({ ok: false, error: { code: 'NOT_PENDING' } });
 
-  const adminId = await createTestUser(tx);
-  await tx.update(profiles).set({ isAdmin: true }).where(eq(profiles.id, adminId));
+  const adminId = await signInAsAdmin(tx);
   flow.now = ADMIN_ANSWER_AT;
-  signIn(adminId, 'admin');
   return { ...made, paymentId, adminId };
 }
 
-/** 원장님 알림함에서 운영자가 대신 답했다는 알림의 본문. 원장님으로 로그인한 상태가 된다 */
-async function ownerAnswerAlerts(made: Requested) {
+/** 원장님 알림함에서 그 제목의 알림 본문. 원장님으로 로그인한 상태가 된다 */
+async function ownerAlerts(made: Requested, title: string) {
   signIn(made.shop.createdBy, 'owner');
   const inbox = dataOf(await listMyNotifications(undefined, 'owner'));
-  return inbox.items
-    .filter((item) => item.title === '운영자가 옵션 환불 신청에 답했어요')
-    .map((item) => item.body);
+  return inbox.items.filter((item) => item.title === title).map((item) => item.body);
 }
 
 type Requested = Awaited<ReturnType<typeof requested>>;
@@ -347,7 +364,7 @@ describeDb('FLOW-08 옵션 환불 신청 → 정산 (서버 흐름, 실제 DB)',
         error: { code: 'NOT_OPEN' },
       });
       expect(flow.cancels).toHaveLength(1);
-      expect(await ownerAnswerAlerts(made)).toEqual([
+      expect(await ownerAlerts(made, ADMIN_ANSWERED)).toEqual([
         '커트 · 11/1(일) 15:00. 돌려준 옵션(기장 추가)은 정산에서 빠져요',
       ]);
 
@@ -381,7 +398,7 @@ describeDb('FLOW-08 옵션 환불 신청 → 정산 (서버 흐름, 실제 DB)',
           body: '커트 · 11/1(일) 15:00 · 거절한 옵션: 기장 추가. 11/6(금) 21:00까지 이의제기할 수 있어요',
         }),
       ]);
-      expect(await ownerAnswerAlerts(made)).toEqual([
+      expect(await ownerAlerts(made, ADMIN_ANSWERED)).toEqual([
         '커트 · 11/1(일) 15:00. 거절한 옵션: 기장 추가',
       ]);
 
@@ -392,6 +409,69 @@ describeDb('FLOW-08 옵션 환불 신청 → 정산 (서버 흐름, 실제 DB)',
       await runSettlementBatch(getDb(), { now: flow.now, paymentFeeRate: PAYMENT_FEE_RATE });
       expect(await settled(tx, made.orderId)).toEqual([
         { baseAmount: 55_000, payoutAmount: 53_185, payoutDate: '2026-11-12' },
+      ]);
+    });
+  });
+
+  it('방문 처리 전 신청에 운영자가 방문 완료로 대신 처리하며 같이 돌려주면 환불은 한 번이고, 그 주 목요일에 옵션을 뺀 금액으로 정산된다', async () => {
+    await withRollback(async (tx) => {
+      const made = await requested(tx, { beforeVisitAt: kst('2026-11-01T16:10:00') });
+      const paymentId = await paidWithOption(tx, made.orderId);
+      const adminId = await signInAsAdmin(tx);
+      flow.now = VISIT_AT;
+      expect(
+        dataOf(
+          await recordVisitAsAdmin({
+            reservationId: made.reservationId,
+            result: 'visited',
+            reason: '원장님이 전화로 요청함',
+            skippedOptionIds: ['opt-long'],
+          }),
+        ),
+      ).toMatchObject({
+        visitResult: 'visited',
+        skippedOptionNames: ['기장 추가'],
+        optionRefund: {
+          requestId: made.requestId,
+          escalated: false,
+          refundedOptionNames: ['기장 추가'],
+          rejectedOptionNames: [],
+        },
+      });
+      await runAfterTasks();
+
+      expect(flow.cancels).toEqual([expect.objectContaining({ paymentId, amount: 10_000 })]);
+      expect(flow.pushes.map((push) => push.body)).toEqual([
+        '하지 않은 옵션 기장 추가 10,000원을 돌려드려요',
+      ]);
+      // 방문 처리와 신청 답이 처리 기록에 하나씩 남는다
+      const memos = await tx
+        .select({ action: adminActions.action, memo: adminActions.memo })
+        .from(adminActions)
+        .where(eq(adminActions.adminId, adminId));
+      expect(new Map(memos.map((row) => [row.action, row.memo]))).toEqual(
+        new Map([
+          ['visit.record', 'visited: 원장님이 전화로 요청함'],
+          ['option_refund.answer', '돌려줌 기장 추가: 원장님이 전화로 요청함'],
+        ]),
+      );
+      // 원장님에게는 방문 처리 알림 하나만 가고, 이미 답한 신청이라 원장님이 다시 답할 수 없다
+      expect(await ownerAlerts(made, ADMIN_ANSWERED)).toEqual([]);
+      expect(await ownerAlerts(made, '운영자가 예약을 방문으로 처리했어요')).toEqual([
+        '커트 · 11/1(일) 15:00. 하지 않은 옵션(기장 추가)은 정산에서 빠져요',
+      ]);
+      expect(
+        await respondOptionRefund({
+          reservationId: made.reservationId,
+          requestId: made.requestId,
+          refundOptionIds: ['opt-long'],
+        }),
+      ).toMatchObject({ ok: false, error: { code: 'NOT_PENDING' } });
+
+      flow.now = FIRST_PAYOUT_RUN;
+      await runSettlementBatch(getDb(), { now: flow.now, paymentFeeRate: PAYMENT_FEE_RATE });
+      expect(await settled(tx, made.orderId)).toEqual([
+        { baseAmount: 45_000, payoutAmount: 43_515, payoutDate: '2026-11-05' },
       ]);
     });
   });
