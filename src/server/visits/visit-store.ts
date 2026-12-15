@@ -191,9 +191,9 @@ async function planOptionRefundAnswer(
   // 답 기한이 지난 신청은 운영자 확인이라 원장님 답으로 바꾸지 않는다(넘기는 작업이 넘긴다)
   const open = requests.find((request) => {
     const status = currentOptionRefundStatus(request, input.now);
-    return input.byAdmin ? isOpenOptionRefund(status) : status === 'pending';
+    return input.byAdmin ? status === 'pending' : isOpenOptionRefund(status);
   });
-  if (!open) return null;
+  if (!open || (input.byAdmin && input.result === 'no_show')) return null;
   const target = await readOptionRefundRequestTarget(tx, input.reservationId);
   if (!target) return null;
   return {
