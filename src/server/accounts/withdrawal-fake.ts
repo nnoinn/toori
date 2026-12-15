@@ -21,6 +21,7 @@ export const FAKE_CUSTOMER_BLOCKERS: WithdrawalBlocker[] = [
   { code: 'UPCOMING_RESERVATION', count: 2 },
   { code: 'VISIT_PENDING', count: 1 },
   { code: 'OPEN_DISPUTE', count: 1 },
+  { code: 'OPEN_OPTION_REFUND', count: 1 },
 ];
 
 /** blocked 모드에서 원장님 탈퇴 확인이 주는 막는 이유(원장님에게 해당하는 것 모두). 지급일은 예시 날짜 */

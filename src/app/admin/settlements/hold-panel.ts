@@ -35,6 +35,8 @@ export function reservationHoldBlock(
     visitResult: input.visitResult,
     visitRecordedAt: input.visitRecordedAt,
     cancelledAt: input.cancelledAt,
+    // 접수 기한에만 쓰는 값이라 정산 종류를 정할 때는 보지 않는다
+    optionRejectedAt: null,
     cancelActor: input.cancelActor as CancelActor | null,
     startAt: input.startAt,
     cancelPenaltyRate: cancelRefund?.penaltyRate ?? null,

@@ -67,6 +67,7 @@ async function Detail({ params }: { params: Params }) {
     visitResult: detail.visitResult,
     visitRecordedAt: detail.visitRecordedAt,
     cancelledAt: detail.cancelledAt,
+    optionRejectedAt: detail.optionRejectedAt,
   });
   const open = detail.status === 'open';
   const options: OutcomeOption[] = DISPUTE_OUTCOMES.map((value) => {

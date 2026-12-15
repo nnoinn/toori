@@ -16,11 +16,11 @@ import {
   type VisitResult,
 } from '@/db/schema';
 import { ok, type Result } from '@/lib/result';
+import { disputeDeadline } from '@/server/disputes/rules';
 import {
   currentOptionRefundStatus,
   type OptionRefundAnswer,
   optionRefundVisitAnswer,
-  optionRejectDisputeDeadline,
 } from '@/server/refunds/option-refund-request-rules';
 import {
   answerOptionRefundRequest,
@@ -232,16 +232,14 @@ async function saveOptionRefundAnswer(
   if (!answered) return undefined;
   const deadline =
     rejected.length > 0
-      ? optionRejectDisputeDeadline(
-          {
-            status: 'completed',
-            startAt: input.startAt,
-            visitResult: input.result,
-            visitRecordedAt: input.now,
-            cancelledAt: null,
-          },
-          input.now,
-        )
+      ? disputeDeadline({
+          status: 'completed',
+          startAt: input.startAt,
+          visitResult: input.result,
+          visitRecordedAt: input.now,
+          cancelledAt: null,
+          optionRejectedAt: input.now,
+        })
       : null;
   return {
     requestId: input.requestId,

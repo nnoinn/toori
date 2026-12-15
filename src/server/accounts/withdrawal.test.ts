@@ -140,6 +140,7 @@ const CLEAR_CUSTOMER: CustomerWithdrawalFacts = {
   upcomingReservations: 0,
   visitPendingReservations: 0,
   openDisputes: 0,
+  openOptionRefunds: 0,
   unusedCoupons: 2,
   holding: true,
 };
@@ -223,6 +224,7 @@ describe('탈퇴 확인', () => {
       'UPCOMING_RESERVATION',
       'VISIT_PENDING',
       'OPEN_DISPUTE',
+      'OPEN_OPTION_REFUND',
     ]);
     expect(owner.ok && owner.data.blockers.map((blocker) => blocker.code)).toEqual([
       'UPCOMING_RESERVATION',
@@ -372,6 +374,7 @@ describe('탈퇴 처리', () => {
       'UPCOMING_RESERVATION',
       'VISIT_PENDING',
       'OPEN_DISPUTE',
+      'OPEN_OPTION_REFUND',
     ]);
     expect(await withdrawOwner()).toMatchObject({
       ok: false,
