@@ -16,8 +16,8 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getDb } from '@/db';
 import {
   adminActions,
-  adminProfiles,
   orders,
+  profiles,
   reservations,
   settlementItems,
   settlements,
@@ -134,7 +134,7 @@ async function escalated(tx: TestTx) {
   ).toMatchObject({ ok: false, error: { code: 'NOT_PENDING' } });
 
   const adminId = await createTestUser(tx);
-  await tx.insert(adminProfiles).values({ userId: adminId, name: '김운영' });
+  await tx.update(profiles).set({ isAdmin: true }).where(eq(profiles.id, adminId));
   flow.now = ADMIN_ANSWER_AT;
   signIn(adminId, 'admin');
   return { ...made, paymentId, adminId };

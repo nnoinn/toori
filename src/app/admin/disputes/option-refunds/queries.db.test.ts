@@ -46,12 +46,13 @@ async function addRequest(
   input: Parameters<typeof createTestOptionRefundRequest>[2],
 ) {
   const { customerId } = await createTestCustomer(tx);
+  const hm = (value: number) => `${String(value).padStart(2, '0')}:00`;
   const { reservation, order } = await createTestReservation(
     tx,
     shop,
     customerId,
-    `${hour}:00`,
-    `${hour + 1}:00`,
+    hm(hour),
+    hm(hour + 1),
     'completed',
     { visitResult: 'visited', visitRecordedAt: at(1, '12:00') },
   );
