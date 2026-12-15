@@ -29,10 +29,12 @@ import {
   MENU_LIMITS,
   type MenuField,
   type MenuFieldErrors,
-  type MenuInput,
 } from './menu';
+import { ExtraOptionsField } from './extra-options-field';
 import {
   draftCheckText,
+  DRAFT_NO_DURATION,
+  type MenuDraftInput,
   MENU_PHOTO_LIMITS,
   type MenuDraftRow,
   type MenuRowErrors,
@@ -151,7 +153,7 @@ export function MenuPhotoDialog({
     setStage({ kind: 'review' });
   }
 
-  function updateRow(key: string, patch: Partial<MenuInput>) {
+  function updateRow(key: string, patch: Partial<MenuDraftInput>) {
     setRows((prev) =>
       prev.map((row) => (row.key === key ? { ...row, input: { ...row.input, ...patch } } : row)),
     );
@@ -384,8 +386,10 @@ function DraftRow({
   errors: MenuFieldErrors;
   disabled: boolean;
   onInclude: (include: boolean) => void;
-  onChange: (patch: Partial<MenuInput>) => void;
+  onChange: (patch: Partial<MenuDraftInput>) => void;
 }) {
+  // 사진에서 추가 요금을 읽은 줄만 추가 요금 칸을 펼쳐 둔다. 원장님이 줄을 다 지워도 칸은 남긴다
+  const [hasOptionArea] = useState(row.input.extraOptions.length > 0);
   // 칸 id 앞에 menu-photo-와 줄 key를 붙여 [메뉴 추가] 창의 칸(menu-name 등)·다른 줄과 겹치지 않게 한다
   const idOf = (field: MenuField) => `menu-photo-${row.key}-${field}`;
   const fieldProps = (field: MenuField, label: string) => ({
@@ -454,6 +458,12 @@ function DraftRow({
             onChange={(event) => onChange({ durationMinutes: Number(event.target.value) })}
             className={NATIVE_SELECT_CLASS}
           >
+            {/* 사진에서 읽지 못한 소요 시간은 비워 두고 원장님이 고르게 한다(12/13 읽는 규칙) */}
+            {row.input.durationMinutes === DRAFT_NO_DURATION ? (
+              <option value={DRAFT_NO_DURATION} disabled>
+                고르기
+              </option>
+            ) : null}
             {MENU_DURATION_OPTIONS.map((minutes) => (
               <option key={minutes} value={minutes}>
                 {formatDuration(minutes)}
@@ -470,6 +480,25 @@ function DraftRow({
           />
         </td>
       </tr>
+      {hasOptionArea ? (
+        <tr className={cn(!row.include && 'opacity-60')}>
+          <td />
+          <td colSpan={5} className="px-2 pb-3">
+            <fieldset
+              disabled={disabled || !row.include}
+              aria-label={`${place}번째 메뉴 추가 요금`}
+              className="flex flex-col gap-2 rounded-md border px-3 py-2"
+            >
+              <ExtraOptionsField
+                rows={row.input.extraOptions}
+                rowErrors={row.include ? errors.optionRows : undefined}
+                error={row.include ? errors.extraOptions : undefined}
+                onChange={(extraOptions) => onChange({ extraOptions })}
+              />
+            </fieldset>
+          </td>
+        </tr>
+      ) : null}
       {notes.length > 0 || hasErrors ? (
         <tr className={cn(!row.include && 'opacity-60')}>
           <td />

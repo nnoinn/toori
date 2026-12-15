@@ -16,22 +16,37 @@ import {
   type VisitResult,
 } from '@/db/schema';
 import { ok, type Result } from '@/lib/result';
+import {
+  currentOptionRefundStatus,
+  type OptionRefundAnswer,
+  optionRefundVisitAnswer,
+  optionRejectDisputeDeadline,
+} from '@/server/refunds/option-refund-request-rules';
+import {
+  answerOptionRefundRequest,
+  escalateOptionRefundRequest,
+  readOptionRefundRequests,
+  readOptionRefundRequestTarget,
+} from '@/server/refunds/option-refund-request-store';
 import { CANCEL_REFUND_REASONS } from '@/server/refunds/refund-store';
 
 import { visitFail } from './errors';
 import { pickSkippedOptions, type SkippedOptions, visitBlockReason } from './rules';
-import type { RecordedVisit } from './types';
+import type { RecordedVisit, VisitOptionRefundAnswer } from './types';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select' | 'update' | 'insert'>;
 
 /**
  * 이 샵의 예약을 방문 완료·노쇼로 처리한다. 트랜잭션 안에서 부른다.
  * 예약·매물 줄을 잠그고(FOR UPDATE) 상태를 본 뒤 바꿔서, 동시에 두 번 눌러도 한 번만 처리되고 두 번째는 ALREADY_RECORDED다.
- * 처리하면 예약은 이용 완료 + 방문 결과·처리 시각·처리한 사람, 매물은 '완료'.
+ * 처리하면 예약은 이용 완료 + 방문 결과·처리 시각·처리한 사람(자동 처리면 비움, #829), 매물은 '완료'.
  * 손님 취소·합의 후 취소·원장님 귀책 취소의 환불이 진행 중이면 막는다(CANCEL_IN_PROGRESS). 합의 후 취소는 시작 뒤에도 할 수 있어서,
  * 환불이 도는 사이 방문 처리가 끼면 돈은 돌아갔는데 예약이 '완료'로 남을 수 있다(#320)
  * 방문 완료면 원장님이 하지 않았다고 뺀 옵션(S-111 ②, #659)을 같이 남기고, 돌려줄 돈이 있으면 진행 중(requested) 옵션 환불 기록을
  * 같은 트랜잭션에서 넣는다. 포트원 환불은 저장한 뒤 runOptionSkippedRefund가 한다(고를 것 1 (가)). 뺀 옵션이 틀리면 INVALID_INPUT
+ * 원장님 방문 완료 창(optionRefund를 넘김)이면 답을 기다리는 손님 옵션 환불 신청(S-111 ③)에 같이 답한다: 방문 완료면 신청한 옵션 중
+ * 뺀 것은 돌려주고(돈은 위 옵션 환불에 같이 든다) 다시 체크한 것은 거절(사유 없으면 REASON_REQUIRED), 노쇼면 운영자 확인으로 넘긴다.
+ * 자동 처리와 운영자 대신 처리는 optionRefund를 넘기지 않아 신청을 건드리지 않는다(🟡 3번, 12/13)
  * 정산 내역(settlement_items)은 결제 수수료율이 정해진 뒤(W15·W20) 처리된 예약에서 만든다
  */
 export async function recordVisitInTx(
@@ -40,12 +55,14 @@ export async function recordVisitInTx(
     shopId: string;
     reservationId: string;
     result: VisitResult;
-    /** 처리한 원장님(profiles.id) */
-    recordedBy: string;
+    /** 처리한 원장님·운영자(profiles.id). null이면 자동 처리(서비스 시작 24시간 뒤, #829): 처리한 사람이 빈 방문 처리는 자동이다 */
+    recordedBy: string | null;
     /** 서버 시각. 시작 전인지 보는 기준이자 처리 시각 */
     now: Date;
     /** 하지 않았다고 뺀 옵션 id(손님이 고른 옵션 중). 비우거나 넘기지 않으면 빼지 않는다. 노쇼에는 넣을 수 없다 */
     skippedOptionIds?: readonly string[];
+    /** 원장님 방문 완료 창: 답을 기다리는 옵션 환불 신청에 같이 답한다. 답한 계정과 거절 사유(앞뒤 공백 뺀 것, 없으면 null) */
+    optionRefund?: { answeredBy: string; rejectReason: string | null };
   },
 ): Promise<Result<RecordedVisit>> {
   const [target] = await tx
@@ -88,6 +105,16 @@ export async function recordVisitInTx(
 
   const skipped = await readSkippedOptions(tx, input);
   if (!skipped) return visitFail('INVALID_INPUT');
+  const answering = input.optionRefund
+    ? await planOptionRefundAnswer(tx, { ...input, skippedOptionIds: skipped.optionIds })
+    : null;
+  if (
+    answering?.answer.kind === 'answer' &&
+    answering.answer.rejected.length > 0 &&
+    !input.optionRefund?.rejectReason
+  ) {
+    return visitFail('REASON_REQUIRED');
+  }
 
   await tx
     .update(reservations)
@@ -117,13 +144,112 @@ export async function recordVisitInTx(
   }
   // 노쇼도 매물은 '완료'다(노쇼는 매물 상태가 아니라 예약에 기록한다, S-405)
   await tx.update(slots).set({ status: 'completed' }).where(eq(slots.id, target.slotId));
+  const optionRefund =
+    answering && input.optionRefund
+      ? await saveOptionRefundAnswer(tx, {
+          ...answering,
+          ...input.optionRefund,
+          result: input.result,
+          startAt: target.startAt,
+          now: input.now,
+        })
+      : undefined;
 
   return ok({
     reservationId: input.reservationId,
     visitResult: input.result,
     recordedAt: input.now.toISOString(),
     skippedOptionNames: skipped.optionNames,
+    ...(optionRefund && { optionRefund }),
   });
+}
+
+/** 방문 처리 때 답할 신청(원장님 답을 기다리고 답 기한 전)과 답. 없으면 null */
+async function planOptionRefundAnswer(
+  tx: Db,
+  input: {
+    reservationId: string;
+    result: VisitResult;
+    now: Date;
+    skippedOptionIds: readonly string[];
+  },
+): Promise<{
+  requestId: string;
+  answer: { kind: 'escalate' } | ({ kind: 'answer' } & OptionRefundAnswer);
+} | null> {
+  const requests = await readOptionRefundRequests(tx, input.reservationId);
+  // 답 기한이 지난 신청은 운영자 확인이라 원장님 답으로 바꾸지 않는다(넘기는 작업이 넘긴다)
+  const open = requests.find(
+    (request) => currentOptionRefundStatus(request, input.now) === 'pending',
+  );
+  if (!open) return null;
+  const target = await readOptionRefundRequestTarget(tx, input.reservationId);
+  if (!target) return null;
+  return {
+    requestId: open.id,
+    answer: optionRefundVisitAnswer({
+      result: input.result,
+      orderOptions: target.orderOptions,
+      requestedOptionIds: open.items.map((item) => item.optionId),
+      skippedOptionIds: input.skippedOptionIds,
+    }),
+  };
+}
+
+/** 방문 처리 때 정한 답을 신청에 남긴다. 그 사이 신청이 바뀌었으면(넘어감) 남기지 않고 undefined */
+async function saveOptionRefundAnswer(
+  tx: Db,
+  input: {
+    requestId: string;
+    answer: { kind: 'escalate' } | ({ kind: 'answer' } & OptionRefundAnswer);
+    answeredBy: string;
+    rejectReason: string | null;
+    result: VisitResult;
+    startAt: Date;
+    now: Date;
+  },
+): Promise<VisitOptionRefundAnswer | undefined> {
+  if (input.answer.kind === 'escalate') {
+    const escalated = await escalateOptionRefundRequest(tx, input);
+    if (!escalated) return undefined;
+    return {
+      requestId: input.requestId,
+      escalated: true,
+      refundedOptionNames: [],
+      rejectedOptionNames: [],
+      disputeDeadlineAt: null,
+    };
+  }
+  const { refunded, rejected } = input.answer;
+  const answered = await answerOptionRefundRequest(tx, {
+    requestId: input.requestId,
+    refundedOptionIds: refunded.map((option) => option.id),
+    rejectedOptionIds: rejected.map((option) => option.id),
+    rejectReason: input.rejectReason,
+    answeredBy: input.answeredBy,
+    now: input.now,
+  });
+  if (!answered) return undefined;
+  const deadline =
+    rejected.length > 0
+      ? optionRejectDisputeDeadline(
+          {
+            status: 'completed',
+            startAt: input.startAt,
+            visitResult: input.result,
+            visitRecordedAt: input.now,
+            cancelledAt: null,
+          },
+          input.now,
+        )
+      : null;
+  return {
+    requestId: input.requestId,
+    escalated: false,
+    refundedOptionNames: refunded.map((option) => option.name),
+    rejectedOptionNames: rejected.map((option) => option.name),
+    disputeDeadlineAt: deadline?.toISOString() ?? null,
+  };
 }
 
 /**

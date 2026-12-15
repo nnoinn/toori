@@ -15,6 +15,8 @@ export const VISIT_ERRORS = {
   TOO_EARLY: '서비스 시작 시각이 지나야 처리할 수 있어요',
   /** 손님 취소·합의 후 취소의 환불이 진행 중(#320). 끝나면 예약이 '취소'가 된다 */
   CANCEL_IN_PROGRESS: '환불이 진행 중인 예약이에요. 잠시 뒤 다시 확인해 주세요',
+  /** 손님이 환불을 신청한 옵션을 다시 체크해(서비스했다고 해) 거절하는데 사유가 없음(S-111 ③, 12/11 결정) */
+  REASON_REQUIRED: '환불 신청한 옵션을 거절하려면 사유를 적어 주세요',
 } as const;
 
 export type VisitErrorCode = keyof typeof VISIT_ERRORS;

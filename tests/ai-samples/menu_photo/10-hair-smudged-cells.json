@@ -1,0 +1,50 @@
+{
+  "about": "이름 한 칸·가격 한 칸·소요 시간 한 칸이 번져서 읽을 수 없음",
+  "files": ["10-hair-smudged-cells.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "hair",
+    "items": [
+      {
+        "name": "남성 커트",
+        "price": 15000,
+        "priceRange": "",
+        "durationMinutes": 30,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "",
+        "price": 130000,
+        "priceRange": "",
+        "durationMinutes": 150,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "새치 커버 염색",
+        "price": null,
+        "priceRange": "",
+        "durationMinutes": 60,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "애쉬 염색",
+        "price": 70000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "헤드 스파",
+        "price": 30000,
+        "priceRange": "",
+        "durationMinutes": 50,
+        "durationWritten": true,
+        "options": []
+      }
+    ]
+  }
+}

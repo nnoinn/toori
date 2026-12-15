@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { MENU_DEFAULT_DURATION_MINUTES, type MenuInput } from './menu';
 import {
   draftCheckText,
+  DRAFT_NO_DURATION,
   MENU_PHOTO_LIMITS,
+  type MenuDraftInput,
   type ReadMenuItem,
   readMenuItemSchema,
   toMenuDraft,
@@ -15,17 +16,20 @@ const read = (overrides: Partial<ReadMenuItem> = {}): ReadMenuItem => ({
   price: 25000,
   priceRange: '',
   durationMinutes: 60,
+  durationGuessed: false,
   serviceType: 'cut',
   note: '',
+  options: [],
   ...overrides,
 });
 
-const input = (overrides: Partial<MenuInput> = {}): MenuInput => ({
+const input = (overrides: Partial<MenuDraftInput> = {}): MenuDraftInput => ({
   serviceType: 'cut',
   name: '디자인 커트',
   listPrice: '25,000',
   durationMinutes: 60,
   description: '',
+  extraOptions: [],
   ...overrides,
 });
 
@@ -44,13 +48,32 @@ describe('toMenuDraft: 사진에서 읽은 줄 → 초안 (S-109)', () => {
     ]);
   });
 
-  it('이름 앞뒤·가운데 공백을 정리하고, 이름이 빈 줄은 뺀다', () => {
+  it('초안 줄은 읽은 순서(메뉴판 순서) 그대로다 (MENU-07)', () => {
+    const names = ['왼쪽 단 1', '왼쪽 단 2', '오른쪽 단 1', '오른쪽 단 2'];
     const { rows } = toMenuDraft(
       'hair',
-      [read({ name: '  디자인   커트 ' }), read({ name: '  ' })],
+      names.map((name, index) => read({ name, price: 10000 + index })),
       [],
     );
-    expect(rows.map((row) => row.input.name)).toEqual(['디자인 커트']);
+    expect(rows.map((row) => row.input.name)).toEqual(names);
+    expect(rows.map((row) => row.key)).toEqual(['0', '1', '2', '3']);
+  });
+
+  it('이름 앞뒤·가운데 공백을 정리하고, 이름을 못 읽은 줄도 남겨 이름을 넣게 안내한다 (MENU-07)', () => {
+    const { rows } = toMenuDraft(
+      'hair',
+      [read({ name: '  디자인   커트 ' }), read({ name: '  ' }), read({ name: '', price: 25000 })],
+      [],
+    );
+    expect(rows.map((row) => [row.input.name, row.include, row.checks])).toEqual([
+      ['디자인 커트', true, []],
+      ['', true, ['noName']],
+      // 이름을 못 읽은 줄끼리는 같은 메뉴인지 알 수 없어 겹침으로 빼지 않는다
+      ['', true, ['noName']],
+    ]);
+    expect(draftCheckText('noName', rows[1])).toBe(
+      '사진에서 메뉴 이름을 읽지 못했어요. 서비스 이름을 입력해 주세요',
+    );
   });
 
   it('범위 가격은 낮은 가격을 정가에, 사진의 글자는 상세 설명 뒤에 넣고 확인을 붙인다', () => {
@@ -75,7 +98,7 @@ describe('toMenuDraft: 사진에서 읽은 줄 → 초안 (S-109)', () => {
     );
   });
 
-  it('소요 시간이 없으면 기본값으로 채우고, 고를 수 없는 값은 30분 단위로 올리고 8시간에서 멈춘다', () => {
+  it('소요 시간을 못 읽었으면 비우고, 고를 수 없는 값은 30분 단위로 올리고 8시간에서 멈춘다 (MENU-07)', () => {
     const { rows } = toMenuDraft(
       'hair',
       [
@@ -88,7 +111,7 @@ describe('toMenuDraft: 사진에서 읽은 줄 → 초안 (S-109)', () => {
       [],
     );
     expect(rows.map((row) => [row.input.durationMinutes, row.checks])).toEqual([
-      [MENU_DEFAULT_DURATION_MINUTES, ['durationDefault']],
+      [DRAFT_NO_DURATION, ['noDuration']],
       [90, ['durationRounded']],
       [30, ['durationRounded']],
       [480, ['durationRounded']],
@@ -97,7 +120,61 @@ describe('toMenuDraft: 사진에서 읽은 줄 → 초안 (S-109)', () => {
     expect(draftCheckText('durationRounded', rows[1])).toBe(
       '사진의 소요 시간(1시간 20분)을 고를 수 있는 시간(1시간 30분)으로 바꿨어요. 확인해 주세요',
     );
-    expect(draftCheckText('durationDefault', rows[0])).toContain('1시간으로 채웠어요');
+    expect(draftCheckText('noDuration', rows[0])).toBe(
+      '사진에서 소요 시간을 읽지 못했어요. 소요 시간을 골라 주세요',
+    );
+  });
+
+  it('사진에 없어 AI가 짐작한 소요 시간은 넣고 짐작했다는 확인을 붙인다(30분 단위로 올린 것은 따로 알리지 않는다) (MENU-07)', () => {
+    const { rows } = toMenuDraft(
+      'hair',
+      [
+        read({ name: '커트', durationMinutes: 60, durationGuessed: true }),
+        read({ name: '펌', durationMinutes: 100, durationGuessed: true }),
+      ],
+      [],
+    );
+    expect(rows.map((row) => [row.input.durationMinutes, row.checks])).toEqual([
+      [60, ['durationGuessed']],
+      [120, ['durationGuessed']],
+    ]);
+    expect(draftCheckText('durationGuessed', rows[0])).toBe(
+      '사진에 소요 시간이 없어 AI가 짐작한 시간(1시간)을 넣었어요. 확인해 주세요',
+    );
+    // 안내에는 AI가 짐작한 값이 아니라 칸에 넣은 값(30분 단위로 올린 값)을 적는다
+    expect(draftCheckText('durationGuessed', rows[1])).toBe(
+      '사진에 소요 시간이 없어 AI가 짐작한 시간(2시간)을 넣었어요. 확인해 주세요',
+    );
+  });
+
+  it('추가 요금은 추가 요금 칸 초안으로 넣고, 읽지 못한 이름·금액은 비워 넣게 안내한다 (MENU-07, S-111)', () => {
+    const [row] = toMenuDraft(
+      'hair',
+      [
+        read({
+          options: [
+            { name: ' 어깨 아래  기장 ', amount: 5000, group: '기장 추가' },
+            { name: '가슴 아래 기장', amount: null, group: '기장 추가' },
+            { name: '', amount: 3000, group: '' },
+          ],
+        }),
+      ],
+      [],
+    ).rows;
+    expect(
+      row.input.extraOptions.map(({ name, amount, group }) => ({ name, amount, group })),
+    ).toEqual([
+      { name: '어깨 아래 기장', amount: '5,000', group: '기장 추가' },
+      { name: '가슴 아래 기장', amount: '', group: '기장 추가' },
+      { name: '', amount: '3,000', group: '' },
+    ]);
+    // 화면 줄 key로 쓰는 임시 id라 줄마다 다르다
+    expect(new Set(row.input.extraOptions.map((option) => option.id)).size).toBe(3);
+    expect(row.input.description).toBe('');
+    expect(row.checks).toEqual(['optionBlank']);
+    expect(draftCheckText('optionBlank', row)).toBe(
+      '추가 요금에서 읽지 못한 이름이나 금액이 있어요. 비어 있는 칸을 넣어 주세요',
+    );
   });
 
   it('서비스 종류는 지금 업종 목록에 있는 추천만 골라 두고, 아니면 비워 둔다', () => {
@@ -165,6 +242,13 @@ describe('readMenuItemSchema: 읽기 함수가 돌려준 모양 확인', () => {
     expect(readMenuItemSchema.safeParse(read({ price: 1.5 })).success).toBe(false);
     expect(readMenuItemSchema.safeParse(read({ price: -100 })).success).toBe(false);
     expect(readMenuItemSchema.safeParse({ ...read(), note: undefined }).success).toBe(false);
+    expect(readMenuItemSchema.safeParse({ ...read(), durationGuessed: undefined }).success).toBe(
+      false,
+    );
+    expect(
+      readMenuItemSchema.safeParse(read({ options: [{ name: '기장', amount: 1.5, group: '' }] }))
+        .success,
+    ).toBe(false);
   });
 });
 
@@ -195,6 +279,17 @@ describe('validateMenus: 한꺼번에 저장 전 검사', () => {
         },
       ],
     });
+  });
+
+  it('비운 소요 시간과 비어 있는 추가 요금 칸은 원장님이 넣기 전까지 저장하지 않는다 (MENU-07)', () => {
+    const result = validateMenus('hair', [
+      input({ durationMinutes: DRAFT_NO_DURATION }),
+      input({ extraOptions: [{ id: 'new-a', name: '어깨 아래 기장', amount: '', group: '' }] }),
+    ]);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.rowErrors[0]?.durationMinutes).toBe('소요 시간을 골라 주세요');
+    expect(result.rowErrors[1]?.optionRows?.[0]?.amount).toBeTruthy();
   });
 
   it('하나라도 틀리면 저장할 값 없이 틀린 줄의 칸 오류만 돌려준다', () => {

@@ -1,6 +1,6 @@
 // 하지 않은 옵션 돌려주기(S-111 ②, #659)의 저장을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 방문 처리(recordVisitInTx)가 남긴 진행 중 옵션 환불을 읽고(포트원에 보낼 값·알림에 쓸 옵션 이름), 정리 작업이 오래된 것만 고르고,
-// 끝낼 때 기록·포트원 상태를 바꾸고 두 번 끝내지 않는지 본다.
+// 끝낼 때 기록·포트원 상태를 바꾸고 두 번 끝내지 않는지 본다. 손님 신청(S-111 ③)으로 돌려주는 환불은 방문 처리 환불과 섞이지 않는지 본다.
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
@@ -15,8 +15,14 @@ import {
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import {
+  addOptionRequestRefund,
+  answerOptionRefundRequest,
+  insertOptionRefundRequest,
+} from './option-refund-request-store';
+import {
   finishOptionRefund,
   readOptionRefund,
+  readOptionRequestRefund,
   readStaleOptionRefunds,
 } from './option-refund-store';
 
@@ -48,7 +54,7 @@ async function visitedWithSkipped(tx: TestTx, skippedOptionIds: string[], now = 
     skippedOptionIds,
   });
   expect(visit.ok).toBe(true);
-  return { made, paidAmount };
+  return { made, paidAmount, shop };
 }
 
 describeDb('하지 않은 옵션 돌려주기 저장 (실제 DB)', () => {
@@ -76,6 +82,7 @@ describeDb('하지 않은 옵션 돌려주기 저장 (실제 DB)', () => {
         paidAmount,
         refundedAmount: 1_000,
         refundAmount: 7_000,
+        optionRequestId: null,
         optionNames: ['기장 추가(어깨 아래)', '파츠'],
       });
     });
@@ -201,6 +208,76 @@ describeDb('하지 않은 옵션 돌려주기 저장 (실제 DB)', () => {
       });
       const [untouched] = await tx.select().from(orders).where(eq(orders.id, seed.made.order.id));
       expect(untouched.pgStatus).toBeNull();
+    });
+  });
+
+  it('손님 신청(S-111 ③)으로 돌려주는 환불은 그 신청에서 돌려주기로 한 옵션만 이름으로 읽고, 방문 처리 환불과 따로 끝낸다', async () => {
+    await withRollback(async (tx) => {
+      // 방문 처리 때 파츠 2,000원을 빼서 이미 돌려줬고, 손님이 기장·클리닉을 신청해 원장님이 클리닉만 돌려주기로 했다
+      const { made, paidAmount, shop } = await visitedWithSkipped(tx, ['opt-parts']);
+      const reservationId = made.reservation.id;
+      const orderId = made.order.id;
+      const finish = (optionRequestId: string | null, refundAmount: number) =>
+        finishOptionRefund(tx, {
+          reservationId,
+          orderId,
+          optionRequestId,
+          refundAmount,
+          fullyRefunded: false,
+          pgCancellationId: null,
+          reviewReason: null,
+          now: LATER,
+        });
+      expect(await finish(null, 2_000)).toBe(true);
+      const requestId = await insertOptionRefundRequest(tx, {
+        reservationId,
+        optionIds: ['opt-long', 'opt-clinic'],
+        requestedAt: NOW,
+        answerDueAt: new Date(NOW.getTime() + 24 * 60 * 60 * 1000),
+      });
+      await answerOptionRefundRequest(tx, {
+        requestId,
+        refundedOptionIds: ['opt-clinic'],
+        rejectedOptionIds: ['opt-long'],
+        rejectReason: '기장은 해 드렸어요',
+        answeredBy: shop.createdBy,
+        now: LATER,
+      });
+      await addOptionRequestRefund(tx, {
+        reservationId,
+        orderId,
+        requestId,
+        skippedOptionIds: ['opt-clinic', 'opt-parts'],
+        skippedOptionsAmount: 12_000,
+        refundAmount: 10_000,
+        now: LATER,
+      });
+
+      expect(await readOptionRefund(tx, reservationId)).toBeNull();
+      const target = {
+        reservationId,
+        orderId,
+        paymentId: made.order.paymentId,
+        paidAmount,
+        refundedAmount: 2_000,
+        refundAmount: 10_000,
+        optionRequestId: requestId,
+        optionNames: ['클리닉'],
+      };
+      expect(await readOptionRequestRefund(tx, requestId)).toEqual(target);
+      // 정리 작업·운영자 [다시 시도]도 신청 환불을 같은 모양으로 읽는다
+      expect(
+        await readStaleOptionRefunds(tx, {
+          requestedBefore: new Date(LATER.getTime() + 1),
+          limit: 1000,
+          reservationId,
+        }),
+      ).toEqual([target]);
+
+      // 방문 처리 환불로 끝내려 하면 신청 환불은 건드리지 않는다
+      expect(await finish(null, 10_000)).toBe(false);
+      expect(await finish(requestId, 10_000)).toBe(true);
+      expect(await readOptionRequestRefund(tx, requestId)).toBeNull();
     });
   });
 });

@@ -12,10 +12,11 @@ import type {
   WeeklySuggestSummary,
 } from '@/server/notifications';
 import type { SweepSummary } from '@/server/payments';
-import type { AgreedCancelSweepSummary } from '@/server/refunds';
+import type { AgreedCancelSweepSummary, OptionRefundEscalationSummary } from '@/server/refunds';
 import type { CancelSweepSummary } from '@/server/refunds/sweep-cancels';
 import type { SettlementBatchResult } from '@/server/settlements/batch';
 import type { BusinessDocCleanup } from '@/server/storage/business-doc-cleanup';
+import type { AutoVisitSummary, VisitPromptSummary } from '@/server/visits';
 
 /** 결제 정리(10분마다): 오래된 주문, 진행 중으로 남은 취소·무효, 결제 없이 끝난 시간대 칸 */
 export type PaymentsSweepSummary = {
@@ -24,12 +25,18 @@ export type PaymentsSweepSummary = {
   windowHolds: number;
 };
 
-/** 리마인드(5분마다): 예약 리마인드, 합의 후 취소 요청 정리 */
+/** 리마인드(5분마다): 예약 리마인드, 합의 후 취소 요청 정리, 옵션 환불 신청 넘기기, 별점 묻기, 방문 처리 알림·자동 처리 */
 export type RemindersSummary = {
   reminders: ReminderSummary;
   agreedCancels: AgreedCancelSweepSummary;
+  /** 원장님이 24시간 안에 답하지 않은 옵션 환불 신청을 운영자 확인으로 넘기기(S-111 ③, #825) */
+  optionRefunds: OptionRefundEscalationSummary;
   /** 이용 만족도 별점 묻기(C-508, #691) */
   ratingPrompts: RatingPromptSummary;
+  /** 서비스가 끝난 예약의 원장님에게 방문 처리 알림(S-405 ②, #829) */
+  visitPrompts: VisitPromptSummary;
+  /** 시작 24시간 뒤에도 처리하지 않은 예약을 방문 완료로 자동 처리(S-405 ②, #829) */
+  autoVisits: AutoVisitSummary;
 };
 
 /** 새 매물 알림(매일 오후 1시): 새 매물 알림, 사업자등록증 정리, 동의 2년 확인, 탈퇴 30일 뒤 지우기 */

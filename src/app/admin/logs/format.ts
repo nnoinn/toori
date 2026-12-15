@@ -55,6 +55,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'settlement.release': '정산 보류 풀기',
   'shop.publish_pause': '게시 멈춤',
   'shop.publish_resume': '게시 다시 열기',
+  // 활동이 줄어든 샵에 운영자가 연락한 표시(A-112). 메모는 선택이다
+  'shop.contacted': '연락함',
   'slot.force_close': '운영자 마감',
   'notification.resend': '알림 다시 보내기',
   'notification.target_send': '대상 알림 보내기',
@@ -66,6 +68,10 @@ export const ACTION_LABELS: Record<string, string> = {
   'notice.create': '공지 쓰기',
   'notice.end': '공지 띠 내리기',
   'inquiry.answer': '문의 답변',
+  'ad.create': '광고 등록',
+  'ad.update': '광고 고치기',
+  'ad.enable': '광고 켜기',
+  'ad.disable': '광고 끄기',
 };
 
 /** 열람 기록의 한 일(admin_access_logs.action) */
@@ -91,6 +97,7 @@ export const TARGET_TYPE_LABELS: Record<string, string> = {
   refund: '환불',
   notice: '공지',
   inquiry: '문의',
+  ad: '광고',
   list: '목록',
 };
 
@@ -170,6 +177,8 @@ export function targetHref(targetType: string, targetId: string | null): string 
       return '/admin/notices';
     case 'inquiry':
       return `/admin/inquiries/${targetId}`;
+    case 'ad':
+      return '/admin/ads';
     default:
       return null;
   }

@@ -3,14 +3,15 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { orders, refunds, reservations, slots } from '@/db/schema';
+import { optionRefundRequests, orders, refunds, reservations, slots } from '@/db/schema';
 
 import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
 } from '../../../tests/db/fixtures';
-import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
+import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
+import { insertOptionRefundRequest } from './option-refund-request-store';
 import {
   clearRequestedCancel,
   finishAdminCancel,
@@ -20,6 +21,24 @@ import {
   readStaleCancels,
   requestCancelRefund,
 } from './refund-store';
+
+/** 원장님 답을 기다리는 옵션 환불 신청(S-111 ③)을 넣고, 지금 상태를 읽는 함수를 돌려준다 */
+async function pendingOptionRefund(tx: TestTx, reservationId: string) {
+  const requestedAt = new Date('2026-11-01T10:05:00+09:00');
+  const requestId = await insertOptionRefundRequest(tx, {
+    reservationId,
+    optionIds: ['opt-long'],
+    requestedAt,
+    answerDueAt: new Date(requestedAt.getTime() + 24 * 60 * 60 * 1000),
+  });
+  return async () => {
+    const [row] = await tx
+      .select({ status: optionRefundRequests.status })
+      .from(optionRefundRequests)
+      .where(eq(optionRefundRequests.id, requestId));
+    return row.status;
+  };
+}
 
 describeDb('예약 취소 DB 읽기 (실제 DB)', () => {
   afterAll(closeTestDb);
@@ -468,6 +487,23 @@ describeDb('예약 취소 DB 읽기 (실제 DB)', () => {
         expect(await rowsOf(tx, done.reservation.id)).toEqual([]);
       });
     });
+
+    it('앱 밖 취소로 끝나면 답을 기다리던 옵션 환불 신청을 닫고, 취소하지 않았거나 다른 예약이면 그대로 둔다(S-111 ③)', async () => {
+      await withRollback(async (tx) => {
+        const made = await booking(tx);
+        const statusOf = await pendingOptionRefund(tx, made.reservation.id);
+        const other = await booking(tx);
+        const otherStatusOf = await pendingOptionRefund(tx, other.reservation.id);
+        expect(await finishAdminCancel(tx, adminCancel(made, made.order.amount))).toBe(true);
+        expect(await statusOf()).toBe('closed');
+        expect(await otherStatusOf()).toBe('pending');
+
+        const done = await booking(tx, 'completed');
+        const doneStatusOf = await pendingOptionRefund(tx, done.reservation.id);
+        expect(await finishAdminCancel(tx, adminCancel(done, 5_000))).toBe(false);
+        expect(await doneStatusOf()).toBe('pending');
+      });
+    });
   });
 
   describe('합의 후 취소 저장(#320)', () => {
@@ -537,6 +573,42 @@ describeDb('예약 취소 DB 읽기 (실제 DB)', () => {
         expect(rows).toMatchObject([
           { reason: 'agreed_cancel', status: 'done', refundAmount: 7_000, band: null },
         ]);
+      });
+    });
+
+    it('합의 후 취소로 끝나면 답을 기다리던 옵션 환불 신청을 닫고, 취소하지 않았거나 다른 예약이면 그대로 둔다(S-111 ③)', async () => {
+      await withRollback(async (tx) => {
+        const shop = await createTestShop(tx, { status: 'approved' });
+        const me = await createTestCustomer(tx);
+        const bookingOf = async (
+          start: string,
+          end: string,
+          status: 'confirmed' | 'completed' = 'confirmed',
+        ) => {
+          const made = await createTestReservation(tx, shop, me.customerId, start, end, status);
+          return { ...made, statusOf: await pendingOptionRefund(tx, made.reservation.id) };
+        };
+        const finish = (made: Awaited<ReturnType<typeof bookingOf>>) =>
+          finishCancelRecord(tx, {
+            reservationId: made.reservation.id,
+            orderId: made.order.id,
+            slotId: made.slot.id,
+            ...agreed,
+            pgCancellationId: 'c-1',
+            reviewReason: null,
+            hoursBeforeStart: -1,
+            requestedAt: REQUESTED_AT,
+            now: NOW,
+          });
+        const made = await bookingOf('10:00', '11:00');
+        const other = await bookingOf('12:00', '13:00');
+        expect(await finish(made)).toBe(true);
+        expect(await made.statusOf()).toBe('closed');
+        expect(await other.statusOf()).toBe('pending');
+
+        const done = await bookingOf('14:00', '15:00', 'completed');
+        expect(await finish(done)).toBe(false);
+        expect(await done.statusOf()).toBe('pending');
       });
     });
   });

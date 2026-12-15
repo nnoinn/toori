@@ -51,6 +51,11 @@ vi.mock('./option-refund-store', () => ({
     if (state.readError) throw state.readError;
     return state.target;
   },
+  readOptionRequestRefund: async (_db: unknown, requestId: string) => {
+    state.steps.push(['read-request', requestId]);
+    if (state.readError) throw state.readError;
+    return state.target;
+  },
   readStaleOptionRefunds: async (_db: unknown, input: unknown) => {
     state.staleReads.push(input);
     return state.stale;
@@ -67,8 +72,12 @@ vi.mock('@/server/notifications/alerts', () => ({
   },
 }));
 
-const { runOptionSkippedRefund, settleStaleOptionRefund, sweepStaleOptionRefunds } =
-  await import('./option-refund-flow');
+const {
+  runOptionRequestRefund,
+  runOptionSkippedRefund,
+  settleStaleOptionRefund,
+  sweepStaleOptionRefunds,
+} = await import('./option-refund-flow');
 
 const db = {
   transaction: async (run: (tx: string) => unknown) => run('tx'),
@@ -83,6 +92,7 @@ const TARGET = {
   paidAmount: 55_000,
   refundedAmount: 0,
   refundAmount: 10_000,
+  optionRequestId: null as string | null,
   optionNames: ['클리닉'],
 };
 
@@ -140,6 +150,7 @@ describe('runOptionSkippedRefund', () => {
         {
           reservationId: 'r-1',
           orderId: 'order-1',
+          optionRequestId: null,
           refundAmount: 10_000,
           fullyRefunded: false,
           pgCancellationId: 'c-option',
@@ -147,7 +158,7 @@ describe('runOptionSkippedRefund', () => {
           now: NOW,
         },
       ],
-      ['notify', 'r-1', { refundAmount: 10_000, optionNames: ['클리닉'] }],
+      ['notify', 'r-1', { refundAmount: 10_000, optionNames: ['클리닉'], optionRequestId: null }],
     ]);
   });
 
@@ -268,6 +279,60 @@ describe('runOptionSkippedRefund', () => {
       ['[option-refund] 환불 진행 실패:', 'r-1', 'Error'],
       ['[option-refund] 환불 진행 실패:', 'r-1', 'TypeError'],
     ]);
+  });
+});
+
+describe('runOptionRequestRefund (손님 신청으로 돌려주기, S-111 ③)', () => {
+  const REQUEST_REASON = '받지 않은 옵션 환불 신청 req-1';
+
+  beforeEach(() => {
+    state.target = { ...TARGET, optionRequestId: 'req-1', optionNames: ['기장 추가'] };
+  });
+
+  it('그 신청의 환불을 신청마다 다른 사유로 보내고, 끝내기·알림도 그 신청 것으로 한다', async () => {
+    expect(await runOptionRequestRefund(db, 'req-1', NOW)).toEqual({
+      state: 'finished',
+      refundAmount: 10_000,
+    });
+    expect(state.steps).toEqual([
+      ['read-request', 'req-1'],
+      ['refund', expect.objectContaining({ reason: REQUEST_REASON, refundAmount: 10_000 })],
+      ['finish', 'tx', expect.objectContaining({ reservationId: 'r-1', optionRequestId: 'req-1' })],
+      [
+        'notify',
+        'r-1',
+        { refundAmount: 10_000, optionNames: ['기장 추가'], optionRequestId: 'req-1' },
+      ],
+    ]);
+  });
+
+  it('포트원이 거절하면 취소 내역에서 그 신청의 사유만 찾는다(방문 처리 때 뺀 옵션 환불과 섞지 않는다)', async () => {
+    state.refund = { ok: false, reason: 'rejected' };
+    state.lookup = paid([{ id: 'c-visit', amount: 10_000, reason: '하지 않은 옵션' }]);
+    expect(await runOptionRequestRefund(db, 'req-1', NOW)).toEqual({ state: 'pending' });
+    expect(names()).not.toContain('finish');
+
+    state.steps = [];
+    state.lookup = paid([
+      { id: 'c-visit', amount: 10_000, reason: '하지 않은 옵션' },
+      { id: 'c-request', amount: 10_000, reason: REQUEST_REASON },
+    ]);
+    expect(await runOptionRequestRefund(db, 'req-1', NOW)).toEqual({
+      state: 'finished',
+      refundAmount: 10_000,
+    });
+    expect(state.steps).toContainEqual([
+      'finish',
+      'tx',
+      expect.objectContaining({ pgCancellationId: 'c-request' }),
+    ]);
+  });
+
+  it('진행 중 환불이 없으면(돌려줄 돈이 없었음) none, 읽다 실패해도 던지지 않는다', async () => {
+    state.target = null;
+    expect(await runOptionRequestRefund(db, 'req-1', NOW)).toEqual({ state: 'none' });
+    state.readError = new Error('연결 끊김');
+    expect(await runOptionRequestRefund(db, 'req-1', NOW)).toEqual({ state: 'pending' });
   });
 });
 

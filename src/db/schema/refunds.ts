@@ -1,4 +1,4 @@
-// 환불·쿠폰·패널티·합의 후 취소 요청 테이블 (docs/schema-v1.md 5장, X-202, X-203, X-207, X-208, C-407, S-409, S-410).
+// 환불·쿠폰·패널티·합의 후 취소 요청·옵션 환불 신청 테이블 (docs/schema-v1.md 5장, X-202, X-203, X-207, X-208, C-407, S-409, S-410, S-111 ③).
 
 import { sql } from 'drizzle-orm';
 import {
@@ -7,6 +7,7 @@ import {
   index,
   integer,
   pgTable,
+  primaryKey,
   text,
   uniqueIndex,
   uuid,
@@ -74,6 +75,8 @@ export const refunds = pgTable(
     processedAt: timestamptz(),
     // 운영자 처리일 때
     processedBy: uuid().references(() => profiles.id),
+    // 옵션 환불 신청으로 돌려준 것이면 그 신청(S-111 ③, #844 12/13 승인, 0038). 방문 처리 때 뺀 옵션만 돌려준 것은 비어 있다
+    optionRequestId: uuid().references((): AnyPgColumn => optionRefundRequests.id),
     createdAt: createdAt(),
   },
   (t) => [
@@ -92,10 +95,19 @@ export const refunds = pgTable(
     uniqueIndex('refunds_void_unique')
       .on(t.reservationId)
       .where(sql`${t.reason} = 'void'`),
-    // 하지 않은 옵션 돌려주기(S-111 ②)는 예약 하나에 하나만. 방문 처리는 한 번이라 뺀 옵션도 한 번에 정한다(#659)
+    // 신청 없이 방문 처리 때 뺀 옵션 돌려주기(S-111 ②)는 예약 하나에 하나만. 방문 처리는 한 번이라 뺀 옵션도 한 번에 정한다(#659)
     uniqueIndex('refunds_option_skipped_unique')
       .on(t.reservationId)
-      .where(sql`${t.reason} = 'option_skipped'`),
+      .where(sql`${t.reason} = 'option_skipped' and ${t.optionRequestId} is null`),
+    // 옵션 환불 신청으로 돌려주기(S-111 ③)는 신청 하나에 하나만(#844)
+    uniqueIndex('refunds_option_request_unique')
+      .on(t.optionRequestId)
+      .where(sql`${t.optionRequestId} is not null`),
+    // 신청으로 돌려준 것은 옵션 돌려주기 사유만
+    check(
+      'refunds_option_request_check',
+      sql`${t.optionRequestId} is null or ${t.reason} = 'option_skipped'`,
+    ),
     // 진행 중(requested) 환불은 예약 하나에 하나만. 무효와 취소(고객·합의 후·원장님 귀책)가 같은 순간 시작돼도 한쪽만 진행한다(#423)
     uniqueIndex('refunds_requested_unique')
       .on(t.reservationId)
@@ -233,5 +245,108 @@ export const agreedCancelRequests = pgTable(
     index('agreed_cancel_requests_pending_expires_at_idx')
       .on(t.expiresAt)
       .where(sql`${t.status} = 'requested'`),
+  ],
+).enableRLS();
+
+/**
+ * 옵션 환불 신청 상태(S-111 ③, #844 12/13 승인, 0038): 원장님 답 기다림 / 24시간 안에 답이 없어 운영자 확인 / 답함 /
+ * 닫힘(예약이 무효·합의 후 취소처럼 다른 길로 끝나 답을 기다리던 신청을 같은 트랜잭션에서 닫는다. 답한 사람·옵션 결과는 비어 있다)
+ */
+export const OPTION_REFUND_REQUEST_STATUSES = [
+  'pending',
+  'admin_review',
+  'answered',
+  'closed',
+] as const;
+export type OptionRefundRequestStatus = (typeof OPTION_REFUND_REQUEST_STATUSES)[number];
+
+/** 신청한 옵션의 결과: 돌려줌 / 거절. 비어 있으면 아직 답이 없다 */
+export const OPTION_REFUND_ITEM_RESULTS = ['refunded', 'rejected'] as const;
+export type OptionRefundItemResult = (typeof OPTION_REFUND_ITEM_RESULTS)[number];
+
+/**
+ * 받지 않은 옵션 환불 신청(S-111 ③, #825). 신청 하나가 한 줄이고, 신청한 옵션과 옵션마다의 결과는 option_refund_request_items에 둔다.
+ * 손님은 예약에서 알 수 있어서 따로 두지 않는다. 손님이 고른 옵션인지, 이미 돌려준 옵션이 아닌지는 저장 함수가 본다.
+ * 앱은 예약을 지우지 않는다. 시드·테스트 정리가 예약을 지울 때 신청도 같이 지워지게 ON DELETE CASCADE로 둔다
+ */
+export const optionRefundRequests = pgTable(
+  'option_refund_requests',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    reservationId: uuid()
+      .notNull()
+      .references((): AnyPgColumn => reservations.id, { onDelete: 'cascade' }),
+    status: text().notNull().default('pending'),
+    requestedAt: timestamptz().notNull().defaultNow(),
+    // 원장님 답 기한(신청 + 24시간, 정책값). 넘기는 작업이 이 칸으로 찾는다
+    answerDueAt: timestamptz().notNull(),
+    // 운영자 확인으로 넘긴 시각. 비어 있으면 넘기지 않았다
+    escalatedAt: timestamptz(),
+    // 답한 시각과 답한 계정(원장님, 또는 대신 답한 운영자)
+    answeredAt: timestamptz(),
+    answeredBy: uuid().references(() => profiles.id),
+    // 거절 사유. 거절한 옵션이 하나라도 있을 때만 채운다(길이는 저장 함수가 정책값으로 본다). 원장님이 쓴 글이라 탈퇴 정리에서 지우지 않는다
+    rejectReason: text(),
+  },
+  (t) => [
+    check(
+      'option_refund_requests_status_check',
+      inValues(t.status, OPTION_REFUND_REQUEST_STATUSES),
+    ),
+    check('option_refund_requests_due_check', sql`${t.answerDueAt} > ${t.requestedAt}`),
+    // 답했으면 답한 시각·계정이 있고, 답하지 않았으면(기다림·운영자 확인·닫힘) 비어 있다
+    check(
+      'option_refund_requests_answered_check',
+      sql`(${t.status} = 'answered') = (${t.answeredAt} is not null) and (${t.answeredAt} is null) = (${t.answeredBy} is null)`,
+    ),
+    // 운영자 확인이면 넘긴 시각이 있다
+    check(
+      'option_refund_requests_escalated_check',
+      sql`${t.status} <> 'admin_review' or ${t.escalatedAt} is not null`,
+    ),
+    // 거절 사유는 답한 신청에만, 빈 글자 없이
+    check(
+      'option_refund_requests_reject_reason_check',
+      sql`${t.rejectReason} is null or (${t.status} = 'answered' and btrim(${t.rejectReason}) <> '')`,
+    ),
+    // 답을 기다리는 신청은 예약 하나에 하나
+    uniqueIndex('option_refund_requests_open_unique')
+      .on(t.reservationId)
+      .where(sql`${t.status} in ('pending', 'admin_review')`),
+    // 예약의 가장 최근 신청 읽기(getOptionRefundStatus·getOptionRefundRequest)
+    index('option_refund_requests_reservation_id_requested_at_idx').on(
+      t.reservationId,
+      t.requestedAt,
+    ),
+    // 24시간이 지난 신청을 운영자 확인으로 넘기는 작업
+    index('option_refund_requests_pending_due_idx')
+      .on(t.answerDueAt)
+      .where(sql`${t.status} = 'pending'`),
+    // 운영자 확인 목록
+    index('option_refund_requests_admin_review_idx')
+      .on(t.escalatedAt)
+      .where(sql`${t.status} = 'admin_review'`),
+  ],
+).enableRLS();
+
+/**
+ * 신청한 옵션마다 한 줄(12/11 결정: 결과는 옵션마다 나뉜다). 옵션 id는 orders.extra_options의 id이고,
+ * 이름·금액은 주문에 이미 복사돼 있어서 다시 복사하지 않는다. 신청이 지워지면 같이 지워진다
+ */
+export const optionRefundRequestItems = pgTable(
+  'option_refund_request_items',
+  {
+    requestId: uuid()
+      .notNull()
+      .references(() => optionRefundRequests.id, { onDelete: 'cascade' }),
+    optionId: text().notNull(),
+    result: text(),
+  },
+  (t) => [
+    primaryKey({ name: 'option_refund_request_items_pkey', columns: [t.requestId, t.optionId] }),
+    check(
+      'option_refund_request_items_result_check',
+      sql`${t.result} is null or ${inValues(t.result, OPTION_REFUND_ITEM_RESULTS)}`,
+    ),
   ],
 ).enableRLS();

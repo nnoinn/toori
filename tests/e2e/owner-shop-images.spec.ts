@@ -75,8 +75,11 @@ test('원장님이 스타일 사진에 메뉴를 연결하고 순서를 바꾸�
   // 3. 순서 바꾸기: 2번째 사진의 손잡이를 키보드로 한 칸 앞으로 옮긴다(스페이스로 잡고 → 왼쪽 화살표 → 스페이스로 놓기).
   //    사진은 여러 칸 모양이라 왼쪽·오른쪽으로 옮긴다. 잡은 직후에는 목록이 칸 자리를 재는 중이라 화살표가 먹지 않을 때가 있어서,
   //    화면 읽기 안내가 "1번째 자리"가 될 때까지 화살표를 다시 누른다(맨 앞에서 더 눌러도 그대로다). 안내 문구는 sortable-list-texts.ts
+  //    메뉴 연결을 저장하는 동안(화면을 새로 받을 때까지) 손잡이가 잠겨 있어서, 풀린 뒤에 잡는다(잠긴 손잡이는 스페이스가 먹지 않는다).
   const live = page.locator('[id^="DndLiveRegion"]');
-  await page.getByRole('button', { name: '2번째 사진 순서 바꾸기' }).focus();
+  const handle = page.getByRole('button', { name: '2번째 사진 순서 바꾸기' });
+  await expect(handle).toBeEnabled();
+  await handle.focus();
   await page.keyboard.press('Space');
   await expect(live).toContainText('2개 중 2번째');
   await expect(async () => {

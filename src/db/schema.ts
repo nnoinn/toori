@@ -7,6 +7,7 @@ export * from './schema/admin';
 export * from './schema/ads';
 export * from './schema/feedback';
 export * from './schema/logs';
+export * from './schema/members';
 export * from './schema/notifications';
 export * from './schema/payments';
 export * from './schema/refunds';

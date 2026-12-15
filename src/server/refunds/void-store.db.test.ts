@@ -1,6 +1,6 @@
 // 예약 무효(A-108, #423)의 저장을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 시작(진행 중 기록·처리 기록, 막는 조건) → 끝(무효 시각, 예정이면 예약·매물 취소, 환불 기록 끝, 쿠폰 돌려주기, 합의 후 요청 닫기,
-// 묶이지 않은 정산 줄 지우기)과, 진행 중 환불은 예약당 하나(refunds_requested_unique), 정산 묶기 후보·방문 처리와 겹치지 않는지 본다.
+// 옵션 환불 신청 닫기, 묶이지 않은 정산 줄 지우기)과, 진행 중 환불은 예약당 하나(refunds_requested_unique), 정산 묶기 후보·방문 처리와 겹치지 않는지 본다.
 
 import { and, eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ import {
   agreedCancelRequests,
   coupons,
   disputes,
+  optionRefundRequests,
   orders,
   refunds,
   reservations,
@@ -29,6 +30,10 @@ import {
   type TestShop,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
+import {
+  escalateOptionRefundRequest,
+  insertOptionRefundRequest,
+} from './option-refund-request-store';
 import { readRefundTarget, requestCancelRefund } from './refund-store';
 import {
   clearVoidRequest,
@@ -389,6 +394,55 @@ describeDb('예약 무효 저장 (실제 DB)', () => {
           handledBy: adminId,
           handledAt: NOW,
         });
+      });
+    });
+
+    it('답을 기다리던 옵션 환불 신청(원장님 답 기다림·운영자 확인)을 닫고, 다른 예약의 신청은 그대로 둔다(S-111 ③)', async () => {
+      await withRollback(async (tx) => {
+        const requestOf = async (reservationId: string) => {
+          const requestId = await insertOptionRefundRequest(tx, {
+            reservationId,
+            optionIds: ['opt-long'],
+            requestedAt: new Date(NOW.getTime() - 60 * 60 * 1000),
+            answerDueAt: new Date(NOW.getTime() + 23 * 60 * 60 * 1000),
+          });
+          const statusOf = async () => {
+            const [row] = await tx
+              .select({ status: optionRefundRequests.status })
+              .from(optionRefundRequests)
+              .where(eq(optionRefundRequests.id, requestId));
+            return row.status;
+          };
+          return { requestId, statusOf };
+        };
+        const shop = await createTestShop(tx, { status: 'approved' });
+        const { customerId } = await createTestCustomer(tx);
+        const adminId = await createTestUser(tx);
+        const visited = { visitResult: 'visited', visitRecordedAt: NOW } as const;
+        const booking = (start: string, end: string) =>
+          createTestReservation(tx, shop, customerId, start, end, 'completed', visited);
+
+        // 방문 처리 뒤 원장님 답을 기다리는 예약
+        const waiting = await booking('09:00', '10:00');
+        const pending = await requestOf(waiting.reservation.id);
+        // 24시간이 지나 운영자 확인으로 넘어간 예약
+        const reviewed = await booking('11:00', '12:00');
+        const escalated = await requestOf(reviewed.reservation.id);
+        await escalateOptionRefundRequest(tx, { requestId: escalated.requestId, now: NOW });
+        // 무효로 하지 않는 예약
+        const untouched = await requestOf((await booking('13:00', '14:00')).reservation.id);
+
+        for (const made of [waiting, reviewed]) {
+          await start(tx, made, made.order.amount, adminId);
+        }
+        // 무효가 끝나기 전에는 그대로다(포트원이 거절하면 무효가 없던 일이 된다)
+        expect(await pending.statusOf()).toBe('pending');
+        for (const made of [waiting, reviewed]) {
+          expect(await finish(tx, made, made.order.amount)).not.toBeNull();
+        }
+        expect(await pending.statusOf()).toBe('closed');
+        expect(await escalated.statusOf()).toBe('closed');
+        expect(await untouched.statusOf()).toBe('pending');
       });
     });
 

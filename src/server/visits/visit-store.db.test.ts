@@ -1,11 +1,23 @@
 // 방문·노쇼 처리 저장(recordVisitInTx)을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 동시에 두 번 처리하는 경우는 visit-concurrency.db.test.ts가 본다.
 // 방문 처리 때 뺀 옵션(S-111 ②)은 예약 줄 기록과 진행 중 옵션 환불 기록을 같이 남기는지, 틀리면 아무것도 바꾸지 않는지 본다.
+// 답을 기다리는 옵션 환불 신청(S-111 ③)은 원장님 방문 완료 창에서만 같이 답하고, 노쇼면 운영자 확인으로 넘기는지 본다.
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { orders, refunds, type VisitResult, reservations, slots } from '@/db/schema';
+import {
+  optionRefundRequests,
+  orders,
+  refunds,
+  type VisitResult,
+  reservations,
+  slots,
+} from '@/db/schema';
+import {
+  insertOptionRefundRequest,
+  readOptionRefundRequests,
+} from '@/server/refunds/option-refund-request-store';
 
 import {
   createTestCustomer,
@@ -294,4 +306,148 @@ describeDb('방문·노쇼 처리 저장 (실제 DB)', () => {
       });
     },
   );
+
+  // 손님이 서비스 시작 30분 뒤(방문 처리 전) 기장 추가·클리닉의 환불을 신청했다. 답 기한은 24시간 뒤
+  const REQUESTED = new Date('2026-11-01T10:30:00+09:00');
+  const DUE = new Date('2026-11-02T10:30:00+09:00');
+
+  async function requestedReservation(tx: TestTx) {
+    const { shop, made } = await reservationWithOptions(tx);
+    const reservationId = made.reservation.id;
+    const requestId = await insertOptionRefundRequest(tx, {
+      reservationId,
+      optionIds: ['opt-clinic', 'opt-long'],
+      requestedAt: REQUESTED,
+      answerDueAt: DUE,
+    });
+    return { shop, reservationId, requestId };
+  }
+
+  /** 원장님 방문 완료 창에서 처리(신청에 같이 답한다) */
+  const recordByOwner = (
+    tx: TestTx,
+    shop: { shopId: string; createdBy: string },
+    reservationId: string,
+    input: {
+      result: VisitResult;
+      skippedOptionIds?: string[];
+      rejectReason?: string;
+      now?: Date;
+    },
+  ) =>
+    recordVisitInTx(tx, {
+      shopId: shop.shopId,
+      reservationId,
+      result: input.result,
+      recordedBy: shop.createdBy,
+      now: input.now ?? NOW,
+      skippedOptionIds: input.skippedOptionIds,
+      optionRefund: { answeredBy: shop.createdBy, rejectReason: input.rejectReason ?? null },
+    });
+
+  it('방문 완료 창(S-111 ③): 신청한 옵션 중 뺀 것은 돌려줌, 다시 체크한 것은 사유와 함께 거절로 남기고 환불은 방문 처리 환불 하나다', async () => {
+    await withRollback(async (tx) => {
+      const { shop, reservationId, requestId } = await requestedReservation(tx);
+
+      const recorded = await recordByOwner(tx, shop, reservationId, {
+        result: 'visited',
+        skippedOptionIds: ['opt-clinic'],
+        rejectReason: '기장은 해 드렸어요',
+      });
+      expect(recorded.ok && recorded.data.optionRefund).toEqual({
+        requestId,
+        escalated: false,
+        refundedOptionNames: ['클리닉'],
+        rejectedOptionNames: ['기장 추가(어깨 아래)'],
+        // 11/1(일) 처리 → 월 0시부터 영업일 48시간 = 11/4(수) 0시
+        disputeDeadlineAt: new Date('2026-11-04T00:00:00+09:00').toISOString(),
+      });
+
+      const [request] = await readOptionRefundRequests(tx, reservationId);
+      expect(request).toMatchObject({
+        id: requestId,
+        status: 'answered',
+        answeredAt: NOW,
+        rejectReason: '기장은 해 드렸어요',
+      });
+      expect(new Map(request.items.map((item) => [item.optionId, item.result]))).toEqual(
+        new Map([
+          ['opt-clinic', 'refunded'],
+          ['opt-long', 'rejected'],
+        ]),
+      );
+      const { reservation } = await reservationOf(tx, reservationId);
+      expect(reservation).toMatchObject({
+        status: 'completed',
+        skippedOptionIds: ['opt-clinic'],
+        skippedOptionsAmount: 10_000,
+      });
+      expect(await refundsOf(tx, reservationId)).toEqual([
+        expect.objectContaining({
+          reason: 'option_skipped',
+          status: 'requested',
+          refundAmount: 10_000,
+          optionRequestId: null,
+        }),
+      ]);
+    });
+  });
+
+  it('방문 완료 창(S-111 ③): 거절하는데 사유가 없으면 REASON_REQUIRED이고 예약·신청·환불을 바꾸지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const { shop, reservationId } = await requestedReservation(tx);
+
+      const recorded = await recordByOwner(tx, shop, reservationId, {
+        result: 'visited',
+        skippedOptionIds: ['opt-clinic'],
+      });
+      expect(recorded.ok ? null : recorded.error.code).toBe('REASON_REQUIRED');
+      const { reservation } = await reservationOf(tx, reservationId);
+      expect(reservation).toMatchObject({ status: 'confirmed', skippedOptionIds: [] });
+      const [request] = await readOptionRefundRequests(tx, reservationId);
+      expect(request.status).toBe('pending');
+      expect(await refundsOf(tx, reservationId)).toEqual([]);
+    });
+  });
+
+  it('노쇼로 처리하면(S-111 ③) 답을 기다리던 신청을 바로 운영자 확인으로 넘기고 옵션 결과는 남기지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const { shop, reservationId, requestId } = await requestedReservation(tx);
+
+      const recorded = await recordByOwner(tx, shop, reservationId, { result: 'no_show' });
+      expect(recorded.ok && recorded.data.optionRefund).toEqual({
+        requestId,
+        escalated: true,
+        refundedOptionNames: [],
+        rejectedOptionNames: [],
+        disputeDeadlineAt: null,
+      });
+      const [row] = await tx
+        .select()
+        .from(optionRefundRequests)
+        .where(eq(optionRefundRequests.id, requestId));
+      expect(row).toMatchObject({ status: 'admin_review', escalatedAt: NOW, answeredAt: null });
+      const [request] = await readOptionRefundRequests(tx, reservationId);
+      expect(request.items.map((item) => item.result)).toEqual([null, null]);
+    });
+  });
+
+  it('자동 처리·운영자 대신 처리(신청 답을 넘기지 않음)와 답 기한이 지난 신청은 그대로 둔다(S-111 ③, 12/13)', async () => {
+    await withRollback(async (tx) => {
+      const auto = await requestedReservation(tx);
+      const recorded = await record(tx, auto.shop, auto.reservationId, 'visited');
+      expect(recorded.ok && recorded.data.optionRefund).toBeUndefined();
+      expect((await readOptionRefundRequests(tx, auto.reservationId))[0].status).toBe('pending');
+
+      // 답 기한이 지난 신청은 운영자 확인이라, 신청한 옵션을 빼지 않아도 사유를 묻지 않고 그대로 둔다
+      const late = await requestedReservation(tx);
+      const lateRecorded = await recordByOwner(tx, late.shop, late.reservationId, {
+        result: 'visited',
+        now: DUE,
+      });
+      expect(lateRecorded.ok && lateRecorded.data.optionRefund).toBeUndefined();
+      const [request] = await readOptionRefundRequests(tx, late.reservationId);
+      expect(request).toMatchObject({ status: 'pending', answeredAt: null });
+    });
+  });
 });

@@ -179,10 +179,30 @@ const RATING_PROMPT_LABELS: CountLabels<RemindersSummary['ratingPrompts']> = {
   failed: failure('보내기 실패', '건'),
 };
 
+const VISIT_PROMPT_LABELS: CountLabels<RemindersSummary['visitPrompts']> = {
+  due: count('보낼 차례', '건'),
+  failed: failure('보내기 실패', '건'),
+};
+
+const AUTO_VISIT_LABELS: CountLabels<RemindersSummary['autoVisits']> = {
+  due: count('처리할 차례', '건'),
+  recorded: count('방문 완료로 처리', '건'),
+  skipped: count('그사이 바뀌어 건너뜀', '건'),
+  failed: failure('처리 실패', '건'),
+};
+
 const AGREED_CANCEL_LABELS: CountLabels<RemindersSummary['agreedCancels']> = {
   expired: count('만료', '건'),
   closed: count('예약이 바뀌어 끝냄', '건'),
   failed: failure('만료 알림 실패', '건'),
+};
+
+const OPTION_REFUND_LABELS: CountLabels<RemindersSummary['optionRefunds']> = {
+  due: count('답 기한 지남', '건'),
+  escalated: count('운영자 확인으로 넘김', '건'),
+  skipped: count('그사이 바뀌어 건너뜀', '건'),
+  failed: failure('넘기기 실패', '건'),
+  notifyFailed: failure('손님 알림 실패', '건'),
 };
 
 const DIGEST_LABELS: CountLabels<Omit<SlotDigestRunSummary['digest'], 'skipped'>> = {
@@ -239,7 +259,16 @@ const REMINDERS_GROUPS: Groups<RemindersSummary> = {
     title: '합의 후 취소 요청',
     read: (value) => countParts(value, AGREED_CANCEL_LABELS),
   },
+  optionRefunds: {
+    title: '옵션 환불 신청',
+    read: (value) => countParts(value, OPTION_REFUND_LABELS),
+  },
   ratingPrompts: { title: '별점 묻기', read: (value) => countParts(value, RATING_PROMPT_LABELS) },
+  visitPrompts: {
+    title: '방문 처리 알림',
+    read: (value) => countParts(value, VISIT_PROMPT_LABELS),
+  },
+  autoVisits: { title: '방문 자동 처리', read: (value) => countParts(value, AUTO_VISIT_LABELS) },
 };
 
 const SLOT_DIGEST_GROUPS: Groups<SlotDigestRunSummary> = {

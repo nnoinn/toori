@@ -10,6 +10,10 @@ export { REFUND_ERRORS, type RefundError, type RefundErrorCode, type RefundResul
 export { readRefundTarget, type RefundTarget } from './refund-store';
 export { sweepStaleCancels } from './sweep-cancels';
 export { type AgreedCancelSweepSummary, sweepAgreedCancelRequests } from './agreed-cancel-expiry';
+export {
+  escalateDueOptionRefunds,
+  type OptionRefundEscalationSummary,
+} from './option-refund-escalation';
 export type { CancelledReservation, RefundPreview } from './types';
 export {
   AGREED_CANCEL_ERRORS,
