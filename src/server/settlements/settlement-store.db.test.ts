@@ -154,6 +154,7 @@ describeDb('원장님 정산 내역 읽기 (실제 DB)', () => {
         visitResult: 'visited',
         visitRecordedAt: at('2026-11-01T10:00:00'),
         cancelledAt: null,
+        optionRejectedAt: null,
         cancelActor: null,
         startAt: at('2026-11-01T09:00:00'),
         voidedAt: null,
