@@ -4,7 +4,7 @@
 
 import 'server-only';
 
-import { and, asc, count, eq, inArray, lt, min, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, lte, min, or, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -27,7 +27,7 @@ const reviewSince = sql<Date>`coalesce(${optionRefundRequests.escalatedAt}, ${op
 const inReview = (now: Date) =>
   or(
     eq(optionRefundRequests.status, 'admin_review'),
-    and(eq(optionRefundRequests.status, 'pending'), lt(optionRefundRequests.answerDueAt, now)),
+    and(eq(optionRefundRequests.status, 'pending'), lte(optionRefundRequests.answerDueAt, now)),
   );
 
 /** 목록 한 줄 */
