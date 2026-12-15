@@ -165,9 +165,6 @@ export async function finishOptionRefund(
         eq(refunds.reservationId, input.reservationId),
         eq(refunds.reason, 'option_skipped'),
         eq(refunds.status, 'requested'),
-        input.optionRequestId
-          ? eq(refunds.optionRequestId, input.optionRequestId)
-          : isNull(refunds.optionRequestId),
       ),
     )
     .returning({ id: refunds.id });
