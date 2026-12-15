@@ -379,6 +379,11 @@ describeDb('옵션 환불 신청 저장 (실제 DB)', () => {
           }),
         ],
       );
+      // 진행 중이면 '진행 중 환불은 예약에 하나'에도 같이 걸리므로, 끝난 환불로 바꿔 신청 하나에 하나만 본다
+      await tx
+        .update(refunds)
+        .set({ status: 'done', processedAt: SECOND })
+        .where(eq(refunds.optionRequestId, requestId));
       expect(await violatedConstraint(tx, (t) => addOptionRequestRefund(t, refund))).toBe(
         'refunds_option_request_unique',
       );
