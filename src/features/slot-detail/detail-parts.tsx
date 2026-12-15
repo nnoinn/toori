@@ -1,5 +1,7 @@
 // 매물 상세(J7)와 시간대 상세(#308)가 같이 쓰는 부분: 맨 위 사진·뒤로가기, 샵 정보(원장님 프로필, C-302~C-304), 접힌 환불 규정(C-305).
 // 두 화면 모두 PC(md 이상)에서 왼쪽 사진·샵 정보, 오른쪽 상자의 두 칸 배치라서 칸 위치 클래스도 여기에 둔다.
+// 원장님 수정 화면 옆 미리보기(#839)도 이 부품을 그대로 쓰도록 손님 화면 폴더 밖에 둔다. 그리는 부분만 있고,
+// DB 조회는 손님 화면 폴더(slots/[slotId]/page.tsx·queries.ts)에 있다.
 
 import Link from 'next/link';
 import { ChevronDown, ChevronRight, ExternalLink, MapPin, Navigation, Phone } from 'lucide-react';
@@ -17,12 +19,12 @@ import {
   refundPolicyNotes,
   safeExternalUrl,
   telHref,
-} from './detail-format';
+} from '@/app/(customer)/(tabs)/slots/[slotId]/detail-format';
 import { kakaoDirectionsLink, kakaoMapLink } from '@/lib/kakao-map';
-import { shopProfilePath } from '../../shops/[shopId]/shop-format';
-import { FavoriteButton } from './favorite-button';
+import { shopProfilePath } from '@/app/(customer)/(tabs)/shops/[shopId]/shop-format';
+import { FavoriteButton } from '@/app/(customer)/(tabs)/slots/[slotId]/favorite-button';
 import { PhotoGallery } from './photo-gallery';
-import type { SlotDetail } from './types';
+import type { SlotDetail } from '@/app/(customer)/(tabs)/slots/[slotId]/types';
 
 /** 상세 화면의 샵(원장님 프로필). 시간대 상세(SlotWindowShop)도 같은 모양이다 */
 export type DetailShop = SlotDetail['shop'];

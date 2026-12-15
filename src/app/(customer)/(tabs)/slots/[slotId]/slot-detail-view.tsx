@@ -19,10 +19,10 @@ import {
   ShopLocationBlock,
   ShopPhoneLink,
   ShopProfileLink,
-} from './detail-parts';
+} from '@/features/slot-detail/detail-parts';
 import { InterestButton } from '../../home/favorites/interest-button';
 import { shopProfilePath } from '../../shops/[shopId]/shop-format';
-import { type DetailTab, DetailTabs } from './detail-tabs';
+import { type DetailTab, DetailTabs } from '@/features/slot-detail/detail-tabs';
 import { ExtraOptionsList } from './extra-options-list';
 import { FavoriteButton } from './favorite-button';
 import { ReportLink } from './report-link';
