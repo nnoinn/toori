@@ -9,11 +9,17 @@ import { BANK_CODES, type BankCode } from '@/server/policy';
 import { withObjectParticle } from './korean';
 
 /**
- * 입점 신청·다시 신청 화면의 AI 입점 심사 안내(A-115, #661). 걸린 이유는 원장님에게 보여 주지 않는다(명세 🟡).
- * 결과(승인·반려)는 지금처럼 알림으로 간다
+ * 입점 신청·다시 신청 화면의 결과 안내. 결과(승인·반려)는 알림으로 간다.
+ * 원장님 화면에는 AI가 확인한다는 말을 두지 않는다(12/15 결정, 자동 심사는 공급자 약관·개인정보 처리방침에 적는다)
  */
-export const AI_REVIEW_NOTICE =
-  '신청하면 AI가 사업자등록증을 먼저 확인해요. 결과는 알림으로 알려 드려요.';
+export const REVIEW_RESULT_NOTICE = '입점 심사 결과는 알림으로 알려 드려요.';
+
+/**
+ * 사업자등록증 올리는 칸 아래 찍는 법 안내(12/15 동훈, #857). 돌아간 사진이나 작은 사진은 잘 읽히지 않아
+ * 운영자 확인으로 넘어간다
+ */
+export const BUSINESS_DOC_PHOTO_TIP =
+  '등록증 전체가 보이게 똑바로, 가까이 찍거나 PDF로 올려 주세요.';
 
 export const OWNER_FIELD_LIMITS = {
   personName: 20,

@@ -19,7 +19,7 @@ import { BANKS } from '@/server/policy';
 import { SHOP_CATEGORIES } from '@/server/policy/catalog';
 
 import { AddressSearchButton } from '../(console)/settings/shop/address-search-button';
-import { ACCOUNT_NUMBER_INPUT } from '../business-fields';
+import { ACCOUNT_NUMBER_INPUT, BUSINESS_DOC_PHOTO_TIP } from '../business-fields';
 import { FieldError, fieldA11y, FormField, NATIVE_SELECT_CLASS } from '../form-field';
 import { BUSINESS_DOC_ACCEPT } from './business-doc';
 import {
@@ -162,6 +162,7 @@ export function BusinessSection({
             </span>
           </div>
           <FieldError id="businessDocPath" error={errors.businessDocPath} />
+          <p className="text-xs text-muted-foreground">{BUSINESS_DOC_PHOTO_TIP}</p>
           <p className="text-xs text-muted-foreground">
             등록증은 입점 심사에만 쓰고 고객에게는 보이지 않아요.
           </p>

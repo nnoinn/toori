@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { BUSINESS_DOC_PHOTO_TIP, REVIEW_RESULT_NOTICE } from '@/app/owner/business-fields';
+
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 매장 설정 > 사업자 정보(#23 원장님 E2E 10번 흐름, S-101·S-102, #23 D3·D19).
@@ -90,6 +92,10 @@ test('입점 신청이 반려되면 사유를 보여 주고, 고쳐서 다시 �
   await page.goto('/owner/settings/business');
   const notice = page.getByRole('alert').filter({ hasText: '입점 신청이 반려됐어요' });
   await expect(notice).toBeVisible();
+  // 등록증 칸 아래 찍는 법 안내가 있고, 원장님 화면에는 AI가 본다는 말이 없다(12/15)
+  await expect(page.getByText(BUSINESS_DOC_PHOTO_TIP, { exact: true })).toBeVisible();
+  await expect(page.getByText(REVIEW_RESULT_NOTICE, { exact: true })).toBeVisible();
+  await expect(page.getByText(/AI가/)).toHaveCount(0);
   await expect(notice).toContainText(`사유: ${REJECTION_REASON}`);
   const name = page.getByLabel('상호', { exact: true });
   await expect(name).toHaveValue(before!.businessName);
