@@ -1,0 +1,26 @@
+{
+  "about": "법인 미용실(PDF)",
+  "files": ["n04-corporate-hair.pdf"],
+  "expect": {
+    "group": "정상",
+    "isBusinessRegistration": true,
+    "values": {
+      "businessRegistrationNumber": "134-86-20951",
+      "businessName": "주식회사 견본뷰티",
+      "representativeName": "최견본",
+      "openedOn": "2020-08-20",
+      "address": "경기도 안산시 단원구 중앙대로 915, 4층 (고잔동)",
+      "businessType": "서비스업",
+      "businessItem": "미용업"
+    },
+    "applied": {
+      "businessRegistrationNumber": "134-86-20951",
+      "businessName": "주식회사 견본뷰티",
+      "representativeName": "최견본",
+      "openedOn": "2020-08-20",
+      "roadAddress": "경기 안산시 단원구 중앙대로 915",
+      "jibunAddress": "경기 안산시 단원구 고잔동 515"
+    },
+    "issues": [[]]
+  }
+}

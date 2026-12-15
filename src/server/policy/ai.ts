@@ -20,6 +20,15 @@ export const AI_MODEL_BY_PURPOSE: Record<AiCallPurpose, AiModel> = {
   business_doc: AI_MODELS.haiku,
 };
 
+/**
+ * 운영에서 첫 결과가 걸렸을 때 한 번 더 읽을 모델(2차 확인). null이면 다시 읽지 않는다. 바꾸려면 이 줄만 고친다.
+ * 등록증은 Haiku가 읽은 값 때문에 걸린 신청만 Sonnet으로 한 번 더 읽고 그 결과로 판단한다(12/15 nnoinn, A-115, #857)
+ */
+export const AI_RECHECK_MODEL_BY_PURPOSE: Record<AiCallPurpose, AiModel | null> = {
+  menu_photo: null,
+  business_doc: AI_MODELS.sonnet,
+};
+
 /** 운영이 아니면(미리보기·로컬·테스트) 목적과 상관없이 이 모델만 쓴다(가장 싼 모델, 기술 가이드 2장) */
 export const AI_TEST_MODEL: AiModel = AI_MODELS.haiku;
 
@@ -51,7 +60,7 @@ export const AI_MAX_RETRIES = 1;
  * 한도(12/7 nnoinn, #660). 이번 달·오늘은 한국 시간으로 센다. 넘으면 부르지 않고 AI_LIMIT.
  * - 모든 원장님 합계 한 달: 메뉴판 5,000번·등록증 2,000번
  * - 원장님 한 명: 메뉴판 하루 20번·한 달 100번, 등록증 한 달 50번(등록증은 하루 한도가 없다)
- * 다시 부르기도 한 번으로 센다(ai_calls에 줄마다 남는다)
+ * 다시 부르기와 2차 확인(AI_RECHECK_MODEL_BY_PURPOSE)도 부를 때마다 한 번으로 센다(ai_calls에 줄마다 남는다)
  */
 export const AI_LIMITS: Record<
   AiCallPurpose,
@@ -62,11 +71,29 @@ export const AI_LIMITS: Record<
 };
 
 /**
- * AI 입점 심사(A-115)에서 등록증 업태·종목에 이 말이 하나라도 있으면 미용실·네일·속눈썹 업종으로 본다.
- * 🟡 예: 미용업, 일반미용업, 두발미용업, 네일미용업, 피부미용업(속눈썹), 헤어샵. 없으면 운영자 확인으로 넘긴다.
- * '미용'이 아니라 '미용업'으로 본다. '미용재료 도소매'처럼 미용 재료를 파는 업종이 맞다고 나오지 않게(#801 리뷰)
+ * AI 입점 심사(A-115)의 업종 판단. 등록증 업태·종목을 아래 차례로 본다(12/15 nnoinn, #857).
+ * 1. KEYWORDS가 하나라도 들어 있거나 NAMES와 똑같이 적힌 업태·종목이 있으면 맞는 업종
+ * 2. UNCLEAR만 들어 있으면 '업종 확인 필요'(category_unclear). 피부미용업, 화장·분장 미용업, 기타 미용업, 이용업처럼
+ *    투리 업종일 수도 아닐 수도 있다. 속눈썹 샵이 피부·화장 미용업으로, 네일샵이 기타 미용업으로 등록하기도 해서 운영자가 본다
+ * 3. 그 밖은 업종이 아님(category_not_allowed)
+ * '미용'이 아니라 '미용업'으로 본다. '미용재료 도소매'처럼 미용 재료를 파는 업종이 걸리게(#801 리뷰)
  */
-export const SHOP_REVIEW_CATEGORY_KEYWORDS = ['미용업', '헤어', '네일', '속눈썹'] as const;
+export const SHOP_REVIEW_CATEGORY_KEYWORDS = [
+  '미용실',
+  '헤어',
+  '두발',
+  '네일',
+  '손톱',
+  '속눈썹',
+] as const;
+export const SHOP_REVIEW_CATEGORY_NAMES = ['미용업', '일반미용업', '종합미용업'] as const;
+export const SHOP_REVIEW_CATEGORY_UNCLEAR = ['미용업', '이용업'] as const;
+
+/**
+ * 상호를 비교할 때 앞뒤에서 빼는 법인 표시(12/15 nnoinn, #857). 모양을 맞춘 뒤(NFKC, 띄어쓰기 없음) 비교하므로 '㈜'는 '(주)'와 같다.
+ * 예: 등록증 '주식회사 투리뷰티'와 신청 '투리뷰티'는 같은 상호
+ */
+export const SHOP_REVIEW_COMPANY_MARKS = ['주식회사', '유한회사', '(주)', '(유)'] as const;
 
 /**
  * AI 입점 심사(A-115)의 서비스 지역. 샵의 시·군·구 코드(shops.sigungu_code)가 여기 없으면 운영자 확인으로 넘긴다.

@@ -9,6 +9,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 
 import type { AiCallPurpose } from '@/db/schema/logs';
+import type { AiModel } from '@/server/policy/ai';
 import type { BusinessDocContentType } from '@/server/policy/upload';
 
 import type { AiCallRecord } from './ai-calls-store';
@@ -108,19 +109,20 @@ export function assertSampleRunAllowed(env: SampleEnv): void {
 
 /**
  * 견본 시험용 읽기. 공통 함수 본체(readFilesWith)를 그대로 쓰되 한도는 세지 않고, 부른 기록은 calls에 모은다.
- * 모델은 로컬 시험과 같다(가장 싼 모델, AI_MODEL_OVERRIDE=sonnet이면 Sonnet). callModel은 테스트가 가짜를 넘긴다
+ * 모델은 로컬 시험과 같다(가장 싼 모델, AI_MODEL_OVERRIDE=sonnet이면 Sonnet). callModel은 테스트가 가짜를 넘긴다.
+ * 2차 확인(등록증, #857)처럼 모델을 정해 두고 읽을 때만 model을 넘긴다
  */
 export function createSampleReadFiles<T>(
   purpose: AiCallPurpose,
   env: SampleEnv,
   callModel: CallModel = createClaudeCaller(env.ANTHROPIC_API_KEY ?? ''),
-): { readFiles: ReadFilesWithAi<T>; model: string; calls: AiCallRecord[] } {
-  const model = chooseAiModel(purpose, {
+  model: AiModel = chooseAiModel(purpose, {
     AI_MODEL_OVERRIDE: env.AI_MODEL_OVERRIDE,
     NODE_ENV: 'development',
     CI: env.CI,
     VERCEL: env.VERCEL,
-  });
+  }),
+): { readFiles: ReadFilesWithAi<T>; model: string; calls: AiCallRecord[] } {
   const calls: AiCallRecord[] = [];
   const readFiles: ReadFilesWithAi<T> = (input: ReadFilesInput<T>) =>
     readFilesWith(
