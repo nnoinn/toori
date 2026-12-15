@@ -19,6 +19,8 @@ import { getRatingState, type RatingState } from '@/server/ratings';
 import { getAgreedCancelRequest } from '@/server/refunds/agreed-cancel';
 import { previewRefund } from '@/server/refunds/cancel';
 import { REFUND_ERRORS } from '@/server/refunds/errors';
+import { getOptionRefundStatus } from '@/server/refunds/option-refund-request';
+import type { OptionRefundStatusView } from '@/server/refunds/option-refund-request-types';
 
 import { newInquiryPath } from '../../me/inquiries/inquiry-paths';
 import { BOOKER_INFO_NOTE } from '../../me/profile-rules';
@@ -35,6 +37,8 @@ import { CheckInCard } from './check-in-card';
 import { DetailCard } from './detail-card';
 import { DisputeSection } from './dispute-section';
 import { NO_SHOW_DISPUTE_BELOW } from './dispute-texts';
+import { OptionRefundCard } from './option-refund-card';
+import { optionRefundCardView } from './option-refund-rules';
 import { PaymentOptionLines } from './payment-option-lines';
 import { RatingCard } from './rating-card';
 import { refundHistory } from './refund-history';
@@ -50,6 +54,7 @@ const STATUS_LABEL = { confirmed: '예정', completed: '이용 완료', cancelle
 // 원장님이 합의 후 취소를 요청하고 답을 기다리는 동안에는 맨 위에 요청 카드가 있다(C-506).
 // 운영자가 무효로 처리한 예약(A-108)은 "무효" 이름표와 안내를 붙이고 노쇼 표시는 숨긴다(#528).
 // 서비스가 끝난 뒤 7일 안이면 예약 요약 바로 아래에 별점 칸이 있다(C-508). 별점 알림이 이 화면을 연다.
+// 추가 요금 옵션을 고른 예약은 서비스 시작 뒤 받지 않은 옵션의 환불을 신청하고 그 상태를 본다(S-111 ③, #825). 이의제기 칸 바로 위다.
 // 맨 아래 회색 작은 글자 '이 예약 문의하기'는 이 예약이 붙은 문의 쓰기 창을 연다(C-109)
 export default function ReservationDetailPage({ params }: { params: Params }) {
   return (
@@ -87,6 +92,26 @@ async function readRatingState(reservationId: string): Promise<RatingState> {
   }
 }
 
+/**
+ * 받지 않은 옵션 환불 신청 상태(S-111 ③). 별점처럼 이 칸 때문에 예약 상세가 깨지면 안 되어서, 읽지 못하면 칸을 그리지 않는다.
+ * 기록에는 오류 종류만 남긴다
+ */
+async function readOptionRefundStatus(
+  reservationId: string,
+): Promise<OptionRefundStatusView | null> {
+  try {
+    const result = await getOptionRefundStatus(reservationId);
+    return result.ok ? result.data : null;
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error(
+      '[reservations] 옵션 환불 신청 상태 조회 실패:',
+      error instanceof Error ? error.name : 'unknown',
+    );
+    return null;
+  }
+}
+
 async function DetailContent({ params }: { params: Params }) {
   const { reservationId } = await params;
   await ensureCustomerPage(`/reservations/${reservationId}`);
@@ -107,15 +132,21 @@ async function DetailContent({ params }: { params: Params }) {
     r.refunds.some((refund) => refund.reason === 'option_skipped'),
   );
   const tel = r.shop.phone.replace(/[^\d+]/g, '');
-  const [refundPreview, dispute, agreedCancel, rating] = await Promise.all([
+  const [refundPreview, dispute, agreedCancel, rating, optionRefund] = await Promise.all([
     showsCancelSection(r.status, r.startAt, now) ? previewRefund(r.reservationId) : null,
     getDisputeStatus(r.reservationId),
     // 답을 기다리는 합의 후 취소 요청(예정 예약만). 없거나 못 읽으면 카드를 그리지 않는다
     r.status === 'confirmed' ? getAgreedCancelRequest(r.reservationId) : null,
     readRatingState(r.reservationId),
+    // 받지 않은 옵션 환불 신청(S-111 ③)은 옵션을 고른 예약만 묻는다
+    r.payment.extraOptions.length > 0 ? readOptionRefundStatus(r.reservationId) : null,
   ]);
   const disputeShown = dispute.ok && dispute.data.state !== 'not_open';
   const pendingAgreedCancel = agreedCancel?.ok ? agreedCancel.data : null;
+  // 거절된 옵션은 이의제기를 받을 수 있을 때만 아래 이의제기 칸으로 이어 준다
+  const optionRefundView = optionRefund
+    ? optionRefundCardView(optionRefund, dispute.ok ? dispute.data.state : null)
+    : null;
 
   return (
     <article className="flex flex-col gap-3 pb-6">
@@ -261,6 +292,15 @@ async function DetailContent({ params }: { params: Params }) {
             ) : null}
           </div>
         </DetailCard>
+      ) : null}
+
+      {/* 다시 읽을 때마다(서버 시각이 바뀌면) 새로 시작한다. 신청 뒤 새로 읽으면 신청 상태로 바뀐다 */}
+      {optionRefund && optionRefundView ? (
+        <OptionRefundCard
+          key={optionRefund.serverNow}
+          reservationId={r.reservationId}
+          view={optionRefundView}
+        />
       ) : null}
 
       {/* 다시 읽을 때마다(서버 시각이 바뀌면) 새로 시작한다. 접수 뒤 새로 읽으면 접수함으로 바뀐다 */}

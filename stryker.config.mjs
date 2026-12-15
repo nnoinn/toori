@@ -118,6 +118,9 @@ const config = {
     'src/app/(customer)/(tabs)/home/favorites/slot-interest-rules.ts',
     // 12/2: 내 예약 상세의 별점 칸(C-508). 칸을 둘 상태·별 수·마감 안내·잠글 실패
     'src/app/(customer)/(tabs)/reservations/*/rating-texts.ts',
+    // 12/16: 내 예약 상세의 받지 않은 옵션 환불 신청 칸(S-111 ③). 칸을 둘 때·신청 상태 배지·옵션마다 결과·이의제기로 이어 주기·고른 옵션 순서
+    'src/app/(customer)/(tabs)/reservations/*/option-refund-rules.ts',
+    'src/app/(customer)/(tabs)/reservations/*/option-refund-texts.ts',
     'src/app/(customer)/(tabs)/rating-prompt-rules.ts',
     // 12/5: 문의하기(C-109). 쓰기 창의 입력 검사·사진 장수·실패 뒤 할 일·문구(공통 부품이라 원장님 S-413도 같이 쓴다)와 고객 화면 주소
     'src/components/ui/inquiry-rules.ts',
