@@ -61,6 +61,7 @@ const {
   optionSkippedCustomerBody,
   sendAgreedCancelResult,
   sendOptionRefundEscalated,
+  sendOptionRefundUnanswered,
   visitRecordedByAdminBody,
   voidedCustomerBody,
 } = await import('./alerts');
@@ -701,6 +702,27 @@ describe('받지 않은 옵션 환불 신청 (S-111 ③, #825)', () => {
         url: '/reservations/r-1',
       },
     ]);
+  });
+
+  it('24시간 안에 답하지 않아 넘어가면 원장님에게도 알리고 누르면 원장님 예약 상세로, 신청마다 한 번(12/15 #863)', async () => {
+    await sendOptionRefundUnanswered(db, { reservationId: 'r-1', requestId: 'q-1' });
+    expect(state.afterTasks).toEqual([]);
+    expect(state.notified).toEqual([
+      {
+        userId: 'owner-user',
+        accountType: 'owner',
+        event: 'reservation.option_refund_escalated',
+        dedupeKey: 'reservation.option_refund_escalated:owner:q-1',
+        title: '옵션 환불 신청에 답하지 않아 운영자가 확인해요',
+        body: '커트 · 11/5(목) 15:00',
+        url: '/owner/reservations/r-1',
+      },
+    ]);
+
+    state.row = null;
+    state.notified = [];
+    await sendOptionRefundUnanswered(db, { reservationId: 'r-x', requestId: 'q-x' });
+    expect(state.notified).toEqual([]);
   });
 
   it('24시간 넘기기(예약 작업)는 같은 알림을 바로 보내고, 실패하면 부른 쪽이 알게 던진다', async () => {

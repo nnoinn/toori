@@ -413,6 +413,27 @@ export async function sendOptionRefundEscalated(
   });
 }
 
+/**
+ * 24시간 안에 답하지 않아 옵션 환불 신청이 운영자 확인으로 넘어갔을 때 원장님에게(S-111 ③ 4번, 12/15 nnoinn #863). 신청마다 한 번.
+ * 넘기기(예약 작업)만 부른다. 노쇼로 처리해서 넘어간 것은 원장님이 직접 한 일이라 보내지 않는다
+ */
+export async function sendOptionRefundUnanswered(
+  db: Db,
+  input: { reservationId: string; requestId: string },
+): Promise<void> {
+  const alert = await readReservationAlert(db, input.reservationId);
+  if (!alert) return;
+  await notify(db, {
+    userId: alert.ownerUserId,
+    accountType: 'owner',
+    event: OPTION_REFUND_ESCALATED_EVENT,
+    dedupeKey: `${OPTION_REFUND_ESCALATED_EVENT}:owner:${input.requestId}`,
+    title: '옵션 환불 신청에 답하지 않아 운영자가 확인해요',
+    body: `${alert.menuName} · ${formatKst(alert.startAt)}`,
+    url: `/owner/reservations/${input.reservationId}`,
+  });
+}
+
 /** 원장님이 노쇼로 처리했을 때(서버 함수 안) 응답을 보낸 뒤 손님에게 운영자 확인 알림을 보낸다 */
 export function notifyOptionRefundEscalated(
   db: Db,
