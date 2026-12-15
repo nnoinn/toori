@@ -40,6 +40,7 @@ const {
   notifyKeptWindowSlotsReleased,
   notifyNoShow,
   notifyNoShowReversed,
+  notifyOptionRefundRequested,
   notifyOptionSkippedRefund,
   notifyOwnerFaultCancelled,
   notifyOwnerFaultCancelledByAdmin,
@@ -608,6 +609,40 @@ describe('하지 않은 옵션 돌려주기 (S-111 ②, #659 고를 것 3 승인
   it('예약이 없으면 보내지 않는다', async () => {
     state.row = null;
     notifyOptionSkippedRefund(db, 'r-x', { refundAmount: 5_000, optionNames: ['클리닉'] });
+    await runAfterTasks();
+    expect(state.notified).toEqual([]);
+  });
+});
+
+describe('받지 않은 옵션 환불 신청 (S-111 ③, #825)', () => {
+  it('원장님에게만, 서비스·시작 시각·신청한 옵션과 답할 시간을 알리고 누르면 원장님 예약 상세로, 신청마다 한 번', async () => {
+    notifyOptionRefundRequested(db, {
+      reservationId: 'r-1',
+      requestId: 'q-1',
+      optionNames: ['기장 추가', '클리닉'],
+    });
+    expect(state.notified).toEqual([]);
+    await runAfterTasks();
+    expect(state.notified).toEqual([
+      {
+        userId: 'owner-user',
+        accountType: 'owner',
+        event: 'reservation.option_refund_requested',
+        dedupeKey: 'reservation.option_refund_requested:owner:q-1',
+        title: '손님이 받지 않은 옵션의 환불을 신청했어요',
+        body: '커트 · 11/5(목) 15:00 · 기장 추가, 클리닉. 24시간 안에 답해 주세요',
+        url: '/owner/reservations/r-1',
+      },
+    ]);
+  });
+
+  it('예약이 없으면 보내지 않는다', async () => {
+    state.row = null;
+    notifyOptionRefundRequested(db, {
+      reservationId: 'r-x',
+      requestId: 'q-x',
+      optionNames: ['클리닉'],
+    });
     await runAfterTasks();
     expect(state.notified).toEqual([]);
   });

@@ -27,6 +27,7 @@ import {
   toAdminNoticeCode,
 } from '@/server/policy/admin-notice';
 import { OWNER_FAULT_COUPON_AMOUNT, OWNER_FAULT_PENALTY_AMOUNT } from '@/server/policy/owner-fault';
+import { OPTION_REFUND_ANSWER_HOURS } from '@/server/policy/refund';
 import { INQUIRY_CATEGORY_LABELS } from '@/server/inquiries/rules';
 import { readReleasedKeptSlots } from '@/server/slot-windows/store';
 
@@ -291,6 +292,38 @@ export function optionSkippedCustomerBody(
   return optionNames.length > 0
     ? `하지 않은 옵션 ${optionNames.join(', ')} ${amount}을 돌려드려요`
     : `하지 않은 옵션 ${amount}을 돌려드려요`;
+}
+
+/**
+ * 손님이 받지 않은 옵션 환불을 신청했을 때 원장님에게(S-111 ③, #825). 예약 알림을 받는 계정과 같다.
+ * 누르면 원장님 예약 상세로 가서 답하거나 방문 완료 창을 연다(#825 정민석 부탁). 신청마다 한 번
+ */
+export function notifyOptionRefundRequested(
+  db: Db,
+  input: { reservationId: string; requestId: string; optionNames: readonly string[] },
+) {
+  const event = 'reservation.option_refund_requested';
+  sendAfterResponse(event, async () => {
+    const alert = await readReservationAlert(db, input.reservationId);
+    if (!alert) return;
+    await notify(db, {
+      userId: alert.ownerUserId,
+      accountType: 'owner',
+      event,
+      dedupeKey: `${event}:owner:${input.requestId}`,
+      title: '손님이 받지 않은 옵션의 환불을 신청했어요',
+      body: optionRefundRequestedOwnerBody(alert, input.optionNames),
+      url: `/owner/reservations/${input.reservationId}`,
+    });
+  });
+}
+
+/** 옵션 환불 신청 원장님 알림의 본문: 서비스·시작 시각·신청한 옵션과 답할 시간 */
+export function optionRefundRequestedOwnerBody(
+  alert: { menuName: string; startAt: Date },
+  optionNames: readonly string[],
+): string {
+  return `${alert.menuName} · ${formatKst(alert.startAt)} · ${optionNames.join(', ')}. ${OPTION_REFUND_ANSWER_HOURS}시간 안에 답해 주세요`;
 }
 
 /**
