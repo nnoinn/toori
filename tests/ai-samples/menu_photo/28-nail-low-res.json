@@ -1,0 +1,58 @@
+{
+  "about": "작게 찍혀 글자가 뭉개진 낮은 해상도 사진",
+  "files": ["28-nail-low-res.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "nail_lash",
+    "items": [
+      {
+        "name": "젤 기본",
+        "price": 40000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "젤 아트",
+        "price": 55000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "페디 젤",
+        "price": 50000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "연장",
+        "price": 30000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "속눈썹 연장",
+        "price": 65000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "속눈썹 제거",
+        "price": 10000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      }
+    ]
+  }
+}

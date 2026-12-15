@@ -1,0 +1,50 @@
+{
+  "about": "예약 앱 가격표 화면 캡처 모양(카드 목록, 설명 줄, 소요시간 줄, 범위 가격)",
+  "files": ["27-hair-app-capture.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "hair",
+    "items": [
+      {
+        "name": "디자인 컷",
+        "price": 28000,
+        "priceRange": "",
+        "durationMinutes": 50,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "남성 컷",
+        "price": 20000,
+        "priceRange": "",
+        "durationMinutes": 40,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "젤리펌",
+        "price": 90000,
+        "priceRange": "",
+        "durationMinutes": 150,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "다운펌",
+        "price": 25000,
+        "priceRange": "",
+        "durationMinutes": 30,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "전체 컬러",
+        "price": 70000,
+        "priceRange": "70,000원~",
+        "durationMinutes": 120,
+        "durationWritten": true,
+        "options": []
+      }
+    ]
+  }
+}

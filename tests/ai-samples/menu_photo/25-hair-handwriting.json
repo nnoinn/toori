@@ -1,0 +1,58 @@
+{
+  "about": "손글씨 메뉴판(줄 공책), 이름 옆 괄호 소요 시간",
+  "files": ["25-hair-handwriting.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "hair",
+    "items": [
+      {
+        "name": "여자 커트",
+        "price": 22000,
+        "priceRange": "",
+        "durationMinutes": 40,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "남자 커트",
+        "price": 15000,
+        "priceRange": "",
+        "durationMinutes": 30,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "볼륨매직",
+        "price": 110000,
+        "priceRange": "",
+        "durationMinutes": 150,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "뿌리펌",
+        "price": 40000,
+        "priceRange": "",
+        "durationMinutes": 60,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "새치 염색",
+        "price": 45000,
+        "priceRange": "",
+        "durationMinutes": 70,
+        "durationWritten": true,
+        "options": []
+      },
+      {
+        "name": "두피 클리닉",
+        "price": 35000,
+        "priceRange": "",
+        "durationMinutes": 40,
+        "durationWritten": true,
+        "options": []
+      }
+    ]
+  }
+}
