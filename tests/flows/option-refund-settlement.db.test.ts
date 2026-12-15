@@ -1,29 +1,41 @@
 // FLOW-08 받지 않은 옵션 환불 신청 → 정산(docs/test-scenarios.md 16장, S-111 ③): 신청하면 정산이 보류되고, 원장님이 거절하면
-// 거절한 때부터 영업일 48시간 안에는 이의제기를 받고 그동안 정산하지 않는다.
+// 거절한 때부터 영업일 48시간 안에는 이의제기를 받고 그동안 정산하지 않는다. 원장님이 24시간 안에 답하지 않으면 운영자가 대신 답한다.
 // 서버 흐름 테스트(②): 화면이 부르는 실제 서버 함수를 테스트 DB에서 차례로 부르고, 바깥 서비스와 시각만 가짜(./fakes.ts)로 바꾼다.
 // 손님 예약까지는 FLOW-01과 같은 실제 결제 흐름이고(./booking.ts), 고른 옵션은 결제한 주문에 바로 넣는다(옵션 고르기는 여기서 보지 않는다).
 // 기댓값은 규칙 문서의 숫자와 문장 그대로다.
 // - 이의제기 접수 기한: CLAUDE.md(X-206) 영업일 기준 48시간. 11/1(일) 16:30 방문 처리 → 11/4(수) 0시
 // - 거절 뒤 기한: #825 12/11 결정 "거절된 때부터 영업일 48시간". 11/4(수) 19:00 거절 → 11/6(금) 19:00
 // - 답을 기다리는 동안은 이의제기 중과 같게 보류한다(12/10·12/13 결정). 지급일은 매주 목요일
-// - 금액: docs/settlement-examples.md 3장의 수수료(결제 수수료 3.0% 가정). 예약 금액 55,000원 − 1,650원 − VAT 165원 = 53,185원
+// - 금액: docs/settlement-examples.md 3장의 수수료(결제 수수료 3.0% 가정). 예약 금액 55,000원 − 1,650원 − VAT 165원 = 53,185원.
+//   옵션 10,000원을 돌려주면 정산 기준 금액은 45,000원 − 1,350원 − VAT 135원 = 43,515원
+// - 운영자 답: docs/stage3-spec.md S-111 ③ 4번. 24시간이 지나면 넘어가고, 운영자 답은 원장님 답과 같은 결과로 남는다
 
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { getDb } from '@/db';
-import { orders, reservations, settlementItems, settlements } from '@/db/schema';
+import {
+  adminActions,
+  adminProfiles,
+  orders,
+  reservations,
+  settlementItems,
+  settlements,
+} from '@/db/schema';
 import { getCustomerWithdrawalCheck } from '@/server/accounts/withdrawal';
 import { getDisputeStatus, submitDispute } from '@/server/disputes/dispute';
+import { listMyNotifications } from '@/server/notifications/inbox';
+import { escalateDueOptionRefunds } from '@/server/refunds';
+import { answerOptionRefundAsAdmin } from '@/server/refunds/admin-option-refund';
 import { requestOptionRefund, respondOptionRefund } from '@/server/refunds/option-refund-request';
 import { runSettlementBatch } from '@/server/settlements/batch';
 import { getSettlementItems } from '@/server/settlements/get-settlement-items';
 import { recordVisit } from '@/server/visits/record-visit';
 
-import { createTestCustomer, createTestShop } from '../db/fixtures';
+import { createTestCustomer, createTestShop, createTestUser } from '../db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../db/test-db';
 import { bookSlot, enablePush } from './booking';
-import { dataOf, flow, resetFlow, runAfterTasks, signIn } from './fakes';
+import { dataOf, flow, paidOnPortOne, resetFlow, runAfterTasks, signIn } from './fakes';
 
 vi.mock('@/db', async () => (await import('./fakes')).fakeDb);
 vi.mock('@/lib/request-time', async () => (await import('./fakes')).fakeRequestTime);
@@ -54,6 +66,9 @@ const VISIT_AT = kst('2026-11-01T16:30:00');
 const REQUEST_AT = kst('2026-11-03T20:00:00');
 /** 원장님이 거절한 시각(원래 이의제기 기한이 지난 뒤, 답 기한 24시간 안) */
 const REJECT_AT = kst('2026-11-04T19:00:00');
+/** 답 기한(11/4 20:00)이 지나 예약 작업이 운영자 확인으로 넘긴 시각과 운영자가 답한 시각 */
+const ESCALATE_AT = kst('2026-11-04T20:05:00');
+const ADMIN_ANSWER_AT = kst('2026-11-04T21:00:00');
 const FIRST_PAYOUT_RUN = kst('2026-11-05T00:30:00');
 const NEXT_PAYOUT_RUN = kst('2026-11-12T00:30:00');
 const PAYMENT_FEE_RATE = 3;
@@ -91,6 +106,47 @@ async function requested(tx: TestTx) {
   await runAfterTasks();
   flow.pushes = [];
   return { shop, customer, endpoint, reservationId, orderId, requestId };
+}
+
+/** 원장님이 24시간 안에 답하지 않아 예약 작업이 운영자 확인으로 넘긴 신청과, 운영자로 로그인한 상태 */
+async function escalated(tx: TestTx) {
+  const made = await requested(tx);
+  // 포트원에 있는 결제도 옵션을 더한 금액(55,000원)이다
+  const [{ paymentId }] = await tx
+    .select({ paymentId: orders.paymentId })
+    .from(orders)
+    .where(eq(orders.id, made.orderId));
+  paidOnPortOne(paymentId, 55_000, TIMES.paidAt);
+
+  flow.now = ESCALATE_AT;
+  await escalateDueOptionRefunds(getDb(), flow.now);
+  await runAfterTasks();
+  expect(flow.pushes.map((push) => push.title)).toEqual(['옵션 환불 신청은 운영자가 확인할게요']);
+  flow.pushes = [];
+  // 넘어간 신청에는 원장님이 답할 수 없다
+  signIn(made.shop.createdBy, 'owner');
+  expect(
+    await respondOptionRefund({
+      reservationId: made.reservationId,
+      requestId: made.requestId,
+      refundOptionIds: ['opt-long'],
+    }),
+  ).toMatchObject({ ok: false, error: { code: 'NOT_PENDING' } });
+
+  const adminId = await createTestUser(tx);
+  await tx.insert(adminProfiles).values({ userId: adminId, name: '김운영' });
+  flow.now = ADMIN_ANSWER_AT;
+  signIn(adminId, 'admin');
+  return { ...made, paymentId, adminId };
+}
+
+/** 원장님 알림함에서 운영자가 대신 답했다는 알림의 본문. 원장님으로 로그인한 상태가 된다 */
+async function ownerAnswerAlerts(made: Requested) {
+  signIn(made.shop.createdBy, 'owner');
+  const inbox = dataOf(await listMyNotifications(undefined, 'owner'));
+  return inbox.items
+    .filter((item) => item.title === '운영자가 옵션 환불 신청에 답했어요')
+    .map((item) => item.body);
 }
 
 type Requested = Awaited<ReturnType<typeof requested>>;
@@ -242,6 +298,100 @@ describeDb('FLOW-08 옵션 환불 신청 → 정산 (서버 흐름, 실제 DB)',
           title: '원장님이 옵션 환불 신청을 거절했어요',
           body: '커트 · 11/1(일) 15:00 · 거절한 옵션: 기장 추가. 문의는 투리 카카오톡 채널로 해 주세요',
         }),
+      ]);
+    });
+  });
+
+  it('24시간 안에 답이 없어 넘어가면 운영자가 대신 돌려준다: 손님은 환불받고 원장님은 알림을 받고, 그 주 목요일에 옵션을 뺀 금액으로 정산된다', async () => {
+    await withRollback(async (tx) => {
+      const made = await escalated(tx);
+      const answer = {
+        reservationId: made.reservationId,
+        requestId: made.requestId,
+        refundOptionIds: ['opt-long'],
+        reason: '원장님과 통화해 시술하지 않은 것을 확인함',
+      };
+      expect(dataOf(await answerOptionRefundAsAdmin(answer))).toEqual({
+        refundAmount: 10_000,
+        refundedOptionNames: ['기장 추가'],
+        rejectedOptionNames: [],
+      });
+      await runAfterTasks();
+
+      // 포트원에 옵션 금액만 부분 취소하고, 손님에게는 환불 알림만 간다
+      expect(flow.cancels).toEqual([
+        expect.objectContaining({
+          paymentId: made.paymentId,
+          amount: 10_000,
+          currentCancellableAmount: 55_000,
+        }),
+      ]);
+      expect(flow.pushes.map((push) => push.body)).toEqual([
+        '하지 않은 옵션 기장 추가 10,000원을 돌려드려요',
+      ]);
+      // 처리 기록에 결과와 처리 사유가 남는다
+      expect(
+        await tx
+          .select({ action: adminActions.action, memo: adminActions.memo })
+          .from(adminActions)
+          .where(eq(adminActions.adminId, made.adminId)),
+      ).toEqual([
+        {
+          action: 'option_refund.answer',
+          memo: '돌려줌 기장 추가: 원장님과 통화해 시술하지 않은 것을 확인함',
+        },
+      ]);
+      // 두 번 눌러도 다시 환불하지 않는다
+      expect(await answerOptionRefundAsAdmin(answer)).toMatchObject({
+        ok: false,
+        error: { code: 'NOT_OPEN' },
+      });
+      expect(flow.cancels).toHaveLength(1);
+      expect(await ownerAnswerAlerts(made)).toEqual([
+        '커트 · 11/1(일) 15:00. 돌려준 옵션(기장 추가)은 정산에서 빠져요',
+      ]);
+
+      // 거절한 옵션이 없고 원래 이의제기 기한(11/4 0시)이 지나서 11/5(목)에 바로 묶인다
+      flow.now = FIRST_PAYOUT_RUN;
+      await runSettlementBatch(getDb(), { now: flow.now, paymentFeeRate: PAYMENT_FEE_RATE });
+      expect(await settled(tx, made.orderId)).toEqual([
+        { baseAmount: 45_000, payoutAmount: 43_515, payoutDate: '2026-11-05' },
+      ]);
+    });
+  });
+
+  it('운영자가 대신 거절하면 손님에게 운영자가 거절했다고 알리고, 거절한 때부터 영업일 48시간 이의제기를 받은 뒤 정산한다', async () => {
+    await withRollback(async (tx) => {
+      const made = await escalated(tx);
+      dataOf(
+        await answerOptionRefundAsAdmin({
+          reservationId: made.reservationId,
+          requestId: made.requestId,
+          refundOptionIds: [],
+          rejectReason: REJECT_REASON,
+          reason: '샵이 보낸 시술 사진을 확인함',
+        }),
+      );
+      await runAfterTasks();
+      expect(flow.cancels).toEqual([]);
+      expect(flow.pushes).toEqual([
+        expect.objectContaining({
+          endpoint: made.endpoint,
+          title: '운영자가 옵션 환불 신청을 거절했어요',
+          body: '커트 · 11/1(일) 15:00 · 거절한 옵션: 기장 추가. 11/6(금) 21:00까지 이의제기할 수 있어요',
+        }),
+      ]);
+      expect(await ownerAnswerAlerts(made)).toEqual([
+        '커트 · 11/1(일) 15:00. 거절한 옵션: 기장 추가',
+      ]);
+
+      flow.now = FIRST_PAYOUT_RUN;
+      await runSettlementBatch(getDb(), { now: flow.now, paymentFeeRate: PAYMENT_FEE_RATE });
+      expect(await settled(tx, made.orderId)).toEqual([]);
+      flow.now = NEXT_PAYOUT_RUN;
+      await runSettlementBatch(getDb(), { now: flow.now, paymentFeeRate: PAYMENT_FEE_RATE });
+      expect(await settled(tx, made.orderId)).toEqual([
+        { baseAmount: 55_000, payoutAmount: 53_185, payoutDate: '2026-11-12' },
       ]);
     });
   });

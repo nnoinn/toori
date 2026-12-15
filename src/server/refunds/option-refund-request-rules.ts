@@ -166,6 +166,33 @@ export function optionRefundAnswerBlockReason(
 }
 
 /**
+ * 운영자가 지금 대신 답할 수 없는 이유. 답할 수 있으면 null. 넘어온 신청(운영자 확인)에만 답한다(12/13 nnoinn).
+ * 이미 답했거나 닫혔거나 예약이 취소·무효로 끝났으면 NOT_OPEN, 아직 원장님이 답할 시간이면 OWNER_TURN,
+ * 방문·노쇼 처리 전이면 VISIT_NOT_RECORDED(방문 처리를 먼저 한다)
+ */
+export function adminOptionRefundBlockReason(
+  target: Pick<OptionRefundRequestTarget, 'status' | 'visitResult' | 'voidedAt'>,
+  request: { status: OptionRefundRequestStatus; answerDueAt: Date },
+  now: Date,
+): 'NOT_OPEN' | 'OWNER_TURN' | 'VISIT_NOT_RECORDED' | null {
+  const status = currentOptionRefundStatus(request, now);
+  if (target.status === 'cancelled' || target.voidedAt || !isOpenOptionRefund(status)) {
+    return 'NOT_OPEN';
+  }
+  if (status === 'pending') return 'OWNER_TURN';
+  if (target.visitResult === null) return 'VISIT_NOT_RECORDED';
+  return null;
+}
+
+/**
+ * 답하는 옵션 환불을 돌려줄 수 있는 예약인지. 🟡 노쇼로 처리된 예약은 옵션을 돌려줄 수 없어서(S-111 돈 규칙 4번)
+ * 손님이 온 것이 맞으면 먼저 방문으로 바꾼다. 거절은 노쇼여도 할 수 있다
+ */
+export function canRefundOptions(target: Pick<OptionRefundRequestTarget, 'visitResult'>): boolean {
+  return target.visitResult === 'visited';
+}
+
+/**
  * 원장님 답: 신청한 옵션을 돌려줄 것과 거절할 것으로 나눈다(옵션마다, 12/11). 신청한 옵션 중 refundOptionIds에 없는 것은 거절이다.
  * 돌려줄 옵션이 신청한 옵션이 아니거나 같은 id가 두 번이면 null(INVALID_INPUT)
  */

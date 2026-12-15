@@ -341,7 +341,7 @@ export function optionRefundRequestedOwnerBody(
 }
 
 /**
- * 원장님이 옵션 환불 신청의 옵션을 거절했을 때 손님에게(S-111 ③ 3번, #825). 거절한 옵션과 이의제기 기한을 알린다.
+ * 원장님(또는 대신 답한 운영자)이 옵션 환불 신청의 옵션을 거절했을 때 손님에게(S-111 ③ 3·4번, #825). 거절한 옵션과 이의제기 기한을 알린다.
  * 🟡 그 예약에 이미 이의제기를 접수했으면 다시 접수할 수 없어서 기한 대신 카카오톡 채널을 안내한다.
  * 돌려주는 옵션은 환불이 끝날 때 notifyOptionSkippedRefund가 금액과 같이 알려서 여기에 적지 않는다(🟡). 신청마다 한 번
  */
@@ -354,9 +354,12 @@ export function notifyOptionRefundRejected(
     /** 일부만 거절했는지(돌려주는 옵션도 있음) */
     partly: boolean;
     disputeDeadlineAt: Date;
+    /** 운영자가 대신 답했는지. 안 주면 원장님이 답한 것이다 */
+    byAdmin?: boolean;
   },
 ) {
   const event = 'reservation.option_refund_rejected';
+  const actor = input.byAdmin ? '운영자가' : '원장님이';
   sendAfterResponse(event, async () => {
     const alert = await readReservationAlert(db, input.reservationId);
     if (!alert) return;
@@ -366,8 +369,8 @@ export function notifyOptionRefundRejected(
       event,
       dedupeKey: `${event}:customer:${input.requestId}`,
       title: input.partly
-        ? '원장님이 옵션 환불 신청의 일부를 거절했어요'
-        : '원장님이 옵션 환불 신청을 거절했어요',
+        ? `${actor} 옵션 환불 신청의 일부를 거절했어요`
+        : `${actor} 옵션 환불 신청을 거절했어요`,
       body: optionRefundRejectedCustomerBody(
         alert,
         input.rejectedOptionNames,
@@ -388,6 +391,50 @@ export function optionRefundRejectedCustomerBody(
     ? `${formatKst(disputeDeadlineAt)}까지 이의제기할 수 있어요`
     : ADMIN_CONTACT_NOTE;
   return `${alert.menuName} · ${formatKst(alert.startAt)} · 거절한 옵션: ${rejectedOptionNames.join(', ')}. ${next}`;
+}
+
+/**
+ * 운영자가 넘어온 옵션 환불 신청에 대신 답했을 때 원장님에게(S-111 ③ 4번, #825). 돌려준 옵션은 정산에서 빠지므로 알린다.
+ * 손님에게는 환불이 끝날 때 notifyOptionSkippedRefund가, 거절한 옵션은 notifyOptionRefundRejected가 알린다. 신청마다 한 번
+ */
+export function notifyOptionRefundAnsweredByAdmin(
+  db: Db,
+  input: {
+    reservationId: string;
+    requestId: string;
+    refundedOptionNames: readonly string[];
+    rejectedOptionNames: readonly string[];
+  },
+) {
+  const event = 'reservation.option_refund_answered_by_admin';
+  sendAfterResponse(event, async () => {
+    const alert = await readReservationAlert(db, input.reservationId);
+    if (!alert) return;
+    await notify(db, {
+      userId: alert.ownerUserId,
+      accountType: 'owner',
+      event,
+      dedupeKey: `${event}:owner:${input.requestId}`,
+      title: '운영자가 옵션 환불 신청에 답했어요',
+      body: optionRefundAnsweredByAdminBody(alert, input),
+      url: `/owner/reservations/${input.reservationId}`,
+    });
+  });
+}
+
+/** 운영자가 대신 답한 원장님 알림의 본문: 서비스·시작 시각, 돌려준 옵션(정산에서 빠짐)과 거절한 옵션 */
+export function optionRefundAnsweredByAdminBody(
+  alert: { menuName: string; startAt: Date },
+  answer: { refundedOptionNames: readonly string[]; rejectedOptionNames: readonly string[] },
+): string {
+  const parts = [`${alert.menuName} · ${formatKst(alert.startAt)}`];
+  if (answer.refundedOptionNames.length > 0) {
+    parts.push(`돌려준 옵션(${answer.refundedOptionNames.join(', ')})은 정산에서 빠져요`);
+  }
+  if (answer.rejectedOptionNames.length > 0) {
+    parts.push(`거절한 옵션: ${answer.rejectedOptionNames.join(', ')}`);
+  }
+  return parts.join('. ');
 }
 
 const OPTION_REFUND_ESCALATED_EVENT = 'reservation.option_refund_escalated';

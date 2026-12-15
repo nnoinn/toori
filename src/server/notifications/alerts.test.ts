@@ -41,6 +41,7 @@ const {
   notifyNoShow,
   notifyNoShowReversed,
   notifyOptionRefundEscalated,
+  notifyOptionRefundAnsweredByAdmin,
   notifyOptionRefundRejected,
   notifyOptionRefundRequested,
   notifyOptionSkippedRefund,
@@ -665,6 +666,62 @@ describe('받지 않은 옵션 환불 신청 (S-111 ③, #825)', () => {
       expect.objectContaining({
         dedupeKey: 'reservation.option_refund_rejected:customer:q-2',
         title: '원장님이 옵션 환불 신청의 일부를 거절했어요',
+      }),
+    ]);
+  });
+
+  it('운영자가 대신 거절했으면 제목이 운영자가로 시작한다', async () => {
+    const rejected = {
+      reservationId: 'r-1',
+      rejectedOptionNames: ['기장 추가'],
+      disputeDeadlineAt: new Date('2026-11-09T15:00:00+09:00'),
+      byAdmin: true,
+    };
+    notifyOptionRefundRejected(db, { ...rejected, requestId: 'q-1', partly: false });
+    notifyOptionRefundRejected(db, { ...rejected, requestId: 'q-2', partly: true });
+    await runAfterTasks();
+    expect(state.notified).toEqual([
+      expect.objectContaining({ title: '운영자가 옵션 환불 신청을 거절했어요' }),
+      expect.objectContaining({ title: '운영자가 옵션 환불 신청의 일부를 거절했어요' }),
+    ]);
+  });
+
+  it('운영자가 대신 답하면 원장님에게만 돌려준 옵션(정산에서 빠짐)과 거절한 옵션을 알린다, 신청마다 한 번', async () => {
+    const answered = { reservationId: 'r-1', requestId: 'q-1' };
+    notifyOptionRefundAnsweredByAdmin(db, {
+      ...answered,
+      refundedOptionNames: ['기장 추가', '클리닉'],
+      rejectedOptionNames: ['파츠'],
+    });
+    notifyOptionRefundAnsweredByAdmin(db, {
+      ...answered,
+      requestId: 'q-2',
+      refundedOptionNames: [],
+      rejectedOptionNames: ['파츠'],
+    });
+    notifyOptionRefundAnsweredByAdmin(db, {
+      ...answered,
+      requestId: 'q-3',
+      refundedOptionNames: ['클리닉'],
+      rejectedOptionNames: [],
+    });
+    await runAfterTasks();
+    expect(state.notified).toEqual([
+      {
+        userId: 'owner-user',
+        accountType: 'owner',
+        event: 'reservation.option_refund_answered_by_admin',
+        dedupeKey: 'reservation.option_refund_answered_by_admin:owner:q-1',
+        title: '운영자가 옵션 환불 신청에 답했어요',
+        body: '커트 · 11/5(목) 15:00. 돌려준 옵션(기장 추가, 클리닉)은 정산에서 빠져요. 거절한 옵션: 파츠',
+        url: '/owner/reservations/r-1',
+      },
+      expect.objectContaining({
+        dedupeKey: 'reservation.option_refund_answered_by_admin:owner:q-2',
+        body: '커트 · 11/5(목) 15:00. 거절한 옵션: 파츠',
+      }),
+      expect.objectContaining({
+        body: '커트 · 11/5(목) 15:00. 돌려준 옵션(클리닉)은 정산에서 빠져요',
       }),
     ]);
   });
