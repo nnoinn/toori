@@ -39,5 +39,7 @@ export function withdrawalBlockerText(
       return `아직 정산에서 떼지 못한 패널티 ${formatWon(blocker.amount)}이 있어요. 다음 정산에서 모두 뗀 뒤 탈퇴할 수 있어요`;
     case 'OPEN_DISPUTE':
       return `확인 중인 이의제기가 ${blocker.count}건 있어요. 결론이 난 뒤 탈퇴할 수 있어요`;
+    case 'OPEN_OPTION_REFUND':
+      return `확인 중인 옵션 환불 신청이 ${blocker.count}건 있어요. 답이 나온 뒤 탈퇴할 수 있어요`;
   }
 }

@@ -22,6 +22,7 @@ import type { ReservationStatus } from '@/db/schema/payments';
 
 import {
   createTestCustomer,
+  createTestOptionRefundRequest,
   createTestReservation,
   createTestShop,
   createTestUser,
@@ -473,6 +474,83 @@ describeDb('목요일 정산 묶기 (실제 DB)', () => {
         .from(settlementItems)
         .where(eq(settlementItems.orderId, resolvedAfter.order.id));
       expect(after).toEqual([]);
+    });
+  });
+
+  it('옵션 환불 신청(S-111 ③): 답을 기다리는 거래, 지급일 0시 뒤에 답한 거래, 거절 뒤 이의제기 기한이 남은 거래는 그날 묶지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const requestedAt = kst('2026-11-03', '10:00');
+      const withRequest = async (
+        start: string,
+        end: string,
+        values: Partial<Parameters<typeof createTestOptionRefundRequest>[2]>,
+      ) => {
+        const made = await finished(
+          tx,
+          shop,
+          start,
+          end,
+          'completed',
+          visited(kst('2026-11-01', '18:00')),
+        );
+        await createTestOptionRefundRequest(tx, made.reservation.id, { requestedAt, ...values });
+        return made;
+      };
+      const answered = (at: Date, result: 'refunded' | 'rejected') => ({
+        answered: { at, result },
+      });
+      const pending = await withRequest('09:00', '10:00', {});
+      const adminReview = await withRequest('10:00', '11:00', { status: 'admin_review' });
+      // 지급일 0시 전에 돌려줬거나, 예약이 끝나 닫혔거나, 거절 뒤 영업일 48시간이 지난 것은 묶는다
+      const refunded = await withRequest(
+        '11:00',
+        '12:00',
+        answered(kst('2026-11-04', '20:00'), 'refunded'),
+      );
+      const closed = await withRequest('12:00', '13:00', { status: 'closed' });
+      const rejectedEarly = await withRequest('13:00', '14:00', {
+        requestedAt: kst('2026-11-01', '19:00'),
+        ...answered(kst('2026-11-01', '20:00'), 'rejected'),
+      });
+      // 0시 뒤에 돌려줬으면 그 지급일 기준 시각에는 아직 기다리고 있었다
+      const refundedAfter = await withRequest(
+        '14:00',
+        '15:00',
+        answered(kst('2026-11-05', '00:10'), 'refunded'),
+      );
+      // 수요일 20시에 거절 → 금요일 20시까지 이의제기를 받는다
+      const rejectedLate = await withRequest(
+        '15:00',
+        '16:00',
+        answered(kst('2026-11-04', '20:00'), 'rejected'),
+      );
+
+      const bundledOrders = async () =>
+        (
+          await tx
+            .select({ orderId: settlementItems.orderId })
+            .from(settlementItems)
+            .where(eq(settlementItems.shopId, shop.shopId))
+        )
+          .map((row) => row.orderId)
+          .sort();
+      const ids = (made: { order: { id: string } }[]) => made.map((row) => row.order.id).sort();
+
+      await runSettlementBatch(db, { now: PAYOUT_NOW, paymentFeeRate: PAYMENT_FEE_RATE });
+      expect(await bundledOrders()).toEqual(ids([refunded, closed, rejectedEarly]));
+
+      // 다음 지급일: 0시 뒤에 답한 거래와 기한이 지난 거절은 묶이고, 아직 답을 기다리는 거래는 남는다
+      await runSettlementBatch(db, {
+        now: kst('2026-11-12', '00:30'),
+        paymentFeeRate: PAYMENT_FEE_RATE,
+      });
+      expect(await bundledOrders()).toEqual(
+        ids([refunded, closed, rejectedEarly, refundedAfter, rejectedLate]),
+      );
+      expect(await bundledOrders()).not.toContain(pending.order.id);
+      expect(await bundledOrders()).not.toContain(adminReview.order.id);
     });
   });
 

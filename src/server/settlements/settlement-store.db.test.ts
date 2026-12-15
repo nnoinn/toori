@@ -18,6 +18,7 @@ import {
 
 import {
   createTestCustomer,
+  createTestOptionRefundRequest,
   createTestReservation,
   createTestShop,
   type TestShop,
@@ -245,6 +246,71 @@ describeDb('원장님 정산 내역 읽기 (실제 DB)', () => {
         receivedAt: at('2026-11-02T10:00:00'),
       });
       expect(flagsOf(resolvedDispute)).toEqual({ admin: false, open: false, receivedAt: null });
+    });
+  });
+
+  it('답을 기다리는 옵션 환불 신청도 이의제기처럼 보류와 받은 시각으로 읽고, 거절했으면 거절 시각을 읽는다(S-111 ③)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const requestedAt = at('2026-11-02T09:00:00');
+      const answeredAt = at('2026-11-02T18:00:00');
+      const pending = await completed(tx, shop, customerId, 9);
+      const adminReview = await completed(tx, shop, customerId, 10);
+      const refunded = await completed(tx, shop, customerId, 11);
+      const rejected = await completed(tx, shop, customerId, 12);
+      const closed = await completed(tx, shop, customerId, 13);
+      // 이의제기도 같이 있으면 먼저 받은 시각이다(신청이 먼저 / 이의제기가 먼저)
+      const requestFirst = await completed(tx, shop, customerId, 14);
+      const disputeFirst = await completed(tx, shop, customerId, 15);
+      const request = (
+        made: Made,
+        values: Partial<Parameters<typeof createTestOptionRefundRequest>[2]> = {},
+      ) => createTestOptionRefundRequest(tx, made.reservation.id, { requestedAt, ...values });
+      await request(pending);
+      await request(adminReview, { status: 'admin_review' });
+      await request(refunded, { answered: { at: answeredAt, result: 'refunded' } });
+      await request(rejected, { answered: { at: answeredAt, result: 'rejected' } });
+      await request(closed, { status: 'closed' });
+      await request(requestFirst);
+      await request(disputeFirst);
+      const dispute = (made: Made, receivedAt: Date) => ({
+        reservationId: made.reservation.id,
+        type: 'after_start',
+        content: '테스트 이의제기 내용이에요',
+        status: 'open',
+        channel: 'app',
+        receivedAt,
+      });
+      await tx
+        .insert(disputes)
+        .values([
+          dispute(requestFirst, at('2026-11-02T10:00:00')),
+          dispute(disputeFirst, at('2026-11-02T08:00:00')),
+        ]);
+
+      const rows = await readShopSettlementRows(tx, { shopId: shop.shopId });
+      const holdOf = (made: Made) => {
+        const row = rows.find((r) => r.reservationId === made.reservation.id);
+        return [row?.hasOpenDispute, row?.openDisputeReceivedAt, row?.optionRejectedAt];
+      };
+      expect({
+        pending: holdOf(pending),
+        adminReview: holdOf(adminReview),
+        refunded: holdOf(refunded),
+        rejected: holdOf(rejected),
+        closed: holdOf(closed),
+        requestFirst: holdOf(requestFirst),
+        disputeFirst: holdOf(disputeFirst),
+      }).toEqual({
+        pending: [true, requestedAt, null],
+        adminReview: [true, requestedAt, null],
+        refunded: [false, null, null],
+        rejected: [false, null, answeredAt],
+        closed: [false, null, null],
+        requestFirst: [true, requestedAt, null],
+        disputeFirst: [true, at('2026-11-02T08:00:00'), null],
+      });
     });
   });
 

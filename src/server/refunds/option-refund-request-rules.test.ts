@@ -17,7 +17,6 @@ import {
   type OptionRefundHistory,
   type OptionRefundRequestTarget,
   optionRefundVisitAnswer,
-  optionRejectDisputeDeadline,
   pickRequestOptions,
   requestableOptions,
   splitOptionRefundAnswer,
@@ -107,6 +106,12 @@ describe('신청할 수 없는 이유', () => {
       optionRefundBlockReason(target(), NO_HISTORY, new Date(DEADLINE.getTime() - 1)),
     ).toBeNull();
     expect(optionRefundBlockReason(target(), NO_HISTORY, DEADLINE)).toBe('DEADLINE_PASSED');
+  });
+
+  it('옵션이 거절돼 이의제기 기한이 늦어져도 신청 기한은 늘어나지 않는다', () => {
+    const rejectedLate = { ...target(), optionRejectedAt: new Date('2026-12-16T11:00:00+09:00') };
+    expect(optionRefundDeadline(rejectedLate)).toEqual(DEADLINE);
+    expect(optionRefundBlockReason(rejectedLate, NO_HISTORY, DEADLINE)).toBe('DEADLINE_PASSED');
   });
 
   it('답을 기다리는 신청이 있으면 REQUEST_PENDING이다', () => {
@@ -337,18 +342,5 @@ describe('원장님 답 나누기', () => {
     expect(optionRefundAmount(10_000, { paidAmount: 55_000, refundedAmount: 0 })).toBe(10_000);
     expect(optionRefundAmount(10_000, { paidAmount: 14_000, refundedAmount: 6_000 })).toBe(8_000);
     expect(optionRefundAmount(10_000, { paidAmount: 5_000, refundedAmount: 6_000 })).toBe(0);
-  });
-});
-
-describe('거절 뒤 이의제기 기한', () => {
-  it('거절이 늦으면 거절 시각 + 영업일 48시간이다(주말을 건너뛴다)', () => {
-    // 12/17(목) 15:00 거절 → 목 9시간 + 금 24시간 + (토·일 건너뜀) 월 15시간 = 12/21(월) 15:00
-    expect(optionRejectDisputeDeadline(target(), new Date('2026-12-17T15:00:00+09:00'))).toEqual(
-      new Date('2026-12-21T15:00:00+09:00'),
-    );
-  });
-
-  it('지금 이의제기 기한이 더 늦으면 그대로 쓴다(거절이 처리와 같은 때면 같다)', () => {
-    expect(optionRejectDisputeDeadline(target(), RECORDED)).toEqual(DEADLINE);
   });
 });

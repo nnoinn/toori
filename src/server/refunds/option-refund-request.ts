@@ -7,7 +7,8 @@
 // - 돌려준 옵션·거절된 옵션·답을 기다리는 신청에 든 옵션은 다시 신청할 수 없다(🟡 1번). 답을 기다리는 신청은 예약 하나에 하나다
 // - 원장님은 방문 처리 뒤 예약 상세에서 옵션마다 돌려주거나 거절한다(respondOptionRefund, 거절은 사유 필수). 방문 처리 전이면 방문 완료 창에서
 //   답한다(recordVisit, 12/11). 돌려주면 방문 처리 때 뺀 옵션처럼 예약의 돌려준 옵션에 더하고 바로 환불하며, 거절하면 손님에게 이의제기 기한과 알린다
-// - 24시간 넘기기·닫기는 뒤따르는 PR(②-3)에서 더한다
+// - 24시간이 지나면 운영자 확인으로 넘긴다(option-refund-escalation.ts). 답을 기다리는 동안은 이의제기 중처럼 정산하지 않고
+//   (settlements/settle-query.ts disputeHoldColumns) 손님은 탈퇴할 수 없다. 거절하면 이의제기 접수 기한이 거절한 때부터 다시 센다
 
 import { z } from 'zod';
 
@@ -16,6 +17,7 @@ import { violatedConstraint } from '@/lib/db-error';
 import { getRequestNow } from '@/lib/request-time';
 import { ok, type Result } from '@/lib/result';
 import { requireCustomer, requireOwner } from '@/server/auth';
+import { disputeDeadline } from '@/server/disputes/rules';
 import {
   notifyOptionRefundRejected,
   notifyOptionRefundRequested,
@@ -34,7 +36,6 @@ import {
   optionRefundBlockReason,
   optionRefundDeadline,
   optionRefundHistory,
-  optionRejectDisputeDeadline,
   pickRequestOptions,
   requestableOptions,
   splitOptionRefundAnswer,
@@ -300,7 +301,7 @@ export async function respondOptionRefund(input: {
       refundedOptionNames: answer.refunded.map((option) => option.name),
       rejectedOptionNames: answer.rejected.map((option) => option.name),
       disputeDeadlineAt:
-        answer.rejected.length > 0 ? optionRejectDisputeDeadline(target, now) : null,
+        answer.rejected.length > 0 ? disputeDeadline({ ...target, optionRejectedAt: now }) : null,
     });
   });
   if (!saved.ok) return saved;

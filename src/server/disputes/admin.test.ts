@@ -63,6 +63,7 @@ const VISITED: DisputeTarget & { dispute: DisputeRecord | null } = {
   visitResult: 'visited',
   visitRecordedAt: kst('2026-11-11 19:00'),
   cancelledAt: null,
+  optionRejectedAt: null,
   voidedAt: null,
   dispute: null,
 };

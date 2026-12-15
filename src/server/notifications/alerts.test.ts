@@ -91,6 +91,7 @@ beforeEach(() => {
     startAt: new Date('2026-11-05T06:00:00.000Z'),
     slotId: 'slot-1',
     windowClosed: false,
+    disputed: false,
   };
   state.keptRows = [];
   state.keptReads = [];
@@ -663,6 +664,25 @@ describe('받지 않은 옵션 환불 신청 (S-111 ③, #825)', () => {
       expect.objectContaining({
         dedupeKey: 'reservation.option_refund_rejected:customer:q-2',
         title: '원장님이 옵션 환불 신청의 일부를 거절했어요',
+      }),
+    ]);
+  });
+
+  it('이미 이의제기를 접수한 예약이면 거절 알림에 이의제기 기한 대신 카카오톡 채널을 안내한다(한 예약에 한 번만 받는다)', async () => {
+    state.row = { ...(state.row as object), disputed: true };
+    notifyOptionRefundRejected(db, {
+      reservationId: 'r-1',
+      requestId: 'q-1',
+      rejectedOptionNames: ['기장 추가'],
+      partly: false,
+      disputeDeadlineAt: new Date('2026-11-09T15:00:00+09:00'),
+    });
+    await runAfterTasks();
+    expect(state.notified).toEqual([
+      expect.objectContaining({
+        userId: 'customer-user',
+        title: '원장님이 옵션 환불 신청을 거절했어요',
+        body: '커트 · 11/5(목) 15:00 · 거절한 옵션: 기장 추가. 문의는 투리 카카오톡 채널로 해 주세요',
       }),
     ]);
   });

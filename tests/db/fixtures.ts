@@ -6,6 +6,8 @@ import { authUsers } from 'drizzle-orm/supabase';
 import {
   customers,
   menus,
+  optionRefundRequestItems,
+  optionRefundRequests,
   orders,
   owners,
   profiles,
@@ -178,4 +180,44 @@ export async function createTestReservation(
     })
     .returning();
   return { slot, order, reservation: row };
+}
+
+/**
+ * 받지 않은 옵션 환불 신청(S-111 ③) 하나와 신청한 옵션 하나(기장 추가). 상태에 맞는 나머지 칸(답 기한·넘긴 시각·답한 계정)은 여기서 채운다.
+ * 답한 신청은 answered에 답한 시각과 결과를 준다. 예: createTestOptionRefundRequest(tx, reservationId, { requestedAt, answered: { at, result: 'rejected' } })
+ */
+export async function createTestOptionRefundRequest(
+  tx: TestTx,
+  reservationId: string,
+  input: {
+    requestedAt: Date;
+    /** 답하지 않은 신청의 상태. 안 주면 원장님 답 기다림(pending) */
+    status?: 'pending' | 'admin_review' | 'closed';
+    answered?: { at: Date; result: 'refunded' | 'rejected' };
+  },
+) {
+  const { requestedAt, status = 'pending', answered } = input;
+  const answerDueAt = new Date(requestedAt.getTime() + 24 * 60 * 60 * 1000);
+  const [request] = await tx
+    .insert(optionRefundRequests)
+    .values({
+      reservationId,
+      requestedAt,
+      answerDueAt,
+      ...(answered
+        ? {
+            status: 'answered',
+            answeredAt: answered.at,
+            answeredBy: await createTestUser(tx),
+            rejectReason: answered.result === 'rejected' ? '기장을 추가했어요' : null,
+          }
+        : { status, escalatedAt: status === 'admin_review' ? answerDueAt : null }),
+    })
+    .returning({ id: optionRefundRequests.id });
+  await tx.insert(optionRefundRequestItems).values({
+    requestId: request.id,
+    optionId: 'opt-long',
+    result: answered?.result ?? null,
+  });
+  return request.id;
 }

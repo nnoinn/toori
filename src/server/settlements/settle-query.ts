@@ -7,8 +7,14 @@ import 'server-only';
 import { and, eq, inArray, isNotNull, isNull, not, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
-import { orders, refunds, reservations, slots } from '@/db/schema';
+import { disputes, orders, refunds, reservations, slots } from '@/db/schema';
 import type { CancelActor, ReservationStatus, VisitResult } from '@/db/schema/payments';
+import { hasOpenDispute, openDisputeReceivedAt } from '@/server/disputes/conditions';
+import {
+  hasOpenOptionRefund,
+  openOptionRefundRequestedAt,
+  optionRejectedAt,
+} from '@/server/refunds/option-refund-conditions';
 
 /** 고객 취소·합의 후 취소의 끝난 환불 기록(한 예약에 하나, refunds_cancel_unique는 원장님 귀책 취소까지 묶는다). leftJoin(cancelRefund, cancelRefundJoin) */
 export const cancelRefund = alias(refunds, 'cancel_refund');
@@ -42,11 +48,26 @@ export const settleTargetColumns = {
   visitResult: reservations.visitResult,
   visitRecordedAt: reservations.visitRecordedAt,
   cancelledAt: reservations.cancelledAt,
+  // 거절된 옵션 환불 신청이 있으면 이의제기 접수 기한이 늦어진다(S-111 ③)
+  optionRejectedAt: optionRejectedAt(reservations.id),
   cancelActor: reservations.cancelActor,
   startAt: slots.startAt,
   voidedAt: reservations.voidedAt,
   cancelPenaltyRate: cancelRefund.penaltyRate,
   hasAdminRefund,
+};
+
+/**
+ * 이의제기로 보류하는 조건과 보류를 시작한 시각: 확인 중 이의제기가 있거나, 답을 기다리는 옵션 환불 신청(S-111 ③)이 있다.
+ * 신청의 보류 이유는 따로 두지 않고 '이의제기 중'과 같게 보인다(12/13 nnoinn, #825). 둘 다면 먼저 받은 시각이다.
+ * reservations를 조인한 쿼리에서 쓴다
+ */
+export const disputeHoldColumns = {
+  hasOpenDispute: sql<boolean>`(${hasOpenDispute(reservations.id)} or ${hasOpenOptionRefund(reservations.id)})`,
+  openDisputeReceivedAt:
+    sql<Date | null>`least(${openDisputeReceivedAt(reservations.id)}, ${openOptionRefundRequestedAt(reservations.id)})`.mapWith(
+      disputes.receivedAt,
+    ),
 };
 
 /** DB의 check 제약이 정해 둔 값만 허용하는 칸을 좁힌다 */

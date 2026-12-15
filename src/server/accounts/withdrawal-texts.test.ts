@@ -45,4 +45,10 @@ describe('탈퇴를 막는 이유 문구', () => {
       '확인 중인 이의제기가 2건 있어요. 결론이 난 뒤 탈퇴할 수 있어요',
     );
   });
+
+  it('답을 기다리는 옵션 환불 신청은 건수를 보여 준다(S-111 ③)', () => {
+    expect(withdrawalBlockerText({ code: 'OPEN_OPTION_REFUND', count: 1 }, 'customer')).toBe(
+      '확인 중인 옵션 환불 신청이 1건 있어요. 답이 나온 뒤 탈퇴할 수 있어요',
+    );
+  });
 });
