@@ -464,6 +464,23 @@ describe('운영자 대신 처리·노쇼 되돌리기 (#373 ③, 11/16)', () =>
     );
   });
 
+  it('본문: 같이 답한 옵션 환불 신청에서 거절한 옵션을 덧붙인다(S-111 ③)', async () => {
+    notifyVisitRecordedByAdmin(db, 'r-1', 'visited', {
+      skippedOptionNames: ['클리닉'],
+      rejectedOptionNames: ['기장 추가', '파츠'],
+    });
+    notifyVisitRecordedByAdmin(db, 'r-2', 'visited', { rejectedOptionNames: ['기장 추가'] });
+    await runAfterTasks();
+    expect(state.notified).toEqual([
+      expect.objectContaining({
+        body: '커트 · 11/5(목) 15:00. 하지 않은 옵션(클리닉)은 정산에서 빠져요. 환불 신청을 거절한 옵션: 기장 추가, 파츠',
+      }),
+      expect.objectContaining({
+        body: '커트 · 11/5(목) 15:00. 환불 신청을 거절한 옵션: 기장 추가',
+      }),
+    ]);
+  });
+
   it('노쇼를 되돌리면 손님과 원장님에게 각자의 문구로', async () => {
     notifyNoShowReversed(db, 'r-1');
     await runAfterTasks();

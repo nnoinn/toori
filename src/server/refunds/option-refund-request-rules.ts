@@ -235,6 +235,19 @@ export function optionRefundVisitAnswer(input: {
   return { kind: 'answer', ...answer };
 }
 
+/** 운영자 처리 기록(option_refund.answer)의 결과 부분. 예: "돌려줌 기장 추가 · 거절 클리닉, 파츠" */
+export function optionRefundAnswerMemo(answer: {
+  refundedOptionNames: readonly string[];
+  rejectedOptionNames: readonly string[];
+}): string {
+  return [
+    answer.refundedOptionNames.length > 0 && `돌려줌 ${answer.refundedOptionNames.join(', ')}`,
+    answer.rejectedOptionNames.length > 0 && `거절 ${answer.rejectedOptionNames.join(', ')}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 /**
  * 돌려줄 금액: 돌려줄 옵션 금액이되 🟡 아직 돌려주지 않은 결제액까지다(방문 처리 때 뺀 옵션과 같다, #659).
  * 쿠폰으로 결제액이 작아도 낸 돈보다 많이 돌려주지 않는다

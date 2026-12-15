@@ -59,7 +59,11 @@ import { selectReservationDetail } from '../queries';
 import { OwnerFaultCancelAction } from './owner-fault-action';
 import { type OwnerFaultPanel, ownerFaultPanel } from './owner-fault-panel';
 import { OptionRefundAction } from './option-refund-action';
-import { type OptionRefundPanel, optionRefundPanels } from './option-refund-panel';
+import {
+  openRequestOptionIds,
+  type OptionRefundPanel,
+  optionRefundPanels,
+} from './option-refund-panel';
 import { RegisterDispute } from './register-dispute';
 import { VisitAction } from './visit-actions';
 import { VoidAction } from './void-action';
@@ -308,6 +312,7 @@ async function Detail({ params }: { params: Params }) {
             reservationId={detail.reservationId}
             panel={visit}
             options={detail.extraOptions}
+            requestedOptionIds={openRequestOptionIds(optionRefunds)}
           />
         </CardContent>
       </Card>
@@ -507,7 +512,7 @@ function OptionRefundList({
           ) : null}
           {request.action?.kind === 'visit_first' ? (
             <p className="text-muted-foreground">
-              위 &apos;방문·노쇼&apos; 칸에서 먼저 처리하면 답할 수 있어요
+              위 &apos;방문·노쇼&apos; 칸에서 방문 완료로 처리할 때 같이 답해요
             </p>
           ) : null}
           {request.action?.kind === 'answerable' ? (
@@ -547,12 +552,17 @@ function VisitPanelView({
   reservationId,
   panel,
   options,
+  requestedOptionIds,
 }: {
   reservationId: string;
   panel: VisitPanel;
-  /** 손님이 고른 옵션. 방문 완료 창에서 하지 않은 옵션을 고른다(S-111 ②) */
+  /** 손님이 고른 옵션. 방문 완료 창에서 하지 않은 옵션의 체크를 푼다(S-111 ②) */
   options: readonly ExtraOption[];
+  /** 답을 기다리는 옵션 환불 신청(S-111 ③)의 옵션 id */
+  requestedOptionIds: readonly string[];
 }) {
+  // 그 사이 신청이 생기거나 답해지면 창을 새로 만들어 처음 체크를 다시 맞춘다
+  const requestKey = requestedOptionIds.join(',');
   switch (panel.kind) {
     case 'cancelled':
       return <p className="text-muted-foreground">취소된 예약이라 방문·노쇼를 처리하지 않아요.</p>;
@@ -570,8 +580,19 @@ function VisitPanelView({
             처리하지 않으면 {formatKst(panel.autoAt)}에 방문 완료로 자동 처리돼요.
           </p>
           <div className="flex gap-2">
-            <VisitAction reservationId={reservationId} kind="visited" options={options} />
-            <VisitAction reservationId={reservationId} kind="no_show" variant="destructive" />
+            <VisitAction
+              key={`visited:${requestKey}`}
+              reservationId={reservationId}
+              kind="visited"
+              options={options}
+              requestedOptionIds={requestedOptionIds}
+            />
+            <VisitAction
+              reservationId={reservationId}
+              kind="no_show"
+              variant="destructive"
+              requestedOptionIds={requestedOptionIds}
+            />
           </div>
         </>
       );

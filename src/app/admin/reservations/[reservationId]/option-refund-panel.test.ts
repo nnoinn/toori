@@ -7,7 +7,7 @@ import type {
   OptionRefundRequestTargetRow,
 } from '@/server/refunds/option-refund-request-store';
 
-import { optionRefundPanels } from './option-refund-panel';
+import { openRequestOptionIds, optionRefundPanels } from './option-refund-panel';
 
 const DUE = new Date('2026-12-15T12:30:00+09:00');
 const NOW = new Date('2026-12-15T15:00:00+09:00');
@@ -113,7 +113,7 @@ describe('optionRefundPanels', () => {
     expect(
       panel({ escalatedAt: new Date(DUE.getTime() - 1) }, { visitResult: 'no_show' }),
     ).toMatchObject({
-      escalation: '원장님이 노쇼로 처리함',
+      escalation: '노쇼로 처리됨',
       action: { kind: 'answerable', canRefund: false },
     });
     expect(
@@ -147,5 +147,28 @@ describe('optionRefundPanels', () => {
       answeredByAdmin: true,
       action: null,
     });
+  });
+});
+
+describe('openRequestOptionIds (방문 완료 창에서 체크를 풀어 둘 옵션)', () => {
+  const ids = (...requests: OptionRefundRequestRow[]) =>
+    openRequestOptionIds(optionRefundPanels(requests, target({ visitResult: null }), NOW));
+
+  it('답을 기다리는 신청(원장님 답 기다림·운영자 확인)의 옵션만, 답했거나 닫힌 신청의 옵션은 넣지 않는다', () => {
+    const waiting = { escalatedAt: null, answerDueAt: new Date(NOW.getTime() + 1) };
+    const longOnly = [{ optionId: 'opt-long', result: null }];
+    const answered = request({
+      id: 'q-0',
+      status: 'answered',
+      escalatedAt: null,
+      answeredAt: NOW,
+      items: [{ optionId: 'opt-clinic', result: 'rejected' }],
+    });
+    expect(ids(request({ ...waiting, status: 'pending', items: longOnly }), answered)).toEqual([
+      'opt-long',
+    ]);
+    expect(ids(request())).toEqual(['opt-long', 'opt-clinic']);
+    expect(ids(answered, request({ status: 'closed' }))).toEqual([]);
+    expect(ids()).toEqual([]);
   });
 });

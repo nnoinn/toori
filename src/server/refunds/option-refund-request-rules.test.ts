@@ -11,6 +11,7 @@ import {
   currentOptionRefundStatus,
   isOpenOptionRefund,
   optionRefundAmount,
+  optionRefundAnswerMemo,
   optionRefundAnswerBlockReason,
   optionRefundAnswerDueAt,
   optionRefundBlockReason,
@@ -386,6 +387,13 @@ describe('원장님 답 나누기', () => {
         skippedOptionIds: [],
       }),
     ).toEqual({ kind: 'escalate' });
+  });
+
+  it('처리 기록의 결과 부분: 있는 것만 돌려줌·거절 순서로', () => {
+    const both = { refundedOptionNames: ['기장 추가'], rejectedOptionNames: ['클리닉', '파츠'] };
+    expect(optionRefundAnswerMemo(both)).toBe('돌려줌 기장 추가 · 거절 클리닉, 파츠');
+    expect(optionRefundAnswerMemo({ ...both, refundedOptionNames: [] })).toBe('거절 클리닉, 파츠');
+    expect(optionRefundAnswerMemo({ ...both, rejectedOptionNames: [] })).toBe('돌려줌 기장 추가');
   });
 
   it('돌려줄 금액은 옵션 금액이되 아직 돌려주지 않은 결제액까지다', () => {

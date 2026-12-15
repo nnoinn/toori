@@ -536,7 +536,14 @@ export function notifyVisitRecordedByAdmin(
   db: Db,
   reservationId: string,
   result: 'visited' | 'no_show',
-  { skippedOptionNames = [] }: { skippedOptionNames?: readonly string[] } = {},
+  {
+    skippedOptionNames = [],
+    rejectedOptionNames = [],
+  }: {
+    skippedOptionNames?: readonly string[];
+    /** 같이 답한 옵션 환불 신청(S-111 ③)에서 거절한 옵션. 원장님에게 답한 알림을 따로 보내지 않고 이 알림에 적는다 */
+    rejectedOptionNames?: readonly string[];
+  } = {},
 ) {
   const event = 'reservation.visit_recorded_by_admin';
   sendAfterResponse(event, async () => {
@@ -551,20 +558,26 @@ export function notifyVisitRecordedByAdmin(
         result === 'no_show'
           ? '운영자가 예약을 노쇼로 처리했어요'
           : '운영자가 예약을 방문으로 처리했어요',
-      body: visitRecordedByAdminBody(alert, skippedOptionNames),
+      body: visitRecordedByAdminBody(alert, skippedOptionNames, rejectedOptionNames),
       url: `/owner/reservations/${reservationId}`,
     });
   });
 }
 
-/** 운영자가 대신 방문 처리한 원장님 알림의 본문. 옵션을 뺐으면 정산에서 빠진다고 덧붙인다(S-111 ②, 12/10) */
+/** 운영자가 대신 방문 처리한 원장님 알림의 본문. 옵션을 뺐으면 정산에서 빠진다고(S-111 ②, 12/10), 환불 신청을 거절했으면 그 옵션을 덧붙인다 */
 export function visitRecordedByAdminBody(
   alert: { menuName: string; startAt: Date },
   skippedOptionNames: readonly string[],
+  rejectedOptionNames: readonly string[] = [],
 ): string {
-  const reservation = `${alert.menuName} · ${formatKst(alert.startAt)}`;
-  if (skippedOptionNames.length === 0) return reservation;
-  return `${reservation}. 하지 않은 옵션(${skippedOptionNames.join(', ')})은 정산에서 빠져요`;
+  const parts = [`${alert.menuName} · ${formatKst(alert.startAt)}`];
+  if (skippedOptionNames.length > 0) {
+    parts.push(`하지 않은 옵션(${skippedOptionNames.join(', ')})은 정산에서 빠져요`);
+  }
+  if (rejectedOptionNames.length > 0) {
+    parts.push(`환불 신청을 거절한 옵션: ${rejectedOptionNames.join(', ')}`);
+  }
+  return parts.join('. ');
 }
 
 /**

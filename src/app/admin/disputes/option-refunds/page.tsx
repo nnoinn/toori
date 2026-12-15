@@ -34,7 +34,7 @@ export default function AdminOptionRefundsPage() {
           <h1 className="text-xl font-bold">옵션 환불 신청</h1>
         </div>
         <p className="text-sm text-muted-foreground">
-          원장님이 {OPTION_REFUND_ANSWER_HOURS}시간 안에 답하지 않았거나 노쇼로 처리해서 넘어온
+          원장님이 {OPTION_REFUND_ANSWER_HOURS}시간 안에 답하지 않았거나 노쇼로 처리돼서 넘어온
           신청이에요. 답할 때까지 그 거래는 정산이 보류돼요.
         </p>
       </div>
@@ -88,7 +88,7 @@ async function List() {
                   <td className={CELL}>{row.shopName}</td>
                   <td className={CELL}>{row.customerName}</td>
                   <td className={CELL}>{row.optionNames.join(', ')}</td>
-                  <td className={CELL}>{escalationReason(row)}</td>
+                  <td className={CELL}>{escalationReason({ ...row, answeredAt: null })}</td>
                   <td className={cn(CELL, 'text-right')}>
                     <DetailLink
                       href={href}

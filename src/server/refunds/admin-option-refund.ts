@@ -21,7 +21,11 @@ import { OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
 
 import { adminOptionRefundFail } from './admin-option-refund-errors';
 import { answerOptionRefundInTx, finishOptionRefundAnswer } from './option-refund-answer';
-import { adminOptionRefundBlockReason, canRefundOptions } from './option-refund-request-rules';
+import {
+  adminOptionRefundBlockReason,
+  canRefundOptions,
+  optionRefundAnswerMemo,
+} from './option-refund-request-rules';
 import {
   readOptionRefundRequests,
   readOptionRefundRequestTarget,
@@ -94,7 +98,7 @@ export async function answerOptionRefundAsAdmin(input: {
       action: 'option_refund.answer',
       targetType: 'reservation',
       targetId: reservationId,
-      memo: `${answerMemo(answered.data)}: ${reason.reason}`,
+      memo: `${optionRefundAnswerMemo(answered.data)}: ${reason.reason}`,
     });
     return ok(answered.data);
   });
@@ -115,14 +119,4 @@ export async function answerOptionRefundAsAdmin(input: {
     rejectedOptionNames,
   });
   return ok({ refundAmount, refundedOptionNames, rejectedOptionNames });
-}
-
-/** 처리 기록의 결과 부분. 예: "돌려줌 기장 추가 · 거절 클리닉, 파츠" */
-function answerMemo(answer: AnsweredOptionRefund): string {
-  return [
-    answer.refundedOptionNames.length > 0 && `돌려줌 ${answer.refundedOptionNames.join(', ')}`,
-    answer.rejectedOptionNames.length > 0 && `거절 ${answer.rejectedOptionNames.join(', ')}`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
 }

@@ -135,7 +135,7 @@ async function OptionRefundReviewsCard() {
     <LinkCard
       href={OPTION_REFUNDS_PATH}
       title="옵션 환불 신청"
-      description="원장님이 답하지 않았거나 노쇼로 처리해 넘어왔어요. 답할 때까지 정산하지 않아요"
+      description="원장님이 답하지 않았거나 노쇼로 처리돼 넘어왔어요. 답할 때까지 정산하지 않아요"
     >
       <p className="text-2xl font-bold">
         답할 신청 <span className={count > 0 ? 'text-destructive' : 'text-primary'}>{count}</span>건

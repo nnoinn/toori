@@ -4,6 +4,7 @@
 import {
   adminOptionRefundBlockReason,
   canRefundOptions,
+  isOpenOptionRefund,
 } from '@/server/refunds/option-refund-request-rules';
 import type {
   OptionRefundRequestRow,
@@ -82,4 +83,10 @@ export function optionRefundPanels(
             : null,
     };
   });
+}
+
+/** 답을 기다리는(원장님 답 기다림·운영자 확인) 신청의 옵션 id. 방문 완료 창에서 체크를 풀어 둔다. 신청이 없으면 빈 목록 */
+export function openRequestOptionIds(panels: readonly OptionRefundPanel[]): string[] {
+  const open = panels.find((panel) => isOpenOptionRefund(panel.status));
+  return open ? open.lines.map((line) => line.id) : [];
 }
