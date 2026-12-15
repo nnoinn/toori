@@ -1,6 +1,7 @@
 // 방문·노쇼 처리(recordVisit). 원장님 로그인·입력 확인과 저장에 넘기는 값을 본다.
 // 로그인·DB·시각은 가짜로 바꿔서 DB 없이 돈다. 실제 저장(예약·매물 바꾸기, 남의 샵, 두 번 처리)은 visit-store.db.test.ts가 본다.
 // 뺀 옵션(S-111 ②)은 모양 확인과, 저장이 성공했을 때만 바로 환불을 부르는지 본다(환불 자체는 option-refund-flow.test.ts).
+// 옵션 환불 신청(S-111 ③)은 거절 사유를 저장에 넘기는지와 저장이 답한 결과대로 손님에게 알리는지 본다(답 자체는 visit-store.db.test.ts).
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,11 +18,18 @@ const state = vi.hoisted(() => ({
   calls: [] as { tx: unknown; input: unknown }[],
   noShowAlerts: [] as string[],
   optionRefunds: [] as unknown[],
+  requestAlerts: [] as unknown[],
 }));
 
 vi.mock('@/server/notifications/alerts', () => ({
   notifyNoShow: (_db: unknown, reservationId: string) => {
     state.noShowAlerts.push(reservationId);
+  },
+  notifyOptionRefundEscalated: (_db: unknown, input: unknown) => {
+    state.requestAlerts.push(['escalated', input]);
+  },
+  notifyOptionRefundRejected: (_db: unknown, input: unknown) => {
+    state.requestAlerts.push(['rejected', input]);
   },
 }));
 
@@ -56,6 +64,7 @@ beforeEach(() => {
   state.calls = [];
   state.noShowAlerts = [];
   state.optionRefunds = [];
+  state.requestAlerts = [];
 });
 
 describe('recordVisit', () => {
@@ -73,9 +82,12 @@ describe('recordVisit', () => {
           recordedBy: 'user-1',
           now: NOW,
           skippedOptionIds: [],
+          // 원장님 방문 완료 창이라 답을 기다리는 옵션 환불 신청에 같이 답한다(거절 사유 없음)
+          optionRefund: { answeredBy: 'user-1', rejectReason: null },
         },
       },
     ]);
+    expect(state.requestAlerts).toEqual([]);
     // 노쇼로 처리했으면 고객에게 알린다(reservation.no_show)
     expect(state.noShowAlerts).toEqual([RESERVATION]);
     // 뺀 옵션이 없으면 환불을 부르지 않는다
@@ -174,6 +186,124 @@ describe('recordVisit', () => {
         }),
       ).toEqual(fail('INVALID_INPUT', VISIT_ERRORS.INVALID_INPUT));
       expect(state.calls).toEqual([]);
+    });
+  });
+
+  describe('옵션 환불 신청에 같이 답하기 (S-111 ③, #825)', () => {
+    const answered = (optionRefund: unknown, visitResult = 'visited') =>
+      ok({
+        reservationId: RESERVATION,
+        visitResult,
+        recordedAt: NOW.toISOString(),
+        skippedOptionNames: [],
+        optionRefund,
+      });
+
+    it('거절 사유는 앞뒤 공백을 빼고 넘기고, 빈 글자면 없음(null)으로 넘긴다', async () => {
+      await recordVisit({
+        reservationId: RESERVATION,
+        result: 'visited',
+        optionRefundRejectReason: '  클리닉은 해 드렸어요 ',
+      });
+      await recordVisit({
+        reservationId: RESERVATION,
+        result: 'visited',
+        optionRefundRejectReason: '   ',
+      });
+      expect(
+        state.calls.map((call) => (call.input as { optionRefund: unknown }).optionRefund),
+      ).toEqual([
+        { answeredBy: 'user-1', rejectReason: '클리닉은 해 드렸어요' },
+        { answeredBy: 'user-1', rejectReason: null },
+      ]);
+    });
+
+    it.each([
+      ['1,000자 넘음', 'ㄱ'.repeat(1001)],
+      ['글자가 아님', 3],
+    ])('사유 모양이 틀리면(%s) INVALID_INPUT, 저장하지 않는다', async (_name, reason) => {
+      expect(
+        await recordVisit({
+          reservationId: RESERVATION,
+          result: 'visited',
+          optionRefundRejectReason: reason as string,
+        }),
+      ).toEqual(fail('INVALID_INPUT', VISIT_ERRORS.INVALID_INPUT));
+      expect(state.calls).toEqual([]);
+    });
+
+    it('1,000자 사유는 넘긴다', async () => {
+      await recordVisit({
+        reservationId: RESERVATION,
+        result: 'visited',
+        optionRefundRejectReason: 'ㄱ'.repeat(1000),
+      });
+      expect(state.calls).toHaveLength(1);
+    });
+
+    it('거절한 옵션이 있으면 손님에게 거절한 옵션·일부인지·이의제기 기한을 알린다', async () => {
+      state.stored = answered({
+        requestId: 'req-1',
+        escalated: false,
+        refundedOptionNames: ['기장 추가'],
+        rejectedOptionNames: ['클리닉'],
+        disputeDeadlineAt: '2026-11-04T03:00:00.000Z',
+      });
+      await recordVisit({
+        reservationId: RESERVATION,
+        result: 'visited',
+        optionRefundRejectReason: '클리닉은 해 드렸어요',
+      });
+      expect(state.requestAlerts).toEqual([
+        [
+          'rejected',
+          {
+            reservationId: RESERVATION,
+            requestId: 'req-1',
+            rejectedOptionNames: ['클리닉'],
+            partly: true,
+            disputeDeadlineAt: new Date('2026-11-04T03:00:00.000Z'),
+          },
+        ],
+      ]);
+    });
+
+    it('모두 돌려주면 거절 알림을 보내지 않는다(돌려준 알림은 환불이 끝날 때 간다)', async () => {
+      state.stored = answered({
+        requestId: 'req-1',
+        escalated: false,
+        refundedOptionNames: ['클리닉'],
+        rejectedOptionNames: [],
+        disputeDeadlineAt: null,
+      });
+      await recordVisit({ reservationId: RESERVATION, result: 'visited' });
+      expect(state.requestAlerts).toEqual([]);
+    });
+
+    it('노쇼로 처리해 운영자 확인으로 넘겼으면 손님에게 그것을 알린다', async () => {
+      state.stored = answered(
+        {
+          requestId: 'req-1',
+          escalated: true,
+          refundedOptionNames: [],
+          rejectedOptionNames: [],
+          disputeDeadlineAt: null,
+        },
+        'no_show',
+      );
+      await recordVisit({ reservationId: RESERVATION, result: 'no_show' });
+      expect(state.requestAlerts).toEqual([
+        ['escalated', { reservationId: RESERVATION, requestId: 'req-1' }],
+      ]);
+      expect(state.noShowAlerts).toEqual([RESERVATION]);
+    });
+
+    it('저장이 막히면(사유 없음 등) 알리지 않는다', async () => {
+      state.stored = fail('REASON_REQUIRED', VISIT_ERRORS.REASON_REQUIRED);
+      expect(await recordVisit({ reservationId: RESERVATION, result: 'visited' })).toEqual(
+        state.stored,
+      );
+      expect(state.requestAlerts).toEqual([]);
     });
   });
 });

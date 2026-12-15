@@ -22,3 +22,12 @@ export const AGREED_CANCEL_REFUND_RATE = 50;
 
 /** 합의 후 취소 요청에 손님이 답할 수 있는 시간(시간). 지나면 요청이 사라지고 예약은 그대로다 */
 export const AGREED_CANCEL_RESPONSE_HOURS = 24;
+
+/**
+ * 받지 않은 옵션 환불 신청(S-111 ③, #825)에 원장님이 답할 시간(시간, 12/10 확정). 지나면 운영자 확인으로 넘어간다.
+ * 답 기한(option_refund_requests.answer_due_at) = 신청 시각 + 이 값
+ */
+export const OPTION_REFUND_ANSWER_HOURS = 24;
+
+/** 받지 않은 옵션 환불 신청을 원장님이 거절할 때 적는 사유의 최대 글자 수(#825 12/11 함수 모양, 1~1,000자) */
+export const OPTION_REFUND_REJECT_REASON_LIMIT = 1000;

@@ -21,7 +21,7 @@ export function visitBlockReason(
   now: Date,
 ): Exclude<
   VisitErrorCode,
-  'INVALID_INPUT' | 'RESERVATION_NOT_FOUND' | 'CANCEL_IN_PROGRESS'
+  'INVALID_INPUT' | 'RESERVATION_NOT_FOUND' | 'CANCEL_IN_PROGRESS' | 'REASON_REQUIRED'
 > | null {
   if (target.status === 'cancelled') return 'NOT_RESERVED';
   if (target.status === 'completed' || target.visitResult !== null) return 'ALREADY_RECORDED';

@@ -28,6 +28,25 @@ export const VOID_REFUND_REASON = '예약 무효';
  */
 export const OPTION_SKIPPED_REFUND_REASON = '하지 않은 옵션';
 
+const OPTION_REQUEST_REFUND_REASON_PREFIX = '받지 않은 옵션 환불 신청 ';
+
+/**
+ * 손님 옵션 환불 신청(S-111 ③, #825)으로 돌려줄 때 포트원에 보내는 사유. 신청마다 달라서, 같은 결제에서 방문 처리 때 뺀 옵션 환불이나
+ * 다른 신청의 환불과 취소 내역에서 섞이지 않는다
+ */
+export function optionRequestRefundReason(requestId: string): string {
+  return `${OPTION_REQUEST_REFUND_REASON_PREFIX}${requestId}`;
+}
+
+/** 옵션 환불(방문 처리 때 뺀 옵션, 신청으로 돌려준 옵션)의 포트원 사유인지. 이용 완료한 예약에 생겨도 되는 취소다 */
+export function isOptionRefundReason(reason: string | null): boolean {
+  if (reason === null) return false;
+  return (
+    reason === OPTION_SKIPPED_REFUND_REASON ||
+    reason.startsWith(OPTION_REQUEST_REFUND_REASON_PREFIX)
+  );
+}
+
 /** 포트원 취소 내역에서 사유로 찾은 환불. refunded: 끝난 환불이 있다. pending: 결제사가 처리 중이거나 포트원에 묻지 못했다. none: 없다 */
 export type RefundLookupByReason =
   { state: 'refunded'; refund: FinishedCancellation } | { state: 'pending' } | { state: 'none' };

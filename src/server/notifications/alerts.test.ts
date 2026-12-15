@@ -40,6 +40,9 @@ const {
   notifyKeptWindowSlotsReleased,
   notifyNoShow,
   notifyNoShowReversed,
+  notifyOptionRefundEscalated,
+  notifyOptionRefundRejected,
+  notifyOptionRefundRequested,
   notifyOptionSkippedRefund,
   notifyOwnerFaultCancelled,
   notifyOwnerFaultCancelledByAdmin,
@@ -57,6 +60,7 @@ const {
   notifyWindowForceClosed,
   optionSkippedCustomerBody,
   sendAgreedCancelResult,
+  sendOptionRefundEscalated,
   visitRecordedByAdminBody,
   voidedCustomerBody,
 } = await import('./alerts');
@@ -608,6 +612,121 @@ describe('하지 않은 옵션 돌려주기 (S-111 ②, #659 고를 것 3 승인
   it('예약이 없으면 보내지 않는다', async () => {
     state.row = null;
     notifyOptionSkippedRefund(db, 'r-x', { refundAmount: 5_000, optionNames: ['클리닉'] });
+    await runAfterTasks();
+    expect(state.notified).toEqual([]);
+  });
+});
+
+describe('받지 않은 옵션 환불 신청 (S-111 ③, #825)', () => {
+  it('원장님에게만, 서비스·시작 시각·신청한 옵션과 답할 시간을 알리고 누르면 원장님 예약 상세로, 신청마다 한 번', async () => {
+    notifyOptionRefundRequested(db, {
+      reservationId: 'r-1',
+      requestId: 'q-1',
+      optionNames: ['기장 추가', '클리닉'],
+    });
+    expect(state.notified).toEqual([]);
+    await runAfterTasks();
+    expect(state.notified).toEqual([
+      {
+        userId: 'owner-user',
+        accountType: 'owner',
+        event: 'reservation.option_refund_requested',
+        dedupeKey: 'reservation.option_refund_requested:owner:q-1',
+        title: '손님이 받지 않은 옵션의 환불을 신청했어요',
+        body: '커트 · 11/5(목) 15:00 · 기장 추가, 클리닉. 24시간 안에 답해 주세요',
+        url: '/owner/reservations/r-1',
+      },
+    ]);
+  });
+
+  it('거절하면 손님에게만 거절한 옵션과 이의제기 기한을 알리고(일부면 제목이 다르다) 누르면 내 예약 상세로, 신청마다 한 번', async () => {
+    const rejected = {
+      reservationId: 'r-1',
+      requestId: 'q-1',
+      rejectedOptionNames: ['기장 추가', '클리닉'],
+      partly: false,
+      disputeDeadlineAt: new Date('2026-11-09T15:00:00+09:00'),
+    };
+    notifyOptionRefundRejected(db, rejected);
+    notifyOptionRefundRejected(db, { ...rejected, requestId: 'q-2', partly: true });
+    await runAfterTasks();
+    expect(state.notified).toEqual([
+      {
+        userId: 'customer-user',
+        accountType: 'customer',
+        event: 'reservation.option_refund_rejected',
+        dedupeKey: 'reservation.option_refund_rejected:customer:q-1',
+        title: '원장님이 옵션 환불 신청을 거절했어요',
+        body: '커트 · 11/5(목) 15:00 · 거절한 옵션: 기장 추가, 클리닉. 11/9(월) 15:00까지 이의제기할 수 있어요',
+        url: '/reservations/r-1',
+      },
+      expect.objectContaining({
+        dedupeKey: 'reservation.option_refund_rejected:customer:q-2',
+        title: '원장님이 옵션 환불 신청의 일부를 거절했어요',
+      }),
+    ]);
+  });
+
+  it('운영자 확인으로 넘어가면 손님에게만 알린다, 신청마다 한 번', async () => {
+    notifyOptionRefundEscalated(db, { reservationId: 'r-1', requestId: 'q-1' });
+    await runAfterTasks();
+    expect(state.notified).toEqual([
+      {
+        userId: 'customer-user',
+        accountType: 'customer',
+        event: 'reservation.option_refund_escalated',
+        dedupeKey: 'reservation.option_refund_escalated:customer:q-1',
+        title: '옵션 환불 신청은 운영자가 확인할게요',
+        body: '커트 · 11/5(목) 15:00. 확인이 끝나면 알려 드릴게요',
+        url: '/reservations/r-1',
+      },
+    ]);
+  });
+
+  it('24시간 넘기기(예약 작업)는 같은 알림을 바로 보내고, 실패하면 부른 쪽이 알게 던진다', async () => {
+    await sendOptionRefundEscalated(db, { reservationId: 'r-1', requestId: 'q-1' });
+    // 응답 뒤로 미루지 않는다
+    expect(state.afterTasks).toEqual([]);
+    expect(state.notified).toEqual([
+      expect.objectContaining({
+        userId: 'customer-user',
+        accountType: 'customer',
+        dedupeKey: 'reservation.option_refund_escalated:customer:q-1',
+      }),
+    ]);
+
+    state.notifyError = new Error('push down');
+    await expect(
+      sendOptionRefundEscalated(db, { reservationId: 'r-1', requestId: 'q-2' }),
+    ).rejects.toThrow('push down');
+  });
+
+  it('신청으로 돌려준 알림은 방문 처리 때 돌려준 알림과 따로, 신청마다 한 번 간다', async () => {
+    const refund = { refundAmount: 10_000, optionNames: ['클리닉'] };
+    notifyOptionSkippedRefund(db, 'r-1', refund);
+    notifyOptionSkippedRefund(db, 'r-1', { ...refund, optionRequestId: 'q-1' });
+    await runAfterTasks();
+    expect(state.notified.map((row) => (row as { dedupeKey: string }).dedupeKey)).toEqual([
+      'reservation.option_skipped_refunded:customer:r-1',
+      'reservation.option_skipped_refunded:customer:r-1:q-1',
+    ]);
+  });
+
+  it('예약이 없으면 보내지 않는다', async () => {
+    state.row = null;
+    notifyOptionRefundRequested(db, {
+      reservationId: 'r-x',
+      requestId: 'q-x',
+      optionNames: ['클리닉'],
+    });
+    notifyOptionRefundRejected(db, {
+      reservationId: 'r-x',
+      requestId: 'q-x',
+      rejectedOptionNames: ['클리닉'],
+      partly: false,
+      disputeDeadlineAt: new Date('2026-11-09T15:00:00+09:00'),
+    });
+    notifyOptionRefundEscalated(db, { reservationId: 'r-x', requestId: 'q-x' });
     await runAfterTasks();
     expect(state.notified).toEqual([]);
   });
