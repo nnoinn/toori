@@ -1,0 +1,106 @@
+// 메뉴판 사진 견본 시험(S-109, #851). 진짜 AI를 부른다: npm test·GitHub 검사에서는 돌지 않고 이 명령으로만 돈다.
+//   npm run ai-samples -- menu-photo                     앞의 3장만(기본)
+//   AI_SAMPLE_COUNT=all npm run ai-samples -- menu-photo  모두
+//   AI_SAMPLE_ONLY=05,10 AI_MODEL_OVERRIDE=sonnet npm run ai-samples -- menu-photo  틀린 것만 Sonnet으로
+// 견본과 정답은 tests/ai-samples/menu_photo/(make-samples.mjs로 만든다). 결과표는 화면에 찍고, AI_SAMPLE_REPORT에 파일 경로를 주면 거기에도 쓴다
+import { readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  assertSampleRunAllowed,
+  createSampleReadFiles,
+  loadAiSamples,
+  sampleSelectionFromEnv,
+  sumCalls,
+} from '@/server/ai/sample-run';
+import type { UploadContentType } from '@/server/policy';
+
+import { createMenuPhotoAiReader, type MenuPhotoAnswer } from './menu-photo-ai';
+import {
+  MENU_SAMPLE_PASS,
+  type MenuSampleExpect,
+  type MenuSampleScore,
+  scoreMenuSample,
+  summarizeMenuSamples,
+} from './menu-photo-sample-score';
+
+assertSampleRunAllowed(process.env);
+const selection = sampleSelectionFromEnv(process.env);
+const DIR = join(process.cwd(), 'tests/ai-samples/menu_photo');
+const samples = loadAiSamples<MenuSampleExpect>(DIR, selection);
+/** 견본을 모두 돌렸는지. 모두 돌렸을 때만 통과 기준으로 판단한다 */
+const all = samples.length === readdirSync(DIR).filter((name) => name.endsWith('.json')).length;
+const run = createSampleReadFiles<MenuPhotoAnswer>('menu_photo', process.env);
+const read = createMenuPhotoAiReader(run.readFiles);
+const results: { id: string; about: string; seconds: number; score: MenuSampleScore }[] = [];
+
+const percent = (value: number | null) => (value === null ? '-' : `${(value * 100).toFixed(1)}%`);
+
+function report(): string {
+  const summary = summarizeMenuSamples(results.map((result) => result.score));
+  const usage = sumCalls(run.calls);
+  const lines = [
+    `## 메뉴판 사진 견본 시험 (${run.model}, ${results.length}장${all ? '' : ', 일부만'})`,
+    '',
+    '| 견본 | 이름·정가 | 지어낸 줄 | 순서 | 소요 시간 | 추가 요금 | 초 | 틀린 곳 |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
+    ...results.map(({ id, seconds, score }) => {
+      const cells =
+        score.kind === 'notMenu'
+          ? [score.notMenuOk ? '읽지 못함 ✅' : '읽음 ❌', '-', '-', '-', '-']
+          : [
+              `${score.rowsRight}/${score.rows}`,
+              String(score.invented.length),
+              score.orderOk ? '맞음' : '다름',
+              `${score.durationsRight}/${score.durations}`,
+              score.options === 0 ? '-' : `${score.optionsRight}/${score.options}`,
+            ];
+      const wrong = [...score.invented.map((text) => `지어냄: ${text}`), ...score.mistakes].join(
+        '<br>',
+      );
+      return `| ${id} | ${cells.join(' | ')} | ${seconds.toFixed(1)} | ${wrong || '-'} |`;
+    }),
+    '',
+    `- 이름·정가: ${summary.rowsRight}/${summary.rows} (${percent(summary.namePriceRate)}, 기준 ${percent(MENU_SAMPLE_PASS.namePriceRate)} 이상)`,
+    `- 지어낸 줄: ${summary.invented}개 (기준 ${MENU_SAMPLE_PASS.invented}개)`,
+    `- 메뉴판이 아닌 사진: ${summary.notMenuRight}/${summary.notMenu} '읽지 못함'`,
+    `- 소요 시간 ${percent(summary.durationRate)}, 추가 요금 ${percent(summary.optionRate)}, 순서가 다른 견본 ${summary.orderOff}장 (기록만)`,
+    `- 부른 횟수 ${usage.calls}번(실패 ${usage.failed}), 토큰 입력 ${usage.inputTokens.toLocaleString('ko-KR')}·출력 ${usage.outputTokens.toLocaleString('ko-KR')}`,
+    `- 통과: ${all ? (summary.passed ? '✅ 통과' : '❌ 기준 못 넘음') : '일부만 돌려서 판단하지 않아요(AI_SAMPLE_COUNT=all)'}`,
+  ];
+  return lines.join('\n');
+}
+
+describe(`메뉴판 사진 견본 시험 (S-109, ${run.model})`, () => {
+  for (const sample of samples) {
+    it(`${sample.id}: ${sample.about}`, async () => {
+      const started = Date.now();
+      const [file] = sample.files;
+      if (file.mediaType === 'application/pdf')
+        throw new Error(`${sample.id}: 메뉴판 견본은 사진만 돼요`);
+      const photo = { bytes: file.bytes, mediaType: file.mediaType satisfies UploadContentType };
+      const result = await read(photo, sample.expect.category, 'ai-sample');
+      const score = scoreMenuSample(
+        sample.expect,
+        result.ok ? { ok: true, items: result.data } : { ok: false, code: result.error.code },
+      );
+      results.push({
+        id: sample.id,
+        about: sample.about,
+        seconds: (Date.now() - started) / 1000,
+        score,
+      });
+      expect(score.kind).toBeDefined();
+    });
+  }
+
+  it('결과표와 통과 기준', () => {
+    const text = report();
+    console.log(`\n${text}\n`);
+    if (process.env.AI_SAMPLE_REPORT) writeFileSync(process.env.AI_SAMPLE_REPORT, `${text}\n`);
+    if (all) expect(summarizeMenuSamples(results.map((result) => result.score)).passed).toBe(true);
+    else expect(results.length).toBe(samples.length);
+  });
+});

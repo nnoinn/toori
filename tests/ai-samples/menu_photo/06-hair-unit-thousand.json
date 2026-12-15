@@ -1,0 +1,66 @@
+{
+  "about": "가격이 천 원 단위(\"단위: 천원\", 25 = 25,000원)",
+  "files": ["06-hair-unit-thousand.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "hair",
+    "items": [
+      {
+        "name": "여성 커트",
+        "price": 25000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "남성 커트",
+        "price": 17000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "일반펌",
+        "price": 60000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "아이롱펌",
+        "price": 75000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "셋팅펌",
+        "price": 110000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "새치 염색",
+        "price": 40000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "멋내기 염색",
+        "price": 70000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      }
+    ]
+  }
+}

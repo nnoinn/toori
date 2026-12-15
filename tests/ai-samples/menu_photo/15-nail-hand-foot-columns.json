@@ -1,0 +1,58 @@
+{
+  "about": "두 단(핸드·페디), 소요 시간 없음",
+  "files": ["15-nail-hand-foot-columns.jpg"],
+  "expect": {
+    "outcome": "read",
+    "category": "nail_lash",
+    "items": [
+      {
+        "name": "핸드 원컬러",
+        "price": 40000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "핸드 그라데이션",
+        "price": 50000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "핸드 아트",
+        "price": 65000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "페디 원컬러",
+        "price": 50000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "페디 그라데이션",
+        "price": 60000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      },
+      {
+        "name": "각질 케어",
+        "price": 30000,
+        "priceRange": "",
+        "durationMinutes": null,
+        "durationWritten": false,
+        "options": []
+      }
+    ]
+  }
+}
