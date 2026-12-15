@@ -9,6 +9,7 @@ import { formatWon } from '@/lib/format';
 import { getRequestNow } from '@/lib/request-time';
 import { formatKstDateTime } from '@/lib/time';
 import { ensureAdminPage } from '@/server/auth';
+import { INACTIVE_SHOP_DAYS } from '@/server/policy/admin';
 
 import { selectOpenDisputeSummary } from './disputes/queries';
 import { countOpenInquiries } from './inquiries/queries';
@@ -16,16 +17,20 @@ import { countOpenReports } from './reports/queries';
 import { countPaymentIssues } from './payment-issues/queries';
 import { countActiveHolds } from './settlements/hold-queries';
 import { selectOutstandingPenalties } from './settlements/queries';
+import { lastSlotText } from './shops/inactive/format';
+import { selectInactiveShopsForHome } from './shops/inactive/queries';
 import { countPendingShops, selectPublishPausedShops } from './shops/queries';
 
 export const metadata: Metadata = { title: '운영자' };
 
 /** 게시 멈춘 샵 카드에 이름을 보여 줄 샵 수. 나머지는 "외 N곳"으로 */
 const PAUSED_SHOPS_SHOWN = 3;
+/** 활동이 줄어든 샵 카드에 이름을 보여 줄 샵 수(오래 멈춘 샵부터). 나머지는 "외 N곳"으로 */
+const INACTIVE_SHOPS_SHOWN = 5;
 
 // 운영자 첫 화면. 날마다 확인할 일을 카드로 모아 보고, 누르면 그 화면으로 간다(11/20).
 // 입점 승인(A-101) 대기, 결제·환불 확인(#373 ①), 확인 중인 이의제기(A-104), 정산 보류(#373 ②), 미수 패널티(A-105),
-// 게시 멈춘 샵(#373 ④), 확인 중인 신고(A-111). 예약 작업 경고와 알림 확인은 모든 운영자 화면 위쪽에 따로 뜬다.
+// 게시 멈춘 샵(#373 ④), 확인 중인 신고(A-111), 활동이 줄어든 샵(A-112). 예약 작업 경고와 알림 확인은 모든 운영자 화면 위쪽에 따로 뜬다.
 // 고객 정보는 읽지 않아서 열람 기록은 남기지 않는다. 관리자가 아니면 404(<Suspense> 안에서 확인). PC 기준
 export default function AdminHomePage() {
   return (
@@ -55,6 +60,9 @@ export default function AdminHomePage() {
         </Suspense>
         <Suspense fallback={<CardSkeleton />}>
           <PublishPausedShopsCard />
+        </Suspense>
+        <Suspense fallback={<CardSkeleton />}>
+          <InactiveShopsCard />
         </Suspense>
       </div>
     </main>
@@ -223,6 +231,39 @@ async function PublishPausedShopsCard() {
         ) : null}
       </CardContent>
     </Card>
+  );
+}
+
+// 활동이 줄어든 샵(A-112): INACTIVE_SHOP_DAYS 넘게 새 매물이 없는 승인된 샵. [연락함]을 남긴 지 그 날수가 안 된 샵은 세지 않는다(🟡).
+// 누르면 목록(/admin/shops/inactive)에서 [알림 보내기]·[연락함]을 한다
+async function InactiveShopsCard() {
+  await ensureAdminPage();
+  const now = await getRequestNow();
+  const { total, shops } = await selectInactiveShopsForHome(getDb(), now, INACTIVE_SHOPS_SHOWN);
+  const more = total - shops.length;
+  return (
+    <LinkCard
+      href="/admin/shops/inactive"
+      title="활동이 줄어든 샵"
+      description={`${INACTIVE_SHOP_DAYS}일 넘게 새 매물이 없어요. 최근에 연락한 샵은 세지 않아요`}
+    >
+      <p className="text-2xl font-bold">
+        <span className="text-primary">{total}</span>곳
+      </p>
+      {shops.length > 0 ? (
+        <ul className="mt-2 flex flex-col gap-1 text-sm">
+          {shops.map((shop) => (
+            <li key={shop.shopId} className="flex justify-between gap-3">
+              <span className="truncate">{shop.name}</span>
+              <span className="whitespace-nowrap text-muted-foreground">
+                {lastSlotText(now, shop)}
+              </span>
+            </li>
+          ))}
+          {more > 0 ? <li className="text-muted-foreground">외 {more}곳</li> : null}
+        </ul>
+      ) : null}
+    </LinkCard>
   );
 }
 
