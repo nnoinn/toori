@@ -56,6 +56,7 @@ function inactiveQueryParts(db: DbReader, now: Date) {
   const single = db
     .select({ shopId: slots.shopId, at: max(slots.createdAt).as('single_at') })
     .from(slots)
+    .where(isNull(slots.windowId))
     .groupBy(slots.shopId)
     .as('last_single');
   const window = db
@@ -68,13 +69,14 @@ function inactiveQueryParts(db: DbReader, now: Date) {
     shops.appliedAt,
   );
   const since =
-    sql<Date>`coalesce(greatest(${single.at}, ${window.at}), ${shops.appliedAt})`.mapWith(
+    sql<Date>`coalesce(greatest(${single.at}, ${window.at}), ${shops.reviewedAt}, ${shops.appliedAt})`.mapWith(
       shops.appliedAt,
     );
   const cutoff = inactiveCutoff(now);
   const where: SQL = and(
     eq(shops.status, 'approved'),
-    sql`${since} <= ${cutoff.toISOString()}::timestamptz`,
+    isNull(shops.publishPausedAt),
+    sql`${since} < ${cutoff.toISOString()}::timestamptz`,
   ) as SQL;
   return { single, window, lastSlotAt, since, where, cutoff };
 }
@@ -103,10 +105,9 @@ async function selectInactive(
   skipRecentlyContacted: boolean,
 ): Promise<{ total: number; shops: (InactiveShop & { ownerId: string })[] }> {
   const parts = inactiveQueryParts(db, now);
-  const where =
-    skipRecentlyContacted && false
-      ? (and(parts.where, not(contactedAfter(db, parts.cutoff))) as SQL)
-      : parts.where;
+  const where = skipRecentlyContacted
+    ? (and(parts.where, not(contactedAfter(db, parts.cutoff))) as SQL)
+    : parts.where;
   const rows = await db
     .select({
       shopId: shops.id,
