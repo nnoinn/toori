@@ -1,0 +1,26 @@
+{
+  "about": "업종이 음식점",
+  "files": ["m06-restaurant.jpg"],
+  "expect": {
+    "group": "걸려야 함",
+    "isBusinessRegistration": true,
+    "values": {
+      "businessRegistrationNumber": "138-22-41704",
+      "businessName": "견본헤어 안산점",
+      "representativeName": "김견본",
+      "openedOn": "2019-03-05",
+      "address": "경기도 안산시 단원구 고잔로 12, 3층 301호 (고잔동)",
+      "businessType": "음식점업",
+      "businessItem": "한식 일반 음식점업"
+    },
+    "applied": {
+      "businessRegistrationNumber": "138-22-41704",
+      "businessName": "견본헤어 안산점",
+      "representativeName": "김견본",
+      "openedOn": "2019-03-05",
+      "roadAddress": "경기 안산시 단원구 고잔로 12",
+      "jibunAddress": "경기 안산시 단원구 고잔동 535-1"
+    },
+    "issues": [["category_not_allowed"]]
+  }
+}
