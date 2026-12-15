@@ -3,6 +3,7 @@
 // 비용 안전장치(기술 가이드 2장 'AI 비용 안전장치')는 모두 여기서 막는다. 숫자는 src/server/policy/ai.ts에 있다.
 // - 키(ANTHROPIC_API_KEY)가 없으면 부르지 않고 AI_UNAVAILABLE
 // - 운영(VERCEL_ENV=production)이 아니면 가장 싼 모델만 쓴다. 로컬 시험에서만 AI_MODEL_OVERRIDE로 바꿀 수 있다(chooseAiModel)
+// - 2차 확인(recheckReaderFor)은 정책값에 2차 모델이 있는 목적에서, 운영에서만 한다. 쓰는 쪽이 첫 결과를 보고 한 번만 부른다
 // - 파일 5장·답 토큰(max_tokens)·한도를 넘지 않는다. 한도는 ai_calls 줄 수로 센다(ai-calls-store.ts)
 // - 실패하면 한 번만 다시 부른다(거절·잘린 답은 다시 불러도 같아서 부르지 않는다). SDK가 저절로 다시 부르는 것은 끈다(maxRetries: 0)
 // - 실제로 부를 때마다 ai_calls에 모델·토큰·성공 여부를 한 줄 남긴다(다시 부르기도 따로 한 줄)
@@ -26,6 +27,7 @@ import {
   AI_MAX_TOKENS,
   AI_MODEL_BY_PURPOSE,
   AI_MODELS,
+  AI_RECHECK_MODEL_BY_PURPOSE,
   AI_TEST_MODEL,
   AI_TIMEOUT_MS,
   type AiModel,
@@ -116,13 +118,32 @@ export function isAiAvailable(): boolean {
 export async function readFilesWithAi<T>(
   input: ReadFilesInput<T>,
 ): Promise<Result<{ value: T; model: string }>> {
+  return readWithModel(chooseAiModel(input.purpose), input);
+}
+
+/**
+ * 2차 확인용 읽기 함수. 첫 결과가 걸렸을 때 더 좋은 모델로 한 번 더 읽는다(등록증, 12/15 nnoinn #857).
+ * 운영이 아니거나 2차 모델이 없는 목적이면 null이고, 그때는 다시 읽지 않는다. 한도와 기록은 첫 읽기와 같다(부를 때마다 한 번)
+ */
+export function recheckReaderFor<T>(
+  purpose: AiCallPurpose,
+  env: ModelEnv = process.env,
+): ReadFilesWithAi<T> | null {
+  const model = chooseRecheckModel(purpose, env);
+  return model && ((input) => readWithModel(model, input));
+}
+
+async function readWithModel<T>(
+  model: AiModel,
+  input: ReadFilesInput<T>,
+): Promise<Result<{ value: T; model: string }>> {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey) return aiFail('AI_UNAVAILABLE');
   const db = getDb();
   const now = new Date();
   return readFilesWith(
     {
-      model: chooseAiModel(input.purpose),
+      model,
       callModel: createClaudeCaller(apiKey),
       countCalls: (purpose, ownerId) => countAiCalls(db, { purpose, ownerId, now }),
       recordCall: (record) => insertAiCall(db, record),
@@ -238,6 +259,17 @@ export function chooseAiModel(purpose: AiCallPurpose, env: ModelEnv = process.en
     return AI_MODELS[override as AiModelName];
   }
   return AI_TEST_MODEL;
+}
+
+/**
+ * 2차 확인에 쓸 모델. 운영에서만 정책값(AI_RECHECK_MODEL_BY_PURPOSE)이다.
+ * 그 밖에서는 가장 싼 모델만 쓰는 규칙이라 같은 모델로 두 번 읽게 되므로 다시 읽지 않는다(null)
+ */
+export function chooseRecheckModel(
+  purpose: AiCallPurpose,
+  env: ModelEnv = process.env,
+): AiModel | null {
+  return env.VERCEL_ENV === 'production' ? AI_RECHECK_MODEL_BY_PURPOSE[purpose] : null;
 }
 
 function isLocalDev(env: ModelEnv): boolean {

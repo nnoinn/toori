@@ -1,0 +1,26 @@
+{
+  "about": "개인 네일, 간이과세자(PNG)",
+  "files": ["n02-simple-tax-nail.png"],
+  "expect": {
+    "group": "정상",
+    "isBusinessRegistration": true,
+    "values": {
+      "businessRegistrationNumber": "205-31-58423",
+      "businessName": "샘플네일",
+      "representativeName": "이샘플",
+      "openedOn": "2022-11-01",
+      "address": "경기도 안산시 상록구 용신로 45, 2층 (사동)",
+      "businessType": "서비스업",
+      "businessItem": "네일아트"
+    },
+    "applied": {
+      "businessRegistrationNumber": "205-31-58423",
+      "businessName": "샘플네일",
+      "representativeName": "이샘플",
+      "openedOn": "2022-11-01",
+      "roadAddress": "경기 안산시 상록구 용신로 45",
+      "jibunAddress": "경기 안산시 상록구 사동 1271-3"
+    },
+    "issues": [[]]
+  }
+}

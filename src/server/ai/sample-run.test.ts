@@ -81,6 +81,10 @@ describe('AI 읽기 견본 시험 같이 쓰는 부분 (연결 30)', () => {
     expect(
       createSampleReadFiles('menu_photo', { AI_MODEL_OVERRIDE: 'sonnet', CI: 'true' }, fake).model,
     ).toBe(AI_TEST_MODEL);
+    // 2차 확인 시험(등록증)은 정책값의 2차 모델을 직접 넘긴다
+    expect(createSampleReadFiles('business_doc', {}, fake, AI_MODELS.sonnet).model).toBe(
+      AI_MODELS.sonnet,
+    );
   });
 
   it('한도는 세지 않고 몇 번이든 부르며, 부른 기록은 DB가 아니라 calls에 모은다', async () => {

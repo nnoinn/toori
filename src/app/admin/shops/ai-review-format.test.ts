@@ -55,6 +55,9 @@ describe('걸린 이유 한 줄', () => {
     expect(aiIssueText({ code: 'category_not_allowed' })).toBe(
       '업종이 미용실·네일·속눈썹인지 확인하지 못했어요(등록증 업태·종목을 읽지 못함)',
     );
+    expect(aiIssueText({ code: 'category_unclear', document: '서비스업 / 피부미용업' })).toBe(
+      '업종 확인이 필요해요. 메뉴·샵 정보로 미용실·네일·속눈썹인지 봐 주세요(등록증 업태·종목: 서비스업 / 피부미용업)',
+    );
   });
 
   it('센 수는 숫자로(없으면 0), 지역 밖은 신청 지역(없으면 지역 모름)', () => {
