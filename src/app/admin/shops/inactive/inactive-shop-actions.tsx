@@ -19,8 +19,9 @@ import {
   sendInactiveShopNotice,
   sendInactiveShopNotices,
 } from '@/server/admin/inactive-shops';
-import { INACTIVE_SHOP_NOTICE } from '@/server/admin/inactive-shops-rules';
 import { ADMIN_REASON_LIMIT, INACTIVE_SHOP_DAYS } from '@/server/policy/admin';
+
+import { DEFAULT_NOTICE_CHOICE, type NoticeChoice, NoticeFields } from './notice-fields';
 
 type Kind = 'notice' | 'contact';
 
@@ -41,7 +42,7 @@ const TEXT: Record<Kind, { button: string; title: string; description: string; s
 };
 
 // 활동이 줄어든 샵 목록의 [알림 보내기]·[연락함](A-112). 확인 창을 거치고, 성공하면 창을 닫고 화면을 새로 읽는다.
-// 알림은 저절로 보내지 않고 운영자가 누를 때만 보낸다. [연락함] 메모는 선택이다
+// 알림은 저절로 보내지 않고 운영자가 누를 때만 보낸다. 알림은 양식을 고르거나 직접 쓴다(NoticeFields). [연락함] 메모는 선택이다
 export function InactiveShopAction({
   kind,
   shopId,
@@ -56,12 +57,13 @@ export function InactiveShopAction({
   const text = TEXT[kind];
   const [open, setOpen] = useState(false);
   const [memo, setMemo] = useState('');
+  const [notice, setNotice] = useState<NoticeChoice>(DEFAULT_NOTICE_CHOICE);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   function run(): Promise<Result<unknown>> {
     return kind === 'notice'
-      ? sendInactiveShopNotice({ shopId })
+      ? sendInactiveShopNotice({ shopId, notice })
       : markShopContacted({ shopId, memo });
   }
 
@@ -76,6 +78,7 @@ export function InactiveShopAction({
         }
         setOpen(false);
         setMemo('');
+        setNotice(DEFAULT_NOTICE_CHOICE);
         router.refresh();
       } catch {
         setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
@@ -107,11 +110,7 @@ export function InactiveShopAction({
           </DialogHeader>
           <p className="text-sm font-medium">{shopName}</p>
           {kind === 'notice' ? (
-            <div className="flex flex-col gap-1 rounded-lg bg-muted p-3 text-sm">
-              <p className="font-medium">{INACTIVE_SHOP_NOTICE.title}</p>
-              <p className="text-muted-foreground">{INACTIVE_SHOP_NOTICE.body}</p>
-              <p className="text-xs text-muted-foreground">누르면 매물 등록 화면이 열려요</p>
-            </div>
+            <NoticeFields value={notice} onChange={setNotice} disabled={pending} />
           ) : (
             <div className="flex flex-col gap-2">
               <Label htmlFor={memoId}>메모 (선택)</Label>
@@ -151,7 +150,7 @@ export function InactiveShopAction({
 const NAMES_SHOWN = 5;
 
 /**
- * 체크 칸으로 고른 샵에 [알림 보내기]와 같은 알림을 한꺼번에 보낸다(12/15 nnoinn). 확인 창에 고른 샵 이름과, 그중 최근
+ * 체크 칸으로 고른 샵에 같은 알림(양식 또는 직접 쓰기)을 한꺼번에 보낸다(12/15 nnoinn). 확인 창에 고른 샵 이름과, 그중 최근
  * INACTIVE_SHOP_DAYS 안에 알림을 받은 샵 수를 보여 준다. 끝나면 창을 닫고 보낸 수·못 보낸 수를 onSent로 알리고 화면을 새로 읽는다
  */
 export function InactiveShopBulkNotice({
@@ -163,6 +162,7 @@ export function InactiveShopBulkNotice({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [notice, setNotice] = useState<NoticeChoice>(DEFAULT_NOTICE_CHOICE);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const count = shops.length;
@@ -177,12 +177,16 @@ export function InactiveShopBulkNotice({
     setError(null);
     startTransition(async () => {
       try {
-        const result = await sendInactiveShopNotices({ shopIds: shops.map((shop) => shop.shopId) });
+        const result = await sendInactiveShopNotices({
+          shopIds: shops.map((shop) => shop.shopId),
+          notice,
+        });
         if (!result.ok) {
           setError(result.error.message);
           return;
         }
         setOpen(false);
+        setNotice(DEFAULT_NOTICE_CHOICE);
         onSent(result.data);
         router.refresh();
       } catch {
@@ -221,11 +225,7 @@ export function InactiveShopBulkNotice({
               안에 알림을 받았어요.
             </p>
           ) : null}
-          <div className="flex flex-col gap-1 rounded-lg bg-muted p-3 text-sm">
-            <p className="font-medium">{INACTIVE_SHOP_NOTICE.title}</p>
-            <p className="text-muted-foreground">{INACTIVE_SHOP_NOTICE.body}</p>
-            <p className="text-xs text-muted-foreground">누르면 매물 등록 화면이 열려요</p>
-          </div>
+          <NoticeFields value={notice} onChange={setNotice} disabled={pending} />
           {error ? (
             <p role="alert" className="text-sm text-destructive">
               {error}
