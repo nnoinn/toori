@@ -56,7 +56,7 @@ export async function selectSlotFormData(
       imageUrl: shopImageUrl(previewShop.imagePath),
     },
     menus: menus
-      .filter((menu) => isServiceTypeOf(shop.category, menu.serviceType))
+      .filter((menu) => !menu.hidden && isServiceTypeOf(shop.category, menu.serviceType))
       .map((menu) => ({
         id: menu.id,
         serviceType: menu.serviceType,
