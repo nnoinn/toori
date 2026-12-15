@@ -17,8 +17,9 @@ import {
   shops,
   slots,
 } from '@/db/schema';
-import { disputeHandledSince, hasOpenDispute } from '@/server/disputes/conditions';
+import { disputeHandledSince } from '@/server/disputes/conditions';
 import { bookingAmountOf } from '@/server/payments/amount';
+import { optionRefundAnsweredSince } from '@/server/refunds/option-refund-conditions';
 
 import type { ShopSettlementDraft } from './batch-rules';
 import type { OutstandingPenalty } from './calc-settlement';
@@ -26,6 +27,7 @@ import { adminHoldReleasedSince, hasAdminHold } from './hold-conditions';
 import {
   cancelRefund,
   cancelRefundJoin,
+  disputeHoldColumns,
   narrowSettleTarget,
   settleableReservation,
   settleAmountColumns,
@@ -46,6 +48,7 @@ export type BatchCandidate = SettleTarget & {
   /** 신규 고객 표시(X-209). 이 칸 전 예약(비어 있음)은 false */
   newCustomer: boolean;
   couponAmount: number;
+  /** 확인 중 이의제기나 답을 기다리는 옵션 환불 신청(S-111 ③)이 있다 */
   hasOpenDispute: boolean;
   /**
    * 운영자 정산 보류(#373 ②): 그 거래나 그 샵에 지금 풀리지 않은 보류가 있거나, 보류가 cutoff(지급일 0시) 뒤에 풀렸다
@@ -56,7 +59,7 @@ export type BatchCandidate = SettleTarget & {
 
 /**
  * 묶기 후보: 모든 샵의 정산할 수 있는 끝난 예약(settleableReservation: 이용 완료이거나 끝난 고객 취소·합의 후 취소) 중
- * 아직 정산 줄이 없고, 방문·노쇼 처리나 취소가 cutoff 전이고, cutoff 뒤에 결론이 난 이의제기가 없는 것.
+ * 아직 정산 줄이 없고, 방문·노쇼 처리나 취소가 cutoff 전이고, cutoff 뒤에 결론이 난 이의제기나 답한 옵션 환불 신청이 없는 것.
  * 기한·보류(이의제기·운영자 정산 보류)는 부른 쪽이 정산 규칙으로 고른다
  */
 export async function readBatchCandidates(
@@ -73,7 +76,7 @@ export async function readBatchCandidates(
       ...settleAmountColumns,
       discountRate: slots.discountRate,
       couponAmount: orders.couponAmount,
-      hasOpenDispute: sql<boolean>`${hasOpenDispute(reservations.id)}`,
+      hasOpenDispute: disputeHoldColumns.hasOpenDispute,
       hasAdminHold: sql<boolean>`(${hasAdminHold(reservations.id, slots.shopId)} or ${adminHoldReleasedSince(reservations.id, slots.shopId, input.cutoff)})`,
     })
     .from(reservations)
@@ -85,6 +88,8 @@ export async function readBatchCandidates(
         settleableReservation,
         // 지급일 기준 시각에 확인 중이었던 이의제기(그 뒤에 결론)는 그날 묶지 않는다
         not(disputeHandledSince(reservations.id, input.cutoff)),
+        // 지급일 기준 시각에 답을 기다리던 옵션 환불 신청(그 뒤에 답함)도 같다(S-111 ③)
+        not(optionRefundAnsweredSince(reservations.id, input.cutoff)),
         or(
           and(eq(reservations.status, 'completed'), lt(reservations.visitRecordedAt, input.cutoff)),
           and(eq(reservations.status, 'cancelled'), lt(reservations.cancelledAt, input.cutoff)),

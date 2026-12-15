@@ -3,7 +3,8 @@
 //
 // - 종류: 이용 완료 sale, 노쇼 no_show, 고객 취소 penalty, 합의 후 취소 agreed_cancel
 // - 정산 줄이 없는 거래(기준 금액 0): 원장님 귀책 취소, 운영자 취소(admin_exception 환불이 있는 예약), 자동 취소
-// - 묶는 때: 이의제기 접수 기한이 지났고 확인 중(open) 이의제기가 없으면, 기한이 지난 뒤 첫 지급일(payout-date.ts)
+// - 묶는 때: 이의제기 접수 기한이 지났고 확인 중(open) 이의제기가 없으면, 기한이 지난 뒤 첫 지급일(payout-date.ts).
+//   답을 기다리는 옵션 환불 신청(S-111 ③)은 확인 중 이의제기와 같게 보고, 옵션이 거절되면 접수 기한이 거절된 때부터 다시 세어진다(12/11·12/13 nnoinn)
 // - 이의제기 중이거나 운영자가 정산 보류를 걸었으면(#373 ②, 거래나 샵 전체) 보류이고, 결론이 나거나 풀리면 돌아오는 지급일에 들어간다
 
 import type { SettlementItemKind } from '@/db/schema/settlements';
@@ -65,7 +66,7 @@ export type SettleSchedule =
 
 /** 지금 보류 중인 거래인지 */
 type HoldState = {
-  /** 확인 중(open) 이의제기가 있다 */
+  /** 확인 중(open) 이의제기나 답을 기다리는 옵션 환불 신청(S-111 ③)이 있다 */
   hasOpenDispute: boolean;
   /** 그 거래나 그 샵에 풀리지 않은 운영자 정산 보류가 있다(hold-conditions.ts) */
   hasAdminHold: boolean;

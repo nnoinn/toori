@@ -14,6 +14,7 @@ const NONE_CUSTOMER: CustomerWithdrawalFacts = {
   upcomingReservations: 0,
   visitPendingReservations: 0,
   openDisputes: 0,
+  openOptionRefunds: 0,
   unusedCoupons: 0,
   holding: false,
 };
@@ -35,18 +36,20 @@ describe('고객 탈퇴를 막는 이유', () => {
     ).toEqual([]);
   });
 
-  it('이용 예정 예약 → 방문 확인 중 → 이의제기 순서로 모두 준다', () => {
+  it('이용 예정 예약 → 방문 확인 중 → 이의제기 → 옵션 환불 신청 순서로 모두 준다', () => {
     expect(
       customerWithdrawalBlockers({
         ...NONE_CUSTOMER,
         upcomingReservations: 2,
         visitPendingReservations: 1,
         openDisputes: 3,
+        openOptionRefunds: 1,
       }),
     ).toEqual([
       { code: 'UPCOMING_RESERVATION', count: 2 },
       { code: 'VISIT_PENDING', count: 1 },
       { code: 'OPEN_DISPUTE', count: 3 },
+      { code: 'OPEN_OPTION_REFUND', count: 1 },
     ]);
   });
 });

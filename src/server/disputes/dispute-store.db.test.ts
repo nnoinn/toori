@@ -7,6 +7,7 @@ import { disputes } from '@/db/schema';
 
 import {
   createTestCustomer,
+  createTestOptionRefundRequest,
   createTestReservation,
   createTestShop,
 } from '../../../tests/db/fixtures';
@@ -48,6 +49,7 @@ describeDb('이의제기 접수 저장 (실제 DB)', () => {
           visitResult: 'no_show',
           visitRecordedAt: recordedAt,
           cancelledAt: null,
+          optionRejectedAt: null,
           voidedAt: null,
           dispute: null,
         });
@@ -58,6 +60,44 @@ describeDb('이의제기 접수 저장 (실제 DB)', () => {
           customerId: other.customerId,
         }),
       ).toBeNull();
+    });
+  });
+
+  it('옵션 환불 신청에서 옵션이 거절된 시각(여럿이면 가장 늦은 것)만 읽는다(S-111 ③)', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const at = (hour: string) => new Date(`2026-11-01T${hour}:00+09:00`);
+      const make = async (start: string, end: string) =>
+        (
+          await createTestReservation(tx, shop, customerId, start, end, 'completed', {
+            visitResult: 'visited',
+            visitRecordedAt: at('14:00'),
+          })
+        ).reservation.id;
+      const answer = (id: string, result: 'refunded' | 'rejected', hour: string) =>
+        createTestOptionRefundRequest(tx, id, {
+          requestedAt: at('14:30'),
+          answered: { at: at(hour), result },
+        });
+      const rejectedAt = async (reservationId: string) =>
+        (await readDisputeTarget(db, { reservationId, customerId }))?.optionRejectedAt;
+
+      // 두 번 거절하고 나중에 다른 옵션을 돌려줬다: 늦은 거절 시각
+      const twice = await make('09:00', '10:00');
+      await answer(twice, 'rejected', '15:00');
+      await answer(twice, 'rejected', '17:00');
+      await answer(twice, 'refunded', '18:00');
+      // 돌려주기만 했거나 아직 답하지 않았으면 없다
+      const refunded = await make('10:00', '11:00');
+      await answer(refunded, 'refunded', '15:00');
+      const waiting = await make('11:00', '12:00');
+      await createTestOptionRefundRequest(tx, waiting, { requestedAt: at('14:30') });
+
+      expect(await rejectedAt(twice)).toEqual(at('17:00'));
+      expect(await rejectedAt(refunded)).toBeNull();
+      expect(await rejectedAt(waiting)).toBeNull();
     });
   });
 

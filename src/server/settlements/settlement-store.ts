@@ -15,13 +15,13 @@ import {
   slots,
 } from '@/db/schema';
 import type { SettlementItemKind, SettlementStatus } from '@/db/schema/settlements';
-import { hasOpenDispute, openDisputeReceivedAt } from '@/server/disputes/conditions';
 
 import { adminHoldCode } from './hold-conditions';
 import type { SettlementRow } from './settlement-view';
 import {
   cancelRefund,
   cancelRefundJoin,
+  disputeHoldColumns,
   narrowSettleTarget,
   settleAmountColumns,
   settleTargetColumns,
@@ -56,9 +56,8 @@ export async function readShopSettlementRows(
       ...settleAmountColumns,
       discountRate: slots.discountRate,
       couponUsed: sql<boolean>`${orders.couponId} is not null`,
-      // 확인 중 이의제기가 있으면 정산 보류(#350 3장, 이의제기 쪽 조건 하나를 같이 쓴다)
-      hasOpenDispute: sql<boolean>`${hasOpenDispute(reservations.id)}`,
-      openDisputeReceivedAt: openDisputeReceivedAt(reservations.id),
+      // 확인 중 이의제기나 답을 기다리는 옵션 환불 신청이 있으면 정산 보류(#350 3장, S-111 ③). 목요일 묶기와 같은 조각
+      ...disputeHoldColumns,
       // 운영자 정산 보류(거래나 샵 전체, #373 ②)의 사유 코드(#489). 있으면 보류다(목요일 묶기의 hasAdminHold와 같은 조건)
       adminHoldCode: adminHoldCode(reservations.id, slots.shopId),
       // 원장님 귀책 취소 패널티(예약 하나에 하나, owner_penalties_reservation_id_unique)
@@ -117,6 +116,7 @@ export async function readShopSettlementRows(
     visitResult: row.visitResult,
     visitRecordedAt: row.visitRecordedAt,
     cancelledAt: row.cancelledAt,
+    optionRejectedAt: row.optionRejectedAt,
     cancelActor: row.cancelActor,
     startAt: row.startAt,
     voidedAt: row.voidedAt,

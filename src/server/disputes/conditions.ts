@@ -14,6 +14,16 @@ const queryBuilder = new QueryBuilder({ casing: 'snake_case' });
 const openDisputeOf = (reservationId: AnyColumn) =>
   and(eq(disputes.reservationId, reservationId), eq(disputes.status, 'open'));
 
+/** 그 예약(바깥 쿼리의 예약 id 컬럼)에 이의제기를 접수한 적이 있다(결론이 났어도). 한 예약에 한 번만 받는다(rules.ts Q3) */
+export function hasDispute(reservationId: AnyColumn): SQL {
+  return exists(
+    queryBuilder
+      .select({ one: sql`1` })
+      .from(disputes)
+      .where(eq(disputes.reservationId, reservationId)),
+  );
+}
+
 /** 그 예약(바깥 쿼리의 예약 id 컬럼)에 확인 중(open) 이의제기가 있다 = 정산 보류 */
 export function hasOpenDispute(reservationId: AnyColumn): SQL {
   return exists(

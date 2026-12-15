@@ -6,9 +6,17 @@ import 'server-only';
 import { and, count, eq, gt, inArray, isNull, lte, or, type SQL } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
-import { coupons, disputes, reservations, slots, slotWindows } from '@/db/schema';
+import {
+  coupons,
+  disputes,
+  optionRefundRequests,
+  reservations,
+  slots,
+  slotWindows,
+} from '@/db/schema';
 import { slotIsOnHold, slotStatusIs } from '@/features/slot-status/slot-status-sql';
 import { PAYMENT_FEE_RATE } from '@/server/policy/fees';
+import { isOpenOptionRefundRequest } from '@/server/refunds/option-refund-conditions';
 import {
   readOutstandingPenalty,
   readShopSettlementRows,
@@ -58,6 +66,17 @@ function countOpenDisputes(db: DbReader, whose: SQL) {
   );
 }
 
+/** 답을 기다리는 옵션 환불 신청 수(S-111 ③, 원장님 답 기다림·운영자 확인) */
+function countOpenOptionRefunds(db: DbReader, customerId: string) {
+  return countOf(
+    db
+      .select({ value: count() })
+      .from(optionRefundRequests)
+      .innerJoin(reservations, eq(reservations.id, optionRefundRequests.reservationId))
+      .where(and(eq(reservations.customerId, customerId), isOpenOptionRefundRequest)),
+  );
+}
+
 /** 고객 계정에서 센 값 */
 export async function readCustomerWithdrawalFacts(
   db: DbReader,
@@ -65,9 +84,10 @@ export async function readCustomerWithdrawalFacts(
   now: Date,
 ): Promise<CustomerWithdrawalFacts> {
   const whose = eq(reservations.customerId, customerId);
-  const [confirmed, openDisputes, unusedCoupons, holding] = await Promise.all([
+  const [confirmed, openDisputes, openOptionRefunds, unusedCoupons, holding] = await Promise.all([
     countConfirmed(db, whose, now),
     countOpenDisputes(db, whose),
+    countOpenOptionRefunds(db, customerId),
     countOf(
       db
         .select({ value: count() })
@@ -97,6 +117,7 @@ export async function readCustomerWithdrawalFacts(
     upcomingReservations: confirmed.upcoming,
     visitPendingReservations: confirmed.visitPending,
     openDisputes,
+    openOptionRefunds,
     unusedCoupons,
     holding: holding > 0,
   };

@@ -35,6 +35,7 @@ const confirmed: DisputeTarget = {
   visitResult: null,
   visitRecordedAt: null,
   cancelledAt: null,
+  optionRejectedAt: null,
   voidedAt: null,
 };
 const visited: DisputeTarget = {
@@ -88,6 +89,17 @@ describe('disputeDeadline', () => {
     const afterStart = { ...cancelled, cancelledAt: kst('2026-11-12 09:00') };
     expect(disputeDeadline(afterStart)).toEqual(kst('2026-11-16 09:00'));
   });
+
+  it('옵션 환불 거절이 늦으면 거절 시각부터 영업일 48시간이다(S-111 ③, 12/11)', () => {
+    // 원래 기한 금 19:00이 지난 뒤 금 20:00에 거절 → 다음 주 화 20:00
+    const rejectedLate = { ...visited, optionRejectedAt: kst('2026-11-13 20:00') };
+    expect(disputeDeadline(rejectedLate)).toEqual(kst('2026-11-17 20:00'));
+  });
+
+  it('옵션 환불을 방문 처리보다 먼저 거절했으면 원래 기한 그대로다', () => {
+    const rejectedEarly = { ...visited, optionRejectedAt: kst('2026-11-11 18:30') };
+    expect(disputeDeadline(rejectedEarly)).toEqual(kst('2026-11-13 19:00'));
+  });
 });
 
 describe('disputeTypes (Q2)', () => {
@@ -121,6 +133,15 @@ describe('disputeState·disputeBlockReason', () => {
     expect(disputeState(visited, false, kst('2026-11-13 18:59'))).toBe('open');
     expect(disputeState(visited, false, kst('2026-11-13 19:00'))).toBe('closed');
     expect(disputeBlockReason(visited, false, kst('2026-11-13 19:00'))).toBe('DEADLINE_PASSED');
+  });
+
+  it('기한이 지난 예약도 옵션 환불이 거절되면 거절 뒤 영업일 48시간 안에는 다시 받는다(S-111 ③)', () => {
+    const now = kst('2026-11-16 12:00');
+    expect(disputeState(visited, false, now)).toBe('closed');
+    const rejected = { ...visited, optionRejectedAt: kst('2026-11-13 20:00') };
+    expect(disputeState(rejected, false, now)).toBe('open');
+    expect(disputeBlockReason(rejected, false, now)).toBeNull();
+    expect(disputeState(rejected, false, kst('2026-11-17 20:00'))).toBe('closed');
   });
 
   it('취소된 예약은 취소된 때부터 받는다(시작 전이어도)', () => {
