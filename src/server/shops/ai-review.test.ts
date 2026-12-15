@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fail, ok } from '@/lib/result';
 import type { AiFile } from '@/server/ai/read-files';
 
-import { reviewShopApplication, scheduleShopReview } from './ai-review';
+import { reviewShopApplication, scheduleShopReview, type ShopAiReviewDeps } from './ai-review';
 import type { ShopForAiReview } from './ai-review-store';
 import type { BusinessDocAnswer } from './business-doc-ai';
 
@@ -73,6 +73,7 @@ function deps() {
     db: { transaction: (run: (tx: string) => unknown) => run('tx') } as never,
     aiAvailable: vi.fn(() => true),
     readFiles: vi.fn(async () => ok({ value: ANSWER, model: 'claude-haiku-5-5' })),
+    recheck: null as ShopAiReviewDeps['recheck'],
     downloadDoc: vi.fn(async (): Promise<AiFile | null> => FILE),
     notifyApproved: vi.fn(),
   };
@@ -126,6 +127,38 @@ describe('reviewShopApplication', () => {
       { code: 'previously_rejected', count: 1 },
     ]);
     expect(d.notifyApproved).not.toHaveBeenCalled();
+  });
+
+  it('읽은 값 때문에 걸리면 2차 모델로 다시 읽은 값·모델로 저장한다. AI와 상관없는 이유만 있으면 다시 읽지 않는다', async () => {
+    const d = deps();
+    const recheck = vi.fn(async () => ok({ value: ANSWER, model: 'claude-sonnet-5-5' }));
+    d.recheck = recheck;
+    d.readFiles.mockResolvedValue(
+      ok({ value: { ...ANSWER, businessName: '투리헤아' }, model: 'claude-haiku-5-5' }),
+    );
+    expect(await reviewShopApplication(d, SHOP)).toBe('auto_approved');
+    expect(recheck).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ purpose: 'business_doc', ownerId: 'owner-1', files: [FILE] }),
+    );
+    expect(state.saveReview.mock.calls[0][1]).toMatchObject({
+      readValues: { businessName: '투리헤어' },
+      model: 'claude-sonnet-5-5',
+      issues: [],
+    });
+
+    recheck.mockClear();
+    d.readFiles.mockResolvedValue(ok({ value: ANSWER, model: 'claude-haiku-5-5' }));
+    state.readShop.mockResolvedValue(
+      shop({
+        ntsCheck: 'unavailable',
+        sameBusinessShopCount: 1,
+        rejectedCount: 1,
+        sigunguCode: '41115',
+      }),
+    );
+    await reviewShopApplication(d, SHOP);
+    expect(recheck).not.toHaveBeenCalled();
+    expect(state.saveReview.mock.calls[1][1]).toMatchObject({ model: 'claude-haiku-5-5' });
   });
 
   it('AI 키가 없으면 등록증을 내려받지 않고 ai_failed, 읽은 값·모델 없이 저장한다', async () => {
