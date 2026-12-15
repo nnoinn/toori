@@ -6,7 +6,7 @@
 
 import 'server-only';
 
-import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -229,7 +229,7 @@ export async function readDueOptionRefunds(
     .where(
       and(
         eq(optionRefundRequests.status, 'pending'),
-        lte(optionRefundRequests.answerDueAt, input.now),
+        lt(optionRefundRequests.answerDueAt, input.now),
       ),
     )
     .orderBy(asc(optionRefundRequests.answerDueAt), asc(optionRefundRequests.id))
@@ -251,7 +251,7 @@ export async function closeOptionRefundRequests(
     .where(
       and(
         eq(optionRefundRequests.reservationId, reservationId),
-        inArray(optionRefundRequests.status, ['pending', 'admin_review']),
+        inArray(optionRefundRequests.status, ['pending']),
       ),
     );
 }
