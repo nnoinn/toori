@@ -1,0 +1,135 @@
+// 운영자 확인으로 넘어온 옵션 환불 신청의 목록·건수 조회를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다 (S-111 ③ 4번, #825).
+
+import { eq } from 'drizzle-orm';
+import { afterAll, expect, it } from 'vitest';
+
+import {
+  customers,
+  optionRefundRequestItems,
+  optionRefundRequests,
+  orders,
+  shops,
+} from '@/db/schema';
+
+import {
+  createTestCustomer,
+  createTestOptionRefundRequest,
+  createTestReservation,
+  createTestShop,
+  type TestShop,
+} from '../../../../../tests/db/fixtures';
+import {
+  closeTestDb,
+  describeDb,
+  type TestTx,
+  withRollback,
+} from '../../../../../tests/db/test-db';
+import { countOptionRefundReviews, selectOptionRefundReviews } from './queries';
+
+const DAY = 24 * 60 * 60 * 1000;
+/** 다른 테스트의 신청보다 훨씬 이른 시각이라, 같은 DB에 다른 신청이 있어도 목록 맨 앞에 온다 */
+const at = (day: number, hm: string) => new Date(`2001-01-0${day}T${hm}:00+09:00`);
+/** 조회하는 시각 */
+const NOW = at(5, '10:00');
+
+const OPTIONS = [
+  { id: 'opt-long', name: '기장 추가', amount: 5_000 },
+  { id: 'opt-clinic', name: '클리닉', amount: 10_000 },
+  { id: 'opt-parts', name: '파츠', amount: 3_000 },
+];
+
+/** 방문 완료로 처리된 예약 하나와 그 옵션 환불 신청(기장 추가) */
+async function addRequest(
+  tx: TestTx,
+  shop: TestShop,
+  hour: number,
+  input: Parameters<typeof createTestOptionRefundRequest>[2],
+) {
+  const { customerId } = await createTestCustomer(tx);
+  const { reservation, order } = await createTestReservation(
+    tx,
+    shop,
+    customerId,
+    `${hour}:00`,
+    `${hour + 1}:00`,
+    'completed',
+    { visitResult: 'visited', visitRecordedAt: at(1, '12:00') },
+  );
+  await tx
+    .update(orders)
+    .set({ extraOptions: OPTIONS, optionsAmount: 18_000, amount: order.salePrice + 18_000 })
+    .where(eq(orders.id, order.id));
+  const requestId = await createTestOptionRefundRequest(tx, reservation.id, input);
+  return { requestId, reservation, customerId };
+}
+
+describeDb('운영자 옵션 환불 신청 조회 (실제 DB)', () => {
+  afterAll(closeTestDb);
+
+  it('운영자 확인과 답 기한이 지난 신청만 넘어온 지 오래된 순서로, 신청한 옵션만 주문 순서로 준다. 건수도 같은 신청을 센다', async () => {
+    await withRollback(async (tx) => {
+      const before = await countOptionRefundReviews(tx, NOW);
+      const shop = await createTestShop(tx, { status: 'approved' });
+      await tx.update(shops).set({ name: '옵션환불샵' }).where(eq(shops.id, shop.shopId));
+
+      // 넘기는 작업 전이지만 답 기한(1/4 10:00)이 지났다
+      const overdue = await addRequest(tx, shop, 9, { requestedAt: at(3, '10:00') });
+      // 1/3 10:00에 신청했지만 노쇼 처리로 먼저(1/3 11:00) 넘어왔다
+      const noShow = await addRequest(tx, shop, 10, {
+        requestedAt: at(3, '10:00'),
+        status: 'admin_review',
+      });
+      await tx
+        .update(optionRefundRequests)
+        .set({ escalatedAt: at(3, '11:00') })
+        .where(eq(optionRefundRequests.id, noShow.requestId));
+      await tx
+        .insert(optionRefundRequestItems)
+        .values({ requestId: noShow.requestId, optionId: 'opt-parts' });
+      await tx.update(customers).set({ name: '김하늘' }).where(eq(customers.id, noShow.customerId));
+      // 답 기한이 바로 지금인 신청도 넘어온 것이다
+      const dueNow = await addRequest(tx, shop, 11, {
+        requestedAt: new Date(NOW.getTime() - DAY),
+      });
+      // 아직 원장님이 답할 시간이 남았거나, 답했거나, 닫힌 신청은 나오지 않는다
+      const others = [
+        await addRequest(tx, shop, 12, { requestedAt: new Date(NOW.getTime() - DAY + 1000) }),
+        await addRequest(tx, shop, 13, {
+          requestedAt: at(1, '13:00'),
+          answered: { at: at(1, '14:00'), result: 'rejected' },
+        }),
+        await addRequest(tx, shop, 14, { requestedAt: at(1, '13:00'), status: 'closed' }),
+      ].map((made) => made.requestId);
+
+      const { rows } = await selectOptionRefundReviews(tx, NOW);
+      const mine = new Set([overdue, noShow, dueNow].map((made) => made.requestId));
+      expect(rows.filter((row) => mine.has(row.requestId)).map((row) => row.requestId)).toEqual([
+        noShow.requestId,
+        overdue.requestId,
+        dueNow.requestId,
+      ]);
+      expect(rows.some((row) => others.includes(row.requestId))).toBe(false);
+      expect(rows.find((row) => row.requestId === noShow.requestId)).toEqual({
+        requestId: noShow.requestId,
+        requestedAt: at(3, '10:00'),
+        answerDueAt: at(4, '10:00'),
+        escalatedAt: at(3, '11:00'),
+        reservationId: noShow.reservation.id,
+        reservationCode: noShow.reservation.code,
+        shopName: '옵션환불샵',
+        customerName: '김하늘',
+        optionNames: ['기장 추가', '파츠'],
+      });
+      expect(rows.find((row) => row.requestId === overdue.requestId)).toMatchObject({
+        escalatedAt: null,
+        optionNames: ['기장 추가'],
+      });
+
+      // 다른 테스트의 신청이 같은 DB에 있을 수 있어서 건수는 넣기 전과의 차이로 본다
+      expect(await countOptionRefundReviews(tx, NOW)).toEqual({
+        count: before.count + 3,
+        oldestAt: at(3, '11:00'),
+      });
+    });
+  });
+});

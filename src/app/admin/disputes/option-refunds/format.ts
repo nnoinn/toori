@@ -1,0 +1,35 @@
+// 운영자 옵션 환불 신청 화면(S-111 ③ 4번, #825)의 이름표와 주소. 목록·첫 화면 카드·예약 상세가 같이 쓴다.
+
+import type { OptionRefundItemResult, OptionRefundRequestStatus } from '@/db/schema/refunds';
+
+/** 운영자 확인으로 넘어온 신청 목록. 이의제기처럼 처리해서(12/10) 이의제기 메뉴 안에 둔다 */
+export const OPTION_REFUNDS_PATH = '/admin/disputes/option-refunds';
+
+/** 예약 상세의 '옵션 환불 신청' 칸 */
+export const OPTION_REFUND_SECTION_ID = 'option-refund';
+
+export function optionRefundDetailHref(reservationId: string): string {
+  return `/admin/reservations/${reservationId}#${OPTION_REFUND_SECTION_ID}`;
+}
+
+export const OPTION_REFUND_STATUS_LABELS: Record<OptionRefundRequestStatus, string> = {
+  pending: '원장님 답 기다림',
+  admin_review: '운영자 확인',
+  answered: '답함',
+  closed: '닫힘',
+};
+
+export const OPTION_REFUND_RESULT_LABELS: Record<OptionRefundItemResult, string> = {
+  refunded: '돌려줌',
+  rejected: '거절',
+};
+
+/**
+ * 운영자 확인으로 넘어온 이유. 답 기한 전에 넘어왔으면 원장님이 노쇼로 처리한 것이고, 아니면 24시간 안에 답하지 않은 것이다.
+ * 넘기는 작업(5분마다)이 돌기 전이면 escalatedAt이 비어 있고, 답 기한이 지난 것이다
+ */
+export function escalationReason(request: { escalatedAt: Date | null; answerDueAt: Date }): string {
+  const beforeDue =
+    request.escalatedAt !== null && request.escalatedAt.getTime() < request.answerDueAt.getTime();
+  return beforeDue ? '원장님이 노쇼로 처리함' : '24시간 안에 답하지 않음';
+}
