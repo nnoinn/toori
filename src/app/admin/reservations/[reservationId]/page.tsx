@@ -470,9 +470,7 @@ function OptionRefundList({
         <li key={request.requestId} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
           <p className="flex flex-wrap items-center gap-2">
             <span>{formatKstDateTime(request.requestedAt)} 손님 신청</span>
-            <Badge variant={request.status === 'admin_review' ? 'default' : 'secondary'}>
-              {request.statusLabel}
-            </Badge>
+            <Badge variant={request.badge.variant}>{request.badge.label}</Badge>
             {request.escalation ? (
               <span className="text-muted-foreground">{request.escalation}</span>
             ) : null}

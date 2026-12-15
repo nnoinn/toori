@@ -114,6 +114,7 @@ export function OptionRefundAction({
                       <label key={value} className="flex items-center gap-1.5">
                         <input
                           type="radio"
+                          className="accent-primary"
                           name={`${fieldId}-${line.id}`}
                           checked={answers[line.id] === value}
                           disabled={value === 'refund' && !canRefund}

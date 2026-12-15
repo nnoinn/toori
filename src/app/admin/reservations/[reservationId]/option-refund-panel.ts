@@ -15,7 +15,7 @@ import { toOptionRefundView } from '@/server/refunds/option-refund-request-view'
 import {
   escalationReason,
   OPTION_REFUND_RESULT_LABELS,
-  OPTION_REFUND_STATUS_LABELS,
+  OPTION_REFUND_STATUS_BADGES,
 } from '../../disputes/option-refunds/format';
 
 /** 신청한 옵션 한 줄 */
@@ -32,7 +32,7 @@ export type OptionRefundLine = {
 export type OptionRefundPanel = {
   requestId: string;
   status: OptionRefundRequestStatus;
-  statusLabel: string;
+  badge: (typeof OPTION_REFUND_STATUS_BADGES)[OptionRefundRequestStatus];
   requestedAt: Date;
   /** 원장님 답 기한. 원장님 답을 기다릴 때만 보여 준다 */
   answerDueAt: Date;
@@ -59,7 +59,7 @@ export function optionRefundPanels(
     return {
       requestId: request.id,
       status: view.status,
-      statusLabel: OPTION_REFUND_STATUS_LABELS[view.status],
+      badge: OPTION_REFUND_STATUS_BADGES[view.status],
       requestedAt: request.requestedAt,
       answerDueAt: request.answerDueAt,
       escalation:

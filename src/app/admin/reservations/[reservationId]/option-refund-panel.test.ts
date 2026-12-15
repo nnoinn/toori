@@ -64,7 +64,7 @@ describe('optionRefundPanels', () => {
     expect(panel({}, { refundedOptionIds: ['opt-clinic'] })).toEqual({
       requestId: 'q-1',
       status: 'admin_review',
-      statusLabel: '운영자 확인',
+      badge: { label: '운영자 확인', variant: 'warning' },
       requestedAt: new Date('2026-12-14T12:30:00+09:00'),
       answerDueAt: DUE,
       escalation: '24시간 안에 답하지 않음',
@@ -106,7 +106,7 @@ describe('optionRefundPanels', () => {
         escalatedAt: null,
         answerDueAt: new Date(NOW.getTime() + 1),
       }),
-    ).toMatchObject({ statusLabel: '원장님 답 기다림', escalation: null, action: null });
+    ).toMatchObject({ badge: { label: '원장님 답 기다림' }, escalation: null, action: null });
   });
 
   it('노쇼면 거절만 할 수 있고, 방문·노쇼 처리 전이면 처리를 먼저 하라고 한다', () => {
@@ -137,7 +137,7 @@ describe('optionRefundPanels', () => {
         { refundedOptionIds: ['opt-clinic'] },
       ),
     ).toMatchObject({
-      statusLabel: '답함',
+      badge: { label: '답함', variant: 'muted' },
       escalation: '24시간 안에 답하지 않음',
       lines: [
         { id: 'opt-long', resultLabel: '거절', alreadyRefunded: false },

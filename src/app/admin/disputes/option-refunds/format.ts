@@ -12,11 +12,15 @@ export function optionRefundDetailHref(reservationId: string): string {
   return `/admin/reservations/${reservationId}#${OPTION_REFUND_SECTION_ID}`;
 }
 
-export const OPTION_REFUND_STATUS_LABELS: Record<OptionRefundRequestStatus, string> = {
-  pending: '원장님 답 기다림',
-  admin_review: '운영자 확인',
-  answered: '답함',
-  closed: '닫힘',
+/** 상태 배지(#587): 운영자가 답할 것은 주황, 끝난 것은 회색, 닫힌 것은 흐린 회색 테두리 */
+export const OPTION_REFUND_STATUS_BADGES: Record<
+  OptionRefundRequestStatus,
+  { label: string; variant: 'soft' | 'warning' | 'muted' | 'faded' }
+> = {
+  pending: { label: '원장님 답 기다림', variant: 'soft' },
+  admin_review: { label: '운영자 확인', variant: 'warning' },
+  answered: { label: '답함', variant: 'muted' },
+  closed: { label: '닫힘', variant: 'faded' },
 };
 
 export const OPTION_REFUND_RESULT_LABELS: Record<OptionRefundItemResult, string> = {
