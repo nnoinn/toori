@@ -4,13 +4,15 @@
 // 쓰는 곳: 운영자 '활동이 줄어든 샵'(고른 샵에 알림, A-112). 다음에 쓸 곳: 운영자 회원 목록(A-109 ③), 원장님 매물 목록(S-206 ②)
 // - 고른 것은 지금 보이는 줄로만 센다. 새로 읽어 사라진 줄은 저절로 빠진다(row-checks-rules.ts)
 // - SelectableRow 줄 안에 둬도 된다. 체크 칸은 줄 안의 입력 칸이라, 두 번 눌러도 상세로 가지 않고 Enter도 상세를 열지 않는다.
-//   체크는 칸을 누르거나 Space로 한다(브라우저 기본 체크 칸)
+//   체크는 칸을 누르거나 Space로 한다(브라우저 기본 체크 칸). 체크 칸을 눌러도 SelectableRow의 '한 줄 선택'(진한 색)은
+//   옮기지 않고, 고른 줄은 쓰는 쪽에서 CHECKED_ROW_CLASS(연한 색)로 칠한다(지메일처럼 고른 줄이 모두 같은 색, 12/15)
 // - 누르는 자리는 체크 칸 둘레까지 넓다(32px). 화면 읽기 프로그램은 label을 읽는다
 // 쓰는 법:
 //   const checks = useRowChecks(rows.map((row) => row.id));
 //   <CheckedBar count={checks.checkedIds.length} unit="곳" onClear={checks.clear}>…고른 줄에 할 일 버튼…</CheckedBar>
 //   <thead><tr><th><AllRowsCheck state={checks.allState} onToggle={checks.toggleAll} label="보이는 샵 모두 고르기" /></th>…</tr></thead>
-//   <SelectableRow …><td><RowCheck checked={checks.isChecked(row.id)} onToggle={() => checks.toggle(row.id)} label={`${row.name} 고르기`} /></td>…
+//   <SelectableRow … className={checks.isChecked(row.id) ? CHECKED_ROW_CLASS : undefined}>
+//     <td><RowCheck checked={checks.isChecked(row.id)} onToggle={() => checks.toggle(row.id)} label={`${row.name} 고르기`} /></td>…
 
 import { useEffect, useRef, useState } from 'react';
 
@@ -40,6 +42,14 @@ export function useRowChecks(ids: readonly string[]) {
   };
 }
 
+/** 고른 줄의 배경. SelectableRow의 한 줄 선택(bg-primary/10)보다 연하다 */
+export const CHECKED_ROW_CLASS = 'bg-primary/5';
+
+/** 체크 칸을 누르거나 칸에 들어온 것이 줄(SelectableRow)의 한 줄 선택으로 번지지 않게 한다 */
+function keepInCheck(event: React.SyntheticEvent) {
+  event.stopPropagation();
+}
+
 /** 체크 칸 둘레를 누르는 자리로 넓힌다(label이라 줄의 두 번 누르기·Enter와 겹치지 않는다) */
 const HIT_AREA =
   'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-muted has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:ring-2 has-focus-visible:ring-ring/50';
@@ -61,7 +71,7 @@ export function RowCheck({
   className?: string;
 }) {
   return (
-    <label className={cn(HIT_AREA, className)}>
+    <label className={cn(HIT_AREA, className)} onClick={keepInCheck} onFocus={keepInCheck}>
       <input
         type="checkbox"
         className={CHECKBOX}

@@ -6,7 +6,13 @@
 
 import { useState } from 'react';
 
-import { AllRowsCheck, CheckedBar, RowCheck, useRowChecks } from '@/components/ui/row-checks';
+import {
+  AllRowsCheck,
+  CHECKED_ROW_CLASS,
+  CheckedBar,
+  RowCheck,
+  useRowChecks,
+} from '@/components/ui/row-checks';
 import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { cn } from '@/lib/utils';
 
@@ -77,6 +83,7 @@ export function InactiveShopTable({ rows }: { rows: InactiveShopRowView[] }) {
                 id={row.shopId}
                 href={`/admin/shops/${row.shopId}`}
                 title="두 번 누르면 샵 상세"
+                className={checked.has(row.shopId) ? CHECKED_ROW_CLASS : undefined}
               >
                 <td className={CHECK_CELL}>
                   <RowCheck

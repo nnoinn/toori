@@ -6,7 +6,13 @@
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { AllRowsCheck, CheckedBar, RowCheck, useRowChecks } from '@/components/ui/row-checks';
+import {
+  AllRowsCheck,
+  CHECKED_ROW_CLASS,
+  CheckedBar,
+  RowCheck,
+  useRowChecks,
+} from '@/components/ui/row-checks';
 import { SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 
 const ROWS = [
@@ -51,7 +57,11 @@ export function RowChecksDemo() {
         </thead>
         <SelectableRows>
           {ROWS.map((row) => (
-            <SelectableRow key={row.id} id={row.id}>
+            <SelectableRow
+              key={row.id}
+              id={row.id}
+              className={checks.isChecked(row.id) ? CHECKED_ROW_CLASS : undefined}
+            >
               <td className="w-12 py-1.5 pl-3 align-top">
                 <RowCheck
                   checked={checks.isChecked(row.id)}
