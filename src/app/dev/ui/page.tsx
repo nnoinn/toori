@@ -10,6 +10,8 @@ import { SlotCard } from '@/components/ui/slot-card';
 import { EmptyState, ErrorState, LoadingCards } from '@/components/ui/state';
 import { getRequestNow } from '@/lib/request-time';
 
+import { RowChecksDemo } from './row-checks-demo';
+
 export const metadata: Metadata = { title: '공통 UI 미리보기' };
 
 // 공통 UI 미리보기(개발용). 로컬과 Vercel 미리보기에서만 열리고 운영 배포에서는 404다.
@@ -48,6 +50,11 @@ export default function UiPreviewPage() {
         <Suspense fallback={<span>…</span>}>
           <SampleHoldTimer />
         </Suspense>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h2 className="font-semibold">여러 줄 고르기 RowCheck·AllRowsCheck·CheckedBar</h2>
+        <RowChecksDemo />
       </section>
 
       <section className="flex flex-col gap-2">

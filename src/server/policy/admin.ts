@@ -20,3 +20,9 @@ export const STUCK_CANCEL_MINUTES = 30;
  * [연락함]을 남긴 지 이 날수가 안 된 샵은 운영자 첫 화면 카드 수에서 뺀다(목록에는 남는다, 🟡)
  */
 export const INACTIVE_SHOP_DAYS = 14;
+
+/**
+ * 활동이 줄어든 샵 목록에 한 번에 보여 주는 샵 수(오래 멈춘 샵부터, 넘으면 "외 N곳"). 체크 칸으로 고른 샵에 한꺼번에 보내는
+ * 알림도 한 번에 이 수까지다(12/15 nnoinn, 보이는 줄만 고를 수 있다)
+ */
+export const INACTIVE_SHOP_LIST_MAX = 200;
