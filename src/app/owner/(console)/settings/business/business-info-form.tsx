@@ -17,7 +17,12 @@ import { Label } from '@/components/ui/label';
 import { BUSINESS_NUMBER_INPUT, formatBusinessNumber } from '@/lib/business-number';
 import { getBusinessDocUrl } from '@/server/storage/upload';
 
-import { type BusinessInput, validateBusinessInput } from '../../../business-fields';
+import {
+  BUSINESS_DOC_PHOTO_TIP,
+  REVIEW_RESULT_NOTICE,
+  type BusinessInput,
+  validateBusinessInput,
+} from '../../../business-fields';
 import { FieldError, fieldA11y, FormField } from '../../../form-field';
 import { BUSINESS_DOC_ACCEPT, uploadBusinessDoc } from '../../../join/business-doc';
 import { type BusinessFieldErrors, saveBusinessInfo } from './actions';
@@ -222,6 +227,7 @@ function BusinessInfoEditor({
               ) : null}
             </div>
             <FieldError id="businessDocPath" error={errors.businessDocPath} />
+            <p className="text-xs text-muted-foreground">{BUSINESS_DOC_PHOTO_TIP}</p>
           </div>
 
           {/* 카드 하나만 저장하는 화면이라 [저장]을 카드 안 오른쪽 아래에 둔다(정산 계좌·외부 링크와 같게) */}
@@ -236,6 +242,9 @@ function BusinessInfoEditor({
               >
                 {status.text}
               </span>
+            ) : rejected ? (
+              // 반려 뒤 다시 신청해도 가입 때처럼 심사하고 결과는 알림으로 간다(A-115 ②). AI가 본다는 말은 두지 않는다(12/15)
+              <span className="text-sm text-muted-foreground">{REVIEW_RESULT_NOTICE}</span>
             ) : null}
             <Button type="submit" size="lg" disabled={busy}>
               {pending ? '저장 중…' : rejected ? '고쳐서 다시 신청하기' : '저장'}
