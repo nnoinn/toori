@@ -89,6 +89,7 @@ export async function readBatchCandidates(
         // 지급일 기준 시각에 확인 중이었던 이의제기(그 뒤에 결론)는 그날 묶지 않는다
         not(disputeHandledSince(reservations.id, input.cutoff)),
         // 지급일 기준 시각에 답을 기다리던 옵션 환불 신청(그 뒤에 답함)도 같다(S-111 ③)
+        not(optionRefundAnsweredSince(reservations.id, input.cutoff)),
         or(
           and(eq(reservations.status, 'completed'), lt(reservations.visitRecordedAt, input.cutoff)),
           and(eq(reservations.status, 'cancelled'), lt(reservations.cancelledAt, input.cutoff)),

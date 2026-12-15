@@ -73,7 +73,7 @@ function countOpenOptionRefunds(db: DbReader, customerId: string) {
       .select({ value: count() })
       .from(optionRefundRequests)
       .innerJoin(reservations, eq(reservations.id, optionRefundRequests.reservationId))
-      .where(isOpenOptionRefundRequest),
+      .where(and(eq(reservations.customerId, customerId), isOpenOptionRefundRequest)),
   );
 }
 

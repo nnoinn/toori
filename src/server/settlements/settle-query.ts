@@ -49,7 +49,7 @@ export const settleTargetColumns = {
   visitRecordedAt: reservations.visitRecordedAt,
   cancelledAt: reservations.cancelledAt,
   // 거절된 옵션 환불 신청이 있으면 이의제기 접수 기한이 늦어진다(S-111 ③)
-  optionRejectedAt: sql<Date | null>`null::timestamptz`,
+  optionRejectedAt: optionRejectedAt(reservations.id),
   cancelActor: reservations.cancelActor,
   startAt: slots.startAt,
   voidedAt: reservations.voidedAt,
@@ -63,9 +63,9 @@ export const settleTargetColumns = {
  * reservations를 조인한 쿼리에서 쓴다
  */
 export const disputeHoldColumns = {
-  hasOpenDispute: sql<boolean>`${hasOpenDispute(reservations.id)}`,
+  hasOpenDispute: sql<boolean>`(${hasOpenDispute(reservations.id)} or ${hasOpenOptionRefund(reservations.id)})`,
   openDisputeReceivedAt:
-    sql<Date | null>`least(${openDisputeReceivedAt(reservations.id)}, null::timestamptz)`.mapWith(
+    sql<Date | null>`least(${openDisputeReceivedAt(reservations.id)}, ${openOptionRefundRequestedAt(reservations.id)})`.mapWith(
       disputes.receivedAt,
     ),
 };
