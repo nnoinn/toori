@@ -1,0 +1,26 @@
+{
+  "about": "법인 네일(PDF), 등록증은 ㈜, 신청은 (주)",
+  "files": ["n05-corporate-nail.pdf"],
+  "expect": {
+    "group": "정상",
+    "isBusinessRegistration": true,
+    "values": {
+      "businessRegistrationNumber": "109-81-77420",
+      "businessName": "㈜샘플네일랩",
+      "representativeName": "정샘플",
+      "openedOn": "2018-01-09",
+      "address": "경기도 안산시 상록구 항가울로 22, 1층 (본오동)",
+      "businessType": "서비스업",
+      "businessItem": "네일미용업"
+    },
+    "applied": {
+      "businessRegistrationNumber": "109-81-77420",
+      "businessName": "(주)샘플네일랩",
+      "representativeName": "정샘플",
+      "openedOn": "2018-01-09",
+      "roadAddress": "경기 안산시 상록구 항가울로 22",
+      "jibunAddress": "경기 안산시 상록구 본오동 880-1"
+    },
+    "issues": [[]]
+  }
+}

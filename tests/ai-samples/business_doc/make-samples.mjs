@@ -1,20 +1,76 @@
-// 사업자등록증 견본(A-115 견본 품질 시험)을 samples.json대로 files/에 만든다.
+// 사업자등록증 견본(A-115 견본 품질 시험)을 sample-list.mjs대로 만든다. 견본 파일과 정답(같은 이름의 .json)을 같이 만들어 둘이 어긋나지 않게 한다.
 // - 값은 모두 지어낸 것이고, 모든 장에 큰 '견본' 표시와 '지어낸 값으로 만든 시험용 문서' 문구를 넣는다. 국세청 로고·직인은 넣지 않는다
 // - 이 컴퓨터에 깔린 크롬으로 HTML을 찍는다(Playwright의 channel: 'chrome'). 브라우저를 내려받지 않는다
 // - 흐림·잘림·돌림·빛 반사·화면 사진·어두움은 화면 효과(CSS)로 만든다
 // 실행: node tests/ai-samples/business_doc/make-samples.mjs [견본 id ...]   (id를 적지 않으면 모두)
+//       node tests/ai-samples/business_doc/make-samples.mjs --answers        (사진은 그대로 두고 정답만 모두 다시 쓴다)
 // 견본은 레포에 올려 두고 그대로 다시 시험한다. 다시 만들면 글꼴에 따라 사진이 조금 달라질 수 있어서, 고칠 장만 다시 만든다
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright-core';
 
+import { PEOPLE, SAMPLES } from './sample-list.mjs';
+
 const HERE = new URL('./', import.meta.url);
-const { people, samples } = JSON.parse(await readFile(new URL('samples.json', HERE), 'utf8'));
+const require = createRequire(import.meta.url);
 
 /** 견본 한 장에 찍을 값: 사람·샵 값에 그 장만의 값(print)을 덮는다 */
 function printedValues(sample) {
-  return { ...people[sample.person], ...sample.print };
+  return { ...PEOPLE[sample.person], ...sample.print };
+}
+
+/** 정답. 모양은 src/server/shops/business-doc-sample-score.ts의 BusinessDocSampleExpect */
+function answerOf(sample) {
+  const person = PEOPLE[sample.person];
+  const printed = printedValues(sample);
+  const values = {
+    businessRegistrationNumber: printed.number,
+    businessName: printed.name,
+    representativeName: printed.rep,
+    openedOn: printed.opened,
+    address: printed.address,
+    businessType: printed.type,
+    businessItem: printed.item,
+  };
+  for (const field of sample.expect.unreadable ?? []) values[field] = null;
+  return {
+    about: sample.title,
+    files: [sample.file],
+    expect: {
+      group: sample.group,
+      isBusinessRegistration: sample.expect.isBusinessRegistration,
+      values,
+      applied: {
+        businessRegistrationNumber: sample.apply?.number ?? person.number,
+        businessName: sample.apply?.name ?? person.applied.name ?? person.name,
+        representativeName: sample.apply?.rep ?? person.rep,
+        openedOn: sample.apply?.opened ?? person.opened,
+        roadAddress: person.applied.roadAddress,
+        jibunAddress: person.applied.jibunAddress,
+      },
+      issues: sample.expect.issues,
+    },
+  };
+}
+
+/** 정답 파일을 쓰고 레포의 글 모양(Prettier)으로 맞춘다 */
+async function writeAnswers(targets) {
+  const paths = targets.map((sample) =>
+    fileURLToPath(new URL(sample.file.replace(/\.[^.]+$/, '.json'), HERE)),
+  );
+  for (const [i, sample] of targets.entries()) {
+    await writeFile(paths[i], `${JSON.stringify(answerOf(sample), null, 2)}\n`);
+  }
+  execFileSync(process.execPath, [
+    require.resolve('prettier/bin/prettier.cjs'),
+    '--log-level=warn',
+    '--write',
+    ...paths,
+  ]);
 }
 
 const escapeHtml = (value) =>
@@ -274,9 +330,10 @@ function effectStyle(effects) {
     if (e.type === 'glare')
       css.push(`.doc::after { content: ''; position: absolute; inset: 0; pointer-events: none;
         background: radial-gradient(ellipse ${e.size}% ${e.size * 0.7}% at ${e.x}% ${e.y}%, rgba(255,255,255,${e.alpha}), rgba(255,255,255,${e.alpha * 0.6}) 45%, rgba(255,255,255,0) 100%); }`);
+    // 등록번호 뒷자리를 완전히 덮는다(가운데는 불투명한 흰색). 옅게라도 보이면 AI가 진짜 번호를 읽는다(12/15 리뷰 #857)
     if (e.type === 'glareNumber')
-      css.push(`.v-number::after { content: ''; position: absolute; left: 42%; right: -30px; top: -14px; bottom: -14px;
-        background: radial-gradient(ellipse at 55% 50%, rgba(255,255,255,.99) 55%, rgba(255,255,255,.85) 75%, rgba(255,255,255,0) 100%); }`);
+      css.push(`.v-number::after { content: ''; position: absolute; left: 34%; right: -60px; top: -26px; bottom: -26px;
+        background: radial-gradient(ellipse closest-side, #fff 78%, rgba(255,255,255,.9) 86%, rgba(255,255,255,0) 100%); }`);
     if (e.type === 'screen') {
       css.push(`.stage { padding: 70px; background: #111; }`);
       css.push(
@@ -317,8 +374,15 @@ async function clipFor(page, effects) {
   return { x: box.x, y: box.y, width: box.width, height: target.y - 6 - box.y };
 }
 
-const wanted = new Set(process.argv.slice(2));
-const targets = samples.filter((s) => wanted.size === 0 || wanted.has(s.id));
+const args = process.argv.slice(2);
+if (args.includes('--answers')) {
+  await writeAnswers(SAMPLES);
+  console.log(`정답 ${SAMPLES.length}개를 다시 썼어요`);
+  process.exit(0);
+}
+const wanted = new Set(args);
+const targets = SAMPLES.filter((s) => wanted.size === 0 || wanted.has(s.id));
+await writeAnswers(targets);
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const page = await browser.newPage({
@@ -327,7 +391,7 @@ try {
   });
   for (const sample of targets) {
     await page.setContent(pageHtml(sample), { waitUntil: 'load' });
-    const out = new URL(`files/${sample.file}`, HERE);
+    const out = new URL(sample.file, HERE);
     if (sample.file.endsWith('.pdf')) {
       await page.emulateMedia({ media: 'screen' });
       const pdf = await page.pdf({
@@ -349,7 +413,7 @@ try {
         : await page.locator('.stage').screenshot(options);
       await writeFile(out, image);
     }
-    console.log(`만듦 ${sample.id} → files/${sample.file}`);
+    console.log(`만듦 ${sample.id} → ${sample.file}`);
   }
 } finally {
   await browser.close();
