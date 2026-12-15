@@ -201,7 +201,7 @@ export function VisitAction({
             </p>
           ) : null}
           <div className="flex flex-col gap-2">
-            <Label htmlFor={reasonId}>사유</Label>
+            <Label htmlFor={reasonId}>{rejecting ? '처리 사유' : '사유'}</Label>
             <Textarea
               id={reasonId}
               value={reason}
