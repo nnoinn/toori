@@ -46,7 +46,7 @@ async function readPickedDesigners(
   const rows = await db
     .select({ id: designers.id, name: designers.name })
     .from(designers)
-    .where(and(eq(designers.shopId, shopId), inArray(designers.id, [...designerIds])));
+    .where(inArray(designers.id, [...designerIds]));
   const byId = new Map(rows.map((row) => [row.id, row]));
   const picked = designerIds.flatMap((id) => byId.get(id) ?? []);
   return picked.length === designerIds.length ? picked : null;
@@ -256,7 +256,7 @@ export async function partialCloseInDb(
         window.ranges.map((range) => ({
           windowId: window.windowId,
           designerName: designer?.name ?? null,
-          designerId: designer?.id ?? null,
+          designerId: null,
           startAt: range.start,
           endAt: range.end,
           createdBy,

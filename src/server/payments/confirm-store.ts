@@ -190,7 +190,7 @@ export async function confirmPaidOrder(
         shopId: slot.shopId,
         startAt: slot.startAt,
         endAt: slot.endAt,
-        designerId: slot.designerId,
+        designerId: null,
       },
       slotId: order.slotId,
       now: input.paidAt,

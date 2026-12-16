@@ -17,13 +17,6 @@ FROM (
   ORDER BY d."shop_id", d."name", (d."hidden_at" IS NULL) DESC, d."created_at", d."id"
 ) p
 WHERE p."shop_id" = m."shop_id" AND p."name" = m."designer_name" AND m."designer_id" IS DISTINCT FROM p."id";--> statement-breakpoint
-UPDATE "slots" s SET "designer_id" = p."id"
-FROM (
-  SELECT DISTINCT ON (d."shop_id", d."name") d."shop_id", d."name", d."id"
-  FROM "designers" d
-  ORDER BY d."shop_id", d."name", (d."hidden_at" IS NULL) DESC, d."created_at", d."id"
-) p
-WHERE p."shop_id" = s."shop_id" AND p."name" = s."designer_name" AND s."designer_id" IS DISTINCT FROM p."id";--> statement-breakpoint
 UPDATE "slot_window_menus" wm SET "designer_id" = p."id"
 FROM "slot_windows" w, (
   SELECT DISTINCT ON (d."shop_id", d."name") d."shop_id", d."name", d."id"
@@ -59,7 +52,7 @@ BEGIN
       AND s."id" <> NEW."id"
       AND s."status" = 'reserved'
       AND tstzrange(s."start_at", s."end_at") && tstzrange(NEW."start_at", NEW."end_at")
-      AND (s."designer_id" IS NULL OR NEW."designer_id" IS NULL OR s."designer_id" = NEW."designer_id")
+      AND (s."designer_name" IS NULL OR NEW."designer_name" IS NULL OR s."designer_name" = NEW."designer_name")
   ) THEN
     RAISE EXCEPTION '같은 시간에 이미 예약된 매물이 있어요'
       USING ERRCODE = 'exclusion_violation', CONSTRAINT = 'slots_same_time_reserved';
@@ -94,7 +87,7 @@ CREATE OR REPLACE FUNCTION "slot_windows_designer_overlap"("target_id" uuid) RET
     WHERE w."id" = "target_id"
       AND w."status" IN ('scheduled', 'published')
       AND w."end_at" > w."start_at"
-      AND (wm."designer_id" IS NULL OR om."designer_id" IS NULL OR wm."designer_id" = om."designer_id")
+      AND (wm."designer_name" IS NULL OR om."designer_name" IS NULL OR wm."designer_name" = om."designer_name")
   );
 $$;--> statement-breakpoint
 DROP TRIGGER "slot_window_menus_no_overlap" ON "slot_window_menus";--> statement-breakpoint
