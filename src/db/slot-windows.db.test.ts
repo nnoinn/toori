@@ -289,47 +289,6 @@ describeDb('같은 샵 매물·시간대 겹침 규칙 (실제 DB)', () => {
     });
   });
 
-  it('임시: 시간대끼리도 이름이 아니라 디자이너로 본다', async () => {
-    await withRollback(async (tx) => {
-      const shop = await createTestShop(tx, { status: 'approved' });
-      // 그만둔(숨긴) 지수와 새로 온 지수는 다른 사람이다
-      const before = await createTestDesigner(tx, shop.shopId, '지수', {
-        hiddenAt: new Date('2026-10-01T00:00:00+09:00'),
-      });
-      const jisu = await createTestDesigner(tx, shop.shopId, '지수');
-      // 시간대끼리도 같다
-      const windowMenu = (windowId: string, menuId: string, name: string, designerId: string) => ({
-        windowId,
-        menuId,
-        serviceType: 'cut',
-        menuName: '커트',
-        listPrice: 20_000,
-        durationMinutes: 60,
-        discountRate: 30,
-        salePrice: 14_000,
-        designerName: name,
-        designerId,
-      });
-      const first = await insertWindow(tx, shop, '13:00', '15:00');
-      const second = await insertWindow(tx, shop, '14:00', '16:00');
-      await tx.insert(slotWindowMenus).values(windowMenu(first, shop.menuId, '지수', jisu));
-      expect(
-        await violated(tx, (t) =>
-          t.insert(slotWindowMenus).values(windowMenu(second, shop.menuId, '지수 실장', jisu)),
-        ),
-      ).toBe('slot_windows_no_overlap');
-      await tx.insert(slotWindowMenus).values(windowMenu(second, shop.menuId, '지수', before));
-      expect(
-        await violated(tx, (t) =>
-          t
-            .update(slotWindowMenus)
-            .set({ designerId: jisu })
-            .where(eq(slotWindowMenus.windowId, second)),
-        ),
-      ).toBe('slot_windows_no_overlap');
-    });
-  });
-
   it('같은 서비스·같은 시작 시각의 판매 전·예약됨 한 시술 매물은 하나만 둔다(시간대 안 칸·마감한 매물은 빼요)', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });

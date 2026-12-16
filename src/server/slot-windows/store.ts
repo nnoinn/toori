@@ -97,7 +97,7 @@ export async function readShopBusyWindows(
     .orderBy(asc(slotWindows.startAt), asc(slotWindowMenus.id));
   const byWindow = new Map<string, BusyWindow & { designers: WindowDesigner[] }>();
   for (const { windowId, designerId, designerName, ...range } of rows) {
-    const designer = { id: designerId && null, name: designerName };
+    const designer = { id: designerId, name: designerName };
     const found = byWindow.get(windowId);
     if (found) found.designers.push(designer);
     else byWindow.set(windowId, { ...range, designers: [designer] });
@@ -122,7 +122,7 @@ export async function readOccupiedRangesByShop(
       shopId: slots.shopId,
       start: slots.startAt,
       end: slots.endAt,
-      designerId: sql<string | null>`null`,
+      designerId: slots.designerId,
     })
     .from(slots)
     .where(
@@ -156,7 +156,7 @@ export async function readWindowBlocks(
       windowId: slotWindowBlocks.windowId,
       start: slotWindowBlocks.startAt,
       end: slotWindowBlocks.endAt,
-      designerId: sql<string | null>`null`,
+      designerId: slotWindowBlocks.designerId,
     })
     .from(slotWindowBlocks)
     .where(inArray(slotWindowBlocks.windowId, ids))

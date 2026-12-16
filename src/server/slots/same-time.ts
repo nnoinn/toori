@@ -108,11 +108,7 @@ export function sameTimeHeldSql(now: Date, viewerCustomerId?: string | null): SQ
     eq(other.shopId, slots.shopId),
     lt(other.startAt, slots.endAt),
     gt(other.endAt, slots.startAt),
-    or(
-      isNull(other.designerId),
-      isNull(slots.designerId),
-      eq(other.designerName, slots.designerName),
-    ),
+    or(isNull(other.designerId), isNull(slots.designerId), eq(other.designerId, slots.designerId)),
     ne(other.id, slots.id),
     // 미리 올린 매물은 게시 시각이 지나도 DB 상태가 scheduled다(#764)
     inArray(other.status, ['scheduled', 'published']),
