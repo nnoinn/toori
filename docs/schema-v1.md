@@ -276,7 +276,7 @@ erDiagram
 | intro | text, null | 소개(선택) |
 | photo_path | text, null | 사진(선택). 공개 버킷 `shop-images`의 그 샵 폴더 경로. 서버가 만든 경로만 저장한다 |
 | sort_order | integer | 고르는 목록·손님 화면 순서 |
-| hidden_at | timestamptz, null | 숨김(삭제 대신). 숨긴 디자이너는 고르는 목록에서 빠지고 지난 매물·예약은 그대로 이어진다 |
+| hidden_at | timestamptz, null | 숨김(삭제 대신). 숨긴 디자이너는 고르는 목록에서 빠지고 지난 매물·예약은 그대로 이어진다. 숨길 때 그 디자이너의 메뉴도 숨기고 사진을 지우며, 판매 전 매물은 고른 대로 사유 `designer_hidden`으로 마감하거나 그대로 둔다(`hideDesignerInDb`, DESIGNER-03) |
 | created_at, updated_at | timestamptz | |
 
 - check `designers_name_check`·`designers_title_check`·`designers_intro_check`: 앞뒤 공백 없이 1자 이상, 이름 20자·직급 10자·소개 200자까지(정책 값 `DESIGNER_NAME_MAX`·`DESIGNER_TITLE_MAX`·`DESIGNER_INTRO_MAX`, 같은지는 DB 테스트가 본다). 글자 수는 한글도 한 글자로 센다.
@@ -550,7 +550,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | --- | --- | --- |
 | id | uuid PK | |
 | window_id | uuid → slot_windows | 막은 시간대(인덱스 `slot_window_blocks_window_id_idx`) |
-| designer_name | text, null | 막을 때 그 디자이너의 이름을 남긴다. 비우면 [전체]다. check `slot_window_blocks_designer_name_check`(메뉴·매물과 같은 규칙) |
+| designer_name | text, null | 막을 때 그 디자이너의 이름을 남긴다. 비우면 [전체]다. 디자이너를 숨기며 [모두 마감]하면(S-414) 다른 디자이너의 서비스가 같이 든 시간대에 숨긴 디자이너의 시간을 처음부터 끝까지 막는 줄이 남는다. check `slot_window_blocks_designer_name_check`(메뉴·매물과 같은 규칙) |
 | designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비우면 그 시간대의 모든 서비스를 막고([전체]), 있으면 그 디자이너의 서비스와 '정하지 않음' 서비스를 막는다(S-110 묶음 규칙, 0039). 같은 샵 디자이너인지는 저장 함수가 본다 |
 | start_at, end_at | timestamptz | 막은 시간. check `slot_window_blocks_time_order_check`(끝 > 시작) |
 | created_by | uuid → profiles | 마감한 원장님 |

@@ -11,6 +11,17 @@ import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
 import { isUuid } from '@/lib/uuid';
 import { requireShopOwner } from '@/server/auth';
+import {
+  DESIGNER_HIDE_ERRORS,
+  type DesignerHideCounts,
+  isHideListings,
+} from '@/server/designers/hide';
+import {
+  hideDesignerInDb,
+  previewHideInDb,
+  showDesignerFailure,
+  showDesignerInDb,
+} from '@/server/designers/hide-store';
 import { assertShopImagePath, STORAGE_BUCKETS } from '@/server/storage';
 import { createSupabaseAdminClient } from '@/server/supabase/admin';
 
@@ -127,6 +138,62 @@ export async function reorderDesigners(
   const saved = await getDb().transaction((tx) => saveDesignerOrder(tx, shopId, designerIds));
   refresh();
   return saved ? ok(null) : fail('DESIGNER_ORDER_CHANGED', DESIGNER_ERRORS.ORDER_CHANGED);
+}
+
+/**
+ * 숨기기 전에 보여 줄 수(같이 숨길 메뉴, [모두 마감]이면 마감할 매물·시간대, 남는 것). 아무것도 바꾸지 않는다.
+ * 판매 전 매물이 있으면(hasUnsoldListings) [모두 마감]·[그대로 두기] 중 고르는 창을 보여 준다
+ */
+export async function previewHideDesigner(
+  shopId: string,
+  designerId: string,
+): Promise<Result<DesignerHideCounts>> {
+  const auth = await requireShopOwner(shopId);
+  if (!auth.ok) return auth;
+  if (!isUuid(designerId)) return fail('DESIGNER_NOT_FOUND', DESIGNER_HIDE_ERRORS.NOT_FOUND);
+  return previewHideInDb(getDb(), { shopId, designerId }, await getRequestNow());
+}
+
+/**
+ * 디자이너를 숨긴다(지우지 않는다). 그 디자이너의 메뉴도 같이 숨기고 사진 파일을 지운다.
+ * listings: 판매 전 매물을 모두 마감('close')할지 그대로 둘지('keep'). 판매 전 매물이 없어도 'close'로 부른다.
+ * 실제로 숨기고 마감한 수를 돌려준다(미리보기와 다를 수 있다: 그사이 손님이 결제를 시작한 매물은 남긴다)
+ */
+export async function hideDesigner(
+  shopId: string,
+  designerId: string,
+  listings: unknown,
+): Promise<Result<DesignerHideCounts>> {
+  const auth = await requireShopOwner(shopId);
+  if (!auth.ok) return auth;
+  if (!isUuid(designerId)) return fail('DESIGNER_NOT_FOUND', DESIGNER_HIDE_ERRORS.NOT_FOUND);
+  if (!isHideListings(listings)) {
+    return fail('INVALID_INPUT', DESIGNER_HIDE_ERRORS.INVALID_LISTINGS);
+  }
+  const now = await getRequestNow();
+  const hidden = await getDb().transaction((tx) =>
+    hideDesignerInDb(tx, { shopId, designerId, listings, hiddenBy: auth.data.userId, now }),
+  );
+  if (!hidden.ok) return hidden;
+  const { photoPath, ...counts } = hidden.data;
+  if (photoPath) await removeFiles([photoPath]);
+  refresh();
+  return ok(counts);
+}
+
+/** 숨긴 디자이너를 보이는 목록 맨 뒤로 다시 보이게 한다. 메뉴는 숨긴 채 두고 원장님이 메뉴에서 하나씩 켠다 */
+export async function showDesigner(shopId: string, designerId: string): Promise<Result<null>> {
+  const auth = await requireShopOwner(shopId);
+  if (!auth.ok) return auth;
+  if (!isUuid(designerId)) return fail('DESIGNER_NOT_FOUND', DESIGNER_HIDE_ERRORS.NOT_FOUND);
+  let shown: Result<null>;
+  try {
+    shown = await getDb().transaction((tx) => showDesignerInDb(tx, { shopId, designerId }));
+  } catch (error) {
+    return { ok: false, error: showDesignerFailure(error) };
+  }
+  if (shown.ok) refresh();
+  return shown;
 }
 
 /**
