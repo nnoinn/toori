@@ -237,8 +237,7 @@ export async function partialCloseInDb(
         window.ranges.map((range) => ({
           windowId: window.windowId,
           designerName,
-          designerId:
-            designerName === null ? null : (blockedDesigners.get(designerName)?.id ?? null),
+          designerId: designerName === null ? null : (blockedDesigners.get('')?.id ?? null),
           startAt: range.start,
           endAt: range.end,
           createdBy,
