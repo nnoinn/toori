@@ -451,6 +451,26 @@ describeDb('같은 시간 매물 연동 (실제 DB)', () => {
     });
   });
 
+  it('같은 시간에 다른 디자이너의 예약이 있어도 결제를 확정한다(팔린 것으로 보고 자동 취소하지 않는다)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const jisu = await addSlot(tx, shop, '10:30', '11:30', {
+        ...(await designerNamed(tx, shop.shopId, '지수')),
+        holdCustomerId: customerId,
+        holdExpiresAt: HOLD_END,
+      });
+      await addSlot(tx, shop, '10:00', '11:00', {
+        status: 'reserved',
+        ...(await designerNamed(tx, shop.shopId, '민지')),
+      });
+      expect(
+        await confirmPaidOrder(tx, paid(await pendingOrder(tx, jisu, customerId))),
+      ).toMatchObject({ ok: true });
+      expect(await statusOf(tx, jisu)).toEqual({ status: 'reserved', closeReason: null });
+    });
+  });
+
   it('손님이 취소하면 같이 마감된 매물을 다시 열고(다른 이유로 마감한 것은 빼고) 다시 연 시각을 예약과 매물에 남긴다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
