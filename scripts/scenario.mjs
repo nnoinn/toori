@@ -442,7 +442,7 @@ async function seedHolds(sql, now) {
         select 1 from slots o
         where o.shop_id = s.shop_id and o.id <> s.id
           and tstzrange(o.start_at, o.end_at) && tstzrange(s.start_at, s.end_at)
-          and (o.designer_name is null or s.designer_name is null or o.designer_name = s.designer_name)
+          and (o.designer_id is null or s.designer_id is null or o.designer_id = s.designer_id)
           and (o.status = 'reserved'
             or (o.status = 'published' and o.hold_expires_at > ${now}
               and o.hold_customer_id is distinct from s.hold_customer_id))

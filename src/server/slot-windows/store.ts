@@ -23,7 +23,7 @@ import type { AdminCloseCode, ServiceType, ShopCategory } from '@/server/policy'
 import { customerVisibleShop } from '@/server/shops/visibility';
 
 import { occupyingSlot, shopInArea, staleWindowHold, type WindowArea } from './conditions';
-import type { BusyWindow, ShopMenu, WindowDraft, WindowMenuDraft } from './rules';
+import type { BusyWindow, ShopMenu, WindowDesigner, WindowDraft, WindowMenuDraft } from './rules';
 import type { BusyRange } from './starts';
 import type { LastWindowSettings, SlotWindowShop } from './types';
 import type { WindowMenuRow } from './view';
@@ -69,7 +69,7 @@ export async function readWindowShop(
 }
 
 /**
- * 그 샵에서 [from, to)와 겹치는 게시예정·게시중 시간대와 그 시간대에 든 서비스의 디자이너 이름(S-110 2-2).
+ * 그 샵에서 [from, to)와 겹치는 게시예정·게시중 시간대와 그 시간대에 든 서비스의 디자이너(S-110 2-2).
  * 원장님 등록의 겹침 확인(WINDOW_OVERLAP, findWindowOverlap)에 쓴다. 한 시술 매물은 시간대와 겹쳐도 되어 읽지 않는다
  */
 export async function readShopBusyWindows(
@@ -81,6 +81,7 @@ export async function readShopBusyWindows(
       windowId: slotWindows.id,
       start: slotWindows.startAt,
       end: slotWindows.endAt,
+      designerId: slotWindowMenus.designerId,
       designerName: slotWindowMenus.designerName,
     })
     .from(slotWindows)
@@ -94,11 +95,12 @@ export async function readShopBusyWindows(
       ),
     )
     .orderBy(asc(slotWindows.startAt), asc(slotWindowMenus.id));
-  const byWindow = new Map<string, BusyWindow & { designerNames: (string | null)[] }>();
-  for (const { windowId, designerName, ...range } of rows) {
+  const byWindow = new Map<string, BusyWindow & { designers: WindowDesigner[] }>();
+  for (const { windowId, designerId, designerName, ...range } of rows) {
+    const designer = { id: designerId, name: designerName };
     const found = byWindow.get(windowId);
-    if (found) found.designerNames.push(designerName);
-    else byWindow.set(windowId, { ...range, designerNames: [designerName] });
+    if (found) found.designers.push(designer);
+    else byWindow.set(windowId, { ...range, designers: [designer] });
   }
   return [...byWindow.values()];
 }
@@ -120,7 +122,7 @@ export async function readOccupiedRangesByShop(
       shopId: slots.shopId,
       start: slots.startAt,
       end: slots.endAt,
-      designerName: slots.designerName,
+      designerId: slots.designerId,
     })
     .from(slots)
     .where(
@@ -139,7 +141,7 @@ export async function readOccupiedRangesByShop(
 
 /**
  * 시간대마다 원장님이 부분 마감(S-210, 0029)으로 막은 시간과 막은 디자이너(비면 그 시간대의 모든 서비스).
- * 부른 쪽은 그 시간대의 이미 차 있는 시간에 더해 서비스마다 같은 묶음만 뺀다(busyFor: 이름이 있는 줄은 그 이름과 이름이 빈 서비스를 막는다).
+ * 부른 쪽은 그 시간대의 이미 차 있는 시간에 더해 서비스마다 같은 묶음만 뺀다(busyFor: 디자이너가 있는 줄은 그 디자이너와 '정하지 않음' 서비스를 막는다).
  * 부분 마감할 때 있던 시간대에만 남기므로(#707 🟡) 시간대마다 따로 본다. 고치거나 지우지 않는다
  */
 export async function readWindowBlocks(
@@ -154,7 +156,7 @@ export async function readWindowBlocks(
       windowId: slotWindowBlocks.windowId,
       start: slotWindowBlocks.startAt,
       end: slotWindowBlocks.endAt,
-      designerName: slotWindowBlocks.designerName,
+      designerId: slotWindowBlocks.designerId,
     })
     .from(slotWindowBlocks)
     .where(inArray(slotWindowBlocks.windowId, ids))
@@ -297,6 +299,7 @@ export async function readWindowMenus(
       discountRate: slotWindowMenus.discountRate,
       salePrice: slotWindowMenus.salePrice,
       designerName: slotWindowMenus.designerName,
+      designerId: slotWindowMenus.designerId,
       extraOptions: slotWindowMenus.extraOptions,
     })
     .from(slotWindowMenus)

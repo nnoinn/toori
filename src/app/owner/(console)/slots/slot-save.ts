@@ -22,7 +22,7 @@ export function slotValuesFrom({ menu, start, end }: SlotDraft, pricing: SlotPri
     menuDescription: menu.description,
     listPrice: menu.listPrice,
     durationMinutes: menu.durationMinutes,
-    // 디자이너 이름(S-110): 메뉴 값을 복사한다. 같은 시간 매물 묶음은 매물의 이 값으로 본다(#615)
+    // 디자이너 이름(S-110): 메뉴 값을 복사한다. 같은 시간 매물 묶음은 같이 복사하는 디자이너(designerId)로 본다(0039)
     designerName: menu.designerName,
     // 디자이너(S-414, 연결 33): 이름과 늘 같이 저장한다. 묶음을 디자이너로 판단하게 바꾸는 마이그레이션 ②가 이 값을 쓴다
     designerId: menu.designerId,

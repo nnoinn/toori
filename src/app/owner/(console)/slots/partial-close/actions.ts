@@ -22,7 +22,7 @@ import {
 /** 마감 결과. 남긴 것은 화면에 안내한다 */
 export type PartialCloseResult = PartialCloseSaved;
 
-/** 미리보기. input: { ranges: [{ startAt, endAt }], designers } */
+/** 미리보기. input: { ranges: [{ startAt, endAt }], designers: 디자이너 id(빈 목록이면 전체) } */
 export async function previewPartialClose(
   shopId: string,
   input: unknown,

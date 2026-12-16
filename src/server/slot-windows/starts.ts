@@ -4,7 +4,7 @@
 // - 시작 시각은 시간대 시작부터 30분 단위(SLOT_START_STEP_MINUTES), 끝(시작 + 소요 시간)이 시간대 끝을 넘으면 안 된다.
 //   예: 펌 2시간, 시간대 13:00~18:00이면 시작은 16:00까지
 // - 지금보다 뒤인 시각만(지금과 같은 시각은 지난 것으로 본다, 매물 등록 checkStart와 같다)
-// - 이미 차 있는 시간과 겹치면 안 된다. 서비스마다 그 서비스의 디자이너와 같은 묶음(S-110: 디자이너 이름이 같거나 한쪽이라도 빈)의
+// - 이미 차 있는 시간과 겹치면 안 된다. 서비스마다 그 서비스의 디자이너와 같은 묶음(S-110: 디자이너(designer_id)가 같거나 한쪽이라도 빈)의
 //   시간만 본다. 다른 디자이너의 예약은 영향을 주지 않는다(busyFor, S-110 2-2)
 // - 한 고객이 예약해도 남은 시간은 계속 판다. 남은 시간에 들어가는 서비스가 하나도 없으면 꽉 참(full)
 
@@ -19,17 +19,17 @@ const MINUTE_MS = 60 * 1000;
 /** 시간 구간 [start, end). 끝과 다음 시작이 같으면 겹치지 않는다 */
 export type Range = { start: Date; end: Date };
 
-/** 이미 차 있는 시간과 그 시간을 막은 매물의 디자이너 이름(비면 누가 할지 몰라 모두와 묶인다) */
-export type BusyRange = Range & { designerName: string | null };
+/** 이미 차 있는 시간과 그 시간을 막은 매물의 디자이너(비면 누가 할지 몰라 모두와 묶인다) */
+export type BusyRange = Range & { designerId: string | null };
 
-/** 같은 묶음(한 사람의 시간, S-110): 디자이너 이름이 같거나 둘 중 하나라도 비어 있다. DB 트리거·same-time.ts와 같은 규칙 */
+/** 같은 묶음(한 사람의 시간, S-110): 디자이너(designer_id)가 같거나 둘 중 하나라도 비어 있다. DB 트리거·same-time.ts와 같은 규칙 */
 export function sameDesignerGroup(a: string | null, b: string | null): boolean {
   return a === null || b === null || a === b;
 }
 
-/** 그 디자이너의 서비스를 막는 시간만(같은 묶음). 디자이너 이름이 빈 서비스는 모든 시간에 막힌다 */
-export function busyFor(occupied: readonly BusyRange[], designerName: string | null): Range[] {
-  return occupied.filter((busy) => sameDesignerGroup(busy.designerName, designerName));
+/** 그 디자이너의 서비스를 막는 시간만(같은 묶음). 디자이너를 정하지 않은 서비스는 모든 시간에 막힌다 */
+export function busyFor(occupied: readonly BusyRange[], designerId: string | null): Range[] {
+  return occupied.filter((busy) => sameDesignerGroup(busy.designerId, designerId));
 }
 
 const overlaps = (a: Range, b: Range) =>
@@ -63,13 +63,13 @@ export function windowStarts(input: {
 
 /**
  * 시간대 상태. 저장 상태(게시예정·게시중·마감)와 게시 시각·끝·남은 시간으로 계산한다(매물 상태처럼 시간이 지나서 바뀌는 것은 저장하지 않는다)
- * menus에는 그 시간대에 올린 서비스의 소요 시간과 디자이너 이름을 넘긴다. 서비스마다 그 디자이너의 차 있는 시간만 본다(S-110 2-2)
+ * menus에는 그 시간대에 올린 서비스의 소요 시간과 디자이너를 넘긴다. 서비스마다 그 디자이너의 차 있는 시간만 본다(S-110 2-2)
  */
 export function windowStatus(input: {
   status: 'scheduled' | 'published' | 'closed';
   publishAt: Date;
   window: Range;
-  menus: readonly { durationMinutes: number; designerName: string | null }[];
+  menus: readonly { durationMinutes: number; designerId: string | null }[];
   occupied: readonly BusyRange[];
   now: Date;
 }): WindowState {
@@ -81,7 +81,7 @@ export function windowStatus(input: {
       windowStarts({
         window,
         durationMinutes: menu.durationMinutes,
-        occupied: busyFor(occupied, menu.designerName),
+        occupied: busyFor(occupied, menu.designerId),
         now,
       }).length > 0,
   );

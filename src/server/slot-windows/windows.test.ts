@@ -222,7 +222,9 @@ describe('createSlotWindows (원장님)', () => {
 
   it('확인에 실패하면 저장하지 않고 코드와 문구로: 겹침, 긴 메뉴, 모양이 틀린 입력', async () => {
     // 이름이 빈 서비스가 든 시간대와 겹치면 무엇과 겹쳤는지 알린다(S-110 2-2)
-    state.busy = [{ start: at('17:00', 13), end: at('19:00', 13), designerNames: [null] }];
+    state.busy = [
+      { start: at('17:00', 13), end: at('19:00', 13), designers: [{ id: null, name: null }] },
+    ];
     expect(await createSlotWindows(SHOP, input)).toEqual({
       ok: false,
       error: {

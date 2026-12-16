@@ -274,6 +274,13 @@
       "when": 1797226054059,
       "tag": "0038_option_refund_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797427171339,
+      "tag": "0039_designer_judge",
+      "breakpoints": true
     }
   ]
 }

@@ -10,6 +10,7 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  designerNamed,
   type TestShop,
   testSlot,
 } from '../../../../../tests/db/fixtures';
@@ -132,7 +133,7 @@ describeDb('원장님 예약 현황 조회 (실제 DB)', () => {
       await tx
         .insert(slots)
         .values([
-          testSlot(shop, '10:00', '11:00', { designerName: '민지' }),
+          testSlot(shop, '10:00', '11:00', await designerNamed(tx, shop.shopId, '민지')),
           testSlot(shop, '13:00', '14:00'),
         ]);
       const { slot: booked } = await createTestReservation(
@@ -143,7 +144,10 @@ describeDb('원장님 예약 현황 조회 (실제 DB)', () => {
         '16:00',
         'confirmed',
       );
-      await tx.update(slots).set({ designerName: '김민지 실장' }).where(eq(slots.id, booked.id));
+      await tx
+        .update(slots)
+        .set(await designerNamed(tx, shop.shopId, '김민지 실장'))
+        .where(eq(slots.id, booked.id));
 
       const found = await selectScheduleSlots(tx, shop.shopId, {
         from,

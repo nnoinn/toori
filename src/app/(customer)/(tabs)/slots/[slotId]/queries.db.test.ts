@@ -10,9 +10,10 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  designerNamed,
   TEST_LOCATION,
-  testSlot,
   type TestShop,
+  testSlot,
 } from '../../../../../../tests/db/fixtures';
 import {
   closeTestDb,
@@ -136,10 +137,19 @@ describeDb('매물 상세 조회', () => {
   it('디자이너 이름(S-110): 매물에 옮겨 적은 이름 그대로(메뉴를 나중에 고쳐도), 비어 있으면 null', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
-      const named = await insertSlot(tx, shop, '10:00', '11:00', { designerName: '지수' });
+      const named = await insertSlot(
+        tx,
+        shop,
+        '10:00',
+        '11:00',
+        await designerNamed(tx, shop.shopId, '지수'),
+      );
       const unnamed = await insertSlot(tx, shop, '12:00', '13:00');
       // 매물을 올린 뒤 원장님이 메뉴의 디자이너 이름을 바꿔도 이미 올린 매물은 그대로다
-      await tx.update(menus).set({ designerName: '민지' }).where(eq(menus.id, shop.menuId));
+      await tx
+        .update(menus)
+        .set(await designerNamed(tx, shop.shopId, '민지'))
+        .where(eq(menus.id, shop.menuId));
 
       expect((await detail(tx, named.id))?.menu.designerName).toBe('지수');
       expect((await detail(tx, unnamed.id))?.menu.designerName).toBeNull();
@@ -187,12 +197,24 @@ describeDb('매물 상세 조회', () => {
       const holder = await createTestCustomer(tx);
       const viewer = await createTestCustomer(tx);
       await insertSlot(tx, shop, '10:00', '11:00', {
-        designerName: '지수',
+        ...(await designerNamed(tx, shop.shopId, '지수')),
         holdCustomerId: holder.customerId,
         holdExpiresAt: new Date(NOW.getTime() + 5 * 60_000),
       });
-      const sameDesigner = await insertSlot(tx, shop, '10:30', '11:30', { designerName: '지수' });
-      const otherDesigner = await insertSlot(tx, shop, '09:30', '10:30', { designerName: '민지' });
+      const sameDesigner = await insertSlot(
+        tx,
+        shop,
+        '10:30',
+        '11:30',
+        await designerNamed(tx, shop.shopId, '지수'),
+      );
+      const otherDesigner = await insertSlot(
+        tx,
+        shop,
+        '09:30',
+        '10:30',
+        await designerNamed(tx, shop.shopId, '민지'),
+      );
 
       expect((await detail(tx, sameDesigner.id, viewer.customerId))?.availability).toBe('onHold');
       expect((await detail(tx, sameDesigner.id, viewer.customerId))?.badges).toEqual(['onHold']);

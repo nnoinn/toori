@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { kstToUtc } from '@/lib/time';
 
 import { windowOverlapMessage } from './errors';
-import { checkWindowDraft, mergeRanges, type ShopMenu } from './rules';
+import { type BusyWindow, checkWindowDraft, mergeRanges, type ShopMenu } from './rules';
 
 /** 2026-11-13(금) 한국 시간 'HH:MM' */
 const at = (hm: string, day = 13) => {
@@ -223,9 +223,12 @@ describe('checkWindowDraft', () => {
   });
 
   it('같은 묶음 디자이너가 든 시간대와 겹치면 WINDOW_OVERLAP과 무엇과 겹쳤는지 준다(다른 디자이너 시간대와는 겹쳐도 된다, S-110 2-2)', () => {
-    const taken = (designerNames: (string | null)[]) => ({
+    const JISU = { id: 'designer-jisu', name: '지수' };
+    const MINJI = { id: 'designer-minji', name: '민지' };
+    const NOBODY = { id: null, name: null };
+    const taken = (designers: BusyWindow['designers']) => ({
       ...range('17:00', '18:30'),
-      designerNames,
+      designers,
     });
     const overlap = (designerName: string | null) => ({
       ok: false,
@@ -234,15 +237,29 @@ describe('checkWindowDraft', () => {
     });
     // 지수 펌만 고르면: 지수 시간대와는 막히고, 민지 시간대와는 된다
     const jisuOnly = { menus: [{ menuId: PERM.id, discountRate: 20 }] };
-    expect(draft({ ...jisuOnly, busy: [taken(['지수'])] })).toEqual(overlap('지수'));
-    expect(draft({ ...jisuOnly, busy: [taken(['민지'])] }).ok).toBe(true);
-    // 이미 올린 시간대에 이름이 빈 서비스가 있으면 모두와 묶인다
-    expect(draft({ ...jisuOnly, busy: [taken(['민지', null])] })).toEqual(overlap(null));
-    // 고른 서비스에 이름이 빈 서비스(커트)가 있으면 모두와 묶이고, 같은 이름이 있으면 그 이름으로 알린다
-    expect(draft({ busy: [taken(['민지'])] })).toEqual(overlap(null));
-    expect(draft({ busy: [taken(['민지', '지수'])] })).toEqual(overlap('지수'));
+    expect(draft({ ...jisuOnly, busy: [taken([JISU])] })).toEqual(overlap('지수'));
+    expect(draft({ ...jisuOnly, busy: [taken([MINJI])] }).ok).toBe(true);
+    // 이미 올린 시간대에 디자이너를 정하지 않은 서비스가 있으면 모두와 묶인다
+    expect(draft({ ...jisuOnly, busy: [taken([MINJI, NOBODY])] })).toEqual(overlap(null));
+    // 고른 서비스에 디자이너를 정하지 않은 서비스(커트)가 있으면 모두와 묶이고, 같은 디자이너가 있으면 그 이름으로 알린다
+    expect(draft({ busy: [taken([MINJI])] })).toEqual(overlap(null));
+    expect(draft({ busy: [taken([MINJI, JISU])] })).toEqual(overlap('지수'));
     // 끝과 시작이 맞닿기만 하면 괜찮다
-    expect(draft({ busy: [{ ...range('12:00', '13:00'), designerNames: [null] }] }).ok).toBe(true);
+    expect(draft({ busy: [{ ...range('12:00', '13:00'), designers: [NOBODY] }] }).ok).toBe(true);
+  });
+
+  it('이름이 아니라 디자이너로 본다: 이름이 같아도 다른 디자이너면 겹쳐도 되고, 이름을 바꾼 같은 디자이너면 막힌다(S-414)', () => {
+    const jisuOnly = { menus: [{ menuId: PERM.id, discountRate: 20 }] };
+    const taken = (id: string, name: string) => ({
+      ...range('17:00', '18:30'),
+      designers: [{ id, name }],
+    });
+    expect(draft({ ...jisuOnly, busy: [taken('designer-other', '지수')] }).ok).toBe(true);
+    expect(draft({ ...jisuOnly, busy: [taken('designer-jisu', '지수 원장')] })).toEqual({
+      ok: false,
+      code: 'WINDOW_OVERLAP',
+      overlap: { ...range('17:00', '18:30'), designerName: '지수' },
+    });
   });
 
   it('겹침 안내 문구는 겹친 시간대와 디자이너(이름이 빈 서비스면 묶이는 이유)를 알려 준다', () => {

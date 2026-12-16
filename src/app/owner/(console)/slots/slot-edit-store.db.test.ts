@@ -10,6 +10,7 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  designerNamed,
   type TestShop,
   testSlot,
 } from '../../../../../tests/db/fixtures';
@@ -147,7 +148,7 @@ describeDb('매물 수정 (실제 DB)', () => {
         .update(menus)
         .set({
           listPrice: 33500,
-          designerName: '지수',
+          ...(await designerNamed(tx, shop.shopId, '지수')),
           extraOptions: [{ id: crypto.randomUUID(), name: '클리닉 추가', amount: 20000 }],
         })
         .where(eq(menus.id, shop.menuId));

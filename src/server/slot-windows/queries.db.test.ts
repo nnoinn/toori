@@ -9,7 +9,12 @@ import { EMPTY_FILTERS } from '@/features/map/filters';
 import { parseSearchKeyword } from '@/features/map/search';
 import { menus, slots, slotWindowBlocks } from '@/db/schema';
 
-import { createTestCustomer, createTestShop, testSlot } from '../../../tests/db/fixtures';
+import {
+  createTestCustomer,
+  createTestShop,
+  designerNamed,
+  testSlot,
+} from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
 import { getSlotWindow, listSlotWindows } from './queries';
 import { insertSlotWindows } from './store';
@@ -185,10 +190,10 @@ describeDb('시간대 매물 고객 목록·상세 (실제 DB)', () => {
           listPrice: 20_000,
           durationMinutes: 60,
           sortOrder: 2,
-          designerName: '민지',
+          ...(await designerNamed(tx, shop.shopId, '민지')),
         })
         .returning({ id: menus.id });
-      const cut = (menuId: string, menuName: string, designerName: string) => ({
+      const cut = async (menuId: string, menuName: string, designerName: string) => ({
         menuId,
         serviceType: 'cut' as const,
         menuName,
@@ -197,7 +202,7 @@ describeDb('시간대 매물 고객 목록·상세 (실제 DB)', () => {
         durationMinutes: 60,
         discountRate: 30,
         salePrice: 14_000,
-        designerName,
+        ...(await designerNamed(tx, shop.shopId, designerName)),
       });
       const [window] = await insertSlotWindows(tx, {
         shopId: shop.shopId,
@@ -206,17 +211,20 @@ describeDb('시간대 매물 고객 목록·상세 (실제 DB)', () => {
         windows: [
           { start: at('13:00'), end: at('18:00'), publishAt: at('08:00'), status: 'published' },
         ],
-        menus: [cut(shop.menuId, '지수 커트', '지수'), cut(minji.id, '민지 커트', '민지')],
+        menus: [
+          await cut(shop.menuId, '지수 커트', '지수'),
+          await cut(minji.id, '민지 커트', '민지'),
+        ],
       });
-      const block = (designerName: string | null, start: string, end: string) => ({
+      const block = async (designerName: string | null, start: string, end: string) => ({
         windowId: window.id,
-        designerName,
+        ...(await designerNamed(tx, shop.shopId, designerName)),
         startAt: at(start),
         endAt: at(end),
         createdBy: shop.createdBy,
       });
       // 지수 13~17시를 막으면 지수는 17시만 남고, 민지는 그대로다
-      await tx.insert(slotWindowBlocks).values(block('지수', '13:00', '17:00'));
+      await tx.insert(slotWindowBlocks).values(await block('지수', '13:00', '17:00'));
       const detail = await getSlotWindow(db, { windowId: window.id, customerId: null, now: NOW });
       expect(detail!.menus.map((menu) => [menu.name, menu.starts.map((s) => s.startAt)])).toEqual([
         ['지수 커트', [iso('17:00')]],
@@ -241,7 +249,7 @@ describeDb('시간대 매물 고객 목록·상세 (실제 DB)', () => {
       ).toMatchObject({ menuCount: 2, earliestStartAt: iso('13:00') });
 
       // 이름이 빈 줄로 나머지 시간을 다 막으면 들어가는 서비스가 없다(꽉 참)
-      await tx.insert(slotWindowBlocks).values(block(null, '13:00', '18:00'));
+      await tx.insert(slotWindowBlocks).values(await block(null, '13:00', '18:00'));
       expect((await listSlotWindows(db, query)).map((row) => row.windowId)).not.toContain(
         window.id,
       );

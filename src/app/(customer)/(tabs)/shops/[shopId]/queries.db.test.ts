@@ -9,9 +9,10 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  designerNamed,
   TEST_LOCATION,
-  testSlot,
   type TestShop,
+  testSlot,
 } from '../../../../../../tests/db/fixtures';
 import {
   closeTestDb,
@@ -137,9 +138,15 @@ describeDb('샵 프로필 조회', () => {
         listPrice: 80000,
         durationMinutes: 120,
         sortOrder: 1,
-        designerName: '지수',
+        ...(await designerNamed(tx, shop.shopId, '지수')),
       });
-      const slot = await insertSlot(tx, shop, '10:00', '11:00', { designerName: '민지' });
+      const slot = await insertSlot(
+        tx,
+        shop,
+        '10:00',
+        '11:00',
+        await designerNamed(tx, shop.shopId, '민지'),
+      );
 
       const profile = await profileOf(tx, shop.shopId);
       expect(profile?.menus.map(({ name, designerName }) => ({ name, designerName }))).toEqual([

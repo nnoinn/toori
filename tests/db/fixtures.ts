@@ -1,6 +1,7 @@
 // DB 테스트에서 같이 쓰는 데이터 만들기 (docs/tech-guide.md 3-4 "DB 테스트").
 // withRollback 안에서 부른다. 만든 데이터는 테스트가 끝나면 되돌려진다.
 
+import { and, eq } from 'drizzle-orm';
 import { authUsers } from 'drizzle-orm/supabase';
 
 import {
@@ -101,6 +102,26 @@ export async function createTestDesigner(
     .values({ shopId, name, sortOrder: 0, ...extra })
     .returning({ id: designers.id });
   return row.id;
+}
+
+/**
+ * 메뉴·매물·시간대 서비스·막은 시간에 넣을 디자이너 이름과 그 디자이너(S-414). 같은 시간 묶음은 디자이너(id)로 보므로 둘을 같이 넣는다.
+ * 그 샵에 그 이름의 디자이너가 있으면 그 사람, 없으면 만든다. 이름이 null이면 '정하지 않음'(둘 다 null)
+ */
+export async function designerNamed(
+  tx: TestTx,
+  shopId: string,
+  name: string | null,
+): Promise<{ designerName: string | null; designerId: string | null }> {
+  if (name === null) return { designerName: null, designerId: null };
+  const [found] = await tx
+    .select({ id: designers.id })
+    .from(designers)
+    .where(and(eq(designers.shopId, shopId), eq(designers.name, name)));
+  return {
+    designerName: name,
+    designerId: found?.id ?? (await createTestDesigner(tx, shopId, name)),
+  };
 }
 
 /**

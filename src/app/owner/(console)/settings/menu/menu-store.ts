@@ -27,6 +27,8 @@ export type MenuItem = {
   description: string | null;
   /** 디자이너 이름(S-110). 없으면 null */
   designerName: string | null;
+  /** 디자이너(S-414). 비어 있으면 '정하지 않음' */
+  designerId: string | null;
   /** 추가 요금 옵션(S-111 ①). 없으면 빈 목록 */
   extraOptions: ExtraOption[];
   hidden: boolean;
@@ -59,6 +61,7 @@ export async function selectMenus(db: Pick<Db, 'select'>, shopId: string): Promi
       durationMinutes: menus.durationMinutes,
       description: menus.description,
       designerName: menus.designerName,
+      designerId: menus.designerId,
       extraOptions: menus.extraOptions,
       hidden: isNotNull(menus.hiddenAt).mapWith(Boolean),
     })

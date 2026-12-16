@@ -12,6 +12,7 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  designerNamed,
   type TestShop,
   testSlot,
 } from '../../../tests/db/fixtures';
@@ -81,10 +82,10 @@ async function addDesignerWindow(tx: TestTx, shop: TestShop) {
       listPrice: 20_000,
       durationMinutes: 60,
       sortOrder: 2,
-      designerName: '민지',
+      ...(await designerNamed(tx, shop.shopId, '민지')),
     })
     .returning({ id: menus.id });
-  const cut = (menuId: string, menuName: string, designerName: string) => ({
+  const cut = async (menuId: string, menuName: string, designerName: string) => ({
     menuId,
     serviceType: 'cut' as const,
     menuName,
@@ -93,7 +94,7 @@ async function addDesignerWindow(tx: TestTx, shop: TestShop) {
     durationMinutes: 60,
     discountRate: 30,
     salePrice: 14_000,
-    designerName,
+    ...(await designerNamed(tx, shop.shopId, designerName)),
   });
   const [window] = await insertSlotWindows(tx, {
     shopId: shop.shopId,
@@ -102,7 +103,10 @@ async function addDesignerWindow(tx: TestTx, shop: TestShop) {
     windows: [
       { start: at('13:00'), end: at('18:00'), publishAt: PUBLISHED_AT, status: 'published' },
     ],
-    menus: [cut(shop.menuId, '지수 커트', '지수'), cut(minjiMenu.id, '민지 커트', '민지')],
+    menus: [
+      await cut(shop.menuId, '지수 커트', '지수'),
+      await cut(minjiMenu.id, '민지 커트', '민지'),
+    ],
   });
   return { windowId: window.id, jisuMenuId: shop.menuId, minjiMenuId: minjiMenu.id };
 }
@@ -144,7 +148,10 @@ describeDb('시간대 [예약하기] 홀딩과 결제 없이 끝난 칸 닫기 (
           cancelledAt: NOW,
         },
       );
-      await tx.update(slots).set({ designerName: '지수' }).where(eq(slots.id, cancelled.slot.id));
+      await tx
+        .update(slots)
+        .set(await designerNamed(tx, shop.shopId, '지수'))
+        .where(eq(slots.id, cancelled.slot.id));
       expect(await hold(c.customerId, jisuMenuId, '16:00')).toEqual({
         ok: false,
         code: 'TIME_TAKEN',
@@ -181,14 +188,14 @@ describeDb('시간대 [예약하기] 홀딩과 결제 없이 끝난 칸 닫기 (
           listPrice: 50_000,
           durationMinutes: 60,
           sortOrder: 3,
-          designerName: '지수',
+          ...(await designerNamed(tx, shop.shopId, '지수')),
         })
         .returning({ id: menus.id });
       // 시작 48시간 전보다 일찍 올려 scheduled로 저장됐고, 게시 시각(testSlot 10/30)이 지나 손님 A가 홀딩 중이다
       await tx.insert(slots).values(
         testSlot(shop, '15:00', '16:00', {
           menuId: permMenu.id,
-          designerName: '지수',
+          ...(await designerNamed(tx, shop.shopId, '지수')),
           status: 'scheduled',
           holdCustomerId: a.customerId,
           holdExpiresAt: later(10),
@@ -223,7 +230,7 @@ describeDb('시간대 [예약하기] 홀딩과 결제 없이 끝난 칸 닫기 (
           listPrice: 20_000,
           durationMinutes: 60,
           sortOrder: 3,
-          designerName: '수아',
+          ...(await designerNamed(tx, shop.shopId, '수아')),
         })
         .returning({ id: menus.id });
       const [suaWindow] = await insertSlotWindows(tx, {
@@ -243,13 +250,13 @@ describeDb('시간대 [예약하기] 홀딩과 결제 없이 끝난 칸 닫기 (
             durationMinutes: 60,
             discountRate: 30,
             salePrice: 14_000,
-            designerName: '수아',
+            ...(await designerNamed(tx, shop.shopId, '수아')),
           },
         ],
       });
-      const block = (window: string, designerName: string | null, start: string, end: string) => ({
+      const block = async (window: string, name: string | null, start: string, end: string) => ({
         windowId: window,
-        designerName,
+        ...(await designerNamed(tx, shop.shopId, name)),
         startAt: at(start),
         endAt: at(end),
         createdBy: shop.createdBy,
@@ -257,9 +264,9 @@ describeDb('시간대 [예약하기] 홀딩과 결제 없이 끝난 칸 닫기 (
       await tx
         .insert(slotWindowBlocks)
         .values([
-          block(windowId, '지수', '14:00', '15:00'),
-          block(windowId, null, '16:00', '17:00'),
-          block(suaWindow.id, null, '13:00', '18:00'),
+          await block(windowId, '지수', '14:00', '15:00'),
+          await block(windowId, null, '16:00', '17:00'),
+          await block(suaWindow.id, null, '13:00', '18:00'),
         ]);
       const hold = (customerId: string, menuId: string, start: string) =>
         acquireWindowHold(tx, { windowId, menuId, startAt: at(start), customerId, now: NOW });

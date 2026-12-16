@@ -12,6 +12,7 @@ import {
   createTestCustomer,
   createTestDesigner,
   createTestShop,
+  designerNamed,
   type TestShop,
   testSlot,
 } from '../../../../../../tests/db/fixtures';
@@ -75,7 +76,7 @@ async function addWindow(
       menuId,
       serviceType: 'cut',
       menuName: menu.name,
-      designerName: menu.designerName,
+      ...(await designerNamed(tx, shop.shopId, menu.designerName)),
       listPrice: 20000,
       durationMinutes: 60,
       discountRate: 10,
@@ -176,6 +177,7 @@ describeDb('부분 마감 미리보기 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const customer = await createTestCustomer(tx);
+      const kim = await createTestDesigner(tx, shop.shopId, '김');
       const windowId = await addWindow(tx, shop, {
         from: '12:00',
         to: '16:00',
@@ -190,6 +192,7 @@ describeDb('부분 마감 미리보기 (실제 DB)', () => {
           testSlot(shop, '13:00', '14:00', {
             windowId,
             designerName: '김',
+            designerId: kim,
             holdCustomerId: customer.customerId,
             holdExpiresAt: new Date(now.getTime() + 5 * 60 * 1000),
           }),
@@ -199,7 +202,7 @@ describeDb('부분 마감 미리보기 (실제 DB)', () => {
       const result = await previewPartialCloseInDb(
         tx,
         shop.shopId,
-        chosen('12:00', '16:00', ['김']),
+        chosen('12:00', '16:00', [kim]),
         now,
       );
       expect(result).toMatchObject({
@@ -207,7 +210,11 @@ describeDb('부분 마감 미리보기 (실제 DB)', () => {
         data: {
           closeWindows: [],
           blockWindows: [
-            { windowId, designers: ['김'], menus: [{ menuName: '커트', designerName: '김' }] },
+            {
+              windowId,
+              designers: [{ id: kim, name: '김' }],
+              menus: [{ menuName: '커트', designerId: kim }],
+            },
           ],
           keptHolding: [{ id: held.id, windowId }],
         },
@@ -273,7 +280,7 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
             { startAt: at('13:00').toISOString(), endAt: at('14:00').toISOString() },
             { startAt: at('17:00').toISOString(), endAt: at('18:00').toISOString() },
           ],
-          designers: ['김'],
+          designers: [kim],
         },
         now,
       );
@@ -322,7 +329,7 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
         {
           windowId: partly,
           designerName: '김',
-          // 고른 이름의 디자이너도 같이 남긴다(연결 33)
+          // 고른 디자이너와 그때 이름을 같이 남긴다(연결 33)
           designerId: kim,
           startAt: at('13:00'),
           endAt: at('14:00'),
@@ -372,6 +379,66 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
         .from(slotWindows)
         .where(eq(slotWindows.id, windowId));
       expect(row).toEqual({ status: 'closed', reason: 'other_channel' });
+    });
+  });
+
+  it('이름이 아니라 고른 디자이너로 마감한다: 이름이 같은 다른 디자이너의 매물은 그대로 둔다(DESIGNER-06)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      // 숨긴 디자이너와 같은 이름의 새 디자이너는 다른 사람이다
+      const old = await createTestDesigner(tx, shop.shopId, '김', { hiddenAt: now });
+      const kim = await createTestDesigner(tx, shop.shopId, '김');
+      const [oldKims, kims] = await tx
+        .insert(slots)
+        .values([
+          testSlot(shop, '13:00', '14:00', { designerName: '김', designerId: old }),
+          testSlot(shop, '13:30', '14:30', { designerName: '김 실장', designerId: kim }),
+        ])
+        .returning({ id: slots.id });
+      const result = await partialCloseInDb(
+        tx,
+        shop.shopId,
+        shop.createdBy,
+        chosen('13:00', '15:00', [kim]),
+        now,
+      );
+      expect(result).toMatchObject({ ok: true, data: { closedSlots: 1 } });
+      const rows = await tx
+        .select({ id: slots.id, status: slots.status })
+        .from(slots)
+        .where(inArray(slots.id, [oldKims.id, kims.id]));
+      expect(new Map(rows.map((row) => [row.id, row.status]))).toEqual(
+        new Map([
+          [oldKims.id, 'published'],
+          [kims.id, 'closed'],
+        ]),
+      );
+    });
+  });
+
+  it('다른 샵 디자이너나 없는 디자이너를 고르면 INVALID_INPUT이고 아무것도 마감하지 않는다(DESIGNER-11)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const other = await createTestShop(tx);
+      const mine = await createTestDesigner(tx, shop.shopId, '김');
+      const theirs = await createTestDesigner(tx, other.shopId, '김');
+      const [slot] = await tx
+        .insert(slots)
+        .values(testSlot(shop, '13:00', '14:00'))
+        .returning({ id: slots.id });
+      for (const designers of [[theirs], [mine, theirs], [crypto.randomUUID()]]) {
+        const input = chosen('13:00', '14:00', designers);
+        const failed = { ok: false, error: { code: 'INVALID_INPUT' } };
+        expect(await previewPartialCloseInDb(tx, shop.shopId, input, now)).toMatchObject(failed);
+        expect(await partialCloseInDb(tx, shop.shopId, shop.createdBy, input, now)).toMatchObject(
+          failed,
+        );
+      }
+      const [row] = await tx
+        .select({ status: slots.status })
+        .from(slots)
+        .where(eq(slots.id, slot.id));
+      expect(row.status).toBe('published');
     });
   });
 
