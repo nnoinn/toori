@@ -176,6 +176,7 @@ describeDb('옵션 환불 신청 저장 (실제 DB)', () => {
           status: 'pending',
           requestedAt: SECOND,
           answerDueAt: new Date(SECOND.getTime() + DAY),
+          escalatedAt: null,
           answeredAt: null,
           answeredByAdmin: false,
           rejectReason: null,
@@ -186,6 +187,7 @@ describeDb('옵션 환불 신청 저장 (실제 DB)', () => {
           status: 'answered',
           requestedAt: FIRST,
           answerDueAt: new Date(FIRST.getTime() + DAY),
+          escalatedAt: null,
           answeredAt: SECOND,
           answeredByAdmin: false,
           rejectReason: '해 드렸어요',
@@ -193,15 +195,10 @@ describeDb('옵션 환불 신청 저장 (실제 DB)', () => {
         },
       ]);
 
-      // 운영자 계정이 답했으면 answeredByAdmin
-      const adminUser = await createTestUser(tx);
-      await tx.insert(adminProfiles).values({ userId: adminUser, name: '김운영' });
-      await tx
-        .update(optionRefundRequests)
-        .set({ answeredBy: adminUser })
-        .where(eq(optionRefundRequests.id, first));
-      const [, answered] = await readOptionRefundRequests(tx, reservationId);
-      expect(answered.answeredByAdmin).toBe(true);
+      // 운영자 프로필이 있는 계정이 원장님으로 답해도 운영자가 대신 답한 것은 아니다(팀 시험 계정)
+      await tx.insert(adminProfiles).values({ userId: ownerUser, name: '김운영' });
+      const [, byOwner] = await readOptionRefundRequests(tx, reservationId);
+      expect(byOwner.answeredByAdmin).toBe(false);
       expect(await readOptionRefundRequests(tx, crypto.randomUUID())).toEqual([]);
     });
   });
@@ -225,6 +222,59 @@ describeDb('옵션 환불 신청 저장 (실제 DB)', () => {
           }),
         ),
       ).toBe(OPTION_REFUND_OPEN_UNIQUE);
+    });
+  });
+
+  it('운영자가 대신 답하기: 넘어온 신청과 넘기기 전 기한이 지난 신청에 답하고 넘긴 시각을 남긴다. 원장님 답은 넘어온 신청을 바꾸지 못하고, 두 번째 답은 false', async () => {
+    await withRollback(async (tx) => {
+      const escalatedAt = new Date(FIRST.getTime() + DAY + 5 * 60 * 1000);
+      const answeredAt = new Date(FIRST.getTime() + 2 * DAY);
+      const adminUser = await createTestUser(tx);
+      const { shop, reservationId, requestId } = await requested(tx);
+      const overdue = await requested(tx);
+      expect(await escalateOptionRefundRequest(tx, { requestId, now: escalatedAt })).toBe(true);
+      const [review] = await readOptionRefundRequests(tx, reservationId);
+      expect(review).toMatchObject({
+        status: 'admin_review',
+        escalatedAt,
+        answeredAt: null,
+        answeredByAdmin: false,
+      });
+
+      const answer = {
+        requestId,
+        refundedOptionIds: ['opt-clinic'],
+        rejectedOptionIds: ['opt-long'],
+        rejectReason: '사진으로 확인했어요',
+        answeredBy: shop.createdBy,
+        now: answeredAt,
+      };
+      // 원장님 답(byAdmin 없음)은 넘어온 신청을 바꾸지 못한다
+      expect(await answerOptionRefundRequest(tx, answer)).toBe(false);
+      const byAdmin = { ...answer, answeredBy: adminUser, byAdmin: true };
+      expect(await answerOptionRefundRequest(tx, byAdmin)).toBe(true);
+      const [answered] = await readOptionRefundRequests(tx, reservationId);
+      expect(answered).toMatchObject({
+        status: 'answered',
+        escalatedAt,
+        answeredAt,
+        answeredByAdmin: true,
+        rejectReason: '사진으로 확인했어요',
+      });
+      expect((await requestRow(tx, requestId)).answeredBy).toBe(adminUser);
+      expect(await answerOptionRefundRequest(tx, { ...byAdmin, now: RECORDED })).toBe(false);
+      expect((await requestRow(tx, requestId)).answeredAt).toEqual(answeredAt);
+
+      // 넘기는 작업이 돌기 전: 답한 시각을 넘긴 시각으로 채워 운영자가 답한 것으로 읽힌다
+      expect(
+        await answerOptionRefundRequest(tx, { ...byAdmin, requestId: overdue.requestId }),
+      ).toBe(true);
+      const [late] = await readOptionRefundRequests(tx, overdue.reservationId);
+      expect(late).toMatchObject({
+        status: 'answered',
+        escalatedAt: answeredAt,
+        answeredByAdmin: true,
+      });
     });
   });
 

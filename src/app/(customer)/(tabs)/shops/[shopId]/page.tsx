@@ -14,7 +14,7 @@ import { hasReported } from '@/server/reports';
 
 import { isFavoriteShop } from '../../home/favorites/store';
 import { selectPublicShopProfile, selectShopSlots } from './queries';
-import { ShopProfileView } from './shop-profile-view';
+import { ShopProfileView } from '@/features/shop-profile/shop-profile-view';
 import { shopProfilePath } from './shop-format';
 
 type Params = Promise<{ shopId: string }>;

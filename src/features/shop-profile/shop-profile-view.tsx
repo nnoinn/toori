@@ -1,3 +1,6 @@
+// 샵 프로필(C-309)의 그리는 부분. 원장님 수정 화면 옆 미리보기(#839)도 이 부품을 그대로 쓰도록 손님 화면 폴더 밖에 둔다.
+// DB 조회는 손님 화면 폴더(shops/[shopId]/page.tsx·queries.ts)에 있다.
+
 import { ChevronDown } from 'lucide-react';
 
 import { Card } from '@/components/ui/card';
@@ -13,12 +16,12 @@ import {
   ShopLinkButtons,
   ShopLocationBlock,
   ShopPhoneLink,
-} from '../../slots/[slotId]/detail-parts';
-import { type DetailTab, DetailTabs } from '../../slots/[slotId]/detail-tabs';
-import { FavoriteButton } from '../../slots/[slotId]/favorite-button';
-import { ReportLink } from '../../slots/[slotId]/report-link';
-import { sellerInfoRows } from './shop-format';
-import type { ShopProfile } from './types';
+} from '@/features/slot-detail/detail-parts';
+import { type DetailTab, DetailTabs } from '@/features/slot-detail/detail-tabs';
+import { FavoriteButton } from '@/app/(customer)/(tabs)/slots/[slotId]/favorite-button';
+import { ReportLink } from '@/app/(customer)/(tabs)/slots/[slotId]/report-link';
+import { sellerInfoRows } from '@/app/(customer)/(tabs)/shops/[shopId]/shop-format';
+import type { ShopProfile } from '@/app/(customer)/(tabs)/shops/[shopId]/types';
 
 type ShopProfileViewProps = {
   profile: ShopProfile;

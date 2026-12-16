@@ -118,6 +118,7 @@ function request(values: Partial<OptionRefundRequestRow> = {}): OptionRefundRequ
     status: 'answered',
     requestedAt: new Date('2026-12-14T11:00:00+09:00'),
     answerDueAt: new Date('2026-12-15T11:00:00+09:00'),
+    escalatedAt: null,
     answeredAt: new Date('2026-12-14T12:00:00+09:00'),
     answeredByAdmin: false,
     rejectReason: '클리닉은 해 드렸어요',
@@ -389,6 +390,7 @@ describe('respondOptionRefund (원장님 답하기)', () => {
           rejectedOptionIds: ['opt-long'],
           rejectReason: '기장은 해 드렸어요',
           answeredBy: OWNER.userId,
+          byAdmin: false,
           now: NOW,
         },
       ],
@@ -418,8 +420,47 @@ describe('respondOptionRefund (원장님 답하기)', () => {
           rejectedOptionNames: ['기장 추가'],
           partly: true,
           disputeDeadlineAt: new Date('2026-12-16T13:00:00+09:00'),
+          byAdmin: false,
         },
       ],
+    ]);
+  });
+
+  it('신청한 뒤 이미 돌려준 옵션은 고르지 않아도 돌려줌으로 남기고, 다시 돌려주지 않는다', async () => {
+    // 신청한 클리닉이 이미 돌려준 옵션에 들어 있다
+    state.target = target({ ...visited(), refundedOptionIds: ['opt-clinic', 'opt-parts'] });
+    expect(await respond({ refundOptionIds: [] })).toEqual(
+      ok({
+        refundAmount: 0,
+        refundedOptionNames: ['클리닉'],
+        rejectedOptionNames: ['기장 추가'],
+      }),
+    );
+    expect(state.steps).toContainEqual([
+      'answer',
+      'tx',
+      expect.objectContaining({
+        refundedOptionIds: ['opt-clinic'],
+        rejectedOptionIds: ['opt-long'],
+      }),
+    ]);
+    const names = () => state.steps.map((step) => (step as string[])[0]);
+    expect(names()).not.toContain('addRefund');
+    expect(names()).not.toContain('runRefund');
+
+    // 나머지를 돌려주면 이미 돌려준 클리닉(10,000원)은 금액에 넣지 않고, 돌려준 옵션에도 한 번만 있다
+    state.steps = [];
+    expect(
+      await respond({ refundOptionIds: ['opt-clinic', 'opt-long'], rejectReason: undefined }),
+    ).toMatchObject({ ok: true, data: { refundAmount: 5_000 } });
+    expect(state.steps).toContainEqual([
+      'addRefund',
+      'tx',
+      expect.objectContaining({
+        skippedOptionIds: ['opt-long', 'opt-clinic', 'opt-parts'],
+        skippedOptionsAmount: 18_000,
+        refundAmount: 5_000,
+      }),
     ]);
   });
 

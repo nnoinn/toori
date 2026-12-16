@@ -12,6 +12,8 @@ export const ADMIN_VISIT_ERRORS = {
   REASON_REQUIRED: '사유를 적어 주세요',
   /** 사유가 상한을 넘음(화면은 그 전에 입력을 멈춘다) */
   REASON_TOO_LONG: `사유는 ${ADMIN_REASON_LIMIT.toLocaleString('ko-KR')}자까지 쓸 수 있어요`,
+  /** 방문 완료: 손님이 환불을 신청한 옵션을 빼지 않았는데(거절) 손님에게 보일 거절 사유가 없음(S-111 ③) */
+  REJECT_REASON_REQUIRED: VISIT_ERRORS.REASON_REQUIRED,
   /** 노쇼 되돌리기: 노쇼로 처리된 예약이 아님 */
   NOT_NO_SHOW: '노쇼로 처리된 예약이 아니에요',
   /** 노쇼 되돌리기: 확인 중인 이의제기가 있음. 같은 일을 두 곳에서 하지 않게 이의제기 결론으로 한다 */

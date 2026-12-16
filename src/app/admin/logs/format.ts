@@ -46,6 +46,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'dispute.resolve': '이의제기 결론',
   'visit.override': '방문으로 바꿈(노쇼 취소)',
   'visit.record': '방문·노쇼 대신 처리',
+  // 운영자 확인으로 넘어온 옵션 환불 신청에 대신 답함(S-111 ③)
+  'option_refund.answer': '옵션 환불 신청 답하기(대신)',
   'reservation.owner_fault_cancel': '원장님 사정 취소(대신)',
   'refund.exception': '환불 예외',
   'reservation.void': '예약 무효',
