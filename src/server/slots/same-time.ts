@@ -14,7 +14,7 @@ import { and, eq, gt, inArray, isNull, lt, ne, or, type SQL, sql } from 'drizzle
 import { alias } from 'drizzle-orm/pg-core';
 
 import type { getDb } from '@/db';
-import { designers, reservations, shops, slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import { reservations, shops, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 
 type Db = ReturnType<typeof getDb>;
 type DbReader = Pick<Db, 'select'>;
@@ -212,7 +212,6 @@ export async function reopenSameTimeSlots(
       closeReason: null,
       closedAt: null,
       reopenedAt: input.now,
-      designerName: sql`(select ${designers.name} from ${designers} where ${designers.id} = ${slots.designerId})`,
     })
     .where(reopenableSlots(key, input.now))
     .returning({ id: slots.id });

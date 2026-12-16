@@ -107,12 +107,14 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
       });
       await add(tx, shop.shopId, '수진', 'shop-images-path.jpg');
 
-      expect(await listOf(tx, shop.shopId)).toEqual(['민지', '수진', '예전 디자이너(숨김)']);
+      expect.soft(await listOf(tx, shop.shopId)).toEqual(['민지', '수진', '예전 디자이너(숨김)']);
       const [, sujin] = await selectDesigners(tx, shop.shopId);
-      expect(sujin).toMatchObject({ title: null, intro: null, photoPath: 'shop-images-path.jpg' });
+      expect
+        .soft(sujin)
+        .toMatchObject({ title: null, intro: null, photoPath: 'shop-images-path.jpg' });
       // 다른 샵 목록에는 나오지 않는다
       const other = await createTestShop(tx);
-      expect(await listOf(tx, other.shopId)).toEqual([]);
+      expect.soft(await listOf(tx, other.shopId)).toEqual([]);
     });
   });
 
@@ -131,12 +133,12 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
       const error = await tx
         .transaction((inner) => insertDesigner(inner, shop.shopId, values('민지'), null))
         .catch((caught: unknown) => caught);
-      expect(designerNameFailure(error)).toMatchObject({ code: 'NAME_TAKEN' });
+      expect.soft(designerNameFailure(error)).toMatchObject({ code: 'NAME_TAKEN' });
       await add(tx, shop.shopId, '수진');
       const other = await createTestShop(tx);
       await add(tx, other.shopId, '민지');
-      expect(await listOf(tx, shop.shopId)).toEqual(['민지', '수진', '수진(숨김)']);
-      expect(await listOf(tx, other.shopId)).toEqual(['민지']);
+      expect.soft(await listOf(tx, shop.shopId)).toEqual(['민지', '수진', '수진(숨김)']);
+      expect.soft(await listOf(tx, other.shopId)).toEqual(['민지']);
     });
   });
 
@@ -153,10 +155,10 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
         { kind: 'keep' },
         NOW,
       );
-      expect(kept).toEqual({ ok: true, data: { replacedPhotoPath: null } });
-      expect(await selectDesigners(tx, shop.shopId)).toMatchObject([
-        { name: '민지', title: '실장', intro: '펌 10년', photoPath: 'old.jpg' },
-      ]);
+      expect.soft(kept).toEqual({ ok: true, data: { replacedPhotoPath: null } });
+      expect
+        .soft(await selectDesigners(tx, shop.shopId))
+        .toMatchObject([{ name: '민지', title: '실장', intro: '펌 10년', photoPath: 'old.jpg' }]);
 
       const set = await updateDesigner(
         tx,
@@ -166,7 +168,7 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
         { kind: 'set', path: 'new.jpg', consent: true },
         NOW,
       );
-      expect(set).toEqual({ ok: true, data: { replacedPhotoPath: 'old.jpg' } });
+      expect.soft(set).toEqual({ ok: true, data: { replacedPhotoPath: 'old.jpg' } });
 
       const removed = await updateDesigner(
         tx,
@@ -176,10 +178,10 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
         { kind: 'remove' },
         NOW,
       );
-      expect(removed).toEqual({ ok: true, data: { replacedPhotoPath: 'new.jpg' } });
-      expect(await selectDesigners(tx, shop.shopId)).toMatchObject([
-        { title: null, intro: null, photoPath: null },
-      ]);
+      expect.soft(removed).toEqual({ ok: true, data: { replacedPhotoPath: 'new.jpg' } });
+      expect
+        .soft(await selectDesigners(tx, shop.shopId))
+        .toMatchObject([{ title: null, intro: null, photoPath: null }]);
     });
   });
 
@@ -254,24 +256,26 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
         { kind: 'keep' },
         NOW,
       );
-      expect(renamed).toEqual({ ok: true, data: { replacedPhotoPath: null } });
+      expect.soft(renamed).toEqual({ ok: true, data: { replacedPhotoPath: null } });
 
-      expect(
-        await tx
-          .select({ name: menus.name, designer: menus.designerName, id: menus.designerId })
-          .from(menus)
-          .where(eq(menus.shopId, shop.shopId))
-          .orderBy(menus.sortOrder),
-      ).toEqual([
-        { name: '커트', designer: '민지 원장', id },
-        { name: '숨긴 커트', designer: '민지 원장', id },
-      ]);
+      expect
+        .soft(
+          await tx
+            .select({ name: menus.name, designer: menus.designerName, id: menus.designerId })
+            .from(menus)
+            .where(eq(menus.shopId, shop.shopId))
+            .orderBy(menus.sortOrder),
+        )
+        .toEqual([
+          { name: '커트', designer: '민지 원장', id },
+          { name: '숨긴 커트', designer: '민지 원장', id },
+        ]);
       const slotRows = await tx
         .select({ name: slots.menuName, designer: slots.designerName, id: slots.designerId })
         .from(slots)
         .where(eq(slots.shopId, shop.shopId))
         .orderBy(slots.startAt);
-      expect(slotRows.map((row) => [row.name, row.designer])).toEqual([
+      expect.soft(slotRows.map((row) => [row.name, row.designer])).toEqual([
         ['시작 지남', '민지'],
         ['예약됨', '민지'],
         ['게시중', '민지 원장'],
@@ -283,13 +287,13 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
         ['정하지 않음', null],
       ]);
       // 이름만 바뀌고 디자이너는 그대로다(같은 시간 묶음이 바뀌지 않는다)
-      expect(slotRows.slice(0, 7).every((row) => row.id === id)).toBe(true);
+      expect.soft(slotRows.slice(0, 7).every((row) => row.id === id)).toBe(true);
       const windowRows = await tx
         .select({ name: slotWindowMenus.menuName, designer: slotWindowMenus.designerName })
         .from(slotWindowMenus)
         .innerJoin(slotWindows, eq(slotWindows.id, slotWindowMenus.windowId))
         .where(eq(slotWindows.shopId, shop.shopId));
-      expect(new Map(windowRows.map((row) => [row.name, row.designer]))).toEqual(
+      expect.soft(new Map(windowRows.map((row) => [row.name, row.designer]))).toEqual(
         new Map([
           ['끝난 시간대', '민지'],
           ['진행 중 시간대', '민지 원장'],
@@ -298,12 +302,14 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
           ['수진 시간대', '수진'],
         ]),
       );
-      expect(
-        await tx
-          .select({ designer: slotWindowBlocks.designerName })
-          .from(slotWindowBlocks)
-          .where(eq(slotWindowBlocks.windowId, open)),
-      ).toEqual([{ designer: '민지' }]);
+      expect
+        .soft(
+          await tx
+            .select({ designer: slotWindowBlocks.designerName })
+            .from(slotWindowBlocks)
+            .where(eq(slotWindowBlocks.windowId, open)),
+        )
+        .toEqual([{ designer: '민지' }]);
     });
   });
 
@@ -326,7 +332,7 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
         .select({ designer: slots.designerName })
         .from(slots)
         .where(eq(slots.shopId, other.shopId));
-      expect([menu.designer, slot.designer]).toEqual(['민지', '민지']);
+      expect.soft([menu.designer, slot.designer]).toEqual(['민지', '민지']);
     });
   });
 
@@ -340,9 +346,9 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
           updateDesigner(inner, shop.shopId, id, values('민지'), { kind: 'keep' }, NOW),
         )
         .catch((caught: unknown) => caught);
-      expect(designerNameFailure(error)).toMatchObject({ code: 'NAME_TAKEN' });
+      expect.soft(designerNameFailure(error)).toMatchObject({ code: 'NAME_TAKEN' });
       // 다른 오류는 그대로 다시 던진다
-      expect(() => designerNameFailure(new Error('다른 오류'))).toThrow('다른 오류');
+      expect.soft(() => designerNameFailure(new Error('다른 오류'))).toThrow('다른 오류');
     });
   });
 
@@ -370,10 +376,10 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
           { kind: 'remove' },
           NOW,
         );
-        expect(result).toMatchObject({ ok: false, error: { code: 'DESIGNER_NOT_FOUND' } });
+        expect.soft(result).toMatchObject({ ok: false, error: { code: 'DESIGNER_NOT_FOUND' } });
       }
-      expect(await listOf(tx, other.shopId)).toEqual(['민지']);
-      expect(await listOf(tx, shop.shopId)).toEqual(['예전 디자이너(숨김)']);
+      expect.soft(await listOf(tx, other.shopId)).toEqual(['민지']);
+      expect.soft(await listOf(tx, shop.shopId)).toEqual(['예전 디자이너(숨김)']);
     });
   });
 
@@ -395,13 +401,10 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
       const other = await createTestShop(tx);
       const othersDesigner = await add(tx, other.shopId, '하늘');
 
-      expect(await saveDesignerOrder(tx, shop.shopId, [jisu, minji, sujin])).toBe(true);
-      expect(await listOf(tx, shop.shopId)).toEqual([
-        '지수',
-        '민지',
-        '수진',
-        '예전 디자이너(숨김)',
-      ]);
+      expect.soft(await saveDesignerOrder(tx, shop.shopId, [jisu, minji, sujin])).toBe(true);
+      expect
+        .soft(await listOf(tx, shop.shopId))
+        .toEqual(['지수', '민지', '수진', '예전 디자이너(숨김)']);
 
       for (const ids of [
         [jisu, minji],
@@ -409,14 +412,11 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
         [jisu, minji, othersDesigner],
         [jisu, jisu, minji],
       ]) {
-        expect(await saveDesignerOrder(tx, shop.shopId, ids)).toBe(false);
+        expect.soft(await saveDesignerOrder(tx, shop.shopId, ids)).toBe(false);
       }
-      expect(await listOf(tx, shop.shopId)).toEqual([
-        '지수',
-        '민지',
-        '수진',
-        '예전 디자이너(숨김)',
-      ]);
+      expect
+        .soft(await listOf(tx, shop.shopId))
+        .toEqual(['지수', '민지', '수진', '예전 디자이너(숨김)']);
     });
   });
 });
