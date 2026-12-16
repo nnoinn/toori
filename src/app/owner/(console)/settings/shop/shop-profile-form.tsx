@@ -107,7 +107,7 @@ export function ShopProfileForm({
     }
     setErrors({});
     setCandidates([]);
-    if (next.category !== savedCategory && Date.now() < 0) {
+    if (next.category !== savedCategory) {
       setConfirm({ step: 1 });
       return;
     }
