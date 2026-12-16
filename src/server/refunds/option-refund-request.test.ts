@@ -31,8 +31,9 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => state.now }));
-vi.mock('@/server/auth', () => ({
-  requireOwner: async () => state.owner,
+vi.mock('@/server/auth', async () => ({
+  canHandleDesigner: (await import('@/server/auth/designer-scope')).canHandleDesigner,
+  requireMember: async () => state.owner,
   requireCustomer: async () => state.customer,
 }));
 vi.mock('@/db', () => ({
@@ -89,13 +90,20 @@ const { getOptionRefundRequest, getOptionRefundStatus, requestOptionRefund, resp
   await import('./option-refund-request');
 
 const CUSTOMER = { userId: 'user-c', customerId: 'customer-1' };
-const OWNER = { userId: 'user-o', ownerId: 'owner-1', shopId: 'shop-1' };
+const OWNER = {
+  userId: 'user-o',
+  ownerId: 'owner-1',
+  shopId: 'shop-1',
+  role: 'owner',
+  designerId: null,
+};
 
 function target(values: Partial<OptionRefundRequestTargetRow> = {}): OptionRefundRequestTargetRow {
   return {
     reservationId: RESERVATION,
     customerId: CUSTOMER.customerId,
     shopId: OWNER.shopId,
+    designerId: null,
     status: 'confirmed',
     visitResult: null,
     startAt: START,
@@ -313,6 +321,20 @@ describe('getOptionRefundRequest (원장님)', () => {
     );
     state.owner = ok(OWNER);
     expect(await getOptionRefundRequest(RESERVATION)).toEqual(ok(null));
+  });
+
+  it('디자이너는 자기 디자이너 예약의 신청만 본다. 매니저는 모두 본다(MEMBER-07)', async () => {
+    const read = async (member: object, designerId: string | null) => {
+      state.owner = ok({ ...OWNER, ...member });
+      state.target = target({ designerId });
+      const result = await getOptionRefundRequest(RESERVATION);
+      return result.ok ? 'ok' : result.error.code;
+    };
+    const designer = { role: 'designer', designerId: 'minji' };
+    expect(await read(designer, 'minji')).toBe('ok');
+    expect(await read(designer, 'seoyeon')).toBe('RESERVATION_NOT_FOUND');
+    expect(await read(designer, null)).toBe('RESERVATION_NOT_FOUND');
+    expect(await read({ ...designer, role: 'manager' }, 'seoyeon')).toBe('ok');
   });
 
   it('가장 최근 신청을 손님과 같은 모양에 운영자가 대신 답했는지를 더해 준다', async () => {

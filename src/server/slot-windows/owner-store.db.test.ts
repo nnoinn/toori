@@ -8,6 +8,7 @@ import { menus, orders, slots, slotWindowMenus, slotWindows } from '@/db/schema'
 
 import {
   createTestCustomer,
+  createTestDesigner,
   createTestShop,
   type TestShop,
   testSlot,
@@ -26,6 +27,7 @@ import {
   insertSlotWindows,
   readLastWindowSettings,
   readReleasedKeptSlots,
+  readWindowDesignerIds,
 } from './store';
 
 /** 'HH:MM'(2026-11-01, 한국 시간, fixtures testSlot과 같은 날) */
@@ -227,6 +229,60 @@ describeDb('시간대 매물 원장님 저장·지난 설정·마감 (실제 DB)
         .set({ hiddenAt: at('07:50') })
         .where(eq(menus.shopId, shop.shopId));
       expect(await readLastWindowSettings(tx, shop.shopId)).toBeNull();
+    });
+  });
+
+  it('디자이너(S-415): 지난 설정은 자기 서비스가 든 마지막 시간대의 자기 서비스만, 시간대의 디자이너는 그 샵 것만 읽는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const minji = await createTestDesigner(tx, shop.shopId, '민지');
+      const seoyeon = await createTestDesigner(tx, shop.shopId, '서연', { sortOrder: 1 });
+      const perm = await addMenu(tx, shop, '펌', 1);
+      await tx.update(menus).set({ designerId: minji }).where(eq(menus.id, shop.menuId));
+      await tx.update(menus).set({ designerId: seoyeon }).where(eq(menus.id, perm.id));
+      const mine = { ...cutMenu(shop), designerName: '민지', designerId: minji };
+      const other = { ...mine, menuId: perm.id, designerName: '서연', designerId: seoyeon };
+      const save = async (range: WindowDraft, drafts: WindowMenuDraft[], createdAt: string) => {
+        const [saved] = await insertSlotWindows(tx, {
+          shopId: shop.shopId,
+          createdBy: shop.createdBy,
+          newCustomerOnly: false,
+          windows: [range],
+          menus: drafts,
+        });
+        // 한 트랜잭션이라 저장 시각이 같다. 올린 순서를 정해 준다
+        await tx
+          .update(slotWindows)
+          .set({ createdAt: at(createdAt) })
+          .where(eq(slotWindows.id, saved.id));
+        return saved.id;
+      };
+      const shared = await save(window('10:00', '13:00'), [mine, other], '07:00');
+      const last = await save(
+        window('14:00', '17:00'),
+        [{ ...other, discountRate: 10, salePrice: 18_000 }],
+        '07:30',
+      );
+
+      const read = (role: 'manager' | 'designer', designerId: string) =>
+        readLastWindowSettings(tx, shop.shopId, { role, designerId });
+      expect(await read('designer', minji)).toEqual({
+        menus: [{ menuId: shop.menuId, discountRate: 30 }],
+        newCustomerOnly: false,
+      });
+      const sharedLast = { menus: [{ menuId: perm.id, discountRate: 10 }], newCustomerOnly: false };
+      expect(await read('designer', seoyeon)).toEqual(sharedLast);
+      expect(await read('manager', minji)).toEqual(sharedLast);
+      // 메뉴를 다른 디자이너에게 넘겼으면 채워 줄 내 서비스가 없다
+      await tx.update(menus).set({ designerId: seoyeon }).where(eq(menus.id, shop.menuId));
+      expect(await read('designer', minji)).toBeNull();
+
+      const designersOf = async (shopId: string, windowId: string) =>
+        (await readWindowDesignerIds(tx, { shopId, windowId })).toSorted();
+      expect(await designersOf(shop.shopId, shared)).toEqual([minji, seoyeon].toSorted());
+      expect(await designersOf(shop.shopId, last)).toEqual([seoyeon]);
+      const otherShop = await createTestShop(tx, { status: 'approved' });
+      expect(await designersOf(otherShop.shopId, shared)).toEqual([]);
     });
   });
 

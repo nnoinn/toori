@@ -4,11 +4,10 @@
 import 'server-only';
 
 import { fail, ok, type Result } from '@/lib/result';
-import { AUTH_ERRORS, getCurrentAccount } from '@/server/auth';
+import { AUTH_ERRORS, getCurrentAccount, type MemberAuth } from '@/server/auth';
 
 export type InquirySender =
-  | { kind: 'customer'; userId: string; customerId: string }
-  | { kind: 'owner'; userId: string; ownerId: string; shopId: string };
+  { kind: 'customer'; userId: string; customerId: string } | ({ kind: 'owner' } & MemberAuth);
 
 /**
  * 지금 세션의 문의 계정. 실패: UNAUTHENTICATED, WRONG_MODE(운영자 모드), NO_CUSTOMER_ACCOUNT·NO_OWNER_ACCOUNT(가입 전),
@@ -25,12 +24,14 @@ export async function requireInquirySender(): Promise<Result<InquirySender>> {
   }
   if (account.mode === 'owner') {
     if (!account.ownerId) return fail('NO_OWNER_ACCOUNT', AUTH_ERRORS.NO_OWNER_ACCOUNT);
-    if (!account.shopId) return fail('NO_SHOP', AUTH_ERRORS.NO_SHOP);
+    if (!account.shopId || !account.shopRole) return fail('NO_SHOP', AUTH_ERRORS.NO_SHOP);
     return ok({
       kind: 'owner',
       userId: account.userId,
       ownerId: account.ownerId,
       shopId: account.shopId,
+      role: account.shopRole,
+      designerId: account.designer?.id ?? null,
     });
   }
   return fail('WRONG_MODE', AUTH_ERRORS.WRONG_MODE_CUSTOMER);

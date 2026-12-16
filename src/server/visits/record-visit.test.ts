@@ -12,6 +12,15 @@ import { VISIT_ERRORS } from './errors';
 const RESERVATION = '5d6e7f80-9a1b-4c2d-8e3f-405162738495';
 const NOW = new Date('2026-11-01T03:00:00.000Z');
 
+/** 자기 예약을 처리하는 디자이너 계정(S-415). 그 디자이너 예약인지는 저장(visit-store)이 본다 */
+const MEMBER = {
+  userId: 'user-1',
+  ownerId: 'owner-1',
+  shopId: 'shop-1',
+  role: 'designer',
+  designerId: 'designer-1',
+};
+
 const state = vi.hoisted(() => ({
   auth: null as unknown,
   stored: null as unknown,
@@ -40,7 +49,7 @@ vi.mock('@/server/refunds/option-refund-flow', () => ({
   },
 }));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
-vi.mock('@/server/auth', () => ({ requireOwner: async () => state.auth }));
+vi.mock('@/server/auth', () => ({ requireMember: async () => state.auth }));
 const fakeDb = vi.hoisted(() => ({
   transaction: (run: (tx: unknown) => unknown) => run('tx'),
 }));
@@ -55,7 +64,7 @@ vi.mock('./visit-store', () => ({
 const { recordVisit } = await import('./record-visit');
 
 beforeEach(() => {
-  state.auth = ok({ userId: 'user-1', ownerId: 'owner-1', shopId: 'shop-1' });
+  state.auth = ok(MEMBER);
   state.stored = ok({
     reservationId: RESERVATION,
     visitResult: 'no_show',
@@ -77,6 +86,7 @@ describe('recordVisit', () => {
         tx: 'tx',
         input: {
           shopId: 'shop-1',
+          member: MEMBER,
           reservationId: RESERVATION,
           result: 'no_show',
           recordedBy: 'user-1',

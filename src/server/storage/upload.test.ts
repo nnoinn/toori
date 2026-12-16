@@ -19,6 +19,7 @@ const NOW = new Date('2026-10-28T06:00:00Z');
 const state = vi.hoisted(() => ({
   account: null as Partial<CurrentAccount> | null,
   ownerAuth: null as unknown,
+  managerAuth: null as unknown,
   adminAuth: null as unknown,
   reviewStatus: 'pending' as string,
   docRows: [] as { businessDocPath: string }[],
@@ -34,6 +35,8 @@ vi.mock('@/server/auth', () => ({
     FORBIDDEN: '접근 권한이 없어요',
   },
   getCurrentAccount: async () => state.account,
+  // 샵 사진은 매니저도 올리고, 등록증은 원장님만 올린다(S-415)
+  requireShopManager: async () => state.managerAuth,
   requireShopOwner: async () => state.ownerAuth,
   requireAdmin: async () => state.adminAuth,
 }));
@@ -68,6 +71,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   state.ownerAuth = ok({ userId: 'user-1', ownerId: 'owner-1', shopId: SHOP });
+  state.managerAuth = state.ownerAuth;
   state.adminAuth = ok({ userId: 'admin-1' });
   state.account = { userId: 'user-1', mode: 'owner', ownerId: null, shopId: null, isAdmin: false };
   state.reviewStatus = 'pending';
@@ -91,8 +95,8 @@ describe('createShopImageUploadUrl', () => {
   });
 
   it('본인 샵이 아니면 권한 실패를 그대로 돌려주고 주소를 만들지 않는다', async () => {
-    state.ownerAuth = fail('FORBIDDEN', '접근 권한이 없어요');
-    expect(await createShopImageUploadUrl({ shopId: SHOP, ...FILE })).toEqual(state.ownerAuth);
+    state.managerAuth = fail('FORBIDDEN', '접근 권한이 없어요');
+    expect(await createShopImageUploadUrl({ shopId: SHOP, ...FILE })).toEqual(state.managerAuth);
     expect(state.createSignedUploadUrl).not.toHaveBeenCalled();
   });
 

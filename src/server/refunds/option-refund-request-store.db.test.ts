@@ -112,6 +112,7 @@ describeDb('옵션 환불 신청 저장 (실제 DB)', () => {
         reservationId,
         customerId,
         shopId: shop.shopId,
+        designerId: null,
         status: 'completed',
         visitResult: 'visited',
         startAt,

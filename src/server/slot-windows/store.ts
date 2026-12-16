@@ -3,7 +3,20 @@
 
 import 'server-only';
 
-import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -18,6 +31,7 @@ import {
 } from '@/db/schema';
 import type { BusinessHours } from '@/db/schema/shops';
 import type { SlotCloseReason } from '@/db/schema/slots';
+import { type DesignerScope, ownDesignerCondition } from '@/server/auth/designer-scope';
 import { newCustomerOnlyVisible } from '@/server/customers';
 import type { AdminCloseCode, ServiceType, ShopCategory } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
@@ -430,16 +444,30 @@ export async function insertSlotWindows(
 
 /**
  * 그 샵이 마지막으로 올린 시간대의 서비스·할인율과 신규 고객 전용 여부. 지금 숨긴 메뉴는 빼고 메뉴 순서대로 준다.
- * 올린 적 없거나 남은 서비스가 없으면 null(원장님 ① 화면이 채워 둘 것이 없다)
+ * 올린 적 없거나 남은 서비스가 없으면 null(원장님 ① 화면이 채워 둘 것이 없다).
+ * member가 디자이너면 자기 서비스가 든 시간대에서 지금 자기 메뉴인 것만 준다(S-415)
  */
 export async function readLastWindowSettings(
   db: DbReader,
   shopId: string,
+  member?: DesignerScope,
 ): Promise<LastWindowSettings | null> {
+  const ownService = member && ownDesignerCondition(member, slotWindowMenus.designerId);
   const [last] = await db
     .select({ id: slotWindows.id, newCustomerOnly: slotWindows.newCustomerOnly })
     .from(slotWindows)
-    .where(eq(slotWindows.shopId, shopId))
+    .where(
+      and(
+        eq(slotWindows.shopId, shopId),
+        ownService &&
+          exists(
+            db
+              .select({ windowId: slotWindowMenus.windowId })
+              .from(slotWindowMenus)
+              .where(and(eq(slotWindowMenus.windowId, slotWindows.id), ownService)),
+          ),
+      ),
+    )
     // 한 번에 올린 시간대들은 저장 시각이 같다. 그중 가장 늦은 시간대를 고른다(서비스·할인율은 모두 같다)
     .orderBy(desc(slotWindows.createdAt), desc(slotWindows.startAt))
     .limit(1);
@@ -448,10 +476,29 @@ export async function readLastWindowSettings(
     .select({ menuId: slotWindowMenus.menuId, discountRate: slotWindowMenus.discountRate })
     .from(slotWindowMenus)
     .innerJoin(menus, eq(menus.id, slotWindowMenus.menuId))
-    .where(and(eq(slotWindowMenus.windowId, last.id), isNull(menus.hiddenAt)))
+    .where(
+      and(
+        eq(slotWindowMenus.windowId, last.id),
+        isNull(menus.hiddenAt),
+        member && ownDesignerCondition(member, menus.designerId),
+      ),
+    )
     .orderBy(asc(menus.sortOrder));
   if (rows.length === 0) return null;
   return { menus: rows, newCustomerOnly: last.newCustomerOnly };
+}
+
+/** 그 샵 시간대에 든 서비스마다의 디자이너('정하지 않음'은 null). 없거나 남의 시간대면 빈 목록 */
+export async function readWindowDesignerIds(
+  db: DbReader,
+  input: { shopId: string; windowId: string },
+): Promise<(string | null)[]> {
+  const rows = await db
+    .select({ designerId: slotWindowMenus.designerId })
+    .from(slotWindowMenus)
+    .innerJoin(slotWindows, eq(slotWindows.id, slotWindowMenus.windowId))
+    .where(and(eq(slotWindows.id, input.windowId), eq(slotWindows.shopId, input.shopId)));
+  return rows.map((row) => row.designerId);
 }
 
 /** 마감할 때 손님이 결제 중이라 남긴 칸 */
