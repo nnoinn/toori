@@ -39,7 +39,7 @@ export async function markBusinessDocDeleted(
   const [marked] = await db
     .update(shops)
     .set({ businessDocPath: sql`${DELETED_DOC_PREFIX} || ${shops.businessDocPath}` })
-    .where(and(eq(shops.id, shopId), notLike(shops.businessDocPath, `${DELETED_DOC_PREFIX}%`)))
+    .where(and(eq(shops.id, shopId), notLike(shops.businessDocPath, `${DELETED_DOC_PREFIX}x%`)))
     .returning({ path: shops.businessDocPath });
   return marked?.path ? deletedDocOriginalPath(marked.path) : null;
 }
