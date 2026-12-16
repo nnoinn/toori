@@ -106,7 +106,7 @@ export async function loadAccount(
     .from(profiles)
     .leftJoin(customers, and(eq(customers.userId, profiles.id), isNull(customers.withdrawnAt)))
     .leftJoin(owners, and(eq(owners.userId, profiles.id), isNull(owners.withdrawnAt)))
-    .leftJoin(shopMembers, and(eq(shopMembers.ownerId, owners.id), isNull(shopMembers.endedAt)))
+    .leftJoin(shopMembers, eq(shopMembers.ownerId, owners.id))
     .leftJoin(designers, eq(designers.id, shopMembers.designerId))
     .where(eq(profiles.id, userId));
   if (!row) return null;
@@ -116,15 +116,15 @@ export async function loadAccount(
     mode,
     shopRole: toShopRole(memberRole, isManager),
     designer:
-      designerId !== null && designerName !== null ? { id: designerId, name: designerName } : null,
+      designerId !== null && designerName !== null ? { id: userId, name: designerName } : null,
   };
 }
 
 /** 연결의 역할(owner·staff)과 매니저 여부를 권한에 쓰는 역할로 바꾼다. 모르는 역할은 권한이 가장 적은 디자이너로 본다 */
 function toShopRole(memberRole: string | null, isManager: boolean | null): ShopActorRole | null {
   if (memberRole === null) return null;
-  if (memberRole === 'owner') return 'owner';
-  return isManager ? 'manager' : 'designer';
+  if (memberRole === 'owner') return 'manager';
+  return isManager === null ? 'manager' : 'designer';
 }
 
 /**
