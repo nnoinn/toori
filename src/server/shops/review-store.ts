@@ -97,7 +97,7 @@ export async function reviewShop(
       and(
         eq(shops.id, input.shopId),
         eq(shops.status, 'pending'),
-        rejected ? docNotDeleted : undefined,
+        rejected ? undefined : docNotDeleted,
       ),
     )
     .returning({ id: shops.id });
@@ -179,7 +179,7 @@ export async function resubmitShop(
       reviewedAt: null,
       reviewedBy: null,
     })
-    .where(and(eq(shops.id, shopId), eq(shops.status, 'rejected')))
+    .where(and(eq(shops.id, shopId), eq(shops.status, 'rejected'), docNotDeleted))
     .returning({ id: shops.id });
   if (updated) return ok(null);
   const current = await readShopReviewStatus(db, shopId);
