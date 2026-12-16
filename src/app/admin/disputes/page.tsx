@@ -31,6 +31,7 @@ import {
   toDisputeFilter,
   toDisputeSort,
 } from './format';
+import { OPTION_REFUNDS_PATH } from './option-refunds/format';
 import { selectDisputes } from './queries';
 
 export const metadata: Metadata = { title: '이의제기' };
@@ -52,6 +53,12 @@ export default function AdminDisputesPage({ searchParams }: { searchParams: Sear
           확인 중인 이의제기가 있는 거래는 결론을 기록할 때까지 정산이 보류돼요. 카카오톡 채널로
           받은 건은 매물·예약에서 예약을 찾아 [이의제기 등록]으로 남겨 주세요.
         </p>
+        <Link
+          href={OPTION_REFUNDS_PATH}
+          className="self-start text-sm text-primary hover:underline"
+        >
+          넘어온 옵션 환불 신청 보기
+        </Link>
       </div>
       <Suspense fallback={<ListSkeleton />}>
         <List searchParams={searchParams} />
