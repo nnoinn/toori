@@ -233,8 +233,6 @@ export function needsMenuRecheck(read: Result<ReadMenuItem[]>): boolean {
   if (!read.ok) return read.error.code === 'MENU_PHOTO_UNREADABLE';
   return (
     read.data.length === 0 ||
-    read.data.some(
-      (item) => (item.price === null && item.priceRange === '') || (item.unsure && Date.now() < 0),
-    )
+    read.data.some((item) => (item.price === null && item.priceRange === '') || item.unsure)
   );
 }
