@@ -360,8 +360,8 @@ erDiagram
 | service_type | text | 업종별 고정 목록(아래) 중 하나 |
 | name | text | 서비스 이름(원장님 자유) |
 | description | text, null | 상세 설명(원장님 자유) |
-| designer_name | text, null | 디자이너 이름(S-110, #615, 0026, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다. 길이는 메뉴 저장 검사가 본다. ②에서 지운다(메뉴는 늘 지금 디자이너를 따른다) |
-| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `menus_shop_designer_fk`). ② 전까지 앱은 이름만 저장하고 옮기기 함수가 잇는다 |
+| designer_name | text, null | 디자이너 이름(S-110, #615, 0026, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다. 길이는 메뉴 저장 검사가 본다. 묶음 판단을 `designer_id`로 바꾼 뒤(②) 다음 마이그레이션에서 지운다(메뉴는 늘 지금 디자이너를 따른다) |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `menus_shop_designer_fk`). 앱은 이름과 같이 저장한다(연결 33 ①). 메뉴에 이름을 적는 동안은 그 샵의 디자이너 목록에서 이름으로 찾고, 없으면 만들고, 숨긴 디자이너면 다시 보이게 한다(`ensureDesignersByName`) |
 | extra_options | jsonb | 추가 요금 옵션(S-111, #659, 0026). `ExtraOption[]`(`{ id, name, amount, group? }`, 타입은 `src/db/schema/shops.ts`), 기본 `[]`. check `menus_extra_options_check`: 배열이고 10줄(정책 값 `EXTRA_OPTIONS_PER_MENU`) 이하. 이름 30자·묶음 20자·금액 100원~1,000,000원(10원 단위)·같은 이름 막기는 메뉴 저장 검사가 정책 값(`src/server/policy/extra-options.ts`)으로 본다. id는 줄을 만들 때 정하고 고쳐도 바꾸지 않는다 |
 | list_price | integer | 정가(원) |
 | duration_minutes | integer | 소요 시간(분). 30분 단위(#108, 저장할 때 서버에서 확인) |
@@ -431,7 +431,7 @@ erDiagram
 | menu_name | text | 등록 당시 값 |
 | menu_description | text, null | 등록 당시 값 |
 | designer_name | text, null | 등록 당시 메뉴의 디자이너 이름(S-110, 0026). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(`slot_window_menus`)의 값. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slots_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다(②부터는 디자이너로 보고, 이 칸은 올릴 때 이름을 남기는 칸) |
-| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `slots_shop_designer_fk`) |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `slots_shop_designer_fk`). 올릴 때 메뉴에서, 손님이 만든 칸은 시간대 서비스에서 이름과 같이 복사한다 |
 | extra_options | jsonb | 등록 당시 메뉴의 추가 요금 옵션(S-111, 0026, 기본 `[]`, check `slots_extra_options_check`). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄의 값. 메뉴를 고쳐도 그대로다 |
 | list_price | integer | 등록 당시 정가 |
 | duration_minutes | integer | 등록 당시 소요 시간 |
@@ -525,7 +525,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | menu_id | uuid → menus | unique(`window_id`, `menu_id`): 한 시간대에 같은 메뉴는 한 번 |
 | service_type, menu_name, menu_description, list_price, duration_minutes | | 올릴 때 값(매물처럼 나중에 메뉴를 고쳐도 그대로) |
 | designer_name | text, null | 올릴 때 메뉴의 디자이너 이름(S-110, 0026). 시간대 하나에 여러 디자이너의 서비스를 담고, 고를 수 있는 시작 시각은 서비스마다 이 디자이너 기준이다(11/29). 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slot_window_menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다 |
-| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너인지는 저장 함수가 본다 |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 올릴 때 메뉴에서 이름과 같이 복사한다. 같은 샵 디자이너인지는 저장 함수가 본다(그 샵 메뉴의 값만 복사한다) |
 | extra_options | jsonb | 올릴 때 메뉴의 추가 요금 옵션(S-111, 0026, 기본 `[]`, check `slot_window_menus_extra_options_check`) |
 | discount_rate | integer | 서비스마다 10/20/30/40/50 중 하나(`check`로 10~50) |
 | sale_price | integer | 할인가 = 정가 × (1 − 할인율), 원 미만 버림. 서버가 계산해서 저장 |
@@ -550,7 +550,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | id | uuid PK | |
 | window_id | uuid → slot_windows | 막은 시간대(인덱스 `slot_window_blocks_window_id_idx`) |
 | designer_name | text, null | 비우면 그 시간대의 모든 서비스를 막는다([전체]). 이름이 있으면 그 이름의 서비스와 이름이 빈 서비스를 막는다(S-110 묶음 규칙). check `slot_window_blocks_designer_name_check`(메뉴·매물과 같은 규칙) |
-| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 전체. 같은 샵 디자이너인지는 저장 함수가 본다 |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 전체. 고른 이름을 그 샵의 디자이너에서 찾아 같이 저장한다(같은 샵 디자이너인지는 저장 함수가 본다) |
 | start_at, end_at | timestamptz | 막은 시간. check `slot_window_blocks_time_order_check`(끝 > 시작) |
 | created_by | uuid → profiles | 마감한 원장님 |
 | created_at | timestamptz | 마감 기록 시각 |

@@ -10,6 +10,7 @@ import { menus, slots, slotWindowBlocks, slotWindowMenus, slotWindows } from '@/
 
 import {
   createTestCustomer,
+  createTestDesigner,
   createTestShop,
   type TestShop,
   testSlot,
@@ -236,6 +237,7 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const customer = await createTestCustomer(tx);
+      const kim = await createTestDesigner(tx, shop.shopId, '김');
       const [open, reserved, held] = await tx
         .insert(slots)
         .values([
@@ -309,6 +311,7 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
         .select({
           windowId: slotWindowBlocks.windowId,
           designerName: slotWindowBlocks.designerName,
+          designerId: slotWindowBlocks.designerId,
           startAt: slotWindowBlocks.startAt,
           endAt: slotWindowBlocks.endAt,
           createdBy: slotWindowBlocks.createdBy,
@@ -319,6 +322,8 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
         {
           windowId: partly,
           designerName: '김',
+          // 고른 이름의 디자이너도 같이 남긴다(연결 33)
+          designerId: kim,
           startAt: at('13:00'),
           endAt: at('14:00'),
           createdBy: shop.createdBy,

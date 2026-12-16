@@ -12,6 +12,7 @@ import { and, eq, gt, inArray, isNull, lt, or } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { slots, slotWindowBlocks, slotWindowMenus, slotWindows } from '@/db/schema';
 import { fail, ok, type Result } from '@/lib/result';
+import { findDesignersByName } from '@/server/designers/by-name';
 import { closeWindow } from '@/server/slot-windows/store';
 import { lockShopRow } from '@/server/slots/same-time';
 
@@ -225,11 +226,19 @@ export async function partialCloseInDb(
       }
     }
 
+    // 고른 이름의 디자이너도 같이 남긴다(S-414, 연결 33). 이름이 비면(모든 서비스) 디자이너도 비운다
+    const blockedDesigners = await findDesignersByName(
+      tx,
+      shopId,
+      plan.blockWindows.flatMap((window) => window.designers.filter((name) => name !== null)),
+    );
     const blockRows = plan.blockWindows.flatMap((window) =>
       window.designers.flatMap((designerName) =>
         window.ranges.map((range) => ({
           windowId: window.windowId,
           designerName,
+          designerId:
+            designerName === null ? null : (blockedDesigners.get(designerName)?.id ?? null),
           startAt: range.start,
           endAt: range.end,
           createdBy,

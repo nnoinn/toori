@@ -466,8 +466,9 @@ PR 검사가 자동으로 막는 것:
 | DESIGNER-08 | 디자이너 계정은 자기 디자이너의 사진·직급·소개만 고치고, 이름과 다른 디자이너는 고치지 못한다 | S-414, S-415 | ⏳ | |
 | DESIGNER-09 | 매물 상세(시간대 상세 포함)에서 디자이너 이름·사진을 누르면 프로필 창이 열리고(사진·이름·직급·소개·지금 올라온 매물), 신규 고객 전용 매물은 서버 판별대로 보이거나 숨는다. 숨긴 디자이너와 '정하지 않음' 매물은 창이 없다 | C-312 | ⏳ | |
 | DESIGNER-10 | 샵 프로필에 보이는 디자이너가 원장님이 정한 순서로 나오고, 누르면 같은 창이 열린다. 디자이너가 없는 샵은 칸이 없다 | C-312 | ⏳ | |
-| DESIGNER-11 | 메뉴·매물·시간대 서비스·부분 마감에 다른 샵의 디자이너를 넣으면 막힌다(메뉴·매물은 DB 외래 키, 시간대 서비스·부분 마감은 서버 함수) | S-414, X-102 | ⏳ | |
+| DESIGNER-11 | 메뉴·매물·시간대 서비스·부분 마감에 다른 샵의 디자이너를 넣으면 막힌다(메뉴·매물은 DB 외래 키, 시간대 서비스·부분 마감은 서버 함수). 이름으로 찾을 때는 그 샵의 디자이너만 본다. 디자이너를 고르는 저장(메뉴·부분 마감)이 들어오면 ✅로 바꾼다 | S-414, X-102 | ⏳ | `src/server/designers/by-name.db.test.ts` 다른 샵의 같은 이름은 쓰지 않는다 |
 | DESIGNER-12 | 원장님이 탈퇴하고 30일이 지나 개인정보를 지울 때(AUTH-21) 그 샵 디자이너의 사진 파일을 지우고 사진·소개를 비운다. 이름은 남아서 지난 예약에 그대로 보인다 | S-414, #154 | ⏳ | |
+| DESIGNER-13 | 메뉴·매물·시간대 서비스·부분 마감을 저장하면 디자이너 이름과 디자이너가 늘 같은 사람으로 같이 저장된다. 메뉴에 적은 이름이 목록에 있으면 그 디자이너, 없으면 새 디자이너 한 명, 숨긴 디자이너뿐이면 그 디자이너가 다시 보인다. 이름을 그대로 두고 메뉴의 다른 값만 고치면 숨긴 디자이너는 그대로 숨어 있다 | S-414, S-106, S-110 | ✅ | `src/server/designers/by-name.db.test.ts` 목록에 있는 이름은 그 디자이너를 쓰고<br>`src/server/designers/by-name.db.test.ts` 숨긴 디자이너와 같은 이름이면 새로 만들지 않고<br>`src/app/owner/(console)/settings/menu/menu-store.db.test.ts` 적은 디자이너 이름을 디자이너 목록과 이어 같이 저장하고<br>`src/app/owner/(console)/settings/menu/menu-store.db.test.ts` 이름을 그대로 두고 메뉴 값만 고치면 숨긴 디자이너가 다시 보이지 않고<br>`src/app/owner/(console)/slots/slot-create-store.db.test.ts` 메뉴 값을 복사하고 할인가를 서버가 계산해<br>`src/server/slot-windows/extra-options-copy.db.test.ts` 올릴 때 메뉴 값을 시간대 서비스에<br>`src/app/owner/(console)/slots/partial-close/partial-close-store.db.test.ts` 한 시술 매물은 다른 곳 예약으로 마감하고 |
 
 ## 26. 광고 (A-110)
 

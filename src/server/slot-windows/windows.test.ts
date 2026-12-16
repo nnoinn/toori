@@ -30,6 +30,7 @@ const CUT: ShopMenu = {
   listPrice: 20_000,
   durationMinutes: 60,
   designerName: null,
+  designerId: null,
   extraOptions: [],
   hidden: false,
 };
@@ -41,6 +42,7 @@ const PERM: ShopMenu = {
   listPrice: 80_000,
   durationMinutes: 180,
   designerName: null,
+  designerId: null,
   extraOptions: [],
   hidden: false,
 };

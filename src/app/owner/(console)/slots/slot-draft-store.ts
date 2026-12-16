@@ -50,6 +50,8 @@ export type DraftMenu = {
   durationMinutes: number;
   /** 디자이너 이름(S-110). 매물에 그대로 복사한다. 없으면 null */
   designerName: string | null;
+  /** 디자이너(S-414). 이름과 같이 매물에 복사한다. 비어 있으면 '정하지 않음' */
+  designerId: string | null;
   /** 추가 요금 옵션(S-111 ①). 매물에 그대로 복사한다. 없으면 빈 목록 */
   extraOptions: ExtraOption[];
 };
@@ -142,6 +144,7 @@ export async function validateSlotDraft(
         listPrice: menus.listPrice,
         durationMinutes: menus.durationMinutes,
         designerName: menus.designerName,
+        designerId: menus.designerId,
         extraOptions: menus.extraOptions,
       })
       .from(menus)

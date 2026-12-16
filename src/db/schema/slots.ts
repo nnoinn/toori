@@ -128,7 +128,7 @@ export const slots = pgTable(
     // 디자이너 이름(S-110, #615). 올릴 때 메뉴 값을 복사한다. 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(slot_window_menus)의 값이다
     designerName: text(),
     // 디자이너(S-414, #793, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만 가리킨다(slots_shop_designer_fk).
-    // 이름(designer_name)은 올릴 때 이름을 남기는 칸으로 둔다. ② 전까지는 옮기기 함수(designers_backfill_from_names)가 이어 준다
+    // 이름(designer_name)은 올릴 때 이름을 남기는 칸으로 둔다. 올릴 때 메뉴에서 둘을 같이 복사한다(연결 33 ①)
     designerId: uuid(),
     // 추가 요금 옵션(S-111, #659). 올릴 때 메뉴 값을 그대로 복사한다(시간대 안 칸은 고른 서비스 줄의 값). 없으면 빈 목록
     extraOptions: jsonb()

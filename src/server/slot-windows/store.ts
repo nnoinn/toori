@@ -50,6 +50,7 @@ export async function readWindowShop(
       listPrice: menus.listPrice,
       durationMinutes: menus.durationMinutes,
       designerName: menus.designerName,
+      designerId: menus.designerId,
       extraOptions: menus.extraOptions,
       hiddenAt: menus.hiddenAt,
     })

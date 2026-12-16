@@ -24,6 +24,7 @@ const MENUS: ShopMenu[] = [
     listPrice: 20_000,
     durationMinutes: 60,
     designerName: null,
+    designerId: null,
     extraOptions: [],
     hidden: false,
   },
@@ -35,6 +36,7 @@ const MENUS: ShopMenu[] = [
     listPrice: 80_000,
     durationMinutes: 180,
     designerName: '지수',
+    designerId: 'designer-jisu',
     extraOptions: [
       {
         id: '55555555-5555-4555-8555-555555555555',
@@ -53,6 +55,7 @@ const MENUS: ShopMenu[] = [
     listPrice: 60_000,
     durationMinutes: 120,
     designerName: null,
+    designerId: null,
     extraOptions: [],
     hidden: true,
   },
@@ -102,6 +105,7 @@ describe('checkWindowDraft', () => {
           discountRate: 30,
           salePrice: 14_000,
           designerName: null,
+          designerId: null,
           extraOptions: [],
         },
         // 메뉴의 디자이너 이름·추가 요금 옵션을 그대로 복사한다(S-110·S-111 ①, #658)
@@ -110,6 +114,7 @@ describe('checkWindowDraft', () => {
           discountRate: 20,
           salePrice: 64_000,
           designerName: '지수',
+          designerId: 'designer-jisu',
           extraOptions: [
             {
               id: '55555555-5555-4555-8555-555555555555',
