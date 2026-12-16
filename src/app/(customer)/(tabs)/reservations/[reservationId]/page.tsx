@@ -144,7 +144,9 @@ async function DetailContent({ params }: { params: Params }) {
   const disputeShown = dispute.ok && dispute.data.state !== 'not_open';
   const pendingAgreedCancel = agreedCancel?.ok ? agreedCancel.data : null;
   // 거절된 옵션은 이의제기를 받을 수 있을 때만 아래 이의제기 칸으로 이어 준다
-  const optionRefundView = optionRefund ? optionRefundCardView(optionRefund, null) : null;
+  const optionRefundView = optionRefund
+    ? optionRefundCardView(optionRefund, dispute.ok ? dispute.data.state : null)
+    : null;
 
   return (
     <article className="flex flex-col gap-3 pb-6">
