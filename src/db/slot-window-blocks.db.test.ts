@@ -123,7 +123,6 @@ describeDb('시간대 부분 마감 표 (실제 DB)', () => {
           constraint_name: 'slot_window_blocks_designer_name_check',
         });
       }
-      expect(await failure(tx, insert('김민지 실장', '13:00', '14:00'))).toBeUndefined();
     });
   });
 
@@ -135,12 +134,12 @@ describeDb('시간대 부분 마감 표 (실제 DB)', () => {
         ['14:00', '14:00'],
         ['14:30', '14:00'],
       ]) {
-        expect(await failure(tx, insert('지수', start, end)), `${start}~${end}`).toMatchObject({
+        expect(await failure(tx, insert(null, start, end)), `${start}~${end}`).toMatchObject({
           code: '23514',
           constraint_name: 'slot_window_blocks_time_order_check',
         });
       }
-      expect(await failure(tx, insert('지수', '13:00', '13:30'))).toBeUndefined();
+      expect(await failure(tx, insert(null, '13:00', '13:30'))).toBeUndefined();
     });
   });
 
@@ -168,7 +167,6 @@ describeDb('시간대 부분 마감 표 (실제 DB)', () => {
       // 막은 기록이 있는 시간대는 지울 수 없다(기록을 남긴다)
       await tx.insert(slotWindowBlocks).values({
         windowId,
-        designerName: '지수',
         startAt: at('13:00'),
         endAt: at('14:00'),
         createdBy: ownerUserId,

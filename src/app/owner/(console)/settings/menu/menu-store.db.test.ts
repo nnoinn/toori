@@ -137,7 +137,7 @@ describeDb('메뉴·가격표 (실제 DB)', () => {
     });
   });
 
-  it('이름을 그대로 두고 메뉴 값만 고치면 숨긴 디자이너가 다시 보이지 않고, 이름만 저장돼 있던 메뉴는 디자이너를 잇는다', async () => {
+  it('이름을 그대로 두고 메뉴 값만 고치면 숨긴 디자이너가 다시 보이지 않고 디자이너도 그대로다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const hidden = await createTestDesigner(tx, shop.shopId, '민지', { hiddenAt: now });
@@ -149,9 +149,6 @@ describeDb('메뉴·가격표 (실제 DB)', () => {
       const [kept] = await tx.select().from(designers).where(eq(designers.id, hidden));
       expect(kept.hiddenAt).toEqual(now);
 
-      // 0035 뒤 이 변경 전에 이름만 저장된 메뉴
-      await tx.update(menus).set({ designerId: null }).where(eq(menus.id, shop.menuId));
-      await updateMenu(tx, shop.shopId, shop.menuId, values({ designerName: '민지' }));
       const [menu] = await tx.select().from(menus).where(eq(menus.id, shop.menuId));
       expect(menu.designerId).toBe(hidden);
     });

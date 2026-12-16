@@ -23,6 +23,7 @@ import { owners, profiles } from './accounts';
 import {
   createdAt,
   designerNameCheck,
+  designerPairCheck,
   geographyPoint,
   inValues,
   timestamptz,
@@ -366,6 +367,7 @@ export const menus = pgTable(
   (t) => [
     check('menus_service_type_check', inValues(t.serviceType, SERVICE_TYPE_KEYS)),
     check('menus_designer_name_check', designerNameCheck(t.designerName)),
+    check('menus_designer_pair_check', designerPairCheck(t.designerName, t.designerId)),
     check('menus_extra_options_check', extraOptionsCheck(t.extraOptions)),
     foreignKey({
       name: 'menus_shop_designer_fk',

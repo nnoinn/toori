@@ -25,7 +25,14 @@ import { SERVICE_TYPE_KEYS } from '@/server/policy/catalog';
 
 import { customers, profiles } from './accounts';
 import { designers, type ExtraOption, extraOptionsCheck, menus, shops } from './shops';
-import { createdAt, designerNameCheck, inValues, timestamptz, updatedAt } from './types';
+import {
+  createdAt,
+  designerNameCheck,
+  designerPairCheck,
+  inValues,
+  timestamptz,
+  updatedAt,
+} from './types';
 
 /** 매물의 저장 상태. 화면 상태 6개(게시예정·게시중·예약됨·마감·취소·완료)와 같은 이름을 쓴다 */
 export const SLOT_STATUSES = [
@@ -176,6 +183,7 @@ export const slots = pgTable(
     check('slots_service_type_check', inValues(t.serviceType, SERVICE_TYPE_KEYS)),
     check('slots_discount_rate_check', sql`${t.discountRate} between 10 and 50`),
     check('slots_designer_name_check', designerNameCheck(t.designerName)),
+    check('slots_designer_pair_check', designerPairCheck(t.designerName, t.designerId)),
     check('slots_extra_options_check', extraOptionsCheck(t.extraOptions)),
     foreignKey({
       name: 'slots_shop_designer_fk',
@@ -287,6 +295,7 @@ export const slotWindowMenus = pgTable(
     check('slot_window_menus_discount_rate_check', sql`${t.discountRate} between 10 and 50`),
     check('slot_window_menus_duration_check', sql`${t.durationMinutes} > 0`),
     check('slot_window_menus_designer_name_check', designerNameCheck(t.designerName)),
+    check('slot_window_menus_designer_pair_check', designerPairCheck(t.designerName, t.designerId)),
     check('slot_window_menus_extra_options_check', extraOptionsCheck(t.extraOptions)),
   ],
 ).enableRLS();
@@ -319,6 +328,10 @@ export const slotWindowBlocks = pgTable(
   },
   (t) => [
     check('slot_window_blocks_designer_name_check', designerNameCheck(t.designerName)),
+    check(
+      'slot_window_blocks_designer_pair_check',
+      designerPairCheck(t.designerName, t.designerId),
+    ),
     check('slot_window_blocks_time_order_check', sql`${t.endAt} > ${t.startAt}`),
     index('slot_window_blocks_window_id_idx').on(t.windowId),
   ],

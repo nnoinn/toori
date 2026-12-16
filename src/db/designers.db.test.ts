@@ -131,9 +131,9 @@ describeDb('디자이너 목록 ① (실제 DB)', () => {
       const missing = randomUUID();
 
       const setMenu = (designerId: string) => (t: TestTx) =>
-        t.update(menus).set({ designerId }).where(eq(menus.id, shop.menuId));
+        t.update(menus).set({ designerName: '지수', designerId }).where(eq(menus.id, shop.menuId));
       const addSlot = (designerId: string, start: string, end: string) => (t: TestTx) =>
-        t.insert(slots).values(testSlot(shop, start, end, { designerId }));
+        t.insert(slots).values(testSlot(shop, start, end, { designerName: '지수', designerId }));
 
       expect(await violatedConstraint(tx, setMenu(theirs.id))).toBe('menus_shop_designer_fk');
       expect(await violatedConstraint(tx, addSlot(theirs.id, '10:00', '11:00'))).toBe(
@@ -150,6 +150,7 @@ describeDb('디자이너 목록 ① (실제 DB)', () => {
             durationMinutes: 60,
             discountRate: 30,
             salePrice: 14_000,
+            designerName: '지수',
             designerId: missing,
           }),
         ),
@@ -158,6 +159,7 @@ describeDb('디자이너 목록 ① (실제 DB)', () => {
         await violatedConstraint(tx, (t) =>
           t.insert(slotWindowBlocks).values({
             windowId,
+            designerName: '지수',
             designerId: missing,
             startAt: at('14:00'),
             endAt: at('15:00'),
