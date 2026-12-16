@@ -195,7 +195,8 @@ async function disputeDeadlineLabel(page: Page): Promise<string> {
 }
 
 /**
- * 원장님 A 샵에서 손님 B가 이용한(방문 처리한) 시드 예약. 시드에는 하나만 있다. 시작이 지났고 방문 처리 뒤 영업일 기준 48시간이 지나지 않아
+ * 원장님 A 샵에서 손님 B가 이용한(방문 처리한) 시드 예약 중 시작이 48시간 안에 지난 것(시작 26시간 전). 정산 견본의 이용 완료 예약
+ * (scripts/seed-data.mjs SETTLEMENT_SAMPLES, 지급일 4~6일 전)은 신청 기한이 지나서 뺀다. 방문 처리 뒤 영업일 기준 48시간이 지나지 않아
  * 신청할 수 있고, 옵션·신청·이의제기가 없는 처음 상태인지 본다
  */
 async function doneReservation(): Promise<DoneReservation> {
@@ -208,8 +209,9 @@ async function doneReservation(): Promise<DoneReservation> {
       join customers c on c.id = r.customer_id
       join auth.users u on u.id = c.user_id
       where s.shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and u.email = ${CUSTOMER_EMAIL}
-        and r.status = 'completed' and r.visit_result = 'visited' and r.voided_at is null`;
-    expect(rows, '원장님 A 샵의 손님 B 이용 완료 예약').toHaveLength(1);
+        and r.status = 'completed' and r.visit_result = 'visited' and r.voided_at is null
+        and s.start_at between now() - interval '48 hours' and now()`;
+    expect(rows, '원장님 A 샵에서 시작이 48시간 안에 지난 손님 B 이용 완료 예약').toHaveLength(1);
     const [{ options, ...row }] = rows;
     expect(options, '옵션 없는 시드 주문').toEqual([]);
     const [{ requests, disputes }] = await sql<{ requests: number; disputes: number }[]>`
