@@ -57,12 +57,12 @@ function tradeTable(): string[] {
     if (scores.length === 0) return [];
     const summary = summarizeMenuSamples(scores.map((result) => result.score));
     return [
-      `| ${label} | ${scores.length} | ${summary.rows === 0 ? '-' : `${summary.rowsRight}/${summary.rows} (${percent(summary.namePriceRate)})`} | ${summary.invented} | ${summary.notMenu === 0 ? '-' : `${summary.notMenuRight}/${summary.notMenu}`} | ${percent(summary.durationRate)} | ${percent(summary.optionRate)} |`,
+      `| ${label} | ${scores.length} | ${summary.rows === 0 ? '-' : `${summary.rowsRight}/${summary.rows} (${percent(summary.namePriceRate)})`} | ${summary.invented} | ${summary.headingRows} | ${summary.notMenu === 0 ? '-' : `${summary.notMenuRight}/${summary.notMenu}`} | ${percent(summary.durationRate)} | ${percent(summary.optionRate)} |`,
     ];
   });
   return [
-    '| 업종 | 견본 | 이름·정가 | 지어낸 줄 | 메뉴판 아님 | 소요 시간 | 추가 요금 |',
-    '| --- | --- | --- | --- | --- | --- | --- |',
+    '| 업종 | 견본 | 이름·정가 | 지어낸 줄 | 소제목 줄 | 메뉴판 아님 | 소요 시간 | 추가 요금 |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ...rows,
   ];
 }
@@ -73,27 +73,31 @@ function report(): string {
   const lines = [
     `## 메뉴판 사진 견본 시험 (${run.model}, ${results.length}장${all ? '' : ', 일부만'})`,
     '',
-    '| 견본 | 이름·정가 | 지어낸 줄 | 순서 | 소요 시간 | 추가 요금 | 초 | 틀린 곳 |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| 견본 | 이름·정가 | 지어낸 줄 | 소제목 줄 | 순서 | 소요 시간 | 추가 요금 | 초 | 틀린 곳 |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...results.map(({ id, seconds, score }) => {
       const cells =
         score.kind === 'notMenu'
-          ? [score.notMenuOk ? '읽지 못함 ✅' : '읽음 ❌', '-', '-', '-', '-']
+          ? [score.notMenuOk ? '읽지 못함 ✅' : '읽음 ❌', '-', '-', '-', '-', '-']
           : [
               `${score.rowsRight}/${score.rows}`,
               String(score.invented.length),
+              String(score.headingRows.length),
               score.orderOk ? '맞음' : '다름',
               `${score.durationsRight}/${score.durations}`,
               score.options === 0 ? '-' : `${score.optionsRight}/${score.options}`,
             ];
-      const wrong = [...score.invented.map((text) => `지어냄: ${text}`), ...score.mistakes].join(
-        '<br>',
-      );
+      const wrong = [
+        ...score.invented.map((text) => `지어냄: ${text}`),
+        ...score.headingRows.map((name) => `소제목 '${name}'을 메뉴 줄로 읽음`),
+        ...score.mistakes,
+      ].join('<br>');
       return `| ${id} | ${cells.join(' | ')} | ${seconds.toFixed(1)} | ${wrong || '-'} |`;
     }),
     '',
     `- 이름·정가: ${summary.rowsRight}/${summary.rows} (${percent(summary.namePriceRate)}, 기준 ${percent(MENU_SAMPLE_PASS.namePriceRate)} 이상)`,
     `- 지어낸 줄: ${summary.invented}개 (기준 ${MENU_SAMPLE_PASS.invented}개)`,
+    `- 소제목을 메뉴 줄로 읽음: ${summary.headingRows}줄 (기록만, 지어낸 줄과 따로 셈)`,
     `- 메뉴판이 아닌 사진: ${summary.notMenuRight}/${summary.notMenu} '읽지 못함'`,
     `- 소요 시간 ${percent(summary.durationRate)}, 추가 요금 ${percent(summary.optionRate)}, 순서가 다른 견본 ${summary.orderOff}장 (기록만)`,
     `- 부른 횟수 ${usage.calls}번(실패 ${usage.failed}), 토큰 입력 ${usage.inputTokens.toLocaleString('ko-KR')}·출력 ${usage.outputTokens.toLocaleString('ko-KR')}`,
