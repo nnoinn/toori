@@ -177,7 +177,7 @@ async function leavingDesigner(tx: TestTx) {
   ) => testSlot(shop, start, end, { menuName, ...minji, ...extra });
   await tx.insert(slots).values([
     listing('시작 지남', '09:00', '10:00'),
-    listing('지난 예약', '11:00', '11:50', { status: 'reserved' }),
+    listing('지난 예약', '11:00', '11:30', { status: 'reserved' }),
     listing('예약됨', '13:00', '14:00', { status: 'reserved' }),
     listing('게시중', '14:00', '15:00'),
     listing('게시예정', '15:00', '16:00', { status: 'scheduled', publishAt: at('12:30') }),
