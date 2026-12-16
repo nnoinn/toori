@@ -47,3 +47,6 @@ Thumbs.db
 
 # Claude Code 개인 설정
 .claude/settings.local.json
+
+# 메뉴판 캡처 시험(S-109, 12/15 nnoinn #722): 네이버 플레이스에서 사람이 캡처한 메뉴판과 정답. 남의 사진이라 커밋하지 않는다
+/tests/ai-samples/menu_photo/real/

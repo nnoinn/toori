@@ -22,10 +22,11 @@ export const AI_MODEL_BY_PURPOSE: Record<AiCallPurpose, AiModel> = {
 
 /**
  * 운영에서 첫 결과가 걸렸을 때 한 번 더 읽을 모델(2차 확인). null이면 다시 읽지 않는다. 바꾸려면 이 줄만 고친다.
- * 등록증은 Haiku가 읽은 값 때문에 걸린 신청만 Sonnet으로 한 번 더 읽고 그 결과로 판단한다(12/15 nnoinn, A-115, #857)
+ * 등록증은 Haiku가 읽은 값 때문에 걸린 신청만 Sonnet으로 한 번 더 읽고 그 결과로 판단한다(12/15 nnoinn, A-115, #857).
+ * 메뉴판은 Haiku 결과에 메뉴 줄이 없거나, 가격이 빈 줄이나 흐려서 확실하지 않은 줄이 있으면 Sonnet으로 한 번 더 읽는다(12/16 nnoinn, S-109, #869)
  */
 export const AI_RECHECK_MODEL_BY_PURPOSE: Record<AiCallPurpose, AiModel | null> = {
-  menu_photo: null,
+  menu_photo: AI_MODELS.sonnet,
   business_doc: AI_MODELS.sonnet,
 };
 
