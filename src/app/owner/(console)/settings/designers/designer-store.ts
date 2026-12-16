@@ -142,9 +142,7 @@ async function renameDesignerCopies(
   await db
     .update(menus)
     .set({ designerName })
-    .where(
-      and(eq(menus.shopId, shopId), eq(menus.designerId, designer.id), isNull(menus.hiddenAt)),
-    );
+    .where(and(eq(menus.shopId, shopId), eq(menus.designerId, designer.id)));
   await db
     .update(slots)
     .set({ designerName })
@@ -152,7 +150,8 @@ async function renameDesignerCopies(
       and(
         eq(slots.shopId, shopId),
         eq(slots.designerId, designer.id),
-        inArray(slots.status, ['published', 'reserved']),
+        inArray(slots.status, ['scheduled', 'published']),
+        gt(slots.startAt, now),
       ),
     );
   const openWindows = db
@@ -162,13 +161,18 @@ async function renameDesignerCopies(
       and(
         eq(slotWindows.shopId, shopId),
         inArray(slotWindows.status, ['scheduled', 'published']),
-        gt(slotWindows.startAt, now),
+        gt(slotWindows.endAt, now),
       ),
     );
   await db
     .update(slotWindowMenus)
     .set({ designerName })
-    .where(inArray(slotWindowMenus.windowId, openWindows));
+    .where(
+      and(
+        eq(slotWindowMenus.designerId, designer.id),
+        inArray(slotWindowMenus.windowId, openWindows),
+      ),
+    );
 }
 
 /**
