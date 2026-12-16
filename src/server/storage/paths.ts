@@ -107,6 +107,11 @@ export function newBusinessDocPath(
   return `${businessDocFolder(owner)}/${fileName(contentType)}`;
 }
 
+/** 같은 폴더의 새 경로. 등록증을 가린 사진으로 바꿀 때 쓴다(가입 때 올린 users/ 폴더, 다시 낸 shops/ 폴더 그대로) */
+export function siblingBusinessDocPath(path: string, contentType: BusinessDocContentType): string {
+  return `${path.slice(0, path.lastIndexOf('/'))}/${fileName(contentType)}`;
+}
+
 function isInFolder(folder: string, path: string, name: RegExp): boolean {
   return path.startsWith(`${folder}/`) && name.test(path.slice(folder.length + 1));
 }

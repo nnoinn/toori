@@ -1,20 +1,72 @@
-// 사업자등록증 파일 내려받기 (AI 입점 심사 A-115). 서버에서만 부른다.
-// 비공개 버킷 business-docs에서 관리자 연결로 받는다. 부르는 쪽(심사 흐름)이 DB에 저장된 경로만 넘기고, 화면에서는 부르지 않는다.
+// 사업자등록증 파일 내려받기·바꾸기·지우기 (AI 입점 심사 A-115). 서버에서만 부른다.
+// 비공개 버킷 business-docs를 관리자 연결로 다룬다. 부르는 쪽(심사 흐름)이 DB에 저장된 경로만 넘기고, 화면에서는 부르지 않는다.
 
 import 'server-only';
 
+import { and, eq } from 'drizzle-orm';
+
+import type { getDb } from '@/db';
+import { shops } from '@/db/schema';
 import type { AiFile } from '@/server/ai/read-files';
 import { createSupabaseAdminClient } from '@/server/supabase/admin';
 
-import { businessDocContentType, STORAGE_BUCKETS } from './paths';
+import { businessDocContentType, siblingBusinessDocPath, STORAGE_BUCKETS } from './paths';
+
+const businessDocs = () => createSupabaseAdminClient().storage.from(STORAGE_BUCKETS.businessDocs);
 
 /** 등록증 파일을 받아 AI에게 넘길 모양으로. 형식을 모르거나, 파일이 없거나, 받지 못하면 null */
 export async function downloadBusinessDoc(path: string): Promise<AiFile | null> {
   const mediaType = businessDocContentType(path);
   if (!mediaType) return null;
-  const { data, error } = await createSupabaseAdminClient()
-    .storage.from(STORAGE_BUCKETS.businessDocs)
-    .download(path);
+  const { data, error } = await businessDocs().download(path);
   if (error || !data) return null;
   return { bytes: new Uint8Array(await data.arrayBuffer()), mediaType };
+}
+
+/** 파일 올리기·지우기. 성공했는지만 돌려준다. 테스트는 가짜를 넘긴다 */
+export type BusinessDocStorage = {
+  upload: (path: string, file: AiFile) => Promise<boolean>;
+  remove: (path: string) => Promise<boolean>;
+};
+
+const supabaseStorage: BusinessDocStorage = {
+  async upload(path, file) {
+    const { error } = await businessDocs().upload(path, file.bytes, {
+      contentType: file.mediaType,
+    });
+    if (error) console.error('[business-docs] 등록증 올리기 실패:', error.message);
+    return !error;
+  },
+  async remove(path) {
+    const { error } = await businessDocs().remove([path]);
+    if (error) console.error('[business-docs] 등록증 지우기 실패:', error.message);
+    return !error;
+  },
+};
+
+/** 등록증 파일을 지운다. 샵이 가리키는 경로는 그대로 둔다(승인 대기 샵은 경로를 비울 수 없다, shops_business_doc_path_check) */
+export async function removeBusinessDoc(path: string): Promise<void> {
+  await supabaseStorage.remove(path);
+}
+
+/**
+ * 샵의 등록증을 새 파일로 바꾸고 원본을 지운다. 새 파일을 올리지 못하면 아무것도 바꾸지 않고 false.
+ * 그 사이 원장님이나 운영자가 다른 등록증으로 바꿨으면 새 등록증은 건드리지 않고, 방금 올린 파일과 원본만 지운다.
+ * 원본을 지우지 못하면 어느 샵도 가리키지 않는 파일로 남아 매일 하는 정리(business-doc-cleanup.ts)가 지운다
+ */
+export async function replaceBusinessDoc(
+  db: Pick<ReturnType<typeof getDb>, 'update'>,
+  input: { shopId: string; path: string; file: AiFile },
+  storage: BusinessDocStorage = supabaseStorage,
+): Promise<boolean> {
+  const newPath = siblingBusinessDocPath(input.path, input.file.mediaType);
+  if (!(await storage.upload(newPath, input.file))) return false;
+  const updated = await db
+    .update(shops)
+    .set({ businessDocPath: newPath })
+    .where(and(eq(shops.id, input.shopId), eq(shops.businessDocPath, input.path)))
+    .returning({ id: shops.id });
+  if (updated.length === 0) await storage.remove(newPath);
+  await storage.remove(input.path);
+  return true;
 }
