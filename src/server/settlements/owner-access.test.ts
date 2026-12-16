@@ -56,6 +56,8 @@ function account(extra: Partial<CurrentAccount>): CurrentAccount {
     customerId: null,
     ownerId: 'owner-1',
     shopId: MY_SHOP,
+    shopRole: 'owner',
+    designer: null,
     isAdmin: false,
     ...extra,
   };
@@ -93,6 +95,16 @@ describe('원장님 정산 내역·정산서 권한', () => {
     state.account = account({ mode: 'customer', isAdmin: true });
     for (const result of await callAll(MY_SHOP)) {
       expect(result).toMatchObject({ ok: false, error: { code: 'WRONG_MODE' } });
+    }
+    expect(state.reads).toEqual([]);
+  });
+
+  it('같은 샵이어도 매니저·디자이너는 세 함수 모두 OWNER_ONLY이고 아무것도 읽지 않는다(S-415, MEMBER-08)', async () => {
+    for (const shopRole of ['manager', 'designer'] as const) {
+      state.account = account({ shopRole });
+      for (const result of await callAll(MY_SHOP)) {
+        expect(result).toMatchObject({ ok: false, error: { code: 'OWNER_ONLY' } });
+      }
     }
     expect(state.reads).toEqual([]);
   });

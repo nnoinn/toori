@@ -95,7 +95,7 @@ export async function createAdminBusinessDocUploadUrl(
 
 /**
  * 사업자등록증을 잠깐 여는 주소(운영자 입점 승인 화면, 원장님 본인). 비공개 버킷이라 BUSINESS_DOC_URL_TTL_SECONDS 뒤 닫힌다.
- * 관리자이거나, 원장님 모드로 들어온 그 샵 주인만
+ * 관리자이거나, 원장님 모드로 들어온 그 샵 원장님만. 같은 샵의 매니저·디자이너는 막는다(사업자 정보, S-415)
  */
 export async function getBusinessDocUrl(
   shopId: string,
@@ -103,7 +103,7 @@ export async function getBusinessDocUrl(
   const account = await getCurrentAccount();
   if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
   const isShopOwner =
-    account.mode === 'owner' && account.shopId !== null && account.shopId === shopId;
+    account.mode === 'owner' && account.shopRole === 'owner' && account.shopId === shopId;
   // 운영자는 운영자 모드로 들어와 있을 때만(#372 2장)
   const isAdmin = account.mode === 'admin' && account.isAdmin;
   if (!isAdmin && !isShopOwner) return fail('FORBIDDEN', AUTH_ERRORS.FORBIDDEN);

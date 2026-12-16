@@ -4,7 +4,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CurrentAccount } from './current-account';
-import { ensureAdminPage, ensureCustomerPage, ensureOwnerPage } from './pages';
+import {
+  ensureAdminPage,
+  ensureCustomerPage,
+  ensureManagerPage,
+  ensureMemberPage,
+  ensureOwnerPage,
+} from './pages';
 
 const current = vi.hoisted(() => ({ account: null as CurrentAccount | null }));
 vi.mock('./current-account', () => ({ getCurrentAccount: async () => current.account }));
@@ -25,10 +31,22 @@ function account(extra: Partial<CurrentAccount> = {}): CurrentAccount {
     customerId: null,
     ownerId: null,
     shopId: null,
+    shopRole: null,
+    designer: null,
     isAdmin: false,
     ...extra,
   };
 }
+
+/** 샵에 연결된 계정 */
+const member = (shopRole: NonNullable<CurrentAccount['shopRole']>) =>
+  account({
+    mode: 'owner',
+    ownerId: 'owner-1',
+    shopId: 'shop-1',
+    shopRole,
+    designer: shopRole === 'designer' ? { id: 'designer-1', name: '민지' } : null,
+  });
 
 beforeEach(() => {
   current.account = null;
@@ -60,12 +78,46 @@ describe('ensureOwnerPage', () => {
   });
 
   it('원장님이면 userId·ownerId·shopId를 돌려준다', async () => {
-    current.account = account({ mode: 'owner', ownerId: 'owner-1', shopId: 'shop-1' });
+    current.account = member('owner');
     expect(await ensureOwnerPage('/owner')).toEqual({
       userId: 'user-1',
       ownerId: 'owner-1',
       shopId: 'shop-1',
     });
+  });
+});
+
+describe('샵에 연결된 계정의 화면 (S-415)', () => {
+  const PAGES = [ensureOwnerPage, ensureManagerPage, ensureMemberPage];
+
+  it('원장님 쪽 계정은 있는데 샵이 없으면 고르는 화면으로 보낸다', async () => {
+    current.account = account({ mode: 'owner', ownerId: 'owner-1' });
+    for (const ensure of PAGES) {
+      await expect(ensure('/owner')).rejects.toThrow('redirect:/owner/start');
+    }
+  });
+
+  it('원장님 쪽 계정이 없으면 가입 화면으로, 로그인하지 않았으면 로그인 화면으로 보낸다', async () => {
+    for (const ensure of PAGES) {
+      current.account = account({ mode: 'owner' });
+      await expect(ensure('/owner')).rejects.toThrow('redirect:/owner/join');
+      current.account = null;
+      await expect(ensure('/owner')).rejects.toThrow('redirect:/login?mode=owner&next=%2Fowner');
+    }
+  });
+
+  it('볼 수 없는 역할이면 다른 곳으로 보내지 않고 접근 권한이 없다는 화면(notFound)을 보여준다', async () => {
+    current.account = member('designer');
+    await expect(ensureOwnerPage('/owner/settlements')).rejects.toThrow('notFound');
+    await expect(ensureManagerPage('/owner/settings/menu')).rejects.toThrow('notFound');
+    expect(await ensureMemberPage('/owner')).toMatchObject({
+      role: 'designer',
+      designerId: 'designer-1',
+    });
+
+    current.account = member('manager');
+    await expect(ensureOwnerPage('/owner/settlements')).rejects.toThrow('notFound');
+    expect(await ensureManagerPage('/owner/settings/menu')).toMatchObject({ role: 'manager' });
   });
 });
 
