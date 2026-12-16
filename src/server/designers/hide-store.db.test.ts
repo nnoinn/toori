@@ -158,6 +158,7 @@ const menuStates = async (tx: TestTx, shop: TestShop) =>
 async function leavingDesigner(tx: TestTx) {
   const shop = await createTestShop(tx, { status: 'approved' });
   const { customerId } = await createTestCustomer(tx);
+  const windowCustomer = await createTestCustomer(tx);
   const minji = await addDesigner(tx, shop.shopId, '민지', {
     title: '실장',
     intro: '펌 10년',
@@ -176,6 +177,7 @@ async function leavingDesigner(tx: TestTx) {
   ) => testSlot(shop, start, end, { menuName, ...minji, ...extra });
   await tx.insert(slots).values([
     listing('시작 지남', '09:00', '10:00'),
+    listing('지난 예약', '11:00', '11:50', { status: 'reserved' }),
     listing('예약됨', '13:00', '14:00', { status: 'reserved' }),
     listing('게시중', '14:00', '15:00'),
     listing('게시예정', '15:00', '16:00', { status: 'scheduled', publishAt: at('12:30') }),
@@ -197,6 +199,14 @@ async function leavingDesigner(tx: TestTx) {
     together: await addWindow(tx, shop, '16:00', '18:00', [byMinji, bySujin]),
     withNobody: await addWindow(tx, shop, '18:00', '20:00', [byMinji, byNobody]),
   };
+  // 민지만 든 시간대에서 다른 손님이 결제 중인 칸. 한 시술 매물과 따로 세고, 시간대를 마감해도 남는다
+  await tx.insert(slots).values(
+    listing('시간대 안 결제 중', '14:30', '15:30', {
+      windowId: windows.minjiOnly,
+      holdCustomerId: windowCustomer.customerId,
+      holdExpiresAt: at('12:10'),
+    }),
+  );
   return { shop, customerId, minji, sujin, minjiMenu, sujinMenu, windows };
 }
 
@@ -204,8 +214,10 @@ const OPEN = { status: 'published', closeReason: null, closedAt: null };
 const HIDDEN_CLOSE = { status: 'closed', closeReason: 'designer_hidden', closedAt: NOW };
 const UNTOUCHED_SLOTS = [
   ['시작 지남', 'published', null],
+  ['지난 예약', 'reserved', null],
   ['예약됨', 'reserved', null],
   ['게시중', 'published', null],
+  ['시간대 안 결제 중', 'published', null],
   ['게시예정', 'scheduled', null],
   ['결제 중', 'published', null],
   ['정하지 않음', 'published', null],
@@ -264,8 +276,10 @@ describeDb('디자이너 숨기기·다시 보이게 (S-414, 실제 DB)', () => 
       );
       expect(await slotStates(tx, shop)).toEqual([
         ['시작 지남', 'published', null],
+        ['지난 예약', 'reserved', null],
         ['예약됨', 'reserved', null],
         ['게시중', 'closed', 'designer_hidden'],
+        ['시간대 안 결제 중', 'published', null],
         ['게시예정', 'closed', 'designer_hidden'],
         ['결제 중', 'published', null],
         ['정하지 않음', 'published', null],
