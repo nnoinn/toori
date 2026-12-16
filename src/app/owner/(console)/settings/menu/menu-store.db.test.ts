@@ -5,9 +5,9 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { menuPriceChanges, slots } from '@/db/schema';
+import { designers, menuPriceChanges, menus, slots } from '@/db/schema';
 
-import { createTestShop, testSlot } from '../../../../../../tests/db/fixtures';
+import { createTestDesigner, createTestShop, testSlot } from '../../../../../../tests/db/fixtures';
 import {
   closeTestDb,
   describeDb,
@@ -100,6 +100,73 @@ describeDb('메뉴·가격표 (실제 DB)', () => {
       expect(await updateMenu(tx, shop.shopId, menuId, values({ designerName: null }))).toBe(true);
       const cleared = await selectMenus(tx, shop.shopId);
       expect(cleared.find((menu) => menu.id === menuId)?.designerName).toBeNull();
+    });
+  });
+
+  it('적은 디자이너 이름을 디자이너 목록과 이어 같이 저장하고, 없는 이름이면 디자이너도 만든다(연결 33)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const minji = await createTestDesigner(tx, shop.shopId, '민지');
+      const designerOf = async (menuId: string) => {
+        const [row] = await tx
+          .select({ name: menus.designerName, id: menus.designerId })
+          .from(menus)
+          .where(eq(menus.id, menuId));
+        return row;
+      };
+
+      const one = await insertMenu(tx, shop.shopId, values({ designerName: '민지' }));
+      expect(await designerOf(one)).toEqual({ name: '민지', id: minji });
+
+      // 한꺼번에 더할 때 같은 새 이름은 디자이너 한 명이다
+      const [two, three, none] = await insertMenus(tx, shop.shopId, [
+        values({ name: '볼륨 펌', designerName: '서연' }),
+        values({ name: '셋팅 펌', designerName: '서연' }),
+        values({ name: '매직' }),
+      ]);
+      const seoyeon = (await designerOf(two)).id;
+      expect(seoyeon).not.toBeNull();
+      expect(await designerOf(three)).toEqual({ name: '서연', id: seoyeon });
+      expect(await designerOf(none)).toEqual({ name: null, id: null });
+
+      // 고치면 디자이너도 바뀌고, 비우면 같이 비워진다
+      await updateMenu(tx, shop.shopId, one, values({ designerName: '서연' }));
+      expect(await designerOf(one)).toEqual({ name: '서연', id: seoyeon });
+      await updateMenu(tx, shop.shopId, one, values({ designerName: null }));
+      expect(await designerOf(one)).toEqual({ name: null, id: null });
+    });
+  });
+
+  it('이름을 그대로 두고 메뉴 값만 고치면 숨긴 디자이너가 다시 보이지 않고, 이름만 저장돼 있던 메뉴는 디자이너를 잇는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const hidden = await createTestDesigner(tx, shop.shopId, '민지', { hiddenAt: now });
+      await tx
+        .update(menus)
+        .set({ designerName: '민지', designerId: hidden })
+        .where(eq(menus.id, shop.menuId));
+      await updateMenu(tx, shop.shopId, shop.menuId, values({ designerName: '민지' }));
+      const [kept] = await tx.select().from(designers).where(eq(designers.id, hidden));
+      expect(kept.hiddenAt).toEqual(now);
+
+      // 0035 뒤 이 변경 전에 이름만 저장된 메뉴
+      await tx.update(menus).set({ designerId: null }).where(eq(menus.id, shop.menuId));
+      await updateMenu(tx, shop.shopId, shop.menuId, values({ designerName: '민지' }));
+      const [menu] = await tx.select().from(menus).where(eq(menus.id, shop.menuId));
+      expect(menu.designerId).toBe(hidden);
+    });
+  });
+
+  it('다른 샵의 메뉴를 고치려 하면 막히고 디자이너도 만들지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const mine = await createTestShop(tx);
+      const other = await createTestShop(tx);
+      expect(
+        await updateMenu(tx, mine.shopId, other.menuId, values({ designerName: '민지' })),
+      ).toBe(false);
+      expect(await tx.select().from(designers).where(eq(designers.shopId, mine.shopId))).toEqual(
+        [],
+      );
     });
   });
 

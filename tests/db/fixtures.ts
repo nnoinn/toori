@@ -4,6 +4,7 @@
 import { authUsers } from 'drizzle-orm/supabase';
 
 import {
+  designers,
   customers,
   menus,
   optionRefundRequestItems,
@@ -87,6 +88,20 @@ export async function createTestShop(tx: TestTx, shop: Partial<typeof shops.$inf
 }
 
 export type TestShop = Awaited<ReturnType<typeof createTestShop>>;
+
+/** 그 샵의 디자이너(S-414)를 만들고 id를 돌려준다. 숨김·순서 등은 extra로 넘긴다 */
+export async function createTestDesigner(
+  tx: TestTx,
+  shopId: string,
+  name: string,
+  extra: Partial<typeof designers.$inferInsert> = {},
+): Promise<string> {
+  const [row] = await tx
+    .insert(designers)
+    .values({ shopId, name, sortOrder: 0, ...extra })
+    .returning({ id: designers.id });
+  return row.id;
+}
 
 /**
  * 매물 한 건의 값(넣지는 않는다). 시각은 'HH:MM'(2026-11-01, 한국 시간). 기본은 게시중·30% 할인.

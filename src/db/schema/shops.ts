@@ -348,7 +348,7 @@ export const menus = pgTable(
     // 앞뒤 공백은 저장할 때 빼고, 빈 글자는 저장하지 않는다(빈 이름은 null). 길이는 메뉴 저장 검사가 정책 값으로 본다
     designerName: text(),
     // 디자이너(S-414, #793, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만 가리킨다(menus_shop_designer_fk).
-    // ②(연결 33 함수 PR) 전까지 앱은 designer_name만 저장하고, 옮기기 함수(designers_backfill_from_names)가 이어 준다
+    // 앱은 이름과 같이 저장한다(연결 33 ①). 같은 시간 묶음은 마이그레이션 ②부터 이 값으로 판단한다
     designerId: uuid(),
     // 추가 요금 옵션(S-111, #659). 없으면 빈 목록
     extraOptions: jsonb()
