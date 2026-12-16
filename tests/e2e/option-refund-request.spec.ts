@@ -119,7 +119,8 @@ test('예약 상세에서 받지 않은 옵션의 환불을 신청하면 원장�
     .toBe('손님이 받지 않은 옵션의 환불을 신청했어요');
 
   // 3. 닫으면 칸이 원장님 답 기다림으로 바뀐다. 결과는 아직 없고, 답을 기다리는 동안은 더 신청할 수 없다
-  await dialog.getByRole('button', { name: '닫기', exact: true }).click();
+  // 아래 [닫기]. 오른쪽 위 X도 이름이 닫기라 첫 번째를 누른다
+  await dialog.getByRole('button', { name: '닫기', exact: true }).first().click();
   await expect(dialog).toBeHidden();
   await expect(card.locator('[data-slot=badge]')).toHaveText(['원장님 확인 중']);
   await expect(card.getByRole('list', { name: '신청한 옵션' }).getByRole('listitem')).toHaveText([
@@ -170,7 +171,7 @@ test('예약 상세에서 받지 않은 옵션의 환불을 신청하면 원장�
   const more = page.getByRole('dialog').getByRole('group', { name: '받지 않은 옵션' });
   await expect(more.getByRole('checkbox')).toHaveCount(1);
   await expect(more).toContainText('두피 스케일링+8,000원');
-  await page.getByRole('dialog').getByRole('button', { name: '닫기', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '닫기', exact: true }).first().click();
   await expect(page.getByRole('dialog')).toBeHidden();
 });
 
