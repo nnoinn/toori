@@ -1,6 +1,7 @@
 // 메뉴판 사진 견본 시험(S-109 '견본 시험', 12/13 nnoinn #851·#852)의 채점. 진짜 AI를 부르지 않는 계산이라 npm test로도 검사한다.
 // 통과 기준: 메뉴 줄마다 이름·정가가 맞은 비율 98% 이상, 사진에 없는 메뉴·가격(추가 요금 금액 포함)을 지어낸 줄 0개,
-// 메뉴판이 아닌 사진은 '읽지 못함'. 소요 시간·추가 요금은 맞은 비율만 적고, 줄 순서가 메뉴판과 다른 사진도 적는다
+// 메뉴판이 아닌 사진은 '읽지 못함'. 소요 시간·추가 요금은 맞은 비율만 적고, 줄 순서가 메뉴판과 다른 사진도 적는다.
+// 사진에 적힌 소제목(커트·펌처럼 메뉴를 묶는 제목)을 메뉴 줄로 읽은 것은 사진에 있는 글자라 지어낸 줄과 따로 센다(12/16 nnoinn, #869)
 import type { ShopCategory } from '@/server/policy';
 
 import type { ReadMenuItem } from './menu-photo';
@@ -20,7 +21,13 @@ export type MenuSampleExpectItem = {
 };
 
 export type MenuSampleExpect =
-  | { outcome: 'read'; category: ShopCategory; items: MenuSampleExpectItem[] }
+  | {
+      outcome: 'read';
+      category: ShopCategory;
+      items: MenuSampleExpectItem[];
+      /** 사진에 적힌 소제목(메뉴 여러 개를 묶는 제목). 없으면 빈 칸 */
+      headings?: string[];
+    }
   | { outcome: 'unreadable'; category: ShopCategory };
 
 /** 읽기 함수의 결과. 실패면 그 코드 */
@@ -37,6 +44,8 @@ export type MenuSampleScore = {
   rowsRight: number;
   /** 지어낸 줄(사진에 없는 메뉴·가격·추가 요금 금액, 읽을 수 없는 칸을 짐작해 채운 것) */
   invented: string[];
+  /** 소제목을 정가 없이 메뉴 줄로 읽은 것. 사진에 있는 글자라 지어낸 줄이 아니다(12/16 nnoinn, #869) */
+  headingRows: string[];
   /** 맞춘 줄의 순서가 메뉴판과 같은지 */
   orderOk: boolean;
   /** 소요 시간을 본 줄과 맞은 줄 */
@@ -111,6 +120,7 @@ export function scoreMenuSample(expect: MenuSampleExpect, read: MenuSampleRead):
     rows: 0,
     rowsRight: 0,
     invented: [],
+    headingRows: [],
     orderOk: true,
     durations: 0,
     durationsRight: 0,
@@ -213,8 +223,17 @@ export function scoreMenuSample(expect: MenuSampleExpect, read: MenuSampleRead):
     }
   });
 
+  const headings = new Set((expect.headings ?? []).map(normalizeMenuName));
   readItems.forEach((item, at) => {
     if (used.has(at)) return;
+    const isHeading =
+      headings.has(normalizeMenuName(item.name)) &&
+      item.price === null &&
+      item.options.every((option) => option.amount === null || amounts.has(option.amount));
+    if (isHeading) {
+      score.headingRows.push(item.name);
+      return;
+    }
     score.invented.push(`사진에 없는 줄 '${item.name || '(이름 없음)'}' ${won(item.price)}`);
   });
 
@@ -231,6 +250,8 @@ export type MenuSampleSummary = {
   /** 이름·정가가 맞은 비율. 줄이 없으면 1 */
   namePriceRate: number;
   invented: number;
+  /** 소제목을 메뉴 줄로 읽은 줄 수(기록만, 지어낸 줄 아님) */
+  headingRows: number;
   notMenu: number;
   notMenuRight: number;
   durationRate: number | null;
@@ -259,6 +280,7 @@ export function summarizeMenuSamples(scores: MenuSampleScore[]): MenuSampleSumma
     rowsRight,
     namePriceRate,
     invented,
+    headingRows: sum((score) => score.headingRows.length),
     notMenu: notMenu.length,
     notMenuRight,
     durationRate: rate(
