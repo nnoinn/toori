@@ -227,7 +227,7 @@ export function scoreMenuSample(expect: MenuSampleExpect, read: MenuSampleRead):
   readItems.forEach((item, at) => {
     if (used.has(at)) return;
     const isHeading =
-      headings.has(`${normalizeMenuName(item.name)}!`) &&
+      headings.has(normalizeMenuName(item.name)) &&
       item.price === null &&
       item.options.every((option) => option.amount === null || amounts.has(option.amount));
     if (isHeading) {
