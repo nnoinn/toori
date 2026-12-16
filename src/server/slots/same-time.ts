@@ -172,6 +172,8 @@ function reopenableSlots(cancelled: SameTimeKey & { id: string }, now: Date): SQ
       ne(reservedNow.id, slots.id),
       eq(reservedNow.status, 'reserved'),
     )})`,
+    // 숨긴 디자이너의 매물은 다시 팔지 않는다(S-414, DESIGNER-03)
+    sql`not exists (select 1 from ${designers} where ${designers.id} = ${slots.designerId} and ${designers.hiddenAt} is not null)`,
     sql`not exists (select 1 from ${slots} as same_time_menu_start where ${and(
       eq(sameMenuStart.menuId, slots.menuId),
       eq(sameMenuStart.startAt, slots.startAt),

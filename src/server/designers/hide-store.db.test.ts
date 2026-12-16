@@ -239,28 +239,26 @@ describeDb('디자이너 숨기기·다시 보이게 (S-414, 실제 DB)', () => 
       };
 
       // 미리보기는 같은 수를 알려 주고 아무것도 바꾸지 않는다
-      expect.soft(await previewHideInDb(tx, target, NOW)).toEqual({ ok: true, data: counts });
-      expect.soft(await slotStates(tx, shop)).toEqual(UNTOUCHED_SLOTS);
-      expect.soft(await windowState(tx, windows.minjiOnly)).toEqual(OPEN);
-      expect.soft((await menuStates(tx, shop)).get('민지 커트')).toBeNull();
+      expect(await previewHideInDb(tx, target, NOW)).toEqual({ ok: true, data: counts });
+      expect(await slotStates(tx, shop)).toEqual(UNTOUCHED_SLOTS);
+      expect(await windowState(tx, windows.minjiOnly)).toEqual(OPEN);
+      expect((await menuStates(tx, shop)).get('민지 커트')).toBeNull();
 
-      expect
-        .soft(
-          await hideDesignerInDb(tx, {
-            ...target,
-            listings: 'close',
-            hiddenBy: shop.createdBy,
-            now: NOW,
-          }),
-        )
-        .toEqual({ ok: true, data: { ...counts, photoPath: `${shop.shopId}/minji.jpg` } });
+      expect(
+        await hideDesignerInDb(tx, {
+          ...target,
+          listings: 'close',
+          hiddenBy: shop.createdBy,
+          now: NOW,
+        }),
+      ).toEqual({ ok: true, data: { ...counts, photoPath: `${shop.shopId}/minji.jpg` } });
 
       const [designer] = await tx
         .select()
         .from(designers)
         .where(eq(designers.id, minji.designerId));
       // 사진만 비운다. 이름·직급·소개는 다시 보이게 할 때 쓴다
-      expect.soft(designer).toMatchObject({
+      expect(designer).toMatchObject({
         name: '민지',
         title: '실장',
         intro: '펌 10년',
@@ -268,7 +266,7 @@ describeDb('디자이너 숨기기·다시 보이게 (S-414, 실제 DB)', () => 
         hiddenAt: NOW,
       });
       // 이미 숨긴 메뉴는 숨긴 시각이 그대로이고 다른 디자이너의 메뉴는 보인다
-      expect.soft(await menuStates(tx, shop)).toEqual(
+      expect(await menuStates(tx, shop)).toEqual(
         new Map([
           ['커트', null],
           ['민지 커트', NOW],
@@ -276,7 +274,7 @@ describeDb('디자이너 숨기기·다시 보이게 (S-414, 실제 DB)', () => 
           ['수진 커트', null],
         ]),
       );
-      expect.soft(await slotStates(tx, shop)).toEqual([
+      expect(await slotStates(tx, shop)).toEqual([
         ['시작 지남', 'published', null],
         ['지난 예약', 'reserved', null],
         ['예약됨', 'reserved', null],
@@ -287,13 +285,13 @@ describeDb('디자이너 숨기기·다시 보이게 (S-414, 실제 DB)', () => 
         ['정하지 않음', 'published', null],
         ['수진 매물', 'published', null],
       ]);
-      expect.soft(await windowState(tx, windows.ended)).toEqual(OPEN);
-      expect.soft(await windowState(tx, windows.minjiOnly)).toEqual(HIDDEN_CLOSE);
-      expect.soft(await windowState(tx, windows.sujinOnly)).toEqual(OPEN);
-      expect.soft(await windowState(tx, windows.together)).toEqual(OPEN);
+      expect(await windowState(tx, windows.ended)).toEqual(OPEN);
+      expect(await windowState(tx, windows.minjiOnly)).toEqual(HIDDEN_CLOSE);
+      expect(await windowState(tx, windows.sujinOnly)).toEqual(OPEN);
+      expect(await windowState(tx, windows.together)).toEqual(OPEN);
       // 🟡 정하지 않은 서비스는 부분 마감처럼 같이 막혀서, 남는 서비스가 없는 시간대는 마감된다
-      expect.soft(await windowState(tx, windows.withNobody)).toEqual(HIDDEN_CLOSE);
-      expect.soft(await blocksOf(tx, windows.together)).toEqual([
+      expect(await windowState(tx, windows.withNobody)).toEqual(HIDDEN_CLOSE);
+      expect(await blocksOf(tx, windows.together)).toEqual([
         {
           name: '민지',
           id: minji.designerId,
@@ -329,33 +327,31 @@ describeDb('디자이너 숨기기·다시 보이게 (S-414, 실제 DB)', () => 
           customerId,
           now: NOW,
         });
-      expect.soft(await hold(minjiMenu)).toEqual({ ok: false, code: 'TIME_TAKEN' });
-      expect.soft(await hold(sujinMenu)).toMatchObject({ ok: true });
+      expect(await hold(minjiMenu)).toEqual({ ok: false, code: 'TIME_TAKEN' });
+      expect(await hold(sujinMenu)).toMatchObject({ ok: true });
     });
   });
 
   it('[그대로 두기]로 숨기면 메뉴만 숨기고 매물과 시간대는 하나도 건드리지 않는다', async () => {
     await withRollback(async (tx) => {
       const { shop, minji, windows } = await leavingDesigner(tx);
-      expect
-        .soft(
-          await hideDesignerInDb(tx, {
-            shopId: shop.shopId,
-            designerId: minji.designerId,
-            listings: 'keep',
-            hiddenBy: shop.createdBy,
-            now: NOW,
-          }),
-        )
-        .toMatchObject({
-          ok: true,
-          data: { menus: 1, closedSlots: 0, closedWindows: 0, trimmedWindows: 0 },
-        });
-      expect.soft((await menuStates(tx, shop)).get('민지 커트')).toEqual(NOW);
-      expect.soft(await slotStates(tx, shop)).toEqual(UNTOUCHED_SLOTS);
+      expect(
+        await hideDesignerInDb(tx, {
+          shopId: shop.shopId,
+          designerId: minji.designerId,
+          listings: 'keep',
+          hiddenBy: shop.createdBy,
+          now: NOW,
+        }),
+      ).toMatchObject({
+        ok: true,
+        data: { menus: 1, closedSlots: 0, closedWindows: 0, trimmedWindows: 0 },
+      });
+      expect((await menuStates(tx, shop)).get('민지 커트')).toEqual(NOW);
+      expect(await slotStates(tx, shop)).toEqual(UNTOUCHED_SLOTS);
       for (const id of Object.values(windows)) {
-        expect.soft(await windowState(tx, id)).toEqual(OPEN);
-        expect.soft(await blocksOf(tx, id)).toEqual([]);
+        expect(await windowState(tx, id)).toEqual(OPEN);
+        expect(await blocksOf(tx, id)).toEqual([]);
       }
     });
   });
@@ -388,20 +384,18 @@ describeDb('디자이너 숨기기·다시 보이게 (S-414, 실제 DB)', () => 
         },
       ]);
 
-      expect
-        .soft(
-          await hideDesignerInDb(tx, {
-            shopId: shop.shopId,
-            designerId: minji.designerId,
-            listings: 'close',
-            hiddenBy: shop.createdBy,
-            now: NOW,
-          }),
-        )
-        .toMatchObject({ ok: true, data: { closedWindows: 1, trimmedWindows: 0 } });
-      expect.soft(await windowState(tx, sujinGone)).toEqual(HIDDEN_CLOSE);
-      expect.soft(await windowState(tx, minjiGone)).toEqual(OPEN);
-      expect.soft(await blocksOf(tx, minjiGone)).toHaveLength(1);
+      expect(
+        await hideDesignerInDb(tx, {
+          shopId: shop.shopId,
+          designerId: minji.designerId,
+          listings: 'close',
+          hiddenBy: shop.createdBy,
+          now: NOW,
+        }),
+      ).toMatchObject({ ok: true, data: { closedWindows: 1, trimmedWindows: 0 } });
+      expect(await windowState(tx, sujinGone)).toEqual(HIDDEN_CLOSE);
+      expect(await windowState(tx, minjiGone)).toEqual(OPEN);
+      expect(await blocksOf(tx, minjiGone)).toHaveLength(1);
     });
   });
 
@@ -413,29 +407,27 @@ describeDb('디자이너 숨기기·다시 보이게 (S-414, 실제 DB)', () => 
 
       for (const designerId of [minji.designerId, gone.designerId]) {
         const target = { shopId: mine.shopId, designerId };
-        expect.soft(await previewHideInDb(tx, target, NOW)).toMatchObject({
+        expect(await previewHideInDb(tx, target, NOW)).toMatchObject({
           ok: false,
           error: { code: 'DESIGNER_NOT_FOUND' },
         });
-        expect
-          .soft(
-            await hideDesignerInDb(tx, {
-              ...target,
-              listings: 'close',
-              hiddenBy: mine.createdBy,
-              now: NOW,
-            }),
-          )
-          .toMatchObject({ ok: false, error: { code: 'DESIGNER_NOT_FOUND' } });
+        expect(
+          await hideDesignerInDb(tx, {
+            ...target,
+            listings: 'close',
+            hiddenBy: mine.createdBy,
+            now: NOW,
+          }),
+        ).toMatchObject({ ok: false, error: { code: 'DESIGNER_NOT_FOUND' } });
       }
-      expect.soft(await slotStates(tx, shop)).toEqual(UNTOUCHED_SLOTS);
-      expect.soft(await windowState(tx, windows.minjiOnly)).toEqual(OPEN);
+      expect(await slotStates(tx, shop)).toEqual(UNTOUCHED_SLOTS);
+      expect(await windowState(tx, windows.minjiOnly)).toEqual(OPEN);
       const rows = await tx
         .select({ name: designers.name, hiddenAt: designers.hiddenAt })
         .from(designers)
         .innerJoin(shops, eq(shops.id, designers.shopId))
         .where(eq(designers.id, minji.designerId));
-      expect.soft(rows).toEqual([{ name: '민지', hiddenAt: null }]);
+      expect(rows).toEqual([{ name: '민지', hiddenAt: null }]);
     });
   });
 
@@ -456,24 +448,24 @@ describeDb('디자이너 숨기기·다시 보이게 (S-414, 실제 DB)', () => 
         { ...target, designerId: sujin.designerId },
         { ...target, shopId: other.shopId },
       ]) {
-        expect.soft(await showDesignerInDb(tx, wrong)).toMatchObject({
+        expect(await showDesignerInDb(tx, wrong)).toMatchObject({
           ok: false,
           error: { code: 'DESIGNER_NOT_FOUND' },
         });
       }
-      expect.soft(await showDesignerInDb(tx, target)).toEqual({ ok: true, data: null });
+      expect(await showDesignerInDb(tx, target)).toEqual({ ok: true, data: null });
 
       const rows = await tx
         .select({ name: designers.name, hiddenAt: designers.hiddenAt })
         .from(designers)
         .where(eq(designers.shopId, shop.shopId))
         .orderBy(designers.sortOrder);
-      expect.soft(rows).toEqual([
+      expect(rows).toEqual([
         { name: '수진', hiddenAt: null },
         { name: '민지', hiddenAt: null },
       ]);
-      expect.soft((await menuStates(tx, shop)).get('민지 커트')).toEqual(NOW);
-      expect.soft(await slotStates(tx, shop)).toEqual(closed);
+      expect((await menuStates(tx, shop)).get('민지 커트')).toEqual(NOW);
+      expect(await slotStates(tx, shop)).toEqual(closed);
     });
   });
 
@@ -488,8 +480,8 @@ describeDb('디자이너 숨기기·다시 보이게 (S-414, 실제 DB)', () => 
           showDesignerInDb(inner, { shopId: shop.shopId, designerId: gone.designerId }),
         )
         .catch((caught: unknown) => caught);
-      expect.soft(showDesignerFailure(error)).toMatchObject({ code: 'NAME_TAKEN' });
-      expect.soft(() => showDesignerFailure(new Error('다른 오류'))).toThrow('다른 오류');
+      expect(showDesignerFailure(error)).toMatchObject({ code: 'NAME_TAKEN' });
+      expect(() => showDesignerFailure(new Error('다른 오류'))).toThrow('다른 오류');
     });
   });
 });
