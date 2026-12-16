@@ -243,13 +243,13 @@ describeDb('같은 샵 매물·시간대 겹침 규칙 (실제 DB)', () => {
       expect(await slot({ designerName: '지수 실장', designerId: jisu })).toBe(
         'slots_same_time_reserved',
       );
-      expect(await slot({ designerName: '지수', designerId: before })).toBeNull();
 
-      // 판매 전 매물의 디자이너만 바꿔도 다시 본다
+      // 이름이 같아도 다른 디자이너라 저장된다
       const [moving] = await tx
         .insert(slots)
         .values(testSlot(shop, '10:30', '11:30', { designerName: '지수', designerId: before }))
         .returning({ id: slots.id });
+      // 판매 전 매물의 디자이너만 바꿔도 다시 본다
       expect(
         await violated(tx, (t) =>
           t.update(slots).set({ designerId: jisu }).where(eq(slots.id, moving.id)),

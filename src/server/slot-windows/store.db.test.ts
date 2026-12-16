@@ -370,6 +370,7 @@ describeDb('시간대 매물 DB 읽기 (실제 DB)', () => {
           salePrice: 14_000,
           // 올릴 때 서비스 값에 넣지 않으면 DB 기본값(이름 없음·빈 목록, S-110·S-111 ①)
           designerName: null,
+          designerId: null,
           extraOptions: [],
         },
         {
@@ -382,6 +383,7 @@ describeDb('시간대 매물 DB 읽기 (실제 DB)', () => {
           discountRate: 20,
           salePrice: 64_000,
           designerName: null,
+          designerId: null,
           extraOptions: [],
         },
       ];
