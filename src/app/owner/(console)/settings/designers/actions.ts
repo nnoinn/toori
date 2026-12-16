@@ -7,6 +7,7 @@
 import { refresh } from 'next/cache';
 
 import { getDb } from '@/db';
+import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
 import { isUuid } from '@/lib/uuid';
 import { requireShopOwner } from '@/server/auth';
@@ -32,7 +33,7 @@ export type SaveDesignerResponse =
 
 /**
  * 디자이너를 더하거나(designerId 없음) 고친다.
- * - input: 이름·직급·소개(validateDesigner)
+ * - input: 이름·직급·소개(validateDesigner). 이름을 바꾸면 메뉴와 판매 전 매물의 이름도 같이 바뀐다
  * - photo: 사진 바꾸기. 새 사진이면 그 샵 폴더 경로인지 다시 보고, 동의 확인(동의 문구 9-3)이 없으면 저장하지 않는다
  * 저장하지 못하면 새로 올린 사진은 Storage에서 지우고, 사진을 바꾸거나 뺐으면 예전 사진을 지운다
  */
@@ -90,27 +91,25 @@ export async function saveDesigner(
       refresh();
       return { ok: true };
     }
+    const now = await getRequestNow();
     let updated: Awaited<ReturnType<typeof updateDesigner>>;
     try {
       updated = await db.transaction((tx) =>
-        updateDesigner(tx, shopId, designerId, checked.data, change),
+        updateDesigner(tx, shopId, designerId, checked.data, change, now),
       );
     } catch (error) {
       return nameError(designerNameFailure(error));
     }
-    if (!updated.ok) return nameError(updated.error);
+    if (!updated.ok) return updated;
     if (updated.data.replacedPhotoPath) await removeFiles([updated.data.replacedPhotoPath]);
     refresh();
     return { ok: true };
   }
 }
 
-/** 이름 때문에 막힌 것은 이름 칸 아래에 보여준다 */
+/** 이름이 겹쳐서 막힌 것은 이름 칸 아래에 보여준다 */
 function nameError(error: ResultError): SaveDesignerResponse {
-  if (error.code === 'NAME_TAKEN' || error.code === 'NAME_LOCKED') {
-    return { ok: false, error: { ...error, fieldErrors: { name: error.message } } };
-  }
-  return { ok: false, error };
+  return { ok: false, error: { ...error, fieldErrors: { name: error.message } } };
 }
 
 /**

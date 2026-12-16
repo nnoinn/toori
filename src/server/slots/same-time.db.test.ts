@@ -497,6 +497,33 @@ describeDb('같은 시간 매물 연동 (실제 DB)', () => {
     });
   });
 
+  it('마감돼 있는 사이 디자이너 이름을 바꿨으면 다시 연 매물은 지금 이름이고, 마감된 매물은 그때 이름 그대로다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const target = await bookedWithClosed(tx, shop, customerId);
+      // 두 매물에는 예전 이름(민지)이 남아 있고 디자이너 목록의 이름은 '민지 원장'이다
+      const designerId = await createTestDesigner(tx, shop.shopId, '민지 원장');
+      await tx
+        .update(slots)
+        .set({ designerName: '민지', designerId })
+        .where(inArray(slots.id, [target.reopenable, target.otherReason]));
+
+      expect(await finishCancelRecord(tx, cancelInput(target, 'customer_cancel'))).toBe(true);
+      const names = await tx
+        .select({ id: slots.id, name: slots.designerName, designerId: slots.designerId })
+        .from(slots)
+        .where(inArray(slots.id, [target.reopenable, target.otherReason]));
+      expect(new Map(names.map((row) => [row.id, row.name]))).toEqual(
+        new Map([
+          [target.reopenable, '민지 원장'],
+          [target.otherReason, '민지'],
+        ]),
+      );
+      expect(names.every((row) => row.designerId === designerId)).toBe(true);
+    });
+  });
+
   it('원장님 사정 취소는 저절로 열지 않고, 시작 전 [다시 열기]를 누를 때 한 번만 연다(다른 샵·시작 지남은 안 된다)', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });

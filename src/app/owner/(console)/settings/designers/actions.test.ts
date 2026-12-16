@@ -12,6 +12,7 @@ import { reorderDesigners, saveDesigner } from './actions';
 const SHOP = 'shop-a';
 const DESIGNER_ID = '11111111-1111-4111-8111-111111111111';
 const OWN_PHOTO = `${SHOP}/22222222-2222-4222-8222-222222222222.jpg`;
+const NOW = new Date('2026-11-01T12:00:00+09:00');
 const OTHER_PHOTO = 'shop-b/33333333-3333-4333-8333-333333333333.jpg';
 
 const state = vi.hoisted(() => ({
@@ -28,6 +29,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@/server/auth', () => ({ requireShopOwner: async () => state.auth }));
 vi.mock('next/cache', () => ({ refresh: () => {} }));
+vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/db', () => ({
   getDb: () => ({
     transaction: async (run: (tx: string) => Promise<unknown>) => {
@@ -75,6 +77,7 @@ vi.mock('./designer-store', () => ({
     designerId: string,
     values: unknown,
     photo: unknown,
+    now: unknown,
   ) => {
     state.updated.push({
       tx,
@@ -83,6 +86,7 @@ vi.mock('./designer-store', () => ({
       designerId,
       values,
       photo,
+      now,
     });
     return state.updateResult;
   },
@@ -210,21 +214,29 @@ describe('saveDesigner: 디자이너 고치기', () => {
     const photo = { kind: 'set', path: OWN_PHOTO, consent: true };
     expect(await saveDesigner(SHOP, DESIGNER_ID, input, photo)).toEqual({ ok: true });
     expect(state.updated).toEqual([
-      { tx: 'tx', inTransaction: true, shopId: SHOP, designerId: DESIGNER_ID, values, photo },
+      {
+        tx: 'tx',
+        inTransaction: true,
+        shopId: SHOP,
+        designerId: DESIGNER_ID,
+        values,
+        photo,
+        now: NOW,
+      },
     ]);
     expect(state.removed).toEqual([[`${SHOP}/old.jpg`]]);
   });
 
-  it('쓰이는 이름을 바꾸려 하면(NAME_LOCKED) 이름 칸에 알려 주고 새로 올린 사진은 지운다', async () => {
-    state.updateResult = fail('NAME_LOCKED', '지금은 이름을 바꿀 수 없어요');
+  it('그사이 숨긴 디자이너라 고치지 못하면 이름 칸이 아니라 창에 알려 주고 새로 올린 사진은 지운다', async () => {
+    state.updateResult = fail('DESIGNER_NOT_FOUND', '디자이너를 찾을 수 없어요');
     const result = await saveDesigner(SHOP, DESIGNER_ID, input, {
       kind: 'set',
       path: OWN_PHOTO,
       consent: true,
     });
-    expect(result).toMatchObject({
+    expect(result).toEqual({
       ok: false,
-      error: { code: 'NAME_LOCKED', fieldErrors: { name: '지금은 이름을 바꿀 수 없어요' } },
+      error: { code: 'DESIGNER_NOT_FOUND', message: '디자이너를 찾을 수 없어요' },
     });
     expect(state.removed).toEqual([[OWN_PHOTO]]);
   });

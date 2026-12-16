@@ -271,7 +271,7 @@ erDiagram
 | --- | --- | --- |
 | id | uuid PK | |
 | shop_id | uuid → shops | |
-| name | text | 이름. 매물·시간대 서비스에는 올릴 때 이름을 복사해 남긴다(지난 예약은 그때 이름) |
+| name | text | 이름. 매물·시간대 서비스에는 올릴 때 이름을 복사해 남긴다. 이름을 바꾸면 메뉴와 판매 전 매물·끝나지 않은 시간대 서비스에 복사한 이름도 같이 바꾸고, 예약된 매물·지난 기록은 그때 이름 그대로 둔다(`updateDesigner`, DESIGNER-04) |
 | title | text, null | 직급(선택) |
 | intro | text, null | 소개(선택) |
 | photo_path | text, null | 사진(선택). 공개 버킷 `shop-images`의 그 샵 폴더 경로. 서버가 만든 경로만 저장한다 |
@@ -431,7 +431,7 @@ erDiagram
 | service_type | text | 등록 당시 값 |
 | menu_name | text | 등록 당시 값 |
 | menu_description | text, null | 등록 당시 값 |
-| designer_name | text, null | 등록 당시 메뉴의 디자이너 이름(S-110, 0026). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(`slot_window_menus`)의 값. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slots_designer_name_check`). 올릴 때 이름을 남기는 칸이고, 같은 시간 매물 묶음은 `designer_id`로 본다(0039) |
+| designer_name | text, null | 등록 당시 메뉴의 디자이너 이름(S-110, 0026). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(`slot_window_menus`)의 값. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slots_designer_name_check`). 올릴 때 이름을 남기는 칸이고, 디자이너 이름을 바꾸면 판매 전 매물만 같이 바뀐다(DESIGNER-04). 같은 시간 예약으로 마감된 매물은 다시 열 때 지금 이름으로 바꾼다. 같은 시간 매물 묶음은 `designer_id`로 본다(0039) |
 | designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `slots_shop_designer_fk`). 올릴 때 메뉴에서, 손님이 만든 칸은 시간대 서비스에서 이름과 같이 복사한다. 같은 시간 매물 묶음은 이 값으로 본다(0039) |
 | extra_options | jsonb | 등록 당시 메뉴의 추가 요금 옵션(S-111, 0026, 기본 `[]`, check `slots_extra_options_check`). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄의 값. 메뉴를 고쳐도 그대로다 |
 | list_price | integer | 등록 당시 정가 |
