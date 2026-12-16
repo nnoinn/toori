@@ -9,6 +9,7 @@ import { coupons, disputes, ownerPenalties, slots, slotWindows } from '@/db/sche
 
 import {
   createTestCustomer,
+  createTestOptionRefundRequest,
   createTestReservation,
   createTestShop,
   type TestShop,
@@ -129,6 +130,7 @@ describeDb('회원 탈퇴 막는 이유 세기 (실제 DB)', () => {
         upcomingReservations: 1,
         visitPendingReservations: 1,
         openDisputes: 1,
+        openOptionRefunds: 0,
         unusedCoupons: 1,
         holding: true,
       });
@@ -137,8 +139,58 @@ describeDb('회원 탈퇴 막는 이유 세기 (실제 DB)', () => {
         upcomingReservations: 1,
         visitPendingReservations: 0,
         openDisputes: 0,
+        openOptionRefunds: 0,
         unusedCoupons: 0,
         holding: false,
+      });
+    });
+  });
+
+  it('고객: 답을 기다리는 옵션 환불 신청(원장님 답 기다림·운영자 확인)만 그 고객 것으로 센다(S-111 ③)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const someoneElse = await createTestCustomer(tx);
+      const requestedAt = kst('2026-10-30T12:00:00');
+      const requestFor = async (
+        owner: string,
+        start: string,
+        end: string,
+        values: Omit<Parameters<typeof createTestOptionRefundRequest>[2], 'requestedAt'> = {},
+      ) => {
+        const made = await createTestReservation(tx, shop, owner, start, end, 'completed', {
+          visitResult: 'visited',
+          visitRecordedAt: kst('2026-10-30T11:30:00'),
+        });
+        await createTestOptionRefundRequest(tx, made.reservation.id, { requestedAt, ...values });
+      };
+      const answeredAt = kst('2026-10-30T15:00:00');
+      await requestFor(customerId, '09:00', '10:00');
+      await requestFor(customerId, '10:00', '11:00', { status: 'admin_review' });
+      await requestFor(customerId, '11:00', '12:00', {
+        answered: { at: answeredAt, result: 'rejected' },
+      });
+      await requestFor(customerId, '12:00', '13:00', { status: 'closed' });
+      await requestFor(someoneElse.customerId, '13:00', '14:00');
+
+      expect(await readCustomerWithdrawalFacts(tx, customerId, NOW)).toMatchObject({
+        openOptionRefunds: 2,
+        openDisputes: 0,
+      });
+    });
+  });
+
+  it('원장님: 답을 기다리는 옵션 환불 신청이 있는 거래는 미지급 정산금(보류 중)으로 막는다(S-111 ③)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const made = await visited(tx, shop, customerId, '11:00', '12:00');
+      await createTestOptionRefundRequest(tx, made.reservation.id, {
+        requestedAt: kst('2026-10-30T12:00:00'),
+      });
+      expect(await readOwnerWithdrawalFacts(tx, shop.shopId, NOW)).toMatchObject({
+        openDisputes: 0,
+        unpaidSettlement: { nextPayoutDate: null },
       });
     });
   });

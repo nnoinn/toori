@@ -23,6 +23,7 @@ import {
   slots,
   type VisitResult,
 } from '@/db/schema';
+import { optionRejectedAt } from '@/server/refunds/option-refund-conditions';
 
 import {
   ADMIN_LIST_LIMIT,
@@ -121,6 +122,8 @@ export type DisputeDetail = DisputeRow & {
   visitResult: VisitResult | null;
   visitRecordedAt: Date | null;
   cancelledAt: Date | null;
+  /** 받지 않은 옵션 환불 신청(S-111 ③)에서 옵션이 거절된 시각. 접수 기한에 쓴다. 없으면 null */
+  optionRejectedAt: Date | null;
   startAt: Date;
   menuName: string;
   shopId: string;
@@ -156,6 +159,7 @@ export async function selectDisputeDetail(
       visitResult: reservations.visitResult,
       visitRecordedAt: reservations.visitRecordedAt,
       cancelledAt: reservations.cancelledAt,
+      optionRejectedAt: optionRejectedAt(reservations.id),
       startAt: slots.startAt,
       menuName: slots.menuName,
       shopId: shops.id,

@@ -7,8 +7,6 @@
 import type { ReservationStatus, VisitResult } from '@/db/schema/payments';
 import type { ExtraOption } from '@/db/schema/shops';
 import { disputeDeadline } from '@/server/disputes/rules';
-import { DISPUTE_DEADLINE_BUSINESS_HOURS } from '@/server/policy/dispute';
-import { addBusinessHours } from '@/server/policy/holidays';
 import { OPTION_REFUND_ANSWER_HOURS } from '@/server/policy/refund';
 
 import type {
@@ -60,9 +58,12 @@ export function optionRefundHistory(
   };
 }
 
-/** 신청 기한: 이의제기 접수 기한과 같다(시작·방문·노쇼 처리 중 늦은 때부터 영업일 48시간). 방문·노쇼 처리 전이면 null */
+/**
+ * 신청 기한: 이의제기 접수 기한과 같다(시작·방문·노쇼 처리 중 늦은 때부터 영업일 48시간). 방문·노쇼 처리 전이면 null.
+ * 🟡 옵션이 거절돼서 이의제기 기한이 늦어져도 새 신청 기한은 늘리지 않는다(거절된 옵션은 이의제기로 넘긴다)
+ */
 export function optionRefundDeadline(target: OptionRefundRequestTarget): Date | null {
-  return disputeDeadline(target);
+  return disputeDeadline({ ...target, optionRejectedAt: null });
 }
 
 /** 원장님 답 기한 = 신청 시각 + 24시간(정책값) */
@@ -205,22 +206,6 @@ export function optionRefundVisitAnswer(input: {
     input.requestedOptionIds.filter((id) => skipped.has(id)),
   ) ?? { refunded: [], rejected: [] };
   return { kind: 'answer', ...answer };
-}
-
-/**
- * 거절한 옵션이 있을 때 손님 이의제기 기한: 지금 이의제기 접수 기한과 거절 시각 + 영업일 48시간 중 늦은 쪽(12/11 nnoinn).
- * 거절 알림에 적는다. 이의제기 접수와 정산 보류가 이 기한을 쓰게 하는 것은 뒤따르는 PR(③)이다
- */
-export function optionRejectDisputeDeadline(
-  target: Pick<
-    OptionRefundRequestTarget,
-    'status' | 'startAt' | 'visitResult' | 'visitRecordedAt' | 'cancelledAt'
-  >,
-  rejectedAt: Date,
-): Date {
-  const afterReject = addBusinessHours(rejectedAt, DISPUTE_DEADLINE_BUSINESS_HOURS);
-  const deadline = disputeDeadline(target);
-  return deadline && deadline.getTime() > afterReject.getTime() ? deadline : afterReject;
 }
 
 /**

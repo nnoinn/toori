@@ -52,6 +52,7 @@ function row(extra: Partial<SettlementRow> = {}): SettlementRow {
     visitResult: 'visited',
     visitRecordedAt: kst('2026-11-15 16:00'),
     cancelledAt: null,
+    optionRejectedAt: null,
     cancelActor: null,
     cancelPenaltyRate: null,
     hasAdminRefund: false,

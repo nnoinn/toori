@@ -54,8 +54,9 @@ export type SettlementRow = SettleTarget & {
   discountRate: number;
   /** 쿠폰을 쓴 주문인지 */
   couponUsed: boolean;
+  /** 확인 중 이의제기나 답을 기다리는 옵션 환불 신청(S-111 ③)이 있다 */
   hasOpenDispute: boolean;
-  /** 확인 중 이의제기를 받은 시각. 없으면 null */
+  /** 확인 중 이의제기를 받은 시각이나 옵션 환불을 신청한 시각(둘 다면 이른 것). 없으면 null */
   openDisputeReceivedAt: Date | null;
   /** 그 거래나 그 샵에 풀리지 않은 운영자 정산 보류가 있다(#373 ②) */
   hasAdminHold: boolean;

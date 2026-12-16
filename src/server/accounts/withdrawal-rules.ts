@@ -11,6 +11,8 @@ export type CustomerWithdrawalFacts = {
   visitPendingReservations: number;
   /** 확인 중인 이의제기 수 */
   openDisputes: number;
+  /** 답을 기다리는 옵션 환불 신청 수(S-111 ③) */
+  openOptionRefunds: number;
   /** 안 쓰고 기한이 남은 쿠폰 수 */
   unusedCoupons: number;
   /** 지금 결제 중(10분 홀딩)인 매물이 있는지 */
@@ -33,7 +35,7 @@ export type OwnerWithdrawalFacts = {
   openSlotCount: number;
 };
 
-/** 고객: 이용 예정 예약 → 방문 확인 중 → 이의제기 순서 */
+/** 고객: 이용 예정 예약 → 방문 확인 중 → 이의제기 → 옵션 환불 신청 순서 */
 export function customerWithdrawalBlockers(facts: CustomerWithdrawalFacts): WithdrawalBlocker[] {
   const blockers: WithdrawalBlocker[] = [];
   if (facts.upcomingReservations > 0) {
@@ -43,6 +45,9 @@ export function customerWithdrawalBlockers(facts: CustomerWithdrawalFacts): With
     blockers.push({ code: 'VISIT_PENDING', count: facts.visitPendingReservations });
   }
   if (facts.openDisputes > 0) blockers.push({ code: 'OPEN_DISPUTE', count: facts.openDisputes });
+  if (facts.openOptionRefunds > 0) {
+    blockers.push({ code: 'OPEN_OPTION_REFUND', count: facts.openOptionRefunds });
+  }
   return blockers;
 }
 
