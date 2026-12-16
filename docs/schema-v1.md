@@ -195,7 +195,7 @@ erDiagram
 | representative_name | text | 대표자명 |
 | business_registration_number | text | 사업자등록번호(숫자 10자리) |
 | opened_on | date | 개업일자 |
-| business_doc_path | text, null 가능 | 사업자등록증 사진 위치(비공개 버킷 `business-docs`). 원장님이 탈퇴하고 30일이 지나면 파일을 지우고 비운다. check: 탈퇴한 샵(`withdrawn`)만 비울 수 있다(#154) |
+| business_doc_path | text, null 가능 | 사업자등록증 사진 위치(비공개 버킷 `business-docs`). 원장님이 탈퇴하고 30일이 지나면 파일을 지우고 비운다. 주민등록번호 뒷자리가 보여서 파일만 지운 등록증은 경로 앞에 `deleted/`를 붙여 두고, 새 등록증을 저장하면 새 경로로 바뀐다(A-115, #723). check: 탈퇴한 샵(`withdrawn`)만 비울 수 있다(#154) |
 | nts_check | text, null | 국세청 사업자등록 진위확인 결과(#208): verified(맞음) / unavailable(국세청이 응답하지 않아 확인 못 함). 비어 있으면 확인 안 함(키가 없는 개발 환경, 이 기능 전 샵). 다름·휴폐업이면 저장하지 않아서 그 값은 없다 |
 | nts_checked_at | timestamptz, null | 마지막으로 국세청에 확인한 시각. nts_check와 같이 채우고 같이 비운다 |
 | status | text, 기본 `pending` | 입점 상태: `pending`(승인 대기) / `approved`(승인) / `rejected`(반려) / `withdrawn`(원장님이 탈퇴함, #154. 고객 화면·지도·매물 등록이 모두 `approved`만 보므로 저절로 빠진다. 30일 안에 되살리면 `account_withdrawals.shop_status_before`로 돌아간다) |

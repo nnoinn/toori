@@ -6,6 +6,7 @@ import {
   assertBusinessDocPath,
   assertShopImagePath,
   businessDocContentType,
+  deletedDocOriginalPath,
   isAdImagePath,
   isInquiryPhotoPath,
   newAdImagePath,
@@ -49,6 +50,13 @@ describe('경로 만들기', () => {
     expect(newBusinessDocPath({ userId: USER }, 'application/pdf')).toMatch(
       new RegExp(`^users/${USER}/[0-9a-f-]{36}\\.pdf$`),
     );
+  });
+
+  it('지운 등록증 표시는 본인 폴더의 경로로 받지 않는다. 지우기 전 경로를 알 수 있다', async () => {
+    const path = `shops/${SHOP}/${FILE}.jpg`;
+    expect(deletedDocOriginalPath(`deleted/${path}`)).toBe(path);
+    expect(deletedDocOriginalPath(path)).toBeNull();
+    expect((await assertBusinessDocPath({ shopId: SHOP }, `deleted/${path}`)).ok).toBe(false);
   });
 
   it('매번 다른 이름이라 덮어쓰지 않는다', () => {
