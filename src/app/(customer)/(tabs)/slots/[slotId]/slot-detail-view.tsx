@@ -23,7 +23,8 @@ import {
 import { InterestButton } from '../../home/favorites/interest-button';
 import { shopProfilePath } from '../../shops/[shopId]/shop-format';
 import { type DetailTab, DetailTabs } from '@/features/slot-detail/detail-tabs';
-import { ExtraOptionsList } from './extra-options-list';
+import { ExtraOptionsList } from '@/features/slot-detail/extra-options-list';
+import { MENU_INFO_SECTION_ID, MenuInfoSection } from '@/features/slot-detail/menu-info-section';
 import { FavoriteButton } from './favorite-button';
 import { ReportLink } from './report-link';
 import { slotReportTarget } from './report-rules';
@@ -53,7 +54,7 @@ type SlotDetailViewProps = {
 
 /** 탭과 칸. 칸이 늘면(예: 후기) 여기에 하나 더하고 같은 id의 칸을 둔다 */
 const TABS: DetailTab[] = [
-  { id: 'menu-info', label: '시술 정보' },
+  { id: MENU_INFO_SECTION_ID, label: '시술 정보' },
   { id: 'shop-info', label: '샵 정보' },
   { id: 'location', label: '위치' },
   { id: 'other-slots', label: '이 샵의 다른 매물' },
@@ -163,32 +164,12 @@ export function SlotDetailView({
       <div className="flex flex-col gap-3 md:col-start-1 md:row-start-3">
         <DetailTabs tabs={TABS} />
 
-        <DetailSection id="menu-info" title="시술 정보">
-          <dl className="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-2 text-sm">
-            <dt className="text-muted-foreground">시술</dt>
-            <dd>{menu.name}</dd>
-            <dt className="text-muted-foreground">서비스 종류</dt>
-            <dd>{menu.serviceType}</dd>
-            <dt className="text-muted-foreground">걸리는 시간</dt>
-            <dd>{duration || '정보 없음'}</dd>
-            <dt className="text-muted-foreground">가격</dt>
-            <dd>
-              <Price
-                listPrice={slot.listPrice}
-                salePrice={slot.salePrice}
-                discountRate={slot.discountRate}
-                size="sm"
-              />
-            </dd>
-          </dl>
-          {menu.description ? (
-            <p className="text-sm whitespace-pre-line">{menu.description}</p>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              원장님이 아직 시술 설명을 쓰지 않았어요.
-            </p>
-          )}
-        </DetailSection>
+        <MenuInfoSection
+          menu={menu}
+          listPrice={slot.listPrice}
+          salePrice={slot.salePrice}
+          discountRate={slot.discountRate}
+        />
 
         <DetailSection id="shop-info" title="샵 정보">
           <ShopPhoneLink phone={shop.phone} />

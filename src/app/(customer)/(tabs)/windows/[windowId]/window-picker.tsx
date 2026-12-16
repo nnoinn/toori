@@ -22,7 +22,7 @@ import { MenuName } from '@/components/ui/menu-name';
 import { formatDuration } from '@/lib/format';
 import { RefundPolicyDetails } from '@/features/slot-detail/detail-parts';
 import { EXTRA_OPTIONS_HINT } from '../../slots/[slotId]/extra-options';
-import { ExtraOptionsList } from '../../slots/[slotId]/extra-options-list';
+import { ExtraOptionsList } from '@/features/slot-detail/extra-options-list';
 import { checkoutPath } from '../../slots/[slotId]/reserve-button';
 import {
   firstOpenMenuId,
