@@ -86,7 +86,6 @@ export async function acquireWindowHold(
     .from(slotWindows)
     .where(eq(slotWindows.id, windowId));
   if (!owning) return { ok: false, code: 'SLOT_NOT_AVAILABLE' };
-  await lockShopRow(tx, owning.shopId);
 
   // 원장님이 그 사이 마감하지 못하게 시간대 줄을 읽기 잠금한다(마감은 이 트랜잭션이 끝난 뒤에 이 칸을 보고 남긴다)
   const [window] = await tx
@@ -131,6 +130,7 @@ export async function acquireWindowHold(
     .from(slotWindowMenus)
     .where(and(eq(slotWindowMenus.windowId, windowId), eq(slotWindowMenus.menuId, menuId)));
   if (!menu) return { ok: false, code: 'SLOT_NOT_AVAILABLE' };
+  await lockShopRow(tx, owning.shopId);
 
   // 결제 없이 끝난 칸이 그 시간을 막고 있으면 지금 닫는다(다른 손님이 그 시간을 누르면 그때, #308 ③)
   await closeStaleWindowHolds(tx, { now, windowId });

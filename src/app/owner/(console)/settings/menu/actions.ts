@@ -10,7 +10,6 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
 import { requireShopOwner } from '@/server/auth';
-import { DESIGNER_HIDE_ERRORS } from '@/server/designers/hide';
 import { lockShopRow } from '@/server/slots/same-time';
 
 import { type MenuFieldErrors, validateMenu } from './menu';
@@ -177,9 +176,6 @@ async function setHidden(
   const menu = await selectMenu(tx, shopId, menuId);
   if (!category || !menu) return fail('MENU_NOT_FOUND', MENU_NOT_FOUND);
   // 숨긴 디자이너의 메뉴를 켜면 그만둔 디자이너의 매물을 다시 올릴 수 있다(S-414, DESIGNER-03)
-  if (!hidden && menu.designerHidden) {
-    return fail('DESIGNER_HIDDEN', DESIGNER_HIDE_ERRORS.MENU_OF_HIDDEN);
-  }
   if (!hidden && !isServiceTypeOf(category, menu.serviceType)) {
     return fail(
       'SERVICE_TYPE_MISMATCH',

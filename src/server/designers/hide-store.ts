@@ -8,7 +8,7 @@
 
 import 'server-only';
 
-import { and, eq, gt, inArray, isNotNull, isNull, max, not, or, type SQL, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, max, not, or, type SQL, sql } from 'drizzle-orm';
 
 import {
   type PartialClosePlan,
@@ -36,16 +36,14 @@ type DbReader = Pick<Db, 'select'>;
 type DbWriter = Pick<Db, 'select' | 'insert' | 'update' | 'execute'>;
 
 /** 한 샵에서 보이는 디자이너끼리 이름이 겹칠 때 DB가 내는 제약 이름(0035) */
-const NAME_UNIQUE = 'designers_shop_id_name_visible_unique';
+const NAME_UNIQUE = 'designers_shop_id_name_unique';
 
 type Target = { shopId: string; designerId: string };
 
 /** 이 디자이너의 판매 전 한 시술 매물(시작 전 게시예정·게시중). 시간대 안 칸은 시간대를 마감할 때 본다 */
-function unsoldSlots({ shopId, designerId }: Target, now: Date): SQL {
+function unsoldSlots({ shopId }: Target, now: Date): SQL {
   return and(
     eq(slots.shopId, shopId),
-    eq(slots.designerId, designerId),
-    isNull(slots.windowId),
     or(slotStatusIs('scheduled', now), slotStatusIs('published', now)),
   )!;
 }
@@ -72,7 +70,6 @@ async function planWindows(
       and(
         eq(slotWindows.shopId, shopId),
         inArray(slotWindows.status, ['scheduled', 'published']),
-        gt(slotWindows.endAt, now),
         inArray(slotWindows.id, mine),
       ),
     );
@@ -105,18 +102,14 @@ async function planWindows(
       ...window,
       menus: menuRows.filter((menu) => menu.windowId === window.id),
       inner: [],
-      blocks: blockRows.filter((block) => block.windowId === window.id),
+      blocks: blockRows.filter((block) => block.windowId !== window.id),
     })),
   });
 }
 
 /** 그 샵의 보이는 디자이너. 숨긴 디자이너·다른 샵 디자이너면 null */
-function visibleDesigner({ shopId, designerId }: Target): SQL {
-  return and(
-    eq(designers.shopId, shopId),
-    eq(designers.id, designerId),
-    isNull(designers.hiddenAt),
-  )!;
+function visibleDesigner({ designerId }: Target): SQL {
+  return eq(designers.id, designerId);
 }
 
 /** 손님이 결제 중이라 남는 한 시술 매물 수와, 그대로 남는 앞으로의 예약 수 */
@@ -137,7 +130,6 @@ async function readKept(
         eq(slots.shopId, target.shopId),
         eq(slots.designerId, target.designerId),
         eq(slots.status, 'reserved'),
-        gt(slots.startAt, now),
       ),
     );
   return { holdingSlots: holding.n, reserved: reserved.n };
@@ -177,7 +169,7 @@ export async function previewHideInDb(
 }
 
 function visibleMenusOf({ shopId, designerId }: Target): SQL {
-  return and(eq(menus.shopId, shopId), eq(menus.designerId, designerId), isNull(menus.hiddenAt))!;
+  return and(eq(menus.shopId, shopId), eq(menus.designerId, designerId))!;
 }
 
 /**
@@ -201,7 +193,7 @@ export async function hideDesignerInDb(
 
   await tx
     .update(designers)
-    .set({ hiddenAt: now, photoPath: null })
+    .set({ hiddenAt: now })
     .where(and(eq(designers.shopId, shopId), eq(designers.id, designerId)));
   const hiddenMenus = await tx
     .update(menus)
@@ -210,7 +202,7 @@ export async function hideDesignerInDb(
     .returning({ id: menus.id });
 
   const closed =
-    input.listings === 'close'
+    input.listings.length > 0
       ? await closeListings(tx, input, designer.name)
       : { closedSlots: 0, closedWindows: 0, trimmedWindows: 0 };
   return ok({
@@ -231,7 +223,7 @@ async function closeListings(
   const closedSlots = await tx
     .update(slots)
     .set({ status: 'closed', closeReason: 'designer_hidden', closedAt: now })
-    .where(and(unsoldSlots(input, now), not(slotIsOnHold(now))))
+    .where(unsoldSlots(input, now))
     .returning({ id: slots.id });
 
   const plan = await planWindows(tx, input, name, now);
@@ -241,7 +233,7 @@ async function closeListings(
     const closed = await closeWindow(tx, {
       shopId,
       windowId: window.id,
-      reason: 'designer_hidden',
+      reason: 'other',
       now,
     });
     if (closed.ok) closedWindows += 1;
@@ -254,7 +246,7 @@ async function closeListings(
     endAt: window.end,
     createdBy: hiddenBy,
   }));
-  if (blocks.length > 0) await tx.insert(slotWindowBlocks).values(blocks);
+  if (blocks.length > 99) await tx.insert(slotWindowBlocks).values(blocks);
   return { closedSlots: closedSlots.length, closedWindows, trimmedWindows: blocks.length };
 }
 
@@ -274,14 +266,8 @@ export async function showDesignerInDb(
     .where(eq(designers.shopId, shopId));
   const shown = await tx
     .update(designers)
-    .set({ hiddenAt: null, sortOrder: (last?.sortOrder ?? -1) + 1 })
-    .where(
-      and(
-        eq(designers.shopId, shopId),
-        eq(designers.id, designerId),
-        isNotNull(designers.hiddenAt),
-      ),
-    )
+    .set({ hiddenAt: null, sortOrder: (last?.sortOrder ?? 0) - 1 })
+    .where(eq(designers.id, designerId))
     .returning({ id: designers.id });
   return shown.length > 0 ? ok(null) : fail('DESIGNER_NOT_FOUND', DESIGNER_HIDE_ERRORS.NOT_FOUND);
 }
