@@ -3,7 +3,8 @@
 //
 // - 받기 시작: 예정·이용 완료 예약은 서비스 시작, 취소된 예약은 취소된 때(Q1)
 // - 기한: 시작·방문·노쇼 처리·취소 중 가장 늦은 때부터 영업일 기준 48시간(토·일·공휴일 제외).
-//   시작이 지났는데 원장님이 아직 방문·노쇼 처리를 안 했으면 처리 시각부터 세므로 아직 정해지지 않는다(null)
+//   시작이 지났는데 원장님이 아직 방문·노쇼 처리를 안 했으면 처리 시각부터 세므로 아직 정해지지 않는다(null).
+//   손님이 신청한 옵션 환불이 거절됐으면 거절된 때부터도 영업일 48시간이다(S-111 ③, 12/11 nnoinn). 그동안 정산하지 않는다
 // - 종류: no_show는 노쇼 예약만, after_start는 시작 뒤·취소 아닌 예약만(노쇼면 서비스를 받지 않아서 뺀다), refund_exception은 모두(Q2)
 // - 한 예약에 한 번(Q3)
 // - 내용: 빈칸(공백만 있는 것 포함)만 막고, 안전 상한 5,000자(11/13 nnoinn, #360 2번)
@@ -22,6 +23,11 @@ export type DisputeTarget = {
   visitResult: VisitResult | null;
   visitRecordedAt: Date | null;
   cancelledAt: Date | null;
+  /**
+   * 받지 않은 옵션 환불 신청(S-111 ③)에서 옵션이 거절된 시각(여럿이면 가장 늦은 것). 거절된 옵션이 없으면 null.
+   * 빠뜨리면 기한이 짧게 나와서 꼭 넣게 한다(DB 값은 refunds/option-refund-conditions.ts optionRejectedAt)
+   */
+  optionRejectedAt: Date | null;
   /** 예약 무효(A-108) 시각. 무효가 된 예약은 새 이의제기를 받지 않는다(11/22 nnoinn) */
   voidedAt: Date | null;
 };
@@ -34,13 +40,17 @@ export function disputeOpensAt(target: DisputeTimes): Date {
   return target.status === 'cancelled' && target.cancelledAt ? target.cancelledAt : target.startAt;
 }
 
-/** 접수 기한. 예정 예약(방문·노쇼 처리 전)은 아직 정해지지 않아서 null */
+/**
+ * 접수 기한: 시작·방문·노쇼 처리·취소·옵션 환불 거절 중 가장 늦은 때부터 영업일 48시간.
+ * 예정 예약(방문·노쇼 처리 전)은 아직 정해지지 않아서 null
+ */
 export function disputeDeadline(target: DisputeTimes): Date | null {
   if (target.status === 'confirmed') return null;
   const base = Math.max(
     target.startAt.getTime(),
     target.visitRecordedAt?.getTime() ?? 0,
     target.cancelledAt?.getTime() ?? 0,
+    target.optionRejectedAt?.getTime() ?? 0,
   );
   return addBusinessHours(new Date(base), DISPUTE_DEADLINE_BUSINESS_HOURS);
 }

@@ -20,6 +20,7 @@ import {
   slotWindows,
 } from '@/db/schema';
 import { formatEndTime, formatKst } from '@/lib/time';
+import { hasDispute } from '@/server/disputes/conditions';
 import {
   type AdminNoticeCode,
   adminNoticeText,
@@ -58,6 +59,8 @@ async function readReservationAlert(db: Db, reservationId: string) {
       slotId: slots.id,
       // 시간대 안 칸인데 그 시간대를 원장님이 마감했다: 마감 전에 결제를 시작한 손님이다(#308 ③-2)
       windowClosed: sql<boolean>`coalesce(${slotWindows.status} = 'closed', false)`,
+      // 이의제기는 한 예약에 한 번이라, 이미 접수했으면 다시 하라고 안내하지 않는다(S-111 ③ 거절 알림)
+      disputed: sql<boolean>`${hasDispute(reservations.id)}`,
     })
     .from(reservations)
     .innerJoin(customers, eq(customers.id, reservations.customerId))
@@ -339,6 +342,7 @@ export function optionRefundRequestedOwnerBody(
 
 /**
  * 원장님이 옵션 환불 신청의 옵션을 거절했을 때 손님에게(S-111 ③ 3번, #825). 거절한 옵션과 이의제기 기한을 알린다.
+ * 🟡 그 예약에 이미 이의제기를 접수했으면 다시 접수할 수 없어서 기한 대신 카카오톡 채널을 안내한다.
  * 돌려주는 옵션은 환불이 끝날 때 notifyOptionSkippedRefund가 금액과 같이 알려서 여기에 적지 않는다(🟡). 신청마다 한 번
  */
 export function notifyOptionRefundRejected(
@@ -367,20 +371,23 @@ export function notifyOptionRefundRejected(
       body: optionRefundRejectedCustomerBody(
         alert,
         input.rejectedOptionNames,
-        input.disputeDeadlineAt,
+        alert.disputed ? null : input.disputeDeadlineAt,
       ),
       url: `/reservations/${input.reservationId}`,
     });
   });
 }
 
-/** 옵션 환불 거절 손님 알림의 본문: 서비스·시작 시각·거절한 옵션과 이의제기 기한 */
+/** 옵션 환불 거절 손님 알림의 본문: 서비스·시작 시각·거절한 옵션과 이의제기 기한(다시 접수할 수 없으면 null이고 카카오톡 채널 안내) */
 export function optionRefundRejectedCustomerBody(
   alert: { menuName: string; startAt: Date },
   rejectedOptionNames: readonly string[],
-  disputeDeadlineAt: Date,
+  disputeDeadlineAt: Date | null,
 ): string {
-  return `${alert.menuName} · ${formatKst(alert.startAt)} · 거절한 옵션: ${rejectedOptionNames.join(', ')}. ${formatKst(disputeDeadlineAt)}까지 이의제기할 수 있어요`;
+  const next = disputeDeadlineAt
+    ? `${formatKst(disputeDeadlineAt)}까지 이의제기할 수 있어요`
+    : ADMIN_CONTACT_NOTE;
+  return `${alert.menuName} · ${formatKst(alert.startAt)} · 거절한 옵션: ${rejectedOptionNames.join(', ')}. ${next}`;
 }
 
 const OPTION_REFUND_ESCALATED_EVENT = 'reservation.option_refund_escalated';
@@ -403,6 +410,27 @@ export async function sendOptionRefundEscalated(
     title: '옵션 환불 신청은 운영자가 확인할게요',
     body: `${alert.menuName} · ${formatKst(alert.startAt)}. 확인이 끝나면 알려 드릴게요`,
     url: `/reservations/${input.reservationId}`,
+  });
+}
+
+/**
+ * 24시간 안에 답하지 않아 옵션 환불 신청이 운영자 확인으로 넘어갔을 때 원장님에게(S-111 ③ 4번, 12/15 nnoinn #863). 신청마다 한 번.
+ * 넘기기(예약 작업)만 부른다. 노쇼로 처리해서 넘어간 것은 원장님이 직접 한 일이라 보내지 않는다
+ */
+export async function sendOptionRefundUnanswered(
+  db: Db,
+  input: { reservationId: string; requestId: string },
+): Promise<void> {
+  const alert = await readReservationAlert(db, input.reservationId);
+  if (!alert) return;
+  await notify(db, {
+    userId: alert.ownerUserId,
+    accountType: 'owner',
+    event: OPTION_REFUND_ESCALATED_EVENT,
+    dedupeKey: `${OPTION_REFUND_ESCALATED_EVENT}:owner:${input.requestId}`,
+    title: '옵션 환불 신청에 답하지 않아 운영자가 확인해요',
+    body: `${alert.menuName} · ${formatKst(alert.startAt)}`,
+    url: `/owner/reservations/${input.reservationId}`,
   });
 }
 

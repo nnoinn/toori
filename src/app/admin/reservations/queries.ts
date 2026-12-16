@@ -26,6 +26,7 @@ import {
 } from '@/db/schema';
 import type { ExtraOption } from '@/db/schema/shops';
 import { slotStatusIs } from '@/features/slot-status/slot-status-sql';
+import { optionRejectedAt } from '@/server/refunds/option-refund-conditions';
 import { ownerListedSlot } from '@/server/slots/visibility';
 
 import {
@@ -210,6 +211,8 @@ export type ReservationDetail = {
   /** 방문 처리를 자동으로 했다(서비스 시작 24시간 뒤, #829): 처리 결과가 있는데 처리한 사람이 비어 있다 */
   visitAuto: boolean;
   cancelledAt: Date | null;
+  /** 받지 않은 옵션 환불 신청(S-111 ③)에서 옵션이 거절된 시각. 이의제기 접수 기한에 쓴다. 없으면 null */
+  optionRejectedAt: Date | null;
   cancelActor: string | null;
   cancelReason: string | null;
   /** 예약 무효 시각(A-108). 무효가 아니면 null */
@@ -260,6 +263,7 @@ export async function selectReservationDetail(
       visitRecordedAt: reservations.visitRecordedAt,
       visitAuto: sql<boolean>`${reservations.visitResult} is not null and ${reservations.visitRecordedBy} is null`,
       cancelledAt: reservations.cancelledAt,
+      optionRejectedAt: optionRejectedAt(reservations.id),
       cancelActor: reservations.cancelActor,
       cancelReason: reservations.cancelReason,
       voidedAt: reservations.voidedAt,

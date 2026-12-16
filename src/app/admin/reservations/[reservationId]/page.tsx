@@ -112,6 +112,7 @@ async function Detail({ params }: { params: Params }) {
     visitResult: detail.visitResult,
     visitRecordedAt: detail.visitRecordedAt,
     cancelledAt: detail.cancelledAt,
+    optionRejectedAt: detail.optionRejectedAt,
   };
   const disputeDue = disputeDeadline(disputeTarget);
   const visit = visitPanel(

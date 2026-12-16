@@ -8,6 +8,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { type DisputeStatus, type DisputeType, disputes, reservations, slots } from '@/db/schema';
 import type { ReservationStatus, VisitResult } from '@/db/schema/payments';
+import { optionRejectedAt } from '@/server/refunds/option-refund-conditions';
 
 import type { DisputeTarget } from './rules';
 
@@ -36,6 +37,7 @@ export async function readDisputeTarget(
       visitResult: reservations.visitResult,
       visitRecordedAt: reservations.visitRecordedAt,
       cancelledAt: reservations.cancelledAt,
+      optionRejectedAt: optionRejectedAt(reservations.id),
       voidedAt: reservations.voidedAt,
     })
     .from(reservations)
@@ -67,6 +69,7 @@ export async function readDisputeTarget(
     visitResult: row.visitResult as VisitResult | null,
     visitRecordedAt: row.visitRecordedAt,
     cancelledAt: row.cancelledAt,
+    optionRejectedAt: row.optionRejectedAt,
     voidedAt: row.voidedAt,
     dispute: dispute
       ? {

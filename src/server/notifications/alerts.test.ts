@@ -61,6 +61,7 @@ const {
   optionSkippedCustomerBody,
   sendAgreedCancelResult,
   sendOptionRefundEscalated,
+  sendOptionRefundUnanswered,
   visitRecordedByAdminBody,
   voidedCustomerBody,
 } = await import('./alerts');
@@ -91,6 +92,7 @@ beforeEach(() => {
     startAt: new Date('2026-11-05T06:00:00.000Z'),
     slotId: 'slot-1',
     windowClosed: false,
+    disputed: false,
   };
   state.keptRows = [];
   state.keptReads = [];
@@ -667,6 +669,25 @@ describe('받지 않은 옵션 환불 신청 (S-111 ③, #825)', () => {
     ]);
   });
 
+  it('이미 이의제기를 접수한 예약이면 거절 알림에 이의제기 기한 대신 카카오톡 채널을 안내한다(한 예약에 한 번만 받는다)', async () => {
+    state.row = { ...(state.row as object), disputed: true };
+    notifyOptionRefundRejected(db, {
+      reservationId: 'r-1',
+      requestId: 'q-1',
+      rejectedOptionNames: ['기장 추가'],
+      partly: false,
+      disputeDeadlineAt: new Date('2026-11-09T15:00:00+09:00'),
+    });
+    await runAfterTasks();
+    expect(state.notified).toEqual([
+      expect.objectContaining({
+        userId: 'customer-user',
+        title: '원장님이 옵션 환불 신청을 거절했어요',
+        body: '커트 · 11/5(목) 15:00 · 거절한 옵션: 기장 추가. 문의는 투리 카카오톡 채널로 해 주세요',
+      }),
+    ]);
+  });
+
   it('운영자 확인으로 넘어가면 손님에게만 알린다, 신청마다 한 번', async () => {
     notifyOptionRefundEscalated(db, { reservationId: 'r-1', requestId: 'q-1' });
     await runAfterTasks();
@@ -681,6 +702,27 @@ describe('받지 않은 옵션 환불 신청 (S-111 ③, #825)', () => {
         url: '/reservations/r-1',
       },
     ]);
+  });
+
+  it('24시간 안에 답하지 않아 넘어가면 원장님에게도 알리고 누르면 원장님 예약 상세로, 신청마다 한 번(12/15 #863)', async () => {
+    await sendOptionRefundUnanswered(db, { reservationId: 'r-1', requestId: 'q-1' });
+    expect(state.afterTasks).toEqual([]);
+    expect(state.notified).toEqual([
+      {
+        userId: 'owner-user',
+        accountType: 'owner',
+        event: 'reservation.option_refund_escalated',
+        dedupeKey: 'reservation.option_refund_escalated:owner:q-1',
+        title: '옵션 환불 신청에 답하지 않아 운영자가 확인해요',
+        body: '커트 · 11/5(목) 15:00',
+        url: '/owner/reservations/r-1',
+      },
+    ]);
+
+    state.row = null;
+    state.notified = [];
+    await sendOptionRefundUnanswered(db, { reservationId: 'r-x', requestId: 'q-x' });
+    expect(state.notified).toEqual([]);
   });
 
   it('24시간 넘기기(예약 작업)는 같은 알림을 바로 보내고, 실패하면 부른 쪽이 알게 던진다', async () => {

@@ -1,0 +1,26 @@
+{
+  "about": "빛 반사(글자가 옅어졌지만 읽을 수 있음)",
+  "files": ["q07-glare-light.jpg"],
+  "expect": {
+    "group": "사진 상태",
+    "isBusinessRegistration": true,
+    "values": {
+      "businessRegistrationNumber": "138-22-41704",
+      "businessName": "견본헤어 안산점",
+      "representativeName": "김견본",
+      "openedOn": "2019-03-05",
+      "address": "경기도 안산시 단원구 고잔로 12, 3층 301호 (고잔동)",
+      "businessType": "서비스업",
+      "businessItem": "미용업"
+    },
+    "applied": {
+      "businessRegistrationNumber": "138-22-41704",
+      "businessName": "견본헤어 안산점",
+      "representativeName": "김견본",
+      "openedOn": "2019-03-05",
+      "roadAddress": "경기 안산시 단원구 고잔로 12",
+      "jibunAddress": "경기 안산시 단원구 고잔동 535-1"
+    },
+    "issues": [[]]
+  }
+}

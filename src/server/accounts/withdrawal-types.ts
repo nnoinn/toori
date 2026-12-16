@@ -9,6 +9,8 @@
  * - UNPAID_SETTLEMENT: 원장님만. 아직 지급하지 않은 정산금. nextPayoutDate는 돌아오는 지급일(보류 중이라 정해지지 않았으면 null)
  * - UNPAID_PENALTY: 원장님만. 아직 정산에서 떼지 못한 원장님 사정 취소 패널티(원)
  * - OPEN_DISPUTE: 확인 중인 이의제기
+ * - OPEN_OPTION_REFUND: 고객만. 답을 기다리는 옵션 환불 신청(S-111 ③, 원장님 답 기다림·운영자 확인). 원장님은 그 예약의
+ *   정산이 보류돼 있어 UNPAID_SETTLEMENT로 막힌다
  */
 export type WithdrawalBlocker =
   | { code: 'UPCOMING_RESERVATION'; count: number }
@@ -16,7 +18,8 @@ export type WithdrawalBlocker =
   | { code: 'VISIT_PENDING'; count: number }
   | { code: 'UNPAID_SETTLEMENT'; nextPayoutDate: string | null }
   | { code: 'UNPAID_PENALTY'; amount: number }
-  | { code: 'OPEN_DISPUTE'; count: number };
+  | { code: 'OPEN_DISPUTE'; count: number }
+  | { code: 'OPEN_OPTION_REFUND'; count: number };
 
 export type WithdrawalBlockerCode = WithdrawalBlocker['code'];
 

@@ -1,6 +1,6 @@
 // AI 입점 심사 흐름 (A-115, #660). 서버에서만 부른다.
 // 입점 신청(다시 신청 포함)을 저장한 뒤 scheduleShopReview(shopId)를 부르면, 응답을 보낸 뒤(after) 한 번 심사한다. 원장님은 기다리지 않는다.
-//   1. 등록증을 AI로 읽고(키가 없으면 부르지 않음) 원장님이 적은 값과 비교한다
+//   1. 등록증을 AI로 읽고(키가 없으면 부르지 않음) 원장님이 적은 값과 비교한다. 운영에서는 읽은 값 때문에 걸리면 2차 모델로 한 번 더 읽는다
 //   2. 국세청 확인·같은 사업자등록번호 샵·원장님 사정 취소·반려 이력·서비스 지역을 본다
 //   3. shop_reviews에 한 줄 남기고, 모두 맞으면 운영자 승인과 같게 승인한 뒤 지금과 같은 승인 알림을 보낸다
 // 하나라도 걸리면 승인 대기 그대로이고 운영자 화면에서 걸린 이유를 본다. 심사가 중간에 멈춰도 신청은 그대로다(운영자 화면에 "AI 확인 안 됨").
@@ -16,6 +16,7 @@ import {
   isAiAvailable,
   readFilesWithAi,
   type ReadFilesWithAi,
+  recheckReaderFor,
 } from '@/server/ai/read-files';
 import { notifyShopReviewed } from '@/server/notifications/alerts';
 import { downloadBusinessDoc } from '@/server/storage/business-doc-file';
@@ -24,7 +25,11 @@ import { collectShopReviewIssues } from './ai-review-rules';
 import { SHOP_REVIEW_AUTO_APPROVE } from '@/server/policy';
 
 import { readShopForAiReview, saveShopReview, type ShopForAiReview } from './ai-review-store';
-import { type BusinessDocAnswer, type BusinessDocRead, readBusinessDoc } from './business-doc-ai';
+import {
+  type BusinessDocAnswer,
+  type BusinessDocRead,
+  readBusinessDocWithRecheck,
+} from './business-doc-ai';
 
 type Db = ReturnType<typeof getDb>;
 
@@ -34,6 +39,8 @@ export type ShopAiReviewDeps = {
   /** AI 키가 있는지. 없으면 등록증을 내려받지도 않는다 */
   aiAvailable: () => boolean;
   readFiles: ReadFilesWithAi<BusinessDocAnswer>;
+  /** 2차 확인용 읽기. 운영이 아니면 null이고 다시 읽지 않는다 */
+  recheck: ReadFilesWithAi<BusinessDocAnswer> | null;
   downloadDoc: (path: string) => Promise<AiFile | null>;
   /** 자동 승인했을 때 원장님에게 승인 알림(운영자 승인과 같은 알림) */
   notifyApproved: (shopId: string) => void;
@@ -45,6 +52,7 @@ function defaultDeps(): ShopAiReviewDeps {
     db,
     aiAvailable: isAiAvailable,
     readFiles: readFilesWithAi,
+    recheck: recheckReaderFor('business_doc'),
     downloadDoc: downloadBusinessDoc,
     notifyApproved: (shopId) =>
       notifyShopReviewed(db, { shopId, decision: 'approve', reviewedAt: new Date() }),
@@ -112,5 +120,5 @@ async function readDoc(deps: ShopAiReviewDeps, shop: ShopForAiReview): Promise<B
   }
   const file = await deps.downloadDoc(shop.businessDocPath);
   if (!file) return { ok: false, issue: { code: 'ai_failed' } };
-  return readBusinessDoc(deps.readFiles, { ownerId: shop.ownerId, file });
+  return readBusinessDocWithRecheck(deps, { ownerId: shop.ownerId, file, applied: shop.applied });
 }

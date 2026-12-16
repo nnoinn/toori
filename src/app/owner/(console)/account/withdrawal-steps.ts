@@ -44,6 +44,8 @@ const SHORTCUT_BY_CODE: Record<WithdrawalBlockerCode, BlockerShortcut | null> = 
   UNPAID_SETTLEMENT: SETTLEMENT_SHORTCUT,
   UNPAID_PENALTY: SETTLEMENT_SHORTCUT,
   HELD_BY_CUSTOMER: null,
+  // 고객 탈퇴에만 있는 이유(S-111 ③)
+  OPEN_OPTION_REFUND: null,
 };
 
 /** 막는 이유를 원장님 문구로(받은 순서 그대로) */

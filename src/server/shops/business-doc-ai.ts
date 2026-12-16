@@ -1,6 +1,7 @@
 // AI 입점 심사(A-115, #660)의 사업자등록증 읽기와 비교. 서버에서만 부른다.
 // - 지시문(BUSINESS_DOC_INSTRUCTION)·답 모양(businessDocAnswerSchema): AI가 등록증에서 일곱 값을 읽는다
 // - readBusinessDoc: AI 파일 읽기 공통 함수(readFilesWithAi)로 읽고, 실패는 걸린 이유(ai_failed·ai_limit·doc_unreadable)로 바꾼다
+// - readBusinessDocWithRecheck: 읽은 값 때문에 걸리면 2차 모델로 한 번 더 읽고 그 결과로 판단한다(12/15 nnoinn, #857)
 // - compareBusinessDoc: 원장님이 적은 값과 비교해 걸린 이유를 만든다. DB를 쓰지 않는다
 // 원장님이 적은 값은 AI에게 주지 않는다. AI가 적은 값에 끌려가 맞다고 하지 않게, AI는 등록증만 보고 비교는 이 코드가 한다(stage3-spec A-115).
 // 신청을 저장한 뒤 심사 흐름(같은 번호 샵·서비스 지역·반려 이력 확인, shop_reviews 기록, 자동 승인)은 다음 PR에서 이 함수들을 쓴다.
@@ -11,7 +12,12 @@ import { z } from 'zod';
 
 import type { ShopReviewIssue, ShopReviewReadValues } from '@/db/schema/shops';
 import type { AiFile, ReadFilesWithAi } from '@/server/ai/read-files';
-import { SHOP_REVIEW_CATEGORY_KEYWORDS } from '@/server/policy';
+import {
+  SHOP_REVIEW_CATEGORY_KEYWORDS,
+  SHOP_REVIEW_CATEGORY_NAMES,
+  SHOP_REVIEW_CATEGORY_UNCLEAR,
+  SHOP_REVIEW_COMPANY_MARKS,
+} from '@/server/policy';
 
 /** AI가 돌려줄 답 모양. 구조화 응답이 받는 기본 모양만 쓰고, 칸의 뜻은 지시문에 적는다 */
 export const businessDocAnswerSchema = z.object({
@@ -39,6 +45,8 @@ export const BUSINESS_DOC_INSTRUCTION = [
   '- businessItem: 종목. 여러 개면 쉼표로 이어서',
   '규칙',
   '- 보이는 글자를 그대로 옮기고, 고치거나 짐작해서 채우지 마세요.',
+  "- '업태'·'종목'·'상호' 같은 칸 이름은 빼고 값만 옮기세요.",
+  '- 사진이 옆으로 돌아가 있거나 비스듬하면 바로 세워서 읽으세요.',
   '- 문서에 없거나, 흐리거나 잘려서 확실하지 않은 칸은 null로 두세요.',
 ].join('\n');
 
@@ -86,8 +94,8 @@ export async function readBusinessDoc(
       representativeName: clean(values.representativeName),
       openedOn: clean(values.openedOn),
       address: clean(values.address),
-      businessType: clean(values.businessType),
-      businessItem: clean(values.businessItem),
+      businessType: withoutLabel(values.businessType, '업태'),
+      businessItem: withoutLabel(values.businessItem, '종목'),
     },
     model: read.data.model,
   };
@@ -104,11 +112,42 @@ export type AppliedBusinessInfo = {
 };
 
 /**
+ * 등록증을 읽고, 읽은 값 때문에 걸리면 2차 모델(recheck)로 한 번 더 읽어 그 결과로 판단한다(12/15 nnoinn, #857).
+ * - 다시 읽는 때: 읽지 못함(doc_unreadable), 칸이 다름, 업종. 모두 맞거나 AI 실패·한도(ai_failed·ai_limit)면 다시 읽지 않는다
+ * - recheck가 null이면(운영이 아님) 첫 결과 그대로다
+ * - 2차를 부르지 못하면(오류·한도) 첫 결과를 쓴다. 운영자 확인인 것은 같고, 어느 칸이 걸렸는지는 남는다
+ */
+export async function readBusinessDocWithRecheck(
+  readers: {
+    readFiles: ReadFilesWithAi<BusinessDocAnswer>;
+    recheck: ReadFilesWithAi<BusinessDocAnswer> | null;
+  },
+  input: { ownerId: string; file: AiFile; applied: AppliedBusinessInfo },
+): Promise<BusinessDocRead> {
+  const first = await readBusinessDoc(readers.readFiles, input);
+  if (!readers.recheck || !needsRecheck(first, input.applied)) return first;
+  const second = await readBusinessDoc(readers.recheck, input);
+  return isAiFailure(second) ? first : second;
+}
+
+/** AI가 읽은 값 때문에 걸렸는지. 국세청·같은 번호 샵 같은 AI와 상관없는 이유는 여기서 보지 않는다 */
+function needsRecheck(read: BusinessDocRead, applied: AppliedBusinessInfo): boolean {
+  if (isAiFailure(read)) return false;
+  return !read.ok || compareBusinessDoc(read, applied).length > 0;
+}
+
+/** AI를 부르지 못한 결과(오류·키 없음·한도). 읽었지만 읽지 못함(doc_unreadable)은 아니다 */
+function isAiFailure(read: BusinessDocRead): boolean {
+  return !read.ok && read.issue.code !== 'doc_unreadable';
+}
+
+/**
  * 등록증에서 읽은 값과 원장님이 적은 값을 비교해 걸린 이유를 만든다(stage3-spec A-115 '운영자 확인으로 넘기는 경우').
  * - 등록증이 아니거나 읽기 어려우면 doc_unreadable 하나만 둔다(나머지 비교는 뜻이 없다)
  * - 등록번호·상호·대표자·개업일자가 다르면 칸마다 한 줄. AI가 그 칸을 읽지 못했어도(null) 확인하지 못한 것이라 걸린다
  * - 사업장 주소가 샵 주소(도로명이나 지번)로 시작하지 않으면 address_mismatch
- * - 업태·종목에 미용실·네일·속눈썹 말(SHOP_REVIEW_CATEGORY_KEYWORDS)이 없으면 category_not_allowed
+ * - 상호는 앞뒤의 법인 표시(주식회사·㈜ 등)를 빼고 비교한다
+ * - 업종(judgeCategory): 투리 업종일 수도 아닐 수도 있으면 category_unclear, 아니거나 읽지 못했으면 category_not_allowed
  */
 export function compareBusinessDoc(
   read: { isBusinessRegistration: boolean; readValues: ShopReviewReadValues },
@@ -131,7 +170,7 @@ export function compareBusinessDoc(
       values.businessRegistrationNumber,
     );
   }
-  if (!sameText(values.businessName, applied.businessName)) {
+  if (!sameBusinessName(values.businessName, applied.businessName)) {
     mismatch('business_name_mismatch', applied.businessName, values.businessName);
   }
   if (!sameText(values.representativeName, applied.representativeName)) {
@@ -143,11 +182,11 @@ export function compareBusinessDoc(
   if (!sameAddress(values.address, applied)) {
     mismatch('address_mismatch', applied.roadAddress, values.address);
   }
-  if (!allowedCategory(values.businessType, values.businessItem)) {
+  const category = judgeCategory(values.businessType, values.businessItem);
+  if (category !== 'allowed') {
+    const code = category === 'unclear' ? 'category_unclear' : 'category_not_allowed';
     const document = [values.businessType, values.businessItem].filter(Boolean).join(' / ');
-    issues.push(
-      document ? { code: 'category_not_allowed', document } : { code: 'category_not_allowed' },
-    );
+    issues.push(document ? { code, document } : { code });
   }
   return issues;
 }
@@ -156,6 +195,17 @@ export function compareBusinessDoc(
 function clean(value: string | null): string | null {
   const trimmed = value?.trim() ?? '';
   return trimmed === '' ? null : trimmed;
+}
+
+/**
+ * AI가 칸 이름까지 옮긴 값('업태 서비스업', '종목: 미용업')에서 앞의 칸 이름을 뗀다. 떼고 나서 비면 null.
+ * 지시문에 '칸 이름은 빼고'를 적어도 Haiku가 업태 앞에 '업태'를 자주 붙였다(견본 시험 12/14, tests/ai-samples)
+ */
+function withoutLabel(value: string | null, label: string): string | null {
+  const cleaned = clean(value);
+  return cleaned === null
+    ? null
+    : clean(cleaned.replace(new RegExp(`^${label}\\s*[:：]?\\s*`), ''));
 }
 
 function digitsOf(value: string): string {
@@ -174,6 +224,20 @@ function normalizeText(value: string): string {
 
 function sameText(document: string | null, applied: string): boolean {
   return document !== null && normalizeText(document) === normalizeText(applied);
+}
+
+/** 상호 비교. 앞뒤의 법인 표시를 빼고 본다. 예: '주식회사 투리뷰티'와 '투리뷰티', '투리뷰티㈜'와 '(주)투리뷰티' */
+function sameBusinessName(document: string | null, applied: string): boolean {
+  return document !== null && withoutCompanyMark(document) === withoutCompanyMark(applied);
+}
+
+/** 모양을 맞춘 상호에서 앞과 뒤의 법인 표시를 뗀다. 떼고 나서 비면(상호가 법인 표시뿐이면) 떼지 않는다 */
+function withoutCompanyMark(value: string): string {
+  const name = normalizeText(value);
+  const front = SHOP_REVIEW_COMPANY_MARKS.find((mark) => name.startsWith(mark)) ?? '';
+  const rest = name.slice(front.length);
+  const back = SHOP_REVIEW_COMPANY_MARKS.find((mark) => rest.endsWith(mark)) ?? '';
+  return rest.slice(0, rest.length - back.length) || name;
 }
 
 /** 시·도 긴 이름 → 짧은 이름(카카오 주소가 쓰는 모양). 등록증은 '경기도 안산시…'처럼 긴 이름을 쓴다 */
@@ -228,7 +292,23 @@ function sameAddress(document: string | null, applied: AppliedBusinessInfo): boo
   });
 }
 
-function allowedCategory(businessType: string | null, businessItem: string | null): boolean {
-  const text = normalizeText(`${businessType ?? ''} ${businessItem ?? ''}`);
-  return SHOP_REVIEW_CATEGORY_KEYWORDS.some((keyword) => text.includes(keyword));
+/**
+ * 업태·종목으로 업종을 판단한다(차례와 이유는 정책값 SHOP_REVIEW_CATEGORY_* 설명).
+ * '미용업' 같은 이름은 앞뒤에 다른 말이 없어야 맞는 업종이라, 쉼표·빗금·줄로 나눈 업태·종목 하나하나와 똑같은지 본다.
+ * 띄어쓰기로는 나누지 않는다('피부 미용업'에서 '미용업'만 떼어 맞다고 하지 않게)
+ */
+function judgeCategory(
+  businessType: string | null,
+  businessItem: string | null,
+): 'allowed' | 'unclear' | 'not_allowed' {
+  const names = [businessType, businessItem]
+    .flatMap((value) => (value ?? '').normalize('NFKC').split(/[,、/;|\n]/))
+    .map(normalizeText);
+  const has = (words: readonly string[]) =>
+    names.some((name) => words.some((word) => name.includes(word)));
+  const exact: readonly string[] = SHOP_REVIEW_CATEGORY_NAMES;
+  if (has(SHOP_REVIEW_CATEGORY_KEYWORDS) || names.some((name) => exact.includes(name))) {
+    return 'allowed';
+  }
+  return has(SHOP_REVIEW_CATEGORY_UNCLEAR) ? 'unclear' : 'not_allowed';
 }

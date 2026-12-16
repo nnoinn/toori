@@ -27,6 +27,8 @@ const ISSUE_TEXTS: Record<ShopReviewIssueCode, (issue: ShopReviewIssue) => strin
     issue.document
       ? `업종이 미용실·네일·속눈썹이 아니에요(등록증 업태·종목: ${issue.document})`
       : '업종이 미용실·네일·속눈썹인지 확인하지 못했어요(등록증 업태·종목을 읽지 못함)',
+  category_unclear: (issue) =>
+    `업종 확인이 필요해요. 메뉴·샵 정보로 미용실·네일·속눈썹인지 봐 주세요(등록증 업태·종목: ${issue.document ?? '읽지 못함'})`,
   doc_unreadable: () => '등록증 글자를 읽기 어려워요(흐림·잘림·등록증이 아닌 파일)',
   ai_failed: () => 'AI 확인에 실패했어요(오류이거나 AI 키가 없는 환경)',
   ai_limit: () => 'AI 사용 한도를 넘어 확인하지 못했어요',

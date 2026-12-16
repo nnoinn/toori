@@ -33,6 +33,7 @@ function visited(start: string, extra: Partial<SettleTarget> = {}): SettleTarget
     visitResult: 'visited',
     visitRecordedAt: new Date(startAt.getTime() + HOUR),
     cancelledAt: null,
+    optionRejectedAt: null,
     cancelActor: null,
     cancelPenaltyRate: null,
     hasAdminRefund: false,
@@ -132,6 +133,13 @@ describe('settlementSchedule: 지급 일정', () => {
     });
   });
 
+  it('옵션 환불을 늦게 거절하면 거절한 때부터 센다(일요일 서비스를 수요일 19시에 거절 → 다음 주 목요일)', () => {
+    const rejected = visited('2026-11-15 15:00', { optionRejectedAt: kst('2026-11-18 19:00') });
+    expect(
+      settlementSchedule(rejected, { hasOpenDispute: false, hasAdminHold: false, now }),
+    ).toEqual({ status: 'scheduled', payoutDate: '2026-11-26' });
+  });
+
   it('확인 중 이의제기가 있으면 보류하고 지급일이 없다', () => {
     expect(
       settlementSchedule(visited('2026-11-15 15:00'), {
@@ -218,6 +226,15 @@ describe('isReadyToSettle: 지급일 묶기에 들어가는지', () => {
         cutoff: new Date(deadline.getTime() - 1),
       }),
     ).toBe(false);
+  });
+
+  it('옵션 환불이 거절됐으면 거절한 때부터 영업일 48시간이 지나야 들어간다', () => {
+    // 수 19:00 거절 → 금 19:00까지 이의제기를 받는다
+    const rejected = visited('2026-11-15 15:00', { optionRejectedAt: kst('2026-11-18 19:00') });
+    const judge = (cutoff: Date) =>
+      isReadyToSettle(rejected, { hasOpenDispute: false, hasAdminHold: false, cutoff });
+    expect(judge(kst('2026-11-19 00:00'))).toBe(false);
+    expect(judge(kst('2026-11-26 00:00'))).toBe(true);
   });
 
   it('운영자 정산 보류가 있으면 기한이 지나도 빠진다', () => {
