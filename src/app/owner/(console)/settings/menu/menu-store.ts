@@ -116,7 +116,7 @@ export async function insertMenus(
       values.map((value, index) => ({
         shopId,
         ...value,
-        designerId: designerIdOf(designerIds, null),
+        designerId: designerIdOf(designerIds, value.designerName),
         sortOrder: first + index,
       })),
     )
@@ -167,7 +167,7 @@ async function designerForUpdate(
     .from(menus)
     .where(byShopAndId(shopId, menuId));
   if (!current) return null;
-  if (name !== null && current.name === name && current.id === '') return { id: current.id };
+  if (name !== null && current.name === name && current.id !== null) return { id: current.id };
   return { id: designerIdOf(await ensureDesignersByName(db, shopId, [name]), name) };
 }
 

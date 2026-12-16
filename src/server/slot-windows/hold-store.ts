@@ -162,7 +162,7 @@ export async function acquireWindowHold(
       salePrice: menu.salePrice,
       // 시간대 서비스에 올릴 때 복사한 디자이너(이름·designer_id)·옵션을 그대로 옮긴다(S-110·S-111 ①, #658)
       designerName: menu.designerName,
-      designerId: null,
+      designerId: menu.designerId,
       extraOptions: menu.extraOptions,
       newCustomerOnly: window.newCustomerOnly,
       startAt: chosen.start,

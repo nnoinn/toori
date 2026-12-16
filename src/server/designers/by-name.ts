@@ -30,8 +30,8 @@ export async function findDesignersByName(
   const rows = await db
     .select({ id: designers.id, name: designers.name, hiddenAt: designers.hiddenAt })
     .from(designers)
-    .where(and(inArray(designers.name, [...names])))
-    .orderBy(sql`${designers.hiddenAt} is null`, asc(designers.createdAt), asc(designers.id))
+    .where(and(eq(designers.shopId, shopId), inArray(designers.name, [...names])))
+    .orderBy(sql`${designers.hiddenAt} is not null`, asc(designers.createdAt), asc(designers.id))
     .for('share');
   for (const { id, name, hiddenAt } of rows) {
     if (!found.has(name)) found.set(name, { id, hidden: hiddenAt !== null });
@@ -68,7 +68,10 @@ export async function ensureDesignersByName(
     if (designer && !designer.hidden) {
       ids.set(name, designer.id);
     } else if (designer) {
-      await tx.update(designers).set({ hiddenAt: null }).where(eq(designers.id, designer.id));
+      await tx
+        .update(designers)
+        .set({ hiddenAt: null, sortOrder: next++ })
+        .where(eq(designers.id, designer.id));
       ids.set(name, designer.id);
     } else {
       ids.set(name, await insertNamed(tx, shopId, name, next++));
