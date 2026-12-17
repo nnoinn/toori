@@ -396,7 +396,7 @@ export function ShopProfileForm({
           }
         />
       </form>
-      <ShopPreviewPanel base={preview.base} input={form} serverNow={preview.serverNow} />
+      <ShopPreviewPanel base={preview.base} input={initial} serverNow={preview.serverNow} />
     </div>
   );
 }
