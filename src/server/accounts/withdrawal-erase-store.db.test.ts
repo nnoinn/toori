@@ -7,6 +7,7 @@ import { afterAll, expect, it } from 'vitest';
 import {
   accountWithdrawals,
   customers,
+  inquiries,
   menus,
   owners,
   payoutAccounts,
@@ -285,6 +286,44 @@ describeDb('탈퇴 30일 뒤 개인정보 지우기 저장 (실제 DB)', () => {
           model: 'claude-haiku-5-5',
           erasedAt: null,
         },
+      ]);
+    });
+  });
+
+  it('문의는 지우지 않는다. 고객·원장님 문의의 내용과 사진 경로가 그대로 남는다(3년 보관, A-116 #703)', async () => {
+    await withRollback(async (tx) => {
+      const customer = await withdrawCustomer(tx, daysAgo(31));
+      const owner = await withdrawOwner(tx, daysAgo(31));
+      const customerPhoto = `customers/${customer.customerId}/a.jpg`;
+      const ownerPhoto = `owners/${owner.ownerId}/a.jpg`;
+      await tx.insert(inquiries).values([
+        {
+          customerId: customer.customerId,
+          category: 'other',
+          body: '고객 문의',
+          photoPaths: [customerPhoto],
+        },
+        {
+          ownerId: owner.ownerId,
+          category: 'other',
+          body: '원장님 문의',
+          photoPaths: [ownerPhoto],
+        },
+      ]);
+      await eraseCustomerData(tx, { ...customer, now: NOW });
+      const files = await eraseOwnerData(tx, { ...owner, now: NOW });
+      expect([...files.businessDocPaths, ...files.shopImagePaths]).not.toContain(ownerPhoto);
+
+      const read = (column: typeof inquiries.customerId | typeof inquiries.ownerId, id: string) =>
+        tx
+          .select({ body: inquiries.body, photoPaths: inquiries.photoPaths })
+          .from(inquiries)
+          .where(eq(column, id));
+      expect(await read(inquiries.customerId, customer.customerId)).toEqual([
+        { body: '고객 문의', photoPaths: [customerPhoto] },
+      ]);
+      expect(await read(inquiries.ownerId, owner.ownerId)).toEqual([
+        { body: '원장님 문의', photoPaths: [ownerPhoto] },
       ]);
     });
   });
