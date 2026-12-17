@@ -139,6 +139,7 @@ describe('이름표와 대상', () => {
     expect(targetHref('ad', '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a')).toBe('/admin/ads');
     // AI 입점 심사의 자동 승인(A-115)
     expect(labelOf(ACTION_LABELS, 'shop.auto_approve')).toBe('AI 자동 승인');
+    expect(labelOf(ACTION_LABELS, 'shop.business_doc_delete')).toBe('등록증 파일 지움');
     expect(labelOf(ACTION_LABELS, 'shop.new_thing')).toBe('shop.new_thing');
     expect(labelOf(ACTION_LABELS, 'constructor')).toBe('constructor');
   });

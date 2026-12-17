@@ -115,6 +115,7 @@ export async function acquireWindowHold(
       discountRate: slotWindowMenus.discountRate,
       salePrice: slotWindowMenus.salePrice,
       designerName: slotWindowMenus.designerName,
+      designerId: slotWindowMenus.designerId,
       extraOptions: slotWindowMenus.extraOptions,
     })
     .from(slotWindowMenus)
@@ -140,7 +141,7 @@ export async function acquireWindowHold(
   const chosen = windowStarts({
     window: range,
     durationMinutes: menu.durationMinutes,
-    occupied: busyFor([...occupied, ...blocks], menu.designerName),
+    occupied: busyFor([...occupied, ...blocks], menu.designerId),
     now,
   }).find((start) => start.start.getTime() === startAt.getTime());
   if (!chosen) return { ok: false, code: 'TIME_TAKEN' };
@@ -159,8 +160,9 @@ export async function acquireWindowHold(
       durationMinutes: menu.durationMinutes,
       discountRate: menu.discountRate,
       salePrice: menu.salePrice,
-      // 시간대 서비스에 올릴 때 복사한 디자이너 이름·옵션을 그대로 옮긴다(S-110·S-111 ①, #658)
+      // 시간대 서비스에 올릴 때 복사한 디자이너(이름·designer_id)·옵션을 그대로 옮긴다(S-110·S-111 ①, #658)
       designerName: menu.designerName,
+      designerId: menu.designerId,
       extraOptions: menu.extraOptions,
       newCustomerOnly: window.newCustomerOnly,
       startAt: chosen.start,

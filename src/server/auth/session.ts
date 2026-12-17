@@ -93,7 +93,8 @@ export async function signOut(): Promise<Result<null>> {
 
 /**
  * 고객 계정과 원장님 계정 사이를 바꾼다(WRONG_MODE일 때 '계정 바꾸기' 버튼 등).
- * hasAccount가 false면 화면이 가입 화면(고객 /join, 원장님 /owner/join)으로 보낸다
+ * hasAccount가 false면 화면이 가입 화면(고객 /join, 원장님 /owner/join)으로 보낸다. 샵이 없는 원장님 쪽 계정은 true이고,
+ * 원장님 화면이 고르는 화면(/owner/start)으로 보낸다(S-415)
  */
 export async function switchAccountMode(
   mode: AccountMode,

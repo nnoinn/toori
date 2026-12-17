@@ -23,6 +23,7 @@ import { createSupabaseAdminClient } from '@/server/supabase/admin';
 
 import {
   type BusinessDocOwner,
+  deletedDocOriginalPath,
   newBusinessDocPath,
   newShopImagePath,
   STORAGE_BUCKETS,
@@ -95,7 +96,7 @@ export async function createAdminBusinessDocUploadUrl(
 
 /**
  * 사업자등록증을 잠깐 여는 주소(운영자 입점 승인 화면, 원장님 본인). 비공개 버킷이라 BUSINESS_DOC_URL_TTL_SECONDS 뒤 닫힌다.
- * 관리자이거나, 원장님 모드로 들어온 그 샵 주인만
+ * 관리자이거나, 원장님 모드로 들어온 그 샵 원장님만. 같은 샵의 매니저·디자이너는 막는다(사업자 정보, S-415)
  */
 export async function getBusinessDocUrl(
   shopId: string,
@@ -103,7 +104,7 @@ export async function getBusinessDocUrl(
   const account = await getCurrentAccount();
   if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
   const isShopOwner =
-    account.mode === 'owner' && account.shopId !== null && account.shopId === shopId;
+    account.mode === 'owner' && account.shopRole === 'owner' && account.shopId === shopId;
   // 운영자는 운영자 모드로 들어와 있을 때만(#372 2장)
   const isAdmin = account.mode === 'admin' && account.isAdmin;
   if (!isAdmin && !isShopOwner) return fail('FORBIDDEN', AUTH_ERRORS.FORBIDDEN);
@@ -117,6 +118,10 @@ export async function getBusinessDocUrl(
   if (!shop) return fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);
   // 원장님이 탈퇴하고 30일이 지나 지운 등록증(#154)
   if (shop.businessDocPath === null) return fail('DOC_NOT_FOUND', STORAGE_ERRORS.DOC_NOT_FOUND);
+  // 주민등록번호 뒷자리가 보여서 지운 등록증(A-115, #723)
+  if (deletedDocOriginalPath(shop.businessDocPath) !== null) {
+    return fail('DOC_DELETED', STORAGE_ERRORS.DOC_DELETED);
+  }
 
   const now = await getRequestNow();
   const { data, error } = await createSupabaseAdminClient()

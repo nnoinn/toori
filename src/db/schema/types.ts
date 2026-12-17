@@ -80,8 +80,16 @@ export function inValues(column: AnyColumn, values: readonly string[]): SQL {
 
 /**
  * 디자이너 이름 칸(S-110, #615)의 check: 비어 있거나(null), 앞뒤 공백이 없고 빈 글자가 아니다.
- * 같은 시간 매물 묶음은 이름 글자가 똑같아야 같은 사람으로 보므로 "지수"와 " 지수"가 따로 저장되지 않게 막는다
+ * 화면에 적은 그대로 보이는 이름이라 "지수"와 " 지수"가 따로 저장되지 않게 막는다. 같은 사람인지는 designer_id로 본다(0039)
  */
 export function designerNameCheck(column: AnyColumn): SQL {
   return sql`${column} is null or (${column} = btrim(${column}) and ${column} <> '')`;
+}
+
+/**
+ * 디자이너 이름과 디자이너(designer_id)는 둘 다 있거나 둘 다 비어 있다(S-414, 0040). 같은 시간 묶음을 designer_id로 보므로(0039),
+ * 이름만 저장되면 화면에는 디자이너가 있는데 같은 시간의 모든 매물과 묶인다
+ */
+export function designerPairCheck(name: AnyColumn, designerId: AnyColumn): SQL {
+  return sql`(${name} is null) = (${designerId} is null)`;
 }

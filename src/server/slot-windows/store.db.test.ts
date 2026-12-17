@@ -9,6 +9,7 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  designerNamed,
   type TestShop,
   testSlot,
 } from '../../../tests/db/fixtures';
@@ -94,7 +95,7 @@ describeDb('시간대 매물 DB 읽기 (실제 DB)', () => {
           sortOrder: 2,
         })
         .returning({ id: menus.id });
-      const windowMenu = (windowId: string, menuId: string, designerName: string | null) => ({
+      const windowMenu = async (windowId: string, menuId: string, name: string | null) => ({
         windowId,
         menuId,
         serviceType: 'cut',
@@ -103,19 +104,26 @@ describeDb('시간대 매물 DB 읽기 (실제 DB)', () => {
         durationMinutes: 60,
         discountRate: 30,
         salePrice: 14_000,
-        designerName,
+        ...(await designerNamed(tx, shop.shopId, name)),
       });
       await tx
         .insert(slotWindowMenus)
         .values([
-          windowMenu(open, shop.menuId, '지수'),
-          windowMenu(open, second.id, null),
-          windowMenu(closed, shop.menuId, '민지'),
+          await windowMenu(open, shop.menuId, '지수'),
+          await windowMenu(open, second.id, null),
+          await windowMenu(closed, shop.menuId, '민지'),
         ]);
       const busy = await readShopBusyWindows(db, { shopId: shop.shopId, ...DAY });
       expect(busy).toHaveLength(1);
       expect(busy[0]).toMatchObject({ start: at('13:00'), end: at('18:00') });
-      expect([...busy[0].designerNames].sort()).toEqual(['지수', null].sort());
+      const jisu = await designerNamed(tx, shop.shopId, '지수');
+      expect(busy[0].designers).toHaveLength(2);
+      expect(busy[0].designers).toEqual(
+        expect.arrayContaining([
+          { id: jisu.designerId, name: '지수' },
+          { id: null, name: null },
+        ]),
+      );
     });
   });
 
@@ -362,6 +370,7 @@ describeDb('시간대 매물 DB 읽기 (실제 DB)', () => {
           salePrice: 14_000,
           // 올릴 때 서비스 값에 넣지 않으면 DB 기본값(이름 없음·빈 목록, S-110·S-111 ①)
           designerName: null,
+          designerId: null,
           extraOptions: [],
         },
         {
@@ -374,6 +383,7 @@ describeDb('시간대 매물 DB 읽기 (실제 DB)', () => {
           discountRate: 20,
           salePrice: 64_000,
           designerName: null,
+          designerId: null,
           extraOptions: [],
         },
       ];
@@ -430,12 +440,15 @@ describeDb('시간대 매물 DB 읽기 (실제 DB)', () => {
         })
         .returning({ id: menus.id });
       await tx.insert(slots).values([
-        testSlot(shop, '13:00', '14:00', { status: 'reserved', designerName: '지수' }),
+        testSlot(shop, '13:00', '14:00', {
+          status: 'reserved',
+          ...(await designerNamed(tx, shop.shopId, '지수')),
+        }),
         // 결제 중이 아닌 한 시술 매물·홀딩이 끝난 한 시술 매물은 시간대를 막지 않는다(겹쳐 올리고 예약할 때 연동)
-        testSlot(shop, '14:00', '15:00', { designerName: '민지' }),
+        testSlot(shop, '14:00', '15:00', await designerNamed(tx, shop.shopId, '민지')),
         testSlot(shop, '14:00', '15:00', { status: 'scheduled', menuId: otherMenu.id }),
         testSlot(shop, '15:00', '16:00', {
-          designerName: '민지',
+          ...(await designerNamed(tx, shop.shopId, '민지')),
           holdCustomerId: customerId,
           holdExpiresAt: at('11:55'),
         }),
@@ -453,7 +466,10 @@ describeDb('시간대 매물 DB 읽기 (실제 DB)', () => {
           cancelledAt: at('10:00'),
         },
       );
-      await tx.update(slots).set({ designerName: '민지' }).where(eq(slots.id, ownerFault.slot.id));
+      await tx
+        .update(slots)
+        .set(await designerNamed(tx, shop.shopId, '민지'))
+        .where(eq(slots.id, ownerFault.slot.id));
       await createTestReservation(tx, shop, customerId, '17:00', '18:00', 'cancelled', {
         cancelActor: 'customer',
         cancelledAt: at('10:00'),
@@ -461,11 +477,13 @@ describeDb('시간대 매물 DB 읽기 (실제 DB)', () => {
 
       const read = async () =>
         (await readOccupiedRanges(db, { shopId: shop.shopId, ...DAY, now: NOW }))
-          .map((range) => ({ start: range.start.toISOString(), designerName: range.designerName }))
+          .map((range) => ({ start: range.start.toISOString(), designerId: range.designerId }))
           .sort((x, y) => x.start.localeCompare(y.start));
+      const { designerId: jisu } = await designerNamed(tx, shop.shopId, '지수');
+      const { designerId: minji } = await designerNamed(tx, shop.shopId, '민지');
       expect(await read()).toEqual([
-        { start: at('13:00').toISOString(), designerName: '지수' },
-        { start: at('16:00').toISOString(), designerName: '민지' },
+        { start: at('13:00').toISOString(), designerId: jisu },
+        { start: at('16:00').toISOString(), designerId: minji },
       ]);
 
       // 원장님이 [다시 열기]를 누르면(다시 연 시각) 그 시간은 더 막지 않는다
@@ -473,7 +491,7 @@ describeDb('시간대 매물 DB 읽기 (실제 DB)', () => {
         .update(reservations)
         .set({ sameTimeReopenedAt: at('11:00') })
         .where(eq(reservations.id, ownerFault.reservation.id));
-      expect(await read()).toEqual([{ start: at('13:00').toISOString(), designerName: '지수' }]);
+      expect(await read()).toEqual([{ start: at('13:00').toISOString(), designerId: jisu }]);
     });
   });
 });

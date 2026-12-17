@@ -66,9 +66,10 @@ export async function saveMenu(
     };
   }
 
+  // 새 디자이너 이름이면 디자이너도 같이 만들어서 한 트랜잭션으로 저장한다(연결 33)
   if (menuId === null) {
-    await insertMenu(db, shopId, checked.data);
-  } else if (!(await updateMenu(db, shopId, menuId, checked.data))) {
+    await db.transaction((tx) => insertMenu(tx, shopId, checked.data));
+  } else if (!(await db.transaction((tx) => updateMenu(tx, shopId, menuId, checked.data)))) {
     return fail('MENU_NOT_FOUND', MENU_NOT_FOUND);
   }
   refresh();
@@ -140,7 +141,7 @@ export async function saveMenus(shopId: string, inputs: unknown): Promise<SaveMe
       error: { code: 'INVALID_INPUT', message: checked.message, rowErrors: checked.rowErrors },
     };
   }
-  await insertMenus(db, shopId, checked.data);
+  await db.transaction((tx) => insertMenus(tx, shopId, checked.data));
   refresh();
   return ok({ count: checked.data.length });
 }

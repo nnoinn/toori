@@ -54,6 +54,7 @@ const CLOSE_REASONS: Record<SlotCloseReason, string> = {
   admin: '운영자 마감',
   account_withdrawal: '계정 탈퇴로 일괄 마감',
   same_time_booked: '같은 시간 예약',
+  designer_hidden: '디자이너 숨김',
 };
 
 /** 누가 예약을 취소했는지 */

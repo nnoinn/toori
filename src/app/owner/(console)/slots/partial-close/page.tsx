@@ -11,7 +11,7 @@ import { ensureOwnerPage } from '@/server/auth';
 import { getShopReviewStatus } from '@/server/shops/review';
 
 import { OwnerPage } from '../../owner-page';
-import { designerChoices } from '../designer-filter';
+import { menuDesigners } from '../designer-filter';
 import { selectSlotFormData } from '../slot-form-data';
 import { PartialCloseForm } from './partial-close-form';
 
@@ -61,7 +61,7 @@ async function PartialCloseContent() {
       shopId={auth.shopId}
       nowIso={now.toISOString()}
       businessHours={data.businessHours}
-      designerNames={designerChoices(data.menus)}
+      designers={menuDesigners(data.menus)}
     />
   );
 }

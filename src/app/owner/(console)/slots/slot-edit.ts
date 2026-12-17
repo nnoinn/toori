@@ -25,6 +25,8 @@ export const SLOT_CLOSE_REASON_LABELS: Record<SlotCloseReason, string> = {
   account_withdrawal: '계정 탈퇴로 일괄 마감',
   // 같은 시간의 다른 매물이 예약돼서 저절로 마감한 것(S-110). 원장님이 고르는 사유가 아니다
   same_time_booked: '같은 시간 예약',
+  // 디자이너를 숨기면서 그 디자이너의 판매 전 매물을 한꺼번에 마감한 것(S-414). 원장님이 고르는 사유가 아니다
+  designer_hidden: '디자이너 숨김',
 };
 
 /**

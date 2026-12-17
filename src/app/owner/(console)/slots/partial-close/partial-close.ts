@@ -1,7 +1,7 @@
 // 부분 마감 규칙 (S-210, 연결 22 #707). 다른 곳에서 예약이 들어온 시간을 투리 매물에서 한 번에 내린다.
 // 화면('use client')과 서버(미리보기·마감)가 같이 쓰는 계산이라 DB를 부르지 않는다.
 // - 걸리는 것: 고른 시간과 겹치는 판매 전(게시예정·게시중) 매물·시간대
-// - 디자이너: 아무도 안 고르면 전체. 고르면 그 디자이너 이름과 같은 매물·서비스, 그리고 이름이 빈 매물·서비스
+// - 디자이너: 아무도 안 고르면 전체. 고르면 그 디자이너(designer_id, S-414)의 매물·서비스, 그리고 디자이너를 정하지 않은 매물·서비스
 //   (누가 할지 몰라서 어느 디자이너를 골라도 같이 막힌다. S-110 묶음 규칙과 같다)
 // - 한 시술 매물은 통째로 마감한다(사유 '다른 곳 예약'). 손님이 결제 중이거나 예약된 매물은 남긴다(S-206, #385)
 // - 시간대는 고른 시간을 시간대 안으로 잘라 그 시간만 디자이너별로 막고 나머지는 그대로 판다.
@@ -12,7 +12,7 @@
 
 import { z } from 'zod';
 
-import { DESIGNER_NAME_MAX, SLOT_START_STEP_MINUTES } from '@/server/policy';
+import { SLOT_START_STEP_MINUTES } from '@/server/policy';
 
 import { rangesOverlap, type TimeRange } from '../slot-time';
 
@@ -23,6 +23,9 @@ export const PARTIAL_CLOSE_MAX_RANGES = 48;
 /** 한 번에 고를 수 있는 디자이너 수 */
 export const PARTIAL_CLOSE_MAX_DESIGNERS = 30;
 
+/** 마감할 디자이너 한 명. id로 판단하고 이름은 화면과 기록에 쓴다 */
+export type PickedDesigner = { id: string; name: string };
+
 /** 매물·칸의 지금 상태. sellable: 판매 전(게시예정·게시중이고 결제 중 아님) */
 export type ListingState = 'sellable' | 'holding' | 'reserved';
 
@@ -31,6 +34,7 @@ export type SingleListing = TimeRange & {
   id: string;
   menuName: string;
   designerName: string | null;
+  designerId: string | null;
   state: ListingState;
 };
 
@@ -39,16 +43,17 @@ export type WindowInnerSlot = TimeRange & {
   id: string;
   menuName: string;
   designerName: string | null;
+  designerId: string | null;
   state: Exclude<ListingState, 'sellable'>;
 };
 
-/** 시간대에 전에 막아 둔 시간 한 줄(slot_window_blocks). designerName이 비면 모든 서비스 */
-export type ExistingBlock = TimeRange & { designerName: string | null };
+/** 시간대에 전에 막아 둔 시간 한 줄(slot_window_blocks). designerId가 비면 모든 서비스 */
+export type ExistingBlock = TimeRange & { designerId: string | null };
 
 /** 판매 전 시간대 매물. menus는 담은 서비스, inner는 그 안의 예약·결제 중인 칸, blocks는 전에 막아 둔 시간 */
 export type WindowListing = TimeRange & {
   id: string;
-  menus: { menuName: string; designerName: string | null }[];
+  menus: { menuName: string; designerId: string | null }[];
   inner: WindowInnerSlot[];
   blocks?: ExistingBlock[];
 };
@@ -66,9 +71,9 @@ export type WindowBlock = TimeRange & {
   windowId: string;
   /** 막을 시간(시간대 안으로 자른 것, 시간 순서) */
   ranges: TimeRange[];
-  designers: (string | null)[];
+  designers: (PickedDesigner | null)[];
   /** 이 막기로 고객이 고를 수 없게 되는 서비스 */
-  menus: { menuName: string; designerName: string | null }[];
+  menus: { menuName: string; designerId: string | null }[];
 };
 
 export type PartialClosePlan = {
@@ -84,12 +89,19 @@ export type PartialClosePlan = {
   keptHolding: KeptListing[];
 };
 
-/** 고른 디자이너(빈 목록이면 전체)로 이 이름의 매물·서비스가 막히는지. 이름이 빈 것은 늘 막힌다 */
-export function designerAffected(designers: readonly string[], name: string | null): boolean {
-  return designers.length === 0 || name === null || designers.includes(name);
+/** 고른 디자이너(빈 목록이면 전체)로 이 디자이너의 매물·서비스가 막히는지. 디자이너를 정하지 않은 것은 늘 막힌다 */
+export function designerAffected(
+  designers: readonly PickedDesigner[],
+  designerId: string | null,
+): boolean {
+  return (
+    designers.length === 0 ||
+    designerId === null ||
+    designers.some((designer) => designer.id === designerId)
+  );
 }
 
-/** 막아 둔 한 줄이 이 디자이너의 서비스를 막는지(S-110 묶음 규칙: 어느 한쪽 이름이 비면 막힌다) */
+/** 막아 둔 한 줄이 이 디자이너의 서비스를 막는지(S-110 묶음 규칙: 어느 한쪽 디자이너가 비면 막힌다) */
 export function blockApplies(blockDesigner: string | null, menuDesigner: string | null): boolean {
   return blockDesigner === null || menuDesigner === null || blockDesigner === menuDesigner;
 }
@@ -117,14 +129,14 @@ export function clipToWindow(ranges: readonly TimeRange[], window: TimeRange): T
 /** 고른 시간·디자이너로 무엇을 마감하고 막고 남길지 정한다 */
 export function planPartialClose(input: {
   ranges: readonly TimeRange[];
-  designers: readonly string[];
+  designers: readonly PickedDesigner[];
   singles: readonly SingleListing[];
   windows: readonly WindowListing[];
 }): PartialClosePlan {
   const { ranges, designers } = input;
-  const hits = (item: TimeRange & { designerName: string | null }) =>
+  const hits = (item: TimeRange & { designerId: string | null }) =>
     ranges.some((range) => rangesOverlap(range, item)) &&
-    designerAffected(designers, item.designerName);
+    designerAffected(designers, item.designerId);
 
   const plan: PartialClosePlan = {
     closeSlots: [],
@@ -147,20 +159,20 @@ export function planPartialClose(input: {
   for (const window of input.windows) {
     const clipped = clipToWindow(ranges, window);
     if (clipped.length === 0) continue;
-    const menus = window.menus.filter((menu) => designerAffected(designers, menu.designerName));
+    const menus = window.menus.filter((menu) => designerAffected(designers, menu.designerId));
     if (menus.length === 0) continue;
     const existing = window.blocks ?? [];
     const existingFor = (menuDesigner: string | null) =>
-      existing.filter((block) => blockApplies(block.designerName, menuDesigner));
+      existing.filter((block) => blockApplies(block.designerId, menuDesigner));
     // 이번에 고른 시간이 걸리는 서비스마다 이미 다 막혀 있으면 이 시간대는 할 일이 없다
     const alreadyBlocked = menus.every((menu) =>
-      clipped.every((range) => rangesCover(existingFor(menu.designerName), range)),
+      clipped.every((range) => rangesCover(existingFor(menu.designerId), range)),
     );
     if (alreadyBlocked) continue;
 
     for (const slot of window.inner) {
       const inBlocked = clipped.some((range) => rangesOverlap(range, slot));
-      if (inBlocked && designerAffected(designers, slot.designerName)) {
+      if (inBlocked && designerAffected(designers, slot.designerId)) {
         keep(toKept(slot, window.id), slot.state);
       }
     }
@@ -168,8 +180,8 @@ export function planPartialClose(input: {
     const fullyBlocked = window.menus.every((menu) =>
       rangesCover(
         [
-          ...existingFor(menu.designerName),
-          ...(designerAffected(designers, menu.designerName) ? clipped : []),
+          ...existingFor(menu.designerId),
+          ...(designerAffected(designers, menu.designerId) ? clipped : []),
         ],
         window,
       ),
@@ -241,7 +253,7 @@ const onStep = (iso: string) => {
   return Number.isInteger(minutes) && minutes % SLOT_START_STEP_MINUTES === 0;
 };
 
-/** 미리보기·마감 입력: 고른 시간(ISO, 30분 단위)과 디자이너(빈 목록이면 전체) */
+/** 미리보기·마감 입력: 고른 시간(ISO, 30분 단위)과 디자이너 id(빈 목록이면 전체). 내 샵 디자이너인지는 저장 함수가 본다 */
 export const partialCloseSchema = z.object({
   ranges: z
     .array(
@@ -254,9 +266,7 @@ export const partialCloseSchema = z.object({
     )
     .min(1)
     .max(PARTIAL_CLOSE_MAX_RANGES),
-  designers: z
-    .array(z.string().trim().min(1).max(DESIGNER_NAME_MAX))
-    .max(PARTIAL_CLOSE_MAX_DESIGNERS),
+  designers: z.array(z.uuid()).max(PARTIAL_CLOSE_MAX_DESIGNERS),
 });
 
 export type PartialCloseInput = z.input<typeof partialCloseSchema>;
@@ -264,7 +274,7 @@ export type PartialCloseInput = z.input<typeof partialCloseSchema>;
 /** 검사를 통과한 입력을 계산에 쓰는 모양으로. 디자이너는 겹치지 않게 */
 export function parsedRanges(input: z.output<typeof partialCloseSchema>): {
   ranges: TimeRange[];
-  designers: string[];
+  designerIds: string[];
 } {
   return {
     ranges: mergeRanges(
@@ -275,7 +285,7 @@ export function parsedRanges(input: z.output<typeof partialCloseSchema>): {
         })),
       ),
     ),
-    designers: [...new Set(input.designers)],
+    designerIds: [...new Set(input.designers)],
   };
 }
 

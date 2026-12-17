@@ -260,3 +260,27 @@ export async function releaseHoldsOf(account: SeedAccount) {
       )`;
   });
 }
+
+/** 매물·시간대 서비스의 디자이너 이름과 디자이너(S-414). 같은 시간 묶음을 디자이너로 보므로 둘을 늘 같이 넣고 같이 비운다 */
+export type DesignerValue = { designerName: string | null; designerId: string | null };
+
+/**
+ * 그 샵에 테스트용 디자이너 한 명을 숨긴 채로 만들어, 매물에 넣을 이름·디자이너로 돌려준다.
+ * 숨긴 디자이너라 원장님 화면에서 고를 수 있는 목록과 이름 겹침 확인은 그대로다. 매물을 되돌린 뒤 removeTestDesigner로 지운다
+ */
+export async function addTestDesigner(
+  shopId: string,
+  name: string,
+): Promise<{ designerName: string; designerId: string }> {
+  return withDb(async (sql) => {
+    const [row] = await sql<{ id: string }[]>`
+      insert into designers (shop_id, name, sort_order, hidden_at)
+      values (${shopId}, ${name}, 99, now())
+      returning id`;
+    return { designerName: name, designerId: row.id };
+  });
+}
+
+export async function removeTestDesigner(designerId: string): Promise<void> {
+  await withDb((sql) => sql`delete from designers where id = ${designerId}`);
+}

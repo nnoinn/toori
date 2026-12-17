@@ -1,9 +1,19 @@
-// 권한 확인 함수가 #47 2장의 실패 코드대로 판단하는지 확인한다. 로그인한 사람은 가짜로 넣는다(DB 없이 돈다).
+// 권한 확인 함수가 #47 2장의 실패 코드와 S-415 권한 표(원장님·매니저·디자이너)대로 판단하는지 확인한다.
+// 로그인한 사람은 가짜로 넣는다(DB 없이 돈다).
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CurrentAccount } from './current-account';
-import { requireAdmin, requireCustomer, requireOwner, requireShopOwner } from './require';
+import {
+  requireAdmin,
+  requireCustomer,
+  requireManager,
+  requireMember,
+  requireOwner,
+  requireShopManager,
+  requireShopMember,
+  requireShopOwner,
+} from './require';
 
 const current = vi.hoisted(() => ({ account: null as CurrentAccount | null }));
 vi.mock('./current-account', () => ({ getCurrentAccount: async () => current.account }));
@@ -18,13 +28,23 @@ function account(extra: Partial<CurrentAccount> = {}): CurrentAccount {
     customerId: null,
     ownerId: null,
     shopId: null,
+    shopRole: null,
+    designer: null,
     isAdmin: false,
     ...extra,
   };
 }
 
 const owner = (extra: Partial<CurrentAccount> = {}) =>
-  account({ mode: 'owner', ownerId: 'owner-1', shopId: SHOP, ...extra });
+  account({ mode: 'owner', ownerId: 'owner-1', shopId: SHOP, shopRole: 'owner', ...extra });
+
+const MINJI = { id: 'designer-1', name: '민지' };
+const designer = () => owner({ ownerId: 'staff-1', shopRole: 'designer', designer: MINJI });
+const manager = () => owner({ ownerId: 'staff-2', shopRole: 'manager' });
+
+/** 실패 코드. 통과했으면 'ok' */
+const codeOf = (result: { ok: true } | { ok: false; error: { code: string } }) =>
+  result.ok ? 'ok' : result.error.code;
 
 beforeEach(() => {
   current.account = null;
@@ -75,14 +95,13 @@ describe('requireOwner', () => {
     });
   });
 
-  it('원장님 모드인데 원장님 계정이나 샵이 없으면 NO_OWNER_ACCOUNT', async () => {
+  it('원장님 모드인데 원장님 쪽 계정이 없으면 NO_OWNER_ACCOUNT, 계정은 있는데 샵이 없으면 NO_SHOP(S-415)', async () => {
     current.account = account({ mode: 'owner' });
-    let result = await requireOwner();
-    expect(result.ok || result.error.code).toBe('NO_OWNER_ACCOUNT');
+    expect(codeOf(await requireOwner())).toBe('NO_OWNER_ACCOUNT');
 
-    current.account = owner({ shopId: null });
-    result = await requireOwner();
-    expect(result.ok || result.error.code).toBe('NO_OWNER_ACCOUNT');
+    current.account = owner({ shopId: null, shopRole: null });
+    expect(codeOf(await requireOwner())).toBe('NO_SHOP');
+    expect(codeOf(await requireMember())).toBe('NO_SHOP');
   });
 
   it('원장님 계정이 있으면 userId·ownerId·shopId를 돌려준다', async () => {
@@ -113,6 +132,65 @@ describe('requireShopOwner', () => {
     current.account = account({ customerId: 'customer-1' });
     const result = await requireShopOwner(SHOP);
     expect(result.ok || result.error.code).toBe('WRONG_MODE');
+  });
+});
+
+describe('역할마다 통과하는 함수 (S-415 권한 표, MEMBER-08)', () => {
+  it.each([
+    ['원장님', () => owner(), { owner: 'ok', manager: 'ok', member: 'ok' }],
+    ['매니저', manager, { owner: 'OWNER_ONLY', manager: 'ok', member: 'ok' }],
+    ['디자이너', designer, { owner: 'OWNER_ONLY', manager: 'MANAGER_ONLY', member: 'ok' }],
+  ])('%s', async (_, who, expected) => {
+    current.account = who();
+    expect({
+      owner: codeOf(await requireOwner()),
+      manager: codeOf(await requireManager()),
+      member: codeOf(await requireMember()),
+    }).toEqual(expected);
+    expect({
+      owner: codeOf(await requireShopOwner(SHOP)),
+      manager: codeOf(await requireShopManager(SHOP)),
+      member: codeOf(await requireShopMember(SHOP)),
+    }).toEqual(expected);
+    // 다른 샵은 역할과 상관없이 모두 막는다
+    for (const check of [requireShopOwner, requireShopManager, requireShopMember]) {
+      expect(codeOf(await check('shop-2'))).toBe('FORBIDDEN');
+    }
+  });
+
+  it('고객 모드면 샵 연결이 있어도 모두 WRONG_MODE', async () => {
+    current.account = { ...manager(), mode: 'customer' };
+    for (const check of [requireOwner, requireManager, requireMember]) {
+      expect(codeOf(await check())).toBe('WRONG_MODE');
+    }
+  });
+
+  it('역할과 연결된 디자이너를 돌려준다. 원장님과 매니저만인 계정은 designerId가 null', async () => {
+    current.account = designer();
+    expect(await requireShopMember(SHOP)).toEqual({
+      ok: true,
+      data: {
+        userId: 'user-1',
+        ownerId: 'staff-1',
+        shopId: SHOP,
+        role: 'designer',
+        designerId: 'designer-1',
+      },
+    });
+    current.account = manager();
+    expect(await requireManager()).toMatchObject({
+      data: { role: 'manager', designerId: null },
+    });
+    current.account = owner();
+    expect(await requireMember()).toMatchObject({ data: { role: 'owner', designerId: null } });
+  });
+
+  it('막힌 이유를 화면 문구로 알린다', async () => {
+    current.account = designer();
+    expect(await requireOwner()).toMatchObject({ error: { message: '원장님만 할 수 있어요' } });
+    expect(await requireManager()).toMatchObject({
+      error: { message: '원장님이나 매니저만 할 수 있어요' },
+    });
   });
 });
 

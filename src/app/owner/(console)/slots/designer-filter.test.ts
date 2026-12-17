@@ -7,6 +7,7 @@ import {
   groupByDesigner,
   isDesignerChecked,
   isLastChecked,
+  menuDesigners,
   toggleDesigner,
 } from './designer-filter';
 
@@ -26,6 +27,28 @@ describe('designerChoices', () => {
 
   it('이름이 하나도 없는 샵은 빈 목록(체크박스를 그리지 않는다)', () => {
     expect(designerChoices([{ designerName: null }, { designerName: null }])).toEqual([]);
+  });
+});
+
+describe('menuDesigners (부분 마감, S-414)', () => {
+  it('서비스 순서대로 디자이너를 한 번씩, 디자이너를 정하지 않은 서비스는 빼고 준다', () => {
+    const jisu = { designerId: 'd-jisu', designerName: '지수' };
+    const minji = { designerId: 'd-minji', designerName: '민지' };
+    const nobody = { designerId: null, designerName: null };
+    expect(menuDesigners([nobody, minji, jisu, minji])).toEqual([
+      { id: 'd-minji', name: '민지' },
+      { id: 'd-jisu', name: '지수' },
+    ]);
+    expect(menuDesigners([nobody])).toEqual([]);
+  });
+
+  it('이름이 같아도 디자이너가 다르면 둘 다 준다', () => {
+    expect(
+      menuDesigners([
+        { designerId: 'a', designerName: '지수' },
+        { designerId: 'b', designerName: '지수' },
+      ]).map((designer) => designer.id),
+    ).toEqual(['a', 'b']);
   });
 });
 

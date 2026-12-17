@@ -27,6 +27,7 @@ import {
   createTestReservation,
   createTestShop,
   createTestUser,
+  designerNamed,
   testSlot,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
@@ -407,7 +408,7 @@ describeDb('계정 이력 (실제 DB)', () => {
         .values([
           {
             windowId: mine,
-            designerName: '지수',
+            ...(await designerNamed(tx, shop.shopId, '지수')),
             startAt: at('2026-11-02T04:00:00Z'),
             endAt: at('2026-11-02T05:30:00Z'),
             createdBy: shop.createdBy,

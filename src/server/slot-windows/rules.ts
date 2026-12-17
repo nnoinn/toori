@@ -30,6 +30,8 @@ export type ShopMenu = {
   durationMinutes: number;
   /** 디자이너 이름(S-110). 비어 있으면 null */
   designerName: string | null;
+  /** 디자이너(S-414). 비어 있으면 '정하지 않음' */
+  designerId: string | null;
   /** 추가 요금 옵션(S-111). 없으면 빈 목록 */
   extraOptions: ExtraOption[];
   hidden: boolean;
@@ -51,16 +53,21 @@ export type WindowMenuDraft = {
   /** 메뉴의 디자이너 이름·추가 요금 옵션을 올릴 때 그대로 복사한다(S-110·S-111 ①, #658). 메뉴를 고쳐도 이미 올린 시간대는 그대로다 */
   /** 없으면 DB 기본값(이름 없음·빈 목록). 원장님 등록(checkWindowDraft)은 늘 채운다 */
   designerName?: string | null;
+  /** 디자이너(S-414). 이름과 같이 복사한다 */
+  designerId?: string | null;
   extraOptions?: ExtraOption[];
 };
 
 const overlaps = (a: Range, b: Range) =>
   a.start.getTime() < b.end.getTime() && b.start.getTime() < a.end.getTime();
 
-/** 그 샵에 이미 올린 게시예정·게시중 시간대와 그 시간대에 든 서비스의 디자이너 이름(빈 이름은 null) */
-export type BusyWindow = Range & { designerNames: readonly (string | null)[] };
+/** 시간대에 담는 서비스의 디자이너. id로 같은 사람인지 보고(비면 '정하지 않음'), 이름은 겹친 이유를 알릴 때만 쓴다 */
+export type WindowDesigner = { id: string | null; name: string | null };
 
-/** 등록하려는 시간대와 겹친 이미 올린 시간대. designerName이 null이면 이름이 빈 서비스 때문에 묶였다 */
+/** 그 샵에 이미 올린 게시예정·게시중 시간대와 그 시간대에 든 서비스의 디자이너 */
+export type BusyWindow = Range & { designers: readonly WindowDesigner[] };
+
+/** 등록하려는 시간대와 겹친 이미 올린 시간대. designerName이 null이면 디자이너를 정하지 않은 서비스 때문에 묶였다 */
 export type WindowOverlap = Range & { designerName: string | null };
 
 export type WindowDraftCheck =
@@ -69,21 +76,21 @@ export type WindowDraftCheck =
 
 /**
  * 고른 서비스의 디자이너와 같은 묶음 디자이너가 든, 겹치는 시간대(S-110 2-2). 없으면 null.
- * 같은 이름끼리 겹친 것이 있으면 그 이름으로 알리고, 없으면 이름이 빈 서비스 때문에 묶인 것으로 알린다
+ * 같은 디자이너끼리 겹친 것이 있으면 그 이름으로 알리고, 없으면 디자이너를 정하지 않은 서비스 때문에 묶인 것으로 알린다
  */
 export function findWindowOverlap(input: {
   ranges: readonly Range[];
-  designerNames: readonly (string | null)[];
+  designers: readonly WindowDesigner[];
   busy: readonly BusyWindow[];
 }): WindowOverlap | null {
   let blank: WindowOverlap | null = null;
   for (const taken of input.busy) {
     if (!input.ranges.some((range) => overlaps(range, taken))) continue;
-    for (const mine of input.designerNames) {
-      for (const theirs of taken.designerNames) {
-        if (!sameDesignerGroup(mine, theirs)) continue;
+    for (const mine of input.designers) {
+      for (const theirs of taken.designers) {
+        if (!sameDesignerGroup(mine.id, theirs.id)) continue;
         const found = { start: taken.start, end: taken.end };
-        if (mine !== null && mine === theirs) return { ...found, designerName: mine };
+        if (mine.id !== null && mine.id === theirs.id) return { ...found, designerName: mine.name };
         blank ??= { ...found, designerName: null };
       }
     }
@@ -154,13 +161,17 @@ export function checkWindowDraft(input: {
       discountRate: choice.discountRate,
       salePrice: calcSalePrice(menu.listPrice, choice.discountRate),
       designerName: menu.designerName,
+      designerId: menu.designerId,
       extraOptions: menu.extraOptions,
     });
   }
 
   const overlap = findWindowOverlap({
     ranges,
-    designerNames: menuDrafts.map((menu) => menu.designerName ?? null),
+    designers: menuDrafts.map((menu) => ({
+      id: menu.designerId ?? null,
+      name: menu.designerName ?? null,
+    })),
     busy,
   });
   if (overlap) return { ok: false, code: 'WINDOW_OVERLAP', overlap };

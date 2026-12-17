@@ -8,7 +8,7 @@
 import 'server-only';
 
 import { fail, ok, type Result } from '@/lib/result';
-import { isAiAvailable, readFilesWithAi } from '@/server/ai/read-files';
+import { isAiAvailable, readFilesWithAi, recheckReaderFor } from '@/server/ai/read-files';
 import type { ShopCategory, UploadContentType } from '@/server/policy';
 
 import { MENU_PHOTO_ERRORS, type ReadMenuItem } from './menu-photo';
@@ -37,10 +37,13 @@ export function getMenuPhotoReader(): MenuPhotoReader | null {
     if (fake === 'unreadable')
       return async () => fail('MENU_PHOTO_UNREADABLE', MENU_PHOTO_ERRORS.unreadable);
   }
-  return isAiAvailable() ? createMenuPhotoAiReader(readFilesWithAi) : null;
+  // 2차 확인 읽기 함수는 운영에서만 있다(그 밖에서는 null이라 다시 읽지 않는다, 12/16 #869)
+  return isAiAvailable()
+    ? createMenuPhotoAiReader(readFilesWithAi, recheckReaderFor('menu_photo'))
+    : null;
 }
 
-/** 로컬 개발용 예시 결과. 확인할 것(이름·가격·소요 시간을 못 읽음, 짐작한 시간, 범위 가격, 추가 요금, 이미 있는 메뉴)이 골고루 나오게 했다 */
+/** 로컬 개발용 예시 결과. 확인할 것(이름·가격·소요 시간을 못 읽음, 흐려서 확실하지 않음, 짐작한 시간, 범위 가격, 추가 요금, 이미 있는 메뉴)이 골고루 나오게 했다 */
 async function readSampleMenu(
   _photo: MenuPhoto,
   category: ShopCategory,
@@ -57,6 +60,7 @@ const item = (value: Partial<ReadMenuItem> & Pick<ReadMenuItem, 'name'>): ReadMe
   durationGuessed: false,
   serviceType: null,
   note: '',
+  unsure: false,
   options: [],
   ...value,
 });
@@ -83,14 +87,20 @@ const SAMPLE: Record<ShopCategory, ReadMenuItem[]> = {
       ],
     }),
     item({ name: '', price: 30000, durationMinutes: 60, serviceType: 'perm' }),
-    item({ name: '뿌리 염색', price: 55000, durationMinutes: 80, serviceType: 'color' }),
+    item({
+      name: '뿌리 염색',
+      price: 55000,
+      durationMinutes: 80,
+      serviceType: 'color',
+      unsure: true,
+    }),
     item({ name: '매직 스트레이트', price: null, serviceType: 'perm', note: '기장에 따라 다름' }),
     item({ name: '두피 스케일링', price: 35000, serviceType: 'clinic' }),
   ],
   nail_lash: [
     item({ name: '젤네일 원컬러', price: 40000, serviceType: 'gel_nail' }),
     item({ name: '프렌치 젤', price: 50000, durationMinutes: 75, serviceType: 'gel_nail' }),
-    item({ name: '손 케어', price: 15000, serviceType: 'nail_care' }),
+    item({ name: '손 케어', price: 15000, serviceType: 'nail_care', unsure: true }),
     item({
       name: '속눈썹 연장',
       price: 60000,
