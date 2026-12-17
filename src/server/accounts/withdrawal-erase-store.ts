@@ -11,6 +11,7 @@ import type { getDb } from '@/db';
 import {
   accountWithdrawals,
   customers,
+  inquiries,
   menus,
   owners,
   payoutAccounts,
@@ -101,6 +102,7 @@ export async function eraseCustomerData(
     .update(customers)
     .set({ name: ERASED_NAME, nickname: ERASED_NAME, phone: null })
     .where(and(eq(customers.id, input.customerId), isNotNull(customers.withdrawnAt)));
+  await tx.delete(inquiries).where(eq(inquiries.customerId, input.customerId));
   await finish(tx, input.withdrawalId, input.now);
 }
 
@@ -153,6 +155,7 @@ export async function eraseOwnerData(
       .returning({ path: shopImages.storagePath });
     shopImagePaths.push(...images.map((image) => image.path));
   }
+  await tx.update(inquiries).set({ photoPaths: [] }).where(eq(inquiries.ownerId, ownerId));
   await finish(tx, input.withdrawalId, input.now);
   return { businessDocPaths, shopImagePaths };
 }
