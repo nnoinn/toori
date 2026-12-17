@@ -319,12 +319,12 @@ describeDb('탈퇴 30일 뒤 개인정보 지우기 저장 (실제 DB)', () => {
           .select({ body: inquiries.body, photoPaths: inquiries.photoPaths })
           .from(inquiries)
           .where(eq(column, id));
-      expect
-        .soft(await read(inquiries.customerId, customer.customerId))
-        .toEqual([{ body: '고객 문의', photoPaths: [customerPhoto] }]);
-      expect
-        .soft(await read(inquiries.ownerId, owner.ownerId))
-        .toEqual([{ body: '원장님 문의', photoPaths: [ownerPhoto] }]);
+      expect(await read(inquiries.customerId, customer.customerId)).toEqual([
+        { body: '고객 문의', photoPaths: [customerPhoto] },
+      ]);
+      expect(await read(inquiries.ownerId, owner.ownerId)).toEqual([
+        { body: '원장님 문의', photoPaths: [ownerPhoto] },
+      ]);
     });
   });
 
