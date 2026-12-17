@@ -46,6 +46,7 @@ export function ShopPreviewPanel({
             reported={false}
             customer={false}
             returnPath={RETURN_PATH}
+            preview
           />
         </div>
       </div>

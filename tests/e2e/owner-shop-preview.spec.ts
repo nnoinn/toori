@@ -51,6 +51,8 @@ test('샵 정보를 고치면 저장하기 전에 옆 손님 화면 미리보기
   await expect(title).toContainText('네일·속눈썹');
   await expect(preview.getByText(ABOUT)).toBeVisible();
   await expect(preview.getByText('031-555-1234').first()).toBeAttached();
+  // 화면을 내려도 미리보기 탭 표시는 첫 탭에 있다(칸 안에서 스크롤해서 창 스크롤을 따라가지 않는다)
+  await expect(preview.locator('[aria-current="true"]')).toHaveText('지금 매물');
 
   // 3. 저장하지 않았으니 DB는 그대로다
   expect(await shopOf(shopId)).toEqual(before);
