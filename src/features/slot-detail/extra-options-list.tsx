@@ -1,9 +1,15 @@
+// 원장님 메뉴 수정 화면 옆 미리보기(#839)도 이 부품을 그대로 쓰도록 손님 화면 폴더 밖에 둔다. 그리는 부분만 있고,
+// 옵션 글자 규칙(extra-options.ts)은 결제·내 예약 화면도 같이 써서 손님 화면 폴더(slots/[slotId]/)에 있다.
 import { cn } from 'cn';
 import { useId } from 'react';
 
 import type { ExtraOption } from '@/db/schema/shops';
 
-import { EXTRA_OPTIONS_TITLE, extraOptionAmountText, extraOptionBlocks } from './extra-options';
+import {
+  EXTRA_OPTIONS_TITLE,
+  extraOptionAmountText,
+  extraOptionBlocks,
+} from '@/app/(customer)/(tabs)/slots/[slotId]/extra-options';
 
 /**
  * 추가 요금 옵션 상자(S-111 ①). 매물 상세의 가격 바로 아래에 둔다. 옵션이 없으면 그리지 않는다.

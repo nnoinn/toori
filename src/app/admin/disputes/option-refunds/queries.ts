@@ -1,0 +1,110 @@
+// 운영자 확인으로 넘어온 옵션 환불 신청(S-111 ③ 4번, #825)의 조회. 목록 화면과 운영자 첫 화면의 건수 카드가 쓴다. 서버에서만 부른다.
+// 원장님 답 기한이 지났는데 넘기는 작업(5분마다)이 아직 돌지 않은 신청도 운영자 확인으로 본다(currentOptionRefundStatus와 같다).
+// 손님은 예약자 이름(#375)으로 보여 준다. 연락처는 읽지 않는다
+
+import 'server-only';
+
+import { and, asc, count, eq, inArray, lte, min, or, sql } from 'drizzle-orm';
+
+import type { getDb } from '@/db';
+import {
+  customers,
+  optionRefundRequestItems,
+  optionRefundRequests,
+  orders,
+  reservations,
+  shops,
+  slots,
+} from '@/db/schema';
+
+import { ADMIN_LIST_LIMIT, type ListResult, toListResult } from '../../lookup';
+
+type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
+
+/** 넘어온 시각. 넘기는 작업 전이면 답 기한 */
+const reviewSince = sql<Date>`coalesce(${optionRefundRequests.escalatedAt}, ${optionRefundRequests.answerDueAt})`;
+
+const inReview = (now: Date) =>
+  or(
+    eq(optionRefundRequests.status, 'admin_review'),
+    and(eq(optionRefundRequests.status, 'pending'), lte(optionRefundRequests.answerDueAt, now)),
+  );
+
+/** 목록 한 줄 */
+export type OptionRefundReviewRow = {
+  requestId: string;
+  requestedAt: Date;
+  answerDueAt: Date;
+  escalatedAt: Date | null;
+  reservationId: string;
+  reservationCode: string;
+  shopName: string;
+  customerName: string;
+  /** 신청한 옵션 이름(주문에 복사된 순서) */
+  optionNames: string[];
+};
+
+/** 운영자가 답할 신청. 넘어온 지 오래된 것부터 */
+export async function selectOptionRefundReviews(
+  db: DbReader,
+  now: Date,
+): Promise<ListResult<OptionRefundReviewRow>> {
+  const rows = await db
+    .select({
+      requestId: optionRefundRequests.id,
+      requestedAt: optionRefundRequests.requestedAt,
+      answerDueAt: optionRefundRequests.answerDueAt,
+      escalatedAt: optionRefundRequests.escalatedAt,
+      reservationId: reservations.id,
+      reservationCode: reservations.code,
+      shopName: shops.name,
+      customerName: customers.name,
+      orderOptions: orders.extraOptions,
+    })
+    .from(optionRefundRequests)
+    .innerJoin(reservations, eq(reservations.id, optionRefundRequests.reservationId))
+    .innerJoin(orders, eq(orders.id, reservations.orderId))
+    .innerJoin(slots, eq(slots.id, reservations.slotId))
+    .innerJoin(shops, eq(shops.id, slots.shopId))
+    .innerJoin(customers, eq(customers.id, reservations.customerId))
+    .where(inReview(now))
+    .orderBy(asc(reviewSince), asc(optionRefundRequests.id))
+    .limit(ADMIN_LIST_LIMIT + 1);
+  if (rows.length === 0) return toListResult([]);
+  const items = await db
+    .select({
+      requestId: optionRefundRequestItems.requestId,
+      optionId: optionRefundRequestItems.optionId,
+    })
+    .from(optionRefundRequestItems)
+    .where(
+      inArray(
+        optionRefundRequestItems.requestId,
+        rows.map((row) => row.requestId),
+      ),
+    );
+  const requested = new Set(items.map((item) => `${item.requestId}:${item.optionId}`));
+  return toListResult(
+    rows.map(({ orderOptions, ...row }) => ({
+      ...row,
+      optionNames: orderOptions
+        .filter((option) => requested.has(`${row.requestId}:${option.id}`))
+        .map((option) => option.name),
+    })),
+  );
+}
+
+/** 첫 화면 카드: 운영자가 답할 신청 수와 가장 먼저 넘어온 시각(없으면 null) */
+export async function countOptionRefundReviews(
+  db: DbReader,
+  now: Date,
+): Promise<{ count: number; oldestAt: Date | null }> {
+  const [row] = await db
+    .select({
+      total: count(),
+      oldest: min(reviewSince).mapWith(optionRefundRequests.answerDueAt),
+    })
+    .from(optionRefundRequests)
+    .where(inReview(now));
+  return { count: row?.total ?? 0, oldestAt: row?.oldest ?? null };
+}

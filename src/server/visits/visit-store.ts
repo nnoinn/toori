@@ -19,6 +19,7 @@ import { ok, type Result } from '@/lib/result';
 import { disputeDeadline } from '@/server/disputes/rules';
 import {
   currentOptionRefundStatus,
+  isOpenOptionRefund,
   type OptionRefundAnswer,
   optionRefundVisitAnswer,
 } from '@/server/refunds/option-refund-request-rules';
@@ -46,7 +47,8 @@ type Db = Pick<ReturnType<typeof getDb>, 'select' | 'update' | 'insert'>;
  * 같은 트랜잭션에서 넣는다. 포트원 환불은 저장한 뒤 runOptionSkippedRefund가 한다(고를 것 1 (가)). 뺀 옵션이 틀리면 INVALID_INPUT
  * 원장님 방문 완료 창(optionRefund를 넘김)이면 답을 기다리는 손님 옵션 환불 신청(S-111 ③)에 같이 답한다: 방문 완료면 신청한 옵션 중
  * 뺀 것은 돌려주고(돈은 위 옵션 환불에 같이 든다) 다시 체크한 것은 거절(사유 없으면 REASON_REQUIRED), 노쇼면 운영자 확인으로 넘긴다.
- * 자동 처리와 운영자 대신 처리는 optionRefund를 넘기지 않아 신청을 건드리지 않는다(🟡 3번, 12/13)
+ * 운영자 대신 처리(optionRefund.byAdmin)도 같고, 운영자 확인으로 넘어온 신청에도 같이 답한다(S-111 ③ 4번).
+ * 자동 처리는 optionRefund를 넘기지 않아 신청을 건드리지 않는다(🟡 3번, 12/13)
  * 정산 내역(settlement_items)은 결제 수수료율이 정해진 뒤(W15·W20) 처리된 예약에서 만든다
  */
 export async function recordVisitInTx(
@@ -61,8 +63,11 @@ export async function recordVisitInTx(
     now: Date;
     /** 하지 않았다고 뺀 옵션 id(손님이 고른 옵션 중). 비우거나 넘기지 않으면 빼지 않는다. 노쇼에는 넣을 수 없다 */
     skippedOptionIds?: readonly string[];
-    /** 원장님 방문 완료 창: 답을 기다리는 옵션 환불 신청에 같이 답한다. 답한 계정과 거절 사유(앞뒤 공백 뺀 것, 없으면 null) */
-    optionRefund?: { answeredBy: string; rejectReason: string | null };
+    /**
+     * 방문 완료 창: 답을 기다리는 옵션 환불 신청에 같이 답한다. 답한 계정과 거절 사유(앞뒤 공백 뺀 것, 없으면 null),
+     * 운영자가 대신 답하는지
+     */
+    optionRefund?: { answeredBy: string; rejectReason: string | null; byAdmin: boolean };
   },
 ): Promise<Result<RecordedVisit>> {
   const [target] = await tx
@@ -106,7 +111,11 @@ export async function recordVisitInTx(
   const skipped = await readSkippedOptions(tx, input);
   if (!skipped) return visitFail('INVALID_INPUT');
   const answering = input.optionRefund
-    ? await planOptionRefundAnswer(tx, { ...input, skippedOptionIds: skipped.optionIds })
+    ? await planOptionRefundAnswer(tx, {
+        ...input,
+        skippedOptionIds: skipped.optionIds,
+        byAdmin: input.optionRefund.byAdmin,
+      })
     : null;
   if (
     answering?.answer.kind === 'answer' &&
@@ -164,7 +173,7 @@ export async function recordVisitInTx(
   });
 }
 
-/** 방문 처리 때 답할 신청(원장님 답을 기다리고 답 기한 전)과 답. 없으면 null */
+/** 방문 처리 때 답할 신청과 답. 원장님은 답 기한 전인 신청만, 운영자는 운영자 확인으로 넘어온 신청도. 없으면 null */
 async function planOptionRefundAnswer(
   tx: Db,
   input: {
@@ -172,6 +181,7 @@ async function planOptionRefundAnswer(
     result: VisitResult;
     now: Date;
     skippedOptionIds: readonly string[];
+    byAdmin: boolean;
   },
 ): Promise<{
   requestId: string;
@@ -179,9 +189,10 @@ async function planOptionRefundAnswer(
 } | null> {
   const requests = await readOptionRefundRequests(tx, input.reservationId);
   // 답 기한이 지난 신청은 운영자 확인이라 원장님 답으로 바꾸지 않는다(넘기는 작업이 넘긴다)
-  const open = requests.find(
-    (request) => currentOptionRefundStatus(request, input.now) === 'pending',
-  );
+  const open = requests.find((request) => {
+    const status = currentOptionRefundStatus(request, input.now);
+    return input.byAdmin ? isOpenOptionRefund(status) : status === 'pending';
+  });
   if (!open) return null;
   const target = await readOptionRefundRequestTarget(tx, input.reservationId);
   if (!target) return null;
@@ -204,6 +215,7 @@ async function saveOptionRefundAnswer(
     answer: { kind: 'escalate' } | ({ kind: 'answer' } & OptionRefundAnswer);
     answeredBy: string;
     rejectReason: string | null;
+    byAdmin: boolean;
     result: VisitResult;
     startAt: Date;
     now: Date;
@@ -227,6 +239,7 @@ async function saveOptionRefundAnswer(
     rejectedOptionIds: rejected.map((option) => option.id),
     rejectReason: input.rejectReason,
     answeredBy: input.answeredBy,
+    byAdmin: input.byAdmin,
     now: input.now,
   });
   if (!answered) return undefined;

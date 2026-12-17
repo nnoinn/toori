@@ -16,7 +16,7 @@ import { Textarea } from '@/components/ui/textarea';
 import type { ExtraOption } from '@/db/schema/shops';
 import { formatWon } from '@/lib/format';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
-import { NO_SHOW_PENALTY_RATE } from '@/server/policy/refund';
+import { NO_SHOW_PENALTY_RATE, OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
 import { recordVisitAsAdmin, reverseNoShowAsAdmin } from '@/server/visits/admin-visit';
 
 type VisitActionKind = 'visited' | 'no_show' | 'reverse';
@@ -48,28 +48,45 @@ const TEXT: Record<
 };
 
 // 운영자 예약 상세의 방문·노쇼 버튼(#373 ③). 사유(필수)를 받고 확인 창에서 한 번 더 확인한다.
-// 방문 완료 창에는 손님이 고른 옵션이 있으면 하지 않은 옵션을 고르는 칸을 둔다(S-111 ②). 고른 옵션 금액은 손님에게 돌려주고 정산에서 빠진다.
+// 방문 완료 창에는 손님이 고른 옵션이 있으면 '옵션' 칸을 둔다(S-111 ②). 원장님 창처럼 모두 체크된 채로 열리고, 하지 않은 옵션의 체크를 푼다
+// (12/11 nnoinn, #827). 체크를 푼 옵션 금액은 손님에게 돌려주고 정산에서 빠진다.
+// 손님이 환불을 신청해 답을 기다리는 옵션(S-111 ③)은 체크가 풀린 채로 열린다. 그대로 처리하면 돌려주고, 다시 체크하면 거절이라 손님에게 보일
+// 사유를 받는다. 노쇼로 처리하면 신청은 운영자 확인으로 남아 '옵션 환불 신청' 칸에서 답한다.
 // 성공하면 창을 닫고 화면을 새로 읽어 바뀐 상태를 보여 준다
 export function VisitAction({
   reservationId,
   kind,
   variant = 'outline',
   options = [],
+  requestedOptionIds = [],
 }: {
   reservationId: string;
   kind: VisitActionKind;
   variant?: 'outline' | 'destructive';
   /** 손님이 고른 옵션(방문 완료 창에서만 쓴다) */
   options?: readonly ExtraOption[];
+  /** 답을 기다리는 옵션 환불 신청(S-111 ③)의 옵션 id. 이 값이 바뀌면 부르는 쪽이 key로 창을 새로 만든다 */
+  requestedOptionIds?: readonly string[];
 }) {
   const router = useRouter();
-  const reasonId = useId();
+  const fieldId = useId();
+  const reasonId = `${fieldId}-reason`;
   const text = TEXT[kind];
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
-  const [skipped, setSkipped] = useState<string[]>([]);
+  // 체크를 푼(하지 않은) 옵션 id
+  const [skipped, setSkipped] = useState<readonly string[]>(requestedOptionIds);
+  const [rejectReason, setRejectReason] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // 창을 연 뒤 손님이 새로 신청했다. 닫을 때 화면을 새로 읽는다
+  const [outdated, setOutdated] = useState(false);
   const [pending, startTransition] = useTransition();
+
+  const choosesOptions = kind === 'visited' && options.length > 0;
+  const skippedAmount = options
+    .filter((option) => skipped.includes(option.id))
+    .reduce((sum, option) => sum + option.amount, 0);
+  const rejecting = choosesOptions && requestedOptionIds.some((id) => !skipped.includes(id));
 
   function submit() {
     setError(null);
@@ -82,15 +99,23 @@ export function VisitAction({
                 reservationId,
                 result: kind,
                 reason,
-                skippedOptionIds: kind === 'visited' ? skipped : [],
+                skippedOptionIds: choosesOptions ? [...skipped] : [],
+                optionRefundRejectReason: rejecting ? rejectReason : undefined,
               });
         if (!result.ok) {
-          setError(result.error.message);
+          const requestedMeanwhile = result.error.code === 'REJECT_REASON_REQUIRED' && !rejecting;
+          setOutdated(requestedMeanwhile);
+          setError(
+            requestedMeanwhile
+              ? '그 사이 손님이 옵션 환불을 신청했어요. 창을 닫고 신청을 확인한 뒤 다시 처리해 주세요.'
+              : result.error.message,
+          );
           return;
         }
         setOpen(false);
         setReason('');
-        setSkipped([]);
+        setRejectReason('');
+        setSkipped(requestedOptionIds);
         router.refresh();
       } catch {
         setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
@@ -102,6 +127,10 @@ export function VisitAction({
     if (pending) return;
     setOpen(false);
     setError(null);
+    if (outdated) {
+      setOutdated(false);
+      router.refresh();
+    }
   }
 
   return (
@@ -115,32 +144,64 @@ export function VisitAction({
             <DialogTitle>{text.title}</DialogTitle>
             <DialogDescription>{text.description}</DialogDescription>
           </DialogHeader>
-          {kind === 'visited' && options.length > 0 ? (
+          {choosesOptions ? (
             <fieldset className="flex flex-col gap-2">
-              <legend className="text-sm font-medium">하지 않은 옵션</legend>
+              <legend className="mb-1 text-sm font-medium">옵션</legend>
+              <p className="text-xs text-muted-foreground">
+                서비스하지 않은 옵션이 있으면 체크를 풀어 주세요
+              </p>
               {options.map((option) => (
                 <label key={option.id} className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
-                    checked={skipped.includes(option.id)}
+                    className="size-4 shrink-0 accent-primary"
+                    checked={!skipped.includes(option.id)}
                     onChange={(event) =>
                       setSkipped((current) =>
                         event.target.checked
-                          ? [...current, option.id]
-                          : current.filter((id) => id !== option.id),
+                          ? current.filter((id) => id !== option.id)
+                          : [...current, option.id],
                       )
                     }
                   />
                   {option.name} {formatWon(option.amount)}
+                  {requestedOptionIds.includes(option.id) ? (
+                    <span className="text-xs text-muted-foreground">손님이 환불을 신청함</span>
+                  ) : null}
                 </label>
               ))}
-              <p className="text-xs text-muted-foreground">
-                고른 옵션 금액은 손님에게 돌려주고 정산에서 빠져요. 처리하면 바꿀 수 없어요.
-              </p>
+              {skipped.length > 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  체크를 푼 옵션 {formatWon(skippedAmount)}은 손님에게 돌려주고 정산에서 빠져요.
+                  처리하면 바꿀 수 없어요.
+                </p>
+              ) : null}
             </fieldset>
           ) : null}
+          {rejecting ? (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={`${fieldId}-reject`}>환불 신청 거절 사유</Label>
+              <Textarea
+                id={`${fieldId}-reject`}
+                value={rejectReason}
+                onChange={(event) => setRejectReason(event.target.value)}
+                maxLength={OPTION_REFUND_REJECT_REASON_LIMIT}
+                rows={3}
+                placeholder="예: 샵에서 기장 추가 시술을 한 것을 사진으로 확인했어요"
+              />
+              <p className="text-xs text-muted-foreground">
+                손님이 신청한 옵션을 체크하면 환불 신청을 거절해요. 사유는 손님과 원장님에게 보여요.
+              </p>
+            </div>
+          ) : null}
+          {kind === 'no_show' && requestedOptionIds.length > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              손님의 옵션 환불 신청은 운영자 확인으로 남아요. 처리한 뒤 &apos;옵션 환불 신청&apos;
+              칸에서 답해 주세요. 노쇼로 처리된 예약은 옵션을 돌려줄 수 없어요.
+            </p>
+          ) : null}
           <div className="flex flex-col gap-2">
-            <Label htmlFor={reasonId}>사유</Label>
+            <Label htmlFor={reasonId}>{rejecting ? '처리 사유' : '사유'}</Label>
             <Textarea
               id={reasonId}
               value={reason}
@@ -162,7 +223,15 @@ export function VisitAction({
             <Button variant="outline" onClick={close} disabled={pending}>
               취소
             </Button>
-            <Button onClick={submit} disabled={pending || reason.trim() === ''}>
+            <Button
+              onClick={submit}
+              disabled={
+                pending ||
+                outdated ||
+                reason.trim() === '' ||
+                (rejecting && rejectReason.trim() === '')
+              }
+            >
               {text.submit}
             </Button>
           </div>

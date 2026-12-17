@@ -6,11 +6,10 @@
 
 import 'server-only';
 
-import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
-  adminProfiles,
   optionRefundRequestItems,
   optionRefundRequests,
   orders,
@@ -39,8 +38,10 @@ export type OptionRefundRequestRow = {
   status: OptionRefundRequestStatus;
   requestedAt: Date;
   answerDueAt: Date;
+  /** 운영자 확인으로 넘긴 시각. 넘기지 않았으면 null */
+  escalatedAt: Date | null;
   answeredAt: Date | null;
-  /** 답한 계정이 운영자인지(운영자 확인으로 넘어와 대신 답함) */
+  /** 운영자가 대신 답했는지. 원장님은 넘어간 뒤에 답할 수 없어서, 넘긴 시각이 있는 답은 운영자가 한 것이다 */
   answeredByAdmin: boolean;
   rejectReason: string | null;
   items: { optionId: string; result: OptionRefundItemResult | null }[];
@@ -91,12 +92,11 @@ export async function readOptionRefundRequests(
       status: optionRefundRequests.status,
       requestedAt: optionRefundRequests.requestedAt,
       answerDueAt: optionRefundRequests.answerDueAt,
+      escalatedAt: optionRefundRequests.escalatedAt,
       answeredAt: optionRefundRequests.answeredAt,
-      answeredByAdmin: isNotNull(adminProfiles.userId).mapWith(Boolean),
       rejectReason: optionRefundRequests.rejectReason,
     })
     .from(optionRefundRequests)
-    .leftJoin(adminProfiles, eq(adminProfiles.userId, optionRefundRequests.answeredBy))
     .where(eq(optionRefundRequests.reservationId, reservationId))
     .orderBy(desc(optionRefundRequests.requestedAt), desc(optionRefundRequests.id));
   if (requests.length === 0) return [];
@@ -116,6 +116,7 @@ export async function readOptionRefundRequests(
   return requests.map((request) => ({
     ...request,
     status: request.status as OptionRefundRequestStatus,
+    answeredByAdmin: request.answeredAt !== null && request.escalatedAt !== null,
     items: items
       .filter((item) => item.requestId === request.id)
       .map((item) => ({
@@ -155,7 +156,8 @@ export const OPTION_REFUND_OPEN_UNIQUE = 'option_refund_requests_open_unique';
 
 /**
  * 신청에 답한다(예약 줄을 잠근 트랜잭션에서): 신청은 답함, 옵션마다 돌려줌·거절. 거절이 없으면 사유는 남기지 않는다.
- * 원장님 답 기다림이 아니면(그 사이 넘어갔거나 닫힘) 바꾸지 않고 false
+ * 원장님 답 기다림이 아니면(그 사이 넘어갔거나 닫힘) 바꾸지 않고 false.
+ * 운영자가 대신 답하면(byAdmin) 운영자 확인인 신청도 받고, 넘기는 작업이 돌기 전이면 넘긴 시각을 같이 채운다
  */
 export async function answerOptionRefundRequest(
   tx: Pick<Db, 'update'>,
@@ -166,6 +168,8 @@ export async function answerOptionRefundRequest(
     rejectReason: string | null;
     /** 답한 계정(profiles.id) */
     answeredBy: string;
+    /** 운영자가 대신 답한다. 안 주면 원장님 답이다 */
+    byAdmin?: boolean;
     now: Date;
   },
 ): Promise<boolean> {
@@ -176,9 +180,18 @@ export async function answerOptionRefundRequest(
       answeredAt: input.now,
       answeredBy: input.answeredBy,
       rejectReason: input.rejectedOptionIds.length > 0 ? input.rejectReason : null,
+      ...(input.byAdmin && {
+        escalatedAt: sql`coalesce(${optionRefundRequests.escalatedAt}, ${input.now.toISOString()}::timestamptz)`,
+      }),
     })
     .where(
-      and(eq(optionRefundRequests.id, input.requestId), eq(optionRefundRequests.status, 'pending')),
+      and(
+        eq(optionRefundRequests.id, input.requestId),
+        inArray(
+          optionRefundRequests.status,
+          input.byAdmin ? ['pending', 'admin_review'] : ['pending'],
+        ),
+      ),
     )
     .returning({ id: optionRefundRequests.id });
   if (answered.length === 0) return false;

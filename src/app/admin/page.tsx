@@ -11,6 +11,8 @@ import { formatKstDateTime } from '@/lib/time';
 import { ensureAdminPage } from '@/server/auth';
 import { INACTIVE_SHOP_DAYS } from '@/server/policy/admin';
 
+import { OPTION_REFUNDS_PATH } from './disputes/option-refunds/format';
+import { countOptionRefundReviews } from './disputes/option-refunds/queries';
 import { selectOpenDisputeSummary } from './disputes/queries';
 import { countOpenInquiries } from './inquiries/queries';
 import { countOpenReports } from './reports/queries';
@@ -29,7 +31,7 @@ const PAUSED_SHOPS_SHOWN = 3;
 const INACTIVE_SHOPS_SHOWN = 5;
 
 // 운영자 첫 화면. 날마다 확인할 일을 카드로 모아 보고, 누르면 그 화면으로 간다(11/20).
-// 입점 승인(A-101) 대기, 결제·환불 확인(#373 ①), 확인 중인 이의제기(A-104), 정산 보류(#373 ②), 미수 패널티(A-105),
+// 입점 승인(A-101) 대기, 결제·환불 확인(#373 ①), 확인 중인 이의제기(A-104), 넘어온 옵션 환불 신청(S-111 ③), 정산 보류(#373 ②), 미수 패널티(A-105),
 // 게시 멈춘 샵(#373 ④), 확인 중인 신고(A-111), 활동이 줄어든 샵(A-112). 예약 작업 경고와 알림 확인은 모든 운영자 화면 위쪽에 따로 뜬다.
 // 고객 정보는 읽지 않아서 열람 기록은 남기지 않는다. 관리자가 아니면 404(<Suspense> 안에서 확인). PC 기준
 export default function AdminHomePage() {
@@ -45,6 +47,9 @@ export default function AdminHomePage() {
         </Suspense>
         <Suspense fallback={<CardSkeleton />}>
           <OpenDisputesCard />
+        </Suspense>
+        <Suspense fallback={<CardSkeleton />}>
+          <OptionRefundReviewsCard />
         </Suspense>
         <Suspense fallback={<CardSkeleton />}>
           <OpenReportsCard />
@@ -117,6 +122,27 @@ async function OpenDisputesCard() {
       {oldestReceivedAt ? (
         <p className="mt-1 text-sm text-muted-foreground">
           가장 오래된 접수 {formatKstDateTime(oldestReceivedAt)}
+        </p>
+      ) : null}
+    </LinkCard>
+  );
+}
+
+async function OptionRefundReviewsCard() {
+  await ensureAdminPage();
+  const { count, oldestAt } = await countOptionRefundReviews(getDb(), await getRequestNow());
+  return (
+    <LinkCard
+      href={OPTION_REFUNDS_PATH}
+      title="옵션 환불 신청"
+      description="원장님이 답하지 않았거나 노쇼로 처리돼 넘어왔어요. 답할 때까지 정산하지 않아요"
+    >
+      <p className="text-2xl font-bold">
+        답할 신청 <span className={count > 0 ? 'text-destructive' : 'text-primary'}>{count}</span>건
+      </p>
+      {oldestAt ? (
+        <p className="mt-1 text-sm text-muted-foreground">
+          가장 오래된 신청 {formatKstDateTime(oldestAt)}에 넘어옴
         </p>
       ) : null}
     </LinkCard>

@@ -16,17 +16,14 @@ import { VISIT_RESULTS } from '@/db/schema';
 import { getRequestNow } from '@/lib/request-time';
 import type { Result } from '@/lib/result';
 import { requireOwner } from '@/server/auth';
-import {
-  notifyNoShow,
-  notifyOptionRefundEscalated,
-  notifyOptionRefundRejected,
-} from '@/server/notifications/alerts';
+import { notifyNoShow } from '@/server/notifications/alerts';
 import { optionIdsSchema } from '@/server/payments/options';
 import { OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
 import { runOptionSkippedRefund } from '@/server/refunds/option-refund-flow';
 
 import { visitFail } from './errors';
 import type { RecordedVisit, VisitResult } from './types';
+import { notifyVisitOptionRefund } from './visit-option-refund';
 import { recordVisitInTx } from './visit-store';
 
 const resultSchema = z.enum(VISIT_RESULTS);
@@ -67,24 +64,16 @@ export async function recordVisit(input: {
       recordedBy: auth.data.userId,
       now,
       skippedOptionIds,
-      optionRefund: { answeredBy: auth.data.userId, rejectReason: rejectReason.data || null },
+      optionRefund: {
+        answeredBy: auth.data.userId,
+        rejectReason: rejectReason.data || null,
+        byAdmin: false,
+      },
     }),
   );
   if (recorded.ok && result.data === 'no_show') notifyNoShow(db, reservationId.data);
-  const answer = recorded.ok ? recorded.data.optionRefund : undefined;
-  if (answer?.escalated) {
-    notifyOptionRefundEscalated(db, {
-      reservationId: reservationId.data,
-      requestId: answer.requestId,
-    });
-  } else if (answer && answer.rejectedOptionNames.length > 0 && answer.disputeDeadlineAt) {
-    notifyOptionRefundRejected(db, {
-      reservationId: reservationId.data,
-      requestId: answer.requestId,
-      rejectedOptionNames: answer.rejectedOptionNames,
-      partly: answer.refundedOptionNames.length > 0,
-      disputeDeadlineAt: new Date(answer.disputeDeadlineAt),
-    });
+  if (recorded.ok) {
+    notifyVisitOptionRefund(db, reservationId.data, recorded.data.optionRefund, { byAdmin: false });
   }
   if (recorded.ok && skippedOptionIds.length > 0) {
     await runOptionSkippedRefund(db, reservationId.data, now);
