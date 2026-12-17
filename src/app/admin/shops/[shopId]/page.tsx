@@ -24,6 +24,7 @@ import { maskPhone } from '@/lib/phone';
 import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
+import { deletedDocOriginalPath } from '@/server/storage/paths';
 import { getBusinessDocUrl } from '@/server/storage/upload';
 import { adminNoticeText, bankName, categoryLabel } from '@/server/policy';
 
@@ -151,7 +152,11 @@ async function ReviewDetail({
             ]}
           />
           {detail.status === 'pending' ? (
-            <ReviewActions shopId={detail.shopId} shopName={detail.shop.name} />
+            <ReviewActions
+              shopId={detail.shopId}
+              shopName={detail.shop.name}
+              docDeleted={deletedDocOriginalPath(detail.business.businessDocPath ?? '') !== null}
+            />
           ) : null}
         </CardContent>
       </Card>

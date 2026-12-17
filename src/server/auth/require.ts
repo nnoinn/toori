@@ -3,9 +3,16 @@
 //
 // 예: const auth = await requireShopOwner(shopId);
 //     if (!auth.ok) return auth;
+//
+// 원장님 쪽 함수는 할 수 있는 사람에 맞춰 셋 중 하나를 고른다(S-415 권한 표, 연결 32). 모두 세션의 샵만 통과한다.
+// - 원장님만: requireOwner·requireShopOwner. 서브관리자는 막힌다. 어느 것인지 정하지 않았으면 이것을 쓴다
+// - 원장님·매니저: requireManager·requireShopManager
+// - 연결된 모두(디자이너 포함): requireMember·requireShopMember. 디자이너는 자기 디자이너 것만 다루므로, 매물·예약을 다루면
+//   canHandleDesigner(한 건)나 ownDesignerCondition(목록)을 꼭 같이 쓴다(designer-scope.ts)
 
 import 'server-only';
 
+import type { ShopActorRole } from '@/db/schema/members';
 import { fail, ok, type Result } from '@/lib/result';
 
 import { type CurrentAccount, getCurrentAccount } from './current-account';
@@ -17,6 +24,11 @@ export const AUTH_ERRORS = {
   WRONG_MODE_OWNER: '원장님 계정으로 들어와 주세요',
   NO_CUSTOMER_ACCOUNT: '약관 동의 후 이용할 수 있어요',
   NO_OWNER_ACCOUNT: '원장님 가입을 먼저 해 주세요',
+  /** 원장님 쪽 계정은 있는데 연결된 샵이 없다(나왔거나 내보내진 계정, S-415) */
+  NO_SHOP: '연결된 샵이 없어요',
+  OWNER_ONLY: '원장님만 할 수 있어요',
+  MANAGER_ONLY: '원장님이나 매니저만 할 수 있어요',
+  /** 남의 샵이거나, 디자이너가 자기 디자이너 것이 아닌 매물·예약을 다룬다 */
   FORBIDDEN: '접근 권한이 없어요',
 } as const;
 
@@ -31,17 +43,44 @@ export async function requireCustomer(): Promise<Result<{ userId: string; custom
 
 export type OwnerAuth = { userId: string; ownerId: string; shopId: string };
 
-/** 원장님 함수 */
+/** 샵에 연결된 계정(원장님·매니저·디자이너). ownerId는 그 사람의 원장님 쪽 계정 id다(샵 주인이 아닐 수 있다) */
+export type MemberAuth = OwnerAuth & {
+  role: ShopActorRole;
+  /** 연결된 디자이너 id. 원장님과 매니저만인 계정은 null */
+  designerId: string | null;
+};
+
+/** 원장님만 하는 함수(정산·계좌·사업자 정보·통계·초대·탈퇴·원장님 사정 취소 등). 매니저·디자이너면 OWNER_ONLY */
 export async function requireOwner(): Promise<Result<OwnerAuth>> {
-  return checkOwner(await getCurrentAccount());
+  return ownerOnly(checkMember(await getCurrentAccount()));
 }
 
-/** 원장님 함수 중 특정 샵의 데이터를 다룰 때. 그 샵의 주인인지까지 확인한다 */
+/** 원장님만 하는 함수 중 특정 샵의 데이터를 다룰 때. 그 샵의 주인인지까지 확인한다 */
 export async function requireShopOwner(shopId: string): Promise<Result<OwnerAuth>> {
-  const result = checkOwner(await getCurrentAccount());
-  if (!result.ok) return result;
-  if (result.data.shopId !== shopId) return fail('FORBIDDEN', AUTH_ERRORS.FORBIDDEN);
-  return result;
+  return ownerOnly(inShop(checkMember(await getCurrentAccount()), shopId));
+}
+
+/** 원장님·매니저가 하는 함수(샵 정보·메뉴·디자이너 목록 등). 디자이너면 MANAGER_ONLY */
+export async function requireManager(): Promise<Result<MemberAuth>> {
+  return managerOnly(checkMember(await getCurrentAccount()));
+}
+
+/** 원장님·매니저가 하는 함수 중 특정 샵의 데이터를 다룰 때 */
+export async function requireShopManager(shopId: string): Promise<Result<MemberAuth>> {
+  return managerOnly(inShop(checkMember(await getCurrentAccount()), shopId));
+}
+
+/**
+ * 샵에 연결된 모두가 부르는 함수. 통과해도 디자이너는 자기 디자이너 것만 다룬다:
+ * 매물·예약을 읽거나 바꾸면 canHandleDesigner·ownDesignerCondition으로 한 번 더 확인한다
+ */
+export async function requireMember(): Promise<Result<MemberAuth>> {
+  return checkMember(await getCurrentAccount());
+}
+
+/** 샵에 연결된 모두가 부르는 함수 중 특정 샵의 데이터를 다룰 때. 디자이너는 requireMember처럼 한 번 더 확인한다 */
+export async function requireShopMember(shopId: string): Promise<Result<MemberAuth>> {
+  return inShop(checkMember(await getCurrentAccount()), shopId);
 }
 
 /** 운영자 함수. 계정 종류(모드)와 상관없이 profiles.is_admin으로 판단한다 */
@@ -55,12 +94,37 @@ export async function requireAdmin(): Promise<Result<{ userId: string }>> {
   return ok({ userId: account.userId });
 }
 
-function checkOwner(account: CurrentAccount | null): Result<OwnerAuth> {
+/** 원장님 모드로 들어왔고 샵에 연결된 계정인지. 다른 확인이 모두 이것부터 본다 */
+function checkMember(account: CurrentAccount | null): Result<MemberAuth> {
   if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
   if (account.mode !== 'owner') return fail('WRONG_MODE', AUTH_ERRORS.WRONG_MODE_OWNER);
-  // 원장님 계정과 샵은 가입 때 한 트랜잭션으로 만들어지므로 둘 중 하나라도 없으면 가입 전이다
-  if (!account.ownerId || !account.shopId) {
-    return fail('NO_OWNER_ACCOUNT', AUTH_ERRORS.NO_OWNER_ACCOUNT);
+  if (!account.ownerId) return fail('NO_OWNER_ACCOUNT', AUTH_ERRORS.NO_OWNER_ACCOUNT);
+  if (!account.shopId || !account.shopRole) return fail('NO_SHOP', AUTH_ERRORS.NO_SHOP);
+  return ok({
+    userId: account.userId,
+    ownerId: account.ownerId,
+    shopId: account.shopId,
+    role: account.shopRole,
+    designerId: account.designer?.id ?? null,
+  });
+}
+
+function inShop(member: Result<MemberAuth>, shopId: string): Result<MemberAuth> {
+  if (member.ok && member.data.shopId !== shopId) return fail('FORBIDDEN', AUTH_ERRORS.FORBIDDEN);
+  return member;
+}
+
+function ownerOnly(member: Result<MemberAuth>): Result<OwnerAuth> {
+  if (!member.ok) return member;
+  const { userId, ownerId, shopId, role } = member.data;
+  return role === 'owner'
+    ? ok({ userId, ownerId, shopId })
+    : fail('OWNER_ONLY', AUTH_ERRORS.OWNER_ONLY);
+}
+
+function managerOnly(member: Result<MemberAuth>): Result<MemberAuth> {
+  if (member.ok && member.data.role === 'designer') {
+    return fail('MANAGER_ONLY', AUTH_ERRORS.MANAGER_ONLY);
   }
-  return ok({ userId: account.userId, ownerId: account.ownerId, shopId: account.shopId });
+  return member;
 }

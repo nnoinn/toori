@@ -17,9 +17,19 @@ import { approveShopAction, rejectShopAction } from './actions';
 
 // 승인 대기 샵의 승인·반려 버튼(A-101). 누르면 확인 창에서 한 번 더 확인한다.
 // 성공하면 서버 함수가 화면을 새로 읽게 해서 상태가 바뀌고 이 버튼은 사라진다.
-export function ReviewActions({ shopId, shopName }: { shopId: string; shopName: string }) {
+// docDeleted: 등록증 파일을 이미 지운 샵(#723). 승인할 수 없어서 [승인]을 막고 이유를 보여 준다.
+export function ReviewActions({
+  shopId,
+  shopName,
+  docDeleted,
+}: {
+  shopId: string;
+  shopName: string;
+  docDeleted: boolean;
+}) {
   const [open, setOpen] = useState<'approve' | 'reject' | null>(null);
   const [reason, setReason] = useState('');
+  const [deleteDoc, setDeleteDoc] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -30,6 +40,7 @@ export function ReviewActions({ shopId, shopName }: { shopId: string; shopName: 
       if (result.ok) {
         setOpen(null);
         setReason('');
+        setDeleteDoc(false);
       } else {
         setMessage(result.error.message);
       }
@@ -39,11 +50,18 @@ export function ReviewActions({ shopId, shopName }: { shopId: string; shopName: 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex gap-2">
-        <Button onClick={() => setOpen('approve')}>승인</Button>
+        <Button disabled={docDeleted} onClick={() => setOpen('approve')}>
+          승인
+        </Button>
         <Button variant="destructive" onClick={() => setOpen('reject')}>
           반려
         </Button>
       </div>
+      {docDeleted ? (
+        <p className="text-sm text-muted-foreground">
+          등록증 파일을 지워서 승인할 수 없어요. 새 등록증을 올려 달라고 반려해 주세요.
+        </p>
+      ) : null}
       {message && open === null ? (
         <p role="alert" className="text-sm text-destructive">
           {message}
@@ -94,6 +112,23 @@ export function ReviewActions({ shopId, shopName }: { shopId: string; shopName: 
               rows={4}
             />
           </div>
+          {docDeleted ? null : (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={deleteDoc}
+                onChange={(event) => setDeleteDoc(event.target.checked)}
+              />
+              <span className="flex flex-col gap-0.5">
+                등록증 파일도 지우기
+                <span className="text-muted-foreground">
+                  주민등록번호 뒷자리가 보이는 등록증이면 골라 주세요. 지운 파일은 되돌릴 수 없고,
+                  원장님은 새 등록증을 올려야 다시 신청할 수 있어요.
+                </span>
+              </span>
+            </label>
+          )}
           {message ? (
             <p role="alert" className="text-sm text-destructive">
               {message}
@@ -106,7 +141,7 @@ export function ReviewActions({ shopId, shopName }: { shopId: string; shopName: 
             <Button
               variant="destructive"
               disabled={pending || reason.trim() === ''}
-              onClick={() => run(() => rejectShopAction(shopId, reason))}
+              onClick={() => run(() => rejectShopAction(shopId, reason, { deleteDoc }))}
             >
               반려하기
             </Button>

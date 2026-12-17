@@ -87,6 +87,8 @@ export const readMenuItemSchema = z.object({
   serviceType: z.string().max(READ_MENU_TEXT_MAX.serviceType).nullable(),
   /** 이름 옆에 적힌 설명(예: "샴푸 포함"). 없으면 빈 글자 */
   note: z.string().max(READ_MENU_TEXT_MAX.note),
+  /** 사진이 흐리거나 가려져 이름·가격을 확실히 읽지 못한 줄(2차 모델로 다시 읽은 뒤에도 남으면 초안에서 확인, 12/16) */
+  unsure: z.boolean(),
   /** 그 메뉴에 붙는 추가 요금(예: 기장 추가). 메뉴 하나에 EXTRA_OPTIONS_PER_MENU줄까지 */
   options: z.array(readMenuOptionSchema).max(EXTRA_OPTIONS_PER_MENU),
 });
@@ -95,6 +97,7 @@ export type ReadMenuItem = z.infer<typeof readMenuItemSchema>;
 
 /** 초안 줄의 "확인 필요" 이유 */
 export type MenuDraftCheck =
+  | 'unsure'
   | 'noName'
   | 'priceRange'
   | 'noPrice'
@@ -169,6 +172,7 @@ export function toMenuDraft(
       continue;
     }
     const checks: MenuDraftCheck[] = [];
+    if (item.unsure) checks.push('unsure');
     if (!name) checks.push('noName');
     const priceRange = item.price === null ? '' : tidy(item.priceRange);
     if (item.price === null) checks.push('noPrice');
@@ -219,6 +223,8 @@ export function toMenuDraft(
 /** 초안 줄의 "확인 필요" 안내 문구 */
 export function draftCheckText(check: MenuDraftCheck, row: MenuDraftRow): string {
   switch (check) {
+    case 'unsure':
+      return '사진이 흐려서 확실하지 않아요. 사진과 비교해 이름과 가격을 확인해 주세요';
     case 'noName':
       return '사진에서 메뉴 이름을 읽지 못했어요. 서비스 이름을 입력해 주세요';
     case 'priceRange':

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { hasAccountFor, parseAccountMode, toSwitchableMode } from './account-mode';
 import type { CurrentAccount } from './current-account';
-import { afterLoginPath, customerJoinPath, loginPath } from './paths';
+import { afterLoginPath, customerJoinPath, loginPath, ownerInvitePath } from './paths';
 
 function account(extra: Partial<CurrentAccount> = {}): CurrentAccount {
   return {
@@ -14,6 +14,8 @@ function account(extra: Partial<CurrentAccount> = {}): CurrentAccount {
     customerId: null,
     ownerId: null,
     shopId: null,
+    shopRole: null,
+    designer: null,
     isAdmin: false,
     ...extra,
   };
@@ -36,11 +38,12 @@ describe('parseAccountMode', () => {
 });
 
 describe('hasAccountFor', () => {
-  it('고객은 customerId, 원장님은 ownerId와 shopId가 모두 있어야 한다', () => {
+  it('고객은 customerId, 원장님은 ownerId가 있어야 한다. 샵이 없는 원장님 쪽 계정도 있는 계정이다(S-415)', () => {
     expect(hasAccountFor(null, 'customer')).toBe(false);
     expect(hasAccountFor(account({ customerId: 'c' }), 'customer')).toBe(true);
     expect(hasAccountFor(account({ customerId: 'c' }), 'owner')).toBe(false);
-    expect(hasAccountFor(account({ ownerId: 'o' }), 'owner')).toBe(false);
+    expect(hasAccountFor(account({ ownerId: 'o' }), 'customer')).toBe(false);
+    expect(hasAccountFor(account({ ownerId: 'o' }), 'owner')).toBe(true);
     expect(hasAccountFor(account({ ownerId: 'o', shopId: 's' }), 'owner')).toBe(true);
   });
 
@@ -99,5 +102,27 @@ describe('afterLoginPath (로그인 콜백이 보낼 곳)', () => {
     const owner = account({ ownerId: 'o', shopId: 's' });
     expect(afterLoginPath(owner, 'owner', '/owner/slots')).toBe('/owner/slots');
     expect(afterLoginPath(owner, 'owner', '//evil.example')).toBe('/owner');
+  });
+
+  it('원장님 쪽 계정은 있는데 샵이 없으면 고르는 화면으로 보낸다(S-415)', () => {
+    const left = account({ ownerId: 'o' });
+    expect(afterLoginPath(left, 'owner', '/owner/slots')).toBe('/owner/start');
+    // 고객으로 들어오면 원장님 쪽 샵은 상관없다
+    expect(afterLoginPath({ ...left, customerId: 'c' }, 'customer', '/slots/a')).toBe('/slots/a');
+  });
+
+  it('초대 받기 화면에서 왔으면 원장님 쪽 계정이나 샵이 없어도 그 화면으로 돌아간다(MEMBER-02)', () => {
+    const invite = ownerInvitePath('abc_123-XYZ');
+    expect(invite).toBe('/owner/invite/abc_123-XYZ');
+    for (const who of [null, account(), account({ ownerId: 'o' })]) {
+      expect(afterLoginPath(who, 'owner', invite)).toBe(invite);
+    }
+    // 고객으로 로그인했으면 고객 약관 화면이 먼저다
+    expect(afterLoginPath(account(), 'customer', invite)).toBe(
+      '/join?next=%2Fowner%2Finvite%2Fabc_123-XYZ',
+    );
+    // 초대 화면처럼 시작하지만 다른 주소로 풀리는 것은 초대 화면이 아니다
+    expect(afterLoginPath(account(), 'owner', '/owner/invite/../slots')).toBe('/owner/join');
+    expect(afterLoginPath(account(), 'owner', '/owner/invited')).toBe('/owner/join');
   });
 });

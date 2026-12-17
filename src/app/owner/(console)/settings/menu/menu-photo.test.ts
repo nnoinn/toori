@@ -19,6 +19,7 @@ const read = (overrides: Partial<ReadMenuItem> = {}): ReadMenuItem => ({
   durationGuessed: false,
   serviceType: 'cut',
   note: '',
+  unsure: false,
   options: [],
   ...overrides,
 });
@@ -95,6 +96,16 @@ describe('toMenuDraft: 사진에서 읽은 줄 → 초안 (S-109)', () => {
     expect(row.checks).toEqual(['noPrice']);
     expect(draftCheckText('noPrice', row)).toBe(
       '사진에서 가격을 읽지 못했어요. 정가를 입력해 주세요',
+    );
+  });
+
+  it('흐려서 확실하지 않은 줄은 값은 그대로 넣고 사진과 비교해 확인하라는 표시를 맨 앞에 붙인다 (12/16, #869)', () => {
+    const [row] = toMenuDraft('hair', [read({ unsure: true, price: null })], []).rows;
+    expect(row.input.name).toBe('디자인 커트');
+    expect(row.include).toBe(true);
+    expect(row.checks).toEqual(['unsure', 'noPrice']);
+    expect(draftCheckText('unsure', row)).toBe(
+      '사진이 흐려서 확실하지 않아요. 사진과 비교해 이름과 가격을 확인해 주세요',
     );
   });
 
