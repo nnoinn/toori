@@ -306,13 +306,13 @@ describe('readFilesWith 다시 부르기(최대 1번)', () => {
   });
 });
 
-describe('2차 확인 모델 (12/15 nnoinn, #857)', () => {
-  it('운영에서만, 등록증만 Sonnet으로 다시 읽는다. 시험용 모델 바꾸기는 무시한다', () => {
+describe('2차 확인 모델 (12/15 nnoinn #857, 메뉴판 12/16 #869)', () => {
+  it('운영에서만 등록증과 메뉴판을 Sonnet으로 다시 읽는다. 시험용 모델 바꾸기는 무시한다', () => {
     const production = { VERCEL_ENV: 'production', VERCEL: '1', AI_MODEL_OVERRIDE: 'haiku' };
     expect(chooseRecheckModel('business_doc', production)).toBe(AI_MODELS.sonnet);
-    expect(chooseRecheckModel('menu_photo', production)).toBeNull();
+    expect(chooseRecheckModel('menu_photo', production)).toBe(AI_MODELS.sonnet);
     expect(recheckReaderFor('business_doc', production)).toBeTypeOf('function');
-    expect(recheckReaderFor('menu_photo', production)).toBeNull();
+    expect(recheckReaderFor('menu_photo', production)).toBeTypeOf('function');
   });
 
   it('운영이 아니면(미리보기·로컬·테스트) 다시 읽지 않는다', () => {
@@ -323,6 +323,7 @@ describe('2차 확인 모델 (12/15 nnoinn, #857)', () => {
     ]) {
       expect(chooseRecheckModel('business_doc', env)).toBeNull();
       expect(recheckReaderFor('business_doc', env)).toBeNull();
+      expect(recheckReaderFor('menu_photo', env)).toBeNull();
     }
   });
 

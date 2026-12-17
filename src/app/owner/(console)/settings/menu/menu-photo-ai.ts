@@ -5,6 +5,8 @@
 // - 연결부(createMenuPhotoAiReader): AI 파일 읽기 공통 함수 readFilesWithAi(src/server/ai/read-files.ts, 강규민, 연결 30)를 받아
 //   사진 창이 쓰는 읽기 함수(MenuPhotoReader)로 바꾼다. menu-photo-reader.ts의 getMenuPhotoReader가 키가 있으면 이것을 돌려준다.
 //   비용 안전장치(키·모델·사진 수·한도·다시 부르기·기록)는 공통 함수 안에 있다(기술 가이드 2장).
+// - 2차 확인(needsMenuRecheck, 12/16 nnoinn #869): 싼 모델(Haiku)로 먼저 읽고, 모델 때문에 못 읽은 것으로 보이면
+//   2차 모델(Sonnet, AI_RECHECK_MODEL_BY_PURPOSE.menu_photo)로 한 번 더 읽는다. 운영에서만 하고, 등록증(A-115)과 같은 방식이다.
 // 자동 테스트는 진짜 AI를 부르지 않고 정해 둔 답을 돌려주는 가짜 공통 함수를 쓴다(menu-photo-ai.test.ts).
 
 import 'server-only';
@@ -29,7 +31,7 @@ import {
   readMenuItemSchema,
   type ReadMenuOption,
 } from './menu-photo';
-import type { MenuPhotoReader } from './menu-photo-reader';
+import type { MenuPhoto, MenuPhotoReader } from './menu-photo-reader';
 
 /**
  * AI가 돌려줄 답 모양. Claude API 구조화 응답이 받는 기본 모양(글자·숫자·null·목록·묶음)만 쓴다.
@@ -47,6 +49,8 @@ export const menuPhotoAnswerSchema = z.object({
       typicalMinutes: z.number().nullable(),
       serviceType: z.string().nullable(),
       note: z.string().nullable(),
+      /** 사진이 흐리거나 가려져 이 줄의 이름·가격을 확실히 읽지 못했는지(12/16, 2차 확인과 초안 '확인 필요') */
+      unsure: z.boolean(),
       /** 추가 요금(S-111 옵션 초안). 메뉴 옵션(ExtraOption)과 같은 이름·금액·묶음이다 */
       options: z.array(
         z.object({ name: z.string(), amount: z.number().nullable(), group: z.string().nullable() }),
@@ -72,13 +76,14 @@ export function buildMenuPhotoInstruction(category: ShopCategory): string {
     '',
     '칸마다 적을 것',
     '- name: 메뉴 이름. 사진에 적힌 글자 그대로 적어요. 이름 옆 괄호에 적힌 소요 시간(예: "(30분)")은 name에 넣지 않고 durationMinutes에 적어요. 이름을 읽을 수 없으면 짐작하지 않고 빈 글자("")예요.',
-    '- price: 정가(원)를 숫자로 적어요. "25,000원"과 "2.5만"은 25000이에요. "15,000~20,000"이나 "15,000부터"처럼 범위면 가장 낮은 값을 적어요. 할인가와 정가가 같이 있으면 정가를 적어요. 가격이 없거나 읽기 어려우면 짐작하지 않고 null이에요.',
+    '- price: 정가(원)를 숫자로 적어요. "25,000원"과 "2.5만"은 25000이에요. "15,000~20,000"이나 "15,000부터"처럼 범위면 가장 낮은 값을 적어요. 할인가와 정가가 같이 있으면 정가를 적어요. 메뉴판에 "(단위: 천원)"이 적혀 있으면 적힌 숫자에 1,000을 한 번만 곱해요("25"는 25000, "60"은 60000). "(단위: 만원)"이면 10,000을 곱해요("2.5"는 25000). "가격 문의"·"상담 후 결정"처럼 가격 대신 글자가 적혀 있거나, 가격이 없거나 읽기 어려우면 짐작하지 않고 null이에요.',
     '- priceRange: 가격이 범위로 적혀 있으면 사진의 가격 글자 그대로(예: "15,000~20,000"), 아니면 null이에요. 기장별로 가격이 따로 적혀 있으면(예: "숏 80,000 / 롱 120,000") 가장 낮은 가격을 price에, 가격 글자를 여기에 적어요.',
     '- durationMinutes: 그 메뉴의 소요 시간이 사진에 적혀 있으면 분으로 적어요("1시간 30분"은 90). 적혀 있지 않거나 읽기 어려우면 null이에요.',
     '- durationWritten: 그 메뉴의 소요 시간이 사진에 적혀 있으면 읽기 어려워도 true, 적혀 있지 않으면 false예요.',
     '- typicalMinutes: 사진과 상관없이, 이 시술에 보통 걸리는 시간을 분으로 적어요(예: 커트 60, 펌 150). 어떤 시술인지 모르면 null이에요.',
     `- serviceType: 이 목록에서 가장 가까운 key 하나를 적어요. 고르기 어려우면 null이에요. ${serviceTypes}`,
     '- note: 메뉴 이름 옆의 짧은 설명(예: "샴푸 포함"). 없으면 null이에요.',
+    '- unsure: 사진이 흐리거나 가려지거나 잘려서 이 줄의 이름이나 가격을 확실히 읽었는지 자신이 없으면 true, 또렷하게 읽었으면 false예요.',
     '- options: 그 메뉴에 조건에 따라 더 받는 요금(예: 기장 추가, 숱 추가). 한 줄에 name(예: "어깨 아래 기장"), amount(더 받는 금액, 원), group(그중 하나만 고르는 묶음 이름, 예: "기장 추가". 묶음이 아니면 null)을 적어요. amount는 사진에 적힌 금액만 적고, 금액이 적혀 있지 않거나 읽기 어려우면 짐작하지 않고 null이에요. 금액이 적혀 있지 않은 추가 요금(예: "숱 많으면 추가 요금 별도")도 담아요. 이름을 읽기 어려우면 빈 글자예요. 없으면 빈 목록이에요.',
     '',
     '지킬 것',
@@ -86,6 +91,7 @@ export function buildMenuPhotoInstruction(category: ShopCategory): string {
     '- typicalMinutes만 사진이 아니라 시술에 대한 일반적인 짐작이에요. 다른 칸은 사진에서 읽은 것만 적어요.',
     '- 이름을 읽지 못했어도 가격이나 소요 시간 같은 다른 칸을 읽었으면 그 줄은 남겨요.',
     '- "기장 추가 +5,000"처럼 다른 메뉴에 더하는 요금은 메뉴로 담지 않고, 그 요금이 붙는 메뉴의 options에 담아요. 여러 메뉴에 붙으면 붙는 메뉴마다 담아요.',
+    '- 커트·펌·염색, CUT·CARE처럼 메뉴 여러 개를 묶는 소제목은 메뉴가 아니라서 담지 않아요. 사진을 나눠 찍어 소제목이 사진 가운데에 있어도 같아요. 소제목을 메뉴 이름 앞에 붙이지도 않아요(name은 그 줄에 적힌 메뉴 이름만). 가격 칸에 "가격 문의"처럼 글자가 있는 줄은 메뉴예요.',
     '- 가게 이름, 주소, 전화번호, 영업시간, 이벤트나 안내 문구는 담지 않아요.',
     `- 메뉴가 ${rows}개보다 많으면 위에서부터 ${rows}개까지만 담아요.`,
     '- 메뉴판이 아니거나 글자를 읽을 수 없으면 items를 빈 목록으로 줘요.',
@@ -155,6 +161,7 @@ export function toReadMenuItems(category: ShopCategory, answer: MenuPhotoAnswer)
       durationGuessed,
       serviceType: isServiceTypeOf(category, serviceType) ? serviceType : null,
       note: tidy(item.note).slice(0, READ_MENU_TEXT_MAX.note),
+      unsure: item.unsure,
       options,
     });
     return read.success ? [read.data] : [];
@@ -183,19 +190,49 @@ function failFromAi(code: string): Result<never> {
  */
 export function createMenuPhotoAiReader(
   readFiles: ReadFilesWithAi<MenuPhotoAnswer>,
+  recheck: ReadFilesWithAi<MenuPhotoAnswer> | null = null,
 ): MenuPhotoReader {
   return async (photo, category, ownerId) => {
-    // 메뉴판은 사진 창이 사진만 한 장씩 읽어서 늘 사진 한 장이다(공통 함수는 5장·PDF까지 받는다)
-    const read = await readFiles({
-      purpose: 'menu_photo',
-      ownerId,
-      files: [photo],
-      instruction: buildMenuPhotoInstruction(category),
-      schema: menuPhotoAnswerSchema,
-    });
-    if (!read.ok) return failFromAi(read.error.code);
-    const answer = menuPhotoAnswerSchema.safeParse(read.data.value);
-    if (!answer.success) return fail('MENU_PHOTO_UNREADABLE', MENU_PHOTO_ERRORS.unreadable);
-    return ok(toReadMenuItems(category, answer.data));
+    const first = await readMenuPhoto(readFiles, photo, category, ownerId);
+    if (!recheck || !needsMenuRecheck(first)) return first;
+    // 2차를 부르지 못하거나(오류·한도) 읽지 못하면 첫 결과를 쓴다. 원장님은 초안 표의 '확인 필요'로 고친다
+    const second = await readMenuPhoto(recheck, photo, category, ownerId);
+    return second.ok ? second : first;
   };
+}
+
+/** 사진 한 장을 한 모델로 읽는다 */
+async function readMenuPhoto(
+  readFiles: ReadFilesWithAi<MenuPhotoAnswer>,
+  photo: MenuPhoto,
+  category: ShopCategory,
+  ownerId: string,
+): Promise<Result<ReadMenuItem[]>> {
+  // 메뉴판은 사진 창이 사진만 한 장씩 읽어서 늘 사진 한 장이다(공통 함수는 5장·PDF까지 받는다)
+  const read = await readFiles({
+    purpose: 'menu_photo',
+    ownerId,
+    files: [photo],
+    instruction: buildMenuPhotoInstruction(category),
+    schema: menuPhotoAnswerSchema,
+  });
+  if (!read.ok) return failFromAi(read.error.code);
+  const answer = menuPhotoAnswerSchema.safeParse(read.data.value);
+  if (!answer.success) return fail('MENU_PHOTO_UNREADABLE', MENU_PHOTO_ERRORS.unreadable);
+  return ok(toReadMenuItems(category, answer.data));
+}
+
+/**
+ * 첫 결과를 2차 모델로 한 번 더 읽을지(12/16 nnoinn, stage3-spec S-109 '모델과 2차 확인'). 🟡 기준은 캡처 시험 결과로 다시 정한다.
+ * - 읽지 못함이거나 메뉴 줄이 하나도 없음
+ * - 가격을 못 읽은 줄(가격·가격 범위가 모두 빈 줄)이 있음. 소제목을 메뉴 줄로 읽으면 보통 여기에 걸린다
+ * - AI가 '흐려서 확실하지 않다'(unsure)고 표시한 줄이 있음
+ * 한도·키 없음·오류(MENU_PHOTO_UNAVAILABLE·MENU_PHOTO_FAILED)는 다시 읽어도 같으니 다시 읽지 않는다
+ */
+export function needsMenuRecheck(read: Result<ReadMenuItem[]>): boolean {
+  if (!read.ok) return read.error.code === 'MENU_PHOTO_UNREADABLE';
+  return (
+    read.data.length === 0 ||
+    read.data.some((item) => (item.price === null && item.priceRange === '') || item.unsure)
+  );
 }

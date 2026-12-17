@@ -53,6 +53,10 @@ vi.mock('@/server/notifications/alerts', () => ({
   notifyVisitRecordedByAdmin: (_db: unknown, id: string, result: string, extra: unknown) =>
     state.notified.push(['recordedByAdmin', id, result, extra]),
   notifyNoShowReversed: (_db: unknown, id: string) => state.notified.push(['reversed', id]),
+  notifyOptionRefundEscalated: (_db: unknown, input: unknown) =>
+    state.notified.push(['escalated', input]),
+  notifyOptionRefundRejected: (_db: unknown, input: unknown) =>
+    state.notified.push(['rejected', input]),
 }));
 
 vi.mock('@/server/refunds/option-refund-flow', () => ({
@@ -131,6 +135,7 @@ describe('recordVisitAsAdmin', () => {
           recordedBy: 'admin-1',
           now: NOW,
           skippedOptionIds: [],
+          optionRefund: { answeredBy: 'admin-1', rejectReason: null, byAdmin: true },
         },
       },
     ]);
@@ -152,14 +157,24 @@ describe('recordVisitAsAdmin', () => {
     await recordVisitAsAdmin({ reservationId: RESERVATION, result: 'no_show', reason: '요청' });
     expect(state.notified).toEqual([
       ['noShow', RESERVATION],
-      ['recordedByAdmin', RESERVATION, 'no_show', { skippedOptionNames: [] }],
+      [
+        'recordedByAdmin',
+        RESERVATION,
+        'no_show',
+        { skippedOptionNames: [], rejectedOptionNames: [] },
+      ],
     ]);
 
     state.notified = [];
     state.visit = ok({ ...RECORDED, visitResult: 'visited' });
     await recordVisitAsAdmin({ reservationId: RESERVATION, result: 'visited', reason: '요청' });
     expect(state.notified).toEqual([
-      ['recordedByAdmin', RESERVATION, 'visited', { skippedOptionNames: [] }],
+      [
+        'recordedByAdmin',
+        RESERVATION,
+        'visited',
+        { skippedOptionNames: [], rejectedOptionNames: [] },
+      ],
     ]);
     // 옵션을 빼지 않았으면 환불을 부르지 않는다
     expect(state.optionRefunds).toEqual([]);
@@ -188,7 +203,7 @@ describe('recordVisitAsAdmin', () => {
           'recordedByAdmin',
           RESERVATION,
           'visited',
-          { skippedOptionNames: ['기장 추가', '클리닉'] },
+          { skippedOptionNames: ['기장 추가', '클리닉'], rejectedOptionNames: [] },
         ],
       ]);
       expect(state.optionRefunds).toEqual([
@@ -227,6 +242,129 @@ describe('recordVisitAsAdmin', () => {
       ).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
       expect(state.optionRefunds).toEqual([]);
       expect(state.notified).toEqual([]);
+    });
+  });
+
+  describe('옵션 환불 신청에 같이 답하기 (S-111 ③ 4번, #825)', () => {
+    const DEADLINE = '2026-11-19T00:00:00.000Z';
+    const answered = (optionRefund: unknown, visitResult = 'visited') =>
+      ok({ ...RECORDED, visitResult, skippedOptionNames: ['기장 추가'], optionRefund });
+    const visit = (values: Partial<Parameters<typeof recordVisitAsAdmin>[0]> = {}) =>
+      recordVisitAsAdmin({
+        reservationId: RESERVATION,
+        result: 'visited',
+        reason: '원장님과 통화함',
+        skippedOptionIds: ['opt-long'],
+        optionRefundRejectReason: ' 클리닉은 사진으로 확인했어요 ',
+        ...values,
+      });
+
+    it('거절 사유를 앞뒤 공백을 빼고 운영자 답으로 넘기고, 신청 답도 처리 기록에 남기고, 손님에게 운영자가 거절했다고 알린다', async () => {
+      state.visit = answered({
+        requestId: 'q-1',
+        escalated: false,
+        refundedOptionNames: ['기장 추가'],
+        rejectedOptionNames: ['클리닉'],
+        disputeDeadlineAt: DEADLINE,
+      });
+      expect((await visit()).ok).toBe(true);
+      expect(state.visitInputs[1]).toMatchObject({
+        input: {
+          optionRefund: {
+            answeredBy: 'admin-1',
+            rejectReason: '클리닉은 사진으로 확인했어요',
+            byAdmin: true,
+          },
+        },
+      });
+      expect(state.actions).toEqual([
+        {
+          tx: 'tx',
+          row: expect.objectContaining({
+            action: 'visit.record',
+            memo: 'visited: 원장님과 통화함',
+          }),
+        },
+        {
+          tx: 'tx',
+          row: {
+            adminId: 'admin-1',
+            action: 'option_refund.answer',
+            targetType: 'reservation',
+            targetId: RESERVATION,
+            memo: '돌려줌 기장 추가 · 거절 클리닉: 원장님과 통화함',
+          },
+        },
+      ]);
+      // 원장님에게는 방문 처리 알림 하나에 같이 적는다
+      expect(state.notified).toEqual([
+        [
+          'recordedByAdmin',
+          RESERVATION,
+          'visited',
+          { skippedOptionNames: ['기장 추가'], rejectedOptionNames: ['클리닉'] },
+        ],
+        [
+          'rejected',
+          {
+            reservationId: RESERVATION,
+            requestId: 'q-1',
+            rejectedOptionNames: ['클리닉'],
+            partly: true,
+            disputeDeadlineAt: new Date(DEADLINE),
+            byAdmin: true,
+          },
+        ],
+      ]);
+    });
+
+    it('모두 돌려주면 거절 알림이 없고, 노쇼면 답 기록 없이 운영자 확인으로 넘어간다고 손님에게 알린다', async () => {
+      state.visit = answered({
+        requestId: 'q-1',
+        escalated: false,
+        refundedOptionNames: ['기장 추가'],
+        rejectedOptionNames: [],
+        disputeDeadlineAt: null,
+      });
+      await visit({ optionRefundRejectReason: undefined });
+      expect(state.notified.map((alert) => (alert as string[])[0])).toEqual(['recordedByAdmin']);
+
+      state.notified = [];
+      state.actions = [];
+      state.visit = answered(
+        {
+          requestId: 'q-1',
+          escalated: true,
+          refundedOptionNames: [],
+          rejectedOptionNames: [],
+          disputeDeadlineAt: null,
+        },
+        'no_show',
+      );
+      await visit({ result: 'no_show', skippedOptionIds: [] });
+      expect(state.actions).toHaveLength(1);
+      expect(state.notified).toContainEqual([
+        'escalated',
+        { reservationId: RESERVATION, requestId: 'q-1' },
+      ]);
+    });
+
+    it('거절 사유가 모자라면 처리 사유와 헷갈리지 않게 REJECT_REASON_REQUIRED, 너무 길면 처리하지 않고 INVALID_INPUT', async () => {
+      state.visit = fail('REASON_REQUIRED', '환불 신청한 옵션을 거절하려면 사유를 적어 주세요');
+      expect(await visit({ optionRefundRejectReason: '  ' })).toEqual(
+        fail('REJECT_REASON_REQUIRED', '환불 신청한 옵션을 거절하려면 사유를 적어 주세요'),
+      );
+      expect(state.visitInputs[1]).toMatchObject({
+        input: { optionRefund: { rejectReason: null } },
+      });
+      expect(state.actions).toEqual([]);
+      expect(state.notified).toEqual([]);
+
+      state.visitInputs = [];
+      expect(await visit({ optionRefundRejectReason: 'ㄱ'.repeat(1001) })).toMatchObject({
+        error: { code: 'INVALID_INPUT' },
+      });
+      expect(state.visitInputs).toEqual([]);
     });
   });
 

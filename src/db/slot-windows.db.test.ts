@@ -10,7 +10,13 @@ import { afterAll, expect, it } from 'vitest';
 
 import { menus, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 
-import { createTestShop, type TestShop, testSlot } from '../../tests/db/fixtures';
+import {
+  createTestDesigner,
+  createTestShop,
+  designerNamed,
+  type TestShop,
+  testSlot,
+} from '../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../tests/db/test-db';
 
 /** 'HH:MM'(2026-11-01, 한국 시간) */
@@ -71,7 +77,7 @@ async function menuFor(tx: TestTx, shop: TestShop, designerName: string | null) 
       listPrice: 20_000,
       durationMinutes: 60,
       sortOrder: 9,
-      designerName,
+      ...(await designerNamed(tx, shop.shopId, designerName)),
     })
     .returning({ id: menus.id });
   return row.id;
@@ -97,7 +103,7 @@ async function insertWindowWith(
       durationMinutes: 60,
       discountRate: 30,
       salePrice: 14_000,
-      designerName,
+      ...(await designerNamed(tx, shop.shopId, designerName)),
     });
   }
   return windowId;
@@ -158,25 +164,28 @@ describeDb('같은 샵 매물·시간대 겹침 규칙 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const windowId = await insertWindowWith(tx, shop, '13:00', '18:00', ['지수', '민지']);
-      await tx
-        .insert(slots)
-        .values(testSlot(shop, '10:00', '11:00', { status: 'reserved', designerName: '지수' }));
+      await tx.insert(slots).values(
+        testSlot(shop, '10:00', '11:00', {
+          status: 'reserved',
+          ...(await designerNamed(tx, shop.shopId, '지수')),
+        }),
+      );
       const slot = (start: string, end: string, extra: Partial<typeof slots.$inferInsert>) =>
         violated(tx, (t) => t.insert(slots).values(testSlot(shop, start, end, extra)));
 
       // 같은 디자이너·이름이 빈 판매 전 한 시술 매물은 이미 예약이 있는 시간에 올릴 수 없다
-      expect(await slot('10:30', '11:30', { designerName: '지수' })).toBe(
+      expect(await slot('10:30', '11:30', await designerNamed(tx, shop.shopId, '지수'))).toBe(
         'slots_same_time_reserved',
       );
       expect(await slot('10:30', '11:30', { status: 'scheduled' })).toBe(
         'slots_same_time_reserved',
       );
       // 다른 디자이너, 이어 붙이기, 마감한 매물은 된다
-      expect(await slot('10:30', '11:30', { designerName: '민지' })).toBeNull();
-      expect(await slot('11:00', '12:00', { designerName: '지수' })).toBeNull();
+      expect(await slot('10:30', '11:30', await designerNamed(tx, shop.shopId, '민지'))).toBeNull();
+      expect(await slot('11:00', '12:00', await designerNamed(tx, shop.shopId, '지수'))).toBeNull();
       expect(
         await slot('10:00', '11:00', {
-          designerName: '지수',
+          ...(await designerNamed(tx, shop.shopId, '지수')),
           status: 'closed',
           closeReason: 'same_time_booked',
           closedAt: at('09:00'),
@@ -184,18 +193,99 @@ describeDb('같은 샵 매물·시간대 겹침 규칙 (실제 DB)', () => {
       ).toBeNull();
 
       // 시간대 안 칸: 판매 전(결제 중)은 보지 않고, 예약됨이 될 때 같은 묶음의 예약과 겹치면 막힌다
-      await tx
-        .insert(slots)
-        .values(
-          testSlot(shop, '14:00', '15:00', { windowId, status: 'reserved', designerName: '지수' }),
-        );
-      expect(await slot('14:00', '15:00', { windowId, designerName: '지수' })).toBeNull();
+      await tx.insert(slots).values(
+        testSlot(shop, '14:00', '15:00', {
+          windowId,
+          status: 'reserved',
+          ...(await designerNamed(tx, shop.shopId, '지수')),
+        }),
+      );
       expect(
-        await slot('14:00', '15:00', { windowId, designerName: '지수', status: 'reserved' }),
+        await slot('14:00', '15:00', {
+          windowId,
+          ...(await designerNamed(tx, shop.shopId, '지수')),
+        }),
+      ).toBeNull();
+      expect(
+        await slot('14:00', '15:00', {
+          windowId,
+          ...(await designerNamed(tx, shop.shopId, '지수')),
+          status: 'reserved',
+        }),
       ).toBe('slots_same_time_reserved');
       expect(
-        await slot('14:00', '15:00', { windowId, designerName: '민지', status: 'reserved' }),
+        await slot('14:00', '15:00', {
+          windowId,
+          ...(await designerNamed(tx, shop.shopId, '민지')),
+          status: 'reserved',
+        }),
       ).toBeNull();
+    });
+  });
+
+  it('이름이 아니라 디자이너로 본다: 이름이 같아도 다른 디자이너면 겹쳐도 되고, 이름이 달라도 같은 디자이너면 막힌다(DESIGNER-06)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      // 그만둔(숨긴) 지수와 새로 온 지수는 다른 사람이다
+      const before = await createTestDesigner(tx, shop.shopId, '지수', {
+        hiddenAt: new Date('2026-10-01T00:00:00+09:00'),
+      });
+      const jisu = await createTestDesigner(tx, shop.shopId, '지수');
+      await tx.insert(slots).values(
+        testSlot(shop, '10:00', '11:00', {
+          status: 'reserved',
+          designerName: '지수',
+          designerId: jisu,
+        }),
+      );
+      const slot = (extra: Partial<typeof slots.$inferInsert>) =>
+        violated(tx, (t) => t.insert(slots).values(testSlot(shop, '10:30', '11:30', extra)));
+      expect(await slot({ designerName: '지수 실장', designerId: jisu })).toBe(
+        'slots_same_time_reserved',
+      );
+
+      // 이름이 같아도 다른 디자이너라 저장된다
+      const [moving] = await tx
+        .insert(slots)
+        .values(testSlot(shop, '10:30', '11:30', { designerName: '지수', designerId: before }))
+        .returning({ id: slots.id });
+      // 판매 전 매물의 디자이너만 바꿔도 다시 본다
+      expect(
+        await violated(tx, (t) =>
+          t.update(slots).set({ designerId: jisu }).where(eq(slots.id, moving.id)),
+        ),
+      ).toBe('slots_same_time_reserved');
+
+      // 시간대끼리도 같다
+      const windowMenu = (windowId: string, menuId: string, name: string, designerId: string) => ({
+        windowId,
+        menuId,
+        serviceType: 'cut',
+        menuName: '커트',
+        listPrice: 20_000,
+        durationMinutes: 60,
+        discountRate: 30,
+        salePrice: 14_000,
+        designerName: name,
+        designerId,
+      });
+      const first = await insertWindow(tx, shop, '13:00', '15:00');
+      const second = await insertWindow(tx, shop, '14:00', '16:00');
+      await tx.insert(slotWindowMenus).values(windowMenu(first, shop.menuId, '지수', jisu));
+      expect(
+        await violated(tx, (t) =>
+          t.insert(slotWindowMenus).values(windowMenu(second, shop.menuId, '지수 실장', jisu)),
+        ),
+      ).toBe('slot_windows_no_overlap');
+      await tx.insert(slotWindowMenus).values(windowMenu(second, shop.menuId, '지수', before));
+      expect(
+        await violated(tx, (t) =>
+          t
+            .update(slotWindowMenus)
+            .set({ designerId: jisu })
+            .where(eq(slotWindowMenus.windowId, second)),
+        ),
+      ).toBe('slot_windows_no_overlap');
     });
   });
 

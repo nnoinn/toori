@@ -120,6 +120,8 @@ export type SlotWindowMenu = {
   salePrice: number;
   /** 디자이너 이름(S-110). 비어 있으면 null */
   designerName: string | null;
+  /** 디자이너(S-414). 비어 있으면 '정하지 않음'. 같은 시간 묶음은 이 값으로 본다 */
+  designerId: string | null;
   /** 추가 요금 옵션(S-111 ①, #658). 원장님이 적은 순서 그대로, 없으면 빈 목록. 할인 없이 정가다 */
   extraOptions: ExtraOption[];
   /** 지금 시작할 수 있는 시각(30분 단위, 끝이 시간대를 넘지 않고 이미 예약·결제 중인 시간과 겹치지 않음). 없으면 빈 목록 */

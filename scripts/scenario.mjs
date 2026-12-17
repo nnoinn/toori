@@ -87,7 +87,7 @@ async function ensureCustomer(sql, userId) {
  * 여러 디자이너가 섞인다(S-110, 12/6)
  */
 const visibleMenus = (sql, shopId) => sql`
-  select id, service_type, name, list_price, duration_minutes, designer_name from menus
+  select id, service_type, name, list_price, duration_minutes, designer_name, designer_id from menus
   where shop_id = ${shopId} and hidden_at is null order by sort_order`;
 
 /** 시드 샵(a~o). 고객 화면에 보이도록 승인된 샵이어야 한다. menu는 첫 메뉴, menus는 보이는 메뉴 전체 */
@@ -127,6 +127,7 @@ function slotRow({ shopId, menu, startAt, status, description, createdBy, rate =
     menu_name: menu.name,
     // 디자이너 이름은 앱이 매물을 올릴 때처럼 메뉴에서 복사한다(S-110)
     designer_name: menu.designer_name ?? null,
+    designer_id: menu.designer_id ?? null,
     menu_description: description,
     list_price: menu.list_price,
     duration_minutes: menu.duration_minutes,
@@ -441,7 +442,7 @@ async function seedHolds(sql, now) {
         select 1 from slots o
         where o.shop_id = s.shop_id and o.id <> s.id
           and tstzrange(o.start_at, o.end_at) && tstzrange(s.start_at, s.end_at)
-          and (o.designer_name is null or s.designer_name is null or o.designer_name = s.designer_name)
+          and (o.designer_id is null or s.designer_id is null or o.designer_id = s.designer_id)
           and (o.status = 'reserved'
             or (o.status = 'published' and o.hold_expires_at > ${now}
               and o.hold_customer_id is distinct from s.hold_customer_id))
@@ -515,7 +516,7 @@ async function ownerSlots(sql, me, now) {
   let menus = await visibleMenus(sql, shop.id);
   if (menus.length === 0) {
     menus = await sql`insert into menus ${sql({ shop_id: shop.id, service_type: 'cut', name: `${TAG} 커트`, list_price: 25000, duration_minutes: 60, sort_order: 0 })}
-      returning id, service_type, name, list_price, duration_minutes, designer_name`;
+      returning id, service_type, name, list_price, duration_minutes, designer_name, designer_id`;
   }
   const tag = `${myTag(me.id)} owner`;
   const prev = () => sql`select o.id from orders o join slots sl on sl.id = o.slot_id where sl.menu_description = ${tag}`;

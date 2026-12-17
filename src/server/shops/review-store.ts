@@ -4,13 +4,15 @@
 
 import 'server-only';
 
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, notLike, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
 import { adminActions, shops } from '@/db/schema';
 import { SHOP_AUTO_APPROVE_ACTION } from '@/db/schema/admin';
 import type { ShopStatus } from '@/db/schema/shops';
 import { fail, ok, type Result } from '@/lib/result';
+import { markBusinessDocDeleted } from '@/server/storage/business-doc-file';
+import { DELETED_DOC_PREFIX } from '@/server/storage/paths';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update'>;
 
@@ -20,7 +22,14 @@ export const SHOP_REVIEW_ERRORS = {
   INVALID_STATUS: '지금은 이 작업을 할 수 없어요',
   REASON_REQUIRED: '반려 사유를 입력해 주세요',
   SHOP_NOT_FOUND: '샵을 찾을 수 없어요',
+  /** 운영자: 등록증 파일을 지운 샵을 승인하려 할 때 */
+  DOC_DELETED: '등록증 파일을 지워서 승인할 수 없어요. 새 등록증을 올려 달라고 반려해 주세요',
+  /** 원장님: 파일을 지운 등록증 그대로 다시 신청하려 할 때 */
+  DOC_REQUIRED: '앞서 낸 사업자등록증 파일은 지웠어요. 새 등록증을 올려 주세요',
 } as const;
+
+/** 등록증 파일이 남아 있는 샵(A-115 #723, '지움' 표시가 없음) */
+const docNotDeleted = notLike(shops.businessDocPath, `${DELETED_DOC_PREFIX}%`);
 
 export type ShopReviewStatus = {
   status: ShopStatus;
@@ -66,6 +75,7 @@ export async function assertShopApproved(
 
 /**
  * 승인 대기인 샵을 승인·반려하고 운영자 작업 기록(admin_actions)을 남긴다. 트랜잭션 안에서 부른다.
+ * 등록증 파일을 지운 샵은 승인하지 않는다(DOC_DELETED). 승인된 샵에는 등록증이 늘 있다.
  * 승인 대기일 때만 바꾸는 조건을 저장 문장에 넣어서, 운영자 둘이 동시에 처리해도 한 번만 바뀐다
  */
 export async function reviewShop(
@@ -83,12 +93,20 @@ export async function reviewShop(
       reviewedAt: sql`now()`,
       reviewedBy: input.adminId,
     })
-    .where(and(eq(shops.id, input.shopId), eq(shops.status, 'pending')))
+    .where(
+      and(
+        eq(shops.id, input.shopId),
+        eq(shops.status, 'pending'),
+        rejected ? undefined : docNotDeleted,
+      ),
+    )
     .returning({ id: shops.id });
   if (!updated) {
-    return (await readShopReviewStatus(tx, input.shopId))
-      ? fail('INVALID_STATUS', SHOP_REVIEW_ERRORS.INVALID_STATUS)
-      : fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);
+    const current = await readShopReviewStatus(tx, input.shopId);
+    if (!current) return fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);
+    return current.status === 'pending'
+      ? fail('DOC_DELETED', SHOP_REVIEW_ERRORS.DOC_DELETED)
+      : fail('INVALID_STATUS', SHOP_REVIEW_ERRORS.INVALID_STATUS);
   }
 
   await tx.insert(adminActions).values({
@@ -99,6 +117,26 @@ export async function reviewShop(
     memo: rejected ? input.reason : null,
   });
   return ok(null);
+}
+
+/**
+ * 반려하면서 등록증 파일도 지운다(A-101, 12/16 nnoinn, #723). 샵에 '지움'으로 표시하고 운영자 작업 기록을 남긴 뒤 지울 파일의 경로를 준다.
+ * reviewShop과 같은 트랜잭션에서 부르고, 파일은 트랜잭션이 끝난 뒤 지운다. 이미 지웠으면 기록하지 않고 null
+ */
+export async function deleteRejectedShopDoc(
+  tx: Db,
+  input: { shopId: string; adminId: string },
+): Promise<string | null> {
+  const path = await markBusinessDocDeleted(tx, input.shopId);
+  if (!path) return null;
+  await tx.insert(adminActions).values({
+    adminId: input.adminId,
+    action: 'shop.business_doc_delete',
+    targetType: 'shop',
+    targetId: input.shopId,
+    memo: null,
+  });
+  return path;
 }
 
 /**
@@ -125,9 +163,13 @@ export async function autoApproveShop(tx: Db, shopId: string): Promise<boolean> 
 
 /**
  * 반려된 샵을 다시 승인 대기로 돌리고 신청 시각을 새로 쓴다(#13 Q16).
- * 지난 반려 사유·심사 시각은 지운다(반려 이력은 admin_actions에 사유와 함께 남아 있다)
+ * 지난 반려 사유·심사 시각은 지운다(반려 이력은 admin_actions에 사유와 함께 남아 있다).
+ * 등록증 파일을 지운 샵은 새 등록증을 저장해야 다시 신청할 수 있다(DOC_REQUIRED, #723)
  */
-export async function resubmitShop(db: Pick<Db, 'update'>, shopId: string): Promise<Result<null>> {
+export async function resubmitShop(
+  db: Pick<Db, 'select' | 'update'>,
+  shopId: string,
+): Promise<Result<null>> {
   const [updated] = await db
     .update(shops)
     .set({
@@ -137,7 +179,11 @@ export async function resubmitShop(db: Pick<Db, 'update'>, shopId: string): Prom
       reviewedAt: null,
       reviewedBy: null,
     })
-    .where(and(eq(shops.id, shopId), eq(shops.status, 'rejected')))
+    .where(and(eq(shops.id, shopId), eq(shops.status, 'rejected'), docNotDeleted))
     .returning({ id: shops.id });
-  return updated ? ok(null) : fail('INVALID_STATUS', SHOP_REVIEW_ERRORS.INVALID_STATUS);
+  if (updated) return ok(null);
+  const current = await readShopReviewStatus(db, shopId);
+  return current?.status === 'rejected'
+    ? fail('DOC_REQUIRED', SHOP_REVIEW_ERRORS.DOC_REQUIRED)
+    : fail('INVALID_STATUS', SHOP_REVIEW_ERRORS.INVALID_STATUS);
 }

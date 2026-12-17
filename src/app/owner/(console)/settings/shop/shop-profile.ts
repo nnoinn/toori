@@ -156,8 +156,8 @@ export function validateShopProfile(
   };
 }
 
-/** 검사를 통과한 입력 줄을 DB 형식으로. 빈 줄은 빼고 일~토 순서로 저장한다 */
-function toBusinessHours(rows: HoursRow[]): BusinessHours {
+/** 검사를 통과한 입력 줄을 DB 형식으로. 빈 줄은 빼고 일~토 순서로 저장한다. 손님 화면 미리보기(shop-preview.ts)도 쓴다 */
+export function toBusinessHours(rows: HoursRow[]): BusinessHours {
   return rows
     .filter((row) => row.closed || (row.open && row.close))
     .sort((a, b) => a.weekday - b.weekday)

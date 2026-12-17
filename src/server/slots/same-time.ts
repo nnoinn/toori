@@ -1,11 +1,12 @@
 // 같은 시간 매물 연동 (S-110, 연결 21, #615 11/29·11/30 nnoinn 승인). 서버에서만 부른다.
-// "같은 묶음"(한 사람의 시간): 같은 샵이고 시간이 겹치고, 디자이너 이름이 같거나 둘 중 하나라도 비어 있다(빈 이름은 모두와 묶인다).
+// "같은 묶음"(한 사람의 시간): 같은 샵이고 시간이 겹치고, 디자이너(designer_id, S-414)가 같거나 둘 중 하나라도 비어 있다
+// ('정하지 않음'은 모두와 묶인다). 이름이 같아도 디자이너가 다르면 다른 사람이고, 이름을 바꿔도 같은 디자이너면 같은 사람이다.
 // - 홀딩: 같은 묶음에 결제 중이거나 예약된 매물이 있으면 막는다(sameTimeConflict, 부른 쪽이 샵 줄을 잠근 뒤)
 // - 결제 확정: 같은 묶음에 예약이 있으면 확정하지 않고(자동 취소), 확정하면 나머지 판매 전 한 시술 매물을 마감한다(closeSameTimeSlots, 사유 same_time_booked)
 // - 예약 취소: 손님 취소·합의 후 취소·운영자 취소·무효는 같이 마감된 매물을 저절로 다시 연다(reopenSameTimeSlots).
 //   원장님 사정 취소는 저절로 열지 않고, 원장님이 [다시 열기]를 누를 때 연다(readSameTimeReopen, reopenSameTimeAfterOwnerFault).
 //   그때까지 취소한 매물의 시간은 같은 묶음 디자이너의 시간대에서도 막아 둔다(slot-windows의 occupyingSlot, S-110 2-2)
-// DB 마지막 안전장치는 트리거 slots_same_time_reserved(0028)다.
+// DB 마지막 안전장치는 트리거 slots_same_time_reserved(0028, 비교는 0039부터 designer_id)다.
 
 import 'server-only';
 
@@ -24,7 +25,8 @@ export type SameTimeKey = {
   shopId: string;
   startAt: Date;
   endAt: Date;
-  designerName: string | null;
+  /** 디자이너(S-414). 비어 있으면 '정하지 않음' */
+  designerId: string | null;
 };
 
 type SlotsTable = typeof slots;
@@ -35,9 +37,9 @@ export function sameTimeGroup(table: SlotsTable, key: SameTimeKey): SQL {
     eq(table.shopId, key.shopId),
     lt(table.startAt, key.endAt),
     gt(table.endAt, key.startAt),
-    key.designerName === null
+    key.designerId === null
       ? undefined
-      : or(isNull(table.designerName), eq(table.designerName, key.designerName)),
+      : or(isNull(table.designerId), eq(table.designerId, key.designerId)),
   )!;
 }
 
@@ -57,7 +59,7 @@ export async function readSameTimeKey(
       shopId: slots.shopId,
       startAt: slots.startAt,
       endAt: slots.endAt,
-      designerName: slots.designerName,
+      designerId: slots.designerId,
     })
     .from(slots)
     .where(eq(slots.id, slotId));
@@ -106,11 +108,7 @@ export function sameTimeHeldSql(now: Date, viewerCustomerId?: string | null): SQ
     eq(other.shopId, slots.shopId),
     lt(other.startAt, slots.endAt),
     gt(other.endAt, slots.startAt),
-    or(
-      isNull(other.designerName),
-      isNull(slots.designerName),
-      eq(other.designerName, slots.designerName),
-    ),
+    or(isNull(other.designerId), isNull(slots.designerId), eq(other.designerId, slots.designerId)),
     ne(other.id, slots.id),
     // 미리 올린 매물은 게시 시각이 지나도 DB 상태가 scheduled다(#764)
     inArray(other.status, ['scheduled', 'published']),
@@ -167,9 +165,9 @@ function reopenableSlots(cancelled: SameTimeKey & { id: string }, now: Date): SQ
       lt(reservedNow.startAt, slots.endAt),
       gt(reservedNow.endAt, slots.startAt),
       or(
-        isNull(reservedNow.designerName),
-        isNull(slots.designerName),
-        eq(reservedNow.designerName, slots.designerName),
+        isNull(reservedNow.designerId),
+        isNull(slots.designerId),
+        eq(reservedNow.designerId, slots.designerId),
       ),
       ne(reservedNow.id, slots.id),
       eq(reservedNow.status, 'reserved'),
@@ -286,12 +284,9 @@ async function countHeldWindows(db: DbReader, key: SameTimeKey, now: Date): Prom
         lt(slotWindows.startAt, key.endAt),
         gt(slotWindows.endAt, key.startAt),
         gt(slotWindows.endAt, now),
-        key.designerName === null
+        key.designerId === null
           ? undefined
-          : or(
-              isNull(slotWindowMenus.designerName),
-              eq(slotWindowMenus.designerName, key.designerName),
-            ),
+          : or(isNull(slotWindowMenus.designerId), eq(slotWindowMenus.designerId, key.designerId)),
       ),
     );
   return row?.n ?? 0;

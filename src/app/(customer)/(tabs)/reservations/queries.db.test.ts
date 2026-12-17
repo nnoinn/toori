@@ -11,6 +11,7 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  designerNamed,
   TEST_LOCATION,
 } from '../../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../../tests/db/test-db';
@@ -160,9 +161,15 @@ describeDb('내 예약 조회', () => {
         'confirmed',
       );
       // 원장님이 매물을 올릴 때 메뉴에서 옮겨 적은 이름(시간대에서 예약한 매물은 고른 서비스의 이름, WINDOW-09)
-      await tx.update(slots).set({ designerName: '지수' }).where(eq(slots.id, named.slot.id));
+      await tx
+        .update(slots)
+        .set(await designerNamed(tx, shop.shopId, '지수'))
+        .where(eq(slots.id, named.slot.id));
       // 예약한 뒤 원장님이 메뉴의 디자이너 이름을 바꿔도 예약에 보이는 이름은 그대로다
-      await tx.update(menus).set({ designerName: '민지' }).where(eq(menus.id, shop.menuId));
+      await tx
+        .update(menus)
+        .set(await designerNamed(tx, shop.shopId, '민지'))
+        .where(eq(menus.id, shop.menuId));
 
       const upcoming = await selectMyReservations(tx, me.customerId, 'upcoming', NOW);
       expect(upcoming.map((item) => [item.reservationId, item.designerName])).toEqual([

@@ -1,5 +1,5 @@
 // 디자이너 더하기·고치기·순서가 그 샵 디자이너만 약속대로 바꾸는지 실제 DB로 본다(S-414, DESIGNER-01·02).
-// 같은 시간 매물 묶음(S-110)은 아직 이름으로 판단해서, 메뉴·매물 등이 쓰는 이름은 바꾸지 못하는 것도 본다.
+// 메뉴·매물 등이 쓰는 이름은 아직 바꾸지 못하는 것도 본다(이름 바꾸기는 연결 33 다음 PR).
 // TEST_DATABASE_URL이 있을 때만 돈다(PR 자동 검사). docs/tech-guide.md 3-4 "DB 테스트"
 
 import { eq } from 'drizzle-orm';
@@ -7,7 +7,12 @@ import { afterAll, expect, it } from 'vitest';
 
 import { designers, menus, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 
-import { createTestShop, type TestShop, testSlot } from '../../../../../../tests/db/fixtures';
+import {
+  createTestShop,
+  designerNamed,
+  type TestShop,
+  testSlot,
+} from '../../../../../../tests/db/fixtures';
 import {
   closeTestDb,
   describeDb,
@@ -64,7 +69,7 @@ async function addWindowMenu(tx: TestTx, shop: TestShop, designerName: string) {
     durationMinutes: 60,
     discountRate: 30,
     salePrice: 14_000,
-    designerName,
+    ...(await designerNamed(tx, shop.shopId, designerName)),
   });
 }
 
@@ -156,8 +161,13 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
       const onSlot = await add(tx, shop.shopId, '지수');
       const onWindow = await add(tx, shop.shopId, '하늘');
       const byId = await add(tx, shop.shopId, '보라');
-      await tx.update(menus).set({ designerName: '수진' }).where(eq(menus.id, shop.menuId));
-      await tx.insert(slots).values(testSlot(shop, '10:00', '11:00', { designerName: '지수' }));
+      await tx
+        .update(menus)
+        .set(await designerNamed(tx, shop.shopId, '수진'))
+        .where(eq(menus.id, shop.menuId));
+      await tx
+        .insert(slots)
+        .values(testSlot(shop, '10:00', '11:00', await designerNamed(tx, shop.shopId, '지수')));
       await addWindowMenu(tx, shop, '하늘');
       // 이름은 다르지만 디자이너 칸이 이 디자이너를 가리키는 매물(마이그레이션이 이은 것)
       await tx
@@ -204,7 +214,10 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const other = await createTestShop(tx);
-      await tx.update(menus).set({ designerName: '민지' }).where(eq(menus.id, other.menuId));
+      await tx
+        .update(menus)
+        .set(await designerNamed(tx, other.shopId, '민지'))
+        .where(eq(menus.id, other.menuId));
       const id = await add(tx, shop.shopId, '민지');
       expect((await selectDesigners(tx, shop.shopId))[0].nameLocked).toBe(false);
       const renamed = await updateDesigner(tx, shop.shopId, id, values('민지 원장'), {

@@ -872,10 +872,20 @@ function expectOf(sample) {
       };
     }),
   );
+  // 사진에 그린 소제목. AI가 메뉴 줄로 읽으면 지어낸 줄과 따로 센다(12/16 nnoinn, #869)
+  const headings = [
+    ...new Set(
+      sample.columns
+        .flat()
+        .map((section) => section.title)
+        .filter(Boolean),
+    ),
+  ];
   return {
     outcome: 'read',
     category: sample.category,
     items: sample.cropAfter ? items.slice(0, sample.cropAfter) : items,
+    ...(headings.length > 0 ? { headings } : {}),
   };
 }
 

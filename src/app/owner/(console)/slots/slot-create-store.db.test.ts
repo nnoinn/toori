@@ -6,7 +6,7 @@ import { afterAll, expect, it } from 'vitest';
 
 import { menus, slots } from '@/db/schema';
 
-import { createTestShop, testSlot } from '../../../../../tests/db/fixtures';
+import { createTestDesigner, createTestShop, testSlot } from '../../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../../tests/db/test-db';
 import { createSlotInDb } from './slot-create-store';
 
@@ -37,9 +37,16 @@ describeDb('매물 등록 저장 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       // docs/settlement-examples.md와 같은 정가: 33,500원 30% → 23,450원(100원 올림 없음)
+      const jisu = await createTestDesigner(tx, shop.shopId, '지수');
       await tx
         .update(menus)
-        .set({ listPrice: 33500, description: '샴푸 포함', designerName: '지수', extraOptions })
+        .set({
+          listPrice: 33500,
+          description: '샴푸 포함',
+          designerName: '지수',
+          designerId: jisu,
+          extraOptions,
+        })
         .where(eq(menus.id, shop.menuId));
 
       const result = await createSlotInDb(
@@ -62,6 +69,8 @@ describeDb('매물 등록 저장 (실제 DB)', () => {
         menuDescription: '샴푸 포함',
         // 디자이너 이름도 메뉴 값을 복사한다(S-110). 같은 시간 매물 묶음은 매물의 이 값으로 본다
         designerName: '지수',
+        // 디자이너도 이름과 같이 복사한다(연결 33)
+        designerId: jisu,
         // 추가 요금 옵션도 메뉴 값을 그대로 복사한다(S-111 ①, id 포함)
         extraOptions,
         listPrice: 33500,
@@ -79,10 +88,15 @@ describeDb('매물 등록 저장 (실제 DB)', () => {
       // 메뉴를 고쳐도 매물은 등록 당시 값 그대로다(D12)
       await tx
         .update(menus)
-        .set({ listPrice: 40000, designerName: '민지', extraOptions: [] })
+        .set({ listPrice: 40000, designerName: null, designerId: null, extraOptions: [] })
         .where(eq(menus.id, shop.menuId));
       const [after] = await tx.select().from(slots).where(eq(slots.id, result.data.slotId));
-      expect(after).toMatchObject({ listPrice: 33500, designerName: '지수', extraOptions });
+      expect(after).toMatchObject({
+        listPrice: 33500,
+        designerName: '지수',
+        designerId: jisu,
+        extraOptions,
+      });
     });
   });
 

@@ -176,7 +176,7 @@ export async function confirmPaidOrder(
       holdExpiresAt: slots.holdExpiresAt,
       startAt: slots.startAt,
       endAt: slots.endAt,
-      designerName: slots.designerName,
+      designerId: slots.designerId,
     })
     .from(slots)
     .where(eq(slots.id, order.slotId))
@@ -190,7 +190,7 @@ export async function confirmPaidOrder(
         shopId: slot.shopId,
         startAt: slot.startAt,
         endAt: slot.endAt,
-        designerName: slot.designerName,
+        designerId: slot.designerId,
       },
       slotId: order.slotId,
       now: input.paidAt,

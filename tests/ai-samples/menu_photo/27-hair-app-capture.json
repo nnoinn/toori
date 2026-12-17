@@ -45,6 +45,7 @@
         "durationWritten": true,
         "options": []
       }
-    ]
+    ],
+    "headings": ["커트", "펌", "컬러"]
   }
 }

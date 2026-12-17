@@ -198,7 +198,7 @@ erDiagram
 | representative_name | text | 대표자명 |
 | business_registration_number | text | 사업자등록번호(숫자 10자리) |
 | opened_on | date | 개업일자 |
-| business_doc_path | text, null 가능 | 사업자등록증 사진 위치(비공개 버킷 `business-docs`). 원장님이 탈퇴하고 30일이 지나면 파일을 지우고 비운다. check: 탈퇴한 샵(`withdrawn`)만 비울 수 있다(#154) |
+| business_doc_path | text, null 가능 | 사업자등록증 사진 위치(비공개 버킷 `business-docs`). 원장님이 탈퇴하고 30일이 지나면 파일을 지우고 비운다. 주민등록번호 뒷자리가 보여서 파일만 지운 등록증은 경로 앞에 `deleted/`를 붙여 두고, 새 등록증을 저장하면 새 경로로 바뀐다(A-115, #723). check: 탈퇴한 샵(`withdrawn`)만 비울 수 있다(#154) |
 | nts_check | text, null | 국세청 사업자등록 진위확인 결과(#208): verified(맞음) / unavailable(국세청이 응답하지 않아 확인 못 함). 비어 있으면 확인 안 함(키가 없는 개발 환경, 이 기능 전 샵). 다름·휴폐업이면 저장하지 않아서 그 값은 없다 |
 | nts_checked_at | timestamptz, null | 마지막으로 국세청에 확인한 시각. nts_check와 같이 채우고 같이 비운다 |
 | status | text, 기본 `pending` | 입점 상태: `pending`(승인 대기) / `approved`(승인) / `rejected`(반려) / `withdrawn`(원장님이 탈퇴함, #154. 고객 화면·지도·매물 등록이 모두 `approved`만 보므로 저절로 빠진다. 30일 안에 되살리면 `account_withdrawals.shop_status_before`로 돌아간다) |
@@ -285,8 +285,9 @@ erDiagram
 - check `designers_name_check`·`designers_title_check`·`designers_intro_check`: 앞뒤 공백 없이 1자 이상, 이름 20자·직급 10자·소개 200자까지(정책 값 `DESIGNER_NAME_MAX`·`DESIGNER_TITLE_MAX`·`DESIGNER_INTRO_MAX`, 같은지는 DB 테스트가 본다). 글자 수는 한글도 한 글자로 센다.
 - 부분 unique `designers_shop_id_name_visible_unique`: 한 샵에서 숨기지 않은 디자이너끼리 이름이 겹치지 않는다. 숨긴 디자이너·다른 샵과는 겹쳐도 된다.
 - unique `(shop_id, id)`: 메뉴·매물이 같은 샵 디자이너만 가리키는 복합 외래 키(`menus_shop_designer_fk`·`slots_shop_designer_fk`)의 짝이다. 시간대 서비스·부분 마감은 샵 칸이 없어서 있는 디자이너만 DB가 보고, 같은 샵인지는 저장 함수가 본다.
-- **마이그레이션은 세 번이다(#793 고를 것 2 (가)).** ①(0035) 디자이너 표, 비울 수 있는 `designer_id`, 지금 데이터 옮기기. 같은 시간 매물 묶음(0028 트리거)과 부분 마감은 아직 `designer_name`으로 판단한다. ②(연결 33 함수 PR과 같이) 옮기기를 한 번 더 한 뒤 묶음 판단을 `designer_id`로 바꾸고 `menus.designer_name`을 지운다. 마감 사유 '디자이너 숨김'도 이때 더한다. ③(0037) 샵 연결·초대 링크·작업 기록·동의·알림 키(S-415, 아래 `shop_members`·`shop_invites`·`shop_actions`).
-- **지금 데이터 옮기기(DB 함수 `designers_backfill_from_names()`, DESIGNER-05):** 샵마다 네 표의 같은 이름을 디자이너 한 명으로 만들고 `designer_id`를 잇는다. 이름 칸은 check로 앞뒤 공백이 없어서 같은 글자면 같은 사람이다. 빈 이름은 '정하지 않음'으로 둔다. 숨기지 않은 메뉴에 있는 이름은 보이는 디자이너, 나머지(숨긴 메뉴·지난 매물·부분 마감에만 남은 이름)는 숨긴 디자이너가 된다. 순서는 보이는 디자이너를 메뉴 순서대로, 숨긴 디자이너는 그 뒤에 이름 순(12/10). 탈퇴·반려된 샵도 옮긴다. 다시 불러도 같은 이름의 디자이너(보이는 쪽 먼저)를 쓰고 빈 칸만 채운다. 데이터를 바꾸는 함수라 Supabase API(`anon`·`authenticated`)에서 부르지 못하게 실행 권한을 뺐다.
+- **마이그레이션은 세 번이다(#793 고를 것 2 (가)).** ①(0035) 디자이너 표, 비울 수 있는 `designer_id`, 지금 데이터 옮기기. ②(0039, 연결 33) 옮기기를 한 번 더 하고 한 샵에서 이름이 같은 줄을 모두 같은 디자이너로 맞춘 뒤, 같은 시간 매물 묶음(트리거)과 부분 마감의 판단을 `designer_name`에서 `designer_id`로 바꾼다. 마감 사유 '디자이너 숨김'도 더한다. `menus.designer_name`은 메뉴 화면이 목록에서 고르게 바뀐 뒤 따로 지운다. ③(0037) 샵 연결·초대 링크·작업 기록·동의·알림 키(S-415, 아래 `shop_members`·`shop_invites`·`shop_actions`).
+- **이름과 디자이너는 둘 다 있거나 둘 다 비어 있다(0040).** 메뉴·매물·시간대 서비스·부분 마감의 check `menus_designer_pair_check`·`slots_designer_pair_check`·`slot_window_menus_designer_pair_check`·`slot_window_blocks_designer_pair_check`. 이름만 저장되면 화면에는 디자이너가 있는데 같은 시간의 모든 매물과 묶이기 때문이다.
+- **지금 데이터 옮기기(DB 함수 `designers_backfill_from_names()`, DESIGNER-05. 0039에서 마지막으로 부르고 지웠다):** 샵마다 네 표의 같은 이름을 디자이너 한 명으로 만들고 `designer_id`를 잇는다. 이름 칸은 check로 앞뒤 공백이 없어서 같은 글자면 같은 사람이다. 빈 이름은 '정하지 않음'으로 둔다. 숨기지 않은 메뉴에 있는 이름은 보이는 디자이너, 나머지(숨긴 메뉴·지난 매물·부분 마감에만 남은 이름)는 숨긴 디자이너가 된다. 순서는 보이는 디자이너를 메뉴 순서대로, 숨긴 디자이너는 그 뒤에 이름 순(12/10). 탈퇴·반려된 샵도 옮긴다. 다시 불러도 같은 이름의 디자이너(보이는 쪽 먼저)를 쓰고 빈 칸만 채운다. 데이터를 바꾸는 함수라 Supabase API(`anon`·`authenticated`)에서 부르지 못하게 실행 권한을 뺐다.
 - 원장님 탈퇴 30일 뒤 정리(#154)에서 사진 파일을 지우고 `photo_path`·`intro`를 비운다. 이름은 남긴다(#793 고를 것 1 (가)). 사진을 올리는 함수(연결 33)와 같이 만든다.
 
 ### shop_members — 샵 연결 (S-415, #793 12/8 nnoinn 승인, 0037)
@@ -363,8 +364,8 @@ erDiagram
 | service_type | text | 업종별 고정 목록(아래) 중 하나 |
 | name | text | 서비스 이름(원장님 자유) |
 | description | text, null | 상세 설명(원장님 자유) |
-| designer_name | text, null | 디자이너 이름(S-110, #615, 0026, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다. 길이는 메뉴 저장 검사가 본다. ②에서 지운다(메뉴는 늘 지금 디자이너를 따른다) |
-| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `menus_shop_designer_fk`). ② 전까지 앱은 이름만 저장하고 옮기기 함수가 잇는다 |
+| designer_name | text, null | 디자이너 이름(S-110, #615, 0026, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `menus_designer_name_check`). 길이는 메뉴 저장 검사가 본다. 같은 사람인지는 `designer_id`로 본다(0039). 메뉴 화면이 목록에서 고르게 바뀐 뒤 다음 마이그레이션에서 지운다(메뉴는 늘 지금 디자이너를 따른다) |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `menus_shop_designer_fk`). 앱은 이름과 같이 저장한다(연결 33 ①). 메뉴에 이름을 적는 동안은 그 샵의 디자이너 목록에서 이름으로 찾고, 없으면 만들고, 숨긴 디자이너면 다시 보이게 한다(`ensureDesignersByName`) |
 | extra_options | jsonb | 추가 요금 옵션(S-111, #659, 0026). `ExtraOption[]`(`{ id, name, amount, group? }`, 타입은 `src/db/schema/shops.ts`), 기본 `[]`. check `menus_extra_options_check`: 배열이고 10줄(정책 값 `EXTRA_OPTIONS_PER_MENU`) 이하. 이름 30자·묶음 20자·금액 100원~1,000,000원(10원 단위)·같은 이름 막기는 메뉴 저장 검사가 정책 값(`src/server/policy/extra-options.ts`)으로 본다. id는 줄을 만들 때 정하고 고쳐도 바꾸지 않는다 |
 | list_price | integer | 정가(원) |
 | duration_minutes | integer | 소요 시간(분). 30분 단위(#108, 저장할 때 서버에서 확인) |
@@ -433,8 +434,8 @@ erDiagram
 | service_type | text | 등록 당시 값 |
 | menu_name | text | 등록 당시 값 |
 | menu_description | text, null | 등록 당시 값 |
-| designer_name | text, null | 등록 당시 메뉴의 디자이너 이름(S-110, 0026). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(`slot_window_menus`)의 값. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slots_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다(②부터는 디자이너로 보고, 이 칸은 올릴 때 이름을 남기는 칸) |
-| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `slots_shop_designer_fk`) |
+| designer_name | text, null | 등록 당시 메뉴의 디자이너 이름(S-110, 0026). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(`slot_window_menus`)의 값. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slots_designer_name_check`). 올릴 때 이름을 남기는 칸이고, 같은 시간 매물 묶음은 `designer_id`로 본다(0039) |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `slots_shop_designer_fk`). 올릴 때 메뉴에서, 손님이 만든 칸은 시간대 서비스에서 이름과 같이 복사한다. 같은 시간 매물 묶음은 이 값으로 본다(0039) |
 | extra_options | jsonb | 등록 당시 메뉴의 추가 요금 옵션(S-111, 0026, 기본 `[]`, check `slots_extra_options_check`). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄의 값. 메뉴를 고쳐도 그대로다 |
 | list_price | integer | 등록 당시 정가 |
 | duration_minutes | integer | 등록 당시 소요 시간 |
@@ -448,7 +449,7 @@ erDiagram
 | hold_customer_id | uuid, null → customers | 10분 홀딩한 고객 |
 | hold_expires_at | timestamptz, null | 홀딩 만료 시각 |
 | closed_at | timestamptz, null | 원장님이 직접 마감한 시각 |
-| close_reason | text, null | `other_channel`(다른 곳 예약) / `mistake`(잘못 올림) / `other`(기타) / `hold_released`(결제 없이 홀딩 끝남: 손님이 시간대 안에 만든 칸을 결제 없이 비움. 원장님이 고르는 사유가 아니고, 원장님 대시보드·예약 현황·운영자 목록·통계에서는 뺀다, #308 ④) / `admin`(운영자 마감: 운영자가 문제 매물을 강제 마감. 원장님이 고르는 사유가 아니다. 운영자가 쓴 사유는 `admin_actions` `slot.force_close`에 남는다, #373 ④ #433) / `account_withdrawal`(계정 탈퇴로 일괄 마감: 원장님이 탈퇴할 때 판매 전 매물·시간대를 한꺼번에 마감. 원장님이 고르는 사유가 아니다, #154) / `same_time_booked`(같은 시간 예약: 같은 묶음의 다른 매물이 예약돼서 저절로 마감. 원장님이 고르는 사유가 아니다. 손님 취소면 저절로, 원장님 사정 취소면 [다시 열기]로 다시 연다. 판매율 분모에서 뺀다, S-110 #615, 0026) |
+| close_reason | text, null | `other_channel`(다른 곳 예약) / `mistake`(잘못 올림) / `other`(기타) / `hold_released`(결제 없이 홀딩 끝남: 손님이 시간대 안에 만든 칸을 결제 없이 비움. 원장님이 고르는 사유가 아니고, 원장님 대시보드·예약 현황·운영자 목록·통계에서는 뺀다, #308 ④) / `admin`(운영자 마감: 운영자가 문제 매물을 강제 마감. 원장님이 고르는 사유가 아니다. 운영자가 쓴 사유는 `admin_actions` `slot.force_close`에 남는다, #373 ④ #433) / `account_withdrawal`(계정 탈퇴로 일괄 마감: 원장님이 탈퇴할 때 판매 전 매물·시간대를 한꺼번에 마감. 원장님이 고르는 사유가 아니다, #154) / `same_time_booked`(같은 시간 예약: 같은 묶음의 다른 매물이 예약돼서 저절로 마감. 원장님이 고르는 사유가 아니다. 손님 취소면 저절로, 원장님 사정 취소면 [다시 열기]로 다시 연다. 판매율 분모에서 뺀다, S-110 #615, 0026) / `designer_hidden`(디자이너 숨김: 디자이너를 숨기면서 [모두 마감]을 골라 그 디자이너의 판매 전 매물을 한꺼번에 마감. 원장님이 고르는 사유가 아니다, S-414 #793, 0039) |
 | admin_close_code | text, null | 운영자 마감일 때 원장님에게 보여 줄 사유 코드(#489): `listing_mismatch` / `user_inquiry` / `owner_request` / `other`. check: `close_reason`이 `admin`일 때만, 그때는 꼭 채운다. 0021 전 운영자 마감은 `other` |
 | reopened_at | timestamptz, null | 같은 시간 예약(`same_time_booked`)으로 마감됐다가 다시 열린 마지막 시각(#750, 12/11, 0036). 다시 열 때(`reopenSameTimeSlots`: 원장님 [다시 열기], 손님 취소·합의 후 취소·운영자 취소·무효) 남기고, 다시 닫혀도 지우지 않는다. 조건 알림(C-604)은 게시 시각과 이 시각 중 늦은 것을 게시 시각처럼 본다. 시간대는 닫혔다 열리지 않아서 이 칸이 없다 |
 | relisted_from_slot_id | uuid, null → slots | 재등록(S-408)으로 만든 매물이면 원래 매물 |
@@ -469,7 +470,7 @@ erDiagram
 
 **홀딩.** "저장 상태가 게시중으로 계산되고, 홀딩이 없거나 `hold_expires_at`이 지난 경우에만" 홀딩을 거는 업데이트 한 번으로 처리한다(동시에 눌러도 한 명만 성공). 한 고객이 동시에 1개만 홀딩하도록 서버에서 확인한다. 만료된 홀딩은 시각 비교로 무시한다.
 
-**같은 시간 매물(S-110, 0028, #615).** 0002의 겹침 제약(`slots_no_overlap`, S-209)은 0028에서 뺐다. 같은 샵에 시간이 겹치는 매물을 여러 개 둘 수 있고, "같은 묶음"(같은 샵·겹치는 시간·디자이너 이름이 같거나 한쪽이라도 비어 있음)끼리 예약할 때 연동한다(`src/server/slots/same-time.ts`).
+**같은 시간 매물(S-110, 0028, #615. 판단은 0039부터 디자이너).** 0002의 겹침 제약(`slots_no_overlap`, S-209)은 0028에서 뺐다. 같은 샵에 시간이 겹치는 매물을 여러 개 둘 수 있고, "같은 묶음"(같은 샵·겹치는 시간·`designer_id`가 같거나 한쪽이라도 비어 있음)끼리 예약할 때 연동한다(`src/server/slots/same-time.ts`).
 
 | 막는 것 | 어떻게 | 오류 이름 |
 | --- | --- | --- |
@@ -511,7 +512,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | status | text | `scheduled`(게시예정) / `published`(게시중) / `closed`(마감). 시간이 지나서 마감되는 것은 조회할 때 계산한다 |
 | new_customer_only | boolean, 기본 false | 시간대 전체에 켠다. 안에서 만든 매물도 같은 값 |
 | closed_at | timestamptz, null | 원장님이 직접 마감한 시각 |
-| close_reason | text, null | 매물과 같은 사유(`other_channel` / `mistake` / `other` / `hold_released` / `admin` / `account_withdrawal` / `same_time_booked`) |
+| close_reason | text, null | 매물과 같은 사유(`other_channel` / `mistake` / `other` / `hold_released` / `admin` / `account_withdrawal` / `same_time_booked` / `designer_hidden`) |
 | admin_close_code | text, null | 매물과 같다(운영자 마감일 때 원장님에게 보여 줄 사유 코드, #489) |
 | created_by | uuid → profiles | 올린 사람 |
 | created_at, updated_at | timestamptz | |
@@ -527,8 +528,8 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | window_id | uuid → slot_windows | |
 | menu_id | uuid → menus | unique(`window_id`, `menu_id`): 한 시간대에 같은 메뉴는 한 번 |
 | service_type, menu_name, menu_description, list_price, duration_minutes | | 올릴 때 값(매물처럼 나중에 메뉴를 고쳐도 그대로) |
-| designer_name | text, null | 올릴 때 메뉴의 디자이너 이름(S-110, 0026). 시간대 하나에 여러 디자이너의 서비스를 담고, 고를 수 있는 시작 시각은 서비스마다 이 디자이너 기준이다(11/29). 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slot_window_menus_designer_name_check`). 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 본다 |
-| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너인지는 저장 함수가 본다 |
+| designer_name | text, null | 올릴 때 메뉴의 디자이너 이름(S-110, 0026). 시간대 하나에 여러 디자이너의 서비스를 담고, 고를 수 있는 시작 시각은 서비스마다 그 디자이너(`designer_id`) 기준이다(11/29). 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slot_window_menus_designer_name_check`) |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 올릴 때 메뉴에서 이름과 같이 복사한다. 같은 샵 디자이너인지는 저장 함수가 본다(그 샵 메뉴의 값만 복사한다) |
 | extra_options | jsonb | 올릴 때 메뉴의 추가 요금 옵션(S-111, 0026, 기본 `[]`, check `slot_window_menus_extra_options_check`) |
 | discount_rate | integer | 서비스마다 10/20/30/40/50 중 하나(`check`로 10~50) |
 | sale_price | integer | 할인가 = 정가 × (1 − 할인율), 원 미만 버림. 서버가 계산해서 저장 |
@@ -540,7 +541,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 
 | 무엇끼리 | 어떻게 | 오류 이름 |
 | --- | --- | --- |
-| 같은 디자이너(이름이 빈 서비스 포함)가 든 게시예정·게시중 시간대끼리 | 트리거(서비스 줄을 넣을 때·시간대의 시간·상태를 바꿀 때, 같은 샵 줄을 잠근다) | `slot_windows_no_overlap`(원장님 화면 연결 그대로) |
+| 같은 디자이너(`designer_id`, '정하지 않음' 서비스 포함)가 든 게시예정·게시중 시간대끼리 | 트리거(서비스 줄을 넣을 때·시간대의 시간·상태를 바꿀 때, 같은 샵 줄을 잠근다) | `slot_windows_no_overlap`(원장님 화면 연결 그대로) |
 | 한 시술 매물과 시간대 | 막지 않는다(예약할 때 연동) | |
 | 시간대 안에서 만든 매물끼리 | 시간대 계산과 시간대 홀딩의 샵 줄 잠금이 막고, 예약됨이 될 때 `slots_same_time_reserved`가 마지막으로 막는다 | `slots_same_time_reserved` |
 
@@ -552,8 +553,8 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | --- | --- | --- |
 | id | uuid PK | |
 | window_id | uuid → slot_windows | 막은 시간대(인덱스 `slot_window_blocks_window_id_idx`) |
-| designer_name | text, null | 비우면 그 시간대의 모든 서비스를 막는다([전체]). 이름이 있으면 그 이름의 서비스와 이름이 빈 서비스를 막는다(S-110 묶음 규칙). check `slot_window_blocks_designer_name_check`(메뉴·매물과 같은 규칙) |
-| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 전체. 같은 샵 디자이너인지는 저장 함수가 본다 |
+| designer_name | text, null | 막을 때 그 디자이너의 이름을 남긴다. 비우면 [전체]다. check `slot_window_blocks_designer_name_check`(메뉴·매물과 같은 규칙) |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비우면 그 시간대의 모든 서비스를 막고([전체]), 있으면 그 디자이너의 서비스와 '정하지 않음' 서비스를 막는다(S-110 묶음 규칙, 0039). 같은 샵 디자이너인지는 저장 함수가 본다 |
 | start_at, end_at | timestamptz | 막은 시간. check `slot_window_blocks_time_order_check`(끝 > 시작) |
 | created_by | uuid → profiles | 마감한 원장님 |
 | created_at | timestamptz | 마감 기록 시각 |
@@ -669,7 +670,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | created_at | timestamptz | 부른 시각 |
 
 - check: `ai_calls_purpose_check`(목적 두 값), `ai_calls_error_check`(실패 ⇔ 실패 코드 있음), `ai_calls_tokens_check`(토큰 0 이상).
-- 한도(정책값 `src/server/policy/ai.ts`, 12/7 nnoinn): 모든 원장님 합계 한 달 메뉴판 5,000번·등록증 2,000번은 인덱스 `(purpose, created_at)`으로, 원장님 한 명의 메뉴판 하루 20번·한 달 100번과 등록증 한 달 50번은 인덱스 `(owner_id, created_at)`으로 이번 달·오늘(한국 시간) 줄 수를 센다. 동시에 부르면 몇 번 넘을 수 있지만 콘솔의 월 사용 한도(#618)가 한 번 더 막는다.
+- 한도(정책값 `src/server/policy/ai.ts`, 12/7 nnoinn): 모든 원장님 합계 한 달 메뉴판 5,000번·등록증 10,000번(12/17)은 인덱스 `(purpose, created_at)`으로, 원장님 한 명의 메뉴판 하루 20번·한 달 100번과 등록증 한 달 50번은 인덱스 `(owner_id, created_at)`으로 이번 달·오늘(한국 시간) 줄 수를 센다. 동시에 부르면 몇 번 넘을 수 있지만 콘솔의 월 사용 한도(#618)가 한 번 더 막는다.
 - 개인정보가 없어서 탈퇴 정리에서 지우지 않는다.
 
 ### webhook_events — 포트원 웹훅 수신 기록
@@ -1273,3 +1274,4 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | 2026-12-11 | 다시 열린 매물 조건 알림(C-604, #750 12/11 nnoinn 승인, 0036): `slots.reopened_at`(같은 시간 예약으로 마감됐다가 다시 열린 마지막 시각). 조건 알림은 게시 시각과 이 시각 중 늦은 것을 게시 시각처럼 본다 |
 | 2026-12-12 | 디자이너 계정 마이그레이션 ③(S-415, #793 12/8 nnoinn 승인, 고를 것 넷 모두 (가), 0037): `shop_members`(원장님도 들어 있는 샵 연결, 끝난 연결은 기록으로 남김, 샵을 만들면 트리거가 원장님 줄을 만듦), `shop_invites`(토큰 해시만), `shop_actions`(고치거나 지울 수 없음), `terms_agreements.terms_type`에 `staff`, `notifications` 중복 막기를 `(dedupe_key, user_id, account_type)`로. 승인과 다르게 한 것: 원장님 줄은 가입 코드 대신 샵 트리거로 만든다(시드·테스트도 같게), 매니저만 링크 하나는 DB에서도 막는다, 끝나지 않은 줄 부분 인덱스 대신 `(shop_id, joined_at)` 인덱스 하나, 외래 키는 ON DELETE CASCADE(시드·테스트 정리만 지운다) |
 | 2026-12-14 | 받지 않은 옵션 환불 신청(S-111 ③, #825, #844 12/13 nnoinn 승인, 0038): `option_refund_requests`(기다림·운영자 확인·답함·닫힘, 답을 기다리는 신청은 예약 하나에 하나), `option_refund_request_items`(옵션마다 결과), `refunds.option_request_id`와 옵션 돌려주기 유일 조건 나누기(방문 처리 때 것은 예약마다, 신청으로 돌려준 것은 신청마다), `reservations.skipped_option_ids`·`skipped_options_amount`는 뜻만 '돌려준 옵션 전부'로. 승인과 다르게 한 것: 신청의 예약 외래 키는 ON DELETE CASCADE(시드·테스트 정리만 지운다), 넘기는 작업·운영자 목록 인덱스는 상태별 부분 인덱스로 |
+| 2026-12-16 | 디자이너 목록 마이그레이션 ②(S-414, 연결 33, #793 12/8 nnoinn 승인, 0039): 지금 데이터를 한 번 더 옮기고 한 샵에서 이름이 같은 줄을 모두 같은 디자이너로 맞춘 뒤, 같은 시간 매물 묶음(트리거 `slots_same_time_reserved`·`slot_windows_no_overlap`)과 부분 마감을 `designer_name` 대신 `designer_id`로 판단한다. `slots`·`slot_windows.close_reason`에 `designer_hidden`(디자이너 숨김). 옮기기 함수 `designers_backfill_from_names()`는 할 일이 끝나 지운다. 네 표에 이름과 디자이너가 둘 다 있거나 둘 다 비어 있는지 보는 check를 더한다(0040) |

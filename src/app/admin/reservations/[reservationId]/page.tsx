@@ -21,6 +21,10 @@ import { AUTO_VISIT_AFTER_HOURS } from '@/server/policy/visit';
 import type { ExtraOption } from '@/db/schema/shops';
 import { bookingAmountOf } from '@/server/payments/amount';
 import { REFUND_ERRORS } from '@/server/refunds/errors';
+import {
+  readOptionRefundRequests,
+  readOptionRefundRequestTarget,
+} from '@/server/refunds/option-refund-request-store';
 import { readRefundTargetById } from '@/server/refunds/refund-store';
 import { SETTLEMENT_HOLD_ERRORS } from '@/server/settlements/hold-errors';
 import { ADMIN_VISIT_ERRORS } from '@/server/visits/admin-errors';
@@ -38,6 +42,7 @@ import {
   VOID_BADGE,
 } from '../format';
 import { DISPUTE_TYPE_LABELS, labelDisputeStatus, toKstInputValue } from '../../disputes/format';
+import { OPTION_REFUND_SECTION_ID } from '../../disputes/option-refunds/format';
 import { labelReservation } from '../../lookup';
 import { AGREED_REQUEST_STATUS_LABELS, agreedCancelReasonText } from '../../shops/format';
 import { HoldAction } from '../../settlements/hold-actions';
@@ -53,6 +58,12 @@ import { selectReservationAgreedCancels } from '../agreed-cancel-queries';
 import { selectReservationDetail } from '../queries';
 import { OwnerFaultCancelAction } from './owner-fault-action';
 import { type OwnerFaultPanel, ownerFaultPanel } from './owner-fault-panel';
+import { OptionRefundAction } from './option-refund-action';
+import {
+  openRequestOptionIds,
+  type OptionRefundPanel,
+  optionRefundPanels,
+} from './option-refund-panel';
 import { RegisterDispute } from './register-dispute';
 import { VisitAction } from './visit-actions';
 import { VoidAction } from './void-action';
@@ -96,13 +107,26 @@ async function Detail({ params }: { params: Params }) {
     targetId: reservationId,
     path: `/admin/reservations/${reservationId}`,
   });
-  const [now, refundTarget, holds, shopHeld, agreedCancels] = await Promise.all([
+  const [
+    now,
+    refundTarget,
+    holds,
+    shopHeld,
+    agreedCancels,
+    optionRefundTarget,
+    optionRefundRequests,
+  ] = await Promise.all([
     getRequestNow(),
     readRefundTargetById(reservationId, db),
     selectReservationHolds(db, reservationId),
     isShopHeld(db, detail.shopId),
     selectReservationAgreedCancels(db, reservationId),
+    readOptionRefundRequestTarget(db, reservationId),
+    readOptionRefundRequests(db, reservationId),
   ]);
+  const optionRefunds = optionRefundTarget
+    ? optionRefundPanels(optionRefundRequests, optionRefundTarget, now)
+    : [];
   const ownerFault: OwnerFaultPanel = refundTarget
     ? ownerFaultPanel(refundTarget, now)
     : { kind: 'none' };
@@ -288,9 +312,22 @@ async function Detail({ params }: { params: Params }) {
             reservationId={detail.reservationId}
             panel={visit}
             options={detail.extraOptions}
+            requestedOptionIds={openRequestOptionIds(optionRefunds)}
           />
         </CardContent>
       </Card>
+
+      {/* 신청한 적 없는 예약에는 칸을 두지 않는다 */}
+      {optionRefunds.length > 0 ? (
+        <Card id={OPTION_REFUND_SECTION_ID} className="scroll-mt-4">
+          <CardHeader>
+            <CardTitle>옵션 환불 신청</CardTitle>
+          </CardHeader>
+          <CardContent className="text-sm">
+            <OptionRefundList reservationId={detail.reservationId} requests={optionRefunds} />
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader>
@@ -424,6 +461,74 @@ function AgreedCancelList({ requests }: { requests: AgreedCancelView[] }) {
   );
 }
 
+/** 손님의 옵션 환불 신청 칸(S-111 ③ 4번, #825). 최근 신청부터. 운영자 확인으로 넘어온 신청에는 [답하기]를 둔다 */
+function OptionRefundList({
+  reservationId,
+  requests,
+}: {
+  reservationId: string;
+  requests: OptionRefundPanel[];
+}) {
+  return (
+    <ul className="flex flex-col divide-y">
+      {requests.map((request) => (
+        <li key={request.requestId} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
+          <p className="flex flex-wrap items-center gap-2">
+            <span>{formatKstDateTime(request.requestedAt)} 손님 신청</span>
+            <Badge variant={request.badge.variant}>{request.badge.label}</Badge>
+            {request.escalation ? (
+              <span className="text-muted-foreground">{request.escalation}</span>
+            ) : null}
+          </p>
+          <ul className="flex flex-col gap-1">
+            {request.lines.map((line) => (
+              <li key={line.id}>
+                {line.name} {formatWon(line.amount)}
+                {line.resultLabel || line.alreadyRefunded ? (
+                  <span className="ml-2 text-muted-foreground">
+                    {line.resultLabel ?? '이미 돌려줌'}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          {request.rejectReason ? (
+            <p className="break-all">
+              <span className="text-muted-foreground">거절 사유 </span>
+              {request.rejectReason}
+            </p>
+          ) : null}
+          {request.answeredAt ? (
+            <p className="text-muted-foreground">
+              {formatKstDateTime(request.answeredAt)}{' '}
+              {request.answeredByAdmin ? '운영자가' : '원장님이'} 답함
+            </p>
+          ) : null}
+          {request.status === 'pending' ? (
+            <p className="text-muted-foreground">
+              {formatKstDateTime(request.answerDueAt)}까지 원장님이 답하지 않으면 운영자 확인으로
+              넘어와요
+            </p>
+          ) : null}
+          {request.action?.kind === 'visit_first' ? (
+            <p className="text-muted-foreground">
+              위 &apos;방문·노쇼&apos; 칸에서 방문 완료로 처리할 때 같이 답해요
+            </p>
+          ) : null}
+          {request.action?.kind === 'answerable' ? (
+            <OptionRefundAction
+              reservationId={reservationId}
+              requestId={request.requestId}
+              lines={request.lines}
+              canRefund={request.action.canRefund}
+            />
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** 고른 추가 요금 옵션(S-111 ②). 방문 처리 때 뺀 옵션은 줄을 긋고 돌려줬다고 적는다(환불 진행은 아래 취소·환불 칸) */
 function OptionList({ lines }: { lines: OptionLine[] }) {
   return (
@@ -447,12 +552,17 @@ function VisitPanelView({
   reservationId,
   panel,
   options,
+  requestedOptionIds,
 }: {
   reservationId: string;
   panel: VisitPanel;
-  /** 손님이 고른 옵션. 방문 완료 창에서 하지 않은 옵션을 고른다(S-111 ②) */
+  /** 손님이 고른 옵션. 방문 완료 창에서 하지 않은 옵션의 체크를 푼다(S-111 ②) */
   options: readonly ExtraOption[];
+  /** 답을 기다리는 옵션 환불 신청(S-111 ③)의 옵션 id */
+  requestedOptionIds: readonly string[];
 }) {
+  // 그 사이 신청이 생기거나 답해지면 창을 새로 만들어 처음 체크를 다시 맞춘다
+  const requestKey = requestedOptionIds.join(',');
   switch (panel.kind) {
     case 'cancelled':
       return <p className="text-muted-foreground">취소된 예약이라 방문·노쇼를 처리하지 않아요.</p>;
@@ -470,8 +580,19 @@ function VisitPanelView({
             처리하지 않으면 {formatKst(panel.autoAt)}에 방문 완료로 자동 처리돼요.
           </p>
           <div className="flex gap-2">
-            <VisitAction reservationId={reservationId} kind="visited" options={options} />
-            <VisitAction reservationId={reservationId} kind="no_show" variant="destructive" />
+            <VisitAction
+              key={`visited:${requestKey}`}
+              reservationId={reservationId}
+              kind="visited"
+              options={options}
+              requestedOptionIds={requestedOptionIds}
+            />
+            <VisitAction
+              reservationId={reservationId}
+              kind="no_show"
+              variant="destructive"
+              requestedOptionIds={requestedOptionIds}
+            />
           </div>
         </>
       );

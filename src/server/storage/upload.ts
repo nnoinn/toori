@@ -23,6 +23,7 @@ import { createSupabaseAdminClient } from '@/server/supabase/admin';
 
 import {
   type BusinessDocOwner,
+  deletedDocOriginalPath,
   newBusinessDocPath,
   newShopImagePath,
   STORAGE_BUCKETS,
@@ -117,6 +118,10 @@ export async function getBusinessDocUrl(
   if (!shop) return fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);
   // 원장님이 탈퇴하고 30일이 지나 지운 등록증(#154)
   if (shop.businessDocPath === null) return fail('DOC_NOT_FOUND', STORAGE_ERRORS.DOC_NOT_FOUND);
+  // 주민등록번호 뒷자리가 보여서 지운 등록증(A-115, #723)
+  if (deletedDocOriginalPath(shop.businessDocPath) !== null) {
+    return fail('DOC_DELETED', STORAGE_ERRORS.DOC_DELETED);
+  }
 
   const now = await getRequestNow();
   const { data, error } = await createSupabaseAdminClient()

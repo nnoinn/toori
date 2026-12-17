@@ -1,7 +1,7 @@
 // 방문·노쇼 처리 저장(recordVisitInTx)을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 동시에 두 번 처리하는 경우는 visit-concurrency.db.test.ts가 본다.
 // 방문 처리 때 뺀 옵션(S-111 ②)은 예약 줄 기록과 진행 중 옵션 환불 기록을 같이 남기는지, 틀리면 아무것도 바꾸지 않는지 본다.
-// 답을 기다리는 옵션 환불 신청(S-111 ③)은 원장님 방문 완료 창에서만 같이 답하고, 노쇼면 운영자 확인으로 넘기는지 본다.
+// 답을 기다리는 옵션 환불 신청(S-111 ③)은 원장님·운영자 방문 완료 창에서 같이 답하고, 노쇼면 운영자 확인으로 넘기는지 본다.
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
@@ -15,6 +15,7 @@ import {
   slots,
 } from '@/db/schema';
 import {
+  escalateOptionRefundRequest,
   insertOptionRefundRequest,
   readOptionRefundRequests,
 } from '@/server/refunds/option-refund-request-store';
@@ -23,6 +24,7 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  createTestUser,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import { recordVisitInTx } from './visit-store';
@@ -342,7 +344,36 @@ describeDb('방문·노쇼 처리 저장 (실제 DB)', () => {
       recordedBy: shop.createdBy,
       now: input.now ?? NOW,
       skippedOptionIds: input.skippedOptionIds,
-      optionRefund: { answeredBy: shop.createdBy, rejectReason: input.rejectReason ?? null },
+      optionRefund: {
+        answeredBy: shop.createdBy,
+        rejectReason: input.rejectReason ?? null,
+        byAdmin: false,
+      },
+    });
+
+  /** 운영자가 방문 완료 창에서 대신 처리(신청에 같이 답한다) */
+  const recordByAdmin = (
+    tx: TestTx,
+    made: { shop: { shopId: string }; reservationId: string; adminId: string },
+    input: {
+      result: VisitResult;
+      skippedOptionIds?: string[];
+      rejectReason?: string;
+      now?: Date;
+    },
+  ) =>
+    recordVisitInTx(tx, {
+      shopId: made.shop.shopId,
+      reservationId: made.reservationId,
+      result: input.result,
+      recordedBy: made.adminId,
+      now: input.now ?? NOW,
+      skippedOptionIds: input.skippedOptionIds,
+      optionRefund: {
+        answeredBy: made.adminId,
+        rejectReason: input.rejectReason ?? null,
+        byAdmin: true,
+      },
     });
 
   it('방문 완료 창(S-111 ③): 신청한 옵션 중 뺀 것은 돌려줌, 다시 체크한 것은 사유와 함께 거절로 남기고 환불은 방문 처리 환불 하나다', async () => {
@@ -432,7 +463,88 @@ describeDb('방문·노쇼 처리 저장 (실제 DB)', () => {
     });
   });
 
-  it('자동 처리·운영자 대신 처리(신청 답을 넘기지 않음)와 답 기한이 지난 신청은 그대로 둔다(S-111 ③, 12/13)', async () => {
+  it('운영자 대신 처리(S-111 ③ 4번): 원장님 답을 기다리는 신청과 운영자 확인으로 넘어온 신청 모두에 같이 답하고 운영자가 답한 것으로 남긴다', async () => {
+    await withRollback(async (tx) => {
+      const adminId = await createTestUser(tx);
+      const waiting = { ...(await requestedReservation(tx)), adminId };
+      const recorded = await recordByAdmin(tx, waiting, {
+        result: 'visited',
+        skippedOptionIds: ['opt-clinic'],
+        rejectReason: '사진으로 확인했어요',
+      });
+      expect(recorded.ok && recorded.data.optionRefund).toMatchObject({
+        requestId: waiting.requestId,
+        escalated: false,
+        refundedOptionNames: ['클리닉'],
+        rejectedOptionNames: ['기장 추가(어깨 아래)'],
+      });
+      const [answered] = await readOptionRefundRequests(tx, waiting.reservationId);
+      expect(answered).toMatchObject({
+        status: 'answered',
+        answeredAt: NOW,
+        answeredByAdmin: true,
+        rejectReason: '사진으로 확인했어요',
+      });
+      expect(await refundsOf(tx, waiting.reservationId)).toEqual([
+        expect.objectContaining({ reason: 'option_skipped', refundAmount: 10_000 }),
+      ]);
+
+      // 넘어온 신청: 거절하는데 사유가 없으면 막고, 사유가 있으면 답한다. 넘어온 시각은 그대로다
+      const review = { ...(await requestedReservation(tx)), adminId };
+      const later = new Date(DUE.getTime() + 60 * 60 * 1000);
+      await escalateOptionRefundRequest(tx, { requestId: review.requestId, now: DUE });
+      const blocked = await recordByAdmin(tx, review, {
+        result: 'visited',
+        skippedOptionIds: ['opt-clinic'],
+        now: later,
+      });
+      expect(blocked.ok ? null : blocked.error.code).toBe('REASON_REQUIRED');
+      expect((await reservationOf(tx, review.reservationId)).reservation.status).toBe('confirmed');
+      const done = await recordByAdmin(tx, review, {
+        result: 'visited',
+        skippedOptionIds: ['opt-clinic', 'opt-long'],
+        now: later,
+      });
+      expect(done.ok && done.data.optionRefund).toMatchObject({ rejectedOptionNames: [] });
+      const [reviewed] = await readOptionRefundRequests(tx, review.reservationId);
+      expect(reviewed).toMatchObject({
+        status: 'answered',
+        escalatedAt: DUE,
+        answeredAt: later,
+        answeredByAdmin: true,
+        rejectReason: null,
+      });
+    });
+  });
+
+  it('운영자가 노쇼로 대신 처리하면(S-111 ③ 4번) 기다리던 신청을 운영자 확인으로 넘기고, 이미 넘어온 신청은 그대로 둔다', async () => {
+    await withRollback(async (tx) => {
+      const adminId = await createTestUser(tx);
+      const waiting = { ...(await requestedReservation(tx)), adminId };
+      const recorded = await recordByAdmin(tx, waiting, { result: 'no_show' });
+      expect(recorded.ok && recorded.data.optionRefund).toMatchObject({ escalated: true });
+      expect((await readOptionRefundRequests(tx, waiting.reservationId))[0]).toMatchObject({
+        status: 'admin_review',
+        escalatedAt: NOW,
+        answeredAt: null,
+      });
+
+      const review = { ...(await requestedReservation(tx)), adminId };
+      await escalateOptionRefundRequest(tx, { requestId: review.requestId, now: DUE });
+      const late = await recordByAdmin(tx, review, {
+        result: 'no_show',
+        now: new Date(DUE.getTime() + 60 * 60 * 1000),
+      });
+      expect(late.ok && late.data.optionRefund).toBeUndefined();
+      expect((await readOptionRefundRequests(tx, review.reservationId))[0]).toMatchObject({
+        status: 'admin_review',
+        escalatedAt: DUE,
+        answeredAt: null,
+      });
+    });
+  });
+
+  it('자동 처리(신청 답을 넘기지 않음)와, 원장님이 처리할 때 답 기한이 지난 신청은 그대로 둔다(S-111 ③, 12/13)', async () => {
     await withRollback(async (tx) => {
       const auto = await requestedReservation(tx);
       const recorded = await record(tx, auto.shop, auto.reservationId, 'visited');

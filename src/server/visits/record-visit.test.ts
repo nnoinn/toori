@@ -83,7 +83,7 @@ describe('recordVisit', () => {
           now: NOW,
           skippedOptionIds: [],
           // 원장님 방문 완료 창이라 답을 기다리는 옵션 환불 신청에 같이 답한다(거절 사유 없음)
-          optionRefund: { answeredBy: 'user-1', rejectReason: null },
+          optionRefund: { answeredBy: 'user-1', rejectReason: null, byAdmin: false },
         },
       },
     ]);
@@ -213,8 +213,8 @@ describe('recordVisit', () => {
       expect(
         state.calls.map((call) => (call.input as { optionRefund: unknown }).optionRefund),
       ).toEqual([
-        { answeredBy: 'user-1', rejectReason: '클리닉은 해 드렸어요' },
-        { answeredBy: 'user-1', rejectReason: null },
+        { answeredBy: 'user-1', rejectReason: '클리닉은 해 드렸어요', byAdmin: false },
+        { answeredBy: 'user-1', rejectReason: null, byAdmin: false },
       ]);
     });
 
@@ -263,6 +263,7 @@ describe('recordVisit', () => {
             rejectedOptionNames: ['클리닉'],
             partly: true,
             disputeDeadlineAt: new Date('2026-11-04T03:00:00.000Z'),
+            byAdmin: false,
           },
         ],
       ]);

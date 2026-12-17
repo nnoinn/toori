@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 
-import { photoIndexAt } from './detail-format';
+import { photoIndexAt } from '@/app/(customer)/(tabs)/slots/[slotId]/detail-format';
 
 const ARROW_CLASS = 'absolute top-1/2 hidden -translate-y-1/2 bg-background/80 md:inline-flex';
 

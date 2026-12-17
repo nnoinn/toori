@@ -1,7 +1,7 @@
 import type { SlotWindowDetail } from '@/server/slot-windows';
 
 import { InterestButton } from '../../home/favorites/interest-button';
-import { DetailTop, ShopInfoSection } from '../../slots/[slotId]/detail-parts';
+import { DetailTop, ShopInfoSection } from '@/features/slot-detail/detail-parts';
 import { ReportLink } from '../../slots/[slotId]/report-link';
 import { WindowPicker } from './window-picker';
 

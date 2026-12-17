@@ -231,6 +231,16 @@ describe('getBusinessDocUrl', () => {
     const noFile = await getBusinessDocUrl(SHOP);
     expect(noFile.ok === false && noFile.error.code).toBe('DOC_NOT_FOUND');
   });
+
+  it('지운 등록증(주민등록번호 뒷자리가 보여서)이면 저장소를 부르지 않고 지웠다고 알려 준다', async () => {
+    state.account = { userId: 'admin-1', mode: 'admin', shopId: null, isAdmin: true };
+    state.docRows = [{ businessDocPath: `deleted/shops/${SHOP}/doc.jpg` }];
+    state.createSignedUrl.mockClear();
+    expect(await getBusinessDocUrl(SHOP)).toEqual(
+      fail('DOC_DELETED', '사업자등록증 파일을 지웠어요. 새 파일이 필요해요'),
+    );
+    expect(state.createSignedUrl).not.toHaveBeenCalled();
+  });
 });
 
 describe('createAdminBusinessDocUploadUrl', () => {

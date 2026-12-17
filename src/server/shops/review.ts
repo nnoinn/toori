@@ -9,8 +9,10 @@ import { getDb } from '@/db';
 import { fail, ok, type Result } from '@/lib/result';
 import { requireAdmin, requireShopOwner } from '@/server/auth';
 import { notifyShopReviewed } from '@/server/notifications/alerts';
+import { removeBusinessDocFile } from '@/server/storage/business-doc-file';
 
 import {
+  deleteRejectedShopDoc,
   readShopReviewStatus,
   resubmitShop,
   reviewShop,
@@ -56,13 +58,25 @@ export async function approveShop(shopId: string): Promise<Result<null>> {
   return reviewed;
 }
 
-const rejectSchema = z.object({ shopId: shopIdSchema, reason: z.string().trim().min(1) });
+const rejectSchema = z.object({
+  shopId: shopIdSchema,
+  reason: z.string().trim().min(1),
+  deleteDoc: z.boolean().catch(false),
+});
 
-/** 운영자: 승인 대기인 샵을 반려한다. 사유는 원장님 승인 대기 화면에 그대로 보인다 */
-export async function rejectShop(shopId: string, reason: string): Promise<Result<null>> {
+/**
+ * 운영자: 승인 대기인 샵을 반려한다. 사유는 원장님 승인 대기 화면에 그대로 보인다.
+ * options.deleteDoc이면 등록증 파일도 지운다(주민등록번호 뒷자리가 보이는 등록증, #723). 되돌릴 수 없고,
+ * 원장님은 새 등록증을 올려야 다시 신청할 수 있다
+ */
+export async function rejectShop(
+  shopId: string,
+  reason: string,
+  options: { deleteDoc?: boolean } = {},
+): Promise<Result<null>> {
   const auth = await requireAdmin();
   if (!auth.ok) return auth;
-  const parsed = rejectSchema.safeParse({ shopId, reason });
+  const parsed = rejectSchema.safeParse({ shopId, reason, deleteDoc: options?.deleteDoc });
   if (!parsed.success) {
     return parsed.error.issues.some((issue) => issue.path[0] === 'shopId')
       ? fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND)
@@ -70,14 +84,18 @@ export async function rejectShop(shopId: string, reason: string): Promise<Result
   }
 
   const db = getDb();
-  const reviewed = await db.transaction((tx) =>
-    reviewShop(tx, {
-      shopId: parsed.data.shopId,
-      adminId: auth.data.userId,
+  const target = { shopId: parsed.data.shopId, adminId: auth.data.userId };
+  const { reviewed, docPath } = await db.transaction(async (tx) => {
+    const reviewed = await reviewShop(tx, {
+      ...target,
       decision: 'reject',
       reason: parsed.data.reason,
-    }),
-  );
+    });
+    const docPath =
+      reviewed.ok && parsed.data.deleteDoc ? await deleteRejectedShopDoc(tx, target) : null;
+    return { reviewed, docPath };
+  });
+  if (docPath) await removeBusinessDocFile(docPath);
   if (reviewed.ok) {
     notifyShopReviewed(db, {
       shopId: parsed.data.shopId,

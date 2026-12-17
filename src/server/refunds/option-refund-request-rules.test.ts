@@ -6,20 +6,23 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  adminOptionRefundBlockReason,
+  canRefundOptions,
   currentOptionRefundStatus,
   isOpenOptionRefund,
   optionRefundAmount,
+  optionRefundAnswerMemo,
   optionRefundAnswerBlockReason,
   optionRefundAnswerDueAt,
   optionRefundBlockReason,
   optionRefundDeadline,
   optionRefundHistory,
-  type OptionRefundHistory,
-  type OptionRefundRequestTarget,
   optionRefundVisitAnswer,
   pickRequestOptions,
   requestableOptions,
   splitOptionRefundAnswer,
+  type OptionRefundHistory,
+  type OptionRefundRequestTarget,
 } from './option-refund-request-rules';
 
 // 2026-12-14(월) 10:00 한국 시간 시작, 12:00에 방문 완료 처리. 12/14~12/16은 평일이고 공휴일이 아니다
@@ -286,6 +289,54 @@ describe('원장님이 답할 수 있는지', () => {
   });
 });
 
+describe('운영자가 대신 답할 수 있는지', () => {
+  const NOW = new Date('2026-12-15T12:30:00+09:00');
+  const visited = { status: 'completed', visitResult: 'visited', voidedAt: null } as const;
+  const review = {
+    status: 'admin_review',
+    answerDueAt: new Date('2026-12-16T12:30:00+09:00'),
+  } as const;
+
+  it('운영자 확인으로 넘어온 신청에 답한다. 넘기는 작업 전이라도 답 기한이 되었으면 답한다', () => {
+    expect(adminOptionRefundBlockReason(visited, review, NOW)).toBeNull();
+    expect(
+      adminOptionRefundBlockReason(visited, { status: 'pending', answerDueAt: NOW }, NOW),
+    ).toBeNull();
+  });
+
+  it('원장님이 답할 시간이 남았으면 OWNER_TURN', () => {
+    expect(
+      adminOptionRefundBlockReason(
+        visited,
+        { status: 'pending', answerDueAt: new Date(NOW.getTime() + 1) },
+        NOW,
+      ),
+    ).toBe('OWNER_TURN');
+  });
+
+  it('이미 답했거나 닫혔거나, 예약이 취소·무효로 끝났으면 NOT_OPEN', () => {
+    for (const status of ['answered', 'closed'] as const) {
+      expect(adminOptionRefundBlockReason(visited, { ...review, status }, NOW)).toBe('NOT_OPEN');
+    }
+    expect(adminOptionRefundBlockReason({ ...visited, status: 'cancelled' }, review, NOW)).toBe(
+      'NOT_OPEN',
+    );
+    expect(adminOptionRefundBlockReason({ ...visited, voidedAt: NOW }, review, NOW)).toBe(
+      'NOT_OPEN',
+    );
+  });
+
+  it('방문·노쇼 처리 전이면 VISIT_NOT_RECORDED, 노쇼면 답할 수 있지만 돌려줄 수는 없다', () => {
+    const before = { status: 'confirmed', visitResult: null, voidedAt: null } as const;
+    expect(adminOptionRefundBlockReason(before, review, NOW)).toBe('VISIT_NOT_RECORDED');
+    const noShow = { ...visited, visitResult: 'no_show' } as const;
+    expect(adminOptionRefundBlockReason(noShow, review, NOW)).toBeNull();
+    expect(canRefundOptions(noShow)).toBe(false);
+    expect(canRefundOptions(before)).toBe(false);
+    expect(canRefundOptions(visited)).toBe(true);
+  });
+});
+
 describe('원장님 답 나누기', () => {
   it('신청한 옵션 중 돌려줄 것만 돌려주고 나머지는 거절이다(옵션마다, 주문 순서)', () => {
     expect(
@@ -336,6 +387,13 @@ describe('원장님 답 나누기', () => {
         skippedOptionIds: [],
       }),
     ).toEqual({ kind: 'escalate' });
+  });
+
+  it('처리 기록의 결과 부분: 있는 것만 돌려줌·거절 순서로', () => {
+    const both = { refundedOptionNames: ['기장 추가'], rejectedOptionNames: ['클리닉', '파츠'] };
+    expect(optionRefundAnswerMemo(both)).toBe('돌려줌 기장 추가 · 거절 클리닉, 파츠');
+    expect(optionRefundAnswerMemo({ ...both, refundedOptionNames: [] })).toBe('거절 클리닉, 파츠');
+    expect(optionRefundAnswerMemo({ ...both, rejectedOptionNames: [] })).toBe('돌려줌 기장 추가');
   });
 
   it('돌려줄 금액은 옵션 금액이되 아직 돌려주지 않은 결제액까지다', () => {

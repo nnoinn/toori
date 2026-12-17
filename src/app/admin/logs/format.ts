@@ -42,10 +42,14 @@ export const ACTION_LABELS: Record<string, string> = {
   'shop.auto_approve': 'AI 자동 승인',
   'shop.reject': '입점 반려',
   'shop.business_update': '사업자 정보 수정',
+  // 반려하면서 등록증 파일도 지움(주민등록번호 뒷자리가 보이는 등록증, #723)
+  'shop.business_doc_delete': '등록증 파일 지움',
   'dispute.register': '이의제기 등록(카카오톡 채널)',
   'dispute.resolve': '이의제기 결론',
   'visit.override': '방문으로 바꿈(노쇼 취소)',
   'visit.record': '방문·노쇼 대신 처리',
+  // 운영자 확인으로 넘어온 옵션 환불 신청에 대신 답함(S-111 ③)
+  'option_refund.answer': '옵션 환불 신청 답하기(대신)',
   'reservation.owner_fault_cancel': '원장님 사정 취소(대신)',
   'refund.exception': '환불 예외',
   'reservation.void': '예약 무효',
