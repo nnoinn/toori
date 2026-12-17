@@ -120,7 +120,7 @@ export function LoginForm({
           setMessage(result.error.message);
           return;
         }
-        router.replace(continuePath(target, null, result.data.hasAccount));
+        router.replace(continuePath(target, nextParam, result.data.hasAccount));
         router.refresh();
       } catch (error) {
         unstable_rethrow(error);
@@ -135,7 +135,7 @@ export function LoginForm({
     startTransition(async () => {
       try {
         // 성공하면 서버가 카카오·구글·네이버로 보내서 아래로 내려오지 않는다
-        const result = await signInWithProvider({ provider, mode, next: nextForMode(mode, null) });
+        const result = await signInWithProvider({ provider, mode, next });
         if (!result.ok) {
           setMessage(result.error.message);
           setPendingProvider(null);
