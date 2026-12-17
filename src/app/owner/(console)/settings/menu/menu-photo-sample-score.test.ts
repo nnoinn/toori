@@ -26,6 +26,7 @@ const got = (item: Partial<ReadMenuItem> & { name: string }): ReadMenuItem => ({
   durationGuessed: false,
   serviceType: null,
   note: '',
+  unsure: false,
   options: [],
   ...item,
 });
