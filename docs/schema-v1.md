@@ -670,7 +670,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | created_at | timestamptz | 부른 시각 |
 
 - check: `ai_calls_purpose_check`(목적 두 값), `ai_calls_error_check`(실패 ⇔ 실패 코드 있음), `ai_calls_tokens_check`(토큰 0 이상).
-- 한도(정책값 `src/server/policy/ai.ts`, 12/7 nnoinn): 모든 원장님 합계 한 달 메뉴판 5,000번·등록증 2,000번은 인덱스 `(purpose, created_at)`으로, 원장님 한 명의 메뉴판 하루 20번·한 달 100번과 등록증 한 달 50번은 인덱스 `(owner_id, created_at)`으로 이번 달·오늘(한국 시간) 줄 수를 센다. 동시에 부르면 몇 번 넘을 수 있지만 콘솔의 월 사용 한도(#618)가 한 번 더 막는다.
+- 한도(정책값 `src/server/policy/ai.ts`, 12/7 nnoinn): 모든 원장님 합계 한 달 메뉴판 5,000번·등록증 10,000번(12/17)은 인덱스 `(purpose, created_at)`으로, 원장님 한 명의 메뉴판 하루 20번·한 달 100번과 등록증 한 달 50번은 인덱스 `(owner_id, created_at)`으로 이번 달·오늘(한국 시간) 줄 수를 센다. 동시에 부르면 몇 번 넘을 수 있지만 콘솔의 월 사용 한도(#618)가 한 번 더 막는다.
 - 개인정보가 없어서 탈퇴 정리에서 지우지 않는다.
 
 ### webhook_events — 포트원 웹훅 수신 기록
