@@ -41,7 +41,7 @@ import { OptionRefundCard } from './option-refund-card';
 import { optionRefundCardView } from './option-refund-rules';
 import { PaymentOptionLines } from './payment-option-lines';
 import { RatingCard } from './rating-card';
-import { refundHistory } from './refund-history';
+import { paidAfterRefunds, refundHistory } from './refund-history';
 
 export const metadata: Metadata = { title: '예약 상세' };
 
@@ -125,6 +125,7 @@ async function DetailContent({ params }: { params: Params }) {
   const checkIn = showsCheckInCard(r.status);
   const noShow = showsNoShow(r);
   const refunds = refundHistory(r.refunds);
+  const afterRefunds = paidAfterRefunds(r.payment.amount, r.refunds);
   // 고른 추가 요금 옵션(S-111 ②). 방문 때 뺀 옵션은 하지 않은 옵션 환불이 끝났으면 '돌려받음'까지 붙인다
   const optionLines = reservationOptionLines(
     r.payment.extraOptions,
@@ -254,6 +255,10 @@ async function DetailContent({ params }: { params: Params }) {
             <Row label="쿠폰" value={`−${formatWon(r.payment.couponAmount)}`} />
           ) : null}
           <Row label="결제 금액" value={<strong>{formatWon(r.payment.amount)}</strong>} />
+          {/* 환불이 있으면 실제로 낸 금액(#877 리뷰): 결제 금액 − 환불 내역의 금액 합계 */}
+          {afterRefunds !== null ? (
+            <Row label="환불 뒤 결제 금액" value={formatWon(afterRefunds)} />
+          ) : null}
           {r.payment.paidAt ? (
             <Row label="결제 시각" value={formatKst(new Date(r.payment.paidAt))} />
           ) : null}
