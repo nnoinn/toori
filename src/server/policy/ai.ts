@@ -59,7 +59,7 @@ export const AI_MAX_RETRIES = 1;
 
 /**
  * 한도(12/7 nnoinn, #660). 이번 달·오늘은 한국 시간으로 센다. 넘으면 부르지 않고 AI_LIMIT.
- * - 모든 원장님 합계 한 달: 메뉴판 5,000번·등록증 2,000번
+ * - 모든 원장님 합계 한 달: 메뉴판 5,000번·등록증 10,000번(12/17 nnoinn, 2,000번에서 올림)
  * - 원장님 한 명: 메뉴판 하루 20번·한 달 100번, 등록증 한 달 50번(등록증은 하루 한도가 없다)
  * 다시 부르기와 2차 확인(AI_RECHECK_MODEL_BY_PURPOSE)도 부를 때마다 한 번으로 센다(ai_calls에 줄마다 남는다)
  */
@@ -68,7 +68,7 @@ export const AI_LIMITS: Record<
   { monthTotal: number; ownerMonth: number; ownerDay: number | null }
 > = {
   menu_photo: { monthTotal: 5000, ownerMonth: 100, ownerDay: 20 },
-  business_doc: { monthTotal: 2000, ownerMonth: 50, ownerDay: null },
+  business_doc: { monthTotal: 10000, ownerMonth: 50, ownerDay: null },
 };
 
 /**
