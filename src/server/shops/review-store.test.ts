@@ -1,14 +1,20 @@
 // 입점 심사 상태 저장과 고객 조회 조건 (#50 2장). 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 
 import { and, eq, inArray } from 'drizzle-orm';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
 import { adminActions, shops } from '@/db/schema';
 import type { ShopStatus } from '@/db/schema/shops';
 
 import { createTestShop, createTestUser } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
-import { assertShopApproved, readShopReviewStatus, resubmitShop, reviewShop } from './review-store';
+import {
+  assertShopApproved,
+  deleteRejectedShopDoc,
+  readShopReviewStatus,
+  resubmitShop,
+  reviewShop,
+} from './review-store';
 import { customerVisibleShop } from './visibility';
 
 const shopRow = async (tx: TestTx, shopId: string) =>
@@ -128,6 +134,64 @@ describeDb('입점 심사 (실제 DB)', () => {
         expect(result.ok === false && result.error.code).toBe('INVALID_STATUS');
         expect((await shopRow(tx, shopId)).status).toBe(status);
       }
+    });
+  });
+
+  describe('등록증 파일을 지운 샵 (#723)', () => {
+    const DOC = 'users/user-1/doc.jpg';
+
+    it('반려하면서 지우면 경로에 지움 표시를 붙이고 작업 기록을 남긴다. 두 번 지우지 않는다', async () => {
+      await withRollback(async (tx) => {
+        const { shopId } = await createTestShop(tx, { businessDocPath: DOC });
+        const other = await createTestShop(tx, { businessDocPath: 'users/user-2/doc.jpg' });
+        const adminId = await createTestUser(tx);
+        expect(await deleteRejectedShopDoc(tx, { shopId, adminId })).toBe(DOC);
+        expect((await shopRow(tx, shopId)).businessDocPath).toBe(`deleted/${DOC}`);
+        const record = {
+          adminId,
+          action: 'shop.business_doc_delete',
+          targetType: 'shop',
+          memo: null,
+        };
+        expect(await actionsFor(tx, shopId)).toEqual([record]);
+
+        expect(await deleteRejectedShopDoc(tx, { shopId, adminId })).toBeNull();
+        expect((await shopRow(tx, shopId)).businessDocPath).toBe(`deleted/${DOC}`);
+        expect(await actionsFor(tx, shopId)).toEqual([record]);
+        expect((await shopRow(tx, other.shopId)).businessDocPath).toBe('users/user-2/doc.jpg');
+      });
+    });
+
+    it('승인할 수 없고(DOC_DELETED) 반려는 할 수 있다', async () => {
+      await withRollback(async (tx) => {
+        const { shopId } = await createTestShop(tx, { businessDocPath: `deleted/${DOC}` });
+        const adminId = await createTestUser(tx);
+        const approved = await reviewShop(tx, { shopId, adminId, decision: 'approve' });
+        expect(approved.ok === false && approved.error.code).toBe('DOC_DELETED');
+        expect((await shopRow(tx, shopId)).status).toBe('pending');
+        expect(await actionsFor(tx, shopId)).toEqual([]);
+        const reject = { shopId, adminId, decision: 'reject', reason: '다시 올려 주세요' } as const;
+        expect((await reviewShop(tx, reject)).ok).toBe(true);
+      });
+    });
+
+    it('그대로는 다시 신청할 수 없고(DOC_REQUIRED), 새 등록증을 저장하면 할 수 있다', async () => {
+      await withRollback(async (tx) => {
+        const { shopId } = await createTestShop(tx, {
+          status: 'rejected',
+          rejectionReason: '뒷자리를 가려 주세요',
+          businessDocPath: `deleted/${DOC}`,
+        });
+        const blocked = await resubmitShop(tx, shopId);
+        expect(blocked.ok === false && blocked.error.code).toBe('DOC_REQUIRED');
+        expect((await shopRow(tx, shopId)).status).toBe('rejected');
+
+        await tx
+          .update(shops)
+          .set({ businessDocPath: `shops/${shopId}/new.jpg` })
+          .where(eq(shops.id, shopId));
+        expect((await resubmitShop(tx, shopId)).ok).toBe(true);
+      });
     });
   });
 
