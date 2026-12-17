@@ -35,16 +35,15 @@ export function parseAccountMode(value: string | null | undefined): AccountMode 
 }
 
 /**
- * 그 모드의 계정이 있는지. 원장님은 계정과 샵이 가입 때 같이 만들어지므로 둘 다 있어야 한다
- * (requireOwner의 NO_OWNER_ACCOUNT와 같은 기준). 운영자는 운영자 권한(profiles.is_admin)이 있어야 한다
+ * 그 모드의 계정이 있는지(requireCustomer의 NO_CUSTOMER_ACCOUNT, requireMember의 NO_OWNER_ACCOUNT와 같은 기준).
+ * 원장님 쪽 계정은 샵이 없어도 있는 것이다(샵에서 나왔거나 내보내진 계정, S-415. 고르는 화면으로 간다).
+ * 운영자는 운영자 권한(profiles.is_admin)이 있어야 한다
  */
 export function hasAccountFor(
-  account: Pick<CurrentAccount, 'customerId' | 'ownerId' | 'shopId' | 'isAdmin'> | null,
+  account: Pick<CurrentAccount, 'customerId' | 'ownerId' | 'isAdmin'> | null,
   mode: AccountMode,
 ): boolean {
   if (!account) return false;
   if (mode === 'admin') return account.isAdmin;
-  return mode === 'customer'
-    ? account.customerId !== null
-    : Boolean(account.ownerId && account.shopId);
+  return (mode === 'customer' ? account.customerId : account.ownerId) !== null;
 }

@@ -5,10 +5,10 @@ import { eq, inArray } from 'drizzle-orm';
 import { authUsers } from 'drizzle-orm/supabase';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { customers, owners, profiles } from '@/db/schema';
+import { customers, designers, owners, profiles, shopMembers, shops } from '@/db/schema';
 
 import { createTestCustomer, createTestShop, createTestUser } from '../../../tests/db/fixtures';
-import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
+import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import { ensureProfile, getCurrentAccount, getSessionUser, loadAccount } from './current-account';
 
 const db = vi.hoisted(() => ({ getDb: vi.fn() }));
@@ -72,6 +72,8 @@ describeDb('loadAccount·ensureProfile (실제 DB)', () => {
         customerId,
         ownerId: null,
         shopId: null,
+        shopRole: null,
+        designer: null,
         isAdmin: false,
       });
     });
@@ -91,6 +93,8 @@ describeDb('loadAccount·ensureProfile (실제 DB)', () => {
         customerId: customer.id,
         ownerId: owner.id,
         shopId: shop.shopId,
+        shopRole: 'owner',
+        designer: null,
       });
     });
   });
@@ -105,6 +109,108 @@ describeDb('loadAccount·ensureProfile (실제 DB)', () => {
       expect(await loadAccount(tx, shop.createdBy, 'owner')).toMatchObject({
         ownerId: null,
         shopId: null,
+        shopRole: null,
+      });
+    });
+  });
+
+  describe('서브관리자(S-415, 연결 32)', () => {
+    /** 샵 하나와, 그 샵에 초대로 들어온 계정. designer를 넘기면 그 이름의 디자이너에 연결한다 */
+    async function addStaff(tx: TestTx, staff: { designer?: string; isManager?: boolean }) {
+      const { shopId } = await createTestShop(tx);
+      const [shop] = await tx.select().from(shops).where(eq(shops.id, shopId));
+      const userId = await createTestUser(tx);
+      const [owner] = await tx
+        .insert(owners)
+        .values({ userId, name: '테스트 서브관리자', phone: '000-0000-0000' })
+        .returning();
+      const [designer] = staff.designer
+        ? await tx
+            .insert(designers)
+            .values({ shopId, name: staff.designer, sortOrder: 0 })
+            .returning()
+        : [];
+      const [member] = await tx
+        .insert(shopMembers)
+        .values({
+          shopId,
+          ownerId: owner.id,
+          role: 'staff',
+          isManager: staff.isManager ?? false,
+          designerId: designer?.id ?? null,
+          invitedBy: shop.ownerId,
+        })
+        .returning();
+      return { shopId, userId, ownerId: owner.id, memberId: member.id, designerId: designer?.id };
+    }
+
+    it('디자이너로 연결되면 그 샵과 디자이너를, 매니저만이면 디자이너 없이 읽는다', async () => {
+      await withRollback(async (tx) => {
+        const minji = await addStaff(tx, { designer: '민지' });
+        expect(await loadAccount(tx, minji.userId, 'owner')).toMatchObject({
+          ownerId: minji.ownerId,
+          shopId: minji.shopId,
+          shopRole: 'designer',
+          designer: { id: minji.designerId, name: '민지' },
+        });
+
+        const desk = await addStaff(tx, { isManager: true });
+        expect(await loadAccount(tx, desk.userId, 'owner')).toMatchObject({
+          shopId: desk.shopId,
+          shopRole: 'manager',
+          designer: null,
+        });
+      });
+    });
+
+    it('원장님이 매니저를 켜고 끄면 다음에 읽을 때 바로 바뀐다(MEMBER-09)', async () => {
+      await withRollback(async (tx) => {
+        const minji = await addStaff(tx, { designer: '민지' });
+        for (const [isManager, shopRole] of [
+          [true, 'manager'],
+          [false, 'designer'],
+        ] as const) {
+          await tx.update(shopMembers).set({ isManager }).where(eq(shopMembers.id, minji.memberId));
+          expect(await loadAccount(tx, minji.userId, 'owner')).toMatchObject({
+            shopRole,
+            designer: { name: '민지' },
+          });
+        }
+      });
+    });
+
+    it('연결이 끝나면 다음에 읽을 때 샵이 없는 원장님 쪽 계정이고, 다시 연결되면 새 연결만 읽는다(MEMBER-10·14)', async () => {
+      await withRollback(async (tx) => {
+        const minji = await addStaff(tx, { designer: '민지' });
+        const [shop] = await tx.select().from(shops).where(eq(shops.id, minji.shopId));
+        await tx
+          .update(shopMembers)
+          .set({
+            // 들어온 시각(트랜잭션 시작)보다 늦게
+            endedAt: new Date(Date.now() + 60_000),
+            endReason: 'removed',
+            endedBy: shop.ownerId,
+          })
+          .where(eq(shopMembers.id, minji.memberId));
+        expect(await loadAccount(tx, minji.userId, 'owner')).toMatchObject({
+          ownerId: minji.ownerId,
+          shopId: null,
+          shopRole: null,
+          designer: null,
+        });
+
+        await tx.insert(shopMembers).values({
+          shopId: minji.shopId,
+          ownerId: minji.ownerId,
+          role: 'staff',
+          isManager: true,
+          invitedBy: shop.ownerId,
+        });
+        expect(await loadAccount(tx, minji.userId, 'owner')).toMatchObject({
+          shopId: minji.shopId,
+          shopRole: 'manager',
+          designer: null,
+        });
       });
     });
   });

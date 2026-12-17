@@ -159,13 +159,16 @@ erDiagram
 - `src/proxy.ts`는 Supabase 로그인 세션과 이 쿠키만 보고 1차로 막는다. 원장님 모드가 아니면 `/owner`를 막고, 로그인하지 않았으면 `/admin`을 막는다.
 - 서버 함수는 한 번 더 확인한다. 권한 함수가 DB를 보고 판단하므로, 쿠키를 바꿔도 없는 계정의 권한은 생기지 않는다.
   - `requireCustomer()`: 고객 모드이고 `customers` 행이 있어야 한다. 예약·결제는 이것만 통과한다
-  - `requireOwner()`: 원장님 모드이고 `owners` 행이 있어야 한다. `requireShopOwner(shopId)`는 그 샵의 주인인지까지 본다
+  - 원장님 쪽은 `owners` 행과 끝나지 않은 샵 연결(`shop_members`)이 있어야 하고, 역할에 따라 나뉜다(S-415, 연결 32). 이름에 `Shop`이 붙은 함수는 넘긴 샵이 세션의 샵인지까지 본다
+    - `requireOwner()`·`requireShopOwner(shopId)`: 원장님만
+    - `requireManager()`·`requireShopManager(shopId)`: 원장님·매니저
+    - `requireMember()`·`requireShopMember(shopId)`: 연결된 모두. 디자이너는 자기 디자이너의 매물·예약만 다루게 `canHandleDesigner`(한 건)·`ownDesignerCondition`(목록)을 같이 쓴다
   - `requireAdmin()`: `profiles.is_admin`이 true여야 한다
 - **#13 Q4 변경(10/11 결정):** 계정이 둘로 나뉘면서 로그인 토큰에 역할을 넣는 방식(Custom Access Token Hook)이 복잡해졌다. 토큰은 토글 값을 알 수 없고, 계정을 바꿀 때마다 토큰을 다시 받아야 한다. 그래서 Hook은 쓰지 않고 위 방식으로 한다. Supabase 대시보드에서 Hook을 켤 일(#12 K4)도 없어졌다
 - 알아 둘 점
   - 모드는 기기(브라우저)마다 따로 기억된다. 폰에서 원장님으로 바꿔도 PC는 그대로다
   - 쿠키가 지워지면 고객 모드로 돌아가고, 다시 고르면 된다
-  - proxy는 쿠키만 보므로, 원장님 화면의 레이아웃과 서버 함수에서도 `requireOwner()`로 다시 확인해야 한다
+  - proxy는 쿠키만 보므로, 원장님 화면의 레이아웃과 서버 함수에서도 위 원장님 쪽 함수로 다시 확인해야 한다
 
 ---
 

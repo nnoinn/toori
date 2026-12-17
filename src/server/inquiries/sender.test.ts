@@ -45,8 +45,9 @@ describe('문의하는 계정', () => {
     expect(await codeOf({ userId: 'u', mode: 'customer', customerId: null })).toBe(
       'NO_CUSTOMER_ACCOUNT',
     );
+    // 원장님 쪽 계정은 있는데 샵이 없다(나왔거나 내보내진 계정, S-415)
     expect(await codeOf({ userId: 'u', mode: 'owner', ownerId: 'o', shopId: null })).toBe(
-      'NO_OWNER_ACCOUNT',
+      'NO_SHOP',
     );
     expect(await codeOf({ userId: 'u', mode: 'owner', ownerId: null, shopId: null })).toBe(
       'NO_OWNER_ACCOUNT',

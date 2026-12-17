@@ -47,6 +47,26 @@ describe('원장님 가입(/owner/join)', () => {
   });
 });
 
+describe('초대 받기(/owner/invite/토큰, S-415 MEMBER-02·04)', () => {
+  it('로그인하지 않았으면 원장님 토글로 로그인 화면에 보내고, 돌아올 곳은 초대 화면이다', () => {
+    expect(visit('/owner/invite/abc', false, 'customer')).toEqual({
+      type: 'redirect',
+      to: '/login?mode=owner&next=%2Fowner%2Finvite%2Fabc',
+    });
+  });
+
+  it('고객으로 로그인해 있어도 통과한다(화면이 원장님 쪽으로 로그인하라고 안내한다)', () => {
+    expect(visit('/owner/invite/abc', true, 'customer')).toEqual({ type: 'next' });
+    expect(visit('/owner/invite/abc', true, 'owner')).toEqual({ type: 'next' });
+  });
+
+  it('초대 화면처럼 시작하는 다른 주소는 원장님 화면 규칙을 따른다', () => {
+    for (const path of ['/owner/invite', '/owner/invites/abc', '/owner/start']) {
+      expect(visit(path, true, 'customer')).toMatchObject({ type: 'redirect' });
+    }
+  });
+});
+
 describe('운영자 화면(/admin, #372)', () => {
   it('운영자 모드면 통과하고(운영자 권한은 ensureAdminPage가 본다), 아니면 고객·원장님으로 들어와 있어도 운영자 입구로 보낸다', () => {
     expect(visit('/admin/shops', true, 'admin')).toEqual({ type: 'next' });
