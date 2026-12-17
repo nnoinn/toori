@@ -9,9 +9,10 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  designerNamed,
   TEST_LOCATION,
-  testSlot,
   type TestShop,
+  testSlot,
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
 import { EMPTY_FILTERS, type HomeFilters } from '../filters';
@@ -356,9 +357,15 @@ describeDb('홈 목록·지도 조회', () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved', name: '테스트 한대앞 헤어' });
       // 메뉴 이름 '커트'(testSlot 기본), 서비스 종류 커트
-      const jisuCut = await insertSlot(tx, shop, '10:00', '11:00', { designerName: '지수' });
+      const jisuCut = await insertSlot(
+        tx,
+        shop,
+        '10:00',
+        '11:00',
+        await designerNamed(tx, shop.shopId, '지수'),
+      );
       const minjiPerm = await insertSlot(tx, shop, '12:00', '13:00', {
-        designerName: '민지',
+        ...(await designerNamed(tx, shop.shopId, '민지')),
         serviceType: 'perm',
         menuName: '볼륨 매직',
       });
@@ -492,7 +499,13 @@ describeDb('홈 목록·지도 조회', () => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const me = await createTestCustomer(tx);
       await tx.insert(favorites).values({ customerId: me.customerId, shopId: shop.shopId });
-      const named = await insertSlot(tx, shop, '10:00', '11:00', { designerName: '지수' });
+      const named = await insertSlot(
+        tx,
+        shop,
+        '10:00',
+        '11:00',
+        await designerNamed(tx, shop.shopId, '지수'),
+      );
       const unnamed = await insertSlot(tx, shop, '12:00', '13:00');
 
       const designers = (items: ListItem[]) =>
@@ -557,7 +570,7 @@ describeDb('홈 목록·지도 조회', () => {
           durationMinutes: 60,
           discountRate: 10,
           salePrice: 18000,
-          designerName: '지수',
+          ...(await designerNamed(tx, shop.shopId, '지수')),
         },
         {
           windowId: window.id,
@@ -568,7 +581,7 @@ describeDb('홈 목록·지도 조회', () => {
           durationMinutes: 120,
           discountRate: 30,
           salePrice: 56000,
-          designerName: '민지',
+          ...(await designerNamed(tx, shop.shopId, '민지')),
         },
         {
           windowId: window.id,
@@ -632,12 +645,24 @@ describeDb('홈 목록·지도 조회', () => {
       const viewer = await createTestCustomer(tx);
       // 지수 10:00~11:00을 holder가 결제 중. 같은 지수 10:30, 다른 디자이너 민지 9:30, 이름 없는 9:00은 시간이 겹친다
       const held = await insertSlot(tx, shop, '10:00', '11:00', {
-        designerName: '지수',
+        ...(await designerNamed(tx, shop.shopId, '지수')),
         holdCustomerId: holder.customerId,
         holdExpiresAt: new Date(NOW.getTime() + 5 * 60_000),
       });
-      const sameDesigner = await insertSlot(tx, shop, '10:30', '11:30', { designerName: '지수' });
-      const otherDesigner = await insertSlot(tx, shop, '09:30', '10:30', { designerName: '민지' });
+      const sameDesigner = await insertSlot(
+        tx,
+        shop,
+        '10:30',
+        '11:30',
+        await designerNamed(tx, shop.shopId, '지수'),
+      );
+      const otherDesigner = await insertSlot(
+        tx,
+        shop,
+        '09:30',
+        '10:30',
+        await designerNamed(tx, shop.shopId, '민지'),
+      );
       const unnamed = await insertSlot(tx, shop, '09:00', '10:30');
 
       const badgesFor = async (customerId: string) => {

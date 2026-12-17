@@ -11,7 +11,7 @@ import { afterAll, expect, it } from 'vitest';
 
 import { slotWindowBlocks, slotWindows } from '@/db/schema';
 
-import { createTestShop } from '../../tests/db/fixtures';
+import { createTestShop, designerNamed } from '../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../tests/db/test-db';
 
 const at = (hm: string) => new Date(`2026-11-01T${hm}:00+09:00`);
@@ -42,7 +42,7 @@ async function windowOf(tx: TestTx) {
       createdBy: shop.createdBy,
     })
     .returning({ id: slotWindows.id });
-  return { windowId: window.id, ownerUserId: shop.createdBy };
+  return { windowId: window.id, ownerUserId: shop.createdBy, shopId: shop.shopId };
 }
 
 describeDb('시간대 부분 마감 표 (실제 DB)', () => {
@@ -50,10 +50,10 @@ describeDb('시간대 부분 마감 표 (실제 DB)', () => {
 
   it('디자이너 하나 또는 전체(이름 빔)로 이어진 시간을 막고, 같은 시간을 두 번 막아도 받는다', async () => {
     await withRollback(async (tx) => {
-      const { windowId, ownerUserId } = await windowOf(tx);
-      const block = (designerName: string | null, start: string, end: string) => ({
+      const { windowId, ownerUserId, shopId } = await windowOf(tx);
+      const block = async (designerName: string | null, start: string, end: string) => ({
         windowId,
-        designerName,
+        ...(await designerNamed(tx, shopId, designerName)),
         startAt: at(start),
         endAt: at(end),
         createdBy: ownerUserId,
@@ -61,10 +61,10 @@ describeDb('시간대 부분 마감 표 (실제 DB)', () => {
       await tx
         .insert(slotWindowBlocks)
         .values([
-          block('지수', '13:00', '14:30'),
-          block('지수', '13:00', '14:30'),
-          block('김민지 실장', '13:30', '15:00'),
-          block(null, '16:00', '17:00'),
+          await block('지수', '13:00', '14:30'),
+          await block('지수', '13:00', '14:30'),
+          await block('김민지 실장', '13:30', '15:00'),
+          await block(null, '16:00', '17:00'),
         ]);
 
       const rows = await tx
@@ -123,7 +123,6 @@ describeDb('시간대 부분 마감 표 (실제 DB)', () => {
           constraint_name: 'slot_window_blocks_designer_name_check',
         });
       }
-      expect(await failure(tx, insert('김민지 실장', '13:00', '14:00'))).toBeUndefined();
     });
   });
 
@@ -135,12 +134,12 @@ describeDb('시간대 부분 마감 표 (실제 DB)', () => {
         ['14:00', '14:00'],
         ['14:30', '14:00'],
       ]) {
-        expect(await failure(tx, insert('지수', start, end)), `${start}~${end}`).toMatchObject({
+        expect(await failure(tx, insert(null, start, end)), `${start}~${end}`).toMatchObject({
           code: '23514',
           constraint_name: 'slot_window_blocks_time_order_check',
         });
       }
-      expect(await failure(tx, insert('지수', '13:00', '13:30'))).toBeUndefined();
+      expect(await failure(tx, insert(null, '13:00', '13:30'))).toBeUndefined();
     });
   });
 
@@ -168,7 +167,6 @@ describeDb('시간대 부분 마감 표 (실제 DB)', () => {
       // 막은 기록이 있는 시간대는 지울 수 없다(기록을 남긴다)
       await tx.insert(slotWindowBlocks).values({
         windowId,
-        designerName: '지수',
         startAt: at('13:00'),
         endAt: at('14:00'),
         createdBy: ownerUserId,

@@ -476,14 +476,20 @@ describeDb('시드 데이터 (실제 DB)', () => {
       const slotMismatch = await sql`
         select sl.id from slots sl join menus m on m.id = sl.menu_id
         join shops s on s.id = sl.shop_id join owners o on o.id = s.owner_id
-        where o.user_id in ${sql(seedUsers)} and sl.designer_name is distinct from m.designer_name`;
+        where o.user_id in ${sql(seedUsers)} and (sl.designer_name is distinct from m.designer_name or sl.designer_id is distinct from m.designer_id)`;
       expect(slotMismatch).toHaveLength(0);
       const windowMismatch = await sql`
         select wm.window_id from slot_window_menus wm join menus m on m.id = wm.menu_id
         join slot_windows w on w.id = wm.window_id
         join shops s on s.id = w.shop_id join owners o on o.id = s.owner_id
-        where o.user_id in ${sql(seedUsers)} and wm.designer_name is distinct from m.designer_name`;
+        where o.user_id in ${sql(seedUsers)} and (wm.designer_name is distinct from m.designer_name or wm.designer_id is distinct from m.designer_id)`;
       expect(windowMismatch).toHaveLength(0);
+      // 메뉴의 이름과 디자이너가 늘 같은 사람이다(S-414, 연결 33)
+      const menuMismatch = await sql`
+        select m.id from menus m left join designers d on d.id = m.designer_id
+        join shops s on s.id = m.shop_id join owners o on o.id = s.owner_id
+        where o.user_id in ${sql(seedUsers)} and m.designer_name is distinct from d.name`;
+      expect(menuMismatch).toHaveLength(0);
       // 디자이너 이름이 있는 매물은 디자이너 샵에만 있다
       const named = await sql<{ owner: string }[]>`
         select distinct o.user_id as owner from slots sl

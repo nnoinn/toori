@@ -1,9 +1,11 @@
 // DB 테스트에서 같이 쓰는 데이터 만들기 (docs/tech-guide.md 3-4 "DB 테스트").
 // withRollback 안에서 부른다. 만든 데이터는 테스트가 끝나면 되돌려진다.
 
+import { and, eq } from 'drizzle-orm';
 import { authUsers } from 'drizzle-orm/supabase';
 
 import {
+  designers,
   customers,
   menus,
   optionRefundRequestItems,
@@ -87,6 +89,40 @@ export async function createTestShop(tx: TestTx, shop: Partial<typeof shops.$inf
 }
 
 export type TestShop = Awaited<ReturnType<typeof createTestShop>>;
+
+/** 그 샵의 디자이너(S-414)를 만들고 id를 돌려준다. 숨김·순서 등은 extra로 넘긴다 */
+export async function createTestDesigner(
+  tx: TestTx,
+  shopId: string,
+  name: string,
+  extra: Partial<typeof designers.$inferInsert> = {},
+): Promise<string> {
+  const [row] = await tx
+    .insert(designers)
+    .values({ shopId, name, sortOrder: 0, ...extra })
+    .returning({ id: designers.id });
+  return row.id;
+}
+
+/**
+ * 메뉴·매물·시간대 서비스·막은 시간에 넣을 디자이너 이름과 그 디자이너(S-414). 같은 시간 묶음은 디자이너(id)로 보므로 둘을 같이 넣는다.
+ * 그 샵에 그 이름의 디자이너가 있으면 그 사람, 없으면 만든다. 이름이 null이면 '정하지 않음'(둘 다 null)
+ */
+export async function designerNamed(
+  tx: TestTx,
+  shopId: string,
+  name: string | null,
+): Promise<{ designerName: string | null; designerId: string | null }> {
+  if (name === null) return { designerName: null, designerId: null };
+  const [found] = await tx
+    .select({ id: designers.id })
+    .from(designers)
+    .where(and(eq(designers.shopId, shopId), eq(designers.name, name)));
+  return {
+    designerName: name,
+    designerId: found?.id ?? (await createTestDesigner(tx, shopId, name)),
+  };
+}
 
 /**
  * 매물 한 건의 값(넣지는 않는다). 시각은 'HH:MM'(2026-11-01, 한국 시간). 기본은 게시중·30% 할인.

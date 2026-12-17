@@ -58,6 +58,8 @@ export type SlotMenuOption = {
   durationMinutes: number;
   /** 디자이너 이름(S-110). 등록 화면의 디자이너 고르기와 확인 단계에 쓴다. 없으면 null */
   designerName: string | null;
+  /** 디자이너(S-414). 부분 마감이 고른 디자이너를 서버에 보낼 때 쓴다. 비어 있으면 '정하지 않음' */
+  designerId: string | null;
   /** 추가 요금 옵션(S-111 ①). 등록 확인 단계에 '손님이 고를 수 있는 옵션'으로 보인다. 없으면 빈 목록 */
   extraOptions: ExtraOption[];
 };

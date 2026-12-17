@@ -90,8 +90,8 @@ describe('windowStatus', () => {
     publishAt: at('08:00'),
     window: WINDOW,
     menus: [
-      { durationMinutes: 60, designerName: null },
-      { durationMinutes: 120, designerName: null },
+      { durationMinutes: 60, designerId: null },
+      { durationMinutes: 120, designerId: null },
     ],
     occupied: [],
     now: BEFORE,
@@ -121,8 +121,8 @@ describe('windowStatus', () => {
       windowStatus({
         ...base,
         menus: [
-          { durationMinutes: 60, designerName: null },
-          { durationMinutes: 330, designerName: null },
+          { durationMinutes: 60, designerId: null },
+          { durationMinutes: 330, designerId: null },
         ],
       }),
     ).toBe('published');
@@ -130,42 +130,42 @@ describe('windowStatus', () => {
 
   it('남은 시간에 들어가는 서비스가 하나도 없으면 full(목록에서 내린다)', () => {
     const occupied = [
-      { start: at('13:00'), end: at('15:00'), designerName: null },
-      { start: at('15:30'), end: at('18:00'), designerName: null },
+      { start: at('13:00'), end: at('15:00'), designerId: null },
+      { start: at('15:30'), end: at('18:00'), designerId: null },
     ];
     expect(windowStatus({ ...base, occupied })).toBe('full');
   });
 
   it('서비스마다 그 디자이너의 차 있는 시간만 본다: 지수가 다 차도 민지 서비스가 들어가면 published(S-110 2-2)', () => {
     const menus = [
-      { durationMinutes: 60, designerName: '지수' },
-      { durationMinutes: 60, designerName: '민지' },
+      { durationMinutes: 60, designerId: 'jisu' },
+      { durationMinutes: 60, designerId: 'minji' },
     ];
-    const jisuFull = [{ start: at('13:00'), end: at('18:00'), designerName: '지수' }];
+    const jisuFull = [{ start: at('13:00'), end: at('18:00'), designerId: 'jisu' }];
     expect(windowStatus({ ...base, menus, occupied: jisuFull })).toBe('published');
-    // 이름이 빈 매물이 다 차면 모든 디자이너가 막힌다
-    const blankFull = [{ start: at('13:00'), end: at('18:00'), designerName: null }];
+    // 디자이너를 정하지 않은 매물이 다 차면 모든 디자이너가 막힌다
+    const blankFull = [{ start: at('13:00'), end: at('18:00'), designerId: null }];
     expect(windowStatus({ ...base, menus, occupied: blankFull })).toBe('full');
     // 민지도 다 차면 full
-    const bothFull = [...jisuFull, { start: at('13:00'), end: at('18:00'), designerName: '민지' }];
+    const bothFull = [...jisuFull, { start: at('13:00'), end: at('18:00'), designerId: 'minji' }];
     expect(windowStatus({ ...base, menus, occupied: bothFull })).toBe('full');
   });
 });
 
 describe('같은 묶음(S-110)', () => {
-  it('디자이너 이름이 같거나 둘 중 하나라도 비면 같은 묶음이다', () => {
-    expect(sameDesignerGroup('지수', '지수')).toBe(true);
-    expect(sameDesignerGroup('지수', null)).toBe(true);
-    expect(sameDesignerGroup(null, '민지')).toBe(true);
+  it('디자이너가 같거나 둘 중 하나라도 비면 같은 묶음이다', () => {
+    expect(sameDesignerGroup('jisu', 'jisu')).toBe(true);
+    expect(sameDesignerGroup('jisu', null)).toBe(true);
+    expect(sameDesignerGroup(null, 'minji')).toBe(true);
     expect(sameDesignerGroup(null, null)).toBe(true);
-    expect(sameDesignerGroup('지수', '민지')).toBe(false);
+    expect(sameDesignerGroup('jisu', 'minji')).toBe(false);
   });
 
-  it('busyFor는 그 디자이너의 서비스를 막는 시간만 남긴다(이름이 빈 서비스는 모든 시간)', () => {
-    const jisu = { start: at('13:00'), end: at('14:00'), designerName: '지수' };
-    const minji = { start: at('14:00'), end: at('15:00'), designerName: '민지' };
-    const blank = { start: at('15:00'), end: at('16:00'), designerName: null };
-    expect(busyFor([jisu, minji, blank], '지수')).toEqual([jisu, blank]);
+  it('busyFor는 그 디자이너의 서비스를 막는 시간만 남긴다(디자이너를 정하지 않은 서비스는 모든 시간)', () => {
+    const jisu = { start: at('13:00'), end: at('14:00'), designerId: 'jisu' };
+    const minji = { start: at('14:00'), end: at('15:00'), designerId: 'minji' };
+    const blank = { start: at('15:00'), end: at('16:00'), designerId: null };
+    expect(busyFor([jisu, minji, blank], 'jisu')).toEqual([jisu, blank]);
     expect(busyFor([jisu, minji, blank], null)).toEqual([jisu, minji, blank]);
   });
 });

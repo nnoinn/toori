@@ -31,6 +31,7 @@ import {
   type KeptListing,
   type PartialCloseInput,
   type PartialClosePlan,
+  type PickedDesigner,
 } from './partial-close';
 
 type Step =
@@ -42,19 +43,21 @@ export function PartialCloseForm({
   shopId,
   nowIso,
   businessHours,
-  designerNames,
+  designers,
 }: {
   shopId: string;
   nowIso: string;
   businessHours: BusinessHours;
-  /** 메뉴에 적은 디자이너 이름. 없으면 디자이너 목록을 그리지 않는다(전체) */
-  designerNames: string[];
+  /** 메뉴의 디자이너. 없으면 디자이너 목록을 그리지 않는다(전체) */
+  designers: PickedDesigner[];
 }) {
   const now = useMemo(() => new Date(nowIso), [nowIso]);
   const days = useMemo(() => groupByKstDate(startCandidates(now)), [now]);
   const [dateKey, setDateKey] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
-  const [designers, setDesigners] = useState<string[]>([]);
+  // 고르는 목록은 이름으로 보여 주고, 서버에는 그 이름의 디자이너 id를 보낸다(S-414)
+  const designerNames = [...new Set(designers.map((designer) => designer.name))];
+  const [pickedNames, setPickedNames] = useState<string[]>([]);
   const [step, setStep] = useState<Step>({ kind: 'choose' });
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -78,7 +81,9 @@ export function PartialCloseForm({
         startAt: range.start.toISOString(),
         endAt: range.end.toISOString(),
       })),
-      designers,
+      designers: designers
+        .filter((designer) => pickedNames.includes(designer.name))
+        .map((designer) => designer.id),
     };
     setMessage(null);
     startTransition(async () => {
@@ -119,7 +124,7 @@ export function PartialCloseForm({
         plan={step.plan}
         dateKey={dateKey}
         summary={summary}
-        designers={designers}
+        designerNames={pickedNames}
         pending={pending}
         message={message}
         onBack={() => {
@@ -155,8 +160,8 @@ export function PartialCloseForm({
           <section aria-label="디자이너" className="flex flex-col gap-2 border-t pt-4">
             <DesignerFilter
               names={designerNames}
-              picked={designers}
-              onChange={setDesigners}
+              picked={pickedNames}
+              onChange={setPickedNames}
               note="디자이너 이름이 빈 매물은 늘 같이 마감돼요."
             />
             <p className="text-xs text-muted-foreground">
@@ -229,7 +234,7 @@ function PartialCloseConfirm({
   plan,
   dateKey,
   summary,
-  designers,
+  designerNames,
   pending,
   message,
   onBack,
@@ -238,7 +243,7 @@ function PartialCloseConfirm({
   plan: PartialClosePlan;
   dateKey: string;
   summary: string | null;
-  designers: readonly string[];
+  designerNames: readonly string[];
   pending: boolean;
   message: string | null;
   onBack: () => void;
@@ -246,16 +251,16 @@ function PartialCloseConfirm({
 }) {
   const work = hasPartialCloseWork(plan);
   const label = (range: TimeRange) => rangeLabel(range, dateKey);
-  const designerLabel = (names: readonly (string | null)[]) =>
-    names.includes(null) ? '모든 디자이너' : names.join(', ');
+  const designerLabel = (picked: readonly (PickedDesigner | null)[]) =>
+    picked.map((designer) => designer?.name ?? '모든 디자이너').join(', ');
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>② 이렇게 마감할까요?</CardTitle>
         <p className="text-sm text-muted-foreground">
-          {summary} · {designers.length === 0 ? '모든 디자이너' : designers.join(', ')}. 마감한
-          뒤에는 되돌릴 수 없어요.
+          {summary} · {designerNames.length === 0 ? '모든 디자이너' : designerNames.join(', ')}.
+          마감한 뒤에는 되돌릴 수 없어요.
         </p>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">

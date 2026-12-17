@@ -23,6 +23,7 @@ import { owners, profiles } from './accounts';
 import {
   createdAt,
   designerNameCheck,
+  designerPairCheck,
   geographyPoint,
   inValues,
   timestamptz,
@@ -290,7 +291,7 @@ export const payoutAccountChanges = pgTable(
 /**
  * 디자이너 목록(S-414, #793 12/8 승인, 마이그레이션 0035). 메뉴·매물·시간대 서비스·부분 마감의 designer_id가 가리킨다
  * (비어 있으면 '정하지 않음'). 지우지 않고 숨긴다(hidden_at). 숨긴 디자이너는 고르는 목록에서 빠지고 지난 매물·예약은 그대로 이어진다.
- * - 같은 시간 매물 묶음은 아직 이름(designer_name)으로 판단한다. 마이그레이션 ②(연결 33 함수 PR)에서 designer_id로 바꾼다
+ * - 같은 시간 매물 묶음은 designer_id로 판단한다(마이그레이션 ②, 0039). 비어 있으면 같은 시간의 모두와 묶인다
  * - 이름·직급·소개는 앞뒤 공백 없이 1자 이상, 각각 20·10·200자까지. 스키마가 서버 정책 파일을 가져오지 않게 숫자를 여기 쓰고,
  *   정책 값(DESIGNER_NAME_MAX·DESIGNER_TITLE_MAX·DESIGNER_INTRO_MAX)과 같은지는 DB 테스트가 확인한다
  */
@@ -344,11 +345,11 @@ export const menus = pgTable(
     serviceType: text().notNull(),
     name: text().notNull(),
     description: text(),
-    // 디자이너 이름(S-110, #615, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 글자가 똑같아야 같은 사람으로 본다(같은 시간 매물 묶음).
+    // 디자이너 이름(S-110, #615, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 같은 사람인지는 이름이 아니라 designer_id로 본다(0039).
     // 앞뒤 공백은 저장할 때 빼고, 빈 글자는 저장하지 않는다(빈 이름은 null). 길이는 메뉴 저장 검사가 정책 값으로 본다
     designerName: text(),
     // 디자이너(S-414, #793, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만 가리킨다(menus_shop_designer_fk).
-    // ②(연결 33 함수 PR) 전까지 앱은 designer_name만 저장하고, 옮기기 함수(designers_backfill_from_names)가 이어 준다
+    // 앱은 이름과 같이 저장한다(연결 33 ①). 같은 시간 묶음은 이 값으로 판단한다(0039)
     designerId: uuid(),
     // 추가 요금 옵션(S-111, #659). 없으면 빈 목록
     extraOptions: jsonb()
@@ -366,6 +367,7 @@ export const menus = pgTable(
   (t) => [
     check('menus_service_type_check', inValues(t.serviceType, SERVICE_TYPE_KEYS)),
     check('menus_designer_name_check', designerNameCheck(t.designerName)),
+    check('menus_designer_pair_check', designerPairCheck(t.designerName, t.designerId)),
     check('menus_extra_options_check', extraOptionsCheck(t.extraOptions)),
     foreignKey({
       name: 'menus_shop_designer_fk',

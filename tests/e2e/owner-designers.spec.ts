@@ -6,7 +6,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 // - 사진을 고르면 동의 확인(동의 문구 9-3)을 해야 저장된다. E2E의 로컬 Supabase는 Storage를 꺼 두어서(supabase/config.toml)
 //   실제로 올리지는 않고, 동의 없이 [저장]하면 막히는 것까지 본다. 올리기·경로 확인은 actions.test.ts가 본다
 // - 보이는 디자이너끼리 이름이 겹치면 막는다
-// - 같은 시간 매물 묶음(S-110)이 아직 이름으로 판단해서, 메뉴가 쓰는 이름은 바꾸지 못하고 직급·소개만 고친다
+// - 메뉴가 쓰는 이름은 아직 바꾸지 못하고 직급·소개만 고친다(이름 바꾸기는 다음 PR, 연결 33)
 // 디자이너가 없는 시드 원장님 L(샘플 헤어 정왕)에서 본다. 메뉴 "커트"(디자이너 이름 없음) 하나.
 // 샵 L은 메뉴 복사·튜토리얼 E2E도 써서, 더한 디자이너와 바꾼 메뉴 디자이너 이름은 끝나면 되돌린다
 const OWNER = 'owner-l';
@@ -41,7 +41,9 @@ test.skip(
 test.afterEach(async () => {
   await withDb(async (sql) => {
     const shop = () => sql`${ownerShopId(sql, OWNER_EMAIL)}`;
-    await sql`update menus set designer_name = null where shop_id = (${shop()}) and name = '커트'`;
+    await sql`
+      update menus set designer_name = null, designer_id = null
+      where shop_id = (${shop()}) and name = '커트'`;
     await sql`delete from designers where shop_id = (${shop()}) and name like ${`${PREFIX}%`}`;
   });
 });
@@ -143,10 +145,13 @@ test('원장님이 디자이너를 더하고 고치고 순서를 바꾸며, 사�
   await expect(dialog).toBeHidden();
   await expect(page.getByText(`${MINJI_RENAMED} · 실장`)).toBeVisible();
 
-  // 6. 메뉴가 쓰는 이름(같은 시간 묶음이 아직 이름 기준)은 바꾸지 못하고, 직급은 고칠 수 있다
+  // 6. 메뉴가 쓰는 이름은 아직 바꾸지 못하고, 직급은 고칠 수 있다
   await withDb(
     (sql) =>
-      sql`update menus set designer_name = ${SUJIN} where shop_id = ${shopId} and name = '커트'`,
+      sql`
+        update menus m set designer_name = d.name, designer_id = d.id
+        from designers d
+        where m.shop_id = ${shopId} and m.name = '커트' and d.shop_id = m.shop_id and d.name = ${SUJIN}`,
   );
   await page.reload();
   await rowOf(page, SUJIN).getByRole('button', { name: '수정' }).click();
