@@ -6,7 +6,7 @@ import { afterAll, afterEach, expect, it, vi } from 'vitest';
 
 import { menus, shopImages, slots } from '@/db/schema';
 
-import { createTestShop, testSlot } from '../../../../../../tests/db/fixtures';
+import { createTestShop, designerNamed, testSlot } from '../../../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../../../tests/db/test-db';
 import { selectShopPreviewBase } from './shop-preview-store';
 
@@ -59,7 +59,7 @@ describeDb('샵 정보 미리보기의 저장된 값 (실제 DB, #839 ②)', () 
           listPrice: 80000,
           durationMinutes: 120,
           sortOrder: -1,
-          designerName: '민지',
+          ...(await designerNamed(tx, shop.shopId, '민지')),
         },
         {
           shopId: shop.shopId,
