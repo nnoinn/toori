@@ -1,10 +1,9 @@
 // AI 입점 심사(A-115, #660)의 사업자등록증 읽기와 비교. 서버에서만 부른다.
-// - 지시문(BUSINESS_DOC_INSTRUCTION)·답 모양(businessDocAnswerSchema): AI가 등록증에서 일곱 값을 읽는다
+// - 지시문(BUSINESS_DOC_INSTRUCTION)·답 모양(businessDocAnswerSchema): AI가 등록증에서 일곱 값과, 주민등록번호 뒷자리가 보이는지를 읽는다
 // - readBusinessDoc: AI 파일 읽기 공통 함수(readFilesWithAi)로 읽고, 실패는 걸린 이유(ai_failed·ai_limit·doc_unreadable)로 바꾼다
-// - readBusinessDocWithRecheck: 읽은 값 때문에 걸리면 2차 모델로 한 번 더 읽고 그 결과로 판단한다(12/15 nnoinn, #857)
 // - compareBusinessDoc: 원장님이 적은 값과 비교해 걸린 이유를 만든다. DB를 쓰지 않는다
 // 원장님이 적은 값은 AI에게 주지 않는다. AI가 적은 값에 끌려가 맞다고 하지 않게, AI는 등록증만 보고 비교는 이 코드가 한다(stage3-spec A-115).
-// 신청을 저장한 뒤 심사 흐름(같은 번호 샵·서비스 지역·반려 이력 확인, shop_reviews 기록, 자동 승인)은 다음 PR에서 이 함수들을 쓴다.
+// 뒷자리 가리기와 2차 확인을 잇는 차례는 business-doc-review.ts, 심사 전체 흐름은 ai-review.ts에 있다.
 
 import 'server-only';
 
@@ -19,6 +18,13 @@ import {
   SHOP_REVIEW_COMPANY_MARKS,
 } from '@/server/policy';
 
+import {
+  RESIDENT_NUMBER_FIELDS,
+  RESIDENT_NUMBER_RULES,
+  residentNumberAnswerSchema,
+  type ResidentNumberBox,
+} from './resident-number';
+
 /** AI가 돌려줄 답 모양. 구조화 응답이 받는 기본 모양만 쓰고, 칸의 뜻은 지시문에 적는다 */
 export const businessDocAnswerSchema = z.object({
   isBusinessRegistration: z.boolean(),
@@ -29,6 +35,7 @@ export const businessDocAnswerSchema = z.object({
   address: z.string().nullable(),
   businessType: z.string().nullable(),
   businessItem: z.string().nullable(),
+  ...residentNumberAnswerSchema.shape,
 });
 export type BusinessDocAnswer = z.infer<typeof businessDocAnswerSchema>;
 
@@ -43,11 +50,13 @@ export const BUSINESS_DOC_INSTRUCTION = [
   '- address: 사업장 소재지 전체(층·호수와 괄호 안 동 이름까지 적힌 그대로)',
   '- businessType: 업태. 여러 개면 쉼표로 이어서',
   '- businessItem: 종목. 여러 개면 쉼표로 이어서',
+  ...RESIDENT_NUMBER_FIELDS,
   '규칙',
   '- 보이는 글자를 그대로 옮기고, 고치거나 짐작해서 채우지 마세요.',
   "- '업태'·'종목'·'상호' 같은 칸 이름은 빼고 값만 옮기세요.",
   '- 사진이 옆으로 돌아가 있거나 비스듬하면 바로 세워서 읽으세요.',
   '- 문서에 없거나, 흐리거나 잘려서 확실하지 않은 칸은 null로 두세요.',
+  ...RESIDENT_NUMBER_RULES,
 ].join('\n');
 
 /** 등록증을 읽은 결과. 읽었으면 값과 모델, 못 읽었으면 걸린 이유 하나 */
@@ -56,6 +65,8 @@ export type BusinessDocRead =
       ok: true;
       isBusinessRegistration: boolean;
       readValues: ShopReviewReadValues;
+      /** 주민등록번호 뒷자리가 보이는지와 그 자리. 번호는 받지 않고, 저장하지도 않는다 */
+      residentNumber: { visible: boolean; boxes: ResidentNumberBox[] };
       model: string;
     }
   | { ok: false; issue: ShopReviewIssue };
@@ -84,7 +95,8 @@ export async function readBusinessDoc(
   }
   const answer = businessDocAnswerSchema.safeParse(read.data.value);
   if (!answer.success) return { ok: false, issue: { code: 'doc_unreadable' } };
-  const { isBusinessRegistration, ...values } = answer.data;
+  const { isBusinessRegistration, residentNumberVisible, residentNumberBoxes, ...values } =
+    answer.data;
   return {
     ok: true,
     isBusinessRegistration,
@@ -97,6 +109,7 @@ export async function readBusinessDoc(
       businessType: withoutLabel(values.businessType, '업태'),
       businessItem: withoutLabel(values.businessItem, '종목'),
     },
+    residentNumber: { visible: residentNumberVisible, boxes: residentNumberBoxes },
     model: read.data.model,
   };
 }
@@ -110,36 +123,6 @@ export type AppliedBusinessInfo = {
   roadAddress: string;
   jibunAddress: string | null;
 };
-
-/**
- * 등록증을 읽고, 읽은 값 때문에 걸리면 2차 모델(recheck)로 한 번 더 읽어 그 결과로 판단한다(12/15 nnoinn, #857).
- * - 다시 읽는 때: 읽지 못함(doc_unreadable), 칸이 다름, 업종. 모두 맞거나 AI 실패·한도(ai_failed·ai_limit)면 다시 읽지 않는다
- * - recheck가 null이면(운영이 아님) 첫 결과 그대로다
- * - 2차를 부르지 못하면(오류·한도) 첫 결과를 쓴다. 운영자 확인인 것은 같고, 어느 칸이 걸렸는지는 남는다
- */
-export async function readBusinessDocWithRecheck(
-  readers: {
-    readFiles: ReadFilesWithAi<BusinessDocAnswer>;
-    recheck: ReadFilesWithAi<BusinessDocAnswer> | null;
-  },
-  input: { ownerId: string; file: AiFile; applied: AppliedBusinessInfo },
-): Promise<BusinessDocRead> {
-  const first = await readBusinessDoc(readers.readFiles, input);
-  if (!readers.recheck || !needsRecheck(first, input.applied)) return first;
-  const second = await readBusinessDoc(readers.recheck, input);
-  return isAiFailure(second) ? first : second;
-}
-
-/** AI가 읽은 값 때문에 걸렸는지. 국세청·같은 번호 샵 같은 AI와 상관없는 이유는 여기서 보지 않는다 */
-function needsRecheck(read: BusinessDocRead, applied: AppliedBusinessInfo): boolean {
-  if (isAiFailure(read)) return false;
-  return !read.ok || compareBusinessDoc(read, applied).length > 0;
-}
-
-/** AI를 부르지 못한 결과(오류·키 없음·한도). 읽었지만 읽지 못함(doc_unreadable)은 아니다 */
-function isAiFailure(read: BusinessDocRead): boolean {
-  return !read.ok && read.issue.code !== 'doc_unreadable';
-}
 
 /**
  * 등록증에서 읽은 값과 원장님이 적은 값을 비교해 걸린 이유를 만든다(stage3-spec A-115 '운영자 확인으로 넘기는 경우').

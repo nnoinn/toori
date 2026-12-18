@@ -9,6 +9,9 @@ const supabaseHost = process.env.NEXT_PUBLIC_SUPABASE_URL
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  // PDF 등록증 첫 장을 사진으로 바꾸는 pdfium(A-115)은 실행할 때 옆의 pdfium.wasm 파일을 읽는다.
+  // 묶어 버리면 그 파일을 찾지 못하므로 묶지 않고 node_modules에서 그대로 불러온다
+  serverExternalPackages: ['@hyzyla/pdfium'],
   images: {
     // 샵·스타일 이미지(Supabase Storage 공개 버킷)를 next/image로 보여준다
     remotePatterns: supabaseHost

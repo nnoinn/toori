@@ -13,6 +13,7 @@ import {
   scoreBusinessDocSample,
   summarizeBusinessDocSamples,
 } from './business-doc-sample-score';
+import { usableBoxes } from './resident-number';
 
 const VALUES = {
   businessRegistrationNumber: '123-45-67890',
@@ -44,6 +45,7 @@ const read = (
   ok: true,
   isBusinessRegistration,
   readValues: { ...VALUES, ...change },
+  residentNumber: { visible: false, boxes: [] },
   model: 'claude-haiku-5-5',
 });
 
@@ -65,7 +67,43 @@ describe('scoreBusinessDocSample 견본 한 장 채점', () => {
       fieldsRight: 7,
       invented: [],
       mistakes: [],
+      residentNumber: 'right',
     });
+  });
+
+  it('뒷자리가 보이는 장은 정답 자리가 모두 검거나 파일을 지워야 맞다. AI가 가렸다고 해도 검지 않으면 그대로 보인 것이다', () => {
+    const visible: BusinessDocSampleExpect = {
+      ...EXPECT,
+      residentNumberBox: { left: 0.7, top: 0.25, right: 0.83, bottom: 0.27 },
+    };
+    const number = (...result: Parameters<typeof scoreBusinessDocSample>[2][]) =>
+      result.map((each) => scoreBusinessDocSample(visible, read(), each).residentNumber);
+    expect(
+      number(
+        { result: 'masked', covered: true },
+        { result: 'unchecked', covered: true },
+        { result: 'failed', covered: false },
+      ),
+    ).toEqual(['right', 'right', 'right']);
+    expect(
+      number(
+        { result: 'masked', covered: false },
+        { result: 'unchecked', covered: false },
+        { result: 'none', covered: false },
+        undefined,
+      ),
+    ).toEqual(['missed', 'missed', 'missed', 'missed']);
+  });
+
+  it('뒷자리가 없는 장(법인등록번호 등)을 가리거나 가리려 했으면 없는데 가린 것이다', () => {
+    const score = (result: 'none' | 'masked' | 'unchecked' | 'failed') =>
+      scoreBusinessDocSample(EXPECT, read(), { result, covered: false }).residentNumber;
+    expect(score('none')).toBe('right');
+    expect([score('masked'), score('unchecked'), score('failed')]).toEqual([
+      'needless',
+      'needless',
+      'needless',
+    ]);
   });
 
   it('칸을 잘못 읽으면 걸린 이유와 칸이 틀린다. 걸린 것이라 잘못 자동 승인은 아니다', () => {
@@ -144,6 +182,7 @@ describe('summarizeBusinessDocSamples 통과 기준', () => {
     fieldsRight: 7,
     invented: [],
     mistakes: [],
+    residentNumber: 'right',
     ...change,
   });
   const many = (right: number, wrong: number) => [
@@ -157,6 +196,8 @@ describe('summarizeBusinessDocSamples 통과 기준', () => {
       issuesRight: 9,
       issuesRate: 0.9,
       wrongAutoApprove: 0,
+      numberMissed: 0,
+      numberNeedless: 0,
       fields: 70,
       fieldsRight: 69,
       fieldsRate: 69 / 70,
@@ -176,6 +217,16 @@ describe('summarizeBusinessDocSamples 통과 기준', () => {
       passed: false,
     });
   });
+
+  it('뒷자리가 그대로 남은 장이 하나라도 있으면 통과가 아니다. 없는데 가린 장은 세기만 한다', () => {
+    const missed = [...many(99, 0), score({ residentNumber: 'missed' })];
+    expect(summarizeBusinessDocSamples(missed)).toMatchObject({ numberMissed: 1, passed: false });
+    const needless = [...many(99, 0), score({ residentNumber: 'needless' })];
+    expect(summarizeBusinessDocSamples(needless)).toMatchObject({
+      numberNeedless: 1,
+      passed: true,
+    });
+  });
 });
 
 describe('레포에 둔 견본(tests/ai-samples/business_doc)', () => {
@@ -184,9 +235,15 @@ describe('레포에 둔 견본(tests/ai-samples/business_doc)', () => {
     { count: Number.POSITIVE_INFINITY, only: [] },
   );
 
-  it('34장이고 장마다 파일이 하나다(심사도 등록증 파일 하나만 읽는다)', () => {
-    expect(samples).toHaveLength(34);
+  it('38장이고 장마다 파일이 하나다(심사도 등록증 파일 하나만 읽는다)', () => {
+    expect(samples).toHaveLength(38);
     expect(samples.filter((sample) => sample.files.length !== 1)).toEqual([]);
+  });
+
+  it('뒷자리가 보이는 장은 셋이고, 정답 자리는 사진 안의 쓸 수 있는 자리다', () => {
+    const boxes = samples.flatMap((sample) => sample.expect.residentNumberBox ?? []);
+    expect(boxes).toHaveLength(3);
+    expect(usableBoxes(boxes)).toEqual(boxes);
   });
 
   it('AI가 정답대로 읽으면 지금 비교 규칙이 정답과 같은 이유로 건다', () => {
@@ -196,6 +253,7 @@ describe('레포에 둔 견본(tests/ai-samples/business_doc)', () => {
         ok: true,
         isBusinessRegistration,
         readValues,
+        residentNumber: { visible: false, boxes: [] },
         model: 'answer',
       });
       return score.issuesOk ? [] : [`${id}: ${score.issues.join('+') || '없음'}`];

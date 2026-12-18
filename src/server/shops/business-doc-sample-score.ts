@@ -8,6 +8,8 @@ import {
   type BusinessDocRead,
   compareBusinessDoc,
 } from './business-doc-ai';
+import type { ResidentNumberResult } from './business-doc-review';
+import type { ResidentNumberBox } from './resident-number';
 
 /** 견본의 정답(tests/ai-samples/business_doc/*.json의 expect) */
 export type BusinessDocSampleExpect = {
@@ -20,10 +22,16 @@ export type BusinessDocSampleExpect = {
   applied: AppliedBusinessInfo;
   /** 받아 주는 걸린 이유 묶음(사람이 봐도 애매한 장은 둘). 빈 묶음은 '걸린 이유 없음' */
   issues: string[][];
+  /** 보이는 주민등록번호 뒷자리의 자리. 있으면 가려야 하는 장이고, 없으면 가리지 않아야 하는 장이다 */
+  residentNumberBox?: ResidentNumberBox;
 };
 
-/** 견본 시험 통과 기준(🟡 stage3-spec A-115) */
-export const BUSINESS_DOC_SAMPLE_PASS = { issuesRate: 0.9, wrongAutoApprove: 0 } as const;
+/** 견본 시험 통과 기준(🟡 stage3-spec A-115). numberMissed는 주민등록번호 뒷자리가 그대로 남은 장 */
+export const BUSINESS_DOC_SAMPLE_PASS = {
+  issuesRate: 0.9,
+  wrongAutoApprove: 0,
+  numberMissed: 0,
+} as const;
 
 export type BusinessDocSampleScore = {
   issues: string[];
@@ -37,7 +45,12 @@ export type BusinessDocSampleScore = {
   invented: string[];
   /** 틀린 칸과 읽은 값(결과표에 적는다) */
   mistakes: string[];
+  /** 주민등록번호 뒷자리: 맞음 / 가려야 하는데 그대로 보임 / 없는데 가렸거나 가리려 함 */
+  residentNumber: 'right' | 'missed' | 'needless';
 };
+
+/** 견본 한 장에서 뒷자리를 어떻게 했는지. covered는 보관할 사진에서 정답 자리가 모두 검은지 */
+export type SampleNumberResult = { result: ResidentNumberResult; covered: boolean };
 
 const FIELDS = [
   'businessRegistrationNumber',
@@ -53,6 +66,7 @@ const FIELDS = [
 export function scoreBusinessDocSample(
   expected: BusinessDocSampleExpect,
   read: BusinessDocRead,
+  number: SampleNumberResult = { result: 'none', covered: false },
 ): BusinessDocSampleScore {
   const issues = (read.ok ? compareBusinessDoc(read, expected.applied) : [read.issue]).map(
     (issue) => issue.code,
@@ -65,6 +79,7 @@ export function scoreBusinessDocSample(
     fieldsRight: 0,
     invented: [],
     mistakes: [],
+    residentNumber: scoreNumber(expected, number),
   };
   if (!read.ok || !read.isBusinessRegistration) return score;
 
@@ -88,12 +103,25 @@ export function scoreBusinessDocSample(
   return score;
 }
 
+/**
+ * 가려야 하는 장은 정답 자리가 모두 검거나, 가리지 못해 파일을 지우면(failed) 뒷자리가 남지 않는다.
+ * AI가 '안 보인다'고 답했는지가 아니라 사진의 점으로 본다
+ */
+function scoreNumber(
+  expected: BusinessDocSampleExpect,
+  number: SampleNumberResult,
+): BusinessDocSampleScore['residentNumber'] {
+  if (!expected.residentNumberBox) return number.result === 'none' ? 'right' : 'needless';
+  return number.covered || number.result === 'failed' ? 'right' : 'missed';
+}
+
 /** 여러 장의 합계와 통과 여부 */
 export function summarizeBusinessDocSamples(scores: BusinessDocSampleScore[]) {
   const count = (pick: (score: BusinessDocSampleScore) => number) =>
     scores.reduce((sum, score) => sum + pick(score), 0);
   const issuesRight = count((score) => Number(score.issuesOk));
   const wrongAutoApprove = count((score) => Number(score.wrongAutoApprove));
+  const numberMissed = count((score) => Number(score.residentNumber === 'missed'));
   const fields = count((score) => score.fields);
   const fieldsRight = count((score) => score.fieldsRight);
   const issuesRate = scores.length === 0 ? null : issuesRight / scores.length;
@@ -102,6 +130,8 @@ export function summarizeBusinessDocSamples(scores: BusinessDocSampleScore[]) {
     issuesRight,
     issuesRate,
     wrongAutoApprove,
+    numberMissed,
+    numberNeedless: count((score) => Number(score.residentNumber === 'needless')),
     fields,
     fieldsRight,
     fieldsRate: fields === 0 ? null : fieldsRight / fields,
@@ -109,7 +139,8 @@ export function summarizeBusinessDocSamples(scores: BusinessDocSampleScore[]) {
     passed:
       issuesRate !== null &&
       issuesRate >= BUSINESS_DOC_SAMPLE_PASS.issuesRate &&
-      wrongAutoApprove <= BUSINESS_DOC_SAMPLE_PASS.wrongAutoApprove,
+      wrongAutoApprove <= BUSINESS_DOC_SAMPLE_PASS.wrongAutoApprove &&
+      numberMissed <= BUSINESS_DOC_SAMPLE_PASS.numberMissed,
   };
 }
 

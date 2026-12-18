@@ -1,5 +1,5 @@
-// 쓰이지 않는 사업자등록증 고르기 (#478, 11/17 nnoinn). 무엇을 지울지(어느 샵도 가리키지 않고 쓰이지 않게 된 지 30일),
-// 지우지 않는 것(지금 쓰는 파일, 폴더 밖 파일, 30일이 안 된 파일)을 본다. 목록 읽기·지우기는 business-doc-cleanup.test.ts
+// 쓰이지 않는 사업자등록증 고르기 (#478, 11/17 nnoinn). 무엇을 지울지(어느 샵도 가리키지 않고 쓰이지 않게 된 지 1일),
+// 지우지 않는 것(지금 쓰는 파일, 폴더 밖 파일, 1일이 안 된 파일)을 본다. 목록 읽기·지우기는 business-doc-cleanup.test.ts
 
 import { describe, expect, it } from 'vitest';
 
@@ -15,36 +15,37 @@ const doc = (path: string, days: number) => ({ path, createdAt: daysAgo(days) })
 const ref = (shopId: string, ownerUserId: string, path: string) => ({ shopId, ownerUserId, path });
 
 describe('pickStaleBusinessDocs', () => {
-  it('가입하다 그만둔 사람(샵 없음)의 등록증은 올린 지 30일부터 지운다(딱 30일 포함)', () => {
+  it('가입하다 그만둔 사람(샵 없음)의 등록증은 올린 지 1일부터 지운다(딱 1일 포함)', () => {
     const objects = [
       doc('users/u-quit/a.pdf', BUSINESS_DOC_KEEP_DAYS),
-      doc('users/u-quit/b.jpg', BUSINESS_DOC_KEEP_DAYS - 1),
+      // 하루가 안 된 파일(23시간)은 아직 둔다
+      doc('users/u-quit/b.jpg', BUSINESS_DOC_KEEP_DAYS - 1 / 24),
     ];
     expect(pickStaleBusinessDocs(objects, [], NOW)).toEqual(['users/u-quit/a.pdf']);
-    expect(BUSINESS_DOC_KEEP_DAYS).toBe(30);
+    expect(BUSINESS_DOC_KEEP_DAYS).toBe(1);
   });
 
-  it('다시 낸 경우의 옛 등록증은 지금 쓰는 등록증을 올린 날(다시 낸 날)부터 30일이 지나야 지운다', () => {
+  it('다시 낸 경우의 옛 등록증은 지금 쓰는 등록증을 올린 날(다시 낸 날)부터 1일이 지나야 지운다', () => {
     const refs = [ref('s-1', 'u-1', 'shops/s-1/new.pdf')];
-    // 옛 파일(가입 때 것, 그 샵 폴더의 옛 것)은 오래됐지만 다시 낸 지 10일이라 아직 둔다
+    // 옛 파일(가입 때 것, 그 샵 폴더의 옛 것)은 오래됐지만 다시 낸 지 12시간이라 아직 둔다
     expect(
       pickStaleBusinessDocs(
         [
           doc('users/u-1/old.pdf', 60),
           doc('shops/s-1/older.pdf', 80),
-          doc('shops/s-1/new.pdf', 10),
+          doc('shops/s-1/new.pdf', 0.5),
         ],
         refs,
         NOW,
       ),
     ).toEqual([]);
-    // 다시 낸 지 30일이 지나면 가입 때 것(users)과 그 샵 폴더의 옛 것(shops) 모두 지운다
+    // 다시 낸 지 하루가 지나면 가입 때 것(users)과 그 샵 폴더의 옛 것(shops) 모두 지운다
     expect(
       pickStaleBusinessDocs(
         [
           doc('users/u-1/old.pdf', 90),
           doc('shops/s-1/older.pdf', 80),
-          doc('shops/s-1/new.pdf', 31),
+          doc('shops/s-1/new.pdf', 1.1),
         ],
         refs,
         NOW,
@@ -57,7 +58,7 @@ describe('pickStaleBusinessDocs', () => {
     const objects = [
       doc('users/u-quit/a.pdf', 40),
       doc('shops/s-9/a.pdf', 40),
-      doc('shops/s-2/new.pdf', 5),
+      doc('shops/s-2/new.pdf', 0.2),
     ];
     expect(pickStaleBusinessDocs(objects, refs, NOW)).toEqual([
       'users/u-quit/a.pdf',
@@ -84,11 +85,11 @@ describe('pickStaleBusinessDocs', () => {
 
   it('지금 쓰는 등록증보다 늦게 올린 쓰이지 않는 파일은 그 파일을 올린 날부터 센다', () => {
     const refs = [ref('s-1', 'u-1', 'shops/s-1/current.pdf')];
-    const objects = [doc('shops/s-1/current.pdf', 100), doc('shops/s-1/unused.pdf', 20)];
+    const objects = [doc('shops/s-1/current.pdf', 100), doc('shops/s-1/unused.pdf', 0.5)];
     expect(pickStaleBusinessDocs(objects, refs, NOW)).toEqual([]);
     expect(
       pickStaleBusinessDocs(
-        [doc('shops/s-1/current.pdf', 100), doc('shops/s-1/unused.pdf', 30)],
+        [doc('shops/s-1/current.pdf', 100), doc('shops/s-1/unused.pdf', 1)],
         refs,
         NOW,
       ),
