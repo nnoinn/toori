@@ -38,7 +38,16 @@ const ANSWER: BusinessDocAnswer = {
   address: '경기도 안산시 단원구 고잔로 12, 2층',
   businessType: '서비스업',
   businessItem: '미용업',
+  residentNumberVisible: false,
+  residentNumberBoxes: [],
 };
+/** 주민등록번호 뒷자리가 보이는 답 */
+const SEEN: BusinessDocAnswer = {
+  ...ANSWER,
+  residentNumberVisible: true,
+  residentNumberBoxes: [{ left: 0.7, top: 0.3, right: 0.8, bottom: 0.32 }],
+};
+const MASKED: AiFile = { bytes: new Uint8Array([9]), mediaType: 'image/jpeg' };
 
 /** 모두 맞는 승인 대기 신청 */
 function shop(change: Partial<ShopForAiReview> = {}): ShopForAiReview {
@@ -74,7 +83,17 @@ function deps() {
     aiAvailable: vi.fn(() => true),
     readFiles: vi.fn(async () => ok({ value: ANSWER, model: 'claude-haiku-5-5' })),
     recheck: null as ShopAiReviewDeps['recheck'],
+    prepare: vi.fn(async (file: AiFile) => ({ file, morePages: false })),
+    mask: {
+      check: vi.fn(async () =>
+        ok({ value: { residentNumberVisible: false, residentNumberBoxes: [] }, model: 'm' }),
+      ),
+      recheck: null,
+      paint: vi.fn(async () => MASKED),
+    },
     downloadDoc: vi.fn(async (): Promise<AiFile | null> => FILE),
+    replaceDoc: vi.fn(async () => true),
+    deleteDoc: vi.fn(async () => {}),
     notifyApproved: vi.fn(),
   };
 }
@@ -216,6 +235,83 @@ describe('reviewShopApplication', () => {
     const d = deps();
     expect(await reviewShopApplication(d, SHOP)).toBe('skipped');
     expect(d.notifyApproved).not.toHaveBeenCalled();
+  });
+});
+
+describe('주민등록번호 뒷자리가 보이는 등록증 (12/16 nnoinn, #723)', () => {
+  const PATH = 'users/user-1/doc.jpg';
+  const savedIssues = () =>
+    (state.saveReview.mock.calls[0][1].issues as { code: string }[]).map((issue) => issue.code);
+
+  it('보이지 않으면 파일을 바꾸거나 지우지 않는다', async () => {
+    const d = deps();
+    await reviewShopApplication(d, SHOP);
+    expect(d.replaceDoc).not.toHaveBeenCalled();
+    expect(d.deleteDoc).not.toHaveBeenCalled();
+  });
+
+  it('가린 사진으로 바꾼 뒤에 심사 결과를 남긴다. 가렸으면 걸린 이유가 아니고, 뒷자리 정보는 남기지 않는다', async () => {
+    const d = deps();
+    d.readFiles.mockResolvedValue(ok({ value: SEEN, model: 'claude-haiku-5-5' }));
+    expect(await reviewShopApplication(d, SHOP)).toBe('auto_approved');
+    expect(d.mask.paint).toHaveBeenCalledExactlyOnceWith(FILE, SEEN.residentNumberBoxes);
+    expect(d.replaceDoc).toHaveBeenCalledExactlyOnceWith({
+      shopId: SHOP,
+      path: PATH,
+      file: MASKED,
+    });
+    expect(d.deleteDoc).not.toHaveBeenCalled();
+    expect(d.replaceDoc.mock.invocationCallOrder[0]).toBeLessThan(
+      state.saveReview.mock.invocationCallOrder[0],
+    );
+    const saved = state.saveReview.mock.calls[0][1];
+    expect(saved.issues).toEqual([]);
+    expect(JSON.stringify(saved)).not.toContain('resident');
+  });
+
+  it('가리지 못하면 파일을 지우고 운영자 확인으로 넘긴다', async () => {
+    const d = deps();
+    d.readFiles.mockResolvedValue(ok({ value: SEEN, model: 'claude-haiku-5-5' }));
+    d.mask.check.mockResolvedValue(
+      ok({ value: { residentNumberVisible: true, residentNumberBoxes: [] }, model: 'm' }),
+    );
+    await reviewShopApplication(d, SHOP);
+    expect(d.replaceDoc).not.toHaveBeenCalled();
+    expect(d.deleteDoc).toHaveBeenCalledExactlyOnceWith({ shopId: SHOP, path: PATH });
+    expect(savedIssues()).toEqual(['resident_number_not_masked']);
+  });
+
+  it.each<[string, () => Promise<boolean>]>([
+    ['올리지 못하면', async () => false],
+    ['바꾸다가 오류가 나면', async () => Promise.reject(new Error('연결 끊김'))],
+  ])('가린 사진을 %s 원본을 남기지 않고 지운다', async (_, replace) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const d = deps();
+    d.readFiles.mockResolvedValue(ok({ value: SEEN, model: 'claude-haiku-5-5' }));
+    d.replaceDoc.mockImplementation(replace);
+    await reviewShopApplication(d, SHOP);
+    expect(d.deleteDoc).toHaveBeenCalledExactlyOnceWith({ shopId: SHOP, path: PATH });
+    expect(savedIssues()).toEqual(['resident_number_not_masked']);
+  });
+
+  it('가렸는지 확인하지 못하면 가린 사진으로 바꿔 두고 운영자가 열어 보게 한다', async () => {
+    const d = deps();
+    d.readFiles.mockResolvedValue(ok({ value: SEEN, model: 'claude-haiku-5-5' }));
+    d.mask.check.mockResolvedValue(fail('AI_UNAVAILABLE', '실패') as never);
+    await reviewShopApplication(d, SHOP);
+    expect(d.replaceDoc).toHaveBeenCalledTimes(1);
+    expect(d.deleteDoc).not.toHaveBeenCalled();
+    expect(savedIssues()).toEqual(['resident_number_unchecked']);
+  });
+
+  it('두 장이 넘는 PDF의 첫 장으로 바꾸지 못하면 원본을 그대로 둔다(보이는 뒷자리가 없다)', async () => {
+    const d = deps();
+    d.prepare.mockResolvedValue({ file: MASKED, morePages: true });
+    d.replaceDoc.mockResolvedValue(false);
+    await reviewShopApplication(d, SHOP);
+    expect(d.replaceDoc).toHaveBeenCalledTimes(1);
+    expect(d.deleteDoc).not.toHaveBeenCalled();
+    expect(savedIssues()).toEqual([]);
   });
 });
 

@@ -9,6 +9,7 @@ import {
   type BusinessDocRead,
   compareBusinessDoc,
 } from './business-doc-ai';
+import type { ResidentNumberResult } from './business-doc-review';
 
 /**
  * 걸린 이유 코드(stage3-spec A-115 '운영자 확인으로 넘기는 경우', docs/schema-v1.md shop_reviews).
@@ -24,6 +25,10 @@ export const SHOP_REVIEW_ISSUE_CODES = [
   // 투리 업종일 수도 아닐 수도 있음(피부미용업·이용업 등). 운영자가 메뉴·샵 정보로 확인(12/15 nnoinn, #857)
   'category_unclear',
   'doc_unreadable',
+  // 주민등록번호 뒷자리를 가리지 못해 등록증 파일을 지움. 다시 올려 달라고 반려한다(12/16 nnoinn, #723)
+  'resident_number_not_masked',
+  // 🟡 뒷자리를 가렸는지 AI로 확인하지 못함. 운영자가 등록증을 열어 본다
+  'resident_number_unchecked',
   'ai_failed',
   'ai_limit',
   'nts_unavailable',
@@ -41,6 +46,8 @@ export type ShopReviewIssueCode = (typeof SHOP_REVIEW_ISSUE_CODES)[number];
 /** 심사에 쓰는 값. 등록증 읽기 결과와, 신청을 저장한 뒤 DB에서 읽고 센 값 */
 export type ShopReviewFacts = {
   doc: BusinessDocRead;
+  /** 등록증의 주민등록번호 뒷자리를 가린 결과 */
+  residentNumber: ResidentNumberResult;
   applied: AppliedBusinessInfo;
   /** 국세청 진위확인 결과(shops.nts_check). 비어 있으면 확인 안 함(키가 없는 개발·미리보기) */
   ntsCheck: string | null;
@@ -57,10 +64,12 @@ export type ShopReviewFacts = {
 
 /**
  * 걸린 이유를 모은다. AI가 실패해도 나머지(국세청·같은 번호 샵·반려 이력·서비스 지역)는 같이 본다.
- * 차례: 등록증(칸마다 한 줄, 또는 읽지 못함·AI 실패 하나) → 국세청 → 같은 번호 샵 → 원장님 사정 취소 → 반려 이력 → 서비스 지역
+ * 차례: 등록증(칸마다 한 줄, 또는 읽지 못함·AI 실패 하나) → 주민등록번호 뒷자리 → 국세청 → 같은 번호 샵 → 원장님 사정 취소 → 반려 이력 → 서비스 지역
  */
 export function collectShopReviewIssues(facts: ShopReviewFacts): ShopReviewIssue[] {
   const issues = facts.doc.ok ? compareBusinessDoc(facts.doc, facts.applied) : [facts.doc.issue];
+  if (facts.residentNumber === 'failed') issues.push({ code: 'resident_number_not_masked' });
+  if (facts.residentNumber === 'unchecked') issues.push({ code: 'resident_number_unchecked' });
   if (facts.ntsCheck !== 'verified') issues.push({ code: 'nts_unavailable' });
   if (facts.sameBusinessShopCount > 0) {
     issues.push({ code: 'same_business_shops', count: facts.sameBusinessShopCount });

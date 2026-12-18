@@ -31,6 +31,7 @@ export const STORAGE_ERRORS = {
   INVALID_PATH: '올린 파일을 다시 올려 주세요',
   UPLOAD_UNAVAILABLE: '파일을 올릴 준비를 하지 못했어요. 잠시 후 다시 시도해 주세요',
   DOC_NOT_FOUND: '사업자등록증 파일을 찾을 수 없어요',
+  DOC_DELETED: '사업자등록증 파일을 지웠어요. 새 파일이 필요해요',
 } as const;
 
 const EXTENSIONS: Record<BusinessDocContentType, string> = {
@@ -110,6 +111,17 @@ export function newBusinessDocPath(
 /** 같은 폴더의 새 경로. 등록증을 가린 사진으로 바꿀 때 쓴다(가입 때 올린 users/ 폴더, 다시 낸 shops/ 폴더 그대로) */
 export function siblingBusinessDocPath(path: string, contentType: BusinessDocContentType): string {
   return `${path.slice(0, path.lastIndexOf('/'))}/${fileName(contentType)}`;
+}
+
+/**
+ * 파일을 지운 등록증 경로 앞에 붙이는 표시(A-115, #723). 탈퇴하지 않은 샵은 등록증 경로를 비울 수 없어서
+ * (shops_business_doc_path_check) 경로를 남기고 표시만 한다. 새 등록증을 올려 저장하면 새 경로로 바뀌어 표시가 없어진다
+ */
+export const DELETED_DOC_PREFIX = 'deleted/';
+
+/** 지운 등록증이면 지우기 전의 경로, 아니면 null */
+export function deletedDocOriginalPath(path: string): string | null {
+  return path.startsWith(DELETED_DOC_PREFIX) ? path.slice(DELETED_DOC_PREFIX.length) : null;
 }
 
 function isInFolder(folder: string, path: string, name: RegExp): boolean {

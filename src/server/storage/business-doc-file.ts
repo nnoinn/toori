@@ -3,14 +3,20 @@
 
 import 'server-only';
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, notLike, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { shops } from '@/db/schema';
 import type { AiFile } from '@/server/ai/read-files';
 import { createSupabaseAdminClient } from '@/server/supabase/admin';
 
-import { businessDocContentType, siblingBusinessDocPath, STORAGE_BUCKETS } from './paths';
+import {
+  businessDocContentType,
+  DELETED_DOC_PREFIX,
+  deletedDocOriginalPath,
+  siblingBusinessDocPath,
+  STORAGE_BUCKETS,
+} from './paths';
 
 const businessDocs = () => createSupabaseAdminClient().storage.from(STORAGE_BUCKETS.businessDocs);
 
@@ -44,9 +50,41 @@ const supabaseStorage: BusinessDocStorage = {
   },
 };
 
-/** 등록증 파일을 지운다. 샵이 가리키는 경로는 그대로 둔다(승인 대기 샵은 경로를 비울 수 없다, shops_business_doc_path_check) */
-export async function removeBusinessDoc(path: string): Promise<void> {
-  await supabaseStorage.remove(path);
+type DbWriter = Pick<ReturnType<typeof getDb>, 'update'>;
+
+/**
+ * 샵의 등록증을 '지움'으로 표시하고, 지울 파일의 경로를 돌려준다. path를 주면 지금 경로가 그것일 때만 표시한다.
+ * 이미 지웠거나, 등록증이 없거나, 그 사이 다른 등록증으로 바뀌었으면 null
+ */
+export async function markBusinessDocDeleted(
+  db: DbWriter,
+  input: { shopId: string; path?: string },
+): Promise<string | null> {
+  const [marked] = await db
+    .update(shops)
+    .set({ businessDocPath: sql`${DELETED_DOC_PREFIX} || ${shops.businessDocPath}` })
+    .where(
+      and(
+        eq(shops.id, input.shopId),
+        notLike(shops.businessDocPath, `${DELETED_DOC_PREFIX}%`),
+        input.path === undefined ? undefined : eq(shops.businessDocPath, input.path),
+      ),
+    )
+    .returning({ path: shops.businessDocPath });
+  return marked?.path ? deletedDocOriginalPath(marked.path) : null;
+}
+
+/**
+ * 등록증 파일을 지우고 샵에는 '지움'으로 표시한다. 그 사이 다른 등록증으로 바뀌었으면 새 등록증은 건드리지 않고 이 파일만 지운다.
+ * 파일을 지우지 못하면 매일 하는 정리(business-doc-cleanup.ts)가 다음 날 바로 다시 지운다
+ */
+export async function deleteBusinessDoc(
+  db: DbWriter,
+  input: { shopId: string; path: string },
+  storage: BusinessDocStorage = supabaseStorage,
+): Promise<void> {
+  await markBusinessDocDeleted(db, input);
+  await storage.remove(input.path);
 }
 
 /**
@@ -55,7 +93,7 @@ export async function removeBusinessDoc(path: string): Promise<void> {
  * 원본을 지우지 못하면 어느 샵도 가리키지 않는 파일로 남아 매일 하는 정리(business-doc-cleanup.ts)가 지운다
  */
 export async function replaceBusinessDoc(
-  db: Pick<ReturnType<typeof getDb>, 'update'>,
+  db: DbWriter,
   input: { shopId: string; path: string; file: AiFile },
   storage: BusinessDocStorage = supabaseStorage,
 ): Promise<boolean> {

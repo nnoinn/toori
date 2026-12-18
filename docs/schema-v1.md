@@ -195,7 +195,7 @@ erDiagram
 | representative_name | text | 대표자명 |
 | business_registration_number | text | 사업자등록번호(숫자 10자리) |
 | opened_on | date | 개업일자 |
-| business_doc_path | text, null 가능 | 사업자등록증 사진 위치(비공개 버킷 `business-docs`). 원장님이 탈퇴하고 30일이 지나면 파일을 지우고 비운다. check: 탈퇴한 샵(`withdrawn`)만 비울 수 있다(#154) |
+| business_doc_path | text, null 가능 | 사업자등록증 사진 위치(비공개 버킷 `business-docs`). 원장님이 탈퇴하고 30일이 지나면 파일을 지우고 비운다. 주민등록번호 뒷자리가 보여서 파일만 지운 등록증은 경로 앞에 `deleted/`를 붙여 두고, 새 등록증을 저장하면 새 경로로 바뀐다(A-115, #723). check: 탈퇴한 샵(`withdrawn`)만 비울 수 있다(#154) |
 | nts_check | text, null | 국세청 사업자등록 진위확인 결과(#208): verified(맞음) / unavailable(국세청이 응답하지 않아 확인 못 함). 비어 있으면 확인 안 함(키가 없는 개발 환경, 이 기능 전 샵). 다름·휴폐업이면 저장하지 않아서 그 값은 없다 |
 | nts_checked_at | timestamptz, null | 마지막으로 국세청에 확인한 시각. nts_check와 같이 채우고 같이 비운다 |
 | status | text, 기본 `pending` | 입점 상태: `pending`(승인 대기) / `approved`(승인) / `rejected`(반려) / `withdrawn`(원장님이 탈퇴함, #154. 고객 화면·지도·매물 등록이 모두 `approved`만 보므로 저절로 빠진다. 30일 안에 되살리면 `account_withdrawals.shop_status_before`로 돌아간다) |
@@ -409,7 +409,7 @@ erDiagram
 | erased_at | timestamptz, null | 탈퇴 정리(#154)로 읽은 값을 지운 시각 |
 
 - AI가 실패하거나 한도에 걸린 것은 결과 값이 아니라 걸린 이유 한 줄(`ai_failed`·`ai_limit`·`doc_unreadable`)이라 운영자 확인으로 넘어간다. AI가 실패해도 나머지(같은 번호 샵, 서비스 지역, 반려 이력 등)는 확인해서 같이 보여 준다.
-- 걸린 이유 코드는 서버 코드에 두고(종류가 늘 수 있다) DB는 배열인지만 본다. 예: `number_mismatch`, `business_name_mismatch`, `representative_mismatch`, `opened_on_mismatch`, `address_mismatch`, `category_not_allowed`, `doc_unreadable`, `nts_unavailable`, `ai_failed`, `ai_limit`, `same_business_shops`, `owner_fault_history`, `previously_rejected`, `outside_service_area`.
+- 걸린 이유 코드는 서버 코드에 두고(종류가 늘 수 있다) DB는 배열인지만 본다. 예: `number_mismatch`, `business_name_mismatch`, `representative_mismatch`, `opened_on_mismatch`, `address_mismatch`, `category_not_allowed`, `doc_unreadable`, `resident_number_not_masked`, `resident_number_unchecked`, `nts_unavailable`, `ai_failed`, `ai_limit`, `same_business_shops`, `owner_fault_history`, `previously_rejected`, `outside_service_area`.
 - check: `shop_reviews_result_check`(결과 두 값), `shop_reviews_issues_check`(걸린 이유는 배열), `shop_reviews_result_issues_check`(자동 승인 ⇔ 걸린 이유가 빈 목록), `shop_reviews_read_values_check`(읽은 값은 객체이고 있으면 모델도 있다), `shop_reviews_erased_check`(지웠으면 읽은 값이 비어 있다).
 - unique `(shop_id, applied_at)`: 같은 신청을 두 번 심사하지 않는다. 인덱스 `(result, checked_at)`: 운영자 입점 심사 목록의 'AI 자동 승인만 보기'.
 - 국세청 결과는 `shops.nts_check`·`nts_checked_at`(0022)을 그대로 읽는다. 운영자가 AI보다 먼저 승인·반려했거나 그 사이 다시 신청했으면 줄은 남기되 자동 승인은 하지 않는다.

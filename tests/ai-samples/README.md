@@ -32,7 +32,7 @@ npm run ai-samples -- menu-photo
 
 ## 사업자등록증(A-115): `business_doc/`
 
-견본 34장이다. 정상 10장, 걸려야 하는 것 8장, 비슷한 다른 서류 4장, 사진 상태 12장(흐림·잘림·돌림·비스듬함·빛 반사·화면 사진·숫자 고침·작음·어두움). 정답(`expect`)은 `business-doc-sample-score.ts`의 `BusinessDocSampleExpect`를 따른다: 등록증인지, AI가 읽어야 할 일곱 칸(읽을 수 없는 칸은 null), 원장님이 적은 값, 받아 주는 걸린 이유 묶음.
+견본 38장이다. 정상 10장, 걸려야 하는 것 8장, 비슷한 다른 서류 4장, 주민등록번호 4장(뒷자리가 보이는 증명 3장과 법인등록번호 1장, 정답의 `residentNumberBox` 자리가 검게 칠해졌는지 본다), 사진 상태 12장(흐림·잘림·돌림·비스듬함·빛 반사·화면 사진·숫자 고침·작음·어두움). 정답(`expect`)은 `business-doc-sample-score.ts`의 `BusinessDocSampleExpect`를 따른다: 등록증인지, AI가 읽어야 할 일곱 칸(읽을 수 없는 칸은 null), 원장님이 적은 값, 받아 주는 걸린 이유 묶음.
 
 ```bash
 # Haiku로 5장

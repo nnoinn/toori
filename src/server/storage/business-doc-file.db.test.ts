@@ -1,4 +1,4 @@
-// 등록증을 가린 사진으로 바꾸기(A-115)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다. 파일 저장소는 가짜를 쓴다.
+// 등록증을 가린 사진으로 바꾸기·지우기(A-115)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다. 파일 저장소는 가짜를 쓴다.
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it, vi } from 'vitest';
@@ -8,7 +8,7 @@ import type { AiFile } from '@/server/ai/read-files';
 
 import { createTestShop } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
-import { replaceBusinessDoc } from './business-doc-file';
+import { deleteBusinessDoc, markBusinessDocDeleted, replaceBusinessDoc } from './business-doc-file';
 
 const MASKED: AiFile = { bytes: new Uint8Array([9]), mediaType: 'image/jpeg' };
 const FOLDER = 'users/3b1557e8-0000-4000-8000-000000000001';
@@ -27,6 +27,40 @@ async function docPath(tx: TestTx, shopId: string) {
 type Db = Parameters<typeof replaceBusinessDoc>[0];
 
 afterAll(closeTestDb);
+
+describeDb('deleteBusinessDoc 등록증 지우기 (실제 DB)', () => {
+  it('파일을 지우고 그 샵의 경로 앞에 지움 표시를 붙인다. 다른 샵은 그대로다', async () => {
+    await withRollback(async (tx) => {
+      const { shopId } = await createTestShop(tx, { businessDocPath: ORIGINAL });
+      const other = await createTestShop(tx, { businessDocPath: ORIGINAL });
+      const storage = fakeStorage();
+      await deleteBusinessDoc(tx as unknown as Db, { shopId, path: ORIGINAL }, storage);
+      expect(await docPath(tx, shopId)).toBe(`deleted/${ORIGINAL}`);
+      expect(await docPath(tx, other.shopId)).toBe(ORIGINAL);
+      expect(storage.remove).toHaveBeenCalledExactlyOnceWith(ORIGINAL);
+    });
+  });
+
+  it('그 사이 다른 등록증으로 바뀌었으면 새 등록증은 그대로 두고 그 파일만 지운다', async () => {
+    await withRollback(async (tx) => {
+      const newer = `${FOLDER}/newer.jpg`;
+      const { shopId } = await createTestShop(tx, { businessDocPath: newer });
+      const storage = fakeStorage();
+      await deleteBusinessDoc(tx as unknown as Db, { shopId, path: ORIGINAL }, storage);
+      expect(await docPath(tx, shopId)).toBe(newer);
+      expect(storage.remove).toHaveBeenCalledExactlyOnceWith(ORIGINAL);
+    });
+  });
+
+  it('지울 파일의 경로를 돌려준다. 이미 지운 등록증은 표시를 두 번 붙이지 않고 null', async () => {
+    await withRollback(async (tx) => {
+      const { shopId } = await createTestShop(tx, { businessDocPath: ORIGINAL });
+      expect(await markBusinessDocDeleted(tx as unknown as Db, { shopId })).toBe(ORIGINAL);
+      expect(await markBusinessDocDeleted(tx as unknown as Db, { shopId })).toBeNull();
+      expect(await docPath(tx, shopId)).toBe(`deleted/${ORIGINAL}`);
+    });
+  });
+});
 
 describeDb('replaceBusinessDoc 등록증 바꾸기 (실제 DB)', () => {
   it('같은 폴더에 새 파일을 올리고, 그 샵의 경로만 바꾸고, 원본을 지운다', async () => {
