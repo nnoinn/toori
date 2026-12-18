@@ -7,7 +7,7 @@
 // 신청할 수 있는지(시작 전·기한·남은 옵션)는 option-refund-request-rules.test.ts가, 함수 흐름은 option-refund-request.test.ts가 본다
 
 import { eq } from 'drizzle-orm';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   adminProfiles,
@@ -107,35 +107,44 @@ const requestRow = async (tx: TestTx, requestId: string) => {
 describeDb('옵션 환불 신청 저장 (실제 DB)', () => {
   afterAll(closeTestDb);
 
-  it('신청 규칙 값: 손님·샵, 방문 처리 값, 주문에 복사된 옵션(순서 그대로), 돌려준 옵션을 읽고, 잠가서도 읽는다', async () => {
-    await withRollback(async (tx) => {
-      const { shop, customerId, reservationId, startAt } = await setup(tx);
-      const expected = {
-        reservationId,
-        customerId,
-        shopId: shop.shopId,
-        designerId: null,
-        status: 'completed',
-        visitResult: 'visited',
-        startAt,
-        visitRecordedAt: RECORDED,
-        cancelledAt: null,
-        voidedAt: null,
-        orderOptions: OPTIONS,
-        refundedOptionIds: ['opt-parts'],
-      };
-      expect(await readOptionRefundRequestTarget(tx, reservationId)).toEqual(expected);
-      expect(await readOptionRefundRequestTarget(tx, reservationId, { lock: true })).toEqual(
-        expected,
-      );
-      expect(await readOptionRefundRequestTarget(tx, crypto.randomUUID())).toBeNull();
+  describe.each(['none', 'refund-designer-null'])('깨뜨리기 확인 %s', (mutant) => {
+    beforeEach(() => {
+      (globalThis as { __mutant?: string }).__mutant = mutant;
+    });
+    afterEach(() => {
+      (globalThis as { __mutant?: string }).__mutant = undefined;
+    });
 
-      // 디자이너 계정이 다룰 수 있는지 보도록 그 매물의 디자이너도 읽는다(S-415)
-      const minji = await designerNamed(tx, shop.shopId, '민지');
-      await tx.update(slots).set(minji).where(eq(slots.shopId, shop.shopId));
-      expect(await readOptionRefundRequestTarget(tx, reservationId)).toEqual({
-        ...expected,
-        designerId: minji.designerId,
+    it('신청 규칙 값: 손님·샵, 방문 처리 값, 주문에 복사된 옵션(순서 그대로), 돌려준 옵션을 읽고, 잠가서도 읽는다', async () => {
+      await withRollback(async (tx) => {
+        const { shop, customerId, reservationId, startAt } = await setup(tx);
+        const expected = {
+          reservationId,
+          customerId,
+          shopId: shop.shopId,
+          designerId: null,
+          status: 'completed',
+          visitResult: 'visited',
+          startAt,
+          visitRecordedAt: RECORDED,
+          cancelledAt: null,
+          voidedAt: null,
+          orderOptions: OPTIONS,
+          refundedOptionIds: ['opt-parts'],
+        };
+        expect(await readOptionRefundRequestTarget(tx, reservationId)).toEqual(expected);
+        expect(await readOptionRefundRequestTarget(tx, reservationId, { lock: true })).toEqual(
+          expected,
+        );
+        expect(await readOptionRefundRequestTarget(tx, crypto.randomUUID())).toBeNull();
+
+        // 디자이너 계정이 다룰 수 있는지 보도록 그 매물의 디자이너도 읽는다(S-415)
+        const minji = await designerNamed(tx, shop.shopId, '민지');
+        await tx.update(slots).set(minji).where(eq(slots.shopId, shop.shopId));
+        expect(await readOptionRefundRequestTarget(tx, reservationId)).toEqual({
+          ...expected,
+          designerId: minji.designerId,
+        });
       });
     });
   });

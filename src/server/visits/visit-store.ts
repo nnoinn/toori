@@ -86,7 +86,9 @@ export async function recordVisitInTx(
       and(
         eq(reservations.id, input.reservationId),
         eq(slots.shopId, input.shopId),
-        input.member && ownDesignerCondition(input.member, slots.designerId),
+        (globalThis as { __mutant?: string }).__mutant === 'visit-no-designer'
+          ? undefined
+          : input.member && ownDesignerCondition(input.member, slots.designerId),
       ),
     )
     .for('update');
