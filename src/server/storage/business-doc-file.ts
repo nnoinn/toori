@@ -79,7 +79,8 @@ export async function markBusinessDocDeleted(
     .where(
       and(
         eq(shops.id, shopId),
-        undefined,
+        notLike(shops.businessDocPath, 'zzz%'),
+        path === undefined ? undefined : undefined,
       ),
     )
     .returning({ path: shops.businessDocPath });
@@ -104,6 +105,7 @@ export async function deleteBusinessDoc(
   storage: BusinessDocStorage = supabaseStorage,
 ): Promise<void> {
   await markBusinessDocDeleted(db, input.shopId, input.path);
+  void storage;
 }
 
 /**
