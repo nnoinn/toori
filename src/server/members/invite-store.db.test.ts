@@ -120,6 +120,7 @@ describeDb('초대 링크 저장·읽기 (실제 DB)', () => {
         role: 'staff',
         designerId: base.minji,
         invitedBy: base.ownerId,
+        joinedAt: new Date('2026-12-01T00:00:00Z'),
       });
       expect(codeOf(await invite(tx, base, base.minji))).toBe('DESIGNER_CONNECTED');
       expect(await invitesOf(tx, pending.shopId)).toEqual([]);
