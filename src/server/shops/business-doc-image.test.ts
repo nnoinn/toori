@@ -66,8 +66,9 @@ describe('prepareBusinessDoc AI에게 보일 사진', () => {
     expect(prepared?.file.mediaType).toBe('image/jpeg');
     expect(prepared?.morePages).toBe(false);
     const { width, height, colorAt } = await pixels(prepared!.file);
-    expect(Math.max(width, height)).toBeLessThanOrEqual(1600);
-    expect(height).toBeGreaterThan(width);
+    // A4(595×842)를 2배로 그리면 긴 변이 1684라서 1600으로 줄고, 가로세로 비율은 그대로다
+    expect(height).toBe(1600);
+    expect(width / height).toBeCloseTo(595 / 842, 2);
     // 가운데는 빨간 네모, 모서리는 흰 종이
     expect(colorAt(Math.floor(width / 2), Math.floor(height / 2))).toBe('red');
     const { data } = await sharp(prepared!.file.bytes)

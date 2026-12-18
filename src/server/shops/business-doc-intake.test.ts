@@ -93,6 +93,17 @@ describe('maskNewBusinessDoc 새 등록증 가리기', () => {
     expect(d.storage.remove).not.toHaveBeenCalled();
   });
 
+  it('가린 사진을 올리지 못하면 저장을 막고 원본을 지우지 않는다', async () => {
+    const d = deps({
+      look: vi.fn(async () => ok({ value: shown, model: 'haiku' })),
+      storage: { upload: vi.fn(async () => false), remove: vi.fn(async () => true) },
+    });
+    expect(await maskNewBusinessDoc(input, d)).toEqual(
+      fail('DOC_CHECK_UNAVAILABLE', DOC_INTAKE_ERRORS.DOC_CHECK_UNAVAILABLE),
+    );
+    expect(d.storage.remove).not.toHaveBeenCalled();
+  });
+
   it('가리다가 오류가 나도 저장을 막는다', async () => {
     const d = deps({
       look: vi.fn(async () => ok({ value: shown, model: 'haiku' })),
