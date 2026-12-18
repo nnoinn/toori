@@ -16,6 +16,7 @@ import {
   orders,
   refunds,
   reservations,
+  slots,
 } from '@/db/schema';
 
 import {
@@ -23,6 +24,7 @@ import {
   createTestReservation,
   createTestShop,
   createTestUser,
+  designerNamed,
 } from '../../../tests/db/fixtures';
 import {
   closeTestDb,
@@ -127,6 +129,14 @@ describeDb('옵션 환불 신청 저장 (실제 DB)', () => {
         expected,
       );
       expect(await readOptionRefundRequestTarget(tx, crypto.randomUUID())).toBeNull();
+
+      // 디자이너 계정이 다룰 수 있는지 보도록 그 매물의 디자이너도 읽는다(S-415)
+      const minji = await designerNamed(tx, shop.shopId, '민지');
+      await tx.update(slots).set(minji).where(eq(slots.shopId, shop.shopId));
+      expect(await readOptionRefundRequestTarget(tx, reservationId)).toEqual({
+        ...expected,
+        designerId: minji.designerId,
+      });
     });
   });
 
