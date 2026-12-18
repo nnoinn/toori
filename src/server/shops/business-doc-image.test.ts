@@ -34,7 +34,58 @@ async function pixels(file: AiFile) {
   return { width: info.width, height: info.height, colorAt };
 }
 
+/** 쪽마다 가운데에 빨간 네모가 있는 A4 PDF를 손으로 만든다(쪽 수만큼) */
+function pdf(pages: number): AiFile {
+  const objects: string[] = [];
+  const kids = Array.from({ length: pages }, (_, i) => `${3 + i * 2} 0 R`).join(' ');
+  objects.push('<< /Type /Catalog /Pages 2 0 R >>');
+  objects.push(`<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`);
+  const content = '1 0 0 rg 200 300 200 200 re f';
+  for (let i = 0; i < pages; i++) {
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${4 + i * 2} 0 R /Resources << >> >>`,
+    );
+    objects.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  }
+  let body = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objects.forEach((object, i) => {
+    offsets.push(body.length);
+    body += `${i + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) body += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return { bytes: new TextEncoder().encode(body), mediaType: 'application/pdf' };
+}
+
 describe('prepareBusinessDoc AI에게 보일 사진', () => {
+  it('PDF는 첫 장을 JPG 사진으로 바꾸고, 긴 변은 1600px를 넘지 않는다', async () => {
+    const prepared = await prepareBusinessDoc(pdf(1));
+    expect(prepared?.file.mediaType).toBe('image/jpeg');
+    expect(prepared?.morePages).toBe(false);
+    const { width, height, colorAt } = await pixels(prepared!.file);
+    expect(Math.max(width, height)).toBeLessThanOrEqual(1600);
+    expect(height).toBeGreaterThan(width);
+    // 가운데는 빨간 네모, 모서리는 흰 종이
+    expect(colorAt(Math.floor(width / 2), Math.floor(height / 2))).toBe('red');
+    const { data } = await sharp(prepared!.file.bytes)
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    expect(Math.min(data[0]!, data[1]!, data[2]!)).toBeGreaterThan(240);
+  });
+
+  it('PDF가 두 장 이상이면 뒷장이 빠졌다고 알린다', async () => {
+    expect((await prepareBusinessDoc(pdf(2)))?.morePages).toBe(true);
+  });
+
+  it('깨진 PDF면 null', async () => {
+    const broken: AiFile = { bytes: new Uint8Array([1, 2, 3]), mediaType: 'application/pdf' };
+    expect(await prepareBusinessDoc(broken)).toBeNull();
+  });
+
   it('바로 서 있는 사진은 받은 그대로 쓴다', async () => {
     const file = await picture();
     const prepared = await prepareBusinessDoc(file);
