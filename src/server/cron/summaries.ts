@@ -3,6 +3,7 @@
 // 작업 결과에 값을 더하면 여기를 고치고, 화면 이름표도 더한다(빠뜨리면 타입 검사에서 걸린다)
 
 import type { WithdrawalEraseSummary } from '@/server/accounts/withdrawal-erase';
+import type { InquiryCleanup } from '@/server/inquiries/cleanup';
 import type {
   ConditionAlertSummary,
   ConsentRecheckSummary,
@@ -39,12 +40,14 @@ export type RemindersSummary = {
   autoVisits: AutoVisitSummary;
 };
 
-/** 새 매물 알림(매일 오후 1시): 새 매물 알림, 사업자등록증 정리, 동의 2년 확인, 탈퇴 30일 뒤 지우기 */
+/** 새 매물 알림(매일 오후 1시): 새 매물 알림, 사업자등록증 정리, 동의 2년 확인, 탈퇴 30일 뒤 지우기, 문의 정리 */
 export type SlotDigestRunSummary = {
   digest: DigestSummary;
   businessDocs: BusinessDocCleanup;
   consentRecheck: ConsentRecheckSummary;
   withdrawalErase: WithdrawalEraseSummary;
+  /** 보내지 않은 문의 사진과 3년 지난 문의 지우기(A-116, #703) */
+  inquiries: InquiryCleanup;
 };
 
 /** 정산 묶기(매일 0시 30분)는 묶기 결과 그대로 */
