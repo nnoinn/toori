@@ -29,10 +29,19 @@ const READ = {
   businessItem: '미용업',
 };
 
+const NOT_SEEN = { visible: false, boxes: [] };
+
 /** 모두 맞는 신청 */
 function facts(change: Partial<ShopReviewFacts> = {}): ShopReviewFacts {
   return {
-    doc: { ok: true, isBusinessRegistration: true, readValues: READ, model: 'claude-haiku-5-5' },
+    doc: {
+      ok: true,
+      isBusinessRegistration: true,
+      readValues: READ,
+      residentNumber: NOT_SEEN,
+      model: 'claude-haiku-5-5',
+    },
+    residentNumber: 'none',
     applied: APPLIED,
     ntsCheck: 'verified',
     sameBusinessShopCount: 0,
@@ -56,11 +65,21 @@ describe('collectShopReviewIssues', () => {
       ok: true as const,
       isBusinessRegistration: true,
       readValues: { ...READ, representativeName: '박원장' },
+      residentNumber: NOT_SEEN,
       model: 'claude-haiku-5-5',
     };
     expect(collectShopReviewIssues(facts({ doc }))).toEqual([
       { code: 'representative_mismatch', applied: '김원장', document: '박원장' },
     ]);
+  });
+
+  it('주민등록번호 뒷자리를 가리지 못했거나 확인하지 못했으면 걸리고, 가렸으면 걸리지 않는다', () => {
+    const codes = (residentNumber: ShopReviewFacts['residentNumber']) =>
+      collectShopReviewIssues(facts({ residentNumber })).map((issue) => issue.code);
+    expect(codes('failed')).toEqual(['resident_number_not_masked']);
+    expect(codes('unchecked')).toEqual(['resident_number_unchecked']);
+    expect(codes('masked')).toEqual([]);
+    expect(codes('none')).toEqual([]);
   });
 
   it('AI가 실패·한도·읽지 못함이면 그 이유 하나를 두고, 나머지 확인은 같이 한다', () => {
@@ -136,6 +155,7 @@ describe('collectShopReviewIssues', () => {
             businessType: '음식점업',
             businessItem: null,
           },
+          residentNumber: NOT_SEEN,
           model: 'claude-haiku-5-5',
         },
         ntsCheck: null,

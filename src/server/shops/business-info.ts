@@ -14,6 +14,7 @@ import { kstDateKey } from '@/lib/time';
 import { requireAdmin } from '@/server/auth';
 import { assertBusinessDocPath } from '@/server/storage';
 
+import { maskNewBusinessDoc } from './business-doc-intake';
 import {
   BUSINESS_FIELDS,
   BUSINESS_UPDATE_ERRORS,
@@ -38,7 +39,7 @@ export type UpdateBusinessInfoResponse =
 
 /**
  * 승인된 샵의 사업자 정보를 바꾼다. 바뀐 칸만 저장하고 운영자 작업 기록을 남긴다.
- * 등록증을 바꿨으면 createAdminBusinessDocUploadUrl로 그 샵 폴더에 올린 것인지 확인한다(예전 파일은 지우지 않는다).
+ * 등록증을 바꿨으면 createAdminBusinessDocUploadUrl로 그 샵 폴더에 올린 것인지 확인하고, 주민등록번호 뒷자리가 보이면 가린 파일로 바꿔 저장한다(예전 파일은 지우지 않는다).
  * 사업자등록번호가 바뀌면 지급대행 셀러 상태를 '등록 전'으로 돌린다
  */
 export async function updateShopBusinessInfo(
@@ -62,7 +63,7 @@ export async function updateShopBusinessInfo(
       error: { code: 'INVALID_INPUT', message: '입력한 내용을 다시 확인해 주세요', fieldErrors },
     };
   }
-  const values = checked.data;
+  const values = { ...checked.data };
 
   return getDb().transaction(async (tx): Promise<UpdateBusinessInfoResponse> => {
     const current = await lockBusinessInfo(tx, id.data);
@@ -80,6 +81,13 @@ export async function updateShopBusinessInfo(
     if (changed.includes('businessDocPath')) {
       const doc = await assertBusinessDocPath({ shopId: id.data }, values.businessDocPath);
       if (!doc.ok) return doc;
+      // 새 파일이므로 주민등록번호 뒷자리가 보이면 가린 파일로 바꿔 저장한다(A-115). 가리지 못하면 저장하지 않는다
+      const masked = await maskNewBusinessDoc({
+        ownerId: current.ownerId,
+        path: values.businessDocPath,
+      });
+      if (!masked.ok) return masked;
+      values.businessDocPath = masked.data.path;
     }
     // 번호·개업일자·대표자 이름을 바꾸면 국세청에 다시 확인한다(#208). 다름·휴폐업이면 저장하지 않는다.
     // 운영자가 드물게 하는 일이라 샵을 잠근 채로 부른다(최대 NTS_TIMEOUT_MS)

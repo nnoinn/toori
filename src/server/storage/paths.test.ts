@@ -13,6 +13,7 @@ import {
   newBusinessDocPath,
   newInquiryPhotoPath,
   newShopImagePath,
+  siblingBusinessDocPath,
 } from './paths';
 
 const SHOP = '2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091';
@@ -50,6 +51,16 @@ describe('경로 만들기', () => {
     expect(newBusinessDocPath({ userId: USER }, 'application/pdf')).toMatch(
       new RegExp(`^users/${USER}/[0-9a-f-]{36}\\.pdf$`),
     );
+  });
+
+  it('등록증을 바꿀 때의 새 경로는 같은 폴더의 다른 이름이고, 확장자는 새 형식이다', async () => {
+    const userDoc = `users/${USER}/${FILE}.pdf`;
+    const next = siblingBusinessDocPath(userDoc, 'image/jpeg');
+    expect(next).toMatch(new RegExp(`^users/${USER}/[0-9a-f-]{36}\\.jpg$`));
+    expect(next).not.toContain(FILE);
+    expect(await assertBusinessDocPath({ userId: USER }, next)).toMatchObject({ ok: true });
+    const shopDoc = siblingBusinessDocPath(`shops/${SHOP}/${FILE}.jpg`, 'image/jpeg');
+    expect(await assertBusinessDocPath({ shopId: SHOP }, shopDoc)).toMatchObject({ ok: true });
   });
 
   it('지운 등록증 표시는 본인 폴더의 경로로 받지 않는다. 지우기 전 경로를 알 수 있다', async () => {
