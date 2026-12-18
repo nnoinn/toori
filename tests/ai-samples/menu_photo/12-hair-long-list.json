@@ -149,6 +149,7 @@
         "durationWritten": false,
         "options": []
       }
-    ]
+    ],
+    "headings": ["커트", "펌", "염색", "케어"]
   }
 }

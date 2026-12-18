@@ -11,8 +11,9 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
-  testSlot,
+  designerNamed,
   type TestShop,
+  testSlot,
 } from '../../../../../../tests/db/fixtures';
 import {
   closeTestDb,
@@ -245,7 +246,13 @@ describeDb('관심 매물 (C-211)', () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const me = await createTestCustomer(tx);
-      const named = await insertSlot(tx, shop, '10:00', '11:00', { designerName: '지수' });
+      const named = await insertSlot(
+        tx,
+        shop,
+        '10:00',
+        '11:00',
+        await designerNamed(tx, shop.shopId, '지수'),
+      );
       const unnamed = await insertSlot(tx, shop, '12:00', '13:00');
       for (const slot of [named, unnamed]) {
         expect(await addSlotInterest(tx, me.customerId, slot.id)).toBe(true);
@@ -276,7 +283,7 @@ describeDb('관심 매물 (C-211)', () => {
       // 열린 시간대와 마감할 시간대의 서비스는 디자이너 지수, 나머지 하나는 이름 없음
       await tx
         .update(slotWindowMenus)
-        .set({ designerName: '지수' })
+        .set(await designerNamed(tx, shop.shopId, '지수'))
         .where(inArray(slotWindowMenus.windowId, [open.id, closedWindow.id]));
       for (const window of [open, closedWindow, named]) {
         expect(await addWindowInterest(tx, me.customerId, window.id)).toBe(true);

@@ -25,6 +25,7 @@ function menu(menuId: string, starts: { startAt: string; endAt: string }[]): Slo
     discountRate: 30,
     salePrice: 14000,
     designerName: null,
+    designerId: null,
     extraOptions: [],
     starts,
   };

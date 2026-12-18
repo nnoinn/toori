@@ -55,8 +55,8 @@ describeDb('deleteBusinessDoc 등록증 지우기 (실제 DB)', () => {
   it('지울 파일의 경로를 돌려준다. 이미 지운 등록증은 표시를 두 번 붙이지 않고 null', async () => {
     await withRollback(async (tx) => {
       const { shopId } = await createTestShop(tx, { businessDocPath: ORIGINAL });
-      expect(await markBusinessDocDeleted(tx as unknown as Db, { shopId })).toBe(ORIGINAL);
-      expect(await markBusinessDocDeleted(tx as unknown as Db, { shopId })).toBeNull();
+      expect(await markBusinessDocDeleted(tx as unknown as Db, shopId)).toBe(ORIGINAL);
+      expect(await markBusinessDocDeleted(tx as unknown as Db, shopId)).toBeNull();
       expect(await docPath(tx, shopId)).toBe(`deleted/${ORIGINAL}`);
     });
   });

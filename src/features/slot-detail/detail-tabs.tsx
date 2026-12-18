@@ -13,13 +13,24 @@ const CLICK_LOCK_MS = 1000;
  * 위쪽에 붙어 따라온다(PC는 위쪽 메뉴 64px 아래). 칸이 늘면(예: 후기) tabs에 하나 더하고 같은 id의 칸을 두면 된다.
  * 화면이 짧아 아래 칸이 위쪽까지 못 올라와도 누른 탭이 표시되고, 맨 아래까지 내리면 마지막 탭이 표시된다
  */
-export function DetailTabs({ tabs }: { tabs: DetailTab[] }) {
+export function DetailTabs({
+  tabs,
+  followScroll = true,
+}: {
+  tabs: DetailTab[];
+  /**
+   * 창 스크롤을 따라 지금 보는 칸을 표시할지. 원장님 화면 옆 미리보기(#839)처럼 창이 아닌 칸 안에서 스크롤하는 곳은
+   * false로 두어 표시를 첫 탭에 둔다
+   */
+  followScroll?: boolean;
+}) {
   const [active, setActive] = useState(tabs[0]?.id ?? '');
   // 탭을 누른 뒤 CLICK_LOCK_MS 동안 true. 그동안은 스크롤로 표시를 바꾸지 않는다
   const locked = useRef(false);
   const unlockTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
+    if (!followScroll) return;
     const sections = tabs
       .map((tab) => document.getElementById(tab.id))
       .filter((el): el is HTMLElement => el !== null);
@@ -51,7 +62,7 @@ export function DetailTabs({ tabs }: { tabs: DetailTab[] }) {
       observer.disconnect();
       window.removeEventListener('scroll', handleScroll);
     };
-  }, [tabs]);
+  }, [tabs, followScroll]);
 
   // 떠날 때 남은 타이머를 지운다
   useEffect(() => () => clearTimeout(unlockTimer.current), []);

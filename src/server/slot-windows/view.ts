@@ -15,7 +15,7 @@ export type WindowMenuView = { menu: SlotWindowMenu; startRanges: Range[] };
 
 /**
  * 서비스마다 지금 시작할 수 있는 시각을 붙인다(받은 순서 그대로). 서비스마다 그 디자이너와 같은 묶음의 차 있는 시간만 뺀다(S-110 2-2).
- * 예: A 커트가 13~14시에 예약되면 A의 서비스만 13~14시를 고를 수 없고, B의 서비스는 그대로다. 이름이 빈 서비스는 모든 시간에 막힌다
+ * 예: A 커트가 13~14시에 예약되면 A의 서비스만 13~14시를 고를 수 없고, B의 서비스는 그대로다. 디자이너를 정하지 않은 서비스는 모든 시간에 막힌다
  */
 export function windowMenuViews(input: {
   window: Range;
@@ -28,7 +28,7 @@ export function windowMenuViews(input: {
     const startRanges = windowStarts({
       window: input.window,
       durationMinutes: menu.durationMinutes,
-      occupied: busyFor(input.occupied, menu.designerName),
+      occupied: busyFor(input.occupied, menu.designerId),
       now: input.now,
     });
     return {

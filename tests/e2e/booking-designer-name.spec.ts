@@ -1,6 +1,14 @@
 import { expect, type Locator, test } from '@playwright/test';
 
-import { releaseHoldsOf, reservableSeedSlotIds, signInAs, withDb } from './support/seed';
+import {
+  addTestDesigner,
+  type DesignerValue,
+  releaseHoldsOf,
+  removeTestDesigner,
+  reservableSeedSlotIds,
+  signInAs,
+  withDb,
+} from './support/seed';
 
 // 예약 화면의 디자이너 이름(S-110, 12/6 nnoinn #617). 손님의 예약 확인(C-401)·예약 완료(C-405)·내 예약 목록 카드·예약 상세에서
 // 메뉴 이름 옆에 그 예약 매물에 옮겨 적은 이름을 적은 그대로 보여 준다('디자이너'를 붙이지 않는다, 12/2).
@@ -16,21 +24,25 @@ test.afterEach(async () => {
   await releaseHoldsOf(CHECKOUT_CUSTOMER);
 });
 
-/** 매물의 메뉴 이름과 지금 디자이너 이름(되돌릴 값) */
-async function slotNames(
-  slotId: string,
-): Promise<{ menuName: string; designerName: string | null }> {
+type SlotNames = DesignerValue & { menuName: string; shopId: string };
+
+/** 매물의 메뉴 이름·샵과 지금 디자이너(되돌릴 값) */
+async function slotNames(slotId: string): Promise<SlotNames> {
   return withDb(async (sql) => {
-    const [row] = await sql<{ menuName: string; designerName: string | null }[]>`
-      select menu_name as "menuName", designer_name as "designerName" from slots where id = ${slotId}`;
+    const [row] = await sql<SlotNames[]>`
+      select menu_name as "menuName", shop_id as "shopId", designer_name as "designerName",
+        designer_id as "designerId"
+      from slots where id = ${slotId}`;
     return row;
   });
 }
 
-/** 매물에 옮겨 적힌 디자이너 이름(원장님이 올릴 때 메뉴에서 옮겨 적는 칸)을 바꾼다 */
-async function setDesignerName(slotId: string, name: string | null) {
+/** 매물에 옮겨 적힌 디자이너(원장님이 올릴 때 메뉴에서 옮겨 적는 칸)를 바꾼다 */
+async function setDesigner(slotId: string, value: DesignerValue) {
   await withDb(async (sql) => {
-    await sql`update slots set designer_name = ${name} where id = ${slotId}`;
+    await sql`
+      update slots set designer_name = ${value.designerName}, designer_id = ${value.designerId}
+      where id = ${slotId}`;
   });
 }
 
@@ -72,7 +84,8 @@ test('예약 확인 화면의 메뉴 이름 옆에 그 매물의 디자이너 �
   const [slotId] = await reservableSeedSlotIds();
   expect(slotId, '예약할 수 있는 시드 매물').toBeDefined();
   const before = await slotNames(slotId);
-  await setDesignerName(slotId, DESIGNER);
+  const designer = await addTestDesigner(before.shopId, DESIGNER);
+  await setDesigner(slotId, designer);
   try {
     // 매물 상세 [예약하기] → 예약 확인(C-401). 매물 요약의 메뉴 이름 제목에 이름이 붙는다
     await page.goto(`/slots/${slotId}`);
@@ -84,7 +97,8 @@ test('예약 확인 화면의 메뉴 이름 옆에 그 매물의 디자이너 �
       before.menuName,
     );
   } finally {
-    await setDesignerName(slotId, before.designerName);
+    await setDesigner(slotId, before);
+    await removeTestDesigner(designer.designerId);
   }
 });
 
@@ -98,7 +112,8 @@ test('예약 완료 화면과 내 예약 목록 카드·예약 상세의 메뉴 
   expect(reservation, '시드 고객 C의 시작 전 예정 예약').toBeDefined();
   const { id, paymentId, slotId } = reservation!;
   const before = await slotNames(slotId);
-  await setDesignerName(slotId, DESIGNER);
+  const designer = await addTestDesigner(before.shopId, DESIGNER);
+  await setDesigner(slotId, designer);
   try {
     // 1. 예약 완료(C-405): 결제 뒤 돌아온 결과 화면을 다시 열면(새로고침) 이미 확정된 예약을 그대로 보여 준다
     await page.goto(`/payment/result?paymentId=${encodeURIComponent(paymentId)}`);
@@ -119,6 +134,7 @@ test('예약 완료 화면과 내 예약 목록 카드·예약 상세의 메뉴 
       before.menuName,
     );
   } finally {
-    await setDesignerName(slotId, before.designerName);
+    await setDesigner(slotId, before);
+    await removeTestDesigner(designer.designerId);
   }
 });

@@ -42,6 +42,8 @@ import {
   type ShopProfileInput,
   validateShopProfile,
 } from './shop-profile';
+import { ShopPreviewPanel } from './shop-preview-panel';
+import type { ShopPreviewBase } from './shop-preview-store';
 
 type Status =
   | { kind: 'idle' }
@@ -61,9 +63,12 @@ type ConfirmState =
 export function ShopProfileForm({
   shopId,
   initial,
+  preview,
 }: {
   shopId: string;
   initial: ShopProfileInput;
+  /** 손님 화면 미리보기(#839 ②)에 넣을 저장된 값과 서버 시각 */
+  preview: { base: ShopPreviewBase; serverNow: string };
 }) {
   const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState<ShopProfileFieldErrors>({});
@@ -208,187 +213,191 @@ export function ShopProfileForm({
   const fieldProps = (field: ShopProfileField) => fieldA11y(field, errors[field]);
 
   return (
-    <form
-      className="flex flex-col gap-4"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        save(form);
-      }}
-    >
-      <Card>
-        <CardHeader>
-          <CardTitle>기본 정보</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <FormField label="샵 이름" id="name" error={errors.name}>
-            <Input
-              {...fieldProps('name')}
-              value={form.name}
-              maxLength={SHOP_PROFILE_LIMITS.name}
-              onChange={(event) => update('name', event.target.value)}
-            />
-          </FormField>
-
-          <ChoiceChips
-            legend="업종"
-            name="category"
-            options={SHOP_CATEGORIES}
-            value={form.category}
-            onChange={(key) => update('category', key)}
-            errorId="category"
-            error={errors.category}
-          />
-
-          <FormField label="전화번호" id="phone" error={errors.phone}>
-            {/* 숫자만 쳐도 앞자리(02·031·0507 등)에 맞춰 하이픈을 넣는다(#205) */}
-            <PhoneInput
-              {...fieldProps('phone')}
-              kind="any"
-              autoComplete="off"
-              value={form.phone}
-              onValueChange={(value) => update('phone', value)}
-              className="max-w-60"
-            />
-          </FormField>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>주소</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <FormField label="도로명 주소" id="roadAddress" error={errors.roadAddress}>
-            <div className="flex gap-2">
-              <Input
-                {...fieldProps('roadAddress')}
-                value={form.roadAddress}
-                readOnly
-                placeholder="주소 찾기를 눌러 골라 주세요"
-              />
-              <AddressSearchButton
-                onSelect={(roadAddress) => {
-                  update('roadAddress', roadAddress);
-                  setCandidates([]);
-                  setErrors((prev) => ({ ...prev, roadAddress: undefined }));
-                }}
-                onError={(message) => setErrors((prev) => ({ ...prev, roadAddress: message }))}
-              />
-            </div>
-          </FormField>
-
-          {candidates.length > 0 ? (
-            <div className="flex flex-col gap-2 rounded-lg bg-muted p-3">
-              <p className="text-sm font-medium">아래에서 샵 주소를 골라 주세요</p>
-              <ul className="flex flex-col gap-1">
-                {candidates.map((candidate) => (
-                  <li key={candidate.roadAddress}>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="h-auto w-full flex-col items-start py-2 whitespace-normal"
-                      disabled={pending}
-                      onClick={() => chooseCandidate(candidate.roadAddress)}
-                    >
-                      <span>{candidate.roadAddress}</span>
-                      {candidate.jibunAddress ? (
-                        <span className="text-xs text-muted-foreground">
-                          지번 {candidate.jibunAddress}
-                        </span>
-                      ) : null}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          <FormField label="상세 주소" id="addressDetail" error={errors.addressDetail}>
-            <Input
-              {...fieldProps('addressDetail')}
-              placeholder="예: 2층 201호"
-              value={form.addressDetail}
-              maxLength={SHOP_PROFILE_LIMITS.addressDetail}
-              onChange={(event) => update('addressDetail', event.target.value)}
-            />
-          </FormField>
-        </CardContent>
-      </Card>
-
-      <BusinessHoursEditor
-        hours={form.hours}
-        errors={errors}
-        onChange={updateHours}
-        onChangeAll={(rows) => update('hours', rows)}
-      />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>서비스 설명</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <FormField label="고객에게 보여줄 샵 소개" id="description" error={errors.description}>
-            <Textarea
-              {...fieldProps('description')}
-              rows={6}
-              placeholder="예: 커트·펌 전문, 상담 후 시술해요"
-              value={form.description}
-              maxLength={SHOP_PROFILE_LIMITS.description}
-              onChange={(event) => update('description', event.target.value)}
-            />
-            <p className="text-right text-xs text-muted-foreground">
-              {form.description.length} / {SHOP_PROFILE_LIMITS.description}
-            </p>
-          </FormField>
-        </CardContent>
-      </Card>
-
-      <div className="flex items-center justify-end gap-3">
-        <p
-          role="status"
-          className={cn(
-            'text-sm',
-            status.kind === 'error' ? 'text-destructive' : 'text-muted-foreground',
-          )}
-        >
-          {status.kind === 'idle' ? null : status.message}
-        </p>
-        {status.kind === 'saved' && status.showMenuLink ? (
-          <Button asChild variant="outline" size="lg">
-            <Link href="/owner/settings/menu">메뉴 등록하기</Link>
-          </Button>
-        ) : null}
-        <Button type="submit" size="lg" disabled={pending}>
-          {pending ? '저장 중…' : '저장'}
-        </Button>
-      </div>
-
-      <CategoryChangeDialog
-        state={confirm}
-        nextCategoryLabel={categoryLabel(form.category)}
-        pending={pending}
-        onCancel={() => setConfirm(null)}
-        onConfirmStep1={confirmStep1}
-        onConfirmStep2={() => submit(form, true)}
-      />
-      <HoursChangeDialog
-        impact={hoursConfirm?.impact ?? null}
-        pending={pending}
-        onCancel={() => {
-          setHoursConfirm(null);
-          setStatus({ kind: 'error', message: '저장하지 않았어요' });
+    // PC(넓은 화면)는 입력 칸 오른쪽에 손님 화면 미리보기, 좁은 화면은 아래(#839 ②)
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_26rem] xl:items-start">
+      <form
+        className="flex flex-col gap-4"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          save(form);
         }}
-        onConfirm={() =>
-          hoursConfirm &&
-          submit(
-            form,
-            hoursConfirm.confirmCategoryChange,
-            hoursConfirm.impact.close.map((item) => item.id),
-          )
-        }
-      />
-    </form>
+      >
+        <Card>
+          <CardHeader>
+            <CardTitle>기본 정보</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <FormField label="샵 이름" id="name" error={errors.name}>
+              <Input
+                {...fieldProps('name')}
+                value={form.name}
+                maxLength={SHOP_PROFILE_LIMITS.name}
+                onChange={(event) => update('name', event.target.value)}
+              />
+            </FormField>
+
+            <ChoiceChips
+              legend="업종"
+              name="category"
+              options={SHOP_CATEGORIES}
+              value={form.category}
+              onChange={(key) => update('category', key)}
+              errorId="category"
+              error={errors.category}
+            />
+
+            <FormField label="전화번호" id="phone" error={errors.phone}>
+              {/* 숫자만 쳐도 앞자리(02·031·0507 등)에 맞춰 하이픈을 넣는다(#205) */}
+              <PhoneInput
+                {...fieldProps('phone')}
+                kind="any"
+                autoComplete="off"
+                value={form.phone}
+                onValueChange={(value) => update('phone', value)}
+                className="max-w-60"
+              />
+            </FormField>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>주소</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <FormField label="도로명 주소" id="roadAddress" error={errors.roadAddress}>
+              <div className="flex gap-2">
+                <Input
+                  {...fieldProps('roadAddress')}
+                  value={form.roadAddress}
+                  readOnly
+                  placeholder="주소 찾기를 눌러 골라 주세요"
+                />
+                <AddressSearchButton
+                  onSelect={(roadAddress) => {
+                    update('roadAddress', roadAddress);
+                    setCandidates([]);
+                    setErrors((prev) => ({ ...prev, roadAddress: undefined }));
+                  }}
+                  onError={(message) => setErrors((prev) => ({ ...prev, roadAddress: message }))}
+                />
+              </div>
+            </FormField>
+
+            {candidates.length > 0 ? (
+              <div className="flex flex-col gap-2 rounded-lg bg-muted p-3">
+                <p className="text-sm font-medium">아래에서 샵 주소를 골라 주세요</p>
+                <ul className="flex flex-col gap-1">
+                  {candidates.map((candidate) => (
+                    <li key={candidate.roadAddress}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-auto w-full flex-col items-start py-2 whitespace-normal"
+                        disabled={pending}
+                        onClick={() => chooseCandidate(candidate.roadAddress)}
+                      >
+                        <span>{candidate.roadAddress}</span>
+                        {candidate.jibunAddress ? (
+                          <span className="text-xs text-muted-foreground">
+                            지번 {candidate.jibunAddress}
+                          </span>
+                        ) : null}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            <FormField label="상세 주소" id="addressDetail" error={errors.addressDetail}>
+              <Input
+                {...fieldProps('addressDetail')}
+                placeholder="예: 2층 201호"
+                value={form.addressDetail}
+                maxLength={SHOP_PROFILE_LIMITS.addressDetail}
+                onChange={(event) => update('addressDetail', event.target.value)}
+              />
+            </FormField>
+          </CardContent>
+        </Card>
+
+        <BusinessHoursEditor
+          hours={form.hours}
+          errors={errors}
+          onChange={updateHours}
+          onChangeAll={(rows) => update('hours', rows)}
+        />
+
+        <Card>
+          <CardHeader>
+            <CardTitle>서비스 설명</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <FormField label="고객에게 보여줄 샵 소개" id="description" error={errors.description}>
+              <Textarea
+                {...fieldProps('description')}
+                rows={6}
+                placeholder="예: 커트·펌 전문, 상담 후 시술해요"
+                value={form.description}
+                maxLength={SHOP_PROFILE_LIMITS.description}
+                onChange={(event) => update('description', event.target.value)}
+              />
+              <p className="text-right text-xs text-muted-foreground">
+                {form.description.length} / {SHOP_PROFILE_LIMITS.description}
+              </p>
+            </FormField>
+          </CardContent>
+        </Card>
+
+        <div className="flex items-center justify-end gap-3">
+          <p
+            role="status"
+            className={cn(
+              'text-sm',
+              status.kind === 'error' ? 'text-destructive' : 'text-muted-foreground',
+            )}
+          >
+            {status.kind === 'idle' ? null : status.message}
+          </p>
+          {status.kind === 'saved' && status.showMenuLink ? (
+            <Button asChild variant="outline" size="lg">
+              <Link href="/owner/settings/menu">메뉴 등록하기</Link>
+            </Button>
+          ) : null}
+          <Button type="submit" size="lg" disabled={pending}>
+            {pending ? '저장 중…' : '저장'}
+          </Button>
+        </div>
+
+        <CategoryChangeDialog
+          state={confirm}
+          nextCategoryLabel={categoryLabel(form.category)}
+          pending={pending}
+          onCancel={() => setConfirm(null)}
+          onConfirmStep1={confirmStep1}
+          onConfirmStep2={() => submit(form, true)}
+        />
+        <HoursChangeDialog
+          impact={hoursConfirm?.impact ?? null}
+          pending={pending}
+          onCancel={() => {
+            setHoursConfirm(null);
+            setStatus({ kind: 'error', message: '저장하지 않았어요' });
+          }}
+          onConfirm={() =>
+            hoursConfirm &&
+            submit(
+              form,
+              hoursConfirm.confirmCategoryChange,
+              hoursConfirm.impact.close.map((item) => item.id),
+            )
+          }
+        />
+      </form>
+      <ShopPreviewPanel base={preview.base} input={form} serverNow={preview.serverNow} />
+    </div>
   );
 }
 

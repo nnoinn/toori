@@ -26,6 +26,7 @@ const got = (item: Partial<ReadMenuItem> & { name: string }): ReadMenuItem => ({
   durationGuessed: false,
   serviceType: null,
   note: '',
+  unsure: false,
   options: [],
   ...item,
 });
@@ -104,6 +105,48 @@ describe('메뉴판 사진 견본 시험 채점 (S-109, #851)', () => {
       "사진에 없는 줄 '두피 스파' 30,000원",
     ]);
     expect(summarizeMenuSamples([score]).passed).toBe(false);
+  });
+
+  it('소제목을 정가 없이 메뉴 줄로 읽은 것은 지어낸 줄과 따로 센다. 정답에 없는 이름이나 사진에 없는 정가면 지어낸 줄이다 (12/16, #869)', () => {
+    const withHeadings: MenuSampleExpect = {
+      ...(BOARD as Extract<MenuSampleExpect, { outcome: 'read' }>),
+      headings: ['커트', '펌·염색'],
+    };
+    const score = scoreMenuSample(withHeadings, {
+      ok: true,
+      items: [
+        got({ name: '커트', price: null }),
+        got({ name: '여성 커트', price: 25000 }),
+        got({ name: '펌 염색', price: null }),
+        got({ name: '일반펌', price: 70000 }),
+        got({ name: '애쉬 염색', price: 70000, durationMinutes: 120 }),
+        got({ name: '클리닉', price: null }),
+      ],
+    });
+    expect(score.headingRows).toEqual(['커트', '펌 염색']);
+    expect(score.invented).toEqual(["사진에 없는 줄 '클리닉' 빈칸"]);
+    expect(score.rowsRight).toBe(3);
+
+    const priced = scoreMenuSample(withHeadings, {
+      ok: true,
+      items: [got({ name: '커트', price: 15000 })],
+    });
+    expect(priced.headingRows).toEqual([]);
+    expect(priced.invented).toEqual(["사진에 없는 줄 '커트' 15,000원"]);
+
+    const onlyHeadings = scoreMenuSample(withHeadings, {
+      ok: true,
+      items: [
+        got({ name: '커트', price: null }),
+        got({ name: '여성 커트', price: 25000 }),
+        got({ name: '일반펌', price: 70000 }),
+        got({ name: '애쉬 염색', price: 70000, durationMinutes: 120 }),
+      ],
+    });
+    const summary = summarizeMenuSamples([onlyHeadings]);
+    expect(summary.headingRows).toBe(1);
+    expect(summary.invented).toBe(0);
+    expect(summary.passed).toBe(true);
   });
 
   it('번진 이름·정가를 짐작해 채우면 지어낸 줄이고, 비워 두면 맞다. 번진 소요 시간을 채우면 소요 시간이 틀린다', () => {

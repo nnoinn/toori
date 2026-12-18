@@ -25,7 +25,14 @@ import { SERVICE_TYPE_KEYS } from '@/server/policy/catalog';
 
 import { customers, profiles } from './accounts';
 import { designers, type ExtraOption, extraOptionsCheck, menus, shops } from './shops';
-import { createdAt, designerNameCheck, inValues, timestamptz, updatedAt } from './types';
+import {
+  createdAt,
+  designerNameCheck,
+  designerPairCheck,
+  inValues,
+  timestamptz,
+  updatedAt,
+} from './types';
 
 /** 매물의 저장 상태. 화면 상태 6개(게시예정·게시중·예약됨·마감·취소·완료)와 같은 이름을 쓴다 */
 export const SLOT_STATUSES = [
@@ -44,8 +51,9 @@ export type SlotStatus = (typeof SLOT_STATUSES)[number];
  * 운영자 마감(운영자가 문제 매물을 강제 마감, #373 ④ #433. 운영자가 쓴 사유는 admin_actions slot.force_close에, 원장님에게 보여 줄
  * 사유 코드는 admin_close_code에 남는다, #489) /
  * 계정 탈퇴로 일괄 마감(원장님이 탈퇴할 때 판매 전 매물·시간대를 한꺼번에 마감, #154. 원장님이 고르는 사유가 아니다) /
- * 같은 시간 예약(S-110, #615): 같은 묶음(같은 디자이너나 이름이 빈 매물)의 다른 매물이 예약돼서 저절로 마감했다. 원장님이 고르는 사유가 아니고,
- * 그 예약이 손님 취소로 끝나면 저절로, 원장님 사정 취소로 끝나면 원장님이 [다시 열기]를 눌러야 다시 열린다. 판매율 분모에서 뺀다(A-106)
+ * 같은 시간 예약(S-110, #615): 같은 묶음(같은 디자이너나 '정하지 않음' 매물)의 다른 매물이 예약돼서 저절로 마감했다. 원장님이 고르는 사유가 아니고,
+ * 그 예약이 손님 취소로 끝나면 저절로, 원장님 사정 취소로 끝나면 원장님이 [다시 열기]를 눌러야 다시 열린다. 판매율 분모에서 뺀다(A-106) /
+ * 디자이너 숨김(S-414, #793, 0039): 디자이너를 숨기면서 [모두 마감]을 골라 그 디자이너의 판매 전 매물을 한꺼번에 마감했다. 원장님이 고르는 사유가 아니다
  */
 export const SLOT_CLOSE_REASONS = [
   'other_channel',
@@ -55,6 +63,7 @@ export const SLOT_CLOSE_REASONS = [
   'admin',
   'account_withdrawal',
   'same_time_booked',
+  'designer_hidden',
 ] as const;
 export type SlotCloseReason = (typeof SLOT_CLOSE_REASONS)[number];
 
@@ -128,7 +137,7 @@ export const slots = pgTable(
     // 디자이너 이름(S-110, #615). 올릴 때 메뉴 값을 복사한다. 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(slot_window_menus)의 값이다
     designerName: text(),
     // 디자이너(S-414, #793, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만 가리킨다(slots_shop_designer_fk).
-    // 이름(designer_name)은 올릴 때 이름을 남기는 칸으로 둔다. ② 전까지는 옮기기 함수(designers_backfill_from_names)가 이어 준다
+    // 같은 시간 묶음은 이 값으로 판단하고(0039), 이름(designer_name)은 올릴 때 이름을 남기는 칸이다. 올릴 때 메뉴에서 둘을 같이 복사한다(연결 33)
     designerId: uuid(),
     // 추가 요금 옵션(S-111, #659). 올릴 때 메뉴 값을 그대로 복사한다(시간대 안 칸은 고른 서비스 줄의 값). 없으면 빈 목록
     extraOptions: jsonb()
@@ -174,6 +183,7 @@ export const slots = pgTable(
     check('slots_service_type_check', inValues(t.serviceType, SERVICE_TYPE_KEYS)),
     check('slots_discount_rate_check', sql`${t.discountRate} between 10 and 50`),
     check('slots_designer_name_check', designerNameCheck(t.designerName)),
+    check('slots_designer_pair_check', designerPairCheck(t.designerName, t.designerId)),
     check('slots_extra_options_check', extraOptionsCheck(t.extraOptions)),
     foreignKey({
       name: 'slots_shop_designer_fk',
@@ -261,7 +271,7 @@ export const slotWindowMenus = pgTable(
     menuName: text().notNull(),
     menuDescription: text(),
     // 디자이너 이름(S-110, #615, 11/29). 올릴 때 메뉴 값을 복사한다. 시간대 하나에 여러 디자이너의 서비스를 담고,
-    // 고를 수 있는 시작 시각은 서비스마다 이 디자이너 기준이다(이름이 빈 서비스는 모두와 묶인다)
+    // 고를 수 있는 시작 시각은 서비스마다 그 디자이너(designer_id) 기준이다('정하지 않음' 서비스는 모두와 묶인다)
     designerName: text(),
     // 디자이너(S-414, #793, 0035). 비어 있으면 '정하지 않음'. 이 표에는 샵 칸이 없어서 같은 샵 디자이너인지는 저장 함수가 본다
     designerId: uuid().references(() => designers.id),
@@ -285,6 +295,7 @@ export const slotWindowMenus = pgTable(
     check('slot_window_menus_discount_rate_check', sql`${t.discountRate} between 10 and 50`),
     check('slot_window_menus_duration_check', sql`${t.durationMinutes} > 0`),
     check('slot_window_menus_designer_name_check', designerNameCheck(t.designerName)),
+    check('slot_window_menus_designer_pair_check', designerPairCheck(t.designerName, t.designerId)),
     check('slot_window_menus_extra_options_check', extraOptionsCheck(t.extraOptions)),
   ],
 ).enableRLS();
@@ -292,7 +303,7 @@ export const slotWindowMenus = pgTable(
 /**
  * 시간대 부분 마감(S-210, #616·#707 승인, 0029). 원장님이 시간대 안의 일부 시간을 다른 곳 예약으로 막은 기록이다.
  * 한 줄 = 시간대 하나 × 디자이너 하나 × 이어진 시간 하나. 사유는 늘 '다른 곳 예약'이라 칸을 두지 않는다.
- * - designer_name이 비면 그 시간대의 모든 서비스를 막고, 이름이 있으면 그 이름의 서비스와 이름이 빈 서비스를 막는다(S-110 묶음 규칙)
+ * - designer_id가 비면 그 시간대의 모든 서비스를 막고, 있으면 그 디자이너의 서비스와 '정하지 않음' 서비스를 막는다(S-110 묶음 규칙)
  * - 같은 시간을 두 번 막아도 받는다(고를 수 있는 시각을 계산할 때 합쳐서 본다)
  * - 부분 마감할 때 있던 시간대에만 남기고, 되돌리기가 없어서 고치거나 지우지 않는다(updated_at 없음, #707 🟡)
  * - 시간대 시작~끝 안인지·30분 단위인지·판매 전 시간대인지는 두 표를 같이 봐야 해서 저장 함수(정민석 partialClose)가 본다
@@ -317,6 +328,10 @@ export const slotWindowBlocks = pgTable(
   },
   (t) => [
     check('slot_window_blocks_designer_name_check', designerNameCheck(t.designerName)),
+    check(
+      'slot_window_blocks_designer_pair_check',
+      designerPairCheck(t.designerName, t.designerId),
+    ),
     check('slot_window_blocks_time_order_check', sql`${t.endAt} > ${t.startAt}`),
     index('slot_window_blocks_window_id_idx').on(t.windowId),
   ],

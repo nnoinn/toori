@@ -1,9 +1,10 @@
 // S-110 1번 PR(칸만, 마이그레이션 0026, #615)을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
-// - 디자이너 이름(메뉴·매물·시간대 서비스)은 비어 있거나, 앞뒤 공백 없는 빈 글자 아닌 이름이다(같은 묶음은 글자가 똑같아야 같은 사람)
+// - 디자이너 이름(메뉴·매물·시간대 서비스)은 비어 있거나, 앞뒤 공백 없는 빈 글자 아닌 이름이다(같은 묶음은 화면에 적은 그대로 보인다)
 // - 마감 사유에 같은 시간 예약(same_time_booked)이 있다
 // - 예약의 같은 시간 매물 다시 연 시각은 처음에 비어 있다
 // - 추가 요금 옵션(S-111, #659)은 메뉴·매물·시간대 서비스 모두 기본 빈 목록이고, 배열이며 메뉴당 줄 수 상한(정책 값) 이하만 받는다
-// 겹침 규칙은 아직 그대로라(2번 PR에서 바꾼다) 여기서는 보지 않는다
+// - 디자이너 이름과 디자이너(designer_id)는 둘 다 있거나 둘 다 비어 있다(0040, S-414)
+// 겹침 규칙은 slot-windows.db.test.ts에서 본다
 
 import { DrizzleQueryError, eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
@@ -13,6 +14,7 @@ import {
   menus,
   reservations,
   slots,
+  slotWindowBlocks,
   slotWindowMenus,
   slotWindows,
 } from '@/db/schema';
@@ -22,6 +24,7 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  designerNamed,
   testSlot,
 } from '../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../tests/db/test-db';
@@ -91,10 +94,11 @@ describeDb('디자이너 이름·같은 시간 예약 칸 (실제 DB)', () => {
         });
       }
 
-      await setMenuName('지수 원장')(tx);
+      const jisu = await designerNamed(tx, shop.shopId, '지수 원장');
+      await tx.update(menus).set(jisu).where(eq(menus.id, shop.menuId));
       const [slot] = await tx
         .insert(slots)
-        .values(testSlot(shop, '10:00', '11:00', { designerName: '지수 원장' }))
+        .values(testSlot(shop, '10:00', '11:00', jisu))
         .returning({ designerName: slots.designerName });
       const [unnamed] = await tx
         .insert(slots)
@@ -102,7 +106,7 @@ describeDb('디자이너 이름·같은 시간 예약 칸 (실제 DB)', () => {
         .returning({ designerName: slots.designerName });
       const [windowRow] = await tx
         .insert(slotWindowMenus)
-        .values(windowMenu('지수 원장'))
+        .values({ ...windowMenu(null), ...jisu })
         .returning({ designerName: slotWindowMenus.designerName });
       const [menu] = await tx
         .select({ designerName: menus.designerName })
@@ -114,6 +118,60 @@ describeDb('디자이너 이름·같은 시간 예약 칸 (실제 DB)', () => {
         { designerName: null },
         { designerName: '지수 원장' },
       ]);
+    });
+  });
+
+  it('디자이너 이름과 디자이너는 둘 다 있거나 둘 다 비어 있다: 하나만 넣으면 네 표 모두 막힌다(0040, DESIGNER-13)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const jisu = await designerNamed(tx, shop.shopId, '지수');
+      const [window] = await tx
+        .insert(slotWindows)
+        .values({
+          shopId: shop.shopId,
+          startAt: at('14:00'),
+          endAt: at('17:00'),
+          publishAt: new Date('2026-10-30T10:00:00+09:00'),
+          status: 'published',
+          createdBy: shop.createdBy,
+        })
+        .returning({ id: slotWindows.id });
+      type Pair = { designerName: string | null; designerId: string | null };
+      const saves: Record<string, (pair: Pair) => (t: TestTx) => Promise<unknown>> = {
+        menus: (pair) => (t) => t.update(menus).set(pair).where(eq(menus.id, shop.menuId)),
+        slots: (pair) => (t) => t.insert(slots).values(testSlot(shop, '10:00', '11:00', pair)),
+        slot_window_menus: (pair) => (t) =>
+          t.insert(slotWindowMenus).values({
+            windowId: window.id,
+            menuId: shop.menuId,
+            serviceType: 'cut',
+            menuName: '커트',
+            listPrice: 20_000,
+            durationMinutes: 60,
+            discountRate: 30,
+            salePrice: 14_000,
+            ...pair,
+          }),
+        slot_window_blocks: (pair) => (t) =>
+          t.insert(slotWindowBlocks).values({
+            windowId: window.id,
+            startAt: at('14:00'),
+            endAt: at('15:00'),
+            createdBy: shop.createdBy,
+            ...pair,
+          }),
+      };
+      for (const [table, save] of Object.entries(saves)) {
+        const blocked = { code: '23514', constraint_name: `${table}_designer_pair_check` };
+        expect(await failure(tx, save({ ...jisu, designerId: null })), table).toMatchObject(
+          blocked,
+        );
+        expect(await failure(tx, save({ ...jisu, designerName: null })), table).toMatchObject(
+          blocked,
+        );
+        // 둘 다 있으면 된다
+        expect(await failure(tx, save(jisu)), table).toBeUndefined();
+      }
     });
   });
 

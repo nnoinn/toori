@@ -196,14 +196,23 @@ describe('getBusinessDocUrl', () => {
   });
 
   it('원장님은 원장님 모드로 들어온 본인 샵만 받는다', async () => {
-    state.account = { userId: 'user-1', mode: 'owner', shopId: SHOP, isAdmin: false };
+    const owner = { userId: 'user-1', shopId: SHOP, shopRole: 'owner', isAdmin: false } as const;
+    state.account = { ...owner, mode: 'owner' };
     expect((await getBusinessDocUrl(SHOP)).ok).toBe(true);
 
-    state.account = { userId: 'user-1', mode: 'customer', shopId: SHOP, isAdmin: false };
+    state.account = { ...owner, mode: 'customer' };
     expect(await getBusinessDocUrl(SHOP)).toEqual(fail('FORBIDDEN', '접근 권한이 없어요'));
 
-    state.account = { userId: 'user-2', mode: 'owner', shopId: 'other-shop', isAdmin: false };
+    state.account = { ...owner, mode: 'owner', shopId: 'other-shop' };
     expect(await getBusinessDocUrl(SHOP)).toEqual(fail('FORBIDDEN', '접근 권한이 없어요'));
+  });
+
+  it('같은 샵이어도 매니저·디자이너는 받지 못한다(사업자 정보는 원장님만, S-415 MEMBER-08)', async () => {
+    for (const shopRole of ['manager', 'designer'] as const) {
+      state.account = { userId: 'user-3', mode: 'owner', shopId: SHOP, shopRole, isAdmin: false };
+      expect(await getBusinessDocUrl(SHOP)).toEqual(fail('FORBIDDEN', '접근 권한이 없어요'));
+    }
+    expect(state.createSignedUrl).not.toHaveBeenCalled();
   });
 
   it('로그인 안 함 → UNAUTHENTICATED, 없는 샵 → SHOP_NOT_FOUND, 파일이 없으면 DOC_NOT_FOUND', async () => {

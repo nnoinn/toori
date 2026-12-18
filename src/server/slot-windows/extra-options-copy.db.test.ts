@@ -8,7 +8,7 @@ import { afterAll, expect, it } from 'vitest';
 import { menus, slots, slotWindowMenus } from '@/db/schema';
 import type { ExtraOption } from '@/db/schema/shops';
 
-import { createTestCustomer, createTestShop } from '../../../tests/db/fixtures';
+import { createTestCustomer, createTestDesigner, createTestShop } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
 import { acquireWindowHold } from './hold-store';
 import { getSlotWindow } from './queries';
@@ -34,16 +34,18 @@ const OPTIONS: ExtraOption[] = [
   { id: '77777777-7777-4777-8777-777777777777', name: '클리닉 추가', amount: 20_000 },
 ];
 
-describeDb('시간대 매물 옵션·디자이너 이름 복사 (실제 DB)', () => {
+describeDb('시간대 매물 옵션·디자이너 복사 (실제 DB)', () => {
   afterAll(closeTestDb);
 
   it('올릴 때 메뉴 값을 시간대 서비스에, 손님이 홀딩할 때 시간대 서비스 값을 새 매물에 복사하고, 메뉴를 고쳐도 그대로다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const { customerId } = await createTestCustomer(tx);
+      const jisu = await createTestDesigner(tx, shop.shopId, '지수');
+      const minji = await createTestDesigner(tx, shop.shopId, '민지', { sortOrder: 1 });
       await tx
         .update(menus)
-        .set({ designerName: '지수', extraOptions: OPTIONS })
+        .set({ designerName: '지수', designerId: jisu, extraOptions: OPTIONS })
         .where(eq(menus.id, shop.menuId));
 
       // 원장님 등록과 같은 길: 메뉴 읽기 → 검사(올릴 값 만들기) → 저장
@@ -72,17 +74,22 @@ describeDb('시간대 매물 옵션·디자이너 이름 복사 (실제 DB)', ()
       // 메뉴를 고쳐도 이미 올린 시간대·매물은 그대로다
       await tx
         .update(menus)
-        .set({ designerName: '민지', extraOptions: [] })
+        .set({ designerName: '민지', designerId: minji, extraOptions: [] })
         .where(eq(menus.id, shop.menuId));
 
       const [windowMenu] = await tx
         .select({
           designerName: slotWindowMenus.designerName,
+          designerId: slotWindowMenus.designerId,
           extraOptions: slotWindowMenus.extraOptions,
         })
         .from(slotWindowMenus)
         .where(eq(slotWindowMenus.windowId, window.id));
-      expect(windowMenu).toEqual({ designerName: '지수', extraOptions: OPTIONS });
+      expect(windowMenu).toEqual({
+        designerName: '지수',
+        designerId: jisu,
+        extraOptions: OPTIONS,
+      });
 
       // 시간대 상세: 서비스마다 옵션(적은 순서 그대로)과 디자이너 이름
       const detail = await getSlotWindow(tx, { windowId: window.id, customerId: null, now: NOW });
@@ -104,10 +111,14 @@ describeDb('시간대 매물 옵션·디자이너 이름 복사 (실제 DB)', ()
       });
       if (!held.ok) throw new Error(`홀딩하지 못했어요: ${held.code}`);
       const [slot] = await tx
-        .select({ designerName: slots.designerName, extraOptions: slots.extraOptions })
+        .select({
+          designerName: slots.designerName,
+          designerId: slots.designerId,
+          extraOptions: slots.extraOptions,
+        })
         .from(slots)
         .where(eq(slots.id, held.slotId));
-      expect(slot).toEqual({ designerName: '지수', extraOptions: OPTIONS });
+      expect(slot).toEqual({ designerName: '지수', designerId: jisu, extraOptions: OPTIONS });
     });
   });
 

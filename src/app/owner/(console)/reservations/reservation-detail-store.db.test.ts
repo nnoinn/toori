@@ -12,6 +12,7 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  designerNamed,
 } from '../../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../../tests/db/test-db';
 import { selectOwnerReservation } from './reservation-detail-store';
@@ -37,7 +38,10 @@ describeDb('원장님 예약 상세 조회 (실제 DB)', () => {
         'confirmed',
       );
       // 매물에 복사된 디자이너 이름을 그대로 읽는다(S-110, #618)
-      await tx.update(slots).set({ designerName: '민지' }).where(eq(slots.id, slot.id));
+      await tx
+        .update(slots)
+        .set(await designerNamed(tx, shop.shopId, '민지'))
+        .where(eq(slots.id, slot.id));
 
       const found = await selectOwnerReservation(tx, shop.shopId, reservation.id);
       expect(found).toEqual({

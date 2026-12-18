@@ -13,6 +13,17 @@ export function designerChoices(menus: readonly Named[]): string[] {
   return [...new Set(menus.flatMap((menu) => (menu.designerName ? [menu.designerName] : [])))];
 }
 
+/** 메뉴에 있는 디자이너(id·이름)를 서비스 순서대로 한 번씩. 부분 마감(S-210)은 화면에 이름을 보이고 서버에 id를 보낸다 */
+export function menuDesigners(
+  menus: readonly (Named & { designerId: string | null })[],
+): { id: string; name: string }[] {
+  const found = new Map<string, string>();
+  for (const { designerId, designerName } of menus) {
+    if (designerId && designerName && !found.has(designerId)) found.set(designerId, designerName);
+  }
+  return [...found].map(([id, name]) => ({ id, name }));
+}
+
 /** 고른 디자이너(빈 목록이면 전체)로 보이는 서비스를 거른다. 이름이 빈 서비스는 늘 남긴다 */
 export function filterByDesigners<T extends Named>(
   menus: readonly T[],

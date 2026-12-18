@@ -46,6 +46,9 @@ test.afterEach(async () => {
       select id from menus where shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and name = ${MENU_NAME}`;
     await sql`delete from slots where menu_id in (${menuIds()})`;
     await sql`delete from menus where id in (${menuIds()})`;
+    // 메뉴에 적은 이름으로 디자이너가 만들어진다(연결 33). 디자이너 목록을 보는 owner-designers와 섞이지 않게 지운다
+    await sql`delete from designers
+      where shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and name in (${DESIGNER}, ${DESIGNER_EDITED})`;
   });
 });
 

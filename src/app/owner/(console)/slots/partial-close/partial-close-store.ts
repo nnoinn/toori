@@ -10,7 +10,7 @@ import 'server-only';
 import { and, eq, gt, inArray, isNull, lt, or } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
-import { slots, slotWindowBlocks, slotWindowMenus, slotWindows } from '@/db/schema';
+import { designers, slots, slotWindowBlocks, slotWindowMenus, slotWindows } from '@/db/schema';
 import { fail, ok, type Result } from '@/lib/result';
 import { closeWindow } from '@/server/slot-windows/store';
 import { lockShopRow } from '@/server/slots/same-time';
@@ -25,6 +25,7 @@ import {
   type PartialClosePlan,
   parsedRanges,
   partialCloseSchema,
+  type PickedDesigner,
   planPartialClose,
   type WindowInnerSlot,
 } from './partial-close';
@@ -32,7 +33,26 @@ import {
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
 type Tx = Parameters<Parameters<ReturnType<typeof getDb>['transaction']>[0]>[0];
 
-/** 고른 시간·디자이너(input: { ranges: [{ startAt, endAt }], designers })로 부분 마감 미리보기를 만든다 */
+/**
+ * 고른 디자이너의 지금 이름. 고른 순서대로 준다. 그 샵의 디자이너가 아닌 id가 하나라도 있으면 null(DESIGNER-11).
+ * 부분 마감 줄(slot_window_blocks)에는 샵 칸이 없어서 DB가 다른 샵 디자이너를 막지 못한다
+ */
+async function readPickedDesigners(
+  db: Db,
+  shopId: string,
+  designerIds: readonly string[],
+): Promise<PickedDesigner[] | null> {
+  if (designerIds.length === 0) return [];
+  const rows = await db
+    .select({ id: designers.id, name: designers.name })
+    .from(designers)
+    .where(and(eq(designers.shopId, shopId), inArray(designers.id, [...designerIds])));
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const picked = designerIds.flatMap((id) => byId.get(id) ?? []);
+  return picked.length === designerIds.length ? picked : null;
+}
+
+/** 고른 시간·디자이너(input: { ranges: [{ startAt, endAt }], designers: 디자이너 id })로 부분 마감 미리보기를 만든다 */
 export async function previewPartialCloseInDb(
   db: Db,
   shopId: string,
@@ -41,7 +61,9 @@ export async function previewPartialCloseInDb(
 ): Promise<Result<PartialClosePlan>> {
   const parsed = partialCloseSchema.safeParse(input);
   if (!parsed.success) return fail('INVALID_INPUT', PARTIAL_CLOSE_MESSAGES.INVALID_INPUT);
-  const { ranges, designers } = parsedRanges(parsed.data);
+  const { ranges, designerIds } = parsedRanges(parsed.data);
+  const picked = await readPickedDesigners(db, shopId, designerIds);
+  if (!picked) return fail('INVALID_INPUT', PARTIAL_CLOSE_MESSAGES.INVALID_INPUT);
   const from = ranges[0].start;
   const to = ranges.at(-1)!.end;
 
@@ -62,6 +84,7 @@ export async function previewPartialCloseInDb(
         end: slots.endAt,
         menuName: slots.menuName,
         designerName: slots.designerName,
+        designerId: slots.designerId,
         status: slots.status,
         holdExpiresAt: slots.holdExpiresAt,
       })
@@ -97,7 +120,7 @@ export async function previewPartialCloseInDb(
             .select({
               windowId: slotWindowMenus.windowId,
               menuName: slotWindowMenus.menuName,
-              designerName: slotWindowMenus.designerName,
+              designerId: slotWindowMenus.designerId,
             })
             .from(slotWindowMenus)
             .where(inArray(slotWindowMenus.windowId, windowIds)),
@@ -109,6 +132,7 @@ export async function previewPartialCloseInDb(
               end: slots.endAt,
               menuName: slots.menuName,
               designerName: slots.designerName,
+              designerId: slots.designerId,
               status: slots.status,
               holdExpiresAt: slots.holdExpiresAt,
             })
@@ -126,7 +150,7 @@ export async function previewPartialCloseInDb(
           db
             .select({
               windowId: slotWindowBlocks.windowId,
-              designerName: slotWindowBlocks.designerName,
+              designerId: slotWindowBlocks.designerId,
               start: slotWindowBlocks.startAt,
               end: slotWindowBlocks.endAt,
             })
@@ -136,7 +160,7 @@ export async function previewPartialCloseInDb(
 
   const plan = planPartialClose({
     ranges,
-    designers,
+    designers: picked,
     singles: singleRows.map(({ status, holdExpiresAt, ...row }) => ({
       ...row,
       state: stateOf({ status, holdExpiresAt }),
@@ -145,7 +169,7 @@ export async function previewPartialCloseInDb(
       ...window,
       menus: menuRows
         .filter((menu) => menu.windowId === window.id)
-        .map(({ menuName, designerName }) => ({ menuName, designerName })),
+        .map(({ menuName, designerId }) => ({ menuName, designerId })),
       inner: innerRows
         .filter((slot) => slot.windowId === window.id)
         .map((slot): WindowInnerSlot => ({
@@ -154,11 +178,12 @@ export async function previewPartialCloseInDb(
           end: slot.end,
           menuName: slot.menuName,
           designerName: slot.designerName,
+          designerId: slot.designerId,
           state: slot.status === 'reserved' ? 'reserved' : 'holding',
         })),
       blocks: blockRows
         .filter((block) => block.windowId === window.id)
-        .map(({ designerName, start, end }) => ({ designerName, start, end })),
+        .map(({ designerId, start, end }) => ({ designerId, start, end })),
     })),
   });
   return ok(plan);
@@ -225,11 +250,13 @@ export async function partialCloseInDb(
       }
     }
 
+    // 고른 디자이너와 지금 이름을 같이 남긴다(S-414, 연결 33). 모든 서비스를 막으면 둘 다 비운다
     const blockRows = plan.blockWindows.flatMap((window) =>
-      window.designers.flatMap((designerName) =>
+      window.designers.flatMap((designer) =>
         window.ranges.map((range) => ({
           windowId: window.windowId,
-          designerName,
+          designerName: designer?.name ?? null,
+          designerId: designer?.id ?? null,
           startAt: range.start,
           endAt: range.end,
           createdBy,

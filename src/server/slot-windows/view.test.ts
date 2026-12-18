@@ -23,12 +23,14 @@ const at = (hm: string) => {
 const iso = (hm: string) => at(hm).toISOString();
 
 const WINDOW = { start: at('13:00'), end: at('18:00') };
-/** 이미 차 있는 시간. 디자이너 이름을 비우면 모든 서비스를 막는다(S-110) */
-const busy = (start: string, end: string, designerName: string | null = null) => ({
+/** 이미 차 있는 시간. 디자이너를 비우면 모든 서비스를 막는다(S-110) */
+const busy = (start: string, end: string, designerId: string | null = null) => ({
   start: at(start),
   end: at(end),
-  designerName,
+  designerId,
 });
+const JISU = { designerName: '지수', designerId: 'designer-jisu' };
+const MINJI = { designerName: '민지', designerId: 'designer-minji' };
 const NOW = at('09:00');
 
 // 판매가 = 정가 × (1 − 할인율)(CLAUDE.md, S-203): 20,000원 30% → 14,000원, 80,000원 20% → 64,000원
@@ -42,6 +44,7 @@ const CUT: WindowMenuRow = {
   discountRate: 30,
   salePrice: 14_000,
   designerName: null,
+  designerId: null,
   extraOptions: [],
 };
 const PERM: WindowMenuRow = {
@@ -54,6 +57,7 @@ const PERM: WindowMenuRow = {
   discountRate: 20,
   salePrice: 64_000,
   designerName: null,
+  designerId: null,
   extraOptions: [],
 };
 // 20,000원 50% → 10,000원(커트보다 할인율이 크고 판매가가 낮다). 4시간이라 14:30 뒤에 시작하면 18:00 안에 끝나지 않는다
@@ -67,6 +71,7 @@ const COLOR: WindowMenuRow = {
   discountRate: 50,
   salePrice: 10_000,
   designerName: null,
+  designerId: null,
   extraOptions: [],
 };
 
@@ -98,11 +103,11 @@ describe('windowMenuViews', () => {
   });
 
   it('서비스마다 그 디자이너와 같은 묶음의 차 있는 시간만 뺀다(S-110 2-2 예: A 커트 13~14시 예약이면 B 서비스는 그대로)', () => {
-    const jisuCut = { ...CUT, designerName: '지수' };
+    const jisuCut = { ...CUT, ...JISU };
     const minjiCut = {
       ...CUT,
       menuId: '44444444-4444-4444-8444-444444444444',
-      designerName: '민지',
+      ...MINJI,
     };
     const blankCut = { ...CUT, menuId: '55555555-5555-4555-8555-555555555555' };
     const starts = (occupied: ReturnType<typeof busy>[]) =>
@@ -117,7 +122,7 @@ describe('windowMenuViews', () => {
       all.filter((time) => !hms.some((hm) => at(hm).getTime() === time));
 
     // 지수의 13~14시 예약: 지수 서비스와 이름이 빈 서비스만 13:00·13:30 시작이 빠지고, 민지는 그대로
-    expect(starts([busy('13:00', '14:00', '지수')])).toEqual([
+    expect(starts([busy('13:00', '14:00', JISU.designerId)])).toEqual([
       without('13:00', '13:30'),
       all,
       without('13:00', '13:30'),
@@ -212,12 +217,12 @@ describe('windowCardSummary', () => {
 
 describe('windowCardSummary 디자이너 이름 (S-110, #706)', () => {
   // 지수 커트·민지 펌·이름 없는 염색·지수 커트(두 번째)
-  const JISU_CUT = { ...CUT, designerName: '지수' };
-  const MINJI_PERM = { ...PERM, designerName: '민지' };
+  const JISU_CUT = { ...CUT, ...JISU };
+  const MINJI_PERM = { ...PERM, ...MINJI };
   const JISU_CUT2 = {
     ...CUT,
     menuId: '44444444-4444-4444-8444-444444444444',
-    designerName: '지수',
+    ...JISU,
   };
   const summaryOf = (
     menus: WindowMenuRow[],
@@ -248,7 +253,7 @@ describe('windowCardSummary 디자이너 이름 (S-110, #706)', () => {
 describe('viewsMatchingKeyword 디자이너 이름 (S-110, #706)', () => {
   const views = windowMenuViews({
     window: WINDOW,
-    menus: [{ ...CUT, designerName: '지수' }, { ...PERM, designerName: '민지' }, COLOR],
+    menus: [{ ...CUT, ...JISU }, { ...PERM, ...MINJI }, COLOR],
     occupied: [],
     now: NOW,
   });

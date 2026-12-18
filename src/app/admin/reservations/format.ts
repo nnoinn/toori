@@ -263,6 +263,7 @@ const SLOT_CLOSE_REASON_LABELS: Record<SlotCloseReason, string> = {
   admin: '운영자 마감',
   account_withdrawal: '계정 탈퇴로 일괄 마감',
   same_time_booked: '같은 시간 예약',
+  designer_hidden: '디자이너 숨김',
 };
 
 /** 매물 마감 사유. 앞의 셋은 원장님이 고른 것이다(S-206) */

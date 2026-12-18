@@ -1,4 +1,4 @@
-// 사업자등록증 파일 내려받기·바꾸기·지우기 (AI 입점 심사 A-115). 서버에서만 부른다.
+// 사업자등록증 파일 내려받기·바꾸기·지우기 (입점 심사 A-101·A-115). 서버에서만 부른다.
 // 비공개 버킷 business-docs를 관리자 연결로 다룬다. 부르는 쪽(심사 흐름)이 DB에 저장된 경로만 넘기고, 화면에서는 부르지 않는다.
 
 import 'server-only';
@@ -35,6 +35,21 @@ export type BusinessDocStorage = {
   remove: (path: string) => Promise<boolean>;
 };
 
+/** 파일 하나를 지운다. 실패해도 던지지 않고 false를 돌려준다 */
+async function removeFile(path: string): Promise<boolean> {
+  try {
+    const { error } = await businessDocs().remove([path]);
+    if (error) console.error('[business-docs] 등록증 지우기 실패:', error.message);
+    return !error;
+  } catch (error) {
+    console.error(
+      '[business-docs] 등록증 지우기 실패:',
+      error instanceof Error ? error.name : 'unknown',
+    );
+    return false;
+  }
+}
+
 const supabaseStorage: BusinessDocStorage = {
   async upload(path, file) {
     const { error } = await businessDocs().upload(path, file.bytes, {
@@ -43,35 +58,41 @@ const supabaseStorage: BusinessDocStorage = {
     if (error) console.error('[business-docs] 등록증 올리기 실패:', error.message);
     return !error;
   },
-  async remove(path) {
-    const { error } = await businessDocs().remove([path]);
-    if (error) console.error('[business-docs] 등록증 지우기 실패:', error.message);
-    return !error;
-  },
+  remove: removeFile,
 };
 
 type DbWriter = Pick<ReturnType<typeof getDb>, 'update'>;
 
 /**
- * 샵의 등록증을 '지움'으로 표시하고, 지울 파일의 경로를 돌려준다. path를 주면 지금 경로가 그것일 때만 표시한다.
- * 이미 지웠거나, 등록증이 없거나, 그 사이 다른 등록증으로 바뀌었으면 null
+ * 샵의 등록증을 '지움'으로 표시하고, 지울 파일의 경로를 돌려준다. 이미 지웠거나 등록증이 없으면 null.
+ * path를 주면 지금 경로가 그것일 때만 표시한다(그 사이 다른 등록증으로 바뀌었으면 null).
+ * 표시를 저장한 뒤에(트랜잭션이 끝난 뒤) removeBusinessDocFile로 파일을 지운다
  */
 export async function markBusinessDocDeleted(
   db: DbWriter,
-  input: { shopId: string; path?: string },
+  shopId: string,
+  path?: string,
 ): Promise<string | null> {
   const [marked] = await db
     .update(shops)
     .set({ businessDocPath: sql`${DELETED_DOC_PREFIX} || ${shops.businessDocPath}` })
     .where(
       and(
-        eq(shops.id, input.shopId),
+        eq(shops.id, shopId),
         notLike(shops.businessDocPath, `${DELETED_DOC_PREFIX}%`),
-        input.path === undefined ? undefined : eq(shops.businessDocPath, input.path),
+        path === undefined ? undefined : eq(shops.businessDocPath, path),
       ),
     )
     .returning({ path: shops.businessDocPath });
   return marked?.path ? deletedDocOriginalPath(marked.path) : null;
+}
+
+/**
+ * 등록증 파일을 지운다. 되돌릴 수 없다. 실패해도 던지지 않는다.
+ * '지움'으로 표시된 샵의 파일이 남아 있으면 매일 하는 정리(business-doc-cleanup.ts)가 다음 정리 때 바로 다시 지운다
+ */
+export async function removeBusinessDocFile(path: string): Promise<void> {
+  await removeFile(path);
 }
 
 /**
@@ -83,7 +104,7 @@ export async function deleteBusinessDoc(
   input: { shopId: string; path: string },
   storage: BusinessDocStorage = supabaseStorage,
 ): Promise<void> {
-  await markBusinessDocDeleted(db, input);
+  await markBusinessDocDeleted(db, input.shopId, input.path);
   await storage.remove(input.path);
 }
 

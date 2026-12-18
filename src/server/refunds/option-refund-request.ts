@@ -17,20 +17,13 @@ import { violatedConstraint } from '@/lib/db-error';
 import { getRequestNow } from '@/lib/request-time';
 import { ok, type Result } from '@/lib/result';
 import { requireCustomer, requireOwner } from '@/server/auth';
-import { disputeDeadline } from '@/server/disputes/rules';
-import {
-  notifyOptionRefundRejected,
-  notifyOptionRefundRequested,
-} from '@/server/notifications/alerts';
+import { notifyOptionRefundRequested } from '@/server/notifications/alerts';
 import { optionIdsSchema } from '@/server/payments/options';
 import { OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
 
-import { runOptionRequestRefund } from './option-refund-flow';
-
+import { answerOptionRefundInTx, finishOptionRefundAnswer } from './option-refund-answer';
 import { optionRefundRequestFail } from './option-refund-request-errors';
 import {
-  currentOptionRefundStatus,
-  optionRefundAmount,
   optionRefundAnswerBlockReason,
   optionRefundAnswerDueAt,
   optionRefundBlockReason,
@@ -38,53 +31,22 @@ import {
   optionRefundHistory,
   pickRequestOptions,
   requestableOptions,
-  splitOptionRefundAnswer,
 } from './option-refund-request-rules';
 import {
-  addOptionRequestRefund,
-  answerOptionRefundRequest,
   insertOptionRefundRequest,
   OPTION_REFUND_OPEN_UNIQUE,
-  type OptionRefundRequestRow,
-  type OptionRefundRequestTargetRow,
-  readOptionRefundPayment,
   readOptionRefundRequests,
   readOptionRefundRequestTarget,
 } from './option-refund-request-store';
 import type {
   AnsweredOptionRefund,
-  OptionRefundRequestView,
   OptionRefundStatusView,
   OwnerOptionRefundRequestView,
   RequestedOptionRefund,
 } from './option-refund-request-types';
+import { toOptionRefundView } from './option-refund-request-view';
 
 const idSchema = z.uuid();
-
-/** 저장된 신청을 화면 모양으로. 옵션 이름·금액은 주문에 복사된 줄에서 가져오고 주문 순서로 둔다 */
-function toView(
-  request: OptionRefundRequestRow,
-  target: OptionRefundRequestTargetRow,
-  now: Date,
-): OptionRefundRequestView {
-  const results = new Map(request.items.map((item) => [item.optionId, item.result]));
-  return {
-    id: request.id,
-    requestedAt: request.requestedAt.toISOString(),
-    answerDueAt: request.answerDueAt.toISOString(),
-    status: currentOptionRefundStatus(request, now),
-    options: target.orderOptions
-      .filter((option) => results.has(option.id))
-      .map((option) => ({
-        id: option.id,
-        name: option.name,
-        amount: option.amount,
-        result: results.get(option.id) ?? null,
-      })),
-    rejectReason: request.rejectReason,
-    answeredAt: request.answeredAt?.toISOString() ?? null,
-  };
-}
 
 /**
  * 손님 내 예약 상세: 지금 옵션 환불을 신청할 수 있는지, 못 하면 그 이유, 신청할 수 있는 옵션, 가장 최근 신청. 내 예약만.
@@ -115,7 +77,7 @@ export async function getOptionRefundStatus(
     blockedReason,
     deadlineAt: deadline?.toISOString() ?? null,
     requestableOptions: blockedReason === null ? requestableOptions(target, history) : [],
-    latest: requests[0] ? toView(requests[0], target, now) : null,
+    latest: requests[0] ? toOptionRefundView(requests[0], target, now) : null,
     serverNow: now.toISOString(),
   });
 }
@@ -204,7 +166,10 @@ export async function getOptionRefundRequest(
   const [latest] = await readOptionRefundRequests(db, reservationId);
   if (!latest) return ok(null);
   const now = await getRequestNow();
-  return ok({ ...toView(latest, target, now), answeredByAdmin: latest.answeredByAdmin });
+  return ok({
+    ...toOptionRefundView(latest, target, now),
+    answeredByAdmin: latest.answeredByAdmin,
+  });
 }
 
 const respondSchema = z.object({
@@ -253,69 +218,29 @@ export async function respondOptionRefund(input: {
     if (!request) return optionRefundRequestFail('INVALID_INPUT');
     const blocked = optionRefundAnswerBlockReason(target, request, now);
     if (blocked) return optionRefundRequestFail(blocked);
-    const answer = splitOptionRefundAnswer(
-      target.orderOptions,
-      request.items.map((item) => item.optionId),
+    const answered = await answerOptionRefundInTx(tx, {
+      target,
+      request,
       refundOptionIds,
-    );
-    if (!answer) return optionRefundRequestFail('INVALID_INPUT');
-    if (answer.rejected.length > 0 && !rejectReason) {
-      return optionRefundRequestFail('REASON_REQUIRED');
-    }
-    const payment = await readOptionRefundPayment(tx, reservationId);
-    if (!payment) return optionRefundRequestFail('RESERVATION_NOT_FOUND');
-    // 고객 취소·무효·다른 옵션 환불이 도는 사이 금액을 정하면 낸 돈보다 많이 돌려줄 수 있다
-    if (payment.refundInProgress) return optionRefundRequestFail('REFUND_IN_PROGRESS');
-
-    const answered = await answerOptionRefundRequest(tx, {
-      requestId,
-      refundedOptionIds: answer.refunded.map((option) => option.id),
-      rejectedOptionIds: answer.rejected.map((option) => option.id),
       rejectReason,
       answeredBy: auth.data.userId,
+      byAdmin: false,
       now,
     });
-    if (!answered) return optionRefundRequestFail('NOT_PENDING');
-    const refundAmount = optionRefundAmount(
-      answer.refunded.reduce((sum, option) => sum + option.amount, 0),
-      payment,
+    if (answered.ok) return ok(answered.data);
+    return optionRefundRequestFail(
+      answered.problem === 'REJECT_REASON_REQUIRED' ? 'REASON_REQUIRED' : answered.problem,
     );
-    if (answer.refunded.length > 0) {
-      const refunded = new Set([
-        ...target.refundedOptionIds,
-        ...answer.refunded.map((option) => option.id),
-      ]);
-      const skippedOptions = target.orderOptions.filter((option) => refunded.has(option.id));
-      await addOptionRequestRefund(tx, {
-        reservationId,
-        orderId: payment.orderId,
-        requestId,
-        skippedOptionIds: skippedOptions.map((option) => option.id),
-        skippedOptionsAmount: skippedOptions.reduce((sum, option) => sum + option.amount, 0),
-        refundAmount,
-        now,
-      });
-    }
-    return ok({
-      refundAmount,
-      refundedOptionNames: answer.refunded.map((option) => option.name),
-      rejectedOptionNames: answer.rejected.map((option) => option.name),
-      disputeDeadlineAt:
-        answer.rejected.length > 0 ? disputeDeadline({ ...target, optionRejectedAt: now }) : null,
-    });
   });
   if (!saved.ok) return saved;
 
-  const { disputeDeadlineAt, ...result } = saved.data;
-  if (result.refundAmount > 0) await runOptionRequestRefund(db, requestId, now);
-  if (disputeDeadlineAt) {
-    notifyOptionRefundRejected(db, {
-      reservationId,
-      requestId,
-      rejectedOptionNames: result.rejectedOptionNames,
-      partly: result.refundedOptionNames.length > 0,
-      disputeDeadlineAt,
-    });
-  }
-  return ok(result);
+  await finishOptionRefundAnswer(db, {
+    reservationId,
+    requestId,
+    answer: saved.data,
+    byAdmin: false,
+    now,
+  });
+  const { refundAmount, refundedOptionNames, rejectedOptionNames } = saved.data;
+  return ok({ refundAmount, refundedOptionNames, rejectedOptionNames });
 }

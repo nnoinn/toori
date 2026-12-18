@@ -11,8 +11,10 @@ import { finishCancelRecord } from '@/server/refunds/refund-store';
 
 import {
   createTestCustomer,
+  createTestDesigner,
   createTestReservation,
   createTestShop,
+  designerNamed,
   testSlot,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
@@ -149,11 +151,35 @@ describeDb('같은 시간 매물 연동 (실제 DB)', () => {
         await createTestCustomer(tx),
         await createTestCustomer(tx),
       ];
-      const jisu = await addSlot(tx, shop, '10:00', '11:00', { designerName: '지수' });
-      const jisuLater = await addSlot(tx, shop, '10:30', '11:30', { designerName: '지수' });
-      const minji = await addSlot(tx, shop, '10:00', '11:00', { designerName: '민지' });
+      const jisu = await addSlot(
+        tx,
+        shop,
+        '10:00',
+        '11:00',
+        await designerNamed(tx, shop.shopId, '지수'),
+      );
+      const jisuLater = await addSlot(
+        tx,
+        shop,
+        '10:30',
+        '11:30',
+        await designerNamed(tx, shop.shopId, '지수'),
+      );
+      const minji = await addSlot(
+        tx,
+        shop,
+        '10:00',
+        '11:00',
+        await designerNamed(tx, shop.shopId, '민지'),
+      );
       const blank = await addSlot(tx, shop, '10:30', '11:30');
-      const minjiLater = await addSlot(tx, shop, '10:30', '11:30', { designerName: '민지' });
+      const minjiLater = await addSlot(
+        tx,
+        shop,
+        '10:30',
+        '11:30',
+        await designerNamed(tx, shop.shopId, '민지'),
+      );
       const hold = (slotId: string, customerId: string) =>
         acquireHold(tx, { slotId, customerId, now: NOW });
 
@@ -178,6 +204,56 @@ describeDb('같은 시간 매물 연동 (실제 DB)', () => {
     });
   });
 
+  it('이름이 아니라 디자이너로 묶는다: 이름이 같은 다른 디자이너는 따로이고, 이름을 바꾼 디자이너의 지난 이름 매물은 같은 묶음이다(DESIGNER-06)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const [a, b] = [await createTestCustomer(tx), await createTestCustomer(tx)];
+      const before = await createTestDesigner(tx, shop.shopId, '지수', { hiddenAt: NOW });
+      const jisu = await createTestDesigner(tx, shop.shopId, '지수 실장');
+      const target = await addSlot(tx, shop, '10:00', '11:00', {
+        designerName: '지수 실장',
+        designerId: jisu,
+      });
+      const oldName = await addSlot(tx, shop, '10:30', '11:30', {
+        designerName: '지수',
+        designerId: jisu,
+      });
+      const sameName = await addSlot(tx, shop, '10:30', '11:30', {
+        designerName: '지수 실장',
+        designerId: before,
+      });
+
+      expect(
+        await acquireHold(tx, { slotId: target, customerId: a.customerId, now: NOW }),
+      ).toMatchObject({ ok: true });
+      const held = await tx
+        .select({ id: slots.id, held: sameTimeHeldSql(NOW) })
+        .from(slots)
+        .where(inArray(slots.id, [oldName, sameName]));
+      expect(new Map(held.map((row) => [row.id, row.held]))).toEqual(
+        new Map([
+          [oldName, true],
+          [sameName, false],
+        ]),
+      );
+      expect(
+        await acquireHold(tx, { slotId: oldName, customerId: b.customerId, now: NOW }),
+      ).toEqual({ ok: false, code: 'HELD_BY_OTHER' });
+
+      // 예약되면 같은 디자이너 매물만 같이 마감한다
+      const confirmed = await confirmPaidOrder(
+        tx,
+        paid(await pendingOrder(tx, target, a.customerId)),
+      );
+      expect(confirmed).toMatchObject({ ok: true });
+      expect(await statusOf(tx, oldName)).toEqual({
+        status: 'closed',
+        closeReason: 'same_time_booked',
+      });
+      expect(await statusOf(tx, sameName)).toEqual({ status: 'published', closeReason: null });
+    });
+  });
+
   it('목록·상세의 "다른 고객이 결제 중"(sameTimeHeldSql): 같은 묶음의 다른 매물이 홀딩 중이면 참이고, 보는 손님 본인의 홀딩은 뺀다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
@@ -187,23 +263,47 @@ describeDb('같은 시간 매물 연동 (실제 DB)', () => {
         holdExpiresAt: until,
       });
       const jisu = await addSlot(tx, shop, '10:00', '11:00', {
-        designerName: '지수',
+        ...(await designerNamed(tx, shop.shopId, '지수')),
         ...heldBy(a.customerId),
       });
-      const jisuLater = await addSlot(tx, shop, '10:30', '11:30', { designerName: '지수' });
+      const jisuLater = await addSlot(
+        tx,
+        shop,
+        '10:30',
+        '11:30',
+        await designerNamed(tx, shop.shopId, '지수'),
+      );
       const blank = await addSlot(tx, shop, '10:30', '11:30');
-      const minji = await addSlot(tx, shop, '10:00', '11:00', { designerName: '민지' });
+      const minji = await addSlot(
+        tx,
+        shop,
+        '10:00',
+        '11:00',
+        await designerNamed(tx, shop.shopId, '민지'),
+      );
       const minjiHeld = await addSlot(tx, shop, '11:30', '12:30', {
-        designerName: '민지',
+        ...(await designerNamed(tx, shop.shopId, '민지')),
         ...heldBy(b.customerId),
       });
-      const minjiLater = await addSlot(tx, shop, '12:00', '13:00', { designerName: '민지' });
+      const minjiLater = await addSlot(
+        tx,
+        shop,
+        '12:00',
+        '13:00',
+        await designerNamed(tx, shop.shopId, '민지'),
+      );
       // 홀딩이 끝난(시각이 지난) 매물은 결제 중이 아니다
       await addSlot(tx, shop, '13:00', '14:00', {
-        designerName: '지수',
+        ...(await designerNamed(tx, shop.shopId, '지수')),
         ...heldBy(b.customerId, at('07:59')),
       });
-      const afterExpired = await addSlot(tx, shop, '13:30', '14:30', { designerName: '지수' });
+      const afterExpired = await addSlot(
+        tx,
+        shop,
+        '13:30',
+        '14:30',
+        await designerNamed(tx, shop.shopId, '지수'),
+      );
       const ids = { jisu, jisuLater, blank, minji, minjiHeld, minjiLater, afterExpired };
 
       const heldOf = async (viewerCustomerId?: string) => {
@@ -289,11 +389,32 @@ describeDb('같은 시간 매물 연동 (실제 DB)', () => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const { customerId } = await createTestCustomer(tx);
       const held = { holdCustomerId: customerId, holdExpiresAt: HOLD_END };
-      const jisu = await addSlot(tx, shop, '10:00', '11:00', { designerName: '지수', ...held });
-      const jisuLater = await addSlot(tx, shop, '10:30', '11:30', { designerName: '지수' });
+      const jisu = await addSlot(tx, shop, '10:00', '11:00', {
+        ...(await designerNamed(tx, shop.shopId, '지수')),
+        ...held,
+      });
+      const jisuLater = await addSlot(
+        tx,
+        shop,
+        '10:30',
+        '11:30',
+        await designerNamed(tx, shop.shopId, '지수'),
+      );
       const blank = await addSlot(tx, shop, '09:30', '10:30', { status: 'scheduled' });
-      const minji = await addSlot(tx, shop, '10:00', '11:00', { designerName: '민지' });
-      const after = await addSlot(tx, shop, '11:00', '12:00', { designerName: '지수' });
+      const minji = await addSlot(
+        tx,
+        shop,
+        '10:00',
+        '11:00',
+        await designerNamed(tx, shop.shopId, '민지'),
+      );
+      const after = await addSlot(
+        tx,
+        shop,
+        '11:00',
+        '12:00',
+        await designerNamed(tx, shop.shopId, '지수'),
+      );
 
       const result = await confirmPaidOrder(tx, paid(await pendingOrder(tx, jisu, customerId)));
       expect(result).toMatchObject({ ok: true });
@@ -314,16 +435,39 @@ describeDb('같은 시간 매물 연동 (실제 DB)', () => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const { customerId } = await createTestCustomer(tx);
       const late = await addSlot(tx, shop, '10:30', '11:30', {
-        designerName: '지수',
+        ...(await designerNamed(tx, shop.shopId, '지수')),
         holdCustomerId: customerId,
         holdExpiresAt: HOLD_END,
       });
-      await addSlot(tx, shop, '10:00', '11:00', { status: 'reserved', designerName: '지수' });
+      await addSlot(tx, shop, '10:00', '11:00', {
+        status: 'reserved',
+        ...(await designerNamed(tx, shop.shopId, '지수')),
+      });
       expect(await confirmPaidOrder(tx, paid(await pendingOrder(tx, late, customerId)))).toEqual({
         ok: false,
         code: 'SLOT_SOLD',
       });
       expect(await statusOf(tx, late)).toEqual({ status: 'published', closeReason: null });
+    });
+  });
+
+  it('같은 시간에 다른 디자이너의 예약이 있어도 결제를 확정한다(팔린 것으로 보고 자동 취소하지 않는다)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const jisu = await addSlot(tx, shop, '10:30', '11:30', {
+        ...(await designerNamed(tx, shop.shopId, '지수')),
+        holdCustomerId: customerId,
+        holdExpiresAt: HOLD_END,
+      });
+      await addSlot(tx, shop, '10:00', '11:00', {
+        status: 'reserved',
+        ...(await designerNamed(tx, shop.shopId, '민지')),
+      });
+      expect(
+        await confirmPaidOrder(tx, paid(await pendingOrder(tx, jisu, customerId))),
+      ).toMatchObject({ ok: true });
+      expect(await statusOf(tx, jisu)).toEqual({ status: 'reserved', closeReason: null });
     });
   });
 

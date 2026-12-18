@@ -170,7 +170,6 @@ async function clearSeedData(sql, userIds) {
   await sql`delete from menu_price_changes where menu_id in (select id from menus where shop_id in (${seedShops()}))`;
   await sql`delete from menus where shop_id in (${seedShops()})`;
   // 디자이너 목록(S-414, 0035)은 샵을 가리키고 메뉴·매물·시간대 서비스·부분 마감이 가리켜서 그것들 뒤, 샵 앞에 지운다
-  // (마이그레이션이 시드 메뉴의 디자이너 이름으로 디자이너를 만든다)
   await sql`delete from designers where shop_id in (${seedShops()})`;
   // 탈퇴 기록(#154)은 샵·계정을 가리키므로 먼저 지운다
   await sql`delete from account_withdrawals where user_id in ${sql(userIds)}`;
@@ -250,6 +249,7 @@ export async function seedDevData(sql, { now, userIds }) {
 
   const owners = [];
   const shops = [];
+  const designers = [];
   const menus = [];
   const slots = [];
   const windows = [];
@@ -294,6 +294,15 @@ export async function seedDevData(sql, { now, userIds }) {
       reviewed_at: reviewed ? ago(6 * DAY) : null,
     });
 
+    // 디자이너 목록(S-414): 메뉴에 나오는 순서대로. 앱이 메뉴를 저장할 때처럼 이름과 designer_id를 같이 넣는다(연결 33)
+    const designerIds = new Map();
+    for (const { designer } of shop.menus) {
+      if (!designer || designerIds.has(designer)) continue;
+      const id = crypto.randomUUID();
+      designers.push({ id, shop_id: shopId, name: designer, sort_order: designerIds.size });
+      designerIds.set(designer, id);
+    }
+
     const menuByKey = {};
     shop.menus.forEach((menu, sortOrder) => {
       const row = {
@@ -307,6 +316,7 @@ export async function seedDevData(sql, { now, userIds }) {
         hidden_at: menu.hidden ? ago(3 * DAY) : null,
         // 디자이너 이름(S-110). 디자이너 비교용 샵(m·n·o)만 있고 나머지는 비어 있다
         designer_name: menu.designer ?? null,
+        designer_id: designerIds.get(menu.designer) ?? null,
       };
       menuByKey[menu.key] = row;
       menus.push(row);
@@ -320,6 +330,7 @@ export async function seedDevData(sql, { now, userIds }) {
       service_type: menu.service_type,
       menu_name: menu.name,
       designer_name: menu.designer_name,
+      designer_id: menu.designer_id,
       list_price: menu.list_price,
       duration_minutes: menu.duration_minutes,
       discount_rate: rate,
@@ -396,6 +407,7 @@ export async function seedDevData(sql, { now, userIds }) {
             service_type: menu.service_type,
             menu_name: menu.name,
             designer_name: menu.designer_name,
+            designer_id: menu.designer_id,
             list_price: menu.list_price,
             duration_minutes: menu.duration_minutes,
             discount_rate: rate,
@@ -421,6 +433,7 @@ export async function seedDevData(sql, { now, userIds }) {
 
   await sql`insert into owners ${sql(owners)}`;
   await sql`insert into shops ${sql(shops)}`;
+  if (designers.length > 0) await sql`insert into designers ${sql(designers)}`;
   await sql`insert into menus ${sql(menus)}`;
   await sql`insert into slots ${sql(slots)}`;
   await sql`insert into slot_windows ${sql(windows)}`;

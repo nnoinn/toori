@@ -1,6 +1,8 @@
 // 지금 들어온 사람 확인 (X-101, 연결 #2, Issue #47 1장). 서버에서만 부른다.
 // Supabase 로그인 세션으로 누구인지 확인하고, account_mode 쿠키로 어느 계정으로 들어왔는지 본다.
 // 쿠키만 믿지 않고 DB에서 계정을 다시 읽는다. 탈퇴한 고객·원장님 계정은 없는 것으로 본다.
+// 원장님 쪽 계정의 샵과 역할은 끝나지 않은 샵 연결(shop_members)에서 읽는다(S-415, 연결 32). 원장님이 매니저를 켜고 끄거나
+// 내보내면 다시 로그인하지 않아도 다음 요청부터 바뀐다.
 //
 // 화면에서 부를 때: 요청마다 다른 값이라 정적 화면에 미리 그려 둘 수 없다(Cache Components).
 // 레이아웃·페이지 맨 위에서 기다리지 말고 <Suspense> 안의 서버 컴포넌트에서 부른다.
@@ -13,7 +15,8 @@ import { connection } from 'next/server';
 import { cache } from 'react';
 
 import { getDb } from '@/db';
-import { customers, owners, profiles, shops } from '@/db/schema';
+import { customers, designers, owners, profiles, shopMembers } from '@/db/schema';
+import type { ShopActorRole } from '@/db/schema/members';
 import { identityHashOf } from '@/server/accounts/identity';
 import { createSupabaseServerClient } from '@/server/supabase/server';
 
@@ -30,10 +33,17 @@ export type CurrentAccount = {
   mode: AccountMode;
   /** 고객 계정이 있으면 */
   customerId: string | null;
-  /** 원장님 계정이 있으면 */
+  /** 원장님 쪽 계정이 있으면. 원장님뿐 아니라 초대받은 서브관리자(디자이너·매니저)도 있다(S-415) */
   ownerId: string | null;
-  /** 원장님의 샵(원장님 한 명에 샵 하나). #47 약속에 더한 값 */
+  /**
+   * 지금 연결된 샵(한 계정에 하나). 서브관리자도 값이 있으니 이 값만 보고 원장님이라고 판단하지 않는다(shopRole을 본다).
+   * 나왔거나 내보내진 계정은 ownerId만 있고 null이다(샵이 없는 원장님 쪽 계정)
+   */
   shopId: string | null;
+  /** 그 샵에서의 역할. 디자이너이면서 매니저면 manager다. 샵이 없으면 null */
+  shopRole: ShopActorRole | null;
+  /** 연결된 디자이너(서브관리자만). 원장님과 매니저만인 계정은 null */
+  designer: { id: string; name: string } | null;
   /** profiles.is_admin */
   isAdmin: boolean;
 };
@@ -71,7 +81,10 @@ export async function getSessionUser(): Promise<{ userId: string; name: string |
 
 type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert'>;
 
-/** userId의 고객·원장님 계정과 샵을 DB에서 읽는다. 로그인 정보(profiles)가 없으면 null. 로그인 콜백과 테스트가 같이 쓴다 */
+/**
+ * userId의 고객·원장님 쪽 계정과 연결된 샵·역할을 DB에서 읽는다. 로그인 정보(profiles)가 없으면 null. 로그인 콜백과 테스트가 같이 쓴다.
+ * 끝나지 않은 연결은 한 계정에 하나라(shop_members_owner_id_active_unique) 늘 한 줄이다
+ */
 export async function loadAccount(
   db: Pick<Db, 'select'>,
   userId: string,
@@ -84,15 +97,34 @@ export async function loadAccount(
       isAdmin: profiles.isAdmin,
       customerId: customers.id,
       ownerId: owners.id,
-      shopId: shops.id,
+      shopId: shopMembers.shopId,
+      memberRole: shopMembers.role,
+      isManager: shopMembers.isManager,
+      designerId: designers.id,
+      designerName: designers.name,
     })
     .from(profiles)
     .leftJoin(customers, and(eq(customers.userId, profiles.id), isNull(customers.withdrawnAt)))
     .leftJoin(owners, and(eq(owners.userId, profiles.id), isNull(owners.withdrawnAt)))
-    .leftJoin(shops, eq(shops.ownerId, owners.id))
+    .leftJoin(shopMembers, and(eq(shopMembers.ownerId, owners.id), isNull(shopMembers.endedAt)))
+    .leftJoin(designers, eq(designers.id, shopMembers.designerId))
     .where(eq(profiles.id, userId));
   if (!row) return null;
-  return { ...row, mode };
+  const { memberRole, isManager, designerId, designerName, ...account } = row;
+  return {
+    ...account,
+    mode,
+    shopRole: toShopRole(memberRole, isManager),
+    designer:
+      designerId !== null && designerName !== null ? { id: designerId, name: designerName } : null,
+  };
+}
+
+/** 연결의 역할(owner·staff)과 매니저 여부를 권한에 쓰는 역할로 바꾼다. 모르는 역할은 권한이 가장 적은 디자이너로 본다 */
+function toShopRole(memberRole: string | null, isManager: boolean | null): ShopActorRole | null {
+  if (memberRole === null) return null;
+  if (memberRole === 'owner') return 'owner';
+  return isManager ? 'manager' : 'designer';
 }
 
 /**
