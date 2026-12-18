@@ -60,10 +60,7 @@ export async function readOptionRefundRequestTarget(
       reservationId: reservations.id,
       customerId: reservations.customerId,
       shopId: slots.shopId,
-      designerId:
-        (globalThis as { __mutant?: string }).__mutant === 'refund-designer-null'
-          ? sql<string | null>`null`
-          : slots.designerId,
+      designerId: slots.designerId,
       status: reservations.status,
       visitResult: reservations.visitResult,
       startAt: slots.startAt,

@@ -4,7 +4,7 @@
 // 답을 기다리는 옵션 환불 신청(S-111 ③)은 원장님·운영자 방문 완료 창에서 같이 답하고, 노쇼면 운영자 확인으로 넘기는지 본다.
 
 import { eq } from 'drizzle-orm';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, expect, it } from 'vitest';
 
 import {
   optionRefundRequests,
@@ -163,54 +163,45 @@ describeDb('방문·노쇼 처리 저장 (실제 DB)', () => {
     });
   });
 
-  describe.each(['none', 'visit-no-designer'])('깨뜨리기 확인 %s', (mutant) => {
-    beforeEach(() => {
-      (globalThis as { __mutant?: string }).__mutant = mutant;
-    });
-    afterEach(() => {
-      (globalThis as { __mutant?: string }).__mutant = undefined;
-    });
+  it('디자이너 계정은 자기 디자이너의 예약만 처리한다. 다른 디자이너·정하지 않음 예약은 RESERVATION_NOT_FOUND이고, 매니저는 모두 처리한다(MEMBER-07)', async () => {
+    await withRollback(async (tx) => {
+      const { shop, customerId, reservationId } = await confirmedReservation(tx);
+      const minji = await createTestDesigner(tx, shop.shopId, '민지');
+      const seoyeon = await createTestDesigner(tx, shop.shopId, '서연', { sortOrder: 1 });
+      const visit = (id: string, member: { role: 'manager' | 'designer'; designerId: string }) =>
+        recordVisitInTx(tx, {
+          shopId: shop.shopId,
+          member,
+          reservationId: id,
+          result: 'visited',
+          recordedBy: shop.createdBy,
+          now: NOW,
+        });
+      const codeOf = (result: Awaited<ReturnType<typeof visit>>) =>
+        result.ok ? 'ok' : result.error.code;
+      const me = { role: 'designer', designerId: minji } as const;
 
-    it('디자이너 계정은 자기 디자이너의 예약만 처리한다. 다른 디자이너·정하지 않음 예약은 RESERVATION_NOT_FOUND이고, 매니저는 모두 처리한다(MEMBER-07)', async () => {
-      await withRollback(async (tx) => {
-        const { shop, customerId, reservationId } = await confirmedReservation(tx);
-        const minji = await createTestDesigner(tx, shop.shopId, '민지');
-        const seoyeon = await createTestDesigner(tx, shop.shopId, '서연', { sortOrder: 1 });
-        const visit = (id: string, member: { role: 'manager' | 'designer'; designerId: string }) =>
-          recordVisitInTx(tx, {
-            shopId: shop.shopId,
-            member,
-            reservationId: id,
-            result: 'visited',
-            recordedBy: shop.createdBy,
-            now: NOW,
-          });
-        const codeOf = (result: Awaited<ReturnType<typeof visit>>) =>
-          result.ok ? 'ok' : result.error.code;
-        const me = { role: 'designer', designerId: minji } as const;
+      // 정하지 않음 → 다른 디자이너 → 내 디자이너
+      expect(codeOf(await visit(reservationId, me))).toBe('RESERVATION_NOT_FOUND');
+      const { slot } = await reservationOf(tx, reservationId);
+      // 디자이너 번호와 이름은 같이 넣는다(0040)
+      const assign = (designerName: string, designerId: string) =>
+        tx.update(slots).set({ designerName, designerId }).where(eq(slots.id, slot.id));
+      await assign('서연', seoyeon);
+      expect(codeOf(await visit(reservationId, me))).toBe('RESERVATION_NOT_FOUND');
+      expect((await reservationOf(tx, reservationId)).reservation.status).toBe('confirmed');
+      await assign('민지', minji);
+      expect(codeOf(await visit(reservationId, me))).toBe('ok');
 
-        // 정하지 않음 → 다른 디자이너 → 내 디자이너
-        expect(codeOf(await visit(reservationId, me))).toBe('RESERVATION_NOT_FOUND');
-        const { slot } = await reservationOf(tx, reservationId);
-        // 디자이너 번호와 이름은 같이 넣는다(0040)
-        const assign = (designerName: string, designerId: string) =>
-          tx.update(slots).set({ designerName, designerId }).where(eq(slots.id, slot.id));
-        await assign('서연', seoyeon);
-        expect(codeOf(await visit(reservationId, me))).toBe('RESERVATION_NOT_FOUND');
-        expect((await reservationOf(tx, reservationId)).reservation.status).toBe('confirmed');
-        await assign('민지', minji);
-        expect(codeOf(await visit(reservationId, me))).toBe('ok');
-
-        const other = await createTestReservation(
-          tx,
-          shop,
-          customerId,
-          '11:00',
-          '12:00',
-          'confirmed',
-        );
-        expect(codeOf(await visit(other.reservation.id, { ...me, role: 'manager' }))).toBe('ok');
-      });
+      const other = await createTestReservation(
+        tx,
+        shop,
+        customerId,
+        '11:00',
+        '12:00',
+        'confirmed',
+      );
+      expect(codeOf(await visit(other.reservation.id, { ...me, role: 'manager' }))).toBe('ok');
     });
   });
 

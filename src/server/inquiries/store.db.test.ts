@@ -4,7 +4,7 @@
 // 버킷에 파일이 있는지(storage.objects)는 테스트 DB에 Storage 표가 없어서 actions.test.ts가 가짜로 본다
 
 import { eq } from 'drizzle-orm';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, expect, it } from 'vitest';
 
 import { inquiries, owners, slots } from '@/db/schema';
 
@@ -137,65 +137,54 @@ describeDb('문의하기 저장·조회 (실제 DB)', () => {
     });
   });
 
-  describe.each(['none', 'inquiry-no-designer'])('깨뜨리기 확인 %s', (mutant) => {
-    beforeEach(() => {
-      (globalThis as { __mutant?: string }).__mutant = mutant;
-    });
-    afterEach(() => {
-      (globalThis as { __mutant?: string }).__mutant = undefined;
-    });
+  it('관련 예약: 고객은 본인 예약만, 원장님은 본인 샵 예약만, 디자이너는 자기 디자이너의 예약만', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved', name: '내 샵' });
+      const otherShop = await createTestShop(tx, { status: 'approved' });
+      const [me, other] = [await customer(tx), await customer(tx)];
+      const owner = await ownerOf(tx, shop);
+      const mine = await createTestReservation(
+        tx,
+        shop,
+        customerId(me),
+        '10:00',
+        '11:00',
+        'confirmed',
+      );
+      const elsewhere = await createTestReservation(
+        tx,
+        otherShop,
+        customerId(me),
+        '12:00',
+        '13:00',
+        'confirmed',
+      );
+      const read = (sender: InquirySender, reservationId: string) =>
+        readSenderReservation(tx, { sender, reservationId });
 
-    it('관련 예약: 고객은 본인 예약만, 원장님은 본인 샵 예약만, 디자이너는 자기 디자이너의 예약만', async () => {
-      await withRollback(async (tx) => {
-        const shop = await createTestShop(tx, { status: 'approved', name: '내 샵' });
-        const otherShop = await createTestShop(tx, { status: 'approved' });
-        const [me, other] = [await customer(tx), await customer(tx)];
-        const owner = await ownerOf(tx, shop);
-        const mine = await createTestReservation(
-          tx,
-          shop,
-          customerId(me),
-          '10:00',
-          '11:00',
-          'confirmed',
-        );
-        const elsewhere = await createTestReservation(
-          tx,
-          otherShop,
-          customerId(me),
-          '12:00',
-          '13:00',
-          'confirmed',
-        );
-        const read = (sender: InquirySender, reservationId: string) =>
-          readSenderReservation(tx, { sender, reservationId });
-
-        expect(await read(me, mine.reservation.id)).toEqual({
-          id: mine.reservation.id,
-          shopName: '내 샵',
-          startAt: at('10:00'),
-          menuName: expect.any(String),
-        });
-        expect(await read(other, mine.reservation.id)).toBeNull();
-        expect(await read(owner, mine.reservation.id)).toMatchObject({ id: mine.reservation.id });
-        expect(await read(owner, elsewhere.reservation.id)).toBeNull();
-
-        // 디자이너(S-415): 정하지 않음·다른 디자이너의 예약은 문의에 붙이지 못한다
-        const minji = await createTestDesigner(tx, shop.shopId, '민지');
-        const seoyeon = await createTestDesigner(tx, shop.shopId, '서연', { sortOrder: 1 });
-        const designer = { ...owner, role: 'designer', designerId: minji } as InquirySender;
-        // 디자이너 번호와 이름은 같이 넣는다(0040)
-        const assign = (designerName: string, designerId: string) =>
-          tx.update(slots).set({ designerName, designerId }).where(eq(slots.id, mine.slot.id));
-        expect(await read(designer, mine.reservation.id)).toBeNull();
-        await assign('서연', seoyeon);
-        expect(await read(designer, mine.reservation.id)).toBeNull();
-        await assign('민지', minji);
-        expect(await read(designer, mine.reservation.id)).toMatchObject({
-          id: mine.reservation.id,
-        });
-        expect(await read(me, crypto.randomUUID())).toBeNull();
+      expect(await read(me, mine.reservation.id)).toEqual({
+        id: mine.reservation.id,
+        shopName: '내 샵',
+        startAt: at('10:00'),
+        menuName: expect.any(String),
       });
+      expect(await read(other, mine.reservation.id)).toBeNull();
+      expect(await read(owner, mine.reservation.id)).toMatchObject({ id: mine.reservation.id });
+      expect(await read(owner, elsewhere.reservation.id)).toBeNull();
+
+      // 디자이너(S-415): 정하지 않음·다른 디자이너의 예약은 문의에 붙이지 못한다
+      const minji = await createTestDesigner(tx, shop.shopId, '민지');
+      const seoyeon = await createTestDesigner(tx, shop.shopId, '서연', { sortOrder: 1 });
+      const designer = { ...owner, role: 'designer', designerId: minji } as InquirySender;
+      // 디자이너 번호와 이름은 같이 넣는다(0040)
+      const assign = (designerName: string, designerId: string) =>
+        tx.update(slots).set({ designerName, designerId }).where(eq(slots.id, mine.slot.id));
+      expect(await read(designer, mine.reservation.id)).toBeNull();
+      await assign('서연', seoyeon);
+      expect(await read(designer, mine.reservation.id)).toBeNull();
+      await assign('민지', minji);
+      expect(await read(designer, mine.reservation.id)).toMatchObject({ id: mine.reservation.id });
+      expect(await read(me, crypto.randomUUID())).toBeNull();
     });
   });
 

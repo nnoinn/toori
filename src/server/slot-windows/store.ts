@@ -459,15 +459,13 @@ export async function readLastWindowSettings(
     .where(
       and(
         eq(slotWindows.shopId, shopId),
-        (globalThis as { __mutant?: string }).__mutant === 'window-no-exists'
-          ? undefined
-          : ownService &&
-              exists(
-                db
-                  .select({ windowId: slotWindowMenus.windowId })
-                  .from(slotWindowMenus)
-                  .where(and(eq(slotWindowMenus.windowId, slotWindows.id), ownService)),
-              ),
+        ownService &&
+          exists(
+            db
+              .select({ windowId: slotWindowMenus.windowId })
+              .from(slotWindowMenus)
+              .where(and(eq(slotWindowMenus.windowId, slotWindows.id), ownService)),
+          ),
       ),
     )
     // 한 번에 올린 시간대들은 저장 시각이 같다. 그중 가장 늦은 시간대를 고른다(서비스·할인율은 모두 같다)
@@ -482,16 +480,7 @@ export async function readLastWindowSettings(
       and(
         eq(slotWindowMenus.windowId, last.id),
         isNull(menus.hiddenAt),
-        (globalThis as { __mutant?: string }).__mutant === 'window-no-menu-filter'
-          ? undefined
-          : member &&
-              ownDesignerCondition(
-                member,
-                (globalThis as { __mutant?: string }).__mutant ===
-                  'window-menu-filter-on-window-row'
-                  ? slotWindowMenus.designerId
-                  : menus.designerId,
-              ),
+        member && ownDesignerCondition(member, menus.designerId),
       ),
     )
     .orderBy(asc(menus.sortOrder));
@@ -508,14 +497,7 @@ export async function readWindowDesignerIds(
     .select({ designerId: slotWindowMenus.designerId })
     .from(slotWindowMenus)
     .innerJoin(slotWindows, eq(slotWindows.id, slotWindowMenus.windowId))
-    .where(
-      and(
-        eq(slotWindows.id, input.windowId),
-        (globalThis as { __mutant?: string }).__mutant === 'window-ids-no-shop'
-          ? undefined
-          : eq(slotWindows.shopId, input.shopId),
-      ),
-    );
+    .where(and(eq(slotWindows.id, input.windowId), eq(slotWindows.shopId, input.shopId)));
   return rows.map((row) => row.designerId);
 }
 
