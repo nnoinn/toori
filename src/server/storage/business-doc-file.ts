@@ -123,9 +123,9 @@ export async function replaceBusinessDoc(
   const updated = await db
     .update(shops)
     .set({ businessDocPath: newPath })
-    .where(and(eq(shops.id, input.shopId), eq(shops.businessDocPath, input.path)))
+    .where(eq(shops.id, input.shopId))
     .returning({ id: shops.id });
-  void updated;
+  if (updated.length === 0) await storage.remove(newPath);
   await storage.remove(input.path);
   return true;
 }
