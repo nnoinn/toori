@@ -20,8 +20,12 @@ export async function approveShopAction(shopId: string): Promise<Result<null>> {
   return result;
 }
 
-export async function rejectShopAction(shopId: string, reason: string): Promise<Result<null>> {
-  const result = await rejectShop(shopId, reason);
+export async function rejectShopAction(
+  shopId: string,
+  reason: string,
+  options: { deleteDoc?: boolean } = {},
+): Promise<Result<null>> {
+  const result = await rejectShop(shopId, reason, options);
   if (result.ok) revalidatePath('/admin', 'layout');
   return result;
 }

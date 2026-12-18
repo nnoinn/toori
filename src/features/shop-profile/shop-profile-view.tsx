@@ -39,6 +39,8 @@ type ShopProfileViewProps = {
   customer: boolean;
   /** 찜·신고하다 로그인·약관 동의로 갔을 때 돌아올 주소(이 프로필) */
   returnPath: string;
+  /** 원장님 화면 옆 미리보기(#839)로 그리는지. 칸 안에서 스크롤해서 탭 표시는 첫 탭에 둔다 */
+  preview?: boolean;
 };
 
 const TABS: DetailTab[] = [
@@ -62,6 +64,7 @@ export function ShopProfileView({
   reported,
   customer,
   returnPath,
+  preview = false,
 }: ShopProfileViewProps) {
   const { shop } = profile;
   return (
@@ -82,7 +85,7 @@ export function ShopProfileView({
       </div>
 
       <div className="flex flex-col gap-3">
-        <DetailTabs tabs={TABS} />
+        <DetailTabs tabs={TABS} followScroll={!preview} />
 
         <DetailSection id="shop-slots" title="지금 매물">
           {items.length > 0 ? (

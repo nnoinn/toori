@@ -9,6 +9,7 @@ import { ensureOwnerPage } from '@/server/auth';
 import { OwnerPage } from '../../owner-page';
 import { toHoursRows } from './shop-profile';
 import { ShopProfileForm } from './shop-profile-form';
+import { selectShopPreviewBase } from './shop-preview-store';
 import { selectShopProfile } from './shop-profile-store';
 
 export const metadata: Metadata = { title: '샵 정보' };
@@ -20,7 +21,7 @@ export default function ShopProfilePage() {
   return (
     <OwnerPage
       title="샵 정보"
-      width="narrow"
+      width="split"
       backHref="/owner/settings"
       description="고객이 매물과 함께 보는 정보예요. 입점 승인 전에도 고칠 수 있어요."
     >
@@ -34,8 +35,12 @@ export default function ShopProfilePage() {
 async function ShopProfileContent() {
   // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
   const auth = await ensureOwnerPage(PAGE_PATH);
-  const profile = await selectShopProfile(getDb(), auth.shopId);
-  if (!profile) return <ErrorState description="샵을 찾을 수 없어요" />;
+  const now = new Date();
+  const [profile, previewBase] = await Promise.all([
+    selectShopProfile(getDb(), auth.shopId),
+    selectShopPreviewBase(getDb(), auth.shopId, now),
+  ]);
+  if (!profile || !previewBase) return <ErrorState description="샵을 찾을 수 없어요" />;
 
   return (
     <ShopProfileForm
@@ -49,6 +54,7 @@ async function ShopProfileContent() {
         description: profile.description ?? '',
         hours: toHoursRows(profile.businessHours),
       }}
+      preview={{ base: previewBase, serverNow: now.toISOString() }}
     />
   );
 }

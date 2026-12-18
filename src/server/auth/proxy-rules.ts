@@ -2,7 +2,13 @@
 // 2차 확인은 화면의 ensure…Page()와 서버 함수의 require…()가 DB를 보고 한다.
 
 import type { AccountMode } from './account-mode';
-import { ADMIN_LOGIN_PATH, DEFAULT_NEXT, loginPath, OWNER_JOIN_PATH } from './paths';
+import {
+  ADMIN_LOGIN_PATH,
+  DEFAULT_NEXT,
+  isOwnerInvitePath,
+  loginPath,
+  OWNER_JOIN_PATH,
+} from './paths';
 
 export type ProxyDecision =
   { type: 'next' } | { type: 'redirect'; to: string } | { type: 'not_found' };
@@ -31,6 +37,11 @@ export function decideProxy({
     return loggedIn && mode === 'owner'
       ? NEXT
       : { type: 'redirect', to: loginPath('owner', OWNER_JOIN_PATH) };
+  }
+  // 초대 받기(S-415): 로그인만 했으면 들어온다. 고객으로 들어와 있으면 화면이 "원장님 쪽으로 로그인해야 받을 수 있어요"를 안내한다.
+  // 로그인하지 않았으면 원장님 쪽이 골라진 로그인 화면으로 보내고, 로그인하면 이 주소로 돌아온다(MEMBER-02)
+  if (isOwnerInvitePath(pathname)) {
+    return loggedIn ? NEXT : { type: 'redirect', to: loginPath('owner', here) };
   }
   // 그 밖의 원장님 화면: 원장님 모드로 로그인해야 들어온다
   if (under(pathname, '/owner')) {

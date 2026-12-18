@@ -50,8 +50,25 @@ export function customerJoinPath(next?: string | null): string {
 /** 원장님 가입 화면(정민석 S-101) */
 export const OWNER_JOIN_PATH = '/owner/join';
 
+/** 샵이 없는 원장님 쪽 계정(나왔거나 내보내진 계정)의 고르는 화면(정민석 S-415): [내 샵 입점 신청하기], 초대 링크 안내 */
+export const OWNER_START_PATH = '/owner/start';
+
+/** 초대 받기 화면(정민석 S-415). 뒤에 초대 링크의 토큰이 붙는다 */
+export const OWNER_INVITE_PATH = '/owner/invite';
+
+/** 초대 링크가 여는 주소. 토큰은 만들 때 한 번만 알 수 있다(DB에는 해시만 남긴다, 연결 34) */
+export function ownerInvitePath(token: string): string {
+  return `${OWNER_INVITE_PATH}/${encodeURIComponent(token)}`;
+}
+
+/** 초대 받기 화면의 주소인지. 원장님 쪽 계정이나 샵이 없어도 가입·고르는 화면으로 바꾸지 않는다(MEMBER-02) */
+export function isOwnerInvitePath(path: string): boolean {
+  return path.startsWith(`${OWNER_INVITE_PATH}/`);
+}
+
 /**
  * 로그인 직후 보낼 곳. 고른 모드의 계정이 없으면 가입 화면으로, 있으면 보던 화면으로.
+ * 원장님 쪽은 초대 받기 화면에서 왔으면 계정이나 샵이 없어도 그 화면으로 돌아가고(S-415), 계정은 있는데 샵이 없으면 고르는 화면으로 간다.
  * 운영자는 가입이 없어서 권한이 없으면 운영자 입구로 돌려보낸다(로그인 콜백이 먼저 로그아웃시킨다)
  */
 export function afterLoginPath(
@@ -59,7 +76,12 @@ export function afterLoginPath(
   mode: AccountMode,
   next?: string | null,
 ): string {
-  if (hasAccountFor(account, mode)) return safeNextPath(next, DEFAULT_NEXT[mode]);
+  const back = safeNextPath(next, DEFAULT_NEXT[mode]);
+  if (mode === 'owner') {
+    if (isOwnerInvitePath(back)) return back;
+    if (account?.ownerId && !account.shopId) return OWNER_START_PATH;
+  }
+  if (hasAccountFor(account, mode)) return back;
   if (mode === 'admin') return loginPath('admin', next, 'not_admin');
   return mode === 'customer' ? customerJoinPath(next) : OWNER_JOIN_PATH;
 }

@@ -9,11 +9,12 @@ import { BackButton } from '@/components/ui/back-button';
 const WIDTH_CLASS = {
   wide: 'max-w-4xl',
   narrow: 'max-w-3xl',
+  split: 'max-w-6xl',
 } as const;
 
 type OwnerPageProps = {
   title: string;
-  /** wide: 목록을 보는 화면, narrow: 한 가지 일을 하는 화면 */
+  /** wide: 목록을 보는 화면, narrow: 한 가지 일을 하는 화면, split: 입력 칸 옆에 손님 화면 미리보기를 두는 화면(#839) */
   width: keyof typeof WIDTH_CLASS;
   /**
    * 제목 옆 [←]. 앞 화면이 있으면 그리로 돌아가고, 주소로 바로 들어와 앞 화면이 없으면 이 주소로 간다.
