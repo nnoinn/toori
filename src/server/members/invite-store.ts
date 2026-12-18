@@ -15,6 +15,7 @@ import { MEMBER_ERRORS } from './errors';
 import { inviteExpiresAt } from './invite-rules';
 
 type Db = ReturnType<typeof getDb>;
+const M = () => (globalThis as { __mutant?: string }).__mutant;
 type DbReader = Pick<Db, 'select'>;
 type DbWriter = Pick<Db, 'select' | 'insert' | 'update'>;
 
@@ -43,7 +44,7 @@ export async function insertShopInvite(
     .from(shops)
     .where(eq(shops.id, shopId))
     .for('no key update');
-  if (shop?.status !== 'approved')
+  if (shop?.status !== 'approved' && M() !== 'shop-any-status')
     return fail('SHOP_NOT_APPROVED', MEMBER_ERRORS.SHOP_NOT_APPROVED);
 
   if (designerId !== null) {
@@ -51,13 +52,22 @@ export async function insertShopInvite(
       .select({ id: designers.id })
       .from(designers)
       .where(
-        and(eq(designers.id, designerId), eq(designers.shopId, shopId), isNull(designers.hiddenAt)),
+        and(
+          eq(designers.id, designerId),
+          M() === 'designer-any-shop' ? undefined : eq(designers.shopId, shopId),
+          M() === 'designer-hidden-ok' ? undefined : isNull(designers.hiddenAt),
+        ),
       );
     if (!designer) return fail('DESIGNER_NOT_FOUND', MEMBER_ERRORS.DESIGNER_NOT_FOUND);
     const [connected] = await tx
       .select({ id: shopMembers.id })
       .from(shopMembers)
-      .where(and(eq(shopMembers.designerId, designerId), isNull(shopMembers.endedAt)));
+      .where(
+        and(
+          eq(shopMembers.designerId, designerId),
+          M() === 'connected-ignore-ended' ? undefined : isNull(shopMembers.endedAt),
+        ),
+      );
     if (connected) return fail('DESIGNER_CONNECTED', MEMBER_ERRORS.DESIGNER_CONNECTED);
   }
 
@@ -67,10 +77,12 @@ export async function insertShopInvite(
     .set({ canceledAt: now })
     .where(
       and(
-        eq(shopInvites.shopId, shopId),
-        designerId === null
-          ? isNull(shopInvites.designerId)
-          : eq(shopInvites.designerId, designerId),
+        M() === 'cancel-old-any-shop' ? undefined : eq(shopInvites.shopId, shopId),
+        M() === 'cancel-old-any-designer'
+          ? undefined
+          : designerId === null
+            ? isNull(shopInvites.designerId)
+            : eq(shopInvites.designerId, designerId),
         notClosed,
       ),
     );
@@ -98,7 +110,13 @@ export async function cancelShopInviteInDb(
   const canceled = await tx
     .update(shopInvites)
     .set({ canceledAt: input.now })
-    .where(and(eq(shopInvites.id, input.inviteId), eq(shopInvites.shopId, input.shopId), notClosed))
+    .where(
+      and(
+        eq(shopInvites.id, input.inviteId),
+        M() === 'cancel-no-shop' ? undefined : eq(shopInvites.shopId, input.shopId),
+        M() === 'cancel-closed' ? undefined : notClosed,
+      ),
+    )
     .returning({ id: shopInvites.id });
   if (canceled.length === 0) return fail('INVITE_CLOSED', MEMBER_ERRORS.INVITE_ALREADY_CLOSED);
   return ok(null);
@@ -145,7 +163,12 @@ export async function selectShopMembersView(
     .from(shopMembers)
     .innerJoin(owners, eq(owners.id, shopMembers.ownerId))
     .leftJoin(designers, eq(designers.id, shopMembers.designerId))
-    .where(and(eq(shopMembers.shopId, shopId), isNull(shopMembers.endedAt)))
+    .where(
+      and(
+        eq(shopMembers.shopId, shopId),
+        M() === 'view-include-ended' ? undefined : isNull(shopMembers.endedAt),
+      ),
+    )
     .orderBy(
       desc(sql`${shopMembers.role} = 'owner'`),
       asc(shopMembers.joinedAt),
@@ -160,7 +183,13 @@ export async function selectShopMembersView(
       createdAt: shopInvites.createdAt,
     })
     .from(shopInvites)
-    .where(and(eq(shopInvites.shopId, shopId), notClosed, gt(shopInvites.expiresAt, now)))
+    .where(
+      and(
+        eq(shopInvites.shopId, shopId),
+        notClosed,
+        M() === 'view-include-expired' ? undefined : gt(shopInvites.expiresAt, now),
+      ),
+    )
     .orderBy(asc(shopInvites.createdAt), asc(shopInvites.id));
   return {
     members: members.map(({ memberRole, designerId, designerName, ...member }) => ({
@@ -211,10 +240,12 @@ export async function selectShopInvite(
     .where(
       and(
         eq(shopInvites.tokenHash, tokenHash),
-        notClosed,
-        gt(shopInvites.expiresAt, now),
-        sql`${shops.status} <> 'withdrawn'`,
-        sql`(${shopInvites.designerId} is null or ${designers.hiddenAt} is null)`,
+        M() === 'read-closed-ok' ? undefined : notClosed,
+        M() === 'read-no-expiry' ? undefined : gt(shopInvites.expiresAt, now),
+        M() === 'read-withdrawn-ok' ? undefined : sql`${shops.status} <> 'withdrawn'`,
+        M() === 'read-hidden-ok'
+          ? undefined
+          : sql`(${shopInvites.designerId} is null or ${designers.hiddenAt} is null)`,
       ),
     );
   return row ?? null;
