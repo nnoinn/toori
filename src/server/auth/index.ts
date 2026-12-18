@@ -15,12 +15,24 @@ export {
   type OptionalTerms,
 } from './account-store';
 export { type CurrentAccount, getCurrentAccount } from './current-account';
-export { ensureAdminPage, ensureCustomerPage, ensureOwnerPage } from './pages';
+export { canHandleDesigner, ownDesignerCondition } from './designer-scope';
+export {
+  ensureAdminPage,
+  ensureCustomerPage,
+  ensureManagerPage,
+  ensureMemberPage,
+  ensureOwnerPage,
+} from './pages';
 export {
   AUTH_ERRORS,
+  type MemberAuth,
   type OwnerAuth,
   requireAdmin,
   requireCustomer,
+  requireManager,
+  requireMember,
   requireOwner,
+  requireShopManager,
+  requireShopMember,
   requireShopOwner,
 } from './require';

@@ -88,6 +88,13 @@ describe('GET /api/auth/callback', () => {
     expect(res.headers.get('location')).toBe('http://localhost:3000/owner/join');
   });
 
+  it('초대 링크에서 왔으면 원장님 쪽 계정이 없어도 초대 화면으로 돌아간다(MEMBER-02)', async () => {
+    loggedIn();
+    state.account = { customerId: null, ownerId: null, shopId: null };
+    const res = await callback('code=abc&mode=owner&next=%2Fowner%2Finvite%2Fabc');
+    expect(res.headers.get('location')).toBe('http://localhost:3000/owner/invite/abc');
+  });
+
   it('그 모드의 계정이 있으면 보던 화면으로, 다른 사이트 주소면 기본 주소로', async () => {
     loggedIn();
     state.account = { customerId: null, ownerId: 'owner-1', shopId: 'shop-1' };

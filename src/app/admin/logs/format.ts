@@ -42,6 +42,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'shop.auto_approve': 'AI 자동 승인',
   'shop.reject': '입점 반려',
   'shop.business_update': '사업자 정보 수정',
+  // 반려하면서 등록증 파일도 지움(주민등록번호 뒷자리가 보이는 등록증, #723)
+  'shop.business_doc_delete': '등록증 파일 지움',
   'dispute.register': '이의제기 등록(카카오톡 채널)',
   'dispute.resolve': '이의제기 결론',
   'visit.override': '방문으로 바꿈(노쇼 취소)',

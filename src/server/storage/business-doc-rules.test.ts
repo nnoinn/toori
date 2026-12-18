@@ -65,6 +65,12 @@ describe('pickStaleBusinessDocs', () => {
     ]);
   });
 
+  it('샵에는 지움으로 표시됐는데 남아 있는 파일은 기다리지 않고 바로 지운다(뒷자리가 보이는 등록증, #723)', () => {
+    const refs = [ref('s-1', 'u-1', 'deleted/users/u-1/seen.jpg')];
+    const objects = [doc('users/u-1/seen.jpg', 0), doc('users/u-1/other.jpg', 0)];
+    expect(pickStaleBusinessDocs(objects, refs, NOW)).toEqual(['users/u-1/seen.jpg']);
+  });
+
   it('지금 어느 샵이든 가리키는 파일과 두 폴더 밖의 파일은 오래돼도 지우지 않는다', () => {
     const refs = [ref('s-1', 'u-1', 'users/u-1/current.pdf')];
     const objects = [
