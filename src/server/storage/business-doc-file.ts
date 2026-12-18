@@ -50,7 +50,7 @@ async function removeFile(path: string): Promise<boolean> {
   }
 }
 
-const supabaseStorage: BusinessDocStorage = {
+export const supabaseStorage: BusinessDocStorage = {
   async upload(path, file) {
     const { error } = await businessDocs().upload(path, file.bytes, {
       contentType: file.mediaType,

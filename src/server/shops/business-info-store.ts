@@ -48,12 +48,14 @@ export async function lockBusinessInfo(
   | (Omit<BusinessValues, 'businessDocPath'> & {
       businessDocPath: string | null;
       status: ShopStatus;
+      ownerId: string;
     })
   | null
 > {
   const [row] = await tx
     .select({
       status: shops.status,
+      ownerId: shops.ownerId,
       businessName: shops.businessName,
       representativeName: shops.representativeName,
       businessRegistrationNumber: shops.businessRegistrationNumber,
