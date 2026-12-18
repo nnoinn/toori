@@ -61,3 +61,13 @@ export function refundHistory(
     total: several ? rows.reduce((sum, row) => sum + row.refundAmount, 0) : null,
   };
 }
+
+/**
+ * 결제 내역의 '환불 뒤 결제 금액'(#877 리뷰 12/17 nnoinn): 결제 금액에서 끝난 환불을 사유와 상관없이 모두 뺀, 실제로 낸 금액.
+ * 환불이 없으면 null(줄을 두지 않는다)
+ */
+export function paidAfterRefunds(paidAmount: number, refunds: MyRefund[]): number | null {
+  if (refunds.length === 0) return null;
+  const refunded = refunds.reduce((sum, refund) => sum + refund.refundAmount, 0);
+  return Math.max(0, paidAmount - refunded);
+}
