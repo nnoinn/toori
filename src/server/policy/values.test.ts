@@ -69,6 +69,7 @@ import {
   UPLOAD_MAX_BYTES,
 } from './upload';
 import { WEEKLY_SUGGEST_LOOKBACK_WEEKS, WEEKLY_SUGGEST_MAX_ITEMS } from './weekly-suggest';
+import { INVITE_EXPIRY_DAYS } from './members';
 import { WITHDRAWAL_RESTORE_DAYS } from './withdrawal';
 
 describe('시간 (#48 1장)', () => {
@@ -219,6 +220,12 @@ describe('정산 계좌 은행 (S-107)', () => {
 describe('회원 탈퇴 (#154)', () => {
   it('탈퇴한 계정은 30일 안에 되살릴 수 있다(10/29 nnoinn 결정)', () => {
     expect(WITHDRAWAL_RESTORE_DAYS).toBe(30);
+  });
+});
+
+describe('디자이너 계정 (S-415)', () => {
+  it('초대 링크는 7일 동안 쓸 수 있다(12/8 nnoinn)', () => {
+    expect(INVITE_EXPIRY_DAYS).toBe(7);
   });
 });
 
