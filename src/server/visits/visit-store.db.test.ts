@@ -184,12 +184,13 @@ describeDb('방문·노쇼 처리 저장 (실제 DB)', () => {
       // 정하지 않음 → 다른 디자이너 → 내 디자이너
       expect(codeOf(await visit(reservationId, me))).toBe('RESERVATION_NOT_FOUND');
       const { slot } = await reservationOf(tx, reservationId);
-      const assign = (designerId: string) =>
-        tx.update(slots).set({ designerId }).where(eq(slots.id, slot.id));
-      await assign(seoyeon);
+      // 디자이너 번호와 이름은 같이 넣는다(0040)
+      const assign = (designerName: string, designerId: string) =>
+        tx.update(slots).set({ designerName, designerId }).where(eq(slots.id, slot.id));
+      await assign('서연', seoyeon);
       expect(codeOf(await visit(reservationId, me))).toBe('RESERVATION_NOT_FOUND');
       expect((await reservationOf(tx, reservationId)).reservation.status).toBe('confirmed');
-      await assign(minji);
+      await assign('민지', minji);
       expect(codeOf(await visit(reservationId, me))).toBe('ok');
 
       const other = await createTestReservation(

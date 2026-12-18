@@ -238,8 +238,11 @@ describeDb('시간대 매물 원장님 저장·지난 설정·마감 (실제 DB)
       const minji = await createTestDesigner(tx, shop.shopId, '민지');
       const seoyeon = await createTestDesigner(tx, shop.shopId, '서연', { sortOrder: 1 });
       const perm = await addMenu(tx, shop, '펌', 1);
-      await tx.update(menus).set({ designerId: minji }).where(eq(menus.id, shop.menuId));
-      await tx.update(menus).set({ designerId: seoyeon }).where(eq(menus.id, perm.id));
+      // 디자이너 번호와 이름은 같이 넣는다(0040)
+      const minjiName = { designerName: '민지', designerId: minji };
+      const seoyeonName = { designerName: '서연', designerId: seoyeon };
+      await tx.update(menus).set(minjiName).where(eq(menus.id, shop.menuId));
+      await tx.update(menus).set(seoyeonName).where(eq(menus.id, perm.id));
       const mine = { ...cutMenu(shop), designerName: '민지', designerId: minji };
       const other = { ...mine, menuId: perm.id, designerName: '서연', designerId: seoyeon };
       const save = async (range: WindowDraft, drafts: WindowMenuDraft[], createdAt: string) => {
@@ -274,7 +277,7 @@ describeDb('시간대 매물 원장님 저장·지난 설정·마감 (실제 DB)
       expect(await read('designer', seoyeon)).toEqual(sharedLast);
       expect(await read('manager', minji)).toEqual(sharedLast);
       // 메뉴를 다른 디자이너에게 넘겼으면 채워 줄 내 서비스가 없다
-      await tx.update(menus).set({ designerId: seoyeon }).where(eq(menus.id, shop.menuId));
+      await tx.update(menus).set(seoyeonName).where(eq(menus.id, shop.menuId));
       expect(await read('designer', minji)).toBeNull();
 
       const designersOf = async (shopId: string, windowId: string) =>

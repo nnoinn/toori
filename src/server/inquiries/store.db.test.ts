@@ -176,12 +176,13 @@ describeDb('문의하기 저장·조회 (실제 DB)', () => {
       const minji = await createTestDesigner(tx, shop.shopId, '민지');
       const seoyeon = await createTestDesigner(tx, shop.shopId, '서연', { sortOrder: 1 });
       const designer = { ...owner, role: 'designer', designerId: minji } as InquirySender;
-      const assign = (designerId: string) =>
-        tx.update(slots).set({ designerId }).where(eq(slots.id, mine.slot.id));
+      // 디자이너 번호와 이름은 같이 넣는다(0040)
+      const assign = (designerName: string, designerId: string) =>
+        tx.update(slots).set({ designerName, designerId }).where(eq(slots.id, mine.slot.id));
       expect(await read(designer, mine.reservation.id)).toBeNull();
-      await assign(seoyeon);
+      await assign('서연', seoyeon);
       expect(await read(designer, mine.reservation.id)).toBeNull();
-      await assign(minji);
+      await assign('민지', minji);
       expect(await read(designer, mine.reservation.id)).toMatchObject({ id: mine.reservation.id });
       expect(await read(me, crypto.randomUUID())).toBeNull();
     });
