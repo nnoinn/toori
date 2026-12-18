@@ -10,6 +10,8 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
 import { requireShopOwner } from '@/server/auth';
+import { DESIGNER_HIDE_ERRORS } from '@/server/designers/hide';
+import { lockShopRow } from '@/server/slots/same-time';
 
 import { type MenuFieldErrors, validateMenu } from './menu';
 import { isServiceTypeOf, UPLOAD_ALLOWED_TYPES, type UploadContentType } from '@/server/policy';
@@ -146,7 +148,7 @@ export async function saveMenus(shopId: string, inputs: unknown): Promise<SaveMe
   return ok({ count: checked.data.length });
 }
 
-/** 메뉴를 숨기거나 다시 보이게 한다. 지금 업종에 없는 서비스 종류는 다시 보이게 할 수 없다 */
+/** 메뉴를 숨기거나 다시 보이게 한다. 지금 업종에 없는 서비스 종류와 숨긴 디자이너의 메뉴는 다시 보이게 할 수 없다 */
 export async function setMenuHidden(
   shopId: string,
   menuId: string,
@@ -156,12 +158,28 @@ export async function setMenuHidden(
   if (!auth.ok) return auth;
   if (!isUuid(menuId)) return fail('MENU_NOT_FOUND', MENU_NOT_FOUND);
 
-  const db = getDb();
-  const [category, menu] = await Promise.all([
-    selectShopCategory(db, shopId),
-    selectMenu(db, shopId, menuId),
-  ]);
+  const now = await getRequestNow();
+  // 샵 줄을 잠그고 확인한 뒤 저장해서, 그사이 디자이너를 숨기면 그 디자이너의 메뉴가 켜진 채 남지 않게 한다
+  const saved = await getDb().transaction((tx) => setHidden(tx, { shopId, menuId, hidden, now }));
+  if (saved.ok) refresh();
+  return saved;
+}
+
+type Tx = Parameters<Parameters<ReturnType<typeof getDb>['transaction']>[0]>[0];
+
+async function setHidden(
+  tx: Tx,
+  input: { shopId: string; menuId: string; hidden: boolean; now: Date },
+): Promise<Result<null>> {
+  const { shopId, menuId, hidden, now } = input;
+  await lockShopRow(tx, shopId);
+  const category = await selectShopCategory(tx, shopId);
+  const menu = await selectMenu(tx, shopId, menuId);
   if (!category || !menu) return fail('MENU_NOT_FOUND', MENU_NOT_FOUND);
+  // 숨긴 디자이너의 메뉴를 켜면 그만둔 디자이너의 매물을 다시 올릴 수 있다(S-414, DESIGNER-03)
+  if (!hidden && menu.designerHidden) {
+    return fail('DESIGNER_HIDDEN', DESIGNER_HIDE_ERRORS.MENU_OF_HIDDEN);
+  }
   if (!hidden && !isServiceTypeOf(category, menu.serviceType)) {
     return fail(
       'SERVICE_TYPE_MISMATCH',
@@ -169,8 +187,7 @@ export async function setMenuHidden(
     );
   }
 
-  await setMenuHiddenInDb(db, shopId, menuId, hidden, await getRequestNow());
-  refresh();
+  await setMenuHiddenInDb(tx, shopId, menuId, hidden, now);
   return ok(null);
 }
 

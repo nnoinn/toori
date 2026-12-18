@@ -1,13 +1,21 @@
 // 디자이너 더하기·고치기·순서가 그 샵 디자이너만 약속대로 바꾸는지 실제 DB로 본다(S-414, DESIGNER-01·02).
-// 메뉴·매물 등이 쓰는 이름은 아직 바꾸지 못하는 것도 본다(이름 바꾸기는 연결 33 다음 PR).
+// 이름을 바꾸면 메뉴와 판매 전 매물의 이름만 같이 바뀌는 것도 본다(DESIGNER-04).
 // TEST_DATABASE_URL이 있을 때만 돈다(PR 자동 검사). docs/tech-guide.md 3-4 "DB 테스트"
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { designers, menus, slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import {
+  designers,
+  menus,
+  slots,
+  slotWindowBlocks,
+  slotWindowMenus,
+  slotWindows,
+} from '@/db/schema';
 
 import {
+  createTestCustomer,
   createTestShop,
   designerNamed,
   type TestShop,
@@ -30,6 +38,9 @@ import type { DesignerValues } from './designers';
 
 afterAll(closeTestDb);
 
+const at = (hm: string) => new Date(`2026-11-01T${hm}:00+09:00`);
+const NOW = at('12:00');
+
 const values = (name: string, extra: Partial<DesignerValues> = {}): DesignerValues => ({
   name,
   title: null,
@@ -47,30 +58,40 @@ const listOf = async (tx: TestTx, shopId: string) =>
     (designer) => `${designer.name}${designer.hidden ? '(숨김)' : ''}`,
   );
 
-/** 14~17시 게시중 시간대에 그 이름의 서비스 한 줄 */
-async function addWindowMenu(tx: TestTx, shop: TestShop, designerName: string) {
+/** 그 디자이너의 서비스 한 줄(menuName)이 든 시간대. 기본은 게시중. 시간대 id를 돌려준다 */
+async function addWindow(
+  tx: TestTx,
+  shop: TestShop,
+  menuName: string,
+  start: string,
+  end: string,
+  designer: { designerName: string | null; designerId: string | null },
+  extra: Partial<typeof slotWindows.$inferInsert> = {},
+) {
   const [window] = await tx
     .insert(slotWindows)
     .values({
       shopId: shop.shopId,
-      startAt: new Date('2026-11-01T14:00:00+09:00'),
-      endAt: new Date('2026-11-01T17:00:00+09:00'),
+      startAt: at(start),
+      endAt: at(end),
       publishAt: new Date('2026-10-30T10:00:00+09:00'),
       status: 'published',
       createdBy: shop.createdBy,
+      ...extra,
     })
     .returning({ id: slotWindows.id });
   await tx.insert(slotWindowMenus).values({
     windowId: window.id,
     menuId: shop.menuId,
     serviceType: 'cut',
-    menuName: '커트',
+    menuName,
     listPrice: 20_000,
     durationMinutes: 60,
     discountRate: 30,
     salePrice: 14_000,
-    ...(await designerNamed(tx, shop.shopId, designerName)),
+    ...designer,
   });
+  return window.id;
 }
 
 describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
@@ -130,22 +151,31 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
         id,
         values('민지', { title: '실장', intro: '펌 10년' }),
         { kind: 'keep' },
+        NOW,
       );
       expect(kept).toEqual({ ok: true, data: { replacedPhotoPath: null } });
       expect(await selectDesigners(tx, shop.shopId)).toMatchObject([
         { name: '민지', title: '실장', intro: '펌 10년', photoPath: 'old.jpg' },
       ]);
 
-      const set = await updateDesigner(tx, shop.shopId, id, values('민지'), {
-        kind: 'set',
-        path: 'new.jpg',
-        consent: true,
-      });
+      const set = await updateDesigner(
+        tx,
+        shop.shopId,
+        id,
+        values('민지'),
+        { kind: 'set', path: 'new.jpg', consent: true },
+        NOW,
+      );
       expect(set).toEqual({ ok: true, data: { replacedPhotoPath: 'old.jpg' } });
 
-      const removed = await updateDesigner(tx, shop.shopId, id, values('민지'), {
-        kind: 'remove',
-      });
+      const removed = await updateDesigner(
+        tx,
+        shop.shopId,
+        id,
+        values('민지'),
+        { kind: 'remove' },
+        NOW,
+      );
       expect(removed).toEqual({ ok: true, data: { replacedPhotoPath: 'new.jpg' } });
       expect(await selectDesigners(tx, shop.shopId)).toMatchObject([
         { title: null, intro: null, photoPath: null },
@@ -153,77 +183,150 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
     });
   });
 
-  it('아무도 쓰지 않는 이름은 바꿀 수 있고, 메뉴·매물·시간대 서비스가 쓰는 이름은 NAME_LOCKED로 막는다', async () => {
+  it('이름을 바꾸면 메뉴와 시작 전 판매 전 매물·끝나지 않은 시간대의 이름이 같이 바뀌고, 예약·지난·마감·취소 매물과 부분 마감은 그때 이름 그대로다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
-      const fresh = await add(tx, shop.shopId, '민지');
-      const onMenu = await add(tx, shop.shopId, '수진');
-      const onSlot = await add(tx, shop.shopId, '지수');
-      const onWindow = await add(tx, shop.shopId, '하늘');
-      const byId = await add(tx, shop.shopId, '보라');
-      await tx
-        .update(menus)
-        .set(await designerNamed(tx, shop.shopId, '수진'))
-        .where(eq(menus.id, shop.menuId));
-      await tx
-        .insert(slots)
-        .values(testSlot(shop, '10:00', '11:00', await designerNamed(tx, shop.shopId, '지수')));
-      await addWindowMenu(tx, shop, '하늘');
-      // 이름은 다르지만 디자이너 칸이 이 디자이너를 가리키는 매물(마이그레이션이 이은 것)
-      await tx
-        .insert(slots)
-        .values(testSlot(shop, '12:00', '13:00', { designerName: '보라 실장', designerId: byId }));
-
-      expect(
-        (await selectDesigners(tx, shop.shopId)).map((designer) => [
-          designer.name,
-          designer.nameLocked,
-        ]),
-      ).toEqual([
-        ['민지', false],
-        ['수진', true],
-        ['지수', true],
-        ['하늘', true],
-        ['보라', true],
-      ]);
-
-      const renamed = await updateDesigner(tx, shop.shopId, fresh, values('민지 실장'), {
-        kind: 'keep',
+      const { customerId } = await createTestCustomer(tx);
+      const id = await add(tx, shop.shopId, '민지');
+      const minji = { designerName: '민지', designerId: id };
+      const sujin = await designerNamed(tx, shop.shopId, '수진');
+      await tx.update(menus).set(minji).where(eq(menus.id, shop.menuId));
+      await tx.insert(menus).values({
+        shopId: shop.shopId,
+        serviceType: 'cut',
+        name: '숨긴 커트',
+        listPrice: 20_000,
+        durationMinutes: 60,
+        sortOrder: 1,
+        hiddenAt: at('08:00'),
+        ...minji,
       });
-      expect(renamed.ok).toBe(true);
-      for (const id of [onMenu, onSlot, onWindow, byId]) {
-        const locked = await updateDesigner(tx, shop.shopId, id, values('새 이름'), {
-          kind: 'keep',
-        });
-        expect(locked).toMatchObject({ ok: false, error: { code: 'NAME_LOCKED' } });
-      }
-      // 이름을 그대로 두면 쓰이는 디자이너도 직급은 고칠 수 있다
-      const titled = await updateDesigner(
+
+      // 기준 시각은 12시다. 메뉴 이름에 무엇인지 적어 바뀐 뒤 이름과 같이 본다
+      const listing = (
+        menuName: string,
+        start: string,
+        end: string,
+        extra: Partial<typeof slots.$inferInsert> = {},
+      ) => testSlot(shop, start, end, { menuName, ...minji, ...extra });
+      await tx.insert(slots).values([
+        listing('시작 지남', '09:00', '10:00'),
+        listing('예약됨', '13:00', '14:00', { status: 'reserved' }),
+        listing('게시중', '14:00', '15:00'),
+        listing('게시예정', '15:00', '16:00', { status: 'scheduled' }),
+        listing('결제 중', '16:00', '17:00', {
+          holdCustomerId: customerId,
+          holdExpiresAt: at('12:10'),
+        }),
+        listing('마감', '17:00', '18:00', {
+          status: 'closed',
+          closeReason: 'other_channel',
+          closedAt: at('08:00'),
+        }),
+        listing('취소', '18:00', '19:00', { status: 'cancelled' }),
+        listing('수진 매물', '19:00', '20:00', sujin),
+        listing('정하지 않음', '20:00', '21:00', { designerName: null, designerId: null }),
+      ]);
+      await addWindow(tx, shop, '끝난 시간대', '08:00', '11:00', minji);
+      await addWindow(tx, shop, '진행 중 시간대', '11:00', '13:00', minji);
+      const open = await addWindow(tx, shop, '게시예정 시간대', '14:00', '17:00', minji, {
+        status: 'scheduled',
+      });
+      await addWindow(tx, shop, '마감한 시간대', '14:00', '17:00', minji, {
+        status: 'closed',
+        closeReason: 'other',
+        closedAt: at('08:00'),
+      });
+      await addWindow(tx, shop, '수진 시간대', '14:00', '17:00', sujin);
+      await tx.insert(slotWindowBlocks).values({
+        windowId: open,
+        startAt: at('14:00'),
+        endAt: at('15:00'),
+        createdBy: shop.createdBy,
+        ...minji,
+      });
+
+      const renamed = await updateDesigner(
         tx,
         shop.shopId,
-        onMenu,
-        values('수진', { title: '원장' }),
+        id,
+        values('민지 원장'),
         { kind: 'keep' },
+        NOW,
       );
-      expect(titled.ok).toBe(true);
-      expect(await listOf(tx, shop.shopId)).toEqual(['민지 실장', '수진', '지수', '하늘', '보라']);
+      expect(renamed).toEqual({ ok: true, data: { replacedPhotoPath: null } });
+
+      expect(
+        await tx
+          .select({ name: menus.name, designer: menus.designerName, id: menus.designerId })
+          .from(menus)
+          .where(eq(menus.shopId, shop.shopId))
+          .orderBy(menus.sortOrder),
+      ).toEqual([
+        { name: '커트', designer: '민지 원장', id },
+        { name: '숨긴 커트', designer: '민지 원장', id },
+      ]);
+      const slotRows = await tx
+        .select({ name: slots.menuName, designer: slots.designerName, id: slots.designerId })
+        .from(slots)
+        .where(eq(slots.shopId, shop.shopId))
+        .orderBy(slots.startAt);
+      expect(slotRows.map((row) => [row.name, row.designer])).toEqual([
+        ['시작 지남', '민지'],
+        ['예약됨', '민지'],
+        ['게시중', '민지 원장'],
+        ['게시예정', '민지 원장'],
+        ['결제 중', '민지 원장'],
+        ['마감', '민지'],
+        ['취소', '민지'],
+        ['수진 매물', '수진'],
+        ['정하지 않음', null],
+      ]);
+      // 이름만 바뀌고 디자이너는 그대로다(같은 시간 묶음이 바뀌지 않는다)
+      expect(slotRows.slice(0, 7).every((row) => row.id === id)).toBe(true);
+      const windowRows = await tx
+        .select({ name: slotWindowMenus.menuName, designer: slotWindowMenus.designerName })
+        .from(slotWindowMenus)
+        .innerJoin(slotWindows, eq(slotWindows.id, slotWindowMenus.windowId))
+        .where(eq(slotWindows.shopId, shop.shopId));
+      expect(new Map(windowRows.map((row) => [row.name, row.designer]))).toEqual(
+        new Map([
+          ['끝난 시간대', '민지'],
+          ['진행 중 시간대', '민지 원장'],
+          ['게시예정 시간대', '민지 원장'],
+          ['마감한 시간대', '민지'],
+          ['수진 시간대', '수진'],
+        ]),
+      );
+      expect(
+        await tx
+          .select({ designer: slotWindowBlocks.designerName })
+          .from(slotWindowBlocks)
+          .where(eq(slotWindowBlocks.windowId, open)),
+      ).toEqual([{ designer: '민지' }]);
     });
   });
 
-  it('다른 샵 디자이너는 쓰는 이름이 같아도 잠그지 않는다', async () => {
+  it('이름을 바꿔도 이름이 같은 다른 샵 디자이너의 메뉴·매물은 그대로다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const other = await createTestShop(tx);
-      await tx
-        .update(menus)
-        .set(await designerNamed(tx, other.shopId, '민지'))
-        .where(eq(menus.id, other.menuId));
       const id = await add(tx, shop.shopId, '민지');
-      expect((await selectDesigners(tx, shop.shopId))[0].nameLocked).toBe(false);
-      const renamed = await updateDesigner(tx, shop.shopId, id, values('민지 원장'), {
-        kind: 'keep',
-      });
-      expect(renamed.ok).toBe(true);
+      const others = await designerNamed(tx, other.shopId, '민지');
+      await tx.update(menus).set(others).where(eq(menus.id, other.menuId));
+      await tx.insert(slots).values(testSlot(other, '14:00', '15:00', others));
+
+      await updateDesigner(tx, shop.shopId, id, values('민지 원장'), { kind: 'keep' }, NOW);
+
+      const [menu] = await tx
+        .select({ designer: menus.designerName })
+        .from(menus)
+        .where(eq(menus.id, other.menuId));
+      const [slot] = await tx
+        .select({ designer: slots.designerName })
+        .from(slots)
+        .where(eq(slots.shopId, other.shopId));
+      expect([menu.designer, slot.designer]).toEqual(['민지', '민지']);
     });
   });
 
@@ -234,7 +337,7 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
       const id = await add(tx, shop.shopId, '수진');
       const error = await tx
         .transaction((inner) =>
-          updateDesigner(inner, shop.shopId, id, values('민지'), { kind: 'keep' }),
+          updateDesigner(inner, shop.shopId, id, values('민지'), { kind: 'keep' }, NOW),
         )
         .catch((caught: unknown) => caught);
       expect(designerNameFailure(error)).toMatchObject({ code: 'NAME_TAKEN' });
@@ -259,9 +362,14 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
         .returning({ id: designers.id });
 
       for (const id of [othersDesigner, hidden.id]) {
-        const result = await updateDesigner(tx, shop.shopId, id, values('바꿈'), {
-          kind: 'remove',
-        });
+        const result = await updateDesigner(
+          tx,
+          shop.shopId,
+          id,
+          values('바꿈'),
+          { kind: 'remove' },
+          NOW,
+        );
         expect(result).toMatchObject({ ok: false, error: { code: 'DESIGNER_NOT_FOUND' } });
       }
       expect(await listOf(tx, other.shopId)).toEqual(['민지']);

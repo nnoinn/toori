@@ -1,17 +1,24 @@
-// 매장 설정 > 디자이너 서버 함수 (S-414, DESIGNER-01·02). 권한 점검표(docs/security-review.md)의 두 줄.
+// 매장 설정 > 디자이너 서버 함수 (S-414, DESIGNER-01~03). 권한 점검표(docs/security-review.md)의 디자이너 줄.
 // 원장님이 아니면 막고, 사진은 그 샵 폴더 경로이고 동의 확인(동의 문구 9-3)이 있을 때만 저장한다.
 // 저장하지 못하면 새로 올린 사진을 지우고(그 샵 폴더로 확인한 것만), 바꾸거나 뺀 예전 사진도 지운다.
-// DB 저장은 designer-store.db.test.ts가 본다. 여기서는 DB·Storage·로그인을 가짜로 바꾼다
+// DB 저장은 designer-store.db.test.ts와 server/designers/hide-store.db.test.ts가 본다. 여기서는 DB·Storage·로그인을 가짜로 바꾼다
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 
-import { reorderDesigners, saveDesigner } from './actions';
+import {
+  hideDesigner,
+  previewHideDesigner,
+  reorderDesigners,
+  saveDesigner,
+  showDesigner,
+} from './actions';
 
 const SHOP = 'shop-a';
 const DESIGNER_ID = '11111111-1111-4111-8111-111111111111';
 const OWN_PHOTO = `${SHOP}/22222222-2222-4222-8222-222222222222.jpg`;
+const NOW = new Date('2026-11-01T12:00:00+09:00');
 const OTHER_PHOTO = 'shop-b/33333333-3333-4333-8333-333333333333.jpg';
 
 const state = vi.hoisted(() => ({
@@ -22,12 +29,18 @@ const state = vi.hoisted(() => ({
   removed: [] as string[][],
   insertError: null as unknown,
   updateResult: null as unknown,
+  previewed: [] as unknown[],
+  hidden: [] as unknown[],
+  hideResult: null as unknown,
+  shown: [] as unknown[],
+  showError: null as unknown,
   /** 트랜잭션 안에서 불렸는지 */
   inTransaction: false,
 }));
 
 vi.mock('@/server/auth', () => ({ requireShopOwner: async () => state.auth }));
 vi.mock('next/cache', () => ({ refresh: () => {} }));
+vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/db', () => ({
   getDb: () => ({
     transaction: async (run: (tx: string) => Promise<unknown>) => {
@@ -63,6 +76,26 @@ vi.mock('@/server/supabase/admin', () => ({
     },
   }),
 }));
+vi.mock('@/server/designers/hide-store', () => ({
+  previewHideInDb: async (_db: unknown, target: unknown, now: unknown) => {
+    state.previewed.push({ target, now });
+    return state.hideResult;
+  },
+  hideDesignerInDb: async (tx: unknown, hide: unknown) => {
+    state.hidden.push({ tx, inTransaction: state.inTransaction, hide });
+    return state.hideResult;
+  },
+  showDesignerInDb: async (tx: unknown, target: unknown) => {
+    if (state.showError) throw state.showError;
+    state.shown.push({ tx, inTransaction: state.inTransaction, target });
+    const { ok: done } = await import('@/lib/result');
+    return done(null);
+  },
+  showDesignerFailure: (error: unknown) => {
+    if (error === 'NAME_UNIQUE') return { code: 'NAME_TAKEN', message: '같은 이름이 있어요' };
+    throw error;
+  },
+}));
 vi.mock('./designer-store', () => ({
   insertDesigner: async (_db: unknown, shopId: string, values: unknown, photoPath: unknown) => {
     if (state.insertError) throw state.insertError;
@@ -75,6 +108,7 @@ vi.mock('./designer-store', () => ({
     designerId: string,
     values: unknown,
     photo: unknown,
+    now: unknown,
   ) => {
     state.updated.push({
       tx,
@@ -83,6 +117,7 @@ vi.mock('./designer-store', () => ({
       designerId,
       values,
       photo,
+      now,
     });
     return state.updateResult;
   },
@@ -109,6 +144,11 @@ beforeEach(() => {
   state.removed = [];
   state.insertError = null;
   state.updateResult = ok({ replacedPhotoPath: null });
+  state.previewed = [];
+  state.hidden = [];
+  state.hideResult = null;
+  state.shown = [];
+  state.showError = null;
 });
 
 describe('saveDesigner: 디자이너 더하기', () => {
@@ -210,21 +250,29 @@ describe('saveDesigner: 디자이너 고치기', () => {
     const photo = { kind: 'set', path: OWN_PHOTO, consent: true };
     expect(await saveDesigner(SHOP, DESIGNER_ID, input, photo)).toEqual({ ok: true });
     expect(state.updated).toEqual([
-      { tx: 'tx', inTransaction: true, shopId: SHOP, designerId: DESIGNER_ID, values, photo },
+      {
+        tx: 'tx',
+        inTransaction: true,
+        shopId: SHOP,
+        designerId: DESIGNER_ID,
+        values,
+        photo,
+        now: NOW,
+      },
     ]);
     expect(state.removed).toEqual([[`${SHOP}/old.jpg`]]);
   });
 
-  it('쓰이는 이름을 바꾸려 하면(NAME_LOCKED) 이름 칸에 알려 주고 새로 올린 사진은 지운다', async () => {
-    state.updateResult = fail('NAME_LOCKED', '지금은 이름을 바꿀 수 없어요');
+  it('그사이 숨긴 디자이너라 고치지 못하면 이름 칸이 아니라 창에 알려 주고 새로 올린 사진은 지운다', async () => {
+    state.updateResult = fail('DESIGNER_NOT_FOUND', '디자이너를 찾을 수 없어요');
     const result = await saveDesigner(SHOP, DESIGNER_ID, input, {
       kind: 'set',
       path: OWN_PHOTO,
       consent: true,
     });
-    expect(result).toMatchObject({
+    expect(result).toEqual({
       ok: false,
-      error: { code: 'NAME_LOCKED', fieldErrors: { name: '지금은 이름을 바꿀 수 없어요' } },
+      error: { code: 'DESIGNER_NOT_FOUND', message: '디자이너를 찾을 수 없어요' },
     });
     expect(state.removed).toEqual([[OWN_PHOTO]]);
   });
@@ -253,5 +301,79 @@ describe('reorderDesigners', () => {
     expect(state.ordered).toEqual([
       { tx: 'tx', inTransaction: true, shopId: SHOP, ids: [DESIGNER_ID] },
     ]);
+  });
+});
+
+describe('hideDesigner·previewHideDesigner·showDesigner', () => {
+  const counts = {
+    menus: 1,
+    closedSlots: 2,
+    closedWindows: 0,
+    trimmedWindows: 1,
+    holdingSlots: 0,
+    reserved: 3,
+  };
+  const target = { shopId: SHOP, designerId: DESIGNER_ID };
+
+  it('원장님이 아니거나 id 모양이 아니면 세 함수 모두 DB를 부르지 않고 막는다', async () => {
+    const callAll = (designerId: string) =>
+      Promise.all([
+        previewHideDesigner(SHOP, designerId),
+        hideDesigner(SHOP, designerId, 'close'),
+        showDesigner(SHOP, designerId),
+      ]);
+    for (const result of await callAll('not-a-uuid')) {
+      expect(result).toMatchObject({ ok: false, error: { code: 'DESIGNER_NOT_FOUND' } });
+    }
+    state.auth = fail('FORBIDDEN', '내 샵이 아니에요');
+    for (const result of await callAll(DESIGNER_ID)) {
+      expect(result).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+    }
+    expect([state.previewed, state.hidden, state.shown]).toEqual([[], [], []]);
+  });
+
+  it('판매 전 매물을 어떻게 할지(close·keep)가 없으면 숨기지 않는다', async () => {
+    for (const listings of [undefined, 'all']) {
+      expect(await hideDesigner(SHOP, DESIGNER_ID, listings)).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_INPUT' },
+      });
+    }
+    expect(state.hidden).toEqual([]);
+  });
+
+  it('트랜잭션 안에서 숨기고 사진 파일을 지운 뒤, 사진 경로를 뺀 수만 돌려준다', async () => {
+    state.hideResult = ok({ ...counts, photoPath: OWN_PHOTO });
+    expect(await hideDesigner(SHOP, DESIGNER_ID, 'keep')).toEqual(ok(counts));
+    expect(state.hidden).toEqual([
+      {
+        tx: 'tx',
+        inTransaction: true,
+        hide: { ...target, listings: 'keep', hiddenBy: 'owner-user', now: NOW },
+      },
+    ]);
+    expect(state.removed).toEqual([[OWN_PHOTO]]);
+  });
+
+  it('사진이 없거나 숨기지 못했으면 Storage를 부르지 않는다', async () => {
+    state.hideResult = ok({ ...counts, photoPath: null });
+    expect(await hideDesigner(SHOP, DESIGNER_ID, 'close')).toEqual(ok(counts));
+    state.hideResult = fail('DESIGNER_NOT_FOUND', '디자이너를 찾을 수 없어요');
+    expect(await hideDesigner(SHOP, DESIGNER_ID, 'close')).toEqual(state.hideResult);
+    expect(state.removed).toEqual([]);
+  });
+
+  it('미리보기는 지금 시각으로 세고, 다시 보이게는 트랜잭션 안에서 하고 이름이 겹치면 NAME_TAKEN이다', async () => {
+    state.hideResult = ok(counts);
+    expect(await previewHideDesigner(SHOP, DESIGNER_ID)).toEqual(ok(counts));
+    expect(state.previewed).toEqual([{ target, now: NOW }]);
+
+    expect(await showDesigner(SHOP, DESIGNER_ID)).toEqual(ok(null));
+    expect(state.shown).toEqual([{ tx: 'tx', inTransaction: true, target }]);
+    state.showError = 'NAME_UNIQUE';
+    expect(await showDesigner(SHOP, DESIGNER_ID)).toMatchObject({
+      ok: false,
+      error: { code: 'NAME_TAKEN' },
+    });
   });
 });

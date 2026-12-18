@@ -8,7 +8,7 @@ import 'server-only';
 import { and, asc, eq, isNotNull, isNull, max, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
-import { menus, shops } from '@/db/schema';
+import { designers, menus, shops } from '@/db/schema';
 import { ensureDesignersByName } from '@/server/designers/by-name';
 import type { ExtraOption, ShopCategory } from '@/server/policy';
 import { lockShopRow } from '@/server/slots/same-time';
@@ -174,18 +174,20 @@ async function designerForUpdate(
   return { id: designerIdOf(await ensureDesignersByName(db, shopId, [name]), name) };
 }
 
-/** 메뉴 한 개(숨김·다시 보이기 전 확인용). 그 샵의 메뉴가 아니면 null */
+/** 메뉴 한 개(숨김·다시 보이기 전 확인용). designerHidden은 그 메뉴의 디자이너를 숨겼는지. 그 샵의 메뉴가 아니면 null */
 export async function selectMenu(
   db: Pick<Db, 'select'>,
   shopId: string,
   menuId: string,
-): Promise<{ serviceType: string; hidden: boolean } | null> {
+): Promise<{ serviceType: string; hidden: boolean; designerHidden: boolean } | null> {
   const [row] = await db
     .select({
       serviceType: menus.serviceType,
       hidden: isNotNull(menus.hiddenAt).mapWith(Boolean),
+      designerHidden: isNotNull(designers.hiddenAt).mapWith(Boolean),
     })
     .from(menus)
+    .leftJoin(designers, eq(designers.id, menus.designerId))
     .where(byShopAndId(shopId, menuId));
   return row ?? null;
 }

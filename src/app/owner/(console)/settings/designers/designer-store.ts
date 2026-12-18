@@ -1,28 +1,21 @@
 // 매장 설정 > 디자이너 DB 읽기·쓰기 (S-414). 서버에서만 부른다.
 // 화면이 부르는 'use server' 함수(actions.ts)가 권한·입력·사진 경로를 확인한 뒤 이 함수들을 부른다.
-// 지우기는 없다(숨기기만, 매물·예약 기록이 디자이너를 가리켜서). 숨기기·다시 보이게는 뒤따르는 PR에서 더한다.
+// 지우기는 없다(숨기기만, 매물·예약 기록이 디자이너를 가리켜서). 숨기기·다시 보이게는 server/designers/hide-store.ts에 있다.
 
 import 'server-only';
 
-import { and, asc, eq, isNotNull, isNull, max, type SQL, sql } from 'drizzle-orm';
-import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
-import {
-  designers,
-  menus,
-  slots,
-  slotWindowBlocks,
-  slotWindowMenus,
-  slotWindows,
-} from '@/db/schema';
+import { designers, menus, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 import { violatedConstraint } from '@/lib/db-error';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
+import { lockShopRow } from '@/server/slots/same-time';
 
 import { checkReorder } from '../reorder';
 import { DESIGNER_ERRORS, type DesignerPhotoChange, type DesignerValues } from './designers';
 
-type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update'>;
+type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'execute'>;
 
 export type DesignerItem = {
   id: string;
@@ -32,53 +25,10 @@ export type DesignerItem = {
   /** 공개 버킷 shop-images 안 경로 */
   photoPath: string | null;
   hidden: boolean;
-  /** 이 이름을 메뉴·매물·시간대 서비스·부분 마감이 쓰고 있어서 이름을 바꿀 수 없다(DESIGNER_ERRORS.NAME_LOCKED) */
-  nameLocked: boolean;
 };
 
 /** 한 샵에서 보이는 디자이너끼리 이름이 겹칠 때 DB가 내는 제약 이름(0035) */
 const NAME_UNIQUE = 'designers_shop_id_name_visible_unique';
-
-/**
- * 그 샵의 메뉴·매물·시간대 서비스·부분 마감 중 하나라도 이 디자이너(이름 또는 디자이너 칸)를 쓰는지.
- * 이름을 바꾸면 판매 전 매물·시간대 서비스에 적힌 이름도 같이 바꿔야 해서(DESIGNER-04), 그 함수(연결 33 다음 PR)가 들어올 때까지
- * 쓰인 이름은 바꾸지 못하게 한다. 같은 시간 매물 묶음(S-110)은 디자이너로 판단해서(0039) 이름을 바꿔도 그대로다
- */
-function designerInUse(
-  shopId: AnyPgColumn,
-  name: AnyPgColumn,
-  designerId: AnyPgColumn,
-): SQL<boolean> {
-  const matches = (column: { name: AnyPgColumn; id: AnyPgColumn }) =>
-    sql`(${column.name} = ${name} or ${column.id} = ${designerId})`;
-  const used = sql`(
-    exists (
-      select 1 from ${menus}
-      where ${menus.shopId} = ${shopId}
-        and ${matches({ name: menus.designerName, id: menus.designerId })}
-    )
-    or exists (
-      select 1 from ${slots}
-      where ${slots.shopId} = ${shopId}
-        and ${matches({ name: slots.designerName, id: slots.designerId })}
-    )
-    or exists (
-      select 1 from ${slotWindowMenus}
-      join ${slotWindows} on ${slotWindows.id} = ${slotWindowMenus.windowId}
-      where ${slotWindows.shopId} = ${shopId}
-        and ${matches({ name: slotWindowMenus.designerName, id: slotWindowMenus.designerId })}
-    )
-    or exists (
-      select 1 from ${slotWindowBlocks}
-      join ${slotWindows} on ${slotWindows.id} = ${slotWindowBlocks.windowId}
-      where ${slotWindows.shopId} = ${shopId}
-        and ${matches({ name: slotWindowBlocks.designerName, id: slotWindowBlocks.designerId })}
-    )
-  )`;
-  // 한 번 더 감싼다. 표 하나만 읽는 select는 고른 값에 바로 쓴 열의 표 이름을 떼어 버려서
-  // ("shop_id" = "shop_id"가 늘 참이 되고 "id"가 어느 표인지 모른다), 안쪽 조각으로 넣어 표 이름을 지킨다
-  return sql<boolean>`${used}`;
-}
 
 /** 그 샵의 디자이너 목록. 보이는 디자이너를 정한 순서대로 먼저, 숨긴 디자이너는 뒤에 */
 export async function selectDesigners(
@@ -93,7 +43,6 @@ export async function selectDesigners(
       intro: designers.intro,
       photoPath: designers.photoPath,
       hidden: isNotNull(designers.hiddenAt).mapWith(Boolean),
-      nameLocked: designerInUse(designers.shopId, designers.name, designers.id).mapWith(Boolean),
     })
     .from(designers)
     .where(eq(designers.shopId, shopId))
@@ -138,9 +87,10 @@ export function designerNameFailure(error: unknown): ResultError {
 
 /**
  * 디자이너 이름·직급·소개와 사진을 고친다. 바뀐 사진이 있으면 예전 사진 경로를 돌려준다(Storage에서 지우려고).
- * - 숨긴 디자이너는 고치지 않는다(다시 보이게 한 뒤 고친다. 다시 보이게는 뒤따르는 PR)
- * - 이름을 바꾸는데 그 이름을 메뉴·매물 등이 쓰고 있으면 NAME_LOCKED(designerInUse)
- * - 트랜잭션 안에서 부른다. 같은 디자이너를 두 창에서 동시에 고치면 디자이너 줄을 잠가 차례로 저장한다
+ * - 숨긴 디자이너는 고치지 않는다(다시 보이게 한 뒤 고친다)
+ * - 이름을 바꾸면 메뉴와 판매 전 매물·시간대 서비스에 적힌 이름도 같이 바꾼다(renameDesignerCopies, DESIGNER-04)
+ * - 트랜잭션 안에서 부른다. 샵 줄을 먼저 잠가서, 메뉴 저장·홀딩·결제 확정·부분 마감과 차례로 돈다(모두 샵 줄을 먼저 잠근다).
+ *   같은 디자이너를 두 창에서 동시에 고쳐도 차례로 저장된다
  */
 export async function updateDesigner(
   db: Db,
@@ -148,22 +98,17 @@ export async function updateDesigner(
   designerId: string,
   values: DesignerValues,
   photo: DesignerPhotoChange,
+  now: Date,
 ): Promise<Result<{ replacedPhotoPath: string | null }>> {
+  await lockShopRow(db, shopId);
   const [current] = await db
-    .select({
-      name: designers.name,
-      photoPath: designers.photoPath,
-      nameLocked: designerInUse(designers.shopId, designers.name, designers.id).mapWith(Boolean),
-    })
+    .select({ name: designers.name, photoPath: designers.photoPath })
     .from(designers)
     .where(
       and(eq(designers.shopId, shopId), eq(designers.id, designerId), isNull(designers.hiddenAt)),
     )
     .for('update');
   if (!current) return fail('DESIGNER_NOT_FOUND', DESIGNER_ERRORS.NOT_FOUND);
-  if (values.name !== current.name && current.nameLocked) {
-    return fail('NAME_LOCKED', DESIGNER_ERRORS.NAME_LOCKED);
-  }
 
   const photoPath =
     photo.kind === 'keep' ? current.photoPath : photo.kind === 'set' ? photo.path : null;
@@ -172,8 +117,62 @@ export async function updateDesigner(
     .update(designers)
     .set({ ...values, photoPath })
     .where(and(eq(designers.shopId, shopId), eq(designers.id, designerId)));
+  if (values.name !== current.name) {
+    await renameDesignerCopies(db, shopId, { id: designerId, name: values.name }, now);
+  }
   const replaced = current.photoPath !== null && current.photoPath !== photoPath;
   return ok({ replacedPhotoPath: replaced ? current.photoPath : null });
+}
+
+/**
+ * 이 디자이너의 이름을 복사해 둔 곳 가운데 앞으로 손님에게 보일 것만 새 이름으로 바꾼다(DESIGNER-04).
+ * - 메뉴(숨긴 메뉴 포함)
+ * - 시작 전 판매 전 매물(게시예정·게시중. 손님이 결제 중인 칸 포함)
+ * - 끝나지 않은 게시예정·게시중 시간대의 서비스
+ * 예약된 매물, 지난·마감·취소된 매물, 부분 마감 기록은 그때 이름 그대로 둔다. 같은 시간 예약으로 마감된 매물은
+ * 다시 열 때 지금 이름으로 바꾼다(reopenSameTimeSlots). 디자이너(designer_id)는 그대로라 같은 시간 묶음은 바뀌지 않는다
+ */
+async function renameDesignerCopies(
+  db: Pick<Db, 'select' | 'update'>,
+  shopId: string,
+  designer: { id: string; name: string },
+  now: Date,
+): Promise<void> {
+  const designerName = designer.name;
+  await db
+    .update(menus)
+    .set({ designerName })
+    .where(and(eq(menus.shopId, shopId), eq(menus.designerId, designer.id)));
+  await db
+    .update(slots)
+    .set({ designerName })
+    .where(
+      and(
+        eq(slots.shopId, shopId),
+        eq(slots.designerId, designer.id),
+        inArray(slots.status, ['scheduled', 'published']),
+        gt(slots.startAt, now),
+      ),
+    );
+  const openWindows = db
+    .select({ id: slotWindows.id })
+    .from(slotWindows)
+    .where(
+      and(
+        eq(slotWindows.shopId, shopId),
+        inArray(slotWindows.status, ['scheduled', 'published']),
+        gt(slotWindows.endAt, now),
+      ),
+    );
+  await db
+    .update(slotWindowMenus)
+    .set({ designerName })
+    .where(
+      and(
+        eq(slotWindowMenus.designerId, designer.id),
+        inArray(slotWindowMenus.windowId, openWindows),
+      ),
+    );
 }
 
 /**

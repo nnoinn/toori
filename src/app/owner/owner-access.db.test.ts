@@ -25,7 +25,13 @@ import {
   requestReservationAgreedCancel,
 } from './(console)/reservations/actions';
 import { saveBusinessInfo } from './(console)/settings/business/actions';
-import { reorderDesigners, saveDesigner } from './(console)/settings/designers/actions';
+import {
+  hideDesigner,
+  previewHideDesigner,
+  reorderDesigners,
+  saveDesigner,
+  showDesigner,
+} from './(console)/settings/designers/actions';
 import {
   deleteShopImage,
   reorderStyleImages,
@@ -207,7 +213,7 @@ async function snapshotOf(tx: TestTx, shop: ShopData) {
 }
 
 /**
- * 샵 id를 받는 원장님 서버 함수 25개(docs/security-review.md 3장). target 샵의 id와 그 샵의 메뉴·매물·사진 id로 부른다.
+ * 샵 id를 받는 원장님 서버 함수 28개(docs/security-review.md 3장). target 샵의 id와 그 샵의 메뉴·매물·사진 id로 부른다.
  * 값은 막지 않았다면 실제로 그 샵을 바꿀 값이다
  */
 function shopCalls(target: ShopData) {
@@ -240,6 +246,9 @@ function shopCalls(target: ShopData) {
         { kind: 'remove' },
       ),
     reorderDesigners: () => reorderDesigners(shopId, [designerId]),
+    previewHideDesigner: () => previewHideDesigner(shopId, designerId),
+    hideDesigner: () => hideDesigner(shopId, designerId, 'close'),
+    showDesigner: () => showDesigner(shopId, designerId),
     savePayoutAccount: () =>
       savePayoutAccount(shopId, {
         bankCode: '088',
@@ -283,7 +292,7 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
   });
   afterAll(closeTestDb);
 
-  it('다른 샵 id로 샵 id를 받는 서버 함수 25개를 부르면 모두 FORBIDDEN이고 그 샵은 하나도 바뀌지 않는다', async () => {
+  it('다른 샵 id로 샵 id를 받는 서버 함수 28개를 부르면 모두 FORBIDDEN이고 그 샵은 하나도 바뀌지 않는다', async () => {
     await withRollback(async (tx) => {
       flow.db = tx;
       flow.now = NOW;
@@ -393,6 +402,9 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
             { kind: 'remove' },
           ),
         reorderDesigners: () => reorderDesigners(shopId, [mine.designerId, other.designerId]),
+        previewHideDesigner: () => previewHideDesigner(shopId, other.designerId),
+        hideDesigner: () => hideDesigner(shopId, other.designerId, 'close'),
+        showDesigner: () => showDesigner(shopId, other.designerId),
         deleteShopImage: () => deleteShopImage(shopId, other.imageId),
         reorderStyleImages: () => reorderStyleImages(shopId, [mine.imageId, other.imageId]),
         setShopImageMenu: () => setShopImageMenu(shopId, other.imageId, null),
