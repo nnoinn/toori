@@ -2,7 +2,7 @@
 
 import 'server-only';
 
-import { aliasedTable, and, count, desc, eq, gt, isNull } from 'drizzle-orm';
+import { aliasedTable, and, count, desc, eq, gte, isNull } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { adminProfiles, maintenanceWindows, type MaintenanceMode } from '@/db/schema';
@@ -55,7 +55,7 @@ export async function selectOpenMaintenance(
   now: Date,
 ): Promise<AdminMaintenanceRow | null> {
   const [row] = await selectRows(db)
-    .where(and(isNull(maintenanceWindows.endedAt), gt(maintenanceWindows.endsAt, now)))
+    .where(and(isNull(maintenanceWindows.endedAt), gte(maintenanceWindows.endsAt, now)))
     .limit(1);
   return row ? toRow(row) : null;
 }
