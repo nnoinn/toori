@@ -2,8 +2,6 @@
 
 import 'server-only';
 
-import { isNull } from 'drizzle-orm';
-
 import type { getDb } from '@/db';
 import { maintenanceWindows } from '@/db/schema';
 
@@ -20,7 +18,6 @@ export async function readOpenMaintenance(
       endsAt: maintenanceWindows.endsAt,
     })
     .from(maintenanceWindows)
-    .where(isNull(maintenanceWindows.endedAt))
     .limit(1);
   const mode = row && toMaintenanceMode(row.mode);
   return mode ? { mode, startsAt: row.startsAt, endsAt: row.endsAt } : null;

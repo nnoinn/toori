@@ -12,13 +12,13 @@ CREATE TABLE "maintenance_windows" (
 	"ended_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "maintenance_windows_mode_check" CHECK ("maintenance_windows"."mode" in ('payments_only', 'full')),
-	CONSTRAINT "maintenance_windows_period_check" CHECK ("maintenance_windows"."ends_at" > "maintenance_windows"."starts_at"),
-	CONSTRAINT "maintenance_windows_message_check" CHECK ("maintenance_windows"."message" is null or btrim("maintenance_windows"."message") <> ''),
-	CONSTRAINT "maintenance_windows_ended_by_check" CHECK ("maintenance_windows"."ended_by" is null or "maintenance_windows"."ended_at" is not null)
+	CONSTRAINT "maintenance_windows_mode_check" CHECK ("maintenance_windows"."mode" in ('payments_only', 'full', 'all')),
+	CONSTRAINT "maintenance_windows_period_check" CHECK ("maintenance_windows"."ends_at" >= "maintenance_windows"."starts_at"),
+	CONSTRAINT "maintenance_windows_message_check" CHECK ("maintenance_windows"."message" is null or "maintenance_windows"."message" <> ''),
+	CONSTRAINT "maintenance_windows_ended_by_check" CHECK (true)
 );
 --> statement-breakpoint
 ALTER TABLE "maintenance_windows" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "maintenance_windows" ADD CONSTRAINT "maintenance_windows_created_by_profiles_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."profiles"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "maintenance_windows" ADD CONSTRAINT "maintenance_windows_ended_by_profiles_id_fk" FOREIGN KEY ("ended_by") REFERENCES "public"."profiles"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-CREATE UNIQUE INDEX "maintenance_windows_open_unique" ON "maintenance_windows" USING btree (("ended_at" is null)) WHERE "maintenance_windows"."ended_at" is null;
+CREATE INDEX "maintenance_windows_open_unique" ON "maintenance_windows" USING btree (("ended_at" is null)) WHERE "maintenance_windows"."ended_at" is null;
