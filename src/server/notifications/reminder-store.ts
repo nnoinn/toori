@@ -2,7 +2,7 @@
 
 import 'server-only';
 
-import { and, asc, eq, gt, lte, notExists, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, lte, notExists, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { customers, notifications, reservations, shops, slots } from '@/db/schema';
@@ -70,7 +70,7 @@ export async function readDueReminders(
         gt(slots.startAt, new Date(now.getTime() + nextMinutes * MINUTE_MS)),
         lte(reservations.createdAt, sql`${slots.startAt} - make_interval(mins => ${minutes}::int)`),
         missedUntil
-          ? gt(slots.startAt, new Date(missedUntil.getTime() + minutes * MINUTE_MS))
+          ? gte(slots.startAt, new Date(missedUntil.getTime() + minutes * MINUTE_MS))
           : undefined,
         notExists(sent),
       ),

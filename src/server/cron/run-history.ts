@@ -2,7 +2,7 @@
 
 import 'server-only';
 
-import { and, desc, eq, lt } from 'drizzle-orm';
+import { and, desc, eq, lte } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { type CronJob, cronRuns } from '@/db/schema';
@@ -23,7 +23,7 @@ export async function readRecentRuns(
   return db
     .select({ startedAt: cronRuns.startedAt, summary: cronRuns.summary })
     .from(cronRuns)
-    .where(and(eq(cronRuns.job, job), lt(cronRuns.startedAt, before)))
+    .where(and(eq(cronRuns.job, job), lte(cronRuns.startedAt, before)))
     .orderBy(desc(cronRuns.startedAt))
     .limit(RECENT_RUNS);
 }
