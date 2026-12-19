@@ -60,7 +60,7 @@ export function DesignerHideDialog({
     setError(null);
     startTransition(async () => {
       // 판매 전 매물이 없으면 고를 것이 없으므로 'close'로 부른다(서버 약속)
-      const choice = counts && hasUnsoldListings(counts) ? listings : 'close';
+      const choice: HideListings = 'keep';
       const result = await hideDesigner(shopId, designer.id, choice);
       if (!result.ok) {
         setError(result.error.message);
