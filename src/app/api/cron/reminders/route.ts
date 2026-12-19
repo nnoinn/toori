@@ -3,12 +3,17 @@
 // 예약 작업(src/db/cron/reminders.sql)이 5분마다 부른다.
 // CRON_SECRET이 맞을 때만 실행한다. 합의 후 취소 정리·옵션 환불 넘기기·별점 묻기·방문 처리는 알림을 보내야 해서 같은 5분 작업에 붙였다(새 예약 작업 등록 없이).
 // 자동 처리는 합의 후 취소 정리 뒤에 해서, 답할 기한이 지난 요청이 먼저 끝난 예약을 이번 실행에서 처리한다.
+// 전체 점검(A-117) 중에는 쉬고, 끝난 뒤 첫 실행부터 정한 때에만 도는 다른 작업이 쉬었는지도 보고 대신 돌린다(catch-up.ts).
 
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
-import { recordCronRun } from '@/server/cron/run-log';
-import type { RemindersSummary } from '@/server/cron/summaries';
 import { isCronRequest } from '@/server/cron/auth';
+import { catchUpPausedJob } from '@/server/cron/catch-up';
+import { lastPausedAt } from '@/server/cron/pause-rules';
+import { isPaused } from '@/server/cron/paused';
+import { readRecentRuns } from '@/server/cron/run-history';
+import { runCronJob } from '@/server/cron/run-job';
+import type { RemindersSummary } from '@/server/cron/summaries';
 import { sendDueReminders, sendRatingPrompts } from '@/server/notifications';
 import { escalateDueOptionRefunds, sweepAgreedCancelRequests } from '@/server/refunds';
 import { autoRecordVisits, sendVisitPrompts } from '@/server/visits';
@@ -23,8 +28,10 @@ export async function POST(request: Request) {
   const db = getDb();
   const now = await getRequestNow();
   // 실행 기록을 남긴다(#373 ⑥). 결과는 보낸 개수·정리한 개수만이다. 값을 더하면 summaries.ts와 운영자 예약 작업 화면 이름표도 고친다
-  const result = await recordCronRun(db, 'reminders', now, async (): Promise<RemindersSummary> => {
-    const reminders = await sendDueReminders(db, now);
+  const result = await runCronJob(db, 'reminders', now, async (): Promise<RemindersSummary> => {
+    // 점검 중에 보낼 때가 지난 리마인드는 보내지 않는다(A-117)
+    const missedUntil = lastPausedAt(await readRecentRuns(db, 'reminders', now));
+    const reminders = await sendDueReminders(db, now, { missedUntil });
     const agreedCancels = await sweepAgreedCancelRequests(db, now);
     const optionRefunds = await escalateDueOptionRefunds(db, now);
     const ratingPrompts = await sendRatingPrompts(db, now);
@@ -32,5 +39,7 @@ export async function POST(request: Request) {
     const autoVisits = await autoRecordVisits(db, now);
     return { reminders, agreedCancels, optionRefunds, ratingPrompts, visitPrompts, autoVisits };
   });
+  // 리마인드를 모두 보낸 뒤에 한다. 실패해도 던지지 않는다
+  if (!isPaused(result)) await catchUpPausedJob(db, now);
   return Response.json(result);
 }
