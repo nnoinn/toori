@@ -2,7 +2,7 @@
 -- 주민등록번호 뒷자리를 아직 확인하지 못한 새 등록증의 원본 경로와 다음에 다시 할 시각을 둔다. 가리기를 마치면 줄을 지운다.
 -- 끝내 가리지 못해 원본을 지운 줄(gave_up_at)에는 경로와 다음에 할 시각이 남지 않는다(business_doc_waits_state_check).
 CREATE TABLE "business_doc_waits" (
-	"shop_id" uuid NOT NULL,
+	"shop_id" uuid PRIMARY KEY NOT NULL,
 	"path" text,
 	"reason" text NOT NULL,
 	"uploaded_at" timestamp with time zone NOT NULL,
@@ -13,7 +13,7 @@ CREATE TABLE "business_doc_waits" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "business_doc_waits_reason_check" CHECK ("business_doc_waits"."reason" in ('reviewing', 'ai_limit', 'ai_unavailable')),
 	CONSTRAINT "business_doc_waits_attempts_check" CHECK ("business_doc_waits"."attempts" >= 0),
-	CONSTRAINT "business_doc_waits_state_check" CHECK (("business_doc_waits"."gave_up_at" is null) = ("business_doc_waits"."path" is not null))
+	CONSTRAINT "business_doc_waits_state_check" CHECK (("business_doc_waits"."gave_up_at" is null) = ("business_doc_waits"."path" is not null) and ("business_doc_waits"."gave_up_at" is null) = ("business_doc_waits"."next_try_at" is not null))
 );
 --> statement-breakpoint
 ALTER TABLE "business_doc_waits" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
