@@ -245,7 +245,7 @@ function InviteDialog({
     const request = createShopInvite(shopId, {
       designerId: target.designerId,
       // 디자이너 없이 초대하면 매니저다
-      grantManager: target.designerId === null || grantManager,
+      grantManager: target.designerId === null,
     });
     const url = request.then((result) => {
       if (!result.ok) throw new Error(result.error.code);
