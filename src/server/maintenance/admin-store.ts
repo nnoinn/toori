@@ -2,7 +2,7 @@
 
 import 'server-only';
 
-import { and, eq, gt, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { maintenanceWindows } from '@/db/schema';
@@ -25,7 +25,7 @@ export async function insertMaintenance(
   await db
     .update(maintenanceWindows)
     .set({ endedAt: sql`${maintenanceWindows.endsAt}`, updatedAt: now })
-    .where(and(isNull(maintenanceWindows.endedAt), lt(maintenanceWindows.endsAt, now)));
+    .where(and(isNull(maintenanceWindows.endedAt), lte(maintenanceWindows.endsAt, now)));
   const [row] = await db
     .insert(maintenanceWindows)
     .values(values)
