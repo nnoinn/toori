@@ -58,6 +58,7 @@ test('전체 점검을 켜면 화면은 안내 한 장, API는 503이고, 운영
 
   const admin = await page.goto('/admin/login');
   expect(admin?.status()).toBe(200);
-  // 서명이 없는 결제 알림이라 400이다. 점검(503)에 막히지 않고 웹훅까지 간 것을 본다
-  expect((await page.request.post('/api/webhooks/portone', { data: {} })).status()).toBe(400);
+  // E2E에는 웹훅 비밀값이 없어서(setup/local-supabase.mjs) 웹훅이 '설정 없음'으로 답한다. 점검에 막히지 않고 웹훅까지 간 것을 본다
+  const webhook = await page.request.post('/api/webhooks/portone', { data: {} });
+  expect(await webhook.json()).toEqual({ error: 'NOT_CONFIGURED' });
 });
