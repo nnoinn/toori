@@ -35,6 +35,8 @@ vi.mock('@/server/auth', () => ({ requireCustomer: async () => state.auth }));
 vi.mock('@/db', () => ({
   getDb: () => ({ transaction: (run: (tx: string) => unknown) => run('tx') }),
 }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 vi.mock('@/server/payments/portone', () => ({
   cancelPortOnePayment: async (...args: unknown[]) => {
     state.steps.push('portone');

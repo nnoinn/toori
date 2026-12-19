@@ -42,6 +42,8 @@ vi.mock('@/db', () => ({
     },
   }),
 }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 vi.mock('@/server/admin/action-store', () => ({
   recordAdminAction: async (tx: unknown, row: unknown) => {
     state.steps.push(['action', tx, row]);

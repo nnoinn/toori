@@ -25,6 +25,8 @@ const state = vi.hoisted(() => ({
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => state.now }));
 vi.mock('@/server/auth', () => ({ requireOwner: async () => state.auth }));
 vi.mock('@/db', () => ({ getDb: () => 'db' }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 vi.mock('./refund-store', () => ({
   readRefundTargetForShop: async (reservationId: string, shopId: string) => {
     state.reads.push([reservationId, shopId]);
