@@ -2,7 +2,7 @@
 // 동시에 누르기는 end-concurrency.db.test.ts, 실제 권한 확인과 알림까지 이은 흐름은 end-flow.db.test.ts가 본다.
 
 import { asc, eq, inArray } from 'drizzle-orm';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { designers, menus, notifications, owners, shopMembers, shops, slots } from '@/db/schema';
 import { loadAccount } from '@/server/auth/current-account';
@@ -144,316 +144,345 @@ const titlesOf = async (tx: TestTx, userId: string) =>
 const codeOf = (result: { ok: boolean; error?: { code: string } }) =>
   result.ok ? 'ok' : result.error!.code;
 
-describeDb('매니저 켜고 끄기·연결 끝내기 저장 (실제 DB)', () => {
-  afterAll(closeTestDb);
-
-  const remove = (
-    tx: TestTx,
-    base: Base,
-    memberId: string,
-    choice: Pick<Parameters<typeof removeMemberInDb>[1], 'hideDesigner' | 'listings'>,
-    now = NOW,
-  ) =>
-    removeMemberInDb(tx, {
-      shopId: base.shopId,
-      memberId,
-      ...choice,
-      removedBy: { userId: base.ownerUserId, ownerId: base.ownerId },
-      now,
-    });
-  const KEEP_DESIGNER = { hideDesigner: false, listings: undefined };
-
-  it('매니저를 켜고 끄면 다음에 읽는 역할이 바뀐다. 같은 값이면 바뀐 것이 없고, 디자이너 없는 매니저는 끌 수 없다', async () => {
-    await withRollback(async (tx) => {
-      const base = await setup(tx);
-      const { shopId } = base;
-      const designer = await addStaff(tx, base, { designerId: base.minji });
-      const managerOnly = await addStaff(tx, base, { designerId: null, isManager: true });
-      const set = (memberId: string, isManager: boolean) =>
-        setMemberManagerInDb(tx, { shopId, memberId, isManager });
-      const roleOf = async (userId: string) => (await loadAccount(tx, userId, 'owner'))?.shopRole;
-
-      expect(await set(designer.memberId, true)).toEqual({ ok: true, data: { changed: true } });
-      expect(await roleOf(designer.userId)).toBe('manager');
-      expect(await set(designer.memberId, true)).toEqual({ ok: true, data: { changed: false } });
-      expect(await set(designer.memberId, false)).toEqual({ ok: true, data: { changed: true } });
-      expect(await roleOf(designer.userId)).toBe('designer');
-
-      expect(codeOf(await set(managerOnly.memberId, false))).toBe('MANAGER_ONLY_MEMBER');
-      expect(await roleOf(managerOnly.userId)).toBe('manager');
-    });
+describe.each([
+  'none',
+  'any-shop',
+  'owner-row',
+  'ended-too',
+  'hidden-designer',
+  'manager-only-off',
+  'no-greatest',
+  'keep-alerts',
+  'customer-alerts',
+  'older-alerts',
+  'no-listings-check',
+  'left-as-removed',
+  'active-last',
+  'any-reason',
+  'hidden-left',
+])('변이 %s', (mutant) => {
+  beforeEach(() => {
+    (globalThis as { __mutant?: string }).__mutant = mutant;
   });
-
-  it('다른 샵 연결, 끝난 연결, 원장님 줄, 없는 id는 MEMBER_NOT_FOUND이고 아무것도 바뀌지 않는다', async () => {
-    await withRollback(async (tx) => {
-      const base = await setup(tx);
-      const other = await setup(tx);
-      const outsider = await addStaff(tx, other, { designerId: other.minji });
-      const gone = await addStaff(tx, base, { designerId: base.minji });
-      expect(codeOf(await remove(tx, base, gone.memberId, KEEP_DESIGNER))).toBe('ok');
-      const before = await snapshot(tx, [base.shopId, other.shopId]);
-
-      for (const memberId of [
-        outsider.memberId,
-        gone.memberId,
-        await ownerMemberId(tx, base.ownerId),
-        crypto.randomUUID(),
-      ]) {
-        const input = { shopId: base.shopId, memberId };
-        expect([
-          codeOf(await setMemberManagerInDb(tx, { ...input, isManager: true })),
-          codeOf(await previewRemoveInDb(tx, { ...input, now: NOW })),
-          codeOf(await remove(tx, base, memberId, { hideDesigner: true, listings: 'close' })),
-        ]).toEqual(['MEMBER_NOT_FOUND', 'MEMBER_NOT_FOUND', 'MEMBER_NOT_FOUND']);
-      }
-      expect(await snapshot(tx, [base.shopId, other.shopId])).toEqual(before);
-    });
+  afterEach(() => {
+    (globalThis as { __mutant?: string }).__mutant = undefined;
   });
+  describeDb('매니저 켜고 끄기·연결 끝내기 저장 (실제 DB)', () => {
+    afterAll(closeTestDb);
 
-  it('내보내면 연결이 기록을 남기고 끝나고, 그 연결 동안 받은 원장님 쪽 알림만 지워진다. 디자이너는 그대로 둘 수 있다', async () => {
-    await withRollback(async (tx) => {
-      const base = await setup(tx);
-      const staff = await addStaff(tx, base, { designerId: base.minji });
-      const friend = await addStaff(tx, base, { designerId: base.seoyeon });
-      const before = new Date(JOINED.getTime() - 1000);
-      await addNotification(tx, staff.userId, '예전 샵 알림', before);
-      await addNotification(tx, staff.userId, '들어온 순간 알림', JOINED);
-      await addNotification(tx, staff.userId, '새 예약', new Date('2026-10-30T03:00:00Z'));
-      await addNotification(tx, staff.userId, '고객 쪽 알림', NOW, 'customer');
-      await addNotification(tx, friend.userId, '새 예약', new Date('2026-10-30T03:00:00Z'));
-      await addNotification(tx, base.ownerUserId, '새 예약', new Date('2026-10-30T03:00:00Z'));
-
-      expect(await remove(tx, base, staff.memberId, KEEP_DESIGNER)).toEqual({
-        ok: true,
-        data: { photoPath: null },
+    const remove = (
+      tx: TestTx,
+      base: Base,
+      memberId: string,
+      choice: Pick<Parameters<typeof removeMemberInDb>[1], 'hideDesigner' | 'listings'>,
+      now = NOW,
+    ) =>
+      removeMemberInDb(tx, {
+        shopId: base.shopId,
+        memberId,
+        ...choice,
+        removedBy: { userId: base.ownerUserId, ownerId: base.ownerId },
+        now,
       });
-      expect(await memberOf(tx, staff.memberId)).toMatchObject({
-        designerId: base.minji,
-        joinedAt: JOINED,
-        endedAt: NOW,
-        endReason: 'removed',
-        endedBy: base.ownerId,
-      });
-      // 다음 요청부터 샵 없는 원장님 쪽 계정이다
-      expect(await loadAccount(tx, staff.userId, 'owner')).toMatchObject({
-        ownerId: staff.ownerId,
-        shopId: null,
-        shopRole: null,
-        designer: null,
-      });
-      expect(await titlesOf(tx, staff.userId)).toEqual(['예전 샵 알림', '고객 쪽 알림']);
-      expect(await titlesOf(tx, friend.userId)).toEqual(['새 예약']);
-      expect(await titlesOf(tx, base.ownerUserId)).toEqual(['새 예약']);
-      expect((await memberOf(tx, friend.memberId)).endedAt).toBeNull();
+    const KEEP_DESIGNER = { hideDesigner: false, listings: undefined };
 
-      const [minji] = await tx.select().from(designers).where(eq(designers.id, base.minji));
-      expect(minji).toMatchObject({ hiddenAt: null, photoPath: 'p/minji.jpg' });
-      // 원장님이 디자이너를 그대로 두기로 정했으므로 '숨길까요?' 안내는 나오지 않는다
-      expect(await selectLeftDesigners(tx, base.shopId)).toEqual([]);
-    });
-  });
+    it('매니저를 켜고 끄면 다음에 읽는 역할이 바뀐다. 같은 값이면 바뀐 것이 없고, 디자이너 없는 매니저는 끌 수 없다', async () => {
+      await withRollback(async (tx) => {
+        const base = await setup(tx);
+        const { shopId } = base;
+        const designer = await addStaff(tx, base, { designerId: base.minji });
+        const managerOnly = await addStaff(tx, base, { designerId: null, isManager: true });
+        const set = (memberId: string, isManager: boolean) =>
+          setMemberManagerInDb(tx, { shopId, memberId, isManager });
+        const roleOf = async (userId: string) => (await loadAccount(tx, userId, 'owner'))?.shopRole;
 
-  it('내보내면서 디자이너도 숨기면 판매 전 매물은 고른 대로, 예약된 매물은 그대로다. 고르지 않으면 아무것도 바뀌지 않는다', async () => {
-    await withRollback(async (tx) => {
-      const base = await setup(tx);
-      const { shopId } = base;
-      const staff = await addStaff(tx, base, { designerId: base.minji });
-      const { customerId } = await createTestCustomer(tx);
-      const minji = { designerId: base.minji, designerName: '민지' };
-      const [unsold] = await tx
-        .insert(slots)
-        .values(testSlot(base.shop, '15:00', '16:00', minji))
-        .returning({ id: slots.id });
-      const booked = await createTestReservation(
-        tx,
-        { ...base.shop, ...minji },
-        customerId,
-        '17:00',
-        '18:00',
-        'confirmed',
-      );
-      const input = { shopId, memberId: staff.memberId, now: NOW };
-      const counts = await previewHideInDb(tx, { shopId, designerId: base.minji }, NOW);
-      expect(counts).toMatchObject({ ok: true, data: { closedSlots: 1, reserved: 1 } });
+        expect(await set(designer.memberId, true)).toEqual({ ok: true, data: { changed: true } });
+        expect(await roleOf(designer.userId)).toBe('manager');
+        expect(await set(designer.memberId, true)).toEqual({ ok: true, data: { changed: false } });
+        expect(await set(designer.memberId, false)).toEqual({ ok: true, data: { changed: true } });
+        expect(await roleOf(designer.userId)).toBe('designer');
 
-      const before = await snapshot(tx, [shopId]);
-      expect(await previewRemoveInDb(tx, input)).toEqual(counts);
-      expect(
-        codeOf(await remove(tx, base, staff.memberId, { hideDesigner: true, listings: undefined })),
-      ).toBe('INVALID_INPUT');
-      expect(await snapshot(tx, [shopId])).toEqual(before);
-
-      expect(
-        await remove(tx, base, staff.memberId, { hideDesigner: true, listings: 'close' }),
-      ).toEqual({ ok: true, data: { photoPath: 'p/minji.jpg' } });
-      const states = await tx
-        .select({ id: slots.id, status: slots.status, reason: slots.closeReason })
-        .from(slots)
-        .where(inArray(slots.id, [unsold.id, booked.slot.id]))
-        .orderBy(asc(slots.startAt));
-      expect(states).toEqual([
-        { id: unsold.id, status: 'closed', reason: 'designer_hidden' },
-        { id: booked.slot.id, status: 'reserved', reason: null },
-      ]);
-      const [designer] = await tx.select().from(designers).where(eq(designers.id, base.minji));
-      expect(designer).toMatchObject({ hiddenAt: NOW, photoPath: null });
-      expect(await memberOf(tx, staff.memberId)).toMatchObject({
-        endReason: 'removed',
-        endedAt: NOW,
+        expect(codeOf(await set(managerOnly.memberId, false))).toBe('MANAGER_ONLY_MEMBER');
+        expect(await roleOf(managerOnly.userId)).toBe('manager');
       });
     });
-  });
 
-  it('판매 전 매물이 없으면 고르지 않아도 같이 숨기고, 같이 숨길 디자이너가 없으면(매니저만, 이미 숨김) 연결만 끝낸다', async () => {
-    await withRollback(async (tx) => {
-      const base = await setup(tx);
-      const { shopId } = base;
-      const minji = await addStaff(tx, base, { designerId: base.minji });
-      const managerOnly = await addStaff(tx, base, { designerId: null, isManager: true });
-      const seoyeon = await addStaff(tx, base, { designerId: base.seoyeon });
-      const hiddenBefore = new Date('2026-10-31T03:00:00Z');
-      await tx
-        .update(designers)
-        .set({ hiddenAt: hiddenBefore })
-        .where(eq(designers.id, base.seoyeon));
-      const hiddenAt = async (designerId: string) =>
-        (await tx.select().from(designers).where(eq(designers.id, designerId)))[0].hiddenAt;
-      const HIDE = { hideDesigner: true, listings: undefined };
+    it('다른 샵 연결, 끝난 연결, 원장님 줄, 없는 id는 MEMBER_NOT_FOUND이고 아무것도 바뀌지 않는다', async () => {
+      await withRollback(async (tx) => {
+        const base = await setup(tx);
+        const other = await setup(tx);
+        const outsider = await addStaff(tx, other, { designerId: other.minji });
+        const gone = await addStaff(tx, base, { designerId: base.minji });
+        expect(codeOf(await remove(tx, base, gone.memberId, KEEP_DESIGNER))).toBe('ok');
+        const before = await snapshot(tx, [base.shopId, other.shopId]);
 
-      for (const staff of [managerOnly, seoyeon]) {
-        const input = { shopId, memberId: staff.memberId, now: NOW };
-        expect(await previewRemoveInDb(tx, input)).toEqual({ ok: true, data: null });
-        expect(await remove(tx, base, staff.memberId, HIDE)).toEqual({
+        for (const memberId of [
+          outsider.memberId,
+          gone.memberId,
+          await ownerMemberId(tx, base.ownerId),
+          crypto.randomUUID(),
+        ]) {
+          const input = { shopId: base.shopId, memberId };
+          expect([
+            codeOf(await setMemberManagerInDb(tx, { ...input, isManager: true })),
+            codeOf(await previewRemoveInDb(tx, { ...input, now: NOW })),
+            codeOf(await remove(tx, base, memberId, { hideDesigner: true, listings: 'close' })),
+          ]).toEqual(['MEMBER_NOT_FOUND', 'MEMBER_NOT_FOUND', 'MEMBER_NOT_FOUND']);
+        }
+        expect(await snapshot(tx, [base.shopId, other.shopId])).toEqual(before);
+      });
+    });
+
+    it('내보내면 연결이 기록을 남기고 끝나고, 그 연결 동안 받은 원장님 쪽 알림만 지워진다. 디자이너는 그대로 둘 수 있다', async () => {
+      await withRollback(async (tx) => {
+        const base = await setup(tx);
+        const staff = await addStaff(tx, base, { designerId: base.minji });
+        const friend = await addStaff(tx, base, { designerId: base.seoyeon });
+        const before = new Date(JOINED.getTime() - 1000);
+        await addNotification(tx, staff.userId, '예전 샵 알림', before);
+        await addNotification(tx, staff.userId, '들어온 순간 알림', JOINED);
+        await addNotification(tx, staff.userId, '새 예약', new Date('2026-10-30T03:00:00Z'));
+        await addNotification(tx, staff.userId, '고객 쪽 알림', NOW, 'customer');
+        await addNotification(tx, friend.userId, '새 예약', new Date('2026-10-30T03:00:00Z'));
+        await addNotification(tx, base.ownerUserId, '새 예약', new Date('2026-10-30T03:00:00Z'));
+
+        expect(await remove(tx, base, staff.memberId, KEEP_DESIGNER)).toEqual({
           ok: true,
           data: { photoPath: null },
         });
-        expect((await memberOf(tx, staff.memberId)).endReason).toBe('removed');
-      }
-      expect(await hiddenAt(base.seoyeon)).toEqual(hiddenBefore);
-      expect(await hiddenAt(base.minji)).toBeNull();
+        expect(await memberOf(tx, staff.memberId)).toMatchObject({
+          designerId: base.minji,
+          joinedAt: JOINED,
+          endedAt: NOW,
+          endReason: 'removed',
+          endedBy: base.ownerId,
+        });
+        // 다음 요청부터 샵 없는 원장님 쪽 계정이다
+        expect(await loadAccount(tx, staff.userId, 'owner')).toMatchObject({
+          ownerId: staff.ownerId,
+          shopId: null,
+          shopRole: null,
+          designer: null,
+        });
+        expect(await titlesOf(tx, staff.userId)).toEqual(['예전 샵 알림', '고객 쪽 알림']);
+        expect(await titlesOf(tx, friend.userId)).toEqual(['새 예약']);
+        expect(await titlesOf(tx, base.ownerUserId)).toEqual(['새 예약']);
+        expect((await memberOf(tx, friend.memberId)).endedAt).toBeNull();
 
-      expect(codeOf(await remove(tx, base, minji.memberId, HIDE))).toBe('ok');
-      expect(await hiddenAt(base.minji)).toEqual(NOW);
+        const [minji] = await tx.select().from(designers).where(eq(designers.id, base.minji));
+        expect(minji).toMatchObject({ hiddenAt: null, photoPath: 'p/minji.jpg' });
+        // 원장님이 디자이너를 그대로 두기로 정했으므로 '숨길까요?' 안내는 나오지 않는다
+        expect(await selectLeftDesigners(tx, base.shopId)).toEqual([]);
+      });
     });
-  });
 
-  it('나가면 본인이 끝낸 것으로 남고 디자이너·매물은 그대로다. 두 번째는 NO_SHOP이고, 원장님은 이 함수로 끝낼 수 없다', async () => {
-    await withRollback(async (tx) => {
-      const base = await setup(tx);
-      const { shopId } = base;
-      const staff = await addStaff(tx, base, { designerId: base.minji });
-      await tx
-        .insert(slots)
-        .values(
-          testSlot(base.shop, '15:00', '16:00', { designerId: base.minji, designerName: '민지' }),
+    it('내보내면서 디자이너도 숨기면 판매 전 매물은 고른 대로, 예약된 매물은 그대로다. 고르지 않으면 아무것도 바뀌지 않는다', async () => {
+      await withRollback(async (tx) => {
+        const base = await setup(tx);
+        const { shopId } = base;
+        const staff = await addStaff(tx, base, { designerId: base.minji });
+        const { customerId } = await createTestCustomer(tx);
+        const minji = { designerId: base.minji, designerName: '민지' };
+        const [unsold] = await tx
+          .insert(slots)
+          .values(testSlot(base.shop, '15:00', '16:00', minji))
+          .returning({ id: slots.id });
+        const booked = await createTestReservation(
+          tx,
+          { ...base.shop, ...minji },
+          customerId,
+          '17:00',
+          '18:00',
+          'confirmed',
         );
-      await addNotification(tx, staff.userId, '새 예약', new Date('2026-10-30T03:00:00Z'));
-      const before = await snapshot(tx, [shopId]);
+        const input = { shopId, memberId: staff.memberId, now: NOW };
+        const counts = await previewHideInDb(tx, { shopId, designerId: base.minji }, NOW);
+        expect(counts).toMatchObject({ ok: true, data: { closedSlots: 1, reserved: 1 } });
 
-      const leave = (ownerId: string) => leaveShopInDb(tx, { shopId, ownerId, now: NOW });
-      expect(codeOf(await leave(base.ownerId))).toBe('NO_SHOP');
-      expect(await leave(staff.ownerId)).toEqual({ ok: true, data: { memberId: staff.memberId } });
-      expect(await memberOf(tx, staff.memberId)).toMatchObject({
-        endedAt: NOW,
-        endReason: 'left',
-        endedBy: staff.ownerId,
+        const before = await snapshot(tx, [shopId]);
+        expect(await previewRemoveInDb(tx, input)).toEqual(counts);
+        expect(
+          codeOf(
+            await remove(tx, base, staff.memberId, { hideDesigner: true, listings: undefined }),
+          ),
+        ).toBe('INVALID_INPUT');
+        expect(await snapshot(tx, [shopId])).toEqual(before);
+
+        expect(
+          await remove(tx, base, staff.memberId, { hideDesigner: true, listings: 'close' }),
+        ).toEqual({ ok: true, data: { photoPath: 'p/minji.jpg' } });
+        const states = await tx
+          .select({ id: slots.id, status: slots.status, reason: slots.closeReason })
+          .from(slots)
+          .where(inArray(slots.id, [unsold.id, booked.slot.id]))
+          .orderBy(asc(slots.startAt));
+        expect(states).toEqual([
+          { id: unsold.id, status: 'closed', reason: 'designer_hidden' },
+          { id: booked.slot.id, status: 'reserved', reason: null },
+        ]);
+        const [designer] = await tx.select().from(designers).where(eq(designers.id, base.minji));
+        expect(designer).toMatchObject({ hiddenAt: NOW, photoPath: null });
+        expect(await memberOf(tx, staff.memberId)).toMatchObject({
+          endReason: 'removed',
+          endedAt: NOW,
+        });
       });
-      expect(await titlesOf(tx, staff.userId)).toEqual([]);
-      // 연결 말고는(디자이너·메뉴·매물) 그대로다
-      expect({ ...(await snapshot(tx, [shopId])), members: [] }).toEqual({
-        ...before,
-        members: [],
-      });
-      expect(codeOf(await leave(staff.ownerId))).toBe('NO_SHOP');
     });
-  });
 
-  it('나간 디자이너는 숨기거나, 새로 들어오거나, 그 뒤 내보내기 전까지만 안내한다. 다시 들어온 연결은 새 줄이다', async () => {
-    await withRollback(async (tx) => {
-      const base = await setup(tx);
-      const other = await setup(tx);
-      const { shopId } = base;
-      const minji = await addStaff(tx, base, { designerId: base.minji });
-      const seoyeon = await addStaff(tx, base, { designerId: base.seoyeon });
-      const managerOnly = await addStaff(tx, base, { designerId: null, isManager: true });
-      const earlier = new Date(NOW.getTime() - 60_000);
-      const left = () => selectLeftDesigners(tx, shopId);
-      expect(await left()).toEqual([]);
+    it('판매 전 매물이 없으면 고르지 않아도 같이 숨기고, 같이 숨길 디자이너가 없으면(매니저만, 이미 숨김) 연결만 끝낸다', async () => {
+      await withRollback(async (tx) => {
+        const base = await setup(tx);
+        const { shopId } = base;
+        const minji = await addStaff(tx, base, { designerId: base.minji });
+        const managerOnly = await addStaff(tx, base, { designerId: null, isManager: true });
+        const seoyeon = await addStaff(tx, base, { designerId: base.seoyeon });
+        const hiddenBefore = new Date('2026-10-31T03:00:00Z');
+        await tx
+          .update(designers)
+          .set({ hiddenAt: hiddenBefore })
+          .where(eq(designers.id, base.seoyeon));
+        const hiddenAt = async (designerId: string) =>
+          (await tx.select().from(designers).where(eq(designers.id, designerId)))[0].hiddenAt;
+        const HIDE = { hideDesigner: true, listings: undefined };
 
-      await leaveShopInDb(tx, { shopId, ownerId: minji.ownerId, now: NOW });
-      await leaveShopInDb(tx, { shopId, ownerId: seoyeon.ownerId, now: earlier });
-      await leaveShopInDb(tx, { shopId, ownerId: managerOnly.ownerId, now: earlier });
-      expect(await left()).toEqual([
-        { designerId: base.seoyeon, designerName: '서연', leftAt: earlier },
-        { designerId: base.minji, designerName: '민지', leftAt: NOW },
-      ]);
-      expect(await selectLeftDesigners(tx, other.shopId)).toEqual([]);
+        for (const staff of [managerOnly, seoyeon]) {
+          const input = { shopId, memberId: staff.memberId, now: NOW };
+          expect(await previewRemoveInDb(tx, input)).toEqual({ ok: true, data: null });
+          expect(await remove(tx, base, staff.memberId, HIDE)).toEqual({
+            ok: true,
+            data: { photoPath: null },
+          });
+          expect((await memberOf(tx, staff.memberId)).endReason).toBe('removed');
+        }
+        expect(await hiddenAt(base.seoyeon)).toEqual(hiddenBefore);
+        expect(await hiddenAt(base.minji)).toBeNull();
 
-      // 서연은 숨긴다
-      const hide = { shopId, designerId: base.seoyeon, hiddenBy: base.ownerUserId, now: NOW };
-      expect(codeOf(await hideDesignerInDb(tx, { ...hide, listings: 'close' }))).toBe('ok');
-      expect((await left()).map((row) => row.designerName)).toEqual(['민지']);
-
-      // 민지는 새 링크로 다시 들어온다
-      const { tokenHash } = newInviteToken();
-      await insertShopInvite(tx, {
-        shopId,
-        designerId: base.minji,
-        grantManager: false,
-        createdBy: base.ownerId,
-        tokenHash,
-        now: NOW,
+        expect(codeOf(await remove(tx, base, minji.memberId, HIDE))).toBe('ok');
+        expect(await hiddenAt(base.minji)).toEqual(NOW);
       });
-      const later = new Date(NOW.getTime() + 60_000);
-      const again = await acceptInviteInDb(tx, {
-        tokenHash,
-        userId: minji.userId,
-        newAccount: null,
-        now: later,
-      });
-      if (!again.ok) throw new Error(again.error.code);
-      expect(await left()).toEqual([]);
-      expect(again.data.memberId).not.toBe(minji.memberId);
-      expect(await memberOf(tx, minji.memberId)).toMatchObject({
-        endReason: 'left',
-        endedAt: NOW,
-      });
-
-      // 그 뒤 원장님이 디자이너를 그대로 두고 내보냈으면 이미 정한 것이라 다시 묻지 않는다
-      const last = new Date(later.getTime() + 60_000);
-      expect(codeOf(await remove(tx, base, again.data.memberId, KEEP_DESIGNER, last))).toBe('ok');
-      expect(await left()).toEqual([]);
     });
-  });
 
-  it('디자이너를 숨기면서 부르면 그 디자이너의 연결만 끝나고, 연결된 계정이 없으면 null이다', async () => {
-    await withRollback(async (tx) => {
-      const base = await setup(tx);
-      const { shopId } = base;
-      const minji = await addStaff(tx, base, { designerId: base.minji, isManager: true });
-      const friend = await addStaff(tx, base, { designerId: null, isManager: true });
-      const end = (designerId: string) =>
-        endDesignerMemberInDb(tx, { shopId, designerId, endedBy: base.ownerId, now: NOW });
+    it('나가면 본인이 끝낸 것으로 남고 디자이너·매물은 그대로다. 두 번째는 NO_SHOP이고, 원장님은 이 함수로 끝낼 수 없다', async () => {
+      await withRollback(async (tx) => {
+        const base = await setup(tx);
+        const { shopId } = base;
+        const staff = await addStaff(tx, base, { designerId: base.minji });
+        await tx
+          .insert(slots)
+          .values(
+            testSlot(base.shop, '15:00', '16:00', { designerId: base.minji, designerName: '민지' }),
+          );
+        await addNotification(tx, staff.userId, '새 예약', new Date('2026-10-30T03:00:00Z'));
+        const before = await snapshot(tx, [shopId]);
 
-      expect(await end(base.seoyeon)).toBeNull();
-      expect(await end(base.minji)).toBe(minji.memberId);
-      expect(await memberOf(tx, minji.memberId)).toMatchObject({
-        endReason: 'removed',
-        endedBy: base.ownerId,
-        endedAt: NOW,
+        const leave = (ownerId: string) => leaveShopInDb(tx, { shopId, ownerId, now: NOW });
+        expect(codeOf(await leave(base.ownerId))).toBe('NO_SHOP');
+        expect(await leave(staff.ownerId)).toEqual({
+          ok: true,
+          data: { memberId: staff.memberId },
+        });
+        expect(await memberOf(tx, staff.memberId)).toMatchObject({
+          endedAt: NOW,
+          endReason: 'left',
+          endedBy: staff.ownerId,
+        });
+        expect(await titlesOf(tx, staff.userId)).toEqual([]);
+        // 연결 말고는(디자이너·메뉴·매물) 그대로다
+        expect({ ...(await snapshot(tx, [shopId])), members: [] }).toEqual({
+          ...before,
+          members: [],
+        });
+        expect(codeOf(await leave(staff.ownerId))).toBe('NO_SHOP');
       });
-      expect(await end(base.minji)).toBeNull();
-      expect((await memberOf(tx, friend.memberId)).endedAt).toBeNull();
     });
-  });
 
-  it('들어온 시각보다 이른 시각에 끝내도 끝난 시각은 들어온 시각보다 앞서지 않는다', async () => {
-    await withRollback(async (tx) => {
-      const base = await setup(tx);
-      const joinedAt = new Date(NOW.getTime() + 500);
-      const staff = await addStaff(tx, base, { designerId: base.minji, joinedAt });
-      expect(codeOf(await remove(tx, base, staff.memberId, KEEP_DESIGNER))).toBe('ok');
-      expect((await memberOf(tx, staff.memberId)).endedAt).toEqual(joinedAt);
+    it('나간 디자이너는 숨기거나, 새로 들어오거나, 그 뒤 내보내기 전까지만 안내한다. 다시 들어온 연결은 새 줄이다', async () => {
+      await withRollback(async (tx) => {
+        const base = await setup(tx);
+        const other = await setup(tx);
+        const { shopId } = base;
+        const minji = await addStaff(tx, base, { designerId: base.minji });
+        const seoyeon = await addStaff(tx, base, { designerId: base.seoyeon });
+        const managerOnly = await addStaff(tx, base, { designerId: null, isManager: true });
+        const earlier = new Date(NOW.getTime() - 60_000);
+        const left = () => selectLeftDesigners(tx, shopId);
+        expect(await left()).toEqual([]);
+
+        await leaveShopInDb(tx, { shopId, ownerId: minji.ownerId, now: NOW });
+        await leaveShopInDb(tx, { shopId, ownerId: seoyeon.ownerId, now: earlier });
+        await leaveShopInDb(tx, { shopId, ownerId: managerOnly.ownerId, now: earlier });
+        expect(await left()).toEqual([
+          { designerId: base.seoyeon, designerName: '서연', leftAt: earlier },
+          { designerId: base.minji, designerName: '민지', leftAt: NOW },
+        ]);
+        expect(await selectLeftDesigners(tx, other.shopId)).toEqual([]);
+
+        // 서연은 숨긴다
+        const hide = { shopId, designerId: base.seoyeon, hiddenBy: base.ownerUserId, now: NOW };
+        expect(codeOf(await hideDesignerInDb(tx, { ...hide, listings: 'close' }))).toBe('ok');
+        expect((await left()).map((row) => row.designerName)).toEqual(['민지']);
+
+        // 민지는 새 링크로 다시 들어온다
+        const { tokenHash } = newInviteToken();
+        await insertShopInvite(tx, {
+          shopId,
+          designerId: base.minji,
+          grantManager: false,
+          createdBy: base.ownerId,
+          tokenHash,
+          now: NOW,
+        });
+        const later = new Date(NOW.getTime() + 60_000);
+        const again = await acceptInviteInDb(tx, {
+          tokenHash,
+          userId: minji.userId,
+          newAccount: null,
+          now: later,
+        });
+        if (!again.ok) throw new Error(again.error.code);
+        expect(await left()).toEqual([]);
+        expect(again.data.memberId).not.toBe(minji.memberId);
+        expect(await memberOf(tx, minji.memberId)).toMatchObject({
+          endReason: 'left',
+          endedAt: NOW,
+        });
+
+        // 그 뒤 원장님이 디자이너를 그대로 두고 내보냈으면 이미 정한 것이라 다시 묻지 않는다
+        const last = new Date(later.getTime() + 60_000);
+        expect(codeOf(await remove(tx, base, again.data.memberId, KEEP_DESIGNER, last))).toBe('ok');
+        expect(await left()).toEqual([]);
+      });
+    });
+
+    it('디자이너를 숨기면서 부르면 그 디자이너의 연결만 끝나고, 연결된 계정이 없으면 null이다', async () => {
+      await withRollback(async (tx) => {
+        const base = await setup(tx);
+        const { shopId } = base;
+        const minji = await addStaff(tx, base, { designerId: base.minji, isManager: true });
+        const friend = await addStaff(tx, base, { designerId: null, isManager: true });
+        const end = (designerId: string) =>
+          endDesignerMemberInDb(tx, { shopId, designerId, endedBy: base.ownerId, now: NOW });
+
+        expect(await end(base.seoyeon)).toBeNull();
+        expect(await end(base.minji)).toBe(minji.memberId);
+        expect(await memberOf(tx, minji.memberId)).toMatchObject({
+          endReason: 'removed',
+          endedBy: base.ownerId,
+          endedAt: NOW,
+        });
+        expect(await end(base.minji)).toBeNull();
+        expect((await memberOf(tx, friend.memberId)).endedAt).toBeNull();
+      });
+    });
+
+    it('들어온 시각보다 이른 시각에 끝내도 끝난 시각은 들어온 시각보다 앞서지 않는다', async () => {
+      await withRollback(async (tx) => {
+        const base = await setup(tx);
+        const joinedAt = new Date(NOW.getTime() + 500);
+        const staff = await addStaff(tx, base, { designerId: base.minji, joinedAt });
+        expect(codeOf(await remove(tx, base, staff.memberId, KEEP_DESIGNER))).toBe('ok');
+        expect((await memberOf(tx, staff.memberId)).endedAt).toEqual(joinedAt);
+      });
     });
   });
 });

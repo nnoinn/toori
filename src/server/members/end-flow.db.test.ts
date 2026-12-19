@@ -2,7 +2,7 @@
 // 권한 확인과 알림 기록은 진짜를 쓰고, 로그인·요청 시각은 tests/flows/fakes의 가짜를 쓴다. 디자이너 사진이 없어서 Storage는 부르지 않는다
 
 import { asc, eq } from 'drizzle-orm';
-import { afterAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hideDesigner } from '@/app/owner/(console)/settings/designers/actions';
 import { notifications, owners, shopMembers, shops } from '@/db/schema';
@@ -93,95 +93,103 @@ const eventsOf = async (tx: TestTx, userId: string) =>
       .orderBy(asc(notifications.createdAt))
   ).map((row) => row.event);
 
-describeDb('내보내기·나가기 흐름 (S-415, 실제 DB)', () => {
+describe.each(['none', 'hide-keeps-member', 'keep-alerts'])('변이 %s', (mutant) => {
   beforeEach(() => {
-    resetFlow();
+    (globalThis as { __mutant?: string }).__mutant = mutant;
   });
-  afterAll(closeTestDb);
-
-  it('매니저·디자이너와 다른 샵 원장님은 매니저 켜기·내보내기·나간 디자이너 보기를 할 수 없다', async () => {
-    await withRollback(async (tx) => {
-      const { shopId, designer, manager } = await setup(tx);
-      const other = await createTestShop(tx, { status: 'approved' });
-      const callAll = async () => [
-        codeOf(await setMemberManager(shopId, designer.memberId, true)),
-        codeOf(await previewRemoveMember(shopId, designer.memberId)),
-        codeOf(await removeMember(shopId, designer.memberId, { hideDesigner: false })),
-        codeOf(await listLeftDesigners(shopId)),
-      ];
-      for (const [userId, code] of [
-        [manager.userId, 'OWNER_ONLY'],
-        [designer.userId, 'OWNER_ONLY'],
-        [other.createdBy, 'FORBIDDEN'],
-      ]) {
-        signIn(userId, 'owner');
-        expect(await callAll()).toEqual([code, code, code, code]);
-      }
-      const rows = await tx
-        .select({ isManager: shopMembers.isManager, endedAt: shopMembers.endedAt })
-        .from(shopMembers)
-        .where(eq(shopMembers.id, designer.memberId));
-      expect(rows).toEqual([{ isManager: false, endedAt: null }]);
+  afterEach(() => {
+    (globalThis as { __mutant?: string }).__mutant = undefined;
+  });
+  describeDb('내보내기·나가기 흐름 (S-415, 실제 DB)', () => {
+    beforeEach(() => {
+      resetFlow();
     });
-  });
+    afterAll(closeTestDb);
 
-  it('매니저를 켜면 다음 요청부터 매니저이고 알림이 간다. 내보내면 다음 요청부터 막히고 내보냈다는 알림만 남는다', async () => {
-    await withRollback(async (tx) => {
-      const { shopId, ownerUserId, designer } = await setup(tx);
-      signIn(designer.userId, 'owner');
-      expect(codeOf(await requireManager())).toBe('MANAGER_ONLY');
-
-      signIn(ownerUserId, 'owner');
-      expect(codeOf(await setMemberManager(shopId, designer.memberId, true))).toBe('ok');
-      await runAfterTasks();
-      signIn(designer.userId, 'owner');
-      expect(codeOf(await requireManager())).toBe('ok');
-      expect(await eventsOf(tx, designer.userId)).toEqual(['member.manager_changed']);
-
-      signIn(ownerUserId, 'owner');
-      expect(codeOf(await removeMember(shopId, designer.memberId, { hideDesigner: false }))).toBe(
-        'ok',
-      );
-      await runAfterTasks();
-      signIn(designer.userId, 'owner');
-      expect(codeOf(await requireMember())).toBe('NO_SHOP');
-      expect(await eventsOf(tx, designer.userId)).toEqual(['member.removed']);
-    });
-  });
-
-  it('디자이너가 나가면 원장님에게 알림이 가고 대시보드 안내에 나온다. 원장님은 나갈 수 없다', async () => {
-    await withRollback(async (tx) => {
-      const { shopId, ownerUserId, minji, designer } = await setup(tx);
-      signIn(ownerUserId, 'owner');
-      expect(codeOf(await leaveShop())).toBe('OWNER_CANNOT_LEAVE');
-
-      signIn(designer.userId, 'owner');
-      expect(codeOf(await leaveShop())).toBe('ok');
-      expect(codeOf(await leaveShop())).toBe('NO_SHOP');
-      await runAfterTasks();
-      expect(await eventsOf(tx, designer.userId)).toEqual([]);
-
-      signIn(ownerUserId, 'owner');
-      expect(await eventsOf(tx, ownerUserId)).toEqual(['member.left']);
-      expect(await listLeftDesigners(shopId)).toEqual({
-        ok: true,
-        data: [{ designerId: minji, designerName: '민지', leftAt: NOW }],
+    it('매니저·디자이너와 다른 샵 원장님은 매니저 켜기·내보내기·나간 디자이너 보기를 할 수 없다', async () => {
+      await withRollback(async (tx) => {
+        const { shopId, designer, manager } = await setup(tx);
+        const other = await createTestShop(tx, { status: 'approved' });
+        const callAll = async () => [
+          codeOf(await setMemberManager(shopId, designer.memberId, true)),
+          codeOf(await previewRemoveMember(shopId, designer.memberId)),
+          codeOf(await removeMember(shopId, designer.memberId, { hideDesigner: false })),
+          codeOf(await listLeftDesigners(shopId)),
+        ];
+        for (const [userId, code] of [
+          [manager.userId, 'OWNER_ONLY'],
+          [designer.userId, 'OWNER_ONLY'],
+          [other.createdBy, 'FORBIDDEN'],
+        ]) {
+          signIn(userId, 'owner');
+          expect(await callAll()).toEqual([code, code, code, code]);
+        }
+        const rows = await tx
+          .select({ isManager: shopMembers.isManager, endedAt: shopMembers.endedAt })
+          .from(shopMembers)
+          .where(eq(shopMembers.id, designer.memberId));
+        expect(rows).toEqual([{ isManager: false, endedAt: null }]);
       });
     });
-  });
 
-  it('원장님이 계정이 연결된 디자이너를 숨기면 그 계정의 연결도 끝나고 알림이 간다. 다른 계정은 그대로다', async () => {
-    await withRollback(async (tx) => {
-      const { shopId, ownerUserId, minji, designer, manager } = await setup(tx);
-      signIn(ownerUserId, 'owner');
-      expect(codeOf(await hideDesigner(shopId, minji, 'close'))).toBe('ok');
-      await runAfterTasks();
-      signIn(designer.userId, 'owner');
-      expect(codeOf(await requireMember())).toBe('NO_SHOP');
-      expect(await eventsOf(tx, designer.userId)).toEqual(['member.removed']);
-      signIn(manager.userId, 'owner');
-      expect(codeOf(await requireManager())).toBe('ok');
-      expect(await eventsOf(tx, manager.userId)).toEqual([]);
+    it('매니저를 켜면 다음 요청부터 매니저이고 알림이 간다. 내보내면 다음 요청부터 막히고 내보냈다는 알림만 남는다', async () => {
+      await withRollback(async (tx) => {
+        const { shopId, ownerUserId, designer } = await setup(tx);
+        signIn(designer.userId, 'owner');
+        expect(codeOf(await requireManager())).toBe('MANAGER_ONLY');
+
+        signIn(ownerUserId, 'owner');
+        expect(codeOf(await setMemberManager(shopId, designer.memberId, true))).toBe('ok');
+        await runAfterTasks();
+        signIn(designer.userId, 'owner');
+        expect(codeOf(await requireManager())).toBe('ok');
+        expect(await eventsOf(tx, designer.userId)).toEqual(['member.manager_changed']);
+
+        signIn(ownerUserId, 'owner');
+        expect(codeOf(await removeMember(shopId, designer.memberId, { hideDesigner: false }))).toBe(
+          'ok',
+        );
+        await runAfterTasks();
+        signIn(designer.userId, 'owner');
+        expect(codeOf(await requireMember())).toBe('NO_SHOP');
+        expect(await eventsOf(tx, designer.userId)).toEqual(['member.removed']);
+      });
+    });
+
+    it('디자이너가 나가면 원장님에게 알림이 가고 대시보드 안내에 나온다. 원장님은 나갈 수 없다', async () => {
+      await withRollback(async (tx) => {
+        const { shopId, ownerUserId, minji, designer } = await setup(tx);
+        signIn(ownerUserId, 'owner');
+        expect(codeOf(await leaveShop())).toBe('OWNER_CANNOT_LEAVE');
+
+        signIn(designer.userId, 'owner');
+        expect(codeOf(await leaveShop())).toBe('ok');
+        expect(codeOf(await leaveShop())).toBe('NO_SHOP');
+        await runAfterTasks();
+        expect(await eventsOf(tx, designer.userId)).toEqual([]);
+
+        signIn(ownerUserId, 'owner');
+        expect(await eventsOf(tx, ownerUserId)).toEqual(['member.left']);
+        expect(await listLeftDesigners(shopId)).toEqual({
+          ok: true,
+          data: [{ designerId: minji, designerName: '민지', leftAt: NOW }],
+        });
+      });
+    });
+
+    it('원장님이 계정이 연결된 디자이너를 숨기면 그 계정의 연결도 끝나고 알림이 간다. 다른 계정은 그대로다', async () => {
+      await withRollback(async (tx) => {
+        const { shopId, ownerUserId, minji, designer, manager } = await setup(tx);
+        signIn(ownerUserId, 'owner');
+        expect(codeOf(await hideDesigner(shopId, minji, 'close'))).toBe('ok');
+        await runAfterTasks();
+        signIn(designer.userId, 'owner');
+        expect(codeOf(await requireMember())).toBe('NO_SHOP');
+        expect(await eventsOf(tx, designer.userId)).toEqual(['member.removed']);
+        signIn(manager.userId, 'owner');
+        expect(codeOf(await requireManager())).toBe('ok');
+        expect(await eventsOf(tx, manager.userId)).toEqual([]);
+      });
     });
   });
 });

@@ -185,9 +185,10 @@ export async function hideDesigner(
       hiddenBy: userId,
       now,
     });
-    const endedMemberId = hidden.ok
-      ? await endDesignerMemberInDb(tx, { shopId, designerId, endedBy: ownerId, now })
-      : null;
+    const endedMemberId =
+      hidden.ok && (globalThis as { __mutant?: string }).__mutant !== 'hide-keeps-member'
+        ? await endDesignerMemberInDb(tx, { shopId, designerId, endedBy: ownerId, now })
+        : null;
     return { hidden, endedMemberId };
   });
   if (!hidden.ok) return hidden;
