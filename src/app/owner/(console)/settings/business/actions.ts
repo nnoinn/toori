@@ -102,7 +102,6 @@ export async function saveBusinessInfo(
         error: { ...masked.error, fieldErrors: { businessDocPath: masked.error.message } },
       };
     }
-    checked.data.businessDocPath = masked.data.path;
   }
 
   // 실패하면 tx.rollback()으로 사업자 정보 저장까지 되돌리고, 이유는 failure에 남긴다
