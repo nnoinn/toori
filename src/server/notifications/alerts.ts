@@ -4,17 +4,20 @@
 import 'server-only';
 
 import { eq, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { after } from 'next/server';
 
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import type { getDb } from '@/db';
 import {
   customers,
+  designers,
   inquiries,
   orders,
   owners,
   reservations,
   settlementHolds,
+  shopMembers,
   shops,
   slots,
   slotWindows,
@@ -1017,6 +1020,52 @@ export function notifyInquiryAnswered(db: Db, inquiryId: string) {
       title: '문의에 답변이 왔어요',
       body: `${label} 문의에 투리가 답변했어요`,
       url: target.url,
+    });
+  });
+}
+
+/** '들어왔어요' 알림의 본문: 어느 디자이너인지, 매니저인지 */
+export function memberJoinedBody(input: { designerName: string | null; isManager: boolean }) {
+  const roles = [
+    ...(input.designerName === null ? [] : [`${input.designerName} 디자이너`]),
+    ...(input.isManager ? ['매니저'] : []),
+  ];
+  return `${roles.join(' · ')}로 연결됐어요`;
+}
+
+/** '들어왔어요' 알림에 쓰는 값: 받을 원장님, 들어온 사람의 이름과 역할. 없는 연결이면 null */
+export async function readMemberJoinedAlert(db: Pick<Db, 'select'>, memberId: string) {
+  const joined = alias(owners, 'joined_owners');
+  const [row] = await db
+    .select({
+      ownerUserId: owners.userId,
+      name: joined.name,
+      designerName: designers.name,
+      isManager: shopMembers.isManager,
+    })
+    .from(shopMembers)
+    .innerJoin(joined, eq(joined.id, shopMembers.ownerId))
+    .innerJoin(shops, eq(shops.id, shopMembers.shopId))
+    .innerJoin(owners, eq(owners.id, shops.ownerId))
+    .leftJoin(designers, eq(designers.id, shopMembers.designerId))
+    .where(eq(shopMembers.id, memberId));
+  return row ?? null;
+}
+
+/** 초대 링크로 서브관리자가 들어왔을 때 원장님에게(S-415, #898). 연결 하나에 한 번. 누르면 설정 > 디자이너로 간다 */
+export function notifyMemberJoined(db: Db, memberId: string) {
+  const event = 'member.joined';
+  sendAfterResponse(event, async () => {
+    const row = await readMemberJoinedAlert(db, memberId);
+    if (!row) return;
+    await notify(db, {
+      userId: row.ownerUserId,
+      accountType: 'owner',
+      event,
+      dedupeKey: `${event}:owner:${memberId}`,
+      title: `${row.name}님이 들어왔어요`,
+      body: memberJoinedBody(row),
+      url: '/owner/settings/designers',
     });
   });
 }

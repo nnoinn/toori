@@ -2,13 +2,13 @@
 
 // 초대 링크 서버 함수 (S-415, 연결 34 #898). 화면에서는 '@/server/members'에서 가져온다.
 // - 원장님 설정 > 디자이너(정민석): createShopInvite, cancelShopInvite, listShopMembers. 원장님만 부른다
-// - 초대 받기 화면 /owner/invite/[토큰](정민석): readShopInvite. 로그인하지 않아도 부를 수 있다
-// 초대 받기(acceptShopInvite)는 다음 PR이다(#898 ②).
+// - 초대 받기 화면 /owner/invite/[토큰](정민석): readShopInvite(로그인하지 않아도 부를 수 있다), acceptShopInvite(원장님 쪽 로그인)
 
 import { headers } from 'next/headers';
 import { z } from 'zod';
 
 import { getDb } from '@/db';
+import { normalizePhone } from '@/lib/phone';
 import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result } from '@/lib/result';
 import { isUuid } from '@/lib/uuid';
@@ -16,7 +16,10 @@ import { hasRestorableWithdrawal } from '@/server/accounts/withdrawal-restore-st
 import { getCurrentAccount, requireShopOwner } from '@/server/auth';
 import { getSessionUser } from '@/server/auth/current-account';
 import { ownerInvitePath } from '@/server/auth/paths';
+import { AUTH_ERRORS } from '@/server/auth/require';
+import { notifyMemberJoined } from '@/server/notifications/alerts';
 
+import { acceptInviteInDb } from './accept-store';
 import { MEMBER_ERRORS } from './errors';
 import { type InviteViewer, inviteViewerState } from './invite-rules';
 import {
@@ -126,4 +129,62 @@ export async function readShopInvite(token: string): Promise<Result<ShopInviteVi
     expiresAt: invite.expiresAt,
     viewer,
   });
+}
+
+const newAccountInput = z.object({
+  name: z.string().trim().min(1),
+  // 휴대폰 번호만 받고(S-415) 하이픈 넣은 모양으로 맞춰 저장한다
+  phone: z
+    .string()
+    .transform((value) => normalizePhone(value, 'mobile'))
+    .pipe(z.string()),
+  agreements: z.object({ staff: z.boolean(), privacy: z.boolean() }),
+});
+
+export type AcceptShopInviteAccount = {
+  name: string;
+  phone: string;
+  /** 동의 문구 9장의 필수 2개: 서브관리자 이용 조건(9-1), 개인정보 수집·이용(9-2) */
+  agreements: { staff: true; privacy: true };
+};
+
+/**
+ * 초대 링크로 샵에 들어간다. 초대 화면이 needs_account면 account(이름·번호·동의)를 같이 넘기고, ready면 넘기지 않는다.
+ * 원장님 쪽 계정을 만들 때도 입점 신청은 하지 않는다(샵·정산 계좌·입점 심사가 없다). 들어오면 원장님에게 알림이 간다.
+ * 받을 때 모두 다시 확인해서, 화면을 연 뒤 상황이 바뀌었으면 #898의 코드로 실패하고 아무것도 바뀌지 않는다.
+ * 이미 원장님 쪽 모드로 로그인한 사람만 부를 수 있어서 로그인 모드는 바꾸지 않는다. 성공하면 화면이 /owner로 간다
+ */
+export async function acceptShopInvite(
+  token: string,
+  account?: AcceptShopInviteAccount,
+): Promise<Result<{ shopId: string }>> {
+  const current = await getCurrentAccount();
+  if (!current) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  if (current.mode !== 'owner') return fail('WRONG_MODE', MEMBER_ERRORS.WRONG_MODE);
+  if (!isInviteToken(token)) return fail('INVITE_CLOSED', MEMBER_ERRORS.INVITE_CLOSED);
+
+  let newAccount: { name: string; phone: string } | null = null;
+  if (current.ownerId === null && account !== undefined) {
+    const parsed = newAccountInput.safeParse(account);
+    if (!parsed.success) return fail('INVALID_INPUT', MEMBER_ERRORS.INVALID_INPUT);
+    const { agreements, ...person } = parsed.data;
+    if (!agreements.staff || !agreements.privacy) {
+      return fail('REQUIRED_TERMS_MISSING', MEMBER_ERRORS.REQUIRED_TERMS_MISSING);
+    }
+    newAccount = person;
+  }
+
+  const db = getDb();
+  const now = await getRequestNow();
+  const accepted = await db.transaction((tx) =>
+    acceptInviteInDb(tx, {
+      tokenHash: hashInviteToken(token),
+      userId: current.userId,
+      newAccount,
+      now,
+    }),
+  );
+  if (!accepted.ok) return accepted;
+  notifyMemberJoined(db, accepted.data.memberId);
+  return ok({ shopId: accepted.data.shopId });
 }
