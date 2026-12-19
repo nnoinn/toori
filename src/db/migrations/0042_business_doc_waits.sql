@@ -11,11 +11,11 @@ CREATE TABLE "business_doc_waits" (
 	"gave_up_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "business_doc_waits_reason_check" CHECK ("business_doc_waits"."reason" in ('reviewing', 'ai_limit', 'ai_unavailable')),
-	CONSTRAINT "business_doc_waits_attempts_check" CHECK ("business_doc_waits"."attempts" >= 0),
-	CONSTRAINT "business_doc_waits_state_check" CHECK (("business_doc_waits"."gave_up_at" is null) = ("business_doc_waits"."path" is not null) and ("business_doc_waits"."gave_up_at" is null) = ("business_doc_waits"."next_try_at" is not null))
+	CONSTRAINT "business_doc_waits_reason_check" CHECK ("business_doc_waits"."reason" in ('reviewing', 'ai_limit', 'ai_unavailable', 'not_masked')),
+	CONSTRAINT "business_doc_waits_attempts_check" CHECK ("business_doc_waits"."attempts" >= -1),
+	CONSTRAINT "business_doc_waits_state_check" CHECK (("business_doc_waits"."gave_up_at" is null) = ("business_doc_waits"."next_try_at" is not null))
 );
 --> statement-breakpoint
 ALTER TABLE "business_doc_waits" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
-ALTER TABLE "business_doc_waits" ADD CONSTRAINT "business_doc_waits_shop_id_shops_id_fk" FOREIGN KEY ("shop_id") REFERENCES "public"."shops"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "business_doc_waits" ADD CONSTRAINT "business_doc_waits_shop_id_shops_id_fk" FOREIGN KEY ("shop_id") REFERENCES "public"."shops"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "business_doc_waits_next_try_at_idx" ON "business_doc_waits" USING btree ("next_try_at") WHERE "business_doc_waits"."gave_up_at" is null;

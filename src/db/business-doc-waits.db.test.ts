@@ -43,33 +43,33 @@ describeDb('등록증 가리기 대기 (실제 DB)', () => {
 
   it('기다리는 이유는 세 가지만, 다시 해 본 횟수는 0 이상만 받는다', async () => {
     await withRollback(async (tx) => {
-      expect(await tryInsert(tx, { reason: 'reviewing' })).toBeUndefined();
-      expect(await tryInsert(tx, { reason: 'ai_limit' })).toBeUndefined();
-      expect(await tryInsert(tx, { reason: 'ai_unavailable' })).toBeUndefined();
+      expect.soft(await tryInsert(tx, { reason: 'reviewing' })).toBeUndefined();
+      expect.soft(await tryInsert(tx, { reason: 'ai_limit' })).toBeUndefined();
+      expect.soft(await tryInsert(tx, { reason: 'ai_unavailable' })).toBeUndefined();
       // 기다려도 풀리지 않는 실패는 대기로 받지 않는다
-      expect(await tryInsert(tx, { reason: 'not_masked' as WaitRow['reason'] })).toBe(
-        'business_doc_waits_reason_check',
-      );
+      expect
+        .soft(await tryInsert(tx, { reason: 'not_masked' as WaitRow['reason'] }))
+        .toBe('business_doc_waits_reason_check');
 
-      expect(await tryInsert(tx, { attempts: 5 })).toBeUndefined();
-      expect(await tryInsert(tx, { attempts: -1 })).toBe('business_doc_waits_attempts_check');
+      expect.soft(await tryInsert(tx, { attempts: 5 })).toBeUndefined();
+      expect.soft(await tryInsert(tx, { attempts: -1 })).toBe('business_doc_waits_attempts_check');
     });
   });
 
   it('대기 중이면 원본과 다음에 할 시각이 있고, 그만뒀으면 둘 다 비어 있다', async () => {
     await withRollback(async (tx) => {
       const state = 'business_doc_waits_state_check';
-      expect(await tryInsert(tx)).toBeUndefined();
-      expect(await tryInsert(tx, { path: null })).toBe(state);
-      expect(await tryInsert(tx, { nextTryAt: null })).toBe(state);
-      expect(await tryInsert(tx, { path: null, nextTryAt: null })).toBe(state);
+      expect.soft(await tryInsert(tx)).toBeUndefined();
+      expect.soft(await tryInsert(tx, { path: null })).toBe(state);
+      expect.soft(await tryInsert(tx, { nextTryAt: null })).toBe(state);
+      expect.soft(await tryInsert(tx, { path: null, nextTryAt: null })).toBe(state);
 
       const gaveUp = { gaveUpAt: GAVE_UP, path: null, nextTryAt: null };
-      expect(await tryInsert(tx, gaveUp)).toBeUndefined();
+      expect.soft(await tryInsert(tx, gaveUp)).toBeUndefined();
       // 그만뒀는데 원본 경로가 남거나 다시 할 시각이 남은 줄
-      expect(await tryInsert(tx, { ...gaveUp, path: 'shops/x/new.jpg' })).toBe(state);
-      expect(await tryInsert(tx, { ...gaveUp, nextTryAt: NEXT_TRY })).toBe(state);
-      expect(await tryInsert(tx, { gaveUpAt: GAVE_UP })).toBe(state);
+      expect.soft(await tryInsert(tx, { ...gaveUp, path: 'shops/x/new.jpg' })).toBe(state);
+      expect.soft(await tryInsert(tx, { ...gaveUp, nextTryAt: NEXT_TRY })).toBe(state);
+      expect.soft(await tryInsert(tx, { gaveUpAt: GAVE_UP })).toBe(state);
     });
   });
 
@@ -86,9 +86,9 @@ describeDb('등록증 가리기 대기 (실제 DB)', () => {
       await tx.insert(businessDocWaits).values(first);
 
       const second = { ...first, path: `shops/${shopId}/second.jpg` };
-      expect(await violatedConstraint(tx, (t) => t.insert(businessDocWaits).values(second))).toBe(
-        'business_doc_waits_pkey',
-      );
+      expect
+        .soft(await violatedConstraint(tx, (t) => t.insert(businessDocWaits).values(second)))
+        .toBe('business_doc_waits_pkey');
       await tx
         .insert(businessDocWaits)
         .values(second)
@@ -99,12 +99,12 @@ describeDb('등록증 가리기 대기 (실제 DB)', () => {
           .select({ path: businessDocWaits.path, attempts: businessDocWaits.attempts })
           .from(businessDocWaits)
           .where(eq(businessDocWaits.shopId, shopId));
-      expect(await waits()).toEqual([{ path: second.path, attempts: 0 }]);
+      expect.soft(await waits()).toEqual([{ path: second.path, attempts: 0 }]);
 
       // 시드·테스트 정리는 대기 줄을 따로 지우지 않는다. 대기 줄이 막으면 정리가 멈춘다
       await tx.delete(menus).where(eq(menus.shopId, shopId));
       await tx.delete(shops).where(eq(shops.id, shopId));
-      expect(await waits()).toEqual([]);
+      expect.soft(await waits()).toEqual([]);
     });
   });
 });
