@@ -35,24 +35,20 @@ export const BUSINESS_UPDATE_ERRORS = {
   INVALID_STATUS:
     '승인된 샵만 운영자가 사업자 정보를 고쳐요. 승인 전에는 원장님이 직접 고쳐서 다시 신청해요',
   NO_CHANGE: '바뀐 내용이 없어요',
+  /** 확인하는 동안 다른 운영자가 먼저 바꿈 */
+  CHANGED_MEANWHILE:
+    '그 사이 이 샵의 사업자 정보가 바뀌었어요. 화면을 새로 고친 뒤 다시 저장해 주세요',
 } as const;
 
-/**
- * 지금 사업자 정보와 샵 상태. 두 운영자가 같은 샵을 동시에 고치지 않게 그 줄을 잠근다(트랜잭션 안에서 부른다).
- * 등록증 경로는 원장님이 탈퇴하고 30일이 지나 지웠으면 null(#154, 탈퇴한 샵이라 고칠 수 없다)
- */
-export async function lockBusinessInfo(
-  tx: Tx,
-  shopId: string,
-): Promise<
-  | (Omit<BusinessValues, 'businessDocPath'> & {
-      businessDocPath: string | null;
-      status: ShopStatus;
-      ownerId: string;
-    })
-  | null
-> {
-  const [row] = await tx
+/** 지금 저장된 사업자 정보. 등록증 경로는 원장님이 탈퇴하고 30일이 지나 지웠으면 null(#154, 탈퇴한 샵이라 고칠 수 없다) */
+export type SavedBusinessInfo = Omit<BusinessValues, 'businessDocPath'> & {
+  businessDocPath: string | null;
+  status: ShopStatus;
+  ownerId: string;
+};
+
+const businessInfoQuery = (db: Pick<Tx, 'select'>, shopId: string) =>
+  db
     .select({
       status: shops.status,
       ownerId: shops.ownerId,
@@ -63,9 +59,24 @@ export async function lockBusinessInfo(
       businessDocPath: shops.businessDocPath,
     })
     .from(shops)
-    .where(eq(shops.id, shopId))
-    .for('update');
+    .where(eq(shops.id, shopId));
+
+/** 지금 사업자 정보와 샵 상태(잠그지 않는다). 국세청·AI처럼 오래 걸리는 확인을 하기 전에 읽는다 */
+export async function readBusinessInfo(
+  db: Pick<Tx, 'select'>,
+  shopId: string,
+): Promise<SavedBusinessInfo | null> {
+  const [row] = await businessInfoQuery(db, shopId);
   // DB의 check 제약이 정해진 상태만 허용한다
+  return row ? { ...row, status: row.status as ShopStatus } : null;
+}
+
+/**
+ * 지금 사업자 정보와 샵 상태. 두 운영자가 같은 샵을 동시에 고치지 않게 그 줄을 잠근다(트랜잭션 안에서 부른다).
+ * 손님의 시간대 예약도 이 줄을 잠그므로(#885), 잠근 채로 국세청·AI 같은 외부 API를 부르지 않는다
+ */
+export async function lockBusinessInfo(tx: Tx, shopId: string): Promise<SavedBusinessInfo | null> {
+  const [row] = await businessInfoQuery(tx, shopId).for('update');
   return row ? { ...row, status: row.status as ShopStatus } : null;
 }
 

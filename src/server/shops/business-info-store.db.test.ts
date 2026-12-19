@@ -7,7 +7,7 @@ import { adminActions, payoutAccounts, shops } from '@/db/schema';
 
 import { createTestShop, createTestUser } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
-import { lockBusinessInfo, saveBusinessUpdate } from './business-info-store';
+import { lockBusinessInfo, readBusinessInfo, saveBusinessUpdate } from './business-info-store';
 
 type Tx = Parameters<Parameters<typeof withRollback>[0]>[0];
 type Db = Parameters<typeof lockBusinessInfo>[0];
@@ -30,14 +30,17 @@ async function shopWithPayout(tx: Tx) {
 describeDb('사업자 정보 수정 저장 (실제 DB)', () => {
   afterAll(closeTestDb);
 
-  it('지금 값과 상태를 읽는다', async () => {
+  it.each([
+    ['잠그지 않고', readBusinessInfo],
+    ['잠그고', lockBusinessInfo],
+  ])('%s 지금 값과 상태를 읽는다', async (_, read) => {
     await withRollback(async (tx) => {
       const shop = await shopWithPayout(tx);
       const [{ ownerId }] = await tx
         .select({ ownerId: shops.ownerId })
         .from(shops)
         .where(eq(shops.id, shop.shopId));
-      expect(await lockBusinessInfo(tx as unknown as Db, shop.shopId)).toEqual({
+      expect(await read(tx as unknown as Db, shop.shopId)).toEqual({
         status: 'approved',
         // 새 등록증 가리기(A-115)가 한도를 세는 원장님
         ownerId,
@@ -47,7 +50,7 @@ describeDb('사업자 정보 수정 저장 (실제 DB)', () => {
         openedOn: '2026-01-01',
         businessDocPath: 'test/business-doc.pdf',
       });
-      expect(await lockBusinessInfo(tx as unknown as Db, crypto.randomUUID())).toBeNull();
+      expect(await read(tx as unknown as Db, crypto.randomUUID())).toBeNull();
     });
   });
 

@@ -16,6 +16,7 @@ import {
   type VisitResult,
 } from '@/db/schema';
 import { ok, type Result } from '@/lib/result';
+import { type DesignerScope, ownDesignerCondition } from '@/server/auth/designer-scope';
 import { disputeDeadline } from '@/server/disputes/rules';
 import {
   currentOptionRefundStatus,
@@ -55,6 +56,8 @@ export async function recordVisitInTx(
   tx: Db,
   input: {
     shopId: string;
+    /** 원장님 화면에서 처리하는 계정. 디자이너면 자기 디자이너의 예약만 찾는다(S-415). 운영자·자동 처리는 넘기지 않는다 */
+    member?: DesignerScope;
     reservationId: string;
     result: VisitResult;
     /** 처리한 원장님·운영자(profiles.id). null이면 자동 처리(서비스 시작 24시간 뒤, #829): 처리한 사람이 빈 방문 처리는 자동이다 */
@@ -79,9 +82,15 @@ export async function recordVisitInTx(
     })
     .from(reservations)
     .innerJoin(slots, eq(slots.id, reservations.slotId))
-    .where(and(eq(reservations.id, input.reservationId), eq(slots.shopId, input.shopId)))
+    .where(
+      and(
+        eq(reservations.id, input.reservationId),
+        eq(slots.shopId, input.shopId),
+        input.member && ownDesignerCondition(input.member, slots.designerId),
+      ),
+    )
     .for('update');
-  // 남의 샵 예약도 '없음'으로 답해서 있는지조차 알려주지 않는다
+  // 남의 샵·다른 디자이너 예약도 '없음'으로 답해서 있는지조차 알려주지 않는다
   if (!target) return visitFail('RESERVATION_NOT_FOUND');
 
   const blocked = visitBlockReason(

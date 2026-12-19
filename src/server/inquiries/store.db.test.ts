@@ -6,10 +6,11 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { inquiries, owners } from '@/db/schema';
+import { inquiries, owners, slots } from '@/db/schema';
 
 import {
   createTestCustomer,
+  createTestDesigner,
   createTestReservation,
   createTestShop,
   type TestShop,
@@ -31,7 +32,14 @@ async function ownerOf(tx: TestTx, shop: TestShop): Promise<InquirySender> {
     .select({ id: owners.id })
     .from(owners)
     .where(eq(owners.userId, shop.createdBy));
-  return { kind: 'owner', userId: shop.createdBy, ownerId: owner.id, shopId: shop.shopId };
+  return {
+    kind: 'owner',
+    userId: shop.createdBy,
+    ownerId: owner.id,
+    shopId: shop.shopId,
+    role: 'owner',
+    designerId: null,
+  };
 }
 
 async function customer(tx: TestTx): Promise<InquirySender> {
@@ -129,7 +137,7 @@ describeDb('문의하기 저장·조회 (실제 DB)', () => {
     });
   });
 
-  it('관련 예약: 고객은 본인 예약만, 원장님은 본인 샵 예약만', async () => {
+  it('관련 예약: 고객은 본인 예약만, 원장님은 본인 샵 예약만, 디자이너는 자기 디자이너의 예약만', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved', name: '내 샵' });
       const otherShop = await createTestShop(tx, { status: 'approved' });
@@ -163,6 +171,19 @@ describeDb('문의하기 저장·조회 (실제 DB)', () => {
       expect(await read(other, mine.reservation.id)).toBeNull();
       expect(await read(owner, mine.reservation.id)).toMatchObject({ id: mine.reservation.id });
       expect(await read(owner, elsewhere.reservation.id)).toBeNull();
+
+      // 디자이너(S-415): 정하지 않음·다른 디자이너의 예약은 문의에 붙이지 못한다
+      const minji = await createTestDesigner(tx, shop.shopId, '민지');
+      const seoyeon = await createTestDesigner(tx, shop.shopId, '서연', { sortOrder: 1 });
+      const designer = { ...owner, role: 'designer', designerId: minji } as InquirySender;
+      // 디자이너 번호와 이름은 같이 넣는다(0040)
+      const assign = (designerName: string, designerId: string) =>
+        tx.update(slots).set({ designerName, designerId }).where(eq(slots.id, mine.slot.id));
+      expect(await read(designer, mine.reservation.id)).toBeNull();
+      await assign('서연', seoyeon);
+      expect(await read(designer, mine.reservation.id)).toBeNull();
+      await assign('민지', minji);
+      expect(await read(designer, mine.reservation.id)).toMatchObject({ id: mine.reservation.id });
       expect(await read(me, crypto.randomUUID())).toBeNull();
     });
   });

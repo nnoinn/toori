@@ -12,7 +12,13 @@ import { getDb } from '@/db';
 import { shops } from '@/db/schema';
 import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result } from '@/lib/result';
-import { AUTH_ERRORS, getCurrentAccount, requireAdmin, requireShopOwner } from '@/server/auth';
+import {
+  AUTH_ERRORS,
+  getCurrentAccount,
+  requireAdmin,
+  requireShopManager,
+  requireShopOwner,
+} from '@/server/auth';
 import {
   BUSINESS_DOC_ALLOWED_TYPES,
   BUSINESS_DOC_URL_TTL_SECONDS,
@@ -32,13 +38,13 @@ import {
 import { checkFile, type FileInput, type SignedUpload, signUpload } from './signed-upload';
 
 /**
- * 샵 사진 업로드 주소(O6). 본인 샵만. shop-images/{shopId}/… 에 올라간다.
+ * 샵 사진 업로드 주소(O6). 본인 샵의 원장님·매니저만(S-415). shop-images/{shopId}/… 에 올라간다.
  * 올린 뒤 사진 정보를 DB에 저장하기 전에 assertShopImagePath로 경로를 확인한다
  */
 export async function createShopImageUploadUrl(
   input: { shopId: string } & FileInput,
 ): Promise<Result<SignedUpload>> {
-  const auth = await requireShopOwner(input?.shopId);
+  const auth = await requireShopManager(input?.shopId);
   if (!auth.ok) return auth;
   const file = checkFile(input, UPLOAD_ALLOWED_TYPES, STORAGE_ERRORS.INVALID_FILE_TYPE);
   if (!file.ok) return file;
