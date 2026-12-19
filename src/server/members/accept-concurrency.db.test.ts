@@ -158,9 +158,11 @@ describeDb('초대 링크 동시에 받기 (실제 DB, 연결 여러 개)', () =
   });
 
   it('한 사람이 두 샵의 링크를 동시에 받으면 한 샵에만 들어가고, 다른 링크는 그대로 남는다', async () => {
-    for (let round = 0; round < REPEAT; round++) {
+    // 처음 들어오는 사람과, 샵 없는 원장님 쪽 계정이 이미 있는 사람을 번갈아 본다(계정을 잠그는 자리가 다르다)
+    for (let round = 0; round < REPEAT * 2; round++) {
       const invites = [await inviteTo(made.shops[0]), await inviteTo(made.shops[1])];
       const userId = await newUser();
+      if (round % 2 === 1) await db.insert(owners).values({ userId, ...PERSON });
       const results = await Promise.all(invites.map((link) => accept(link.tokenHash, userId)));
       expect([...results].sort()).toEqual(['OTHER_SHOP_STAFF', 'ok']);
 

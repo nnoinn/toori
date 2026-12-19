@@ -303,6 +303,10 @@ describeDb('초대 받기 저장 (실제 DB)', () => {
         await tx.update(shops).set({ status: 'approved' }).where(eq(shops.id, other.shopId));
         const elsewhere = await invite(tx, other, other.minji);
         await expectDenied(tx, 'OTHER_SHOP_STAFF', elsewhere.tokenHash, staff.userId);
+
+        // 같은 샵 사람이라도 다른 사람이 쓴 링크는 쓸 수 없는 링크다
+        expect(codeOf(await accept(tx, tokenHash, (await shoplessAccount(tx)).userId))).toBe('ok');
+        await expectDenied(tx, 'INVITE_CLOSED', tokenHash, staff.userId);
       });
     });
 
