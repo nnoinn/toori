@@ -7,6 +7,8 @@ const NOW = new Date('2026-11-04T15:30:00.000Z'); // 한국 시간 11/5(목) 0�
 const state = vi.hoisted(() => ({ batch: vi.fn() }));
 
 vi.mock('@/db', () => ({ getDb: () => 'db' }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 const cronRuns = vi.hoisted(() => ({ jobs: [] as unknown[], fail: null as Error | null }));
 // 실행 기록(#373 ⑥)은 run-log.db.test.ts가 실제 DB로 본다. 여기서는 어느 작업 이름·시각으로 감싸는지만 본다
 vi.mock('@/server/cron/run-log', () => ({
@@ -75,5 +77,24 @@ describe('실행 기록 (#373 ⑥)', () => {
   it('작업이 실패하면 그 오류가 주소까지 올라온다(예약 작업 쪽에서도 실패로 보인다)', async () => {
     cronRuns.fail = new Error('boom');
     await expect(POST(request('Bearer cron-secret-test'))).rejects.toThrow('boom');
+  });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  it('전체 점검 중에는 일하지 않고 바로 끝나고, 쉬었다는 기록만 남긴다', async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'full');
+    const response = await POST(request('Bearer cron-secret-test'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ paused: true });
+    expect(cronRuns.jobs).toEqual([{ db: 'db', job: 'settlement-batch', now: NOW }]);
+    expect(state.batch).not.toHaveBeenCalled();
+  });
+
+  it("'결제만 멈춤'에는 포트원을 부르지 않는 작업이라 그대로 돈다", async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
+    expect(await (await POST(request('Bearer cron-secret-test'))).json()).not.toHaveProperty(
+      'paused',
+    );
+    expect(state.batch).toHaveBeenCalled();
   });
 });

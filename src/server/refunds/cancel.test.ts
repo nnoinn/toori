@@ -35,6 +35,8 @@ vi.mock('@/server/auth', () => ({ requireCustomer: async () => state.auth }));
 vi.mock('@/db', () => ({
   getDb: () => ({ transaction: (run: (tx: string) => unknown) => run('tx') }),
 }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 vi.mock('@/server/payments/portone', () => ({
   cancelPortOnePayment: async (...args: unknown[]) => {
     state.steps.push('portone');
@@ -484,4 +486,26 @@ describe('cancelReservation', () => {
       await cancelReservation({ reservationId: RESERVATION, expectedRefundAmount: 31_500 }),
     ).toEqual(state.auth);
   });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['payments_only', 'full'])(
+    '%s이면 취소를 시작하지 않고(예약 그대로) 알리며, 환불액 미리보기는 열어 둔다',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      expect(
+        await cancelReservation({ reservationId: RESERVATION, expectedRefundAmount: 31_500 }),
+      ).toMatchObject({
+        ok: false,
+        error: { code: 'MAINTENANCE', message: expect.stringContaining('점검 중이에요') },
+      });
+      expect(state.steps).toEqual([]);
+      expect(state.pgCalls).toEqual([]);
+      expect(await previewRefund(RESERVATION)).toMatchObject({ data: { refundAmount: 31_500 } });
+    },
+  );
 });

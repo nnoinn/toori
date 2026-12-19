@@ -7,6 +7,7 @@
 // 추가 요금 옵션 고르기(S-111 ②, #659: 고른 옵션은 할인 없이 정가로 판매가와 함께 결제하고 주문에 복사한다).
 // 결제는 됐는데 확정할 수 없는 경우(홀딩 시간이 지난 뒤 결제, 금액 다름, 팔림)는 포트원에서 자동 취소한다(W12, autoCancelled: true).
 // 진짜 결제로 만들기 어려운 실패 화면은 로컬에서 DEV_FAKE_PAYMENT_FAILURE로 흉내 낸다
+// 서비스 점검(A-117) 중에는 새 홀딩(holdSlot)과 결제 시작(startPayment)만 막는다. 이미 결제한 건의 확인(confirmPayment)은 열어 둔다
 
 import { headers } from 'next/headers';
 import { z } from 'zod';
@@ -18,6 +19,7 @@ import { requireCustomer } from '@/server/auth';
 import { readMyCoupon } from '@/server/coupons/coupon-store';
 import { couponBlockReason } from '@/server/coupons/rules';
 import { isNewCustomer } from '@/server/customers';
+import { getHoldPause, getPaymentPause, maintenanceFail } from '@/server/maintenance';
 import { notifyKeptWindowSlotsReleased } from '@/server/notifications/alerts';
 
 import { bookingAmountOf, calcPaymentAmount } from './amount';
@@ -105,7 +107,8 @@ function holdInfo(slotId: string, holdExpiresAt: Date, now: Date): HoldInfo {
 
 /**
  * '예약하기'(C-404). 이 매물을 10분 홀딩한다. 한 사람은 동시에 1개만, 두 사람이 동시에 눌러도 한 명만.
- * 이미 내가 홀딩한 같은 매물이면 그 홀딩을 그대로 돌려준다(시간을 늘리지 않는다)
+ * 이미 내가 홀딩한 같은 매물이면 그 홀딩을 그대로 돌려준다(시간을 늘리지 않는다).
+ * 서비스 점검 중이거나 예약한 점검 시작 10분 전부터는 새로 홀딩하지 않는다(MAINTENANCE)
  */
 export async function holdSlot(slotId: string): Promise<PaymentResult<HoldInfo>> {
   const auth = await requireCustomer();
@@ -115,9 +118,15 @@ export async function holdSlot(slotId: string): Promise<PaymentResult<HoldInfo>>
   const switched = devFakeFailure('holdSlot', { slotId: id.data });
   if (switched) return switched;
 
+  const { customerId } = auth.data;
   const now = await getRequestNow();
+  const pause = await getHoldPause(now);
+  // 홀딩 중인 손님은 그 홀딩을 돌려받거나 ALREADY_HOLDING이라 새 홀딩이 생기지 않는다(한 사람은 하나)
+  if (pause && !(await readMyActiveHold(getDb(), { customerId, now }))) {
+    return maintenanceFail(pause, now);
+  }
   const outcome = await getDb().transaction((tx) =>
-    acquireHold(tx, { slotId: id.data, customerId: auth.data.customerId, now }),
+    acquireHold(tx, { slotId: id.data, customerId, now }),
   );
   if (!outcome.ok) {
     return outcome.code === 'ALREADY_HOLDING'
@@ -230,7 +239,8 @@ const startSchema = z.object({
  * '결제하기'(C-402·C-403). 결제 버튼 위 필수 동의 2개를 받고, 결제 대기 주문을 저장한 뒤 PortOne.requestPayment에 넣을 값을 돌려준다.
  * 쿠폰을 골랐으면 couponId를 같이 보낸다(C-407). 서버가 쿠폰을 다시 확인하고 쿠폰을 뺀 금액으로 주문을 저장한다. 쿠폰은 결제를 확정할 때 '사용됨'이 된다.
  * 추가 요금 옵션을 골랐으면 optionIds를 같이 보낸다(S-111 ②). 서버가 매물의 지금 옵션으로 다시 확인하고, 고른 줄을 주문에 그대로 복사한다.
- * 같은 홀딩 안에서 다시 불러도 되고(결제창을 닫은 뒤, D12), 부를 때마다 새 결제 번호·새 주문을 만든다
+ * 같은 홀딩 안에서 다시 불러도 되고(결제창을 닫은 뒤, D12), 부를 때마다 새 결제 번호·새 주문을 만든다.
+ * 서비스 점검 중이면 주문을 만들지 않고 MAINTENANCE(예약한 점검의 시작 전 10분은 홀딩 중인 손님이 결제를 끝내게 열어 둔다)
  */
 export async function startPayment(input: {
   slotId: string;
@@ -252,6 +262,8 @@ export async function startPayment(input: {
 
   const { customerId } = auth.data;
   const now = await getRequestNow();
+  const pause = await getPaymentPause(now);
+  if (pause) return maintenanceFail(pause, now);
   const held = await readMyHeldSlot(slotId, customerId, now);
   if (!held.ok) return held;
   const { slot } = held;
