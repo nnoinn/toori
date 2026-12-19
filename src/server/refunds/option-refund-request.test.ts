@@ -3,7 +3,7 @@
 // 원장님 답하기(respondOptionRefund)는 막는 이유, 저장에 넘기는 값(옵션마다 결과·돌려준 옵션 전부·돌려줄 금액), 저장 뒤 환불·거절 알림을 본다.
 // 로그인·DB·시각은 가짜로 바꿔서 DB 없이 돈다. 실제 저장은 option-refund-request-store.db.test.ts가 본다.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 
@@ -586,5 +586,67 @@ describe('respondOptionRefund (원장님 답하기)', () => {
     expect(await respond()).toMatchObject({ error: { code: 'NOT_PENDING' } });
     expect(state.steps.map((step) => (step as string[])[0])).not.toContain('addRefund');
     expect(state.alerts).toEqual([]);
+  });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  const respond = (values: Partial<Parameters<typeof respondOptionRefund>[0]> = {}) =>
+    respondOptionRefund({
+      reservationId: RESERVATION,
+      requestId: REQUEST,
+      refundOptionIds: ['opt-clinic'],
+      rejectReason: '기장은 해 드렸어요',
+      ...values,
+    });
+  const names = () => state.steps.map((step) => (step as string[])[0]);
+
+  beforeEach(() => {
+    state.target = target({
+      status: 'completed',
+      visitResult: 'visited',
+      visitRecordedAt: new Date('2026-12-14T12:00:00+09:00'),
+    });
+    state.requests = [
+      request({
+        status: 'pending',
+        answerDueAt: new Date('2026-12-15T11:00:00+09:00'),
+        answeredAt: null,
+        rejectReason: null,
+        items: [
+          { optionId: 'opt-clinic', result: null },
+          { optionId: 'opt-long', result: null },
+        ],
+      }),
+    ];
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['payments_only', 'full'])(
+    '%s이면 하나라도 돌려주는 답은 남기지 않고 신청은 그대로다',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      expect(await respond()).toMatchObject({ ok: false, error: { code: 'MAINTENANCE' } });
+      expect(state.steps).toEqual([]);
+      expect(state.alerts).toEqual([]);
+    },
+  );
+
+  it('돈이 움직이지 않는 모두 거절과 손님의 신청은 점검 중에도 받는다', async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
+    expect(await respond({ refundOptionIds: [] })).toMatchObject({
+      ok: true,
+      data: { refundAmount: 0, refundedOptionNames: [] },
+    });
+    expect(names()).toContain('answer');
+    expect(names()).not.toContain('runRefund');
+
+    state.requests = [];
+    state.target = target();
+    expect(
+      await requestOptionRefund({ reservationId: RESERVATION, optionIds: ['opt-clinic'] }),
+    ).toMatchObject({ ok: true });
   });
 });

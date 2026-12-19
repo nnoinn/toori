@@ -2,7 +2,7 @@
 // 시작 저장(처리 기록 포함)·환불 진행에 넘기는 값·결과별 실패 코드·0원 무효를 본다.
 // 로그인·DB·시각·저장·환불 진행·알림은 가짜로 바꾼다. 환불 진행은 void-flow.test.ts, 저장은 void-store.db.test.ts가 본다.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
@@ -291,5 +291,41 @@ describe('voidReservation', () => {
       fail('FORBIDDEN', '운영자만 할 수 있어요'),
     );
     expect(state.steps).toEqual([]);
+  });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  const voidIt = () => voidReservation({ reservationId: RESERVATION, ownerRequest: REQUEST });
+  const blocked = { ok: false, error: { code: 'MAINTENANCE' } };
+  /** 이미 다 돌려줘서 포트원을 부르지 않는 무효 */
+  const NOTHING_TO_REFUND = { ...TARGET, refundedAmount: TARGET.paidAmount };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['payments_only', 'full'])(
+    '%s이면 돌려줄 돈이 있는 무효는 시작하지도, 진행 중이던 것을 이어서 하지도 않는다',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      expect(await voidIt()).toMatchObject(blocked);
+      state.target = { ...TARGET, voidRequested: { refundAmount: 12_600, requestedAt: NOW } };
+      expect(await voidIt()).toMatchObject(blocked);
+      expect(names()).toEqual(['read', 'read']);
+      expect(await previewVoidReservation(RESERVATION)).toMatchObject({ ok: true });
+    },
+  );
+
+  it('돌려줄 돈이 없는 무효는 결제만 멈춤이면 되고, 전체 점검이면 막는다(12/17 nnoinn)', async () => {
+    state.target = NOTHING_TO_REFUND;
+    state.locked = NOTHING_TO_REFUND;
+    vi.stubEnv('MAINTENANCE_MODE', 'full');
+    expect(await voidIt()).toMatchObject(blocked);
+    expect(names()).not.toContain('finish');
+
+    vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
+    expect(await voidIt()).toMatchObject({ ok: true, data: { refundAmount: 0 } });
+    expect(names()).toContain('finish');
+    expect(names()).not.toContain('run');
   });
 });

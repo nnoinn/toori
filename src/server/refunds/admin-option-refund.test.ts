@@ -2,7 +2,7 @@
 // 원장님 답과 같은 저장(옵션마다 결과·이미 돌려준 옵션을 뺀 금액), 같은 트랜잭션의 처리 기록, 저장 뒤 환불과 손님·원장님 알림을 본다.
 // 로그인·DB·시각은 가짜로 바꿔서 DB 없이 돈다. 실제 저장은 option-refund-request-store.db.test.ts가, 규칙은 option-refund-request-rules.test.ts가 본다.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 
@@ -337,4 +337,27 @@ describe('answerOptionRefundAsAdmin', () => {
     expect(await answer()).toMatchObject({ error: { code: 'REFUND_IN_PROGRESS' } });
     expectNothingSaved();
   });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['payments_only', 'full'])(
+    '%s이면 하나라도 돌려주는 답은 남기지 않고, 모두 거절하는 답은 받는다',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      expect(await answer()).toMatchObject({ ok: false, error: { code: 'MAINTENANCE' } });
+      expect(state.steps).toEqual([]);
+      expect(state.alerts).toEqual([]);
+
+      expect(await answer({ refundOptionIds: [] })).toMatchObject({
+        ok: true,
+        data: { refundAmount: 0, refundedOptionNames: [] },
+      });
+      expect(steps()).toContain('answer');
+      expect(steps()).not.toContain('runRefund');
+    },
+  );
 });

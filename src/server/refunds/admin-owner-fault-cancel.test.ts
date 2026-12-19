@@ -2,7 +2,7 @@
 // 처리 기록("결과: 사유", 막혀서 아무것도 안 했으면 남기지 않음), 성공했을 때만 원장님 알림을 보내는지 본다.
 // 로그인·DB·시각·환불 진행(cancel-flow, cancel.test.ts가 본다)·처리 기록·알림은 가짜로 바꾼다.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
@@ -193,5 +193,22 @@ describe('cancelByOwnerFaultAsAdmin', () => {
     expect(await cancel()).toMatchObject({ error: { code: 'RESERVATION_NOT_FOUND' } });
     expect(state.flows).toEqual([]);
     expect(state.actions).toEqual([]);
+  });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['payments_only', 'full'])('%s이면 취소를 시작하지 않는다(예약 그대로)', async (mode) => {
+    vi.stubEnv('MAINTENANCE_MODE', mode);
+    expect(await cancel()).toMatchObject({
+      ok: false,
+      error: { code: 'MAINTENANCE' },
+    });
+    expect(state.flows).toEqual([]);
+    expect(state.actions).toEqual([]);
+    expect(state.notified).toEqual([]);
   });
 });

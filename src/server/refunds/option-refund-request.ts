@@ -17,6 +17,7 @@ import { violatedConstraint } from '@/lib/db-error';
 import { getRequestNow } from '@/lib/request-time';
 import { ok, type Result } from '@/lib/result';
 import { requireCustomer, requireOwner } from '@/server/auth';
+import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
 import { notifyOptionRefundRequested } from '@/server/notifications/alerts';
 import { optionIdsSchema } from '@/server/payments/options';
 import { OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
@@ -184,7 +185,8 @@ const respondSchema = z.object({
  * 것은 거절이고, 하나라도 거절하면 rejectReason(1,000자까지)이 필요하다(REASON_REQUIRED). 권한은 방문 처리(recordVisit)와 같다.
  * 예약 줄을 잠그고 다시 본 뒤 저장해서, 동시에 두 번 눌러도 한 번만 답한다(두 번째는 NOT_PENDING).
  * 돌려주는 옵션은 예약의 돌려준 옵션에 더하고 바로 환불한다(결과를 기다리거나 실패해도 답은 그대로이고 정리 작업이 마무리한다).
- * 거절한 옵션이 있으면 손님에게 이의제기 기한과 같이 알린다
+ * 거절한 옵션이 있으면 손님에게 이의제기 기한과 같이 알린다.
+ * 서비스 점검(A-117) 중이면 하나라도 돌려주는 답은 MAINTENANCE(신청은 그대로). 모두 거절하는 답은 받는다
  */
 export async function respondOptionRefund(input: {
   reservationId: string;
@@ -205,6 +207,10 @@ export async function respondOptionRefund(input: {
   const rejectReason = parsed.data.rejectReason || null;
 
   const now = await getRequestNow();
+  if (refundOptionIds.length > 0) {
+    const pause = await getPaymentPause(now);
+    if (pause) return maintenanceFail(pause, now);
+  }
   const db = getDb();
   const saved = await db.transaction(async (tx) => {
     const target = await readOptionRefundRequestTarget(tx, reservationId, { lock: true });

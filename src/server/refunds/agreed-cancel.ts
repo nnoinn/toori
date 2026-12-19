@@ -17,6 +17,7 @@ import { violatedConstraint } from '@/lib/db-error';
 import { getRequestNow } from '@/lib/request-time';
 import { ok } from '@/lib/result';
 import { requireCustomer, requireOwner } from '@/server/auth';
+import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
 import {
   notifyAgreedCancelRequested,
   notifyAgreedCancelResult,
@@ -216,7 +217,8 @@ const respondSchema = z.object({ requestId: z.uuid(), agree: z.boolean() });
  * 고객 [동의하고 취소할게요] / [동의하지 않아요](C-506). 만료 시각 뒤에는 막는다(#320 리뷰).
  * 동의하지 않으면 '거절'로 바꾸고 원장님에게 알린다(예약은 그대로). 화면은 [동의하고 취소할게요]에서 확인 창을 한 번 더 띄운다(11/10 Q1).
  * 동의하면 결제액의 50%를 돌려주고 예약을 취소한다(쓴 쿠폰은 돌려주지 않는다). 환불을 못 했으면 REFUND_FAILED(예약 그대로, 다시 누를 수 있다),
- * 결과를 기다리거나 저장을 못 끝냈으면 CANCEL_FINISHING(정리 작업이 마무리한다, 다시 눌러도 같다)
+ * 결과를 기다리거나 저장을 못 끝냈으면 CANCEL_FINISHING(정리 작업이 마무리한다, 다시 눌러도 같다).
+ * 서비스 점검(A-117) 중에는 환불이 따르는 동의만 막고(MAINTENANCE, 요청은 그대로) 거절은 받는다
  */
 export async function respondAgreedCancel(input: {
   requestId: string;
@@ -257,6 +259,8 @@ export async function respondAgreedCancel(input: {
     return ok({ agreed: false, reservationId, declinedAt: now.toISOString() });
   }
 
+  const pause = await getPaymentPause(now);
+  if (pause) return maintenanceFail(pause, now);
   return agreeAndRefund({ requestId, reservationId, customerId: auth.data.customerId, now });
 }
 

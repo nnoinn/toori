@@ -5,8 +5,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { siteAccessToken } from '@/lib/site-lock';
+import { ACCOUNT_MODE_COOKIE } from '@/server/auth/account-mode';
 
-import { proxy } from './proxy';
+import { config, proxy } from './proxy';
 
 const refreshSession = vi.hoisted(() => vi.fn());
 vi.mock('@/server/supabase/proxy-session', () => ({ refreshSession }));
@@ -17,12 +18,20 @@ const ORIGIN = 'https://toori.kr';
 
 function visit(
   path: string,
-  { cookie, method = 'GET' }: { cookie?: string; method?: string } = {},
+  {
+    cookie,
+    method = 'GET',
+    accountMode,
+  }: { cookie?: string; method?: string; accountMode?: string } = {},
 ) {
+  const cookies = [
+    ...(cookie ? [`site_access=${cookie}`] : []),
+    ...(accountMode ? [`${ACCOUNT_MODE_COOKIE}=${accountMode}`] : []),
+  ];
   return proxy(
     new NextRequest(new URL(path, ORIGIN), {
       method,
-      headers: cookie ? { cookie: `site_access=${cookie}` } : {},
+      headers: cookies.length > 0 ? { cookie: cookies.join('; ') } : {},
     }),
   );
 }
@@ -106,5 +115,37 @@ describe('잠금이 켜져 있을 때', () => {
     const res = await visit('/home', { cookie: siteAccessToken('old team code') });
     expect(refreshSession).not.toHaveBeenCalled();
     expect(res.headers.get('location')).toBe(`${ORIGIN}/coming-soon?next=%2Fhome`);
+  });
+});
+
+describe('서비스 점검 중 (A-117, OPS-22)', () => {
+  beforeEach(() => {
+    vi.stubEnv('SITE_LOCK_CODE', '');
+  });
+
+  // 전체 점검의 안내 화면은 다음 PR이다. 그때도 운영자 쪽이 막히지 않게 지금부터 지킨다
+  it.each(['payments_only', 'full'])(
+    '%s이어도 운영자 로그인 화면은 열려 있고, 운영자로 들어온 사람은 운영자 화면을 본다',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      expect((await visit('/admin/login')).headers.get('location')).toBeNull();
+
+      refreshSession.mockImplementation(async (request: NextRequest) => ({
+        response: NextResponse.next({ request }),
+        userId: 'admin-user',
+      }));
+      for (const path of ['/admin', '/admin/payment-issues']) {
+        const res = await visit(path, { accountMode: 'admin' });
+        expect([path, res.status, res.headers.get('location')]).toEqual([path, 200, null]);
+      }
+    },
+  );
+
+  it('로그인 처리·결제 웹훅 같은 /api 주소는 proxy를 거치지 않는다', () => {
+    const matcher = new RegExp(`^${config.matcher[0]}$`);
+    expect(matcher.test('/admin/login')).toBe(true);
+    for (const path of ['/api/auth/callback', '/api/auth/naver', '/api/webhooks/portone']) {
+      expect(matcher.test(path)).toBe(false);
+    }
   });
 });

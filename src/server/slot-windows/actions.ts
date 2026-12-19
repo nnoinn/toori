@@ -14,8 +14,10 @@ import { getRequestNow } from '@/lib/request-time';
 import { violatedConstraint } from '@/lib/db-error';
 import { fail, ok } from '@/lib/result';
 import { requireCustomer, requireShopOwner } from '@/server/auth';
+import { getHoldPause, maintenanceFail } from '@/server/maintenance';
 import { queueConditionAlerts } from '@/server/notifications/condition-alerts';
 import { paymentFail, type PaymentResult } from '@/server/payments/errors';
+import { readMyActiveHold } from '@/server/payments/hold-store';
 import type { HoldInfo } from '@/server/payments/types';
 import { assertShopApproved, assertShopCanPublish } from '@/server/shops';
 
@@ -193,7 +195,8 @@ const holdSchema = z.object({
  * 지금 예약 확인·결제 화면을 그대로 쓴다. 지금 매물 홀딩(holdSlot)과 같은 규칙이다: 한 사람은 하나만(ALREADY_HOLDING),
  * 신규 고객 전용(NEW_CUSTOMER_ONLY). 그 사이 다른 고객이 그 시간을 골랐거나 원장님이 부분 마감(S-210)으로 막았으면 TIME_TAKEN
  * (화면은 getSlotWindow를 다시 불러온다).
- * 마감했거나 볼 수 없는 시간대, 시간대에 없는 서비스면 SLOT_NOT_AVAILABLE
+ * 마감했거나 볼 수 없는 시간대, 시간대에 없는 서비스면 SLOT_NOT_AVAILABLE.
+ * 서비스 점검(A-117) 중이거나 예약한 점검 시작 10분 전부터는 새로 홀딩하지 않는다(MAINTENANCE, holdSlot과 같다)
  */
 export async function holdWindowSlot(input: HoldWindowSlotInput): Promise<PaymentResult<HoldInfo>> {
   const auth = await requireCustomer();
@@ -203,7 +206,12 @@ export async function holdWindowSlot(input: HoldWindowSlotInput): Promise<Paymen
   const switched = fakeWindowFailure('holdWindowSlot');
   if (switched) return switched;
 
+  const { customerId } = auth.data;
   const now = await getRequestNow();
+  const pause = await getHoldPause(now);
+  if (pause && !(await readMyActiveHold(getDb(), { customerId, now }))) {
+    return maintenanceFail(pause, now);
+  }
   let outcome: WindowHoldOutcome;
   try {
     outcome = await getDb().transaction((tx) =>
@@ -211,7 +219,7 @@ export async function holdWindowSlot(input: HoldWindowSlotInput): Promise<Paymen
         windowId: parsed.data.windowId,
         menuId: parsed.data.menuId,
         startAt: new Date(parsed.data.startAt),
-        customerId: auth.data.customerId,
+        customerId,
         now,
       }),
     );

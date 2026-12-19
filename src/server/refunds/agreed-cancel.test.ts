@@ -496,3 +496,33 @@ describe('respondAgreedCancel (고객)', () => {
     });
   });
 });
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  beforeEach(() => {
+    state.request = pending();
+  });
+
+  it.each(['payments_only', 'full'])(
+    '%s이면 환불이 따르는 동의만 막고 요청은 답 기다림으로 남는다',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      expect(await respondAgreedCancel({ requestId: REQUEST, agree: true })).toMatchObject({
+        ok: false,
+        error: { code: 'MAINTENANCE' },
+      });
+      expect(state.steps).toEqual([]);
+      expect(state.alerts).toEqual([]);
+    },
+  );
+
+  it('돈이 움직이지 않는 거절과 원장님의 요청은 점검 중에도 받는다', async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
+    expect(await respondAgreedCancel({ requestId: REQUEST, agree: false })).toMatchObject({
+      ok: true,
+      data: { agreed: false },
+    });
+    expect(
+      await requestAgreedCancel({ reservationId: RESERVATION, reason: 'style_mismatch' }),
+    ).toMatchObject({ ok: true, data: { requestId: REQUEST } });
+  });
+});

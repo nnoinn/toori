@@ -7,6 +7,7 @@
 // 처리 순서는 고객 취소와 같다: 진행 중 기록(운영자 처리 기록과 같이) → 포트원 환불 → 한 트랜잭션에서 끝 → 손님·원장님 알림.
 // 돌려줄 돈이 없으면(이미 다 돌려줬거나 쿠폰으로 0원 결제) 포트원을 부르지 않고 한 트랜잭션에서 바로 끝낸다.
 // 중간에 멈추면 정리 작업(payments-sweep)이 포트원 취소 내역을 보고 끝낸다. 다시 누르면 처음 저장한 금액으로 이어서 한다
+// 서비스 점검(A-117, #881): '결제만 멈춤'이면 포트원을 부르는(돌려줄 돈이 있는) 무효만, '전체 점검'이면 모두 막는다(MAINTENANCE)
 
 import { z } from 'zod';
 
@@ -15,6 +16,7 @@ import { getRequestNow } from '@/lib/request-time';
 import { ok } from '@/lib/result';
 import { toAdminReason } from '@/server/admin/reason';
 import { requireAdmin } from '@/server/auth';
+import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
 import { notifyReservationVoided } from '@/server/notifications/alerts';
 
 import type { VoidedReservation, VoidPreview } from './types';
@@ -72,6 +74,8 @@ export async function voidReservation(input: {
   if (!target) return voidFail('RESERVATION_NOT_FOUND');
   if (target.voidedAt) return voidFail('ALREADY_VOIDED');
   const refundAmount = voidRefundAmount(target);
+  const pause = await getPaymentPause(now);
+  if (pause && (refundAmount > 0 || pause.mode === 'full')) return maintenanceFail(pause, now);
 
   if (!target.voidRequested) {
     const blocked = voidBlockReason(target);

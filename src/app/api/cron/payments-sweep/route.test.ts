@@ -122,3 +122,19 @@ describe('실행 기록 (#373 ⑥)', () => {
     await expect(POST(request('Bearer cron-secret-test'))).rejects.toThrow('boom');
   });
 });
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  it.each(['payments_only', 'full'])(
+    '%s이면 포트원을 부르는 주문·취소 정리를 쉬고, 시간대 칸 닫기는 계속한다',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      const response = await POST(request('Bearer cron-secret-test'));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ paused: true, windowHolds: 1 });
+      expect(state.sweep).not.toHaveBeenCalled();
+      expect(state.sweepCancels).not.toHaveBeenCalled();
+      expect(state.closeWindowHolds).toHaveBeenCalledWith('db', { now: NOW });
+      expect(state.keptAlerts).toEqual([['slot-1']]);
+    },
+  );
+});

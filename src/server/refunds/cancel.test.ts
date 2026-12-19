@@ -485,3 +485,25 @@ describe('cancelReservation', () => {
     ).toEqual(state.auth);
   });
 });
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['payments_only', 'full'])(
+    '%s이면 취소를 시작하지 않고(예약 그대로) 알리며, 환불액 미리보기는 열어 둔다',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      expect(
+        await cancelReservation({ reservationId: RESERVATION, expectedRefundAmount: 31_500 }),
+      ).toMatchObject({
+        ok: false,
+        error: { code: 'MAINTENANCE', message: expect.stringContaining('점검 중이에요') },
+      });
+      expect(state.steps).toEqual([]);
+      expect(state.pgCalls).toEqual([]);
+      expect(await previewRefund(RESERVATION)).toMatchObject({ data: { refundAmount: 31_500 } });
+    },
+  );
+});
