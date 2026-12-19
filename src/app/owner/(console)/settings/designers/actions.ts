@@ -2,7 +2,8 @@
 
 // 매장 설정 > 디자이너 서버 함수 (S-414, 연결 33). 화면(designer-manager.tsx)에서 부른다.
 // 사진은 화면이 샵 사진 업로드 주소(createShopImageUploadUrl)로 그 샵 폴더에 직접 올린 뒤, 저장할 때 경로를 넘긴다.
-// 지금은 원장님만 부른다. 매니저(S-415)는 지금 계정의 샵·역할 도우미(연결 32, #794)가 들어오면 더한다.
+// 숨기기(미리보기 포함)와 다시 보이게는 원장님·매니저가 부른다(S-415). 더하기·고치기·순서는 아직 원장님만 부르고,
+// 매니저는 이 화면을 매니저에게 열 때 같이 더한다.
 
 import { refresh } from 'next/cache';
 
@@ -10,7 +11,7 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
 import { isUuid } from '@/lib/uuid';
-import { requireShopOwner } from '@/server/auth';
+import { requireShopManager, requireShopOwner } from '@/server/auth';
 import {
   DESIGNER_HIDE_ERRORS,
   type DesignerHideCounts,
@@ -148,7 +149,7 @@ export async function previewHideDesigner(
   shopId: string,
   designerId: string,
 ): Promise<Result<DesignerHideCounts>> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
   if (!isUuid(designerId)) return fail('DESIGNER_NOT_FOUND', DESIGNER_HIDE_ERRORS.NOT_FOUND);
   return previewHideInDb(getDb(), { shopId, designerId }, await getRequestNow());
@@ -164,7 +165,7 @@ export async function hideDesigner(
   designerId: string,
   listings: unknown,
 ): Promise<Result<DesignerHideCounts>> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
   if (!isUuid(designerId)) return fail('DESIGNER_NOT_FOUND', DESIGNER_HIDE_ERRORS.NOT_FOUND);
   if (!isHideListings(listings)) {
@@ -183,7 +184,7 @@ export async function hideDesigner(
 
 /** 숨긴 디자이너를 보이는 목록 맨 뒤로 다시 보이게 한다. 메뉴는 숨긴 채 두고 원장님이 메뉴에서 하나씩 켠다 */
 export async function showDesigner(shopId: string, designerId: string): Promise<Result<null>> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
   if (!isUuid(designerId)) return fail('DESIGNER_NOT_FOUND', DESIGNER_HIDE_ERRORS.NOT_FOUND);
   let shown: Result<null>;
