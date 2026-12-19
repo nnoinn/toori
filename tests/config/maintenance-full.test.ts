@@ -2,7 +2,7 @@
 // 새 route.ts를 만들었는데 이 검사가 실패하면 ROUTES에 한 줄을 더한다. 특별한 이유가 없으면 '막힘'이다.
 // 열어 두려면 src/server/maintenance/full-rules.ts를 고치고, 점검 중에도 받아야 하는 이유를 적는다.
 
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -42,6 +42,8 @@ const routes = readdirSync(API_DIR, { recursive: true, encoding: 'utf8' })
   .map((file) => `/api/${path.dirname(file).split(path.sep).join('/')}`)
   .sort();
 
+const cronRoutes = routes.filter((route) => route.startsWith('/api/cron/'));
+
 function onFullMaintenance(pathname: string): OnFullMaintenance {
   const url = `https://toori.kr${pathname}`;
   if (!runsProxy({ config, nextConfig: {}, url })) return '거치지 않음';
@@ -56,5 +58,15 @@ describe('전체 점검 때 서버 API', () => {
 
   it.each(Object.entries(ROUTES))('%s: %s', (pathname, expected) => {
     expect(onFullMaintenance(pathname.replace(/\[\w+\]/g, 'abc'))).toBe(expected);
+  });
+
+  // 쉬는지는 작업마다 route.test.ts의 '서비스 점검' 테스트가 본다
+  it.each(cronRoutes)('%s: 전체 점검 때 쉬는 공통 길(runCronJob)로 작업을 돌린다', (route) => {
+    const source = readFileSync(
+      path.join(API_DIR, route.slice('/api/'.length), 'route.ts'),
+      'utf8',
+    );
+    expect(source).toMatch(/await runCronJob\(/);
+    expect(source).not.toContain('recordCronRun');
   });
 });

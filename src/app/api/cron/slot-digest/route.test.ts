@@ -26,6 +26,8 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('@/db', () => ({ getDb: () => 'db' }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 const cronRuns = vi.hoisted(() => ({ jobs: [] as unknown[], fail: null as Error | null }));
 // 실행 기록(#373 ⑥)은 run-log.db.test.ts가 실제 DB로 본다. 여기서는 어느 작업 이름·시각으로 감싸는지만 본다
 vi.mock('@/server/cron/run-log', () => ({
@@ -34,6 +36,13 @@ vi.mock('@/server/cron/run-log', () => ({
     if (cronRuns.fail) throw cronRuns.fail;
     return run();
   },
+}));
+// 지난 실행 읽기는 run-history.db.test.ts가 실제 DB로 본다
+const history = vi.hoisted(() => ({ runs: [] as { startedAt: Date; summary: unknown }[] }));
+vi.mock('@/server/cron/run-history', () => ({
+  // 자기 작업의, 이번 실행 전 기록을 읽는지도 본다
+  readRecentRuns: async (_db: unknown, job: string, before: Date) =>
+    job === 'slot-digest' && before === NOW ? history.runs : [],
 }));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/server/notifications', () => ({
@@ -56,6 +65,7 @@ function request(authorization?: string) {
 beforeEach(() => {
   cronRuns.jobs = [];
   cronRuns.fail = null;
+  history.runs = [];
   state.order = [];
   state.send.mockReset();
   state.send.mockImplementation(async () => {
@@ -102,7 +112,7 @@ describe('POST /api/cron/slot-digest', () => {
       withdrawalErase: ERASE,
       inquiries: INQUIRIES,
     });
-    expect(state.send).toHaveBeenCalledWith('db', NOW);
+    expect(state.send).toHaveBeenCalledWith('db', NOW, { dueAt: NOW });
   });
 
   it('알림을 보낸 뒤 같은 서버 시각으로 쓰이지 않는 등록증을 지우고(#478) 결과에 지운 수를 남긴다', async () => {
@@ -169,5 +179,48 @@ describe('실행 기록 (#373 ⑥)', () => {
   it('작업이 실패하면 그 오류가 주소까지 올라온다(예약 작업 쪽에서도 실패로 보인다)', async () => {
     cronRuns.fail = new Error('boom');
     await expect(POST(request('Bearer cron-secret-test'))).rejects.toThrow('boom');
+  });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  const at = (day: number) => new Date(`2026-11-${day}T04:00:00.000Z`);
+
+  it('평소에는 지금을, 쉰 차례가 있으면 이어서 쉰 첫 차례를 새 매물 알림을 보냈어야 할 시각으로 넘긴다', async () => {
+    history.runs = [{ startedAt: at(11), summary: { digest: SUMMARY } }];
+    await POST(request('Bearer cron-secret-test'));
+    expect(state.send).toHaveBeenLastCalledWith('db', NOW, { dueAt: NOW });
+
+    history.runs = [
+      { startedAt: at(11), summary: { paused: true } },
+      { startedAt: at(10), summary: { paused: true } },
+      { startedAt: new Date('2026-11-09T04:00:00.000Z'), summary: { digest: SUMMARY } },
+    ];
+    await POST(request('Bearer cron-secret-test'));
+    expect(state.send).toHaveBeenLastCalledWith('db', NOW, { dueAt: at(10) });
+  });
+
+  it('전체 점검 중에는 일하지 않고 바로 끝나고, 쉬었다는 기록만 남긴다', async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'full');
+    const response = await POST(request('Bearer cron-secret-test'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ paused: true });
+    expect(cronRuns.jobs).toEqual([{ db: 'db', job: 'slot-digest', now: NOW }]);
+    expect(state.send).not.toHaveBeenCalled();
+    expect(state.cleanUp).not.toHaveBeenCalled();
+    expect(state.recheck).not.toHaveBeenCalled();
+    expect(state.erase).not.toHaveBeenCalled();
+    expect(state.inquiries).not.toHaveBeenCalled();
+  });
+
+  it("'결제만 멈춤'에는 포트원을 부르지 않는 작업이라 그대로 돈다", async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
+    expect(await (await POST(request('Bearer cron-secret-test'))).json()).not.toHaveProperty(
+      'paused',
+    );
+    expect(state.send).toHaveBeenCalled();
+    expect(state.cleanUp).toHaveBeenCalled();
+    expect(state.recheck).toHaveBeenCalled();
+    expect(state.erase).toHaveBeenCalled();
+    expect(state.inquiries).toHaveBeenCalled();
   });
 });

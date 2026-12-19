@@ -105,7 +105,13 @@ describe('처리 개수', () => {
     ).toEqual({ kind: 'idle' });
   });
 
-  it('결제 정리: 서비스 점검(A-117) 중이면 주문·취소 정리를 쉬었다고 보여 준다', () => {
+  it.each(CRON_JOBS)('%s: 전체 점검(A-117)이라 쉰 실행은 쉬었다고 보여 준다', (job) => {
+    expect(summaryView(job, { paused: true })).toEqual(
+      lines([null, ok('서비스 점검 중이라 쉬었어요')]),
+    );
+  });
+
+  it("결제 정리: '결제만 멈춤'(A-117) 중이면 주문·취소 정리를 쉬었다고 보여 준다", () => {
     expect(summaryView('payments-sweep', { paused: true, windowHolds: 1 })).toEqual(
       lines(
         ['서비스 점검', ok('주문·취소 정리를 쉬었어요')],

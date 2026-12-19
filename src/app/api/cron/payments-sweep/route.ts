@@ -1,10 +1,11 @@
 // 오래된 주문과 진행 중으로 남은 고객 취소 정리 (C-406, W12 ②, W14), 결제 없이 홀딩이 끝난 시간대 칸 닫기(#308 ③).
 // 예약 작업(src/db/cron/payments-sweep.sql)이 10분마다 부른다. CRON_SECRET이 맞을 때만 실행한다.
-// 서비스 점검(A-117) 중에는 포트원을 부르는 주문·취소 정리를 쉬고, 끝난 뒤 다음 차례가 밀린 것까지 처리한다. 시간대 칸 닫기는 계속한다
+// 서비스 점검(A-117) '결제만 멈춤' 중에는 포트원을 부르는 주문·취소 정리를 쉬고 시간대 칸 닫기는 계속한다. 전체 점검 중에는 모두 쉰다.
+// 끝난 뒤 다음 차례가 밀린 것까지 처리한다
 
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
-import { recordCronRun } from '@/server/cron/run-log';
+import { runCronJob } from '@/server/cron/run-job';
 import type { PaymentsSweepSummary } from '@/server/cron/summaries';
 import { isCronRequest } from '@/server/cron/auth';
 import { getPaymentPause } from '@/server/maintenance';
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
   const db = getDb();
   const now = await getRequestNow();
   // 실행 기록을 남긴다(#373 ⑥). 결과는 처리 개수만이다. 값을 더하면 summaries.ts와 운영자 예약 작업 화면 이름표도 고친다
-  const result = await recordCronRun(
+  const result = await runCronJob(
     db,
     'payments-sweep',
     now,

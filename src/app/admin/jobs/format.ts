@@ -1,6 +1,7 @@
 // 예약 작업 화면(#373 ⑥)의 이름표와 표시 모양. 화면 코드에서만 쓴다.
 
 import { CRON_JOBS, type CronJob } from '@/db/schema';
+import { isPaused } from '@/server/cron/paused';
 import type {
   ConditionAlertsRunSummary,
   PaymentsSweepSummary,
@@ -368,6 +369,10 @@ function settlementView(summary: unknown): SummaryView {
 /** 처리 개수 칸. 실패했거나 도는 중이라 결과가 없으면 none */
 export function summaryView(job: CronJob, summary: unknown): SummaryView {
   if (summary === null || summary === undefined) return { kind: 'none' };
+  if (isPaused(summary)) {
+    const parts = [{ text: '서비스 점검 중이라 쉬었어요', failed: false }];
+    return { kind: 'lines', lines: [{ title: null, parts }] };
+  }
   switch (job) {
     case 'payments-sweep':
       return groupLines(summary, PAYMENTS_SWEEP_GROUPS);
