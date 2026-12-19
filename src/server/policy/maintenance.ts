@@ -11,3 +11,9 @@ export const MAINTENANCE_READ_TIMEOUT_MS = 1000;
 
 /** 끝 시각을 모를 때(비상 스위치) 다시 시도하라고 알리는 시간(초, Retry-After) */
 export const MAINTENANCE_RETRY_SECONDS = 5 * 60;
+
+/** 점검 한 번의 최대 길이(시간). 끝 시각을 잘못 골라 며칠씩 닫히지 않게 한다 */
+export const MAINTENANCE_MAX_HOURS = 24;
+
+/** 안내 문구(선택): 앞뒤 공백을 빼고 100자까지 */
+export const MAINTENANCE_MESSAGE_MAX = 100;

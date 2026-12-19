@@ -42,6 +42,7 @@ const config = {
     'src/server/payments/webhook-signature.ts',
     'src/server/maintenance/rules.ts',
     'src/server/maintenance/full-rules.ts',
+    'src/server/maintenance/admin-rules.ts',
     'src/server/cron/pause-rules.ts',
     'src/server/settlements/preview.ts',
     'src/server/storage/business-doc-rules.ts',
