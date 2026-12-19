@@ -3,11 +3,14 @@
 // - 새 홀딩은 예약한 점검 시작 HOLD_MINUTES분 전부터 막는다. 홀딩이 그만큼이라 시작 전에 결제가 끝난다
 
 import { MAINTENANCE_MODES, type MaintenanceMode } from '@/db/schema';
-import { addMinutes, formatKst, formatKstTime, kstDateKey } from '@/lib/time';
-import { HOLD_MINUTES } from '@/server/policy';
+import { addMinutes, formatKst, formatKstTime, kstDateKey, msUntil } from '@/lib/time';
+import { HOLD_MINUTES, MAINTENANCE_RETRY_SECONDS } from '@/server/policy';
 
 /** 끝나지 않은 점검 한 줄(maintenance_windows) */
 export type MaintenanceWindow = { mode: MaintenanceMode; startsAt: Date; endsAt: Date };
+
+/** DB에서 읽은 점검 한 줄. message는 운영자가 쓴 안내 문구이고, 없으면 null이라 기본 문구를 보여 준다 */
+export type OpenMaintenance = MaintenanceWindow & { message: string | null };
 
 /** 지금 막고 있는 점검 */
 export type MaintenancePause = {
@@ -16,6 +19,13 @@ export type MaintenancePause = {
   upcoming: boolean;
   /** 끝 시각. 비상 스위치(MAINTENANCE_MODE)로 켰으면 알 수 없어서 null */
   endsAt: Date | null;
+};
+
+/** 지금 하고 있는 전체 점검. 손님·원장님 화면 대신 안내를 보여 준다 */
+export type FullMaintenance = {
+  /** 끝 시각. 비상 스위치(MAINTENANCE_MODE)로 켰으면 알 수 없어서 null */
+  endsAt: Date | null;
+  message: string | null;
 };
 
 /** 비상 스위치 값을 모드로 읽는다. 앞뒤 공백과 대소문자는 봐주고, 모르는 값이면 null */
@@ -38,6 +48,26 @@ export function holdPauseOf(window: MaintenanceWindow | null, now: Date): Mainte
   if (!window || now >= window.endsAt) return null;
   if (now < addMinutes(window.startsAt, -HOLD_MINUTES)) return null;
   return { mode: window.mode, upcoming: now < window.startsAt, endsAt: window.endsAt };
+}
+
+/** 지금 전체 점검 중이면 그 점검. '결제만 멈춤'이면 화면은 그대로 열려 있어서 null이다 */
+export function fullMaintenanceOf(
+  window: OpenMaintenance | null,
+  now: Date,
+): FullMaintenance | null {
+  if (!window || paymentPauseOf(window, now)?.mode !== 'full') return null;
+  return { endsAt: window.endsAt, message: window.message };
+}
+
+/** 안내 화면에서 언제 여는지 알리는 문구. 예: "04:00에 다시 열어요". 끝나는 날이 다르면 날짜도 붙인다 */
+export function reopenMessage(endsAt: Date | null, now: Date): string {
+  return endsAt ? `${retryLabel(endsAt, now)}에 다시 열어요` : '잠시 뒤 다시 열어요';
+}
+
+/** 다시 시도할 때까지 남은 시간(초, Retry-After). 끝 시각보다 일찍 오지 않게 올리고, 끝 시각을 모르면 정해 둔 시간이다 */
+export function retryAfterSeconds(endsAt: Date | null, now: Date): number {
+  if (!endsAt) return MAINTENANCE_RETRY_SECONDS;
+  return Math.max(1, Math.ceil(msUntil(endsAt, now) / 1000));
 }
 
 /** 막힌 버튼을 눌렀을 때 문구. 예: "결제 점검 중이에요. 04:00 뒤에 다시 시도해 주세요." 끝나는 날이 다르면 날짜도 붙인다 */

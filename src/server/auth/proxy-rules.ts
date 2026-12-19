@@ -15,7 +15,8 @@ export type ProxyDecision =
 
 const NEXT: ProxyDecision = { type: 'next' };
 
-function under(pathname: string, base: string) {
+/** 주소가 base이거나 그 아래인지. 예: under('/admin/login', '/admin')은 참, under('/administrator', '/admin')은 거짓 */
+export function under(pathname: string, base: string): boolean {
   return pathname === base || pathname.startsWith(`${base}/`);
 }
 

@@ -5,10 +5,14 @@ import { describe, expect, it } from 'vitest';
 import { HOLD_MINUTES } from '@/server/policy';
 
 import {
+  fullMaintenanceOf,
   holdPauseOf,
   maintenanceMessage,
   type MaintenanceWindow,
+  type OpenMaintenance,
   paymentPauseOf,
+  reopenMessage,
+  retryAfterSeconds,
   toMaintenanceMode,
 } from './rules';
 
@@ -103,5 +107,44 @@ describe('maintenanceMessage', () => {
     expect(maintenanceMessage({ ...pause, endsAt: null }, STARTS)).toBe(
       '결제 점검 중이에요. 잠시 뒤에 다시 시도해 주세요.',
     );
+  });
+});
+
+describe('fullMaintenanceOf', () => {
+  const full: OpenMaintenance = { ...WINDOW, mode: 'full', message: '점검해요' };
+
+  it('전체 점검이면 시작 시각부터 끝 시각 전까지 끝 시각과 안내 문구를 준다', () => {
+    expect(fullMaintenanceOf(full, from(STARTS, -1))).toBeNull();
+    expect(fullMaintenanceOf(full, STARTS)).toEqual({ endsAt: ENDS, message: '점검해요' });
+    expect(fullMaintenanceOf(full, from(ENDS, -1))).not.toBeNull();
+    expect(fullMaintenanceOf(full, ENDS)).toBeNull();
+  });
+
+  it('점검이 없거나 결제만 멈춤이면 화면을 막지 않는다', () => {
+    expect(fullMaintenanceOf(null, STARTS)).toBeNull();
+    expect(fullMaintenanceOf({ ...full, mode: 'payments_only' }, STARTS)).toBeNull();
+  });
+});
+
+describe('reopenMessage', () => {
+  it('같은 날이면 시각만, 다른 날이면 날짜까지, 끝 시각을 모르면 잠시 뒤라고 알린다', () => {
+    expect(reopenMessage(ENDS, STARTS)).toBe('04:00에 다시 열어요');
+    expect(reopenMessage(ENDS, new Date('2026-12-19T23:30:00+09:00'))).toBe(
+      '12/20(일) 04:00에 다시 열어요',
+    );
+    expect(reopenMessage(null, STARTS)).toBe('잠시 뒤 다시 열어요');
+  });
+});
+
+describe('retryAfterSeconds', () => {
+  it('끝 시각까지 남은 초. 끝나기 전에 다시 오지 않게 올린다', () => {
+    expect(retryAfterSeconds(ENDS, STARTS)).toBe(2 * 60 * 60);
+    expect(retryAfterSeconds(ENDS, from(ENDS, -1500))).toBe(2);
+    expect(retryAfterSeconds(ENDS, from(ENDS, -1))).toBe(1);
+  });
+
+  it('끝 시각을 모르면 5분, 이미 지났으면 1초', () => {
+    expect(retryAfterSeconds(null, STARTS)).toBe(300);
+    expect(retryAfterSeconds(ENDS, ENDS)).toBe(1);
   });
 });

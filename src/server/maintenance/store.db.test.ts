@@ -39,7 +39,14 @@ describeDb('readOpenMaintenance (실제 DB)', () => {
         mode: 'payments_only',
         startsAt: STARTS,
         endsAt: ENDS,
+        message: null,
       });
+
+      await tx
+        .update(maintenanceWindows)
+        .set({ message: '결제사 점검이에요' })
+        .where(eq(maintenanceWindows.id, open.id));
+      expect(await readOpenMaintenance(tx)).toMatchObject({ message: '결제사 점검이에요' });
 
       await tx
         .update(maintenanceWindows)

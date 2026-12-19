@@ -40,8 +40,8 @@ async function readWindow(): Promise<MaintenanceWindow | null> {
   return lastRead;
 }
 
-/** 비상 스위치. 비어 있거나 모르는 값이면 null */
-function switchedMode(): MaintenanceMode | null {
+/** 비상 스위치. 비어 있거나 모르는 값이면 null. 프록시(full-status.ts)도 DB보다 먼저 본다 */
+export function switchedMode(): MaintenanceMode | null {
   const value = process.env.MAINTENANCE_MODE;
   if (!value?.trim()) return null;
   const mode = toMaintenanceMode(value);
