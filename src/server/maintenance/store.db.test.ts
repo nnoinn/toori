@@ -19,7 +19,7 @@ describeDb('readOpenMaintenance (실제 DB)', () => {
   it('끝나지 않은 점검만 읽는다. 끝난 시각이 차면 끝 시각 전이라도 없는 것이다([지금 끝내기]·예약 취소)', async () => {
     await withRollback(async (tx) => {
       const createdBy = await createTestUser(tx);
-      expect.soft(await readOpenMaintenance(tx)).toBeNull();
+      expect(await readOpenMaintenance(tx)).toBeNull();
 
       const ended = {
         mode: 'full',
@@ -29,13 +29,13 @@ describeDb('readOpenMaintenance (실제 DB)', () => {
         createdBy,
       };
       await tx.insert(maintenanceWindows).values(ended);
-      expect.soft(await readOpenMaintenance(tx)).toBeNull();
+      expect(await readOpenMaintenance(tx)).toBeNull();
 
       const [open] = await tx
         .insert(maintenanceWindows)
         .values({ mode: 'payments_only', startsAt: STARTS, endsAt: ENDS, createdBy })
         .returning({ id: maintenanceWindows.id });
-      expect.soft(await readOpenMaintenance(tx)).toEqual({
+      expect(await readOpenMaintenance(tx)).toEqual({
         mode: 'payments_only',
         startsAt: STARTS,
         endsAt: ENDS,
@@ -45,7 +45,7 @@ describeDb('readOpenMaintenance (실제 DB)', () => {
         .update(maintenanceWindows)
         .set({ endedAt: STARTS, endedBy: createdBy })
         .where(eq(maintenanceWindows.id, open.id));
-      expect.soft(await readOpenMaintenance(tx)).toBeNull();
+      expect(await readOpenMaintenance(tx)).toBeNull();
     });
   });
 });
