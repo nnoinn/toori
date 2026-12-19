@@ -18,7 +18,7 @@ export async function NoticeBannerSlot({
   bleed?: NoticeBannerBleed;
 }) {
   const maintenance = await getMaintenanceBanner();
-  if (maintenance && !bleed && account === 'owner') return <MaintenanceBanner {...maintenance} bleed={bleed} />;
+  if (maintenance) return <MaintenanceBanner {...maintenance} bleed={bleed} />;
   const notice = await getBannerNotice(account);
   return notice ? <NoticeBanner key={notice.id} notice={notice} bleed={bleed} /> : null;
 }
