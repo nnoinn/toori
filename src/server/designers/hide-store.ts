@@ -184,7 +184,7 @@ function visibleMenusOf({ shopId, designerId }: Target): SQL {
  * 디자이너를 숨긴다. 트랜잭션 안에서 부른다. 샵 줄을 먼저 잠가서 홀딩·결제 확정·부분 마감·메뉴 저장과 차례로 돈다.
  * 확인 창을 연 사이 손님이 결제를 시작한 매물은 남기고, 실제로 한 일의 수를 돌려준다.
  * 지울 사진이 있으면 그 경로(photoPath)를 준다. 트랜잭션이 끝난 뒤 부른 쪽이 Storage에서 지운다.
- * hiddenBy는 숨긴 원장님(profiles.id)이다(시간대에서 뺀 기록 slot_window_blocks에 남는다)
+ * hiddenBy는 숨긴 원장님이나 매니저(profiles.id)이다(시간대에서 뺀 기록 slot_window_blocks에 남는다)
  */
 export async function hideDesignerInDb(
   tx: DbWriter,

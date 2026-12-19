@@ -1,17 +1,28 @@
 // 디자이너를 숨긴 뒤 그 디자이너의 매물을 다시 올릴 길이 막히는지 서버 함수로 이어서 본다(S-414, DESIGNER-03, 실제 DB).
+// 매니저도 숨기고 다시 보이게 할 수 있고 디자이너 계정은 막히는지도 진짜 역할 확인으로 본다(S-415, MEMBER-09).
 // 로그인·요청 시각은 tests/flows/fakes의 가짜를 쓰고, 이 샵 디자이너는 사진이 없어서 Storage를 부르지 않는다
 
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
-import { menus, slots } from '@/db/schema';
+import { designers, menus, owners, shopMembers, shops, slots } from '@/db/schema';
 
-import { createTestShop, designerNamed, testSlot } from '../../../../../../tests/db/fixtures';
-import { closeTestDb, describeDb, withRollback } from '../../../../../../tests/db/test-db';
+import {
+  createTestShop,
+  createTestUser,
+  designerNamed,
+  testSlot,
+} from '../../../../../../tests/db/fixtures';
+import {
+  closeTestDb,
+  describeDb,
+  type TestTx,
+  withRollback,
+} from '../../../../../../tests/db/test-db';
 import { flow, resetFlow, signIn } from '../../../../../../tests/flows/fakes';
 import { relistSlot } from '../../slots/actions';
 import { setMenuHidden } from '../menu/actions';
-import { hideDesigner, showDesigner } from './actions';
+import { hideDesigner, previewHideDesigner, showDesigner } from './actions';
 
 vi.mock('@/db', async () => (await import('../../../../../../tests/flows/fakes')).fakeDb);
 vi.mock(
@@ -36,6 +47,28 @@ vi.mock('next/cache', async (importOriginal) => ({
 }));
 
 const NOW = new Date('2026-11-01T11:00:00+09:00');
+
+/** 그 샵에 연결된 서브관리자(매니저만이거나 디자이너). 로그인 id와 연결 id를 준다 */
+async function addStaff(
+  tx: TestTx,
+  shopId: string,
+  staff: { isManager: boolean; designerId: string | null },
+) {
+  const [{ ownerId }] = await tx
+    .select({ ownerId: shops.ownerId })
+    .from(shops)
+    .where(eq(shops.id, shopId));
+  const userId = await createTestUser(tx);
+  const [account] = await tx
+    .insert(owners)
+    .values({ userId, name: '테스트 서브관리자', phone: '000-0000-0000' })
+    .returning({ id: owners.id });
+  const [member] = await tx
+    .insert(shopMembers)
+    .values({ shopId, ownerId: account.id, role: 'staff', invitedBy: ownerId, ...staff })
+    .returning({ id: shopMembers.id });
+  return { userId, memberId: member.id };
+}
 
 describeDb('숨긴 디자이너의 매물 다시 올리기 (S-414, 실제 DB)', () => {
   beforeEach(() => {
@@ -86,6 +119,58 @@ describeDb('숨긴 디자이너의 매물 다시 올리기 (S-414, 실제 DB)', 
         data: null,
       });
       expect(await menuHidden()).toBe(false);
+    });
+  });
+
+  it('매니저도 디자이너를 숨기고 다시 보이게 한다. 디자이너 계정과 다른 샵 매니저, 매니저를 뺀 계정은 막히고 바뀌지 않는다', async () => {
+    await withRollback(async (tx) => {
+      flow.db = tx;
+      flow.now = NOW;
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { shopId } = shop;
+      const designerId = (await designerNamed(tx, shopId, '민지')).designerId!;
+      const seoyeon = (await designerNamed(tx, shopId, '서연')).designerId!;
+      const manager = await addStaff(tx, shopId, { isManager: true, designerId: seoyeon });
+      const designer = await addStaff(tx, shopId, { isManager: false, designerId });
+      const otherShop = await createTestShop(tx, { status: 'approved' });
+      const outsider = await addStaff(tx, otherShop.shopId, { isManager: true, designerId: null });
+      const hiddenAt = async () => {
+        const [row] = await tx
+          .select({ hiddenAt: designers.hiddenAt })
+          .from(designers)
+          .where(eq(designers.id, designerId));
+        return row.hiddenAt;
+      };
+      /** 세 함수의 실패 코드. 통과하면 'ok' */
+      const callAll = async () => {
+        const results = [
+          await previewHideDesigner(shopId, designerId),
+          await hideDesigner(shopId, designerId, 'close'),
+          await showDesigner(shopId, designerId),
+        ];
+        return results.map((result) => (result.ok ? 'ok' : result.error.code));
+      };
+
+      signIn(designer.userId, 'owner');
+      expect(await callAll()).toEqual(['MANAGER_ONLY', 'MANAGER_ONLY', 'MANAGER_ONLY']);
+      signIn(outsider.userId, 'owner');
+      expect(await callAll()).toEqual(['FORBIDDEN', 'FORBIDDEN', 'FORBIDDEN']);
+      expect(await hiddenAt()).toBeNull();
+
+      signIn(manager.userId, 'owner');
+      expect(await previewHideDesigner(shopId, designerId)).toMatchObject({ ok: true });
+      expect(await hideDesigner(shopId, designerId, 'close')).toMatchObject({ ok: true });
+      expect(await hiddenAt()).toEqual(NOW);
+      expect(await showDesigner(shopId, designerId)).toEqual({ ok: true, data: null });
+      expect(await hiddenAt()).toBeNull();
+
+      // 원장님이 매니저를 빼면 바로 다음 요청부터 막힌다
+      await tx
+        .update(shopMembers)
+        .set({ isManager: false })
+        .where(eq(shopMembers.id, manager.memberId));
+      expect(await callAll()).toEqual(['MANAGER_ONLY', 'MANAGER_ONLY', 'MANAGER_ONLY']);
+      expect(await hiddenAt()).toBeNull();
     });
   });
 });
