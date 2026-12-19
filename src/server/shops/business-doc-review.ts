@@ -55,7 +55,7 @@ export async function reviewBusinessDoc(
   async function hide(read: BusinessDocRead): Promise<MaskOutcome | null> {
     if (!read.ok || !read.residentNumber.visible) return null;
     // 사진으로 바꾸지 못한 파일에는 칠할 수 없다
-    if (!prepared) return { kind: 'failed' };
+    if (!prepared) return { kind: 'failed', retryable: false };
     try {
       return await maskResidentNumber(deps.mask, {
         ownerId,
@@ -68,7 +68,7 @@ export async function reviewBusinessDoc(
         '[ai-review] 주민등록번호 가리기 실패',
         error instanceof Error ? error.name : 'unknown',
       );
-      return { kind: 'failed' };
+      return { kind: 'failed', retryable: false };
     }
   }
 

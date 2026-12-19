@@ -8,6 +8,7 @@ import { and, desc, eq, type SQL, sql } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { inquiries, reservations, shops, slots } from '@/db/schema';
 import type { InquiryCategory, InquiryStatus } from '@/db/schema/feedback';
+import { ownDesignerCondition } from '@/server/auth/designer-scope';
 import { STORAGE_BUCKETS } from '@/server/storage/paths';
 
 import type { InquirySender } from './sender';
@@ -33,11 +34,11 @@ function sentBy(sender: InquirySender): SQL {
     : eq(inquiries.ownerId, sender.ownerId);
 }
 
-/** 그 계정이 붙일 수 있는 예약만: 고객은 본인 예약, 원장님은 본인 샵 예약 */
+/** 그 계정이 붙일 수 있는 예약만: 고객은 본인 예약, 원장님·매니저는 본인 샵 예약, 디자이너는 그중 자기 예약(S-415) */
 function ownReservation(sender: InquirySender): SQL {
   return sender.kind === 'customer'
     ? eq(reservations.customerId, sender.customerId)
-    : eq(slots.shopId, sender.shopId);
+    : and(eq(slots.shopId, sender.shopId), ownDesignerCondition(sender, slots.designerId))!;
 }
 
 /** 그 계정이 붙일 수 있는 예약이면 쓰기 창에 보여 줄 값을, 아니면(없거나 남의 예약) null을 돌려준다 */

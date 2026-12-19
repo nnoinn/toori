@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result } from '@/lib/result';
-import { requireCustomer, requireOwner } from '@/server/auth';
+import { requireCustomer, requireMember } from '@/server/auth';
 
 import {
   countUnreadInbox,
@@ -55,9 +55,12 @@ const sinceSchema = z.iso.datetime({ offset: true });
 
 type Inbox = InboxOwner & { now: Date };
 
-/** 지금 계정 모드가 그 계정 종류일 때 알림함 주인과 지금 시각. 로그인 안 함·다른 모드·계정 없음이면 그 실패 */
+/**
+ * 지금 계정 모드가 그 계정 종류일 때 알림함 주인과 지금 시각. 원장님 쪽은 샵에 연결된 모두가 자기 알림함을 본다(S-415).
+ * 로그인 안 함·다른 모드·계정 없음이면 그 실패
+ */
 async function openInbox(account: NotificationAccount): Promise<Result<Inbox>> {
-  const auth = account === 'owner' ? await requireOwner() : await requireCustomer();
+  const auth = account === 'owner' ? await requireMember() : await requireCustomer();
   if (!auth.ok) return auth;
   const now = await getRequestNow();
   return ok({ userId: auth.data.userId, accountType: account, from: inboxStart(now), now });

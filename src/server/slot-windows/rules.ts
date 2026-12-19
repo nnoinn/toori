@@ -14,6 +14,7 @@ import {
   publishPlan,
 } from '@/app/owner/(console)/slots/slot-time';
 import type { BusinessHours, ExtraOption } from '@/db/schema/shops';
+import { canHandleDesigner, type DesignerScope } from '@/server/auth/designer-scope';
 import { calcSalePrice, DISCOUNT_RATE_OPTIONS, type ServiceType } from '@/server/policy';
 
 import type { SlotWindowErrorCode } from './errors';
@@ -181,4 +182,18 @@ export function checkWindowDraft(input: {
     windows: ranges.map((range) => ({ ...range, ...publishPlan(range.start, now) })),
     menus: menuDrafts,
   };
+}
+
+/**
+ * 이 계정이 시간대를 통째로 마감하지 못하는 이유(S-415). designerIds는 그 시간대에 든 서비스마다의 디자이너다.
+ * 원장님·매니저는 늘 null. 디자이너는 자기 서비스만 든 시간대만 마감하고, 자기 서비스가 없으면 있는지도 알려주지 않는다
+ */
+export function windowCloseProblem(
+  designerIds: readonly (string | null)[],
+  member: DesignerScope,
+): 'WINDOW_NOT_FOUND' | 'WINDOW_SHARED' | null {
+  if (member.role !== 'designer') return null;
+  const own = designerIds.filter((designerId) => canHandleDesigner(member, designerId)).length;
+  if (own === 0) return 'WINDOW_NOT_FOUND';
+  return own === designerIds.length ? null : 'WINDOW_SHARED';
 }
