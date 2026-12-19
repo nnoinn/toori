@@ -20,6 +20,7 @@ import {
   ntsFieldsChanged,
   ntsRecord,
 } from '@/server/shops/nts';
+import { maskNewBusinessDoc } from '@/server/shops/business-doc-intake';
 import { assertBusinessDocPath } from '@/server/storage';
 import { kstDateKey } from '@/lib/time';
 
@@ -71,6 +72,21 @@ export async function saveBusinessInfo(
         ok: false,
         error: { ...docPath.error, fieldErrors: { businessDocPath: docPath.error.message } },
       };
+    }
+    // 새 등록증에 주민등록번호 뒷자리가 보이면 가린 파일로 바꿔 저장한다(A-115, #897). 가리지 못하면 저장하지 않는다.
+    // 다시 신청(options.resubmit)은 AI 입점 심사(scheduleShopReview)가 가리므로 여기서 부르지 않는다
+    if (!options.resubmit) {
+      const masked = await maskNewBusinessDoc({
+        ownerId: auth.data.ownerId,
+        path: checked.data.businessDocPath,
+      });
+      if (!masked.ok) {
+        return {
+          ok: false,
+          error: { ...masked.error, fieldErrors: { businessDocPath: masked.error.message } },
+        };
+      }
+      checked.data.businessDocPath = masked.data.path;
     }
   }
 

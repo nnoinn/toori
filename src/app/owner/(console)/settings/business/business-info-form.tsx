@@ -25,6 +25,7 @@ import {
 } from '../../../business-fields';
 import { FieldError, fieldA11y, FormField } from '../../../form-field';
 import { BUSINESS_DOC_ACCEPT, uploadBusinessDoc } from '../../../join/business-doc';
+import { DOC_NOT_MASKED_CODE, HometaxCertLink } from '../../../join/hometax-cert-link';
 import { type BusinessFieldErrors, saveBusinessInfo } from './actions';
 import type { BusinessInfo } from './business-info-store';
 
@@ -64,6 +65,8 @@ function BusinessInfoEditor({
   const [form, setForm] = useState<BusinessInput>(() => toInput(initial));
   const [errors, setErrors] = useState<BusinessFieldErrors>({});
   const [status, setStatus] = useState<{ kind: 'saved' | 'error'; text: string } | null>(null);
+  // 등록증의 주민등록번호 뒷자리를 가리지 못해 저장하지 못했는지. 오류 아래에 [홈택스에서 발급하기]를 둔다(A-115)
+  const [docNotMasked, setDocNotMasked] = useState(false);
   // 새로 올린 등록증 파일 이름과 올리는 중인지(올리기 전에는 저장된 파일을 보여준다)
   const [doc, setDoc] = useState<{ name: string; uploading: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -125,6 +128,7 @@ function BusinessInfoEditor({
         return;
       }
       setErrors(result.error.fieldErrors ?? {});
+      setDocNotMasked(result.error.code === DOC_NOT_MASKED_CODE);
       setStatus({ kind: 'error', text: result.error.message });
     });
   }
@@ -227,6 +231,7 @@ function BusinessInfoEditor({
               ) : null}
             </div>
             <FieldError id="businessDocPath" error={errors.businessDocPath} />
+            {docNotMasked && errors.businessDocPath ? <HometaxCertLink /> : null}
             <p className="text-xs text-muted-foreground">{BUSINESS_DOC_PHOTO_TIP}</p>
           </div>
 

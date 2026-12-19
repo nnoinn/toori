@@ -18,7 +18,11 @@ import {
 import { flow, resetFlow, signIn } from '../../../../../../tests/flows/fakes';
 import { saveBusinessInfo } from './actions';
 
-const state = vi.hoisted(() => ({ scheduleShopReview: vi.fn() }));
+const state = vi.hoisted(() => ({
+  scheduleShopReview: vi.fn(),
+  assertBusinessDocPath: vi.fn(),
+  maskNewBusinessDoc: vi.fn(),
+}));
 
 vi.mock('@/db', async () => (await import('../../../../../../tests/flows/fakes')).fakeDb);
 vi.mock(
@@ -44,6 +48,14 @@ vi.mock('next/cache', async (importOriginal) => ({
   revalidatePath: () => {},
 }));
 vi.mock('@/server/shops/ai-review', () => ({ scheduleShopReview: state.scheduleShopReview }));
+// 새 등록증 경로 확인(저장소)과 뒷자리 가리기(AI)는 가짜로 둔다(#897)
+vi.mock('@/server/storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/storage')>()),
+  assertBusinessDocPath: state.assertBusinessDocPath,
+}));
+vi.mock('@/server/shops/business-doc-intake', () => ({
+  maskNewBusinessDoc: state.maskNewBusinessDoc,
+}));
 
 const NOW = new Date('2026-12-14T10:00:00+09:00');
 
@@ -55,6 +67,18 @@ const INPUT = {
   openedOn: '2026-01-01',
   businessDocPath: 'test/business-doc.pdf',
 };
+
+/** 새로 올린 등록증(경로가 바뀐 값) */
+const NEW_DOC = { ...INPUT, businessDocPath: 'shop/new-business-doc.pdf' };
+const NOT_MASKED = '[홈택스]에서 [사업자등록증명]을 다시 발급해서 올려 주세요.';
+
+async function docPathOf(tx: TestTx, shopId: string) {
+  const [row] = await tx
+    .select({ businessDocPath: shops.businessDocPath })
+    .from(shops)
+    .where(eq(shops.id, shopId));
+  return row?.businessDocPath;
+}
 
 async function shopOf(tx: TestTx, shopId: string) {
   const [row] = await tx
@@ -68,6 +92,8 @@ describeDb('사업자 정보 저장과 AI 입점 심사 예약 (A-115 ②, 실�
   beforeEach(() => {
     resetFlow();
     state.scheduleShopReview.mockReset();
+    state.assertBusinessDocPath.mockReset().mockResolvedValue({ ok: true, data: null });
+    state.maskNewBusinessDoc.mockReset();
   });
   afterAll(closeTestDb);
 
@@ -124,6 +150,72 @@ describeDb('사업자 정보 저장과 AI 입점 심사 예약 (A-115 ②, 실�
         businessName: '고친 상호',
       });
       expect(state.scheduleShopReview).not.toHaveBeenCalled();
+      // 등록증이 그대로면 가리기를 부르지 않는다
+      expect(state.maskNewBusinessDoc).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('새 등록증 뒷자리 가리기 (A-115, #897)', () => {
+    it('새 등록증으로 저장하면 그 원장님 몫으로 가리기를 한 번 부르고, 돌려받은 가린 파일 경로를 저장한다', async () => {
+      await withRollback(async (tx) => {
+        flow.db = tx;
+        flow.now = NOW;
+        const shop = await createTestShop(tx, { status: 'pending' });
+        signIn(shop.createdBy, 'owner');
+        state.maskNewBusinessDoc.mockResolvedValue({
+          ok: true,
+          data: { path: 'shop/masked-business-doc.png' },
+        });
+
+        expect(await saveBusinessInfo(shop.shopId, NEW_DOC)).toEqual({ ok: true });
+        expect(state.maskNewBusinessDoc).toHaveBeenCalledTimes(1);
+        expect(state.maskNewBusinessDoc).toHaveBeenCalledWith({
+          ownerId: expect.any(String),
+          path: 'shop/new-business-doc.pdf',
+        });
+        expect(await docPathOf(tx, shop.shopId)).toBe('shop/masked-business-doc.png');
+        expect((await shopOf(tx, shop.shopId))?.businessName).toBe('고친 상호');
+      });
+    });
+
+    it('뒷자리를 가리지 못하면(DOC_NOT_MASKED) 아무것도 저장하지 않고, 등록증 칸에 서버 문구를 돌려준다', async () => {
+      await withRollback(async (tx) => {
+        flow.db = tx;
+        flow.now = NOW;
+        const shop = await createTestShop(tx, { status: 'pending' });
+        signIn(shop.createdBy, 'owner');
+        const before = await docPathOf(tx, shop.shopId);
+        state.maskNewBusinessDoc.mockResolvedValue({
+          ok: false,
+          error: { code: 'DOC_NOT_MASKED', message: NOT_MASKED },
+        });
+
+        expect(await saveBusinessInfo(shop.shopId, NEW_DOC)).toEqual({
+          ok: false,
+          error: {
+            code: 'DOC_NOT_MASKED',
+            message: NOT_MASKED,
+            fieldErrors: { businessDocPath: NOT_MASKED },
+          },
+        });
+        expect(await docPathOf(tx, shop.shopId)).toBe(before);
+        expect((await shopOf(tx, shop.shopId))?.businessName).toBe('테스트 미용실');
+      });
+    });
+
+    it('다시 신청할 때는 여기서 가리지 않는다(AI 입점 심사가 가린다)', async () => {
+      await withRollback(async (tx) => {
+        flow.db = tx;
+        flow.now = NOW;
+        const shop = await createTestShop(tx, { status: 'rejected', rejectionReason: '흐려요' });
+        signIn(shop.createdBy, 'owner');
+
+        expect(await saveBusinessInfo(shop.shopId, NEW_DOC, { resubmit: true })).toEqual({
+          ok: true,
+        });
+        expect(state.maskNewBusinessDoc).not.toHaveBeenCalled();
+        expect(state.scheduleShopReview).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });
