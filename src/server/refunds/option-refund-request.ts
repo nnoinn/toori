@@ -16,7 +16,7 @@ import { getDb } from '@/db';
 import { violatedConstraint } from '@/lib/db-error';
 import { getRequestNow } from '@/lib/request-time';
 import { ok, type Result } from '@/lib/result';
-import { requireCustomer, requireOwner } from '@/server/auth';
+import { canHandleDesigner, type MemberAuth, requireCustomer, requireMember } from '@/server/auth';
 import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
 import { notifyOptionRefundRequested } from '@/server/notifications/alerts';
 import { optionIdsSchema } from '@/server/payments/options';
@@ -37,6 +37,7 @@ import {
   insertOptionRefundRequest,
   OPTION_REFUND_OPEN_UNIQUE,
   readOptionRefundRequests,
+  type OptionRefundRequestTargetRow,
   readOptionRefundRequestTarget,
 } from './option-refund-request-store';
 import type {
@@ -147,6 +148,14 @@ export async function requestOptionRefund(input: {
   return ok(requested);
 }
 
+/** 이 계정이 답할 수 있는 예약인지: 내 샵 예약이고, 디자이너면 자기 디자이너의 예약(방문 처리 recordVisit와 같다, S-415) */
+function canAnswer(
+  member: MemberAuth,
+  target: Pick<OptionRefundRequestTargetRow, 'shopId' | 'designerId'>,
+): boolean {
+  return target.shopId === member.shopId && canHandleDesigner(member, target.designerId);
+}
+
 /**
  * 원장님 예약 상세·방문 완료 창: 내 샵 예약의 가장 최근 신청. 신청한 적 없으면 null.
  * 방문 완료 창은 status가 pending인 신청의 옵션을 체크가 풀린 채로 연다(12/11 결정)
@@ -154,14 +163,14 @@ export async function requestOptionRefund(input: {
 export async function getOptionRefundRequest(
   reservationId: string,
 ): Promise<Result<OwnerOptionRefundRequestView | null>> {
-  const auth = await requireOwner();
+  const auth = await requireMember();
   if (!auth.ok) return auth;
   if (!idSchema.safeParse(reservationId).success) {
     return optionRefundRequestFail('RESERVATION_NOT_FOUND');
   }
   const db = getDb();
   const target = await readOptionRefundRequestTarget(db, reservationId);
-  if (!target || target.shopId !== auth.data.shopId) {
+  if (!target || !canAnswer(auth.data, target)) {
     return optionRefundRequestFail('RESERVATION_NOT_FOUND');
   }
   const [latest] = await readOptionRefundRequests(db, reservationId);
@@ -196,7 +205,7 @@ export async function respondOptionRefund(input: {
   /** 거절 사유. 거절한 옵션이 있을 때 필요하다 */
   rejectReason?: string;
 }): Promise<Result<AnsweredOptionRefund>> {
-  const auth = await requireOwner();
+  const auth = await requireMember();
   if (!auth.ok) return auth;
   if (!idSchema.safeParse(input?.reservationId).success) {
     return optionRefundRequestFail('RESERVATION_NOT_FOUND');
@@ -214,8 +223,8 @@ export async function respondOptionRefund(input: {
   const db = getDb();
   const saved = await db.transaction(async (tx) => {
     const target = await readOptionRefundRequestTarget(tx, reservationId, { lock: true });
-    // 남의 샵 예약도 '없음'으로 답해서 있는지조차 알려주지 않는다
-    if (!target || target.shopId !== auth.data.shopId) {
+    // 남의 샵·다른 디자이너 예약도 '없음'으로 답해서 있는지조차 알려주지 않는다
+    if (!target || !canAnswer(auth.data, target)) {
       return optionRefundRequestFail('RESERVATION_NOT_FOUND');
     }
     const request = (await readOptionRefundRequests(tx, reservationId)).find(

@@ -17,6 +17,7 @@ function target(values: Partial<OptionRefundRequestTargetRow> = {}): OptionRefun
     reservationId: 'r-1',
     customerId: 'customer-1',
     shopId: 'shop-1',
+    designerId: null,
     status: 'completed',
     visitResult: 'visited',
     startAt: new Date('2026-12-14T10:00:00+09:00'),
