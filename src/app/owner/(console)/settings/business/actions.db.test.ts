@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   scheduleShopReview: vi.fn(),
   assertBusinessDocPath: vi.fn(),
   maskNewBusinessDoc: vi.fn(),
+  checkBusinessWithNts: vi.fn(),
 }));
 
 vi.mock('@/db', async () => (await import('../../../../../../tests/flows/fakes')).fakeDb);
@@ -55,6 +56,10 @@ vi.mock('@/server/storage', async (importOriginal) => ({
 }));
 vi.mock('@/server/shops/business-doc-intake', () => ({
   maskNewBusinessDoc: state.maskNewBusinessDoc,
+}));
+vi.mock('@/server/shops/nts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/shops/nts')>()),
+  checkBusinessWithNts: state.checkBusinessWithNts,
 }));
 
 const NOW = new Date('2026-12-14T10:00:00+09:00');
@@ -94,6 +99,7 @@ describeDb('사업자 정보 저장과 AI 입점 심사 예약 (A-115 ②, 실�
     state.scheduleShopReview.mockReset();
     state.assertBusinessDocPath.mockReset().mockResolvedValue({ ok: true, data: null });
     state.maskNewBusinessDoc.mockReset();
+    state.checkBusinessWithNts.mockReset();
   });
   afterAll(closeTestDb);
 
@@ -200,6 +206,22 @@ describeDb('사업자 정보 저장과 AI 입점 심사 예약 (A-115 ②, 실�
         });
         expect(await docPathOf(tx, shop.shopId)).toBe(before);
         expect((await shopOf(tx, shop.shopId))?.businessName).toBe('테스트 미용실');
+      });
+    });
+
+    it('국세청 확인에서 막히면 가리기를 부르지 않는다(가리면 올린 원본이 지워져서, 막는 확인을 먼저 한다)', async () => {
+      await withRollback(async (tx) => {
+        flow.db = tx;
+        flow.now = NOW;
+        const shop = await createTestShop(tx, { status: 'pending' });
+        signIn(shop.createdBy, 'owner');
+        state.checkBusinessWithNts.mockResolvedValue({ result: 'mismatch' });
+
+        expect(
+          await saveBusinessInfo(shop.shopId, { ...NEW_DOC, representativeName: '다른 원장' }),
+        ).toMatchObject({ ok: false, error: { code: 'NTS_MISMATCH' } });
+        expect(state.checkBusinessWithNts).toHaveBeenCalledTimes(1);
+        expect(state.maskNewBusinessDoc).not.toHaveBeenCalled();
       });
     });
 

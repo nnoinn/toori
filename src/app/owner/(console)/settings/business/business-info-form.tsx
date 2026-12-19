@@ -128,7 +128,13 @@ function BusinessInfoEditor({
         return;
       }
       setErrors(result.error.fieldErrors ?? {});
-      setDocNotMasked(result.error.code === DOC_NOT_MASKED_CODE);
+      const notMasked = result.error.code === DOC_NOT_MASKED_CODE;
+      setDocNotMasked(notMasked);
+      if (notMasked) {
+        // 가리지 못한 파일은 서버가 지웠다. 등록증 칸은 저장돼 있던 등록증으로 돌린다
+        setForm((prev) => ({ ...prev, businessDocPath: initial.businessDocPath }));
+        setDoc(null);
+      }
       setStatus({ kind: 'error', text: result.error.message });
     });
   }
