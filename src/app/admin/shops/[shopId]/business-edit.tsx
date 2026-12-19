@@ -38,6 +38,8 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(() => initialForm(current));
   const [docName, setDocName] = useState<string | null>(null);
+  // 파일 칸을 비울 때 바꾼다(파일 칸의 값은 코드로 비울 수 없어 새로 그린다)
+  const [docInputKey, setDocInputKey] = useState(0);
   const [fieldErrors, setFieldErrors] = useState<AdminBusinessFieldErrors>({});
   const [message, setMessage] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -103,6 +105,12 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
         setOpen(false);
         return;
       }
+      if (result.error.code === 'DOC_NOT_MASKED') {
+        // 뒷자리를 가리지 못한 파일은 서버가 바로 지웠다. 파일 칸을 비워 다시 올리거나, 등록증 없이 저장할 수 있게 한다
+        set('businessDocPath', current.businessDocPath);
+        setDocName(null);
+        setDocInputKey((key) => key + 1);
+      }
       setFieldErrors(result.error.fieldErrors ?? {});
       setMessage(result.error.message);
     });
@@ -167,6 +175,7 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
               error={fieldErrors.businessDocPath}
             >
               <Input
+                key={docInputKey}
                 id="business-doc"
                 type="file"
                 accept={BUSINESS_DOC_ALLOWED_TYPES.join(',')}

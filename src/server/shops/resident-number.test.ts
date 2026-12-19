@@ -144,18 +144,23 @@ describe('maskResidentNumber 가리고 확인하기', () => {
     expect(d.paint).toHaveBeenCalledExactlyOnceWith(original, [OTHER_BOX]);
   });
 
-  it.each<[string, Reply[]]>([
-    ['2차로 가려도 보이면', [visible(OTHER_BOX), visible(OTHER_BOX)]],
-    ['2차 모델이 자리를 찾지 못하면', [visible()]],
-    ['2차 모델을 부르지 못하면', [down]],
-  ])('%s 가리지 못한 것이다', async (_, replies) => {
+  it.each<[string, Reply[], boolean]>([
+    [
+      '2차로 가려도 보이면 가리지 못한 것이고 다시 해도 같다',
+      [visible(OTHER_BOX), visible(OTHER_BOX)],
+      false,
+    ],
+    ['2차 모델이 자리를 찾지 못하면 가리지 못한 것이고 다시 해도 같다', [visible()], false],
+    ['2차 모델을 부르지 못하면 가리지 못한 것이고 나중에 다시 할 수 있다', [down], true],
+  ])('%s', async (_, replies, retryable) => {
     const d = deps(reader(visible(BOX)), reader(...replies));
-    expect(await run(d)).toEqual({ kind: 'failed' });
+    expect(await run(d)).toEqual({ kind: 'failed', retryable });
   });
 
   it('2차 모델이 없으면(운영이 아님) 첫 모델로 가리지 못했을 때 바로 실패다', async () => {
-    expect(await run(deps(reader(visible(BOX)), null))).toEqual({ kind: 'failed' });
-    expect(await run(deps(reader(), null), [])).toEqual({ kind: 'failed' });
+    const failed = { kind: 'failed', retryable: false };
+    expect(await run(deps(reader(visible(BOX)), null))).toEqual(failed);
+    expect(await run(deps(reader(), null), [])).toEqual(failed);
   });
 
   it('가렸는데 확인을 부르지 못하면 가린 사진을 주고 확인하지 못했다고 한다', async () => {

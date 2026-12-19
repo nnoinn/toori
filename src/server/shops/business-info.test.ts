@@ -15,6 +15,11 @@ const DOC = `shops/${SHOP}/old.pdf`;
 const state = vi.hoisted(() => ({
   auth: null as unknown,
   current: null as Record<string, string> | null,
+  /** 잠근 뒤 다시 읽은 값. undefined면 처음 읽은 값과 같다 */
+  locked: undefined as Record<string, string> | null | undefined,
+  inTransaction: false,
+  /** 외부 확인을 부른 순서와, 그때 샵을 잠근 트랜잭션 안이었는지 */
+  external: [] as { name: 'nts' | 'mask'; inTransaction: boolean }[],
   saves: [] as Record<string, unknown>[],
   docCheck: null as unknown,
   docChecks: [] as string[],
@@ -26,7 +31,16 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@/server/auth', () => ({ requireAdmin: async () => state.auth }));
 vi.mock('@/db', () => ({
-  getDb: () => ({ transaction: (run: (tx: string) => unknown) => run('tx') }),
+  getDb: () => ({
+    transaction: async (run: (tx: string) => unknown) => {
+      state.inTransaction = true;
+      try {
+        return await run('tx');
+      } finally {
+        state.inTransaction = false;
+      }
+    },
+  }),
 }));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/server/storage', () => ({
@@ -40,6 +54,7 @@ vi.mock('./nts', async (original) => ({
   ...(await original<typeof import('./nts')>()),
   checkBusinessWithNts: async (input: unknown) => {
     state.ntsCalls.push(input);
+    state.external.push({ name: 'nts', inTransaction: state.inTransaction });
     return state.nts;
   },
 }));
@@ -47,12 +62,14 @@ vi.mock('./nts', async (original) => ({
 vi.mock('./business-doc-intake', () => ({
   maskNewBusinessDoc: async (input: unknown) => {
     state.maskCalls.push(input);
+    state.external.push({ name: 'mask', inTransaction: state.inTransaction });
     return state.mask;
   },
 }));
 vi.mock('./business-info-store', async (original) => ({
   ...(await original<typeof import('./business-info-store')>()),
-  lockBusinessInfo: async () => state.current,
+  readBusinessInfo: async () => state.current,
+  lockBusinessInfo: async () => (state.locked === undefined ? state.current : state.locked),
   saveBusinessUpdate: async (_tx: unknown, input: Record<string, unknown>) => {
     state.saves.push(input);
   },
@@ -83,6 +100,9 @@ beforeEach(() => {
     businessDocPath: DOC,
     ownerId: 'owner-1',
   };
+  state.locked = undefined;
+  state.inTransaction = false;
+  state.external = [];
   state.saves = [];
   state.docCheck = ok(null);
   state.docChecks = [];
@@ -187,6 +207,49 @@ describe('updateShopBusinessInfo', () => {
   it('등록증을 바꾸지 않았으면(같은 파일) 가리는 일도 AI도 부르지 않는다(A-115)', async () => {
     await updateShopBusinessInfo(SHOP, input({ businessName: '투리 헤어 4호점' }));
     expect(state.maskCalls).toEqual([]);
+  });
+
+  it('국세청과 AI는 샵을 잠그기 전에 부른다. 잠근 동안 손님의 예약이 기다리지 않게(#885)', async () => {
+    await updateShopBusinessInfo(
+      SHOP,
+      input({ representativeName: '이원장', businessDocPath: `shops/${SHOP}/new.pdf` }),
+    );
+    expect(state.external).toEqual([
+      { name: 'nts', inTransaction: false },
+      { name: 'mask', inTransaction: false },
+    ]);
+    expect(state.saves).toHaveLength(1);
+  });
+
+  it('국세청에서 막힐 저장이면 등록증을 가리지 않는다(가리기는 올린 원본을 지운다)', async () => {
+    state.nts = { result: 'closed' };
+    const result = await updateShopBusinessInfo(
+      SHOP,
+      input({ representativeName: '이원장', businessDocPath: `shops/${SHOP}/new.pdf` }),
+    );
+    expect(result.ok === false && result.error.code).toBe('NTS_CLOSED');
+    expect(state.maskCalls).toEqual([]);
+  });
+
+  it.each([
+    ['상호가', { businessName: '다른 운영자가 바꾼 상호' }],
+    ['등록증이', { businessDocPath: `shops/${SHOP}/other.pdf` }],
+  ])('확인하는 동안 %s 바뀌었으면 덮어쓰지 않고 새로 고치라고 한다', async (_, changedBy) => {
+    state.locked = { ...state.current!, ...changedBy };
+    const result = await updateShopBusinessInfo(SHOP, input({ representativeName: '박원장' }));
+    expect(result.ok === false && result.error.code).toBe('CHANGED_MEANWHILE');
+    expect(state.saves).toEqual([]);
+  });
+
+  it('확인하는 동안 승인이 풀렸거나 샵이 없어졌으면 저장하지 않는다', async () => {
+    state.locked = { ...state.current!, status: 'withdrawn' };
+    const withdrawn = await updateShopBusinessInfo(SHOP, input({ representativeName: '박원장' }));
+    expect(withdrawn.ok === false && withdrawn.error.code).toBe('INVALID_STATUS');
+
+    state.locked = null;
+    const missing = await updateShopBusinessInfo(SHOP, input({ representativeName: '박원장' }));
+    expect(missing.ok === false && missing.error.code).toBe('SHOP_NOT_FOUND');
+    expect(state.saves).toEqual([]);
   });
 
   it('입력이 틀리거나 사유가 없으면 칸마다 문구를 돌려주고 DB를 보지 않는다', async () => {
