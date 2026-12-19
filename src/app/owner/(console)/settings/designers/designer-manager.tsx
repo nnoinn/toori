@@ -33,7 +33,9 @@ import { createShopImageUploadUrl } from '@/server/storage/upload';
 
 import { fieldA11y, FormField } from '../../../form-field';
 import { isAllowedImageType, resizeImage } from '../images/resize-image';
-import { reorderDesigners, saveDesigner } from './actions';
+import { reorderDesigners, saveDesigner, showDesigner } from './actions';
+import { DesignerHideDialog } from './designer-hide-dialog';
+import { HIDE_TEXTS, hiddenNotice, shownNotice } from './designer-hide-texts';
 import type { DesignerItem } from './designer-store';
 import {
   DESIGNER_ERRORS,
@@ -59,6 +61,9 @@ export function DesignerManager({
 }) {
   const [editing, setEditing] = useState<Editing>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // 숨기기·다시 보이게가 끝난 뒤 안내(오류가 아니다)
+  const [notice, setNotice] = useState<string | null>(null);
+  const [hiding, setHiding] = useState<DesignerItem | null>(null);
   const [pending, startTransition] = useTransition();
 
   const visible = designers.filter((designer) => !designer.hidden);
@@ -68,7 +73,25 @@ export function DesignerManager({
 
   function open(designer: DesignerItem | null) {
     setMessage(null);
+    setNotice(null);
     setEditing({ key: Date.now(), designer });
+  }
+
+  function startHide(designer: DesignerItem) {
+    setMessage(null);
+    setNotice(null);
+    setHiding(designer);
+  }
+
+  /** 숨긴 디자이너를 보이는 목록 맨 뒤로 되돌린다. 같은 이름이 보이는 목록에 있으면 서버가 막고 이유를 준다 */
+  function show(designer: DesignerItem) {
+    setMessage(null);
+    setNotice(null);
+    startTransition(async () => {
+      const result = await showDesigner(shopId, designer.id);
+      if (result.ok) setNotice(shownNotice(designer.name));
+      else setMessage(result.error.message);
+    });
   }
 
   /** 손잡이를 끌어 놓은 순서를 바로 보여주고 저장한다 */
@@ -104,6 +127,11 @@ export function DesignerManager({
           {message}
         </p>
       ) : null}
+      {notice ? (
+        <p role="status" className="text-sm font-medium text-primary">
+          {notice}
+        </p>
+      ) : null}
 
       {visible.length === 0 ? (
         <Card>
@@ -127,6 +155,14 @@ export function DesignerManager({
               <div className="flex items-center gap-3 bg-card px-4 py-3">
                 {handle}
                 <DesignerSummary designer={designer} />
+                <Button
+                  variant="ghost"
+                  onClick={() => startHide(designer)}
+                  disabled={pending}
+                  aria-label={`${designer.name} ${HIDE_TEXTS.hide}`}
+                >
+                  {HIDE_TEXTS.hide}
+                </Button>
                 <Button variant="outline" onClick={() => open(designer)} disabled={pending}>
                   수정
                 </Button>
@@ -146,13 +182,36 @@ export function DesignerManager({
           <Card className="gap-0 py-0">
             <ul className="divide-y">
               {hidden.map((designer) => (
-                <li key={designer.id} className="flex items-center gap-3 px-4 py-3 opacity-70">
-                  <DesignerSummary designer={designer} />
+                <li key={designer.id} className="flex items-center gap-3 px-4 py-3">
+                  <div className="flex min-w-0 flex-1 opacity-70">
+                    <DesignerSummary designer={designer} />
+                  </div>
+                  <Button
+                    variant="outline"
+                    onClick={() => show(designer)}
+                    disabled={pending}
+                    aria-label={`${designer.name} ${HIDE_TEXTS.show}`}
+                  >
+                    {HIDE_TEXTS.show}
+                  </Button>
                 </li>
               ))}
             </ul>
           </Card>
         </section>
+      ) : null}
+
+      {hiding ? (
+        <DesignerHideDialog
+          key={hiding.id}
+          shopId={shopId}
+          designer={{ id: hiding.id, name: hiding.name }}
+          onClose={() => setHiding(null)}
+          onHidden={(counts) => {
+            setNotice(hiddenNotice(hiding.name, counts));
+            setHiding(null);
+          }}
+        />
       ) : null}
 
       {editing ? (
