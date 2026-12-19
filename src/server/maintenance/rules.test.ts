@@ -7,9 +7,11 @@ import { HOLD_MINUTES } from '@/server/policy';
 import {
   fullMaintenanceOf,
   holdPauseOf,
+  maintenanceBannerText,
   maintenanceMessage,
   type MaintenanceWindow,
   type OpenMaintenance,
+  pauseLabel,
   paymentPauseOf,
   reopenMessage,
   retryAfterSeconds,
@@ -107,6 +109,59 @@ describe('maintenanceMessage', () => {
     expect(maintenanceMessage({ ...pause, endsAt: null }, STARTS)).toBe(
       '결제 점검 중이에요. 잠시 뒤에 다시 시도해 주세요.',
     );
+  });
+});
+
+describe('pauseLabel: 막힌 버튼 자리 문구', () => {
+  const pause = { mode: 'payments_only', upcoming: false, endsAt: ENDS } as const;
+
+  it('무슨 점검이 언제까지인지 짧게 알린다', () => {
+    expect(pauseLabel(pause, STARTS)).toBe('결제 점검 중이에요 · 04:00까지');
+    expect(pauseLabel({ ...pause, mode: 'full' }, STARTS)).toBe('서비스 점검 중이에요 · 04:00까지');
+  });
+
+  it('시작 전이면 점검 중이라고 하지 않는다', () => {
+    expect(pauseLabel({ ...pause, upcoming: true }, from(STARTS, -MINUTE))).toBe(
+      '곧 결제 점검을 시작해요 · 04:00까지',
+    );
+  });
+
+  it('끝나는 날이 오늘이 아니면 날짜도 붙이고, 끝 시각을 모르면 앞부분만 보여 준다', () => {
+    const tomorrow = new Date('2026-12-21T01:00:00+09:00');
+    expect(pauseLabel({ ...pause, endsAt: tomorrow }, STARTS)).toBe(
+      '결제 점검 중이에요 · 12/21(월) 01:00까지',
+    );
+    expect(pauseLabel({ ...pause, endsAt: null }, STARTS)).toBe('결제 점검 중이에요');
+  });
+});
+
+describe('maintenanceBannerText: 화면 위 점검 배너', () => {
+  const HOUR = 60 * MINUTE;
+  const FULL_WINDOW: MaintenanceWindow = { ...WINDOW, mode: 'full' };
+
+  it('예약한 점검은 시작 24시간 전부터 언제인지 알린다', () => {
+    const text = '12/20(일) 02:00~04:00 서비스 점검이 있어요';
+    expect(maintenanceBannerText(FULL_WINDOW, from(STARTS, -24 * HOUR - 1))).toBeNull();
+    expect(maintenanceBannerText(FULL_WINDOW, from(STARTS, -24 * HOUR))).toBe(text);
+    expect(maintenanceBannerText(FULL_WINDOW, from(STARTS, -1))).toBe(text);
+  });
+
+  it('결제만 멈추는 점검이면 결제 점검이라고 하고, 다음 날에 끝나면 (익일)을 붙인다', () => {
+    const overnight = {
+      ...WINDOW,
+      startsAt: new Date('2026-12-20T23:00:00+09:00'),
+      endsAt: new Date('2026-12-21T01:00:00+09:00'),
+    };
+    expect(maintenanceBannerText(overnight, STARTS)).toBe(
+      '12/20(일) 23:00~01:00(익일) 결제 점검이 있어요',
+    );
+  });
+
+  it('하는 동안에는 언제까지인지 알리고, 끝 시각이 되면 사라진다', () => {
+    expect(maintenanceBannerText(WINDOW, STARTS)).toBe('결제 점검 중이에요 · 04:00까지');
+    expect(maintenanceBannerText(WINDOW, from(ENDS, -1))).toBe('결제 점검 중이에요 · 04:00까지');
+    expect(maintenanceBannerText(WINDOW, ENDS)).toBeNull();
+    expect(maintenanceBannerText(null, STARTS)).toBeNull();
   });
 });
 

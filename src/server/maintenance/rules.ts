@@ -3,8 +3,16 @@
 // - 새 홀딩은 예약한 점검 시작 HOLD_MINUTES분 전부터 막는다. 홀딩이 그만큼이라 시작 전에 결제가 끝난다
 
 import { MAINTENANCE_MODES, type MaintenanceMode } from '@/db/schema';
-import { addMinutes, formatKst, formatKstTime, kstDateKey, msUntil } from '@/lib/time';
-import { HOLD_MINUTES, MAINTENANCE_RETRY_SECONDS } from '@/server/policy';
+import {
+  addHours,
+  addMinutes,
+  formatEndTime,
+  formatKst,
+  formatKstTime,
+  kstDateKey,
+  msUntil,
+} from '@/lib/time';
+import { HOLD_MINUTES, MAINTENANCE_NOTICE_HOURS, MAINTENANCE_RETRY_SECONDS } from '@/server/policy';
 
 /** 끝나지 않은 점검 한 줄(maintenance_windows) */
 export type MaintenanceWindow = { mode: MaintenanceMode; startsAt: Date; endsAt: Date };
@@ -72,9 +80,35 @@ export function retryAfterSeconds(endsAt: Date | null, now: Date): number {
 
 /** 막힌 버튼을 눌렀을 때 문구. 예: "결제 점검 중이에요. 04:00 뒤에 다시 시도해 주세요." 끝나는 날이 다르면 날짜도 붙인다 */
 export function maintenanceMessage(pause: MaintenancePause, now: Date): string {
-  const name = pause.mode === 'full' ? '서비스 점검' : '결제 점검';
-  const state = pause.upcoming ? `곧 ${name}을 시작해요.` : `${name} 중이에요.`;
-  return `${state} ${retryLabel(pause.endsAt, now)} 뒤에 다시 시도해 주세요.`;
+  return `${pauseState(pause)}. ${retryLabel(pause.endsAt, now)} 뒤에 다시 시도해 주세요.`;
+}
+
+/** 막힌 버튼 자리와 점검 중 배너에 보일 짧은 문구. 예: "결제 점검 중이에요 · 04:00까지". 비상 스위치면 끝 시각을 몰라서 앞부분만이다 */
+export function pauseLabel(pause: MaintenancePause, now: Date): string {
+  const state = pauseState(pause);
+  return pause.endsAt ? `${state} · ${retryLabel(pause.endsAt, now)}까지` : state;
+}
+
+/**
+ * 손님·원장님 화면 위 점검 배너 문구. 보일 것이 없으면 null.
+ * 예약한 점검은 시작 MAINTENANCE_NOTICE_HOURS시간 전부터 "12/20(일) 02:00~04:00 서비스 점검이 있어요", 하는 동안은 pauseLabel과 같다
+ */
+export function maintenanceBannerText(window: MaintenanceWindow | null, now: Date): string | null {
+  if (!window) return null;
+  const pause = paymentPauseOf(window, now);
+  if (pause) return pauseLabel(pause, now);
+  const { mode, startsAt, endsAt } = window;
+  if (now >= startsAt || now < addHours(startsAt, -MAINTENANCE_NOTICE_HOURS)) return null;
+  return `${formatKst(startsAt)}~${formatEndTime(startsAt, endsAt)} ${maintenanceName(mode)}이 있어요`;
+}
+
+function maintenanceName(mode: MaintenanceMode): string {
+  return mode === 'full' ? '서비스 점검' : '결제 점검';
+}
+
+function pauseState({ mode, upcoming }: MaintenancePause): string {
+  const name = maintenanceName(mode);
+  return upcoming ? `곧 ${name}을 시작해요` : `${name} 중이에요`;
 }
 
 function retryLabel(endsAt: Date | null, now: Date): string {

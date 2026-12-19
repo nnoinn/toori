@@ -51,13 +51,17 @@ export function switchedMode(): MaintenanceMode | null {
   return mode;
 }
 
+/** 비상 스위치로 켠 점검. 끝 시각은 알 수 없다. 꺼져 있으면 null */
+export function switchedPause(): MaintenancePause | null {
+  const mode = switchedMode();
+  return mode && { mode, upcoming: false, endsAt: null };
+}
+
 async function currentPause(
   pauseOf: (window: MaintenanceWindow | null, now: Date) => MaintenancePause | null,
   now: Date,
 ): Promise<MaintenancePause | null> {
-  const switched = switchedMode();
-  if (switched) return { mode: switched, upcoming: false, endsAt: null };
-  return pauseOf(await readWindow(), now);
+  return switchedPause() ?? pauseOf(await readWindow(), now);
 }
 
 /**
