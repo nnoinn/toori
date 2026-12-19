@@ -4,6 +4,10 @@ import { WITHDRAWAL_ERRORS } from '@/server/accounts/withdrawal-errors';
 
 export const MEMBER_ERRORS = {
   INVALID_INPUT: '입력한 내용을 다시 확인해 주세요',
+  /** 초대 받기: 서브관리자 필수 동의(동의 문구 9장)를 하지 않음 */
+  REQUIRED_TERMS_MISSING: '필수 항목에 모두 동의해 주세요',
+  /** 초대 받기: 고객이나 운영자로 로그인해 있음 */
+  WRONG_MODE: '원장님 쪽으로 로그인해야 받을 수 있어요',
   SHOP_NOT_APPROVED: '입점이 승인된 뒤에 초대할 수 있어요',
   /** 없는 디자이너, 다른 샵 디자이너, 숨긴 디자이너 */
   DESIGNER_NOT_FOUND: '디자이너를 찾지 못했어요',
