@@ -20,6 +20,11 @@ export const MEMBER_ERRORS = {
   OTHER_SHOP_OWNER: '다른 샵에 연결된 계정이에요. 다른 간편 로그인으로 받아 주세요',
   OWN_SHOP: '이미 이 샵의 원장님이에요',
   ALREADY_MEMBER: '이미 이 샵에 들어와 있어요',
+  /** 매니저 켜고 끄기·내보내기: 끝난 연결, 다른 샵, 원장님 자신의 줄, 없는 연결 */
+  MEMBER_NOT_FOUND: '연결된 계정을 찾지 못했어요. 새로고침해 주세요',
+  MANAGER_ONLY_MEMBER:
+    '디자이너가 연결되지 않은 매니저는 매니저를 뺄 수 없어요. 내보내기를 써 주세요',
+  OWNER_CANNOT_LEAVE: '원장님은 나갈 수 없어요. 샵을 닫으려면 탈퇴해 주세요',
   WITHDRAWN_RESTORABLE: WITHDRAWAL_ERRORS.WITHDRAWN_RESTORABLE,
 } as const;
 

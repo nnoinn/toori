@@ -15,7 +15,7 @@ import {
   termsAgreements,
 } from '@/db/schema';
 import { loadAccount } from '@/server/auth/current-account';
-import { readMemberJoinedAlert } from '@/server/notifications/alerts';
+import { readMemberAlert } from '@/server/notifications/alerts';
 import { PUBLISH_PAUSE_CODES } from '@/server/policy';
 
 import { createTestDesigner, createTestShop, createTestUser } from '../../../tests/db/fixtures';
@@ -158,11 +158,14 @@ describeDb('초대 받기 저장 (실제 DB)', () => {
         shopRole: 'designer',
         designer: { id: base.minji, name: '민지' },
       });
-      expect(await readMemberJoinedAlert(tx, member.id)).toEqual({
+      expect(await readMemberAlert(tx, member.id)).toEqual({
         ownerUserId: base.ownerUserId,
+        memberUserId: userId,
+        shopName: '테스트 미용실',
         name: '김민지',
         designerName: '민지',
         isManager: false,
+        endedAt: null,
       });
     });
   });
