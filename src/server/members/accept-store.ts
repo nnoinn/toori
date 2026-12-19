@@ -17,17 +17,15 @@ import { MEMBER_ERRORS } from './errors';
 import { type InviteViewer, inviteViewerState } from './invite-rules';
 import { selectShopInvite } from './invite-store';
 
-const M = () => (globalThis as { __mutant?: string }).__mutant;
 type Tx = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'execute'>;
 
 /** 이 로그인의 원장님 쪽 계정을 잠그고(같은 계정의 다른 받기·탈퇴가 차례로 돌게) 지금 상태를 읽는다 */
 async function lockAndReadAccount(tx: Tx, userId: string) {
-  if (M() !== 'no-account-lock')
-    await tx
-      .select({ id: owners.id })
-      .from(owners)
-      .where(and(eq(owners.userId, userId), isNull(owners.withdrawnAt)))
-      .for('no key update');
+  await tx
+    .select({ id: owners.id })
+    .from(owners)
+    .where(and(eq(owners.userId, userId), isNull(owners.withdrawnAt)))
+    .for('no key update');
   return loadAccount(tx, userId, 'owner');
 }
 
@@ -55,39 +53,31 @@ export async function acceptInviteInDb(
     .where(eq(shopInvites.tokenHash, tokenHash));
   if (!found) return closed();
   const { shopId } = found;
-  if (M() !== 'no-link-locks') await lockShopRow(tx, shopId);
-  const linkQuery = tx
+  await lockShopRow(tx, shopId);
+  const [link] = await tx
     .select({ createdBy: shopInvites.createdBy, usedBy: shopInvites.usedBy })
     .from(shopInvites)
-    .where(eq(shopInvites.id, found.id));
-  const [link] = M() === 'no-link-locks' ? await linkQuery : await linkQuery.for('update');
+    .where(eq(shopInvites.id, found.id))
+    .for('update');
   let account = await lockAndReadAccount(tx, userId);
 
   // 초대 화면과 같은 기준으로 본다(기한·씀·취소·숨긴 디자이너·탈퇴한 샵)
   const invite = await selectShopInvite(tx, tokenHash, now);
   if (!invite) {
     // 같은 사람이 버튼을 두 번 눌렀다: 앞의 요청으로 이미 들어왔다
-    const enteredByMe =
-      (M() === 'entered-ignore-shop' || account?.shopId === shopId) &&
-      (M() === 'entered-ignore-usedby' || link.usedBy === account?.ownerId);
+    const enteredByMe = account?.shopId === shopId && link.usedBy === account.ownerId;
     return enteredByMe ? fail('ALREADY_MEMBER', MEMBER_ERRORS.ALREADY_MEMBER) : closed();
   }
   if (invite.designerId !== null) {
     const [connected] = await tx
       .select({ id: shopMembers.id })
       .from(shopMembers)
-      .where(
-        and(
-          eq(shopMembers.designerId, invite.designerId),
-          M() === 'connected-include-ended' ? undefined : isNull(shopMembers.endedAt),
-        ),
-      );
+      .where(and(eq(shopMembers.designerId, invite.designerId), isNull(shopMembers.endedAt)));
     // 이미 다른 계정이 연결된 디자이너의 링크는 쓸 수 없다(한 디자이너에 계정 하나)
-    if (connected && M() !== 'no-connected-check') return closed();
+    if (connected) return closed();
   }
 
   const restorable =
-    M() !== 'no-restorable' &&
     account !== null &&
     account.ownerId === null &&
     (await hasRestorableWithdrawal(tx, { userId, accountType: 'owner', now }));
@@ -119,17 +109,15 @@ export async function acceptInviteInDb(
       shopId,
       ownerId,
       role: 'staff',
-      isManager:
-        M() === 'manager-false' ? false : M() === 'manager-true' ? true : invite.grantManager,
+      isManager: invite.grantManager,
       designerId: invite.designerId,
       invitedBy: link.createdBy,
       joinedAt: now,
     })
     .returning({ id: shopMembers.id });
-  if (M() !== 'no-used-mark')
-    await tx
-      .update(shopInvites)
-      .set({ usedAt: now, usedBy: ownerId })
-      .where(eq(shopInvites.id, found.id));
+  await tx
+    .update(shopInvites)
+    .set({ usedAt: now, usedBy: ownerId })
+    .where(eq(shopInvites.id, found.id));
   return ok({ shopId, memberId: member.id });
 }
