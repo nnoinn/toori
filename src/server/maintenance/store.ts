@@ -24,5 +24,5 @@ export async function readOpenMaintenance(
     .where(isNull(maintenanceWindows.endedAt))
     .limit(1);
   const mode = row && toMaintenanceMode(row.mode);
-  return mode ? { mode, startsAt: row.startsAt, endsAt: row.endsAt, message: row.message } : null;
+  return mode ? { mode, startsAt: row.startsAt, endsAt: row.endsAt, message: null } : null;
 }
