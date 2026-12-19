@@ -33,8 +33,14 @@ describeDb('사업자 정보 수정 저장 (실제 DB)', () => {
   it('지금 값과 상태를 읽는다', async () => {
     await withRollback(async (tx) => {
       const shop = await shopWithPayout(tx);
+      const [{ ownerId }] = await tx
+        .select({ ownerId: shops.ownerId })
+        .from(shops)
+        .where(eq(shops.id, shop.shopId));
       expect(await lockBusinessInfo(tx as unknown as Db, shop.shopId)).toEqual({
         status: 'approved',
+        // 새 등록증 가리기(A-115)가 한도를 세는 원장님
+        ownerId,
         businessName: '테스트 미용실',
         representativeName: '테스트 원장',
         businessRegistrationNumber: '000-00-00000',

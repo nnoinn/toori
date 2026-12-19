@@ -9,10 +9,12 @@ import { BackButton } from '@/components/ui/back-button';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Logo } from '@/components/ui/logo';
 import { SITE_NAME } from '@/lib/site';
-import { CUSTOMER_HOME, customerJoinPath, OWNER_JOIN_PATH } from '@/server/auth/paths';
+import { CUSTOMER_HOME } from '@/server/auth/paths';
 import { signInWithProvider, switchAccountMode } from '@/server/auth/session';
 
 import {
+  continuePath,
+  isInviteLogin,
   LOGIN_ERROR_MESSAGES,
   type LoginErrorCode,
   type LoginMode,
@@ -77,6 +79,21 @@ export function LoginForm({
   const next = nextForMode(mode, nextParam);
   const busy = pendingProvider !== null || continuing;
   const isFirst = variant === 'first';
+  // 제목 아래 안내. 초대받은 디자이너가 '원장님이 아니니까' 하고 고객으로 바꿔 로그인하면 초대 화면으로 돌아오지 못해서,
+  // 초대에서 왔으면 원장님 쪽 안내를 디자이너·매니저용으로 바꾼다(S-415, 12/17 정찬형).
+  // 두 문장은 줄을 나눈다. 이어 쓰면 폰에서 '디자이너·'와 '매니저도' 사이에서 줄이 바뀐다
+  const subtitle =
+    mode === 'customer' ? (
+      '내 주변 임박 할인을 예약하려면 로그인해 주세요.'
+    ) : isInviteLogin(mode, nextParam) ? (
+      <>
+        샵 초대를 받으려면 원장님 쪽으로 로그인해 주세요.
+        <br />
+        디자이너·매니저도 이쪽이에요.
+      </>
+    ) : (
+      '매물을 올리고 예약을 관리하려면 원장님 계정으로 로그인해 주세요.'
+    );
 
   // 카카오·구글 화면에서 뒤로가기로 돌아오면 브라우저가 이 화면을 그대로 되살려서(bfcache)
   // 버튼이 "이동 중…"으로 멈춰 있다. 돌아오면 다시 누를 수 있게 푼다
@@ -90,7 +107,8 @@ export function LoginForm({
 
   /**
    * 이미 로그인한 사람: 고른 계정 모드로 바꾸고(switchAccountMode, #47) 보던 화면(첫 화면은 그 계정의 첫 화면)으로 간다.
-   * 그 모드의 계정이 아직 없으면 가입 화면(고객 /join, 원장님 /owner/join)으로 보낸다
+   * 그 모드의 계정이 아직 없으면 가입 화면(고객 /join, 원장님 /owner/join)으로 보낸다.
+   * 초대에서 왔으면 원장님 쪽 계정이 없어도 초대 화면으로 간다(S-415, continuePath)
    */
   function continueAs(target: LoginMode) {
     setMessage(null);
@@ -102,14 +120,7 @@ export function LoginForm({
           setMessage(result.error.message);
           return;
         }
-        const to = nextForMode(target, nextParam);
-        router.replace(
-          result.data.hasAccount
-            ? to
-            : target === 'customer'
-              ? customerJoinPath(to)
-              : OWNER_JOIN_PATH,
-        );
+        router.replace(continuePath(target, nextParam, result.data.hasAccount));
         router.refresh();
       } catch (error) {
         unstable_rethrow(error);
@@ -244,11 +255,7 @@ export function LoginForm({
       <div className="flex flex-col items-center gap-2 text-center">
         {isFirst ? <Logo className="mb-2 h-9" /> : null}
         <h1 className="text-2xl font-bold">{SITE_NAME} 시작하기</h1>
-        <p className="text-sm text-muted-foreground">
-          {mode === 'customer'
-            ? '내 주변 임박 할인을 예약하려면 로그인해 주세요.'
-            : '매물을 올리고 예약을 관리하려면 원장님 계정으로 로그인해 주세요.'}
-        </p>
+        <p className="text-sm text-muted-foreground">{subtitle}</p>
       </div>
 
       {isFirst && signedIn ? (

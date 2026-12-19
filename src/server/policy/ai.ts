@@ -97,6 +97,13 @@ export const SHOP_REVIEW_CATEGORY_UNCLEAR = ['미용업', '이용업'] as const;
 export const SHOP_REVIEW_COMPANY_MARKS = ['주식회사', '유한회사', '(주)', '(유)'] as const;
 
 /**
+ * 사업자등록증명의 주민등록번호 뒷자리 가리기(A-115, 12/16 nnoinn, #723). 모두 사진 너비·높이에 대한 비율이다.
+ * - marginX·marginY: 🟡 AI가 찾은 자리보다 사방으로 더 칠하는 폭. 자리를 조금 비켜 찾아도 다 가려지게
+ * - maxArea: 🟡 자리 하나가 사진의 이 넓이를 넘으면 잘못 찾은 것으로 본다(등록증을 통째로 가리지 않게)
+ */
+export const RESIDENT_NUMBER_MASK = { marginX: 0.03, marginY: 0.012, maxArea: 0.1 } as const;
+
+/**
  * AI 입점 심사(A-115)의 서비스 지역. 샵의 시·군·구 코드(shops.sigungu_code)가 여기 없으면 운영자 확인으로 넘긴다.
  * 지금은 안산시(상록구 41271·단원구 41273, MVP 지역). 지역을 넓히면 이 줄만 고친다
  */

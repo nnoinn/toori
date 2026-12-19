@@ -78,6 +78,16 @@ export async function acquireWindowHold(
     return { ok: false, code: 'ALREADY_HOLDING', heldSlotId: mine.slotId };
   }
 
+  // 같은 샵의 홀딩·결제 확정이 차례로 돌게 샵 줄을 잠근다. 잠근 뒤 차 있는 시간을 읽어서, 동시에 같은 시간을 고른 뒤 사람은 앞 사람의 칸을 본다.
+  // 시간대 줄보다 먼저 잠근다. 부분 마감과 디자이너 숨기기가 샵 줄 → 시간대 줄 순서로 잠가서, 거꾸로 잠그면 서로 상대가 잠근 줄을
+  // 기다리다 DB가 한쪽을 실패시킨다(교착). 시간대의 샵은 바뀌지 않아서 잠그지 않고 먼저 읽어도 된다(결제 확정과 같다, #715)
+  const [owning] = await tx
+    .select({ shopId: slotWindows.shopId })
+    .from(slotWindows)
+    .where(eq(slotWindows.id, windowId));
+  if (!owning) return { ok: false, code: 'SLOT_NOT_AVAILABLE' };
+  await lockShopRow(tx, owning.shopId);
+
   // 원장님이 그 사이 마감하지 못하게 시간대 줄을 읽기 잠금한다(마감은 이 트랜잭션이 끝난 뒤에 이 칸을 보고 남긴다)
   const [window] = await tx
     .select({
@@ -121,9 +131,6 @@ export async function acquireWindowHold(
     .from(slotWindowMenus)
     .where(and(eq(slotWindowMenus.windowId, windowId), eq(slotWindowMenus.menuId, menuId)));
   if (!menu) return { ok: false, code: 'SLOT_NOT_AVAILABLE' };
-
-  // 같은 샵의 홀딩·결제 확정이 차례로 돌게 샵 줄을 잠근다. 잠근 뒤 차 있는 시간을 다시 읽어서, 동시에 같은 시간을 고른 뒤 사람은 앞 사람의 칸을 본다
-  await lockShopRow(tx, window.shopId);
 
   // 결제 없이 끝난 칸이 그 시간을 막고 있으면 지금 닫는다(다른 손님이 그 시간을 누르면 그때, #308 ③)
   await closeStaleWindowHolds(tx, { now, windowId });

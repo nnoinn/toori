@@ -274,12 +274,12 @@ erDiagram
 | --- | --- | --- |
 | id | uuid PK | |
 | shop_id | uuid → shops | |
-| name | text | 이름. 매물·시간대 서비스에는 올릴 때 이름을 복사해 남긴다(지난 예약은 그때 이름) |
+| name | text | 이름. 매물·시간대 서비스에는 올릴 때 이름을 복사해 남긴다. 이름을 바꾸면 메뉴와 판매 전 매물·끝나지 않은 시간대 서비스에 복사한 이름도 같이 바꾸고, 예약된 매물·지난 기록은 그때 이름 그대로 둔다(`updateDesigner`, DESIGNER-04) |
 | title | text, null | 직급(선택) |
 | intro | text, null | 소개(선택) |
 | photo_path | text, null | 사진(선택). 공개 버킷 `shop-images`의 그 샵 폴더 경로. 서버가 만든 경로만 저장한다 |
 | sort_order | integer | 고르는 목록·손님 화면 순서 |
-| hidden_at | timestamptz, null | 숨김(삭제 대신). 숨긴 디자이너는 고르는 목록에서 빠지고 지난 매물·예약은 그대로 이어진다 |
+| hidden_at | timestamptz, null | 숨김(삭제 대신). 숨긴 디자이너는 고르는 목록에서 빠지고 지난 매물·예약은 그대로 이어진다. 숨길 때 그 디자이너의 메뉴도 숨기고 사진을 지우며, 판매 전 매물은 고른 대로 사유 `designer_hidden`으로 마감하거나 그대로 둔다(`hideDesignerInDb`, DESIGNER-03) |
 | created_at, updated_at | timestamptz | |
 
 - check `designers_name_check`·`designers_title_check`·`designers_intro_check`: 앞뒤 공백 없이 1자 이상, 이름 20자·직급 10자·소개 200자까지(정책 값 `DESIGNER_NAME_MAX`·`DESIGNER_TITLE_MAX`·`DESIGNER_INTRO_MAX`, 같은지는 DB 테스트가 본다). 글자 수는 한글도 한 글자로 센다.
@@ -413,7 +413,7 @@ erDiagram
 | erased_at | timestamptz, null | 탈퇴 정리(#154)로 읽은 값을 지운 시각 |
 
 - AI가 실패하거나 한도에 걸린 것은 결과 값이 아니라 걸린 이유 한 줄(`ai_failed`·`ai_limit`·`doc_unreadable`)이라 운영자 확인으로 넘어간다. AI가 실패해도 나머지(같은 번호 샵, 서비스 지역, 반려 이력 등)는 확인해서 같이 보여 준다.
-- 걸린 이유 코드는 서버 코드에 두고(종류가 늘 수 있다) DB는 배열인지만 본다. 예: `number_mismatch`, `business_name_mismatch`, `representative_mismatch`, `opened_on_mismatch`, `address_mismatch`, `category_not_allowed`, `doc_unreadable`, `nts_unavailable`, `ai_failed`, `ai_limit`, `same_business_shops`, `owner_fault_history`, `previously_rejected`, `outside_service_area`.
+- 걸린 이유 코드는 서버 코드에 두고(종류가 늘 수 있다) DB는 배열인지만 본다. 예: `number_mismatch`, `business_name_mismatch`, `representative_mismatch`, `opened_on_mismatch`, `address_mismatch`, `category_not_allowed`, `doc_unreadable`, `resident_number_not_masked`, `resident_number_unchecked`, `nts_unavailable`, `ai_failed`, `ai_limit`, `same_business_shops`, `owner_fault_history`, `previously_rejected`, `outside_service_area`.
 - check: `shop_reviews_result_check`(결과 두 값), `shop_reviews_issues_check`(걸린 이유는 배열), `shop_reviews_result_issues_check`(자동 승인 ⇔ 걸린 이유가 빈 목록), `shop_reviews_read_values_check`(읽은 값은 객체이고 있으면 모델도 있다), `shop_reviews_erased_check`(지웠으면 읽은 값이 비어 있다).
 - unique `(shop_id, applied_at)`: 같은 신청을 두 번 심사하지 않는다. 인덱스 `(result, checked_at)`: 운영자 입점 심사 목록의 'AI 자동 승인만 보기'.
 - 국세청 결과는 `shops.nts_check`·`nts_checked_at`(0022)을 그대로 읽는다. 운영자가 AI보다 먼저 승인·반려했거나 그 사이 다시 신청했으면 줄은 남기되 자동 승인은 하지 않는다.
@@ -434,7 +434,7 @@ erDiagram
 | service_type | text | 등록 당시 값 |
 | menu_name | text | 등록 당시 값 |
 | menu_description | text, null | 등록 당시 값 |
-| designer_name | text, null | 등록 당시 메뉴의 디자이너 이름(S-110, 0026). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(`slot_window_menus`)의 값. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slots_designer_name_check`). 올릴 때 이름을 남기는 칸이고, 같은 시간 매물 묶음은 `designer_id`로 본다(0039) |
+| designer_name | text, null | 등록 당시 메뉴의 디자이너 이름(S-110, 0026). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄(`slot_window_menus`)의 값. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `slots_designer_name_check`). 올릴 때 이름을 남기는 칸이고, 디자이너 이름을 바꾸면 판매 전 매물만 같이 바뀐다(DESIGNER-04). 같은 시간 예약으로 마감된 매물은 다시 열 때 지금 이름으로 바꾼다. 같은 시간 매물 묶음은 `designer_id`로 본다(0039) |
 | designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `slots_shop_designer_fk`). 올릴 때 메뉴에서, 손님이 만든 칸은 시간대 서비스에서 이름과 같이 복사한다. 같은 시간 매물 묶음은 이 값으로 본다(0039) |
 | extra_options | jsonb | 등록 당시 메뉴의 추가 요금 옵션(S-111, 0026, 기본 `[]`, check `slots_extra_options_check`). 시간대 안에서 손님이 만든 칸은 고른 서비스 줄의 값. 메뉴를 고쳐도 그대로다 |
 | list_price | integer | 등록 당시 정가 |
@@ -553,7 +553,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | --- | --- | --- |
 | id | uuid PK | |
 | window_id | uuid → slot_windows | 막은 시간대(인덱스 `slot_window_blocks_window_id_idx`) |
-| designer_name | text, null | 막을 때 그 디자이너의 이름을 남긴다. 비우면 [전체]다. check `slot_window_blocks_designer_name_check`(메뉴·매물과 같은 규칙) |
+| designer_name | text, null | 막을 때 그 디자이너의 이름을 남긴다. 비우면 [전체]다. 디자이너를 숨기며 [모두 마감]하면(S-414) 다른 디자이너의 서비스가 같이 든 시간대에 숨긴 디자이너의 시간을 처음부터 끝까지 막는 줄이 남는다. check `slot_window_blocks_designer_name_check`(메뉴·매물과 같은 규칙) |
 | designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비우면 그 시간대의 모든 서비스를 막고([전체]), 있으면 그 디자이너의 서비스와 '정하지 않음' 서비스를 막는다(S-110 묶음 규칙, 0039). 같은 샵 디자이너인지는 저장 함수가 본다 |
 | start_at, end_at | timestamptz | 막은 시간. check `slot_window_blocks_time_order_check`(끝 > 시작) |
 | created_by | uuid → profiles | 마감한 원장님 |

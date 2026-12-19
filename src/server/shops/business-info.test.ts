@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   docChecks: [] as string[],
   nts: { result: 'skipped' } as { result: string },
   ntsCalls: [] as unknown[],
+  mask: null as unknown,
+  maskCalls: [] as unknown[],
 }));
 
 vi.mock('@/server/auth', () => ({ requireAdmin: async () => state.auth }));
@@ -39,6 +41,13 @@ vi.mock('./nts', async (original) => ({
   checkBusinessWithNts: async (input: unknown) => {
     state.ntsCalls.push(input);
     return state.nts;
+  },
+}));
+// 새 등록증 가리기(A-115)는 결과만 바꿔 끼운다. 가리는 일 자체는 business-doc-intake.test.ts가 본다
+vi.mock('./business-doc-intake', () => ({
+  maskNewBusinessDoc: async (input: unknown) => {
+    state.maskCalls.push(input);
+    return state.mask;
   },
 }));
 vi.mock('./business-info-store', async (original) => ({
@@ -72,12 +81,15 @@ beforeEach(() => {
     businessRegistrationNumber: OLD_NUMBER,
     openedOn: '2025-03-01',
     businessDocPath: DOC,
+    ownerId: 'owner-1',
   };
   state.saves = [];
   state.docCheck = ok(null);
   state.docChecks = [];
   state.nts = { result: 'skipped' };
   state.ntsCalls = [];
+  state.mask = ok({ path: `shops/${SHOP}/new.pdf` });
+  state.maskCalls = [];
 });
 
 describe('updateShopBusinessInfo', () => {
@@ -153,6 +165,28 @@ describe('updateShopBusinessInfo', () => {
       await updateShopBusinessInfo(SHOP, input({ businessDocPath: 'shops/other/x.pdf' })),
     ).toEqual(state.docCheck);
     expect(state.saves).toHaveLength(1);
+  });
+
+  it('새 등록증은 뒷자리를 가린 뒤 돌려받은 경로로 저장한다(A-115)', async () => {
+    const uploaded = `shops/${SHOP}/uploaded.pdf`;
+    const masked = `shops/${SHOP}/masked.jpg`;
+    state.mask = ok({ path: masked });
+    await updateShopBusinessInfo(SHOP, input({ businessDocPath: uploaded }));
+    expect(state.maskCalls).toEqual([{ ownerId: 'owner-1', path: uploaded }]);
+    expect(state.saves[0].values).toEqual({ businessDocPath: masked });
+  });
+
+  it('등록증을 가리지 못하면 저장하지 않고 이유를 돌려준다(A-115)', async () => {
+    state.mask = fail('DOC_NOT_MASKED', '뒷자리를 가리지 못했어요');
+    expect(
+      await updateShopBusinessInfo(SHOP, input({ businessDocPath: `shops/${SHOP}/new.pdf` })),
+    ).toEqual(state.mask);
+    expect(state.saves).toEqual([]);
+  });
+
+  it('등록증을 바꾸지 않았으면(같은 파일) 가리는 일도 AI도 부르지 않는다(A-115)', async () => {
+    await updateShopBusinessInfo(SHOP, input({ businessName: '투리 헤어 4호점' }));
+    expect(state.maskCalls).toEqual([]);
   });
 
   it('입력이 틀리거나 사유가 없으면 칸마다 문구를 돌려주고 DB를 보지 않는다', async () => {

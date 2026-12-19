@@ -275,7 +275,7 @@ describe('처리 개수', () => {
     });
   });
 
-  it('새 매물 알림: 붙은 일마다 한 줄, 밤 시간, 등록증 목록 실패, 탈퇴 지우기 실패', () => {
+  it('새 매물 알림: 붙은 일마다 한 줄, 밤 시간, 등록증 목록 실패, 탈퇴 지우기 실패, 문의 정리', () => {
     // 개발 DB에 남은 실제 기록 모양
     expect(
       summaryView('slot-digest', {
@@ -296,6 +296,13 @@ describe('처리 개수', () => {
         businessDocs: { error: 'unavailable' },
         consentRecheck: { due: 2, sent: 1, failed: 1 },
         withdrawalErase: { erased: 2, failed: 1, forgotten: 1, filesFailed: 1, forgetFailed: 1 },
+        inquiries: {
+          unsentPhotos: 3,
+          inquiries: 2,
+          unsentPhotosFailed: 1,
+          inquiriesFailed: 1,
+          unread: 1,
+        },
       }),
     ).toEqual(
       lines(
@@ -309,6 +316,14 @@ describe('처리 개수', () => {
           bad('지우기 실패 1건'),
           bad('파일 지우기 실패 1개'),
           bad('로그인 정보 지우기 실패 1명'),
+        ],
+        [
+          '문의 정리',
+          ok('보내지 않은 사진 지움 3장'),
+          ok('3년 지난 문의 지움 2건'),
+          bad('보내지 않은 사진 지우기 실패 1장'),
+          bad('문의 지우기 실패 1건'),
+          bad('목록을 읽지 못함 1번'),
         ],
       ),
     );
@@ -334,7 +349,7 @@ describe('처리 개수', () => {
     // 실패했거나 도는 중이라 결과가 없다
     expect(summaryView('reminders', null)).toEqual({ kind: 'none' });
     expect(summaryView('reminders', undefined)).toEqual({ kind: 'none' });
-    // 예전 기록: 나중에 붙은 일(동의 확인·탈퇴 지우기)과 나중에 생긴 값(expired)이 없다 → 없는 것은 0으로
+    // 예전 기록: 나중에 붙은 일(동의 확인·탈퇴 지우기·문의 정리)과 나중에 생긴 값(expired)이 없다 → 없는 것은 0으로
     expect(
       summaryView('slot-digest', {
         digest: { sent: 2, failed: 0, skipped: null, customers: 2 },
