@@ -3,7 +3,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ maintenance: null as string | null, notice: null as unknown }));
+const state = vi.hoisted(() => ({ maintenance: null as unknown, notice: null as unknown }));
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/home' }));
 vi.mock('@/server/maintenance', () => ({ getMaintenanceBanner: async () => state.maintenance }));
@@ -11,6 +11,10 @@ vi.mock('@/server/notices', () => ({ getBannerNotice: async () => state.notice }
 
 const { NoticeBannerSlot } = await import('./notice-banner-slot');
 
+const SOON = {
+  title: '12/20(일) 02:00~04:00 서비스 점검이 있어요',
+  detail: '그동안 예약·취소는 할 수 없어요',
+};
 const NOTICE = { id: 'n1', title: '연휴 운영 안내', href: '/notices/n1' };
 const html = async (bleed?: 'right') =>
   renderToStaticMarkup(await NoticeBannerSlot({ account: 'customer', bleed }));
@@ -22,10 +26,11 @@ beforeEach(() => {
 
 describe('NoticeBannerSlot', () => {
   it('점검이 있으면 공지가 있어도 점검 배너만 보인다. 닫을 수 없다', async () => {
-    state.maintenance = '12/20(일) 02:00~04:00 서비스 점검이 있어요';
+    state.maintenance = SOON;
     state.notice = NOTICE;
     const shown = await html();
-    expect(shown).toContain(state.maintenance);
+    expect(shown).toContain(SOON.title);
+    expect(shown).toContain(SOON.detail);
     expect(shown).not.toContain(NOTICE.title);
     expect(shown).not.toContain('<button');
     // 홈이 화면 높이에서 띠만큼 빼는 표시. 하나만 있어야 한다
@@ -45,7 +50,9 @@ describe('NoticeBannerSlot', () => {
     state.notice = NOTICE;
     expect(await html('right')).toContain('border-image');
     expect(await html()).not.toContain('border-image');
-    state.maintenance = '결제 점검 중이에요';
-    expect(await html('right')).toContain('border-image');
+    state.maintenance = { title: '결제 점검 중이에요', detail: null };
+    const shown = await html('right');
+    expect(shown).toContain('결제 점검 중이에요');
+    expect(shown).toContain('border-image');
   });
 });

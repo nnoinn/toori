@@ -89,17 +89,30 @@ export function pauseLabel(pause: MaintenancePause, now: Date): string {
   return pause.endsAt ? `${state} · ${retryLabel(pause.endsAt, now)}까지` : state;
 }
 
+/** 화면 위 점검 배너. PC는 "title · detail" 한 줄, 폰은 두 줄로 보여 준다 */
+export type MaintenanceBannerText = { title: string; detail: string | null };
+
+/**
+ * 예약한 점검 배너에 같이 보이는 안내. 점검 때문에 취소가 늦어져 위약금 구간이 올라가도 봐주지 않으므로(12/19 nnoinn, #881),
+ * 그 시간에 취소할 수 없다는 것을 손님이 미리 알 수 있어야 한다. 두 모드 모두 예약과 취소를 막아서 같은 문구다
+ */
+const BLOCKED_DETAIL = '그동안 예약·취소는 할 수 없어요';
+
 /**
  * 손님·원장님 화면 위 점검 배너 문구. 보일 것이 없으면 null.
- * 예약한 점검은 시작 MAINTENANCE_NOTICE_HOURS시간 전부터 "12/20(일) 02:00~04:00 서비스 점검이 있어요", 하는 동안은 pauseLabel과 같다
+ * 예약한 점검은 시작 MAINTENANCE_NOTICE_HOURS시간 전부터 "12/20(일) 02:00~04:00 서비스 점검이 있어요"와 취소 안내, 하는 동안은 pauseLabel과 같다
  */
-export function maintenanceBannerText(window: MaintenanceWindow | null, now: Date): string | null {
+export function maintenanceBannerText(
+  window: MaintenanceWindow | null,
+  now: Date,
+): MaintenanceBannerText | null {
   if (!window) return null;
   const pause = paymentPauseOf(window, now);
-  if (pause) return pauseLabel(pause, now);
+  if (pause) return { title: pauseLabel(pause, now), detail: null };
   const { mode, startsAt, endsAt } = window;
   if (now >= startsAt || now < addHours(startsAt, -MAINTENANCE_NOTICE_HOURS)) return null;
-  return `${formatKst(startsAt)}~${formatEndTime(startsAt, endsAt)} ${maintenanceName(mode)}이 있어요`;
+  const period = `${formatKst(startsAt)}~${formatEndTime(startsAt, endsAt)}`;
+  return { title: `${period} ${maintenanceName(mode)}이 있어요`, detail: BLOCKED_DETAIL };
 }
 
 function maintenanceName(mode: MaintenanceMode): string {

@@ -87,6 +87,6 @@ test('예약한 점검은 24시간 전부터 화면 위 배너로 알리고, 그
   const home = await page.goto('/home');
   expect(home?.status()).toBe(200);
   await expect(page.getByRole('region', { name: '서비스 점검 안내' })).toHaveText(
-    /^\d+\/\d+\(.\) \d\d:\d\d~\d\d:\d\d(\(익일\))? 서비스 점검이 있어요$/,
+    /^\d+\/\d+\(.\) \d\d:\d\d~\d\d:\d\d(\(익일\))? 서비스 점검이 있어요 · 그동안 예약·취소는 할 수 없어요$/,
   );
 });
