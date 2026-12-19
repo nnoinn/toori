@@ -400,7 +400,7 @@ describe('getLastWindowSettings·closeSlotWindow (원장님)', () => {
     state.closeOutcome = { ok: false, code: 'WINDOW_NOT_FOUND' };
     expect(await closeSlotWindow(SHOP, { windowId, reason: 'mistake' })).toEqual({
       ok: false,
-      error: { code: 'WINDOW_NOT_FOUND', message: '시간대를 찾을 수 없어요' },
+      error: { code: 'WINDOW_NOT_FOUND', message: '시간대 매물을 찾을 수 없어요' },
     });
     state.closeOutcome = { ok: false, code: 'WINDOW_CLOSED' };
     expect(await closeSlotWindow(SHOP, { windowId, reason: 'mistake' })).toEqual({

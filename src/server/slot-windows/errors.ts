@@ -20,7 +20,7 @@ export const SLOT_WINDOW_ERRORS = {
   /** 같은 디자이너(이름이 빈 서비스 포함)가 든 시간대와 겹침(S-110). 무엇과 겹쳤는지 알면 windowOverlapMessage */
   WINDOW_OVERLAP: '같은 디자이너의 서비스가 든 시간대와 시간이 겹쳐요',
   /** 마감: 없는 시간대이거나 내 샵 시간대가 아님 */
-  WINDOW_NOT_FOUND: '시간대를 찾을 수 없어요',
+  WINDOW_NOT_FOUND: '시간대 매물을 찾을 수 없어요',
   /** 마감: 이미 마감했거나 시간이 지남 */
   WINDOW_CLOSED: '이미 마감한 시간대예요',
   /** 마감: 디자이너 계정인데 다른 디자이너의 서비스가 같이 든 시간대(S-415) */
