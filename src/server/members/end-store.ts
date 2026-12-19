@@ -24,7 +24,6 @@ import { lockShopRow } from '@/server/slots/same-time';
 import { MEMBER_ERRORS } from './errors';
 
 type Db = ReturnType<typeof getDb>;
-const M = () => (globalThis as { __mutant?: string }).__mutant;
 type Tx = Pick<Db, 'select' | 'insert' | 'update' | 'delete' | 'execute'>;
 
 type Staff = {
@@ -57,18 +56,12 @@ async function readStaff(
     })
     .from(shopMembers)
     .innerJoin(owners, eq(owners.id, shopMembers.ownerId))
-    .leftJoin(
-      designers,
-      and(
-        eq(designers.id, shopMembers.designerId),
-        M() === 'hidden-designer' ? undefined : isNull(designers.hiddenAt),
-      ),
-    )
+    .leftJoin(designers, and(eq(designers.id, shopMembers.designerId), isNull(designers.hiddenAt)))
     .where(
       and(
-        M() === 'any-shop' ? undefined : eq(shopMembers.shopId, shopId),
-        M() === 'owner-row' ? undefined : eq(shopMembers.role, 'staff'),
-        M() === 'ended-too' ? undefined : isNull(shopMembers.endedAt),
+        eq(shopMembers.shopId, shopId),
+        eq(shopMembers.role, 'staff'),
+        isNull(shopMembers.endedAt),
         'memberId' in by
           ? eq(shopMembers.id, by.memberId)
           : 'ownerId' in by
@@ -94,7 +87,7 @@ export async function setMemberManagerInDb(
   const staff = await readStaff(tx, shopId, { memberId });
   if (!staff) return memberNotFound();
   if (staff.isManager === isManager) return ok({ changed: false });
-  if (!isManager && staff.designerId === null && M() !== 'manager-only-off') {
+  if (!isManager && staff.designerId === null) {
     return fail('MANAGER_ONLY_MEMBER', MEMBER_ERRORS.MANAGER_ONLY_MEMBER);
   }
   await tx.update(shopMembers).set({ isManager }).where(eq(shopMembers.id, memberId));
@@ -111,24 +104,20 @@ async function endStaff(
     .update(shopMembers)
     .set({
       // 끝난 시각은 들어온 시각보다 앞설 수 없다(shop_members_ended_at_check)
-      endedAt:
-        M() === 'no-greatest'
-          ? end.now
-          : sql`greatest(${end.now.toISOString()}::timestamptz, ${shopMembers.joinedAt})`,
+      endedAt: sql`greatest(${end.now.toISOString()}::timestamptz, ${shopMembers.joinedAt})`,
       endReason: end.reason,
       endedBy: end.endedBy,
     })
     .where(eq(shopMembers.id, staff.memberId));
-  if (M() !== 'keep-alerts')
-    await tx
-      .delete(notifications)
-      .where(
-        and(
-          eq(notifications.userId, staff.userId),
-          M() === 'customer-alerts' ? undefined : eq(notifications.accountType, 'owner'),
-          M() === 'older-alerts' ? undefined : gte(notifications.createdAt, staff.joinedAt),
-        ),
-      );
+  await tx
+    .delete(notifications)
+    .where(
+      and(
+        eq(notifications.userId, staff.userId),
+        eq(notifications.accountType, 'owner'),
+        gte(notifications.createdAt, staff.joinedAt),
+      ),
+    );
 }
 
 /** 내보내기 확인 창에 보여 줄 숨기기 수. 아무것도 바꾸지 않는다. 같이 숨길 디자이너가 없으면(매니저만, 이미 숨김) null */
@@ -161,7 +150,7 @@ export async function removeMemberInDb(
   },
 ): Promise<Result<{ photoPath: string | null }>> {
   const { shopId, memberId, listings, removedBy, now } = input;
-  if (M() !== 'no-shop-lock') await lockShopRow(tx, shopId);
+  await lockShopRow(tx, shopId);
   const staff = await readStaff(tx, shopId, { memberId });
   if (!staff) return memberNotFound();
 
@@ -171,7 +160,7 @@ export async function removeMemberInDb(
     if (listings === undefined) {
       const preview = await previewHideInDb(tx, target, now);
       if (!preview.ok) return preview;
-      if (hasUnsoldListings(preview.data) && M() !== 'no-listings-check') {
+      if (hasUnsoldListings(preview.data)) {
         return fail('INVALID_INPUT', DESIGNER_HIDE_ERRORS.INVALID_LISTINGS);
       }
     }
@@ -194,14 +183,10 @@ export async function leaveShopInDb(
   input: { shopId: string; ownerId: string; now: Date },
 ): Promise<Result<{ memberId: string }>> {
   const { shopId, ownerId, now } = input;
-  if (M() !== 'no-shop-lock') await lockShopRow(tx, shopId);
+  await lockShopRow(tx, shopId);
   const staff = await readStaff(tx, shopId, { ownerId });
   if (!staff) return fail('NO_SHOP', AUTH_ERRORS.NO_SHOP);
-  await endStaff(tx, staff, {
-    reason: M() === 'left-as-removed' ? 'removed' : 'left',
-    endedBy: ownerId,
-    now,
-  });
+  await endStaff(tx, staff, { reason: 'left', endedBy: ownerId, now });
   return ok({ memberId: staff.memberId });
 }
 
@@ -241,9 +226,7 @@ export async function selectLeftDesigners(
     // 끝나지 않은 연결(endedAt이 빈 줄)이 맨 앞에 온다
     .orderBy(
       shopMembers.designerId,
-      M() === 'active-last'
-        ? sql`${shopMembers.endedAt} desc nulls last`
-        : sql`${shopMembers.endedAt} desc nulls first`,
+      sql`${shopMembers.endedAt} desc nulls first`,
       desc(shopMembers.joinedAt),
     )
     .as('last_member');
@@ -251,12 +234,7 @@ export async function selectLeftDesigners(
     .select({ designerId: designers.id, designerName: designers.name, leftAt: last.endedAt })
     .from(designers)
     .innerJoin(last, eq(last.designerId, designers.id))
-    .where(
-      and(
-        M() === 'any-reason' ? isNotNull(last.endReason) : eq(last.endReason, 'left'),
-        M() === 'hidden-left' ? undefined : isNull(designers.hiddenAt),
-      ),
-    )
+    .where(and(eq(last.endReason, 'left'), isNull(designers.hiddenAt)))
     .orderBy(asc(last.endedAt), asc(designers.sortOrder), asc(designers.id));
   // 이유가 있으면 끝난 시각도 있다(shop_members_ended_check)
   return rows.map((row) => ({ ...row, leftAt: row.leftAt! }));
