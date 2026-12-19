@@ -16,6 +16,7 @@ import { type OptionalConsentType, TERMS_VERSIONS } from '@/server/policy';
 export type { OptionalConsentType };
 
 type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update'>;
+const M = () => (globalThis as { __mutant?: string }).__mutant;
 
 /** 고객 가입의 필수 동의(만 14세 이상 확인 포함, C-104·#47 1장). 나머지는 아래 선택 동의 */
 export const CUSTOMER_REQUIRED_TERMS = [
@@ -259,7 +260,7 @@ export async function saveStaffAccount(
     .returning({ id: owners.id });
   if (!owner) return null;
   await tx.insert(termsAgreements).values(
-    STAFF_TERMS.map((termsType) => ({
+    (M() === 'terms-supplier' ? OWNER_TERMS : STAFF_TERMS).map((termsType) => ({
       userId: input.userId,
       accountType: 'owner' as const,
       termsType,
