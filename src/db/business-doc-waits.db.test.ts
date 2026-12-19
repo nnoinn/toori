@@ -6,7 +6,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { businessDocWaits, shops } from '@/db/schema';
+import { businessDocWaits, menus, shops } from '@/db/schema';
 
 import { createTestShop } from '../../tests/db/fixtures';
 import {
@@ -101,7 +101,8 @@ describeDb('등록증 가리기 대기 (실제 DB)', () => {
           .where(eq(businessDocWaits.shopId, shopId));
       expect(await waits()).toEqual([{ path: second.path, attempts: 0 }]);
 
-      // 시드·테스트 정리는 샵만 지운다. 대기 줄이 막으면 정리가 멈춘다
+      // 시드·테스트 정리는 대기 줄을 따로 지우지 않는다. 대기 줄이 막으면 정리가 멈춘다
+      await tx.delete(menus).where(eq(menus.shopId, shopId));
       await tx.delete(shops).where(eq(shops.id, shopId));
       expect(await waits()).toEqual([]);
     });
