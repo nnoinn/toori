@@ -21,8 +21,10 @@ import type { AutoVisitSummary, VisitPromptSummary } from '@/server/visits';
 
 /** 결제 정리(10분마다): 오래된 주문, 진행 중으로 남은 취소·무효, 결제 없이 끝난 시간대 칸 */
 export type PaymentsSweepSummary = {
-  orders: SweepSummary;
-  cancels: CancelSweepSummary;
+  /** 서비스 점검(A-117) 중이라 포트원을 부르는 주문·취소 정리를 쉬었으면 true이고, 이때 orders·cancels는 없다 */
+  paused?: true;
+  orders?: SweepSummary;
+  cancels?: CancelSweepSummary;
   windowHolds: number;
 };
 

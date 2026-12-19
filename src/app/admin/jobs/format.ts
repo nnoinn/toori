@@ -153,7 +153,7 @@ function rawView(summary: unknown): SummaryView {
   return { kind: 'raw', text: JSON.stringify(summary) };
 }
 
-const ORDER_LABELS: CountLabels<PaymentsSweepSummary['orders']> = {
+const ORDER_LABELS: CountLabels<NonNullable<PaymentsSweepSummary['orders']>> = {
   checked: count('확인', '건'),
   confirmed: count('예약 확정', '건'),
   autoCancelled: count('자동 취소', '건'),
@@ -163,7 +163,7 @@ const ORDER_LABELS: CountLabels<PaymentsSweepSummary['orders']> = {
   left: count('다음에 다시', '건'),
 };
 
-const CANCEL_LABELS: CountLabels<PaymentsSweepSummary['cancels']> = {
+const CANCEL_LABELS: CountLabels<NonNullable<PaymentsSweepSummary['cancels']>> = {
   checked: count('확인', '건'),
   finished: count('환불 끝냄', '건'),
   cleared: count('진행 중 표시 지움', '건'),
@@ -254,6 +254,11 @@ const SETTLEMENT_LABELS: CountLabels<Omit<SettlementDone, 'status' | 'payoutDate
 };
 
 const PAYMENTS_SWEEP_GROUPS: Groups<PaymentsSweepSummary> = {
+  paused: {
+    title: '서비스 점검',
+    read: (value) =>
+      value === true ? [{ text: '주문·취소 정리를 쉬었어요', failed: false }] : null,
+  },
   orders: { title: '주문', read: (value) => countParts(value, ORDER_LABELS) },
   cancels: { title: '진행 중 취소·무효', read: (value) => countParts(value, CANCEL_LABELS) },
   windowHolds: {

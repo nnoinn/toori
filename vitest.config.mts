@@ -30,6 +30,8 @@ export default defineConfig({
       ANTHROPIC_API_KEY: '',
       // 같은 사람 표시(#154, src/server/accounts/identity.ts)의 가짜 키(32바이트 16진수). 진짜 키는 단톡방·Vercel에만 있다(11/23 nnoinn)
       ACCOUNT_IDENTITY_KEY: '0123456789abcdef'.repeat(4),
+      // 서비스 점검 비상 스위치(A-117). 셸에 켜 둔 값이 테스트에 섞이지 않게 비운다
+      MAINTENANCE_MODE: '',
     },
   },
 });

@@ -40,6 +40,7 @@ const config = {
     'src/server/payments/checkout-rules.ts',
     'src/server/payments/options.ts',
     'src/server/payments/webhook-signature.ts',
+    'src/server/maintenance/rules.ts',
     'src/server/settlements/preview.ts',
     'src/server/storage/business-doc-rules.ts',
     'src/server/auth/proxy-rules.ts',

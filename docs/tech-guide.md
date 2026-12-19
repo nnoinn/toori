@@ -537,6 +537,7 @@
 | `ANTHROPIC_API_KEY` | **서버 전용** | AI 이미지 읽기(S-109·A-115, 연결 30). 키는 3-B에서 진짜 AI로 시험할 때 nnoinn이 필요한 사람에게 준다. Vercel에는 배포용 키 하나를 Production·Preview에 넣는다(사람마다 넣지 않는다, 12/13). 값을 바꾸면 다시 배포해야 적용된다. 자동 테스트(Vitest·E2E)는 비워서 진짜 AI를 부르지 않는다(2장 'AI 비용 안전장치') |
 | `AI_MODEL_OVERRIDE` | **서버 전용**, 내 컴퓨터에서만 | AI 읽기 시험에서 모델을 바꾼다(`sonnet`·`haiku`, A-115 #660 12/7 nnoinn). `npm run dev`처럼 `NODE_ENV=development`이고 Vercel·GitHub 검사가 아닐 때만 따르고, 그 밖에서는 무시한다(운영이 아니면 늘 Haiku). 시험이 끝나면 지운다. Vercel에는 넣지 않는다 |
 | `SITE_LOCK_CODE` | **서버 전용** | 팀 접속 코드 잠금(#303). Vercel Production·Preview에만 넣고 로컬에는 넣지 않는다. 바꾸면 팀원 모두 코드를 다시 넣는다 |
+| `MAINTENANCE_MODE` | **서버 전용** | 서비스 점검 비상 스위치(A-117, #881). 평소에는 비우고, DB에 문제가 있어 운영자 화면에서 점검을 켤 수 없을 때 nnoinn이 Vercel에 넣고 다시 배포한다. `payments_only`는 결제만 멈춤, `full`은 전체 점검이고 그 밖의 값은 무시한다(로그). DB의 점검 표(`maintenance_windows`)보다 먼저 본다. 지금은 두 값 모두 새 홀딩·결제·환불을 막는 데까지만 쓰고, 전체 점검의 안내 화면과 API 503은 다음 PR에서 만든다. 끝나면 비우고 다시 배포한다 |
 | `PORTONE_API_URL` | **서버 전용**, E2E 검사에서만 | 포트원 API 주소를 가짜 포트원 서버로 바꾼다(#594, 브라우저 자동 테스트 #592 2차). 내 컴퓨터 주소(`localhost`·`127.0.0.1`·`[::1]`)만 받고 그 밖의 주소나 운영 배포(`VERCEL_ENV=production`)에서는 무시하고 진짜 주소(`https://api.portone.io`)를 쓴다. `.env.local`·Vercel에는 넣지 않는다 |
 
 카카오·구글 로그인의 Client ID·Secret은 Supabase 대시보드에 들어 있어서 우리 코드에는 없다. 새 환경변수가 필요하면 `.env.example`에 이름을 추가하는 PR을 올리고, 값은 nnoinn에게 받는다.
