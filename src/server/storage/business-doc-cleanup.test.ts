@@ -83,7 +83,7 @@ describe('cleanUpBusinessDocs', () => {
 
   it('지울 것이 없으면 Storage를 부르지 않는다', async () => {
     const remove = vi.fn(async () => 0);
-    const db = fakeDb({ objects: [{ name: 'users/u-quit/a.pdf', created_at: daysAgo(1) }] });
+    const db = fakeDb({ objects: [{ name: 'users/u-quit/a.pdf', created_at: daysAgo(0.5) }] });
     expect(await cleanUpBusinessDocs(db, NOW, remove)).toEqual({
       checked: 1,
       deleted: 0,

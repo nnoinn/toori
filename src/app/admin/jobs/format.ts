@@ -10,6 +10,7 @@ import type {
   WeeklySuggestRunSummary,
 } from '@/server/cron/summaries';
 import { CRON_STALE_MINUTES } from '@/server/policy/cron';
+import { INQUIRY_KEEP_YEARS } from '@/server/policy/inquiries';
 
 import type { CronJobState, CronRunOutcome } from './status';
 
@@ -234,6 +235,14 @@ const WITHDRAWAL_ERASE_LABELS: CountLabels<SlotDigestRunSummary['withdrawalErase
   forgetFailed: failure('로그인 정보 지우기 실패', '명'),
 };
 
+const INQUIRY_LABELS: CountLabels<SlotDigestRunSummary['inquiries']> = {
+  unsentPhotos: count('보내지 않은 사진 지움', '장'),
+  inquiries: count(`${INQUIRY_KEEP_YEARS}년 지난 문의 지움`, '건'),
+  unsentPhotosFailed: failure('보내지 않은 사진 지우기 실패', '장'),
+  inquiriesFailed: failure('문의 지우기 실패', '건'),
+  unread: failure('목록을 읽지 못함', '번'),
+};
+
 type SettlementDone = Extract<SettlementBatchSummary, { status: 'done' }>;
 const SETTLEMENT_LABELS: CountLabels<Omit<SettlementDone, 'status' | 'payoutDate' | 'catchUp'>> = {
   shops: count('묶은 샵', '곳'),
@@ -295,6 +304,7 @@ const SLOT_DIGEST_GROUPS: Groups<SlotDigestRunSummary> = {
     title: '탈퇴 30일 지우기',
     read: (value) => countParts(value, WITHDRAWAL_ERASE_LABELS),
   },
+  inquiries: { title: '문의 정리', read: (value) => countParts(value, INQUIRY_LABELS) },
 };
 
 const WEEKLY_SUGGEST_LABELS: CountLabels<WeeklySuggestRunSummary> = {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { refundHistory } from './refund-history';
+import { paidAfterRefunds, refundHistory } from './refund-history';
 
 const CANCEL = {
   reason: 'customer_cancel' as const,
@@ -135,5 +135,30 @@ describe('환불 내역: 하지 않은 옵션 (S-111 ②)', () => {
       ],
       total: 50000,
     });
+  });
+});
+
+// 결제 내역의 환불 뒤 결제 금액(#877 리뷰 12/17 nnoinn: 결제 금액 − 환불 금액 합계). 금액 출처: 위 VOID-02 예시와
+// 리뷰 예시(46,500원 결제에 하지 않은 옵션 10,000원을 돌려줬으면 36,500원)
+describe('환불 뒤 결제 금액', () => {
+  const OPTION_SKIPPED = {
+    reason: 'option_skipped' as const,
+    refundAmount: 10000,
+    penaltyAmount: 0,
+    penaltyRate: 0,
+    processedAt: '2026-12-16T01:00:00.000Z',
+  };
+
+  it('환불이 없으면 줄을 두지 않는다', () => {
+    expect(paidAfterRefunds(46500, [])).toBeNull();
+  });
+
+  it('하지 않은 옵션을 돌려받았으면 결제 금액에서 그 금액을 뺀다', () => {
+    expect(paidAfterRefunds(46500, [OPTION_SKIPPED])).toBe(36500);
+  });
+
+  it('고객 취소처럼 다른 환불도 같이 빼고, 무효로 나머지까지 돌려받았으면 0원이다', () => {
+    expect(paidAfterRefunds(42000, [CANCEL])).toBe(12600);
+    expect(paidAfterRefunds(42000, [CANCEL, VOID_REST])).toBe(0);
   });
 });

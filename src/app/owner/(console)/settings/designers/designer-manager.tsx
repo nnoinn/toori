@@ -222,7 +222,6 @@ function DesignerDialog({
     [picked],
   );
 
-  const nameLocked = designer?.nameLocked ?? false;
   const currentPhoto = designer?.photoPath && !removed ? shopImageUrl(designer.photoPath) : null;
 
   function update(field: DesignerField, value: string) {
@@ -328,13 +327,9 @@ function DesignerDialog({
                 {...fieldProps('name')}
                 placeholder="예: 민지"
                 maxLength={DESIGNER_NAME_MAX}
-                disabled={nameLocked}
                 value={form.name}
                 onChange={(event) => update('name', event.target.value)}
               />
-              {nameLocked ? (
-                <p className="text-sm text-muted-foreground">{DESIGNER_ERRORS.NAME_LOCKED}</p>
-              ) : null}
             </FormField>
             <FormField label="직급 (선택)" id={idOf('title')} error={errors.title} className="w-40">
               <Input

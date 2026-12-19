@@ -14,7 +14,7 @@ import { and, eq, gt, inArray, isNull, lt, ne, or, type SQL, sql } from 'drizzle
 import { alias } from 'drizzle-orm/pg-core';
 
 import type { getDb } from '@/db';
-import { reservations, shops, slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import { designers, reservations, shops, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 
 type Db = ReturnType<typeof getDb>;
 type DbReader = Pick<Db, 'select'>;
@@ -172,6 +172,8 @@ function reopenableSlots(cancelled: SameTimeKey & { id: string }, now: Date): SQ
       ne(reservedNow.id, slots.id),
       eq(reservedNow.status, 'reserved'),
     )})`,
+    // 숨긴 디자이너의 매물은 다시 팔지 않는다(S-414, DESIGNER-03)
+    sql`not exists (select 1 from ${designers} where ${designers.id} = ${slots.designerId} and ${designers.hiddenAt} is not null)`,
     sql`not exists (select 1 from ${slots} as same_time_menu_start where ${and(
       eq(sameMenuStart.menuId, slots.menuId),
       eq(sameMenuStart.startAt, slots.startAt),
@@ -193,6 +195,7 @@ async function shopCanRelist(db: DbReader, shopId: string): Promise<boolean> {
 
 /**
  * 취소된 예약의 매물(slotId)과 같이 마감된 매물을 다시 연다. 게시 시각 전이면 게시예정, 지났으면 게시중이 된다. 다시 연 매물 id를 돌려준다.
+ * 디자이너 이름은 지금 이름으로 바꾼다. 마감돼 있는 사이 이름을 바꿨으면 예전 이름이 남아 있다(S-414, DESIGNER-04).
  * 다시 연 매물에는 다시 연 시각(reopened_at)을 남긴다. 조건 알림이 이 시각을 게시 시각처럼 보고 5분 작업에서 보낸다(#750 12/11).
  * 샵이 승인 상태가 아니거나 게시를 멈췄으면 열지 않는다. 취소와 같은 트랜잭션에서 부른다(샵 줄을 잠근다)
  */
@@ -211,6 +214,7 @@ export async function reopenSameTimeSlots(
       closeReason: null,
       closedAt: null,
       reopenedAt: input.now,
+      designerName: sql`(select ${designers.name} from ${designers} where ${designers.id} = ${slots.designerId})`,
     })
     .where(reopenableSlots(key, input.now))
     .returning({ id: slots.id });

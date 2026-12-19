@@ -13,7 +13,6 @@ import {
   businessDocAnswerSchema,
   compareBusinessDoc,
   readBusinessDoc,
-  readBusinessDocWithRecheck,
 } from './business-doc-ai';
 
 const file: AiFile = { bytes: new Uint8Array([1]), mediaType: 'application/pdf' };
@@ -49,6 +48,8 @@ describe('readBusinessDoc 등록증 읽기', () => {
     ...matching,
     businessName: '  샘플 헤어 ',
     businessItem: '',
+    residentNumberVisible: true,
+    residentNumberBoxes: [{ left: 0.7, top: 0.3, right: 0.8, bottom: 0.32 }],
   };
 
   it('등록증 하나를 등록증 지시문·답 모양으로 공통 함수에 넘기고, 읽은 값을 다듬어 모델과 함께 돌려준다', async () => {
@@ -59,6 +60,11 @@ describe('readBusinessDoc 등록증 읽기', () => {
       ok: true,
       isBusinessRegistration: true,
       readValues: { ...matching, businessName: '샘플 헤어', businessItem: null },
+      // 뒷자리가 보이는지와 자리는 읽은 값(shop_reviews에 남는다)과 따로 둔다
+      residentNumber: {
+        visible: true,
+        boxes: [{ left: 0.7, top: 0.3, right: 0.8, bottom: 0.32 }],
+      },
       model: 'claude-haiku-5-5',
     });
     expect(readFiles).toHaveBeenCalledWith({
@@ -98,6 +104,12 @@ describe('readBusinessDoc 등록증 읽기', () => {
     }
   });
 
+  it('주민등록번호는 뒷자리가 보이는지와 자리만 묻고, 숫자는 답에 적지 말라고 한다', () => {
+    expect(BUSINESS_DOC_INSTRUCTION).toContain('- residentNumberVisible:');
+    expect(BUSINESS_DOC_INSTRUCTION).toContain('- residentNumberBoxes:');
+    expect(BUSINESS_DOC_INSTRUCTION).toContain('숫자는 답 어디에도 적지 마세요');
+  });
+
   it('공통 함수가 실패하면 걸린 이유 하나로 바꾼다', async () => {
     const issueOf = async (code: string) => {
       const read = await readBusinessDoc(async () => fail(code, '문구'), { ownerId: 'o', file });
@@ -115,106 +127,6 @@ describe('readBusinessDoc 등록증 읽기', () => {
       { ownerId: 'o', file },
     );
     expect(read).toEqual({ ok: false, issue: { code: 'doc_unreadable' } });
-  });
-});
-
-describe('readBusinessDocWithRecheck 2차 확인 (12/15 nnoinn, #857)', () => {
-  const reader = (result: Awaited<ReturnType<ReadFilesWithAi<BusinessDocAnswer>>>) =>
-    vi.fn<ReadFilesWithAi<BusinessDocAnswer>>(async () => result);
-  const haiku = (change: Partial<BusinessDocAnswer> = {}) =>
-    reader(
-      ok({
-        value: { isBusinessRegistration: true, ...matching, ...change },
-        model: 'claude-haiku-5-5',
-      }),
-    );
-  const sonnet = (change: Partial<BusinessDocAnswer> = {}) =>
-    reader(
-      ok({
-        value: { isBusinessRegistration: true, ...matching, ...change },
-        model: 'claude-sonnet-5-5',
-      }),
-    );
-  const input = { ownerId: 'owner-1', file, applied };
-
-  it('첫 결과가 모두 맞으면 다시 읽지 않는다', async () => {
-    const recheck = sonnet();
-    const read = await readBusinessDocWithRecheck({ readFiles: haiku(), recheck }, input);
-    expect(read).toMatchObject({ ok: true, model: 'claude-haiku-5-5' });
-    expect(recheck).not.toHaveBeenCalled();
-  });
-
-  it.each<[string, ReturnType<typeof reader>]>([
-    ['칸이 다르면', haiku({ openedOn: '2021-03-16' })],
-    ['칸을 읽지 못했으면', haiku({ businessRegistrationNumber: null })],
-    ['업종이 아니면', haiku({ businessItem: '한식' })],
-    ['업종 확인이 필요하면', haiku({ businessItem: '피부미용업' })],
-    ['등록증이 아니라고 했으면', haiku({ isBusinessRegistration: false })],
-    ['읽지 못했으면(AI_UNREADABLE)', reader(fail('AI_UNREADABLE', '읽지 못했어요'))],
-  ])('%s 같은 파일을 한 번 더 읽고 그 결과로 판단한다', async (_, readFiles) => {
-    const recheck = sonnet();
-    const read = await readBusinessDocWithRecheck({ readFiles, recheck }, input);
-    expect(readFiles).toHaveBeenCalledTimes(1);
-    expect(recheck).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ purpose: 'business_doc', ownerId: 'owner-1', files: [file] }),
-    );
-    expect(read).toMatchObject({ ok: true, model: 'claude-sonnet-5-5', readValues: matching });
-  });
-
-  it('두 번째도 걸리면 두 번째 결과의 걸린 이유로 남긴다', async () => {
-    const recheck = sonnet({ representativeName: '박샘플' });
-    const read = await readBusinessDocWithRecheck(
-      { readFiles: haiku({ openedOn: null }), recheck },
-      input,
-    );
-    expect(read).toMatchObject({
-      ok: true,
-      model: 'claude-sonnet-5-5',
-      readValues: { ...matching, representativeName: '박샘플' },
-    });
-    expect(recheck).toHaveBeenCalledTimes(1);
-    expect(
-      await readBusinessDocWithRecheck(
-        {
-          readFiles: haiku({ openedOn: null }),
-          recheck: reader(fail('AI_UNREADABLE', '읽지 못했어요')),
-        },
-        input,
-      ),
-    ).toEqual({ ok: false, issue: { code: 'doc_unreadable' } });
-  });
-
-  it.each([
-    ['AI_LIMIT', 'ai_limit'],
-    ['AI_UNAVAILABLE', 'ai_failed'],
-  ])('첫 읽기가 %s면 다시 읽지 않고 %s로 둔다', async (error, code) => {
-    const recheck = sonnet();
-    expect(
-      await readBusinessDocWithRecheck({ readFiles: reader(fail(error, '실패')), recheck }, input),
-    ).toEqual({ ok: false, issue: { code } });
-    expect(recheck).not.toHaveBeenCalled();
-  });
-
-  it.each(['AI_LIMIT', 'AI_UNAVAILABLE'])(
-    '두 번째를 부르지 못하면(%s) 첫 결과를 쓴다. 걸린 칸이 남아 운영자 확인이다',
-    async (error) => {
-      const read = await readBusinessDocWithRecheck(
-        { readFiles: haiku({ openedOn: '2021-03-16' }), recheck: reader(fail(error, '실패')) },
-        input,
-      );
-      expect(read).toMatchObject({
-        ok: true,
-        model: 'claude-haiku-5-5',
-        readValues: { ...matching, openedOn: '2021-03-16' },
-      });
-    },
-  );
-
-  it('2차 모델이 없으면(운영이 아님) 걸려도 첫 결과 그대로다', async () => {
-    const readFiles = haiku({ openedOn: '2021-03-16' });
-    const read = await readBusinessDocWithRecheck({ readFiles, recheck: null }, input);
-    expect(read).toMatchObject({ ok: true, model: 'claude-haiku-5-5' });
-    expect(readFiles).toHaveBeenCalledTimes(1);
   });
 });
 

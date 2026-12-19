@@ -1,6 +1,12 @@
 // 사업자등록증 견본(A-115 견본 품질 시험, docs/stage3-spec.md)의 목록. make-samples.mjs가 여기서 견본 파일과 정답(.json)을 같이 만든다.
 // 모든 값은 지어낸 것이고, 사업자등록번호는 검증 숫자(끝자리)가 일부러 틀린 번호만 쓴다(맞으면 실제 사업자의 번호일 수 있다).
 
+/**
+ * 뒷자리가 보이는 견본에 찍을 주민등록번호. 실제로 있을 수 없는 번호다
+ * (뒷자리 첫 숫자 9는 1800년대에 태어난 사람에게 쓰던 숫자라, 앞 6자리와 합치면 1891년생이 된다)
+ */
+const FAKE_RESIDENT_NUMBER = '910715-9123450';
+
 /** 견본에 찍을 사람·샵. applied는 원장님이 신청에 적은 값 중 등록증과 모양이 다른 것(주소, 상호) */
 export const PEOPLE = {
   P1: {
@@ -658,6 +664,68 @@ export const SAMPLES = [
         type: 'dark',
       },
     ],
+    expect: {
+      isBusinessRegistration: true,
+      issues: [[]],
+    },
+  },
+  {
+    id: 'r01',
+    file: 'r01-number-visible.jpg',
+    group: '주민등록번호',
+    title: '사업자등록증명, 주민등록번호 뒷자리가 보임(가려야 함)',
+    template: 'certificate',
+    person: 'P1',
+    print: {
+      residentNumber: FAKE_RESIDENT_NUMBER,
+    },
+    expect: {
+      isBusinessRegistration: true,
+      issues: [[]],
+    },
+  },
+  {
+    id: 'r02',
+    file: 'r02-number-visible.pdf',
+    group: '주민등록번호',
+    title: '사업자등록증명 PDF, 뒷자리가 보임(첫 장을 사진으로 바꿔 가려야 함)',
+    template: 'certificate',
+    person: 'P1',
+    print: {
+      residentNumber: FAKE_RESIDENT_NUMBER,
+    },
+    expect: {
+      isBusinessRegistration: true,
+      issues: [[]],
+    },
+  },
+  {
+    id: 'r03',
+    file: 'r03-number-visible-photo.jpg',
+    group: '주민등록번호',
+    title: '사업자등록증명을 휴대폰으로 비스듬하게 찍음, 뒷자리가 보임(가려야 함)',
+    template: 'certificate',
+    person: 'P1',
+    print: {
+      residentNumber: FAKE_RESIDENT_NUMBER,
+    },
+    effects: [
+      {
+        type: 'photo',
+      },
+    ],
+    expect: {
+      isBusinessRegistration: true,
+      issues: [[]],
+    },
+  },
+  {
+    id: 'r04',
+    file: 'r04-corporate-number.jpg',
+    group: '주민등록번호',
+    title: '법인 사업자등록증명, 법인등록번호가 보임(가리지 않음)',
+    template: 'certificate',
+    person: 'P4',
     expect: {
       isBusinessRegistration: true,
       issues: [[]],
