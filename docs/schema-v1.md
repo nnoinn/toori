@@ -49,6 +49,7 @@ erDiagram
   slots ||--o{ slot_hold_logs : "홀딩 기록"
   menus ||--o{ menu_price_changes : "정가 변경 기록"
   shops ||--o{ shop_reviews : "AI 입점 심사"
+  shops ||--o| business_doc_waits : "등록증 가리기 대기"
   owners ||--o{ ai_calls : "AI 호출 기록"
   slots ||--o| reservations : ""
   customers ||--o{ orders : ""
@@ -198,7 +199,7 @@ erDiagram
 | representative_name | text | 대표자명 |
 | business_registration_number | text | 사업자등록번호(숫자 10자리) |
 | opened_on | date | 개업일자 |
-| business_doc_path | text, null 가능 | 사업자등록증 사진 위치(비공개 버킷 `business-docs`). 원장님이 탈퇴하고 30일이 지나면 파일을 지우고 비운다. 주민등록번호 뒷자리가 보여서 파일만 지운 등록증은 경로 앞에 `deleted/`를 붙여 두고, 새 등록증을 저장하면 새 경로로 바뀐다(A-115, #723). check: 탈퇴한 샵(`withdrawn`)만 비울 수 있다(#154) |
+| business_doc_path | text, null 가능 | 사업자등록증 사진 위치(비공개 버킷 `business-docs`). 원장님이 탈퇴하고 30일이 지나면 파일을 지우고 비운다. 주민등록번호 뒷자리가 보여서 파일만 지운 등록증은 경로 앞에 `deleted/`를 붙여 두고, 새 등록증을 저장하면 새 경로로 바뀐다(A-115, #723). 가리기 대기 중인 승인 전 샵은 `business_doc_waits.path`와 같고, 같으면 아직 가리지 않은 파일이라 열지 못한다(0042). check: 탈퇴한 샵(`withdrawn`)만 비울 수 있다(#154) |
 | nts_check | text, null | 국세청 사업자등록 진위확인 결과(#208): verified(맞음) / unavailable(국세청이 응답하지 않아 확인 못 함). 비어 있으면 확인 안 함(키가 없는 개발 환경, 이 기능 전 샵). 다름·휴폐업이면 저장하지 않아서 그 값은 없다 |
 | nts_checked_at | timestamptz, null | 마지막으로 국세청에 확인한 시각. nts_check와 같이 채우고 같이 비운다 |
 | status | text, 기본 `pending` | 입점 상태: `pending`(승인 대기) / `approved`(승인) / `rejected`(반려) / `withdrawn`(원장님이 탈퇴함, #154. 고객 화면·지도·매물 등록이 모두 `approved`만 보므로 저절로 빠진다. 30일 안에 되살리면 `account_withdrawals.shop_status_before`로 돌아간다) |
@@ -419,6 +420,26 @@ erDiagram
 - 국세청 결과는 `shops.nts_check`·`nts_checked_at`(0022)을 그대로 읽는다. 운영자가 AI보다 먼저 승인·반려했거나 그 사이 다시 신청했으면 줄은 남기되 자동 승인은 하지 않는다.
 - 자동 승인은 운영자 승인과 같은 트랜잭션에서 `shops.status = 'approved'`, `reviewed_at`을 채우고 `reviewed_by`는 비운다. 운영자 작업 기록에 처리한 운영자 없이 `shop.auto_approve`로 남긴다(`admin_actions`, #660 고를 것 2 (가)).
 - 탈퇴 30일 뒤 정리(#154)에서 등록증 파일을 지울 때 `read_values`를 비우고 `issues`는 코드만 남긴 뒤 `erased_at`을 채운다. 코드만 남기는 것은 AI가 무엇에 자주 걸리는지 통계에 쓰려는 것이고 코드에는 개인정보가 없다.
+
+### business_doc_waits — 등록증 가리기 대기 (A-115, #907 12/19 nnoinn 승인, 0042)
+
+주민등록번호 뒷자리를 아직 확인하지 못한 새 등록증이 샵마다 한 줄이다. 새 등록증을 다시 올리면 같은 줄을 새 파일로 바꾸므로 대기 파일은 마지막에 올린 하나뿐이다. 가리기를 마치거나 가릴 것이 없는 새 등록증을 저장하면 줄을 지운다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| shop_id | uuid PK → shops | 샵을 지우면 같이 지운다(시드·테스트 정리만 지운다) |
+| path | text, null | 가리기 전 원본의 경로(비공개 버킷 `business-docs`). 원본을 지우면 비운다 |
+| reason | text | 기다리는 이유: `reviewing`(입점 신청 직후, AI 심사 전) / `ai_limit`(등록증 한도) / `ai_unavailable`(AI 오류·과부하·시간 초과) |
+| uploaded_at | timestamptz | 대기로 받은 시각. 7일과 다시 하는 간격을 여기서부터 센다 |
+| attempts | integer, 기본 0 | 정기 작업이 다시 해 본 횟수 |
+| next_try_at | timestamptz, null | 다음에 다시 할 시각. 그만뒀으면 비어 있다 |
+| gave_up_at | timestamptz, null | 끝내 가리지 못해 원본을 지운 시각. 비어 있으면 대기 중이다 |
+| created_at, updated_at | timestamptz | |
+
+- `shops.business_doc_path`와 같이 쓴다. 승인 전(`pending`·`rejected`) 샵은 두 경로가 같다. 같으면 아직 가리지 않은 파일이라 누구도 열지 못하고 승인도 막는다. 승인된 샵은 `shops`에 예전 등록증을 그대로 두고, 가린 뒤에 새 경로로 바꾼다.
+- 다시 하는 간격은 **올린 시각(`uploaded_at`)부터** 1시간·6시간·1일·3일·5일이다(🟡 모두 5번). 앞 시도부터 세면 마지막 시도가 7일을 넘는다.
+- 그만둔 줄(`gave_up_at`)은 지우지 않고 남겨서 원장님 화면의 다시 발급 안내에 쓴다.
+- check: 이유는 세 값 중 하나(`business_doc_waits_reason_check`), 횟수는 0 이상(`business_doc_waits_attempts_check`), 대기 중 ⇔ 원본 경로 있음 ⇔ 다음에 할 시각 있음(`business_doc_waits_state_check`). 부분 인덱스 `(next_try_at)`: 정기 작업이 때가 된 대기 파일을 찾는다.
 
 ---
 
@@ -1233,6 +1254,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | ad_daily_stats | PK(ad_id, stat_date), check: 숫자 0 이상 | 광고 × 날짜마다 한 줄(A-110) |
 | maintenance_windows | 부분 unique(끝나지 않은 줄), check: 모드 두 값, 끝 > 시작, 빈 안내 문구 막기, 끝낸 운영자 → 끝난 시각 | 끝나지 않은 점검은 하나만(A-117) |
 | shop_reviews | unique(shop_id, applied_at), (result, checked_at), check: 결과 두 값, 걸린 이유 배열, 자동 승인 ⇔ 걸린 이유 없음, 읽은 값은 객체이고 모델 있음, 지웠으면 읽은 값 없음 | 같은 신청 한 번 심사, AI 자동 승인만 보기(A-115) |
+| business_doc_waits | PK(shop_id), 부분 인덱스(next_try_at, 대기 중인 줄), check: 이유 세 값, 횟수 0 이상, 대기 중 ⇔ 원본 경로 있음 ⇔ 다음에 할 시각 있음 | 샵마다 대기 파일 하나, 때가 된 파일 찾기, 그만둔 줄에 원본 경로를 남기지 않기(A-115) |
 | ai_calls | (purpose, created_at), (owner_id, created_at), check: 목적 두 값, 실패 ⇔ 실패 코드, 토큰 0 이상 | 모든 원장님 합계 월 한도, 원장님 한 명의 하루·한 달 한도(연결 30) |
 | 상태 값 컬럼 전부 | check(값 목록) | 잘못된 값 저장 방지 |
 
@@ -1296,3 +1318,4 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | 2026-12-14 | 받지 않은 옵션 환불 신청(S-111 ③, #825, #844 12/13 nnoinn 승인, 0038): `option_refund_requests`(기다림·운영자 확인·답함·닫힘, 답을 기다리는 신청은 예약 하나에 하나), `option_refund_request_items`(옵션마다 결과), `refunds.option_request_id`와 옵션 돌려주기 유일 조건 나누기(방문 처리 때 것은 예약마다, 신청으로 돌려준 것은 신청마다), `reservations.skipped_option_ids`·`skipped_options_amount`는 뜻만 '돌려준 옵션 전부'로. 승인과 다르게 한 것: 신청의 예약 외래 키는 ON DELETE CASCADE(시드·테스트 정리만 지운다), 넘기는 작업·운영자 목록 인덱스는 상태별 부분 인덱스로 |
 | 2026-12-16 | 디자이너 목록 마이그레이션 ②(S-414, 연결 33, #793 12/8 nnoinn 승인, 0039): 지금 데이터를 한 번 더 옮기고 한 샵에서 이름이 같은 줄을 모두 같은 디자이너로 맞춘 뒤, 같은 시간 매물 묶음(트리거 `slots_same_time_reserved`·`slot_windows_no_overlap`)과 부분 마감을 `designer_name` 대신 `designer_id`로 판단한다. `slots`·`slot_windows.close_reason`에 `designer_hidden`(디자이너 숨김). 옮기기 함수 `designers_backfill_from_names()`는 할 일이 끝나 지운다. 네 표에 이름과 디자이너가 둘 다 있거나 둘 다 비어 있는지 보는 check를 더한다(0040) |
 | 2026-12-19 | 서비스 점검(A-117, #881 12/17 nnoinn 승인, 0041): `maintenance_windows`(모드, 시작·끝 시각, 안내 문구, 켠·끈 운영자, 끝난 시각). 점검 중인지는 시작·끝 시각으로 계산하고, 끝나지 않은 줄은 하나만 둔다. 새 표만 더해서 점검 없이 적용한다 |
+| 2026-12-19 | 등록증 가리기 대기(A-115, #907 12/19 nnoinn 승인, 0042): `business_doc_waits`(샵마다 한 줄. 가리기 전 원본 경로, 기다리는 이유, 올린 시각, 다시 해 본 횟수, 다음에 할 시각, 그만둔 시각). 승인과 다르게 한 것: 샵 외래 키는 ON DELETE CASCADE(시드·테스트 정리만 지운다). 새 표만 더해서 점검 없이 적용한다 |
