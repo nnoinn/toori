@@ -10,6 +10,7 @@
 // 사유는 필수이고 결과와 함께 운영자 처리 기록(admin_actions)에 남는다. 다시 시도는 포트원을 부르고, 저장은 그 함수들이 각자
 // 트랜잭션으로 하므로 처리 기록은 결과가 나온 뒤에 남긴다. 금액은 그 함수들이 계산하고, 손님·원장님 알림도 지금처럼 그 함수들이 보낸다.
 // 정리 대상이 되기 전(결제·취소가 아직 진행 중일 수 있음)이면 TOO_SOON. 정리 작업과 같은 기준이다
+// 서비스 점검(A-117) 중에는 포트원을 부르는 [다시 시도] 두 개만 막는다(MAINTENANCE). [확인함]은 열어 둔다
 
 import { z } from 'zod';
 
@@ -17,6 +18,7 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { ok } from '@/lib/result';
 import { requireAdmin } from '@/server/auth';
+import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
 import { readStaleOrders } from '@/server/payments/order-store';
 import { sweepOneOrder } from '@/server/payments/sweep-orders';
 import { STALE_CANCEL_MINUTES, STALE_ORDER_MINUTES } from '@/server/policy';
@@ -59,6 +61,8 @@ export async function retryStuckOrder(
   const reason = toAdminReason(input?.reason);
   if (!reason.ok) return paymentIssueFail(reason.problem);
   const now = await getRequestNow();
+  const pause = await getPaymentPause(now);
+  if (pause) return maintenanceFail(pause, now);
   const db = getDb();
 
   const [order] = await readStaleOrders(db, {
@@ -100,6 +104,8 @@ export async function retryStuckCancel(
   const reason = toAdminReason(input?.reason);
   if (!reason.ok) return paymentIssueFail(reason.problem);
   const now = await getRequestNow();
+  const pause = await getPaymentPause(now);
+  if (pause) return maintenanceFail(pause, now);
   const db = getDb();
 
   const stale = {

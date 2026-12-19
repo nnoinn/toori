@@ -105,6 +105,20 @@ describe('처리 개수', () => {
     ).toEqual({ kind: 'idle' });
   });
 
+  it('결제 정리: 서비스 점검(A-117) 중이면 주문·취소 정리를 쉬었다고 보여 준다', () => {
+    expect(summaryView('payments-sweep', { paused: true, windowHolds: 1 })).toEqual(
+      lines(
+        ['서비스 점검', ok('주문·취소 정리를 쉬었어요')],
+        ['시간대 칸', ok('결제 없이 끝나 닫음 1개')],
+      ),
+    );
+    // 모양을 모르는 값이면 기록 그대로
+    expect(summaryView('payments-sweep', { paused: 'yes', windowHolds: 0 })).toEqual({
+      kind: 'raw',
+      text: '{"paused":"yes","windowHolds":0}',
+    });
+  });
+
   it('리마인드: 보내기 실패와 만료 알림 실패는 빨간색', () => {
     expect(
       summaryView('reminders', {

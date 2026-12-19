@@ -22,6 +22,7 @@ import type { Result } from '@/lib/result';
 import { recordAdminAction } from '@/server/admin/action-store';
 import { toAdminReason } from '@/server/admin/reason';
 import { requireAdmin } from '@/server/auth';
+import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
 import {
   notifyNoShow,
   notifyNoShowReversed,
@@ -45,7 +46,8 @@ const rejectReasonSchema = z.string().trim().max(OPTION_REFUND_REJECT_REASON_LIM
 
 /**
  * 원장님 대신 방문 완료·노쇼로 처리한다. 실패 코드는 원장님 처리(recordVisit)와 같고 처리 사유가 비면 REASON_REQUIRED,
- * 환불을 신청한 옵션을 거절하는데 거절 사유가 비면 REJECT_REASON_REQUIRED
+ * 환불을 신청한 옵션을 거절하는데 거절 사유가 비면 REJECT_REASON_REQUIRED.
+ * 서비스 점검(A-117) 중이면 옵션을 뺀(바로 환불하는) 방문 완료만 MAINTENANCE
  */
 export async function recordVisitAsAdmin(input: {
   reservationId: string;
@@ -72,6 +74,10 @@ export async function recordVisitAsAdmin(input: {
   if (!reason.ok) return adminVisitFail(reason.problem);
 
   const now = await getRequestNow();
+  if (skippedOptionIds.length > 0) {
+    const pause = await getPaymentPause(now);
+    if (pause) return maintenanceFail(pause, now);
+  }
   const db = getDb();
   const recorded = await db.transaction(async (tx): Promise<Result<RecordedVisit>> => {
     const shopId = await readReservationShopId(tx, input.reservationId);
