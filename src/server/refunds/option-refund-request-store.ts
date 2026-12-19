@@ -30,6 +30,8 @@ export type OptionRefundRequestTargetRow = OptionRefundRequestTarget & {
   reservationId: string;
   customerId: string;
   shopId: string;
+  /** 그 매물의 디자이너('정하지 않음'이면 null). 디자이너 계정이 다룰 수 있는 예약인지 본다(S-415) */
+  designerId: string | null;
 };
 
 /** 저장된 신청 한 건과 옵션마다의 결과 */
@@ -58,6 +60,7 @@ export async function readOptionRefundRequestTarget(
       reservationId: reservations.id,
       customerId: reservations.customerId,
       shopId: slots.shopId,
+      designerId: slots.designerId,
       status: reservations.status,
       visitResult: reservations.visitResult,
       startAt: slots.startAt,

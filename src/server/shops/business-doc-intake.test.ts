@@ -76,7 +76,7 @@ describe('maskNewBusinessDoc 새 등록증 가리기', () => {
     expect(d.storage.upload).toHaveBeenCalledOnce();
   });
 
-  it('가리지 못하면 저장을 막고 아무것도 올리거나 지우지 않는다', async () => {
+  it('가리지 못하면 저장을 막고 받은 파일을 바로 지우고, 다시 발급하는 방법을 알려 준다', async () => {
     const d = deps({
       look: vi.fn(async () => ok({ value: shown, model: 'haiku' })),
       // 칠한 뒤에도 보이고, 2차 모델이 없어 더 시도하지 못한다
@@ -87,7 +87,38 @@ describe('maskNewBusinessDoc 새 등록증 가리기', () => {
       },
     });
     expect(await maskNewBusinessDoc(input, d)).toEqual(
+      fail(
+        'DOC_NOT_MASKED',
+        "[홈택스]에서 [사업자등록증명]을 주민등록번호 공개여부를 '비공개'로 다시 발급해서 올려 주세요.",
+      ),
+    );
+    expect(d.storage.upload).not.toHaveBeenCalled();
+    expect(d.storage.remove).toHaveBeenCalledExactlyOnceWith(PATH);
+  });
+
+  it('받은 파일을 지우지 못해도 저장은 막고 같은 안내를 한다', async () => {
+    const d = deps({
+      look: vi.fn(async () =>
+        ok({ value: { residentNumberVisible: true, residentNumberBoxes: [] }, model: 'haiku' }),
+      ),
+      storage: { upload: vi.fn(async () => true), remove: vi.fn(async () => false) },
+    });
+    expect(await maskNewBusinessDoc(input, d)).toEqual(
       fail('DOC_NOT_MASKED', DOC_INTAKE_ERRORS.DOC_NOT_MASKED),
+    );
+  });
+
+  it('2차 모델을 부르지 못해 가리지 못했으면 나중에 다시 할 수 있으니 파일을 지우지 않는다', async () => {
+    const d = deps({
+      look: vi.fn(async () => ok({ value: shown, model: 'haiku' })),
+      mask: {
+        check: vi.fn(async () => ok({ value: shown, model: 'haiku' })),
+        recheck: vi.fn(async () => fail('AI_UNAVAILABLE', '지금은 AI로 읽을 수 없어요')),
+        paint: vi.fn(async () => file('painted')),
+      },
+    });
+    expect(await maskNewBusinessDoc(input, d)).toEqual(
+      fail('DOC_CHECK_UNAVAILABLE', DOC_INTAKE_ERRORS.DOC_CHECK_UNAVAILABLE),
     );
     expect(d.storage.upload).not.toHaveBeenCalled();
     expect(d.storage.remove).not.toHaveBeenCalled();
@@ -104,7 +135,7 @@ describe('maskNewBusinessDoc 새 등록증 가리기', () => {
     expect(d.storage.remove).not.toHaveBeenCalled();
   });
 
-  it('가리다가 오류가 나도 저장을 막는다', async () => {
+  it('가리다가 뜻밖의 오류가 나면 저장을 막되, 파일을 지우거나 다시 발급하라고 하지 않는다', async () => {
     const d = deps({
       look: vi.fn(async () => ok({ value: shown, model: 'haiku' })),
       mask: {
@@ -115,15 +146,19 @@ describe('maskNewBusinessDoc 새 등록증 가리기', () => {
         }),
       },
     });
-    expect((await maskNewBusinessDoc(input, d)).ok).toBe(false);
+    expect(await maskNewBusinessDoc(input, d)).toEqual(
+      fail('DOC_CHECK_UNAVAILABLE', DOC_INTAKE_ERRORS.DOC_CHECK_UNAVAILABLE),
+    );
     expect(d.storage.upload).not.toHaveBeenCalled();
+    expect(d.storage.remove).not.toHaveBeenCalled();
   });
 
-  it('한도에 걸리면 저장을 막는다(한도 문구)', async () => {
+  it('한도에 걸리면 저장을 막고 파일은 둔다(한도 문구)', async () => {
     const d = deps({ look: vi.fn(async () => fail('AI_LIMIT', 'AI 읽기 한도를 넘었어요')) });
     expect(await maskNewBusinessDoc(input, d)).toEqual(
       fail('DOC_CHECK_LIMIT', DOC_INTAKE_ERRORS.DOC_CHECK_LIMIT),
     );
+    expect(d.storage.remove).not.toHaveBeenCalled();
   });
 
   it('AI를 부르지 못하면 저장을 막는다(일시 오류 문구)', async () => {

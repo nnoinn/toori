@@ -15,7 +15,7 @@ import { getDb } from '@/db';
 import { VISIT_RESULTS } from '@/db/schema';
 import { getRequestNow } from '@/lib/request-time';
 import type { Result } from '@/lib/result';
-import { requireOwner } from '@/server/auth';
+import { requireMember } from '@/server/auth';
 import { notifyNoShow } from '@/server/notifications/alerts';
 import { optionIdsSchema } from '@/server/payments/options';
 import { OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
@@ -30,7 +30,8 @@ const resultSchema = z.enum(VISIT_RESULTS);
 const rejectReasonSchema = z.string().trim().max(OPTION_REFUND_REJECT_REASON_LIMIT).optional();
 
 /**
- * 내 샵 예약을 방문 완료(visited)·노쇼(no_show)로 처리한다. 시작 시각 전이면 TOO_EARLY, 이미 처리했으면 ALREADY_RECORDED.
+ * 내 샵 예약을 방문 완료(visited)·노쇼(no_show)로 처리한다. 샵에 연결된 모두가 부르고, 디자이너는 자기 디자이너의 예약만이다
+ * (다른 디자이너·'정하지 않음' 예약은 RESERVATION_NOT_FOUND, S-415). 시작 시각 전이면 TOO_EARLY, 이미 처리했으면 ALREADY_RECORDED.
  * skippedOptionIds는 방문 완료일 때만 넣을 수 있고 손님이 고른 옵션 id여야 한다(아니면 INVALID_INPUT).
  * 답을 기다리는 옵션 환불 신청이 있으면 같이 답하고, 신청한 옵션을 빼지 않았는데 사유가 없으면 REASON_REQUIRED
  */
@@ -42,7 +43,7 @@ export async function recordVisit(input: {
   /** 손님이 환불을 신청한 옵션을 다시 체크해(서비스했다고 해) 거절할 때 사유(1,000자까지). 거절이 없으면 넘기지 않아도 된다 */
   optionRefundRejectReason?: string;
 }): Promise<Result<RecordedVisit>> {
-  const auth = await requireOwner();
+  const auth = await requireMember();
   if (!auth.ok) return auth;
   const reservationId = z.uuid().safeParse(input?.reservationId);
   if (!reservationId.success) return visitFail('RESERVATION_NOT_FOUND');
@@ -59,6 +60,7 @@ export async function recordVisit(input: {
   const recorded = await db.transaction((tx) =>
     recordVisitInTx(tx, {
       shopId: auth.data.shopId,
+      member: auth.data,
       reservationId: reservationId.data,
       result: result.data,
       recordedBy: auth.data.userId,
