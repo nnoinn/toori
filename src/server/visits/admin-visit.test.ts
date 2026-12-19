@@ -2,7 +2,7 @@
 // 처리 기록을 같은 트랜잭션에서 성공했을 때만 남기는지, 알림을 누구에게 보내는지 본다.
 // 로그인·DB·시각·알림은 가짜로 바꿔서 DB 없이 돈다(되돌리기 저장은 admin-visit-store.db.test.ts, 대신 처리 저장은 visit-store.db.test.ts).
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 import { EXTRA_OPTIONS_PER_MENU } from '@/server/policy/extra-options';
@@ -27,6 +27,8 @@ vi.mock('@/server/auth', () => ({ requireAdmin: async () => state.auth }));
 vi.mock('@/db', () => ({
   getDb: () => ({ name: 'db', transaction: (run: (tx: string) => unknown) => run('tx') }),
 }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 vi.mock('./admin-visit-store', () => ({
   readReservationShopId: async (tx: unknown) => {
     state.visitInputs.push({ shopReadIn: tx });
@@ -416,4 +418,36 @@ describe('reverseNoShowAsAdmin', () => {
     ).toMatchObject({ error: { code: 'NOT_ADMIN' } });
     expect(state.reverseInputs).toEqual([]);
   });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['payments_only', 'full'])(
+    '%s이면 옵션을 뺀(바로 환불하는) 방문 완료만 막고, 빼지 않은 처리와 노쇼 되돌리기는 받는다',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      const visit = (skippedOptionIds: string[]) =>
+        recordVisitAsAdmin({
+          reservationId: RESERVATION,
+          result: 'visited',
+          reason: '원장님 요청',
+          skippedOptionIds,
+        });
+      expect(await visit(['opt-long'])).toMatchObject({
+        ok: false,
+        error: { code: 'MAINTENANCE' },
+      });
+      expect(state.visitInputs).toEqual([]);
+      expect(state.actions).toEqual([]);
+      expect(state.optionRefunds).toEqual([]);
+
+      expect(await visit([])).toEqual(state.visit);
+      expect(
+        await reverseNoShowAsAdmin({ reservationId: RESERVATION, reason: '잘못 누름' }),
+      ).toEqual(state.reverse);
+    },
+  );
 });

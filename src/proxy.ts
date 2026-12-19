@@ -3,13 +3,24 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { decideSiteLock, NOINDEX_HEADER, SITE_ACCESS_COOKIE, siteLockCode } from '@/lib/site-lock';
 import { ACCOUNT_MODE_COOKIE, parseAccountMode } from '@/server/auth/account-mode';
 import { decideProxy } from '@/server/auth/proxy-rules';
+import { fullMaintenanceAnswer, isApiPath } from '@/server/maintenance/full-rules';
+import { getFullMaintenance } from '@/server/maintenance/full-status';
+import { maintenanceNoticeHtml } from '@/server/maintenance/notice-page';
+import { maintenanceMessage, retryAfterSeconds } from '@/server/maintenance/rules';
+import { MAINTENANCE_ERROR_CODE } from '@/server/maintenance/status';
 import { refreshSession } from '@/server/supabase/proxy-session';
 
 // 화면 접근 1차 확인(로그인 세션과 account_mode 쿠키만 본다, #47 3장). Next.js 16의 proxy(예전 이름 middleware)다.
 // 모든 화면에서 로그인 세션을 먼저 갱신한다. 그래야 Server Component가 만료되지 않은 세션을 읽는다.
 // 2차 확인은 화면의 ensure…Page()와 서버 함수의 require…()가 DB를 보고 한다. proxy만 믿지 않는다.
 // 그보다 먼저 팀 접속 코드 잠금(#303)을 본다. 코드 없이 들어온 요청은 로그인 세션 갱신(Supabase)까지 가지 않는다.
+// 그다음 전체 점검(A-117)을 본다. 로그인 세션 갱신보다 먼저라서 Supabase가 점검 중이어도 안내 화면이 나온다.
 export async function proxy(request: NextRequest) {
+  // /api는 전체 점검만 본다. 팀 접속 코드 잠금과 로그인 세션은 지금처럼 주소마다 각자 처리한다
+  if (isApiPath(request.nextUrl.pathname)) {
+    return (await answerFullMaintenance(request)) ?? NextResponse.next();
+  }
+
   const code = siteLockCode();
   // 잠금 중에는 모든 화면을 검색에 나오지 않게 한다
   const finish = <T extends NextResponse>(res: T): T => {
@@ -26,6 +37,9 @@ export async function proxy(request: NextRequest) {
   });
   if (lock.type === 'lock_screen') return finish(NextResponse.next());
   if (lock.type === 'redirect') return finish(NextResponse.redirect(new URL(lock.to, request.url)));
+
+  const maintenance = await answerFullMaintenance(request);
+  if (maintenance) return finish(maintenance);
 
   const { response, userId } = await refreshSession(request);
   const decision = decideProxy({
@@ -45,10 +59,45 @@ export async function proxy(request: NextRequest) {
   return finish(blocked);
 }
 
+/** 전체 점검(A-117) 중이면 이 요청의 답, 막지 않으면 null. 막은 답은 모두 503이고 다시 시도할 때(Retry-After)를 알린다 */
+async function answerFullMaintenance(request: NextRequest): Promise<NextResponse | null> {
+  const { pathname, search } = request.nextUrl;
+  const answer = fullMaintenanceAnswer({
+    pathname,
+    search,
+    method: request.method,
+    accept: request.headers.get('accept'),
+  });
+  // 늘 열어 두는 주소는 점검 표도 읽지 않는다. DB가 느려도 운영자 화면 앞에서 기다리지 않게
+  if (answer === 'open') return null;
+
+  const now = new Date();
+  const full = await getFullMaintenance(now);
+  if (!full) return null;
+
+  const status = 503;
+  const headers = {
+    'Retry-After': String(retryAfterSeconds(full.endsAt, now)),
+    // 점검이 끝난 뒤에도 브라우저가 기억한 안내를 보여 주지 않게 한다
+    'Cache-Control': 'no-store',
+  };
+  if (answer === 'json') {
+    const pause = { mode: 'full', upcoming: false, endsAt: full.endsAt } as const;
+    const error = { code: MAINTENANCE_ERROR_CODE, message: maintenanceMessage(pause, now) };
+    return NextResponse.json({ ok: false, error }, { status, headers });
+  }
+  // 주소는 그대로 두고 안내만 보여 준다. 끝난 뒤 새로고침하면 보던 화면이 열린다
+  return new NextResponse(maintenanceNoticeHtml(full, now), {
+    status,
+    headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' },
+  });
+}
+
 export const config = {
-  // 정적 파일·이미지·서비스 워커·매니페스트와 /api(로그인 콜백·웹훅·예약 작업은 각자 처리)는 빼고 모든 화면에서 돈다.
-  // 그래서 팀 접속 코드 잠금(#303)도 이 주소들은 막지 않는다
   matcher: [
+    // 정적 파일·이미지·서비스 워커·매니페스트와 /api는 빼고 모든 화면에서 돈다
     '/((?!api/|_next/static|_next/image|favicon.ico|sw.js|manifest.webmanifest|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico)$).*)',
+    // /api는 전체 점검 때 막으려고 돈다(A-117). PG 결제 웹훅은 늘 받아야 하고 예약 작업은 스스로 쉬어서 아예 거치지 않는다
+    '/api/((?!webhooks/|cron/).*)',
   ],
 };

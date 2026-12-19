@@ -97,15 +97,20 @@ export function digestMessage(
 
 /**
  * 오늘 알림을 받을 수 있는 고객마다 새 매물을 모아 알림 하나를 보낸다. 새 매물이 없으면 보내지 않는다.
- * 같은 날 다시 불러도 이미 받은 고객에게는 보내지 않는다. 한 고객이 실패해도 나머지는 보낸다
+ * 같은 날 다시 불러도 이미 받은 고객에게는 보내지 않는다. 한 고객이 실패해도 나머지는 보낸다.
+ * dueAt은 이 알림을 보냈어야 할 시각이고, 그 24시간 전부터 지금까지 게시된 매물을 모은다. 전체 점검(A-117)으로 쉬었으면 지금보다 앞이다
  */
-export async function sendSlotDigest(db: Db, now: Date): Promise<DigestSummary> {
+export async function sendSlotDigest(
+  db: Db,
+  now: Date,
+  { dueAt = now }: { dueAt?: Date } = {},
+): Promise<DigestSummary> {
   if (isQuietHour(now)) {
     const expired = await deleteExpiredNotifications(db, inboxStart(now));
     return { customers: 0, sent: 0, failed: 0, skipped: 'quiet_hours', expired };
   }
   const dateKey = kstDateKey(now);
-  const since = addHours(now, -DIGEST_WINDOW_HOURS);
+  const since = addHours(dueAt, -DIGEST_WINDOW_HOURS);
   const targets = await readDigestCustomers(db, { dateKey, limit: DIGEST_CUSTOMER_LIMIT });
   if (targets.length === DIGEST_CUSTOMER_LIMIT) {
     console.error('[notify] 새 매물 알림 대상이 한 번에 볼 수를 넘었어요:', DIGEST_CUSTOMER_LIMIT);
