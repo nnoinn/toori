@@ -7,7 +7,7 @@ import 'server-only';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
-import { designers, menus, slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import { designers, menus, shops, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 import { violatedConstraint } from '@/lib/db-error';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
 import { lockShopRow } from '@/server/slots/same-time';
@@ -31,6 +31,12 @@ export type DesignerItem = {
 const NAME_UNIQUE = 'designers_shop_id_name_visible_unique';
 
 /** 그 샵의 디자이너 목록. 보이는 디자이너를 정한 순서대로 먼저, 숨긴 디자이너는 뒤에 */
+/** 입점이 승인된 샵인지. 초대 링크는 승인 뒤에만 만든다(S-415, 서버 함수도 SHOP_NOT_APPROVED로 막는다) */
+export async function selectShopApproved(db: Pick<Db, 'select'>, shopId: string): Promise<boolean> {
+  const [row] = await db.select({ status: shops.status }).from(shops).where(eq(shops.id, shopId));
+  return row?.status === 'approved';
+}
+
 export async function selectDesigners(
   db: Pick<Db, 'select'>,
   shopId: string,
