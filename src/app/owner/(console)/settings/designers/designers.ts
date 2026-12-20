@@ -12,6 +12,9 @@ export type DesignerInput = Record<DesignerField, string>;
 /** 검사를 마친 저장 값 */
 export type DesignerValues = { name: string; title: string | null; intro: string | null };
 
+/** 디자이너 본인이 고치는 값(S-415 권한 표). 이름은 원장님·매니저가 정한 그대로다 */
+export type DesignerProfileValues = Pick<DesignerValues, 'title' | 'intro'>;
+
 export type DesignerFieldErrors = Partial<Record<DesignerField, string>>;
 
 /** 사진 바꾸기: 그대로 둠(keep), 새로 올린 사진(path), 빼기(remove) */
@@ -58,18 +61,33 @@ export function validateDesigner(
     required: '이름을 적어 주세요',
     tooLong: `이름은 ${DESIGNER_NAME_MAX}자까지 쓸 수 있어요`,
   });
+  const profile = validateDesignerProfile(raw);
+  if ('error' in name || !profile.ok) {
+    const fieldErrors: DesignerFieldErrors = profile.ok ? {} : { ...profile.fieldErrors };
+    if ('error' in name) fieldErrors.name = name.error;
+    return { ok: false, fieldErrors };
+  }
+  return { ok: true, data: { name: name.value as string, ...profile.data } };
+}
+
+/** 디자이너 본인이 고치는 직급·소개를 검사한다(이름은 받지 않는다). 한도와 문구는 validateDesigner와 같다 */
+export function validateDesignerProfile(
+  input: unknown,
+): { ok: true; data: DesignerProfileValues } | { ok: false; fieldErrors: DesignerFieldErrors } {
+  const raw = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
   const title = checkText(raw.title, DESIGNER_TITLE_MAX, {
     tooLong: `직급은 ${DESIGNER_TITLE_MAX}자까지 쓸 수 있어요`,
   });
   const intro = checkText(raw.intro, DESIGNER_INTRO_MAX, {
     tooLong: `소개는 ${DESIGNER_INTRO_MAX}자까지 쓸 수 있어요`,
   });
-  const fieldErrors: DesignerFieldErrors = {};
-  if ('error' in name) fieldErrors.name = name.error;
-  if ('error' in title) fieldErrors.title = title.error;
-  if ('error' in intro) fieldErrors.intro = intro.error;
-  if ('error' in name || 'error' in title || 'error' in intro) return { ok: false, fieldErrors };
-  return { ok: true, data: { name: name.value as string, title: title.value, intro: intro.value } };
+  if ('error' in title || 'error' in intro) {
+    const fieldErrors: DesignerFieldErrors = {};
+    if ('error' in title) fieldErrors.title = title.error;
+    if ('error' in intro) fieldErrors.intro = intro.error;
+    return { ok: false, fieldErrors };
+  }
+  return { ok: true, data: { title: title.value, intro: intro.value } };
 }
 
 /** 사진 바꾸기 값이 약속한 모양인지(화면이 아닌 곳에서 이상한 값을 보낼 수 있다). 경로가 내 샵 폴더인지는 서버가 따로 본다 */

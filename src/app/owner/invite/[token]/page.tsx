@@ -10,6 +10,7 @@ import { formatKst } from '@/lib/time';
 import { loginPath, ownerInvitePath } from '@/server/auth/paths';
 import { readShopInvite } from '@/server/members';
 
+import { afterAcceptPath } from '../../(console)/account/profile/profile-rules';
 import { InviteAccept } from '../invite-accept';
 import { INVITE_TEXT, inviteRoleLabel } from '../invite-texts';
 
@@ -40,6 +41,7 @@ async function InviteContent({ params }: { params: Params }) {
   return (
     <InviteAccept
       token={token}
+      afterPath={afterAcceptPath(invite.data.designerName !== null)}
       shopName={invite.data.shopName}
       roleLabel={inviteRoleLabel(invite.data.designerName, invite.data.grantManager)}
       expiresLabel={`${formatKst(invite.data.expiresAt)}까지`}

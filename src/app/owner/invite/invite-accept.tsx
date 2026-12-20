@@ -41,19 +41,22 @@ import {
   readyLine,
 } from './invite-texts';
 
-/** 들어간 뒤 여는 화면: 원장님 대시보드 */
-const AFTER_ACCEPT_PATH = DEFAULT_NEXT.owner;
+/** 원장님 화면. 이미 이 샵 사람이거나 다른 샵 직원이면 [원장님 화면으로]가 여기로 간다 */
+const OWNER_HOME_PATH = DEFAULT_NEXT.owner;
 
 type ShownViewer = Exclude<InviteViewer, { state: 'login_required' }>;
 
 export function InviteAccept({
   token,
+  afterPath,
   shopName,
   roleLabel,
   expiresLabel,
   viewer,
 }: {
   token: string;
+  /** 들어간 뒤 여는 화면. 디자이너면 내 프로필 단계, 매니저로만 들어오면 원장님 화면(afterAcceptPath) */
+  afterPath: string;
   shopName: string;
   roleLabel: string;
   expiresLabel: string;
@@ -76,12 +79,20 @@ export function InviteAccept({
           </dl>
         </CardContent>
       </Card>
-      <ViewerSection token={token} viewer={viewer} />
+      <ViewerSection token={token} afterPath={afterPath} viewer={viewer} />
     </div>
   );
 }
 
-function ViewerSection({ token, viewer }: { token: string; viewer: ShownViewer }) {
+function ViewerSection({
+  token,
+  afterPath,
+  viewer,
+}: {
+  token: string;
+  afterPath: string;
+  viewer: ShownViewer;
+}) {
   const invitePath = ownerInvitePath(token);
   switch (viewer.state) {
     case 'customer_mode':
@@ -91,9 +102,9 @@ function ViewerSection({ token, viewer }: { token: string; viewer: ShownViewer }
         </Notice>
       );
     case 'needs_account':
-      return <NewAccountForm token={token} name={viewer.name} />;
+      return <NewAccountForm token={token} afterPath={afterPath} name={viewer.name} />;
     case 'ready':
-      return <ReadyEnter token={token} name={viewer.name} />;
+      return <ReadyEnter token={token} afterPath={afterPath} name={viewer.name} />;
     case 'blocked': {
       const action = blockedAction(viewer.code);
       return (
@@ -105,7 +116,7 @@ function ViewerSection({ token, viewer }: { token: string; viewer: ShownViewer }
           ) : action === 'other_login' ? (
             <SignOutToLogin label={INVITE_TEXT.otherLogin} invitePath={invitePath} />
           ) : (
-            <Link href={AFTER_ACCEPT_PATH} className={buttonVariants({ size: 'lg' })}>
+            <Link href={OWNER_HOME_PATH} className={buttonVariants({ size: 'lg' })}>
               {INVITE_TEXT.toOwner}
             </Link>
           )}
@@ -148,7 +159,7 @@ function SignOutToLogin({ label, invitePath }: { label: string; invitePath: stri
  * [이 샵에 들어가기]. 성공하면 원장님 화면을 새로 연다.
  * 화면을 연 뒤 상황이 바뀌어 실패하면(링크를 쓸 수 없음, 다른 샵에 연결됨 등) 화면을 새로 읽어 바뀐 상태를 보여 준다
  */
-function useAccept(token: string) {
+function useAccept(token: string, afterPath: string) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [leaving, setLeaving] = useState(false);
@@ -162,7 +173,7 @@ function useAccept(token: string) {
         const result = await acceptShopInvite(token, account);
         if (result.ok) {
           setLeaving(true);
-          window.location.replace(AFTER_ACCEPT_PATH);
+          window.location.replace(afterPath);
           return;
         }
         const failure = acceptFailure(result.error);
@@ -196,8 +207,16 @@ function FormError({ message }: { message: string | null }) {
 }
 
 /** 원장님 쪽 계정이 이미 있을 때 */
-function ReadyEnter({ token, name }: { token: string; name: string }) {
-  const { accept, busy } = useAccept(token);
+function ReadyEnter({
+  token,
+  afterPath,
+  name,
+}: {
+  token: string;
+  afterPath: string;
+  name: string;
+}) {
+  const { accept, busy } = useAccept(token, afterPath);
   const [error, setError] = useState<string | null>(null);
   return (
     <Card>
@@ -217,8 +236,16 @@ function ReadyEnter({ token, name }: { token: string; name: string }) {
 }
 
 /** 원장님 쪽 계정이 없을 때: 이름·휴대폰 번호·필수 동의를 받아 계정을 만들며 들어간다 */
-function NewAccountForm({ token, name }: { token: string; name: string | null }) {
-  const { accept, busy } = useAccept(token);
+function NewAccountForm({
+  token,
+  afterPath,
+  name,
+}: {
+  token: string;
+  afterPath: string;
+  name: string | null;
+}) {
+  const { accept, busy } = useAccept(token, afterPath);
   const [form, setForm] = useState<InviteAccountForm>(() => emptyInviteAccount(name));
   const [errors, setErrors] = useState<InviteAccountErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
