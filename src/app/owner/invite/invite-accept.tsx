@@ -129,7 +129,7 @@ function Notice({ message, children }: { message: string; children: React.ReactN
 
 /** 로그아웃하고 원장님 쪽이 골라진 로그인 화면으로 간다. 로그인하면 이 초대 화면으로 돌아온다(MEMBER-02) */
 function SignOutToLogin({ label, invitePath }: { label: string; invitePath: string }) {
-  const { signOutNow, pending, error } = useSignOut(loginPath('owner', invitePath));
+  const { signOutNow, pending, error } = useSignOut(loginPath('customer', invitePath));
   return (
     <div className="flex flex-col items-start gap-2">
       <Button type="button" size="lg" disabled={pending} onClick={signOutNow}>
@@ -162,7 +162,7 @@ function useAccept(token: string) {
         const result = await acceptShopInvite(token, account);
         if (result.ok) {
           setLeaving(true);
-          window.location.replace(AFTER_ACCEPT_PATH);
+          window.location.replace('/');
           return;
         }
         const failure = acceptFailure(result.error);
