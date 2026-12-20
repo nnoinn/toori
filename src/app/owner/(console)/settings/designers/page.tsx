@@ -4,10 +4,12 @@ import type { Metadata } from 'next';
 import { LoadingCards } from '@/components/ui/state';
 import { getDb } from '@/db';
 import { ensureOwnerPage } from '@/server/auth';
+import { listShopMembers } from '@/server/members';
 
 import { OwnerPage } from '../../owner-page';
+import { DesignerAccountSection } from './designer-account-section';
 import { DesignerManager } from './designer-manager';
-import { selectDesigners } from './designer-store';
+import { selectDesigners, selectShopApproved } from './designer-store';
 
 export const metadata: Metadata = { title: '디자이너' };
 
@@ -34,6 +36,26 @@ export default function DesignersPage() {
 async function DesignersContent() {
   // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
   const auth = await ensureOwnerPage(PAGE_PATH);
-  const designers = await selectDesigners(getDb(), auth.shopId);
-  return <DesignerManager shopId={auth.shopId} designers={designers} />;
+  const db = getDb();
+  const [designers, approved, members] = await Promise.all([
+    selectDesigners(db, auth.shopId),
+    selectShopApproved(db, auth.shopId),
+    listShopMembers(auth.shopId),
+  ]);
+  return (
+    <div className="flex flex-col gap-6">
+      <DesignerManager shopId={auth.shopId} designers={designers} />
+      {/* 디자이너 계정 초대(S-415). 이 화면은 원장님만 연다(ensureOwnerPage) */}
+      {members.ok ? (
+        <DesignerAccountSection
+          shopId={auth.shopId}
+          approved={approved}
+          designers={designers
+            .filter((designer) => !designer.hidden)
+            .map((designer) => ({ id: designer.id, name: designer.name }))}
+          view={members.data}
+        />
+      ) : null}
+    </div>
+  );
 }
