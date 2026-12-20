@@ -7,7 +7,7 @@ import { HOMETAX_BUSINESS_CERT_URL } from '@/lib/site';
 export const DOC_NOT_MASKED_CODE = 'DOC_NOT_MASKED';
 
 /**
- * [홈택스에서 발급하기]: 홈택스 사업자등록증명 발급 화면을 새 탭으로 연다(A-115, 12/19 nnoinn).
+ * [홈택스에서 발급하기]: 홈택스 사업자등록증 재발급 화면을 새 탭으로 연다(A-115, 12/19 nnoinn).
  * 등록증 칸 아래 기본 안내에는 두지 않고, 뒷자리를 가리지 못했다는 오류가 보일 때만 둔다
  */
 export function HometaxCertLink() {

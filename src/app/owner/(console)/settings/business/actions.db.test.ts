@@ -75,7 +75,7 @@ const INPUT = {
 
 /** 새로 올린 등록증(경로가 바뀐 값) */
 const NEW_DOC = { ...INPUT, businessDocPath: 'shop/new-business-doc.pdf' };
-const NOT_MASKED = '[홈택스]에서 [사업자등록증명]을 다시 발급해서 올려 주세요.';
+const NOT_MASKED = '[홈택스]에서 [사업자등록증]을 다시 발급해서 올려 주세요.';
 
 async function docPathOf(tx: TestTx, shopId: string) {
   const [row] = await tx
