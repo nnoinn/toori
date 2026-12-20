@@ -1,0 +1,347 @@
+'use client';
+
+// 매장 설정 > 디자이너의 '계정' 칸 (S-415, 연결 34 #898). 원장님만 본다.
+// 디자이너마다 [초대 링크 만들기]·[링크 취소], 디자이너가 아닌 사람은 [매니저 초대], 아래에 연결된 계정 목록.
+// 링크 주소는 만든 직후에만 받을 수 있어서(서버는 원래 값을 남기지 않는다, #899) 만들자마자 복사하고 창에 보여 준다(12/19 nnoinn).
+// 매니저 스위치·[내보내기]는 서버 함수(#898 ③)가 들어온 뒤에 더한다.
+import { useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import { Copy, Link2, Share2, UserPlus } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { formatKst } from '@/lib/time';
+import type { ShopMembersView } from '@/server/members/invite-store';
+import { cancelShopInvite, createShopInvite } from '@/server/members/invites';
+
+import {
+  ACCOUNT_TEXTS as T,
+  type DesignerAccountState,
+  designerAccountStates,
+  inviteExpiryLabel,
+  memberRoleLabel,
+  openInviteLabel,
+  openManagerInvite,
+} from './designer-accounts';
+
+/** 초대할 대상. designerId가 null이면 디자이너 없이 매니저만 초대 */
+type Target = { designerId: string | null; designerName: string | null };
+
+export function DesignerAccountSection({
+  shopId,
+  approved,
+  designers,
+  view,
+}: {
+  shopId: string;
+  /** 입점 승인 전이면 링크를 만들 수 없다 */
+  approved: boolean;
+  /** 숨기지 않은 디자이너(숨긴 디자이너에는 초대하지 않는다) */
+  designers: { id: string; name: string }[];
+  view: ShopMembersView;
+}) {
+  const router = useRouter();
+  const [target, setTarget] = useState<Target | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const states = designerAccountStates(
+    designers.map((designer) => designer.id),
+    view,
+  );
+  const managerInvite = openManagerInvite(view);
+
+  function cancel(inviteId: string) {
+    setError(null);
+    startTransition(async () => {
+      const result = await cancelShopInvite(shopId, inviteId);
+      if (!result.ok) setError(result.error.message);
+      router.refresh();
+    });
+  }
+
+  return (
+    <Card className="gap-0 py-0" aria-labelledby="designer-accounts-title">
+      <div className="flex flex-col gap-1 border-b p-4">
+        <h2 id="designer-accounts-title" className="font-semibold">
+          {T.title}
+        </h2>
+        <p className="text-sm text-muted-foreground">{T.description}</p>
+        {approved ? null : <p className="text-sm font-medium">{T.notApproved}</p>}
+      </div>
+      <ul className="divide-y" aria-label="디자이너별 계정">
+        {designers.map((designer) => (
+          <AccountRow
+            key={designer.id}
+            name={designer.name}
+            state={states.get(designer.id) ?? { kind: 'none' }}
+            disabled={!approved || pending}
+            onInvite={() => setTarget({ designerId: designer.id, designerName: designer.name })}
+            onCancel={cancel}
+          />
+        ))}
+        <AccountRow
+          name={T.managerRow}
+          hint={T.managerHint}
+          state={
+            managerInvite
+              ? {
+                  kind: 'invited',
+                  inviteId: managerInvite.inviteId,
+                  grantManager: false,
+                  expiresAt: managerInvite.expiresAt,
+                }
+              : { kind: 'none' }
+          }
+          inviteLabel={T.inviteManager}
+          disabled={!approved || pending}
+          onInvite={() => setTarget({ designerId: null, designerName: null })}
+          onCancel={cancel}
+        />
+      </ul>
+      {error ? (
+        <p role="alert" className="px-4 pb-3 text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex flex-col gap-2 border-t p-4">
+        <h3 className="text-sm font-semibold">{T.members}</h3>
+        {view.members.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{T.noMembers}</p>
+        ) : (
+          <ul className="flex flex-col gap-1 text-sm" aria-label={T.members}>
+            {view.members.map((member) => (
+              <li key={member.memberId} className="flex items-center justify-between gap-3">
+                <span>
+                  <span className="font-medium">{member.name}</span>
+                  <span className="text-muted-foreground"> · {memberRoleLabel(member)}</span>
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {formatKst(member.joinedAt)} 연결
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {target ? (
+        <InviteDialog
+          key={target.designerId ?? 'manager'}
+          shopId={shopId}
+          target={target}
+          onClose={() => setTarget(null)}
+          onCreated={() => router.refresh()}
+        />
+      ) : null}
+    </Card>
+  );
+}
+
+function AccountRow({
+  name,
+  hint,
+  state,
+  inviteLabel = T.createLink,
+  disabled,
+  onInvite,
+  onCancel,
+}: {
+  name: string;
+  hint?: string;
+  state: DesignerAccountState;
+  inviteLabel?: string;
+  disabled: boolean;
+  onInvite: () => void;
+  onCancel: (inviteId: string) => void;
+}) {
+  return (
+    <li className="flex items-center justify-between gap-3 p-4">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="font-medium">{name}</span>
+        {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
+        {state.kind === 'connected' ? (
+          <span className="text-sm text-muted-foreground">
+            {[T.connected, state.memberName, ...(state.isManager ? ['매니저'] : [])].join(' · ')}
+          </span>
+        ) : null}
+        {state.kind === 'invited' ? (
+          <span className="text-sm text-muted-foreground">{openInviteLabel(state)}</span>
+        ) : null}
+      </div>
+      {state.kind === 'connected' ? null : (
+        <div className="flex shrink-0 items-center gap-2">
+          {state.kind === 'invited' ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              onClick={() => onCancel(state.inviteId)}
+            >
+              {T.cancelLink}
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            aria-label={`${name} ${state.kind === 'invited' ? T.newLink : inviteLabel}`}
+            onClick={onInvite}
+          >
+            {state.kind === 'invited' ? <Link2 aria-hidden /> : <UserPlus aria-hidden />}
+            {state.kind === 'invited' ? T.newLink : inviteLabel}
+          </Button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** 클립보드에 쓴다. 실패하면 false(안내 없이 창의 [링크 복사]로 복사하게 둔다) */
+async function writeText(url: Promise<string>): Promise<boolean> {
+  try {
+    // Safari는 서버 답을 기다린 뒤 쓰면 막는다. 누른 그 처리 안에서 링크를 기다리는 ClipboardItem을 넘긴다
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+      const blob = url.then((value) => new Blob([value], { type: 'text/plain' }));
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+      return true;
+    }
+    await navigator.clipboard.writeText(await url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function InviteDialog({
+  shopId,
+  target,
+  onClose,
+  onCreated,
+}: {
+  shopId: string;
+  target: Target;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const [grantManager, setGrantManager] = useState(false);
+  const [created, setCreated] = useState<{ url: string; expiresAt: Date } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const title = target.designerName ? `${target.designerName} 초대 링크` : '매니저 초대 링크';
+
+  function createAndCopy() {
+    setError(null);
+    setNotice(null);
+    const request = createShopInvite(shopId, {
+      designerId: target.designerId,
+      // 디자이너 없이 초대하면 매니저다
+      grantManager: target.designerId === null || grantManager,
+    });
+    const url = request.then((result) => {
+      if (!result.ok) throw new Error(result.error.code);
+      return result.data.url;
+    });
+    const copied = writeText(url);
+    startTransition(async () => {
+      try {
+        const result = await request;
+        if (!result.ok) {
+          setError(result.error.message);
+          return;
+        }
+        setCreated({ url: result.data.url, expiresAt: result.data.expiresAt });
+        if (await copied) setNotice(T.copied);
+        onCreated();
+      } catch {
+        setError(T.createFailed);
+      }
+    });
+  }
+
+  async function copyAgain(url: string) {
+    setNotice((await writeText(Promise.resolve(url))) ? T.copied : T.copyFailed);
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>
+            {created ? T.afterCreate : `${T.description} ${T.replaceNote}`}
+          </DialogDescription>
+        </DialogHeader>
+        {created ? (
+          <div className="flex flex-col gap-3">
+            <Input
+              readOnly
+              value={created.url}
+              aria-label={T.linkLabel}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <p className="text-xs text-muted-foreground">{inviteExpiryLabel(created.expiresAt)}</p>
+            <div className="flex justify-end gap-2">
+              {typeof navigator !== 'undefined' && typeof navigator.share === 'function' ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    navigator.share({ title: T.shareTitle, url: created.url }).catch(() => {})
+                  }
+                >
+                  <Share2 aria-hidden />
+                  {T.share}
+                </Button>
+              ) : null}
+              <Button type="button" onClick={() => void copyAgain(created.url)}>
+                <Copy aria-hidden />
+                {T.copy}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {target.designerId ? (
+              <label className="flex items-start gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-5 accent-primary"
+                  checked={grantManager}
+                  onChange={(event) => setGrantManager(event.target.checked)}
+                />
+                <span className="flex flex-col">
+                  <span className="font-medium">{T.grantManager}</span>
+                  <span className="text-muted-foreground">{T.grantManagerHint}</span>
+                </span>
+              </label>
+            ) : null}
+            <div className="flex justify-end">
+              <Button type="button" disabled={pending} onClick={createAndCopy}>
+                <Link2 aria-hidden />
+                {pending ? '만드는 중…' : T.createAndCopy}
+              </Button>
+            </div>
+          </div>
+        )}
+        <p role="status" aria-live="polite" className="min-h-5 text-sm text-primary">
+          {notice}
+        </p>
+        {error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
