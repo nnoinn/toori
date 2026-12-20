@@ -6,10 +6,13 @@ import { describe, expect, it } from 'vitest';
 import { withdrawalFail } from '@/server/accounts/withdrawal-errors';
 
 import {
+  AFTER_RESTORE_PATH,
   afterRestore,
   ownerEntryRedirect,
+  ownerRestorePath,
   restoreDates,
   restoreDescription,
+  restoreReturnPath,
 } from './restore-rules';
 
 const RESTORABLE = {
@@ -95,5 +98,28 @@ describe('afterRestore', () => {
       kind: 'error',
       message: '지금은 탈퇴할 수 없어요. 잠시 후 다시 시도해 주세요',
     });
+  });
+});
+
+// 초대 받기 화면에서 [계정 되살리기]를 눌렀을 때(S-415 '초대 받기': 되살린 뒤 받는다, #795)
+describe('ownerRestorePath·restoreReturnPath', () => {
+  const INVITE = '/owner/invite/abc_DEF-123';
+
+  it('초대 화면에서 오면 돌아올 곳을 주소에 싣고, 되살린 뒤 그 초대 화면으로 간다', () => {
+    const path = ownerRestorePath(INVITE);
+    expect(path).toBe('/owner/restore?next=%2Fowner%2Finvite%2Fabc_DEF-123');
+    const next = new URLSearchParams(path.split('?')[1]).get('next') ?? undefined;
+    expect(restoreReturnPath(next)).toBe(INVITE);
+  });
+
+  it('돌아올 곳이 없으면 지금처럼 되살리기 화면만 열고 원장님 대시보드로 간다', () => {
+    expect(ownerRestorePath()).toBe('/owner/restore');
+    expect(restoreReturnPath(undefined)).toBe(AFTER_RESTORE_PATH);
+  });
+
+  it('초대 화면이 아닌 주소나 여러 개는 받지 않고 원장님 대시보드로 간다', () => {
+    expect(restoreReturnPath('https://evil.example/owner/invite/x')).toBe(AFTER_RESTORE_PATH);
+    expect(restoreReturnPath('/owner/settlements')).toBe(AFTER_RESTORE_PATH);
+    expect(restoreReturnPath([INVITE, INVITE])).toBe(AFTER_RESTORE_PATH);
   });
 });
