@@ -4,6 +4,7 @@ import type { ShopMembersView } from '@/server/members/invite-store';
 
 import {
   designerAccountStates,
+  linkedAccountNames,
   memberRoleLabel,
   openInviteLabel,
   openManagerInvite,
@@ -97,5 +98,11 @@ describe('디자이너 계정 칸 (S-415)', () => {
     expect(openInviteLabel({ grantManager: true, expiresAt: EXPIRES })).toBe(
       '초대 링크 열림 · 매니저 권한 포함 · 12/27(일) 15:00까지',
     );
+  });
+});
+
+describe('linkedAccountNames', () => {
+  it('디자이너에 연결된 계정 이름만 모은다(원장님·매니저만인 계정과 열린 링크는 빠진다)', () => {
+    expect(linkedAccountNames(VIEW)).toEqual({ 'd-minji': '김민지' });
   });
 });
