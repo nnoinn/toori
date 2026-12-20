@@ -55,6 +55,17 @@ export function holdingNotice(counts: Pick<DesignerHideCounts, 'holdingSlots'>):
     : null;
 }
 
+/**
+ * 계정이 연결된 디자이너를 숨기면 그 연결도 끝난다는 안내(S-414, #921). 모르고 숨기면 디자이너가 바로 화면을 쓸 수 없게
+ * 돼서 숨기기 창에 미리 보여 준다(#922 리뷰, 12/20). 연결된 계정이 없으면 null
+ */
+export function linkedAccountNotice(accountName: string | null | undefined): string | null {
+  if (accountName == null) return null;
+  const name = accountName.trim();
+  const who = name ? `${name}님 계정` : '연결된 계정';
+  return `${who}의 연결도 끝나요. 다시 쓰려면 새로 초대해야 해요.`;
+}
+
 /** 숨긴 뒤 목록 위에 보여 주는 안내 */
 export function hiddenNotice(name: string, counts: DesignerHideCounts): string {
   return [`${name} 디자이너를 숨겼어요.`, holdingNotice(counts)].filter(Boolean).join(' ');

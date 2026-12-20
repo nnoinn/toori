@@ -55,9 +55,12 @@ type Editing = { key: number; designer: DesignerItem | null } | null;
 export function DesignerManager({
   shopId,
   designers,
+  linkedAccounts = {},
 }: {
   shopId: string;
   designers: DesignerItem[];
+  /** 디자이너 id → 연결된 계정 이름. 숨기기 창에서 그 연결도 끝난다고 알린다 */
+  linkedAccounts?: Record<string, string>;
 }) {
   const [editing, setEditing] = useState<Editing>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -206,6 +209,7 @@ export function DesignerManager({
           key={hiding.id}
           shopId={shopId}
           designer={{ id: hiding.id, name: hiding.name }}
+          linkedAccountName={linkedAccounts[hiding.id] ?? null}
           onClose={() => setHiding(null)}
           onHidden={(counts) => {
             setNotice(hiddenNotice(hiding.name, counts));

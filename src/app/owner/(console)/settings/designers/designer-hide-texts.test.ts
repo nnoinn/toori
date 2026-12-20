@@ -7,6 +7,7 @@ import {
   hiddenNotice,
   hideEffectLines,
   holdingNotice,
+  linkedAccountNotice,
   shownNotice,
 } from './designer-hide-texts';
 
@@ -55,6 +56,25 @@ describe('디자이너 숨기기 창 문구 (S-414)', () => {
     );
     expect(shownNotice('민지')).toBe(
       '민지 디자이너를 다시 보이게 했어요. 메뉴는 메뉴 화면에서 하나씩 켜 주세요.',
+    );
+  });
+});
+
+describe('linkedAccountNotice', () => {
+  it('계정이 연결된 디자이너를 숨기면 그 계정의 연결도 끝난다고 알린다', () => {
+    expect(linkedAccountNotice('김민지')).toBe(
+      '김민지님 계정의 연결도 끝나요. 다시 쓰려면 새로 초대해야 해요.',
+    );
+  });
+
+  it('연결된 계정이 없으면 알리지 않는다', () => {
+    expect(linkedAccountNotice(null)).toBeNull();
+    expect(linkedAccountNotice(undefined)).toBeNull();
+  });
+
+  it('계정 이름이 비어 있어도 연결이 끝난다고 알린다', () => {
+    expect(linkedAccountNotice(' ')).toBe(
+      '연결된 계정의 연결도 끝나요. 다시 쓰려면 새로 초대해야 해요.',
     );
   });
 });

@@ -25,16 +25,20 @@ import {
   hideDialogTitle,
   hideEffectLines,
   holdingNotice,
+  linkedAccountNotice,
 } from './designer-hide-texts';
 
 export function DesignerHideDialog({
   shopId,
   designer,
+  linkedAccountName = null,
   onClose,
   onHidden,
 }: {
   shopId: string;
   designer: { id: string; name: string };
+  /** 이 디자이너에 연결된 계정 이름. 있으면 숨길 때 그 연결도 끝난다고 알린다 */
+  linkedAccountName?: string | null;
   onClose: () => void;
   /** 숨긴 뒤 실제로 한 일의 수 */
   onHidden: (counts: DesignerHideCounts) => void;
@@ -72,6 +76,7 @@ export function DesignerHideDialog({
 
   const unsold = counts ? hasUnsoldListings(counts) : false;
   const holding = counts ? holdingNotice(counts) : null;
+  const accountNotice = linkedAccountNotice(linkedAccountName);
 
   return (
     <Dialog open onOpenChange={(open) => (open || pending ? null : onClose())}>
@@ -80,6 +85,12 @@ export function DesignerHideDialog({
           <DialogTitle>{hideDialogTitle(designer.name)}</DialogTitle>
           <DialogDescription>{T.description}</DialogDescription>
         </DialogHeader>
+        {/* 계정의 연결이 끝나는 것은 매물을 불러오기 전에도 알 수 있어서 먼저 보여 준다 */}
+        {accountNotice ? (
+          <p role="note" className="rounded-xl bg-muted px-3 py-2 text-sm font-medium">
+            {accountNotice}
+          </p>
+        ) : null}
         {counts ? (
           <div className="flex flex-col gap-4 text-sm">
             {hideEffectLines(counts).length > 0 ? (

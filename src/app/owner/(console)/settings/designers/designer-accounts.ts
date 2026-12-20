@@ -38,6 +38,18 @@ export type DesignerAccountState =
   | { kind: 'invited'; inviteId: string; grantManager: boolean; expiresAt: Date }
   | { kind: 'none' };
 
+/**
+ * 디자이너 id → 연결된 계정 이름. 계정이 연결된 디자이너를 숨기면 그 연결도 끝나서(S-414, #921)
+ * 숨기기 창에 미리 알린다(#922 리뷰, 12/20)
+ */
+export function linkedAccountNames(view: ShopMembersView): Record<string, string> {
+  const names: Record<string, string> = {};
+  for (const member of view.members) {
+    if (member.designer) names[member.designer.id] = member.name;
+  }
+  return names;
+}
+
 /** 디자이너 id → 계정 상태. 연결된 계정이 있으면 그것, 없으면 열린 링크, 둘 다 없으면 none */
 export function designerAccountStates(
   designerIds: readonly string[],
