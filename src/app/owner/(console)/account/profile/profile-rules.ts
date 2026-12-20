@@ -32,7 +32,7 @@ export const MY_PROFILE_TEXT = {
  * 매니저로만 들어왔으면 바로 원장님 화면으로 간다
  */
 export function afterAcceptPath(hasDesigner: boolean): string {
-  return hasDesigner ? AFTER_PROFILE_PATH : MY_PROFILE_WELCOME_PATH;
+  return hasDesigner ? MY_PROFILE_WELCOME_PATH : AFTER_PROFILE_PATH;
 }
 
 /** 주소의 ?welcome=1 이면 들어가자마자 보는 단계다(여러 개거나 다른 값이면 그냥 고치는 화면) */
