@@ -36,7 +36,7 @@ async function cleanUp() {
       delete from notifications
       where dedupe_key in (
         select 'member.joined:owner:' || id from shop_members where owner_id in (${guestOwner()}))`;
-    await sql`delete from shop_members where owner_id in (${guestOwner()})`;
+    // 샵 연결은 직접 지울 수 없어서(S-415) 아래에서 계정(owners)을 지울 때 같이 지워진다
     await sql`
       delete from shop_invites
       where shop_id = (${shop()})
@@ -115,7 +115,7 @@ test('원장님 쪽 계정이 없는 사람이 이름·번호·동의를 넣고 
       () =>
         withDb(async (sql) => {
           const [row] = await sql<{ title: string }[]>`
-            select title from notifications
+            select payload->>'title' as title from notifications
             where dedupe_key = ${`member.joined:owner:${joined.memberId}`}`;
           return row?.title ?? null;
         }),
