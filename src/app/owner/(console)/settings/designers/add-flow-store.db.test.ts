@@ -87,9 +87,10 @@ describeDb('디자이너 더하기 흐름: 메뉴 가져오기 (실제 DB)', () 
       expect(result.ids).toHaveLength(2);
 
       const after = await menuRows(tx, shopId);
-      // 원래 메뉴는 하나도 바뀌지 않았다
-      expect(after.slice(0, 2)).toEqual(before);
-      const [newPerm, newCut] = after.slice(2);
+      // 원래 메뉴(테스트 샵을 만들 때 생긴 메뉴 포함)는 하나도 바뀌지 않았고, 가져온 메뉴는 그 뒤에 붙는다
+      expect(after.slice(0, before.length)).toEqual(before);
+      expect(after).toHaveLength(before.length + 2);
+      const [newPerm, newCut] = after.slice(before.length);
       expect(newPerm).toMatchObject({
         id: result.ids[0],
         name: '디지털 펌',
@@ -204,7 +205,8 @@ describeDb("디자이너 더하기 흐름: '정하지 않음' 메뉴 옮기기 (
           { menuId: b, designerId: owner },
         ]),
       ).toEqual({ ok: true, count: 2 });
-      const rows = await menuRows(tx, shopId);
+      // 테스트 샵을 만들 때 생긴 메뉴는 빼고 이 테스트가 더한 메뉴만 본다
+      const rows = (await menuRows(tx, shopId)).filter((row) => [a, b, keep].includes(row.id));
       expect(rows.map((row) => [row.name, row.designerName, row.designerId])).toEqual([
         ['A', '민지', minji],
         ['B', '테스트 원장', owner],
