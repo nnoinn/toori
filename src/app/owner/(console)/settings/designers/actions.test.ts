@@ -1,5 +1,5 @@
 // 매장 설정 > 디자이너 서버 함수 (S-414, DESIGNER-01~03). 권한 점검표(docs/security-review.md)의 디자이너 줄.
-// 원장님이 아니면 막고, 사진은 그 샵 폴더 경로이고 동의 확인(동의 문구 9-3)이 있을 때만 저장한다.
+// 원장님이 아니면 막고(숨기기·다시 보이게는 매니저까지), 사진은 그 샵 폴더 경로이고 동의 확인(동의 문구 9-3)이 있을 때만 저장한다.
 // 저장하지 못하면 새로 올린 사진을 지우고(그 샵 폴더로 확인한 것만), 바꾸거나 뺀 예전 사진도 지운다.
 // DB 저장은 designer-store.db.test.ts와 server/designers/hide-store.db.test.ts가 본다. 여기서는 DB·Storage·로그인을 가짜로 바꾼다
 
@@ -22,7 +22,10 @@ const NOW = new Date('2026-11-01T12:00:00+09:00');
 const OTHER_PHOTO = 'shop-b/33333333-3333-4333-8333-333333333333.jpg';
 
 const state = vi.hoisted(() => ({
+  /** 원장님 확인(requireShopOwner) 결과 */
   auth: null as unknown,
+  /** 원장님·매니저 확인(requireShopManager) 결과 */
+  managerAuth: null as unknown,
   inserted: [] as unknown[],
   updated: [] as unknown[],
   ordered: [] as unknown[],
@@ -34,6 +37,9 @@ const state = vi.hoisted(() => ({
   hideResult: null as unknown,
   /** 숨긴 디자이너에 연결돼 있던 계정의 연결 id */
   connectedMember: null as string | null,
+  /** 매니저가 숨겨도 되는지(checkManagerCanHide) 결과와 부른 순서 */
+  managerCanHide: null as unknown,
+  managerChecks: [] as unknown[],
   ended: [] as unknown[],
   removedAlerts: [] as unknown[],
   shown: [] as unknown[],
@@ -42,7 +48,10 @@ const state = vi.hoisted(() => ({
   inTransaction: false,
 }));
 
-vi.mock('@/server/auth', () => ({ requireShopOwner: async () => state.auth }));
+vi.mock('@/server/auth', () => ({
+  requireShopOwner: async () => state.auth,
+  requireShopManager: async () => state.managerAuth,
+}));
 vi.mock('next/cache', () => ({ refresh: () => {} }));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/db', () => ({
@@ -100,7 +109,16 @@ vi.mock('@/server/designers/hide-store', () => ({
     throw error;
   },
 }));
+vi.mock('@/server/slots/same-time', () => ({
+  lockShopRow: async (tx: unknown, shopId: string) => {
+    state.managerChecks.push(['lock', tx, shopId]);
+  },
+}));
 vi.mock('@/server/members/end-store', () => ({
+  checkManagerCanHide: async (db: unknown, target: unknown) => {
+    state.managerChecks.push([state.inTransaction ? 'check in tx' : 'check', target]);
+    return state.managerCanHide;
+  },
   endDesignerMemberInDb: async (tx: unknown, end: unknown) => {
     state.ended.push({ tx, inTransaction: state.inTransaction, end });
     return state.connectedMember;
@@ -151,6 +169,15 @@ const values = { name: '민지', title: '실장', intro: null };
 
 beforeEach(() => {
   state.auth = ok({ userId: 'owner-user', ownerId: 'owner-a', shopId: SHOP });
+  state.managerAuth = ok({
+    userId: 'owner-user',
+    ownerId: 'owner-a',
+    shopId: SHOP,
+    role: 'owner',
+    designerId: null,
+  });
+  state.managerCanHide = ok(null);
+  state.managerChecks = [];
   state.inserted = [];
   state.updated = [];
   state.ordered = [];
@@ -331,7 +358,7 @@ describe('hideDesigner·previewHideDesigner·showDesigner', () => {
   };
   const target = { shopId: SHOP, designerId: DESIGNER_ID };
 
-  it('원장님이 아니거나 id 모양이 아니면 세 함수 모두 DB를 부르지 않고 막는다', async () => {
+  it('원장님·매니저가 아니거나 id 모양이 아니면 세 함수 모두 DB를 부르지 않고 막는다', async () => {
     const callAll = (designerId: string) =>
       Promise.all([
         previewHideDesigner(SHOP, designerId),
@@ -341,11 +368,49 @@ describe('hideDesigner·previewHideDesigner·showDesigner', () => {
     for (const result of await callAll('not-a-uuid')) {
       expect(result).toMatchObject({ ok: false, error: { code: 'DESIGNER_NOT_FOUND' } });
     }
-    state.auth = fail('FORBIDDEN', '내 샵이 아니에요');
-    for (const result of await callAll(DESIGNER_ID)) {
-      expect(result).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+    for (const code of ['FORBIDDEN', 'MANAGER_ONLY']) {
+      state.managerAuth = fail(code, '막힘');
+      for (const result of await callAll(DESIGNER_ID)) {
+        expect(result).toMatchObject({ ok: false, error: { code } });
+      }
     }
     expect([state.previewed, state.hidden, state.shown]).toEqual([[], [], []]);
+  });
+
+  it('매니저가 숨기면 숨긴 사람으로 매니저가 남는다. 더하기·고치기·순서는 아직 원장님만이다', async () => {
+    state.auth = fail('OWNER_ONLY', '원장님만 할 수 있어요');
+    state.managerAuth = ok({ userId: 'manager-user', shopId: SHOP, role: 'manager' });
+    state.hideResult = ok({ ...counts, photoPath: null });
+    expect(await hideDesigner(SHOP, DESIGNER_ID, 'close')).toEqual(ok(counts));
+    expect(state.hidden).toMatchObject([{ hide: { ...target, hiddenBy: 'manager-user' } }]);
+    expect(await reorderDesigners(SHOP, [DESIGNER_ID])).toEqual(state.auth);
+    expect(state.ordered).toEqual([]);
+  });
+
+  it('매니저가 계정이 연결된 디자이너를 고르면 미리보기부터 OWNER_ONLY로 막고 아무것도 바꾸지 않는다. 샵을 잠근 뒤 확인하고 원장님은 확인하지 않는다', async () => {
+    state.hideResult = ok({ ...counts, photoPath: OWN_PHOTO });
+    state.managerCanHide = fail('OWNER_ONLY', '원장님만 할 수 있어요');
+    // 원장님은 연결된 계정이 있어도 숨긴다(연결도 끝난다)
+    expect(await hideDesigner(SHOP, DESIGNER_ID, 'close')).toEqual(ok(counts));
+    expect(await previewHideDesigner(SHOP, DESIGNER_ID)).toMatchObject({ ok: true });
+    expect(state.managerChecks).toEqual([]);
+    Object.assign(state, { previewed: [], hidden: [], ended: [], removed: [] });
+
+    state.managerAuth = ok({
+      userId: 'manager-user',
+      ownerId: 'manager-a',
+      shopId: SHOP,
+      role: 'manager',
+    });
+    expect(await previewHideDesigner(SHOP, DESIGNER_ID)).toEqual(state.managerCanHide);
+    expect(await hideDesigner(SHOP, DESIGNER_ID, 'close')).toEqual(state.managerCanHide);
+    expect(state.managerChecks).toEqual([
+      ['check', target],
+      ['lock', 'tx', SHOP],
+      ['check in tx', target],
+    ]);
+    expect([state.previewed, state.hidden, state.ended, state.removed]).toEqual([[], [], [], []]);
+    expect(state.removedAlerts).toEqual([]);
   });
 
   it('판매 전 매물을 어떻게 할지(close·keep)가 없으면 숨기지 않는다', async () => {
