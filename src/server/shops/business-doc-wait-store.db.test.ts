@@ -187,9 +187,9 @@ describeDb('등록증 가리기 대기 줄 (실제 DB)', () => {
             .from(shops)
             .where(eq(shops.id, id))
         )[0].waiting;
-      expect.soft(await waiting(shopId)).toBe(true);
-      expect.soft(await waiting(other.shopId)).toBe(false);
-      expect.soft(await waiting(replaced.shopId)).toBe(false);
+      expect(await waiting(shopId)).toBe(true);
+      expect(await waiting(other.shopId)).toBe(false);
+      expect(await waiting(replaced.shopId)).toBe(false);
     });
   });
 
@@ -197,19 +197,19 @@ describeDb('등록증 가리기 대기 줄 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const { shopId } = await createTestShop(tx, { businessDocPath: FIRST });
       const other = await createTestShop(tx, { businessDocPath: FIRST });
-      expect.soft(await isShopDocWaiting(asDb(tx), shopId)).toBe(false);
+      expect(await isShopDocWaiting(asDb(tx), shopId)).toBe(false);
       await recordBusinessDocIntake(asDb(tx), {
         shopId,
         path: FIRST,
         wait: 'reviewing',
         now: NOW,
       });
-      expect.soft(await isShopDocWaiting(asDb(tx), shopId)).toBe(true);
+      expect(await isShopDocWaiting(asDb(tx), shopId)).toBe(true);
       // 다른 샵의 대기는 상관없다
-      expect.soft(await isShopDocWaiting(asDb(tx), other.shopId)).toBe(false);
+      expect(await isShopDocWaiting(asDb(tx), other.shopId)).toBe(false);
       // 승인된 샵처럼 샵이 다른(예전) 등록증을 쓰고 있으면 그 등록증은 기다리는 파일이 아니다
       await tx.update(shops).set({ businessDocPath: SECOND }).where(eq(shops.id, shopId));
-      expect.soft(await isShopDocWaiting(asDb(tx), shopId)).toBe(false);
+      expect(await isShopDocWaiting(asDb(tx), shopId)).toBe(false);
     });
   });
 });

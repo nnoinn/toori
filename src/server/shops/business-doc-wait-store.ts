@@ -25,7 +25,12 @@ export function docIsWaiting(db: Pick<Db, 'select'>) {
     db
       .select({ one: sql`1` })
       .from(businessDocWaits)
-      .where(and()),
+      .where(
+        and(
+          eq(businessDocWaits.shopId, shops.id),
+          eq(businessDocWaits.path, shops.businessDocPath),
+        ),
+      ),
   );
 }
 
