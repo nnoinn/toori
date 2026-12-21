@@ -191,6 +191,19 @@ export async function leaveShopInDb(
 }
 
 /**
+ * 매니저가 숨겨도 되는 디자이너인지. 계정이 연결된 디자이너면 OWNER_ONLY다: 숨기면 그 연결도 끝나서 원장님만 하는
+ * 내보내기와 같기 때문이다(S-415, 12/20 #912). 숨길 때는 샵 줄을 잠근 뒤에 부른다
+ */
+export async function checkManagerCanHide(
+  db: Pick<Db, 'select'>,
+  target: { shopId: string; designerId: string },
+): Promise<Result<null>> {
+  const { shopId, designerId } = target;
+  const connected = await readStaff(db, shopId, { designerId });
+  return connected ? fail('OWNER_ONLY', AUTH_ERRORS.OWNER_ONLY) : ok(null);
+}
+
+/**
  * 디자이너를 숨길 때 그 디자이너에 연결된 계정의 연결도 끝낸다(S-414 '숨기기', 내보내기와 같다). 끝낸 연결 id, 없으면 null.
  * hideDesignerInDb와 같은 트랜잭션에서 그 뒤에 부른다(샵 줄은 이미 잠겨 있다)
  */

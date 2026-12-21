@@ -2,7 +2,7 @@
 // 로그인·DB·시각과 정리 함수(포트원을 부른다)는 가짜로 바꿔서 DB 없이 돈다.
 // 실제 읽기·잠금은 payment-issues-store.db.test.ts, 정리 대상 고르기는 order-store·refund-store DB 테스트가 본다.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 
@@ -36,6 +36,8 @@ vi.mock('@/server/auth', () => ({ requireAdmin: async () => state.auth }));
 vi.mock('@/db', () => ({
   getDb: () => ({ name: 'db', transaction: (run: (tx: string) => unknown) => run('tx') }),
 }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 vi.mock('@/server/payments/order-store', () => ({
   readStaleOrders: async (_db: unknown, input: unknown) => {
     state.orderReads.push(input);
@@ -362,4 +364,37 @@ describe('checkRefundReview', () => {
     });
     expect(state.recorded.filter((entry) => 'row' in (entry as object))).toEqual([]);
   });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['payments_only', 'full'])(
+    '%s이면 포트원을 부르는 [다시 시도]는 하지도 기록하지도 않고, [확인함]은 받는다',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      const blocked = { ok: false, error: { code: 'MAINTENANCE' } };
+      expect(await retryStuckOrder({ orderId: ORDER, reason: '확인' })).toMatchObject(blocked);
+      expect(await retryStuckCancel({ reservationId: RESERVATION, reason: '확인' })).toMatchObject(
+        blocked,
+      );
+      state.staleCancels = [];
+      state.staleOptionRefunds = [STALE_CANCEL];
+      expect(await retryStuckCancel({ reservationId: RESERVATION, reason: '확인' })).toMatchObject(
+        blocked,
+      );
+      expect([state.swept, state.settled, state.optionSettled, state.recorded]).toEqual([
+        [],
+        [],
+        [],
+        [],
+      ]);
+
+      expect(await checkRefundReview({ refundId: REFUND, reason: '확인' })).toMatchObject({
+        ok: true,
+      });
+    },
+  );
 });

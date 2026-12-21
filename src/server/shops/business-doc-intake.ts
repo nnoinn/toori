@@ -3,7 +3,7 @@
 //   - 새 파일일 때만 AI를 부른다. 같은 파일(같은 경로)로 다시 저장하면 부르지 않는다(부르는 쪽이 경로를 비교한다)
 //   - 뒷자리가 보이면 가린 사진을 같은 폴더에 새로 올리고, 샵에는 그 경로를 저장하게 한다. 원본은 지운다
 //   - 번호 자리를 못 찾거나 칠해도 보이면 다시 해도 같으므로, 저장을 막고 받은 파일을 바로 지운 뒤
-//     홈택스에서 '비공개'로 다시 발급해 달라고 안내한다(12/19 nnoinn)
+//     홈택스에서 사업자등록증을 다시 발급해 달라고 안내한다(12/20 nnoinn)
 //   - 한도에 걸리거나 AI를 부르지 못하면 막지 않고 '가리기 대기'로 받는다(intakeNewBusinessDoc, AIREVIEW-12, #907).
 //     저장하는 트랜잭션에서 recordBusinessDocIntake로 대기 줄을 남기면, 가릴 때까지 아무도 열지 못한다
 //     예전 함수 maskNewBusinessDoc은 이때 저장을 막고 파일은 둔다(어느 샵도 가리키지 않아 하루 뒤 정리가 지운다)
@@ -47,9 +47,11 @@ export const DOC_INTAKE_ERRORS = {
   DOC_CHECK_LIMIT: '지금은 등록증을 확인할 수 없어요. 내일 다시 시도해 주세요',
   /** AI·저장소 오류, 키 없음(운영) */
   DOC_CHECK_UNAVAILABLE: '등록증을 확인하지 못했어요. 잠시 후 다시 시도해 주세요',
-  /** 뒷자리를 가리지 못함(다시 해도 같음). 문구는 12/19 nnoinn. 발급 화면 주소는 HOMETAX_BUSINESS_CERT_URL(src/lib/site.ts) */
-  DOC_NOT_MASKED:
-    "[홈택스]에서 [사업자등록증명]을 주민등록번호 공개여부를 '비공개'로 다시 발급해서 올려 주세요.",
+  /**
+   * 뒷자리를 가리지 못함(다시 해도 같음). 문구는 12/20 nnoinn, 가리지 못했다는 말은 넣지 않는다.
+   * 발급 화면 주소는 HOMETAX_BUSINESS_CERT_URL(src/lib/site.ts)
+   */
+  DOC_NOT_MASKED: '[홈택스]에서 [사업자등록증]을 다시 발급해서 올려 주세요.',
 } as const;
 export type DocIntakeErrorCode = keyof typeof DOC_INTAKE_ERRORS;
 

@@ -16,6 +16,8 @@ vi.mock('@/server/cron/run-log', () => ({
     return run();
   },
 }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/server/shops/business-doc-wait-run', () => ({ retryWaitingBusinessDocs: state.retry }));
 
@@ -57,5 +59,22 @@ describe('POST /api/cron/business-doc-waits', () => {
     expect(response.status).toBe(401);
     expect(state.retry).not.toHaveBeenCalled();
     expect(cronRuns.jobs).toEqual([]);
+  });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  it('전체 점검 중에는 일하지 않고 바로 끝나고, 쉬었다는 기록만 남긴다', async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'full');
+    const response = await POST(request('Bearer cron-secret-test'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ paused: true });
+    expect(cronRuns.jobs).toEqual([{ db: 'db', job: 'business-doc-waits', now: NOW }]);
+    expect(state.retry).not.toHaveBeenCalled();
+  });
+
+  it("'결제만 멈춤'에는 포트원을 부르지 않는 작업이라 그대로 돈다", async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
+    expect(await (await POST(request('Bearer cron-secret-test'))).json()).toEqual(SUMMARY);
+    expect(state.retry).toHaveBeenCalled();
   });
 });
