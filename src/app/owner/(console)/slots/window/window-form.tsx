@@ -42,6 +42,9 @@ const WINDOW_STEPS = ['시간', '서비스', '할인율', '확인'] as const;
 
 type WindowFormProps = {
   shopId: string;
+  /** 처음에 골라 둘 디자이너 이름(디자이너 더하기 흐름의 [이 디자이너로 매물 올리기], S-414). 없으면 전체 */
+  initialDesigners?: string[];
+
   nowIso: string;
   /** 샵 영업시간(O2). 입력하지 않은 요일은 하루 전체를 보여준다 */
   businessHours: BusinessHours;
@@ -61,6 +64,7 @@ export function WindowForm(props: WindowFormProps) {
 
 function WindowFormBody({
   shopId,
+  initialDesigners = [],
   nowIso,
   businessHours,
   menus,
@@ -87,7 +91,7 @@ function WindowFormBody({
   const [chosen, setChosen] = useState<ReadonlySet<string>>(prefill.chosen);
   const [rates, setRates] = useState<Record<string, DiscountRate>>(prefill.rates);
   // ② 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 이름. 빈 목록이면 전체. 단계를 오가도 남게 여기 둔다
-  const [designers, setDesigners] = useState<string[]>([]);
+  const [designers, setDesigners] = useState<string[]>(initialDesigners);
   const [newCustomerOnly, setNewCustomerOnly] = useState(prefill.newCustomerOnly);
   // 지난번 설정을 채워 열었는지(② 안내). 하나 더 올릴 때는 지금 값을 그대로 쓰므로 끈다
   const [prefilled, setPrefilled] = useState(prefill.chosen.size > 0);

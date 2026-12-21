@@ -3,6 +3,7 @@
 // 매장 설정 > 디자이너 서버 함수 (S-414, 연결 33). 화면(designer-manager.tsx)에서 부른다.
 // 사진은 화면이 샵 사진 업로드 주소(createShopImageUploadUrl)로 그 샵 폴더에 직접 올린 뒤, 저장할 때 경로를 넘긴다.
 // 지금은 원장님만 부른다. 매니저(S-415)는 지금 계정의 샵·역할 도우미(연결 32, #794)가 들어오면 더한다.
+// 디자이너 더하기 흐름(메뉴 가져오기·'정하지 않음' 메뉴 옮기기, 12/20)은 원장님·매니저가 부른다(requireShopManager).
 
 import { refresh } from 'next/cache';
 
@@ -10,7 +11,7 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
 import { isUuid } from '@/lib/uuid';
-import { requireShopOwner } from '@/server/auth';
+import { requireShopManager, requireShopOwner } from '@/server/auth';
 import {
   DESIGNER_HIDE_ERRORS,
   type DesignerHideCounts,
@@ -27,7 +28,11 @@ import { endDesignerMemberInDb } from '@/server/members/end-store';
 import { notifyMemberRemoved } from '@/server/notifications/alerts';
 import { assertShopImagePath } from '@/server/storage';
 
+import { type MenuFieldErrors } from '../menu/menu';
+import { selectShopCategory } from '../menu/menu-store';
 import { isIdList } from '../reorder';
+import { ADD_FLOW_ERRORS, parseMenuImport, parseMenuMoves } from './add-flow';
+import { importMenusInDb, moveUnassignedMenusInDb } from './add-flow-store';
 import {
   designerNameFailure,
   insertDesigner,
@@ -42,7 +47,8 @@ import {
 } from './designers';
 
 export type SaveDesignerResponse =
-  { ok: true } | { ok: false; error: ResultError & { fieldErrors?: DesignerFieldErrors } };
+  | { ok: true; designerId: string }
+  | { ok: false; error: ResultError & { fieldErrors?: DesignerFieldErrors } };
 
 /**
  * 디자이너를 더하거나(designerId 없음) 고친다.
@@ -68,18 +74,18 @@ export async function saveDesigner(
     const auth = await requireShopOwner(shopId);
     if (!auth.ok) return auth;
     if (designerId !== null && !isUuid(designerId)) {
-      return fail('DESIGNER_NOT_FOUND', DESIGNER_ERRORS.NOT_FOUND);
+      return failSave('DESIGNER_NOT_FOUND', DESIGNER_ERRORS.NOT_FOUND);
     }
-    if (!change) return fail('INVALID_INPUT', '사진을 다시 골라 주세요');
+    if (!change) return failSave('INVALID_INPUT', '사진을 다시 골라 주세요');
     if (change.kind === 'set') {
       // 다른 샵 폴더나 서버가 만들지 않은 경로를 내 디자이너 사진으로 저장하지 못하게 한다
       const path = await assertShopImagePath(shopId, change.path);
       if (!path.ok) return path;
       verifiedUpload = change.path;
-      if (!change.consent) return fail('PHOTO_CONSENT', DESIGNER_ERRORS.PHOTO_CONSENT);
+      if (!change.consent) return failSave('PHOTO_CONSENT', DESIGNER_ERRORS.PHOTO_CONSENT);
     }
     if (designerId === null && change.kind === 'remove') {
-      return fail('INVALID_INPUT', '사진을 다시 골라 주세요');
+      return failSave('INVALID_INPUT', '사진을 다시 골라 주세요');
     }
 
     const checked = validateDesigner(input);
@@ -96,13 +102,15 @@ export async function saveDesigner(
 
     const db = getDb();
     if (designerId === null) {
+      let created: string;
       try {
-        await insertDesigner(db, shopId, checked.data, uploaded);
+        created = await insertDesigner(db, shopId, checked.data, uploaded);
       } catch (error) {
         return nameError(designerNameFailure(error));
       }
       refresh();
-      return { ok: true };
+      // 새 디자이너 id로 더하기 흐름(메뉴 가져오기·초대·매물 올리기)을 이어 간다
+      return { ok: true, designerId: created };
     }
     const now = await getRequestNow();
     let updated: Awaited<ReturnType<typeof updateDesigner>>;
@@ -117,8 +125,13 @@ export async function saveDesigner(
     if (updated.data.replacedPhotoPath)
       await removeDesignerPhotos([updated.data.replacedPhotoPath]);
     refresh();
-    return { ok: true };
+    return { ok: true, designerId };
   }
+}
+
+/** 저장하지 못한 답(SaveDesignerResponse 모양) */
+function failSave(code: string, message: string): SaveDesignerResponse {
+  return { ok: false, error: { code, message } };
 }
 
 /** 이름이 겹쳐서 막힌 것은 이름 칸 아래에 보여준다 */
@@ -211,4 +224,66 @@ export async function showDesigner(shopId: string, designerId: string): Promise<
   }
   if (shown.ok) refresh();
   return shown;
+}
+
+export type ImportMenusResponse =
+  | { ok: true; data: { count: number } }
+  | { ok: false; error: ResultError & { rows?: (MenuFieldErrors | null)[] } };
+
+/**
+ * 디자이너 더하기 흐름의 [기존 메뉴에서 가져오기](S-414). 이 샵의 보이는 메뉴를 골라 이 디자이너의 새 메뉴로 복사한다.
+ * 원래 메뉴는 그대로이고, 정가·소요 시간은 고친 값으로 저장한다. 고친 값이 메뉴 규칙에 맞지 않으면 그 줄 오류로 돌려준다
+ */
+export async function importMenusToDesigner(
+  shopId: string,
+  designerId: string,
+  input: unknown,
+): Promise<ImportMenusResponse> {
+  const auth = await requireShopManager(shopId);
+  if (!auth.ok) return auth;
+  if (!isUuid(designerId)) return fail('DESIGNER_NOT_FOUND', DESIGNER_ERRORS.NOT_FOUND);
+  const items = parseMenuImport(input);
+  if (!items) return fail('INVALID_INPUT', ADD_FLOW_ERRORS.NONE_PICKED);
+
+  const db = getDb();
+  const category = await selectShopCategory(db, shopId);
+  if (!category) return fail('SHOP_NOT_FOUND', '샵을 찾을 수 없어요');
+  const saved = await db.transaction((tx) =>
+    importMenusInDb(tx, shopId, category, designerId, items),
+  );
+  if (!saved.ok) {
+    if (saved.code === 'INVALID_INPUT') {
+      return {
+        ok: false,
+        error: { code: saved.code, message: ADD_FLOW_ERRORS.INVALID_INPUT, rows: saved.rows },
+      };
+    }
+    if (saved.code === 'DESIGNER_NOT_FOUND') return fail(saved.code, DESIGNER_ERRORS.NOT_FOUND);
+    return fail(saved.code, ADD_FLOW_ERRORS.MENU_CHANGED);
+  }
+  refresh();
+  return ok({ count: saved.ids.length });
+}
+
+/**
+ * 첫 디자이너를 더할 때 '정하지 않음' 메뉴 묻기(S-414). 고른 메뉴를 고른 디자이너(이 디자이너 또는 원장님 프로필)에게 옮긴다.
+ * 메뉴의 디자이너만 바뀌고 이미 올린 매물은 그대로다
+ */
+export async function moveUnassignedMenus(
+  shopId: string,
+  input: unknown,
+): Promise<Result<{ count: number }>> {
+  const auth = await requireShopManager(shopId);
+  if (!auth.ok) return auth;
+  const moves = parseMenuMoves(input);
+  if (!moves) return fail('INVALID_INPUT', ADD_FLOW_ERRORS.INVALID_INPUT);
+
+  const moved = await getDb().transaction((tx) => moveUnassignedMenusInDb(tx, shopId, moves));
+  if (!moved.ok) {
+    return moved.code === 'DESIGNER_NOT_FOUND'
+      ? fail(moved.code, DESIGNER_ERRORS.NOT_FOUND)
+      : fail(moved.code, ADD_FLOW_ERRORS.MENU_CHANGED);
+  }
+  refresh();
+  return ok({ count: moved.count });
 }

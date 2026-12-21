@@ -7,6 +7,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 //   실제로 올리지는 않고, 동의 없이 [저장]하면 막히는 것까지 본다. 올리기·경로 확인은 actions.test.ts가 본다
 // - 보이는 디자이너끼리 이름이 겹치면 막는다
 // - 이름을 바꾸면 그 디자이너의 메뉴에 적힌 이름도 같이 바뀐다(DESIGNER-04)
+// - 새 디자이너를 저장하면 더하기 흐름으로 이어진다(12/20): 첫 디자이너면 '정하지 않음' 메뉴를 묻고, 기존 메뉴를 가져와 복사한다(DESIGNER-14·15)
 // 디자이너가 없는 시드 원장님 L(샘플 헤어 정왕)에서 본다. 메뉴 "커트"(디자이너 이름 없음) 하나.
 // 샵 L은 메뉴 복사·튜토리얼 E2E도 써서, 더한 디자이너와 바꾼 메뉴 디자이너 이름은 끝나면 되돌린다
 const OWNER = 'owner-l';
@@ -42,6 +43,14 @@ test.skip(
 test.afterEach(async () => {
   await withDb(async (sql) => {
     const shop = () => sql`${ownerShopId(sql, OWNER_EMAIL)}`;
+    // 더하기 흐름에서 가져온 메뉴(같은 이름의 원래 메뉴보다 뒤에 붙는다)를 먼저 지운다. 정가 변경 기록은 고칠 때만 남아서 없다
+    await sql`
+      delete from menus m
+      where m.shop_id = (${shop()})
+        and m.designer_id in (select id from designers where shop_id = m.shop_id and name like ${`${PREFIX}%`})
+        and exists (
+          select 1 from menus o
+          where o.shop_id = m.shop_id and o.name = m.name and o.sort_order < m.sort_order)`;
     await sql`
       update menus set designer_name = null, designer_id = null
       where shop_id = (${shop()}) and name = '커트'`;
@@ -90,6 +99,8 @@ test('원장님이 디자이너를 더하고 고치고 순서를 바꾸며, 사�
   await expect(consent).toBeHidden();
   await dialog.getByRole('button', { name: '저장' }).click();
   await expect(dialog).toBeHidden();
+  // 새 디자이너를 저장하면 더하기 흐름 창으로 이어진다(아래 두 번째 테스트가 본다). 여기서는 닫는다
+  await closeAddFlow(page);
   await expect(page.getByRole('heading', { name: '디자이너 1명' })).toBeVisible();
   await expect(page.getByText(`${MINJI} · 실장`)).toBeVisible();
   await expect(page.getByText('펌·염색 10년')).toBeVisible();
@@ -108,6 +119,7 @@ test('원장님이 디자이너를 더하고 고치고 순서를 바꾸며, 사�
   await dialog.getByLabel('이름', { exact: true }).fill(SUJIN);
   await dialog.getByRole('button', { name: '저장' }).click();
   await expect(dialog).toBeHidden();
+  await closeAddFlow(page);
   await expect(page.getByRole('heading', { name: '디자이너 2명' })).toBeVisible();
   expect((await designersOf(shopId)).map((row) => [row.name, row.sortOrder])).toEqual([
     [MINJI, 0],
@@ -171,6 +183,140 @@ test('원장님이 디자이너를 더하고 고치고 순서를 바꾸며, 사�
     { name: MINJI_RENAMED, title: '실장', intro: '펌·염색 10년', photoPath: null, sortOrder: 1 },
   ]);
 });
+
+test('원장님 프로필을 만들면 정하지 않음 메뉴를 물어 옮기고, 다음 디자이너는 기존 메뉴를 가져와 정가·소요 시간을 고친 새 메뉴로 복사한다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const shopId = await readShopId();
+  const OWNER_PROFILE = `${PREFIX}원장`;
+  const [original] = await menusNamed(shopId, '커트');
+  expect(original, '시드 원장님 L의 메뉴 커트').toBeDefined();
+  await signInAs(context, OWNER, baseURL!);
+
+  // 1. 디자이너가 없으면 원장님 프로필 만들기를 권한다. 누르면 원장님 계정 이름과 직급 '원장'이 채워진 창이 열린다
+  await page.goto('/owner/settings/designers');
+  await expect(page.getByText(/원장님도 시술하시면 본인을 디자이너로 등록해 주세요/)).toBeVisible();
+  await page.getByRole('button', { name: '원장님 프로필 만들기' }).click();
+  let dialog = page.getByRole('dialog', { name: '디자이너 추가' });
+  await expect(dialog.getByLabel('이름', { exact: true })).not.toHaveValue('');
+  await expect(dialog.getByLabel('직급 (선택)')).toHaveValue('원장');
+  await dialog.getByLabel('이름', { exact: true }).fill(OWNER_PROFILE);
+  await dialog.getByRole('button', { name: '저장' }).click();
+
+  // 2. 첫 디자이너라 '정하지 않음' 메뉴(커트)를 묻는다. 원장님 본인 프로필이라 '원장님' 대신 이 디자이너다
+  const flow = page.getByRole('dialog', { name: '디자이너를 정하지 않은 메뉴' });
+  await expect(
+    flow.getByText('디자이너를 정하지 않은 메뉴는 같은 시간의 모든 매물과 묶여요'),
+  ).toBeVisible();
+  const cutChoice = flow.getByLabel('커트 디자이너');
+  await expect(cutChoice.locator('option')).toHaveText([
+    `${OWNER_PROFILE}(이 디자이너)`,
+    '그대로 두기',
+  ]);
+  await expect(cutChoice).toHaveValue('keep');
+  await flow.getByLabel('모두').selectOption({ label: `${OWNER_PROFILE}(이 디자이너)` });
+  await expect(cutChoice).toHaveValue('designer');
+  await flow.getByRole('button', { name: '다음' }).click();
+
+  // 3. 서비스 단계: 커트가 이 디자이너 메뉴가 됐다. 가져올 다른 메뉴는 없다. 원장님 본인 프로필은 초대 단계 없이 끝난다
+  let services = page.getByRole('dialog', { name: `${OWNER_PROFILE}의 서비스` });
+  await expect(services.getByText('메뉴 1개의 디자이너를 정했어요')).toBeVisible();
+  const ownerProfileId = await designerIdOf(shopId, OWNER_PROFILE);
+  expect(await menusNamed(shopId, '커트')).toEqual([
+    { ...original, designerName: OWNER_PROFILE, designerId: ownerProfileId },
+  ]);
+  await services.getByRole('button', { name: '기존 메뉴에서 가져오기' }).click();
+  await expect(page.getByText('가져올 메뉴가 없어요.')).toBeVisible();
+  await page.getByRole('button', { name: '돌아가기' }).click();
+  await services.getByRole('button', { name: '다음' }).click();
+  let done = page.getByRole('dialog', { name: `${OWNER_PROFILE} 디자이너를 더했어요` });
+  await expect(done.getByRole('link', { name: '이 디자이너로 매물 올리기' })).toHaveAttribute(
+    'href',
+    `/owner/slots/new?designer=${ownerProfileId}`,
+  );
+  await done.getByRole('button', { name: '닫기' }).click();
+  await expect(done).toBeHidden();
+
+  // 4. 두 번째 디자이너: 묻지 않고 서비스 단계로 간다. 커트를 정가·소요 시간을 고쳐 가져오면 새 메뉴가 되고 원래 메뉴는 그대로다
+  await page.getByRole('button', { name: '디자이너 추가' }).click();
+  dialog = page.getByRole('dialog', { name: '디자이너 추가' });
+  await dialog.getByLabel('이름', { exact: true }).fill(SUJIN);
+  await dialog.getByRole('button', { name: '저장' }).click();
+  services = page.getByRole('dialog', { name: `${SUJIN}의 서비스` });
+  await services.getByRole('button', { name: '기존 메뉴에서 가져오기' }).click();
+  const importDialog = page.getByRole('dialog', { name: '기존 메뉴에서 가져오기' });
+  await importDialog.getByLabel('커트 가져오기').check();
+  await importDialog.getByLabel('커트 정가(원)').fill('33000');
+  await expect(importDialog.getByLabel('커트 정가(원)')).toHaveValue('33,000');
+  await importDialog.getByLabel('커트 소요 시간').selectOption('90');
+  await importDialog.getByRole('button', { name: '1개 가져오기' }).click();
+  await expect(services.getByText('메뉴 1개를 가져왔어요')).toBeVisible();
+  const sujinId = await designerIdOf(shopId, SUJIN);
+  expect(await menusNamed(shopId, '커트')).toEqual([
+    { ...original, designerName: OWNER_PROFILE, designerId: ownerProfileId },
+    {
+      ...original,
+      listPrice: 33000,
+      durationMinutes: 90,
+      designerName: SUJIN,
+      designerId: sujinId,
+    },
+  ]);
+
+  // 5. 원장님에게는 계정 초대 단계가 있다. [나중에]로 넘기면 매물 올리기 바로가기가 남는다
+  await services.getByRole('button', { name: '다음' }).click();
+  const invite = page.getByRole('dialog', { name: '계정 초대하기' });
+  await expect(invite.getByRole('button', { name: '계정 초대하기' })).toBeVisible();
+  await invite.getByRole('button', { name: '나중에' }).click();
+  done = page.getByRole('dialog', { name: `${SUJIN} 디자이너를 더했어요` });
+  await expect(done.getByRole('link', { name: '이 디자이너로 매물 올리기' })).toHaveAttribute(
+    'href',
+    `/owner/slots/new?designer=${sujinId}`,
+  );
+  await done.getByRole('button', { name: '닫기' }).click();
+  await expect(page.getByRole('heading', { name: '디자이너 2명' })).toBeVisible();
+});
+
+/** 새 디자이너를 저장하면 열리는 더하기 흐름 창을 닫는다 */
+async function closeAddFlow(page: import('@playwright/test').Page) {
+  const flow = page.getByRole('dialog');
+  await expect(flow).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(flow).toBeHidden();
+}
+
+type MenuRow = {
+  serviceType: string;
+  listPrice: number;
+  durationMinutes: number;
+  description: string | null;
+  designerName: string | null;
+  designerId: string | null;
+};
+
+/** 그 샵의 그 이름 메뉴를 순서대로(원래 메뉴가 먼저, 가져온 메뉴는 뒤) */
+async function menusNamed(shopId: string, name: string): Promise<MenuRow[]> {
+  return withDb(
+    (sql) => sql<MenuRow[]>`
+      select service_type as "serviceType", list_price as "listPrice",
+        duration_minutes as "durationMinutes", description,
+        designer_name as "designerName", designer_id as "designerId"
+      from menus
+      where shop_id = ${shopId} and name = ${name} and hidden_at is null
+      order by sort_order`,
+  );
+}
+
+async function designerIdOf(shopId: string, name: string): Promise<string> {
+  const [row] = await withDb(
+    (sql) => sql<{ id: string }[]>`
+      select id from designers where shop_id = ${shopId} and name = ${name} and hidden_at is null`,
+  );
+  expect(row, `디자이너 ${name}`).toBeDefined();
+  return row.id;
+}
 
 /** 디자이너 목록의 한 줄(손잡이·이름·[수정]이 든 줄) */
 function rowOf(page: import('@playwright/test').Page, name: string) {

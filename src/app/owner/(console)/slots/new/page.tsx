@@ -29,7 +29,7 @@ export const metadata: Metadata = { title: '매물 등록' };
 
 const PAGE_PATH = '/owner/slots/new';
 
-type SearchParams = Promise<{ from?: SearchValue }>;
+type SearchParams = Promise<{ from?: SearchValue; designer?: SearchValue }>;
 
 // 매물 등록 (S-201·S-204·S-209). 맨 위 탭에서 방식을 고른다(#308): 한 시술 매물(3탭 ① 서비스 ② 시간 ③ 할인율, O4·O5)
 // 또는 시간대 매물(① 날짜·시간대 ② 서비스 ③ 할인율 ④ 확인, window/window-form.tsx). PC 기준.
@@ -111,6 +111,8 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
     fromWeeklySuggest ? suggestWeeklySlots(getDb(), { shopId: auth.shopId, now }) : null,
   ]);
   if (!data) return <ErrorState description="샵을 찾을 수 없어요" />;
+  // 디자이너 더하기 흐름의 [이 디자이너로 매물 올리기](S-414): 그 디자이너가 메뉴에 있으면 골라 둔 채로 연다
+  const initialDesigners = designerNamesFor(data.menus, firstParam((await searchParams).designer));
   if (data.menus.length === 0) {
     return (
       <Card>
@@ -133,6 +135,7 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
       single={
         <SlotForm
           shopId={auth.shopId}
+          initialDesigners={initialDesigners}
           nowIso={now.toISOString()}
           {...data}
           // 지금 고를 수 있는 메뉴의 구성만(숨긴 메뉴·업종 변경으로 빠진 메뉴는 뺀다)
@@ -153,6 +156,7 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
       windowForm={
         <WindowForm
           shopId={auth.shopId}
+          initialDesigners={initialDesigners}
           nowIso={now.toISOString()}
           businessHours={data.businessHours}
           menus={data.menus}
@@ -162,4 +166,13 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
       }
     />
   );
+}
+
+/** 주소의 디자이너 id가 이 샵 메뉴의 디자이너면 그 이름 하나, 아니면 빈 목록(전체) */
+function designerNamesFor(
+  menus: readonly { designerId: string | null; designerName: string | null }[],
+  designerId: string | undefined,
+): string[] {
+  const menu = designerId ? menus.find((item) => item.designerId === designerId) : undefined;
+  return menu?.designerName ? [menu.designerName] : [];
 }

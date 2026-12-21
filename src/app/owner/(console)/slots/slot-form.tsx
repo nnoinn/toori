@@ -82,6 +82,9 @@ export type SlotEditTarget = {
 
 type SlotFormProps = {
   shopId: string;
+  /** 처음에 골라 둘 디자이너 이름(디자이너 더하기 흐름의 [이 디자이너로 매물 올리기], S-414). 없으면 전체 */
+  initialDesigners?: string[];
+
   nowIso: string;
   /** 샵 영업시간(O2). 입력하지 않은 요일은 24시간 다 보여준다 */
   businessHours: BusinessHours;
@@ -111,6 +114,7 @@ export function SlotForm(props: SlotFormProps) {
 
 function SlotFormBody({
   shopId,
+  initialDesigners = [],
   nowIso,
   businessHours,
   menus,
@@ -151,7 +155,7 @@ function SlotFormBody({
   const [step, setStep] = useState<StepNumber>(edit?.openStep ?? (first ? 3 : 1));
   const [menuId, setMenuId] = useState<string | null>(edit?.menuId ?? first?.menuId ?? null);
   // ① 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 이름. 빈 목록이면 전체. 단계를 오가도 남게 여기 둔다
-  const [designers, setDesigners] = useState<string[]>([]);
+  const [designers, setDesigners] = useState<string[]>(initialDesigners);
   // 달력에서 고른 날짜. 새로 올릴 때는 비워 두고 원장님이 고르면 그 아래에 시작 시각을 보여준다.
   // 수정이면 매물 날짜(지금 고를 수 있는 날짜일 때), 권유를 채우면 권유 날짜
   const [dateKey, setDateKey] = useState(
