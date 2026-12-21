@@ -37,7 +37,7 @@ import { sameTimeHeldSql } from '@/server/slots/same-time';
 import { EMPTY_FILTERS, type HomeFilters } from '../filters';
 import { containsPattern, type SearchKeyword, serviceTypesMatching } from '../search';
 import type { LatLng, MapBounds, MapShop } from '../types';
-import { slotBadges, windowBadges } from './badges';
+import { slotBadges } from './badges';
 import { encodeCursor, SLOT_PAGE_SIZE, type SlotCursor } from './cursor';
 import { shopImageUrl } from './image-url';
 import { addWindowPins, mergePage, type SortKey } from './merge';
@@ -360,7 +360,7 @@ export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promis
     ? areaWindows.filter((window) => window.shopId === query.shopId)
     : areaWindows;
   const [windowItems, publishTimes] = await Promise.all([
-    toWindowItems(db, windows, query.origin, query.now),
+    toWindowItems(db, windows, query.origin),
     query.sort === 'newest'
       ? selectWindowPublishTimes(
           db,
@@ -493,7 +493,6 @@ async function toWindowItems(
   db: DbReader,
   cards: SlotWindowCard[],
   origin: LatLng | null,
-  now: Date,
 ): Promise<{ item: WindowListItem; card: SlotWindowCard }[]> {
   const places = await selectWindowShops(
     db,
@@ -518,10 +517,6 @@ async function toWindowItems(
       minSalePrice: card.minSalePrice,
       imageUrl: card.imageUrl,
       distanceMeters: place.distanceMeters,
-      badges: windowBadges(
-        { earliestStartAt: new Date(card.earliestStartAt), newCustomerOnly: card.newCustomerOnly },
-        now,
-      ),
     };
     return [{ item, card }];
   });
@@ -556,7 +551,7 @@ export async function selectFavoriteSlots(
       .limit(FAVORITE_SLOT_LIMIT),
     visibleWindows(db, visible),
   ]);
-  const windowItems = await toWindowItems(db, cards, query.origin, query.now);
+  const windowItems = await toWindowItems(db, cards, query.origin);
   return mergePage<ListItem>({
     sort: 'imminent',
     slots: rows.map((row) => ({ key: slotSortKey('imminent', row), item: toListItem(row, query) })),

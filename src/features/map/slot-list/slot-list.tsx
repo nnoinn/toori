@@ -222,7 +222,6 @@ export function ListItemRow({ item, serverNow }: { item: ListItem; serverNow: st
       endAt={item.endAt}
       maxDiscountRate={item.maxDiscountRate}
       minSalePrice={item.minSalePrice}
-      badges={item.badges}
       distanceText={formatDistance(item.distanceMeters)}
       action={
         <SlotInterestHeart

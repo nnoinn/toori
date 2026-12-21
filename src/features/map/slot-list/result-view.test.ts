@@ -78,7 +78,6 @@ describe('이어 불러온 쪽 붙이기', () => {
           minSalePrice: 7000,
           imageUrl: null,
           distanceMeters: null,
-          badges: [],
         }
       : {
           kind: 'slot',

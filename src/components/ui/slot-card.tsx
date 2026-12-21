@@ -63,12 +63,13 @@ export function SlotCard({
   className,
 }: SlotCardProps) {
   const onHold = badges.includes('onHold');
-  const imminent = badges.includes('imminent');
+  // 환불 불가 구간(시작까지 6시간 미만)이면 배지와 함께 남은 시간도 강조한다(C-308)
+  const nonRefundable = badges.includes('nonRefundable');
   const countdown = (
     <Countdown
       targetAt={startAt}
       serverNow={serverNow}
-      className={imminent ? 'font-semibold text-warning-foreground' : 'text-muted-foreground'}
+      className={nonRefundable ? 'font-semibold text-warning-foreground' : 'text-muted-foreground'}
     />
   );
 

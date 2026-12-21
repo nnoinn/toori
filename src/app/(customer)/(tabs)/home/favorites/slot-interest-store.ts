@@ -18,7 +18,7 @@ import {
   slotWindowMenus,
   slotWindows,
 } from '@/db/schema';
-import { slotBadges, windowBadges } from '@/features/map/slot-list/badges';
+import { slotBadges } from '@/features/map/slot-list/badges';
 import { shopImageUrl } from '@/features/map/slot-list/image-url';
 import type { ListItem, SlotListItem, WindowListItem } from '@/features/map/slot-list/types';
 import { getSlotStatus, type SlotStatus } from '@/features/slot-status/slot-status';
@@ -338,9 +338,6 @@ async function readWindowEntries(
         }))
       : menuRows.filter((menu) => menu.windowId === row.windowId);
     if (shown.length === 0) continue;
-    const earliestStartAt = open
-      ? new Date(Math.min(...openMenus.map((menu) => new Date(menu.starts[0].startAt).getTime())))
-      : row.startAt;
     const item: WindowListItem = {
       kind: 'window',
       windowId: row.windowId,
@@ -357,9 +354,6 @@ async function readWindowEntries(
       minSalePrice: Math.min(...shown.map((menu) => menu.salePrice)),
       imageUrl: shopImageUrl(row.imagePath),
       distanceMeters: null,
-      badges: open
-        ? windowBadges({ earliestStartAt, newCustomerOnly: row.newCustomerOnly }, query.now)
-        : [],
     };
     entries.set(row.windowId, { item, open });
   }

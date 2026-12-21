@@ -47,12 +47,9 @@ describe('매물 화면 손님 카드 미리보기 (#839 ①)', () => {
     expect(card?.salePrice).toBe(23450);
   });
 
-  it('배지는 손님 목록과 같다: 시작까지 6시간 미만이면 환불 불가·임박, 딱 6시간이면 없다', () => {
+  it('배지는 손님 목록과 같다: 시작까지 6시간 미만이면 환불 불가, 딱 6시간이면 없다', () => {
     const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
-    expect(slotCardPreview(input({ start: at(6 * 60 - 1) }))?.badges).toEqual([
-      'nonRefundable',
-      'imminent',
-    ]);
+    expect(slotCardPreview(input({ start: at(6 * 60 - 1) }))?.badges).toEqual(['nonRefundable']);
     expect(slotCardPreview(input({ start: at(6 * 60) }))?.badges).toEqual([]);
   });
 });

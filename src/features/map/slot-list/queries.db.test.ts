@@ -864,7 +864,7 @@ describeDb('홈 목록·지도 조회', () => {
       const now = new Date('2026-11-01T06:00:00+09:00');
       const holdExpiresAt = new Date('2026-11-01T06:05:00+09:00');
 
-      // 시작 3시간 전: 임박·환불 불가. 다른 고객이 홀딩 중
+      // 시작 3시간 전: 환불 불가. 다른 고객이 홀딩 중
       const soon = await insertSlot(tx, shop, '09:00', '10:00', {
         holdCustomerId: someone.customerId,
         holdExpiresAt,
@@ -884,9 +884,9 @@ describeDb('홈 목록·지도 조회', () => {
         now,
       });
       expect(ids(result.items)).toEqual([soon.id, later.id]);
-      expect(result.items[0].badges).toEqual(['nonRefundable', 'imminent', 'onHold']);
+      expect(result.items[0]).toMatchObject({ badges: ['nonRefundable', 'onHold'] });
       // 신규 고객 전용 배지는 고객 화면에 보여 주지 않는다(#459). 매물은 신규 고객인 나에게 보인다
-      expect(result.items[1].badges).toEqual([]);
+      expect(result.items[1]).toMatchObject({ badges: [] });
     });
   });
 });
