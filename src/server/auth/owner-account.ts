@@ -20,6 +20,8 @@ import { hasRestorableWithdrawal } from '@/server/accounts/withdrawal-restore-st
 import { encryptAccountNumber } from '@/server/payouts/account-crypto';
 import { BANK_CODES, SHOP_CATEGORIES, type ShopCategory } from '@/server/policy';
 import { scheduleShopReview } from '@/server/shops/ai-review';
+import { applicationDocWait } from '@/server/shops/business-doc-intake';
+import { recordBusinessDocIntake } from '@/server/shops/business-doc-wait-store';
 import { checkBusinessWithNts, ntsBlockError, ntsRecord } from '@/server/shops/nts';
 import { assertBusinessDocPath } from '@/server/storage';
 
@@ -149,7 +151,7 @@ export async function createOwnerAccount(
   const saved = await getDb().transaction(async (tx) => {
     // 주소 변환을 기다리는 사이 탈퇴한 경우도 저장 전에 한 번 더 본다
     if (await hasRestorableWithdrawal(tx, restorable)) return 'restorable' as const;
-    return saveOwnerAccount(tx, {
+    const account = await saveOwnerAccount(tx, {
       userId: user.userId,
       owner,
       shop: {
@@ -177,6 +179,16 @@ export async function createOwnerAccount(
         accountHolder: payout.accountHolder,
       },
     });
+    // 등록증은 바로 뒤의 AI 입점 심사가 가린다. 그때까지 아무도 원본을 열지 못하고 승인하지 못하게 대기로 받는다(A-115, #907)
+    if (account) {
+      await recordBusinessDocIntake(tx, {
+        shopId: account.shopId,
+        path: shop.businessDocPath,
+        wait: applicationDocWait(),
+        now,
+      });
+    }
+    return account;
   });
   if (saved === 'restorable') {
     return fail('WITHDRAWN_RESTORABLE', WITHDRAWAL_ERRORS.WITHDRAWN_RESTORABLE);

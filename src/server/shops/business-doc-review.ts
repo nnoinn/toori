@@ -7,6 +7,7 @@
 
 import 'server-only';
 
+import type { BusinessDocWaitReason } from '@/db/schema/shops';
 import type { AiFile, ReadFilesWithAi } from '@/server/ai/read-files';
 
 import {
@@ -41,6 +42,11 @@ export type BusinessDocReview = {
   residentNumber: ResidentNumberResult;
   /** 원본 대신 보관할 사진. 바꿀 것이 없으면 null */
   replacement: AiFile | null;
+  /**
+   * 뒷자리가 보이는지 확인하지 못했거나, 보이는데 AI를 부르지 못해 가리지 못한 이유. 나중에 다시 하면 될 수 있다.
+   * null이면 결론이 났다(보이지 않음, 가림, 다시 해도 가리지 못함)
+   */
+  wait: Exclude<BusinessDocWaitReason, 'reviewing'> | null;
 };
 
 /** 등록증을 읽고 뒷자리를 가린다. 부르는 쪽이 replacement로 바꿔 저장하고, failed면 원본을 지운다 */
@@ -63,17 +69,20 @@ export async function reviewBusinessDoc(
         found: read.residentNumber.boxes,
       });
     } catch (error) {
-      // 뒷자리가 보이는 것을 이미 알고 있으므로, 중간에 멈춰도 원본을 남기지 않는다
+      // 자리를 못 찾은 것이 아니라 뜻밖의 오류라 나중에 다시 하면 될 수 있다.
+      // 뒷자리가 보이는 것을 이미 알고 있으므로, 대기로 두지 못하면 부르는 쪽이 원본을 지운다
       console.error(
         '[ai-review] 주민등록번호 가리기 실패',
         error instanceof Error ? error.name : 'unknown',
       );
-      return { kind: 'failed', retryable: false };
+      return { kind: 'failed', retryable: true };
     }
   }
 
   let read = await readBusinessDoc(deps.readFiles, { ownerId, file: picture });
   let mask = await hide(read);
+  // 어느 모델이든 읽었으면 뒷자리가 보이는지 답을 받은 것이다
+  const answered = read.ok;
   // 가리지 못한 원본은 더 보내지 않는다. 어차피 운영자 확인으로 넘어간다
   if (deps.recheck && mask?.kind !== 'failed' && needsRecheck(read, applied)) {
     const second = await readBusinessDoc(deps.recheck, { ownerId, file: mask?.file ?? picture });
@@ -86,11 +95,16 @@ export async function reviewBusinessDoc(
 
   if (mask) {
     const painted = mask.kind !== 'failed' && mask.file !== picture ? mask.file : null;
-    return { read, residentNumber: mask.kind, replacement: painted };
+    const wait = mask.kind === 'failed' && mask.retryable ? 'ai_unavailable' : null;
+    return { read, residentNumber: mask.kind, replacement: painted, wait };
+  }
+  if (!read.ok && !answered) {
+    const wait = read.issue.code === 'ai_limit' ? 'ai_limit' : 'ai_unavailable';
+    return { read, residentNumber: 'none', replacement: null, wait };
   }
   // 뒷장은 읽지 않았으니 무엇이 적혔는지 모른다. 등록증으로 읽힌 첫 장만 보관한다
   const firstPageOnly = prepared?.morePages && read.ok && read.isBusinessRegistration;
-  return { read, residentNumber: 'none', replacement: firstPageOnly ? picture : null };
+  return { read, residentNumber: 'none', replacement: firstPageOnly ? picture : null, wait: null };
 }
 
 /**

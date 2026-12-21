@@ -64,7 +64,10 @@ import { CHECKOUT_CONSENT_VERSIONS, TERMS_VERSIONS } from './terms';
 import {
   BUSINESS_DOC_ALLOWED_TYPES,
   BUSINESS_DOC_KEEP_DAYS,
+  BUSINESS_DOC_REVIEW_WAIT_MINUTES,
   BUSINESS_DOC_URL_TTL_SECONDS,
+  BUSINESS_DOC_WAIT_DAYS,
+  BUSINESS_DOC_WAIT_RETRY_HOURS,
   UPLOAD_ALLOWED_TYPES,
   UPLOAD_MAX_BYTES,
 } from './upload';
@@ -198,6 +201,10 @@ describe('업로드 (#48 8장)', () => {
     expect(UPLOAD_MAX_BYTES).toBe(5_000_000);
     // 쓰이지 않는 등록증은 1일 뒤 지운다(#478, 12/17 #723)
     expect(BUSINESS_DOC_KEEP_DAYS).toBe(1);
+    // 가리기 대기(#907 12/19): 올린 시각부터 1시간·6시간·1일·3일·5일 뒤에 다시 하고 7일이면 지운다
+    expect(BUSINESS_DOC_WAIT_RETRY_HOURS).toEqual([1, 6, 24, 72, 120]);
+    expect(BUSINESS_DOC_WAIT_DAYS).toBe(7);
+    expect(BUSINESS_DOC_REVIEW_WAIT_MINUTES).toBe(30);
     expect(UPLOAD_ALLOWED_TYPES).toEqual(['image/jpeg', 'image/png', 'image/webp']);
     expect(BUSINESS_DOC_ALLOWED_TYPES).toEqual([
       'image/jpeg',

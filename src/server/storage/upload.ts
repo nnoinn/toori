@@ -24,6 +24,7 @@ import {
   BUSINESS_DOC_URL_TTL_SECONDS,
   UPLOAD_ALLOWED_TYPES,
 } from '@/server/policy';
+import { docIsWaiting } from '@/server/shops/business-doc-wait-store';
 import { readShopReviewStatus, SHOP_REVIEW_ERRORS } from '@/server/shops/review-store';
 import { createSupabaseAdminClient } from '@/server/supabase/admin';
 
@@ -102,7 +103,8 @@ export async function createAdminBusinessDocUploadUrl(
 
 /**
  * 사업자등록증을 잠깐 여는 주소(운영자 입점 승인 화면, 원장님 본인). 비공개 버킷이라 BUSINESS_DOC_URL_TTL_SECONDS 뒤 닫힌다.
- * 관리자이거나, 원장님 모드로 들어온 그 샵 원장님만. 같은 샵의 매니저·디자이너는 막는다(사업자 정보, S-415)
+ * 관리자이거나, 원장님 모드로 들어온 그 샵 원장님만. 같은 샵의 매니저·디자이너는 막는다(사업자 정보, S-415).
+ * 주민등록번호 뒷자리를 아직 확인하지 못한 원본('가리기 대기')은 운영자도 열지 못한다(DOC_MASKING, A-115 #907)
  */
 export async function getBusinessDocUrl(
   shopId: string,
@@ -117,8 +119,12 @@ export async function getBusinessDocUrl(
 
   const id = z.uuid().safeParse(shopId);
   if (!id.success) return fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);
-  const [shop] = await getDb()
-    .select({ businessDocPath: shops.businessDocPath })
+  const db = getDb();
+  const [shop] = await db
+    .select({
+      businessDocPath: shops.businessDocPath,
+      waiting: docIsWaiting(db).mapWith(Boolean),
+    })
     .from(shops)
     .where(eq(shops.id, id.data));
   if (!shop) return fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);
@@ -128,6 +134,7 @@ export async function getBusinessDocUrl(
   if (deletedDocOriginalPath(shop.businessDocPath) !== null) {
     return fail('DOC_DELETED', STORAGE_ERRORS.DOC_DELETED);
   }
+  if (shop.waiting) return fail('DOC_MASKING', STORAGE_ERRORS.DOC_MASKING);
 
   const now = await getRequestNow();
   const { data, error } = await createSupabaseAdminClient()

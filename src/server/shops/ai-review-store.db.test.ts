@@ -15,6 +15,7 @@ import {
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import { readShopForAiReview, saveShopReview } from './ai-review-store';
+import { recordBusinessDocIntake } from './business-doc-wait-store';
 import { reviewShop } from './review-store';
 
 type Db = Parameters<typeof readShopForAiReview>[0] & Parameters<typeof saveShopReview>[0];
@@ -302,6 +303,32 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
         expect(await reviewRows(tx, shopId)).toEqual([
           { result: 'needs_admin', issues, readValues: null, model: null, sameAppliedAt: true },
         ]);
+      });
+    });
+
+    it('모두 맞았어도 지금 등록증이 가리기 전이면 자동 승인하지 않고 resident_number_waiting으로 남긴다(#907)', async () => {
+      await withRollback(async (tx) => {
+        const path = 'users/user-1/newer.jpg';
+        const { shopId } = await pendingShop(tx, { businessDocPath: path });
+        await recordBusinessDocIntake(tx as unknown as Db, {
+          shopId,
+          path,
+          wait: 'ai_unavailable',
+          now: new Date('2026-12-08T13:01:00+09:00'),
+        });
+        const saved = await saveShopReview(tx as unknown as Db, {
+          autoApprove: true,
+          shopId,
+          appliedAt: APPLIED_AT,
+          readValues: READ,
+          model: 'claude-haiku-5-5',
+          issues: [],
+        });
+        expect(saved).toEqual({ result: 'needs_admin' });
+        expect((await reviewRows(tx, shopId))[0].issues).toEqual([
+          { code: 'resident_number_waiting' },
+        ]);
+        expect(await shopRow(tx, shopId)).toMatchObject({ status: 'pending' });
       });
     });
 
