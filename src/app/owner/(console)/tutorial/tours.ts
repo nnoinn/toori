@@ -80,6 +80,22 @@ export function availableSteps(
   return steps.filter((step) => isShown(step.target));
 }
 
+/**
+ * 말풍선을 보는 중에 화면을 써서 설명하는 칸이 없어졌을 때(예: 시간대를 고르고 [다음]을 눌러 시간표가 사라짐) 남길 단계.
+ * 지금 단계부터 칸이 없어진 단계를 뺀다. refresh는 칸이 그대로면 그 단계를, 새로 그려졌으면 새 칸으로 바꾼 단계를,
+ * 없어졌으면 null을 준다. 이미 본 앞 단계는 그대로 두어서 지금 순서(index)가 곧 다음에 보여 줄 단계다
+ */
+export function dropGoneSteps<T>(
+  steps: readonly T[],
+  index: number,
+  refresh: (step: T) => T | null,
+): T[] {
+  return steps.flatMap((step, i) => {
+    const next = i < index ? step : refresh(step);
+    return next === null ? [] : [next];
+  });
+}
+
 export function isTourKey(value: unknown): value is TourKey {
   return typeof value === 'string' && (TOUR_KEYS as readonly string[]).includes(value);
 }

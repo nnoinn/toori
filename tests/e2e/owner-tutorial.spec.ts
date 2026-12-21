@@ -68,6 +68,10 @@ test('안내를 처음 보는 원장님: 체크 목록에서 매물 등록으로
   await step('첫 매물 올리기').getByRole('link', { name: '매물 등록', exact: true }).click();
   await expect(page).toHaveURL(/\/owner\/slots\/new$/);
   await expect(bubble(page, '등록 방식 고르기')).toContainText('1/2');
+  // 말풍선 밖을 눌러도 안내가 끝나지 않는다(12/21 회의). 화면은 그대로 쓸 수 있어서 ① 서비스가 골라진다
+  await chooseMenu(page);
+  await expect(bubble(page, '등록 방식 고르기')).toContainText('1/2');
+  expect(await memoryOf(page, memoryKey), '밖을 눌러도 본 것으로 남기지 않는다').toBeNull();
   await bubble(page, '등록 방식 고르기').getByRole('button', { name: '다음', exact: true }).click();
   await expect(bubble(page, '서비스 → 시간 → 할인율')).toContainText('2/2');
   await bubble(page, '서비스 → 시간 → 할인율')
