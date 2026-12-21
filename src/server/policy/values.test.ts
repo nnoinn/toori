@@ -50,6 +50,8 @@ import {
 import { NO_SHOW_PENALTY_RATE, REFUND_BANDS } from './refund';
 import {
   ADVANCE_LISTING_DAYS,
+  BOOKING_CLOSE_MINUTES,
+  bookingCutoff,
   HOLD_MINUTES,
   ORDER_SWEEP_BATCH,
   IMMINENT_WITHIN_HOURS,
@@ -80,6 +82,14 @@ describe('시간 (#48 1장)', () => {
     expect(HOLD_MINUTES).toBe(10);
     expect(SLOT_START_STEP_MINUTES).toBe(30);
     expect(MENU_DURATION_STEP_MINUTES).toBe(30);
+  });
+
+  it('새 예약은 시작 20분 전까지만 받고, 결제 시간이 그 안에 끝난다(12/19 회의, #931)', () => {
+    expect(BOOKING_CLOSE_MINUTES).toBe(20);
+    expect(BOOKING_CLOSE_MINUTES).toBeGreaterThan(HOLD_MINUTES);
+    expect(bookingCutoff(new Date('2026-12-21T13:40:00+09:00'))).toEqual(
+      new Date('2026-12-21T14:00:00+09:00'),
+    );
   });
 
   it('매물은 14일 뒤까지 미리 올린다(S-205, 11/3)', () => {
