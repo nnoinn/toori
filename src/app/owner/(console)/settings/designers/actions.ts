@@ -7,11 +7,25 @@
 import { refresh } from 'next/cache';
 
 import { getDb } from '@/db';
+import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
 import { isUuid } from '@/lib/uuid';
 import { requireShopOwner } from '@/server/auth';
-import { assertShopImagePath, STORAGE_BUCKETS } from '@/server/storage';
-import { createSupabaseAdminClient } from '@/server/supabase/admin';
+import {
+  DESIGNER_HIDE_ERRORS,
+  type DesignerHideCounts,
+  isHideListings,
+} from '@/server/designers/hide';
+import {
+  hideDesignerInDb,
+  previewHideInDb,
+  showDesignerFailure,
+  showDesignerInDb,
+} from '@/server/designers/hide-store';
+import { removeDesignerPhotos } from '@/server/designers/photos';
+import { endDesignerMemberInDb } from '@/server/members/end-store';
+import { notifyMemberRemoved } from '@/server/notifications/alerts';
+import { assertShopImagePath } from '@/server/storage';
 
 import { isIdList } from '../reorder';
 import {
@@ -32,7 +46,7 @@ export type SaveDesignerResponse =
 
 /**
  * 디자이너를 더하거나(designerId 없음) 고친다.
- * - input: 이름·직급·소개(validateDesigner)
+ * - input: 이름·직급·소개(validateDesigner). 이름을 바꾸면 메뉴와 판매 전 매물의 이름도 같이 바뀐다
  * - photo: 사진 바꾸기. 새 사진이면 그 샵 폴더 경로인지 다시 보고, 동의 확인(동의 문구 9-3)이 없으면 저장하지 않는다
  * 저장하지 못하면 새로 올린 사진은 Storage에서 지우고, 사진을 바꾸거나 뺐으면 예전 사진을 지운다
  */
@@ -47,7 +61,7 @@ export async function saveDesigner(
   // 내 샵 폴더 경로로 확인한 새 사진. 저장하지 못하면 이것만 지운다(확인하지 못한 경로는 남의 사진일 수 있어서 건드리지 않는다)
   let verifiedUpload: string | null = null;
   const result = await save();
-  if (!result.ok && verifiedUpload) await removeFiles([verifiedUpload]);
+  if (!result.ok && verifiedUpload) await removeDesignerPhotos([verifiedUpload]);
   return result;
 
   async function save(): Promise<SaveDesignerResponse> {
@@ -90,27 +104,26 @@ export async function saveDesigner(
       refresh();
       return { ok: true };
     }
+    const now = await getRequestNow();
     let updated: Awaited<ReturnType<typeof updateDesigner>>;
     try {
       updated = await db.transaction((tx) =>
-        updateDesigner(tx, shopId, designerId, checked.data, change),
+        updateDesigner(tx, shopId, designerId, checked.data, change, now),
       );
     } catch (error) {
       return nameError(designerNameFailure(error));
     }
-    if (!updated.ok) return nameError(updated.error);
-    if (updated.data.replacedPhotoPath) await removeFiles([updated.data.replacedPhotoPath]);
+    if (!updated.ok) return updated;
+    if (updated.data.replacedPhotoPath)
+      await removeDesignerPhotos([updated.data.replacedPhotoPath]);
     refresh();
     return { ok: true };
   }
 }
 
-/** 이름 때문에 막힌 것은 이름 칸 아래에 보여준다 */
+/** 이름이 겹쳐서 막힌 것은 이름 칸 아래에 보여준다 */
 function nameError(error: ResultError): SaveDesignerResponse {
-  if (error.code === 'NAME_TAKEN' || error.code === 'NAME_LOCKED') {
-    return { ok: false, error: { ...error, fieldErrors: { name: error.message } } };
-  }
-  return { ok: false, error };
+  return { ok: false, error: { ...error, fieldErrors: { name: error.message } } };
 }
 
 /**
@@ -131,12 +144,71 @@ export async function reorderDesigners(
 }
 
 /**
- * Storage에서 사진 파일을 지운다. DB는 이미 바뀌었으므로 실패해도 화면에는 성공으로 보여주고 기록만 남긴다
- * (남은 파일은 어디서도 가리키지 않아 손님 화면에 나오지 않는다)
+ * 숨기기 전에 보여 줄 수(같이 숨길 메뉴, [모두 마감]이면 마감할 매물·시간대, 남는 것). 아무것도 바꾸지 않는다.
+ * 판매 전 매물이 있으면(hasUnsoldListings) [모두 마감]·[그대로 두기] 중 고르는 창을 보여 준다
  */
-async function removeFiles(paths: string[]) {
-  const { error } = await createSupabaseAdminClient()
-    .storage.from(STORAGE_BUCKETS.shopImages)
-    .remove(paths);
-  if (error) console.error('[designers] Storage 사진 지우기 실패:', paths.length, error.message);
+export async function previewHideDesigner(
+  shopId: string,
+  designerId: string,
+): Promise<Result<DesignerHideCounts>> {
+  const auth = await requireShopOwner(shopId);
+  if (!auth.ok) return auth;
+  if (!isUuid(designerId)) return fail('DESIGNER_NOT_FOUND', DESIGNER_HIDE_ERRORS.NOT_FOUND);
+  return previewHideInDb(getDb(), { shopId, designerId }, await getRequestNow());
+}
+
+/**
+ * 디자이너를 숨긴다(지우지 않는다). 그 디자이너의 메뉴도 같이 숨기고 사진 파일을 지운다.
+ * 계정이 연결된 디자이너면 그 연결도 끝나고 그 사람에게 알림이 간다(S-415 내보내기와 같다). 화면은 listShopMembers로 미리 알 수 있다.
+ * listings: 판매 전 매물을 모두 마감('close')할지 그대로 둘지('keep'). 판매 전 매물이 없어도 'close'로 부른다.
+ * 실제로 숨기고 마감한 수를 돌려준다(미리보기와 다를 수 있다: 그사이 손님이 결제를 시작한 매물은 남긴다)
+ */
+export async function hideDesigner(
+  shopId: string,
+  designerId: string,
+  listings: unknown,
+): Promise<Result<DesignerHideCounts>> {
+  const auth = await requireShopOwner(shopId);
+  if (!auth.ok) return auth;
+  if (!isUuid(designerId)) return fail('DESIGNER_NOT_FOUND', DESIGNER_HIDE_ERRORS.NOT_FOUND);
+  if (!isHideListings(listings)) {
+    return fail('INVALID_INPUT', DESIGNER_HIDE_ERRORS.INVALID_LISTINGS);
+  }
+  const { userId, ownerId } = auth.data;
+  const db = getDb();
+  const now = await getRequestNow();
+  const { hidden, endedMemberId } = await db.transaction(async (tx) => {
+    const hidden = await hideDesignerInDb(tx, {
+      shopId,
+      designerId,
+      listings,
+      hiddenBy: userId,
+      now,
+    });
+    const endedMemberId = hidden.ok
+      ? await endDesignerMemberInDb(tx, { shopId, designerId, endedBy: ownerId, now })
+      : null;
+    return { hidden, endedMemberId };
+  });
+  if (!hidden.ok) return hidden;
+  if (endedMemberId) notifyMemberRemoved(db, endedMemberId);
+  const { photoPath, ...counts } = hidden.data;
+  if (photoPath) await removeDesignerPhotos([photoPath]);
+  refresh();
+  return ok(counts);
+}
+
+/** 숨긴 디자이너를 보이는 목록 맨 뒤로 다시 보이게 한다. 메뉴는 숨긴 채 두고 원장님이 메뉴에서 하나씩 켠다 */
+export async function showDesigner(shopId: string, designerId: string): Promise<Result<null>> {
+  const auth = await requireShopOwner(shopId);
+  if (!auth.ok) return auth;
+  if (!isUuid(designerId)) return fail('DESIGNER_NOT_FOUND', DESIGNER_HIDE_ERRORS.NOT_FOUND);
+  let shown: Result<null>;
+  try {
+    shown = await getDb().transaction((tx) => showDesignerInDb(tx, { shopId, designerId }));
+  } catch (error) {
+    return { ok: false, error: showDesignerFailure(error) };
+  }
+  if (shown.ok) refresh();
+  return shown;
 }

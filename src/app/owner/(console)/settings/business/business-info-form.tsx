@@ -25,8 +25,10 @@ import {
 } from '../../../business-fields';
 import { FieldError, fieldA11y, FormField } from '../../../form-field';
 import { BUSINESS_DOC_ACCEPT, uploadBusinessDoc } from '../../../join/business-doc';
+import { DOC_NOT_MASKED_CODE, HometaxCertLink } from '../../../join/hometax-cert-link';
 import { type BusinessFieldErrors, saveBusinessInfo } from './actions';
 import type { BusinessInfo } from './business-info-store';
+import { type SaveStatus, saveErrorStatus } from './save-status';
 
 type Field = keyof BusinessInput;
 
@@ -63,7 +65,9 @@ function BusinessInfoEditor({
   const rejected = initial.status === 'rejected';
   const [form, setForm] = useState<BusinessInput>(() => toInput(initial));
   const [errors, setErrors] = useState<BusinessFieldErrors>({});
-  const [status, setStatus] = useState<{ kind: 'saved' | 'error'; text: string } | null>(null);
+  const [status, setStatus] = useState<SaveStatus | null>(null);
+  // 등록증의 주민등록번호 뒷자리를 가리지 못해 저장하지 못했는지. 오류 아래에 [홈택스에서 발급하기]를 둔다(A-115)
+  const [docNotMasked, setDocNotMasked] = useState(false);
   // 새로 올린 등록증 파일 이름과 올리는 중인지(올리기 전에는 저장된 파일을 보여준다)
   const [doc, setDoc] = useState<{ name: string; uploading: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -125,7 +129,14 @@ function BusinessInfoEditor({
         return;
       }
       setErrors(result.error.fieldErrors ?? {});
-      setStatus({ kind: 'error', text: result.error.message });
+      const notMasked = result.error.code === DOC_NOT_MASKED_CODE;
+      setDocNotMasked(notMasked);
+      if (notMasked) {
+        // 가리지 못한 파일은 서버가 지웠다. 등록증 칸은 저장돼 있던 등록증으로 돌린다
+        setForm((prev) => ({ ...prev, businessDocPath: initial.businessDocPath }));
+        setDoc(null);
+      }
+      setStatus(saveErrorStatus(result.error));
     });
   }
 
@@ -227,6 +238,7 @@ function BusinessInfoEditor({
               ) : null}
             </div>
             <FieldError id="businessDocPath" error={errors.businessDocPath} />
+            {docNotMasked && errors.businessDocPath ? <HometaxCertLink /> : null}
             <p className="text-xs text-muted-foreground">{BUSINESS_DOC_PHOTO_TIP}</p>
           </div>
 
@@ -238,11 +250,13 @@ function BusinessInfoEditor({
                 className={cn(
                   'text-sm',
                   status.kind === 'error' ? 'text-destructive' : 'text-muted-foreground',
+                  status.srOnly && 'sr-only',
                 )}
               >
                 {status.text}
               </span>
-            ) : rejected ? (
+            ) : null}
+            {rejected && (!status || status.srOnly) ? (
               // 반려 뒤 다시 신청해도 가입 때처럼 심사하고 결과는 알림으로 간다(A-115 ②). AI가 본다는 말은 두지 않는다(12/15)
               <span className="text-sm text-muted-foreground">{REVIEW_RESULT_NOTICE}</span>
             ) : null}

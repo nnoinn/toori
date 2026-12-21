@@ -273,6 +273,7 @@ describeDb('메뉴·가격표 (실제 DB)', () => {
       expect(await selectMenu(tx, shop.shopId, shop.menuId)).toEqual({
         serviceType: 'cut',
         hidden: true,
+        designerHidden: false,
       });
 
       await setMenuHidden(tx, shop.shopId, shop.menuId, false, now);

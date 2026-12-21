@@ -7,7 +7,7 @@
 // 견본은 레포에 올려 두고 그대로 다시 시험한다. 다시 만들면 글꼴에 따라 사진이 조금 달라질 수 있어서, 고칠 장만 다시 만든다
 
 import { execFileSync } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -23,8 +23,8 @@ function printedValues(sample) {
   return { ...PEOPLE[sample.person], ...sample.print };
 }
 
-/** 정답. 모양은 src/server/shops/business-doc-sample-score.ts의 BusinessDocSampleExpect */
-function answerOf(sample) {
+/** 정답. 모양은 src/server/shops/business-doc-sample-score.ts의 BusinessDocSampleExpect. numberBox는 보이는 주민등록번호 뒷자리의 자리 */
+function answerOf(sample, numberBox) {
   const person = PEOPLE[sample.person];
   const printed = printedValues(sample);
   const values = {
@@ -53,17 +53,25 @@ function answerOf(sample) {
         jibunAddress: person.applied.jibunAddress,
       },
       issues: sample.expect.issues,
+      ...(numberBox && { residentNumberBox: numberBox }),
     },
   };
 }
 
-/** 정답 파일을 쓰고 레포의 글 모양(Prettier)으로 맞춘다 */
-async function writeAnswers(targets) {
+/** 사진은 그대로 두고 정답만 다시 쓸 때, 뒷자리 자리는 사진을 만들 때 잰 값을 그대로 쓴다 */
+async function numberBoxInFile(path) {
+  const text = await readFile(path, 'utf8').catch(() => '{}');
+  return JSON.parse(text).expect?.residentNumberBox;
+}
+
+/** 정답 파일을 쓰고 레포의 글 모양(Prettier)으로 맞춘다. numberBoxes는 이번에 잰 자리(견본 id마다) */
+async function writeAnswers(targets, numberBoxes) {
   const paths = targets.map((sample) =>
     fileURLToPath(new URL(sample.file.replace(/\.[^.]+$/, '.json'), HERE)),
   );
   for (const [i, sample] of targets.entries()) {
-    await writeFile(paths[i], `${JSON.stringify(answerOf(sample), null, 2)}\n`);
+    const box = numberBoxes ? numberBoxes.get(sample.id) : await numberBoxInFile(paths[i]);
+    await writeFile(paths[i], `${JSON.stringify(answerOf(sample, box), null, 2)}\n`);
   }
   execFileSync(process.execPath, [
     require.resolve('prettier/bin/prettier.cjs'),
@@ -166,9 +174,12 @@ function registrationOld(v) {
 
 /** 사업자등록증명(증명원) */
 function certificate(v) {
-  const masked = v.birth
-    ? `${v.birth.slice(2).replaceAll('-', '')}-*******`
-    : escapeHtml(v.corpNumber);
+  const [front, back] = (v.residentNumber ?? '').split('-');
+  const masked = back
+    ? `${front}-<span class="number-back">${back}</span>`
+    : v.birth
+      ? `${v.birth.slice(2).replaceAll('-', '')}-*******`
+      : escapeHtml(v.corpNumber);
   return `
     <div class="doc cert">
       <div class="docno">발급번호 견본-0000-0001</div>
@@ -374,6 +385,21 @@ async function clipFor(page, effects) {
   return { x: box.x, y: box.y, width: box.width, height: target.y - 6 - box.y };
 }
 
+/** 보이는 주민등록번호 뒷자리의 자리(사진 너비·높이에 대한 비율). 없으면 undefined */
+async function measureNumberBox(page) {
+  const back = page.locator('.number-back');
+  if ((await back.count()) === 0) return undefined;
+  const stage = await page.locator('.stage').boundingBox();
+  const box = await back.boundingBox();
+  const ratio = (value) => Number(value.toFixed(4));
+  return {
+    left: ratio((box.x - stage.x) / stage.width),
+    top: ratio((box.y - stage.y) / stage.height),
+    right: ratio((box.x + box.width - stage.x) / stage.width),
+    bottom: ratio((box.y + box.height - stage.y) / stage.height),
+  };
+}
+
 const args = process.argv.slice(2);
 if (args.includes('--answers')) {
   await writeAnswers(SAMPLES);
@@ -382,7 +408,7 @@ if (args.includes('--answers')) {
 }
 const wanted = new Set(args);
 const targets = SAMPLES.filter((s) => wanted.size === 0 || wanted.has(s.id));
-await writeAnswers(targets);
+const numberBoxes = new Map();
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const page = await browser.newPage({
@@ -392,6 +418,7 @@ try {
   for (const sample of targets) {
     await page.setContent(pageHtml(sample), { waitUntil: 'load' });
     const out = new URL(sample.file, HERE);
+    numberBoxes.set(sample.id, await measureNumberBox(page));
     if (sample.file.endsWith('.pdf')) {
       await page.emulateMedia({ media: 'screen' });
       const pdf = await page.pdf({
@@ -418,3 +445,4 @@ try {
 } finally {
   await browser.close();
 }
+await writeAnswers(targets, numberBoxes);

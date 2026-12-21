@@ -15,7 +15,7 @@ export {
   type OptionalTerms,
 } from './account-store';
 export { type CurrentAccount, getCurrentAccount } from './current-account';
-export { canHandleDesigner, ownDesignerCondition } from './designer-scope';
+export { canHandleDesigner, type DesignerScope, ownDesignerCondition } from './designer-scope';
 export {
   ensureAdminPage,
   ensureCustomerPage,

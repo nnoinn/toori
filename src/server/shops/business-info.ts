@@ -14,11 +14,13 @@ import { kstDateKey } from '@/lib/time';
 import { requireAdmin } from '@/server/auth';
 import { assertBusinessDocPath } from '@/server/storage';
 
+import { maskNewBusinessDoc } from './business-doc-intake';
 import {
   BUSINESS_FIELDS,
   BUSINESS_UPDATE_ERRORS,
   type BusinessField,
   lockBusinessInfo,
+  readBusinessInfo,
   saveBusinessUpdate,
 } from './business-info-store';
 import { checkBusinessWithNts, ntsBlockError, ntsFieldsChanged, ntsRecord } from './nts';
@@ -38,7 +40,7 @@ export type UpdateBusinessInfoResponse =
 
 /**
  * 승인된 샵의 사업자 정보를 바꾼다. 바뀐 칸만 저장하고 운영자 작업 기록을 남긴다.
- * 등록증을 바꿨으면 createAdminBusinessDocUploadUrl로 그 샵 폴더에 올린 것인지 확인한다(예전 파일은 지우지 않는다).
+ * 등록증을 바꿨으면 createAdminBusinessDocUploadUrl로 그 샵 폴더에 올린 것인지 확인하고, 주민등록번호 뒷자리가 보이면 가린 파일로 바꿔 저장한다(예전 파일은 지우지 않는다).
  * 사업자등록번호가 바뀌면 지급대행 셀러 상태를 '등록 전'으로 돌린다
  */
 export async function updateShopBusinessInfo(
@@ -62,37 +64,63 @@ export async function updateShopBusinessInfo(
       error: { code: 'INVALID_INPUT', message: '입력한 내용을 다시 확인해 주세요', fieldErrors },
     };
   }
-  const values = checked.data;
+  const values = { ...checked.data };
 
-  return getDb().transaction(async (tx): Promise<UpdateBusinessInfoResponse> => {
-    const current = await lockBusinessInfo(tx, id.data);
-    if (!current) return fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);
-    if (current.status !== 'approved') {
+  // 1. 잠그지 않고 읽어 무엇이 바뀌는지 본다. 국세청·AI는 몇 초에서 수십 초가 걸리고, 손님의 시간대 예약도 샵 줄을
+  //    잠그므로(#885) 외부 확인은 모두 트랜잭션 밖에서 먼저 한다
+  const db = getDb();
+  const current = await readBusinessInfo(db, id.data);
+  if (!current) return fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);
+  if (current.status !== 'approved') {
+    return fail('INVALID_STATUS', BUSINESS_UPDATE_ERRORS.INVALID_STATUS);
+  }
+  // 시드처럼 하이픈을 넣어 저장된 번호도 같은 번호로 본다
+  const saved = {
+    ...current,
+    businessRegistrationNumber: onlyDigits(current.businessRegistrationNumber),
+  };
+  const changed = BUSINESS_FIELDS.filter((field) => values[field] !== saved[field]);
+  if (changed.length === 0) return fail('NO_CHANGE', BUSINESS_UPDATE_ERRORS.NO_CHANGE);
+  const docChanged = changed.includes('businessDocPath');
+  if (docChanged) {
+    const doc = await assertBusinessDocPath({ shopId: id.data }, values.businessDocPath);
+    if (!doc.ok) return doc;
+  }
+
+  // 2. 번호·개업일자·대표자 이름을 바꾸면 국세청에 다시 확인한다(#208). 다름·휴폐업이면 저장하지 않는다.
+  //    가리기는 올린 원본을 지우므로, 국세청에서 막힐 저장이면 가리기 전에 끝나게 먼저 한다
+  let nts: ReturnType<typeof ntsRecord> | null = null;
+  if (ntsFieldsChanged(values, saved)) {
+    const check = await checkBusinessWithNts({
+      businessNumber: values.businessRegistrationNumber,
+      openedOn: values.openedOn,
+      representativeName: values.representativeName,
+    });
+    const blocked = ntsBlockError(check);
+    if (blocked) return blocked;
+    nts = ntsRecord(check, now);
+  }
+
+  // 3. 새 등록증이면 주민등록번호 뒷자리가 보이는지 보고, 보이면 가린 파일로 바꿔 저장한다(A-115). 가리지 못하면 저장하지 않는다
+  if (docChanged) {
+    const masked = await maskNewBusinessDoc({
+      ownerId: current.ownerId,
+      path: values.businessDocPath,
+    });
+    if (!masked.ok) return masked;
+    values.businessDocPath = masked.data.path;
+  }
+
+  // 4. 잠그고 저장만 한다. 확인하는 동안 상태나 사업자 정보가 바뀌었으면 저장하지 않는다
+  //    (그때 쓰이지 않게 된 가린 파일은 하루 뒤 정리가 지운다)
+  return db.transaction(async (tx): Promise<UpdateBusinessInfoResponse> => {
+    const locked = await lockBusinessInfo(tx, id.data);
+    if (!locked) return fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);
+    if (locked.status !== 'approved') {
       return fail('INVALID_STATUS', BUSINESS_UPDATE_ERRORS.INVALID_STATUS);
     }
-    // 시드처럼 하이픈을 넣어 저장된 번호도 같은 번호로 본다
-    const saved = {
-      ...current,
-      businessRegistrationNumber: onlyDigits(current.businessRegistrationNumber),
-    };
-    const changed = BUSINESS_FIELDS.filter((field) => values[field] !== saved[field]);
-    if (changed.length === 0) return fail('NO_CHANGE', BUSINESS_UPDATE_ERRORS.NO_CHANGE);
-    if (changed.includes('businessDocPath')) {
-      const doc = await assertBusinessDocPath({ shopId: id.data }, values.businessDocPath);
-      if (!doc.ok) return doc;
-    }
-    // 번호·개업일자·대표자 이름을 바꾸면 국세청에 다시 확인한다(#208). 다름·휴폐업이면 저장하지 않는다.
-    // 운영자가 드물게 하는 일이라 샵을 잠근 채로 부른다(최대 NTS_TIMEOUT_MS)
-    let nts: ReturnType<typeof ntsRecord> | null = null;
-    if (ntsFieldsChanged(values, saved)) {
-      const check = await checkBusinessWithNts({
-        businessNumber: values.businessRegistrationNumber,
-        openedOn: values.openedOn,
-        representativeName: values.representativeName,
-      });
-      const blocked = ntsBlockError(check);
-      if (blocked) return blocked;
-      nts = ntsRecord(check, now);
+    if (BUSINESS_FIELDS.some((field) => locked[field] !== current[field])) {
+      return fail('CHANGED_MEANWHILE', BUSINESS_UPDATE_ERRORS.CHANGED_MEANWHILE);
     }
     await saveBusinessUpdate(tx, {
       shopId: id.data,

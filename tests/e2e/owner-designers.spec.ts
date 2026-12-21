@@ -6,7 +6,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 // - 사진을 고르면 동의 확인(동의 문구 9-3)을 해야 저장된다. E2E의 로컬 Supabase는 Storage를 꺼 두어서(supabase/config.toml)
 //   실제로 올리지는 않고, 동의 없이 [저장]하면 막히는 것까지 본다. 올리기·경로 확인은 actions.test.ts가 본다
 // - 보이는 디자이너끼리 이름이 겹치면 막는다
-// - 메뉴가 쓰는 이름은 아직 바꾸지 못하고 직급·소개만 고친다(이름 바꾸기는 다음 PR, 연결 33)
+// - 이름을 바꾸면 그 디자이너의 메뉴에 적힌 이름도 같이 바뀐다(DESIGNER-04)
 // 디자이너가 없는 시드 원장님 L(샘플 헤어 정왕)에서 본다. 메뉴 "커트"(디자이너 이름 없음) 하나.
 // 샵 L은 메뉴 복사·튜토리얼 E2E도 써서, 더한 디자이너와 바꾼 메뉴 디자이너 이름은 끝나면 되돌린다
 const OWNER = 'owner-l';
@@ -16,6 +16,7 @@ const PREFIX = 'E2E ';
 const MINJI = 'E2E 민지';
 const MINJI_RENAMED = 'E2E 민지 원장';
 const SUJIN = 'E2E 수진';
+const SUJIN_RENAMED = 'E2E 수진 디자이너';
 // 1×1 PNG. 고르면 브라우저가 줄여 미리 보여 준다
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -48,7 +49,7 @@ test.afterEach(async () => {
   });
 });
 
-test('원장님이 디자이너를 더하고 고치고 순서를 바꾸며, 사진은 동의를 확인해야 하고 메뉴가 쓰는 이름은 바꾸지 못한다', async ({
+test('원장님이 디자이너를 더하고 고치고 순서를 바꾸며, 사진은 동의를 확인해야 하고 이름을 바꾸면 메뉴의 이름도 바뀐다', async ({
   page,
   context,
   baseURL,
@@ -136,16 +137,15 @@ test('원장님이 디자이너를 더하고 고치고 순서를 바꾸며, 사�
       [MINJI, 1],
     ]);
 
-  // 5. 아무 메뉴도 쓰지 않는 이름은 바꿀 수 있다
+  // 5. 아무 메뉴도 쓰지 않는 이름을 바꾼다
   await rowOf(page, MINJI).getByRole('button', { name: '수정' }).click();
   dialog = page.getByRole('dialog', { name: '디자이너 수정' });
-  await expect(dialog.getByLabel('이름', { exact: true })).toBeEnabled();
   await dialog.getByLabel('이름', { exact: true }).fill(MINJI_RENAMED);
   await dialog.getByRole('button', { name: '저장' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText(`${MINJI_RENAMED} · 실장`)).toBeVisible();
 
-  // 6. 메뉴가 쓰는 이름은 아직 바꾸지 못하고, 직급은 고칠 수 있다
+  // 6. 메뉴가 쓰는 이름을 바꾸면 메뉴에 적힌 이름도 같이 바뀐다
   await withDb(
     (sql) =>
       sql`
@@ -156,16 +156,18 @@ test('원장님이 디자이너를 더하고 고치고 순서를 바꾸며, 사�
   await page.reload();
   await rowOf(page, SUJIN).getByRole('button', { name: '수정' }).click();
   dialog = page.getByRole('dialog', { name: '디자이너 수정' });
-  await expect(dialog.getByLabel('이름', { exact: true })).toBeDisabled();
-  await expect(
-    dialog.getByText('이 이름으로 등록한 메뉴·매물이 있어서 지금은 이름을 바꿀 수 없어요'),
-  ).toBeVisible();
+  await dialog.getByLabel('이름', { exact: true }).fill(SUJIN_RENAMED);
   await dialog.getByLabel('직급 (선택)').fill('디자이너');
   await dialog.getByRole('button', { name: '저장' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText(`${SUJIN} · 디자이너`)).toBeVisible();
+  await expect(page.getByText(`${SUJIN_RENAMED} · 디자이너`)).toBeVisible();
+  const menuDesigner = await withDb(
+    (sql) => sql<{ name: string | null }[]>`
+      select designer_name as name from menus where shop_id = ${shopId} and name = '커트'`,
+  );
+  expect(menuDesigner).toEqual([{ name: SUJIN_RENAMED }]);
   expect(await designersOf(shopId)).toEqual([
-    { name: SUJIN, title: '디자이너', intro: null, photoPath: null, sortOrder: 0 },
+    { name: SUJIN_RENAMED, title: '디자이너', intro: null, photoPath: null, sortOrder: 0 },
     { name: MINJI_RENAMED, title: '실장', intro: '펌·염색 10년', photoPath: null, sortOrder: 1 },
   ]);
 });

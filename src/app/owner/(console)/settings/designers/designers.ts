@@ -21,9 +21,6 @@ export type DesignerPhotoChange =
 export const DESIGNER_ERRORS = {
   NOT_FOUND: '디자이너를 찾을 수 없어요. 새로고침해 주세요',
   NAME_TAKEN: '이미 있는 디자이너 이름이에요. 다른 이름을 적어 주세요',
-  // 이름을 바꾸면 판매 전 매물에 적힌 이름도 같이 바꿔야 해서, 그 함수(연결 33 다음 PR)가 들어올 때까지 막는다(designer-store.ts)
-  NAME_LOCKED:
-    '이 이름으로 등록한 메뉴·매물이 있어서 지금은 이름을 바꿀 수 없어요. 직급·소개·사진은 고칠 수 있어요',
   PHOTO_CONSENT: '디자이너 본인에게 동의를 받았는지 확인해 주세요',
   ORDER_CHANGED:
     '그사이 디자이너 목록이 바뀌어서 순서를 저장하지 못했어요. 지금 목록에서 다시 옮겨 주세요',

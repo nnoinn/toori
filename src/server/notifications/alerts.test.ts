@@ -38,6 +38,10 @@ const {
   notifyAgreedCancelResult,
   notifyInquiryAnswered,
   notifyKeptWindowSlotsReleased,
+  notifyMemberJoined,
+  notifyMemberLeft,
+  notifyMemberManagerChanged,
+  notifyMemberRemoved,
   notifyNoShow,
   notifyNoShowReversed,
   notifyOptionRefundEscalated,
@@ -1060,5 +1064,133 @@ describe('문의 답변 (A-116, #719 문구·주소)', () => {
       await runAfterTasks();
     }
     expect(state.notified).toEqual([]);
+  });
+});
+
+describe('서브관리자가 들어옴 (S-415, #898)', () => {
+  const ROW = {
+    ownerUserId: 'owner-user',
+    name: '김민지',
+    designerName: '민지' as string | null,
+    isManager: false,
+  };
+
+  it('원장님에게 이름과 역할을 알리고 누르면 설정 > 디자이너로 간다. 연결 하나에 한 번이다', async () => {
+    state.row = ROW;
+    notifyMemberJoined(db, 'member-1');
+    expect(state.notified).toEqual([]);
+    await runAfterTasks();
+    expect(state.notified).toEqual([
+      {
+        userId: 'owner-user',
+        accountType: 'owner',
+        event: 'member.joined',
+        dedupeKey: 'member.joined:owner:member-1',
+        title: '김민지님이 들어왔어요',
+        body: '민지 디자이너로 연결됐어요',
+        url: '/owner/settings/designers',
+      },
+    ]);
+  });
+
+  it('매니저면 매니저라고 알리고, 없는 연결이면 보내지 않는다', async () => {
+    const bodies: unknown[] = [];
+    for (const row of [
+      { ...ROW, isManager: true },
+      { ...ROW, designerName: null, isManager: true },
+      null,
+    ]) {
+      state.row = row;
+      state.afterTasks = [];
+      state.notified = [];
+      notifyMemberJoined(db, 'member-1');
+      await runAfterTasks();
+      bodies.push(state.notified.map((sent) => (sent as { body: string }).body));
+    }
+    expect(bodies).toEqual([['민지 디자이너 · 매니저로 연결됐어요'], ['매니저로 연결됐어요'], []]);
+  });
+});
+
+describe('매니저 변경·내보내기·나가기 (S-415, #898)', () => {
+  const ROW = {
+    ownerUserId: 'owner-user',
+    memberUserId: 'staff-user',
+    shopName: '샘플 헤어',
+    name: '김민지',
+    designerName: '민지' as string | null,
+    isManager: false,
+    endedAt: null as Date | null,
+  };
+  const changedAt = new Date('2026-12-20T03:00:00Z');
+  const sentBy = async (row: typeof ROW | null, send: () => void) => {
+    state.row = row;
+    state.afterTasks = [];
+    state.notified = [];
+    send();
+    await runAfterTasks();
+    return state.notified;
+  };
+
+  it('매니저를 켜고 끄면 그 사람에게 바뀔 때마다 알린다. 그사이 연결이 끝났거나 없는 연결이면 보내지 않는다', async () => {
+    const changed = (isManager: boolean) => () =>
+      notifyMemberManagerChanged(db, { memberId: 'member-1', isManager, changedAt });
+    const base = {
+      userId: 'staff-user',
+      accountType: 'owner',
+      event: 'member.manager_changed',
+      dedupeKey: 'member.manager_changed:owner:member-1:2026-12-20T03:00:00.000Z',
+      url: '/owner',
+    };
+    expect(await sentBy(ROW, changed(true))).toEqual([
+      {
+        ...base,
+        title: '매니저가 됐어요',
+        body: '샘플 헤어의 매물·예약·메뉴를 모두 다룰 수 있어요',
+      },
+    ]);
+    expect(await sentBy(ROW, changed(false))).toEqual([
+      {
+        ...base,
+        title: '매니저에서 빠졌어요',
+        body: '샘플 헤어에서 이제 내 디자이너의 매물·예약만 다룰 수 있어요',
+      },
+    ]);
+    expect(await sentBy({ ...ROW, endedAt: changedAt }, changed(true))).toEqual([]);
+    expect(await sentBy(null, changed(true))).toEqual([]);
+  });
+
+  it('내보내면 내보낸 사람에게 연결 하나에 한 번 알린다', async () => {
+    const removed = () => notifyMemberRemoved(db, 'member-1');
+    expect(await sentBy({ ...ROW, endedAt: changedAt }, removed)).toEqual([
+      {
+        userId: 'staff-user',
+        accountType: 'owner',
+        event: 'member.removed',
+        dedupeKey: 'member.removed:owner:member-1',
+        title: '샘플 헤어 연결이 끝났어요',
+        body: '원장님이 연결을 끝냈어요. 다시 들어가려면 새 초대 링크를 받아 주세요',
+        url: '/owner',
+      },
+    ]);
+    expect(await sentBy(null, removed)).toEqual([]);
+  });
+
+  it('나가면 원장님에게 알린다. 디자이너였으면 숨길지 정하는 대시보드로, 매니저만이었으면 설정 > 디자이너로 간다', async () => {
+    const left = () => notifyMemberLeft(db, 'member-1');
+    const ended = { ...ROW, endedAt: changedAt };
+    const base = {
+      userId: 'owner-user',
+      accountType: 'owner',
+      event: 'member.left',
+      dedupeKey: 'member.left:owner:member-1',
+      title: '김민지님이 나갔어요',
+    };
+    expect(await sentBy(ended, left)).toEqual([
+      { ...base, body: '민지 디자이너를 숨길지 정해 주세요', url: '/owner' },
+    ]);
+    expect(await sentBy({ ...ended, designerName: null, isManager: true }, left)).toEqual([
+      { ...base, body: '매니저 연결이 끝났어요', url: '/owner/settings/designers' },
+    ]);
+    expect(await sentBy(null, left)).toEqual([]);
   });
 });

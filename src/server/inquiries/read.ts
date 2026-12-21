@@ -89,7 +89,7 @@ export async function getMyInquiry(inquiryId: string): Promise<Result<MyInquiryD
 }
 
 /**
- * 쓰기 창에 붙일 관련 예약(예약 상세의 [문의하기]). 고객은 본인 예약, 원장님은 본인 샵 예약만.
+ * 쓰기 창에 붙일 관련 예약(예약 상세의 [문의하기]). 고객은 본인 예약, 원장님·매니저는 본인 샵 예약, 디자이너는 그중 자기 예약만.
  * 실패: RESERVATION_NOT_FOUND(없거나 남의 예약), 로그인 실패는 그대로
  */
 export async function getInquiryReservation(
