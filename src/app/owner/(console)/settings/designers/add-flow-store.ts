@@ -39,7 +39,7 @@ export async function importMenusInDb(
 ): Promise<ImportMenusResult> {
   await lockShopRow(db, shopId);
   const shopMenus = await selectMenus(db, shopId);
-  const byId = new Map(shopMenus.filter((menu) => menu.name !== '').map((menu) => [menu.id, menu]));
+  const byId = new Map(shopMenus.filter((menu) => !menu.hidden).map((menu) => [menu.id, menu]));
   const values: MenuValues[] = [];
   const rows: (MenuFieldErrors | null)[] = [];
   for (const item of items) {
@@ -76,7 +76,13 @@ export async function moveUnassignedMenusInDb(
   const found = await db
     .select({ id: designers.id, name: designers.name })
     .from(designers)
-    .where(and(eq(designers.shopId, shopId), inArray(designers.id, designerIds)));
+    .where(
+      and(
+        eq(designers.shopId, shopId),
+        inArray(designers.id, designerIds),
+        isNull(designers.hiddenAt),
+      ),
+    );
   if (found.length !== designerIds.length) return { ok: false, code: 'DESIGNER_NOT_FOUND' };
 
   const menuIds = moves.map((move) => move.menuId);

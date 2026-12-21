@@ -70,7 +70,7 @@ export function importedMenuInput(
   return {
     serviceType: menu.serviceType,
     name: menu.name,
-    listPrice: edit.listPrice.slice(0, -1),
+    listPrice: edit.listPrice,
     durationMinutes: edit.durationMinutes,
     description: menu.description ?? '',
     designer: { kind: 'pick', id: designerId },
