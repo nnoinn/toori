@@ -1,14 +1,14 @@
 // 원장님이 새 등록증을 저장하는 중에 운영자가 승인할 때(AIREVIEW-12, #907)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서 연결을 따로 열고, 만든 데이터를 끝에 지운다.
 
-import { eq, sql } from 'drizzle-orm';
+import { eq, sql, TransactionRollbackError } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { authUsers } from 'drizzle-orm/supabase';
 import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
 import * as schema from '@/db/schema';
-import { adminActions, businessDocWaits, menus, owners, profiles, shops } from '@/db/schema';
+import { businessDocWaits, menus, owners, profiles, shops } from '@/db/schema';
 
 import { createTestShop } from '../../../tests/db/fixtures';
 import { assertLocalTestDb, describeDb } from '../../../tests/db/test-db';
@@ -40,7 +40,6 @@ describeDb('새 등록증 저장과 승인이 겹칠 때 (실제 DB, 연결 여�
     if (!db) return;
     if (shop) {
       await db.transaction(async (tx) => {
-        await tx.delete(adminActions).where(eq(adminActions.targetId, shop.shopId));
         await tx.delete(menus).where(eq(menus.shopId, shop.shopId));
         // 샵을 지우면 대기 줄도 같이 지워진다
         await tx.delete(shops).where(eq(shops.id, shop.shopId));
@@ -84,28 +83,38 @@ describeDb('새 등록증 저장과 승인이 겹칠 때 (실제 DB, 연결 여�
 
     let knowPid!: (pid: number) => void;
     const approvePid = new Promise<number>((resolve) => (knowPid = resolve));
-    const approving = db.transaction(async (tx) => {
-      const [row] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
-      knowPid(row.pid);
-      return reviewShop(tx, {
-        shopId: shop.shopId,
-        adminId: shop.createdBy,
-        decision: 'approve',
+    const results: Awaited<ReturnType<typeof reviewShop>>[] = [];
+    // 승인은 결과만 보고 되돌린다. 운영자 작업 기록은 지울 수 없어서(#372) 저장되면 끝에 샵을 지우지 못한다
+    const approving = db
+      .transaction(async (tx) => {
+        const [row] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+        knowPid(row.pid);
+        results.push(
+          await reviewShop(tx, {
+            shopId: shop.shopId,
+            adminId: shop.createdBy,
+            decision: 'approve',
+          }),
+        );
+        tx.rollback();
+      })
+      .catch((error) => {
+        if (!(error instanceof TransactionRollbackError)) throw error;
       });
-    });
     try {
       await waitForLockWait(await approvePid);
     } finally {
       finish();
     }
 
-    const [, result] = await Promise.all([saving, approving]);
-    expect(result.ok === false && result.error.code).toBe('DOC_MASKING');
-    const [row] = await db
-      .select({ status: shops.status, waiting: businessDocWaits.path })
-      .from(shops)
-      .leftJoin(businessDocWaits, eq(businessDocWaits.shopId, shops.id))
-      .where(eq(shops.id, shop.shopId));
-    expect(row).toEqual({ status: 'pending', waiting: SECOND });
+    await Promise.all([saving, approving]);
+    expect(results.map((result) => (result.ok ? 'ok' : result.error.code))).toEqual([
+      'DOC_MASKING',
+    ]);
+    const [saved] = await db
+      .select({ path: businessDocWaits.path })
+      .from(businessDocWaits)
+      .where(eq(businessDocWaits.shopId, shop.shopId));
+    expect(saved.path).toBe(SECOND);
   });
 });
