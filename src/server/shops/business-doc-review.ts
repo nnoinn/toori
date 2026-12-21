@@ -33,7 +33,7 @@ export type BusinessDocReviewDeps = {
 
 /**
  * 주민등록번호 뒷자리를 어떻게 했는지.
- * none 보이지 않음 / masked 가림 / unchecked 가렸는지 확인하지 못함 / failed 가리지 못함(파일을 지운다)
+ * none 보이지 않음 / masked 가림 / unchecked 칠했지만 가려졌는지 확인하지 못함 / failed 가리지 못함(파일을 지운다)
  */
 export type ResidentNumberResult = 'none' | MaskOutcome['kind'];
 
@@ -44,7 +44,7 @@ export type BusinessDocReview = {
   replacement: AiFile | null;
   /**
    * 뒷자리가 보이는지 확인하지 못했거나, 보이는데 AI를 부르지 못해 가리지 못한 이유. 나중에 다시 하면 될 수 있다.
-   * null이면 결론이 났다(보이지 않음, 가림, 다시 해도 가리지 못함)
+   * null이면 결론이 났다(보이지 않음, 가림, 다시 해도 가리지 못함. 두 모델의 답이 엇갈린 것도 가리지 못함이다)
    */
   wait: Exclude<BusinessDocWaitReason, 'reviewing'> | null;
 };
@@ -94,7 +94,7 @@ export async function reviewBusinessDoc(
   }
 
   if (mask) {
-    const painted = mask.kind !== 'failed' && mask.file !== picture ? mask.file : null;
+    const painted = mask.kind === 'failed' ? null : mask.file;
     const wait = mask.kind === 'failed' && mask.retryable ? 'ai_unavailable' : null;
     return { read, residentNumber: mask.kind, replacement: painted, wait };
   }
