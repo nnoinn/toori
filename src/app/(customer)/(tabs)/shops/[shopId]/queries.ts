@@ -111,7 +111,7 @@ export async function selectVisibleDesigners(
       photoPath: designers.photoPath,
     })
     .from(designers)
-    .where(and(eq(designers.shopId, shopId)))
+    .where(and(eq(designers.shopId, shopId), isNull(designers.hiddenAt)))
     .orderBy(asc(designers.sortOrder), asc(designers.createdAt));
   return rows.map(({ photoPath, ...designer }) => ({
     ...designer,
