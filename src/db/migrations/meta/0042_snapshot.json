@@ -1,5 +1,5 @@
 {
-  "id": "92eab5be-4526-4607-9971-530b3133ab02",
+  "id": "90ff3d81-4e86-4b77-8e9d-0ef6b4f5c4f1",
   "prevId": "ee44a55f-0bff-4ea0-a401-ab7600135a3d",
   "version": "7",
   "dialect": "postgresql",
@@ -1939,7 +1939,7 @@
       "checkConstraints": {
         "cron_runs_job_check": {
           "name": "cron_runs_job_check",
-          "value": "\"cron_runs\".\"job\" in ('payments-sweep', 'reminders', 'settlement-batch', 'slot-digest', 'weekly-suggest', 'condition-alerts')"
+          "value": "\"cron_runs\".\"job\" in ('payments-sweep', 'reminders', 'settlement-batch', 'slot-digest', 'weekly-suggest', 'condition-alerts', 'business-doc-waits')"
         },
         "cron_runs_finished_check": {
           "name": "cron_runs_finished_check",

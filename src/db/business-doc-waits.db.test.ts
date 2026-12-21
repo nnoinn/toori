@@ -2,11 +2,12 @@
 // - 이유는 세 가지만, 다시 해 본 횟수는 0 이상
 // - 대기 중이면 원본 경로와 다음에 할 시각이 있고, 그만뒀으면 둘 다 비어 있다(AIREVIEW-12의 DB 몫: 그만둔 줄에 원본 경로가 남지 않는다)
 // - 샵마다 한 줄이라 새 등록증을 다시 올리면 같은 줄이 새 파일로 바뀐다
+// - 예약 작업 이름에 business-doc-waits(다시 가리기, 10분마다)가 있다
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { businessDocWaits, menus, shops } from '@/db/schema';
+import { businessDocWaits, cronRuns, menus, shops } from '@/db/schema';
 
 import { createTestShop } from '../../tests/db/fixtures';
 import {
@@ -105,6 +106,15 @@ describeDb('등록증 가리기 대기 (실제 DB)', () => {
       await tx.delete(menus).where(eq(menus.shopId, shopId));
       await tx.delete(shops).where(eq(shops.id, shopId));
       expect(await waits()).toEqual([]);
+    });
+  });
+
+  it('예약 작업 이름에 등록증 다시 가리기(business-doc-waits)가 있다', async () => {
+    await withRollback(async (tx) => {
+      const run = (job: string) =>
+        violatedConstraint(tx, (t) => t.insert(cronRuns).values({ job, startedAt: UPLOADED }));
+      expect(await run('business-doc-waits')).toBeUndefined();
+      expect(await run('business-doc-wait')).toBe('cron_runs_job_check');
     });
   });
 });
