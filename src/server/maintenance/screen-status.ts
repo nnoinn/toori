@@ -8,7 +8,6 @@ import { getRequestNow } from '@/lib/request-time';
 import { rememberedMaintenance } from './remembered';
 import {
   holdPauseOf,
-  type MaintenanceBannerText,
   maintenanceBannerText,
   type MaintenancePause,
   type MaintenanceWindow,
@@ -39,9 +38,9 @@ export function getPaymentPauseLabel(): Promise<string | null> {
 }
 
 /** 화면 위 점검 배너 문구. 보일 것이 없으면 null. 공통 UI NoticeBannerSlot이 부른다 */
-export async function getMaintenanceBanner(): Promise<MaintenanceBannerText | null> {
+export async function getMaintenanceBanner(): Promise<string | null> {
   const now = await getRequestNow();
   const switched = switchedPause();
-  if (switched) return { title: pauseLabel(switched, now), detail: null };
+  if (switched) return pauseLabel(switched, now);
   return maintenanceBannerText(await rememberedMaintenance(now), now);
 }

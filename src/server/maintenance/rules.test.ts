@@ -139,14 +139,11 @@ describe('maintenanceBannerText: 화면 위 점검 배너', () => {
   const HOUR = 60 * MINUTE;
   const FULL_WINDOW: MaintenanceWindow = { ...WINDOW, mode: 'full' };
 
-  it('예약한 점검은 시작 24시간 전부터 언제인지와 그동안 취소할 수 없다는 것을 알린다', () => {
-    const text = {
-      title: '12/20(일) 02:00~04:00 서비스 점검이 있어요',
-      detail: '그동안 예약·취소는 할 수 없어요',
-    };
+  it('예약한 점검은 시작 24시간 전부터 언제인지 알린다', () => {
+    const text = '12/20(일) 02:00~04:00 서비스 점검이 있어요';
     expect(maintenanceBannerText(FULL_WINDOW, from(STARTS, -24 * HOUR - 1))).toBeNull();
-    expect(maintenanceBannerText(FULL_WINDOW, from(STARTS, -24 * HOUR))).toEqual(text);
-    expect(maintenanceBannerText(FULL_WINDOW, from(STARTS, -1))).toEqual(text);
+    expect(maintenanceBannerText(FULL_WINDOW, from(STARTS, -24 * HOUR))).toBe(text);
+    expect(maintenanceBannerText(FULL_WINDOW, from(STARTS, -1))).toBe(text);
   });
 
   it('결제만 멈추는 점검이면 결제 점검이라고 하고, 다음 날에 끝나면 (익일)을 붙인다', () => {
@@ -155,16 +152,14 @@ describe('maintenanceBannerText: 화면 위 점검 배너', () => {
       startsAt: new Date('2026-12-20T23:00:00+09:00'),
       endsAt: new Date('2026-12-21T01:00:00+09:00'),
     };
-    expect(maintenanceBannerText(overnight, STARTS)).toEqual({
-      title: '12/20(일) 23:00~01:00(익일) 결제 점검이 있어요',
-      detail: '그동안 예약·취소는 할 수 없어요',
-    });
+    expect(maintenanceBannerText(overnight, STARTS)).toBe(
+      '12/20(일) 23:00~01:00(익일) 결제 점검이 있어요',
+    );
   });
 
   it('하는 동안에는 언제까지인지 알리고, 끝 시각이 되면 사라진다', () => {
-    const during = { title: '결제 점검 중이에요 · 04:00까지', detail: null };
-    expect(maintenanceBannerText(WINDOW, STARTS)).toEqual(during);
-    expect(maintenanceBannerText(WINDOW, from(ENDS, -1))).toEqual(during);
+    expect(maintenanceBannerText(WINDOW, STARTS)).toBe('결제 점검 중이에요 · 04:00까지');
+    expect(maintenanceBannerText(WINDOW, from(ENDS, -1))).toBe('결제 점검 중이에요 · 04:00까지');
     expect(maintenanceBannerText(WINDOW, ENDS)).toBeNull();
     expect(maintenanceBannerText(null, STARTS)).toBeNull();
   });

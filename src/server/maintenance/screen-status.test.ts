@@ -52,10 +52,7 @@ afterEach(() => {
 });
 
 it('점검 전날에는 배너만, 시작 10분 전부터는 [예약하기] 자리, 시작하면 모든 자리에 보인다', async () => {
-  const soon = {
-    title: '12/20(일) 02:00~04:00 결제 점검이 있어요',
-    detail: '그동안 예약·취소는 할 수 없어요',
-  };
+  const soon = '12/20(일) 02:00~04:00 결제 점검이 있어요';
   const during = '결제 점검 중이에요 · 04:00까지';
   expect(await shownAt(kst('20T01:49'))).toEqual({ banner: soon, hold: null, payment: null });
   expect(await shownAt(kst('20T01:50'))).toEqual({
@@ -63,11 +60,7 @@ it('점검 전날에는 배너만, 시작 10분 전부터는 [예약하기] 자�
     hold: '곧 결제 점검을 시작해요 · 04:00까지',
     payment: null,
   });
-  expect(await shownAt(kst('20T02:00'))).toEqual({
-    banner: { title: during, detail: null },
-    hold: during,
-    payment: during,
-  });
+  expect(await shownAt(kst('20T02:00'))).toEqual({ banner: during, hold: during, payment: during });
   expect(await shownAt(kst('20T04:00'))).toEqual({ banner: null, hold: null, payment: null });
 });
 
@@ -90,10 +83,6 @@ it('점검이 없거나 DB를 읽지 못하면 아무것도 보이지 않고 화
 it('비상 스위치로 켜면 DB를 읽지 않고 끝 시각 없이 알린다', async () => {
   vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
   const during = '결제 점검 중이에요';
-  expect(await shownAt(kst('10T00:00'))).toEqual({
-    banner: { title: during, detail: null },
-    hold: during,
-    payment: during,
-  });
+  expect(await shownAt(kst('10T00:00'))).toEqual({ banner: during, hold: during, payment: during });
   expect(state.reads).toBe(0);
 });
