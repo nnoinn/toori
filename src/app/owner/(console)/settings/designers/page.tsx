@@ -4,17 +4,20 @@ import type { Metadata } from 'next';
 import { LoadingCards } from '@/components/ui/state';
 import { getDb } from '@/db';
 import { ensureOwnerPage } from '@/server/auth';
+import { listShopMembers } from '@/server/members';
 
 import { OwnerPage } from '../../owner-page';
+import { DesignerAccountSection } from './designer-account-section';
+import { linkedAccountNames } from './designer-accounts';
 import { DesignerManager } from './designer-manager';
-import { selectDesigners } from './designer-store';
+import { selectDesigners, selectShopApproved } from './designer-store';
 
 export const metadata: Metadata = { title: '디자이너' };
 
 const PAGE_PATH = '/owner/settings/designers';
 
 // 매장 설정 > 디자이너 (S-414). 디자이너를 더하고 고치고(이름·직급·소개·사진) 순서를 정한다.
-// 숨기기·다시 보이게와 메뉴의 디자이너 고르기는 뒤따르는 PR(같은 시간 매물 묶음을 디자이너로 바꾸는 마이그레이션 ②와 같이).
+// 숨기기·다시 보이게는 이 화면에서 하고(#922), 메뉴의 디자이너 고르기는 뒤따르는 PR(같은 시간 매물 묶음을 디자이너로 바꾸는 마이그레이션 ②와 같이).
 // 로그인 확인은 <Suspense> 안에서 한다(기술 가이드 2장). PC 기준
 export default function DesignersPage() {
   return (
@@ -34,6 +37,30 @@ export default function DesignersPage() {
 async function DesignersContent() {
   // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
   const auth = await ensureOwnerPage(PAGE_PATH);
-  const designers = await selectDesigners(getDb(), auth.shopId);
-  return <DesignerManager shopId={auth.shopId} designers={designers} />;
+  const db = getDb();
+  const [designers, approved, members] = await Promise.all([
+    selectDesigners(db, auth.shopId),
+    selectShopApproved(db, auth.shopId),
+    listShopMembers(auth.shopId),
+  ]);
+  return (
+    <div className="flex flex-col gap-6">
+      <DesignerManager
+        shopId={auth.shopId}
+        designers={designers}
+        linkedAccounts={members.ok ? linkedAccountNames(members.data) : {}}
+      />
+      {/* 디자이너 계정 초대(S-415). 이 화면은 원장님만 연다(ensureOwnerPage) */}
+      {members.ok ? (
+        <DesignerAccountSection
+          shopId={auth.shopId}
+          approved={approved}
+          designers={designers
+            .filter((designer) => !designer.hidden)
+            .map((designer) => ({ id: designer.id, name: designer.name }))}
+          view={members.data}
+        />
+      ) : null}
+    </div>
+  );
 }

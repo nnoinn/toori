@@ -23,8 +23,10 @@ import {
   showDesignerFailure,
   showDesignerInDb,
 } from '@/server/designers/hide-store';
-import { assertShopImagePath, STORAGE_BUCKETS } from '@/server/storage';
-import { createSupabaseAdminClient } from '@/server/supabase/admin';
+import { removeDesignerPhotos } from '@/server/designers/photos';
+import { endDesignerMemberInDb } from '@/server/members/end-store';
+import { notifyMemberRemoved } from '@/server/notifications/alerts';
+import { assertShopImagePath } from '@/server/storage';
 
 import { isIdList } from '../reorder';
 import {
@@ -60,7 +62,7 @@ export async function saveDesigner(
   // 내 샵 폴더 경로로 확인한 새 사진. 저장하지 못하면 이것만 지운다(확인하지 못한 경로는 남의 사진일 수 있어서 건드리지 않는다)
   let verifiedUpload: string | null = null;
   const result = await save();
-  if (!result.ok && verifiedUpload) await removeFiles([verifiedUpload]);
+  if (!result.ok && verifiedUpload) await removeDesignerPhotos([verifiedUpload]);
   return result;
 
   async function save(): Promise<SaveDesignerResponse> {
@@ -113,7 +115,8 @@ export async function saveDesigner(
       return nameError(designerNameFailure(error));
     }
     if (!updated.ok) return updated;
-    if (updated.data.replacedPhotoPath) await removeFiles([updated.data.replacedPhotoPath]);
+    if (updated.data.replacedPhotoPath)
+      await removeDesignerPhotos([updated.data.replacedPhotoPath]);
     refresh();
     return { ok: true };
   }
@@ -157,6 +160,7 @@ export async function previewHideDesigner(
 
 /**
  * 디자이너를 숨긴다(지우지 않는다). 그 디자이너의 메뉴도 같이 숨기고 사진 파일을 지운다.
+ * 계정이 연결된 디자이너면 그 연결도 끝나고 그 사람에게 알림이 간다(S-415 내보내기와 같다). 화면은 listShopMembers로 미리 알 수 있다.
  * listings: 판매 전 매물을 모두 마감('close')할지 그대로 둘지('keep'). 판매 전 매물이 없어도 'close'로 부른다.
  * 실제로 숨기고 마감한 수를 돌려준다(미리보기와 다를 수 있다: 그사이 손님이 결제를 시작한 매물은 남긴다)
  */
@@ -171,13 +175,26 @@ export async function hideDesigner(
   if (!isHideListings(listings)) {
     return fail('INVALID_INPUT', DESIGNER_HIDE_ERRORS.INVALID_LISTINGS);
   }
+  const { userId, ownerId } = auth.data;
+  const db = getDb();
   const now = await getRequestNow();
-  const hidden = await getDb().transaction((tx) =>
-    hideDesignerInDb(tx, { shopId, designerId, listings, hiddenBy: auth.data.userId, now }),
-  );
+  const { hidden, endedMemberId } = await db.transaction(async (tx) => {
+    const hidden = await hideDesignerInDb(tx, {
+      shopId,
+      designerId,
+      listings,
+      hiddenBy: userId,
+      now,
+    });
+    const endedMemberId = hidden.ok
+      ? await endDesignerMemberInDb(tx, { shopId, designerId, endedBy: ownerId, now })
+      : null;
+    return { hidden, endedMemberId };
+  });
   if (!hidden.ok) return hidden;
+  if (endedMemberId) notifyMemberRemoved(db, endedMemberId);
   const { photoPath, ...counts } = hidden.data;
-  if (photoPath) await removeFiles([photoPath]);
+  if (photoPath) await removeDesignerPhotos([photoPath]);
   refresh();
   return ok(counts);
 }
@@ -195,15 +212,4 @@ export async function showDesigner(shopId: string, designerId: string): Promise<
   }
   if (shown.ok) refresh();
   return shown;
-}
-
-/**
- * Storage에서 사진 파일을 지운다. DB는 이미 바뀌었으므로 실패해도 화면에는 성공으로 보여주고 기록만 남긴다
- * (남은 파일은 어디서도 가리키지 않아 손님 화면에 나오지 않는다)
- */
-async function removeFiles(paths: string[]) {
-  const { error } = await createSupabaseAdminClient()
-    .storage.from(STORAGE_BUCKETS.shopImages)
-    .remove(paths);
-  if (error) console.error('[designers] Storage 사진 지우기 실패:', paths.length, error.message);
 }

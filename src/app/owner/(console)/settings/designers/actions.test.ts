@@ -35,6 +35,10 @@ const state = vi.hoisted(() => ({
   previewed: [] as unknown[],
   hidden: [] as unknown[],
   hideResult: null as unknown,
+  /** 숨긴 디자이너에 연결돼 있던 계정의 연결 id */
+  connectedMember: null as string | null,
+  ended: [] as unknown[],
+  removedAlerts: [] as unknown[],
   shown: [] as unknown[],
   showError: null as unknown,
   /** 트랜잭션 안에서 불렸는지 */
@@ -102,6 +106,15 @@ vi.mock('@/server/designers/hide-store', () => ({
     throw error;
   },
 }));
+vi.mock('@/server/members/end-store', () => ({
+  endDesignerMemberInDb: async (tx: unknown, end: unknown) => {
+    state.ended.push({ tx, inTransaction: state.inTransaction, end });
+    return state.connectedMember;
+  },
+}));
+vi.mock('@/server/notifications/alerts', () => ({
+  notifyMemberRemoved: (_db: unknown, memberId: string) => state.removedAlerts.push(memberId),
+}));
 vi.mock('./designer-store', () => ({
   insertDesigner: async (_db: unknown, shopId: string, values: unknown, photoPath: unknown) => {
     if (state.insertError) throw state.insertError;
@@ -154,6 +167,9 @@ beforeEach(() => {
   state.previewed = [];
   state.hidden = [];
   state.hideResult = null;
+  state.connectedMember = null;
+  state.ended = [];
+  state.removedAlerts = [];
   state.shown = [];
   state.showError = null;
 });
@@ -380,6 +396,25 @@ describe('hideDesigner·previewHideDesigner·showDesigner', () => {
     state.hideResult = fail('DESIGNER_NOT_FOUND', '디자이너를 찾을 수 없어요');
     expect(await hideDesigner(SHOP, DESIGNER_ID, 'close')).toEqual(state.hideResult);
     expect(state.removed).toEqual([]);
+  });
+
+  it('연결된 계정이 있으면 같은 트랜잭션에서 연결을 끝내고 그 사람에게 알린다. 숨기지 못했으면 연결도 그대로다', async () => {
+    state.hideResult = ok({ ...counts, photoPath: null });
+    expect(await hideDesigner(SHOP, DESIGNER_ID, 'close')).toEqual(ok(counts));
+    expect(state.ended).toEqual([
+      { tx: 'tx', inTransaction: true, end: { ...target, endedBy: 'owner-a', now: NOW } },
+    ]);
+    expect(state.removedAlerts).toEqual([]);
+
+    state.connectedMember = 'member-1';
+    expect(await hideDesigner(SHOP, DESIGNER_ID, 'close')).toEqual(ok(counts));
+    expect(state.removedAlerts).toEqual(['member-1']);
+
+    state.ended = [];
+    state.hideResult = fail('DESIGNER_NOT_FOUND', '디자이너를 찾을 수 없어요');
+    expect(await hideDesigner(SHOP, DESIGNER_ID, 'close')).toEqual(state.hideResult);
+    expect(state.ended).toEqual([]);
+    expect(state.removedAlerts).toEqual(['member-1']);
   });
 
   it('미리보기는 지금 시각으로 세고, 다시 보이게는 트랜잭션 안에서 하고 이름이 겹치면 NAME_TAKEN이다', async () => {
