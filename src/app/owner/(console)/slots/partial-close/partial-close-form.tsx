@@ -4,7 +4,7 @@
 // - 날짜는 매물 등록 달력, 시간은 시간대 매물 시간표를 그대로 쓰고 고른 칸만 톤을 낮춘 붉은 계열로 칠한다(tone="close", 12/6 nnoinn).
 //   지금 올린 매물이 있는 시간은 시간표에 표시하지 않는다(12/2 정민석). 걸리는 매물은 ② 확인에서 보여 준다
 // - 디자이너는 날짜 다음, 시간표 앞에서 고른다(#707 12/2). 매물 등록과 같은 펼치는 이름 목록(designer-filter-menu.tsx)이고
-//   기본은 전체다. 메뉴에 디자이너 이름이 있는 샵만 보인다. 이름 앞뒤에 '디자이너'를 붙이지 않는다(#694 12/2)
+//   기본은 전체고 한 명은 늘 골라 둔다(매물 등록과 다르다). 메뉴에 디자이너 이름이 있는 샵만 보인다. 이름 앞뒤에 '디자이너'를 붙이지 않는다(#694 12/2)
 // - ② 확인은 서버 미리보기(previewPartialClose)다. 마감할 것이 없으면 [마감하기]를 잠근다
 // - 되돌리기는 없다(🟡 #707). [마감하기]를 누르면 바로 저장한다(partialClose)
 // - 예약됨·결제 중이라 남는 매물은 확인 단계와 마감을 마친 화면에서 투리 색 묶음으로 따로 보여 준다(KeptListings, 12/4 nnoinn)
@@ -21,6 +21,7 @@ import { kstDateKey } from '@/lib/time';
 import { ADVANCE_LISTING_DAYS } from '@/server/policy';
 
 import { SlotDateCalendar } from '../slot-date-calendar';
+import type { DesignerPick } from '../designer-filter';
 import { DesignerFilter } from '../designer-filter-menu';
 import { groupByKstDate, startCandidates, type TimeRange } from '../slot-time';
 import { dayCells, rangeLabel, rangesSummary, selectedRanges } from '../window/window-cells';
@@ -57,7 +58,7 @@ export function PartialCloseForm({
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   // 고르는 목록은 이름으로 보여 주고, 서버에는 그 이름의 디자이너 id를 보낸다(S-414)
   const designerNames = [...new Set(designers.map((designer) => designer.name))];
-  const [pickedNames, setPickedNames] = useState<string[]>([]);
+  const [pickedNames, setPickedNames] = useState<DesignerPick>(null);
   const [step, setStep] = useState<Step>({ kind: 'choose' });
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -81,9 +82,13 @@ export function PartialCloseForm({
         startAt: range.start.toISOString(),
         endAt: range.end.toISOString(),
       })),
-      designers: designers
-        .filter((designer) => pickedNames.includes(designer.name))
-        .map((designer) => designer.id),
+      // 서버는 빈 목록을 '모든 디자이너'로 받는다. 목록에서 한 명은 늘 골라져 있어서(keepOne) 빈 목록은 [전체]일 때뿐이다
+      designers:
+        pickedNames === null
+          ? []
+          : designers
+              .filter((designer) => pickedNames.includes(designer.name))
+              .map((designer) => designer.id),
     };
     setMessage(null);
     startTransition(async () => {
@@ -162,6 +167,7 @@ export function PartialCloseForm({
               names={designerNames}
               picked={pickedNames}
               onChange={setPickedNames}
+              keepOne
               note="디자이너 이름이 빈 매물은 늘 같이 마감돼요."
             />
             <p className="text-xs text-muted-foreground">
@@ -243,7 +249,7 @@ function PartialCloseConfirm({
   plan: PartialClosePlan;
   dateKey: string;
   summary: string | null;
-  designerNames: readonly string[];
+  designerNames: DesignerPick;
   pending: boolean;
   message: string | null;
   onBack: () => void;
@@ -259,8 +265,8 @@ function PartialCloseConfirm({
       <CardHeader>
         <CardTitle>② 이렇게 마감할까요?</CardTitle>
         <p className="text-sm text-muted-foreground">
-          {summary} · {designerNames.length === 0 ? '모든 디자이너' : designerNames.join(', ')}.
-          마감한 뒤에는 되돌릴 수 없어요.
+          {summary} · {designerNames === null ? '모든 디자이너' : designerNames.join(', ')}. 마감한
+          뒤에는 되돌릴 수 없어요.
         </p>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">

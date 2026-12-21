@@ -25,8 +25,8 @@ import type { SettlementPreview } from '@/server/settlements';
 
 import { withObjectParticle } from '../../korean';
 import { optionAmountLabel, optionBlocks } from '../settings/menu/menu-options';
-import { designerChoices, filterByDesigners } from './designer-filter';
-import { DesignerFilter } from './designer-filter-menu';
+import { designerChoices, type DesignerPick, filterByDesigners } from './designer-filter';
+import { DesignerFilter, PickDesignerHint } from './designer-filter-menu';
 import { dateKeyLabel, SlotDateCalendar } from './slot-date-calendar';
 import type { SlotMenuOption } from './slot-form';
 import {
@@ -121,9 +121,9 @@ export function MenuStep({
   menus: SlotMenuOption[];
   menuId: string | null;
   onChoose: (id: string) => void;
-  /** 펼치는 이름 목록에서 고른 이름. 빈 목록이면 전체 */
-  designers: readonly string[];
-  onDesignersChange: (picked: string[]) => void;
+  /** 펼치는 이름 목록에서 고른 디자이너 */
+  designers: DesignerPick;
+  onDesignersChange: (picked: DesignerPick) => void;
 }) {
   const shown = filterByDesigners(menus, designers);
   return (
@@ -138,6 +138,7 @@ export function MenuStep({
         />
       </CardHeader>
       <CardContent className="grid grid-cols-2 gap-3">
+        <PickDesignerHint picked={designers} />
         {shown.map((item) => (
           <button
             key={item.id}
