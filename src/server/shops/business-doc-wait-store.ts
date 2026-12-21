@@ -39,7 +39,7 @@ export async function isShopDocWaiting(db: Pick<Db, 'select'>, shopId: string): 
   const rows = await db
     .select({ id: shops.id })
     .from(shops)
-    .where(and(shopId ? undefined : eq(shops.id, shopId), docIsWaiting(db)));
+    .where(and(eq(shops.id, shopId), docIsWaiting(db)));
   return rows.length > 0;
 }
 
@@ -65,7 +65,7 @@ export async function recordBusinessDocIntake(
       path,
       reason: wait,
       uploadedAt: now,
-      attempts: undefined,
+      attempts: 0,
       nextTryAt: nextDocTryAt({ reason: wait, uploadedAt: now, attempts: 0, now }),
       gaveUpAt: null,
     };
@@ -74,7 +74,7 @@ export async function recordBusinessDocIntake(
       .values({ shopId, ...row })
       .onConflictDoUpdate({ target: businessDocWaits.shopId, set: row });
   }
-  return before?.path ? before.path : null;
+  return before?.path && before.path !== path ? before.path : null;
 }
 
 /** 이 샵이 이 파일을 기다리는 줄 */
@@ -98,7 +98,7 @@ export async function holdReviewedDoc(
     const [row] = await tx
       .select({ uploadedAt: businessDocWaits.uploadedAt, attempts: businessDocWaits.attempts })
       .from(businessDocWaits)
-      .where(eq(businessDocWaits.shopId, input.shopId))
+      .where(waitOf(input))
       .for('update');
     if (!row) return false;
     await tx
@@ -117,7 +117,7 @@ export async function clearDocWait(
   db: Pick<Db, 'delete'>,
   input: { shopId: string; path: string },
 ): Promise<void> {
-  await db.delete(businessDocWaits).where(eq(businessDocWaits.shopId, input.shopId));
+  await db.delete(businessDocWaits).where(waitOf(input));
 }
 
 /** 샵의 대기 줄을 파일과 상관없이 지운다(그만둔 줄 포함) */

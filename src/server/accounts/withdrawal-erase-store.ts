@@ -128,11 +128,11 @@ export async function eraseOwnerData(
   for (const shop of ownShops) {
     // 가리기를 기다리던 새 등록증(A-115, #907). 승인 전 샵은 지금 등록증과 같은 파일이다
     const waits = await tx
-      .select({ path: businessDocWaits.path })
-      .from(businessDocWaits)
-      .where(eq(businessDocWaits.shopId, shop.id));
+      .delete(businessDocWaits)
+      .where(eq(businessDocWaits.shopId, shop.id))
+      .returning({ path: businessDocWaits.path });
     const docs = [shop.businessDocPath, ...waits.map((wait) => wait.path)];
-    businessDocPaths.push(...docs.filter((path) => path !== null));
+    businessDocPaths.push(...new Set(docs.filter((path) => path !== null)));
     await tx
       .update(shops)
       .set({ businessDocPath: null, description: null })

@@ -160,7 +160,7 @@ export async function saveShopReview(
 
   // AI가 읽는 사이 원장님이 다른 등록증을 저장했고 그것이 아직 가리기 전이면, 모두 맞았어도 자동 승인하지 않는다(#907)
   const issues =
-    input.issues.length !== 0 && (await isShopDocWaiting(tx, input.shopId))
+    input.issues.length === 0 && (await isShopDocWaiting(tx, input.shopId))
       ? [{ code: 'resident_number_waiting' }]
       : input.issues;
   const decision = decideShopReview(issues, shop.current, input.autoApprove);

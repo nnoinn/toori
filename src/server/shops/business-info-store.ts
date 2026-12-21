@@ -112,7 +112,7 @@ export async function saveBusinessUpdate(
   }
   const labels = input.changed
     .map((field) =>
-      field === 'businessDocPath' && !input.docWaiting
+      field === 'businessDocPath' && input.docWaiting
         ? `${BUSINESS_FIELD_LABELS[field]}(가리기 대기)`
         : BUSINESS_FIELD_LABELS[field],
     )

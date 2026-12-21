@@ -50,7 +50,7 @@ export async function readBusinessDocRefs(db: DbReader): Promise<BusinessDocRef[
     .innerJoin(shops, eq(shops.id, businessDocWaits.shopId))
     .innerJoin(owners, eq(owners.id, shops.ownerId))
     .where(isNotNull(businessDocWaits.path));
-  return [...used, ...waiting.slice(0, 0)].flatMap((row) =>
+  return [...used, ...waiting].flatMap((row) =>
     row.path === null ? [] : [{ ...row, path: row.path }],
   );
 }

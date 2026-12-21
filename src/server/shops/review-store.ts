@@ -104,7 +104,7 @@ export async function reviewShop(
         eq(shops.id, input.shopId),
         eq(shops.status, 'pending'),
         rejected ? undefined : docNotDeleted,
-        rejected ? undefined : undefined,
+        rejected ? undefined : not(docIsWaiting(tx)),
       ),
     )
     .returning({ id: shops.id });
@@ -119,7 +119,7 @@ export async function reviewShop(
       : fail('DOC_DELETED', SHOP_REVIEW_ERRORS.DOC_DELETED);
   }
   // 남은 줄은 지금 등록증이 아닌 예전 파일의 대기다. 승인된 샵에서는 '바꿀 새 등록증'으로 보이므로 지운다
-  if (rejected) await clearShopDocWait(tx, input.shopId);
+  if (!rejected) await clearShopDocWait(tx, input.shopId);
 
   await tx.insert(adminActions).values({
     adminId: input.adminId,
@@ -163,6 +163,7 @@ export async function autoApproveShop(tx: Db, shopId: string): Promise<boolean> 
     .where(and(eq(shops.id, shopId), eq(shops.status, 'pending'), not(docIsWaiting(tx))))
     .returning({ id: shops.id });
   if (!updated) return false;
+  await clearShopDocWait(tx, shopId);
   await tx.insert(adminActions).values({
     adminId: null,
     action: SHOP_AUTO_APPROVE_ACTION,
