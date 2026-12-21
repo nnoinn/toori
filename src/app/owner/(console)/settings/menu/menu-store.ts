@@ -113,10 +113,10 @@ async function resolveDesigners(
     const rows = await db
       .select({ id: designers.id, name: designers.name, hiddenAt: designers.hiddenAt })
       .from(designers)
-      .where(and(inArray(designers.id, pickedIds)))
+      .where(and(eq(designers.shopId, shopId), inArray(designers.id, pickedIds)))
       .for('share');
     for (const row of rows) {
-      if (row.name !== '' || row.id === keepId) picked.set(row.id, row.name);
+      if (row.hiddenAt === null || row.id === keepId) picked.set(row.id, row.name);
     }
   }
   const missing = choices.flatMap((choice, row) =>
