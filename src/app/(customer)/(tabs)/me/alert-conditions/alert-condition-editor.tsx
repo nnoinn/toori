@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { PriceInput } from '@/components/ui/price-input';
 import { MIN_DISCOUNT_OPTIONS } from '@/features/map/filters';
 import { RegionBrowser } from '@/features/map/region-browser';
 import { FEATURED_REGIONS, findRegion, regionFullName } from '@/features/map/regions';
@@ -12,9 +13,7 @@ import { SHOP_CATEGORIES, TIME_FILTER_RANGES } from '@/server/policy';
 import {
   ALERT_CONDITION_EMPTY_NOTE,
   ALERT_CONDITION_PREVIEW_PREFIX,
-  ALERT_PRICE_OPTIONS,
   alertConditionTags,
-  alertPriceLabel,
   isEmptyAlertCondition,
   normalizeAlertCondition,
   WEEKDAY_DISPLAY_ORDER,
@@ -62,7 +61,7 @@ function Field({ title, hint, children }: { title: string; hint?: string; childr
         <span id={id}>{title}</span>
         {hint ? <span className="ml-1.5 font-normal text-muted-foreground">{hint}</span> : null}
       </h4>
-      <div className="flex flex-wrap gap-2" role="group" aria-labelledby={id}>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-labelledby={id}>
         {children}
       </div>
     </div>
@@ -71,7 +70,7 @@ function Field({ title, hint, children }: { title: string; hint?: string; childr
 
 /**
  * 조건 고르기 칸(C-604). [조건 더하기]·[고치기]를 누르면 창을 띄우지 않고 목록 안에서 펼친다(12/5 정찬형).
- * 칸마다 '상관없음'이 있고, 모두 '상관없음'이면 저장할 수 없다(#750 Q2). 요일·시간대는 여러 개, 나머지는 하나를 고른다.
+ * 칸마다 '상관없음'이 있고, 모두 '상관없음'이면 저장할 수 없다(#750 Q2). 요일·시간대는 여러 개, 가격은 직접 적고, 나머지는 하나를 고른다.
  * 저장은 부르는 쪽(onSave)이 서버 함수로 한다. 다른 조건을 열면 key를 바꿔 처음 값에서 다시 시작한다
  */
 export function AlertConditionEditor({
@@ -158,16 +157,18 @@ export function AlertConditionEditor({
         >
           상관없음
         </Chip>
-        {ALERT_PRICE_OPTIONS.map((won) => (
-          <Chip
-            key={won}
-            selected={values.maxSalePrice === won}
+        {/* 최고가를 직접 적는다(12/19 회의). 비우면 '상관없음'이다. 최저가 칸은 DB에 자리가 생기면 더한다 */}
+        <span className="flex items-center gap-2 text-sm">
+          <PriceInput
+            aria-label="최고가"
+            placeholder="최고가"
+            className="w-32"
+            value={values.maxSalePrice}
             disabled={pending}
-            onClick={() => set({ maxSalePrice: won })}
-          >
-            {alertPriceLabel(won)}
-          </Chip>
-        ))}
+            onValueChange={(maxSalePrice) => set({ maxSalePrice })}
+          />
+          이하
+        </span>
       </Field>
       <Field title="동네">
         <Chip

@@ -5,11 +5,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ALERT_CONDITIONS_NEEDS_CONSENT,
-  ALERT_PRICE_OPTIONS,
   alertConditionsFullText,
   alertConditionsRowNote,
   alertConditionTags,
-  alertPriceLabel,
   EMPTY_ALERT_CONDITION,
   isEmptyAlertCondition,
   NIGHT_ALERT_CONSENT_LINES,
@@ -121,18 +119,21 @@ describe('요일', () => {
   });
 });
 
-describe('가격', () => {
-  it('선택지는 2만·3만·5만·10만 원 이하(12/5 정찬형)', () => {
-    expect(ALERT_PRICE_OPTIONS.map(alertPriceLabel)).toEqual([
+describe('가격 꼬리표', () => {
+  const priceTag = (maxSalePrice: number) => alertConditionTags({ ...none, maxSalePrice });
+
+  it('직접 적은 최고가를 필터와 같은 글로 보인다(12/19 회의). 만 원 단위가 아니면 원 단위로 쓴다', () => {
+    expect(priceTag(25000)).toEqual(['25,000원 이하']);
+    expect(priceTag(70000)).toEqual(['7만 원 이하']);
+  });
+
+  it('단추로 고르던 때 저장한 조건도 같은 글로 보인다(2만·3만·5만·10만 원)', () => {
+    expect([20000, 30000, 50000, 100000].flatMap(priceTag)).toEqual([
       '2만 원 이하',
       '3만 원 이하',
       '5만 원 이하',
       '10만 원 이하',
     ]);
-  });
-
-  it('만 원 단위가 아니면 원 단위로 쓴다', () => {
-    expect(alertPriceLabel(25000)).toBe('25,000원 이하');
   });
 });
 

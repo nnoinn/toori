@@ -4,8 +4,8 @@
 // 밤에도 받기는 야간 알림 수신 동의(동의 문구 7-1, 12/7)다
 
 import { MIN_DISCOUNT_OPTIONS, type TimeRangeKey } from '@/features/map/filters';
+import { priceRangeLabel } from '@/features/map/price-range';
 import { findRegion, regionFullName } from '@/features/map/regions';
-import { formatWon } from '@/lib/format';
 import { formatHourLabel } from '@/lib/time';
 import type { AlertConditionInput } from '@/server/notifications/alert-conditions';
 import {
@@ -38,9 +38,6 @@ export const EMPTY_ALERT_CONDITION: AlertConditionValues = {
   category: null,
   minDiscountRate: null,
 };
-
-/** 가격 선택지(할인된 판매가 상한, 원). 화면 설정값(12/5 정찬형): 2만 원은 커트, 5만 원은 네일·염색쯤 */
-export const ALERT_PRICE_OPTIONS = [20000, 30000, 50000, 100000] as const;
 
 /** 요일 이름. 자리가 요일 값(0 일 ~ 6 토)이다 */
 const WEEKDAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'] as const;
@@ -108,11 +105,6 @@ function timeRangeSummary(keys: readonly TimeRangeKey[]): string | null {
   return labels.length > 0 ? labels.join('·') : null;
 }
 
-/** 가격 꼬리표. 만 원 단위면 '3만 원 이하', 아니면 '25,000원 이하' */
-export function alertPriceLabel(won: number): string {
-  return won % 10000 === 0 ? `${won / 10000}만 원 이하` : `${formatWon(won)} 이하`;
-}
-
 /** 동네 꼬리표. 동네 목록에 없으면 코드 그대로(관심 동네와 같다) */
 function regionLabel(code: string): string {
   const region = findRegion(code);
@@ -134,7 +126,7 @@ export function alertConditionTags(values: AlertConditionValues): string[] {
   const tags = [
     weekdaySummary(v.weekdays),
     timeRangeSummary(v.timeRanges),
-    v.maxSalePrice === null ? null : alertPriceLabel(v.maxSalePrice),
+    priceRangeLabel({ min: null, max: v.maxSalePrice }),
     v.sigunguCode === null ? null : regionLabel(v.sigunguCode),
     v.category === null ? null : categoryLabel(v.category),
     v.minDiscountRate === null ? null : discountLabel(v.minDiscountRate),

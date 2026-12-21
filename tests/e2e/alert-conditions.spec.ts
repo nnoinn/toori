@@ -70,7 +70,10 @@ test('조건을 만들고 고치고 지운다. 모두 상관없음이면 저장�
   await field('요일').getByRole('button', { name: '토', exact: true }).click();
   await field('요일').getByRole('button', { name: '일', exact: true }).click();
   await field('시간대').getByRole('button', { name: '저녁' }).click();
-  await field('가격').getByRole('button', { name: '3만 원 이하' }).click();
+  // 가격은 최고가를 직접 적는다. 천 단위 쉼표가 저절로 들어간다
+  const maxPrice = field('가격').getByRole('textbox', { name: '최고가' });
+  await maxPrice.fill('30000');
+  await expect(maxPrice).toHaveValue('30,000');
   await field('동네').getByRole('button', { name: '안산시 상록구' }).click();
   await expect(editor).toContainText('이렇게 받아요 · 주말 · 저녁 · 3만 원 이하 · 안산시 상록구');
   await save.click();
@@ -98,6 +101,8 @@ test('조건을 만들고 고치고 지운다. 모두 상관없음이면 저장�
   // 고치기: 같은 자리에서 펼쳐 업종을 더한다
   await conditionCards(page).getByRole('button', { name: '고치기' }).click();
   const edit = page.getByRole('region', { name: '조건 고치기' });
+  // 저장한 최고가가 칸에 그대로 보인다
+  await expect(edit.getByRole('textbox', { name: '최고가' })).toHaveValue('30,000');
   await edit.getByRole('group', { name: '업종' }).getByRole('button', { name: '미용실' }).click();
   await edit.getByRole('button', { name: '저장하기' }).click();
   await expect(page.getByText('조건을 저장했어요')).toBeVisible();
