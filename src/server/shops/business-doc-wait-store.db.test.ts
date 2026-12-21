@@ -10,6 +10,7 @@ import { createTestShop } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import {
   clearDocWait,
+  docIsWaiting,
   holdReviewedDoc,
   isShopDocWaiting,
   recordBusinessDocIntake,
@@ -163,6 +164,32 @@ describeDb('등록증 가리기 대기 줄 (실제 DB)', () => {
         await clearDocWait(asDb(tx), { shopId, path: SECOND });
         expect(await waitRow(tx, shopId)).toBeNull();
       });
+    });
+  });
+
+  it('docIsWaiting을 고르는 칸으로 써도 그 샵의 지금 등록증만 본다(등록증 열기)', async () => {
+    await withRollback(async (tx) => {
+      const { shopId } = await createTestShop(tx, { businessDocPath: FIRST });
+      const other = await createTestShop(tx, { businessDocPath: FIRST });
+      const replaced = await createTestShop(tx, { businessDocPath: SECOND });
+      for (const id of [shopId, replaced.shopId]) {
+        await recordBusinessDocIntake(asDb(tx), {
+          shopId: id,
+          path: FIRST,
+          wait: 'reviewing',
+          now: NOW,
+        });
+      }
+      const waiting = async (id: string) =>
+        (
+          await tx
+            .select({ waiting: docIsWaiting(asDb(tx)).mapWith(Boolean) })
+            .from(shops)
+            .where(eq(shops.id, id))
+        )[0].waiting;
+      expect(await waiting(shopId)).toBe(true);
+      expect(await waiting(other.shopId)).toBe(false);
+      expect(await waiting(replaced.shopId)).toBe(false);
     });
   });
 
