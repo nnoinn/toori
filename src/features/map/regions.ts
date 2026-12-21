@@ -38,6 +38,60 @@ export function findRegion(code: string): Region | undefined {
   return BY_CODE.get(code);
 }
 
+/** 시·군 하나. 지도를 멀리서 볼 때 이 단위로 묶고 경계를 그린다(12/19 회의) */
+export type City = {
+  /** 안산시 41270, 서울시 11000, 시흥시 41390(구가 없으면 시·군·구 코드 그대로) */
+  code: string;
+  /** 지도에 짧게 보여줄 이름. 예: 안산시, 서울시, 기장군 */
+  name: string;
+  /** 이름표를 놓을 자리. 안의 구 중심들의 가운데 */
+  center: { lat: number; lng: number };
+  /** 안에 든 시·군·구 수. 1이면 구로 나뉘지 않는 시·군 */
+  regionCount: number;
+};
+
+/** 옛 광주광역시의 자치구 5곳. 2026년 7월 통합으로 시·도 이름(전남광주통합특별시)에서는 '광주시'를 만들 수 없다 */
+const GWANGJU_SIDO = '전남광주통합특별시';
+
+/**
+ * 그 시·군·구가 속한 시·군의 코드와 이름.
+ * 일반구(안산시 단원구)는 앞의 시, 자치구(강남구)는 특별시·광역시, 나머지(시흥시·기장군·세종)는 그대로다.
+ * 코드 앞자리만 보고 묶지 않는다. 영동군(43740)과 증평군(43745)처럼 앞 네 자리가 같은 다른 군이 있다
+ */
+function cityKeyOf(region: Region): Pick<City, 'code' | 'name'> {
+  const [first, gu] = region.sigungu.split(' ');
+  if (gu) return { code: `${region.code.slice(0, 4)}0`, name: first };
+  const shortSido = region.sido.replace(/(특별자치|특별|광역)시$/, '시');
+  if (first.endsWith('구')) {
+    const name = region.sido === GWANGJU_SIDO ? '광주시' : shortSido;
+    return { code: `${region.code.slice(0, 2)}000`, name };
+  }
+  return { code: region.code, name: first === region.sido ? shortSido : region.name };
+}
+
+const CITY_BY_REGION = new Map<string, City>();
+{
+  const byCity = new Map<string, { name: string; regions: Region[] }>();
+  for (const region of REGIONS) {
+    const { code, name } = cityKeyOf(region);
+    const city = byCity.get(code) ?? { name, regions: [] };
+    city.regions.push(region);
+    byCity.set(code, city);
+  }
+  for (const [code, { name, regions }] of byCity) {
+    const mean = (pick: (region: Region) => number) =>
+      regions.reduce((sum, region) => sum + pick(region), 0) / regions.length;
+    const center = { lat: mean((r) => r.center.lat), lng: mean((r) => r.center.lng) };
+    const city: City = { code, name, center, regionCount: regions.length };
+    for (const region of regions) CITY_BY_REGION.set(region.code, city);
+  }
+}
+
+/** 시·군·구 코드가 속한 시·군. 목록에 없는 코드는 undefined */
+export function findCity(regionCode: string): City | undefined {
+  return CITY_BY_REGION.get(regionCode);
+}
+
 /** 여러 시·도에 같은 이름이 있는 시·군·구(중구·동구·서구·남구·북구·강서구·고성군) */
 const SHARED_SIGUNGU = new Set(
   REGIONS.map((region) => region.sigungu).filter(
