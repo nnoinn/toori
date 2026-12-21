@@ -1,4 +1,4 @@
-// 원장님이 새 등록증을 저장하는 중에 운영자가 승인할 때(AIREVIEW-12, #907)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
+// 원장님이 새 등록증을 저장하는 중에 운영자가 승인할 때와 정기 작업이 겹칠 때(AIREVIEW-12, #907)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서 연결을 따로 열고, 만든 데이터를 끝에 지운다.
 
 import { eq, sql, TransactionRollbackError } from 'drizzle-orm';
@@ -12,6 +12,7 @@ import { businessDocWaits, menus, owners, profiles, shops } from '@/db/schema';
 
 import { createTestShop } from '../../../tests/db/fixtures';
 import { assertLocalTestDb, describeDb } from '../../../tests/db/test-db';
+import { claimDocWait } from './business-doc-wait-retry-store';
 import { recordBusinessDocIntake } from './business-doc-wait-store';
 import { reviewShop } from './review-store';
 
@@ -22,10 +23,16 @@ const SECOND = 'users/user-1/second.jpg';
 function connect() {
   const url = process.env.TEST_DATABASE_URL!;
   assertLocalTestDb(url);
-  return drizzle(postgres(url, { max: 3, onnotice: () => {} }), { schema, casing: 'snake_case' });
+  // 잠금을 끝없이 기다리면 3초 뒤 실패시킨다(테스트가 멈추지 않게)
+  const client = postgres(url, {
+    max: 3,
+    onnotice: () => {},
+    connection: { lock_timeout: 3000 },
+  });
+  return drizzle(client, { schema, casing: 'snake_case' });
 }
 
-describeDb('새 등록증 저장과 승인이 겹칠 때 (실제 DB, 연결 여러 개)', () => {
+describeDb('가리기 대기가 다른 일과 겹칠 때 (실제 DB, 연결 여러 개)', () => {
   let db: ReturnType<typeof connect>;
   let shop: { shopId: string; createdBy: string };
 
@@ -116,5 +123,20 @@ describeDb('새 등록증 저장과 승인이 겹칠 때 (실제 DB, 연결 여�
       .from(businessDocWaits)
       .where(eq(businessDocWaits.shopId, shop.shopId));
     expect(saved.path).toBe(SECOND);
+  });
+
+  it('정기 작업이 겹쳐도 다른 쪽이 보는 중인 파일은 기다리지 않고 건너뛴다', async () => {
+    const doc = { shopId: shop.shopId, path: SECOND };
+    await recordBusinessDocIntake(db, { ...doc, wait: 'ai_unavailable', now: NOW });
+    await db.transaction(async (other) => {
+      await other
+        .select({ path: businessDocWaits.path })
+        .from(businessDocWaits)
+        .where(eq(businessDocWaits.shopId, shop.shopId))
+        .for('update');
+      expect(await claimDocWait(db, { now: NOW, doc })).toBeNull();
+    });
+    // 다른 쪽이 끝나면 다시 고를 수 있다
+    expect(await claimDocWait(db, { now: NOW, doc })).toMatchObject({ ...doc, attempts: 1 });
   });
 });
