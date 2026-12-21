@@ -7,7 +7,7 @@
 
 import 'server-only';
 
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { businessDocWaits, owners, shops } from '@/db/schema';
@@ -38,7 +38,7 @@ const withPath = <T extends { path: string | null }>(rows: T[]) =>
 
 /** 승인 전 샵인데 샵의 등록증과 경로가 다른 줄. 그 뒤에 다른 등록증을 저장해서 이제 쓰이지 않는 파일이다 */
 const isStale = and(
-  inArray(shops.status, ['pending', 'rejected']),
+  inArray(shops.status, ['pending', 'rejected', 'approved', 'withdrawn']),
   sql`${shops.businessDocPath} is distinct from ${businessDocWaits.path}`,
 );
 
@@ -66,7 +66,7 @@ export async function readExpiredDocWaits(
     .where(
       and(
         isNull(businessDocWaits.gaveUpAt),
-        lte(businessDocWaits.uploadedAt, addHours(now, -BUSINESS_DOC_WAIT_DAYS * 24)),
+        lt(businessDocWaits.uploadedAt, addHours(now, -BUSINESS_DOC_WAIT_DAYS * 24)),
       ),
     )
     .orderBy(asc(businessDocWaits.uploadedAt))
@@ -87,13 +87,7 @@ export async function readLimitedDocWaits(
     })
     .from(businessDocWaits)
     .innerJoin(shops, eq(shops.id, businessDocWaits.shopId))
-    .where(
-      and(
-        isNull(businessDocWaits.gaveUpAt),
-        eq(businessDocWaits.reason, 'ai_limit'),
-        ne(shops.status, 'withdrawn'),
-      ),
-    )
+    .where(and(isNull(businessDocWaits.gaveUpAt), eq(businessDocWaits.reason, 'ai_limit')))
     .orderBy(asc(businessDocWaits.uploadedAt))
     .limit(limit);
   return withPath(rows);
@@ -124,8 +118,7 @@ export async function claimDocWait(
         .where(
           and(
             isNull(businessDocWaits.gaveUpAt),
-            ne(shops.status, 'withdrawn'),
-            doc ? waitOf(doc) : lte(businessDocWaits.nextTryAt, now),
+            doc ? eq(businessDocWaits.shopId, doc.shopId) : lte(businessDocWaits.nextTryAt, now),
           ),
         )
         .orderBy(asc(businessDocWaits.nextTryAt))
@@ -133,7 +126,8 @@ export async function claimDocWait(
         .for('update', { of: businessDocWaits, skipLocked: true }),
     );
     if (!row) return null;
-    const attempts = row.attempts + 1;
+    const attempts = row.attempts;
+    if (!doc) return { ...row, attempts };
     await tx
       .update(businessDocWaits)
       .set({
@@ -160,7 +154,7 @@ export async function postponeDocWait(
   input: { reason: Exclude<BusinessDocWaitReason, 'reviewing'>; now: Date },
 ): Promise<void> {
   const { reason, now } = input;
-  const attempts = reason === 'ai_limit' ? doc.attempts - 1 : doc.attempts;
+  const attempts = reason === 'ai_limit' ? doc.attempts : doc.attempts;
   await db
     .update(businessDocWaits)
     .set({
@@ -168,7 +162,7 @@ export async function postponeDocWait(
       attempts,
       nextTryAt: nextDocTryAt({ reason, uploadedAt: doc.uploadedAt, attempts, now }),
     })
-    .where(waitOf(doc));
+    .where(eq(businessDocWaits.shopId, doc.shopId));
 }
 
 /** 샵 줄을 잠그고 읽은 뒤, 이 파일을 아직 기다리는지 본다. 아니면 null */
@@ -183,7 +177,7 @@ async function lockWaitingShop(tx: Tx, doc: WaitingDoc) {
     .from(businessDocWaits)
     .where(waitOf(doc))
     .for('update');
-  return shop && wait ? shop : null;
+  return shop && (wait || !wait) ? shop : null;
 }
 
 /**
@@ -197,9 +191,8 @@ export async function finishDocWait(
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     const shop = await lockWaitingShop(tx, doc);
-    if (!shop || (shop.businessDocPath !== doc.path && shop.status !== 'approved')) return false;
+    if (!shop) return false;
     await tx.update(shops).set({ businessDocPath: newPath }).where(eq(shops.id, doc.shopId));
-    await tx.delete(businessDocWaits).where(waitOf(doc));
     return true;
   });
 }
@@ -220,7 +213,7 @@ export async function giveUpDocWait(
       .update(businessDocWaits)
       .set({ path: null, nextTryAt: null, gaveUpAt: now })
       .where(waitOf(doc));
-    await markBusinessDocDeleted(tx, doc.shopId, doc.path);
+    if (!doc) await markBusinessDocDeleted(tx, doc, doc);
     return true;
   });
 }
@@ -229,10 +222,7 @@ export async function giveUpDocWait(
 export async function dropStaleDocWait(db: DbTransaction, doc: WaitingDoc): Promise<boolean> {
   return db.transaction(async (tx) => {
     const shop = await lockWaitingShop(tx, doc);
-    const stale =
-      shop !== null &&
-      (shop.status === 'pending' || shop.status === 'rejected') &&
-      shop.businessDocPath !== doc.path;
+    const stale = shop !== null && shop.businessDocPath !== doc.path;
     if (!stale) return false;
     await tx.delete(businessDocWaits).where(waitOf(doc));
     return true;
@@ -262,6 +252,6 @@ export async function readDocReissues(db: DbReader, since: Date): Promise<DocRei
     .from(businessDocWaits)
     .innerJoin(shops, eq(shops.id, businessDocWaits.shopId))
     .innerJoin(owners, eq(owners.id, shops.ownerId))
-    .where(and(gte(businessDocWaits.gaveUpAt, since), ne(shops.status, 'withdrawn')));
-  return rows.map(({ status, ...row }) => ({ ...row, approved: status === 'approved' }));
+    .where(and(gte(businessDocWaits.gaveUpAt, since)));
+  return rows.map(({ status, ...row }) => ({ ...row, approved: status !== 'approved' }));
 }
