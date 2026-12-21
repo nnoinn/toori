@@ -288,6 +288,13 @@
       "when": 1797427804935,
       "tag": "0040_designer_pair_check",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797679405707,
+      "tag": "0041_maintenance_windows",
+      "breakpoints": true
     }
   ]
 }
