@@ -88,8 +88,14 @@ describe('커서', () => {
   });
 
   it('지금 정렬과 다른 커서는 버린다(처음부터)', () => {
-    const raw = encodeCursor({ sort: 'near', value: 100, id: ID });
-    expect(decodeCursor(raw, 'discount')).toBeNull();
+    // 모양은 맞는 커서여야 정렬을 견주는지 볼 수 있다(제 정렬로는 읽힌다)
+    const startAt = '2026-12-20T02:00:00.000Z';
+    const near = encodeCursor({ sort: 'near', value: 100, id: ID, shopId: SHOP, startAt });
+    const cheapest = encodeCursor({ sort: 'cheapest', value: 40, id: ID, startAt });
+    expect(decodeCursor(near, 'near')).not.toBeNull();
+    expect(decodeCursor(near, 'cheapest')).toBeNull();
+    expect(decodeCursor(cheapest, 'cheapest')).not.toBeNull();
+    expect(decodeCursor(cheapest, 'discount')).toBeNull();
   });
 
   it('모양이 이상하면 버린다', () => {
