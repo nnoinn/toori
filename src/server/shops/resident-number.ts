@@ -92,8 +92,11 @@ export type MaskOutcome =
   | { kind: 'masked'; file: AiFile }
   /** 가렸는지 AI로 확인하지 못했다(AI 오류·한도, 또는 두 모델의 답이 다름). 운영자가 등록증을 열어 본다 */
   | { kind: 'unchecked'; file: AiFile }
-  /** 가리지 못했다. 파일을 지우고 다시 올려 달라고 한다 */
-  | { kind: 'failed' };
+  /**
+   * 가리지 못했다. retryable이면 AI를 부르지 못한 것이라 나중에 다시 하면 될 수 있고,
+   * 아니면 자리를 못 찾았거나 칠해도 보여서 다시 해도 같다(파일을 지우고 다시 올려 달라고 한다, 12/19 nnoinn)
+   */
+  | { kind: 'failed'; retryable: boolean };
 
 /**
  * 뒷자리가 보이는 사진을 가린다. found는 등록증을 읽은 모델이 찾은 자리다.
@@ -114,18 +117,20 @@ export async function maskResidentNumber(
     if (seen === null) return { kind: 'unchecked', file: first };
     if (!seen.residentNumberVisible) return { kind: 'masked', file: first };
   }
-  if (!deps.recheck) return { kind: 'failed' };
+  if (!deps.recheck) return { kind: 'failed', retryable: false };
 
   const again = await look(deps.recheck, ownerId, file);
-  if (again === null) return { kind: 'failed' };
+  if (again === null) return { kind: 'failed', retryable: true };
   // 첫 모델은 보인다는데 2차 모델은 원본에도 없다고 한다. 어느 쪽이 맞는지 운영자가 본다
   if (!again.residentNumberVisible) return { kind: 'unchecked', file: first ?? file };
   const boxes = usableBoxes(again.residentNumberBoxes);
-  if (boxes.length === 0) return { kind: 'failed' };
+  if (boxes.length === 0) return { kind: 'failed', retryable: false };
   const second = await deps.paint(file, boxes);
   const seen = await look(deps.recheck, ownerId, second);
   if (seen === null) return { kind: 'unchecked', file: second };
-  return seen.residentNumberVisible ? { kind: 'failed' } : { kind: 'masked', file: second };
+  return seen.residentNumberVisible
+    ? { kind: 'failed', retryable: false }
+    : { kind: 'masked', file: second };
 }
 
 /** 사진에 뒷자리가 보이는지 읽는다. AI를 부르지 못했거나 답을 읽지 못했으면 null */

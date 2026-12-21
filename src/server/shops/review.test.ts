@@ -12,6 +12,7 @@ const SHOP_ID = '2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091';
 const state = vi.hoisted(() => ({
   ownerAuth: null as unknown,
   adminAuth: null as unknown,
+  requireShopMember: vi.fn(),
   requireShopOwner: vi.fn(),
   reviewShop: vi.fn(),
   resubmitShop: vi.fn(),
@@ -41,6 +42,8 @@ vi.mock('@/db', () => ({
   }),
 }));
 vi.mock('@/server/auth', () => ({
+  // 심사 상태는 샵에 연결된 모두가 읽고, 다시 신청은 원장님만 한다(S-415)
+  requireShopMember: state.requireShopMember,
   requireShopOwner: state.requireShopOwner,
   requireAdmin: async () => state.adminAuth,
 }));
@@ -59,6 +62,7 @@ const FORBIDDEN = fail('FORBIDDEN', '접근 권한이 없어요');
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.requireShopMember.mockImplementation(async () => state.ownerAuth);
   state.requireShopOwner.mockImplementation(async () => state.ownerAuth);
   state.ownerAuth = ok({ userId: 'user-1', ownerId: 'owner-1', shopId: SHOP_ID });
   state.adminAuth = ok({ userId: 'admin-1' });
@@ -76,7 +80,7 @@ describe('원장님: getShopReviewStatus·resubmitShopForReview', () => {
     };
     state.readShopReviewStatus.mockResolvedValue(review);
     expect(await getShopReviewStatus(SHOP_ID)).toEqual(ok(review));
-    expect(state.requireShopOwner).toHaveBeenCalledWith(SHOP_ID);
+    expect(state.requireShopMember).toHaveBeenCalledWith(SHOP_ID);
   });
 
   it('다시 신청은 본인 샵 확인 뒤 저장 결과를 그대로 돌려준다', async () => {

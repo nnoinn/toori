@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 import { getDb } from '@/db';
 import { fail, ok, type Result } from '@/lib/result';
-import { requireAdmin, requireShopOwner } from '@/server/auth';
+import { requireAdmin, requireShopMember, requireShopOwner } from '@/server/auth';
 import { notifyShopReviewed } from '@/server/notifications/alerts';
 import { removeBusinessDocFile } from '@/server/storage/business-doc-file';
 
@@ -20,9 +20,9 @@ import {
   type ShopReviewStatus,
 } from './review-store';
 
-/** 원장님 본인 샵의 심사 상태(승인 대기 화면, '매물 등록' 메뉴 잠금) */
+/** 내 샵의 심사 상태(승인 대기 화면, '매물 등록' 메뉴 잠금). 샵에 연결된 모두가 읽는다(S-415) */
 export async function getShopReviewStatus(shopId: string): Promise<Result<ShopReviewStatus>> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopMember(shopId);
   if (!auth.ok) return auth;
   const review = await readShopReviewStatus(getDb(), shopId);
   if (!review) return fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);

@@ -28,10 +28,25 @@ describe('문의하는 계정', () => {
       ok: true,
       data: { kind: 'customer', userId: 'u1', customerId: 'c1' },
     });
-    state.account = { userId: 'u1', mode: 'owner', customerId: 'c1', ownerId: 'o1', shopId: 's1' };
+    state.account = {
+      userId: 'u1',
+      mode: 'owner',
+      customerId: 'c1',
+      ownerId: 'o1',
+      shopId: 's1',
+      shopRole: 'designer',
+      designer: { id: 'd1', name: '민지' },
+    };
     expect(await requireInquirySender()).toEqual({
       ok: true,
-      data: { kind: 'owner', userId: 'u1', ownerId: 'o1', shopId: 's1' },
+      data: {
+        kind: 'owner',
+        userId: 'u1',
+        ownerId: 'o1',
+        shopId: 's1',
+        role: 'designer',
+        designerId: 'd1',
+      },
     });
   });
 
