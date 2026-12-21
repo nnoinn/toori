@@ -3,7 +3,7 @@
 // 뺀 옵션(S-111 ②)은 모양 확인과, 저장이 성공했을 때만 바로 환불을 부르는지 본다(환불 자체는 option-refund-flow.test.ts).
 // 옵션 환불 신청(S-111 ③)은 거절 사유를 저장에 넘기는지와 저장이 답한 결과대로 손님에게 알리는지 본다(답 자체는 visit-store.db.test.ts).
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 
@@ -11,6 +11,15 @@ import { VISIT_ERRORS } from './errors';
 
 const RESERVATION = '5d6e7f80-9a1b-4c2d-8e3f-405162738495';
 const NOW = new Date('2026-11-01T03:00:00.000Z');
+
+/** 자기 예약을 처리하는 디자이너 계정(S-415). 그 디자이너 예약인지는 저장(visit-store)이 본다 */
+const MEMBER = {
+  userId: 'user-1',
+  ownerId: 'owner-1',
+  shopId: 'shop-1',
+  role: 'designer',
+  designerId: 'designer-1',
+};
 
 const state = vi.hoisted(() => ({
   auth: null as unknown,
@@ -40,11 +49,13 @@ vi.mock('@/server/refunds/option-refund-flow', () => ({
   },
 }));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
-vi.mock('@/server/auth', () => ({ requireOwner: async () => state.auth }));
+vi.mock('@/server/auth', () => ({ requireMember: async () => state.auth }));
 const fakeDb = vi.hoisted(() => ({
   transaction: (run: (tx: unknown) => unknown) => run('tx'),
 }));
 vi.mock('@/db', () => ({ getDb: () => fakeDb }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 vi.mock('./visit-store', () => ({
   recordVisitInTx: async (tx: unknown, input: unknown) => {
     state.calls.push({ tx, input });
@@ -55,7 +66,7 @@ vi.mock('./visit-store', () => ({
 const { recordVisit } = await import('./record-visit');
 
 beforeEach(() => {
-  state.auth = ok({ userId: 'user-1', ownerId: 'owner-1', shopId: 'shop-1' });
+  state.auth = ok(MEMBER);
   state.stored = ok({
     reservationId: RESERVATION,
     visitResult: 'no_show',
@@ -77,6 +88,7 @@ describe('recordVisit', () => {
         tx: 'tx',
         input: {
           shopId: 'shop-1',
+          member: MEMBER,
           reservationId: RESERVATION,
           result: 'no_show',
           recordedBy: 'user-1',
@@ -306,5 +318,38 @@ describe('recordVisit', () => {
       );
       expect(state.requestAlerts).toEqual([]);
     });
+  });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['payments_only', 'full'])(
+    '%s이면 옵션을 뺀(바로 환불하는) 방문 완료는 저장하지 않는다',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      expect(
+        await recordVisit({
+          reservationId: RESERVATION,
+          result: 'visited',
+          skippedOptionIds: ['opt-long'],
+        }),
+      ).toMatchObject({ ok: false, error: { code: 'MAINTENANCE' } });
+      expect(state.calls).toEqual([]);
+      expect(state.optionRefunds).toEqual([]);
+    },
+  );
+
+  it('옵션을 빼지 않은 방문 완료와 노쇼는 돈이 움직이지 않아서 점검 중에도 처리한다', async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
+    expect(
+      await recordVisit({ reservationId: RESERVATION, result: 'visited', skippedOptionIds: [] }),
+    ).toEqual(state.stored);
+    expect(await recordVisit({ reservationId: RESERVATION, result: 'no_show' })).toEqual(
+      state.stored,
+    );
+    expect(state.calls).toHaveLength(2);
   });
 });

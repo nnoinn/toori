@@ -28,7 +28,8 @@ vi.mock('@/lib/request-time', () => ({
 vi.mock('@/db', () => ({ getDb: () => 'db' }));
 vi.mock('@/server/auth', () => ({
   requireCustomer: async () => state.customer,
-  requireOwner: async () => state.owner,
+  // 원장님 쪽 알림함은 매니저·디자이너도 자기 것을 본다(S-415)
+  requireMember: async () => state.owner,
 }));
 vi.mock('./inbox-store', async (original) => ({
   ...(await original<typeof import('./inbox-store')>()),

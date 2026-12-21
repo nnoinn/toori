@@ -16,6 +16,8 @@ export * from './fees';
 export * from './filters';
 export * from './holidays';
 export * from './inquiries';
+export * from './maintenance';
+export * from './members';
 export * from './notifications';
 export * from './notices';
 export * from './nts';

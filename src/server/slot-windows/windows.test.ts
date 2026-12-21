@@ -47,6 +47,16 @@ const PERM: ShopMenu = {
   hidden: false,
 };
 
+const OWNER = {
+  userId: 'owner-user',
+  ownerId: 'owner-1',
+  shopId: SHOP,
+  role: 'owner',
+  designerId: null,
+};
+/** 디자이너 민지의 계정(S-415) */
+const DESIGNER = { ...OWNER, role: 'designer', designerId: 'minji' };
+
 const state = vi.hoisted(() => ({
   owner: null as unknown,
   customer: null as unknown,
@@ -63,12 +73,15 @@ const state = vi.hoisted(() => ({
   insertError: null as unknown,
   closed: [] as unknown[],
   closeOutcome: null as unknown,
+  windowDesigners: [] as (string | null)[],
+  settingsCalls: [] as unknown[],
   queued: [] as unknown[],
 }));
 
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => state.now }));
-vi.mock('@/server/auth', () => ({
-  requireShopOwner: async () => state.owner,
+vi.mock('@/server/auth', async () => ({
+  canHandleDesigner: (await import('@/server/auth/designer-scope')).canHandleDesigner,
+  requireShopMember: async () => state.owner,
   requireCustomer: async () => state.customer,
 }));
 vi.mock('@/server/shops', () => ({
@@ -78,9 +91,16 @@ vi.mock('@/server/shops', () => ({
 vi.mock('@/db', () => ({
   getDb: () => ({ transaction: (run: (tx: string) => unknown) => run('tx') }),
 }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 actions.test.ts가 본다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 vi.mock('./store', () => ({
   readWindowShop: async () => ({ businessHours: [], menus: state.menus }),
   readShopBusyWindows: async () => state.busy,
+  readWindowDesignerIds: async () => state.windowDesigners,
+  readLastWindowSettings: async (...args: unknown[]) => {
+    state.settingsCalls.push(args.slice(1));
+    return null;
+  },
   readOccupiedRanges: async () => state.occupied,
   // 목록·상세 읽기는 queries.db.test.ts가 실제 DB로 본다
   readAreaWindows: async () => [],
@@ -124,7 +144,9 @@ const { closeSlotWindow, createSlotWindows, getLastWindowSettings, holdWindowSlo
   await import('./actions');
 
 beforeEach(() => {
-  state.owner = ok({ userId: 'owner-user', ownerId: 'owner-1', shopId: SHOP });
+  state.owner = ok(OWNER);
+  state.windowDesigners = [];
+  state.settingsCalls = [];
   state.customer = ok({ userId: 'customer-user', customerId: 'customer-1' });
   state.approved = ok(null);
   state.publishable = ok(null);
@@ -251,11 +273,38 @@ describe('createSlotWindows (원장님)', () => {
   it('내 샵이 아니거나 입점 승인 전이면 그 실패', async () => {
     state.owner = fail('FORBIDDEN', '권한이 없어요');
     expect(await createSlotWindows(SHOP, input)).toEqual(fail('FORBIDDEN', '권한이 없어요'));
-    state.owner = ok({ userId: 'owner-user', ownerId: 'owner-1', shopId: SHOP });
+    state.owner = ok(OWNER);
     state.approved = fail('SHOP_NOT_APPROVED', '입점 승인 뒤에 올릴 수 있어요');
     expect(await createSlotWindows(SHOP, input)).toEqual(
       fail('SHOP_NOT_APPROVED', '입점 승인 뒤에 올릴 수 있어요'),
     );
+  });
+
+  it('디자이너는 자기 디자이너의 메뉴만 담는다. 다른 디자이너·정하지 않음 메뉴가 하나라도 있으면 MENU_NOT_FOUND이고, 매니저는 모두 담는다(MEMBER-06)', async () => {
+    const create = async (menus: ShopMenu[]) => {
+      const result = await createSlotWindows(SHOP, {
+        ranges: [{ startAt: at('13:00', 13).toISOString(), endAt: at('18:00', 13).toISOString() }],
+        menus: menus.map((menu) => ({ menuId: menu.id, discountRate: 30 })),
+        newCustomerOnly: false,
+      });
+      return result.ok ? 'ok' : result.error.code;
+    };
+    const [mine, other] = [
+      { ...CUT, designerName: '민지', designerId: 'minji' },
+      { ...PERM, designerName: '서연', designerId: 'seoyeon' },
+    ];
+    state.menus = [mine, other];
+    state.owner = ok(DESIGNER);
+    expect(await create([mine, other])).toBe('MENU_NOT_FOUND');
+    expect(await create([other])).toBe('MENU_NOT_FOUND');
+    state.menus = [CUT];
+    expect(await create([CUT])).toBe('MENU_NOT_FOUND');
+    expect(state.inserted).toEqual([]);
+
+    state.menus = [mine, other];
+    expect(await create([mine])).toBe('ok');
+    state.owner = ok({ ...DESIGNER, role: 'manager' });
+    expect(await create([mine, other])).toBe('ok');
   });
 
   it('운영자가 새 매물 게시를 멈춘 샵이면(#373 ④) 그 실패이고 저장하지 않는다', async () => {
@@ -325,11 +374,35 @@ describe('getLastWindowSettings·closeSlotWindow (원장님)', () => {
     );
   });
 
+  it('지난 설정: 부른 계정을 넘겨서 디자이너면 자기 서비스만 읽는다', async () => {
+    state.owner = ok(DESIGNER);
+    expect(await getLastWindowSettings(SHOP)).toEqual(ok(null));
+    expect(state.settingsCalls).toEqual([[SHOP, DESIGNER]]);
+  });
+
+  it('마감: 디자이너는 자기 서비스만 든 시간대만 마감한다. 다른 서비스가 같이 들었으면 WINDOW_SHARED, 자기 서비스가 없으면 WINDOW_NOT_FOUND(MEMBER-06)', async () => {
+    const close = async (designerIds: (string | null)[]) => {
+      state.windowDesigners = designerIds;
+      const result = await closeSlotWindow(SHOP, { windowId, reason: 'mistake' });
+      return result.ok ? 'ok' : result.error.code;
+    };
+    state.owner = ok(DESIGNER);
+    expect(await close(['minji', 'seoyeon'])).toBe('WINDOW_SHARED');
+    expect(await close(['minji', null])).toBe('WINDOW_SHARED');
+    expect(await close(['seoyeon'])).toBe('WINDOW_NOT_FOUND');
+    expect(await close([])).toBe('WINDOW_NOT_FOUND');
+    expect(state.closed).toEqual([]);
+    expect(await close(['minji', 'minji'])).toBe('ok');
+    state.owner = ok({ ...DESIGNER, role: 'manager' });
+    expect(await close(['minji', 'seoyeon'])).toBe('ok');
+    expect(state.closed).toHaveLength(2);
+  });
+
   it('마감: 없는·남의 시간대, 이미 마감·끝난 시간대는 그 코드와 문구로', async () => {
     state.closeOutcome = { ok: false, code: 'WINDOW_NOT_FOUND' };
     expect(await closeSlotWindow(SHOP, { windowId, reason: 'mistake' })).toEqual({
       ok: false,
-      error: { code: 'WINDOW_NOT_FOUND', message: '시간대를 찾을 수 없어요' },
+      error: { code: 'WINDOW_NOT_FOUND', message: '시간대 매물을 찾을 수 없어요' },
     });
     state.closeOutcome = { ok: false, code: 'WINDOW_CLOSED' };
     expect(await closeSlotWindow(SHOP, { windowId, reason: 'mistake' })).toEqual({

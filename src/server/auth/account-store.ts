@@ -241,6 +241,34 @@ function consentOf(userId: string, accountType: AccountType, termsType: Optional
  */
 export const OWNER_TERMS = ['supplier', 'privacy'] as const satisfies readonly TermsType[];
 
+/** 초대 링크로 들어오는 서브관리자의 필수 동의(S-415, 동의 문구 9-1 이용 조건·9-2 개인정보). 원장님 이용약관은 받지 않는다 */
+export const STAFF_TERMS = ['staff', 'privacy'] as const satisfies readonly TermsType[];
+
+/**
+ * 서브관리자(디자이너·매니저)의 원장님 쪽 계정과 동의를 저장한다(S-415). 입점 신청이 아니라서 샵·정산 계좌는 만들지 않는다.
+ * 이미 원장님 쪽 계정이 있으면 아무것도 저장하지 않고 null. 샵 연결은 부르는 쪽(초대 받기)이 같은 트랜잭션에서 만든다
+ */
+export async function saveStaffAccount(
+  tx: Db,
+  input: { userId: string; name: string; phone: string },
+): Promise<{ ownerId: string } | null> {
+  const [owner] = await tx
+    .insert(owners)
+    .values(input)
+    .onConflictDoNothing({ target: owners.userId, where: sql`${owners.withdrawnAt} is null` })
+    .returning({ id: owners.id });
+  if (!owner) return null;
+  await tx.insert(termsAgreements).values(
+    STAFF_TERMS.map((termsType) => ({
+      userId: input.userId,
+      accountType: 'owner' as const,
+      termsType,
+      version: TERMS_VERSIONS[termsType],
+    })),
+  );
+  return { ownerId: owner.id };
+}
+
 export type NewOwnerAccount = {
   userId: string;
   owner: { name: string; phone: string };

@@ -5,6 +5,7 @@ import {
   BellRing,
   CircleAlert,
   ClipboardList,
+  Construction,
   Flag,
   GalleryHorizontal,
   Megaphone,
@@ -40,6 +41,7 @@ export function AdminNav() {
         { href: '/admin/ads', label: '광고', icon: GalleryHorizontal },
         { href: '/admin/settlements', label: '정산', icon: Wallet },
         { href: '/admin/jobs', label: '예약 작업', icon: Timer },
+        { href: '/admin/maintenance', label: '서비스 점검', icon: Construction },
         { href: '/admin/logs', label: '운영자 기록', icon: ScrollText },
       ]}
     />
