@@ -16,6 +16,7 @@ import {
   AUTH_ERRORS,
   getCurrentAccount,
   requireAdmin,
+  requireMember,
   requireShopManager,
   requireShopOwner,
 } from '@/server/auth';
@@ -31,6 +32,7 @@ import {
   type BusinessDocOwner,
   deletedDocOriginalPath,
   newBusinessDocPath,
+  newDesignerPhotoPath,
   newShopImagePath,
   STORAGE_BUCKETS,
   STORAGE_ERRORS,
@@ -49,6 +51,26 @@ export async function createShopImageUploadUrl(
   const file = checkFile(input, UPLOAD_ALLOWED_TYPES, STORAGE_ERRORS.INVALID_FILE_TYPE);
   if (!file.ok) return file;
   return signUpload(STORAGE_BUCKETS.shopImages, newShopImagePath(auth.data.shopId, file.data));
+}
+
+/**
+ * 디자이너 계정이 자기 디자이너 사진을 올릴 주소(S-415, #929). 어느 샵·디자이너인지는 받지 않고 로그인한 계정의 연결로 정한다.
+ * 디자이너에 연결되지 않은 계정(원장님, 매니저만)은 NOT_DESIGNER. shop-images/{shopId}/designers/{designerId}/… 에 올라간다.
+ * 올린 뒤 저장하기 전에 assertDesignerPhotoPath로 경로를 확인한다(샵 사진 경로는 거절한다)
+ */
+export async function createMyDesignerPhotoUploadUrl(
+  input: FileInput,
+): Promise<Result<SignedUpload>> {
+  const auth = await requireMember();
+  if (!auth.ok) return auth;
+  const { shopId, designerId } = auth.data;
+  if (designerId === null) return fail('NOT_DESIGNER', STORAGE_ERRORS.NOT_DESIGNER);
+  const file = checkFile(input, UPLOAD_ALLOWED_TYPES, STORAGE_ERRORS.INVALID_FILE_TYPE);
+  if (!file.ok) return file;
+  return signUpload(
+    STORAGE_BUCKETS.shopImages,
+    newDesignerPhotoPath({ shopId, designerId }, file.data),
+  );
 }
 
 /**
