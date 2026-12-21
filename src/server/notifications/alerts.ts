@@ -4,17 +4,20 @@
 import 'server-only';
 
 import { eq, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { after } from 'next/server';
 
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import type { getDb } from '@/db';
 import {
   customers,
+  designers,
   inquiries,
   orders,
   owners,
   reservations,
   settlementHolds,
+  shopMembers,
   shops,
   slots,
   slotWindows,
@@ -1017,6 +1020,122 @@ export function notifyInquiryAnswered(db: Db, inquiryId: string) {
       title: '문의에 답변이 왔어요',
       body: `${label} 문의에 투리가 답변했어요`,
       url: target.url,
+    });
+  });
+}
+
+/** '들어왔어요' 알림의 본문: 어느 디자이너인지, 매니저인지 */
+export function memberJoinedBody(input: { designerName: string | null; isManager: boolean }) {
+  const roles = [
+    ...(input.designerName === null ? [] : [`${input.designerName} 디자이너`]),
+    ...(input.isManager ? ['매니저'] : []),
+  ];
+  return `${roles.join(' · ')}로 연결됐어요`;
+}
+
+/** 샵 연결 알림에 쓰는 값: 그 샵의 원장님, 연결된 사람(서브관리자)의 이름과 역할, 샵 이름. 끝난 연결도 읽는다. 없는 연결이면 null */
+export async function readMemberAlert(db: Pick<Db, 'select'>, memberId: string) {
+  const staff = alias(owners, 'staff_owners');
+  const [row] = await db
+    .select({
+      ownerUserId: owners.userId,
+      memberUserId: staff.userId,
+      shopName: shops.name,
+      name: staff.name,
+      designerName: designers.name,
+      isManager: shopMembers.isManager,
+      endedAt: shopMembers.endedAt,
+    })
+    .from(shopMembers)
+    .innerJoin(staff, eq(staff.id, shopMembers.ownerId))
+    .innerJoin(shops, eq(shops.id, shopMembers.shopId))
+    .innerJoin(owners, eq(owners.id, shops.ownerId))
+    .leftJoin(designers, eq(designers.id, shopMembers.designerId))
+    .where(eq(shopMembers.id, memberId));
+  return row ?? null;
+}
+
+/** 초대 링크로 서브관리자가 들어왔을 때 원장님에게(S-415, #898). 연결 하나에 한 번. 누르면 설정 > 디자이너로 간다 */
+export function notifyMemberJoined(db: Db, memberId: string) {
+  const event = 'member.joined';
+  sendAfterResponse(event, async () => {
+    const row = await readMemberAlert(db, memberId);
+    if (!row) return;
+    await notify(db, {
+      userId: row.ownerUserId,
+      accountType: 'owner',
+      event,
+      dedupeKey: `${event}:owner:${memberId}`,
+      title: `${row.name}님이 들어왔어요`,
+      body: memberJoinedBody(row),
+      url: '/owner/settings/designers',
+    });
+  });
+}
+
+/** 원장님이 매니저를 켜거나 껐을 때 그 사람에게(S-415). 켜고 끌 때마다 한 번 */
+export function notifyMemberManagerChanged(
+  db: Db,
+  input: { memberId: string; isManager: boolean; changedAt: Date },
+) {
+  const event = 'member.manager_changed';
+  sendAfterResponse(event, async () => {
+    const row = await readMemberAlert(db, input.memberId);
+    // 알림을 보내기 전에 연결이 끝났으면 보내지 않는다(끝난 샵의 알림이 알림함에 남지 않게)
+    if (!row || row.endedAt) return;
+    await notify(db, {
+      userId: row.memberUserId,
+      accountType: 'owner',
+      event,
+      dedupeKey: `${event}:owner:${input.memberId}:${input.changedAt.toISOString()}`,
+      title: input.isManager ? '매니저가 됐어요' : '매니저에서 빠졌어요',
+      body: input.isManager
+        ? `${row.shopName}의 매물·예약·메뉴를 모두 다룰 수 있어요`
+        : `${row.shopName}에서 이제 내 디자이너의 매물·예약만 다룰 수 있어요`,
+      url: '/owner',
+    });
+  });
+}
+
+/** 원장님이 내보냈거나 디자이너를 숨겨서 연결이 끝났을 때 그 사람에게(S-415). 연결 하나에 한 번. 누르면 고르는 화면으로 간다 */
+export function notifyMemberRemoved(db: Db, memberId: string) {
+  const event = 'member.removed';
+  sendAfterResponse(event, async () => {
+    const row = await readMemberAlert(db, memberId);
+    if (!row) return;
+    await notify(db, {
+      userId: row.memberUserId,
+      accountType: 'owner',
+      event,
+      dedupeKey: `${event}:owner:${memberId}`,
+      title: `${row.shopName} 연결이 끝났어요`,
+      body: '원장님이 연결을 끝냈어요. 다시 들어가려면 새 초대 링크를 받아 주세요',
+      // 샵이 없는 계정이면 여기서 고르는 화면으로 간다. 그사이 다른 샵에 들어갔으면 그 샵 대시보드다
+      url: '/owner',
+    });
+  });
+}
+
+/**
+ * 서브관리자가 나갔을 때 원장님에게(S-415). 연결 하나에 한 번.
+ * 디자이너였으면 숨길지 정하는 대시보드로, 매니저만이었으면 설정 > 디자이너로 간다
+ */
+export function notifyMemberLeft(db: Db, memberId: string) {
+  const event = 'member.left';
+  sendAfterResponse(event, async () => {
+    const row = await readMemberAlert(db, memberId);
+    if (!row) return;
+    await notify(db, {
+      userId: row.ownerUserId,
+      accountType: 'owner',
+      event,
+      dedupeKey: `${event}:owner:${memberId}`,
+      title: `${row.name}님이 나갔어요`,
+      body:
+        row.designerName === null
+          ? '매니저 연결이 끝났어요'
+          : `${row.designerName} 디자이너를 숨길지 정해 주세요`,
+      url: row.designerName === null ? '/owner/settings/designers' : '/owner',
     });
   });
 }

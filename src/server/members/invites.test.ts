@@ -7,7 +7,13 @@ import { fail, ok } from '@/lib/result';
 
 import { MEMBER_ERRORS } from './errors';
 import { hashInviteToken, newInviteToken } from './invite-token';
-import { cancelShopInvite, createShopInvite, listShopMembers, readShopInvite } from './invites';
+import {
+  acceptShopInvite,
+  cancelShopInvite,
+  createShopInvite,
+  listShopMembers,
+  readShopInvite,
+} from './invites';
 
 const SHOP_ID = '2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091';
 const DESIGNER_ID = '3c4d5e6f-7081-4923-ab4c-5d6e7f809102';
@@ -26,6 +32,8 @@ const state = vi.hoisted(() => ({
   selectShopInvite: vi.fn(),
   selectOwnerName: vi.fn(),
   hasRestorableWithdrawal: vi.fn(),
+  acceptInviteInDb: vi.fn(),
+  notifyMemberJoined: vi.fn(),
 }));
 
 vi.mock('next/headers', () => ({
@@ -45,6 +53,8 @@ vi.mock('@/server/auth/current-account', () => ({
 vi.mock('@/server/accounts/withdrawal-restore-store', () => ({
   hasRestorableWithdrawal: state.hasRestorableWithdrawal,
 }));
+vi.mock('@/server/notifications/alerts', () => ({ notifyMemberJoined: state.notifyMemberJoined }));
+vi.mock('./accept-store', () => ({ acceptInviteInDb: state.acceptInviteInDb }));
 vi.mock('./invite-store', () => ({
   insertShopInvite: state.insertShopInvite,
   cancelShopInviteInDb: state.cancelShopInviteInDb,
@@ -78,6 +88,7 @@ beforeEach(() => {
   });
   state.selectOwnerName.mockResolvedValue('민지 계정');
   state.hasRestorableWithdrawal.mockResolvedValue(false);
+  state.acceptInviteInDb.mockResolvedValue(ok({ shopId: SHOP_ID, memberId: 'member-1' }));
 });
 
 describe('createShopInvite', () => {
@@ -250,5 +261,99 @@ describe('readShopInvite', () => {
     );
     expect(state.hasRestorableWithdrawal).not.toHaveBeenCalled();
     expect(state.selectOwnerName).not.toHaveBeenCalled();
+  });
+});
+
+describe('acceptShopInvite', () => {
+  const { token, tokenHash } = newInviteToken();
+  const account = (over: object = {}) => ({
+    userId: 'user-9',
+    mode: 'owner',
+    ownerId: null,
+    shopId: null,
+    shopRole: null,
+    ...over,
+  });
+  const person = {
+    name: ' 김민지 ',
+    phone: '01000000000',
+    agreements: { staff: true, privacy: true },
+  } as const;
+
+  it('로그인하지 않았거나 고객·운영자로 들어와 있으면 막고 DB를 보지 않는다', async () => {
+    expect(await acceptShopInvite(token, person)).toEqual(
+      fail('UNAUTHENTICATED', '로그인이 필요해요'),
+    );
+    for (const mode of ['customer', 'admin']) {
+      // 원장님 쪽 계정이 있어도 지금 고객으로 들어와 있으면 받을 수 없다
+      state.account = account({ mode, ownerId: 'owner-9' });
+      expect(await acceptShopInvite(token)).toEqual(
+        fail('WRONG_MODE', '원장님 쪽으로 로그인해야 받을 수 있어요'),
+      );
+    }
+    expect(state.acceptInviteInDb).not.toHaveBeenCalled();
+  });
+
+  it('토큰 모양이 아니면 INVITE_CLOSED', async () => {
+    state.account = account({ ownerId: 'owner-9' });
+    for (const bad of ['', 'abc', undefined as never]) {
+      expect(await acceptShopInvite(bad)).toEqual(
+        fail('INVITE_CLOSED', MEMBER_ERRORS.INVITE_CLOSED),
+      );
+    }
+    expect(state.acceptInviteInDb).not.toHaveBeenCalled();
+  });
+
+  it('계정을 만들 때 이름이 비었거나 휴대폰 번호가 아니면 INVALID_INPUT, 필수 동의가 빠지면 REQUIRED_TERMS_MISSING', async () => {
+    state.account = account();
+    const invalid = fail('INVALID_INPUT', MEMBER_ERRORS.INVALID_INPUT);
+    for (const bad of [
+      { ...person, name: '  ' },
+      { ...person, phone: '0310000000' },
+      { ...person, phone: '전화번호' },
+      { name: person.name, phone: person.phone } as never,
+      null as never,
+    ]) {
+      expect(await acceptShopInvite(token, bad)).toEqual(invalid);
+    }
+    for (const agreements of [
+      { staff: false, privacy: true },
+      { staff: true, privacy: false },
+    ]) {
+      expect(await acceptShopInvite(token, { ...person, agreements: agreements as never })).toEqual(
+        fail('REQUIRED_TERMS_MISSING', '필수 항목에 모두 동의해 주세요'),
+      );
+    }
+    expect(state.acceptInviteInDb).not.toHaveBeenCalled();
+  });
+
+  it('이름의 앞뒤 빈칸을 빼고 번호 모양을 맞춰 넘기고, 들어오면 샵 id를 돌려주고 원장님에게 알린다', async () => {
+    state.account = account();
+    expect(await acceptShopInvite(token, person)).toEqual(ok({ shopId: SHOP_ID }));
+    expect(state.acceptInviteInDb).toHaveBeenCalledWith('tx', {
+      tokenHash,
+      userId: 'user-9',
+      newAccount: { name: '김민지', phone: '010-0000-0000' },
+      now: NOW,
+    });
+    expect(state.notifyMemberJoined).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'member-1');
+  });
+
+  it('원장님 쪽 계정이 이미 있으면 넘어온 이름·번호를 쓰지 않는다', async () => {
+    state.account = account({ ownerId: 'owner-9' });
+    for (const given of [undefined, person, { ...person, name: '' }]) {
+      expect(await acceptShopInvite(token, given)).toEqual(ok({ shopId: SHOP_ID }));
+    }
+    for (const [, input] of state.acceptInviteInDb.mock.calls) {
+      expect(input).toMatchObject({ userId: 'user-9', newAccount: null });
+    }
+  });
+
+  it('받지 못하면 그 이유를 그대로 돌려주고 알림을 보내지 않는다', async () => {
+    state.account = account({ ownerId: 'owner-9' });
+    const denied = fail('OTHER_SHOP_STAFF', MEMBER_ERRORS.OTHER_SHOP_STAFF);
+    state.acceptInviteInDb.mockResolvedValueOnce(denied);
+    expect(await acceptShopInvite(token)).toEqual(denied);
+    expect(state.notifyMemberJoined).not.toHaveBeenCalled();
   });
 });
