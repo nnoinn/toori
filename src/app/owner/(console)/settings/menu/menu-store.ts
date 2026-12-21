@@ -5,7 +5,7 @@
 
 import 'server-only';
 
-import { and, asc, eq, isNotNull, isNull, max, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
 import { designers, menus, shops } from '@/db/schema';
@@ -14,7 +14,7 @@ import type { ExtraOption, ShopCategory } from '@/server/policy';
 import { lockShopRow } from '@/server/slots/same-time';
 
 import { checkReorder } from '../reorder';
-import type { MenuValues } from './menu';
+import type { MenuDesignerChoice, MenuValues } from './menu';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'execute'>;
 
@@ -71,26 +71,87 @@ export async function selectMenus(db: Pick<Db, 'select'>, shopId: string): Promi
   return rows;
 }
 
+/** 고른 디자이너가 그 샵의 보이는 디자이너가 아니어서(그사이 숨김, 다른 샵 디자이너) 저장하지 않았다. rows는 그 줄 번호(0부터) */
+export type MenuDesignerMissing = { ok: false; code: 'DESIGNER_NOT_FOUND'; rows: number[] };
+
+/** 메뉴 줄에 같이 저장하는 디자이너 이름과 디자이너. 둘 다 있거나 둘 다 null이다(DB check menus_designer_pair_check) */
+type DesignerColumns = { designerName: string | null; designerId: string | null };
+
+const NO_DESIGNER_COLUMNS: DesignerColumns = { designerName: null, designerId: null };
+
+/** 메뉴 줄에 그대로 넣는 값. 디자이너는 resolveDesigners가 바꾼 이름·id를 따로 넣는다 */
+function menuColumns(values: MenuValues) {
+  const { serviceType, name, listPrice, durationMinutes, description, extraOptions } = values;
+  return { serviceType, name, listPrice, durationMinutes, description, extraOptions };
+}
+
 /**
- * 메뉴를 보이는 목록 맨 뒤에 더한다. 적은 디자이너 이름은 디자이너 목록과 이어 designer_id를 같이 저장한다(연결 33).
+ * 메뉴에 고른 디자이너를 저장할 이름·id로 바꾼다(S-414, DESIGNER-11·13). 트랜잭션 안에서 부른다.
+ * - 정하지 않음: 둘 다 null
+ * - 목록에서 고른 디자이너: 그 샵의 보이는 디자이너만 받고 지금 이름을 같이 저장한다.
+ *   메뉴를 고칠 때 지금 디자이너(keepId)를 그대로 두면 숨긴 디자이너여도 받는다(숨긴 메뉴의 값만 고쳐도 다시 보이지 않게)
+ * - 새 디자이너: 이름으로 찾거나 만든다(by-name.ts. 같은 이름의 보이는 디자이너가 있으면 그 사람, 숨긴 디자이너뿐이면 다시 보이게)
+ * 받을 수 없는 디자이너가 하나라도 있으면 아무것도 만들지 않고 그 줄 번호를 돌려준다.
+ * 샵 줄을 먼저 잠근다. 디자이너 숨기기도 샵 줄을 잠그므로, 확인한 디자이너가 저장 전에 숨겨지지 않는다
+ */
+async function resolveDesigners(
+  db: Db,
+  shopId: string,
+  choices: readonly MenuDesignerChoice[],
+  keepId: string | null = null,
+): Promise<{ ok: true; columns: DesignerColumns[] } | MenuDesignerMissing> {
+  if (choices.every((choice) => choice.kind === 'none')) {
+    return { ok: true, columns: choices.map(() => NO_DESIGNER_COLUMNS) };
+  }
+  await lockShopRow(db, shopId);
+
+  const pickedIds = [
+    ...new Set(choices.flatMap((choice) => (choice.kind === 'pick' ? [choice.id] : []))),
+  ];
+  const picked = new Map<string, string>();
+  if (pickedIds.length > 0) {
+    const rows = await db
+      .select({ id: designers.id, name: designers.name, hiddenAt: designers.hiddenAt })
+      .from(designers)
+      .where(and(eq(designers.shopId, shopId), inArray(designers.id, pickedIds)))
+      .for('share');
+    for (const row of rows) {
+      if (row.hiddenAt === null || row.id === keepId) picked.set(row.id, row.name);
+    }
+  }
+  const missing = choices.flatMap((choice, row) =>
+    choice.kind === 'pick' && !picked.has(choice.id) ? [row] : [],
+  );
+  if (missing.length > 0) return { ok: false, code: 'DESIGNER_NOT_FOUND', rows: missing };
+
+  const created = await ensureDesignersByName(
+    db,
+    shopId,
+    choices.flatMap((choice) => (choice.kind === 'new' ? [choice.name] : [])),
+  );
+  const columns = choices.map((choice): DesignerColumns => {
+    if (choice.kind === 'none') return NO_DESIGNER_COLUMNS;
+    if (choice.kind === 'pick') {
+      return { designerName: picked.get(choice.id) ?? null, designerId: choice.id };
+    }
+    const id = created.get(choice.name);
+    if (!id) throw new Error('디자이너를 만들지 못했어요');
+    return { designerName: choice.name, designerId: id };
+  });
+  return { ok: true, columns };
+}
+
+/**
+ * 메뉴를 보이는 목록 맨 뒤에 더한다. 고른 디자이너는 이름·id를 같이 저장한다(resolveDesigners).
  * 디자이너를 만들 수 있어서 트랜잭션 안에서 부른다(insertMenus·updateMenu도 같다)
  */
-export async function insertMenu(db: Db, shopId: string, values: MenuValues): Promise<string> {
-  const designerIds = await ensureDesignersByName(db, shopId, [values.designerName]);
-  const [last] = await db
-    .select({ sortOrder: max(menus.sortOrder) })
-    .from(menus)
-    .where(eq(menus.shopId, shopId));
-  const [row] = await db
-    .insert(menus)
-    .values({
-      shopId,
-      ...values,
-      designerId: designerIdOf(designerIds, values.designerName),
-      sortOrder: (last?.sortOrder ?? -1) + 1,
-    })
-    .returning({ id: menus.id });
-  return row.id;
+export async function insertMenu(
+  db: Db,
+  shopId: string,
+  values: MenuValues,
+): Promise<{ ok: true; id: string } | MenuDesignerMissing> {
+  const added = await insertMenus(db, shopId, [values]);
+  return added.ok ? { ok: true, id: added.ids[0] } : added;
 }
 
 /**
@@ -101,13 +162,14 @@ export async function insertMenus(
   db: Db,
   shopId: string,
   values: readonly MenuValues[],
-): Promise<string[]> {
-  if (values.length === 0) return [];
-  const designerIds = await ensureDesignersByName(
+): Promise<{ ok: true; ids: string[] } | MenuDesignerMissing> {
+  if (values.length === 0) return { ok: true, ids: [] };
+  const resolved = await resolveDesigners(
     db,
     shopId,
-    values.map((value) => value.designerName),
+    values.map((value) => value.designer),
   );
+  if (!resolved.ok) return resolved;
   const [last] = await db
     .select({ sortOrder: max(menus.sortOrder) })
     .from(menus)
@@ -118,60 +180,43 @@ export async function insertMenus(
     .values(
       values.map((value, index) => ({
         shopId,
-        ...value,
-        designerId: designerIdOf(designerIds, value.designerName),
+        ...menuColumns(value),
+        ...resolved.columns[index],
         sortOrder: first + index,
       })),
     )
     .returning({ id: menus.id, sortOrder: menus.sortOrder });
-  return rows.toSorted((a, b) => a.sortOrder - b.sortOrder).map((row) => row.id);
+  return {
+    ok: true,
+    ids: rows.toSorted((a, b) => a.sortOrder - b.sortOrder).map((row) => row.id),
+  };
 }
 
 /**
- * 메뉴를 고친다. 그 샵의 메뉴가 아니면 false.
+ * 메뉴를 고친다. 그 샵의 메뉴가 아니면 MENU_NOT_FOUND이고 디자이너도 만들지 않는다.
  * 같은 줄을 고치므로(update) 정가가 바뀌면 DB 트리거가 정가 변경 기록(menu_price_changes, A-113)을 남긴다.
  * 지웠다 새로 넣는 방식으로 바꾸면 기록이 빠진다.
+ * 샵 줄을 먼저 잠근다. 매물을 올릴 때도 샵 줄 다음에 메뉴 줄을 잠가서 서로 기다리다 멈추지 않는다
  */
 export async function updateMenu(
   db: Db,
   shopId: string,
   menuId: string,
   values: MenuValues,
-): Promise<boolean> {
-  const designer = await designerForUpdate(db, shopId, menuId, values.designerName);
-  if (!designer) return false;
-  const rows = await db
-    .update(menus)
-    .set({ ...values, designerId: designer.id })
-    .where(byShopAndId(shopId, menuId))
-    .returning({ id: menus.id });
-  return rows.length > 0;
-}
-
-/** 이름이 비었으면 null('정하지 않음') */
-function designerIdOf(ids: ReadonlyMap<string, string>, name: string | null): string | null {
-  return name === null ? null : (ids.get(name) ?? null);
-}
-
-/**
- * 고친 메뉴에 저장할 디자이너. 이름이 그대로면 지금 디자이너를 쓴다(숨긴 메뉴의 값만 고쳐도 숨긴 디자이너가 다시 보이지 않게).
- * 그 샵의 메뉴가 아니면 null이고 디자이너도 만들지 않는다.
- * 샵 줄을 먼저 잠근다. 매물을 올릴 때도 샵 줄 다음에 메뉴 줄을 잠가서 서로 기다리다 멈추지 않는다
- */
-async function designerForUpdate(
-  db: Db,
-  shopId: string,
-  menuId: string,
-  name: string | null,
-): Promise<{ id: string | null } | null> {
+): Promise<{ ok: true } | { ok: false; code: 'MENU_NOT_FOUND' } | MenuDesignerMissing> {
   await lockShopRow(db, shopId);
   const [current] = await db
-    .select({ name: menus.designerName, id: menus.designerId })
+    .select({ designerId: menus.designerId })
     .from(menus)
     .where(byShopAndId(shopId, menuId));
-  if (!current) return null;
-  if (name !== null && current.name === name && current.id !== null) return { id: current.id };
-  return { id: designerIdOf(await ensureDesignersByName(db, shopId, [name]), name) };
+  if (!current) return { ok: false, code: 'MENU_NOT_FOUND' };
+  const resolved = await resolveDesigners(db, shopId, [values.designer], current.designerId);
+  if (!resolved.ok) return resolved;
+  await db
+    .update(menus)
+    .set({ ...menuColumns(values), ...resolved.columns[0] })
+    .where(byShopAndId(shopId, menuId));
+  return { ok: true };
 }
 
 /** 메뉴 한 개(숨김·다시 보이기 전 확인용). designerHidden은 그 메뉴의 디자이너를 숨겼는지. 그 샵의 메뉴가 아니면 null */

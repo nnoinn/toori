@@ -4,6 +4,7 @@
 import { z } from 'zod';
 
 import { formatWon } from '@/lib/format';
+import { isUuid } from '@/lib/uuid';
 import {
   DESIGNER_NAME_MAX,
   isServiceTypeOf,
@@ -42,6 +43,16 @@ export const MENU_DURATION_OPTIONS: readonly number[] = Array.from(
   (_, index) => (index + 1) * MENU_DURATION.step,
 );
 
+/**
+ * 메뉴의 디자이너(S-414). 디자이너 목록에서 한 명(pick), 고르는 곳에서 이름만 적어 바로 더하는 새 디자이너(new), 또는 '정하지 않음'(none).
+ * '정하지 않음'은 예전의 빈 이름과 같다(같은 시간의 모든 매물과 묶인다, S-110).
+ * 고른 디자이너가 그 샵의 보이는 디자이너인지는 서버가 저장할 때 다시 본다(menu-store, DESIGNER-11)
+ */
+export type MenuDesignerChoice =
+  { kind: 'none' } | { kind: 'pick'; id: string } | { kind: 'new'; name: string };
+
+export const NO_DESIGNER: MenuDesignerChoice = { kind: 'none' };
+
 export type MenuInput = {
   serviceType: string;
   name: string;
@@ -49,24 +60,21 @@ export type MenuInput = {
   listPrice: string;
   durationMinutes: number;
   description: string;
-  /**
-   * 디자이너 이름(S-110, 선택). 비우면 이름 없음이다. 사진으로 읽은 초안(S-109)은 이 칸이 없어서 빈 값으로 본다.
-   * 같은 시간 매물 묶음은 글자가 똑같아야 같은 사람으로 보므로, 화면은 이 샵에서 이미 적은 이름을 골라 쓰게 보여 준다
-   */
-  designerName?: string;
+  /** 디자이너(S-414, 선택). 없으면 '정하지 않음' */
+  designer?: MenuDesignerChoice;
   /** 추가 요금 옵션 줄(S-111 ①, 선택). 사진으로 읽은 초안(S-109)은 이 칸이 없어서 옵션 없음으로 본다 */
   extraOptions?: ExtraOptionInput[];
 };
 
-/** 검사를 통과한 값. DB menus에 그대로 넣는다 */
+/** 검사를 통과한 값. 디자이너는 저장할 때(menu-store) 이름·id로 바꾸고, 나머지는 DB menus에 그대로 넣는다 */
 export type MenuValues = {
   serviceType: ServiceType;
   name: string;
   listPrice: number;
   durationMinutes: number;
   description: string | null;
-  /** 앞뒤 공백을 뺀 이름. 비었으면 null(DB check가 빈 글자·앞뒤 공백을 막는다) */
-  designerName: string | null;
+  /** 새 디자이너 이름은 앞뒤 공백을 뺀 값이다(DB check가 빈 글자·앞뒤 공백을 막는다) */
+  designer: MenuDesignerChoice;
   /** 추가 요금 옵션(S-111 ①). 없으면 빈 목록. 같은 묶음 줄은 붙여 둔다 */
   extraOptions: ExtraOption[];
 };
@@ -84,16 +92,37 @@ const optionInputSchema = z.object({
   group: z.string(),
 });
 
+const designerInputSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('none') }),
+  z.object({ kind: z.literal('pick'), id: z.string() }),
+  z.object({ kind: z.literal('new'), name: z.string() }),
+]);
+
+/** 디자이너 고르기를 검사한다. 고른 디자이너가 있는지는 서버가 저장할 때 본다 */
+function checkDesigner(
+  choice: MenuDesignerChoice,
+): { ok: true; data: MenuDesignerChoice } | { ok: false; message: string } {
+  if (choice.kind === 'none') return { ok: true, data: NO_DESIGNER };
+  if (choice.kind === 'pick') {
+    return isUuid(choice.id)
+      ? { ok: true, data: { kind: 'pick', id: choice.id } }
+      : { ok: false, message: '디자이너를 다시 골라 주세요' };
+  }
+  const name = choice.name.trim();
+  if (!name) return { ok: false, message: '새 디자이너 이름을 입력해 주세요' };
+  // DB char_length처럼 글자 하나(이모지 포함)를 한 글자로 센다(설정 > 디자이너와 같다)
+  if (Array.from(name).length > DESIGNER_NAME_MAX)
+    return { ok: false, message: `디자이너 이름은 ${DESIGNER_NAME_MAX}자까지 쓸 수 있어요` };
+  return { ok: true, data: { kind: 'new', name } };
+}
+
 const inputSchema = z.object({
   serviceType: z.string(),
   name: z.string().transform((value) => value.trim()),
   listPrice: z.string().transform((value) => value.replace(/[,\s]/g, '')),
   durationMinutes: z.number(),
   description: z.string().transform((value) => value.trim()),
-  designerName: z
-    .string()
-    .optional()
-    .transform((value) => (value ?? '').trim()),
+  designer: designerInputSchema.optional(),
   extraOptions: z.array(optionInputSchema).max(100).optional(),
 });
 
@@ -127,8 +156,8 @@ export function validateMenu(
   if (value.description.length > MENU_LIMITS.description)
     errors.description = `상세 설명은 ${MENU_LIMITS.description}자까지 쓸 수 있어요`;
 
-  if (value.designerName.length > DESIGNER_NAME_MAX)
-    errors.designerName = `디자이너 이름은 ${DESIGNER_NAME_MAX}자까지 쓸 수 있어요`;
+  const designer = checkDesigner(value.designer ?? NO_DESIGNER);
+  if (!designer.ok) errors.designer = designer.message;
 
   const options = validateExtraOptions(value.extraOptions ?? []);
   if (!options.ok) {
@@ -146,7 +175,7 @@ export function validateMenu(
       listPrice: price,
       durationMinutes: value.durationMinutes,
       description: value.description || null,
-      designerName: value.designerName || null,
+      designer: designer.ok ? designer.data : NO_DESIGNER,
       extraOptions: options.ok ? options.data : [],
     },
   };

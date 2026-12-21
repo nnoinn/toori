@@ -21,14 +21,9 @@ import { SortableList } from '@/components/ui/sortable-list';
 import { EmptyState } from '@/components/ui/state';
 import { Textarea } from '@/components/ui/textarea';
 import { formatDuration, formatWon } from '@/lib/format';
-import {
-  DESIGNER_NAME_MAX,
-  serviceTypeLabel,
-  serviceTypesOf,
-  type ShopCategory,
-} from '@/server/policy';
+import { serviceTypeLabel, serviceTypesOf, type ShopCategory } from '@/server/policy';
 
-import { fieldA11y, FormField, NATIVE_SELECT_CLASS } from '../../../form-field';
+import { fieldA11y, FieldError, FormField, NATIVE_SELECT_CLASS } from '../../../form-field';
 import { ChoiceChips } from '../../choice-chips';
 import { reorderMenus, saveMenu, setMenuHidden } from './actions';
 import {
@@ -39,27 +34,38 @@ import {
   type MenuField,
   type MenuFieldErrors,
   type MenuInput,
+  NO_DESIGNER,
   validateMenu,
 } from './menu';
-import { designerChoices } from '../../slots/designer-filter';
+import { type DesignerOption, DesignerPicker } from './designer-picker';
 import { ExtraOptionsField } from './extra-options-field';
 import { optionInputsFrom } from './menu-options';
 import { MenuPhotoDialog } from './menu-photo-dialog';
 import type { MenuItem } from './menu-store';
-import { NameChoices } from './name-choices';
 
-/** 열 때마다 key를 새로 줘서 창 안 입력값이 이전 것을 이어받지 않게 한다 */
-type Editing = { key: number; menuId: string | null; input: MenuInput } | null;
+/**
+ * 열 때마다 key를 새로 줘서 창 안 입력값이 이전 것을 이어받지 않게 한다.
+ * designers는 그 창에서 고를 수 있는 디자이너(고치는 메뉴의 디자이너를 숨겼으면 그 디자이너도 넣는다)
+ */
+type Editing = {
+  key: number;
+  menuId: string | null;
+  input: MenuInput;
+  designers: readonly DesignerOption[];
+} | null;
 
 export function MenuManager({
   shopId,
   category,
   menus,
+  designers,
   photoReadable = false,
 }: {
   shopId: string;
   category: ShopCategory;
   menus: MenuItem[];
+  /** 샵의 보이는 디자이너(S-414). 메뉴마다 이 중에서 고른다. 없으면 1인 샵(고르는 칸이 없다) */
+  designers: readonly DesignerOption[];
   /** 사진으로 메뉴 등록(S-109)을 쓸 수 있으면 true. 읽기 함수가 없으면 버튼을 숨긴다 */
   photoReadable?: boolean;
 }) {
@@ -70,11 +76,9 @@ export function MenuManager({
 
   const visible = menus.filter((menu) => !menu.hidden);
   const hidden = menus.filter((menu) => menu.hidden);
-  // 이 샵에서 이미 적은 디자이너 이름(S-110 🟡). 숨긴 메뉴의 이름도 넣는다(다시 보이게 할 수 있어서)
-  const designerNames = designerChoices(menus);
-  // 이름이 있는 서비스와 빈 서비스가 섞였으면 안내한다(S-110 🟡): 빈 서비스는 누가 할지 몰라 모든 디자이너와 묶인다
-  const someUnnamed =
-    visible.some((menu) => menu.designerName) && visible.some((menu) => !menu.designerName);
+  // 디자이너를 고른 메뉴와 '정하지 않음' 메뉴가 섞였으면 안내한다(S-110 🟡): '정하지 않음'은 누가 할지 몰라 모든 디자이너와 묶인다
+  const someUnassigned =
+    visible.some((menu) => menu.designerId) && visible.some((menu) => !menu.designerId);
   // 끌어 놓은 순서를 저장하는 동안 먼저 보여준다. 저장이 끝나면 서버가 새로 그린 목록으로,
   // 실패하면 원래 목록(visible)으로 저절로 돌아간다
   const [ordered, setOrdered] = useOptimistic(visible);
@@ -91,9 +95,10 @@ export function MenuManager({
         listPrice: '',
         durationMinutes: MENU_DEFAULT_DURATION_MINUTES,
         description: '',
-        designerName: '',
+        designer: NO_DESIGNER,
         extraOptions: [],
       },
+      designers,
     });
   }
 
@@ -109,9 +114,10 @@ export function MenuManager({
         listPrice: menu.listPrice.toLocaleString('ko-KR'),
         durationMinutes: menu.durationMinutes,
         description: menu.description ?? '',
-        designerName: menu.designerName ?? '',
+        designer: menu.designerId ? { kind: 'pick', id: menu.designerId } : NO_DESIGNER,
         extraOptions: optionInputsFrom(menu.extraOptions),
       },
+      designers: withCurrentDesigner(designers, menu),
     });
   }
 
@@ -171,10 +177,10 @@ export function MenuManager({
         </p>
       ) : null}
 
-      {someUnnamed ? (
+      {someUnassigned ? (
         <p className="rounded-md bg-muted px-4 py-3 text-sm text-muted-foreground">
-          디자이너 이름이 빈 서비스는 누가 할지 몰라서 모든 디자이너와 같은 시간으로 묶여요.
-          디자이너가 여럿이면 서비스마다 이름을 적어 주세요.
+          디자이너를 정하지 않은 메뉴는 같은 시간의 모든 매물과 묶여요. 디자이너가 여럿이면 메뉴마다
+          디자이너를 골라 주세요.
         </p>
       ) : null}
 
@@ -249,7 +255,7 @@ export function MenuManager({
           category={category}
           menuId={editing.menuId}
           initial={editing.input}
-          designerNames={designerNames}
+          designers={editing.designers}
           onClose={() => setEditing(null)}
         />
       ) : null}
@@ -259,11 +265,26 @@ export function MenuManager({
           shopId={shopId}
           category={category}
           existing={visible}
+          designers={designers}
           onClose={() => setPhotoOpen(false)}
         />
       ) : null}
     </div>
   );
+}
+
+/**
+ * 고치는 메뉴의 디자이너가 보이는 목록에 없으면(그사이 디자이너를 숨김) 그 디자이너를 목록 끝에 '숨긴 디자이너'로 넣는다.
+ * 그 메뉴에서는 그대로 둘 수 있고(DESIGNER-13), 다른 메뉴에서는 고를 수 없다
+ */
+function withCurrentDesigner(
+  designers: readonly DesignerOption[],
+  menu: MenuItem,
+): readonly DesignerOption[] {
+  const { designerId, designerName } = menu;
+  if (!designerId || !designerName || designers.some((designer) => designer.id === designerId))
+    return designers;
+  return [...designers, { id: designerId, name: designerName, title: null, hidden: true }];
 }
 
 function MenuSummary({ menu }: { menu: MenuItem }) {
@@ -293,15 +314,15 @@ function MenuDialog({
   category,
   menuId,
   initial,
-  designerNames,
+  designers,
   onClose,
 }: {
   shopId: string;
   category: ShopCategory;
   menuId: string | null;
   initial: MenuInput;
-  /** 이 샵에서 이미 적은 디자이너 이름(S-110 🟡). 눌러서 채운다 */
-  designerNames: readonly string[];
+  /** 고를 수 있는 디자이너(S-414). 없으면 1인 샵 */
+  designers: readonly DesignerOption[];
   onClose: () => void;
 }) {
   const [form, setForm] = useState(initial);
@@ -379,27 +400,17 @@ function MenuDialog({
             />
           </FormField>
 
-          <FormField
-            label="디자이너 이름 (선택)"
-            id={idOf('designerName')}
-            error={errors.designerName}
-          >
-            <Input
-              {...fieldProps('designerName')}
-              placeholder="예: 김민지 실장"
-              maxLength={DESIGNER_NAME_MAX}
-              value={form.designerName ?? ''}
-              onChange={(event) => update('designerName', event.target.value)}
+          <div className="flex flex-col gap-2">
+            <DesignerPicker
+              id={idOf('designer')}
+              label="디자이너"
+              designers={designers}
+              value={form.designer ?? NO_DESIGNER}
+              onChange={(designer) => update('designer', designer)}
+              error={errors.designer}
             />
-          </FormField>
-          <NameChoices
-            label="이미 적은 이름"
-            names={designerNames}
-            value={form.designerName ?? ''}
-            onPick={(name) => update('designerName', name)}
-            className="-mt-2"
-            hint="이름과 직급을 같이 적어 주세요(예: 김민지 실장, 지수 디자이너). 같은 디자이너는 같은 이름으로 적어 주세요. 글자가 같아야 같은 사람으로 봐요. 혼자 하는 샵은 비워 두어도 돼요."
-          />
+            <FieldError id={idOf('designer')} error={errors.designer} />
+          </div>
 
           <div className="flex gap-4">
             <FormField

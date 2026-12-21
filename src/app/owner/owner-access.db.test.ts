@@ -392,6 +392,19 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
       signIn(mine.createdBy, 'owner');
       const results = await callAll({
         saveMenu: () => saveMenu(shopId, other.menuId, MENU_INPUT),
+        // 내 메뉴에 다른 샵의 디자이너를 고르면 막힌다(S-414, DESIGNER-11)
+        saveMenuWithOtherDesigner: () =>
+          saveMenu(shopId, null, {
+            ...MENU_INPUT,
+            designer: { kind: 'pick', id: other.designerId },
+          }),
+        saveMenuToOtherDesigner: () =>
+          saveMenu(shopId, mine.menuId, {
+            ...MENU_INPUT,
+            designer: { kind: 'pick', id: other.designerId },
+          }),
+        saveMenusWithOtherDesigner: () =>
+          saveMenus(shopId, [{ ...MENU_INPUT, designer: { kind: 'pick', id: other.designerId } }]),
         setMenuHidden: () => setMenuHidden(shopId, other.menuId, true),
         reorderMenus: () => reorderMenus(shopId, [mine.menuId, other.menuId]),
         saveDesigner: () =>

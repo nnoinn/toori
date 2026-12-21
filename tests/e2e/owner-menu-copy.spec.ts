@@ -5,11 +5,12 @@ import { tutorialMemoryKey } from '@/app/owner/(console)/tutorial/tutorial-memor
 import { dateLabel, firstOpenDateKey } from './support/dates';
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
-// 메뉴의 디자이너 이름·추가 요금 옵션을 매물에 복사하기(#23 원장님 E2E 14번 흐름, S-106·S-110·S-111 ①).
-// 메뉴·가격표에서 디자이너 이름과 옵션(하나만 고르기 묶음 포함)을 적어 메뉴를 더하면 앞뒤 공백을 빼고 같은 묶음 줄을 붙여 저장하고
-// (MENU-03·04), 그 메뉴로 매물을 올리면 디자이너 이름과 옵션(id까지)을 매물에 복사한다. 메뉴를 고쳐도 올린 매물은 그대로다(SLOT-13·14).
+// 메뉴의 디자이너·추가 요금 옵션을 매물에 복사하기(#23 원장님 E2E 14번 흐름, S-106·S-110·S-111 ①·S-414).
+// 메뉴·가격표에서 새 디자이너 이름과 옵션(하나만 고르기 묶음 포함)을 적어 메뉴를 더하면 디자이너를 같이 만들어 앞뒤 공백을 뺀 이름으로 잇고
+// 같은 묶음 줄을 붙여 저장하고(MENU-03·04, DESIGNER-13), 그 메뉴로 매물을 올리면 디자이너 이름과 옵션(id까지)을 매물에 복사한다.
+// 메뉴를 고쳐도 올린 매물은 그대로다(SLOT-13·14).
 // 매물이 없는 시드 원장님 L(샘플 헤어 정왕, scripts/seed-data.mjs)에서 본다. 시흥시 샵이라 고객 화면에 나오지 않는다.
-// 메뉴 "커트"(디자이너 이름 없음) 하나, 월요일 휴무, 화~토 10:00~20:00, 일 10:00~19:00.
+// 메뉴 "커트"(디자이너 정하지 않음) 하나, 디자이너 없음(1인 샵), 월요일 휴무, 화~토 10:00~20:00, 일 10:00~19:00.
 // 샵 L은 주간 권유·튜토리얼·부분 마감 E2E도 쓴다. E2E는 하나씩 차례로 돌고(playwright.config.ts workers 1),
 // 튜토리얼은 샵 L에 매물이 하나도 없어야 체크 목록이 3/4로 보여서, 더한 메뉴와 올린 매물은 끝나면 모두 지운다
 const OWNER = 'owner-l';
@@ -20,7 +21,12 @@ const DESIGNER = '지수 디자이너';
 const DESIGNER_EDITED = '지수 실장';
 
 type ExtraOption = { id: string; name: string; amount: number; group?: string };
-type MenuRow = { id: string; designerName: string | null; extraOptions: ExtraOption[] };
+type MenuRow = {
+  id: string;
+  designerName: string | null;
+  designerId: string | null;
+  extraOptions: ExtraOption[];
+};
 type SlotRow = {
   status: string;
   menuName: string;
@@ -46,13 +52,13 @@ test.afterEach(async () => {
       select id from menus where shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and name = ${MENU_NAME}`;
     await sql`delete from slots where menu_id in (${menuIds()})`;
     await sql`delete from menus where id in (${menuIds()})`;
-    // 메뉴에 적은 이름으로 디자이너가 만들어진다(연결 33). 디자이너 목록을 보는 owner-designers와 섞이지 않게 지운다
+    // 메뉴 창의 새 디자이너로 디자이너가 만들어진다(S-414). 디자이너 목록을 보는 owner-designers와 섞이지 않게 지운다
     await sql`delete from designers
       where shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and name in (${DESIGNER}, ${DESIGNER_EDITED})`;
   });
 });
 
-test('메뉴에 적은 디자이너 이름과 추가 요금 옵션은 매물을 올릴 때 매물에 그대로 복사되고, 메뉴를 고쳐도 올린 매물은 그대로다', async ({
+test('메뉴에서 정한 디자이너와 추가 요금 옵션은 매물을 올릴 때 매물에 그대로 복사되고, 메뉴를 고쳐도 올린 매물은 그대로다', async ({
   page,
   context,
   baseURL,
@@ -61,19 +67,24 @@ test('메뉴에 적은 디자이너 이름과 추가 요금 옵션은 매물을 
   await markToursSeen(context, shopId);
   await signInAs(context, OWNER, baseURL!);
 
-  // 1. 메뉴·가격표: 디자이너 이름이 빈 "커트" 하나뿐이다
+  // 1. 메뉴·가격표: 디자이너를 정하지 않은 "커트" 하나뿐이다
   await page.goto('/owner/settings/menu');
   await expect(page.getByRole('heading', { name: '메뉴 1개' })).toBeVisible();
-  const unnamedNote = page.getByText(/^디자이너 이름이 빈 서비스는 누가 할지 몰라서/);
-  await expect(unnamedNote).toBeHidden();
+  const unassignedNote = page.getByText(
+    /^디자이너를 정하지 않은 메뉴는 같은 시간의 모든 매물과 묶여요/,
+  );
+  await expect(unassignedNote).toBeHidden();
 
-  // 2. [메뉴 추가]: 펌, 이름, 디자이너 이름(앞뒤 공백), 정가, 2시간, 옵션 3줄
+  // 2. [메뉴 추가]: 펌, 이름, 새 디자이너(앞뒤 공백), 정가, 2시간, 옵션 3줄.
+  // 디자이너가 없는 샵이라 고르는 칸 없이 [+ 디자이너 정하기]만 보인다(DESIGNER-07)
   await page.getByRole('button', { name: '메뉴 추가', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '메뉴 추가' });
   // 서비스 종류 칩은 글자를 누른다(라디오는 화면 읽기용으로 숨겨 두었다)
   await dialog.getByRole('group', { name: '서비스 종류' }).getByText('펌', { exact: true }).click();
   await dialog.getByLabel('서비스 이름').fill(MENU_NAME);
-  await dialog.getByLabel('디자이너 이름 (선택)').fill(`  ${DESIGNER}  `);
+  await expect(dialog.getByLabel('디자이너', { exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: '+ 디자이너 정하기' }).click();
+  await dialog.getByLabel('새 디자이너 이름').fill(`  ${DESIGNER}  `);
   await dialog.getByLabel('정가(원)').fill('80000');
   await expect(dialog.getByLabel('정가(원)')).toHaveValue('80,000');
   await dialog.getByLabel('소요 시간').selectOption('120');
@@ -98,17 +109,18 @@ test('메뉴에 적은 디자이너 이름과 추가 요금 옵션은 매물을 
   await dialog.getByRole('button', { name: '저장', exact: true }).click();
   await expect(dialog).toBeHidden();
 
-  // 3. 목록에 더해지고, 디자이너 이름이 빈 커트와 섞여서 안내가 보인다(S-110 🟡)
+  // 3. 목록에 더해지고, 디자이너를 정하지 않은 커트와 섞여서 안내가 보인다(S-110 🟡)
   await expect(page.getByRole('heading', { name: '메뉴 2개' })).toBeVisible();
   const row = page.getByRole('listitem').filter({ hasText: MENU_NAME });
   await expect(row).toContainText(DESIGNER);
   await expect(row).toContainText('80,000원 · 2시간 · 옵션 3개');
-  await expect(unnamedNote).toBeVisible();
+  await expect(unassignedNote).toBeVisible();
 
-  // 디자이너 이름은 앞뒤 공백을 빼고, 옵션은 같은 묶음 줄을 붙여(어깨 아래·가슴 아래, 클리닉 추가) 새 id로 저장한다
+  // 디자이너는 앞뒤 공백을 뺀 이름으로 만들어 잇고, 옵션은 같은 묶음 줄을 붙여(어깨 아래·가슴 아래, 클리닉 추가) 새 id로 저장한다
   const menu = await menuOf(shopId);
   expect(menu, '더한 메뉴').not.toBeNull();
   expect(menu!.designerName).toBe(DESIGNER);
+  expect(menu!.designerId, '메뉴 창에서 만든 디자이너').toBe(await designerIdOf(shopId, DESIGNER));
   expect(menu!.extraOptions).toEqual([
     { id: expect.any(String), name: '어깨 아래', amount: 10000, group: '기장' },
     { id: expect.any(String), name: '가슴 아래', amount: 20000, group: '기장' },
@@ -161,13 +173,17 @@ test('메뉴에 적은 디자이너 이름과 추가 요금 옵션은 매물을 
     discountRate: 30,
   });
 
-  // 5. 메뉴 수정: 디자이너 이름을 바꾸고, 어깨 아래 금액을 올리고, 클리닉 추가를 지운다
+  // 5. 메뉴 수정: 이제 디자이너가 있어서 고르는 칸이 보이고 지금 디자이너가 골라져 있다.
+  // '+ 새 디자이너'로 다른 디자이너를 더해 바꾸고, 어깨 아래 금액을 올리고, 클리닉 추가를 지운다
   await page.goto('/owner/settings/menu');
   await row.getByRole('button', { name: '수정', exact: true }).click();
   const editDialog = page.getByRole('dialog', { name: '메뉴 수정' });
   await expect(editDialog.getByText('고쳐도 이미 올린 매물은 그대로예요')).toBeVisible();
   await expect(editDialog.getByLabel('옵션 3 이름')).toHaveValue('클리닉 추가');
-  await editDialog.getByLabel('디자이너 이름 (선택)').fill(DESIGNER_EDITED);
+  const designerSelect = editDialog.getByLabel('디자이너', { exact: true });
+  await expect(designerSelect.locator('option:checked')).toHaveText(DESIGNER);
+  await designerSelect.selectOption({ label: '+ 새 디자이너' });
+  await editDialog.getByLabel('새 디자이너 이름').fill(DESIGNER_EDITED);
   await editDialog.getByLabel('옵션 1 금액(원)').fill('12000');
   await editDialog.getByRole('button', { name: '옵션 3 삭제' }).click();
   await editDialog.getByRole('button', { name: '저장', exact: true }).click();
@@ -180,6 +196,7 @@ test('메뉴에 적은 디자이너 이름과 추가 요금 옵션은 매물을 
   expect(edited).toEqual({
     id: menu!.id,
     designerName: DESIGNER_EDITED,
+    designerId: await designerIdOf(shopId, DESIGNER_EDITED),
     extraOptions: [{ ...menu!.extraOptions[0], amount: 12000 }, menu!.extraOptions[1]],
   });
   expect(await slotOf(menu!.id), '메뉴를 고친 뒤 올린 매물').toEqual(slot);
@@ -230,11 +247,22 @@ async function markToursSeen(context: BrowserContext, shopId: string) {
 async function menuOf(shopId: string): Promise<MenuRow | null> {
   return withDb(async (sql) => {
     const rows = await sql<MenuRow[]>`
-      select id, designer_name as "designerName", extra_options as "extraOptions"
+      select id, designer_name as "designerName", designer_id as "designerId",
+        extra_options as "extraOptions"
       from menus
       where shop_id = ${shopId} and name = ${MENU_NAME}`;
     expect(rows.length, '테스트가 더한 메뉴 수').toBeLessThanOrEqual(1);
     return rows[0] ?? null;
+  });
+}
+
+/** 샵 L에서 그 이름의 보이는 디자이너 id(하나여야 한다) */
+async function designerIdOf(shopId: string, name: string): Promise<string> {
+  return withDb(async (sql) => {
+    const rows = await sql<{ id: string }[]>`
+      select id from designers where shop_id = ${shopId} and name = ${name} and hidden_at is null`;
+    expect(rows.length, `디자이너 ${name}`).toBe(1);
+    return rows[0].id;
   });
 }
 

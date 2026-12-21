@@ -88,7 +88,7 @@ export function ServicesStep({
           names={designerChoices(menus)}
           picked={designers}
           onChange={onDesignersChange}
-          note="디자이너 이름이 빈 서비스는 늘 보여요."
+          note="디자이너를 정하지 않은 서비스는 늘 보여요."
         />
         {hiddenChosen > 0 ? (
           <p className="text-sm text-muted-foreground">
