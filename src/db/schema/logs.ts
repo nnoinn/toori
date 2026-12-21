@@ -30,7 +30,7 @@ export const locationUseLogs = pgTable(
 
 /**
  * 예약 작업(src/db/cron/*.sql, 주소 src/app/api/cron/*): 결제 정리 / 리마인드 / 정산 묶기 / 새 매물 알림 /
- * 주간 매물 권유(S-411, 매주 월요일 오전 10시, #626)
+ * 주간 매물 권유(S-411, 매주 월요일 오전 10시, #626) / 조건 알림 / 등록증 다시 가리기
  */
 export const CRON_JOBS = [
   'payments-sweep',
@@ -40,15 +40,10 @@ export const CRON_JOBS = [
   'weekly-suggest',
   // 조건 알림(C-604): 게시 시각이 지난 미리 올린 매물을 5분마다 맞춰 보낸다(#750 12/6 nnoinn, 0032)
   'condition-alerts',
+  // 등록증 다시 가리기(A-115 '가리기 대기'): 가리지 못한 새 등록증을 10분마다 하나씩 다시 가린다(#907 12/19 nnoinn, 0042)
+  'business-doc-waits',
 ] as const;
 export type CronJob = (typeof CRON_JOBS)[number];
-
-/**
- * DB는 받지만 아직 만들지 않은 예약 작업. 등록증 다시 가리기(A-115 '가리기 대기', 10분마다, #907, 0042).
- * CRON_JOBS에 먼저 넣으면 작업을 등록할 때까지 운영자 화면 위에 '기록 없음' 경고가 계속 뜬다.
- * 작업을 만드는 PR에서 CRON_JOBS 맨 뒤로 옮기고 이 값을 지운다(제약의 이름 순서가 같아서 마이그레이션이 생기지 않는다)
- */
-const UPCOMING_CRON_JOBS = ['business-doc-waits'] as const;
 
 /**
  * 예약 작업 실행 기록 (#373 ⑥, #433). 작업 주소가 시작할 때 한 줄을 넣고 끝날 때 결과를 채운다.
@@ -70,7 +65,7 @@ export const cronRuns = pgTable(
     error: text(),
   },
   (t) => [
-    check('cron_runs_job_check', inValues(t.job, [...CRON_JOBS, ...UPCOMING_CRON_JOBS])),
+    check('cron_runs_job_check', inValues(t.job, CRON_JOBS)),
     check('cron_runs_finished_check', sql`(${t.finishedAt} is null) = (${t.ok} is null)`),
     // 작업마다 최근 실행 보기, 30일 지난 기록 지우기
     index('cron_runs_job_started_at_idx').on(t.job, t.startedAt.desc()),

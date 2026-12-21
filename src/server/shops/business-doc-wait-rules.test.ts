@@ -11,12 +11,7 @@ const at = (text: string) => new Date(`${text}+09:00`);
 describe('nextDocTryAt 다음에 다시 할 시각', () => {
   it('AI 오류는 앞 시도가 아니라 올린 시각부터 1시간·6시간·1일·3일·5일 뒤에 한다', () => {
     const tries = [0, 1, 2, 3, 4].map((attempts) =>
-      nextDocTryAt({
-        reason: 'ai_unavailable',
-        uploadedAt: UPLOADED,
-        attempts,
-        now: at('2026-12-12T09:00:00'),
-      }),
+      nextDocTryAt({ reason: 'ai_unavailable', uploadedAt: UPLOADED, attempts, now: UPLOADED }),
     );
     expect(tries).toEqual([
       at('2026-12-10T16:00:00'),
@@ -25,6 +20,17 @@ describe('nextDocTryAt 다음에 다시 할 시각', () => {
       at('2026-12-13T15:00:00'),
       at('2026-12-15T15:00:00'),
     ]);
+  });
+
+  it('정기 작업이 오래 멈췄다가 다시 돌면 이미 지난 때는 건너뛴다. 남은 기회를 이어서 쓰지 않는다', () => {
+    const next = (attempts: number, now: Date) =>
+      nextDocTryAt({ reason: 'ai_unavailable', uploadedAt: UPLOADED, attempts, now });
+    // 이틀 뒤에 처음 다시 했다: 6시간·1일은 지났으니 3일째에 한다
+    expect(next(1, at('2026-12-12T15:00:00'))).toEqual(at('2026-12-13T15:00:00'));
+    // 바로 그 시각이면 이미 된 때다. 다음 것으로 넘어간다
+    expect(next(1, at('2026-12-10T21:00:00'))).toEqual(at('2026-12-11T15:00:00'));
+    // 남은 때가 모두 지났으면 7일째다
+    expect(next(2, at('2026-12-16T09:00:00'))).toEqual(at('2026-12-17T15:00:00'));
   });
 
   it('다섯 번을 다 썼으면 원본을 지우는 7일째가 다음 때다', () => {

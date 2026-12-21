@@ -11,6 +11,7 @@ import {
   type DocIntakeDeps,
   intakeNewBusinessDoc,
   maskNewBusinessDoc,
+  scanBusinessDoc,
 } from './business-doc-intake';
 import type { ResidentNumberAnswer } from './resident-number';
 
@@ -48,6 +49,33 @@ function deps(overrides: Partial<DocIntakeDeps> = {}) {
   } satisfies DocIntakeDeps;
   return { ...base, ...overrides } as typeof base & DocIntakeDeps;
 }
+
+describe('scanBusinessDoc 등록증 훑기(정기 작업도 쓴다)', () => {
+  const seen = () => vi.fn(async () => ok({ value: shown, model: 'haiku' }));
+
+  it('가렸으면 새 사진을 올리고 그 경로를 준다. 원본은 지우지 않는다(샵을 바꾼 뒤 부른 쪽이 지운다)', async () => {
+    const d = deps({ look: seen() });
+    const scan = await scanBusinessDoc(input, d);
+    if (scan.kind !== 'checked') throw new Error('가려져야 한다');
+    expect(scan.path).toMatch(/^shops\/shop-1\/[0-9a-f-]{36}\.jpg$/);
+    expect(d.storage.upload).toHaveBeenCalledWith(scan.path, file('painted'));
+    expect(d.storage.remove).not.toHaveBeenCalled();
+  });
+
+  it('다시 해도 가리지 못하는 파일도 여기서 지우지 않는다', async () => {
+    const d = deps({ look: seen(), mask: { check: seen(), recheck: null, paint: vi.fn() } });
+    d.mask.paint.mockResolvedValue(file('painted'));
+    expect(await scanBusinessDoc(input, d)).toEqual({ kind: 'not_masked' });
+    expect(d.storage.remove).not.toHaveBeenCalled();
+  });
+
+  it('파일을 받지 못한 것(나중에 될 수 있음)과 열 수 없는 파일(다시 해도 같음)을 나눈다', async () => {
+    const notDownloaded = deps({ download: vi.fn(async () => null) });
+    expect(await scanBusinessDoc(input, notDownloaded)).toEqual({ kind: 'not_downloaded' });
+    const unreadable = deps({ prepare: vi.fn(async () => null) });
+    expect(await scanBusinessDoc(input, unreadable)).toEqual({ kind: 'unreadable' });
+  });
+});
 
 describe('maskNewBusinessDoc 새 등록증 가리기', () => {
   it('뒷자리가 안 보이면 받은 경로 그대로 저장하고 파일은 건드리지 않는다', async () => {

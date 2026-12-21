@@ -68,7 +68,7 @@ export type DocIntakeDeps = {
 
 const isProduction = () => process.env.VERCEL_ENV === 'production';
 
-function defaultDeps(): DocIntakeDeps {
+export function defaultDocIntakeDeps(): DocIntakeDeps {
   return {
     aiAvailable: isAiAvailable,
     production: isProduction(),
@@ -84,19 +84,25 @@ function defaultDeps(): DocIntakeDeps {
   };
 }
 
-/** 새 등록증을 훑은 결과 */
-type DocScan =
-  /** 가렸거나 가릴 것이 없다. path는 저장할 경로(가렸으면 새 경로이고 원본은 지워졌다) */
+/** 새 등록증을 훑은 결과. 어느 결과든 받은 파일(원본)은 아직 지우지 않았다 */
+export type DocScan =
+  /** 가렸거나 가릴 것이 없다. path는 저장할 경로다. 받은 경로와 다르면 새로 올린 사진이고, 원본은 부른 쪽이 지운다 */
   | { kind: 'checked'; path: string }
-  /** 파일을 받지 못했거나 열 수 없다 */
+  /** 저장소에서 파일을 받지 못했다(파일이 없거나 저장소 오류) */
+  | { kind: 'not_downloaded' }
+  /** 받았지만 열 수 없는 파일이다. 다시 해도 같다 */
   | { kind: 'unreadable' }
-  /** 가리지 못했고 다시 해도 같다. 받은 파일은 지웠다 */
+  /** 가리지 못했고 다시 해도 같다. 뒷자리가 보이는 원본이라 부른 쪽이 지운다 */
   | { kind: 'not_masked' }
-  /** 지금은 확인하지 못했지만 나중에 다시 하면 될 수 있다. 받은 파일은 그대로다 */
+  /** 지금은 확인하지 못했지만 나중에 다시 하면 될 수 있다 */
   | { kind: 'wait'; reason: Exclude<BusinessDocWaitReason, 'reviewing'> };
 
-/** 새로 올린 등록증(path)에 주민등록번호 뒷자리가 보이는지 보고, 보이면 가린다 */
-async function scanNewDoc(
+/**
+ * 새로 올린 등록증(path)에 주민등록번호 뒷자리가 보이는지 보고, 보이면 가린 사진을 같은 폴더에 새로 올린다.
+ * 원본은 지우지 않는다. 저장할 때 훑는 intakeNewBusinessDoc은 바로, 정기 작업(business-doc-wait-run.ts)은 샵을 바꾼 뒤에 지운다.
+ * AI 키가 없는 개발·미리보기·테스트는 훑지 않고 checked를 돌려준다. 대기 중인 원본을 다시 볼 때는 키가 있을 때만 부른다
+ */
+export async function scanBusinessDoc(
   input: { ownerId: string; path: string },
   deps: DocIntakeDeps,
 ): Promise<DocScan> {
@@ -104,7 +110,7 @@ async function scanNewDoc(
   if (!deps.aiAvailable()) return deps.production ? later : { kind: 'checked', path: input.path };
 
   const original = await deps.download(input.path);
-  if (!original) return { kind: 'unreadable' };
+  if (!original) return { kind: 'not_downloaded' };
   const prepared = await deps.prepare(original);
   if (!prepared) return { kind: 'unreadable' };
   const picture = prepared.file;
@@ -130,10 +136,7 @@ async function scanNewDoc(
         found: answer.data.residentNumberBoxes,
       });
       if (outcome.kind === 'failed') {
-        if (outcome.retryable) return later;
-        // 뒷자리가 보이는 원본이라 하루 뒤 정리를 기다리지 않는다. 지우지 못하면 그 정리가 지운다
-        await deps.storage.remove(input.path);
-        return { kind: 'not_masked' };
+        return outcome.retryable ? later : { kind: 'not_masked' };
       }
       // unchecked(가렸지만 AI로 다시 확인하지 못함)도 가린 사진이므로 저장한다
       replacement = outcome.file;
@@ -153,8 +156,6 @@ async function scanNewDoc(
 
   const newPath = siblingBusinessDocPath(input.path, replacement.mediaType);
   if (!(await deps.storage.upload(newPath, replacement))) return later;
-  // 원본을 지우지 못해도 어느 샵도 가리키지 않는 파일이라 하루 뒤 정리가 지운다
-  await deps.storage.remove(input.path);
   return { kind: 'checked', path: newPath };
 }
 
@@ -171,14 +172,24 @@ export type DocIntake = { path: string; wait: BusinessDocWaitReason | null };
  */
 export async function intakeNewBusinessDoc(
   input: { ownerId: string; path: string },
-  deps: DocIntakeDeps = defaultDeps(),
+  deps: DocIntakeDeps = defaultDocIntakeDeps(),
 ): Promise<Result<DocIntake>> {
-  const scan = await scanNewDoc(input, deps);
-  if (scan.kind === 'unreadable') return refuse('DOC_UNREADABLE');
-  if (scan.kind === 'not_masked') return refuse('DOC_NOT_MASKED');
-  return scan.kind === 'wait'
-    ? ok({ path: input.path, wait: scan.reason })
-    : ok({ path: scan.path, wait: null });
+  const scan = await scanBusinessDoc(input, deps);
+  switch (scan.kind) {
+    case 'not_downloaded':
+    case 'unreadable':
+      return refuse('DOC_UNREADABLE');
+    case 'not_masked':
+      // 뒷자리가 보이는 원본이라 하루 뒤 정리를 기다리지 않는다. 지우지 못하면 그 정리가 지운다
+      await deps.storage.remove(input.path);
+      return refuse('DOC_NOT_MASKED');
+    case 'wait':
+      return ok({ path: input.path, wait: scan.reason });
+    case 'checked':
+      // 원본을 지우지 못해도 어느 샵도 가리키지 않는 파일이라 하루 뒤 정리가 지운다
+      if (scan.path !== input.path) await deps.storage.remove(input.path);
+      return ok({ path: scan.path, wait: null });
+  }
 }
 
 /**
@@ -200,7 +211,7 @@ export function applicationDocWait(
  */
 export async function maskNewBusinessDoc(
   input: { ownerId: string; path: string },
-  deps: DocIntakeDeps = defaultDeps(),
+  deps: DocIntakeDeps = defaultDocIntakeDeps(),
 ): Promise<Result<{ path: string }>> {
   const intake = await intakeNewBusinessDoc(input, deps);
   if (!intake.ok) return intake;

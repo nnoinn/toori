@@ -22,6 +22,7 @@ function startOfNextKstMonth(now: Date): Date {
 
 /**
  * 다음에 다시 할 시각. attempts는 정기 작업이 지금까지 다시 해 본 횟수다(처음 받을 때는 0).
+ * AI 오류는 이미 지난 때를 건너뛴다. 정기 작업이 오래 멈췄다가 다시 돌 때 남은 기회를 10분마다 이어서 쓰지 않게 한다.
  * 어떤 이유든 기한(docWaitDeadline)보다 늦지 않다. 기한에는 정기 작업이 원본을 지운다
  */
 export function nextDocTryAt(input: {
@@ -35,8 +36,8 @@ export function nextDocTryAt(input: {
   const next = () => {
     if (reason === 'reviewing') return addMinutes(uploadedAt, BUSINESS_DOC_REVIEW_WAIT_MINUTES);
     if (reason === 'ai_limit') return startOfNextKstMonth(now);
-    const hours = BUSINESS_DOC_WAIT_RETRY_HOURS.at(attempts);
-    return hours === undefined ? deadline : addHours(uploadedAt, hours);
+    const times = BUSINESS_DOC_WAIT_RETRY_HOURS.slice(attempts).map((h) => addHours(uploadedAt, h));
+    return times.find((time) => time > now) ?? deadline;
   };
   return new Date(Math.min(next().getTime(), deadline.getTime()));
 }

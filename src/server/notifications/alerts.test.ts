@@ -65,6 +65,7 @@ const {
   notifyWindowForceClosed,
   optionSkippedCustomerBody,
   sendAgreedCancelResult,
+  sendDocReissueRequest,
   sendOptionRefundEscalated,
   sendOptionRefundUnanswered,
   visitRecordedByAdminBody,
@@ -284,6 +285,32 @@ describe('W16 ② 알림(#131 표 문구·주소)', () => {
         title: '입점이 반려됐어요',
         body: '이유를 확인하고 다시 신청해 주세요',
         url: '/owner',
+      },
+    ]);
+  });
+
+  it('등록증 다시 발급(A-115, #907): 승인 전에는 다시 올려 달라고, 승인된 샵은 카카오톡 채널로 보내 달라고 올린 등록증마다 한 번', async () => {
+    const uploadedAt = new Date('2026-12-14T00:00:00.000Z');
+    const shop = { shopId: 'shop-1', ownerUserId: 'owner-user', uploadedAt };
+    await sendDocReissueRequest(db, { ...shop, approved: false });
+    await sendDocReissueRequest(db, { ...shop, approved: true });
+    const sent = {
+      userId: 'owner-user',
+      accountType: 'owner',
+      event: 'shop.doc_reissue',
+      dedupeKey: 'shop.doc_reissue:owner:shop-1:2026-12-14T00:00:00.000Z',
+      url: '/owner/settings/business',
+    };
+    expect(state.notified).toEqual([
+      {
+        ...sent,
+        title: '사업자등록증을 다시 올려 주세요',
+        body: '[홈택스]에서 [사업자등록증]을 다시 발급해서 올려 주세요.',
+      },
+      {
+        ...sent,
+        title: '사업자등록증을 다시 보내 주세요',
+        body: '[홈택스]에서 [사업자등록증]을 다시 발급해서 투리 카카오톡 채널로 보내 주세요.',
       },
     ]);
   });
