@@ -113,8 +113,8 @@ describeDb('등록증 가리기 대기 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const run = (job: string) =>
         violatedConstraint(tx, (t) => t.insert(cronRuns).values({ job, startedAt: UPLOADED }));
-      expect(await run('business-doc-waits')).toBeUndefined();
-      expect(await run('business-doc-wait')).toBe('cron_runs_job_check');
+      expect.soft(await run('business-doc-waits')).toBeUndefined();
+      expect.soft(await run('business-doc-wait')).toBe('cron_runs_job_check');
     });
   });
 });

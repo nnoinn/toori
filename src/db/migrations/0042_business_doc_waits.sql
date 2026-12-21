@@ -21,4 +21,4 @@ ALTER TABLE "business_doc_waits" ENABLE ROW LEVEL SECURITY;--> statement-breakpo
 ALTER TABLE "cron_runs" DROP CONSTRAINT "cron_runs_job_check";--> statement-breakpoint
 ALTER TABLE "business_doc_waits" ADD CONSTRAINT "business_doc_waits_shop_id_shops_id_fk" FOREIGN KEY ("shop_id") REFERENCES "public"."shops"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "business_doc_waits_next_try_at_idx" ON "business_doc_waits" USING btree ("next_try_at") WHERE "business_doc_waits"."gave_up_at" is null;--> statement-breakpoint
-ALTER TABLE "cron_runs" ADD CONSTRAINT "cron_runs_job_check" CHECK ("cron_runs"."job" in ('payments-sweep', 'reminders', 'settlement-batch', 'slot-digest', 'weekly-suggest', 'condition-alerts', 'business-doc-waits'));
+ALTER TABLE "cron_runs" ADD CONSTRAINT "cron_runs_job_check" CHECK ("cron_runs"."job" in ('payments-sweep', 'reminders', 'settlement-batch', 'slot-digest', 'weekly-suggest', 'condition-alerts', 'business-doc-wait'));
