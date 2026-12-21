@@ -4,7 +4,16 @@
 import { asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { designers, menus, notifications, owners, shopMembers, shops, slots } from '@/db/schema';
+import {
+  adminActions,
+  designers,
+  menus,
+  notifications,
+  owners,
+  shopMembers,
+  shops,
+  slots,
+} from '@/db/schema';
 import { loadAccount } from '@/server/auth/current-account';
 import { hideDesignerInDb, previewHideInDb } from '@/server/designers/hide-store';
 
@@ -19,6 +28,7 @@ import {
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import { acceptInviteInDb } from './accept-store';
 import {
+  disconnectMemberInDb,
   endDesignerMemberInDb,
   leaveShopInDb,
   previewRemoveInDb,
@@ -140,6 +150,18 @@ const titlesOf = async (tx: TestTx, userId: string) =>
       .where(eq(notifications.userId, userId))
       .orderBy(asc(notifications.createdAt))
   ).map((row) => (row.payload as { title: string }).title);
+
+/** 그 운영자의 처리 기록 */
+const actionsOf = (tx: TestTx, adminId: string) =>
+  tx
+    .select({
+      action: adminActions.action,
+      targetType: adminActions.targetType,
+      targetId: adminActions.targetId,
+      memo: adminActions.memo,
+    })
+    .from(adminActions)
+    .where(eq(adminActions.adminId, adminId));
 
 const codeOf = (result: { ok: boolean; error?: { code: string } }) =>
   result.ok ? 'ok' : result.error!.code;
@@ -423,6 +445,92 @@ describeDb('매니저 켜고 끄기·연결 끝내기 저장 (실제 DB)', () =>
       const last = new Date(later.getTime() + 60_000);
       expect(codeOf(await remove(tx, base, again.data.memberId, KEEP_DESIGNER, last))).toBe('ok');
       expect(await left()).toEqual([]);
+    });
+  });
+
+  it('운영자가 끊으면 끝낸 계정 없이 끝나고 처리 기록이 남는다. 그 연결 동안 받은 알림만 지워지고 디자이너·매물은 그대로다', async () => {
+    await withRollback(async (tx) => {
+      const base = await setup(tx);
+      const adminId = await createTestUser(tx);
+      const staff = await addStaff(tx, base, { designerId: base.minji, isManager: true });
+      const friend = await addStaff(tx, base, { designerId: base.seoyeon });
+      await addNotification(tx, staff.userId, '예전 샵 알림', new Date(JOINED.getTime() - 1000));
+      await addNotification(tx, staff.userId, '새 예약', JOINED);
+      const before = await snapshot(tx, [base.shopId]);
+
+      const disconnect = () =>
+        disconnectMemberInDb(tx, {
+          shopId: base.shopId,
+          memberId: staff.memberId,
+          adminId,
+          reason: '신고 확인',
+          now: NOW,
+        });
+      expect(await disconnect()).toEqual({ ok: true, data: null });
+      expect(await memberOf(tx, staff.memberId)).toMatchObject({
+        designerId: base.minji,
+        isManager: true,
+        endedAt: NOW,
+        endReason: 'admin',
+        endedBy: null,
+      });
+      expect((await memberOf(tx, friend.memberId)).endedAt).toBeNull();
+      // 다음 요청부터 샵 없는 원장님 쪽 계정이다
+      expect(await loadAccount(tx, staff.userId, 'owner')).toMatchObject({
+        ownerId: staff.ownerId,
+        shopId: null,
+        shopRole: null,
+      });
+      expect(await titlesOf(tx, staff.userId)).toEqual(['예전 샵 알림']);
+      const after = await snapshot(tx, [base.shopId]);
+      expect([after.designers, after.menus, after.slots]).toEqual([
+        before.designers,
+        before.menus,
+        before.slots,
+      ]);
+      // 본인이 나간 것이 아니라서 '○○님이 나갔어요' 안내에는 나오지 않는다
+      expect(await selectLeftDesigners(tx, base.shopId)).toEqual([]);
+
+      // 한 번 더 눌러도 바뀌는 것이 없고 기록도 하나뿐이다
+      expect(codeOf(await disconnect())).toBe('MEMBER_NOT_FOUND');
+      expect(await actionsOf(tx, adminId)).toEqual([
+        {
+          action: 'shop_member.disconnect',
+          targetType: 'shop_member',
+          targetId: staff.memberId,
+          memo: '신고 확인',
+        },
+      ]);
+    });
+  });
+
+  it('운영자도 다른 샵 연결, 끝난 연결, 원장님 줄, 없는 id는 끊을 수 없고 처리 기록도 남지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const base = await setup(tx);
+      const other = await setup(tx);
+      const adminId = await createTestUser(tx);
+      const outsider = await addStaff(tx, other, { designerId: other.minji });
+      const gone = await addStaff(tx, base, { designerId: base.minji });
+      expect(codeOf(await remove(tx, base, gone.memberId, KEEP_DESIGNER))).toBe('ok');
+      const before = await snapshot(tx, [base.shopId, other.shopId]);
+
+      for (const memberId of [
+        outsider.memberId,
+        gone.memberId,
+        await ownerMemberId(tx, base.ownerId),
+        crypto.randomUUID(),
+      ]) {
+        const result = await disconnectMemberInDb(tx, {
+          shopId: base.shopId,
+          memberId,
+          adminId,
+          reason: '신고 확인',
+          now: NOW,
+        });
+        expect(codeOf(result)).toBe('MEMBER_NOT_FOUND');
+      }
+      expect(await snapshot(tx, [base.shopId, other.shopId])).toEqual(before);
+      expect(await actionsOf(tx, adminId)).toEqual([]);
     });
   });
 

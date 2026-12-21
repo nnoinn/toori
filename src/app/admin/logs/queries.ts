@@ -18,6 +18,7 @@ import {
   profiles,
   reservations,
   settlements,
+  shopMembers,
   shops,
   slots,
   slotWindows,
@@ -32,6 +33,8 @@ const disputeReservations = alias(reservations, 'dispute_reservation');
 const settlementShops = alias(shops, 'settlement_shop');
 const slotShops = alias(shops, 'slot_shop');
 const windowShops = alias(shops, 'window_shop');
+const memberShops = alias(shops, 'member_shop');
+const memberOwners = alias(owners, 'member_owner');
 
 /** 처리 기록 한 줄 */
 export type ActionLogRow = {
@@ -45,6 +48,8 @@ export type ActionLogRow = {
   targetType: string;
   targetId: string;
   targetLabel: string | null;
+  /** 대상이 연결된 계정(shop_member)이면 그 샵. 그 밖에는 null */
+  memberShopId: string | null;
   memo: string | null;
 };
 
@@ -106,6 +111,10 @@ export async function selectActionLogs(
       slotStartAt: slots.startAt,
       windowShopName: windowShops.name,
       windowStartAt: slotWindows.startAt,
+      // 연결을 끊은 디자이너·매니저(S-415)
+      memberShopId: memberShops.id,
+      memberShopName: memberShops.name,
+      memberName: memberOwners.name,
     })
     .from(t)
     .leftJoin(adminProfiles, eq(adminProfiles.userId, t.adminId))
@@ -121,6 +130,9 @@ export async function selectActionLogs(
     .leftJoin(slotShops, eq(slotShops.id, slots.shopId))
     .leftJoin(slotWindows, and(eq(t.targetType, 'slot_window'), eq(slotWindows.id, t.targetId)))
     .leftJoin(windowShops, eq(windowShops.id, slotWindows.shopId))
+    .leftJoin(shopMembers, and(eq(t.targetType, 'shop_member'), eq(shopMembers.id, t.targetId)))
+    .leftJoin(memberShops, eq(memberShops.id, shopMembers.shopId))
+    .leftJoin(memberOwners, eq(memberOwners.id, shopMembers.ownerId))
     .where(condition)
     .orderBy(
       ...(filters.sort === 'old' ? [asc(t.createdAt), asc(t.id)] : [desc(t.createdAt), desc(t.id)]),
@@ -140,6 +152,7 @@ export async function selectActionLogs(
       targetType: row.targetType,
       targetId: row.targetId,
       targetLabel: targetLabel(row.targetType, row),
+      memberShopId: row.memberShopId,
       memo: row.memo,
     })),
   };
