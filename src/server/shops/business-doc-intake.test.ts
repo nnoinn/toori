@@ -296,6 +296,24 @@ describe("intakeNewBusinessDoc 못 가리면 '가리기 대기'로 받기 (AIREV
     );
   });
 
+  it('두 모델의 답이 엇갈리면 원본을 저장하거나 대기로 받지 않고, 지운 뒤 다시 발급하라고 안내한다(12/22)', async () => {
+    const d = deps({
+      look: vi.fn(async () =>
+        ok({ value: { residentNumberVisible: true, residentNumberBoxes: [] }, model: 'haiku' }),
+      ),
+      mask: {
+        check: vi.fn(async () => ok({ value: hidden, model: 'haiku' })),
+        recheck: vi.fn(async () => ok({ value: hidden, model: 'sonnet' })),
+        paint: vi.fn(async () => file('painted')),
+      },
+    });
+    expect(await intakeNewBusinessDoc(input, d)).toEqual(
+      fail('DOC_NOT_MASKED', DOC_INTAKE_ERRORS.DOC_NOT_MASKED),
+    );
+    expect(d.storage.upload).not.toHaveBeenCalled();
+    expect(d.storage.remove).toHaveBeenCalledExactlyOnceWith(PATH);
+  });
+
   it('AI 키가 없는 개발·미리보기에서는 훑지 않고 바로 저장하게 한다', async () => {
     const d = deps({ aiAvailable: () => false, production: false });
     expect(await intakeNewBusinessDoc(input, d)).toEqual(ok({ path: PATH, wait: null }));

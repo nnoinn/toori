@@ -279,12 +279,13 @@ describe('주민등록번호 뒷자리 (12/16 nnoinn, #723)', () => {
     expect(await wait({ readFiles: seen, mask: broken })).toBe('ai_unavailable');
   });
 
-  it('두 모델의 답이 달라 칠하지 않았으면 확인만 남기고 파일은 바꾸지 않는다', async () => {
+  it('뒷자리가 보이는지 두 모델의 답이 엇갈리면 가리지 못한 것으로 보고, 기다리지 않는다(12/22)', async () => {
     const readFiles = haiku({ residentNumberVisible: true, residentNumberBoxes: [] });
     const d = deps({ readFiles });
     expect(await review({ ...d, mask: { ...d.mask, recheck: look(false) } })).toMatchObject({
-      residentNumber: 'unchecked',
+      residentNumber: 'failed',
       replacement: null,
+      wait: null,
     });
   });
 
