@@ -2,10 +2,10 @@
 
 import 'server-only';
 
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
-import { customers, owners, profiles, shops } from '@/db/schema';
+import { customers, owners, profiles, shopMembers, shops } from '@/db/schema';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -32,5 +32,27 @@ export async function selectShopOwnerContact(
     .from(shops)
     .innerJoin(owners, eq(owners.id, shops.ownerId))
     .where(eq(shops.id, shopId));
+  return row ?? null;
+}
+
+/**
+ * 샵에 연결된(끝난 연결 포함) 서브관리자의 계정 id와 휴대폰 번호(샵 상세 '연결된 계정', S-415). 그 샵의 연결이 아니면 null.
+ * 원장님은 selectShopOwnerContact로 본다
+ */
+export async function selectShopMemberContact(
+  db: DbReader,
+  input: { shopId: string; memberId: string },
+): Promise<{ ownerId: string; phone: string | null } | null> {
+  const [row] = await db
+    .select({ ownerId: owners.id, phone: owners.phone })
+    .from(shopMembers)
+    .innerJoin(owners, eq(owners.id, shopMembers.ownerId))
+    .where(
+      and(
+        eq(shopMembers.id, input.memberId),
+        eq(shopMembers.shopId, input.shopId),
+        eq(shopMembers.role, 'staff'),
+      ),
+    );
   return row ?? null;
 }
