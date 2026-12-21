@@ -35,6 +35,7 @@ import {
 } from './notifications';
 import {
   COUPON_VALID_DAYS,
+  couponExpiresAt,
   OWNER_FAULT_COUPON_AMOUNT,
   OWNER_FAULT_PENALTY_AMOUNT,
 } from './owner-fault';
@@ -50,6 +51,8 @@ import {
 import { NO_SHOW_PENALTY_RATE, REFUND_BANDS } from './refund';
 import {
   ADVANCE_LISTING_DAYS,
+  BOOKING_CLOSE_MINUTES,
+  bookingCutoff,
   HOLD_MINUTES,
   ORDER_SWEEP_BATCH,
   IMMINENT_WITHIN_HOURS,
@@ -83,6 +86,14 @@ describe('시간 (#48 1장)', () => {
     expect(HOLD_MINUTES).toBe(10);
     expect(SLOT_START_STEP_MINUTES).toBe(30);
     expect(MENU_DURATION_STEP_MINUTES).toBe(30);
+  });
+
+  it('새 예약은 시작 20분 전까지만 받고, 결제 시간이 그 안에 끝난다(12/19 회의, #931)', () => {
+    expect(BOOKING_CLOSE_MINUTES).toBe(20);
+    expect(BOOKING_CLOSE_MINUTES).toBeGreaterThan(HOLD_MINUTES);
+    expect(bookingCutoff(new Date('2026-12-21T13:40:00+09:00'))).toEqual(
+      new Date('2026-12-21T14:00:00+09:00'),
+    );
   });
 
   it('매물은 14일 뒤까지 미리 올린다(S-205, 11/3)', () => {
@@ -146,6 +157,17 @@ describe('쿠폰·원장님 귀책 (#48 5장)', () => {
     expect(OWNER_FAULT_COUPON_AMOUNT).toBe(3000);
     expect(COUPON_VALID_DAYS).toBe(90);
     expect(OWNER_FAULT_PENALTY_AMOUNT).toBe(5000);
+  });
+
+  // 12/19 회의(#931): 받은 시각과 상관없이 90일째 되는 날의 끝까지 쓴다
+  it.each([
+    ['낮에 받음', '2026-12-21T15:30:00+09:00', '2027-03-21T23:59:59+09:00'],
+    ['0시에 받음', '2026-12-21T00:00:00+09:00', '2027-03-21T23:59:59+09:00'],
+    ['밤 11시 59분에 받음', '2026-12-21T23:59:59+09:00', '2027-03-21T23:59:59+09:00'],
+    ['한국은 다음 날, UTC는 전날', '2026-12-22T08:00:00+09:00', '2027-03-22T23:59:59+09:00'],
+    ['윤년 2월을 지남', '2027-12-01T10:00:00+09:00', '2028-02-29T23:59:59+09:00'],
+  ])('쿠폰 기한은 90일째 되는 날 23:59:59(한국 시간): %s', (_, issuedAt, expiresAt) => {
+    expect(couponExpiresAt(new Date(issuedAt))).toEqual(new Date(expiresAt));
   });
 });
 

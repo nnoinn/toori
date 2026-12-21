@@ -93,10 +93,7 @@ describe('maskNewBusinessDoc 새 등록증 가리기', () => {
       },
     });
     expect(await maskNewBusinessDoc(input, d)).toEqual(
-      fail(
-        'DOC_NOT_MASKED',
-        "[홈택스]에서 [사업자등록증명]을 주민등록번호 공개여부를 '비공개'로 다시 발급해서 올려 주세요.",
-      ),
+      fail('DOC_NOT_MASKED', '[홈택스]에서 [사업자등록증]을 다시 발급해서 올려 주세요.'),
     );
     expect(d.storage.upload).not.toHaveBeenCalled();
     expect(d.storage.remove).toHaveBeenCalledExactlyOnceWith(PATH);

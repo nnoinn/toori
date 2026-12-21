@@ -378,7 +378,7 @@ describeDb('시간대 [예약하기] 홀딩과 결제 없이 끝난 칸 닫기 (
     });
   });
 
-  it('다른 손님이 잡은 시간과 겹치거나, 30분 단위가 아니거나, 끝이 시간대를 넘거나, 지난 시각이면 TIME_TAKEN', async () => {
+  it('다른 손님이 잡은 시간과 겹치거나, 30분 단위가 아니거나, 끝이 시간대를 넘거나, 시작까지 20분이 남지 않으면(#931) TIME_TAKEN', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const a = await createTestCustomer(tx);
@@ -391,11 +391,15 @@ describeDb('시간대 [예약하기] 홀딩과 결제 없이 끝난 칸 닫기 (
       for (const startAt of [at('14:30'), at('14:10'), at('17:30')]) {
         expect(await hold(b.customerId, startAt)).toEqual({ ok: false, code: 'TIME_TAKEN' });
       }
-      expect(await hold(b.customerId, at('13:00'), at('13:00'))).toEqual({
-        ok: false,
-        code: 'TIME_TAKEN',
-      });
       expect((await hold(b.customerId, at('15:00'))).ok).toBe(true);
+      // 13시는 12시 39분까지만 새로 고를 수 있다(앞의 두 홀딩은 이미 끝난 시각이다)
+      for (const now of [at('12:40'), at('13:00')]) {
+        expect(await hold(b.customerId, at('13:00'), now)).toEqual({
+          ok: false,
+          code: 'TIME_TAKEN',
+        });
+      }
+      expect((await hold(b.customerId, at('13:00'), at('12:39'))).ok).toBe(true);
     });
   });
 
