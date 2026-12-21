@@ -228,7 +228,7 @@ describeDb('홈 목록·지도 조회', () => {
     });
   });
 
-  it('필터: 업종·서비스 종류·가격대·시간대(한국 시간)·최소 할인율', async () => {
+  it('필터: 업종·서비스 종류·가격·시간대(한국 시간)·최소 할인율', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const nail = await createTestShop(tx, { status: 'approved', category: 'nail_lash' });
@@ -259,10 +259,18 @@ describeDb('홈 목록·지도 조회', () => {
         [morning.id, afternoon.id, evening.id].sort(),
       );
       expect(await filtered({ minDiscount: 40 })).toEqual([afternoon.id, evening.id].sort());
-      expect(await filtered({ prices: ['30k_50k'] })).toEqual([evening.id]);
-      expect(
-        await filtered({ prices: ['under_30k', '30k_50k'], times: ['afternoon', 'evening'] }),
-      ).toEqual([afternoon.id, evening.id].sort());
+      // 가격은 적은 값도 포함한다(12/19 회의). 할인가는 오전 14,000 · 오후 20,000 · 저녁 48,000 · 네일 14,000원
+      expect(await filtered({ price: { min: 20000, max: 48000 } })).toEqual(
+        [afternoon.id, evening.id].sort(),
+      );
+      expect(await filtered({ price: { min: 20001, max: 47999 } })).toEqual([]);
+      expect(await filtered({ price: { min: null, max: 14000 } })).toEqual(
+        [morning.id, nailSlot.id].sort(),
+      );
+      expect(await filtered({ price: { min: 48000, max: null } })).toEqual([evening.id]);
+      expect(await filtered({ price: { min: 20000, max: null }, times: ['afternoon'] })).toEqual([
+        afternoon.id,
+      ]);
       expect(await filtered({ times: ['morning'], category: 'hair' })).toEqual([morning.id]);
     });
   });

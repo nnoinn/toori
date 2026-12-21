@@ -93,7 +93,7 @@ async function ListContent({ searchParams }: { searchParams: SearchParams }) {
           selectedCode={isRegion ? location.region.code : null}
         />
         {searchBox('hidden md:block md:max-w-md')}
-        <FilterSheet filters={filters} />
+        <FilterSheet filters={filters} region={area?.sigunguCode} />
       </div>
       <QuickFilters filters={filters} />
       {area ? (

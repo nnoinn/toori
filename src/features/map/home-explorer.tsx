@@ -15,6 +15,7 @@ import { SlotList } from './slot-list/slot-list';
 import type { SlotSort } from './slot-list/sort';
 import { useHomeSlots } from './slot-list/use-home-slots';
 import type { LatLng, MapBounds } from './types';
+import { MapFilterContext } from './use-filtered-count';
 import { useIsDesktop } from './use-is-desktop';
 
 function isSameBounds(a: MapBounds, b: MapBounds): boolean {
@@ -109,7 +110,10 @@ export function HomeExplorer({ center, myLocation, header, sort, serverNow }: Ho
           hidden={(sheet === 'full' || dragging) && !isDesktop}
         />
         <div className="absolute top-2 left-2 z-10 rounded-lg bg-background/90 shadow-sm">
-          {header}
+          {/* 필터 창이 보이는 영역의 매물 수를 세고, 적용하면 고른 샵을 푼다 */}
+          <MapFilterContext value={{ bounds, onApply: () => setSelectedShopId(null) }}>
+            {header}
+          </MapFilterContext>
         </div>
       </div>
 

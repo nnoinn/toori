@@ -19,6 +19,7 @@ import {
   ilike,
   inArray,
   lt,
+  lte,
   or,
   type SQL,
   sql,
@@ -29,7 +30,7 @@ import { favorites, shopImages, shops, slots, slotWindows } from '@/db/schema';
 import { slotStatusIs } from '@/features/slot-status/slot-status-sql';
 import { KST_TIME_ZONE } from '@/lib/time';
 import { newCustomerOnlyVisible } from '@/server/customers';
-import { categoryLabel, PRICE_FILTER_RANGES, TIME_FILTER_RANGES } from '@/server/policy';
+import { categoryLabel, TIME_FILTER_RANGES } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
 import { listSlotWindows, notWindowSlot, type SlotWindowCard } from '@/server/slot-windows';
 import { sameTimeHeldSql } from '@/server/slots/same-time';
@@ -108,10 +109,9 @@ function filterConditions(filters: HomeFilters): (SQL | undefined)[] {
   return [
     filters.category ? eq(shops.category, filters.category) : undefined,
     filters.services.length > 0 ? inArray(slots.serviceType, filters.services) : undefined,
-    inAnyRange(
-      sql`${slots.salePrice}`,
-      PRICE_FILTER_RANGES.filter((range) => filters.prices.includes(range.key)),
-    ),
+    // 적은 값도 포함한다(price-range.ts inPriceRange와 같은 규칙)
+    filters.price.min === null ? undefined : gte(slots.salePrice, filters.price.min),
+    filters.price.max === null ? undefined : lte(slots.salePrice, filters.price.max),
     inAnyRange(
       startHourKst,
       TIME_FILTER_RANGES.filter((range) => filters.times.includes(range.key)),

@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useContext, useId, useRef, useState, type RefObject } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { SlidersHorizontal } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { PriceInput } from '@/components/ui/price-input';
 import {
   Sheet,
   SheetContent,
@@ -15,12 +16,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
-import {
-  PRICE_FILTER_RANGES,
-  serviceTypesOf,
-  SHOP_CATEGORIES,
-  TIME_FILTER_RANGES,
-} from '@/server/policy';
+import { serviceTypesOf, SHOP_CATEGORIES, TIME_FILTER_RANGES } from '@/server/policy';
 
 import {
   applyFiltersToSearch,
@@ -29,11 +25,14 @@ import {
   MIN_DISCOUNT_OPTIONS,
   selectCategory,
   selectMinDiscount,
-  togglePrice,
+  setPriceRange,
   toggleService,
   toggleTime,
   type HomeFilters,
 } from './filters';
+import { isPriceRangeReversed, type PriceRange } from './price-range';
+import { REGION_PARAM } from './region-link';
+import { type CountInput, MapFilterContext, useFilteredCount } from './use-filtered-count';
 import { useIsDesktop } from './use-is-desktop';
 
 function Chip({
@@ -68,13 +67,79 @@ function FilterSection({ title, children }: { title: string; children: React.Rea
   );
 }
 
+/**
+ * 최저가 ~ 최고가 직접 적기(C-206, 12/19 회의). 비워 둔 쪽은 제한이 없다.
+ * 아래 한 줄은 안내와 오류가 같은 자리를 쓴다. 칸을 떠날 때 줄이 늘면 아래 버튼이 밀려 누르던 것이 빗나간다
+ */
+function PriceFields({
+  price,
+  wrong,
+  onChange,
+  onLeave,
+  minRef,
+}: {
+  price: PriceRange;
+  /** 최저가가 최고가보다 크다고 알려 줄지 */
+  wrong: boolean;
+  onChange: (price: PriceRange) => void;
+  /** 칸을 떠났을 때(다 적었을 때) */
+  onLeave: () => void;
+  minRef: RefObject<HTMLInputElement | null>;
+}) {
+  const noteId = useId();
+  const field = {
+    placeholder: '제한 없음',
+    className: 'min-w-0 flex-1',
+    onBlur: onLeave,
+    'aria-invalid': wrong,
+    'aria-describedby': noteId,
+  };
+  return (
+    <>
+      <div className="flex items-center gap-2" role="group" aria-label="가격">
+        <PriceInput
+          {...field}
+          ref={minRef}
+          aria-label="최저가"
+          value={price.min}
+          onValueChange={(min) => onChange({ ...price, min })}
+        />
+        <span aria-hidden className="text-muted-foreground">
+          ~
+        </span>
+        <PriceInput
+          {...field}
+          aria-label="최고가"
+          value={price.max}
+          onValueChange={(max) => onChange({ ...price, max })}
+        />
+      </div>
+      {wrong ? (
+        <p key="wrong" id={noteId} role="alert" className="text-sm text-destructive">
+          최저가가 최고가보다 커요. 다시 적어 주세요.
+        </p>
+      ) : (
+        <p key="note" id={noteId} className="text-sm text-muted-foreground">
+          비워 두면 제한이 없어요.
+        </p>
+      )}
+    </>
+  );
+}
+
 /** 필터 선택지. PC 펼침 창과 폰 시트가 같이 쓴다 */
 function FilterOptions({
   draft,
   setDraft,
+  priceWrong,
+  onPriceLeave,
+  minPriceRef,
 }: {
   draft: HomeFilters;
   setDraft: (next: HomeFilters) => void;
+  priceWrong: boolean;
+  onPriceLeave: () => void;
+  minPriceRef: RefObject<HTMLInputElement | null>;
 }) {
   return (
     <div className="flex flex-col gap-6">
@@ -118,18 +183,14 @@ function FilterOptions({
         )}
       </FilterSection>
 
-      <FilterSection title="가격대 (할인가)">
-        <div className="flex flex-wrap gap-2">
-          {PRICE_FILTER_RANGES.map((range) => (
-            <Chip
-              key={range.key}
-              selected={draft.prices.includes(range.key)}
-              onClick={() => setDraft(togglePrice(draft, range.key))}
-            >
-              {range.label}
-            </Chip>
-          ))}
-        </div>
+      <FilterSection title="가격 (할인가)">
+        <PriceFields
+          price={draft.price}
+          wrong={priceWrong}
+          onChange={(price) => setDraft(setPriceRange(draft, price))}
+          onLeave={onPriceLeave}
+          minRef={minPriceRef}
+        />
       </FilterSection>
 
       <FilterSection title="시간대">
@@ -171,27 +232,64 @@ function FilterOptions({
 
 /**
  * 홈 위쪽 필터 버튼과 필터 창 (J5, C-206). 고른 값은 주소창에 저장한다.
- * PC(md 이상)는 버튼 아래로 펼쳐지는 창, 폰은 아래에서 올라오는 시트(10/25, #95 리뷰)
+ * PC(md 이상)는 버튼 아래로 펼쳐지는 창, 폰은 아래에서 올라오는 시트(10/25, #95 리뷰).
+ * 고르는 동안 맞는 매물 수를 세어 [매물 N개 보기]로 보여 준다(12/19 회의)
  */
-export function FilterSheet({ filters }: { filters: HomeFilters }) {
+export function FilterSheet({
+  filters,
+  region = null,
+}: {
+  filters: HomeFilters;
+  /** 매물 수를 셀 동네(시·군·구 코드). 매물 목록만 넘긴다. 지도는 보이는 영역(MapFilterContext)으로 센다 */
+  region?: string | null;
+}) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const map = useContext(MapFilterContext);
   const isDesktop = useIsDesktop();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<HomeFilters>(filters);
+  // 틀린 가격은 다 적은 뒤(칸을 떠나거나 버튼을 눌렀을 때) 알리고, 바르게 고치면 바로 지운다
+  const [priceWrong, setPriceWrong] = useState(false);
+  const minPriceRef = useRef<HTMLInputElement>(null);
   const activeCount = countActiveFilters(filters);
+  const reversed = isPriceRangeReversed(draft.price);
+  const count = useFilteredCount(countInput());
+
+  /** 지금 고른 필터로 셀 조건. 닫혀 있거나 가격이 틀렸거나 범위를 모르면 세지 않는다 */
+  function countInput(): CountInput | null {
+    if (!open || reversed) return null;
+    const search = applyFiltersToSearch(new URLSearchParams(searchParams), draft);
+    if (map) return map.bounds && { bounds: map.bounds, search: search.toString() };
+    if (!region) return null;
+    // 목록 화면이 이미 정한 동네를 그대로 넘긴다(내 위치면 서버가 동네를 다시 찾지 않게)
+    search.set(REGION_PARAM, region);
+    return { bounds: null, search: search.toString() };
+  }
+
+  function changeDraft(next: HomeFilters) {
+    setDraft(next);
+    if (!isPriceRangeReversed(next.price)) setPriceWrong(false);
+  }
 
   function handleOpenChange(next: boolean) {
     // 열 때마다 지금 적용된 값에서 시작한다
-    if (next) setDraft(filters);
+    if (next) changeDraft(filters);
     setOpen(next);
   }
 
   function apply() {
+    if (reversed) {
+      setPriceWrong(true);
+      minPriceRef.current?.focus();
+      return;
+    }
     const search = applyFiltersToSearch(new URLSearchParams(window.location.search), draft);
     const query = search.toString();
     // 지금 화면 주소는 그대로 두고 주소 뒤 값만 바꾼다
     const path = window.location.pathname;
     router.replace(query ? `${path}?${query}` : path, { scroll: false });
+    map?.onApply();
     setOpen(false);
   }
 
@@ -207,6 +305,16 @@ export function FilterSheet({ filters }: { filters: HomeFilters }) {
     </Button>
   );
 
+  const options = (
+    <FilterOptions
+      draft={draft}
+      setDraft={changeDraft}
+      priceWrong={priceWrong}
+      onPriceLeave={() => setPriceWrong(reversed)}
+      minPriceRef={minPriceRef}
+    />
+  );
+
   const actions = (
     <>
       <Button
@@ -214,14 +322,27 @@ export function FilterSheet({ filters }: { filters: HomeFilters }) {
         variant="outline"
         size="lg"
         className="h-12 flex-1"
-        onClick={() => setDraft(EMPTY_FILTERS)}
+        onClick={() => changeDraft(EMPTY_FILTERS)}
       >
         초기화
       </Button>
-      <Button type="button" size="lg" className="h-12 flex-[2]" onClick={apply}>
-        적용하기
+      <Button type="submit" size="lg" className="h-12 flex-[2]">
+        {count === null ? '매물 보기' : `매물 ${count}개 보기`}
       </Button>
     </>
+  );
+
+  /** 창의 내용을 감싸는 양식. 가격을 적고 Enter를 눌러도 적용된다. 상자는 없어서(contents) 배치는 그대로다 */
+  const form = (children: React.ReactNode) => (
+    <form
+      className="contents"
+      onSubmit={(event) => {
+        event.preventDefault();
+        apply();
+      }}
+    >
+      {children}
+    </form>
   );
 
   if (isDesktop) {
@@ -232,14 +353,16 @@ export function FilterSheet({ filters }: { filters: HomeFilters }) {
           aria-label="필터"
           className="flex max-h-[calc(100dvh-8rem)] w-[440px] flex-col"
         >
-          <div className="flex flex-col gap-1 px-5 pt-4 pb-3">
-            <h2 className="font-semibold">필터</h2>
-            <p className="text-sm text-muted-foreground">고른 조건의 매물만 보여 드려요.</p>
-          </div>
-          <div className="overflow-y-auto px-5 pb-4">
-            <FilterOptions draft={draft} setDraft={setDraft} />
-          </div>
-          <div className="flex gap-2 border-t px-5 py-3">{actions}</div>
+          {form(
+            <>
+              <div className="flex flex-col gap-1 px-5 pt-4 pb-3">
+                <h2 className="font-semibold">필터</h2>
+                <p className="text-sm text-muted-foreground">고른 조건의 매물만 보여 드려요.</p>
+              </div>
+              <div className="overflow-y-auto px-5 pb-4">{options}</div>
+              <div className="flex gap-2 border-t px-5 py-3">{actions}</div>
+            </>,
+          )}
         </PopoverContent>
       </Popover>
     );
@@ -252,14 +375,16 @@ export function FilterSheet({ filters }: { filters: HomeFilters }) {
         side="bottom"
         className="mx-auto max-h-[85dvh] max-w-[480px] rounded-t-2xl pb-[env(safe-area-inset-bottom)]"
       >
-        <SheetHeader>
-          <SheetTitle>필터</SheetTitle>
-          <SheetDescription>고른 조건의 매물만 보여 드려요.</SheetDescription>
-        </SheetHeader>
-        <div className="overflow-y-auto px-4">
-          <FilterOptions draft={draft} setDraft={setDraft} />
-        </div>
-        <SheetFooter className="flex-row gap-2">{actions}</SheetFooter>
+        {form(
+          <>
+            <SheetHeader>
+              <SheetTitle>필터</SheetTitle>
+              <SheetDescription>고른 조건의 매물만 보여 드려요.</SheetDescription>
+            </SheetHeader>
+            <div className="overflow-y-auto px-4">{options}</div>
+            <SheetFooter className="flex-row gap-2">{actions}</SheetFooter>
+          </>,
+        )}
       </SheetContent>
     </Sheet>
   );
