@@ -65,30 +65,33 @@ export function SortTabs({ sort }: { sort: SlotSort }) {
   }
 
   return (
-    // 다섯 개가 PC 지도 옆 칸(400px)의 한 줄에 들어가는 크기다. 더 좁은 폰에서는 한 줄로 두고 옆으로 밀어 본다
-    <div
-      role="tablist"
-      aria-label="정렬"
-      className="flex [scrollbar-width:none] gap-0.5 overflow-x-auto px-3 max-md:gap-1 max-md:px-4"
-    >
-      {SLOT_SORTS.map((item) => (
-        <button
-          key={item.key}
-          type="button"
-          role="tab"
-          aria-selected={sort === item.key}
-          className={cn(
-            // 폰에서는 손가락으로 누르기 쉽게 높이를 키운다(40px)
-            'shrink-0 rounded-full px-2 py-1 text-sm whitespace-nowrap max-md:min-h-10 max-md:px-3',
-            sort === item.key
-              ? 'bg-foreground font-semibold text-background'
-              : 'text-muted-foreground',
-          )}
-          onClick={() => select(item.key)}
-        >
-          {item.label}
-        </button>
-      ))}
+    // 다섯 개가 한 줄이다. 칸이 좁으면(PC 지도 옆 목록 400px) 버튼 여백을 줄여 다 보이게 하고, 더 좁은 폰에서는 옆으로 밀어 본다
+    <div className="@container">
+      <div
+        role="tablist"
+        aria-label="정렬"
+        // -my-1 py-1: 옆으로 미는 칸은 밖으로 나간 것을 자른다. 키보드 초점 테두리가 잘리지 않게 위아래 자리를 둔다
+        className="-my-1 flex [scrollbar-width:none] gap-0.5 overflow-x-auto px-3 py-1 max-md:gap-1 max-md:px-4 @md:gap-1"
+      >
+        {SLOT_SORTS.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            role="tab"
+            aria-selected={sort === item.key}
+            className={cn(
+              // 폰에서는 손가락으로 누르기 쉽게 높이를 키운다(40px)
+              'shrink-0 rounded-full px-2 py-1 text-sm whitespace-nowrap max-md:min-h-10 max-md:px-3 @md:px-3',
+              sort === item.key
+                ? 'bg-foreground font-semibold text-background'
+                : 'text-muted-foreground',
+            )}
+            onClick={() => select(item.key)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
