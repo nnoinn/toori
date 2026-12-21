@@ -15,6 +15,7 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { ok } from '@/lib/result';
 import { requireOwner } from '@/server/auth';
+import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
 
 import { runCancelRefund } from './cancel-flow';
 import { refundFail, type RefundResult } from './errors';
@@ -48,7 +49,8 @@ export async function previewOwnerFaultCancel(
 /**
  * [원장님 사정으로 취소] 확인. 결제액 전부를 돌려준다. 다른 취소(고객 취소·합의 후 취소)가 진행 중이면 CANCEL_FINISHING,
  * 결과를 기다리면 CANCEL_FINISHING(정리 작업이 끝낸다), 돌려준 돈이 없으면 REFUND_FAILED(예약은 그대로).
- * 막는 조건과 진행 중 이어서 하기는 owner-fault-rules.ts(운영자 대신 취소와 같다)
+ * 막는 조건과 진행 중 이어서 하기는 owner-fault-rules.ts(운영자 대신 취소와 같다).
+ * 서비스 점검(A-117) 중이면 환불할 수 없어서 MAINTENANCE(예약은 그대로)
  */
 export async function cancelByOwnerFault(input: {
   reservationId: string;
@@ -57,6 +59,8 @@ export async function cancelByOwnerFault(input: {
   if (!auth.ok) return auth;
   if (!target) return refundFail('RESERVATION_NOT_FOUND');
   const now = await getRequestNow();
+  const pause = await getPaymentPause(now);
+  if (pause) return maintenanceFail(pause, now);
   const request = ownerFaultRequest(target, now);
   if (!request.ok) return refundFail(request.code);
   return runCancelRefund(getDb(), {

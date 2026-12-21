@@ -13,6 +13,7 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { ok } from '@/lib/result';
 import { requireCustomer } from '@/server/auth';
+import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
 
 import { calcRefund } from './calc-refund';
 import { runCancelRefund } from './cancel-flow';
@@ -86,7 +87,8 @@ const cancelSchema = z.object({
 
 /**
  * '취소하기'. 미리보기에서 본 환불액(expectedRefundAmount)을 같이 보낸다. 그 사이 구간이 바뀌어 금액이 달라졌으면
- * REFUND_CHANGED와 새 미리보기를 돌려준다(화면은 바뀐 금액으로 다시 확인받는다)
+ * REFUND_CHANGED와 새 미리보기를 돌려준다(화면은 바뀐 금액으로 다시 확인받는다).
+ * 서비스 점검(A-117) 중이면 환불할 수 없어서 MAINTENANCE(예약은 그대로)
  */
 export async function cancelReservation(input: {
   reservationId: string;
@@ -102,6 +104,8 @@ export async function cancelReservation(input: {
   if (!target) return refundFail('RESERVATION_NOT_FOUND');
   if (target.status === 'cancelled') return refundFail('ALREADY_CANCELLED');
   const now = await getRequestNow();
+  const pause = await getPaymentPause(now);
+  if (pause) return maintenanceFail(pause, now);
   const preview = toPreview(target, now);
 
   if (!preview.refundable) return refundFail('NOT_REFUNDABLE');

@@ -83,3 +83,14 @@ describe('POST /api/webhooks/portone', () => {
     expect(console.error).toHaveBeenCalledWith('[webhook] 처리 실패:', 'Error');
   });
 });
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  it.each(['payments_only', 'full'])(
+    '%s이어도 결제 웹훅은 계속 받아서 처리한다(이미 낸 돈의 결과다)',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      expect((await POST(request())).status).toBe(200);
+      expect(state.handle).toHaveBeenCalledTimes(1);
+    },
+  );
+});

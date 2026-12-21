@@ -30,7 +30,6 @@ import {
 
 // testSlot의 시작(2026-11-01 09:00 한국 시간)보다 하루 앞
 const NOW = new Date('2026-10-31T09:00:00+09:00');
-const DAY_MS = 24 * 60 * 60 * 1000;
 const OLD_EXPIRY = new Date('2026-12-01T00:00:00+09:00');
 
 /** 손님이 3,000원 쿠폰을 쓴 예약(쿠폰은 다른 예약의 보상 쿠폰이었다) */
@@ -187,7 +186,8 @@ describeDb('원장님 귀책 취소 저장 (실제 DB)', () => {
           amount: 3_000,
           reason: 'owner_fault_compensation',
           issuedAt: NOW,
-          expiresAt: new Date(NOW.getTime() + 90 * DAY_MS),
+          // 받은 날(10/31)부터 90일째 되는 날의 끝까지(12/19 회의, #931)
+          expiresAt: new Date('2027-01-29T23:59:59+09:00'),
           usedOrderId: null,
         },
       ]);

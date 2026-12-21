@@ -129,6 +129,8 @@ const BLANK_KEYS = [
   'NEXT_PUBLIC_VAPID_PUBLIC_KEY',
   'VAPID_PRIVATE_KEY',
   'SITE_LOCK_CODE',
+  // 점검 비상 스위치(A-117)가 켜져 있으면 모든 화면이 점검 안내가 된다
+  'MAINTENANCE_MODE',
   'NTS_SERVICE_KEY',
   // E2E도 진짜 AI를 부르지 않는다(11/30, AI 비용 안전장치)
   'ANTHROPIC_API_KEY',

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   assertBusinessDocPath,
+  assertDesignerPhotoPath,
   assertShopImagePath,
   businessDocContentType,
   deletedDocOriginalPath,
@@ -11,6 +12,7 @@ import {
   isInquiryPhotoPath,
   newAdImagePath,
   newBusinessDocPath,
+  newDesignerPhotoPath,
   newInquiryPhotoPath,
   newShopImagePath,
   siblingBusinessDocPath,
@@ -91,6 +93,32 @@ describe('assertShopImagePath', () => {
     ['등록증 경로', `shops/${SHOP}/${FILE}.jpg`],
   ])('%s → INVALID_PATH', async (_, path) => {
     const result = await assertShopImagePath(SHOP, path);
+    expect(result.ok === false && result.error.code).toBe('INVALID_PATH');
+  });
+});
+
+describe('assertDesignerPhotoPath (S-415, DESIGNER-08)', () => {
+  const DESIGNER = '5c6d7e8f-9012-4a3b-8c4d-5e6f708192a3';
+  const OTHER_DESIGNER = '6d7e8f90-1234-4b5c-9d6e-7f8091a2b3c4';
+  const mine = { shopId: SHOP, designerId: DESIGNER };
+
+  it('서버가 만든 자기 디자이너 폴더 경로만 받고, 원장님·매니저의 샵 사진 확인에는 걸린다', async () => {
+    const path = newDesignerPhotoPath(mine, 'image/png');
+    expect(path).toMatch(new RegExp(`^${SHOP}/designers/${DESIGNER}/[0-9a-f-]{36}\\.png$`));
+    expect(await assertDesignerPhotoPath(mine, path)).toEqual({ ok: true, data: null });
+    expect((await assertShopImagePath(SHOP, path)).ok).toBe(false);
+  });
+
+  it.each([
+    ['샵 대표·스타일 사진(원장님이 올린 디자이너 사진 포함)', `${SHOP}/${FILE}.jpg`],
+    ['같은 샵 다른 디자이너', `${SHOP}/designers/${OTHER_DESIGNER}/${FILE}.jpg`],
+    ['다른 샵', `${OTHER_SHOP}/designers/${DESIGNER}/${FILE}.jpg`],
+    ['상위 폴더로 나감', `${SHOP}/designers/${DESIGNER}/../../${FILE}.jpg`],
+    ['한 단계 더 들어감', `${SHOP}/designers/${DESIGNER}/x/${FILE}.jpg`],
+    ['허용하지 않는 확장자', `${SHOP}/designers/${DESIGNER}/${FILE}.html`],
+    ['서버가 만든 이름이 아님', `${SHOP}/designers/${DESIGNER}/photo.jpg`],
+  ])('%s → INVALID_PATH', async (_, path) => {
+    const result = await assertDesignerPhotoPath(mine, path);
     expect(result.ok === false && result.error.code).toBe('INVALID_PATH');
   });
 });

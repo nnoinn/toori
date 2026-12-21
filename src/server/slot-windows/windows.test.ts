@@ -91,6 +91,8 @@ vi.mock('@/server/shops', () => ({
 vi.mock('@/db', () => ({
   getDb: () => ({ transaction: (run: (tx: string) => unknown) => run('tx') }),
 }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 actions.test.ts가 본다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 vi.mock('./store', () => ({
   readWindowShop: async () => ({ businessHours: [], menus: state.menus }),
   readShopBusyWindows: async () => state.busy,

@@ -149,7 +149,7 @@ erDiagram
 | agreed_at | timestamptz | |
 | withdrawn_at | timestamptz, null | 동의 철회 시각. 선택 동의(`marketing`, `interest_alert`, `night_alert`)만 철회할 수 있다 |
 
-- 관심 동네·관심 샵 새 매물 알림(C-601, C-209)은 광고성 정보라서 `interest_alert`에 동의한 고객에게만 보낸다. 이벤트·혜택 같은 다른 광고성 정보는 `marketing`에 동의한 고객에게만 보낸다. 두 동의는 따로 받고 따로 철회한다(#267, 11/8). 동의마다 동의한 지 2년이 되기 전에 다시 확인하고, 동의·철회 결과를 고객에게 알린다(정보통신망법). 예약 알림(C-602)은 거래 안내라 동의가 필요 없다
+- 관심 동네·팔로우한 샵 새 매물 알림(C-601, C-209)은 광고성 정보라서 `interest_alert`에 동의한 고객에게만 보낸다. 이벤트·혜택 같은 다른 광고성 정보는 `marketing`에 동의한 고객에게만 보낸다. 두 동의는 따로 받고 따로 철회한다(#267, 11/8). 동의마다 동의한 지 2년이 되기 전에 다시 확인하고, 동의·철회 결과를 고객에게 알린다(정보통신망법). 예약 알림(C-602)은 거래 안내라 동의가 필요 없다
 - 조건 알림(C-604)은 관심 알림 동의(`interest_alert`)를 그대로 쓴다(명세 🟡). 밤 9시~아침 8시에는 `night_alert`(야간 광고성 수신 동의)를 켠 손님에게만 바로 보내고, 켜지 않았으면 아침 8시에 모아 보낸다(#720 12/4 승인). `night_alert`도 2년마다 다시 확인하고, 고객이 탈퇴하면 철회로 남긴다
 - 예약자 이름·연락처를 원장님에게 넘기는 것은 예약 이행에 필요한 제공이다. 별도 동의가 필요한지는 약관 법률 검토 때 확인하고, 필요하면 결제 동의(C-402)와 같이 받는다
 
@@ -919,7 +919,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 
 `(customer_id, sigungu_code)` unique. 고객의 현재 위치와 고른 동네는 DB에 저장하지 않는다(브라우저 쿠키, #19 D9).
 
-### favorites — 관심 샵 (C-209, C-211)
+### favorites — 팔로우한 샵 (C-209, C-211)
 
 화면 이름은 3단계에서 '찜'이 '관심'으로 바뀌었고(C-211), 표 이름은 그대로 둔다(#616).
 
@@ -946,7 +946,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 - `(customer_id, slot_id)`, `(customer_id, window_id)` 각각 unique. 빈 값끼리는 같지 않아서 서로를 막지 않는다.
 - 관심을 끄면 줄을 지운다. 매물이 예약·마감돼도 줄은 그대로 두고, 화면이 '마감된 매물' 칸으로 옮긴다. 따로 지우는 예약 작업은 없다.
 - 시간대 안에서 손님이 홀딩해 만든 매물(`slots.window_id` 있음)은 카드가 없어서 저장 함수가 막는다(그 시간대에 관심 표시한다).
-- 고객이 탈퇴하면 지운다(#154, 관심 동네·관심 샵과 같다).
+- 고객이 탈퇴하면 지운다(#154, 관심 동네·팔로우한 샵과 같다).
 - 인덱스 `slot_interests_customer_created_at_idx`(customer_id, created_at): 관심 화면 목록.
 
 ### alert_conditions — 조건 알림 (C-604, #720 12/4 nnoinn 승인, 0032)
@@ -1170,6 +1170,25 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 - check: 두 숫자는 0 이상(`ad_daily_stats_counts_check`).
 - 기간별 성과와 노출·클릭 과금의 근거다(12/4 (가)). 누가 봤는지는 남기지 않는다.
 
+### maintenance_windows — 서비스 점검 (A-117, #881 12/17 nnoinn 승인, 0041)
+
+점검 하나가 한 줄이다. 지금 점검 중인지는 저장하지 않고 `starts_at`·`ends_at`으로 계산한다. 그래서 끝 시각이 되면 따로 도는 작업 없이 저절로 열린다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| mode | text | `payments_only`(결제만 멈춤) / `full`(전체 점검) |
+| starts_at, ends_at | timestamptz | 시작·끝 시각. [지금 시작]이면 `starts_at`이 누른 시각 |
+| message | text, null | 안내 문구(선택). 비우면 기본 문구를 보여 준다 |
+| created_by | uuid → profiles | 예약하거나 켠 운영자 |
+| ended_at | timestamptz, null | 끝난 시각. 비면 아직 끝나지 않은 점검(예약·진행 중) |
+| ended_by | uuid, null → profiles | [지금 끝내기]나 예약 취소를 누른 운영자. 끝 시각이 되어 저절로 끝난 점검은 비어 있다 |
+| created_at, updated_at | timestamptz | |
+
+- check: 모드는 두 값 중 하나(`maintenance_windows_mode_check`), 끝 > 시작(`maintenance_windows_period_check`), 안내 문구는 비우면 null이고 빈칸만이면 막기(`maintenance_windows_message_check`), 끝낸 운영자가 있으면 끝난 시각도 있다(`maintenance_windows_ended_by_check`).
+- 예약은 한 번에 하나만: 끝나지 않은(`ended_at`이 빈) 줄은 하나뿐이다(`maintenance_windows_open_unique`). 운영자 둘이 동시에 예약해도 DB가 하나만 받는다. 끝 시각이 지난 줄은 다음 점검을 만들 때 `ended_at`을 채운다.
+- 켜고 끈 기록은 `admin_actions`에 남긴다. DB를 읽지 못할 때의 동작과 비상 스위치 환경변수는 docs/stage3-spec.md A-117.
+
 ## 9. 인덱스·제약 요약
 
 | 테이블 | 인덱스·제약 | 왜 |
@@ -1212,6 +1231,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | alert_conditions | (customer_id), check: 요일 0~6, 시간 구간 키, 최대 판매가 > 0, 업종, 최소 할인율 10~50 | 고객마다 조건 목록, 게시될 때 맞추기(C-604) |
 | ads | (audience, placement, enabled, starts_at), check: 대상, 대상에 맞는 자리, 빈 제목 막기, 끝 > 시작 | 지금 보일 광고(A-110) |
 | ad_daily_stats | PK(ad_id, stat_date), check: 숫자 0 이상 | 광고 × 날짜마다 한 줄(A-110) |
+| maintenance_windows | 부분 unique(끝나지 않은 줄), check: 모드 두 값, 끝 > 시작, 빈 안내 문구 막기, 끝낸 운영자 → 끝난 시각 | 끝나지 않은 점검은 하나만(A-117) |
 | shop_reviews | unique(shop_id, applied_at), (result, checked_at), check: 결과 두 값, 걸린 이유 배열, 자동 승인 ⇔ 걸린 이유 없음, 읽은 값은 객체이고 모델 있음, 지웠으면 읽은 값 없음 | 같은 신청 한 번 심사, AI 자동 승인만 보기(A-115) |
 | ai_calls | (purpose, created_at), (owner_id, created_at), check: 목적 두 값, 실패 ⇔ 실패 코드, 토큰 0 이상 | 모든 원장님 합계 월 한도, 원장님 한 명의 하루·한 달 한도(연결 30) |
 | 상태 값 컬럼 전부 | check(값 목록) | 잘못된 값 저장 방지 |
@@ -1275,3 +1295,4 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | 2026-12-12 | 디자이너 계정 마이그레이션 ③(S-415, #793 12/8 nnoinn 승인, 고를 것 넷 모두 (가), 0037): `shop_members`(원장님도 들어 있는 샵 연결, 끝난 연결은 기록으로 남김, 샵을 만들면 트리거가 원장님 줄을 만듦), `shop_invites`(토큰 해시만), `shop_actions`(고치거나 지울 수 없음), `terms_agreements.terms_type`에 `staff`, `notifications` 중복 막기를 `(dedupe_key, user_id, account_type)`로. 승인과 다르게 한 것: 원장님 줄은 가입 코드 대신 샵 트리거로 만든다(시드·테스트도 같게), 매니저만 링크 하나는 DB에서도 막는다, 끝나지 않은 줄 부분 인덱스 대신 `(shop_id, joined_at)` 인덱스 하나, 외래 키는 ON DELETE CASCADE(시드·테스트 정리만 지운다) |
 | 2026-12-14 | 받지 않은 옵션 환불 신청(S-111 ③, #825, #844 12/13 nnoinn 승인, 0038): `option_refund_requests`(기다림·운영자 확인·답함·닫힘, 답을 기다리는 신청은 예약 하나에 하나), `option_refund_request_items`(옵션마다 결과), `refunds.option_request_id`와 옵션 돌려주기 유일 조건 나누기(방문 처리 때 것은 예약마다, 신청으로 돌려준 것은 신청마다), `reservations.skipped_option_ids`·`skipped_options_amount`는 뜻만 '돌려준 옵션 전부'로. 승인과 다르게 한 것: 신청의 예약 외래 키는 ON DELETE CASCADE(시드·테스트 정리만 지운다), 넘기는 작업·운영자 목록 인덱스는 상태별 부분 인덱스로 |
 | 2026-12-16 | 디자이너 목록 마이그레이션 ②(S-414, 연결 33, #793 12/8 nnoinn 승인, 0039): 지금 데이터를 한 번 더 옮기고 한 샵에서 이름이 같은 줄을 모두 같은 디자이너로 맞춘 뒤, 같은 시간 매물 묶음(트리거 `slots_same_time_reserved`·`slot_windows_no_overlap`)과 부분 마감을 `designer_name` 대신 `designer_id`로 판단한다. `slots`·`slot_windows.close_reason`에 `designer_hidden`(디자이너 숨김). 옮기기 함수 `designers_backfill_from_names()`는 할 일이 끝나 지운다. 네 표에 이름과 디자이너가 둘 다 있거나 둘 다 비어 있는지 보는 check를 더한다(0040) |
+| 2026-12-19 | 서비스 점검(A-117, #881 12/17 nnoinn 승인, 0041): `maintenance_windows`(모드, 시작·끝 시각, 안내 문구, 켠·끈 운영자, 끝난 시각). 점검 중인지는 시작·끝 시각으로 계산하고, 끝나지 않은 줄은 하나만 둔다. 새 표만 더해서 점검 없이 적용한다 |
