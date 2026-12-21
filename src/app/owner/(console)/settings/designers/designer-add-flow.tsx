@@ -157,8 +157,9 @@ export function DesignerAddFlow({
                 {designer.name}의 매물을 바로 올리거나, 나중에 매물 등록에서 디자이너를 골라 올려요.
               </p>
               <div className="flex justify-end gap-2">
+                {/* 창 오른쪽 위 ✕의 이름이 '닫기'라서 겹치지 않게 '완료'로 둔다 */}
                 <Button variant="outline" onClick={onClose}>
-                  닫기
+                  완료
                 </Button>
                 <Button asChild>
                   <Link href={slotFormHref(designer.id)}>{T.slotButton}</Link>

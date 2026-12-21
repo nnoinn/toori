@@ -236,7 +236,7 @@ test('원장님 프로필을 만들면 정하지 않음 메뉴를 물어 옮기�
     'href',
     `/owner/slots/new?designer=${ownerProfileId}`,
   );
-  await done.getByRole('button', { name: '닫기' }).click();
+  await done.getByRole('button', { name: '완료' }).click();
   await expect(done).toBeHidden();
 
   // 4. 두 번째 디자이너: 묻지 않고 서비스 단계로 간다. 커트를 정가·소요 시간을 고쳐 가져오면 새 메뉴가 되고 원래 메뉴는 그대로다
@@ -275,7 +275,7 @@ test('원장님 프로필을 만들면 정하지 않음 메뉴를 물어 옮기�
     'href',
     `/owner/slots/new?designer=${sujinId}`,
   );
-  await done.getByRole('button', { name: '닫기' }).click();
+  await done.getByRole('button', { name: '완료' }).click();
   await expect(page.getByRole('heading', { name: '디자이너 2명' })).toBeVisible();
 });
 
