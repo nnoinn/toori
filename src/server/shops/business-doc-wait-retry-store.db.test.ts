@@ -66,14 +66,14 @@ describeDb('등록증 다시 가리기 (실제 DB)', () => {
         await waitingShop(tx, {}, { nextTryAt: at('2026-12-21T09:00:01') });
         await waitingShop(tx, {}, { nextTryAt: at('2026-12-21T08:59:00') });
         const first = await waitingShop(tx, {}, { nextTryAt: at('2026-12-21T08:50:00') });
-        expect.soft(await claimDocWait(asDb(tx), { now: NOW })).toMatchObject({
+        expect(await claimDocWait(asDb(tx), { now: NOW })).toMatchObject({
           shopId: first.shopId,
           path: WAITING,
           uploadedAt: at('2026-12-21T08:00:00'),
           attempts: 1,
         });
         // 올린 시각(8시)부터 1시간을 썼으니 다음은 6시간 뒤다
-        expect.soft(await waitRow(tx, first.shopId)).toMatchObject({
+        expect(await waitRow(tx, first.shopId)).toMatchObject({
           attempts: 1,
           nextTryAt: at('2026-12-21T14:00:00'),
           path: WAITING,
@@ -88,7 +88,7 @@ describeDb('등록증 다시 가리기 (실제 DB)', () => {
         await waitingShop(tx, {}, { nextTryAt: at('2026-12-21T09:00:01') });
         const claimed = [];
         for (let i = 0; i < 3; i += 1) claimed.push(await claimDocWait(asDb(tx), { now: NOW }));
-        expect.soft(claimed.map((doc) => doc?.shopId ?? null)).toEqual([a.shopId, b.shopId, null]);
+        expect(claimed.map((doc) => doc?.shopId ?? null)).toEqual([a.shopId, b.shopId, null]);
       });
     });
 
@@ -96,7 +96,7 @@ describeDb('등록증 다시 가리기 (실제 DB)', () => {
       await withRollback(async (tx) => {
         await waitingShop(tx, { status: 'withdrawn', businessDocPath: WAITING });
         await waitingShop(tx, {}, { path: null, nextTryAt: null, gaveUpAt: NOW });
-        expect.soft(await claimDocWait(asDb(tx), { now: NOW })).toBeNull();
+        expect(await claimDocWait(asDb(tx), { now: NOW })).toBeNull();
       });
     });
 
@@ -104,8 +104,8 @@ describeDb('등록증 다시 가리기 (실제 DB)', () => {
       await withRollback(async (tx) => {
         const { shopId } = await waitingShop(tx, {}, { nextTryAt: at('2026-12-28T08:00:00') });
         const claim = (path: string) => claimDocWait(asDb(tx), { now: NOW, doc: { shopId, path } });
-        expect.soft(await claim(OLD)).toBeNull();
-        expect.soft(await claim(WAITING)).toMatchObject({ shopId, attempts: 1 });
+        expect(await claim(OLD)).toBeNull();
+        expect(await claim(WAITING)).toMatchObject({ shopId, attempts: 1 });
       });
     });
   });
@@ -121,13 +121,13 @@ describeDb('등록증 다시 가리기 (실제 DB)', () => {
         attempts: 2,
       };
       await postponeDocWait(asDb(tx), doc, { reason: 'ai_unavailable', now: NOW });
-      expect.soft(await waitRow(tx, shopId)).toMatchObject({
+      expect(await waitRow(tx, shopId)).toMatchObject({
         reason: 'ai_unavailable',
         attempts: 2,
         nextTryAt: at('2026-12-22T08:00:00'),
       });
       await postponeDocWait(asDb(tx), doc, { reason: 'ai_limit', now: NOW });
-      expect.soft(await waitRow(tx, shopId)).toMatchObject({
+      expect(await waitRow(tx, shopId)).toMatchObject({
         reason: 'ai_limit',
         attempts: 1,
         // 다음 달 1일보다 7일 기한이 먼저 온다
@@ -139,7 +139,7 @@ describeDb('등록증 다시 가리기 (실제 DB)', () => {
         { ...doc, path: OLD },
         { reason: 'ai_unavailable', now: NOW },
       );
-      expect.soft(await waitRow(tx, shopId)).toMatchObject({ reason: 'ai_limit', path: WAITING });
+      expect(await waitRow(tx, shopId)).toMatchObject({ reason: 'ai_limit', path: WAITING });
     });
   });
 
@@ -150,12 +150,12 @@ describeDb('등록증 다시 가리기 (실제 DB)', () => {
         const approved = await waitingShop(tx, { status: 'approved', businessDocPath: OLD });
         const other = await waitingShop(tx, { status: 'approved', businessDocPath: OLD });
         for (const { shopId } of [pending, approved]) {
-          expect.soft(await finishDocWait(asDb(tx), { shopId, path: WAITING }, PAINTED)).toBe(true);
-          expect.soft(await docPath(tx, shopId)).toBe(PAINTED);
-          expect.soft(await waitRow(tx, shopId)).toBeNull();
+          expect(await finishDocWait(asDb(tx), { shopId, path: WAITING }, PAINTED)).toBe(true);
+          expect(await docPath(tx, shopId)).toBe(PAINTED);
+          expect(await waitRow(tx, shopId)).toBeNull();
         }
-        expect.soft(await docPath(tx, other.shopId)).toBe(OLD);
-        expect.soft(await waitRow(tx, other.shopId)).not.toBeNull();
+        expect(await docPath(tx, other.shopId)).toBe(OLD);
+        expect(await waitRow(tx, other.shopId)).not.toBeNull();
       });
     });
 
@@ -163,22 +163,20 @@ describeDb('등록증 다시 가리기 (실제 DB)', () => {
       await withRollback(async (tx) => {
         // 승인된 샵에 운영자가 더 새 등록증을 올렸다(대기 줄이 새 파일로 바뀜)
         const newer = await waitingShop(tx, { status: 'approved', businessDocPath: OLD });
-        expect
-          .soft(
-            await finishDocWait(
-              asDb(tx),
-              { shopId: newer.shopId, path: 'shops/s/first.pdf' },
-              PAINTED,
-            ),
-          )
-          .toBe(false);
-        expect.soft(await docPath(tx, newer.shopId)).toBe(OLD);
-        expect.soft(await waitRow(tx, newer.shopId)).toMatchObject({ path: WAITING });
+        expect(
+          await finishDocWait(
+            asDb(tx),
+            { shopId: newer.shopId, path: 'shops/s/first.pdf' },
+            PAINTED,
+          ),
+        ).toBe(false);
+        expect(await docPath(tx, newer.shopId)).toBe(OLD);
+        expect(await waitRow(tx, newer.shopId)).toMatchObject({ path: WAITING });
         // 승인 전 샵이 그 뒤에 다른 등록증을 저장했다
         const replaced = await waitingShop(tx, { status: 'rejected', businessDocPath: OLD });
         const doc = { shopId: replaced.shopId, path: WAITING };
-        expect.soft(await finishDocWait(asDb(tx), doc, PAINTED)).toBe(false);
-        expect.soft(await docPath(tx, replaced.shopId)).toBe(OLD);
+        expect(await finishDocWait(asDb(tx), doc, PAINTED)).toBe(false);
+        expect(await docPath(tx, replaced.shopId)).toBe(OLD);
       });
     });
   });
@@ -189,27 +187,27 @@ describeDb('등록증 다시 가리기 (실제 DB)', () => {
         const pending = await waitingShop(tx, { status: 'pending', businessDocPath: WAITING });
         const approved = await waitingShop(tx, { status: 'approved', businessDocPath: OLD });
         for (const { shopId } of [pending, approved]) {
-          expect.soft(await giveUpDocWait(asDb(tx), { shopId, path: WAITING }, NOW)).toBe(true);
-          expect.soft(await waitRow(tx, shopId)).toMatchObject({
+          expect(await giveUpDocWait(asDb(tx), { shopId, path: WAITING }, NOW)).toBe(true);
+          expect(await waitRow(tx, shopId)).toMatchObject({
             path: null,
             nextTryAt: null,
             gaveUpAt: NOW,
           });
         }
-        expect.soft(await docPath(tx, pending.shopId)).toBe(`deleted/${WAITING}`);
-        expect.soft(await docPath(tx, approved.shopId)).toBe(OLD);
+        expect(await docPath(tx, pending.shopId)).toBe(`deleted/${WAITING}`);
+        expect(await docPath(tx, approved.shopId)).toBe(OLD);
         // 두 번 하지 않는다
         const again = { shopId: approved.shopId, path: WAITING };
-        expect.soft(await giveUpDocWait(asDb(tx), again, NOW)).toBe(false);
+        expect(await giveUpDocWait(asDb(tx), again, NOW)).toBe(false);
       });
     });
 
     it('그 사이 새 등록증을 올렸으면 새 파일의 대기를 그대로 둔다', async () => {
       await withRollback(async (tx) => {
         const { shopId } = await waitingShop(tx, { businessDocPath: WAITING });
-        expect.soft(await giveUpDocWait(asDb(tx), { shopId, path: OLD }, NOW)).toBe(false);
-        expect.soft(await waitRow(tx, shopId)).toMatchObject({ path: WAITING, gaveUpAt: null });
-        expect.soft(await docPath(tx, shopId)).toBe(WAITING);
+        expect(await giveUpDocWait(asDb(tx), { shopId, path: OLD }, NOW)).toBe(false);
+        expect(await waitRow(tx, shopId)).toMatchObject({ path: WAITING, gaveUpAt: null });
+        expect(await docPath(tx, shopId)).toBe(WAITING);
       });
     });
   });
@@ -224,18 +222,18 @@ describeDb('등록증 다시 가리기 (실제 DB)', () => {
       const withdrawn = await waitingShop(tx, { status: 'withdrawn', businessDocPath: OLD });
 
       const found = ids(await readStaleDocWaits(asDb(tx), LIMIT));
-      expect.soft(found).toEqual(expect.arrayContaining([stale.shopId, staleRejected.shopId]));
+      expect(found).toEqual(expect.arrayContaining([stale.shopId, staleRejected.shopId]));
       for (const kept of [same, approved, withdrawn]) {
-        expect.soft(found).not.toContain(kept.shopId);
-        expect
-          .soft(await dropStaleDocWait(asDb(tx), { shopId: kept.shopId, path: WAITING }))
-          .toBe(false);
-        expect.soft(await waitRow(tx, kept.shopId)).not.toBeNull();
+        expect(found).not.toContain(kept.shopId);
+        expect(await dropStaleDocWait(asDb(tx), { shopId: kept.shopId, path: WAITING })).toBe(
+          false,
+        );
+        expect(await waitRow(tx, kept.shopId)).not.toBeNull();
       }
       const doc = { shopId: stale.shopId, path: WAITING };
-      expect.soft(await dropStaleDocWait(asDb(tx), doc)).toBe(true);
-      expect.soft(await waitRow(tx, stale.shopId)).toBeNull();
-      expect.soft(await docPath(tx, stale.shopId)).toBe(OLD);
+      expect(await dropStaleDocWait(asDb(tx), doc)).toBe(true);
+      expect(await waitRow(tx, stale.shopId)).toBeNull();
+      expect(await docPath(tx, stale.shopId)).toBe(OLD);
     });
   });
 
@@ -251,9 +249,9 @@ describeDb('등록증 다시 가리기 (실제 DB)', () => {
         { ...day7, path: null, nextTryAt: null, gaveUpAt: NOW },
       );
       const found = ids(await readExpiredDocWaits(asDb(tx), NOW, LIMIT));
-      expect.soft(found).toEqual(expect.arrayContaining([expired.shopId, withdrawn.shopId]));
-      expect.soft(found).not.toContain(before.shopId);
-      expect.soft(found).not.toContain(gone.shopId);
+      expect(found).toEqual(expect.arrayContaining([expired.shopId, withdrawn.shopId]));
+      expect(found).not.toContain(before.shopId);
+      expect(found).not.toContain(gone.shopId);
     });
   });
 
@@ -276,12 +274,12 @@ describeDb('등록증 다시 가리기 (실제 DB)', () => {
       const mine = ids(found).filter((id) =>
         [first, second, error, withdrawn].some((shop) => shop.shopId === id),
       );
-      expect.soft(mine).toEqual([first.shopId, second.shopId]);
+      expect(mine).toEqual([first.shopId, second.shopId]);
       const [owner] = await tx
         .select({ ownerId: shops.ownerId })
         .from(shops)
         .where(eq(shops.id, first.shopId));
-      expect.soft(found.find((row) => row.shopId === first.shopId)).toMatchObject(owner);
+      expect(found.find((row) => row.shopId === first.shopId)).toMatchObject(owner);
     });
   });
 
@@ -295,14 +293,14 @@ describeDb('등록증 다시 가리기 (실제 DB)', () => {
       const still = await waitingShop(tx, {});
       const found = await readDocReissues(asDb(tx), NOW);
       const uploadedAt = at('2026-12-21T08:00:00');
-      expect.soft(found).toEqual(
+      expect(found).toEqual(
         expect.arrayContaining([
           { shopId: approved.shopId, ownerUserId: approved.createdBy, approved: true, uploadedAt },
           { shopId: pending.shopId, ownerUserId: pending.createdBy, approved: false, uploadedAt },
         ]),
       );
       for (const shop of [withdrawn, earlier, still]) {
-        expect.soft(ids(found)).not.toContain(shop.shopId);
+        expect(ids(found)).not.toContain(shop.shopId);
       }
     });
   });
