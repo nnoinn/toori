@@ -7,7 +7,7 @@
 
 import 'server-only';
 
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { businessDocWaits, owners, shops } from '@/db/schema';
@@ -37,7 +37,10 @@ const withPath = <T extends { path: string | null }>(rows: T[]) =>
   rows.flatMap((row) => (row.path === null ? [] : [{ ...row, path: row.path }]));
 
 /** 승인 전 샵인데 샵의 등록증과 경로가 다른 줄. 그 뒤에 다른 등록증을 저장해서 이제 쓰이지 않는 파일이다 */
-const isStale = and(inArray(shops.status, ['pending', 'rejected']), sql`true`);
+const isStale = and(
+  inArray(shops.status, ['pending', 'rejected']),
+  sql`${shops.businessDocPath} is distinct from ${businessDocWaits.path}`,
+);
 
 /** 이제 쓰이지 않는 파일을 기다리는 줄 */
 export async function readStaleDocWaits(db: DbReader, limit: number): Promise<WaitingDoc[]> {
@@ -63,7 +66,7 @@ export async function readExpiredDocWaits(
     .where(
       and(
         isNull(businessDocWaits.gaveUpAt),
-        lte(businessDocWaits.uploadedAt, addHours(now, BUSINESS_DOC_WAIT_DAYS * 24)),
+        lte(businessDocWaits.uploadedAt, addHours(now, -BUSINESS_DOC_WAIT_DAYS * 24)),
       ),
     )
     .orderBy(asc(businessDocWaits.uploadedAt))
@@ -84,8 +87,14 @@ export async function readLimitedDocWaits(
     })
     .from(businessDocWaits)
     .innerJoin(shops, eq(shops.id, businessDocWaits.shopId))
-    .where(and(isNull(businessDocWaits.gaveUpAt), ne(shops.status, 'withdrawn')))
-    .orderBy(desc(businessDocWaits.uploadedAt))
+    .where(
+      and(
+        isNull(businessDocWaits.gaveUpAt),
+        eq(businessDocWaits.reason, 'ai_limit'),
+        ne(shops.status, 'withdrawn'),
+      ),
+    )
+    .orderBy(asc(businessDocWaits.uploadedAt))
     .limit(limit);
   return withPath(rows);
 }
@@ -116,12 +125,12 @@ export async function claimDocWait(
           and(
             isNull(businessDocWaits.gaveUpAt),
             ne(shops.status, 'withdrawn'),
-            doc ? waitOf(doc) : undefined,
+            doc ? waitOf(doc) : lte(businessDocWaits.nextTryAt, now),
           ),
         )
-        .orderBy(desc(businessDocWaits.nextTryAt))
+        .orderBy(asc(businessDocWaits.nextTryAt))
         .limit(1)
-        .for('update', { of: businessDocWaits }),
+        .for('update', { of: businessDocWaits, skipLocked: true }),
     );
     if (!row) return null;
     const attempts = row.attempts + 1;
@@ -190,7 +199,7 @@ export async function finishDocWait(
     const shop = await lockWaitingShop(tx, doc);
     if (!shop || (shop.businessDocPath !== doc.path && shop.status !== 'approved')) return false;
     await tx.update(shops).set({ businessDocPath: newPath }).where(eq(shops.id, doc.shopId));
-    await tx.delete(businessDocWaits).where(eq(businessDocWaits.path, doc.path));
+    await tx.delete(businessDocWaits).where(waitOf(doc));
     return true;
   });
 }
@@ -211,7 +220,7 @@ export async function giveUpDocWait(
       .update(businessDocWaits)
       .set({ path: null, nextTryAt: null, gaveUpAt: now })
       .where(waitOf(doc));
-    await markBusinessDocDeleted(tx, doc.shopId);
+    await markBusinessDocDeleted(tx, doc.shopId, doc.path);
     return true;
   });
 }
@@ -220,7 +229,10 @@ export async function giveUpDocWait(
 export async function dropStaleDocWait(db: DbTransaction, doc: WaitingDoc): Promise<boolean> {
   return db.transaction(async (tx) => {
     const shop = await lockWaitingShop(tx, doc);
-    const stale = shop !== null && (shop.status === 'pending' || shop.status === 'rejected');
+    const stale =
+      shop !== null &&
+      (shop.status === 'pending' || shop.status === 'rejected') &&
+      shop.businessDocPath !== doc.path;
     if (!stale) return false;
     await tx.delete(businessDocWaits).where(waitOf(doc));
     return true;
@@ -250,6 +262,6 @@ export async function readDocReissues(db: DbReader, since: Date): Promise<DocRei
     .from(businessDocWaits)
     .innerJoin(shops, eq(shops.id, businessDocWaits.shopId))
     .innerJoin(owners, eq(owners.id, shops.ownerId))
-    .where(and(gt(businessDocWaits.gaveUpAt, since), ne(shops.status, 'withdrawn')));
+    .where(and(gte(businessDocWaits.gaveUpAt, since), ne(shops.status, 'withdrawn')));
   return rows.map(({ status, ...row }) => ({ ...row, approved: status === 'approved' }));
 }
