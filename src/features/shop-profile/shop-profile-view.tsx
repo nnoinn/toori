@@ -5,6 +5,7 @@ import { ChevronDown } from 'lucide-react';
 
 import { Card } from '@/components/ui/card';
 import { MenuName } from '@/components/ui/menu-name';
+import { DesignerList } from '@/features/designer-profile/designer-list';
 import { ShopSlotRow } from '@/features/map/slot-list/shop-group';
 import { type ListItem, listItemKey } from '@/features/map/slot-list/types';
 import { formatWon } from '@/lib/format';
@@ -17,11 +18,13 @@ import {
   ShopLocationBlock,
   ShopPhoneLink,
 } from '@/features/slot-detail/detail-parts';
-import { type DetailTab, DetailTabs } from '@/features/slot-detail/detail-tabs';
+import { DetailTabs } from '@/features/slot-detail/detail-tabs';
 import { FavoriteButton } from '@/app/(customer)/(tabs)/slots/[slotId]/favorite-button';
 import { ReportLink } from '@/app/(customer)/(tabs)/slots/[slotId]/report-link';
 import { sellerInfoRows } from '@/app/(customer)/(tabs)/shops/[shopId]/shop-format';
 import type { ShopProfile } from '@/app/(customer)/(tabs)/shops/[shopId]/types';
+
+import { SHOP_DESIGNERS_TAB, shopProfileTabs } from './profile-tabs';
 
 type ShopProfileViewProps = {
   profile: ShopProfile;
@@ -43,16 +46,9 @@ type ShopProfileViewProps = {
   preview?: boolean;
 };
 
-const TABS: DetailTab[] = [
-  { id: 'shop-slots', label: '지금 매물' },
-  { id: 'shop-menus', label: '메뉴' },
-  { id: 'shop-about', label: '샵 정보' },
-  { id: 'shop-location', label: '위치' },
-];
-
 /**
- * 샵 프로필 (C-309). 매물 상세와 같은 틀로 위에 사진 묶음 → 샵 이름·찜 → 탭(지금 매물·메뉴·샵 정보·위치)과 칸,
- * 맨 아래 접힌 판매자 정보. 매물을 누르면 매물(시간대) 상세로 간다.
+ * 샵 프로필 (C-309). 매물 상세와 같은 틀로 위에 사진 묶음 → 샵 이름·찜 → 탭(지금 매물·디자이너·메뉴·샵 정보·위치)과 칸,
+ * 맨 아래 접힌 판매자 정보. 매물을 누르면 매물(시간대) 상세로 간다. 디자이너 칸(C-312)은 디자이너를 둔 샵에만 있다.
  * PC(md 이상)는 가운데 최대 768px 한 칸이다(오른쪽 예약 상자가 없어서)
  */
 export function ShopProfileView({
@@ -67,6 +63,8 @@ export function ShopProfileView({
   preview = false,
 }: ShopProfileViewProps) {
   const { shop } = profile;
+  // 원장님 샵 정보 미리보기(#888)처럼 디자이너를 넘기지 않으면 디자이너 칸이 없다
+  const designers = profile.designers ?? [];
   return (
     <article className="flex flex-1 flex-col gap-3 pb-6 md:mx-auto md:w-full md:max-w-3xl md:gap-4 md:px-6 md:py-6">
       <DetailTop imageUrls={profile.imageUrls} shopName={shop.name} photosKey={shop.shopId} />
@@ -85,7 +83,7 @@ export function ShopProfileView({
       </div>
 
       <div className="flex flex-col gap-3">
-        <DetailTabs tabs={TABS} followScroll={!preview} />
+        <DetailTabs tabs={shopProfileTabs(designers.length > 0)} followScroll={!preview} />
 
         <DetailSection id="shop-slots" title="지금 매물">
           {items.length > 0 ? (
@@ -100,6 +98,13 @@ export function ShopProfileView({
             <p className="text-sm text-muted-foreground">지금 이 샵에 올라온 매물이 없어요.</p>
           )}
         </DetailSection>
+
+        {/* 디자이너(C-312): 원장님이 숨기지 않은 디자이너를 정한 순서로. 누르면 프로필 창. 디자이너가 없는 샵은 칸이 없다 */}
+        {designers.length > 0 ? (
+          <DetailSection id={SHOP_DESIGNERS_TAB.id} title={SHOP_DESIGNERS_TAB.label}>
+            <DesignerList designers={designers} />
+          </DetailSection>
+        ) : null}
 
         <DetailSection id="shop-menus" title="메뉴">
           {profile.menus.length > 0 ? (
