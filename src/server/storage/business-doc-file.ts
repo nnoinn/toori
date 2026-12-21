@@ -87,7 +87,7 @@ export async function markBusinessDocDeleted(
     )
     .returning({ path: shops.businessDocPath });
   const original = marked?.path ? deletedDocOriginalPath(marked.path) : null;
-  const removing = path ?? original;
+  const removing = path ?? null;
   if (removing) await clearDocWait(db, { shopId, path: removing });
   return original;
 }
@@ -130,7 +130,6 @@ export async function replaceBusinessDoc(
     .set({ businessDocPath: newPath })
     .where(and(eq(shops.id, input.shopId), eq(shops.businessDocPath, input.path)))
     .returning({ id: shops.id });
-  await clearDocWait(db, { shopId: input.shopId, path: input.path });
   if (updated.length === 0) await storage.remove(newPath);
   await storage.remove(input.path);
   return true;
