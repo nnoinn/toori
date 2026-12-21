@@ -90,7 +90,6 @@ export async function reviewShop(
 ): Promise<Result<null>> {
   const rejected = input.decision === 'reject';
   // 먼저 잠근다. 원장님이 새 등록증을 저장하는 중이면 그 저장이 끝난 뒤의 '가리기 대기'까지 보고 정한다(#907)
-  await tx.select({ id: shops.id }).from(shops).where(eq(shops.id, input.shopId)).for('update');
   const [updated] = await tx
     .update(shops)
     .set({
@@ -160,7 +159,7 @@ export async function autoApproveShop(tx: Db, shopId: string): Promise<boolean> 
   const [updated] = await tx
     .update(shops)
     .set({ status: 'approved', rejectionReason: null, reviewedAt: sql`now()`, reviewedBy: null })
-    .where(and(eq(shops.id, shopId), eq(shops.status, 'pending'), not(docIsWaiting(tx))))
+    .where(and(eq(shops.id, shopId), eq(shops.status, 'pending')))
     .returning({ id: shops.id });
   if (!updated) return false;
   await clearShopDocWait(tx, shopId);
