@@ -87,6 +87,35 @@ describeDb('10분 홀딩 저장 (실제 DB)', () => {
     });
   });
 
+  it('새 홀딩은 시작 20분 전까지만: 딱 20분 남으면 막고, 그 전에 잡은 홀딩은 다시 눌러도 그대로다(#931)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const a = await createTestCustomer(tx);
+      const b = await createTestCustomer(tx);
+      const slotId = await insertSlot(tx, shop, '10:00', '11:00');
+      const lateId = await insertSlot(tx, shop, '12:00', '13:00');
+      const press = (id: string, customerId: string, now: Date) =>
+        acquireHold(tx, { slotId: id, customerId, now });
+
+      // 10시 매물: 9시 39분은 되고, 그 손님은 9시 45분에 다시 눌러도 남은 시간 그대로다
+      expect(await press(slotId, a.customerId, at(39))).toEqual({
+        ok: true,
+        holdExpiresAt: at(49),
+      });
+      expect(await press(slotId, a.customerId, at(45))).toEqual({
+        ok: true,
+        holdExpiresAt: at(49),
+      });
+      // 12시 매물: 11시 40분부터 막고 홀딩 칸도 그대로다
+      expect(await press(lateId, b.customerId, at(160))).toEqual({
+        ok: false,
+        code: 'SLOT_NOT_AVAILABLE',
+      });
+      expect(await holdOf(tx, lateId)).toEqual({ customerId: null, expiresAt: null });
+      expect((await press(lateId, b.customerId, at(159))).ok).toBe(true);
+    });
+  });
+
   it('승인되지 않은 샵의 매물과 없는 매물은 SLOT_NOT_AVAILABLE', async () => {
     await withRollback(async (tx) => {
       const { customerId } = await createTestCustomer(tx);

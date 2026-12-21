@@ -20,6 +20,20 @@ export const NON_REFUNDABLE_WITHIN_HOURS = 6;
 /** '예약하기'를 누르면 그 매물을 10분 동안 홀딩한다(C-404) */
 export const HOLD_MINUTES = 10;
 
+/**
+ * 새 예약은 서비스 시작 20분 전까지만 받는다(12/19 회의, #931). 시작 직전에 예약하면 손님이 제때 갈 수 없어서다.
+ * 결제 시간(HOLD_MINUTES)이 10분이라 늦어도 시작 10분 전에는 결제가 끝난다. 이미 결제 중인 손님은 막지 않는다
+ */
+export const BOOKING_CLOSE_MINUTES = 20;
+
+/**
+ * 지금 새로 예약할 수 있는 시작 시각의 기준. 시작이 이 시각보다 뒤인 매물만 예약할 수 있다(딱 20분 남았으면 막는다).
+ * DB 조건(gt(slots.startAt, …))과 계산이 같은 값을 쓰게 여기서 한 번만 정한다
+ */
+export function bookingCutoff(now: Date): Date {
+  return new Date(now.getTime() + BOOKING_CLOSE_MINUTES * 60 * 1000);
+}
+
 /** 결제 대기 주문을 포트원에 다시 물어 정리하기까지 기다리는 시간(C-406, W12 ②). 홀딩과 결제창 시간을 넉넉히 넘긴다 */
 export const STALE_ORDER_MINUTES = 30;
 
