@@ -10,6 +10,7 @@ import {
   createTestCustomer,
   createTestDesigner,
   createTestShop,
+  designerNamed,
   type TestShop,
   testSlot,
 } from '../../../tests/db/fixtures';
@@ -331,10 +332,11 @@ describeDb('시간대 매물 원장님 저장·지난 설정·마감 (실제 DB)
       });
       const now = at('12:00');
       const inWindow = { windowId: saved.id, holdCustomerId: customerId };
+      const minji = await designerNamed(tx, shop.shopId, '민지');
       const [holding, stale, paying, reserved] = await tx
         .insert(slots)
         .values([
-          testSlot(shop, '13:00', '14:00', { ...inWindow, holdExpiresAt: at('12:05') }),
+          testSlot(shop, '13:00', '14:00', { ...inWindow, ...minji, holdExpiresAt: at('12:05') }),
           testSlot(shop, '14:00', '15:00', { ...inWindow, holdExpiresAt: at('11:55') }),
           testSlot(shop, '15:00', '16:00', { ...inWindow, holdExpiresAt: at('11:55') }),
           testSlot(shop, '16:00', '17:00', { windowId: saved.id, status: 'reserved' }),
@@ -395,7 +397,8 @@ describeDb('시간대 매물 원장님 저장·지난 설정·마감 (실제 DB)
       ).toEqual([
         {
           slotId: holding.id,
-          ownerUserId: shop.createdBy,
+          shopId: shop.shopId,
+          designerId: minji.designerId,
           menuName: '커트',
           startAt: at('13:00'),
           endAt: at('14:00'),
