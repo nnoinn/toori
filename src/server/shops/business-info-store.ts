@@ -94,10 +94,15 @@ export async function saveBusinessUpdate(
       ntsCheckedAt?: Date | null;
     };
     changed: readonly BusinessField[];
+    /** 새 등록증을 '가리기 대기'로 받아 아직 샵에 저장하지 않았는지. 작업 기록에 같이 적는다 */
+    docWaiting?: boolean;
     reason: string;
   },
 ): Promise<void> {
-  await tx.update(shops).set(input.values).where(eq(shops.id, input.shopId));
+  // 새 등록증만 바꿨는데 대기로 받았으면 지금 저장할 칸이 없다
+  if (Object.keys(input.values).length > 0) {
+    await tx.update(shops).set(input.values).where(eq(shops.id, input.shopId));
+  }
   if (input.changed.includes('businessRegistrationNumber')) {
     // 지급대행 셀러는 사업자등록번호로 등록한다. 새 번호로 다시 등록하기 전까지 지급을 요청하지 않게 '등록 전'으로 돌린다(#50 4장)
     await tx
@@ -105,7 +110,13 @@ export async function saveBusinessUpdate(
       .set({ pgSellerStatus: 'not_registered', pgSellerCheckedAt: null })
       .where(eq(payoutAccounts.shopId, input.shopId));
   }
-  const labels = input.changed.map((field) => BUSINESS_FIELD_LABELS[field]).join(', ');
+  const labels = input.changed
+    .map((field) =>
+      field === 'businessDocPath' && input.docWaiting
+        ? `${BUSINESS_FIELD_LABELS[field]}(가리기 대기)`
+        : BUSINESS_FIELD_LABELS[field],
+    )
+    .join(', ');
   await tx.insert(adminActions).values({
     adminId: input.adminId,
     action: 'shop.business_update',

@@ -299,8 +299,22 @@
     {
       "idx": 42,
       "version": "7",
-      "when": 1797876348939,
-      "tag": "0042_coupon_expiry_day_end",
+      "when": 1797838136286,
+      "tag": "0042_business_doc_waits",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797921177229,
+      "tag": "0043_alert_min_sale_price",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797921748910,
+      "tag": "0044_coupon_expiry_day_end",
       "breakpoints": true
     }
   ]

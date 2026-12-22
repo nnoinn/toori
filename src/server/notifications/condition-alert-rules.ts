@@ -2,7 +2,7 @@
 // - 조건을 만들거나 고친 뒤 게시된 매물만 맞춘다(조건을 만들자마자 지난 매물 알림이 한꺼번에 가지 않게)
 // - 한 시술 매물은 시작 시각이 고른 시간대 구간 안이면, 시간대 매물은 시작~끝이 그 구간과 겹치면 맞는다(12/7 사용자 결정).
 //   요일은 둘 다 시작 날짜(한국 시간)로 본다
-// - 시간대 매물은 서비스 하나라도 최대 판매가·최소 할인율이 맞으면 맞는다(같은 서비스가 둘 다 맞아야 한다)
+// - 시간대 매물은 서비스 하나라도 최소·최대 판매가와 최소 할인율이 맞으면 맞는다(같은 서비스가 모두 맞아야 한다)
 // - 광고성 정보라 제목 앞에 (광고)와 보내는 곳, 내용 끝에 끄는 곳을 넣는다(동의 문구 6장)
 
 import { REGION_PARAM } from '@/features/map/region-link';
@@ -11,7 +11,7 @@ import { SITE_NAME } from '@/lib/site';
 import { addHours, formatEndTime, formatKst, kstToUtc, utcToKst } from '@/lib/time';
 import { PUSH_QUIET_HOURS, TIME_FILTER_RANGES } from '@/server/policy';
 
-import type { AlertConditionInput, AlertTimeRange } from './alert-condition-rules';
+import type { AlertTimeRange, ParsedAlertCondition } from './alert-condition-rules';
 
 /** 알림에 담을 매물의 서비스 하나(한 시술 매물은 하나, 시간대는 올린 서비스마다) */
 export type AlertService = { name: string; salePrice: number; discountRate: number };
@@ -33,8 +33,14 @@ export type AlertItem = {
 };
 
 type Condition = Pick<
-  AlertConditionInput,
-  'weekdays' | 'timeRanges' | 'maxSalePrice' | 'sigunguCode' | 'category' | 'minDiscountRate'
+  ParsedAlertCondition,
+  | 'weekdays'
+  | 'timeRanges'
+  | 'minSalePrice'
+  | 'maxSalePrice'
+  | 'sigunguCode'
+  | 'category'
+  | 'minDiscountRate'
 >;
 
 /** 맞추기에 쓰는 조건 하나 */
@@ -92,6 +98,7 @@ export function matchedServices(condition: Condition, item: AlertItem): AlertSer
   }
   return item.services.filter(
     (service) =>
+      (condition.minSalePrice === null || service.salePrice >= condition.minSalePrice) &&
       (condition.maxSalePrice === null || service.salePrice <= condition.maxSalePrice) &&
       (condition.minDiscountRate === null || service.discountRate >= condition.minDiscountRate),
   );
@@ -213,7 +220,7 @@ export function conditionAlertText(match: AlertMatch): {
   };
 }
 
-/** 조건을 목록 필터로 연 주소. 요일과 최대 판매가는 목록 필터에 없어서 넣지 않는다(#750 정찬형 답) */
+/** 조건을 목록 필터로 연 주소. 요일과 최소·최대 판매가는 목록 필터에 없어서 넣지 않는다(#750 정찬형 답) */
 export function conditionListHref(condition: Condition): string {
   const base = new URLSearchParams();
   if (condition.sigunguCode !== null) base.set(REGION_PARAM, condition.sigunguCode);

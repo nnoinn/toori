@@ -242,12 +242,50 @@ describe('주민등록번호 뒷자리 (12/16 nnoinn, #723)', () => {
     );
   });
 
-  it('두 모델의 답이 달라 칠하지 않았으면 확인만 남기고 파일은 바꾸지 않는다', async () => {
+  it('결론이 나면 기다릴 이유가 없고, 뒷자리를 확인하지 못했으면 그 이유를 준다(AIREVIEW-12)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const wait = async (change: Partial<BusinessDocReviewDeps>) =>
+      (await review(deps(change))).wait;
+    const seen = haiku(SEEN);
+    const aiError = (code: string) => reader(fail(code, '실패') as never);
+    // 결론이 남: 안 보임, 가림, 다시 해도 가리지 못함, 첫 모델은 못 읽었지만 2차 모델이 읽음
+    expect(await wait({})).toBeNull();
+    expect(await wait({ readFiles: seen })).toBeNull();
+    const stillSeen = { check: look(true), recheck: null, paint: vi.fn(async () => painted) };
+    expect(await wait({ readFiles: seen, mask: stillSeen })).toBeNull();
+    expect(await wait({ readFiles: aiError('AI_UNREADABLE'), recheck: sonnet() })).toBeNull();
+    // 첫 모델이 안 보인다고 답했으면, 2차 모델이 글자를 못 읽어도 답을 받은 것이다
+    expect(
+      await wait({
+        readFiles: haiku({ businessName: '다른 상호' }),
+        recheck: aiError('AI_UNREADABLE'),
+      }),
+    ).toBeNull();
+    // 확인하지 못함
+    expect(await wait({ readFiles: aiError('AI_LIMIT') })).toBe('ai_limit');
+    expect(await wait({ readFiles: aiError('AI_UNAVAILABLE') })).toBe('ai_unavailable');
+    expect(await wait({ readFiles: aiError('AI_UNREADABLE') })).toBe('ai_unavailable');
+    // 보이는데 2차 모델을 부르지 못하거나 칠하다가 오류가 남
+    const noRecheck = {
+      ...stillSeen,
+      recheck: vi.fn(async () => fail('AI_UNAVAILABLE', '실패')) as never,
+    };
+    expect(await wait({ readFiles: seen, mask: noRecheck })).toBe('ai_unavailable');
+    const broken = {
+      check: look(false),
+      recheck: null,
+      paint: vi.fn(async () => Promise.reject(new Error('오류'))),
+    };
+    expect(await wait({ readFiles: seen, mask: broken })).toBe('ai_unavailable');
+  });
+
+  it('뒷자리가 보이는지 두 모델의 답이 엇갈리면 가리지 못한 것으로 보고, 기다리지 않는다(12/22)', async () => {
     const readFiles = haiku({ residentNumberVisible: true, residentNumberBoxes: [] });
     const d = deps({ readFiles });
     expect(await review({ ...d, mask: { ...d.mask, recheck: look(false) } })).toMatchObject({
-      residentNumber: 'unchecked',
+      residentNumber: 'failed',
       replacement: null,
+      wait: null,
     });
   });
 

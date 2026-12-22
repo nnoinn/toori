@@ -1,4 +1,5 @@
 // 이벤트별 알림 (연결 #12, #131). 서버에서만 부른다. 문구와 눌렀을 때 열 주소는 #131 표와 같다.
+// 매물·예약 알림은 그 매물의 디자이너·원장님·매니저에게(notifyShop, S-415 연결 35), 정산·심사·게시 멈춤·계정 알림은 원장님에게만(notify) 보낸다.
 // 응답을 보낸 뒤 보내서 결제·취소를 늦추지 않고, 실패해도 결제·취소 결과는 그대로다.
 
 import 'server-only';
@@ -36,6 +37,8 @@ import { INQUIRY_CATEGORY_LABELS } from '@/server/inquiries/rules';
 import { readReleasedKeptSlots } from '@/server/slot-windows/store';
 
 import { notify } from './notify';
+import { notifyShop } from './notify-shop';
+import { readWindowDesignerIds } from './shop-recipients';
 
 type Db = ReturnType<typeof getDb>;
 
@@ -49,12 +52,19 @@ function sendAfterResponse(event: string, send: () => Promise<void>) {
   });
 }
 
+/** 매물 하나의 알림을 받을 곳: 그 샵과 디자이너('정하지 않음'이면 원장님·매니저만, 연결 35) */
+const slotTarget = (slot: { shopId: string; designerId: string | null }) => ({
+  shopId: slot.shopId,
+  designerIds: slot.designerId ? [slot.designerId] : [],
+});
+
 /** 예약 하나의 알림에 쓰는 값. 고객 이름·전화번호는 읽지 않는다 */
 async function readReservationAlert(db: Db, reservationId: string) {
   const [row] = await db
     .select({
       customerUserId: customers.userId,
-      ownerUserId: owners.userId,
+      shopId: slots.shopId,
+      designerId: slots.designerId,
       code: reservations.code,
       shopName: shops.name,
       menuName: slots.menuName,
@@ -69,7 +79,6 @@ async function readReservationAlert(db: Db, reservationId: string) {
     .innerJoin(customers, eq(customers.id, reservations.customerId))
     .innerJoin(slots, eq(slots.id, reservations.slotId))
     .innerJoin(shops, eq(shops.id, slots.shopId))
-    .innerJoin(owners, eq(owners.id, shops.ownerId))
     .leftJoin(slotWindows, eq(slotWindows.id, slots.windowId))
     .where(eq(reservations.id, reservationId));
   return row ?? null;
@@ -95,9 +104,7 @@ export function notifyReservationConfirmed(db: Db, reservationId: string) {
         body: `${alert.shopName} · ${when}`,
         url: `/reservations/${reservationId}`,
       }),
-      notify(db, {
-        userId: alert.ownerUserId,
-        accountType: 'owner',
+      notifyShop(db, slotTarget(alert), {
         event,
         dedupeKey: `${event}:owner:${reservationId}`,
         title: '새 예약이 들어왔어요',
@@ -121,9 +128,7 @@ export function notifyKeptWindowSlotsReleased(db: Db, slotIds: readonly string[]
     const released = await readReleasedKeptSlots(db, slotIds);
     await Promise.all(
       released.map((slot) =>
-        notify(db, {
-          userId: slot.ownerUserId,
-          accountType: 'owner',
+        notifyShop(db, slotTarget(slot), {
           event,
           dedupeKey: `${event}:owner:${slot.slotId}`,
           title: '마감한 시간대의 남은 칸도 닫았어요',
@@ -167,9 +172,7 @@ export function notifyReservationCancelled(
           url: `/owner/reservations/${reservationId}`,
         };
     await Promise.all([
-      notify(db, {
-        userId: alert.ownerUserId,
-        accountType: 'owner',
+      notifyShop(db, slotTarget(alert), {
         event,
         dedupeKey: `${event}:owner:${reservationId}`,
         ...ownerAlert,
@@ -251,13 +254,16 @@ export function notifyReservationVoided(
         body: voidedCustomerBody(refundAmount, couponReturned),
         url: `/reservations/${reservationId}`,
       }),
-      notify(db, {
-        userId: alert.ownerUserId,
-        accountType: 'owner',
+      notifyShop(db, slotTarget(alert), {
         event,
         dedupeKey: `${event}:owner:${reservationId}`,
         title: '요청하신 예약 무효를 처리했어요',
         body: `예약번호 ${formatReservationCode(alert.code)} · 정산에서 빠져요`,
+        // 무효는 원장님이 요청한다. 서브관리자는 요청한 사람이 아니고 정산을 보지 않는다
+        staff: {
+          title: '예약이 무효 처리됐어요',
+          body: `예약번호 ${formatReservationCode(alert.code)}`,
+        },
         url: `/owner/reservations/${reservationId}`,
       }),
     ]);
@@ -323,9 +329,7 @@ export function notifyOptionRefundRequested(
   sendAfterResponse(event, async () => {
     const alert = await readReservationAlert(db, input.reservationId);
     if (!alert) return;
-    await notify(db, {
-      userId: alert.ownerUserId,
-      accountType: 'owner',
+    await notifyShop(db, slotTarget(alert), {
       event,
       dedupeKey: `${event}:owner:${input.requestId}`,
       title: '손님이 받지 않은 옵션의 환불을 신청했어요',
@@ -413,26 +417,29 @@ export function notifyOptionRefundAnsweredByAdmin(
   sendAfterResponse(event, async () => {
     const alert = await readReservationAlert(db, input.reservationId);
     if (!alert) return;
-    await notify(db, {
-      userId: alert.ownerUserId,
-      accountType: 'owner',
+    await notifyShop(db, slotTarget(alert), {
       event,
       dedupeKey: `${event}:owner:${input.requestId}`,
       title: '운영자가 옵션 환불 신청에 답했어요',
       body: optionRefundAnsweredByAdminBody(alert, input),
+      staff: { body: optionRefundAnsweredByAdminBody(alert, input, 'staff') },
       url: `/owner/reservations/${input.reservationId}`,
     });
   });
 }
 
-/** 운영자가 대신 답한 원장님 알림의 본문: 서비스·시작 시각, 돌려준 옵션(정산에서 빠짐)과 거절한 옵션 */
+/** 운영자가 대신 답한 알림의 본문: 서비스·시작 시각, 돌려준 옵션(원장님에게는 정산에서 빠진다고)과 거절한 옵션 */
 export function optionRefundAnsweredByAdminBody(
   alert: { menuName: string; startAt: Date },
   answer: { refundedOptionNames: readonly string[]; rejectedOptionNames: readonly string[] },
+  reader: 'owner' | 'staff' = 'owner',
 ): string {
   const parts = [`${alert.menuName} · ${formatKst(alert.startAt)}`];
   if (answer.refundedOptionNames.length > 0) {
-    parts.push(`돌려준 옵션(${answer.refundedOptionNames.join(', ')})은 정산에서 빠져요`);
+    const names = answer.refundedOptionNames.join(', ');
+    parts.push(
+      reader === 'owner' ? `돌려준 옵션(${names})은 정산에서 빠져요` : `돌려준 옵션: ${names}`,
+    );
   }
   if (answer.rejectedOptionNames.length > 0) {
     parts.push(`거절한 옵션: ${answer.rejectedOptionNames.join(', ')}`);
@@ -473,9 +480,7 @@ export async function sendOptionRefundUnanswered(
 ): Promise<void> {
   const alert = await readReservationAlert(db, input.reservationId);
   if (!alert) return;
-  await notify(db, {
-    userId: alert.ownerUserId,
-    accountType: 'owner',
+  await notifyShop(db, slotTarget(alert), {
     event: OPTION_REFUND_ESCALATED_EVENT,
     dedupeKey: `${OPTION_REFUND_ESCALATED_EVENT}:owner:${input.requestId}`,
     title: '옵션 환불 신청에 답하지 않아 운영자가 확인해요',
@@ -501,13 +506,12 @@ export function notifyOwnerFaultCancelledByAdmin(db: Db, reservationId: string) 
   sendAfterResponse(event, async () => {
     const alert = await readReservationAlert(db, reservationId);
     if (!alert) return;
-    await notify(db, {
-      userId: alert.ownerUserId,
-      accountType: 'owner',
+    await notifyShop(db, slotTarget(alert), {
       event,
       dedupeKey: `${event}:owner:${reservationId}`,
       title: '운영자가 원장님 사정으로 예약을 취소했어요',
       body: `${alert.menuName} · ${formatKst(alert.startAt)}. 패널티 ${OWNER_FAULT_PENALTY_AMOUNT.toLocaleString('ko-KR')}원은 정산에서 빼요`,
+      staff: { body: `${alert.menuName} · ${formatKst(alert.startAt)}` },
       url: `/owner/reservations/${reservationId}`,
     });
   });
@@ -552,9 +556,7 @@ export function notifyVisitRecordedByAdmin(
   sendAfterResponse(event, async () => {
     const alert = await readReservationAlert(db, reservationId);
     if (!alert) return;
-    await notify(db, {
-      userId: alert.ownerUserId,
-      accountType: 'owner',
+    await notifyShop(db, slotTarget(alert), {
       event,
       dedupeKey: `${event}:owner:${reservationId}`,
       title:
@@ -562,20 +564,29 @@ export function notifyVisitRecordedByAdmin(
           ? '운영자가 예약을 노쇼로 처리했어요'
           : '운영자가 예약을 방문으로 처리했어요',
       body: visitRecordedByAdminBody(alert, skippedOptionNames, rejectedOptionNames),
+      staff: {
+        body: visitRecordedByAdminBody(alert, skippedOptionNames, rejectedOptionNames, 'staff'),
+      },
       url: `/owner/reservations/${reservationId}`,
     });
   });
 }
 
-/** 운영자가 대신 방문 처리한 원장님 알림의 본문. 옵션을 뺐으면 정산에서 빠진다고(S-111 ②, 12/10), 환불 신청을 거절했으면 그 옵션을 덧붙인다 */
+/** 운영자가 대신 방문 처리한 알림의 본문. 옵션을 뺐으면 그 옵션을(원장님에게는 정산에서 빠진다고, S-111 ②, 12/10), 환불 신청을 거절했으면 그 옵션을 덧붙인다 */
 export function visitRecordedByAdminBody(
   alert: { menuName: string; startAt: Date },
   skippedOptionNames: readonly string[],
   rejectedOptionNames: readonly string[] = [],
+  reader: 'owner' | 'staff' = 'owner',
 ): string {
   const parts = [`${alert.menuName} · ${formatKst(alert.startAt)}`];
   if (skippedOptionNames.length > 0) {
-    parts.push(`하지 않은 옵션(${skippedOptionNames.join(', ')})은 정산에서 빠져요`);
+    const names = skippedOptionNames.join(', ');
+    parts.push(
+      reader === 'owner'
+        ? `하지 않은 옵션(${names})은 정산에서 빠져요`
+        : `하지 않은 옵션: ${names}`,
+    );
   }
   if (rejectedOptionNames.length > 0) {
     parts.push(`환불 신청을 거절한 옵션: ${rejectedOptionNames.join(', ')}`);
@@ -603,9 +614,7 @@ export function notifyNoShowReversed(db: Db, reservationId: string) {
         body: `${alert.shopName} · ${when} 예약이 방문으로 바뀌었어요`,
         url: `/reservations/${reservationId}`,
       }),
-      notify(db, {
-        userId: alert.ownerUserId,
-        accountType: 'owner',
+      notifyShop(db, slotTarget(alert), {
         event,
         dedupeKey: `${event}:owner:${reservationId}`,
         title: '운영자가 노쇼를 방문으로 바꿨어요',
@@ -679,6 +688,37 @@ export function notifyShopReviewed(
   });
 }
 
+/**
+ * 새 등록증의 주민등록번호 뒷자리를 끝내 가리지 못해 파일을 지웠을 때(A-115 '가리기 대기', #907). 본문은 12/20 nnoinn, 제목은 🟡.
+ * 승인된 샵은 원장님이 등록증을 고칠 수 없어서 투리 카카오톡 채널로 받는다
+ */
+const DOC_REISSUE_ALERTS = {
+  approved: {
+    title: '사업자등록증을 다시 보내 주세요',
+    body: '[홈택스]에서 [사업자등록증]을 다시 발급해서 투리 카카오톡 채널로 보내 주세요.',
+  },
+  notApproved: {
+    title: '사업자등록증을 다시 올려 주세요',
+    body: '[홈택스]에서 [사업자등록증]을 다시 발급해서 올려 주세요.',
+  },
+} as const;
+
+/** 등록증을 다시 발급해 달라고 원장님에게. 정기 작업(business-doc-wait-run.ts)이 부른다. 올린 등록증마다 한 번 */
+export async function sendDocReissueRequest(
+  db: Db,
+  input: { shopId: string; ownerUserId: string; approved: boolean; uploadedAt: Date },
+): Promise<void> {
+  const event = 'shop.doc_reissue';
+  await notify(db, {
+    userId: input.ownerUserId,
+    accountType: 'owner',
+    event,
+    dedupeKey: `${event}:owner:${input.shopId}:${input.uploadedAt.toISOString()}`,
+    ...DOC_REISSUE_ALERTS[input.approved ? 'approved' : 'notApproved'],
+    url: '/owner/settings/business',
+  });
+}
+
 /** 운영자 매물 관리 알림에 붙이는 문의 안내. 운영자가 적은 사유는 원장님에게 보이지 않는다(#373 ④, 11/16 강규민 결정) */
 const ADMIN_CONTACT_NOTE = '문의는 투리 카카오톡 채널로 해 주세요';
 
@@ -694,16 +734,6 @@ function noticeSentences(code: AdminNoticeCode, use: AdminNoticeUse): string[] {
 /** 문의 안내. 기타는 다음에 할 일이 이미 카카오톡 채널 안내라서 붙이지 않는다(#489) */
 function contactNote(code: AdminNoticeCode): string[] {
   return code === 'other' ? [] : [ADMIN_CONTACT_NOTE];
-}
-
-/** 샵 원장님의 로그인 id. 없는 샵이면 null */
-async function readShopOwnerUserId(db: Db, shopId: string): Promise<string | null> {
-  const [row] = await db
-    .select({ ownerUserId: owners.userId })
-    .from(shops)
-    .innerJoin(owners, eq(owners.id, shops.ownerId))
-    .where(eq(shops.id, shopId));
-  return row?.ownerUserId ?? null;
 }
 
 /**
@@ -749,6 +779,7 @@ export function notifySlotForceClosed(db: Db, slotId: string) {
     const [row] = await db
       .select({
         shopId: slots.shopId,
+        designerId: slots.designerId,
         menuName: slots.menuName,
         startAt: slots.startAt,
         noticeCode: slots.adminCloseCode,
@@ -756,12 +787,8 @@ export function notifySlotForceClosed(db: Db, slotId: string) {
       .from(slots)
       .where(eq(slots.id, slotId));
     if (!row) return;
-    const ownerUserId = await readShopOwnerUserId(db, row.shopId);
-    if (!ownerUserId) return;
     const code = toAdminNoticeCode('close', row.noticeCode);
-    await notify(db, {
-      userId: ownerUserId,
-      accountType: 'owner',
+    await notifyShop(db, slotTarget(row), {
       event,
       dedupeKey: `${event}:owner:${slotId}`,
       title: '운영자가 매물을 마감했어요',
@@ -792,23 +819,24 @@ export function notifyWindowForceClosed(db: Db, windowId: string) {
       .from(slotWindows)
       .where(eq(slotWindows.id, windowId));
     if (!row) return;
-    const ownerUserId = await readShopOwnerUserId(db, row.shopId);
-    if (!ownerUserId) return;
+    const designerIds = await readWindowDesignerIds(db, windowId);
     const code = toAdminNoticeCode('close', row.noticeCode);
-    await notify(db, {
-      userId: ownerUserId,
-      accountType: 'owner',
-      event,
-      dedupeKey: `${event}:owner:${windowId}`,
-      title: '운영자가 시간대 매물을 마감했어요',
-      body: [
-        `${formatKst(row.startAt)}~${formatEndTime(row.startAt, row.endAt)}`,
-        ...noticeSentences(code, 'close'),
-        '결제가 끝난 예약은 그대로예요',
-        ...contactNote(code),
-      ].join('. '),
-      url: '/owner',
-    });
+    await notifyShop(
+      db,
+      { shopId: row.shopId, designerIds },
+      {
+        event,
+        dedupeKey: `${event}:owner:${windowId}`,
+        title: '운영자가 시간대 매물을 마감했어요',
+        body: [
+          `${formatKst(row.startAt)}~${formatEndTime(row.startAt, row.endAt)}`,
+          ...noticeSentences(code, 'close'),
+          '결제가 끝난 예약은 그대로예요',
+          ...contactNote(code),
+        ].join('. '),
+        url: '/owner',
+      },
+    );
   });
 }
 
@@ -953,9 +981,7 @@ export async function sendAgreedCancelResult(
   const event = `reservation.agreed_cancel_${input.result}`;
   const alert = await readReservationAlert(db, input.reservationId);
   if (!alert) return;
-  await notify(db, {
-    userId: alert.ownerUserId,
-    accountType: 'owner',
+  await notifyShop(db, slotTarget(alert), {
     event,
     dedupeKey: `${event}:owner:${input.requestId}`,
     title: AGREED_CANCEL_RESULT_TITLES[input.result],

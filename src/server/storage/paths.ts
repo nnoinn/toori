@@ -34,6 +34,8 @@ export const STORAGE_ERRORS = {
   NOT_DESIGNER: '디자이너로 연결된 계정만 올릴 수 있어요',
   DOC_NOT_FOUND: '사업자등록증 파일을 찾을 수 없어요',
   DOC_DELETED: '사업자등록증 파일을 지웠어요. 새 파일이 필요해요',
+  /** 주민등록번호 뒷자리를 아직 확인하지 못한 원본('가리기 대기', A-115 #907) */
+  DOC_MASKING: '새 등록증을 확인하고 있어요. 확인이 끝나면 열 수 있어요',
 } as const;
 
 const EXTENSIONS: Record<BusinessDocContentType, string> = {

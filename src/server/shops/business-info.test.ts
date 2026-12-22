@@ -27,6 +27,10 @@ const state = vi.hoisted(() => ({
   ntsCalls: [] as unknown[],
   mask: null as unknown,
   maskCalls: [] as unknown[],
+  /** 대기 줄에 남긴 것과, 그때 돌려줄 '앞서 기다리던 파일' */
+  intakes: [] as { input: unknown; inTransaction: boolean }[],
+  replacedWait: null as string | null,
+  removed: [] as { path: string; inTransaction: boolean }[],
 }));
 
 vi.mock('@/server/auth', () => ({ requireAdmin: async () => state.auth }));
@@ -60,10 +64,22 @@ vi.mock('./nts', async (original) => ({
 }));
 // 새 등록증 가리기(A-115)는 결과만 바꿔 끼운다. 가리는 일 자체는 business-doc-intake.test.ts가 본다
 vi.mock('./business-doc-intake', () => ({
-  maskNewBusinessDoc: async (input: unknown) => {
+  intakeNewBusinessDoc: async (input: unknown) => {
     state.maskCalls.push(input);
     state.external.push({ name: 'mask', inTransaction: state.inTransaction });
     return state.mask;
+  },
+}));
+// 대기 줄이 실제로 어떻게 남는지는 business-doc-wait-store.db.test.ts가 본다
+vi.mock('./business-doc-wait-store', () => ({
+  recordBusinessDocIntake: async (_tx: unknown, input: unknown) => {
+    state.intakes.push({ input, inTransaction: state.inTransaction });
+    return state.replacedWait;
+  },
+}));
+vi.mock('@/server/storage/business-doc-file', () => ({
+  removeBusinessDocFile: async (path: string) => {
+    state.removed.push({ path, inTransaction: state.inTransaction });
   },
 }));
 vi.mock('./business-info-store', async (original) => ({
@@ -108,8 +124,11 @@ beforeEach(() => {
   state.docChecks = [];
   state.nts = { result: 'skipped' };
   state.ntsCalls = [];
-  state.mask = ok({ path: `shops/${SHOP}/new.pdf` });
+  state.mask = ok({ path: `shops/${SHOP}/new.pdf`, wait: null });
   state.maskCalls = [];
+  state.intakes = [];
+  state.replacedWait = null;
+  state.removed = [];
 });
 
 describe('updateShopBusinessInfo', () => {
@@ -120,7 +139,7 @@ describe('updateShopBusinessInfo', () => {
     );
     expect(result).toEqual({
       ok: true,
-      data: { changed: ['businessName', 'businessRegistrationNumber'] },
+      data: { changed: ['businessName', 'businessRegistrationNumber'], docWaiting: false },
     });
     expect(state.saves).toEqual([
       {
@@ -134,10 +153,13 @@ describe('updateShopBusinessInfo', () => {
           ntsCheckedAt: null,
         },
         changed: ['businessName', 'businessRegistrationNumber'],
+        docWaiting: false,
         reason: '11/10 카카오톡 문의',
       },
     ]);
     expect(state.docChecks).toEqual([]);
+    // 등록증을 바꾸지 않았으면 기다리던 등록증을 건드리지 않는다
+    expect(state.intakes).toEqual([]);
   });
 
   it('번호·개업일자·대표자 이름을 바꿀 때 국세청 결과가 다르면 저장하지 않고, 맞으면 결과와 시각을 남긴다(#208)', async () => {
@@ -176,7 +198,7 @@ describe('updateShopBusinessInfo', () => {
     const newDoc = `shops/${SHOP}/new.pdf`;
     expect(await updateShopBusinessInfo(SHOP, input({ businessDocPath: newDoc }))).toEqual({
       ok: true,
-      data: { changed: ['businessDocPath'] },
+      data: { changed: ['businessDocPath'], docWaiting: false },
     });
     expect(state.docChecks).toEqual([newDoc]);
 
@@ -190,10 +212,50 @@ describe('updateShopBusinessInfo', () => {
   it('새 등록증은 뒷자리를 가린 뒤 돌려받은 경로로 저장한다(A-115)', async () => {
     const uploaded = `shops/${SHOP}/uploaded.pdf`;
     const masked = `shops/${SHOP}/masked.jpg`;
-    state.mask = ok({ path: masked });
+    state.mask = ok({ path: masked, wait: null });
     await updateShopBusinessInfo(SHOP, input({ businessDocPath: uploaded }));
     expect(state.maskCalls).toEqual([{ ownerId: 'owner-1', path: uploaded }]);
     expect(state.saves[0].values).toEqual({ businessDocPath: masked });
+    // 앞서 기다리던 등록증이 있으면 대기를 끝내게 결과를 넘긴다
+    expect(state.intakes).toEqual([
+      { input: { shopId: SHOP, path: masked, wait: null, now: NOW }, inTransaction: true },
+    ]);
+    expect(state.removed).toEqual([]);
+  });
+
+  it("한도·AI 오류로 가리지 못하면 막지 않고 '가리기 대기'로 받는다. 샵은 예전 등록증을 그대로 쓴다(AIREVIEW-12)", async () => {
+    const uploaded = `shops/${SHOP}/uploaded.pdf`;
+    state.mask = ok({ path: uploaded, wait: 'ai_limit' });
+    const result = await updateShopBusinessInfo(
+      SHOP,
+      input({ businessName: '투리 헤어 5호점', businessDocPath: uploaded }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      data: { changed: ['businessName', 'businessDocPath'], docWaiting: true },
+    });
+    // 나머지 칸은 저장하고 등록증 경로는 바꾸지 않는다
+    expect(state.saves[0]).toMatchObject({
+      values: { businessName: '투리 헤어 5호점' },
+      changed: ['businessName', 'businessDocPath'],
+      docWaiting: true,
+    });
+    expect(state.saves[0].values).not.toHaveProperty('businessDocPath');
+    expect(state.intakes).toEqual([
+      { input: { shopId: SHOP, path: uploaded, wait: 'ai_limit', now: NOW }, inTransaction: true },
+    ]);
+  });
+
+  it('앞서 기다리던 다른 등록증은 저장이 끝난 뒤 바로 지우고, 저장하지 못했으면 지우지 않는다', async () => {
+    state.replacedWait = `shops/${SHOP}/older.pdf`;
+    const change = input({ businessDocPath: `shops/${SHOP}/new.pdf` });
+    await updateShopBusinessInfo(SHOP, change);
+    expect(state.removed).toEqual([{ path: `shops/${SHOP}/older.pdf`, inTransaction: false }]);
+
+    state.locked = { ...state.current!, businessName: '다른 운영자가 바꾼 상호' };
+    await updateShopBusinessInfo(SHOP, change);
+    expect(state.removed).toHaveLength(1);
+    expect(state.intakes).toHaveLength(1);
   });
 
   it('등록증을 가리지 못하면 저장하지 않고 이유를 돌려준다(A-115)', async () => {

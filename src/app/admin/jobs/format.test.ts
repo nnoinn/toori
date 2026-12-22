@@ -295,6 +295,39 @@ describe('처리 개수', () => {
     });
   });
 
+  it('등록증 다시 가리기: 한 줄, 다시 받아야 하는 것은 빨간색이 아니고 처리 실패만 빨간색', () => {
+    expect(
+      summaryView('business-doc-waits', {
+        tried: 1,
+        finished: 1,
+        waiting: 2,
+        gaveUp: 3,
+        dropped: 4,
+        failed: 5,
+      }),
+    ).toEqual(
+      lines([
+        null,
+        ok('다시 확인 1개'),
+        ok('확인 끝 1개'),
+        ok('더 기다림 2개'),
+        ok('다시 받아야 함 3개'),
+        ok('안 쓰는 파일 지움 4개'),
+        bad('처리 실패 5건'),
+      ]),
+    );
+    expect(
+      summaryView('business-doc-waits', {
+        tried: 0,
+        finished: 0,
+        waiting: 0,
+        gaveUp: 0,
+        dropped: 0,
+        failed: 0,
+      }),
+    ).toEqual({ kind: 'idle' });
+  });
+
   it('새 매물 알림: 붙은 일마다 한 줄, 밤 시간, 등록증 목록 실패, 탈퇴 지우기 실패, 문의 정리', () => {
     // 개발 DB에 남은 실제 기록 모양
     expect(

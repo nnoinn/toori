@@ -9,7 +9,7 @@ import type { getDb } from '@/db';
 import { alertConditions, customers } from '@/db/schema';
 import type { DiscountRate, ShopCategory } from '@/server/policy';
 
-import type { AlertCondition, AlertConditionInput, AlertTimeRange } from './alert-condition-rules';
+import type { AlertCondition, AlertTimeRange, ParsedAlertCondition } from './alert-condition-rules';
 
 type Db = ReturnType<typeof getDb>;
 type Tx = Pick<Db, 'select' | 'insert' | 'update' | 'delete'>;
@@ -18,6 +18,7 @@ const COLUMNS = {
   id: alertConditions.id,
   weekdays: alertConditions.weekdays,
   timeRanges: alertConditions.timeRanges,
+  minSalePrice: alertConditions.minSalePrice,
   maxSalePrice: alertConditions.maxSalePrice,
   sigunguCode: alertConditions.sigunguCode,
   category: alertConditions.category,
@@ -30,6 +31,7 @@ type Row = {
   id: string;
   weekdays: number[];
   timeRanges: string[];
+  minSalePrice: number | null;
   maxSalePrice: number | null;
   sigunguCode: string | null;
   category: string | null;
@@ -90,7 +92,7 @@ export type InsertOutcome =
 export async function insertAlertCondition(
   tx: Tx,
   customerId: string,
-  input: AlertConditionInput,
+  input: ParsedAlertCondition,
   max: number,
 ): Promise<InsertOutcome> {
   const [active] = await tx
@@ -119,7 +121,7 @@ export async function updateAlertConditionRow(
   tx: Tx,
   customerId: string,
   conditionId: string,
-  input: AlertConditionInput,
+  input: ParsedAlertCondition,
 ): Promise<AlertCondition | null> {
   const [row] = await tx
     .update(alertConditions)

@@ -67,7 +67,10 @@ import { CHECKOUT_CONSENT_VERSIONS, TERMS_VERSIONS } from './terms';
 import {
   BUSINESS_DOC_ALLOWED_TYPES,
   BUSINESS_DOC_KEEP_DAYS,
+  BUSINESS_DOC_REVIEW_WAIT_MINUTES,
   BUSINESS_DOC_URL_TTL_SECONDS,
+  BUSINESS_DOC_WAIT_DAYS,
+  BUSINESS_DOC_WAIT_RETRY_HOURS,
   UPLOAD_ALLOWED_TYPES,
   UPLOAD_MAX_BYTES,
 } from './upload';
@@ -103,7 +106,7 @@ describe('시간 (#48 1장)', () => {
     expect(ORDER_SWEEP_BATCH).toBe(20);
   });
 
-  it('예약 작업 경고(#373 ⑥, 11/16): 늦음은 결제 정리 30분·리마인드·조건 알림 15분·하루 작업 26시간·주간 작업 8일, 3번 이어서 실패, 10분 넘게 안 끝나면 멈춤, 기록 30일', () => {
+  it('예약 작업 경고(#373 ⑥, 11/16): 늦음은 결제 정리·등록증 다시 가리기 30분·리마인드·조건 알림 15분·하루 작업 26시간·주간 작업 8일, 3번 이어서 실패, 10분 넘게 안 끝나면 멈춤, 기록 30일', () => {
     expect(CRON_STALE_MINUTES).toEqual({
       'payments-sweep': 30,
       reminders: 15,
@@ -113,6 +116,8 @@ describe('시간 (#48 1장)', () => {
       'weekly-suggest': 8 * 24 * 60,
       // 조건 알림(C-604, #750)은 리마인드처럼 5분마다라 15분
       'condition-alerts': 15,
+      // 등록증 다시 가리기(#907)는 결제 정리처럼 10분마다라 30분
+      'business-doc-waits': 30,
     });
     expect(CRON_FAILURE_ALERT_COUNT).toBe(3);
     expect(CRON_RUN_TIMEOUT_MINUTES).toBe(10);
@@ -220,6 +225,10 @@ describe('업로드 (#48 8장)', () => {
     expect(UPLOAD_MAX_BYTES).toBe(5_000_000);
     // 쓰이지 않는 등록증은 1일 뒤 지운다(#478, 12/17 #723)
     expect(BUSINESS_DOC_KEEP_DAYS).toBe(1);
+    // 가리기 대기(#907 12/19): 올린 시각부터 1시간·6시간·1일·3일·5일 뒤에 다시 하고 7일이면 지운다
+    expect(BUSINESS_DOC_WAIT_RETRY_HOURS).toEqual([1, 6, 24, 72, 120]);
+    expect(BUSINESS_DOC_WAIT_DAYS).toBe(7);
+    expect(BUSINESS_DOC_REVIEW_WAIT_MINUTES).toBe(30);
     expect(UPLOAD_ALLOWED_TYPES).toEqual(['image/jpeg', 'image/png', 'image/webp']);
     expect(BUSINESS_DOC_ALLOWED_TYPES).toEqual([
       'image/jpeg',

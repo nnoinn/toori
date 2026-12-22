@@ -12,7 +12,7 @@ import { couponExpiresAt } from '@/server/policy/owner-fault';
 import { withMigrationDb } from '../../tests/db/prepare-db';
 import { describeDb } from '../../tests/db/test-db';
 
-const MIGRATION = '0042_coupon_expiry_day_end';
+const MIGRATION = '0044_coupon_expiry_day_end';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const kst = (text: string) => new Date(`${text}+09:00`);

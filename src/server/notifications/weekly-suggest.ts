@@ -3,7 +3,8 @@
 // - suggested: 지난주 판매 한 줄 + 골라 둔 매물 수, 누르면 권유를 채워 여는 등록 화면
 // - no_history: 비어 있는 시간을 올려 보라는 문구, 누르면 등록 화면(지난 매물로 빠르게 올리기가 맨 위)
 // - nothing_to_suggest: 이번 주 매물을 이미 올렸거나 권할 날짜가 없어서 보내지 않는다
-// 원장님에게 가는 서비스 안내라 광고성 알림의 밤 시간 규칙은 보지 않는다(오전 10시에 돈다).
+// 샵의 원장님과 매니저가 받는다(S-415). 지난주 판매는 돈 숫자라 원장님에게만 적는다(12/8 nnoinn).
+// 샵에 가는 서비스 안내라 광고성 알림의 밤 시간 규칙은 보지 않는다(오전 10시에 돈다).
 
 import 'server-only';
 
@@ -12,8 +13,13 @@ import { weekStartOf, weeklySuggestHref } from '@/features/weekly-suggest/weekly
 import { suggestWeeklySlots } from '@/features/weekly-suggest/weekly-suggest-store';
 import { kstToUtc } from '@/lib/time';
 
-import { notify } from './notify';
-import { readWeeklySales, readWeeklySuggestShops, type WeeklySales } from './weekly-suggest-store';
+import { notifyShop, type ShopNotification } from './notify-shop';
+import {
+  readWeeklySales,
+  readWeeklySuggestShops,
+  type WeeklySales,
+  type WeeklySuggestShop,
+} from './weekly-suggest-store';
 
 type Db = ReturnType<typeof getDb>;
 
@@ -45,11 +51,11 @@ export function lastWeekRange(weekStart: string): { from: Date; to: Date } {
   return { from: new Date(to.getTime() - 7 * DAY_MS), to };
 }
 
-/** 알림 문구와 주소. 보내지 않으면 null */
+/** 알림 문구와 주소. 보내지 않으면 null. 판매를 적었으면 매니저에게는 판매를 뺀 문구를 보낸다 */
 export function weeklySuggestMessage(
   status: 'suggested' | 'no_history' | 'nothing_to_suggest',
   detail: { itemCount: number; lastWeek: WeeklySales },
-): { title: string; body: string; url: string } | null {
+): Pick<ShopNotification, 'title' | 'body' | 'url' | 'staff'> | null {
   if (status === 'nothing_to_suggest') return null;
   if (status === 'no_history') {
     return {
@@ -60,20 +66,20 @@ export function weeklySuggestMessage(
   }
   const { count, amount } = detail.lastWeek;
   const picked = `잘 팔린 시간으로 매물 ${detail.itemCount}개를 골라 뒀어요`;
+  const url = weeklySuggestHref('suggested');
+  if (count === 0) return { title: TITLE, body: picked, url };
   return {
     title: TITLE,
-    body:
-      count > 0
-        ? `지난주 판매 ${count.toLocaleString('ko-KR')}건·${amount.toLocaleString('ko-KR')}원. ${picked}`
-        : picked,
-    url: weeklySuggestHref('suggested'),
+    body: `지난주 판매 ${count.toLocaleString('ko-KR')}건·${amount.toLocaleString('ko-KR')}원. ${picked}`,
+    url,
+    staff: { body: picked },
   };
 }
 
 /** 샵 하나: 권유를 계산해 보낼 것이 있으면 보낸다. 보냈으면 'sent', 권할 것이 없으면 'nothing' */
 async function sendForShop(
   db: Db,
-  shop: { shopId: string; ownerUserId: string },
+  shop: WeeklySuggestShop,
   weekStart: string,
   now: Date,
 ): Promise<'sent' | 'nothing'> {
@@ -88,13 +94,15 @@ async function sendForShop(
     lastWeek,
   });
   if (!message) return 'nothing';
-  await notify(db, {
-    userId: shop.ownerUserId,
-    accountType: 'owner',
-    event: WEEKLY_SUGGEST_EVENT,
-    dedupeKey: weeklySuggestDedupeKey(weekStart, shop.shopId),
-    ...message,
-  });
+  await notifyShop(
+    db,
+    { shopId: shop.shopId, designerIds: [] },
+    {
+      event: WEEKLY_SUGGEST_EVENT,
+      dedupeKey: weeklySuggestDedupeKey(weekStart, shop.shopId),
+      ...message,
+    },
+  );
   return 'sent';
 }
 

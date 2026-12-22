@@ -34,6 +34,8 @@ const ISSUE_TEXTS: Record<ShopReviewIssueCode, (issue: ShopReviewIssue) => strin
     '주민등록번호 뒷자리를 가리지 못해 등록증 파일을 지웠어요. 뒷자리를 가린 파일로 다시 올려 달라고 반려해 주세요',
   resident_number_unchecked: () =>
     '주민등록번호 뒷자리가 가려졌는지 확인하지 못했어요. 등록증을 열어 봐 주세요',
+  resident_number_waiting: () =>
+    '심사할 때 주민등록번호 뒷자리를 확인하지 못했어요. 확인이 끝나야 등록증을 열고 승인할 수 있어요',
   ai_failed: () => 'AI 확인에 실패했어요(오류이거나 AI 키가 없는 환경)',
   ai_limit: () => 'AI 사용 한도를 넘어 확인하지 못했어요',
   nts_unavailable: () => '국세청 확인을 하지 못했어요(응답 없음이거나 키가 없는 환경)',
