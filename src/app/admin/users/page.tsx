@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SortSelect } from '@/components/ui/sort-select';
 import { EmptyState } from '@/components/ui/state';
@@ -30,6 +29,7 @@ import {
   usersHref,
 } from './format';
 import { selectCustomers, selectOwners } from './queries';
+import { UserCheckTable } from './user-check-table';
 
 export const metadata: Metadata = { title: '회원' };
 
@@ -41,11 +41,11 @@ const SEARCH_HINTS: Record<UserTab, string> = {
   owners: '이름, 샵 이름, 이메일, 휴대폰 전체 번호',
 };
 
-const HEAD_CELL = 'px-3 py-3 font-medium';
 const CELL = 'px-3 py-3';
 
-// 회원 조회 (A-102). 주소: /admin/users?tab=customers|owners&q=검색어&sort=정렬. 고객 계정과 원장님 계정을 나눠서 보여준다(조회만)
+// 회원 조회 (A-102). 주소: /admin/users?tab=customers|owners&q=검색어&sort=정렬. 고객 계정과 원장님 계정을 나눠서 보여준다
 // 줄을 한 번 누르면 선택, 두 번 누르거나 줄 끝 [상세]를 누르면 상세(#360 1번, 11/15 nnoinn). 원장님 상세는 그 샵의 입점 심사 상세다
+// 체크 칸으로 여러 명을 골라 같은 알림을 한 번에 보낸다(A-109 ③, user-check-table.tsx)
 export default function AdminUsersPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <main className="flex flex-1 flex-col gap-4 p-6">
@@ -126,27 +126,19 @@ async function CustomerList({ query, sort }: { query: string; sort: UserSort }) 
   const result = await selectCustomers(getDb(), query, sort);
   if (result.rows.length === 0) return <NoUsers query={query} label="고객" />;
   return (
-    <UserTable result={result} minWidth="min-w-[60rem]">
-      <thead className="text-left text-muted-foreground">
-        <tr className="border-b">
-          <th className={HEAD_CELL}>이름</th>
-          <th className={HEAD_CELL}>닉네임</th>
-          <th className={HEAD_CELL}>휴대폰</th>
-          <th className={HEAD_CELL}>가입</th>
-          <th className={HEAD_CELL}>예약</th>
-          <th className={HEAD_CELL}>취소</th>
-          <th className={HEAD_CELL}>노쇼</th>
-          <th className={HEAD_CELL}>상태</th>
-          <th className={HEAD_CELL}>
-            <span className="sr-only">상세</span>
-          </th>
-        </tr>
-      </thead>
-      <SelectableRows>
-        {result.rows.map((row) => {
-          const href = `/admin/users/customers/${row.customerId}`;
-          return (
-            <SelectableRow key={row.customerId} id={row.customerId} href={href}>
+    <>
+      <UserCheckTable
+        key={`customers:${query}`}
+        audience="customer"
+        minWidth="min-w-[63rem]"
+        headers={['이름', '닉네임', '휴대폰', '가입', '예약', '취소', '노쇼', '상태']}
+        rows={result.rows.map((row) => ({
+          id: row.customerId,
+          name: row.name,
+          href: `/admin/users/customers/${row.customerId}`,
+          checkable: row.withdrawnAt === null,
+          cells: (
+            <>
               <td className={cn(CELL, 'font-medium')}>{row.name}</td>
               <td className={CELL}>{row.nickname}</td>
               <td className={cn(CELL, 'whitespace-nowrap')}>{maskPhone(row.phone)}</td>
@@ -159,14 +151,12 @@ async function CustomerList({ query, sort }: { query: string; sort: UserSort }) 
               <td className={CELL}>
                 <AccountBadge withdrawnAt={row.withdrawnAt} />
               </td>
-              <td className={cn(CELL, 'text-right')}>
-                <DetailLink href={href} label={`${row.name} 상세`} />
-              </td>
-            </SelectableRow>
-          );
-        })}
-      </SelectableRows>
-    </UserTable>
+            </>
+          ),
+        }))}
+      />
+      <MoreNote result={result} />
+    </>
   );
 }
 
@@ -174,24 +164,19 @@ async function OwnerList({ query, sort }: { query: string; sort: UserSort }) {
   const result = await selectOwners(getDb(), query, sort);
   if (result.rows.length === 0) return <NoUsers query={query} label="원장님" />;
   return (
-    <UserTable result={result} minWidth="min-w-[52rem]">
-      <thead className="text-left text-muted-foreground">
-        <tr className="border-b">
-          <th className={HEAD_CELL}>이름</th>
-          <th className={HEAD_CELL}>샵</th>
-          <th className={HEAD_CELL}>입점</th>
-          <th className={HEAD_CELL}>휴대폰</th>
-          <th className={HEAD_CELL}>매물</th>
-          <th className={HEAD_CELL}>가입</th>
-          <th className={HEAD_CELL}>상태</th>
-          <th className={HEAD_CELL}>
-            <span className="sr-only">상세</span>
-          </th>
-        </tr>
-      </thead>
-      <SelectableRows>
-        {result.rows.map((row) => {
-          const cells = (
+    <>
+      <UserCheckTable
+        key={`owners:${query}`}
+        audience="owner"
+        minWidth="min-w-[55rem]"
+        headers={['이름', '샵', '입점', '휴대폰', '매물', '가입', '상태']}
+        rows={result.rows.map((row) => ({
+          id: row.ownerId,
+          name: row.name,
+          // 원장님 상세는 그 샵의 입점 심사 상세다. 샵이 없는 계정(드묾)은 상세가 없다
+          href: row.shopId ? `/admin/shops/${row.shopId}` : null,
+          checkable: row.withdrawnAt === null,
+          cells: (
             <>
               <td className={cn(CELL, 'font-medium')}>{row.name}</td>
               <td className={CELL}>{row.shopName ?? '-'}</td>
@@ -205,52 +190,20 @@ async function OwnerList({ query, sort }: { query: string; sort: UserSort }) {
                 <AccountBadge withdrawnAt={row.withdrawnAt} />
               </td>
             </>
-          );
-          // 원장님 상세는 그 샵의 입점 심사 상세다. 샵이 없는 계정(드묾)은 고를 수 없는 줄로 둔다
-          if (!row.shopId) {
-            return (
-              <tr key={row.ownerId} className="border-b last:border-0">
-                {cells}
-                <td className={CELL} />
-              </tr>
-            );
-          }
-          const href = `/admin/shops/${row.shopId}`;
-          return (
-            <SelectableRow key={row.ownerId} id={row.ownerId} href={href}>
-              {cells}
-              <td className={cn(CELL, 'text-right')}>
-                <DetailLink href={href} label={`${row.name} 상세`} />
-              </td>
-            </SelectableRow>
-          );
-        })}
-      </SelectableRows>
-    </UserTable>
+          ),
+        }))}
+      />
+      <MoreNote result={result} />
+    </>
   );
 }
 
-function UserTable<Row>({
-  result,
-  minWidth,
-  children,
-}: {
-  result: ListResult<Row>;
-  minWidth: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <>
-      <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
-        <table className={cn('w-full text-sm', minWidth)}>{children}</table>
-      </div>
-      {result.hasMore ? (
-        <p className="text-sm text-muted-foreground">
-          {ADMIN_LIST_LIMIT}명까지만 보여 드려요. 검색으로 좁혀 주세요.
-        </p>
-      ) : null}
-    </>
-  );
+function MoreNote<Row>({ result }: { result: ListResult<Row> }) {
+  return result.hasMore ? (
+    <p className="text-sm text-muted-foreground">
+      {ADMIN_LIST_LIMIT}명까지만 보여 드려요. 검색으로 좁혀 주세요.
+    </p>
+  ) : null;
 }
 
 function NoUsers({ query, label }: { query: string; label: string }) {

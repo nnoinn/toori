@@ -13,5 +13,8 @@ export const TARGET_NOTIFY_URL_MAX = 300;
 /** 한 번에 보낼 수 있는 사람 수. 넘으면 조건을 좁혀 달라고 한다 */
 export const TARGET_NOTIFY_RECIPIENTS_MAX = 2000;
 
+/** 회원 목록에서 한 번에 고를 수 있는 사람 수(A-109 ③, 🟡 12/23). 회원 목록이 보여 주는 줄 수와 같다 */
+export const TARGET_NOTIFY_ACCOUNTS_MAX = 200;
+
 /** 응답 뒤 푸시를 동시에 보내는 사람 수 */
 export const TARGET_NOTIFY_PUSH_CONCURRENCY = 10;
