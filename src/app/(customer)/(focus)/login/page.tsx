@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getCurrentAccount } from '@/server/auth';
 import { readRecentProvider } from '@/server/auth/recent-provider';
+import { sampleLoginHref } from '@/server/auth/sample-login';
 
 import { LoginForm } from './login-form';
 import { parseLoginError, parseLoginMode, readNextParam } from './login-params';
@@ -31,15 +32,17 @@ async function LoginContent({ searchParams }: { searchParams: SearchParams }) {
   ]);
   const mode = parseLoginMode(params.mode);
   const error = parseLoginError(params.error);
+  const nextParam = readNextParam(params.next);
   return (
     // Next.js는 떠난 화면을 고른 값 그대로 남겨 둔다(Activity). 주소의 모드·실패 이유가 바뀌면 새 화면으로 시작한다
     <LoginForm
       key={`${mode}:${error ?? ''}`}
       initialMode={mode}
-      nextParam={readNextParam(params.next)}
+      nextParam={nextParam}
       error={error}
       signedInEmail={account?.email ?? null}
       recentProvider={recentProvider}
+      sampleLoginHref={sampleLoginHref(nextParam)}
     />
   );
 }

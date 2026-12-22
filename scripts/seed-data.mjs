@@ -2,6 +2,8 @@
 // 매물 시각(at)은 시드를 넣는 시각 기준 몇 시간 뒤인지다(음수는 지난 시각). 언제 넣어도 같은 상태가 된다.
 // 계정·샵·메뉴·매물·시간대 매물과 예약·결제·환불(W1b), 샘플 정산 묶음을 채운다. 샵 사진은 O6 뒤에 더한다.
 // 샵·사람 이름은 실제 가게와 헷갈리지 않게 '샘플'로 시작하고, 전화·사업자 번호는 쓸 수 없는 번호(0000)로 둔다.
+// 계정·샵의 note는 개발용 로그인 화면(/dev/login)에 보이는 설명이다. 어떤 화면을 볼 때 쓰는 계정인지 적고,
+// 시간이 지나면 틀려지는 말(예: 예정된 예약이 있어요)은 쓰지 않는다(12/22).
 
 /** 시드 계정 이메일 도메인. 이 도메인의 계정과 그 데이터만 시드로 보고 지우고 다시 넣는다 */
 export const SEED_EMAIL_DOMAIN = 'seed.test';
@@ -33,11 +35,13 @@ const NAVER_PLACE = 'https://map.naver.com/';
  * 매물: status 기본 published, newOnly = 신규 고객 전용, hold = 다른 고객이 결제 중(true면 customer-a, 'd'처럼 쓰면 그 고객),
  *       closeReason = 원장님 직접 마감, id·relistOf = 취소된 매물과 그 재등록 매물
  *       book = 예약한 고객(customer-<key>). visit = 방문 결과(visited·no_show), 취소된 매물은 고객 취소로 넣는다
+ * m·n·o의 디자이너·매니저 계정은 SEED_STAFF, 디자이너 직급·소개·사진은 SEED_DESIGNERS에 있다
  */
 export const SEED_SHOPS = [
   {
     key: 'a',
     name: '샘플 헤어 중앙역점',
+    note: '여러 상태의 매물, 지난 예약, 샘플 정산이 있어요',
     category: 'hair',
     status: 'approved',
     area: DANWON,
@@ -191,6 +195,7 @@ export const SEED_SHOPS = [
   {
     key: 'd',
     name: '샘플 헤어 한대앞',
+    note: '영업시간을 아직 적지 않은 샵이에요',
     category: 'hair',
     status: 'approved',
     area: SANGNOK,
@@ -253,6 +258,7 @@ export const SEED_SHOPS = [
   {
     key: 'b',
     name: '샘플 헤어 성포',
+    note: '입점 승인을 기다리는 샵이에요',
     category: 'hair',
     status: 'pending',
     area: SANGNOK,
@@ -267,6 +273,7 @@ export const SEED_SHOPS = [
   {
     key: 'c',
     name: '샘플 네일 선부',
+    note: '입점이 반려된 샵이에요',
     category: 'nail_lash',
     status: 'rejected',
     rejectionReason: '사업자등록증 사진이 흐려서 확인하기 어려워요. 다시 올려 주세요.',
@@ -282,6 +289,7 @@ export const SEED_SHOPS = [
   {
     key: 'l',
     name: '샘플 헤어 정왕',
+    note: '매물이 하나도 없는 시흥시 샵이에요',
     category: 'hair',
     status: 'approved',
     area: SIHEUNG,
@@ -299,6 +307,7 @@ export const SEED_SHOPS = [
   {
     key: 'm',
     name: '샘플 헤어 본오',
+    note: '디자이너가 셋이에요. 서윤은 연결된 계정이 없어서 초대해 볼 수 있어요',
     category: 'hair',
     status: 'approved',
     area: SANGNOK,
@@ -339,6 +348,7 @@ export const SEED_SHOPS = [
   {
     key: 'n',
     name: '샘플 네일 부곡',
+    note: '디자이너가 둘이에요. 소이는 연결된 계정이 없어서 초대해 볼 수 있어요',
     category: 'nail_lash',
     status: 'approved',
     area: SANGNOK,
@@ -365,6 +375,7 @@ export const SEED_SHOPS = [
   {
     key: 'o',
     name: '샘플 헤어 사동',
+    note: '디자이너가 도윤 한 명이에요',
     category: 'hair',
     status: 'approved',
     area: SANGNOK,
@@ -515,11 +526,134 @@ export const SETTLEMENT_SAMPLES = [
 ];
 
 export const SEED_CUSTOMERS = [
-  { key: 'a', nickname: '샘플 고객 A', name: '샘플 김하나' },
-  { key: 'b', nickname: '샘플 고객 B', name: '샘플 이두리' },
-  { key: 'c', nickname: '샘플 고객 C', name: '샘플 박세나' },
+  { key: 'a', nickname: '샘플 고객 A', name: '샘플 김하나', note: '예약한 적이 없어요' },
+  {
+    key: 'b',
+    nickname: '샘플 고객 B',
+    name: '샘플 이두리',
+    note: '샘플 헤어 중앙역점의 기존 고객이에요(이용 완료·노쇼)',
+  },
+  {
+    key: 'c',
+    nickname: '샘플 고객 C',
+    name: '샘플 박세나',
+    note: '이용한 예약과 취소한 예약이 있어요',
+  },
   // 디자이너 샵 m에서 하나를 결제 중이고 하나를 예약했다(같은 시간 묶음 확인용, 12/6). E2E는 쓰지 않는다
-  { key: 'd', nickname: '샘플 고객 D', name: '샘플 최다온' },
+  {
+    key: 'd',
+    nickname: '샘플 고객 D',
+    name: '샘플 최다온',
+    note: '디자이너가 있는 샵(샘플 헤어 본오)에 예약했어요',
+  },
+];
+
+/**
+ * 디자이너·매니저와 샵이 없는 계정 (S-415, 12/22 nnoinn). 입점 신청 없이 초대로 들어온 원장님 쪽 계정이다(<key>@seed.test).
+ * 디자이너 비교용 샵(m·n·o)에 둔다. 다른 샵에는 두지 않아서 그 샵을 쓰는 E2E가 흔들리지 않는다.
+ * shop·designer: 연결된 샵과 그 샵의 디자이너 이름(없으면 매니저만), manager: 매니저 권한.
+ * ended: 그 연결이 끝난 이유(left 스스로 나감, removed 원장님이 내보냄). 끝났으면 지금은 샵이 없는 계정이다.
+ * 서윤(m)·소이(n)는 지금 연결된 계정이 없어서 원장님이 초대 링크를 만들고 샵이 없는 계정으로 받아 볼 수 있다.
+ * 이 계정들만 처음 상태로 되돌리기: npm run db:seed -- --staff-only
+ */
+export const SEED_STAFF = [
+  {
+    key: 'designer-jisu',
+    name: '샘플 한지수',
+    shop: 'm',
+    designer: '지수',
+    note: '자기 매물과 예약만 다뤄요',
+  },
+  {
+    key: 'designer-minho',
+    name: '샘플 강민호',
+    shop: 'm',
+    designer: '민호',
+    note: '지수와 같은 샵이에요. 서로의 예약이 안 보이는지 볼 때 써요',
+  },
+  {
+    key: 'manager-m',
+    name: '샘플 윤가람',
+    shop: 'm',
+    manager: true,
+    note: '디자이너가 아닌 매니저예요. 샵 전체 매물과 예약을 다뤄요',
+  },
+  {
+    key: 'designer-yuna',
+    name: '샘플 오유나',
+    shop: 'n',
+    designer: '유나',
+    manager: true,
+    note: '디자이너이면서 매니저예요',
+  },
+  {
+    key: 'designer-doyun',
+    name: '샘플 신도윤',
+    shop: 'o',
+    designer: '도윤',
+    note: '샵에 하나뿐인 디자이너예요',
+  },
+  {
+    key: 'noshop-a',
+    name: '샘플 문서윤',
+    shop: 'm',
+    designer: '서윤',
+    ended: 'left',
+    note: '샵에서 스스로 나갔어요. 초대 링크를 받아 볼 때 써요',
+  },
+  {
+    key: 'noshop-b',
+    name: '샘플 백소이',
+    shop: 'n',
+    designer: '소이',
+    ended: 'removed',
+    note: '원장님이 내보냈어요. 초대 링크를 받아 볼 때 써요',
+  },
+  {
+    key: 'noshop-c',
+    name: '샘플 노하람',
+    shop: 'o',
+    manager: true,
+    ended: 'left',
+    note: '매니저였다가 나갔어요. 입점 신청 화면을 볼 때 써요',
+  },
+];
+
+/**
+ * 디자이너 비교용 샵(m·n·o) 디자이너의 직급·소개·사진(S-414, 12/22). 사진은 실제 사람이 아니라 직접 그린 그림이고
+ * scripts/seed-images/에 있다. 서윤은 일부러 사진과 소개를 비워 두어 빈 모양을 볼 수 있게 한다
+ */
+export const SEED_DESIGNERS = [
+  {
+    shop: 'm',
+    name: '지수',
+    title: '실장',
+    intro: '10년째 머리를 만지고 있어요. 얼굴형에 맞는 레이어드 커트와 자연스러운 펌을 좋아해요.',
+    photo: 'designer-jisu.png',
+  },
+  {
+    shop: 'm',
+    name: '민호',
+    title: '디자이너',
+    intro: '염색을 주로 해요. 원하는 색 사진을 보여 주시면 머리 상태에 맞춰 골라 드려요.',
+    photo: 'designer-minho.png',
+  },
+  { shop: 'm', name: '서윤', title: '인턴' },
+  {
+    shop: 'n',
+    name: '유나',
+    title: '원장',
+    intro: '손톱이 상하지 않게 케어부터 꼼꼼히 해요.',
+    photo: 'designer-yuna.png',
+  },
+  {
+    shop: 'n',
+    name: '소이',
+    title: '디자이너',
+    intro: '젤네일과 속눈썹 연장을 맡고 있어요.',
+    photo: 'designer-soi.png',
+  },
+  { shop: 'o', name: '도윤', title: '디자이너', intro: '커트부터 펌, 염색까지 혼자 맡아요. 천천히 상담하고 시작해요.', photo: 'designer-doyun.png' },
 ];
 
 /**
@@ -595,13 +729,17 @@ export const SEED_ADS = [
  */
 export const SEED_ADMINS = [{ key: 'a' }];
 
-/** 시드 계정 전체. key는 owner-a, customer-a, admin-a처럼 쓴다. admin이 true면 운영자다 */
+/**
+ * 시드 계정 전체. key는 owner-a, customer-a, admin-a, designer-jisu처럼 쓴다. admin이 true면 운영자,
+ * staff가 true면 디자이너·매니저와 샵이 없는 계정(SEED_STAFF)이다
+ */
 export const SEED_ACCOUNTS = [
   ...SEED_SHOPS.map((shop) => ({ key: `owner-${shop.key}`, email: `owner-${shop.key}@${SEED_EMAIL_DOMAIN}` })),
   ...SEED_CUSTOMERS.map((c) => ({
     key: `customer-${c.key}`,
     email: `customer-${c.key}@${SEED_EMAIL_DOMAIN}`,
   })),
+  ...SEED_STAFF.map((s) => ({ key: s.key, email: `${s.key}@${SEED_EMAIL_DOMAIN}`, staff: true })),
   ...SEED_ADMINS.map((a) => ({
     key: `admin-${a.key}`,
     email: `admin-${a.key}@${SEED_EMAIL_DOMAIN}`,

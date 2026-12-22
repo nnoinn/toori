@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { SLOT_STATUSES } from '@/db/schema';
 import { AD_PLACEMENTS } from '@/db/schema/ads';
 import { isValidBusinessNumber } from '@/lib/business-number';
+import { DESIGNER_INTRO_MAX, DESIGNER_TITLE_MAX } from '@/server/policy';
 import { buildShopSettlement } from '@/server/settlements/batch-rules';
 
 import { SLOT_TIME_STEP_MINUTES } from '../../scripts/dev-db.mjs';
@@ -18,12 +19,15 @@ import {
   SEED_AD_IMAGES,
   SEED_AD_LINK,
   SEED_ADS,
+  SEED_DESIGNERS,
   SEED_SHOPS,
+  SEED_STAFF,
   SETTLEMENT_SAMPLE_FEE_RATE,
   SETTLEMENT_SAMPLES,
   WINDOW_SAMPLES,
 } from '../../scripts/seed-data.mjs';
 import {
+  resetSeedStaff,
   rollingStarts,
   salePrice,
   samplePayoutMidnight,
@@ -47,6 +51,21 @@ type DesignerSlot = SeedSlot & { hold?: boolean | string; book?: string; closeRe
 const menusOf = (shop: (typeof SEED_SHOPS)[number]) => shop.menus as readonly DesignerMenu[];
 const isDesignerShop = (shop: (typeof SEED_SHOPS)[number]) =>
   DESIGNER_SEED_SHOP_KEYS.includes(shop.key);
+/** 디자이너·매니저와 샵이 없는 계정(S-415, 12/22). 없는 칸이 있는 줄도 같이 볼 때 쓰는 모양 */
+type SeedStaff = {
+  key: string;
+  shop: string;
+  designer?: string;
+  manager?: boolean;
+  ended?: string;
+};
+const STAFF = SEED_STAFF as readonly SeedStaff[];
+
+/** PNG 파일 머리(IHDR)의 가로·세로 */
+function pngSize(file: string) {
+  const bytes = readFileSync(file);
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
 
 /** 테스트 DB의 auth.users에 시드 계정을 만든다(개발 DB에서는 Supabase 관리 기능이 만든다) */
 async function createSeedUsers(sql: postgres.TransactionSql) {
@@ -272,13 +291,46 @@ describe('디자이너 이름 비교용 샵 (S-110, 12/6)', () => {
   });
 });
 
-describe('시드 광고 (A-110 ③, 12/10)', () => {
-  /** PNG 파일 머리(IHDR)의 가로·세로 */
-  function pngSize(file: string) {
-    const bytes = readFileSync(file);
-    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-  }
+describe('디자이너·매니저와 샵이 없는 시드 계정 (S-415, 12/22)', () => {
+  const designerNames = SEED_SHOPS.filter(isDesignerShop).flatMap((shop) =>
+    [...new Set(menusOf(shop).flatMap((m) => m.designer ?? []))].map((name) => ({
+      shop: shop.key,
+      name,
+    })),
+  );
 
+  it('모두 디자이너 비교용 샵(m·n·o)의 디자이너나 매니저이고, 서윤과 소이는 초대해 볼 수 있게 비어 있다', () => {
+    for (const { shop, designer, manager } of STAFF) {
+      expect(DESIGNER_SEED_SHOP_KEYS).toContain(shop);
+      if (designer) expect(designerNames).toContainEqual({ shop, name: designer });
+      else expect(manager).toBe(true);
+    }
+    // 한 디자이너에 지금 연결된 계정은 하나다(DB shop_members_designer_id_active_unique)
+    const linked = STAFF.filter((s) => !s.ended && s.designer).map((s) => s.designer);
+    expect(new Set(linked).size).toBe(linked.length);
+    expect(designerNames.map((d) => d.name).filter((name) => !linked.includes(name))).toEqual([
+      '서윤',
+      '소이',
+    ]);
+  });
+
+  it('디자이너마다 프로필이 하나씩 있고, 글자 수 규칙을 지키며, 사진은 정사각형 그림이다. 서윤만 사진과 소개가 비어 있다', () => {
+    expect(SEED_DESIGNERS.map(({ shop, name }) => ({ shop, name }))).toEqual(designerNames);
+    for (const { title, intro } of SEED_DESIGNERS) {
+      expect(Array.from(title).length).toBeLessThanOrEqual(DESIGNER_TITLE_MAX);
+      expect(Array.from(intro ?? '').length).toBeLessThanOrEqual(DESIGNER_INTRO_MAX);
+      expect([title, intro]).toEqual([title.trim(), intro?.trim()]);
+    }
+    for (const { photo } of SEED_DESIGNERS) {
+      if (!photo) continue;
+      const { width, height } = pngSize(`scripts/seed-images/${photo}`);
+      expect(width).toBe(height);
+    }
+    expect(SEED_DESIGNERS.filter((d) => !d.photo || !d.intro).map((d) => d.name)).toEqual(['서윤']);
+  });
+});
+
+describe('시드 광고 (A-110 ③, 12/10)', () => {
   it('자리가 그 대상의 자리이고, 네 자리에 하나 이상씩 있다(고객 홈 배너는 돌아가는 모습을 보게 둘)', () => {
     for (const ad of SEED_ADS) {
       expect(AD_PLACEMENTS[ad.audience as keyof typeof AD_PLACEMENTS]).toContain(ad.placement);
@@ -505,6 +557,168 @@ describeDb('시드 데이터 (실제 DB)', () => {
           (select count(*)::int from reservations r join customers c on c.id = r.customer_id
             where c.user_id = ${userIds['customer-d']} and r.status = 'confirmed') as booked`;
       expect(d).toEqual({ held: 1, booked: 1 });
+    });
+  });
+
+  /** DB에 있는 디자이너·매니저와 샵이 없는 시드 계정의 연결. 시드 목록과 견줄 수 있게 계정 이름으로 읽는다 */
+  async function readStaff(sql: postgres.TransactionSql, userIds: Record<string, string>) {
+    return sql<
+      {
+        key: string;
+        shop: string;
+        designer: string | null;
+        manager: boolean;
+        ended: string | null;
+        endedBy: string | null;
+      }[]
+    >`
+      select split_part(p.email, '@', 1) as key, split_part(sp.email, '@', 1) as shop,
+        d.name as designer, m.is_manager as manager, m.end_reason as ended,
+        split_part(ep.email, '@', 1) as "endedBy"
+      from shop_members m
+      join owners o on o.id = m.owner_id join profiles p on p.id = o.user_id
+      join shops s on s.id = m.shop_id join owners so on so.id = s.owner_id
+      join profiles sp on sp.id = so.user_id
+      left join designers d on d.id = m.designer_id
+      left join owners e on e.id = m.ended_by left join profiles ep on ep.id = e.user_id
+      where o.user_id in ${sql(STAFF.map((s) => userIds[s.key]))}
+      order by p.email`;
+  }
+  /** 처음 넣었을 때 있어야 하는 연결. 스스로 나간 연결은 본인이, 내보낸 연결은 원장님이 끝냈다 */
+  const INITIAL_STAFF = STAFF.map(({ key, shop, designer, manager, ended }) => ({
+    key,
+    shop: `owner-${shop}`,
+    designer: designer ?? null,
+    manager: manager ?? false,
+    ended: ended ?? null,
+    endedBy: ended ? (ended === 'left' ? key : `owner-${shop}`) : null,
+  })).sort((a, b) => (a.key < b.key ? -1 : 1));
+  const shopIdOf = async (sql: postgres.TransactionSql, ownerUserId: string) => {
+    const [row] = await sql<{ id: string }[]>`
+      select s.id from shops s join owners o on o.id = s.owner_id where o.user_id = ${ownerUserId}`;
+    return row.id;
+  };
+
+  it('디자이너·매니저 계정이 목록대로 샵에 연결되고, 샵이 없는 계정은 끝난 연결만 있다. 디자이너 직급·소개도 들어간다 (S-415, 12/22)', async () => {
+    await withRollbackSql(async (sql) => {
+      const userIds = await createSeedUsers(sql);
+      const result = await seedDevData(sql, { now: NOW, userIds });
+      expect(result.staff).toBe(STAFF.length);
+      expect([...(await readStaff(sql, userIds))]).toEqual(INITIAL_STAFF);
+
+      const designers = await sql<{ name: string; title: string | null; intro: string | null }[]>`
+        select d.name, d.title, d.intro from designers d
+        join shops s on s.id = d.shop_id join owners o on o.id = s.owner_id
+        where o.user_id in ${sql(Object.values(userIds))}`;
+      const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : 1);
+      expect([...designers].sort(byName)).toEqual(
+        SEED_DESIGNERS.map(({ name, title, intro }) => ({
+          name,
+          title,
+          intro: intro ?? null,
+        })).sort(byName),
+      );
+    });
+  });
+
+  it('디자이너·매니저 계정만 되돌리면 그 계정이 만든 것만 지워 처음 상태로 돌아가고, 다른 시드와 팀원 데이터는 그대로다', async () => {
+    await withRollbackSql(async (sql) => {
+      const userIds = await createSeedUsers(sql);
+      await seedDevData(sql, { now: NOW, userIds });
+      const teammateShopId = await createOtherShop(sql);
+      const before = await countSeedRows(sql, userIds);
+      const shopId = await shopIdOf(sql, userIds['owner-m']);
+
+      // 팀원이 시험하면서 바꾼 것 ① 지수가 매물을 올렸고, 원장님이 그 매물을 재등록했다
+      const [menu] = await sql<{ id: string; designer_id: string }[]>`
+        select id, designer_id from menus where shop_id = ${shopId} and designer_name = '지수' limit 1`;
+      const addSlot = async (createdBy: string, days: number, relistedFrom: string | null) => {
+        const id = crypto.randomUUID();
+        const startAt = new Date(NOW.getTime() + days * 24 * HOUR);
+        await sql`insert into slots ${sql({
+          id,
+          shop_id: shopId,
+          menu_id: menu.id,
+          service_type: 'cut',
+          menu_name: '여성 커트',
+          designer_name: '지수',
+          designer_id: menu.designer_id,
+          list_price: 26000,
+          duration_minutes: 60,
+          discount_rate: 30,
+          sale_price: 18200,
+          start_at: startAt,
+          end_at: new Date(startAt.getTime() + HOUR),
+          publish_at: new Date(startAt.getTime() - 48 * HOUR),
+          status: 'scheduled',
+          created_by: createdBy,
+          relisted_from_slot_id: relistedFrom,
+        })}`;
+        return id;
+      };
+      const bySelf = await addSlot(userIds['designer-jisu'], 40, null);
+      const byOwner = await addSlot(userIds['owner-m'], 41, bySelf);
+      // ② 원장님이 민호를 내보내고 목록에서 숨겼다
+      await sql`
+        update shop_members set ended_at = ${NOW}, end_reason = 'removed',
+          ended_by = (select id from owners where user_id = ${userIds['owner-m']})
+        where ended_at is null and owner_id = (select id from owners where user_id = ${userIds['designer-minho']})`;
+      await sql`update designers set hidden_at = ${NOW} where shop_id = ${shopId} and name = '민호'`;
+      // ③ 샵이 없던 계정 A가 초대를 받아 서윤이 됐다
+      await sql`
+        insert into shop_members (shop_id, owner_id, role, designer_id, invited_by)
+        select ${shopId}, (select id from owners where user_id = ${userIds['noshop-a']}), 'staff',
+          (select id from designers where shop_id = ${shopId} and name = '서윤'),
+          (select id from owners where user_id = ${userIds['owner-m']})`;
+      expect([...(await readStaff(sql, userIds))]).not.toEqual(INITIAL_STAFF);
+
+      expect(await resetSeedStaff(sql, { now: NOW, userIds })).toEqual({
+        inserted: STAFF.length,
+        skipped: [],
+      });
+      expect([...(await readStaff(sql, userIds))]).toEqual(INITIAL_STAFF);
+      // 숨긴 민호가 새로 생기지 않고 그대로 다시 보인다
+      const designers = await sql<{ name: string; hidden_at: Date | null }[]>`
+        select name, hidden_at from designers where shop_id = ${shopId} order by sort_order`;
+      expect([...designers]).toEqual(
+        ['지수', '민호', '서윤'].map((name) => ({ name, hidden_at: null })),
+      );
+      // 지수가 올린 매물만 지워지고, 원장님이 재등록한 매물은 원래 매물 연결만 끊긴 채 남는다
+      const slots = await sql<{ id: string; relisted_from_slot_id: string | null }[]>`
+        select id, relisted_from_slot_id from slots where id in ${sql([bySelf, byOwner])}`;
+      expect([...slots]).toEqual([{ id: byOwner, relisted_from_slot_id: null }]);
+      expect(await countSeedRows(sql, userIds)).toEqual({ ...before, slots: before.slots + 1 });
+      expect(await sql`select id from shops where id = ${teammateShopId}`).toHaveLength(1);
+    });
+  });
+
+  it('연결할 디자이너에 팀원 계정이 들어와 있으면 그 연결은 건드리지 않고, 그 시드 계정은 샵 없이 둔다', async () => {
+    await withRollbackSql(async (sql) => {
+      const userIds = await createSeedUsers(sql);
+      await seedDevData(sql, { now: NOW, userIds });
+      const shopId = await shopIdOf(sql, userIds['owner-o']);
+      // 도윤 자리를 비우고 팀원 계정이 초대로 들어왔다
+      await sql`
+        update shop_members set ended_at = ${NOW}, end_reason = 'left', ended_by = owner_id
+        where ended_at is null and owner_id = (select id from owners where user_id = ${userIds['designer-doyun']})`;
+      await createOtherShop(sql);
+      const [teammate] = await sql<{ id: string }[]>`
+        select o.id from owners o join profiles p on p.id = o.user_id where p.email = 'teammate@test.invalid'`;
+      await sql`
+        update shop_members set ended_at = greatest(joined_at, ${NOW}), end_reason = 'withdrawn', ended_by = owner_id
+        where owner_id = ${teammate.id}`;
+      await sql`
+        insert into shop_members (shop_id, owner_id, role, designer_id, invited_by)
+        select ${shopId}, ${teammate.id}, 'staff',
+          (select id from designers where shop_id = ${shopId} and name = '도윤'),
+          (select id from owners where user_id = ${userIds['owner-o']})`;
+
+      const result = await resetSeedStaff(sql, { now: NOW, userIds });
+      expect(result.skipped).toEqual(['designer-doyun']);
+      expect((await readStaff(sql, userIds)).map((row) => row.key)).not.toContain('designer-doyun');
+      expect(
+        await sql`select id from shop_members where owner_id = ${teammate.id} and shop_id = ${shopId} and ended_at is null`,
+      ).toHaveLength(1);
     });
   });
 

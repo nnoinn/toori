@@ -1,20 +1,16 @@
 // 연결 끝내기가 다른 일과 겹칠 때(내보내기와 나가기, 디자이너 숨기기와 초대 받기)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다(S-415).
-// 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, accept-concurrency.db.test.ts처럼 연결을 따로 열고 만든 데이터를 끝에 지운다.
-// 다른 테스트와 섞이지 않게 샵을 다른 테스트(안산)에서 멀리(부산) 둔다.
+// 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, 따로 둔 DB(connectCommittedDb)에 저장하고 끝에 지운다.
 
 import { eq, inArray } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/postgres-js';
 import { authUsers } from 'drizzle-orm/supabase';
-import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
-import * as schema from '@/db/schema';
 import { designers, menus, owners, profiles, shopMembers, shops } from '@/db/schema';
 import { hideDesignerInDb } from '@/server/designers/hide-store';
 import { lockShopRow } from '@/server/slots/same-time';
 
 import { createTestDesigner, createTestShop, createTestUser } from '../../../tests/db/fixtures';
-import { assertLocalTestDb, describeDb } from '../../../tests/db/test-db';
+import { type CommittedDb, connectCommittedDb, describeDb } from '../../../tests/db/test-db';
 import { acceptInviteInDb } from './accept-store';
 import {
   checkManagerCanHide,
@@ -28,20 +24,14 @@ import { newInviteToken } from './invite-token';
 const NOW = new Date('2026-12-20T03:00:00Z');
 const REPEAT = 5;
 
-function connect() {
-  const url = process.env.TEST_DATABASE_URL!;
-  assertLocalTestDb(url);
-  return drizzle(postgres(url, { max: 4, onnotice: () => {} }), { schema, casing: 'snake_case' });
-}
-
 describeDb('연결 끝내기가 겹칠 때 (실제 DB, 연결 여러 개)', () => {
-  let db: ReturnType<typeof connect>;
+  let db: CommittedDb;
   let shop: { shopId: string; ownerId: string; userId: string };
   let designerCount = 0;
   const userIds: string[] = [];
 
   beforeAll(async () => {
-    db = connect();
+    db = connectCommittedDb();
     shop = await db.transaction(async (tx) => {
       const made = await createTestShop(tx, {
         status: 'approved',

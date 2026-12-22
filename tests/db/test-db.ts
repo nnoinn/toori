@@ -23,8 +23,21 @@ export function assertLocalTestDb(url: string) {
 /** DB 테스트 묶음. TEST_DATABASE_URL이 없으면 건너뛴다 */
 export const describeDb = describe.skipIf(!process.env.TEST_DATABASE_URL);
 
-function createTestDb(url: string) {
-  return drizzle(postgres(url, { max: 1, onnotice: () => {} }), { schema, casing: 'snake_case' });
+/** 테스트가 같이 쓰는 DB 주소 */
+export function testDbUrl() {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) {
+    throw new Error('TEST_DATABASE_URL이 없어요. DB 테스트는 describeDb 안에 써 주세요.');
+  }
+  assertLocalTestDb(url);
+  return url;
+}
+
+function createTestDb(url: string, options?: postgres.Options<Record<string, never>>) {
+  return drizzle(postgres(url, { max: 1, onnotice: () => {}, ...options }), {
+    schema,
+    casing: 'snake_case',
+  });
 }
 
 type TestDb = ReturnType<typeof createTestDb>;
@@ -33,12 +46,7 @@ export type TestTx = Parameters<Parameters<TestDb['transaction']>[0]>[0];
 let db: TestDb | undefined;
 
 function getTestDb() {
-  const url = process.env.TEST_DATABASE_URL;
-  if (!url) {
-    throw new Error('TEST_DATABASE_URL이 없어요. DB 테스트는 describeDb 안에 써 주세요.');
-  }
-  assertLocalTestDb(url);
-  db ??= createTestDb(url);
+  db ??= createTestDb(testDbUrl());
   return db;
 }
 
@@ -62,12 +70,7 @@ export async function withRollback(run: (tx: TestTx) => Promise<void>) {
 
 /** withRollback의 postgres.js 버전. Drizzle 없이 SQL을 쓰는 scripts/의 명령(시드 등)을 테스트할 때 쓴다 */
 export async function withRollbackSql(run: (sql: postgres.TransactionSql) => Promise<void>) {
-  const url = process.env.TEST_DATABASE_URL;
-  if (!url) {
-    throw new Error('TEST_DATABASE_URL이 없어요. DB 테스트는 describeDb 안에 써 주세요.');
-  }
-  assertLocalTestDb(url);
-  const client = postgres(url, { max: 1, onnotice: () => {} });
+  const client = postgres(testDbUrl(), { max: 1, onnotice: () => {} });
   const rollback = new Error('rollback');
   try {
     await client.begin(async (sql) => {
@@ -80,6 +83,23 @@ export async function withRollbackSql(run: (sql: postgres.TransactionSql) => Pro
     await client.end();
   }
 }
+
+/** 진짜로 저장(커밋)하는 테스트가 쓰는 DB 주소. 같이 쓰는 DB 이름 뒤에 _committed를 붙인다 */
+export function committedDbUrl(url: string) {
+  const committed = new URL(url);
+  committed.pathname += '_committed';
+  return committed.href;
+}
+
+/**
+ * 여러 연결로 동시에 누르는 테스트처럼 데이터를 진짜로 저장(커밋)해야 할 때 쓰는 접속(최대 4개).
+ * 같이 쓰는 DB에 저장하면 같은 때 도는 다른 테스트가 그 줄을 보고 가끔 실패해서(12/22), 따로 둔 DB에 붙는다.
+ * 끝에 만든 데이터를 지우고 db.$client.end()로 닫는다
+ */
+export function connectCommittedDb(connection?: Partial<postgres.ConnectionParameters>) {
+  return createTestDb(committedDbUrl(testDbUrl()), { max: 4, connection });
+}
+export type CommittedDb = ReturnType<typeof connectCommittedDb>;
 
 /**
  * 쿼리가 어긴 DB 제약 이름을 돌려준다. 어긴 게 없으면 undefined.
