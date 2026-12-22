@@ -208,9 +208,11 @@ async function ReviewDetail({
           )}
           {/* 가리는 중이라 못 여는 이유는 아래 안내가 더 자세히 말해서 위에 따로 쓰지 않는다 */}
           {docWait ? <DocWaitBox wait={docWait} /> : null}
-          <p className="text-xs text-muted-foreground">
-            등록증 주소는 5분 동안만 열려요. 지나면 화면을 새로 고쳐 주세요.
-          </p>
+          {doc.ok ? (
+            <p className="text-xs text-muted-foreground">
+              등록증 주소는 5분 동안만 열려요. 지나면 화면을 새로 고쳐 주세요.
+            </p>
+          ) : null}
           {detail.status === 'approved' ? (
             // 승인된 샵은 등록증이 늘 있다(탈퇴한 샵만 비울 수 있다, shops_business_doc_path_check)
             <BusinessEdit
