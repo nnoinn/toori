@@ -38,3 +38,6 @@ export const PRICE_RAISE_LIST_DAYS = 30;
 
 /** 정가 확인 목록에 한 번에 보여 주는 메뉴 수(확인하지 않은 것부터, 넘으면 "최근 N건만") */
 export const PRICE_RAISE_LIST_MAX = 200;
+
+/** 핵심 지표의 재이용률(A-106): 첫 예약 뒤 이 날수 안에 다시 예약한 고객을 센다 */
+export const REUSE_DAYS = 60;

@@ -34,6 +34,7 @@ const state = vi.hoisted(() => ({
   hasRestorableWithdrawal: vi.fn(),
   acceptInviteInDb: vi.fn(),
   notifyMemberJoined: vi.fn(),
+  recordShopActions: vi.fn(),
 }));
 
 vi.mock('next/headers', () => ({
@@ -54,6 +55,7 @@ vi.mock('@/server/accounts/withdrawal-restore-store', () => ({
   hasRestorableWithdrawal: state.hasRestorableWithdrawal,
 }));
 vi.mock('@/server/notifications/alerts', () => ({ notifyMemberJoined: state.notifyMemberJoined }));
+vi.mock('@/server/shop-actions', () => ({ recordShopActions: state.recordShopActions }));
 vi.mock('./accept-store', () => ({ acceptInviteInDb: state.acceptInviteInDb }));
 vi.mock('./invite-store', () => ({
   insertShopInvite: state.insertShopInvite,
@@ -89,6 +91,37 @@ beforeEach(() => {
   state.selectOwnerName.mockResolvedValue('민지 계정');
   state.hasRestorableWithdrawal.mockResolvedValue(false);
   state.acceptInviteInDb.mockResolvedValue(ok({ shopId: SHOP_ID, memberId: 'member-1' }));
+});
+
+describe('샵 작업 기록 (MEMBER-18)', () => {
+  const owner = { userId: 'user-1', ownerId: 'owner-1', shopId: SHOP_ID, role: 'owner' };
+
+  it('초대 링크를 만들거나 취소하면 한 줄씩 남긴다. 링크 주소와 토큰은 남기지 않는다', async () => {
+    const input = { designerId: DESIGNER_ID, grantManager: true };
+    const created = await createShopInvite(SHOP_ID, input);
+    await cancelShopInvite(SHOP_ID, INVITE_ID);
+    expect(state.recordShopActions.mock.calls).toEqual([
+      ['tx', owner, [{ action: 'member.invite', targetId: INVITE_ID, detail: input }]],
+      ['tx', owner, [{ action: 'member.invite_cancel', targetId: INVITE_ID }]],
+    ]);
+    const token = created.ok ? created.data.url.split('/').at(-1)! : '';
+    const records = JSON.stringify(state.recordShopActions.mock.calls);
+    expect(token).not.toBe('');
+    expect(records).not.toContain(token);
+    expect(records).not.toContain(hashInviteToken(token));
+  });
+
+  it('만들지 못했거나 이미 닫힌 링크면 남기지 않는다', async () => {
+    state.insertShopInvite.mockResolvedValueOnce(
+      fail('DESIGNER_CONNECTED', MEMBER_ERRORS.DESIGNER_CONNECTED),
+    );
+    await createShopInvite(SHOP_ID, { designerId: DESIGNER_ID, grantManager: false });
+    state.cancelShopInviteInDb.mockResolvedValueOnce(
+      fail('INVITE_CLOSED', MEMBER_ERRORS.INVITE_ALREADY_CLOSED),
+    );
+    await cancelShopInvite(SHOP_ID, INVITE_ID);
+    expect(state.recordShopActions).not.toHaveBeenCalled();
+  });
 });
 
 describe('createShopInvite', () => {

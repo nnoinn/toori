@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
   notifyMemberManagerChanged: vi.fn(),
   notifyMemberRemoved: vi.fn(),
   notifyMemberLeft: vi.fn(),
+  recordShopActions: vi.fn(),
 }));
 
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
@@ -48,6 +49,7 @@ vi.mock('@/server/notifications/alerts', () => ({
   notifyMemberRemoved: state.notifyMemberRemoved,
   notifyMemberLeft: state.notifyMemberLeft,
 }));
+vi.mock('@/server/shop-actions', () => ({ recordShopActions: state.recordShopActions }));
 vi.mock('./end-store', () => ({
   setMemberManagerInDb: state.setMemberManagerInDb,
   previewRemoveInDb: state.previewRemoveInDb,
@@ -86,7 +88,7 @@ beforeEach(() => {
   );
   state.setMemberManagerInDb.mockResolvedValue(ok({ changed: true }));
   state.previewRemoveInDb.mockResolvedValue(ok(null));
-  state.removeMemberInDb.mockResolvedValue(ok({ photoPath: null }));
+  state.removeMemberInDb.mockResolvedValue(ok({ photoPath: null, hiddenDesignerId: null }));
   state.leaveShopInDb.mockResolvedValue(ok({ memberId: MEMBER_ID }));
   state.selectLeftDesigners.mockResolvedValue([]);
 });
@@ -159,7 +161,9 @@ describe('setMemberManager', () => {
 
 describe('removeMember', () => {
   it('고른 대로 넘기고, 내보낸 사람에게 알리고, 지울 사진이 있으면 Storage에서 지운다', async () => {
-    state.removeMemberInDb.mockResolvedValueOnce(ok({ photoPath: 'shop/minji.jpg' }));
+    state.removeMemberInDb.mockResolvedValueOnce(
+      ok({ photoPath: 'shop/minji.jpg', hiddenDesignerId: 'd-1' }),
+    );
     expect(
       await removeMember(SHOP_ID, MEMBER_ID, { hideDesigner: true, listings: 'keep' }),
     ).toEqual(ok(null));
@@ -189,6 +193,65 @@ describe('removeMember', () => {
       expect(await removeMember(SHOP_ID, MEMBER_ID, input as never)).toEqual(INVALID);
     }
     expect(state.removeMemberInDb).not.toHaveBeenCalled();
+  });
+});
+
+describe('샵 작업 기록 (MEMBER-18)', () => {
+  const owner = { userId: 'owner-user', ownerId: 'owner-1', shopId: SHOP_ID, role: 'owner' };
+
+  it('매니저를 켜고 끄면 켰는지 껐는지를 원장님으로 남긴다. 바뀐 것이 없거나 막히면 남기지 않는다', async () => {
+    await setMemberManager(SHOP_ID, MEMBER_ID, false);
+    state.setMemberManagerInDb.mockResolvedValueOnce(ok({ changed: false }));
+    await setMemberManager(SHOP_ID, MEMBER_ID, true);
+    state.setMemberManagerInDb.mockResolvedValueOnce(NOT_FOUND);
+    await setMemberManager(SHOP_ID, MEMBER_ID, true);
+    expect(state.recordShopActions.mock.calls).toEqual([
+      [
+        'tx',
+        owner,
+        [{ action: 'member.manager', targetId: MEMBER_ID, detail: { isManager: false } }],
+      ],
+    ]);
+  });
+
+  it('내보내면 한 줄, 디자이너도 숨겼으면 숨기기까지 두 줄 남긴다. 막히면 남기지 않는다', async () => {
+    const input = { hideDesigner: true, listings: 'close' } as const;
+    await removeMember(SHOP_ID, MEMBER_ID, input);
+    state.removeMemberInDb.mockResolvedValueOnce(ok({ photoPath: null, hiddenDesignerId: 'd-1' }));
+    await removeMember(SHOP_ID, MEMBER_ID, input);
+    state.removeMemberInDb.mockResolvedValueOnce(NOT_FOUND);
+    await removeMember(SHOP_ID, MEMBER_ID, input);
+    const remove = { action: 'member.remove', targetId: MEMBER_ID };
+    expect(state.recordShopActions.mock.calls).toEqual([
+      ['tx', owner, [remove]],
+      ['tx', owner, [remove, { action: 'designer.hide', targetId: 'd-1' }]],
+    ]);
+  });
+
+  it('나가면 나간 사람과 그 역할로 남긴다. 이미 나갔으면 남기지 않는다', async () => {
+    await leaveShop();
+    state.leaveShopInDb.mockResolvedValueOnce(fail('NO_SHOP', '연결된 샵이 없어요'));
+    await leaveShop();
+    expect(state.recordShopActions.mock.calls).toEqual([
+      [
+        'tx',
+        expect.objectContaining({ ownerId: 'staff-1', shopId: SHOP_ID, role: 'designer' }),
+        [{ action: 'member.leave', targetId: MEMBER_ID }],
+      ],
+    ]);
+  });
+
+  it('기록을 남기지 못하면 성공으로 끝내지 않고 알리지도, 사진을 지우지도 않는다', async () => {
+    state.recordShopActions.mockRejectedValue(new Error('기록 실패'));
+    state.removeMemberInDb.mockResolvedValue(
+      ok({ photoPath: 'shop/minji.jpg', hiddenDesignerId: 'd-1' }),
+    );
+    await expect(setMemberManager(SHOP_ID, MEMBER_ID, true)).rejects.toThrow('기록 실패');
+    await expect(
+      removeMember(SHOP_ID, MEMBER_ID, { hideDesigner: true, listings: 'close' }),
+    ).rejects.toThrow('기록 실패');
+    await expect(leaveShop()).rejects.toThrow('기록 실패');
+    for (const fn of [...alerts(), state.removeDesignerPhotos]) expect(fn).not.toHaveBeenCalled();
   });
 });
 

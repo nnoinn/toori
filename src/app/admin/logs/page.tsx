@@ -204,7 +204,7 @@ function ActionTable({ rows }: { rows: ActionLogRow[] }) {
             <SelectableRow
               key={row.id}
               id={row.id}
-              href={targetHref(row.targetType, row.targetId)}
+              href={targetHref(row.targetType, row.targetId, row.memberShopId)}
               className="align-top"
             >
               <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.createdAt)}</td>
@@ -219,7 +219,12 @@ function ActionTable({ rows }: { rows: ActionLogRow[] }) {
               </td>
               <td className={cn(CELL, 'break-all whitespace-pre-wrap')}>{row.memo ?? '-'}</td>
               <td className={cn(CELL, 'text-right')}>
-                <RowDetail type={row.targetType} id={row.targetId} label={row.targetLabel} />
+                <RowDetail
+                  type={row.targetType}
+                  id={row.targetId}
+                  label={row.targetLabel}
+                  memberShopId={row.memberShopId}
+                />
               </td>
             </SelectableRow>
           ))}
@@ -291,8 +296,18 @@ function Target({ type, label }: { type: string; id: string | null; label: strin
 }
 
 /** 끝 칸 [상세]: 운영자 화면이 있는 대상만 */
-function RowDetail({ type, id, label }: { type: string; id: string | null; label: string | null }) {
-  const href = targetHref(type, id);
+function RowDetail({
+  type,
+  id,
+  label,
+  memberShopId,
+}: {
+  type: string;
+  id: string | null;
+  label: string | null;
+  memberShopId?: string | null;
+}) {
+  const href = targetHref(type, id, memberShopId);
   if (!href) return null;
   return (
     <DetailLink href={href} label={`${labelOf(TARGET_TYPE_LABELS, type)} ${label ?? ''} 상세`} />

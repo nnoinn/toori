@@ -20,6 +20,7 @@ import { queueConditionAlerts } from '@/server/notifications/condition-alerts';
 import { paymentFail, type PaymentResult } from '@/server/payments/errors';
 import { readMyActiveHold } from '@/server/payments/hold-store';
 import type { HoldInfo } from '@/server/payments/types';
+import { recordShopActions } from '@/server/shop-actions';
 import { assertShopApproved, assertShopCanPublish } from '@/server/shops';
 
 import { type SlotWindowResult, slotWindowFail, windowOverlapMessage } from './errors';
@@ -60,7 +61,8 @@ const createSchema = z.object({
  * 같은 묶음 디자이너(이름이 같거나 한쪽이라도 빈 서비스)가 든 시간대와 겹치면 WINDOW_OVERLAP과 무엇과 겹쳤는지 알리는 문구(S-110 2-2).
  * 확인(rules.ts) 뒤에 다른 요청이 같은 시간을 먼저 저장했으면 DB 트리거가 막고 WINDOW_OVERLAP(기본 문구).
  * 디자이너 계정은 자기 디자이너의 메뉴만 담을 수 있다(다른 디자이너·'정하지 않음' 메뉴는 MENU_NOT_FOUND, S-415).
- * 저장하면 조건 알림(C-604)을 응답 뒤로 예약한다(미리 올린 시간대는 게시 시각 뒤 5분 작업이 보낸다)
+ * 저장하면 조건 알림(C-604)을 응답 뒤로 예약한다(미리 올린 시간대는 게시 시각 뒤 5분 작업이 보낸다).
+ * 샵 작업 기록(window.create)이 시간대마다 한 줄씩 같이 남는다(S-415 MEMBER-18)
  */
 export async function createSlotWindows(
   shopId: string,
@@ -104,15 +106,29 @@ export async function createSlotWindows(
   }
 
   try {
-    const saved = await db.transaction((tx) =>
-      insertSlotWindows(tx, {
+    const saved = await db.transaction(async (tx) => {
+      const windows = await insertSlotWindows(tx, {
         shopId,
         createdBy: auth.data.userId,
         newCustomerOnly: parsed.data.newCustomerOnly,
         windows: checked.windows,
         menus: checked.menus,
-      }),
-    );
+      });
+      await recordShopActions(
+        tx,
+        auth.data,
+        windows.map((window) => ({
+          action: 'window.create',
+          targetId: window.id,
+          detail: {
+            startAt: window.startAt.toISOString(),
+            endAt: window.endAt.toISOString(),
+            menuCount: checked.menus.length,
+          },
+        })),
+      );
+      return windows;
+    });
     queueConditionAlerts({ windowIds: saved.map((window) => window.id) });
     return ok({
       windows: saved.map((window) => ({
@@ -155,7 +171,7 @@ const closeSchema = z.object({
  * "마감 전에 결제를 시작한 손님"), 결제 없이 끝나면 닫히면서 원장님에게 알림이 간다.
  * 없거나 남의 시간대면 WINDOW_NOT_FOUND, 이미 마감했거나 시간이 지났으면 WINDOW_CLOSED.
  * 디자이너는 자기 서비스만 든 시간대를 마감한다. 다른 디자이너·'정하지 않음' 서비스가 같이 들었으면 WINDOW_SHARED(부분 마감을 쓴다),
- * 자기 서비스가 하나도 없으면 WINDOW_NOT_FOUND(S-415)
+ * 자기 서비스가 하나도 없으면 WINDOW_NOT_FOUND(S-415). 마감하면 샵 작업 기록(window.close)이 같이 남는다(MEMBER-18)
  */
 export async function closeSlotWindow(
   shopId: string,
@@ -178,7 +194,17 @@ export async function closeSlotWindow(
       );
       if (problem) return { ok: false as const, code: problem };
     }
-    return closeWindow(tx, { shopId, windowId, reason, now });
+    const result = await closeWindow(tx, { shopId, windowId, reason, now });
+    if (result.ok) {
+      await recordShopActions(tx, auth.data, [
+        {
+          action: 'window.close',
+          targetId: windowId,
+          detail: { reason, keptSlotCount: result.keptSlots.length },
+        },
+      ]);
+    }
+    return result;
   });
   if (!closed.ok) return slotWindowFail(closed.code);
   return ok({

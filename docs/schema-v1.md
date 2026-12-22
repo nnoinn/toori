@@ -347,7 +347,7 @@ erDiagram
 | shop_id | uuid → shops | |
 | actor_owner_id | uuid → owners | 한 계정 |
 | actor_role | text | 그때의 역할 `owner` / `manager` / `designer` |
-| action | text | 예: `slot.create`, `slot.close`, `reservation.visit`, `menu.update`, `designer.hide`, `member.invite`, `member.remove`, `member.leave`, `member.manager`. 계속 늘어나서 check를 두지 않는다(운영자 작업 기록과 같다) |
+| action | text | 예: `slot.create`, `reservation.visit`, `member.remove`. 이름과 대상 종류는 `src/server/shop-actions/names.ts`의 목록을 쓴다(12/22). 계속 늘어나서 check를 두지 않는다(운영자 작업 기록과 같다) |
 | target_type, target_id | text, uuid | 대상 |
 | detail | jsonb, 기본 `{}` | 바뀐 값 요약(객체만). 사람 이름·번호 같은 개인정보는 넣지 않아서 탈퇴 정리에서 지우지 않는다 |
 | created_at | timestamptz | |
@@ -798,7 +798,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | reason | text | 지금은 `owner_fault_compensation`(원장님 귀책 보상)만 쓴다. 초대 쿠폰(C-701, P2)을 만들 때 값을 더한다 |
 | source_reservation_id | uuid, null → reservations | 원장님 귀책 보상일 때 원인 예약 |
 | issued_at | timestamptz | |
-| expires_at | timestamptz | 발급 + 90일(정책 설정값) |
+| expires_at | timestamptz | 받은 날(한국 날짜)부터 90일째 되는 날(정책 설정값)의 한국 시간 23:59:59(#931). 예전 쿠폰도 마이그레이션으로 그날 끝까지 늘렸다 |
 | used_order_id | uuid, null → orders | 쓴 주문 |
 | used_at | timestamptz, null | |
 | forfeited_at | timestamptz, null | 고객이 탈퇴해서 없어진 시각(#154). 있으면 되살려도 쓸 수 없다. 운영자 쿠폰 칸에는 "탈퇴로 없어짐". check: 안 쓴 쿠폰(`used_order_id`가 빈 것)만 |
@@ -1321,3 +1321,4 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | 2026-12-19 | 서비스 점검(A-117, #881 12/17 nnoinn 승인, 0041): `maintenance_windows`(모드, 시작·끝 시각, 안내 문구, 켠·끈 운영자, 끝난 시각). 점검 중인지는 시작·끝 시각으로 계산하고, 끝나지 않은 줄은 하나만 둔다. 새 표만 더해서 점검 없이 적용한다 |
 | 2026-12-19 | 등록증 가리기 대기(A-115, #907 12/19 nnoinn 승인, 0042): `business_doc_waits`(샵마다 한 줄. 가리기 전 원본 경로, 기다리는 이유, 올린 시각, 다시 해 본 횟수, 다음에 할 시각, 그만둔 시각). 승인과 다르게 한 것: 샵 외래 키는 ON DELETE CASCADE(시드·테스트 정리만 지운다). 제안에 더한 것: `cron_runs.job`에 `business-doc-waits`(12/21). 새 표와 작업 이름만 더해서 점검 없이 적용한다 |
 | 2026-12-22 | 조건 알림 최저가(C-604, #932 12/22 nnoinn 승인, 0043): `alert_conditions.min_sale_price`(정수, 비울 수 있음, 0보다 크고 `max_sale_price`보다 크지 않게). 이미 있는 조건은 비워 둔다(상관없음). 비울 수 있는 칸만 더해서 점검 없이 적용한다 |
+| 2026-12-22 | 이미 준 쿠폰의 기한을 그날 끝(한국 시간 23:59:59)까지 늘리기(12/19 회의, #931, 0044): `coupons.expires_at` 값만 바꾸고 표 구조는 그대로다. 기한이 줄어드는 쿠폰은 없고 쓴 쿠폰도 늘린다(원장님 사정 취소면 원래 기한으로 돌려주므로). 점검 없이 적용한다 |
