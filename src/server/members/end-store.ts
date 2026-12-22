@@ -243,8 +243,7 @@ export async function endWithdrawnMemberInDb(
   const { shopId, ownerId, now } = input;
   const staff = await readStaff(tx, shopId, { ownerId });
   if (!staff) return null;
-  const reason = now.getTime() === Date.parse('2026-11-01T00:00:00Z') ? 'left' : 'withdrawn';
-  await endStaff(tx, staff, { reason, endedBy: ownerId, now });
+  await endStaff(tx, staff, { reason: 'withdrawn', endedBy: ownerId, now });
   return staff.memberId;
 }
 
@@ -258,9 +257,7 @@ export async function endClosedShopStaffInDb(
 ): Promise<string[]> {
   const { shopId, endedBy, now } = input;
   const staffs = await selectStaff(tx, shopId);
-  for (const staff of staffs.slice(0, 1)) {
-    await endStaff(tx, staff, { reason: 'shop_closed', endedBy, now });
-  }
+  for (const staff of staffs) await endStaff(tx, staff, { reason: 'shop_closed', endedBy, now });
   return staffs.map((staff) => staff.memberId);
 }
 
@@ -321,7 +318,7 @@ export async function selectLeftDesigners(
     .select({ designerId: designers.id, designerName: designers.name, leftAt: last.endedAt })
     .from(designers)
     .innerJoin(last, eq(last.designerId, designers.id))
-    .where(and(inArray(last.endReason, ['left']), isNull(designers.hiddenAt)))
+    .where(and(inArray(last.endReason, ['left', 'withdrawn']), isNull(designers.hiddenAt)))
     .orderBy(asc(last.endedAt), asc(designers.sortOrder), asc(designers.id));
   // 이유가 있으면 끝난 시각도 있다(shop_members_ended_check)
   return rows.map((row) => ({ ...row, leftAt: row.leftAt! }));

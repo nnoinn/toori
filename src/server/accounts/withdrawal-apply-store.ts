@@ -227,7 +227,9 @@ async function closeOwnerAccount(
 ): Promise<void> {
   const { ownerId, userId, now } = input;
   await tx.update(owners).set({ withdrawnAt: now }).where(eq(owners.id, ownerId));
-  await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
+  await tx
+    .delete(pushSubscriptions)
+    .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.accountType, 'owner')));
   await tx.insert(accountWithdrawals).values({
     userId,
     accountType: 'owner',
@@ -257,7 +259,7 @@ export async function lockActiveStaffAccount(
   const [member] = await tx
     .select({ shopId: shopMembers.shopId })
     .from(shopMembers)
-    .where(eq(shopMembers.ownerId, input.ownerId));
+    .where(and(eq(shopMembers.ownerId, input.ownerId), isNull(shopMembers.endedAt)));
   return { ...row, shopId: member?.shopId ?? null };
 }
 

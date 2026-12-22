@@ -146,12 +146,6 @@ export async function restoreOwnerAccount(
           .set({ status: input.shopStatusBefore })
           .where(and(eq(shops.ownerId, input.ownerId), eq(shops.status, 'withdrawn')))
           .returning({ id: shops.id });
-  if (input.shopStatusBefore === null) {
-    await tx
-      .update(shopMembers)
-      .set({ endedAt: null, endReason: null, endedBy: null })
-      .where(eq(shopMembers.ownerId, input.ownerId));
-  }
   if (restored.length > 0) {
     await tx.insert(shopMembers).values(
       restored.map((shop) => ({
