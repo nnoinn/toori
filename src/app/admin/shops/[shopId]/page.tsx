@@ -24,6 +24,7 @@ import { maskPhone } from '@/lib/phone';
 import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
+import { readShopDocWait } from '@/server/shops/business-doc-wait-store';
 import { deletedDocOriginalPath } from '@/server/storage/paths';
 import { getBusinessDocUrl } from '@/server/storage/upload';
 import { adminNoticeText, bankName, categoryLabel } from '@/server/policy';
@@ -53,6 +54,7 @@ import { revealShopOwnerContact } from '../../users/contact-actions';
 import { ContactReveal, RevealButton, RevealedValue } from '../../users/contact-reveal';
 import { targetNotifyHref } from '../../notify/format';
 import { selectShopAiReview } from '../ai-review-queries';
+import { docWaitNotice } from '../doc-wait-format';
 import { labelPgSellerStatus, labelReviewAction, ntsCheckText } from '../format';
 import { selectShopForReview, type ShopReviewDetail } from '../queries';
 import { type SameBusinessShop, selectSameBusinessShops } from '../same-business-queries';
@@ -131,6 +133,9 @@ async function ReviewDetail({
   });
   // 지금 신청의 AI 입점 심사(A-115). 걸린 이유와 AI가 읽은 값·원장님이 적은 값을 나란히 본다
   const aiReview = await selectShopAiReview(db, shopId);
+  // 등록증 '가리기 대기'(A-115, #907). 가리는 중이거나 끝내 못 가렸으면 '사업자 정보' 칸에 보여 주고, 승인 전이면 [승인]을 막는다
+  const docWait = await readShopDocWait(db, shopId);
+  const docWaiting = docWait?.state === 'waiting' && !docWait.keepsOldDoc;
 
   return (
     <div className="flex flex-col gap-4">
@@ -156,6 +161,7 @@ async function ReviewDetail({
               shopId={detail.shopId}
               shopName={detail.shop.name}
               docDeleted={deletedDocOriginalPath(detail.business.businessDocPath ?? '') !== null}
+              docWaiting={docWaiting}
             />
           ) : null}
         </CardContent>
@@ -192,9 +198,11 @@ async function ReviewDetail({
             >
               사업자등록증 열기
             </a>
-          ) : (
+          ) : docWaiting ? null : (
             <p className="text-sm text-muted-foreground">{doc.error.message}</p>
           )}
+          {/* 가리는 중이라 못 여는 이유는 아래 안내가 더 자세히 말해서 위에 따로 쓰지 않는다 */}
+          {docWait ? <DocWaitBox wait={docWait} /> : null}
           <p className="text-xs text-muted-foreground">
             등록증 주소는 5분 동안만 열려요. 지나면 화면을 새로 고쳐 주세요.
           </p>
@@ -530,6 +538,20 @@ function PayoutFields({ payout }: { payout: ShopReviewDetail['payout'] }) {
         ['PG 셀러', labelPgSellerStatus(payout.pgSellerStatus)],
       ]}
     />
+  );
+}
+
+function DocWaitBox({ wait }: { wait: NonNullable<Awaited<ReturnType<typeof readShopDocWait>>> }) {
+  const { title, lines } = docWaitNotice(wait);
+  return (
+    <div role="status" className="flex flex-col gap-1 rounded-lg bg-warning/15 p-3 text-sm">
+      <p className="font-medium">{title}</p>
+      {lines.map((line) => (
+        <p key={line} className="text-muted-foreground">
+          {line}
+        </p>
+      ))}
+    </div>
   );
 }
 
