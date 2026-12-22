@@ -1,15 +1,11 @@
 // 시간대 [예약하기]를 두 손님이 동시에 눌렀을 때(S-110 2-1, #615 7번)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 0028에서 매물 겹침 제약(slots_no_overlap)을 빼서, 같은 시간을 동시에 고른 뒤 사람은 샵 줄 잠금이 막는다.
-// 동시에 누르려면 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, withRollback 대신 연결을 따로 열고 만든 데이터를 끝에 지운다
-// (src/server/payments/hold-concurrency.db.test.ts와 같은 방식). 다른 테스트와 섞이지 않게 샵 위치를 부산에 둔다.
+// 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, 따로 둔 DB(connectCommittedDb)에 저장하고 끝에 지운다.
 
 import { eq, inArray, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/postgres-js';
 import { authUsers } from 'drizzle-orm/supabase';
-import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 
-import * as schema from '@/db/schema';
 import {
   customers,
   menus,
@@ -23,7 +19,7 @@ import {
 } from '@/db/schema';
 
 import { createTestCustomer, createTestShop } from '../../../tests/db/fixtures';
-import { assertLocalTestDb, describeDb } from '../../../tests/db/test-db';
+import { type CommittedDb, connectCommittedDb, describeDb } from '../../../tests/db/test-db';
 import { lockShopRow } from '@/server/slots/same-time';
 import { acquireWindowHold, type WindowHoldOutcome } from './hold-store';
 import { closeWindow, insertSlotWindows } from './store';
@@ -34,20 +30,8 @@ const REPEAT = 5;
 /** 이 파일의 연결 이름. 잠금을 기다리는 연결이 우리 것인지 가린다 */
 const APP = 'window-hold-concurrency';
 
-function connect() {
-  const url = process.env.TEST_DATABASE_URL!;
-  assertLocalTestDb(url);
-  return drizzle(
-    postgres(url, { max: 4, onnotice: () => {}, connection: { application_name: APP } }),
-    {
-      schema,
-      casing: 'snake_case',
-    },
-  );
-}
-
 describeDb('시간대 [예약하기] 동시에 누르기 (실제 DB, 연결 여러 개)', () => {
-  let db: ReturnType<typeof connect>;
+  let db: CommittedDb;
   const made = {
     userIds: [] as string[],
     customerIds: [] as string[],
@@ -57,7 +41,7 @@ describeDb('시간대 [예약하기] 동시에 누르기 (실제 DB, 연결 여�
   };
 
   beforeAll(async () => {
-    db = connect();
+    db = connectCommittedDb({ application_name: APP });
     await db.transaction(async (tx) => {
       const shop = await createTestShop(tx, {
         status: 'approved',
