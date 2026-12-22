@@ -6,7 +6,11 @@ import { ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PriceInput } from '@/components/ui/price-input';
 import { MIN_DISCOUNT_OPTIONS } from '@/features/map/filters';
-import { isPriceRangeReversed, PRICE_RANGE_REVERSED } from '@/features/map/price-range';
+import {
+  isPriceRangeReversed,
+  PRICE_RANGE_NOTE,
+  PRICE_RANGE_REVERSED,
+} from '@/features/map/price-range';
 import { RegionBrowser } from '@/features/map/region-browser';
 import { FEATURED_REGIONS, findRegion, regionFullName } from '@/features/map/regions';
 import { SHOP_CATEGORIES, TIME_FILTER_RANGES } from '@/server/policy';
@@ -122,7 +126,7 @@ export function AlertConditionEditor({
     disabled: pending,
     onBlur: () => setPriceWrong(reversed),
     'aria-invalid': priceWrong,
-    'aria-describedby': priceWrong ? priceNoteId : undefined,
+    'aria-describedby': priceNoteId,
   };
 
   // 맨 위 두 동네(상록구·단원구) 말고 다른 동네를 골랐으면 그 동네 단추를 더 보여 준다
@@ -207,11 +211,21 @@ export function AlertConditionEditor({
             onValueChange={(maxSalePrice) => set({ maxSalePrice })}
           />
         </span>
+        {/* 안내와 오류가 같은 자리를 쓴다. 칸을 떠날 때 줄이 생기면 아래 [저장하기]가 밀려 누르던 것이 빗나간다 */}
         {priceWrong ? (
-          <p id={priceNoteId} role="alert" className="basis-full text-sm text-destructive">
+          <p
+            key="wrong"
+            id={priceNoteId}
+            role="alert"
+            className="basis-full text-sm text-destructive"
+          >
             {PRICE_RANGE_REVERSED}
           </p>
-        ) : null}
+        ) : (
+          <p key="note" id={priceNoteId} className="basis-full text-sm text-muted-foreground">
+            {PRICE_RANGE_NOTE}
+          </p>
+        )}
       </Field>
       <Field title="동네">
         <Chip

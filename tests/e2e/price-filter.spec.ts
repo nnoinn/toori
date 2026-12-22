@@ -1,15 +1,22 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 // 매물 목록 필터의 가격 직접 적기(C-206, 12/19 회의). 로그인 없이 안산시 단원구 시드 매물로 본다(읽기만 한다).
 // 적는 대로 [매물 N개 보기]의 숫자가 바뀌고, 누르면 목록이 그 수만큼 나온다. 최저가가 최고가보다 크면 저장하지 않는다
-test('가격을 직접 적으면 맞는 매물 수가 버튼에 보이고, 최저가가 최고가보다 크면 저장하지 않는다', async ({
-  page,
-}) => {
-  await page.goto('/home/list?region=41273');
+
+/** 매물 목록을 열고 제목(매물 N개)이 뜰 때까지 기다린다. 목록을 불러왔으면 화면이 준비된 것이라 [필터]를 눌러도 된다 */
+async function openList(page: Page, query: string) {
+  await page.goto(`/home/list?${query}`);
   const title = page
     .getByRole('region', { name: '매물 목록' })
     .getByRole('heading', { level: 1, name: /매물 \d+개/ });
   await expect(title).toBeVisible();
+  return title;
+}
+
+test('가격을 직접 적으면 맞는 매물 수가 버튼에 보이고, 최저가가 최고가보다 크면 저장하지 않는다', async ({
+  page,
+}) => {
+  const title = await openList(page, 'region=41273');
   const allTitle = (await title.textContent())!;
   const allCount = allTitle.match(/매물 \d+개/)![0];
 
@@ -51,7 +58,7 @@ test('가격을 직접 적으면 맞는 매물 수가 버튼에 보이고, 최�
 });
 
 test('버튼으로 고르던 때의 가격 주소도 열리고, 필터 칸에 그 범위가 적혀 있다', async ({ page }) => {
-  await page.goto('/home/list?region=41273&price=30k_50k');
+  await openList(page, 'region=41273&price=30k_50k');
   await expect(
     page.getByRole('group', { name: '빠른 고르기' }).getByRole('button', { name: /3만~5만 원/ }),
   ).toBeVisible();

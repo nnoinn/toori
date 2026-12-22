@@ -30,7 +30,12 @@ import {
   toggleTime,
   type HomeFilters,
 } from './filters';
-import { isPriceRangeReversed, PRICE_RANGE_REVERSED, type PriceRange } from './price-range';
+import {
+  isPriceRangeReversed,
+  PRICE_RANGE_NOTE,
+  PRICE_RANGE_REVERSED,
+  type PriceRange,
+} from './price-range';
 import { REGION_PARAM } from './region-link';
 import { type CountInput, MapFilterContext, useFilteredCount } from './use-filtered-count';
 import { useIsDesktop } from './use-is-desktop';
@@ -120,7 +125,7 @@ function PriceFields({
         </p>
       ) : (
         <p key="note" id={noteId} className="text-sm text-muted-foreground">
-          비워 두면 제한이 없어요.
+          {PRICE_RANGE_NOTE}
         </p>
       )}
     </>
