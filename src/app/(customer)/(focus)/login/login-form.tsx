@@ -46,6 +46,8 @@ type LoginFormProps = {
   accounts?: Record<LoginMode, boolean>;
   /** 이 기기에서 가장 최근에 로그인한 방식. 그 버튼에 "최근 로그인" 표시를 한다(AUTH-15) */
   recentProvider?: ProviderKey | null;
+  /** 샘플 계정 로그인 주소(개발용, sampleLoginHref). 내 컴퓨터와 미리보기에서만 있고 운영 주소에서는 늘 null이다 */
+  sampleLoginHref?: string | null;
 };
 
 type Provider = ProviderKey;
@@ -66,6 +68,7 @@ export function LoginForm({
   signedInEmail,
   accounts,
   recentProvider = null,
+  sampleLoginHref = null,
 }: LoginFormProps) {
   const router = useRouter();
   const [mode, setMode] = useState<LoginMode>(initialMode);
@@ -292,6 +295,15 @@ export function LoginForm({
         같은 이메일로 고객 계정과 원장님 계정을 따로 만들 수 있어요. 두 계정의 정보·예약·정산은 서로
         섞이지 않아요.
       </p>
+
+      {sampleLoginHref ? (
+        <Link
+          href={sampleLoginHref}
+          className="self-center text-xs text-muted-foreground underline underline-offset-4"
+        >
+          샘플 계정으로 로그인(개발용)
+        </Link>
+      ) : null}
     </section>
   );
 }

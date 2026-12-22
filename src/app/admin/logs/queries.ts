@@ -14,6 +14,7 @@ import {
   adminProfiles,
   customers,
   disputes,
+  menus,
   owners,
   profiles,
   reservations,
@@ -35,6 +36,7 @@ const slotShops = alias(shops, 'slot_shop');
 const windowShops = alias(shops, 'window_shop');
 const memberShops = alias(shops, 'member_shop');
 const memberOwners = alias(owners, 'member_owner');
+const menuShops = alias(shops, 'menu_shop');
 
 /** 처리 기록 한 줄 */
 export type ActionLogRow = {
@@ -115,6 +117,9 @@ export async function selectActionLogs(
       memberShopId: memberShops.id,
       memberShopName: memberShops.name,
       memberName: memberOwners.name,
+      // 정가 확인함(A-113)
+      menuShopName: menuShops.name,
+      menuName: menus.name,
     })
     .from(t)
     .leftJoin(adminProfiles, eq(adminProfiles.userId, t.adminId))
@@ -133,6 +138,8 @@ export async function selectActionLogs(
     .leftJoin(shopMembers, and(eq(t.targetType, 'shop_member'), eq(shopMembers.id, t.targetId)))
     .leftJoin(memberShops, eq(memberShops.id, shopMembers.shopId))
     .leftJoin(memberOwners, eq(memberOwners.id, shopMembers.ownerId))
+    .leftJoin(menus, and(eq(t.targetType, 'menu'), eq(menus.id, t.targetId)))
+    .leftJoin(menuShops, eq(menuShops.id, menus.shopId))
     .where(condition)
     .orderBy(
       ...(filters.sort === 'old' ? [asc(t.createdAt), asc(t.id)] : [desc(t.createdAt), desc(t.id)]),

@@ -26,3 +26,15 @@ export const INACTIVE_SHOP_DAYS = 14;
  * 알림도 한 번에 이 수까지다(12/15 nnoinn, 보이는 줄만 고를 수 있다)
  */
 export const INACTIVE_SHOP_LIST_MAX = 200;
+
+/**
+ * 정가 부풀리기 의심(A-113): 메뉴 정가를 올린 지 이 날수 안에 그 메뉴로, 올리기 전보다 비싼 정가의 매물을 올렸으면 의심이다.
+ * 표시만 하고 막지 않는다. 운영자가 지켜보는 용도라 7일로 둔다(12/22 nnoinn)
+ */
+export const PRICE_RAISE_DAYS = 7;
+
+/** 정가 확인 목록(A-113)에서 보여 주는 기간: 최근 이 날수 안에 올린 의심 매물만(12/22 nnoinn) */
+export const PRICE_RAISE_LIST_DAYS = 30;
+
+/** 정가 확인 목록에 한 번에 보여 주는 메뉴 수(확인하지 않은 것부터, 넘으면 "최근 N건만") */
+export const PRICE_RAISE_LIST_MAX = 200;

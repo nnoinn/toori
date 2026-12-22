@@ -13,12 +13,14 @@ import { ALERT_CONDITION_ERRORS } from './errors';
 const SWITCHABLE = {
   createAlertCondition: [
     'INVALID_INPUT',
+    'INVALID_PRICE_RANGE',
     'INVALID_REGION',
     'EMPTY_CONDITION',
     'TOO_MANY_CONDITIONS',
   ],
   updateAlertCondition: [
     'INVALID_INPUT',
+    'INVALID_PRICE_RANGE',
     'INVALID_REGION',
     'EMPTY_CONDITION',
     'CONDITION_NOT_FOUND',

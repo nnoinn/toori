@@ -60,6 +60,7 @@ function condition(extra: Partial<MatchCondition> = {}): MatchCondition {
     id: 'cond-1',
     weekdays: [],
     timeRanges: [],
+    minSalePrice: null,
     maxSalePrice: null,
     sigunguCode: '41273',
     category: null,
@@ -129,7 +130,9 @@ describe('matchedServices', () => {
     ).toHaveLength(1);
   });
 
-  it('최대 판매가는 같거나 작으면, 최소 할인율은 같거나 크면 맞다', () => {
+  it('최소 판매가는 같거나 크면, 최대 판매가는 같거나 작으면, 최소 할인율은 같거나 크면 맞다', () => {
+    expect(matchedServices(condition({ minSalePrice: 21000 }), slotItem())).toHaveLength(1);
+    expect(matchedServices(condition({ minSalePrice: 21001 }), slotItem())).toEqual([]);
     expect(matchedServices(condition({ maxSalePrice: 21000 }), slotItem())).toHaveLength(1);
     expect(matchedServices(condition({ maxSalePrice: 20999 }), slotItem())).toEqual([]);
     expect(matchedServices(condition({ minDiscountRate: 30 }), slotItem())).toHaveLength(1);
@@ -144,6 +147,16 @@ describe('matchedServices', () => {
     expect(
       matchedServices(condition({ maxSalePrice: 60000, minDiscountRate: 40 }), windowItem()),
     ).toEqual([{ name: '디지털 펌', salePrice: 60000, discountRate: 40 }]);
+  });
+
+  it('시간대 매물은 같은 서비스가 최소·최대 판매가 사이여야 한다(#932)', () => {
+    // 커트(21,000원)는 최대만, 펌(60,000원)은 최소만 맞고 그 사이 서비스는 없다
+    expect(
+      matchedServices(condition({ minSalePrice: 40000, maxSalePrice: 50000 }), windowItem()),
+    ).toEqual([]);
+    expect(
+      matchedServices(condition({ minSalePrice: 30000, maxSalePrice: 50000 }), windowItem()),
+    ).toEqual([{ name: '뿌리 염색', salePrice: 35000, discountRate: 20 }]);
   });
 });
 
@@ -274,7 +287,7 @@ describe('conditionAlertText', () => {
 });
 
 describe('conditionListHref', () => {
-  it('동네·업종·시간대·할인율을 목록 필터 주소로. 요일과 최대 판매가는 넣지 않는다', () => {
+  it('동네·업종·시간대·할인율을 목록 필터 주소로. 요일과 최소·최대 판매가는 넣지 않는다', () => {
     expect(
       conditionListHref(
         condition({
@@ -282,6 +295,7 @@ describe('conditionListHref', () => {
           timeRanges: ['morning', 'evening'],
           minDiscountRate: 30,
           weekdays: [1],
+          minSalePrice: 10000,
           maxSalePrice: 30000,
         }),
       ),

@@ -1,35 +1,21 @@
 // 10분 홀딩을 동시에 눌렀을 때(X-304, #15 W10)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
-// 동시에 누르려면 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, withRollback 대신 이 파일에서 연결을 따로 열고
-// 만든 데이터를 끝에 지운다. 다른 테스트와 섞이지 않게 샵 위치를 다른 테스트(안산)에서 멀리(부산) 둔다.
-// 테스트 공통 도구에 동시 테스트 도우미가 생기면 그쪽으로 옮긴다.
+// 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, 따로 둔 DB(connectCommittedDb)에 저장하고 끝에 지운다.
 
 import { eq, inArray, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/postgres-js';
 import { authUsers } from 'drizzle-orm/supabase';
-import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 
-import * as schema from '@/db/schema';
 import { customers, menus, owners, profiles, shops, slotHoldLogs, slots } from '@/db/schema';
 
 import { createTestCustomer, createTestShop, testSlot } from '../../../tests/db/fixtures';
-import { assertLocalTestDb, describeDb } from '../../../tests/db/test-db';
+import { type CommittedDb, connectCommittedDb, describeDb } from '../../../tests/db/test-db';
 import { acquireHold, type HoldOutcome } from './hold-store';
 
 const NOW = new Date('2026-11-01T09:00:00+09:00');
 const REPEAT = 5;
 
-function connect() {
-  const url = process.env.TEST_DATABASE_URL!;
-  assertLocalTestDb(url);
-  return drizzle(postgres(url, { max: 4, onnotice: () => {} }), {
-    schema,
-    casing: 'snake_case',
-  });
-}
-
 describeDb('10분 홀딩 동시에 누르기 (실제 DB, 연결 여러 개)', () => {
-  let db: ReturnType<typeof connect>;
+  let db: CommittedDb;
   const made = {
     userIds: [] as string[],
     customerIds: [] as string[],
@@ -38,7 +24,7 @@ describeDb('10분 홀딩 동시에 누르기 (실제 DB, 연결 여러 개)', ()
   };
 
   beforeAll(async () => {
-    db = connect();
+    db = connectCommittedDb();
     await db.transaction(async (tx) => {
       const shop = await createTestShop(tx, {
         status: 'approved',

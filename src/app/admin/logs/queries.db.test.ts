@@ -8,6 +8,7 @@ import {
   adminActions,
   adminProfiles,
   disputes,
+  menus,
   owners,
   profiles,
   shopMembers,
@@ -167,6 +168,25 @@ describeDb('운영자 기록 조회 (실제 DB)', () => {
         ['shop_member.disconnect', '기록 샵 · 김민지', shop.shopId],
         ['shop.approve', '기록 샵', null],
       ]);
+    });
+  });
+
+  it('처리 기록: 정가 확인함(A-113)은 대상 메뉴를 "샵 이름 메뉴 이름"으로 보여 준다', async () => {
+    await withRollback(async (tx) => {
+      const adminId = await createTestUser(tx);
+      const shop = await createTestShop(tx, { status: 'approved', name: '기록 샵' });
+      const [menu] = await tx
+        .select({ name: menus.name })
+        .from(menus)
+        .where(eq(menus.id, shop.menuId));
+      await tx.insert(adminActions).values({
+        adminId,
+        action: 'menu.price_raise_check',
+        targetType: 'menu',
+        targetId: shop.menuId,
+      });
+      const { rows } = await selectActionLogs(tx, { ...ALL, admin: adminId });
+      expect(rows.map((row) => row.targetLabel)).toEqual([`기록 샵 ${menu.name}`]);
     });
   });
 
