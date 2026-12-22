@@ -114,10 +114,13 @@ export async function createSlotWindows(
         windows: checked.windows,
         menus: checked.menus,
       });
+      return windows;
+    });
+    await db.transaction(async (tx) => {
       await recordShopActions(
         tx,
         auth.data,
-        windows.map((window) => ({
+        saved.map((window) => ({
           action: 'window.create',
           targetId: window.id,
           detail: {
@@ -127,7 +130,6 @@ export async function createSlotWindows(
           },
         })),
       );
-      return windows;
     });
     queueConditionAlerts({ windowIds: saved.map((window) => window.id) });
     return ok({
@@ -196,7 +198,7 @@ export async function closeSlotWindow(
     }
     const result = await closeWindow(tx, { shopId, windowId, reason, now });
     if (result.ok) {
-      await recordShopActions(tx, auth.data, [
+      await recordShopActions(tx, { ...auth.data, role: 'owner' }, [
         {
           action: 'window.close',
           targetId: windowId,

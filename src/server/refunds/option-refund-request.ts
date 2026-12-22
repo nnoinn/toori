@@ -251,6 +251,7 @@ export async function respondOptionRefund(input: {
           detail: {
             requestId,
             refundOptionIds,
+            rejectReason: input.rejectReason ?? null,
             rejectedOptionCount: answered.data.rejectedOptionNames.length,
             refundAmount: answered.data.refundAmount,
           },
