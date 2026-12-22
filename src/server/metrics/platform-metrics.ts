@@ -109,7 +109,7 @@ async function readDays(
     db
       .select({ date: slotDay, posted: count() })
       .from(slots)
-      .where(and(happenedIn(slots.publishAt, period), isNull(slots.windowId), wasPublished(slots)))
+      .where(and(happenedIn(slots.publishAt, period), wasPublished(slots)))
       .groupBy(slotDay),
     db
       .select({ date: windowDay, posted: count() })
@@ -121,9 +121,7 @@ async function readDays(
       .select({
         date: reservationDay,
         reservations: count(),
-        bookingAmount: sql<number>`sum(${orders.salePrice} + ${orders.optionsAmount})`.mapWith(
-          Number,
-        ),
+        bookingAmount: sql<number>`sum(${orders.salePrice})`.mapWith(Number),
         paidAmount: sql<number>`sum(${orders.amount})`.mapWith(Number),
       })
       .from(reservations)
@@ -168,7 +166,7 @@ async function readHolds(
     .where(
       and(
         happenedIn(slotHoldLogs.startedAt, period),
-        or(isNotNull(slotHoldLogs.endedAt), lte(slotHoldLogs.expiresAt, period.now)),
+        or(isNotNull(slotHoldLogs.endedAt), lte(slotHoldLogs.startedAt, period.now)),
       ),
     );
   return row;
@@ -190,7 +188,7 @@ async function readCancellations(
       .select({ orders: count() })
       .from(orders)
       .innerJoin(slots, eq(slots.id, orders.slotId))
-      .where(and(inPeriod(slots, period), eq(orders.status, 'auto_cancelled'))),
+      .where(inPeriod(slots, period)),
   ]);
   const byActor = Object.fromEntries(
     CANCEL_ACTORS.map((actor) => [
@@ -222,7 +220,7 @@ async function readRatings(
       and(
         inPeriod(slots, period),
         // 방문 처리 전에 남긴 별점도 센다(방문 결과가 아직 비어 있다)
-        sql`${reservations.visitResult} is distinct from 'no_show'`,
+        sql`${reservations.visitResult} <> 'no_show'`,
         isNull(reservations.voidedAt),
       ),
     );
@@ -245,7 +243,6 @@ async function readActiveShops(db: DbReader, period: PlatformMetricsPeriod): Pro
                 eq(slots.shopId, shops.id),
                 happenedIn(slots.publishAt, period),
                 isNull(slots.windowId),
-                wasPublished(slots),
               ),
             ),
         ),
@@ -276,7 +273,7 @@ async function readExposure(
 ): Promise<PlatformMetrics['exposure']> {
   const bookingClosesAt = sql`${slots.startAt} - make_interval(mins => ${BOOKING_CLOSE_MINUTES}::int)`;
   // least는 비어 있는 값을 건너뛴다
-  const hiddenAt = sql`least(${reservations.createdAt}, ${slots.closedAt}, ${bookingClosesAt})`;
+  const hiddenAt = sql`least(${reservations.createdAt}, ${bookingClosesAt})`;
   const seconds = sql`greatest(extract(epoch from ${hiddenAt} - ${slots.publishAt}), 0)`;
   const [row] = await db
     .select({
@@ -324,7 +321,7 @@ async function readReuse(
     .as('history');
   const who =
     scope === 'sameShop' ? sql`(${history.shopId}, ${history.person})` : sql`${history.person}`;
-  const isReturn = sql`${history.turn} > 1 and ${history.bookedAt} <= ${history.firstAt} + make_interval(days => ${REUSE_DAYS}::int)`;
+  const isReturn = sql`${history.turn} > 1 and ${history.bookedAt} < ${history.firstAt} + make_interval(days => ${REUSE_DAYS}::int)`;
   const [row] = await db
     .select({
       customers: countDistinct(who),
