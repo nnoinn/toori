@@ -237,6 +237,8 @@ describe('검색어 한 낱말 넓히기 (C-210)', () => {
     ['제거', { names: ['제거', '오프'], types: [], similarTypes: ['nail_care'] }],
     // 두 업종에서 쓰는 말
     ['케어', { names: ['케어'], types: ['nail_care'], similarTypes: ['clinic'] }],
+    // '기타'에 드는 말은 비슷한 결과를 넓히지 않는다(기타끼리는 비슷하지 않다)
+    ['드라이', { names: ['드라이'], types: [], similarTypes: [] }],
     // 사전에 없는 말(샵·디자이너 이름)은 적은 그대로만 찾는다
     ['한대앞', { names: ['한대앞'], types: [], similarTypes: [] }],
     ['지수', { names: ['지수'], types: [], similarTypes: [] }],
