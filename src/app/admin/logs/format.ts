@@ -62,6 +62,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'shop.publish_resume': '게시 다시 열기',
   // 활동이 줄어든 샵에 운영자가 연락한 표시(A-112). 메모는 선택이다
   'shop.contacted': '연락함',
+  // 신고·분쟁 때 디자이너·매니저의 샵 연결을 끊음(S-415, MEMBER-19)
+  'shop_member.disconnect': '계정 연결 끊기',
   // 정가를 올린 직후 매물을 올린 메뉴를 운영자가 확인한 표시(A-113). 메모는 선택이다
   'menu.price_raise_check': '정가 확인함',
   'slot.force_close': '운영자 마감',
@@ -101,6 +103,7 @@ export const TARGET_TYPE_LABELS: Record<string, string> = {
   dispute: '이의제기',
   customer: '고객',
   owner: '원장님',
+  shop_member: '연결된 계정',
   settlement: '정산',
   slot: '매물',
   slot_window: '시간대 매물',
@@ -136,6 +139,9 @@ export type TargetNames = {
   slotStartAt?: Date | null;
   windowShopName?: string | null;
   windowStartAt?: Date | null;
+  /** 샵에 연결된 계정(shop_member) 대상(S-415 연결 끊기). 처리 기록만 채운다 */
+  memberShopName?: string | null;
+  memberName?: string | null;
   /** 메뉴(menu) 대상(A-113 정가 확인함). 처리 기록만 채운다 */
   menuShopName?: string | null;
   menuName?: string | null;
@@ -154,6 +160,10 @@ export function targetLabel(targetType: string, names: TargetNames): string | nu
       return names.customerName;
     case 'owner':
       return names.ownerName;
+    case 'shop_member':
+      return names.memberShopName && names.memberName
+        ? `${names.memberShopName} · ${names.memberName}`
+        : null;
     case 'settlement':
       return names.settlementShopName && names.settlementPayoutDate
         ? `${names.settlementShopName} ${names.settlementPayoutDate} 정산`
@@ -176,11 +186,18 @@ export function targetLabel(targetType: string, names: TargetNames): string | nu
 }
 
 /** 대상의 운영자 화면 주소. 화면이 없는 종류(원장님·목록 등)는 null */
-export function targetHref(targetType: string, targetId: string | null): string | null {
+export function targetHref(
+  targetType: string,
+  targetId: string | null,
+  /** 연결된 계정(shop_member)이 있던 샵. 계정 화면이 따로 없어서 그 샵 상세를 연다 */
+  memberShopId: string | null = null,
+): string | null {
   if (!targetId) return null;
   switch (targetType) {
     case 'shop':
       return `/admin/shops/${targetId}`;
+    case 'shop_member':
+      return memberShopId ? `/admin/shops/${memberShopId}` : null;
     case 'reservation':
       return `/admin/reservations/${targetId}`;
     case 'dispute':

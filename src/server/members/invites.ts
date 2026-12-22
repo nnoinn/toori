@@ -2,6 +2,7 @@
 
 // 초대 링크 서버 함수 (S-415, 연결 34 #898). 화면에서는 '@/server/members'에서 가져온다.
 // - 원장님 설정 > 디자이너(정민석): createShopInvite, cancelShopInvite, listShopMembers. 원장님만 부른다
+// 만들기·취소는 샵 작업 기록을 같은 트랜잭션에서 남긴다(MEMBER-18, 연결 35). 들어온 것은 연결된 계정 목록의 들어온 날로 남아서 따로 적지 않는다
 // - 초대 받기 화면 /owner/invite/[토큰](정민석): readShopInvite(로그인하지 않아도 부를 수 있다), acceptShopInvite(원장님 쪽 로그인)
 
 import { headers } from 'next/headers';
@@ -18,6 +19,7 @@ import { getSessionUser } from '@/server/auth/current-account';
 import { ownerInvitePath } from '@/server/auth/paths';
 import { AUTH_ERRORS } from '@/server/auth/require';
 import { notifyMemberJoined } from '@/server/notifications/alerts';
+import { recordShopActions } from '@/server/shop-actions';
 
 import { acceptInviteInDb } from './accept-store';
 import { MEMBER_ERRORS } from './errors';
@@ -54,15 +56,21 @@ export async function createShopInvite(
 
   const { token, tokenHash } = newInviteToken();
   const now = await getRequestNow();
-  const saved = await getDb().transaction((tx) =>
-    insertShopInvite(tx, {
+  const saved = await getDb().transaction(async (tx) => {
+    const result = await insertShopInvite(tx, {
       shopId,
       ...parsed.data,
       createdBy: auth.data.ownerId,
       tokenHash,
       now,
-    }),
-  );
+    });
+    if (result.ok) {
+      await recordShopActions(tx, { ...auth.data, role: 'owner' }, [
+        { action: 'member.invite', targetId: result.data.inviteId, detail: parsed.data },
+      ]);
+    }
+    return result;
+  });
   if (!saved.ok) return saved;
   const path = ownerInvitePath(token);
   // 서버 함수는 화면이 보낸 요청이라 origin이 있다. 없으면(직접 부름) 주소 뒷부분만 준다
@@ -76,7 +84,15 @@ export async function cancelShopInvite(shopId: string, inviteId: string): Promis
   if (!auth.ok) return auth;
   if (!isUuid(inviteId)) return fail('INVITE_CLOSED', MEMBER_ERRORS.INVITE_ALREADY_CLOSED);
   const now = await getRequestNow();
-  return getDb().transaction((tx) => cancelShopInviteInDb(tx, { shopId, inviteId, now }));
+  return getDb().transaction(async (tx) => {
+    const result = await cancelShopInviteInDb(tx, { shopId, inviteId, now });
+    if (result.ok) {
+      await recordShopActions(tx, { ...auth.data, role: 'owner' }, [
+        { action: 'member.invite_cancel', targetId: inviteId },
+      ]);
+    }
+    return result;
+  });
 }
 
 /** 지금 연결된 계정과 아직 쓸 수 있는 초대 링크(원장님만) */

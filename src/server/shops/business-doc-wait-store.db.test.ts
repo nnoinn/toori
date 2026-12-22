@@ -13,6 +13,7 @@ import {
   docIsWaiting,
   holdReviewedDoc,
   isShopDocWaiting,
+  readShopDocWait,
   recordBusinessDocIntake,
 } from './business-doc-wait-store';
 
@@ -210,6 +211,89 @@ describeDb('등록증 가리기 대기 줄 (실제 DB)', () => {
       // 승인된 샵처럼 샵이 다른(예전) 등록증을 쓰고 있으면 그 등록증은 기다리는 파일이 아니다
       await tx.update(shops).set({ businessDocPath: SECOND }).where(eq(shops.id, shopId));
       expect(await isShopDocWaiting(asDb(tx), shopId)).toBe(false);
+    });
+  });
+
+  describe('readShopDocWait 샵 하나의 대기 상태 (운영자 샵 상세·원장님 화면)', () => {
+    const wait = (tx: TestTx, shopId: string, row: Partial<typeof businessDocWaits.$inferInsert>) =>
+      tx.insert(businessDocWaits).values({
+        shopId,
+        path: FIRST,
+        reason: 'ai_limit',
+        uploadedAt: NOW,
+        nextTryAt: LATER,
+        ...row,
+      });
+    const GAVE_UP = { path: null, nextTryAt: null, gaveUpAt: LATER };
+
+    it('승인 전 샵은 지금 등록증이 기다리는 파일이면 기다리는 중이고, 7일 뒤가 기한이며 예전 등록증이 없다', async () => {
+      await withRollback(async (tx) => {
+        const { shopId } = await createTestShop(tx, { status: 'pending', businessDocPath: FIRST });
+        expect(await readShopDocWait(asDb(tx), shopId)).toBeNull();
+        await wait(tx, shopId, {});
+        expect(await readShopDocWait(asDb(tx), shopId)).toEqual({
+          state: 'waiting',
+          reason: 'ai_limit',
+          uploadedAt: NOW,
+          deadline: new Date('2026-12-28T09:00:00+09:00'),
+          keepsOldDoc: false,
+        });
+      });
+    });
+
+    it('승인된 샵은 예전 등록증을 쓰는 동안 새 등록증을 기다리고, 승인 전 샵의 낡은 줄은 기다리는 것이 아니다', async () => {
+      await withRollback(async (tx) => {
+        const approved = await createTestShop(tx, { status: 'approved', businessDocPath: SECOND });
+        await wait(tx, approved.shopId, { reason: 'ai_unavailable' });
+        expect(await readShopDocWait(asDb(tx), approved.shopId)).toMatchObject({
+          state: 'waiting',
+          reason: 'ai_unavailable',
+          keepsOldDoc: true,
+        });
+        // 승인 전 샵이 그 뒤 다른 등록증을 저장했다
+        const pending = await createTestShop(tx, { status: 'rejected', businessDocPath: SECOND });
+        await wait(tx, pending.shopId, {});
+        expect(await readShopDocWait(asDb(tx), pending.shopId)).toBeNull();
+      });
+    });
+
+    it('승인 전 샵이 그만둔 뒤 새 등록증을 저장했으면 줄이 남아 있어도 다시 받을 것이 없다(#940 리뷰)', async () => {
+      await withRollback(async (tx) => {
+        const deleted = `deleted/${FIRST}`;
+        const { shopId } = await createTestShop(tx, {
+          status: 'rejected',
+          businessDocPath: deleted,
+        });
+        await wait(tx, shopId, GAVE_UP);
+        expect(await readShopDocWait(asDb(tx), shopId)).toMatchObject({ state: 'gave_up' });
+        // 원장님 [사업자 정보] 저장은 대기 줄을 건드리지 않고 샵의 등록증만 바꾼다
+        await tx.update(shops).set({ businessDocPath: SECOND }).where(eq(shops.id, shopId));
+        expect(await readShopDocWait(asDb(tx), shopId)).toBeNull();
+      });
+    });
+
+    it('끝내 가리지 못한 줄은 그만둔 시각을 주고, 탈퇴한 샵은 기다리든 그만뒀든 없다', async () => {
+      await withRollback(async (tx) => {
+        const approved = await createTestShop(tx, { status: 'approved', businessDocPath: SECOND });
+        await wait(tx, approved.shopId, GAVE_UP);
+        expect(await readShopDocWait(asDb(tx), approved.shopId)).toEqual({
+          state: 'gave_up',
+          gaveUpAt: LATER,
+        });
+        // 승인 전 샵은 그만둘 때 등록증이 '지움'이 된다
+        const pending = await createTestShop(tx, {
+          status: 'pending',
+          businessDocPath: `deleted/${FIRST}`,
+        });
+        await wait(tx, pending.shopId, GAVE_UP);
+        expect(await readShopDocWait(asDb(tx), pending.shopId)).toMatchObject({ state: 'gave_up' });
+        const withdrawn = await createTestShop(tx, { status: 'withdrawn', businessDocPath: FIRST });
+        await wait(tx, withdrawn.shopId, {});
+        expect(await readShopDocWait(asDb(tx), withdrawn.shopId)).toBeNull();
+        await tx.delete(businessDocWaits).where(eq(businessDocWaits.shopId, withdrawn.shopId));
+        await wait(tx, withdrawn.shopId, GAVE_UP);
+        expect(await readShopDocWait(asDb(tx), withdrawn.shopId)).toBeNull();
+      });
     });
   });
 });

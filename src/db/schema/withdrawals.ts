@@ -33,7 +33,7 @@ export const accountWithdrawals = pgTable(
     restoredAt: timestamptz(),
     // 30일 뒤 개인정보를 지운 시각
     erasedAt: timestamptz(),
-    // 원장님만: 되살릴 때 돌려놓을 샵 상태(승인 전에 탈퇴한 샵이 되살리면서 승인되지 않게)
+    // 샵 주인만: 되살릴 때 돌려놓을 샵 상태(승인 전에 탈퇴한 샵이 되살리면서 승인되지 않게). 서브관리자·샵 없는 계정은 비운다
     shopStatusBefore: text(),
     // 탈퇴로 없어진 안 쓴 쿠폰 수(고객), 일괄 마감한 판매 전 매물·시간대 수(원장님). 운영자 확인용
     forfeitedCouponCount: integer().notNull().default(0),
@@ -41,10 +41,11 @@ export const accountWithdrawals = pgTable(
   },
   (t) => [
     check('account_withdrawals_account_type_check', inValues(t.accountType, ACCOUNT_TYPES)),
-    // 고객이면 고객 계정만, 원장님이면 원장님 계정과 되돌릴 샵 상태만 채운다
+    // 고객이면 고객 계정만, 원장님 쪽이면 원장님 쪽 계정만 채운다. 돌려놓을 샵 상태는 샵 주인만 있어서(서브관리자·샵 없는 계정은 비움, S-415)
+    // DB는 막지 않고, 샵 주인이면 서버가 꼭 채운다(#935, 0045)
     check(
       'account_withdrawals_account_check',
-      sql`(${t.accountType} = 'customer' and ${t.customerId} is not null and ${t.ownerId} is null and ${t.shopStatusBefore} is null) or (${t.accountType} = 'owner' and ${t.ownerId} is not null and ${t.customerId} is null and ${t.shopStatusBefore} is not null)`,
+      sql`(${t.accountType} = 'customer' and ${t.customerId} is not null and ${t.ownerId} is null and ${t.shopStatusBefore} is null) or (${t.accountType} = 'owner' and ${t.ownerId} is not null and ${t.customerId} is null)`,
     ),
     check(
       'account_withdrawals_shop_status_before_check',

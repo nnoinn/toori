@@ -31,7 +31,7 @@ const ISSUE_TEXTS: Record<ShopReviewIssueCode, (issue: ShopReviewIssue) => strin
     `업종 확인이 필요해요. 메뉴·샵 정보로 미용실·네일·속눈썹인지 봐 주세요(등록증 업태·종목: ${issue.document ?? '읽지 못함'})`,
   doc_unreadable: () => '등록증 글자를 읽기 어려워요(흐림·잘림·등록증이 아닌 파일)',
   resident_number_not_masked: () =>
-    '주민등록번호 뒷자리를 가리지 못해 등록증 파일을 지웠어요. 뒷자리를 가린 파일로 다시 올려 달라고 반려해 주세요',
+    '주민등록번호 뒷자리를 가리지 못해 등록증 파일을 지웠어요. 홈택스에서 사업자등록증을 다시 발급해 올려 달라고 반려해 주세요',
   resident_number_unchecked: () =>
     '주민등록번호 뒷자리가 가려졌는지 확인하지 못했어요. 등록증을 열어 봐 주세요',
   resident_number_waiting: () =>
