@@ -8,6 +8,8 @@
 // 손님이 추가 요금 옵션을 골랐으면(S-111 ②) 방문 완료 창에 '옵션' 칸을 둔다. 옵션은 모두 체크된 채로 열리고, 원장님이
 // 서비스하지 않은 옵션의 체크를 풀면 그 옵션이 하지 않은 옵션(skippedOptionIds)이 된다(12/11 nnoinn, #827).
 // 체크를 푼 옵션 금액은 손님에게 돌려주고 정산에서도 빠진다(강규민 recordVisit). 노쇼 창에는 두지 않는다.
+// 결제 점검(A-117) 중에 옵션 체크를 풀면 돌려줄 돈이 생겨 확인 버튼을 잠그고 그 자리에 점검 문구를 보여준다(#920, visitPauseNote).
+// 옵션을 그대로 두는 방문 완료와 노쇼는 점검 중에도 처리한다.
 
 import { useState, useTransition } from 'react';
 
@@ -29,6 +31,7 @@ import {
   skippedOptionsNotice,
   toggleSkippedOption,
   VISIT_ACTIONS,
+  visitPauseNote,
 } from './reservation-detail';
 
 /** 처리하려는 예약과 고른 결과 */
@@ -45,12 +48,15 @@ export type VisitTarget = {
 export function VisitConfirmDialog({
   target,
   canRecord,
+  paymentPause,
   onDone,
 }: {
   /** 처리하려는 예약. null이면 창을 닫는다 */
   target: VisitTarget | null;
   /** 아직 처리할 수 있는지(서버 시각 기준). 그 사이 처리·취소돼서 화면이 새로 고쳐지면 false가 된다 */
   canRecord: boolean;
+  /** 결제 점검 중이면 그 문구(getPaymentPauseLabel), 아니면 null. 옵션을 빼는 방문 완료만 잠근다 */
+  paymentPause: string | null;
   onDone: () => void;
 }) {
   const [pending, startTransition] = useTransition();
@@ -62,6 +68,7 @@ export function VisitConfirmDialog({
           key={`${target.reservationId}:${target.result}`}
           target={target}
           canRecord={canRecord}
+          paymentPause={paymentPause}
           pending={pending}
           startTransition={startTransition}
           onDone={onDone}
@@ -75,12 +82,14 @@ export function VisitConfirmDialog({
 function VisitConfirmContent({
   target,
   canRecord,
+  paymentPause,
   pending,
   startTransition,
   onDone,
 }: {
   target: VisitTarget;
   canRecord: boolean;
+  paymentPause: string | null;
   pending: boolean;
   startTransition: React.TransitionStartFunction;
   onDone: () => void;
@@ -92,8 +101,14 @@ function VisitConfirmContent({
   // 🟡 노쇼에는 옵션을 뺄 수 없다(S-111 돈 규칙 4번)
   const choosesOptions = target.result === 'visited' && target.options.length > 0;
   const notice = choosesOptions ? skippedOptionsNotice(target.options, skipped) : null;
+  const pauseNote = visitPauseNote({
+    result: target.result,
+    skippedOptionIds: choosesOptions ? skipped : [],
+    paymentPause,
+  });
 
   function submit() {
+    if (pauseNote) return;
     setMessage(null);
     startTransition(async () => {
       const recorded = await recordReservationVisit(
@@ -148,7 +163,12 @@ function VisitConfirmContent({
           {message}
         </p>
       ) : null}
-      <div className="flex justify-end gap-2">
+      <div className="flex items-center justify-end gap-2">
+        {pauseNote ? (
+          <p role="status" className="mr-auto text-sm font-medium text-destructive">
+            {pauseNote}
+          </p>
+        ) : null}
         <Button type="button" variant="outline" size="lg" disabled={pending} onClick={onDone}>
           {canRecord ? '취소' : '닫기'}
         </Button>
@@ -157,7 +177,7 @@ function VisitConfirmContent({
           type="button"
           size="lg"
           variant={target.result === 'no_show' ? 'destructive' : 'default'}
-          disabled={pending || !canRecord}
+          disabled={pending || !canRecord || pauseNote !== null}
           onClick={submit}
         >
           {pending ? '처리하는 중…' : action.confirm}
