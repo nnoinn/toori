@@ -970,7 +970,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 - 고객이 탈퇴하면 지운다(#154, 관심 동네·팔로우한 샵과 같다).
 - 인덱스 `slot_interests_customer_created_at_idx`(customer_id, created_at): 관심 화면 목록.
 
-### alert_conditions — 조건 알림 (C-604, #720 12/4 nnoinn 승인, 0032 · 최소 판매가 #932, 0044)
+### alert_conditions — 조건 알림 (C-604, #720 12/4 nnoinn 승인, 0032 · 최소 판매가 #932, 0043)
 
 손님이 정한 조건에 맞는 매물이 게시되면 바로 알림을 보낸다. 비운 조건은 "상관없음"이다.
 
@@ -1320,4 +1320,4 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | 2026-12-16 | 디자이너 목록 마이그레이션 ②(S-414, 연결 33, #793 12/8 nnoinn 승인, 0039): 지금 데이터를 한 번 더 옮기고 한 샵에서 이름이 같은 줄을 모두 같은 디자이너로 맞춘 뒤, 같은 시간 매물 묶음(트리거 `slots_same_time_reserved`·`slot_windows_no_overlap`)과 부분 마감을 `designer_name` 대신 `designer_id`로 판단한다. `slots`·`slot_windows.close_reason`에 `designer_hidden`(디자이너 숨김). 옮기기 함수 `designers_backfill_from_names()`는 할 일이 끝나 지운다. 네 표에 이름과 디자이너가 둘 다 있거나 둘 다 비어 있는지 보는 check를 더한다(0040) |
 | 2026-12-19 | 서비스 점검(A-117, #881 12/17 nnoinn 승인, 0041): `maintenance_windows`(모드, 시작·끝 시각, 안내 문구, 켠·끈 운영자, 끝난 시각). 점검 중인지는 시작·끝 시각으로 계산하고, 끝나지 않은 줄은 하나만 둔다. 새 표만 더해서 점검 없이 적용한다 |
 | 2026-12-19 | 등록증 가리기 대기(A-115, #907 12/19 nnoinn 승인, 0042): `business_doc_waits`(샵마다 한 줄. 가리기 전 원본 경로, 기다리는 이유, 올린 시각, 다시 해 본 횟수, 다음에 할 시각, 그만둔 시각). 승인과 다르게 한 것: 샵 외래 키는 ON DELETE CASCADE(시드·테스트 정리만 지운다). 제안에 더한 것: `cron_runs.job`에 `business-doc-waits`(12/21). 새 표와 작업 이름만 더해서 점검 없이 적용한다 |
-| 2026-12-22 | 조건 알림 최저가(C-604, #932 12/22 nnoinn 승인, 0044): `alert_conditions.min_sale_price`(정수, 비울 수 있음, 0보다 크고 `max_sale_price`보다 크지 않게). 이미 있는 조건은 비워 둔다(상관없음). 비울 수 있는 칸만 더해서 점검 없이 적용한다 |
+| 2026-12-22 | 조건 알림 최저가(C-604, #932 12/22 nnoinn 승인, 0043): `alert_conditions.min_sale_price`(정수, 비울 수 있음, 0보다 크고 `max_sale_price`보다 크지 않게). 이미 있는 조건은 비워 둔다(상관없음). 비울 수 있는 칸만 더해서 점검 없이 적용한다 |
