@@ -14,7 +14,12 @@ import {
   slots,
 } from '@/db/schema';
 
-import { createTestCustomer, createTestShop, testSlot } from '../../../tests/db/fixtures';
+import {
+  createTestCustomer,
+  createTestShop,
+  createTestUser,
+  testSlot,
+} from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import {
   hasActiveAccount,
@@ -211,6 +216,59 @@ describeDb('탈퇴한 계정 되살리기 저장 (실제 DB)', () => {
       expect(
         await readOpenWithdrawal(tx, { userId: shop.createdBy, accountType: 'owner' }),
       ).toBeNull();
+    });
+  });
+
+  it('서브관리자였던 계정: 계정만 되살리고 예전 샵 연결은 끝난 채 그대로다(MEMBER-15)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const [{ shopOwnerId }] = await tx
+        .select({ shopOwnerId: shops.ownerId })
+        .from(shops)
+        .where(eq(shops.id, shop.shopId));
+      const userId = await createTestUser(tx);
+      const [{ ownerId }] = await tx
+        .insert(owners)
+        .values({ userId, name: '테스트 매니저', phone: '000-0000-0000', withdrawnAt: daysAgo(3) })
+        .returning({ ownerId: owners.id });
+      const [member] = await tx
+        .insert(shopMembers)
+        .values({
+          shopId: shop.shopId,
+          ownerId,
+          role: 'staff',
+          isManager: true,
+          invitedBy: shopOwnerId,
+          joinedAt: daysAgo(10),
+          endedAt: daysAgo(3),
+          endReason: 'withdrawn',
+          endedBy: ownerId,
+        })
+        .returning();
+      const [withdrawal] = await tx
+        .insert(accountWithdrawals)
+        .values({ userId, accountType: 'owner', ownerId, withdrawnAt: daysAgo(3) })
+        .returning({ id: accountWithdrawals.id });
+      expect(await readOpenWithdrawal(tx, { userId, accountType: 'owner' })).toMatchObject({
+        id: withdrawal.id,
+        ownerId,
+        shopStatusBefore: null,
+      });
+
+      await restoreOwnerAccount(tx, {
+        withdrawalId: withdrawal.id,
+        ownerId,
+        shopStatusBefore: null,
+        now: NOW,
+      });
+
+      expect(await hasActiveAccount(tx, { userId, accountType: 'owner' })).toBe(true);
+      expect(await readOpenWithdrawal(tx, { userId, accountType: 'owner' })).toBeNull();
+      expect(await tx.select().from(shopMembers).where(eq(shopMembers.ownerId, ownerId))).toEqual([
+        member,
+      ]);
+      const [shopRow] = await tx.select().from(shops).where(eq(shops.id, shop.shopId));
+      expect(shopRow.status).toBe('approved');
     });
   });
 });

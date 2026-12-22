@@ -112,7 +112,7 @@ export const fakeRequestTime = {
   getRequestNow: async () => new Date(flow.now),
 };
 
-/** '@/server/supabase/server': 로그인 세션. 서명을 확인한 사용자 id(claims.sub)만 쓴다 */
+/** '@/server/supabase/server': 로그인 세션. 서명을 확인한 사용자 id(claims.sub)만 쓰고, 로그아웃하면 로그인한 사람이 없다 */
 export const fakeSupabase = {
   createSupabaseServerClient: async () => ({
     auth: {
@@ -120,6 +120,10 @@ export const fakeSupabase = {
         data: flow.account ? { claims: { sub: flow.account.userId } } : null,
         error: null,
       }),
+      signOut: async () => {
+        flow.account = null;
+        return { error: null };
+      },
     },
   }),
 };

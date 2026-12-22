@@ -30,6 +30,7 @@ import { acceptInviteInDb } from './accept-store';
 import {
   disconnectMemberInDb,
   endDesignerMemberInDb,
+  endWithdrawnMemberInDb,
   leaveShopInDb,
   previewRemoveInDb,
   removeMemberInDb,
@@ -445,6 +446,23 @@ describeDb('매니저 켜고 끄기·연결 끝내기 저장 (실제 DB)', () =>
       const last = new Date(later.getTime() + 60_000);
       expect(codeOf(await remove(tx, base, again.data.memberId, KEEP_DESIGNER, last))).toBe('ok');
       expect(await left()).toEqual([]);
+    });
+  });
+
+  it('계정을 탈퇴한 디자이너도 나간 디자이너처럼 안내한다(MEMBER-15). 원장님·다른 샵 계정과 이미 끝난 연결은 끝내지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const base = await setup(tx);
+      const { shopId } = base;
+      const minji = await addStaff(tx, base, { designerId: base.minji });
+      const other = await setup(tx);
+      const end = (ownerId: string) => endWithdrawnMemberInDb(tx, { shopId, ownerId, now: NOW });
+      expect(await end(base.ownerId)).toBeNull();
+      expect(await end(other.ownerId)).toBeNull();
+      expect(await end(minji.ownerId)).toBe(minji.memberId);
+      expect(await end(minji.ownerId)).toBeNull();
+      expect(await selectLeftDesigners(tx, shopId)).toEqual([
+        { designerId: base.minji, designerName: '민지', leftAt: NOW },
+      ]);
     });
   });
 

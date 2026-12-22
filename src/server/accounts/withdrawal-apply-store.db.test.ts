@@ -13,6 +13,7 @@ import {
   designers,
   favorites,
   interestAreas,
+  notifications,
   owners,
   profiles,
   pushSubscriptions,
@@ -39,10 +40,12 @@ import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tes
 import {
   applyCustomerWithdrawal,
   applyOwnerWithdrawal,
+  applyStaffWithdrawal,
   closeShopOpenSlots,
   fillIdentityHash,
   lockActiveCustomer,
   lockActiveOwnerShop,
+  lockActiveStaffAccount,
 } from './withdrawal-apply-store';
 
 const at = (hm: string) => new Date(`2026-11-01T${hm}:00+09:00`);
@@ -67,6 +70,25 @@ async function slotRow(tx: TestTx, slotId: string) {
   const [row] = await tx.select().from(slots).where(eq(slots.id, slotId));
   return row;
 }
+
+/** 원장님 쪽 알림 하나 */
+const noticeOf = (userId: string, title: string) => ({
+  userId,
+  accountType: 'owner',
+  event: 'test.withdrawal',
+  channel: 'web_push',
+  dedupeKey: `test:withdrawal:${userId}:${title}`,
+  payload: { title, body: '내용', url: '/owner' },
+  status: 'no_device',
+});
+
+const noticesOf = async (tx: TestTx, userId: string) =>
+  (
+    await tx
+      .select({ payload: notifications.payload })
+      .from(notifications)
+      .where(eq(notifications.userId, userId))
+  ).map((row) => (row.payload as { title: string }).title);
 
 /** 16:00~19:00 게시중 시간대(샵의 커트) */
 async function addWindow(tx: TestTx, shop: TestShop) {
@@ -336,18 +358,24 @@ describeDb('회원 탈퇴 처리 저장 (실제 DB)', () => {
           .insert(owners)
           .values({ userId: staffUser, name: '테스트 디자이너', phone: '000-0000-0000' })
           .returning({ id: owners.id });
-        return staff.id;
+        return { userId: staffUser, ownerId: staff.id };
       };
-      const [staffId, removedId] = [await staffOf(), await staffOf()];
+      const [{ userId: staffUserId, ownerId: staffId }, { ownerId: removedId }] = [
+        await staffOf(),
+        await staffOf(),
+      ];
       const removedAt = new Date(Date.now() + MINUTE);
-      await tx.insert(shopMembers).values([
-        {
+      const [staffMember] = await tx
+        .insert(shopMembers)
+        .values({
           shopId: shop.shopId,
           ownerId: staffId,
           role: 'staff',
           designerId: designer.id,
           invitedBy: ownerId,
-        },
+        })
+        .returning({ id: shopMembers.id });
+      await tx.insert(shopMembers).values([
         {
           shopId: shop.shopId,
           ownerId: removedId,
@@ -362,6 +390,9 @@ describeDb('회원 탈퇴 처리 저장 (실제 DB)', () => {
       await tx
         .insert(pushSubscriptions)
         .values([pushOf(userId, 'customer'), pushOf(userId, 'owner')]);
+      await tx
+        .insert(notifications)
+        .values([noticeOf(userId, '원장님 새 예약'), noticeOf(staffUserId, '디자이너 새 예약')]);
 
       expect(await lockActiveOwnerShop(tx, { ownerId, shopId: someoneElse.shopId })).toBeNull();
       expect(await lockActiveOwnerShop(tx, { ownerId, shopId: shop.shopId })).toEqual({
@@ -370,14 +401,17 @@ describeDb('회원 탈퇴 처리 저장 (실제 DB)', () => {
         shopStatus: 'approved',
       });
 
-      await applyOwnerWithdrawal(tx, {
-        ownerId,
-        shopId: shop.shopId,
-        userId,
-        shopStatusBefore: 'approved',
-        closedSlotCount: 3,
-        now: NOW,
-      });
+      // 끝난 서브관리자 연결만 준다(이미 내보낸 사람은 빼고, 이 사람들에게 알린다)
+      expect(
+        await applyOwnerWithdrawal(tx, {
+          ownerId,
+          shopId: shop.shopId,
+          userId,
+          shopStatusBefore: 'approved',
+          closedSlotCount: 3,
+          now: NOW,
+        }),
+      ).toEqual({ endedStaffIds: [staffMember.id] });
 
       const [shopRow] = await tx.select().from(shops).where(eq(shops.id, shop.shopId));
       expect(shopRow.status).toBe('withdrawn');
@@ -425,6 +459,143 @@ describeDb('회원 탈퇴 처리 저장 (실제 DB)', () => {
           .from(shopMembers)
           .where(eq(shopMembers.shopId, someoneElse.shopId)),
       ).toEqual([{ endedAt: null }]);
+      // 연결 동안 받은 원장님 쪽 알림은 서브관리자 것만 지운다(MEMBER-12). 원장님은 되살릴 수 있어서 그대로 둔다
+      expect(await noticesOf(tx, staffUserId)).toEqual([]);
+      expect(await noticesOf(tx, userId)).toEqual(['원장님 새 예약']);
+    });
+  });
+
+  it('서브관리자: 연결을 계정 탈퇴로 끝내고 본인 계정만 탈퇴한다. 샵·디자이너·매물과 다른 연결은 그대로다(MEMBER-15)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { shopId } = shop;
+      const ownerId = await ownerIdOf(tx, shopId);
+      const [designer] = await tx
+        .insert(designers)
+        .values({ shopId, name: '민지', sortOrder: 0 })
+        .returning();
+      const staffUser = await createTestUser(tx);
+      const [staff] = await tx
+        .insert(owners)
+        .values({ userId: staffUser, name: '테스트 디자이너', phone: '000-0000-0000' })
+        .returning({ id: owners.id });
+      const joinedAt = later(-24 * 60);
+      const [member] = await tx
+        .insert(shopMembers)
+        .values({
+          shopId,
+          ownerId: staff.id,
+          role: 'staff',
+          designerId: designer.id,
+          invitedBy: ownerId,
+          joinedAt,
+        })
+        .returning({ id: shopMembers.id });
+      const slotId = await insertSlot(tx, shop, '15:00', '16:00', {
+        designerId: designer.id,
+        designerName: '민지',
+      });
+      const slotBefore = await slotRow(tx, slotId);
+      await tx
+        .insert(pushSubscriptions)
+        .values([pushOf(staffUser, 'customer'), pushOf(staffUser, 'owner')]);
+      await tx.insert(notifications).values(noticeOf(staffUser, '디자이너 새 예약'));
+
+      const locked = {
+        userId: staffUser,
+        email: `${staffUser}@test.invalid`,
+        shopId,
+      };
+      expect(await lockActiveStaffAccount(tx, { ownerId: staff.id, shopId })).toEqual(locked);
+      expect(
+        await applyStaffWithdrawal(tx, {
+          ownerId: staff.id,
+          userId: staffUser,
+          shopId,
+          now: NOW,
+        }),
+      ).toEqual({ endedMemberId: member.id });
+
+      const members = await tx.select().from(shopMembers).where(eq(shopMembers.shopId, shopId));
+      const byOwner = new Map(members.map((row) => [row.ownerId, row]));
+      expect(byOwner.get(staff.id)).toMatchObject({
+        joinedAt,
+        endedAt: NOW,
+        endReason: 'withdrawn',
+        endedBy: staff.id,
+      });
+      expect(byOwner.get(ownerId)).toMatchObject({ endedAt: null, endReason: null });
+      const withdrawnAtOf = async (id: string) =>
+        (await tx.select().from(owners).where(eq(owners.id, id)))[0].withdrawnAt;
+      expect(await withdrawnAtOf(staff.id)).toEqual(NOW);
+      expect(await withdrawnAtOf(ownerId)).toBeNull();
+      const [shopRow] = await tx.select().from(shops).where(eq(shops.id, shopId));
+      expect(shopRow.status).toBe('approved');
+      expect(await tx.select().from(designers).where(eq(designers.shopId, shopId))).toEqual([
+        designer,
+      ]);
+      expect(await slotRow(tx, slotId)).toEqual(slotBefore);
+      expect(await noticesOf(tx, staffUser)).toEqual([]);
+      expect(
+        await tx
+          .select({ accountType: pushSubscriptions.accountType })
+          .from(pushSubscriptions)
+          .where(eq(pushSubscriptions.userId, staffUser)),
+      ).toEqual([{ accountType: 'customer' }]);
+      expect(
+        await tx.select().from(accountWithdrawals).where(eq(accountWithdrawals.userId, staffUser)),
+      ).toEqual([
+        expect.objectContaining({
+          accountType: 'owner',
+          ownerId: staff.id,
+          withdrawnAt: NOW,
+          shopStatusBefore: null,
+          closedSlotCount: 0,
+        }),
+      ]);
+      // 두 번째 요청은 잠글 계정이 없다
+      expect(await lockActiveStaffAccount(tx, { ownerId: staff.id, shopId })).toBeNull();
+    });
+  });
+
+  it('샵이 없는 계정: 끝낼 연결이 없어도 계정만 탈퇴한다. 그사이 내보내졌으면 끝난 연결을 다시 바꾸지 않는다(MEMBER-15)', async () => {
+    await withRollback(async (tx) => {
+      const { shopId } = await createTestShop(tx, { status: 'approved' });
+      const invitedBy = await ownerIdOf(tx, shopId);
+      const userId = await createTestUser(tx);
+      const [{ id: ownerId }] = await tx
+        .insert(owners)
+        .values({ userId, name: '테스트 매니저', phone: '000-0000-0000' })
+        .returning({ id: owners.id });
+      const removed = {
+        shopId,
+        ownerId,
+        role: 'staff',
+        isManager: true,
+        invitedBy,
+        joinedAt: later(-60),
+        endedAt: later(-1),
+        endReason: 'removed',
+        endedBy: invitedBy,
+      };
+      await tx.insert(shopMembers).values(removed);
+
+      // 요청은 샵에 연결된 채로 시작했고(shopId), 잠갔을 때는 이미 연결이 없다
+      expect(await lockActiveStaffAccount(tx, { ownerId, shopId })).toMatchObject({
+        userId,
+        shopId: null,
+      });
+      expect(await lockActiveStaffAccount(tx, { ownerId, shopId: null })).toMatchObject({
+        shopId: null,
+      });
+      expect(await applyStaffWithdrawal(tx, { ownerId, userId, shopId, now: NOW })).toEqual({
+        endedMemberId: null,
+      });
+      const [owner] = await tx.select().from(owners).where(eq(owners.id, ownerId));
+      expect(owner.withdrawnAt).toEqual(NOW);
+      expect(await tx.select().from(shopMembers).where(eq(shopMembers.ownerId, ownerId))).toEqual([
+        expect.objectContaining(removed),
+      ]);
     });
   });
 
