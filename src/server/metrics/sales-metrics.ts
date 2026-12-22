@@ -16,7 +16,6 @@ import {
   isNull,
   isNotNull,
   lt,
-  lte,
   or,
   type SQL,
   sql,
@@ -63,7 +62,7 @@ const EXCLUDED_CLOSE_REASONS: Record<SlotCloseReason, boolean> = {
   account_withdrawal: true,
   same_time_booked: true,
   // 🟡 디자이너를 숨기며 같이 마감(S-414). 11/29 결정 뒤에 생긴 사유인데, 탈퇴 일괄 마감과 같은 까닭으로 뺀다
-  designer_hidden: false,
+  designer_hidden: true,
   // 시간대 안에서 손님이 만든 칸에만 생긴다. 한 시술 매물에는 없다
   hold_released: false,
 };
@@ -87,13 +86,13 @@ function inPeriod(table: typeof slots | typeof slotWindows, period: MetricsPerio
   return and(
     period.shopId === undefined ? undefined : eq(table.shopId, period.shopId),
     gte(table.startAt, period.from),
-    lte(table.startAt, period.to),
+    lt(table.startAt, period.to),
   )!;
 }
 
 /** 게시된 적 있는 것만: 게시 시각 전에 마감했으면 손님에게 보인 적이 없다 */
 function wasPublished(table: typeof slots | typeof slotWindows): SQL {
-  return or(isNull(table.closedAt), gt(table.closedAt, table.publishAt))!;
+  return or(isNull(table.closedAt), gte(table.closedAt, table.publishAt))!;
 }
 
 async function readSlotSales(
@@ -105,9 +104,7 @@ async function readSlotSales(
       discountRate: slots.discountRate,
       posted: count(),
       // 예약은 결제가 확정될 때 생기고 매물 하나에 하나뿐이다
-      sold: sql<number>`count(*) filter (where ${eq(reservations.status, 'confirmed')} or ${eq(reservations.status, 'completed')})`.mapWith(
-        Number,
-      ),
+      sold: count(reservations.id),
       excluded: sql<number>`count(*) filter (where ${and(
         eq(slots.status, 'closed'),
         inArray(slots.closeReason, excludedReasons),
@@ -115,7 +112,7 @@ async function readSlotSales(
     })
     .from(slots)
     .leftJoin(reservations, eq(reservations.slotId, slots.id))
-    .where(and(inPeriod(slots, period), wasPublished(slots)))
+    .where(and(inPeriod(slots, period), isNull(slots.windowId), wasPublished(slots)))
     .groupBy(slots.discountRate);
 
   const total: SlotSales = { posted: 0, sold: 0, excluded: 0 };
@@ -177,7 +174,11 @@ async function readWindowMinutes(
       .from(slotWindows)
       .innerJoin(
         slots,
-        and(lt(slots.startAt, slotWindows.endAt), gt(slots.endAt, slotWindows.startAt)),
+        and(
+          eq(slots.shopId, slotWindows.shopId),
+          lt(slots.startAt, slotWindows.endAt),
+          gt(slots.endAt, slotWindows.startAt),
+        ),
       )
       .innerJoin(reservations, eq(reservations.slotId, slots.id))
       .where(and(target, or(eq(slots.windowId, slotWindows.id), keepsTimeTaken()))),
@@ -218,7 +219,7 @@ async function readWindowMinutes(
 function keepsTimeTaken(): SQL {
   return or(
     inArray(reservations.status, ['confirmed', 'completed']),
-    eq(reservations.cancelActor, 'owner_fault'),
+    and(eq(reservations.cancelActor, 'owner_fault'), isNull(reservations.sameTimeReopenedAt)),
   )!;
 }
 
@@ -233,6 +234,7 @@ async function readVisits(db: DbReader, period: MetricsPeriod): Promise<SalesMet
         inPeriod(slots, period),
         eq(reservations.status, 'completed'),
         isNotNull(reservations.visitResult),
+        isNull(reservations.voidedAt),
       ),
     )
     .groupBy(reservations.visitResult);
@@ -265,7 +267,7 @@ async function readCustomers(
       and(
         period.shopId === undefined ? undefined : eq(slots.shopId, period.shopId),
         lt(slots.startAt, period.to),
-        inArray(reservations.status, [...VISITED_RESERVATION_STATUSES, 'cancelled']),
+        inArray(reservations.status, [...VISITED_RESERVATION_STATUSES]),
       ),
     )
     .groupBy(slots.shopId, samePersonKey)

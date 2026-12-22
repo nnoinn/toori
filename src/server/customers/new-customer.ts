@@ -41,7 +41,7 @@ const queryBuilder = new QueryBuilder({ casing: 'snake_case' });
  * 같은 사람이면 같은 값(①②와 같은 기준). 사람 수를 셀 때 묶는 값이다(핵심 지표의 신규·재방문, A-106·S-504).
  * profiles를 조인한 쿼리에서 쓴다. 화면이나 응답에 내보내지 않는다
  */
-export const samePersonKey = sql<string>`${profiles.id}::text`;
+export const samePersonKey = sql<string>`coalesce(${profiles.identityHash}, ${profiles.id}::text)`;
 
 /** 이 고객과 같은 사람의 고객 계정 id(이 계정 포함, 탈퇴한 계정 포함) */
 function samePersonCustomerIds(customerId: string) {
