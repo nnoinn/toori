@@ -6,7 +6,6 @@
 
 import {
   DISCOUNT_RATE_OPTIONS,
-  type PRICE_FILTER_RANGES,
   serviceTypesOf,
   SHOP_CATEGORIES,
   TIME_FILTER_RANGES,
@@ -23,7 +22,6 @@ import {
   type PriceRange,
 } from './price-range';
 
-export type PriceRangeKey = (typeof PRICE_FILTER_RANGES)[number]['key'];
 export type TimeRangeKey = (typeof TIME_FILTER_RANGES)[number]['key'];
 
 export type HomeFilters = {
@@ -33,8 +31,6 @@ export type HomeFilters = {
   services: ServiceType[];
   /** 할인가 범위(원). 적은 값도 포함한다 */
   price: PriceRange;
-  /** 임시(늘 빈 목록): 시간대 매물(server/slot-windows/starts.ts)이 아직 읽는 예전 구간. 그 줄을 price로 바꿀 때 지운다 */
-  prices: PriceRangeKey[];
   /** 서비스 시작 시각 구간(여러 개) */
   times: TimeRangeKey[];
   /** 최소 할인율("N% 이상"). 없으면 전체 */
@@ -45,7 +41,6 @@ export const EMPTY_FILTERS: HomeFilters = {
   category: null,
   services: [],
   price: ANY_PRICE,
-  prices: [],
   times: [],
   minDiscount: null,
 };
@@ -106,7 +101,6 @@ export function parseFilters(params: Record<string, SearchValue>): HomeFilters {
     category,
     services,
     price: parsePriceParam(asList(params[FILTER_PARAMS.price])),
-    prices: [],
     times: pickAllowed(params[FILTER_PARAMS.time], TIME_KEYS),
     // 할인율은 하나만. 여러 개가 오면 첫 번째 맞는 값
     minDiscount:
