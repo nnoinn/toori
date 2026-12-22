@@ -178,7 +178,7 @@ export async function removeMemberInDb(
     });
     if (!hidden.ok) return hidden;
     photoPath = hidden.data.photoPath;
-    hiddenDesignerId = null;
+    hiddenDesignerId = target.designerId;
   }
   await endStaff(tx, staff, { reason: 'removed', endedBy: removedBy.ownerId, now });
   return ok({ photoPath, hiddenDesignerId });

@@ -83,7 +83,8 @@ export async function selectShopActions(
     .leftJoin(inviteDesigners, eq(inviteDesigners.id, shopInvites.designerId))
     .leftJoin(shopMembers, and(eq(t.targetType, 'shop_member'), eq(shopMembers.id, t.targetId)))
     .leftJoin(memberOwners, eq(memberOwners.id, shopMembers.ownerId))
-    .orderBy(t.createdAt, desc(t.id))
+    .where(inShop)
+    .orderBy(desc(t.createdAt), desc(t.id))
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   return {
