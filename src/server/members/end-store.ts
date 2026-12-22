@@ -140,7 +140,7 @@ export async function previewRemoveInDb(
 /**
  * 서브관리자를 내보낸다. hideDesigner면 그 디자이너도 같이 숨긴다(S-414 숨기기와 같다). 예약된 매물은 그대로다.
  * 판매 전 매물이 있는데 listings를 고르지 않았으면 아무것도 바꾸지 않고 INVALID_INPUT.
- * 지울 사진이 있으면 그 경로를 준다. 트랜잭션이 끝난 뒤 부른 쪽이 Storage에서 지운다
+ * 같이 숨긴 디자이너가 있으면 그 id를 준다. 지울 사진이 있으면 그 경로를 주고, 트랜잭션이 끝난 뒤 부른 쪽이 Storage에서 지운다
  */
 export async function removeMemberInDb(
   tx: Tx,
@@ -153,13 +153,14 @@ export async function removeMemberInDb(
     removedBy: { userId: string; ownerId: string };
     now: Date;
   },
-): Promise<Result<{ photoPath: string | null }>> {
+): Promise<Result<{ photoPath: string | null; hiddenDesignerId: string | null }>> {
   const { shopId, memberId, listings, removedBy, now } = input;
   await lockShopRow(tx, shopId);
   const staff = await readStaff(tx, shopId, { memberId });
   if (!staff) return memberNotFound();
 
   let photoPath: string | null = null;
+  let hiddenDesignerId: string | null = null;
   if (input.hideDesigner && staff.visibleDesignerId !== null) {
     const target = { shopId, designerId: staff.visibleDesignerId };
     if (listings === undefined) {
@@ -177,9 +178,10 @@ export async function removeMemberInDb(
     });
     if (!hidden.ok) return hidden;
     photoPath = hidden.data.photoPath;
+    hiddenDesignerId = target.designerId;
   }
   await endStaff(tx, staff, { reason: 'removed', endedBy: removedBy.ownerId, now });
-  return ok({ photoPath });
+  return ok({ photoPath, hiddenDesignerId });
 }
 
 /**

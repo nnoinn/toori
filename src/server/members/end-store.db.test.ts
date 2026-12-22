@@ -247,7 +247,7 @@ describeDb('매니저 켜고 끄기·연결 끝내기 저장 (실제 DB)', () =>
 
       expect(await remove(tx, base, staff.memberId, KEEP_DESIGNER)).toEqual({
         ok: true,
-        data: { photoPath: null },
+        data: { photoPath: null, hiddenDesignerId: null },
       });
       expect(await memberOf(tx, staff.memberId)).toMatchObject({
         designerId: base.minji,
@@ -307,7 +307,7 @@ describeDb('매니저 켜고 끄기·연결 끝내기 저장 (실제 DB)', () =>
 
       expect(
         await remove(tx, base, staff.memberId, { hideDesigner: true, listings: 'close' }),
-      ).toEqual({ ok: true, data: { photoPath: 'p/minji.jpg' } });
+      ).toEqual({ ok: true, data: { photoPath: 'p/minji.jpg', hiddenDesignerId: base.minji } });
       const states = await tx
         .select({ id: slots.id, status: slots.status, reason: slots.closeReason })
         .from(slots)
@@ -347,7 +347,7 @@ describeDb('매니저 켜고 끄기·연결 끝내기 저장 (실제 DB)', () =>
         expect(await previewRemoveInDb(tx, input)).toEqual({ ok: true, data: null });
         expect(await remove(tx, base, staff.memberId, HIDE)).toEqual({
           ok: true,
-          data: { photoPath: null },
+          data: { photoPath: null, hiddenDesignerId: null },
         });
         expect((await memberOf(tx, staff.memberId)).endReason).toBe('removed');
       }
