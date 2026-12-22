@@ -462,24 +462,47 @@ describeDb('핵심 지표 계산 (실제 DB)', () => {
 
   it('샵을 고르면 그 샵만, 고르지 않으면 모든 샵을 더한다. 같은 손님도 샵마다 센다', async () => {
     await withRollback(async (tx) => {
+      // 모든 샵을 세므로, 동시에 도는 테스트가 진짜로 저장한 매물(2026-11-01)과 겹치지 않는 먼 날을 쓴다
+      const day = '2035-03-10';
+      const period = { from: at('00:00', day), to: at('00:00', '2035-03-11') };
+      const on = (start: string, end: string) => ({
+        startAt: at(start, day),
+        endAt: at(end, day),
+        publishAt: at('10:00', '2035-03-08'),
+      });
       const [a, b] = [await createTestShop(tx), await createTestShop(tx)];
       const { customerId } = await createTestCustomer(tx);
-      const visited = { visitResult: 'visited' } as const;
-      await createTestReservation(tx, a, customerId, '08:00', '09:00', 'completed', visited);
-      await createTestReservation(tx, b, customerId, '09:00', '10:00', 'completed', {
-        visitResult: 'no_show',
-      });
+      await createTestReservation(
+        tx,
+        a,
+        customerId,
+        '08:00',
+        '09:00',
+        'completed',
+        { visitResult: 'visited' },
+        on('08:00', '09:00'),
+      );
+      await createTestReservation(
+        tx,
+        b,
+        customerId,
+        '09:00',
+        '10:00',
+        'completed',
+        { visitResult: 'no_show' },
+        on('09:00', '10:00'),
+      );
       // 다른 샵의 예약은 이 샵 시간대의 시간을 빼지 않는다
-      await createWindow(tx, a, ['09:00', '11:00'], ['가은']);
-      await createWindow(tx, b, ['12:00', '13:00'], ['가은']);
+      await createWindow(tx, a, ['09:00', '11:00'], ['가은'], on('09:00', '11:00'));
+      await createWindow(tx, b, ['12:00', '13:00'], ['가은'], on('12:00', '13:00'));
 
-      expect(await oneShop(tx, a)).toMatchObject({
+      expect(await getSalesMetrics(tx, { shopId: a.shopId, ...period })).toMatchObject({
         slots: { posted: 1, sold: 1, excluded: 0 },
         windows: { openMinutes: 120, reservedMinutes: 0 },
         visits: { visited: 1, noShow: 0 },
         customers: { new: 1, returning: 0 },
       });
-      expect(await getSalesMetrics(tx, DAY)).toMatchObject({
+      expect(await getSalesMetrics(tx, period)).toMatchObject({
         slots: { posted: 2, sold: 2, excluded: 0 },
         windows: { openMinutes: 180, reservedMinutes: 0 },
         visits: { visited: 1, noShow: 1 },
