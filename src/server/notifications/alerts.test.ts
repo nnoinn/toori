@@ -49,6 +49,7 @@ const {
   notifyAgreedCancelResult,
   notifyInquiryAnswered,
   notifyKeptWindowSlotsReleased,
+  notifyMemberDisconnected,
   notifyMemberJoined,
   notifyMemberLeft,
   notifyMemberManagerChanged,
@@ -218,19 +219,27 @@ describe('W16 ② 알림(#131 표 문구·주소)', () => {
     url: '/reservations/r-1',
   };
 
-  it('고객 취소: 시작 전이면 원장님에게만 재등록 화면으로', async () => {
+  it('고객 취소: 시작까지 20분 넘게 남았으면 원장님에게만 재등록 화면으로', async () => {
     notifyReservationCancelled(db, 'r-1', { by: 'customer', now: BEFORE_START });
     expect(state.notified).toEqual([]);
     await runAfterTasks();
     expect(state.notified).toEqual([RELIST_ALERT]);
   });
 
-  it('시작 시각이 됐거나 지났으면 재등록할 수 없어서 원장님에게 예약 상세로(재등록 화면 START_PASSED와 같은 기준)', async () => {
-    const start = new Date('2026-11-05T06:00:00.000Z');
-    notifyReservationCancelled(db, 'r-1', { by: 'customer', now: start });
-    await runAfterTasks();
-    expect(state.notified).toEqual([OWNER_CANCELLED_ALERT]);
-  });
+  // 시작은 06:00Z. 원장님은 시작까지 20분 넘게 남은 매물만 다시 올릴 수 있다(12/22 nnoinn, #931)
+  it.each([
+    ['20분 1초 남음', '2026-11-05T05:39:59.000Z', RELIST_ALERT],
+    ['딱 20분 남음', '2026-11-05T05:40:00.000Z', OWNER_CANCELLED_ALERT],
+    ['시작 시각', '2026-11-05T06:00:00.000Z', OWNER_CANCELLED_ALERT],
+    ['시작이 지남', '2026-11-05T07:00:00.000Z', OWNER_CANCELLED_ALERT],
+  ])(
+    '시작까지 20분 이하로 남았거나 지났으면 재등록할 수 없어서 원장님에게 예약 상세로: %s',
+    async (_name, now, expected) => {
+      notifyReservationCancelled(db, 'r-1', { by: 'customer', now: new Date(now) });
+      await runAfterTasks();
+      expect(state.notified).toEqual([expected]);
+    },
+  );
 
   it('운영자 취소: 원장님 알림에 더해 고객에게도 그 예약 상세로(시작 전·뒤 모두)', async () => {
     notifyReservationCancelled(db, 'r-1', { by: 'admin', now: BEFORE_START });
@@ -1245,6 +1254,35 @@ describe('매니저 변경·내보내기·나가기 (S-415, #898)', () => {
       { ...base, body: '매니저 연결이 끝났어요', url: '/owner/settings/designers' },
     ]);
     expect(await sentBy(null, left)).toEqual([]);
+  });
+
+  it('운영자가 끊으면 그 사람과 원장님에게 연결 하나에 한 번씩 알린다. 운영자 메모 대신 문의할 곳을 알려 준다', async () => {
+    const disconnected = () => notifyMemberDisconnected(db, 'member-1');
+    const ended = { ...ROW, endedAt: changedAt };
+    const toStaff = {
+      userId: 'staff-user',
+      accountType: 'owner',
+      event: 'member.disconnected',
+      dedupeKey: 'member.disconnected:owner:member-1',
+      title: '샘플 헤어 연결이 끝났어요',
+      body: '운영자가 연결을 끝냈어요. 문의는 투리 카카오톡 채널로 해 주세요',
+      url: '/owner',
+    };
+    const toOwner = {
+      userId: 'owner-user',
+      accountType: 'owner',
+      event: 'member.staff_disconnected',
+      dedupeKey: 'member.staff_disconnected:owner:member-1',
+      title: '운영자가 김민지님의 연결을 끝냈어요',
+      body: '민지 디자이너를 숨길지 정해 주세요. 문의는 투리 카카오톡 채널로 해 주세요',
+      url: '/owner/settings/designers',
+    };
+    expect(await sentBy(ended, disconnected)).toEqual([toStaff, toOwner]);
+    expect(await sentBy({ ...ended, designerName: null, isManager: true }, disconnected)).toEqual([
+      toStaff,
+      { ...toOwner, body: '매니저 연결이 끝났어요. 문의는 투리 카카오톡 채널로 해 주세요' },
+    ]);
+    expect(await sentBy(null, disconnected)).toEqual([]);
   });
 });
 

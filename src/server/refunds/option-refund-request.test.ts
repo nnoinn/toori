@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({
   answered: true,
   steps: [] as unknown[],
   alerts: [] as unknown[],
+  recorded: [] as unknown[],
+  recordError: null as unknown,
 }));
 
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => state.now }));
@@ -53,6 +55,13 @@ vi.mock('@/server/notifications/alerts', () => ({
   notifyOptionRefundRequested: (_db: unknown, input: unknown) => state.alerts.push(input),
   notifyOptionRefundRejected: (_db: unknown, input: unknown) =>
     state.alerts.push(['rejected', input]),
+}));
+// 샵 작업 기록(S-415 MEMBER-18). 저장과 같은 트랜잭션에서 누가 무엇을 했다고 넘기는지만 본다(실제 저장은 shop-actions의 DB 테스트)
+vi.mock('@/server/shop-actions', () => ({
+  recordShopActions: async (tx: unknown, actor: unknown, entries: unknown) => {
+    if (state.recordError) throw state.recordError;
+    state.recorded.push({ tx, actor, entries });
+  },
 }));
 vi.mock('./option-refund-flow', () => ({
   runOptionRequestRefund: async (_db: unknown, requestId: string, now: Date) => {
@@ -157,6 +166,8 @@ beforeEach(() => {
   state.answered = true;
   state.steps = [];
   state.alerts = [];
+  state.recorded = [];
+  state.recordError = null;
 });
 
 describe('getOptionRefundStatus (손님)', () => {
@@ -605,9 +616,39 @@ describe('respondOptionRefund (원장님 답하기)', () => {
     expect(saved()).toEqual([]);
   });
 
-  it('그 사이 신청이 넘어가 답이 남지 않으면 NOT_PENDING이고 환불을 넣지 않는다', async () => {
+  it('답하면 같은 트랜잭션에서 샵 작업 기록을 한 줄 남긴다. 옵션 이름과 거절 사유는 남기지 않는다(MEMBER-18)', async () => {
+    await respond();
+    expect(state.recorded).toEqual([
+      {
+        tx: 'tx',
+        actor: OWNER,
+        entries: [
+          {
+            action: 'reservation.option_refund',
+            targetId: RESERVATION,
+            detail: {
+              requestId: REQUEST,
+              refundOptionIds: ['opt-clinic'],
+              rejectedOptionCount: 1,
+              refundAmount: 10_000,
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('샵 작업 기록을 남기지 못하면 성공으로 끝내지 않고, 환불도 알림도 하지 않는다(MEMBER-18)', async () => {
+    state.recordError = new Error('기록 실패');
+    await expect(respond()).rejects.toThrow('기록 실패');
+    expect(state.steps.map((step) => (step as string[])[0])).not.toContain('runRefund');
+    expect(state.alerts).toEqual([]);
+  });
+
+  it('그 사이 신청이 넘어가 답이 남지 않으면 NOT_PENDING이고 환불을 넣지 않는다. 작업 기록도 남기지 않는다', async () => {
     state.answered = false;
     expect(await respond()).toMatchObject({ error: { code: 'NOT_PENDING' } });
+    expect(state.recorded).toEqual([]);
     expect(state.steps.map((step) => (step as string[])[0])).not.toContain('addRefund');
     expect(state.alerts).toEqual([]);
   });

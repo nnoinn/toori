@@ -395,11 +395,14 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
         .set({ designerId: minji, designerName: '민지' })
         .where(eq(menus.id, shop.menuId));
 
-      const result = await updateDesignerProfile(tx, shop.shopId, minji, {
-        title: '실장',
-        intro: '펌을 잘해요',
-      });
-      expect(result).toEqual({ ok: true, data: null });
+      const result = await updateDesignerProfile(
+        tx,
+        shop.shopId,
+        minji,
+        { title: '실장', intro: '펌을 잘해요' },
+        { kind: 'keep' },
+      );
+      expect(result).toEqual({ ok: true, data: { replacedPhotoPath: null } });
       expect(await selectDesignerProfile(tx, shop.shopId, minji)).toEqual({
         id: minji,
         name: '민지',
@@ -419,11 +422,78 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
       });
 
       // 비우면 없음(null)으로 저장한다
-      await updateDesignerProfile(tx, shop.shopId, minji, { title: null, intro: null });
+      await updateDesignerProfile(
+        tx,
+        shop.shopId,
+        minji,
+        { title: null, intro: null },
+        { kind: 'keep' },
+      );
       expect(await selectDesignerProfile(tx, shop.shopId, minji)).toMatchObject({
         title: null,
         intro: null,
       });
+    });
+  });
+
+  it('디자이너 본인이 사진을 바꾸거나 빼면 예전 사진 경로를 돌려주고, 이름·메뉴의 이름은 그대로다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const old = `${shop.shopId}/old.jpg`;
+      const minji = await insertDesigner(tx, shop.shopId, values('민지'), old);
+      const next = `${shop.shopId}/designers/${minji}/new.jpg`;
+
+      // 새 사진: 예전 사진 경로를 돌려준다(부르는 쪽이 지운다)
+      expect(
+        await updateDesignerProfile(
+          tx,
+          shop.shopId,
+          minji,
+          { title: '실장', intro: null },
+          { kind: 'set', path: next, consent: false },
+        ),
+      ).toEqual({ ok: true, data: { replacedPhotoPath: old } });
+      expect(await selectDesignerProfile(tx, shop.shopId, minji)).toMatchObject({
+        name: '민지',
+        title: '실장',
+        photoPath: next,
+      });
+
+      // 같은 사진을 다시 저장하면 지울 것이 없다
+      expect(
+        await updateDesignerProfile(
+          tx,
+          shop.shopId,
+          minji,
+          { title: '실장', intro: null },
+          { kind: 'set', path: next, consent: false },
+        ),
+      ).toEqual({ ok: true, data: { replacedPhotoPath: null } });
+
+      // 빼기: 사진이 없어지고 뺀 사진 경로를 돌려준다
+      expect(
+        await updateDesignerProfile(
+          tx,
+          shop.shopId,
+          minji,
+          { title: '실장', intro: null },
+          { kind: 'remove' },
+        ),
+      ).toEqual({ ok: true, data: { replacedPhotoPath: next } });
+      expect(await selectDesignerProfile(tx, shop.shopId, minji)).toMatchObject({
+        photoPath: null,
+      });
+
+      // 사진이 없을 때 빼기는 지울 것이 없다
+      expect(
+        await updateDesignerProfile(
+          tx,
+          shop.shopId,
+          minji,
+          { title: '실장', intro: null },
+          { kind: 'remove' },
+        ),
+      ).toEqual({ ok: true, data: { replacedPhotoPath: null } });
     });
   });
 
@@ -443,10 +513,13 @@ describeDb('매장 설정 > 디자이너 (실제 DB)', () => {
         .returning({ id: designers.id });
 
       for (const id of [othersDesigner, hidden.id]) {
-        const result = await updateDesignerProfile(tx, shop.shopId, id, {
-          title: '바꿈',
-          intro: null,
-        });
+        const result = await updateDesignerProfile(
+          tx,
+          shop.shopId,
+          id,
+          { title: '바꿈', intro: null },
+          { kind: 'remove' },
+        );
         expect(result).toMatchObject({ ok: false, error: { code: 'DESIGNER_NOT_FOUND' } });
         expect(await selectDesignerProfile(tx, shop.shopId, id)).toBeNull();
       }

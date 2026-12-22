@@ -1,6 +1,7 @@
 // 초대 링크·샵 연결 함수의 실패 문구 (S-415, 연결 34 #898). 화면은 error.message를 그대로 보여 준다.
 
 import { WITHDRAWAL_ERRORS } from '@/server/accounts/withdrawal-errors';
+import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 
 export const MEMBER_ERRORS = {
   INVALID_INPUT: '입력한 내용을 다시 확인해 주세요',
@@ -26,6 +27,10 @@ export const MEMBER_ERRORS = {
     '디자이너가 연결되지 않은 매니저는 매니저를 뺄 수 없어요. 내보내기를 써 주세요',
   OWNER_CANNOT_LEAVE: '원장님은 나갈 수 없어요. 샵을 닫으려면 탈퇴해 주세요',
   WITHDRAWN_RESTORABLE: WITHDRAWAL_ERRORS.WITHDRAWN_RESTORABLE,
+  /** 운영자가 연결 끊기: 사유가 빈칸(공백만 포함) */
+  REASON_REQUIRED: '사유를 적어 주세요',
+  /** 운영자가 연결 끊기: 사유가 상한을 넘음(화면은 그 전에 입력을 멈춘다) */
+  REASON_TOO_LONG: `사유는 ${ADMIN_REASON_LIMIT.toLocaleString('ko-KR')}자까지 쓸 수 있어요`,
 } as const;
 
 /** 초대 화면에서 들어갈 수 없는 경우(아무것도 바뀌지 않는다, MEMBER-04). acceptShopInvite도 같은 코드로 실패한다 */

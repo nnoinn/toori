@@ -66,8 +66,8 @@ const REVIEW_ACTION_LABELS: Record<string, string> = {
 };
 
 /**
- * 샵 상세 '심사 기록'의 한 줄 이름. 그 샵에 남은 운영자 처리 기록(admin_actions, target_type shop)을 모두 보여 준다.
- * 승인·반려는 짧게, 그 밖의 처리(게시 멈춤·다시 열기, 사업자 정보 수정, 샵 전체 정산 보류·풀기)는 운영자 기록 화면과 같은 이름이다.
+ * 샵 상세 '심사 기록'의 한 줄 이름. 그 샵(target_type shop)과 그 샵의 연결(shop_member)에 남은 운영자 처리 기록(admin_actions)을 모두 보여 준다.
+ * 승인·반려는 짧게, 그 밖의 처리(게시 멈춤·다시 열기, 사업자 정보 수정, 샵 전체 정산 보류·풀기, 계정 연결 끊기)는 운영자 기록 화면과 같은 이름이다.
  * 모르는 값은 그대로 보여 준다
  */
 export function labelReviewAction(action: string): string {
