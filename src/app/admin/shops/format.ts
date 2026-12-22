@@ -1,5 +1,6 @@
 // 입점 심사 화면 표시 모양 (A-101). 화면 코드에서만 쓰는 이름 바꾸기라 이 폴더에 둔다.
 
+import type { ShopMemberEndReason } from '@/db/schema/members';
 import type { AgreedCancelRequestStatus } from '@/db/schema/refunds';
 import type { PgSellerStatus } from '@/db/schema/shops';
 import { formatKstDateTime } from '@/lib/time';
@@ -103,4 +104,17 @@ export function ntsCheckText(check: string | null, checkedAt: Date | null): stri
   if (check === 'verified') return `국세청 정보와 맞음${at}`;
   if (check === 'unavailable') return `확인 못 함(국세청이 응답하지 않았어요)${at}`;
   return '확인 안 함';
+}
+
+const MEMBER_END_REASON_LABELS: Record<ShopMemberEndReason, string> = {
+  removed: '원장님이 내보냄',
+  left: '직접 나감',
+  withdrawn: '계정 탈퇴',
+  shop_closed: '원장님 탈퇴로 끝남',
+  admin: '운영자가 끊음',
+};
+
+/** 샵 연결이 끝난 이유(S-415, 샵 상세 '연결된 계정') */
+export function labelMemberEndReason(reason: ShopMemberEndReason): string {
+  return MEMBER_END_REASON_LABELS[reason];
 }

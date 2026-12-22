@@ -10,7 +10,11 @@ import { isUuid } from '@/lib/uuid';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { requireAdmin } from '@/server/auth';
 
-import { selectCustomerContact, selectShopOwnerContact } from './contact-queries';
+import {
+  selectCustomerContact,
+  selectShopMemberContact,
+  selectShopOwnerContact,
+} from './contact-queries';
 
 /** [번호 보기]로 받아 오는 연락처. 이메일은 고객만 */
 export type RevealedContact = { phone: string | null; email: string | null };
@@ -39,6 +43,25 @@ export async function revealShopOwnerContact(shopId: string): Promise<Result<Rev
   if (!auth.ok) return auth;
   if (!isUuid(shopId)) return fail('NOT_FOUND', NOT_FOUND);
   const contact = await selectShopOwnerContact(getDb(), shopId);
+  if (!contact) return fail('NOT_FOUND', NOT_FOUND);
+  await recordAdminAccess(auth.data.userId, {
+    action: 'contact_reveal',
+    targetType: 'owner',
+    targetId: contact.ownerId,
+    path: `/admin/shops/${shopId}`,
+  });
+  return ok({ phone: contact.phone, email: null });
+}
+
+/** 샵 상세 '연결된 계정'의 디자이너·매니저 휴대폰 번호(S-415). 그 샵의 연결(끝난 연결 포함)만 본다 */
+export async function revealShopMemberContact(
+  shopId: string,
+  memberId: string,
+): Promise<Result<RevealedContact>> {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth;
+  if (!isUuid(shopId) || !isUuid(memberId)) return fail('NOT_FOUND', NOT_FOUND);
+  const contact = await selectShopMemberContact(getDb(), { shopId, memberId });
   if (!contact) return fail('NOT_FOUND', NOT_FOUND);
   await recordAdminAccess(auth.data.userId, {
     action: 'contact_reveal',

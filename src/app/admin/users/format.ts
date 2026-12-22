@@ -29,3 +29,7 @@ export function usersHref(input: { tab: UserTab; query?: string; sort?: UserSort
   if (input.sort && input.sort !== 'latest') params.set('sort', input.sort);
   return `/admin/users?${params.toString()}`;
 }
+
+/** [번호 보기] 옆 안내(#360 4번). 표처럼 버튼이 여럿이면 표 위에 한 번만 적는다 */
+export const REVEAL_HINT =
+  '번호 보기를 누르면 가린 연락처가 보이고 운영자 열람 기록에 남아요. 화면을 떠나면 다시 가려져요.';
