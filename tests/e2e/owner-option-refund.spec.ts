@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { SITE_NAME } from '@/lib/site';
+
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 원장님이 손님의 받지 않은 옵션 환불 신청에 답하기(S-111 ③, #825 정민석, VISIT-07).
@@ -96,7 +98,7 @@ test('방문 처리한 예약에 손님이 옵션 환불을 신청하면 예약 
   await expect(card.locator('[data-slot=badge]')).toHaveText(['답 필요']);
   await expect(card).toContainText(`${kstLabel(request.requestedAt)}에 손님이 신청했어요.`);
   await expect(card).toContainText(
-    `${kstLabel(request.answerDueAt)}까지 답해 주세요. 답이 없으면 투리가 확인해요.`,
+    `${kstLabel(request.answerDueAt)}까지 답해 주세요. 답이 없으면 ${SITE_NAME}가 확인해요.`,
   );
   // 신청한 옵션만 고른다(두피 스케일링은 신청하지 않았다)
   await expect(card.getByRole('group')).toHaveCount(2);
@@ -163,16 +165,19 @@ test('방문 처리 전 예약에 손님 신청이 있으면 방문 완료 창�
   );
   await expect(card.getByRole('button', { name: '답하기' })).toHaveCount(0);
 
-  // 2. [노쇼] 창: 노쇼로 처리하면 신청은 투리가 확인한다고 알린다(처리하지 않고 닫는다)
-  await page.getByRole('button', { name: '노쇼', exact: true }).click();
-  const noShow = page.getByRole('dialog');
-  await expect(noShow).toContainText('노쇼로 처리하면 손님의 옵션 환불 신청은 투리가 확인해요.');
+  // 2. [노쇼] 창: 노쇼로 처리하면 신청은 운영자가 확인한다고 알린다(처리하지 않고 닫는다)
+  const header = headerCard(page);
+  await header.getByRole('button', { name: '노쇼', exact: true }).click();
+  const noShow = page.getByRole('dialog', { name: '노쇼로 처리할까요?' });
+  await expect(noShow).toContainText(
+    `노쇼로 처리하면 손님의 옵션 환불 신청은 ${SITE_NAME}가 확인해요.`,
+  );
   await noShow.getByRole('button', { name: '취소', exact: true }).click();
   await expect(noShow).toBeHidden();
 
   // 3. [방문 완료] 창: 손님이 신청한 클리닉만 체크가 풀려 있고 '손님 환불 신청' 표시
-  await page.getByRole('button', { name: '방문 완료', exact: true }).click();
-  const visit = page.getByRole('dialog');
+  await header.getByRole('button', { name: '방문 완료', exact: true }).click();
+  const visit = page.getByRole('dialog', { name: '방문 완료로 처리할까요?' });
   const optionBox = visit.getByRole('group', { name: '옵션', exact: true });
   await expect(optionBox).toContainText(
     '손님이 받지 않았다고 환불을 신청한 옵션은 체크를 풀어 두었어요.',
@@ -217,6 +222,13 @@ test('방문 처리 전 예약에 손님 신청이 있으면 방문 완료 창�
 /** 예약 상세의 옵션 환불 신청 카드 */
 function optionRefundCard(page: Page) {
   return page.getByRole('region', { name: '옵션 환불 신청' });
+}
+
+/** 예약 상세 맨 위 카드(예약번호·상태·[노쇼]·[방문 완료]) */
+function headerCard(page: Page) {
+  return page
+    .locator('[data-slot=card]')
+    .filter({ has: page.locator('[data-slot=card-header]', { hasText: '예약번호' }) });
 }
 
 /**
