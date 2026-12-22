@@ -26,6 +26,7 @@ export * from './pricing';
 export * from './ratings';
 export * from './refund';
 export * from './reports';
+export * from './service-words';
 export * from './settlement';
 export * from './slot-time';
 export * from './slot-window';
