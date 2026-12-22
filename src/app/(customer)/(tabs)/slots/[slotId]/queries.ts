@@ -5,7 +5,7 @@
 
 import 'server-only';
 
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
 import { designers, shopImages, shops, slots } from '@/db/schema';
@@ -85,7 +85,11 @@ export async function selectSlotDetail(
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .leftJoin(
       designers,
-      and(eq(designers.id, slots.designerId), eq(designers.shopId, slots.shopId)),
+      and(
+        eq(designers.id, slots.designerId),
+        eq(designers.shopId, slots.shopId),
+        isNull(designers.hiddenAt),
+      ),
     )
     .where(
       and(
