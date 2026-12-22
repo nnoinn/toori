@@ -6,6 +6,7 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { firstParam, type SearchValue } from '@/lib/search-params';
 import { ensureOwnerPage } from '@/server/auth';
+import { getPaymentPauseLabel } from '@/server/maintenance';
 import { readShopReviewStatus } from '@/server/shops/review-store';
 
 import { JoinedNotice } from '../join/joined-notice';
@@ -70,10 +71,12 @@ async function OwnerHomeContent({ searchParams }: { searchParams: SearchParams }
 
   const sort = toDashboardSort(firstParam((await searchParams).sort));
   const now = await getRequestNow();
-  const [slots, windows, needsVisit] = await Promise.all([
+  const [slots, windows, needsVisit, paymentPause] = await Promise.all([
     selectDashboardSlots(db, auth.shopId, startOfKstDay(now)),
     selectDashboardWindows(db, auth.shopId, startOfKstDay(now), now),
     selectNeedsVisitRecord(db, auth.shopId, now),
+    // 결제 점검 중이면 "처리 필요" 줄의 방문 처리 창에서 옵션을 빼는 방문 완료를 잠근다(A-117, #920)
+    getPaymentPauseLabel(),
   ]);
   return (
     <>
@@ -85,6 +88,7 @@ async function OwnerHomeContent({ searchParams }: { searchParams: SearchParams }
         windows={windows}
         needsVisit={needsVisit}
         sort={sort}
+        paymentPause={paymentPause}
       />
       <OwnerAdSlot placement="dashboard_banner" />
     </>

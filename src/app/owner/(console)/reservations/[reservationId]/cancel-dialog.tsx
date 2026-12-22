@@ -7,6 +7,8 @@
 //   같이 마감된 같은 시간 매물이 있으면 결과 아래에서 다시 열지 묻는다(S-110 [다시 열기], same-time-reopen.tsx, #787)
 // - 손님과 합의 후 취소(S-410, 연결 #19, #301): 안내(동의 문구 8-1장) → 보낸 뒤 안내. 열 수 있는지는 서버가 준 canRequest를 그대로 따른다
 //   (답을 기다리는 요청이 있으면 잠김)
+// 결제 점검(A-117) 중이면 원장님 사정으로 취소를 고르기와 확인 창 모두에서 잠그고 그 자리에 점검 문구를 보여준다(#920).
+// 합의 후 취소 요청은 손님이 동의할 때만 막히므로 잠그지 않는다
 // 처리하는 동안(pending)에는 바깥을 눌러도 닫히지 않는다.
 
 import { useState, useTransition } from 'react';
@@ -60,6 +62,7 @@ import {
   ownerFaultConfirmLabel,
   ownerFaultDoneText,
   ownerFaultFailIsFinal,
+  ownerFaultLockNote,
   ownerFaultOutcomes,
 } from '../cancel-request';
 import type { ReopenCounts } from '../same-time-reopen';
@@ -73,6 +76,7 @@ export function CancelDialog({
   summary,
   ownerFaultAllowed,
   agreedCancel,
+  paymentPause,
   onClose,
 }: {
   open: boolean;
@@ -81,6 +85,8 @@ export function CancelDialog({
   /** 원장님 사정으로 취소를 고를 수 있는지: 예정이고 서비스 시작 전 */
   ownerFaultAllowed: boolean;
   agreedCancel: AgreedCancelStatusView | null;
+  /** 결제 점검 중이면 그 문구(getPaymentPauseLabel), 아니면 null. 점검 중에는 원장님 사정으로 취소를 잠근다 */
+  paymentPause: string | null;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -122,7 +128,7 @@ export function CancelDialog({
       {step === 'choose' ? (
         <ChooseStep
           summary={summary}
-          ownerFaultAllowed={ownerFaultAllowed}
+          ownerFaultNote={ownerFaultLockNote({ allowed: ownerFaultAllowed, paymentPause })}
           agreedCancel={agreedCancel}
           pending={pending}
           message={chooseMessage}
@@ -135,6 +141,7 @@ export function CancelDialog({
           reservationId={reservationId}
           summary={summary}
           preview={preview}
+          paymentPause={paymentPause}
           pending={pending}
           startTransition={startTransition}
           onBack={() => setStep('choose')}
@@ -178,7 +185,7 @@ export function CancelDialog({
 /** 1단계: 원장님 사정으로 취소 / 손님과 합의 후 취소 */
 function ChooseStep({
   summary,
-  ownerFaultAllowed,
+  ownerFaultNote,
   agreedCancel,
   pending,
   message,
@@ -187,7 +194,8 @@ function ChooseStep({
   onClose,
 }: {
   summary: string;
-  ownerFaultAllowed: boolean;
+  /** 원장님 사정으로 취소를 잠근 이유(서비스 시작·결제 점검, ownerFaultLockNote). 고를 수 있으면 null */
+  ownerFaultNote: string | null;
   agreedCancel: AgreedCancelStatusView | null;
   pending: boolean;
   /** 원장님 사정 취소 금액을 받지 못했거나 그 사이 막혔을 때 */
@@ -216,8 +224,8 @@ function ChooseStep({
           title={CANCEL_METHODS.ownerFault.title}
           description={CANCEL_METHODS.ownerFault.description}
           badge={pending ? '금액 확인 중…' : undefined}
-          note={ownerFaultAllowed ? undefined : CANCEL_METHODS.ownerFault.startedNote}
-          disabled={!ownerFaultAllowed || pending}
+          note={ownerFaultNote ?? undefined}
+          disabled={ownerFaultNote !== null || pending}
           onClick={onOwnerFault}
         />
         <MethodButton
@@ -287,6 +295,7 @@ function OwnerFaultStep({
   reservationId,
   summary,
   preview,
+  paymentPause,
   pending,
   startTransition,
   onBack,
@@ -295,6 +304,8 @@ function OwnerFaultStep({
   reservationId: string;
   summary: string;
   preview: OwnerFaultCancelPreview;
+  /** 결제 점검 중이면 그 문구. 확인 버튼을 잠그고 그 자리에 보여준다 */
+  paymentPause: string | null;
   pending: boolean;
   startTransition: React.TransitionStartFunction;
   onBack: () => void;
@@ -305,7 +316,7 @@ function OwnerFaultStep({
   const [blocked, setBlocked] = useState(false);
 
   function submit() {
-    if (!confirmed) return;
+    if (!confirmed || paymentPause) return;
     setMessage(null);
     startTransition(async () => {
       try {
@@ -349,7 +360,12 @@ function OwnerFaultStep({
           {message}
         </p>
       ) : null}
-      <div className="flex justify-end gap-2">
+      <div className="flex items-center justify-end gap-2">
+        {paymentPause ? (
+          <p role="status" className="mr-auto text-sm font-medium text-destructive">
+            {paymentPause}
+          </p>
+        ) : null}
         <Button type="button" variant="outline" size="lg" disabled={pending} onClick={onBack}>
           뒤로
         </Button>
@@ -357,7 +373,7 @@ function OwnerFaultStep({
           type="button"
           variant="destructive"
           size="lg"
-          disabled={!confirmed || pending || blocked}
+          disabled={!confirmed || pending || blocked || paymentPause !== null}
           onClick={submit}
         >
           {pending ? '취소하는 중…' : OWNER_FAULT_SUBMIT}

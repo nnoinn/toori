@@ -12,6 +12,7 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { formatKst, formatKstTime } from '@/lib/time';
 import { ensureOwnerPage } from '@/server/auth';
+import { getPaymentPauseLabel } from '@/server/maintenance';
 import { getAgreedCancelStatus } from '@/server/refunds/agreed-cancel';
 import { readSameTimeReopen } from '@/server/slots/same-time';
 import { canRecordVisit } from '@/server/visits/rules';
@@ -45,6 +46,7 @@ type Params = Promise<{ reservationId: string }>;
 // 손님이 이의제기한 예약은 맨 위 카드에 접수한 때·확인 상태·결론과 카카오톡 채널 안내(S-407).
 // 이 파일은 예약을 읽고 배치하고, 카드와 안내 상자는 reservation-cards.tsx가 그린다.
 // 맨 아래 [이 예약 문의하기]는 이 예약이 붙은 문의 쓰기 창을 연다(S-413, 고객 내 예약 상세와 같은 이름).
+// 결제 점검(A-117) 중이면 원장님 사정으로 취소와 옵션을 빼는 방문 완료를 미리 잠그고 그 자리에 점검 문구를 보여준다(#920).
 export default function OwnerReservationPage({ params }: { params: Params }) {
   return (
     <OwnerPage title="예약 상세" width="wide" backHref="/owner">
@@ -66,8 +68,12 @@ async function ReservationContent({ params }: { params: Params }) {
 
   const now = await getRequestNow();
   const view = reservationView(reservation, now);
-  // 합의 후 취소 요청 상태(가장 최근 요청)와 요청할 수 있는지. 읽지 못하면 카드에 안내를 보여준다
-  const agreedCancel = await getAgreedCancelStatus(reservation.id);
+  // 합의 후 취소 요청 상태(가장 최근 요청)와 요청할 수 있는지. 읽지 못하면 카드에 안내를 보여준다.
+  // 결제 점검 문구는 돈이 움직이는 버튼(원장님 사정 취소·옵션을 빼는 방문 완료) 자리에 보여준다
+  const [agreedCancel, paymentPause] = await Promise.all([
+    getAgreedCancelStatus(reservation.id),
+    getPaymentPauseLabel(),
+  ]);
   const summary = visitSummary(reservation);
   // 원장님 사정으로 취소한 예약이면 시작 전까지 같이 마감된 매물을 다시 열 수 있다(S-110 [다시 열기], #787)
   const reopen =
@@ -109,6 +115,7 @@ async function ReservationContent({ params }: { params: Params }) {
           canRecord={canRecordVisit(reservation, now)}
           summary={summary}
           options={reservation.chosenOptions}
+          paymentPause={paymentPause}
         />
       </Card>
 
@@ -125,6 +132,7 @@ async function ReservationContent({ params }: { params: Params }) {
         canCancel={view === 'upcoming' || view === 'needsVisit'}
         ownerFaultAllowed={view === 'upcoming'}
         agreedCancel={agreedCancel.ok ? agreedCancel.data : null}
+        paymentPause={paymentPause}
       />
 
       <div className="grid gap-4 md:grid-cols-2">
