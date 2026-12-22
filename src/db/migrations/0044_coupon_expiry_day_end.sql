@@ -4,5 +4,5 @@
 -- 쓴 쿠폰도 늘린다: 원장님 사정으로 취소되면 원래 기한 그대로 돌려주기 때문이다(#419).
 -- 표 구조는 바꾸지 않는다(점검 없이 적용)
 UPDATE "coupons"
-SET "expires_at" = (("expires_at" AT TIME ZONE 'UTC')::date + time '23:59:59') AT TIME ZONE 'Asia/Seoul'
-WHERE "used_at" IS NULL;
+SET "expires_at" = (("expires_at" AT TIME ZONE 'Asia/Seoul')::date + time '23:59:59') AT TIME ZONE 'Asia/Seoul'
+WHERE "expires_at" < (("expires_at" AT TIME ZONE 'Asia/Seoul')::date + time '23:59:59') AT TIME ZONE 'Asia/Seoul';
