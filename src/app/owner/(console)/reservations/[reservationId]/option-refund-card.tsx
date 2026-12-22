@@ -152,7 +152,7 @@ function AnswerForm({
         const answered = await respondReservationOptionRefund({
           reservationId,
           requestId: request.id,
-          refundOptionIds: answer.refundOptionIds.slice(1),
+          refundOptionIds: answer.refundOptionIds,
           ...(needsReason ? { rejectReason: reason.trim() } : {}),
         });
         // 답했으면 서버 액션이 예약 상세를 다시 받아 답한 결과 카드로 바뀐다
