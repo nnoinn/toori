@@ -1,14 +1,10 @@
 // 재등록 안내를 받은 여러 사람(디자이너·원장님·매니저)이 거의 동시에 [예]를 누를 때를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다(MEMBER-17, S-415).
-// 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서 연결을 따로 열고, 만든 데이터를 끝에 지운다.
-// 다른 테스트와 섞이지 않게 샵을 다른 테스트(안산)에서 멀리(부산) 둔다.
+// 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, 따로 둔 DB(connectCommittedDb)에 저장하고 끝에 지운다.
 
 import { eq, inArray, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/postgres-js';
 import { authUsers } from 'drizzle-orm/supabase';
-import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
-import * as schema from '@/db/schema';
 import { menus, owners, profiles, shops, slots } from '@/db/schema';
 
 import {
@@ -17,7 +13,7 @@ import {
   testSlot,
   type TestShop,
 } from '../../../../../tests/db/fixtures';
-import { assertLocalTestDb, describeDb } from '../../../../../tests/db/test-db';
+import { type CommittedDb, connectCommittedDb, describeDb } from '../../../../../tests/db/test-db';
 import { relistSlotInDb } from './relist-store';
 
 // 매물 날짜(2026-11-01) 전날 낮. 11/01 전체가 48시간 안이라 바로 게시중이 된다
@@ -35,26 +31,15 @@ const ALREADY = {
   error: { code: 'ALREADY_RELISTED', message: '이미 다시 올렸어요' },
 };
 
-function connect() {
-  const url = process.env.TEST_DATABASE_URL!;
-  assertLocalTestDb(url);
-  // 잠금을 끝없이 기다리면 3초 뒤 실패시킨다(테스트가 멈추지 않게)
-  const client = postgres(url, {
-    max: 4,
-    onnotice: () => {},
-    connection: { lock_timeout: 3000 },
-  });
-  return drizzle(client, { schema, casing: 'snake_case' });
-}
-
 describeDb('여러 사람이 재등록 [예]를 누를 때 (실제 DB, 연결 여러 개)', () => {
-  let db: ReturnType<typeof connect>;
+  let db: CommittedDb;
   let shop: TestShop;
   /** 안내를 같이 받은 다른 사람(매니저) */
   let managerId: string;
 
   beforeAll(async () => {
-    db = connect();
+    // 잠금을 끝없이 기다리면 3초 뒤 실패시킨다(테스트가 멈추지 않게)
+    db = connectCommittedDb({ lock_timeout: 3000 });
     [shop, managerId] = await db.transaction(async (tx) => [
       await createTestShop(tx, {
         status: 'approved',

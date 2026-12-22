@@ -26,6 +26,7 @@ PR 검사가 자동으로 막는 것:
 - 규칙 문서의 돈 계산 숫자와 코드 결과가 다른 경우(`tests/docs/rule-docs.test.ts`)
 - `it.only`를 남긴 경우(PR 검사에서는 Vitest가 실패로 본다)
 - 브라우저 코드(`'use client'`)가 거쳐 가는 파일까지 따라가서 DB 코드(`src/db/`, `drizzle-orm`)를 값으로 가져오는 경우(`tests/config/client-bundle.test.ts`, 12/1)
+- 테스트 파일이 DB에 직접 접속하는 경우(ESLint, 12/22). `tests/db/test-db.ts`의 `withRollback`을 쓰고, 진짜로 저장해야 하면 `connectCommittedDb`를 쓴다
 
 매주 자동으로 보는 것(돌연변이 테스트, 11/12):
 
