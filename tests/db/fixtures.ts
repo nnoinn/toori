@@ -173,7 +173,7 @@ const SLOT_STATUS_OF = {
 
 /**
  * 매물 → 주문(결제 완료) → 예약 한 벌. 매물 상태는 예약 상태에 맞춘다. 시각은 testSlot과 같은 'HH:MM'.
- * 노쇼·취소 시각 등 예약에 더 넣을 값은 reservation으로 넘긴다.
+ * 노쇼·취소 시각 등 예약에 더 넣을 값은 reservation으로, 할인율·시간대·디자이너 등 매물에 더 넣을 값은 slotExtra로 넘긴다.
  * 예: createTestReservation(tx, shop, customerId, '09:00', '10:00', 'completed', { visitResult: 'no_show' })
  */
 export async function createTestReservation(
@@ -184,10 +184,11 @@ export async function createTestReservation(
   end: string,
   status: ReservationStatus,
   reservation: Partial<typeof reservations.$inferInsert> = {},
+  slotExtra: Partial<typeof slots.$inferInsert> = {},
 ) {
   const [slot] = await tx
     .insert(slots)
-    .values(testSlot(shop, start, end, { status: SLOT_STATUS_OF[status] }))
+    .values(testSlot(shop, start, end, { status: SLOT_STATUS_OF[status], ...slotExtra }))
     .returning();
   const [order] = await tx
     .insert(orders)
