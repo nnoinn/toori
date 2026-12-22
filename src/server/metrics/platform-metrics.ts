@@ -91,7 +91,7 @@ function kstDay(column: PgColumn): SQL<string> {
 /** 기간에 든 한국 날짜 모두. 끝 시각(to)이 0시면 그날은 넣지 않는다 */
 function kstDaysIn({ from, to }: { from: Date; to: Date }): string[] {
   const days: string[] = [];
-  for (let day = startOfKstDay(from); day <= to; day = new Date(day.getTime() + DAY_MS)) {
+  for (let day = startOfKstDay(from); day < to; day = new Date(day.getTime() + DAY_MS)) {
     days.push(kstDateKey(day));
   }
   return days;
@@ -168,7 +168,7 @@ async function readHolds(
     .where(
       and(
         happenedIn(slotHoldLogs.startedAt, period),
-        or(isNotNull(slotHoldLogs.endedAt), lt(slotHoldLogs.expiresAt, period.now)),
+        or(isNotNull(slotHoldLogs.endedAt), lte(slotHoldLogs.expiresAt, period.now)),
       ),
     );
   return row;
@@ -184,7 +184,7 @@ async function readCancellations(
       .select({ actor: reservations.cancelActor, reservations: count() })
       .from(reservations)
       .innerJoin(slots, eq(slots.id, reservations.slotId))
-      .where(happenedIn(reservations.createdAt, period))
+      .where(inPeriod(slots, period))
       .groupBy(reservations.cancelActor),
     db
       .select({ orders: count() })
@@ -223,6 +223,7 @@ async function readRatings(
         inPeriod(slots, period),
         // 방문 처리 전에 남긴 별점도 센다(방문 결과가 아직 비어 있다)
         sql`${reservations.visitResult} is distinct from 'no_show'`,
+        isNull(reservations.voidedAt),
       ),
     );
   return row;
@@ -243,6 +244,7 @@ async function readActiveShops(db: DbReader, period: PlatformMetricsPeriod): Pro
               and(
                 eq(slots.shopId, shops.id),
                 happenedIn(slots.publishAt, period),
+                isNull(slots.windowId),
                 wasPublished(slots),
               ),
             ),
@@ -272,7 +274,7 @@ async function readExposure(
   db: DbReader,
   period: PlatformMetricsPeriod,
 ): Promise<PlatformMetrics['exposure']> {
-  const bookingClosesAt = sql`${slots.startAt} - make_interval(mins => ${BOOKING_CLOSE_MINUTES}::int * 0)`;
+  const bookingClosesAt = sql`${slots.startAt} - make_interval(mins => ${BOOKING_CLOSE_MINUTES}::int)`;
   // least는 비어 있는 값을 건너뛴다
   const hiddenAt = sql`least(${reservations.createdAt}, ${slots.closedAt}, ${bookingClosesAt})`;
   const seconds = sql`greatest(extract(epoch from ${hiddenAt} - ${slots.publishAt}), 0)`;
@@ -318,7 +320,7 @@ async function readReuse(
     .innerJoin(slots, eq(slots.id, reservations.slotId))
     .innerJoin(customers, eq(customers.id, reservations.customerId))
     .innerJoin(profiles, eq(profiles.id, customers.userId))
-    .where(inArray(reservations.status, [...VISITED_RESERVATION_STATUSES, 'cancelled']))
+    .where(inArray(reservations.status, [...VISITED_RESERVATION_STATUSES]))
     .as('history');
   const who =
     scope === 'sameShop' ? sql`(${history.shopId}, ${history.person})` : sql`${history.person}`;
