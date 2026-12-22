@@ -1,4 +1,4 @@
-// 매니저 켜고 끄기와 연결 끝내기 저장 (S-415, 연결 34 #898 ③). 권한 확인은 부르는 서버 함수(members.ts, 디자이너 숨기기)가 먼저 한다.
+// 매니저 켜고 끄기와 연결 끝내기 저장 (S-415, 연결 34 #898 ③). 권한 확인은 부르는 서버 함수(members.ts, admin.ts, 디자이너 숨기기)가 먼저 한다.
 // - 모두 트랜잭션 안에서 부르고 샵 줄을 먼저 잠근다. 초대 받기·디자이너 숨기기·원장님 탈퇴와 겹쳐도 차례로 돈다
 // - 끝난 연결은 지우지 않고 끝난 시각·이유·끝낸 계정만 채운다. 역할은 요청마다 이 표에서 읽어서 다음 요청부터 바로 막힌다
 // - 연결이 끝나면 그 연결 동안 받은 원장님 쪽 알림을 알림함에서 지운다(MEMBER-12)
@@ -11,6 +11,7 @@ import type { getDb } from '@/db';
 import { designers, notifications, owners, shopMembers } from '@/db/schema';
 import type { ShopMemberEndReason } from '@/db/schema/members';
 import { fail, ok, type Result } from '@/lib/result';
+import { recordAdminAction } from '@/server/admin/action-store';
 import { AUTH_ERRORS } from '@/server/auth/require';
 import {
   DESIGNER_HIDE_ERRORS,
@@ -98,7 +99,11 @@ export async function setMemberManagerInDb(
 async function endStaff(
   tx: Tx,
   staff: Staff,
-  end: { reason: Extract<ShopMemberEndReason, 'removed' | 'left'>; endedBy: string; now: Date },
+  // 운영자가 끊은 연결에는 끝낸 원장님 쪽 계정이 없다(shop_members_ended_by_check). 누가 끊었는지는 운영자 처리 기록에 남는다
+  end: { now: Date } & (
+    | { reason: Extract<ShopMemberEndReason, 'removed' | 'left'>; endedBy: string }
+    | { reason: Extract<ShopMemberEndReason, 'admin'>; endedBy: null }
+  ),
 ): Promise<void> {
   await tx
     .update(shopMembers)
@@ -135,7 +140,7 @@ export async function previewRemoveInDb(
 /**
  * 서브관리자를 내보낸다. hideDesigner면 그 디자이너도 같이 숨긴다(S-414 숨기기와 같다). 예약된 매물은 그대로다.
  * 판매 전 매물이 있는데 listings를 고르지 않았으면 아무것도 바꾸지 않고 INVALID_INPUT.
- * 지울 사진이 있으면 그 경로를 준다. 트랜잭션이 끝난 뒤 부른 쪽이 Storage에서 지운다
+ * 같이 숨긴 디자이너가 있으면 그 id를 준다. 지울 사진이 있으면 그 경로를 주고, 트랜잭션이 끝난 뒤 부른 쪽이 Storage에서 지운다
  */
 export async function removeMemberInDb(
   tx: Tx,
@@ -148,13 +153,14 @@ export async function removeMemberInDb(
     removedBy: { userId: string; ownerId: string };
     now: Date;
   },
-): Promise<Result<{ photoPath: string | null }>> {
+): Promise<Result<{ photoPath: string | null; hiddenDesignerId: string | null }>> {
   const { shopId, memberId, listings, removedBy, now } = input;
   await lockShopRow(tx, shopId);
   const staff = await readStaff(tx, shopId, { memberId });
   if (!staff) return memberNotFound();
 
   let photoPath: string | null = null;
+  let hiddenDesignerId: string | null = null;
   if (input.hideDesigner && staff.visibleDesignerId !== null) {
     const target = { shopId, designerId: staff.visibleDesignerId };
     if (listings === undefined) {
@@ -172,9 +178,34 @@ export async function removeMemberInDb(
     });
     if (!hidden.ok) return hidden;
     photoPath = hidden.data.photoPath;
+    hiddenDesignerId = target.designerId;
   }
   await endStaff(tx, staff, { reason: 'removed', endedBy: removedBy.ownerId, now });
-  return ok({ photoPath });
+  return ok({ photoPath, hiddenDesignerId });
+}
+
+/**
+ * 운영자가 신고·분쟁 때 서브관리자의 연결을 끊는다(S-415, MEMBER-19). 운영자 처리 기록도 같은 트랜잭션에서 남긴다.
+ * 디자이너와 매물은 원장님이 정할 때까지 그대로 둔다. 원장님 줄·끝난 연결·다른 샵이면 MEMBER_NOT_FOUND
+ */
+export async function disconnectMemberInDb(
+  tx: Tx,
+  input: { shopId: string; memberId: string; adminId: string; reason: string; now: Date },
+): Promise<Result<null>> {
+  const { shopId, memberId, adminId, reason, now } = input;
+  await lockShopRow(tx, shopId);
+  const staff = await readStaff(tx, shopId, { memberId });
+  if (!staff) return memberNotFound();
+  await endStaff(tx, staff, { reason: 'admin', endedBy: null, now });
+  // 이름은 메모에 적지 않는다: 처리 기록은 지울 수 없어서 탈퇴 뒤에도 남는다. 화면은 대상 id로 이름을 읽는다
+  await recordAdminAction(tx, {
+    adminId,
+    action: 'shop_member.disconnect',
+    targetType: 'shop_member',
+    targetId: memberId,
+    memo: reason,
+  });
+  return ok(null);
 }
 
 /** 서브관리자가 샵에서 나간다. 디자이너와 매물은 원장님이 정할 때까지 그대로 둔다. 이미 끝난 연결이면 NO_SHOP */
@@ -222,7 +253,7 @@ export type LeftDesigner = { designerId: string; designerName: string; leftAt: D
 
 /**
  * 계정이 스스로 나갔고 아직 어떻게 할지 정하지 않은 디자이너(먼저 나간 순서). 원장님 대시보드의 '숨길까요?' 안내에 쓴다.
- * 디자이너마다 마지막 연결만 본다: 새 계정이 연결돼 있거나, 그 뒤 원장님이 내보냈거나, 디자이너를 숨겼으면 나오지 않는다
+ * 디자이너마다 마지막 연결만 본다: 새 계정이 연결돼 있거나, 그 뒤 원장님이 내보냈거나 운영자가 끊었거나, 디자이너를 숨겼으면 나오지 않는다
  */
 export async function selectLeftDesigners(
   db: Pick<Db, 'select' | 'selectDistinctOn'>,

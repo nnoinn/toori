@@ -1,5 +1,6 @@
 // 운영자 샵 상세의 '연결된 계정' 칸(S-415, MEMBER-19). 지금 연결된 계정과 끝난 연결을 표로 보여 준다.
-// 디자이너·매니저의 휴대폰 번호는 가려서 보여 주고 줄마다 [번호 보기]로만 전체를 본다. 원장님 번호는 위 '원장님' 칸에서 본다
+// 디자이너·매니저의 휴대폰 번호는 가려서 보여 주고 줄마다 [번호 보기]로만 전체를 본다. 원장님 번호는 위 '원장님' 칸에서 본다.
+// 지금 연결된 디자이너·매니저는 줄마다 [연결 끊기]로 끊을 수 있다(신고·분쟁 때). 원장님 줄에는 없다
 
 import type { ReactNode } from 'react';
 
@@ -10,6 +11,7 @@ import { revealShopMemberContact } from '../users/contact-actions';
 import { ContactReveal, RevealButton, RevealedValue } from '../users/contact-reveal';
 import { REVEAL_HINT } from '../users/format';
 import { labelMemberEndReason } from './format';
+import { MemberDisconnectButton } from './member-disconnect';
 import type { AdminShopMembers, ShopMemberRow } from './member-queries';
 
 export function ShopMembersView({
@@ -26,12 +28,27 @@ export function ShopMembersView({
     <div className="flex flex-col gap-4 text-sm">
       {hasPhone ? <p className="text-xs text-muted-foreground">{REVEAL_HINT}</p> : null}
       {hasStaff ? (
-        <MemberTable label="지금 연결된 계정" heads={['이름', '역할', '들어온 날', '연락처']}>
+        <MemberTable
+          label="지금 연결된 계정"
+          heads={['이름', '역할', '들어온 날', '연락처', '연결']}
+        >
           {active.map((member) => (
             <tr key={member.memberId} className="border-b last:border-0">
               <MemberCells member={member} />
               <Cell>
                 <MemberPhone shopId={shopId} member={member} />
+              </Cell>
+              <Cell>
+                {member.role === 'owner' ? (
+                  <span className="text-muted-foreground">-</span>
+                ) : (
+                  <MemberDisconnectButton
+                    shopId={shopId}
+                    memberId={member.memberId}
+                    name={member.name}
+                    roleLabel={memberRoleLabel(member)}
+                  />
+                )}
               </Cell>
             </tr>
           ))}

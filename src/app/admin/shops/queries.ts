@@ -4,13 +4,14 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, isNotNull, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, or, type SQL, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
   adminActions,
   owners,
   payoutAccounts,
+  shopMembers,
   shopReviews,
   shops,
   type ShopStatus,
@@ -215,7 +216,22 @@ export async function selectShopForReview(
       createdAt: adminActions.createdAt,
     })
     .from(adminActions)
-    .where(and(eq(adminActions.targetType, 'shop'), eq(adminActions.targetId, shopId)))
+    .where(
+      or(
+        and(eq(adminActions.targetType, 'shop'), eq(adminActions.targetId, shopId)),
+        // 이 샵의 연결을 끊은 기록(S-415). 대상은 연결된 계정이다
+        and(
+          eq(adminActions.targetType, 'shop_member'),
+          inArray(
+            adminActions.targetId,
+            db
+              .select({ id: shopMembers.id })
+              .from(shopMembers)
+              .where(eq(shopMembers.shopId, shopId)),
+          ),
+        ),
+      ),
+    )
     .orderBy(desc(adminActions.createdAt));
 
   return {
