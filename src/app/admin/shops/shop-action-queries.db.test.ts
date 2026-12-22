@@ -3,6 +3,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
+import { formatReservationCode } from '@/components/ui/reservation-code';
 import {
   owners,
   shopActions,
@@ -105,7 +106,10 @@ describeDb('운영자 샵 상세의 샵 작업 기록 (S-415, 실제 DB)', () =>
       const entries: [ShopActionEntry, string | null][] = [
         [{ action: 'slot.create', targetId: slot.id }, '커트 11/1(일) 13:00'],
         [{ action: 'window.create', targetId: window.id }, '11/1(일) 15:00~18:00'],
-        [{ action: 'reservation.visit', targetId: reservation.id }, reservation.code],
+        [
+          { action: 'reservation.visit', targetId: reservation.id },
+          formatReservationCode(reservation.code),
+        ],
         [{ action: 'menu.update', targetId: shop.menuId }, '커트'],
         [{ action: 'designer.update', targetId: minji }, '민지'],
         [{ action: 'shop.update', targetId: shopId }, null],

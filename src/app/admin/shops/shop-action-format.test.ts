@@ -58,7 +58,7 @@ describe('대상', () => {
     expect(
       text('slot_window', { windowStartAt: start, windowEndAt: kst('2026-11-13T12:00:00') }),
     ).toBe('11/13(금) 10:00~12:00');
-    expect(text('reservation', { reservationCode: '123456789012' })).toBe('123456789012');
+    expect(text('reservation', { reservationCode: '123456789012' })).toBe('1234-5678-9012');
     expect(text('menu', { menuName: '커트' })).toBe('커트');
     expect(text('designer', { designerName: '민지' })).toBe('민지');
     expect(text('shop_invite', { inviteId: 'i-1', inviteDesignerName: '민지' })).toBe(

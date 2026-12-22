@@ -1,6 +1,7 @@
 // 운영자 샵 상세 '샵 작업 기록'(S-415, MEMBER-19)의 표시 모양과 주소. 계산만 한다.
 // 기록에는 id와 요약만 있고(src/server/shop-actions) 이름은 읽을 때 붙인다. 모르는 작업 이름·요약은 그대로 보여 주거나 비운다
 
+import { formatReservationCode } from '@/components/ui/reservation-code';
 import type { ShopActorRole } from '@/db/schema/members';
 import { formatWon } from '@/lib/format';
 import { firstParam, type SearchValue } from '@/lib/search-params';
@@ -81,7 +82,7 @@ export function shopActionTargetText(
         ? `${formatKst(values.windowStartAt)}~${formatEndTime(values.windowStartAt, values.windowEndAt)}`
         : null;
     case 'reservation':
-      return values.reservationCode;
+      return values.reservationCode && formatReservationCode(values.reservationCode);
     case 'menu':
       return values.menuName;
     case 'designer':
