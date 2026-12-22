@@ -171,6 +171,15 @@ describeDb('정가 부풀리기 의심 (실제 DB)', () => {
         listingCount: 1,
       });
 
+      const twice = await approvedShop(tx, '두 번 올린 시간대 샵');
+      await change(tx, twice.menuId, 20000, 30000, daysAgo(5));
+      await change(tx, twice.menuId, 30000, 40000, daysAgo(3));
+      await addWindow(tx, twice, 40000, daysAgo(2));
+      expect(await raiseOf(tx, twice)).toMatchObject({
+        previousListPrice: 20000,
+        raisedAt: daysAgo(3),
+      });
+
       const late = await approvedShop(tx, '7일 넘긴 시간대 샵');
       await change(tx, late.menuId, 30000, 40000, daysAgo(10));
       await addWindow(tx, late, 40000, daysAgo(3, SECOND));
