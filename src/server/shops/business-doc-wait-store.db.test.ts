@@ -257,6 +257,21 @@ describeDb('등록증 가리기 대기 줄 (실제 DB)', () => {
       });
     });
 
+    it('승인 전 샵이 그만둔 뒤 새 등록증을 저장했으면 줄이 남아 있어도 다시 받을 것이 없다(#940 리뷰)', async () => {
+      await withRollback(async (tx) => {
+        const deleted = `deleted/${FIRST}`;
+        const { shopId } = await createTestShop(tx, {
+          status: 'rejected',
+          businessDocPath: deleted,
+        });
+        await wait(tx, shopId, GAVE_UP);
+        expect(await readShopDocWait(asDb(tx), shopId)).toMatchObject({ state: 'gave_up' });
+        // 원장님 [사업자 정보] 저장은 대기 줄을 건드리지 않고 샵의 등록증만 바꾼다
+        await tx.update(shops).set({ businessDocPath: SECOND }).where(eq(shops.id, shopId));
+        expect(await readShopDocWait(asDb(tx), shopId)).toBeNull();
+      });
+    });
+
     it('끝내 가리지 못한 줄은 그만둔 시각을 주고, 탈퇴한 샵은 기다리든 그만뒀든 없다', async () => {
       await withRollback(async (tx) => {
         const approved = await createTestShop(tx, { status: 'approved', businessDocPath: SECOND });
@@ -265,7 +280,11 @@ describeDb('등록증 가리기 대기 줄 (실제 DB)', () => {
           state: 'gave_up',
           gaveUpAt: LATER,
         });
-        const pending = await createTestShop(tx, { status: 'pending', businessDocPath: SECOND });
+        // 승인 전 샵은 그만둘 때 등록증이 '지움'이 된다
+        const pending = await createTestShop(tx, {
+          status: 'pending',
+          businessDocPath: `deleted/${FIRST}`,
+        });
         await wait(tx, pending.shopId, GAVE_UP);
         expect(await readShopDocWait(asDb(tx), pending.shopId)).toMatchObject({ state: 'gave_up' });
         const withdrawn = await createTestShop(tx, { status: 'withdrawn', businessDocPath: FIRST });

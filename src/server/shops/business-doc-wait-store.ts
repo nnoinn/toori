@@ -13,6 +13,7 @@ import { and, eq, exists, isNull, ne, or, sql } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { businessDocWaits, shops } from '@/db/schema';
 import type { BusinessDocWaitReason } from '@/db/schema/shops';
+import { deletedDocOriginalPath } from '@/server/storage/paths';
 
 import { docWaitDeadline, nextDocTryAt } from './business-doc-wait-rules';
 
@@ -81,9 +82,14 @@ export async function readShopDocWait(
     .innerJoin(shops, eq(shops.id, businessDocWaits.shopId))
     .where(and(eq(businessDocWaits.shopId, shopId), ne(shops.status, 'withdrawn')));
   if (!row) return null;
-  if (row.gaveUpAt) return { state: 'gave_up', gaveUpAt: row.gaveUpAt };
-  // 승인 전 샵이 그 뒤 다른 등록증을 저장한 낡은 줄이면 기다리는 것이 없다(docWaitIsOpen과 같은 기준)
   const approved = row.status === 'approved';
+  if (row.gaveUpAt) {
+    // 승인 전 샵은 그만둘 때 등록증이 '지움'이 된다. 원장님이 그 뒤 새 등록증을 저장해도 줄은 승인할 때까지 남아서,
+    // 등록증이 아직 '지움'일 때만 다시 받아야 하는 것으로 본다(#940 리뷰). 승인된 샵은 예전 등록증을 그대로 쓴다
+    if (!approved && deletedDocOriginalPath(row.shopDocPath ?? '') === null) return null;
+    return { state: 'gave_up', gaveUpAt: row.gaveUpAt };
+  }
+  // 승인 전 샵이 그 뒤 다른 등록증을 저장한 낡은 줄이면 기다리는 것이 없다(docWaitIsOpen과 같은 기준)
   if (!approved && row.path !== row.shopDocPath) return null;
   return {
     state: 'waiting',
