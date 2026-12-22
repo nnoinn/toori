@@ -13,9 +13,10 @@ import type { ShopReviewIssue, ShopReviewReadValues, ShopReviewResult } from '@/
 
 import { decideShopReview } from './ai-review-rules';
 import type { AppliedBusinessInfo } from './business-doc-ai';
+import { isShopDocWaiting } from './business-doc-wait-store';
 import { autoApproveShop } from './review-store';
 
-type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update'>;
+type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'delete'>;
 type DbReader = Pick<Db, 'select'>;
 
 /** 사업자등록번호를 숫자만 남겨 비교한다(시드처럼 하이픈을 넣어 저장된 번호도 같은 번호로 본다, #601) */
@@ -157,7 +158,12 @@ export async function saveShopReview(
     .for('update');
   if (!shop) return null;
 
-  const decision = decideShopReview(input.issues, shop.current, input.autoApprove);
+  // AI가 읽는 사이 원장님이 다른 등록증을 저장했고 그것이 아직 가리기 전이면, 모두 맞았어도 자동 승인하지 않는다(#907)
+  const issues =
+    input.issues.length === 0 && (await isShopDocWaiting(tx, input.shopId))
+      ? [{ code: 'resident_number_waiting' }]
+      : input.issues;
+  const decision = decideShopReview(issues, shop.current, input.autoApprove);
   const [saved] = await tx
     .insert(shopReviews)
     .values({

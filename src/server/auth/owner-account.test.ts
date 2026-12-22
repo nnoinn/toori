@@ -21,6 +21,9 @@ const state = vi.hoisted(() => ({
   restorable: [false] as boolean[],
   restorableChecks: [] as [string, unknown][],
   scheduleShopReview: vi.fn(),
+  /** 입점 신청 등록증의 대기 이유와, 대기 줄에 남긴 것(#907) */
+  docWait: 'reviewing' as string | null,
+  recordIntake: vi.fn(),
 }));
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ set: state.cookieSet }) }));
@@ -43,6 +46,10 @@ vi.mock('./current-account', () => ({ getSessionUser: async () => state.user }))
 vi.mock('./account-store', () => ({ saveOwnerAccount: state.saveOwnerAccount }));
 // AI 입점 심사(A-115)는 예약했는지만 본다. 심사 자체는 src/server/shops/ai-review.test.ts가 본다
 vi.mock('@/server/shops/ai-review', () => ({ scheduleShopReview: state.scheduleShopReview }));
+vi.mock('@/server/shops/business-doc-intake', () => ({ applicationDocWait: () => state.docWait }));
+vi.mock('@/server/shops/business-doc-wait-store', () => ({
+  recordBusinessDocIntake: state.recordIntake,
+}));
 vi.mock('@/server/accounts/withdrawal-restore-store', () => ({
   hasRestorableWithdrawal: async (db: unknown, input: unknown) => {
     state.restorableChecks.push([typeof db === 'string' ? db : 'db', input]);
@@ -92,6 +99,7 @@ beforeEach(() => {
   state.geocode.mockResolvedValue({ ok: true, data: GEOCODED });
   state.saveOwnerAccount.mockResolvedValue({ ownerId: 'owner-1', shopId: 'shop-1' });
   state.nts.mockResolvedValue({ result: 'verified' });
+  state.docWait = 'reviewing';
   state.restorable = [false];
   state.restorableChecks = [];
 });
@@ -139,6 +147,26 @@ describe('createOwnerAccount', () => {
   it('저장하면 그 샵의 AI 입점 심사를 응답 뒤로 예약한다(A-115)', async () => {
     await createOwnerAccount(input());
     expect(state.scheduleShopReview).toHaveBeenCalledExactlyOnceWith('shop-1');
+  });
+
+  it("등록증은 신청을 저장하는 트랜잭션에서 '가리기 대기'로 받는다. 심사가 가릴 때까지 아무도 열지 못하게(#907)", async () => {
+    await createOwnerAccount(input());
+    expect(state.recordIntake).toHaveBeenCalledExactlyOnceWith('tx', {
+      shopId: 'shop-1',
+      path: DOC,
+      wait: 'reviewing',
+      now: new Date('2026-10-28T06:00:00Z'),
+    });
+    expect(state.recordIntake.mock.invocationCallOrder[0]).toBeLessThan(
+      state.scheduleShopReview.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('이미 원장님 계정이 있어 저장하지 않았으면 대기로 받지 않는다', async () => {
+    state.saveOwnerAccount.mockResolvedValue(null);
+    const result = await createOwnerAccount(input());
+    expect(result.ok === false && result.error.code).toBe('ALREADY_EXISTS');
+    expect(state.recordIntake).not.toHaveBeenCalled();
   });
 
   it('국세청에 숫자 10자리 번호·개업일자·대표자 이름을 보낸다(#208)', async () => {

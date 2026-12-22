@@ -25,7 +25,7 @@ const state = vi.hoisted(() => ({
   memberAuth: null as unknown,
   adminAuth: null as unknown,
   reviewStatus: 'pending' as string,
-  docRows: [] as { businessDocPath: string }[],
+  docRows: [] as { businessDocPath: string; waiting?: boolean }[],
   createSignedUploadUrl: vi.fn(),
   createSignedUrl: vi.fn(),
   bucket: vi.fn(),
@@ -293,6 +293,22 @@ describe('getBusinessDocUrl', () => {
     state.createSignedUrl.mockClear();
     expect(await getBusinessDocUrl(SHOP)).toEqual(
       fail('DOC_DELETED', '사업자등록증 파일을 지웠어요. 새 파일이 필요해요'),
+    );
+    expect(state.createSignedUrl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['운영자', { userId: 'admin-1', mode: 'admin', shopId: null, isAdmin: true }],
+    [
+      '그 샵 원장님',
+      { userId: 'owner-1', mode: 'owner', shopId: SHOP, shopRole: 'owner', isAdmin: false },
+    ],
+  ])("아직 가리지 않은 원본('가리기 대기')은 %s도 열지 못한다(AIREVIEW-12)", async (_, account) => {
+    state.account = account as typeof state.account;
+    state.docRows = [{ businessDocPath: `shops/${SHOP}/doc.jpg`, waiting: true }];
+    state.createSignedUrl.mockClear();
+    expect(await getBusinessDocUrl(SHOP)).toEqual(
+      fail('DOC_MASKING', '새 등록증을 확인하고 있어요. 확인이 끝나면 열 수 있어요'),
     );
     expect(state.createSignedUrl).not.toHaveBeenCalled();
   });

@@ -175,12 +175,21 @@ describe('maskResidentNumber 가리고 확인하기', () => {
     expect(await run(deps(reader(odd), reader()))).toEqual({ kind: 'unchecked', file: painted(1) });
   });
 
-  it('2차 모델이 원본에도 없다고 하면 운영자가 보게 한다. 첫 모델이 칠한 사진이 있으면 그것을 준다', async () => {
-    const d = deps(reader(visible(BOX)), reader(hidden));
-    expect(await run(d)).toEqual({ kind: 'unchecked', file: painted(1) });
-    expect(await run(deps(reader(), reader(hidden)), [])).toEqual({
-      kind: 'unchecked',
-      file: original,
+  it('두 모델의 답이 엇갈리면(2차 모델은 원본에 없다고 함) 가리지 못한 것이고 다시 해도 같다(12/22)', async () => {
+    const failed = { kind: 'failed', retryable: false };
+    // 첫 모델이 자리를 못 찾았을 때
+    const notFound = deps(reader(), reader(hidden));
+    expect(await run(notFound, [])).toEqual(failed);
+    expect(notFound.paint).not.toHaveBeenCalled();
+    // 첫 모델이 찾은 자리를 칠했는데도 아직 보인다고 할 때
+    expect(await run(deps(reader(visible(BOX)), reader(hidden)))).toEqual(failed);
+    // 2차 모델이 없다면서 자리를 적어도 그 자리를 칠하지 않는다
+    const odd = ok({
+      value: { residentNumberVisible: false, residentNumberBoxes: [OTHER_BOX] },
+      model: 'm',
     });
+    const withBox = deps(reader(), reader(odd));
+    expect(await run(withBox, [])).toEqual(failed);
+    expect(withBox.paint).not.toHaveBeenCalled();
   });
 });

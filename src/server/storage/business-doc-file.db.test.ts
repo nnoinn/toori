@@ -3,8 +3,9 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it, vi } from 'vitest';
 
-import { shops } from '@/db/schema';
+import { businessDocWaits, shops } from '@/db/schema';
 import type { AiFile } from '@/server/ai/read-files';
+import { recordBusinessDocIntake } from '@/server/shops/business-doc-wait-store';
 
 import { createTestShop } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
@@ -100,6 +101,52 @@ describeDb('replaceBusinessDoc 등록증 바꾸기 (실제 DB)', () => {
       expect(await docPath(tx, shopId)).toBe(newer);
       const [uploaded] = storage.upload.mock.calls[0] as unknown as [string];
       expect(storage.remove.mock.calls).toEqual([[uploaded], [ORIGINAL]]);
+    });
+  });
+});
+
+describeDb("파일을 바꾸거나 지우면 '가리기 대기'도 끝난다 (실제 DB, #907)", () => {
+  const NOW = new Date('2026-12-21T09:00:00+09:00');
+  async function waitingShop(tx: TestTx, path: string) {
+    const { shopId } = await createTestShop(tx, { businessDocPath: ORIGINAL });
+    await recordBusinessDocIntake(tx, { shopId, path, wait: 'reviewing', now: NOW });
+    return shopId;
+  }
+  const waitingPaths = async (tx: TestTx, shopId: string) =>
+    (
+      await tx
+        .select({ path: businessDocWaits.path })
+        .from(businessDocWaits)
+        .where(eq(businessDocWaits.shopId, shopId))
+    ).map((row) => row.path);
+
+  it.each<[string, (db: Db, shopId: string, storage: ReturnType<typeof fakeStorage>) => unknown]>([
+    [
+      '가린 사진으로 바꾸면',
+      (db, shopId, storage) =>
+        replaceBusinessDoc(db, { shopId, path: ORIGINAL, file: MASKED }, storage),
+    ],
+    [
+      '파일을 지우면',
+      (db, shopId, storage) => deleteBusinessDoc(db, { shopId, path: ORIGINAL }, storage),
+    ],
+  ])('%s 그 파일의 대기만 지운다. 다른 파일을 기다리면 그대로 둔다', async (_, act) => {
+    await withRollback(async (tx) => {
+      const shopId = await waitingShop(tx, ORIGINAL);
+      const newer = await waitingShop(tx, `${FOLDER}/newer.pdf`);
+      await act(tx as unknown as Db, shopId, fakeStorage());
+      await act(tx as unknown as Db, newer, fakeStorage());
+      expect(await waitingPaths(tx, shopId)).toEqual([]);
+      expect(await waitingPaths(tx, newer)).toEqual([`${FOLDER}/newer.pdf`]);
+    });
+  });
+
+  it('가린 사진을 올리지 못하면 대기를 그대로 둔다', async () => {
+    await withRollback(async (tx) => {
+      const shopId = await waitingShop(tx, ORIGINAL);
+      const input = { shopId, path: ORIGINAL, file: MASKED };
+      await replaceBusinessDoc(tx as unknown as Db, input, fakeStorage(false));
+      expect(await waitingPaths(tx, shopId)).toEqual([ORIGINAL]);
     });
   });
 });

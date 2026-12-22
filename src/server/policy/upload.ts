@@ -25,3 +25,15 @@ export const BUSINESS_DOC_URL_TTL_SECONDS = 5 * 60;
  * 가입하다 그만두면 올린 날부터, 반려 뒤 다시 냈으면 다시 낸 날부터 센다. 주민등록번호 뒷자리가 보이는 원본일 수 있어 개인정보라 오래 두지 않는다(#116)
  */
 export const BUSINESS_DOC_KEEP_DAYS = 1;
+
+/**
+ * 등록증 가리기 대기(A-115, #907 12/19 nnoinn)에서 AI 오류로 못 가린 파일을 다시 하는 때: 올린 시각부터 1시간·6시간·1일·3일·5일.
+ * 앞 시도부터 세면 마지막 시도가 7일을 넘는다
+ */
+export const BUSINESS_DOC_WAIT_RETRY_HOURS = [1, 6, 24, 72, 120] as const;
+
+/** 대기로 받은 등록증을 두는 날 수. 올린 시각부터 이만큼 지나도 가리지 못하면 원본을 지우고 다시 발급을 안내한다(#907) */
+export const BUSINESS_DOC_WAIT_DAYS = 7;
+
+/** 🟡 입점 신청 뒤 AI 심사가 중간에 멈췄다고 보고 정기 작업이 이어서 가리기까지 기다리는 분. 심사는 보통 1~2분이면 끝난다 */
+export const BUSINESS_DOC_REVIEW_WAIT_MINUTES = 30;
