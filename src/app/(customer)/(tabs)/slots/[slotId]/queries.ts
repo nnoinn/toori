@@ -85,10 +85,7 @@ export async function selectSlotDetail(
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .leftJoin(
       designers,
-      and(
-        eq(designers.id, slots.designerId),
-        eq(designers.shopId, slots.shopId),
-      ),
+      and(eq(designers.id, slots.designerId), eq(designers.shopId, slots.shopId)),
     )
     .where(
       and(
