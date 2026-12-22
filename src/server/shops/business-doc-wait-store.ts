@@ -8,13 +8,13 @@
 
 import 'server-only';
 
-import { and, eq, exists, sql } from 'drizzle-orm';
+import { and, eq, exists, isNull, ne, or, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { businessDocWaits, shops } from '@/db/schema';
 import type { BusinessDocWaitReason } from '@/db/schema/shops';
 
-import { nextDocTryAt } from './business-doc-wait-rules';
+import { docWaitDeadline, nextDocTryAt } from './business-doc-wait-rules';
 
 type Db = ReturnType<typeof getDb>;
 
@@ -32,6 +32,66 @@ export function docIsWaiting(db: Pick<Db, 'select'>) {
         ),
       ),
   );
+}
+
+/**
+ * 지금 기다리는 대기 줄인지. shops와 같이 읽는 문장의 조건으로 쓴다(운영자 대시보드·한도 경고, PR ③).
+ * 그만둔 줄, 탈퇴한 샵, 승인 전 샵의 낡은 줄(그 뒤 다른 등록증을 저장함)은 뺀다.
+ * 승인된 샵은 샵에 예전 등록증이 있고 대기 줄은 새 등록증이라 경로가 달라도 기다리는 중이다
+ */
+export function docWaitIsOpen() {
+  return and(
+    isNull(businessDocWaits.gaveUpAt),
+    ne(shops.status, 'withdrawn'),
+    or(eq(shops.status, 'approved'), eq(businessDocWaits.path, shops.businessDocPath)),
+  );
+}
+
+/** 샵 하나의 '가리기 대기' 상태. 운영자 샵 상세와 원장님 사업자 정보 화면이 같이 쓴다 */
+export type ShopDocWait =
+  /**
+   * 새 등록증의 주민등록번호 뒷자리를 아직 가리지 못해 기다린다. deadline이 지나면 정기 작업이 원본을 지운다.
+   * keepsOldDoc이면 승인된 샵이라 가릴 때까지 예전 등록증을 쓰고, 아니면 가릴 때까지 등록증을 열거나 승인할 수 없다
+   */
+  | {
+      state: 'waiting';
+      reason: BusinessDocWaitReason;
+      uploadedAt: Date;
+      deadline: Date;
+      keepsOldDoc: boolean;
+    }
+  /** 끝내 가리지 못해 새 등록증을 지웠다. 새 등록증을 받을 때까지 이 상태다(원장님에게 다시 발급 알림이 갔다) */
+  | { state: 'gave_up'; gaveUpAt: Date };
+
+/** 이 샵의 '가리기 대기' 상태. 기다리는 등록증이 없거나 탈퇴한 샵이면 null. 권한은 부르는 쪽이 확인한다 */
+export async function readShopDocWait(
+  db: Pick<Db, 'select'>,
+  shopId: string,
+): Promise<ShopDocWait | null> {
+  const [row] = await db
+    .select({
+      status: shops.status,
+      path: businessDocWaits.path,
+      reason: businessDocWaits.reason,
+      uploadedAt: businessDocWaits.uploadedAt,
+      gaveUpAt: businessDocWaits.gaveUpAt,
+      shopDocPath: shops.businessDocPath,
+    })
+    .from(businessDocWaits)
+    .innerJoin(shops, eq(shops.id, businessDocWaits.shopId))
+    .where(and(eq(businessDocWaits.shopId, shopId), ne(shops.status, 'withdrawn')));
+  if (!row) return null;
+  if (row.gaveUpAt) return { state: 'gave_up', gaveUpAt: row.gaveUpAt };
+  // 승인 전 샵이 그 뒤 다른 등록증을 저장한 낡은 줄이면 기다리는 것이 없다(docWaitIsOpen과 같은 기준)
+  const approved = row.status === 'approved';
+  if (!approved && row.path !== row.shopDocPath) return null;
+  return {
+    state: 'waiting',
+    reason: row.reason,
+    uploadedAt: row.uploadedAt,
+    deadline: docWaitDeadline(row.uploadedAt),
+    keepsOldDoc: approved,
+  };
 }
 
 /** 이 샵의 지금 등록증이 아직 가리지 않은 원본인지. 승인을 정할 때는 샵 줄을 잠근 뒤에 부른다 */
