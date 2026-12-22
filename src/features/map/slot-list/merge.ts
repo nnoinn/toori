@@ -104,6 +104,21 @@ export function mergePage<T>(input: {
   };
 }
 
+/**
+ * 비슷한 결과(C-210) 섞기: rank가 큰 것(맞는 낱말이 많은 것)부터, rank가 같으면 고른 정렬 순서로 앞에서 size개.
+ * rank가 없으면 0으로 본다. 매물은 DB가 같은 순서로 size개까지 가져온 것이라 앞 size개는 정확하다(mergePage와 같은 이유)
+ */
+export function mergeRanked<T>(
+  sort: SlotSort,
+  entries: readonly (Keyed<T> & { rank?: number })[],
+  size: number,
+): T[] {
+  return [...entries]
+    .sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0) || compareKeys(sort, a.key, b.key))
+    .slice(0, size)
+    .map((entry) => entry.item);
+}
+
 /** 지도 핀에 더할 시간대 하나 */
 export type WindowPin = {
   shopId: string;

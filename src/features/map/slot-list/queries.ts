@@ -20,6 +20,7 @@ import {
   inArray,
   lt,
   lte,
+  not,
   or,
   type SQL,
   sql,
@@ -31,23 +32,18 @@ import { favorites, shopImages, shops, slots, slotWindows } from '@/db/schema';
 import { slotStatusIs } from '@/features/slot-status/slot-status-sql';
 import { KST_TIME_ZONE } from '@/lib/time';
 import { newCustomerOnlyVisible } from '@/server/customers';
-import { categoryLabel, TIME_FILTER_RANGES } from '@/server/policy';
+import { categoryLabel, type SearchTerm, TIME_FILTER_RANGES } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
 import { listSlotWindows, notWindowSlot, type SlotWindowCard } from '@/server/slot-windows';
 import { sameTimeHeldSql } from '@/server/slots/same-time';
 
 import { EMPTY_FILTERS, type HomeFilters } from '../filters';
-import {
-  containsPattern,
-  SEARCH_SPACES,
-  type SearchKeyword,
-  serviceTypesMatching,
-} from '../search';
+import { containsPattern, SEARCH_SPACES, type SearchKeyword, searchTerms } from '../search';
 import type { LatLng, MapBounds, MapShop } from '../types';
 import { slotBadges } from './badges';
 import { encodeCursor, SLOT_PAGE_SIZE, type SlotCursor } from './cursor';
 import { shopImageUrl } from './image-url';
-import { addWindowPins, mergePage, type SortKey } from './merge';
+import { addWindowPins, type Keyed, mergePage, mergeRanked, type SortKey } from './merge';
 import type { SlotSort } from './sort';
 import type { ListItem, SlotListItem, SlotListPage, WindowListItem } from './types';
 
@@ -126,27 +122,55 @@ function filterConditions(filters: HomeFilters): (SQL | undefined)[] {
   ];
 }
 
-/** 그 칸에 단어가 들어 있는지. 칸의 띄어쓰기와 대소문자는 보지 않는다(search.ts includesWord와 같은 규칙) */
+/** 그 칸에 넓힌 말이 들어 있는지. 칸의 띄어쓰기와 대소문자는 보지 않는다(search.ts includesTerm과 같은 규칙) */
 function columnIncludesWord(column: SQLWrapper, word: string): SQL {
   return ilike(sql`translate(${column}, ${SEARCH_SPACES}, '')`, containsPattern(word));
 }
 
 /**
- * 검색어(C-210) → 조건. 단어마다 샵 이름·메뉴 이름·서비스 종류 이름·디자이너 이름(S-110) 중 한 곳에 들어 있어야 한다
- * (search.ts와 같은 규칙). 디자이너 이름이 빈 매물은 디자이너 이름으로는 맞지 않는다(null은 ilike가 거짓으로 본다)
+ * 낱말 하나가 딱 맞는 조건(search.ts wordMatches와 같은 규칙). 샵 이름·디자이너 이름(S-110)은 손님이 적은 말로,
+ * 메뉴 이름은 공통 사전으로 넓힌 말로, 서비스 종류는 그 말이 뜻하는 종류로 본다. 디자이너 이름이 빈 매물은 디자이너 이름으로는
+ * 맞지 않는다. 빈 칸(null)이 섞여도 참·거짓만 나오게 감싼다(not과 맞는 낱말 세기에 쓴다)
+ */
+function wordCondition(term: SearchTerm): SQL {
+  const [typed] = term.names;
+  const matched = or(
+    columnIncludesWord(shops.name, typed),
+    columnIncludesWord(slots.designerName, typed),
+    ...term.names.map((name) => columnIncludesWord(slots.menuName, name)),
+    term.types.length > 0 ? inArray(slots.serviceType, term.types) : undefined,
+  );
+  return sql`coalesce(${matched}, false)`;
+}
+
+/** 딱 맞는 낱말 수(비슷한 결과의 '낱말 하나라도'에서 많이 맞는 순으로 놓는다) */
+function matchedWordCount(terms: readonly SearchTerm[]): SQL<number> {
+  return sql<number>`(${sql.join(
+    terms.map((term) => sql`(case when ${wordCondition(term)} then 1 else 0 end)`),
+    sql` + `,
+  )})`.mapWith(Number);
+}
+
+/**
+ * 검색어(C-210) → 조건(search.ts matchesSearchKeyword와 같은 규칙). 낱말마다 공통 사전으로 넓혀(searchTermsOf) 모두 맞아야 한다.
+ * 검색어에 match가 있으면 비슷한 결과를 찾는다. similar: 낱말마다 딱 맞거나 그 말이 들어가는 종류이고 딱 맞지는 않는 것,
+ * atLeast: 딱 맞는 낱말이 N개 이상인 것
  */
 function keywordCondition(keyword: SearchKeyword | null | undefined): SQL | undefined {
   if (!keyword) return undefined;
+  const terms = searchTerms(keyword);
+  const { match } = keyword;
+  if (match?.kind === 'atLeast') return gte(matchedWordCount(terms), match.words);
+  const exact = and(...terms.map(wordCondition))!;
+  if (!match) return exact;
   return and(
-    ...keyword.words.map((word) => {
-      const types = serviceTypesMatching(word);
-      return or(
-        columnIncludesWord(shops.name, word),
-        columnIncludesWord(slots.menuName, word),
-        types.length > 0 ? inArray(slots.serviceType, types) : undefined,
-        columnIncludesWord(slots.designerName, word),
-      );
-    }),
+    not(exact),
+    ...terms.map((term) =>
+      or(
+        wordCondition(term),
+        term.similarTypes.length > 0 ? inArray(slots.serviceType, term.similarTypes) : undefined,
+      ),
+    ),
   );
 }
 
@@ -281,75 +305,71 @@ export type SlotPageQuery = VisibleSlotQuery & {
   shopId: string | null;
 };
 
+/** 최신순의 게시 시각. DB의 시각은 백만분의 1초까지, 커서(ISO)는 천분의 1초까지라 같은 자리로 잘라 비교한다 */
+const publishedAtMs = sql`date_trunc('milliseconds', ${slots.publishAt})`;
+
 /**
- * 목록 한 쪽(20개, D8). 매물 정렬은 DB에서 하고, 같은 정렬 값끼리는 매물 ID 순으로 순서를 정한다.
+ * 매물 정렬 순서. 같은 정렬 값끼리는 매물 ID 순이다(merge.ts compareKeys와 같은 순서).
  * 거리순만은 거리가 같으면 샵 → 시작 시각 → 매물 ID 순이다(같은 샵 매물을 붙여 시작이 빠른 순으로, 11/18 정찬형).
- * 최신순·낮은 가격순은 값이 같으면 시작 시각 → 매물 ID 순이다(한 번에 올린 매물은 게시 시각과 가격이 같다, merge.ts).
- * 범위 안 시간대(#308)는 같은 정렬 값으로 끼워 넣는다(merge.ts). 커서는 매물이든 시간대든 마지막 줄을 가리킨다
+ * 최신순·낮은 가격순은 값이 같으면 시작 시각 → 매물 ID 순이다(한 번에 올린 매물은 게시 시각과 가격이 같다, merge.ts)
+ */
+function sortOrder(sort: SlotSort, distance: SQL<number>): SQL[] {
+  switch (sort) {
+    case 'near':
+      return [asc(distance), asc(slots.shopId), asc(slots.startAt), asc(slots.id)];
+    case 'discount':
+      return [desc(slots.discountRate), asc(slots.id)];
+    case 'imminent':
+      return [asc(slots.startAt), asc(slots.id)];
+    case 'newest':
+      return [desc(publishedAtMs), asc(slots.startAt), asc(slots.id)];
+    case 'cheapest':
+      return [asc(slots.salePrice), asc(slots.startAt), asc(slots.id)];
+  }
+}
+
+/** 커서(마지막으로 본 줄) 다음부터 가져오는 조건(sortOrder 순서로 커서보다 뒤인 줄). 커서 모양이 모자라면 조건 없음 */
+function afterCursor(sort: SlotSort, distance: SQL<number>, cursor: SlotCursor): SQL | undefined {
+  switch (sort) {
+    case 'near':
+      if (!cursor.shopId || !cursor.startAt) return undefined;
+      // (거리, 샵, 시작 시각, ID)가 커서의 값보다 뒤인 줄. 행 비교는 왼쪽 값부터 차례로 비교한다
+      return sql`(${distance}, ${slots.shopId}, ${slots.startAt}, ${slots.id}) > (${float(Number(cursor.value))}, ${cursor.shopId}::uuid, ${cursor.startAt}::timestamptz, ${cursor.id}::uuid)`;
+    case 'discount': {
+      const value = Number(cursor.value);
+      return or(
+        lt(slots.discountRate, value),
+        and(eq(slots.discountRate, value), gt(slots.id, cursor.id)),
+      );
+    }
+    case 'imminent': {
+      const value = new Date(cursor.value);
+      return or(gt(slots.startAt, value), and(eq(slots.startAt, value), gt(slots.id, cursor.id)));
+    }
+    case 'newest': {
+      if (!cursor.startAt) return undefined;
+      const value = sql`${cursor.value}::timestamptz`;
+      return or(
+        lt(publishedAtMs, value),
+        and(
+          eq(publishedAtMs, value),
+          sql`(${slots.startAt}, ${slots.id}) > (${cursor.startAt}::timestamptz, ${cursor.id}::uuid)`,
+        ),
+      );
+    }
+    case 'cheapest':
+      if (!cursor.startAt) return undefined;
+      return sql`(${slots.salePrice}, ${slots.startAt}, ${slots.id}) > (${Number(cursor.value)}::int, ${cursor.startAt}::timestamptz, ${cursor.id}::uuid)`;
+  }
+}
+
+/**
+ * 목록 한 쪽(20개, D8). 매물 정렬은 DB에서 하고(sortOrder), 범위 안 시간대(#308)는 같은 정렬 값으로 끼워 넣는다(merge.ts).
+ * 커서는 매물이든 시간대든 마지막 줄을 가리킨다
  */
 export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promise<SlotListPage> {
   const distance = distanceFrom(query.origin);
   const { cursor } = query;
-
-  // 정렬 순서와, 커서(마지막으로 본 줄) 다음부터 가져오는 조건. 같은 정렬 값끼리는 ID 오름차순
-  let order: SQL[];
-  let afterCursor: SQL | undefined;
-  switch (query.sort) {
-    case 'near': {
-      order = [asc(distance), asc(slots.shopId), asc(slots.startAt), asc(slots.id)];
-      if (cursor?.shopId && cursor.startAt) {
-        // (거리, 샵, 시작 시각, ID)가 커서의 값보다 뒤인 줄. 행 비교는 왼쪽 값부터 차례로 비교한다
-        afterCursor = sql`(${distance}, ${slots.shopId}, ${slots.startAt}, ${slots.id}) > (${float(Number(cursor.value))}, ${cursor.shopId}::uuid, ${cursor.startAt}::timestamptz, ${cursor.id}::uuid)`;
-      }
-      break;
-    }
-    case 'discount': {
-      order = [desc(slots.discountRate), asc(slots.id)];
-      if (cursor) {
-        const value = Number(cursor.value);
-        afterCursor = or(
-          lt(slots.discountRate, value),
-          and(eq(slots.discountRate, value), gt(slots.id, cursor.id)),
-        );
-      }
-      break;
-    }
-    case 'imminent': {
-      order = [asc(slots.startAt), asc(slots.id)];
-      if (cursor) {
-        const value = new Date(cursor.value);
-        afterCursor = or(
-          gt(slots.startAt, value),
-          and(eq(slots.startAt, value), gt(slots.id, cursor.id)),
-        );
-      }
-      break;
-    }
-    case 'newest': {
-      // DB의 시각은 백만분의 1초까지, 커서(ISO)는 천분의 1초까지다. 같은 자리로 잘라 비교해야 다음 쪽에서 빠지는 줄이 없다
-      const publishedAt = sql`date_trunc('milliseconds', ${slots.publishAt})`;
-      order = [desc(publishedAt), asc(slots.startAt), asc(slots.id)];
-      if (cursor?.startAt) {
-        const value = sql`${cursor.value}::timestamptz`;
-        afterCursor = or(
-          lt(publishedAt, value),
-          and(
-            eq(publishedAt, value),
-            sql`(${slots.startAt}, ${slots.id}) > (${cursor.startAt}::timestamptz, ${cursor.id}::uuid)`,
-          ),
-        );
-      }
-      break;
-    }
-    case 'cheapest': {
-      order = [asc(slots.salePrice), asc(slots.startAt), asc(slots.id)];
-      if (cursor?.startAt) {
-        afterCursor = sql`(${slots.salePrice}, ${slots.startAt}, ${slots.id}) > (${Number(cursor.value)}::int, ${cursor.startAt}::timestamptz, ${cursor.id}::uuid)`;
-      }
-      break;
-    }
-  }
-
   const [rows, areaWindows] = await Promise.all([
     db
       .select(listColumns(distance, query))
@@ -359,16 +379,35 @@ export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promis
         and(
           visibleSlotConditions(query),
           query.shopId ? eq(slots.shopId, query.shopId) : undefined,
-          afterCursor,
+          cursor ? afterCursor(query.sort, distance, cursor) : undefined,
         ),
       )
-      .orderBy(...order)
+      .orderBy(...sortOrder(query.sort, distance))
       .limit(SLOT_PAGE_SIZE + 1),
     visibleWindows(db, query),
   ]);
   const windows = query.shopId
     ? areaWindows.filter((window) => window.shopId === query.shopId)
     : areaWindows;
+  const page = mergePage<ListItem>({
+    sort: query.sort,
+    ...(await keyedEntries(db, query, rows, windows)),
+    cursor,
+    size: SLOT_PAGE_SIZE,
+  });
+  return {
+    items: page.items,
+    nextCursor: page.nextCursor ? encodeCursor(page.nextCursor) : null,
+  };
+}
+
+/** 매물 줄과 시간대 카드 → 정렬 값을 붙인 목록 줄. 시간대의 게시 시각은 최신순일 때만 읽는다 */
+async function keyedEntries(
+  db: DbReader,
+  query: Pick<SlotPageQuery, 'sort' | 'origin' | 'customerId' | 'now'>,
+  rows: SlotRow[],
+  windows: SlotWindowCard[],
+): Promise<{ slots: Keyed<ListItem>[]; windows: Keyed<ListItem>[] }> {
   const [windowItems, publishTimes] = await Promise.all([
     toWindowItems(db, windows, query.origin),
     query.sort === 'newest'
@@ -378,21 +417,119 @@ export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promis
         )
       : undefined,
   ]);
-
-  const page = mergePage<ListItem>({
-    sort: query.sort,
+  return {
     slots: rows.map((row) => ({ key: slotSortKey(query.sort, row), item: toListItem(row, query) })),
     windows: windowItems.map(({ item, card }) => ({
       key: windowSortKey(query.sort, item, card, publishTimes?.get(card.windowId)),
       item,
     })),
-    cursor,
-    size: SLOT_PAGE_SIZE,
-  });
-  return {
-    items: page.items,
-    nextCursor: page.nextCursor ? encodeCursor(page.nextCursor) : null,
   };
+}
+
+/** 비슷한 결과(C-210)를 보여 주는 수 상한(🟡 20개). 매물 개수에는 세지 않고 광고 카드도 넣지 않는다 */
+export const SIMILAR_LIMIT = 20;
+
+export type SimilarQuery = VisibleSlotQuery & {
+  keyword: SearchKeyword;
+  origin: LatLng;
+  sort: SlotSort;
+  /** 딱 맞는 결과가 하나도 없었는지. 없을 때만 낱말 하나라도 맞는 매물까지 찾는다 */
+  exactEmpty: boolean;
+};
+
+/**
+ * 비슷한 결과(C-210, 12/22 nnoinn). 딱 맞는 결과를 다 보여 준 뒤 그 아래에 나눠 보여 준다. 범위·필터·로그인 조건은 딱 맞는 결과와 같다.
+ * 1. 그 말이 들어가는 종류의 다른 매물(search.ts similar, 예: "뿌염" → 염색). 고른 정렬 순서이고, 딱 맞는 결과에 나온 시간대는 뺀다
+ * 2. 딱 맞는 매물도 1도 없으면 낱말 가운데 하나라도 딱 맞는 매물(낱말이 둘 이상일 때). 🟡 맞는 낱말이 많은 순, 같으면 고른 정렬 순서다
+ * 둘 다 SIMILAR_LIMIT개까지다
+ */
+export async function selectSimilarItems(db: DbReader, query: SimilarQuery): Promise<ListItem[]> {
+  const similar = await selectSimilarByType(db, query);
+  if (similar.length > 0 || !query.exactEmpty || query.keyword.words.length < 2) return similar;
+  return selectPartialMatches(db, query);
+}
+
+async function selectSimilarByType(db: DbReader, query: SimilarQuery): Promise<ListItem[]> {
+  // 비슷한 종류가 있는 낱말이 없으면 모든 낱말이 딱 맞아야 해서 딱 맞는 결과 말고는 없다
+  if (searchTerms(query.keyword).every((term) => term.similarTypes.length === 0)) return [];
+  const distance = distanceFrom(query.origin);
+  const similar = { ...query, keyword: { ...query.keyword, match: { kind: 'similar' as const } } };
+  const [rows, windows, exactWindows] = await Promise.all([
+    db
+      .select(listColumns(distance, query))
+      .from(slots)
+      .innerJoin(shops, eq(shops.id, slots.shopId))
+      .where(visibleSlotConditions(similar))
+      .orderBy(...sortOrder(query.sort, distance))
+      .limit(SIMILAR_LIMIT),
+    visibleWindows(db, similar),
+    // 딱 맞는 결과가 비었으면 거기 나온 시간대도 없다
+    query.exactEmpty ? [] : visibleWindows(db, query),
+  ]);
+  // 딱 맞는 서비스가 있는 시간대는 딱 맞는 결과에 이미 나왔다
+  const shown = new Set(exactWindows.map((window) => window.windowId));
+  const keyed = await keyedEntries(
+    db,
+    query,
+    rows,
+    windows.filter((window) => !shown.has(window.windowId)),
+  );
+  return mergeRanked(query.sort, [...keyed.slots, ...keyed.windows], SIMILAR_LIMIT);
+}
+
+async function selectPartialMatches(db: DbReader, query: SimilarQuery): Promise<ListItem[]> {
+  const distance = distanceFrom(query.origin);
+  const matched = matchedWordCount(searchTerms(query.keyword));
+  const [rows, windows] = await Promise.all([
+    db
+      .select({ ...listColumns(distance, query), matched })
+      .from(slots)
+      .innerJoin(shops, eq(shops.id, slots.shopId))
+      .where(and(visibleSlotConditions({ ...query, keyword: null }), gte(matched, 1)))
+      .orderBy(desc(matched), ...sortOrder(query.sort, distance))
+      .limit(SIMILAR_LIMIT),
+    windowsByMatchedWords(db, query),
+  ]);
+  const matchedById = new Map<string, number>([
+    ...rows.map((row) => [row.slotId, row.matched] as const),
+    ...windows.map(({ card, words }) => [card.windowId, words] as const),
+  ]);
+  const keyed = await keyedEntries(
+    db,
+    query,
+    rows,
+    windows.map(({ card }) => card),
+  );
+  return mergeRanked(
+    query.sort,
+    [...keyed.slots, ...keyed.windows].map((entry) => ({
+      ...entry,
+      rank: matchedById.get(entry.key.id) ?? 0,
+    })),
+    SIMILAR_LIMIT,
+  );
+}
+
+/**
+ * 낱말 하나라도 딱 맞는 시간대와 맞는 낱말 수. 시간대 카드는 서비스마다 맞춰 본 것이라 수를 같이 받지 못해서,
+ * (낱말 수 - 1)개 이상부터 1개 이상까지 내려가며 부르고 처음 나온 수를 그 시간대의 수로 둔다(모두 맞는 것은 딱 맞는 결과라 없다).
+ * 카드 요약도 그때 맞은 서비스로 만든 것이다
+ */
+async function windowsByMatchedWords(
+  db: DbReader,
+  query: SimilarQuery,
+): Promise<{ card: SlotWindowCard; words: number }[]> {
+  const found = new Map<string, { card: SlotWindowCard; words: number }>();
+  for (let words = query.keyword.words.length - 1; words >= 1; words -= 1) {
+    const cards = await visibleWindows(db, {
+      ...query,
+      keyword: { ...query.keyword, match: { kind: 'atLeast', words } },
+    });
+    for (const card of cards) {
+      if (!found.has(card.windowId)) found.set(card.windowId, { card, words });
+    }
+  }
+  return [...found.values()];
 }
 
 type SlotRow = {

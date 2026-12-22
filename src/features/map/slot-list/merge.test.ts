@@ -13,6 +13,7 @@ import {
   type Keyed,
   keyCursor,
   mergePage,
+  mergeRanked,
   type WindowPin,
 } from './merge';
 import type { SlotSort } from './sort';
@@ -286,6 +287,33 @@ describe('매물과 시간대 섞기', () => {
       value: '2026-11-14T04:30:00.000Z',
       id: uuid(1),
     });
+  });
+});
+
+describe('비슷한 결과 섞기 (C-210, 12/22 nnoinn)', () => {
+  const ranked = (value: number, n: number, rank?: number) => ({ ...entry(value, n), rank });
+
+  it('맞는 낱말이 많은 것부터, 같으면 고른 정렬 순서로 앞에서 N개만', () => {
+    const entries = [
+      ranked(30, 1, 1),
+      ranked(10, 2, 2),
+      ranked(20, 3, 1),
+      ranked(50, 4, 2),
+      ranked(40, 5, 1),
+    ];
+    // 낮은 가격순: 2개 맞은 것(10원, 50원) → 1개 맞은 것(20원, 30원, 40원)
+    expect(mergeRanked('cheapest', entries, 10)).toEqual([2, 4, 3, 1, 5].map(uuid));
+    // 할인율순(큰 순)이면 같은 수 안에서 큰 값이 먼저
+    expect(mergeRanked('discount', entries, 10)).toEqual([4, 2, 5, 1, 3].map(uuid));
+    expect(mergeRanked('cheapest', entries, 3)).toEqual([2, 4, 3].map(uuid));
+  });
+
+  it('맞는 낱말 수가 없으면 고른 정렬 순서 그대로다(한 번에 정렬한 mergePage 첫 쪽과 같다)', () => {
+    const slots = [entry(10, 1), entry(30, 2), entry(50, 3)];
+    const windows = [entry(20, 4), entry(40, 5)];
+    expect(mergeRanked('cheapest', [...slots, ...windows], 4)).toEqual(
+      mergePage({ sort: 'cheapest', slots, windows, cursor: null, size: 4 }).items,
+    );
   });
 });
 

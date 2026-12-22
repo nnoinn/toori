@@ -8,8 +8,9 @@ import { resolveListArea } from '../list-area';
 import { getCustomerLocation } from '../location';
 import { findRegion } from '../regions';
 import { parseSearchKeyword } from '../search';
-import { countFilteredSlots } from './actions';
-import { countListItems } from './queries';
+import { countFilteredSlots, loadRegionSlots } from './actions';
+import { countListItems, selectSimilarItems, selectSlotPage } from './queries';
+import type { ListItem } from './types';
 
 // 필터 창의 [매물 N개 보기] 숫자(C-206, 12/19 회의). DB 조회(countListItems)는 queries.db.test.ts에서 보고,
 // 여기서는 "그 화면(지도·목록)과 같은 조건으로 세는지, 틀린 입력을 어떻게 돌려주는지"를 본다
@@ -24,6 +25,7 @@ vi.mock('../location', async (importOriginal) => ({
 vi.mock('./queries', () => ({
   countListItems: vi.fn(),
   selectMapShops: vi.fn(),
+  selectSimilarItems: vi.fn(),
   selectSlotPage: vi.fn(),
 }));
 
@@ -35,6 +37,8 @@ const accountMock = vi.mocked(getCurrentAccount);
 const locationMock = vi.mocked(getCustomerLocation);
 const areaMock = vi.mocked(resolveListArea);
 const countMock = vi.mocked(countListItems);
+const pageMock = vi.mocked(selectSlotPage);
+const similarMock = vi.mocked(selectSimilarItems);
 
 /** 계정에서 이 함수가 보는 값만 */
 const account = (mode: 'customer' | 'owner', customerId: string) =>
@@ -126,5 +130,56 @@ describe('countFilteredSlots', () => {
     });
     expect(log).toHaveBeenCalledOnce();
     log.mockRestore();
+  });
+});
+
+describe('loadRegionSlots 비슷한 결과 (C-210, 12/22 nnoinn)', () => {
+  // 화면에 그리지 않으므로 목록 줄 모양은 이 테스트에 필요 없다
+  const item = { kind: 'slot', slotId: 'a' } as ListItem;
+  const similarItem = { kind: 'slot', slotId: 'b' } as ListItem;
+
+  beforeEach(() => {
+    similarMock.mockResolvedValue([similarItem]);
+  });
+
+  it('검색 중이면 딱 맞는 결과의 마지막 쪽에만 비슷한 결과를 같이 준다', async () => {
+    // 첫 쪽이 마지막 쪽이고 딱 맞는 매물이 없다 → 낱말 하나라도 맞는 매물까지 찾게 한다
+    pageMock.mockResolvedValueOnce({ items: [], nextCursor: null });
+    const first = await loadRegionSlots({
+      search: 'region=41273&q=뿌염&sort=cheapest',
+      cursor: null,
+    });
+    expect(first).toMatchObject({ ok: true, data: { items: [], similar: [similarItem] } });
+    expect(similarMock).toHaveBeenCalledExactlyOnceWith('db', {
+      sigunguCode: '41273',
+      filters: EMPTY_FILTERS,
+      keyword: parseSearchKeyword('뿌염'),
+      customerId: 'me',
+      now: NOW,
+      origin: DANWON.center,
+      sort: 'cheapest',
+      exactEmpty: true,
+    });
+
+    // 다음 쪽이 남아 있으면 아직 찾지 않는다
+    similarMock.mockClear();
+    pageMock.mockResolvedValueOnce({ items: [item], nextCursor: 'next' });
+    const more = await loadRegionSlots({ search: 'region=41273&q=뿌염', cursor: null });
+    expect(more).toMatchObject({ ok: true, data: { similar: [] } });
+    expect(similarMock).not.toHaveBeenCalled();
+
+    // 이어 불러온 마지막 쪽이면 앞쪽에 딱 맞는 매물이 있었으므로 그 말이 들어가는 종류만 찾게 한다
+    pageMock.mockResolvedValueOnce({ items: [], nextCursor: null });
+    await loadRegionSlots({ search: 'region=41273&q=뿌염', cursor: 'next' });
+    expect(similarMock).toHaveBeenCalledWith('db', expect.objectContaining({ exactEmpty: false }));
+  });
+
+  it('검색어가 없으면 비슷한 결과를 찾지 않는다', async () => {
+    pageMock.mockResolvedValueOnce({ items: [], nextCursor: null });
+    expect(await loadRegionSlots({ search: 'region=41273', cursor: null })).toMatchObject({
+      ok: true,
+      data: { similar: [] },
+    });
+    expect(similarMock).not.toHaveBeenCalled();
   });
 });

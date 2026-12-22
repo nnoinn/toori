@@ -2,6 +2,7 @@
 
 // 지도 없는 매물 목록을 서버에서 불러온다 (#215). 범위(시·군·구)는 서버가 위치 쿠키로 정하고, 화면은 필터·정렬만 넘긴다.
 // 필터·정렬·동네가 바뀌면 다시 부르고, 그동안 이전 목록을 그대로 둔다(지도 홈과 같은 방식, result-view.ts).
+// 검색 중이면 딱 맞는 결과의 마지막 쪽과 함께 비슷한 결과(C-210)가 온다. 가장 나중에 받은 쪽의 것을 쓴다.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -19,6 +20,8 @@ type ListData = {
   nextCursor: string | null;
   serverNow: string;
   total: number | null;
+  /** 비슷한 결과(C-210). 딱 맞는 결과를 끝까지 받기 전이나 검색이 아니면 빈 목록 */
+  similar: ListItem[];
 };
 
 const LOAD_FAILED = '매물을 불러오지 못했어요. 잠시 후 다시 시도해 주세요';
@@ -62,7 +65,12 @@ export function useRegionSlots({ areaCode, search }: { areaCode: string; search:
     try {
       const result = await loadRegionSlots({ search, cursor: nextCursor });
       if (!result.ok || keyRef.current !== requestKey) return;
-      setShown((prev) => appendPage(prev, requestKey, result.data));
+      setShown((prev) => {
+        const next = appendPage(prev, requestKey, result.data);
+        return next === prev || !next
+          ? next
+          : { ...next, data: { ...next.data, similar: result.data.similar } };
+      });
     } catch {
       // 이어 불러오기가 실패하면 지금 목록은 그대로 두고, 끝에 다시 닿으면 또 부른다
     } finally {
@@ -75,6 +83,7 @@ export function useRegionSlots({ areaCode, search }: { areaCode: string; search:
     serverNow: view.data?.serverNow ?? null,
     /** 범위 안 매물 수. 처음 불러오기 전이면 null */
     total: view.data?.total ?? null,
+    similar: view.data?.similar ?? NO_ITEMS,
     status: view.initialLoading
       ? ('loading' as const)
       : view.data === null

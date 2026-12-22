@@ -18,9 +18,15 @@ import { REGION_PARAM, withLinkedRegion } from '../region-link';
 import { parseSearchKeyword, SEARCH_PARAM } from '../search';
 import type { MapBounds, MapShop } from '../types';
 import { decodeCursor } from './cursor';
-import { countListItems, selectMapShops, selectSlotPage, type HomeSlotQuery } from './queries';
+import {
+  countListItems,
+  type HomeSlotQuery,
+  selectMapShops,
+  selectSimilarItems,
+  selectSlotPage,
+} from './queries';
 import { parseSort } from './sort';
-import type { SlotListPage } from './types';
+import type { ListItem, SlotListPage } from './types';
 
 const LOAD_FAILED = '매물을 불러오지 못했어요. 잠시 후 다시 시도해 주세요';
 
@@ -142,11 +148,14 @@ async function regionQuery(params: Record<string, SearchValue>) {
 /**
  * 지도 없는 매물 목록 한 쪽(20개, #215). 범위는 화면에서 받지 않고 서버가 위치 쿠키로 정한다:
  * 고른 동네면 그 시·군·구, 내 위치면 내 위치가 속한 시·군·구(11/3 결정). 첫 쪽에는 범위 안 매물 수도 준다.
- * 검색(C-210)은 이 목록에서만 한다. 주소창 ?q= 를 다듬어(search.ts) 같은 범위·필터 안에서 거른다
+ * 검색(C-210)은 이 목록에서만 한다. 주소창 ?q= 를 다듬어(search.ts) 같은 범위·필터 안에서 거른다.
+ * 딱 맞는 결과의 마지막 쪽에는 그 아래에 보여 줄 비슷한 결과(similar)를 같이 준다. 그 밖에는 빈 목록이다
  */
 export async function loadRegionSlots(
   input: unknown,
-): Promise<Result<SlotListPage & { serverNow: string; total: number | null }>> {
+): Promise<
+  Result<SlotListPage & { serverNow: string; total: number | null; similar: ListItem[] }>
+> {
   const parsed = regionInputSchema.safeParse(input);
   if (!parsed.success) return fail('INVALID_INPUT', LOAD_FAILED);
   const { search, cursor } = parsed.data;
@@ -167,7 +176,18 @@ export async function loadRegionSlots(
       }),
       cursor ? null : countListItems(db, query),
     ]);
-    return ok({ ...page, serverNow: query.now.toISOString(), total });
+    const { keyword } = query;
+    const similar =
+      keyword && !page.nextCursor
+        ? await selectSimilarItems(db, {
+            ...query,
+            keyword,
+            origin,
+            sort,
+            exactEmpty: !cursor && page.items.length === 0,
+          })
+        : [];
+    return ok({ ...page, serverNow: query.now.toISOString(), total, similar });
   } catch (error) {
     console.error('[loadRegionSlots]', error);
     return fail('LOAD_FAILED', LOAD_FAILED);
