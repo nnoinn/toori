@@ -39,7 +39,7 @@ import type { BusyRange } from '@/server/slot-windows/starts';
 import type { SalesMetrics, SlotSales } from './types';
 import { windowMinutes, type WindowUsage } from './window-minutes';
 
-type DbReader = Pick<ReturnType<typeof getDb>, 'select' | 'selectDistinct'>;
+export type DbReader = Pick<ReturnType<typeof getDb>, 'select' | 'selectDistinct'>;
 
 export type MetricsPeriod = {
   /** 없으면 모든 샵(A-106), 있으면 그 샵만 */
@@ -82,7 +82,7 @@ export async function getSalesMetrics(db: DbReader, period: MetricsPeriod): Prom
 }
 
 /** 시작 시각이 기간 안이고, 샵을 골랐으면 그 샵 것 */
-function inPeriod(table: typeof slots | typeof slotWindows, period: MetricsPeriod): SQL {
+export function inPeriod(table: typeof slots | typeof slotWindows, period: MetricsPeriod): SQL {
   return and(
     period.shopId === undefined ? undefined : eq(table.shopId, period.shopId),
     gte(table.startAt, period.from),
@@ -91,7 +91,7 @@ function inPeriod(table: typeof slots | typeof slotWindows, period: MetricsPerio
 }
 
 /** 게시된 적 있는 것만: 게시 시각 전에 마감했으면 손님에게 보인 적이 없다 */
-function wasPublished(table: typeof slots | typeof slotWindows): SQL {
+export function wasPublished(table: typeof slots | typeof slotWindows): SQL {
   return or(isNull(table.closedAt), gte(table.closedAt, table.publishAt))!;
 }
 
