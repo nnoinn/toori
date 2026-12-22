@@ -148,7 +148,8 @@ export async function saveBusinessInfo(
         return;
       }
       // 등록증 경로를 저장한 같은 트랜잭션에서 대기를 남긴다(가렸으면 대기 줄을 지운다)
-      if (newDoc) unusedDoc = await recordBusinessDocIntake(tx, { shopId, ...newDoc, now });
+      // 일부러 틀리게(DB 테스트 확인용, 되돌린다): 대기를 남기지 않는다
+      if (newDoc && shopId === '') unusedDoc = await recordBusinessDocIntake(tx, { shopId, ...newDoc, now });
       if (options.resubmit) {
         const resubmitted = await resubmitShop(tx, shopId);
         if (!resubmitted.ok) {
