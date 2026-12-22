@@ -10,7 +10,9 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 // 초대 받기 화면 /owner/invite/[토큰] (S-415 '초대 받기', MEMBER-02·03 화면, #795).
 // - 원장님 쪽 계정이 없는 사람: 샵 이름·역할을 보고 이름·휴대폰 번호·필수 동의를 넣어 [이 샵에 들어가기].
 //   동의를 빼면 들어가지 않는다. 들어가면 그 디자이너에 연결되고 원장님에게 '…님이 들어왔어요' 알림이 간다. 쓴 링크는 다시 쓸 수 없다
-// - 디자이너로 들어오면 바로 내 디자이너 프로필 단계: 원장님이 적어 둔 직급·소개가 채워져 있고, 고쳐서 저장하면 원장님 화면(12/20, MEMBER-03·DESIGNER-08)
+// - 디자이너로 들어오면 바로 내 디자이너 프로필 단계: 원장님이 적어 둔 직급·소개가 채워져 있고, 고쳐서 저장하면 원장님 화면(12/20, MEMBER-03·DESIGNER-08).
+//   사진도 고를 수 있고 본인 사진이라 동의 체크칸은 없다. E2E의 Supabase는 Storage를 꺼 두어서 실제로 올리지는 않고 고르고 빼는 것까지 본다
+//   (올린 경로 확인·예전 사진 지우기는 account/profile/actions.test.ts, 저장은 designer-store.db.test.ts)
 // - 매니저로만 들어오면 프로필 단계 없이 바로 원장님 화면
 // - 고객으로 로그인한 사람: "지금은 손님 계정으로 들어와 있어요"와 받는 쪽 안내 → [원장님 쪽으로 로그인]은 로그아웃 뒤 원장님 쪽 로그인 화면(돌아올 곳은 이 초대)
 // 링크를 연 사람은 시드 고객 C의 로그인이다(원장님 쪽 계정이 없다). 초대는 입점이 승인된 시드 원장님 L(샘플 헤어 정왕)의 디자이너로 DB에서 만든다.
@@ -55,6 +57,12 @@ async function cleanUp() {
 
 test.beforeEach(cleanUp);
 test.afterEach(cleanUp);
+
+// 1×1 PNG. 고르면 브라우저가 줄여 미리 보여 준다
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
 
 /** 원장님이 디자이너에 적어 둔 직급·소개. 프로필 단계에 채워져 있어야 한다 */
 const OWNER_TITLE = '주니어';
@@ -127,6 +135,18 @@ test('원장님 쪽 계정이 없는 사람이 이름·번호·동의를 넣고 
   await expect(title).toHaveValue(OWNER_TITLE);
   await expect(intro).toHaveValue(OWNER_INTRO);
   await expect(page.getByRole('textbox', { name: '이름' })).toHaveCount(0);
+
+  // 사진을 고르면 미리 보이고, 본인 사진이라 원장님 창의 동의 체크칸은 없다. [사진 빼기]로 되돌린다
+  await page
+    .getByLabel('디자이너 사진 고르기')
+    .setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: PNG });
+  await expect(page.getByRole('img', { name: '새로 고른 사진' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '사진 바꾸기' })).toBeVisible();
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await page.getByRole('button', { name: '사진 빼기' }).click();
+  await expect(page.getByRole('img', { name: '새로 고른 사진' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '사진 고르기' })).toBeVisible();
+
   await title.fill('실장');
   await intro.fill('E2E 펌을 잘해요');
   await page.getByRole('button', { name: '저장하고 시작하기' }).click();
