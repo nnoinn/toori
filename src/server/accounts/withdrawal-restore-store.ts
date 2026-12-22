@@ -146,20 +146,6 @@ export async function restoreOwnerAccount(
           .set({ status: input.shopStatusBefore })
           .where(and(eq(shops.ownerId, input.ownerId), eq(shops.status, 'withdrawn')))
           .returning({ id: shops.id });
-  if (input.shopStatusBefore === null) {
-    const links = await tx.select().from(shopMembers).where(eq(shopMembers.ownerId, input.ownerId));
-    for (const { shopId, role, isManager, designerId, invitedBy } of links) {
-      await tx.insert(shopMembers).values({
-        shopId,
-        ownerId: input.ownerId,
-        role,
-        isManager,
-        designerId,
-        invitedBy,
-        joinedAt: input.now,
-      });
-    }
-  }
   if (restored.length > 0) {
     await tx.insert(shopMembers).values(
       restored.map((shop) => ({
