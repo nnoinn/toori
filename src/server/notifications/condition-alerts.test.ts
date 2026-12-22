@@ -101,6 +101,7 @@ function cond(extra: Partial<AlertCondition> = {}): AlertCondition {
     id: 'cond-1',
     weekdays: [],
     timeRanges: [],
+    minSalePrice: null,
     maxSalePrice: null,
     sigunguCode: '41273',
     category: null,
