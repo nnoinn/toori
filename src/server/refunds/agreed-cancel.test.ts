@@ -40,6 +40,8 @@ vi.mock('@/server/auth', () => ({
 vi.mock('@/db', () => ({
   getDb: () => ({ transaction: (run: (tx: string) => unknown) => run('tx') }),
 }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 vi.mock('@/lib/db-error', () => ({
   violatedConstraint: (error: unknown) => (error as { constraint?: string }).constraint,
 }));
@@ -494,5 +496,35 @@ describe('respondAgreedCancel (고객)', () => {
         message: '환불하지 못했어요. 예약은 그대로예요. 잠시 후 다시 시도해 주세요',
       },
     });
+  });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  beforeEach(() => {
+    state.request = pending();
+  });
+
+  it.each(['payments_only', 'full'])(
+    '%s이면 환불이 따르는 동의만 막고 요청은 답 기다림으로 남는다',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      expect(await respondAgreedCancel({ requestId: REQUEST, agree: true })).toMatchObject({
+        ok: false,
+        error: { code: 'MAINTENANCE' },
+      });
+      expect(state.steps).toEqual([]);
+      expect(state.alerts).toEqual([]);
+    },
+  );
+
+  it('돈이 움직이지 않는 거절과 원장님의 요청은 점검 중에도 받는다', async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
+    expect(await respondAgreedCancel({ requestId: REQUEST, agree: false })).toMatchObject({
+      ok: true,
+      data: { agreed: false },
+    });
+    expect(
+      await requestAgreedCancel({ reservationId: RESERVATION, reason: 'style_mismatch' }),
+    ).toMatchObject({ ok: true, data: { requestId: REQUEST } });
   });
 });

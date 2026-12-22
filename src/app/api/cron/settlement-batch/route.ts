@@ -4,7 +4,7 @@
 
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
-import { recordCronRun } from '@/server/cron/run-log';
+import { runCronJob } from '@/server/cron/run-job';
 import type { SettlementBatchSummary } from '@/server/cron/summaries';
 import { isCronRequest } from '@/server/cron/auth';
 import { PAYMENT_FEE_RATE } from '@/server/policy';
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   const db = getDb();
   const now = await getRequestNow();
   // 실행 기록을 남긴다(#373 ⑥). 결과는 지급일과 묶은 샵·거래 수만이다
-  const result = await recordCronRun(
+  const result = await runCronJob(
     db,
     'settlement-batch',
     now,

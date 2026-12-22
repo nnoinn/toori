@@ -38,6 +38,19 @@ describe('holdBlockReason', () => {
     ['다른 고객 홀딩 중', { holdCustomerId: 'other', holdExpiresAt: at(1) }, 'HELD_BY_OTHER'],
     ['다른 고객 홀딩이 딱 끝남', { holdCustomerId: 'other', holdExpiresAt: at(0) }, null],
     ['내 홀딩', { holdCustomerId: 'me', holdExpiresAt: at(5) }, null],
+    // 새 예약은 시작 20분 전까지만(#931)
+    ['시작까지 21분', { startAt: at(21) }, null],
+    ['시작까지 딱 20분', { startAt: at(20) }, 'SLOT_NOT_AVAILABLE'],
+    [
+      '다른 고객 홀딩 중인데 시작까지 20분',
+      { startAt: at(20), holdCustomerId: 'other', holdExpiresAt: at(5) },
+      'SLOT_NOT_AVAILABLE',
+    ],
+    [
+      '내 홀딩이면 시작까지 11분이어도',
+      { startAt: at(11), holdCustomerId: 'me', holdExpiresAt: at(1) },
+      null,
+    ],
   ])('%s → %s', (_, change, expected) => {
     expect(holdBlockReason(slot(change), 'me', NOW)).toBe(expected);
   });
@@ -47,6 +60,12 @@ describe('isMyActiveHold', () => {
   it.each<[string, Partial<CheckoutSlot>, boolean]>([
     ['내 홀딩', { holdCustomerId: 'me', holdExpiresAt: at(5) }, true],
     ['내 홀딩이 딱 끝남', { holdCustomerId: 'me', holdExpiresAt: at(0) }, false],
+    // 시작 20분 전 마감(#931)은 새 홀딩에만 건다. 결제 중이던 손님은 끝까지 결제할 수 있다
+    [
+      '내 홀딩, 시작까지 11분',
+      { startAt: at(11), holdCustomerId: 'me', holdExpiresAt: at(1) },
+      true,
+    ],
     ['다른 고객 홀딩', { holdCustomerId: 'other', holdExpiresAt: at(5) }, false],
     ['홀딩 없음', {}, false],
     [

@@ -4,7 +4,7 @@
 
 import 'server-only';
 
-import { and, eq, notLike, sql } from 'drizzle-orm';
+import { and, eq, not, notLike, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
 import { adminActions, shops } from '@/db/schema';
@@ -14,7 +14,9 @@ import { fail, ok, type Result } from '@/lib/result';
 import { markBusinessDocDeleted } from '@/server/storage/business-doc-file';
 import { DELETED_DOC_PREFIX } from '@/server/storage/paths';
 
-type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update'>;
+import { clearShopDocWait, docIsWaiting, isShopDocWaiting } from './business-doc-wait-store';
+
+type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'delete'>;
 
 /** 실패 코드와 화면 문구(#50 2장) */
 export const SHOP_REVIEW_ERRORS = {
@@ -24,6 +26,8 @@ export const SHOP_REVIEW_ERRORS = {
   SHOP_NOT_FOUND: '샵을 찾을 수 없어요',
   /** 운영자: 등록증 파일을 지운 샵을 승인하려 할 때 */
   DOC_DELETED: '등록증 파일을 지워서 승인할 수 없어요. 새 등록증을 올려 달라고 반려해 주세요',
+  /** 운영자: 등록증이 아직 '가리기 대기'인 샵을 승인하려 할 때(A-115, #907) */
+  DOC_MASKING: '새 등록증을 확인하고 있어요. 확인이 끝나면 승인할 수 있어요',
   /** 원장님: 파일을 지운 등록증 그대로 다시 신청하려 할 때 */
   DOC_REQUIRED: '앞서 낸 사업자등록증 파일은 지웠어요. 새 등록증을 올려 주세요',
 } as const;
@@ -75,7 +79,7 @@ export async function assertShopApproved(
 
 /**
  * 승인 대기인 샵을 승인·반려하고 운영자 작업 기록(admin_actions)을 남긴다. 트랜잭션 안에서 부른다.
- * 등록증 파일을 지운 샵은 승인하지 않는다(DOC_DELETED). 승인된 샵에는 등록증이 늘 있다.
+ * 등록증 파일을 지운 샵(DOC_DELETED)과 아직 가리지 않은 샵(DOC_MASKING)은 승인하지 않는다. 승인된 샵에는 가린 등록증이 늘 있다.
  * 승인 대기일 때만 바꾸는 조건을 저장 문장에 넣어서, 운영자 둘이 동시에 처리해도 한 번만 바뀐다
  */
 export async function reviewShop(
@@ -85,6 +89,8 @@ export async function reviewShop(
   ),
 ): Promise<Result<null>> {
   const rejected = input.decision === 'reject';
+  // 먼저 잠근다. 원장님이 새 등록증을 저장하는 중이면 그 저장이 끝난 뒤의 '가리기 대기'까지 보고 정한다(#907)
+  await tx.select({ id: shops.id }).from(shops).where(eq(shops.id, input.shopId)).for('update');
   const [updated] = await tx
     .update(shops)
     .set({
@@ -98,16 +104,22 @@ export async function reviewShop(
         eq(shops.id, input.shopId),
         eq(shops.status, 'pending'),
         rejected ? undefined : docNotDeleted,
+        rejected ? undefined : not(docIsWaiting(tx)),
       ),
     )
     .returning({ id: shops.id });
   if (!updated) {
     const current = await readShopReviewStatus(tx, input.shopId);
     if (!current) return fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);
-    return current.status === 'pending'
-      ? fail('DOC_DELETED', SHOP_REVIEW_ERRORS.DOC_DELETED)
-      : fail('INVALID_STATUS', SHOP_REVIEW_ERRORS.INVALID_STATUS);
+    if (current.status !== 'pending') {
+      return fail('INVALID_STATUS', SHOP_REVIEW_ERRORS.INVALID_STATUS);
+    }
+    return (await isShopDocWaiting(tx, input.shopId))
+      ? fail('DOC_MASKING', SHOP_REVIEW_ERRORS.DOC_MASKING)
+      : fail('DOC_DELETED', SHOP_REVIEW_ERRORS.DOC_DELETED);
   }
+  // 남은 줄은 지금 등록증이 아닌 예전 파일의 대기다. 승인된 샵에서는 '바꿀 새 등록증'으로 보이므로 지운다
+  if (!rejected) await clearShopDocWait(tx, input.shopId);
 
   await tx.insert(adminActions).values({
     adminId: input.adminId,
@@ -142,15 +154,16 @@ export async function deleteRejectedShopDoc(
 /**
  * AI 입점 심사(A-115)의 자동 승인. 운영자 승인(reviewShop)과 같게 승인하되 처리한 운영자를 비우고,
  * 운영자 작업 기록에 처리한 사람 없이 shop.auto_approve로 남긴다(#660 12/7). 트랜잭션 안에서 부른다.
- * 승인 대기일 때만 바꾸고, 바꿨으면 true
+ * 승인 대기이고 등록증이 '가리기 대기'가 아닐 때만 바꾸고, 바꿨으면 true
  */
 export async function autoApproveShop(tx: Db, shopId: string): Promise<boolean> {
   const [updated] = await tx
     .update(shops)
     .set({ status: 'approved', rejectionReason: null, reviewedAt: sql`now()`, reviewedBy: null })
-    .where(and(eq(shops.id, shopId), eq(shops.status, 'pending')))
+    .where(and(eq(shops.id, shopId), eq(shops.status, 'pending'), not(docIsWaiting(tx))))
     .returning({ id: shops.id });
   if (!updated) return false;
+  await clearShopDocWait(tx, shopId);
   await tx.insert(adminActions).values({
     adminId: null,
     action: SHOP_AUTO_APPROVE_ACTION,

@@ -16,6 +16,7 @@ import {
   AUTH_ERRORS,
   getCurrentAccount,
   requireAdmin,
+  requireMember,
   requireShopManager,
   requireShopOwner,
 } from '@/server/auth';
@@ -24,6 +25,7 @@ import {
   BUSINESS_DOC_URL_TTL_SECONDS,
   UPLOAD_ALLOWED_TYPES,
 } from '@/server/policy';
+import { docIsWaiting } from '@/server/shops/business-doc-wait-store';
 import { readShopReviewStatus, SHOP_REVIEW_ERRORS } from '@/server/shops/review-store';
 import { createSupabaseAdminClient } from '@/server/supabase/admin';
 
@@ -31,6 +33,7 @@ import {
   type BusinessDocOwner,
   deletedDocOriginalPath,
   newBusinessDocPath,
+  newDesignerPhotoPath,
   newShopImagePath,
   STORAGE_BUCKETS,
   STORAGE_ERRORS,
@@ -49,6 +52,26 @@ export async function createShopImageUploadUrl(
   const file = checkFile(input, UPLOAD_ALLOWED_TYPES, STORAGE_ERRORS.INVALID_FILE_TYPE);
   if (!file.ok) return file;
   return signUpload(STORAGE_BUCKETS.shopImages, newShopImagePath(auth.data.shopId, file.data));
+}
+
+/**
+ * 디자이너 계정이 자기 디자이너 사진을 올릴 주소(S-415, #929). 어느 샵·디자이너인지는 받지 않고 로그인한 계정의 연결로 정한다.
+ * 디자이너에 연결되지 않은 계정(원장님, 매니저만)은 NOT_DESIGNER. shop-images/{shopId}/designers/{designerId}/… 에 올라간다.
+ * 올린 뒤 저장하기 전에 assertDesignerPhotoPath로 경로를 확인한다(샵 사진 경로는 거절한다)
+ */
+export async function createMyDesignerPhotoUploadUrl(
+  input: FileInput,
+): Promise<Result<SignedUpload>> {
+  const auth = await requireMember();
+  if (!auth.ok) return auth;
+  const { shopId, designerId } = auth.data;
+  if (designerId === null) return fail('NOT_DESIGNER', STORAGE_ERRORS.NOT_DESIGNER);
+  const file = checkFile(input, UPLOAD_ALLOWED_TYPES, STORAGE_ERRORS.INVALID_FILE_TYPE);
+  if (!file.ok) return file;
+  return signUpload(
+    STORAGE_BUCKETS.shopImages,
+    newDesignerPhotoPath({ shopId, designerId }, file.data),
+  );
 }
 
 /**
@@ -102,7 +125,8 @@ export async function createAdminBusinessDocUploadUrl(
 
 /**
  * 사업자등록증을 잠깐 여는 주소(운영자 입점 승인 화면, 원장님 본인). 비공개 버킷이라 BUSINESS_DOC_URL_TTL_SECONDS 뒤 닫힌다.
- * 관리자이거나, 원장님 모드로 들어온 그 샵 원장님만. 같은 샵의 매니저·디자이너는 막는다(사업자 정보, S-415)
+ * 관리자이거나, 원장님 모드로 들어온 그 샵 원장님만. 같은 샵의 매니저·디자이너는 막는다(사업자 정보, S-415).
+ * 주민등록번호 뒷자리를 아직 확인하지 못한 원본('가리기 대기')은 운영자도 열지 못한다(DOC_MASKING, A-115 #907)
  */
 export async function getBusinessDocUrl(
   shopId: string,
@@ -117,8 +141,12 @@ export async function getBusinessDocUrl(
 
   const id = z.uuid().safeParse(shopId);
   if (!id.success) return fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);
-  const [shop] = await getDb()
-    .select({ businessDocPath: shops.businessDocPath })
+  const db = getDb();
+  const [shop] = await db
+    .select({
+      businessDocPath: shops.businessDocPath,
+      waiting: docIsWaiting(db).mapWith(Boolean),
+    })
     .from(shops)
     .where(eq(shops.id, id.data));
   if (!shop) return fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);
@@ -128,6 +156,7 @@ export async function getBusinessDocUrl(
   if (deletedDocOriginalPath(shop.businessDocPath) !== null) {
     return fail('DOC_DELETED', STORAGE_ERRORS.DOC_DELETED);
   }
+  if (shop.waiting) return fail('DOC_MASKING', STORAGE_ERRORS.DOC_MASKING);
 
   const now = await getRequestNow();
   const { data, error } = await createSupabaseAdminClient()

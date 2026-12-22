@@ -22,6 +22,8 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('@/db', () => ({ getDb: () => 'db' }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 const cronRuns = vi.hoisted(() => ({ jobs: [] as unknown[], fail: null as Error | null }));
 // 실행 기록(#373 ⑥)은 run-log.db.test.ts가 실제 DB로 본다. 여기서는 어느 작업 이름·시각으로 감싸는지만 본다
 vi.mock('@/server/cron/run-log', () => ({
@@ -31,6 +33,15 @@ vi.mock('@/server/cron/run-log', () => ({
     return run();
   },
 }));
+// 지난 실행 읽기는 run-history.db.test.ts, 쉰 작업 따라잡기는 catch-up.test.ts가 본다
+const history = vi.hoisted(() => ({ runs: [] as { startedAt: Date; summary: unknown }[] }));
+vi.mock('@/server/cron/run-history', () => ({
+  // 자기 작업의, 이번 실행 전 기록을 읽는지도 본다
+  readRecentRuns: async (_db: unknown, job: string, before: Date) =>
+    job === 'reminders' && before === NOW ? history.runs : [],
+}));
+const catchUp = vi.hoisted(() => vi.fn());
+vi.mock('@/server/cron/catch-up', () => ({ catchUpPausedJob: catchUp }));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/server/notifications', () => ({
   sendDueReminders: state.send,
@@ -57,6 +68,9 @@ function request(authorization?: string) {
 beforeEach(() => {
   cronRuns.jobs = [];
   cronRuns.fail = null;
+  history.runs = [];
+  catchUp.mockReset();
+  catchUp.mockResolvedValue(null);
   state.send.mockReset();
   state.send.mockResolvedValue(SUMMARY);
   state.sweep.mockReset();
@@ -98,7 +112,7 @@ describe('POST /api/cron/reminders', () => {
       visitPrompts: VISIT_PROMPTS,
       autoVisits: AUTO_VISITS,
     });
-    expect(state.send).toHaveBeenCalledWith('db', NOW);
+    expect(state.send).toHaveBeenCalledWith('db', NOW, { missedUntil: null });
     expect(state.sweep).toHaveBeenCalledWith('db', NOW);
     expect(state.escalate).toHaveBeenCalledWith('db', NOW);
     expect(state.rate).toHaveBeenCalledWith('db', NOW);
@@ -136,5 +150,47 @@ describe('실행 기록 (#373 ⑥)', () => {
   it('작업이 실패하면 그 오류가 주소까지 올라온다(예약 작업 쪽에서도 실패로 보인다)', async () => {
     cronRuns.fail = new Error('boom');
     await expect(POST(request('Bearer cron-secret-test'))).rejects.toThrow('boom');
+  });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  it('전체 점검 중에는 일하지 않고 바로 끝나고, 쉬었다는 기록만 남긴다. 쉰 작업 따라잡기도 하지 않는다', async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'full');
+    const response = await POST(request('Bearer cron-secret-test'));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ paused: true });
+    expect(cronRuns.jobs).toEqual([{ db: 'db', job: 'reminders', now: NOW }]);
+    for (const work of [state.send, state.sweep, state.escalate, state.rate, state.prompt]) {
+      expect(work).not.toHaveBeenCalled();
+    }
+    expect(state.auto).not.toHaveBeenCalled();
+    expect(catchUp).not.toHaveBeenCalled();
+  });
+
+  it("'결제만 멈춤'에는 포트원을 부르지 않는 작업이라 그대로 돈다", async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
+    await POST(request('Bearer cron-secret-test'));
+    expect(state.send).toHaveBeenCalled();
+    expect(state.auto).toHaveBeenCalled();
+  });
+
+  it('마지막으로 쉰 시각을 넘겨 그때까지 때가 지난 리마인드를 보내지 않게 한다. 그 뒤 평소처럼 돈 실행이 있어도 그렇다', async () => {
+    await POST(request('Bearer cron-secret-test'));
+    expect(state.send).toHaveBeenLastCalledWith('db', NOW, { missedUntil: null });
+
+    const pausedAt = new Date('2026-11-12T03:50:00.000Z');
+    history.runs = [
+      { startedAt: new Date('2026-11-12T03:55:00.000Z'), summary: { reminders: SUMMARY } },
+      { startedAt: pausedAt, summary: { paused: true } },
+      { startedAt: new Date('2026-11-12T03:45:00.000Z'), summary: { paused: true } },
+    ];
+    await POST(request('Bearer cron-secret-test'));
+    expect(state.send).toHaveBeenLastCalledWith('db', NOW, { missedUntil: pausedAt });
+  });
+
+  it('점검으로 쉰 작업 따라잡기는 리마인드 작업의 일을 모두 마친 뒤에 한다', async () => {
+    await POST(request('Bearer cron-secret-test'));
+    expect(catchUp).toHaveBeenCalledWith('db', NOW);
+    expect(state.auto).toHaveBeenCalledBefore(catchUp);
   });
 });

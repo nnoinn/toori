@@ -6,6 +6,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { getDb } from '@/db';
+import { businessDocWaits } from '@/db/schema';
 
 const state = vi.hoisted(() => ({
   removed: [] as string[][],
@@ -45,11 +46,15 @@ describe('cleanUpBusinessDocs', () => {
   function fakeDb(input: {
     objects?: { name: string; created_at: Date | string }[];
     refs?: { shopId: string; ownerUserId: string; path: string }[];
+    /** '가리기 대기'인 새 등록증(#907) */
+    waits?: { shopId: string; ownerUserId: string; path: string }[];
     fail?: boolean;
   }) {
+    // 샵 조회는 join에서 끝나고, 대기 조회는 where까지 간다
+    const waiting = { innerJoin: () => waiting, where: async () => input.waits ?? [] };
     const chain = {
-      from: () => chain,
-      innerJoin: async () => input.refs ?? [],
+      from: (table: unknown) =>
+        table === businessDocWaits ? waiting : { innerJoin: async () => input.refs ?? [] },
     };
     return {
       execute: async (query: SQL) => {
@@ -71,6 +76,20 @@ describe('cleanUpBusinessDocs', () => {
     });
     expect(await cleanUpBusinessDocs(db, NOW)).toEqual({ checked: 2, deleted: 1, failed: 0 });
     expect(state.removed).toEqual([['business-docs', 'users/u-quit/a.pdf']]);
+  });
+
+  it("승인된 샵이 예전 등록증을 쓰는 동안 '가리기 대기'인 새 등록증은 지우지 않는다(AIREVIEW-12)", async () => {
+    const db = fakeDb({
+      objects: [
+        { name: 'shops/s-1/current.jpg', created_at: daysAgo(90) },
+        { name: 'shops/s-1/waiting.pdf', created_at: daysAgo(5) },
+        { name: 'shops/s-1/unused.pdf', created_at: daysAgo(5) },
+      ],
+      refs: [ref('s-1', 'u-1', 'shops/s-1/current.jpg')],
+      waits: [ref('s-1', 'u-1', 'shops/s-1/waiting.pdf')],
+    });
+    expect(await cleanUpBusinessDocs(db, NOW)).toEqual({ checked: 3, deleted: 1, failed: 0 });
+    expect(state.removed).toEqual([['business-docs', 'shops/s-1/unused.pdf']]);
   });
 
   it('파일 목록은 storage.objects에서 business-docs 버킷 것만 읽는다', async () => {
