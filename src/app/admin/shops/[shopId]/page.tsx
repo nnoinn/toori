@@ -57,6 +57,8 @@ import { selectShopAiReview } from '../ai-review-queries';
 import { docWaitNotice } from '../doc-wait-format';
 import { labelPgSellerStatus, labelReviewAction, ntsCheckText } from '../format';
 import { selectAdminShopMembers } from '../member-queries';
+import { naverLink } from '../naver-link';
+import { NaverLinkButton } from '../naver-link-button';
 import { selectShopForReview, type ShopReviewDetail } from '../queries';
 import { type SameBusinessShop, selectSameBusinessShops } from '../same-business-queries';
 import { SlotControlAction } from '../slot-control-actions';
@@ -287,6 +289,8 @@ async function ReviewDetail({
               ['지역', `${detail.shop.sido} ${detail.shop.sigungu}`],
             ]}
           />
+          {/* 네이버 가격·정보와 견줄 때(#966) */}
+          <NaverLinkButton link={naverLink(detail.shop)} shopName={detail.shop.name} />
         </Section>
 
         <Section title="정산 계좌">

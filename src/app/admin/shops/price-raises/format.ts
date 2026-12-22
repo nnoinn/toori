@@ -5,6 +5,7 @@ import { formatKstDateTime } from '@/lib/time';
 import type { PriceRaise } from '@/server/admin/price-raises-store';
 
 import { daysAgoText } from '../inactive/format';
+import { type NaverLink, naverLink } from '../naver-link';
 
 export const PRICE_RAISES_PATH = '/admin/shops/price-raises';
 
@@ -36,6 +37,8 @@ export type PriceRaiseRowView = {
   menuName: string;
   shopId: string;
   shopName: string;
+  /** 네이버 가격과 견주는 링크(#966) */
+  naver: NaverLink;
   /** 정가가 바뀐 모양과 바꾼 때 */
   priceChange: string;
   raisedAt: string;
@@ -63,6 +66,7 @@ export function priceRaiseRowView(now: Date, row: PriceRaise): PriceRaiseRowView
     menuName: row.menuName,
     shopId: row.shopId,
     shopName: row.shopName,
+    naver: naverLink({ name: row.shopName, naverPlaceUrl: row.naverPlaceUrl }),
     priceChange: priceChangeText(row),
     raisedAt: formatKstDateTime(row.raisedAt),
     listedAt: row.edited ? '정가를 올린 뒤 매물을 고침' : formatKstDateTime(row.at),

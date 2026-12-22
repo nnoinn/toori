@@ -12,6 +12,7 @@ import {
   adminProfiles,
   menuPriceChanges,
   menus,
+  shops,
   slots,
   slotWindowMenus,
   slotWindows,
@@ -108,11 +109,14 @@ describeDb('정가 부풀리기 의심 (실제 DB)', () => {
         .select({ name: menus.name })
         .from(menus)
         .where(eq(menus.id, soon.menuId));
+      const naverPlaceUrl = 'https://naver.me/test1234';
+      await tx.update(shops).set({ naverPlaceUrl }).where(eq(shops.id, soon.shopId));
       expect(await raiseOf(tx, soon)).toEqual({
         menuId: soon.menuId,
         menuName: menu.name,
         shopId: soon.shopId,
         shopName: '바로 올린 샵',
+        naverPlaceUrl,
         previousListPrice: 30000,
         raisedAt: daysAgo(3),
         listPrice: 40000,
