@@ -20,7 +20,7 @@ import { interestTabHref } from './favorites/interest-tabs';
 import { LOBBY_TILES, type LobbyTileKey, PHONE_ROW_COUNT } from './lobby-rules';
 
 // 고객 홈(로비) 조각 (11/15 회의 6번, 11/20 정찬형 A안). 흰 카드는 모두 같은 모양(둥근 모서리·테두리)이다.
-// 오른쪽 상자(지도·관심 샵)는 관심 동네 상자(AreaAlert variant="side")와 같은 모양으로 맞춘다
+// 오른쪽 상자(지도·팔로우한 샵)는 관심 동네 상자(AreaAlert variant="side")와 같은 모양으로 맞춘다
 
 const CARD = 'rounded-2xl border bg-card';
 const BOX = `${CARD} flex flex-col gap-3 p-4 text-sm`;
@@ -169,20 +169,20 @@ export function LobbyMapBox() {
   );
 }
 
-/** 오른쪽 관심 샵 상자(PC, C-211). summary가 null이면 로그인하지 않았다(누르면 로그인 뒤 관심 샵 화면으로 간다) */
+/** 오른쪽 팔로우한 샵 상자(PC, C-211). summary가 null이면 로그인하지 않았다(누르면 로그인 뒤 팔로우한 샵 화면으로 간다) */
 export function LobbyFavoritesBox({ summary }: { summary: string | null }) {
   return (
     <div className={BOX}>
-      <p className={BOX_TITLE}>관심 샵</p>
+      <p className={BOX_TITLE}>팔로우한 샵</p>
       <p className="flex items-center gap-2 font-medium">
         <Heart className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        {summary ?? '로그인하면 관심 샵의 매물을 모아 볼 수 있어요'}
+        {summary ?? '로그인하면 팔로우한 샵의 매물을 모아 볼 수 있어요'}
       </p>
       <Link
         href={interestTabHref('shops')}
         className={buttonVariants({ variant: 'outline', className: 'w-full' })}
       >
-        관심 샵 매물 보기
+        팔로우한 샵 매물 보기
       </Link>
     </div>
   );

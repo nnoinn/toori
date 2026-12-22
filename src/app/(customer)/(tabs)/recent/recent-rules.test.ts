@@ -94,7 +94,7 @@ describe('최근 본 매물 기록 (C-212, 이 기기에만)', () => {
 });
 
 describe('최근 본 매물 버튼을 두는 화면', () => {
-  it('홈·매물 목록·관심 샵·내 예약·내 정보에는 두고, 매물·시간대 상세와 지도에는 두지 않는다', () => {
+  it('홈·매물 목록·관심·내 예약·내 정보에는 두고, 매물·시간대 상세와 지도에는 두지 않는다', () => {
     for (const path of ['/home', '/home/list', '/home/favorites', '/reservations', '/me']) {
       expect(showsRecentButton(path)).toBe(true);
     }

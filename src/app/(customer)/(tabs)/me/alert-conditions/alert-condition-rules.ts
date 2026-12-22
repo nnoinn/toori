@@ -146,7 +146,7 @@ export function alertConditionTags(values: AlertConditionValues): string[] {
 export const ALERT_CONDITIONS_INTRO =
   '요일·시간대·가격·동네를 정해 두면, 맞는 매물이 올라올 때 바로 알려 드려요(조건을 만들거나 고친 뒤에 올라온 매물부터).';
 
-/** 관심 동네·관심 샵 알림 동의(interest_alert)가 꺼져 있을 때. 이 자리에서 동의를 받는다(#750) */
+/** 관심 동네·팔로우한 샵 알림 동의(interest_alert)가 꺼져 있을 때. 이 자리에서 동의를 받는다(#750) */
 export const ALERT_CONDITIONS_NEEDS_CONSENT = `조건 알림은 광고성 정보라서 '${OPTIONAL_CONSENT_NAMES.interest_alert}' 수신에 동의해야 받을 수 있어요.`;
 
 /** 조건이 하나도 없을 때 */
