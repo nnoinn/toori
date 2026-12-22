@@ -63,6 +63,8 @@ export function MyProfileForm({
   /** 화면에서 먼저 검사하고, 새 사진이 있으면 올린 뒤 저장한다. 서버도 다시 검사한다 */
   function save() {
     setStatus(null);
+    // 앞에서 사진 올리기에 실패했어도 다시 저장하면 그 문구를 지운다. 이번에도 실패하면 아래에서 다시 보여 준다
+    setPhotoError(null);
     const checked = validateDesignerProfile(form);
     if (!checked.ok) {
       setErrors(checked.fieldErrors);
