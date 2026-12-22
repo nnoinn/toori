@@ -13,6 +13,11 @@ export function priceChangeText(row: { previousListPrice: number; listPrice: num
   return `${formatWon(row.previousListPrice)} → ${formatWon(row.listPrice)}`;
 }
 
+/** 정가가 오른 금액. 첫 화면 카드처럼 좁은 곳에 쓴다. 예: "+10,000원" */
+export function priceRaisedText(row: { previousListPrice: number; listPrice: number }): string {
+  return `+${formatWon(row.listPrice - row.previousListPrice)}`;
+}
+
 /**
  * 할인가를 올리기 전 정가와 견준 문구. 손님이 실제로 얼마나 싸게 사는지 본다.
  * 비율은 실제보다 커 보이지 않게 내린다. 예: 30,000원이던 메뉴의 할인가 28,000원 → "예전 정가보다 2,000원(6%) 싸요"

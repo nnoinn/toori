@@ -22,7 +22,7 @@ import { countActiveHolds } from './settlements/hold-queries';
 import { selectOutstandingPenalties } from './settlements/queries';
 import { lastSlotText } from './shops/inactive/format';
 import { selectInactiveShopsForHome } from './shops/inactive/queries';
-import { PRICE_RAISES_PATH, priceChangeText } from './shops/price-raises/format';
+import { PRICE_RAISES_PATH, priceRaisedText } from './shops/price-raises/format';
 import { countPendingShops, selectPublishPausedShops } from './shops/queries';
 
 export const metadata: Metadata = { title: '운영자' };
@@ -294,7 +294,7 @@ async function PriceRaisesCard() {
                 {row.shopName} · {row.menuName}
               </span>
               <span className="whitespace-nowrap text-muted-foreground">
-                {priceChangeText(row)}
+                {priceRaisedText(row)}
               </span>
             </li>
           ))}

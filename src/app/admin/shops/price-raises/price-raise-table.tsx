@@ -14,7 +14,7 @@ const SUB = 'text-xs text-muted-foreground';
 export function PriceRaiseTable({ rows }: { rows: PriceRaiseRowView[] }) {
   return (
     <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
-      <table className="w-full min-w-[64rem] text-sm">
+      <table className="w-full min-w-[60rem] text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
             <th className={HEAD_CELL}>샵 · 메뉴</th>

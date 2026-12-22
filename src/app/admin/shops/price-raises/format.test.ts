@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { PriceRaise } from '@/server/admin/price-raises-store';
 
-import { priceChangeText, priceRaiseRowView, realDiscountText } from './format';
+import { priceChangeText, priceRaisedText, priceRaiseRowView, realDiscountText } from './format';
 
 const NOW = new Date('2026-12-22T05:00:00Z');
 const ROW: PriceRaise = {
@@ -26,8 +26,9 @@ const ROW: PriceRaise = {
 };
 
 describe('정가 확인 문구 (A-113)', () => {
-  it('정가가 바뀐 모양은 "예전 → 지금"이다', () => {
+  it('정가가 바뀐 모양은 "예전 → 지금"이고, 첫 화면 카드에는 오른 금액만 적는다', () => {
     expect(priceChangeText(ROW)).toBe('30,000원 → 40,000원');
+    expect(priceRaisedText(ROW)).toBe('+10,000원');
   });
 
   it('할인가를 예전 정가와 견줘 얼마나 싼지, 같은지, 비싼지 적고 비율은 내린다', () => {
