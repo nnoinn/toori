@@ -80,8 +80,8 @@ export async function recordVisit(input: {
         byAdmin: false,
       },
     });
-    {
-      const optionRefund = saved.ok ? saved.data.optionRefund : undefined;
+    if (saved.ok) {
+      const { optionRefund } = saved.data;
       await recordShopActions(tx, auth.data, [
         {
           action: 'reservation.visit',
