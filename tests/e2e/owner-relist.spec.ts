@@ -127,7 +127,7 @@ test('손님이 예약을 취소하면 원장님에게 재등록 알림이 가�
   // 8. 같은 매물의 재등록 화면을 다시 열면 막힌다(같은 매물로 두 번 재등록하지 못한다, CANCEL-06)
   await page.goto(`/owner/slots/${slot.id}/relist`);
   await expect(page.getByText('재등록할 수 없어요')).toBeVisible();
-  await expect(page.getByText('이미 재등록한 매물이에요')).toBeVisible();
+  await expect(page.getByText('이미 다시 올렸어요')).toBeVisible();
   await expect(page.getByRole('button', { name: '예, 다시 올리기' })).toHaveCount(0);
 });
 

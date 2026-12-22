@@ -20,7 +20,8 @@ export type RelistProblem =
 export const RELIST_MESSAGES: Record<RelistProblem, string> = {
   SLOT_NOT_FOUND: '매물을 찾을 수 없어요',
   NOT_CANCELLED: '예약이 취소된 매물만 재등록할 수 있어요',
-  ALREADY_RELISTED: '이미 재등록한 매물이에요',
+  // 재등록 안내를 받은 다른 사람이 먼저 [예]를 눌렀을 때도 보인다(S-415, MEMBER-17)
+  ALREADY_RELISTED: '이미 다시 올렸어요',
   START_PASSED: '서비스 시작 시각이 지나서 재등록할 수 없어요',
 };
 

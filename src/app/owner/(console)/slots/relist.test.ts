@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { canRelist, relistDraftMessage, relistProblem } from './relist';
+import { canRelist, RELIST_MESSAGES, relistDraftMessage, relistProblem } from './relist';
 
 const startAt = new Date('2026-11-01T14:00:00+09:00');
 const before = new Date('2026-11-01T13:59:00+09:00');
@@ -18,6 +18,8 @@ describe('취소 시간대 재등록 (O13, S-408)', () => {
     expect(relistProblem({ ...cancelled, relistedSlotId: 'slot-2' }, before)).toBe(
       'ALREADY_RELISTED',
     );
+    // 나중에 [예]를 누른 사람에게 보이는 문구(S-415, MEMBER-17)
+    expect(RELIST_MESSAGES.ALREADY_RELISTED).toBe('이미 다시 올렸어요');
     // 시작 시각과 같으면 지난 것으로 본다(등록과 같은 기준)
     expect(relistProblem(cancelled, startAt)).toBe('START_PASSED');
     expect(canRelist(cancelled, startAt)).toBe(false);
