@@ -9,7 +9,10 @@ import {
   adminProfiles,
   disputes,
   menus,
+  owners,
   profiles,
+  shopMembers,
+  shops,
 } from '@/db/schema';
 
 import {
@@ -117,6 +120,54 @@ describeDb('운영자 기록 조회 (실제 DB)', () => {
       // 기간(한국 날짜, 둘 다 포함)
       expect(await ids({ from: '2026-11-11', to: '2026-11-13' })).toEqual(['visit.override']);
       expect(await ids({ from: '2026-11-14', to: '2026-11-14' })).toEqual(['dispute.resolve']);
+    });
+  });
+
+  it('처리 기록: 끊은 연결은 그 샵과 그 사람 이름, 상세로 열 샵을 준다. 다른 대상은 샵이 비어 있다', async () => {
+    await withRollback(async (tx) => {
+      const adminId = await createTestUser(tx);
+      const shop = await createTestShop(tx, { status: 'approved', name: '기록 샵' });
+      const [{ ownerId }] = await tx
+        .select({ ownerId: shops.ownerId })
+        .from(shops)
+        .where(eq(shops.id, shop.shopId));
+      const [staff] = await tx
+        .insert(owners)
+        .values({ userId: await createTestUser(tx), name: '김민지', phone: '000-0000-0000' })
+        .returning({ id: owners.id });
+      const [member] = await tx
+        .insert(shopMembers)
+        .values({
+          shopId: shop.shopId,
+          ownerId: staff.id,
+          role: 'staff',
+          isManager: true,
+          invitedBy: ownerId,
+        })
+        .returning({ id: shopMembers.id });
+      await tx.insert(adminActions).values([
+        {
+          adminId,
+          action: 'shop.approve',
+          targetType: 'shop',
+          targetId: shop.shopId,
+          createdAt: at('2026-12-01T10:00:00'),
+        },
+        {
+          adminId,
+          action: 'shop_member.disconnect',
+          targetType: 'shop_member',
+          targetId: member.id,
+          memo: '신고 확인',
+          createdAt: at('2026-12-22T10:00:00'),
+        },
+      ]);
+
+      const { rows } = await selectActionLogs(tx, { ...ALL, admin: adminId });
+      expect(rows.map((row) => [row.action, row.targetLabel, row.memberShopId])).toEqual([
+        ['shop_member.disconnect', '기록 샵 · 김민지', shop.shopId],
+        ['shop.approve', '기록 샵', null],
+      ]);
     });
   });
 

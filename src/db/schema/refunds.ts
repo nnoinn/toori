@@ -133,7 +133,7 @@ export const coupons = pgTable(
     // 원장님 귀책 보상일 때 원인 예약
     sourceReservationId: uuid().references((): AnyPgColumn => reservations.id),
     issuedAt: timestamptz().notNull(),
-    // 발급 + 90일(정책값)
+    // 받은 날부터 90일째(정책값) 되는 날의 한국 시간 23:59:59(couponExpiresAt, #931)
     expiresAt: timestamptz().notNull(),
     // 쓴 주문. 원장님 귀책 취소면 비워서 다시 쓸 수 있게 돌려준다
     usedOrderId: uuid().references((): AnyPgColumn => orders.id),
