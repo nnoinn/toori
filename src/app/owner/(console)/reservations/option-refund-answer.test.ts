@@ -38,9 +38,14 @@ describe('방문 완료 창에서 손님 신청에 같이 답하기 (S-111 ③)'
 
   it('신청이 없거나 이미 답했거나 운영자 확인·닫힘이면 아무것도 풀지 않는다', () => {
     const answered = { id: 'clinic', name: '클리닉', amount: 10000, result: 'refunded' as const };
+    // 운영자 확인·닫힘은 옵션에 아직 결과가 없어도 원장님이 답하지 않는다
+    const unanswered = { ...answered, result: null };
     expect(pendingRequestOptionIds(null, options)).toEqual([]);
-    for (const status of ['answered', 'admin_review', 'closed'] as const) {
-      expect(pendingRequestOptionIds({ status, options: [answered] }, options)).toEqual([]);
+    expect(pendingRequestOptionIds({ status: 'answered', options: [answered] }, options)).toEqual(
+      [],
+    );
+    for (const status of ['admin_review', 'closed'] as const) {
+      expect(pendingRequestOptionIds({ status, options: [unanswered] }, options)).toEqual([]);
     }
   });
 
