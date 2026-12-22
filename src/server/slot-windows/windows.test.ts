@@ -76,6 +76,8 @@ const state = vi.hoisted(() => ({
   windowDesigners: [] as (string | null)[],
   settingsCalls: [] as unknown[],
   queued: [] as unknown[],
+  recorded: [] as unknown[],
+  recordError: null as unknown,
 }));
 
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => state.now }));
@@ -126,6 +128,14 @@ vi.mock('./store', () => ({
   },
 }));
 
+// 샵 작업 기록(S-415 MEMBER-18). 저장과 같은 트랜잭션에서 누가 무엇을 했다고 넘기는지만 본다(실제 저장은 shop-actions의 DB 테스트)
+vi.mock('@/server/shop-actions', () => ({
+  recordShopActions: async (tx: unknown, actor: unknown, entries: unknown) => {
+    if (state.recordError) throw state.recordError;
+    state.recorded.push({ tx, actor, entries });
+  },
+}));
+
 // 조건 알림(C-604) 맞추기·보내기는 condition-alerts.test.ts가 본다. 여기서는 저장한 시간대로 불렀는지만
 vi.mock('@/server/notifications/condition-alerts', () => ({
   queueConditionAlerts: (input: unknown) => state.queued.push(input),
@@ -153,6 +163,8 @@ beforeEach(() => {
   state.inserted = [];
   state.insertError = null;
   state.queued = [];
+  state.recorded = [];
+  state.recordError = null;
   state.closed = [];
   state.closeOutcome = { ok: true, closedAt: NOW, keptSlots: [] };
   state.now = NOW;
@@ -223,6 +235,43 @@ describe('createSlotWindows (원장님)', () => {
       },
     ]);
     expect(state.queued).toEqual([{ windowIds: ['window-1', 'window-2'] }]);
+  });
+
+  it('올린 시간대마다 샵 작업 기록을 같은 트랜잭션에서 한 줄씩 남긴다(MEMBER-18)', async () => {
+    state.owner = ok({ ...OWNER, role: 'manager' });
+    await createSlotWindows(SHOP, input);
+    expect(state.recorded).toEqual([
+      {
+        tx: 'tx',
+        actor: { ...OWNER, role: 'manager' },
+        entries: [
+          {
+            action: 'window.create',
+            targetId: 'window-1',
+            detail: {
+              startAt: at('10:00', 13).toISOString(),
+              endAt: at('12:00', 13).toISOString(),
+              menuCount: 2,
+            },
+          },
+          {
+            action: 'window.create',
+            targetId: 'window-2',
+            detail: {
+              startAt: at('13:00', 13).toISOString(),
+              endAt: at('18:00', 13).toISOString(),
+              menuCount: 2,
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('샵 작업 기록을 남기지 못하면 성공으로 끝내지 않고 조건 알림도 예약하지 않는다(MEMBER-18)', async () => {
+    state.recordError = new Error('기록 실패');
+    await expect(createSlotWindows(SHOP, input)).rejects.toThrow('기록 실패');
+    expect(state.queued).toEqual([]);
   });
 
   it('확인 뒤 다른 요청이 같은 시간을 먼저 저장해서 DB가 막으면 WINDOW_OVERLAP, 다른 DB 오류는 그대로 던진다', async () => {
@@ -372,6 +421,39 @@ describe('getLastWindowSettings·closeSlotWindow (원장님)', () => {
         ],
       }),
     );
+  });
+
+  it('마감: 사유와 남긴 칸 수로 샵 작업 기록을 같은 트랜잭션에서 한 줄 남긴다. 막히면 남기지 않는다(MEMBER-18)', async () => {
+    state.owner = ok(DESIGNER);
+    state.windowDesigners = ['seoyeon'];
+    await closeSlotWindow(SHOP, { windowId, reason: 'mistake' });
+    state.windowDesigners = ['minji'];
+    state.closeOutcome = { ok: false, code: 'WINDOW_CLOSED' };
+    await closeSlotWindow(SHOP, { windowId, reason: 'mistake' });
+    expect(state.recorded).toEqual([]);
+
+    const kept = {
+      slotId: 'slot-1',
+      startAt: at('14:00', 13),
+      endAt: at('15:00', 13),
+      menuName: '커트',
+      holdExpiresAt: at('12:07'),
+    };
+    state.closeOutcome = { ok: true, closedAt: NOW, keptSlots: [kept] };
+    await closeSlotWindow(SHOP, { windowId, reason: 'mistake' });
+    expect(state.recorded).toEqual([
+      {
+        tx: 'tx',
+        actor: DESIGNER,
+        entries: [
+          {
+            action: 'window.close',
+            targetId: windowId,
+            detail: { reason: 'mistake', keptSlotCount: 1 },
+          },
+        ],
+      },
+    ]);
   });
 
   it('지난 설정: 부른 계정을 넘겨서 디자이너면 자기 서비스만 읽는다', async () => {
