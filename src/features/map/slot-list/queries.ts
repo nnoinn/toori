@@ -23,6 +23,7 @@ import {
   or,
   type SQL,
   sql,
+  type SQLWrapper,
 } from 'drizzle-orm';
 
 import { getDb } from '@/db';
@@ -36,7 +37,12 @@ import { listSlotWindows, notWindowSlot, type SlotWindowCard } from '@/server/sl
 import { sameTimeHeldSql } from '@/server/slots/same-time';
 
 import { EMPTY_FILTERS, type HomeFilters } from '../filters';
-import { containsPattern, type SearchKeyword, serviceTypesMatching } from '../search';
+import {
+  containsPattern,
+  SEARCH_SPACES,
+  type SearchKeyword,
+  serviceTypesMatching,
+} from '../search';
 import type { LatLng, MapBounds, MapShop } from '../types';
 import { slotBadges } from './badges';
 import { encodeCursor, SLOT_PAGE_SIZE, type SlotCursor } from './cursor';
@@ -120,6 +126,11 @@ function filterConditions(filters: HomeFilters): (SQL | undefined)[] {
   ];
 }
 
+/** 그 칸에 단어가 들어 있는지. 칸의 띄어쓰기와 대소문자는 보지 않는다(search.ts includesWord와 같은 규칙) */
+function columnIncludesWord(column: SQLWrapper, word: string): SQL {
+  return ilike(sql`translate(${column}, ${SEARCH_SPACES}, '')`, containsPattern(word));
+}
+
 /**
  * 검색어(C-210) → 조건. 단어마다 샵 이름·메뉴 이름·서비스 종류 이름·디자이너 이름(S-110) 중 한 곳에 들어 있어야 한다
  * (search.ts와 같은 규칙). 디자이너 이름이 빈 매물은 디자이너 이름으로는 맞지 않는다(null은 ilike가 거짓으로 본다)
@@ -128,13 +139,12 @@ function keywordCondition(keyword: SearchKeyword | null | undefined): SQL | unde
   if (!keyword) return undefined;
   return and(
     ...keyword.words.map((word) => {
-      const pattern = containsPattern(word);
       const types = serviceTypesMatching(word);
       return or(
-        ilike(shops.name, pattern),
-        ilike(slots.menuName, pattern),
+        columnIncludesWord(shops.name, word),
+        columnIncludesWord(slots.menuName, word),
         types.length > 0 ? inArray(slots.serviceType, types) : undefined,
-        ilike(slots.designerName, pattern),
+        columnIncludesWord(slots.designerName, word),
       );
     }),
   );

@@ -3,6 +3,7 @@
 // 찾는 곳: 샵 이름, 메뉴 이름(원장님이 정한 이름), 서비스 종류 이름(커트·펌 같은 고정 목록, 정책값), 디자이너 이름(S-110).
 // 띄어 쓴 단어는 모두 맞아야 한다(단어마다 네 곳 중 한 곳에 들어 있으면 된다).
 // 예: "한대앞 펌" → 샵 이름에 '한대앞'이 있고 메뉴나 서비스 종류에 '펌'이 있는 매물, "지수 커트" → 지수(디자이너 이름)의 커트
+// 찾는 곳의 띄어쓰기와 대소문자는 보지 않는다(12/19 회의). 예: "샘플헤어" → 샵 이름 '샘플 헤어', "여성커트" → 메뉴 '여성 커트'
 
 import { SERVICE_TYPES_BY_CATEGORY, type ServiceType } from '@/server/policy';
 
@@ -36,10 +37,18 @@ export function containsPattern(word: string): string {
   return `%${word.replace(/[\\%_]/g, '\\$&')}%`;
 }
 
+/**
+ * 찾는 곳에서 지우고 보는 빈칸. JS의 \s와 같은 글자 전부다(search.test.ts가 지킨다).
+ * DB(slot-list/queries.ts)는 이 글자들을 지우고 본다. DB의 \s는 서버 언어 설정마다 범위가 달라서 글자를 직접 적었다
+ */
+export const SEARCH_SPACES =
+  '\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+
 const ALL_SERVICE_TYPES = Object.values(SERVICE_TYPES_BY_CATEGORY).flat();
 
+/** 그 글자에 단어가 들어 있는지. 글자의 빈칸과 대소문자는 보지 않는다(단어에는 빈칸이 없다). DB 조건도 같은 규칙이다 */
 function includesWord(text: string, word: string): boolean {
-  return text.toLowerCase().includes(word.toLowerCase());
+  return text.replace(/\s/g, '').toLowerCase().includes(word.toLowerCase());
 }
 
 /** 이름에 그 단어가 들어 있는 서비스 종류. 예: "펌" → 펌, 속눈썹 펌 */

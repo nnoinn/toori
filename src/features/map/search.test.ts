@@ -6,6 +6,7 @@ import {
   parseSearchKeyword,
   SEARCH_MAX_LENGTH,
   SEARCH_MAX_WORDS,
+  SEARCH_SPACES,
   serviceTypesMatching,
 } from './search';
 
@@ -87,6 +88,46 @@ describe('검색어 맞추기 (C-210)', () => {
     expect(matchesSearchKeyword(parseSearchKeyword('toori')!, { shopName: 'Toori Hair' })).toBe(
       true,
     );
+    expect(matchesSearchKeyword(parseSearchKeyword('TOORI')!, { shopName: 'Toori Hair' })).toBe(
+      true,
+    );
+  });
+
+  it('띄어쓰기를 가리지 않는다(12/19 회의): 붙여 쓴 검색어가 띄어 쓴 샵·메뉴·디자이너·서비스 종류 이름에 맞는다', () => {
+    const slot = {
+      shopName: '샘플 헤어 한대앞',
+      menuName: '여성 커트',
+      serviceType: 'lash_perm',
+      designerName: '김 지수',
+    };
+    expect(matchesSearchKeyword(parseSearchKeyword('샘플헤어')!, slot)).toBe(true);
+    expect(matchesSearchKeyword(parseSearchKeyword('여성커트')!, slot)).toBe(true);
+    expect(matchesSearchKeyword(parseSearchKeyword('김지수')!, slot)).toBe(true);
+    // 서비스 종류 이름은 '속눈썹 펌'(정책값)
+    expect(matchesSearchKeyword(parseSearchKeyword('속눈썹펌')!, slot)).toBe(true);
+    // 영문은 띄어쓰기·대소문자 모두 보지 않는다
+    expect(matchesSearchKeyword(parseSearchKeyword('toorihair')!, { shopName: 'Toori Hair' })).toBe(
+      true,
+    );
+    // 이름이 붙어 있으면 띄어 쓴 검색어도 맞는다
+    expect(matchesSearchKeyword(parseSearchKeyword('샘플 헤어')!, { shopName: '샘플헤어' })).toBe(
+      true,
+    );
+    // 붙여 쓴 단어도 모두 맞아야 한다
+    expect(matchesSearchKeyword(parseSearchKeyword('샘플헤어 여성커트')!, slot)).toBe(true);
+    expect(matchesSearchKeyword(parseSearchKeyword('샘플헤어 남성커트')!, slot)).toBe(false);
+  });
+
+  it('띄어쓰기를 지워도 여러 칸을 이어 붙여 찾지는 않는다(샵 이름 끝 + 메뉴 이름 앞)', () => {
+    const slot = { shopName: '샘플 헤어', menuName: '여성 커트' };
+    expect(matchesSearchKeyword(parseSearchKeyword('헤어여성')!, slot)).toBe(false);
+  });
+
+  it('DB에서 지우는 빈칸(SEARCH_SPACES)은 메모리에서 지우는 빈칸(\\s)과 같은 글자다', () => {
+    const spaces = Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code)).filter(
+      (char) => /\s/.test(char),
+    );
+    expect(SEARCH_SPACES).toBe(spaces.join(''));
   });
 
   it('메뉴 이름·서비스 종류·디자이너 이름을 모르면 샵 이름으로만 본다', () => {

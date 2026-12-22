@@ -410,6 +410,58 @@ describeDb('홈 목록·지도 조회', () => {
     });
   });
 
+  it('검색(C-210): 띄어쓰기와 대소문자를 가리지 않는다. 샵·메뉴·디자이너·서비스 종류 이름과 시간대 모두 같은 규칙이다(12/19 회의)', async () => {
+    await withRollback(async (tx) => {
+      const spaced = await createTestShop(tx, { status: 'approved', name: '테스트 Toori 헤어' });
+      const other = await createTestShop(tx, { status: 'approved', name: '테스트 다른 네일' });
+      // 빈칸은 보통 빈칸뿐 아니라 붙여 넣기에서 섞이는 줄바꿈 없는 빈칸(U+00A0)·전각 빈칸(U+3000)도 지우고 본다
+      const cut = await insertSlot(tx, spaced, '10:00', '11:00', {
+        ...(await designerNamed(tx, spaced.shopId, '김 지수')),
+        menuName: '여성\u00a0커트\u3000A',
+      });
+      const lash = await insertSlot(tx, other, '12:00', '13:00', {
+        serviceType: 'lash_perm',
+        menuName: '컬 올리기',
+      });
+      const [window] = await tx
+        .insert(slotWindows)
+        .values({
+          shopId: spaced.shopId,
+          startAt: new Date('2026-11-01T13:00:00+09:00'),
+          endAt: new Date('2026-11-01T18:00:00+09:00'),
+          publishAt: new Date('2026-10-30T13:00:00+09:00'),
+          status: 'published',
+          createdBy: spaced.createdBy,
+        })
+        .returning();
+      await tx.insert(slotWindowMenus).values({
+        windowId: window.id,
+        menuId: spaced.menuId,
+        serviceType: 'cut',
+        menuName: '남성 커트',
+        listPrice: 20000,
+        durationMinutes: 60,
+        discountRate: 10,
+        salePrice: 18000,
+      });
+
+      const search = async (text: string) =>
+        ids((await page(tx, { sort: 'imminent', keyword: parseSearchKeyword(text) })).items);
+
+      // 샵 이름 '테스트 Toori 헤어': 붙여 쓰고 대소문자를 바꿔도 매물과 시간대가 같이 나온다
+      expect(await search('toori헤어')).toEqual([cut.id, window.id]);
+      expect(await search('테스트TOORI')).toEqual([cut.id, window.id]);
+      // 메뉴 이름
+      expect(await search('여성커트a')).toEqual([cut.id]);
+      expect(await search('남성커트')).toEqual([window.id]);
+      // 디자이너 이름 '김 지수', 서비스 종류 이름 '속눈썹 펌'
+      expect(await search('김지수')).toEqual([cut.id]);
+      expect(await search('속눈썹펌')).toEqual([lash.id]);
+      // 여러 칸을 이어 붙여 찾지는 않는다(샵 이름 끝 '헤어' + 메뉴 이름 앞 '여성')
+      expect(await search('헤어여성')).toEqual([]);
+    });
+  });
+
   it('검색(C-210): 시간대 카드도 서비스 이름·종류로 찾고, 카드 요약은 검색어에 맞는 서비스로만 만든다(#628)', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved', name: '테스트 시간대 헤어' });
