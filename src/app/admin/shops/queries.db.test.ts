@@ -1,9 +1,10 @@
 // 입점 심사 조회(A-101)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 목록 상태별·정렬, 상세 필드(계좌는 뒷자리만), 심사 기록을 본다. 다른 테스트의 샵이 같은 DB에 있을 수 있어서 내가 만든 샵만 골라 본다.
 
+import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { adminActions, payoutAccounts } from '@/db/schema';
+import { adminActions, payoutAccounts, shopMembers } from '@/db/schema';
 
 import { createTestShop, createTestUser } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../tests/db/test-db';
@@ -89,6 +90,7 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
         status: 'rejected',
         rejectionReason: '등록증이 흐려요',
         reviewedAt: at('2026-10-10T00:00:00Z'),
+        naverPlaceUrl: 'https://naver.me/test1234',
       });
       await tx.insert(payoutAccounts).values({
         shopId: shop.shopId,
@@ -129,7 +131,13 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
           businessDocPath: 'test/business-doc.pdf',
         },
         owner: { id: expect.any(String), name: '테스트 원장', phone: '000-0000-0000' },
-        shop: { name: '테스트 미용실', category: 'hair', sido: '경기', sigungu: '안산시 단원구' },
+        shop: {
+          name: '테스트 미용실',
+          category: 'hair',
+          sido: '경기',
+          sigungu: '안산시 단원구',
+          naverPlaceUrl: 'https://naver.me/test1234',
+        },
         payout: {
           bankCode: '088',
           accountLast4: '6789',
@@ -140,6 +148,31 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
       expect(JSON.stringify(detail)).not.toContain('cipher');
       expect(detail?.history.map((h) => h.action)).toEqual(['shop.approve', 'shop.reject']);
       expect(detail?.history[1].memo).toBe('등록증이 흐려요');
+    });
+  });
+
+  it('심사 기록에는 그 샵의 연결을 끊은 기록도 나오고, 다른 샵 연결의 기록은 나오지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const admin = await createTestUser(tx);
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const other = await createTestShop(tx, { status: 'approved' });
+      for (const { shopId } of [shop, other]) {
+        const [member] = await tx
+          .select({ id: shopMembers.id })
+          .from(shopMembers)
+          .where(eq(shopMembers.shopId, shopId));
+        await tx.insert(adminActions).values({
+          adminId: admin,
+          action: 'shop_member.disconnect',
+          targetType: 'shop_member',
+          targetId: member.id,
+          memo: shopId,
+        });
+      }
+      const detail = await selectShopForReview(tx, shop.shopId);
+      expect(detail?.history.map(({ action, memo }) => [action, memo])).toEqual([
+        ['shop_member.disconnect', shop.shopId],
+      ]);
     });
   });
 

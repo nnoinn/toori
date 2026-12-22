@@ -2,10 +2,10 @@
 
 // 디자이너 목록·추가·수정·순서 바꾸기 (S-414). 저장 전에 화면에서 한 번 검사하고, 서버 함수가 다시 검사한다.
 // 순서는 줄 왼쪽 손잡이를 끌어서 바꾸고, 놓으면 바로 저장한다(메뉴와 같은 공통 UI SortableList).
-// 사진: 고르면 브라우저에서 줄여 미리 보여 주고, [저장]할 때 샵 사진 업로드 주소로 그 샵 폴더에 올린 뒤 경로를 저장한다.
+// 사진: 고르면 브라우저에서 줄여 미리 보여 주고(designer-photo-picker, 디자이너 본인의 내 프로필과 같이 쓴다),
+// [저장]할 때 샵 사진 업로드 주소로 그 샵 폴더에 올린 뒤 경로를 저장한다.
 
-import { useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
-import Image from 'next/image';
+import { useOptimistic, useState, useTransition } from 'react';
 import { Plus } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -22,25 +22,24 @@ import { PhotoFrame } from '@/components/ui/photo-frame';
 import { SortableList } from '@/components/ui/sortable-list';
 import { EmptyState } from '@/components/ui/state';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  DESIGNER_INTRO_MAX,
-  DESIGNER_NAME_MAX,
-  DESIGNER_TITLE_MAX,
-  UPLOAD_MAX_BYTES,
-} from '@/server/policy';
-import { shopImageUrl, uploadToSignedUrl } from '@/server/storage/browser';
+import { DESIGNER_INTRO_MAX, DESIGNER_NAME_MAX, DESIGNER_TITLE_MAX } from '@/server/policy';
+import { shopImageUrl } from '@/server/storage/browser';
 import { createShopImageUploadUrl } from '@/server/storage/upload';
 
 import { fieldA11y, FormField } from '../../../form-field';
-import { isAllowedImageType, resizeImage } from '../images/resize-image';
 import { reorderDesigners, saveDesigner, showDesigner } from './actions';
 import { DesignerHideDialog } from './designer-hide-dialog';
+import {
+  DesignerPhotoPicker,
+  type PickedPhoto,
+  uploadPickedPhoto,
+  usePickedPhoto,
+} from './designer-photo-picker';
 import { HIDE_TEXTS, hiddenNotice, shownNotice } from './designer-hide-texts';
 import type { DesignerItem } from './designer-store';
 import {
   DESIGNER_ERRORS,
   DESIGNER_PHOTO_CONSENT,
-  DESIGNER_PHOTO_LONG_SIDE,
   type DesignerField,
   type DesignerFieldErrors,
   type DesignerInput,
@@ -250,8 +249,6 @@ function DesignerSummary({ designer }: { designer: DesignerItem }) {
 }
 
 /** 새로 고른 사진. 줄인 사진과 미리 보기 주소 */
-type PickedPhoto = { blob: Blob; previewUrl: string };
-
 /** 디자이너 추가·수정 창 */
 function DesignerDialog({
   shopId,
@@ -270,20 +267,11 @@ function DesignerDialog({
   const [errors, setErrors] = useState<DesignerFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   // 사진: 새로 고른 사진(picked), 지금 사진을 뺌(removed). 둘 다 아니면 그대로
-  const [picked, setPicked] = useState<PickedPhoto | null>(null);
+  const [picked, setPicked] = usePickedPhoto();
   const [removed, setRemoved] = useState(false);
   const [consent, setConsent] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const fileInput = useRef<HTMLInputElement>(null);
-
-  // 창을 닫거나 사진을 다시 고르면 미리 보기 주소를 돌려준다
-  useEffect(
-    () => () => {
-      if (picked) URL.revokeObjectURL(picked.previewUrl);
-    },
-    [picked],
-  );
 
   const currentPhoto = designer?.photoPath && !removed ? shopImageUrl(designer.photoPath) : null;
 
@@ -291,43 +279,9 @@ function DesignerDialog({
     setForm((prev) => ({ ...prev, [field]: value }));
   }
 
-  /** 사진을 고르면 줄여서 미리 보여 준다. 올리기는 [저장]할 때 한다 */
-  async function pick(file: File | undefined) {
-    setPhotoError(null);
-    if (!file) return;
-    if (!isAllowedImageType(file.type)) {
-      setPhotoError('JPG·PNG·WEBP 사진만 올릴 수 있어요');
-      return;
-    }
-    const blob = await resizeImage(file, DESIGNER_PHOTO_LONG_SIDE);
-    if (!blob) {
-      setPhotoError('사진을 열 수 없어요. 다른 사진을 골라 주세요');
-      return;
-    }
-    if (blob.size > UPLOAD_MAX_BYTES) {
-      setPhotoError(`${UPLOAD_MAX_BYTES / 1_000_000}MB 이하 사진만 올릴 수 있어요`);
-      return;
-    }
-    setPicked({ blob, previewUrl: URL.createObjectURL(blob) });
-    setConsent(false);
-  }
-
   /** 새 사진을 그 샵 폴더에 올리고 경로를 돌려준다. 실패하면 보여 줄 문구 */
-  async function upload(photo: PickedPhoto): Promise<{ path: string } | { error: string }> {
-    const signed = await createShopImageUploadUrl({
-      shopId,
-      contentType: photo.blob.type,
-      size: photo.blob.size,
-    });
-    if (!signed.ok) return { error: signed.error.message };
-    const uploaded = await uploadToSignedUrl({
-      bucket: 'shop-images',
-      path: signed.data.path,
-      token: signed.data.token,
-      file: photo.blob,
-    });
-    if (!uploaded.ok) return { error: uploaded.error.message };
-    return { path: signed.data.path };
+  function upload(photo: PickedPhoto) {
+    return uploadPickedPhoto(photo, (file) => createShopImageUploadUrl({ shopId, ...file }));
   }
 
   /**
@@ -365,7 +319,6 @@ function DesignerDialog({
   // 칸 id 앞에 designer-를 붙여 다른 설정 화면 칸(name 등)과 겹치지 않게 한다(숨은 채 남은 화면이 있을 수 있다, Activity)
   const idOf = (field: DesignerField) => `designer-${field}`;
   const fieldProps = (field: DesignerField) => fieldA11y(idOf(field), errors[field]);
-  const previewSrc = picked?.previewUrl ?? null;
 
   return (
     <Dialog open onOpenChange={(isOpen) => !isOpen && !pending && onClose()}>
@@ -417,92 +370,44 @@ function DesignerDialog({
 
           <fieldset className="flex flex-col gap-2">
             <legend className="text-sm font-medium">사진 (선택)</legend>
-            <div className="flex items-center gap-4">
-              {previewSrc ? (
-                <div className="relative size-24 shrink-0 overflow-hidden rounded-xl bg-muted">
-                  <Image
-                    src={previewSrc}
-                    alt="새로 고른 사진"
-                    fill
-                    sizes="96px"
-                    unoptimized
-                    className="object-cover"
+            <DesignerPhotoPicker
+              currentSrc={currentPhoto}
+              currentAlt="지금 사진"
+              picked={picked}
+              error={photoError}
+              disabled={pending}
+              onPick={(photo) => {
+                setPicked(photo);
+                setConsent(false);
+              }}
+              onClear={() => {
+                setPicked(null);
+                setConsent(false);
+                setPhotoError(null);
+                setRemoved(Boolean(designer?.photoPath));
+              }}
+              onError={setPhotoError}
+            >
+              {picked ? (
+                <label className="flex items-start gap-3 rounded-xl border p-4 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 size-5 shrink-0 accent-primary"
+                    checked={consent}
+                    onChange={(event) => {
+                      setConsent(event.target.checked);
+                      if (event.target.checked) setPhotoError(null);
+                    }}
                   />
-                </div>
-              ) : (
-                <PhotoFrame
-                  src={currentPhoto}
-                  alt={currentPhoto ? '지금 사진' : '사진 없음'}
-                  sizes="96px"
-                  className="size-24 shrink-0 rounded-xl"
-                />
-              )}
-              <div className="flex flex-col items-start gap-2">
-                <input
-                  ref={fileInput}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  className="sr-only"
-                  aria-label="디자이너 사진 고르기"
-                  onChange={(event) => {
-                    void pick(event.target.files?.[0]);
-                    event.target.value = '';
-                  }}
-                />
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => fileInput.current?.click()}
-                    disabled={pending}
-                  >
-                    {previewSrc || currentPhoto ? '사진 바꾸기' : '사진 고르기'}
-                  </Button>
-                  {previewSrc || currentPhoto ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        setPicked(null);
-                        setConsent(false);
-                        setPhotoError(null);
-                        setRemoved(Boolean(designer?.photoPath));
-                      }}
-                      disabled={pending}
-                    >
-                      사진 빼기
-                    </Button>
-                  ) : null}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  JPG·PNG·WEBP, {UPLOAD_MAX_BYTES / 1_000_000}MB까지. 정사각형으로 잘라 보여요
-                </p>
-              </div>
-            </div>
-            {picked ? (
-              <label className="flex items-start gap-3 rounded-xl border p-4 text-sm">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 size-5 shrink-0 accent-primary"
-                  checked={consent}
-                  onChange={(event) => {
-                    setConsent(event.target.checked);
-                    if (event.target.checked) setPhotoError(null);
-                  }}
-                />
-                <span className="flex flex-col gap-1">
-                  <span className="font-medium">{DESIGNER_PHOTO_CONSENT}</span>
-                  <span className="text-muted-foreground">
-                    손님 화면의 디자이너 프로필에 보여요.
+                  <span className="flex flex-col gap-1">
+                    <span className="font-medium">{DESIGNER_PHOTO_CONSENT}</span>
+                    <span className="text-muted-foreground">
+                      손님 화면의 디자이너 프로필에 보여요.
+                    </span>
                   </span>
-                </span>
-              </label>
-            ) : null}
-            {photoError ? (
-              <p role="alert" className="text-sm text-destructive">
-                {photoError}
-              </p>
-            ) : null}
+                </label>
+              ) : null}
+            </DesignerPhotoPicker>
           </fieldset>
 
           {formError ? (

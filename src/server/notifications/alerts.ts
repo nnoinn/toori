@@ -33,6 +33,7 @@ import {
 } from '@/server/policy/admin-notice';
 import { OWNER_FAULT_COUPON_AMOUNT, OWNER_FAULT_PENALTY_AMOUNT } from '@/server/policy/owner-fault';
 import { OPTION_REFUND_ANSWER_HOURS } from '@/server/policy/refund';
+import { bookingCutoff } from '@/server/policy/slot-time';
 import { INQUIRY_CATEGORY_LABELS } from '@/server/inquiries/rules';
 import { readReleasedKeptSlots } from '@/server/slot-windows/store';
 
@@ -145,8 +146,8 @@ export type CancelledBy = 'customer' | 'admin';
 
 /**
  * 예약 취소가 끝났을 때(S-400, S-408). 취소를 끝낸 쪽만 부르므로 한 번만 간다.
- * - 원장님: 서비스 시작 전이면 같은 조건의 매물 재등록 화면(연결 #14, #132)으로, 시작이 지났으면 재등록할 수 없어서
- *   "예약이 취소됐어요"만 보내고 예약 상세로 간다(재등록 화면의 START_PASSED와 같은 기준, 11/10 nnoinn #293)
+ * - 원장님: 시작까지 20분 넘게 남았으면 같은 조건의 매물 재등록 화면(연결 #14, #132)으로, 20분 이하로 남았거나 시작이 지났으면
+ *   재등록할 수 없어서 "예약이 취소됐어요"만 보내고 예약 상세로 간다(재등록 화면과 같은 기준 bookingCutoff, #293·#931)
  * - 고객: 운영자 취소일 때만. 같은 결제가 두 번 됐거나 앱 취소가 실패해서 운영자가 정리하면 고객이 모를 수 있다(11/10 nnoinn #293).
  *   고객이 직접 한 취소는 화면에서 결과를 봤으므로 보내지 않는다
  */
@@ -159,7 +160,7 @@ export function notifyReservationCancelled(
   sendAfterResponse(event, async () => {
     const alert = await readReservationAlert(db, reservationId);
     if (!alert) return;
-    const canRelist = alert.startAt.getTime() > now.getTime();
+    const canRelist = alert.startAt.getTime() > bookingCutoff(now).getTime();
     const ownerAlert = canRelist
       ? {
           title: '예약 건이 취소되었습니다',
@@ -719,7 +720,7 @@ export async function sendDocReissueRequest(
   });
 }
 
-/** 운영자 매물 관리 알림에 붙이는 문의 안내. 운영자가 적은 사유는 원장님에게 보이지 않는다(#373 ④, 11/16 강규민 결정) */
+/** 운영자 매물 관리·연결 끊기 알림에 붙이는 문의 안내. 운영자가 적은 사유는 원장님에게 보이지 않는다(#373 ④, 11/16 강규민 결정) */
 const ADMIN_CONTACT_NOTE = '문의는 투리 카카오톡 채널로 해 주세요';
 
 /**
@@ -1162,6 +1163,46 @@ export function notifyMemberLeft(db: Db, memberId: string) {
           ? '매니저 연결이 끝났어요'
           : `${row.designerName} 디자이너를 숨길지 정해 주세요`,
       url: row.designerName === null ? '/owner/settings/designers' : '/owner',
+    });
+  });
+}
+
+/**
+ * 운영자가 연결을 끊었을 때 그 사람과 원장님에게(S-415, MEMBER-19). 연결 하나에 한 번씩.
+ * 운영자가 적은 사유는 넣지 않고 문의할 곳을 알려 준다. 원장님은 디자이너를 숨길지 설정 > 디자이너에서 정한다
+ */
+export function notifyMemberDisconnected(db: Db, memberId: string) {
+  const event = 'member.disconnected';
+  sendAfterResponse(event, async () => {
+    const row = await readMemberAlert(db, memberId);
+    if (!row) return;
+    await notify(db, {
+      userId: row.memberUserId,
+      accountType: 'owner',
+      event,
+      dedupeKey: `${event}:owner:${memberId}`,
+      title: `${row.shopName} 연결이 끝났어요`,
+      body: `운영자가 연결을 끝냈어요. ${ADMIN_CONTACT_NOTE}`,
+      url: '/owner',
+    });
+  });
+  const ownerEvent = 'member.staff_disconnected';
+  sendAfterResponse(ownerEvent, async () => {
+    const row = await readMemberAlert(db, memberId);
+    if (!row) return;
+    await notify(db, {
+      userId: row.ownerUserId,
+      accountType: 'owner',
+      event: ownerEvent,
+      dedupeKey: `${ownerEvent}:owner:${memberId}`,
+      title: `운영자가 ${row.name}님의 연결을 끝냈어요`,
+      body: [
+        row.designerName === null
+          ? '매니저 연결이 끝났어요'
+          : `${row.designerName} 디자이너를 숨길지 정해 주세요`,
+        ADMIN_CONTACT_NOTE,
+      ].join('. '),
+      url: '/owner/settings/designers',
     });
   });
 }
