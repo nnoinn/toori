@@ -144,7 +144,7 @@ function VisitConfirmContent({
           return;
         }
         const ids = pendingRequestOptionIds(read.data, target.options);
-        if (target.result === 'visited') setSkipped(ids);
+        if (target.result === 'no_show') setSkipped(ids);
         setRequest({ state: 'ready', requestedIds: ids });
       })
       .catch(() => {
