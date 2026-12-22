@@ -681,12 +681,13 @@ describeDb('홈 목록·지도 조회', () => {
         serviceType: 'color',
         menuName: '전체 염색',
       });
-      // 딱 맞는 서비스(뿌리 염색)가 있는 시간대는 딱 맞는 결과에만, 염색만 있는 시간대는 비슷한 결과에 나온다
-      const both = await insertWindow(tx, shop, '13:00', '18:00', [
+      // 딱 맞는 서비스(뿌리 염색)가 있는 시간대는 딱 맞는 결과에만, 염색만 있는 시간대는 비슷한 결과에 나온다.
+      // 디자이너가 없는 시간대는 같은 샵의 다른 시간대와 시간이 겹칠 수 없어서(0039) 시간을 나눈다
+      const both = await insertWindow(tx, shop, '13:00', '15:00', [
         { menuName: '뿌리 염색', serviceType: 'color' },
         { menuName: '하이라이트', serviceType: 'color' },
       ]);
-      const ash = await insertWindow(tx, shop, '14:00', '18:00', [
+      const ash = await insertWindow(tx, shop, '16:00', '18:00', [
         { menuName: '애쉬 염색', serviceType: 'color', salePrice: 9000 },
       ]);
 
