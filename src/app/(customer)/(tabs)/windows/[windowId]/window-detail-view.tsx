@@ -17,6 +17,8 @@ type WindowDetailViewProps = {
   reported: boolean;
   /** 고객으로 로그인했는지([신고]를 누르면 창을 열지, 로그인으로 보낼지) */
   customer: boolean;
+  /** 서비스 점검으로 새 홀딩을 막는 동안 [예약하기] 자리에 보일 문구(A-117, #919). 막지 않으면 null */
+  holdPauseLabel: string | null;
 };
 
 /**
@@ -31,6 +33,7 @@ export function WindowDetailView({
   windowInterested,
   reported,
   customer,
+  holdPauseLabel,
 }: WindowDetailViewProps) {
   return (
     <article className="flex flex-1 flex-col gap-3 pb-24 md:mx-auto md:grid md:w-full md:max-w-5xl md:grid-cols-[minmax(0,1fr)_380px] md:grid-rows-[auto_1fr] md:items-start md:gap-x-8 md:gap-y-6 md:px-6 md:py-6">
@@ -43,6 +46,7 @@ export function WindowDetailView({
       <WindowPicker
         key={window.windowId}
         window={window}
+        holdPauseLabel={holdPauseLabel}
         action={
           <InterestButton
             target={{ kind: 'window', id: window.windowId }}

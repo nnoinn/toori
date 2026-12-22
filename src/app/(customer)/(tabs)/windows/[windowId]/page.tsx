@@ -9,6 +9,7 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { getCurrentAccount } from '@/server/auth';
 import { getOptionalConsents } from '@/server/auth/customer-account';
+import { getHoldPauseLabel } from '@/server/maintenance';
 import { hasReported } from '@/server/reports';
 import { getSlotWindow } from '@/server/slot-windows';
 
@@ -55,14 +56,18 @@ async function DetailContent({ params }: { params: Params }) {
   const loaded = await loadWindow((await params).windowId);
   if (!loaded) notFound();
   const { window, customerId } = loaded;
-  const [favorite, consents, windowInterested, reported] = customerId
-    ? await Promise.all([
-        isFavoriteShop(getDb(), customerId, window.shop.shopId),
-        getOptionalConsents(),
-        isWindowInterested(getDb(), customerId, window.windowId),
-        hasReported({ kind: 'window', id: window.windowId }),
-      ])
-    : [false, null, false, false];
+  const [[favorite, consents, windowInterested, reported], holdPauseLabel] = await Promise.all([
+    customerId
+      ? Promise.all([
+          isFavoriteShop(getDb(), customerId, window.shop.shopId),
+          getOptionalConsents(),
+          isWindowInterested(getDb(), customerId, window.windowId),
+          hasReported({ kind: 'window', id: window.windowId }),
+        ])
+      : Promise.resolve([false, null, false, false] as const),
+    // 서비스 점검으로 새 홀딩을 막는 동안 [예약하기] 자리에 보일 문구(A-117, #919)
+    getHoldPauseLabel(),
+  ]);
   return (
     <>
       {/* 이 기기의 최근 본 매물에 남긴다(C-212) */}
@@ -74,6 +79,7 @@ async function DetailContent({ params }: { params: Params }) {
         windowInterested={windowInterested}
         reported={reported}
         customer={customerId !== null}
+        holdPauseLabel={holdPauseLabel}
       />
     </>
   );

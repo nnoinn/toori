@@ -126,6 +126,9 @@ const config = {
     'src/app/(customer)/(tabs)/reservations/*/option-refund-rules.ts',
     'src/app/(customer)/(tabs)/reservations/*/option-refund-texts.ts',
     'src/app/(customer)/(tabs)/rating-prompt-rules.ts',
+    // 12/23: 서비스 점검 때 막히는 버튼(A-117, #919). 점검 문구로 버튼 막기, 매물 상세 [예약하기] 자리(결제 중인 매물은 막지 않기)
+    'src/app/(customer)/pause-button.ts',
+    'src/app/(customer)/(tabs)/slots/*/reserve-rules.ts',
     // 12/5: 문의하기(C-109). 쓰기 창의 입력 검사·사진 장수·실패 뒤 할 일·문구(공통 부품이라 원장님 S-413도 같이 쓴다)와 고객 화면 주소
     'src/components/ui/inquiry-rules.ts',
     'src/app/(customer)/(tabs)/me/inquiries/inquiry-paths.ts',

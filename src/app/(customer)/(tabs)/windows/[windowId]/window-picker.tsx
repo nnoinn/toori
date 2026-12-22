@@ -47,10 +47,13 @@ type Pick = { menuId: string | null; startAt: string | null };
 export function WindowPicker({
   window,
   action,
+  holdPauseLabel,
 }: {
   window: SlotWindowDetail;
   /** 머리 오른쪽 위 버튼(관심 매물, C-211) */
   action?: React.ReactNode;
+  /** 서비스 점검으로 새 홀딩을 막는 동안 [예약하기] 자리에 보일 문구(A-117, #919). 막지 않으면 null */
+  holdPauseLabel: string | null;
 }) {
   const router = useRouter();
   // 디자이너별 묶음(S-110). 처음 골라 둘 서비스도 보이는 순서(묶음 순서)로 찾는다
@@ -71,7 +74,7 @@ export function WindowPicker({
 
   // [예약하기]가 실패해 다시 불러온 목록에 고른 시각이 없을 수 있어서, 고른 값은 늘 지금 목록으로 다시 확인한다
   const { menu, start } = resolvePick(window.menus, pick);
-  const hint = reserveHint(menu, start);
+  const hint = reserveHint(menu, start, holdPauseLabel);
   const timeFlags = start
     ? getSlotTimeFlags(new Date(start.startAt), new Date(window.serverNow))
     : null;

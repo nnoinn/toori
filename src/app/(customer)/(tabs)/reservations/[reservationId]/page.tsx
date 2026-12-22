@@ -15,6 +15,7 @@ import { getRequestNow } from '@/lib/request-time';
 import { formatKst } from '@/lib/time';
 import { ensureCustomerPage } from '@/server/auth';
 import { getDisputeStatus } from '@/server/disputes/dispute';
+import { getPaymentPauseLabel } from '@/server/maintenance';
 import { getRatingState, type RatingState } from '@/server/ratings';
 import { getAgreedCancelRequest } from '@/server/refunds/agreed-cancel';
 import { previewRefund } from '@/server/refunds/cancel';
@@ -133,15 +134,18 @@ async function DetailContent({ params }: { params: Params }) {
     r.refunds.some((refund) => refund.reason === 'option_skipped'),
   );
   const tel = r.shop.phone.replace(/[^\d+]/g, '');
-  const [refundPreview, dispute, agreedCancel, rating, optionRefund] = await Promise.all([
-    showsCancelSection(r.status, r.startAt, now) ? previewRefund(r.reservationId) : null,
-    getDisputeStatus(r.reservationId),
-    // 답을 기다리는 합의 후 취소 요청(예정 예약만). 없거나 못 읽으면 카드를 그리지 않는다
-    r.status === 'confirmed' ? getAgreedCancelRequest(r.reservationId) : null,
-    readRatingState(r.reservationId),
-    // 받지 않은 옵션 환불 신청(S-111 ③)은 옵션을 고른 예약만 묻는다
-    r.payment.extraOptions.length > 0 ? readOptionRefundStatus(r.reservationId) : null,
-  ]);
+  const [refundPreview, dispute, agreedCancel, rating, optionRefund, paymentPauseLabel] =
+    await Promise.all([
+      showsCancelSection(r.status, r.startAt, now) ? previewRefund(r.reservationId) : null,
+      getDisputeStatus(r.reservationId),
+      // 답을 기다리는 합의 후 취소 요청(예정 예약만). 없거나 못 읽으면 카드를 그리지 않는다
+      r.status === 'confirmed' ? getAgreedCancelRequest(r.reservationId) : null,
+      readRatingState(r.reservationId),
+      // 받지 않은 옵션 환불 신청(S-111 ③)은 옵션을 고른 예약만 묻는다
+      r.payment.extraOptions.length > 0 ? readOptionRefundStatus(r.reservationId) : null,
+      // 서비스 점검 중 '예약 취소'·[동의하고 취소할게요] 자리에 보일 문구(A-117, #919). 두 버튼은 예정 예약에만 있다
+      r.status === 'confirmed' ? getPaymentPauseLabel() : null,
+    ]);
   const disputeShown = dispute.ok && dispute.data.state !== 'not_open';
   const pendingAgreedCancel = agreedCancel?.ok ? agreedCancel.data : null;
   // 거절된 옵션은 이의제기를 받을 수 있을 때만 아래 이의제기 칸으로 이어 준다
@@ -158,7 +162,11 @@ async function DetailContent({ params }: { params: Params }) {
 
       {/* 다시 읽을 때마다(서버 시각이 바뀌면) 새로 시작한다 */}
       {pendingAgreedCancel ? (
-        <AgreedCancelCard key={pendingAgreedCancel.serverNow} request={pendingAgreedCancel} />
+        <AgreedCancelCard
+          key={pendingAgreedCancel.serverNow}
+          request={pendingAgreedCancel}
+          paymentPauseLabel={paymentPauseLabel}
+        />
       ) : null}
 
       <DetailCard>
@@ -317,7 +325,11 @@ async function DetailContent({ params }: { params: Params }) {
             <p className="text-sm text-muted-foreground">{refundPreview.error.message}</p>
           ) : refundPreview.data.refundable ? (
             // 다시 읽을 때마다(서버 시각이 바뀌면) 새로 시작한다. 창을 닫은 뒤 새 금액·상태로 맞추려고
-            <CancelReservation key={refundPreview.data.serverNow} preview={refundPreview.data} />
+            <CancelReservation
+              key={refundPreview.data.serverNow}
+              preview={refundPreview.data}
+              paymentPauseLabel={paymentPauseLabel}
+            />
           ) : (
             // 시작까지 6시간 미만이면 취소 버튼 대신 안내만(10/29 결정, #128)
             <p className="flex items-center gap-2 rounded-lg bg-muted p-3 text-sm">
