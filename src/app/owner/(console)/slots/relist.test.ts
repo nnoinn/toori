@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { canRelist, RELIST_MESSAGES, relistDraftMessage, relistProblem } from './relist';
 
 const startAt = new Date('2026-11-01T14:00:00+09:00');
-const before = new Date('2026-11-01T13:59:00+09:00');
+// 시작까지 20분 1초 남은 시각. 20분 이하로 남으면 재등록할 수 없다(#931)
+const before = new Date('2026-11-01T13:39:59+09:00');
 const cancelled = { status: 'cancelled', startAt, relistedSlotId: null } as const;
 
 describe('취소 시간대 재등록 (O13, S-408)', () => {
-  it('취소됐고 시작 전이고 아직 재등록하지 않은 매물만 재등록할 수 있다', () => {
+  it('취소됐고 시작 20분 전이 오지 않았고 아직 재등록하지 않은 매물만 재등록할 수 있다', () => {
     expect(relistProblem(cancelled, before)).toBeNull();
     expect(canRelist(cancelled, before)).toBe(true);
   });
@@ -23,6 +24,14 @@ describe('취소 시간대 재등록 (O13, S-408)', () => {
     // 시작 시각과 같으면 지난 것으로 본다(등록과 같은 기준)
     expect(relistProblem(cancelled, startAt)).toBe('START_PASSED');
     expect(canRelist(cancelled, startAt)).toBe(false);
+  });
+
+  it('시작까지 20분 이하로 남았으면 등록과 같은 문구로 막는다(#931)', () => {
+    const exact = new Date('2026-11-01T13:40:00+09:00');
+    expect(relistProblem(cancelled, exact)).toBe('TOO_SOON');
+    expect(canRelist(cancelled, exact)).toBe(false);
+    expect(relistProblem(cancelled, new Date('2026-11-01T13:59:59+09:00'))).toBe('TOO_SOON');
+    expect(RELIST_MESSAGES.TOO_SOON).toBe('시작 20분 전까지 올릴 수 있어요');
   });
 
   it('메뉴를 숨겨 등록 확인이 막으면 새로 올리라고 안내하고, 다른 이유는 그 문구 그대로', () => {

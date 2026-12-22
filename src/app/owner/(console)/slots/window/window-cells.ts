@@ -3,7 +3,8 @@
 // 드래그로 켠 칸의 이어진 묶음을 시간대 하나로 본다(예: 10:00~12:00, 13:00~18:00 → 시간대 두 개).
 // 새벽까지 여는 샵(11/11 nnoinn)은 그 날 아래에 다음 날 새벽 칸이 이어지고(18:00 ~ 02:00(익일)을 시간대 하나로 올릴 수 있다),
 // 맨 위에는 전날 영업이 이어진 새벽 칸이 온다(그 날짜의 매물이다).
-// 지난 시각, 14일 밖, 이미 올린 매물·시간대와 겹치는 칸은 잠그고 켜지 않는다. 서버(createSlotWindows)가 저장할 때 다시 확인한다.
+// 지난 시각, 시작까지 20분이 안 남은 시각(#931), 14일 밖, 이미 올린 매물·시간대와 겹치는 칸은 잠그고 켜지 않는다.
+// 서버(createSlotWindows)가 저장할 때 다시 확인한다.
 // 다음 날 시각은 "02:00(익일)"처럼 쓴다. "24:00"·"다음 날 02:00"은 쓰지 않는다(11/13 nnoinn, 공통 함수 formatEndTime·withNextDayMark).
 
 import type { BusinessHours } from '@/db/schema/shops';
@@ -16,7 +17,7 @@ import {
   kstToUtc,
   withNextDayMark,
 } from '@/lib/time';
-import { ADVANCE_LISTING_DAYS, SLOT_START_STEP_MINUTES } from '@/server/policy';
+import { ADVANCE_LISTING_DAYS, bookingCutoff, SLOT_START_STEP_MINUTES } from '@/server/policy';
 
 import { partsOfKey } from '../calendar-days';
 import { latestStart, type OpenSpan, openSpans, rangesOverlap, type TimeRange } from '../slot-time';
@@ -24,10 +25,12 @@ import { latestStart, type OpenSpan, openSpans, rangesOverlap, type TimeRange } 
 const DAY_MINUTES = 24 * 60;
 
 /** 칸을 고를 수 없는 이유 */
-export type CellLock = 'past' | 'tooFar' | 'busy';
+export type CellLock = 'past' | 'soon' | 'tooFar' | 'busy';
 
 export const CELL_LOCK_LABELS: Record<CellLock, string> = {
   past: '지난 시각',
+  // 시작까지 20분이 안 남아 손님이 예약할 수 없는 칸(#931). 아직 지나지 않아서 '지난 시각'과 나눈다
+  soon: '곧 시작',
   tooFar: `${ADVANCE_LISTING_DAYS}일 밖`,
   busy: '이미 올린 매물',
 };
@@ -70,6 +73,7 @@ export function dayCells(
 ): WindowCell[] {
   const midnight = kstToUtc({ ...partsOfKey(dateKey), hour: 0, minute: 0 });
   const last = latestStart(now);
+  const cutoff = bookingCutoff(now);
   const cells: WindowCell[] = [];
   for (const span of daySpans(dateKey, hours)) {
     for (let minute = span.start; minute + SLOT_START_STEP_MINUTES <= span.end;) {
@@ -77,15 +81,17 @@ export function dayCells(
       const nextDay = minute >= DAY_MINUTES;
       minute += SLOT_START_STEP_MINUTES;
       const cell = { start, end: addMinutes(midnight, minute) };
-      // 지금과 같은 시각에 시작하는 칸도 지난 것으로 본다(checkStart와 같다)
+      // 지금과 같은 시각에 시작하는 칸도 지난 것으로, 딱 20분 남은 칸도 곧 시작으로 본다(checkStart와 같다)
       const lock: CellLock | null =
         start.getTime() <= now.getTime()
           ? 'past'
-          : start.getTime() > last.getTime()
-            ? 'tooFar'
-            : busy.some((item) => rangesOverlap(cell, item))
-              ? 'busy'
-              : null;
+          : start.getTime() <= cutoff.getTime()
+            ? 'soon'
+            : start.getTime() > last.getTime()
+              ? 'tooFar'
+              : busy.some((item) => rangesOverlap(cell, item))
+                ? 'busy'
+                : null;
       cells.push({ ...cell, lock, nextDay });
     }
   }
