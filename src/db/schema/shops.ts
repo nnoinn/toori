@@ -231,6 +231,56 @@ export const shopReviews = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * 등록증 가리기를 기다리는 이유(A-115, #907): 입점 신청 직후라 아직 AI 심사 전 / 등록증 한도에 걸림 /
+ * AI를 부르지 못함(오류·과부하·시간 초과). 기다려도 풀리지 않는 실패는 저장하지 않으므로 여기에 없다
+ */
+export const BUSINESS_DOC_WAIT_REASONS = ['reviewing', 'ai_limit', 'ai_unavailable'] as const;
+export type BusinessDocWaitReason = (typeof BUSINESS_DOC_WAIT_REASONS)[number];
+
+/**
+ * 등록증 가리기 대기(A-115, #907 12/19 nnoinn 승인, 0042). 주민등록번호 뒷자리를 아직 확인하지 못한 새 등록증이 샵마다 한 줄이다.
+ * 새 등록증을 다시 올리면 같은 줄을 새 파일로 바꾸므로 대기 파일은 마지막에 올린 하나뿐이다. 가리기를 마치면 줄을 지운다.
+ * 승인 전 샵은 shops.business_doc_path가 path와 같고(같으면 아직 가리지 않은 파일이라 누구도 열지 못하고 승인도 막는다),
+ * 승인된 샵은 shops에 예전 등록증을 그대로 두고 가린 뒤에 바꾼다.
+ * 끝내 가리지 못하면 원본을 지우고 gave_up_at을 채운다. 이 줄은 남아서 다시 발급해 달라는 안내에 쓴다
+ */
+export const businessDocWaits = pgTable(
+  'business_doc_waits',
+  {
+    // 샵은 시드·테스트 정리에서만 지우므로 같이 지운다
+    shopId: uuid()
+      .primaryKey()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    // 가리기 전 원본의 경로(비공개 버킷 business-docs). 원본을 지우면 비운다
+    path: text(),
+    reason: text().$type<BusinessDocWaitReason>().notNull(),
+    // 대기로 받은 시각. 7일과 다시 하는 간격을 여기서부터 센다
+    uploadedAt: timestamptz().notNull(),
+    // 정기 작업이 다시 해 본 횟수
+    attempts: integer().notNull().default(0),
+    // 다음에 다시 할 시각. 그만뒀으면 비어 있다
+    nextTryAt: timestamptz(),
+    // 끝내 가리지 못해 원본을 지운 시각. 비어 있으면 대기 중이다
+    gaveUpAt: timestamptz(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check('business_doc_waits_reason_check', inValues(t.reason, BUSINESS_DOC_WAIT_REASONS)),
+    check('business_doc_waits_attempts_check', sql`${t.attempts} >= 0`),
+    // 대기 중이면 파일과 다음에 할 시각이 있고, 그만뒀으면 둘 다 비어 있다
+    check(
+      'business_doc_waits_state_check',
+      sql`(${t.gaveUpAt} is null) = (${t.path} is not null) and (${t.gaveUpAt} is null) = (${t.nextTryAt} is not null)`,
+    ),
+    // 정기 작업이 때가 된 파일을 찾는다
+    index('business_doc_waits_next_try_at_idx')
+      .on(t.nextTryAt)
+      .where(sql`${t.gaveUpAt} is null`),
+  ],
+).enableRLS();
+
 /** 정산 계좌 (샵과 1:1). 민감 정보라 샵과 테이블을 나눈다. 로그에 남기지 않는다 */
 export const payoutAccounts = pgTable(
   'payout_accounts',

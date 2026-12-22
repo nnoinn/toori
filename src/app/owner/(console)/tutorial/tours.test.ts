@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PUBLISH_WINDOW_HOURS } from '@/server/policy';
 
-import { availableSteps, isTourKey, TOUR_KEYS, TOURS } from './tours';
+import { availableSteps, dropGoneSteps, isTourKey, TOUR_KEYS, TOURS } from './tours';
 
 // 원장님 튜토리얼 화면별 말풍선(S-412): 매물 등록·시간대 매물·예약 상세(부분 마감은 S-210 때)
 
@@ -29,6 +29,24 @@ describe('원장님 튜토리얼 말풍선 (S-412)', () => {
       availableSteps(TOURS.reservation_detail, (target) => shown.has(target)).map((s) => s.target),
     ).toEqual(['reservation-header', 'reservation-cancel', 'reservation-booker']);
     expect(availableSteps(TOURS.slot_window, () => false)).toEqual([]);
+  });
+
+  it('화면을 쓰다가 설명하는 칸이 없어지면 그 단계만 빼고 다음 단계로 넘어간다(12/21 회의)', () => {
+    const steps = ['header', 'visit', 'cancel', 'booker'];
+    const keep = (shown: string[]) => (step: string) => (shown.includes(step) ? step : null);
+    // 2번째(방문 완료·노쇼)를 보다가 처리해서 그 칸과 취소 칸이 없어지면 다음은 예약자 연락처다
+    expect(dropGoneSteps(steps, 1, keep(['header', 'booker']))).toEqual(['header', 'booker']);
+    // 이미 본 앞 단계는 없어져도 남겨서 지금 순서(1)가 밀리지 않는다
+    expect(dropGoneSteps(steps, 1, keep(['cancel', 'booker']))[1]).toBe('cancel');
+    // 마지막 칸이 없어지면 남은 단계가 없다(말풍선을 끝낸다)
+    expect(dropGoneSteps(steps, 3, keep(['header', 'visit', 'cancel']))).toHaveLength(3);
+    // 칸이 새로 그려졌으면 새 칸으로 바꾼다
+    expect(dropGoneSteps(steps, 1, (step) => `새 ${step}`)).toEqual([
+      'header',
+      '새 visit',
+      '새 cancel',
+      '새 booker',
+    ]);
   });
 
   it('말풍선 이름인지', () => {

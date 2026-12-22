@@ -1,7 +1,7 @@
-// 운영자 테이블 (docs/schema-v1.md 8장, A-104, A-101~A-105).
+// 운영자 테이블 (docs/schema-v1.md 8장, A-104, A-101~A-105, A-117).
 
 import { sql } from 'drizzle-orm';
-import { check, index, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
+import { check, index, pgTable, text, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import { profiles } from './accounts';
 import { reservations } from './payments';
@@ -161,5 +161,56 @@ export const adminAccessLogs = pgTable(
     index('admin_access_logs_created_at_idx').on(t.createdAt),
     // 월 1회 이상 접근 점검(운영자별)
     index('admin_access_logs_admin_created_at_idx').on(t.adminId, t.createdAt),
+  ],
+).enableRLS();
+
+/** 서비스 점검 모드 (A-117, 12/16): payments_only(결제만 멈춤) / full(전체 점검) */
+export const MAINTENANCE_MODES = ['payments_only', 'full'] as const;
+export type MaintenanceMode = (typeof MAINTENANCE_MODES)[number];
+
+/**
+ * 서비스 점검 (A-117, #881 12/17 nnoinn 승인, 0041). 점검 하나가 한 줄이다.
+ * 점검 중인지는 저장하지 않고 starts_at·ends_at으로 계산한다. 그래서 끝 시각이 되면 따로 도는 작업 없이 저절로 열린다.
+ * 예약은 한 번에 하나만이라 ended_at이 빈 줄(예약·진행 중)은 하나뿐이다. 끝 시각이 지난 줄은 다음 점검을 만들 때 ended_at을 채운다.
+ * 켜고 끈 기록은 admin_actions에 남긴다
+ */
+export const maintenanceWindows = pgTable(
+  'maintenance_windows',
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    mode: text().notNull(),
+    // 시작 시각. [지금 시작]이면 누른 시각
+    startsAt: timestamptz().notNull(),
+    endsAt: timestamptz().notNull(),
+    // 안내 문구(선택). 비우면 기본 문구를 보여 준다
+    message: text(),
+    // 예약하거나 켠 운영자
+    createdBy: uuid()
+      .notNull()
+      .references(() => profiles.id),
+    // 끝난 시각. 비면 아직 끝나지 않은 점검(예약·진행 중)
+    endedAt: timestamptz(),
+    // [지금 끝내기]나 예약 취소를 누른 운영자. 끝 시각이 되어 저절로 끝난 점검은 비어 있다
+    endedBy: uuid().references(() => profiles.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check('maintenance_windows_mode_check', inValues(t.mode, MAINTENANCE_MODES)),
+    check('maintenance_windows_period_check', sql`${t.endsAt} > ${t.startsAt}`),
+    // 안내 문구는 비우면 null이고 빈칸만인 글은 받지 않는다
+    check(
+      'maintenance_windows_message_check',
+      sql`${t.message} is null or btrim(${t.message}) <> ''`,
+    ),
+    check(
+      'maintenance_windows_ended_by_check',
+      sql`${t.endedBy} is null or ${t.endedAt} is not null`,
+    ),
+    // 끝나지 않은 점검은 하나만. 운영자 둘이 동시에 예약해도 DB가 하나만 받는다.
+    // 끝나지 않은 줄끼리는 (ended_at is null)이 모두 참이라 서로 겹친다
+    uniqueIndex('maintenance_windows_open_unique')
+      .on(sql`(${t.endedAt} is null)`)
+      .where(sql`${t.endedAt} is null`),
   ],
 ).enableRLS();

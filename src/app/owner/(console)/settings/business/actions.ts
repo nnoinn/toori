@@ -20,6 +20,7 @@ import {
   ntsFieldsChanged,
   ntsRecord,
 } from '@/server/shops/nts';
+import { maskNewBusinessDoc } from '@/server/shops/business-doc-intake';
 import { assertBusinessDocPath } from '@/server/storage';
 import { kstDateKey } from '@/lib/time';
 
@@ -85,6 +86,23 @@ export async function saveBusinessInfo(
     const blocked = ntsBlockError(check);
     if (blocked) return blocked;
     nts = ntsRecord(check, await getRequestNow());
+  }
+
+  // 새 등록증에 주민등록번호 뒷자리가 보이면 가린 파일로 바꿔 저장한다(A-115, #897). 가리지 못하면 저장하지 않는다.
+  // 가리면(또는 가리지 못하면) 올린 원본이 지워지므로 저장을 막는 다른 확인(경로·국세청)을 모두 지난 뒤에 부르고,
+  // AI가 수십 초 걸릴 수 있어 트랜잭션 밖에서 부른다. 다시 신청(options.resubmit)은 AI 입점 심사가 가리므로 부르지 않는다
+  if (checked.data.businessDocPath !== current.businessDocPath && !options.resubmit) {
+    const masked = await maskNewBusinessDoc({
+      ownerId: auth.data.ownerId,
+      path: checked.data.businessDocPath,
+    });
+    if (!masked.ok) {
+      return {
+        ok: false,
+        error: { ...masked.error, fieldErrors: { businessDocPath: masked.error.message } },
+      };
+    }
+    checked.data.businessDocPath = masked.data.path;
   }
 
   // 실패하면 tx.rollback()으로 사업자 정보 저장까지 되돌리고, 이유는 failure에 남긴다

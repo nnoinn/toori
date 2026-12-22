@@ -94,6 +94,9 @@ function deps() {
     downloadDoc: vi.fn(async (): Promise<AiFile | null> => FILE),
     replaceDoc: vi.fn(async () => true),
     deleteDoc: vi.fn(async () => {}),
+    // 대기 줄이 없는 신청(AI 키가 없던 때, 대기를 모르는 다시 신청)
+    holdDoc: vi.fn(async () => false),
+    clearWait: vi.fn(async () => {}),
     notifyApproved: vi.fn(),
   };
 }
@@ -312,6 +315,99 @@ describe('주민등록번호 뒷자리가 보이는 등록증 (12/16 nnoinn, #72
     expect(d.replaceDoc).toHaveBeenCalledTimes(1);
     expect(d.deleteDoc).not.toHaveBeenCalled();
     expect(savedIssues()).toEqual([]);
+  });
+});
+
+describe("'가리기 대기'로 받은 등록증 (AIREVIEW-12, #907)", () => {
+  const PATH = 'users/user-1/doc.jpg';
+  const target = { shopId: SHOP, path: PATH };
+  const savedIssues = () =>
+    (state.saveReview.mock.calls[0][1].issues as { code: string }[]).map((issue) => issue.code);
+  /** 대기 줄이 있는 신청 */
+  function waitingDeps() {
+    const d = deps();
+    d.holdDoc.mockResolvedValue(true);
+    return d;
+  }
+
+  it('뒷자리가 안 보이면 심사 결과를 남기기 전에 대기를 끝낸다', async () => {
+    const d = waitingDeps();
+    await reviewShopApplication(d, SHOP);
+    expect(d.clearWait).toHaveBeenCalledExactlyOnceWith(target);
+    expect(d.holdDoc).not.toHaveBeenCalled();
+    expect(d.clearWait.mock.invocationCallOrder[0]).toBeLessThan(
+      state.saveReview.mock.invocationCallOrder[0],
+    );
+    expect(savedIssues()).toEqual([]);
+  });
+
+  it('가린 사진으로 바꿨으면 대기를 끝낸다', async () => {
+    const d = waitingDeps();
+    d.readFiles.mockResolvedValue(ok({ value: SEEN, model: 'claude-haiku-5-5' }));
+    await reviewShopApplication(d, SHOP);
+    expect(d.replaceDoc).toHaveBeenCalledOnce();
+    expect(d.clearWait).toHaveBeenCalledOnce();
+    expect(d.holdDoc).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, string, string, (d: ReturnType<typeof deps>) => void]>([
+    ['AI 키가 없으면', 'ai_unavailable', 'ai_failed', (d) => d.aiAvailable.mockReturnValue(false)],
+    [
+      '파일을 받지 못하면',
+      'ai_unavailable',
+      'ai_failed',
+      (d) => d.downloadDoc.mockResolvedValue(null),
+    ],
+    [
+      'AI 오류면',
+      'ai_unavailable',
+      'ai_failed',
+      (d) => d.readFiles.mockResolvedValue(fail('AI_UNAVAILABLE', '실패') as never),
+    ],
+    [
+      'AI 한도에 걸리면',
+      'ai_limit',
+      'ai_limit',
+      (d) => d.readFiles.mockResolvedValue(fail('AI_LIMIT', '한도') as never),
+    ],
+    [
+      '글자를 읽지 못하면',
+      'ai_unavailable',
+      'doc_unreadable',
+      (d) => d.readFiles.mockResolvedValue(fail('AI_UNREADABLE', '못 읽음') as never),
+    ],
+  ])('%s 원본을 지우지 않고 대기를 이어 가고, 운영자 확인으로 넘긴다', async (...args) => {
+    const [, reason, code, setUp] = args;
+    const d = waitingDeps();
+    setUp(d);
+    await reviewShopApplication(d, SHOP);
+    expect(d.holdDoc).toHaveBeenCalledExactlyOnceWith({ ...target, reason });
+    expect(d.clearWait).not.toHaveBeenCalled();
+    expect(d.deleteDoc).not.toHaveBeenCalled();
+    expect(savedIssues()).toEqual([code, 'resident_number_waiting']);
+  });
+
+  it('뒷자리가 보이는데 가린 사진을 올리지 못하면 원본을 지우지 않고 대기를 이어 간다', async () => {
+    const d = waitingDeps();
+    d.readFiles.mockResolvedValue(ok({ value: SEEN, model: 'claude-haiku-5-5' }));
+    d.replaceDoc.mockResolvedValue(false);
+    await reviewShopApplication(d, SHOP);
+    expect(d.holdDoc).toHaveBeenCalledExactlyOnceWith({ ...target, reason: 'ai_unavailable' });
+    expect(d.deleteDoc).not.toHaveBeenCalled();
+    expect(d.clearWait).not.toHaveBeenCalled();
+    expect(savedIssues()).toEqual(['resident_number_waiting']);
+  });
+
+  it('다시 해도 가리지 못할 파일이면 기다리지 않고 바로 지운다', async () => {
+    const d = waitingDeps();
+    d.readFiles.mockResolvedValue(ok({ value: SEEN, model: 'claude-haiku-5-5' }));
+    d.mask.check.mockResolvedValue(
+      ok({ value: { residentNumberVisible: true, residentNumberBoxes: [] }, model: 'm' }),
+    );
+    await reviewShopApplication(d, SHOP);
+    expect(d.deleteDoc).toHaveBeenCalledExactlyOnceWith(target);
+    expect(d.holdDoc).not.toHaveBeenCalled();
+    expect(savedIssues()).toEqual(['resident_number_not_masked']);
   });
 });
 

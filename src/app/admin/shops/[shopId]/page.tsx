@@ -54,10 +54,12 @@ import { ContactReveal, RevealButton, RevealedValue } from '../../users/contact-
 import { targetNotifyHref } from '../../notify/format';
 import { selectShopAiReview } from '../ai-review-queries';
 import { labelPgSellerStatus, labelReviewAction, ntsCheckText } from '../format';
+import { selectAdminShopMembers } from '../member-queries';
 import { selectShopForReview, type ShopReviewDetail } from '../queries';
 import { type SameBusinessShop, selectSameBusinessShops } from '../same-business-queries';
 import { SlotControlAction } from '../slot-control-actions';
 import { selectShopSlotControl, type ShopSlotControl } from '../slot-control-queries';
+import { ShopMembersView } from '../shop-members';
 import { StatusBadge } from '../status-badge';
 import { BusinessEdit } from './business-edit';
 import { AiReviewSection } from './ai-review-section';
@@ -117,6 +119,9 @@ async function ReviewDetail({
   const now = await getRequestNow();
   // 입점 승인된 샵만 매물을 올리므로 그때만 매물 관리 칸을 보여 준다(#373 ④)
   const control = approved ? await selectShopSlotControl(db, shopId, now) : null;
+  // 초대 링크는 입점 승인 뒤에만 만들어서(S-415) 승인됐거나 탈퇴한 샵만 연결된 계정을 본다
+  const members =
+    approved || detail.status === 'withdrawn' ? await selectAdminShopMembers(db, shopId) : null;
   // 승인됐거나 탈퇴한 샵만 취소 기록을 본다. 기간이 잘못됐으면 기록 대신 안내를 보인다(#486)
   const cancelPeriod = readCancelStatsSearch(await searchParams);
   const cancelRange = toCancelStatsRange(cancelPeriod);
@@ -272,6 +277,12 @@ async function ReviewDetail({
           </Link>
         </Section>
       </div>
+
+      {members ? (
+        <Section title="연결된 계정">
+          <ShopMembersView shopId={detail.shopId} members={members} />
+        </Section>
+      ) : null}
 
       {control ? (
         <Section title="매물 관리">

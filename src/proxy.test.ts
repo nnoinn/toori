@@ -1,15 +1,25 @@
-// proxy (#47 3장, #303): 팀 접속 코드 잠금이 로그인 세션 갱신보다 먼저 도는지, 잠금 중 검색 차단 머리말이 붙는지.
-// 로그인 세션 갱신(Supabase)은 가짜로 바꾼다.
+// proxy (#47 3장, #303): 팀 접속 코드 잠금이 로그인 세션 갱신보다 먼저 도는지, 잠금 중 검색 차단 머리말이 붙는지,
+// 전체 점검(A-117) 때 무엇을 503으로 막고 무엇을 열어 두는지.
+// 로그인 세션 갱신(Supabase)과 점검 표 읽기(DB)는 가짜로 바꾼다.
+// 읽은 점검은 30초 동안 기억하므로, 테스트마다 proxy를 새로 불러와 처음 상태로 만든다.
 
+import { unstable_doesMiddlewareMatch as runsProxy } from 'next/experimental/testing/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { siteAccessToken } from '@/lib/site-lock';
+import { ACCOUNT_MODE_COOKIE } from '@/server/auth/account-mode';
 
-import { proxy } from './proxy';
+import { config } from './proxy';
 
 const refreshSession = vi.hoisted(() => vi.fn());
 vi.mock('@/server/supabase/proxy-session', () => ({ refreshSession }));
+
+const readOpenMaintenance = vi.hoisted(() => vi.fn());
+vi.mock('@/db', () => ({ getDb: () => 'db' }));
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance }));
+
+let proxy: typeof import('./proxy').proxy;
 
 // 테스트용 코드. 실제 팀 접속 코드는 Vercel에만 있다
 const CODE = 'green wind blue river';
@@ -17,17 +27,34 @@ const ORIGIN = 'https://toori.kr';
 
 function visit(
   path: string,
-  { cookie, method = 'GET' }: { cookie?: string; method?: string } = {},
+  {
+    cookie,
+    method = 'GET',
+    accountMode,
+    accept,
+  }: { cookie?: string; method?: string; accountMode?: string; accept?: string } = {},
 ) {
+  const cookies = [
+    ...(cookie ? [`site_access=${cookie}`] : []),
+    ...(accountMode ? [`${ACCOUNT_MODE_COOKIE}=${accountMode}`] : []),
+  ];
   return proxy(
     new NextRequest(new URL(path, ORIGIN), {
       method,
-      headers: cookie ? { cookie: `site_access=${cookie}` } : {},
+      headers: {
+        ...(cookies.length > 0 ? { cookie: cookies.join('; ') } : {}),
+        ...(accept ? { accept } : {}),
+      },
     }),
   );
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.resetModules();
+  ({ proxy } = await import('./proxy'));
+  vi.stubEnv('MAINTENANCE_MODE', '');
+  // 끝나지 않은 점검이 없다
+  readOpenMaintenance.mockResolvedValue(null);
   // 로그인하지 않은 사람으로 세션 갱신을 마친 것처럼 한다
   refreshSession.mockImplementation(async (request: NextRequest) => ({
     response: NextResponse.next({ request }),
@@ -36,8 +63,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   refreshSession.mockReset();
+  readOpenMaintenance.mockReset();
 });
 
 describe('잠금이 꺼져 있을 때(SITE_LOCK_CODE 없음, 로컬)', () => {
@@ -106,5 +135,151 @@ describe('잠금이 켜져 있을 때', () => {
     const res = await visit('/home', { cookie: siteAccessToken('old team code') });
     expect(refreshSession).not.toHaveBeenCalled();
     expect(res.headers.get('location')).toBe(`${ORIGIN}/coming-soon?next=%2Fhome`);
+  });
+});
+
+describe('서비스 점검 중 (A-117, OPS-22)', () => {
+  const BROWSER = 'text/html,*/*;q=0.8';
+  const FULL = {
+    mode: 'full',
+    startsAt: new Date('2026-12-20T02:00:00+09:00'),
+    endsAt: new Date('2026-12-20T04:00:00+09:00'),
+    message: '새 기능을 <b>준비</b>하고 있어요.',
+  };
+
+  beforeEach(() => {
+    vi.stubEnv('SITE_LOCK_CODE', '');
+    // 점검이 끝나기 1시간 전
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T03:00:00+09:00') });
+    readOpenMaintenance.mockResolvedValue(FULL);
+  });
+
+  it.each(['/', '/home', '/login?mode=owner', '/slots/abc', '/owner', '/owner/join'])(
+    '손님·원장님 화면은 503 안내 한 장이다: %s',
+    async (path) => {
+      const res = await visit(path, { accept: BROWSER });
+      expect(res.status).toBe(503);
+      expect(res.headers.get('retry-after')).toBe('3600');
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      // 다른 화면으로 넘기지(rewrite) 않고 바로 답한다. 넘기면 배포용 빌드가 200으로 바꿔 내보낸다
+      expect(res.headers.get('x-middleware-rewrite')).toBeNull();
+      const html = await res.text();
+      expect(html).toContain('서비스 점검 중이에요');
+      expect(html).toContain('04:00에 다시 열어요');
+      expect(html).toContain('새 기능을 &lt;b&gt;준비&lt;/b&gt;하고 있어요.');
+      // 로그인 서버(Supabase)가 점검 중이어도 안내가 나오게, 세션을 갱신하지 않는다
+      expect(refreshSession).not.toHaveBeenCalled();
+    },
+  );
+
+  it('서버 API와 화면에서 부른 서버 함수는 503과 문구로 답한다', async () => {
+    for (const res of [
+      await visit('/api/account-mode', { accept: '*/*' }),
+      await visit('/home', { method: 'POST', accept: 'text/x-component' }),
+    ]) {
+      expect(res.status).toBe(503);
+      expect(res.headers.get('retry-after')).toBe('3600');
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(await res.json()).toEqual({
+        ok: false,
+        error: {
+          code: 'MAINTENANCE',
+          message: '서비스 점검 중이에요. 04:00 뒤에 다시 시도해 주세요.',
+        },
+      });
+    }
+    expect(refreshSession).not.toHaveBeenCalled();
+  });
+
+  it('비상 스위치로 켜면 DB를 읽지 않고 막고, 다시 여는 시각 대신 "잠시 뒤"라고 알린다', async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'full');
+    const res = await visit('/home', { accept: BROWSER });
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('300');
+    expect(await res.text()).toContain('잠시 뒤 다시 열어요');
+    expect(readOpenMaintenance).not.toHaveBeenCalled();
+  });
+
+  it("'결제만 멈춤'이거나 점검이 없거나 DB를 읽지 못하면 화면과 API를 평소처럼 연다", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const reads = [
+      async () => ({ ...FULL, mode: 'payments_only' }),
+      async () => null,
+      async () => {
+        throw new Error('DB');
+      },
+    ];
+    for (const [index, read] of reads.entries()) {
+      vi.resetModules();
+      ({ proxy } = await import('./proxy'));
+      readOpenMaintenance.mockImplementation(read);
+      refreshSession.mockClear();
+      expect((await visit('/home', { accept: BROWSER })).status).toBe(200);
+      expect(refreshSession).toHaveBeenCalledTimes(1);
+      const api = await visit('/api/account-mode', { accept: '*/*' });
+      expect([index, api.status, api.headers.get('x-middleware-next')]).toEqual([index, 200, '1']);
+      // /api는 지금처럼 주소마다 로그인을 확인한다. proxy가 세션을 갱신하지 않는다
+      expect(refreshSession).toHaveBeenCalledTimes(1);
+    }
+    vi.restoreAllMocks();
+  });
+
+  it.each(['payments_only', 'full'])(
+    '%s이어도 운영자 로그인 화면은 열려 있고, 운영자로 들어온 사람은 운영자 화면을 본다',
+    async (mode) => {
+      readOpenMaintenance.mockResolvedValue({ ...FULL, mode });
+      expect((await visit('/admin/login')).headers.get('location')).toBeNull();
+
+      refreshSession.mockImplementation(async (request: NextRequest) => ({
+        response: NextResponse.next({ request }),
+        userId: 'admin-user',
+      }));
+      for (const path of ['/admin', '/admin/payment-issues']) {
+        // 점검 끝내기 같은 운영자 화면의 서버 함수(POST)도 막지 않는다
+        for (const method of ['GET', 'POST']) {
+          const res = await visit(path, { accountMode: 'admin', method });
+          expect([path, res.status, res.headers.get('location')]).toEqual([path, 200, null]);
+        }
+      }
+      const callback = await visit('/api/auth/callback?mode=admin&code=abc', { accept: BROWSER });
+      expect(callback.headers.get('x-middleware-next')).toBe('1');
+      // 열어 두는 주소는 점검 표도 읽지 않는다. DB가 느려도 운영자 화면이 늦어지지 않게
+      expect(readOpenMaintenance).not.toHaveBeenCalled();
+    },
+  );
+
+  it('팀 접속 코드 잠금이 켜져 있으면 잠금 화면이 먼저다', async () => {
+    vi.stubEnv('SITE_LOCK_CODE', CODE);
+    const outside = await visit('/home', { accept: BROWSER });
+    expect(outside.headers.get('location')).toBe(`${ORIGIN}/coming-soon?next=%2Fhome`);
+    expect(readOpenMaintenance).not.toHaveBeenCalled();
+
+    const member = await visit('/home', { cookie: siteAccessToken(CODE), accept: BROWSER });
+    expect(member.status).toBe(503);
+    expect(member.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+  });
+});
+
+describe('proxy가 도는 주소 (matcher)', () => {
+  const runs = (path: string) => runsProxy({ config, nextConfig: {}, url: `${ORIGIN}${path}` });
+
+  it('화면과, 웹훅·예약 작업을 뺀 /api에서 돈다', () => {
+    for (const path of ['/', '/home', '/owner/slots', '/admin/login', '/api/account-mode']) {
+      expect([path, runs(path)]).toEqual([path, true]);
+    }
+    expect(runs('/api/auth/callback?mode=owner')).toBe(true);
+  });
+
+  it('PG 결제 웹훅과 예약 작업은 거치지 않는다. proxy가 잘못돼도 결제 결과를 받게', () => {
+    for (const path of ['/api/webhooks/portone', '/api/cron/reminders']) {
+      expect([path, runs(path)]).toEqual([path, false]);
+    }
+  });
+
+  it('안내에 쓰는 로고 같은 정적 파일은 거치지 않는다', () => {
+    for (const path of ['/brand/wordmark/toori-wordmark-light.svg', '/sw.js', '/favicon.ico']) {
+      expect([path, runs(path)]).toEqual([path, false]);
+    }
   });
 });

@@ -3,13 +3,15 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { adminActions, shops } from '@/db/schema';
+import { adminActions, businessDocWaits, shops } from '@/db/schema';
 import type { ShopStatus } from '@/db/schema/shops';
 
 import { createTestShop, createTestUser } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
+import { recordBusinessDocIntake } from './business-doc-wait-store';
 import {
   assertShopApproved,
+  autoApproveShop,
   deleteRejectedShopDoc,
   readShopReviewStatus,
   resubmitShop,
@@ -228,6 +230,62 @@ describeDb('입점 심사 (실제 DB)', () => {
           ),
         );
       expect(visible).toEqual([{ id: approved.shopId }]);
+    });
+  });
+
+  describe("등록증이 '가리기 대기'인 샵 (AIREVIEW-12, #907)", () => {
+    const DOC = 'users/user-1/doc.jpg';
+    const NOW = new Date('2026-12-21T09:00:00+09:00');
+    /** path의 파일이 가리기를 기다리는 승인 대기 샵 */
+    async function waitingShop(tx: TestTx, path: string) {
+      const { shopId } = await createTestShop(tx, { businessDocPath: DOC });
+      await recordBusinessDocIntake(tx, { shopId, path, wait: 'ai_unavailable', now: NOW });
+      return { shopId, adminId: await createTestUser(tx) };
+    }
+    const waits = (tx: TestTx, shopId: string) =>
+      tx.select().from(businessDocWaits).where(eq(businessDocWaits.shopId, shopId));
+
+    it('운영자도 AI도 승인할 수 없고(DOC_MASKING), 반려는 할 수 있다', async () => {
+      await withRollback(async (tx) => {
+        const target = await waitingShop(tx, DOC);
+        const approved = await reviewShop(tx, { ...target, decision: 'approve' });
+        expect(approved.ok === false && approved.error.code).toBe('DOC_MASKING');
+        expect(await autoApproveShop(tx, target.shopId)).toBe(false);
+        expect((await shopRow(tx, target.shopId)).status).toBe('pending');
+        expect(await actionsFor(tx, target.shopId)).toEqual([]);
+        expect(await waits(tx, target.shopId)).toHaveLength(1);
+
+        const reject = { ...target, decision: 'reject', reason: '다시 올려 주세요' } as const;
+        expect((await reviewShop(tx, reject)).ok).toBe(true);
+        // 반려해도 파일은 계속 가린다
+        expect(await waits(tx, target.shopId)).toHaveLength(1);
+      });
+    });
+
+    it.each([
+      [
+        '운영자가',
+        async (tx: TestTx, shopId: string, adminId: string) =>
+          (await reviewShop(tx, { shopId, adminId, decision: 'approve' })).ok,
+      ],
+      ['AI가', async (tx: TestTx, shopId: string) => autoApproveShop(tx, shopId)],
+    ])('예전 파일의 대기만 남았으면 %s 승인할 수 있고, 남은 줄은 지운다', async (_, approve) => {
+      await withRollback(async (tx) => {
+        const target = await waitingShop(tx, 'users/user-1/older.pdf');
+        const other = await waitingShop(tx, DOC);
+        expect(await approve(tx, target.shopId, target.adminId)).toBe(true);
+        expect((await shopRow(tx, target.shopId)).status).toBe('approved');
+        expect(await waits(tx, target.shopId)).toEqual([]);
+        expect(await waits(tx, other.shopId)).toHaveLength(1);
+      });
+    });
+
+    it('반려하면서 등록증 파일을 지우면 대기도 끝낸다', async () => {
+      await withRollback(async (tx) => {
+        const target = await waitingShop(tx, DOC);
+        expect(await deleteRejectedShopDoc(tx, target)).toBe(DOC);
+        expect(await waits(tx, target.shopId)).toEqual([]);
+      });
     });
   });
 });

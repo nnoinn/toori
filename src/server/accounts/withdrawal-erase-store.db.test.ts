@@ -6,6 +6,7 @@ import { afterAll, expect, it } from 'vitest';
 
 import {
   accountWithdrawals,
+  businessDocWaits,
   customers,
   inquiries,
   menus,
@@ -16,6 +17,8 @@ import {
   shopReviews,
   shops,
 } from '@/db/schema';
+
+import { recordBusinessDocIntake } from '@/server/shops/business-doc-wait-store';
 
 import { createTestCustomer, createTestShop } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
@@ -374,6 +377,35 @@ describeDb('탈퇴 30일 뒤 개인정보 지우기 저장 (실제 DB)', () => {
       expect(profile).toMatchObject({ email: null, identityHash: 'hash-done' });
       // 이메일을 비운 사람은 다시 고르지 않는다
       expect(await pick()).toEqual([]);
+    });
+  });
+
+  it.each([
+    ['승인된 샵이 바꾸려던 새 등록증은 지금 등록증과 같이', 'shops/a/waiting.pdf', 2],
+    ['승인 전 샵은 지금 등록증이 기다리던 파일이라 한 번만', 'shops/a/current.pdf', 1],
+  ])("'가리기 대기'의 %s 지울 파일로 주고 줄을 지운다(#907)", async (_, path, count) => {
+    await withRollback(async (tx) => {
+      const owner = await withdrawOwner(tx, daysAgo(31));
+      await tx
+        .update(shops)
+        .set({ businessDocPath: 'shops/a/current.pdf' })
+        .where(eq(shops.id, owner.shopId));
+      await recordBusinessDocIntake(tx, {
+        shopId: owner.shopId,
+        path,
+        wait: 'ai_limit',
+        now: daysAgo(31),
+      });
+      const files = await eraseOwnerData(tx, {
+        withdrawalId: owner.withdrawalId,
+        ownerId: owner.ownerId,
+        now: NOW,
+      });
+      expect(files.businessDocPaths).toHaveLength(count);
+      expect(files.businessDocPaths).toEqual(expect.arrayContaining(['shops/a/current.pdf', path]));
+      expect(
+        await tx.select().from(businessDocWaits).where(eq(businessDocWaits.shopId, owner.shopId)),
+      ).toEqual([]);
     });
   });
 });

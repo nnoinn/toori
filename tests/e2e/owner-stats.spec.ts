@@ -5,7 +5,7 @@ import { bookingRows, insertBookings } from '../../scripts/dev-db.mjs';
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 원장님 월별 통계(#23 원장님 E2E 15번 흐름, S-504, SETTLE-14·15).
-// 위 카드의 살린 시간·추가 수입, 할인율별 예약 다섯 줄(더하면 추가 수입과 같다), 판매율이 없는 것, 달력 날 칸에서 그날 거래 내역으로 가는 것을 본다.
+// 위 카드의 살린 시간·추가 수입, 할인율별 예약과 판매율이 없는 것, 달력 날 칸에서 그날 거래 내역으로 가는 것을 본다.
 // 추가 수입은 정산 내역(getSettlementItems)의 정산액이다. 결제 수수료율(PAYMENT_FEE_RATE)이 정해지기 전에는 정산 전 거래의
 // 정산액이 [미정]이라, 테스트가 거래와 함께 지급 완료 정산(정산 줄에 결제 수수료를 적은 것, scripts/seed.mjs 샘플 정산과 같은 모양)을 넣는다.
 // 매물이 없는 시드 원장님 L(샘플 헤어 정왕, scripts/seed-data.mjs)의 지난달에 넣는다. 시흥시 샵이라 고객 화면에 나오지 않고,
@@ -24,7 +24,6 @@ const PAYMENT_FEE_RATE = 3;
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const KST_OFFSET_MS = 9 * HOUR_MS;
-const DISCOUNT_RATES = [10, 20, 30, 40, 50] as const;
 
 // 지난달 넣을 거래(날, 한국 시각, 할인율, 결과). 11일에는 방문 완료가 둘이다. 방문·노쇼는 끝나고 1시간 뒤에 처리했다(bookingRows)
 const DEALS = [
@@ -72,7 +71,7 @@ test.afterEach(async () => {
   });
 });
 
-test('월별 통계는 지난달 정산된 거래로 살린 시간·추가 수입을 보이고, 할인율별 다섯 줄을 더하면 추가 수입과 같으며, 판매율은 없고 날 칸은 그날 거래 내역을 연다', async ({
+test('월별 통계는 지난달 정산된 거래로 살린 시간·추가 수입을 보이고, 할인율별 예약과 판매율은 없으며, 날 칸은 그날 거래 내역을 연다', async ({
   page,
   context,
   baseURL,
@@ -93,27 +92,11 @@ test('월별 통계는 지난달 정산된 거래로 살린 시간·추가 수�
     '수수료를 뗀 정산액 · 거래 4건',
   ]);
 
-  // 2. 할인율별 예약: 10~50% 다섯 줄. 건수와 정산액은 그 할인율 거래만, 다섯 줄 정산액을 더하면 추가 수입이다(SETTLE-14)
-  const rows = page.locator('[data-discount-card] tbody tr');
-  await expect(rows).toHaveCount(DISCOUNT_RATES.length);
-  const amounts: number[] = [];
-  for (const [index, rate] of DISCOUNT_RATES.entries()) {
-    const mine = deals.filter((deal) => deal.rate === rate);
-    const row = rows.nth(index);
-    await expect(row.getByRole('rowheader')).toHaveText(`${rate}% 할인`);
-    const cells = row.getByRole('cell');
-    await expect(cells.first()).toHaveText(`${mine.length}건`);
-    await expect(cells.last()).toHaveText(won(sum(mine.map((deal) => deal.payoutAmount))));
-    amounts.push(wonValue(await cells.last().textContent()));
-  }
-  expect(sum(amounts), '할인율별 다섯 줄 정산액의 합').toBe(
-    wonValue(await definition(summary, '추가 수입').first().textContent()),
-  );
-
-  // 3. 판매율은 원장님 통계에 보여 주지 않는다(운영자만, SETTLE-15)
+  // 2. 할인율별 예약(12/21 회의에서 지움, SETTLE-14)과 판매율(운영자만, SETTLE-15)은 원장님 통계에 보여 주지 않는다
+  await expect(page.getByText('할인율별')).toHaveCount(0);
   await expect(page.getByText('판매율')).toHaveCount(0);
 
-  // 4. 달력: 거래가 있는 날 칸에 그날 거래가 적혀 있고, 누르면 그날 거래 내역이 열린다
+  // 3. 달력: 거래가 있는 날 칸에 그날 거래가 적혀 있고, 누르면 그날 거래 내역이 열린다
   await expect(
     page.getByRole('link', { name: `${monthNumber}월 12일 거래 내역 보기: 노쇼 1건`, exact: true }),
   ).toBeVisible();
@@ -280,13 +263,6 @@ function sum(values: readonly number[]): number {
 
 function won(amount: number): string {
   return `${amount.toLocaleString('ko-KR')}원`;
-}
-
-/** "54,830원" → 54830 */
-function wonValue(text: string | null): number {
-  const digits = (text ?? '').replace(/[^\d]/g, '');
-  expect(digits, `금액 글자 ${text}`).not.toBe('');
-  return Number(digits);
 }
 
 /** 예약번호 숫자 12자리 → "1234-5678-9012"(#262) */

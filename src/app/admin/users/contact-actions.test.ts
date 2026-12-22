@@ -4,16 +4,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 
-import { revealCustomerContact, revealShopOwnerContact } from './contact-actions';
+import {
+  revealCustomerContact,
+  revealShopMemberContact,
+  revealShopOwnerContact,
+} from './contact-actions';
 
 const CUSTOMER = '3b1557e8-0000-4000-8000-000000000001';
 const SHOP = '3b1557e8-0000-4000-8000-000000000002';
 const OWNER = '3b1557e8-0000-4000-8000-000000000003';
+const MEMBER = '3b1557e8-0000-4000-8000-000000000004';
 
 const state = vi.hoisted(() => ({
   auth: null as unknown,
   customer: null as { email: string; phone: string | null } | null,
   owner: null as { ownerId: string; phone: string } | null,
+  member: null as { ownerId: string; phone: string | null } | null,
+  memberReads: [] as unknown[],
+  logError: null as Error | null,
   logs: [] as unknown[],
 }));
 
@@ -21,18 +29,27 @@ vi.mock('@/server/auth', () => ({ requireAdmin: async () => state.auth }));
 vi.mock('@/db', () => ({ getDb: () => 'db' }));
 vi.mock('@/server/admin/access-log', () => ({
   recordAdminAccess: async (adminId: string, access: unknown) => {
+    if (state.logError) throw state.logError;
     state.logs.push({ adminId, access });
   },
 }));
 vi.mock('./contact-queries', () => ({
   selectCustomerContact: async () => state.customer,
   selectShopOwnerContact: async () => state.owner,
+  // 어떤 연결을 찾는지는 shops/member-queries.db.test.ts가 실제 DB로 본다
+  selectShopMemberContact: async (_db: unknown, input: unknown) => {
+    state.memberReads.push(input);
+    return state.member;
+  },
 }));
 
 beforeEach(() => {
   state.auth = ok({ userId: 'admin-1' });
   state.customer = { email: 'abcdef@gmail.com', phone: '010-1234-5678' };
   state.owner = { ownerId: OWNER, phone: '010-9876-5432' };
+  state.member = { ownerId: OWNER, phone: '010-5555-6666' };
+  state.memberReads = [];
+  state.logError = null;
   state.logs = [];
 });
 
@@ -94,5 +111,49 @@ describe('revealShopOwnerContact', () => {
     state.owner = null;
     expect((await revealShopOwnerContact(SHOP)).ok).toBe(false);
     expect(state.logs).toEqual([]);
+  });
+});
+
+describe('revealShopMemberContact (S-415)', () => {
+  it('그 샵에 연결된 디자이너·매니저의 휴대폰을 주고, 그 계정을 대상으로 열람 기록을 남긴다', async () => {
+    expect(await revealShopMemberContact(SHOP, MEMBER)).toEqual(
+      ok({ phone: '010-5555-6666', email: null }),
+    );
+    expect(state.memberReads).toEqual([{ shopId: SHOP, memberId: MEMBER }]);
+    expect(state.logs).toEqual([
+      {
+        adminId: 'admin-1',
+        access: {
+          action: 'contact_reveal',
+          targetType: 'owner',
+          targetId: OWNER,
+          path: `/admin/shops/${SHOP}`,
+        },
+      },
+    ]);
+  });
+
+  it('운영자가 아니면 디자이너·매니저 휴대폰을 읽지도 않고 기록도 남기지 않는다', async () => {
+    state.auth = fail('FORBIDDEN', '운영자만 볼 수 있어요');
+    expect(await revealShopMemberContact(SHOP, MEMBER)).toMatchObject({
+      ok: false,
+      error: { code: 'FORBIDDEN' },
+    });
+    expect(state.memberReads).toEqual([]);
+    expect(state.logs).toEqual([]);
+  });
+
+  it('id 모양이 틀리거나 그 샵의 연결이 아니면 주지 않고 기록도 남기지 않는다', async () => {
+    expect((await revealShopMemberContact('not-a-uuid', MEMBER)).ok).toBe(false);
+    expect((await revealShopMemberContact(SHOP, 'not-a-uuid')).ok).toBe(false);
+    expect(state.memberReads).toEqual([]);
+    state.member = null;
+    expect((await revealShopMemberContact(SHOP, MEMBER)).ok).toBe(false);
+    expect(state.logs).toEqual([]);
+  });
+
+  it('열람 기록을 남기지 못하면 번호를 주지 않는다', async () => {
+    state.logError = new Error('기록 실패');
+    await expect(revealShopMemberContact(SHOP, MEMBER)).rejects.toThrow('기록 실패');
   });
 });
