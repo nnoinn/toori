@@ -182,7 +182,8 @@ export const alertConditions = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
-    // 최대 판매가(원, 고른 옵션 빼고 매물 판매가). 비면 상관없음
+    // 최소·최대 판매가(원, 고른 옵션 빼고 매물 판매가). 하나씩 비울 수 있고, 비면 상관없음(최소는 #932, 0044)
+    minSalePrice: integer(),
     maxSalePrice: integer(),
     // 동네(관심 동네와 같은 시군구 코드). 비면 상관없음
     sigunguCode: text(),
@@ -205,6 +206,14 @@ export const alertConditions = pgTable(
     check(
       'alert_conditions_max_sale_price_check',
       sql`${t.maxSalePrice} is null or ${t.maxSalePrice} > 0`,
+    ),
+    check(
+      'alert_conditions_min_sale_price_check',
+      sql`${t.minSalePrice} is null or ${t.minSalePrice} > 0`,
+    ),
+    check(
+      'alert_conditions_sale_price_range_check',
+      sql`${t.minSalePrice} is null or ${t.maxSalePrice} is null or ${t.minSalePrice} <= ${t.maxSalePrice}`,
     ),
     check(
       'alert_conditions_category_check',
