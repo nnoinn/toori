@@ -1,0 +1,78 @@
+// 정가 확인(A-113) 화면 문구. 운영자 첫 화면 카드와 목록이 같이 쓴다. 목록 줄은 서버에서 문구로 바꿔 표에 넘긴다.
+
+import { formatWon } from '@/lib/format';
+import { formatKstDateTime } from '@/lib/time';
+import type { PriceRaise } from '@/server/admin/price-raises-store';
+
+import { daysAgoText } from '../inactive/format';
+
+export const PRICE_RAISES_PATH = '/admin/shops/price-raises';
+
+/** 정가가 바뀐 모양. 예: "30,000원 → 40,000원" */
+export function priceChangeText(row: { previousListPrice: number; listPrice: number }): string {
+  return `${formatWon(row.previousListPrice)} → ${formatWon(row.listPrice)}`;
+}
+
+/**
+ * 할인가를 올리기 전 정가와 견준 문구. 손님이 실제로 얼마나 싸게 사는지 본다.
+ * 비율은 실제보다 커 보이지 않게 내린다. 예: 30,000원이던 메뉴의 할인가 28,000원 → "예전 정가보다 2,000원(6%) 싸요"
+ */
+export function realDiscountText(row: { previousListPrice: number; salePrice: number }): string {
+  const diff = row.previousListPrice - row.salePrice;
+  if (diff === 0) return '예전 정가와 같아요';
+  if (diff < 0) return `예전 정가보다 ${formatWon(-diff)} 비싸요`;
+  const percent = Math.floor((diff * 100) / row.previousListPrice);
+  return `예전 정가보다 ${formatWon(diff)}(${percent}%) 싸요`;
+}
+
+/** 목록 한 줄을 화면에 넘기는 모양 */
+export type PriceRaiseRowView = {
+  menuId: string;
+  menuName: string;
+  shopId: string;
+  shopName: string;
+  /** 정가가 바뀐 모양과 바꾼 때 */
+  priceChange: string;
+  raisedAt: string;
+  /** 마지막 의심 매물을 올린 때. 올린 뒤에 고친 매물은 고친 때를 몰라서 그렇게 적는다 */
+  listedAt: string;
+  /** 의심 매물이 여러 개면 "의심 매물 3개", 하나면 null */
+  listingCount: string | null;
+  /** 할인가와 할인율. 예: "28,000원 (30% 할인)" */
+  sale: string;
+  /** 예전 정가와 견준 문구 */
+  realDiscount: string;
+  /** 예전 정가보다 싸지 않은지(강조해서 보여 준다) */
+  notCheaper: boolean;
+  /** 마지막 [확인함]: 며칠 전·남긴 운영자, 정확한 시각, 메모. 남긴 적 없으면 null */
+  lastCheck: { text: string; title: string; memo: string | null } | null;
+  needsCheck: boolean;
+  /** 화면에서 본 마지막 의심 매물 시각. [확인함]에 같이 보내 그 사이 더 올라왔는지 본다 */
+  seenAt: string;
+};
+
+export function priceRaiseRowView(now: Date, row: PriceRaise): PriceRaiseRowView {
+  const { lastCheck } = row;
+  return {
+    menuId: row.menuId,
+    menuName: row.menuName,
+    shopId: row.shopId,
+    shopName: row.shopName,
+    priceChange: priceChangeText(row),
+    raisedAt: formatKstDateTime(row.raisedAt),
+    listedAt: row.edited ? '정가를 올린 뒤 매물을 고침' : formatKstDateTime(row.at),
+    listingCount: row.listingCount > 1 ? `의심 매물 ${row.listingCount}개` : null,
+    sale: `${formatWon(row.salePrice)} (${row.discountRate}% 할인)`,
+    realDiscount: realDiscountText(row),
+    notCheaper: row.salePrice >= row.previousListPrice,
+    lastCheck: lastCheck
+      ? {
+          text: `${daysAgoText(now, lastCheck.at)}${lastCheck.adminName ? ` · ${lastCheck.adminName}` : ''}`,
+          title: formatKstDateTime(lastCheck.at),
+          memo: lastCheck.memo,
+        }
+      : null,
+    needsCheck: row.needsCheck,
+    seenAt: row.at.toISOString(),
+  };
+}

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { formatKst, kstToUtc } from '@/lib/time';
 
 import { slotDetailHref, windowDetailHref } from '../reservations/format';
+import { PRICE_RAISES_PATH } from '../shops/price-raises/format';
 
 /** 탭: 처리 기록(admin_actions) / 열람 기록(admin_access_logs). 주소 ?tab= 값 */
 export const LOG_TABS = ['actions', 'access'] as const;
@@ -61,6 +62,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'shop.publish_resume': '게시 다시 열기',
   // 활동이 줄어든 샵에 운영자가 연락한 표시(A-112). 메모는 선택이다
   'shop.contacted': '연락함',
+  // 정가를 올린 직후 매물을 올린 메뉴를 운영자가 확인한 표시(A-113). 메모는 선택이다
+  'menu.price_raise_check': '정가 확인함',
   'slot.force_close': '운영자 마감',
   'notification.resend': '알림 다시 보내기',
   'notification.target_send': '대상 알림 보내기',
@@ -101,6 +104,7 @@ export const TARGET_TYPE_LABELS: Record<string, string> = {
   settlement: '정산',
   slot: '매물',
   slot_window: '시간대 매물',
+  menu: '메뉴',
   notification: '알림',
   target_notification: '대상 알림',
   order: '주문',
@@ -132,6 +136,9 @@ export type TargetNames = {
   slotStartAt?: Date | null;
   windowShopName?: string | null;
   windowStartAt?: Date | null;
+  /** 메뉴(menu) 대상(A-113 정가 확인함). 처리 기록만 채운다 */
+  menuShopName?: string | null;
+  menuName?: string | null;
 };
 
 /** 대상 이름. 예: 샵 이름, 예약번호, 회원 이름, "샵 이름 11/19 정산". 없으면(목록·지운 대상) null */
@@ -159,6 +166,10 @@ export function targetLabel(targetType: string, names: TargetNames): string | nu
       return names.windowShopName && names.windowStartAt
         ? `${names.windowShopName} ${formatKst(names.windowStartAt)} 시간대`
         : null;
+    case 'menu':
+      return names.menuShopName && names.menuName
+        ? `${names.menuShopName} ${names.menuName}`
+        : null;
     default:
       return null;
   }
@@ -184,6 +195,8 @@ export function targetHref(targetType: string, targetId: string | null): string 
       return slotDetailHref(targetId);
     case 'slot_window':
       return windowDetailHref(targetId);
+    case 'menu':
+      return PRICE_RAISES_PATH;
     case 'notice':
       return '/admin/notices';
     case 'inquiry':
