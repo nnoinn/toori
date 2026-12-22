@@ -3,6 +3,7 @@ import { Suspense } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getCurrentAccount, toSwitchableMode } from '@/server/auth';
 import { readRecentProvider } from '@/server/auth/recent-provider';
+import { sampleLoginHref } from '@/server/auth/sample-login';
 
 import { LoginForm } from './login/login-form';
 
@@ -33,6 +34,7 @@ async function FirstContent() {
           : undefined
       }
       recentProvider={recentProvider}
+      sampleLoginHref={sampleLoginHref(null)}
     />
   );
 }

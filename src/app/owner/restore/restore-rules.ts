@@ -5,12 +5,25 @@
 import { formatKst } from '@/lib/time';
 import type { WithdrawalResult } from '@/server/accounts/withdrawal-errors';
 import type { RestorableAccount, RestoredAccount } from '@/server/accounts/withdrawal-types';
-import { DEFAULT_NEXT, loginPath, OWNER_JOIN_PATH } from '@/server/auth/paths';
+import { DEFAULT_NEXT, isOwnerInvitePath, loginPath, OWNER_JOIN_PATH } from '@/server/auth/paths';
 
 export const OWNER_RESTORE_PATH = '/owner/restore';
 
 /** 되살린 뒤 갈 곳(원장님 대시보드) */
 export const AFTER_RESTORE_PATH = DEFAULT_NEXT.owner;
+
+/**
+ * 되살리기 화면 주소. 초대 받기 화면에서 왔으면(next) 되살린 뒤 그 초대 화면으로 돌아온다
+ * (S-415 '초대 받기': 탈퇴한 지 30일이 안 된 계정은 되살린 뒤 받는다, #795)
+ */
+export function ownerRestorePath(next?: string): string {
+  return next ? `${OWNER_RESTORE_PATH}?${new URLSearchParams({ next })}` : OWNER_RESTORE_PATH;
+}
+
+/** 되살린 뒤 갈 곳. 주소의 next가 초대 받기 화면이면 그 화면, 아니면(없거나 다른 주소) 원장님 대시보드 */
+export function restoreReturnPath(next: string | string[] | undefined): string {
+  return typeof next === 'string' && isOwnerInvitePath(next) ? next : AFTER_RESTORE_PATH;
+}
 
 /** 화면을 열 때 보는 로그인 정보(getCurrentAccount의 일부) */
 export type EntryAccount = { mode: string; ownerId: string | null } | null;
