@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   agreedCancelReasonText,
   defaultShopSort,
+  labelMemberEndReason,
   labelPgSellerStatus,
   labelReviewAction,
   ntsCheckText,
@@ -88,5 +89,15 @@ describe('국세청 진위확인 결과 표시 (#208)', () => {
       '확인 못 함(국세청이 응답하지 않았어요) · 2026-11-22 14:30 확인',
     );
     expect(ntsCheckText(null, null)).toBe('확인 안 함');
+  });
+});
+
+describe('연결이 끝난 이유 (S-415)', () => {
+  it('누가 끝냈는지 알 수 있는 말로 보여 준다', () => {
+    expect(labelMemberEndReason('removed')).toBe('원장님이 내보냄');
+    expect(labelMemberEndReason('left')).toBe('직접 나감');
+    expect(labelMemberEndReason('withdrawn')).toBe('계정 탈퇴');
+    expect(labelMemberEndReason('shop_closed')).toBe('원장님 탈퇴로 끝남');
+    expect(labelMemberEndReason('admin')).toBe('운영자가 끊음');
   });
 });

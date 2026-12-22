@@ -75,6 +75,12 @@ test('매물을 3탭으로 미리 올리면 대시보드·예약 현황에 게�
   // 1. 매물 등록: ① 서비스 → ② 날짜·시각 → ③ 할인율 → [등록하기]
   await page.goto('/owner/slots/new');
   const time = await chooseMenuDateAndFirstTime(page, dateKey);
+  // [다음]은 화면 아래에 늘 붙어 있어서 맨 위로 올려도 보인다(12/21 회의, 달력과 시작 시각이 길어 예전에는 끝까지 내려야 했다)
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page.getByRole('heading', { name: '매물 등록' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: '다음', exact: true })).toBeInViewport({
+    ratio: 1,
+  });
   await page.getByRole('button', { name: '다음', exact: true }).click();
   await expect(page.getByText('③ 얼마나 할인할까요?')).toBeVisible();
   await page.getByRole('radiogroup', { name: '할인율' }).getByRole('radio', { name: RATE }).click();

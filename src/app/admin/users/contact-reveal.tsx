@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import type { Result } from '@/lib/result';
 
 import type { RevealedContact } from './contact-actions';
+import { REVEAL_HINT } from './format';
 
 // 운영자 [번호 보기](#360 4번). 가린 연락처 칸(RevealedValue)과 버튼(RevealButton)을 ContactReveal로 감싼다.
 // 누르면 서버 함수(contact-actions.ts)로 전체 연락처를 받아, 가려 있던 칸 자리에 진하게(브랜드 색) 보여 준다.
@@ -76,18 +77,25 @@ export function RevealedValue({ field, masked }: { field: keyof RevealedContact;
   return <span className="font-semibold text-primary">{state.contact[field] ?? '-'}</span>;
 }
 
-/** [번호 보기] 버튼. 보인 뒤에는 사라지고, 화면을 떠났다 오면 다시 나온다 */
-export function RevealButton() {
+/**
+ * [번호 보기] 버튼. 보인 뒤에는 사라지고, 화면을 떠났다 오면 다시 나온다.
+ * 표의 줄마다 둘 때는 누구의 번호인지 rowName에 넣는다. 안내 문구는 줄마다 되풀이하지 않게 빼므로 표 위에 REVEAL_HINT를 한 번 적는다
+ */
+export function RevealButton({ rowName }: { rowName?: string }) {
   const state = useContext(RevealContext);
   if (!state || state.contact) return null;
   return (
     <div className="flex flex-col items-start gap-1">
-      <Button variant="outline" size="sm" onClick={state.show} disabled={state.pending}>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={state.show}
+        disabled={state.pending}
+        aria-label={rowName ? `${rowName} 번호 보기` : undefined}
+      >
         번호 보기
       </Button>
-      <p className="text-xs text-muted-foreground">
-        누르면 가린 연락처가 보이고 운영자 열람 기록에 남아요. 화면을 떠나면 다시 가려져요.
-      </p>
+      {rowName ? null : <p className="text-xs text-muted-foreground">{REVEAL_HINT}</p>}
       {state.error ? (
         <p role="alert" className="text-sm text-destructive">
           {state.error}

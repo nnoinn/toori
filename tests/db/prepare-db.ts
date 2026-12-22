@@ -1,6 +1,7 @@
 // 빈 Postgres를 테스트 DB로 만들기. 그냥 Postgres에는 Supabase가 미리 만들어 두는 것(extensions 스키마,
 // 로그인 정보 auth.users, search_path)이 없어서 최소한만 흉내 낸 뒤 src/db/migrations를 고치지 않고 그대로 적용한다.
 // - prepareDb: 전체 테스트가 같이 쓰는 DB(global-setup.ts)
+// - prepareCommittedDb: 진짜로 저장(커밋)하는 테스트만 쓰는 DB(test-db.ts의 connectCommittedDb)
 // - withMigrationDb: 마이그레이션 하나가 있던 데이터를 어떻게 옮기는지 볼 때 쓰는, 잠깐 만들었다 지우는 DB
 
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -12,7 +13,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 
-import { assertLocalTestDb } from './test-db';
+import { assertLocalTestDb, committedDbUrl, testDbUrl } from './test-db';
 
 // auth.users는 Drizzle의 authUsers(drizzle-orm/supabase)가 아는 컬럼만 둔다. search_path는 Supabase 기본값과 같게 맞춘다
 const SUPABASE_STUB = `
@@ -54,6 +55,18 @@ export async function prepareDb(url: string, migrationsFolder = MIGRATIONS) {
   await applyMigrations(url, migrationsFolder);
 }
 
+/** 진짜로 저장(커밋)하는 테스트의 DB를 같이 쓰는 DB 옆에 만들고(이미 있으면 그대로) 마이그레이션을 적용한다 */
+export async function prepareCommittedDb(url: string) {
+  assertLocalTestDb(url);
+  const committed = committedDbUrl(url);
+  const name = new URL(committed).pathname.slice(1);
+  await withClient(url, async (client) => {
+    const [found] = await client`select 1 from pg_database where datname = ${name}`;
+    if (!found) await client.unsafe(`create database "${name}"`);
+  });
+  await prepareDb(committed);
+}
+
 /** 마이그레이션 폴더를 복사하고 목록(_journal.json)을 앞에서 count개까지만 남긴다 */
 async function copyMigrations(folder: string, count: number) {
   await cp(MIGRATIONS, folder, { recursive: true });
@@ -70,11 +83,7 @@ export async function withMigrationDb(
   tag: string,
   run: (sql: postgres.Sql, applyIt: () => Promise<void>) => Promise<void>,
 ) {
-  const base = process.env.TEST_DATABASE_URL;
-  if (!base) {
-    throw new Error('TEST_DATABASE_URL이 없어요. DB 테스트는 describeDb 안에 써 주세요.');
-  }
-  assertLocalTestDb(base);
+  const base = testDbUrl();
   const journal = JSON.parse(await readFile(path.join(MIGRATIONS, 'meta/_journal.json'), 'utf8'));
   const index = journal.entries.findIndex((entry: { tag: string }) => entry.tag === tag);
   if (index < 0) throw new Error(`마이그레이션이 없어요: ${tag}`);

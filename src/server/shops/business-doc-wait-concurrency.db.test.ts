@@ -1,17 +1,14 @@
 // 원장님이 새 등록증을 저장하는 중에 운영자가 승인할 때와 정기 작업이 겹칠 때(AIREVIEW-12, #907)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
-// 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서 연결을 따로 열고, 만든 데이터를 끝에 지운다.
+// 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, 따로 둔 DB(connectCommittedDb)에 저장하고 끝에 지운다.
 
 import { eq, sql, TransactionRollbackError } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/postgres-js';
 import { authUsers } from 'drizzle-orm/supabase';
-import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
-import * as schema from '@/db/schema';
 import { businessDocWaits, menus, owners, profiles, shops } from '@/db/schema';
 
 import { createTestShop } from '../../../tests/db/fixtures';
-import { assertLocalTestDb, describeDb } from '../../../tests/db/test-db';
+import { type CommittedDb, connectCommittedDb, describeDb } from '../../../tests/db/test-db';
 import { claimDocWait } from './business-doc-wait-retry-store';
 import { recordBusinessDocIntake } from './business-doc-wait-store';
 import { reviewShop } from './review-store';
@@ -20,24 +17,13 @@ const NOW = new Date('2026-12-21T09:00:00+09:00');
 const FIRST = 'users/user-1/first.jpg';
 const SECOND = 'users/user-1/second.jpg';
 
-function connect() {
-  const url = process.env.TEST_DATABASE_URL!;
-  assertLocalTestDb(url);
-  // 잠금을 끝없이 기다리면 3초 뒤 실패시킨다(테스트가 멈추지 않게)
-  const client = postgres(url, {
-    max: 3,
-    onnotice: () => {},
-    connection: { lock_timeout: 3000 },
-  });
-  return drizzle(client, { schema, casing: 'snake_case' });
-}
-
 describeDb('가리기 대기가 다른 일과 겹칠 때 (실제 DB, 연결 여러 개)', () => {
-  let db: ReturnType<typeof connect>;
+  let db: CommittedDb;
   let shop: { shopId: string; createdBy: string };
 
   beforeAll(async () => {
-    db = connect();
+    // 잠금을 끝없이 기다리면 3초 뒤 실패시킨다(테스트가 멈추지 않게)
+    db = connectCommittedDb({ lock_timeout: 3000 });
     shop = await db.transaction((tx) =>
       createTestShop(tx, { name: '[동시 테스트] 가리기 대기 샵', businessDocPath: FIRST }),
     );

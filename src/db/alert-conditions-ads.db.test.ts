@@ -58,6 +58,7 @@ describeDb('조건 알림·광고 표 (실제 DB)', () => {
         customerId,
         weekdays: [],
         timeRanges: [],
+        minSalePrice: null,
         maxSalePrice: null,
         sigunguCode: null,
         category: null,
@@ -69,6 +70,7 @@ describeDb('조건 알림·광고 표 (실제 DB)', () => {
           customerId,
           weekdays: [0, 6],
           timeRanges: ['morning', 'evening'],
+          minSalePrice: 10000,
           maxSalePrice: 30000,
           sigunguCode: '41273',
           category: 'nail_lash',
@@ -78,6 +80,7 @@ describeDb('조건 알림·광고 표 (실제 DB)', () => {
       expect(full).toMatchObject({
         weekdays: [0, 6],
         timeRanges: ['morning', 'evening'],
+        minSalePrice: 10000,
         maxSalePrice: 30000,
         sigunguCode: '41273',
         category: 'nail_lash',
@@ -125,6 +128,33 @@ describeDb('조건 알림·광고 표 (실제 DB)', () => {
         );
       }
       expect(await failure(tx, insert(1))).toBeUndefined();
+    });
+  });
+
+  it('최소 판매가는 0보다 크다', async () => {
+    await withRollback(async (tx) => {
+      const { customerId } = await createTestCustomer(tx);
+      const insert = (minSalePrice: number) => (t: TestTx) =>
+        t.insert(alertConditions).values({ customerId, minSalePrice });
+      for (const minSalePrice of [0, -1000]) {
+        expect(await failure(tx, insert(minSalePrice)), String(minSalePrice)).toMatchObject(
+          checkFailure('alert_conditions_min_sale_price_check'),
+        );
+      }
+      // 최대 판매가를 비워도 받는다
+      expect(await failure(tx, insert(1))).toBeUndefined();
+    });
+  });
+
+  it('최소 판매가는 최대 판매가보다 크지 않다(같으면 된다)', async () => {
+    await withRollback(async (tx) => {
+      const { customerId } = await createTestCustomer(tx);
+      const insert = (minSalePrice: number, maxSalePrice: number) => (t: TestTx) =>
+        t.insert(alertConditions).values({ customerId, minSalePrice, maxSalePrice });
+      expect(await failure(tx, insert(30001, 30000))).toMatchObject(
+        checkFailure('alert_conditions_sale_price_range_check'),
+      );
+      expect(await failure(tx, insert(30000, 30000))).toBeUndefined();
     });
   });
 

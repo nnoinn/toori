@@ -1,14 +1,10 @@
 // 같은 예약을 동시에 두 번 처리할 때(두 번 누름, 창 두 개)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
-// 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, confirm-concurrency.db.test.ts처럼 연결을 따로 열고 만든 데이터를 끝에 지운다.
-// 다른 테스트와 섞이지 않게 샵을 다른 테스트(안산)에서 멀리(부산) 둔다.
+// 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, 따로 둔 DB(connectCommittedDb)에 저장하고 끝에 지운다.
 
 import { eq, inArray } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/postgres-js';
 import { authUsers } from 'drizzle-orm/supabase';
-import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
-import * as schema from '@/db/schema';
 import {
   customers,
   menus,
@@ -26,28 +22,19 @@ import {
   createTestShop,
   type TestShop,
 } from '../../../tests/db/fixtures';
-import { assertLocalTestDb, describeDb } from '../../../tests/db/test-db';
+import { type CommittedDb, connectCommittedDb, describeDb } from '../../../tests/db/test-db';
 import { recordVisitInTx } from './visit-store';
 
 const NOW = new Date('2026-11-01T20:00:00+09:00');
 const REPEAT = 5;
 
-function connect() {
-  const url = process.env.TEST_DATABASE_URL!;
-  assertLocalTestDb(url);
-  return drizzle(postgres(url, { max: 4, onnotice: () => {} }), {
-    schema,
-    casing: 'snake_case',
-  });
-}
-
 describeDb('방문·노쇼 동시에 두 번 처리 (실제 DB, 연결 여러 개)', () => {
-  let db: ReturnType<typeof connect>;
+  let db: CommittedDb;
   let shop: TestShop;
   const made = { userIds: [] as string[], customerId: '' };
 
   beforeAll(async () => {
-    db = connect();
+    db = connectCommittedDb();
     await db.transaction(async (tx) => {
       shop = await createTestShop(tx, {
         status: 'approved',
