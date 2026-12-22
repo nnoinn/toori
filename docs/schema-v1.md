@@ -347,7 +347,7 @@ erDiagram
 | shop_id | uuid → shops | |
 | actor_owner_id | uuid → owners | 한 계정 |
 | actor_role | text | 그때의 역할 `owner` / `manager` / `designer` |
-| action | text | 예: `slot.create`, `slot.close`, `reservation.visit`, `menu.update`, `designer.hide`, `member.invite`, `member.remove`, `member.leave`, `member.manager`. 계속 늘어나서 check를 두지 않는다(운영자 작업 기록과 같다) |
+| action | text | 예: `slot.create`, `reservation.visit`, `member.remove`. 이름과 대상 종류는 `src/server/shop-actions/names.ts`의 목록을 쓴다(12/22). 계속 늘어나서 check를 두지 않는다(운영자 작업 기록과 같다) |
 | target_type, target_id | text, uuid | 대상 |
 | detail | jsonb, 기본 `{}` | 바뀐 값 요약(객체만). 사람 이름·번호 같은 개인정보는 넣지 않아서 탈퇴 정리에서 지우지 않는다 |
 | created_at | timestamptz | |
