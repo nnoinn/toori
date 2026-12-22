@@ -103,7 +103,8 @@ export function TutorialTour({
     >
       <PopoverAnchor virtualRef={anchor} />
       <PopoverContent
-        side="bottom"
+        side={current.side ?? 'bottom'}
+        align={current.align ?? 'start'}
         collisionPadding={16}
         aria-labelledby={titleId}
         className="flex w-80 flex-col gap-2 p-4"

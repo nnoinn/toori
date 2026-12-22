@@ -184,14 +184,18 @@ function bubble(page: Page, title: string) {
   return page.getByRole('dialog', { name: title });
 }
 
-/** ① 서비스에서 메뉴 "커트"를 누른다 */
+/** ① 서비스에서 메뉴 "커트"를 누른다. 말풍선에도 [다음]이 있어서 등록 화면의 [다음]은 탭 안에서 찾는다 */
 async function chooseMenu(page: Page) {
   await page
     .locator('[data-slot=card]')
     .filter({ hasText: '① 어떤 서비스를 올릴까요?' })
     .getByRole('button', { name: new RegExp(MENU) })
     .click();
-  await expect(page.getByRole('button', { name: '다음', exact: true })).toBeEnabled();
+  await expect(
+    page
+      .getByRole('tabpanel', { name: /^한 시술 매물/ })
+      .getByRole('button', { name: '다음', exact: true }),
+  ).toBeEnabled();
 }
 
 /** 이 브라우저에 남은 튜토리얼 기록(없으면 null) */

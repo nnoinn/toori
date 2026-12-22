@@ -13,6 +13,12 @@ export type TourStep = {
   target: string;
   title: string;
   body: string;
+  /**
+   * 말풍선을 칸의 어느 쪽에 띄울지. 없으면 바로 아래 왼쪽 끝에 맞춘다.
+   * 말풍선은 밖을 눌러도 닫히지 않아서, 안내대로 눌러 볼 버튼(서비스 카드 등)을 가리지 않는 자리를 고른다
+   */
+  side?: 'top' | 'right' | 'bottom';
+  align?: 'start' | 'end';
 };
 
 export const TOURS: Record<TourKey, readonly TourStep[]> = {
@@ -20,16 +26,20 @@ export const TOURS: Record<TourKey, readonly TourStep[]> = {
   slot_single: [
     {
       target: 'slot-methods',
+      // 아래 오른쪽의 미리보기 칸 위에 띄운다. 왼쪽은 지난 매물이 없으면 서비스 카드가 바로 올라온다
+      align: 'end',
       title: '등록 방식 고르기',
       body: '한 시술 매물은 서비스 하나를 정한 시각에 올려요. 비어 있는 시간을 통째로 올리려면 시간대 매물을 골라요.',
     },
     {
       target: 'slot-presets',
+      side: 'right',
       title: '지난 매물로 빠르게 올리기',
       body: '전에 올린 구성을 누르면 서비스·할인율이 채워지고 ② 시간부터 열려요.',
     },
     {
       target: 'slot-steps',
+      side: 'right',
       title: '서비스 → 시간 → 할인율',
       body: `차례대로 고르면 매물이 올라가요. 손님에게는 시작 ${PUBLISH_WINDOW_HOURS}시간 전부터 보이고, 그보다 먼저 올리면 게시예정으로 기다려요.`,
     },
@@ -38,11 +48,16 @@ export const TOURS: Record<TourKey, readonly TourStep[]> = {
   slot_window: [
     {
       target: 'window-time',
+      // 칸이 길어서 위에 뜬다. 왼쪽의 단계 버튼과 [한 시술 매물] 탭을 가리지 않게 오른쪽 끝에 맞춘다
+      align: 'end',
       title: '날짜와 시간대 고르기',
       body: '날짜를 고르면 시간표가 나와요. 비어 있는 시간을 끌어서 고르면 손님이 그 안에서 서비스와 시작 시각을 골라 예약해요.',
     },
     {
       target: 'window-steps',
+      // 아래는 날짜와 서비스 카드라서 위에 띄운다(가려지는 것은 지금 고른 [시간대 매물] 탭뿐이다)
+      side: 'top',
+      align: 'end',
       title: '시간 → 서비스 → 할인율 → 확인',
       body: '시간대에 담을 서비스를 고르고, 서비스마다 할인율을 정한 뒤 확인하면 올라가요.',
     },
