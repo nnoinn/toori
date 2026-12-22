@@ -90,6 +90,7 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
         status: 'rejected',
         rejectionReason: '등록증이 흐려요',
         reviewedAt: at('2026-10-10T00:00:00Z'),
+        naverPlaceUrl: 'https://naver.me/test1234',
       });
       await tx.insert(payoutAccounts).values({
         shopId: shop.shopId,
@@ -130,7 +131,13 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
           businessDocPath: 'test/business-doc.pdf',
         },
         owner: { id: expect.any(String), name: '테스트 원장', phone: '000-0000-0000' },
-        shop: { name: '테스트 미용실', category: 'hair', sido: '경기', sigungu: '안산시 단원구' },
+        shop: {
+          name: '테스트 미용실',
+          category: 'hair',
+          sido: '경기',
+          sigungu: '안산시 단원구',
+          naverPlaceUrl: 'https://naver.me/test1234',
+        },
         payout: {
           bankCode: '088',
           accountLast4: '6789',
