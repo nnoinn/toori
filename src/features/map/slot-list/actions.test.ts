@@ -174,6 +174,18 @@ describe('loadRegionSlots 비슷한 결과 (C-210, 12/22 nnoinn)', () => {
     expect(similarMock).toHaveBeenCalledWith('db', expect.objectContaining({ exactEmpty: false }));
   });
 
+  it('비슷한 결과를 찾다 오류가 나도 딱 맞는 결과는 그대로 준다', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    pageMock.mockResolvedValueOnce({ items: [item], nextCursor: null });
+    similarMock.mockRejectedValueOnce(new Error('db'));
+    expect(await loadRegionSlots({ search: 'region=41273&q=뿌염', cursor: null })).toMatchObject({
+      ok: true,
+      data: { items: [item], similar: [] },
+    });
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
+  });
+
   it('검색어가 없으면 비슷한 결과를 찾지 않는다', async () => {
     pageMock.mockResolvedValueOnce({ items: [], nextCursor: null });
     expect(await loadRegionSlots({ search: 'region=41273', cursor: null })).toMatchObject({

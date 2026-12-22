@@ -177,6 +177,7 @@ export async function loadRegionSlots(
       cursor ? null : countListItems(db, query),
     ]);
     const { keyword } = query;
+    // 비슷한 결과는 덧붙여 보여 주는 것이라, 찾다 실패해도 딱 맞는 결과는 그대로 준다
     const similar =
       keyword && !page.nextCursor
         ? await selectSimilarItems(db, {
@@ -185,6 +186,9 @@ export async function loadRegionSlots(
             origin,
             sort,
             exactEmpty: !cursor && page.items.length === 0,
+          }).catch((error: unknown) => {
+            console.error('[loadRegionSlots] 비슷한 결과', error);
+            return [];
           })
         : [];
     return ok({ ...page, serverNow: query.now.toISOString(), total, similar });
