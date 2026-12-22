@@ -36,7 +36,7 @@ test('매물 상세의 [관심 매물]을 누르면 관심 화면 [매물 보기
   await expect(button).toHaveAttribute('aria-pressed', 'true');
   await expect(button).toBeEnabled();
 
-  // 홈 바로가기 [관심]은 [매물 보기]로 연다
+  // 위 메뉴의 하트(관심)는 [매물 보기]로 연다
   await page.goto('/home/favorites');
   await expect(page.getByRole('link', { name: '매물 보기', exact: true })).toHaveAttribute(
     'aria-current',

@@ -1,9 +1,7 @@
 import Link from 'next/link';
 import {
-  CalendarCheck,
   ChevronRight,
   Heart,
-  List,
   type LucideIcon,
   Map as MapIcon,
   MapPin,
@@ -27,10 +25,7 @@ const BOX = `${CARD} flex flex-col gap-3 p-4 text-sm`;
 const BOX_TITLE = 'text-xs font-semibold text-muted-foreground';
 
 const TILE_ICONS: Record<LobbyTileKey, LucideIcon> = {
-  list: List,
   map: MapIcon,
-  favorites: Heart,
-  reservations: CalendarCheck,
   hair: Scissors,
   nail_lash: Sparkles,
 };
@@ -73,7 +68,7 @@ export function LobbyAreaBar({
 }
 
 /**
- * 바로가기 칸 6개(3칸 2줄, C-213). PC는 흰 칸에 아이콘과 이름, 폰은 흰 아이콘 칸 아래 이름(앱 아이콘처럼).
+ * 바로가기 칸 3개(한 줄, C-213). PC는 흰 칸에 아이콘과 이름, 폰은 흰 아이콘 칸 아래 이름(앱 아이콘처럼).
  * 폰에서 누르는 곳은 아이콘과 이름을 합친 칸 전체라 40px보다 크다
  */
 export function LobbyTiles() {

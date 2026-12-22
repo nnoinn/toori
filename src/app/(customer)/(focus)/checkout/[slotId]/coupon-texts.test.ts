@@ -14,9 +14,16 @@ import {
 const EXPIRES = '2027-02-07T06:00:00.000Z';
 
 describe('쿠폰 문구', () => {
-  it('쿠폰 하나는 할인 금액과 한국 시각 기한', () => {
+  it('쿠폰 하나는 할인 금액과 쓸 수 있는 마지막 날(시각 없이 날짜만, 12/19 회의)', () => {
     expect(couponOptionLabel({ amount: 3000, expiresAt: EXPIRES })).toBe(
-      '3,000원 할인 · 2/7(일) 15:00까지',
+      '3,000원 할인 · 2/7(일)까지',
+    );
+    // 새 쿠폰처럼 한국 2/7 23:59:59에 끝나도 2/7, 자정(2/8 00:00)에 끝나면 그 전날인 2/7
+    expect(couponOptionLabel({ amount: 3000, expiresAt: '2027-02-07T14:59:59.000Z' })).toBe(
+      '3,000원 할인 · 2/7(일)까지',
+    );
+    expect(couponOptionLabel({ amount: 3000, expiresAt: '2027-02-07T15:00:00.000Z' })).toBe(
+      '3,000원 할인 · 2/7(일)까지',
     );
   });
 
@@ -41,10 +48,10 @@ describe('쿠폰 문구', () => {
     );
   });
 
-  it('내 정보 쿠폰 줄은 개수와 가장 빠른 기한(첫 번째)', () => {
+  it('내 정보 쿠폰 줄은 개수와 가장 빠른 기한(첫 번째, 날짜만)', () => {
     expect(myCouponSummary([])).toBe('쓸 수 있는 쿠폰이 없어요.');
     expect(
       myCouponSummary([{ expiresAt: EXPIRES }, { expiresAt: '2027-03-01T06:00:00.000Z' }]),
-    ).toBe('쿠폰 2장 · 가장 빠른 기한 2/7(일) 15:00');
+    ).toBe('쿠폰 2장 · 가장 빠른 기한 2/7(일)');
   });
 });
