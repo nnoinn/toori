@@ -668,7 +668,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | 컬럼 | 타입 | 설명 |
 | --- | --- | --- |
 | id | uuid PK | |
-| job | text | `payments-sweep`(결제 정리) / `reminders`(리마인드) / `settlement-batch`(정산 묶기) / `slot-digest`(새 매물 알림) / `weekly-suggest`(주간 매물 권유, S-411, 0027) / `condition-alerts`(조건 알림, 5분마다, C-604 #750, 0032) / `business-doc-waits`(등록증 다시 가리기, 10분마다, A-115 #907, 0042. 작업을 만들 때까지 운영자 화면 목록에는 넣지 않는다) |
+| job | text | `payments-sweep`(결제 정리) / `reminders`(리마인드) / `settlement-batch`(정산 묶기) / `slot-digest`(새 매물 알림) / `weekly-suggest`(주간 매물 권유, S-411, 0027) / `condition-alerts`(조건 알림, 5분마다, C-604 #750, 0032) / `business-doc-waits`(등록증 다시 가리기, 10분마다, A-115 #907, 0042) |
 | started_at | timestamptz | 시작 시각 |
 | finished_at | timestamptz, null | 끝난 시각. 비어 있으면 도는 중이거나 중간에 멈춘 것 |
 | ok | boolean, null | 성공 여부. check: 끝난 시각과 같이 채운다 |

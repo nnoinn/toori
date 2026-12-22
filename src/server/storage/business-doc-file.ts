@@ -8,6 +8,7 @@ import { and, eq, notLike, sql } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { shops } from '@/db/schema';
 import type { AiFile } from '@/server/ai/read-files';
+import { clearDocWait } from '@/server/shops/business-doc-wait-store';
 import { createSupabaseAdminClient } from '@/server/supabase/admin';
 
 import {
@@ -61,11 +62,12 @@ export const supabaseStorage: BusinessDocStorage = {
   remove: removeFile,
 };
 
-type DbWriter = Pick<ReturnType<typeof getDb>, 'update'>;
+type DbWriter = Pick<ReturnType<typeof getDb>, 'update' | 'delete'>;
 
 /**
  * 샵의 등록증을 '지움'으로 표시하고, 지울 파일의 경로를 돌려준다. 이미 지웠거나 등록증이 없으면 null.
  * path를 주면 지금 경로가 그것일 때만 표시한다(그 사이 다른 등록증으로 바뀌었으면 null).
+ * 지울 파일을 기다리는 '가리기 대기' 줄이 있으면 같이 지운다(남겨 두면 매일 하는 정리가 쓰는 파일로 보고 남긴다, #907).
  * 표시를 저장한 뒤에(트랜잭션이 끝난 뒤) removeBusinessDocFile로 파일을 지운다
  */
 export async function markBusinessDocDeleted(
@@ -84,7 +86,10 @@ export async function markBusinessDocDeleted(
       ),
     )
     .returning({ path: shops.businessDocPath });
-  return marked?.path ? deletedDocOriginalPath(marked.path) : null;
+  const original = marked?.path ? deletedDocOriginalPath(marked.path) : null;
+  const removing = path ?? original;
+  if (removing) await clearDocWait(db, { shopId, path: removing });
+  return original;
 }
 
 /**
@@ -109,7 +114,7 @@ export async function deleteBusinessDoc(
 }
 
 /**
- * 샵의 등록증을 새 파일로 바꾸고 원본을 지운다. 새 파일을 올리지 못하면 아무것도 바꾸지 않고 false.
+ * 샵의 등록증을 새 파일로 바꾸고 원본을 지운다. 원본을 기다리던 '가리기 대기'도 끝낸다. 새 파일을 올리지 못하면 아무것도 바꾸지 않고 false.
  * 그 사이 원장님이나 운영자가 다른 등록증으로 바꿨으면 새 등록증은 건드리지 않고, 방금 올린 파일과 원본만 지운다.
  * 원본을 지우지 못하면 어느 샵도 가리키지 않는 파일로 남아 매일 하는 정리(business-doc-cleanup.ts)가 지운다
  */
@@ -125,6 +130,7 @@ export async function replaceBusinessDoc(
     .set({ businessDocPath: newPath })
     .where(and(eq(shops.id, input.shopId), eq(shops.businessDocPath, input.path)))
     .returning({ id: shops.id });
+  await clearDocWait(db, { shopId: input.shopId, path: input.path });
   if (updated.length === 0) await storage.remove(newPath);
   await storage.remove(input.path);
   return true;

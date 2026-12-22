@@ -3,6 +3,7 @@
 import { CRON_JOBS, type CronJob } from '@/db/schema';
 import { isPaused } from '@/server/cron/paused';
 import type {
+  BusinessDocWaitsRunSummary,
   ConditionAlertsRunSummary,
   PaymentsSweepSummary,
   RemindersSummary,
@@ -24,6 +25,7 @@ export const CRON_JOB_LABELS: Record<CronJob, string> = {
   'slot-digest': '새 매물 알림',
   'weekly-suggest': '주간 매물 권유',
   'condition-alerts': '조건 알림',
+  'business-doc-waits': '등록증 다시 가리기',
 };
 
 /** 언제 도는지(src/db/cron/*.sql, 한국 시간) */
@@ -34,6 +36,7 @@ export const CRON_JOB_SCHEDULES: Record<CronJob, string> = {
   'slot-digest': '매일 오후 1시',
   'weekly-suggest': '매주 월요일 오전 10시',
   'condition-alerts': '5분마다',
+  'business-doc-waits': '10분마다',
 };
 
 export const CRON_STATE_LABELS: Record<CronJobState, string> = {
@@ -336,6 +339,16 @@ const CONDITION_ALERT_LABELS: CountLabels<ConditionAlertsRunSummary> = {
   failed: failure('보내기 실패', '건'),
 };
 
+const BUSINESS_DOC_WAIT_LABELS: CountLabels<BusinessDocWaitsRunSummary> = {
+  tried: count('다시 확인', '개'),
+  finished: count('확인 끝', '개'),
+  waiting: count('더 기다림', '개'),
+  // 가리지 못해 파일을 지우고 원장님에게 다시 발급해 달라고 알린 것이다. 작업이 실패한 것이 아니다
+  gaveUp: count('다시 받아야 함', '개'),
+  dropped: count('안 쓰는 파일 지움', '개'),
+  failed: failure('처리 실패', '건'),
+};
+
 /** 지급일 "2026-11-26" → "11월 26일". 모양이 다르면 그대로 */
 function payoutDateLabel(value: unknown): string {
   const text = String(value);
@@ -386,5 +399,7 @@ export function summaryView(job: CronJob, summary: unknown): SummaryView {
       return singleLineView(summary, WEEKLY_SUGGEST_LABELS);
     case 'condition-alerts':
       return singleLineView(summary, CONDITION_ALERT_LABELS);
+    case 'business-doc-waits':
+      return singleLineView(summary, BUSINESS_DOC_WAIT_LABELS);
   }
 }

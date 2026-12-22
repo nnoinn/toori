@@ -29,6 +29,7 @@ const ROUTES: Record<string, OnFullMaintenance> = {
   // PG 결제 결과는 점검 중에도 받는다
   '/api/webhooks/portone': '거치지 않음',
   // 예약 작업은 proxy가 막지 않고 작업이 스스로 쉰다
+  '/api/cron/business-doc-waits': '거치지 않음',
   '/api/cron/condition-alerts': '거치지 않음',
   '/api/cron/payments-sweep': '거치지 않음',
   '/api/cron/reminders': '거치지 않음',

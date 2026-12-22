@@ -10,6 +10,7 @@ import { and, asc, eq, exists, isNotNull, isNull, lte, not, sql } from 'drizzle-
 import type { getDb } from '@/db';
 import {
   accountWithdrawals,
+  businessDocWaits,
   customers,
   menus,
   owners,
@@ -105,7 +106,7 @@ export async function eraseCustomerData(
 }
 
 /**
- * 원장님 계정과 샵의 개인정보를 지우고 탈퇴 기록을 끝낸다. 저장소에서 지울 파일 경로(등록증·샵 사진)를 돌려준다.
+ * 원장님 계정과 샵의 개인정보를 지우고 탈퇴 기록을 끝낸다. 저장소에서 지울 파일 경로(등록증·가리기를 기다리던 등록증·샵 사진)를 돌려준다.
  * 파일은 트랜잭션이 끝난 뒤 부른 쪽이 지운다. lockDueWithdrawal로 잠근 뒤 부른다
  */
 export async function eraseOwnerData(
@@ -125,7 +126,13 @@ export async function eraseOwnerData(
   const businessDocPaths: string[] = [];
   const shopImagePaths: string[] = [];
   for (const shop of ownShops) {
-    if (shop.businessDocPath) businessDocPaths.push(shop.businessDocPath);
+    // 가리기를 기다리던 새 등록증(A-115, #907). 승인 전 샵은 지금 등록증과 같은 파일이다
+    const waits = await tx
+      .delete(businessDocWaits)
+      .where(eq(businessDocWaits.shopId, shop.id))
+      .returning({ path: businessDocWaits.path });
+    const docs = [shop.businessDocPath, ...waits.map((wait) => wait.path)];
+    businessDocPaths.push(...new Set(docs.filter((path) => path !== null)));
     await tx
       .update(shops)
       .set({ businessDocPath: null, description: null })
