@@ -111,7 +111,7 @@ export async function insertAlertCondition(
 
   const [row] = await tx
     .insert(alertConditions)
-    .values({ customerId, ...input, minSalePrice: null })
+    .values({ customerId, ...input })
     .returning(COLUMNS);
   return { ok: true, condition: toCondition(row) };
 }
@@ -125,7 +125,7 @@ export async function updateAlertConditionRow(
 ): Promise<AlertCondition | null> {
   const [row] = await tx
     .update(alertConditions)
-    .set({ ...input, minSalePrice: undefined })
+    .set(input)
     .where(and(eq(alertConditions.id, conditionId), eq(alertConditions.customerId, customerId)))
     .returning(COLUMNS);
   return row ? toCondition(row) : null;
