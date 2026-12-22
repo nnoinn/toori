@@ -9,6 +9,7 @@ import { TARGET_NOTIFY_RECIPIENTS_MAX } from '@/server/policy/target-notify';
 
 const ADMIN_ID = '5e6f7a8b-9c0d-4e1f-9a2b-3c4d5e6f7a8b';
 const CUSTOMER_ID = '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a';
+const OTHER_ID = '6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c';
 // 한국 시간 12/10 14:00(낮), 12/10 21:00(밤 시작), 12/11 07:59(밤 끝 직전), 12/11 08:00(아침)
 const DAY = new Date('2026-12-10T05:00:00Z');
 const NIGHT_START = new Date('2026-12-10T12:00:00Z');
@@ -68,7 +69,7 @@ const INPUT = {
   kind: 'ad',
   regionCodes: ['41271'],
   categories: [],
-  accountId: null,
+  accountIds: null,
   title: ' 주말 특가 ',
   body: '이번 주말 빈 시간을 할인해요',
   url: '',
@@ -77,7 +78,7 @@ const INPUT = {
 
 const FILTER = {
   audience: 'customer',
-  accountId: null,
+  accountIds: null,
   kind: 'ad',
   regionCodes: ['41271'],
   categories: [],
@@ -137,7 +138,7 @@ describe('받을 사람 수 확인', () => {
     const one = await previewTargetNotification({
       ...FILTER,
       regionCodes: [],
-      accountId: CUSTOMER_ID,
+      accountIds: [CUSTOMER_ID],
     });
     expect(one.ok || one.error.code).toBe('ACCOUNT_NOT_FOUND');
     expect(await previewTargetNotification(FILTER)).toEqual({
@@ -175,7 +176,7 @@ describe('보내기', () => {
     state.userIds = [];
     let result = await sendTargetNotification(INPUT);
     expect(result.ok || result.error.code).toBe('NO_RECIPIENTS');
-    result = await sendTargetNotification({ ...INPUT, regionCodes: [], accountId: CUSTOMER_ID });
+    result = await sendTargetNotification({ ...INPUT, regionCodes: [], accountIds: [CUSTOMER_ID] });
     expect(result.ok || result.error.code).toBe('ACCOUNT_NOT_FOUND');
 
     state.userIds = Array.from({ length: TARGET_NOTIFY_RECIPIENTS_MAX + 5 }, (_, i) => `u-${i}`);
@@ -262,7 +263,7 @@ describe('보내기', () => {
       audience: 'owner',
       kind: 'info',
       regionCodes: [],
-      accountId: CUSTOMER_ID,
+      accountIds: [CUSTOMER_ID],
       url: '/owner/slots',
       expectedCount: 1,
     });
@@ -275,5 +276,39 @@ describe('보내기', () => {
       },
     });
     expect(state.afterTasks).toEqual([]);
+  });
+
+  it('여러 계정을 골랐으면 그 계정들만 골라 한 번에 보내고, 처리 기록은 이 보내기 하나로 남긴다', async () => {
+    const accountIds = [CUSTOMER_ID, OTHER_ID];
+    const result = await sendTargetNotification({ ...INPUT, regionCodes: [], accountIds });
+    expect(result.ok && result.data).toMatchObject({ count: 2, pushCount: 1 });
+    if (!result.ok) return;
+    expect(state.calls.filter(([name]) => name === 'select')).toEqual([
+      ['select', expect.objectContaining({ filter: expect.objectContaining({ accountIds }) })],
+    ]);
+    expect(state.calls.filter(([name]) => name === 'action')).toEqual([
+      [
+        'action',
+        {
+          db: 'tx',
+          row: {
+            adminId: ADMIN_ID,
+            action: 'notification.target_send',
+            targetType: 'target_notification',
+            targetId: result.data.sendId,
+            memo: '고객 2명 지정, 광고성, 받은 2명: 주말 특가',
+          },
+        },
+      ],
+    ]);
+  });
+
+  it('고른 계정이 빈 목록이면 모두에게 보내지 않고 아무것도 하지 않는다', async () => {
+    const empty = { ...INPUT, regionCodes: [], accountIds: [] };
+    const preview = await previewTargetNotification(empty);
+    expect(preview.ok || preview.error.code).toBe('ACCOUNTS_REQUIRED');
+    const sent = await sendTargetNotification(empty);
+    expect(sent.ok || sent.error.code).toBe('ACCOUNTS_REQUIRED');
+    expect(state.calls).toEqual([]);
   });
 });

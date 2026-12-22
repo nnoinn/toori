@@ -3,7 +3,9 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { ADMIN_LIST_LIMIT } from '@/app/admin/lookup';
 import {
+  TARGET_NOTIFY_ACCOUNTS_MAX,
   TARGET_NOTIFY_BODY_MAX,
   TARGET_NOTIFY_TITLE_MAX,
   TARGET_NOTIFY_URL_MAX,
@@ -21,6 +23,7 @@ import {
 } from './rules';
 
 const ACCOUNT = '11111111-2222-4333-8444-555555555555';
+const OTHER = '11111111-2222-4333-8444-666666666666';
 const SANGNOK = '41271';
 const DANWON = '41273';
 
@@ -29,7 +32,7 @@ const BASE = {
   kind: 'info',
   regionCodes: [],
   categories: [],
-  accountId: null,
+  accountIds: null,
   title: '주말 특가 모음',
   body: '이번 주말 빈 시간을 할인해요',
   url: '',
@@ -69,14 +72,35 @@ describe('입력 검사', () => {
     expect(code({ audience: 'owner', categories: ['skin'] })).toBe('CATEGORY_INVALID');
   });
 
-  it('특정 계정은 id 모양을 보고, 고르면 지역·업종을 같이 고를 수 없다', () => {
-    const ok = input({ accountId: ACCOUNT });
-    expect(ok.ok && ok.data.accountId).toBe(ACCOUNT);
-    expect(code({ accountId: 'not-a-uuid' })).toBe('ACCOUNT_NOT_FOUND');
-    expect(code({ accountId: ACCOUNT, regionCodes: [SANGNOK] })).toBe('ACCOUNT_WITH_FILTER');
-    expect(code({ audience: 'owner', accountId: ACCOUNT, categories: ['hair'] })).toBe(
+  it('특정 계정들은 id 모양을 보고 같은 계정은 한 번만 넣으며, 고르면 지역·업종을 같이 고를 수 없다', () => {
+    const ok = input({ accountIds: [ACCOUNT, OTHER, ACCOUNT] });
+    expect(ok.ok && ok.data.accountIds).toEqual([ACCOUNT, OTHER]);
+    for (const accountIds of [['not-a-uuid'], [ACCOUNT, 'not-a-uuid'], [ACCOUNT, 1], ACCOUNT, {}]) {
+      expect(code({ accountIds })).toBe('ACCOUNT_NOT_FOUND');
+    }
+    expect(code({ accountIds: [ACCOUNT], regionCodes: [SANGNOK] })).toBe('ACCOUNT_WITH_FILTER');
+    expect(code({ audience: 'owner', accountIds: [ACCOUNT], categories: ['hair'] })).toBe(
       'ACCOUNT_WITH_FILTER',
     );
+  });
+
+  it('아무도 고르지 않은 빈 목록은 받지 않는다. 고른 계정이 없다는 값(null·없음)만 조건에 맞는 모두다', () => {
+    expect(code({ accountIds: [] })).toBe('ACCOUNTS_REQUIRED');
+    for (const accountIds of [null, undefined]) {
+      const ok = input({ accountIds });
+      expect(ok.ok && ok.data.accountIds).toBeNull();
+    }
+  });
+
+  it(`한 번에 ${TARGET_NOTIFY_ACCOUNTS_MAX}명까지 고르고, 회원 목록에 보이는 줄은 모두 고를 수 있다`, () => {
+    const ids = (count: number) =>
+      Array.from(
+        { length: count },
+        (_, i) => `11111111-2222-4333-8444-${String(i).padStart(12, '0')}`,
+      );
+    expect(code({ accountIds: ids(TARGET_NOTIFY_ACCOUNTS_MAX) })).toBe('OK');
+    expect(code({ accountIds: ids(TARGET_NOTIFY_ACCOUNTS_MAX + 1) })).toBe('TOO_MANY_ACCOUNTS');
+    expect(ADMIN_LIST_LIMIT).toBeLessThanOrEqual(TARGET_NOTIFY_ACCOUNTS_MAX);
   });
 
   it(`제목은 앞뒤 공백을 빼고 1~${TARGET_NOTIFY_TITLE_MAX}자, 본문은 1~${TARGET_NOTIFY_BODY_MAX}자(글자 수는 이모지도 한 글자)`, () => {
@@ -109,7 +133,7 @@ describe('입력 검사', () => {
       ok: true,
       data: {
         audience: 'owner',
-        accountId: null,
+        accountIds: null,
         kind: 'info',
         regionCodes: [],
         categories: ['hair'],
@@ -167,8 +191,12 @@ describe('보내는 문구와 기록', () => {
     expect(targetNotifyMemo(checked({ audience: 'owner' }), 2)).toBe(
       '원장님, 모든 지역, 모든 업종, 정보성, 받은 2명: 주말 특가 모음',
     );
-    expect(targetNotifyMemo(checked({ accountId: ACCOUNT }), 1)).toBe(
+    expect(targetNotifyMemo(checked({ accountIds: [ACCOUNT] }), 1)).toBe(
       '고객 1명 지정, 정보성, 받은 1명: 주말 특가 모음',
+    );
+    // 고른 수와 받은 수를 따로 적는다(광고성에 동의하지 않은 사람은 빠진다)
+    expect(targetNotifyMemo(checked({ kind: 'ad', accountIds: [ACCOUNT, OTHER] }), 1)).toBe(
+      '고객 2명 지정, 광고성, 받은 1명: 주말 특가 모음',
     );
   });
 });
