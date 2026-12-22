@@ -19,6 +19,8 @@ import { countOpenReports } from './reports/queries';
 import { countPaymentIssues } from './payment-issues/queries';
 import { countActiveHolds } from './settlements/hold-queries';
 import { selectOutstandingPenalties } from './settlements/queries';
+import { DOC_WAIT_CARD, docWaitCountText, docWaitShopText } from './shops/doc-wait-format';
+import { countDocWaits, selectDocWaitShops } from './shops/doc-wait-queries';
 import { lastSlotText } from './shops/inactive/format';
 import { selectInactiveShopsForHome } from './shops/inactive/queries';
 import { countPendingShops, selectPublishPausedShops } from './shops/queries';
@@ -29,10 +31,12 @@ export const metadata: Metadata = { title: '운영자' };
 const PAUSED_SHOPS_SHOWN = 3;
 /** 활동이 줄어든 샵 카드에 이름을 보여 줄 샵 수(오래 멈춘 샵부터). 나머지는 "외 N곳"으로 */
 const INACTIVE_SHOPS_SHOWN = 5;
+/** 등록증 가리기 대기 카드에 이름을 보여 줄 샵 수(기한이 가까운 것부터). 나머지는 "외 N곳"으로 */
+const DOC_WAIT_SHOPS_SHOWN = 5;
 
 // 운영자 첫 화면. 날마다 확인할 일을 카드로 모아 보고, 누르면 그 화면으로 간다(11/20).
 // 입점 승인(A-101) 대기, 결제·환불 확인(#373 ①), 확인 중인 이의제기(A-104), 넘어온 옵션 환불 신청(S-111 ③), 정산 보류(#373 ②), 미수 패널티(A-105),
-// 게시 멈춘 샵(#373 ④), 확인 중인 신고(A-111), 활동이 줄어든 샵(A-112). 예약 작업 경고와 알림 확인은 모든 운영자 화면 위쪽에 따로 뜬다.
+// 게시 멈춘 샵(#373 ④), 확인 중인 신고(A-111), 활동이 줄어든 샵(A-112), 등록증 가리기 대기(A-115 #907). 예약 작업 경고와 알림 확인은 모든 운영자 화면 위쪽에 따로 뜬다.
 // 고객 정보는 읽지 않아서 열람 기록은 남기지 않는다. 관리자가 아니면 404(<Suspense> 안에서 확인). PC 기준
 export default function AdminHomePage() {
   return (
@@ -41,6 +45,9 @@ export default function AdminHomePage() {
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Suspense fallback={<CardSkeleton />}>
           <PendingShopsCard />
+        </Suspense>
+        <Suspense fallback={<CardSkeleton />}>
+          <DocWaitsCard />
         </Suspense>
         <Suspense fallback={<CardSkeleton />}>
           <PaymentIssuesCard />
@@ -87,6 +94,50 @@ async function PendingShopsCard() {
         승인 대기 <span className="text-primary">{pending}</span>곳
       </p>
     </LinkCard>
+  );
+}
+
+// 등록증 가리기 대기(A-115 '가리기 대기', #907 12/22 nnoinn): 정기 작업이 다시 가리고 있는 새 등록증을 이유와 함께 센다.
+// 모아 보는 화면이 없어서 게시 멈춘 샵처럼 카드 안에 샵 이름을 바로 보여 주고(누르면 샵 상세), 카드 전체는 링크로 감싸지 않는다
+async function DocWaitsCard() {
+  await ensureAdminPage();
+  const db = getDb();
+  const [counts, shops] = await Promise.all([
+    countDocWaits(db),
+    selectDocWaitShops(db, DOC_WAIT_SHOPS_SHOWN),
+  ]);
+  const total = counts.ai_limit + counts.ai_unavailable;
+  const more = total - shops.length;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{DOC_WAIT_CARD.title}</CardTitle>
+        <CardDescription>{DOC_WAIT_CARD.description}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <p className="text-2xl font-bold">
+          <span className={total > 0 ? 'text-destructive' : 'text-primary'}>{total}</span>건
+        </p>
+        {total > 0 ? (
+          <>
+            <p className="mt-1 text-sm text-muted-foreground">{docWaitCountText(counts)}</p>
+            <ul className="mt-2 flex flex-col gap-1 text-sm">
+              {shops.map((shop) => (
+                <li key={shop.shopId} className="flex justify-between gap-3">
+                  <Link href={`/admin/shops/${shop.shopId}`} className="truncate hover:underline">
+                    {shop.name}
+                  </Link>
+                  <span className="whitespace-nowrap text-muted-foreground">
+                    {docWaitShopText(shop)}
+                  </span>
+                </li>
+              ))}
+              {more > 0 ? <li className="text-muted-foreground">외 {more}곳</li> : null}
+            </ul>
+          </>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 
