@@ -141,11 +141,11 @@ test('원장님 쪽 계정이 없는 사람이 이름·번호·동의를 넣고 
     .getByLabel('디자이너 사진 고르기')
     .setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.getByRole('img', { name: '새로 고른 사진' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '사진 바꾸기' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '사진 바꾸기', exact: true })).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
-  await page.getByRole('button', { name: '사진 빼기' }).click();
+  await page.getByRole('button', { name: '사진 빼기', exact: true }).click();
   await expect(page.getByRole('img', { name: '새로 고른 사진' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '사진 고르기' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '사진 고르기', exact: true })).toBeVisible();
 
   await title.fill('실장');
   await intro.fill('E2E 펌을 잘해요');
