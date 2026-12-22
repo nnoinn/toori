@@ -41,7 +41,7 @@ type Touched = {
 /** 이 테스트가 옵션·신청을 넣은 시드 예약. 끝나면 처음 상태로 되돌린다 */
 let touched: Touched | null = null;
 
-// 넣은 옵션·신청·환불·알림·샵 작업 기록을 로컬 E2E DB에서 지우고 주문과 예약을 처음 상태로 되돌린다(신청을 지우는 화면은 없다).
+// 넣은 옵션·신청·환불·알림을 로컬 E2E DB에서 지우고 주문과 예약을 처음 상태로 되돌린다(신청을 지우는 화면은 없다).
 // 실패해서 다시 돌 때(GitHub 검사는 한 번 더 돈다) 같은 예약을 처음 상태로 다시 쓴다
 test.afterEach(async () => {
   if (!touched) return;
@@ -62,7 +62,7 @@ test.afterEach(async () => {
     ];
     await sql`delete from refunds where reservation_id = ${id} and reason = 'option_skipped'`;
     await sql`delete from notifications where dedupe_key in ${sql(keys)}`;
-    await sql`delete from shop_actions where target_id = ${id}`;
+    // 답하기·방문 처리가 남기는 샵 작업 기록(S-415)은 DB가 지우지 못하게 막아서 그대로 둔다. 다른 테스트는 이 기록을 세지 않는다
     // 신청한 옵션 줄은 신청과 같이 지워진다(on delete cascade)
     await sql`delete from option_refund_requests where reservation_id = ${id}`;
     await sql`
