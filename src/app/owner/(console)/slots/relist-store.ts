@@ -96,7 +96,7 @@ export async function relistSlotInDb(
   now: Date,
 ): Promise<Result<SavedSlot>> {
   return db.transaction(async (tx) => {
-    void lockShopRow; // 임시: 잠금을 뺐을 때 테스트가 잡는지 본다
+    await lockShopRow(tx, shopId);
     const slot = await selectSlotForRelist(tx, shopId, slotId);
     if (!slot) return fail('SLOT_NOT_FOUND', RELIST_MESSAGES.SLOT_NOT_FOUND);
     const problem = relistProblem(slot, now);
