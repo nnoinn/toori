@@ -1,14 +1,10 @@
 // 초대 링크를 동시에 받을 때(두 사람이 같은 링크, 한 사람이 두 번 누름)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다(MEMBER-05, S-415).
-// 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, visit-concurrency.db.test.ts처럼 연결을 따로 열고 만든 데이터를 끝에 지운다.
-// 다른 테스트와 섞이지 않게 샵을 다른 테스트(안산)에서 멀리(부산) 둔다.
+// 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, 따로 둔 DB(connectCommittedDb)에 저장하고 끝에 지운다.
 
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/postgres-js';
 import { authUsers } from 'drizzle-orm/supabase';
-import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
-import * as schema from '@/db/schema';
 import {
   designers,
   menus,
@@ -21,7 +17,7 @@ import {
 } from '@/db/schema';
 
 import { createTestDesigner, createTestShop, createTestUser } from '../../../tests/db/fixtures';
-import { assertLocalTestDb, describeDb } from '../../../tests/db/test-db';
+import { type CommittedDb, connectCommittedDb, describeDb } from '../../../tests/db/test-db';
 import { acceptInviteInDb } from './accept-store';
 import { insertShopInvite } from './invite-store';
 import { newInviteToken } from './invite-token';
@@ -30,19 +26,13 @@ const NOW = new Date('2026-12-19T03:00:00Z');
 const PERSON = { name: '동시 디자이너', phone: '010-0000-0000' };
 const REPEAT = 5;
 
-function connect() {
-  const url = process.env.TEST_DATABASE_URL!;
-  assertLocalTestDb(url);
-  return drizzle(postgres(url, { max: 4, onnotice: () => {} }), { schema, casing: 'snake_case' });
-}
-
 describeDb('초대 링크 동시에 받기 (실제 DB, 연결 여러 개)', () => {
-  let db: ReturnType<typeof connect>;
+  let db: CommittedDb;
   let designerCount = 0;
   const made = { userIds: [] as string[], shops: [] as { shopId: string; ownerId: string }[] };
 
   beforeAll(async () => {
-    db = connect();
+    db = connectCommittedDb();
     await db.transaction(async (tx) => {
       for (const name of ['[동시 테스트] 초대 샵 1', '[동시 테스트] 초대 샵 2']) {
         const shop = await createTestShop(tx, {
