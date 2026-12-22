@@ -29,7 +29,8 @@ function shownNow(now: Date): SQL {
  * 그 전에 잡은 홀딩이 살아 있으면 홀딩이 끝날 때까지 게시중이다
  */
 export function slotStatusIs(status: SlotStatus, now: Date): SQL {
-  const cutoff = bookingCutoff(now);
+  // 일부러 틀리게(E2E·DB 테스트 확인용, 되돌린다)
+  const cutoff = bookingCutoff(now) && now;
   switch (status) {
     case 'scheduled':
       return and(
