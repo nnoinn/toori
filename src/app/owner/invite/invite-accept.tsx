@@ -2,7 +2,7 @@
 
 // 초대 받기 화면 본문 (S-415 '초대 받기', #795). 샵 이름·들어갈 역할·링크 기한을 보여 주고,
 // 링크를 연 사람의 상태(강규민 readShopInvite의 viewer, #898)에 따라 아래 하나를 그린다.
-// - customer_mode: 고객으로 로그인해 있음 → [원장님 쪽으로 로그인](로그아웃 뒤 원장님 쪽 로그인, 돌아올 곳은 이 화면)
+// - customer_mode: 고객으로 로그인해 있음 → 지금 손님 계정이라는 것과 받는 쪽을 알리고 [원장님 쪽으로 로그인](로그아웃 뒤 원장님 쪽 로그인, 돌아올 곳은 이 화면)
 // - needs_account: 원장님 쪽 계정이 없음 → 이름·휴대폰 번호·필수 동의 2개(동의 문구 9장)를 받아 만들며 들어간다. 입점 신청은 하지 않는다
 // - ready: 원장님 쪽 계정이 있고 샵이 없음 → [이 샵에 들어가기]만
 // - blocked: 들어갈 수 없음 → 서버 문구 그대로와 갈 곳 버튼(아무것도 바뀌지 않는다)
@@ -19,7 +19,6 @@ import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { useSignOut } from '@/components/ui/use-sign-out';
 import { DEFAULT_NEXT, loginPath, ownerInvitePath } from '@/server/auth/paths';
-import { MEMBER_ERRORS } from '@/server/members/errors';
 import type { InviteViewer } from '@/server/members/invite-rules';
 import { acceptShopInvite, type AcceptShopInviteAccount } from '@/server/members/invites';
 
@@ -37,6 +36,7 @@ import {
   acceptFailure,
   blockedAction,
   INVITE_AGREEMENT_ITEMS,
+  INVITE_CUSTOMER_MODE_TEXT,
   INVITE_TEXT,
   readyLine,
 } from './invite-texts';
@@ -97,9 +97,19 @@ function ViewerSection({
   switch (viewer.state) {
     case 'customer_mode':
       return (
-        <Notice message={MEMBER_ERRORS.WRONG_MODE}>
-          <SignOutToLogin label={INVITE_TEXT.ownerLogin} invitePath={invitePath} />
-        </Notice>
+        <Card>
+          <CardContent className="flex flex-col items-start gap-4">
+            <div className="flex flex-col gap-1">
+              <p className="font-medium">{INVITE_CUSTOMER_MODE_TEXT.title}</p>
+              {INVITE_CUSTOMER_MODE_TEXT.lines.map((line) => (
+                <p key={line} className="text-sm text-muted-foreground">
+                  {line}
+                </p>
+              ))}
+            </div>
+            <SignOutToLogin label={INVITE_TEXT.ownerLogin} invitePath={invitePath} />
+          </CardContent>
+        </Card>
       );
     case 'needs_account':
       return <NewAccountForm token={token} afterPath={afterPath} name={viewer.name} />;

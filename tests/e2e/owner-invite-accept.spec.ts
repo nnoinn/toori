@@ -12,7 +12,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 //   동의를 빼면 들어가지 않는다. 들어가면 그 디자이너에 연결되고 원장님에게 '…님이 들어왔어요' 알림이 간다. 쓴 링크는 다시 쓸 수 없다
 // - 디자이너로 들어오면 바로 내 디자이너 프로필 단계: 원장님이 적어 둔 직급·소개가 채워져 있고, 고쳐서 저장하면 원장님 화면(12/20, MEMBER-03·DESIGNER-08)
 // - 매니저로만 들어오면 프로필 단계 없이 바로 원장님 화면
-// - 고객으로 로그인한 사람: "원장님 쪽으로 로그인해야 받을 수 있어요" → [원장님 쪽으로 로그인]은 로그아웃 뒤 원장님 쪽 로그인 화면(돌아올 곳은 이 초대)
+// - 고객으로 로그인한 사람: "지금은 손님 계정으로 들어와 있어요"와 받는 쪽 안내 → [원장님 쪽으로 로그인]은 로그아웃 뒤 원장님 쪽 로그인 화면(돌아올 곳은 이 초대)
 // 링크를 연 사람은 시드 고객 C의 로그인이다(원장님 쪽 계정이 없다). 초대는 입점이 승인된 시드 원장님 L(샘플 헤어 정왕)의 디자이너로 DB에서 만든다.
 // 링크 주소는 만든 직후에만 알 수 있어서(#899) 테스트가 토큰을 만들고 그 해시를 넣는다.
 // 받으며 만든 원장님 쪽 계정·연결·동의·알림과 더한 디자이너·링크(매니저만 초대 링크 포함, 샵 L에 다른 초대는 없다)는 앞뒤로 지운다
@@ -179,7 +179,11 @@ test('고객으로 로그인해 있으면 원장님 쪽으로 로그인하라고
 
   const path = ownerInvitePath(invite.token);
   await page.goto(path);
-  await expect(page.getByText('원장님 쪽으로 로그인해야 받을 수 있어요')).toBeVisible();
+  await expect(page.getByText('지금은 손님 계정으로 들어와 있어요')).toBeVisible();
+  await expect(
+    page.getByText('샵 초대는 원장님 쪽 계정으로 받아요. 디자이너·매니저도 이쪽이에요'),
+  ).toBeVisible();
+  await expect(page.getByText(/손님 계정과 예약은 그대로예요/)).toBeVisible();
   await expect(page.getByRole('button', { name: '이 샵에 들어가기' })).toHaveCount(0);
 
   await page.getByRole('button', { name: '원장님 쪽으로 로그인' }).click();

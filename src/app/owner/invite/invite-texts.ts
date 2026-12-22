@@ -24,6 +24,18 @@ export const INVITE_TEXT = {
   failed: '샵에 들어가지 못했어요. 잠시 후 다시 시도해 주세요',
 } as const;
 
+/**
+ * 손님 계정으로 로그인한 채 링크를 열었을 때(손님으로 투리를 쓰던 폰·앱에서 열 때).
+ * 디자이너가 '나는 원장님이 아닌데?' 하고 헷갈리지 않게 지금 계정과 받는 쪽을 나눠 알린다(명세 S-415 '초대 받기', 12/22 #928)
+ */
+export const INVITE_CUSTOMER_MODE_TEXT = {
+  title: '지금은 손님 계정으로 들어와 있어요',
+  lines: [
+    '샵 초대는 원장님 쪽 계정으로 받아요. 디자이너·매니저도 이쪽이에요',
+    '아래 버튼을 누르면 로그아웃한 뒤 원장님 쪽으로 다시 로그인하고, 이 화면으로 돌아와요. 손님 계정과 예약은 그대로예요',
+  ],
+} as const;
+
 /** 서브관리자 필수 동의 2개(동의 문구 9-1·9-2). 키는 acceptShopInvite의 agreements와 같다 */
 export const INVITE_AGREEMENT_ITEMS = [
   { key: 'staff', label: '서브관리자 이용 조건 동의' },
