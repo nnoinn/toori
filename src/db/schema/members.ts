@@ -173,7 +173,7 @@ export const shopInvites = pgTable(
 /**
  * 샵 작업 기록. 누가 어떤 역할로 샵 데이터를 바꿨는지 남긴다(S-415 '누가 했는지 기록'). 3-C에서는 운영자 샵 상세에서 본다.
  * action·target_type은 종류가 계속 늘어나서 check를 두지 않는다(운영자 작업 기록과 같다).
- * 예: slot.create, slot.close, reservation.visit, menu.update, designer.hide, member.invite, member.remove, member.leave, member.manager
+ * 작업 이름과 대상 종류는 src/server/shop-actions/names.ts에 있고 recordShopActions로 남긴다. 예: slot.create, reservation.visit, member.remove
  * detail에는 바뀐 값 요약만 넣고 사람 이름·번호 같은 개인정보는 넣지 않는다(그래서 탈퇴 정리에서 지우지 않는다).
  * 앱에서 고치거나 지울 수 없다(트리거, 운영자 작업 기록 0016과 같다)
  */

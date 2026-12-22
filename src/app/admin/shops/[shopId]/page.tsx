@@ -61,6 +61,14 @@ import { selectShopForReview, type ShopReviewDetail } from '../queries';
 import { type SameBusinessShop, selectSameBusinessShops } from '../same-business-queries';
 import { SlotControlAction } from '../slot-control-actions';
 import { selectShopSlotControl, type ShopSlotControl } from '../slot-control-queries';
+import {
+  readShopActionsPage,
+  SHOP_ACTIONS_ANCHOR,
+  type ShopActionsSearch,
+  shopActionsHref,
+} from '../shop-action-format';
+import { ShopActionLog } from '../shop-action-log';
+import { selectShopActions } from '../shop-action-queries';
 import { ShopMembersView } from '../shop-members';
 import { StatusBadge } from '../status-badge';
 import { BusinessEdit } from './business-edit';
@@ -70,10 +78,11 @@ import { ReviewActions } from './review-actions';
 export const metadata: Metadata = { title: '입점 심사' };
 
 type Params = Promise<{ shopId: string }>;
-type SearchParams = Promise<CancelStatsSearch>;
+type SearchParams = Promise<CancelStatsSearch & ShopActionsSearch>;
 
 // 입점 심사 상세 (A-101). 주소: /admin/shops/[shopId]. 승인 대기면 승인·반려 버튼. PC 기준
-// 입점 승인된 샵은 취소 기록의 기간을 cancelFrom·cancelTo로 고른다(#486, 예: ?cancelFrom=2026-11-01&cancelTo=2026-11-18)
+// 입점 승인된 샵은 취소 기록의 기간을 cancelFrom·cancelTo로 고른다(#486, 예: ?cancelFrom=2026-11-01&cancelTo=2026-11-18),
+// 샵 작업 기록의 쪽을 actionsPage로 고른다(S-415)
 export default function AdminShopReviewPage({
   params,
   searchParams,
@@ -121,11 +130,15 @@ async function ReviewDetail({
   const now = await getRequestNow();
   // 입점 승인된 샵만 매물을 올리므로 그때만 매물 관리 칸을 보여 준다(#373 ④)
   const control = approved ? await selectShopSlotControl(db, shopId, now) : null;
-  // 초대 링크는 입점 승인 뒤에만 만들어서(S-415) 승인됐거나 탈퇴한 샵만 연결된 계정을 본다
-  const members =
-    approved || detail.status === 'withdrawn' ? await selectAdminShopMembers(db, shopId) : null;
+  const search = await searchParams;
+  // 초대 링크는 입점 승인 뒤에만 만들어서(S-415) 승인됐거나 탈퇴한 샵만 연결된 계정과 작업 기록을 본다
+  const showMembers = approved || detail.status === 'withdrawn';
+  const members = showMembers ? await selectAdminShopMembers(db, shopId) : null;
+  const shopActions = showMembers
+    ? await selectShopActions(db, shopId, readShopActionsPage(search))
+    : null;
   // 승인됐거나 탈퇴한 샵만 취소 기록을 본다. 기간이 잘못됐으면 기록 대신 안내를 보인다(#486)
-  const cancelPeriod = readCancelStatsSearch(await searchParams);
+  const cancelPeriod = readCancelStatsSearch(search);
   const cancelRange = toCancelStatsRange(cancelPeriod);
   const cancelStats =
     showCancelStats && cancelRange
@@ -291,6 +304,15 @@ async function ReviewDetail({
       {members ? (
         <Section title="연결된 계정">
           <ShopMembersView shopId={detail.shopId} members={members} />
+        </Section>
+      ) : null}
+
+      {shopActions ? (
+        <Section id={SHOP_ACTIONS_ANCHOR} title={`샵 작업 기록 ${shopActions.total}개`}>
+          <ShopActionLog
+            result={shopActions}
+            href={(page) => shopActionsHref(detail.shopId, page, cancelPeriod)}
+          />
         </Section>
       ) : null}
 

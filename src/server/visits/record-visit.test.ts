@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({
   noShowAlerts: [] as string[],
   optionRefunds: [] as unknown[],
   requestAlerts: [] as unknown[],
+  recorded: [] as unknown[],
+  recordError: null as unknown,
 }));
 
 vi.mock('@/server/notifications/alerts', () => ({
@@ -56,6 +58,13 @@ const fakeDb = vi.hoisted(() => ({
 vi.mock('@/db', () => ({ getDb: () => fakeDb }));
 // 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
 vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
+// 샵 작업 기록(S-415 MEMBER-18). 저장과 같은 트랜잭션에서 누가 무엇을 했다고 넘기는지만 본다(실제 저장은 shop-actions의 DB 테스트)
+vi.mock('@/server/shop-actions', () => ({
+  recordShopActions: async (tx: unknown, actor: unknown, entries: unknown) => {
+    if (state.recordError) throw state.recordError;
+    state.recorded.push({ tx, actor, entries });
+  },
+}));
 vi.mock('./visit-store', () => ({
   recordVisitInTx: async (tx: unknown, input: unknown) => {
     state.calls.push({ tx, input });
@@ -76,6 +85,8 @@ beforeEach(() => {
   state.noShowAlerts = [];
   state.optionRefunds = [];
   state.requestAlerts = [];
+  state.recorded = [];
+  state.recordError = null;
 });
 
 describe('recordVisit', () => {
@@ -318,6 +329,90 @@ describe('recordVisit', () => {
       );
       expect(state.requestAlerts).toEqual([]);
     });
+  });
+});
+
+describe('샵 작업 기록 (S-415, MEMBER-18)', () => {
+  const visited = (optionRefund?: unknown) =>
+    ok({
+      reservationId: RESERVATION,
+      visitResult: 'visited',
+      recordedAt: NOW.toISOString(),
+      skippedOptionNames: ['기장 추가'],
+      ...(optionRefund ? { optionRefund } : {}),
+    });
+
+  it('처리하면 같은 트랜잭션에서 누가 어떤 결과로 처리했고 무슨 옵션을 뺐는지 한 줄 남긴다', async () => {
+    state.stored = visited();
+    await recordVisit({
+      reservationId: RESERVATION,
+      result: 'visited',
+      skippedOptionIds: ['opt-long'],
+    });
+    expect(state.recorded).toEqual([
+      {
+        tx: 'tx',
+        actor: MEMBER,
+        entries: [
+          {
+            action: 'reservation.visit',
+            targetId: RESERVATION,
+            detail: { result: 'visited', skippedOptionIds: ['opt-long'] },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('옵션 환불 신청에 같이 답했으면 그 신청과 거절한 옵션 수를 남기고, 옵션 이름과 거절 사유는 남기지 않는다', async () => {
+    state.stored = visited({
+      requestId: 'req-1',
+      escalated: false,
+      refundedOptionNames: ['기장 추가'],
+      rejectedOptionNames: ['클리닉', '파츠'],
+      disputeDeadlineAt: '2026-11-04T03:00:00.000Z',
+    });
+    await recordVisit({
+      reservationId: RESERVATION,
+      result: 'visited',
+      skippedOptionIds: ['opt-long'],
+      optionRefundRejectReason: '두 가지는 해 드렸어요',
+    });
+    expect(state.recorded).toMatchObject([
+      {
+        entries: [
+          {
+            detail: {
+              result: 'visited',
+              skippedOptionIds: ['opt-long'],
+              optionRefundRequestId: 'req-1',
+              rejectedOptionCount: 2,
+              escalated: false,
+            },
+          },
+        ],
+      },
+    ]);
+    expect(JSON.stringify(state.recorded)).not.toMatch(/클리닉|해 드렸어요/);
+  });
+
+  it('저장이 막히면 남기지 않는다', async () => {
+    state.stored = fail('ALREADY_RECORDED', VISIT_ERRORS.ALREADY_RECORDED);
+    await recordVisit({ reservationId: RESERVATION, result: 'visited' });
+    expect(state.recorded).toEqual([]);
+  });
+
+  it('기록을 남기지 못하면 성공으로 끝내지 않고, 알림도 환불도 하지 않는다', async () => {
+    state.recordError = new Error('기록 실패');
+    await expect(
+      recordVisit({
+        reservationId: RESERVATION,
+        result: 'no_show',
+        skippedOptionIds: ['opt-long'],
+      }),
+    ).rejects.toThrow('기록 실패');
+    expect(state.noShowAlerts).toEqual([]);
+    expect(state.optionRefunds).toEqual([]);
   });
 });
 

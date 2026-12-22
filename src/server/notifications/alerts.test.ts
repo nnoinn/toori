@@ -49,6 +49,7 @@ const {
   notifyAgreedCancelResult,
   notifyInquiryAnswered,
   notifyKeptWindowSlotsReleased,
+  notifyMemberDisconnected,
   notifyMemberJoined,
   notifyMemberLeft,
   notifyMemberManagerChanged,
@@ -1245,6 +1246,35 @@ describe('매니저 변경·내보내기·나가기 (S-415, #898)', () => {
       { ...base, body: '매니저 연결이 끝났어요', url: '/owner/settings/designers' },
     ]);
     expect(await sentBy(null, left)).toEqual([]);
+  });
+
+  it('운영자가 끊으면 그 사람과 원장님에게 연결 하나에 한 번씩 알린다. 운영자 메모 대신 문의할 곳을 알려 준다', async () => {
+    const disconnected = () => notifyMemberDisconnected(db, 'member-1');
+    const ended = { ...ROW, endedAt: changedAt };
+    const toStaff = {
+      userId: 'staff-user',
+      accountType: 'owner',
+      event: 'member.disconnected',
+      dedupeKey: 'member.disconnected:owner:member-1',
+      title: '샘플 헤어 연결이 끝났어요',
+      body: '운영자가 연결을 끝냈어요. 문의는 투리 카카오톡 채널로 해 주세요',
+      url: '/owner',
+    };
+    const toOwner = {
+      userId: 'owner-user',
+      accountType: 'owner',
+      event: 'member.staff_disconnected',
+      dedupeKey: 'member.staff_disconnected:owner:member-1',
+      title: '운영자가 김민지님의 연결을 끝냈어요',
+      body: '민지 디자이너를 숨길지 정해 주세요. 문의는 투리 카카오톡 채널로 해 주세요',
+      url: '/owner/settings/designers',
+    };
+    expect(await sentBy(ended, disconnected)).toEqual([toStaff, toOwner]);
+    expect(await sentBy({ ...ended, designerName: null, isManager: true }, disconnected)).toEqual([
+      toStaff,
+      { ...toOwner, body: '매니저 연결이 끝났어요. 문의는 투리 카카오톡 채널로 해 주세요' },
+    ]);
+    expect(await sentBy(null, disconnected)).toEqual([]);
   });
 });
 

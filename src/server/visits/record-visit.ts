@@ -21,6 +21,7 @@ import { notifyNoShow } from '@/server/notifications/alerts';
 import { optionIdsSchema } from '@/server/payments/options';
 import { OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
 import { runOptionSkippedRefund } from '@/server/refunds/option-refund-flow';
+import { recordShopActions } from '@/server/shop-actions';
 
 import { visitFail } from './errors';
 import type { RecordedVisit, VisitResult } from './types';
@@ -35,7 +36,8 @@ const rejectReasonSchema = z.string().trim().max(OPTION_REFUND_REJECT_REASON_LIM
  * (다른 디자이너·'정하지 않음' 예약은 RESERVATION_NOT_FOUND, S-415). 시작 시각 전이면 TOO_EARLY, 이미 처리했으면 ALREADY_RECORDED.
  * skippedOptionIds는 방문 완료일 때만 넣을 수 있고 손님이 고른 옵션 id여야 한다(아니면 INVALID_INPUT).
  * 답을 기다리는 옵션 환불 신청이 있으면 같이 답하고, 신청한 옵션을 빼지 않았는데 사유가 없으면 REASON_REQUIRED.
- * 서비스 점검(A-117) 중이면 옵션을 뺀(바로 환불하는) 방문 완료만 MAINTENANCE. 빼지 않은 방문·노쇼 처리는 받는다
+ * 서비스 점검(A-117) 중이면 옵션을 뺀(바로 환불하는) 방문 완료만 MAINTENANCE. 빼지 않은 방문·노쇼 처리는 받는다.
+ * 처리하면 샵 작업 기록(reservation.visit)이 같이 남는다(S-415 MEMBER-18). 운영자 대신 처리와 자동 처리는 이 함수를 쓰지 않아 남지 않는다
  */
 export async function recordVisit(input: {
   reservationId: string;
@@ -63,8 +65,8 @@ export async function recordVisit(input: {
     if (pause) return maintenanceFail(pause, now);
   }
   const db = getDb();
-  const recorded = await db.transaction((tx) =>
-    recordVisitInTx(tx, {
+  const recorded = await db.transaction(async (tx) => {
+    const saved = await recordVisitInTx(tx, {
       shopId: auth.data.shopId,
       member: auth.data,
       reservationId: reservationId.data,
@@ -77,8 +79,28 @@ export async function recordVisit(input: {
         rejectReason: rejectReason.data || null,
         byAdmin: false,
       },
-    }),
-  );
+    });
+    if (saved.ok) {
+      const { optionRefund } = saved.data;
+      await recordShopActions(tx, auth.data, [
+        {
+          action: 'reservation.visit',
+          targetId: reservationId.data,
+          detail: {
+            result: result.data,
+            skippedOptionIds,
+            // 답을 기다리던 옵션 환불 신청에 같이 답했으면(노쇼면 운영자 확인으로 넘겼으면) 그 신청
+            ...(optionRefund && {
+              optionRefundRequestId: optionRefund.requestId,
+              rejectedOptionCount: optionRefund.rejectedOptionNames.length,
+              escalated: optionRefund.escalated,
+            }),
+          },
+        },
+      ]);
+    }
+    return saved;
+  });
   if (recorded.ok && result.data === 'no_show') notifyNoShow(db, reservationId.data);
   if (recorded.ok) {
     notifyVisitOptionRefund(db, reservationId.data, recorded.data.optionRefund, { byAdmin: false });
