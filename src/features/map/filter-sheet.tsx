@@ -30,7 +30,7 @@ import {
   toggleTime,
   type HomeFilters,
 } from './filters';
-import { isPriceRangeReversed, type PriceRange } from './price-range';
+import { isPriceRangeReversed, PRICE_RANGE_REVERSED, type PriceRange } from './price-range';
 import { REGION_PARAM } from './region-link';
 import { type CountInput, MapFilterContext, useFilteredCount } from './use-filtered-count';
 import { useIsDesktop } from './use-is-desktop';
@@ -116,7 +116,7 @@ function PriceFields({
       </div>
       {wrong ? (
         <p key="wrong" id={noteId} role="alert" className="text-sm text-destructive">
-          최저가가 최고가보다 커요. 다시 적어 주세요.
+          {PRICE_RANGE_REVERSED}
         </p>
       ) : (
         <p key="note" id={noteId} className="text-sm text-muted-foreground">

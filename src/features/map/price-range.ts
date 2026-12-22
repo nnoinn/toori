@@ -14,6 +14,9 @@ export function hasPriceRange({ min, max }: PriceRange): boolean {
   return min !== null || max !== null;
 }
 
+/** 최저가가 최고가보다 클 때 칸 아래에 보이는 한 줄(필터·조건 알림) */
+export const PRICE_RANGE_REVERSED = '최저가가 최고가보다 커요. 다시 적어 주세요.';
+
 /** 최저가가 최고가보다 큰지. 이런 범위는 저장하지 않고 칸 아래에 알려 준다 */
 export function isPriceRangeReversed({ min, max }: PriceRange): boolean {
   return min !== null && max !== null && min > max;

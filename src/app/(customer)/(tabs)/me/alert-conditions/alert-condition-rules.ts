@@ -25,14 +25,15 @@ export const ALERT_CONDITIONS_PATH = '/me/alert-conditions';
 
 /**
  * 조건 하나(고르는 중인 값 포함). 서버 함수(연결 26)가 받는 값 그대로다. 빈 목록과 null은 '상관없음'이다.
- * 요일은 0 일 ~ 6 토, 가격은 할인된 판매가의 상한(원)
+ * 요일은 0 일 ~ 6 토, 가격은 할인된 판매가의 하한·상한(원). 서버는 최저가를 안 보내면 지우므로(#932) 늘 같이 보낸다
  */
-export type AlertConditionValues = AlertConditionInput;
+export type AlertConditionValues = Required<AlertConditionInput>;
 
 /** 모두 '상관없음'인 조건. [조건 더하기]를 누르면 이 값에서 시작한다 */
 export const EMPTY_ALERT_CONDITION: AlertConditionValues = {
   weekdays: [],
   timeRanges: [],
+  minSalePrice: null,
   maxSalePrice: null,
   sigunguCode: null,
   category: null,
@@ -77,6 +78,7 @@ export function isEmptyAlertCondition(values: AlertConditionValues): boolean {
   return (
     v.weekdays.length === 0 &&
     v.timeRanges.length === 0 &&
+    v.minSalePrice === null &&
     v.maxSalePrice === null &&
     v.sigunguCode === null &&
     v.category === null &&
@@ -119,14 +121,14 @@ function discountLabel(rate: DiscountRate): string {
 
 /**
  * 조건을 짧은 꼬리표 목록으로. 요일·시간대·가격·동네·업종·할인율 순서이고 '상관없음'인 칸은 뺀다.
- * 예: ['주말', '저녁', '3만 원 이하', '안산시 상록구', '미용실', '할인 30% 이상']
+ * 예: ['주말', '저녁', '2만~3만 원', '안산시 상록구', '미용실', '할인 30% 이상']. 가격은 필터와 같은 글이다
  */
 export function alertConditionTags(values: AlertConditionValues): string[] {
   const v = normalizeAlertCondition(values);
   const tags = [
     weekdaySummary(v.weekdays),
     timeRangeSummary(v.timeRanges),
-    priceRangeLabel({ min: null, max: v.maxSalePrice }),
+    priceRangeLabel({ min: v.minSalePrice, max: v.maxSalePrice }),
     v.sigunguCode === null ? null : regionLabel(v.sigunguCode),
     v.category === null ? null : categoryLabel(v.category),
     v.minDiscountRate === null ? null : discountLabel(v.minDiscountRate),

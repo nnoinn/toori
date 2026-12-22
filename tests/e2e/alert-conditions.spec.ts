@@ -103,9 +103,18 @@ test('조건을 만들고 고치고 지운다. 모두 상관없음이면 저장�
   const edit = page.getByRole('region', { name: '조건 고치기' });
   // 저장한 최고가가 칸에 그대로 보인다
   await expect(edit.getByRole('textbox', { name: '최고가' })).toHaveValue('30,000');
+  // 최저가가 최고가보다 크면 저장하지 않고 칸 아래에 알려 준다(#932)
+  const minPrice = edit.getByRole('textbox', { name: '최저가' });
+  await minPrice.fill('40000');
+  await edit.getByRole('button', { name: '저장하기' }).click();
+  await expect(edit.getByRole('alert')).toHaveText('최저가가 최고가보다 커요. 다시 적어 주세요.');
+  await expect(minPrice).toBeFocused();
+  await minPrice.fill('20000');
+  await expect(edit.getByRole('alert')).toHaveCount(0);
   await edit.getByRole('group', { name: '업종' }).getByRole('button', { name: '미용실' }).click();
   await edit.getByRole('button', { name: '저장하기' }).click();
   await expect(page.getByText('조건을 저장했어요')).toBeVisible();
+  await expect(conditionCards(page)).toContainText('2만~3만 원');
   await expect(conditionCards(page)).toContainText('미용실');
 
   // 새로 열어도 그대로고, 내 정보 줄에 개수가 보인다

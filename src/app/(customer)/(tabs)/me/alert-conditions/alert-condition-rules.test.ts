@@ -60,6 +60,7 @@ describe('normalizeAlertCondition', () => {
     const values: AlertConditionValues = {
       weekdays: [5],
       timeRanges: ['afternoon'],
+      minSalePrice: 20000,
       maxSalePrice: 30000,
       sigunguCode: '41271',
       category: 'hair',
@@ -73,7 +74,8 @@ describe('normalizeAlertCondition', () => {
 const SINGLE_PICKS: [string, Partial<AlertConditionValues>][] = [
   ['요일', { weekdays: [0] }],
   ['시간대', { timeRanges: ['morning'] }],
-  ['가격', { maxSalePrice: 20000 }],
+  ['최저가', { minSalePrice: 20000 }],
+  ['최고가', { maxSalePrice: 20000 }],
   ['동네', { sigunguCode: '41273' }],
   ['업종', { category: 'nail_lash' }],
   ['할인율', { minDiscountRate: 10 }],
@@ -127,6 +129,14 @@ describe('가격 꼬리표', () => {
     expect(priceTag(70000)).toEqual(['7만 원 이하']);
   });
 
+  it('최저가·최고가를 둘 다 적으면 범위로, 최저가만 적으면 "이상"으로 보인다(#932)', () => {
+    const range = (minSalePrice: number, maxSalePrice: number | null) =>
+      alertConditionTags({ ...none, minSalePrice, maxSalePrice });
+    expect(range(20000, 50000)).toEqual(['2만~5만 원']);
+    expect(range(15000, 30000)).toEqual(['15,000~30,000원']);
+    expect(range(20000, null)).toEqual(['2만 원 이상']);
+  });
+
   it('단추로 고르던 때 저장한 조건도 같은 글로 보인다(2만·3만·5만·10만 원)', () => {
     expect([20000, 30000, 50000, 100000].flatMap(priceTag)).toEqual([
       '2만 원 이하',
@@ -143,12 +153,13 @@ describe('alertConditionTags', () => {
       alertConditionTags({
         weekdays: [6, 0],
         timeRanges: ['evening'],
+        minSalePrice: 20000,
         maxSalePrice: 30000,
         sigunguCode: '41271',
         category: 'hair',
         minDiscountRate: 30,
       }),
-    ).toEqual(['주말', '저녁', '3만 원 이하', '안산시 상록구', '미용실', '할인 30% 이상']);
+    ).toEqual(['주말', '저녁', '2만~3만 원', '안산시 상록구', '미용실', '할인 30% 이상']);
   });
 
   it('상관없음인 칸은 빼고, 시간대 여러 개는 잇는다', () => {
