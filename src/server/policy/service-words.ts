@@ -50,7 +50,7 @@ const TYPE_RULES: Record<ShopCategory, readonly TypeRule[]> = {
   ],
   nail_lash: [
     // 속눈썹이 아닌 눈썹, 왁싱·문신은 고를 종류가 없다
-    { type: 'nail_lash_other', words: [/(?<!속)눈썹/, '브로우', '왁싱', '문신', '반영구'] },
+    { type: 'nail_lash_other', words: [/(^|[^속])눈썹/, '브로우', '왁싱', '문신', '반영구'] },
     { type: 'lash_perm', words: ['펌', '파마', '퍼머', /(래[쉬시]|속눈썹)리프/] },
     { type: 'lash_extension', words: ['속눈썹', '래쉬', '래시', '증모', '볼륨', '언더'] },
     { type: 'pedicure', words: ['페디', '패디', '발톱', /발(젤|케어|관리|각질)|풋(케어|스파)/] },
@@ -114,11 +114,15 @@ function matchRules(category: ShopCategory, text: string): ServiceType | null {
   return LATIN[category].find(([pattern]) => pattern.test(lower))?.[1] ?? null;
 }
 
-/** 괄호 안과 "커트 포함"처럼 곁들인 것, "탈색모"처럼 머리 상태를 적은 말은 종류를 정할 때 빼고 본다 */
+/**
+ * 종류를 정할 때 빼고 보는 것: 괄호 안, "커트 포함"처럼 곁들인 것, "젤제거+원컬러"처럼 먼저 지우는 것,
+ * "탈색모"처럼 머리 상태를 적은 말. 다 빼고 남는 것이 없으면 이름 전체로 다시 본다(guessServiceType)
+ */
 function mainPart(name: string): string {
   return name
     .replace(/[([{【（［][^)\]}】）］]*[)\]}】）］]/g, ' ')
     .replace(/[^\s+·,/&]+\s*(포함|무료|별도|제외)/g, ' ')
+    .replace(/(젤|네일|아트|연장|타샵|자샵)+\s*(제거|오프)|[쏙속]\s*오프/g, ' ')
     .replace(/(탈색|염색|펌)모/g, ' ');
 }
 
@@ -130,13 +134,17 @@ export function guessServiceType(category: ShopCategory, name: string): ServiceT
   return matchRules(category, mainPart(name)) ?? matchRules(category, name);
 }
 
-/** 서로 바꿔 불러도 같은 뜻인 말과 자주 틀리는 말. 검색어 안에 들어 있으면 서로 바꿔서도 찾는다(여성컷 → 여성커트) */
+/** 서로 바꿔 불러도 같은 뜻인 말과 자주 틀리는 말. 검색어 안에 들어 있으면 서로 바꿔서도 찾는다(남자컷 → 남성커트) */
 const SYNONYMS: readonly (readonly string[])[] = [
-  ['커트', '컷트', '컷', '커팅'],
+  ['남자', '남성'],
+  ['여자', '여성'],
+  ['어린이', '아동', '키즈'],
+  ['커트', '컷', '컷트'],
   ['펌', '파마', '퍼머'],
   ['매직', '스트레이트'],
   ['셋팅', '세팅'],
   ['뿌염', '뿌리염색'],
+  ['새치커버', '새치염색'],
   ['염색', '컬러', '칼라'],
   ['탈색', '블리치'],
   ['발레아쥬', '발레아주', '발레야쥬', '발레야주'],
@@ -148,6 +156,9 @@ const SYNONYMS: readonly (readonly string[])[] = [
   ['폴리쉬', '폴리시'],
   ['제거', '오프'],
 ];
+
+/** 한 낱말을 넓힌 말의 최대 개수. 묶음의 말을 길게 이어 적어도 조회 조건이 끝없이 늘지 않게 한다 */
+const MAX_VARIANTS = 16;
 
 /** 띄어 적으면 한쪽 말만 남는 것. '뿌리 염색'으로 '뿌염'을 찾게 한다 */
 const ALSO: ReadonlyMap<string, readonly string[]> = new Map([['뿌리', ['뿌염']]]);
@@ -178,15 +189,25 @@ export type SearchTerm = {
   similarTypes: ServiceType[];
 };
 
-/** 묶음의 말이 들어 있으면 다른 말로 바꾼 것. 긴 말부터 보아 '컷트'가 '커트트'가 되지 않게 한다 */
+/**
+ * 묶음의 말이 들어 있으면 다른 말로 바꾼 것까지 준다(첫 번째는 적은 말). 묶음이 둘이면 둘 다 바꾼다(남자컷 → 남성커트).
+ * 긴 말부터 보아 '컷트'가 '커트트'가 되지 않게 한다
+ */
 function swapSynonyms(word: string): string[] {
-  return SYNONYMS.flatMap((group) => {
+  let variants = [word];
+  for (const group of SYNONYMS) {
     const found = [...group]
       .sort((a, b) => b.length - a.length)
       .find((item) => word.includes(item));
-    if (!found) return [];
-    return group.filter((item) => item !== found).map((item) => word.replace(found, item));
-  });
+    if (!found) continue;
+    if (variants.length * group.length > MAX_VARIANTS) break;
+    const others = group.filter((item) => item !== found);
+    variants = variants.flatMap((variant) => [
+      variant,
+      ...others.map((item) => variant.replace(found, item)),
+    ]);
+  }
+  return variants;
 }
 
 /**
@@ -197,7 +218,7 @@ export function searchTermsOf(word: string): SearchTerm {
   const typed = compactText(word);
   if (!typed) return { names: [], types: [], similarTypes: [] };
 
-  const all = [...new Set([typed, ...swapSynonyms(typed), ...(ALSO.get(typed) ?? [])])];
+  const all = [...new Set([...swapSynonyms(typed), ...(ALSO.get(typed) ?? [])])];
   // 더 짧은 말이 들어 있는 말은 빼도 결과가 같다('컷'으로 찾으면 '컷트'도 나온다). 적은 말은 늘 남긴다
   const names = all.filter(
     (item, index) => index === 0 || !all.some((other) => other !== item && item.includes(other)),

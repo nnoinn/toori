@@ -95,6 +95,9 @@ const NAIL_LASH_NAMES: [string, ServiceType | null][] = [
   ['젤네일 원컬러(자샵 제거 무료)', 'gel_nail'],
   ['젤네일+제거', 'gel_nail'],
   ['젤네일 제거 포함', 'gel_nail'],
+  ['젤제거+원컬러', 'gel_nail'],
+  ['타샵 제거 후 젤네일', 'gel_nail'],
+  ['쏙오프 + 이달의 아트', 'gel_nail'],
   ['이달의 아트', 'gel_nail'],
   ['그라데이션', 'gel_nail'],
   ['손톱 연장', 'gel_nail'],
@@ -108,6 +111,7 @@ const NAIL_LASH_NAMES: [string, ServiceType | null][] = [
   ['젤네일 제거', 'nail_care'],
   ['타샵 제거', 'nail_care'],
   ['쏙오프', 'nail_care'],
+  ['젤 제거 + 케어', 'nail_care'],
   // 페디
   ['젤 페디큐어', 'pedicure'],
   ['패디 원컬러', 'pedicure'],
@@ -119,6 +123,7 @@ const NAIL_LASH_NAMES: [string, ServiceType | null][] = [
   ['래쉬 연장', 'lash_extension'],
   ['볼륨 연장 100가닥', 'lash_extension'],
   ['속눈썹 제거', 'lash_extension'],
+  ['속눈썹 연장 제거', 'lash_extension'],
   ['속눈썹 펌', 'lash_perm'],
   ['래쉬펌', 'lash_perm'],
   ['래쉬 리프트', 'lash_perm'],
@@ -181,10 +186,15 @@ describe('메뉴 이름으로 서비스 종류 정하기 (S-106)', () => {
 });
 
 describe('검색어 한 낱말 넓히기 (C-210)', () => {
+  const SAECHI = ['새치염색', '새치컬러', '새치칼라', '새치커버'];
+  const LASH_PERM = ['펌', '파마', '퍼머'].flatMap((perm) =>
+    ['래쉬', '래시', '속눈썹'].map((lash) => `${lash}${perm}`),
+  );
   const table: [string, SearchTerm][] = [
     // 종류를 뜻하는 말과 다르게 부르는 말: 그 종류의 매물이 딱 맞는 결과다
-    ['커트', { names: ['커트', '컷', '커팅'], types: ['cut'], similarTypes: [] }],
-    ['컷', { names: ['컷', '커트', '커팅'], types: ['cut'], similarTypes: [] }],
+    ['커트', { names: ['커트', '컷'], types: ['cut'], similarTypes: [] }],
+    ['컷', { names: ['컷', '커트'], types: ['cut'], similarTypes: [] }],
+    ['컷트', { names: ['컷트', '커트', '컷'], types: ['cut'], similarTypes: [] }],
     ['펌', { names: ['펌', '파마', '퍼머'], types: ['perm', 'lash_perm'], similarTypes: [] }],
     ['컬러', { names: ['컬러', '염색', '칼라'], types: ['color'], similarTypes: [] }],
     ['패디', { names: ['패디', '페디'], types: ['pedicure'], similarTypes: [] }],
@@ -210,10 +220,20 @@ describe('검색어 한 낱말 넓히기 (C-210)', () => {
     ['뿌염', { names: ['뿌염', '뿌리염색'], types: [], similarTypes: ['color'] }],
     ['뿌리', { names: ['뿌리', '뿌염'], types: [], similarTypes: ['color'] }],
     ['매직', { names: ['매직', '스트레이트'], types: [], similarTypes: ['perm'] }],
-    ['여성컷', { names: ['여성컷', '여성커트', '여성커팅'], types: [], similarTypes: ['cut'] }],
+    ['새치염색', { names: SAECHI, types: [], similarTypes: ['color'] }],
+    // 남자/남성, 컷/커트를 둘 다 바꿔서 '남성 커트'도 딱 맞게 찾는다
+    [
+      '남자컷',
+      { names: ['남자컷', '남자커트', '남성컷', '남성커트'], types: [], similarTypes: ['cut'] },
+    ],
+    ['여성', { names: ['여성', '여자'], types: [], similarTypes: [] }],
     // '펌'이 들어 있어도 속눈썹 말이 없으면 속눈썹 펌이 아니다
     ['다운펌', { names: ['다운펌', '다운파마', '다운퍼머'], types: [], similarTypes: ['perm'] }],
     ['네일아트', { names: ['네일아트'], types: [], similarTypes: ['gel_nail'] }],
+    // 미용실에서도 쓰는 말(컬러·펌·케어)이 들어 있어도 네일·속눈썹 말이 있으면 그쪽 종류다
+    ['원컬러', { names: ['원컬러', '원염색', '원칼라'], types: [], similarTypes: ['gel_nail'] }],
+    ['손톱케어', { names: ['손톱케어'], types: [], similarTypes: ['nail_care'] }],
+    ['래쉬펌', { names: LASH_PERM, types: ['lash_perm'], similarTypes: [] }],
     ['제거', { names: ['제거', '오프'], types: [], similarTypes: ['nail_care'] }],
     // 두 업종에서 쓰는 말
     ['케어', { names: ['케어'], types: ['nail_care'], similarTypes: ['clinic'] }],
@@ -242,6 +262,13 @@ describe('검색어 한 낱말 넓히기 (C-210)', () => {
         types.length + similarTypes.length,
       );
     }
+  });
+
+  it('묶음의 말을 길게 이어 적어도 찾는 말이 끝없이 늘지 않는다', () => {
+    const { names } = searchTermsOf(
+      '남자여자어린이커트펌매직셋팅뿌염컬러탈색브릿지클리닉페디래쉬제거',
+    );
+    expect(names.length).toBeLessThanOrEqual(16);
   });
 
   it('자바스크립트가 미리 가진 이름을 적어도 멈추지 않는다', () => {
