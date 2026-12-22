@@ -22,7 +22,7 @@ type SlotListProps = {
   items: ListItem[];
   /** 서버가 준 "지금"(ISO). 남은 시간 계산 기준 */
   serverNow: string;
-  /** 고른 정렬. 없으면 정렬 탭을 숨긴다(관심 샵 매물은 임박순만) */
+  /** 고른 정렬. 없으면 정렬 탭을 숨긴다(관심 샵 매물은 빠른 시간순만) */
   sort?: SlotSort;
   /** loading: 처음 불러오는 중, error: 불러오지 못함 */
   status?: 'ready' | 'loading' | 'error';
@@ -65,7 +65,12 @@ export function SortTabs({ sort }: { sort: SlotSort }) {
   }
 
   return (
-    <div role="tablist" aria-label="정렬" className="flex gap-1 px-3 max-md:px-4">
+    // 다섯 개가 PC 지도 옆 칸(400px)의 한 줄에 들어가는 크기다. 더 좁은 폰에서는 한 줄로 두고 옆으로 밀어 본다
+    <div
+      role="tablist"
+      aria-label="정렬"
+      className="flex [scrollbar-width:none] gap-0.5 overflow-x-auto px-3 max-md:gap-1 max-md:px-4"
+    >
       {SLOT_SORTS.map((item) => (
         <button
           key={item.key}
@@ -74,7 +79,7 @@ export function SortTabs({ sort }: { sort: SlotSort }) {
           aria-selected={sort === item.key}
           className={cn(
             // 폰에서는 손가락으로 누르기 쉽게 높이를 키운다(40px)
-            'rounded-full px-3 py-1 text-sm max-md:min-h-10',
+            'shrink-0 rounded-full px-2 py-1 text-sm whitespace-nowrap max-md:min-h-10 max-md:px-3',
             sort === item.key
               ? 'bg-foreground font-semibold text-background'
               : 'text-muted-foreground',
@@ -90,7 +95,7 @@ export function SortTabs({ sort }: { sort: SlotSort }) {
 
 /**
  * 매물 카드 목록 (J4, C-204). 시간대 매물(#308)은 시간대 카드로 섞여 있다. 끝에 닿으면 다음 20개를 부른다(D8).
- * 거리순(기본)은 같은 샵 매물이 붙어 오므로 샵별로 묶어 보여준다(11/18 정찬형). 할인율순·임박순·관심 샵 매물은 매물 한 줄씩이다
+ * 거리순(기본)은 같은 샵 매물이 붙어 오므로 샵별로 묶어 보여준다(11/18 정찬형). 다른 정렬과 관심 샵 매물은 매물 한 줄씩이다
  */
 export function SlotList({
   items,

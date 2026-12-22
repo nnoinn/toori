@@ -1,6 +1,7 @@
 // 홈 목록·지도 조회가 보여줄 매물만, 정렬·커서대로 돌려주는지 실제 DB로 본다(J4, #19 D4·D8, #49·#50·연결 #16).
 // TEST_DATABASE_URL이 있을 때만 돈다(PR 자동 검사). docs/tech-guide.md 3-4 "DB 테스트"
 
+import { sql } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import { favorites, menus, slots, slotWindowMenus, slotWindows } from '@/db/schema';
@@ -26,7 +27,7 @@ import {
   selectMapShops,
   selectSlotPage,
 } from './queries';
-import type { SlotSort } from './sort';
+import { SLOT_SORTS, type SlotSort } from './sort';
 import type { ListItem } from './types';
 
 afterAll(closeTestDb);
@@ -137,7 +138,7 @@ describeDb('홈 목록·지도 조회', () => {
     });
   });
 
-  it('관심 샵 매물: 내가 관심 샵의 보이는 매물만 임박순, 기준점이 없으면 거리 없음(#215, C-209)', async () => {
+  it('관심 샵 매물: 내가 관심 샵의 보이는 매물만 빠른 시간순, 기준점이 없으면 거리 없음(#215, C-209)', async () => {
     await withRollback(async (tx) => {
       const liked = await createTestShop(tx, { status: 'approved' });
       // 관심 샵이 멀리 있어도(지도 영역·시·군·구와 상관없이) 나온다
@@ -687,7 +688,7 @@ describeDb('홈 목록·지도 조회', () => {
     });
   });
 
-  it('정렬: 할인율순은 높은 순, 임박순은 빠른 순, 거리순은 가까운 순', async () => {
+  it('정렬: 할인율순은 높은 순, 빠른 시간순은 빠른 순, 거리순은 가까운 순', async () => {
     await withRollback(async (tx) => {
       const near = await createTestShop(tx, { status: 'approved' });
       const farther = await createTestShop(tx, {
@@ -712,6 +713,100 @@ describeDb('홈 목록·지도 조회', () => {
     });
   });
 
+  it('정렬(12/19 회의): 최신순은 최근에 게시된 순, 낮은 가격순은 할인가가 싼 순, 값이 같으면 시작이 빠른 순. 시간대는 게시 시각과 가장 싼 서비스로 섞인다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const published = (hm: string) => new Date(`2026-10-30T${hm}:00+09:00`);
+      // 9시에 게시, 10,000원
+      const half = await insertSlot(tx, shop, '09:00', '10:00', {
+        publishAt: published('09:00'),
+        discountRate: 50,
+        salePrice: 10000,
+      });
+      // 12시에 한 번에 올린 두 매물(게시 시각과 할인가 14,000원이 같다). 늦게 시작하는 것을 먼저 넣는다
+      const at15 = await insertSlot(tx, shop, '15:00', '16:00', { publishAt: published('12:00') });
+      const at11 = await insertSlot(tx, shop, '11:00', '12:00', { publishAt: published('12:00') });
+      // 시간대: 11시에 게시, 가장 싼 서비스 12,000원(다른 서비스 30,000원)
+      const [perm] = await tx
+        .insert(menus)
+        .values({
+          shopId: shop.shopId,
+          serviceType: 'perm',
+          name: '볼륨 매직',
+          listPrice: 60000,
+          durationMinutes: 60,
+          sortOrder: 1,
+        })
+        .returning();
+      const [window] = await tx
+        .insert(slotWindows)
+        .values({
+          shopId: shop.shopId,
+          startAt: new Date('2026-11-01T17:00:00+09:00'),
+          endAt: new Date('2026-11-01T20:00:00+09:00'),
+          publishAt: published('11:00'),
+          status: 'published',
+          createdBy: shop.createdBy,
+        })
+        .returning();
+      const windowMenu = { windowId: window.id, durationMinutes: 60 };
+      await tx.insert(slotWindowMenus).values([
+        {
+          ...windowMenu,
+          menuId: perm.id,
+          serviceType: 'perm',
+          menuName: '볼륨 매직',
+          listPrice: 60000,
+          discountRate: 50,
+          salePrice: 30000,
+        },
+        {
+          ...windowMenu,
+          menuId: shop.menuId,
+          serviceType: 'cut',
+          menuName: '커트',
+          listPrice: 20000,
+          discountRate: 40,
+          salePrice: 12000,
+        },
+      ]);
+
+      expect(ids((await page(tx, { sort: 'newest' })).items)).toEqual([
+        at11.id,
+        at15.id,
+        window.id,
+        half.id,
+      ]);
+      expect(ids((await page(tx, { sort: 'cheapest' })).items)).toEqual([
+        half.id,
+        window.id,
+        at11.id,
+        at15.id,
+      ]);
+    });
+  });
+
+  it('최신순: 게시 시각이 천분의 1초보다 잘게 다른 매물도 다음 쪽에서 빠지거나 겹치지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const all: string[] = [];
+      for (let i = 0; i < SLOT_PAGE_SIZE + 5; i += 1) {
+        const hm = (minutes: number) =>
+          `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+        const slot = await insertSlot(tx, shop, hm(i * 30), hm(i * 30 + 30));
+        all.push(slot.id);
+      }
+      // SQL로 직접 넣은 시각(now() 등)은 백만분의 1초까지 남는다. 커서(ISO)는 천분의 1초까지다
+      await tx.execute(
+        sql`update ${slots} set publish_at = '2026-10-30T10:00:00.123456+09:00' where ${slots.shopId} = ${shop.shopId}`,
+      );
+
+      const first = await page(tx, { sort: 'newest' });
+      const second = await page(tx, { sort: 'newest', cursor: first.nextCursor });
+      expect([...ids(first.items), ...ids(second.items)]).toEqual(all);
+    });
+  });
+
   it('거리순: 거리가 같은 두 샵도 섞이지 않고 샵끼리, 같은 샵 안은 시작이 빠른 순(11/18 정찬형)', async () => {
     await withRollback(async (tx) => {
       // 같은 자리(같은 거리)의 두 샵. 샵 id 순서로 모인다
@@ -728,7 +823,7 @@ describeDb('홈 목록·지도 조회', () => {
     });
   });
 
-  it('20개씩 커서로 이어 불러오면 빠지거나 겹치는 매물이 없다(같은 거리끼리도)', async () => {
+  it('20개씩 커서로 이어 불러오면 빠지거나 겹치는 매물이 없다(정렬 다섯 개 모두, 정렬 값이 같은 매물끼리도)', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const all: string[] = [];
@@ -739,7 +834,7 @@ describeDb('홈 목록·지도 조회', () => {
         all.push((await insertSlot(tx, shop, hm(i * 30), hm(i * 30 + 30))).id);
       }
       // 시작 전이어야 하므로 지금은 10/31
-      for (const sort of ['near', 'discount', 'imminent'] as const) {
+      for (const { key: sort } of SLOT_SORTS) {
         const first = await page(tx, { sort });
         expect(first.items).toHaveLength(SLOT_PAGE_SIZE);
         expect(first.nextCursor).not.toBeNull();
@@ -750,12 +845,13 @@ describeDb('홈 목록·지도 조회', () => {
         expect(new Set(seen).size).toBe(all.length);
         expect([...seen].sort()).toEqual([...all].sort());
       }
-      // 임박순은 시작 시각 순서 그대로. 거리순도 한 샵이라 시작 시각 순서 그대로(11/18), 다음 장도 이어서
-      const imminent = await page(tx, { sort: 'imminent' });
-      expect(ids(imminent.items)).toEqual(all.slice(0, SLOT_PAGE_SIZE));
-      const nearFirst = await page(tx, { sort: 'near' });
-      const nearSecond = await page(tx, { sort: 'near', cursor: nearFirst.nextCursor });
-      expect([...ids(nearFirst.items), ...ids(nearSecond.items)]).toEqual(all);
+      // 빠른 시간순은 시작 시각 순서 그대로. 한 샵이 한 번에 올린 매물이라 거리·게시 시각·할인가가 모두 같아서
+      // 거리순(11/18)·최신순·낮은 가격순(12/19)도 시작 시각 순서 그대로, 다음 장도 이어서
+      for (const sort of ['imminent', 'near', 'newest', 'cheapest'] as const) {
+        const first = await page(tx, { sort });
+        const second = await page(tx, { sort, cursor: first.nextCursor });
+        expect([...ids(first.items), ...ids(second.items)]).toEqual(all);
+      }
     });
   });
 

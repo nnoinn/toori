@@ -25,7 +25,7 @@ import {
 } from 'drizzle-orm';
 
 import { getDb } from '@/db';
-import { favorites, shopImages, shops, slots } from '@/db/schema';
+import { favorites, shopImages, shops, slots, slotWindows } from '@/db/schema';
 import { slotStatusIs } from '@/features/slot-status/slot-status-sql';
 import { KST_TIME_ZONE } from '@/lib/time';
 import { newCustomerOnlyVisible } from '@/server/customers';
@@ -189,6 +189,19 @@ async function selectWindowShops(
   return new Map(rows.map(({ shopId, ...rest }) => [shopId, rest]));
 }
 
+/** 시간대의 게시 시각(ms). 시간대 카드(listSlotWindows)에는 없어서 최신순일 때만 따로 읽는다 */
+async function selectWindowPublishTimes(
+  db: DbReader,
+  windowIds: string[],
+): Promise<Map<string, number>> {
+  if (windowIds.length === 0) return new Map();
+  const rows = await db
+    .select({ windowId: slotWindows.id, publishAt: slotWindows.publishAt })
+    .from(slotWindows)
+    .where(inArray(slotWindows.id, windowIds));
+  return new Map(rows.map((row) => [row.windowId, row.publishAt.getTime()]));
+}
+
 /** 범위 안 매물 수(매물 목록 제목, #215). 시간대는 1개씩 센다 */
 export async function countListItems(db: DbReader, query: VisibleSlotQuery): Promise<number> {
   const [[row], windows] = await Promise.all([
@@ -261,6 +274,7 @@ export type SlotPageQuery = VisibleSlotQuery & {
 /**
  * 목록 한 쪽(20개, D8). 매물 정렬은 DB에서 하고, 같은 정렬 값끼리는 매물 ID 순으로 순서를 정한다.
  * 거리순만은 거리가 같으면 샵 → 시작 시각 → 매물 ID 순이다(같은 샵 매물을 붙여 시작이 빠른 순으로, 11/18 정찬형).
+ * 최신순·낮은 가격순은 값이 같으면 시작 시각 → 매물 ID 순이다(한 번에 올린 매물은 게시 시각과 가격이 같다, merge.ts).
  * 범위 안 시간대(#308)는 같은 정렬 값으로 끼워 넣는다(merge.ts). 커서는 매물이든 시간대든 마지막 줄을 가리킨다
  */
 export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promise<SlotListPage> {
@@ -301,6 +315,29 @@ export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promis
       }
       break;
     }
+    case 'newest': {
+      // DB의 시각은 백만분의 1초까지, 커서(ISO)는 천분의 1초까지다. 같은 자리로 잘라 비교해야 다음 쪽에서 빠지는 줄이 없다
+      const publishedAt = sql`date_trunc('milliseconds', ${slots.publishAt})`;
+      order = [desc(publishedAt), asc(slots.startAt), asc(slots.id)];
+      if (cursor?.startAt) {
+        const value = sql`${cursor.value}::timestamptz`;
+        afterCursor = or(
+          lt(publishedAt, value),
+          and(
+            eq(publishedAt, value),
+            sql`(${slots.startAt}, ${slots.id}) > (${cursor.startAt}::timestamptz, ${cursor.id}::uuid)`,
+          ),
+        );
+      }
+      break;
+    }
+    case 'cheapest': {
+      order = [asc(slots.salePrice), asc(slots.startAt), asc(slots.id)];
+      if (cursor?.startAt) {
+        afterCursor = sql`(${slots.salePrice}, ${slots.startAt}, ${slots.id}) > (${Number(cursor.value)}::int, ${cursor.startAt}::timestamptz, ${cursor.id}::uuid)`;
+      }
+      break;
+    }
   }
 
   const [rows, areaWindows] = await Promise.all([
@@ -322,13 +359,21 @@ export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promis
   const windows = query.shopId
     ? areaWindows.filter((window) => window.shopId === query.shopId)
     : areaWindows;
-  const windowItems = await toWindowItems(db, windows, query.origin, query.now);
+  const [windowItems, publishTimes] = await Promise.all([
+    toWindowItems(db, windows, query.origin, query.now),
+    query.sort === 'newest'
+      ? selectWindowPublishTimes(
+          db,
+          windows.map((window) => window.windowId),
+        )
+      : undefined,
+  ]);
 
   const page = mergePage<ListItem>({
     sort: query.sort,
     slots: rows.map((row) => ({ key: slotSortKey(query.sort, row), item: toListItem(row, query) })),
     windows: windowItems.map(({ item, card }) => ({
-      key: windowSortKey(query.sort, item, card),
+      key: windowSortKey(query.sort, item, card, publishTimes?.get(card.windowId)),
       item,
     })),
     cursor,
@@ -348,6 +393,7 @@ type SlotRow = {
   menuName: string;
   designerName: string | null;
   startAt: Date;
+  publishAt: Date;
   listPrice: number;
   salePrice: number;
   discountRate: number;
@@ -373,6 +419,7 @@ function listColumns<Distance extends number | null>(
     menuName: slots.menuName,
     designerName: slots.designerName,
     startAt: slots.startAt,
+    publishAt: slots.publishAt,
     listPrice: slots.listPrice,
     salePrice: slots.salePrice,
     discountRate: slots.discountRate,
@@ -409,29 +456,36 @@ function toListItem(row: SlotRow, query: Pick<HomeSlotQuery, 'customerId' | 'now
 
 /** 매물의 정렬 값(DB 정렬과 같은 값). 거리순에는 기준점이 늘 있어 거리가 있다 */
 function slotSortKey(sort: SlotSort, row: SlotRow): SortKey {
-  const value =
-    sort === 'near'
-      ? (row.distanceMeters ?? 0)
-      : sort === 'discount'
-        ? row.discountRate
-        : row.startAt.getTime();
-  return { value, id: row.slotId, shop: row.shopId, time: row.startAt.getTime() };
+  const time = row.startAt.getTime();
+  const values: Record<SlotSort, number> = {
+    near: row.distanceMeters ?? 0,
+    discount: row.discountRate,
+    imminent: time,
+    newest: row.publishAt.getTime(),
+    cheapest: row.salePrice,
+  };
+  return { value: values[sort], id: row.slotId, shop: row.shopId, time };
 }
 
-/** 시간대의 정렬 값: 샵 거리, 서비스 중 가장 큰 할인율, 가장 빠른 시작 시각 */
-function windowSortKey(sort: SlotSort, item: WindowListItem, card: SlotWindowCard): SortKey {
-  const value =
-    sort === 'near'
-      ? (item.distanceMeters ?? 0)
-      : sort === 'discount'
-        ? card.maxDiscountRate
-        : new Date(card.earliestStartAt).getTime();
-  return {
-    value,
-    id: card.windowId,
-    shop: card.shopId,
-    time: new Date(card.earliestStartAt).getTime(),
+/**
+ * 시간대의 정렬 값: 샵 거리, 서비스 중 가장 큰 할인율, 가장 빠른 시작 시각, 시간대의 게시 시각, 서비스 중 가장 낮은 할인가.
+ * 게시 시각(publishedAt)은 최신순일 때만 읽어 넘긴다(selectWindowPublishTimes)
+ */
+function windowSortKey(
+  sort: SlotSort,
+  item: WindowListItem,
+  card: SlotWindowCard,
+  publishedAt = 0,
+): SortKey {
+  const time = new Date(card.earliestStartAt).getTime();
+  const values: Record<SlotSort, number> = {
+    near: item.distanceMeters ?? 0,
+    discount: card.maxDiscountRate,
+    imminent: time,
+    newest: publishedAt,
+    cheapest: card.minSalePrice,
   };
+  return { value: values[sort], id: card.windowId, shop: card.shopId, time };
 }
 
 /** 시간대 카드 → 목록 한 줄. 거리는 매물과 같은 계산으로 DB에서 구한다(같은 샵 매물과 거리가 같다) */
@@ -477,7 +531,7 @@ async function toWindowItems(
 export const FAVORITE_SLOT_LIMIT = 50;
 
 /**
- * 관심 샵의 지금 예약할 수 있는 매물(#215 2장, C-209). 목록·지도와 같은 조건(승인 샵·게시중·신규 고객 전용)이고 임박순이다.
+ * 관심 샵의 지금 예약할 수 있는 매물(#215 2장, C-209). 목록·지도와 같은 조건(승인 샵·게시중·신규 고객 전용)이고 빠른 시간순이다.
  * 관심 샵의 시간대(#308)도 가장 빠른 시작 순으로 섞는다. origin(내 위치·고른 동네)이 있으면 거리를 같이 준다
  */
 export async function selectFavoriteSlots(
