@@ -14,16 +14,19 @@ import { formatKst, formatKstTime } from '@/lib/time';
 import { ensureOwnerPage } from '@/server/auth';
 import { getPaymentPauseLabel } from '@/server/maintenance';
 import { getAgreedCancelStatus } from '@/server/refunds/agreed-cancel';
+import { getOptionRefundRequest } from '@/server/refunds/option-refund-request';
 import { readSameTimeReopen } from '@/server/slots/same-time';
 import { canRecordVisit } from '@/server/visits/rules';
 
 import { ownerNewInquiryPath } from '../../inquiries/inquiry-paths';
 import { OwnerPage } from '../../owner-page';
+import { optionRefundCardMode } from '../option-refund-answer';
 import { RESERVATION_VIEW_STYLE } from '../../status-style';
 import { TutorialTour } from '../../tutorial/tutorial-tour';
 import { RESERVATION_VIEW_LABELS, reservationView, visitSummary } from '../reservation-detail';
 import { selectOwnerReservation } from '../reservation-detail-store';
 import { ReservationCancelCard } from './cancel-card';
+import { OptionRefundCard } from './option-refund-card';
 import { SameTimeReopenCard } from './same-time-reopen';
 import {
   BookerCard,
@@ -47,6 +50,8 @@ type Params = Promise<{ reservationId: string }>;
 // 이 파일은 예약을 읽고 배치하고, 카드와 안내 상자는 reservation-cards.tsx가 그린다.
 // 맨 아래 [이 예약 문의하기]는 이 예약이 붙은 문의 쓰기 창을 연다(S-413, 고객 내 예약 상세와 같은 이름).
 // 결제 점검(A-117) 중이면 원장님 사정으로 취소와 옵션을 빼는 방문 완료를 미리 잠그고 그 자리에 점검 문구를 보여준다(#920).
+// 손님이 받지 않은 옵션 환불을 신청했으면 머리 카드 아래에 신청 카드(option-refund-card.tsx, S-111 ③ #825)를 둔다.
+// 방문 처리 뒤면 그 카드에서 답하고, 처리 전이면 방문 완료 창에서 같이 답한다.
 export default function OwnerReservationPage({ params }: { params: Params }) {
   return (
     <OwnerPage title="예약 상세" width="wide" backHref="/owner">
@@ -70,10 +75,13 @@ async function ReservationContent({ params }: { params: Params }) {
   const view = reservationView(reservation, now);
   // 합의 후 취소 요청 상태(가장 최근 요청)와 요청할 수 있는지. 읽지 못하면 카드에 안내를 보여준다.
   // 결제 점검 문구는 돈이 움직이는 버튼(원장님 사정 취소·옵션을 빼는 방문 완료) 자리에 보여준다
-  const [agreedCancel, paymentPause] = await Promise.all([
+  // 손님이 옵션을 고른 예약만 옵션 환불 신청이 있을 수 있다(S-111 ③). 읽지 못하면 카드를 두지 않는다(방문 완료 창이 다시 읽는다)
+  const [agreedCancel, paymentPause, optionRefund] = await Promise.all([
     getAgreedCancelStatus(reservation.id),
     getPaymentPauseLabel(),
+    reservation.chosenOptions.length > 0 ? getOptionRefundRequest(reservation.id) : null,
   ]);
+  const optionRefundRequest = optionRefund?.ok ? optionRefund.data : null;
   const summary = visitSummary(reservation);
   // 원장님 사정으로 취소한 예약이면 시작 전까지 같이 마감된 매물을 다시 열 수 있다(S-110 [다시 열기], #787)
   const reopen =
@@ -118,6 +126,15 @@ async function ReservationContent({ params }: { params: Params }) {
           paymentPause={paymentPause}
         />
       </Card>
+
+      {optionRefundRequest ? (
+        <OptionRefundCard
+          reservationId={reservation.id}
+          request={optionRefundRequest}
+          mode={optionRefundCardMode(optionRefundRequest.status, view)}
+          paymentPause={paymentPause}
+        />
+      ) : null}
 
       {reopen?.status === 'available' ? (
         <SameTimeReopenCard
