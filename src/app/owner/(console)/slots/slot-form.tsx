@@ -13,6 +13,7 @@
 // 입력 칸 옆(PC는 오른쪽, 폰은 아래)에 지금 고른 값으로 손님 카드 미리보기를 둔다(#839 ①, slot-card-preview-panel.tsx).
 
 import { useMemo, useState, useTransition } from 'react';
+import { cn } from 'cn';
 
 import { Button } from '@/components/ui/button';
 import type { BusinessHours } from '@/db/schema/shops';
@@ -23,6 +24,7 @@ import type { DiscountRate, ExtraOption } from '@/server/policy';
 import { previewSettlement } from '@/server/settlements';
 
 import { checkSlotEdit, updateSlot } from './actions';
+import type { DesignerPick } from './designer-filter';
 import { useFreshAfterLeave } from './fresh-after-leave';
 import { checkSlotDraft, createSlot } from './new/actions';
 import {
@@ -49,6 +51,7 @@ import {
 import { WeeklySuggestPicker } from './weekly-suggest-picker';
 import type { SlotPreviewShop } from './slot-card-preview';
 import { SlotCardPreviewPanel } from './slot-card-preview-panel';
+import { STEP_ACTION_BAR_SCROLL, StepActionBar } from './step-action-bar';
 
 export type SlotMenuOption = {
   id: string;
@@ -150,8 +153,8 @@ function SlotFormBody({
 
   const [step, setStep] = useState<StepNumber>(edit?.openStep ?? (first ? 3 : 1));
   const [menuId, setMenuId] = useState<string | null>(edit?.menuId ?? first?.menuId ?? null);
-  // ① 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 이름. 빈 목록이면 전체. 단계를 오가도 남게 여기 둔다
-  const [designers, setDesigners] = useState<string[]>([]);
+  // ① 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 디자이너. 처음은 전체다. 단계를 오가도 남게 여기 둔다
+  const [designers, setDesigners] = useState<DesignerPick>(null);
   // 달력에서 고른 날짜. 새로 올릴 때는 비워 두고 원장님이 고르면 그 아래에 시작 시각을 보여준다.
   // 수정이면 매물 날짜(지금 고를 수 있는 날짜일 때), 권유를 채우면 권유 날짜
   const [dateKey, setDateKey] = useState(
@@ -335,7 +338,7 @@ function SlotFormBody({
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
-      <div className="flex min-w-0 flex-col gap-4">
+      <div className={cn('flex min-w-0 flex-col gap-4', STEP_ACTION_BAR_SCROLL)}>
         {suggestionPicker}
         {!edit && presets.length > 0 ? (
           <SlotPresetPicker
@@ -398,13 +401,7 @@ function SlotFormBody({
 
         {menu ? <ChosenSummary menu={menu} start={start} publishNote={publishNote} /> : null}
 
-        {message ? (
-          <p role="alert" className="text-sm text-destructive">
-            {message}
-          </p>
-        ) : null}
-
-        <div className="flex justify-end gap-2">
+        <StepActionBar message={message}>
           {step > 1 ? (
             <Button
               type="button"
@@ -431,7 +428,7 @@ function SlotFormBody({
               {pending ? `${saveLabel} 중…` : `${saveLabel}하기`}
             </Button>
           ) : null}
-        </div>
+        </StepActionBar>
       </div>
       <aside className="lg:sticky lg:top-6">
         <SlotCardPreviewPanel
