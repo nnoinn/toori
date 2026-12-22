@@ -4,7 +4,12 @@ import { describe, expect, it } from 'vitest';
 
 import { DESIGNER_INTRO_MAX, DESIGNER_NAME_MAX, DESIGNER_TITLE_MAX } from '@/server/policy';
 
-import { designerLabel, parsePhotoChange, validateDesigner } from './designers';
+import {
+  designerLabel,
+  parsePhotoChange,
+  validateDesigner,
+  validateDesignerProfile,
+} from './designers';
 
 describe('validateDesigner', () => {
   it('앞뒤 공백을 빼고 저장하고, 비운 직급·소개는 없음(null)이다', () => {
@@ -58,6 +63,31 @@ describe('validateDesigner', () => {
     expect(validateDesigner({ name, title: '', intro: '' })).toEqual({
       ok: true,
       data: { name, title: null, intro: null },
+    });
+  });
+});
+
+describe('validateDesignerProfile', () => {
+  it('디자이너 본인 저장은 직급·소개만 받고 이름은 보지 않는다(S-415, DESIGNER-08)', () => {
+    expect(validateDesignerProfile({ name: '바꾼 이름', title: ' 실장 ', intro: '  ' })).toEqual({
+      ok: true,
+      data: { title: '실장', intro: null },
+    });
+    expect(validateDesignerProfile(null)).toEqual({ ok: true, data: { title: null, intro: null } });
+  });
+
+  it('직급·소개 한도는 원장님 저장과 같고, 넘으면 칸마다 알려 준다', () => {
+    expect(
+      validateDesignerProfile({
+        title: 'ㄱ'.repeat(DESIGNER_TITLE_MAX + 1),
+        intro: 'ㄴ'.repeat(DESIGNER_INTRO_MAX + 1),
+      }),
+    ).toEqual({
+      ok: false,
+      fieldErrors: {
+        title: `직급은 ${DESIGNER_TITLE_MAX}자까지 쓸 수 있어요`,
+        intro: `소개는 ${DESIGNER_INTRO_MAX}자까지 쓸 수 있어요`,
+      },
     });
   });
 });

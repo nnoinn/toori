@@ -13,7 +13,12 @@ import { fail, ok, type Result, type ResultError } from '@/lib/result';
 import { lockShopRow } from '@/server/slots/same-time';
 
 import { checkReorder } from '../reorder';
-import { DESIGNER_ERRORS, type DesignerPhotoChange, type DesignerValues } from './designers';
+import {
+  DESIGNER_ERRORS,
+  type DesignerPhotoChange,
+  type DesignerProfileValues,
+  type DesignerValues,
+} from './designers';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'execute'>;
 
@@ -128,6 +133,48 @@ export async function updateDesigner(
   }
   const replaced = current.photoPath !== null && current.photoPath !== photoPath;
   return ok({ replacedPhotoPath: replaced ? current.photoPath : null });
+}
+
+/** 디자이너 본인이 보는 자기 프로필(S-415). 숨긴 디자이너나 다른 샵 디자이너면 null */
+export async function selectDesignerProfile(
+  db: Pick<Db, 'select'>,
+  shopId: string,
+  designerId: string,
+): Promise<Omit<DesignerItem, 'hidden'> | null> {
+  const [row] = await db
+    .select({
+      id: designers.id,
+      name: designers.name,
+      title: designers.title,
+      intro: designers.intro,
+      photoPath: designers.photoPath,
+    })
+    .from(designers)
+    .where(
+      and(eq(designers.shopId, shopId), eq(designers.id, designerId), isNull(designers.hiddenAt)),
+    );
+  return row ?? null;
+}
+
+/**
+ * 디자이너 본인이 자기 직급·소개만 고친다(S-415 권한 표, DESIGNER-08). 이름·사진·순서는 건드리지 않아서
+ * 메뉴·매물에 복사한 이름도 그대로고 샵 줄을 잠그지 않는다. 숨긴 디자이너나 다른 샵 디자이너면 DESIGNER_NOT_FOUND
+ */
+export async function updateDesignerProfile(
+  db: Pick<Db, 'update'>,
+  shopId: string,
+  designerId: string,
+  values: DesignerProfileValues,
+): Promise<Result<null>> {
+  const updated = await db
+    .update(designers)
+    .set({ title: values.title, intro: values.intro })
+    .where(
+      and(eq(designers.shopId, shopId), eq(designers.id, designerId), isNull(designers.hiddenAt)),
+    )
+    .returning({ id: designers.id });
+  if (updated.length === 0) return fail('DESIGNER_NOT_FOUND', DESIGNER_ERRORS.NOT_FOUND);
+  return ok(null);
 }
 
 /**

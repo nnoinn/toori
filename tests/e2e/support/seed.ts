@@ -75,7 +75,13 @@ export async function signInAs(
   {
     onboardingSeen = true,
     ratingPromptSeen = true,
-  }: { onboardingSeen?: boolean; ratingPromptSeen?: boolean } = {},
+    mode = account.startsWith('owner') ? 'owner' : 'customer',
+  }: {
+    onboardingSeen?: boolean;
+    ratingPromptSeen?: boolean;
+    /** 어느 쪽으로 로그인할지. 기본은 계정 이름대로(owner-…는 원장님 쪽). 시드 고객 로그인을 원장님 쪽으로 열 때 'owner'(초대 받기, S-415) */
+    mode?: 'customer' | 'owner';
+  } = {},
 ) {
   const email = `${account}@${SEED_EMAIL_DOMAIN}`;
   const { data, error } = await adminClient().auth.admin.generateLink({ type: 'magiclink', email });
@@ -97,7 +103,6 @@ export async function signInAs(
   // 세션 쿠키는 로그인 확인 뒤 조금 늦게 쓰인다
   await expect.poll(() => jar.size, { message: '로그인 쿠키' }).toBeGreaterThan(0);
 
-  const mode = account.startsWith('owner') ? 'owner' : 'customer';
   if (mode === 'customer') {
     await setOnboardingSeen(account, onboardingSeen);
     await setRatingPromptSeen(account, ratingPromptSeen);
