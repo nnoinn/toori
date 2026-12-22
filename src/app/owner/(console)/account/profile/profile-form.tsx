@@ -136,7 +136,7 @@ export function MyProfileForm({
               error={photoError}
               disabled={pending}
               onPick={(photo) => {
-                void photo; // 일부러 틀리게(E2E가 잡는지 확인, 되돌린다)
+                setPicked(photo);
                 setStatus(null);
               }}
               onClear={() => {
