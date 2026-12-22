@@ -9,20 +9,23 @@ import type { CurrentAccount } from '@/server/auth';
 import {
   createAdminBusinessDocUploadUrl,
   createBusinessDocUploadUrl,
+  createMyDesignerPhotoUploadUrl,
   createShopImageUploadUrl,
   getBusinessDocUrl,
 } from './upload';
 
 const SHOP = '2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091';
+const DESIGNER = '5c6d7e8f-9012-4a3b-8c4d-5e6f708192a3';
 const NOW = new Date('2026-10-28T06:00:00Z');
 
 const state = vi.hoisted(() => ({
   account: null as Partial<CurrentAccount> | null,
   ownerAuth: null as unknown,
   managerAuth: null as unknown,
+  memberAuth: null as unknown,
   adminAuth: null as unknown,
   reviewStatus: 'pending' as string,
-  docRows: [] as { businessDocPath: string }[],
+  docRows: [] as { businessDocPath: string; waiting?: boolean }[],
   createSignedUploadUrl: vi.fn(),
   createSignedUrl: vi.fn(),
   bucket: vi.fn(),
@@ -38,6 +41,8 @@ vi.mock('@/server/auth', () => ({
   // 샵 사진은 매니저도 올리고, 등록증은 원장님만 올린다(S-415)
   requireShopManager: async () => state.managerAuth,
   requireShopOwner: async () => state.ownerAuth,
+  // 디자이너 계정이 자기 사진을 올린다(S-415, #929)
+  requireMember: async () => state.memberAuth,
   requireAdmin: async () => state.adminAuth,
 }));
 vi.mock('@/server/shops/review-store', async (importOriginal) => ({
@@ -72,6 +77,13 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   state.ownerAuth = ok({ userId: 'user-1', ownerId: 'owner-1', shopId: SHOP });
   state.managerAuth = state.ownerAuth;
+  state.memberAuth = ok({
+    userId: 'user-2',
+    ownerId: 'owner-2',
+    shopId: SHOP,
+    role: 'designer',
+    designerId: DESIGNER,
+  });
   state.adminAuth = ok({ userId: 'admin-1' });
   state.account = { userId: 'user-1', mode: 'owner', ownerId: null, shopId: null, isAdmin: false };
   state.reviewStatus = 'pending';
@@ -125,6 +137,45 @@ describe('createShopImageUploadUrl', () => {
     state.createSignedUploadUrl.mockResolvedValue({ data: null, error: new Error('down') });
     const result = await createShopImageUploadUrl({ shopId: SHOP, ...FILE });
     expect(result.ok === false && result.error.code).toBe('UPLOAD_UNAVAILABLE');
+  });
+});
+
+describe('createMyDesignerPhotoUploadUrl (S-415, DESIGNER-08)', () => {
+  it('로그인한 계정에 연결된 디자이너 폴더에만 만든다. 디자이너이면서 매니저여도 자기 디자이너다', async () => {
+    const folder = new RegExp(`^${SHOP}/designers/${DESIGNER}/[0-9a-f-]{36}\\.jpg$`);
+    for (const role of ['designer', 'manager']) {
+      state.memberAuth = ok({ shopId: SHOP, role, designerId: DESIGNER });
+      // 화면이 다른 샵·디자이너 id를 섞어 보내도 쓰지 않는다
+      const input = { ...FILE, shopId: 'other-shop', designerId: 'other-designer' };
+      const result = await createMyDesignerPhotoUploadUrl(input);
+      expect(result.ok && result.data.path).toMatch(folder);
+    }
+    expect(state.bucket.mock.calls).toEqual([['shop-images'], ['shop-images']]);
+  });
+
+  it('디자이너에 연결되지 않은 계정(원장님, 매니저만)과 샵 없는 계정은 막고 주소를 만들지 않는다', async () => {
+    for (const role of ['owner', 'manager']) {
+      state.memberAuth = ok({ shopId: SHOP, role, designerId: null });
+      expect(await createMyDesignerPhotoUploadUrl(FILE)).toEqual(
+        fail('NOT_DESIGNER', '디자이너로 연결된 계정만 올릴 수 있어요'),
+      );
+    }
+    state.memberAuth = fail('NO_SHOP', '연결된 샵이 없어요');
+    expect(await createMyDesignerPhotoUploadUrl(FILE)).toEqual(state.memberAuth);
+    expect(state.createSignedUploadUrl).not.toHaveBeenCalled();
+  });
+
+  it('JPG·PNG·WEBP 5MB까지만 받는다(샵 사진과 같다)', async () => {
+    const cases: [typeof FILE, string][] = [
+      [{ contentType: 'application/pdf', size: 1000 }, 'INVALID_FILE_TYPE'],
+      [{ contentType: 'image/png', size: 5_000_001 }, 'FILE_TOO_LARGE'],
+    ];
+    for (const [file, code] of cases) {
+      const result = await createMyDesignerPhotoUploadUrl(file);
+      expect(result.ok === false && result.error.code).toBe(code);
+    }
+    expect(state.createSignedUploadUrl).not.toHaveBeenCalled();
+    expect((await createMyDesignerPhotoUploadUrl({ ...FILE, size: 5_000_000 })).ok).toBe(true);
   });
 });
 
@@ -242,6 +293,22 @@ describe('getBusinessDocUrl', () => {
     state.createSignedUrl.mockClear();
     expect(await getBusinessDocUrl(SHOP)).toEqual(
       fail('DOC_DELETED', '사업자등록증 파일을 지웠어요. 새 파일이 필요해요'),
+    );
+    expect(state.createSignedUrl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['운영자', { userId: 'admin-1', mode: 'admin', shopId: null, isAdmin: true }],
+    [
+      '그 샵 원장님',
+      { userId: 'owner-1', mode: 'owner', shopId: SHOP, shopRole: 'owner', isAdmin: false },
+    ],
+  ])("아직 가리지 않은 원본('가리기 대기')은 %s도 열지 못한다(AIREVIEW-12)", async (_, account) => {
+    state.account = account as typeof state.account;
+    state.docRows = [{ businessDocPath: `shops/${SHOP}/doc.jpg`, waiting: true }];
+    state.createSignedUrl.mockClear();
+    expect(await getBusinessDocUrl(SHOP)).toEqual(
+      fail('DOC_MASKING', '새 등록증을 확인하고 있어요. 확인이 끝나면 열 수 있어요'),
     );
     expect(state.createSignedUrl).not.toHaveBeenCalled();
   });

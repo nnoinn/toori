@@ -6,7 +6,7 @@
 import 'server-only';
 
 import { getDb } from '@/db';
-import { notify } from '@/server/notifications/notify';
+import { notifyShop } from '@/server/notifications/notify-shop';
 
 import { VISIT_PROMPT_EVENT, visitPromptDedupeKey, visitPromptMessage } from './auto-visit-rules';
 import { autoRecordVisitInTx, readDueAutoVisits, readDueVisitPrompts } from './auto-visit-store';
@@ -45,13 +45,15 @@ export async function sendVisitPrompts(db: Db, now: Date): Promise<VisitPromptSu
   for (let start = 0; start < due.length; start += SEND_CONCURRENCY) {
     const results = await Promise.allSettled(
       due.slice(start, start + SEND_CONCURRENCY).map((prompt) =>
-        notify(db, {
-          userId: prompt.ownerUserId,
-          accountType: 'owner',
-          event: VISIT_PROMPT_EVENT,
-          dedupeKey: visitPromptDedupeKey(prompt.reservationId),
-          ...visitPromptMessage(prompt),
-        }),
+        notifyShop(
+          db,
+          { shopId: prompt.shopId, designerIds: prompt.designerId ? [prompt.designerId] : [] },
+          {
+            event: VISIT_PROMPT_EVENT,
+            dedupeKey: visitPromptDedupeKey(prompt.reservationId),
+            ...visitPromptMessage(prompt),
+          },
+        ),
       ),
     );
     for (const result of results) {

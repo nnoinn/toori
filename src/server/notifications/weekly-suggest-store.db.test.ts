@@ -43,7 +43,7 @@ describeDb('주간 매물 권유 알림 읽기 (실제 DB)', () => {
 
       const mine = [approved, pending, rejected, paused, ownerGone].map((shop) => shop.shopId);
       const picked = (await readWeeklySuggestShops(tx)).filter((row) => mine.includes(row.shopId));
-      expect(picked).toEqual([{ shopId: approved.shopId, ownerUserId: approved.createdBy }]);
+      expect(picked).toEqual([{ shopId: approved.shopId }]);
     });
   });
 

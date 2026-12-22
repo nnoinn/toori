@@ -72,8 +72,17 @@ describe('sendDueReminders', () => {
   it('2시간 전부터 보고, 다음 리마인드 때까지만 고른다', async () => {
     await sendDueReminders(db, NOW);
     expect(state.reads).toEqual([
-      { minutes: 120, nextMinutes: 15, now: NOW, limit: 200 },
-      { minutes: 15, nextMinutes: 0, now: NOW, limit: 200 },
+      { minutes: 120, nextMinutes: 15, now: NOW, missedUntil: null, limit: 200 },
+      { minutes: 15, nextMinutes: 0, now: NOW, missedUntil: null, limit: 200 },
+    ]);
+  });
+
+  it('전체 점검(A-117)으로 쉰 마지막 시각을 두 리마인드 모두에 넘긴다', async () => {
+    const missedUntil = new Date(NOW.getTime() - 10 * 60_000);
+    await sendDueReminders(db, NOW, { missedUntil });
+    expect(state.reads).toMatchObject([
+      { minutes: 120, missedUntil },
+      { minutes: 15, missedUntil },
     ]);
   });
 

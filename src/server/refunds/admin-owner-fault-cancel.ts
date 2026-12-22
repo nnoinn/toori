@@ -16,6 +16,7 @@ import { getRequestNow } from '@/lib/request-time';
 import { recordAdminAction } from '@/server/admin/action-store';
 import { toAdminReason } from '@/server/admin/reason';
 import { requireAdmin } from '@/server/auth';
+import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
 import { notifyOwnerFaultCancelledByAdmin } from '@/server/notifications/alerts';
 
 import { adminOwnerFaultFail } from './admin-errors';
@@ -28,7 +29,7 @@ import type { CancelledReservation } from './types';
 
 const idSchema = z.uuid();
 
-/** 원장님 대신 원장님 사정으로 취소한다. 실패 코드는 원장님 취소(cancelByOwnerFault)와 같고 사유가 비면 REASON_REQUIRED */
+/** 원장님 대신 원장님 사정으로 취소한다. 실패 코드는 원장님 취소(cancelByOwnerFault, 서비스 점검 중 MAINTENANCE 포함)와 같고 사유가 비면 REASON_REQUIRED */
 export async function cancelByOwnerFaultAsAdmin(input: {
   reservationId: string;
   reason: string;
@@ -45,6 +46,8 @@ export async function cancelByOwnerFaultAsAdmin(input: {
   const target = await readRefundTargetById(input.reservationId, db);
   if (!target) return adminOwnerFaultFail('RESERVATION_NOT_FOUND');
   const now = await getRequestNow();
+  const pause = await getPaymentPause(now);
+  if (pause) return maintenanceFail(pause, now);
   const request = ownerFaultRequest(target, now);
   if (!request.ok) return refundFail(request.code);
 

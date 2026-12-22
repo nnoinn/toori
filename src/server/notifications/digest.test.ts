@@ -149,6 +149,15 @@ describe('sendSlotDigest', () => {
     expect(state.expiredBefore).toEqual([new Date('2026-08-14T04:00:00.000Z')]);
   });
 
+  it('전체 점검(A-117)으로 쉰 차례가 있으면 그 차례의 24시간 전부터 지금까지 게시된 매물을 모은다', async () => {
+    state.customers = [{ customerId: 'c-1', userId: 'u-1' }];
+    // 어제 오후 1시 차례를 쉬었다
+    await sendSlotDigest(db, NOW, { dueAt: new Date('2026-11-11T04:00:00.000Z') });
+    expect(state.slotReads).toEqual([
+      { customerId: 'c-1', since: new Date('2026-11-10T04:00:00.000Z'), now: NOW },
+    ]);
+  });
+
   it('오늘 받을 고객마다 24시간 안에 게시된 매물을 모아 하루 한 번 키로 보내고, 매물이 없는 고객은 건너뛴다', async () => {
     state.customers = [
       { customerId: 'c-1', userId: 'u-1' },

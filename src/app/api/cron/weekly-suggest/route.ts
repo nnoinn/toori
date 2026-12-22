@@ -4,7 +4,7 @@
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { isCronRequest } from '@/server/cron/auth';
-import { recordCronRun } from '@/server/cron/run-log';
+import { runCronJob } from '@/server/cron/run-job';
 import type { WeeklySuggestRunSummary } from '@/server/cron/summaries';
 import { sendWeeklySuggestions } from '@/server/notifications';
 
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   const db = getDb();
   const now = await getRequestNow();
   // 실행 기록을 남긴다(#373 ⑥). 값을 더하면 summaries.ts와 운영자 예약 작업 화면 이름표도 고친다
-  const result = await recordCronRun(
+  const result = await runCronJob(
     db,
     'weekly-suggest',
     now,

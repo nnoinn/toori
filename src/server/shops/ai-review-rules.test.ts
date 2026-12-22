@@ -78,6 +78,8 @@ describe('collectShopReviewIssues', () => {
       collectShopReviewIssues(facts({ residentNumber })).map((issue) => issue.code);
     expect(codes('failed')).toEqual(['resident_number_not_masked']);
     expect(codes('unchecked')).toEqual(['resident_number_unchecked']);
+    // 아직 확인하지 못해 '가리기 대기'로 둔 등록증은 자동 승인하지 않는다(#907)
+    expect(codes('waiting')).toEqual(['resident_number_waiting']);
     expect(codes('masked')).toEqual([]);
     expect(codes('none')).toEqual([]);
   });

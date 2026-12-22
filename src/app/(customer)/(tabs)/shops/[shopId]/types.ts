@@ -1,5 +1,7 @@
 // 샵 프로필 화면에 넘기는 값 (C-309). 서버 조회(queries.ts)가 이 모양으로 만든다.
 
+import type { DesignerProfile } from '@/features/designer-profile/types';
+
 import type { SlotDetail } from '../../slots/[slotId]/types';
 
 /** 샵 프로필의 메뉴 한 줄: 원장님이 숨기지 않은 메뉴의 이름과 정가, 디자이너 이름(S-110, 비어 있으면 null) */
@@ -33,5 +35,10 @@ export type ShopProfile = {
   /** 대표 사진 먼저, 그다음 시술(스타일) 사진(공개 주소) */
   imageUrls: string[];
   menus: ShopMenuItem[];
+  /**
+   * 원장님이 숨기지 않은 디자이너(C-312), 원장님이 정한 순서. 디자이너를 두지 않은 샵은 빈 목록이고 '디자이너' 칸이 없다.
+   * 원장님 샵 정보 미리보기(#888)처럼 넘기지 않으면 빈 목록과 같다(먼저 만든 미리보기가 그대로 돌게 선택값으로 둔다)
+   */
+  designers?: DesignerProfile[];
   seller: SellerInfo;
 };

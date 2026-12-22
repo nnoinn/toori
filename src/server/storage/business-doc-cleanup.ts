@@ -6,15 +6,16 @@
 // 쓰이지 않게 된 지 BUSINESS_DOC_KEEP_DAYS(1일)가 지나면 지운다.
 // - 가입하다 그만둔 경우(그 사람의 샵이 없음): 올린 날부터 센다
 // - 다시 낸 경우의 옛 등록증(그 샵이나 그 사람의 샵이 있음): 지금 쓰는 등록증을 올린 날(= 다시 낸 날)부터 센다
+// '가리기 대기'인 새 등록증(business_doc_waits, A-115 #907)도 쓰는 파일로 본다. 가린 뒤나 7일이 지난 뒤에 정기 작업이 지운다.
 // 지금 어느 샵이든 가리키는 파일과, 두 폴더 밖의 파일은 지우지 않는다. 고르는 계산은 business-doc-rules.ts
 // 파일 목록은 DB의 storage.objects에서 읽고(읽기만), 지우기는 Storage API로 한다(표를 직접 지우면 파일이 남는다)
 
 import 'server-only';
 
-import { eq, sql } from 'drizzle-orm';
+import { eq, isNotNull, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
-import { owners, shops } from '@/db/schema';
+import { businessDocWaits, owners, shops } from '@/db/schema';
 import { createSupabaseAdminClient } from '@/server/supabase/admin';
 
 import {
@@ -37,13 +38,21 @@ export async function readBusinessDocObjects(db: DbReader): Promise<BusinessDocO
   return rows.map((row) => ({ path: row.name, createdAt: new Date(row.created_at) }));
 }
 
-/** 샵마다 지금 쓰는 등록증 경로. 탈퇴하고 30일이 지나 등록증을 지운 샵은 뺀다(#154) */
+/** 샵마다 지금 쓰는 등록증과 가리기를 기다리는 새 등록증의 경로. 탈퇴하고 30일이 지나 등록증을 지운 샵은 뺀다(#154) */
 export async function readBusinessDocRefs(db: DbReader): Promise<BusinessDocRef[]> {
-  const rows = await db
+  const used = await db
     .select({ shopId: shops.id, ownerUserId: owners.userId, path: shops.businessDocPath })
     .from(shops)
     .innerJoin(owners, eq(owners.id, shops.ownerId));
-  return rows.flatMap((row) => (row.path === null ? [] : [{ ...row, path: row.path }]));
+  const waiting = await db
+    .select({ shopId: shops.id, ownerUserId: owners.userId, path: businessDocWaits.path })
+    .from(businessDocWaits)
+    .innerJoin(shops, eq(shops.id, businessDocWaits.shopId))
+    .innerJoin(owners, eq(owners.id, shops.ownerId))
+    .where(isNotNull(businessDocWaits.path));
+  return [...used, ...waiting].flatMap((row) =>
+    row.path === null ? [] : [{ ...row, path: row.path }],
+  );
 }
 
 /** Storage에서 지운다. 실패한 묶음의 파일 수를 돌려준다(다음 날 다시 지운다) */

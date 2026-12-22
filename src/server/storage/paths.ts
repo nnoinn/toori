@@ -1,5 +1,6 @@
 // Storage 저장 경로 (#47 6장). 서버에서만 부른다. 경로는 화면이 아니라 서버가 정하고, DB에 저장하기 전에 그 샵(또는 본인) 폴더인지 확인한다.
-//   샵 사진   shop-images/{shopId}/{무작위}.{jpg|png|webp}
+//   샵 사진   shop-images/{shopId}/{무작위}.{jpg|png|webp}  원장님·매니저가 올리는 디자이너 사진도 여기
+//   내 디자이너 사진 shop-images/{shopId}/designers/{designerId}/{무작위}.{jpg|png|webp}  디자이너 계정이 자기 사진을 올릴 때(S-415)
 //   등록증    business-docs/users/{userId}/{무작위}.{jpg|png|webp|pdf}  가입 중(샵이 아직 없음)
 //             business-docs/shops/{shopId}/…                           반려 뒤 다시 낼 때
 //   문의 사진 inquiry-photos/customers/{customerId}/{무작위}.{jpg|png|webp}  고객 문의(C-109, #702)
@@ -30,8 +31,11 @@ export const STORAGE_ERRORS = {
   FILE_TOO_LARGE: `${UPLOAD_MAX_BYTES / 1_000_000}MB 이하 파일만 올릴 수 있어요`,
   INVALID_PATH: '올린 파일을 다시 올려 주세요',
   UPLOAD_UNAVAILABLE: '파일을 올릴 준비를 하지 못했어요. 잠시 후 다시 시도해 주세요',
+  NOT_DESIGNER: '디자이너로 연결된 계정만 올릴 수 있어요',
   DOC_NOT_FOUND: '사업자등록증 파일을 찾을 수 없어요',
   DOC_DELETED: '사업자등록증 파일을 지웠어요. 새 파일이 필요해요',
+  /** 주민등록번호 뒷자리를 아직 확인하지 못한 원본('가리기 대기', A-115 #907) */
+  DOC_MASKING: '새 등록증을 확인하고 있어요. 확인이 끝나면 열 수 있어요',
 } as const;
 
 const EXTENSIONS: Record<BusinessDocContentType, string> = {
@@ -48,6 +52,9 @@ const BUSINESS_DOC_NAME = new RegExp(`^${UUID}\\.(jpg|png|webp|pdf)$`);
 
 export type BusinessDocOwner = { userId: string } | { shopId: string };
 
+/** 디자이너 계정이 연결된 샵과 디자이너. 둘 다 화면이 아니라 로그인한 계정의 연결에서 읽는다 */
+export type DesignerPhotoOwner = { shopId: string; designerId: string };
+
 /** 문의 사진을 올린 계정(고객 계정 id 또는 원장님 계정 id). 계정마다 폴더를 나눠 보낼 때 그 계정 폴더인지 본다 */
 export type InquiryPhotoOwner = { customerId: string } | { ownerId: string };
 
@@ -61,6 +68,10 @@ function businessDocFolder(owner: BusinessDocOwner): string {
 
 function inquiryPhotoFolder(owner: InquiryPhotoOwner): string {
   return 'customerId' in owner ? `customers/${owner.customerId}` : `owners/${owner.ownerId}`;
+}
+
+function designerPhotoFolder({ shopId, designerId }: DesignerPhotoOwner): string {
+  return `${shopId}/designers/${designerId}`;
 }
 
 /** 새 문의 사진 경로(inquiry-photos 버킷 안) */
@@ -89,6 +100,14 @@ export function isAdImagePath(path: unknown): path is string {
 /** 새 샵 사진 경로(shop-images 버킷 안) */
 export function newShopImagePath(shopId: string, contentType: UploadContentType): string {
   return `${shopId}/${fileName(contentType)}`;
+}
+
+/** 디자이너 계정이 올리는 새 자기 사진 경로(shop-images 버킷 안). 샵 사진과 섞이지 않게 디자이너마다 폴더를 나눈다 */
+export function newDesignerPhotoPath(
+  owner: DesignerPhotoOwner,
+  contentType: UploadContentType,
+): string {
+  return `${designerPhotoFolder(owner)}/${fileName(contentType)}`;
 }
 
 /** 사업자등록증 경로의 확장자로 파일 형식을 안다(서버가 만든 경로라 확장자가 형식과 같다). 모르는 확장자면 null */
@@ -134,6 +153,20 @@ function isInFolder(folder: string, path: string, name: RegExp): boolean {
  */
 export async function assertShopImagePath(shopId: string, path: string): Promise<Result<null>> {
   return isInFolder(shopId, path, SHOP_IMAGE_NAME)
+    ? ok(null)
+    : fail('INVALID_PATH', STORAGE_ERRORS.INVALID_PATH);
+}
+
+/**
+ * 디자이너 계정이 올린 사진 경로가 그 디자이너 폴더의 것인지(서버가 만든 모양인지). 디자이너 계정이 자기 사진을 저장하기 전에 부른다(정민석, #929).
+ * assertShopImagePath는 쓰지 않는다: 샵 폴더면 통과라서 디자이너가 샵 대표 사진이나 다른 디자이너 사진의 경로를 넣을 수 있고,
+ * 그 뒤 '예전 사진 지우기'가 남의 파일을 지운다
+ */
+export async function assertDesignerPhotoPath(
+  owner: DesignerPhotoOwner,
+  path: string,
+): Promise<Result<null>> {
+  return isInFolder(designerPhotoFolder(owner), path, SHOP_IMAGE_NAME)
     ? ok(null)
     : fail('INVALID_PATH', STORAGE_ERRORS.INVALID_PATH);
 }

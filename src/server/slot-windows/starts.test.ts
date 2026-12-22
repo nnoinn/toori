@@ -61,14 +61,15 @@ describe('windowStarts', () => {
     ]);
   });
 
-  it('지금과 같거나 지난 시작은 뺀다', () => {
-    const starts = windowStarts({
-      window: WINDOW,
-      durationMinutes: 60,
-      occupied: [],
-      now: at('16:00'),
-    });
-    expect(starts.map((start) => hm(start.start))).toEqual(['16:30', '17:00']);
+  it('새 예약은 시작 20분 전까지만: 딱 20분 남은 시작부터 빼고, 지난 시작도 뺀다(#931)', () => {
+    const startsAt = (now: string) =>
+      windowStarts({ window: WINDOW, durationMinutes: 60, occupied: [], now: at(now) }).map(
+        (start) => hm(start.start),
+      );
+    expect(startsAt('15:39')).toEqual(['16:00', '16:30', '17:00']);
+    expect(startsAt('15:40')).toEqual(['16:30', '17:00']);
+    expect(startsAt('16:00')).toEqual(['16:30', '17:00']);
+    expect(startsAt('16:40')).toEqual([]);
   });
 
   it('소요 시간이 0이면 시작할 수 없다', () => {
@@ -134,6 +135,12 @@ describe('windowStatus', () => {
       { start: at('15:30'), end: at('18:00'), designerId: null },
     ];
     expect(windowStatus({ ...base, occupied })).toBe('full');
+  });
+
+  it('마지막 시작 시각까지 20분이 남지 않으면 full(#931)', () => {
+    const menus = [{ durationMinutes: 60, designerId: null }];
+    expect(windowStatus({ ...base, menus, now: at('16:39') })).toBe('published');
+    expect(windowStatus({ ...base, menus, now: at('16:40') })).toBe('full');
   });
 
   it('서비스마다 그 디자이너의 차 있는 시간만 본다: 지수가 다 차도 민지 서비스가 들어가면 published(S-110 2-2)', () => {

@@ -76,6 +76,12 @@ export const ACTION_LABELS: Record<string, string> = {
   'ad.update': '광고 고치기',
   'ad.enable': '광고 켜기',
   'ad.disable': '광고 끄기',
+  // 서비스 점검(A-117). 메모는 점검 종류와 시각이다
+  'maintenance.schedule': '점검 예약',
+  'maintenance.start': '점검 지금 시작',
+  'maintenance.end': '점검 지금 끝내기',
+  'maintenance.cancel': '점검 예약 취소',
+  'maintenance.change_end': '점검 끝 시각 바꾸기',
 };
 
 /** 열람 기록의 한 일(admin_access_logs.action) */
@@ -102,6 +108,7 @@ export const TARGET_TYPE_LABELS: Record<string, string> = {
   notice: '공지',
   inquiry: '문의',
   ad: '광고',
+  maintenance: '서비스 점검',
   list: '목록',
 };
 
@@ -183,6 +190,8 @@ export function targetHref(targetType: string, targetId: string | null): string 
       return `/admin/inquiries/${targetId}`;
     case 'ad':
       return '/admin/ads';
+    case 'maintenance':
+      return '/admin/maintenance';
     default:
       return null;
   }

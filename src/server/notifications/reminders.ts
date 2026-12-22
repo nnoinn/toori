@@ -37,9 +37,14 @@ export function reminderMessage(
 
 /**
  * 지금 보낼 리마인드를 모두 보낸다. 긴 것(2시간 전)부터 본다.
- * 한 건이 실패해도 나머지는 보내고, 실패한 수만 돌려준다(같은 리마인드는 다시 보내지 않는다)
+ * 한 건이 실패해도 나머지는 보내고, 실패한 수만 돌려준다(같은 리마인드는 다시 보내지 않는다).
+ * missedUntil은 전체 점검(A-117)으로 쉰 마지막 시각이다. 보낼 때가 그때까지 지난 리마인드는 보내지 않는다
  */
-export async function sendDueReminders(db: Db, now: Date): Promise<ReminderSummary> {
+export async function sendDueReminders(
+  db: Db,
+  now: Date,
+  { missedUntil = null }: { missedUntil?: Date | null } = {},
+): Promise<ReminderSummary> {
   const offsets = [...REMINDER_MINUTES_BEFORE].sort((a, b) => b - a);
   const summary: ReminderSummary = { due: 0, failed: 0 };
   for (const [index, minutes] of offsets.entries()) {
@@ -47,6 +52,7 @@ export async function sendDueReminders(db: Db, now: Date): Promise<ReminderSumma
       minutes,
       nextMinutes: offsets[index + 1] ?? 0,
       now,
+      missedUntil,
       limit: REMINDER_BATCH,
     });
     summary.due += due.length;

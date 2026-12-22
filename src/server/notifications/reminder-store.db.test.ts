@@ -112,4 +112,31 @@ describeDb('리마인드 보낼 예약 고르기 (실제 DB)', () => {
       expect(await due(tx, 120, 15)).toEqual([]);
     });
   });
+
+  it('전체 점검(A-117)으로 쉰 마지막 시각까지 보낼 때가 지난 예약은 뺀다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const book = (start: string, end: string) =>
+        createTestReservation(tx, shop, customerId, start, end, 'confirmed', BOOKED_EARLY);
+      await book('14:00', '14:30'); // 2시간 전은 12:00
+      const at1430 = await book('14:30', '15:00'); // 2시간 전은 12:30
+      const at1500 = await book('15:00', '15:30'); // 2시간 전은 13:00
+      const db = tx as unknown as Parameters<typeof readDueReminders>[0];
+      const dueAfter = async (time: string) =>
+        (
+          await readDueReminders(db, {
+            minutes: 120,
+            nextMinutes: 15,
+            now: NOW,
+            missedUntil: new Date(`2026-11-01T${time}+09:00`),
+            limit: 50,
+          })
+        ).map((r) => r.reservationId);
+
+      // 12:30에 마지막으로 쉬었으면 12:00·12:30에 갔어야 할 리마인드는 늦었다
+      expect(await dueAfter('12:30:00')).toEqual([at1500.reservation.id]);
+      expect(await dueAfter('12:29:59')).toEqual([at1430.reservation.id, at1500.reservation.id]);
+    });
+  });
 });
