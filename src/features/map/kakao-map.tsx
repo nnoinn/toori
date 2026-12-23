@@ -7,13 +7,15 @@ import { cn } from 'cn';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/state';
 
+import { type AreaLayer, createAreaLayer } from './area-layer';
 import { categoryPinUrl, PIN_SIZE, PIN_TIP } from './category-pins';
 import {
+  AREA_SOURCE,
   kakaoMapSdkUrl,
   MAP_BOUNDS_DEBOUNCE_MS,
   MAP_INITIAL_LEVEL,
   MAP_OVERLAP_GRID_SIZE,
-  MAP_REGION_GROUP_MIN_LEVEL,
+  mapStage,
 } from './map-config';
 import { groupShopsByRegion, type RegionGroup } from './region-groups';
 import type { LatLng, MapBounds, MapShop } from './types';
@@ -27,7 +29,7 @@ const MY_LOCATION_DOT =
     '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><circle cx="11" cy="11" r="8" fill="#3b82f6" stroke="white" stroke-width="3"/></svg>',
   );
 
-/** 구 묶음 표시("단원구 12"). 누르면 그 구로 확대한다(#204) */
+/** 구·시·군 묶음 표시("단원구 12", "안산시 44"). 누르면 그 지역으로 확대한다(#204) */
 function regionGroupElement(group: RegionGroup, onClick: () => void): HTMLElement {
   const button = document.createElement('button');
   button.type = 'button';
@@ -67,6 +69,8 @@ type KakaoMapProps = {
   hidden?: boolean;
   /** 마우스 휠·두 손가락으로 확대·축소. 페이지 안의 작은 지도는 끈다(휠로 페이지를 내리다 지도가 줄어들지 않게) */
   zoomable?: boolean;
+  /** 시·군·구·동 경계를 그리고 매물이 있는 곳을 연하게 칠한다(12/19 회의). 홈 지도만 켠다 */
+  areaBorders?: boolean;
   className?: string;
 };
 
@@ -79,6 +83,7 @@ export function KakaoMap({
   onSelectShop,
   hidden = false,
   zoomable = true,
+  areaBorders = false,
   className,
 }: KakaoMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -86,7 +91,8 @@ export function KakaoMap({
   const clustererRef = useRef<kakao.maps.MarkerClusterer | null>(null);
   const myMarkerRef = useRef<kakao.maps.Marker | null>(null);
   const overlaysRef = useRef<kakao.maps.CustomOverlay[]>([]);
-  const [level, setLevel] = useState(MAP_INITIAL_LEVEL);
+  const areaLayerRef = useRef<AreaLayer | null>(null);
+  const [stage, setStage] = useState(mapStage(MAP_INITIAL_LEVEL));
   const callbacksRef = useRef({ onBoundsChange, onSelectShop });
   const hiddenRef = useRef(hidden);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
@@ -146,12 +152,12 @@ export function KakaoMap({
     };
   }, [status]);
 
-  // 확대 정도가 바뀌면 핀과 구 묶음 중 무엇을 보여줄지 다시 고른다(#204)
+  // 확대 정도가 바뀌면 핀, 구 묶음, 시·군 묶음 중 무엇을 보여줄지 다시 고른다(#204)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const { maps } = window.kakao!;
-    const handleZoom = () => setLevel(map.getLevel());
+    const handleZoom = () => setStage(mapStage(map.getLevel()));
     maps.event.addListener(map, 'zoom_changed', handleZoom);
     return () => maps.event.removeListener(map, 'zoom_changed', handleZoom);
   }, [status]);
@@ -182,7 +188,29 @@ export function KakaoMap({
       : null;
   }, [status, myLocation?.lat, myLocation?.lng, myLocation]);
 
-  // 샵 마커와 묶기. 멀리서 볼 때는 핀 대신 구 묶음(#204)
+  // 시·군·구·동 경계(12/19 회의). 자료를 불러오지 못하면 경계만 없고 핀과 묶음은 그대로다
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !areaBorders) return;
+    const { maps } = window.kakao!;
+    const layer = createAreaLayer(map);
+    areaLayerRef.current = layer;
+    const handleIdle = () => {
+      if (!hiddenRef.current) layer.update();
+    };
+    maps.event.addListener(map, 'idle', handleIdle);
+    return () => {
+      maps.event.removeListener(map, 'idle', handleIdle);
+      layer.remove();
+      areaLayerRef.current = null;
+    };
+  }, [status, areaBorders]);
+
+  useEffect(() => {
+    areaLayerRef.current?.update(shops);
+  }, [status, areaBorders, shops]);
+
+  // 샵 마커와 묶기. 멀리서 볼 때는 핀 대신 구·시·군 묶음(#204)
   useEffect(() => {
     const map = mapRef.current;
     const clusterer = clustererRef.current;
@@ -192,15 +220,15 @@ export function KakaoMap({
     overlaysRef.current.forEach((overlay) => overlay.setMap(null));
     overlaysRef.current = [];
 
-    if (level >= MAP_REGION_GROUP_MIN_LEVEL) {
-      overlaysRef.current = groupShopsByRegion(shops).map((group) => {
+    if (stage !== 'dong') {
+      overlaysRef.current = groupShopsByRegion(shops, stage).map((group) => {
         const position = new maps.LatLng(group.center.lat, group.center.lng);
         return new maps.CustomOverlay({
           position,
           map,
           clickable: true,
           content: regionGroupElement(group, () => {
-            map.setLevel(MAP_INITIAL_LEVEL, { anchor: position });
+            map.setLevel(group.zoomTo, { anchor: position });
             map.setCenter(position);
           }),
         });
@@ -237,7 +265,7 @@ export function KakaoMap({
       return marker;
     });
     clusterer.addMarkers(markers);
-  }, [status, shops, level]);
+  }, [status, shops, stage]);
 
   // 지도가 다시 보이면(목록 시트를 반으로 줄임) 크기를 다시 재고 가운데를 지킨다. 가려질 때는 재지 않는다
   useEffect(() => {
@@ -274,6 +302,17 @@ export function KakaoMap({
         />
       ) : null}
       <div ref={containerRef} className="absolute inset-0" aria-label="매물 지도" role="region" />
+      {areaBorders && status === 'ready' ? (
+        <a
+          href={AREA_SOURCE.url}
+          target="_blank"
+          rel="noreferrer"
+          // 왼쪽 아래 카카오 로고 자리(9.25rem)는 늘 비워 둔다. 폰에서도 한 줄이라 아래쪽 핀의 아이콘을 가리지 않는다
+          className="absolute right-1 bottom-1 z-10 max-w-[calc(100%-9.25rem)] rounded-sm bg-background/70 px-1 text-right text-[9px] leading-snug tracking-tight text-muted-foreground md:text-[10px]"
+        >
+          {AREA_SOURCE.label}
+        </a>
+      ) : null}
       {status === 'loading' ? <Skeleton className="absolute inset-0 rounded-none" /> : null}
       {status === 'error' ? (
         <ErrorState

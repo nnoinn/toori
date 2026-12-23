@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { categoryPinUrl } from './category-pins';
+import { categoryPinUrl, PIN_SIZE, PIN_TIP } from './category-pins';
 
 const svgOf = (url: string) =>
   decodeURIComponent(url.replace('data:image/svg+xml;charset=utf-8,', ''));
@@ -18,6 +18,15 @@ describe('업종별 핀 그림 (#204)', () => {
     const svg = svgOf(categoryPinUrl('hair', '#10b981'));
     expect(svg).toContain('fill="#10b981"');
     expect(svg).toContain('stroke="#10b981"');
+  });
+
+  it('핀의 뾰족한 끝이 좌표에 닿는 점(PIN_TIP)과 같다(그림 크기를 바꿔도 샵 자리가 밀리지 않게)', () => {
+    const svg = svgOf(categoryPinUrl('hair', 'red'));
+    const [, x, y, width, height] = svg.match(/viewBox="(\S+) (\S+) (\S+) (\S+)"/)!.map(Number);
+    expect({ width, height }).toEqual(PIN_SIZE);
+    expect(svg).toContain(`width="${PIN_SIZE.width}" height="${PIN_SIZE.height}"`);
+    const [, tipX, tipY] = svg.match(/<path d="M(\d+) (\d+)S/)!.map(Number);
+    expect({ x: tipX - x, y: tipY - y }).toEqual(PIN_TIP);
   });
 
   it('주소에 넣을 수 있게 data URL로 감싼다', () => {

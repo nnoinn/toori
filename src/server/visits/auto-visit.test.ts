@@ -4,7 +4,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const NOW = new Date('2026-11-02T12:00:00+09:00');
+const PERIODS = [
+  {
+    startsAt: new Date('2026-11-02T02:00:00+09:00'),
+    endsAt: new Date('2026-11-02T04:00:00+09:00'),
+  },
+];
 const state = vi.hoisted(() => ({
+  periodsSince: [] as Date[],
   prompts: [] as unknown[],
   autoIds: [] as string[],
   sent: [] as unknown[],
@@ -15,6 +22,12 @@ const state = vi.hoisted(() => ({
   recorded: [] as unknown[],
 }));
 
+vi.mock('@/server/maintenance/periods', () => ({
+  readPausedPeriods: async (_db: unknown, since: Date) => {
+    state.periodsSince.push(since);
+    return PERIODS;
+  },
+}));
 vi.mock('./auto-visit-store', () => ({
   readDueVisitPrompts: async (_db: unknown, input: unknown) => {
     state.readInput.push(['prompts', input]);
@@ -60,6 +73,7 @@ const prompt = (n: number) => ({
 });
 
 beforeEach(() => {
+  state.periodsSince = [];
   state.prompts = [];
   state.autoIds = [];
   state.sent = [];
@@ -76,7 +90,7 @@ describe('방문 처리 알림 보내기', () => {
     state.prompts = [prompt(1), prompt(2), prompt(3)];
     state.failFor = 'owner-2';
     expect(await sendVisitPrompts(db, NOW)).toEqual({ due: 3, failed: 1 });
-    expect(state.readInput).toEqual([['prompts', { now: NOW, limit: 200 }]]);
+    expect(state.readInput).toEqual([['prompts', { now: NOW, limit: 200, periods: PERIODS }]]);
     expect(state.sent).toEqual([
       {
         userId: 'owner-1',
@@ -84,7 +98,8 @@ describe('방문 처리 알림 보내기', () => {
         event: 'reservation.visit_prompt',
         dedupeKey: 'reservation.visit_prompt:owner:00000000-0000-4000-8000-000000000001',
         title: '방문 처리해 주세요',
-        body: '메뉴 1 · 11/1(일) 10:00 예약이에요. 11/2(월) 10:00에 방문 완료로 처리돼요',
+        // 그사이 점검이 2시간이라 자동 처리도 2시간 늦다(A-117)
+        body: '메뉴 1 · 11/1(일) 10:00 예약이에요. 11/2(월) 12:00에 방문 완료로 처리돼요',
         url: '/owner/reservations/00000000-0000-4000-8000-000000000001',
       },
       expect.objectContaining({ userId: 'owner-3', accountType: 'owner' }),
@@ -114,9 +129,14 @@ describe('자동 방문 처리 돌리기', () => {
       skipped: 1,
       failed: 1,
     });
-    expect(state.readInput).toEqual([['auto', { now: NOW, limit: 200 }]]);
+    // 점검으로 처리할 수 없던 시간을 빼려고 지난 점검을 같이 넘긴다(A-117)
+    expect(state.periodsSince).toEqual([new Date('2026-10-26T12:00:00+09:00')]);
+    expect(state.readInput).toEqual([['auto', { now: NOW, limit: 200, periods: PERIODS }]]);
     expect(state.recorded).toEqual(
-      ['r1', 'r2', 'r3', 'r4'].map((reservationId) => ['tx', { reservationId, now: NOW }]),
+      ['r1', 'r2', 'r3', 'r4'].map((reservationId) => [
+        'tx',
+        { reservationId, now: NOW, periods: PERIODS },
+      ]),
     );
   });
 

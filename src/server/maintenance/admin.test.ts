@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   inserted: null as string | null,
   open: null as unknown,
   calls: [] as [string, ...unknown[]][],
+  synced: 0,
+  syncError: null as Error | null,
 }));
 
 vi.mock('@/db', () => ({
@@ -45,6 +47,14 @@ vi.mock('@/server/admin/action-store', () => ({
   },
 }));
 
+vi.mock('@/server/refunds/answer-deadlines', () => ({
+  syncAnswerDeadlines: async () => {
+    state.synced += 1;
+    if (state.syncError) throw state.syncError;
+    return 0;
+  },
+}));
+
 const { changeMaintenanceEnd, createMaintenance, endMaintenance } = await import('./admin');
 
 const INPUT = {
@@ -64,6 +74,29 @@ beforeEach(() => {
   state.inserted = ID;
   state.open = { mode: 'full', startsAt: STARTS, endsAt: ENDS };
   state.calls = [];
+  state.synced = 0;
+  state.syncError = null;
+});
+
+it('점검을 만들거나 끝 시각을 바꾸거나 끝내면 답 기한을 다시 맞추고, 맞추기가 실패해도 점검은 바뀐다(OPS-33)', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  state.syncError = new Error('DB 오류');
+  const changes = [
+    () => createMaintenance(INPUT),
+    () => changeMaintenanceEnd({ maintenanceId: ID, endsAt: '2026-12-20T05:00:00+09:00' }),
+    () => endMaintenance({ maintenanceId: ID }),
+  ];
+  for (const [index, change] of changes.entries()) {
+    expect(await change()).toEqual(ok({ maintenanceId: ID }));
+    expect(state.synced).toBe(index + 1);
+  }
+
+  // 바뀐 점검이 없으면 맞추지 않는다
+  state.inserted = null;
+  state.open = null;
+  for (const change of changes) expect(await change()).toMatchObject({ ok: false });
+  expect(state.synced).toBe(3);
+  vi.restoreAllMocks();
 });
 
 it('운영자가 아니면 모두 막고 DB를 건드리지 않는다', async () => {

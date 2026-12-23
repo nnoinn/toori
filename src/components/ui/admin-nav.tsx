@@ -3,6 +3,7 @@
 import {
   BadgeCheck,
   BellRing,
+  BookOpen,
   CircleAlert,
   ClipboardList,
   Construction,
@@ -44,6 +45,8 @@ export function AdminNav() {
         { href: '/admin/maintenance', label: '서비스 점검', icon: Construction },
         { href: '/admin/logs', label: '운영자 기록', icon: ScrollText },
       ]}
+      // 이용 매뉴얼(A-114)은 메뉴 맨 아래(왼쪽 아래)에 따로 둔다
+      footerItems={[{ href: '/admin/manual', label: '이용 매뉴얼', icon: BookOpen }]}
     />
   );
 }

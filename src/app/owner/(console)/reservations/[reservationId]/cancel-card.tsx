@@ -31,6 +31,7 @@ export function ReservationCancelCard({
   canCancel,
   ownerFaultAllowed,
   agreedCancel,
+  paymentPause,
 }: {
   reservationId: string;
   /** 창에 보여줄 예약(visitSummary). 예: "11/1(토) 14:00 커트 · 예약번호 1234-5678-9012" */
@@ -41,6 +42,8 @@ export function ReservationCancelCard({
   ownerFaultAllowed: boolean;
   /** getAgreedCancelStatus 결과. 읽지 못했으면 null */
   agreedCancel: AgreedCancelStatusView | null;
+  /** 결제 점검 중이면 그 문구(getPaymentPauseLabel), 아니면 null(A-117, #920) */
+  paymentPause: string | null;
 }) {
   const [open, setOpen] = useState(false);
   // 창을 열 때마다 고른 값을 비운다
@@ -98,6 +101,7 @@ export function ReservationCancelCard({
         summary={summary}
         ownerFaultAllowed={ownerFaultAllowed}
         agreedCancel={agreedCancel}
+        paymentPause={paymentPause}
         onClose={() => setOpen(false)}
       />
     </>

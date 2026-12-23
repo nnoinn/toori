@@ -17,6 +17,7 @@ import {
   publishPlan,
   rangesOverlap,
   slotEnd,
+  START_PROBLEM_MESSAGES,
   startCandidates,
 } from './slot-time';
 
@@ -68,6 +69,22 @@ describe('checkStart', () => {
     expect(checkStart(at('2026-10-31T09:00:00'), at('2026-10-31T09:00:00'))).toBe('PAST');
   });
 
+  it('시작까지 20분이 안 남았으면 막는다. 딱 20분 남아도 막는다(#931)', () => {
+    const start = at('2026-10-31T09:30:00');
+    expect(checkStart(start, at('2026-10-31T09:09:59'))).toBeNull();
+    expect(checkStart(start, at('2026-10-31T09:10:00'))).toBe('TOO_SOON');
+    expect(checkStart(start, at('2026-10-31T09:29:59'))).toBe('TOO_SOON');
+    // 지난 시각은 지금처럼 '이미 지난 시각'이다
+    expect(checkStart(start, at('2026-10-31T09:30:00'))).toBe('PAST');
+    expect(START_PROBLEM_MESSAGES.TOO_SOON).toBe('시작 20분 전까지 올릴 수 있어요');
+  });
+
+  it('게시중 매물의 시작 시각을 바꿀 때도 20분이 안 남은 시각은 막는다', () => {
+    expect(checkStart(at('2026-10-31T09:30:00'), at('2026-10-31T09:15:00'), 'published')).toBe(
+      'TOO_SOON',
+    );
+  });
+
   it('14일 정각까지 받고, 넘으면 막는다(S-205)', () => {
     const exact = at('2026-11-14T09:00:00');
     expect(checkStart(exact, at('2026-10-31T09:00:00'))).toBeNull();
@@ -108,6 +125,16 @@ describe('startCandidates', () => {
     const starts = startCandidates(now, 'published');
     expect(starts.every((start) => checkStart(start, now, 'published') === null)).toBe(true);
     expect(starts).toHaveLength(Math.floor((PUBLISH_WINDOW_HOURS * 60 - (step - 3)) / step) + 1);
+  });
+
+  it('시작까지 20분이 안 남은 시각은 빼고 그 다음 단위부터(#931)', () => {
+    // 09:10이면 09:30은 딱 20분 남아서 빠진다
+    expect(startCandidates(at('2026-10-31T09:10:00'))[0]).toEqual(at('2026-10-31T10:00:00'));
+    // 09:09:59면 09:30은 20분 1초 남아서 고를 수 있다
+    expect(startCandidates(at('2026-10-31T09:09:59'))[0]).toEqual(at('2026-10-31T09:30:00'));
+    const now = at('2026-10-31T09:25:00');
+    expect(startCandidates(now, 'published')[0]).toEqual(at('2026-10-31T10:00:00'));
+    expect(startCandidates(now).every((start) => checkStart(start, now) === null)).toBe(true);
   });
 
   it('지금이 단위 시각 정각이면 그 시각은 빼고 다음 단위부터', () => {

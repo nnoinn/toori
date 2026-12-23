@@ -1,6 +1,8 @@
 // 매물 등록 ② 시간 고르기 계산 (O4, S-204, S-205, S-209, #23 D10). 화면('use client')과 서버가 같이 쓴다.
 // "지금"은 서버 시각을 받는다. 시각은 UTC Date로 다루고, 단위(분)는 한국 시간 기준으로 맞춘다.
 // 미리 올리기(S-205): 시작이 14일 안이면 올릴 수 있고, 시작 48시간 전까지는 게시예정으로 두었다가 그때 게시중이 된다.
+// 시작까지 20분이 안 남은 시각은 올릴 수 없다(12/19 회의·12/22 nnoinn, #931). 새 예약을 시작 20분 전까지만 받아서
+// 올려도 손님이 예약할 수 없기 때문이다. 기준은 결제(홀딩)와 같은 bookingCutoff다.
 // 영업시간(11/11 nnoinn, 기술 가이드 7장 "영업시간"): 새벽까지 여는 샵을 받는다. 영업 구간 계산은 이 파일 한 곳이고
 // 한 시술 매물(시작 시각 후보·서버 저장 확인)과 시간대 매물 시간표가 같이 쓴다.
 
@@ -8,6 +10,8 @@ import type { BusinessHours } from '@/db/schema/shops';
 import { addHours, addMinutes, kstToUtc, utcToKst } from '@/lib/time';
 import {
   ADVANCE_LISTING_DAYS,
+  BOOKING_CLOSE_MINUTES,
+  bookingCutoff,
   PUBLISH_WINDOW_HOURS,
   SLOT_START_STEP_MINUTES,
 } from '@/server/policy';
@@ -67,16 +71,20 @@ export function isOnStep(start: Date): boolean {
   return (kst.hour * 60 + kst.minute) % SLOT_START_STEP_MINUTES === 0;
 }
 
-export type StartProblem = 'NOT_ON_STEP' | 'PAST' | 'TOO_FAR' | 'TOO_FAR_PUBLISHED';
+export type StartProblem = 'NOT_ON_STEP' | 'PAST' | 'TOO_SOON' | 'TOO_FAR' | 'TOO_FAR_PUBLISHED';
 
 export const START_PROBLEM_MESSAGES: Record<StartProblem, string> = {
   NOT_ON_STEP: `시작 시각은 ${SLOT_START_STEP_MINUTES}분 단위로 골라 주세요`,
   PAST: '이미 지난 시각이에요',
+  TOO_SOON: `시작 ${BOOKING_CLOSE_MINUTES}분 전까지 올릴 수 있어요`,
   TOO_FAR: `지금부터 ${ADVANCE_LISTING_DAYS}일 안의 시각만 올릴 수 있어요`,
   TOO_FAR_PUBLISHED: `고객에게 이미 보이는 매물은 지금부터 ${PUBLISH_WINDOW_HOURS}시간 안의 시각으로만 바꿀 수 있어요`,
 };
 
-/** 시작 시각의 문제. 없으면 null. 지금과 같은 시각은 지난 것으로 본다 */
+/**
+ * 시작 시각의 문제. 없으면 null. 지금과 같은 시각은 지난 것으로 보고,
+ * 시작까지 딱 20분 남은 시각도 올릴 수 없다(bookingCutoff와 같거나 이르면 막는다)
+ */
 export function checkStart(
   start: Date,
   now: Date,
@@ -84,16 +92,20 @@ export function checkStart(
 ): StartProblem | null {
   if (!isOnStep(start)) return 'NOT_ON_STEP';
   if (start.getTime() <= now.getTime()) return 'PAST';
+  if (start.getTime() <= bookingCutoff(now).getTime()) return 'TOO_SOON';
   if (start.getTime() > latestStart(now, window).getTime()) {
     return window === 'published' ? 'TOO_FAR_PUBLISHED' : 'TOO_FAR';
   }
   return null;
 }
 
-/** 지금 이후 첫 단위 시각부터 마지막 시작 시각(latestStart)까지, 고를 수 있는 시작 시각 전부 */
+/**
+ * 마감 기준(지금 + 20분, bookingCutoff) 뒤 첫 단위 시각부터 마지막 시작 시각(latestStart)까지, 고를 수 있는 시작 시각 전부.
+ * checkStart가 막지 않는 시각만 담는다
+ */
 export function startCandidates(now: Date, window: StartWindow = 'advance'): Date[] {
-  const kst = utcToKst(now);
-  // 지금이 들어 있는 분의 시작(한국 시간)에서 다음 단위로 올린다
+  const kst = utcToKst(bookingCutoff(now));
+  // 마감 기준이 들어 있는 분의 시작(한국 시간)에서 다음 단위로 올린다
   const minuteStart = kstToUtc(kst);
   const minutesOfDay = kst.hour * 60 + kst.minute;
   const toNext = SLOT_START_STEP_MINUTES - (minutesOfDay % SLOT_START_STEP_MINUTES);

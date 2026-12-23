@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { FEATURED_REGIONS, findRegion, REGION_SIDOS, REGIONS, regionFullName } from './regions';
+import {
+  FEATURED_REGIONS,
+  findCity,
+  findRegion,
+  REGION_SIDOS,
+  REGIONS,
+  regionFullName,
+} from './regions';
 
 describe('전국 동네 목록 (#200)', () => {
   it('시·군·구 코드는 다섯 자리이고 겹치지 않는다', () => {
@@ -66,5 +73,39 @@ describe('문장에 쓰는 동네 이름', () => {
   it('붙인 뒤에는 전국에서 이름이 겹치지 않는다', () => {
     const names = REGIONS.map(regionFullName);
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe('시·군으로 묶기 (12/19 회의)', () => {
+  it('일반구는 앞의 시, 자치구는 특별시·광역시로 묶는다', () => {
+    expect(findCity('41271')).toMatchObject({ code: '41270', name: '안산시', regionCount: 2 });
+    expect(findCity('41273')).toBe(findCity('41271'));
+    expect(findCity('11680')).toMatchObject({ code: '11000', name: '서울시', regionCount: 25 });
+    expect(findCity('26110')).toMatchObject({ code: '26000', name: '부산시' });
+    // 2026년 7월 전남과 통합한 옛 광주광역시의 구 5곳
+    expect(findCity('12210')).toMatchObject({ code: '12000', name: '광주시', regionCount: 5 });
+  });
+
+  it('구가 없는 시·군과 세종은 그대로 하나다(광역시 안의 군도)', () => {
+    expect(findCity('41390')).toMatchObject({ code: '41390', name: '시흥시', regionCount: 1 });
+    expect(findCity('26710')).toMatchObject({ code: '26710', name: '기장군', regionCount: 1 });
+    expect(findCity('36110')).toMatchObject({ code: '36110', name: '세종시', regionCount: 1 });
+  });
+
+  it('코드 앞 네 자리가 같은 다른 군을 섞지 않는다', () => {
+    expect(findCity('43740')?.name).toBe('영동군');
+    expect(findCity('43745')?.name).toBe('증평군');
+  });
+
+  it('이름표 자리는 안의 구 중심들의 가운데', () => {
+    const [sangnok, danwon] = [findRegion('41271')!, findRegion('41273')!];
+    const ansan = findCity('41271')!;
+    expect(ansan.center.lat).toBeCloseTo((sangnok.center.lat + danwon.center.lat) / 2, 8);
+    expect(ansan.center.lng).toBeCloseTo((sangnok.center.lng + danwon.center.lng) / 2, 8);
+  });
+
+  it('모든 시·군·구가 시·군에 들어가고, 시·군 이름은 구로 끝나지 않는다', () => {
+    for (const region of REGIONS) expect(findCity(region.code)?.name).toMatch(/[시군]$/);
+    expect(findCity('99999')).toBeUndefined();
   });
 });

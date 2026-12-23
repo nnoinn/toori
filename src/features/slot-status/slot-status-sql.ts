@@ -7,30 +7,54 @@
 
 import 'server-only';
 
-import { and, eq, gt, inArray, isNotNull, lte, or, type SQL } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, lte, not, or, type SQL } from 'drizzle-orm';
 
 import { slots } from '@/db/schema';
+import { bookingCutoff } from '@/server/policy';
 
 import type { SlotStatus } from './slot-status';
 
 const notSold = inArray(slots.status, ['scheduled', 'published']);
 
-/** 지금 화면 상태가 status인 매물만 */
+/** 게시 시각이 지나 고객에게 보이는 판매 전 매물(저장 값 게시중, 또는 게시 시각이 지난 게시예정). 시작 시각은 보지 않는다 */
+function shownNow(now: Date): SQL {
+  return or(
+    eq(slots.status, 'published'),
+    and(eq(slots.status, 'scheduled'), lte(slots.publishAt, now)),
+  )!;
+}
+
+/**
+ * 지금 화면 상태가 status인 매물만. 판매 전 매물은 시작 20분 전(bookingCutoff, #931)부터 마감이고,
+ * 그 전에 잡은 홀딩이 살아 있으면 홀딩이 끝날 때까지 게시중이다
+ */
 export function slotStatusIs(status: SlotStatus, now: Date): SQL {
+  const cutoff = bookingCutoff(now);
   switch (status) {
     case 'scheduled':
-      return and(eq(slots.status, 'scheduled'), gt(slots.publishAt, now), gt(slots.startAt, now))!;
+      return and(
+        eq(slots.status, 'scheduled'),
+        gt(slots.publishAt, now),
+        gt(slots.startAt, cutoff),
+      )!;
     case 'published':
       return and(
         gt(slots.startAt, now),
-        or(
-          eq(slots.status, 'published'),
-          and(eq(slots.status, 'scheduled'), lte(slots.publishAt, now)),
-        ),
+        shownNow(now),
+        or(gt(slots.startAt, cutoff), slotIsOnHold(now)),
       )!;
     case 'closed':
-      // 원장님이 직접 마감했거나, 팔리지 않고 시작 시각이 지난 매물
-      return or(eq(slots.status, 'closed'), and(notSold, lte(slots.startAt, now)))!;
+      // 원장님이 직접 마감했거나, 팔리지 않고 시작 시각이 지났거나, 시작 20분 전이 지났고 결제 중(홀딩)이 아닌 매물
+      return or(
+        eq(slots.status, 'closed'),
+        and(
+          notSold,
+          or(
+            lte(slots.startAt, now),
+            and(lte(slots.startAt, cutoff), not(and(shownNow(now), slotIsOnHold(now))!)),
+          ),
+        ),
+      )!;
     default:
       return eq(slots.status, status);
   }

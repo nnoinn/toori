@@ -72,7 +72,7 @@ export function DesignerProfileDialog({
   );
 }
 
-/** 창 머리: 사진 동그라미 옆에 이름(창 제목)과 직급. 오른쪽 위 닫기 버튼과 겹치지 않게 오른쪽을 비운다 */
+/** 창 머리: 사진 옆에 이름(창 제목)과 직급. 오른쪽 위 닫기 버튼과 겹치지 않게 오른쪽을 비운다 */
 function ProfileHead({
   designer,
   Title,

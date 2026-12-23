@@ -28,6 +28,16 @@ async function createUser(tx: TestTx) {
   return userId;
 }
 
+/** 홀딩할 고객을 만들고 고객 id를 돌려준다 */
+async function createCustomer(tx: TestTx) {
+  const userId = await createUser(tx);
+  const [customer] = await tx
+    .insert(customers)
+    .values({ userId, name: '테스트 고객', nickname: '테스트 고객' })
+    .returning();
+  return customer.id;
+}
+
 /** 원장님 계정 → 샵 → 메뉴를 만들고 매물에 필요한 값을 돌려준다 */
 async function createShop(tx: TestTx) {
   const userId = await createUser(tx);
@@ -92,9 +102,10 @@ async function insertSlot(
 }
 
 describeDb('slotStatusIs (실제 DB)', () => {
-  it.each(SLOT_STATUS_CASES)('$name', async ({ slot, now, expected }) => {
+  it.each(SLOT_STATUS_CASES)('$name', async ({ slot, holdExpiresAt, now, expected }) => {
     await withRollback(async (tx) => {
-      const id = await insertSlot(tx, slot);
+      const hold = holdExpiresAt ? { holdCustomerId: await createCustomer(tx), holdExpiresAt } : {};
+      const id = await insertSlot(tx, { ...slot, ...hold });
       const matched: SlotStatus[] = [];
       for (const status of STATUSES) {
         const rows = await tx
@@ -130,12 +141,7 @@ describeDb('slotIsOnHold (실제 DB)', () => {
 
   it.each(cases)('$name: 순수 함수와 같은 답을 내고 not()으로 뒤집을 수 있다', async ({ hold }) => {
     await withRollback(async (tx) => {
-      const userId = await createUser(tx);
-      const [customer] = await tx
-        .insert(customers)
-        .values({ userId, name: '테스트 고객', nickname: '테스트 고객' })
-        .returning();
-      const holdInput = hold(customer.id);
+      const holdInput = hold(await createCustomer(tx));
       const id = await insertSlot(tx, {
         status: 'published',
         publishAt: new Date('2026-10-30T12:00:00+09:00'),
