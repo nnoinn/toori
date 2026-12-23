@@ -71,6 +71,7 @@ export function OwnerDashboard({
   windows,
   needsVisit,
   sort,
+  paymentPause,
 }: {
   shopId: string;
   nowIso: string;
@@ -82,6 +83,8 @@ export function OwnerDashboard({
   needsVisit: NeedsVisitSlot[];
   /** 매물 목록 정렬(주소의 sort) */
   sort: DashboardSort;
+  /** 결제 점검 중이면 그 문구(getPaymentPauseLabel), 아니면 null. 방문 처리 창에서 옵션을 빼는 방문 완료만 잠근다(#920) */
+  paymentPause: string | null;
 }) {
   const now = useMemo(() => new Date(nowIso), [nowIso]);
   const byDay = useMemo(
@@ -260,6 +263,7 @@ export function OwnerDashboard({
       <VisitConfirmDialog
         target={visiting}
         canRecord={needsVisit.some((slot) => slot.reservationId === visiting?.reservationId)}
+        paymentPause={paymentPause}
         onDone={() => setVisiting(null)}
       />
     </div>

@@ -28,7 +28,7 @@ import { BUSINESS_DOC_ACCEPT, uploadBusinessDoc } from '../../../join/business-d
 import { DOC_NOT_MASKED_CODE, HometaxCertLink } from '../../../join/hometax-cert-link';
 import { type BusinessFieldErrors, saveBusinessInfo } from './actions';
 import type { BusinessInfo } from './business-info-store';
-import { type SaveStatus, saveErrorStatus } from './save-status';
+import { type SaveStatus, saveErrorStatus, toSaveInput } from './save-status';
 
 type Field = keyof BusinessInput;
 
@@ -119,7 +119,10 @@ function BusinessInfoEditor({
     }
     setErrors({});
     startTransition(async () => {
-      const result = await saveBusinessInfo(shopId, form, { resubmit: rejected });
+      // 등록증은 새로 올렸을 때만 경로를 보낸다(#897)
+      const result = await saveBusinessInfo(shopId, toSaveInput(form, initial.businessDocPath), {
+        resubmit: rejected,
+      });
       if (result.ok) {
         // 반려였으면 서버 값이 승인 대기로 바뀌어 반려 안내가 사라진다
         setStatus({

@@ -11,6 +11,7 @@ import {
   toggleSkippedOption,
   VISIT_ACTIONS,
   visitFailShowsNewState,
+  visitPauseNote,
   visitSummary,
 } from './reservation-detail';
 
@@ -141,5 +142,31 @@ describe('손님이 고른 추가 요금 옵션 (S-111 ②)', () => {
       amount: 26000,
       note: `판매가와 고른 옵션을 더하고, 하지 않은 옵션 10,000원을 뺀 금액이에요. 뺀 옵션 금액은 손님에게 돌려줘요. ${coupon}`,
     });
+  });
+});
+
+// 결제 점검(A-117) 중 막힌 버튼 자리 문구(연결 36, #920). 하지 않은 옵션을 빼서 돌려줄 돈이 생기는 방문 완료만 막는다
+describe('결제 점검 중 방문 처리 잠그기 (A-117, #920)', () => {
+  const PAUSE = '결제 점검 중이에요 · 04:00까지';
+
+  it('결제 점검 중에 옵션 체크를 풀어 방문 완료하면 확인 버튼을 잠그고 그 자리에 점검 문구를 보여 준다', () => {
+    expect(
+      visitPauseNote({ result: 'visited', skippedOptionIds: ['clinic'], paymentPause: PAUSE }),
+    ).toBe(PAUSE);
+  });
+
+  it('결제 점검 중이어도 옵션을 그대로 두는 방문 완료와 노쇼는 막지 않는다', () => {
+    expect(
+      visitPauseNote({ result: 'visited', skippedOptionIds: [], paymentPause: PAUSE }),
+    ).toBeNull();
+    expect(
+      visitPauseNote({ result: 'no_show', skippedOptionIds: ['clinic'], paymentPause: PAUSE }),
+    ).toBeNull();
+  });
+
+  it('점검이 아니면 옵션을 빼도 막지 않는다', () => {
+    expect(
+      visitPauseNote({ result: 'visited', skippedOptionIds: ['clinic'], paymentPause: null }),
+    ).toBeNull();
   });
 });
