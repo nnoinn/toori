@@ -18,17 +18,18 @@ import {
 } from '@/components/ui/sheet';
 import { useIsDesktop } from '@/features/map/use-is-desktop';
 
-import { DesignerAvatar } from './designer-avatar';
+import { DESIGNER_INTRO_CLASS, DesignerProfileHead } from './designer-profile-content';
 import { DesignerSlotsList } from './designer-slots-list';
 import type { DesignerProfile } from './types';
 
-const NAME_CLASS = 'text-lg font-semibold break-keep text-foreground';
-const INTRO_CLASS = 'text-sm whitespace-pre-line text-foreground';
+/** 창 머리(사진·이름·직급): 오른쪽 위 닫기 버튼과 겹치지 않게 오른쪽을 비운다 */
+const HEAD_CLASS = 'pr-8';
 
 /**
  * 디자이너 프로필 창(C-312). children(누르는 버튼)을 누르면 열린다. PC(md 이상)는 화면 가운데 창,
  * 폰은 아래에서 올라오는 창이다(지도 거르기 창과 같은 방식). 창: 사진(없으면 기본 그림)·이름·직급·소개와
- * 이 디자이너의 지금 올라온 매물(창을 열 때 불러온다)
+ * 이 디자이너의 지금 올라온 매물(창을 열 때 불러온다).
+ * 사진·이름·직급·소개는 창 없이 쓰는 DesignerProfileContent(designer-profile-content.tsx)와 같은 부품이다
  */
 export function DesignerProfileDialog({
   designer,
@@ -58,9 +59,9 @@ export function DesignerProfileDialog({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild>{children}</DialogTrigger>
         <DialogContent className="max-w-md gap-4" {...described}>
-          <ProfileHead designer={designer} Title={DialogTitle} />
+          <DesignerProfileHead designer={designer} Title={DialogTitle} className={HEAD_CLASS} />
           {designer.intro ? (
-            <DialogDescription className={INTRO_CLASS}>{designer.intro}</DialogDescription>
+            <DialogDescription className={DESIGNER_INTRO_CLASS}>{designer.intro}</DialogDescription>
           ) : null}
           {slots}
         </DialogContent>
@@ -76,39 +77,14 @@ export function DesignerProfileDialog({
         className="mx-auto max-h-[85dvh] max-w-[480px] gap-4 rounded-t-2xl px-4 pt-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
         {...described}
       >
-        <ProfileHead designer={designer} Title={SheetTitle} />
+        <DesignerProfileHead designer={designer} Title={SheetTitle} className={HEAD_CLASS} />
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
           {designer.intro ? (
-            <SheetDescription className={INTRO_CLASS}>{designer.intro}</SheetDescription>
+            <SheetDescription className={DESIGNER_INTRO_CLASS}>{designer.intro}</SheetDescription>
           ) : null}
           {slots}
         </div>
       </SheetContent>
     </Sheet>
-  );
-}
-
-/** 창 머리: 사진 옆에 이름(창 제목)과 직급. 오른쪽 위 닫기 버튼과 겹치지 않게 오른쪽을 비운다 */
-function ProfileHead({
-  designer,
-  Title,
-}: {
-  designer: DesignerProfile;
-  /** 창 종류(가운데 창·아래 창)에 맞는 제목 */
-  Title: typeof DialogTitle | typeof SheetTitle;
-}) {
-  return (
-    <div className="flex items-center gap-4 pr-8">
-      <DesignerAvatar
-        photoUrl={designer.photoUrl}
-        sizes="80px"
-        alt={designer.photoUrl ? `${designer.name} 사진` : ''}
-        className="size-20"
-      />
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <Title className={NAME_CLASS}>{designer.name}</Title>
-        {designer.title ? <p className="text-sm text-muted-foreground">{designer.title}</p> : null}
-      </div>
-    </div>
   );
 }
