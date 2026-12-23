@@ -109,6 +109,8 @@ test('조건을 만들고 고치고 지운다. 모두 상관없음이면 저장�
   await edit.getByRole('button', { name: '저장하기' }).click();
   await expect(edit.getByRole('alert')).toHaveText('최저가가 최고가보다 커요. 다시 적어 주세요.');
   await expect(minPrice).toBeFocused();
+  // 미리보기에는 틀린 범위("4만~3만 원")를 보여 주지 않고 가격만 뺀다
+  await expect(edit).toContainText('이렇게 받아요 · 주말 · 저녁 · 안산시 상록구');
   await minPrice.fill('20000');
   await expect(edit.getByRole('alert')).toHaveCount(0);
   await edit.getByRole('group', { name: '업종' }).getByRole('button', { name: '미용실' }).click();

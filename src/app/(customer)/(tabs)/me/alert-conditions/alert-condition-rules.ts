@@ -4,7 +4,7 @@
 // 밤에도 받기는 야간 알림 수신 동의(동의 문구 7-1, 12/7)다
 
 import { MIN_DISCOUNT_OPTIONS, type TimeRangeKey } from '@/features/map/filters';
-import { priceRangeLabel } from '@/features/map/price-range';
+import { isPriceRangeReversed, priceRangeLabel } from '@/features/map/price-range';
 import { findRegion, regionFullName } from '@/features/map/regions';
 import { formatHourLabel } from '@/lib/time';
 import type { AlertConditionInput } from '@/server/notifications/alert-conditions';
@@ -121,14 +121,16 @@ function discountLabel(rate: DiscountRate): string {
 
 /**
  * 조건을 짧은 꼬리표 목록으로. 요일·시간대·가격·동네·업종·할인율 순서이고 '상관없음'인 칸은 뺀다.
- * 예: ['주말', '저녁', '2만~3만 원', '안산시 상록구', '미용실', '할인 30% 이상']. 가격은 필터와 같은 글이다
+ * 예: ['주말', '저녁', '2만~3만 원', '안산시 상록구', '미용실', '할인 30% 이상']. 가격은 필터와 같은 글이다.
+ * 고르는 중에 최저가를 최고가보다 크게 적었으면 가격도 뺀다(다시 적으라는 말은 가격 칸 아래에 보인다)
  */
 export function alertConditionTags(values: AlertConditionValues): string[] {
   const v = normalizeAlertCondition(values);
+  const price = { min: v.minSalePrice, max: v.maxSalePrice };
   const tags = [
     weekdaySummary(v.weekdays),
     timeRangeSummary(v.timeRanges),
-    priceRangeLabel({ min: v.minSalePrice, max: v.maxSalePrice }),
+    isPriceRangeReversed(price) ? null : priceRangeLabel(price),
     v.sigunguCode === null ? null : regionLabel(v.sigunguCode),
     v.category === null ? null : categoryLabel(v.category),
     v.minDiscountRate === null ? null : discountLabel(v.minDiscountRate),

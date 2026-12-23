@@ -103,6 +103,7 @@ export function AlertConditionEditor({
   const minPriceRef = useRef<HTMLInputElement>(null);
   const priceNoteId = useId();
   const empty = isEmptyAlertCondition(values);
+  const tags = alertConditionTags(values);
   const priceOf = (v: AlertConditionValues) => ({ min: v.minSalePrice, max: v.maxSalePrice });
   const reversed = isPriceRangeReversed(priceOf(values));
   const set = (patch: Partial<AlertConditionValues>) => {
@@ -316,9 +317,14 @@ export function AlertConditionEditor({
         {empty ? (
           <p className="text-sm text-muted-foreground">{ALERT_CONDITION_EMPTY_NOTE}</p>
         ) : (
-          <p className="text-sm">
-            <span className="text-muted-foreground">{ALERT_CONDITION_PREVIEW_PREFIX} · </span>
-            {alertConditionTags(values).join(' · ')}
+          // 적은 것이 뒤집힌 가격뿐이면 보여 줄 조건이 없다. 가격을 치는 동안 아래 단추가 오르내리지 않게 한 줄 자리는 남긴다
+          <p className="min-h-5 text-sm">
+            {tags.length > 0 ? (
+              <>
+                <span className="text-muted-foreground">{ALERT_CONDITION_PREVIEW_PREFIX} · </span>
+                {tags.join(' · ')}
+              </>
+            ) : null}
           </p>
         )}
         {error ? (

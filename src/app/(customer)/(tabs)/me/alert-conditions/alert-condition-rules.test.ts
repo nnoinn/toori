@@ -137,6 +137,15 @@ describe('가격 꼬리표', () => {
     expect(range(20000, null)).toEqual(['2만 원 이상']);
   });
 
+  it('최저가가 최고가보다 크면 가격만 뺀다. "5만~3만 원"처럼 틀린 범위를 보여 주지 않는다', () => {
+    const reversed = { ...none, minSalePrice: 50000, maxSalePrice: 30000 };
+    expect(alertConditionTags({ ...reversed, weekdays: [6, 0], category: 'hair' })).toEqual([
+      '주말',
+      '미용실',
+    ]);
+    expect(alertConditionTags(reversed)).toEqual([]);
+  });
+
   it('단추로 고르던 때 저장한 조건도 같은 글로 보인다(2만·3만·5만·10만 원)', () => {
     expect([20000, 30000, 50000, 100000].flatMap(priceTag)).toEqual([
       '2만 원 이하',
