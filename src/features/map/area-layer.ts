@@ -1,0 +1,88 @@
+// 시·군·구·동 경계선과 연한 칠을 카카오 지도에 그린다 (12/19 회의). 무엇을 그릴지는 area-borders.ts가 고른다.
+// 보이는 선을 모두 선 하나에, 칠할 곳을 모두 면 하나에 담는다. 지도에 더해지는 요소가 둘뿐이라 끌거나 확대할 때 가볍다.
+
+import { areasWithShops, overlaps, visibleBorders } from './area-borders';
+import { loadAreas } from './area-files';
+import { AREA_BORDER, AREA_FILL_OPACITY, mapStage } from './map-config';
+import type { LatLng, MapBounds, MapShop } from './types';
+
+/** 화면 크기의 이만큼을 사방으로 더 그려 둔다. 조금 끌 때 경계가 뒤늦게 나타나지 않게 */
+const VIEW_MARGIN = 0.5;
+
+function drawingArea(map: kakao.maps.Map): MapBounds {
+  const bounds = map.getBounds();
+  const [sw, ne] = [bounds.getSouthWest(), bounds.getNorthEast()];
+  const lat = (ne.getLat() - sw.getLat()) * VIEW_MARGIN;
+  const lng = (ne.getLng() - sw.getLng()) * VIEW_MARGIN;
+  return {
+    sw: { lat: sw.getLat() - lat, lng: sw.getLng() - lng },
+    ne: { lat: ne.getLat() + lat, lng: ne.getLng() + lng },
+  };
+}
+
+export type AreaLayer = {
+  /** 지금 보이는 영역·확대 정도·샵에 맞게 다시 그린다. 그대로면 아무것도 하지 않는다 */
+  update: (shops?: readonly MapShop[]) => void;
+  remove: () => void;
+};
+
+export function createAreaLayer(map: kakao.maps.Map): AreaLayer {
+  const { maps } = window.kakao!;
+  // 색은 테마 색 이름을 읽어 넣는다(핀과 같다)
+  const theme = getComputedStyle(document.documentElement);
+  const fill = new maps.Polygon({
+    map,
+    path: [],
+    strokeWeight: 0,
+    strokeOpacity: 0,
+    fillColor: theme.getPropertyValue('--primary').trim(),
+    fillOpacity: AREA_FILL_OPACITY,
+  });
+  const border = new maps.Polyline({
+    map,
+    path: [],
+    strokeColor: theme.getPropertyValue('--muted-foreground').trim(),
+    zIndex: 1,
+  });
+  const toPath = (points: LatLng[]) => points.map(({ lat, lng }) => new maps.LatLng(lat, lng));
+
+  let shops: readonly MapShop[] = [];
+  /** 가장 최근에 부른 그리기. 자료를 불러오는 사이 지도가 또 바뀌었으면 늦게 끝난 쪽을 버린다 */
+  let latest = 0;
+  let drawn = '';
+
+  async function draw() {
+    const turn = ++latest;
+    const stage = mapStage(map.getLevel());
+    const view = drawingArea(map);
+    const areaMaps = await loadAreas(stage, view);
+    if (turn !== latest) return;
+
+    const lines = areaMaps.flatMap((areaMap) => visibleBorders(areaMap, stage, view));
+    const areas = areaMaps
+      .flatMap((areaMap) => areasWithShops(areaMap, stage, shops))
+      .filter((area) => overlaps(area.bounds, view));
+    const next = JSON.stringify([
+      stage,
+      lines.map(({ bounds }) => bounds),
+      areas.map(({ code }) => code),
+    ]);
+    if (next === drawn) return;
+    drawn = next;
+    border.setOptions(AREA_BORDER[stage]);
+    border.setPath(lines.map(({ points }) => toPath(points)));
+    fill.setPath(areas.flatMap(({ rings }) => rings.map(toPath)));
+  }
+
+  return {
+    update(nextShops) {
+      if (nextShops) shops = nextShops;
+      void draw();
+    },
+    remove() {
+      latest = -1;
+      fill.setMap(null);
+      border.setMap(null);
+    },
+  };
+}
