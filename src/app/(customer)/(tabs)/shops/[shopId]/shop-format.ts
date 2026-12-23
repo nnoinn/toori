@@ -4,9 +4,24 @@ import { formatBusinessNumber } from '@/lib/business-number';
 
 import type { SellerInfo } from './types';
 
-/** 샵 프로필 주소. 예: /shops/1b2c... */
-export function shopProfilePath(shopId: string): string {
-  return `/shops/${shopId}`;
+/** 샵 프로필 주소에서 디자이너로 거르는 값의 이름(C-312). 예: /shops/1b2c...?designer=9f8e... */
+export const DESIGNER_PARAM = 'designer';
+
+/** 샵 프로필 주소. 예: /shops/1b2c... 디자이너를 넘기면 '지금 매물'을 그 디자이너로 거른 주소다(C-312) */
+export function shopProfilePath(shopId: string, designerId?: string | null): string {
+  return designerId ? `/shops/${shopId}?${DESIGNER_PARAM}=${designerId}` : `/shops/${shopId}`;
+}
+
+/**
+ * 주소의 디자이너 값(?designer=)을 이 샵의 보이는 디자이너일 때만 쓴다(C-312). 숨긴 디자이너·다른 샵의 디자이너·
+ * 틀린 값·값 여러 개는 null(전체)이다
+ */
+export function pickDesignerFilter(
+  designers: readonly { designerId: string }[],
+  value: string | string[] | undefined,
+): string | null {
+  if (typeof value !== 'string') return null;
+  return designers.some((designer) => designer.designerId === value) ? value : null;
 }
 
 /**

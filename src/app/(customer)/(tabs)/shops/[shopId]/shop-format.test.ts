@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { sellerInfoRows, shopProfilePath } from './shop-format';
+import { pickDesignerFilter, sellerInfoRows, shopProfilePath } from './shop-format';
 import type { SellerInfo } from './types';
 
 // 샵 프로필의 주소와 판매자 정보 줄 (C-309)
@@ -17,6 +17,28 @@ const SELLER: SellerInfo = {
 describe('샵 프로필 주소', () => {
   it('/shops/샵 id', () => {
     expect(shopProfilePath('abc')).toBe('/shops/abc');
+  });
+});
+
+describe('샵 프로필 디자이너 거르기 주소 (C-312)', () => {
+  const SHOP = '1b2c3d4e-0000-4000-8000-000000000001';
+  const JISU = '9f8e7d6c-0000-4000-8000-000000000002';
+  const MINHO = '9f8e7d6c-0000-4000-8000-000000000003';
+
+  it('디자이너를 넘기면 ?designer= 주소, 넘기지 않으면 지금 주소 그대로다', () => {
+    expect(shopProfilePath(SHOP, JISU)).toBe(`/shops/${SHOP}?designer=${JISU}`);
+    expect(shopProfilePath(SHOP, null)).toBe(`/shops/${SHOP}`);
+    expect(shopProfilePath(SHOP)).toBe(`/shops/${SHOP}`);
+  });
+
+  it('주소 값은 이 샵의 보이는 디자이너일 때만 쓰고, 숨긴·다른 샵 디자이너, 틀린 값, 값 여러 개, 없음은 전체(null)다', () => {
+    const visible = [{ designerId: JISU }];
+    expect(pickDesignerFilter(visible, JISU)).toBe(JISU);
+    expect(pickDesignerFilter(visible, MINHO)).toBeNull();
+    expect(pickDesignerFilter(visible, 'not-a-designer')).toBeNull();
+    expect(pickDesignerFilter(visible, [JISU, JISU])).toBeNull();
+    expect(pickDesignerFilter(visible, undefined)).toBeNull();
+    expect(pickDesignerFilter([], JISU)).toBeNull();
   });
 });
 

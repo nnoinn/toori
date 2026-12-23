@@ -23,6 +23,7 @@ import { sellerInfoRows } from '@/app/(customer)/(tabs)/shops/[shopId]/shop-form
 import type { ShopProfile } from '@/app/(customer)/(tabs)/shops/[shopId]/types';
 
 import { SHOP_DESIGNERS_TAB, shopProfileTabs } from './profile-tabs';
+import { DesignerFilter, DESIGNER_FILTER_TEXTS } from './designer-filter';
 import { ShopMenuBoard } from './shop-menu-board';
 
 type ShopProfileViewProps = {
@@ -43,6 +44,8 @@ type ShopProfileViewProps = {
   returnPath: string;
   /** 원장님 화면 옆 미리보기(#839)로 그리는지. 칸 안에서 스크롤해서 탭 표시는 첫 탭에 둔다 */
   preview?: boolean;
+  /** '지금 매물'을 거른 디자이너(주소의 ?designer=, C-312). null이면 [전체]. 미리보기는 거르는 버튼이 없다 */
+  selectedDesignerId?: string | null;
 };
 
 /**
@@ -60,10 +63,13 @@ export function ShopProfileView({
   customer,
   returnPath,
   preview = false,
+  selectedDesignerId = null,
 }: ShopProfileViewProps) {
   const { shop } = profile;
   // 원장님 샵 정보 미리보기(#888)처럼 디자이너를 넘기지 않으면 디자이너 칸이 없다
   const designers = profile.designers ?? [];
+  const selectedName =
+    designers.find((designer) => designer.designerId === selectedDesignerId)?.name ?? null;
   return (
     <article className="flex flex-1 flex-col gap-3 pb-6 md:mx-auto md:w-full md:max-w-3xl md:gap-4 md:px-6 md:py-6">
       <DetailTop imageUrls={profile.imageUrls} shopName={shop.name} photosKey={shop.shopId} />
@@ -85,6 +91,13 @@ export function ShopProfileView({
         <DetailTabs tabs={shopProfileTabs(designers.length > 0)} followScroll={!preview} />
 
         <DetailSection id="shop-slots" title="지금 매물">
+          {!preview && designers.length > 0 ? (
+            <DesignerFilter
+              shopId={profile.shop.shopId}
+              designers={designers}
+              selectedId={selectedDesignerId}
+            />
+          ) : null}
           {items.length > 0 ? (
             <ul className="flex flex-col">
               {items.map((item) => (
@@ -94,7 +107,11 @@ export function ShopProfileView({
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-muted-foreground">지금 이 샵에 올라온 매물이 없어요.</p>
+            <p className="text-sm text-muted-foreground">
+              {selectedName
+                ? DESIGNER_FILTER_TEXTS.empty(selectedName)
+                : '지금 이 샵에 올라온 매물이 없어요.'}
+            </p>
           )}
         </DetailSection>
 

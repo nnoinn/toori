@@ -3,6 +3,7 @@ import { expect, type Locator, test } from '@playwright/test';
 import { type DesignerValue, withDb } from './support/seed';
 
 // 디자이너 프로필(C-312, DESIGNER-09) 손님 화면: 매물 상세 제목과 시간대 상세 디자이너 묶음 제목의 작은 사진·이름 버튼.
+// 창 안 지금 올라온 매물(3개까지, 지금 보는 매물은 뺀다)과 [샵 프로필에서 더 보기]로 가는 샵 프로필 디자이너 거르기(DESIGNER-14)도 본다.
 // 시드에는 디자이너가 없어서, 안산시 단원구 시드 매물·시간대(designer-name.spec.ts와 같은 것)에 테스트 디자이너를 넣고 본다.
 // 보이는 디자이너는 누르면 프로필 창이 열리고, 숨긴 디자이너(샵을 그만둔 디자이너)는 이름만 보인다.
 // E2E의 로컬 Supabase는 Storage를 꺼 두어서 사진은 넣지 않는다(기본 그림). 끝나면 매물·서비스를 되돌리고 디자이너를 지운다
@@ -98,6 +99,51 @@ test('시간대 상세: 보이는 디자이너 묶음 제목은 작은 사진과
 
 // 화면이 막 열려 버튼이 아직 동작하기 전에 누르면 클릭이 사라질 때가 있다(guide.spec.ts와 같은 문제).
 // 그래서 창이 뜰 때까지 다시 누른다. 창이 이미 떠 있으면 누르지 않는다
+test('디자이너 창의 지금 올라온 매물: 지금 보는 매물은 빼고 3개까지, 더 있으면 [샵 프로필에서 더 보기]로 그 디자이너가 골라진 샵 프로필 지금 매물로 간다', async ({
+  page,
+}) => {
+  const shop = await danwonSeedShopSlots();
+  expect(shop, '게시중 한 시술 매물이 6개 넘는 단원구 시드 샵').toBeDefined();
+  const designerId = await insertDesigner(shop!.shopId, JIAN, { title: '실장' });
+  // 가장 늦게 시작하는 5개에 디자이너를 넣고 그중 맨 끝 매물을 연다(창에는 나머지 4개 중 3개 + 더 보기)
+  const [current] = shop!.slots;
+  for (const slot of shop!.slots)
+    await setSlotDesigner(slot.id, { designerName: JIAN, designerId });
+  try {
+    await page.goto(`/slots/${current.id}`);
+    const profile = page.getByRole('dialog', { name: JIAN });
+    await openProfile(
+      page.getByRole('heading', { level: 2 }).getByRole('button', { name: JIAN }),
+      profile,
+    );
+    const rows = profile.getByRole('region', { name: '지금 올라온 매물' }).getByRole('list');
+    await expect(rows.getByRole('link')).toHaveCount(3);
+    await expect(rows.locator(`a[href="/slots/${current.id}"]`)).toHaveCount(0);
+
+    await profile.getByRole('link', { name: '샵 프로필에서 더 보기' }).click();
+    await expect(page).toHaveURL(new RegExp(`/shops/${shop!.shopId}\\?designer=${designerId}`));
+    await expect(profile).toBeHidden();
+    const filter = page.getByRole('navigation', { name: '디자이너로 거르기' });
+    await expect(filter.getByRole('link', { name: JIAN })).toHaveAttribute('aria-current', 'true');
+    const shopSlots = page.locator('#shop-slots li');
+    await expect(shopSlots).toHaveCount(5);
+    await expect(shopSlots.filter({ hasNotText: JIAN })).toHaveCount(0);
+
+    // [전체]를 누르면 그 샵의 지금 매물이 모두(6개 넘게) 보인다
+    await filter.getByRole('link', { name: '전체', exact: true }).click();
+    await expect(page).not.toHaveURL(/designer=/);
+    await expect(filter.getByRole('link', { name: '전체', exact: true })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await expect(async () => {
+      expect(await shopSlots.count()).toBeGreaterThan(5);
+    }).toPass({ timeout: 15_000 });
+  } finally {
+    for (const slot of shop!.slots) await setSlotDesigner(slot.id, slot.designer);
+  }
+});
+
 async function openProfile(trigger: Locator, dialog: Locator) {
   await expect(async () => {
     if (!(await dialog.isVisible())) await trigger.click({ timeout: 2_000 });
@@ -199,5 +245,51 @@ async function setWindowMenuDesigner(windowId: string, menuId: string, value: De
     await sql`
       update slot_window_menus set designer_name = ${value.designerName}, designer_id = ${value.designerId}
       where window_id = ${windowId} and menu_id = ${menuId}`;
+  });
+}
+
+/**
+ * 단원구 시드 샵 중 게시중 한 시술 매물(로그인하지 않은 손님에게 보이고 아무도 홀딩하지 않은 것)이 6개 넘는 샵과,
+ * 그 샵에서 가장 늦게 시작하는 5개(다른 흐름이 홀딩·결제하는 앞쪽 매물과 겹치지 않게). 지금 디자이너도 읽어 되돌린다
+ */
+async function danwonSeedShopSlots(): Promise<
+  { shopId: string; slots: { id: string; designer: DesignerValue }[] } | undefined
+> {
+  return withDb(async (sql) => {
+    const rows = await sql<
+      { id: string; shopId: string; designerName: string | null; designerId: string | null }[]
+    >`
+      with visible as (
+        select s.id, s.shop_id, s.designer_name, s.designer_id, s.start_at
+        from slots s
+        join shops sh on sh.id = s.shop_id
+        join owners o on o.id = sh.owner_id
+        join auth.users u on u.id = o.user_id
+        where u.email like '%@seed.test'
+          and sh.status = 'approved'
+          and sh.sigungu_code = '41273'
+          and s.status in ('scheduled', 'published')
+          and s.window_id is null
+          and s.publish_at <= now()
+          and s.start_at > now() + interval '1 hour'
+          and (s.hold_customer_id is null or s.hold_expires_at <= now())
+      ),
+      busiest as (
+        select shop_id from visible group by shop_id having count(*) > 5
+        order by count(*) desc limit 1
+      )
+      select v.id, v.shop_id as "shopId", v.designer_name as "designerName", v.designer_id as "designerId"
+      from visible v
+      join busiest b on b.shop_id = v.shop_id
+      order by v.start_at desc
+      limit 5`;
+    if (rows.length < 5) return undefined;
+    return {
+      shopId: rows[0].shopId,
+      slots: rows.map(({ id, designerName, designerId }) => ({
+        id,
+        designer: { designerName, designerId },
+      })),
+    };
   });
 }

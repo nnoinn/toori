@@ -38,6 +38,7 @@ import { EMPTY_FILTERS, type HomeFilters } from '../filters';
 import { containsPattern, type SearchKeyword, serviceTypesMatching } from '../search';
 import type { LatLng, MapBounds, MapShop } from '../types';
 import { slotBadges, windowBadges } from './badges';
+import { keepDesignerWindows } from './designer-windows';
 import { encodeCursor, SLOT_PAGE_SIZE, type SlotCursor } from './cursor';
 import { shopImageUrl } from './image-url';
 import { addWindowPins, mergePage, type SortKey } from './merge';
@@ -256,6 +257,8 @@ export type SlotPageQuery = VisibleSlotQuery & {
   cursor: SlotCursor | null;
   /** 마커를 눌러 고른 샵. 없으면 영역 안 전체 */
   shopId: string | null;
+  /** 그 디자이너 매물만(C-312 샵 프로필 칩·디자이너 창). 없으면 모든 디자이너 */
+  designerId?: string | null;
 };
 
 /**
@@ -312,6 +315,7 @@ export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promis
         and(
           visibleSlotConditions(query),
           query.shopId ? eq(slots.shopId, query.shopId) : undefined,
+          query.designerId ? eq(slots.designerId, query.designerId) : undefined,
           afterCursor,
         ),
       )
@@ -322,7 +326,8 @@ export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promis
   const windows = query.shopId
     ? areaWindows.filter((window) => window.shopId === query.shopId)
     : areaWindows;
-  const windowItems = await toWindowItems(db, windows, query.origin, query.now);
+  const designerWindows = await keepDesignerWindows(db, windows, query.designerId);
+  const windowItems = await toWindowItems(db, designerWindows, query.origin, query.now);
 
   const page = mergePage<ListItem>({
     sort: query.sort,

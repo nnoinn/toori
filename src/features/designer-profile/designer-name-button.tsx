@@ -13,6 +13,7 @@ export function DesignerNameButton({
   designer,
   name,
   size = 'md',
+  exceptKey = null,
   className,
 }: {
   designer: DesignerProfile;
@@ -20,10 +21,12 @@ export function DesignerNameButton({
   name: string;
   /** md: 매물 상세 제목 옆(24px), sm: 시간대 상세 묶음 제목(20px) */
   size?: 'sm' | 'md';
+  /** 지금 보고 있는 매물·시간대(listItemKey 모양). 창의 매물 목록에서 뺀다 */
+  exceptKey?: string | null;
   className?: string;
 }) {
   return (
-    <DesignerProfileDialog designer={designer}>
+    <DesignerProfileDialog designer={designer} exceptKey={exceptKey}>
       <button
         type="button"
         className={cn(

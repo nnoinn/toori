@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+
 import {
   Dialog,
   DialogContent,
@@ -17,6 +19,7 @@ import {
 import { useIsDesktop } from '@/features/map/use-is-desktop';
 
 import { DesignerAvatar } from './designer-avatar';
+import { DesignerSlotsList } from './designer-slots-list';
 import type { DesignerProfile } from './types';
 
 const NAME_CLASS = 'text-lg font-semibold break-keep text-foreground';
@@ -24,37 +27,49 @@ const INTRO_CLASS = 'text-sm whitespace-pre-line text-foreground';
 
 /**
  * 디자이너 프로필 창(C-312). children(누르는 버튼)을 누르면 열린다. PC(md 이상)는 화면 가운데 창,
- * 폰은 아래에서 올라오는 창이다(지도 거르기 창과 같은 방식). 창: 사진(없으면 기본 그림)·이름·직급·소개.
- * 받은 값만 그려서 원장님 수정 화면 옆 미리보기(#839)도 그대로 쓸 수 있다
+ * 폰은 아래에서 올라오는 창이다(지도 거르기 창과 같은 방식). 창: 사진(없으면 기본 그림)·이름·직급·소개와
+ * 이 디자이너의 지금 올라온 매물(창을 열 때 불러온다)
  */
 export function DesignerProfileDialog({
   designer,
+  exceptKey = null,
   children,
 }: {
   designer: DesignerProfile;
+  /** 지금 보고 있는 매물·시간대(listItemKey 모양, 매물 상세·시간대 상세). 창의 매물 목록에서 뺀다 */
+  exceptKey?: string | null;
   /** 창을 여는 버튼 하나(button 요소). 창을 닫으면 초점이 이 버튼으로 돌아온다 */
   children: React.ReactElement;
 }) {
   const isDesktop = useIsDesktop();
+  const [open, setOpen] = useState(false);
   // 소개가 없으면 창 설명을 두지 않는다(radix가 설명 없는 창이라고 알도록 aria-describedby를 비운다)
   const described = designer.intro ? {} : { 'aria-describedby': undefined };
+  const slots = (
+    <DesignerSlotsList
+      designerId={designer.designerId}
+      exceptKey={exceptKey}
+      onNavigate={() => setOpen(false)}
+    />
+  );
 
   if (isDesktop) {
     return (
-      <Dialog>
+      <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild>{children}</DialogTrigger>
-        <DialogContent className="max-w-sm gap-4" {...described}>
+        <DialogContent className="max-w-md gap-4" {...described}>
           <ProfileHead designer={designer} Title={DialogTitle} />
           {designer.intro ? (
             <DialogDescription className={INTRO_CLASS}>{designer.intro}</DialogDescription>
           ) : null}
+          {slots}
         </DialogContent>
       </Dialog>
     );
   }
 
   return (
-    <Sheet>
+    <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>{children}</SheetTrigger>
       <SheetContent
         side="bottom"
@@ -62,11 +77,12 @@ export function DesignerProfileDialog({
         {...described}
       >
         <ProfileHead designer={designer} Title={SheetTitle} />
-        {designer.intro ? (
-          <div className="overflow-y-auto">
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+          {designer.intro ? (
             <SheetDescription className={INTRO_CLASS}>{designer.intro}</SheetDescription>
-          </div>
-        ) : null}
+          ) : null}
+          {slots}
+        </div>
       </SheetContent>
     </Sheet>
   );
