@@ -11,6 +11,8 @@ vi.mock('@/server/target-notify/admin', () => ({
   sendTargetNotification: vi.fn(),
 }));
 
+vi.mock('./pick-actions', () => ({ pickAllUsers: vi.fn() }));
+
 import { UserCheckTable, type UserTableRow } from './user-check-table';
 
 function row(name: string, patch: Partial<UserTableRow> = {}): UserTableRow {
@@ -24,9 +26,16 @@ function row(name: string, patch: Partial<UserTableRow> = {}): UserTableRow {
   };
 }
 
-function render(rows: UserTableRow[]) {
+function render(rows: UserTableRow[], pickable = rows.filter((user) => user.checkable).length) {
   return renderToStaticMarkup(
-    createElement(UserCheckTable, { audience: 'owner', headers: ['이름'], rows, minWidth: '' }),
+    createElement(UserCheckTable, {
+      audience: 'owner',
+      headers: ['이름'],
+      rows,
+      pickable,
+      query: '',
+      minWidth: '',
+    }),
   );
 }
 
@@ -44,8 +53,12 @@ describe('회원 목록 체크 칸', () => {
     expect(html).not.toContain('aria-label="샵없음 상세"');
   });
 
+  it('머리 줄 체크 칸은 이 쪽의 사람 수가 아니라 모든 쪽에서 고를 수 있는 사람 수를 알려준다(12/23 nnoinn)', () => {
+    expect(render([row('이용중')], 1312)).toContain('aria-label="원장님 1,312명 모두 고르기"');
+  });
+
   it('고를 수 있는 회원이 없으면 모두 고르기 칸이 꺼진다', () => {
-    const all = (html: string) => html.match(/<input[^>]*보이는 원장님 모두 고르기[^>]*>/)?.[0];
+    const all = (html: string) => html.match(/<input[^>]*명 모두 고르기[^>]*>/)?.[0];
     expect(all(render([row('탈퇴함', { checkable: false })]))).toContain('disabled=""');
     expect(all(render([row('이용중')]))).not.toContain('disabled=""');
   });
