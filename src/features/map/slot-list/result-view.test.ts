@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { appendPage, resultView } from './result-view';
+import { appendPage, appendSearchPage, resultView } from './result-view';
 import { type ListItem, listItemKey } from './types';
 
 const A = 'area-a';
@@ -140,5 +140,39 @@ describe('이어 불러온 쪽 붙이기', () => {
       'window:w2',
       'slot:s2',
     ]);
+  });
+
+  describe('검색 목록의 비슷한 결과 (C-210)', () => {
+    const searchList = (key: string, ids: string[]) => {
+      const { data } = list(key, ids);
+      return { key, data: { ...data, total: 21, similar: [] as ListItem[] } };
+    };
+    const lastPage = (ids: string[], similarIds: string[]) => ({
+      ...page(ids, null),
+      similar: similarIds.map(item),
+    });
+
+    it('쪽을 붙이면서 비슷한 결과를 이 쪽에서 받은 것으로, 받은 순서대로 바꾼다', () => {
+      const next = appendSearchPage(searchList(A, ['s1']), A, lastPage(['s2'], ['w9', 's9']));
+      expect(next?.data.items.map(listItemKey)).toEqual(['slot:s1', 'slot:s2']);
+      expect(next?.data.similar.map(listItemKey)).toEqual(['window:w9', 'slot:s9']);
+      expect(next?.data).toMatchObject({ total: 21, nextCursor: null, serverNow: 't2' });
+    });
+
+    it('위에 이미 나온 시간대·매물은 비슷한 결과에 다시 나오지 않는다(쪽을 나눠 받는 동안 딱 맞는 서비스를 고를 수 없게 된 시간대)', () => {
+      const next = appendSearchPage(
+        searchList(A, ['w1', 's1']),
+        A,
+        lastPage(['s2'], ['w1', 'w9', 's1', 's2', 's9']),
+      );
+      expect(next?.data.items.map(listItemKey)).toEqual(['window:w1', 'slot:s1', 'slot:s2']);
+      expect(next?.data.similar.map(listItemKey)).toEqual(['window:w9', 'slot:s9']);
+    });
+
+    it('그사이 조건이 바뀌었으면 비슷한 결과도 그대로 둔다', () => {
+      const prev = searchList(B, ['s1']);
+      expect(appendSearchPage(prev, A, lastPage(['s2'], ['s9']))).toBe(prev);
+      expect(appendSearchPage(null, A, lastPage(['s2'], ['s9']))).toBeNull();
+    });
   });
 });

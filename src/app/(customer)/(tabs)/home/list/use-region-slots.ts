@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { loadRegionSlots } from '@/features/map/slot-list/actions';
 import {
-  appendPage,
+  appendSearchPage,
   type Failed,
   resultView,
   type Shown,
@@ -65,12 +65,7 @@ export function useRegionSlots({ areaCode, search }: { areaCode: string; search:
     try {
       const result = await loadRegionSlots({ search, cursor: nextCursor });
       if (!result.ok || keyRef.current !== requestKey) return;
-      setShown((prev) => {
-        const next = appendPage(prev, requestKey, result.data);
-        return next === prev || !next
-          ? next
-          : { ...next, data: { ...next.data, similar: result.data.similar } };
-      });
+      setShown((prev) => appendSearchPage(prev, requestKey, result.data));
     } catch {
       // 이어 불러오기가 실패하면 지금 목록은 그대로 두고, 끝에 다시 닿으면 또 부른다
     } finally {
