@@ -50,7 +50,7 @@ jobs:
       - name: 브라우저 설치
         run: npx playwright install --with-deps chromium
       - name: E2E
-        run: npx playwright test --project=manual --no-deps
+        run: npx playwright test
       - name: 매뉴얼 사진 남기기
         # 운영자 이용 매뉴얼(A-114)의 사진. PR에서는 여기서 내려받아 볼 수 있고, main이면 아래 작업이 릴리스에 올린다
         uses: actions/upload-artifact@v4
