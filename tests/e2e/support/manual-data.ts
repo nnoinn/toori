@@ -162,6 +162,10 @@ async function insertSamples(sql: postgres.TransactionSql, seed: Seed) {
     values (${shop.owner_user}, 'owner', 'reservation.confirmed', 'web_push', 'manual:failed',
       ${sql.json({ title: '새 예약이 들어왔어요', body: '여성 커트 · 내일 오후 3시', url: '/owner' })},
       'failed', '푸시 서버가 답하지 않았어요')`;
+  // 푸시 알림을 켠 기기가 있어야 [다시 보내기]가 나온다
+  await sql`
+    insert into push_subscriptions (user_id, account_type, endpoint, p256dh, auth)
+    values (${shop.owner_user}, 'owner', 'https://push.example.com/manual', 'manual', 'manual')`;
   await sql`
     insert into notices (title, body, audience, banner_ends_at, created_by)
     values ('설 연휴 고객센터 안내', '연휴에는 답변이 늦을 수 있어요.', 'customer', now() + interval '7 days', ${admin})`;

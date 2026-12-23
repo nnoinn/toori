@@ -24,6 +24,9 @@ const ROOM_ABOVE = 110;
 const ROOM_BELOW = 24;
 /** 화면 맨 위까지 이만큼도 안 남으면 맨 위부터 찍는다. 화면 제목이 잘려 보이지 않게 */
 const SNAP_TO_TOP = 130;
+/** 저장소(Supabase)의 그림. 예시 광고의 그림 파일은 테스트 DB에 없어서 깨져 보이므로 투리 그림으로 대신 보여 준다 */
+const STORED_IMAGE = /\/_next\/image\?url=[^&]*storage/;
+const SAMPLE_IMAGE = 'public/brand/sns/cover-light-1500x500.png';
 
 let ids: ManualIds;
 test.beforeAll(async () => {
@@ -71,8 +74,11 @@ async function findMark(page: Page, at: string): Promise<Locator> {
       .or(main.getByRole('textbox', { name: at, exact }))
       .or(main.getByRole('radio', { name: at, exact }));
     for (const found of [control, main.getByText(at, { exact })]) {
-      const visible = found.filter({ visible: true });
-      if (await visible.count()) return visible.first();
+      for (const candidate of await found.filter({ visible: true }).all()) {
+        // 화면 읽기 프로그램에만 들리는 글자(sr-only, 1×1)는 눈에 보이지 않으므로 표시하지 않는다
+        const box = await candidate.boundingBox();
+        if (box && box.width > 1 && box.height > 1) return candidate;
+      }
     }
   }
   return main.getByRole('button', { name: at });
@@ -141,6 +147,7 @@ for (const section of MANUAL_GROUPS.flatMap((group) => group.sections)) {
   for (const screen of section.screens) {
     test(`매뉴얼 사진: ${screen.shot}`, async ({ page, context, baseURL }) => {
       await signInAs(context, 'admin-a', baseURL!);
+      await page.route(STORED_IMAGE, (route) => route.fulfill({ path: SAMPLE_IMAGE }));
       const path = PATHS[screen.shot]?.() ?? section.href;
       if (!path) throw new Error(`매뉴얼 사진(${screen.shot})을 찍을 주소가 없어요(PATHS)`);
       await page.goto(path);
