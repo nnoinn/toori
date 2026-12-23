@@ -26,13 +26,13 @@ function row(name: string, patch: Partial<UserTableRow> = {}): UserTableRow {
   };
 }
 
-function render(rows: UserTableRow[], hasMore = false) {
+function render(rows: UserTableRow[], pickable = rows.filter((user) => user.checkable).length) {
   return renderToStaticMarkup(
     createElement(UserCheckTable, {
       audience: 'owner',
       headers: ['이름'],
       rows,
-      hasMore,
+      pickable,
       query: '',
       minWidth: '',
     }),
@@ -53,13 +53,12 @@ describe('회원 목록 체크 칸', () => {
     expect(html).not.toContain('aria-label="샵없음 상세"');
   });
 
-  it('다 보여 주지 못한 사람이 있을 때만 [나머지까지 모두 고르기]가 있다', () => {
-    expect(render([row('이용중')], true)).toContain('나머지까지 모두 고르기');
-    expect(render([row('이용중')])).not.toContain('나머지까지 모두 고르기');
+  it('머리 줄 체크 칸은 이 쪽의 사람 수가 아니라 모든 쪽에서 고를 수 있는 사람 수를 알려준다(12/23 nnoinn)', () => {
+    expect(render([row('이용중')], 1312)).toContain('aria-label="원장님 1,312명 모두 고르기"');
   });
 
   it('고를 수 있는 회원이 없으면 모두 고르기 칸이 꺼진다', () => {
-    const all = (html: string) => html.match(/<input[^>]*보이는 원장님 모두 고르기[^>]*>/)?.[0];
+    const all = (html: string) => html.match(/<input[^>]*명 모두 고르기[^>]*>/)?.[0];
     expect(all(render([row('탈퇴함', { checkable: false })]))).toContain('disabled=""');
     expect(all(render([row('이용중')]))).not.toContain('disabled=""');
   });

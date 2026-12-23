@@ -24,7 +24,7 @@ import { type OptionalConsents, readOptionalConsents } from '@/server/auth/accou
 import { ownerListedSlot } from '@/server/slots/visibility';
 import type { TargetAudience } from '@/server/target-notify/rules';
 
-import { ADMIN_LIST_LIMIT, containsPattern, type ListResult, toListResult } from '../lookup';
+import { ADMIN_PAGE_SIZE, containsPattern, type PageResult, toPage } from '../lookup';
 import type { UserSort } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -43,6 +43,13 @@ const reservationCounts = {
   ),
 };
 
+/** 회원 목록의 한 쪽. pickable은 모든 쪽에서 알림을 받을 수 있는(탈퇴하지 않은) 사람 수로, 머리 줄 '모두 고르기'가 쓴다 */
+export type UserPage<Row> = PageResult<Row> & { pickable: number };
+
+/** 탈퇴하지 않은 줄 수 */
+const activeCount = (withdrawnAt: typeof customers.withdrawnAt | typeof owners.withdrawnAt) =>
+  sql<number>`count(*) filter (where ${withdrawnAt} is null)`.mapWith(Number);
+
 export type CustomerRow = {
   customerId: string;
   /** 예약자 이름(#375). 목록 첫 칸 */
@@ -60,7 +67,8 @@ export type CustomerRow = {
 const CUSTOMER_ORDER: Record<UserSort, SQL[]> = {
   latest: [desc(customers.createdAt), desc(customers.id)],
   oldest: [asc(customers.createdAt), asc(customers.id)],
-  name: [asc(customers.name), desc(customers.createdAt)],
+  // 이름과 가입 시각이 같아도 쪽을 넘길 때 겹치거나 빠지지 않게 아이디까지 본다
+  name: [asc(customers.name), desc(customers.createdAt), desc(customers.id)],
 };
 
 /** 고객 찾기: 이름·닉네임·이메일은 일부만 맞아도, 휴대폰은 전체 번호가 맞으면 찾는다. 검색어가 없으면 모두 */
@@ -76,12 +84,20 @@ function matchesCustomer(query: string): SQL | undefined {
   );
 }
 
-/** 고객 목록(기본은 최근 가입 순) */
+/** 고객 목록 한 쪽(기본은 최근 가입 순) */
 export async function selectCustomers(
   db: DbReader,
   query: string,
   sort: UserSort = 'latest',
-): Promise<ListResult<CustomerRow>> {
+  requestedPage = 1,
+): Promise<UserPage<CustomerRow>> {
+  const where = matchesCustomer(query);
+  const [{ total, pickable }] = await db
+    .select({ total: count(), pickable: activeCount(customers.withdrawnAt) })
+    .from(customers)
+    .innerJoin(profiles, eq(profiles.id, customers.userId))
+    .where(where);
+  const { page, pageCount, offset } = toPage(total, requestedPage);
   const rows = await db
     .select({
       customerId: customers.id,
@@ -95,11 +111,12 @@ export async function selectCustomers(
     .from(customers)
     .innerJoin(profiles, eq(profiles.id, customers.userId))
     .leftJoin(reservations, eq(reservations.customerId, customers.id))
-    .where(matchesCustomer(query))
+    .where(where)
     .groupBy(customers.id)
     .orderBy(...CUSTOMER_ORDER[sort])
-    .limit(ADMIN_LIST_LIMIT + 1);
-  return toListResult(rows);
+    .limit(ADMIN_PAGE_SIZE)
+    .offset(offset);
+  return { rows, total, pickable, page, pageCount };
 }
 
 export type OwnerRow = {
@@ -123,7 +140,7 @@ export type OwnerRow = {
 const OWNER_ORDER: Record<UserSort, SQL[]> = {
   latest: [desc(owners.createdAt), desc(owners.id)],
   oldest: [asc(owners.createdAt), asc(owners.id)],
-  name: [asc(owners.name), desc(owners.createdAt)],
+  name: [asc(owners.name), desc(owners.createdAt), desc(owners.id)],
 };
 
 /** 원장님 찾기: 이름·샵 이름·이메일은 일부만 맞아도, 휴대폰은 전체 번호가 맞으면 찾는다. 검색어가 없으면 모두 */
@@ -139,12 +156,21 @@ function matchesOwner(query: string): SQL | undefined {
   );
 }
 
-/** 원장님 목록(기본은 최근 가입 순) */
+/** 원장님 목록 한 쪽(기본은 최근 가입 순) */
 export async function selectOwners(
   db: DbReader,
   query: string,
   sort: UserSort = 'latest',
-): Promise<ListResult<OwnerRow>> {
+  requestedPage = 1,
+): Promise<UserPage<OwnerRow>> {
+  const where = matchesOwner(query);
+  const [{ total, pickable }] = await db
+    .select({ total: count(), pickable: activeCount(owners.withdrawnAt) })
+    .from(owners)
+    .innerJoin(profiles, eq(profiles.id, owners.userId))
+    .leftJoin(shops, eq(shops.ownerId, owners.id))
+    .where(where);
+  const { page, pageCount, offset } = toPage(total, requestedPage);
   const rows = await db
     .select({
       ownerId: owners.id,
@@ -161,20 +187,27 @@ export async function selectOwners(
     .innerJoin(profiles, eq(profiles.id, owners.userId))
     .leftJoin(shops, eq(shops.ownerId, owners.id))
     .leftJoin(slots, and(eq(slots.shopId, shops.id), ownerListedSlot()))
-    .where(matchesOwner(query))
+    .where(where)
     .groupBy(owners.id, shops.id)
     .orderBy(...OWNER_ORDER[sort])
-    .limit(ADMIN_LIST_LIMIT + 1);
-  // DB의 check 제약이 정해 둔 상태만 허용한다
-  return toListResult(rows.map((row) => ({ ...row, shopStatus: row.shopStatus as ShopStatus })));
+    .limit(ADMIN_PAGE_SIZE)
+    .offset(offset);
+  return {
+    // DB의 check 제약이 정해 둔 상태만 허용한다
+    rows: rows.map((row) => ({ ...row, shopStatus: row.shopStatus as ShopStatus })),
+    total,
+    pickable,
+    page,
+    pageCount,
+  };
 }
 
 /** 알림을 받을 수 있는 회원 한 명. id는 고객이면 customers.id, 원장님이면 owners.id */
 export type UserPick = { id: string; name: string };
 
 /**
- * 검색에 맞는 회원 모두. 목록(selectCustomers·selectOwners)은 줄 수를 줄여 보여 주지만, [나머지까지 모두 고르기]는
- * 보이지 않는 사람까지 고른다(A-109 ③, 12/23 nnoinn). 탈퇴한 회원은 알림을 받지 못해서 뺀다
+ * 검색에 맞는 회원 모두. 목록(selectCustomers·selectOwners)은 한 쪽씩 보여 주지만, 머리 줄 체크 칸은
+ * 다른 쪽에 있는 사람까지 모두 고른다(A-109 ③, 12/23 nnoinn). 탈퇴한 회원은 알림을 받지 못해서 뺀다
  */
 export async function selectUserPicks(
   db: DbReader,

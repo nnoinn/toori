@@ -39,8 +39,6 @@ export function useRowChecks(ids: readonly string[]) {
     toggle: (id: string) => setChecked((prev) => toggleChecked(prev, id)),
     toggleAll: () => setChecked((prev) => toggleAllChecked(ids, prev)),
     clear: () => setChecked(new Set()),
-    /** 이 줄들만 고른다(예: 화면에 다 보이지 않는 사람까지 모두 고르기) */
-    checkOnly: (next: readonly string[]) => setChecked(new Set(next)),
   };
 }
 

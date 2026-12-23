@@ -13,7 +13,7 @@ import {
   testSlot,
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
-import { ADMIN_LIST_LIMIT } from '../lookup';
+import { ADMIN_PAGE_SIZE } from '../lookup';
 import { selectCustomerDetail, selectCustomers, selectOwners, selectUserPicks } from './queries';
 
 /** 다른 테스트와 겹치지 않는 값 */
@@ -125,10 +125,10 @@ describeDb('회원 조회 (실제 DB)', () => {
     });
   });
 
-  it('모두 고르기는 목록에 다 보이지 않는 고객까지 고르고, 탈퇴한 고객과 검색에 맞지 않는 고객은 뺀다(12/23 nnoinn)', async () => {
+  it('고객이 많으면 20명씩 쪽으로 나눠 빠짐없이 보여 주고, 모두 고르기는 다른 쪽의 고객까지 고른다. 탈퇴한 고객과 검색에 맞지 않는 고객은 고르지 않는다(12/23 nnoinn)', async () => {
     await withRollback(async (tx) => {
       const nickname = unique('모두고객');
-      const total = ADMIN_LIST_LIMIT + 1;
+      const total = 2 * ADMIN_PAGE_SIZE + 1;
       const people = await tx
         .insert(profiles)
         .values(Array.from({ length: total + 1 }, () => ({ id: crypto.randomUUID() })))
@@ -138,7 +138,8 @@ describeDb('회원 조회 (실제 DB)', () => {
         .values(
           people.map((person, i) => ({
             userId: person.id,
-            name: `이름${i}`,
+            // 이름과 가입 시각이 모두 같아도 쪽을 넘길 때 겹치거나 빠지지 않는다
+            name: '같은이름',
             nickname,
             withdrawnAt: i === total ? new Date() : null,
           })),
@@ -146,8 +147,17 @@ describeDb('회원 조회 (실제 DB)', () => {
         .returning({ id: customers.id });
       await namedCustomer(tx, unique('다른고객'));
 
-      const listed = await selectCustomers(tx, nickname);
-      expect([listed.rows.length, listed.hasMore]).toEqual([ADMIN_LIST_LIMIT, true]);
+      const pages = await Promise.all(
+        [1, 2, 3].map((page) => selectCustomers(tx, nickname, 'name', page)),
+      );
+      expect(pages.map((page) => page.rows.length)).toEqual([ADMIN_PAGE_SIZE, ADMIN_PAGE_SIZE, 2]);
+      expect(pages[0]).toMatchObject({ total: total + 1, pickable: total, page: 1, pageCount: 3 });
+      expect(pages.flatMap((page) => page.rows.map((row) => row.customerId)).toSorted()).toEqual(
+        rows.map((row) => row.id).toSorted(),
+      );
+      // 없는 쪽을 달라고 하면 마지막 쪽이다
+      expect((await selectCustomers(tx, nickname, 'name', 99)).page).toBe(3);
+
       const picked = (await selectUserPicks(tx, 'customer', nickname)).map((row) => row.id);
       expect(picked.toSorted()).toEqual(
         rows
@@ -173,6 +183,8 @@ describeDb('회원 조회 (실제 DB)', () => {
       await tx.update(owners).set({ withdrawnAt: new Date() }).where(eq(owners.id, ownerIds[1]));
       const picked = await selectUserPicks(tx, 'owner', shopName);
       expect(picked.map((row) => row.id)).toEqual([ownerIds[0]]);
+      // 목록에는 탈퇴한 원장님도 보이지만 고를 수 있는 사람은 한 명이다
+      expect(await selectOwners(tx, shopName)).toMatchObject({ total: 2, pickable: 1 });
     });
   });
 
