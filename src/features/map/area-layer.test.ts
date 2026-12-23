@@ -11,6 +11,8 @@ vi.mock('./area-files', () => ({ loadAreas: vi.fn() }));
 const load = vi.mocked(loadAreas);
 
 const border = { setOptions: vi.fn(), setPath: vi.fn(), setMap: vi.fn() };
+/** 매물이 있는 지역의 둘레. 흰 선과 초록 선 두 개를 같이 흉내 낸다 */
+const outline = { setPath: vi.fn(), setMap: vi.fn() };
 const fill = { setPath: vi.fn(), setMap: vi.fn() };
 
 let level: number;
@@ -32,6 +34,7 @@ const areaMap = (lat: number): AreaMap => ({
   borders: [
     { points: line(lat), bounds: { sw: line(lat)[0], ne: line(lat)[1] }, sides: ['4127152000'] },
   ],
+  coasts: [],
   areas: [],
 });
 /** 불러온 자료로 그리기가 끝날 때까지 */
@@ -48,8 +51,9 @@ beforeEach(() => {
         Polygon: function Polygon() {
           return fill;
         },
-        Polyline: function Polyline() {
-          return border;
+        // 얇은 경계선이 맨 아래(zIndex 1)이고, 둘레의 흰 선과 초록 선이 그 위다
+        Polyline: function Polyline({ zIndex }: { zIndex: number }) {
+          return zIndex === 1 ? border : outline;
         },
         LatLng: function LatLng(lat: number, lng: number) {
           return { lat, lng };
@@ -96,6 +100,30 @@ describe('지도에 경계 그리기 (C-201, 12/19 회의)', () => {
     expect(border.setOptions).toHaveBeenLastCalledWith(AREA_BORDER.gu);
   });
 
+  it('구 단계에서 매물이 있는 구의 선은 얇은 경계선 대신 또렷한 둘레로 그리고, 동 단계에서는 둘레를 지운다', async () => {
+    const [point] = line(37.3);
+    const bounds = { sw: point, ne: line(37.3)[1] };
+    const gu: AreaMap = {
+      borders: [{ points: line(37.3), bounds, sides: ['41273'] }],
+      coasts: [],
+      areas: [{ code: '41273', rings: [line(37.3)], bounds }],
+    };
+    load.mockResolvedValueOnce([gu]).mockResolvedValueOnce([areaMap(37.25)]);
+    const layer = createAreaLayer(map);
+    level = 7;
+    layer.update([{ shopId: '1', name: '샵', ...point, slotCount: 1, sigunguCode: '41273' }]);
+    await settle();
+    // 흰 선과 초록 선이 같은 자리를 그린다
+    expect(outline.setPath.mock.calls).toEqual([[[line(37.3)]], [[line(37.3)]]]);
+    expect(border.setPath).toHaveBeenLastCalledWith([]);
+
+    level = 6;
+    layer.update();
+    await settle();
+    expect(outline.setPath).toHaveBeenLastCalledWith([]);
+    expect(border.setPath).toHaveBeenLastCalledWith([line(37.25)]);
+  });
+
   it('지도를 떠나면 경계를 지우고, 그 뒤에 자료가 와도 그리지 않는다', async () => {
     const late = Promise.withResolvers<AreaMap[]>();
     load.mockReturnValueOnce(late.promise);
@@ -106,6 +134,7 @@ describe('지도에 경계 그리기 (C-201, 12/19 회의)', () => {
     await settle();
     expect(border.setPath).not.toHaveBeenCalled();
     expect(border.setMap).toHaveBeenCalledExactlyOnceWith(null);
+    expect(outline.setMap.mock.calls).toEqual([[null], [null]]);
     expect(fill.setMap).toHaveBeenCalledExactlyOnceWith(null);
   });
 });
