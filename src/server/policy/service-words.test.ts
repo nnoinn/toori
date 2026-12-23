@@ -219,10 +219,12 @@ describe('검색어 한 낱말 넓히기 (C-210)', () => {
     // 종류 안의 한 가지: 이름에 그 말이 있는 매물이 딱 맞고, 같은 종류는 비슷한 결과다
     ['뿌염', { names: ['뿌염', '뿌리염색'], types: [], similarTypes: ['color'] }],
     ['뿌리', { names: ['뿌리', '뿌염'], types: [], similarTypes: ['color'] }],
-    // 띄어 적은 '새치 커버'·'투 블럭'·'투 블록'의 뒷말도 붙여 적은 것처럼 찾는다
-    ['커버', { names: ['커버', '새치염색'], types: [], similarTypes: [] }],
-    ['블럭', { names: ['블럭', '투블록'], types: [], similarTypes: [] }],
-    ['블록', { names: ['블록', '투블럭'], types: [], similarTypes: [] }],
+    // 띄어 적은 '새치 커버'·'투 블럭'·'투 블록'의 뒷말도 붙여 적은 것처럼 찾는다. 적은 말로는 종류를 몰라서 넓힌 말로 본다
+    ['커버', { names: ['커버', '새치염색'], types: [], similarTypes: ['color'] }],
+    ['블럭', { names: ['블럭', '투블록'], types: [], similarTypes: ['cut'] }],
+    ['블록', { names: ['블록', '투블럭'], types: [], similarTypes: ['cut'] }],
+    // 앞말 '투'에도 종류가 있어야 '투 블럭'의 비슷한 결과에 커트가 나온다(낱말마다 맞아야 한다)
+    ['투', { names: ['투'], types: [], similarTypes: ['cut'] }],
     ['매직', { names: ['매직', '스트레이트'], types: [], similarTypes: ['perm'] }],
     ['새치염색', { names: SAECHI, types: [], similarTypes: ['color'] }],
     // 남자/남성, 컷/커트를 둘 다 바꿔서 '남성 커트'도 딱 맞게 찾는다
@@ -234,11 +236,13 @@ describe('검색어 한 낱말 넓히기 (C-210)', () => {
     // '펌'이 들어 있어도 속눈썹 말이 없으면 속눈썹 펌이 아니다
     ['다운펌', { names: ['다운펌', '다운파마', '다운퍼머'], types: [], similarTypes: ['perm'] }],
     ['네일아트', { names: ['네일아트'], types: [], similarTypes: ['gel_nail'] }],
-    // 미용실에서도 쓰는 말(컬러·펌·케어)이 들어 있어도 네일·속눈썹 말이 있으면 그쪽 종류다
+    // 미용실에서도 쓰는 말(컬러·펌·케어)이 들어 있어도 네일·속눈썹 말이 있으면 그쪽 종류다.
+    // 적은 말로 종류가 나오면 넓힌 말('원염색' → 염색)로는 보지 않는다
     ['원컬러', { names: ['원컬러', '원염색', '원칼라'], types: [], similarTypes: ['gel_nail'] }],
     ['손톱케어', { names: ['손톱케어'], types: [], similarTypes: ['nail_care'] }],
     ['래쉬펌', { names: LASH_PERM, types: ['lash_perm'], similarTypes: [] }],
     ['제거', { names: ['제거', '오프'], types: [], similarTypes: ['nail_care'] }],
+    ['오프', { names: ['오프', '제거'], types: [], similarTypes: ['nail_care'] }],
     // 두 업종에서 쓰는 말
     ['케어', { names: ['케어'], types: ['nail_care'], similarTypes: ['clinic'] }],
     // '기타'에 드는 말은 비슷한 결과를 넓히지 않는다(기타끼리는 비슷하지 않다)

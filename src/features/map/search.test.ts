@@ -221,6 +221,34 @@ describe('비슷한 결과 (C-210, 12/22 nnoinn)', () => {
     ).toBe(false);
   });
 
+  it("'새치 커버'·'투 블럭'처럼 띄어 써도 붙여 쓴 것과 같은 매물이 딱 맞고, 같은 매물이 비슷한 결과다", () => {
+    const menus = [
+      ['새치 염색', 'color'],
+      ['뿌리 염색', 'color'],
+      ['남성 투블럭', 'cut'],
+      ['투블록 커트', 'cut'],
+      ['여성 커트', 'cut'],
+      ['디지털 펌', 'perm'],
+    ] as const;
+    const found = (text: string, match?: SearchMatch) =>
+      menus
+        .filter(([menuName, serviceType]) =>
+          matchesSearchKeyword(
+            { ...parseSearchKeyword(text)!, match },
+            { shopName: '샘플 헤어', menuName, serviceType },
+          ),
+        )
+        .map(([menuName]) => menuName);
+    for (const text of ['새치커버', '새치 커버']) {
+      expect(found(text), text).toEqual(['새치 염색']);
+      expect(found(text, similar), text).toEqual(['뿌리 염색']);
+    }
+    for (const text of ['투블럭', '투 블럭', '투블록', '투 블록']) {
+      expect(found(text), text).toEqual(['남성 투블럭', '투블록 커트']);
+      expect(found(text, similar), text).toEqual(['여성 커트']);
+    }
+  });
+
   it('낱말 N개 이상(atLeast): 딱 맞는 낱말 수로 세고, 그 말이 들어가는 종류는 세지 않는다', () => {
     const handaeCut = { ...cut, shopName: '샘플 한대앞' };
     const digital = { shopName: '샘플 중앙', menuName: '디지털 펌', serviceType: 'perm' };
