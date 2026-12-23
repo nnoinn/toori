@@ -63,7 +63,7 @@ export function formatKstDate(date: Date): string {
 
 /** 선택 동의 이름(동의 문구 1·6·7장, #267). 가입·내 정보·처리 결과가 같이 쓴다 */
 export const OPTIONAL_CONSENT_NAMES: Record<OptionalConsentType, string> = {
-  interest_alert: '관심 동네·관심 샵 새 매물 알림',
+  interest_alert: '관심 동네·팔로우한 샵 새 매물 알림',
   marketing: '이벤트·혜택 소식',
   // 조건 알림(C-604)의 '밤 9시~아침 8시에도 받기'. 화면 제목은 '야간 알림 수신 동의'(동의 문구 7-1, 12/7 nnoinn)
   night_alert: '야간 알림',

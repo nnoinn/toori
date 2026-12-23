@@ -169,7 +169,7 @@ export function ShopLinkButtons({ shop }: { shop: DetailShop }) {
   );
 }
 
-/** 샵 정보(원장님 프로필): 이름·찜, 주소·작은 지도·길찾기, 전화, 외부 링크, [샵 프로필 보기]. 시간대 상세가 쓴다 */
+/** 샵 정보(원장님 프로필): 이름·[팔로우], 주소·작은 지도·길찾기, 전화, 외부 링크, [샵 프로필 보기]. 시간대 상세가 쓴다 */
 export function ShopInfoSection({
   shop,
   favorite,
@@ -177,11 +177,11 @@ export function ShopInfoSection({
   returnPath,
 }: {
   shop: DetailShop;
-  /** 이 샵을 찜했는지(#215). 고객으로 로그인하지 않았으면 false */
+  /** 이 샵을 팔로우했는지(#215, C-211). 고객으로 로그인하지 않았으면 false */
   favorite: boolean;
-  /** 관심 동네·관심 샵 새 매물 알림에 동의했는지(찜 버튼의 동의 권유) */
+  /** 관심 동네·팔로우한 샵 새 매물 알림에 동의했는지([팔로우] 버튼의 동의 권유) */
   interestAlertAgreed: boolean;
-  /** 찜하다 로그인·약관 동의로 갔을 때 돌아올 주소(지금 상세) */
+  /** 팔로우하다 로그인·약관 동의로 갔을 때 돌아올 주소(지금 상세) */
   returnPath: string;
 }) {
   return (
@@ -191,7 +191,7 @@ export function ShopInfoSection({
       aria-label="샵 정보"
       className="mx-4 gap-3 px-4 text-base md:col-start-1 md:row-start-2 md:mx-0 md:p-5"
     >
-      {/* 폰에서는 찜 동의 안내가 샵 이름 옆이 아니라 아래 줄을 다 쓰게 줄을 넘긴다(favorite-button.tsx) */}
+      {/* 폰에서는 팔로우 동의 안내가 샵 이름 옆이 아니라 아래 줄을 다 쓰게 줄을 넘긴다(favorite-button.tsx) */}
       <div className="flex items-start justify-between gap-3 max-md:flex-wrap">
         <h2 className="font-semibold max-md:min-w-0 max-md:flex-1">{shop.name}</h2>
         <FavoriteButton
