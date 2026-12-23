@@ -103,16 +103,15 @@ describe('운영자 이용 매뉴얼', () => {
   });
 
   // 운영자 화면의 글이 바뀌면 실패해서, 매뉴얼을 같은 PR에서 보게 한다(12/23 nnoinn). 사진은 머지 뒤 저절로 새로 찍힌다
-  it.each([...screenTexts()])(
-    '화면의 글이 바뀌면 매뉴얼을 다시 본다: %s',
-    async (screen, texts) => {
+  for (const [screen, texts] of screenTexts()) {
+    it(`화면의 글이 바뀌면 매뉴얼을 다시 본다: ${screen}`, async () => {
       const text = `${sorted(new Set(texts)).join('\n')}\n`;
       await expect(
         text,
         `운영자 화면(${screen})의 글이 바뀌었어요. src/app/admin/manual/manual.ts의 설명과 사진에 표시할 이름(at)이 아직 맞는지 보고 고친 뒤, npm run manual:texts로 바뀐 글을 남겨 주세요`,
       ).toMatchFileSnapshot(`./screen-texts/${screen}.txt`);
-    },
-  );
+    });
+  }
 
   it('[ ] 안에 적은 버튼과 칸 이름이 운영자 화면에 그대로 있다', () => {
     const code = readAdminScreens();
