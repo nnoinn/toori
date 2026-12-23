@@ -18,10 +18,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { PhotoFrame } from '@/components/ui/photo-frame';
 import { SortableList } from '@/components/ui/sortable-list';
 import { EmptyState } from '@/components/ui/state';
 import { Textarea } from '@/components/ui/textarea';
+import { DesignerAvatar } from '@/features/designer-profile/designer-avatar';
 import { DESIGNER_INTRO_MAX, DESIGNER_NAME_MAX, DESIGNER_TITLE_MAX } from '@/server/policy';
 import { shopImageUrl } from '@/server/storage/browser';
 import { createShopImageUploadUrl } from '@/server/storage/upload';
@@ -232,11 +232,10 @@ export function DesignerManager({
 function DesignerSummary({ designer }: { designer: DesignerItem }) {
   return (
     <div className="flex min-w-0 flex-1 items-center gap-3">
-      <PhotoFrame
-        src={designer.photoPath ? shopImageUrl(designer.photoPath) : null}
-        alt={`${designer.name} 사진`}
+      <DesignerAvatar
+        photoUrl={designer.photoPath ? shopImageUrl(designer.photoPath) : null}
         sizes="48px"
-        className="size-12 shrink-0 rounded-full"
+        className="size-12"
       />
       <div className="flex min-w-0 flex-col gap-1">
         <span className="truncate font-semibold">{designerLabel(designer)}</span>
