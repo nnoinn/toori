@@ -199,7 +199,12 @@ export function WindowPicker({
                 {title ? (
                   <p className="pt-1 text-xs font-medium text-muted-foreground">
                     {profile ? (
-                      <DesignerNameButton designer={profile} name={title} size="sm" />
+                      <DesignerNameButton
+                        designer={profile}
+                        name={title}
+                        size="sm"
+                        exceptKey={`window:${window.windowId}`}
+                      />
                     ) : (
                       title
                     )}

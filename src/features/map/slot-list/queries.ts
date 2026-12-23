@@ -42,6 +42,7 @@ import { containsPattern, SEARCH_SPACES, type SearchKeyword, searchTerms } from 
 import type { LatLng, MapBounds, MapShop } from '../types';
 import { slotBadges } from './badges';
 import { encodeCursor, SLOT_PAGE_SIZE, type SlotCursor } from './cursor';
+import { keepDesignerWindows } from './designer-windows';
 import { shopImageUrl } from './image-url';
 import { addWindowPins, type Keyed, mergePage, mergeRanked, type SortKey } from './merge';
 import type { SlotSort } from './sort';
@@ -303,6 +304,8 @@ export type SlotPageQuery = VisibleSlotQuery & {
   cursor: SlotCursor | null;
   /** 마커를 눌러 고른 샵. 없으면 영역 안 전체 */
   shopId: string | null;
+  /** 그 디자이너 매물만(C-312 샵 프로필 칩·디자이너 창). 없으면 모든 디자이너 */
+  designerId?: string | null;
 };
 
 /** 최신순의 게시 시각. DB의 시각은 백만분의 1초까지, 커서(ISO)는 천분의 1초까지라 같은 자리로 잘라 비교한다 */
@@ -378,13 +381,14 @@ export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promis
       .where(
         and(
           visibleSlotConditions(query),
+          query.designerId ? eq(slots.designerId, query.designerId) : undefined,
           query.shopId ? eq(slots.shopId, query.shopId) : undefined,
           cursor ? afterCursor(query.sort, distance, cursor) : undefined,
         ),
       )
       .orderBy(...sortOrder(query.sort, distance))
       .limit(SLOT_PAGE_SIZE + 1),
-    visibleWindows(db, query),
+    visibleWindows(db, query).then((found) => keepDesignerWindows(db, found, query.designerId)),
   ]);
   const windows = query.shopId
     ? areaWindows.filter((window) => window.shopId === query.shopId)

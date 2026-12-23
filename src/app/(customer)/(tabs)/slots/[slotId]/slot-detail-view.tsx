@@ -127,7 +127,11 @@ export function SlotDetailView({
                   <span className="font-normal text-muted-foreground">
                     {' '}
                     <span aria-hidden>·</span>{' '}
-                    <DesignerNameButton designer={slot.designer} name={menu.designerName} />
+                    <DesignerNameButton
+                      designer={slot.designer}
+                      name={menu.designerName}
+                      exceptKey={`slot:${slot.slotId}`}
+                    />
                   </span>
                 </span>
               ) : (
