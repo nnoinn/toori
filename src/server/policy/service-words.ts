@@ -160,12 +160,16 @@ const SYNONYMS: readonly (readonly string[])[] = [
 /** 한 낱말을 넓힌 말의 최대 개수. 묶음의 말을 길게 이어 적어도 조회 조건이 끝없이 늘지 않게 한다 */
 const MAX_VARIANTS = 16;
 
-/** 띄어 적으면 한쪽 말만 남는 것. '뿌리 염색'으로 '뿌염'을, '새치 커버'로 '새치염색'을, '투 블럭'으로 '투블록'을 찾게 한다 */
+/**
+ * 띄어 적으면 한쪽 말만 남는 것. '뿌리 염색'으로 '뿌염'을, '새치 커버'로 '새치염색'을, '투 블럭'으로 '투블록'을 찾게 한다.
+ * '투'는 종류를 알려 주려고 둔다. 없으면 '투 블럭'의 비슷한 결과에 다른 커트가 나오지 않는다
+ */
 const ALSO: ReadonlyMap<string, readonly string[]> = new Map([
   ['뿌리', ['뿌염']],
   ['커버', ['새치염색']],
   ['블럭', ['투블록']],
   ['블록', ['투블럭']],
+  ['투', ['투블럭']],
 ]);
 
 const HAIR_TYPES = SERVICE_TYPES_BY_CATEGORY.hair.map((type) => type.key);
@@ -190,7 +194,10 @@ export type SearchTerm = {
   names: string[];
   /** 적은 말이 종류를 뜻하면 그 종류. 이 종류의 매물은 딱 맞는 결과다(컷 → 커트, 네일 → 젤네일·케어·페디) */
   types: ServiceType[];
-  /** 적은 말이 들어가는 종류. 딱 맞는 결과 아래 '비슷한 결과'에 쓴다(뿌염 → 염색, 매직 → 펌) */
+  /**
+   * 적은 말이 들어가는 종류. 딱 맞는 결과 아래 '비슷한 결과'에 쓴다(뿌염 → 염색, 매직 → 펌).
+   * 적은 말로 종류를 모를 때만 넓힌 말로 본다(커버 → 새치염색 → 염색, 12/23 nnoinn)
+   */
   similarTypes: ServiceType[];
 };
 
@@ -215,6 +222,13 @@ function swapSynonyms(word: string): string[] {
   return variants;
 }
 
+/** 그 말이 들어가는 종류. 네일·속눈썹 말이 있으면 그쪽 업종부터 본다. 아는 낱말이 없으면 null */
+function typeOfWord(word: string): ServiceType | null {
+  return NAIL_LASH_HINT.test(word)
+    ? (matchRules('nail_lash', word) ?? matchRules('hair', word))
+    : (matchRules('hair', word) ?? matchRules('nail_lash', word));
+}
+
 /**
  * 검색어 한 낱말을 비슷한 말로 넓힌다(C-210). 빈칸으로 나눈 낱말마다 부른다.
  * 예: '뿌염' → 이름에서 '뿌염'·'뿌리염색', 비슷한 종류 염색
@@ -235,10 +249,8 @@ export function searchTermsOf(word: string): SearchTerm {
     .map((type) => type.key);
   const types = [...new Set<ServiceType>([...labeled, ...(WHOLE_WORDS.get(typed) ?? [])])];
 
-  const order: ShopCategory[] = NAIL_LASH_HINT.test(typed)
-    ? ['nail_lash', 'hair']
-    : ['hair', 'nail_lash'];
-  const similar = order.map((category) => matchRules(category, typed)).find((type) => type);
+  // all의 첫 번째가 적은 말이라, 적은 말로 종류가 나오면 넓힌 말은 보지 않는다
+  const similar = all.map(typeOfWord).find((type) => type);
   const others: readonly ServiceType[] = Object.values(OTHER_TYPES);
   const similarTypes =
     similar && !types.includes(similar) && !others.includes(similar) ? [similar] : [];
