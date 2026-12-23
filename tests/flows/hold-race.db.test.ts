@@ -36,7 +36,7 @@ vi.mock('@/server/notifications/send-web-push', async () => (await import('./fak
 
 const kst = (dateTime: string) => new Date(`${dateTime}+09:00`);
 
-/** 서비스는 11/5(목) 15:00~16:00(시작 29시간 전이라 임박·환불 불가 배지는 없다). 게시는 시작 48시간 전(S-204) */
+/** 서비스는 11/5(목) 15:00~16:00(시작 29시간 전이라 환불 불가 배지는 없다). 게시는 시작 48시간 전(S-204) */
 const SLOT_TIMES = {
   startAt: kst('2026-11-05T15:00:00'),
   endAt: kst('2026-11-05T16:00:00'),
