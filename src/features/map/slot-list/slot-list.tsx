@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { cn } from 'cn';
 
@@ -52,9 +52,27 @@ const FRAME_CLASS = {
   panel: 'overflow-hidden border-y bg-card md:border-b-0',
 } as const;
 
+/** 고른 정렬을 다 보이게 밀 때 줄 끝과 두는 사이(px). 폰의 줄 여백(px-4)과 같다 */
+const SORT_TAB_MARGIN = 16;
+
 /** 정렬 탭 (C-205). 고른 정렬은 주소창에 저장한다 */
 export function SortTabs({ sort }: { sort: SlotSort }) {
   const router = useRouter();
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  // 폰에서는 줄이 화면보다 넓어서 고른 정렬이 끝에서 잘릴 수 있다. 처음 그릴 때와 바꿀 때 다 보일 만큼만 이 줄을 옆으로 민다.
+  // scrollIntoView는 페이지나 지도 아래 목록까지 위아래로 움직일 수 있어서(내려 보다가 뒤로 왔을 때 등) 쓰지 않는다
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    const tab = row?.querySelector('[aria-selected="true"]');
+    if (!row || !tab) return;
+    const rowBox = row.getBoundingClientRect();
+    const tabBox = tab.getBoundingClientRect();
+    const hiddenRight = tabBox.right + SORT_TAB_MARGIN - rowBox.right;
+    const hiddenLeft = rowBox.left + SORT_TAB_MARGIN - tabBox.left;
+    if (hiddenRight > 0) row.scrollLeft += hiddenRight;
+    else if (hiddenLeft > 0) row.scrollLeft -= hiddenLeft;
+  }, [sort]);
 
   function select(next: SlotSort) {
     if (next === sort) return;
@@ -68,6 +86,7 @@ export function SortTabs({ sort }: { sort: SlotSort }) {
     // 다섯 개가 한 줄이다. 칸이 좁으면(PC 지도 옆 목록 400px) 버튼 여백을 줄여 다 보이게 하고, 더 좁은 폰에서는 옆으로 밀어 본다
     <div className="@container">
       <div
+        ref={rowRef}
         role="tablist"
         aria-label="정렬"
         // -my-1 py-1: 옆으로 미는 칸은 밖으로 나간 것을 자른다. 키보드 초점 테두리가 잘리지 않게 위아래 자리를 둔다
