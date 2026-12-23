@@ -42,3 +42,12 @@ export function sellerInfoRows(seller: SellerInfo): { label: string; value: stri
     { label: '연락처', value: seller.phone },
   ];
 }
+
+/**
+ * 샵 프로필 '지금 매물'의 디자이너 버튼 줄을 보일지(C-312). 보이는 디자이너가 두 명 이상이거나 디자이너가 골라져 있을 때.
+ * 한 명뿐인 샵은 눌러도 거의 같은 목록이라 평소에는 숨기고, [샵 프로필에서 더 보기]로 와서 골라져 있으면
+ * '정하지 않음' 매물이 빠진 것을 알고 [전체]로 돌아갈 수 있게 보여 준다
+ */
+export function shouldShowDesignerFilter(visibleCount: number, selectedId: string | null): boolean {
+  return visibleCount >= 2 || selectedId !== null;
+}

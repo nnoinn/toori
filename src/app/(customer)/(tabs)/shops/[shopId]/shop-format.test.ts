@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { pickDesignerFilter, sellerInfoRows, shopProfilePath } from './shop-format';
+import {
+  pickDesignerFilter,
+  sellerInfoRows,
+  shopProfilePath,
+  shouldShowDesignerFilter,
+} from './shop-format';
 import type { SellerInfo } from './types';
 
 // 샵 프로필의 주소와 판매자 정보 줄 (C-309)
@@ -39,6 +44,14 @@ describe('샵 프로필 디자이너 거르기 주소 (C-312)', () => {
     expect(pickDesignerFilter(visible, [JISU, JISU])).toBeNull();
     expect(pickDesignerFilter(visible, undefined)).toBeNull();
     expect(pickDesignerFilter([], JISU)).toBeNull();
+  });
+
+  it('버튼 줄은 보이는 디자이너가 두 명 이상이거나 디자이너가 골라져 있을 때만 보인다(한 명뿐인 샵은 [더 보기]로 왔을 때만)', () => {
+    expect(shouldShowDesignerFilter(2, null)).toBe(true);
+    expect(shouldShowDesignerFilter(3, JISU)).toBe(true);
+    expect(shouldShowDesignerFilter(1, JISU)).toBe(true);
+    expect(shouldShowDesignerFilter(1, null)).toBe(false);
+    expect(shouldShowDesignerFilter(0, null)).toBe(false);
   });
 });
 

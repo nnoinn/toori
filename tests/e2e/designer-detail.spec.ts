@@ -3,13 +3,14 @@ import { expect, type Locator, test } from '@playwright/test';
 import { type DesignerValue, withDb } from './support/seed';
 
 // 디자이너 프로필(C-312, DESIGNER-09) 손님 화면: 매물 상세 제목과 시간대 상세 디자이너 묶음 제목의 작은 사진·이름 버튼.
-// 창 안 지금 올라온 매물(3개까지, 지금 보는 매물은 뺀다)과 [샵 프로필에서 더 보기]로 가는 샵 프로필 디자이너 거르기(DESIGNER-14)도 본다.
+// 창 안 지금 매물(3개까지, 지금 보는 매물은 뺀다)과 [샵 프로필에서 더 보기]로 가는 샵 프로필 디자이너 거르기(DESIGNER-14)도 본다.
 // 시드에는 디자이너가 없어서, 안산시 단원구 시드 매물·시간대(designer-name.spec.ts와 같은 것)에 테스트 디자이너를 넣고 본다.
 // 보이는 디자이너는 누르면 프로필 창이 열리고, 숨긴 디자이너(샵을 그만둔 디자이너)는 이름만 보인다.
 // E2E의 로컬 Supabase는 Storage를 꺼 두어서 사진은 넣지 않는다(기본 그림). 끝나면 매물·서비스를 되돌리고 디자이너를 지운다
 const PREFIX = 'E2E ';
 const JIAN = 'E2E 지안';
 const ROUN = 'E2E 로운';
+const HARU = 'E2E 하루';
 const JIAN_INTRO = '단발 커트를 주로 해요.\n주말 오후가 여유 있어요.';
 
 // 실패해서 다시 돌 때(GitHub 검사는 한 번 더 돈다) 같은 이름이 남아 겹치지 않게, 매물·서비스를 먼저 비우고 지운다
@@ -99,7 +100,7 @@ test('시간대 상세: 보이는 디자이너 묶음 제목은 작은 사진과
 
 // 화면이 막 열려 버튼이 아직 동작하기 전에 누르면 클릭이 사라질 때가 있다(guide.spec.ts와 같은 문제).
 // 그래서 창이 뜰 때까지 다시 누른다. 창이 이미 떠 있으면 누르지 않는다
-test('디자이너 창의 지금 올라온 매물: 지금 보는 매물은 빼고 3개까지, 더 있으면 [샵 프로필에서 더 보기]로 그 디자이너가 골라진 샵 프로필 지금 매물로 간다', async ({
+test('디자이너 창의 지금 매물: 지금 보는 매물은 빼고 줄에 디자이너 이름 없이 3개까지, 더 있으면 [샵 프로필에서 더 보기]로 그 디자이너가 골라진 샵 프로필 지금 매물로 간다', async ({
   page,
 }) => {
   const shop = await danwonSeedShopSlots();
@@ -116,8 +117,10 @@ test('디자이너 창의 지금 올라온 매물: 지금 보는 매물은 빼�
       page.getByRole('heading', { level: 2 }).getByRole('button', { name: JIAN }),
       profile,
     );
-    const rows = profile.getByRole('region', { name: '지금 올라온 매물' }).getByRole('list');
+    const rows = profile.getByRole('region', { name: '지금 매물' }).getByRole('list');
     await expect(rows.getByRole('link')).toHaveCount(3);
+    // 그 디자이너의 창이라 줄에 디자이너 이름을 다시 쓰지 않는다
+    await expect(rows.getByRole('link').filter({ hasText: JIAN })).toHaveCount(0);
     await expect(rows.locator(`a[href="/slots/${current.id}"]`)).toHaveCount(0);
 
     await profile.getByRole('link', { name: '샵 프로필에서 더 보기' }).click();
@@ -129,16 +132,22 @@ test('디자이너 창의 지금 올라온 매물: 지금 보는 매물은 빼�
     await expect(shopSlots).toHaveCount(5);
     await expect(shopSlots.filter({ hasNotText: JIAN })).toHaveCount(0);
 
-    // [전체]를 누르면 그 샵의 지금 매물이 모두(6개 넘게) 보인다
+    // [전체]를 누르면 그 샵의 지금 매물이 모두(6개 넘게) 보이고, 보이는 디자이너가 한 명뿐이라 버튼 줄은 숨는다
     await filter.getByRole('link', { name: '전체', exact: true }).click();
     await expect(page).not.toHaveURL(/designer=/);
+    await expect(filter).toHaveCount(0);
+    await expect(async () => {
+      expect(await shopSlots.count()).toBeGreaterThan(5);
+    }).toPass({ timeout: 15_000 });
+
+    // 보이는 디자이너가 두 명이 되면 평소에도 버튼 줄이 보이고 [전체]가 골라져 있다
+    await insertDesigner(shop!.shopId, HARU, {});
+    await page.reload();
     await expect(filter.getByRole('link', { name: '전체', exact: true })).toHaveAttribute(
       'aria-current',
       'true',
     );
-    await expect(async () => {
-      expect(await shopSlots.count()).toBeGreaterThan(5);
-    }).toPass({ timeout: 15_000 });
+    await expect(filter.getByRole('link', { name: HARU })).toBeVisible();
   } finally {
     for (const slot of shop!.slots) await setSlotDesigner(slot.id, slot.designer);
   }

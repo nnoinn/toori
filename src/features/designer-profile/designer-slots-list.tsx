@@ -11,9 +11,11 @@ import { shopProfilePath } from '@/app/(customer)/(tabs)/shops/[shopId]/shop-for
 
 import { loadDesignerSlots } from './actions';
 import type { DesignerSlots } from './designer-slots';
+import { withoutDesignerName } from './slot-rows';
 
 export const DESIGNER_SLOTS_TEXTS = {
-  title: '지금 올라온 매물',
+  // 샵 프로필 '지금 매물'과 같은 이름(같은 것을 두 이름으로 부르지 않는다)
+  title: '지금 매물',
   empty: '지금 올라온 매물이 없어요',
   failed: '매물을 불러오지 못했어요',
   more: '샵 프로필에서 더 보기',
@@ -25,8 +27,8 @@ type State =
   | ({ status: 'done'; serverNow: string } & DesignerSlots);
 
 /**
- * 디자이너 프로필 창 안 '지금 올라온 매물'(C-312). 창이 열릴 때 그려지므로 그때 서버에서 부른다.
- * 줄은 샵 프로필 '지금 매물'과 같은 줄이고, 시작이 가까운 순서로 3개까지다. 더 있으면 샵 프로필의
+ * 디자이너 프로필 창 안 '지금 매물'(C-312). 창이 열릴 때 그려지므로 그때 서버에서 부른다.
+ * 줄은 샵 프로필 '지금 매물'과 같은 줄(디자이너 이름만 뺀다)이고, 시작이 가까운 순서로 3개까지다. 더 있으면 샵 프로필의
  * 그 디자이너 매물로 가는 글자 링크를 둔다. 줄이나 링크를 누르면 onNavigate로 창을 닫는다
  */
 export function DesignerSlotsList({
@@ -80,7 +82,7 @@ export function DesignerSlotsList({
         >
           {state.items.map((item) => (
             <li key={listItemKey(item)}>
-              <ShopSlotRow item={item} serverNow={state.serverNow} />
+              <ShopSlotRow item={withoutDesignerName(item)} serverNow={state.serverNow} />
             </li>
           ))}
         </ul>

@@ -19,7 +19,10 @@ import {
 import { DetailTabs } from '@/features/slot-detail/detail-tabs';
 import { FavoriteButton } from '@/app/(customer)/(tabs)/slots/[slotId]/favorite-button';
 import { ReportLink } from '@/app/(customer)/(tabs)/slots/[slotId]/report-link';
-import { sellerInfoRows } from '@/app/(customer)/(tabs)/shops/[shopId]/shop-format';
+import {
+  sellerInfoRows,
+  shouldShowDesignerFilter,
+} from '@/app/(customer)/(tabs)/shops/[shopId]/shop-format';
 import type { ShopProfile } from '@/app/(customer)/(tabs)/shops/[shopId]/types';
 
 import { SHOP_DESIGNERS_TAB, shopProfileTabs } from './profile-tabs';
@@ -91,7 +94,7 @@ export function ShopProfileView({
         <DetailTabs tabs={shopProfileTabs(designers.length > 0)} followScroll={!preview} />
 
         <DetailSection id="shop-slots" title="지금 매물">
-          {!preview && designers.length > 0 ? (
+          {!preview && shouldShowDesignerFilter(designers.length, selectedDesignerId) ? (
             <DesignerFilter
               shopId={profile.shop.shopId}
               designers={designers}
