@@ -99,6 +99,17 @@ async function connectMember({ designer }: { designer: boolean }): Promise<strin
   });
 }
 
+/** dedupe_key가 맞는 알림 제목(먼저 보낸 순서). like 무늬를 받는다 */
+async function notificationTitles(dedupeKey: string): Promise<string[]> {
+  const rows = await withDb(
+    (sql) => sql<{ title: string }[]>`
+      select payload->>'title' as title from notifications
+      where dedupe_key like ${dedupeKey}
+      order by created_at`,
+  );
+  return rows.map((row) => row.title);
+}
+
 function memberRow(page: Page) {
   return page
     .getByRole('list', { name: '연결된 계정' })
@@ -137,13 +148,10 @@ test('원장님이 디자이너 계정에 매니저를 주고 빼면 역할이 �
   await expect(managerSwitch).not.toBeChecked();
   await expect(row).not.toContainText('· 매니저');
 
-  const titles = await withDb(
-    (sql) => sql<{ title: string }[]>`
-      select title from notifications
-      where dedupe_key like ${`member.manager_changed:owner:${memberId}:%`}
-      order by created_at`,
-  );
-  expect(titles.map((n) => n.title)).toEqual(['매니저가 됐어요', '매니저에서 빠졌어요']);
+  // 알림은 응답 뒤에 보내서(sendAfterResponse) 잠깐 기다린다. 제목은 payload에 있다
+  await expect
+    .poll(() => notificationTitles(`member.manager_changed:owner:${memberId}:%`))
+    .toEqual(['매니저가 됐어요', '매니저에서 빠졌어요']);
 
   // 4. [내보내기] → '디자이너도 숨기기'가 켜진 채, 같이 숨기는 메뉴와 판매 전 매물 고르기([모두 마감] 기본)
   await row.getByRole('button', { name: `${NAME} 내보내기` }).click();
@@ -179,23 +187,23 @@ test('원장님이 디자이너 계정에 매니저를 주고 빼면 역할이 �
         designerHidden: boolean;
         menuHidden: boolean;
         closed: string[];
-        removedTitle: string | null;
       }[]
     >`
       select
         (select end_reason from shop_members where id = ${memberId}) as "endReason",
         (select hidden_at is not null from designers where name = ${DESIGNER}) as "designerHidden",
         (select hidden_at is not null from menus where name = ${MENU}) as "menuHidden",
-        array(select close_reason from slots where menu_name = ${MENU} and status = 'closed') as closed,
-        (select title from notifications where dedupe_key = ${`member.removed:owner:${memberId}`}) as "removedTitle"`,
+        array(select close_reason from slots where menu_name = ${MENU} and status = 'closed') as closed`,
   );
   expect(after[0]).toEqual({
     endReason: 'removed',
     designerHidden: true,
     menuHidden: true,
     closed: ['designer_hidden'],
-    removedTitle: expect.stringContaining('연결이 끝났어요'),
   });
+  await expect
+    .poll(() => notificationTitles(`member.removed:owner:${memberId}`))
+    .toEqual([expect.stringContaining('연결이 끝났어요')]);
 });
 
 test('디자이너가 없는 매니저는 스위치가 켜진 채 잠겨 있고, 내보내기 창에 숨기기 칸 없이 내보낸다', async ({
