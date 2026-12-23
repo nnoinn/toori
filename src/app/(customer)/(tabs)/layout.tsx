@@ -5,6 +5,7 @@ import { CustomerBottomNav, CustomerTopNav } from '@/components/ui/customer-nav'
 import { NoticeBannerSlot } from '@/components/ui/notice-banner-slot';
 
 import { OnboardingGate } from '../onboarding-gate';
+import { InterestNavLink } from './home/favorites/interest-nav-link';
 import { SlotInterestsProvider } from './home/favorites/slot-interests';
 import { HoldChip, HoldPill, HoldProvider } from './hold-bar';
 import { RatingPrompt } from './rating-prompt';
@@ -21,6 +22,7 @@ import {
 // 화면 높이를 직접 정하는 홈과 폰에서 위에 붙는 칸(매물 상세 탭)도 이 값을 쓴다
 // 알림 종(#371): PC는 위쪽 메뉴 오른쪽 끝. 폰은 아래 메뉴에 두지 않고 홈 화면(/home) 위 오른쪽에만 둔다(11/15 nnoinn).
 // 종은 원장님 화면과 같은 공통 UI(AccountNotificationBell)다
+// 관심 하트(C-211, 12/19 회의 C-213): 홈 바로가기의 [관심]을 옮긴 것. PC는 위쪽 메뉴의 알림 종 왼쪽, 폰은 홈 화면 위 종 왼쪽(종과 같은 자리)
 // 최근 본 매물(C-212): 오른쪽 아래 둥근 사각형 버튼(폰은 아래 메뉴 위). 지금 주소를 읽어서 <Suspense> 안에 둔다
 // 첫 로그인 안내(C-107): 고객 계정으로 처음 들어오면 메뉴가 있는 화면에서 안내 창을 한 번 연다. 로그인 쿠키를 읽어서 <Suspense> 안에 둔다
 // 관심 매물(C-211): 매물 카드의 하트와 매물 상세 [관심 매물]이 같은 값을 쓰게 화면 틀에서 내 관심 매물을 한 번 읽는다
@@ -36,6 +38,7 @@ export default function CustomerTabsLayout({ children }: Readonly<{ children: Re
           actions={
             <>
               <HoldChip />
+              <InterestNavLink />
               <AccountNotificationBell
                 account={CUSTOMER_NOTIFICATION_ACCOUNT}
                 href={NOTIFICATIONS_PATH}

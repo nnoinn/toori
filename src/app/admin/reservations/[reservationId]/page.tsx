@@ -16,6 +16,7 @@ import { isUuid } from '@/lib/uuid';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 import { disputeDeadline, disputeOpensAt, disputeTypes } from '@/server/disputes/rules';
+import { readPausedPeriods } from '@/server/maintenance';
 import { DISPUTE_DEADLINE_BUSINESS_HOURS } from '@/server/policy/dispute';
 import { AUTO_VISIT_AFTER_HOURS } from '@/server/policy/visit';
 import type { ExtraOption } from '@/db/schema/shops';
@@ -115,6 +116,7 @@ async function Detail({ params }: { params: Params }) {
     agreedCancels,
     optionRefundTarget,
     optionRefundRequests,
+    pausedPeriods,
   ] = await Promise.all([
     getRequestNow(),
     readRefundTargetById(reservationId, db),
@@ -123,6 +125,7 @@ async function Detail({ params }: { params: Params }) {
     selectReservationAgreedCancels(db, reservationId),
     readOptionRefundRequestTarget(db, reservationId),
     readOptionRefundRequests(db, reservationId),
+    readPausedPeriods(db, detail.startAt),
   ]);
   const optionRefunds = optionRefundTarget
     ? optionRefundPanels(optionRefundRequests, optionRefundTarget, now)
@@ -150,6 +153,7 @@ async function Detail({ params }: { params: Params }) {
       settlementBundled: detail.settlementBundled,
     },
     now,
+    pausedPeriods,
   );
 
   return (
