@@ -19,6 +19,7 @@ export function VisitActions({
   canRecord,
   summary,
   options,
+  paymentPause,
 }: {
   reservationId: string;
   /** 버튼을 보여줄지(canRecordVisit, 서버 시각 기준) */
@@ -27,6 +28,8 @@ export function VisitActions({
   summary: string;
   /** 손님이 고른 추가 요금 옵션(S-111 ②). 방문 완료 창에서 하지 않은 옵션은 체크를 푼다 */
   options: ChosenOption[];
+  /** 결제 점검 중이면 그 문구(getPaymentPauseLabel), 아니면 null. 옵션을 빼는 방문 완료만 잠근다(#920) */
+  paymentPause: string | null;
 }) {
   const [target, setTarget] = useState<VisitTarget | null>(null);
   const open = (result: VisitResult) => setTarget({ reservationId, summary, result, options });
@@ -43,7 +46,12 @@ export function VisitActions({
           </Button>
         </CardContent>
       ) : null}
-      <VisitConfirmDialog target={target} canRecord={canRecord} onDone={() => setTarget(null)} />
+      <VisitConfirmDialog
+        target={target}
+        canRecord={canRecord}
+        paymentPause={paymentPause}
+        onDone={() => setTarget(null)}
+      />
     </>
   );
 }

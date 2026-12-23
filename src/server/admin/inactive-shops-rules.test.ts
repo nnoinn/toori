@@ -55,7 +55,7 @@ describe('활동이 줄어든 샵 규칙 (A-112)', () => {
     const input = inactiveShopNoticeInput(OWNER_ID, text);
     expect(input).toEqual({
       audience: 'owner',
-      accountId: OWNER_ID,
+      accountIds: [OWNER_ID],
       kind: 'info',
       regionCodes: [],
       categories: [],

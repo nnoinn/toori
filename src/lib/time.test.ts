@@ -6,6 +6,7 @@ import {
   formatHourLabel,
   formatEndTime,
   formatKst,
+  formatKstDate,
   formatKstDateTime,
   formatKstTime,
   hoursUntil,
@@ -54,6 +55,13 @@ describe('formatKst', () => {
   it('"월/일(요일) 시:분" 형식으로 보여준다', () => {
     expect(formatKst(new Date('2026-10-12T06:00:00.000Z'))).toBe('10/12(월) 15:00');
     expect(formatKst(new Date('2026-10-11T23:05:00.000Z'))).toBe('10/12(월) 08:05');
+  });
+
+  it('formatKstDate: 한국 날짜만 "월/일(요일)"이고, 한국 자정이 지나면 다음 날이다', () => {
+    expect(formatKstDate(new Date('2026-10-12T06:00:00.000Z'))).toBe('10/12(월)');
+    // 한국 10/12 23:59:59.999와 10/13 00:00
+    expect(formatKstDate(new Date('2026-10-12T14:59:59.999Z'))).toBe('10/12(월)');
+    expect(formatKstDate(new Date('2026-10-12T15:00:00.000Z'))).toBe('10/13(화)');
   });
 
   it('formatKstTime: 한국 시각만 "HH:MM"', () => {

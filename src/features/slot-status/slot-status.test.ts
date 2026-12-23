@@ -19,8 +19,21 @@ describe('SLOT_STATUS_LABELS', () => {
 });
 
 describe('getSlotStatus', () => {
-  it.each(SLOT_STATUS_CASES)('$name', ({ slot, now, expected }) => {
-    expect(getSlotStatus(slot, now)).toBe(expected);
+  it.each(SLOT_STATUS_CASES)('$name', ({ slot, holdExpiresAt, now, expected }) => {
+    const hold = holdExpiresAt
+      ? { holdCustomerId: 'customer-1', holdExpiresAt }
+      : { holdCustomerId: null, holdExpiresAt: null };
+    expect(getSlotStatus({ ...slot, ...hold }, now)).toBe(expected);
+  });
+
+  it('홀딩 값을 넘기지 않으면 홀딩이 없는 것으로 보고 시작 20분 전부터 마감이다', () => {
+    const slot = {
+      status: 'published' as const,
+      publishAt: at('2026-10-30T12:00:00'),
+      startAt: at('2026-11-01T12:00:00'),
+    };
+    expect(getSlotStatus(slot, at('2026-11-01T11:40:00'))).toBe('closed');
+    expect(getSlotStatus(slot, at('2026-11-01T11:39:59.999'))).toBe('published');
   });
 });
 
@@ -85,6 +98,18 @@ describe('canEditSlot', () => {
 
   it('시작 시각이 지나 마감으로 계산되면 수정할 수 없다', () => {
     expect(canEditSlot({ ...base, status: 'published' }, at('2026-11-01T12:00:00'))).toBe(false);
+  });
+
+  it('시작 20분 전부터 마감으로 계산되어 수정할 수 없다(#931)', () => {
+    expect(canEditSlot({ ...base, status: 'published' }, at('2026-11-01T11:39:59'))).toBe(true);
+    expect(canEditSlot({ ...base, status: 'published' }, at('2026-11-01T11:40:00'))).toBe(false);
+  });
+
+  it('시작 20분 전이 지나 결제 중이라 게시중이어도 수정·마감할 수 없다', () => {
+    const held = { holdCustomerId: 'customer-1', holdExpiresAt: at('2026-11-01T11:49:00') };
+    expect(canEditSlot({ ...base, ...held, status: 'published' }, at('2026-11-01T11:45:00'))).toBe(
+      false,
+    );
   });
 
   it.each(['reserved', 'closed', 'cancelled', 'completed'] as const)(

@@ -36,6 +36,9 @@ export async function selectRecentSlots(
       status: slots.status,
       publishAt: slots.publishAt,
       startAt: slots.startAt,
+      // 결제 중인 매물은 시작 20분 전이 지나도 홀딩이 끝날 때까지 마감이 아니다(#931)
+      holdCustomerId: slots.holdCustomerId,
+      holdExpiresAt: slots.holdExpiresAt,
       menuName: slots.menuName,
       discountRate: slots.discountRate,
       salePrice: slots.salePrice,

@@ -20,6 +20,7 @@ const TARGET: RefundTarget = {
   bookingAmount: 45_000,
   couponAmount: 3_000,
   startAt: START,
+  bookedAt: new Date(START.getTime() - 40 * 60 * 60 * 1000),
   requested: null,
   voidInProgress: false,
 };

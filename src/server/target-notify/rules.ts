@@ -1,11 +1,12 @@
 // 대상 지정 알림(A-109)의 순수 규칙: 입력 검사, 보내는 문구, 알림 키, 운영자 기록 문구. DB를 쓰지 않아서 화면('use client')에서도 가져다 쓴다.
-// 대상은 고객 또는 원장님이다. 특정 계정(고객 id·원장님 id)을 고르면 그 한 사람에게만 보내고 지역·업종은 고르지 않는다.
+// 대상은 고객 또는 원장님이다. 특정 계정들(고객 id·원장님 id)을 고르면 그 사람들에게만 보내고 지역·업종은 고르지 않는다.
 // 지역은 고객이면 관심 동네, 원장님이면 샵 지역이다. 업종은 원장님(샵 업종)에게만 고른다(12/10 사용자 결정 (가)).
 // 광고성은 고객에게만 보낸다(원장님은 광고성 정보 수신 동의를 받지 않는다, 12/10).
 
 import { findRegion, regionFullName } from '@/features/map/regions';
 import { SHOP_CATEGORIES, type ShopCategory } from '@/server/policy/catalog';
 import {
+  TARGET_NOTIFY_ACCOUNTS_MAX,
   TARGET_NOTIFY_BODY_MAX,
   TARGET_NOTIFY_TITLE_MAX,
   TARGET_NOTIFY_URL_MAX,
@@ -43,8 +44,11 @@ export const AD_OPT_OUT_TEXT = '알림 끄기: 내 정보 > 알림 설정';
 /** 받을 사람을 고르는 조건 */
 export type TargetFilter = {
   audience: TargetAudience;
-  /** 특정 계정: 고객이면 customers.id, 원장님이면 owners.id. 비면 조건에 맞는 모두 */
-  accountId: string | null;
+  /**
+   * 특정 계정들: 고객이면 customers.id, 원장님이면 owners.id. null이면 조건에 맞는 모두.
+   * 빈 목록은 받지 않는다(아무도 고르지 않은 것이 '모두에게'가 되면 안 된다)
+   */
+  accountIds: string[] | null;
   kind: TargetKind;
   /** 시·군·구 코드. 비면 모든 지역 */
   regionCodes: string[];
@@ -66,6 +70,18 @@ function stringList(value: unknown): string[] | null {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) return null;
   return [...new Set(value as string[])];
+}
+
+/** 특정 계정들을 검사한다. 값이 없으면 null(조건에 맞는 모두), 빈 목록은 오류. 같은 계정은 한 번만 */
+function checkAccountIds(
+  value: unknown,
+): { ok: true; data: string[] | null } | { ok: false; code: TargetNotifyErrorCode } {
+  if (value === undefined || value === null) return { ok: true, data: null };
+  const ids = stringList(value);
+  if (!ids || ids.some((id) => !UUID.test(id))) return { ok: false, code: 'ACCOUNT_NOT_FOUND' };
+  if (ids.length === 0) return { ok: false, code: 'ACCOUNTS_REQUIRED' };
+  if (ids.length > TARGET_NOTIFY_ACCOUNTS_MAX) return { ok: false, code: 'TOO_MANY_ACCOUNTS' };
+  return { ok: true, data: ids };
 }
 
 /** 받을 사람 조건만 검사한다(받을 사람 수 확인과 보내기가 같이 쓴다) */
@@ -96,18 +112,17 @@ export function checkTargetFilter(
     return { ok: false, code: 'CATEGORY_INVALID' };
   }
 
-  const accountId = raw.accountId ?? null;
-  if (accountId !== null && (typeof accountId !== 'string' || !UUID.test(accountId))) {
-    return { ok: false, code: 'ACCOUNT_NOT_FOUND' };
-  }
-  if (accountId !== null && (regionCodes.length > 0 || categories.length > 0)) {
+  const accounts = checkAccountIds(raw.accountIds);
+  if (!accounts.ok) return accounts;
+  const accountIds = accounts.data;
+  if (accountIds !== null && (regionCodes.length > 0 || categories.length > 0)) {
     return { ok: false, code: 'ACCOUNT_WITH_FILTER' };
   }
   return {
     ok: true,
     data: {
       audience: audience as TargetAudience,
-      accountId: accountId as string | null,
+      accountIds,
       kind: kind as TargetKind,
       regionCodes: regionCodes.sort(),
       categories: categories as ShopCategory[],
@@ -194,8 +209,8 @@ export function targetCategoryText(categories: readonly ShopCategory[]): string 
  */
 export function targetNotifyMemo(input: TargetNotifyInput, count: number): string {
   const who =
-    input.accountId !== null
-      ? `${TARGET_AUDIENCE_LABELS[input.audience]} 1명 지정`
+    input.accountIds !== null
+      ? `${TARGET_AUDIENCE_LABELS[input.audience]} ${input.accountIds.length.toLocaleString('ko-KR')}명 지정`
       : [
           TARGET_AUDIENCE_LABELS[input.audience],
           targetRegionText(input.regionCodes),

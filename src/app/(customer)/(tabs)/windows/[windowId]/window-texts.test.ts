@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import type { DesignerProfile } from '@/features/designer-profile/types';
 import type { SlotWindowMenu } from '@/server/slot-windows';
 
 import {
   firstOpenMenuId,
+  groupDesignerProfile,
   reserveHint,
   resolvePick,
   windowMenuGroups,
@@ -92,5 +94,34 @@ describe('서비스를 디자이너별로 묶기 (S-110)', () => {
     ]);
     const unnamed = windowMenuGroups([by('a', null)]);
     expect(windowMenuGroupTitle(unnamed[0], unnamed)).toBeNull();
+  });
+});
+
+describe('묶음 제목의 디자이너 프로필 (C-312)', () => {
+  const by = (menuId: string, designerName: string | null, designerId: string | null) => ({
+    ...menu(menuId, []),
+    designerName,
+    designerId,
+  });
+  const jisu: DesignerProfile = {
+    designerId: 'd-jisu',
+    name: '지수',
+    title: '실장',
+    intro: null,
+    photoUrl: null,
+  };
+
+  it('샵의 보이는 디자이너면 그 프로필, 숨긴 디자이너(목록에 없다)와 이름 없는 묶음은 null(이름만 보인다)', () => {
+    const groups = windowMenuGroups([
+      by('a', '지수', 'd-jisu'),
+      by('b', '도윤', 'd-hidden'),
+      by('c', null, null),
+    ]);
+    expect(groups.map((group) => groupDesignerProfile(group, [jisu]))).toEqual([jisu, null, null]);
+  });
+
+  it('이름이 같은 다른 디자이너의 서비스가 한 묶음에 섞이면 누구의 창인지 알 수 없어 null', () => {
+    const [group] = windowMenuGroups([by('a', '지수', 'd-jisu'), by('b', '지수', 'd-other')]);
+    expect(groupDesignerProfile(group, [jisu])).toBeNull();
   });
 });
