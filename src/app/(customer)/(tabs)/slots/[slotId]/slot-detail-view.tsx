@@ -51,6 +51,8 @@ type SlotDetailViewProps = {
   customer: boolean;
   /** 이 샵의 다른 매물(지금 매물은 빼고, 시작이 가까운 순) */
   otherItems: ListItem[];
+  /** 서비스 점검으로 새 홀딩을 막는 동안 [예약하기] 자리에 보일 문구(A-117, #919). 막지 않으면 null */
+  holdPauseLabel: string | null;
 };
 
 /** 탭과 칸. 칸이 늘면(예: 후기) 여기에 하나 더하고 같은 id의 칸을 둔다 */
@@ -79,6 +81,7 @@ export function SlotDetailView({
   reported,
   customer,
   otherItems,
+  holdPauseLabel,
 }: SlotDetailViewProps) {
   const { menu, shop } = slot;
   const nonRefundable = slot.badges.includes('nonRefundable');
@@ -170,7 +173,11 @@ export function SlotDetailView({
         </div>
         <RefundPolicyDetails />
         <div className="hidden md:block">
-          <ReserveButton slotId={slot.slotId} availability={slot.availability} />
+          <ReserveButton
+            slotId={slot.slotId}
+            availability={slot.availability}
+            holdPauseLabel={holdPauseLabel}
+          />
         </div>
       </Card>
 
@@ -221,7 +228,11 @@ export function SlotDetailView({
       </div>
 
       <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 mx-auto w-full max-w-[480px] border-t bg-background p-3 md:hidden">
-        <ReserveButton slotId={slot.slotId} availability={slot.availability} />
+        <ReserveButton
+          slotId={slot.slotId}
+          availability={slot.availability}
+          holdPauseLabel={holdPauseLabel}
+        />
       </div>
     </article>
   );

@@ -11,6 +11,7 @@ import { selectSlotDetail } from '@/app/(customer)/(tabs)/slots/[slotId]/queries
 import { getRequestNow } from '@/lib/request-time';
 import { ensureCustomerPage } from '@/server/auth';
 import { getMyCoupons } from '@/server/coupons/coupons';
+import { getPaymentPauseLabel } from '@/server/maintenance';
 import { getMyHold, previewCheckoutAmount } from '@/server/payments/checkout';
 
 import { CheckoutView, HoldEnded } from './checkout-view';
@@ -38,7 +39,7 @@ async function CheckoutContent({ params }: { params: Params }) {
   const { customerId } = await ensureCustomerPage(`/checkout/${slotId}`);
 
   const now = await getRequestNow();
-  const [hold, slot, [customer], coupons] = await Promise.all([
+  const [hold, slot, [customer], coupons, paymentPauseLabel] = await Promise.all([
     getMyHold(slotId),
     selectSlotDetail(getDb(), { slotId, customerId, now }),
     getDb()
@@ -47,6 +48,8 @@ async function CheckoutContent({ params }: { params: Params }) {
       .where(eq(customers.id, customerId))
       .limit(1),
     getMyCoupons({ slotId }),
+    // 서비스 점검 중 [결제하기] 자리에 보일 문구(A-117, #919)
+    getPaymentPauseLabel(),
   ]);
   if (!hold.ok || !hold.data || !slot) return <HoldEnded slotId={slotId} />;
   const myHold = hold.data;
@@ -81,6 +84,7 @@ async function CheckoutContent({ params }: { params: Params }) {
       phone={customer?.phone ?? null}
       coupons={couponList}
       initialCoupon={initialCoupon}
+      paymentPauseLabel={paymentPauseLabel}
     />
   );
 }

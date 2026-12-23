@@ -18,6 +18,7 @@ import {
 } from '@/app/(customer)/(tabs)/slots/[slotId]/detail-format';
 import { formatDuration } from '@/lib/format';
 import { COUPON_NOT_RETURNED_NOTE } from '@/app/(customer)/coupon-notes';
+import { pausableButton } from '@/app/(customer)/pause-button';
 import { extraOptionAmountText } from '@/app/(customer)/(tabs)/slots/[slotId]/extra-options';
 import type { SlotDetail } from '@/app/(customer)/(tabs)/slots/[slotId]/types';
 import type { ExtraOption } from '@/db/schema/shops';
@@ -67,6 +68,8 @@ type CheckoutViewProps = {
   coupons: MyCoupon[];
   /** 처음 골라 둘 쿠폰(서버가 정한 기본 쿠폰, 없으면 null)과 그 금액(previewCheckoutAmount) */
   initialCoupon: { couponId: string | null; amount: CheckoutAmount };
+  /** 서비스 점검 중 [결제하기] 자리에 보일 문구(A-117, #919, getPaymentPauseLabel). 막지 않으면 null */
+  paymentPauseLabel: string | null;
 };
 
 const isCouponFailure = (code: string) => code.startsWith('COUPON_');
@@ -79,7 +82,8 @@ type Priced = { amount: CheckoutAmount; optionIds: string[] };
  * 매물 요약, 추가 요금 옵션 고르기(S-111 ②, 매물에 옵션이 있을 때만), 쿠폰 고르기(C-407, 기본 쿠폰을 골라 둔 채로),
  * 결제 금액(서버 계산), 예약자 이름(#375)·연락처, 전체 환불 규정, 결제 버튼 바로 위 필수 동의 2개(동의 문구 3장).
  * 오른쪽 위 10분 타이머는 서버가 준 홀딩 만료 시각 기준이고, 끝나면 결제할 수 없다고 안내한다.
- * '취소'는 홀딩을 바로 푼다. 뒤로가기로 나가면 홀딩은 남아서 상세의 '결제 이어서 하기'로 돌아올 수 있다(D12)
+ * '취소'는 홀딩을 바로 푼다. 뒤로가기로 나가면 홀딩은 남아서 상세의 '결제 이어서 하기'로 돌아올 수 있다(D12).
+ * 서비스 점검 중에는 [결제하기]를 누를 수 없고 그 자리에 점검 문구를 보여 준다. '취소'(홀딩 그만두기)는 막지 않는다(A-117, #919)
  */
 export function CheckoutView({
   slot,
@@ -88,6 +92,7 @@ export function CheckoutView({
   phone: savedPhone,
   coupons: initialCoupons,
   initialCoupon,
+  paymentPauseLabel,
 }: CheckoutViewProps) {
   const router = useRouter();
   const [expired, setExpired] = useState(false);
@@ -110,8 +115,16 @@ export function CheckoutView({
   const detailPath = `/slots/${slot.slotId}`;
   const refundNotes = refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT);
   const hasOptions = hold.extraOptions.length > 0;
+  const payButton = pausableButton(`${formatWon(amount.amount)} 결제하기`, paymentPauseLabel);
   // 주문은 저장된 연락처를 읽어서, 칸의 번호가 저장된 번호와 같고 저장이 끝났을 때만 결제한다(#183)
-  const canPay = refundAgreed && bookerAgreed && phone.ready && !expired && !paying && !pricing;
+  const canPay =
+    refundAgreed &&
+    bookerAgreed &&
+    phone.ready &&
+    !expired &&
+    !paying &&
+    !pricing &&
+    !payButton.paused;
   // 쿠폰·옵션을 고르기 전 금액(getMyHold). 금액을 다시 받지 못했을 때 여기로 돌아간다
   const unpriced: Priced = {
     amount: {
@@ -450,7 +463,7 @@ export function CheckoutView({
             disabled={!canPay}
             onClick={pay}
           >
-            {paying ? '결제 준비 중…' : `${formatWon(amount.amount)} 결제하기`}
+            {paying ? '결제 준비 중…' : payButton.label}
           </Button>
           {!phone.ready ? (
             <p className="text-center text-xs text-muted-foreground">

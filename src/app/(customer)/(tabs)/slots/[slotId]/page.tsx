@@ -12,6 +12,7 @@ import { selectSlotPage } from '@/features/map/slot-list/queries';
 import { getRequestNow } from '@/lib/request-time';
 import { getCurrentAccount } from '@/server/auth';
 import { getOptionalConsents } from '@/server/auth/customer-account';
+import { getHoldPauseLabel } from '@/server/maintenance';
 import { hasReported } from '@/server/reports';
 
 import { isSlotInterested } from '../../home/favorites/slot-interest-store';
@@ -67,27 +68,30 @@ async function DetailContent({ params }: { params: Params }) {
   if (!loaded) notFound();
   const { slot, customerId, now } = loaded;
   const db = getDb();
-  const [[favorite, consents, slotInterested, reported], others] = await Promise.all([
-    customerId
-      ? Promise.all([
-          isFavoriteShop(db, customerId, slot.shop.shopId),
-          getOptionalConsents(),
-          isSlotInterested(db, customerId, slot.slotId),
-          hasReported(slotReportTarget(slot)),
-        ])
-      : Promise.resolve([false, null, false, false] as const),
-    // 이 샵의 다른 매물: 매물 목록과 같은 조건(게시중·신규 고객 전용·시간대 포함)으로 그 샵 것만 빠른 시간순
-    selectSlotPage(db, {
-      sigunguCode: slot.sigunguCode,
-      filters: EMPTY_FILTERS,
-      customerId,
-      now,
-      origin: { lat: slot.shop.lat, lng: slot.shop.lng },
-      sort: 'imminent',
-      cursor: null,
-      shopId: slot.shop.shopId,
-    }),
-  ]);
+  const [[favorite, consents, slotInterested, reported], others, holdPauseLabel] =
+    await Promise.all([
+      customerId
+        ? Promise.all([
+            isFavoriteShop(db, customerId, slot.shop.shopId),
+            getOptionalConsents(),
+            isSlotInterested(db, customerId, slot.slotId),
+            hasReported(slotReportTarget(slot)),
+          ])
+        : Promise.resolve([false, null, false, false] as const),
+      // 이 샵의 다른 매물: 매물 목록과 같은 조건(게시중·신규 고객 전용·시간대 포함)으로 그 샵 것만 빠른 시간순
+      selectSlotPage(db, {
+        sigunguCode: slot.sigunguCode,
+        filters: EMPTY_FILTERS,
+        customerId,
+        now,
+        origin: { lat: slot.shop.lat, lng: slot.shop.lng },
+        sort: 'imminent',
+        cursor: null,
+        shopId: slot.shop.shopId,
+      }),
+      // 서비스 점검으로 새 홀딩을 막는 동안 [예약하기] 자리에 보일 문구(A-117, #919)
+      getHoldPauseLabel(),
+    ]);
   const otherItems = otherShopItems(others.items, slot.slotId);
   return (
     <>
@@ -102,6 +106,7 @@ async function DetailContent({ params }: { params: Params }) {
         reported={reported}
         customer={customerId !== null}
         otherItems={otherItems}
+        holdPauseLabel={holdPauseLabel}
       />
     </>
   );
