@@ -35,6 +35,11 @@ export type AutoVisitSummary = {
   failed: number;
 };
 
+/** 점검으로 원장님이 처리할 수 없던 시간. 자동 처리 시각에서 뺀다(A-117, 12/23 nnoinn) */
+function readRecentPauses(db: Db, now: Date) {
+  return readPausedPeriods(db, addHours(now, -PAUSE_LOOKBACK_HOURS));
+}
+
 function logFailure(what: string, error: unknown) {
   console.error(`[visits] ${what} 실패:`, error instanceof Error ? error.name : 'unknown');
 }
@@ -44,7 +49,8 @@ function logFailure(what: string, error: unknown) {
  * 같은 예약에는 한 번만 간다(dedupe_key)
  */
 export async function sendVisitPrompts(db: Db, now: Date): Promise<VisitPromptSummary> {
-  const due = await readDueVisitPrompts(db, { now, limit: BATCH });
+  const periods = await readRecentPauses(db, now);
+  const due = await readDueVisitPrompts(db, { now, limit: BATCH, periods });
   const summary: VisitPromptSummary = { due: due.length, failed: 0 };
   for (let start = 0; start < due.length; start += SEND_CONCURRENCY) {
     const results = await Promise.allSettled(
@@ -55,7 +61,7 @@ export async function sendVisitPrompts(db: Db, now: Date): Promise<VisitPromptSu
           {
             event: VISIT_PROMPT_EVENT,
             dedupeKey: visitPromptDedupeKey(prompt.reservationId),
-            ...visitPromptMessage(prompt),
+            ...visitPromptMessage(prompt, periods),
           },
         ),
       ),
@@ -74,8 +80,7 @@ export async function sendVisitPrompts(db: Db, now: Date): Promise<VisitPromptSu
  * 원장님 알림은 보내지 않는다(끝나는 시각의 방문 처리 알림이 자동 처리 시각을 이미 알렸다)
  */
 export async function autoRecordVisits(db: Db, now: Date): Promise<AutoVisitSummary> {
-  // 점검으로 원장님이 처리할 수 없던 시간은 빼고 센다(A-117, 12/23 nnoinn)
-  const periods = await readPausedPeriods(db, addHours(now, -PAUSE_LOOKBACK_HOURS));
+  const periods = await readRecentPauses(db, now);
   const due = await readDueAutoVisits(db, { now, limit: BATCH, periods });
   const summary: AutoVisitSummary = { due: due.length, recorded: 0, skipped: 0, failed: 0 };
   for (const reservationId of due) {

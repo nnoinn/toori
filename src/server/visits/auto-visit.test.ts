@@ -73,6 +73,7 @@ const prompt = (n: number) => ({
 });
 
 beforeEach(() => {
+  state.periodsSince = [];
   state.prompts = [];
   state.autoIds = [];
   state.sent = [];
@@ -89,7 +90,7 @@ describe('방문 처리 알림 보내기', () => {
     state.prompts = [prompt(1), prompt(2), prompt(3)];
     state.failFor = 'owner-2';
     expect(await sendVisitPrompts(db, NOW)).toEqual({ due: 3, failed: 1 });
-    expect(state.readInput).toEqual([['prompts', { now: NOW, limit: 200 }]]);
+    expect(state.readInput).toEqual([['prompts', { now: NOW, limit: 200, periods: PERIODS }]]);
     expect(state.sent).toEqual([
       {
         userId: 'owner-1',
@@ -97,7 +98,8 @@ describe('방문 처리 알림 보내기', () => {
         event: 'reservation.visit_prompt',
         dedupeKey: 'reservation.visit_prompt:owner:00000000-0000-4000-8000-000000000001',
         title: '방문 처리해 주세요',
-        body: '메뉴 1 · 11/1(일) 10:00 예약이에요. 11/2(월) 10:00에 방문 완료로 처리돼요',
+        // 그사이 점검이 2시간이라 자동 처리도 2시간 늦다(A-117)
+        body: '메뉴 1 · 11/1(일) 10:00 예약이에요. 11/2(월) 12:00에 방문 완료로 처리돼요',
         url: '/owner/reservations/00000000-0000-4000-8000-000000000001',
       },
       expect.objectContaining({ userId: 'owner-3', accountType: 'owner' }),

@@ -38,14 +38,13 @@ export function visitPromptDedupeKey(reservationId: string): string {
  * 방문 처리 알림 문구와 주소(🟡 #829). 24시간은 서비스 시작부터 세므로 "24시간이 지나면" 대신 자동 처리 시각을 적는다.
  * 손님 이름·전화번호는 넣지 않는다
  */
-export function visitPromptMessage(prompt: {
-  reservationId: string;
-  menuName: string;
-  startAt: Date;
-}) {
+export function visitPromptMessage(
+  prompt: { reservationId: string; menuName: string; startAt: Date },
+  periods: readonly PausedPeriod[] = [],
+) {
   return {
     title: '방문 처리해 주세요',
-    body: `${prompt.menuName} · ${formatKst(prompt.startAt)} 예약이에요. ${formatKst(autoVisitAt(prompt.startAt))}에 방문 완료로 처리돼요`,
+    body: `${prompt.menuName} · ${formatKst(prompt.startAt)} 예약이에요. ${formatKst(autoVisitAt(prompt.startAt, periods))}에 방문 완료로 처리돼요`,
     url: `/owner/reservations/${prompt.reservationId}`,
   };
 }
