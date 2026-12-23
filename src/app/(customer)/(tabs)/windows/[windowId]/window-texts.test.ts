@@ -61,6 +61,16 @@ describe('서비스·시작 시각 고르기', () => {
     expect(reserveHint(b, null)).toBe('시작 시각을 골라 주세요');
     expect(reserveHint(b, b.starts[0])).toBeNull();
   });
+
+  it('서비스 점검으로 새 홀딩을 막는 동안은 다 골랐어도 점검 문구를 먼저 보여 주고 누를 수 없다 (A-117, #919)', () => {
+    const paused = '결제 점검 중이에요 · 04:00까지';
+    expect(reserveHint(b, b.starts[0], paused)).toBe(paused);
+    expect(reserveHint(null, null, paused)).toBe(paused);
+    expect(reserveHint(b, null, '곧 결제 점검을 시작해요 · 04:00까지')).toBe(
+      '곧 결제 점검을 시작해요 · 04:00까지',
+    );
+    expect(reserveHint(b, b.starts[0], null)).toBeNull();
+  });
 });
 
 describe('서비스를 디자이너별로 묶기 (S-110)', () => {

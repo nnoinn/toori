@@ -2,7 +2,7 @@
 
 // 샵 정보 화면의 "손님에게 이렇게 보여요" 칸(#839 ②). 값은 shop-preview.ts가 만들고, 그리는 것은 손님 샵 프로필과 같은
 // 부품 ShopProfileView다. PC(넓은 화면)는 입력 칸 오른쪽에 따라 내려오는 칸, 좁은 화면은 입력 칸 아래에 둔다(shop-profile-form.tsx).
-// 미리보기 안의 [관심 샵]·[신고]·링크는 눌러도 아무 일이 없게 inert로 감싼다.
+// 미리보기 안의 [팔로우]·[신고]·링크는 눌러도 아무 일이 없게 inert로 감싼다.
 import { useId } from 'react';
 
 import { ShopProfileView } from '@/features/shop-profile/shop-profile-view';

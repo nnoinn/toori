@@ -19,6 +19,7 @@ import type { RefundPreview } from '@/server/refunds/types';
 
 import { tabHref } from '../reservation-tabs';
 import { COUPON_NOT_RETURNED_NOTE } from '@/app/(customer)/coupon-notes';
+import { pausableButton } from '@/app/(customer)/pause-button';
 
 import { appliedRefundRule, cancelDoneText } from './cancel-texts';
 
@@ -41,8 +42,16 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 /**
  * 예약 취소 (J13, C-503). '예약 취소'를 누르면 확인 창에 서버가 계산한 환불액·위약금을 보여주고, 확인하면 취소한다.
  * 금액은 화면에서 계산하지 않는다. 그사이 구간이 바뀌면 서버가 새 미리보기를 주고, 바뀐 금액으로 다시 확인받는다(#128).
+ * 서비스 점검 중에는 환불이 따르는 취소를 막아서, 누르기 전에 알 수 있게 '예약 취소' 자리에 점검 문구를 보여 주고 누를 수 없게 한다(A-117, #919)
  */
-export function CancelReservation({ preview: initialPreview }: { preview: RefundPreview }) {
+export function CancelReservation({
+  preview: initialPreview,
+  paymentPauseLabel,
+}: {
+  preview: RefundPreview;
+  /** 서비스 점검 중 '예약 취소' 자리에 보일 문구(getPaymentPauseLabel). 막지 않으면 null */
+  paymentPauseLabel: string | null;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState(initialPreview);
@@ -88,11 +97,17 @@ export function CancelReservation({ preview: initialPreview }: { preview: Refund
   }
 
   const rule = appliedRefundRule(preview.penaltyRate);
+  const cancelButton = pausableButton('예약 취소', paymentPauseLabel);
 
   return (
     <>
-      <Button variant="outline" className="self-start max-md:h-10" onClick={openDialog}>
-        예약 취소
+      <Button
+        variant="outline"
+        className="self-start max-md:h-10"
+        disabled={cancelButton.paused}
+        onClick={openDialog}
+      >
+        {cancelButton.label}
       </Button>
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent showCloseButton={!pending}>

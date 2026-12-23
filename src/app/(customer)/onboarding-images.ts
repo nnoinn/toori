@@ -37,7 +37,7 @@ export const ONBOARDING_IMAGES: Record<OnboardingStep['key'], OnboardingImage> =
     phone: '/onboarding/refund-phone.webp',
   },
   alert: {
-    alt: '매물 상세에서 샵 이름 옆에 있는 관심 샵 하트 버튼',
+    alt: '매물 상세에서 샵 이름 옆에 있는 팔로우 버튼',
     pc: '/onboarding/alert-pc.webp',
     phone: '/onboarding/alert-phone.webp',
   },
