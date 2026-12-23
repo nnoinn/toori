@@ -4,10 +4,12 @@ import { tutorialMemoryKey } from '@/app/owner/(console)/tutorial/tutorial-memor
 
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
-// 메뉴 순서 바꾸기·숨기기·다시 보이기(S-106, MENU-09·SHOW-07). 원장님이 메뉴·가격표에서 손잡이로 순서를 바꾸면 바로 저장되고
-// 손님 샵 프로필도 그 순서로 보인다. 숨긴 메뉴는 매물 등록에서 고를 수 없고 손님 샵 프로필에도 나오지 않으며, [다시 보이기]로 돌아온다.
+// 메뉴 순서 바꾸기·숨기기·다시 보이기(S-106, MENU-09·SHOW-07·SHOW-25). 원장님이 메뉴·가격표에서 손잡이로 순서를 바꾸면 바로 저장되고
+// 손님 샵 프로필 메뉴판도 그 순서로 보인다(메뉴판은 서비스 종류별로 묶고 종류 안이 원장님 순서다). 숨긴 메뉴는 매물 등록에서 고를 수 없고
+// 손님 샵 프로필에도 나오지 않으며, [다시 보이기]로 돌아온다.
 // 매물이 없는 시드 원장님 L(샘플 헤어 정왕, scripts/seed-data.mjs)에서 본다. 시흥시 샵이라 고객 목록에는 나오지 않지만
-// 샵 프로필은 주소로 열린다. 메뉴는 "커트" 하나라서, 테스트가 펌·염색 메뉴 둘을 DB에 바로 넣고 끝나면 지운다.
+// 샵 프로필은 주소로 열린다. 메뉴는 "커트" 하나라서, 테스트가 펌 메뉴와 앞머리 메뉴를 DB에 바로 넣고 끝나면 지운다.
+// 앞머리는 커트와 같은 종류라서 순서를 바꾸면 손님 메뉴판의 커트 묶음 안 순서도 바뀐다.
 // 샵 L은 튜토리얼·주간 권유·메뉴 복사·부분 마감 E2E도 쓴다. E2E는 하나씩 차례로 돌고(playwright.config.ts workers 1),
 // 튜토리얼 E2E가 메뉴·매물 수를 보므로 넣은 메뉴는 지우고 커트의 순서 값은 처음대로 돌린다(매물은 올리지 않는다)
 const OWNER = 'owner-l';
@@ -15,7 +17,7 @@ const OWNER_EMAIL = 'owner-l@seed.test';
 const CUT = '커트';
 // 테스트가 넣는 메뉴. 끝나면 이 이름으로 찾아 지운다
 const PERM = 'E2E 순서 펌';
-const COLOR = 'E2E 순서 염색';
+const BANGS = 'E2E 순서 앞머리';
 
 type MenuRow = { id: string; name: string; sortOrder: number; hidden: boolean };
 
@@ -33,7 +35,7 @@ let cutSortOrder: number | null = null;
 async function cleanUp() {
   await withDb(async (sql) => {
     const shop = ownerShopId(sql, OWNER_EMAIL);
-    await sql`delete from menus where shop_id = (${shop}) and name in (${PERM}, ${COLOR})`;
+    await sql`delete from menus where shop_id = (${shop}) and name in (${PERM}, ${BANGS})`;
     if (cutSortOrder !== null) {
       await sql`
         update menus set sort_order = ${cutSortOrder}, hidden_at = null
@@ -54,26 +56,33 @@ test('원장님이 메뉴 순서를 바꾸면 손님 샵 프로필도 그 순서
   const cut = (await menusOf(shopId)).find((menu) => menu.name === CUT);
   expect(cut, '시드 메뉴 커트').toBeDefined();
   cutSortOrder = cut!.sortOrder;
-  // 커트 뒤에 펌·염색을 넣는다(순서: 커트·펌·염색)
+  // 커트 뒤에 펌·앞머리(커트 종류)를 넣는다(순서: 커트·펌·앞머리)
   await withDb(async (sql) => {
     await sql`
       insert into menus (shop_id, service_type, name, list_price, duration_minutes, sort_order)
       values (${shopId}, 'perm', ${PERM}, 70000, 120, ${cutSortOrder! + 1}),
-             (${shopId}, 'color', ${COLOR}, 60000, 90, ${cutSortOrder! + 2})`;
+             (${shopId}, 'cut', ${BANGS}, 5000, 30, ${cutSortOrder! + 2})`;
   });
   await markToursSeen(context, shopId);
   await signInAs(context, OWNER, baseURL!);
 
-  // 1. 메뉴·가격표: 커트·펌·염색 순서로 세 줄
+  // 손님 샵 프로필 메뉴판은 서비스 종류별로 묶는다(SHOW-25): 커트 묶음(커트·앞머리) 다음 펌 묶음이다.
+  // 원장님 순서(커트·펌·앞머리)와 달리 앞머리가 커트 묶음으로 올라간다
+  const guest = await browser.newContext();
+  const guestPage = await guest.newPage();
+  await expect.poll(() => shopMenus(guestPage, shopId)).toEqual([CUT, BANGS, PERM]);
+  await expect(guestPage.locator('#shop-menus h3')).toHaveText(['커트', '펌']);
+
+  // 1. 메뉴·가격표: 커트·펌·앞머리 순서로 세 줄
   await page.goto('/owner/settings/menu');
   await expect(page.getByRole('heading', { name: '메뉴 3개' })).toBeVisible();
-  await expect(menuRows(page)).toHaveText([new RegExp(CUT), new RegExp(PERM), new RegExp(COLOR)]);
+  await expect(menuRows(page)).toHaveText([new RegExp(CUT), new RegExp(PERM), new RegExp(BANGS)]);
 
-  // 2. 순서 바꾸기: 염색 손잡이를 키보드로 맨 위로 옮긴다(스페이스로 잡고 → 위 화살표 → 스페이스로 놓기).
+  // 2. 순서 바꾸기: 앞머리 손잡이를 키보드로 맨 위로 옮긴다(스페이스로 잡고 → 위 화살표 → 스페이스로 놓기).
   //    잡은 직후에는 목록이 줄 자리를 재는 중이라 화살표가 먹지 않을 때가 있어서, 화면 읽기 안내가 "1번째 자리"가 될 때까지
   //    화살표를 다시 누른다(맨 위에서 더 눌러도 그대로다). 안내 문구는 sortable-list-texts.ts. 놓으면 바로 저장한다
   const live = page.locator('[id^="DndLiveRegion"]');
-  const handle = page.getByRole('button', { name: `${COLOR} 순서 바꾸기` });
+  const handle = page.getByRole('button', { name: `${BANGS} 순서 바꾸기` });
   await expect(handle).toBeEnabled();
   await handle.focus();
   await page.keyboard.press('Space');
@@ -84,16 +93,14 @@ test('원장님이 메뉴 순서를 바꾸면 손님 샵 프로필도 그 순서
   }).toPass({ timeout: 10_000 });
   await page.keyboard.press('Space');
   await expect(live).toContainText('3개 중 1번째에 놓았어요');
-  await expect.poll(async () => visibleOrder(await menusOf(shopId))).toEqual([COLOR, CUT, PERM]);
+  await expect.poll(async () => visibleOrder(await menusOf(shopId))).toEqual([BANGS, CUT, PERM]);
 
   // 새로 열어도 저장한 순서다
   await page.reload();
-  await expect(menuRows(page)).toHaveText([new RegExp(COLOR), new RegExp(CUT), new RegExp(PERM)]);
+  await expect(menuRows(page)).toHaveText([new RegExp(BANGS), new RegExp(CUT), new RegExp(PERM)]);
 
-  // 3. 손님 샵 프로필(로그인하지 않은 손님): 원장님이 정한 순서 그대로(SHOW-07)
-  const guest = await browser.newContext();
-  const guestPage = await guest.newPage();
-  await expect.poll(() => shopMenus(guestPage, shopId)).toEqual([COLOR, CUT, PERM]);
+  // 3. 손님 샵 프로필(로그인하지 않은 손님): 커트 묶음 안이 원장님이 정한 순서(앞머리·커트)로 바뀐다(SHOW-07·SHOW-25)
+  await expect.poll(() => shopMenus(guestPage, shopId)).toEqual([BANGS, CUT, PERM]);
 
   // 4. 펌 [숨기기] → 메뉴 목록에서 빠지고 '숨긴 메뉴 1개'에 들어간다
   await menuRows(page).filter({ hasText: PERM }).getByRole('button', { name: '숨기기' }).click();
@@ -102,31 +109,31 @@ test('원장님이 메뉴 순서를 바꾸면 손님 샵 프로필도 그 순서
     has: page.getByRole('heading', { name: '숨긴 메뉴 1개' }),
   });
   await expect(hiddenSection.getByRole('listitem')).toHaveText([new RegExp(PERM)]);
-  await expect(menuRows(page)).toHaveText([new RegExp(COLOR), new RegExp(CUT)]);
+  await expect(menuRows(page)).toHaveText([new RegExp(BANGS), new RegExp(CUT)]);
   const permRow = (await menusOf(shopId)).find((menu) => menu.name === PERM);
   expect(permRow?.hidden, '숨긴 펌').toBe(true);
 
   // 매물 등록에서 고를 수 없다
   await page.goto('/owner/slots/new');
-  await expect(menuChoices(page)).toHaveText([new RegExp(COLOR), new RegExp(CUT)]);
+  await expect(menuChoices(page)).toHaveText([new RegExp(BANGS), new RegExp(CUT)]);
   // 손님 샵 프로필에도 나오지 않는다
-  await expect.poll(() => shopMenus(guestPage, shopId)).toEqual([COLOR, CUT]);
+  await expect.poll(() => shopMenus(guestPage, shopId)).toEqual([BANGS, CUT]);
 
   // 5. [다시 보이기] → 메뉴 목록의 원래 자리(맨 아래)로 돌아오고, 매물 등록·손님 샵 프로필에도 다시 나온다
   await page.goto('/owner/settings/menu');
   await hiddenSection.getByRole('button', { name: '다시 보이기' }).click();
   await expect(page.getByRole('heading', { name: '메뉴 3개' })).toBeVisible();
   await expect(page.getByRole('heading', { name: /^숨긴 메뉴/ })).toBeHidden();
-  await expect(menuRows(page)).toHaveText([new RegExp(COLOR), new RegExp(CUT), new RegExp(PERM)]);
-  expect(visibleOrder(await menusOf(shopId))).toEqual([COLOR, CUT, PERM]);
+  await expect(menuRows(page)).toHaveText([new RegExp(BANGS), new RegExp(CUT), new RegExp(PERM)]);
+  expect(visibleOrder(await menusOf(shopId))).toEqual([BANGS, CUT, PERM]);
 
   await page.goto('/owner/slots/new');
   await expect(menuChoices(page)).toHaveText([
-    new RegExp(COLOR),
+    new RegExp(BANGS),
     new RegExp(CUT),
     new RegExp(PERM),
   ]);
-  await expect.poll(() => shopMenus(guestPage, shopId)).toEqual([COLOR, CUT, PERM]);
+  await expect.poll(() => shopMenus(guestPage, shopId)).toEqual([BANGS, CUT, PERM]);
   await guest.close();
 });
 
@@ -144,13 +151,13 @@ function menuChoices(page: Page) {
     .filter({ hasText: /정가/ });
 }
 
-/** 손님 샵 프로필의 메뉴 이름(보이는 순서대로) */
+/** 손님 샵 프로필 메뉴판의 메뉴 이름(종류별로 묶여 보이는 순서대로, shop-menu-board.tsx) */
 async function shopMenus(page: Page, shopId: string): Promise<string[]> {
   await page.goto(`/shops/${shopId}`);
-  const items = page.locator('#shop-menus li');
-  await expect(items.first()).toBeVisible();
-  const texts = await items.allInnerTexts();
-  return texts.map((text) => text.replace(/\s*[\d,]+원\s*$/, '').trim());
+  const names = page.locator('#shop-menus [data-slot=menu-board-name]');
+  await expect(names.first()).toBeVisible();
+  const texts = await names.allInnerTexts();
+  return texts.map((text) => text.trim());
 }
 
 /** 숨기지 않은 메뉴 이름을 순서대로 */

@@ -10,9 +10,13 @@
 // 체크를 푼 옵션 금액은 손님에게 돌려주고 정산에서도 빠진다(강규민 recordVisit). 노쇼 창에는 두지 않는다.
 // 결제 점검(A-117) 중에 옵션 체크를 풀면 돌려줄 돈이 생겨 확인 버튼을 잠그고 그 자리에 점검 문구를 보여준다(#920, visitPauseNote).
 // 옵션을 그대로 두는 방문 완료와 노쇼는 점검 중에도 처리한다.
+// 손님이 받지 않은 옵션 환불을 신청해 답을 기다리면(S-111 ③, #825) 창을 열 때 신청을 읽어, 신청한 옵션을 체크가 풀린 채로 연다.
+// 그대로 처리하면 돌려주고, 다시 체크하면 거절이라 거절 사유를 받는다(12/11 nnoinn, recordVisit이 같이 답한다).
+// 노쇼 창에는 신청이 투리 확인으로 넘어간다고 알린다. 신청을 읽는 동안과 읽지 못했을 때는 처리 버튼을 잠근다
 
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -21,10 +25,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/textarea';
 import { formatWon } from '@/lib/format';
+import { OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
+import { getOptionRefundRequest } from '@/server/refunds/option-refund-request';
 import type { VisitResult } from '@/server/visits/types';
 
 import { recordReservationVisit } from './actions';
+import {
+  OWNER_OPTION_REFUND_TEXTS,
+  pendingRequestOptionIds,
+  rejectReasonFilled,
+  visitRejectedOptionIds,
+} from './option-refund-answer';
 import {
   type ChosenOption,
   OPTION_TEXTS,
@@ -95,26 +108,62 @@ function VisitConfirmContent({
   onDone: () => void;
 }) {
   const [message, setMessage] = useState<string | null>(null);
-  // 체크를 푼(하지 않은) 옵션 id(옵션 순서대로). 처음에는 모두 체크돼 있어서 비어 있다
+  // 체크를 푼(하지 않은) 옵션 id(옵션 순서대로). 처음에는 모두 체크돼 있고, 손님 신청을 읽으면 신청한 옵션만 풀어 둔다
   const [skipped, setSkipped] = useState<string[]>([]);
+  // 손님이 옵션을 고른 예약이면 답을 기다리는 옵션 환불 신청이 있을 수 있어서 창을 열 때 읽는다
+  const hasOptions = target.options.length > 0;
+  const [request, setRequest] = useState<
+    { state: 'loading' } | { state: 'failed' } | { state: 'ready'; requestedIds: string[] }
+  >(hasOptions ? { state: 'loading' } : { state: 'ready', requestedIds: [] });
+  const [rejectReason, setRejectReason] = useState('');
   const action = VISIT_ACTIONS[target.result];
   // 🟡 노쇼에는 옵션을 뺄 수 없다(S-111 돈 규칙 4번)
-  const choosesOptions = target.result === 'visited' && target.options.length > 0;
+  const choosesOptions = target.result === 'visited' && hasOptions;
+  const requestedIds = request.state === 'ready' ? request.requestedIds : [];
+  // 손님이 신청한 옵션 중 다시 체크한(서비스했다고 한) 것. 있으면 거절 사유를 받는다
+  const needsReason = choosesOptions && visitRejectedOptionIds(requestedIds, skipped).length > 0;
   const notice = choosesOptions ? skippedOptionsNotice(target.options, skipped) : null;
   const pauseNote = visitPauseNote({
     result: target.result,
     skippedOptionIds: choosesOptions ? skipped : [],
     paymentPause,
   });
+  const blocked =
+    request.state !== 'ready' ||
+    !rejectReasonFilled(needsReason, rejectReason) ||
+    pauseNote !== null;
+
+  useEffect(() => {
+    if (!hasOptions) return;
+    let current = true;
+    getOptionRefundRequest(target.reservationId)
+      .then((read) => {
+        if (!current) return;
+        if (!read.ok) {
+          setRequest({ state: 'failed' });
+          return;
+        }
+        const ids = pendingRequestOptionIds(read.data, target.options);
+        if (target.result === 'visited') setSkipped(ids);
+        setRequest({ state: 'ready', requestedIds: ids });
+      })
+      .catch(() => {
+        if (current) setRequest({ state: 'failed' });
+      });
+    return () => {
+      current = false;
+    };
+  }, [hasOptions, target.reservationId, target.options, target.result]);
 
   function submit() {
-    if (pauseNote) return;
+    if (blocked) return;
     setMessage(null);
     startTransition(async () => {
       const recorded = await recordReservationVisit(
         target.reservationId,
         target.result,
         choosesOptions ? skipped : [],
+        needsReason ? rejectReason.trim() : undefined,
       );
       if (!recorded.ok) {
         setMessage(recorded.error.message);
@@ -133,13 +182,15 @@ function VisitConfirmContent({
       {choosesOptions ? (
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-semibold">{OPTION_TEXTS.visitLegend}</legend>
-          <p className="text-sm text-muted-foreground">{OPTION_TEXTS.visitHint}</p>
+          <p className="text-sm text-muted-foreground">
+            {requestedIds.length > 0 ? OWNER_OPTION_REFUND_TEXTS.visitHint : OPTION_TEXTS.visitHint}
+          </p>
           {target.options.map((option) => (
             <label key={option.id} className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={!skipped.includes(option.id)}
-                disabled={pending || !canRecord}
+                disabled={pending || !canRecord || request.state !== 'ready'}
                 onChange={(event) =>
                   setSkipped((current) =>
                     toggleSkippedOption(target.options, current, option.id, !event.target.checked),
@@ -147,12 +198,47 @@ function VisitConfirmContent({
                 }
                 className="size-4 shrink-0 accent-primary"
               />
-              <span className="flex-1">{option.name}</span>
+              <span className="flex flex-1 items-center gap-2">
+                {option.name}
+                {requestedIds.includes(option.id) ? (
+                  <Badge variant="warning">{OWNER_OPTION_REFUND_TEXTS.requestedMark}</Badge>
+                ) : null}
+              </span>
               <span className="tabular-nums">+{formatWon(option.amount)}</span>
             </label>
           ))}
           {notice ? <p className="text-sm font-medium">{notice}</p> : null}
         </fieldset>
+      ) : null}
+      {needsReason ? (
+        <div className="flex flex-col gap-1">
+          <label htmlFor="visit-option-refund-reason" className="text-sm font-semibold">
+            {OWNER_OPTION_REFUND_TEXTS.rejectReasonLabel}
+          </label>
+          <Textarea
+            id="visit-option-refund-reason"
+            value={rejectReason}
+            maxLength={OPTION_REFUND_REJECT_REASON_LIMIT}
+            disabled={pending || !canRecord}
+            onChange={(event) => setRejectReason(event.target.value)}
+          />
+          <p className="text-sm text-muted-foreground">
+            {OWNER_OPTION_REFUND_TEXTS.rejectReasonHint}
+          </p>
+        </div>
+      ) : null}
+      {target.result === 'no_show' && requestedIds.length > 0 ? (
+        <p className="text-sm font-medium">{OWNER_OPTION_REFUND_TEXTS.noShowNote}</p>
+      ) : null}
+      {request.state === 'loading' ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {OWNER_OPTION_REFUND_TEXTS.loading}
+        </p>
+      ) : null}
+      {request.state === 'failed' ? (
+        <p role="alert" className="text-sm text-destructive">
+          {OWNER_OPTION_REFUND_TEXTS.loadFailed}
+        </p>
       ) : null}
       <p>
         {action.consequence ? `${action.consequence} ` : null}
@@ -177,7 +263,7 @@ function VisitConfirmContent({
           type="button"
           size="lg"
           variant={target.result === 'no_show' ? 'destructive' : 'default'}
-          disabled={pending || !canRecord || pauseNote !== null}
+          disabled={pending || !canRecord || blocked}
           onClick={submit}
         >
           {pending ? '처리하는 중…' : action.confirm}

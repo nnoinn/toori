@@ -12,7 +12,7 @@ import {
   withoutShown,
 } from './lobby-rules';
 
-// 고객 홈(로비) 바로가기와 관심 샵 상자 문구 (11/15 회의 6번, 11/20 정찬형 A안, 바로가기 6칸은 C-213, 관심은 C-211)
+// 고객 홈(로비) 바로가기와 관심 샵 상자 문구 (11/15 회의 6번, 11/20 정찬형 A안, 바로가기 3칸은 C-213, 관심은 C-211)
 
 /** 바로가기 주소를 매물 목록이 읽는 대로 읽는다 */
 function readListHref(href: string) {
@@ -28,15 +28,19 @@ function tile(key: string) {
 }
 
 describe('바로가기 칸', () => {
-  it('6칸이고(3칸 2줄) 윗줄은 매물 목록·지도·관심, 아랫줄은 미용실·네일·속눈썹·내 예약 (C-213)', () => {
-    expect(LOBBY_TILES.map((t) => t.label)).toEqual([
-      '매물 목록',
-      '지도',
-      '관심',
-      '미용실',
-      '네일·속눈썹',
-      '내 예약',
-    ]);
+  it('3칸(한 줄)이고 지도·미용실·네일·속눈썹 차례다 (C-213, 12/19 회의)', () => {
+    expect(LOBBY_TILES.map((t) => t.label)).toEqual(['지도', '미용실', '네일·속눈썹']);
+  });
+
+  it('매물 목록·관심·내 예약 바로가기는 없다(매물 칸의 [더 보기], 위 메뉴의 하트, 메뉴의 내 예약으로 간다, C-213)', () => {
+    const labels = LOBBY_TILES.map((t) => t.label);
+    const hrefs = LOBBY_TILES.map((t) => t.href);
+    expect(labels).not.toContain('매물 목록');
+    expect(labels).not.toContain('관심');
+    expect(labels).not.toContain('내 예약');
+    expect(hrefs).not.toContain(LIST_PATH);
+    expect(hrefs).not.toContain('/home/favorites');
+    expect(hrefs).not.toContain('/reservations');
   });
 
   it('할인율("N% 이상")·"곧 시작" 바로가기는 없다(아래 매물 칸의 [더 보기]로 간다, C-213)', () => {
@@ -45,11 +49,8 @@ describe('바로가기 칸', () => {
     expect(keys).not.toContain('imminent');
   });
 
-  it('화면 바로가기는 그 화면 주소로 간다', () => {
-    expect(tile('list').href).toBe(LIST_PATH);
+  it('지도 바로가기는 지도 화면으로 간다', () => {
     expect(tile('map').href).toBe('/home/map');
-    expect(tile('favorites').href).toBe('/home/favorites');
-    expect(tile('reservations').href).toBe('/reservations');
   });
 
   it('업종 바로가기를 매물 목록이 읽으면 그 업종만 고른 필터다(다른 필터·정렬은 기본)', () => {

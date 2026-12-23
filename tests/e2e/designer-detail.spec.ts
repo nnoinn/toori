@@ -1,0 +1,203 @@
+import { expect, type Locator, test } from '@playwright/test';
+
+import { type DesignerValue, withDb } from './support/seed';
+
+// 디자이너 프로필(C-312, DESIGNER-09) 손님 화면: 매물 상세 제목과 시간대 상세 디자이너 묶음 제목의 작은 사진·이름 버튼.
+// 시드에는 디자이너가 없어서, 안산시 단원구 시드 매물·시간대(designer-name.spec.ts와 같은 것)에 테스트 디자이너를 넣고 본다.
+// 보이는 디자이너는 누르면 프로필 창이 열리고, 숨긴 디자이너(샵을 그만둔 디자이너)는 이름만 보인다.
+// E2E의 로컬 Supabase는 Storage를 꺼 두어서 사진은 넣지 않는다(기본 그림). 끝나면 매물·서비스를 되돌리고 디자이너를 지운다
+const PREFIX = 'E2E ';
+const JIAN = 'E2E 지안';
+const ROUN = 'E2E 로운';
+const JIAN_INTRO = '단발 커트를 주로 해요.\n주말 오후가 여유 있어요.';
+
+// 실패해서 다시 돌 때(GitHub 검사는 한 번 더 돈다) 같은 이름이 남아 겹치지 않게, 매물·서비스를 먼저 비우고 지운다
+test.afterEach(async () => {
+  await withDb(async (sql) => {
+    const named = sql`select id from designers where name like ${`${PREFIX}%`}`;
+    await sql`update slots set designer_name = null, designer_id = null where designer_id in (${named})`;
+    await sql`
+      update slot_window_menus set designer_name = null, designer_id = null
+      where designer_id in (${named})`;
+    await sql`delete from designers where name like ${`${PREFIX}%`}`;
+  });
+});
+
+test('매물 상세: 보이는 디자이너는 이름 옆 작은 사진과 이름을 누르면 프로필 창이 열리고, 숨긴 디자이너는 이름만 보인다', async ({
+  page,
+}) => {
+  const slot = await lastDanwonSeedSlot();
+  expect(slot, '단원구의 게시중 시드 매물').toBeDefined();
+  const designerId = await insertDesigner(slot!.shopId, JIAN, { title: '실장', intro: JIAN_INTRO });
+  await setSlotDesigner(slot!.id, { designerName: JIAN, designerId });
+  try {
+    await page.goto(`/slots/${slot!.id}`);
+    // 예약 상자 제목의 메뉴 이름 옆(S-110 자리 그대로)에 사진과 이름이 한 버튼
+    const title = page.getByRole('heading', { level: 2 }).filter({ hasText: JIAN });
+    const trigger = title.getByRole('button', { name: JIAN });
+    await expect(trigger).toBeVisible();
+
+    // 누르면 프로필 창(PC는 가운데 창, 폰은 아래에서 올라오는 창): 창 제목이 이름, 직급, 소개는 창 설명
+    const profile = page.getByRole('dialog', { name: JIAN });
+    await openProfile(trigger, profile);
+    await expect(profile).toContainText('실장');
+    await expect(profile).toHaveAccessibleDescription(
+      /^단발 커트를 주로 해요\.\s*주말 오후가 여유 있어요\.$/,
+    );
+    await page.keyboard.press('Escape');
+    await expect(profile).toBeHidden();
+
+    // 원장님이 디자이너를 숨기면(샵을 그만둠) 매물에 남은 이름만 보이고 누를 곳이 없다
+    await withDb((sql) => sql`update designers set hidden_at = now() where id = ${designerId}`);
+    await page.reload();
+    await expect(title).toBeVisible();
+    await expect(title.getByRole('button')).toHaveCount(0);
+  } finally {
+    await setSlotDesigner(slot!.id, slot!.designer);
+  }
+});
+
+test('시간대 상세: 보이는 디자이너 묶음 제목은 작은 사진과 이름을 누르면 프로필 창이 열리고, 숨긴 디자이너 묶음은 이름만 보인다', async ({
+  page,
+}) => {
+  const window = await openDanwonSeedWindow();
+  expect(window?.menus.length, '서비스가 2개 넘는 단원구 시드 시간대').toBeGreaterThanOrEqual(2);
+  const [first, second] = window!.menus;
+  const jianId = await insertDesigner(window!.shopId, JIAN, { title: '실장', intro: JIAN_INTRO });
+  const rounId = await insertDesigner(window!.shopId, ROUN, { hidden: true });
+  await setWindowMenuDesigner(window!.id, first.menuId, { designerName: JIAN, designerId: jianId });
+  await setWindowMenuDesigner(window!.id, second.menuId, {
+    designerName: ROUN,
+    designerId: rounId,
+  });
+  try {
+    await page.goto(`/windows/${window!.id}`);
+    const jian = page.getByRole('group', { name: JIAN, exact: true });
+    const roun = page.getByRole('group', { name: ROUN, exact: true });
+    await expect(jian).toContainText(first.name);
+    await expect(roun).toContainText(second.name);
+
+    const profile = page.getByRole('dialog', { name: JIAN });
+    await openProfile(jian.getByRole('button', { name: JIAN }), profile);
+    await expect(profile).toContainText('실장');
+    await expect(profile).toHaveAccessibleDescription(
+      /^단발 커트를 주로 해요\.\s*주말 오후가 여유 있어요\.$/,
+    );
+    await profile.getByRole('button', { name: '닫기' }).click();
+    await expect(profile).toBeHidden();
+
+    // 숨긴 디자이너 묶음은 제목(이름)만 있고 누를 곳이 없다
+    await expect(roun.getByText(ROUN, { exact: true })).toBeVisible();
+    await expect(roun.getByRole('button', { name: ROUN })).toHaveCount(0);
+  } finally {
+    for (const menu of [first, second]) {
+      await setWindowMenuDesigner(window!.id, menu.menuId, menu);
+    }
+  }
+});
+
+// 화면이 막 열려 버튼이 아직 동작하기 전에 누르면 클릭이 사라질 때가 있다(guide.spec.ts와 같은 문제).
+// 그래서 창이 뜰 때까지 다시 누른다. 창이 이미 떠 있으면 누르지 않는다
+async function openProfile(trigger: Locator, dialog: Locator) {
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await trigger.click({ timeout: 2_000 });
+    await expect(dialog).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+}
+
+/** 테스트 디자이너 한 명을 넣는다. 숨긴 디자이너면 원장님 화면에서 고를 수 있는 목록에도 없다 */
+async function insertDesigner(
+  shopId: string,
+  name: string,
+  {
+    title = null,
+    intro = null,
+    hidden = false,
+  }: {
+    title?: string | null;
+    intro?: string | null;
+    hidden?: boolean;
+  },
+): Promise<string> {
+  return withDb(async (sql) => {
+    const [row] = await sql<{ id: string }[]>`
+      insert into designers (shop_id, name, title, intro, sort_order, hidden_at)
+      values (${shopId}, ${name}, ${title}, ${intro}, 99, ${hidden ? sql`now()` : null})
+      returning id`;
+    return row.id;
+  });
+}
+
+/**
+ * 단원구 시드 샵의 게시중 한 시술 매물 중 가장 늦게 시작하는 것(다른 흐름이 홀딩·결제하는 앞쪽 매물과 겹치지 않게).
+ * 로그인하지 않은 손님에게 보이고 아무도 홀딩하지 않은 매물이다. 지금 디자이너도 읽어 끝나면 그 값으로 되돌린다
+ */
+async function lastDanwonSeedSlot(): Promise<
+  { id: string; shopId: string; designer: DesignerValue } | undefined
+> {
+  return withDb(async (sql) => {
+    const [row] = await sql<
+      { id: string; shopId: string; designerName: string | null; designerId: string | null }[]
+    >`
+      select s.id, s.shop_id as "shopId", s.designer_name as "designerName", s.designer_id as "designerId"
+      from slots s
+      join shops sh on sh.id = s.shop_id
+      join owners o on o.id = sh.owner_id
+      join auth.users u on u.id = o.user_id
+      where u.email like '%@seed.test'
+        and sh.status = 'approved'
+        and sh.sigungu_code = '41273'
+        and s.status in ('scheduled', 'published')
+        and s.window_id is null
+        and s.publish_at <= now()
+        and s.start_at > now() + interval '1 hour'
+        and (s.hold_customer_id is null or s.hold_expires_at <= now())
+      order by s.start_at desc
+      limit 1`;
+    if (!row) return undefined;
+    const { designerName, designerId, ...slot } = row;
+    return { ...slot, designer: { designerName, designerId } };
+  });
+}
+
+async function setSlotDesigner(slotId: string, value: DesignerValue) {
+  await withDb(async (sql) => {
+    await sql`
+      update slots set designer_name = ${value.designerName}, designer_id = ${value.designerId}
+      where id = ${slotId}`;
+  });
+}
+
+type WindowMenuRow = DesignerValue & { menuId: string; name: string };
+
+/**
+ * 단원구 시드 샵의 지금 시작할 수 있는 시간대 하나와 그 서비스(보이는 순서 = 샵 메뉴 순서). 시드 시간대는 서비스가 2개다.
+ * 서비스가 시간대 안에 들어가게 3시간 넘게 남은 것만 고른다. 지금 디자이너도 읽어 끝나면 그 값으로 되돌린다
+ */
+async function openDanwonSeedWindow(): Promise<
+  { id: string; shopId: string; menus: WindowMenuRow[] } | undefined
+> {
+  return withDb(async (sql) => {
+    const [window] = await sql<{ id: string; shopId: string }[]>`
+      select w.id, w.shop_id as "shopId" from slot_windows w join shops s on s.id = w.shop_id
+      where s.status = 'approved' and s.sigungu_code = '41273' and w.status = 'published'
+        and w.publish_at <= now() and w.end_at > now() + interval '3 hours' and not w.new_customer_only
+      order by w.start_at limit 1`;
+    if (!window) return undefined;
+    const menus = await sql<WindowMenuRow[]>`
+      select swm.menu_id as "menuId", swm.menu_name as name,
+        swm.designer_name as "designerName", swm.designer_id as "designerId"
+      from slot_window_menus swm join menus m on m.id = swm.menu_id
+      where swm.window_id = ${window.id}
+      order by m.sort_order, swm.menu_name`;
+    return { ...window, menus };
+  });
+}
+
+async function setWindowMenuDesigner(windowId: string, menuId: string, value: DesignerValue) {
+  await withDb(async (sql) => {
+    await sql`
+      update slot_window_menus set designer_name = ${value.designerName}, designer_id = ${value.designerId}
+      where window_id = ${windowId} and menu_id = ${menuId}`;
+  });
+}

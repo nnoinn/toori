@@ -3,6 +3,7 @@
 
 import type { SlotBadgeKind } from '@/components/ui/slot-badge';
 import type { ExtraOption } from '@/db/schema/shops';
+import type { DesignerProfile } from '@/features/designer-profile/types';
 
 /**
  * 고객이 지금 예약할 수 있는지.
@@ -35,6 +36,11 @@ export type SlotDetail = {
     /** 추가 요금 옵션(S-111 ①, 매물을 올릴 때 메뉴에서 복사한 값). 원장님이 적은 순서 그대로, 없으면 빈 목록 */
     extraOptions: ExtraOption[];
   };
+  /**
+   * 매물 디자이너의 프로필(C-312). 이름 옆 작은 사진과 프로필 창에 쓴다. 원장님이 숨긴 디자이너(샵을 그만둔 디자이너)나
+   * '정하지 않음'이면 null이고, 그때는 menu.designerName(이름)만 보이거나 아무것도 보이지 않는다
+   */
+  designer: DesignerProfile | null;
   /** 샵 업종 이름. 예: "미용실" */
   shopCategory: string;
   /** 샵의 시·군·구 코드("이 샵의 다른 매물"을 찾을 때 쓴다) */
