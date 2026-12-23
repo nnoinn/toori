@@ -6,7 +6,7 @@ import {
   areasWithShops,
   decodeAreas,
   decodeLine,
-  visibleBorders,
+  visibleLines,
 } from './area-borders';
 import type { MapBounds, MapShop } from './types';
 
@@ -87,7 +87,7 @@ describe('경계 자료 풀기', () => {
 
 describe('그릴 경계선', () => {
   it('구 단계는 구끼리 맞닿은 선을 모두 그리고, 바닷가는 그리지 않는다', () => {
-    expect(sidesOf(visibleBorders(MAP, 'gu', EVERYWHERE))).toEqual([
+    expect(sidesOf(visibleLines(MAP, 'gu', EVERYWHERE).borders)).toEqual([
       ['41271', '41273'],
       ['41273', '41390'],
       ['41271', '41390'],
@@ -95,7 +95,7 @@ describe('그릴 경계선', () => {
   });
 
   it('시·군 단계는 같은 시(안산시) 안의 구 경계를 뺀다', () => {
-    expect(sidesOf(visibleBorders(MAP, 'city', EVERYWHERE))).toEqual([
+    expect(sidesOf(visibleLines(MAP, 'city', EVERYWHERE).borders)).toEqual([
       ['41273', '41390'],
       ['41271', '41390'],
     ]);
@@ -103,12 +103,42 @@ describe('그릴 경계선', () => {
 
   it('보이는 영역에 걸친 선만 그린다', () => {
     const danwonOnly = { sw: { lat: 36.4, lng: 126.2 }, ne: { lat: 37.2, lng: 126.8 } };
-    expect(sidesOf(visibleBorders(MAP, 'gu', danwonOnly))).toEqual([['41273', '41390']]);
+    expect(sidesOf(visibleLines(MAP, 'gu', danwonOnly).borders)).toEqual([['41273', '41390']]);
   });
 
   it('자료에 없는 이웃과 맞닿은 선도 그린다(동 자료의 안산시 둘레)', () => {
     const danwonFile = { ...FILE, areas: { '41273': FILE.areas['41273'] } };
-    expect(visibleBorders(decodeAreas(danwonFile), 'dong', EVERYWHERE)).toHaveLength(3);
+    expect(visibleLines(decodeAreas(danwonFile), 'dong', EVERYWHERE).borders).toHaveLength(3);
+  });
+});
+
+describe('매물이 있는 지역의 둘레 (12/23 nnoinn: 단원구와 상록구가 또렷하게 나뉘어 보이게)', () => {
+  const linesWithShops = (stage: 'gu' | 'city', shops: MapShop[]) => {
+    const lines = visibleLines(MAP, stage, EVERYWHERE, areasWithShops(MAP, stage, shops));
+    return { outline: sidesOf(lines.outline), borders: sidesOf(lines.borders) };
+  };
+  const danwonShop = shop(36.5, 126.5, '41273');
+  const sangnokShop = shop(36.5, 127.5, '41271');
+
+  it('바닷가까지 이어서 닫힌 둘레를 그리고, 매물이 없는 지역의 바닷가는 그리지 않는다', () => {
+    expect(linesWithShops('gu', [danwonShop])).toEqual({
+      outline: [['41271', '41273'], ['41273', '41390'], ['41273']],
+      borders: [['41271', '41390']],
+    });
+  });
+
+  it('두 구에 모두 매물이 있으면 두 구 사이의 선을 한 번만 그린다', () => {
+    expect(linesWithShops('gu', [danwonShop, sangnokShop])).toEqual({
+      outline: [['41271', '41273'], ['41273', '41390'], ['41271', '41390'], ['41273'], ['41271']],
+      borders: [],
+    });
+  });
+
+  it('시·군 단계는 시 전체의 둘레만 그리고, 안의 구 경계는 그리지 않는다', () => {
+    expect(linesWithShops('city', [danwonShop])).toEqual({
+      outline: [['41273', '41390'], ['41271', '41390'], ['41273'], ['41271']],
+      borders: [],
+    });
   });
 });
 

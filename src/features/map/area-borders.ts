@@ -9,7 +9,7 @@ import type { LatLng, MapBounds, MapShop } from './types';
 export type AreaFile = {
   /** 좌표 1도를 몇 칸으로 나눴는지 */
   scale: number;
-  /** 앞에서부터 이만큼이 다른 지역과 맞닿은 선이다. 나머지는 바닷가라서 칠할 때만 쓰고 선으로 그리지 않는다 */
+  /** 앞에서부터 이만큼이 다른 지역과 맞닿은 선이다. 나머지는 바닷가라서 칠할 때와 매물이 있는 지역의 둘레에만 쓴다 */
   borderCount: number;
   /** 선. 앞 점과의 차이만 글자로 적은 구글 폴리라인 방식 */
   lines: string[];
@@ -31,7 +31,13 @@ export type Area = {
   bounds: MapBounds;
 };
 
-export type AreaMap = { borders: AreaLine[]; areas: Area[] };
+export type AreaMap = {
+  /** 이웃한 지역과 맞닿은 선 */
+  borders: AreaLine[];
+  /** 바닷가 */
+  coasts: AreaLine[];
+  areas: Area[];
+};
 
 /** 폴리라인 글자 → 좌표. 한 글자에 다섯 비트씩, 위도·경도 순서로 앞 점과의 차이가 들어 있다 */
 export function decodeLine(text: string, scale: number): LatLng[] {
@@ -87,7 +93,11 @@ export function decodeAreas(file: AreaFile): AreaMap {
     );
     return { code, rings, bounds: boundsOf(rings.flat()) };
   });
-  return { borders: lines.slice(0, file.borderCount), areas };
+  return {
+    borders: lines.slice(0, file.borderCount),
+    coasts: lines.slice(file.borderCount),
+    areas,
+  };
 }
 
 /** 두 영역이 조금이라도 겹치는지 */
@@ -101,12 +111,28 @@ export function overlaps(a: MapBounds, b: MapBounds): boolean {
 const areaCodeAt = (stage: MapStage, code: string) =>
   stage === 'dong' ? code : stageAreaCode(stage, code);
 
-/** 그릴 경계선: 보이는 영역에 걸친 선. 시·군 단계에서는 같은 시 안의 구 경계를 뺀다 */
-export function visibleBorders(map: AreaMap, stage: MapStage, view: MapBounds): AreaLine[] {
-  return map.borders.filter(({ sides: [one, other], bounds }) => {
-    const inside = other !== undefined && areaCodeAt(stage, one) === areaCodeAt(stage, other);
-    return !inside && overlaps(bounds, view);
-  });
+/** 그 단계에서 한 지역의 안쪽 선인지. 예: 시·군 단계에서 같은 시 안의 구 경계 */
+const isInner = ({ sides: [one, other] }: AreaLine, stage: MapStage) =>
+  other !== undefined && areaCodeAt(stage, one) === areaCodeAt(stage, other);
+
+/**
+ * 그릴 선: 보이는 영역에 걸친 선만.
+ * - outline: 매물이 있는 지역(shopAreas)의 둘레. 물가에서 끊기지 않게 바닷가도 넣는다. 그 단계의 안쪽 선은 뺀다
+ * - borders: 나머지 지역끼리의 경계선. 바닷가는 지도에 이미 보여서 그리지 않는다
+ */
+export function visibleLines(
+  map: AreaMap,
+  stage: MapStage,
+  view: MapBounds,
+  shopAreas: readonly Area[] = [],
+): { outline: AreaLine[]; borders: AreaLine[] } {
+  const codes = new Set(shopAreas.map(({ code }) => code));
+  const isDrawn = (line: AreaLine) => !isInner(line, stage) && overlaps(line.bounds, view);
+  const isOutline = ({ sides }: AreaLine) => sides.some((code) => codes.has(code));
+  return {
+    outline: [...map.borders, ...map.coasts].filter((line) => isOutline(line) && isDrawn(line)),
+    borders: map.borders.filter((line) => !isOutline(line) && isDrawn(line)),
+  };
 }
 
 /** 연하게 칠할 지역: 매물이 있는 곳. 동 단계는 샵이 들어 있는 동, 그보다 멀리서는 시·군·구 코드로 찾는다 */

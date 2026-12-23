@@ -1,9 +1,9 @@
 // 시·군·구·동 경계선과 연한 칠을 카카오 지도에 그린다 (12/19 회의). 무엇을 그릴지는 area-borders.ts가 고른다.
-// 보이는 선을 모두 선 하나에, 칠할 곳을 모두 면 하나에 담는다. 지도에 더해지는 요소가 둘뿐이라 끌거나 확대할 때 가볍다.
+// 같은 모양의 선은 모두 선 하나에, 칠할 곳은 모두 면 하나에 담는다. 지도에 더해지는 요소가 넷뿐이라 끌거나 확대할 때 가볍다.
 
-import { areasWithShops, overlaps, visibleBorders } from './area-borders';
+import { type AreaLine, areasWithShops, overlaps, visibleLines } from './area-borders';
 import { loadAreas } from './area-files';
-import { AREA_BORDER, AREA_FILL_OPACITY, mapStage } from './map-config';
+import { AREA_BORDER, AREA_FILL_OPACITY, mapStage, SHOP_AREA_OUTLINE } from './map-config';
 import type { LatLng, MapBounds, MapShop } from './types';
 
 /** 화면 크기의 이만큼을 사방으로 더 그려 둔다. 조금 끌 때 경계가 뒤늦게 나타나지 않게 */
@@ -30,21 +30,40 @@ export function createAreaLayer(map: kakao.maps.Map): AreaLayer {
   const { maps } = window.kakao!;
   // 색은 테마 색 이름을 읽어 넣는다(핀과 같다)
   const theme = getComputedStyle(document.documentElement);
+  const color = (name: string) => theme.getPropertyValue(name).trim();
   const fill = new maps.Polygon({
     map,
     path: [],
     strokeWeight: 0,
     strokeOpacity: 0,
-    fillColor: theme.getPropertyValue('--primary').trim(),
+    fillColor: color('--primary'),
     fillOpacity: AREA_FILL_OPACITY,
   });
   const border = new maps.Polyline({
     map,
     path: [],
-    strokeColor: theme.getPropertyValue('--muted-foreground').trim(),
+    strokeColor: color('--muted-foreground'),
     zIndex: 1,
   });
+  // 매물이 있는 지역의 둘레: 흰 선 위에 초록 선
+  const outlines = [
+    new maps.Polyline({
+      map,
+      path: [],
+      strokeColor: color('--card'),
+      zIndex: 2,
+      ...SHOP_AREA_OUTLINE.under,
+    }),
+    new maps.Polyline({
+      map,
+      path: [],
+      strokeColor: color('--primary'),
+      zIndex: 3,
+      ...SHOP_AREA_OUTLINE.line,
+    }),
+  ];
   const toPath = (points: LatLng[]) => points.map(({ lat, lng }) => new maps.LatLng(lat, lng));
+  const toPaths = (lines: AreaLine[]) => lines.map(({ points }) => toPath(points));
 
   let shops: readonly MapShop[] = [];
   /** 가장 최근에 부른 그리기. 자료를 불러오는 사이 지도가 또 바뀌었으면 늦게 끝난 쪽을 버린다 */
@@ -58,19 +77,25 @@ export function createAreaLayer(map: kakao.maps.Map): AreaLayer {
     const areaMaps = await loadAreas(stage, view);
     if (turn !== latest) return;
 
-    const lines = areaMaps.flatMap((areaMap) => visibleBorders(areaMap, stage, view));
-    const areas = areaMaps
-      .flatMap((areaMap) => areasWithShops(areaMap, stage, shops))
-      .filter((area) => overlaps(area.bounds, view));
+    const parts = areaMaps.map((areaMap) => {
+      const areas = areasWithShops(areaMap, stage, shops);
+      // 동은 촘촘해서 둘레를 따로 그리지 않고 얇은 경계선만 둔다
+      const lines = visibleLines(areaMap, stage, view, stage === 'dong' ? [] : areas);
+      return { ...lines, areas: areas.filter((area) => overlaps(area.bounds, view)) };
+    });
+    const outline = parts.flatMap((part) => part.outline);
+    const borders = parts.flatMap((part) => part.borders);
+    const areas = parts.flatMap((part) => part.areas);
     const next = JSON.stringify([
       stage,
-      lines.map(({ bounds }) => bounds),
+      [...outline, ...borders].map(({ bounds }) => bounds),
       areas.map(({ code }) => code),
     ]);
     if (next === drawn) return;
     drawn = next;
     border.setOptions(AREA_BORDER[stage]);
-    border.setPath(lines.map(({ points }) => toPath(points)));
+    border.setPath(toPaths(borders));
+    for (const line of outlines) line.setPath(toPaths(outline));
     fill.setPath(areas.flatMap(({ rings }) => rings.map(toPath)));
   }
 
@@ -83,6 +108,7 @@ export function createAreaLayer(map: kakao.maps.Map): AreaLayer {
       latest = -1;
       fill.setMap(null);
       border.setMap(null);
+      for (const line of outlines) line.setMap(null);
     },
   };
 }

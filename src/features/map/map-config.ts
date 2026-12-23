@@ -36,6 +36,15 @@ export const AREA_BORDER = {
   dong: { strokeWeight: 1.5, strokeOpacity: 0.6, strokeStyle: 'shortdash' },
 } as const;
 
+/**
+ * 구·시·군 단계에서 매물이 있는 지역의 둘레. 이웃한 두 구(단원구·상록구)가 또렷하게 나뉘어 보이게(12/23 nnoinn),
+ * 길과 글자에 묻히지 않도록 흰 선을 굵게 깔고 그 위에 투리 초록 선을 그린다. 동은 촘촘해서 위의 얇은 점선만 쓴다
+ */
+export const SHOP_AREA_OUTLINE = {
+  under: { strokeWeight: 6, strokeOpacity: 0.9, strokeStyle: 'solid' },
+  line: { strokeWeight: 3, strokeOpacity: 1, strokeStyle: 'solid' },
+} as const;
+
 /** 매물이 있는 지역을 칠하는 진하기(0~1). 글자와 핀이 잘 읽히게 아주 연하게 */
 export const AREA_FILL_OPACITY = 0.1;
 
