@@ -314,7 +314,6 @@ export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promis
       .where(
         and(
           visibleSlotConditions(query),
-          query.designerId ? eq(slots.designerId, query.designerId) : undefined,
           query.shopId ? eq(slots.shopId, query.shopId) : undefined,
           afterCursor,
         ),

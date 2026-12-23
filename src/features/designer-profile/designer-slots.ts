@@ -2,7 +2,7 @@
 // 그래서 게시중·시작 20분 전 마감·홀딩(STATUS-05)과 신규 고객 전용 판별(C-306)이 목록과 같다.
 // 숨긴 디자이너와 손님에게 보이지 않는 샵(승인 전·탈퇴)의 디자이너는 빈 목록이다.
 import 'server-only';
-import { and, eq, isNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 
 import { designers } from '@/db/schema';
 import { listItemKey, type ListItem } from '@/features/map/slot-list/types';
@@ -37,7 +37,7 @@ export async function selectDesignerSlots(
   const [designer] = await db
     .select({ shopId: designers.shopId })
     .from(designers)
-    .where(and(eq(designers.id, query.designerId), isNull(designers.hiddenAt)))
+    .where(eq(designers.id, query.designerId))
     .limit(1);
   if (!designer) return EMPTY;
   const profile = await selectPublicShopProfile(db, { shopId: designer.shopId });
@@ -45,7 +45,7 @@ export async function selectDesignerSlots(
   const items = (
     await selectShopSlots(db, {
       profile,
-      customerId: query.customerId,
+      customerId: null,
       now: query.now,
       designerId: query.designerId,
     })
