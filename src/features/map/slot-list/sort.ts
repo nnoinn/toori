@@ -3,7 +3,12 @@
 export const SLOT_SORTS = [
   { key: 'near', label: '거리순' },
   { key: 'discount', label: '할인율순' },
-  { key: 'imminent', label: '임박순' },
+  // 시작이 빠른 순. 이름만 바꿨고(예전 '임박순', 12/19 회의) key는 이미 쓰는 주소(?sort=imminent)라 그대로 둔다
+  { key: 'imminent', label: '빠른 시간순' },
+  // 최근에 게시된 순(시간대는 그 시간대의 게시 시각)
+  { key: 'newest', label: '최신순' },
+  // 할인가가 싼 순(시간대는 가장 싼 서비스)
+  { key: 'cheapest', label: '낮은 가격순' },
 ] as const;
 
 export type SlotSort = (typeof SLOT_SORTS)[number]['key'];

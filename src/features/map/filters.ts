@@ -1,11 +1,11 @@
-// 홈 필터 값 (J5, C-206). 주소창에 key로 둔다. 예: /?category=hair&service=cut&price=30k_50k&discount=30
-// 업종·서비스 종류·가격대·시간대·할인율 선택지는 모두 정책 폴더(src/server/policy, #48)에서 가져온다(D7).
-// 가격대·시간대는 여러 개 고른다(D7). 할인율은 "N% 이상" 하나만 고른다(10/25 결정, #95 리뷰).
+// 홈 필터 값 (J5, C-206). 주소창에 key로 둔다. 예: /?category=hair&service=cut&price=20000-50000&discount=30
+// 업종·서비스 종류·시간대·할인율 선택지는 모두 정책 폴더(src/server/policy, #48)에서 가져온다(D7).
+// 가격은 할인가의 최저가·최고가를 손님이 직접 적는다(12/19 회의, price-range.ts).
+// 시간대는 여러 개 고른다(D7). 할인율은 "N% 이상" 하나만 고른다(10/25 결정, #95 리뷰).
 // 지역은 위쪽 동네 버튼(J2, D24)으로 고른다.
 
 import {
   DISCOUNT_RATE_OPTIONS,
-  PRICE_FILTER_RANGES,
   serviceTypesOf,
   SHOP_CATEGORIES,
   TIME_FILTER_RANGES,
@@ -14,7 +14,14 @@ import {
   type ShopCategory,
 } from '@/server/policy';
 
-export type PriceRangeKey = (typeof PRICE_FILTER_RANGES)[number]['key'];
+import {
+  ANY_PRICE,
+  hasPriceRange,
+  parsePriceParam,
+  priceParam,
+  type PriceRange,
+} from './price-range';
+
 export type TimeRangeKey = (typeof TIME_FILTER_RANGES)[number]['key'];
 
 export type HomeFilters = {
@@ -22,8 +29,8 @@ export type HomeFilters = {
   category: ShopCategory | null;
   /** 고른 서비스 종류. 업종을 골랐을 때만, 그 업종의 것만 */
   services: ServiceType[];
-  /** 할인가 구간(여러 개) */
-  prices: PriceRangeKey[];
+  /** 할인가 범위(원). 적은 값도 포함한다 */
+  price: PriceRange;
   /** 서비스 시작 시각 구간(여러 개) */
   times: TimeRangeKey[];
   /** 최소 할인율("N% 이상"). 없으면 전체 */
@@ -33,7 +40,7 @@ export type HomeFilters = {
 export const EMPTY_FILTERS: HomeFilters = {
   category: null,
   services: [],
-  prices: [],
+  price: ANY_PRICE,
   times: [],
   minDiscount: null,
 };
@@ -78,7 +85,6 @@ function isCategory(value: string): value is ShopCategory {
   return SHOP_CATEGORIES.some((category) => category.key === value);
 }
 
-const PRICE_KEYS = PRICE_FILTER_RANGES.map((range) => range.key);
 const TIME_KEYS = TIME_FILTER_RANGES.map((range) => range.key);
 
 /** 주소창 값을 읽는다. 목록에 없는 값과 고른 업종에 없는 서비스 종류는 버린다 */
@@ -94,7 +100,7 @@ export function parseFilters(params: Record<string, SearchValue>): HomeFilters {
   return {
     category,
     services,
-    prices: pickAllowed(params[FILTER_PARAMS.price], PRICE_KEYS),
+    price: parsePriceParam(asList(params[FILTER_PARAMS.price])),
     times: pickAllowed(params[FILTER_PARAMS.time], TIME_KEYS),
     // 할인율은 하나만. 여러 개가 오면 첫 번째 맞는 값
     minDiscount:
@@ -115,7 +121,8 @@ export function applyFiltersToSearch(
     next.set(FILTER_PARAMS.category, filters.category);
     for (const service of filters.services) next.append(FILTER_PARAMS.service, service);
   }
-  for (const price of filters.prices) next.append(FILTER_PARAMS.price, price);
+  const price = priceParam(filters.price);
+  if (price) next.set(FILTER_PARAMS.price, price);
   for (const time of filters.times) next.append(FILTER_PARAMS.time, time);
   if (filters.minDiscount !== null) next.set(FILTER_PARAMS.discount, String(filters.minDiscount));
   return next;
@@ -134,8 +141,9 @@ export function toggleService(filters: HomeFilters, service: ServiceType): HomeF
   return { ...filters, services: toggle(filters.services, service) };
 }
 
-export function togglePrice(filters: HomeFilters, price: PriceRangeKey): HomeFilters {
-  return { ...filters, prices: toggle(filters.prices, price) };
+/** 할인가 범위를 적는다. ANY_PRICE면 제한이 없다 */
+export function setPriceRange(filters: HomeFilters, price: PriceRange): HomeFilters {
+  return { ...filters, price };
 }
 
 export function toggleTime(filters: HomeFilters, time: TimeRangeKey): HomeFilters {
@@ -164,12 +172,12 @@ export function toggleQuickDiscount(filters: HomeFilters): HomeFilters {
   );
 }
 
-/** 필터 버튼에 보여줄 고른 개수(업종 1 + 고른 버튼 수 + 할인율 1) */
+/** 필터 버튼에 보여줄 고른 개수(업종 1 + 고른 버튼 수 + 가격 1 + 할인율 1). 가격은 두 칸을 다 적어도 1이다 */
 export function countActiveFilters(filters: HomeFilters): number {
   return (
     (filters.category ? 1 : 0) +
     filters.services.length +
-    filters.prices.length +
+    (hasPriceRange(filters.price) ? 1 : 0) +
     filters.times.length +
     (filters.minDiscount !== null ? 1 : 0)
   );

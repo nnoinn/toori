@@ -1,5 +1,6 @@
 'use client';
 
+import { useId } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { LoaderCircle, X } from 'lucide-react';
@@ -32,7 +33,8 @@ type RegionListViewProps = {
 /**
  * 지도 없는 매물 목록 (#215 2장). 고른 동네(또는 내 위치가 속한 시·군·구) 안의 매물을 필터·정렬로 본다.
  * 다시 불러오는 동안 이전 목록을 두고 제목 옆에 작은 표시만, 실패하면 목록 위에 안내와 '다시 시도'(지도 홈과 같게).
- * 검색 중이면(C-210) 제목에 검색어와 [검색어 지우기]를 두고, 결과가 없으면 같은 빈 화면(C-208)에 검색 안내를 쓴다
+ * 검색 중이면(C-210) 제목에 검색어와 [검색어 지우기]를 두고, 딱 맞는 매물을 다 보여 준 아래에 '비슷한 결과'를 나눠 보여 준다
+ * (매물 수에 세지 않고 광고 카드도 넣지 않는다). 둘 다 없으면 같은 빈 화면(C-208)에 검색 안내를 쓴다
  */
 export function RegionListView({
   areaCode,
@@ -46,6 +48,9 @@ export function RegionListView({
   const search = useSearchParams().toString();
   const list = useRegionSlots({ areaCode, search });
   const quoted = keyword ? `'${keyword}'` : null;
+  // 딱 맞는 매물을 끝까지 불러온 뒤에만 아래에 붙인다(섞이지 않게)
+  const similar = list.status === 'ready' && !list.hasMore ? list.similar : [];
+  const similarTitleId = useId();
 
   return (
     <section aria-label="매물 목록" className="flex flex-col gap-2">
@@ -101,7 +106,11 @@ export function RegionListView({
           onLoadMore={list.loadMore}
           ads={ads}
           empty={
-            quoted ? (
+            similar.length > 0 ? (
+              <p className="px-4 py-2 text-sm text-muted-foreground md:px-0">
+                {quoted}에 딱 맞는 매물은 없어요.
+              </p>
+            ) : quoted ? (
               <EmptyState
                 title={`${quoted}에 맞는 매물이 없어요`}
                 description="다른 이름으로 찾거나 필터를 바꿔 보세요. 샵 이름·메뉴 이름으로 찾을 수 있어요."
@@ -117,6 +126,14 @@ export function RegionListView({
           }
         />
       </div>
+      {similar.length > 0 ? (
+        <section aria-labelledby={similarTitleId} className="mt-4 flex flex-col gap-2">
+          <h2 id={similarTitleId} className="px-4 font-semibold md:px-0">
+            비슷한 결과
+          </h2>
+          <SlotList items={similar} serverNow={list.serverNow ?? serverNow} empty={null} />
+        </section>
+      ) : null}
     </section>
   );
 }

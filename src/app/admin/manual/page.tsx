@@ -12,21 +12,25 @@ import {
   MANUAL_GROUPS,
   WEEKLY_CHECKS,
   type ManualCheck,
+  type ManualScreen,
   type ManualSection,
 } from './manual';
+import { ManualPicture } from './manual-picture';
+import { PICTURE_WIDTH, WHOLE_PICTURE_WIDTH } from './pictures';
 
 export const metadata: Metadata = { title: '이용 매뉴얼' };
 
 // 운영자 이용 매뉴얼 (A-114, 3단계 3-B). 주소: /admin/manual. 왼쪽 메뉴 맨 아래에서 연다. PC 기준
 // 날마다·정산 전에 볼 것과, 화면마다 언제·어떻게 쓰는지와 조심할 것을 보여 준다. 내용은 manual.ts 하나에만 둔다.
-// DB를 읽지 않아서 열람 기록은 남기지 않는다. 관리자가 아니면 404(<Suspense> 안에서 확인)
+// 사진은 GitHub 검사가 찍어 올린 것을 보여 준다(pictures.ts). DB를 읽지 않아서 열람 기록은 남기지 않는다. 관리자가 아니면 404(<Suspense> 안에서 확인)
 export default function AdminManualPage() {
   return (
     <main className="flex flex-1 flex-col gap-4 p-6">
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-bold">이용 매뉴얼</h1>
         <p className="text-sm text-muted-foreground">
-          운영자 화면마다 언제 쓰고 어떻게 쓰는지 모았어요. 목차에서 찾는 일을 눌러 주세요.
+          운영자 화면마다 언제 쓰고 어떻게 쓰는지 모았어요. 목차에서 찾는 일을 눌러 주세요. 사진은
+          화면이 바뀌면 저절로 새로 찍혀요.
         </p>
       </div>
       <Suspense fallback={<ManualSkeleton />}>
@@ -138,7 +142,10 @@ function ManualCard({ section }: { section: ManualSection }) {
           </Link>
         ) : null}
       </div>
-      <TextList items={section.how} />
+      {section.screens.map((screen) => (
+        <ScreenGuide key={screen.shot} title={section.title} screen={screen} />
+      ))}
+      {section.how ? <TextList items={section.how} /> : null}
       {section.careful ? (
         <div className="flex flex-col gap-1 rounded-lg bg-muted p-3">
           <p className="font-medium">조심할 것</p>
@@ -146,6 +153,32 @@ function ManualCard({ section }: { section: ManualSection }) {
         </div>
       ) : null}
     </article>
+  );
+}
+
+/** 사진 한 장과 순서. 사진의 번호와 글의 번호가 같다 */
+function ScreenGuide({ title, screen }: { title: string; screen: ManualScreen }) {
+  return (
+    <figure className="flex flex-col gap-3">
+      <ManualPicture
+        shot={screen.shot}
+        alt={`${title} 화면. 번호는 아래 순서와 같아요`}
+        width={screen.whole ? WHOLE_PICTURE_WIDTH : PICTURE_WIDTH}
+        height={screen.height}
+      />
+      <figcaption>
+        <ol className="flex flex-col gap-1.5">
+          {screen.steps.map((step, index) => (
+            <li key={step.text} className="flex gap-2">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-destructive text-xs font-semibold text-white">
+                {index + 1}
+              </span>
+              {step.text}
+            </li>
+          ))}
+        </ol>
+      </figcaption>
+    </figure>
   );
 }
 

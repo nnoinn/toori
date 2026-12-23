@@ -76,8 +76,16 @@ export function resolvePick(
   return { menu, start };
 }
 
-/** [예약하기] 자리의 문구. 다 고르기 전에는 무엇을 골라야 하는지 알려 주고 누를 수 없다 */
-export function reserveHint(menu: SlotWindowMenu | null, start: WindowStart | null): string | null {
+/**
+ * [예약하기] 자리의 문구. 다 고르기 전에는 무엇을 골라야 하는지 알려 주고 누를 수 없다. 누를 수 있으면 null.
+ * 서비스 점검으로 새 홀딩을 막는 동안은 다 골라도 예약할 수 없어서 점검 문구(getHoldPauseLabel)를 먼저 보여 준다(A-117, #919)
+ */
+export function reserveHint(
+  menu: SlotWindowMenu | null,
+  start: WindowStart | null,
+  holdPauseLabel: string | null = null,
+): string | null {
+  if (holdPauseLabel) return holdPauseLabel;
   if (!menu) return '서비스를 골라 주세요';
   if (menu.starts.length === 0) return '이 서비스는 지금 고를 수 있는 시각이 없어요';
   if (!start) return '시작 시각을 골라 주세요';

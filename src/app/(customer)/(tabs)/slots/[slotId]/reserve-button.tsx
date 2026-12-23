@@ -10,17 +10,11 @@ import { holdSlot } from '@/server/payments/checkout';
 
 import { checkoutPath } from '../../../checkout-path';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
+import { reserveAction } from './reserve-rules';
 import type { SlotAvailability } from './types';
 
 // 시간대 상세(window-picker)가 이 파일에서 가져다 쓴다
 export { checkoutPath };
-
-const ACTION_LABEL: Record<SlotAvailability, string> = {
-  available: '예약하기',
-  onHold: '다른 고객이 결제 중이에요',
-  mine: '결제 이어서 하기',
-  closed: '예약할 수 없는 매물이에요',
-};
 
 const HOLD_FAILED_MESSAGE = '예약을 시작하지 못했어요. 잠시 후 다시 시도해 주세요';
 
@@ -28,14 +22,18 @@ const HOLD_FAILED_MESSAGE = '예약을 시작하지 못했어요. 잠시 후 다
  * 예약하기 (C-404, J10). 누르는 순간 10분 홀딩(holdSlot, #121)을 걸고 예약 확인 화면으로 간다.
  * 로그인 안 함·원장님 모드면 로그인 화면으로, 고객 계정이 없으면 약관 동의로 보내고 이 매물로 돌아온다(D1).
  * 이미 내가 홀딩한 매물이면 남은 시간 그대로 예약 확인 화면으로 간다.
- * 다른 매물을 결제 중이면 그 매물을 적은 고르는 창을 띄운다([그만두기]·[취소 후 예약하기], 12/6 nnoinn)
+ * 다른 매물을 결제 중이면 그 매물을 적은 고르는 창을 띄운다([그만두기]·[취소 후 예약하기], 12/6 nnoinn).
+ * 서비스 점검으로 새 홀딩을 막는 동안은 누를 수 없고 그 자리에 점검 문구를 보여 준다(A-117, #919)
  */
 export function ReserveButton({
   slotId,
   availability,
+  holdPauseLabel,
 }: {
   slotId: string;
   availability: SlotAvailability;
+  /** 점검으로 새 홀딩을 막는 동안의 문구(getHoldPauseLabel). 막지 않으면 null */
+  holdPauseLabel: string | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -44,18 +42,19 @@ export function ReserveButton({
   // 상세를 떠나면 Next.js가 이 화면을 숨겨 두었다가 그대로 다시 보여준다(Activity). 지난 실패 문구는 떠날 때 지운다
   useLayoutEffect(() => () => setError(null), []);
   const className = 'h-12 w-full text-base';
+  const action = reserveAction(availability, holdPauseLabel);
 
-  if (availability === 'mine') {
+  if (action.kind === 'continue') {
     return (
       <Link href={checkoutPath(slotId)} className={buttonVariants({ size: 'lg', className })}>
-        {ACTION_LABEL.mine}
+        {action.label}
       </Link>
     );
   }
-  if (availability !== 'available') {
+  if (action.kind === 'blocked') {
     return (
       <Button type="button" size="lg" className={className} disabled>
-        {ACTION_LABEL[availability]}
+        {action.label}
       </Button>
     );
   }
@@ -115,7 +114,7 @@ export function ReserveButton({
   return (
     <div className="flex flex-col gap-2">
       <Button type="button" size="lg" className={className} disabled={pending} onClick={reserve}>
-        {pending ? '예약하는 중…' : ACTION_LABEL.available}
+        {pending ? '예약하는 중…' : action.label}
       </Button>
       {error ? (
         <p role="alert" className="text-sm text-destructive">

@@ -87,7 +87,7 @@ export function msUntil(target: Date, now: Date): number {
   return target.getTime() - now.getTime();
 }
 
-/** target까지 남은 시간(시간 단위, 소수 포함). 위약금 구간·임박·게시 가능 판단에 쓴다 */
+/** target까지 남은 시간(시간 단위, 소수 포함). 위약금 구간·환불 불가 표시·게시 가능 판단에 쓴다 */
 export function hoursUntil(target: Date, now: Date): number {
   return msUntil(target, now) / HOUR_MS;
 }

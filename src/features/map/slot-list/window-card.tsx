@@ -3,7 +3,6 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { MenuName } from '@/components/ui/menu-name';
 import { PhotoFrame } from '@/components/ui/photo-frame';
-import { type SlotBadgeKind, SlotBadges } from '@/components/ui/slot-badge';
 import { formatWon } from '@/lib/format';
 
 import { windowDesignerText } from './window-designers';
@@ -25,8 +24,6 @@ type WindowCardProps = {
   endAt: string;
   maxDiscountRate: number;
   minSalePrice: number;
-  /** 서버가 정한 배지(임박). 신규 고객 전용은 고객 화면에 보여 주지 않는다(#459) */
-  badges: SlotBadgeKind[];
   distanceText?: string;
   /** 사진 오른쪽 위에 얹는 버튼(관심 매물 하트, C-211). 카드 링크 밖이라 눌러도 상세로 가지 않는다 */
   action?: React.ReactNode;
@@ -54,7 +51,6 @@ export function WindowCard({
   endAt,
   maxDiscountRate,
   minSalePrice,
-  badges,
   distanceText,
   action,
 }: WindowCardProps) {
@@ -76,9 +72,8 @@ export function WindowCard({
               className="text-sm"
             />
             <p className="text-xs text-muted-foreground">{windowRangeText(startAt, endAt)}</p>
-            <span className="mt-0.5 flex flex-wrap gap-1">
+            <span className="mt-0.5 flex">
               <Badge className="bg-primary/10 text-primary">시간대</Badge>
-              <SlotBadges kinds={badges} />
             </span>
             <span className="mt-1 inline-flex flex-wrap items-baseline gap-x-1.5">
               <span className="text-base font-bold text-sale">최대 {maxDiscountRate}%</span>

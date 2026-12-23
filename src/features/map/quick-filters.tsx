@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { X } from 'lucide-react';
 import { cn } from 'cn';
 
 import { SHOP_CATEGORIES, type ShopCategory } from '@/server/policy';
@@ -10,15 +11,19 @@ import {
   type HomeFilters,
   QUICK_MIN_DISCOUNT,
   selectCategory,
+  setPriceRange,
   toggleQuickDiscount,
 } from './filters';
+import { ANY_PRICE, priceRangeLabel } from './price-range';
 
 /**
  * 매물 목록 위 빠른 고르기 칩(11/18 정찬형, 지도 앱의 "음식점·카페" 칩처럼). [필터]를 열지 않고
- * 업종(전체·미용실·네일·속눈썹)과 "30% 이상"을 바로 고른다. 고른 값은 [필터]와 같은 주소창 값이라 서로 이어진다
+ * 업종(전체·미용실·네일·속눈썹)과 "30% 이상"을 바로 고른다. 고른 값은 [필터]와 같은 주소창 값이라 서로 이어진다.
+ * [필터]에서 가격을 적었으면 "2만~5만 원"처럼 보여 주고, 누르면 가격만 지운다(C-206, 12/19 회의)
  */
 export function QuickFilters({ filters }: { filters: HomeFilters }) {
   const router = useRouter();
+  const price = priceRangeLabel(filters.price);
 
   function apply(next: HomeFilters) {
     const query = applyFiltersToSearch(
@@ -56,16 +61,32 @@ export function QuickFilters({ filters }: { filters: HomeFilters }) {
       >
         {QUICK_MIN_DISCOUNT}% 이상
       </Chip>
+      {price ? (
+        // 폰은 한 줄이라 끝에 두면 잘린다. 적은 가격이 바로 읽히게 맨 앞에 둔다
+        <Chip
+          selected
+          className="max-md:order-first"
+          onClick={() => apply(setPriceRange(filters, ANY_PRICE))}
+        >
+          <span className="flex items-center gap-1">
+            {price}
+            <X className="size-3.5" aria-hidden />
+            <span className="sr-only">지우기</span>
+          </span>
+        </Chip>
+      ) : null}
     </div>
   );
 }
 
 function Chip({
   selected,
+  className,
   onClick,
   children,
 }: {
   selected: boolean;
+  className?: string;
   onClick: () => void;
   children: React.ReactNode;
 }) {
@@ -78,6 +99,7 @@ function Chip({
         selected
           ? 'border-foreground bg-foreground font-semibold text-background'
           : 'bg-card text-foreground hover:bg-muted',
+        className,
       )}
       onClick={onClick}
     >

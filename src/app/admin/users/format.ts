@@ -22,11 +22,17 @@ export function toUserSort(value: string | undefined): UserSort {
   return USER_SORTS.find((sort) => sort === value) ?? 'latest';
 }
 
-/** 회원 목록 주소. 검색어와 정렬(기본 정렬은 빼고)을 지킨다 */
-export function usersHref(input: { tab: UserTab; query?: string; sort?: UserSort }): string {
+/** 회원 목록 주소. 검색어와 정렬(기본 정렬은 빼고)을 지킨다. 1쪽은 적지 않는다 */
+export function usersHref(input: {
+  tab: UserTab;
+  query?: string;
+  sort?: UserSort;
+  page?: number;
+}): string {
   const params = new URLSearchParams({ tab: input.tab });
   if (input.query) params.set('q', input.query);
   if (input.sort && input.sort !== 'latest') params.set('sort', input.sort);
+  if (input.page && input.page > 1) params.set('page', String(input.page));
   return `/admin/users?${params.toString()}`;
 }
 

@@ -10,11 +10,12 @@ import {
   MIN_DISCOUNT_OPTIONS,
   selectCategory,
   selectMinDiscount,
-  togglePrice,
+  setPriceRange,
   toggleService,
   toggleTime,
   type HomeFilters,
 } from './filters';
+import { ANY_PRICE } from './price-range';
 
 const hair = (patch: Partial<HomeFilters> = {}): HomeFilters => ({
   ...EMPTY_FILTERS,
@@ -47,18 +48,32 @@ describe('parseFilters', () => {
     ).toEqual(['gel_nail']);
   });
 
-  it('가격대·시간대·할인율은 업종과 상관없이 정책 선택지에 있는 것만 읽는다', () => {
+  it('시간대·할인율은 업종과 상관없이 정책 선택지에 있는 것만 읽는다', () => {
     expect(
       parseFilters({
-        price: ['30k_50k', 'under_30k', 'free', '30k_50k'],
         time: ['evening', 'night'],
         discount: ['30', '50', '35', 'abc', '30'],
       }),
     ).toEqual({
       ...EMPTY_FILTERS,
-      prices: ['30k_50k', 'under_30k'],
       times: ['evening'],
       minDiscount: 30,
+    });
+  });
+
+  it('가격은 적은 범위를 읽는다. 모양이 틀리면 제한이 없다(C-206, 12/19 회의)', () => {
+    expect(parseFilters({ price: '20000-50000' })).toEqual({
+      ...EMPTY_FILTERS,
+      price: { min: 20000, max: 50000 },
+    });
+    expect(parseFilters({ price: '50000-20000' })).toEqual(EMPTY_FILTERS);
+  });
+
+  it('버튼으로 고르던 때의 가격 주소도 열린다', () => {
+    expect(parseFilters({ price: '30k_50k' }).price).toEqual({ min: 30000, max: 50000 });
+    expect(parseFilters({ price: ['30k_50k', 'under_30k'] }).price).toEqual({
+      min: null,
+      max: 50000,
     });
   });
 
@@ -70,36 +85,37 @@ describe('parseFilters', () => {
 describe('applyFiltersToSearch', () => {
   it('필터를 주소창 값으로 바꾸고 다른 값은 그대로 둔다', () => {
     const next = applyFiltersToSearch(
-      new URLSearchParams('sort=near&service=old&price=old'),
+      new URLSearchParams('sort=near&service=old&price=30k_50k&price=50k_100k'),
       hair({
         services: ['cut', 'color'],
-        prices: ['50k_100k'],
+        price: { min: 50000, max: 100000 },
         times: ['morning'],
         minDiscount: 40,
       }),
     );
     expect(next.toString()).toBe(
-      'sort=near&category=hair&service=cut&service=color&price=50k_100k&time=morning&discount=40',
+      'sort=near&category=hair&service=cut&service=color&price=50000-100000&time=morning&discount=40',
     );
   });
 
   it('전체로 돌리면 필터 값을 모두 지운다', () => {
     expect(
       applyFiltersToSearch(
-        new URLSearchParams('category=hair&service=cut&price=under_30k&time=evening&discount=10'),
+        new URLSearchParams('category=hair&service=cut&price=-30000&time=evening&discount=10'),
         EMPTY_FILTERS,
       ).toString(),
     ).toBe('');
   });
 
   it('쓰고 다시 읽으면 같은 값이 된다', () => {
-    const filters = {
+    const filters: HomeFilters = {
+      ...EMPTY_FILTERS,
       category: 'nail_lash',
       services: ['lash_perm'],
-      prices: ['over_100k'],
+      price: { min: 100000, max: null },
       times: ['afternoon', 'evening'],
       minDiscount: 20,
-    } satisfies HomeFilters;
+    };
     const search = applyFiltersToSearch(new URLSearchParams(), filters);
     const params = Object.fromEntries(
       ['category', 'service', 'price', 'time', 'discount'].map((key) => [key, search.getAll(key)]),
@@ -112,13 +128,13 @@ describe('선택 바꾸기', () => {
   it('업종을 바꾸면 서비스 종류만 비우고 나머지 선택은 그대로', () => {
     expect(
       selectCategory(
-        hair({ services: ['cut'], prices: ['under_30k'], minDiscount: 30 }),
+        hair({ services: ['cut'], price: { min: null, max: 30000 }, minDiscount: 30 }),
         'nail_lash',
       ),
     ).toEqual({
       ...EMPTY_FILTERS,
       category: 'nail_lash',
-      prices: ['under_30k'],
+      price: { min: null, max: 30000 },
       minDiscount: 30,
     });
   });
@@ -134,24 +150,35 @@ describe('선택 바꾸기', () => {
     expect(toggleService(on, 'perm').services).toEqual([]);
     // 여러 개를 골랐으면 누른 것만 끈다
     expect(toggleService(toggleService(on, 'cut'), 'perm').services).toEqual(['cut']);
-    expect(togglePrice(EMPTY_FILTERS, 'under_30k').prices).toEqual(['under_30k']);
     expect(toggleTime(EMPTY_FILTERS, 'morning').times).toEqual(['morning']);
     expect(selectMinDiscount(EMPTY_FILTERS, 30).minDiscount).toBe(30);
     expect(selectMinDiscount(selectMinDiscount(EMPTY_FILTERS, 30), null).minDiscount).toBeNull();
   });
 
-  it('고른 개수는 업종 1 + 고른 버튼 수', () => {
+  it('가격을 적으면 가격만 바뀌고, 지우면 제한이 없다', () => {
+    const picked = hair({ times: ['morning'] });
+    const priced = setPriceRange(picked, { min: 20000, max: null });
+    expect(priced).toEqual({ ...picked, price: { min: 20000, max: null } });
+    expect(setPriceRange(priced, ANY_PRICE)).toEqual(picked);
+  });
+
+  it('고른 개수는 업종 1 + 고른 버튼 수 + 가격 1', () => {
     expect(countActiveFilters(EMPTY_FILTERS)).toBe(0);
     expect(
       countActiveFilters(
         hair({
           services: ['cut', 'perm'],
-          prices: ['under_30k'],
+          price: { min: null, max: 30000 },
           times: ['evening'],
           minDiscount: 10,
         }),
       ),
     ).toBe(6);
+  });
+
+  it('가격은 두 칸을 다 적어도 1개로 센다', () => {
+    expect(countActiveFilters({ ...EMPTY_FILTERS, price: { min: 20000, max: 50000 } })).toBe(1);
+    expect(countActiveFilters({ ...EMPTY_FILTERS, price: { min: 20000, max: null } })).toBe(1);
   });
 });
 
