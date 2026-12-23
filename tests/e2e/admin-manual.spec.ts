@@ -20,6 +20,8 @@ import { signInAs, withDb } from './support/seed';
 const OUT_DIR = 'manual-screens';
 /** 첫 번호 위로 이만큼 더 보여 준다(칸 제목이 같이 보이게) */
 const ROOM_ABOVE = 110;
+/** 마지막 번호 아래로 이만큼은 보여 준다 */
+const ROOM_BELOW = 24;
 /** 화면 맨 위까지 이만큼도 안 남으면 맨 위부터 찍는다. 화면 제목이 잘려 보이지 않게 */
 const SNAP_TO_TOP = 130;
 
@@ -107,11 +109,8 @@ async function takePicture(page: Page, screen: ManualScreen) {
   if (!area) throw new Error('운영자 화면(main)이 없어요');
   const above = Math.min(...boxes.map((box) => box.y)) - (screen.above ?? ROOM_ABOVE);
   const top = screen.whole ? 0 : above - area.y < SNAP_TO_TOP ? area.y : above;
-  const needed = Math.ceil(Math.max(...boxes.map((box) => box.y + box.height)) - top) + 24;
-  expect(
-    needed,
-    `매뉴얼 사진(${screen.shot})의 높이를 ${needed}보다 크게 적어 주세요(manual.ts)`,
-  ).toBeLessThanOrEqual(screen.height);
+  const lastMark = Math.max(...boxes.map((box) => box.y + box.height));
+  const height = Math.max(screen.height, Math.ceil(lastMark - top) + ROOM_BELOW);
 
   await page.evaluate((marks) => {
     const color = getComputedStyle(document.documentElement).getPropertyValue('--destructive');
@@ -133,7 +132,7 @@ async function takePicture(page: Page, screen: ManualScreen) {
       x: screen.whole ? 0 : area.x,
       y: top,
       width: screen.whole ? WHOLE_PICTURE_WIDTH : PICTURE_WIDTH,
-      height: screen.height,
+      height,
     },
   });
 }

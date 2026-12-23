@@ -31,7 +31,7 @@ export type ManualStep = { at: string; text: string };
 export type ManualScreen = {
   /** 사진 파일 이름. 영어 소문자와 하이픈 */
   shot: string;
-  /** 사진 높이(화면 px). 번호를 붙일 버튼이 모두 들어가게 적는다. 모자라면 E2E가 얼마로 늘릴지 알려준다 */
+  /** 사진 높이(화면 px). 화면이 길어져서 번호가 더 아래로 가면 거기까지 저절로 늘어난다 */
   height: number;
   /** 첫 번호 위로 더 보여 줄 높이(px). 안 적으면 칸 제목이 보일 만큼만 */
   above?: number;
