@@ -7,6 +7,7 @@ import {
   MapPin,
   Scissors,
   Sparkles,
+  Store,
 } from 'lucide-react';
 
 import { buttonVariants } from '@/components/ui/button';
@@ -28,6 +29,7 @@ const TILE_ICONS: Record<LobbyTileKey, LucideIcon> = {
   map: MapIcon,
   hair: Scissors,
   nail_lash: Sparkles,
+  follow: Store,
 };
 
 /** 동네 줄: 지금 동네(누르면 동네 고르기), PC는 가운데 검색 칸(C-210), 지금 예약할 수 있는 할인 매물 수 */
@@ -68,25 +70,42 @@ export function LobbyAreaBar({
 }
 
 /**
- * 바로가기 칸 3개(한 줄, C-213). PC는 흰 칸에 아이콘과 이름, 폰은 흰 아이콘 칸 아래 이름(앱 아이콘처럼).
- * 폰의 흰 칸은 폭을 셋으로 똑같이 나눠서, 칸 사이 간격까지 합치면 아래 광고 칸·동네 줄과 양 끝이 맞는다(12/23 정찬형).
- * 높이는 가볍게 두고 아이콘만 키웠다. 폰에서 누르는 곳은 아이콘과 이름을 합친 칸 전체라 40px보다 크다
+ * 바로가기 칸 3개(한 줄, C-213). 폰과 PC는 칸도 모양도 달라서 따로 그리고, 화면 크기에 맞는 쪽만 보인다.
+ * - 폰: 흰 아이콘 칸 아래 이름(앱 아이콘처럼). 흰 칸은 폭을 셋으로 똑같이 나눠서, 칸 사이 간격까지 합치면
+ *   아래 광고 칸·동네 줄과 양 끝이 맞는다(12/23 정찬형). 누르는 곳은 아이콘과 이름을 합친 칸 전체라 40px보다 크다
+ * - PC: 흰 칸에 아이콘과 이름
  */
 export function LobbyTiles() {
   return (
     <nav aria-label="바로가기">
-      <ul className="grid grid-cols-3 gap-x-3 gap-y-3 md:gap-2.5">
-        {LOBBY_TILES.map(({ key, label, href }) => {
+      <ul className="grid grid-cols-3 gap-3 md:hidden">
+        {LOBBY_TILES.phone.map(({ key, label, href }) => {
           const Icon = TILE_ICONS[key];
           return (
             <li key={key}>
               <Link
                 href={href}
-                className="flex flex-col items-center gap-1.5 text-center text-xs font-medium md:h-full md:items-start md:gap-3 md:rounded-2xl md:border md:bg-card md:p-4 md:text-left md:text-sm md:font-semibold md:transition-colors md:hover:bg-muted/60"
+                className="flex flex-col items-center gap-1.5 text-center text-xs font-medium"
               >
-                <span className="flex h-14 w-full items-center justify-center rounded-2xl border bg-card md:size-auto md:rounded-none md:border-0 md:bg-transparent">
-                  <Icon className="size-7 text-foreground/70 md:size-5" aria-hidden />
+                <span className="flex h-14 w-full items-center justify-center rounded-2xl border bg-card">
+                  <Icon className="size-7 text-foreground/70" aria-hidden />
                 </span>
+                {label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      <ul className="hidden grid-cols-3 gap-2.5 md:grid">
+        {LOBBY_TILES.pc.map(({ key, label, href }) => {
+          const Icon = TILE_ICONS[key];
+          return (
+            <li key={key}>
+              <Link
+                href={href}
+                className="flex h-full flex-col items-start gap-3 rounded-2xl border bg-card p-4 text-sm font-semibold transition-colors hover:bg-muted/60"
+              >
+                <Icon className="size-5 text-foreground/70" aria-hidden />
                 {label}
               </Link>
             </li>

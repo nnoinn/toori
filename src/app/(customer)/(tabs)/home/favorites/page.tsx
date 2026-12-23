@@ -19,7 +19,6 @@ import { getRequestNow } from '@/lib/request-time';
 import { ensureCustomerPage } from '@/server/auth';
 
 import {
-  INTEREST_PATH,
   INTEREST_TABS,
   type InterestTab,
   interestTabHref,
@@ -51,8 +50,9 @@ export default function FavoritesPage({ searchParams }: { searchParams: SearchPa
 }
 
 async function FavoritesContent({ searchParams }: { searchParams: SearchParams }) {
-  const { customerId } = await ensureCustomerPage(INTEREST_PATH);
   const tab = parseInterestTab((await searchParams).tab);
+  // 홈의 [팔로우]로 들어온 손님은 로그인 뒤에도 [샵 보기]로 돌아온다
+  const { customerId } = await ensureCustomerPage(interestTabHref(tab));
   return (
     <>
       <h1 className="px-4 text-lg font-bold md:px-0">관심</h1>

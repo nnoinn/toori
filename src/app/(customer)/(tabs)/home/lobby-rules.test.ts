@@ -4,6 +4,7 @@ import { EMPTY_FILTERS, parseFilters } from '@/features/map/filters';
 import { parseSort } from '@/features/map/slot-list/sort';
 import type { ListItem } from '@/features/map/slot-list/types';
 
+import { parseInterestTab } from './favorites/interest-tabs';
 import {
   favoriteSummaryText,
   LIST_PATH,
@@ -21,20 +22,32 @@ function readListHref(href: string) {
   return { path: url.pathname, filters: parseFilters(params), sort: parseSort(params.sort) };
 }
 
+const ALL_TILES = [...LOBBY_TILES.pc, ...LOBBY_TILES.phone];
+
 function tile(key: string) {
-  const found = LOBBY_TILES.find((t) => t.key === key);
+  const found = ALL_TILES.find((t) => t.key === key);
   if (!found) throw new Error(`바로가기 ${key} 없음`);
   return found;
 }
 
 describe('바로가기 칸', () => {
-  it('3칸(한 줄)이고 지도·미용실·네일·속눈썹 차례다 (C-213, 12/19 회의)', () => {
-    expect(LOBBY_TILES.map((t) => t.label)).toEqual(['지도', '미용실', '네일·속눈썹']);
+  it('PC는 3칸(한 줄)이고 지도·미용실·네일·속눈썹 차례다 (C-213, 12/19 회의)', () => {
+    expect(LOBBY_TILES.pc.map((t) => t.label)).toEqual(['지도', '미용실', '네일·속눈썹']);
+  });
+
+  it('폰은 3칸(한 줄)이고 미용실·네일·속눈썹·팔로우 차례다. 지도는 아래 메뉴에 있다 (C-213, 12/23 nnoinn)', () => {
+    expect(LOBBY_TILES.phone.map((t) => t.label)).toEqual(['미용실', '네일·속눈썹', '팔로우']);
+  });
+
+  it('팔로우 바로가기는 팔로우한 샵의 매물을 모아 보는 [샵 보기]를 연다', () => {
+    const url = new URL(tile('follow').href, 'https://toori.test');
+    expect(url.pathname).toBe('/home/favorites');
+    expect(parseInterestTab(url.searchParams.get('tab') ?? undefined)).toBe('shops');
   });
 
   it('매물 목록·관심·내 예약 바로가기는 없다(매물 칸의 [더 보기], 위 메뉴의 하트, 메뉴의 내 예약으로 간다, C-213)', () => {
-    const labels = LOBBY_TILES.map((t) => t.label);
-    const hrefs = LOBBY_TILES.map((t) => t.href);
+    const labels = ALL_TILES.map((t) => t.label);
+    const hrefs = ALL_TILES.map((t) => t.href);
     expect(labels).not.toContain('매물 목록');
     expect(labels).not.toContain('관심');
     expect(labels).not.toContain('내 예약');
@@ -44,7 +57,7 @@ describe('바로가기 칸', () => {
   });
 
   it('할인율("N% 이상")·"곧 시작" 바로가기는 없다(아래 매물 칸의 [더 보기]로 간다, C-213)', () => {
-    const keys: string[] = LOBBY_TILES.map((t) => t.key);
+    const keys: string[] = ALL_TILES.map((t) => t.key);
     expect(keys).not.toContain('discount');
     expect(keys).not.toContain('imminent');
   });

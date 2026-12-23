@@ -21,7 +21,7 @@ async function clearFavorites() {
 test.beforeEach(clearFavorites);
 test.afterEach(clearFavorites);
 
-// 12/19 회의(C-213): 홈 바로가기는 [지도] [미용실] [네일·속눈썹] 3칸이고, [관심]은 위 메뉴의 하트로 옮겼다.
+// 12/19 회의(C-213): [관심]은 홈 바로가기에서 빼고 위 메뉴의 하트로 옮겼다(바로가기 칸은 customer-home.spec.ts).
 // 폰은 위쪽 메뉴가 없어서 홈 화면 위 알림 종 옆에 같은 하트가 있다(화면 크기에 맞는 하나만 보인다)
 test('홈 바로가기에는 [관심]이 없고, 위 메뉴의 하트(폰은 홈 위 하트)를 누르면 관심 화면으로 간다', async ({
   page,
@@ -31,7 +31,7 @@ test('홈 바로가기에는 [관심]이 없고, 위 메뉴의 하트(폰은 홈
   await signInAs(context, CUSTOMER, baseURL!);
   await page.goto('/home');
   const shortcuts = page.getByRole('navigation', { name: '바로가기' });
-  await expect(shortcuts.getByRole('link', { name: '지도' })).toBeVisible();
+  await expect(shortcuts.getByRole('link', { name: '미용실' })).toBeVisible();
   await expect(shortcuts.getByRole('link', { name: '관심' })).toHaveCount(0);
 
   await page.getByRole('link', { name: '관심', exact: true }).click();
