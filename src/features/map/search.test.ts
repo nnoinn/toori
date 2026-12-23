@@ -159,6 +159,9 @@ describe('검색어 맞추기 (C-210)', () => {
     // 띄어 적은 '뿌리 염색'도 '뿌염' 메뉴를 찾는다(낱말마다 넓힌다: 뿌리 → 뿌염, 염색 → 염색 종류)
     expect(found('뿌리 염색', '뿌염', 'color')).toBe(true);
     expect(found('뿌염', '뿌리 염색 (기장 추가)', 'color')).toBe(true);
+    expect(found('새치 커버', '새치 염색', 'color')).toBe(true);
+    expect(found('투 블럭', '투블록 커트', 'cut')).toBe(true);
+    expect(found('투 블록', '투블럭 커트', 'cut')).toBe(true);
     // 넓힌 말도 낱말은 모두 맞아야 한다
     expect(found('남자컷 펌', '남성 커트')).toBe(false);
   });
