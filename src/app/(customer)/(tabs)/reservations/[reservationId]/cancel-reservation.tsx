@@ -20,7 +20,7 @@ import type { RefundPreview } from '@/server/refunds/types';
 import { tabHref } from '../reservation-tabs';
 import { COUPON_NOT_RETURNED_NOTE } from '@/app/(customer)/coupon-notes';
 
-import { appliedRefundRule, cancelDoneText, MAINTENANCE_DELAY_NOTE } from './cancel-texts';
+import { appliedRefundRule, cancelDoneText } from './cancel-texts';
 
 // 다시 눌러도 결과가 같은 실패. '예약 취소하기'를 막고, 창을 닫으면 상세를 새로 읽는다
 const FINAL_FAILURES: readonly string[] = [
@@ -132,9 +132,6 @@ export function CancelReservation({ preview: initialPreview }: { preview: Refund
                 />
               </dl>
               {rule ? <p className="text-xs text-muted-foreground">환불 규정 · {rule}</p> : null}
-              {preview.delayedByMaintenance ? (
-                <p className="text-xs text-muted-foreground">{MAINTENANCE_DELAY_NOTE}</p>
-              ) : null}
               {preview.couponAmount > 0 ? (
                 <p className="text-xs text-muted-foreground">{COUPON_NOT_RETURNED_NOTE}</p>
               ) : null}

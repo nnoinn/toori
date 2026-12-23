@@ -20,7 +20,7 @@ import {
   readPausedPeriods,
 } from '@/server/maintenance';
 
-import { calcRefund, getPenaltyBand } from './calc-refund';
+import { calcRefund } from './calc-refund';
 import { runCancelRefund } from './cancel-flow';
 import { refundFail, type RefundResult } from './errors';
 import { CUSTOMER_CANCEL_REASON } from './refund-payment';
@@ -40,7 +40,7 @@ function toPreview(
     target.requested.band &&
     target.status === 'confirmed'
   ) {
-    const { band, penaltyRate, refundAmount, penaltyAmount, requestedAt } = target.requested;
+    const { band, penaltyRate, refundAmount, penaltyAmount } = target.requested;
     return {
       reservationId: target.reservationId,
       refundable: true,
@@ -50,7 +50,6 @@ function toPreview(
       refundAmount,
       penaltyAmount,
       couponAmount: target.couponAmount,
-      delayedByMaintenance: band !== getPenaltyBand(target.startAt, requestedAt).band,
       startAt: target.startAt.toISOString(),
       serverNow: now.toISOString(),
     };
@@ -73,7 +72,6 @@ function toPreview(
     refundAmount: calc.refundAmount,
     penaltyAmount: calc.penaltyAmount,
     couponAmount: target.couponAmount,
-    delayedByMaintenance: calc.band !== getPenaltyBand(target.startAt, now).band,
     startAt: target.startAt.toISOString(),
     serverNow: now.toISOString(),
   };

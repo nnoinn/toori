@@ -140,7 +140,6 @@ describe('previewRefund', () => {
         refundAmount: 31_500,
         penaltyAmount: 13_500,
         couponAmount: 0,
-        delayedByMaintenance: false,
         startAt: START.toISOString(),
         serverNow: before(30).toISOString(),
       }),
@@ -148,13 +147,13 @@ describe('previewRefund', () => {
     expect(state.reads).toEqual([[RESERVATION, 'customer-1']]);
   });
 
-  it('점검으로 취소할 수 없던 시간만큼 구간을 늦추고, 위약금이 줄었는지 알려준다(A-117, OPS-33)', async () => {
+  it('점검으로 취소할 수 없던 시간만큼 구간을 늦춘다(A-117, OPS-33)', async () => {
     // 24시간 전을 1시간 넘겼지만 예약한 뒤 점검이 2시간 있었다
     state.now = before(23);
     state.periods = [{ startsAt: before(28), endsAt: before(26) }];
     expect(await previewRefund(RESERVATION)).toMatchObject({
       ok: true,
-      data: { band: 'over_24h', refundAmount: 31_500, delayedByMaintenance: true },
+      data: { band: 'over_24h', refundAmount: 31_500 },
     });
     // 예약한 때부터의 점검만 읽는다
     expect(state.periodsSince).toEqual([before(40)]);
@@ -163,7 +162,7 @@ describe('previewRefund', () => {
     state.now = new Date(before(22).getTime() + 1);
     expect(await previewRefund(RESERVATION)).toMatchObject({
       ok: true,
-      data: { band: '6h_to_24h', refundAmount: 22_500, delayedByMaintenance: false },
+      data: { band: '6h_to_24h', refundAmount: 22_500 },
     });
   });
 

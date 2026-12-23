@@ -15,10 +15,6 @@ export function appliedRefundRule(penaltyRate: number): string | null {
   return index === -1 ? null : refundPolicyLines(REFUND_BANDS, NO_SHOW_PENALTY_RATE)[index];
 }
 
-/** 점검 시간만큼 늦춰서 위약금이 줄었을 때 환불 규정 아래에 보이는 한 줄(A-117, 12/23 nnoinn) */
-export const MAINTENANCE_DELAY_NOTE =
-  '점검 때문에 취소할 수 없던 시간만큼 기한을 늦춰서 계산했어요.';
-
 /** 취소한 뒤 안내. 돌려줄 금액이 0원이면(쿠폰으로 전액 결제 등) 환불 문구 대신 그 사실을 알린다 */
 export function cancelDoneText(refundAmount: number): string {
   return refundAmount > 0

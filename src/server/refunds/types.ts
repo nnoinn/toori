@@ -18,8 +18,6 @@ export type RefundPreview = {
   penaltyAmount: number;
   /** 쓴 쿠폰. 0보다 크면 "쿠폰은 돌려드리지 않아요" 안내(C-407) */
   couponAmount: number;
-  /** 점검으로 취소할 수 없던 시간만큼 늦춰서 위약금이 줄었으면 true(A-117) */
-  delayedByMaintenance: boolean;
   startAt: string;
   serverNow: string;
 };
