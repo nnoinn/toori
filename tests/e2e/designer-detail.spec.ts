@@ -259,7 +259,8 @@ async function setWindowMenuDesigner(windowId: string, menuId: string, value: De
 
 /**
  * 단원구 시드 샵 중 게시중 한 시술 매물(로그인하지 않은 손님에게 보이고 아무도 홀딩하지 않은 것)이 6개 넘는 샵과,
- * 그 샵에서 가장 늦게 시작하는 5개(다른 흐름이 홀딩·결제하는 앞쪽 매물과 겹치지 않게). 지금 디자이너도 읽어 되돌린다
+ * 그 샵에서 가장 늦게 시작하는 5개(다른 흐름이 홀딩·결제하는 앞쪽 매물과 겹치지 않게). 지금 디자이너도 읽어 되돌린다.
+ * 보이는 디자이너가 없는 샵만 고른다(테스트가 넣는 디자이너 한 명만 보여야 버튼 줄이 숨는 것을 볼 수 있다)
  */
 async function danwonSeedShopSlots(): Promise<
   { shopId: string; slots: { id: string; designer: DesignerValue }[] } | undefined
@@ -282,6 +283,9 @@ async function danwonSeedShopSlots(): Promise<
           and s.publish_at <= now()
           and s.start_at > now() + interval '1 hour'
           and (s.hold_customer_id is null or s.hold_expires_at <= now())
+          and not exists (
+            select 1 from designers d where d.shop_id = s.shop_id and d.hidden_at is null
+          )
       ),
       busiest as (
         select shop_id from visible group by shop_id having count(*) > 5
