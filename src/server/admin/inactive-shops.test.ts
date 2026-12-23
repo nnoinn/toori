@@ -48,14 +48,14 @@ vi.mock('./inactive-shops-store', () => ({
 vi.mock('@/server/target-notify/store', () => ({
   selectTargetRecipients: async (db: unknown, filter: unknown, limit: number) => {
     state.calls.push(['select', { db, filter, limit }]);
-    const ownerId = (filter as { accountId: string }).accountId;
+    const ownerId = (filter as { accountIds: string[] }).accountIds[0];
     return (state.userByOwner ? (state.userByOwner[ownerId] ?? []) : state.userIds).slice(0, limit);
   },
 }));
 vi.mock('@/server/target-notify/deliver', () => ({
   deliverTargetNotification: async (db: unknown, input: unknown) => {
     state.calls.push(['deliver', { db, input }]);
-    const ownerId = (input as { notice: { accountId: string } }).notice.accountId;
+    const ownerId = (input as { notice: { accountIds: string[] } }).notice.accountIds[0];
     if (state.failOwners.includes(ownerId)) throw new Error('저장 실패');
     const pushCount = state.pushOwners.includes(ownerId) ? 1 : state.pushCount;
     return { sendId: 'send-1', count: 1, pushCount };
@@ -211,7 +211,8 @@ describe('sendInactiveShopNotices: 고른 샵에 한꺼번에 알림 보내기 (
     return state.calls
       .filter(([name]) => name === 'deliver')
       .map(
-        ([, call]) => (call as { input: { notice: { accountId: string } } }).input.notice.accountId,
+        ([, call]) =>
+          (call as { input: { notice: { accountIds: string[] } } }).input.notice.accountIds[0],
       );
   }
 

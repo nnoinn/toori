@@ -47,6 +47,19 @@ export const CANCEL_METHODS = {
   },
 } as const;
 
+/**
+ * [원장님 사정으로 취소]를 잠글 때 그 자리에 보일 문구. 잠그지 않으면 null.
+ * 서비스가 시작됐으면 그 안내(다시 열리지 않는다), 아니면 결제 점검 중일 때 점검 문구다(A-117, #920. 전액 환불이 따라서).
+ * 점검 문구(paymentPause)는 서버 화면이 getPaymentPauseLabel로 읽어 넘긴다. 누르면 서버도 다시 막는다
+ */
+export function ownerFaultLockNote(input: {
+  allowed: boolean;
+  paymentPause: string | null;
+}): string | null {
+  if (!input.allowed) return CANCEL_METHODS.ownerFault.startedNote;
+  return input.paymentPause;
+}
+
 /** 안내 창(동의 문구 8-1장) "이럴 때 써요". 첫 줄 아래에 먼저 안내할 대안을 붙인다 */
 export const AGREED_CANCEL_USE_WHEN = [
   '손님이 원하는 스타일이 예약한 서비스로는 안 될 때(예: 커트로 예약했는데 펌이 필요한 스타일)',

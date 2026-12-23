@@ -18,7 +18,7 @@ import { checkTargetFilter, checkTargetNotifyInput } from './rules';
 import { countTargetRecipients, selectTargetRecipients } from './store';
 
 /**
- * 받을 사람 수를 센다. 특정 계정이 없거나 탈퇴했으면 ACCOUNT_NOT_FOUND.
+ * 받을 사람 수를 센다. 고른 계정(accountIds) 중 받을 수 있는 계정이 하나도 없으면 ACCOUNT_NOT_FOUND.
  * quietHours는 광고성 알림이고 지금이 밤 9시~아침 8시인지다(화면이 [보내기]를 막는다)
  */
 export async function previewTargetNotification(
@@ -30,7 +30,7 @@ export async function previewTargetNotification(
   if (!checked.ok) return targetNotifyFail(checked.code);
   const filter = checked.data;
   const count = await countTargetRecipients(getDb(), filter);
-  if (filter.accountId !== null && count === 0) return targetNotifyFail('ACCOUNT_NOT_FOUND');
+  if (filter.accountIds !== null && count === 0) return targetNotifyFail('ACCOUNT_NOT_FOUND');
   const now = await getRequestNow();
   return { ok: true, data: { count, quietHours: filter.kind === 'ad' && isQuietHour(now) } };
 }
@@ -54,7 +54,7 @@ export async function sendTargetNotification(
   const db = getDb();
   const userIds = await selectTargetRecipients(db, notice, TARGET_NOTIFY_RECIPIENTS_MAX + 1);
   if (userIds.length === 0) {
-    return targetNotifyFail(notice.accountId !== null ? 'ACCOUNT_NOT_FOUND' : 'NO_RECIPIENTS');
+    return targetNotifyFail(notice.accountIds !== null ? 'ACCOUNT_NOT_FOUND' : 'NO_RECIPIENTS');
   }
   if (userIds.length > TARGET_NOTIFY_RECIPIENTS_MAX) return targetNotifyFail('TOO_MANY_RECIPIENTS');
   if (expectedCount !== userIds.length) return targetNotifyFail('COUNT_CHANGED');

@@ -1,6 +1,7 @@
 // 시간대 상세(#308)의 서비스·시작 시각 고르기 함수. 화면과 서버 어디서나 쓴다.
 // 시간대 범위 글자는 목록 카드와 같이 쓰려고 @/features/map/slot-list/window-range에 둔다.
 
+import type { DesignerProfile } from '@/features/designer-profile/types';
 import type { SlotWindowMenu, WindowStart } from '@/server/slot-windows';
 
 /** 디자이너 이름이 없는 서비스 묶음의 제목(12/2 정찬형: 이름 있는 묶음들 다음, 맨 아래) */
@@ -8,6 +9,21 @@ export const UNASSIGNED_DESIGNER_TITLE = '디자이너 지정 없음';
 
 /** 서비스 묶음 하나. designerName이 null이면 디자이너 이름이 없는 서비스들이다 */
 export type WindowMenuGroup = { designerName: string | null; menus: SlotWindowMenu[] };
+
+/**
+ * 묶음 디자이너의 프로필(C-312). 묶음 첫 서비스의 디자이너가 샵의 보이는 디자이너면 그 프로필이고,
+ * 숨긴 디자이너(목록에 없다)나 이름 없는 묶음('정하지 않음')이면 null이라 이름만(또는 제목 없이) 보인다
+ */
+export function groupDesignerProfile(
+  group: WindowMenuGroup,
+  designers: readonly DesignerProfile[],
+): DesignerProfile | null {
+  const designerId = group.menus[0]?.designerId;
+  if (!group.designerName || !designerId) return null;
+  // 이름이 같은 다른 디자이너의 서비스가 한 묶음에 섞이면(드묾) 누구의 창인지 알 수 없어 이름만 보인다
+  if (group.menus.some((item) => item.designerId !== designerId)) return null;
+  return designers.find((designer) => designer.designerId === designerId) ?? null;
+}
 
 /**
  * 시간대 상세의 서비스를 디자이너별로 묶는다(S-110, 11/29 공지). 디자이너는 서비스 순서대로 처음 나온 차례이고, 묶음 안 서비스도

@@ -51,7 +51,12 @@ export async function selectBusinessInfo(
 export async function updateBusinessInfo(
   db: Pick<Db, 'update'>,
   shopId: string,
-  values: BusinessInput & { ntsCheck?: NtsCheckResult | null; ntsCheckedAt?: Date | null },
+  // 등록증 경로는 새 등록증을 저장할 때만 넘긴다(넘기지 않으면 그대로, #897)
+  values: Omit<BusinessInput, 'businessDocPath'> & {
+    businessDocPath?: string;
+    ntsCheck?: NtsCheckResult | null;
+    ntsCheckedAt?: Date | null;
+  },
 ): Promise<boolean> {
   const rows = await db
     .update(shops)

@@ -3,11 +3,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { getDb } from '@/db';
+import type { PausedPeriod } from '@/server/maintenance/extend';
 
 import type { RefundTarget } from './refund-store';
 
 const state = vi.hoisted(() => ({
   target: null as unknown,
+  periods: [] as PausedPeriod[],
   finishes: [] as unknown[][],
   finished: { refundAmount: 12_250 } as { refundAmount: number } | null,
   adminCancels: [] as unknown[],
@@ -25,6 +27,9 @@ vi.mock('@/server/notifications/alerts', () => ({
   },
 }));
 
+vi.mock('@/server/maintenance/periods', () => ({
+  readPausedPeriods: async () => state.periods,
+}));
 vi.mock('./refund-store', () => ({
   readRefundTargetByOrder: async () => state.target,
   finishAdminCancel: async (_tx: unknown, input: unknown) => {
@@ -62,6 +67,7 @@ function target(extra: Partial<RefundTarget> = {}): RefundTarget {
     bookingAmount: 17_500,
     couponAmount: 0,
     startAt: START,
+    bookedAt: new Date(START.getTime() - 40 * HOUR),
     requested: null,
     ...extra,
   };
@@ -69,6 +75,7 @@ function target(extra: Partial<RefundTarget> = {}): RefundTarget {
 
 beforeEach(() => {
   state.target = target();
+  state.periods = [];
   state.finishes = [];
   state.finished = { refundAmount: 12_250 };
   state.adminCancels = [];
@@ -94,6 +101,21 @@ describe('syncUnrecordedCancel', () => {
     expect(note).toBeTruthy();
     expect(console.error).toHaveBeenCalled();
     expect(state.adminCancels).toEqual([]);
+  });
+
+  it('나중에 처리된 고객 취소도 점검으로 취소할 수 없던 시간만큼 구간을 늦춘다(A-117)', async () => {
+    const now = new Date(START.getTime() - 23 * HOUR);
+    await syncUnrecordedCancel(db, 'order-1', REFUND, now);
+    expect(state.finishes[0][0]).toMatchObject({ band: '6h_to_24h', penaltyRate: 50 });
+
+    state.periods = [
+      {
+        startsAt: new Date(START.getTime() - 28 * HOUR),
+        endsAt: new Date(START.getTime() - 26 * HOUR),
+      },
+    ];
+    await syncUnrecordedCancel(db, 'order-1', REFUND, now);
+    expect(state.finishes[1][0]).toMatchObject({ band: 'over_24h', penaltyRate: 30 });
   });
 
   it('앱을 거치지 않은 취소는 운영자 취소로 실제 환불액을 남긴다(전액이면 확인 이유 없음)', async () => {

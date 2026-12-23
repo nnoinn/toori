@@ -112,7 +112,7 @@ export function checkInactiveShopNotice(
   }
   const checked = checkTargetNotifyInput({
     audience: 'owner',
-    accountId: null,
+    accountIds: null,
     kind: 'info',
     regionCodes: [],
     categories: [],
@@ -141,7 +141,7 @@ export function inactiveShopNoticeInput(
 ): TargetNotifyInput {
   return {
     audience: 'owner',
-    accountId: ownerId,
+    accountIds: [ownerId],
     kind: 'info',
     regionCodes: [],
     categories: [],

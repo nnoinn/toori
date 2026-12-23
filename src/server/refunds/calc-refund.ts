@@ -8,7 +8,8 @@
 import 'server-only';
 
 import type { RefundBand } from '@/db/schema/refunds';
-import { hoursUntil } from '@/lib/time';
+import { addHours } from '@/lib/time';
+import { extendDeadline, type PausedPeriod } from '@/server/maintenance/extend';
 import { REFUND_BANDS } from '@/server/policy';
 
 /** 정책값 구간(minHoursLeft)마다 DB에 남기는 구간 이름(refunds.band) */
@@ -18,17 +19,32 @@ const BAND_BY_MIN_HOURS: Record<number, RefundBand> = {
   0: 'under_6h',
 };
 
-/** 서비스 시작까지 남은 시간의 위약금 구간. 시작 시각이 지났으면 마지막 구간(100%) */
+/** 점검(A-117)으로 취소할 수 없던 시간. 예약한 뒤의 점검만 센다 */
+export type CancelPauses = { bookedAt: Date; periods: readonly PausedPeriod[] };
+
+/**
+ * 서비스 시작까지 남은 시간의 위약금 구간. 시작 시각이 지났으면 마지막 구간(100%).
+ * pauses를 주면 점검으로 취소할 수 없던 시간만큼 구간이 늦게 바뀐다(12/23 nnoinn). 서비스 시작을 넘겨 늦추지는 않는다
+ */
 export function getPenaltyBand(
   startAt: Date,
   now: Date,
+  pauses?: CancelPauses,
 ): { band: RefundBand; penaltyRate: number } {
-  const hoursLeft = hoursUntil(startAt, now);
+  const last = REFUND_BANDS[REFUND_BANDS.length - 1];
   const matched =
-    REFUND_BANDS.find((b) => hoursLeft >= b.minHoursLeft) ?? REFUND_BANDS[REFUND_BANDS.length - 1];
+    now < startAt
+      ? (REFUND_BANDS.find((b) => now <= bandEndsAt(startAt, b.minHoursLeft, pauses)) ?? last)
+      : last;
   const band = BAND_BY_MIN_HOURS[matched.minHoursLeft];
   if (!band) throw new Error(`환불 구간 이름이 없어요: ${matched.minHoursLeft}시간`);
   return { band, penaltyRate: matched.penaltyRate };
+}
+
+/** 이 구간으로 취소할 수 있는 마지막 시각 */
+function bandEndsAt(startAt: Date, minHoursLeft: number, pauses?: CancelPauses): Date {
+  const due = addHours(startAt, -minHoursLeft);
+  return pauses ? extendDeadline(pauses.bookedAt, due, pauses.periods) : due;
 }
 
 export type RefundCalc = {
@@ -55,6 +71,8 @@ export function calcRefund(input: {
   bookingAmount: number;
   startAt: Date;
   now: Date;
+  /** 고객 취소면 꼭 넣는다. 점검으로 취소할 수 없던 시간만큼 구간을 늦춘다(A-117) */
+  pauses?: CancelPauses;
   /** 기본은 고객 취소. 원장님 귀책이면 남은 시간과 상관없이 전액 환불(S-409) */
   reason?: 'customer_cancel' | 'owner_fault';
 }): RefundCalc {
@@ -78,7 +96,7 @@ export function calcRefund(input: {
     };
   }
 
-  const { band, penaltyRate } = getPenaltyBand(input.startAt, input.now);
+  const { band, penaltyRate } = getPenaltyBand(input.startAt, input.now, input.pauses);
   // 정수로만 계산한다(소수 오차 없이). 원 미만은 위약금에서 버린다
   const penaltyAmount = Math.floor((paidAmount * penaltyRate) / 100);
   const refundAmount = paidAmount - penaltyAmount;

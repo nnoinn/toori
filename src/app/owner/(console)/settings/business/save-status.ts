@@ -1,6 +1,7 @@
 // 샵 정보 [저장] 옆에 보이는 문구.
 
-import type { BusinessFieldErrors } from './actions';
+import type { BusinessInput } from '../../../business-fields';
+import type { BusinessFieldErrors, BusinessSaveInput } from './actions';
 
 export type SaveStatus = {
   kind: 'saved' | 'error';
@@ -19,4 +20,13 @@ export function saveErrorStatus(error: {
 }): SaveStatus {
   const shownUnderField = Object.values(error.fieldErrors ?? {}).includes(error.message);
   return { kind: 'error', text: error.message, srOnly: shownUnderField };
+}
+
+/**
+ * [저장]으로 보낼 값. 등록증은 이번에 새로 올렸을 때(받은 경로와 다를 때)만 경로를 보낸다(#897).
+ * 서버가 저장 뒤에 등록증을 가린 파일로 바꾸면 화면에 남은 경로는 지운 파일이라, 그대로면 보내지 않는다
+ */
+export function toSaveInput(form: BusinessInput, savedDocPath: string): BusinessSaveInput {
+  const { businessDocPath, ...rest } = form;
+  return businessDocPath === savedDocPath ? rest : form;
 }

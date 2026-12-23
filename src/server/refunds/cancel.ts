@@ -13,7 +13,12 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { ok } from '@/lib/result';
 import { requireCustomer } from '@/server/auth';
-import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
+import {
+  getPaymentPause,
+  maintenanceFail,
+  type PausedPeriod,
+  readPausedPeriods,
+} from '@/server/maintenance';
 
 import { calcRefund } from './calc-refund';
 import { runCancelRefund } from './cancel-flow';
@@ -24,7 +29,11 @@ import type { CancelledReservation, RefundPreview } from './types';
 
 const reservationIdSchema = z.uuid();
 
-function toPreview(target: RefundTarget, now: Date): RefundPreview {
+function toPreview(
+  target: RefundTarget,
+  periods: readonly PausedPeriod[],
+  now: Date,
+): RefundPreview {
   // 진행 중인 고객 취소가 있으면 새로 계산하지 않는다. 그 사이 구간이 바뀌어도 금액이 어긋나지 않는다
   if (
     target.requested?.reason === 'customer_cancel' &&
@@ -50,6 +59,7 @@ function toPreview(target: RefundTarget, now: Date): RefundPreview {
     bookingAmount: target.bookingAmount,
     startAt: target.startAt,
     now,
+    pauses: { bookedAt: target.bookedAt, periods },
   });
   if (calc.band === null) throw new Error('고객 취소에는 위약금 구간이 있어야 해요');
   return {
@@ -77,7 +87,8 @@ export async function previewRefund(reservationId: string): Promise<RefundResult
   const target = await readRefundTarget(id.data, auth.data.customerId);
   if (!target) return refundFail('RESERVATION_NOT_FOUND');
   if (target.status === 'cancelled') return refundFail('ALREADY_CANCELLED');
-  return ok(toPreview(target, await getRequestNow()));
+  const periods = await readPausedPeriods(getDb(), target.bookedAt);
+  return ok(toPreview(target, periods, await getRequestNow()));
 }
 
 const cancelSchema = z.object({
@@ -106,7 +117,7 @@ export async function cancelReservation(input: {
   const now = await getRequestNow();
   const pause = await getPaymentPause(now);
   if (pause) return maintenanceFail(pause, now);
-  const preview = toPreview(target, now);
+  const preview = toPreview(target, await readPausedPeriods(getDb(), target.bookedAt), now);
 
   if (!preview.refundable) return refundFail('NOT_REFUNDABLE');
   if (preview.refundAmount !== expectedRefundAmount) {

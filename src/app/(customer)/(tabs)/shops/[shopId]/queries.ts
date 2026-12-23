@@ -50,13 +50,17 @@ export async function selectPublicShopProfile(
 
   const [imageUrls, menuRows, designerRows] = await Promise.all([
     selectShopImageUrls(db, row.shopId),
-    // 원장님이 숨긴 메뉴는 빼고, 원장님이 정한 순서대로. 디자이너 이름(S-110)도 같이
+    // 원장님이 숨긴 메뉴는 빼고, 원장님이 정한 순서대로. 메뉴판(12/19 회의)이 종류로 묶고 소요 시간·디자이너 이름(S-110)·
+    // 추가 요금 옵션(S-111)을 보여 준다
     db
       .select({
         menuId: menus.id,
         name: menus.name,
         listPrice: menus.listPrice,
         designerName: menus.designerName,
+        serviceType: menus.serviceType,
+        durationMinutes: menus.durationMinutes,
+        extraOptions: menus.extraOptions,
       })
       .from(menus)
       .where(and(eq(menus.shopId, row.shopId), isNull(menus.hiddenAt)))

@@ -49,6 +49,32 @@ declare namespace kakao.maps {
     setMap(map: Map | null): void;
   }
 
+  type ShapeOptions = {
+    map?: Map;
+    /** 선이면 갈래마다, 면이면 둘레마다 좌표 목록 하나. 여러 개를 넣어도 화면 요소는 하나만 생긴다 */
+    path: LatLng[][];
+    strokeWeight?: number;
+    strokeColor?: string;
+    strokeOpacity?: number;
+    strokeStyle?: 'solid' | 'shortdash' | 'dash';
+    zIndex?: number;
+  };
+
+  /** 선(시·군·구·동 경계, 12/19 회의) */
+  class Polyline {
+    constructor(options: ShapeOptions);
+    setMap(map: Map | null): void;
+    setPath(path: LatLng[][]): void;
+    setOptions(options: Partial<ShapeOptions>): void;
+  }
+
+  /** 면(매물이 있는 지역 칠). 둘레 안의 둘레는 구멍이 된다 */
+  class Polygon {
+    constructor(options: ShapeOptions & { fillColor?: string; fillOpacity?: number });
+    setMap(map: Map | null): void;
+    setPath(path: LatLng[][]): void;
+  }
+
   type MarkerOptions = {
     position: LatLng;
     map?: Map;

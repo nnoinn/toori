@@ -6,6 +6,7 @@ import { Countdown } from '@/components/ui/countdown';
 import { MenuName } from '@/components/ui/menu-name';
 import { Price } from '@/components/ui/price';
 import { SlotBadges } from '@/components/ui/slot-badge';
+import { DesignerNameButton } from '@/features/designer-profile/designer-name-button';
 import { ShopSlotRow } from '@/features/map/slot-list/shop-group';
 import type { ListItem } from '@/features/map/slot-list/types';
 import { formatKst } from '@/lib/time';
@@ -116,9 +117,22 @@ export function SlotDetailView({
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 flex-col gap-1">
             <p className="text-sm text-muted-foreground">{shop.name}</p>
-            {/* 디자이너 이름(S-110)은 카드처럼 메뉴 이름 옆에 적은 그대로 한 곳에만 둔다(12/4 정찬형). 적었을 때만 보인다 */}
+            {/* 디자이너 이름(S-110)은 카드처럼 메뉴 이름 옆에 적은 그대로 한 곳에만 둔다(12/4 정찬형). 적었을 때만 보인다.
+                보이는 디자이너면 이름 옆에 작은 사진을 두고, 이름이나 사진을 누르면 프로필 창이 열린다(C-312).
+                숨긴 디자이너는 이름만 보인다 */}
             <h2 className="text-xl font-bold">
-              <MenuName name={menu.name} designerName={menu.designerName} wrap />
+              {slot.designer && menu.designerName ? (
+                <span className="min-w-0">
+                  {menu.name}
+                  <span className="font-normal text-muted-foreground">
+                    {' '}
+                    <span aria-hidden>·</span>{' '}
+                    <DesignerNameButton designer={slot.designer} name={menu.designerName} />
+                  </span>
+                </span>
+              ) : (
+                <MenuName name={menu.name} designerName={menu.designerName} wrap />
+              )}
             </h2>
           </div>
           <div className="flex shrink-0 items-start gap-1.5">
