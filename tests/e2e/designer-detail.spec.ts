@@ -122,6 +122,8 @@ test('디자이너 창의 지금 매물: 지금 보는 매물은 빼고 줄에 �
     // 그 디자이너의 창이라 줄에 디자이너 이름을 다시 쓰지 않는다
     await expect(rows.getByRole('link').filter({ hasText: JIAN })).toHaveCount(0);
     await expect(rows.locator(`a[href="/slots/${current.id}"]`)).toHaveCount(0);
+    // 폰 아래 창은 안쪽 칸이 세로로 스크롤된다. 줄이 양옆으로 조금 나와도 창 안이 옆으로 넘치지 않는다(가로 막대가 없다)
+    await expect.poll(() => horizontalOverflows(profile)).toEqual([]);
 
     await profile.getByRole('link', { name: '샵 프로필에서 더 보기' }).click();
     await expect(page).toHaveURL(new RegExp(`/shops/${shop!.shopId}\\?designer=${designerId}`));
@@ -158,6 +160,16 @@ async function openProfile(trigger: Locator, dialog: Locator) {
     if (!(await dialog.isVisible())) await trigger.click({ timeout: 2_000 });
     await expect(dialog).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 15_000 });
+}
+
+/** 창 안에서 옆으로 스크롤되는 칸(overflow-x가 auto·scroll)마다 넘친 너비. 넘치는 칸이 없으면 빈 배열이다 */
+async function horizontalOverflows(dialog: Locator) {
+  return dialog.evaluate((root) =>
+    [root, ...root.querySelectorAll('*')]
+      .filter((el) => ['auto', 'scroll'].includes(getComputedStyle(el).overflowX))
+      .map((el) => el.scrollWidth - el.clientWidth)
+      .filter((overflow) => overflow > 0),
+  );
 }
 
 /** 테스트 디자이너 한 명을 넣는다. 숨긴 디자이너면 원장님 화면에서 고를 수 있는 목록에도 없다 */
