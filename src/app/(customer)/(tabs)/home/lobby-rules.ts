@@ -7,6 +7,8 @@ import { type ListItem, listItemKey } from '@/features/map/slot-list/types';
 import { applySortToSearch, type SlotSort } from '@/features/map/slot-list/sort';
 import { SHOP_CATEGORIES, type ShopCategory } from '@/server/policy';
 
+import { interestTabHref } from './favorites/interest-tabs';
+
 export const LIST_PATH = '/home/list';
 
 /** 매물 목록 주소. 주소창 값이 없으면 /home/list */
@@ -27,21 +29,27 @@ export function sortedListHref(sort: SlotSort): string {
   return listHref(applySortToSearch(new URLSearchParams(), sort));
 }
 
-export type LobbyTileKey = 'map' | ShopCategory;
+export type LobbyTileKey = 'map' | 'follow' | ShopCategory;
+type LobbyTile = { key: LobbyTileKey; label: string; href: string };
+
+const CATEGORY_TILES: readonly LobbyTile[] = SHOP_CATEGORIES.map((category) => ({
+  key: category.key,
+  label: category.label,
+  href: categoryListHref(category.key),
+}));
 
 /**
- * 바로가기 칸 3개(한 줄, C-213 12/19 회의 #932). 지도와 업종 2개(그 업종만 고른 매물 목록)다.
+ * 바로가기 칸 3개(한 줄, C-213). 업종 2개는 그 업종만 고른 매물 목록이다.
+ * - PC: 지도와 업종 2개(12/19 회의 #932)
+ * - 폰: 업종 2개와 팔로우(팔로우한 샵의 매물). 지도는 아래 메뉴로 옮겼다(12/23 nnoinn)
+ *
  * [매물 목록]은 아래 매물 칸의 [더 보기]로, [관심]은 위 메뉴의 하트(폰은 홈 위 하트)로 옮겼고, [내 예약]은 메뉴에 있어서 뺐다.
  * 예전에는 6칸(3칸 2줄, 11/26)이었고 그 전에는 "N% 이상"·"곧 시작"까지 8칸이었다
  */
-export const LOBBY_TILES: readonly { key: LobbyTileKey; label: string; href: string }[] = [
-  { key: 'map', label: '지도', href: '/home/map' },
-  ...SHOP_CATEGORIES.map((category) => ({
-    key: category.key,
-    label: category.label,
-    href: categoryListHref(category.key),
-  })),
-];
+export const LOBBY_TILES: Record<'pc' | 'phone', readonly LobbyTile[]> = {
+  pc: [{ key: 'map', label: '지도', href: '/home/map' }, ...CATEGORY_TILES],
+  phone: [...CATEGORY_TILES, { key: 'follow', label: '팔로우', href: interestTabHref('shops') }],
+};
 
 /** 매물 칸에 보여 줄 줄 수. 폰은 두 칸 모두 PHONE_ROW_COUNT줄까지 */
 export const LOBBY_ROW_COUNT = { imminent: 5, discount: 3 } as const;
