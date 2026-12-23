@@ -11,7 +11,8 @@ import { HOLD_MINUTES } from '@/server/policy/slot-time';
 import { DESIGNER_SEED_SHOP_KEYS } from '../../../scripts/seed-data.mjs';
 
 /** 시드 계정(scripts/seed-data.mjs SEED_ACCOUNTS). 고객 A는 시드가 다른 매물 하나를 홀딩해 두므로 홀딩 흐름에는 B를 쓴다 */
-export type SeedAccount = 'customer-a' | 'customer-b' | 'customer-c' | 'owner-a' | 'owner-l';
+export type SeedAccount =
+  'customer-a' | 'customer-b' | 'customer-c' | 'owner-a' | 'owner-l' | 'admin-a';
 
 const SEED_EMAIL_DOMAIN = 'seed.test';
 /**
@@ -75,12 +76,16 @@ export async function signInAs(
   {
     onboardingSeen = true,
     ratingPromptSeen = true,
-    mode = account.startsWith('owner') ? 'owner' : 'customer',
+    mode = account.startsWith('owner')
+      ? 'owner'
+      : account.startsWith('admin')
+        ? 'admin'
+        : 'customer',
   }: {
     onboardingSeen?: boolean;
     ratingPromptSeen?: boolean;
     /** 어느 쪽으로 로그인할지. 기본은 계정 이름대로(owner-…는 원장님 쪽). 시드 고객 로그인을 원장님 쪽으로 열 때 'owner'(초대 받기, S-415) */
-    mode?: 'customer' | 'owner';
+    mode?: 'customer' | 'owner' | 'admin';
   } = {},
 ) {
   const email = `${account}@${SEED_EMAIL_DOMAIN}`;
