@@ -24,6 +24,50 @@ describe('getPenaltyBand: 남은 시간 구간', () => {
     expect(getPenaltyBand(START, before(msLeft))).toEqual({ band, penaltyRate });
   });
 
+  describe('점검으로 취소할 수 없던 시간만큼 늦춘다(A-117, OPS-33, 12/23 nnoinn)', () => {
+    /** 예약은 40시간 전에 했다 */
+    const bookedAt = before(40 * HOUR);
+    const pause = (fromHours: number, toHours: number) => ({
+      startsAt: before(fromHours * HOUR),
+      endsAt: before(toHours * HOUR),
+    });
+    const bandAt = (ms: number, periods: ReturnType<typeof pause>[], booked = bookedAt) =>
+      getPenaltyBand(START, before(ms), { bookedAt: booked, periods }).band;
+
+    it('2시간 점검이면 24시간·6시간 경계가 모두 2시간 늦게 바뀐다', () => {
+      const periods = [pause(30, 28)];
+      expect(bandAt(22 * HOUR, periods)).toBe('over_24h');
+      expect(bandAt(22 * HOUR - 1, periods)).toBe('6h_to_24h');
+      expect(bandAt(4 * HOUR, periods)).toBe('6h_to_24h');
+      expect(bandAt(4 * HOUR - 1, periods)).toBe('under_6h');
+    });
+
+    it('점검 중에 경계가 지나면 남아 있던 시간만큼 점검이 끝난 뒤에 준다', () => {
+      // 24시간 전까지 1시간 남았을 때 2시간 점검이 시작했다. 끝난 뒤(23시간 전) 1시간을 더 준다
+      const periods = [pause(25, 23)];
+      expect(bandAt(22 * HOUR, periods)).toBe('over_24h');
+      expect(bandAt(22 * HOUR - 1, periods)).toBe('6h_to_24h');
+    });
+
+    it('예약하기 전의 점검과 경계가 지난 뒤의 점검은 늦추지 않는다', () => {
+      expect(bandAt(24 * HOUR - 1, [pause(30, 28)], before(27 * HOUR))).toBe('6h_to_24h');
+      expect(bandAt(20 * HOUR, [pause(23, 21)])).toBe('6h_to_24h');
+    });
+
+    it('점검이 길어도 서비스 시작을 넘겨 늦추지 않는다', () => {
+      const periods = [pause(20, 8)];
+      expect(bandAt(1, periods)).toBe('6h_to_24h');
+      expect(bandAt(0, periods)).toBe('under_6h');
+      expect(bandAt(-HOUR, periods)).toBe('under_6h');
+    });
+
+    it('점검이 없으면 원래 규칙과 같다', () => {
+      for (const hours of [48, 24, 23, 6, 5, 0]) {
+        expect(bandAt(hours * HOUR, [])).toBe(getPenaltyBand(START, before(hours * HOUR)).band);
+      }
+    });
+  });
+
   it('정책값의 구간마다 DB 구간 이름이 있고, 순서대로 하나씩 맞는다', () => {
     expect(
       REFUND_BANDS.map((b) => getPenaltyBand(START, before(b.minHoursLeft * HOUR)).band),
@@ -123,6 +167,22 @@ describe('calcRefund: 고객 취소', () => {
     expect(
       calcRefund({ paidAmount: 0, bookingAmount: 3_000, startAt: START, now: before(30 * HOUR) }),
     ).toMatchObject({ refundAmount: 0, penaltyAmount: 0, ownerBaseAmount: 900, refundable: false });
+  });
+});
+
+describe('calcRefund: 점검으로 늦춘 취소 (A-117)', () => {
+  it('환불과 원장님 기준 금액을 같은 구간으로 계산한다', () => {
+    const input = {
+      paidAmount: 45_000,
+      bookingAmount: 45_000,
+      startAt: START,
+      now: before(23 * HOUR),
+    };
+    expect(calcRefund(input)).toMatchObject({ penaltyRate: 50, ownerBaseAmount: 22_500 });
+    const periods = [{ startsAt: before(30 * HOUR), endsAt: before(28 * HOUR) }];
+    expect(
+      calcRefund({ ...input, pauses: { bookedAt: before(40 * HOUR), periods } }),
+    ).toMatchObject({ penaltyRate: 30, refundAmount: 31_500, ownerBaseAmount: 13_500 });
   });
 });
 

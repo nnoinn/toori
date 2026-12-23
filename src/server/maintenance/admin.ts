@@ -12,6 +12,7 @@ import { getRequestNow } from '@/lib/request-time';
 import { formatKstDateTime } from '@/lib/time';
 import { recordAdminAction } from '@/server/admin/action-store';
 import { requireAdmin } from '@/server/auth';
+import { syncAnswerDeadlines } from '@/server/refunds/answer-deadlines';
 
 import { maintenanceAdminFail, type MaintenanceAdminResult } from './admin-errors';
 import { checkNewEnd, checkNewMaintenance, maintenanceMemo } from './admin-rules';
@@ -49,9 +50,9 @@ export async function createMaintenance(input: {
     });
     return id;
   });
-  return maintenanceId
-    ? { ok: true, data: { maintenanceId } }
-    : maintenanceAdminFail('ALREADY_OPEN');
+  if (!maintenanceId) return maintenanceAdminFail('ALREADY_OPEN');
+  await syncDeadlines();
+  return { ok: true, data: { maintenanceId } };
 }
 
 /** 하고 있는 점검은 지금 끝내고, 아직 시작 전이면 예약을 취소한다 */
@@ -77,7 +78,9 @@ export async function endMaintenance(input: {
     });
     return true;
   });
-  return ended ? { ok: true, data: { maintenanceId: id.data } } : maintenanceAdminFail('NOT_OPEN');
+  if (!ended) return maintenanceAdminFail('NOT_OPEN');
+  await syncDeadlines();
+  return { ok: true, data: { maintenanceId: id.data } };
 }
 
 /** 예약했거나 하고 있는 점검의 끝 시각을 바꾼다(늘리기·줄이기) */
@@ -91,7 +94,7 @@ export async function changeMaintenanceEnd(input: {
   if (!id.success) return maintenanceAdminFail('NOT_OPEN');
   const now = await getRequestNow();
 
-  return getDb().transaction(
+  const changed = await getDb().transaction(
     async (tx): Promise<MaintenanceAdminResult<{ maintenanceId: string }>> => {
       const window = await lockOpenMaintenance(tx, id.data, now);
       if (!window) return maintenanceAdminFail('NOT_OPEN');
@@ -108,4 +111,21 @@ export async function changeMaintenanceEnd(input: {
       return { ok: true, data: { maintenanceId: id.data } };
     },
   );
+  if (changed.ok) await syncDeadlines();
+  return changed;
+}
+
+/**
+ * 점검이 바뀌었으니 답을 기다리는 요청의 답 기한을 다시 맞춘다(12/23 nnoinn).
+ * 점검을 켜고 끄는 일이 먼저라서 실패해도 던지지 않는다. 5분마다 도는 작업이 기한이 지난 것을 정리하기 전에 다시 맞춘다
+ */
+async function syncDeadlines(): Promise<void> {
+  try {
+    await syncAnswerDeadlines(getDb());
+  } catch (error) {
+    console.error(
+      '[maintenance] 답 기한 맞추기 실패:',
+      error instanceof Error ? error.name : 'unknown',
+    );
+  }
 }

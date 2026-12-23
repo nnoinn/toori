@@ -17,7 +17,7 @@ import { violatedConstraint } from '@/lib/db-error';
 import { getRequestNow } from '@/lib/request-time';
 import { ok, type Result } from '@/lib/result';
 import { canHandleDesigner, type MemberAuth, requireCustomer, requireMember } from '@/server/auth';
-import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
+import { extendByPauses, getPaymentPause, maintenanceFail } from '@/server/maintenance';
 import { notifyOptionRefundRequested } from '@/server/notifications/alerts';
 import { optionIdsSchema } from '@/server/payments/options';
 import { OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
@@ -119,7 +119,8 @@ export async function requestOptionRefund(input: {
       if (blocked) return optionRefundRequestFail(blocked);
       const picked = pickRequestOptions(requestableOptions(target, history), optionIds);
       if (!picked) return optionRefundRequestFail('INVALID_OPTIONS');
-      const answerDueAt = optionRefundAnswerDueAt(now);
+      // 점검으로 답할 수 없는 시간은 빼고 센다(A-117, 12/23). 뒤에 켜거나 바꾼 점검은 syncAnswerDeadlines가 맞춘다
+      const answerDueAt = await extendByPauses(tx, now, optionRefundAnswerDueAt(now));
       const requestId = await insertOptionRefundRequest(tx, {
         reservationId,
         optionIds: picked.map((option) => option.id),

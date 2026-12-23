@@ -16,8 +16,9 @@ import { getDb } from '@/db';
 import { violatedConstraint } from '@/lib/db-error';
 import { getRequestNow } from '@/lib/request-time';
 import { ok } from '@/lib/result';
+import { addHours } from '@/lib/time';
 import { requireCustomer, requireOwner } from '@/server/auth';
-import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
+import { extendByPauses, getPaymentPause, maintenanceFail } from '@/server/maintenance';
 import {
   notifyAgreedCancelRequested,
   notifyAgreedCancelResult,
@@ -61,7 +62,6 @@ import {
 } from './agreed-cancel-types';
 
 const idSchema = z.uuid();
-const HOUR_MS = 60 * 60 * 1000;
 
 function toInfo(request: AgreedCancelRequestRow, status: string): AgreedCancelRequestInfo {
   return {
@@ -145,8 +145,9 @@ export async function requestAgreedCancel(input: {
 
   const { reservationId, reason, reasonText } = parsed.data;
   const now = await getRequestNow();
-  const expiresAt = new Date(now.getTime() + AGREED_CANCEL_RESPONSE_HOURS * HOUR_MS);
   const db = getDb();
+  // 점검으로 답할 수 없는 시간은 빼고 센다(A-117, 12/23). 뒤에 켜거나 바꾼 점검은 syncAnswerDeadlines가 맞춘다
+  const expiresAt = await extendByPauses(db, now, addHours(now, AGREED_CANCEL_RESPONSE_HOURS));
   let saved: AgreedCancelResult<RequestedAgreedCancel>;
   try {
     saved = await db.transaction(async (tx): Promise<AgreedCancelResult<RequestedAgreedCancel>> => {

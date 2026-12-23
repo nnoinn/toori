@@ -27,6 +27,15 @@ describe('방문·노쇼 칸', () => {
       kind: 'can_record',
       autoAt: new Date('2026-11-17T06:00:00.000Z'),
     });
+    // 그사이 점검이 2시간 있으면 그만큼 늦어진다(A-117, 12/23)
+    const pause = {
+      startsAt: new Date(START.getTime() + 60 * 60 * 1000),
+      endsAt: new Date(START.getTime() + 3 * 60 * 60 * 1000),
+    };
+    expect(visitPanel(base, START, [pause])).toEqual({
+      kind: 'can_record',
+      autoAt: new Date('2026-11-17T08:00:00.000Z'),
+    });
   });
 
   it('취소된 예약은 처리하지 않는다', () => {
