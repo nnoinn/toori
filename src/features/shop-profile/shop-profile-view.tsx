@@ -4,11 +4,9 @@
 import { ChevronDown } from 'lucide-react';
 
 import { Card } from '@/components/ui/card';
-import { MenuName } from '@/components/ui/menu-name';
 import { DesignerList } from '@/features/designer-profile/designer-list';
 import { ShopSlotRow } from '@/features/map/slot-list/shop-group';
 import { type ListItem, listItemKey } from '@/features/map/slot-list/types';
-import { formatWon } from '@/lib/format';
 
 import {
   DetailSection,
@@ -25,6 +23,7 @@ import { sellerInfoRows } from '@/app/(customer)/(tabs)/shops/[shopId]/shop-form
 import type { ShopProfile } from '@/app/(customer)/(tabs)/shops/[shopId]/types';
 
 import { SHOP_DESIGNERS_TAB, shopProfileTabs } from './profile-tabs';
+import { ShopMenuBoard } from './shop-menu-board';
 
 type ShopProfileViewProps = {
   profile: ShopProfile;
@@ -106,16 +105,10 @@ export function ShopProfileView({
           </DetailSection>
         ) : null}
 
+        {/* 메뉴판(12/19 회의): 서비스 종류별로 묶어 이름·디자이너·정가·소요 시간, 옵션은 접어서 */}
         <DetailSection id="shop-menus" title="메뉴">
           {profile.menus.length > 0 ? (
-            <ul className="flex flex-col divide-y text-sm">
-              {profile.menus.map((menu) => (
-                <li key={menu.menuId} className="flex items-baseline justify-between gap-3 py-2">
-                  <MenuName name={menu.name} designerName={menu.designerName} wrap />
-                  <span className="shrink-0 tabular-nums">{formatWon(menu.listPrice)}</span>
-                </li>
-              ))}
-            </ul>
+            <ShopMenuBoard menus={profile.menus} />
           ) : (
             <p className="text-sm text-muted-foreground">원장님이 아직 메뉴를 올리지 않았어요.</p>
           )}
