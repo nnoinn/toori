@@ -13,7 +13,8 @@ import {
   testSlot,
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
-import { selectCustomerDetail, selectCustomers, selectOwners } from './queries';
+import { ADMIN_LIST_LIMIT } from '../lookup';
+import { selectCustomerDetail, selectCustomers, selectOwners, selectUserPicks } from './queries';
 
 /** 다른 테스트와 겹치지 않는 값 */
 const unique = (prefix: string) => `${prefix}${crypto.randomUUID().slice(0, 8)}`;
@@ -121,6 +122,57 @@ describeDb('회원 조회 (실제 DB)', () => {
         rows: [empty],
       } = await selectCustomers(tx, noReservation);
       expect(empty).toMatchObject({ reservationCount: 0, cancelCount: 0, noShowCount: 0 });
+    });
+  });
+
+  it('모두 고르기는 목록에 다 보이지 않는 고객까지 고르고, 탈퇴한 고객과 검색에 맞지 않는 고객은 뺀다(12/23 nnoinn)', async () => {
+    await withRollback(async (tx) => {
+      const nickname = unique('모두고객');
+      const total = ADMIN_LIST_LIMIT + 1;
+      const people = await tx
+        .insert(profiles)
+        .values(Array.from({ length: total + 1 }, () => ({ id: crypto.randomUUID() })))
+        .returning({ id: profiles.id });
+      const rows = await tx
+        .insert(customers)
+        .values(
+          people.map((person, i) => ({
+            userId: person.id,
+            name: `이름${i}`,
+            nickname,
+            withdrawnAt: i === total ? new Date() : null,
+          })),
+        )
+        .returning({ id: customers.id });
+      await namedCustomer(tx, unique('다른고객'));
+
+      const listed = await selectCustomers(tx, nickname);
+      expect([listed.rows.length, listed.hasMore]).toEqual([ADMIN_LIST_LIMIT, true]);
+      const picked = (await selectUserPicks(tx, 'customer', nickname)).map((row) => row.id);
+      expect(picked.toSorted()).toEqual(
+        rows
+          .slice(0, total)
+          .map((row) => row.id)
+          .toSorted(),
+      );
+    });
+  });
+
+  it('모두 고르기는 원장님도 샵 이름으로 찾고, 탈퇴한 원장님은 뺀다', async () => {
+    await withRollback(async (tx) => {
+      const shopName = unique('모두샵');
+      const ownerIds: string[] = [];
+      for (const shop of [await createTestShop(tx), await createTestShop(tx)]) {
+        const [row] = await tx
+          .update(shops)
+          .set({ name: shopName })
+          .where(eq(shops.id, shop.shopId))
+          .returning({ ownerId: shops.ownerId });
+        ownerIds.push(row.ownerId);
+      }
+      await tx.update(owners).set({ withdrawnAt: new Date() }).where(eq(owners.id, ownerIds[1]));
+      const picked = await selectUserPicks(tx, 'owner', shopName);
+      expect(picked.map((row) => row.id)).toEqual([ownerIds[0]]);
     });
   });
 

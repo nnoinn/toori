@@ -3,10 +3,12 @@
 // 회원 목록 표(A-102)에 체크 칸을 더한 것(A-109 ③, 12/15 nnoinn). 고른 사람에게 [알림 보내기]로 같은 알림을 한 번에 보낸다.
 // 칸 내용(cells)은 서버에서 그려서 받는다. 전화번호 전체 같은 값이 화면 코드로 넘어오지 않게 하려는 것이다.
 // 탈퇴한 회원은 알림을 받지 못하므로 체크 칸이 없다(checkable false).
+// 줄이 많아 다 보이지 않으면 [나머지까지 모두 고르기]로 검색에 맞는 사람을 모두 고른다(12/23 nnoinn, 고르는 수에 제한 없음).
 // 탭·검색어가 바뀌면 고른 것을 푼다: 쓰는 쪽에서 key를 다르게 준다(page.tsx)
 
-import { useState } from 'react';
+import { useState, useTransition } from 'react';
 
+import { Button } from '@/components/ui/button';
 import {
   AllRowsCheck,
   CHECKED_ROW_CLASS,
@@ -18,6 +20,9 @@ import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selec
 import { cn } from '@/lib/utils';
 import { TARGET_AUDIENCE_LABELS, type TargetAudience } from '@/server/target-notify/rules';
 
+import { ADMIN_LIST_LIMIT } from '../lookup';
+import { pickAllUsers } from './pick-actions';
+import type { UserPick } from './queries';
 import { UserNotifyDialog } from './user-notify-dialog';
 
 export type UserTableRow = {
@@ -38,19 +43,44 @@ export function UserCheckTable({
   audience,
   headers,
   rows,
+  hasMore,
+  query,
   minWidth,
 }: {
   audience: TargetAudience;
   headers: readonly string[];
   rows: UserTableRow[];
+  /** 다 보여 주지 못한 사람이 더 있는지 */
+  hasMore: boolean;
+  /** 지금 검색어. [나머지까지 모두 고르기]가 같은 검색으로 모두 찾는다 */
+  query: string;
   minWidth: string;
 }) {
-  const checkable = rows.filter((row) => row.checkable);
-  const checks = useRowChecks(checkable.map((row) => row.id));
+  /** [나머지까지 모두 고르기]로 찾은 사람 모두. 누르지 않았으면 null(보이는 줄만 고른다) */
+  const [everyone, setEveryone] = useState<UserPick[] | null>(null);
+  const people = everyone ?? rows.filter((row) => row.checkable);
+  const checks = useRowChecks(people.map((person) => person.id));
   const [result, setResult] = useState<string | null>(null);
-  const checkedUsers = checkable
-    .filter((row) => checks.isChecked(row.id))
-    .map((row) => ({ id: row.id, name: row.name }));
+  const [failed, setFailed] = useState(false);
+  const [picking, startPicking] = useTransition();
+  const checkedUsers = people
+    .filter((person) => checks.isChecked(person.id))
+    .map(({ id, name }) => ({ id, name }));
+
+  function clearChecks() {
+    checks.clear();
+    setEveryone(null);
+  }
+
+  function pickEveryone() {
+    setFailed(false);
+    startPicking(async () => {
+      const found = await pickAllUsers(audience, query).catch(() => null);
+      if (!found) return setFailed(true);
+      setEveryone(found);
+      checks.checkOnly(found.map((person) => person.id));
+    });
+  }
 
   return (
     <div className="flex flex-col gap-2">
@@ -59,13 +89,13 @@ export function UserCheckTable({
           {result}
         </p>
       ) : null}
-      <CheckedBar count={checkedUsers.length} unit="명" onClear={checks.clear}>
+      <CheckedBar count={checkedUsers.length} unit="명" onClear={clearChecks}>
         <UserNotifyDialog
           audience={audience}
           users={checkedUsers}
           onSent={(text) => {
             setResult(text);
-            checks.clear();
+            clearChecks();
           }}
         />
       </CheckedBar>
@@ -78,7 +108,7 @@ export function UserCheckTable({
                   state={checks.allState}
                   onToggle={checks.toggleAll}
                   label={`보이는 ${TARGET_AUDIENCE_LABELS[audience]} 모두 고르기`}
-                  disabled={checkable.length === 0}
+                  disabled={people.length === 0}
                 />
               </th>
               {headers.map((header) => (
@@ -125,6 +155,19 @@ export function UserCheckTable({
           </SelectableRows>
         </table>
       </div>
+      {hasMore ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          {ADMIN_LIST_LIMIT}명까지만 보여 드려요. 검색으로 좁혀 주세요.
+          <Button size="sm" variant="outline" onClick={pickEveryone} disabled={picking}>
+            나머지까지 모두 고르기
+          </Button>
+          {failed ? (
+            <span role="alert" className="text-destructive">
+              고르지 못했어요. 다시 눌러 주세요
+            </span>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

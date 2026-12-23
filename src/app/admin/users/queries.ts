@@ -4,7 +4,7 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, ilike, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, isNull, or, type SQL, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -22,6 +22,7 @@ import {
 import { normalizePhone } from '@/lib/phone';
 import { type OptionalConsents, readOptionalConsents } from '@/server/auth/account-store';
 import { ownerListedSlot } from '@/server/slots/visibility';
+import type { TargetAudience } from '@/server/target-notify/rules';
 
 import { ADMIN_LIST_LIMIT, containsPattern, type ListResult, toListResult } from '../lookup';
 import type { UserSort } from './format';
@@ -62,22 +63,25 @@ const CUSTOMER_ORDER: Record<UserSort, SQL[]> = {
   name: [asc(customers.name), desc(customers.createdAt)],
 };
 
-/** 고객 목록(기본은 최근 가입 순). 이름·닉네임·이메일은 일부만 맞아도, 휴대폰은 전체 번호가 맞으면 찾는다 */
+/** 고객 찾기: 이름·닉네임·이메일은 일부만 맞아도, 휴대폰은 전체 번호가 맞으면 찾는다. 검색어가 없으면 모두 */
+function matchesCustomer(query: string): SQL | undefined {
+  if (!query) return undefined;
+  const pattern = containsPattern(query);
+  const phone = normalizePhone(query);
+  return or(
+    ilike(customers.name, pattern),
+    ilike(customers.nickname, pattern),
+    ilike(profiles.email, pattern),
+    phone ? eq(customers.phone, phone) : undefined,
+  );
+}
+
+/** 고객 목록(기본은 최근 가입 순) */
 export async function selectCustomers(
   db: DbReader,
   query: string,
   sort: UserSort = 'latest',
 ): Promise<ListResult<CustomerRow>> {
-  const pattern = containsPattern(query);
-  const phone = normalizePhone(query);
-  const where: SQL | undefined = query
-    ? or(
-        ilike(customers.name, pattern),
-        ilike(customers.nickname, pattern),
-        ilike(profiles.email, pattern),
-        phone ? eq(customers.phone, phone) : undefined,
-      )
-    : undefined;
   const rows = await db
     .select({
       customerId: customers.id,
@@ -91,7 +95,7 @@ export async function selectCustomers(
     .from(customers)
     .innerJoin(profiles, eq(profiles.id, customers.userId))
     .leftJoin(reservations, eq(reservations.customerId, customers.id))
-    .where(where)
+    .where(matchesCustomer(query))
     .groupBy(customers.id)
     .orderBy(...CUSTOMER_ORDER[sort])
     .limit(ADMIN_LIST_LIMIT + 1);
@@ -122,22 +126,25 @@ const OWNER_ORDER: Record<UserSort, SQL[]> = {
   name: [asc(owners.name), desc(owners.createdAt)],
 };
 
-/** 원장님 목록(기본은 최근 가입 순). 이름·샵 이름·이메일은 일부만 맞아도, 휴대폰은 전체 번호가 맞으면 찾는다 */
+/** 원장님 찾기: 이름·샵 이름·이메일은 일부만 맞아도, 휴대폰은 전체 번호가 맞으면 찾는다. 검색어가 없으면 모두 */
+function matchesOwner(query: string): SQL | undefined {
+  if (!query) return undefined;
+  const pattern = containsPattern(query);
+  const phone = normalizePhone(query);
+  return or(
+    ilike(owners.name, pattern),
+    ilike(shops.name, pattern),
+    ilike(profiles.email, pattern),
+    phone ? eq(owners.phone, phone) : undefined,
+  );
+}
+
+/** 원장님 목록(기본은 최근 가입 순) */
 export async function selectOwners(
   db: DbReader,
   query: string,
   sort: UserSort = 'latest',
 ): Promise<ListResult<OwnerRow>> {
-  const pattern = containsPattern(query);
-  const phone = normalizePhone(query);
-  const where: SQL | undefined = query
-    ? or(
-        ilike(owners.name, pattern),
-        ilike(shops.name, pattern),
-        ilike(profiles.email, pattern),
-        phone ? eq(owners.phone, phone) : undefined,
-      )
-    : undefined;
   const rows = await db
     .select({
       ownerId: owners.id,
@@ -154,12 +161,40 @@ export async function selectOwners(
     .innerJoin(profiles, eq(profiles.id, owners.userId))
     .leftJoin(shops, eq(shops.ownerId, owners.id))
     .leftJoin(slots, and(eq(slots.shopId, shops.id), ownerListedSlot()))
-    .where(where)
+    .where(matchesOwner(query))
     .groupBy(owners.id, shops.id)
     .orderBy(...OWNER_ORDER[sort])
     .limit(ADMIN_LIST_LIMIT + 1);
   // DB의 check 제약이 정해 둔 상태만 허용한다
   return toListResult(rows.map((row) => ({ ...row, shopStatus: row.shopStatus as ShopStatus })));
+}
+
+/** 알림을 받을 수 있는 회원 한 명. id는 고객이면 customers.id, 원장님이면 owners.id */
+export type UserPick = { id: string; name: string };
+
+/**
+ * 검색에 맞는 회원 모두. 목록(selectCustomers·selectOwners)은 줄 수를 줄여 보여 주지만, [나머지까지 모두 고르기]는
+ * 보이지 않는 사람까지 고른다(A-109 ③, 12/23 nnoinn). 탈퇴한 회원은 알림을 받지 못해서 뺀다
+ */
+export async function selectUserPicks(
+  db: DbReader,
+  audience: TargetAudience,
+  query: string,
+): Promise<UserPick[]> {
+  return audience === 'customer'
+    ? db
+        .select({ id: customers.id, name: customers.name })
+        .from(customers)
+        .innerJoin(profiles, eq(profiles.id, customers.userId))
+        .where(and(isNull(customers.withdrawnAt), matchesCustomer(query)))
+        .orderBy(...CUSTOMER_ORDER.latest)
+    : db
+        .select({ id: owners.id, name: owners.name })
+        .from(owners)
+        .innerJoin(profiles, eq(profiles.id, owners.userId))
+        .leftJoin(shops, eq(shops.ownerId, owners.id))
+        .where(and(isNull(owners.withdrawnAt), matchesOwner(query)))
+        .orderBy(...OWNER_ORDER.latest);
 }
 
 export type CustomerReservationRow = {

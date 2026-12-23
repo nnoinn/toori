@@ -11,6 +11,8 @@ vi.mock('@/server/target-notify/admin', () => ({
   sendTargetNotification: vi.fn(),
 }));
 
+vi.mock('./pick-actions', () => ({ pickAllUsers: vi.fn() }));
+
 import { UserCheckTable, type UserTableRow } from './user-check-table';
 
 function row(name: string, patch: Partial<UserTableRow> = {}): UserTableRow {
@@ -24,9 +26,16 @@ function row(name: string, patch: Partial<UserTableRow> = {}): UserTableRow {
   };
 }
 
-function render(rows: UserTableRow[]) {
+function render(rows: UserTableRow[], hasMore = false) {
   return renderToStaticMarkup(
-    createElement(UserCheckTable, { audience: 'owner', headers: ['이름'], rows, minWidth: '' }),
+    createElement(UserCheckTable, {
+      audience: 'owner',
+      headers: ['이름'],
+      rows,
+      hasMore,
+      query: '',
+      minWidth: '',
+    }),
   );
 }
 
@@ -42,6 +51,11 @@ describe('회원 목록 체크 칸', () => {
     const html = render([row('샵없음', { href: null })]);
     expect(html).toContain('aria-label="샵없음 고르기"');
     expect(html).not.toContain('aria-label="샵없음 상세"');
+  });
+
+  it('다 보여 주지 못한 사람이 있을 때만 [나머지까지 모두 고르기]가 있다', () => {
+    expect(render([row('이용중')], true)).toContain('나머지까지 모두 고르기');
+    expect(render([row('이용중')])).not.toContain('나머지까지 모두 고르기');
   });
 
   it('고를 수 있는 회원이 없으면 모두 고르기 칸이 꺼진다', () => {

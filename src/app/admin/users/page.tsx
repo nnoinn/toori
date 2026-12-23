@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 
-import { ADMIN_LIST_LIMIT, type ListResult, toSearchQuery } from '../lookup';
+import { toSearchQuery } from '../lookup';
 import { StatusBadge } from '../shops/status-badge';
 import {
   toUserSort,
@@ -126,37 +126,36 @@ async function CustomerList({ query, sort }: { query: string; sort: UserSort }) 
   const result = await selectCustomers(getDb(), query, sort);
   if (result.rows.length === 0) return <NoUsers query={query} label="고객" />;
   return (
-    <>
-      <UserCheckTable
-        key={`customers:${query}`}
-        audience="customer"
-        minWidth="min-w-[63rem]"
-        headers={['이름', '닉네임', '휴대폰', '가입', '예약', '취소', '노쇼', '상태']}
-        rows={result.rows.map((row) => ({
-          id: row.customerId,
-          name: row.name,
-          href: `/admin/users/customers/${row.customerId}`,
-          checkable: row.withdrawnAt === null,
-          cells: (
-            <>
-              <td className={cn(CELL, 'font-medium')}>{row.name}</td>
-              <td className={CELL}>{row.nickname}</td>
-              <td className={cn(CELL, 'whitespace-nowrap')}>{maskPhone(row.phone)}</td>
-              <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.createdAt)}</td>
-              <td className={CELL}>{row.reservationCount}</td>
-              <td className={CELL}>{row.cancelCount}</td>
-              <td className={cn(CELL, row.noShowCount > 0 && 'font-medium text-destructive')}>
-                {row.noShowCount}
-              </td>
-              <td className={CELL}>
-                <AccountBadge withdrawnAt={row.withdrawnAt} />
-              </td>
-            </>
-          ),
-        }))}
-      />
-      <MoreNote result={result} />
-    </>
+    <UserCheckTable
+      key={`customers:${query}`}
+      audience="customer"
+      hasMore={result.hasMore}
+      query={query}
+      minWidth="min-w-[63rem]"
+      headers={['이름', '닉네임', '휴대폰', '가입', '예약', '취소', '노쇼', '상태']}
+      rows={result.rows.map((row) => ({
+        id: row.customerId,
+        name: row.name,
+        href: `/admin/users/customers/${row.customerId}`,
+        checkable: row.withdrawnAt === null,
+        cells: (
+          <>
+            <td className={cn(CELL, 'font-medium')}>{row.name}</td>
+            <td className={CELL}>{row.nickname}</td>
+            <td className={cn(CELL, 'whitespace-nowrap')}>{maskPhone(row.phone)}</td>
+            <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.createdAt)}</td>
+            <td className={CELL}>{row.reservationCount}</td>
+            <td className={CELL}>{row.cancelCount}</td>
+            <td className={cn(CELL, row.noShowCount > 0 && 'font-medium text-destructive')}>
+              {row.noShowCount}
+            </td>
+            <td className={CELL}>
+              <AccountBadge withdrawnAt={row.withdrawnAt} />
+            </td>
+          </>
+        ),
+      }))}
+    />
   );
 }
 
@@ -164,46 +163,37 @@ async function OwnerList({ query, sort }: { query: string; sort: UserSort }) {
   const result = await selectOwners(getDb(), query, sort);
   if (result.rows.length === 0) return <NoUsers query={query} label="원장님" />;
   return (
-    <>
-      <UserCheckTable
-        key={`owners:${query}`}
-        audience="owner"
-        minWidth="min-w-[55rem]"
-        headers={['이름', '샵', '입점', '휴대폰', '매물', '가입', '상태']}
-        rows={result.rows.map((row) => ({
-          id: row.ownerId,
-          name: row.name,
-          // 원장님 상세는 그 샵의 입점 심사 상세다. 샵이 없는 계정(드묾)은 상세가 없다
-          href: row.shopId ? `/admin/shops/${row.shopId}` : null,
-          checkable: row.withdrawnAt === null,
-          cells: (
-            <>
-              <td className={cn(CELL, 'font-medium')}>{row.name}</td>
-              <td className={CELL}>{row.shopName ?? '-'}</td>
-              <td className={CELL}>
-                {row.shopStatus ? <StatusBadge status={row.shopStatus} /> : '-'}
-              </td>
-              <td className={cn(CELL, 'whitespace-nowrap')}>{maskPhone(row.phone)}</td>
-              <td className={CELL}>{row.slotCount}</td>
-              <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.createdAt)}</td>
-              <td className={CELL}>
-                <AccountBadge withdrawnAt={row.withdrawnAt} />
-              </td>
-            </>
-          ),
-        }))}
-      />
-      <MoreNote result={result} />
-    </>
+    <UserCheckTable
+      key={`owners:${query}`}
+      audience="owner"
+      hasMore={result.hasMore}
+      query={query}
+      minWidth="min-w-[55rem]"
+      headers={['이름', '샵', '입점', '휴대폰', '매물', '가입', '상태']}
+      rows={result.rows.map((row) => ({
+        id: row.ownerId,
+        name: row.name,
+        // 원장님 상세는 그 샵의 입점 심사 상세다. 샵이 없는 계정(드묾)은 상세가 없다
+        href: row.shopId ? `/admin/shops/${row.shopId}` : null,
+        checkable: row.withdrawnAt === null,
+        cells: (
+          <>
+            <td className={cn(CELL, 'font-medium')}>{row.name}</td>
+            <td className={CELL}>{row.shopName ?? '-'}</td>
+            <td className={CELL}>
+              {row.shopStatus ? <StatusBadge status={row.shopStatus} /> : '-'}
+            </td>
+            <td className={cn(CELL, 'whitespace-nowrap')}>{maskPhone(row.phone)}</td>
+            <td className={CELL}>{row.slotCount}</td>
+            <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.createdAt)}</td>
+            <td className={CELL}>
+              <AccountBadge withdrawnAt={row.withdrawnAt} />
+            </td>
+          </>
+        ),
+      }))}
+    />
   );
-}
-
-function MoreNote<Row>({ result }: { result: ListResult<Row> }) {
-  return result.hasMore ? (
-    <p className="text-sm text-muted-foreground">
-      {ADMIN_LIST_LIMIT}명까지만 보여 드려요. 검색으로 좁혀 주세요.
-    </p>
-  ) : null;
 }
 
 function NoUsers({ query, label }: { query: string; label: string }) {
