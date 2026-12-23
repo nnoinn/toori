@@ -3,9 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { ADMIN_LIST_LIMIT } from '@/app/admin/lookup';
 import {
-  TARGET_NOTIFY_ACCOUNTS_MAX,
   TARGET_NOTIFY_BODY_MAX,
   TARGET_NOTIFY_TITLE_MAX,
   TARGET_NOTIFY_URL_MAX,
@@ -92,15 +90,13 @@ describe('입력 검사', () => {
     }
   });
 
-  it(`한 번에 ${TARGET_NOTIFY_ACCOUNTS_MAX}명까지 고르고, 회원 목록에 보이는 줄은 모두 고를 수 있다`, () => {
-    const ids = (count: number) =>
-      Array.from(
-        { length: count },
-        (_, i) => `11111111-2222-4333-8444-${String(i).padStart(12, '0')}`,
-      );
-    expect(code({ accountIds: ids(TARGET_NOTIFY_ACCOUNTS_MAX) })).toBe('OK');
-    expect(code({ accountIds: ids(TARGET_NOTIFY_ACCOUNTS_MAX + 1) })).toBe('TOO_MANY_ACCOUNTS');
-    expect(ADMIN_LIST_LIMIT).toBeLessThanOrEqual(TARGET_NOTIFY_ACCOUNTS_MAX);
+  it('고르는 사람 수에는 제한이 없다(12/23 nnoinn)', () => {
+    const accountIds = Array.from(
+      { length: 1_500 },
+      (_, i) => `11111111-2222-4333-8444-${String(i).padStart(12, '0')}`,
+    );
+    const ok = input({ accountIds });
+    expect(ok.ok && ok.data.accountIds).toEqual(accountIds);
   });
 
   it(`제목은 앞뒤 공백을 빼고 1~${TARGET_NOTIFY_TITLE_MAX}자, 본문은 1~${TARGET_NOTIFY_BODY_MAX}자(글자 수는 이모지도 한 글자)`, () => {

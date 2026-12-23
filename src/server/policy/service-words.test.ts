@@ -219,6 +219,10 @@ describe('검색어 한 낱말 넓히기 (C-210)', () => {
     // 종류 안의 한 가지: 이름에 그 말이 있는 매물이 딱 맞고, 같은 종류는 비슷한 결과다
     ['뿌염', { names: ['뿌염', '뿌리염색'], types: [], similarTypes: ['color'] }],
     ['뿌리', { names: ['뿌리', '뿌염'], types: [], similarTypes: ['color'] }],
+    // 띄어 적은 '새치 커버'·'투 블럭'·'투 블록'의 뒷말도 붙여 적은 것처럼 찾는다
+    ['커버', { names: ['커버', '새치염색'], types: [], similarTypes: [] }],
+    ['블럭', { names: ['블럭', '투블록'], types: [], similarTypes: [] }],
+    ['블록', { names: ['블록', '투블럭'], types: [], similarTypes: [] }],
     ['매직', { names: ['매직', '스트레이트'], types: [], similarTypes: ['perm'] }],
     ['새치염색', { names: SAECHI, types: [], similarTypes: ['color'] }],
     // 남자/남성, 컷/커트를 둘 다 바꿔서 '남성 커트'도 딱 맞게 찾는다

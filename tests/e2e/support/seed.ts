@@ -84,7 +84,7 @@ export async function signInAs(
   }: {
     onboardingSeen?: boolean;
     ratingPromptSeen?: boolean;
-    /** 어느 쪽으로 로그인할지. 기본은 계정 이름대로(owner-…는 원장님 쪽). 시드 고객 로그인을 원장님 쪽으로 열 때 'owner'(초대 받기, S-415) */
+    /** 어느 쪽으로 로그인할지. 기본은 계정 이름대로(owner-…는 원장님, admin-…은 운영자 쪽). 시드 고객 로그인을 원장님 쪽으로 열 때 'owner'(초대 받기, S-415) */
     mode?: 'customer' | 'owner' | 'admin';
   } = {},
 ) {

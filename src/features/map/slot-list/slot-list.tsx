@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { cn } from 'cn';
 
@@ -22,7 +22,7 @@ type SlotListProps = {
   items: ListItem[];
   /** 서버가 준 "지금"(ISO). 남은 시간 계산 기준 */
   serverNow: string;
-  /** 고른 정렬. 없으면 정렬 탭을 숨긴다(관심 샵 매물은 임박순만) */
+  /** 고른 정렬. 없으면 정렬 탭을 숨긴다(관심 샵 매물은 빠른 시간순만) */
   sort?: SlotSort;
   /** loading: 처음 불러오는 중, error: 불러오지 못함 */
   status?: 'ready' | 'loading' | 'error';
@@ -52,9 +52,27 @@ const FRAME_CLASS = {
   panel: 'overflow-hidden border-y bg-card md:border-b-0',
 } as const;
 
+/** 고른 정렬을 다 보이게 밀 때 줄 끝과 두는 사이(px). 폰의 줄 여백(px-4)과 같다 */
+const SORT_TAB_MARGIN = 16;
+
 /** 정렬 탭 (C-205). 고른 정렬은 주소창에 저장한다 */
 export function SortTabs({ sort }: { sort: SlotSort }) {
   const router = useRouter();
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  // 폰에서는 줄이 화면보다 넓어서 고른 정렬이 끝에서 잘릴 수 있다. 처음 그릴 때와 바꿀 때 다 보일 만큼만 이 줄을 옆으로 민다.
+  // scrollIntoView는 페이지나 지도 아래 목록까지 위아래로 움직일 수 있어서(내려 보다가 뒤로 왔을 때 등) 쓰지 않는다
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    const tab = row?.querySelector('[aria-selected="true"]');
+    if (!row || !tab) return;
+    const rowBox = row.getBoundingClientRect();
+    const tabBox = tab.getBoundingClientRect();
+    const hiddenRight = tabBox.right + SORT_TAB_MARGIN - rowBox.right;
+    const hiddenLeft = rowBox.left + SORT_TAB_MARGIN - tabBox.left;
+    if (hiddenRight > 0) row.scrollLeft += hiddenRight;
+    else if (hiddenLeft > 0) row.scrollLeft -= hiddenLeft;
+  }, [sort]);
 
   function select(next: SlotSort) {
     if (next === sort) return;
@@ -65,32 +83,41 @@ export function SortTabs({ sort }: { sort: SlotSort }) {
   }
 
   return (
-    <div role="tablist" aria-label="정렬" className="flex gap-1 px-3 max-md:px-4">
-      {SLOT_SORTS.map((item) => (
-        <button
-          key={item.key}
-          type="button"
-          role="tab"
-          aria-selected={sort === item.key}
-          className={cn(
-            // 폰에서는 손가락으로 누르기 쉽게 높이를 키운다(40px)
-            'rounded-full px-3 py-1 text-sm max-md:min-h-10',
-            sort === item.key
-              ? 'bg-foreground font-semibold text-background'
-              : 'text-muted-foreground',
-          )}
-          onClick={() => select(item.key)}
-        >
-          {item.label}
-        </button>
-      ))}
+    // 다섯 개가 한 줄이다. 칸이 좁으면(PC 지도 옆 목록 400px) 버튼 여백을 줄여 다 보이게 하고, 더 좁은 폰에서는 옆으로 밀어 본다
+    <div className="@container">
+      <div
+        ref={rowRef}
+        role="tablist"
+        aria-label="정렬"
+        // -my-1 py-1: 옆으로 미는 칸은 밖으로 나간 것을 자른다. 키보드 초점 테두리가 잘리지 않게 위아래 자리를 둔다
+        className="-my-1 flex [scrollbar-width:none] gap-0.5 overflow-x-auto px-3 py-1 max-md:gap-1 max-md:px-4 @md:gap-1"
+      >
+        {SLOT_SORTS.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            role="tab"
+            aria-selected={sort === item.key}
+            className={cn(
+              // 폰에서는 손가락으로 누르기 쉽게 높이를 키운다(40px)
+              'shrink-0 rounded-full px-2 py-1 text-sm whitespace-nowrap max-md:min-h-10 max-md:px-3 @md:px-3',
+              sort === item.key
+                ? 'bg-foreground font-semibold text-background'
+                : 'text-muted-foreground',
+            )}
+            onClick={() => select(item.key)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
 
 /**
  * 매물 카드 목록 (J4, C-204). 시간대 매물(#308)은 시간대 카드로 섞여 있다. 끝에 닿으면 다음 20개를 부른다(D8).
- * 거리순(기본)은 같은 샵 매물이 붙어 오므로 샵별로 묶어 보여준다(11/18 정찬형). 할인율순·임박순·관심 샵 매물은 매물 한 줄씩이다
+ * 거리순(기본)은 같은 샵 매물이 붙어 오므로 샵별로 묶어 보여준다(11/18 정찬형). 다른 정렬과 관심 샵 매물은 매물 한 줄씩이다
  */
 export function SlotList({
   items,
@@ -217,7 +244,6 @@ export function ListItemRow({ item, serverNow }: { item: ListItem; serverNow: st
       endAt={item.endAt}
       maxDiscountRate={item.maxDiscountRate}
       minSalePrice={item.minSalePrice}
-      badges={item.badges}
       distanceText={formatDistance(item.distanceMeters)}
       action={
         <SlotInterestHeart

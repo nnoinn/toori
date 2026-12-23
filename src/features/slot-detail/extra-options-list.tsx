@@ -15,13 +15,17 @@ import {
  * 추가 요금 옵션 상자(S-111 ①). 매물 상세의 가격 바로 아래에 둔다. 옵션이 없으면 그리지 않는다.
  * 하나만 고르기 묶음은 묶음 이름 아래에 모으고, 묶음 줄에는 묶음 이름만 쓴다(12/6 nnoinn, #711 리뷰).
  * 고르기·결제는 3-B(S-111 ②) 예약 확인 화면에서 한다. 여기서는 보여 주기만 한다.
- * 화면 읽기 프로그램이 묶음 이름과 그 아래 목록을 같이 읽게 목록에 묶음 이름을 이어 둔다(aria-labelledby)
+ * 화면 읽기 프로그램이 묶음 이름과 그 아래 목록을 같이 읽게 목록에 묶음 이름을 이어 둔다(aria-labelledby).
+ * 샵 프로필 메뉴판처럼 접는 칸 제목("추가 요금 옵션 2개")이 위에 있으면 showTitle={false}로 상자 제목을 뺀다
  */
 export function ExtraOptionsList({
   options,
+  showTitle = true,
   className,
 }: {
   options: readonly ExtraOption[];
+  /** 상자 제목("추가 요금 옵션")을 보일지. 기본은 보인다 */
+  showTitle?: boolean;
   className?: string;
 }) {
   const idPrefix = useId();
@@ -32,7 +36,7 @@ export function ExtraOptionsList({
       aria-label={EXTRA_OPTIONS_TITLE}
       className={cn('flex flex-col gap-2 rounded-xl bg-muted/60 p-3 text-sm', className)}
     >
-      <p className="font-medium">{EXTRA_OPTIONS_TITLE}</p>
+      {showTitle ? <p className="font-medium">{EXTRA_OPTIONS_TITLE}</p> : null}
       {blocks.map((block, index) => {
         const groupId = block.group ? `${idPrefix}-group-${index}` : undefined;
         return (

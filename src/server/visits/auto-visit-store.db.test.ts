@@ -136,6 +136,37 @@ describeDb('방문 처리를 하지 않은 예약 (실제 DB, #829)', () => {
       });
     });
 
+    it('점검으로 처리할 수 없던 시간만큼 늦게 고르고 처리한다(A-117, OPS-33)', async () => {
+      // 처리 알림은 늦춘 자동 처리 시각 전까지 고른다
+      await withRollback(async (tx) => {
+        const { reservationId } = await confirmedReservation(tx);
+        const hour = 60 * 60 * 1000;
+        const periods = [
+          {
+            startsAt: new Date(AUTO_AT.getTime() - 5 * hour),
+            endsAt: new Date(AUTO_AT.getTime() - 3 * hour),
+          },
+        ];
+        const due = new Date(AUTO_AT.getTime() + 2 * hour);
+        const early = new Date(due.getTime() - 1);
+        const ids = (now: Date) => readDueAutoVisits(tx, { now, limit: 1000, periods });
+        const prompts = async (now: Date) =>
+          (await readDueVisitPrompts(tx, { now, limit: 1000, periods })).map(
+            (row) => row.reservationId,
+          );
+        expect(await prompts(early)).toContain(reservationId);
+        expect(await prompts(due)).not.toContain(reservationId);
+        expect(await ids(early)).not.toContain(reservationId);
+        expect(await autoRecordVisitInTx(tx, { reservationId, now: early, periods })).toBe(
+          'skipped',
+        );
+        expect(await ids(due)).toContain(reservationId);
+        expect(await autoRecordVisitInTx(tx, { reservationId, now: due, periods })).toBe(
+          'recorded',
+        );
+      });
+    });
+
     it('합의 후 취소 요청이 답을 기다리거나 취소 환불이 진행 중이거나 이미 처리했으면 고르지 않는다', async () => {
       await withRollback(async (tx) => {
         const agreed = await confirmedReservation(tx);

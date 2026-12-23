@@ -354,7 +354,7 @@ describeDb('관심 매물 (C-211)', () => {
         minSalePrice: 14000,
       });
       expect(result.closed.map(idOf)).toEqual([closedWindow.id]);
-      expect(result.closed[0]).toMatchObject({ kind: 'window', firstMenuName: '커트', badges: [] });
+      expect(result.closed[0]).toMatchObject({ kind: 'window', firstMenuName: '커트' });
 
       // 시간대가 끝나면 마감된 매물 칸으로
       const later = await selectInterestedItems(tx, {

@@ -28,6 +28,19 @@ describe('자동 방문 처리 시각', () => {
     expect(isAutoVisitDue(START, new Date(due.getTime() - 1))).toBe(false);
     expect(autoVisitStartCutoff(due)).toEqual(START);
   });
+
+  it('점검으로 원장님이 처리할 수 없던 시간만큼 늦춘다(A-117, OPS-33, 12/23 nnoinn)', () => {
+    const periods = [
+      {
+        startsAt: new Date('2026-11-02T02:00:00+09:00'),
+        endsAt: new Date('2026-11-02T04:00:00+09:00'),
+      },
+    ];
+    const due = new Date('2026-11-02T12:00:00+09:00');
+    expect(autoVisitAt(START, periods)).toEqual(due);
+    expect(autoVisitStartCutoff(due, periods)).toEqual(START);
+    expect(autoVisitStartCutoff(new Date(due.getTime() - 1), periods) < START).toBe(true);
+  });
 });
 
 describe('방문 처리 알림', () => {

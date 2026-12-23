@@ -1,9 +1,7 @@
 import Link from 'next/link';
 import {
-  CalendarCheck,
   ChevronRight,
   Heart,
-  List,
   type LucideIcon,
   Map as MapIcon,
   MapPin,
@@ -27,10 +25,7 @@ const BOX = `${CARD} flex flex-col gap-3 p-4 text-sm`;
 const BOX_TITLE = 'text-xs font-semibold text-muted-foreground';
 
 const TILE_ICONS: Record<LobbyTileKey, LucideIcon> = {
-  list: List,
   map: MapIcon,
-  favorites: Heart,
-  reservations: CalendarCheck,
   hair: Scissors,
   nail_lash: Sparkles,
 };
@@ -73,13 +68,14 @@ export function LobbyAreaBar({
 }
 
 /**
- * 바로가기 칸 6개(3칸 2줄, C-213). PC는 흰 칸에 아이콘과 이름, 폰은 흰 아이콘 칸 아래 이름(앱 아이콘처럼).
- * 폰에서 누르는 곳은 아이콘과 이름을 합친 칸 전체라 40px보다 크다
+ * 바로가기 칸 3개(한 줄, C-213). PC는 흰 칸에 아이콘과 이름, 폰은 흰 아이콘 칸 아래 이름(앱 아이콘처럼).
+ * 폰의 흰 칸은 폭을 셋으로 똑같이 나눠서, 칸 사이 간격까지 합치면 아래 광고 칸·동네 줄과 양 끝이 맞는다(12/23 정찬형).
+ * 높이는 가볍게 두고 아이콘만 키웠다. 폰에서 누르는 곳은 아이콘과 이름을 합친 칸 전체라 40px보다 크다
  */
 export function LobbyTiles() {
   return (
     <nav aria-label="바로가기">
-      <ul className="grid grid-cols-3 gap-x-2 gap-y-3 md:gap-2.5">
+      <ul className="grid grid-cols-3 gap-x-3 gap-y-3 md:gap-2.5">
         {LOBBY_TILES.map(({ key, label, href }) => {
           const Icon = TILE_ICONS[key];
           return (
@@ -88,8 +84,8 @@ export function LobbyTiles() {
                 href={href}
                 className="flex flex-col items-center gap-1.5 text-center text-xs font-medium md:h-full md:items-start md:gap-3 md:rounded-2xl md:border md:bg-card md:p-4 md:text-left md:text-sm md:font-semibold md:transition-colors md:hover:bg-muted/60"
               >
-                <span className="flex size-12 items-center justify-center rounded-2xl border bg-card md:size-auto md:rounded-none md:border-0 md:bg-transparent">
-                  <Icon className="size-5 text-foreground/70" aria-hidden />
+                <span className="flex h-14 w-full items-center justify-center rounded-2xl border bg-card md:size-auto md:rounded-none md:border-0 md:bg-transparent">
+                  <Icon className="size-7 text-foreground/70 md:size-5" aria-hidden />
                 </span>
                 {label}
               </Link>

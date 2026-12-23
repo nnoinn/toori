@@ -6,7 +6,6 @@
 import { findRegion, regionFullName } from '@/features/map/regions';
 import { SHOP_CATEGORIES, type ShopCategory } from '@/server/policy/catalog';
 import {
-  TARGET_NOTIFY_ACCOUNTS_MAX,
   TARGET_NOTIFY_BODY_MAX,
   TARGET_NOTIFY_TITLE_MAX,
   TARGET_NOTIFY_URL_MAX,
@@ -80,7 +79,6 @@ function checkAccountIds(
   const ids = stringList(value);
   if (!ids || ids.some((id) => !UUID.test(id))) return { ok: false, code: 'ACCOUNT_NOT_FOUND' };
   if (ids.length === 0) return { ok: false, code: 'ACCOUNTS_REQUIRED' };
-  if (ids.length > TARGET_NOTIFY_ACCOUNTS_MAX) return { ok: false, code: 'TOO_MANY_ACCOUNTS' };
   return { ok: true, data: ids };
 }
 

@@ -158,6 +158,39 @@ describeDb('샵 프로필 조회', () => {
     });
   });
 
+  it('메뉴판(12/19 회의): 메뉴마다 서비스 종류·소요 시간·추가 요금 옵션을 원장님이 적은 그대로 싣는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const extraOptions = [
+        { id: 'opt-long', name: '기장 추가', amount: 10000, group: '기장' },
+        { id: 'opt-thick', name: '숱 많음', amount: 5000 },
+      ];
+      await tx.insert(menus).values({
+        shopId: shop.shopId,
+        serviceType: 'perm',
+        name: '디자인 펌',
+        listPrice: 98000,
+        durationMinutes: 150,
+        sortOrder: 1,
+        extraOptions,
+      });
+
+      const profile = await profileOf(tx, shop.shopId);
+      // createTestShop이 만든 커트(순서 0)는 옵션이 없다
+      expect(
+        profile?.menus.map(({ name, serviceType, durationMinutes, extraOptions: options }) => ({
+          name,
+          serviceType,
+          durationMinutes,
+          extraOptions: options,
+        })),
+      ).toEqual([
+        { name: '커트', serviceType: 'cut', durationMinutes: 60, extraOptions: [] },
+        { name: '디자인 펌', serviceType: 'perm', durationMinutes: 150, extraOptions },
+      ]);
+    });
+  });
+
   it('승인된 샵이면 판매자 정보가 비어 있지 않다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });

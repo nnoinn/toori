@@ -160,8 +160,13 @@ const SYNONYMS: readonly (readonly string[])[] = [
 /** 한 낱말을 넓힌 말의 최대 개수. 묶음의 말을 길게 이어 적어도 조회 조건이 끝없이 늘지 않게 한다 */
 const MAX_VARIANTS = 16;
 
-/** 띄어 적으면 한쪽 말만 남는 것. '뿌리 염색'으로 '뿌염'을 찾게 한다 */
-const ALSO: ReadonlyMap<string, readonly string[]> = new Map([['뿌리', ['뿌염']]]);
+/** 띄어 적으면 한쪽 말만 남는 것. '뿌리 염색'으로 '뿌염'을, '새치 커버'로 '새치염색'을, '투 블럭'으로 '투블록'을 찾게 한다 */
+const ALSO: ReadonlyMap<string, readonly string[]> = new Map([
+  ['뿌리', ['뿌염']],
+  ['커버', ['새치염색']],
+  ['블럭', ['투블록']],
+  ['블록', ['투블럭']],
+]);
 
 const HAIR_TYPES = SERVICE_TYPES_BY_CATEGORY.hair.map((type) => type.key);
 const NAIL_TYPES = ['gel_nail', 'nail_care', 'pedicure'] as const;

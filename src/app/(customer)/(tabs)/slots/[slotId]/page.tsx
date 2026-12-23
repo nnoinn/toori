@@ -76,7 +76,7 @@ async function DetailContent({ params }: { params: Params }) {
           hasReported(slotReportTarget(slot)),
         ])
       : Promise.resolve([false, null, false, false] as const),
-    // 이 샵의 다른 매물: 매물 목록과 같은 조건(게시중·신규 고객 전용·시간대 포함)으로 그 샵 것만 임박순
+    // 이 샵의 다른 매물: 매물 목록과 같은 조건(게시중·신규 고객 전용·시간대 포함)으로 그 샵 것만 빠른 시간순
     selectSlotPage(db, {
       sigunguCode: slot.sigunguCode,
       filters: EMPTY_FILTERS,

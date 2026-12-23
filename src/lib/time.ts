@@ -39,8 +39,13 @@ export function utcToKst(date: Date): KstDateTime & { weekday: number } {
 
 /** 화면 표시용 한국 시간. 예: "10/12(월) 15:00" */
 export function formatKst(date: Date): string {
+  return `${formatKstDate(date)} ${formatKstTime(date)}`;
+}
+
+/** 화면 표시용 한국 날짜만(시각 없이). 예: "10/12(월)". 쿠폰 기한처럼 날짜까지만 알리는 곳에 쓴다(12/19 회의) */
+export function formatKstDate(date: Date): string {
   const t = utcToKst(date);
-  return `${t.month}/${t.day}(${WEEKDAYS[t.weekday]}) ${formatKstTime(date)}`;
+  return `${t.month}/${t.day}(${WEEKDAYS[t.weekday]})`;
 }
 
 /** 화면 표시용 한국 시각만. 예: "15:00". 끝 시각("10/12(월) 15:00 ~ 16:00")이나 시작 시각 고르기 버튼에 쓴다 */
