@@ -1,6 +1,7 @@
 import { type Locator, type Page, expect, test } from '@playwright/test';
 
 import {
+  CHECK_ALL,
   CHECK_BOX,
   FIRST_ROW,
   LOGO,
@@ -58,6 +59,7 @@ const PREPARE: Record<string, (page: Page) => Promise<void>> = {
 const PLACES: Record<string, (page: Page) => Locator> = {
   [FIRST_ROW]: (page) => page.locator('main tbody tr').first(),
   [CHECK_BOX]: (page) => page.locator('main tbody').getByRole('checkbox').first(),
+  [CHECK_ALL]: (page) => page.locator('main thead').getByRole('checkbox').first(),
   [LOGO]: (page) => page.locator('a[href="/admin"]').first(),
   [MY_NAME]: (page) => page.getByRole('button', { name: '운영자 A' }).first(),
 };

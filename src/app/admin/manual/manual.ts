@@ -45,6 +45,7 @@ export const FIRST_ROW = '목록의 첫 줄';
 export const LOGO = '로고';
 export const MY_NAME = '내 이름';
 export const CHECK_BOX = '체크 칸';
+export const CHECK_ALL = '맨 위 체크 칸';
 
 export type ManualSection = {
   /** 목차에서 누르면 가는 자리(#id). 영어 소문자와 하이픈 */
@@ -290,7 +291,10 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
             height: 420,
             steps: [
               { at: '원장님', text: '[고객]과 [원장님] 중에 골라요.' },
-              { at: '회원 검색', text: '이름, 이메일, 휴대폰 전체 번호로 찾아요.' },
+              {
+                at: '회원 검색',
+                text: '이름, 이메일, 휴대폰 전체 번호로 찾아요. 찾은 회원이 많으면 표 아래 번호로 쪽을 넘겨요.',
+              },
               {
                 at: FIRST_ROW,
                 text: '고객 줄을 두 번 누르면 쿠폰과 최근 예약이 보이고, 원장님 줄은 샵 상세로 가요.',
@@ -302,6 +306,10 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
             height: 420,
             steps: [
               { at: CHECK_BOX, text: '여러 명에게 같은 알림을 보내려면 체크 칸으로 골라요.' },
+              {
+                at: CHECK_ALL,
+                text: '표 맨 위 체크 칸을 누르면 다른 쪽에 있는 회원까지 찾은 회원을 모두 골라요.',
+              },
               {
                 at: '알림 보내기',
                 text: '위에 나온 [알림 보내기]를 눌러 제목과 내용을 적어요. 보내기 전에 받는 사람 수를 다시 봐요.',
