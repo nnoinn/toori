@@ -10,7 +10,7 @@ import {
 } from '@/app/admin/manual/manual';
 import { PICTURE_WIDTH, WHOLE_PICTURE_WIDTH } from '@/app/admin/manual/pictures';
 
-import { insertManualSamples, type ManualIds } from './support/manual-data';
+import { prepareManualSamples, type ManualIds } from './support/manual-data';
 import { signInAs, withDb } from './support/seed';
 
 // 운영자 이용 매뉴얼(A-114, OPS-25)의 사진 찍기. 매뉴얼에 적은 버튼마다 번호를 그려 넣고 manual-screens/에 남긴다.
@@ -25,7 +25,7 @@ const SNAP_TO_TOP = 130;
 
 let ids: ManualIds;
 test.beforeAll(async () => {
-  ids = await withDb(insertManualSamples);
+  ids = await withDb(prepareManualSamples);
 });
 
 /** 상세 화면의 주소. 없으면 그 설명의 [화면 열기] 주소를 연다 */

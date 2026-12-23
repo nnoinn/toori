@@ -4,8 +4,12 @@
 
 import type postgres from 'postgres';
 
+import { CRON_JOBS } from '@/db/schema';
+
 const ADMIN_EMAIL = 'admin-a@seed.test';
 const OPTION_ID = 'manual-long-hair';
+/** 정리되지 않은 결제의 결제 번호. 이 주문이 있으면 예시 데이터를 이미 넣은 것이다 */
+const STUCK_PAYMENT = 'manual_stuck_payment';
 
 export type ManualIds = {
   pendingShop: string;
@@ -35,11 +39,8 @@ async function shopReservation(sql: postgres.Sql, shopId: string, where: postgre
   return one(rows, '원장님 A 샵의 예약');
 }
 
-export async function insertManualSamples(sql: postgres.Sql): Promise<ManualIds> {
-  const admin = one(
-    await sql<{ id: string }[]>`select id from auth.users where email = ${ADMIN_EMAIL}`,
-    '운영자 A',
-  ).id;
+/** 예시 데이터를 붙일 시드의 샵과 예약 */
+async function readSeed(sql: postgres.Sql) {
   const shop = one(
     await sql<{ id: string; owner_user: string }[]>`
       select s.id, o.user_id as owner_user from shops s join owners o on o.id = s.owner_id
@@ -50,29 +51,52 @@ export async function insertManualSamples(sql: postgres.Sql): Promise<ManualIds>
     await sql<{ id: string }[]>`select id from shops where status = 'pending' limit 1`,
     '승인 대기 샵',
   ).id;
-  const started = await shopReservation(
-    sql,
-    shop.id,
-    sql`r.status = 'confirmed' and s.start_at < now()`,
-  );
-  const upcoming = await shopReservation(
-    sql,
-    shop.id,
-    sql`r.status = 'confirmed' and s.start_at > now()`,
-  );
-  const visited = await shopReservation(sql, shop.id, sql`r.visit_result = 'visited'`);
-  const noShow = await shopReservation(sql, shop.id, sql`r.visit_result = 'no_show'`);
-  const cancelled = await shopReservation(sql, shop.id, sql`r.status = 'cancelled'`);
+  const inShop = (where: postgres.Fragment) => shopReservation(sql, shop.id, where);
+  return {
+    shop,
+    pendingShop,
+    started: await inShop(sql`r.status = 'confirmed' and s.start_at < now()`),
+    upcoming: await inShop(sql`r.status = 'confirmed' and s.start_at > now()`),
+    visited: await inShop(sql`r.visit_result = 'visited'`),
+    noShow: await inShop(sql`r.visit_result = 'no_show'`),
+    cancelled: await inShop(sql`r.status = 'cancelled'`),
+  };
+}
+
+type Seed = Awaited<ReturnType<typeof readSeed>>;
+
+/** 예시 데이터를 한 번만 넣고 사진 찍을 화면의 번호를 준다. 사진 하나가 실패해 다시 불려도 두 번 넣지 않는다 */
+export async function prepareManualSamples(sql: postgres.Sql): Promise<ManualIds> {
+  const seed = await readSeed(sql);
+  const [done] = await sql`select 1 from orders where payment_id = ${STUCK_PAYMENT}`;
+  if (!done) await sql.begin((tx) => insertSamples(tx, seed));
+  const dispute = await sql<{ id: string }[]>`
+    select id from disputes where reservation_id = ${seed.noShow.id}`;
+  const inquiry = await sql<{ id: string }[]>`
+    select id from inquiries where reservation_id = ${seed.upcoming.id}`;
+  return {
+    pendingShop: seed.pendingShop,
+    shop: seed.shop.id,
+    startedReservation: seed.started.id,
+    upcomingReservation: seed.upcoming.id,
+    optionReservation: seed.visited.id,
+    dispute: one(dispute, '이의제기').id,
+    inquiry: one(inquiry, '문의').id,
+  };
+}
+
+async function insertSamples(sql: postgres.TransactionSql, seed: Seed) {
+  const { shop, started, upcoming, visited, noShow, cancelled } = seed;
+  const admin = one(
+    await sql<{ id: string }[]>`select id from auth.users where email = ${ADMIN_EMAIL}`,
+    '운영자 A',
+  ).id;
 
   // 노쇼에 이의를 낸 손님
-  const dispute = one(
-    await sql<{ id: string }[]>`
-      insert into disputes (reservation_id, type, content, status, channel, received_at)
-      values (${noShow.id}, 'no_show', '예약 시각에 매장에 갔는데 노쇼로 되어 있어요.', 'open', 'app',
-        now() - interval '3 hours')
-      returning id`,
-    '이의제기',
-  ).id;
+  await sql`
+    insert into disputes (reservation_id, type, content, status, channel, received_at)
+    values (${noShow.id}, 'no_show', '예약 시각에 매장에 갔는데 노쇼로 되어 있어요.', 'open', 'app',
+      now() - interval '3 hours')`;
 
   // 받지 않은 옵션 환불 신청. 원장님이 답하지 않아 운영자에게 넘어왔다
   await sql`
@@ -96,20 +120,16 @@ export async function insertManualSamples(sql: postgres.Sql): Promise<ManualIds>
     insert into reports (customer_id, shop_id, slot_id, reason, memo)
     values (${upcoming.customer_id}, ${shop.id}, ${upcoming.slot_id}, 'fake_info',
       '사진과 매장이 달라 보여요.')`;
-  const inquiry = one(
-    await sql<{ id: string }[]>`
-      insert into inquiries (customer_id, category, body, reservation_id, created_at)
-      values (${upcoming.customer_id}, 'booking_payment', '예약 시간을 바꾸고 싶은데 어떻게 하나요?',
-        ${upcoming.id}, now() - interval '2 hours')
-      returning id`,
-    '문의',
-  ).id;
+  await sql`
+    insert into inquiries (customer_id, category, body, reservation_id, created_at)
+    values (${upcoming.customer_id}, 'booking_payment', '예약 시간을 바꾸고 싶은데 어떻게 하나요?',
+      ${upcoming.id}, now() - interval '2 hours')`;
 
   // 정리되지 않은 결제와 금액 확인이 필요한 환불
   await sql`
     insert into orders (payment_id, slot_id, customer_id, sale_price, amount, refund_policy_version,
       refund_policy_agreed_at, status, paid_at, created_at)
-    select 'manual_stuck_payment', s.id, ${started.customer_id}, s.sale_price, s.sale_price, 'manual',
+    select ${STUCK_PAYMENT}, s.id, ${started.customer_id}, s.sale_price, s.sale_price, 'manual',
       now() - interval '2 hours', 'paid', now() - interval '2 hours', now() - interval '2 hours'
     from slots s where s.status = 'published' and s.shop_id <> ${shop.id} order by s.start_at desc limit 1`;
   await sql`
@@ -130,6 +150,9 @@ export async function insertManualSamples(sql: postgres.Sql): Promise<ManualIds>
       order by s.name limit 2
     ), moved as (
       update slots set created_at = now() - interval '40 days' where shop_id in (select id from quiet)
+    ), windows as (
+      update slot_windows set created_at = now() - interval '40 days'
+      where shop_id in (select id from quiet)
     )
     update shops set reviewed_at = now() - interval '45 days', created_at = now() - interval '50 days'
     where id in (select id from quiet)`;
@@ -142,23 +165,16 @@ export async function insertManualSamples(sql: postgres.Sql): Promise<ManualIds>
   await sql`
     insert into notices (title, body, audience, banner_ends_at, created_by)
     values ('설 연휴 고객센터 안내', '연휴에는 답변이 늦을 수 있어요.', 'customer', now() + interval '7 days', ${admin})`;
-  await sql`
-    insert into cron_runs (job, started_at, finished_at, ok, error) values
-      ('payments-sweep', now() - interval '3 minutes', now() - interval '3 minutes', true, null),
-      ('reminders', now() - interval '4 minutes', now() - interval '4 minutes', true, null),
-      ('settlements', now() - interval '1 day', now() - interval '1 day', false, 'TimeoutError: DB 응답이 늦었어요')`;
+  // 예약 작업은 모두 조금 전에 성공했고, 매물 권유만 실패했다
+  for (const job of CRON_JOBS) {
+    const failed = job === 'weekly-suggest';
+    await sql`
+      insert into cron_runs (job, started_at, finished_at, ok, error)
+      values (${job}, now() - interval '3 minutes', now() - interval '3 minutes', ${!failed},
+        ${failed ? 'TimeoutError: DB 응답이 늦었어요' : null})`;
+  }
   await sql`
     insert into admin_actions (admin_id, action, target_type, target_id, memo, created_at) values
       (${admin}, 'shop.approve', 'shop', ${shop.id}, null, now() - interval '1 day'),
       (${admin}, 'dispute.register', 'reservation', ${noShow.id}, '카카오톡 채널로 받음', now() - interval '2 hours')`;
-
-  return {
-    pendingShop,
-    shop: shop.id,
-    startedReservation: started.id,
-    upcomingReservation: upcoming.id,
-    optionReservation: visited.id,
-    dispute,
-    inquiry,
-  };
 }
