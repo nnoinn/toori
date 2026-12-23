@@ -132,6 +132,9 @@ const config = {
     'src/app/(customer)/(tabs)/me/inquiries/inquiry-paths.ts',
     // 12/5: 조건 알림 설정(C-604). 요일 줄여 쓰기·조건 꼬리표·모두 '상관없음'이면 저장 막기
     'src/app/(customer)/(tabs)/me/alert-conditions/alert-condition-rules.ts',
+    // 12/22: 가격 직접 적기(C-206 필터, C-604 최고가, 12/19 회의). 범위·짧은 글·주소(예전 구간 포함)와 금액 입력칸의 쉼표
+    'src/features/map/price-range.ts',
+    'src/components/ui/price-input-rules.ts',
     // 12/6: 매물 목록 사이 광고 카드 자리(A-110). 6개마다, 샵 묶음은 6개 이상이 된 묶음 뒤, 돌려 쓰기
     'src/features/map/slot-list/list-ads.ts',
     // 11/30: 그 밖의 고객 규칙(정찬형). 예약 확인·결제(동의 문구는 문서와 줄마다 비교), 가입·되살리기·탈퇴, 결제 중 칩,

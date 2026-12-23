@@ -18,9 +18,15 @@ import { REGION_PARAM, withLinkedRegion } from '../region-link';
 import { parseSearchKeyword, SEARCH_PARAM } from '../search';
 import type { MapBounds, MapShop } from '../types';
 import { decodeCursor } from './cursor';
-import { countListItems, selectMapShops, selectSlotPage, type HomeSlotQuery } from './queries';
+import {
+  countListItems,
+  type HomeSlotQuery,
+  selectMapShops,
+  selectSimilarItems,
+  selectSlotPage,
+} from './queries';
 import { parseSort } from './sort';
-import type { SlotListPage } from './types';
+import type { ListItem, SlotListPage } from './types';
 
 const LOAD_FAILED = '매물을 불러오지 못했어요. 잠시 후 다시 시도해 주세요';
 
@@ -120,46 +126,101 @@ const regionInputSchema = z.object({
 /** 매물 목록의 동네를 정하지 못했을 때(위치 쿠키 없음, 내 위치의 시·군·구를 찾지 못함). 화면은 동네를 고르게 한다 */
 const NO_LIST_AREA = '동네를 정하지 못했어요. 동네를 골라 주세요';
 
-/**
- * 지도 없는 매물 목록 한 쪽(20개, #215). 범위는 화면에서 받지 않고 서버가 위치 쿠키로 정한다:
- * 고른 동네면 그 시·군·구, 내 위치면 내 위치가 속한 시·군·구(11/3 결정). 첫 쪽에는 범위 안 매물 수도 준다.
- * 검색(C-210)은 이 목록에서만 한다. 주소창 ?q= 를 다듬어(search.ts) 같은 범위·필터 안에서 거른다
- */
-export async function loadRegionSlots(
-  input: unknown,
-): Promise<Result<SlotListPage & { serverNow: string; total: number | null }>> {
-  const parsed = regionInputSchema.safeParse(input);
-  if (!parsed.success) return fail('INVALID_INPUT', LOAD_FAILED);
-  const { search, cursor } = parsed.data;
-  const params = searchToParams(search);
-  try {
-    // 동네 링크(?region=)로 보는 중이면 그 동네, 아니면 고른 동네·내 위치(목록 화면과 같은 규칙)
-    const location = withLinkedRegion(await getCustomerLocation(), params[REGION_PARAM]);
-    const area = location ? await resolveListArea(location) : null;
-    if (!area) return fail('NO_LIST_AREA', NO_LIST_AREA);
-    const [customerId, now] = await Promise.all([currentCustomerId(), getRequestNow()]);
-    const query = {
+/** 지도 없는 매물 목록의 조회 조건과 거리 기준점. 동네를 정하지 못하면 null */
+async function regionQuery(params: Record<string, SearchValue>) {
+  // 동네 링크(?region=)로 보는 중이면 그 동네, 아니면 고른 동네·내 위치(목록 화면과 같은 규칙)
+  const location = withLinkedRegion(await getCustomerLocation(), params[REGION_PARAM]);
+  const area = location ? await resolveListArea(location) : null;
+  if (!area) return null;
+  const [customerId, now] = await Promise.all([currentCustomerId(), getRequestNow()]);
+  return {
+    origin: area.origin,
+    query: {
       sigunguCode: area.sigunguCode,
       filters: parseFilters(params),
       keyword: parseSearchKeyword(params[SEARCH_PARAM]),
       customerId,
       now,
-    };
+    },
+  };
+}
+
+/**
+ * 지도 없는 매물 목록 한 쪽(20개, #215). 범위는 화면에서 받지 않고 서버가 위치 쿠키로 정한다:
+ * 고른 동네면 그 시·군·구, 내 위치면 내 위치가 속한 시·군·구(11/3 결정). 첫 쪽에는 범위 안 매물 수도 준다.
+ * 검색(C-210)은 이 목록에서만 한다. 주소창 ?q= 를 다듬어(search.ts) 같은 범위·필터 안에서 거른다.
+ * 딱 맞는 결과의 마지막 쪽에는 그 아래에 보여 줄 비슷한 결과(similar)를 같이 준다. 그 밖에는 빈 목록이다
+ */
+export async function loadRegionSlots(
+  input: unknown,
+): Promise<
+  Result<SlotListPage & { serverNow: string; total: number | null; similar: ListItem[] }>
+> {
+  const parsed = regionInputSchema.safeParse(input);
+  if (!parsed.success) return fail('INVALID_INPUT', LOAD_FAILED);
+  const { search, cursor } = parsed.data;
+  const params = searchToParams(search);
+  try {
+    const region = await regionQuery(params);
+    if (!region) return fail('NO_LIST_AREA', NO_LIST_AREA);
+    const { origin, query } = region;
     const sort = parseSort(params.sort);
     const db = getDb();
     const [page, total] = await Promise.all([
       selectSlotPage(db, {
         ...query,
-        origin: area.origin,
+        origin,
         sort,
         cursor: decodeCursor(cursor, sort),
         shopId: null,
       }),
       cursor ? null : countListItems(db, query),
     ]);
-    return ok({ ...page, serverNow: now.toISOString(), total });
+    const { keyword } = query;
+    // 비슷한 결과는 덧붙여 보여 주는 것이라, 찾다 실패해도 딱 맞는 결과는 그대로 준다
+    const similar =
+      keyword && !page.nextCursor
+        ? await selectSimilarItems(db, {
+            ...query,
+            keyword,
+            origin,
+            sort,
+            exactEmpty: !cursor && page.items.length === 0,
+          }).catch((error: unknown) => {
+            console.error('[loadRegionSlots] 비슷한 결과', error);
+            return [];
+          })
+        : [];
+    return ok({ ...page, serverNow: query.now.toISOString(), total, similar });
   } catch (error) {
     console.error('[loadRegionSlots]', error);
+    return fail('LOAD_FAILED', LOAD_FAILED);
+  }
+}
+
+const countInputSchema = z.object({
+  /** 지도에 보이는 영역. 지도 없는 매물 목록이면 null */
+  bounds: boundsSchema.nullable(),
+  /** 필터를 적용하면 될 주소창 ? 뒤 값 */
+  search: z.string().max(1000),
+});
+
+/**
+ * 필터 창의 [매물 N개 보기] 숫자(C-206, 12/19 회의). 고른 필터를 적용하기 전에, 적용하면 보일 매물 수를 센다.
+ * 지도는 보이는 영역(loadHomeMap), 목록은 동네와 검색어(loadRegionSlots)로 그 화면과 같은 조건을 쓴다
+ */
+export async function countFilteredSlots(input: unknown): Promise<Result<{ count: number }>> {
+  const parsed = countInputSchema.safeParse(input);
+  if (!parsed.success) return fail('INVALID_INPUT', LOAD_FAILED);
+  const { bounds, search } = parsed.data;
+  try {
+    const query = bounds
+      ? await baseQuery(bounds, search)
+      : (await regionQuery(searchToParams(search)))?.query;
+    if (!query) return fail('NO_LIST_AREA', NO_LIST_AREA);
+    return ok({ count: await countListItems(getDb(), query) });
+  } catch (error) {
+    console.error('[countFilteredSlots]', error);
     return fail('LOAD_FAILED', LOAD_FAILED);
   }
 }

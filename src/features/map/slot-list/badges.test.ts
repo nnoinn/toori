@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isHeldByMe, isHeldByOther, slotBadges, type SlotBadgeInput, windowBadges } from './badges';
+import { isHeldByMe, isHeldByOther, slotBadges, type SlotBadgeInput } from './badges';
 
 const NOW = new Date('2026-11-01T06:00:00+09:00');
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -22,9 +22,9 @@ const heldBy = (customerId: string, minutesLeft = 5) => ({
 });
 
 describe('매물 배지', () => {
-  it('6시간 미만이면 환불 불가·임박, 딱 6시간이면 없음', () => {
+  it('6시간 미만이면 환불 불가만(임박 배지는 없다, 12/19 회의), 딱 6시간이면 없음', () => {
     expect(slotBadges(slot({ startAt: new Date('2026-11-01T11:59:00+09:00') }), null, NOW)).toEqual(
-      ['nonRefundable', 'imminent'],
+      ['nonRefundable'],
     );
     expect(slotBadges(slot({ startAt: new Date('2026-11-01T12:00:00+09:00') }), null, NOW)).toEqual(
       [],
@@ -67,34 +67,5 @@ describe('같은 시간 매물의 결제 중 (S-110, 연결 21)', () => {
     expect(isHeldByMe(mine, ME, NOW)).toBe(true);
     expect(isHeldByOther(mine, ME, NOW)).toBe(false);
     expect(slotBadges(mine, ME, NOW)).toEqual([]);
-  });
-});
-
-// 시간대 카드(#308): 임박은 가장 빠른 시작 기준(C-203, 6시간). 환불 불가는 고르는 시각마다 달라 카드에 붙이지 않는다
-describe('시간대 카드 배지', () => {
-  const at = (iso: string) => new Date(iso);
-
-  it('가장 빠른 시작이 6시간 미만이면 임박만, 딱 6시간이면 없음', () => {
-    expect(
-      windowBadges(
-        { earliestStartAt: at('2026-11-01T11:59:00+09:00'), newCustomerOnly: false },
-        NOW,
-      ),
-    ).toEqual(['imminent']);
-    expect(
-      windowBadges(
-        { earliestStartAt: at('2026-11-01T12:00:00+09:00'), newCustomerOnly: false },
-        NOW,
-      ),
-    ).toEqual([]);
-  });
-
-  it('신규 고객 전용 시간대여도 고객 화면에는 배지를 붙이지 않는다(11/16 nnoinn, #459)', () => {
-    expect(
-      windowBadges(
-        { earliestStartAt: at('2026-11-01T18:00:00+09:00'), newCustomerOnly: true },
-        NOW,
-      ),
-    ).toEqual([]);
   });
 });

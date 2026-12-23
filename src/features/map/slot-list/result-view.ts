@@ -67,3 +67,23 @@ export function appendPage<I extends ListItem, T extends ListPage<I>>(
     },
   };
 }
+
+/** 검색 목록의 한 쪽. 딱 맞는 결과의 마지막 쪽에 비슷한 결과(C-210)가 같이 온다 */
+export type SearchPage<I> = ListPage<I> & { similar: I[] };
+
+/**
+ * 이어 불러온 쪽을 붙이고(appendPage), 비슷한 결과(C-210)는 이 쪽에서 받은 것 중 위에 없는 매물·시간대로 바꾼다.
+ * 서버는 이 쪽을 부른 시각으로 딱 맞는 시간대를 가린다. 앞 쪽을 받은 뒤 시간이 지나거나 누가 예약해서 그 시간대의
+ * 딱 맞는 서비스를 고를 수 없게 되면, 위에 이미 나온 시간대가 비슷한 결과로도 온다(같은 카드가 위아래에 두 번 보이지 않게)
+ */
+export function appendSearchPage<I extends ListItem, T extends SearchPage<I>>(
+  prev: Shown<T> | null,
+  requestKey: string | null,
+  page: SearchPage<I>,
+): Shown<T> | null {
+  const next = appendPage(prev, requestKey, page);
+  if (!next || next === prev) return next;
+  const above = new Set(next.data.items.map(listItemKey));
+  const similar = page.similar.filter((item) => !above.has(listItemKey(item)));
+  return { ...next, data: { ...next.data, similar } };
+}

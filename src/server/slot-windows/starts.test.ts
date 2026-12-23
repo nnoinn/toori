@@ -192,9 +192,9 @@ describe('menusMatchingFilters', () => {
     expect(menusMatchingFilters([cut, perm], { ...EMPTY_FILTERS, services: ['perm'] })).toEqual([
       perm,
     ]);
-    expect(menusMatchingFilters([cut, perm], { ...EMPTY_FILTERS, prices: ['under_30k'] })).toEqual([
-      cut,
-    ]);
+    expect(
+      menusMatchingFilters([cut, perm], { ...EMPTY_FILTERS, price: { min: null, max: 30_000 } }),
+    ).toEqual([cut]);
     expect(menusMatchingFilters([cut, perm], { ...EMPTY_FILTERS, minDiscount: 40 })).toEqual([
       perm,
     ]);
@@ -203,12 +203,21 @@ describe('menusMatchingFilters', () => {
     ]);
   });
 
-  it('구간 경계: 아래는 포함, 위는 빼고 계산한다(3만 원은 "3만 원 미만"이 아니고, 12시는 오전이 아니다)', () => {
+  it('가격은 적은 최저가·최고가와 같은 가격도 보인다(최고가 3만 원이면 3만 원 서비스도, C-206·#973)', () => {
     const at30k = menu('cut', 30_000, 30, '12:00');
-    expect(menusMatchingFilters([at30k], { ...EMPTY_FILTERS, prices: ['under_30k'] })).toEqual([]);
-    expect(menusMatchingFilters([at30k], { ...EMPTY_FILTERS, prices: ['30k_50k'] })).toEqual([
-      at30k,
-    ]);
+    const price = (min: number | null, max: number | null) => ({
+      ...EMPTY_FILTERS,
+      price: { min, max },
+    });
+    expect(menusMatchingFilters([at30k], price(null, 30_000))).toEqual([at30k]);
+    expect(menusMatchingFilters([at30k], price(30_000, null))).toEqual([at30k]);
+    expect(menusMatchingFilters([at30k], price(30_000, 30_000))).toEqual([at30k]);
+    expect(menusMatchingFilters([at30k], price(null, 29_999))).toEqual([]);
+    expect(menusMatchingFilters([at30k], price(30_001, null))).toEqual([]);
+  });
+
+  it('시간대 구간 경계: 아래는 포함, 위는 빼고 계산한다(12시는 오전이 아니다)', () => {
+    const at30k = menu('cut', 30_000, 30, '12:00');
     expect(menusMatchingFilters([at30k], { ...EMPTY_FILTERS, times: ['morning'] })).toEqual([]);
     expect(menusMatchingFilters([at30k], { ...EMPTY_FILTERS, times: ['afternoon'] })).toEqual([
       at30k,

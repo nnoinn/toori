@@ -42,7 +42,6 @@ const window = (id: string, shopId: string, maxDiscountRate: number): ListItem =
   minSalePrice: 10000,
   imageUrl: null,
   distanceMeters: 100,
-  badges: [],
 });
 const ids = (items: ListItem[]) =>
   items.map((item) => (item.kind === 'slot' ? item.slotId : item.windowId));

@@ -1,4 +1,7 @@
-// 매물 배지·홀딩 판단 (C-203, C-308, C-404). 목록(J4)과 상세(J7)가 같이 쓴다. 서버 시각으로 정한다.
+// 매물 배지·홀딩 판단 (C-308, C-404). 목록(J4)과 상세(J7)가 같이 쓴다. 서버 시각으로 정한다.
+// '임박' 배지는 붙이지 않는다(12/19 회의). 6시간 안에 시작하는 매물에는 늘 '환불 불가'가 같이 붙어서 같은 말이 두 번 보였다.
+// 시간대 카드에는 배지가 없다: 환불 불가는 고르는 시각마다 달라 상세에서 시각을 고르면 붙고,
+// 홀딩은 시간대가 아니라 손님이 고른 시각 하나에 걸린다(#308)
 // 신규 고객 전용(C-306)은 고객 화면에 배지로 보여 주지 않는다(11/16 nnoinn, #459). 기존 손님에게 매물을 빼는 것은 서버 조회가 하고,
 // 원장님 화면의 신규 고객 전용 표시는 그대로다. 입력의 newCustomerOnly는 이 규칙을 테스트로 지키려고 남겨 둔다
 
@@ -39,24 +42,8 @@ export function slotBadges(
   customerId: string | null,
   now: Date,
 ): SlotBadgeKind[] {
-  const flags = getSlotTimeFlags(slot.startAt, now);
   const badges: SlotBadgeKind[] = [];
-  if (flags.nonRefundable) badges.push('nonRefundable');
-  if (flags.imminent) badges.push('imminent');
+  if (getSlotTimeFlags(slot.startAt, now).nonRefundable) badges.push('nonRefundable');
   if (isHeldByOther(slot, customerId, now)) badges.push('onHold');
-  return badges;
-}
-
-/**
- * 시간대 카드 배지(#308). 가장 빠른 시작이 임박이면 임박. 신규 고객 전용은 붙이지 않는다(#459).
- * 환불 불가는 고르는 시각에 따라 달라서 카드에는 붙이지 않는다(상세에서 시각을 고르면 붙는다).
- * 홀딩은 시간대가 아니라 손님이 고른 시각 하나에 걸리므로 결제 중 배지도 없다
- */
-export function windowBadges(
-  window: { earliestStartAt: Date; newCustomerOnly: boolean },
-  now: Date,
-): SlotBadgeKind[] {
-  const badges: SlotBadgeKind[] = [];
-  if (getSlotTimeFlags(window.earliestStartAt, now).imminent) badges.push('imminent');
   return badges;
 }

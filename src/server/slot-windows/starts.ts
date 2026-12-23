@@ -8,13 +8,9 @@
 //   시간만 본다. 다른 디자이너의 예약은 영향을 주지 않는다(busyFor, S-110 2-2)
 // - 한 고객이 예약해도 남은 시간은 계속 판다. 남은 시간에 들어가는 서비스가 하나도 없으면 꽉 참(full)
 
-import {
-  bookingCutoff,
-  PRICE_FILTER_RANGES,
-  SLOT_START_STEP_MINUTES,
-  TIME_FILTER_RANGES,
-} from '@/server/policy';
+import { bookingCutoff, SLOT_START_STEP_MINUTES, TIME_FILTER_RANGES } from '@/server/policy';
 import type { HomeFilters } from '@/features/map/filters';
+import { inPriceRange } from '@/features/map/price-range';
 import { utcToKst } from '@/lib/time';
 
 import type { WindowState } from './types';
@@ -112,7 +108,8 @@ const anyRange = (value: number, all: readonly FilterRangeLike[], picked: readon
 
 /**
  * 목록 필터(J5)에 맞는 서비스만 남긴다. 시간대는 서비스 중 하나라도 맞으면 보인다(#308).
- * 업종은 샵 기준이라 부른 쪽이 따로 본다. 시작 시각 필터는 그 서비스의 시작 가능 시각 중 하나라도 구간에 들면 맞다
+ * 업종은 샵 기준이라 부른 쪽이 따로 본다. 시작 시각 필터는 그 서비스의 시작 가능 시각 중 하나라도 구간에 들면 맞다.
+ * 가격은 손님이 적은 최저가·최고가를 포함한다(단건 매물 목록·조건 알림과 같다, C-206, #973)
  */
 export function menusMatchingFilters<T extends FilterableMenu>(
   menus: readonly T[],
@@ -122,7 +119,7 @@ export function menusMatchingFilters<T extends FilterableMenu>(
     (menu) =>
       (filters.services.length === 0 ||
         (filters.services as readonly string[]).includes(menu.serviceType)) &&
-      anyRange(menu.salePrice, PRICE_FILTER_RANGES, filters.prices) &&
+      inPriceRange(menu.salePrice, filters.price) &&
       (filters.times.length === 0 ||
         menu.starts.some((start) =>
           anyRange(utcToKst(start.start).hour, TIME_FILTER_RANGES, filters.times),

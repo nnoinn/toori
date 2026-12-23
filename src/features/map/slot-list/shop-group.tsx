@@ -190,7 +190,6 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
             <span className="text-xs text-muted-foreground">
               {windowRangeText(item.startAt, item.endAt)}
             </span>
-            <SlotBadges kinds={item.badges} />
           </span>
           <span className="flex shrink-0 flex-col items-end text-sm max-md:flex-row max-md:gap-1.5 @max-sm:flex-row @max-sm:gap-1.5">
             <span className="font-bold text-sale">최대 {item.maxDiscountRate}%</span>
@@ -207,7 +206,8 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
   }
 
   const onHold = item.badges.includes('onHold');
-  const imminent = item.badges.includes('imminent');
+  // 환불 불가 구간(시작까지 6시간 미만)이면 배지와 함께 남은 시간도 강조한다(C-308)
+  const nonRefundable = item.badges.includes('nonRefundable');
   return (
     <div className="@container -mx-2 flex items-center gap-1">
       <Link
@@ -222,7 +222,7 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
             <Countdown
               targetAt={item.startAt}
               serverNow={serverNow}
-              className={imminent ? 'font-semibold text-warning-foreground' : undefined}
+              className={nonRefundable ? 'font-semibold text-warning-foreground' : undefined}
             />
           </span>
           <SlotBadges kinds={item.badges} />
