@@ -87,7 +87,7 @@ export function DesignerAccountSection({
     setNotice(null);
     startTransition(async () => {
       const result = await setMemberManager(shopId, member.memberId, isManager);
-      if (result.ok) setNotice(managerChangedNotice(member.name, !isManager));
+      if (result.ok) setNotice(managerChangedNotice(member.name, isManager));
       else setError(result.error.message);
       router.refresh();
     });
@@ -239,7 +239,7 @@ function MemberRow({
             <Switch
               aria-labelledby={switchLabelId}
               checked={member.isManager}
-              disabled={disabled}
+              disabled={disabled || control === 'managerOnly'}
               onCheckedChange={onManagerChange}
             />
           </span>
