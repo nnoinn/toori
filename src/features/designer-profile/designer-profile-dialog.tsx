@@ -78,7 +78,10 @@ export function DesignerProfileDialog({
         {...described}
       >
         <DesignerProfileHead designer={designer} Title={SheetTitle} className={HEAD_CLASS} />
-        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+        {/* 세로로 스크롤되는 칸은 옆으로도 넘칠 수 있다. 지금 매물 줄(ShopSlotRow)은 양옆으로 8px(-mx-2) 나오고
+            키보드로 고르면 테두리(ring-2)가 2px 더 나오므로, 칸을 양옆으로 12px 넓히고 그만큼 안쪽 여백을 둔다.
+            글자 줄은 그대로이고, 가로 스크롤 막대가 생기지 않는다 */}
+        <div className="-mx-3 flex min-h-0 flex-col gap-4 overflow-y-auto px-3">
           {designer.intro ? (
             <SheetDescription className={DESIGNER_INTRO_CLASS}>{designer.intro}</SheetDescription>
           ) : null}
