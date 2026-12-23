@@ -8,15 +8,15 @@ import { Button } from '@/components/ui/button';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 
 import { setFavorite } from '../../home/favorites/actions';
-import { FOLLOW_SAVE_FAILED, followButtonLabel } from '../../home/favorites/follow-rules';
+import { FOLLOW_SAVE_FAILED, followButtonView } from '../../home/favorites/follow-rules';
 import { AreaDevicePush } from '../../home/list/area-device-push';
 import { ConsentResult, useOptionalConsent } from '../../me/consent-switch';
 import { FAVORITE_ALERT_NOTE, FAVORITE_NEEDS_CONSENT } from '../../me/interest-area-rules';
 
 /**
  * 샵 [팔로우] 버튼 (#215 2장, C-209, C-211. 12/19 회의에서 샵은 '팔로우', 매물은 '관심'으로 이름을 나눴다, #932).
- * 저장하는 곳(favorites 표)과 함수 이름(setFavorite)은 예전 이름(찜) 그대로다. 누르면 바로 [팔로우 중]으로 바꿔 보여주고
- * 서버에 저장한다. 실패하면 원래대로 돌아오고 안내를 띄운다.
+ * 저장하는 곳(favorites 표)과 함수 이름(setFavorite)은 예전 이름(찜) 그대로다. 누르면 바로 팔로우한 모양(초록 ✓, 눌림 표시)으로 바꿔 보여주고
+ * 서버에 저장한다. 글자는 늘 [팔로우]다(12/23 nnoinn). 실패하면 원래대로 돌아오고 안내를 띄운다.
  * 로그인 안 함·원장님 모드면 로그인 화면으로, 고객 계정이 없으면 약관 동의로 보내고 이 화면(매물·시간대 상세)으로 돌아온다(예약하기와 같게).
  * 팔로우했는데 관심 동네·팔로우한 샵 알림 동의가 없으면 그 순간에만 동의를 권하고, 동의하면 이 기기 푸시 알림 켜기를 보여준다(#270 3번).
  * 팔로우 저장은 동의와 상관없이 된다
@@ -50,6 +50,8 @@ export function FavoriteButton({
     },
     [],
   );
+
+  const view = followButtonView(shown);
 
   function toggle() {
     const next = !shown;
@@ -89,16 +91,18 @@ export function FavoriteButton({
         variant="outline"
         size="sm"
         disabled={pending}
+        aria-pressed={view.pressed}
         onClick={toggle}
         className="gap-1 max-md:h-10 max-md:px-3"
       >
-        {/* 글자가 상태를 말한다([팔로우] → [팔로우 중]). 매물의 [관심 매물] 하트와 헷갈리지 않게 하트를 쓰지 않는다 */}
-        {shown ? (
+        {/* 글자는 늘 [팔로우]이고 상태는 앞 아이콘(+ → 초록 ✓)과 aria-pressed로만 알린다(12/23 nnoinn).
+            매물의 [관심 매물] 하트와 헷갈리지 않게 하트를 쓰지 않는다 */}
+        {view.icon === 'check' ? (
           <Check className="size-4 text-primary" aria-hidden />
         ) : (
           <Plus className="size-4" aria-hidden />
         )}
-        {followButtonLabel(shown)}
+        {view.label}
       </Button>
       {error ? (
         <p role="alert" className="text-sm text-destructive max-md:order-last max-md:w-full">
