@@ -1,3 +1,4 @@
+import type { DesignerProfile } from '@/features/designer-profile/types';
 import type { SlotWindowDetail } from '@/server/slot-windows';
 
 import { InterestButton } from '../../home/favorites/interest-button';
@@ -7,6 +8,8 @@ import { WindowPicker } from './window-picker';
 
 type WindowDetailViewProps = {
   window: SlotWindowDetail;
+  /** 샵의 보이는 디자이너(C-312). 디자이너 묶음 제목에 작은 사진을 두고 누르면 프로필 창이 열린다 */
+  designers: DesignerProfile[];
   /** 이 샵을 찜했는지(#215). 고객으로 로그인하지 않았으면 false */
   favorite: boolean;
   /** 관심 동네·관심 샵 새 매물 알림에 동의했는지(찜 버튼의 동의 권유) */
@@ -26,6 +29,7 @@ type WindowDetailViewProps = {
  */
 export function WindowDetailView({
   window,
+  designers,
   favorite,
   interestAlertAgreed,
   windowInterested,
@@ -43,6 +47,7 @@ export function WindowDetailView({
       <WindowPicker
         key={window.windowId}
         window={window}
+        designers={designers}
         action={
           <InterestButton
             target={{ kind: 'window', id: window.windowId }}

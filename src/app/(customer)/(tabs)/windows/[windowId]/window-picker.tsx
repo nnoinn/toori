@@ -10,6 +10,8 @@ import { Card } from '@/components/ui/card';
 import { Countdown } from '@/components/ui/countdown';
 import { Price } from '@/components/ui/price';
 import { type SlotBadgeKind, SlotBadges } from '@/components/ui/slot-badge';
+import { DesignerNameButton } from '@/features/designer-profile/designer-name-button';
+import type { DesignerProfile } from '@/features/designer-profile/types';
 import { startEndText, windowRangeText } from '@/features/map/slot-list/window-range';
 import { formatKst, formatKstTime } from '@/lib/time';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
@@ -26,6 +28,7 @@ import { ExtraOptionsList } from '@/features/slot-detail/extra-options-list';
 import { checkoutPath } from '../../slots/[slotId]/reserve-button';
 import {
   firstOpenMenuId,
+  groupDesignerProfile,
   reserveHint,
   resolvePick,
   windowMenuGroups,
@@ -46,9 +49,12 @@ type Pick = { menuId: string | null; startAt: string | null };
  */
 export function WindowPicker({
   window,
+  designers = [],
   action,
 }: {
   window: SlotWindowDetail;
+  /** 샵의 보이는 디자이너(C-312). 묶음 제목이 보이는 디자이너면 작은 사진과 함께 누르면 프로필 창이 열린다 */
+  designers?: DesignerProfile[];
   /** 머리 오른쪽 위 버튼(관심 매물, C-211) */
   action?: React.ReactNode;
 }) {
@@ -180,6 +186,7 @@ export function WindowPicker({
           {/* 디자이너별 묶음(S-110). 이름 있는 서비스가 하나도 없으면 제목 없이 지금처럼 보인다 */}
           {groups.map((group) => {
             const title = windowMenuGroupTitle(group, groups);
+            const profile = groupDesignerProfile(group, designers);
             return (
               <div
                 key={group.designerName === null ? 'unassigned' : `designer:${group.designerName}`}
@@ -188,7 +195,13 @@ export function WindowPicker({
                 className="flex flex-col gap-2"
               >
                 {title ? (
-                  <p className="pt-1 text-xs font-medium text-muted-foreground">{title}</p>
+                  <p className="pt-1 text-xs font-medium text-muted-foreground">
+                    {profile ? (
+                      <DesignerNameButton designer={profile} name={title} size="sm" />
+                    ) : (
+                      title
+                    )}
+                  </p>
                 ) : null}
                 {group.menus.map((item) => {
                   const closed = item.starts.length === 0;
