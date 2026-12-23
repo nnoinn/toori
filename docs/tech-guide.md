@@ -515,6 +515,17 @@
 - 값을 입력하거나 눌러야 보이는 상태, 결제창처럼 주소로 바로 열리지 않는 화면은 찍지 못한다. Claude가 어떤 화면을 어떤 상태로 찍을지 알려 주면, 사용자가 직접 찍어(Windows `Win+Shift+S`, 맥 `Cmd+Shift+4`) Claude 대화창에 붙여 넣는다
 - 받은 사진도 Claude가 같은 방법으로 확인한 뒤 `upload`로 올린다. 붙여 넣은 사진의 파일 경로가 Claude에게 보이지 않으면 사진을 파일로 저장한 경로를 사용자에게 묻는다
 
+### 이용 매뉴얼 (A-114)
+
+운영자 화면의 이용 매뉴얼(`/admin/manual`)은 늘 지금 화면과 같아야 한다(12/23 nnoinn). 사진은 저절로 새로 찍히고, 글은 검사가 고치라고 알려 준다.
+
+- 글과 번호: `src/app/admin/manual/manual.ts`. 화면 사진 하나마다 번호 순서(`steps`)를 적는다. `at`은 번호를 붙일 버튼·링크·칸 제목의 이름이다(화면에 보이는 글자 그대로)
+- 사진: `tests/e2e/admin-manual.spec.ts`가 E2E 맨 끝에 시드 데이터로 찍는다. 진짜 데이터는 쓰지 않는다. `at`을 화면에서 찾지 못하면 실패한다. 목록이 비어 찍을 것이 없으면 `tests/e2e/support/manual-data.ts`에 예시를 더한다
+- main에 머지되면 `.github/workflows/e2e.yml`이 새 사진을 GitHub 릴리스 `manual-screens`에 덮어쓰고, 매뉴얼은 그 주소의 사진을 보여 준다. 다시 배포하지 않아도 바뀐다. PR에서 미리 보려면 그 PR의 E2E 실행에서 `manual-screens` 파일을 내려받는다
+- 운영자 화면의 글자를 바꾸면 `npm test`가 실패한다. 매뉴얼의 글과 `at`이 아직 맞는지 보고 고친 뒤 `npm run manual:texts`를 돌리고, 바뀐 `screen-texts/*.txt`도 같이 커밋한다. 매뉴얼을 보지 않고 명령만 돌리지 않는다
+- 사진만 따로 찍어 보기: 로컬 Supabase가 있으면 `npx playwright test --project=manual --no-deps`(`tests/e2e/README.md`)
+- 레포를 비공개로 바꾸면 릴리스 사진을 로그인 없이 볼 수 없다. 그때는 사진을 둘 곳을 옮긴다(`src/app/admin/manual/pictures.ts`의 주소 한 곳)
+
 ### 외부 서비스 계정 현황 (2026-10-11 기준)
 
 모든 서비스는 지금 nnoinn(현동훈) 개인 계정으로 만들어져 있고, 사업화할 때 투리 계정으로 한 번에 옮긴다. 팀원은 관리 화면에 로그인할 필요 없이 `.env.local`의 키로 개발한다. 관리 화면이 꼭 필요하면 nnoinn이 그 사람의 개인 계정을 멤버로 초대한다(비밀번호 공유 금지).
