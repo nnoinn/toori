@@ -43,7 +43,7 @@ async function pendingOptionRefund(tx: TestTx, reservationId: string) {
 describeDb('예약 취소 DB 읽기 (실제 DB)', () => {
   afterAll(closeTestDb);
 
-  it('내 예약의 상태·결제액·예약 금액(판매가 + 옵션)·쿠폰·시작 시각·예약한 시각을 읽는다', async () => {
+  it('내 예약의 상태·결제액·예약 금액(판매가 + 옵션)·쿠폰·시작 시각을 읽는다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const me = await createTestCustomer(tx);
