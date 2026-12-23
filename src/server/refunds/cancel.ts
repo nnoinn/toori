@@ -13,9 +13,14 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { ok } from '@/lib/result';
 import { requireCustomer } from '@/server/auth';
-import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
+import {
+  getPaymentPause,
+  maintenanceFail,
+  type PausedPeriod,
+  readPausedPeriods,
+} from '@/server/maintenance';
 
-import { calcRefund } from './calc-refund';
+import { calcRefund, getPenaltyBand } from './calc-refund';
 import { runCancelRefund } from './cancel-flow';
 import { refundFail, type RefundResult } from './errors';
 import { CUSTOMER_CANCEL_REASON } from './refund-payment';
@@ -24,14 +29,18 @@ import type { CancelledReservation, RefundPreview } from './types';
 
 const reservationIdSchema = z.uuid();
 
-function toPreview(target: RefundTarget, now: Date): RefundPreview {
+function toPreview(
+  target: RefundTarget,
+  periods: readonly PausedPeriod[],
+  now: Date,
+): RefundPreview {
   // 진행 중인 고객 취소가 있으면 새로 계산하지 않는다. 그 사이 구간이 바뀌어도 금액이 어긋나지 않는다
   if (
     target.requested?.reason === 'customer_cancel' &&
     target.requested.band &&
     target.status === 'confirmed'
   ) {
-    const { band, penaltyRate, refundAmount, penaltyAmount } = target.requested;
+    const { band, penaltyRate, refundAmount, penaltyAmount, requestedAt } = target.requested;
     return {
       reservationId: target.reservationId,
       refundable: true,
@@ -41,6 +50,7 @@ function toPreview(target: RefundTarget, now: Date): RefundPreview {
       refundAmount,
       penaltyAmount,
       couponAmount: target.couponAmount,
+      delayedByMaintenance: band !== getPenaltyBand(target.startAt, requestedAt).band,
       startAt: target.startAt.toISOString(),
       serverNow: now.toISOString(),
     };
@@ -50,6 +60,7 @@ function toPreview(target: RefundTarget, now: Date): RefundPreview {
     bookingAmount: target.bookingAmount,
     startAt: target.startAt,
     now,
+    pauses: { bookedAt: target.bookedAt, periods },
   });
   if (calc.band === null) throw new Error('고객 취소에는 위약금 구간이 있어야 해요');
   return {
@@ -62,6 +73,7 @@ function toPreview(target: RefundTarget, now: Date): RefundPreview {
     refundAmount: calc.refundAmount,
     penaltyAmount: calc.penaltyAmount,
     couponAmount: target.couponAmount,
+    delayedByMaintenance: calc.band !== getPenaltyBand(target.startAt, now).band,
     startAt: target.startAt.toISOString(),
     serverNow: now.toISOString(),
   };
@@ -77,7 +89,8 @@ export async function previewRefund(reservationId: string): Promise<RefundResult
   const target = await readRefundTarget(id.data, auth.data.customerId);
   if (!target) return refundFail('RESERVATION_NOT_FOUND');
   if (target.status === 'cancelled') return refundFail('ALREADY_CANCELLED');
-  return ok(toPreview(target, await getRequestNow()));
+  const periods = await readPausedPeriods(getDb(), target.bookedAt);
+  return ok(toPreview(target, periods, await getRequestNow()));
 }
 
 const cancelSchema = z.object({
@@ -106,7 +119,7 @@ export async function cancelReservation(input: {
   const now = await getRequestNow();
   const pause = await getPaymentPause(now);
   if (pause) return maintenanceFail(pause, now);
-  const preview = toPreview(target, now);
+  const preview = toPreview(target, await readPausedPeriods(getDb(), target.bookedAt), now);
 
   if (!preview.refundable) return refundFail('NOT_REFUNDABLE');
   if (preview.refundAmount !== expectedRefundAmount) {

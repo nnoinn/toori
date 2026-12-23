@@ -2,19 +2,21 @@
 // - 서비스가 끝나는 시각에 원장님에게 "방문 처리해 주세요" 알림을 한 번 보낸다(🟡)
 // - 서비스 시작 AUTO_VISIT_AFTER_HOURS시간 뒤에도 처리하지 않았으면 방문 완료로 자동 처리한다(처리한 사람 없이)
 
-import { formatKst } from '@/lib/time';
+import { addHours, formatKst } from '@/lib/time';
+import { elapsedCutoff, extendDeadline, type PausedPeriod } from '@/server/maintenance/extend';
 import { AUTO_VISIT_AFTER_HOURS } from '@/server/policy';
 
-const HOUR_MS = 60 * 60 * 1000;
-
-/** 이 예약을 방문 완료로 자동 처리하는 시각: 서비스 시작 + AUTO_VISIT_AFTER_HOURS */
-export function autoVisitAt(startAt: Date): Date {
-  return new Date(startAt.getTime() + AUTO_VISIT_AFTER_HOURS * HOUR_MS);
+/**
+ * 이 예약을 방문 완료로 자동 처리하는 시각: 서비스 시작 + AUTO_VISIT_AFTER_HOURS.
+ * 점검(A-117) 동안에는 원장님이 처리할 수 없어서 그 시간만큼 늦춘다(12/23 nnoinn)
+ */
+export function autoVisitAt(startAt: Date, periods: readonly PausedPeriod[] = []): Date {
+  return extendDeadline(startAt, addHours(startAt, AUTO_VISIT_AFTER_HOURS), periods);
 }
 
-/** 지금 자동 처리할 수 있는 예약의 시작 시각 상한. 시작 ≤ 이 시각이면 자동 처리 시각이 지났다 */
-export function autoVisitStartCutoff(now: Date): Date {
-  return new Date(now.getTime() - AUTO_VISIT_AFTER_HOURS * HOUR_MS);
+/** 지금 자동 처리할 수 있는 예약의 시작 시각 상한. 시작 ≤ 이 시각이면 자동 처리 시각(autoVisitAt)이 지났다 */
+export function autoVisitStartCutoff(now: Date, periods: readonly PausedPeriod[] = []): Date {
+  return elapsedCutoff(now, AUTO_VISIT_AFTER_HOURS, periods);
 }
 
 /** 자동 처리 시각이 지났는지(같은 시각이면 지났다) */

@@ -13,6 +13,7 @@ const VISIT_PROMPTS = { due: 2, failed: 0 };
 const AUTO_VISITS = { due: 3, recorded: 2, skipped: 1, failed: 0 };
 const state = vi.hoisted(() => ({
   send: vi.fn(),
+  sync: vi.fn(),
   sweep: vi.fn(),
   escalate: vi.fn(),
   rate: vi.fn(),
@@ -48,6 +49,7 @@ vi.mock('@/server/notifications', () => ({
   sendRatingPrompts: state.rate,
 }));
 vi.mock('@/server/refunds', () => ({
+  syncAnswerDeadlines: state.sync,
   sweepAgreedCancelRequests: state.sweep,
   escalateDueOptionRefunds: state.escalate,
 }));
@@ -84,6 +86,11 @@ beforeEach(() => {
     state.order.push('sweep');
     return SWEEP;
   });
+  state.sync.mockReset();
+  state.sync.mockImplementation(async () => {
+    state.order.push('sync');
+    return 0;
+  });
   state.prompt.mockReset();
   state.prompt.mockResolvedValue(VISIT_PROMPTS);
   state.auto.mockReset();
@@ -118,8 +125,11 @@ describe('POST /api/cron/reminders', () => {
     expect(state.rate).toHaveBeenCalledWith('db', NOW);
     expect(state.prompt).toHaveBeenCalledWith('db', NOW);
     expect(state.auto).toHaveBeenCalledWith('db', NOW);
+    // 점검으로 막힌 시간만큼 답 기한을 늦춘 뒤에 정리하고(A-117, OPS-33),
     // 답할 기한이 지난 합의 후 취소 요청을 먼저 끝내야 그 예약을 이번 실행에서 자동 처리한다
-    expect(state.order).toEqual(['sweep', 'auto']);
+    expect(state.sync).toHaveBeenCalledWith('db');
+    expect(state.sync).toHaveBeenCalledBefore(state.escalate);
+    expect(state.order).toEqual(['sync', 'sweep', 'auto']);
   });
 
   it.each([

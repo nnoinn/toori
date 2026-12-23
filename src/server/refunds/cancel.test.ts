@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 
+import type { PausedPeriod } from '@/server/maintenance/extend';
+
 import type { RefundTarget } from './refund-store';
 
 const RESERVATION = '5d6e7f80-9a1b-4c2d-8e3f-405162738495';
@@ -16,6 +18,8 @@ const state = vi.hoisted(() => ({
   auth: null as unknown,
   now: new Date(),
   target: null as unknown,
+  periods: [] as PausedPeriod[],
+  periodsSince: [] as Date[],
   reads: [] as [string, string][],
   pgCalls: [] as unknown[][],
   pgResult: null as unknown,
@@ -37,6 +41,12 @@ vi.mock('@/db', () => ({
 }));
 // 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
 vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
+vi.mock('@/server/maintenance/periods', () => ({
+  readPausedPeriods: async (_db: unknown, since: Date) => {
+    state.periodsSince.push(since);
+    return state.periods;
+  },
+}));
 vi.mock('@/server/payments/portone', () => ({
   cancelPortOnePayment: async (...args: unknown[]) => {
     state.steps.push('portone');
@@ -87,6 +97,7 @@ function target(extra: Partial<RefundTarget> = {}): RefundTarget {
     bookingAmount: 45_000,
     couponAmount: 0,
     startAt: START,
+    bookedAt: before(40),
     requested: null,
     ...extra,
   };
@@ -96,6 +107,8 @@ beforeEach(() => {
   state.auth = ok({ userId: 'user-1', customerId: 'customer-1' });
   state.now = before(30);
   state.target = target();
+  state.periods = [];
+  state.periodsSince = [];
   state.reads = [];
   state.pgCalls = [];
   state.pgResult = { ok: true, cancellationId: 'c-1', amount: 31_500 };
@@ -127,11 +140,31 @@ describe('previewRefund', () => {
         refundAmount: 31_500,
         penaltyAmount: 13_500,
         couponAmount: 0,
+        delayedByMaintenance: false,
         startAt: START.toISOString(),
         serverNow: before(30).toISOString(),
       }),
     );
     expect(state.reads).toEqual([[RESERVATION, 'customer-1']]);
+  });
+
+  it('점검으로 취소할 수 없던 시간만큼 구간을 늦추고, 위약금이 줄었는지 알려준다(A-117, OPS-33)', async () => {
+    // 24시간 전을 1시간 넘겼지만 예약한 뒤 점검이 2시간 있었다
+    state.now = before(23);
+    state.periods = [{ startsAt: before(28), endsAt: before(26) }];
+    expect(await previewRefund(RESERVATION)).toMatchObject({
+      ok: true,
+      data: { band: 'over_24h', refundAmount: 31_500, delayedByMaintenance: true },
+    });
+    // 예약한 때부터의 점검만 읽는다
+    expect(state.periodsSince).toEqual([before(40)]);
+
+    // 늦춘 시간도 지났으면 원래 규칙이다
+    state.now = new Date(before(22).getTime() + 1);
+    expect(await previewRefund(RESERVATION)).toMatchObject({
+      ok: true,
+      data: { band: '6h_to_24h', refundAmount: 22_500, delayedByMaintenance: false },
+    });
   });
 
   it('쿠폰을 쓴 결제는 실제 결제액 기준으로 환불하고 쓴 쿠폰을 알려준다', async () => {
