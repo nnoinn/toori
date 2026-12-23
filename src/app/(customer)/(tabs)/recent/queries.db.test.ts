@@ -79,6 +79,30 @@ describeDb('최근 본 매물 다시 읽기 (C-212)', () => {
     });
   });
 
+  it('결제 중인 매물은 시작 20분 전이 지나도 홀딩이 끝날 때까지 마감으로 보이지 않는다(#931)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const holdExpiresAt = new Date('2026-11-01T09:50:00+09:00');
+      const held = await insertSlot(tx, shop, '10:00', '11:00', {
+        holdCustomerId: customerId,
+        holdExpiresAt,
+      });
+      const query = { slotIds: [held.id], customerId };
+
+      // 시작 15분 전이고 결제 시간이 5분 남았다
+      const paying = await selectRecentSlots(tx, {
+        ...query,
+        now: new Date('2026-11-01T09:45:00+09:00'),
+      });
+      expect(paying.map((item) => item.closed)).toEqual([false]);
+
+      // 결제 시간이 끝나는 순간부터 마감이다
+      const expired = await selectRecentSlots(tx, { ...query, now: holdExpiresAt });
+      expect(expired.map((item) => item.closed)).toEqual([true]);
+    });
+  });
+
   it('신규 고객 전용은 그 샵 이력이 있는 고객에게 빠진다(매물 상세와 같다)', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
