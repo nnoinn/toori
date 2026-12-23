@@ -8,7 +8,7 @@ import type { DesignerProfile } from './types';
 
 const NAME_CLASS = 'text-lg font-semibold break-keep text-foreground';
 
-/** 소개 글자 모양. 창 안에서는 창 설명(DialogDescription·SheetDescription)에 붙인다 */
+/** 소개 글자 모양. 창 안에서는 창 설명(DialogDescription)에 붙인다 */
 export const DESIGNER_INTRO_CLASS = 'text-sm whitespace-pre-line text-foreground';
 
 /**
@@ -27,7 +27,7 @@ export function DesignerProfileContent({ designer }: { designer: DesignerProfile
 type NameComponent = React.ComponentType<{ className?: string; children: React.ReactNode }>;
 
 /**
- * 사진 옆에 이름과 직급. Title은 이름을 감싸는 부품이다(창 안은 창 제목 DialogTitle·SheetTitle, 창 밖은 글자).
+ * 사진 옆에 이름과 직급. Title은 이름을 감싸는 부품이다(창 안은 창 제목 DialogTitle, 창 밖은 글자).
  * 창은 오른쪽 위 닫기 버튼과 겹치지 않게 className으로 오른쪽을 비운다
  */
 export function DesignerProfileHead({

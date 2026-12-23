@@ -1,9 +1,7 @@
 import Link from 'next/link';
 import {
-  CalendarCheck,
   ChevronRight,
   Heart,
-  List,
   type LucideIcon,
   Map as MapIcon,
   MapPin,
@@ -20,17 +18,14 @@ import { interestTabHref } from './favorites/interest-tabs';
 import { LOBBY_TILES, type LobbyTileKey, PHONE_ROW_COUNT } from './lobby-rules';
 
 // 고객 홈(로비) 조각 (11/15 회의 6번, 11/20 정찬형 A안). 흰 카드는 모두 같은 모양(둥근 모서리·테두리)이다.
-// 오른쪽 상자(지도·관심 샵)는 관심 동네 상자(AreaAlert variant="side")와 같은 모양으로 맞춘다
+// 오른쪽 상자(지도·팔로우한 샵)는 관심 동네 상자(AreaAlert variant="side")와 같은 모양으로 맞춘다
 
 const CARD = 'rounded-2xl border bg-card';
 const BOX = `${CARD} flex flex-col gap-3 p-4 text-sm`;
 const BOX_TITLE = 'text-xs font-semibold text-muted-foreground';
 
 const TILE_ICONS: Record<LobbyTileKey, LucideIcon> = {
-  list: List,
   map: MapIcon,
-  favorites: Heart,
-  reservations: CalendarCheck,
   hair: Scissors,
   nail_lash: Sparkles,
 };
@@ -73,13 +68,14 @@ export function LobbyAreaBar({
 }
 
 /**
- * 바로가기 칸 6개(3칸 2줄, C-213). PC는 흰 칸에 아이콘과 이름, 폰은 흰 아이콘 칸 아래 이름(앱 아이콘처럼).
- * 폰에서 누르는 곳은 아이콘과 이름을 합친 칸 전체라 40px보다 크다
+ * 바로가기 칸 3개(한 줄, C-213). PC는 흰 칸에 아이콘과 이름, 폰은 흰 아이콘 칸 아래 이름(앱 아이콘처럼).
+ * 폰의 흰 칸은 폭을 셋으로 똑같이 나눠서, 칸 사이 간격까지 합치면 아래 광고 칸·동네 줄과 양 끝이 맞는다(12/23 정찬형).
+ * 높이는 가볍게 두고 아이콘만 키웠다. 폰에서 누르는 곳은 아이콘과 이름을 합친 칸 전체라 40px보다 크다
  */
 export function LobbyTiles() {
   return (
     <nav aria-label="바로가기">
-      <ul className="grid grid-cols-3 gap-x-2 gap-y-3 md:gap-2.5">
+      <ul className="grid grid-cols-3 gap-x-3 gap-y-3 md:gap-2.5">
         {LOBBY_TILES.map(({ key, label, href }) => {
           const Icon = TILE_ICONS[key];
           return (
@@ -88,8 +84,8 @@ export function LobbyTiles() {
                 href={href}
                 className="flex flex-col items-center gap-1.5 text-center text-xs font-medium md:h-full md:items-start md:gap-3 md:rounded-2xl md:border md:bg-card md:p-4 md:text-left md:text-sm md:font-semibold md:transition-colors md:hover:bg-muted/60"
               >
-                <span className="flex size-12 items-center justify-center rounded-2xl border bg-card md:size-auto md:rounded-none md:border-0 md:bg-transparent">
-                  <Icon className="size-5 text-foreground/70" aria-hidden />
+                <span className="flex h-14 w-full items-center justify-center rounded-2xl border bg-card md:size-auto md:rounded-none md:border-0 md:bg-transparent">
+                  <Icon className="size-7 text-foreground/70 md:size-5" aria-hidden />
                 </span>
                 {label}
               </Link>
@@ -169,20 +165,20 @@ export function LobbyMapBox() {
   );
 }
 
-/** 오른쪽 관심 샵 상자(PC, C-211). summary가 null이면 로그인하지 않았다(누르면 로그인 뒤 관심 샵 화면으로 간다) */
+/** 오른쪽 팔로우한 샵 상자(PC, C-211). summary가 null이면 로그인하지 않았다(누르면 로그인 뒤 팔로우한 샵 화면으로 간다) */
 export function LobbyFavoritesBox({ summary }: { summary: string | null }) {
   return (
     <div className={BOX}>
-      <p className={BOX_TITLE}>관심 샵</p>
+      <p className={BOX_TITLE}>팔로우한 샵</p>
       <p className="flex items-center gap-2 font-medium">
         <Heart className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        {summary ?? '로그인하면 관심 샵의 매물을 모아 볼 수 있어요'}
+        {summary ?? '로그인하면 팔로우한 샵의 매물을 모아 볼 수 있어요'}
       </p>
       <Link
         href={interestTabHref('shops')}
         className={buttonVariants({ variant: 'outline', className: 'w-full' })}
       >
-        관심 샵 매물 보기
+        팔로우한 샵 매물 보기
       </Link>
     </div>
   );

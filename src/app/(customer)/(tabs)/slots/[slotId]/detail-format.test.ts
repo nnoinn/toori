@@ -273,7 +273,6 @@ describe('이 샵의 다른 매물(11/18 회의 피드백 5번)', () => {
     minSalePrice: 10000,
     imageUrl: null,
     distanceMeters: 0,
-    badges: [],
   };
   const ids = (items: ListItem[]) =>
     items.map((item) => (item.kind === 'slot' ? item.slotId : item.windowId));

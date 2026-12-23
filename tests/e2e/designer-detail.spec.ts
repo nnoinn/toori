@@ -39,7 +39,7 @@ test('매물 상세: 보이는 디자이너는 이름 옆 작은 사진과 이�
     const trigger = title.getByRole('button', { name: JIAN });
     await expect(trigger).toBeVisible();
 
-    // 누르면 프로필 창(PC는 가운데 창, 폰은 아래에서 올라오는 창): 창 제목이 이름, 직급, 소개는 창 설명
+    // 누르면 프로필 창(PC·폰 모두 화면 가운데 창): 창 제목이 이름, 직급, 소개는 창 설명
     const profile = page.getByRole('dialog', { name: JIAN });
     await openProfile(trigger, profile);
     await expect(profile).toContainText('실장');
@@ -122,7 +122,7 @@ test('디자이너 창의 지금 매물: 지금 보는 매물은 빼고 줄에 �
     // 그 디자이너의 창이라 줄에 디자이너 이름을 다시 쓰지 않는다
     await expect(rows.getByRole('link').filter({ hasText: JIAN })).toHaveCount(0);
     await expect(rows.locator(`a[href="/slots/${current.id}"]`)).toHaveCount(0);
-    // 폰 아래 창은 안쪽 칸이 세로로 스크롤된다. 줄이 양옆으로 조금 나와도 창 안이 옆으로 넘치지 않는다(가로 막대가 없다)
+    // 창의 소개·지금 매물 칸은 세로로 스크롤된다. 줄이 양옆으로 조금 나와도 창 안이 옆으로 넘치지 않는다(가로 막대가 없다)
     await expect.poll(() => horizontalOverflows(profile)).toEqual([]);
 
     await profile.getByRole('link', { name: '샵 프로필에서 더 보기' }).click();

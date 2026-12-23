@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { pausableButton } from '@/app/(customer)/pause-button';
 import { KAKAO_CHANNEL_URL } from '@/lib/site';
 import { respondAgreedCancel } from '@/server/refunds/agreed-cancel';
 import type { AgreedCancelErrorCode } from '@/server/refunds/agreed-cancel-errors';
@@ -49,9 +50,17 @@ const FINAL_FAILURES: readonly string[] = [
  * 합의 후 취소 요청 카드 (C-506, 연결 #19, #301). 원장님이 요청했고 손님 답을 기다리는 동안 내 예약 상세 맨 위에 보여준다.
  * [동의하지 않아요]는 바로 답하고(예약 그대로), [동의하고 취소할게요]는 확인 창에서 한 번 더 묻는다(11/10 Q1).
  * 환불액은 서버가 준 refundAmount(실제 결제액 × 50%)를 그대로 쓴다. 남은 시간은 서버 시각 기준이다.
- * 답을 기다리는 동안에도 고객 직접 취소(C-503)는 그대로 둔다(Q2)
+ * 답을 기다리는 동안에도 고객 직접 취소(C-503)는 그대로 둔다(Q2).
+ * 서비스 점검 중에는 환불이 따라서 [동의하고 취소할게요]만 누를 수 없고 그 자리에 점검 문구를 보여 준다. [동의하지 않아요]는 막지 않는다(A-117, #919)
  */
-export function AgreedCancelCard({ request }: { request: PendingAgreedCancel }) {
+export function AgreedCancelCard({
+  request,
+  paymentPauseLabel,
+}: {
+  request: PendingAgreedCancel;
+  /** 서비스 점검 중 [동의하고 취소할게요] 자리에 보일 문구(getPaymentPauseLabel). 막지 않으면 null */
+  paymentPauseLabel: string | null;
+}) {
   const router = useRouter();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -99,6 +108,7 @@ export function AgreedCancelCard({ request }: { request: PendingAgreedCancel }) 
   }
 
   const locked = blocked || expired || pending;
+  const agreeButton = pausableButton('동의하고 취소할게요', paymentPauseLabel);
 
   return (
     // 답해야 하는 요청이라 다른 카드보다 테두리를 투리 색으로 강조한다
@@ -146,13 +156,13 @@ export function AgreedCancelCard({ request }: { request: PendingAgreedCancel }) 
           동의하지 않아요
         </Button>
         <Button
-          disabled={locked}
+          disabled={locked || agreeButton.paused}
           onClick={() => {
             setMessage(null);
             setConfirmOpen(true);
           }}
         >
-          동의하고 취소할게요
+          {agreeButton.label}
         </Button>
       </div>
 

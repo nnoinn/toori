@@ -42,7 +42,6 @@ const window = (id: string, shopId: string, maxDiscountRate: number): ListItem =
   minSalePrice: 10000,
   imageUrl: null,
   distanceMeters: 100,
-  badges: [],
 });
 const ids = (items: ListItem[]) =>
   items.map((item) => (item.kind === 'slot' ? item.slotId : item.windowId));
@@ -85,7 +84,7 @@ describe('샵별 묶기', () => {
     expect(groupPreview(five, true)).toEqual({ visible: five.items, hiddenCount: 0 });
   });
 
-  it(`관심 샵은 샵마다 ${INTEREST_GROUP_PREVIEW_COUNT}개까지 보여주고, 넘으면 [더 보기]로 숨긴 수(C-211)`, () => {
+  it(`팔로우한 샵은 샵마다 ${INTEREST_GROUP_PREVIEW_COUNT}개까지 보여주고, 넘으면 [더 보기]로 숨긴 수(C-211)`, () => {
     const [two] = groupByShop([slot('1', 'a'), slot('2', 'a')]);
     expect(groupPreview(two, false, INTEREST_GROUP_PREVIEW_COUNT)).toEqual({
       visible: two.items,
@@ -102,8 +101,8 @@ describe('샵별 묶기', () => {
   });
 });
 
-// 관심 샵(예전 이름 찜한 샵, 11/15 회의 3번·C-211): 매물이 있는 관심 샵마다 한 묶음(매물 없는 샵은 숨김, 11/18)
-describe('관심 샵 묶기', () => {
+// 팔로우한 샵(예전 이름 찜한 샵, 11/15 회의 3번·C-211): 매물이 있는 팔로우한 샵마다 한 묶음(매물 없는 샵은 숨김, 11/18)
+describe('팔로우한 샵 묶기', () => {
   it('시작이 가까운 순으로 받은 매물을 샵마다 모으고, 샵은 가장 빠른 매물 순', () => {
     // 매물은 시작이 가까운 순: c, a, c(시간대), a, b
     const groups = groupByShopInOrder([
@@ -120,7 +119,7 @@ describe('관심 샵 묶기', () => {
     ]);
   });
 
-  it('매물이 없으면 묶음도 없다(매물 없는 관심 샵은 보여주지 않는다)', () => {
+  it('매물이 없으면 묶음도 없다(매물 없는 팔로우한 샵은 보여주지 않는다)', () => {
     expect(groupByShopInOrder([])).toEqual([]);
   });
 });

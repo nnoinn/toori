@@ -22,6 +22,7 @@ import { getCurrentAccount } from '@/server/auth';
 import { getOptionalConsents } from '@/server/auth/customer-account';
 import { getInterestAreas } from '@/server/notifications/interest-areas';
 
+import { InterestNavLink } from './favorites/interest-nav-link';
 import { countFavoriteShops } from './favorites/store';
 import { AreaAlert, type AreaAlertState } from './list/area-alert';
 import { liveAdsOrNone } from './live-ads';
@@ -43,23 +44,26 @@ import {
 export const metadata: Metadata = { title: '홈' };
 
 // 고객 홈 = 로비 (#215 2장, 11/15 회의 6번·1번, 11/20 정찬형 A안). 주소: /home. 당근 웹처럼:
-// 동네 줄(PC는 가운데 검색 칸, 폰은 줄 아래 검색 칸, C-210) → 바로가기 6칸(C-213) → 왼쪽 매물 칸(곧 시작하는 매물 5개·많이 할인하는 매물 3개), 오른쪽(PC) 지도·관심 동네·관심 샵 상자.
-// 폰은 위쪽 줄에 로고와 알림 종(종은 이 화면에만, #371), 관심 동네 상자는 바로가기 아래(회의 1번), 매물 칸은 3줄씩.
+// 동네 줄(PC는 가운데 검색 칸, 폰은 줄 아래 검색 칸, C-210) → 바로가기 3칸(지도·미용실·네일·속눈썹, C-213 12/19 회의) → 왼쪽 매물 칸(곧 시작하는 매물 5개·많이 할인하는 매물 3개), 오른쪽(PC) 지도·관심 동네·팔로우한 샵 상자.
+// 폰은 위쪽 줄에 로고와 관심 하트·알림 종(종은 이 화면에만, #371), 관심 동네 상자는 바로가기 아래(회의 1번), 매물 칸은 3줄씩.
 // 광고 배너(A-110 B안, 11/30 #671): PC는 오른쪽 칸 맨 위, 폰은 바로가기 아래에 그림만. 여러 개면 돌아가며 보이고(12/6 nnoinn),
 // 보일 광고가 없으면 칸이 없다.
 // 범위는 매물 목록과 같다(고른 동네, 내 위치면 그 시·군·구). 동네를 아직 안 골랐으면 위치 안내·동네 고르기를 보여준다.
-// 로그인하지 않아도 볼 수 있다(#215 댓글). 관심 샵 매물만 들어갈 때 로그인 화면을 거친다
+// 로그인하지 않아도 볼 수 있다(#215 댓글). 팔로우한 샵 매물만 들어갈 때 로그인 화면을 거친다
 export default function CustomerHomePage() {
   return (
     <main className="flex flex-1 flex-col gap-4 px-4 py-3 md:mx-auto md:w-full md:max-w-5xl md:gap-5 md:px-6 md:py-8">
-      {/* 폰의 알림 종은 이 화면 위 오른쪽에만 둔다(#371, 11/15 nnoinn). PC는 위쪽 메뉴의 로고·종을 쓴다 */}
+      {/* 폰의 알림 종은 이 화면 위 오른쪽에만 둔다(#371, 11/15 nnoinn). 관심 하트는 종 왼쪽(C-213, 12/19 회의).
+          PC는 위쪽 메뉴의 로고·하트·종을 쓴다 */}
       <div className="flex items-center justify-between md:hidden">
         <Logo />
-        <AccountNotificationBell
-          account={CUSTOMER_NOTIFICATION_ACCOUNT}
-          href={NOTIFICATIONS_PATH}
-          className="-mr-2"
-        />
+        <div className="-mr-2 flex items-center">
+          <InterestNavLink />
+          <AccountNotificationBell
+            account={CUSTOMER_NOTIFICATION_ACCOUNT}
+            href={NOTIFICATIONS_PATH}
+          />
+        </div>
       </div>
       <Suspense fallback={<LobbyFallback />}>
         <LobbyContent />
@@ -203,7 +207,7 @@ async function LobbyContent() {
           )}
         </div>
         <aside
-          aria-label="지도·관심 동네·관심 샵"
+          aria-label="지도·관심 동네·팔로우한 샵"
           className="hidden md:sticky md:top-20 md:flex md:flex-col md:gap-3"
         >
           {banner}

@@ -11,9 +11,6 @@ export const PUBLISH_WINDOW_HOURS = 48;
  */
 export const ADVANCE_LISTING_DAYS = 14;
 
-/** 시작까지 6시간 미만이면 임박으로 강조한다(C-203) */
-export const IMMINENT_WITHIN_HOURS = 6;
-
 /** 시작까지 6시간 미만이면 환불 불가 뱃지·타이머를 보여준다(C-308). 위약금 100% 구간과 같다 */
 export const NON_REFUNDABLE_WITHIN_HOURS = 6;
 
@@ -50,16 +47,9 @@ export const SLOT_START_STEP_MINUTES = 30;
 export const MENU_DURATION_STEP_MINUTES = 30;
 
 /**
- * 카드 배지·상세 강조(C-203, C-308). 서버가 서버 시각(now)으로 정해서 화면에 넘긴다.
+ * 카드 배지·상세 강조(C-308). 서버가 서버 시각(now)으로 정해서 화면에 넘긴다. 기준이 같던 '임박'은 뺐다(C-203, 12/19 회의).
  * 남은 시간이 기준 미만이면 true다. 예: 딱 6시간 남았으면 false, 5시간 59분이면 true
  */
-export function getSlotTimeFlags(
-  startAt: Date,
-  now: Date,
-): { imminent: boolean; nonRefundable: boolean } {
-  const hoursLeft = hoursUntil(startAt, now);
-  return {
-    imminent: hoursLeft < IMMINENT_WITHIN_HOURS,
-    nonRefundable: hoursLeft < NON_REFUNDABLE_WITHIN_HOURS,
-  };
+export function getSlotTimeFlags(startAt: Date, now: Date): { nonRefundable: boolean } {
+  return { nonRefundable: hoursUntil(startAt, now) < NON_REFUNDABLE_WITHIN_HOURS };
 }

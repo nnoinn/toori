@@ -34,7 +34,6 @@ export default function UiPreviewPage() {
         <h2 className="font-semibold">배지 SlotBadge</h2>
         <div className="flex flex-wrap gap-1">
           <SlotBadge kind="nonRefundable" />
-          <SlotBadge kind="imminent" />
           <SlotBadge kind="newCustomerOnly" />
           <SlotBadge kind="onHold" />
         </div>
@@ -88,7 +87,7 @@ async function SampleCards() {
         salePrice={17500}
         discountRate={30}
         distanceText="350m"
-        badges={['nonRefundable', 'imminent']}
+        badges={['nonRefundable']}
       />
       <SlotCard
         shopName="네일 사동점"

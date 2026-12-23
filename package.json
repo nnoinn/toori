@@ -23,6 +23,7 @@
     "db:seed": "node scripts/seed.mjs",
     "scenario": "node scripts/scenario.mjs",
     "screenshot": "node scripts/pr-screenshot.mjs",
+    "manual:texts": "vitest run src/app/admin/manual -u",
     "inbox": "node scripts/inbox.mjs",
     "mutation": "stryker run"
   },

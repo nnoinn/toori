@@ -79,7 +79,7 @@ export type ReportFailureStep =
 
 /**
  * 저장 실패 뒤 할 일. 로그인 안 함·원장님 모드는 고객 로그인으로, 고객 계정이 없으면 약관 동의로 보내고
- * 보던 상세로 돌아온다([관심 샵]·[관심 매물]과 같다). 그 밖에는 서버가 준 말을 띄운다
+ * 보던 상세로 돌아온다([팔로우]·[관심 매물]과 같다). 그 밖에는 서버가 준 말을 띄운다
  */
 export function reportFailureStep(code: string, message: string): ReportFailureStep {
   switch (code) {
