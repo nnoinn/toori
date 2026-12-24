@@ -16,14 +16,12 @@ import {
   slots,
 } from '@/db/schema';
 import {
-  COUPON_VALID_DAYS,
+  couponExpiresAt,
   OWNER_FAULT_COUPON_AMOUNT,
   OWNER_FAULT_PENALTY_AMOUNT,
 } from '@/server/policy/owner-fault';
 
 type Tx = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update'>;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** 보상 쿠폰 unique 인덱스 coupons_compensation_unique의 조건. 글자까지 같아야 ON CONFLICT가 그 인덱스를 찾는다 */
 const COMPENSATION_COUPON = sql`reason = 'owner_fault_compensation'`;
@@ -36,7 +34,7 @@ export type OwnerFaultExtras = {
 /**
  * 원장님 귀책 취소의 나머지 기록(11/15 nnoinn):
  * 1. 손님이 쓴 쿠폰을 돌려준다(쓴 주문·시각을 비운다, 기한은 원래 그대로)
- * 2. 손님에게 보상 쿠폰 OWNER_FAULT_COUPON_AMOUNT원(COUPON_VALID_DAYS일)을 준다
+ * 2. 손님에게 보상 쿠폰 OWNER_FAULT_COUPON_AMOUNT원(COUPON_VALID_DAYS일째 되는 날 23:59:59까지)을 준다
  * 3. 샵에 패널티 OWNER_FAULT_PENALTY_AMOUNT원을 남긴다(목요일 정산 묶기가 아직 지급하지 않은 정산금에서 뗀다)
  * 4. 답을 기다리는 합의 후 취소 요청이 있으면 닫는다(closed)
  */
@@ -74,7 +72,7 @@ export async function recordOwnerFaultExtras(
       reason: 'owner_fault_compensation',
       sourceReservationId: input.reservationId,
       issuedAt: input.now,
-      expiresAt: new Date(input.now.getTime() + COUPON_VALID_DAYS * DAY_MS),
+      expiresAt: couponExpiresAt(input.now),
     })
     .onConflictDoNothing({ target: coupons.sourceReservationId, where: COMPENSATION_COUPON });
 

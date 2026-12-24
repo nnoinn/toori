@@ -129,6 +129,8 @@ describe('이름표와 대상', () => {
     expect(labelOf(ACTION_LABELS, 'slot.force_close')).toBe('운영자 마감');
     expect(labelOf(TARGET_TYPE_LABELS, 'slot')).toBe('매물');
     expect(labelOf(TARGET_TYPE_LABELS, 'slot_window')).toBe('시간대 매물');
+    expect(labelOf(TARGET_TYPE_LABELS, 'menu')).toBe('메뉴');
+    expect(labelOf(ACTION_LABELS, 'menu.price_raise_check')).toBe('정가 확인함');
     expect(labelOf(ACTION_LABELS, 'reservation.owner_fault_cancel')).toBe('원장님 사정 취소(대신)');
     // 광고 관리(A-110 ②): 대상은 광고, 주소는 광고 화면
     expect(labelOf(ACTION_LABELS, 'ad.create')).toBe('광고 등록');
@@ -140,6 +142,9 @@ describe('이름표와 대상', () => {
     // AI 입점 심사의 자동 승인(A-115)
     expect(labelOf(ACTION_LABELS, 'shop.auto_approve')).toBe('AI 자동 승인');
     expect(labelOf(ACTION_LABELS, 'shop.business_doc_delete')).toBe('등록증 파일 지움');
+    // 운영자가 끊은 샵 연결(S-415, MEMBER-19)
+    expect(labelOf(ACTION_LABELS, 'shop_member.disconnect')).toBe('계정 연결 끊기');
+    expect(labelOf(TARGET_TYPE_LABELS, 'shop_member')).toBe('연결된 계정');
     expect(labelOf(ACTION_LABELS, 'shop.new_thing')).toBe('shop.new_thing');
     expect(labelOf(ACTION_LABELS, 'constructor')).toBe('constructor');
   });
@@ -160,6 +165,11 @@ describe('이름표와 대상', () => {
       targetLabel('slot_window', { ...NONE, windowShopName: '샘플 헤어', windowStartAt: start }),
     ).toMatch(/^샘플 헤어 .*15:00 시간대$/);
     expect(targetLabel('slot', NONE)).toBeNull();
+    expect(targetLabel('menu', { ...NONE, menuShopName: '샘플 헤어', menuName: '커트' })).toBe(
+      '샘플 헤어 커트',
+    );
+    expect(targetLabel('menu', { ...NONE, menuShopName: '샘플 헤어' })).toBeNull();
+    expect(targetLabel('menu', { ...NONE, menuName: '커트' })).toBeNull();
     expect(targetLabel('reservation', { ...NONE, reservationCode: 'AB12CD34' })).toBe('AB12CD34');
     expect(targetLabel('dispute', { ...NONE, disputeReservationCode: 'AB12CD34' })).toBe(
       'AB12CD34',
@@ -173,11 +183,14 @@ describe('이름표와 대상', () => {
         settlementPayoutDate: '2026-11-19',
       }),
     ).toBe('샘플 헤어 2026-11-19 정산');
+    expect(
+      targetLabel('shop_member', { ...NONE, memberShopName: '샘플 헤어', memberName: '김민지' }),
+    ).toBe('샘플 헤어 · 김민지');
     expect(targetLabel('list', NONE)).toBeNull();
     expect(targetLabel('shop', NONE)).toBeNull();
   });
 
-  it('정산·매물·시간대 매물은 이름에 쓰는 값이 하나라도 없으면(지운 대상) null', () => {
+  it('정산·매물·시간대 매물·연결된 계정은 이름에 쓰는 값이 하나라도 없으면(지운 대상) null', () => {
     const start = new Date('2026-11-05T06:00:00.000Z');
     expect(targetLabel('settlement', { ...NONE, settlementShopName: '샘플 헤어' })).toBeNull();
     expect(targetLabel('settlement', { ...NONE, settlementPayoutDate: '2026-11-19' })).toBeNull();
@@ -190,6 +203,8 @@ describe('이름표와 대상', () => {
     ).toBeNull();
     expect(targetLabel('slot_window', { ...NONE, windowShopName: '샘플 헤어' })).toBeNull();
     expect(targetLabel('slot_window', { ...NONE, windowStartAt: start })).toBeNull();
+    expect(targetLabel('shop_member', { ...NONE, memberShopName: '샘플 헤어' })).toBeNull();
+    expect(targetLabel('shop_member', { ...NONE, memberName: '김민지' })).toBeNull();
   });
 
   it('운영자 화면이 있는 대상만 주소를 준다', () => {
@@ -200,8 +215,12 @@ describe('이름표와 대상', () => {
     expect(targetHref('settlement', 'st-1')).toBe('/admin/settlements/st-1');
     expect(targetHref('slot', 'sl-1')).toBe('/admin/reservations/slots/sl-1');
     expect(targetHref('slot_window', 'w-1')).toBe('/admin/reservations/windows/w-1');
+    expect(targetHref('menu', 'm-1')).toBe('/admin/shops/price-raises');
     // 대상 알림(A-109): 여러 사람에게 보낸 기록은 알림 보내기 화면으로
     expect(targetHref('target_notification', 'send-1')).toBe('/admin/notify');
+    // 연결된 계정은 그 계정이 있던 샵 상세로. 샵을 모르면 주소가 없다
+    expect(targetHref('shop_member', 'm-1', 's-1')).toBe('/admin/shops/s-1');
+    expect(targetHref('shop_member', 'm-1')).toBeNull();
     expect(targetHref('owner', 'o-1')).toBeNull();
     expect(targetHref('list', null)).toBeNull();
     // 대상 id가 없으면(지운 대상) 화면이 있는 종류여도 주소가 없다

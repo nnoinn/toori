@@ -53,8 +53,12 @@ describe('menuDesigners (부분 마감, S-414)', () => {
 });
 
 describe('filterByDesigners (S-110)', () => {
-  it('아무도 고르지 않으면 [전체]라 모든 서비스가 보인다', () => {
-    expect(ids(filterByDesigners(menus, []))).toEqual(ids(menus));
+  it('[전체]면 모든 서비스가 보인다', () => {
+    expect(ids(filterByDesigners(menus, null))).toEqual(ids(menus));
+  });
+
+  it('아무도 고르지 않으면 디자이너가 있는 서비스는 숨고, 이름이 빈 서비스만 보인다(12/21 회의)', () => {
+    expect(ids(filterByDesigners(menus, []))).toEqual(['shampoo']);
   });
 
   it('고른 디자이너의 서비스만 보이고, 이름이 빈 서비스는 늘 보인다(12/1 결정)', () => {
@@ -67,40 +71,52 @@ describe('filterByDesigners (S-110)', () => {
   });
 });
 
-// 펼치는 이름 목록(12/2 nnoinn, docs/stage3-spec.md S-110 "기본은 전체 선택")과
-// 체크가 하나만 남으면 끄지 않는 것(12/3 정민석 결정, PR에서 확인)
+// 펼치는 이름 목록(12/2 nnoinn, docs/stage3-spec.md S-110 "기본은 전체 선택"). 매물 등록에서는 모두 풀 수 있고(12/21 회의),
+// 부분 마감에서는 체크가 하나만 남으면 끄지 않는다(12/3 정민석 결정, 빈 목록이면 샵 전체가 마감되므로)
 describe('펼치는 이름 목록의 체크', () => {
   const names = ['지수', '민지', '수아'];
 
   it('처음은 전체라 모든 이름이 체크돼 있다', () => {
-    expect(names.map((name) => isDesignerChecked([], name))).toEqual([true, true, true]);
-    expect(designerSummary(names, [])).toBe('전체');
+    expect(names.map((name) => isDesignerChecked(null, name))).toEqual([true, true, true]);
+    expect(designerSummary(names, null)).toBe('전체');
   });
 
   it('전체에서 한 명을 끄면 나머지 이름만 체크된다', () => {
-    expect(toggleDesigner(names, [], '지수')).toEqual(['민지', '수아']);
+    expect(toggleDesigner(names, null, '지수')).toEqual(['민지', '수아']);
     expect(isDesignerChecked(['민지', '수아'], '지수')).toBe(false);
     expect(designerSummary(names, ['민지', '수아'])).toBe('민지 외 1명');
   });
 
-  it('끈 이름을 다시 켜서 모두 체크되면 전체(빈 목록)로 돌아간다', () => {
-    expect(toggleDesigner(names, ['민지', '수아'], '지수')).toEqual([]);
+  it('끈 이름을 다시 켜서 모두 체크되면 전체로 돌아간다', () => {
+    expect(toggleDesigner(names, ['민지', '수아'], '지수')).toBeNull();
+  });
+
+  it('마지막 한 명까지 끄면 아무도 고르지 않은 것이고 전체로 돌아가지 않는다(12/21 회의)', () => {
+    expect(toggleDesigner(names, ['민지'], '민지')).toEqual([]);
+    expect(toggleDesigner(['지수'], null, '지수')).toEqual([]);
+    expect(names.map((name) => isDesignerChecked([], name))).toEqual([false, false, false]);
+    expect(designerSummary(names, [])).toBe('선택 안 함');
+  });
+
+  it('전체를 푼 뒤 한 명만 켜면 그 사람만 체크된다', () => {
+    expect(toggleDesigner(names, [], '민지')).toEqual(['민지']);
   });
 
   it('켠 순서와 상관없이 목록 순서로 남긴다', () => {
     expect(toggleDesigner(names, ['수아'], '지수')).toEqual(['지수', '수아']);
   });
 
-  it('체크가 하나만 남으면 그 이름은 끌 수 없다', () => {
+  it('부분 마감은 체크가 하나만 남으면 그 이름을 끌 수 없다', () => {
     expect(isLastChecked(names, ['민지'], '민지')).toBe(true);
-    expect(toggleDesigner(names, ['민지'], '민지')).toEqual(['민지']);
+    expect(toggleDesigner(names, ['민지'], '민지', true)).toEqual(['민지']);
     expect(designerSummary(names, ['민지'])).toBe('민지');
     expect(isLastChecked(names, ['민지', '수아'], '민지')).toBe(false);
+    expect(toggleDesigner(names, ['민지', '수아'], '민지', true)).toEqual(['수아']);
   });
 
-  it('이름이 하나뿐인 샵은 전체에서도 끌 수 없다', () => {
-    expect(isLastChecked(['지수'], [], '지수')).toBe(true);
-    expect(toggleDesigner(['지수'], [], '지수')).toEqual([]);
+  it('이름이 하나뿐인 샵의 부분 마감은 전체에서도 끌 수 없다', () => {
+    expect(isLastChecked(['지수'], null, '지수')).toBe(true);
+    expect(toggleDesigner(['지수'], null, '지수', true)).toBeNull();
   });
 });
 

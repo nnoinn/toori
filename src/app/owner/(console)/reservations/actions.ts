@@ -13,6 +13,8 @@ import { ok, type Result } from '@/lib/result';
 import { isUuid } from '@/lib/uuid';
 import { requireOwner } from '@/server/auth';
 import { requestAgreedCancel } from '@/server/refunds/agreed-cancel';
+import { respondOptionRefund } from '@/server/refunds/option-refund-request';
+import type { AnsweredOptionRefund } from '@/server/refunds/option-refund-request-types';
 import type { RequestedAgreedCancel } from '@/server/refunds/agreed-cancel-types';
 import {
   readSameTimeReopen,
@@ -23,21 +25,45 @@ import { recordVisit } from '@/server/visits/record-visit';
 import type { RecordedVisit, VisitResult } from '@/server/visits/types';
 
 import { agreedCancelFailShowsNewState } from './cancel-request';
+import { optionRefundFailShowsNewState } from './option-refund-answer';
 import { visitFailShowsNewState } from './reservation-detail';
 
 /**
  * 예약을 방문 완료(visited)·노쇼(no_show)로 처리한다. 처리한 뒤에는 원장님이 바꿀 수 없다.
- * skippedOptionIds는 방문 완료 창에서 체크를 푼(하지 않은) 옵션(S-111 ②)이다. 손님이 고른 옵션인지, 노쇼가 아닌지는 recordVisit이 다시 본다
+ * skippedOptionIds는 방문 완료 창에서 체크를 푼(하지 않은) 옵션(S-111 ②)이다. 손님이 고른 옵션인지, 노쇼가 아닌지는 recordVisit이 다시 본다.
+ * 손님의 옵션 환불 신청(S-111 ③)을 기다리면 같이 답한다: 신청한 옵션을 다시 체크했으면 optionRefundRejectReason이 거절 사유다
  */
 export async function recordReservationVisit(
   reservationId: string,
   result: VisitResult,
   skippedOptionIds: string[] = [],
+  optionRefundRejectReason?: string,
 ): Promise<Result<RecordedVisit>> {
-  const recorded = await recordVisit({ reservationId, result, skippedOptionIds });
+  const recorded = await recordVisit({
+    reservationId,
+    result,
+    skippedOptionIds,
+    ...(optionRefundRejectReason ? { optionRefundRejectReason } : {}),
+  });
   // 처리했거나, 그 사이 다른 곳에서 처리·취소됐으면 화면을 지금 상태로 다시 받는다
   if (recorded.ok || visitFailShowsNewState(recorded.error.code)) refresh();
   return recorded;
+}
+
+/**
+ * 방문 처리한 뒤 손님의 받지 않은 옵션 환불 신청에 옵션마다 답한다(S-111 ③, 강규민 respondOptionRefund).
+ * 신청한 옵션 중 refundOptionIds에 없는 것은 거절이고 사유가 필요하다. 권한·상태·점검은 서버가 다시 본다
+ */
+export async function respondReservationOptionRefund(input: {
+  reservationId: string;
+  requestId: string;
+  refundOptionIds: string[];
+  rejectReason?: string;
+}): Promise<Result<AnsweredOptionRefund>> {
+  const answered = await respondOptionRefund(input);
+  // 답했거나, 그 사이 답했거나 운영자 확인으로 넘어갔으면 화면을 지금 상태로 다시 받는다
+  if (answered.ok || optionRefundFailShowsNewState(answered.error.code)) refresh();
+  return answered;
 }
 
 /** 손님과 합의 후 취소를 요청한다(S-410). 손님이 24시간 안에 앱에서 동의해야 취소된다 */

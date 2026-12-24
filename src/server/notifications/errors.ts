@@ -10,8 +10,10 @@ export const NOTIFICATION_ERRORS = {
 
 /** 조건 알림(C-604) 저장 실패 문구(#750 1장) */
 export const ALERT_CONDITION_ERRORS = {
-  /** 요일·시간대·할인율·업종이 목록에 없음, 최대 판매가가 1 미만 */
+  /** 요일·시간대·할인율·업종이 목록에 없음, 최소·최대 판매가가 1 미만 */
   INVALID_INPUT: '조건을 다시 골라 주세요',
+  /** 최소 판매가가 최대 판매가보다 큼(#932) */
+  INVALID_PRICE_RANGE: '최저가는 최고가보다 클 수 없어요',
   INVALID_REGION: NOTIFICATION_ERRORS.INVALID_REGION,
   /** 모든 칸이 상관없음(#750 Q2) */
   EMPTY_CONDITION: '조건을 하나 이상 골라 주세요',

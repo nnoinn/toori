@@ -17,6 +17,7 @@ process.env.E2E_SUPABASE_SERVICE_ROLE_KEY = supabase.serviceRoleKey;
 
 const BASE_URL = 'http://localhost:3000';
 const CI = Boolean(process.env.CI);
+const MANUAL = '**/admin-manual.spec.ts';
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -45,10 +46,12 @@ export default defineConfig({
   projects: [
     {
       name: 'pc',
+      testIgnore: MANUAL,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
     },
     {
       name: 'phone',
+      testIgnore: MANUAL,
       use: {
         browserName: 'chromium',
         userAgent: devices['Pixel 7'].userAgent,
@@ -56,6 +59,17 @@ export default defineConfig({
         deviceScaleFactor: 2,
         isMobile: true,
         hasTouch: true,
+      },
+    },
+    {
+      // 운영자 이용 매뉴얼 사진(A-114). 예시 데이터를 넣으므로 다른 흐름이 모두 끝난 뒤 찍는다. 글자가 또렷하게 2배로 찍는다
+      name: 'manual',
+      testMatch: MANUAL,
+      dependencies: ['pc', 'phone'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1280, height: 800 },
+        deviceScaleFactor: 2,
       },
     },
   ],

@@ -4,6 +4,7 @@ import { EMPTY_FILTERS, parseFilters } from '@/features/map/filters';
 import { parseSort } from '@/features/map/slot-list/sort';
 import type { ListItem } from '@/features/map/slot-list/types';
 
+import { parseInterestTab } from './favorites/interest-tabs';
 import {
   favoriteSummaryText,
   LIST_PATH,
@@ -12,7 +13,7 @@ import {
   withoutShown,
 } from './lobby-rules';
 
-// 고객 홈(로비) 바로가기와 관심 샵 상자 문구 (11/15 회의 6번, 11/20 정찬형 A안, 바로가기 6칸은 C-213, 관심은 C-211)
+// 고객 홈(로비) 바로가기와 팔로우한 샵 상자 문구 (11/15 회의 6번, 11/20 정찬형 A안, 바로가기 3칸은 C-213, 관심은 C-211)
 
 /** 바로가기 주소를 매물 목록이 읽는 대로 읽는다 */
 function readListHref(href: string) {
@@ -21,35 +22,48 @@ function readListHref(href: string) {
   return { path: url.pathname, filters: parseFilters(params), sort: parseSort(params.sort) };
 }
 
+const ALL_TILES = [...LOBBY_TILES.pc, ...LOBBY_TILES.phone];
+
 function tile(key: string) {
-  const found = LOBBY_TILES.find((t) => t.key === key);
+  const found = ALL_TILES.find((t) => t.key === key);
   if (!found) throw new Error(`바로가기 ${key} 없음`);
   return found;
 }
 
 describe('바로가기 칸', () => {
-  it('6칸이고(3칸 2줄) 윗줄은 매물 목록·지도·관심, 아랫줄은 미용실·네일·속눈썹·내 예약 (C-213)', () => {
-    expect(LOBBY_TILES.map((t) => t.label)).toEqual([
-      '매물 목록',
-      '지도',
-      '관심',
-      '미용실',
-      '네일·속눈썹',
-      '내 예약',
-    ]);
+  it('PC는 3칸(한 줄)이고 지도·미용실·네일·속눈썹 차례다 (C-213, 12/19 회의)', () => {
+    expect(LOBBY_TILES.pc.map((t) => t.label)).toEqual(['지도', '미용실', '네일·속눈썹']);
+  });
+
+  it('폰은 3칸(한 줄)이고 미용실·네일·속눈썹·팔로우 차례다. 지도는 아래 메뉴에 있다 (C-213, 12/23 nnoinn)', () => {
+    expect(LOBBY_TILES.phone.map((t) => t.label)).toEqual(['미용실', '네일·속눈썹', '팔로우']);
+  });
+
+  it('팔로우 바로가기는 팔로우한 샵의 매물을 모아 보는 [샵 보기]를 연다', () => {
+    const url = new URL(tile('follow').href, 'https://toori.test');
+    expect(url.pathname).toBe('/home/favorites');
+    expect(parseInterestTab(url.searchParams.get('tab') ?? undefined)).toBe('shops');
+  });
+
+  it('매물 목록·관심·내 예약 바로가기는 없다(매물 칸의 [더 보기], 위 메뉴의 하트, 메뉴의 내 예약으로 간다, C-213)', () => {
+    const labels = ALL_TILES.map((t) => t.label);
+    const hrefs = ALL_TILES.map((t) => t.href);
+    expect(labels).not.toContain('매물 목록');
+    expect(labels).not.toContain('관심');
+    expect(labels).not.toContain('내 예약');
+    expect(hrefs).not.toContain(LIST_PATH);
+    expect(hrefs).not.toContain('/home/favorites');
+    expect(hrefs).not.toContain('/reservations');
   });
 
   it('할인율("N% 이상")·"곧 시작" 바로가기는 없다(아래 매물 칸의 [더 보기]로 간다, C-213)', () => {
-    const keys: string[] = LOBBY_TILES.map((t) => t.key);
+    const keys: string[] = ALL_TILES.map((t) => t.key);
     expect(keys).not.toContain('discount');
     expect(keys).not.toContain('imminent');
   });
 
-  it('화면 바로가기는 그 화면 주소로 간다', () => {
-    expect(tile('list').href).toBe(LIST_PATH);
+  it('지도 바로가기는 지도 화면으로 간다', () => {
     expect(tile('map').href).toBe('/home/map');
-    expect(tile('favorites').href).toBe('/home/favorites');
-    expect(tile('reservations').href).toBe('/reservations');
   });
 
   it('업종 바로가기를 매물 목록이 읽으면 그 업종만 고른 필터다(다른 필터·정렬은 기본)', () => {
@@ -77,20 +91,20 @@ describe('매물 칸의 [더 보기] 주소', () => {
   });
 });
 
-describe('관심 샵 상자 문구 (C-211)', () => {
+describe('팔로우한 샵 상자 문구 (C-211)', () => {
   const item = (shopId: string, id: string) => ({ kind: 'slot', shopId, slotId: id }) as ListItem;
 
-  it('관심 샵이 없으면 없다고 한다', () => {
-    expect(favoriteSummaryText(0, [])).toBe('아직 관심 샵이 없어요');
+  it('팔로우한 샵이 없으면 없다고 한다', () => {
+    expect(favoriteSummaryText(0, [])).toBe('아직 팔로우한 샵이 없어요');
   });
 
-  it('관심 샵은 있는데 지금 매물이 없으면 관심 샵 수와 함께 없다고 한다', () => {
-    expect(favoriteSummaryText(3, [])).toBe('관심 샵 3곳에 지금 올라온 매물이 없어요');
+  it('팔로우한 샵은 있는데 지금 매물이 없으면 팔로우한 샵 수와 함께 없다고 한다', () => {
+    expect(favoriteSummaryText(3, [])).toBe('팔로우한 샵 3곳에 지금 올라온 매물이 없어요');
   });
 
-  it('매물이 있으면 매물이 있는 샵 수(관심 샵 수가 아니라)와 매물 수', () => {
+  it('매물이 있으면 매물이 있는 샵 수(팔로우한 샵 수가 아니라)와 매물 수', () => {
     const items = [item('a', '1'), item('a', '2'), item('b', '3')];
-    expect(favoriteSummaryText(5, items)).toBe('관심 샵 2곳에 지금 매물 3개');
+    expect(favoriteSummaryText(5, items)).toBe('팔로우한 샵 2곳에 지금 매물 3개');
   });
 });
 

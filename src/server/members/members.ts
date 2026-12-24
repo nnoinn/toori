@@ -3,6 +3,7 @@
 // 연결된 계정의 매니저 켜고 끄기·내보내기·나가기 서버 함수 (S-415, 연결 34 #898 ③). 화면에서는 '@/server/members'에서 가져온다.
 // - 원장님 설정 > 디자이너와 대시보드(정민석): setMemberManager, previewRemoveMember, removeMember, listLeftDesigners. 원장님만 부른다
 // - 내 계정의 [이 샵에서 나가기](정민석): leaveShop. 서브관리자 본인만 부른다
+// 바꾸는 함수는 샵 작업 기록을 같은 트랜잭션에서 남긴다(MEMBER-18, 연결 35). 기록에는 이름을 적지 않고 연결 id만 적는다
 
 import { z } from 'zod';
 
@@ -18,6 +19,7 @@ import {
   notifyMemberManagerChanged,
   notifyMemberRemoved,
 } from '@/server/notifications/alerts';
+import { recordShopActions } from '@/server/shop-actions';
 
 import {
   leaveShopInDb,
@@ -45,9 +47,15 @@ export async function setMemberManager(
     return fail('INVALID_INPUT', MEMBER_ERRORS.INVALID_INPUT);
   }
   const db = getDb();
-  const saved = await db.transaction((tx) =>
-    setMemberManagerInDb(tx, { shopId, memberId, isManager }),
-  );
+  const saved = await db.transaction(async (tx) => {
+    const result = await setMemberManagerInDb(tx, { shopId, memberId, isManager });
+    if (result.ok && result.data.changed) {
+      await recordShopActions(tx, { ...auth.data, role: 'owner' }, [
+        { action: 'member.manager', targetId: memberId, detail: { isManager } },
+      ]);
+    }
+    return result;
+  });
   if (!saved.ok) return saved;
   if (saved.data.changed) {
     notifyMemberManagerChanged(db, { memberId, isManager, changedAt: await getRequestNow() });
@@ -100,16 +108,27 @@ export async function removeMember(
   const { hideDesigner, listings } = parsed.data;
   const db = getDb();
   const now = await getRequestNow();
-  const removed = await db.transaction((tx) =>
-    removeMemberInDb(tx, {
+  const removed = await db.transaction(async (tx) => {
+    const result = await removeMemberInDb(tx, {
       shopId,
       memberId,
       hideDesigner,
       listings,
       removedBy: { userId, ownerId },
       now,
-    }),
-  );
+    });
+    if (result.ok) {
+      const { hiddenDesignerId } = result.data;
+      await recordShopActions(tx, { ...auth.data, role: 'owner' }, [
+        { action: 'member.remove', targetId: memberId },
+        // 디자이너도 같이 숨겼으면 숨기기도 한 줄 남긴다
+        ...(hiddenDesignerId
+          ? [{ action: 'designer.hide' as const, targetId: hiddenDesignerId }]
+          : []),
+      ]);
+    }
+    return result;
+  });
   if (!removed.ok) return removed;
   notifyMemberRemoved(db, memberId);
   if (removed.data.photoPath) await removeDesignerPhotos([removed.data.photoPath]);
@@ -127,7 +146,15 @@ export async function leaveShop(): Promise<Result<null>> {
   if (role === 'owner') return fail('OWNER_CANNOT_LEAVE', MEMBER_ERRORS.OWNER_CANNOT_LEAVE);
   const db = getDb();
   const now = await getRequestNow();
-  const left = await db.transaction((tx) => leaveShopInDb(tx, { shopId, ownerId, now }));
+  const left = await db.transaction(async (tx) => {
+    const result = await leaveShopInDb(tx, { shopId, ownerId, now });
+    if (result.ok) {
+      await recordShopActions(tx, auth.data, [
+        { action: 'member.leave', targetId: result.data.memberId },
+      ]);
+    }
+    return result;
+  });
   if (!left.ok) return left;
   notifyMemberLeft(db, left.data.memberId);
   return ok(null);

@@ -1,7 +1,8 @@
 // 취소 시간대 재등록 조회·저장 (DB, O13, S-408·S-208). 서버에서만 부른다. 권한·입점 승인은 부른 쪽이 먼저 확인한다.
 // 저장은 매물 등록(createSlotInDb)을 그대로 다시 써서 등록과 같은 확인(메뉴·시작 시각 단위·14일·영업시간·시간 겹침)을 거친다.
 // 메뉴 값(정가·소요 시간 등)은 지금 메뉴에서 다시 복사하고, 할인율·신규 고객 전용은 원래 매물 값을 쓴다.
-// 같은 취소 매물로 두 번 재등록하지 못한다. 거의 동시에 두 번 눌러도 시간 겹침 제약(slots_no_overlap)이 하나만 남긴다.
+// 같은 취소 매물로 두 번 재등록하지 못한다. 재등록 안내는 디자이너·원장님·매니저에게 같이 가서(S-415) 여러 사람이 거의 동시에 누를 수 있으므로,
+// 샵 줄을 잠근 뒤 이미 재등록했는지 보고 저장한다. 먼저 누른 한 번만 되고, 나중에 누른 사람은 "이미 다시 올렸어요"를 본다(MEMBER-17).
 
 import 'server-only';
 
@@ -13,11 +14,12 @@ import { getDb } from '@/db';
 import { slots, type SlotStatus } from '@/db/schema';
 import { fail, type Result } from '@/lib/result';
 import type { DiscountRate } from '@/server/policy';
+import { lockShopRow } from '@/server/slots/same-time';
 
 import { createSlotInDb, type SavedSlot } from './slot-create-store';
 import { RELIST_MESSAGES, relistDraftMessage, relistProblem } from './relist';
 
-type Db = Pick<ReturnType<typeof getDb>, 'select' | 'transaction'>;
+type Db = ReturnType<typeof getDb>;
 
 /** 재등록 화면과 확인에 쓰는 원래(취소된) 매물 값 */
 export type SlotForRelist = {
@@ -81,22 +83,29 @@ export function relistInput(slot: SlotForRelist) {
   };
 }
 
-/** 취소된 매물을 같은 조건의 새 매물로 바로 게시한다. 원래 매물은 '취소'로 남기고 새 매물에 원래 매물을 적는다 */
+/**
+ * 취소된 매물을 같은 조건의 새 매물로 바로 게시한다. 원래 매물은 '취소'로 남기고 새 매물에 원래 매물을 적는다.
+ * 샵 줄을 잠그고 나서 원래 매물을 읽는다. 다른 사람이 먼저 재등록하는 중이면 그 저장이 끝난 뒤에 읽어서 ALREADY_RELISTED로 답한다
+ * (잠그기 전에 읽으면 둘 다 재등록 전으로 보고, 먼저 올린 새 매물이 그사이 마감됐을 때 하나가 더 올라간다)
+ */
 export async function relistSlotInDb(
-  db: Db,
+  db: Pick<Db, 'transaction'>,
   shopId: string,
   createdBy: string,
   slotId: string,
   now: Date,
 ): Promise<Result<SavedSlot>> {
-  const slot = await selectSlotForRelist(db, shopId, slotId);
-  if (!slot) return fail('SLOT_NOT_FOUND', RELIST_MESSAGES.SLOT_NOT_FOUND);
-  const problem = relistProblem(slot, now);
-  if (problem) return fail(problem, RELIST_MESSAGES[problem]);
+  return db.transaction(async (tx) => {
+    await lockShopRow(tx, shopId);
+    const slot = await selectSlotForRelist(tx, shopId, slotId);
+    if (!slot) return fail('SLOT_NOT_FOUND', RELIST_MESSAGES.SLOT_NOT_FOUND);
+    const problem = relistProblem(slot, now);
+    if (problem) return fail(problem, RELIST_MESSAGES[problem]);
 
-  const created = await createSlotInDb(db, shopId, createdBy, relistInput(slot), now, {
-    relistedFromSlotId: slot.id,
+    const created = await createSlotInDb(tx, shopId, createdBy, relistInput(slot), now, {
+      relistedFromSlotId: slot.id,
+    });
+    if (created.ok) return created;
+    return fail(created.error.code, relistDraftMessage(created.error.code, created.error.message));
   });
-  if (created.ok) return created;
-  return fail(created.error.code, relistDraftMessage(created.error.code, created.error.message));
 }

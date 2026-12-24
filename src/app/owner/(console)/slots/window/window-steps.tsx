@@ -25,11 +25,16 @@ import {
 import { previewSettlement } from '@/server/settlements';
 import type { CreatedSlotWindow } from '@/server/slot-windows/types';
 
-import { designerChoices, filterByDesigners, groupByDesigner } from '../designer-filter';
+import {
+  designerChoices,
+  type DesignerPick,
+  filterByDesigners,
+  groupByDesigner,
+} from '../designer-filter';
 import { optionsSummaryText } from '../../settings/menu/menu-options';
 import { dateKeyLabel } from '../slot-date-calendar';
 import type { SlotMenuOption } from '../slot-form';
-import { DesignerFilter } from '../designer-filter-menu';
+import { DesignerFilter, PickDesignerHint } from '../designer-filter-menu';
 import { NewCustomerOnlyField } from '../slot-form-steps';
 import { publishPlan, type TimeRange } from '../slot-time';
 import { rangeLabel } from './window-cells';
@@ -62,9 +67,9 @@ export function ServicesStep({
   /** 지난번 설정을 채워 열었는지 */
   prefilled: boolean;
   onToggle: (menuId: string) => void;
-  /** 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 이름. 빈 목록이면 전체 */
-  designers: readonly string[];
-  onDesignersChange: (picked: string[]) => void;
+  /** 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 디자이너 */
+  designers: DesignerPick;
+  onDesignersChange: (picked: DesignerPick) => void;
 }) {
   const chosen = new Set(chosenIds);
   const shown = filterByDesigners(menus, designers);
@@ -98,6 +103,7 @@ export function ServicesStep({
         ) : null}
       </CardHeader>
       <CardContent className="grid grid-cols-2 gap-3">
+        <PickDesignerHint picked={designers} />
         {shown.map((item) => {
           const fit = menuFit(item.durationMinutes, ranges);
           const on = chosen.has(item.id);

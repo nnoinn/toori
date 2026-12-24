@@ -21,7 +21,6 @@ import {
 import type { getDb } from '@/db';
 import {
   menus,
-  owners,
   shopImages,
   shops,
   slots,
@@ -577,7 +576,8 @@ export async function closeWindow(
 /** 원장님에게 알릴, 마감할 때 남겼다가 결제 없이 닫힌 칸 하나 */
 export type ReleasedKeptSlot = {
   slotId: string;
-  ownerUserId: string;
+  shopId: string;
+  designerId: string | null;
   menuName: string;
   startAt: Date;
   endAt: Date;
@@ -595,15 +595,14 @@ export async function readReleasedKeptSlots(
   return db
     .select({
       slotId: slots.id,
-      ownerUserId: owners.userId,
+      shopId: slots.shopId,
+      designerId: slots.designerId,
       menuName: slots.menuName,
       startAt: slots.startAt,
       endAt: slots.endAt,
     })
     .from(slots)
     .innerJoin(slotWindows, eq(slotWindows.id, slots.windowId))
-    .innerJoin(shops, eq(shops.id, slots.shopId))
-    .innerJoin(owners, eq(owners.id, shops.ownerId))
     .where(
       and(
         inArray(slots.id, [...new Set(slotIds)]),

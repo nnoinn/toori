@@ -13,7 +13,12 @@ import { fail, ok, type Result, type ResultError } from '@/lib/result';
 import { lockShopRow } from '@/server/slots/same-time';
 
 import { checkReorder } from '../reorder';
-import { DESIGNER_ERRORS, type DesignerPhotoChange, type DesignerValues } from './designers';
+import {
+  DESIGNER_ERRORS,
+  type DesignerPhotoChange,
+  type DesignerProfileValues,
+  type DesignerValues,
+} from './designers';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'execute'>;
 
@@ -126,6 +131,63 @@ export async function updateDesigner(
   if (values.name !== current.name) {
     await renameDesignerCopies(db, shopId, { id: designerId, name: values.name }, now);
   }
+  const replaced = current.photoPath !== null && current.photoPath !== photoPath;
+  return ok({ replacedPhotoPath: replaced ? current.photoPath : null });
+}
+
+/** 디자이너 본인이 보는 자기 프로필(S-415). 숨긴 디자이너나 다른 샵 디자이너면 null */
+export async function selectDesignerProfile(
+  db: Pick<Db, 'select'>,
+  shopId: string,
+  designerId: string,
+): Promise<Omit<DesignerItem, 'hidden'> | null> {
+  const [row] = await db
+    .select({
+      id: designers.id,
+      name: designers.name,
+      title: designers.title,
+      intro: designers.intro,
+      photoPath: designers.photoPath,
+    })
+    .from(designers)
+    .where(
+      and(eq(designers.shopId, shopId), eq(designers.id, designerId), isNull(designers.hiddenAt)),
+    );
+  return row ?? null;
+}
+
+/**
+ * 디자이너 본인이 자기 사진·직급·소개만 고친다(S-415 권한 표, DESIGNER-08). 이름·순서는 건드리지 않아서
+ * 메뉴·매물에 복사한 이름도 그대로고 샵 줄을 잠그지 않는다. 숨긴 디자이너나 다른 샵 디자이너면 DESIGNER_NOT_FOUND.
+ * 새 사진 경로는 부르는 쪽이 그 디자이너 폴더 것인지 먼저 확인한다(assertDesignerPhotoPath).
+ * 바뀌어 더 쓰지 않는 예전 사진 경로를 돌려준다(부르는 쪽이 지운다)
+ */
+export async function updateDesignerProfile(
+  db: Pick<Db, 'select' | 'update'>,
+  shopId: string,
+  designerId: string,
+  values: DesignerProfileValues,
+  photo: DesignerPhotoChange,
+): Promise<Result<{ replacedPhotoPath: string | null }>> {
+  const visible = and(
+    eq(designers.shopId, shopId),
+    eq(designers.id, designerId),
+    isNull(designers.hiddenAt),
+  );
+  const [current] = await db
+    .select({ photoPath: designers.photoPath })
+    .from(designers)
+    .where(visible)
+    .for('update');
+  if (!current) return fail('DESIGNER_NOT_FOUND', DESIGNER_ERRORS.NOT_FOUND);
+  const photoPath =
+    photo.kind === 'keep' ? current.photoPath : photo.kind === 'set' ? photo.path : null;
+  const updated = await db
+    .update(designers)
+    .set({ title: values.title, intro: values.intro, photoPath })
+    .where(visible)
+    .returning({ id: designers.id });
+  if (updated.length === 0) return fail('DESIGNER_NOT_FOUND', DESIGNER_ERRORS.NOT_FOUND);
   const replaced = current.photoPath !== null && current.photoPath !== photoPath;
   return ok({ replacedPhotoPath: replaced ? current.photoPath : null });
 }

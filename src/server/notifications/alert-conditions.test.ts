@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 
-import type { AlertCondition, AlertConditionInput } from './alert-condition-rules';
+import type { AlertCondition, ParsedAlertCondition } from './alert-condition-rules';
 
 const state = vi.hoisted(() => ({
   auth: null as unknown,
@@ -46,9 +46,10 @@ const { createAlertCondition, deleteAlertCondition, getAlertConditions, updateAl
   await import('./alert-conditions');
 
 const ID = '0b7e4a52-6f0e-4b8e-9d55-3c1f2a9e8d10';
-const INPUT: AlertConditionInput = {
+const INPUT: ParsedAlertCondition = {
   weekdays: [6, 0],
   timeRanges: ['evening'],
+  minSalePrice: 10000,
   maxSalePrice: 30000,
   sigunguCode: '41271',
   category: 'hair',
@@ -116,6 +117,9 @@ describe('createAlertCondition', () => {
         minDiscountRate: null,
       }),
     ).toEqual(fail('EMPTY_CONDITION', '조건을 하나 이상 골라 주세요'));
+    expect(await createAlertCondition({ ...INPUT, minSalePrice: 30001 })).toEqual(
+      fail('INVALID_PRICE_RANGE', '최저가는 최고가보다 클 수 없어요'),
+    );
     expect(state.calls).toEqual([]);
   });
 });

@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
+import type { PausedPeriod } from '@/server/maintenance/extend';
 
 import type { AgreedCancelRequestRow, AgreedCancelTarget } from './agreed-cancel-store';
 
@@ -16,6 +17,7 @@ const state = vi.hoisted(() => ({
   owner: null as unknown,
   customer: null as unknown,
   now: new Date(),
+  periods: [] as PausedPeriod[],
   target: null as AgreedCancelTarget | null,
   latest: null as AgreedCancelRequestRow | null,
   /** readAgreedCancelRequest가 돌려줄 요청 */
@@ -40,6 +42,16 @@ vi.mock('@/server/auth', () => ({
 vi.mock('@/db', () => ({
   getDb: () => ({ transaction: (run: (tx: string) => unknown) => run('tx') }),
 }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
+// 예약해 둔 점검(A-117). 답 기한에서 그 시간을 뺀다
+vi.mock('@/server/maintenance/periods', async () => {
+  const { extendDeadline } = await import('@/server/maintenance/extend');
+  return {
+    extendByPauses: async (_db: unknown, from: Date, due: Date) =>
+      extendDeadline(from, due, state.periods),
+  };
+});
 vi.mock('@/lib/db-error', () => ({
   violatedConstraint: (error: unknown) => (error as { constraint?: string }).constraint,
 }));
@@ -148,6 +160,7 @@ beforeEach(() => {
   state.customer = ok({ userId: 'customer-user', customerId: 'customer-1' });
   state.now = NOW;
   state.target = { ...CONFIRMED };
+  state.periods = [];
   state.latest = null;
   state.request = null;
   state.steps = [];
@@ -257,6 +270,23 @@ describe('requestAgreedCancel (원장님)', () => {
     ]);
     expect(state.alerts).toEqual([
       ['requested', { reservationId: RESERVATION, requestId: REQUEST }],
+    ]);
+  });
+
+  it('점검이 예약돼 있으면 그 시간을 빼고 24시간을 준다(A-117, OPS-33)', async () => {
+    const at = (hours: number) => new Date(NOW.getTime() + hours * HOUR);
+    state.periods = [{ startsAt: at(14), endsAt: at(16) }];
+    expect(
+      await requestAgreedCancel({
+        reservationId: RESERVATION,
+        reason: 'style_mismatch',
+        reasonText: '',
+      }),
+    ).toMatchObject({ ok: true, data: { expiresAt: at(26).toISOString() } });
+    expect(state.steps).toContainEqual([
+      'insert',
+      'tx',
+      expect.objectContaining({ requestedAt: NOW, expiresAt: at(26) }),
     ]);
   });
 
@@ -494,5 +524,35 @@ describe('respondAgreedCancel (고객)', () => {
         message: '환불하지 못했어요. 예약은 그대로예요. 잠시 후 다시 시도해 주세요',
       },
     });
+  });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  beforeEach(() => {
+    state.request = pending();
+  });
+
+  it.each(['payments_only', 'full'])(
+    '%s이면 환불이 따르는 동의만 막고 요청은 답 기다림으로 남는다',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      expect(await respondAgreedCancel({ requestId: REQUEST, agree: true })).toMatchObject({
+        ok: false,
+        error: { code: 'MAINTENANCE' },
+      });
+      expect(state.steps).toEqual([]);
+      expect(state.alerts).toEqual([]);
+    },
+  );
+
+  it('돈이 움직이지 않는 거절과 원장님의 요청은 점검 중에도 받는다', async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
+    expect(await respondAgreedCancel({ requestId: REQUEST, agree: false })).toMatchObject({
+      ok: true,
+      data: { agreed: false },
+    });
+    expect(
+      await requestAgreedCancel({ reservationId: RESERVATION, reason: 'style_mismatch' }),
+    ).toMatchObject({ ok: true, data: { requestId: REQUEST } });
   });
 });

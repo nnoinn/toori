@@ -37,6 +37,7 @@ describeDb('예약 작업 조회 (실제 DB)', () => {
         'slot-digest',
         'weekly-suggest',
         'condition-alerts',
+        'business-doc-waits',
       ]);
 
       const reminders = data.find((item) => item.job === 'reminders')!;

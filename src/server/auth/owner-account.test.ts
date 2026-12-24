@@ -12,15 +12,21 @@ const DOC = `users/${USER}/0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d.jpg`;
 
 const state = vi.hoisted(() => ({
   user: null as { userId: string; name: string | null } | null,
-  existingOwner: false,
+  /** 이 로그인의 원장님 쪽 계정(loadAccount). 샵 없는 계정은 ownerId만 있다(S-415) */
+  account: null as { ownerId: string | null; shopId: string | null } | null,
   geocode: vi.fn(),
   saveOwnerAccount: vi.fn(),
+  /** 저장 트랜잭션 안에서 부른 순서 */
+  steps: [] as string[],
   cookieSet: vi.fn(),
   nts: vi.fn(),
   /** 되살리기 기간 안에 탈퇴한 원장님 계정이 있는지(#154). 부를 때마다 앞에서부터 하나씩 쓰고 마지막 값을 계속 쓴다 */
   restorable: [false] as boolean[],
   restorableChecks: [] as [string, unknown][],
   scheduleShopReview: vi.fn(),
+  /** 입점 신청 등록증의 대기 이유와, 대기 줄에 남긴 것(#907) */
+  docWait: 'reviewing' as string | null,
+  recordIntake: vi.fn(),
 }));
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ set: state.cookieSet }) }));
@@ -28,24 +34,33 @@ vi.mock('@/lib/request-time', () => ({
   getRequestNow: async () => new Date('2026-10-28T06:00:00Z'), // 한국 시간 10/28 15시
 }));
 vi.mock('@/db', () => ({
-  getDb: () => ({
-    select: () => ({
-      from: () => ({ where: async () => (state.existingOwner ? [{ id: 'owner-0' }] : []) }),
-    }),
-    transaction: (run: (tx: string) => unknown) => run('tx'),
-  }),
+  getDb: () => ({ transaction: (run: (tx: string) => unknown) => run('tx') }),
 }));
 vi.mock('@/features/map/geocode', () => ({ geocodeAddress: state.geocode }));
 vi.mock('@/server/payouts/account-crypto', () => ({
   encryptAccountNumber: (value: string) => `enc(${value})`,
 }));
-vi.mock('./current-account', () => ({ getSessionUser: async () => state.user }));
-vi.mock('./account-store', () => ({ saveOwnerAccount: state.saveOwnerAccount }));
+vi.mock('./current-account', () => ({
+  getSessionUser: async () => state.user,
+  loadAccount: async (_db: unknown, userId: string, mode: string) =>
+    userId === USER && mode === 'owner' ? state.account : null,
+}));
+vi.mock('./account-store', () => ({
+  lockOwnerAccount: async (tx: string, userId: string) => {
+    state.steps.push(`lock:${tx}:${userId}`);
+  },
+  saveOwnerAccount: state.saveOwnerAccount,
+}));
 // AI 입점 심사(A-115)는 예약했는지만 본다. 심사 자체는 src/server/shops/ai-review.test.ts가 본다
 vi.mock('@/server/shops/ai-review', () => ({ scheduleShopReview: state.scheduleShopReview }));
+vi.mock('@/server/shops/business-doc-intake', () => ({ applicationDocWait: () => state.docWait }));
+vi.mock('@/server/shops/business-doc-wait-store', () => ({
+  recordBusinessDocIntake: state.recordIntake,
+}));
 vi.mock('@/server/accounts/withdrawal-restore-store', () => ({
   hasRestorableWithdrawal: async (db: unknown, input: unknown) => {
     state.restorableChecks.push([typeof db === 'string' ? db : 'db', input]);
+    if (db === 'tx') state.steps.push('restorable:tx');
     return state.restorable.length > 1 ? state.restorable.shift() : state.restorable[0];
   },
 }));
@@ -88,10 +103,12 @@ const GEOCODED = {
 beforeEach(() => {
   vi.clearAllMocks();
   state.user = { userId: USER, name: null };
-  state.existingOwner = false;
+  state.account = null;
+  state.steps = [];
   state.geocode.mockResolvedValue({ ok: true, data: GEOCODED });
   state.saveOwnerAccount.mockResolvedValue({ ownerId: 'owner-1', shopId: 'shop-1' });
   state.nts.mockResolvedValue({ result: 'verified' });
+  state.docWait = 'reviewing';
   state.restorable = [false];
   state.restorableChecks = [];
 });
@@ -139,6 +156,26 @@ describe('createOwnerAccount', () => {
   it('저장하면 그 샵의 AI 입점 심사를 응답 뒤로 예약한다(A-115)', async () => {
     await createOwnerAccount(input());
     expect(state.scheduleShopReview).toHaveBeenCalledExactlyOnceWith('shop-1');
+  });
+
+  it("등록증은 신청을 저장하는 트랜잭션에서 '가리기 대기'로 받는다. 심사가 가릴 때까지 아무도 열지 못하게(#907)", async () => {
+    await createOwnerAccount(input());
+    expect(state.recordIntake).toHaveBeenCalledExactlyOnceWith('tx', {
+      shopId: 'shop-1',
+      path: DOC,
+      wait: 'reviewing',
+      now: new Date('2026-10-28T06:00:00Z'),
+    });
+    expect(state.recordIntake.mock.invocationCallOrder[0]).toBeLessThan(
+      state.scheduleShopReview.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('이미 원장님 계정이 있어 저장하지 않았으면 대기로 받지 않는다', async () => {
+    state.saveOwnerAccount.mockResolvedValue(null);
+    const result = await createOwnerAccount(input());
+    expect(result.ok === false && result.error.code).toBe('ALREADY_EXISTS');
+    expect(state.recordIntake).not.toHaveBeenCalled();
   });
 
   it('국세청에 숫자 10자리 번호·개업일자·대표자 이름을 보낸다(#208)', async () => {
@@ -262,12 +299,37 @@ describe('createOwnerAccount', () => {
     expect(state.saveOwnerAccount).not.toHaveBeenCalled();
   });
 
-  it('이미 원장님 계정이 있으면 주소 변환 전에 ALREADY_EXISTS', async () => {
-    state.existingOwner = true;
+  it('이미 샵에 연결된 계정(원장님, 디자이너·매니저)이면 주소 변환 전에 ALREADY_EXISTS', async () => {
+    state.account = { ownerId: 'owner-0', shopId: 'shop-0' };
     expect(await createOwnerAccount(input())).toEqual(
       fail('ALREADY_EXISTS', '이미 원장님 계정이 있어요'),
     );
     expect(state.geocode).not.toHaveBeenCalled();
+  });
+
+  it('샵 없는 원장님 쪽 계정(나왔거나 내보내진 디자이너·매니저)은 이름·번호를 넘긴 값으로 신청한다(S-415)', async () => {
+    state.account = { ownerId: 'owner-0', shopId: null };
+    state.saveOwnerAccount.mockResolvedValue({ ownerId: 'owner-0', shopId: 'shop-9' });
+    const result = await createOwnerAccount(
+      input((value) => {
+        value.owner = { name: '박새샵', phone: '01000000000' };
+      }),
+    );
+    expect(result).toEqual(ok({ ownerId: 'owner-0', shopId: 'shop-9' }));
+    expect(state.saveOwnerAccount.mock.calls[0][1]).toMatchObject({
+      userId: USER,
+      owner: { name: '박새샵', phone: '010-0000-0000' },
+    });
+    expect(state.scheduleShopReview).toHaveBeenCalledWith('shop-9');
+  });
+
+  it('저장하기 전에 계정을 잠그고 나서 되살릴 계정이 있는지 다시 본다(탈퇴하는 중이면 끝난 뒤에 본다)', async () => {
+    state.saveOwnerAccount.mockImplementation(async () => {
+      state.steps.push('save');
+      return { ownerId: 'owner-1', shopId: 'shop-1' };
+    });
+    expect((await createOwnerAccount(input())).ok).toBe(true);
+    expect(state.steps).toEqual([`lock:tx:${USER}`, 'restorable:tx', 'save']);
   });
 
   it('되살리기 기간 안에 탈퇴한 원장님 계정이 있으면 국세청·주소 변환 전에 WITHDRAWN_RESTORABLE(#154)', async () => {

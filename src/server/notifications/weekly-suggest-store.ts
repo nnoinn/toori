@@ -10,8 +10,8 @@ import { owners, reservations, shops, slots } from '@/db/schema';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
 
-/** 알림을 받을 샵과 원장님 로그인(알림 받는 사람) */
-export type WeeklySuggestShop = { shopId: string; ownerUserId: string };
+/** 알림을 받을 샵. 받는 사람은 원장님·매니저다(notifyShop, S-415) */
+export type WeeklySuggestShop = { shopId: string };
 
 /**
  * 권유 알림을 받을 샵: 승인된 샵이고, 원장님이 탈퇴하지 않았고, 운영자 게시 멈춤(#472) 중이 아닌 샵.
@@ -19,7 +19,7 @@ export type WeeklySuggestShop = { shopId: string; ownerUserId: string };
  */
 export async function readWeeklySuggestShops(db: Db): Promise<WeeklySuggestShop[]> {
   return db
-    .select({ shopId: shops.id, ownerUserId: owners.userId })
+    .select({ shopId: shops.id })
     .from(shops)
     .innerJoin(owners, eq(owners.id, shops.ownerId))
     .where(

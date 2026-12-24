@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { decodeCursor, encodeCursor } from './cursor';
 import { formatDistance } from './distance';
-import { applySortToSearch, DEFAULT_SORT, parseSort } from './sort';
+import { applySortToSearch, DEFAULT_SORT, parseSort, SLOT_SORTS } from './sort';
 
 const ID = '3f1c2b9e-8a4d-4c1e-9b2f-1a2b3c4d5e6f';
 const SHOP = '7a2d4c6e-1b3f-4a5c-8d9e-0f1a2b3c4d5e';
@@ -14,9 +14,22 @@ describe('정렬', () => {
     expect(parseSort('price')).toBe('near');
   });
 
-  it('할인율순·임박순을 읽는다', () => {
+  it('정렬 버튼은 거리순·할인율순·빠른 시간순·최신순·낮은 가격순 순서로 다섯 개다(12/19 회의)', () => {
+    expect(SLOT_SORTS.map((sort) => sort.label)).toEqual([
+      '거리순',
+      '할인율순',
+      '빠른 시간순',
+      '최신순',
+      '낮은 가격순',
+    ]);
+  });
+
+  it('주소창 값을 읽는다. 빠른 시간순은 예전 임박순 주소(sort=imminent) 그대로다', () => {
     expect(parseSort('discount')).toBe('discount');
     expect(parseSort(['imminent', 'near'])).toBe('imminent');
+    expect(SLOT_SORTS.find((sort) => sort.label === '빠른 시간순')?.key).toBe('imminent');
+    expect(parseSort('newest')).toBe('newest');
+    expect(parseSort('cheapest')).toBe('cheapest');
   });
 
   it('기본 정렬이면 주소창에서 지우고, 다른 값은 그대로 둔다', () => {
@@ -58,6 +71,13 @@ describe('커서', () => {
       { sort: 'near', value: 532.7, id: ID, shopId: SHOP, startAt: '2026-11-19T02:00:00.000Z' },
       { sort: 'discount', value: 40, id: ID },
       { sort: 'imminent', value: '2026-10-25T05:00:00.000Z', id: ID },
+      {
+        sort: 'newest',
+        value: '2026-12-19T01:02:03.456Z',
+        id: ID,
+        startAt: '2026-12-20T02:00:00.000Z',
+      },
+      { sort: 'cheapest', value: 14000, id: ID, startAt: '2026-12-20T02:00:00.000Z' },
     ] as const) {
       expect(decodeCursor(encodeCursor(cursor), cursor.sort)).toEqual(cursor);
     }
@@ -68,8 +88,14 @@ describe('커서', () => {
   });
 
   it('지금 정렬과 다른 커서는 버린다(처음부터)', () => {
-    const raw = encodeCursor({ sort: 'near', value: 100, id: ID });
-    expect(decodeCursor(raw, 'discount')).toBeNull();
+    // 모양은 맞는 커서여야 정렬을 견주는지 볼 수 있다(제 정렬로는 읽힌다)
+    const startAt = '2026-12-20T02:00:00.000Z';
+    const near = encodeCursor({ sort: 'near', value: 100, id: ID, shopId: SHOP, startAt });
+    const cheapest = encodeCursor({ sort: 'cheapest', value: 40, id: ID, startAt });
+    expect(decodeCursor(near, 'near')).not.toBeNull();
+    expect(decodeCursor(near, 'cheapest')).toBeNull();
+    expect(decodeCursor(cheapest, 'cheapest')).not.toBeNull();
+    expect(decodeCursor(cheapest, 'discount')).toBeNull();
   });
 
   it('모양이 이상하면 버린다', () => {
@@ -95,6 +121,16 @@ describe('커서', () => {
       [bad({ sort: 'discount', value: 33.3, id: ID }), 'discount'],
       [bad({ sort: 'discount', value: 120, id: ID }), 'discount'],
       [bad({ sort: 'imminent', value: 'tomorrow', id: ID }), 'imminent'],
+      [bad({ sort: 'newest', value: 'today', id: ID, startAt: '2026-12-20T02:00:00Z' }), 'newest'],
+      // 시작 시각이 없으면 값이 같은 매물 사이에서 이어 받을 곳을 알 수 없다
+      [bad({ sort: 'newest', value: '2026-12-19T01:00:00Z', id: ID }), 'newest'],
+      [bad({ sort: 'cheapest', value: 14000, id: ID }), 'cheapest'],
+      [bad({ sort: 'cheapest', value: -1, id: ID, startAt: '2026-12-20T02:00:00Z' }), 'cheapest'],
+      // DB 정수 칸을 넘는 값은 조회가 오류로 끝나서 받지 않는다
+      [
+        bad({ sort: 'cheapest', value: 2_147_483_648, id: ID, startAt: '2026-12-20T02:00:00Z' }),
+        'cheapest',
+      ],
     ] as const;
     for (const [raw, sort] of cases) expect(decodeCursor(raw, sort)).toBeNull();
   });

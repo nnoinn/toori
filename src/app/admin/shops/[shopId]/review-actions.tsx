@@ -13,19 +13,25 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
+import { DOC_WAITING_APPROVE_TEXT } from '../doc-wait-format';
+
 import { approveShopAction, rejectShopAction } from './actions';
 
 // 승인 대기 샵의 승인·반려 버튼(A-101). 누르면 확인 창에서 한 번 더 확인한다.
 // 성공하면 서버 함수가 화면을 새로 읽게 해서 상태가 바뀌고 이 버튼은 사라진다.
 // docDeleted: 등록증 파일을 이미 지운 샵(#723). 승인할 수 없어서 [승인]을 막고 이유를 보여 준다.
+// docWaiting: 등록증이 '가리기 대기'인 샵(A-115, #907). 가린 뒤에만 승인되므로 [승인]을 막는다(서버도 막는다). 반려는 된다.
 export function ReviewActions({
   shopId,
   shopName,
   docDeleted,
+  docWaiting = false,
 }: {
   shopId: string;
   shopName: string;
   docDeleted: boolean;
+  docWaiting?: boolean;
 }) {
   const [open, setOpen] = useState<'approve' | 'reject' | null>(null);
   const [reason, setReason] = useState('');
@@ -36,13 +42,17 @@ export function ReviewActions({
   function run(action: () => ReturnType<typeof approveShopAction>) {
     setMessage(null);
     startTransition(async () => {
-      const result = await action();
-      if (result.ok) {
-        setOpen(null);
-        setReason('');
-        setDeleteDoc(false);
-      } else {
-        setMessage(result.error.message);
+      try {
+        const result = await action();
+        if (result.ok) {
+          setOpen(null);
+          setReason('');
+          setDeleteDoc(false);
+        } else {
+          setMessage(result.error.message);
+        }
+      } catch {
+        setMessage(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }
@@ -50,7 +60,7 @@ export function ReviewActions({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex gap-2">
-        <Button disabled={docDeleted} onClick={() => setOpen('approve')}>
+        <Button disabled={docDeleted || docWaiting} onClick={() => setOpen('approve')}>
           승인
         </Button>
         <Button variant="destructive" onClick={() => setOpen('reject')}>
@@ -61,6 +71,8 @@ export function ReviewActions({
         <p className="text-sm text-muted-foreground">
           등록증 파일을 지워서 승인할 수 없어요. 새 등록증을 올려 달라고 반려해 주세요.
         </p>
+      ) : docWaiting ? (
+        <p className="text-sm text-muted-foreground">{DOC_WAITING_APPROVE_TEXT}</p>
       ) : null}
       {message && open === null ? (
         <p role="alert" className="text-sm text-destructive">

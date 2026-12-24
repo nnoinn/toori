@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   salesReads: [] as { shopId: string; from: Date; to: Date }[],
   suggestCalls: [] as { shopId: string; now: Date }[],
   sent: [] as Record<string, unknown>[],
+  targets: [] as unknown[],
 }));
 
 vi.mock('@/features/weekly-suggest/weekly-suggest-store', () => ({
@@ -31,6 +32,16 @@ vi.mock('./weekly-suggest-store', () => ({
   readWeeklySales: async (_db: unknown, input: { shopId: string; from: Date; to: Date }) => {
     state.salesReads.push(input);
     return state.sales[input.shopId] ?? { count: 0, amount: 0 };
+  },
+}));
+// 받는 사람은 샵마다 원장님 한 명과 매니저 한 명(고르기는 shop-recipients.db.test.ts가 실제 DB로 본다)
+vi.mock('./shop-recipients', () => ({
+  readShopRecipients: async (_db: unknown, target: { shopId: string }) => {
+    state.targets.push(target);
+    return [
+      { userId: `${target.shopId}-owner`, isOwner: true },
+      { userId: `${target.shopId}-manager`, isOwner: false },
+    ];
   },
 }));
 vi.mock('./notify', () => ({
@@ -65,6 +76,7 @@ beforeEach(() => {
   state.salesReads = [];
   state.suggestCalls = [];
   state.sent = [];
+  state.targets = [];
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -73,7 +85,7 @@ afterEach(() => {
 });
 
 describe('문구와 주소', () => {
-  it('권할 매물이 있으면 지난주 판매 한 줄과 골라 둔 수, 누르면 권유를 채워 여는 등록 화면', () => {
+  it('권할 매물이 있으면 지난주 판매 한 줄과 골라 둔 수, 누르면 권유를 채워 여는 등록 화면. 매니저 문구에는 판매가 없다', () => {
     expect(
       weeklySuggestMessage('suggested', {
         itemCount: 3,
@@ -83,6 +95,7 @@ describe('문구와 주소', () => {
       title: '이번 주 빈 시간을 올려 보세요',
       body: '지난주 판매 12건·1,234,500원. 잘 팔린 시간으로 매물 3개를 골라 뒀어요',
       url: '/owner/slots/new?from=weekly-suggest',
+      staff: { body: '잘 팔린 시간으로 매물 3개를 골라 뒀어요' },
     });
   });
 
@@ -127,12 +140,8 @@ describe('문구와 주소', () => {
 });
 
 describe('sendWeeklySuggestions', () => {
-  it('샵마다 권유를 계산해 권할 것이 있는 샵의 원장님에게 보내고 개수를 돌려준다', async () => {
-    state.shops = [
-      { shopId: 's-suggested', ownerUserId: 'u-1' },
-      { shopId: 's-new', ownerUserId: 'u-2' },
-      { shopId: 's-full', ownerUserId: 'u-3' },
-    ];
+  it('샵마다 권유를 계산해 권할 것이 있는 샵의 원장님·매니저에게 보내고 샵 개수를 돌려준다(지난주 판매는 원장님에게만, S-415)', async () => {
+    state.shops = [{ shopId: 's-suggested' }, { shopId: 's-new' }, { shopId: 's-full' }];
     state.suggestions = {
       's-suggested': { status: 'suggested', weekStart: '2026-11-30', items: [ITEM, ITEM] },
       's-new': { status: 'no_history' },
@@ -162,41 +171,58 @@ describe('sendWeeklySuggestions', () => {
     // 샵 몇 곳을 같이 처리해서 보내는 순서는 정해지지 않는다
     const byUser = (a: Record<string, unknown>, b: Record<string, unknown>) =>
       String(a.userId).localeCompare(String(b.userId));
+    const suggested = {
+      accountType: 'owner',
+      event: WEEKLY_SUGGEST_EVENT,
+      dedupeKey: 'slot.weekly_suggest:2026-11-30:s-suggested',
+      title: '이번 주 빈 시간을 올려 보세요',
+      url: '/owner/slots/new?from=weekly-suggest',
+    };
+    const noHistory = {
+      accountType: 'owner',
+      event: WEEKLY_SUGGEST_EVENT,
+      dedupeKey: 'slot.weekly_suggest:2026-11-30:s-new',
+      title: '이번 주 빈 시간을 올려 보세요',
+      body: '비어 있는 시간을 할인 매물로 올려 보세요',
+      url: '/owner/slots/new',
+    };
     expect([...state.sent].sort(byUser)).toEqual([
+      { ...noHistory, userId: 's-new-manager' },
+      { ...noHistory, userId: 's-new-owner' },
       {
-        userId: 'u-1',
-        accountType: 'owner',
-        event: WEEKLY_SUGGEST_EVENT,
-        dedupeKey: 'slot.weekly_suggest:2026-11-30:s-suggested',
-        title: '이번 주 빈 시간을 올려 보세요',
-        body: '지난주 판매 4건·56,000원. 잘 팔린 시간으로 매물 2개를 골라 뒀어요',
-        url: '/owner/slots/new?from=weekly-suggest',
+        ...suggested,
+        userId: 's-suggested-manager',
+        body: '잘 팔린 시간으로 매물 2개를 골라 뒀어요',
       },
       {
-        userId: 'u-2',
-        accountType: 'owner',
-        event: WEEKLY_SUGGEST_EVENT,
-        dedupeKey: 'slot.weekly_suggest:2026-11-30:s-new',
-        title: '이번 주 빈 시간을 올려 보세요',
-        body: '비어 있는 시간을 할인 매물로 올려 보세요',
-        url: '/owner/slots/new',
+        ...suggested,
+        userId: 's-suggested-owner',
+        body: '지난주 판매 4건·56,000원. 잘 팔린 시간으로 매물 2개를 골라 뒀어요',
       },
     ]);
+    // 샵 전체 알림이라 디자이너를 고르지 않는다(매니저가 아닌 디자이너 계정에는 가지 않는다)
+    expect(state.targets).toHaveLength(2);
+    expect(state.targets).toEqual(
+      expect.arrayContaining([
+        { shopId: 's-suggested', designerIds: [] },
+        { shopId: 's-new', designerIds: [] },
+      ]),
+    );
   });
 
   it('일요일 밤에 불러도 그 주(월요일 시작)로 센다', async () => {
-    state.shops = [{ shopId: 's-new', ownerUserId: 'u-2' }];
+    state.shops = [{ shopId: 's-new' }];
     state.suggestions = { 's-new': { status: 'no_history' } };
     // 2026-12-06(일) 23:30 한국 시각
     await sendWeeklySuggestions(db, new Date('2026-12-06T14:30:00Z'));
-    expect(state.sent).toMatchObject([{ dedupeKey: 'slot.weekly_suggest:2026-11-30:s-new' }]);
+    expect(state.sent).toMatchObject([
+      { dedupeKey: 'slot.weekly_suggest:2026-11-30:s-new' },
+      { dedupeKey: 'slot.weekly_suggest:2026-11-30:s-new' },
+    ]);
   });
 
   it('한 샵에서 실패해도 나머지 샵은 보내고 실패를 센다', async () => {
-    state.shops = [
-      { shopId: 's-broken', ownerUserId: 'u-1' },
-      { shopId: 's-new', ownerUserId: 'u-2' },
-    ];
+    state.shops = [{ shopId: 's-broken' }, { shopId: 's-new' }];
     state.suggestions = { 's-broken': new Error('db down'), 's-new': { status: 'no_history' } };
     expect(await sendWeeklySuggestions(db, MONDAY_10)).toEqual({
       shops: 2,
@@ -204,7 +230,7 @@ describe('sendWeeklySuggestions', () => {
       nothingToSuggest: 0,
       failed: 1,
     });
-    expect(state.sent).toMatchObject([{ userId: 'u-2' }]);
+    expect(state.sent).toMatchObject([{ userId: 's-new-owner' }, { userId: 's-new-manager' }]);
   });
 
   it('받을 샵이 없으면 아무것도 보내지 않는다', async () => {

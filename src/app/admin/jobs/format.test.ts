@@ -105,6 +105,26 @@ describe('처리 개수', () => {
     ).toEqual({ kind: 'idle' });
   });
 
+  it.each(CRON_JOBS)('%s: 전체 점검(A-117)이라 쉰 실행은 쉬었다고 보여 준다', (job) => {
+    expect(summaryView(job, { paused: true })).toEqual(
+      lines([null, ok('서비스 점검 중이라 쉬었어요')]),
+    );
+  });
+
+  it("결제 정리: '결제만 멈춤'(A-117) 중이면 주문·취소 정리를 쉬었다고 보여 준다", () => {
+    expect(summaryView('payments-sweep', { paused: true, windowHolds: 1 })).toEqual(
+      lines(
+        ['서비스 점검', ok('주문·취소 정리를 쉬었어요')],
+        ['시간대 칸', ok('결제 없이 끝나 닫음 1개')],
+      ),
+    );
+    // 모양을 모르는 값이면 기록 그대로
+    expect(summaryView('payments-sweep', { paused: 'yes', windowHolds: 0 })).toEqual({
+      kind: 'raw',
+      text: '{"paused":"yes","windowHolds":0}',
+    });
+  });
+
   it('리마인드: 보내기 실패와 만료 알림 실패는 빨간색', () => {
     expect(
       summaryView('reminders', {
@@ -273,6 +293,39 @@ describe('처리 개수', () => {
       kind: 'raw',
       text: '{"items":"x"}',
     });
+  });
+
+  it('등록증 다시 가리기: 한 줄, 다시 받아야 하는 것은 빨간색이 아니고 처리 실패만 빨간색', () => {
+    expect(
+      summaryView('business-doc-waits', {
+        tried: 1,
+        finished: 1,
+        waiting: 2,
+        gaveUp: 3,
+        dropped: 4,
+        failed: 5,
+      }),
+    ).toEqual(
+      lines([
+        null,
+        ok('다시 확인 1개'),
+        ok('확인 끝 1개'),
+        ok('더 기다림 2개'),
+        ok('다시 받아야 함 3개'),
+        ok('안 쓰는 파일 지움 4개'),
+        bad('처리 실패 5건'),
+      ]),
+    );
+    expect(
+      summaryView('business-doc-waits', {
+        tried: 0,
+        finished: 0,
+        waiting: 0,
+        gaveUp: 0,
+        dropped: 0,
+        failed: 0,
+      }),
+    ).toEqual({ kind: 'idle' });
   });
 
   it('새 매물 알림: 붙은 일마다 한 줄, 밤 시간, 등록증 목록 실패, 탈퇴 지우기 실패, 문의 정리', () => {

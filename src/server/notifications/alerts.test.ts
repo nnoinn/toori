@@ -11,6 +11,9 @@ const state = vi.hoisted(() => ({
   notifyError: null as Error | null,
   keptRows: [] as unknown[],
   keptReads: [] as unknown[],
+  recipients: [] as unknown[],
+  targets: [] as unknown[],
+  windowDesignerIds: [] as string[],
 }));
 
 vi.mock('next/server', () => ({
@@ -25,6 +28,14 @@ vi.mock('@/server/slot-windows/store', () => ({
     return state.keptRows;
   },
 }));
+// 누구를 고르는지는 shop-recipients.db.test.ts가 실제 DB로 본다
+vi.mock('./shop-recipients', () => ({
+  readShopRecipients: async (_db: unknown, target: unknown) => {
+    state.targets.push(target);
+    return state.recipients;
+  },
+  readWindowDesignerIds: async () => state.windowDesignerIds,
+}));
 vi.mock('./notify', () => ({
   notify: async (_db: unknown, input: unknown) => {
     if (state.notifyError) throw state.notifyError;
@@ -38,10 +49,12 @@ const {
   notifyAgreedCancelResult,
   notifyInquiryAnswered,
   notifyKeptWindowSlotsReleased,
+  notifyMemberDisconnected,
   notifyMemberJoined,
   notifyMemberLeft,
   notifyMemberManagerChanged,
   notifyMemberRemoved,
+  notifyMembersShopClosed,
   notifyNoShow,
   notifyNoShowReversed,
   notifyOptionRefundEscalated,
@@ -65,6 +78,7 @@ const {
   notifyWindowForceClosed,
   optionSkippedCustomerBody,
   sendAgreedCancelResult,
+  sendDocReissueRequest,
   sendOptionRefundEscalated,
   sendOptionRefundUnanswered,
   visitRecordedByAdminBody,
@@ -90,7 +104,10 @@ beforeEach(() => {
   state.notifyError = null;
   state.row = {
     customerUserId: 'customer-user',
+    // 매물·예약 알림은 shopId·designerId로 받는 사람을 고르고, 원장님에게만 가는 알림(정산·심사·게시 멈춤·계정)은 이 값을 쓴다
     ownerUserId: 'owner-user',
+    shopId: 'shop-1',
+    designerId: 'designer-1',
     code: '123456789012',
     shopName: '샘플 헤어',
     menuName: '커트',
@@ -101,6 +118,9 @@ beforeEach(() => {
   };
   state.keptRows = [];
   state.keptReads = [];
+  state.recipients = [{ userId: 'owner-user', isOwner: true }];
+  state.targets = [];
+  state.windowDesignerIds = [];
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -200,24 +220,36 @@ describe('W16 ② 알림(#131 표 문구·주소)', () => {
     url: '/reservations/r-1',
   };
 
-  it('고객 취소: 시작 전이면 원장님에게만 재등록 화면으로', async () => {
+  it('고객 취소: 시작까지 20분 넘게 남았으면 원장님에게만 재등록 화면으로', async () => {
     notifyReservationCancelled(db, 'r-1', { by: 'customer', now: BEFORE_START });
     expect(state.notified).toEqual([]);
     await runAfterTasks();
     expect(state.notified).toEqual([RELIST_ALERT]);
   });
 
-  it('시작 시각이 됐거나 지났으면 재등록할 수 없어서 원장님에게 예약 상세로(재등록 화면 START_PASSED와 같은 기준)', async () => {
-    const start = new Date('2026-11-05T06:00:00.000Z');
-    notifyReservationCancelled(db, 'r-1', { by: 'customer', now: start });
-    await runAfterTasks();
-    expect(state.notified).toEqual([OWNER_CANCELLED_ALERT]);
-  });
+  // 시작은 06:00Z. 원장님은 시작까지 20분 넘게 남은 매물만 다시 올릴 수 있다(12/22 nnoinn, #931)
+  it.each([
+    ['20분 1초 남음', '2026-11-05T05:39:59.000Z', RELIST_ALERT],
+    ['딱 20분 남음', '2026-11-05T05:40:00.000Z', OWNER_CANCELLED_ALERT],
+    ['시작 시각', '2026-11-05T06:00:00.000Z', OWNER_CANCELLED_ALERT],
+    ['시작이 지남', '2026-11-05T07:00:00.000Z', OWNER_CANCELLED_ALERT],
+  ])(
+    '시작까지 20분 이하로 남았거나 지났으면 재등록할 수 없어서 원장님에게 예약 상세로: %s',
+    async (_name, now, expected) => {
+      notifyReservationCancelled(db, 'r-1', { by: 'customer', now: new Date(now) });
+      await runAfterTasks();
+      expect(state.notified).toEqual([expected]);
+    },
+  );
 
   it('운영자 취소: 원장님 알림에 더해 고객에게도 그 예약 상세로(시작 전·뒤 모두)', async () => {
     notifyReservationCancelled(db, 'r-1', { by: 'admin', now: BEFORE_START });
     await runAfterTasks();
-    expect(state.notified).toEqual([RELIST_ALERT, CUSTOMER_CANCELLED_ALERT]);
+    // 원장님 쪽은 받는 사람을 먼저 읽어서 둘의 순서는 정해지지 않는다
+    expect(state.notified).toHaveLength(2);
+    expect(state.notified).toEqual(
+      expect.arrayContaining([RELIST_ALERT, CUSTOMER_CANCELLED_ALERT]),
+    );
 
     state.afterTasks = [];
     state.notified = [];
@@ -226,7 +258,10 @@ describe('W16 ② 알림(#131 표 문구·주소)', () => {
       now: new Date('2026-11-05T07:00:00.000Z'),
     });
     await runAfterTasks();
-    expect(state.notified).toEqual([OWNER_CANCELLED_ALERT, CUSTOMER_CANCELLED_ALERT]);
+    expect(state.notified).toHaveLength(2);
+    expect(state.notified).toEqual(
+      expect.arrayContaining([OWNER_CANCELLED_ALERT, CUSTOMER_CANCELLED_ALERT]),
+    );
   });
 
   it('노쇼: 고객에게 그 예약 상세로', async () => {
@@ -284,6 +319,32 @@ describe('W16 ② 알림(#131 표 문구·주소)', () => {
         title: '입점이 반려됐어요',
         body: '이유를 확인하고 다시 신청해 주세요',
         url: '/owner',
+      },
+    ]);
+  });
+
+  it('등록증 다시 발급(A-115, #907): 승인 전에는 다시 올려 달라고, 승인된 샵은 카카오톡 채널로 보내 달라고 올린 등록증마다 한 번', async () => {
+    const uploadedAt = new Date('2026-12-14T00:00:00.000Z');
+    const shop = { shopId: 'shop-1', ownerUserId: 'owner-user', uploadedAt };
+    await sendDocReissueRequest(db, { ...shop, approved: false });
+    await sendDocReissueRequest(db, { ...shop, approved: true });
+    const sent = {
+      userId: 'owner-user',
+      accountType: 'owner',
+      event: 'shop.doc_reissue',
+      dedupeKey: 'shop.doc_reissue:owner:shop-1:2026-12-14T00:00:00.000Z',
+      url: '/owner/settings/business',
+    };
+    expect(state.notified).toEqual([
+      {
+        ...sent,
+        title: '사업자등록증을 다시 올려 주세요',
+        body: '[홈택스]에서 [사업자등록증]을 다시 발급해서 올려 주세요.',
+      },
+      {
+        ...sent,
+        title: '사업자등록증을 다시 보내 주세요',
+        body: '[홈택스]에서 [사업자등록증]을 다시 발급해서 투리 카카오톡 채널로 보내 주세요.',
       },
     ]);
   });
@@ -360,7 +421,7 @@ describe('W16 ② 알림(#131 표 문구·주소)', () => {
     await runAfterTasks();
     expect(state.notified).toEqual([]);
 
-    state.row = { customerUserId: 'customer-user', ownerUserId: 'owner-user', slotId: 's' };
+    state.row = { customerUserId: 'customer-user', shopId: 'shop-1', slotId: 's' };
     state.notifyError = new Error('push down');
     notifyNoShow(db, 'r-1');
     await expect(runAfterTasks()).resolves.toBeDefined();
@@ -373,7 +434,8 @@ describe('notifyKeptWindowSlotsReleased', () => {
     state.keptRows = [
       {
         slotId: 'slot-7',
-        ownerUserId: 'owner-user',
+        shopId: 'shop-1',
+        designerId: null,
         menuName: '커트',
         startAt: new Date('2026-11-14T05:00:00.000Z'),
         endAt: new Date('2026-11-14T06:00:00.000Z'),
@@ -400,7 +462,8 @@ describe('notifyKeptWindowSlotsReleased', () => {
     state.keptRows = [
       {
         slotId: 'slot-late',
-        ownerUserId: 'owner-user',
+        shopId: 'shop-1',
+        designerId: null,
         menuName: '커트',
         // 한국 시간 11/14(토) 23:00 ~ 11/15 01:00
         startAt: new Date('2026-11-14T14:00:00.000Z'),
@@ -1192,5 +1255,193 @@ describe('매니저 변경·내보내기·나가기 (S-415, #898)', () => {
       { ...base, body: '매니저 연결이 끝났어요', url: '/owner/settings/designers' },
     ]);
     expect(await sentBy(null, left)).toEqual([]);
+  });
+
+  it('원장님이 탈퇴하면 연결이 끝난 서브관리자마다 한 번씩 알린다. 끝난 연결이 없으면 보내지 않는다(MEMBER-15)', async () => {
+    const closed = (memberIds: string[]) => () => notifyMembersShopClosed(db, memberIds);
+    const sent = (memberId: string) => ({
+      userId: 'staff-user',
+      accountType: 'owner',
+      event: 'member.shop_closed',
+      dedupeKey: `member.shop_closed:owner:${memberId}`,
+      title: '샘플 헤어 연결이 끝났어요',
+      body: '샵이 투리를 탈퇴해서 연결이 끝났어요',
+      url: '/owner',
+    });
+    const ended = { ...ROW, endedAt: changedAt };
+    expect(await sentBy(ended, closed(['member-1', 'member-2']))).toEqual([
+      sent('member-1'),
+      sent('member-2'),
+    ]);
+    expect(await sentBy(ended, closed([]))).toEqual([]);
+    expect(await sentBy(null, closed(['member-1']))).toEqual([]);
+  });
+
+  it('운영자가 끊으면 그 사람과 원장님에게 연결 하나에 한 번씩 알린다. 운영자 메모 대신 문의할 곳을 알려 준다', async () => {
+    const disconnected = () => notifyMemberDisconnected(db, 'member-1');
+    const ended = { ...ROW, endedAt: changedAt };
+    const toStaff = {
+      userId: 'staff-user',
+      accountType: 'owner',
+      event: 'member.disconnected',
+      dedupeKey: 'member.disconnected:owner:member-1',
+      title: '샘플 헤어 연결이 끝났어요',
+      body: '운영자가 연결을 끝냈어요. 문의는 투리 카카오톡 채널로 해 주세요',
+      url: '/owner',
+    };
+    const toOwner = {
+      userId: 'owner-user',
+      accountType: 'owner',
+      event: 'member.staff_disconnected',
+      dedupeKey: 'member.staff_disconnected:owner:member-1',
+      title: '운영자가 김민지님의 연결을 끝냈어요',
+      body: '민지 디자이너를 숨길지 정해 주세요. 문의는 투리 카카오톡 채널로 해 주세요',
+      url: '/owner/settings/designers',
+    };
+    expect(await sentBy(ended, disconnected)).toEqual([toStaff, toOwner]);
+    expect(await sentBy({ ...ended, designerName: null, isManager: true }, disconnected)).toEqual([
+      toStaff,
+      { ...toOwner, body: '매니저 연결이 끝났어요. 문의는 투리 카카오톡 채널로 해 주세요' },
+    ]);
+    expect(await sentBy(null, disconnected)).toEqual([]);
+  });
+});
+
+describe('샵 알림 받는 사람 (S-415, 연결 35, MEMBER-16)', () => {
+  const REQUEST = { reservationId: 'r-1', requestId: 'q-1' };
+  /** 매물·예약 알림: 그 매물의 디자이너·원장님·매니저가 받는다 */
+  const SLOT_ALERTS: Record<string, () => unknown> = {
+    '새 예약': () => notifyReservationConfirmed(db, 'r-1'),
+    '손님 취소': () => notifyReservationCancelled(db, 'r-1', { by: 'customer', now: new Date(0) }),
+    '운영자 취소': () => notifyReservationCancelled(db, 'r-1', { by: 'admin', now: new Date(0) }),
+    '예약 무효': () =>
+      notifyReservationVoided(db, 'r-1', { refundAmount: 14_000, couponReturned: false }),
+    '원장님 사정 취소(운영자)': () => notifyOwnerFaultCancelledByAdmin(db, 'r-1'),
+    '방문 처리(운영자)': () =>
+      notifyVisitRecordedByAdmin(db, 'r-1', 'visited', {
+        skippedOptionNames: ['기장 추가'],
+        rejectedOptionNames: ['클리닉'],
+      }),
+    '노쇼 되돌리기': () => notifyNoShowReversed(db, 'r-1'),
+    '옵션 환불 신청': () =>
+      notifyOptionRefundRequested(db, { ...REQUEST, optionNames: ['클리닉'] }),
+    '옵션 환불 답(운영자)': () =>
+      notifyOptionRefundAnsweredByAdmin(db, {
+        ...REQUEST,
+        refundedOptionNames: ['기장 추가'],
+        rejectedOptionNames: ['클리닉'],
+      }),
+    '옵션 환불 답 없음': () => sendOptionRefundUnanswered(db, REQUEST),
+    '합의 후 취소 결과': () => sendAgreedCancelResult(db, { ...REQUEST, result: 'agreed' }),
+    '매물 마감(운영자)': () => notifySlotForceClosed(db, 'slot-1'),
+  };
+  const SLOT_ALERT_CASES = Object.entries(SLOT_ALERTS);
+  const send = async (alert: () => unknown) => {
+    await alert();
+    await runAfterTasks();
+  };
+  const ownerSide = () =>
+    (
+      state.notified as { userId: string; accountType: string; title: string; body: string }[]
+    ).filter((sent) => sent.accountType === 'owner');
+
+  beforeEach(() => {
+    state.recipients = [
+      { userId: 'owner-user', isOwner: true },
+      { userId: 'designer-user', isOwner: false },
+    ];
+  });
+
+  it.each(SLOT_ALERT_CASES)(
+    '%s: 그 매물의 샵과 디자이너로 고르고, 서브관리자 알림에는 정산·패널티 말이 없다',
+    async (_name, alert) => {
+      await send(alert);
+      expect(state.targets).toEqual([{ shopId: 'shop-1', designerIds: ['designer-1'] }]);
+      expect(ownerSide().map((sent) => sent.userId)).toEqual(['owner-user', 'designer-user']);
+      const [, staff] = ownerSide();
+      expect(`${staff.title} ${staff.body}`).not.toMatch(/정산|패널티|요청하신/);
+      expect(staff.body).not.toBe('');
+    },
+  );
+
+  it.each(SLOT_ALERT_CASES)(
+    '%s: 정하지 않음 매물이면 디자이너 없이 고른다(원장님·매니저만)',
+    async (_name, alert) => {
+      state.row = { ...(state.row as object), designerId: null };
+      await send(alert);
+      expect(state.targets).toEqual([{ shopId: 'shop-1', designerIds: [] }]);
+    },
+  );
+
+  it('정산·패널티 말을 뺀 자리에도 무엇을 바꿨는지는 그대로 알린다', async () => {
+    const staffMessage = async (alert: () => unknown) => {
+      state.afterTasks = [];
+      state.notified = [];
+      await send(alert);
+      const [, { title, body }] = ownerSide();
+      return { title, body };
+    };
+    expect(await staffMessage(SLOT_ALERTS['예약 무효'])).toEqual({
+      title: '예약이 무효 처리됐어요',
+      body: expect.stringMatching(/^예약번호 [\d-]+$/),
+    });
+    expect(await staffMessage(SLOT_ALERTS['원장님 사정 취소(운영자)'])).toEqual({
+      title: '운영자가 원장님 사정으로 예약을 취소했어요',
+      body: '커트 · 11/5(목) 15:00',
+    });
+    expect(await staffMessage(SLOT_ALERTS['방문 처리(운영자)'])).toEqual({
+      title: '운영자가 예약을 방문으로 처리했어요',
+      body: '커트 · 11/5(목) 15:00. 하지 않은 옵션: 기장 추가. 환불 신청을 거절한 옵션: 클리닉',
+    });
+    expect(await staffMessage(SLOT_ALERTS['옵션 환불 답(운영자)'])).toEqual({
+      title: '운영자가 옵션 환불 신청에 답했어요',
+      body: '커트 · 11/5(목) 15:00. 돌려준 옵션: 기장 추가. 거절한 옵션: 클리닉',
+    });
+  });
+
+  it('시간대 마감은 든 서비스의 디자이너 모두, 남긴 칸이 닫힌 알림은 그 칸의 디자이너로 고른다', async () => {
+    state.windowDesignerIds = ['designer-1', 'designer-2'];
+    state.row = {
+      shopId: 'shop-1',
+      startAt: new Date('2026-11-05T04:00:00.000Z'),
+      endAt: new Date('2026-11-05T09:00:00.000Z'),
+      noticeCode: 'other',
+    };
+    await send(() => notifyWindowForceClosed(db, 'window-1'));
+    expect(state.targets).toEqual([
+      { shopId: 'shop-1', designerIds: ['designer-1', 'designer-2'] },
+    ]);
+
+    state.afterTasks = [];
+    state.targets = [];
+    state.keptRows = [
+      {
+        slotId: 'slot-7',
+        shopId: 'shop-2',
+        designerId: 'designer-3',
+        menuName: '커트',
+        startAt: new Date('2026-11-14T05:00:00.000Z'),
+        endAt: new Date('2026-11-14T06:00:00.000Z'),
+      },
+    ];
+    await send(() => notifyKeptWindowSlotsReleased(db, ['slot-7']));
+    expect(state.targets).toEqual([{ shopId: 'shop-2', designerIds: ['designer-3'] }]);
+  });
+
+  it('정산 보류·계좌·입점 심사·게시 멈춤 알림은 원장님에게만 간다', async () => {
+    const changedAt = new Date('2026-11-05T06:00:00.000Z');
+    for (const alert of [
+      () => notifySettlementHeld(db, 'hold-1'),
+      () => notifySettlementReleased(db, 'hold-1'),
+      () => notifyPayoutAccountChanged(db, { shopId: 'shop-1', changeId: 'change-1' }),
+      () =>
+        notifyShopReviewed(db, { shopId: 'shop-1', decision: 'approve', reviewedAt: changedAt }),
+      () => notifyPublishPauseChanged(db, { shopId: 'shop-1', paused: false, changedAt }),
+    ]) {
+      alert();
+    }
+    await runAfterTasks();
+    expect(ownerSide().map((sent) => sent.userId)).toEqual(Array(5).fill('owner-user'));
+    expect(state.targets).toEqual([]);
   });
 });

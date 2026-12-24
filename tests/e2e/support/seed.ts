@@ -11,7 +11,8 @@ import { HOLD_MINUTES } from '@/server/policy/slot-time';
 import { DESIGNER_SEED_SHOP_KEYS } from '../../../scripts/seed-data.mjs';
 
 /** 시드 계정(scripts/seed-data.mjs SEED_ACCOUNTS). 고객 A는 시드가 다른 매물 하나를 홀딩해 두므로 홀딩 흐름에는 B를 쓴다 */
-export type SeedAccount = 'customer-a' | 'customer-b' | 'customer-c' | 'owner-a' | 'owner-l';
+export type SeedAccount =
+  'customer-a' | 'customer-b' | 'customer-c' | 'owner-a' | 'owner-l' | 'admin-a';
 
 const SEED_EMAIL_DOMAIN = 'seed.test';
 /**
@@ -75,7 +76,17 @@ export async function signInAs(
   {
     onboardingSeen = true,
     ratingPromptSeen = true,
-  }: { onboardingSeen?: boolean; ratingPromptSeen?: boolean } = {},
+    mode = account.startsWith('owner')
+      ? 'owner'
+      : account.startsWith('admin')
+        ? 'admin'
+        : 'customer',
+  }: {
+    onboardingSeen?: boolean;
+    ratingPromptSeen?: boolean;
+    /** 어느 쪽으로 로그인할지. 기본은 계정 이름대로(owner-…는 원장님, admin-…은 운영자 쪽). 시드 고객 로그인을 원장님 쪽으로 열 때 'owner'(초대 받기, S-415) */
+    mode?: 'customer' | 'owner' | 'admin';
+  } = {},
 ) {
   const email = `${account}@${SEED_EMAIL_DOMAIN}`;
   const { data, error } = await adminClient().auth.admin.generateLink({ type: 'magiclink', email });
@@ -97,7 +108,6 @@ export async function signInAs(
   // 세션 쿠키는 로그인 확인 뒤 조금 늦게 쓰인다
   await expect.poll(() => jar.size, { message: '로그인 쿠키' }).toBeGreaterThan(0);
 
-  const mode = account.startsWith('owner') ? 'owner' : 'customer';
   if (mode === 'customer') {
     await setOnboardingSeen(account, onboardingSeen);
     await setRatingPromptSeen(account, ratingPromptSeen);

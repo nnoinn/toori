@@ -90,11 +90,12 @@ export type MaskDeps = {
 export type MaskOutcome =
   /** 가렸고, 다시 읽어 안 보이는 것을 확인했다 */
   | { kind: 'masked'; file: AiFile }
-  /** 가렸는지 AI로 확인하지 못했다(AI 오류·한도, 또는 두 모델의 답이 다름). 운영자가 등록증을 열어 본다 */
+  /** 칠했지만 가려졌는지 AI로 확인하지 못했다(AI 오류·한도). 운영자가 등록증을 열어 본다 */
   | { kind: 'unchecked'; file: AiFile }
   /**
    * 가리지 못했다. retryable이면 AI를 부르지 못한 것이라 나중에 다시 하면 될 수 있고,
-   * 아니면 자리를 못 찾았거나 칠해도 보여서 다시 해도 같다(파일을 지우고 다시 올려 달라고 한다, 12/19 nnoinn)
+   * 아니면 자리를 못 찾았거나 칠해도 보이거나 두 모델의 답이 엇갈려서 다시 해도 같다
+   * (파일을 지우고 다시 발급해 달라고 한다, 12/19·12/22 nnoinn)
    */
   | { kind: 'failed'; retryable: boolean };
 
@@ -103,6 +104,7 @@ export type MaskOutcome =
  * 1. 그 자리를 칠하고 첫 모델로 다시 읽는다. 안 보이면 끝
  * 2. 아직 보이거나 쓸 수 있는 자리가 없으면 2차 모델이 원본에서 자리를 다시 찾아 칠하고, 2차 모델로 확인한다
  *    (첫 모델은 이 사진을 이미 한 번 틀렸으므로 확인도 2차 모델이 한다)
+ * 3. 2차 모델이 원본에 뒷자리가 없다고 하면 두 모델의 답이 엇갈린 것이라 가리지 못한 것으로 본다(12/22 nnoinn, #907)
  */
 export async function maskResidentNumber(
   deps: MaskDeps,
@@ -110,9 +112,8 @@ export async function maskResidentNumber(
 ): Promise<MaskOutcome> {
   const { ownerId, file } = input;
   const firstBoxes = usableBoxes(input.found);
-  let first: AiFile | null = null;
   if (firstBoxes.length > 0) {
-    first = await deps.paint(file, firstBoxes);
+    const first = await deps.paint(file, firstBoxes);
     const seen = await look(deps.check, ownerId, first);
     if (seen === null) return { kind: 'unchecked', file: first };
     if (!seen.residentNumberVisible) return { kind: 'masked', file: first };
@@ -121,9 +122,8 @@ export async function maskResidentNumber(
 
   const again = await look(deps.recheck, ownerId, file);
   if (again === null) return { kind: 'failed', retryable: true };
-  // 첫 모델은 보인다는데 2차 모델은 원본에도 없다고 한다. 어느 쪽이 맞는지 운영자가 본다
-  if (!again.residentNumberVisible) return { kind: 'unchecked', file: first ?? file };
-  const boxes = usableBoxes(again.residentNumberBoxes);
+  // 첫 모델은 보인다는데 2차 모델은 없다고 하면(엇갈림) 정말 보이는 원본일 수 있어 보관하지 않는다
+  const boxes = again.residentNumberVisible ? usableBoxes(again.residentNumberBoxes) : [];
   if (boxes.length === 0) return { kind: 'failed', retryable: false };
   const second = await deps.paint(file, boxes);
   const seen = await look(deps.recheck, ownerId, second);

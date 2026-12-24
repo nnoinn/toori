@@ -8,7 +8,7 @@ import { alertConditions, customers } from '@/db/schema';
 
 import { createTestCustomer } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
-import type { AlertConditionInput } from './alert-condition-rules';
+import type { ParsedAlertCondition } from './alert-condition-rules';
 import {
   deleteAlertConditionRow,
   insertAlertCondition,
@@ -17,24 +17,26 @@ import {
 } from './alert-condition-store';
 
 const MAX = 5;
-const FULL: AlertConditionInput = {
+const FULL: ParsedAlertCondition = {
   weekdays: [0, 6],
   timeRanges: ['morning', 'evening'],
+  minSalePrice: 10000,
   maxSalePrice: 30000,
   sigunguCode: '41271',
   category: 'nail_lash',
   minDiscountRate: 30,
 };
-const ONLY_AREA: AlertConditionInput = {
+const ONLY_AREA: ParsedAlertCondition = {
   weekdays: [],
   timeRanges: [],
+  minSalePrice: null,
   maxSalePrice: null,
   sigunguCode: '41273',
   category: null,
   minDiscountRate: null,
 };
 
-async function add(tx: TestTx, customerId: string, input: AlertConditionInput = ONLY_AREA) {
+async function add(tx: TestTx, customerId: string, input: ParsedAlertCondition = ONLY_AREA) {
   const outcome = await insertAlertCondition(tx, customerId, input, MAX);
   if (!outcome.ok) throw new Error(`조건을 더하지 못함: ${outcome.code}`);
   return outcome.condition;
@@ -131,6 +133,10 @@ describeDb('조건 알림 저장 (실제 DB)', () => {
       const updated = await updateAlertConditionRow(tx, me.customerId, mine.id, FULL);
       expect(updated).toMatchObject({ ...FULL, id: mine.id });
       expect(await readAlertConditions(tx, me.customerId)).toEqual([updated]);
+
+      // 비운 칸은 예전 값이 남지 않고 상관없음으로 돌아간다
+      const cleared = await updateAlertConditionRow(tx, me.customerId, mine.id, ONLY_AREA);
+      expect(cleared).toMatchObject({ ...ONLY_AREA, id: mine.id });
 
       expect(await updateAlertConditionRow(tx, me.customerId, theirs.id, FULL)).toBeNull();
       expect(await readAlertConditions(tx, other.customerId)).toEqual([theirs]);

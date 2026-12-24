@@ -153,7 +153,7 @@ test('동네를 고르기 전 첫 화면에는 홈 배너가 없고, 동네를 �
     // 화면 크기에 맞는 자리 하나에만 보인다(다른 자리는 숨어 있어 역할로 찾히지 않는다)
     await pickArea(page, pickButton);
     await expect(banner(page)).toHaveCount(1);
-    const side = page.getByRole('complementary', { name: '지도·관심 동네·관심 샵' });
+    const side = page.getByRole('complementary', { name: '지도·관심 동네·팔로우한 샵' });
     if (isMobile) {
       // 폰은 오른쪽 칸이 없고, 배너는 바로가기 바로 아래
       await expect(side).toBeHidden();

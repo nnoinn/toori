@@ -12,14 +12,21 @@ export const SLOT_PAGE_SIZE = 20;
 
 export type SlotCursor = {
   sort: SlotSort;
-  /** 마지막 매물의 정렬 값. near: 거리(m), discount: 할인율(%), imminent: 시작 시각(ISO) */
+  /**
+   * 마지막 매물의 정렬 값. near: 거리(m), discount: 할인율(%), imminent: 시작 시각(ISO),
+   * newest: 게시 시각(ISO), cheapest: 할인가(원)
+   */
   value: number | string;
   /** 마지막 매물 ID(같은 정렬 값끼리 순서) */
   id: string;
-  /** 거리순만: 마지막 줄의 샵 ID와 시작 시각(ISO). 같은 거리끼리 샵 → 시작 시각 순으로 놓아서(11/18) 같이 담는다 */
+  /** 거리순만: 마지막 줄의 샵 ID. 같은 거리끼리 샵으로 모아서(11/18) 같이 담는다 */
   shopId?: string;
+  /** 거리순·최신순·낮은 가격순: 마지막 줄의 시작 시각(ISO). 같은 값끼리 시작이 빠른 순으로 놓아서 같이 담는다 */
   startAt?: string;
 };
+
+/** DB 정수 칸(int4)의 가장 큰 값. 넘는 값을 넣으면 조회가 오류로 끝난다 */
+const DB_INTEGER_MAX = 2_147_483_647;
 
 // 정렬을 더하면 여기에도 그 정렬의 모양을 더한다
 const cursorSchema = z.discriminatedUnion('sort', [
@@ -33,6 +40,18 @@ const cursorSchema = z.discriminatedUnion('sort', [
   }),
   z.object({ sort: z.literal('discount'), value: z.number().int().min(0).max(100), id: z.uuid() }),
   z.object({ sort: z.literal('imminent'), value: z.iso.datetime({ offset: true }), id: z.uuid() }),
+  z.object({
+    sort: z.literal('newest'),
+    value: z.iso.datetime({ offset: true }),
+    id: z.uuid(),
+    startAt: z.iso.datetime({ offset: true }),
+  }),
+  z.object({
+    sort: z.literal('cheapest'),
+    value: z.number().int().min(0).max(DB_INTEGER_MAX),
+    id: z.uuid(),
+    startAt: z.iso.datetime({ offset: true }),
+  }),
 ]);
 
 export function encodeCursor(cursor: SlotCursor): string {

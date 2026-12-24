@@ -35,7 +35,7 @@ export function withSlotInterest(
 
 /**
  * 저장 실패 뒤 할 일. 로그인 안 함·원장님 모드는 고객 로그인으로, 고객 계정이 없으면 약관 동의로 보내고
- * 보던 화면으로 돌아온다(매물 상세 [관심 샵]·[관심 매물]과 같다). 그 밖에는 안내를 띄운다
+ * 보던 화면으로 돌아온다(매물 상세 [팔로우]·[관심 매물]과 같다). 그 밖에는 안내를 띄운다
  */
 export function slotInterestFailureStep(
   code: string,

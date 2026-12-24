@@ -15,6 +15,7 @@ import { ok, type Result } from '@/lib/result';
 import { recordAdminAction } from '@/server/admin/action-store';
 import { toAdminReason } from '@/server/admin/reason';
 import { requireAdmin } from '@/server/auth';
+import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
 import { notifyOptionRefundAnsweredByAdmin } from '@/server/notifications/alerts';
 import { optionIdsSchema } from '@/server/payments/options';
 import { OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
@@ -42,7 +43,8 @@ const answerSchema = z.object({
 
 /**
  * 넘어온 신청에 옵션마다 답한다. 신청한 옵션 중 refundOptionIds에 없는 것은 거절이다(이미 돌려준 옵션은 넣지 않아도 돌려줌).
- * 예약 줄을 잠그고 다시 봐서, 두 운영자가 같이 눌러도 한 번만 답한다(두 번째는 NOT_OPEN)
+ * 예약 줄을 잠그고 다시 봐서, 두 운영자가 같이 눌러도 한 번만 답한다(두 번째는 NOT_OPEN).
+ * 서비스 점검(A-117) 중이면 하나라도 돌려주는 답은 MAINTENANCE. 모두 거절하는 답은 받는다
  */
 export async function answerOptionRefundAsAdmin(input: {
   reservationId: string;
@@ -66,6 +68,10 @@ export async function answerOptionRefundAsAdmin(input: {
   const { reservationId, requestId, refundOptionIds } = parsed.data;
 
   const now = await getRequestNow();
+  if (refundOptionIds.length > 0) {
+    const pause = await getPaymentPause(now);
+    if (pause) return maintenanceFail(pause, now);
+  }
   const db = getDb();
   const saved = await db.transaction(async (tx) => {
     const target = await readOptionRefundRequestTarget(tx, reservationId, { lock: true });

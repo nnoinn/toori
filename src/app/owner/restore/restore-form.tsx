@@ -19,18 +19,22 @@ import {
 } from './restore-rules';
 
 /**
- * 원장님 [계정 되살리기] (#154 3장). 누르면 restoreOwner를 부르고, 되살리면 원장님 대시보드를 새로 연다
- * (원장님 화면 묶음이 새 계정 상태를 처음부터 읽게). 기한이 지났으면 [새로 가입하기], 되살릴 계정이 없으면 [계속하기].
+ * 원장님 [계정 되살리기] (#154 3장). 누르면 restoreOwner를 부르고, 되살리면 afterPath(원장님 대시보드, 초대 받기 화면에서
+ * 왔으면 그 초대 화면)를 새로 연다(원장님 화면 묶음이 새 계정 상태를 처음부터 읽게). 기한이 지났으면 [새로 가입하기],
+ * 되살릴 계정이 없으면 [계속하기](afterPath).
  * 다른 로그인으로 가려면 [로그아웃]. 고객 되살리기(정찬형)와 같은 순서다. PC 기준
  */
 export function OwnerRestoreForm({
   description,
   withdrawnAt,
   until,
+  afterPath = AFTER_RESTORE_PATH,
 }: {
   description: string;
   withdrawnAt: string;
   until: string;
+  /** 되살린 뒤 열 화면. 넘기지 않으면 원장님 대시보드 */
+  afterPath?: string;
 }) {
   const [outcome, setOutcome] = useState<Exclude<RestoreOutcome, { kind: 'done' }> | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -45,7 +49,7 @@ export function OwnerRestoreForm({
         if (result.kind === 'done') {
           setLeaving(true);
           // 되살리기 화면은 기록에서 빼서 뒤로 가기로 다시 보이지 않게 한다
-          window.location.replace(AFTER_RESTORE_PATH);
+          window.location.replace(afterPath);
         } else {
           setOutcome(result);
         }
@@ -85,7 +89,7 @@ export function OwnerRestoreForm({
               {RESTORE_TEXT.join}
             </Link>
           ) : outcome?.kind === 'gone' ? (
-            <Link href={AFTER_RESTORE_PATH} className={buttonVariants({ size: 'lg' })}>
+            <Link href={afterPath} className={buttonVariants({ size: 'lg' })}>
               {RESTORE_TEXT.continue}
             </Link>
           ) : (

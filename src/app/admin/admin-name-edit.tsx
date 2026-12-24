@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label';
 import { ADMIN_NAME_MAX_LENGTH } from '@/server/admin/admin-name';
 
 import { updateMyAdminNameAction } from './profile-actions';
+import { RESULT_UNKNOWN_MESSAGE } from './result-unknown';
 
 /**
  * 운영자 이름 정하기·바꾸기 창 (11/16 nnoinn, AUTH-14). 화면 위 오른쪽 프로필 메뉴(admin-profile-menu.tsx)의 [이름 바꾸기]가 연다.
@@ -38,12 +39,13 @@ export function AdminNameDialog({
     event.preventDefault();
     setMessage(null);
     startTransition(async () => {
-      const result = await updateMyAdminNameAction(value);
-      if (result.ok) {
-        onOpenChange(false);
-        return;
+      try {
+        const result = await updateMyAdminNameAction(value);
+        if (result.ok) onOpenChange(false);
+        else setMessage(result.error.message);
+      } catch {
+        setMessage(RESULT_UNKNOWN_MESSAGE);
       }
-      setMessage(result.error.message);
     });
   }
 
@@ -67,7 +69,8 @@ export function AdminNameDialog({
               autoFocus
               autoComplete="off"
               placeholder="예: 김투리"
-              aria-invalid={message ? true : undefined}
+              // 연결이 끊긴 것은 이름이 틀린 게 아니라서 칸을 빨갛게 하지 않는다
+              aria-invalid={message && message !== RESULT_UNKNOWN_MESSAGE ? true : undefined}
               onChange={(event) => setValue(event.target.value)}
             />
           </div>

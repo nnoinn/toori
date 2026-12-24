@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
+import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -13,17 +13,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { cn } from '@/lib/utils';
 import { SHOP_CATEGORIES, type ShopCategory } from '@/server/policy/catalog';
-import {
-  TARGET_NOTIFY_BODY_MAX,
-  TARGET_NOTIFY_RECIPIENTS_MAX,
-  TARGET_NOTIFY_TITLE_MAX,
-  TARGET_NOTIFY_URL_MAX,
-} from '@/server/policy/target-notify';
+import { TARGET_NOTIFY_RECIPIENTS_MAX } from '@/server/policy/target-notify';
 import { previewTargetNotification, sendTargetNotification } from '@/server/target-notify/admin';
 import { TARGET_NOTIFY_ERRORS } from '@/server/target-notify/errors';
 import {
@@ -32,46 +23,17 @@ import {
   type TargetAudience,
   type TargetKind,
   targetCategoryText,
-  targetInboxHref,
   targetNotifyMessage,
   targetRegionText,
 } from '@/server/target-notify/rules';
 
-import { targetNotifyHref } from './format';
+import { sentSummaryText, targetNotifyHref } from './format';
+import { Chip, KindPicker, MessageFields, MessagePreview, SEND_FAILED } from './notify-fields';
 import type { RegionOption } from './queries';
 
 type Account = { audience: TargetAudience; id: string; label: string };
 
 const AUDIENCES = Object.keys(TARGET_AUDIENCE_LABELS) as TargetAudience[];
-const KINDS = Object.keys(TARGET_KIND_LABELS) as TargetKind[];
-const FAILED = '처리하지 못했어요. 잠시 후 다시 시도해 주세요.';
-
-function Chip({
-  pressed,
-  disabled,
-  onClick,
-  children,
-}: {
-  pressed: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      disabled={disabled}
-      onClick={onClick}
-      className={cn(
-        'rounded-full px-3 py-1 text-sm ring-1 ring-foreground/10 disabled:cursor-not-allowed disabled:opacity-50',
-        pressed ? 'bg-primary text-primary-foreground' : 'bg-card hover:bg-muted',
-      )}
-    >
-      {children}
-    </button>
-  );
-}
 
 function toggle<T>(list: readonly T[], value: T): T[] {
   return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
@@ -88,9 +50,6 @@ export function TargetNotifyForm({
   account: Account | null;
 }) {
   const router = useRouter();
-  const titleId = useId();
-  const bodyId = useId();
-  const urlId = useId();
   const [audience, setAudience] = useState<TargetAudience>(account?.audience ?? 'customer');
   const [kind, setKind] = useState<TargetKind>('info');
   const [regionCodes, setRegionCodes] = useState<string[]>([]);
@@ -109,7 +68,7 @@ export function TargetNotifyForm({
     kind,
     regionCodes: [...regionCodes].sort(),
     categories,
-    accountId: account?.id ?? null,
+    accountIds: account ? [account.id] : null,
   };
   const message = targetNotifyMessage({
     ...filter,
@@ -144,7 +103,7 @@ export function TargetNotifyForm({
         if (result.ok) setPreview(result.data);
         else setError(result.error.message);
       } catch {
-        setError(FAILED);
+        setError(SEND_FAILED);
       }
     });
   }
@@ -163,14 +122,7 @@ export function TargetNotifyForm({
         });
         setConfirming(false);
         if (result.ok) {
-          const { count, pushCount } = result.data;
-          setDone(
-            `${count.toLocaleString('ko-KR')}명에게 보냈어요. 알림함에 들어갔고, ${
-              pushCount > 0
-                ? `푸시 알림을 켜 둔 ${pushCount.toLocaleString('ko-KR')}명은 푸시로도 받아요.`
-                : '푸시 알림을 켜 둔 사람은 없어요.'
-            }`,
-          );
+          setDone(sentSummaryText(result.data));
           setTitle('');
           setBody('');
           setUrl('');
@@ -182,7 +134,7 @@ export function TargetNotifyForm({
         }
       } catch {
         setConfirming(false);
-        setError(FAILED);
+        setError(SEND_FAILED);
       }
     });
   }
@@ -220,28 +172,11 @@ export function TargetNotifyForm({
           )}
         </fieldset>
 
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 text-sm font-medium">종류</legend>
-          <div className="flex gap-2">
-            {KINDS.map((value) => (
-              <Chip
-                key={value}
-                pressed={kind === value}
-                disabled={audience === 'owner' && value === 'ad'}
-                onClick={() => changeFilter(() => setKind(value))}
-              >
-                {TARGET_KIND_LABELS[value]}
-              </Chip>
-            ))}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {audience === 'owner'
-              ? '원장님에게는 정보성 알림만 보내요(광고성 정보 수신 동의를 받지 않아요).'
-              : kind === 'ad'
-                ? '광고성은 광고성 정보 수신에 동의한 고객에게만 가요. 제목 앞에 "(광고)", 본문 끝에 알림 끄는 방법이 붙고, 밤 9시~아침 8시에는 보낼 수 없어요.'
-                : '정보성은 서비스 안내처럼 광고가 아닌 알림이에요. 할인·이벤트 안내는 광고성으로 보내 주세요.'}
-          </p>
-        </fieldset>
+        <KindPicker
+          audience={audience}
+          kind={kind}
+          onChange={(next) => changeFilter(() => setKind(next))}
+        />
 
         {account ? null : (
           <fieldset className="flex flex-col gap-2">
@@ -294,51 +229,16 @@ export function TargetNotifyForm({
           </fieldset>
         )}
 
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={titleId}>제목</Label>
-          <Input
-            id={titleId}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            maxLength={TARGET_NOTIFY_TITLE_MAX}
-            placeholder="예: 이번 주말 빈 시간 할인 모아 보기"
-          />
-          <p className="text-xs text-muted-foreground">
-            {Array.from(title.trim()).length}/{TARGET_NOTIFY_TITLE_MAX}자
-          </p>
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={bodyId}>본문</Label>
-          <Textarea
-            id={bodyId}
-            value={body}
-            onChange={(event) => setBody(event.target.value)}
-            maxLength={TARGET_NOTIFY_BODY_MAX}
-            rows={3}
-          />
-          <p className="text-xs text-muted-foreground">
-            {Array.from(body.trim()).length}/{TARGET_NOTIFY_BODY_MAX}자
-          </p>
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={urlId}>누르면 열 주소 (선택)</Label>
-          <Input
-            id={urlId}
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            maxLength={TARGET_NOTIFY_URL_MAX}
-            placeholder={targetInboxHref(audience)}
-          />
-          <p className="text-xs text-muted-foreground">
-            투리 안 주소를 /부터 적어 주세요(예: /home). 비우면 받는 사람의 알림함이 열려요.
-          </p>
-        </div>
-
-        <div className="flex flex-col gap-1 rounded-lg bg-muted p-3 text-sm">
-          <p className="text-xs text-muted-foreground">받는 사람에게 이렇게 보여요</p>
-          <p className="font-medium">{message.title}</p>
-          <p className="whitespace-pre-line text-muted-foreground">{message.body}</p>
-        </div>
+        <MessageFields
+          audience={audience}
+          value={{ title, body, url }}
+          onChange={(next) => {
+            setTitle(next.title);
+            setBody(next.body);
+            setUrl(next.url);
+          }}
+        />
+        <MessagePreview message={message} />
 
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="outline" onClick={check} disabled={pending}>

@@ -2,7 +2,7 @@
 //   찍기:   npm run screenshot -- capture --as owner-a /owner /owner/slots/new
 //           npm run screenshot -- capture --email <내 로그인 이메일> --mode owner /owner
 //   올리기: npm run screenshot -- upload --pr 185 <사진 파일>...  (찍은 파일, 사용자가 대화창에 붙여 넣은 사진)
-// --as는 시드 계정(가짜 데이터)이라 레포에 올려도 안전하다. 레포가 공개라서 올리기 전에 Claude가 사진을 직접 열어
+// --as는 시드 계정(scripts/seed-data.mjs SEED_ACCOUNTS, 디자이너는 --as designer-jisu, 가짜 데이터)이라 레포에 올려도 안전하다. 레포가 공개라서 올리기 전에 Claude가 사진을 직접 열어
 // 진짜 이메일·전화번호·계좌번호가 없는지 확인한다. 있으면 올리지 않는다(CLAUDE.md "PR 작성 규칙").
 
 import { execFileSync } from 'node:child_process';
@@ -23,6 +23,8 @@ const VIEWPORT = { width: 1280, height: 800 };
 const LOAD_TIMEOUT_MS = 15000;
 // 공개 저장소에 올라가므로 사진만 받는다(다른 파일을 잘못 넘겨도 올라가지 않게)
 const IMAGE_FILE = /.(png|jpe?g|webp)$/i;
+// 원장님 쪽으로 들어가는 시드 계정 이름의 앞머리. 디자이너·매니저와 샵이 없는 계정도 원장님 쪽 계정이다(S-415)
+const OWNER_SIDE_KEY = /^(owner|designer|manager|noshop)-/;
 
 function flag(args, name) {
   const at = args.indexOf(name);
@@ -89,7 +91,7 @@ async function capture(args) {
   // 시드 계정 이름으로 모드를 고른다. 운영자 화면은 운영자 모드여야 열린다(#372, admin-a → admin)
   const mode =
     flag(args, '--mode') ??
-    (key?.startsWith('owner') ? 'owner' : key?.startsWith('admin') ? 'admin' : 'customer');
+    (OWNER_SIDE_KEY.test(key ?? '') ? 'owner' : key?.startsWith('admin') ? 'admin' : 'customer');
   const paths = positional(args).map(screenPath);
   if (paths.length === 0) throw new Error('찍을 화면 주소를 넣어 주세요. 예: /owner');
   const server = await fetch(BASE_URL).catch(() => null);

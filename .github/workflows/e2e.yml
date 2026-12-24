@@ -51,6 +51,14 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: E2E
         run: npx playwright test
+      - name: 매뉴얼 사진 남기기
+        # 운영자 이용 매뉴얼(A-114)의 사진. PR에서는 여기서 내려받아 볼 수 있고, main이면 아래 작업이 릴리스에 올린다
+        uses: actions/upload-artifact@v4
+        with:
+          name: manual-screens
+          path: manual-screens/
+          if-no-files-found: error
+          retention-days: 7
       - name: 실패 기록 올리기(사진·trace)
         if: failure()
         uses: actions/upload-artifact@v4
@@ -60,3 +68,24 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+  # main에 머지되면 새 사진을 릴리스에 덮어쓴다. 매뉴얼 화면이 이 주소의 사진을 보여 줘서, 손대지 않아도 늘 지금 화면이다(12/23 nnoinn)
+  manual-screens:
+    name: 매뉴얼 사진 올리기
+    if: github.event_name == 'push'
+    needs: e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # 릴리스에 파일을 올리는 권한은 이 작업에만 준다
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: manual-screens
+          path: manual-screens
+      - name: 릴리스 manual-screens에 덮어쓰기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload manual-screens manual-screens/*.png --clobber

@@ -4,6 +4,8 @@
 // 로그인·시각과 요청이 있어야 도는 Next.js 도구(쿠키·헤더·after·refresh)만 가짜로 바꾼다(tests/flows/fakes.ts).
 // 주소에 id가 들어가는 화면(예약 상세·매물 수정·다시 올리기)은 로그인한 원장님의 샵 id로 읽고, 찾지 못하면 404(notFound)다.
 
+import { randomUUID } from 'node:crypto';
+
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
@@ -23,6 +25,7 @@ import { selectOwnerReservation } from './(console)/reservations/reservation-det
 import {
   recordReservationVisit,
   requestReservationAgreedCancel,
+  respondReservationOptionRefund,
 } from './(console)/reservations/actions';
 import { saveBusinessInfo } from './(console)/settings/business/actions';
 import {
@@ -327,7 +330,7 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
     });
   });
 
-  it('예약 처리(방문·노쇼, 합의 후 취소 요청)는 다른 샵 예약이면 RESERVATION_NOT_FOUND이고 예약은 그대로다', async () => {
+  it('예약 처리(방문·노쇼, 합의 후 취소 요청, 옵션 환불 신청에 답하기)는 다른 샵 예약이면 RESERVATION_NOT_FOUND이고 예약은 그대로다', async () => {
     await withRollback(async (tx) => {
       flow.db = tx;
       flow.now = NOW;
@@ -346,6 +349,15 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
           reservationId: other.reservationId,
           reason: 'style_mismatch',
           reasonText: null,
+        }),
+      ).toMatchObject({ ok: false, error: { code: 'RESERVATION_NOT_FOUND' } });
+      // 받지 않은 옵션 환불 신청에 답하기(S-111 ③): 신청 id를 알아도 남의 샵 예약이면 찾지 못한다
+      expect(
+        await respondReservationOptionRefund({
+          reservationId: other.reservationId,
+          requestId: randomUUID(),
+          refundOptionIds: [],
+          rejectReason: '남의 샵 예약',
         }),
       ).toMatchObject({ ok: false, error: { code: 'RESERVATION_NOT_FOUND' } });
       expect(await snapshotOf(tx, other)).toEqual(before);

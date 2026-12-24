@@ -28,9 +28,11 @@ import type { ShopStatus } from '@/db/schema/shops';
 import { slotIsOnHold, slotStatusIs } from '@/features/slot-status/slot-status-sql';
 import { readMyActiveHold, releaseMyHold } from '@/server/payments/hold-store';
 import { OPTIONAL_CONSENT_TYPES } from '@/server/auth/account-store';
+import { endClosedShopStaffInDb, endWithdrawnMemberInDb } from '@/server/members/end-store';
 import { closeStaleWindowHolds } from '@/server/slot-windows/store';
+import { lockShopRow } from '@/server/slots/same-time';
 
-type Tx = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'delete'>;
+type Tx = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'delete' | 'execute'>;
 
 /** 고객 탈퇴 때 철회하는 선택 동의: 가입 때 받는 둘과 조건 알림의 '밤에도 받기'(C-604, 0032) */
 const CUSTOMER_TERMS_WITHDRAWN_ON_LEAVE = OPTIONAL_CONSENT_TYPES satisfies readonly TermsType[];
@@ -177,7 +179,7 @@ export async function closeShopOpenSlots(
 /**
  * 원장님 탈퇴(#154 본문 2장): 샵을 탈퇴(withdrawn)로, 계정을 탈퇴로 바꾸고, 원장님 푸시 구독을 지우고 탈퇴 기록을 남긴다.
  * 샵의 끝나지 않은 연결도 모두 끝낸다(S-415): 원장님 줄은 탈퇴, 서브관리자 줄은 샵 탈퇴(끝낸 사람은 원장님).
- * 매물 일괄 마감(closeShopOpenSlots)과 막는 이유 다시 세기가 끝난 뒤 부른다
+ * 매물 일괄 마감(closeShopOpenSlots)과 막는 이유 다시 세기가 끝난 뒤 부른다. 끝난 서브관리자 연결 id를 준다(그 사람들에게 알린다)
  */
 export async function applyOwnerWithdrawal(
   tx: Tx,
@@ -189,11 +191,42 @@ export async function applyOwnerWithdrawal(
     closedSlotCount: number;
     now: Date;
   },
-): Promise<void> {
-  const { ownerId, shopId, userId, now } = input;
+): Promise<{ endedStaffIds: string[] }> {
+  const { ownerId, shopId, now } = input;
   await tx.update(shops).set({ status: 'withdrawn' }).where(eq(shops.id, shopId));
+  const endedStaffIds = await endClosedShopStaffInDb(tx, { shopId, endedBy: ownerId, now });
+  // 원장님 줄. 끝난 시각은 들어온 시각보다 앞설 수 없어서(shop_members_ended_at_check) 둘 중 늦은 것으로 둔다
+  await tx
+    .update(shopMembers)
+    .set({
+      endedAt: sql`greatest(${now.toISOString()}::timestamptz, ${shopMembers.joinedAt})`,
+      endReason: 'withdrawn',
+      endedBy: ownerId,
+    })
+    .where(
+      and(
+        eq(shopMembers.shopId, shopId),
+        eq(shopMembers.role, 'owner'),
+        isNull(shopMembers.endedAt),
+      ),
+    );
+  await closeOwnerAccount(tx, input);
+  return { endedStaffIds };
+}
+
+/** 원장님 쪽 계정을 탈퇴로 바꾸고, 원장님 쪽 푸시 구독을 지우고, 탈퇴 기록을 남긴다. 샵 주인이 아니면 돌려놓을 샵 상태가 없다 */
+async function closeOwnerAccount(
+  tx: Tx,
+  input: {
+    ownerId: string;
+    userId: string;
+    shopStatusBefore: ShopStatus | null;
+    closedSlotCount: number;
+    now: Date;
+  },
+): Promise<void> {
+  const { ownerId, userId, now } = input;
   await tx.update(owners).set({ withdrawnAt: now }).where(eq(owners.id, ownerId));
-  await endShopMembers(tx, { shopId, ownerId, now });
   await tx
     .delete(pushSubscriptions)
     .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.accountType, 'owner')));
@@ -208,21 +241,41 @@ export async function applyOwnerWithdrawal(
 }
 
 /**
- * 원장님 탈퇴로 샵의 끝나지 않은 연결을 모두 끝낸다(S-415 '탈퇴'). 원장님이 30일 안에 되살려도 서브관리자 연결은 돌아오지 않는다.
- * 끝난 시각은 들어온 시각보다 앞설 수 없어서(shop_members_ended_at_check) 둘 중 늦은 것으로 둔다
+ * 탈퇴하지 않은 원장님 쪽 계정 줄을 잠그고 로그인 이메일과 지금 연결된 샵(없으면 null)을 읽는다. 이미 탈퇴했으면 null.
+ * 샵이 있으면 샵 줄을 먼저 잠근다: 초대 받기(acceptInviteInDb)와 같은 샵 → 계정 순서라서 겹쳐도 차례로 돈다
  */
-async function endShopMembers(
+export async function lockActiveStaffAccount(
   tx: Tx,
-  input: { shopId: string; ownerId: string; now: Date },
-): Promise<void> {
-  await tx
-    .update(shopMembers)
-    .set({
-      endedAt: sql`greatest(${input.now.toISOString()}::timestamptz, ${shopMembers.joinedAt})`,
-      endReason: sql`case when ${shopMembers.role} = 'owner' then 'withdrawn' else 'shop_closed' end`,
-      endedBy: input.ownerId,
-    })
-    .where(and(eq(shopMembers.shopId, input.shopId), isNull(shopMembers.endedAt)));
+  input: { ownerId: string; shopId: string | null },
+): Promise<{ userId: string; email: string | null; shopId: string | null } | null> {
+  if (input.shopId !== null) await lockShopRow(tx, input.shopId);
+  const [row] = await tx
+    .select({ userId: owners.userId, email: profiles.email })
+    .from(owners)
+    .innerJoin(profiles, eq(profiles.id, owners.userId))
+    .where(and(eq(owners.id, input.ownerId), isNull(owners.withdrawnAt)))
+    .for('update');
+  if (!row) return null;
+  const [member] = await tx
+    .select({ shopId: shopMembers.shopId })
+    .from(shopMembers)
+    .where(and(eq(shopMembers.ownerId, input.ownerId), isNull(shopMembers.endedAt)));
+  return { ...row, shopId: member?.shopId ?? null };
+}
+
+/**
+ * 서브관리자나 샵이 없는 계정의 탈퇴(S-415, MEMBER-15): 샵에 연결돼 있으면 연결을 끝내고(나가기와 같다. 디자이너·매물·예약은 샵의 것이라
+ * 그대로다) 계정을 탈퇴로 바꾼다. lockActiveStaffAccount로 잠근 뒤 부른다. 끝낸 연결 id를 주고, 끝낼 연결이 없었으면 null
+ */
+export async function applyStaffWithdrawal(
+  tx: Tx,
+  input: { ownerId: string; userId: string; shopId: string | null; now: Date },
+): Promise<{ endedMemberId: string | null }> {
+  const { ownerId, userId, shopId, now } = input;
+  const endedMemberId =
+    shopId === null ? null : await endWithdrawnMemberInDb(tx, { shopId, ownerId, now });
+  await closeOwnerAccount(tx, { ownerId, userId, shopStatusBefore: null, closedSlotCount: 0, now });
+  return { endedMemberId };
 }
 
 /** 같은 사람 표시를 채운다(이미 있으면 그대로 둔다. 같은 로그인이면 늘 같은 값이다) */

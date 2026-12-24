@@ -20,6 +20,7 @@ import {
   ownerFaultConfirmLabel,
   ownerFaultDoneText,
   ownerFaultFailIsFinal,
+  ownerFaultLockNote,
   ownerFaultOutcomes,
 } from './cancel-request';
 
@@ -161,5 +162,27 @@ describe('원장님 사정으로 취소 (S-409)', () => {
     expect(ownerFaultFailIsFinal('CANCEL_FINISHING')).toBe(false);
     // 고르기 창에서 시작된 예약을 잠글 때도 서버와 같은 문구
     expect(CANCEL_METHODS.ownerFault.startedNote).toBe(REFUND_ERRORS.ALREADY_STARTED);
+  });
+});
+
+// 결제 점검(A-117) 중 막힌 버튼 자리 문구(연결 36, #920). 점검 문구는 서버(getPaymentPauseLabel)가 준 그대로 보여 준다
+describe('결제 점검 중 원장님 사정으로 취소 잠그기 (A-117, #920)', () => {
+  const PAUSE = '결제 점검 중이에요 · 04:00까지';
+
+  it('결제 점검 중이면 원장님 사정으로 취소를 잠그고 그 자리에 점검 문구를 그대로 보여 준다', () => {
+    expect(ownerFaultLockNote({ allowed: true, paymentPause: PAUSE })).toBe(PAUSE);
+  });
+
+  it('점검이 아니고 서비스 시작 전이면 잠그지 않는다', () => {
+    expect(ownerFaultLockNote({ allowed: true, paymentPause: null })).toBeNull();
+  });
+
+  it('서비스가 시작됐으면 점검과 상관없이 시작 안내로 잠근다(점검이 끝나도 다시 열리지 않아서)', () => {
+    expect(ownerFaultLockNote({ allowed: false, paymentPause: PAUSE })).toBe(
+      CANCEL_METHODS.ownerFault.startedNote,
+    );
+    expect(ownerFaultLockNote({ allowed: false, paymentPause: null })).toBe(
+      CANCEL_METHODS.ownerFault.startedNote,
+    );
   });
 });

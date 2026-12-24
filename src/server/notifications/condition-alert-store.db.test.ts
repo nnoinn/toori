@@ -24,7 +24,7 @@ import {
   testSlot,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
-import type { AlertConditionInput } from './alert-condition-rules';
+import type { ParsedAlertCondition } from './alert-condition-rules';
 
 vi.mock('./send-web-push', () => ({ sendWebPush: async () => 'sent' }));
 
@@ -40,9 +40,10 @@ const at = (hm: string) => new Date(`2026-11-01T${hm}:00+09:00`);
 const NOW = at('12:00');
 const SINCE = new Date('2026-10-31T08:00:00+09:00');
 
-const ONLY_AREA: AlertConditionInput = {
+const ONLY_AREA: ParsedAlertCondition = {
   weekdays: [],
   timeRanges: [],
+  minSalePrice: null,
   maxSalePrice: null,
   sigunguCode: '41273',
   category: null,
@@ -58,7 +59,7 @@ async function consent(tx: TestTx, userId: string, termsType: TermsType) {
 /** 동의를 켜고 조건(기본: 단원구)을 하나 둔 손님. 조건은 아주 이른 시각에 만든 것으로 둔다 */
 async function alertCustomer(
   tx: TestTx,
-  options: { night?: boolean; condition?: Partial<AlertConditionInput> } = {},
+  options: { night?: boolean; condition?: Partial<ParsedAlertCondition> } = {},
 ) {
   const customer = await createTestCustomer(tx);
   await consent(tx, customer.userId, 'interest_alert');

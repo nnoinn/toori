@@ -16,7 +16,9 @@ import { getDb } from '@/db';
 import { violatedConstraint } from '@/lib/db-error';
 import { getRequestNow } from '@/lib/request-time';
 import { ok } from '@/lib/result';
+import { addHours } from '@/lib/time';
 import { requireCustomer, requireOwner } from '@/server/auth';
+import { extendByPauses, getPaymentPause, maintenanceFail } from '@/server/maintenance';
 import {
   notifyAgreedCancelRequested,
   notifyAgreedCancelResult,
@@ -60,7 +62,6 @@ import {
 } from './agreed-cancel-types';
 
 const idSchema = z.uuid();
-const HOUR_MS = 60 * 60 * 1000;
 
 function toInfo(request: AgreedCancelRequestRow, status: string): AgreedCancelRequestInfo {
   return {
@@ -144,8 +145,9 @@ export async function requestAgreedCancel(input: {
 
   const { reservationId, reason, reasonText } = parsed.data;
   const now = await getRequestNow();
-  const expiresAt = new Date(now.getTime() + AGREED_CANCEL_RESPONSE_HOURS * HOUR_MS);
   const db = getDb();
+  // 점검으로 답할 수 없는 시간은 빼고 센다(A-117, 12/23). 뒤에 켜거나 바꾼 점검은 syncAnswerDeadlines가 맞춘다
+  const expiresAt = await extendByPauses(db, now, addHours(now, AGREED_CANCEL_RESPONSE_HOURS));
   let saved: AgreedCancelResult<RequestedAgreedCancel>;
   try {
     saved = await db.transaction(async (tx): Promise<AgreedCancelResult<RequestedAgreedCancel>> => {
@@ -216,7 +218,8 @@ const respondSchema = z.object({ requestId: z.uuid(), agree: z.boolean() });
  * 고객 [동의하고 취소할게요] / [동의하지 않아요](C-506). 만료 시각 뒤에는 막는다(#320 리뷰).
  * 동의하지 않으면 '거절'로 바꾸고 원장님에게 알린다(예약은 그대로). 화면은 [동의하고 취소할게요]에서 확인 창을 한 번 더 띄운다(11/10 Q1).
  * 동의하면 결제액의 50%를 돌려주고 예약을 취소한다(쓴 쿠폰은 돌려주지 않는다). 환불을 못 했으면 REFUND_FAILED(예약 그대로, 다시 누를 수 있다),
- * 결과를 기다리거나 저장을 못 끝냈으면 CANCEL_FINISHING(정리 작업이 마무리한다, 다시 눌러도 같다)
+ * 결과를 기다리거나 저장을 못 끝냈으면 CANCEL_FINISHING(정리 작업이 마무리한다, 다시 눌러도 같다).
+ * 서비스 점검(A-117) 중에는 환불이 따르는 동의만 막고(MAINTENANCE, 요청은 그대로) 거절은 받는다
  */
 export async function respondAgreedCancel(input: {
   requestId: string;
@@ -257,6 +260,8 @@ export async function respondAgreedCancel(input: {
     return ok({ agreed: false, reservationId, declinedAt: now.toISOString() });
   }
 
+  const pause = await getPaymentPause(now);
+  if (pause) return maintenanceFail(pause, now);
   return agreeAndRefund({ requestId, reservationId, customerId: auth.data.customerId, now });
 }
 
