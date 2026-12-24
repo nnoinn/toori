@@ -42,10 +42,16 @@ export type DailyMetrics = {
 /** 운영자 핵심 지표 중 판매율·노쇼율·신규·재방문(SalesMetrics)을 뺀 나머지. 투리 전체만 센다 */
 export type PlatformMetrics = {
   /**
-   * 거래액: 기간 안에 확정된 예약의 합(나중에 취소돼도 빼지 않는다).
-   * bookingAmount는 예약 금액(판매가 + 고른 옵션, 쿠폰 전), paidAmount는 실제 결제액
+   * 거래액: 기간 안에 확정된 예약 중 취소되거나 무효가 되지 않은 것의 합(12/23). 노쇼는 넣고, 돌려준 옵션은 뺀다.
+   * bookingAmount는 예약 금액(판매가 + 고른 옵션, 쿠폰 전), paidAmount는 실제 결제액,
+   * cancelledAmount는 취소·무효라서 뺀 예약 금액이다. reservations는 확정된 예약 모두(취소된 것도 센다)
    */
-  sales: { reservations: number; bookingAmount: number; paidAmount: number };
+  sales: {
+    reservations: number;
+    bookingAmount: number;
+    paidAmount: number;
+    cancelledAmount: number;
+  };
   /** 예약 전환율 = paid ÷ total. 기간 안에 시작한 홀딩 중 끝난 것(결제·시간 끝·그만둠)만 */
   holds: { total: number; paid: number };
   /**

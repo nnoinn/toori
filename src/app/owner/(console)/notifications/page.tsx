@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 
 import { NotificationRowsSkeleton } from '@/components/ui/notification-inbox';
 import { NOTIFICATION_INBOX_TEXTS } from '@/components/ui/notification-inbox-rules';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureMemberPage } from '@/server/auth';
 
 import { OwnerPage } from '../owner-page';
 import { OwnerNotificationInbox } from './owner-notification-inbox';
@@ -23,7 +23,7 @@ export default function OwnerNotificationsPage() {
 
 async function OwnerNotificationsContent() {
   // 로그인하지 않았으면 원장님 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
-  await ensureOwnerPage(OWNER_NOTIFICATIONS_PATH);
+  await ensureMemberPage(OWNER_NOTIFICATIONS_PATH);
   return <OwnerNotificationInbox />;
 }
 

@@ -7,7 +7,14 @@ import 'server-only';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
-import { customers, owners, payoutAccounts, shops, termsAgreements } from '@/db/schema';
+import {
+  customers,
+  owners,
+  payoutAccounts,
+  shopMembers,
+  shops,
+  termsAgreements,
+} from '@/db/schema';
 import type { AccountType, TermsType } from '@/db/schema/accounts';
 import type { NtsCheckResult } from '@/db/schema/shops';
 import type { GeoPoint } from '@/db/schema/types';
@@ -303,7 +310,54 @@ export type NewOwnerAccount = {
 };
 
 /**
- * 원장님 계정·샵·정산 계좌·약관 동의를 저장한다(S-101, S-107). 이미 원장님 계정이 있으면 아무것도 저장하지 않고 null.
+ * 이 로그인의 탈퇴하지 않은 원장님 쪽 계정을 잠근다. 같은 계정의 입점 신청·초대 받기·탈퇴가 차례로 돈다.
+ * 계정이 없으면 null. 트랜잭션 안에서 부른다
+ */
+export async function lockOwnerAccount(
+  tx: Pick<Db, 'select'>,
+  userId: string,
+): Promise<{ ownerId: string } | null> {
+  const [owner] = await tx
+    .select({ ownerId: owners.id })
+    .from(owners)
+    .where(and(eq(owners.userId, userId), isNull(owners.withdrawnAt)))
+    .for('no key update');
+  return owner ?? null;
+}
+
+/**
+ * 새 샵의 원장님이 될 계정. 원장님 쪽 계정이 없으면 만든다. 샵 없는 계정(나왔거나 내보내진 디자이너·매니저, S-415)이면
+ * 새로 만들지 않고 이름·번호만 넘긴 값으로 고쳐 그 계정을 쓴다. 이미 샵에 연결된 계정이면 아무것도 바꾸지 않고 null
+ */
+async function ownerForNewShop(
+  tx: Db,
+  input: Pick<NewOwnerAccount, 'userId' | 'owner'>,
+): Promise<string | null> {
+  let account = await lockOwnerAccount(tx, input.userId);
+  if (!account) {
+    const [created] = await tx
+      .insert(owners)
+      .values({ userId: input.userId, ...input.owner })
+      // 탈퇴하지 않은 원장님 쪽 계정은 한 로그인에 하나(0023 부분 unique, #154)
+      .onConflictDoNothing({ target: owners.userId, where: sql`${owners.withdrawnAt} is null` })
+      .returning({ id: owners.id });
+    if (created) return created.id;
+    // 다른 창에서 동시에 계정을 만들었다(두 번 누름, 초대 받기). 그 계정으로 다시 본다
+    account = await lockOwnerAccount(tx, input.userId);
+    if (!account) return null;
+  }
+  const [connected] = await tx
+    .select({ id: shopMembers.id })
+    .from(shopMembers)
+    .where(and(eq(shopMembers.ownerId, account.ownerId), isNull(shopMembers.endedAt)));
+  if (connected) return null;
+  await tx.update(owners).set(input.owner).where(eq(owners.id, account.ownerId));
+  return account.ownerId;
+}
+
+/**
+ * 원장님 계정·샵·정산 계좌·약관 동의를 저장한다(S-101, S-107). 샵 없는 원장님 쪽 계정이면 그 계정에 샵을 만든다(S-415).
+ * 이미 샵에 연결된 계정(원장님, 디자이너·매니저)이면 아무것도 저장하지 않고 null.
  * 샵은 승인 대기(pending)·영업시간 빈 목록·PG 셀러 등록 전(not_registered)으로 시작한다(DB 기본값).
  * 모두 함께 저장되도록 트랜잭션 안에서 부른다
  */
@@ -311,18 +365,13 @@ export async function saveOwnerAccount(
   tx: Db,
   input: NewOwnerAccount,
 ): Promise<{ ownerId: string; shopId: string } | null> {
-  const [owner] = await tx
-    .insert(owners)
-    .values({ userId: input.userId, ...input.owner })
-    // 탈퇴하지 않은 원장님 계정이 이미 있으면 저장하지 않는다(한 로그인에 하나, 0023 부분 unique, #154)
-    .onConflictDoNothing({ target: owners.userId, where: sql`${owners.withdrawnAt} is null` })
-    .returning({ id: owners.id });
-  if (!owner) return null;
+  const ownerId = await ownerForNewShop(tx, input);
+  if (!ownerId) return null;
 
   // 샵을 만들면 DB 트리거(shops_add_owner_member, 0037)가 같은 트랜잭션에서 원장님 연결(shop_members)도 만든다(S-415)
   const [shop] = await tx
     .insert(shops)
-    .values({ ownerId: owner.id, ...input.shop })
+    .values({ ownerId, ...input.shop })
     .returning({ id: shops.id });
   await tx.insert(payoutAccounts).values({ shopId: shop.id, ...input.payout });
 
@@ -334,5 +383,5 @@ export async function saveOwnerAccount(
       version: TERMS_VERSIONS[termsType],
     })),
   );
-  return { ownerId: owner.id, shopId: shop.id };
+  return { ownerId, shopId: shop.id };
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   finishedPr,
+  isCheckBranch,
   localCleanup,
   parseRefs,
   remoteLeftovers,
@@ -54,6 +55,15 @@ describe('finishedPr: PR이 끝났고 그 뒤 커밋이 없는 브랜치', () =>
 
   it('이름이 달라도 끝 커밋이 끝난 PR의 마지막 커밋이면 끝난 브랜치다(리뷰하려고 받은 pr-번호 브랜치)', () => {
     expect(finishedPr({ name: 'pr-10', tip: 'a1' }, [pr(10, 'feat/a', 'a1', 'MERGED')])?.number).toBe(10);
+  });
+});
+
+describe('isCheckBranch: 일부러 틀리게 해 보는 브랜치', () => {
+  it('check/로 시작하는 이름만 맞다고 한다(비슷한 이름의 기능 브랜치는 PR을 올려야 한다)', () => {
+    expect(isCheckBranch('check/slot-close')).toBe(true);
+    expect(isCheckBranch('check')).toBe(false);
+    expect(isCheckBranch('checkout-button')).toBe(false);
+    expect(isCheckBranch('feat/check/slot-close')).toBe(false);
   });
 });
 

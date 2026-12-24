@@ -6,10 +6,10 @@ import 'server-only';
 import { and, eq, isNull } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
-import { owners, shopInvites, shopMembers } from '@/db/schema';
+import { shopInvites, shopMembers } from '@/db/schema';
 import { fail, ok, type Result } from '@/lib/result';
 import { hasRestorableWithdrawal } from '@/server/accounts/withdrawal-restore-store';
-import { saveStaffAccount } from '@/server/auth/account-store';
+import { lockOwnerAccount, saveStaffAccount } from '@/server/auth/account-store';
 import { loadAccount } from '@/server/auth/current-account';
 import { lockShopRow } from '@/server/slots/same-time';
 
@@ -21,11 +21,7 @@ type Tx = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'execu
 
 /** 이 로그인의 원장님 쪽 계정을 잠그고(같은 계정의 다른 받기·탈퇴가 차례로 돌게) 지금 상태를 읽는다 */
 async function lockAndReadAccount(tx: Tx, userId: string) {
-  await tx
-    .select({ id: owners.id })
-    .from(owners)
-    .where(and(eq(owners.userId, userId), isNull(owners.withdrawnAt)))
-    .for('no key update');
+  await lockOwnerAccount(tx, userId);
   return loadAccount(tx, userId, 'owner');
 }
 

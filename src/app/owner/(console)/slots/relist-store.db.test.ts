@@ -6,7 +6,12 @@ import { afterAll, expect, it } from 'vitest';
 
 import { menus, slots } from '@/db/schema';
 
-import { createTestShop, testSlot, type TestShop } from '../../../../../tests/db/fixtures';
+import {
+  createTestShop,
+  testSlot,
+  type TestShop,
+  ownerScope,
+} from '../../../../../tests/db/fixtures';
 import {
   closeTestDb,
   describeDb,
@@ -35,7 +40,13 @@ describeDb('취소 시간대 재등록 (실제 DB)', () => {
       const shop = await createTestShop(tx);
       const original = await addCancelled(tx, shop);
 
-      const result = await relistSlotInDb(tx, shop.shopId, shop.createdBy, original, now);
+      const result = await relistSlotInDb(
+        tx,
+        ownerScope(shop.shopId),
+        shop.createdBy,
+        original,
+        now,
+      );
       expect(result).toMatchObject({ ok: true, data: { salePrice: 14000 } });
       if (!result.ok) return;
 
@@ -55,7 +66,7 @@ describeDb('취소 시간대 재등록 (실제 DB)', () => {
       });
       const [before] = await tx.select().from(slots).where(eq(slots.id, original));
       expect(before.status).toBe('cancelled');
-      expect(await selectSlotForRelist(tx, shop.shopId, original)).toMatchObject({
+      expect(await selectSlotForRelist(tx, ownerScope(shop.shopId), original)).toMatchObject({
         relistedSlotId: result.data.slotId,
       });
     });
@@ -65,8 +76,10 @@ describeDb('취소 시간대 재등록 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const original = await addCancelled(tx, shop);
-      await relistSlotInDb(tx, shop.shopId, shop.createdBy, original, now);
-      expect(await relistSlotInDb(tx, shop.shopId, shop.createdBy, original, now)).toMatchObject({
+      await relistSlotInDb(tx, ownerScope(shop.shopId), shop.createdBy, original, now);
+      expect(
+        await relistSlotInDb(tx, ownerScope(shop.shopId), shop.createdBy, original, now),
+      ).toMatchObject({
         ok: false,
         error: { code: 'ALREADY_RELISTED' },
       });
@@ -83,7 +96,7 @@ describeDb('취소 시간대 재등록 (실제 DB)', () => {
         .values(testSlot(shop, '16:00', '17:00'))
         .returning({ id: slots.id });
       const relist = (shopId: string, slotId: string, at = now) =>
-        relistSlotInDb(tx, shopId, shop.createdBy, slotId, at);
+        relistSlotInDb(tx, ownerScope(shopId), shop.createdBy, slotId, at);
 
       expect(await relist(other.shopId, original)).toMatchObject({
         error: { code: 'SLOT_NOT_FOUND' },
@@ -110,7 +123,9 @@ describeDb('취소 시간대 재등록 (실제 DB)', () => {
         .insert(slots)
         .values(testSlot(shop, '14:30', '15:30'))
         .returning({ id: slots.id });
-      expect(await relistSlotInDb(tx, shop.shopId, shop.createdBy, original, now)).toMatchObject({
+      expect(
+        await relistSlotInDb(tx, ownerScope(shop.shopId), shop.createdBy, original, now),
+      ).toMatchObject({
         error: { code: 'SLOT_OVERLAP' },
       });
       // 그 매물도 취소되면 시간이 비어서 다음 확인(메뉴)까지 간다
@@ -118,7 +133,13 @@ describeDb('취소 시간대 재등록 (실제 DB)', () => {
 
       // 메뉴를 숨겼다
       await tx.update(menus).set({ hiddenAt: now }).where(eq(menus.id, shop.menuId));
-      const hidden = await relistSlotInDb(tx, shop.shopId, shop.createdBy, original, now);
+      const hidden = await relistSlotInDb(
+        tx,
+        ownerScope(shop.shopId),
+        shop.createdBy,
+        original,
+        now,
+      );
       expect(hidden).toMatchObject({ error: { code: 'MENU_NOT_FOUND' } });
       expect(!hidden.ok && hidden.error.message).toContain('매물 등록에서 새로 올려 주세요');
     });

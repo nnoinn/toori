@@ -10,6 +10,9 @@ import { and, desc, eq, isNull, max } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { slots } from '@/db/schema';
 
+import { ownDesignerCondition } from '@/server/auth';
+
+import type { ShopScope } from '../shop-scope';
 import type { SlotPresetRow } from './slot-presets';
 
 /** 화면에서 숨긴 메뉴를 빼고도 몇 개 남게 넉넉히 읽는다 */
@@ -17,7 +20,7 @@ const PRESET_ROWS = 30;
 
 export async function selectSlotPresetRows(
   db: Pick<ReturnType<typeof getDb>, 'select'>,
-  shopId: string,
+  scope: ShopScope,
 ): Promise<SlotPresetRow[]> {
   const lastCreatedAt = max(slots.createdAt);
   return db
@@ -27,7 +30,13 @@ export async function selectSlotPresetRows(
       newCustomerOnly: slots.newCustomerOnly,
     })
     .from(slots)
-    .where(and(eq(slots.shopId, shopId), isNull(slots.windowId)))
+    .where(
+      and(
+        eq(slots.shopId, scope.shopId),
+        isNull(slots.windowId),
+        ownDesignerCondition(scope, slots.designerId),
+      ),
+    )
     .groupBy(slots.menuId, slots.discountRate, slots.newCustomerOnly)
     .orderBy(desc(lastCreatedAt))
     .limit(PRESET_ROWS);

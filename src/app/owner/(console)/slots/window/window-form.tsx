@@ -45,11 +45,16 @@ const WINDOW_STEPS = ['시간', '서비스', '할인율', '확인'] as const;
 
 type WindowFormProps = {
   shopId: string;
+  /** 처음에 골라 둘 디자이너 이름(디자이너 더하기 흐름의 [이 디자이너로 매물 올리기], S-414). 없으면 전체 */
+  initialDesigners?: DesignerPick;
+
   nowIso: string;
   /** 샵 영업시간(O2). 입력하지 않은 요일은 하루 전체를 보여준다 */
   businessHours: BusinessHours;
   /** 고를 수 있는 메뉴: 숨기지 않았고 지금 업종의 서비스 종류 */
   menus: SlotMenuOption[];
+  /** 디자이너 계정인지(S-415). 자기 메뉴뿐이라 디자이너 고르기를 두지 않는다 */
+  ownOnly: boolean;
   /** 같은 샵의 이미 올린 매물·시간대 시간(ISO). 그 칸은 잠근다 */
   busy: { start: string; end: string }[];
   /** 그 샵이 마지막으로 올린 시간대의 서비스·할인율. 올린 적 없으면 null */
@@ -64,9 +69,11 @@ export function WindowForm(props: WindowFormProps) {
 
 function WindowFormBody({
   shopId,
+  initialDesigners = null,
   nowIso,
   businessHours,
   menus,
+  ownOnly,
   busy,
   lastSettings,
   onSaved,
@@ -89,8 +96,8 @@ function WindowFormBody({
   // ② 고른 서비스(메뉴 id). 시간을 줄여서 안 들어가게 된 서비스는 남겨 두되 고른 것으로 보지 않는다(fittingMenuIds)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(prefill.chosen);
   const [rates, setRates] = useState<Record<string, DiscountRate>>(prefill.rates);
-  // ② 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 디자이너. 처음은 전체다. 단계를 오가도 남게 여기 둔다
-  const [designers, setDesigners] = useState<DesignerPick>(null);
+  // ② 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 디자이너. 처음은 전체이거나 주소로 받은 디자이너다(S-414 더하기 흐름). 단계를 오가도 남게 여기 둔다
+  const [designers, setDesigners] = useState<DesignerPick>(initialDesigners);
   const [newCustomerOnly, setNewCustomerOnly] = useState(prefill.newCustomerOnly);
   // 지난번 설정을 채워 열었는지(② 안내). 하나 더 올릴 때는 지금 값을 그대로 쓰므로 끈다
   const [prefilled, setPrefilled] = useState(prefill.chosen.size > 0);
@@ -204,6 +211,7 @@ function WindowFormBody({
       {step === 2 ? (
         <ServicesStep
           menus={menus}
+          ownOnly={ownOnly}
           ranges={ranges}
           dateKey={dateKey}
           chosenIds={menuIds}

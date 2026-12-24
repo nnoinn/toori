@@ -13,6 +13,9 @@ import { addMinutes } from '@/lib/time';
 import { categoryLabel, isServiceTypeOf } from '@/server/policy';
 import { shopImageUrl } from '@/features/map/slot-list/image-url';
 
+import { canHandleDesigner } from '@/server/auth';
+
+import type { ShopScope } from '../shop-scope';
 import { MENU_DURATION } from '../settings/menu/menu';
 import { selectMenus } from '../settings/menu/menu-store';
 import type { SlotPreviewShop } from './slot-card-preview';
@@ -25,8 +28,10 @@ type Db = Pick<ReturnType<typeof getDb>, 'select'>;
 /** SlotForm에 넘길 값(시각은 ISO 문자열) */
 export type SlotFormData = {
   businessHours: BusinessHours;
-  /** 고를 수 있는 메뉴: 숨기지 않았고 지금 업종의 서비스 종류. 비어 있으면 화면이 메뉴 등록을 안내한다 */
+  /** 고를 수 있는 메뉴: 숨기지 않았고 지금 업종의 서비스 종류. 디자이너는 자기 메뉴만(S-415). 비어 있으면 화면이 메뉴 등록을 안내한다 */
   menus: SlotMenuOption[];
+  /** 디자이너 계정인지(S-415). 자기 메뉴뿐이라 ① 위의 디자이너 고르기를 두지 않는다 */
+  ownOnly: boolean;
   /** 같은 샵의 게시예정·게시중·예약됨 매물 시간. 수정이면 고치는 매물은 뺀다(excludeSlotId) */
   busy: { start: string; end: string }[];
   /** 손님 카드 미리보기에 쓸 샵 값(#839 ①) */
@@ -36,10 +41,11 @@ export type SlotFormData = {
 /** 샵이 없으면 null */
 export async function selectSlotFormData(
   db: Db,
-  shopId: string,
+  scope: ShopScope,
   now: Date,
   options: DraftOptions = {},
 ): Promise<SlotFormData | null> {
+  const { shopId } = scope;
   const [shop, previewShop, menus, busy] = await Promise.all([
     selectSlotShop(db, shopId),
     selectPreviewShopRow(db, shopId),
@@ -56,7 +62,12 @@ export async function selectSlotFormData(
       imageUrl: shopImageUrl(previewShop.imagePath),
     },
     menus: menus
-      .filter((menu) => !menu.hidden && isServiceTypeOf(shop.category, menu.serviceType))
+      .filter(
+        (menu) =>
+          !menu.hidden &&
+          isServiceTypeOf(shop.category, menu.serviceType) &&
+          canHandleDesigner(scope, menu.designerId),
+      )
       .map((menu) => ({
         id: menu.id,
         serviceType: menu.serviceType,
@@ -67,6 +78,7 @@ export async function selectSlotFormData(
         designerId: menu.designerId,
         extraOptions: menu.extraOptions,
       })),
+    ownOnly: scope.role === 'designer',
     busy: busy.map((range) => ({
       start: range.start.toISOString(),
       end: range.end.toISOString(),

@@ -51,6 +51,7 @@ function rangesLabel(ranges: readonly TimeRange[], dateKey: string): string {
  */
 export function ServicesStep({
   menus,
+  ownOnly,
   ranges,
   dateKey,
   chosenIds,
@@ -60,6 +61,8 @@ export function ServicesStep({
   onDesignersChange,
 }: {
   menus: SlotMenuOption[];
+  /** 디자이너 계정이면 디자이너 고르기를 두지 않는다(S-415) */
+  ownOnly: boolean;
   ranges: TimeRange[];
   dateKey: string;
   /** 고른 서비스 중 지금 시간에 들어가는 것(fittingMenuIds) */
@@ -90,10 +93,10 @@ export function ServicesStep({
           </p>
         ) : null}
         <DesignerFilter
-          names={designerChoices(menus)}
+          names={ownOnly ? [] : designerChoices(menus)}
           picked={designers}
           onChange={onDesignersChange}
-          note="디자이너 이름이 빈 서비스는 늘 보여요."
+          note="디자이너를 정하지 않은 서비스는 늘 보여요."
         />
         {hiddenChosen > 0 ? (
           <p className="text-sm text-muted-foreground">

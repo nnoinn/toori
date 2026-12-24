@@ -5,12 +5,15 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { orders, slots, slotWindowBlocks, slotWindowMenus, slotWindows } from '@/db/schema';
+import { menus, orders, slots, slotWindowBlocks, slotWindowMenus, slotWindows } from '@/db/schema';
 
 import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  designerNamed,
+  designerScope,
+  ownerScope,
   type TestShop,
   testSlot,
 } from '../../../../../tests/db/fixtures';
@@ -93,7 +96,7 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
         'confirmed',
       );
 
-      const rows = await selectDashboardSlots(tx, shop.shopId, from);
+      const rows = await selectDashboardSlots(tx, ownerScope(shop.shopId), from);
       expect(
         rows.map((row) => [row.startAt, row.status, row.reservationId, row.reservationCode]),
       ).toEqual([
@@ -120,7 +123,7 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
           testSlot(shop, '11:00', '12:00'),
         ]);
 
-      const rows = await selectDashboardSlots(tx, shop.shopId, from);
+      const rows = await selectDashboardSlots(tx, ownerScope(shop.shopId), from);
       expect(rows.map((row) => [row.startAt, row.status, row.closeReason])).toEqual([
         [new Date('2026-11-01T10:00:00+09:00').toISOString(), 'closed', 'other_channel'],
         [new Date('2026-11-01T11:00:00+09:00').toISOString(), 'published', null],
@@ -145,7 +148,7 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
         testSlot(shop, '15:00', '16:00', { windowId, status: 'reserved' }),
       ]);
 
-      const rows = await selectDashboardSlots(tx, shop.shopId, from);
+      const rows = await selectDashboardSlots(tx, ownerScope(shop.shopId), from);
       expect(rows.map((row) => [row.startAt, row.status, row.windowId])).toEqual([
         [kst('2026-11-01 09:00').toISOString(), 'published', null],
         [kst('2026-11-01 15:00').toISOString(), 'reserved', windowId],
@@ -168,7 +171,7 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
         .values(testSlot(shop, '13:00', '14:00', { relistedFromSlotId: cancelled.id }))
         .returning({ id: slots.id });
 
-      const rows = await selectDashboardSlots(tx, shop.shopId, from);
+      const rows = await selectDashboardSlots(tx, ownerScope(shop.shopId), from);
       expect(rows.map((row) => [row.id, row.status, row.relistedSlotId])).toEqual(
         expect.arrayContaining([
           [cancelled.id, 'cancelled', relisted.id],
@@ -201,7 +204,12 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
       await addWindow(tx, shop, '2026-10-31 13:00', '2026-10-31 15:00');
       await addWindow(tx, other, '2026-11-01 13:00', '2026-11-01 15:00');
 
-      const rows = await selectDashboardWindows(tx, shop.shopId, from, kst('2026-11-01 09:00'));
+      const rows = await selectDashboardWindows(
+        tx,
+        ownerScope(shop.shopId),
+        from,
+        kst('2026-11-01 09:00'),
+      );
       expect(
         rows.map((row) => [row.kind, row.startAt, row.state, row.closeReason, row.menus]),
       ).toEqual([
@@ -245,13 +253,13 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
         closeReason: 'mistake',
       });
 
-      const slotRows = await selectDashboardSlots(tx, shop.shopId, from);
+      const slotRows = await selectDashboardSlots(tx, ownerScope(shop.shopId), from);
       expect(slotRows.map((row) => [row.closeReason, row.adminCloseCode])).toEqual([
         ['admin', 'listing_mismatch'],
         ['mistake', null],
         [null, null],
       ]);
-      const windowRows = await selectDashboardWindows(tx, shop.shopId, from, from);
+      const windowRows = await selectDashboardWindows(tx, ownerScope(shop.shopId), from, from);
       expect(windowRows.map((row) => [row.closeReason, row.adminCloseCode])).toEqual([
         ['admin', 'user_inquiry'],
         ['mistake', null],
@@ -270,8 +278,8 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
       });
 
       const [slotRows, windowRows] = await Promise.all([
-        selectDashboardSlots(tx, shop.shopId, from),
-        selectDashboardWindows(tx, shop.shopId, from, kst('2026-11-01 08:00')),
+        selectDashboardSlots(tx, ownerScope(shop.shopId), from),
+        selectDashboardWindows(tx, ownerScope(shop.shopId), from, kst('2026-11-01 08:00')),
       ]);
       expect(slotRows.map((row) => row.createdAt)).toEqual([kst('2026-10-29 21:30').toISOString()]);
       expect(windowRows.map((row) => row.createdAt)).toEqual([
@@ -291,7 +299,12 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
         publishAt: kst('2026-11-01 12:00'),
       });
 
-      const rows = await selectDashboardWindows(tx, shop.shopId, from, kst('2026-11-01 10:30'));
+      const rows = await selectDashboardWindows(
+        tx,
+        ownerScope(shop.shopId),
+        from,
+        kst('2026-11-01 10:30'),
+      );
       expect(rows.map((row) => row.state)).toEqual(['full', 'scheduled']);
     });
   });
@@ -315,7 +328,12 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
           block(partly, '2026-11-01 16:00', '2026-11-01 17:00'),
         ]);
 
-      const rows = await selectDashboardWindows(tx, shop.shopId, from, kst('2026-11-01 10:30'));
+      const rows = await selectDashboardWindows(
+        tx,
+        ownerScope(shop.shopId),
+        from,
+        kst('2026-11-01 10:30'),
+      );
       expect(rows.map((row) => [row.id, row.state])).toEqual([
         [blocked, 'full'],
         [partly, 'published'],
@@ -353,7 +371,12 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
         testSlot(shop, '16:00', '17:00', { windowId: openId, ...hold }),
       ]);
 
-      const rows = await selectDashboardWindows(tx, shop.shopId, from, kst('2026-11-01 09:05'));
+      const rows = await selectDashboardWindows(
+        tx,
+        ownerScope(shop.shopId),
+        from,
+        kst('2026-11-01 09:05'),
+      );
       expect(rows.map((row) => [row.id, row.keptSlots])).toEqual([
         [
           closedId,
@@ -399,7 +422,7 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
       await createTestReservation(tx, other, customer.customerId, '09:00', '10:00', 'confirmed');
 
       const now = new Date('2026-11-01T13:00:00+09:00');
-      const rows = await selectNeedsVisitRecord(tx, shop.shopId, now);
+      const rows = await selectNeedsVisitRecord(tx, ownerScope(shop.shopId), now);
       expect(rows.map((row) => row.reservationCode)).toEqual([need.reservation.code]);
       // 옵션을 고르지 않은 예약은 빈 목록
       expect(rows[0].chosenOptions).toEqual([]);
@@ -431,7 +454,7 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
 
       const rows = await selectNeedsVisitRecord(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         new Date('2026-11-01T13:00:00+09:00'),
       );
       expect(rows.map((row) => row.chosenOptions)).toEqual([
@@ -440,6 +463,102 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
           { id: 'clinic', name: '클리닉', amount: 10000 },
         ],
       ]);
+    });
+  });
+
+  it('디자이너는 자기 디자이너의 매물·처리 필요 예약만 본다. 다른 디자이너와 정하지 않음은 빠지고, 매니저는 모두 본다(S-415, MEMBER-07)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const customer = await createTestCustomer(tx);
+      const minji = await designerNamed(tx, shop.shopId, '민지');
+      const seoyeon = await designerNamed(tx, shop.shopId, '서연');
+      await tx
+        .insert(slots)
+        .values([
+          testSlot(shop, '14:00', '15:00', minji),
+          testSlot(shop, '15:00', '16:00', seoyeon),
+          testSlot(shop, '16:00', '17:00'),
+        ]);
+      const book = (start: string, end: string, designer: typeof minji | object) =>
+        createTestReservation(tx, shop, customer.customerId, start, end, 'confirmed', {}, designer);
+      const mine = await book('09:00', '10:00', minji);
+      const hers = await book('10:00', '11:00', seoyeon);
+      const nobodys = await book('11:00', '12:00', {});
+      const now = kst('2026-11-01 13:00');
+
+      const me = designerScope(shop.shopId, minji.designerId!);
+      const startsOf = (rows: { startAt: string }[]) => rows.map((row) => row.startAt);
+      expect(startsOf(await selectDashboardSlots(tx, me, from))).toEqual([
+        kst('2026-11-01 09:00').toISOString(),
+        kst('2026-11-01 14:00').toISOString(),
+      ]);
+      const codesOf = async (scope: Parameters<typeof selectNeedsVisitRecord>[1]) =>
+        (await selectNeedsVisitRecord(tx, scope, now)).map((row) => row.reservationCode);
+      expect(await codesOf(me)).toEqual([mine.reservation.code]);
+
+      const manager = { ...me, role: 'manager' } as const;
+      expect(await selectDashboardSlots(tx, manager, from)).toHaveLength(6);
+      expect(await codesOf(manager)).toEqual([
+        mine.reservation.code,
+        hers.reservation.code,
+        nobodys.reservation.code,
+      ]);
+    });
+  });
+
+  it('디자이너는 자기 서비스가 든 시간대만, 자기 서비스와 그 상태로만 본다(S-415, MEMBER-07)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const minji = await designerNamed(tx, shop.shopId, '민지');
+      const seoyeon = await designerNamed(tx, shop.shopId, '서연');
+      const [perm] = await tx
+        .insert(menus)
+        .values({
+          shopId: shop.shopId,
+          serviceType: 'perm',
+          name: '펌',
+          listPrice: 80000,
+          durationMinutes: 60,
+          sortOrder: 1,
+        })
+        .returning({ id: menus.id });
+      // 민지의 커트와 서연의 펌이 같이 든 시간대. 민지의 시간은 다른 예약으로 찼다
+      const shared = await addWindow(tx, shop, '2026-11-01 13:00', '2026-11-01 14:00');
+      await tx.update(slotWindowMenus).set(minji).where(eq(slotWindowMenus.windowId, shared));
+      await tx.insert(slotWindowMenus).values({
+        windowId: shared,
+        menuId: perm.id,
+        serviceType: 'perm',
+        menuName: '펌',
+        listPrice: 80000,
+        durationMinutes: 60,
+        discountRate: 10,
+        salePrice: 72000,
+        ...seoyeon,
+      });
+      await tx
+        .insert(slots)
+        .values(testSlot(shop, '13:00', '14:00', { status: 'reserved', ...minji }));
+      // 서연의 서비스만 든 시간대와 디자이너를 정하지 않은 시간대
+      const hers = await addWindow(tx, shop, '2026-11-01 15:00', '2026-11-01 16:00');
+      await tx.update(slotWindowMenus).set(seoyeon).where(eq(slotWindowMenus.windowId, hers));
+      const nobodys = await addWindow(tx, shop, '2026-11-01 17:00', '2026-11-01 18:00');
+      const now = kst('2026-11-01 09:00');
+
+      const me = designerScope(shop.shopId, minji.designerId!);
+      const mine = await selectDashboardWindows(tx, me, from, now);
+      expect(mine.map((window) => window.id)).toEqual([shared]);
+      expect(mine[0].menus.map((menu) => menu.name)).toEqual(['커트']);
+      // 다른 서비스가 같이 든 시간대라 수정·마감 대신 부분 마감만 한다(MEMBER-06)
+      expect(mine[0].shared).toBe(true);
+      expect(mine[0].state).toBe('full');
+
+      const all = await selectDashboardWindows(tx, ownerScope(shop.shopId), from, now);
+      expect(all.map((window) => window.id)).toEqual([shared, hers, nobodys]);
+      expect(all[0].menus.map((menu) => menu.name).sort()).toEqual(['커트', '펌']);
+      // 서연의 펌은 아직 들어갈 수 있어서 샵 전체로 보면 찬 시간대가 아니다
+      expect(all[0].state).not.toBe('full');
+      expect(all.map((window) => window.shared)).toEqual([false, false, false]);
     });
   });
 });

@@ -22,6 +22,9 @@ import {
   type VisitResult,
 } from '@/db/schema';
 
+import { ownDesignerCondition } from '@/server/auth';
+
+import type { ShopScope } from '../shop-scope';
 import { type ChosenOption, toChosenOptions } from './reservation-detail';
 import type { OwnerReservationDispute } from './reservation-dispute';
 
@@ -69,10 +72,13 @@ export type OwnerReservation = {
   dispute: OwnerReservationDispute | null;
 };
 
-/** 그 샵 매물의 예약 한 건과 예약자 이름·휴대폰. 없거나 다른 샵 예약이거나 id 모양이 틀리면 null */
+/**
+ * 그 샵 매물의 예약 한 건과 예약자 이름·휴대폰. 없거나 다른 샵 예약이거나 id 모양이 틀리면 null.
+ * 디자이너에게는 다른 디자이너나 '정하지 않음' 예약도 null이다(있는지도 알려 주지 않는다, MEMBER-07)
+ */
 export async function selectOwnerReservation(
   db: Db,
-  shopId: string,
+  scope: ShopScope,
   reservationId: string,
 ): Promise<OwnerReservation | null> {
   if (!reservationIdSchema.safeParse(reservationId).success) return null;
@@ -114,7 +120,13 @@ export async function selectOwnerReservation(
     .innerJoin(orders, eq(orders.id, reservations.orderId))
     // 한 예약에 이의제기는 하나라(disputes_reservation_id_unique) 줄이 늘지 않는다
     .leftJoin(disputes, eq(disputes.reservationId, reservations.id))
-    .where(and(eq(reservations.id, reservationId), eq(slots.shopId, shopId)));
+    .where(
+      and(
+        eq(reservations.id, reservationId),
+        eq(slots.shopId, scope.shopId),
+        ownDesignerCondition(scope, slots.designerId),
+      ),
+    );
   if (!row) return null;
   const { disputeStatus, disputeOutcome, disputeReceivedAt, disputeHandledAt, ...rest } = row;
   return {

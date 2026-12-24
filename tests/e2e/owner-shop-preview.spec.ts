@@ -39,6 +39,10 @@ test('샵 정보를 고치면 저장하기 전에 옆 손님 화면 미리보기
   await expect(preview).toHaveAttribute('inert', '');
   await expect(preview.locator('h1')).toContainText(before.name);
   await expect(preview.locator('h1')).toContainText('미용실');
+  // 메뉴는 손님 샵 프로필 메뉴판(SHOW-25)처럼 서비스 종류 제목 아래에 소요 시간과 같이 보인다(#988)
+  const menuBoard = preview.locator('#shop-menus');
+  await expect(menuBoard.locator('h3').filter({ hasText: '커트' })).toBeVisible();
+  await expect(menuBoard.getByText('1시간', { exact: true }).first()).toBeVisible();
 
   // 2. 이름·소개·전화번호·업종을 고치면 저장 전에 바로 바뀐다. 전화번호는 저장할 때처럼 하이픈을 넣어 보여 준다
   await page.getByLabel('샵 이름', { exact: true }).fill(NAME);
