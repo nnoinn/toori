@@ -99,11 +99,29 @@ function kstDaysIn({ from, to }: { from: Date; to: Date }): string[] {
 
 /** 거래액, 게시한 매물 수, 날짜별 수. 같은 줄을 날짜마다 세고 더해서 카드와 그래프가 늘 맞는다 */
 /** 거래액에 넣는 예약: 취소되거나 무효가 되지 않은 것(12/23). 노쇼는 위약금 100%라서 넣는다 */
-const isKept = sql`${reservations.status} <> 'cancelled' and ${reservations.voidedAt} is null`;
+const mut = () => (globalThis as { MUT?: string }).MUT;
+const isKept = () =>
+  mut() === 'status'
+    ? sql`${reservations.voidedAt} is null`
+    : mut() === 'void'
+      ? sql`${reservations.status} <> 'cancelled'`
+      : mut() === 'noshow'
+        ? sql`${reservations.status} <> 'cancelled' and ${reservations.voidedAt} is null and ${reservations.visitResult} is distinct from 'no_show'`
+        : sql`${reservations.status} <> 'cancelled' and ${reservations.voidedAt} is null`;
 /** 예약 금액(쿠폰 전). 방문 처리나 환불 신청으로 돌려준 옵션은 뺀다(S-111) */
-const bookingAmount = sql`${orders.salePrice} + ${orders.optionsAmount} - ${reservations.skippedOptionsAmount}`;
+const bookingAmount = () =>
+  mut() === 'booking-skip'
+    ? sql`${orders.salePrice} + ${orders.optionsAmount}`
+    : mut() === 'booking-option'
+      ? sql`${orders.salePrice} - ${reservations.skippedOptionsAmount}`
+      : sql`${orders.salePrice} + ${orders.optionsAmount} - ${reservations.skippedOptionsAmount}`;
 /** 실제 결제액에서 돌려준 옵션을 뺀 금액. 쿠폰 때문에 결제액이 옵션보다 적으면 결제액까지만 돌려준다 */
-const paidAmount = sql`greatest(${orders.amount} - ${reservations.skippedOptionsAmount}, 0)`;
+const paidAmount = () =>
+  mut() === 'paid-skip'
+    ? sql`${orders.amount}`
+    : mut() === 'paid-floor'
+      ? sql`${orders.amount} - ${reservations.skippedOptionsAmount}`
+      : sql`greatest(${orders.amount} - ${reservations.skippedOptionsAmount}, 0)`;
 
 const sumWhere = (amount: SQL, where: SQL) =>
   sql<number>`coalesce(sum(${amount}) filter (where ${where}), 0)`.mapWith(Number);
@@ -131,9 +149,12 @@ async function readDays(
       .select({
         date: reservationDay,
         reservations: count(),
-        bookingAmount: sumWhere(bookingAmount, isKept),
-        paidAmount: sumWhere(paidAmount, isKept),
-        cancelledAmount: sumWhere(bookingAmount, sql`not (${isKept})`),
+        bookingAmount: sumWhere(bookingAmount(), isKept()),
+        paidAmount: sumWhere(paidAmount(), isKept()),
+        cancelledAmount: sumWhere(
+          bookingAmount(),
+          mut() === 'cancelled-all' ? sql`true` : sql`not (${isKept()})`,
+        ),
       })
       .from(reservations)
       .innerJoin(orders, eq(orders.id, reservations.orderId))
