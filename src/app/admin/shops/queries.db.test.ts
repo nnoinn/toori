@@ -112,6 +112,16 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
           .map((row) => row.shopId),
       ).toEqual(ids.toSorted());
 
+      // 다른 정렬도 시각이 모두 같으면 샵 id 순이라 끝까지 겹치거나 빠지지 않는다
+      for (const sort of ['applied_new', 'reviewed_new'] as const) {
+        const order: string[] = [];
+        for (let page = 1; page <= pages[0].pageCount; page += 1) {
+          const { rows } = await selectShopsForReview(tx, 'pending', sort, page);
+          order.push(...rows.map((row) => row.shopId));
+        }
+        expect(order.filter((id) => ids.includes(id))).toEqual(ids.toSorted());
+      }
+
       // 없는 쪽을 달라고 하면 마지막 쪽이다(승인해서 줄이 줄어도 빈 화면이 나오지 않는다)
       const last = await read(999);
       expect(last.page).toBe(last.pageCount);
