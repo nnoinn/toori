@@ -113,19 +113,19 @@ test('디자이너는 자기 예약만 보고 처리하며, 메뉴에는 쓸 수
   const reservation = pending;
   await signInAs(context, MEMBER, baseURL!, { mode: 'owner' });
 
-  // 1. 디자이너의 메뉴: 정산·통계·매장 설정·매물 등록이 없다
+  // 1. 디자이너의 메뉴: 정산·통계·매장 설정이 없다
   await page.goto('/owner');
   const menu = sideMenu(page, '디자이너');
   await expect(menu.getByRole('link', { name: '예약 현황' })).toBeVisible();
   await expect(menu.getByRole('link', { name: '문의하기' })).toBeVisible();
-  for (const name of ['매물 등록', '매장 설정', '정산', '통계']) {
+  await expect(menu.getByRole('link', { name: '매물 등록', exact: true })).toBeVisible();
+  for (const name of ['매장 설정', '정산', '통계']) {
     await expect(menu.getByRole('link', { name, exact: true })).toHaveCount(0);
   }
 
-  // 2. 대시보드: 샵에는 매물과 예약이 있지만 내 디자이너 것이 없어서 비어 있고, 매물을 다루는 버튼도 없다
+  // 2. 대시보드: 샵에는 매물과 예약이 있지만 내 디자이너 것이 없어서 비어 있다
   await expect(page.getByRole('tab', { name: '전체 0' })).toBeVisible();
   await expect(needsVisitTitle(page)).toHaveCount(0);
-  await expect(page.getByRole('link', { name: '부분 마감' })).toHaveCount(0);
 
   // 3. 내 것이 아닌 예약의 주소를 직접 열면 없는 예약과 같고 손님 이름이 보이지 않는다. 정산은 볼 수 없다
   await page.goto(`/owner/reservations/${reservation.id}`);

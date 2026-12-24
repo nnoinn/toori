@@ -10,7 +10,7 @@ import { WEEKLY_SUGGEST_FROM, weeklySuggestHref } from '@/features/weekly-sugges
 import { suggestWeeklySlots } from '@/features/weekly-suggest/weekly-suggest-store';
 import { getRequestNow } from '@/lib/request-time';
 import { firstParam, type SearchValue } from '@/lib/search-params';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureMemberPage } from '@/server/auth';
 import { PUBLISH_PAUSED_MESSAGE, readPublishPause } from '@/server/shops';
 import { SHOP_STATUS_LABELS } from '@/server/shops/status';
 import { getShopReviewStatus } from '@/server/shops/review';
@@ -18,6 +18,7 @@ import { getLastWindowSettings } from '@/server/slot-windows/actions';
 
 import { OwnerPage } from '../../owner-page';
 import type { DesignerPick } from '../designer-filter';
+import { NO_MENUS } from '../no-menus';
 import { SlotForm } from '../slot-form';
 import { publishPauseNoticeLine } from '../publish-pause-notice';
 import { selectSlotFormData } from '../slot-form-data';
@@ -52,7 +53,7 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
   // 주간 권유 알림으로 열었는지(S-411). 로그인이 풀렸으면 로그인한 뒤 권유 화면으로 돌아오게 그 주소를 넘긴다
   const fromWeeklySuggest = firstParam((await searchParams).from) === WEEKLY_SUGGEST_FROM;
   // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
-  const auth = await ensureOwnerPage(
+  const auth = await ensureMemberPage(
     fromWeeklySuggest ? weeklySuggestHref('suggested') : PAGE_PATH,
   );
   const review = await getShopReviewStatus(auth.shopId);
@@ -70,9 +71,12 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
               : `지금은 ${SHOP_STATUS_LABELS[review.data.status]} 상태예요. 기다리는 동안 샵 정보와 메뉴를 먼저 등록해 주세요.`
           }
           action={
-            <Button asChild variant="outline">
-              <Link href="/owner/settings">매장 설정으로</Link>
-            </Button>
+            // 매장 설정은 원장님만 연다(S-415). 매니저 화면은 다음 PR에서 연다
+            auth.role === 'owner' ? (
+              <Button asChild variant="outline">
+                <Link href="/owner/settings">매장 설정으로</Link>
+              </Button>
+            ) : undefined
           }
         />
       </Card>
@@ -104,26 +108,32 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
 
   const now = await getRequestNow();
   const [data, last, presetRows, suggestion] = await Promise.all([
-    selectSlotFormData(getDb(), auth.shopId, now),
+    selectSlotFormData(getDb(), auth, now),
     // 시간대 매물을 처음 열 때 채울 지난 설정(#308). 못 읽으면 비워 두고 원장님이 고른다
     getLastWindowSettings(auth.shopId),
-    selectSlotPresetRows(getDb(), auth.shopId),
-    // 주간 권유 알림으로 열었을 때만 이번 주 권유를 계산한다(S-411). 로그인한 원장님 샵만 읽는다
-    fromWeeklySuggest ? suggestWeeklySlots(getDb(), { shopId: auth.shopId, now }) : null,
+    selectSlotPresetRows(getDb(), auth),
+    // 주간 권유 알림으로 열었을 때만 이번 주 권유를 계산한다(S-411). 그 샵만 읽는다.
+    // 권유는 샵 전체로 계산해서 원장님·매니저에게만 보낸다. 디자이너가 그 주소를 열면 평소 등록 화면이다(S-415)
+    fromWeeklySuggest && auth.role !== 'designer'
+      ? suggestWeeklySlots(getDb(), { shopId: auth.shopId, now })
+      : null,
   ]);
   if (!data) return <ErrorState description="샵을 찾을 수 없어요" />;
   // 디자이너 더하기 흐름의 [이 디자이너로 매물 올리기](S-414): 그 디자이너가 메뉴에 있으면 골라 둔 채로 연다
   const initialDesigners = designerNamesFor(data.menus, firstParam((await searchParams).designer));
   if (data.menus.length === 0) {
+    const noMenus = NO_MENUS[auth.role];
     return (
       <Card>
         <EmptyState
-          title="메뉴를 먼저 등록해 주세요"
-          description="매물은 등록한 메뉴 중에서 골라 올려요"
+          title={noMenus.title}
+          description={noMenus.description}
           action={
-            <Button asChild>
-              <Link href="/owner/settings/menu">메뉴 등록하기</Link>
-            </Button>
+            auth.role === 'owner' ? (
+              <Button asChild>
+                <Link href="/owner/settings/menu">메뉴 등록하기</Link>
+              </Button>
+            ) : undefined
           }
         />
       </Card>
@@ -161,6 +171,7 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
           nowIso={now.toISOString()}
           businessHours={data.businessHours}
           menus={data.menus}
+          ownOnly={data.ownOnly}
           busy={data.busy}
           lastSettings={last.ok ? last.data : null}
         />

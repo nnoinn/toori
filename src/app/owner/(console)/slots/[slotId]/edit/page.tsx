@@ -9,10 +9,11 @@ import { EmptyState, ErrorState, LoadingCards } from '@/components/ui/state';
 import { getDb } from '@/db';
 import { SLOT_STATUS_LABELS } from '@/features/slot-status/slot-status';
 import { getRequestNow } from '@/lib/request-time';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureMemberPage } from '@/server/auth';
 import { readShopReviewStatus } from '@/server/shops/review-store';
 
 import { OwnerPage } from '../../../owner-page';
+import { NO_MENUS } from '../../no-menus';
 import { SlotForm } from '../../slot-form';
 import { validateSlotDraft } from '../../slot-draft-store';
 import { selectSlotFormData } from '../../slot-form-data';
@@ -41,7 +42,7 @@ async function SlotEditContent({ params }: { params: Params }) {
   // 모양이 틀린 id는 로그인 뒤 돌아올 주소에 넣지 않고 대시보드로 돌아오게 한다
   const validId = isUuid(slotId);
   // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
-  const auth = await ensureOwnerPage(validId ? `/owner/slots/${slotId}/edit` : '/owner');
+  const auth = await ensureMemberPage(validId ? `/owner/slots/${slotId}/edit` : '/owner');
   const db = getDb();
 
   const review = await readShopReviewStatus(db, auth.shopId);
@@ -50,7 +51,7 @@ async function SlotEditContent({ params }: { params: Params }) {
   }
 
   const now = await getRequestNow();
-  const slot = validId ? await selectSlotForEdit(db, auth.shopId, slotId) : null;
+  const slot = validId ? await selectSlotForEdit(db, auth, slotId) : null;
   if (!slot) return <CannotEdit message={SLOT_EDIT_MESSAGES.SLOT_NOT_FOUND} />;
   const problem = slotEditProblem(slot, now);
   if (problem) {
@@ -63,10 +64,11 @@ async function SlotEditContent({ params }: { params: Params }) {
   }
 
   // 등록 화면과 같은 값. 고치는 매물 자신은 겹치는 시간으로 보지 않는다
-  const data = await selectSlotFormData(db, auth.shopId, now, { excludeSlotId: slot.id });
+  const data = await selectSlotFormData(db, auth, now, { excludeSlotId: slot.id });
   if (!data) return <ErrorState description="샵을 찾을 수 없어요" />;
   if (data.menus.length === 0) {
-    return <CannotEdit message="고를 수 있는 메뉴가 없어요. 메뉴를 먼저 등록해 주세요" />;
+    const { title, description } = NO_MENUS[auth.role];
+    return <CannotEdit message={title} description={description} />;
   }
 
   // 게시중이면 48시간 안, 게시예정이면 14일 안의 시각만 보여준다(S-205)
@@ -76,13 +78,10 @@ async function SlotEditContent({ params }: { params: Params }) {
   // 열 때 지금 메뉴·시각을 서버가 한 번 확인한다(#23 B2). 문제없으면 ③ 할인율부터 열어서 할인율만 고치기가 빨라지고,
   // 걸리면(예: 영업시간을 바꿔 그 시각이 밖) 그 단계에서 이유와 함께 연다
   const check = menuId
-    ? await validateSlotDraft(
-        db,
-        auth.shopId,
-        { menuId, startAt: slot.startAt.toISOString() },
-        now,
-        { excludeSlotId: slot.id, window: startWindow },
-      )
+    ? await validateSlotDraft(db, auth, { menuId, startAt: slot.startAt.toISOString() }, now, {
+        excludeSlotId: slot.id,
+        window: startWindow,
+      })
     : null;
 
   return (

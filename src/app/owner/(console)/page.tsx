@@ -24,7 +24,6 @@ import { LeftDesignerNotice } from './dashboard/left-designer-notice';
 import { OwnerDashboard } from './dashboard/owner-dashboard';
 import { OwnerPage } from './owner-page';
 import { ReviewStatusCard } from './review-status-card';
-import { canManageSlots } from './shop-scope';
 import { checklistFor, isChecklistDone } from './tutorial/checklist';
 import { TutorialChecklist } from './tutorial/tutorial-checklist';
 import { selectTutorialProgress } from './tutorial/tutorial-store';
@@ -121,7 +120,6 @@ async function OwnerHomeContent({ searchParams }: { searchParams: SearchParams }
         needsVisit={needsVisit}
         sort={sort}
         paymentPause={paymentPause}
-        canManageSlots={canManageSlots(auth.role)}
       />
       {isOwner ? <OwnerAdSlot placement="dashboard_banner" /> : null}
     </>

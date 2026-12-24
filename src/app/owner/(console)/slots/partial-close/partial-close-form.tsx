@@ -49,12 +49,15 @@ export function PartialCloseForm({
   nowIso,
   businessHours,
   designers,
+  ownOnly,
 }: {
   shopId: string;
   nowIso: string;
   businessHours: BusinessHours;
   /** 메뉴의 디자이너. 없으면 디자이너 목록을 그리지 않는다(전체) */
   designers: PickedDesigner[];
+  /** 디자이너 계정인지(S-415). 자기 것만 마감해서 디자이너를 고르는 칸이 없다. 서버도 무엇을 보냈든 자기 것만 마감한다 */
+  ownOnly: boolean;
 }) {
   const now = useMemo(() => new Date(nowIso), [nowIso]);
   const days = useMemo(() => groupByKstDate(startCandidates(now)), [now]);
@@ -136,7 +139,9 @@ export function PartialCloseForm({
         plan={step.plan}
         dateKey={dateKey}
         summary={summary}
-        designerNames={pickedNames}
+        designerLabel={
+          ownOnly ? '내 매물' : pickedNames === null ? '모든 디자이너' : pickedNames.join(', ')
+        }
         pending={pending}
         message={message}
         onBack={() => {
@@ -168,7 +173,13 @@ export function PartialCloseForm({
           businessHours={businessHours}
           onChoose={chooseDate}
         />
-        {dateKey && designerNames.length > 0 ? (
+        {dateKey && ownOnly ? (
+          <p className="border-t pt-4 text-sm text-muted-foreground">
+            내 매물과 서비스만 마감해요. 디자이너를 정하지 않은 매물은 원장님이나 매니저가 마감할 수
+            있어요.
+          </p>
+        ) : null}
+        {dateKey && !ownOnly && designerNames.length > 0 ? (
           <section aria-label="디자이너" className="flex flex-col gap-2 border-t pt-4">
             <DesignerFilter
               names={designerNames}
@@ -250,7 +261,7 @@ function PartialCloseConfirm({
   plan,
   dateKey,
   summary,
-  designerNames,
+  designerLabel,
   pending,
   message,
   onBack,
@@ -259,7 +270,8 @@ function PartialCloseConfirm({
   plan: PartialClosePlan;
   dateKey: string;
   summary: string | null;
-  designerNames: DesignerPick;
+  /** 누구 것을 마감하는지(고른 디자이너, 디자이너 계정이면 '내 매물') */
+  designerLabel: string;
   pending: boolean;
   message: string | null;
   onBack: () => void;
@@ -267,7 +279,7 @@ function PartialCloseConfirm({
 }) {
   const work = hasPartialCloseWork(plan);
   const label = (range: TimeRange) => rangeLabel(range, dateKey);
-  const designerLabel = (picked: readonly (PickedDesigner | null)[]) =>
+  const blockLabel = (picked: readonly (PickedDesigner | null)[]) =>
     picked.map((designer) => designer?.name ?? '모든 디자이너').join(', ');
 
   return (
@@ -275,8 +287,7 @@ function PartialCloseConfirm({
       <CardHeader>
         <CardTitle>② 이렇게 마감할까요?</CardTitle>
         <p className="text-sm text-muted-foreground">
-          {summary} · {designerNames === null ? '모든 디자이너' : designerNames.join(', ')}. 마감한
-          뒤에는 되돌릴 수 없어요.
+          {summary} · {designerLabel}. 마감한 뒤에는 되돌릴 수 없어요.
         </p>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">
@@ -304,8 +315,7 @@ function PartialCloseConfirm({
             {plan.blockWindows.map((block) => (
               <li key={block.windowId}>
                 {label(block)} 시간대에서 {block.ranges.map(label).join(', ')} 막기 ·{' '}
-                {designerLabel(block.designers)} (
-                {block.menus.map((menu) => menu.menuName).join(', ')}
+                {blockLabel(block.designers)} ({block.menus.map((menu) => menu.menuName).join(', ')}
                 ). 나머지 시간은 그대로 팔아요.
               </li>
             ))}

@@ -206,9 +206,8 @@ export async function selectDashboardWindows(
     ),
   ]);
   return rows.flatMap((row) => {
-    const menus = (menusByWindow.get(row.id) ?? []).filter((menu) =>
-      canHandleDesigner(scope, menu.designerId),
-    );
+    const allMenus = menusByWindow.get(row.id) ?? [];
+    const menus = allMenus.filter((menu) => canHandleDesigner(scope, menu.designerId));
     if (scope.role === 'designer' && menus.length === 0) return [];
     return {
       kind: 'window',
@@ -235,6 +234,7 @@ export async function selectDashboardWindows(
         listPrice: menu.listPrice,
         discountRate: menu.discountRate,
       })),
+      shared: menus.length < allMenus.length,
       keptSlots: keptByWindow.get(row.id) ?? [],
     };
   });

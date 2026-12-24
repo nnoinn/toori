@@ -4,10 +4,7 @@ import type { MemberAuth } from '@/server/auth';
 
 export type ShopScope = Pick<MemberAuth, 'shopId' | 'role' | 'designerId'>;
 
-/**
- * 매물 등록·수정·마감·부분 마감·재등록 버튼을 보여 줄지. 디자이너·매니저도 할 수 있지만(S-415 권한 표) 그 화면과 서버 함수를
- * 여는 것은 다음 PR이라, 그때까지는 눌러도 열 수 없는 버튼을 보여 주지 않는다
- */
-export function canManageSlots(role: ShopScope['role']): boolean {
-  return role === 'owner';
+/** 샵 전체를 다루는 범위. 누가 부르는지와 상관없이 샵 전체에 하는 일(영업시간을 바꿀 때 밖에 있는 매물 마감)에 쓴다 */
+export function wholeShop(shopId: string): ShopScope {
+  return { shopId, role: 'owner', designerId: null };
 }

@@ -9,7 +9,7 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import type { Result } from '@/lib/result';
 
-import { requireApprovedOwner } from '../require-approved-owner';
+import { requireApprovedMember } from '../require-approved-member';
 import { updateWindowRatesInDb } from './window-rates-store';
 
 /** 시간대 서비스마다 할인율을 바꾼다. 할인가는 서버가 다시 계산한다. input: { windowId, rates: [{ menuId, discountRate }] } */
@@ -17,10 +17,10 @@ export async function updateWindowRates(
   shopId: string,
   input: unknown,
 ): Promise<Result<{ changed: number }>> {
-  const check = await requireApprovedOwner(shopId);
-  if (!check.ok) return check;
+  const auth = await requireApprovedMember(shopId);
+  if (!auth.ok) return auth;
 
-  const updated = await updateWindowRatesInDb(getDb(), shopId, input, await getRequestNow());
+  const updated = await updateWindowRatesInDb(getDb(), auth.data, input, await getRequestNow());
   // 대시보드 줄의 할인율이 바로 보이게 화면 값을 다시 받는다
   if (updated.ok) refresh();
   return updated;

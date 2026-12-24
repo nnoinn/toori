@@ -11,8 +11,10 @@ import { getDb } from '@/db';
 import { slots, type SlotStatus } from '@/db/schema';
 import { slotIsOnHold, slotStatusIs } from '@/features/slot-status/slot-status-sql';
 import { fail, ok, type Result } from '@/lib/result';
+import { ownDesignerCondition } from '@/server/auth';
 import type { DiscountRate } from '@/server/policy';
 
+import type { ShopScope } from '../shop-scope';
 import { type SavedSlot, scheduledPublishAt } from './slot-create-store';
 import { validateSlotDraft } from './slot-draft-store';
 import {
@@ -53,15 +55,20 @@ function editableNow(now: Date): SQL {
   )!;
 }
 
+/** 이 계정이 다루는 매물: 그 샵의 매물이고, 디자이너면 자기 디자이너 것만(S-415) */
+function ownSlots(scope: ShopScope): SQL {
+  return and(eq(slots.shopId, scope.shopId), ownDesignerCondition(scope, slots.designerId))!;
+}
+
 /** 막힌 이유(코드)를 원장님에게 보여줄 문구와 함께 돌려준다 */
 function failWith(problem: keyof typeof SLOT_EDIT_MESSAGES): Result<never> {
   return fail(problem, SLOT_EDIT_MESSAGES[problem]);
 }
 
-/** 그 샵의 매물 한 건. 다른 샵 매물이거나 id 모양이 아니면 null */
+/** 그 샵의 매물 한 건. 다른 샵 매물, 디자이너가 연 남의 매물('정하지 않음' 포함), id 모양이 아니면 null */
 export async function selectSlotForEdit(
   db: Pick<Db, 'select'>,
-  shopId: string,
+  scope: ShopScope,
   slotId: string,
 ): Promise<SlotForEdit | null> {
   if (!slotIdSchema.safeParse(slotId).success) return null;
@@ -80,7 +87,7 @@ export async function selectSlotForEdit(
       holdExpiresAt: slots.holdExpiresAt,
     })
     .from(slots)
-    .where(and(eq(slots.id, slotId), eq(slots.shopId, shopId)));
+    .where(and(eq(slots.id, slotId), ownSlots(scope)));
   if (!row) return null;
   // status는 DB 제약(slots_status_check), 할인율은 저장할 때 선택지만 받는다
   return {
@@ -93,11 +100,11 @@ export async function selectSlotForEdit(
 /** 지금 고칠 수 있는지 본다. 없는 매물이거나 고칠 수 없으면 이유 */
 export async function checkEditable(
   db: Pick<Db, 'select'>,
-  shopId: string,
+  scope: ShopScope,
   slotId: string,
   now: Date,
 ): Promise<Result<SlotForEdit>> {
-  const slot = await selectSlotForEdit(db, shopId, slotId);
+  const slot = await selectSlotForEdit(db, scope, slotId);
   if (!slot) return failWith('SLOT_NOT_FOUND');
   const problem = slotEditProblem(slot, now);
   return problem ? failWith(problem) : ok(slot);
@@ -106,18 +113,18 @@ export async function checkEditable(
 /** 조건부 저장이 막혔을 때 이유. 다시 읽었더니 고칠 수 있으면 그사이 상태가 바뀐 것이다 */
 async function blockedReason(
   db: Pick<Db, 'select'>,
-  shopId: string,
+  scope: ShopScope,
   slotId: string,
   now: Date,
 ): Promise<Result<never>> {
-  const checked = await checkEditable(db, shopId, slotId, now);
+  const checked = await checkEditable(db, scope, slotId, now);
   return checked.ok ? failWith('SLOT_CHANGED') : checked;
 }
 
 /** 판매 전 매물을 마감한다(S-206). 사유와 시각을 남긴다. 마감한 매물은 겹침 검사에서 빠진다 */
 export async function closeSlotInDb(
   db: Pick<Db, 'select' | 'update'>,
-  shopId: string,
+  scope: ShopScope,
   slotId: string,
   reason: unknown,
   now: Date,
@@ -129,9 +136,9 @@ export async function closeSlotInDb(
   const [row] = await db
     .update(slots)
     .set({ status: 'closed', closedAt: now, closeReason: parsed.data })
-    .where(and(eq(slots.id, slotId), eq(slots.shopId, shopId), editableNow(now)))
+    .where(and(eq(slots.id, slotId), ownSlots(scope), editableNow(now)))
     .returning({ id: slots.id });
-  return row ? ok(null) : blockedReason(db, shopId, slotId, now);
+  return row ? ok(null) : blockedReason(db, scope, slotId, now);
 }
 
 /**
@@ -143,7 +150,7 @@ export async function closeSlotInDb(
  */
 export async function updateSlotInDb(
   db: Pick<Db, 'transaction'>,
-  shopId: string,
+  scope: ShopScope,
   slotId: string,
   input: unknown,
   now: Date,
@@ -154,11 +161,11 @@ export async function updateSlotInDb(
   try {
     return await db.transaction(async (tx) => {
       // 고칠 수 없는 매물이면 시간·메뉴 검증보다 그 이유를 먼저 알려준다
-      const editable = await checkEditable(tx, shopId, slotId, now);
+      const editable = await checkEditable(tx, scope, slotId, now);
       if (!editable.ok) return editable;
 
       const window = editStartWindow(editable.data, now);
-      const draft = await validateSlotDraft(tx, shopId, input, now, {
+      const draft = await validateSlotDraft(tx, scope, input, now, {
         excludeSlotId: slotId,
         window,
       });
@@ -169,9 +176,9 @@ export async function updateSlotInDb(
       const [row] = await tx
         .update(slots)
         .set({ ...values, ...(plan ?? { status: 'published' }) })
-        .where(and(eq(slots.id, slotId), eq(slots.shopId, shopId), editableNow(now)))
+        .where(and(eq(slots.id, slotId), ownSlots(scope), editableNow(now)))
         .returning({ id: slots.id });
-      if (!row) return blockedReason(tx, shopId, slotId, now);
+      if (!row) return blockedReason(tx, scope, slotId, now);
       return ok({
         slotId: row.id,
         salePrice: values.salePrice,

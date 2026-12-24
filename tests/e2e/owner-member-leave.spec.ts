@@ -4,7 +4,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // [이 샵에서 나가기] (S-415, MEMBER-11 화면, 연결 34 leaveShop·listLeftDesigners).
 // - 디자이너의 내 계정: 역할 표시, 원장님 것(계정 이력·원장님 탈퇴)은 없음 → 나가면 샵이 없는 계정 화면(/owner/start)
-// - 원장님: 알림과 대시보드 '나갔어요. 디자이너를 숨길까요?' → [그대로 두기]는 이 브라우저에만, [숨기기]는 디자이너를 숨긴다
+// - 원장님: 알림과 대시보드 '나갔어요' 안내 → [닫기]는 이 브라우저에만 남고 디자이너는 그대로다. 숨기기는 안내의 링크로 매장 설정에서 한다
 // 입점이 승인된 시드 원장님 L(샘플 헤어 정왕)에 디자이너와 연결된 계정을 DB로 넣고 본다. 연결된 계정은 시드 고객 C의 로그인에
 // 원장님 쪽 계정을 잠깐 만들어 붙인다. 샵 연결과 이 계정이 남긴 샵 작업 기록은 그 계정을 지울 때 같이 지워진다
 const OWNER = 'owner-l';
@@ -71,7 +71,7 @@ async function designerHidden(): Promise<boolean> {
   return row.hidden;
 }
 
-test('디자이너가 샵에서 나가면 샵이 없는 화면으로 가고, 원장님은 대시보드에서 디자이너를 숨길지 정한다', async ({
+test('디자이너가 샵에서 나가면 샵이 없는 화면으로 가고, 원장님은 대시보드에서 안내를 보고 닫는다', async ({
   browser,
   page,
   context,
@@ -122,39 +122,37 @@ test('디자이너가 샵에서 나가면 샵이 없는 화면으로 가고, 원
     })
     .toEqual([`${NAME}님이 나갔어요`]);
 
-  // 4. 원장님 대시보드의 안내 → [그대로 두기]를 누르면 이 브라우저에서는 다시 열어도 묻지 않는다
-  const question = `${DESIGNER}님이 나갔어요. 디자이너를 숨길까요?`;
-  const keepContext = await browser.newContext();
-  await signInAs(keepContext, OWNER, baseURL!);
-  const keepPage = await keepContext.newPage();
-  await keepPage.goto('/owner');
-  const keepNotice = keepPage.getByRole('region', { name: question });
-  await keepNotice.getByRole('button', { name: '그대로 두기' }).click();
-  await expect(keepNotice).toHaveCount(0);
-  await keepPage.reload();
+  // 4. 원장님 대시보드의 안내 → 버튼은 [닫기] 하나이고, 누르면 이 브라우저에서는 다시 열어도 보이지 않는다
+  const title = `${DESIGNER}님이 나갔어요`;
+  const closeContext = await browser.newContext();
+  await signInAs(closeContext, OWNER, baseURL!);
+  const closePage = await closeContext.newPage();
+  await closePage.goto('/owner');
+  const closeNotice = closePage.getByRole('region', { name: title });
+  await expect(closeNotice.getByRole('button')).toHaveText(['닫기']);
+  await closeNotice.getByRole('button', { name: '닫기' }).click();
+  await expect(closeNotice).toHaveCount(0);
+  await closePage.reload();
   // 이 브라우저의 기록을 읽은 뒤에야 보이는 체크 목록(S-412)이 나온 다음에 본다. 안내도 같은 때 그려진다
-  await expect(keepPage.getByRole('region', { name: /투리 시작하기/ })).toBeVisible();
-  await expect(keepNotice).toHaveCount(0);
+  await expect(closePage.getByRole('region', { name: /투리 시작하기/ })).toBeVisible();
+  await expect(closeNotice).toHaveCount(0);
   // 원장님의 내 계정에는 나가기가 없다(탈퇴만 있다)
-  await keepPage.goto('/owner/account');
-  await expect(keepPage.getByRole('button', { name: '원장님 탈퇴' })).toBeVisible();
-  await expect(keepPage.getByRole('button', { name: '이 샵에서 나가기' })).toHaveCount(0);
-  await keepContext.close();
+  await closePage.goto('/owner/account');
+  await expect(closePage.getByRole('button', { name: '원장님 탈퇴' })).toBeVisible();
+  await expect(closePage.getByRole('button', { name: '이 샵에서 나가기' })).toHaveCount(0);
+  await closeContext.close();
 
-  // 5. 다른 브라우저에서는 다시 묻고, [숨기기]를 하면 디자이너가 숨겨지고 안내가 사라진다
-  const hideContext = await browser.newContext();
-  await signInAs(hideContext, OWNER, baseURL!);
-  const hidePage = await hideContext.newPage();
-  await hidePage.goto('/owner');
-  const hideNotice = hidePage.getByRole('region', { name: question });
-  await hideNotice.getByRole('button', { name: '숨기기' }).click();
-  const hideDialog = hidePage.getByRole('dialog', { name: `${DESIGNER} 숨기기` });
-  await hideDialog.getByRole('button', { name: '숨기기', exact: true }).click();
-  await expect(hideDialog).toBeHidden();
-  await expect(
-    hidePage.getByRole('status').filter({ hasText: `${DESIGNER} 디자이너를 숨겼어요` }),
-  ).toBeVisible();
-  await expect(hideNotice).toHaveCount(0);
-  expect(await designerHidden()).toBe(true);
-  await hideContext.close();
+  // 5. 다른 브라우저에서는 다시 보이고, 숨기려면 안내의 링크로 매장 설정 > 디자이너에 간다. 안내만으로는 숨기지 않는다
+  const otherContext = await browser.newContext();
+  await signInAs(otherContext, OWNER, baseURL!);
+  const otherPage = await otherContext.newPage();
+  await otherPage.goto('/owner');
+  await otherPage
+    .getByRole('region', { name: title })
+    .getByRole('link', { name: '매장 설정 > 디자이너' })
+    .click();
+  await expect(otherPage).toHaveURL(/\/owner\/settings\/designers$/);
+  await expect(otherPage.getByText(DESIGNER).first()).toBeVisible();
+  expect(await designerHidden()).toBe(false);
+  await otherContext.close();
 });

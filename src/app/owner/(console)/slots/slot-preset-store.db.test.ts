@@ -6,7 +6,7 @@ import { afterAll, expect, it } from 'vitest';
 
 import { slots, slotWindows } from '@/db/schema';
 
-import { createTestShop, testSlot } from '../../../../../tests/db/fixtures';
+import { createTestShop, testSlot, ownerScope } from '../../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../../tests/db/test-db';
 import { selectSlotPresetRows } from './slot-preset-store';
 
@@ -66,7 +66,7 @@ describeDb('지난 매물 구성 (S-207)', () => {
         }),
       ]);
 
-      expect(await selectSlotPresetRows(tx, shop.shopId)).toEqual([
+      expect(await selectSlotPresetRows(tx, ownerScope(shop.shopId))).toEqual([
         { menuId: shop.menuId, discountRate: 30, newCustomerOnly: false },
         { menuId: shop.menuId, discountRate: 30, newCustomerOnly: true },
         { menuId: shop.menuId, discountRate: 50, newCustomerOnly: false },
@@ -77,7 +77,7 @@ describeDb('지난 매물 구성 (S-207)', () => {
   it('올린 매물이 없으면 빈 목록', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
-      expect(await selectSlotPresetRows(tx, shop.shopId)).toEqual([]);
+      expect(await selectSlotPresetRows(tx, ownerScope(shop.shopId))).toEqual([]);
     });
   });
 });

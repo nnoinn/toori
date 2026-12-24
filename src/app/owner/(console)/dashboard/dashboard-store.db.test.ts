@@ -549,6 +549,8 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
       const mine = await selectDashboardWindows(tx, me, from, now);
       expect(mine.map((window) => window.id)).toEqual([shared]);
       expect(mine[0].menus.map((menu) => menu.name)).toEqual(['커트']);
+      // 다른 서비스가 같이 든 시간대라 수정·마감 대신 부분 마감만 한다(MEMBER-06)
+      expect(mine[0].shared).toBe(true);
       expect(mine[0].state).toBe('full');
 
       const all = await selectDashboardWindows(tx, ownerScope(shop.shopId), from, now);
@@ -556,6 +558,7 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
       expect(all[0].menus.map((menu) => menu.name).sort()).toEqual(['커트', '펌']);
       // 서연의 펌은 아직 들어갈 수 있어서 샵 전체로 보면 찬 시간대가 아니다
       expect(all[0].state).not.toBe('full');
+      expect(all.map((window) => window.shared)).toEqual([false, false, false]);
     });
   });
 });

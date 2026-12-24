@@ -12,7 +12,7 @@ import { getDb } from '@/db';
 import { formatDuration } from '@/lib/format';
 import { getRequestNow } from '@/lib/request-time';
 import { formatKst, formatKstTime } from '@/lib/time';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureMemberPage } from '@/server/auth';
 import { PUBLISH_PAUSED_MESSAGE, readPublishPause } from '@/server/shops';
 import { calcSalePrice, serviceTypeLabel } from '@/server/policy';
 import { readShopReviewStatus } from '@/server/shops/review-store';
@@ -48,7 +48,7 @@ async function RelistContent({ params }: { params: Params }) {
   // 모양이 틀린 id는 로그인 뒤 돌아올 주소에 넣지 않고 대시보드로 돌아오게 한다
   const validId = isUuid(slotId);
   // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
-  const auth = await ensureOwnerPage(validId ? `/owner/slots/${slotId}/relist` : '/owner');
+  const auth = await ensureMemberPage(validId ? `/owner/slots/${slotId}/relist` : '/owner');
   const db = getDb();
 
   const review = await readShopReviewStatus(db, auth.shopId);
@@ -63,13 +63,13 @@ async function RelistContent({ params }: { params: Params }) {
   }
 
   const now = await getRequestNow();
-  const slot = await selectSlotForRelist(db, auth.shopId, slotId);
+  const slot = await selectSlotForRelist(db, auth, slotId);
   if (!slot) return <CannotRelist message={RELIST_MESSAGES.SLOT_NOT_FOUND} />;
   const problem = relistProblem(slot, now);
   if (problem) return <CannotRelist message={RELIST_MESSAGES[problem]} />;
 
   // 메뉴·영업시간·시간 겹침을 미리 확인해서 누르기 전에 알려 준다
-  const draft = await validateSlotDraft(db, auth.shopId, relistInput(slot), now);
+  const draft = await validateSlotDraft(db, auth, relistInput(slot), now);
   if (!draft.ok) {
     return (
       <CannotRelist message={relistDraftMessage(draft.error.code, draft.error.message)} newSlot />
