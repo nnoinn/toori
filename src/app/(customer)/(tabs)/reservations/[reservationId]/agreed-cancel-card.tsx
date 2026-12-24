@@ -96,8 +96,9 @@ export function AgreedCancelCard({
   function closeConfirm() {
     if (pending) return;
     setConfirmOpen(false);
-    // 취소했으면 상세를 새로 읽어 취소 표시와 환불 내역을 보여준다
-    if (done) void refresh();
+    // 취소했으면 상세를 새로 읽어 취소 표시와 환불 내역을 보여준다. 다시 눌러도 같은 실패(그사이 원장님이 취소하거나
+    // 방문 처리함, 답할 시간이 지남 등)도 새로 읽어 지금 상태를 보여준다(예약 취소 창과 같다, manual-check 44번)
+    if (done || blocked) void refresh();
   }
 
   if (declined) {
