@@ -106,7 +106,7 @@ export async function selectDashboardSlots(
     .where(
       and(
         eq(slots.shopId, scope.shopId),
-        ownDesignerCondition({ ...scope, role: 'manager' }, slots.designerId),
+        ownDesignerCondition(scope, slots.designerId),
         gte(slots.startAt, from),
         ownerListedSlot(),
       ),
@@ -134,7 +134,7 @@ export async function selectNeedsVisitRecord(
     .where(
       and(
         eq(slots.shopId, scope.shopId),
-        ownDesignerCondition({ ...scope, role: 'manager' }, slots.designerId),
+        ownDesignerCondition(scope, slots.designerId),
         lte(slots.startAt, now),
         eq(reservations.status, 'confirmed'),
         isNull(reservations.visitResult),
@@ -207,7 +207,7 @@ export async function selectDashboardWindows(
   ]);
   return rows.flatMap((row) => {
     const menus = (menusByWindow.get(row.id) ?? []).filter((menu) =>
-      canHandleDesigner({ ...scope, role: 'manager' }, menu.designerId),
+      canHandleDesigner(scope, menu.designerId),
     );
     if (scope.role === 'designer' && menus.length === 0) return [];
     return {
@@ -263,7 +263,7 @@ async function selectKeptSlots(
     .where(
       and(
         eq(slots.shopId, scope.shopId),
-        ownDesignerCondition({ ...scope, role: 'manager' }, slots.designerId),
+        ownDesignerCondition(scope, slots.designerId),
         inArray(slots.windowId, closedWindowIds),
         eq(slots.status, 'published'),
         isNotNull(slots.holdExpiresAt),

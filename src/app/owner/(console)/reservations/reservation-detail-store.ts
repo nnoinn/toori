@@ -124,7 +124,7 @@ export async function selectOwnerReservation(
       and(
         eq(reservations.id, reservationId),
         eq(slots.shopId, scope.shopId),
-        ownDesignerCondition({ ...scope, role: 'manager' }, slots.designerId),
+        ownDesignerCondition(scope, slots.designerId),
       ),
     );
   if (!row) return null;
