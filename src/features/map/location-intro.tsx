@@ -69,7 +69,7 @@ export function LocationIntro() {
             variant="ghost"
             size="lg"
             className="h-12 text-base"
-            // 위치 허용 창에 답하지 않는 동안에도 누를 수 있다. 창을 못 보면 기다리는 시간에 끝이 없다
+            disabled={status === 'locating'}
             onClick={() => setShowRegions(true)}
           >
             동네 고르기
