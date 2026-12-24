@@ -61,7 +61,11 @@ async function selectHolds(db: Db, where: SQL | undefined, offset?: number) {
     .leftJoin(heldBy, eq(heldBy.userId, settlementHolds.heldBy))
     .leftJoin(releasedBy, eq(releasedBy.userId, settlementHolds.releasedBy))
     .where(where)
-    .orderBy(sql`${settlementHolds.releasedAt} is not null`, desc(settlementHolds.heldAt));
+    .orderBy(
+      sql`${settlementHolds.releasedAt} is not null`,
+      desc(settlementHolds.heldAt),
+      desc(settlementHolds.id),
+    );
   const rows =
     offset === undefined ? await query : await query.limit(ADMIN_PAGE_SIZE).offset(offset);
   return rows.map((row): SettlementHoldRow => ({
@@ -76,7 +80,7 @@ export async function selectActiveHolds(
   requestedPage = 1,
 ): Promise<PageResult<SettlementHoldRow>> {
   const active = await countActiveHolds(db);
-  const total = active.reservations + active.shops;
+  const total = active.reservations;
   const { page, pageCount, offset } = toPage(total, requestedPage);
   const rows = await selectHolds(db, isNull(settlementHolds.releasedAt), offset);
   return { rows, total, page, pageCount };

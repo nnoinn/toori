@@ -54,7 +54,7 @@ export type SettlementRow = {
 };
 
 const ORDER: Record<SettlementSort, SQL[]> = {
-  payout_old: [asc(settlements.periodEnd), asc(shops.name)],
+  payout_old: [asc(settlements.periodEnd), asc(shops.name), asc(settlements.id)],
   payout_new: [desc(settlements.periodEnd), asc(shops.name), asc(settlements.id)],
   amount_high: [desc(settlements.payoutAmount), desc(settlements.periodEnd), asc(settlements.id)],
 };
@@ -80,8 +80,7 @@ export async function selectSettlements(
   const [{ total }] = await db
     .select({ total: count() })
     .from(settlements)
-    .innerJoin(shops, eq(shops.id, settlements.shopId))
-    .where(where);
+    .innerJoin(shops, eq(shops.id, settlements.shopId));
   const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const rows = await db
     .select({

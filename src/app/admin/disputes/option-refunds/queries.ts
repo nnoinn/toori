@@ -71,9 +71,9 @@ export async function selectOptionRefundReviews(
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .innerJoin(customers, eq(customers.id, reservations.customerId))
     .where(inReview(now))
-    .orderBy(asc(reviewSince))
+    .orderBy(asc(reviewSince), asc(optionRefundRequests.id))
     .limit(ADMIN_PAGE_SIZE)
-    .offset(offset);
+    .offset(offset === 0 ? 0 : offset - 1);
   if (rows.length === 0) return { rows: [], total, page, pageCount };
   const items = await db
     .select({

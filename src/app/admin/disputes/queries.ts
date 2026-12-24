@@ -55,7 +55,7 @@ export type DisputeRow = {
 
 /** 정렬마다 순서. 결론 순은 아직 결론이 없는 것(확인 중)을 뒤로 둔다. 탭마다 기본 정렬은 defaultDisputeSort */
 const ORDER: Record<DisputeSort, SQL[]> = {
-  received_old: [asc(disputes.receivedAt)],
+  received_old: [asc(disputes.receivedAt), asc(disputes.id)],
   received_new: [desc(disputes.receivedAt), desc(disputes.id)],
   handled_new: [sql`${disputes.handledAt} desc nulls last`, desc(disputes.id)],
 };
@@ -83,8 +83,7 @@ export async function selectDisputes(
     .innerJoin(reservations, eq(reservations.id, disputes.reservationId))
     .innerJoin(slots, eq(slots.id, reservations.slotId))
     .innerJoin(shops, eq(shops.id, slots.shopId))
-    .innerJoin(customers, eq(customers.id, reservations.customerId))
-    .where(where);
+    .innerJoin(customers, eq(customers.id, reservations.customerId));
   const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const rows = await db
     .select({

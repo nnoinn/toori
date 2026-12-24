@@ -149,7 +149,7 @@ export async function selectStuckOrders(
     .innerJoin(slots, eq(slots.id, orders.slotId))
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .where(stuckOrderWhere(input.createdBefore))
-    .orderBy(asc(orders.createdAt))
+    .orderBy(asc(orders.createdAt), asc(orders.id))
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   // 조건이 두 상태만 고른다
@@ -194,7 +194,7 @@ export async function selectRefundReviews(
   requestedPage = 1,
 ): Promise<PageResult<RefundReviewRow>> {
   const total = await countRefundReviews(db);
-  const { page, pageCount, offset } = toPage(total, requestedPage);
+  const { page, pageCount, offset } = toPage(total, 1);
   const rows = await db
     .select({
       refundId: refunds.id,
