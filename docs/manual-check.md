@@ -114,8 +114,9 @@
 
 3단계가 끝나면 손님 화면과 같은 모양의 표를 만들어 담당자가 본다. 먼저 고칠 곳은 찾아 두었다(12/24). 버튼을 누르는 순간 인터넷이 끊기면 화면 전체가 오류 화면으로 바뀌고 적던 글이 사라지는 곳이다. 서버 함수를 부르는 곳을 `try`로 감싸고, 실패하면 누른 자리에 안내를 보여 준다. 예: `src/app/(customer)/(tabs)/slots/[slotId]/reserve-button.tsx`
 
-- 원장님 17곳(정민석, `src/app/owner/(console)/` 아래): `account/profile/profile-form.tsx`, `dashboard/close-slot-dialog.tsx`, `dashboard/close-window-dialog.tsx`, `dashboard/edit-window-dialog.tsx`, `settings/business/business-info-form.tsx`, `settings/designers/designer-hide-dialog.tsx`, `settings/designers/designer-manager.tsx`, `settings/designers/member-remove-dialog.tsx`, `settings/images/shop-images-manager.tsx`, `settings/images/shop-links-form.tsx`, `settings/menu/menu-manager.tsx`, `settings/payout/payout-form.tsx`, `settings/shop/shop-profile-form.tsx`, `slots/[slotId]/relist/relist-actions.tsx`, `slots/partial-close/partial-close-form.tsx`, `slots/slot-form.tsx`, `slots/window/window-form.tsx`
-- 운영자 5곳(강규민, `src/app/admin/` 아래): `admin-name-edit.tsx`, `disputes/[disputeId]/resolve-form.tsx`, `reservations/[reservationId]/register-dispute.tsx`, `shops/[shopId]/business-edit.tsx`, `shops/[shopId]/review-actions.tsx`
+- 원장님 21곳(정민석)과 손님 5곳(정찬형, #1012)이 남았다. 파일 이름은 `tests/config/server-calls.test.ts`의 `TO_FIX`에 있다. 화면을 고치면 그 줄을 지운다(지우지 않으면 검사가 알려 준다)
+- 운영자 화면은 모두 고쳤다(강규민, 12/24 #1019)
+- 새로 만드는 화면은 같은 검사가 막는다. 부르는 함수가 안에서 이미 잡는 곳이면 `HANDLED`에 이유와 함께 적는다
 
 ## 이상한 점을 찾으면
 
