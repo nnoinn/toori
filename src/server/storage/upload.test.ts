@@ -202,7 +202,13 @@ describe('createBusinessDocUploadUrl', () => {
     expect(state.createSignedUploadUrl).not.toHaveBeenCalled();
   });
 
-  it('가입 중인데 로그인 안 함·고객 모드·이미 원장님 계정이 있으면 거절한다', async () => {
+  it('샵 없는 원장님 쪽 계정(나왔거나 내보내진 디자이너·매니저)도 입점 신청하게 본인 폴더에 만든다(S-415)', async () => {
+    state.account = { userId: 'user-1', mode: 'owner', ownerId: 'owner-1', shopId: null };
+    const result = await createBusinessDocUploadUrl(FILE);
+    expect(result.ok && result.data.path).toMatch(/^users\/user-1\/[0-9a-f-]{36}\.jpg$/);
+  });
+
+  it('가입 중인데 로그인 안 함·고객 모드·이미 샵에 연결된 계정이면 거절한다', async () => {
     const cases: [Partial<CurrentAccount> | null, string][] = [
       [null, 'UNAUTHENTICATED'],
       [{ userId: 'user-1', mode: 'customer', ownerId: null }, 'WRONG_MODE'],
