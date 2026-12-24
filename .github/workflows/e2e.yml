@@ -7,8 +7,9 @@ name: E2E
 on:
   pull_request:
   # main에 머지된 뒤에도 돈다(12/4 nnoinn). PR마다 통과해도 여러 PR을 함께 머지하면 합친 뒤 실패할 수 있어서다(12/4 #730 재등록 테스트)
+  # check/… 브랜치는 일부러 틀리게 한 코드를 E2E가 잡는지 보는 곳이다(ci.yml과 같다)
   push:
-    branches: [main]
+    branches: [main, 'check/**']
   # 필요하면 GitHub Actions 화면에서 손으로 돌린다
   workflow_dispatch:
 
@@ -72,7 +73,8 @@ jobs:
   # main에 머지되면 새 사진을 릴리스에 덮어쓴다. 매뉴얼 화면이 이 주소의 사진을 보여 줘서, 손대지 않아도 늘 지금 화면이다(12/23 nnoinn)
   manual-screens:
     name: 매뉴얼 사진 올리기
-    if: github.event_name == 'push'
+    # check/… 브랜치의 일부러 틀린 화면이 올라가지 않게 main만 본다
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: e2e
     runs-on: ubuntu-24.04
     timeout-minutes: 5

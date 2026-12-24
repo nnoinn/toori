@@ -65,6 +65,19 @@ describe('목록 주소', () => {
     );
   });
 
+  it('정산 목록과 정산 보류의 쪽을 따로 적는다. 한쪽을 넘겨도 다른 쪽은 그대로다(#1010)', () => {
+    expect(settlementsHref({ filter: 'paid', query: 'A', page: 3, holdsPage: 2 })).toBe(
+      '/admin/settlements?status=paid&q=A&page=3&holdsPage=2',
+    );
+    expect(settlementsHref({ filter: 'pending', page: 2 })).toBe('/admin/settlements?page=2');
+    expect(settlementsHref({ filter: 'pending', holdsPage: 2 })).toBe(
+      '/admin/settlements?holdsPage=2',
+    );
+    expect(settlementsHref({ filter: 'pending', page: 1, holdsPage: 1 })).toBe(
+      '/admin/settlements',
+    );
+  });
+
   it('정산서 한 장: 묶인 정산서는 정산 묶음 id로, 지급 예정 정산서는 샵·지급일로 연다', () => {
     expect(
       statementHref({ shopId: 'shop-1', payoutDate: '2026-11-19', settlementId: 'set-1' }),

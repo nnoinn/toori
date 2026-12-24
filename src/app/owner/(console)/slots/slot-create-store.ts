@@ -8,6 +8,7 @@ import { getDb } from '@/db';
 import { slots } from '@/db/schema';
 import { fail, ok, type Result } from '@/lib/result';
 
+import type { ShopScope } from '../shop-scope';
 import { validateSlotDraft } from './slot-draft-store';
 import { parseSlotPricing, SLOT_PRICING_ERROR } from './slot-pricing';
 import { overlapFailure, slotValuesFrom } from './slot-save';
@@ -38,7 +39,7 @@ export type CreateSlotOptions = { relistedFromSlotId?: string };
  */
 export async function createSlotInDb(
   db: Db,
-  shopId: string,
+  scope: ShopScope,
   createdBy: string,
   input: unknown,
   now: Date,
@@ -49,13 +50,13 @@ export async function createSlotInDb(
 
   try {
     return await db.transaction(async (tx) => {
-      const draft = await validateSlotDraft(tx, shopId, input, now);
+      const draft = await validateSlotDraft(tx, scope, input, now);
       if (!draft.ok) return draft;
       const values = slotValuesFrom(draft.data, pricing);
       const plan = publishPlan(draft.data.start, now);
       const [row] = await tx
         .insert(slots)
-        .values({ shopId, ...values, ...plan, relistedFromSlotId, createdBy })
+        .values({ shopId: scope.shopId, ...values, ...plan, relistedFromSlotId, createdBy })
         .returning({ id: slots.id });
       return ok({
         slotId: row.id,

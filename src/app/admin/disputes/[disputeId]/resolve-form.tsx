@@ -16,6 +16,7 @@ import type { DisputeOutcome } from '@/db/schema';
 import { cn } from '@/lib/utils';
 import { DISPUTE_CONTENT_LIMIT } from '@/server/policy/dispute';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 import { resolveDisputeAction } from '../actions';
 import type { OutcomeOption } from '../format';
 
@@ -50,11 +51,12 @@ export function ResolveForm({
     if (!outcome) return;
     setMessage(null);
     startTransition(async () => {
-      const result = await resolveDisputeAction({ disputeId, outcome, memo });
-      if (result.ok) {
-        setConfirming(false);
-      } else {
-        setMessage(result.error.message);
+      try {
+        const result = await resolveDisputeAction({ disputeId, outcome, memo });
+        if (result.ok) setConfirming(false);
+        else setMessage(result.error.message);
+      } catch {
+        setMessage(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }

@@ -20,6 +20,7 @@ import {
   MENU_PHOTO_ERRORS,
   MENU_PHOTO_LIMITS,
   type MenuRowErrors,
+  menusToFixMessage,
   type ReadMenuItem,
   readMenuItemSchema,
   validateMenus,
@@ -36,6 +37,8 @@ import {
 } from './menu-store';
 
 const MENU_NOT_FOUND = '메뉴를 찾을 수 없어요';
+/** 고른 디자이너를 그사이 숨겼거나 그 샵의 디자이너가 아닐 때(DESIGNER-11). 고르는 칸 아래에 보인다 */
+const MENU_DESIGNER_GONE = '고른 디자이너가 숨겨졌거나 없어요. 다른 디자이너를 골라 주세요';
 const MENU_ORDER_CHANGED =
   '그사이 메뉴 목록이 바뀌어서 순서를 저장하지 못했어요. 지금 목록에서 다시 옮겨 주세요';
 
@@ -68,11 +71,22 @@ export async function saveMenu(
     };
   }
 
-  // 새 디자이너 이름이면 디자이너도 같이 만들어서 한 트랜잭션으로 저장한다(연결 33)
-  if (menuId === null) {
-    await db.transaction((tx) => insertMenu(tx, shopId, checked.data));
-  } else if (!(await db.transaction((tx) => updateMenu(tx, shopId, menuId, checked.data)))) {
-    return fail('MENU_NOT_FOUND', MENU_NOT_FOUND);
+  // 고른 디자이너를 확인하고 저장하는 동안 그 디자이너가 숨겨지지 않게 한 트랜잭션으로 한다(S-414)
+  const saved = await db.transaction((tx) =>
+    menuId === null
+      ? insertMenu(tx, shopId, checked.data)
+      : updateMenu(tx, shopId, menuId, checked.data),
+  );
+  if (!saved.ok) {
+    if (saved.code === 'MENU_NOT_FOUND') return fail('MENU_NOT_FOUND', MENU_NOT_FOUND);
+    return {
+      ok: false,
+      error: {
+        code: saved.code,
+        message: '입력한 내용을 다시 확인해 주세요',
+        fieldErrors: { designer: MENU_DESIGNER_GONE },
+      },
+    };
   }
   refresh();
   return { ok: true };
@@ -143,9 +157,22 @@ export async function saveMenus(shopId: string, inputs: unknown): Promise<SaveMe
       error: { code: 'INVALID_INPUT', message: checked.message, rowErrors: checked.rowErrors },
     };
   }
-  await db.transaction((tx) => insertMenus(tx, shopId, checked.data));
+  const saved = await db.transaction((tx) => insertMenus(tx, shopId, checked.data));
+  if (!saved.ok) {
+    const rowErrors: MenuRowErrors = checked.data.map((_, row) =>
+      saved.rows.includes(row) ? { designer: MENU_DESIGNER_GONE } : null,
+    );
+    return {
+      ok: false,
+      error: {
+        code: saved.code,
+        message: menusToFixMessage(saved.rows.length),
+        rowErrors,
+      },
+    };
+  }
   refresh();
-  return ok({ count: checked.data.length });
+  return ok({ count: saved.ids.length });
 }
 
 /** 메뉴를 숨기거나 다시 보이게 한다. 지금 업종에 없는 서비스 종류와 숨긴 디자이너의 메뉴는 다시 보이게 할 수 없다 */

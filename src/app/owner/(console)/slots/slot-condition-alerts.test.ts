@@ -25,9 +25,16 @@ const state = vi.hoisted(() => ({
   queued: [] as unknown[],
 }));
 
-vi.mock('./require-approved-owner', () => ({ requireApprovedOwner: async () => state.auth }));
+vi.mock('./require-approved-member', () => ({ requireApprovedMember: async () => state.auth }));
 vi.mock('@/server/shops', () => ({ assertShopCanPublish: async () => state.publishable }));
-vi.mock('@/db', () => ({ getDb: () => 'db' }));
+vi.mock('@/db', () => ({
+  getDb: () => ({ transaction: (run: (tx: string) => Promise<unknown>) => run('tx') }),
+}));
+vi.mock('@/server/shop-actions', () => ({
+  recordShopActions: async () => {
+    state.events.push('record');
+  },
+}));
 vi.mock('@/lib/request-time', () => ({
   getRequestNow: async () => new Date('2026-12-09T03:00:00Z'),
 }));
@@ -63,11 +70,17 @@ vi.mock('./slot-edit-store', () => ({
     state.events.push('save');
     return state.saved;
   },
-  closeSlotInDb: async () => ok(null),
+  closeSlotInDb: async () => ok({ reason: 'other' }),
 }));
 
 beforeEach(() => {
-  state.auth = ok({ userId: 'owner-user', ownerId: 'owner-a', shopId: SHOP_ID });
+  state.auth = ok({
+    userId: 'owner-user',
+    ownerId: 'owner-a',
+    shopId: SHOP_ID,
+    role: 'owner',
+    designerId: null,
+  });
   state.publishable = ok(null);
   state.saved = ok(SAVED);
   state.events = [];
@@ -79,14 +92,14 @@ describe('매물을 저장하면 그 매물로 조건 알림을 예약한다 (C-
     expect(await createSlot(SHOP_ID, INPUT)).toEqual(ok(SAVED));
 
     expect(state.queued).toEqual([{ slotIds: ['slot-new'] }]);
-    expect(state.events).toEqual(['save', 'queue', 'refresh']);
+    expect(state.events).toEqual(['save', 'record', 'queue', 'refresh']);
   });
 
   it('재등록하면 새 매물로 조건 알림을 예약한 뒤 대시보드로 보낸다', async () => {
     await relistSlot(SHOP_ID, SLOT_ID);
 
     expect(state.queued).toEqual([{ slotIds: ['slot-new'] }]);
-    expect(state.events).toEqual(['save', 'queue', 'redirect /owner']);
+    expect(state.events).toEqual(['save', 'record', 'queue', 'redirect /owner']);
   });
 });
 
@@ -122,9 +135,11 @@ describe('저장하지 않았으면 예약하지 않는다', () => {
 
 describe('매물 수정', () => {
   it('매물 수정은 조건 알림을 예약하지 않는다(부를지 #750에서 묻는 중)', async () => {
+    state.saved = ok({ ...SAVED, changed: ['startAt'] });
+    // 바뀐 칸 이름은 작업 기록에만 쓰고 화면에는 보내지 않는다
     expect(await updateSlot(SHOP_ID, SLOT_ID, INPUT)).toEqual(ok(SAVED));
 
     expect(state.queued).toEqual([]);
-    expect(state.events).toEqual(['save', 'refresh']);
+    expect(state.events).toEqual(['save', 'record', 'refresh']);
   });
 });

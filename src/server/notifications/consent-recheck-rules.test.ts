@@ -3,7 +3,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { MARKETING_CONSENT_RECHECK_MONTHS, NOTIFICATION_INBOX_DAYS } from '@/server/policy';
+import { OPTIONAL_CONSENT_NAMES as CUSTOMER_CONSENT_NAMES } from '@/app/(customer)/(tabs)/me/profile-rules';
+import {
+  MARKETING_CONSENT_RECHECK_MONTHS,
+  NOTIFICATION_INBOX_DAYS,
+  OPTIONAL_CONSENT_NAMES,
+} from '@/server/policy';
 
 import {
   consentRecheckDay,
@@ -17,6 +22,10 @@ import {
 
 const EVERY = MARKETING_CONSENT_RECHECK_MONTHS;
 const kst = (text: string) => new Date(`${text}+09:00`);
+
+it('알림에 쓰는 선택 동의 이름은 고객 화면(가입·알림 설정)의 이름과 같다 (#990)', () => {
+  expect(OPTIONAL_CONSENT_NAMES).toEqual(CUSTOMER_CONSENT_NAMES);
+});
 
 describe('consentRecheckRound: 몇 번째 확인 차례인지', () => {
   // 오후 3시에 동의해도 2년 뒤 그날 오후 1시 작업에서 보낸다(시각이 아니라 한국 날짜로 센다)
@@ -130,10 +139,10 @@ describe('consentRecheckText: 동의 문구 6-2장', () => {
     });
   });
 
-  it('관심 동네·관심 샵 새 매물 알림 동의는 그 이름으로', () => {
+  it('관심 동네·팔로우한 샵 새 매물 알림 동의는 그 이름으로', () => {
     const text = consentRecheckText('interest_alert', kst('2024-03-05T10:00:00'));
-    expect(text.title).toBe('관심 동네·관심 샵 새 매물 알림 수신 동의 확인');
-    expect(text.body).toContain('2024년 3월 5일에 관심 동네·관심 샵 새 매물 알림(광고성 정보)');
+    expect(text.title).toBe('관심 동네·팔로우한 샵 새 매물 알림 수신 동의 확인');
+    expect(text.body).toContain('2024년 3월 5일에 관심 동네·팔로우한 샵 새 매물 알림(광고성 정보)');
     expect(text.body).toContain('내 정보 > 알림 설정에서 끌 수 있어요');
     expect(text.url).toBe('/me');
     expect(text.title).not.toContain('(광고)');

@@ -11,6 +11,7 @@ import type { getDb } from '@/db';
 import { slots, slotWindows, type SlotStatus } from '@/db/schema';
 import { closeWindow, readWindowMenus } from '@/server/slot-windows/store';
 
+import { wholeShop } from '../../shop-scope';
 import { closeSlotInDb } from '../../slots/slot-edit-store';
 import type { HoursChangeImpact, HoursChangeSlot, HoursChangeWindow } from './hours-change';
 
@@ -86,7 +87,13 @@ export async function closeForHoursChange(
   const result = { closedSlots: 0, closedWindows: 0, skipped: 0 };
   for (const row of close) {
     if (row.kind === 'slot') {
-      const closed = await closeSlotInDb(tx, shopId, row.id, HOURS_CHANGE_CLOSE_REASON, now);
+      const closed = await closeSlotInDb(
+        tx,
+        wholeShop(shopId),
+        row.id,
+        HOURS_CHANGE_CLOSE_REASON,
+        now,
+      );
       if (closed.ok) result.closedSlots += 1;
       else result.skipped += 1;
     } else {

@@ -11,9 +11,10 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { ok, type Result } from '@/lib/result';
 import { queueConditionAlerts } from '@/server/notifications/condition-alerts';
+import { recordShopActions } from '@/server/shop-actions';
 import { assertShopCanPublish } from '@/server/shops';
 
-import { requireApprovedOwner } from '../require-approved-owner';
+import { requireApprovedMember } from '../require-approved-member';
 import { createSlotInDb, type SavedSlot } from '../slot-create-store';
 import { validateSlotDraft } from '../slot-draft-store';
 
@@ -22,12 +23,12 @@ export async function checkSlotDraft(
   shopId: string,
   input: unknown,
 ): Promise<Result<{ endAt: string }>> {
-  const auth = await requireApprovedOwner(shopId);
+  const auth = await requireApprovedMember(shopId);
   if (!auth.ok) return auth;
   const publishable = await assertShopCanPublish(shopId);
   if (!publishable.ok) return publishable;
 
-  const draft = await validateSlotDraft(getDb(), shopId, input, await getRequestNow());
+  const draft = await validateSlotDraft(getDb(), auth.data, input, await getRequestNow());
   if (!draft.ok) return draft;
   return ok({ endAt: draft.data.end.toISOString() });
 }
@@ -35,20 +36,24 @@ export async function checkSlotDraft(
 /**
  * ①②③ 고른 값으로 매물을 저장한다(O5). 할인가는 서버가 계산한다.
  * 저장하면 그 매물로 조건 알림을 예약한다(미리 올린 매물은 게시 시각 뒤 5분 작업이 보낸다)
+ * 샵 작업 기록(slot.create)이 같이 남고, 기록을 남기지 못하면 매물도 올라가지 않는다(MEMBER-18)
  */
 export async function createSlot(shopId: string, input: unknown): Promise<Result<SavedSlot>> {
-  const auth = await requireApprovedOwner(shopId);
+  const auth = await requireApprovedMember(shopId);
   if (!auth.ok) return auth;
   const publishable = await assertShopCanPublish(shopId);
   if (!publishable.ok) return publishable;
 
-  const created = await createSlotInDb(
-    getDb(),
-    shopId,
-    auth.data.userId,
-    input,
-    await getRequestNow(),
-  );
+  const now = await getRequestNow();
+  const created = await getDb().transaction(async (tx) => {
+    const result = await createSlotInDb(tx, auth.data, auth.data.userId, input, now);
+    if (result.ok) {
+      await recordShopActions(tx, auth.data, [
+        { action: 'slot.create', targetId: result.data.slotId },
+      ]);
+    }
+    return result;
+  });
   if (!created.ok) return created;
   queueConditionAlerts({ slotIds: [created.data.slotId] });
   // 다음 매물을 올릴 때 방금 올린 시간이 겹침으로 보이게 화면 값을 다시 받는다

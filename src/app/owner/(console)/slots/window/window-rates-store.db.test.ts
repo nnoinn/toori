@@ -4,9 +4,16 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import { menus, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 
-import { createTestShop, type TestShop, testSlot } from '../../../../../../tests/db/fixtures';
+import {
+  createTestShop,
+  designerNamed,
+  designerScope,
+  type TestShop,
+  testSlot,
+  ownerScope,
+} from '../../../../../../tests/db/fixtures';
 import {
   closeTestDb,
   describeDb,
@@ -73,11 +80,14 @@ describeDb('시간대 매물 할인율 저장 (실제 DB)', () => {
 
       const result = await updateWindowRatesInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         { windowId, rates: [{ menuId: shop.menuId, discountRate: 50 }] },
         now,
       );
-      expect(result).toEqual({ ok: true, data: { changed: 1 } });
+      expect(result).toEqual({
+        ok: true,
+        data: { windowId, changedMenuIds: [shop.menuId] },
+      });
       expect(await menuOf(tx, windowId)).toEqual({ discountRate: 50, salePrice: 10000 });
       const [kept] = await tx
         .select({ discountRate: slots.discountRate, salePrice: slots.salePrice })
@@ -104,7 +114,7 @@ describeDb('시간대 매물 할인율 저장 (실제 DB)', () => {
       });
       const rates = [{ menuId: shop.menuId, discountRate: 50 }];
       const update = (shopId: string, windowId: string, body = rates) =>
-        updateWindowRatesInDb(tx, shopId, { windowId, rates: body }, now);
+        updateWindowRatesInDb(tx, ownerScope(shopId), { windowId, rates: body }, now);
 
       expect(await update(other.shopId, mine)).toMatchObject({
         ok: false,
@@ -125,6 +135,67 @@ describeDb('시간대 매물 할인율 저장 (실제 DB)', () => {
         error: { code: 'MENUS_CHANGED' },
       });
       expect(await menuOf(tx, mine)).toEqual({ discountRate: 30, salePrice: 14000 });
+    });
+  });
+});
+
+describeDb('디자이너 계정의 시간대 할인율 (실제 DB, S-415)', () => {
+  it('자기 서비스만 든 시간대만 고치고, 같이 든 시간대는 WINDOW_SHARED, 자기 서비스가 없으면 없는 시간대로 답한다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const jisu = await designerNamed(tx, shop.shopId, '지수');
+      const minho = await designerNamed(tx, shop.shopId, '민호');
+      const mine = designerScope(shop.shopId, jisu.designerId!);
+      const windowId = await addWindow(tx, shop);
+      const setDesigner = (designer: typeof jisu) =>
+        tx.update(slotWindowMenus).set(designer).where(eq(slotWindowMenus.windowId, windowId));
+      const change = () =>
+        updateWindowRatesInDb(
+          tx,
+          mine,
+          { windowId, rates: [{ menuId: shop.menuId, discountRate: 10 }] },
+          now,
+        );
+
+      // 정하지 않음, 다른 디자이너 서비스만 든 시간대
+      for (const designer of [{ designerName: null, designerId: null }, minho]) {
+        await setDesigner(designer);
+        expect(await change()).toMatchObject({ ok: false, error: { code: 'WINDOW_NOT_FOUND' } });
+      }
+
+      await setDesigner(jisu);
+      const [other] = await tx
+        .insert(menus)
+        .values({
+          shopId: shop.shopId,
+          serviceType: 'cut',
+          name: '민호 커트',
+          listPrice: 20000,
+          durationMinutes: 60,
+          sortOrder: 1,
+          ...minho,
+        })
+        .returning({ id: menus.id });
+      await tx.insert(slotWindowMenus).values({
+        windowId,
+        menuId: other.id,
+        serviceType: 'cut',
+        menuName: '민호 커트',
+        ...minho,
+        listPrice: 20000,
+        durationMinutes: 60,
+        discountRate: 30,
+        salePrice: 14000,
+      });
+      expect(await change()).toMatchObject({ ok: false, error: { code: 'WINDOW_SHARED' } });
+
+      await tx.delete(slotWindowMenus).where(eq(slotWindowMenus.menuId, other.id));
+      expect(await menuOf(tx, windowId)).toEqual({ discountRate: 30, salePrice: 14000 });
+      expect(await change()).toEqual({
+        ok: true,
+        data: { windowId, changedMenuIds: [shop.menuId] },
+      });
+      expect(await menuOf(tx, windowId)).toEqual({ discountRate: 10, salePrice: 18000 });
     });
   });
 });

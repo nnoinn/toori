@@ -13,7 +13,20 @@ const base: ShopPreviewBase = {
   instagramUrl: 'https://instagram.com/toori',
   naverPlaceUrl: null,
   imageUrls: ['https://example.test/main.jpg'],
-  menus: [{ menuId: 'menu-1', name: '커트', listPrice: 20000, designerName: null }],
+  menus: [
+    {
+      menuId: 'menu-1',
+      name: '커트',
+      listPrice: 20000,
+      designerName: null,
+      serviceType: 'cut',
+      durationMinutes: 60,
+      extraOptions: [],
+    },
+  ],
+  designers: [
+    { designerId: 'designer-1', name: '수아', title: '실장', intro: null, photoUrl: null },
+  ],
   seller: {
     businessName: '투리 헤어',
     representativeName: '김원장',
@@ -59,6 +72,7 @@ describe('shopProfilePreview (#839 ②)', () => {
       sigunguCode: '41273',
       imageUrls: ['https://example.test/main.jpg'],
       menus: base.menus,
+      designers: base.designers,
       seller: {
         businessName: '투리 헤어',
         representativeName: '김원장',

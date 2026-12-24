@@ -2,17 +2,7 @@
 
 import type { ReservationStatus, VisitResult } from '@/db/schema';
 
-/** 조회 목록에 한 번에 보여 주는 최대 줄 수. 넘으면 검색으로 좁히라고 안내한다 */
-export const ADMIN_LIST_LIMIT = 200;
-
-export type ListResult<Row> = { rows: Row[]; hasMore: boolean };
-
-/** 한 줄 더 읽어 온 결과(`limit(ADMIN_LIST_LIMIT + 1)`)를 자르고 더 있는지 알려 준다 */
-export function toListResult<Row>(rows: Row[]): ListResult<Row> {
-  return { rows: rows.slice(0, ADMIN_LIST_LIMIT), hasMore: rows.length > ADMIN_LIST_LIMIT };
-}
-
-/** 쪽으로 나눠 보는 긴 기록의 한 쪽 줄 수(기술 가이드 7장 "운영자 목록", 11/15 nnoinn) */
+/** 목록과 긴 기록의 한 쪽 줄 수(기술 가이드 7장 "운영자 목록", 11/15 nnoinn). 운영자 목록은 자르지 않고 쪽으로 끝까지 본다(#1010) */
 export const ADMIN_PAGE_SIZE = 20;
 
 /** 한 쪽 결과. page는 실제로 보여 준 쪽(쪽 수보다 큰 쪽을 달라고 하면 마지막 쪽) */
@@ -26,6 +16,11 @@ export function toPage(
   const pageCount = Math.max(1, Math.ceil(total / ADMIN_PAGE_SIZE));
   const page = Math.min(Math.max(1, Math.floor(requestedPage) || 1), pageCount);
   return { page, pageCount, offset: (page - 1) * ADMIN_PAGE_SIZE };
+}
+
+/** 주소에 적힌 쪽(1부터). 없거나 모양이 틀리면 1쪽. 목록이 둘 이상인 화면은 목록마다 다른 이름으로 적는다(#1010) */
+export function toPageNumber(value: string | undefined): number {
+  return /^[1-9]\d{0,5}$/.test(value ?? '') ? Number(value) : 1;
 }
 
 /** 검색어를 다듬는다. 없으면 빈 문자열 */

@@ -73,6 +73,8 @@ export type DashboardWindow = {
   newCustomerOnly: boolean;
   /** 올린 서비스(메뉴 순서)와 할인율. 정가·메뉴 id는 할인율 수정 창이 쓴다 */
   menus: { menuId: string; name: string; listPrice: number; discountRate: number }[];
+  /** 디자이너 계정에게만 true: 다른 디자이너나 정하지 않은 서비스가 같이 들어 있어 수정·마감 대신 부분 마감만 한다(S-415) */
+  shared: boolean;
   /** 원장님이 마감했을 때 손님이 결제 중이라 남긴 칸(시작 순). 결제가 끝나거나 칸이 닫히면 빠진다. 없으면 [] */
   keptSlots: KeptSlotSummary[];
 };
@@ -224,8 +226,11 @@ export function mergeEntries(
   return [...windows, ...slots].sort(COMPARE[sort]);
 }
 
-/** 오늘(한국 날짜) 시작하는 줄과 내일 이후 줄. 오늘 0시 전에 시작한 줄은 빼고, 순서 그대로 */
-export function splitByDay<T extends { startAt: string }>(
+/**
+ * 오늘(한국 날짜) 시작하는 줄과 내일 이후 줄. 오늘 0시 전에 시작한 줄은 빼고, 순서 그대로.
+ * 어제 시작해 밤 12시를 넘긴 시간대는 아직 팔고 있어서 끝날 때까지 오늘에 둔다(WINDOW-11)
+ */
+export function splitByDay<T extends Pick<DashboardEntry, 'kind' | 'startAt' | 'endAt'>>(
   entries: readonly T[],
   now: Date,
 ): Record<DashboardDay, T[]> {
@@ -233,8 +238,9 @@ export function splitByDay<T extends { startAt: string }>(
   const tomorrow = startOfKstTomorrow(now).getTime();
   const result: Record<DashboardDay, T[]> = { today: [], upcoming: [] };
   for (const entry of entries) {
-    const start = new Date(entry.startAt).getTime();
-    if (start < today) continue;
+    const start = time(entry.startAt);
+    const ongoing = entry.kind === 'window' && time(entry.endAt) > now.getTime();
+    if (start < today && !ongoing) continue;
     result[start < tomorrow ? 'today' : 'upcoming'].push(entry);
   }
   return result;

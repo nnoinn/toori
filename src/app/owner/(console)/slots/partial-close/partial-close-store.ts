@@ -15,9 +15,11 @@ import { fail, ok, type Result } from '@/lib/result';
 import { closeWindow } from '@/server/slot-windows/store';
 import { lockShopRow } from '@/server/slots/same-time';
 
+import type { ShopScope } from '../../shop-scope';
 import { closeSlotInDb } from '../slot-edit-store';
 
 import {
+  designersToClose,
   hasPartialCloseWork,
   type KeptListing,
   type ListingState,
@@ -55,14 +57,16 @@ async function readPickedDesigners(
 /** 고른 시간·디자이너(input: { ranges: [{ startAt, endAt }], designers: 디자이너 id })로 부분 마감 미리보기를 만든다 */
 export async function previewPartialCloseInDb(
   db: Db,
-  shopId: string,
+  scope: ShopScope,
   input: unknown,
   now: Date,
 ): Promise<Result<PartialClosePlan>> {
   const parsed = partialCloseSchema.safeParse(input);
   if (!parsed.success) return fail('INVALID_INPUT', PARTIAL_CLOSE_MESSAGES.INVALID_INPUT);
   const { ranges, designerIds } = parsedRanges(parsed.data);
-  const picked = await readPickedDesigners(db, shopId, designerIds);
+  const { shopId } = scope;
+  const toClose = designersToClose(scope, designerIds);
+  const picked = toClose && (await readPickedDesigners(db, shopId, toClose));
   if (!picked) return fail('INVALID_INPUT', PARTIAL_CLOSE_MESSAGES.INVALID_INPUT);
   const from = ranges[0].start;
   const to = ranges.at(-1)!.end;
@@ -161,6 +165,7 @@ export async function previewPartialCloseInDb(
   const plan = planPartialClose({
     ranges,
     designers: picked,
+    ownOnly: scope.role === 'designer',
     singles: singleRows.map(({ status, holdExpiresAt, ...row }) => ({
       ...row,
       state: stateOf({ status, holdExpiresAt }),
@@ -200,18 +205,19 @@ export type PartialCloseSaved = {
 
 /**
  * 부분 마감을 저장한다. 샵 줄을 잠근 뒤 미리보기를 다시 계산하므로, 확인 창을 연 사이 손님이 결제를 시작한 매물은 남긴다.
- * 마감·막을 것이 없으면 NOTHING_TO_CLOSE. createdBy는 마감한 원장님(profiles.id)이다
+ * 마감·막을 것이 없으면 NOTHING_TO_CLOSE. createdBy는 마감한 사람(profiles.id)이다
  */
 export async function partialCloseInDb(
   db: Pick<ReturnType<typeof getDb>, 'transaction'>,
-  shopId: string,
+  scope: ShopScope,
   createdBy: string,
   input: unknown,
   now: Date,
 ): Promise<Result<PartialCloseSaved>> {
+  const { shopId } = scope;
   return db.transaction(async (tx: Tx) => {
     await lockShopRow(tx, shopId);
-    const preview = await previewPartialCloseInDb(tx, shopId, input, now);
+    const preview = await previewPartialCloseInDb(tx, scope, input, now);
     if (!preview.ok) return preview;
     const plan = preview.data;
     if (!hasPartialCloseWork(plan)) {
@@ -221,7 +227,7 @@ export async function partialCloseInDb(
     let closedSlots = 0;
     for (const slot of plan.closeSlots) {
       // 샵 줄을 잠그고 다시 읽었으니 그대로 닫힌다. 그래도 닫히지 않으면(그사이 바뀜) 수에 넣지 않는다
-      const closed = await closeSlotInDb(tx, shopId, slot.id, 'other_channel', now);
+      const closed = await closeSlotInDb(tx, scope, slot.id, 'other_channel', now);
       if (closed.ok) closedSlots += 1;
     }
 

@@ -5,7 +5,7 @@ import { InquiryForm } from '@/components/ui/inquiry-form';
 import { INQUIRY_INTRO, inquiryReservationMissingText } from '@/components/ui/inquiry-rules';
 import { Skeleton } from '@/components/ui/skeleton';
 import { firstParam, type SearchValue } from '@/lib/search-params';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureMemberPage } from '@/server/auth';
 import { loginPath, OWNER_JOIN_PATH } from '@/server/auth/paths';
 import { getInquiryReservation } from '@/server/inquiries';
 import { INQUIRY_CATEGORIES } from '@/server/inquiries/rules';
@@ -45,7 +45,7 @@ async function OwnerNewInquiryContent({ searchParams }: { searchParams: SearchPa
   const reservationId = firstParam(params[OWNER_INQUIRY_RESERVATION_PARAM]) || null;
   const returnPath = ownerNewInquiryPath(reservationId);
   // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
-  const { ownerId } = await ensureOwnerPage(returnPath);
+  const { ownerId } = await ensureMemberPage(returnPath);
   const found = reservationId ? await getInquiryReservation(reservationId) : null;
 
   // Next.js는 떠난 화면을 입력 상태 그대로 남겨 둔다(Activity). 다른 계정·다른 예약이면 새 창으로 시작한다

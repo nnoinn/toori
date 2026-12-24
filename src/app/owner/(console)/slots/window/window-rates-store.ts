@@ -10,7 +10,9 @@ import { and, eq, gt, inArray } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { slotWindowMenus, slotWindows } from '@/db/schema';
 import { fail, ok, type Result } from '@/lib/result';
+import { windowCloseProblem } from '@/server/slot-windows/rules';
 
+import type { ShopScope } from '../../shop-scope';
 import {
   planWindowRates,
   WINDOW_RATES_MESSAGES,
@@ -23,18 +25,19 @@ type Db = Pick<ReturnType<typeof getDb>, 'transaction'>;
 const failWith = (problem: WindowRatesProblem) => fail(problem, WINDOW_RATES_MESSAGES[problem]);
 
 /**
- * 내 샵의 판매 중(게시예정·게시중이고 아직 끝나지 않은) 시간대 서비스 할인율을 바꾼다. 바꾼 서비스 수를 돌려준다.
+ * 내 샵의 판매 중(게시예정·게시중이고 아직 끝나지 않은) 시간대 서비스 할인율을 바꾼다. 할인율이 바뀐 서비스(메뉴 id)를 돌려준다.
  * 없거나 남의 시간대면 WINDOW_NOT_FOUND, 마감했거나 시간이 지났으면 WINDOW_CLOSED, 서비스가 다르면 MENUS_CHANGED
  */
 export async function updateWindowRatesInDb(
   db: Db,
-  shopId: string,
+  scope: ShopScope,
   input: unknown,
   now: Date,
-): Promise<Result<{ changed: number }>> {
+): Promise<Result<{ windowId: string; changedMenuIds: string[] }>> {
   const parsed = windowRatesSchema.safeParse(input);
   if (!parsed.success) return failWith('INVALID_INPUT');
   const { windowId, rates } = parsed.data;
+  const { shopId } = scope;
 
   return db.transaction(async (tx) => {
     const [window] = await tx
@@ -49,22 +52,25 @@ export async function updateWindowRatesInDb(
         ),
       )
       .for('update');
-    if (!window) {
-      const [found] = await tx
-        .select({ id: slotWindows.id })
-        .from(slotWindows)
-        .where(and(eq(slotWindows.id, windowId), eq(slotWindows.shopId, shopId)));
-      return failWith(found ? 'WINDOW_CLOSED' : 'WINDOW_NOT_FOUND');
-    }
-
     const current = await tx
       .select({
         menuId: slotWindowMenus.menuId,
         listPrice: slotWindowMenus.listPrice,
         discountRate: slotWindowMenus.discountRate,
+        designerId: slotWindowMenus.designerId,
       })
       .from(slotWindowMenus)
-      .where(eq(slotWindowMenus.windowId, windowId));
+      .innerJoin(slotWindows, eq(slotWindows.id, slotWindowMenus.windowId))
+      .where(and(eq(slotWindowMenus.windowId, windowId), eq(slotWindows.shopId, shopId)));
+    if (current.length === 0) return failWith('WINDOW_NOT_FOUND');
+    // 디자이너는 자기 서비스만 든 시간대만 고친다. 자기 서비스가 없으면 마감했는지도 알려 주지 않는다(S-415, 마감과 같은 규칙)
+    const problem = windowCloseProblem(
+      current.map((menu) => menu.designerId),
+      scope,
+    );
+    if (problem) return failWith(problem);
+    if (!window) return failWith('WINDOW_CLOSED');
+
     const plan = planWindowRates(current, rates);
     if (!plan.ok) return failWith(plan.problem);
 
@@ -76,6 +82,6 @@ export async function updateWindowRatesInDb(
           and(eq(slotWindowMenus.windowId, windowId), eq(slotWindowMenus.menuId, update.menuId)),
         );
     }
-    return ok({ changed: plan.updates.length });
+    return ok({ windowId, changedMenuIds: plan.updates.map((update) => update.menuId) });
   });
 }

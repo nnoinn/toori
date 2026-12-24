@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   auth: null as unknown,
   read: [] as unknown[],
   reopened: [] as unknown[],
+  /** 남긴 샵 작업 기록 */
+  recorded: [] as unknown[],
   /** 트랜잭션 안에서 불렸는지 */
   inTransaction: false,
 }));
@@ -34,6 +36,11 @@ vi.mock('@/db', () => ({
     },
   }),
 }));
+vi.mock('@/server/shop-actions', () => ({
+  recordShopActions: async (tx: unknown, actor: unknown, entries: unknown) => {
+    state.recorded.push({ tx, inTransaction: state.inTransaction, actor, entries });
+  },
+}));
 vi.mock('@/server/slots/same-time', () => ({
   readSameTimeReopen: async (_db: unknown, input: unknown) => {
     state.read.push(input);
@@ -49,6 +56,7 @@ beforeEach(() => {
   state.auth = ok({ userId: 'owner-user', ownerId: 'owner-a', shopId: 'shop-a' });
   state.read = [];
   state.reopened = [];
+  state.recorded = [];
 });
 
 describe('readOwnerFaultReopen: [다시 열기] 상태', () => {
@@ -70,6 +78,21 @@ describe('reopenOwnerFaultSameTime: [다시 열기]', () => {
         tx: 'tx',
         inTransaction: true,
         input: { reservationId: RESERVATION_ID, shopId: 'shop-a', now: NOW },
+      },
+    ]);
+    // 누가 열었는지 같은 트랜잭션에 남긴다(MEMBER-18)
+    expect(state.recorded).toEqual([
+      {
+        tx: 'tx',
+        inTransaction: true,
+        actor: { userId: 'owner-user', ownerId: 'owner-a', shopId: 'shop-a', role: 'owner' },
+        entries: [
+          {
+            action: 'reservation.reopen',
+            targetId: RESERVATION_ID,
+            detail: { slotCount: 2, windowCount: 1 },
+          },
+        ],
       },
     ]);
   });

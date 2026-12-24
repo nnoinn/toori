@@ -4,11 +4,11 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { owners, payoutAccounts, shops, termsAgreements } from '@/db/schema';
+import { owners, payoutAccounts, shopMembers, shops, termsAgreements } from '@/db/schema';
 
 import { createTestCustomer, createTestUser, TEST_LOCATION } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
-import { type NewOwnerAccount, saveOwnerAccount } from './account-store';
+import { type NewOwnerAccount, saveOwnerAccount, saveStaffAccount } from './account-store';
 
 function newOwner(userId: string): NewOwnerAccount {
   return {
@@ -129,6 +129,42 @@ describeDb('원장님 가입 저장 (실제 DB)', () => {
       expect(await saveOwnerAccount(tx, newOwner(userId))).toBeNull();
       expect((await tx.select().from(shops)).length).toBe(shopCount);
       expect((await ownerTerms(tx, userId)).length).toBe(termsCount);
+    });
+  });
+
+  it('샵 없는 원장님 쪽 계정이면 계정은 그대로 쓰고 이름·번호만 고쳐 샵을 만든다(S-415)', async () => {
+    await withRollback(async (tx) => {
+      const userId = await createTestUser(tx);
+      const staff = await saveStaffAccount(tx, {
+        userId,
+        name: '박민지',
+        phone: '010-0000-0001',
+      });
+      const saved = await saveOwnerAccount(tx, newOwner(userId));
+      expect(saved?.ownerId).toBe(staff?.ownerId);
+
+      const accounts = await tx.select().from(owners).where(eq(owners.userId, userId));
+      expect(accounts).toHaveLength(1);
+      expect(accounts[0]).toMatchObject({ name: '김원장', phone: '010-0000-0000' });
+      expect(
+        await tx
+          .select({ shopId: shopMembers.shopId, role: shopMembers.role })
+          .from(shopMembers)
+          .where(eq(shopMembers.ownerId, accounts[0].id)),
+      ).toEqual([{ shopId: saved?.shopId, role: 'owner' }]);
+      expect(
+        await tx
+          .select({ id: payoutAccounts.id })
+          .from(payoutAccounts)
+          .where(eq(payoutAccounts.shopId, saved?.shopId ?? '')),
+      ).toHaveLength(1);
+      // 초대받을 때 한 동의는 그대로 두고, 원장님 동의를 새로 남긴다
+      expect((await ownerTerms(tx, userId)).map((row) => row.termsType).sort()).toEqual([
+        'privacy',
+        'privacy',
+        'staff',
+        'supplier',
+      ]);
     });
   });
 });

@@ -17,6 +17,9 @@ export type WindowRateUpdate = { menuId: string; discountRate: DiscountRate; sal
 export const WINDOW_RATES_MESSAGES = {
   INVALID_INPUT: '서비스마다 할인율을 골라 주세요',
   WINDOW_NOT_FOUND: '시간대 매물을 찾을 수 없어요',
+  /** 디자이너 계정이 다른 디자이너나 디자이너를 정하지 않은 서비스가 같이 든 시간대를 고치려 할 때(S-415) */
+  WINDOW_SHARED:
+    '다른 디자이너의 서비스가 같이 든 시간대라 수정할 수 없어요. 원장님이나 매니저에게 말해 주세요',
   WINDOW_CLOSED: '이미 마감했거나 시간이 지난 시간대 매물이라 고칠 수 없어요',
   MENUS_CHANGED: '시간대의 서비스가 바뀌었어요. 화면을 새로 고친 뒤 다시 골라 주세요',
 } as const;
