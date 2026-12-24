@@ -12,6 +12,15 @@
 /** 열린 PR 없이 이 날수가 지난 GitHub 브랜치는 주인에게 묻는다. 매일 하는 백업 푸시(작업 흐름 3번)는 묻지 않으려고 1주로 둔다 */
 export const STALE_DAYS = 7;
 
+/**
+ * 코드를 일부러 틀리게 바꿔서 테스트가 실패하는지 GitHub 검사로 보는 브랜치(12/24 nnoinn). PR을 만들지 않고,
+ * 미리보기 배포도 하지 않는다(vercel.json의 git.deploymentEnabled). 확인이 끝나면 지운다(docs/tech-guide.md 8장)
+ */
+export const CHECK_PREFIX = 'check/';
+
+/** @param {string} name */
+export const isCheckBranch = (name) => name.startsWith(CHECK_PREFIX);
+
 const STATE_LABEL = { MERGED: '머지됨', CLOSED: '닫힘' };
 const DAY_MS = 24 * 60 * 60 * 1000;
 

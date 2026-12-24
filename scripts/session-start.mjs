@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { localCleanup, parseRefs, remoteLeftovers, renderLocalCleanup, renderRemoteLeftovers } from './branches.mjs';
+import { isCheckBranch, localCleanup, parseRefs, remoteLeftovers, renderLocalCleanup, renderRemoteLeftovers } from './branches.mjs';
 import { collectWaiting, fetchRepo, renderFor } from './inbox.mjs';
 import { ALERTS_JQ, renderSecurityAlerts } from './security-alerts.mjs';
 
@@ -144,16 +144,20 @@ function briefing() {
     const withPr = new Set(allPrs.map((p) => p.headRefName));
     const myEmail = git('config', 'user.email').out;
     const unpr = [];
+    const checks = [];
     for (const b of git('for-each-ref', '--format=%(refname:short)', 'refs/heads').out.split('\n').filter(Boolean)) {
       if (b === 'main' || withPr.has(b) || !originMain) continue;
       if (git('log', '-1', '--format=%ae', b).out !== myEmail) continue;
       const times = git('log', '--format=%ct', `${originMain}..${b}`).out.split('\n').filter(Boolean).map(Number);
       if (!times.length) continue;
       const days = Math.floor((Date.now() / 1000 - Math.min(...times)) / 86400);
-      unpr.push(`- ${b}: main에 없는 커밋 ${times.length}개, 가장 오래된 커밋 ${days === 0 ? '오늘' : `${days}일 전`}`);
+      (isCheckBranch(b) ? checks : unpr).push(`- ${b}: main에 없는 커밋 ${times.length}개, 가장 오래된 커밋 ${days === 0 ? '오늘' : `${days}일 전`}`);
     }
     if (unpr.length) {
       sections.push(['아직 PR이 없는 내 브랜치 (기능 하나가 끝났으면 지금 PR을 올리자고 먼저 제안한다)', unpr.join('\n')]);
+    }
+    if (checks.length) {
+      sections.push(['일부러 틀리게 해 본 브랜치 (check/…. PR을 만들지 않는다. 확인이 끝났으면 GitHub와 내 컴퓨터에서 지운다. 이어서 만든 작업이 섞여 있으면 지우지 말고 기능 브랜치로 옮긴다)', checks.join('\n')]);
     }
     // 끝난 브랜치(11/24): GitHub는 머지된 PR의 브랜치만 저절로 지운다. 닫은 PR의 브랜치와 로컬 브랜치는 남는다
     const openInFolders = git('worktree', 'list', '--porcelain').out.split('\n')
