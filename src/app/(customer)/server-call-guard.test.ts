@@ -325,7 +325,12 @@ function unguardedServerCalls(): string[] {
 }
 
 describe('손님 화면이 서버를 부르는 곳', () => {
-  it('서버 함수와 fetch의 실패를 모두 그 자리에서 잡는다(인터넷이 끊겨도 화면 전체가 오류로 바뀌지 않게)', () => {
-    expect(unguardedServerCalls()).toEqual([]);
-  });
+  // 파일을 모두 읽어 따져서 다른 테스트와 같이 돌면 5초를 넘길 수 있다
+  it(
+    '서버 함수와 fetch의 실패를 모두 그 자리에서 잡는다(인터넷이 끊겨도 화면 전체가 오류로 바뀌지 않게)',
+    { timeout: 60_000 },
+    () => {
+      expect(unguardedServerCalls()).toEqual([]);
+    },
+  );
 });
