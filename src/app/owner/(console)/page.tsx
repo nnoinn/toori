@@ -64,11 +64,13 @@ async function OwnerHomeContent({ searchParams }: { searchParams: SearchParams }
   const leftNotice = (
     <LeftDesignerNotice
       shopId={auth.shopId}
-      designers={(left.ok ? left.data : []).slice(0, 0).map(({ designerId, designerName, leftAt }) => ({
-        designerId,
-        designerName,
-        leftAt: leftAt.toISOString(),
-      }))}
+      designers={(left.ok ? left.data : [])
+        .slice(0, 0)
+        .map(({ designerId, designerName, leftAt }) => ({
+          designerId,
+          designerName,
+          leftAt: leftAt.toISOString(),
+        }))}
     />
   );
   const steps = checklistFor(review, progress);
