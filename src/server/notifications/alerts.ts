@@ -1167,6 +1167,26 @@ export function notifyMemberLeft(db: Db, memberId: string) {
   });
 }
 
+/** 원장님이 탈퇴해서 샵 연결이 끝났을 때 그 샵의 서브관리자마다(S-415, MEMBER-15). 연결 하나에 한 번. 누르면 고르는 화면으로 간다 */
+export function notifyMembersShopClosed(db: Db, memberIds: readonly string[]) {
+  const event = 'member.shop_closed';
+  for (const memberId of memberIds) {
+    sendAfterResponse(event, async () => {
+      const row = await readMemberAlert(db, memberId);
+      if (!row) return;
+      await notify(db, {
+        userId: row.memberUserId,
+        accountType: 'owner',
+        event,
+        dedupeKey: `${event}:owner:${memberId}`,
+        title: `${row.shopName} 연결이 끝났어요`,
+        body: '샵이 투리를 탈퇴해서 연결이 끝났어요',
+        url: '/owner',
+      });
+    });
+  }
+}
+
 /**
  * 운영자가 연결을 끊었을 때 그 사람과 원장님에게(S-415, MEMBER-19). 연결 하나에 한 번씩.
  * 운영자가 적은 사유는 넣지 않고 문의할 곳을 알려 준다. 원장님은 디자이너를 숨길지 설정 > 디자이너에서 정한다

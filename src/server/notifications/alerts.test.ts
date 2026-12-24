@@ -54,6 +54,7 @@ const {
   notifyMemberLeft,
   notifyMemberManagerChanged,
   notifyMemberRemoved,
+  notifyMembersShopClosed,
   notifyNoShow,
   notifyNoShowReversed,
   notifyOptionRefundEscalated,
@@ -1254,6 +1255,26 @@ describe('매니저 변경·내보내기·나가기 (S-415, #898)', () => {
       { ...base, body: '매니저 연결이 끝났어요', url: '/owner/settings/designers' },
     ]);
     expect(await sentBy(null, left)).toEqual([]);
+  });
+
+  it('원장님이 탈퇴하면 연결이 끝난 서브관리자마다 한 번씩 알린다. 끝난 연결이 없으면 보내지 않는다(MEMBER-15)', async () => {
+    const closed = (memberIds: string[]) => () => notifyMembersShopClosed(db, memberIds);
+    const sent = (memberId: string) => ({
+      userId: 'staff-user',
+      accountType: 'owner',
+      event: 'member.shop_closed',
+      dedupeKey: `member.shop_closed:owner:${memberId}`,
+      title: '샘플 헤어 연결이 끝났어요',
+      body: '샵이 투리를 탈퇴해서 연결이 끝났어요',
+      url: '/owner',
+    });
+    const ended = { ...ROW, endedAt: changedAt };
+    expect(await sentBy(ended, closed(['member-1', 'member-2']))).toEqual([
+      sent('member-1'),
+      sent('member-2'),
+    ]);
+    expect(await sentBy(ended, closed([]))).toEqual([]);
+    expect(await sentBy(null, closed(['member-1']))).toEqual([]);
   });
 
   it('운영자가 끊으면 그 사람과 원장님에게 연결 하나에 한 번씩 알린다. 운영자 메모 대신 문의할 곳을 알려 준다', async () => {
