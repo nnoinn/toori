@@ -32,7 +32,7 @@ const calls = vi.hoisted(() => ({
   redirect: vi.fn(),
 }));
 
-vi.mock('./require-approved-owner', () => ({ requireApprovedOwner: async () => state.auth }));
+vi.mock('./require-approved-member', () => ({ requireApprovedMember: async () => state.auth }));
 vi.mock('@/server/shops', () => ({
   assertShopCanPublish: async (shopId: string) => {
     calls.assertShopCanPublish(shopId);
@@ -83,7 +83,13 @@ vi.mock('./slot-edit', () => ({ editStartWindow: () => undefined }));
 
 beforeEach(() => {
   for (const fn of Object.values(calls)) fn.mockClear();
-  state.auth = ok({ userId: 'owner-user', ownerId: 'owner-a', shopId: SHOP_ID });
+  state.auth = ok({
+    userId: 'owner-user',
+    ownerId: 'owner-a',
+    shopId: SHOP_ID,
+    role: 'owner',
+    designerId: null,
+  });
   state.publishable = ok(null);
 });
 

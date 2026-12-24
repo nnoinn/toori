@@ -13,8 +13,10 @@ import {
   createTestDesigner,
   createTestShop,
   designerNamed,
+  designerScope,
   type TestShop,
   testSlot,
+  ownerScope,
 } from '../../../../../../tests/db/fixtures';
 import {
   closeTestDb,
@@ -113,7 +115,12 @@ describeDb('부분 마감 미리보기 (실제 DB)', () => {
         ])
         .returning({ id: slots.id });
 
-      const result = await previewPartialCloseInDb(tx, shop.shopId, chosen('12:00', '15:00'), now);
+      const result = await previewPartialCloseInDb(
+        tx,
+        ownerScope(shop.shopId),
+        chosen('12:00', '15:00'),
+        now,
+      );
       expect(result.ok).toBe(true);
       if (!result.ok) return;
       const ids = (items: { id: string }[]) => items.map((item) => item.id);
@@ -147,7 +154,7 @@ describeDb('부분 마감 미리보기 (실제 DB)', () => {
 
       const result = await previewPartialCloseInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         {
           ranges: [
             { startAt: at('13:00').toISOString(), endAt: at('14:00').toISOString() },
@@ -201,7 +208,7 @@ describeDb('부분 마감 미리보기 (실제 DB)', () => {
 
       const result = await previewPartialCloseInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         chosen('12:00', '16:00', [kim]),
         now,
       );
@@ -227,7 +234,7 @@ describeDb('부분 마감 미리보기 (실제 DB)', () => {
       const shop = await createTestShop(tx);
       const result = await previewPartialCloseInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         {
           ranges: [{ startAt: at('13:10').toISOString(), endAt: at('14:00').toISOString() }],
           designers: [],
@@ -272,7 +279,7 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
 
       const result = await partialCloseInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         shop.createdBy,
         {
           ranges: [
@@ -350,7 +357,7 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
 
       const first = await partialCloseInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         shop.createdBy,
         chosen('12:00', '14:00'),
         now,
@@ -359,7 +366,7 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
 
       const again = await partialCloseInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         shop.createdBy,
         chosen('12:30', '13:30'),
         now,
@@ -368,7 +375,7 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
 
       const rest = await partialCloseInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         shop.createdBy,
         chosen('14:00', '16:00'),
         now,
@@ -397,7 +404,7 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
         .returning({ id: slots.id });
       const result = await partialCloseInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         shop.createdBy,
         chosen('13:00', '15:00', [kim]),
         now,
@@ -429,10 +436,12 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
       for (const designers of [[theirs], [mine, theirs], [crypto.randomUUID()]]) {
         const input = chosen('13:00', '14:00', designers);
         const failed = { ok: false, error: { code: 'INVALID_INPUT' } };
-        expect(await previewPartialCloseInDb(tx, shop.shopId, input, now)).toMatchObject(failed);
-        expect(await partialCloseInDb(tx, shop.shopId, shop.createdBy, input, now)).toMatchObject(
-          failed,
-        );
+        expect(
+          await previewPartialCloseInDb(tx, ownerScope(shop.shopId), input, now),
+        ).toMatchObject(failed);
+        expect(
+          await partialCloseInDb(tx, ownerScope(shop.shopId), shop.createdBy, input, now),
+        ).toMatchObject(failed);
       }
       const [row] = await tx
         .select({ status: slots.status })
@@ -458,7 +467,7 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
 
       const result = await partialCloseInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         shop.createdBy,
         chosen('12:00', '16:00'),
         now,
@@ -474,6 +483,77 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
         .from(slotWindowBlocks)
         .where(eq(slotWindowBlocks.windowId, othersWindow));
       expect(blocks).toEqual([]);
+    });
+  });
+});
+
+describeDb('디자이너 계정의 부분 마감 (실제 DB, S-415)', () => {
+  it('무엇을 골라 보내든 자기 매물과 서비스만 마감하고, 같이 든 시간대는 자기 서비스만 막는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const jisu = await designerNamed(tx, shop.shopId, '지수');
+      const minho = await designerNamed(tx, shop.shopId, '민호');
+      const [own, others, unassigned] = await tx
+        .insert(slots)
+        .values([
+          testSlot(shop, '10:00', '11:00', jisu),
+          testSlot(shop, '11:00', '12:00', minho),
+          testSlot(shop, '12:00', '13:00'),
+        ])
+        .returning({ id: slots.id });
+      const shared = await addWindow(tx, shop, {
+        from: '14:00',
+        to: '16:00',
+        menus: [
+          { name: '커트', designerName: '지수' },
+          { name: '민호 커트', designerName: '민호' },
+        ],
+      });
+      const ownWindow = await addWindow(tx, shop, {
+        from: '17:00',
+        to: '19:00',
+        menus: [{ name: '커트', designerName: '지수' }],
+      });
+
+      // 화면에 없는 값이지만 서버 함수는 직접 부를 수 있다: 민호를 골라 보내도 지수 것만 마감한다
+      const result = await partialCloseInDb(
+        tx,
+        designerScope(shop.shopId, jisu.designerId!),
+        shop.createdBy,
+        chosen('10:00', '19:00', [minho.designerId!]),
+        now,
+      );
+      expect(result).toMatchObject({
+        ok: true,
+        data: { closedSlots: 1, closedWindows: 1, blockedWindows: 1 },
+      });
+
+      const slotRows = await tx
+        .select({ id: slots.id, status: slots.status })
+        .from(slots)
+        .where(inArray(slots.id, [own.id, others.id, unassigned.id]));
+      expect(new Map(slotRows.map((row) => [row.id, row.status]))).toEqual(
+        new Map([
+          [own.id, 'closed'],
+          [others.id, 'published'],
+          [unassigned.id, 'published'],
+        ]),
+      );
+      const windowRows = await tx
+        .select({ id: slotWindows.id, status: slotWindows.status })
+        .from(slotWindows)
+        .where(inArray(slotWindows.id, [shared, ownWindow]));
+      expect(new Map(windowRows.map((row) => [row.id, row.status]))).toEqual(
+        new Map([
+          [shared, 'published'],
+          [ownWindow, 'closed'],
+        ]),
+      );
+      const blocks = await tx
+        .select({ designerId: slotWindowBlocks.designerId, startAt: slotWindowBlocks.startAt })
+        .from(slotWindowBlocks)
+        .where(eq(slotWindowBlocks.windowId, shared));
+      expect(blocks).toEqual([{ designerId: jisu.designerId, startAt: at('14:00') }]);
     });
   });
 });

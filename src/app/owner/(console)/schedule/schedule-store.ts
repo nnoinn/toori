@@ -19,7 +19,7 @@ import { ownerListedSlot } from '@/server/slots/visibility';
 import { WINDOW_VIEW_STATUS } from '../dashboard/dashboard';
 import { selectDashboardWindows } from '../dashboard/dashboard-store';
 import { bookerName, reservationView } from '../reservations/reservation-detail';
-import { canManageSlots, type ShopScope } from '../shop-scope';
+import type { ShopScope } from '../shop-scope';
 import type { ScheduleSlot, ScheduleWindow } from './schedule';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -90,8 +90,7 @@ export async function selectScheduleSlots(
       salePrice: row.salePrice,
       discountRate: row.discountRate,
       onHold: isSlotOnHold(slot, now),
-      // 디자이너·매니저의 매물 수정은 다음 PR에서 연다(S-415). 그 전에는 수정 화면으로 가는 링크를 두지 않는다
-      editable: canManageSlots(scope.role) && canEditSlot(slot, now),
+      editable: canEditSlot(slot, now),
       reservation:
         row.reservationId && row.reservationCode && row.reservationStatus
           ? {

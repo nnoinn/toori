@@ -19,8 +19,8 @@ describe('원장님 화면 왼쪽 메뉴 (S-415)', () => {
   });
 
   it('디자이너·매니저에게는 열 수 없는 메뉴를 숨긴다. 정산·통계는 원장님만 본다', () => {
-    expect(labels('designer')).toEqual(['대시보드', '예약 현황', '내 계정']);
-    expect(labels('manager')).toEqual(['대시보드', '예약 현황', '내 계정']);
+    expect(labels('designer')).toEqual(['대시보드', '예약 현황', '매물 등록', '내 계정']);
+    expect(labels('manager')).toEqual(['대시보드', '예약 현황', '매물 등록', '내 계정']);
   });
 
   it('입점 승인 전이면 매물 등록을 잠근다', () => {

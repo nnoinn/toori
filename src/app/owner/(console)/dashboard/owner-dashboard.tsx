@@ -72,7 +72,6 @@ export function OwnerDashboard({
   needsVisit,
   sort,
   paymentPause,
-  canManageSlots,
 }: {
   shopId: string;
   nowIso: string;
@@ -86,8 +85,6 @@ export function OwnerDashboard({
   sort: DashboardSort;
   /** 결제 점검 중이면 그 문구(getPaymentPauseLabel), 아니면 null. 방문 처리 창에서 옵션을 빼는 방문 완료만 잠근다(#920) */
   paymentPause: string | null;
-  /** 매물 등록·수정·마감·부분 마감·재등록 버튼을 둘지(shop-scope.ts). 아니면 보기와 방문 처리만 한다 */
-  canManageSlots: boolean;
 }) {
   const now = useMemo(() => new Date(nowIso), [nowIso]);
   const byDay = useMemo(
@@ -120,11 +117,11 @@ export function OwnerDashboard({
       <WindowRow
         key={entry.id}
         window={entry}
-        onEdit={canManageSlots ? setEditingWindow : null}
-        onClose={canManageSlots ? setClosingWindow : null}
+        onEdit={setEditingWindow}
+        onClose={setClosingWindow}
       />
     ) : (
-      <SlotRow key={entry.id} slot={entry} now={now} onClose={canManageSlots ? setClosing : null} />
+      <SlotRow key={entry.id} slot={entry} now={now} onClose={setClosing} />
     );
 
   /** [더보기]: 그 탭으로 가고 상태 필터는 그대로 둔다 */
@@ -175,22 +172,20 @@ export function OwnerDashboard({
             </Button>
           ))}
         </div>
-        {canManageSlots ? (
-          <div className="flex items-center gap-2">
-            <Button asChild size="lg" variant="outline">
-              <Link href="/owner/slots/partial-close">
-                <CalendarX2 aria-hidden />
-                부분 마감
-              </Link>
-            </Button>
-            <Button asChild size="lg">
-              <Link href="/owner/slots/new">
-                <SquarePlus aria-hidden />
-                매물 등록
-              </Link>
-            </Button>
-          </div>
-        ) : null}
+        <div className="flex items-center gap-2">
+          <Button asChild size="lg" variant="outline">
+            <Link href="/owner/slots/partial-close">
+              <CalendarX2 aria-hidden />
+              부분 마감
+            </Link>
+          </Button>
+          <Button asChild size="lg">
+            <Link href="/owner/slots/new">
+              <SquarePlus aria-hidden />
+              매물 등록
+            </Link>
+          </Button>
+        </div>
       </div>
 
       <div className="flex items-center justify-between gap-4">
@@ -227,17 +222,11 @@ export function OwnerDashboard({
                 ? EMPTY_TITLES[tab]
                 : `${SLOT_STATUS_LABELS[status as SlotStatus]} 매물이 없어요`
             }
-            description={
-              canManageSlots
-                ? `매물은 ${ADVANCE_LISTING_DAYS}일 뒤까지 미리 올릴 수 있어요. 고객에게는 시작 ${PUBLISH_WINDOW_HOURS}시간 전부터 보여요`
-                : undefined
-            }
+            description={`매물은 ${ADVANCE_LISTING_DAYS}일 뒤까지 미리 올릴 수 있어요. 고객에게는 시작 ${PUBLISH_WINDOW_HOURS}시간 전부터 보여요`}
             action={
-              canManageSlots ? (
-                <Button asChild variant="outline">
-                  <Link href="/owner/slots/new">매물 등록하기</Link>
-                </Button>
-              ) : undefined
+              <Button asChild variant="outline">
+                <Link href="/owner/slots/new">매물 등록하기</Link>
+              </Button>
             }
           />
         </Card>

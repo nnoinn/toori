@@ -10,12 +10,13 @@ import { WEEKLY_SUGGEST_FROM, weeklySuggestHref } from '@/features/weekly-sugges
 import { suggestWeeklySlots } from '@/features/weekly-suggest/weekly-suggest-store';
 import { getRequestNow } from '@/lib/request-time';
 import { firstParam, type SearchValue } from '@/lib/search-params';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureMemberPage } from '@/server/auth';
 import { PUBLISH_PAUSED_MESSAGE, readPublishPause } from '@/server/shops';
 import { SHOP_STATUS_LABELS } from '@/server/shops/status';
 import { getShopReviewStatus } from '@/server/shops/review';
 import { getLastWindowSettings } from '@/server/slot-windows/actions';
 
+import type { ShopScope } from '../../shop-scope';
 import { OwnerPage } from '../../owner-page';
 import { SlotForm } from '../slot-form';
 import { publishPauseNoticeLine } from '../publish-pause-notice';
@@ -46,12 +47,29 @@ export default function SlotCreatePage({ searchParams }: { searchParams: SearchP
   );
 }
 
+/** 고를 메뉴가 없을 때 역할마다 다른 안내(S-415). 디자이너는 메뉴를 만들 수 없다 */
+const NO_MENUS: Record<ShopScope['role'], { title: string; description: string }> = {
+  owner: {
+    title: '메뉴를 먼저 등록해 주세요',
+    description: '매물은 등록한 메뉴 중에서 골라 올려요',
+  },
+  manager: {
+    title: '아직 메뉴가 없어요',
+    description: '매물은 등록한 메뉴 중에서 골라 올려요. 원장님에게 메뉴 등록을 부탁해 주세요',
+  },
+  designer: {
+    title: '내 메뉴가 아직 없어요',
+    description:
+      '매물은 내 메뉴 중에서 골라 올려요. 원장님에게 내 메뉴를 등록해 달라고 부탁해 주세요',
+  },
+};
+
 /** 입점 승인 → 게시 멈춤 → 메뉴가 있는지 차례로 보고 3탭 화면을 연다. 막히면 무엇을 먼저 해야 하는지 안내한다 */
 async function SlotCreateContent({ searchParams }: { searchParams: SearchParams }) {
   // 주간 권유 알림으로 열었는지(S-411). 로그인이 풀렸으면 로그인한 뒤 권유 화면으로 돌아오게 그 주소를 넘긴다
   const fromWeeklySuggest = firstParam((await searchParams).from) === WEEKLY_SUGGEST_FROM;
   // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
-  const auth = await ensureOwnerPage(
+  const auth = await ensureMemberPage(
     fromWeeklySuggest ? weeklySuggestHref('suggested') : PAGE_PATH,
   );
   const review = await getShopReviewStatus(auth.shopId);
@@ -69,9 +87,12 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
               : `지금은 ${SHOP_STATUS_LABELS[review.data.status]} 상태예요. 기다리는 동안 샵 정보와 메뉴를 먼저 등록해 주세요.`
           }
           action={
-            <Button asChild variant="outline">
-              <Link href="/owner/settings">매장 설정으로</Link>
-            </Button>
+            // 매장 설정은 원장님만 연다(S-415). 매니저 화면은 다음 PR에서 연다
+            auth.role === 'owner' ? (
+              <Button asChild variant="outline">
+                <Link href="/owner/settings">매장 설정으로</Link>
+              </Button>
+            ) : undefined
           }
         />
       </Card>
@@ -103,24 +124,30 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
 
   const now = await getRequestNow();
   const [data, last, presetRows, suggestion] = await Promise.all([
-    selectSlotFormData(getDb(), auth.shopId, now),
+    selectSlotFormData(getDb(), auth, now),
     // 시간대 매물을 처음 열 때 채울 지난 설정(#308). 못 읽으면 비워 두고 원장님이 고른다
     getLastWindowSettings(auth.shopId),
-    selectSlotPresetRows(getDb(), auth.shopId),
-    // 주간 권유 알림으로 열었을 때만 이번 주 권유를 계산한다(S-411). 로그인한 원장님 샵만 읽는다
-    fromWeeklySuggest ? suggestWeeklySlots(getDb(), { shopId: auth.shopId, now }) : null,
+    selectSlotPresetRows(getDb(), auth),
+    // 주간 권유 알림으로 열었을 때만 이번 주 권유를 계산한다(S-411). 그 샵만 읽는다.
+    // 권유는 샵 전체로 계산해서 원장님·매니저에게만 보낸다. 디자이너가 그 주소를 열면 평소 등록 화면이다(S-415)
+    fromWeeklySuggest && auth.role !== 'designer'
+      ? suggestWeeklySlots(getDb(), { shopId: auth.shopId, now })
+      : null,
   ]);
   if (!data) return <ErrorState description="샵을 찾을 수 없어요" />;
   if (data.menus.length === 0) {
+    const noMenus = NO_MENUS[auth.role];
     return (
       <Card>
         <EmptyState
-          title="메뉴를 먼저 등록해 주세요"
-          description="매물은 등록한 메뉴 중에서 골라 올려요"
+          title={noMenus.title}
+          description={noMenus.description}
           action={
-            <Button asChild>
-              <Link href="/owner/settings/menu">메뉴 등록하기</Link>
-            </Button>
+            auth.role === 'owner' ? (
+              <Button asChild>
+                <Link href="/owner/settings/menu">메뉴 등록하기</Link>
+              </Button>
+            ) : undefined
           }
         />
       </Card>

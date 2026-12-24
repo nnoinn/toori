@@ -378,8 +378,10 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
       expect(
         await selectOwnerReservation(db, ownerScope(mine.shopId), other.reservationId),
       ).toBeNull();
-      expect(await selectSlotForEdit(db, mine.shopId, other.slotId)).toBeNull();
-      expect(await selectSlotForRelist(db, mine.shopId, other.cancelledSlotId)).toBeNull();
+      expect(await selectSlotForEdit(db, ownerScope(mine.shopId), other.slotId)).toBeNull();
+      expect(
+        await selectSlotForRelist(db, ownerScope(mine.shopId), other.cancelledSlotId),
+      ).toBeNull();
 
       // 같은 id를 그 샵 원장님이 열면 보인다(id가 틀려서 못 찾은 것이 아니다)
       expect(
@@ -387,10 +389,12 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
       ).toMatchObject({
         id: other.reservationId,
       });
-      expect(await selectSlotForEdit(db, other.shopId, other.slotId)).toMatchObject({
+      expect(await selectSlotForEdit(db, ownerScope(other.shopId), other.slotId)).toMatchObject({
         id: other.slotId,
       });
-      expect(await selectSlotForRelist(db, other.shopId, other.cancelledSlotId)).toMatchObject({
+      expect(
+        await selectSlotForRelist(db, ownerScope(other.shopId), other.cancelledSlotId),
+      ).toMatchObject({
         id: other.cancelledSlotId,
       });
     });

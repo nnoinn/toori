@@ -12,6 +12,7 @@ import {
   createTestUser,
   testSlot,
   type TestShop,
+  ownerScope,
 } from '../../../../../tests/db/fixtures';
 import { type CommittedDb, connectCommittedDb, describeDb } from '../../../../../tests/db/test-db';
 import { relistSlotInDb } from './relist-store';
@@ -101,7 +102,7 @@ describeDb('여러 사람이 재등록 [예]를 누를 때 (실제 DB, 연결 �
       const original = await addCancelled(start, end);
       const people = [shop.createdBy, managerId];
       const results = await Promise.all(
-        people.map((userId) => relistSlotInDb(db, shop.shopId, userId, original, NOW)),
+        people.map((userId) => relistSlotInDb(db, ownerScope(shop.shopId), userId, original, NOW)),
       );
 
       const first = results.findIndex((result) => result.ok);
@@ -120,10 +121,16 @@ describeDb('여러 사람이 재등록 [예]를 누를 때 (실제 DB, 연결 �
     // 원장님이 재등록하고 저장이 끝나기 전에 매니저가 누른다
     await db.transaction(async (tx) => {
       const [{ pid }] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
-      const first = await relistSlotInDb(tx, shop.shopId, shop.createdBy, original, NOW);
+      const first = await relistSlotInDb(
+        tx,
+        ownerScope(shop.shopId),
+        shop.createdBy,
+        original,
+        NOW,
+      );
       if (!first.ok) throw new Error(first.error.code);
 
-      second = relistSlotInDb(db, shop.shopId, managerId, original, NOW);
+      second = relistSlotInDb(db, ownerScope(shop.shopId), managerId, original, NOW);
       await waitUntilBlockedBy(pid);
       // 새 매물이 마감되면 같은 서비스·같은 시각 제약(slots_same_menu_start_unique)은 두 번째를 막지 못한다
       await tx

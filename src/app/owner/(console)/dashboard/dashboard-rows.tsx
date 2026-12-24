@@ -51,8 +51,7 @@ export function SlotRow({
 }: {
   slot: DashboardSlot;
   now: Date;
-  /** null이면 매물을 다룰 수 없는 역할이라 [수정]·[마감]·[재등록]을 두지 않는다(shop-scope.ts) */
-  onClose: ((slot: DashboardSlot) => void) | null;
+  onClose: (slot: DashboardSlot) => void;
 }) {
   const status = viewStatus(slot, now);
   // 판매 전(게시예정·게시중)만 고치거나 마감할 수 있고, 결제 중이면 잠근다(O1 canEditSlot과 같은 기준).
@@ -155,9 +154,8 @@ function SlotActions({
   beforeSale: boolean;
   held: boolean;
   relistable: boolean;
-  onClose: ((slot: DashboardSlot) => void) | null;
+  onClose: (slot: DashboardSlot) => void;
 }) {
-  if (!onClose) return null;
   return (
     <>
       {beforeSale ? (
@@ -202,9 +200,9 @@ export function WindowRow({
   onClose,
 }: {
   window: DashboardWindow;
-  /** [수정]: 서비스마다 할인율 바꾸기 창(edit-window-dialog.tsx). null이면 버튼을 두지 않는다(shop-scope.ts) */
-  onEdit: ((window: DashboardWindow) => void) | null;
-  onClose: ((window: DashboardWindow) => void) | null;
+  /** [수정]: 서비스마다 할인율 바꾸기 창(edit-window-dialog.tsx) */
+  onEdit: (window: DashboardWindow) => void;
+  onClose: (window: DashboardWindow) => void;
 }) {
   const status = WINDOW_VIEW_STATUS[window.state];
   const maxRate = Math.max(0, ...window.menus.map((menu) => menu.discountRate));
@@ -234,6 +232,11 @@ export function WindowRow({
             남은 시간에 들어가는 서비스가 없어 고객 목록에서 내려갔어요
           </span>
         ) : null}
+        {window.shared && window.state !== 'closed' ? (
+          <span className="text-xs text-muted-foreground">
+            다른 서비스가 같이 든 시간대라 내 서비스만 부분 마감할 수 있어요
+          </span>
+        ) : null}
         {keptNotice ? <span className="text-xs text-warning-foreground">{keptNotice}</span> : null}
         <SlotBadges kinds={window.newCustomerOnly ? ['newCustomerOnly'] : []} />
       </div>
@@ -256,7 +259,11 @@ export function WindowRow({
         ) : null}
       </div>
       <div className="flex w-36 shrink-0 justify-end gap-1">
-        {window.state === 'closed' || !onEdit || !onClose ? null : (
+        {window.state === 'closed' ? null : window.shared ? (
+          <Button asChild variant="outline">
+            <Link href="/owner/slots/partial-close">부분 마감</Link>
+          </Button>
+        ) : (
           <>
             <Button type="button" variant="outline" onClick={() => onEdit(window)}>
               수정
