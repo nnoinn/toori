@@ -3,12 +3,10 @@
 // 원장님 가입 저장 (S-101, S-107, #47 4장). 원장님 가입 화면(/owner/join, 정민석 O7)에서 부른다.
 // 화면에서는 '@/server/auth/owner-account'에서 가져온다. 사업자등록증은 먼저 createBusinessDocUploadUrl로 올린 경로를 넘긴다.
 
-import { eq } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { z } from 'zod';
 
 import { getDb } from '@/db';
-import { owners } from '@/db/schema';
 import { geocodeAddress, type GeocodeError } from '@/features/map/geocode';
 import { isValidBusinessNumber } from '@/lib/business-number';
 import { normalizePhone } from '@/lib/phone';
@@ -26,8 +24,8 @@ import { checkBusinessWithNts, ntsBlockError, ntsRecord } from '@/server/shops/n
 import { assertBusinessDocPath } from '@/server/storage';
 
 import { ACCOUNT_MODE_COOKIE, ACCOUNT_MODE_COOKIE_OPTIONS } from './account-mode';
-import { saveOwnerAccount } from './account-store';
-import { getSessionUser } from './current-account';
+import { lockOwnerAccount, saveOwnerAccount } from './account-store';
+import { getSessionUser, loadAccount } from './current-account';
 import { AUTH_ERRORS } from './require';
 
 const text = z.string().trim().min(1);
@@ -104,6 +102,8 @@ export type CreateOwnerAccountResult =
  * 좌표·지역은 화면에서 받지 않고 서버가 geocodeAddress(#51)로 만든다. 계좌번호는 암호화해서 저장하고 뒷자리 4개만 따로 둔다.
  * 전화번호는 하이픈 넣은 모양으로 맞춘다. 성공하면 원장님 모드로 두고 결과를 돌려준다(화면이 /owner로 이동).
  * 저장한 뒤 AI 입점 심사(scheduleShopReview, A-115)를 응답 뒤로 예약한다.
+ * 샵 없는 원장님 쪽 계정(나왔거나 내보내진 디자이너·매니저, S-415)은 계정을 새로 만들지 않고 그 계정에 샵을 만든다.
+ * 이름·번호는 넘긴 값으로 고친다(가입 화면은 readOwnerProfile로 미리 채운다). 이미 샵에 연결된 계정이면 ALREADY_EXISTS.
  * 되살리기 기간 안에 탈퇴한 원장님 계정이 있으면 새로 만들지 않고 WITHDRAWN_RESTORABLE(가입 화면이 [계정 되살리기]를 안내, #154)
  */
 export async function createOwnerAccount(
@@ -129,8 +129,10 @@ export async function createOwnerAccount(
   // 등록증은 가입 중 본인 폴더(business-docs/users/{userId}/)에 올린 것만 받는다
   const docPath = await assertBusinessDocPath({ userId: user.userId }, shop.businessDocPath);
   if (!docPath.ok) return docPath;
-  // 주소 변환(외부 API)을 부르기 전에 이미 가입했는지 먼저 본다. 동시에 두 번 눌러도 저장 단계에서 한 번만 된다
-  if (await hasOwnerAccount(user.userId)) return fail('ALREADY_EXISTS', ALREADY_EXISTS_MESSAGE);
+  // 주소 변환(외부 API)을 부르기 전에 이미 샵이 있는지 먼저 본다. 동시에 두 번 눌러도 저장 단계에서 한 번만 된다.
+  // 탈퇴한 계정은 세지 않는다. 되살리기 기간이 지났으면 새로 가입할 수 있다(#154)
+  const account = await loadAccount(getDb(), user.userId, 'owner');
+  if (account?.shopId) return fail('ALREADY_EXISTS', ALREADY_EXISTS_MESSAGE);
   const restorable = { userId: user.userId, accountType: 'owner', now } as const;
   if (await hasRestorableWithdrawal(getDb(), restorable)) {
     return fail('WITHDRAWN_RESTORABLE', WITHDRAWAL_ERRORS.WITHDRAWN_RESTORABLE);
@@ -149,9 +151,10 @@ export async function createOwnerAccount(
   if (!geo.ok) return geo;
 
   const saved = await getDb().transaction(async (tx) => {
-    // 주소 변환을 기다리는 사이 탈퇴한 경우도 저장 전에 한 번 더 본다
+    // 주소 변환을 기다리는 사이 탈퇴한 경우도 저장 전에 한 번 더 본다. 탈퇴하는 중이면 계정 줄에서 기다렸다가 본다
+    await lockOwnerAccount(tx, user.userId);
     if (await hasRestorableWithdrawal(tx, restorable)) return 'restorable' as const;
-    const account = await saveOwnerAccount(tx, {
+    const created = await saveOwnerAccount(tx, {
       userId: user.userId,
       owner,
       shop: {
@@ -180,15 +183,15 @@ export async function createOwnerAccount(
       },
     });
     // 등록증은 바로 뒤의 AI 입점 심사가 가린다. 그때까지 아무도 원본을 열지 못하고 승인하지 못하게 대기로 받는다(A-115, #907)
-    if (account) {
+    if (created) {
       await recordBusinessDocIntake(tx, {
-        shopId: account.shopId,
+        shopId: created.shopId,
         path: shop.businessDocPath,
         wait: applicationDocWait(),
         now,
       });
     }
-    return account;
+    return created;
   });
   if (saved === 'restorable') {
     return fail('WITHDRAWN_RESTORABLE', WITHDRAWAL_ERRORS.WITHDRAWN_RESTORABLE);
@@ -202,11 +205,3 @@ export async function createOwnerAccount(
 }
 
 const ALREADY_EXISTS_MESSAGE = '이미 원장님 계정이 있어요';
-
-async function hasOwnerAccount(userId: string): Promise<boolean> {
-  const [row] = await getDb()
-    .select({ id: owners.id })
-    .from(owners)
-    .where(eq(owners.userId, userId));
-  return Boolean(row);
-}
