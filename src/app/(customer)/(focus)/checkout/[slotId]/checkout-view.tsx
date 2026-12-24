@@ -47,6 +47,7 @@ import {
 import { CouponPicker } from './coupon-picker';
 import { couponResetText } from './coupon-texts';
 import { ExtraOptionPicker } from './extra-option-picker';
+import { NO_RESTORE } from './no-restore';
 import { pickedOptions } from './option-pick';
 import { paymentResultPath, toPortOneRequest } from './payment-window';
 import { type PhoneAutoSave, usePhoneAutoSave } from './use-phone-auto-save';
@@ -440,6 +441,7 @@ export function CheckoutView({
             <input
               type="checkbox"
               className="mt-0.5 size-5 shrink-0 accent-primary"
+              autoComplete={NO_RESTORE}
               checked={refundAgreed}
               onChange={(e) => setRefundAgreed(e.target.checked)}
             />
@@ -577,6 +579,7 @@ function BookerInfoConsent({
           <input
             type="checkbox"
             className="mt-0.5 size-5 shrink-0 accent-primary"
+            autoComplete={NO_RESTORE}
             checked={checked}
             onChange={(e) => onChange(e.target.checked)}
           />
