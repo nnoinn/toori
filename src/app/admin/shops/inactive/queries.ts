@@ -172,7 +172,7 @@ export async function selectInactiveShops(
 ): Promise<PageResult<InactiveShopDetail>> {
   const result = await selectInactive(db, now, false, (total) => ({
     limit: ADMIN_PAGE_SIZE,
-    offset: Math.max(0, toPage(total, requestedPage).offset - 1),
+    offset: toPage(total, requestedPage).offset,
   }));
   const { total } = result;
   const { page, pageCount } = toPage(total, requestedPage);

@@ -106,7 +106,7 @@ export async function selectReservations(
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .innerJoin(customers, eq(customers.id, reservations.customerId))
     .innerJoin(orders, eq(orders.id, reservations.orderId))
-    .where(RESERVATION_CONDITIONS[input.filter]);
+    .where(where);
   const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const rows = await db
     .select({
@@ -183,7 +183,7 @@ export async function selectSlots(
     .select({ total: count() })
     .from(slots)
     .innerJoin(shops, eq(shops.id, slots.shopId))
-    .where(and(ownerListedSlot(), search));
+    .where(where);
   const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const rows = await db
     .select({

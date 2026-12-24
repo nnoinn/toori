@@ -22,6 +22,6 @@ export async function selectPriceRaisePage(
 ): Promise<PageResult<PriceRaise> & { unchecked: number }> {
   const { total, unchecked } = await countPriceRaises(db, now);
   const { page, pageCount, offset } = toPage(total, requestedPage);
-  const rows = await selectPriceRaiseRows(db, now, { limit: ADMIN_PAGE_SIZE });
+  const rows = await selectPriceRaiseRows(db, now, { limit: ADMIN_PAGE_SIZE, offset });
   return { rows, total, unchecked, page, pageCount };
 }
