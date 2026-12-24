@@ -17,7 +17,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { formatDuration, formatWon } from '@/lib/format';
 import { createShopInvite } from '@/server/members/invites';
-import { serviceTypeLabel, serviceTypesOf, type ShopCategory } from '@/server/policy';
+import { serviceTypeLabel, type ShopCategory } from '@/server/policy';
 
 import { fieldA11y, NATIVE_SELECT_CLASS } from '../../../form-field';
 import type { DesignerOption } from '../menu/designer-picker';
@@ -136,7 +136,7 @@ export function DesignerAddFlow({
           category={category}
           menuId={null}
           initial={{
-            serviceType: serviceTypesOf(category)[0].key,
+            serviceType: '',
             name: '',
             listPrice: '',
             durationMinutes: MENU_DEFAULT_DURATION_MINUTES,

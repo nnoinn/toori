@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { MENU_DURATION_STEP_MINUTES } from '@/server/policy';
 
-import { MENU_DURATION_OPTIONS, type MenuInput, validateMenu } from './menu';
+import {
+  MENU_DURATION_OPTIONS,
+  type MenuInput,
+  renameMenu,
+  serviceTypeFromName,
+  typeFollowsName,
+  validateMenu,
+} from './menu';
 
 const valid = (overrides: Partial<MenuInput> = {}): MenuInput => ({
   serviceType: 'cut',
@@ -147,5 +154,39 @@ describe('validateMenu 추가 요금 옵션 (S-111 ①)', () => {
       null,
       { name: '옵션 이름을 입력해 주세요' },
     ]);
+  });
+});
+
+describe('서비스 종류를 이름으로 정하기 (S-414, 12/22 nnoinn)', () => {
+  it('이름이 비어 있으면 이름만 묻고, 이름으로 정해지는 종류는 묻지 않는다', () => {
+    expect(validateMenu('hair', valid({ name: ' ', serviceType: '' }))).toEqual({
+      ok: false,
+      fieldErrors: { name: '서비스 이름을 입력해 주세요' },
+    });
+  });
+
+  it('이름으로 종류를 정하고, 모르는 이름은 그 업종의 기타, 빈 이름은 빈 값이다', () => {
+    expect(serviceTypeFromName('hair', '볼륨 매직')).toBe('perm');
+    expect(serviceTypeFromName('nail_lash', '젤네일 원컬러')).toBe('gel_nail');
+    expect(serviceTypeFromName('hair', '원장님 특선')).toBe('hair_other');
+    expect(serviceTypeFromName('nail_lash', '원장님 특선')).toBe('nail_lash_other');
+    expect(serviceTypeFromName('hair', '  ')).toBe('');
+  });
+
+  it('저장된 종류가 이름으로 정한 종류와 같으면 이름을 따라가고, 다르면 원장님이 고른 것으로 본다', () => {
+    expect(typeFollowsName('hair', { name: '볼륨 매직', serviceType: 'perm' })).toBe(true);
+    expect(typeFollowsName('hair', { name: '볼륨 매직', serviceType: 'clinic' })).toBe(false);
+    // [메뉴 추가]로 연 빈 창
+    expect(typeFollowsName('hair', { name: '', serviceType: '' })).toBe(true);
+  });
+
+  it('이름을 고치면 따라가는 종류만 새 이름으로 다시 정한다', () => {
+    const input = valid({ name: '커트', serviceType: 'cut' });
+    expect(renameMenu('hair', input, '뿌리 염색', true)).toEqual({
+      ...input,
+      name: '뿌리 염색',
+      serviceType: 'color',
+    });
+    expect(renameMenu('hair', input, '뿌리 염색', false)).toEqual({ ...input, name: '뿌리 염색' });
   });
 });
