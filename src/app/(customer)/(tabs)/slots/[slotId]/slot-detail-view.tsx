@@ -25,7 +25,7 @@ import { type DetailTab, DetailTabs } from '@/features/slot-detail/detail-tabs';
 import { ExtraOptionsList } from '@/features/slot-detail/extra-options-list';
 import { MENU_INFO_SECTION_ID, MenuInfoSection } from '@/features/slot-detail/menu-info-section';
 import { FavoriteButton } from './favorite-button';
-import { LiveSlotBadges, SlotCountdown } from './live-slot-parts';
+import { LiveSlotBadges, NoOtherSlots, SlotCountdown } from './live-slot-parts';
 import { ReportLink } from './report-link';
 import { slotReportTarget } from './report-rules';
 import { ReserveButton } from './reserve-button';
@@ -206,7 +206,7 @@ export function SlotDetailView({
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-muted-foreground">지금 이 샵에 다른 매물이 없어요.</p>
+            <NoOtherSlots {...live} />
           )}
         </DetailSection>
 

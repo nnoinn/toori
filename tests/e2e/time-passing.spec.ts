@@ -1,0 +1,115 @@
+import { expect, type Page, test } from '@playwright/test';
+
+import {
+  holdAs,
+  releaseHoldsOf,
+  reservableSeedSlotIds,
+  reservableSeedWindowId,
+  signInAs,
+  withDb,
+} from './support/seed';
+
+// 화면을 열어 둔 사이 시간이 지나면(손 점검 30번): 시작 6시간 안이면 '환불 불가'(C-308), 시작 20분 전부터 [예약하기]를 막고 이유(HOLD-15).
+// 브라우저 시계만 앞으로 돌린다(서버 시각은 그대로). 화면은 받은 서버 시각에서 흐른 시간만큼 센다.
+// 딱 6시간·딱 20분 같은 경계는 단위 테스트(reserve-rules.test.ts, window-texts.test.ts)가 본다
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+/** 시작까지 left(ms) 남은 때로 브라우저 시계를 돌린다 */
+async function goToLeft(page: Page, startAt: Date, left: number) {
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.fastForward(startAt.getTime() - left - now);
+}
+
+/** 시작까지 7시간 넘게 남은 시드 매물과 그 시작 시각 */
+async function seedSlot() {
+  const [id] = await reservableSeedSlotIds();
+  expect(id, '예약할 수 있는 시드 매물').toBeDefined();
+  const startAt = await withDb(async (sql) => {
+    const [row] = await sql<{ startAt: Date }[]>`
+      select start_at as "startAt" from slots where id = ${id}`;
+    return row.startAt;
+  });
+  return { id, startAt };
+}
+
+test('매물 상세: 열어 둔 사이 6시간 안으로 들어오면 환불 불가를 알리고, 20분 전이 지나면 [예약하기]를 막고 이유를 보여 준다', async ({
+  page,
+}) => {
+  const slot = await seedSlot();
+  await page.clock.install();
+  await page.goto(`/slots/${slot.id}`);
+  // 예약 상자. '이 샵의 다른 매물' 줄에도 같은 딱지가 있어서 상자 안만 본다
+  const box = page
+    .locator('[data-slot="card"]')
+    .filter({ has: page.getByRole('heading', { level: 2 }) })
+    .first();
+  const badge = box.getByText('환불 불가', { exact: true });
+  await expect(page.getByRole('button', { name: '예약하기', exact: true })).toBeEnabled();
+  await expect(badge).toHaveCount(0);
+
+  await goToLeft(page, slot.startAt, 6 * HOUR - MINUTE);
+  await expect(badge).toBeVisible();
+  await expect(box.getByRole('timer')).toHaveText(/^5시간 5\d분 남음$/);
+  await expect(page.getByRole('button', { name: '예약하기', exact: true })).toBeEnabled();
+
+  await goToLeft(page, slot.startAt, 19 * MINUTE);
+  await expect(
+    page.getByRole('button', { name: '시작 20분 전까지만 예약할 수 있어요' }),
+  ).toBeDisabled();
+  await expect(page.getByRole('button', { name: '예약하기', exact: true })).toHaveCount(0);
+
+  await goToLeft(page, slot.startAt, -MINUTE);
+  await expect(box.getByRole('timer')).toHaveText('시작 시간이 지났어요');
+  await expect(page.getByRole('button', { name: '예약할 수 없는 매물이에요' })).toBeDisabled();
+});
+
+test('시간대 상세: 고른 시각이 시작 20분 전을 지나면 목록에서 빼고 이유를 알려 준다', async ({
+  page,
+}) => {
+  const windowId = await reservableSeedWindowId();
+  expect(windowId, '예약할 수 있는 시드 시간대').toBeDefined();
+  await page.clock.install();
+  await page.goto(`/windows/${windowId}`);
+  const starts = page.getByRole('group', { name: '시작 시각' }).getByRole('radio');
+  const reserve = page.getByRole('button', { name: '예약하기', exact: true });
+  const notice = page
+    .getByRole('alert')
+    .filter({ hasText: '고른 시각은 시작 20분 전이 지나서 예약할 수 없어요' });
+  // 화면이 막 열려 아직 동작하기 전에 고르면 사라질 때가 있어서, 버튼이 열릴 때까지 다시 고른다(라디오가 작게 숨어 있어 글자를 누른다)
+  await expect(async () => {
+    await page.getByRole('group', { name: '시작 시각' }).locator('label').first().click();
+    await expect(reserve).toBeEnabled({ timeout: 1000 });
+  }).toPass();
+  await expect(notice).toHaveCount(0);
+
+  // 모든 시작 시각이 지난 뒤
+  await page.clock.fastForward(15 * 24 * HOUR);
+  await expect(notice).toBeVisible();
+  await expect(starts).toHaveCount(0);
+  await expect(reserve).toHaveCount(0);
+});
+
+test('예약 확인: 결제를 준비하는 사이 6시간 안으로 들어오면 환불 규정 제목 옆에 환불 불가가 붙는다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signInAs(context, 'customer-b', baseURL!);
+  const slot = await seedSlot();
+  await holdAs('customer-b', slot.id);
+  // 시계를 몇 시간 돌려도 홀딩이 끝난 화면이 되지 않게 홀딩만 길게 둔다
+  await withDb((sql) => sql`update slots set hold_expires_at = start_at where id = ${slot.id}`);
+  try {
+    await page.clock.install();
+    await page.goto(`/checkout/${slot.id}`);
+    const policy = page.getByRole('region', { name: '환불 규정' });
+    await expect(policy).toBeVisible();
+    await expect(policy.getByText('환불 불가', { exact: true })).toHaveCount(0);
+
+    await goToLeft(page, slot.startAt, 6 * HOUR - MINUTE);
+    await expect(policy.getByText('환불 불가', { exact: true })).toBeVisible();
+  } finally {
+    await releaseHoldsOf('customer-b');
+  }
+});
