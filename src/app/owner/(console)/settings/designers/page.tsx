@@ -18,7 +18,7 @@ export const metadata: Metadata = { title: '디자이너' };
 const PAGE_PATH = '/owner/settings/designers';
 
 // 매장 설정 > 디자이너 (S-414). 디자이너를 더하고 고치고(이름·직급·소개·사진) 순서를 정한다.
-// 숨기기·다시 보이게는 이 화면에서 하고(#922), 새 디자이너를 저장하면 더하기 흐름(메뉴 가져오기·초대·매물 올리기)으로 이어진다(12/20).
+// 숨기기·다시 보이게는 이 화면에서 하고(#922), 새 디자이너를 저장하면 더하기 흐름(서비스 고르기·초대·매물 올리기)으로 이어진다(12/20).
 // 로그인 확인은 <Suspense> 안에서 한다(기술 가이드 2장). PC 기준
 export default function DesignersPage() {
   return (
