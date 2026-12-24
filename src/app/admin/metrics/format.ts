@@ -4,7 +4,12 @@
 import { formatDuration, formatWon } from '@/lib/format';
 import { firstParam, type SearchValue } from '@/lib/search-params';
 import { kstDateKey, startOfKstDay } from '@/lib/time';
-import type { DailyMetrics, PlatformMetrics, SalesMetrics } from '@/server/metrics/types';
+import type {
+  DailyMetrics,
+  PlatformMetrics,
+  SalesMetrics,
+  SlotSales,
+} from '@/server/metrics/types';
 import { REUSE_DAYS } from '@/server/policy/admin';
 
 import { labelCancelActor } from '../reservations/format';
@@ -74,9 +79,14 @@ export type MetricCardView = {
   rows: { label: string; value: string }[];
 };
 
-/** 판매율 = 판매 ÷ (게시 − 팔릴 기회가 없던 마감) */
-const salesRate = ({ posted, sold, excluded }: SalesMetrics['slots']) =>
-  percentText(sold, posted - excluded);
+/** 판매율에서 나눌 수: 게시한 매물 − 팔릴 기회가 없던 마감 */
+export const sellableSlots = ({ posted, excluded }: SlotSales) => posted - excluded;
+
+/** 한 시술 매물의 판매율. 샵 상세의 판매율 칸도 같이 쓴다 */
+export const salesRate = (slots: SlotSales) => percentText(slots.sold, sellableSlots(slots));
+
+/** 시간대 매물은 개수가 아니라 시간으로 센다 */
+export const WINDOW_SALES_LABEL = '시간대 매물(시간 기준)';
 
 export function toMetricCards(
   sales: SalesMetrics,
@@ -109,7 +119,7 @@ export function toMetricCards(
             value: salesRate(row),
           })),
           {
-            label: '시간대 매물(시간 기준)',
+            label: WINDOW_SALES_LABEL,
             value: percentText(windows.reservedMinutes, windows.openMinutes),
           },
         ],

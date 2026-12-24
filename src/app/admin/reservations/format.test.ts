@@ -54,6 +54,20 @@ describe('매물·예약 조회 표시 모양', () => {
     );
   });
 
+  it('쪽을 넘겨도 탭·상태·검색·정렬이 남고, 1쪽은 주소에 적지 않는다(#1010)', () => {
+    const search = { status: 'closed', query: 'a' };
+    expect(lookupHref({ tab: 'slots', ...search, page: 3 })).toBe(
+      '/admin/reservations?tab=slots&status=closed&q=a&page=3',
+    );
+    expect(lookupHref({ tab: 'windows', ...search, page: 2 })).toBe(
+      '/admin/reservations?tab=windows&status=closed&q=a&page=2',
+    );
+    expect(
+      lookupHref({ tab: 'reservations', status: 'confirmed', query: 'a', sort: 'oldest', page: 2 }),
+    ).toBe('/admin/reservations?status=confirmed&q=a&sort=oldest&page=2');
+    expect(lookupHref({ tab: 'reservations', page: 1 })).toBe('/admin/reservations');
+  });
+
   it('예약 목록 정렬: 기본은 최신 예약 순이고, 주소에는 기본값을 넣지 않으며 매물 목록에는 붙지 않는다(#360 1번)', () => {
     expect(toReservationSort('start_soon')).toBe('start_soon');
     expect(toReservationSort(undefined)).toBe('latest');

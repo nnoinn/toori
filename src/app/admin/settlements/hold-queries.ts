@@ -10,6 +10,8 @@ import type { getDb } from '@/db';
 import { adminProfiles, reservations, settlementHolds, shops, slots } from '@/db/schema';
 import { type SettlementHoldCode, toAdminNoticeCode } from '@/server/policy/admin-notice';
 
+import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
+
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
 
 export type SettlementHoldRow = {
@@ -32,8 +34,11 @@ export type SettlementHoldRow = {
 const heldBy = alias(adminProfiles, 'held_by_profile');
 const releasedBy = alias(adminProfiles, 'released_by_profile');
 
-/** 보류 줄을 읽는다. 거래 보류는 그 예약의 샵, 샵 보류는 그 샵. 풀리지 않은 것 먼저, 그다음 건 시각이 늦은 것부터 */
-async function selectHolds(db: Db, where: SQL | undefined, limit?: number) {
+/**
+ * 보류 줄을 읽는다. 거래 보류는 그 예약의 샵, 샵 보류는 그 샵. 풀리지 않은 것 먼저, 그다음 건 시각이 늦은 것부터.
+ * 건 시각이 같아도 쪽을 넘길 때 겹치거나 빠지지 않게 마지막은 늘 id로 정한다. offset을 주면 거기서부터 한 쪽만 읽는다
+ */
+async function selectHolds(db: Db, where: SQL | undefined, offset?: number) {
   const query = db
     .select({
       holdId: settlementHolds.id,
@@ -56,17 +61,29 @@ async function selectHolds(db: Db, where: SQL | undefined, limit?: number) {
     .leftJoin(heldBy, eq(heldBy.userId, settlementHolds.heldBy))
     .leftJoin(releasedBy, eq(releasedBy.userId, settlementHolds.releasedBy))
     .where(where)
-    .orderBy(sql`${settlementHolds.releasedAt} is not null`, desc(settlementHolds.heldAt));
-  const rows = limit === undefined ? await query : await query.limit(limit);
+    .orderBy(
+      sql`${settlementHolds.releasedAt} is not null`,
+      desc(settlementHolds.heldAt),
+      desc(settlementHolds.id),
+    );
+  const rows =
+    offset === undefined ? await query : await query.limit(ADMIN_PAGE_SIZE).offset(offset);
   return rows.map((row): SettlementHoldRow => ({
     ...row,
     reasonCode: toAdminNoticeCode('settlement_hold', row.reasonCode),
   }));
 }
 
-/** 지금 풀리지 않은 보류 전부(거래·샵). 정산 목록에 보여 준다 */
-export function selectActiveHolds(db: Db, limit: number): Promise<SettlementHoldRow[]> {
-  return selectHolds(db, isNull(settlementHolds.releasedAt), limit);
+/** 지금 풀리지 않은 보류(거래·샵) 한 쪽(20건, #1010). 정산 목록에 보여 준다 */
+export async function selectActiveHolds(
+  db: Db,
+  requestedPage = 1,
+): Promise<PageResult<SettlementHoldRow>> {
+  const active = await countActiveHolds(db);
+  const total = active.reservations + active.shops;
+  const { page, pageCount, offset } = toPage(total, requestedPage);
+  const rows = await selectHolds(db, isNull(settlementHolds.releasedAt), offset);
+  return { rows, total, page, pageCount };
 }
 
 /** 그 예약의 보류 기록(지금 것과 지난 것) */

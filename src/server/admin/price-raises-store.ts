@@ -10,22 +10,7 @@
 
 import 'server-only';
 
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  gt,
-  gte,
-  isNull,
-  lt,
-  max,
-  min,
-  or,
-  type SQL,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, isNull, lt, max, min, or, sql } from 'drizzle-orm';
 import { alias, unionAll } from 'drizzle-orm/pg-core';
 
 import type { getDb } from '@/db';
@@ -200,20 +185,36 @@ function suspectQueryParts(db: DbReader, now: Date, menuId?: string) {
   return { suspect, lastCheck, needsCheck };
 }
 
-/**
- * 정가를 올린 뒤 의심되는 매물을 올린 메뉴. 확인하지 않은 것부터, 늦게 올린 순으로 limit건까지.
- * total은 조건에 맞는 전체 수, unchecked는 그중 확인하지 않은 수. uncheckedOnly면 확인하지 않은 것만(첫 화면 카드)
- */
-export async function selectPriceRaises(
+/** uncheckedOnly면 확인하지 않은 것만(첫 화면 카드), menuId면 그 메뉴만 */
+type PriceRaiseFilter = { uncheckedOnly?: boolean; menuId?: string };
+
+/** 정가를 올린 뒤 의심되는 매물을 올린 메뉴의 전체 수(total)와 그중 확인하지 않은 수(unchecked) */
+export async function countPriceRaises(
   db: DbReader,
   now: Date,
-  options: { limit: number; uncheckedOnly?: boolean; menuId?: string },
-): Promise<{ total: number; unchecked: number; rows: PriceRaise[] }> {
+  options: PriceRaiseFilter = {},
+): Promise<{ total: number; unchecked: number }> {
   const { suspect, lastCheck, needsCheck } = suspectQueryParts(db, now, options.menuId);
-  const where = and(
-    eq(shops.status, 'approved'),
-    options.uncheckedOnly ? needsCheck : undefined,
-  ) as SQL;
+  const [totals] = await db
+    .select({
+      total: count(),
+      unchecked: sql<number>`count(*) filter (where ${needsCheck})`.mapWith(Number),
+    })
+    .from(suspect)
+    .innerJoin(menus, eq(menus.id, suspect.menuId))
+    .innerJoin(shops, eq(shops.id, menus.shopId))
+    .leftJoin(lastCheck, eq(lastCheck.menuId, suspect.menuId))
+    .where(and(eq(shops.status, 'approved'), options.uncheckedOnly ? needsCheck : undefined));
+  return totals;
+}
+
+/** 정가를 올린 뒤 의심되는 매물을 올린 메뉴. 확인하지 않은 것부터, 늦게 올린 순으로 offset건을 건너뛰고 limit건까지 */
+export async function selectPriceRaiseRows(
+  db: DbReader,
+  now: Date,
+  options: PriceRaiseFilter & { limit: number; offset?: number },
+): Promise<PriceRaise[]> {
+  const { suspect, lastCheck, needsCheck } = suspectQueryParts(db, now, options.menuId);
   const rows = await db
     .select({
       menuId: suspect.menuId,
@@ -238,28 +239,25 @@ export async function selectPriceRaises(
     .innerJoin(menus, eq(menus.id, suspect.menuId))
     .innerJoin(shops, eq(shops.id, menus.shopId))
     .leftJoin(lastCheck, eq(lastCheck.menuId, suspect.menuId))
-    .where(where)
+    .where(and(eq(shops.status, 'approved'), options.uncheckedOnly ? needsCheck : undefined))
     .orderBy(desc(needsCheck), desc(suspect.at), asc(suspect.menuId))
-    .limit(options.limit);
-  const [totals] = await db
-    .select({
-      total: count(),
-      unchecked: sql<number>`count(*) filter (where ${needsCheck})`.mapWith(Number),
-    })
-    .from(suspect)
-    .innerJoin(menus, eq(menus.id, suspect.menuId))
-    .innerJoin(shops, eq(shops.id, menus.shopId))
-    .leftJoin(lastCheck, eq(lastCheck.menuId, suspect.menuId))
-    .where(where);
-  return {
-    total: totals?.total ?? 0,
-    unchecked: totals?.unchecked ?? 0,
-    rows: rows.map(({ checkedAt, checkMemo, checkAdminName, ...row }) => ({
-      ...row,
-      // 의심 매물에는 늘 정가를 올린 기록이 있다
-      previousListPrice: row.previousListPrice as number,
-      raisedAt: row.raisedAt as Date,
-      lastCheck: checkedAt ? { at: checkedAt, adminName: checkAdminName, memo: checkMemo } : null,
-    })),
-  };
+    .limit(options.limit)
+    .offset(options.offset ?? 0);
+  return rows.map(({ checkedAt, checkMemo, checkAdminName, ...row }) => ({
+    ...row,
+    // 의심 매물에는 늘 정가를 올린 기록이 있다
+    previousListPrice: row.previousListPrice as number,
+    raisedAt: row.raisedAt as Date,
+    lastCheck: checkedAt ? { at: checkedAt, adminName: checkAdminName, memo: checkMemo } : null,
+  }));
+}
+
+/** 앞에서부터 limit건과 전체 수. 첫 화면 카드와 [확인함]이 쓴다 */
+export async function selectPriceRaises(
+  db: DbReader,
+  now: Date,
+  options: PriceRaiseFilter & { limit: number },
+): Promise<{ total: number; unchecked: number; rows: PriceRaise[] }> {
+  const rows = await selectPriceRaiseRows(db, now, options);
+  return { ...(await countPriceRaises(db, now, options)), rows };
 }

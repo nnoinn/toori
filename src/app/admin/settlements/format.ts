@@ -106,9 +106,17 @@ export type SettlementListParams = {
   query?: string;
   from?: string | null;
   to?: string | null;
+  /** 정산 목록의 쪽 */
+  page?: number;
+  /** 위 '정산 보류' 칸의 쪽. 정산 목록과 따로 넘긴다(#1010) */
+  holdsPage?: number;
 };
 
-/** 정산 목록 주소. 기본값(지급 전 탭, 그 탭의 기본 정렬, 빈 검색어·기간)은 주소에 넣지 않는다 */
+/** 화면 안의 자리. 쪽을 넘겨도 넘긴 목록이 보인다 */
+export const SETTLEMENT_LIST_ANCHOR = 'settlement-list';
+export const SETTLEMENT_HOLDS_ANCHOR = 'settlement-holds';
+
+/** 정산 목록 주소. 기본값(지급 전 탭, 그 탭의 기본 정렬, 빈 검색어·기간, 1쪽)은 주소에 넣지 않는다 */
 export function settlementsHref(input: SettlementListParams): string {
   const params = new URLSearchParams();
   if (input.filter !== 'pending') params.set('status', input.filter);
@@ -118,6 +126,8 @@ export function settlementsHref(input: SettlementListParams): string {
   if (input.query) params.set('q', input.query);
   if (input.from) params.set('from', input.from);
   if (input.to) params.set('to', input.to);
+  if (input.page && input.page > 1) params.set('page', String(input.page));
+  if (input.holdsPage && input.holdsPage > 1) params.set('holdsPage', String(input.holdsPage));
   const search = params.toString();
   return search ? `/admin/settlements?${search}` : '/admin/settlements';
 }

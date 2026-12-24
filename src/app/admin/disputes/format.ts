@@ -44,15 +44,21 @@ export function toDisputeSort(value: string | undefined): DisputeSort | null {
   return DISPUTE_SORTS.find((sort) => sort === value) ?? null;
 }
 
-/** 목록 주소. 기본값(확인 중, 검색어 없음, 그 탭의 기본 정렬)은 주소에 넣지 않는다 */
+/** 목록 주소. 기본값(확인 중, 검색어 없음, 그 탭의 기본 정렬, 1쪽)은 주소에 넣지 않는다 */
 export function disputesHref(
-  input: { filter?: DisputeFilter; query?: string; sort?: DisputeSort | null } = {},
+  input: {
+    filter?: DisputeFilter;
+    query?: string;
+    sort?: DisputeSort | null;
+    page?: number;
+  } = {},
 ): string {
   const filter = input.filter ?? 'open';
   const params = new URLSearchParams();
   if (filter !== 'open') params.set('status', filter);
   if (input.query) params.set('q', input.query);
   if (input.sort && input.sort !== defaultDisputeSort(filter)) params.set('sort', input.sort);
+  if (input.page && input.page > 1) params.set('page', String(input.page));
   const search = params.toString();
   return search ? `/admin/disputes?${search}` : '/admin/disputes';
 }

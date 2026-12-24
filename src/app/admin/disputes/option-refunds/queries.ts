@@ -17,7 +17,7 @@ import {
   slots,
 } from '@/db/schema';
 
-import { ADMIN_LIST_LIMIT, type ListResult, toListResult } from '../../lookup';
+import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../../lookup';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -44,11 +44,14 @@ export type OptionRefundReviewRow = {
   optionNames: string[];
 };
 
-/** 운영자가 답할 신청. 넘어온 지 오래된 것부터 */
+/** 운영자가 답할 신청 한 쪽(20건, #1010). 넘어온 지 오래된 것부터 */
 export async function selectOptionRefundReviews(
   db: DbReader,
   now: Date,
-): Promise<ListResult<OptionRefundReviewRow>> {
+  requestedPage = 1,
+): Promise<PageResult<OptionRefundReviewRow>> {
+  const { count: total } = await countOptionRefundReviews(db, now);
+  const { page, pageCount, offset } = toPage(total, requestedPage);
   const rows = await db
     .select({
       requestId: optionRefundRequests.id,
@@ -69,8 +72,9 @@ export async function selectOptionRefundReviews(
     .innerJoin(customers, eq(customers.id, reservations.customerId))
     .where(inReview(now))
     .orderBy(asc(reviewSince), asc(optionRefundRequests.id))
-    .limit(ADMIN_LIST_LIMIT + 1);
-  if (rows.length === 0) return toListResult([]);
+    .limit(ADMIN_PAGE_SIZE)
+    .offset(offset);
+  if (rows.length === 0) return { rows: [], total, page, pageCount };
   const items = await db
     .select({
       requestId: optionRefundRequestItems.requestId,
@@ -84,17 +88,20 @@ export async function selectOptionRefundReviews(
       ),
     );
   const requested = new Set(items.map((item) => `${item.requestId}:${item.optionId}`));
-  return toListResult(
-    rows.map(({ orderOptions, ...row }) => ({
+  return {
+    rows: rows.map(({ orderOptions, ...row }) => ({
       ...row,
       optionNames: orderOptions
         .filter((option) => requested.has(`${row.requestId}:${option.id}`))
         .map((option) => option.name),
     })),
-  );
+    total,
+    page,
+    pageCount,
+  };
 }
 
-/** 첫 화면 카드: 운영자가 답할 신청 수와 가장 먼저 넘어온 시각(없으면 null) */
+/** 첫 화면 카드와 목록의 전체 수: 운영자가 답할 신청 수와 가장 먼저 넘어온 시각(없으면 null) */
 export async function countOptionRefundReviews(
   db: DbReader,
   now: Date,
