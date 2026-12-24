@@ -21,25 +21,30 @@ import { insertTargetNotifications } from './store';
 
 type Db = ReturnType<typeof getDb>;
 
+/** 같은 보내기 번호로 이미 보냈을 때 트랜잭션을 되돌리는 표시 */
+class AlreadySent extends Error {}
+
 /**
  * userIds(받을 사람의 profiles.id)에게 notice를 보낸다.
- * 보낸 번호(sendId)와 알림함에 넣은 수, 그중 푸시를 켜 둔 사람 수를 돌려준다
+ * 보낸 번호(sendId)와 알림함에 넣은 수, 그중 푸시를 켜 둔 사람 수를 돌려준다.
+ * sendId는 화면이 정한 보내기 번호다. 같은 번호로 이미 보냈으면(두 번 누름, 연결이 끊긴 뒤 다시 누름) 아무것도 남기지 않고 null
  */
 export async function deliverTargetNotification(
   db: Db,
-  input: { adminId: string; notice: TargetNotifyInput; userIds: string[] },
-): Promise<{ sendId: string; count: number; pushCount: number }> {
-  const { adminId, notice, userIds } = input;
-  const sendId = crypto.randomUUID();
+  input: { adminId: string; notice: TargetNotifyInput; userIds: string[]; sendId: string },
+): Promise<{ sendId: string; count: number; pushCount: number } | null> {
+  const { adminId, notice, userIds, sendId } = input;
   const message = targetNotifyMessage(notice);
   const onlyAccountId = notice.accountIds?.length === 1 ? notice.accountIds[0] : null;
-  const rows = await db.transaction(async (tx) => {
+  const sending = db.transaction(async (tx) => {
     const inserted = await insertTargetNotifications(tx, {
       sendId,
       audience: notice.audience,
       userIds,
       message,
     });
+    // 한 명이라도 이 번호의 알림을 이미 받았으면 전에 보낸 것이다(먼저 누른 쪽이 저장하는 중이면 끝날 때까지 기다렸다가 안다)
+    if (inserted.length < userIds.length) throw new AlreadySent();
     await recordAdminAction(tx, {
       adminId,
       action: TARGET_NOTIFY_ACTION,
@@ -50,6 +55,11 @@ export async function deliverTargetNotification(
     });
     return inserted;
   });
+  const rows = await sending.catch((error: unknown) => {
+    if (error instanceof AlreadySent) return null;
+    throw error;
+  });
+  if (rows === null) return null;
 
   const pushCount = rows.filter((row) => row.status === 'sent').length;
   if (pushCount > 0) {
