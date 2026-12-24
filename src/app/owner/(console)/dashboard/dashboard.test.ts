@@ -190,6 +190,7 @@ const windowEntry = (
   adminCloseCode: null,
   newCustomerOnly: false,
   menus: [{ menuId: 'm1', name: '커트', listPrice: 20000, discountRate: 30 }],
+  shared: false,
   keptSlots: [],
   ...extra,
 });

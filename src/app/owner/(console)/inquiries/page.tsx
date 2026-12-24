@@ -6,7 +6,7 @@ import { PenLine } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { InquiryList, InquiryListSkeleton } from '@/components/ui/inquiry-list';
 import { ErrorState } from '@/components/ui/state';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureMemberPage } from '@/server/auth';
 import { listMyInquiries } from '@/server/inquiries';
 
 import { OwnerPage } from '../owner-page';
@@ -41,7 +41,7 @@ export default function OwnerInquiriesPage() {
 
 async function OwnerInquiriesContent() {
   // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
-  await ensureOwnerPage(OWNER_INQUIRIES_PATH);
+  await ensureMemberPage(OWNER_INQUIRIES_PATH);
   const result = await listMyInquiries();
   if (!result.ok) return <ErrorState description={result.error.message} />;
   return (

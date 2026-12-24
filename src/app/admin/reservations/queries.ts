@@ -4,7 +4,7 @@
 
 import 'server-only';
 
-import { and, asc, desc, eq, ilike, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, or, type SQL, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -30,11 +30,11 @@ import { optionRejectedAt } from '@/server/refunds/option-refund-conditions';
 import { ownerListedSlot } from '@/server/slots/visibility';
 
 import {
-  ADMIN_LIST_LIMIT,
+  ADMIN_PAGE_SIZE,
   containsPattern,
-  type ListResult,
+  type PageResult,
   reservationCodePattern,
-  toListResult,
+  toPage,
 } from '../lookup';
 import type { ReservationFilter, ReservationSort, SlotFilter } from './format';
 
@@ -82,12 +82,13 @@ export type ReservationRow = {
 
 /**
  * 예약 목록(기본은 최근에 예약한 것부터, sort로 바꾼다). 예약번호·샵 이름·고객 이름·닉네임 일부로 찾는다.
- * 원장님은 예약자 이름을 보므로(#375) 원장님이 말한 이름으로도 찾을 수 있게 한다(11/22 손 점검)
+ * 원장님은 예약자 이름을 보므로(#375) 원장님이 말한 이름으로도 찾을 수 있게 한다(11/22 손 점검).
+ * 한 쪽(ADMIN_PAGE_SIZE)씩 읽는다(#1010)
  */
 export async function selectReservations(
   db: DbReader,
-  input: { filter: ReservationFilter; query: string; sort?: ReservationSort },
-): Promise<ListResult<ReservationRow>> {
+  input: { filter: ReservationFilter; query: string; sort?: ReservationSort; page?: number },
+): Promise<PageResult<ReservationRow>> {
   const pattern = containsPattern(input.query);
   const search: SQL | undefined = input.query
     ? or(
@@ -97,6 +98,16 @@ export async function selectReservations(
         ilike(customers.nickname, pattern),
       )
     : undefined;
+  const where = and(RESERVATION_CONDITIONS[input.filter], search);
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(reservations)
+    .innerJoin(slots, eq(slots.id, reservations.slotId))
+    .innerJoin(shops, eq(shops.id, slots.shopId))
+    .innerJoin(customers, eq(customers.id, reservations.customerId))
+    .innerJoin(orders, eq(orders.id, reservations.orderId))
+    .where(where);
+  const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const rows = await db
     .select({
       reservationId: reservations.id,
@@ -117,17 +128,21 @@ export async function selectReservations(
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .innerJoin(customers, eq(customers.id, reservations.customerId))
     .innerJoin(orders, eq(orders.id, reservations.orderId))
-    .where(and(RESERVATION_CONDITIONS[input.filter], search))
+    .where(where)
     .orderBy(...RESERVATION_ORDER[input.sort ?? 'latest'])
-    .limit(ADMIN_LIST_LIMIT + 1);
+    .limit(ADMIN_PAGE_SIZE)
+    .offset(offset);
   // DB의 check 제약이 정해 둔 값만 허용한다
-  return toListResult(
-    rows.map((row) => ({
+  return {
+    rows: rows.map((row) => ({
       ...row,
       status: row.status as ReservationStatus,
       visitResult: row.visitResult as VisitResult | null,
     })),
-  );
+    total,
+    page,
+    pageCount,
+  };
 }
 
 export type SlotRow = {
@@ -152,17 +167,24 @@ export type SlotRow = {
 /**
  * 매물 목록(시작 시각이 늦은 순). 샵 이름·메뉴 이름 일부로 찾는다. 상태는 지금 시각으로 계산한 상태로 거른다.
  * 손님이 시간대 안에서 만들었다가 결제 없이 비운 칸(hold_released)과 아직 결제 중인 시간대 칸은 어느 상태로 걸러도
- * 보이지 않는다(#308 ③④, ownerListedSlot). 결제가 끝난 시간대 칸은 예약으로 보인다
+ * 보이지 않는다(#308 ③④, ownerListedSlot). 결제가 끝난 시간대 칸은 예약으로 보인다. 한 쪽(ADMIN_PAGE_SIZE)씩 읽는다(#1010)
  */
 export async function selectSlots(
   db: DbReader,
-  input: { filter: SlotFilter; query: string; now: Date },
-): Promise<ListResult<SlotRow>> {
+  input: { filter: SlotFilter; query: string; now: Date; page?: number },
+): Promise<PageResult<SlotRow>> {
   const pattern = containsPattern(input.query);
   const search: SQL | undefined = input.query
     ? or(ilike(shops.name, pattern), ilike(slots.menuName, pattern))
     : undefined;
   const status = input.filter === 'all' ? undefined : slotStatusIs(input.filter, input.now);
+  const where = and(ownerListedSlot(), status, search);
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(slots)
+    .innerJoin(shops, eq(shops.id, slots.shopId))
+    .where(where);
+  const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const rows = await db
     .select({
       slotId: slots.id,
@@ -182,11 +204,17 @@ export async function selectSlots(
     })
     .from(slots)
     .innerJoin(shops, eq(shops.id, slots.shopId))
-    .where(and(ownerListedSlot(), status, search))
+    .where(where)
     .orderBy(desc(slots.startAt), asc(slots.id))
-    .limit(ADMIN_LIST_LIMIT + 1);
+    .limit(ADMIN_PAGE_SIZE)
+    .offset(offset);
   // DB의 check 제약이 6가지 상태만 허용한다
-  return toListResult(rows.map((row) => ({ ...row, status: row.status as SlotStatus })));
+  return {
+    rows: rows.map((row) => ({ ...row, status: row.status as SlotStatus })),
+    total,
+    page,
+    pageCount,
+  };
 }
 
 export type RefundRow = {

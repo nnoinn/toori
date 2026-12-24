@@ -15,7 +15,7 @@ import { queueConditionAlerts } from '@/server/notifications/condition-alerts';
 import { assertShopCanPublish } from '@/server/shops';
 
 import { relistSlotInDb } from './relist-store';
-import { requireApprovedOwner } from './require-approved-owner';
+import { requireApprovedMember } from './require-approved-member';
 import type { SavedSlot } from './slot-create-store';
 import { validateSlotDraft } from './slot-draft-store';
 import { editStartWindow } from './slot-edit';
@@ -27,10 +27,10 @@ export async function closeSlot(
   slotId: string,
   reason: unknown,
 ): Promise<Result<null>> {
-  const check = await requireApprovedOwner(shopId);
-  if (!check.ok) return check;
+  const auth = await requireApprovedMember(shopId);
+  if (!auth.ok) return auth;
 
-  const closed = await closeSlotInDb(getDb(), shopId, slotId, reason, await getRequestNow());
+  const closed = await closeSlotInDb(getDb(), auth.data, slotId, reason, await getRequestNow());
   // 대시보드 목록에 마감 상태가 바로 보이게 화면 값을 다시 받는다
   if (closed.ok) refresh();
   return closed;
@@ -45,14 +45,14 @@ export async function checkSlotEdit(
   slotId: string,
   input: unknown,
 ): Promise<Result<{ endAt: string }>> {
-  const check = await requireApprovedOwner(shopId);
-  if (!check.ok) return check;
+  const auth = await requireApprovedMember(shopId);
+  if (!auth.ok) return auth;
 
   const db = getDb();
   const now = await getRequestNow();
-  const editable = await checkEditable(db, shopId, slotId, now);
+  const editable = await checkEditable(db, auth.data, slotId, now);
   if (!editable.ok) return editable;
-  const draft = await validateSlotDraft(db, shopId, input, now, {
+  const draft = await validateSlotDraft(db, auth.data, input, now, {
     excludeSlotId: slotId,
     window: editStartWindow(editable.data, now),
   });
@@ -66,10 +66,10 @@ export async function updateSlot(
   slotId: string,
   input: unknown,
 ): Promise<Result<SavedSlot>> {
-  const check = await requireApprovedOwner(shopId);
-  if (!check.ok) return check;
+  const auth = await requireApprovedMember(shopId);
+  if (!auth.ok) return auth;
 
-  const updated = await updateSlotInDb(getDb(), shopId, slotId, input, await getRequestNow());
+  const updated = await updateSlotInDb(getDb(), auth.data, slotId, input, await getRequestNow());
   if (updated.ok) refresh();
   return updated;
 }
@@ -80,7 +80,7 @@ export async function updateSlot(
  * 막히면 이유를 돌려준다
  */
 export async function relistSlot(shopId: string, slotId: string): Promise<Result<SavedSlot>> {
-  const auth = await requireApprovedOwner(shopId);
+  const auth = await requireApprovedMember(shopId);
   if (!auth.ok) return auth;
   // 재등록도 새 매물을 올리는 것이라 게시를 멈춘 샵이면 막는다
   const publishable = await assertShopCanPublish(shopId);
@@ -88,7 +88,7 @@ export async function relistSlot(shopId: string, slotId: string): Promise<Result
 
   const relisted = await relistSlotInDb(
     getDb(),
-    shopId,
+    auth.data,
     auth.data.userId,
     slotId,
     await getRequestNow(),

@@ -21,7 +21,7 @@ import { kstDateKey } from '@/lib/time';
 import { ADVANCE_LISTING_DAYS } from '@/server/policy';
 
 import { SlotDateCalendar } from '../slot-date-calendar';
-import type { DesignerPick } from '../designer-filter';
+import { type DesignerPick, pickedDesignerIds } from '../designer-filter';
 import { DesignerFilter } from '../designer-filter-menu';
 import { groupByKstDate, startCandidates, type TimeRange } from '../slot-time';
 import { dayCells, rangeLabel, rangesSummary, selectedRanges } from '../window/window-cells';
@@ -35,6 +35,10 @@ import {
   type PickedDesigner,
 } from './partial-close';
 
+/** 화면을 떠난 사이 고른 디자이너가 목록에서 없어졌을 때([다음]) */
+const PICK_DESIGNER_AGAIN =
+  '고른 디자이너의 이름이 바뀌었거나 숨겨졌어요. 디자이너를 다시 골라 주세요';
+
 type Step =
   | { kind: 'choose' }
   | { kind: 'confirm'; plan: PartialClosePlan; input: PartialCloseInput }
@@ -45,12 +49,15 @@ export function PartialCloseForm({
   nowIso,
   businessHours,
   designers,
+  ownOnly,
 }: {
   shopId: string;
   nowIso: string;
   businessHours: BusinessHours;
   /** 메뉴의 디자이너. 없으면 디자이너 목록을 그리지 않는다(전체) */
   designers: PickedDesigner[];
+  /** 디자이너 계정인지(S-415). 자기 것만 마감해서 디자이너를 고르는 칸이 없다. 서버도 무엇을 보냈든 자기 것만 마감한다 */
+  ownOnly: boolean;
 }) {
   const now = useMemo(() => new Date(nowIso), [nowIso]);
   const days = useMemo(() => groupByKstDate(startCandidates(now)), [now]);
@@ -58,7 +65,9 @@ export function PartialCloseForm({
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   // 고르는 목록은 이름으로 보여 주고, 서버에는 그 이름의 디자이너 id를 보낸다(S-414)
   const designerNames = [...new Set(designers.map((designer) => designer.name))];
-  const [pickedNames, setPickedNames] = useState<DesignerPick>(null);
+  const [chosenNames, setPickedNames] = useState<DesignerPick>(null);
+  // 디자이너 목록이 없는 샵(모두 숨긴 뒤 포함)은 고를 수 없으므로 전체로 본다
+  const pickedNames = designerNames.length > 0 ? chosenNames : null;
   const [step, setStep] = useState<Step>({ kind: 'choose' });
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -77,18 +86,19 @@ export function PartialCloseForm({
   }
 
   function check() {
+    // 서버는 빈 목록을 '모든 디자이너'로 받는다. 목록에서 한 명은 늘 골라져 있지만(keepOne), 화면을 떠난 사이
+    // 고른 디자이너의 이름을 바꾸거나 숨기면 목록에 없는 이름만 남는다. 그때는 보내지 않고 다시 고르게 한다
+    const designerIds = pickedDesignerIds(designers, pickedNames);
+    if (designerIds === null) {
+      setMessage(PICK_DESIGNER_AGAIN);
+      return;
+    }
     const input: PartialCloseInput = {
       ranges: ranges.map((range) => ({
         startAt: range.start.toISOString(),
         endAt: range.end.toISOString(),
       })),
-      // 서버는 빈 목록을 '모든 디자이너'로 받는다. 목록에서 한 명은 늘 골라져 있어서(keepOne) 빈 목록은 [전체]일 때뿐이다
-      designers:
-        pickedNames === null
-          ? []
-          : designers
-              .filter((designer) => pickedNames.includes(designer.name))
-              .map((designer) => designer.id),
+      designers: designerIds,
     };
     setMessage(null);
     startTransition(async () => {
@@ -129,7 +139,9 @@ export function PartialCloseForm({
         plan={step.plan}
         dateKey={dateKey}
         summary={summary}
-        designerNames={pickedNames}
+        designerLabel={
+          ownOnly ? '내 매물' : pickedNames === null ? '모든 디자이너' : pickedNames.join(', ')
+        }
         pending={pending}
         message={message}
         onBack={() => {
@@ -161,12 +173,21 @@ export function PartialCloseForm({
           businessHours={businessHours}
           onChoose={chooseDate}
         />
-        {dateKey && designerNames.length > 0 ? (
+        {dateKey && ownOnly ? (
+          <p className="border-t pt-4 text-sm text-muted-foreground">
+            내 매물과 서비스만 마감해요. 디자이너를 정하지 않은 매물은 원장님이나 매니저가 마감할 수
+            있어요.
+          </p>
+        ) : null}
+        {dateKey && !ownOnly && designerNames.length > 0 ? (
           <section aria-label="디자이너" className="flex flex-col gap-2 border-t pt-4">
             <DesignerFilter
               names={designerNames}
               picked={pickedNames}
-              onChange={setPickedNames}
+              onChange={(picked) => {
+                setPickedNames(picked);
+                setMessage(null);
+              }}
               keepOne
               note="디자이너 이름이 빈 매물은 늘 같이 마감돼요."
             />
@@ -240,7 +261,7 @@ function PartialCloseConfirm({
   plan,
   dateKey,
   summary,
-  designerNames,
+  designerLabel,
   pending,
   message,
   onBack,
@@ -249,7 +270,8 @@ function PartialCloseConfirm({
   plan: PartialClosePlan;
   dateKey: string;
   summary: string | null;
-  designerNames: DesignerPick;
+  /** 누구 것을 마감하는지(고른 디자이너, 디자이너 계정이면 '내 매물') */
+  designerLabel: string;
   pending: boolean;
   message: string | null;
   onBack: () => void;
@@ -257,7 +279,7 @@ function PartialCloseConfirm({
 }) {
   const work = hasPartialCloseWork(plan);
   const label = (range: TimeRange) => rangeLabel(range, dateKey);
-  const designerLabel = (picked: readonly (PickedDesigner | null)[]) =>
+  const blockLabel = (picked: readonly (PickedDesigner | null)[]) =>
     picked.map((designer) => designer?.name ?? '모든 디자이너').join(', ');
 
   return (
@@ -265,8 +287,7 @@ function PartialCloseConfirm({
       <CardHeader>
         <CardTitle>② 이렇게 마감할까요?</CardTitle>
         <p className="text-sm text-muted-foreground">
-          {summary} · {designerNames === null ? '모든 디자이너' : designerNames.join(', ')}. 마감한
-          뒤에는 되돌릴 수 없어요.
+          {summary} · {designerLabel}. 마감한 뒤에는 되돌릴 수 없어요.
         </p>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">
@@ -294,8 +315,7 @@ function PartialCloseConfirm({
             {plan.blockWindows.map((block) => (
               <li key={block.windowId}>
                 {label(block)} 시간대에서 {block.ranges.map(label).join(', ')} 막기 ·{' '}
-                {designerLabel(block.designers)} (
-                {block.menus.map((menu) => menu.menuName).join(', ')}
+                {blockLabel(block.designers)} ({block.menus.map((menu) => menu.menuName).join(', ')}
                 ). 나머지 시간은 그대로 팔아요.
               </li>
             ))}

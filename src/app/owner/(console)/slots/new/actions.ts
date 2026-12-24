@@ -13,7 +13,7 @@ import { ok, type Result } from '@/lib/result';
 import { queueConditionAlerts } from '@/server/notifications/condition-alerts';
 import { assertShopCanPublish } from '@/server/shops';
 
-import { requireApprovedOwner } from '../require-approved-owner';
+import { requireApprovedMember } from '../require-approved-member';
 import { createSlotInDb, type SavedSlot } from '../slot-create-store';
 import { validateSlotDraft } from '../slot-draft-store';
 
@@ -22,12 +22,12 @@ export async function checkSlotDraft(
   shopId: string,
   input: unknown,
 ): Promise<Result<{ endAt: string }>> {
-  const auth = await requireApprovedOwner(shopId);
+  const auth = await requireApprovedMember(shopId);
   if (!auth.ok) return auth;
   const publishable = await assertShopCanPublish(shopId);
   if (!publishable.ok) return publishable;
 
-  const draft = await validateSlotDraft(getDb(), shopId, input, await getRequestNow());
+  const draft = await validateSlotDraft(getDb(), auth.data, input, await getRequestNow());
   if (!draft.ok) return draft;
   return ok({ endAt: draft.data.end.toISOString() });
 }
@@ -37,14 +37,14 @@ export async function checkSlotDraft(
  * 저장하면 그 매물로 조건 알림을 예약한다(미리 올린 매물은 게시 시각 뒤 5분 작업이 보낸다)
  */
 export async function createSlot(shopId: string, input: unknown): Promise<Result<SavedSlot>> {
-  const auth = await requireApprovedOwner(shopId);
+  const auth = await requireApprovedMember(shopId);
   if (!auth.ok) return auth;
   const publishable = await assertShopCanPublish(shopId);
   if (!publishable.ok) return publishable;
 
   const created = await createSlotInDb(
     getDb(),
-    shopId,
+    auth.data,
     auth.data.userId,
     input,
     await getRequestNow(),

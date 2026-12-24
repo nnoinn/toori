@@ -2,6 +2,8 @@
 
 // 사진으로 메뉴 등록 창 (S-109). 사진 고르기 → 한 장씩 읽기(readMenuPhoto) → 초안 표에서 고르고 고치기 → 한꺼번에 저장(saveMenus).
 // 읽은 결과는 [N개 저장]을 누르기 전에는 메뉴에 들어가지 않는다(명세). 사진은 브라우저에서 줄여 한 장씩 보내고, 서버는 저장하지 않는다.
+// 디자이너는 사진에서 읽지 않고 '정하지 않음'으로 시작해 줄마다 고른다. 표 위 '디자이너 모두 바꾸기'로 한꺼번에 바꿀 수 있다(S-414).
+// 보이는 디자이너가 없는 샵(1인 샵)은 디자이너 칸을 그리지 않는다(DESIGNER-07).
 // PC 기준(10/25 결정). 폰 배치는 사이클 5단계에서 다듬는다.
 
 import { Fragment, useRef, useState, useTransition } from 'react';
@@ -16,6 +18,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { formatDuration } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { serviceTypesOf, type ShopCategory, UPLOAD_ALLOWED_TYPES } from '@/server/policy';
@@ -23,12 +26,15 @@ import { serviceTypesOf, type ShopCategory, UPLOAD_ALLOWED_TYPES } from '@/serve
 import { fieldA11y, FieldError, NATIVE_SELECT_CLASS } from '../../../form-field';
 import { isAllowedImageType, resizeImage } from '../images/resize-image';
 import { readMenuPhoto, saveMenus } from './actions';
+import { type DesignerOption, designerOptionLabel, DesignerPicker } from './designer-picker';
 import {
   formatPriceInput,
   MENU_DURATION_OPTIONS,
   MENU_LIMITS,
+  type MenuDesignerChoice,
   type MenuField,
   type MenuFieldErrors,
+  NO_DESIGNER,
 } from './menu';
 import { ExtraOptionsField } from './extra-options-field';
 import {
@@ -64,12 +70,15 @@ export function MenuPhotoDialog({
   shopId,
   category,
   existing,
+  designers,
   onClose,
 }: {
   shopId: string;
   category: ShopCategory;
   /** 지금 보이는 메뉴. 이름·가격이 같은 줄은 "이미 있는 메뉴"로 빼 둔다 */
   existing: readonly { name: string; listPrice: number }[];
+  /** 샵의 보이는 디자이너(S-414). 없으면 디자이너 칸을 그리지 않는다 */
+  designers: readonly DesignerOption[];
   onClose: () => void;
 }) {
   const [stage, setStage] = useState<Stage>({ kind: 'pick' });
@@ -157,6 +166,11 @@ export function MenuPhotoDialog({
     setRows((prev) =>
       prev.map((row) => (row.key === key ? { ...row, input: { ...row.input, ...patch } } : row)),
     );
+  }
+
+  /** 표 위 '디자이너 모두 바꾸기': 모든 줄의 디자이너를 한꺼번에 바꾼다 */
+  function setAllDesigners(designer: MenuDesignerChoice) {
+    setRows((prev) => prev.map((row) => ({ ...row, input: { ...row.input, designer } })));
   }
 
   function setInclude(key: string, include: boolean) {
@@ -312,6 +326,10 @@ export function MenuPhotoDialog({
               </ul>
             ) : null}
 
+            {designers.length > 0 ? (
+              <AllDesigners designers={designers} disabled={saving} onPick={setAllDesigners} />
+            ) : null}
+
             <div className="min-h-0 overflow-y-auto rounded-lg border">
               <table className="w-full border-collapse">
                 <thead className="sticky top-0 z-10 bg-muted text-left text-muted-foreground">
@@ -322,6 +340,9 @@ export function MenuPhotoDialog({
                     <th className="w-32 px-2 py-2 font-medium">정가(원)</th>
                     <th className="w-32 px-2 py-2 font-medium">소요 시간</th>
                     <th className="px-2 py-2 font-medium">상세 설명 (선택)</th>
+                    {designers.length > 0 ? (
+                      <th className="w-44 px-2 py-2 font-medium">디자이너</th>
+                    ) : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -331,6 +352,7 @@ export function MenuPhotoDialog({
                       row={row}
                       place={index + 1}
                       category={category}
+                      designers={designers}
                       errors={rowErrors[row.key] ?? {}}
                       disabled={saving}
                       onInclude={(include) => setInclude(row.key, include)}
@@ -370,11 +392,54 @@ export function MenuPhotoDialog({
   );
 }
 
+// '디자이너 모두 바꾸기' 고르는 칸의 값. 디자이너 id는 uuid라 겹치지 않는다
+const PICK_PLACEHOLDER = '';
+const ALL_NONE = 'none';
+
+/** 표 위 '디자이너 모두 바꾸기'. 고르면 모든 줄에 넣고 다시 '고르기'로 돌아간다 */
+function AllDesigners({
+  designers,
+  disabled,
+  onPick,
+}: {
+  designers: readonly DesignerOption[];
+  disabled: boolean;
+  onPick: (designer: MenuDesignerChoice) => void;
+}) {
+  return (
+    <div className="flex items-center gap-3">
+      <Label htmlFor="menu-photo-all-designers">디자이너 모두 바꾸기</Label>
+      <select
+        id="menu-photo-all-designers"
+        value=""
+        disabled={disabled}
+        onChange={(event) => {
+          const id = event.target.value;
+          if (id === PICK_PLACEHOLDER) return;
+          onPick(id === ALL_NONE ? NO_DESIGNER : { kind: 'pick', id });
+        }}
+        className={cn(NATIVE_SELECT_CLASS, 'w-56')}
+      >
+        <option value={PICK_PLACEHOLDER} disabled>
+          고르기
+        </option>
+        <option value={ALL_NONE}>정하지 않음</option>
+        {designers.map((designer) => (
+          <option key={designer.id} value={designer.id}>
+            {designerOptionLabel(designer)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 /** 초안 한 줄: 칸 줄과, 확인할 것·오류가 있으면 그 아래 안내 줄 */
 function DraftRow({
   row,
   place,
   category,
+  designers,
   errors,
   disabled,
   onInclude,
@@ -383,6 +448,7 @@ function DraftRow({
   row: MenuDraftRow;
   place: number;
   category: ShopCategory;
+  designers: readonly DesignerOption[];
   errors: MenuFieldErrors;
   disabled: boolean;
   onInclude: (include: boolean) => void;
@@ -397,13 +463,17 @@ function DraftRow({
     'aria-label': `${place}번째 메뉴 ${label}`,
     disabled: disabled || !row.include,
   });
+  const hasDesigners = designers.length > 0;
   const fields: MenuField[] = [
     'serviceType',
     'name',
     'listPrice',
     'durationMinutes',
     'description',
+    ...(hasDesigners ? (['designer'] as const) : []),
   ];
+  // 담기 칸 다음에 오는 칸 수. 옵션·안내 줄이 이만큼 걸쳐 그려진다
+  const span = fields.length;
   const hasErrors = row.include && fields.some((field) => errors[field]);
   const notes = row.checks.map((check) => draftCheckText(check, row));
 
@@ -479,11 +549,24 @@ function DraftRow({
             onChange={(event) => onChange({ description: event.target.value })}
           />
         </td>
+        {hasDesigners ? (
+          <td className="px-2 py-2">
+            <DesignerPicker
+              id={idOf('designer')}
+              ariaLabel={`${place}번째 메뉴 디자이너`}
+              designers={designers}
+              value={row.input.designer}
+              onChange={(designer) => onChange({ designer })}
+              error={errors.designer}
+              disabled={disabled || !row.include}
+            />
+          </td>
+        ) : null}
       </tr>
       {hasOptionArea ? (
         <tr className={cn(!row.include && 'opacity-60')}>
           <td />
-          <td colSpan={5} className="px-2 pb-3">
+          <td colSpan={span} className="px-2 pb-3">
             <fieldset
               disabled={disabled || !row.include}
               aria-label={`${place}번째 메뉴 추가 요금`}
@@ -502,7 +585,7 @@ function DraftRow({
       {notes.length > 0 || hasErrors ? (
         <tr className={cn(!row.include && 'opacity-60')}>
           <td />
-          <td colSpan={5} className="px-2 pb-3">
+          <td colSpan={span} className="px-2 pb-3">
             <ul className="flex flex-col gap-0.5 text-warning-foreground">
               {notes.map((note) => (
                 <li key={note}>· {note}</li>

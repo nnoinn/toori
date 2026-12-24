@@ -22,6 +22,7 @@ import { DISPUTE_CONTENT_LIMIT } from '@/server/policy/dispute';
 
 import { registerKakaoDisputeAction } from '../../disputes/actions';
 import { fromKstInputValue } from '../../disputes/format';
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 
 // 운영자 예약 상세의 [이의제기 등록](A-104, W19 ②). 카카오톡 채널로 받은 이의제기를 받은 시각과 함께 남긴다.
 // 고를 수 있는 종류는 서버가 이 예약 기준으로 계산해서 넘긴다. 접수 기한이 지난 뒤에 받은 문의는 서버가 막는다
@@ -51,23 +52,27 @@ export function RegisterDispute({
     setMessage(null);
     setExistingId(null);
     startTransition(async () => {
-      const result = await registerKakaoDisputeAction({
-        reservationId,
-        type,
-        content,
-        receivedAt: iso,
-      });
-      if (result.ok) {
-        router.push(`/admin/disputes/${result.data.disputeId}`);
-        return;
+      try {
+        const result = await registerKakaoDisputeAction({
+          reservationId,
+          type,
+          content,
+          receivedAt: iso,
+        });
+        if (result.ok) {
+          router.push(`/admin/disputes/${result.data.disputeId}`);
+          return;
+        }
+        const { error } = result;
+        setExistingId(error.disputeId ?? null);
+        setMessage(
+          error.deadline
+            ? `${error.message} (접수 기한 ${formatKstDateTime(error.deadline)})`
+            : error.message,
+        );
+      } catch {
+        setMessage(RESULT_UNKNOWN_MESSAGE);
       }
-      const { error } = result;
-      setExistingId(error.disputeId ?? null);
-      setMessage(
-        error.deadline
-          ? `${error.message} (접수 기한 ${formatKstDateTime(error.deadline)})`
-          : error.message,
-      );
     });
   }
 

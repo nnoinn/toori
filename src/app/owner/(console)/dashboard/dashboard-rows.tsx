@@ -232,6 +232,11 @@ export function WindowRow({
             남은 시간에 들어가는 서비스가 없어 고객 목록에서 내려갔어요
           </span>
         ) : null}
+        {window.shared && window.state !== 'closed' ? (
+          <span className="text-xs text-muted-foreground">
+            다른 서비스가 같이 든 시간대라 내 서비스만 부분 마감할 수 있어요
+          </span>
+        ) : null}
         {keptNotice ? <span className="text-xs text-warning-foreground">{keptNotice}</span> : null}
         <SlotBadges kinds={window.newCustomerOnly ? ['newCustomerOnly'] : []} />
       </div>
@@ -254,7 +259,11 @@ export function WindowRow({
         ) : null}
       </div>
       <div className="flex w-36 shrink-0 justify-end gap-1">
-        {window.state === 'closed' ? null : (
+        {window.state === 'closed' ? null : window.shared ? (
+          <Button asChild variant="outline">
+            <Link href="/owner/slots/partial-close">부분 마감</Link>
+          </Button>
+        ) : (
           <>
             <Button type="button" variant="outline" onClick={() => onEdit(window)}>
               수정

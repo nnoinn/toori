@@ -113,12 +113,15 @@ export function StepNav<N extends number = StepNumber>({
 /** ① 메뉴 고르기. 디자이너 이름이 있는 샵은 위에 펼치는 이름 목록을 두고 고른 디자이너의 서비스만 보인다(S-110) */
 export function MenuStep({
   menus,
+  ownOnly,
   menuId,
   onChoose,
   designers,
   onDesignersChange,
 }: {
   menus: SlotMenuOption[];
+  /** 디자이너 계정이면 디자이너 고르기를 두지 않는다(S-415) */
+  ownOnly: boolean;
   menuId: string | null;
   onChoose: (id: string) => void;
   /** 펼치는 이름 목록에서 고른 디자이너 */
@@ -131,10 +134,10 @@ export function MenuStep({
       <CardHeader>
         <CardTitle>① 어떤 서비스를 올릴까요?</CardTitle>
         <DesignerFilter
-          names={designerChoices(menus)}
+          names={ownOnly ? [] : designerChoices(menus)}
           picked={designers}
           onChange={onDesignersChange}
-          note="디자이너 이름이 빈 서비스는 늘 보여요."
+          note="디자이너를 정하지 않은 서비스는 늘 보여요."
         />
       </CardHeader>
       <CardContent className="grid grid-cols-2 gap-3">

@@ -90,6 +90,16 @@ export async function createTestShop(tx: TestTx, shop: Partial<typeof shops.$inf
 
 export type TestShop = Awaited<ReturnType<typeof createTestShop>>;
 
+/** 원장님 화면 조회에 넘기는 범위(S-415): 그 샵 원장님이면 샵 전체 */
+export function ownerScope(shopId: string) {
+  return { shopId, role: 'owner', designerId: null } as const;
+}
+
+/** 원장님 화면 조회에 넘기는 범위(S-415): 그 샵 디자이너면 자기 디자이너 것만 */
+export function designerScope(shopId: string, designerId: string) {
+  return { shopId, role: 'designer', designerId } as const;
+}
+
 /** 그 샵의 디자이너(S-414)를 만들고 id를 돌려준다. 숨김·순서 등은 extra로 넘긴다 */
 export async function createTestDesigner(
   tx: TestTx,
@@ -217,6 +227,54 @@ export async function createTestReservation(
     })
     .returning();
   return { slot, order, reservation: row };
+}
+
+/**
+ * 취소된 예약을 한꺼번에 여러 개 만든다. 쪽으로 나뉘는 목록(#1010)처럼 줄이 많이 필요한 테스트에 쓴다.
+ * 매물·주문·예약을 종류마다 한 번에 넣어서 빠르다. 취소된 매물은 같은 시각에 여러 개 있을 수 있다
+ */
+export async function createManyTestReservations(
+  tx: TestTx,
+  shop: TestShop,
+  customerId: string,
+  count: number,
+) {
+  const madeSlots = await tx
+    .insert(slots)
+    .values(
+      Array.from({ length: count }, () =>
+        testSlot(shop, '09:00', '10:00', { status: SLOT_STATUS_OF.cancelled }),
+      ),
+    )
+    .returning();
+  const madeOrders = await tx
+    .insert(orders)
+    .values(
+      madeSlots.map((slot) => ({
+        paymentId: `test_${crypto.randomUUID()}`,
+        slotId: slot.id,
+        customerId,
+        salePrice: slot.salePrice,
+        amount: slot.salePrice,
+        refundPolicyVersion: 'test',
+        refundPolicyAgreedAt: new Date('2026-10-30T10:00:00+09:00'),
+        status: 'confirmed',
+        paidAt: new Date('2026-10-30T10:05:00+09:00'),
+      })),
+    )
+    .returning();
+  return tx
+    .insert(reservations)
+    .values(
+      madeOrders.map((order) => ({
+        code: `T${crypto.randomUUID().slice(0, 8)}`,
+        slotId: order.slotId,
+        orderId: order.id,
+        customerId,
+        status: 'cancelled',
+      })),
+    )
+    .returning();
 }
 
 /**

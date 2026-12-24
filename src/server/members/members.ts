@@ -160,7 +160,7 @@ export async function leaveShop(): Promise<Result<null>> {
   return ok(null);
 }
 
-/** 계정이 나갔고 아직 숨기거나 새로 초대하지 않은 디자이너(원장님만). 대시보드의 '○○님이 나갔어요. 디자이너를 숨길까요?'에 쓴다 */
+/** 계정이 나갔고 아직 숨기거나 새로 초대하지 않은 디자이너(원장님만). 대시보드의 '○○님이 나갔어요' 안내에 쓴다 */
 export async function listLeftDesigners(shopId: string): Promise<Result<LeftDesigner[]>> {
   const auth = await requireShopOwner(shopId);
   if (!auth.ok) return auth;

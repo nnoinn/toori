@@ -1,7 +1,9 @@
 // PR 스크린샷: Claude가 화면을 찍어 PR 댓글로 올린다. 내 컴퓨터의 개발 서버(localhost)에서만 쓴다.
 //   찍기:   npm run screenshot -- capture --as owner-a /owner /owner/slots/new
 //           npm run screenshot -- capture --email <내 로그인 이메일> --mode owner /owner
-//   올리기: npm run screenshot -- upload --pr 185 <사진 파일>...  (찍은 파일, 사용자가 대화창에 붙여 넣은 사진)
+//   올리기: npm run screenshot -- upload --pr 185 <사진 파일>...  (찍은 파일, 사용자가 대화창에 붙여 넣은 사진. PR 댓글로 올라간다)
+//   주소만: npm run screenshot -- links --pr 185 <사진 파일>...   (댓글 없이 올리고 주소만 알려 준다. 글 안에 설명과 같이 넣을 때)
+// 사진은 GitHub 릴리스(보관함)에 올라간다. 하나에 1,000장까지라 꽉 차면 다음 보관함을 저절로 만든다(scripts/screenshot-store.mjs).
 // --as는 시드 계정(scripts/seed-data.mjs SEED_ACCOUNTS, 디자이너는 --as designer-jisu, 가짜 데이터)이라 레포에 올려도 안전하다. 레포가 공개라서 올리기 전에 Claude가 사진을 직접 열어
 // 진짜 이메일·전화번호·계좌번호가 없는지 확인한다. 있으면 올리지 않는다(CLAUDE.md "PR 작성 규칙").
 
@@ -14,10 +16,11 @@ import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright-core';
 
+import { isStoreFull, latestStore, nextStore } from './screenshot-store.mjs';
+
 const BASE_URL = 'http://localhost:3000';
 const SEED_EMAIL_DOMAIN = 'seed.test';
-const RELEASE_TAG = 'pr-screenshots';
-const RELEASE_URL = `https://github.com/nnoinn/toori/releases/download/${RELEASE_TAG}`;
+const DOWNLOAD_URL = 'https://github.com/nnoinn/toori/releases/download';
 const OUT_DIR = join(tmpdir(), 'toori-screenshots');
 const VIEWPORT = { width: 1280, height: 800 };
 const LOAD_TIMEOUT_MS = 15000;
@@ -123,16 +126,39 @@ async function capture(args) {
   }
 }
 
-function upload(args) {
+/** gh를 실행하고 답을 돌려준다. 실패하면 gh가 적은 이유를 오류에 담는다 */
+function gh(args) {
+  try {
+    return execFileSync('gh', args, { encoding: 'utf8', stdio: 'pipe' }).trim();
+  } catch (error) {
+    throw new Error(String(error.stderr || error.message).trim());
+  }
+}
+
+/** 새 보관함을 만든다. 그사이 다른 팀원이 먼저 만들었으면 그것을 쓴다 */
+function createStore(tag) {
+  const notes = 'PR 리뷰용 화면 스크린샷을 보관한다. 출시물이 아니다.';
+  try {
+    gh(['release', 'create', tag, '--prerelease', '--latest=false', '--target', 'main', '--title', tag, '--notes', notes]);
+  } catch (error) {
+    if (!/already exists/i.test(error.message)) throw error;
+  }
+}
+
+/** 사진을 가장 최근 보관함에 차례로 올리고 글에 넣을 마크다운을 돌려준다. 꽉 찼으면 다음 보관함을 만들어 이어서 올린다 */
+function storeImages(args, command) {
   const pr = flag(args, '--pr');
   const files = positional(args);
   if (!/^\d+$/.test(pr ?? '') || files.length === 0) {
-    throw new Error('예: npm run screenshot -- upload --pr 185 <사진 파일>...');
+    throw new Error(`예: npm run screenshot -- ${command} --pr 185 <사진 파일>...`);
   }
   const notImage = files.find((file) => !IMAGE_FILE.test(file));
   if (notImage) throw new Error(`사진 파일만 올려요: ${basename(notImage)}`);
   mkdirSync(OUT_DIR, { recursive: true });
   const stamp = Date.now().toString(36);
+  let store = latestStore(
+    gh(['release', 'list', '--limit', '100', '--json', 'tagName', '--jq', '.[].tagName']).split(/\r?\n/),
+  );
   const images = files.map((file, index) => {
     // 붙여 넣은 사진은 파일 이름이 한글일 수 있다. GitHub가 바꾸지 않게 영문·숫자로만 짓고, 지난 사진을 덮어쓰지 않는다
     const ext = extname(file);
@@ -140,13 +166,22 @@ function upload(args) {
     const name = `pr${pr}-${stamp}-${index + 1}${slug ? `-${slug}` : ''}${ext}`;
     const named = join(OUT_DIR, name);
     copyFileSync(file, named);
-    execFileSync('gh', ['release', 'upload', RELEASE_TAG, named, '--clobber'], { stdio: 'pipe' });
-    return `![${name}](${RELEASE_URL}/${name})`;
+    try {
+      gh(['release', 'upload', store, named, '--clobber']);
+    } catch (error) {
+      if (!isStoreFull(error.message)) throw error;
+      store = nextStore(store);
+      createStore(store);
+      gh(['release', 'upload', store, named, '--clobber']);
+    }
+    return `![${name}](${DOWNLOAD_URL}/${store}/${name})`;
   });
-  const comment = execFileSync('gh', ['pr', 'comment', pr, '--body', images.join('\n')], {
-    encoding: 'utf8',
-  });
-  console.log(comment.trim());
+  return { pr, markdown: images.join('\n') };
+}
+
+function upload(args) {
+  const { pr, markdown } = storeImages(args, 'upload');
+  console.log(gh(['pr', 'comment', pr, '--body', markdown]));
 }
 
 const [command, ...args] = process.argv.slice(2);
@@ -154,7 +189,8 @@ try {
   if (process.env.CI || process.env.VERCEL) throw new Error('내 컴퓨터에서만 실행해요.');
   if (command === 'capture') await capture(args);
   else if (command === 'upload') upload(args);
-  else console.log('npm run screenshot -- capture|upload (scripts/pr-screenshot.mjs 맨 위 설명)');
+  else if (command === 'links') console.log(storeImages(args, 'links').markdown);
+  else console.log('npm run screenshot -- capture|upload|links (scripts/pr-screenshot.mjs 맨 위 설명)');
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;

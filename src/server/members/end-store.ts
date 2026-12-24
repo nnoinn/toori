@@ -292,7 +292,7 @@ export async function endDesignerMemberInDb(
 export type LeftDesigner = { designerId: string; designerName: string; leftAt: Date };
 
 /**
- * 계정이 스스로 나갔거나 탈퇴했고 아직 어떻게 할지 정하지 않은 디자이너(먼저 나간 순서). 원장님 대시보드의 '숨길까요?' 안내에 쓴다.
+ * 계정이 스스로 나갔거나 탈퇴했고 아직 어떻게 할지 정하지 않은 디자이너(먼저 나간 순서). 원장님 대시보드의 '○○님이 나갔어요' 안내에 쓴다.
  * 디자이너마다 마지막 연결만 본다: 새 계정이 연결돼 있거나, 그 뒤 원장님이 내보냈거나 운영자가 끊었거나, 디자이너를 숨겼으면 나오지 않는다
  */
 export async function selectLeftDesigners(

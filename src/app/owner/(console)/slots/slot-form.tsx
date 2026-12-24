@@ -85,10 +85,15 @@ export type SlotEditTarget = {
 
 type SlotFormProps = {
   shopId: string;
+  /** 처음에 골라 둘 디자이너 이름(디자이너 더하기 흐름의 [이 디자이너로 매물 올리기], S-414). 없으면 전체 */
+  initialDesigners?: DesignerPick;
+
   nowIso: string;
   /** 샵 영업시간(O2). 입력하지 않은 요일은 24시간 다 보여준다 */
   businessHours: BusinessHours;
   menus: SlotMenuOption[];
+  /** 디자이너 계정인지(S-415). 자기 메뉴뿐이라 디자이너 고르기를 두지 않는다 */
+  ownOnly: boolean;
   /** 같은 샵의 게시예정·게시중·예약됨 매물 시간(ISO). 수정이면 고치는 매물은 뺀다 */
   busy: { start: string; end: string }[];
   /** 손님 카드 미리보기에 쓸 샵 이름·업종·대표 사진(#839 ①) */
@@ -114,9 +119,11 @@ export function SlotForm(props: SlotFormProps) {
 
 function SlotFormBody({
   shopId,
+  initialDesigners = null,
   nowIso,
   businessHours,
   menus,
+  ownOnly,
   busy,
   previewShop,
   edit,
@@ -153,8 +160,8 @@ function SlotFormBody({
 
   const [step, setStep] = useState<StepNumber>(edit?.openStep ?? (first ? 3 : 1));
   const [menuId, setMenuId] = useState<string | null>(edit?.menuId ?? first?.menuId ?? null);
-  // ① 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 디자이너. 처음은 전체다. 단계를 오가도 남게 여기 둔다
-  const [designers, setDesigners] = useState<DesignerPick>(null);
+  // ① 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 디자이너. 처음은 전체이거나 주소로 받은 디자이너다(S-414 더하기 흐름). 단계를 오가도 남게 여기 둔다
+  const [designers, setDesigners] = useState<DesignerPick>(initialDesigners);
   // 달력에서 고른 날짜. 새로 올릴 때는 비워 두고 원장님이 고르면 그 아래에 시작 시각을 보여준다.
   // 수정이면 매물 날짜(지금 고를 수 있는 날짜일 때), 권유를 채우면 권유 날짜
   const [dateKey, setDateKey] = useState(
@@ -360,6 +367,7 @@ function SlotFormBody({
         {step === 1 ? (
           <MenuStep
             menus={menus}
+            ownOnly={ownOnly}
             menuId={menuId}
             onChoose={chooseMenu}
             designers={designers}

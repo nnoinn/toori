@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Pagination } from '@/components/ui/pagination';
 import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SortSelect } from '@/components/ui/sort-select';
@@ -17,7 +18,7 @@ import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 
-import { ADMIN_LIST_LIMIT, toSearchQuery } from '../lookup';
+import { toPageNumber, toSearchQuery } from '../lookup';
 import {
   defaultDisputeSort,
   DISPUTE_CHANNEL_LABELS,
@@ -36,13 +37,19 @@ import { selectDisputes } from './queries';
 
 export const metadata: Metadata = { title: '이의제기' };
 
-type SearchParams = Promise<{ status?: SearchValue; q?: SearchValue; sort?: SearchValue }>;
+type SearchParams = Promise<{
+  status?: SearchValue;
+  q?: SearchValue;
+  sort?: SearchValue;
+  page?: SearchValue;
+}>;
 
 const HEAD_CELL = 'px-3 py-3 font-medium';
 const CELL = 'px-3 py-3';
 
-// 이의제기 목록 (A-104, W19 ②). 주소: /admin/disputes?status=open|resolved|all&q=검색어&sort=정렬.
+// 이의제기 목록 (A-104, W19 ②). 주소: /admin/disputes?status=open|resolved|all&q=검색어&sort=정렬&page=쪽.
 // 줄을 한 번 누르면 선택, 두 번 누르거나 줄 끝 [상세]를 누르면 상세(#360 1번, 11/15 nnoinn).
+// 한 쪽에 20건씩 끝까지 보고, 탭·검색·정렬을 바꾸면 1쪽부터 다시 본다(#1010).
 // 확인 중(open)인 이의제기가 있는 거래는 정산이 보류된다(#350). 카카오톡 채널 건은 예약 상세의 [이의제기 등록]에서 등록한다
 export default function AdminDisputesPage({ searchParams }: { searchParams: SearchParams }) {
   return (
@@ -73,13 +80,19 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
   const filter = toDisputeFilter(firstParam(params.status));
   const query = toSearchQuery(firstParam(params.q));
   const sort = toDisputeSort(firstParam(params.sort)) ?? defaultDisputeSort(filter);
+  const requestedPage = toPageNumber(firstParam(params.page));
   await recordAdminAccess(admin.userId, {
     action: 'search',
     targetType: 'list',
-    path: disputesHref({ filter }),
+    path: disputesHref({ filter, page: requestedPage }),
     query,
   });
-  const { rows, hasMore } = await selectDisputes(getDb(), { filter, query, sort });
+  const { rows, total, page, pageCount } = await selectDisputes(getDb(), {
+    filter,
+    query,
+    sort,
+    page: requestedPage,
+  });
 
   return (
     <div className="flex flex-col gap-4">
@@ -113,7 +126,11 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
           </Button>
         </form>
       </div>
-      <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          모두{' '}
+          <span className="font-medium text-foreground">{total.toLocaleString('ko-KR')}건</span>
+        </p>
         <SortSelect
           value={sort}
           options={DISPUTE_SORTS.map((value) => ({
@@ -179,11 +196,11 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
           </table>
         </div>
       )}
-      {hasMore ? (
-        <p className="text-sm text-muted-foreground">
-          {ADMIN_LIST_LIMIT}건까지만 보여 드려요. 상태나 검색으로 좁혀 주세요.
-        </p>
-      ) : null}
+      <Pagination
+        page={page}
+        pageCount={pageCount}
+        href={(value) => disputesHref({ filter, query, sort, page: value })}
+      />
     </div>
   );
 }
