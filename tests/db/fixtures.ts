@@ -90,6 +90,16 @@ export async function createTestShop(tx: TestTx, shop: Partial<typeof shops.$inf
 
 export type TestShop = Awaited<ReturnType<typeof createTestShop>>;
 
+/** 원장님 화면 조회에 넘기는 범위(S-415): 그 샵 원장님이면 샵 전체 */
+export function ownerScope(shopId: string) {
+  return { shopId, role: 'owner', designerId: null } as const;
+}
+
+/** 원장님 화면 조회에 넘기는 범위(S-415): 그 샵 디자이너면 자기 디자이너 것만 */
+export function designerScope(shopId: string, designerId: string) {
+  return { shopId, role: 'designer', designerId } as const;
+}
+
 /** 그 샵의 디자이너(S-414)를 만들고 id를 돌려준다. 숨김·순서 등은 extra로 넘긴다 */
 export async function createTestDesigner(
   tx: TestTx,
