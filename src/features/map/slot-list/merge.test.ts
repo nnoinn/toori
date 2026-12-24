@@ -178,7 +178,8 @@ describe('매물과 시간대 섞기', () => {
     return pages;
   }
 
-  it.each(SLOT_SORTS.map(({ key }) => key))(
+  const sorts = SLOT_SORTS.map(({ key }) => key);
+  it.each(sorts)(
     '%s: 다음 쪽을 부르기 전에 새 매물이 올라오거나 앞의 매물이 빠져도, 남은 매물은 한 번씩만 순서대로 나온다 (3-1 점검 27번)',
     (sort) => {
       // 정렬 값과 시작 시각이 같은 매물이 많게 섞는다. 45줄(매물 38, 시간대 7)
