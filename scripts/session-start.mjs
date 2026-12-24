@@ -11,7 +11,7 @@ import path from 'node:path';
 
 import { isCheckBranch, localCleanup, parseRefs, remoteLeftovers, renderLocalCleanup, renderRemoteLeftovers } from './branches.mjs';
 import { collectWaiting, fetchRepo, renderFor } from './inbox.mjs';
-import { ALERTS_JQ, renderSecurityAlerts } from './security-alerts.mjs';
+import { ALERTS_JQ, renderSecretAlerts, renderSecurityAlerts, SECRET_ALERTS_JQ, SECRET_ALERTS_PATH } from './security-alerts.mjs';
 
 const PRINT = process.argv.includes('--print');
 const cwd = process.env.CLAUDE_PROJECT_DIR || process.cwd();
@@ -136,6 +136,12 @@ function briefing() {
       if (!alerts) notes.push('GitHub 보안 알림을 읽지 못했다. 레포의 Security 탭 > Dependabot alerts에서 확인한다.');
       else if (alerts.length) {
         sections.push(['GitHub 보안 알림 (고치는 법은 docs/tech-guide.md 8장 "패키지 보안 알림". 공개 글에 옮기지 않는다)', renderSecurityAlerts(alerts)]);
+      }
+      // 레포에 올라간 비밀 키(12/24). 지워도 이미 누가 봤을 수 있어서 가장 먼저 알린다
+      const secrets = ghJson('api', SECRET_ALERTS_PATH, '--jq', SECRET_ALERTS_JQ);
+      if (!secrets) notes.push('비밀 키 알림을 읽지 못했다. 레포의 Security 탭 > Secret scanning alerts에서 확인한다.');
+      else if (secrets.length) {
+        sections.unshift(['레포에 올라간 비밀 키 (가장 먼저 사용자에게 알린다. 그 키를 바로 새로 발급해 바꾸고 예전 키를 못 쓰게 한다. docs/tech-guide.md 8장 "비밀 키 검사". 공개 글에 옮기지 않는다)', renderSecretAlerts(secrets)]);
       }
     }
     // 아직 PR이 없는 내 작업: main에 없는 커밋이 있는데 어떤 PR도 없는 로컬 브랜치(마지막 커밋이 내 것만)
