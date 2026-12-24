@@ -22,6 +22,7 @@ import {
   type TestTx,
   withRollback,
 } from '../../../../../tests/db/test-db';
+import { ADMIN_PAGE_SIZE } from '../../lookup';
 import { selectInactiveShops, selectInactiveShopsForHome } from './queries';
 
 const NOW = new Date('2026-12-14T05:00:00Z');
@@ -73,6 +74,17 @@ function only<T extends { shopId: string }>(rows: T[], shopsToKeep: TestShop[]):
   return rows.filter((row) => ids.has(row.shopId));
 }
 
+/** 목록의 모든 쪽을 차례로 읽는다(테스트 DB에 다른 샵이 있어도 만든 샵을 찾을 수 있게) */
+async function everyPage(tx: TestTx) {
+  const pages = [await selectInactiveShops(tx, NOW)];
+  while (pages.length < pages[0].pageCount) {
+    pages.push(await selectInactiveShops(tx, NOW, pages.length + 1));
+  }
+  return pages;
+}
+
+const everyShop = async (tx: TestTx) => (await everyPage(tx)).flatMap((page) => page.rows);
+
 describeDb('활동이 줄어든 샵 (실제 DB)', () => {
   afterAll(closeTestDb);
 
@@ -89,7 +101,7 @@ describeDb('활동이 줄어든 샵 (실제 DB)', () => {
       await addSlot(tx, recent, daysAgo(13));
 
       const mine = [old, just, edge, recent];
-      const { shops: rows } = await selectInactiveShops(tx, NOW, LIMIT);
+      const rows = await everyShop(tx);
       expect(only(rows, mine).map((row) => [row.name, row.lastSlotAt, row.since])).toEqual([
         ['20일 전 샵', daysAgo(20), daysAgo(20)],
         ['14일 넘긴 샵', daysAgo(14, -1000), daysAgo(14, -1000)],
@@ -108,7 +120,7 @@ describeDb('활동이 줄어든 샵 (실제 DB)', () => {
       const windowId = await addWindow(tx, cellOnly, daysAgo(20));
       await addSlot(tx, cellOnly, daysAgo(2), { windowId });
 
-      const { shops: rows } = await selectInactiveShops(tx, NOW, LIMIT);
+      const rows = await everyShop(tx);
       expect(only(rows, [windowRecent, cellOnly]).map((row) => [row.name, row.lastSlotAt])).toEqual(
         [['칸만 최근 샵', daysAgo(20)]],
       );
@@ -119,7 +131,7 @@ describeDb('활동이 줄어든 샵 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const never = await approvedShop(tx, '매물 없는 샵', 20);
       const fresh = await approvedShop(tx, '새로 승인된 샵', 5);
-      const { shops: rows } = await selectInactiveShops(tx, NOW, LIMIT);
+      const rows = await everyShop(tx);
       expect(
         only(rows, [never, fresh]).map((row) => [row.name, row.lastSlotAt, row.since]),
       ).toEqual([['매물 없는 샵', null, daysAgo(20)]]);
@@ -142,7 +154,7 @@ describeDb('활동이 줄어든 샵 (실제 DB)', () => {
       const mine = [approved, pending, rejected, withdrawn, paused];
       for (const shop of mine) await addSlot(tx, shop, daysAgo(40));
 
-      const { shops: rows } = await selectInactiveShops(tx, NOW, LIMIT);
+      const rows = await everyShop(tx);
       expect(only(rows, mine).map((row) => row.name)).toEqual(['승인 샵']);
     });
   });
@@ -199,7 +211,7 @@ describeDb('활동이 줄어든 샵 (실제 DB)', () => {
         '연락 없는 샵',
       ]);
 
-      const { shops: rows } = await selectInactiveShops(tx, NOW, LIMIT);
+      const rows = await everyShop(tx);
       expect(only(rows, mine).map((row) => [row.name, row.lastNoticeAt, row.lastContact])).toEqual([
         ['최근 연락 샵', daysAgo(4), { at: daysAgo(3), adminName: '김운영', memo: '전화로 안내' }],
         ['오래전 연락 샵', null, { at: daysAgo(20), adminName: '김운영', memo: null }],
@@ -208,16 +220,34 @@ describeDb('활동이 줄어든 샵 (실제 DB)', () => {
     });
   });
 
-  it('limit곳까지만 주고 전체 수는 따로 센다', async () => {
+  it('목록은 20곳씩 쪽으로 나눠 끝까지 준다. 멈춘 시각과 이름이 모두 같아도 겹치거나 빠지지 않는다(#1010)', async () => {
+    await withRollback(async (tx) => {
+      const count = 2 * ADMIN_PAGE_SIZE + 1;
+      const made: string[] = [];
+      // 테스트 DB의 다른 샵보다 앞에 오게 아주 오래전에 승인된 것으로 만든다
+      for (let i = 0; i < count; i += 1) made.push((await approvedShop(tx, '쪽 샵', 3650)).shopId);
+
+      const pages = await everyPage(tx);
+      const ids = pages.flatMap((page) => page.rows.map((row) => row.shopId));
+      expect(ids.slice(0, count)).toEqual(made.toSorted());
+      expect(new Set(ids).size).toBe(ids.length);
+      const { total, pageCount } = pages[0];
+      expect(total).toBe(ids.length);
+      expect(pageCount).toBe(Math.ceil(total / ADMIN_PAGE_SIZE));
+      expect(pages[1]).toMatchObject({ total, page: 2, pageCount });
+      expect(pages[1].rows).toHaveLength(ADMIN_PAGE_SIZE);
+      // 없는 쪽을 달라고 하면 마지막 쪽이다
+      expect(await selectInactiveShops(tx, NOW, pageCount + 1)).toEqual(pages.at(-1));
+    });
+  });
+
+  it('첫 화면 카드는 limit곳까지만 주고 전체 수는 따로 센다', async () => {
     await withRollback(async (tx) => {
       const first = await approvedShop(tx, '가장 오래된 샵');
       await addSlot(tx, first, daysAgo(3650));
       const second = await approvedShop(tx, '두 번째로 오래된 샵');
       await addSlot(tx, second, daysAgo(3649));
 
-      const result = await selectInactiveShops(tx, NOW, 1);
-      expect(result.shops.map((row) => row.name)).toEqual(['가장 오래된 샵']);
-      expect(result.total).toBeGreaterThanOrEqual(2);
       const home = await selectInactiveShopsForHome(tx, NOW, 1);
       expect(home.shops.map((row) => row.name)).toEqual(['가장 오래된 샵']);
       expect(home.total).toBeGreaterThanOrEqual(2);

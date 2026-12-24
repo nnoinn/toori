@@ -224,18 +224,18 @@ describe('sendInactiveShopNotices: 고른 샵에 한꺼번에 알림 보내기 (
     expect(state.calls).toEqual([]);
   });
 
-  it('고른 샵이 없거나, 샵 id가 아니거나, 200곳을 넘으면 INVALID_SHOPS이고 아무것도 보내지 않는다', async () => {
+  it('고른 샵이 없거나, 샵 id가 아니거나, 20곳을 넘으면 INVALID_SHOPS이고 아무것도 보내지 않는다', async () => {
     expect(await sendInactiveShopNotices({ shopIds: [], notice: NOTICE })).toEqual(invalid);
     expect(await sendInactiveShopNotices({ shopIds: [SHOP_ID, 'nope'], notice: NOTICE })).toEqual(
       invalid,
     );
     expect(await sendInactiveShopNotices({ shopIds: SHOP_ID, notice: NOTICE })).toEqual(invalid);
     expect(await sendInactiveShopNotices(null)).toEqual(invalid);
-    const many = Array.from({ length: 201 }, () => SHOP_ID);
+    const many = Array.from({ length: 21 }, () => SHOP_ID);
     expect(await sendInactiveShopNotices({ shopIds: many, notice: NOTICE })).toEqual(invalid);
     expect(state.calls).toEqual([]);
-    // 200곳까지는 받는다(같은 샵은 한 번만 보낸다)
-    expect(await sendInactiveShopNotices({ shopIds: many.slice(0, 200), notice: NOTICE })).toEqual(
+    // 20곳까지는 받는다(같은 샵은 한 번만 보낸다)
+    expect(await sendInactiveShopNotices({ shopIds: many.slice(0, 20), notice: NOTICE })).toEqual(
       ok({ sent: 1, failed: 0, pushed: 0 }),
     );
   });

@@ -31,6 +31,8 @@ import {
 } from '@/server/admin/inactive-shops-rules';
 import { TARGET_NOTIFY_ACTION } from '@/server/target-notify/rules';
 
+import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../../lookup';
+
 type DbReader = Pick<ReturnType<typeof getDb>, 'select' | 'selectDistinctOn'>;
 
 export type InactiveShop = {
@@ -98,16 +100,24 @@ function contactedAfter(db: DbReader, cutoff: Date): SQL {
   );
 }
 
+/** 전체 수를 센 뒤 range가 정한 줄만 오래 멈춘 샵부터 읽는다 */
 async function selectInactive(
   db: DbReader,
   now: Date,
-  limit: number,
   skipRecentlyContacted: boolean,
+  range: (total: number) => { limit: number; offset: number },
 ): Promise<{ total: number; shops: (InactiveShop & { ownerId: string })[] }> {
   const parts = inactiveQueryParts(db, now);
   const where = skipRecentlyContacted
     ? (and(parts.where, not(contactedAfter(db, parts.cutoff))) as SQL)
     : parts.where;
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(shops)
+    .leftJoin(parts.single, eq(parts.single.shopId, shops.id))
+    .leftJoin(parts.window, eq(parts.window.shopId, shops.id))
+    .where(where);
+  const { limit, offset } = range(total);
   const rows = await db
     .select({
       shopId: shops.id,
@@ -123,15 +133,10 @@ async function selectInactive(
     .leftJoin(parts.window, eq(parts.window.shopId, shops.id))
     .where(where)
     .orderBy(asc(parts.since), asc(shops.name), asc(shops.id))
-    .limit(limit);
-  const [totalRow] = await db
-    .select({ n: count() })
-    .from(shops)
-    .leftJoin(parts.single, eq(parts.single.shopId, shops.id))
-    .leftJoin(parts.window, eq(parts.window.shopId, shops.id))
-    .where(where);
+    .limit(limit)
+    .offset(offset);
   return {
-    total: totalRow?.n ?? 0,
+    total,
     shops: rows.map((row) => ({ ...row, category: row.category as ShopCategory })),
   };
 }
@@ -145,7 +150,7 @@ export async function selectInactiveShopsForHome(
   now: Date,
   limit: number,
 ): Promise<{ total: number; shops: InactiveShop[] }> {
-  const result = await selectInactive(db, now, limit, true);
+  const result = await selectInactive(db, now, true, () => ({ limit, offset: 0 }));
   return {
     total: result.total,
     shops: result.shops.map((shop) => ({
@@ -159,16 +164,21 @@ export async function selectInactiveShopsForHome(
   };
 }
 
-/** 목록: 오래 멈춘 샵부터 limit곳까지, 마지막 대상 알림·[연락함]과 함께 */
+/** 목록: 오래 멈춘 샵부터 한 쪽(ADMIN_PAGE_SIZE)씩, 마지막 대상 알림·[연락함]과 함께(#1010) */
 export async function selectInactiveShops(
   db: DbReader,
   now: Date,
-  limit: number,
-): Promise<{ total: number; shops: InactiveShopDetail[] }> {
-  const result = await selectInactive(db, now, limit, false);
+  requestedPage = 1,
+): Promise<PageResult<InactiveShopDetail>> {
+  const result = await selectInactive(db, now, false, (total) => ({
+    limit: ADMIN_PAGE_SIZE,
+    offset: toPage(total, requestedPage).offset,
+  }));
+  const { total } = result;
+  const { page, pageCount } = toPage(total, requestedPage);
   const shopIds = result.shops.map((shop) => shop.shopId);
   const ownerIds = result.shops.map((shop) => shop.ownerId);
-  if (shopIds.length === 0) return { total: result.total, shops: [] };
+  if (shopIds.length === 0) return { rows: [], total, page, pageCount };
 
   const contacts = await db
     .selectDistinctOn([adminActions.targetId], {
@@ -205,8 +215,10 @@ export async function selectInactiveShops(
   const contactByShop = new Map(contacts.map((row) => [row.shopId, row]));
   const noticeByOwner = new Map(notices.map((row) => [row.ownerId, row.at]));
   return {
-    total: result.total,
-    shops: result.shops.map(({ ownerId, ...shop }) => {
+    total,
+    page,
+    pageCount,
+    rows: result.shops.map(({ ownerId, ...shop }) => {
       const contact = contactByShop.get(shop.shopId);
       return {
         ...shop,

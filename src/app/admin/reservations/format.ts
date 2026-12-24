@@ -148,12 +148,13 @@ export function canForceCloseWindow(state: WindowState): boolean {
   return state !== 'closed';
 }
 
-/** 목록 주소. 기본값은 주소에 넣지 않는다. 정렬은 예약 목록에만 있다 */
+/** 목록 주소. 기본값은 주소에 넣지 않는다(쪽을 안 주면 1쪽). 정렬은 예약 목록에만 있다 */
 export function lookupHref(input: {
   tab: LookupTab;
   status?: string;
   query?: string;
   sort?: ReservationSort;
+  page?: number;
 }): string {
   const params = new URLSearchParams();
   if (input.tab !== 'reservations') params.set('tab', input.tab);
@@ -162,6 +163,7 @@ export function lookupHref(input: {
   if (input.tab === 'reservations' && input.sort && input.sort !== 'latest') {
     params.set('sort', input.sort);
   }
+  if (input.page && input.page > 1) params.set('page', String(input.page));
   const search = params.toString();
   return search ? `/admin/reservations?${search}` : '/admin/reservations';
 }
