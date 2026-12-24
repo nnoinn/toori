@@ -2,11 +2,16 @@
 
 import { useId, useState, useTransition } from 'react';
 
+import { unstable_rethrow } from 'next/navigation';
+
 import { Switch } from '@/components/ui/switch';
 import type { OptionalConsentType } from '@/server/auth';
 import { setOptionalConsent } from '@/server/auth/customer-account';
 
 import { consentResultMessage } from './profile-rules';
+
+/** 서버에 닿지 못했을 때(인터넷 끊김 등). 내 정보 저장과 같은 문구 */
+const SAVE_FAILED_MESSAGE = '저장하지 못했어요. 잠시 후 다시 시도해 주세요';
 
 /**
  * 선택 동의 하나의 상태와 켜기·끄기 (C-103, C-601, #267). 동의는 관심 동네·팔로우한 샵 새 매물 알림, 이벤트·혜택 소식,
@@ -28,15 +33,21 @@ export function useOptionalConsent(type: OptionalConsentType, initialAgreed: boo
   function change(next: boolean) {
     setMessage(null);
     startTransition(async () => {
-      const result = await setOptionalConsent(type, next);
-      if (!result.ok) {
-        setMessage({ kind: 'error', text: result.error.message });
-        return;
+      try {
+        const result = await setOptionalConsent(type, next);
+        if (!result.ok) {
+          setMessage({ kind: 'error', text: result.error.message });
+          return;
+        }
+        const consent = result.data;
+        setAgreed(consent.agreed);
+        const processedAt = consent.agreedAt ?? consent.withdrawnAt ?? new Date();
+        setMessage({ kind: 'done', text: consentResultMessage(type, consent.agreed, processedAt) });
+      } catch (caught) {
+        // 인터넷이 끊기는 등 서버에 닿지 못하면 화면 전체가 오류로 바뀌지 않게 여기서 잡는다(#1012)
+        unstable_rethrow(caught);
+        setMessage({ kind: 'error', text: SAVE_FAILED_MESSAGE });
       }
-      const consent = result.data;
-      setAgreed(consent.agreed);
-      const processedAt = consent.agreedAt ?? consent.withdrawnAt ?? new Date();
-      setMessage({ kind: 'done', text: consentResultMessage(type, consent.agreed, processedAt) });
     });
   }
 
