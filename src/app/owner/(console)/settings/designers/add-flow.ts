@@ -45,7 +45,7 @@ type RowMenu = Pick<MenuItem, 'id' | 'name' | 'hidden' | 'designerId' | 'designe
 export type ServiceRow<T extends RowMenu = MenuItem> = {
   /** 고르면 옮기거나 본뜰 메뉴. 정가·소요 시간의 처음 값도 이 메뉴의 값이다 */
   menu: T;
-  /** move: '정하지 않음' 메뉴를 이 디자이너 메뉴로 바꾼다. copy: 이 디자이너 몫을 하나 더 만든다 */
+  /** move: '정하지 않음' 메뉴를 이 디자이너 메뉴로 바꾼다(원장님 프로필만). copy: 이 디자이너 몫을 하나 더 만든다 */
   action: 'move' | 'copy';
   /** 지금 이 서비스를 하는 디자이너 이름(메뉴 순서, 겹치지 않게). null은 '정하지 않음' */
   designerNames: (string | null)[];
@@ -53,13 +53,14 @@ export type ServiceRow<T extends RowMenu = MenuItem> = {
 
 /**
  * 샵의 보이는 메뉴를 이름마다 한 줄로 모은다(메뉴 순서). 화면이 보여 준 것과 서버가 저장하는 것이 다르지 않게 둘 다 이 함수를 쓴다.
- * - 그 이름의 '정하지 않음' 메뉴가 있으면 그 메뉴를 옮긴다(1인 샵 원장님이 모두 골라도 메뉴가 두 벌이 되지 않는다)
- * - 없으면 그 이름의 첫 메뉴를 본뜬다
+ * - 그 이름의 첫 메뉴를 본뜬다. '정하지 않음' 메뉴도 본뜨기만 하고 원래 메뉴는 그대로 둔다(12/25 nnoinn, DESIGNER-17)
+ * - 원장님 프로필(ownerProfile)이면 그 이름의 '정하지 않음' 메뉴를 옮긴다(1인 샵 원장님이 모두 골라도 메뉴가 두 벌이 되지 않는다)
  * - 이 디자이너가 이미 하는 이름은 뺀다([새 메뉴 만들기]로 방금 만든 메뉴)
  */
 export function serviceRows<T extends RowMenu>(
   menus: readonly T[],
   designerId: string,
+  ownerProfile = false,
 ): ServiceRow<T>[] {
   const byName = new Map<string, T[]>();
   for (const menu of menus) {
@@ -70,7 +71,7 @@ export function serviceRows<T extends RowMenu>(
   }
   return [...byName.values()].flatMap((same): ServiceRow<T>[] => {
     if (same.some((menu) => menu.designerId === designerId)) return [];
-    const unassigned = same.find((menu) => menu.designerId === null);
+    const unassigned = ownerProfile ? same.find((menu) => menu.designerId === null) : undefined;
     return [
       {
         menu: unassigned ?? same[0],
@@ -140,6 +141,22 @@ export function ownerProfileInput(ownerName: string): {
     title: ADD_FLOW_TEXTS.ownerTitle,
     intro: '',
   };
+}
+
+/**
+ * [원장님 프로필 만들기]를 보여 줄지(S-414 '1인 샵 원장님 프로필', 12/25). 보이는 디자이너가 없거나, 있어도 보이는 '정하지 않음' 메뉴가
+ * 남아 있으면 보여 준다(직원을 먼저 더한 원장님도 나중에 자기 메뉴를 한 번에 붙일 수 있게). 원장님 이름의 디자이너가 이미 있으면 아니다
+ */
+export function canMakeOwnerProfile(
+  menus: readonly Pick<RowMenu, 'hidden' | 'designerId'>[],
+  visibleDesignerNames: readonly string[],
+  ownerName: string,
+): boolean {
+  if (visibleDesignerNames.includes(ownerProfileInput(ownerName).name)) return false;
+  return (
+    visibleDesignerNames.length === 0 ||
+    menus.some((menu) => !menu.hidden && menu.designerId === null)
+  );
 }
 
 /** 매물 등록 화면을 이 디자이너가 골라진 채로 여는 주소 */

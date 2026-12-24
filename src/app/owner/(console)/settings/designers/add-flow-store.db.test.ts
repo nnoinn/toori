@@ -1,5 +1,6 @@
 // 디자이너 더하기 흐름의 '서비스 고르기' 저장(S-414, 12/22 #942)을 실제 DB로 본다.
-// 그 이름의 '정하지 않음' 메뉴가 있으면 이 디자이너에게 옮기고, 없으면 첫 메뉴를 본떠 하나 더 만든다(원래 메뉴는 그대로).
+// 그 이름의 첫 메뉴를 본떠 이 디자이너 몫을 하나 더 만든다. 원래 메뉴는 '정하지 않음'이어도 그대로다(DESIGNER-17).
+// 원장님 프로필(ownerProfile)일 때만 '정하지 않음' 메뉴를 옮긴다.
 // 정가·소요 시간은 고친 값이고, 하나라도 안 되면 아무것도 바꾸지 않는다.
 // TEST_DATABASE_URL이 있을 때만 돈다(PR 자동 검사). docs/tech-guide.md 3-4 "DB 테스트"
 
@@ -65,7 +66,38 @@ const pick = (menuId: string, listPrice = '80000', durationMinutes = 150) => ({
 });
 
 describeDb('디자이너 더하기 흐름: 서비스 고르기 저장 (실제 DB)', () => {
-  it('정하지 않음 메뉴는 옮기고 없으면 첫 메뉴를 본떠 하나 더 만든다. 정가·소요 시간은 고친 값이고 고르지 않은 메뉴와 본뜬 메뉴는 그대로다', async () => {
+  it('디자이너를 더하면서 다른 정가로 골라도 정하지 않음 메뉴는 정가와 디자이너가 그대로고 그 디자이너 몫이 하나 더 생긴다(DESIGNER-17)', async () => {
+    await withRollback(async (tx) => {
+      const { shopId } = await createTestShop(tx);
+      const jisu = await createTestDesigner(tx, shopId, '지수');
+      const [cut] = await addMenus(tx, shopId, [
+        values({ name: '여성 커트', listPrice: 25000, durationMinutes: 60 }),
+      ]);
+      const before = await menuRows(tx, shopId);
+
+      expect(
+        await saveServicesInDb(tx, shopId, 'hair', jisu, [pick(cut, '20,000', 45)], false),
+      ).toEqual({ ok: true, count: 1 });
+
+      const after = await menuRows(tx, shopId);
+      expect(after.slice(0, before.length)).toEqual(before);
+      expect(before.find((row) => row.id === cut)).toMatchObject({
+        listPrice: 25000,
+        designerId: null,
+      });
+      expect(after.slice(before.length)).toEqual([
+        expect.objectContaining({
+          name: '여성 커트',
+          listPrice: 20000,
+          durationMinutes: 45,
+          designerId: jisu,
+          designerName: '지수',
+        }),
+      ]);
+    });
+  });
+
+  it('원장님 프로필이면 정하지 않음 메뉴는 옮기고 없으면 첫 메뉴를 본떠 하나 더 만든다. 정가·소요 시간은 고친 값이고 고르지 않은 메뉴와 본뜬 메뉴는 그대로다', async () => {
     await withRollback(async (tx) => {
       const { shopId } = await createTestShop(tx);
       const jisu = await createTestDesigner(tx, shopId, '지수');
@@ -82,10 +114,14 @@ describeDb('디자이너 더하기 흐름: 서비스 고르기 저장 (실제 DB
       const before = await menuRows(tx, shopId);
 
       expect(
-        await saveServicesInDb(tx, shopId, 'hair', minji, [
-          pick(permOpen, '90,000', 180),
-          pick(cutJisu, '30000', 90),
-        ]),
+        await saveServicesInDb(
+          tx,
+          shopId,
+          'hair',
+          minji,
+          [pick(permOpen, '90,000', 180), pick(cutJisu, '30000', 90)],
+          true,
+        ),
       ).toEqual({ ok: true, count: 2 });
 
       const after = await menuRows(tx, shopId);
@@ -132,6 +168,7 @@ describeDb('디자이너 더하기 흐름: 서비스 고르기 저장 (실제 DB
           'hair',
           owner,
           open.map((row) => pick(row.id, String(row.listPrice), row.durationMinutes)),
+          true,
         ),
       ).toEqual({ ok: true, count: open.length });
       expect(await menuRows(tx, shopId)).toEqual(
@@ -153,7 +190,7 @@ describeDb('디자이너 더하기 흐름: 서비스 고르기 저장 (실제 DB
       const [mine, hidden, cutJisu, , already] = await addMenus(tx, shopId, [
         values(),
         values({ name: '숨긴 펌' }),
-        // 화면을 연 뒤 같은 이름의 '정하지 않음' 메뉴가 생기면, 본뜨지 않고 그 메뉴를 옮겨야 한다
+        // 화면을 연 뒤 같은 이름의 '정하지 않음' 메뉴가 생기면, 원장님 프로필은 본뜨지 않고 그 메뉴를 옮겨야 한다
         values({ name: '여성 커트', designer: { kind: 'pick', id: jisu } }),
         values({ name: '여성 커트' }),
         values({ name: '이미 민지 메뉴', designer: { kind: 'pick', id: minji } }),
@@ -165,7 +202,7 @@ describeDb('디자이너 더하기 흐름: 서비스 고르기 저장 (실제 DB
 
       for (const wrong of [otherMenu, hidden, cutJisu, already]) {
         expect(
-          await saveServicesInDb(tx, shopId, 'hair', minji, [pick(mine), pick(wrong)]),
+          await saveServicesInDb(tx, shopId, 'hair', minji, [pick(mine), pick(wrong)], true),
         ).toEqual({ ok: false, code: 'MENU_CHANGED' });
       }
       expect(await menuRows(tx, shopId)).toEqual(before);
@@ -191,7 +228,9 @@ describeDb('디자이너 더하기 흐름: 서비스 고르기 저장 (실제 DB
 
       for (const designerId of [otherDesigner, hiddenDesigner]) {
         for (const menuId of [open, jisuMenu]) {
-          expect(await saveServicesInDb(tx, shopId, 'hair', designerId, [pick(menuId)])).toEqual({
+          expect(
+            await saveServicesInDb(tx, shopId, 'hair', designerId, [pick(menuId)], false),
+          ).toEqual({
             ok: false,
             code: 'DESIGNER_NOT_FOUND',
           });
@@ -209,7 +248,14 @@ describeDb('디자이너 더하기 흐름: 서비스 고르기 저장 (실제 DB
       const [perm, cut] = await addMenus(tx, shopId, [values(), values({ name: '여성 커트' })]);
       const before = await menuRows(tx, shopId);
 
-      const result = await saveServicesInDb(tx, shopId, 'hair', minji, [pick(perm), pick(cut, '')]);
+      const result = await saveServicesInDb(
+        tx,
+        shopId,
+        'hair',
+        minji,
+        [pick(perm), pick(cut, '')],
+        false,
+      );
       expect(result).toMatchObject({ ok: false, code: 'INVALID_INPUT' });
       if (result.ok || result.code !== 'INVALID_INPUT') return;
       expect(result.rows[0]).toBeNull();
