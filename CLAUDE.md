@@ -107,7 +107,8 @@ PR을 올리기 전에:
 
 ## 이름 규칙
 
-- 브랜치: `feat/`, `fix/`, `refactor/`, `chore/` + 영어 소문자-하이픈. 예: `fix/owner-slot-delete`
+- 브랜치: `feat/`, `fix/`, `refactor/`, `chore/`, `docs/` + 영어 소문자-하이픈. 예: `fix/owner-slot-delete`
+  - 문서(`docs/` 폴더와 `.md`)만 바꾸면 `docs/…`로 짓는다. 코드를 일부러 틀리게 바꿔서 GitHub 검사가 잡는지 볼 때는 PR 브랜치에 커밋하지 않고 `check/…` 브랜치를 따로 만든다(PR 없음, 확인이 끝나면 지운다). 두 이름은 Vercel 배포를 만들지 않는다(12/24, 무료 플랜은 하루 100번까지). 방법은 docs/tech-guide.md 8장 "하루 배포 횟수"
 - 커밋 메시지와 PR 제목: `feat: 고객 홈 매물 목록 추가` 형식. 사용자가 "팀 규칙대로 커밋"이라고 하면 이 형식으로 커밋한다
 
 ## PR 작성 규칙

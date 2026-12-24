@@ -30,6 +30,7 @@ import {
 import { saveBusinessInfo } from './(console)/settings/business/actions';
 import {
   hideDesigner,
+  saveDesignerServices,
   previewHideDesigner,
   reorderDesigners,
   saveDesigner,
@@ -217,7 +218,7 @@ async function snapshotOf(tx: TestTx, shop: ShopData) {
 }
 
 /**
- * 샵 id를 받는 원장님 서버 함수 28개(docs/security-review.md 3장). target 샵의 id와 그 샵의 메뉴·매물·사진 id로 부른다.
+ * 샵 id를 받는 원장님 서버 함수 29개(docs/security-review.md 3장). target 샵의 id와 그 샵의 메뉴·매물·사진 id로 부른다.
  * 값은 막지 않았다면 실제로 그 샵을 바꿀 값이다
  */
 function shopCalls(target: ShopData) {
@@ -253,6 +254,10 @@ function shopCalls(target: ShopData) {
     previewHideDesigner: () => previewHideDesigner(shopId, designerId),
     hideDesigner: () => hideDesigner(shopId, designerId, 'close'),
     showDesigner: () => showDesigner(shopId, designerId),
+    saveDesignerServices: () =>
+      saveDesignerServices(shopId, designerId, [
+        { menuId, listPrice: '30000', durationMinutes: 60 },
+      ]),
     savePayoutAccount: () =>
       savePayoutAccount(shopId, {
         bankCode: '088',
@@ -296,7 +301,7 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
   });
   afterAll(closeTestDb);
 
-  it('다른 샵 id로 샵 id를 받는 서버 함수 28개를 부르면 모두 FORBIDDEN이고 그 샵은 하나도 바뀌지 않는다', async () => {
+  it('다른 샵 id로 샵 id를 받는 서버 함수 29개를 부르면 모두 FORBIDDEN이고 그 샵은 하나도 바뀌지 않는다', async () => {
     await withRollback(async (tx) => {
       flow.db = tx;
       flow.now = NOW;
@@ -439,6 +444,15 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
         previewHideDesigner: () => previewHideDesigner(shopId, other.designerId),
         hideDesigner: () => hideDesigner(shopId, other.designerId, 'close'),
         showDesigner: () => showDesigner(shopId, other.designerId),
+        // 디자이너 더하기 흐름(S-414): 다른 샵 메뉴를 고르기, 다른 샵 디자이너에게 메뉴를 붙이기
+        pickOtherShopMenu: () =>
+          saveDesignerServices(shopId, mine.designerId, [
+            { menuId: other.menuId, listPrice: '30000', durationMinutes: 60 },
+          ]),
+        pickForOtherShopDesigner: () =>
+          saveDesignerServices(shopId, other.designerId, [
+            { menuId: mine.menuId, listPrice: '30000', durationMinutes: 60 },
+          ]),
         deleteShopImage: () => deleteShopImage(shopId, other.imageId),
         reorderStyleImages: () => reorderStyleImages(shopId, [mine.imageId, other.imageId]),
         setShopImageMenu: () => setShopImageMenu(shopId, other.imageId, null),

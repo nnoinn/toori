@@ -1,15 +1,17 @@
 name: CI
 
 # PR을 올리거나 고칠 때마다 자동 검사를 돌린다. 통과해야 main에 머지할 수 있다.
+# check/… 브랜치는 코드를 일부러 틀리게 바꿔서 테스트가 실패하는지 보는 곳이다. PR 없이 푸시만 해도 검사한다
+# (12/24 nnoinn, docs/tech-guide.md 8장 "하루 배포 횟수")
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'check/**']
 
-# PR은 새로 푸시하면 앞의 검사를 멈추고 새 커밋만 검사한다.
+# PR과 check/… 브랜치는 새로 푸시하면 앞의 검사를 멈추고 새 커밋만 검사한다.
 # main은 커밋마다 따로 묶어서 끝까지 검사한다(PR을 연달아 머지해도 앞 검사가 "cancelled"로 멈추지 않게)
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || format('ci-main-{0}', github.sha) }}
+  group: ${{ github.ref == 'refs/heads/main' && format('ci-main-{0}', github.sha) || format('ci-{0}', github.ref) }}
   cancel-in-progress: true
 
 jobs:
@@ -59,7 +61,7 @@ jobs:
   main-alert:
     name: main 검사 결과 알림
     needs: check
-    if: ${{ always() && github.event_name == 'push' }}
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

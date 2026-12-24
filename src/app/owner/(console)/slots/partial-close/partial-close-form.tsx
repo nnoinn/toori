@@ -21,7 +21,7 @@ import { kstDateKey } from '@/lib/time';
 import { ADVANCE_LISTING_DAYS } from '@/server/policy';
 
 import { SlotDateCalendar } from '../slot-date-calendar';
-import type { DesignerPick } from '../designer-filter';
+import { type DesignerPick, pickedDesignerIds } from '../designer-filter';
 import { DesignerFilter } from '../designer-filter-menu';
 import { groupByKstDate, startCandidates, type TimeRange } from '../slot-time';
 import { dayCells, rangeLabel, rangesSummary, selectedRanges } from '../window/window-cells';
@@ -34,6 +34,10 @@ import {
   type PartialClosePlan,
   type PickedDesigner,
 } from './partial-close';
+
+/** 화면을 떠난 사이 고른 디자이너가 목록에서 없어졌을 때([다음]) */
+const PICK_DESIGNER_AGAIN =
+  '고른 디자이너의 이름이 바뀌었거나 숨겨졌어요. 디자이너를 다시 골라 주세요';
 
 type Step =
   | { kind: 'choose' }
@@ -61,7 +65,9 @@ export function PartialCloseForm({
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   // 고르는 목록은 이름으로 보여 주고, 서버에는 그 이름의 디자이너 id를 보낸다(S-414)
   const designerNames = [...new Set(designers.map((designer) => designer.name))];
-  const [pickedNames, setPickedNames] = useState<DesignerPick>(null);
+  const [chosenNames, setPickedNames] = useState<DesignerPick>(null);
+  // 디자이너 목록이 없는 샵(모두 숨긴 뒤 포함)은 고를 수 없으므로 전체로 본다
+  const pickedNames = designerNames.length > 0 ? chosenNames : null;
   const [step, setStep] = useState<Step>({ kind: 'choose' });
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -80,18 +86,19 @@ export function PartialCloseForm({
   }
 
   function check() {
+    // 서버는 빈 목록을 '모든 디자이너'로 받는다. 목록에서 한 명은 늘 골라져 있지만(keepOne), 화면을 떠난 사이
+    // 고른 디자이너의 이름을 바꾸거나 숨기면 목록에 없는 이름만 남는다. 그때는 보내지 않고 다시 고르게 한다
+    const designerIds = pickedDesignerIds(designers, pickedNames);
+    if (designerIds === null) {
+      setMessage(PICK_DESIGNER_AGAIN);
+      return;
+    }
     const input: PartialCloseInput = {
       ranges: ranges.map((range) => ({
         startAt: range.start.toISOString(),
         endAt: range.end.toISOString(),
       })),
-      // 서버는 빈 목록을 '모든 디자이너'로 받는다. 목록에서 한 명은 늘 골라져 있어서(keepOne) 빈 목록은 [전체]일 때뿐이다
-      designers:
-        pickedNames === null
-          ? []
-          : designers
-              .filter((designer) => pickedNames.includes(designer.name))
-              .map((designer) => designer.id),
+      designers: designerIds,
     };
     setMessage(null);
     startTransition(async () => {
@@ -177,7 +184,10 @@ export function PartialCloseForm({
             <DesignerFilter
               names={designerNames}
               picked={pickedNames}
-              onChange={setPickedNames}
+              onChange={(picked) => {
+                setPickedNames(picked);
+                setMessage(null);
+              }}
               keepOne
               note="디자이너 이름이 빈 매물은 늘 같이 마감돼요."
             />

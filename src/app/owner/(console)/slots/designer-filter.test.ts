@@ -8,6 +8,7 @@ import {
   isDesignerChecked,
   isLastChecked,
   menuDesigners,
+  pickedDesignerIds,
   toggleDesigner,
 } from './designer-filter';
 
@@ -27,6 +28,37 @@ describe('designerChoices', () => {
 
   it('이름이 하나도 없는 샵은 빈 목록(체크박스를 그리지 않는다)', () => {
     expect(designerChoices([{ designerName: null }, { designerName: null }])).toEqual([]);
+  });
+});
+
+describe('pickedDesignerIds (부분 마감이 서버에 보낼 디자이너, SLOT-15)', () => {
+  const minji = { id: 'designer-minji', name: '민지' };
+  const jisu = { id: 'designer-jisu', name: '지수' };
+
+  it('[전체]면 빈 목록이다(서버가 모든 디자이너로 받는다)', () => {
+    expect(pickedDesignerIds([minji, jisu], null)).toEqual([]);
+  });
+
+  it('고른 이름의 디자이너 id를 준다', () => {
+    expect(pickedDesignerIds([minji, jisu], ['지수'])).toEqual(['designer-jisu']);
+    expect(pickedDesignerIds([minji, jisu], ['민지', '지수'])).toEqual([
+      'designer-minji',
+      'designer-jisu',
+    ]);
+  });
+
+  it('고른 디자이너가 지금 목록에 없으면(이름을 바꿨거나 숨김) 보내지 않는다. 빈 목록으로 보내면 샵 전체가 마감된다', () => {
+    const renamed = { id: 'designer-jisu', name: '지수 실장' };
+    expect(pickedDesignerIds([minji, renamed], ['지수'])).toBeNull();
+    expect(pickedDesignerIds([minji], ['지수'])).toBeNull();
+  });
+
+  it('여러 명을 골랐는데 한 명만 목록에 없어도 보내지 않는다(그 사람 매물이 남은 줄 모르게)', () => {
+    expect(pickedDesignerIds([minji], ['민지', '지수'])).toBeNull();
+  });
+
+  it('아무도 고르지 않은 것(빈 목록)도 보내지 않는다', () => {
+    expect(pickedDesignerIds([minji, jisu], [])).toBeNull();
   });
 });
 

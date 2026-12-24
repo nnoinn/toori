@@ -9,9 +9,9 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { localCleanup, parseRefs, remoteLeftovers, renderLocalCleanup, renderRemoteLeftovers } from './branches.mjs';
+import { isCheckBranch, localCleanup, parseRefs, remoteLeftovers, renderLocalCleanup, renderRemoteLeftovers } from './branches.mjs';
 import { collectWaiting, fetchRepo, renderFor } from './inbox.mjs';
-import { ALERTS_JQ, renderSecurityAlerts } from './security-alerts.mjs';
+import { ALERTS_JQ, renderSecretAlerts, renderSecurityAlerts, SECRET_ALERTS_JQ, SECRET_ALERTS_PATH } from './security-alerts.mjs';
 
 const PRINT = process.argv.includes('--print');
 const cwd = process.env.CLAUDE_PROJECT_DIR || process.cwd();
@@ -137,6 +137,12 @@ function briefing() {
       else if (alerts.length) {
         sections.push(['GitHub 보안 알림 (고치는 법은 docs/tech-guide.md 8장 "패키지 보안 알림". 공개 글에 옮기지 않는다)', renderSecurityAlerts(alerts)]);
       }
+      // 레포에 올라간 비밀 키(12/24). 지워도 이미 누가 봤을 수 있어서 가장 먼저 알린다
+      const secrets = ghJson('api', SECRET_ALERTS_PATH, '--jq', SECRET_ALERTS_JQ);
+      if (!secrets) notes.push('비밀 키 알림을 읽지 못했다. 레포의 Security 탭 > Secret scanning alerts에서 확인한다.');
+      else if (secrets.length) {
+        sections.unshift(['레포에 올라간 비밀 키 (가장 먼저 사용자에게 알린다. 그 키를 바로 새로 발급해 바꾸고 예전 키를 못 쓰게 한다. docs/tech-guide.md 8장 "비밀 키 검사". 공개 글에 옮기지 않는다)', renderSecretAlerts(secrets)]);
+      }
     }
     // 아직 PR이 없는 내 작업: main에 없는 커밋이 있는데 어떤 PR도 없는 로컬 브랜치(마지막 커밋이 내 것만)
     // PR이 300개를 넘어서(11/24 약 490개) 1000개까지 받는다. 300개만 받으면 예전 PR의 브랜치를 PR 없음으로 잘못 본다
@@ -144,16 +150,20 @@ function briefing() {
     const withPr = new Set(allPrs.map((p) => p.headRefName));
     const myEmail = git('config', 'user.email').out;
     const unpr = [];
+    const checks = [];
     for (const b of git('for-each-ref', '--format=%(refname:short)', 'refs/heads').out.split('\n').filter(Boolean)) {
       if (b === 'main' || withPr.has(b) || !originMain) continue;
       if (git('log', '-1', '--format=%ae', b).out !== myEmail) continue;
       const times = git('log', '--format=%ct', `${originMain}..${b}`).out.split('\n').filter(Boolean).map(Number);
       if (!times.length) continue;
       const days = Math.floor((Date.now() / 1000 - Math.min(...times)) / 86400);
-      unpr.push(`- ${b}: main에 없는 커밋 ${times.length}개, 가장 오래된 커밋 ${days === 0 ? '오늘' : `${days}일 전`}`);
+      (isCheckBranch(b) ? checks : unpr).push(`- ${b}: main에 없는 커밋 ${times.length}개, 가장 오래된 커밋 ${days === 0 ? '오늘' : `${days}일 전`}`);
     }
     if (unpr.length) {
       sections.push(['아직 PR이 없는 내 브랜치 (기능 하나가 끝났으면 지금 PR을 올리자고 먼저 제안한다)', unpr.join('\n')]);
+    }
+    if (checks.length) {
+      sections.push(['일부러 틀리게 해 본 브랜치 (check/…. PR을 만들지 않는다. 확인이 끝났으면 GitHub와 내 컴퓨터에서 지운다. 이어서 만든 작업이 섞여 있으면 지우지 말고 기능 브랜치로 옮긴다)', checks.join('\n')]);
     }
     // 끝난 브랜치(11/24): GitHub는 머지된 PR의 브랜치만 저절로 지운다. 닫은 PR의 브랜치와 로컬 브랜치는 남는다
     const openInFolders = git('worktree', 'list', '--porcelain').out.split('\n')
