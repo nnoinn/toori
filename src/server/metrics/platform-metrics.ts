@@ -97,7 +97,6 @@ function kstDaysIn({ from, to }: { from: Date; to: Date }): string[] {
   return days;
 }
 
-/** 거래액, 게시한 매물 수, 날짜별 수. 같은 줄을 날짜마다 세고 더해서 카드와 그래프가 늘 맞는다 */
 /** 거래액에 넣는 예약: 취소되거나 무효가 되지 않은 것(12/23). 노쇼는 위약금 100%라서 넣는다 */
 const isKept = sql`${reservations.status} <> 'cancelled' and ${reservations.voidedAt} is null`;
 /** 예약 금액(쿠폰 전). 방문 처리나 환불 신청으로 돌려준 옵션은 뺀다(S-111) */
@@ -108,6 +107,7 @@ const paidAmount = sql`greatest(${orders.amount} - ${reservations.skippedOptions
 const sumWhere = (amount: SQL, where: SQL) =>
   sql<number>`coalesce(sum(${amount}) filter (where ${where}), 0)`.mapWith(Number);
 
+/** 거래액, 게시한 매물 수, 날짜별 수. 같은 줄을 날짜마다 세고 더해서 카드와 그래프가 늘 맞는다 */
 async function readDays(
   db: DbReader,
   period: PlatformMetricsPeriod,
