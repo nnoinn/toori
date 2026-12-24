@@ -63,11 +63,23 @@ export function restoreDescription(restoreDays: number): string {
   return `탈퇴한 지 ${restoreDays}일이 지나지 않아 새 계정을 만들 수 없어요. 탈퇴한 계정을 되살릴 수 있어요`;
 }
 
-/** 되살리면 돌아오는 것과 돌아오지 않는 것(#154 3장, #579: 샵은 탈퇴 전 상태로, 마감한 매물은 그대로) */
-export const RESTORE_NOTES = [
-  '샵은 탈퇴하기 전 상태로 돌아와요. 입점 승인을 받았던 샵은 바로 매물을 올릴 수 있어요',
-  '탈퇴할 때 마감한 매물과 꺼진 푸시 알림은 돌아오지 않아요. 푸시 알림은 내 계정에서 다시 켜 주세요',
-] as const;
+/**
+ * 되살리면 돌아오는 것과 돌아오지 않는 것. ownedShop은 탈퇴할 때 샵 주인이었는지(readWithdrawnShopOwner).
+ * - 샵 주인(#154 3장, #579): 샵은 탈퇴 전 상태로, 마감한 매물은 그대로
+ * - 디자이너·매니저나 샵이 없던 계정(S-415 '탈퇴', MEMBER-15): 계정만 돌아오고 샵 연결은 돌아오지 않는다.
+ *   되살리면 샵이 없는 계정이라 내 계정을 열 수 없어서, 푸시 알림은 샵에 다시 들어간 뒤에 켤 수 있다
+ */
+export function restoreNotes(ownedShop: boolean): readonly string[] {
+  return ownedShop
+    ? [
+        '샵은 탈퇴하기 전 상태로 돌아와요. 입점 승인을 받았던 샵은 바로 매물을 올릴 수 있어요',
+        '탈퇴할 때 마감한 매물과 꺼진 푸시 알림은 돌아오지 않아요. 푸시 알림은 내 계정에서 다시 켜 주세요',
+      ]
+    : [
+        '계정만 돌아와요. 예전 샵 연결은 돌아오지 않아서, 샵에 다시 들어가려면 새 초대 링크가 있어야 해요',
+        '꺼진 푸시 알림은 돌아오지 않아요. 샵에 다시 들어가면 내 계정에서 켜 주세요',
+      ];
+}
 
 /** 탈퇴한 날과 되살릴 수 있는 기한. 예: "11/21(토) 14:00" */
 export function restoreDates(account: RestorableAccount): { withdrawnAt: string; until: string } {
