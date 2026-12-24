@@ -13,7 +13,7 @@
 | 영역 | 선택 | 상태 | 메모 |
 | --- | --- | --- | --- |
 | 언어 | TypeScript 5 (strict) | 확정 | 타입이 AI의 실수를 잡아준다 |
-| 프레임워크 | Next.js 16.4 (App Router, Turbopack) + React 19 | 확정 | 화면과 서버 코드를 한 프로젝트에서. **Cache Components가 켜져 있다**: 데이터 읽기는 기본으로 요청 때마다 하고, 캐시는 `use cache`로 고른다. 쿠키·세션을 읽는 화면은 `<Suspense>` 안에 둔다. 화면 접근 보호는 `src/proxy.ts`(예전 이름 middleware). 이 버전은 학습 내용과 다를 수 있으니 `node_modules/next/dist/docs/`를 먼저 읽는다(특히 `01-app/02-guides/authentication-with-cache-components.md`) |
+| 프레임워크 | Next.js 16.5 (App Router, Turbopack) + React 19 | 확정 | 화면과 서버 코드를 한 프로젝트에서. **Cache Components가 켜져 있다**: 데이터 읽기는 기본으로 요청 때마다 하고, 캐시는 `use cache`로 고른다. 쿠키·세션을 읽는 화면은 `<Suspense>` 안에 둔다. 화면 접근 보호는 `src/proxy.ts`(예전 이름 middleware). 이 버전은 학습 내용과 다를 수 있으니 `node_modules/next/dist/docs/`를 먼저 읽는다(특히 `01-app/02-guides/authentication-with-cache-components.md`) |
 | 실행 환경 | Node 24 (`.nvmrc`), npm | 확정 | 22 이상이면 실행된다 |
 | 배포 | Vercel | 확정 | 무료(Hobby)는 비상업용이고 예약 작업이 하루 1회(±59분)로 제한된다. 상용 출시 때 Pro로 전환 |
 | DB | Supabase Postgres (서울 리전) + PostGIS | 확정 | PostGIS로 "반경 N km" 검색 |
@@ -52,7 +52,7 @@
 - **Supabase Data API(supabase-js의 `.from()`, PostgREST)로 테이블에 접근하지 않는다(10/20).** 데이터는 서버에서 Drizzle(`DATABASE_URL`)로만 읽고 쓴다. Supabase가 10/30부터 `public` 스키마의 새 테이블에 Data API 권한(GRANT)을 자동으로 주지 않는데, 우리는 Data API를 쓰지 않으므로 영향이 없고 오히려 더 안전하다. 그래서 마이그레이션에 `anon`·`authenticated`용 GRANT를 넣지 않는다. 로그인(Auth)과 사진 저장소(Storage)는 별도 API라 상관없다. Realtime 등으로 브라우저가 테이블을 직접 봐야 하는 일이 생기면, 그 테이블 마이그레이션에 GRANT와 RLS 정책을 함께 쓰고 nnoinn 승인을 받는다
 - **레이아웃의 권한 확인만 믿지 않는다(10/14).** Next.js 레이아웃은 화면을 이동할 때 다시 실행되지 않는다(Partial Rendering). 그래서 `ensureOwnerPage()` 같은 레이아웃 확인은 첫 진입 안내용으로 두고, 데이터를 읽는 서버 함수와 저장하는 서버 함수 모두 첫 줄에서 `requireCustomer()`·`requireOwner()`·`requireShopOwner(shopId)`·`requireAdmin()`(#47)을 부른다
 - **로그인 확인은 `<Suspense>` 안에서 부른다(10/25, #83).** `getCurrentAccount()`·`ensure…Page()`는 요청마다 값이 달라서 빌드 때 미리 그릴 수 없다(Cache Components). 레이아웃·페이지 맨 위에서 기다리지 말고 `<Suspense>`로 감싼 서버 컴포넌트에서 부른다. 함수는 `@/server/auth`에서 가져온다
-- **떠났다 돌아온 화면에는 예전 입력값이 남는다(10/29, 정찬형 #137·#139에서 찾음).** Cache Components가 켜져 있으면 Next.js는 떠난 화면을 숨겨 두었다가 상태 그대로 다시 보여준다(최대 3화면, `node_modules/next/dist/docs/01-app/02-guides/preserving-ui-state.md`). 서버 값을 `useState(props값)`로 시작한 폼은 다른 화면에서 값이 바뀌어도 옛 값이 남고, 그대로 저장하면 옛 값으로 덮어쓴다. 두 가지 중 하나로 막는다: ① 새로 시작해야 하는 화면은 바뀌는 값(예: 홀딩 만료 시각, 결제 번호, 주소의 모드)을 컴포넌트 `key`로 준다 ② 같은 화면에서 서버 값만 바뀌면 "받은 값이 바뀌었으면 상태도 맞추기"(그리는 중에 이전 props와 비교해서 `setState`). 원장님 매물·샵 정보 수정처럼 서버 값으로 시작하는 폼은 모두 해당한다
+- **떠났다 돌아온 화면에는 예전 입력값이 남는다(10/29, 정찬형 #137·#139에서 찾음).** Cache Components가 켜져 있으면 Next.js는 떠난 화면을 숨겨 두었다가 상태 그대로 다시 보여준다(최대 3화면, `node_modules/next/dist/docs/app/guides/preserving-ui-state.md`). 서버 값을 `useState(props값)`로 시작한 폼은 다른 화면에서 값이 바뀌어도 옛 값이 남고, 그대로 저장하면 옛 값으로 덮어쓴다. 두 가지 중 하나로 막는다: ① 새로 시작해야 하는 화면은 바뀌는 값(예: 홀딩 만료 시각, 결제 번호, 주소의 모드)을 컴포넌트 `key`로 준다 ② 같은 화면에서 서버 값만 바뀌면 "받은 값이 바뀌었으면 상태도 맞추기"(그리는 중에 이전 props와 비교해서 `setState`). 원장님 매물·샵 정보 수정처럼 서버 값으로 시작하는 폼은 모두 해당한다
 - **비밀 키를 쓰거나 서버에서만 돌아야 하는 파일은 맨 위에 `import 'server-only';`를 쓴다(10/20).** 화면(`'use client'`) 코드가 그 파일을 가져오면 빌드가 실패해서 실수를 바로 알 수 있다. Next.js에 들어 있어서 패키지를 따로 설치하지 않는다. 테스트(Vitest)에서는 설정(`vitest.config.mts`)이 빈 모듈로 바꿔 주므로 그대로 테스트할 수 있다. 예: 카카오 REST 키를 쓰는 주소→좌표 변환, `src/server/` 아래 결제·정산·권한 함수
 - **금액·시간·상태는 서버가 계산하고, 화면은 표시만 한다.** 브라우저에서 보낸 가격이나 환불액은 믿지 않는다.
 - **금액은 원 단위 정수**로 다룬다. **할인가는 정가 × (1 − 할인율)을 그대로 쓰고 100원 단위로 올리지 않는다** (예: 정가 33,500원에 30% 할인 → 23,450원). 표시한 할인율과 실제 할인율이 같아야 하기 때문이다. 원 미만이 생기면 버린다. 수수료와 정산은 이 금액으로 계산한다. 수수료와 그 VAT는 원 미만만 버린다.
