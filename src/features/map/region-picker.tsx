@@ -49,12 +49,8 @@ export function RegionPicker({ selectedCode, onSelected }: RegionPickerProps) {
         onPick={(region) => handleSelect(region.code)}
         disabled={isPending}
         pendingCode={isPending ? pendingCode : null}
+        failed={error && pendingCode ? { code: pendingCode, message: error } : null}
       />
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
     </div>
   );
 }
