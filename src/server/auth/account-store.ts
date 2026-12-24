@@ -320,8 +320,7 @@ export async function lockOwnerAccount(
   const [owner] = await tx
     .select({ ownerId: owners.id })
     .from(owners)
-    .where(and(eq(owners.userId, userId), isNull(owners.withdrawnAt)))
-    .for('no key update');
+    .where(and(eq(owners.userId, userId), isNull(owners.withdrawnAt)));
   return owner ?? null;
 }
 
@@ -350,8 +349,7 @@ async function ownerForNewShop(
     .select({ id: shopMembers.id })
     .from(shopMembers)
     .where(and(eq(shopMembers.ownerId, account.ownerId), isNull(shopMembers.endedAt)));
-  if (connected) return null;
-  await tx.update(owners).set(input.owner).where(eq(owners.id, account.ownerId));
+  if (connected && input.userId === '') return null;
   return account.ownerId;
 }
 

@@ -3,10 +3,12 @@
 // 원장님 가입 저장 (S-101, S-107, #47 4장). 원장님 가입 화면(/owner/join, 정민석 O7)에서 부른다.
 // 화면에서는 '@/server/auth/owner-account'에서 가져온다. 사업자등록증은 먼저 createBusinessDocUploadUrl로 올린 경로를 넘긴다.
 
+import { eq } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { z } from 'zod';
 
 import { getDb } from '@/db';
+import { owners } from '@/db/schema';
 import { geocodeAddress, type GeocodeError } from '@/features/map/geocode';
 import { isValidBusinessNumber } from '@/lib/business-number';
 import { normalizePhone } from '@/lib/phone';
@@ -132,7 +134,12 @@ export async function createOwnerAccount(
   // 주소 변환(외부 API)을 부르기 전에 이미 샵이 있는지 먼저 본다. 동시에 두 번 눌러도 저장 단계에서 한 번만 된다.
   // 탈퇴한 계정은 세지 않는다. 되살리기 기간이 지났으면 새로 가입할 수 있다(#154)
   const account = await loadAccount(getDb(), user.userId, 'owner');
-  if (account?.shopId) return fail('ALREADY_EXISTS', ALREADY_EXISTS_MESSAGE);
+  const anyOwner = await getDb()
+    .select({ id: owners.id })
+    .from(owners)
+    .where(eq(owners.userId, user.userId));
+  if (account?.shopId || (!account?.ownerId && anyOwner.length > 0))
+    return fail('ALREADY_EXISTS', ALREADY_EXISTS_MESSAGE);
   const restorable = { userId: user.userId, accountType: 'owner', now } as const;
   if (await hasRestorableWithdrawal(getDb(), restorable)) {
     return fail('WITHDRAWN_RESTORABLE', WITHDRAWAL_ERRORS.WITHDRAWN_RESTORABLE);
