@@ -110,6 +110,13 @@
 | 52 | 문의·신고 | 아주 큰 사진, 사진이 아닌 파일, 글 없이 보내기, 보내는 중에 화면 나가기 | 무엇이 왜 안 되는지 보이고, 적은 글이 지워지지 않는다 | |
 | 53 | 서비스 점검 | 강규민이나 현동훈에게 '결제만 멈춤'과 '전체 점검'을 켜 달라고 한 뒤 예약·취소·합의 동의 누르기 | 누르기 전에 점검인 것을 알 수 있고, 점검이 끝나면 하던 일을 이어서 할 수 있다 | |
 
+## 원장님·운영자 화면 오류·엣지케이스 (3-1, 3단계가 끝난 뒤)
+
+3단계가 끝나면 손님 화면과 같은 모양의 표를 만들어 담당자가 본다. 먼저 고칠 곳은 찾아 두었다(12/24). 버튼을 누르는 순간 인터넷이 끊기면 화면 전체가 오류 화면으로 바뀌고 적던 글이 사라지는 곳이다. 서버 함수를 부르는 곳을 `try`로 감싸고, 실패하면 누른 자리에 안내를 보여 준다. 예: `src/app/(customer)/(tabs)/slots/[slotId]/reserve-button.tsx`
+
+- 원장님 17곳(정민석, `src/app/owner/(console)/` 아래): `account/profile/profile-form.tsx`, `dashboard/close-slot-dialog.tsx`, `dashboard/close-window-dialog.tsx`, `dashboard/edit-window-dialog.tsx`, `settings/business/business-info-form.tsx`, `settings/designers/designer-hide-dialog.tsx`, `settings/designers/designer-manager.tsx`, `settings/designers/member-remove-dialog.tsx`, `settings/images/shop-images-manager.tsx`, `settings/images/shop-links-form.tsx`, `settings/menu/menu-manager.tsx`, `settings/payout/payout-form.tsx`, `settings/shop/shop-profile-form.tsx`, `slots/[slotId]/relist/relist-actions.tsx`, `slots/partial-close/partial-close-form.tsx`, `slots/slot-form.tsx`, `slots/window/window-form.tsx`
+- 운영자 5곳(강규민, `src/app/admin/` 아래): `admin-name-edit.tsx`, `disputes/[disputeId]/resolve-form.tsx`, `reservations/[reservationId]/register-dispute.tsx`, `shops/[shopId]/business-edit.tsx`, `shops/[shopId]/review-actions.tsx`
+
 ## 이상한 점을 찾으면
 
 화면 주소와 사진을 Claude에게 준다. 고치는 일은 그 화면 담당에게 PR 댓글이나 Issue로 부탁하고, 글자 하나처럼 아주 간단한 것과 공통 부품·공통 화면은 현동훈이 고친다(12/24 nnoinn. 11/22에는 현동훈이 모두 고치기로 했었다).
