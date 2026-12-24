@@ -76,7 +76,7 @@ describeDb('디자이너 더하기 흐름: 서비스 고르기 저장 (실제 DB
       const before = await menuRows(tx, shopId);
 
       expect(
-        await saveServicesInDb(tx, shopId, 'hair', jisu, [pick(cut, '20,000', 45)], false),
+        await saveServicesInDb(tx, shopId, 'hair', jisu, [pick(cut, '20,000', 90)], false),
       ).toEqual({ ok: true, count: 1 });
 
       const after = await menuRows(tx, shopId);
@@ -89,7 +89,7 @@ describeDb('디자이너 더하기 흐름: 서비스 고르기 저장 (실제 DB
         expect.objectContaining({
           name: '여성 커트',
           listPrice: 20000,
-          durationMinutes: 45,
+          durationMinutes: 90,
           designerId: jisu,
           designerName: '지수',
         }),
