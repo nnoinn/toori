@@ -28,7 +28,6 @@ export function DesignerAvatar({
 }) {
   // 안 열린 사진 주소. 사진이 바뀌면(주소가 다르면) 다시 보여 준다
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
-  const markBroken = () => setBrokenUrl(photoUrl);
   return (
     <span
       className={cn(
@@ -43,11 +42,8 @@ export function DesignerAvatar({
           fill
           sizes={sizes}
           className="object-cover"
-          onError={markBroken}
-          // 화면이 브라우저에서 살아나기 전에 이미 실패한 사진은 onError가 오지 않아서, 붙을 때 한 번 더 본다
-          ref={(image) => {
-            if (image?.complete && image.naturalWidth === 0) markBroken();
-          }}
+          // 화면이 살아나기 전에 실패한 사진도 next/image가 onError를 다시 불러 준다
+          onError={() => setBrokenUrl(photoUrl)}
         />
       ) : (
         <UserRound className="size-1/2" aria-hidden />
