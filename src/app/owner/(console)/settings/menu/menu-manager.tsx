@@ -307,7 +307,7 @@ function MenuSummary({ menu }: { menu: MenuItem }) {
 }
 
 /** 메뉴 추가·수정 창 */
-function MenuDialog({
+export function MenuDialog({
   shopId,
   category,
   menuId,
