@@ -6,6 +6,13 @@ import { categoryLabel } from '@/server/policy';
 
 import type { InactiveShopDetail } from './queries';
 
+export const INACTIVE_SHOPS_PATH = '/admin/shops/inactive';
+
+/** 목록의 그 쪽 주소. 1쪽은 주소에 적지 않는다(#1010) */
+export function inactiveShopsHref(page: number): string {
+  return page > 1 ? `${INACTIVE_SHOPS_PATH}?page=${page}` : INACTIVE_SHOPS_PATH;
+}
+
 /** 며칠 전. 오늘(24시간 안)이면 '오늘' */
 export function daysAgoText(now: Date, at: Date): string {
   const days = daysSince(now, at);

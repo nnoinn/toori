@@ -4,6 +4,28 @@ import type { CancelRetryResult, OrderRetryResult } from '@/server/admin/payment
 
 export const PAYMENT_ISSUES_PATH = '/admin/payment-issues';
 
+/** 목록 세 개와 각각의 쪽을 적는 주소 이름. 하나를 넘겨도 나머지는 보던 쪽 그대로다(#1010) */
+export const PAYMENT_ISSUE_LISTS = ['orders', 'cancels', 'reviews'] as const;
+export type PaymentIssueList = (typeof PAYMENT_ISSUE_LISTS)[number];
+export type PaymentIssuePages = Record<PaymentIssueList, number>;
+
+/** 화면 안에서 그 목록의 자리 */
+export const PAYMENT_ISSUE_ANCHORS: Record<PaymentIssueList, string> = {
+  orders: 'stuck-orders',
+  cancels: 'stuck-cancels',
+  reviews: 'refund-reviews',
+};
+
+/** 세 목록의 쪽을 적은 주소. 1쪽은 적지 않는다 */
+export function paymentIssuesHref(pages: PaymentIssuePages): string {
+  const params = new URLSearchParams();
+  for (const list of PAYMENT_ISSUE_LISTS) {
+    if (pages[list] > 1) params.set(`${list}Page`, String(pages[list]));
+  }
+  const search = params.toString();
+  return search ? `${PAYMENT_ISSUES_PATH}?${search}` : PAYMENT_ISSUES_PATH;
+}
+
 /** 꼬인 주문의 상태 */
 export const STUCK_ORDER_LABELS: Record<'pending' | 'paid', string> = {
   paid: '결제됨, 예약 안 됨',

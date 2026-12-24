@@ -60,6 +60,7 @@ import { selectAdminShopMembers } from '../member-queries';
 import { naverLink } from '../naver-link';
 import { NaverLinkButton } from '../naver-link-button';
 import { selectShopForReview, type ShopReviewDetail } from '../queries';
+import { ShopSalesRate, ShopSalesRateSkeleton } from '../sales-rate';
 import { type SameBusinessShop, selectSameBusinessShops } from '../same-business-queries';
 import { SlotControlAction } from '../slot-control-actions';
 import { selectShopSlotControl, type ShopSlotControl } from '../slot-control-queries';
@@ -317,6 +318,15 @@ async function ReviewDetail({
             result={shopActions}
             href={(page) => shopActionsHref(detail.shopId, page, cancelPeriod)}
           />
+        </Section>
+      ) : null}
+
+      {/* 매물을 올릴 수 있는 샵만 판매율을 본다(A-106 🟡) */}
+      {approved ? (
+        <Section title="판매율">
+          <Suspense fallback={<ShopSalesRateSkeleton />}>
+            <ShopSalesRate shopId={detail.shopId} />
+          </Suspense>
         </Section>
       ) : null}
 
