@@ -54,7 +54,7 @@ export type SettlementRow = {
 };
 
 const ORDER: Record<SettlementSort, SQL[]> = {
-  payout_old: [asc(settlements.periodEnd), asc(shops.name), asc(settlements.id)],
+  payout_old: [asc(settlements.periodEnd), asc(shops.name)],
   payout_new: [desc(settlements.periodEnd), asc(shops.name), asc(settlements.id)],
   amount_high: [desc(settlements.payoutAmount), desc(settlements.periodEnd), asc(settlements.id)],
 };

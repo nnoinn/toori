@@ -149,7 +149,7 @@ export async function selectStuckOrders(
     .innerJoin(slots, eq(slots.id, orders.slotId))
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .where(stuckOrderWhere(input.createdBefore))
-    .orderBy(asc(orders.createdAt), asc(orders.id))
+    .orderBy(asc(orders.createdAt))
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   // 조건이 두 상태만 고른다

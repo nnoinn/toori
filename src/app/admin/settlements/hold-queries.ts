@@ -64,7 +64,6 @@ async function selectHolds(db: Db, where: SQL | undefined, offset?: number) {
     .orderBy(
       sql`${settlementHolds.releasedAt} is not null`,
       desc(settlementHolds.heldAt),
-      desc(settlementHolds.id),
     );
   const rows =
     offset === undefined ? await query : await query.limit(ADMIN_PAGE_SIZE).offset(offset);
