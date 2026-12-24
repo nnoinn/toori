@@ -169,24 +169,18 @@ describeDb('샵 없는 계정의 입점 신청 흐름 (S-415, 실제 DB)', () =>
     await withRollback(async (tx) => {
       const { shop, userId } = await setup(tx);
       const { customerId } = await createTestCustomer(tx);
-      await createTestReservation(
-        tx,
-        shop,
-        customerId,
-        '2026-10-30T10:00:00+09:00',
-        '2026-10-30T11:00:00+09:00',
-        'completed',
-      );
+      // 준비 함수의 매물은 모두 11/1이다(신청한 11/2의 전날)
+      await createTestReservation(tx, shop, customerId, '10:00', '11:00', 'completed');
       const fault = await createTestReservation(
         tx,
         shop,
         customerId,
-        '2026-10-31T10:00:00+09:00',
-        '2026-10-31T11:00:00+09:00',
+        '13:00',
+        '14:00',
         'cancelled',
         {
           cancelActor: 'owner_fault',
-          cancelledAt: new Date('2026-10-31T05:00:00+09:00'),
+          cancelledAt: new Date('2026-11-01T08:00:00+09:00'),
           hoursBeforeStartAtCancel: 5,
         },
       );
