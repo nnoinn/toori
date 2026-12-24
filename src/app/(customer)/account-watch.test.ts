@@ -6,7 +6,7 @@ import { SIGNED_IN_USER_KEY, watchAccount } from './account-watch';
 // 진짜 탭 두 개는 tests/e2e/two-tabs.spec.ts가 본다
 function openBrowser() {
   const saved = new Map<string, string>();
-  const tabs: ReturnType<typeof openTab>[] = [];
+  const tabs: EventTarget[] = [];
   function openTab() {
     const tab = Object.assign(new EventTarget(), {
       location: { reload: vi.fn() },
