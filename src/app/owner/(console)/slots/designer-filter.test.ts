@@ -157,6 +157,11 @@ describe('펼치는 이름 목록의 체크', () => {
     expect(toggleDesigner(names, [], '민지')).toEqual(['민지']);
   });
 
+  it('디자이너가 한 명뿐이어도 전체를 풀고 그 이름을 켜면 그 사람만 고른 것이다(전체와 보이는 서비스가 다르다, DESIGNER-17)', () => {
+    expect(toggleDesigner(['지수'], [], '지수')).toEqual(['지수']);
+    expect(designerSummary(['지수'], ['지수'])).toBe('지수');
+  });
+
   it('켠 순서와 상관없이 목록 순서로 남긴다', () => {
     expect(toggleDesigner(names, ['수아'], '지수')).toEqual(['지수', '수아']);
   });

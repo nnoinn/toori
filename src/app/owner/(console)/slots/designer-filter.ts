@@ -82,6 +82,7 @@ export function isLastChecked(
 
 /**
  * 디자이너 하나를 켜거나 끈다. [전체]에서 끄면 나머지 이름만 체크된다. 모두 체크되면 [전체]로 돌린다. 결과는 목록 순서다.
+ * 이름이 하나뿐이면 [전체]로 돌리지 않는다. [전체]와 달리 같은 이름의 '정하지 않음' 서비스를 숨겨야 한다(DESIGNER-17)
  * keepOne이면 체크된 것이 하나뿐일 때 끄지 않고 그대로 둔다(부분 마감)
  */
 export function toggleDesigner(
@@ -95,7 +96,7 @@ export function toggleDesigner(
   const next = checked.includes(name)
     ? checked.filter((item) => item !== name)
     : [...checked, name];
-  if (names.every((item) => next.includes(item))) return null;
+  if (names.length > 1 && names.every((item) => next.includes(item))) return null;
   return names.filter((item) => next.includes(item));
 }
 
