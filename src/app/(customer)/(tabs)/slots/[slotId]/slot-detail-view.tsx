@@ -6,6 +6,7 @@ import { Countdown } from '@/components/ui/countdown';
 import { MenuName } from '@/components/ui/menu-name';
 import { Price } from '@/components/ui/price';
 import { SlotBadges } from '@/components/ui/slot-badge';
+import { DesignerNameButton } from '@/features/designer-profile/designer-name-button';
 import { ShopSlotRow } from '@/features/map/slot-list/shop-group';
 import type { ListItem } from '@/features/map/slot-list/types';
 import { formatKst } from '@/lib/time';
@@ -38,9 +39,9 @@ type SlotDetailViewProps = {
   slot: SlotDetail;
   /** 서버가 준 "지금"(ISO) */
   serverNow: string;
-  /** 이 샵을 찜했는지(#215). 고객으로 로그인하지 않았으면 false */
+  /** 이 샵을 팔로우했는지(#215, C-211). 고객으로 로그인하지 않았으면 false */
   favorite: boolean;
-  /** 관심 동네·관심 샵 새 매물 알림에 동의했는지(찜 버튼의 동의 권유) */
+  /** 관심 동네·팔로우한 샵 새 매물 알림에 동의했는지([팔로우] 버튼의 동의 권유) */
   interestAlertAgreed: boolean;
   /** 이 매물을 관심 매물로 두었는지(C-211). 고객으로 로그인하지 않았으면 false */
   slotInterested: boolean;
@@ -50,6 +51,8 @@ type SlotDetailViewProps = {
   customer: boolean;
   /** 이 샵의 다른 매물(지금 매물은 빼고, 시작이 가까운 순) */
   otherItems: ListItem[];
+  /** 서비스 점검으로 새 홀딩을 막는 동안 [예약하기] 자리에 보일 문구(A-117, #919). 막지 않으면 null */
+  holdPauseLabel: string | null;
 };
 
 /** 탭과 칸. 칸이 늘면(예: 후기) 여기에 하나 더하고 같은 id의 칸을 둔다 */
@@ -78,6 +81,7 @@ export function SlotDetailView({
   reported,
   customer,
   otherItems,
+  holdPauseLabel,
 }: SlotDetailViewProps) {
   const { menu, shop } = slot;
   const nonRefundable = slot.badges.includes('nonRefundable');
@@ -113,9 +117,26 @@ export function SlotDetailView({
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 flex-col gap-1">
             <p className="text-sm text-muted-foreground">{shop.name}</p>
-            {/* 디자이너 이름(S-110)은 카드처럼 메뉴 이름 옆에 적은 그대로 한 곳에만 둔다(12/4 정찬형). 적었을 때만 보인다 */}
+            {/* 디자이너 이름(S-110)은 카드처럼 메뉴 이름 옆에 적은 그대로 한 곳에만 둔다(12/4 정찬형). 적었을 때만 보인다.
+                보이는 디자이너면 이름 옆에 작은 사진을 두고, 이름이나 사진을 누르면 프로필 창이 열린다(C-312).
+                숨긴 디자이너는 이름만 보인다 */}
             <h2 className="text-xl font-bold">
-              <MenuName name={menu.name} designerName={menu.designerName} wrap />
+              {slot.designer && menu.designerName ? (
+                <span className="min-w-0">
+                  {menu.name}
+                  <span className="font-normal text-muted-foreground">
+                    {' '}
+                    <span aria-hidden>·</span>{' '}
+                    <DesignerNameButton
+                      designer={slot.designer}
+                      name={menu.designerName}
+                      exceptKey={`slot:${slot.slotId}`}
+                    />
+                  </span>
+                </span>
+              ) : (
+                <MenuName name={menu.name} designerName={menu.designerName} wrap />
+              )}
             </h2>
           </div>
           <div className="flex shrink-0 items-start gap-1.5">
@@ -156,7 +177,11 @@ export function SlotDetailView({
         </div>
         <RefundPolicyDetails />
         <div className="hidden md:block">
-          <ReserveButton slotId={slot.slotId} availability={slot.availability} />
+          <ReserveButton
+            slotId={slot.slotId}
+            availability={slot.availability}
+            holdPauseLabel={holdPauseLabel}
+          />
         </div>
       </Card>
 
@@ -207,7 +232,11 @@ export function SlotDetailView({
       </div>
 
       <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 mx-auto w-full max-w-[480px] border-t bg-background p-3 md:hidden">
-        <ReserveButton slotId={slot.slotId} availability={slot.availability} />
+        <ReserveButton
+          slotId={slot.slotId}
+          availability={slot.availability}
+          holdPauseLabel={holdPauseLabel}
+        />
       </div>
     </article>
   );

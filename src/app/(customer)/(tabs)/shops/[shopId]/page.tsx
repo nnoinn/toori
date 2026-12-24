@@ -15,16 +15,23 @@ import { hasReported } from '@/server/reports';
 import { isFavoriteShop } from '../../home/favorites/store';
 import { selectPublicShopProfile, selectShopSlots } from './queries';
 import { ShopProfileView } from '@/features/shop-profile/shop-profile-view';
-import { shopProfilePath } from './shop-format';
+import { DESIGNER_PARAM, pickDesignerFilter, shopProfilePath } from './shop-format';
 
 type Params = Promise<{ shopId: string }>;
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 // 샵 프로필 (C-309). 주소: /shops/[shopId]. 로그인하지 않아도 볼 수 있다(매물 상세와 같다).
 // 승인되지 않은 샵(승인 대기·반려·탈퇴)과 없는 샵은 주소로 바로 들어와도 404다(queries.ts).
-export default function ShopProfilePage({ params }: { params: Params }) {
+export default function ShopProfilePage({
+  params,
+  searchParams,
+}: {
+  params: Params;
+  searchParams: SearchParams;
+}) {
   return (
     <Suspense fallback={<ProfileSkeleton />}>
-      <ProfileContent params={params} />
+      <ProfileContent params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
@@ -48,9 +55,20 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return { title: profile ? profile.shop.name : '샵을 찾을 수 없어요' };
 }
 
-async function ProfileContent({ params }: { params: Params }) {
+async function ProfileContent({
+  params,
+  searchParams,
+}: {
+  params: Params;
+  searchParams: SearchParams;
+}) {
   const profile = await loadProfile((await params).shopId);
   if (!profile) notFound();
+  // [더 보기]·디자이너 버튼으로 온 주소(?designer=). 이 샵의 보이는 디자이너가 아니면 [전체](C-312)
+  const designerId = pickDesignerFilter(
+    profile.designers ?? [],
+    (await searchParams)[DESIGNER_PARAM],
+  );
   const [customerId, now] = await Promise.all([currentCustomerId(), getRequestNow()]);
   const db = getDb();
   const [[favorite, consents, reported], items] = await Promise.all([
@@ -61,7 +79,7 @@ async function ProfileContent({ params }: { params: Params }) {
           hasReported({ kind: 'shop', id: profile.shop.shopId }),
         ])
       : Promise.resolve([false, null, false] as const),
-    selectShopSlots(db, { profile, customerId, now }),
+    selectShopSlots(db, { profile, customerId, now, designerId }),
   ]);
   return (
     <ShopProfileView
@@ -73,6 +91,7 @@ async function ProfileContent({ params }: { params: Params }) {
       reported={reported}
       customer={customerId !== null}
       returnPath={shopProfilePath(profile.shop.shopId)}
+      selectedDesignerId={designerId}
     />
   );
 }

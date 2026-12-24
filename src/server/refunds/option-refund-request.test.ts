@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
+import type { PausedPeriod } from '@/server/maintenance/extend';
 
 import type {
   OptionRefundRequestRow,
@@ -21,6 +22,7 @@ const state = vi.hoisted(() => ({
   customer: null as unknown,
   owner: null as unknown,
   now: new Date(),
+  periods: [] as PausedPeriod[],
   target: null as OptionRefundRequestTargetRow | null,
   requests: [] as OptionRefundRequestRow[],
   insertError: null as unknown,
@@ -48,6 +50,14 @@ vi.mock('@/db', () => ({
 }));
 // 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
 vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
+// 예약해 둔 점검(A-117). 답 기한에서 그 시간을 뺀다
+vi.mock('@/server/maintenance/periods', async () => {
+  const { extendDeadline } = await import('@/server/maintenance/extend');
+  return {
+    extendByPauses: async (_db: unknown, from: Date, due: Date) =>
+      extendDeadline(from, due, state.periods),
+  };
+});
 vi.mock('@/lib/db-error', () => ({
   violatedConstraint: (error: unknown) => (error as { constraint?: string }).constraint,
 }));
@@ -151,6 +161,7 @@ function request(values: Partial<OptionRefundRequestRow> = {}): OptionRefundRequ
 }
 
 beforeEach(() => {
+  state.periods = [];
   state.customer = ok(CUSTOMER);
   state.owner = ok(OWNER);
   state.now = NOW;
@@ -273,6 +284,20 @@ describe('requestOptionRefund (손님)', () => {
     expect(state.alerts).toEqual([
       { reservationId: RESERVATION, requestId: REQUEST, optionNames: ['기장 추가', '파츠'] },
     ]);
+  });
+
+  it('점검이 예약돼 있으면 그 시간을 빼고 24시간을 준다(A-117, OPS-33)', async () => {
+    state.periods = [
+      {
+        startsAt: new Date('2026-12-15T02:00:00+09:00'),
+        endsAt: new Date('2026-12-15T04:00:00+09:00'),
+      },
+    ];
+    const answerDueAt = new Date('2026-12-15T15:00:00+09:00');
+    expect(
+      await requestOptionRefund({ reservationId: RESERVATION, optionIds: ['opt-long'] }),
+    ).toEqual(ok({ requestId: REQUEST, answerDueAt: answerDueAt.toISOString() }));
+    expect(state.steps).toContainEqual(['insert', 'tx', expect.objectContaining({ answerDueAt })]);
   });
 
   it('신청할 수 없으면 그 이유로 막고 넣지도 알리지도 않는다', async () => {

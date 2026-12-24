@@ -52,6 +52,8 @@ export type PriceRaise = {
   menuName: string;
   shopId: string;
   shopName: string;
+  /** 원장님이 적은 네이버 플레이스 주소(가격을 견줄 때 연다, #966) */
+  naverPlaceUrl: string | null;
   /** 올리기 전 정가. 기간 안에 여러 번 올렸으면 가장 낮은 값 */
   previousListPrice: number;
   /** 마지막으로 정가를 올린 때 */
@@ -218,6 +220,7 @@ export async function selectPriceRaises(
       menuName: menus.name,
       shopId: shops.id,
       shopName: shops.name,
+      naverPlaceUrl: shops.naverPlaceUrl,
       previousListPrice: suspect.previousListPrice,
       raisedAt: suspect.raisedAt,
       listPrice: suspect.listPrice,

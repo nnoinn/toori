@@ -15,6 +15,7 @@ import {
   shops,
   slots,
 } from '@/db/schema';
+import type { PausedPeriod } from '@/server/maintenance/extend';
 import { CANCEL_REFUND_REASONS } from '@/server/refunds/refund-store';
 
 import { autoVisitStartCutoff, VISIT_PROMPT_DEDUPE_PREFIX } from './auto-visit-rules';
@@ -69,9 +70,9 @@ function cancelRefundPending(db: DbReader) {
  */
 export async function readDueVisitPrompts(
   db: DbReader,
-  input: { now: Date; limit: number },
+  input: { now: Date; limit: number; periods?: readonly PausedPeriod[] },
 ): Promise<DueVisitPrompt[]> {
-  const { now, limit } = input;
+  const { now, limit, periods } = input;
   const sent = db
     .select({ one: sql`1` })
     .from(notifications)
@@ -101,7 +102,7 @@ export async function readDueVisitPrompts(
         isNull(reservations.voidedAt),
         isNull(owners.withdrawnAt),
         lte(slots.endAt, now),
-        gt(slots.startAt, autoVisitStartCutoff(now)),
+        gt(slots.startAt, autoVisitStartCutoff(now, periods)),
         notExists(agreedCancelPending(db)),
         notExists(sent),
       ),
@@ -117,7 +118,7 @@ export async function readDueVisitPrompts(
  */
 export async function readDueAutoVisits(
   db: DbReader,
-  input: { now: Date; limit: number },
+  input: { now: Date; limit: number; periods?: readonly PausedPeriod[] },
 ): Promise<string[]> {
   const rows = await db
     .select({ reservationId: reservations.id })
@@ -128,7 +129,7 @@ export async function readDueAutoVisits(
         eq(reservations.status, 'confirmed'),
         isNull(reservations.visitResult),
         isNull(reservations.voidedAt),
-        lte(slots.startAt, autoVisitStartCutoff(input.now)),
+        lte(slots.startAt, autoVisitStartCutoff(input.now, input.periods)),
         notExists(agreedCancelPending(db)),
         notExists(cancelRefundPending(db)),
       ),
@@ -149,7 +150,7 @@ export type AutoVisitOutcome = 'recorded' | 'skipped';
  */
 export async function autoRecordVisitInTx(
   tx: DbWriter,
-  input: { reservationId: string; now: Date },
+  input: { reservationId: string; now: Date; periods?: readonly PausedPeriod[] },
 ): Promise<AutoVisitOutcome> {
   const [target] = await tx
     .select({
@@ -168,7 +169,7 @@ export async function autoRecordVisitInTx(
     target.status !== 'confirmed' ||
     target.visitResult !== null ||
     target.voidedAt !== null ||
-    target.startAt.getTime() > autoVisitStartCutoff(input.now).getTime()
+    target.startAt > autoVisitStartCutoff(input.now, input.periods)
   ) {
     return 'skipped';
   }

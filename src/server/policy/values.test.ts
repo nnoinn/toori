@@ -55,7 +55,6 @@ import {
   bookingCutoff,
   HOLD_MINUTES,
   ORDER_SWEEP_BATCH,
-  IMMINENT_WITHIN_HOURS,
   MENU_DURATION_STEP_MINUTES,
   NON_REFUNDABLE_WITHIN_HOURS,
   PUBLISH_WINDOW_HOURS,
@@ -79,9 +78,8 @@ import { INVITE_EXPIRY_DAYS } from './members';
 import { WITHDRAWAL_RESTORE_DAYS } from './withdrawal';
 
 describe('시간 (#48 1장)', () => {
-  it('48시간 게시, 6시간 임박·환불 불가, 10분 홀딩, 시작 시각·소요 시간 30분 단위', () => {
+  it('48시간 게시, 6시간 미만 환불 불가, 10분 홀딩, 시작 시각·소요 시간 30분 단위', () => {
     expect(PUBLISH_WINDOW_HOURS).toBe(48);
-    expect(IMMINENT_WITHIN_HOURS).toBe(6);
     expect(NON_REFUNDABLE_WITHIN_HOURS).toBe(6);
     expect(HOLD_MINUTES).toBe(10);
     expect(SLOT_START_STEP_MINUTES).toBe(30);

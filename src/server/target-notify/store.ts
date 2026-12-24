@@ -34,7 +34,7 @@ const one = sql`1`;
 
 function customerConditions(db: DbReader, filter: TargetFilter): SQL[] {
   const conditions: SQL[] = [isNull(customers.withdrawnAt)];
-  if (filter.accountId !== null) conditions.push(eq(customers.id, filter.accountId));
+  if (filter.accountIds !== null) conditions.push(inArray(customers.id, filter.accountIds));
   if (filter.kind === 'ad') {
     conditions.push(
       exists(
@@ -72,8 +72,8 @@ function customerConditions(db: DbReader, filter: TargetFilter): SQL[] {
 
 function ownerConditions(db: DbReader, filter: TargetFilter): SQL[] {
   const conditions: SQL[] = [isNull(owners.withdrawnAt)];
-  if (filter.accountId !== null) {
-    conditions.push(eq(owners.id, filter.accountId));
+  if (filter.accountIds !== null) {
+    conditions.push(inArray(owners.id, filter.accountIds));
     return conditions;
   }
   const shopConditions: SQL[] = [eq(shops.ownerId, owners.id), eq(shops.status, 'approved')];

@@ -131,11 +131,11 @@ erDiagram
 | withdrawn_at | timestamptz | 탈퇴한 시각. 되살리기 기한은 이때부터 30일(정책값 `WITHDRAWAL_RESTORE_DAYS`) |
 | restored_at | timestamptz, null | 되살린 시각. 되살리면 이 줄은 끝난다 |
 | erased_at | timestamptz, null | 30일 뒤 개인정보를 지운 시각 |
-| shop_status_before | text, null | 원장님만: 되살릴 때 돌려놓을 샵 상태(`pending` / `approved` / `rejected`). 승인 전에 탈퇴한 샵이 되살리면서 승인되지 않게 |
+| shop_status_before | text, null | 샵 주인 원장님만: 되살릴 때 돌려놓을 샵 상태(`pending` / `approved` / `rejected`). 승인 전에 탈퇴한 샵이 되살리면서 승인되지 않게. 서브관리자와 샵 없는 계정은 돌려놓을 샵이 없어서 비운다(#935, 0045) |
 | forfeited_coupon_count | integer, 기본 0 | 탈퇴로 없어진 안 쓴 쿠폰 수(고객) |
 | closed_slot_count | integer, 기본 0 | 탈퇴할 때 일괄 마감한 판매 전 매물·시간대 수(원장님) |
 
-- check: 고객이면 `customer_id`만, 원장님이면 `owner_id`와 `shop_status_before`만 채운다. 되살린 줄은 지우지 않고 지운 줄은 되살리지 않는다(`restored_at`·`erased_at` 중 하나만). 두 수는 0 이상
+- check: 고객이면 `customer_id`만, 원장님 쪽이면 `owner_id`만 채우고, `shop_status_before`는 원장님 쪽에만 적을 수 있다. 샵 주인이면 `shop_status_before`를 서버가 꼭 채운다(DB는 막지 않는다. 테스트로 지킨다). 되살린 줄은 지우지 않고 지운 줄은 되살리지 않는다(`restored_at`·`erased_at` 중 하나만). 두 수는 0 이상
 - 한 계정에 되살리지도 지우지도 않은 줄은 하나만(부분 unique, 고객·원장님 따로). 30일 뒤 지우기 작업은 끝나지 않은 줄을 탈퇴 시각 순으로 찾는다(부분 인덱스)
 
 ### terms_agreements — 약관 동의 기록
@@ -1322,3 +1322,4 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | 2026-12-19 | 등록증 가리기 대기(A-115, #907 12/19 nnoinn 승인, 0042): `business_doc_waits`(샵마다 한 줄. 가리기 전 원본 경로, 기다리는 이유, 올린 시각, 다시 해 본 횟수, 다음에 할 시각, 그만둔 시각). 승인과 다르게 한 것: 샵 외래 키는 ON DELETE CASCADE(시드·테스트 정리만 지운다). 제안에 더한 것: `cron_runs.job`에 `business-doc-waits`(12/21). 새 표와 작업 이름만 더해서 점검 없이 적용한다 |
 | 2026-12-22 | 조건 알림 최저가(C-604, #932 12/22 nnoinn 승인, 0043): `alert_conditions.min_sale_price`(정수, 비울 수 있음, 0보다 크고 `max_sale_price`보다 크지 않게). 이미 있는 조건은 비워 둔다(상관없음). 비울 수 있는 칸만 더해서 점검 없이 적용한다 |
 | 2026-12-22 | 이미 준 쿠폰의 기한을 그날 끝(한국 시간 23:59:59)까지 늘리기(12/19 회의, #931, 0044): `coupons.expires_at` 값만 바꾸고 표 구조는 그대로다. 기한이 줄어드는 쿠폰은 없고 쓴 쿠폰도 늘린다(원장님 사정 취소면 원래 기한으로 돌려주므로). 점검 없이 적용한다 |
+| 2026-12-23 | 서브관리자·샵 없는 계정의 탈퇴 기록(S-415, #935 12/22 nnoinn 승인, 0045): `account_withdrawals_account_check`에서 원장님 쪽의 `shop_status_before is not null`만 뺐다. 샵 주인은 서버가 지금처럼 채우고 테스트로 지킨다. 규칙이 느슨해지기만 해서 이미 있는 줄은 모두 맞고, 점검 없이 적용한다 |

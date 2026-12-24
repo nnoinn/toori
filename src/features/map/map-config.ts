@@ -12,6 +12,48 @@ export const MAP_BOUNDS_DEBOUNCE_MS = 300;
  */
 export const MAP_REGION_GROUP_MIN_LEVEL = 7;
 
+/**
+ * 이 레벨 이상(여러 시·군이 보일 만큼 멀리서 볼 때)에서는 구 대신 시·군마다 하나씩 묶는다(12/19 회의).
+ * 8까지는 안산시 하나가 화면을 채워 구로 나눠 볼 만하고, 9부터는 구 이름표가 서로 붙어 읽기 어렵다.
+ * 구가 여럿인 시의 묶음을 누르면 이보다 한 단계 가까운 레벨(구 단계)로 확대한다
+ */
+export const MAP_CITY_GROUP_MIN_LEVEL = 9;
+
+/** 지도 확대 단계. city: 시·군 경계와 묶음, gu: 구 경계와 묶음, dong: 동 경계와 핀 */
+export type MapStage = 'city' | 'gu' | 'dong';
+
+/** 카카오 확대 레벨(숫자가 클수록 멀리)에서 무엇을 보일지 */
+export function mapStage(level: number): MapStage {
+  if (level >= MAP_CITY_GROUP_MIN_LEVEL) return 'city';
+  if (level >= MAP_REGION_GROUP_MIN_LEVEL) return 'gu';
+  return 'dong';
+}
+
+/** 경계선 모양. 얇은 회색이고, 시·군은 실선, 그 안의 구와 동은 점선이다(12/19 회의) */
+export const AREA_BORDER = {
+  city: { strokeWeight: 1, strokeOpacity: 0.7, strokeStyle: 'solid' },
+  gu: { strokeWeight: 1.5, strokeOpacity: 0.7, strokeStyle: 'shortdash' },
+  dong: { strokeWeight: 1.5, strokeOpacity: 0.6, strokeStyle: 'shortdash' },
+} as const;
+
+/**
+ * 구·시·군 단계에서 매물이 있는 지역의 둘레. 이웃한 두 구(단원구·상록구)가 또렷하게 나뉘어 보이게(12/23 nnoinn),
+ * 길과 글자에 묻히지 않도록 흰 선을 굵게 깔고 그 위에 투리 초록 선을 그린다. 동은 촘촘해서 위의 얇은 점선만 쓴다
+ */
+export const SHOP_AREA_OUTLINE = {
+  under: { strokeWeight: 6, strokeOpacity: 0.9, strokeStyle: 'solid' },
+  line: { strokeWeight: 3, strokeOpacity: 1, strokeStyle: 'solid' },
+} as const;
+
+/** 매물이 있는 지역을 칠하는 진하기(0~1). 글자와 핀이 잘 읽히게 아주 연하게 */
+export const AREA_FILL_OPACITY = 0.1;
+
+/** 경계 자료의 출처 표시(CC BY 4.0, 공공누리 제1유형의 의무). 지도 구석에 작게 적고, 누르면 전체 문구가 있는 곳으로 간다 */
+export const AREA_SOURCE = {
+  label: '경계: 통계청 SGIS · vuski/admdongkor (CC BY 4.0)',
+  url: 'https://github.com/vuski/admdongkor/blob/master/LICENSE-DATA',
+} as const;
+
 /** 가까이서 볼 때 같은 건물처럼 거의 겹치는 핀만 숫자로 묶는 거리(화면 픽셀, 카카오 기본 60보다 작게, #204) */
 export const MAP_OVERLAP_GRID_SIZE = 24;
 

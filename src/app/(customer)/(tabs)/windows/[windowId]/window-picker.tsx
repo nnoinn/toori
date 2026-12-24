@@ -10,6 +10,8 @@ import { Card } from '@/components/ui/card';
 import { Countdown } from '@/components/ui/countdown';
 import { Price } from '@/components/ui/price';
 import { type SlotBadgeKind, SlotBadges } from '@/components/ui/slot-badge';
+import { DesignerNameButton } from '@/features/designer-profile/designer-name-button';
+import type { DesignerProfile } from '@/features/designer-profile/types';
 import { startEndText, windowRangeText } from '@/features/map/slot-list/window-range';
 import { formatKst, formatKstTime } from '@/lib/time';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
@@ -26,6 +28,7 @@ import { ExtraOptionsList } from '@/features/slot-detail/extra-options-list';
 import { checkoutPath } from '../../slots/[slotId]/reserve-button';
 import {
   firstOpenMenuId,
+  groupDesignerProfile,
   reserveHint,
   resolvePick,
   windowMenuGroups,
@@ -46,11 +49,17 @@ type Pick = { menuId: string | null; startAt: string | null };
  */
 export function WindowPicker({
   window,
+  designers = [],
   action,
+  holdPauseLabel,
 }: {
   window: SlotWindowDetail;
+  /** 샵의 보이는 디자이너(C-312). 묶음 제목이 보이는 디자이너면 작은 사진과 함께 누르면 프로필 창이 열린다 */
+  designers?: DesignerProfile[];
   /** 머리 오른쪽 위 버튼(관심 매물, C-211) */
   action?: React.ReactNode;
+  /** 서비스 점검으로 새 홀딩을 막는 동안 [예약하기] 자리에 보일 문구(A-117, #919). 막지 않으면 null */
+  holdPauseLabel: string | null;
 }) {
   const router = useRouter();
   // 디자이너별 묶음(S-110). 처음 골라 둘 서비스도 보이는 순서(묶음 순서)로 찾는다
@@ -71,13 +80,12 @@ export function WindowPicker({
 
   // [예약하기]가 실패해 다시 불러온 목록에 고른 시각이 없을 수 있어서, 고른 값은 늘 지금 목록으로 다시 확인한다
   const { menu, start } = resolvePick(window.menus, pick);
-  const hint = reserveHint(menu, start);
+  const hint = reserveHint(menu, start, holdPauseLabel);
   const timeFlags = start
     ? getSlotTimeFlags(new Date(start.startAt), new Date(window.serverNow))
     : null;
   const badges: SlotBadgeKind[] = [];
   if (timeFlags?.nonRefundable) badges.push('nonRefundable');
-  if (timeFlags?.imminent) badges.push('imminent');
   // 신규 고객 전용 배지는 고객 화면에 보여 주지 않는다(11/16 nnoinn, #459)
 
   function chooseMenu(menuId: string) {
@@ -180,6 +188,7 @@ export function WindowPicker({
           {/* 디자이너별 묶음(S-110). 이름 있는 서비스가 하나도 없으면 제목 없이 지금처럼 보인다 */}
           {groups.map((group) => {
             const title = windowMenuGroupTitle(group, groups);
+            const profile = groupDesignerProfile(group, designers);
             return (
               <div
                 key={group.designerName === null ? 'unassigned' : `designer:${group.designerName}`}
@@ -188,7 +197,18 @@ export function WindowPicker({
                 className="flex flex-col gap-2"
               >
                 {title ? (
-                  <p className="pt-1 text-xs font-medium text-muted-foreground">{title}</p>
+                  <p className="pt-1 text-xs font-medium text-muted-foreground">
+                    {profile ? (
+                      <DesignerNameButton
+                        designer={profile}
+                        name={title}
+                        size="sm"
+                        exceptKey={`window:${window.windowId}`}
+                      />
+                    ) : (
+                      title
+                    )}
+                  </p>
                 ) : null}
                 {group.menus.map((item) => {
                   const closed = item.starts.length === 0;

@@ -32,6 +32,7 @@ export async function deliverTargetNotification(
   const { adminId, notice, userIds } = input;
   const sendId = crypto.randomUUID();
   const message = targetNotifyMessage(notice);
+  const onlyAccountId = notice.accountIds?.length === 1 ? notice.accountIds[0] : null;
   const rows = await db.transaction(async (tx) => {
     const inserted = await insertTargetNotifications(tx, {
       sendId,
@@ -42,9 +43,9 @@ export async function deliverTargetNotification(
     await recordAdminAction(tx, {
       adminId,
       action: TARGET_NOTIFY_ACTION,
-      // 특정 계정이면 그 계정(고객·원장님 상세로 간다), 여러 사람이면 이 보내기
-      targetType: notice.accountId !== null ? notice.audience : TARGET_NOTIFY_TARGET_TYPE,
-      targetId: notice.accountId ?? sendId,
+      // 한 계정을 골랐으면 그 계정(고객·원장님 상세로 간다), 여러 사람이면 이 보내기
+      targetType: onlyAccountId ? notice.audience : TARGET_NOTIFY_TARGET_TYPE,
+      targetId: onlyAccountId ?? sendId,
       memo: targetNotifyMemo(notice, inserted.length),
     });
     return inserted;

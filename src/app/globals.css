@@ -91,7 +91,7 @@
   --accent: #d1fae5;
   --accent-foreground: #064e3b;
   --destructive: oklch(0.577 0.245 27.325);
-  /* 할인율 강조(text-sale)와 임박 강조(bg-warning/text-warning-foreground). 브랜드 색이 정해지면 함께 바꾼다 */
+  /* 할인율 강조(text-sale)와 환불 불가 구간의 남은 시간(text-warning-foreground). 브랜드 색이 정해지면 함께 바꾼다 */
   --sale: oklch(0.6 0.22 25);
   --warning: oklch(0.85 0.16 80);
   --warning-foreground: oklch(0.42 0.1 60);

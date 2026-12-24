@@ -15,7 +15,11 @@ import { readRecentRuns } from '@/server/cron/run-history';
 import { runCronJob } from '@/server/cron/run-job';
 import type { RemindersSummary } from '@/server/cron/summaries';
 import { sendDueReminders, sendRatingPrompts } from '@/server/notifications';
-import { escalateDueOptionRefunds, sweepAgreedCancelRequests } from '@/server/refunds';
+import {
+  escalateDueOptionRefunds,
+  sweepAgreedCancelRequests,
+  syncAnswerDeadlines,
+} from '@/server/refunds';
 import { autoRecordVisits, sendVisitPrompts } from '@/server/visits';
 
 // 푸시를 여러 건 보내므로 넉넉히 둔다. 중간에 끊겨도 다음 실행이 남은 것을 보낸다
@@ -32,6 +36,8 @@ export async function POST(request: Request) {
     // 점검 중에 보낼 때가 지난 리마인드는 보내지 않는다(A-117)
     const missedUntil = lastPausedAt(await readRecentRuns(db, 'reminders', now));
     const reminders = await sendDueReminders(db, now, { missedUntil });
+    // 답 기한이 지난 것을 정리하기 전에, 점검으로 막힌 시간만큼 기한을 늦춘다(A-117)
+    await syncAnswerDeadlines(db);
     const agreedCancels = await sweepAgreedCancelRequests(db, now);
     const optionRefunds = await escalateDueOptionRefunds(db, now);
     const ratingPrompts = await sendRatingPrompts(db, now);

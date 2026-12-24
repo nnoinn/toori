@@ -88,7 +88,7 @@ export type SlotWindowCard = {
   /** 서비스 중 가장 낮은 할인가 */
   minSalePrice: number;
   newCustomerOnly: boolean;
-  /** 지금 시작할 수 있는 가장 빠른 시각(임박순 정렬, 임박 강조) */
+  /** 지금 시작할 수 있는 가장 빠른 시각(빠른 시간순 정렬, 환불 불가 표시) */
   earliestStartAt: string;
 };
 

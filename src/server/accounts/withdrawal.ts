@@ -272,7 +272,8 @@ async function restore(
           now,
         });
       } else {
-        // DB 제약(account_withdrawals_account_check)으로 생기지 않는다
+        // 샵 주인의 샵 상태는 탈퇴할 때 서버가 꼭 채우므로 아직 생기지 않는다.
+        // 샵 상태가 빈 서브관리자·샵 없는 계정의 탈퇴·되살리기는 연결 34 ④에서 더한다(#935, 0045)
         return withdrawalFail('NOT_WITHDRAWN');
       }
       return ok({ restoredAt: now.toISOString() });

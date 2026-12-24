@@ -1,9 +1,11 @@
 // 정가 확인 목록 표(A-113). 줄을 두 번 누르거나 Enter·[상세]를 누르면 샵 상세(/admin/shops/[shopId])가 열린다
-// (회원 목록과 같은 공통 UI SelectableRow). 확인할 것이 남은 줄에만 [확인함]을 둔다. PC 기준
+// (회원 목록과 같은 공통 UI SelectableRow). 확인할 것이 남은 줄에만 [확인함]을 둔다.
+// 줄마다 네이버 가격과 견줄 링크가 있다(#966). PC 기준
 
 import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { cn } from '@/lib/utils';
 
+import { NaverLinkButton } from '../naver-link-button';
 import type { PriceRaiseRowView } from './format';
 import { PriceRaiseCheck } from './price-raise-check';
 
@@ -85,6 +87,7 @@ export function PriceRaiseTable({ rows }: { rows: PriceRaiseRowView[] }) {
               </td>
               <td className={cn(CELL, 'text-right')}>
                 <div className="flex justify-end gap-2">
+                  <NaverLinkButton link={row.naver} shopName={row.shopName} />
                   {row.needsCheck ? (
                     <PriceRaiseCheck
                       menuId={row.menuId}

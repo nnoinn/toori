@@ -162,6 +162,20 @@ export function skippedOptionsNotice(
 }
 
 /**
+ * 방문 처리 확인 버튼을 결제 점검 때문에 잠글 때 그 자리에 보일 문구. 잠그지 않으면 null.
+ * 하지 않은 옵션을 빼서(체크를 풀어) 손님에게 돌려줄 돈이 생기는 방문 완료만 막는다. 옵션을 그대로 두는 방문 완료와 노쇼는
+ * 점검 중에도 처리한다(A-117, #920). 점검 문구(paymentPause)는 서버 화면이 getPaymentPauseLabel로 읽어 넘긴다
+ */
+export function visitPauseNote(input: {
+  result: VisitResult;
+  skippedOptionIds: readonly string[];
+  paymentPause: string | null;
+}): string | null {
+  if (input.result !== 'visited' || input.skippedOptionIds.length === 0) return null;
+  return input.paymentPause;
+}
+
+/**
  * 서비스 카드 아래 금액 칸. 옵션을 고르지 않은 예약은 지금처럼 결제 금액 = 판매가다(S-111 끝 기준).
  * 옵션을 고른 예약은 예약 금액(판매가 + 고른 옵션 − 방문 처리 때 뺀 옵션)이고, 정산도 이 금액 기준이다
  */

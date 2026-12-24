@@ -50,13 +50,17 @@ export async function selectPublicShopProfile(
 
   const [imageUrls, menuRows, designerRows] = await Promise.all([
     selectShopImageUrls(db, row.shopId),
-    // 원장님이 숨긴 메뉴는 빼고, 원장님이 정한 순서대로. 디자이너 이름(S-110)도 같이
+    // 원장님이 숨긴 메뉴는 빼고, 원장님이 정한 순서대로. 메뉴판(12/19 회의)이 종류로 묶고 소요 시간·디자이너 이름(S-110)·
+    // 추가 요금 옵션(S-111)을 보여 준다
     db
       .select({
         menuId: menus.id,
         name: menus.name,
         listPrice: menus.listPrice,
         designerName: menus.designerName,
+        serviceType: menus.serviceType,
+        durationMinutes: menus.durationMinutes,
+        extraOptions: menus.extraOptions,
       })
       .from(menus)
       .where(and(eq(menus.shopId, row.shopId), isNull(menus.hiddenAt)))
@@ -122,10 +126,16 @@ export async function selectVisibleDesigners(
 /**
  * 이 샵에 지금 올라온 매물(시간대 포함), 시작이 가까운 순. 매물 목록과 같은 조건이라
  * 신규 고객 전용은 그 샵 이력이 있는 고객에게 빠진다(C-306, 서버 판별). 한 번에 한 쪽(목록과 같은 수)만 보여 준다
+ * 디자이너를 넘기면(샵 프로필 칩·디자이너 창, C-312) 그 디자이너 매물만이다
  */
 export async function selectShopSlots(
   db: DbReader,
-  query: { profile: ShopProfile; customerId: string | null; now: Date },
+  query: {
+    profile: ShopProfile;
+    customerId: string | null;
+    now: Date;
+    designerId?: string | null;
+  },
 ): Promise<ListItem[]> {
   const { shop, sigunguCode } = query.profile;
   const page = await selectSlotPage(db, {
@@ -137,6 +147,7 @@ export async function selectShopSlots(
     sort: 'imminent',
     cursor: null,
     shopId: shop.shopId,
+    designerId: query.designerId ?? null,
   });
   return page.items;
 }

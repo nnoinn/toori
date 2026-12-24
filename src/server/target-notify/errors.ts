@@ -23,10 +23,13 @@ export const TARGET_NOTIFY_ERRORS = {
   BODY_REQUIRED: '본문을 적어 주세요',
   BODY_TOO_LONG: `본문은 ${TARGET_NOTIFY_BODY_MAX}자까지 쓸 수 있어요`,
   URL_INVALID: `누르면 열 주소는 /로 시작하는 투리 안 주소로 ${TARGET_NOTIFY_URL_MAX}자까지 적어 주세요`,
-  /** 고른 특정 계정이 없거나 탈퇴했다 */
-  ACCOUNT_NOT_FOUND: '받을 계정을 찾을 수 없어요. 탈퇴했는지 확인해 주세요',
+  /** 고른 계정 중 받을 수 있는 계정이 없다(없는 계정, 탈퇴, 광고성인데 동의하지 않음) */
+  ACCOUNT_NOT_FOUND:
+    '받을 수 있는 계정이 없어요. 탈퇴했거나 광고성 정보 수신에 동의하지 않았는지 확인해 주세요',
+  /** 회원 목록에서 아무도 고르지 않았다 */
+  ACCOUNTS_REQUIRED: '받을 사람을 골라 주세요',
   NO_RECIPIENTS: '조건에 맞는 받을 사람이 없어요',
-  TOO_MANY_RECIPIENTS: `한 번에 ${TARGET_NOTIFY_RECIPIENTS_MAX.toLocaleString('ko-KR')}명까지 보낼 수 있어요. 지역·업종을 좁혀 주세요`,
+  TOO_MANY_RECIPIENTS: `한 번에 ${TARGET_NOTIFY_RECIPIENTS_MAX.toLocaleString('ko-KR')}명까지 보낼 수 있어요. 지역·업종이나 검색으로 나눠서 보내 주세요`,
   /** 광고성 알림은 밤 9시~아침 8시(한국 시간)에 보내지 않는다 */
   QUIET_HOURS: '광고성 알림은 밤 9시~아침 8시에 보낼 수 없어요. 아침 8시 뒤에 보내 주세요',
   /** 확인한 뒤 받을 사람 수가 바뀌었다(보내기 직전에 다시 센다) */

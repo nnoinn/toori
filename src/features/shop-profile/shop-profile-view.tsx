@@ -4,11 +4,9 @@
 import { ChevronDown } from 'lucide-react';
 
 import { Card } from '@/components/ui/card';
-import { MenuName } from '@/components/ui/menu-name';
 import { DesignerList } from '@/features/designer-profile/designer-list';
 import { ShopSlotRow } from '@/features/map/slot-list/shop-group';
 import { type ListItem, listItemKey } from '@/features/map/slot-list/types';
-import { formatWon } from '@/lib/format';
 
 import {
   DetailSection,
@@ -21,10 +19,15 @@ import {
 import { DetailTabs } from '@/features/slot-detail/detail-tabs';
 import { FavoriteButton } from '@/app/(customer)/(tabs)/slots/[slotId]/favorite-button';
 import { ReportLink } from '@/app/(customer)/(tabs)/slots/[slotId]/report-link';
-import { sellerInfoRows } from '@/app/(customer)/(tabs)/shops/[shopId]/shop-format';
+import {
+  sellerInfoRows,
+  shouldShowDesignerFilter,
+} from '@/app/(customer)/(tabs)/shops/[shopId]/shop-format';
 import type { ShopProfile } from '@/app/(customer)/(tabs)/shops/[shopId]/types';
 
 import { SHOP_DESIGNERS_TAB, shopProfileTabs } from './profile-tabs';
+import { DesignerFilter, DESIGNER_FILTER_TEXTS } from './designer-filter';
+import { ShopMenuBoard } from './shop-menu-board';
 
 type ShopProfileViewProps = {
   profile: ShopProfile;
@@ -32,22 +35,24 @@ type ShopProfileViewProps = {
   serverNow: string;
   /** 이 샵에 지금 올라온 매물(시간대 포함, 시작이 가까운 순) */
   items: ListItem[];
-  /** 이 샵을 찜했는지(#215). 고객으로 로그인하지 않았으면 false */
+  /** 이 샵을 팔로우했는지(#215, C-211). 고객으로 로그인하지 않았으면 false */
   favorite: boolean;
-  /** 관심 동네·관심 샵 새 매물 알림에 동의했는지(찜 버튼의 동의 권유) */
+  /** 관심 동네·팔로우한 샵 새 매물 알림에 동의했는지([팔로우] 버튼의 동의 권유) */
   interestAlertAgreed: boolean;
   /** 이 샵을 신고했는지(C-311). 고객으로 로그인하지 않았으면 false */
   reported: boolean;
   /** 고객으로 로그인했는지([신고]를 누르면 창을 열지, 로그인으로 보낼지) */
   customer: boolean;
-  /** 찜·신고하다 로그인·약관 동의로 갔을 때 돌아올 주소(이 프로필) */
+  /** 팔로우·신고하다 로그인·약관 동의로 갔을 때 돌아올 주소(이 프로필) */
   returnPath: string;
   /** 원장님 화면 옆 미리보기(#839)로 그리는지. 칸 안에서 스크롤해서 탭 표시는 첫 탭에 둔다 */
   preview?: boolean;
+  /** '지금 매물'을 거른 디자이너(주소의 ?designer=, C-312). null이면 [전체]. 미리보기는 거르는 버튼이 없다 */
+  selectedDesignerId?: string | null;
 };
 
 /**
- * 샵 프로필 (C-309). 매물 상세와 같은 틀로 위에 사진 묶음 → 샵 이름·찜 → 탭(지금 매물·디자이너·메뉴·샵 정보·위치)과 칸,
+ * 샵 프로필 (C-309). 매물 상세와 같은 틀로 위에 사진 묶음 → 샵 이름·[팔로우] → 탭(지금 매물·디자이너·메뉴·샵 정보·위치)과 칸,
  * 맨 아래 접힌 판매자 정보. 매물을 누르면 매물(시간대) 상세로 간다. 디자이너 칸(C-312)은 디자이너를 둔 샵에만 있다.
  * PC(md 이상)는 가운데 최대 768px 한 칸이다(오른쪽 예약 상자가 없어서)
  */
@@ -61,10 +66,13 @@ export function ShopProfileView({
   customer,
   returnPath,
   preview = false,
+  selectedDesignerId = null,
 }: ShopProfileViewProps) {
   const { shop } = profile;
   // 원장님 샵 정보 미리보기(#888)처럼 디자이너를 넘기지 않으면 디자이너 칸이 없다
   const designers = profile.designers ?? [];
+  const selectedName =
+    designers.find((designer) => designer.designerId === selectedDesignerId)?.name ?? null;
   return (
     <article className="flex flex-1 flex-col gap-3 pb-6 md:mx-auto md:w-full md:max-w-3xl md:gap-4 md:px-6 md:py-6">
       <DetailTop imageUrls={profile.imageUrls} shopName={shop.name} photosKey={shop.shopId} />
@@ -86,6 +94,13 @@ export function ShopProfileView({
         <DetailTabs tabs={shopProfileTabs(designers.length > 0)} followScroll={!preview} />
 
         <DetailSection id="shop-slots" title="지금 매물">
+          {!preview && shouldShowDesignerFilter(designers.length, selectedDesignerId) ? (
+            <DesignerFilter
+              shopId={profile.shop.shopId}
+              designers={designers}
+              selectedId={selectedDesignerId}
+            />
+          ) : null}
           {items.length > 0 ? (
             <ul className="flex flex-col">
               {items.map((item) => (
@@ -95,7 +110,11 @@ export function ShopProfileView({
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-muted-foreground">지금 이 샵에 올라온 매물이 없어요.</p>
+            <p className="text-sm text-muted-foreground">
+              {selectedName
+                ? DESIGNER_FILTER_TEXTS.empty(selectedName)
+                : '지금 이 샵에 올라온 매물이 없어요.'}
+            </p>
           )}
         </DetailSection>
 
@@ -106,16 +125,10 @@ export function ShopProfileView({
           </DetailSection>
         ) : null}
 
+        {/* 메뉴판(12/19 회의): 서비스 종류별로 묶어 이름·디자이너·정가·소요 시간, 옵션은 접어서 */}
         <DetailSection id="shop-menus" title="메뉴">
           {profile.menus.length > 0 ? (
-            <ul className="flex flex-col divide-y text-sm">
-              {profile.menus.map((menu) => (
-                <li key={menu.menuId} className="flex items-baseline justify-between gap-3 py-2">
-                  <MenuName name={menu.name} designerName={menu.designerName} wrap />
-                  <span className="shrink-0 tabular-nums">{formatWon(menu.listPrice)}</span>
-                </li>
-              ))}
-            </ul>
+            <ShopMenuBoard menus={profile.menus} />
           ) : (
             <p className="text-sm text-muted-foreground">원장님이 아직 메뉴를 올리지 않았어요.</p>
           )}
