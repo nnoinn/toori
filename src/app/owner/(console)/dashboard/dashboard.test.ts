@@ -196,6 +196,25 @@ const windowEntry = (
 });
 
 describe('대시보드 시간대 매물 (#308)', () => {
+  it('어제 시작해 밤 12시를 넘긴 시간대는 끝날 때까지 오늘에 둔다. 딱 끝나는 시각부터는 뺀다(WINDOW-11)', () => {
+    const overnight = windowEntry('2026-10-30T22:00:00', '2026-10-31T02:00:00');
+    const tonight = windowEntry('2026-10-31T22:00:00', '2026-11-01T02:00:00');
+    const entries = mergeEntries([], [tonight, overnight]);
+    const ids = (iso: string) => {
+      const { today, upcoming } = splitByDay(entries, new Date(`${iso}+09:00`));
+      return { today: today.map((entry) => entry.id), upcoming: upcoming.map((entry) => entry.id) };
+    };
+
+    expect(ids('2026-10-31T00:10:00')).toEqual({
+      today: [overnight.id, tonight.id],
+      upcoming: [],
+    });
+    expect(ids('2026-10-31T02:00:00')).toEqual({ today: [tonight.id], upcoming: [] });
+    // 어제 시작한 매물은 시작이 지나서 "처리 필요"나 예약 현황에서 본다
+    const started = slot('2026-10-30T23:30:00', { endAt: kst('2026-10-31T00:30:00') });
+    expect(splitByDay([started], new Date('2026-10-31T00:10:00+09:00')).today).toEqual([]);
+  });
+
   it('시간대 상태는 매물 상태 이름으로 센다: 남은 시간에 들어가는 서비스가 없어도(full) 게시중', () => {
     expect(
       viewStatus(

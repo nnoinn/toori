@@ -6,7 +6,7 @@
 
 import 'server-only';
 
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { getDb } from '@/db';
@@ -154,14 +154,16 @@ export async function selectNeedsVisitRecord(
  * 원장님이 마감한 시간대에는 손님이 결제 중이라 남긴 칸(keptSlots)을 같이 준다. 결제하면 예약 줄로 옮겨 가고, 결제 없이 끝나면
  * 결제 정리 작업(10분마다)이 닫아서 빠진다.
  * 디자이너는 자기 서비스가 든 시간대만 보고, 서비스와 상태도 자기 서비스로만 계산한다(S-415).
- * before를 주면 그 시각 전에 시작하는 시간대만 읽는다(예약 현황 캘린더 S-402가 한 주·하루씩 읽는다)
+ * before를 주면 그 시각 전에 시작하는 시간대만 읽는다(예약 현황 캘린더 S-402가 한 주·하루씩 읽는다).
+ * ongoing이면 from 전에 시작했어도 아직 끝나지 않은 시간대를 같이 읽는다. 새벽까지 여는 샵의 시간대는 밤 12시가 지나도 고객에게
+ * 보이므로 대시보드에서 끝날 때까지 고치고 마감할 수 있게 한다(WINDOW-11)
  */
 export async function selectDashboardWindows(
   db: Db,
   scope: ShopScope,
   from: Date,
   now: Date,
-  { before }: { before?: Date } = {},
+  { before, ongoing = false }: { before?: Date; ongoing?: boolean } = {},
 ): Promise<DashboardWindow[]> {
   const { shopId } = scope;
   const rows = await db
@@ -180,7 +182,9 @@ export async function selectDashboardWindows(
     .where(
       and(
         eq(slotWindows.shopId, shopId),
-        gte(slotWindows.startAt, from),
+        ongoing
+          ? or(gte(slotWindows.startAt, from), gt(slotWindows.endAt, now))
+          : gte(slotWindows.startAt, from),
         before ? lt(slotWindows.startAt, before) : undefined,
       ),
     )
