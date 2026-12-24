@@ -17,6 +17,7 @@ import {
   MAP_OVERLAP_GRID_SIZE,
   mapStage,
 } from './map-config';
+import { shouldRecenter } from './recenter';
 import { groupShopsByRegion, type RegionGroup } from './region-groups';
 import type { LatLng, MapBounds, MapShop } from './types';
 
@@ -92,6 +93,8 @@ export function KakaoMap({
   const myMarkerRef = useRef<kakao.maps.Marker | null>(null);
   const overlaysRef = useRef<kakao.maps.CustomOverlay[]>([]);
   const areaLayerRef = useRef<AreaLayer | null>(null);
+  // 마지막으로 지도를 옮긴 가운데
+  const centeredRef = useRef<LatLng | null>(null);
   const [stage, setStage] = useState(mapStage(MAP_INITIAL_LEVEL));
   const callbacksRef = useRef({ onBoundsChange, onSelectShop });
   const hiddenRef = useRef(hidden);
@@ -162,11 +165,13 @@ export function KakaoMap({
     return () => maps.event.removeListener(map, 'zoom_changed', handleZoom);
   }, [status]);
 
-  // 가운데가 바뀌면(동네 바꾸기, 내 위치로) 옮긴다
+  // 가운데가 바뀌면(동네 바꾸기, 내 위치로) 옮긴다. 다른 화면에서 돌아왔을 때는 옮기지 않는다(recenter.ts)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    map.setCenter(new window.kakao!.maps.LatLng(center.lat, center.lng));
+    const next = { lat: center.lat, lng: center.lng };
+    if (!map || !shouldRecenter(next, centeredRef.current)) return;
+    centeredRef.current = next;
+    map.setCenter(new window.kakao!.maps.LatLng(next.lat, next.lng));
   }, [status, center.lat, center.lng]);
 
   // 내 위치 점
