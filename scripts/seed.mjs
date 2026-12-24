@@ -1,7 +1,8 @@
 // 개발 DB에 시드 데이터를 넣는다 (연결 #3, docs/tech-guide.md 3-4 "시드 데이터"). 내용은 scripts/seed-data.mjs.
 // 모두가 같이 보는 데이터라 nnoinn·강규민만 실행한다: npm run db:seed -- --yes
 // 시드 계정(@seed.test)의 데이터만 지우고 다시 넣는다. 팀원이 만든 데이터와 DB 구조는 건드리지 않는다.
-// 시드 계정은 비밀번호가 없어서 아무도 로그인할 수 없다(10/13 결정, 내 계정 상황은 시나리오 명령으로 만든다).
+// 시드 계정은 비밀번호가 없다. 내 컴퓨터와 미리보기 주소의 개발용 로그인 화면(/dev/login)에서만 들어갈 수 있다(12/22 nnoinn).
+// 디자이너·매니저와 샵이 없는 계정만 처음 상태로 되돌리기: npm run db:seed -- --staff-only (다른 시드 데이터는 그대로)
 
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -24,8 +25,10 @@ import {
   SEED_AD_LINK,
   SEED_ADS,
   SEED_CUSTOMERS,
+  SEED_DESIGNERS,
   SEED_EMAIL_DOMAIN,
   SEED_SHOPS,
+  SEED_STAFF,
   SETTLEMENT_SAMPLE_FEE_RATE,
   SETTLEMENT_SAMPLES,
   WINDOW_SAMPLES,
@@ -157,6 +160,8 @@ async function clearSeedData(sql, userIds) {
   await sql`update slots set hold_customer_id = null, hold_expires_at = null where hold_customer_id in (${seedCustomers()})`;
   // 홀딩 기록(X-305, 0033)은 매물·시간대를 가리켜서 매물보다 먼저 지운다
   await sql`delete from slot_hold_logs where slot_id in (select id from slots where shop_id in (${seedShops()}) or created_by in ${sql(userIds)}) or window_id in (select id from slot_windows where shop_id in (${seedShops()}))`;
+  // 지울 매물을 재등록한 매물이 남으면(디자이너 계정만 되돌릴 때 원장님이 재등록한 매물) 원래 매물 연결만 끊는다
+  await sql`update slots set relisted_from_slot_id = null where relisted_from_slot_id in (${seedSlots()}) and id not in (${seedSlots()})`;
   await sql`delete from slots where shop_id in (${seedShops()}) or created_by in ${sql(userIds)}`;
   // 시간대 매물(#308)은 그 안에서 만든 매물(slots.window_id)을 지운 뒤에 지운다
   // 시간대 부분 마감(S-210, 0029)도 시간대보다 먼저 지운다
@@ -476,6 +481,7 @@ export async function seedDevData(sql, { now, userIds }) {
   await sql`insert into settlement_items ${sql(sample.items)}`;
 
   const ads = await insertSeedAds(sql, { now, adminId: userIds['admin-a'] });
+  const staff = await insertSeedStaff(sql, { now, userIds });
 
   return {
     accounts: SEED_ACCOUNTS.length,
@@ -486,7 +492,127 @@ export async function seedDevData(sql, { now, userIds }) {
     reservations: booked.length + sampleEntries.length,
     settlements: sample.settlements.length,
     ads,
+    staff: staff.inserted,
   };
+}
+
+/** 디자이너·매니저와 샵이 없는 계정(SEED_STAFF)만 */
+const STAFF_ACCOUNTS = SEED_ACCOUNTS.filter((account) => account.staff);
+const STAFF_JOINED_DAYS_AGO = 5;
+const STAFF_ENDED_DAYS_AGO = 1;
+
+/** 디자이너 비교용 샵(m·n·o)의 샵 id와 원장님 쪽 계정 id. 시드 샵이 아직 없으면 멈춘다 */
+async function readDesignerShops(sql) {
+  const keys = [...new Set(SEED_DESIGNERS.map((designer) => designer.shop))];
+  const emailOf = (key) => `owner-${key}@${SEED_EMAIL_DOMAIN}`;
+  const rows = await sql`
+    select p.email, s.id as shop_id, s.owner_id
+    from shops s join owners o on o.id = s.owner_id join profiles p on p.id = o.user_id
+    where p.email in ${sql(keys.map(emailOf))} and o.withdrawn_at is null`;
+  const byEmail = new Map(rows.map((row) => [row.email, row]));
+  return new Map(
+    keys.map((key) => {
+      const row = byEmail.get(emailOf(key));
+      if (!row) {
+        throw new Error(`시드 샵 ${key}가 없어요. 먼저 npm run db:seed -- --yes로 시드를 넣어 주세요.`);
+      }
+      return [key, { shopId: row.shop_id, ownerId: row.owner_id }];
+    }),
+  );
+}
+
+/**
+ * 시드 디자이너 한 명의 직급·소개를 맞추고 id를 돌려준다. 보이는 디자이너를 먼저 찾고, 시험하다 숨겼으면 다시 보이게 하고,
+ * 이름을 바꿔서 없으면 새로 만든다(목록 맨 뒤)
+ */
+async function ensureSeedDesigner(sql, shopId, { name, title = null, intro = null }) {
+  const [found] = await sql`
+    select id from designers where shop_id = ${shopId} and name = ${name}
+    order by hidden_at is not null, created_at limit 1`;
+  if (found) {
+    await sql`update designers set title = ${title}, intro = ${intro}, hidden_at = null, updated_at = now() where id = ${found.id}`;
+    return found.id;
+  }
+  const [last] = await sql`select max(sort_order) as sort_order from designers where shop_id = ${shopId}`;
+  const id = crypto.randomUUID();
+  await sql`insert into designers ${sql({
+    id,
+    shop_id: shopId,
+    name,
+    title,
+    intro,
+    sort_order: (last.sort_order ?? -1) + 1,
+  })}`;
+  return id;
+}
+
+/**
+ * 디자이너·매니저와 샵이 없는 계정(SEED_STAFF)을 넣고 디자이너 직급·소개(SEED_DESIGNERS)를 채운다. 시드 샵이 먼저 있어야 한다.
+ * 이 계정들의 예전 줄은 지운 뒤에 부른다(clearSeedData). 연결할 디자이너에 다른 계정(팀원이 초대로 들어온 계정)이 이미 있으면
+ * 그 연결은 건드리지 않고 건너뛴다(skipped). 건너뛴 계정은 샵이 없는 계정이 된다
+ */
+async function insertSeedStaff(sql, { now, userIds }) {
+  const shops = await readDesignerShops(sql);
+  const designerIds = new Map();
+  for (const designer of SEED_DESIGNERS) {
+    const { shopId } = shops.get(designer.shop);
+    designerIds.set(`${designer.shop}/${designer.name}`, await ensureSeedDesigner(sql, shopId, designer));
+  }
+
+  const owners = SEED_STAFF.map((staff, i) => ({
+    id: crypto.randomUUID(),
+    user_id: userIds[staff.key],
+    name: staff.name,
+    phone: `010-0002-${pad(i + 1, 4)}`,
+  }));
+  await sql`insert into owners ${sql(owners)}`;
+
+  const taken = new Set(
+    (
+      await sql`select designer_id from shop_members where ended_at is null and designer_id in ${sql([...designerIds.values()])}`
+    ).map((row) => row.designer_id),
+  );
+  const members = [];
+  const skipped = [];
+  SEED_STAFF.forEach((staff, i) => {
+    const { shopId, ownerId: shopOwnerId } = shops.get(staff.shop);
+    const designerId = staff.designer ? designerIds.get(`${staff.shop}/${staff.designer}`) : null;
+    if (!staff.ended && taken.has(designerId)) {
+      skipped.push(staff.key);
+      return;
+    }
+    const daysAgo = (days) => new Date(now.getTime() - days * DAY);
+    members.push({
+      shop_id: shopId,
+      owner_id: owners[i].id,
+      role: 'staff',
+      is_manager: staff.manager ?? false,
+      designer_id: designerId,
+      invited_by: shopOwnerId,
+      joined_at: daysAgo(STAFF_JOINED_DAYS_AGO),
+      ended_at: staff.ended ? daysAgo(STAFF_ENDED_DAYS_AGO) : null,
+      end_reason: staff.ended ?? null,
+      // 나간 것은 본인이, 내보낸 것은 원장님이 끝냈다
+      ended_by: staff.ended ? (staff.ended === 'left' ? owners[i].id : shopOwnerId) : null,
+    });
+  });
+  if (members.length > 0) await sql`insert into shop_members ${sql(members)}`;
+  return { inserted: owners.length, skipped };
+}
+
+/**
+ * 디자이너·매니저와 샵이 없는 계정(SEED_STAFF)만 처음 상태로 되돌린다. 트랜잭션 안에서 부른다.
+ * 이 계정들이 올린 매물과 그 예약, 받은 알림, 낸 입점 신청은 지운다. 다른 시드 계정과 팀원 계정의 데이터는 그대로다
+ * @param {import('postgres').TransactionSql} sql
+ * @param {{ now: Date, userIds: Record<string, string> }} options userIds: SEED_STAFF의 key → auth.users id
+ */
+export async function resetSeedStaff(sql, { now, userIds }) {
+  await upsertSeedProfiles(sql, STAFF_ACCOUNTS, userIds);
+  await clearSeedData(
+    sql,
+    STAFF_ACCOUNTS.map((account) => userIds[account.key]),
+  );
+  return insertSeedStaff(sql, { now, userIds });
 }
 
 /** 시드 계정(userIds)이 만든 광고와 그 날짜별 숫자를 지운다. 운영자가 만든 광고는 남긴다 */
@@ -536,12 +662,17 @@ function kstDate(at) {
   return new Date(at.getTime() + KST_OFFSET).toISOString().slice(0, 10);
 }
 
-/** 시드 광고 그림(투리 표지)을 ad-images 버킷 seed/ 아래에 덮어써서 올린다 */
-async function uploadSeedAdImages(supabaseUrl, secretKey) {
+/** 관리 권한 Supabase 연결(로그인 정보 만들기, 버킷에 파일 올리기) */
+async function adminClient(supabaseUrl, secretKey) {
   const { createClient } = await import('@supabase/supabase-js');
-  const admin = createClient(supabaseUrl, secretKey, {
+  return createClient(supabaseUrl, secretKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+}
+
+/** 시드 광고 그림(투리 표지)을 ad-images 버킷 seed/ 아래에 덮어써서 올린다 */
+async function uploadSeedAdImages(supabaseUrl, secretKey) {
+  const admin = await adminClient(supabaseUrl, secretKey);
   for (const image of Object.values(SEED_AD_IMAGES)) {
     const body = await readFile(image.file);
     const { error } = await admin.storage
@@ -549,6 +680,36 @@ async function uploadSeedAdImages(supabaseUrl, secretKey) {
       .upload(image.path, body, { contentType: 'image/png', upsert: true });
     if (error) throw new Error(`시드 광고 그림 ${image.path}을 올리지 못했어요: ${error.message}`);
   }
+}
+
+/**
+ * 시드 디자이너 사진(scripts/seed-images/, 직접 그린 그림)을 shop-images 버킷에 올리고 사진이 비어 있는 디자이너에 잇는다.
+ * 경로는 앱이 만드는 모양({샵 id}/{uuid}.png)과 같고, 이름을 디자이너 id로 해서 다시 넣어도 파일이 늘지 않는다.
+ * 팀원이 바꿔 올린 사진은 그대로 둔다. 파일을 올린 뒤에 잇기 때문에 DB만 있는 E2E·DB 테스트에는 사진이 없다
+ */
+async function attachSeedDesignerPhotos(sql, supabaseUrl, secretKey) {
+  const shops = await readDesignerShops(sql);
+  const admin = await adminClient(supabaseUrl, secretKey);
+  let attached = 0;
+  for (const { shop, name, photo } of SEED_DESIGNERS) {
+    if (!photo) continue;
+    const { shopId } = shops.get(shop);
+    const [designer] = await sql`
+      select id from designers
+      where shop_id = ${shopId} and name = ${name} and hidden_at is null and photo_path is null`;
+    if (!designer) continue;
+    const path = `${shopId}/${designer.id}.png`;
+    const { error } = await admin.storage
+      .from('shop-images')
+      .upload(path, await readFile(`scripts/seed-images/${photo}`), {
+        contentType: 'image/png',
+        upsert: true,
+      });
+    if (error) throw new Error(`시드 디자이너 사진 ${photo}을 올리지 못했어요: ${error.message}`);
+    await sql`update designers set photo_path = ${path}, updated_at = now() where id = ${designer.id} and photo_path is null`;
+    attached += 1;
+  }
+  return attached;
 }
 
 /**
@@ -623,7 +784,7 @@ function sampleSettlementRows(base, entries, shopIdByKey) {
 
 /**
  * 시드 계정의 로그인 정보(auth.users)를 찾고, 없으면 Supabase 관리 기능으로 비밀번호 없이 만든다.
- * accounts를 주면 그 계정만 본다(운영자 시드만 만들 때)
+ * accounts를 주면 그 계정만 본다(운영자 시드나 디자이너·매니저 계정만 만들 때)
  */
 async function ensureSeedUsers(sql, supabaseUrl, secretKey, accounts = SEED_ACCOUNTS) {
   const emails = accounts.map((account) => account.email);
@@ -632,10 +793,7 @@ async function ensureSeedUsers(sql, supabaseUrl, secretKey, accounts = SEED_ACCO
 
   const missing = accounts.filter((account) => !idByEmail.has(account.email));
   if (missing.length > 0) {
-    const { createClient } = await import('@supabase/supabase-js');
-    const admin = createClient(supabaseUrl, secretKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    const admin = await adminClient(supabaseUrl, secretKey);
     for (const account of missing) {
       const { data, error } = await admin.auth.admin.createUser({
         email: account.email,
@@ -683,7 +841,33 @@ async function seedAdsOnly() {
   }
 }
 
+/**
+ * 디자이너·매니저와 샵이 없는 계정만 처음 상태로 되돌린다(다른 시드 데이터는 건드리지 않는다). npm run db:seed -- --staff-only
+ */
+async function seedStaffOnly() {
+  const { sql, supabaseUrl, secretKey } = await openDevDb('디자이너·매니저 시드');
+  try {
+    const userIds = await ensureSeedUsers(sql, supabaseUrl, secretKey, STAFF_ACCOUNTS);
+    const result = await sql.begin((tx) => resetSeedStaff(tx, { now: new Date(), userIds }));
+    const photos = await attachSeedDesignerPhotos(sql, supabaseUrl, secretKey);
+    console.log(
+      `디자이너·매니저와 샵이 없는 계정을 넣었어요: 계정 ${result.inserted}, 새로 이은 디자이너 사진 ${photos}`,
+    );
+    if (result.skipped.length > 0) {
+      console.log(
+        `다른 계정이 이미 연결된 디자이너라 샵에 연결하지 않은 계정: ${result.skipped.join(', ')}`,
+      );
+    }
+  } finally {
+    await sql.end();
+  }
+}
+
 async function main() {
+  if (process.argv.includes('--staff-only')) {
+    await seedStaffOnly();
+    return;
+  }
   if (process.argv.includes('--admin-only')) {
     await seedAdminsOnly();
     return;
@@ -705,8 +889,9 @@ async function main() {
     const userIds = await ensureSeedUsers(sql, supabaseUrl, secretKey);
     await uploadSeedAdImages(supabaseUrl, secretKey);
     const result = await sql.begin((tx) => seedDevData(tx, { now: new Date(), userIds }));
+    await attachSeedDesignerPhotos(sql, supabaseUrl, secretKey);
     console.log(
-      `시드를 넣었어요: 계정 ${result.accounts}, 샵 ${result.shops}, 메뉴 ${result.menus}, 매물 ${result.slots}, 시간대 매물 ${result.windows}, 예약 ${result.reservations}, 샘플 정산 ${result.settlements}, 광고 ${result.ads}`,
+      `시드를 넣었어요: 계정 ${result.accounts}(디자이너·매니저 ${result.staff}), 샵 ${result.shops}, 메뉴 ${result.menus}, 매물 ${result.slots}, 시간대 매물 ${result.windows}, 예약 ${result.reservations}, 샘플 정산 ${result.settlements}, 광고 ${result.ads}`,
     );
   } finally {
     await sql.end();

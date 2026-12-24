@@ -4,6 +4,7 @@ import type { BusinessHours } from '@/db/schema/shops';
 import { formatKstTime } from '@/lib/time';
 
 import {
+  CELL_LOCK_LABELS,
   dayCells,
   daySpans,
   minutesLabel,
@@ -23,7 +24,8 @@ const hours: BusinessHours = [
   { weekday: 4, open: '10:00', close: '14:00' },
   { weekday: 0, closed: true },
 ];
-const now = kst('2026-11-12T10:10:00');
+// 10:30 칸이 20분 넘게 남아 열려 있는 시각(시작 20분 전 잠금은 아래 '곧 시작' 테스트에서 본다)
+const now = kst('2026-11-12T10:05:00');
 const starts = (cells: { start: Date }[]) => cells.map((cell) => formatKstTime(cell.start));
 
 describe('시간대 매물 ① 시간표 (#308)', () => {
@@ -67,7 +69,7 @@ describe('시간대 매물 ① 시간표 (#308)', () => {
       '00:30',
     ]);
     expect(cells.map((cell) => cell.nextDay)).toEqual([...Array(12).fill(false), true, true]);
-    // 새벽 칸은 지금(목 10:10)보다 이르니 지난 시각
+    // 새벽 칸은 지금(목 10:05)보다 이르니 지난 시각
     expect(cells.slice(0, 4).every((cell) => cell.lock === 'past')).toBe(true);
     // 자정을 넘겨도 이어진 칸은 시간대 하나
     const ranges = selectedRanges(cells, new Set([10, 11, 12, 13]));
@@ -108,6 +110,20 @@ describe('시간대 매물 ① 시간표 (#308)', () => {
     const atStart = dayCells(THURSDAY, hours, kst('2026-11-12T10:30:00'), []);
     expect(atStart[1].lock).toBe('past');
     expect(dayCells('2026-11-15', hours, now, [])).toEqual([]);
+  });
+
+  it('칸: 시작까지 20분이 안 남은 칸은 곧 시작으로 잠근다. 딱 20분 남아도 잠근다(#931)', () => {
+    const lockAt = (time: string) =>
+      dayCells(THURSDAY, hours, kst(`2026-11-12T${time}`), [])
+        .slice(0, 3)
+        .map((cell) => cell.lock);
+    // 10:30 칸이 20분 1초 남음 → 열림
+    expect(lockAt('10:09:59')).toEqual(['past', null, null]);
+    // 10:30 칸이 딱 20분 남음 → 곧 시작
+    expect(lockAt('10:10:00')).toEqual(['past', 'soon', null]);
+    // 10:30 칸은 지났고, 11:00 칸은 15분 남음
+    expect(lockAt('10:45:00')).toEqual(['past', 'past', 'soon']);
+    expect(CELL_LOCK_LABELS.soon).toBe('곧 시작');
   });
 
   it('14일 밖에서 시작하는 칸은 잠근다', () => {

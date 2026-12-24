@@ -22,10 +22,20 @@ export function toUserSort(value: string | undefined): UserSort {
   return USER_SORTS.find((sort) => sort === value) ?? 'latest';
 }
 
-/** 회원 목록 주소. 검색어와 정렬(기본 정렬은 빼고)을 지킨다 */
-export function usersHref(input: { tab: UserTab; query?: string; sort?: UserSort }): string {
+/** 회원 목록 주소. 검색어와 정렬(기본 정렬은 빼고)을 지킨다. 1쪽은 적지 않는다 */
+export function usersHref(input: {
+  tab: UserTab;
+  query?: string;
+  sort?: UserSort;
+  page?: number;
+}): string {
   const params = new URLSearchParams({ tab: input.tab });
   if (input.query) params.set('q', input.query);
   if (input.sort && input.sort !== 'latest') params.set('sort', input.sort);
+  if (input.page && input.page > 1) params.set('page', String(input.page));
   return `/admin/users?${params.toString()}`;
 }
+
+/** [번호 보기] 옆 안내(#360 4번). 표처럼 버튼이 여럿이면 표 위에 한 번만 적는다 */
+export const REVEAL_HINT =
+  '번호 보기를 누르면 가린 연락처가 보이고 운영자 열람 기록에 남아요. 화면을 떠나면 다시 가려져요.';

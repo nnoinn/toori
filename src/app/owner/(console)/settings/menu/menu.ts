@@ -6,7 +6,6 @@ import { z } from 'zod';
 import { formatWon } from '@/lib/format';
 import { isUuid } from '@/lib/uuid';
 import {
-  DESIGNER_NAME_MAX,
   isServiceTypeOf,
   MENU_DURATION_STEP_MINUTES,
   type ServiceType,
@@ -44,12 +43,11 @@ export const MENU_DURATION_OPTIONS: readonly number[] = Array.from(
 );
 
 /**
- * 메뉴의 디자이너(S-414). 디자이너 목록에서 한 명(pick), 고르는 곳에서 이름만 적어 바로 더하는 새 디자이너(new), 또는 '정하지 않음'(none).
+ * 메뉴의 디자이너(S-414). 디자이너 목록에서 한 명(pick) 또는 '정하지 않음'(none). 새 디자이너는 설정 > 디자이너에서 먼저 만든다(#933).
  * '정하지 않음'은 예전의 빈 이름과 같다(같은 시간의 모든 매물과 묶인다, S-110).
  * 고른 디자이너가 그 샵의 보이는 디자이너인지는 서버가 저장할 때 다시 본다(menu-store, DESIGNER-11)
  */
-export type MenuDesignerChoice =
-  { kind: 'none' } | { kind: 'pick'; id: string } | { kind: 'new'; name: string };
+export type MenuDesignerChoice = { kind: 'none' } | { kind: 'pick'; id: string };
 
 export const NO_DESIGNER: MenuDesignerChoice = { kind: 'none' };
 
@@ -73,7 +71,6 @@ export type MenuValues = {
   listPrice: number;
   durationMinutes: number;
   description: string | null;
-  /** 새 디자이너 이름은 앞뒤 공백을 뺀 값이다(DB check가 빈 글자·앞뒤 공백을 막는다) */
   designer: MenuDesignerChoice;
   /** 추가 요금 옵션(S-111 ①). 없으면 빈 목록. 같은 묶음 줄은 붙여 둔다 */
   extraOptions: ExtraOption[];
@@ -95,26 +92,7 @@ const optionInputSchema = z.object({
 const designerInputSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('none') }),
   z.object({ kind: z.literal('pick'), id: z.string() }),
-  z.object({ kind: z.literal('new'), name: z.string() }),
 ]);
-
-/** 디자이너 고르기를 검사한다. 고른 디자이너가 있는지는 서버가 저장할 때 본다 */
-function checkDesigner(
-  choice: MenuDesignerChoice,
-): { ok: true; data: MenuDesignerChoice } | { ok: false; message: string } {
-  if (choice.kind === 'none') return { ok: true, data: NO_DESIGNER };
-  if (choice.kind === 'pick') {
-    return isUuid(choice.id)
-      ? { ok: true, data: { kind: 'pick', id: choice.id } }
-      : { ok: false, message: '디자이너를 다시 골라 주세요' };
-  }
-  const name = choice.name.trim();
-  if (!name) return { ok: false, message: '새 디자이너 이름을 입력해 주세요' };
-  // DB char_length처럼 글자 하나(이모지 포함)를 한 글자로 센다(설정 > 디자이너와 같다)
-  if (Array.from(name).length > DESIGNER_NAME_MAX)
-    return { ok: false, message: `디자이너 이름은 ${DESIGNER_NAME_MAX}자까지 쓸 수 있어요` };
-  return { ok: true, data: { kind: 'new', name } };
-}
 
 const inputSchema = z.object({
   serviceType: z.string(),
@@ -156,8 +134,10 @@ export function validateMenu(
   if (value.description.length > MENU_LIMITS.description)
     errors.description = `상세 설명은 ${MENU_LIMITS.description}자까지 쓸 수 있어요`;
 
-  const designer = checkDesigner(value.designer ?? NO_DESIGNER);
-  if (!designer.ok) errors.designer = designer.message;
+  // 고른 디자이너가 그 샵의 보이는 디자이너인지는 서버가 저장할 때 본다(menu-store)
+  const designer = value.designer ?? NO_DESIGNER;
+  if (designer.kind === 'pick' && !isUuid(designer.id))
+    errors.designer = '디자이너를 다시 골라 주세요';
 
   const options = validateExtraOptions(value.extraOptions ?? []);
   if (!options.ok) {
@@ -175,7 +155,7 @@ export function validateMenu(
       listPrice: price,
       durationMinutes: value.durationMinutes,
       description: value.description || null,
-      designer: designer.ok ? designer.data : NO_DESIGNER,
+      designer,
       extraOptions: options.ok ? options.data : [],
     },
   };

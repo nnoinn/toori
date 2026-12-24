@@ -26,7 +26,7 @@ export type SlotListItem = {
   badges: SlotBadgeKind[];
 };
 
-/** 시간대 매물 카드 한 줄(#308). 누르면 시간대 상세(/windows/[windowId])에서 서비스와 시작 시각을 고른다 */
+/** 시간대 매물 카드 한 줄(#308). 누르면 시간대 상세(/windows/[windowId])에서 서비스와 시작 시각을 고른다. 배지는 없다(badges.ts) */
 export type WindowListItem = {
   kind: 'window';
   windowId: string;
@@ -47,8 +47,6 @@ export type WindowListItem = {
   minSalePrice: number;
   imageUrl: string | null;
   distanceMeters: number | null;
-  /** 가장 빠른 시작이 임박이면 imminent(badges.ts windowBadges). 신규 고객 전용 배지는 붙이지 않는다(#459) */
-  badges: SlotBadgeKind[];
 };
 
 export type ListItem = SlotListItem | WindowListItem;

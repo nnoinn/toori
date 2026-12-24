@@ -1,7 +1,7 @@
 // 매물 상세의 '시술 정보' 칸. 원장님 메뉴 수정 화면 옆 미리보기(#839)도 이 부품을 그대로 쓰도록 손님 화면 폴더 밖에 둔다.
 // 그리는 부분만 있고, DB 조회는 손님 화면 폴더(slots/[slotId]/page.tsx·queries.ts)에 있다.
 import { Price } from '@/components/ui/price';
-import { formatDuration } from '@/lib/format';
+import { formatDuration, formatWon } from '@/lib/format';
 
 import { DetailSection } from './detail-parts';
 import type { SlotDetail } from '@/app/(customer)/(tabs)/slots/[slotId]/types';
@@ -16,13 +16,16 @@ type MenuInfoSectionProps = {
   listPrice: number;
   /** 판매가(할인가) */
   salePrice: number;
-  /** 할인율(%) */
+  /**
+   * 할인율(%). 0이면 할인율과 줄 그은 정가 없이 정가만 보여 준다(원장님 메뉴 수정 화면 옆 미리보기, #839).
+   * 손님이 보는 매물은 할인율이 10% 이상이라 늘 할인율·판매가·줄 그은 정가다
+   */
   discountRate: number;
 };
 
 /**
  * 매물 상세의 '시술 정보' 칸: 시술·서비스 종류·걸리는 시간·가격 표와 그 아래 원장님이 쓴 시술 설명.
- * 설명이 없으면 아직 쓰지 않았다는 안내를 보여 준다
+ * 설명이 없으면 아직 쓰지 않았다는 안내를 보여 준다. 할인율이 0이면(메뉴 미리보기) 가격은 정가만이다
  */
 export function MenuInfoSection({
   menu,
@@ -42,12 +45,17 @@ export function MenuInfoSection({
         <dd>{duration || '정보 없음'}</dd>
         <dt className="text-muted-foreground">가격</dt>
         <dd>
-          <Price
-            listPrice={listPrice}
-            salePrice={salePrice}
-            discountRate={discountRate}
-            size="sm"
-          />
+          {discountRate === 0 ? (
+            // 판매가와 같은 글자 모양(Price의 sm)으로 정가 하나만
+            <span className="text-base font-bold">{formatWon(listPrice)}</span>
+          ) : (
+            <Price
+              listPrice={listPrice}
+              salePrice={salePrice}
+              discountRate={discountRate}
+              size="sm"
+            />
+          )}
         </dd>
       </dl>
       {menu.description ? (

@@ -1,4 +1,4 @@
-// 관심 동네·관심 샵 새 매물 알림 보내기 (C-601·C-209, W17 ②). 고객·매물 읽기와 notify는 가짜로 바꾼다.
+// 관심 동네·팔로우한 샵 새 매물 알림 보내기 (C-601·C-209, W17 ②). 고객·매물 읽기와 notify는 가짜로 바꾼다.
 // 어떤 고객과 매물을 고르는지는 digest-store.db.test.ts가 본다.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -110,14 +110,14 @@ describe('digestMessage', () => {
     expect(message?.url).toBe('/home/list?region=41273');
   });
 
-  it('관심 샵 매물만 있으면 관심 샵, 관심 동네와 같이 있으면 둘 다 쓰고 관심 화면 [샵 보기] 탭으로 간다', () => {
+  it('팔로우한 샵 매물만 있으면 팔로우한 샵, 관심 동네와 같이 있으면 둘 다 쓰고 관심 화면 [샵 보기] 탭으로 간다', () => {
     const onlyFavorite = slot({ ...DANWON, inArea: false, favorite: true });
     expect(digestMessage([onlyFavorite])).toMatchObject({
-      title: '(광고) 투리 · 관심 샵에 새 매물 1개가 올라왔어요',
+      title: '(광고) 투리 · 팔로우한 샵에 새 매물 1개가 올라왔어요',
       url: '/home/favorites?tab=shops',
     });
     expect(digestMessage([onlyFavorite, slot()])).toMatchObject({
-      title: '(광고) 투리 · 관심 샵과 상록구에 새 매물 2개가 올라왔어요',
+      title: '(광고) 투리 · 팔로우한 샵과 상록구에 새 매물 2개가 올라왔어요',
       url: '/home/favorites?tab=shops',
     });
   });
@@ -147,6 +147,15 @@ describe('sendSlotDigest', () => {
     expect(await sendSlotDigest(db, NOW)).toMatchObject({ sent: 1, expired: 3 });
     // 11/12 13:00에서 90일 전(8/14 13:00)
     expect(state.expiredBefore).toEqual([new Date('2026-08-14T04:00:00.000Z')]);
+  });
+
+  it('전체 점검(A-117)으로 쉰 차례가 있으면 그 차례의 24시간 전부터 지금까지 게시된 매물을 모은다', async () => {
+    state.customers = [{ customerId: 'c-1', userId: 'u-1' }];
+    // 어제 오후 1시 차례를 쉬었다
+    await sendSlotDigest(db, NOW, { dueAt: new Date('2026-11-11T04:00:00.000Z') });
+    expect(state.slotReads).toEqual([
+      { customerId: 'c-1', since: new Date('2026-11-10T04:00:00.000Z'), now: NOW },
+    ]);
   });
 
   it('오늘 받을 고객마다 24시간 안에 게시된 매물을 모아 하루 한 번 키로 보내고, 매물이 없는 고객은 건너뛴다', async () => {

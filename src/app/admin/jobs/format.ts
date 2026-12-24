@@ -1,7 +1,9 @@
 // 예약 작업 화면(#373 ⑥)의 이름표와 표시 모양. 화면 코드에서만 쓴다.
 
 import { CRON_JOBS, type CronJob } from '@/db/schema';
+import { isPaused } from '@/server/cron/paused';
 import type {
+  BusinessDocWaitsRunSummary,
   ConditionAlertsRunSummary,
   PaymentsSweepSummary,
   RemindersSummary,
@@ -23,6 +25,7 @@ export const CRON_JOB_LABELS: Record<CronJob, string> = {
   'slot-digest': '새 매물 알림',
   'weekly-suggest': '주간 매물 권유',
   'condition-alerts': '조건 알림',
+  'business-doc-waits': '등록증 다시 가리기',
 };
 
 /** 언제 도는지(src/db/cron/*.sql, 한국 시간) */
@@ -33,6 +36,7 @@ export const CRON_JOB_SCHEDULES: Record<CronJob, string> = {
   'slot-digest': '매일 오후 1시',
   'weekly-suggest': '매주 월요일 오전 10시',
   'condition-alerts': '5분마다',
+  'business-doc-waits': '10분마다',
 };
 
 export const CRON_STATE_LABELS: Record<CronJobState, string> = {
@@ -153,7 +157,7 @@ function rawView(summary: unknown): SummaryView {
   return { kind: 'raw', text: JSON.stringify(summary) };
 }
 
-const ORDER_LABELS: CountLabels<PaymentsSweepSummary['orders']> = {
+const ORDER_LABELS: CountLabels<NonNullable<PaymentsSweepSummary['orders']>> = {
   checked: count('확인', '건'),
   confirmed: count('예약 확정', '건'),
   autoCancelled: count('자동 취소', '건'),
@@ -163,7 +167,7 @@ const ORDER_LABELS: CountLabels<PaymentsSweepSummary['orders']> = {
   left: count('다음에 다시', '건'),
 };
 
-const CANCEL_LABELS: CountLabels<PaymentsSweepSummary['cancels']> = {
+const CANCEL_LABELS: CountLabels<NonNullable<PaymentsSweepSummary['cancels']>> = {
   checked: count('확인', '건'),
   finished: count('환불 끝냄', '건'),
   cleared: count('진행 중 표시 지움', '건'),
@@ -254,6 +258,11 @@ const SETTLEMENT_LABELS: CountLabels<Omit<SettlementDone, 'status' | 'payoutDate
 };
 
 const PAYMENTS_SWEEP_GROUPS: Groups<PaymentsSweepSummary> = {
+  paused: {
+    title: '서비스 점검',
+    read: (value) =>
+      value === true ? [{ text: '주문·취소 정리를 쉬었어요', failed: false }] : null,
+  },
   orders: { title: '주문', read: (value) => countParts(value, ORDER_LABELS) },
   cancels: { title: '진행 중 취소·무효', read: (value) => countParts(value, CANCEL_LABELS) },
   windowHolds: {
@@ -330,6 +339,16 @@ const CONDITION_ALERT_LABELS: CountLabels<ConditionAlertsRunSummary> = {
   failed: failure('보내기 실패', '건'),
 };
 
+const BUSINESS_DOC_WAIT_LABELS: CountLabels<BusinessDocWaitsRunSummary> = {
+  tried: count('다시 확인', '개'),
+  finished: count('확인 끝', '개'),
+  waiting: count('더 기다림', '개'),
+  // 가리지 못해 파일을 지우고 원장님에게 다시 발급해 달라고 알린 것이다. 작업이 실패한 것이 아니다
+  gaveUp: count('다시 받아야 함', '개'),
+  dropped: count('안 쓰는 파일 지움', '개'),
+  failed: failure('처리 실패', '건'),
+};
+
 /** 지급일 "2026-11-26" → "11월 26일". 모양이 다르면 그대로 */
 function payoutDateLabel(value: unknown): string {
   const text = String(value);
@@ -363,6 +382,10 @@ function settlementView(summary: unknown): SummaryView {
 /** 처리 개수 칸. 실패했거나 도는 중이라 결과가 없으면 none */
 export function summaryView(job: CronJob, summary: unknown): SummaryView {
   if (summary === null || summary === undefined) return { kind: 'none' };
+  if (isPaused(summary)) {
+    const parts = [{ text: '서비스 점검 중이라 쉬었어요', failed: false }];
+    return { kind: 'lines', lines: [{ title: null, parts }] };
+  }
   switch (job) {
     case 'payments-sweep':
       return groupLines(summary, PAYMENTS_SWEEP_GROUPS);
@@ -376,5 +399,7 @@ export function summaryView(job: CronJob, summary: unknown): SummaryView {
       return singleLineView(summary, WEEKLY_SUGGEST_LABELS);
     case 'condition-alerts':
       return singleLineView(summary, CONDITION_ALERT_LABELS);
+    case 'business-doc-waits':
+      return singleLineView(summary, BUSINESS_DOC_WAIT_LABELS);
   }
 }

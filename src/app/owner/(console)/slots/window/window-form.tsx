@@ -9,6 +9,7 @@
 // [등록하기]는 강규민 createSlotWindows로 저장한다. 서버가 시각·영업시간·겹침·메뉴·할인율을 다시 확인하고 할인가를 계산한다.
 
 import { useMemo, useState, useTransition } from 'react';
+import { cn } from 'cn';
 import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
@@ -20,11 +21,13 @@ import { createSlotWindows } from '@/server/slot-windows/actions';
 import type { LastWindowSettings } from '@/server/slot-windows/types';
 
 import { weekdayOfKey } from '../calendar-days';
+import type { DesignerPick } from '../designer-filter';
 import { useFreshAfterLeave } from '../fresh-after-leave';
 import { dateKeyLabel, SlotDateCalendar } from '../slot-date-calendar';
 import type { SlotMenuOption } from '../slot-form';
 import { canOpenStep, StepNav } from '../slot-form-steps';
 import { groupByKstDate, startCandidates } from '../slot-time';
+import { STEP_ACTION_BAR_SCROLL, StepActionBar } from '../step-action-bar';
 import { dayCells, daySpans, rangesSummary, selectedRanges, spanLabel } from './window-cells';
 import { applyRateToAll, fittingMenuIds, prefillFromLast, windowDraftInput } from './window-draft';
 import {
@@ -43,7 +46,7 @@ const WINDOW_STEPS = ['시간', '서비스', '할인율', '확인'] as const;
 type WindowFormProps = {
   shopId: string;
   /** 처음에 골라 둘 디자이너 이름(디자이너 더하기 흐름의 [이 디자이너로 매물 올리기], S-414). 없으면 전체 */
-  initialDesigners?: string[];
+  initialDesigners?: DesignerPick;
 
   nowIso: string;
   /** 샵 영업시간(O2). 입력하지 않은 요일은 하루 전체를 보여준다 */
@@ -64,7 +67,7 @@ export function WindowForm(props: WindowFormProps) {
 
 function WindowFormBody({
   shopId,
-  initialDesigners = [],
+  initialDesigners = null,
   nowIso,
   businessHours,
   menus,
@@ -90,8 +93,8 @@ function WindowFormBody({
   // ② 고른 서비스(메뉴 id). 시간을 줄여서 안 들어가게 된 서비스는 남겨 두되 고른 것으로 보지 않는다(fittingMenuIds)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(prefill.chosen);
   const [rates, setRates] = useState<Record<string, DiscountRate>>(prefill.rates);
-  // ② 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 이름. 빈 목록이면 전체. 단계를 오가도 남게 여기 둔다
-  const [designers, setDesigners] = useState<string[]>(initialDesigners);
+  // ② 디자이너 고르기(S-110, 펼치는 이름 목록)에서 고른 디자이너. 처음은 전체이거나 주소로 받은 디자이너다(S-414 더하기 흐름). 단계를 오가도 남게 여기 둔다
+  const [designers, setDesigners] = useState<DesignerPick>(initialDesigners);
   const [newCustomerOnly, setNewCustomerOnly] = useState(prefill.newCustomerOnly);
   // 지난번 설정을 채워 열었는지(② 안내). 하나 더 올릴 때는 지금 값을 그대로 쓰므로 끈다
   const [prefilled, setPrefilled] = useState(prefill.chosen.size > 0);
@@ -178,7 +181,7 @@ function WindowFormBody({
   if (saved) return <SavedWindowsCard saved={saved} onAgain={startOver} />;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className={cn('flex flex-col gap-4', STEP_ACTION_BAR_SCROLL)}>
       <StepNav
         labels={WINDOW_STEPS}
         step={step}
@@ -250,13 +253,7 @@ function WindowFormBody({
         </div>
       ) : null}
 
-      {message ? (
-        <p role="alert" className="text-sm text-destructive">
-          {message}
-        </p>
-      ) : null}
-
-      <div className="flex justify-end gap-2">
+      <StepActionBar message={message}>
         {step > 1 ? (
           <Button
             type="button"
@@ -282,7 +279,7 @@ function WindowFormBody({
             {pending ? '등록 중…' : '등록하기'}
           </Button>
         )}
-      </div>
+      </StepActionBar>
     </div>
   );
 }

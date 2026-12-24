@@ -3,9 +3,10 @@
 // 원장님 답하기(respondOptionRefund)는 막는 이유, 저장에 넘기는 값(옵션마다 결과·돌려준 옵션 전부·돌려줄 금액), 저장 뒤 환불·거절 알림을 본다.
 // 로그인·DB·시각은 가짜로 바꿔서 DB 없이 돈다. 실제 저장은 option-refund-request-store.db.test.ts가 본다.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
+import type { PausedPeriod } from '@/server/maintenance/extend';
 
 import type {
   OptionRefundRequestRow,
@@ -21,6 +22,7 @@ const state = vi.hoisted(() => ({
   customer: null as unknown,
   owner: null as unknown,
   now: new Date(),
+  periods: [] as PausedPeriod[],
   target: null as OptionRefundRequestTargetRow | null,
   requests: [] as OptionRefundRequestRow[],
   insertError: null as unknown,
@@ -28,6 +30,8 @@ const state = vi.hoisted(() => ({
   answered: true,
   steps: [] as unknown[],
   alerts: [] as unknown[],
+  recorded: [] as unknown[],
+  recordError: null as unknown,
 }));
 
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => state.now }));
@@ -44,6 +48,16 @@ vi.mock('@/db', () => ({
     },
   }),
 }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
+// 예약해 둔 점검(A-117). 답 기한에서 그 시간을 뺀다
+vi.mock('@/server/maintenance/periods', async () => {
+  const { extendDeadline } = await import('@/server/maintenance/extend');
+  return {
+    extendByPauses: async (_db: unknown, from: Date, due: Date) =>
+      extendDeadline(from, due, state.periods),
+  };
+});
 vi.mock('@/lib/db-error', () => ({
   violatedConstraint: (error: unknown) => (error as { constraint?: string }).constraint,
 }));
@@ -51,6 +65,13 @@ vi.mock('@/server/notifications/alerts', () => ({
   notifyOptionRefundRequested: (_db: unknown, input: unknown) => state.alerts.push(input),
   notifyOptionRefundRejected: (_db: unknown, input: unknown) =>
     state.alerts.push(['rejected', input]),
+}));
+// 샵 작업 기록(S-415 MEMBER-18). 저장과 같은 트랜잭션에서 누가 무엇을 했다고 넘기는지만 본다(실제 저장은 shop-actions의 DB 테스트)
+vi.mock('@/server/shop-actions', () => ({
+  recordShopActions: async (tx: unknown, actor: unknown, entries: unknown) => {
+    if (state.recordError) throw state.recordError;
+    state.recorded.push({ tx, actor, entries });
+  },
 }));
 vi.mock('./option-refund-flow', () => ({
   runOptionRequestRefund: async (_db: unknown, requestId: string, now: Date) => {
@@ -140,6 +161,7 @@ function request(values: Partial<OptionRefundRequestRow> = {}): OptionRefundRequ
 }
 
 beforeEach(() => {
+  state.periods = [];
   state.customer = ok(CUSTOMER);
   state.owner = ok(OWNER);
   state.now = NOW;
@@ -155,6 +177,8 @@ beforeEach(() => {
   state.answered = true;
   state.steps = [];
   state.alerts = [];
+  state.recorded = [];
+  state.recordError = null;
 });
 
 describe('getOptionRefundStatus (손님)', () => {
@@ -260,6 +284,20 @@ describe('requestOptionRefund (손님)', () => {
     expect(state.alerts).toEqual([
       { reservationId: RESERVATION, requestId: REQUEST, optionNames: ['기장 추가', '파츠'] },
     ]);
+  });
+
+  it('점검이 예약돼 있으면 그 시간을 빼고 24시간을 준다(A-117, OPS-33)', async () => {
+    state.periods = [
+      {
+        startsAt: new Date('2026-12-15T02:00:00+09:00'),
+        endsAt: new Date('2026-12-15T04:00:00+09:00'),
+      },
+    ];
+    const answerDueAt = new Date('2026-12-15T15:00:00+09:00');
+    expect(
+      await requestOptionRefund({ reservationId: RESERVATION, optionIds: ['opt-long'] }),
+    ).toEqual(ok({ requestId: REQUEST, answerDueAt: answerDueAt.toISOString() }));
+    expect(state.steps).toContainEqual(['insert', 'tx', expect.objectContaining({ answerDueAt })]);
   });
 
   it('신청할 수 없으면 그 이유로 막고 넣지도 알리지도 않는다', async () => {
@@ -603,10 +641,102 @@ describe('respondOptionRefund (원장님 답하기)', () => {
     expect(saved()).toEqual([]);
   });
 
-  it('그 사이 신청이 넘어가 답이 남지 않으면 NOT_PENDING이고 환불을 넣지 않는다', async () => {
+  it('답하면 같은 트랜잭션에서 샵 작업 기록을 한 줄 남긴다. 옵션 이름과 거절 사유는 남기지 않는다(MEMBER-18)', async () => {
+    await respond();
+    expect(state.recorded).toEqual([
+      {
+        tx: 'tx',
+        actor: OWNER,
+        entries: [
+          {
+            action: 'reservation.option_refund',
+            targetId: RESERVATION,
+            detail: {
+              requestId: REQUEST,
+              refundOptionIds: ['opt-clinic'],
+              rejectedOptionCount: 1,
+              refundAmount: 10_000,
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('샵 작업 기록을 남기지 못하면 성공으로 끝내지 않고, 환불도 알림도 하지 않는다(MEMBER-18)', async () => {
+    state.recordError = new Error('기록 실패');
+    await expect(respond()).rejects.toThrow('기록 실패');
+    expect(state.steps.map((step) => (step as string[])[0])).not.toContain('runRefund');
+    expect(state.alerts).toEqual([]);
+  });
+
+  it('그 사이 신청이 넘어가 답이 남지 않으면 NOT_PENDING이고 환불을 넣지 않는다. 작업 기록도 남기지 않는다', async () => {
     state.answered = false;
     expect(await respond()).toMatchObject({ error: { code: 'NOT_PENDING' } });
+    expect(state.recorded).toEqual([]);
     expect(state.steps.map((step) => (step as string[])[0])).not.toContain('addRefund');
     expect(state.alerts).toEqual([]);
+  });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  const respond = (values: Partial<Parameters<typeof respondOptionRefund>[0]> = {}) =>
+    respondOptionRefund({
+      reservationId: RESERVATION,
+      requestId: REQUEST,
+      refundOptionIds: ['opt-clinic'],
+      rejectReason: '기장은 해 드렸어요',
+      ...values,
+    });
+  const names = () => state.steps.map((step) => (step as string[])[0]);
+
+  beforeEach(() => {
+    state.target = target({
+      status: 'completed',
+      visitResult: 'visited',
+      visitRecordedAt: new Date('2026-12-14T12:00:00+09:00'),
+    });
+    state.requests = [
+      request({
+        status: 'pending',
+        answerDueAt: new Date('2026-12-15T11:00:00+09:00'),
+        answeredAt: null,
+        rejectReason: null,
+        items: [
+          { optionId: 'opt-clinic', result: null },
+          { optionId: 'opt-long', result: null },
+        ],
+      }),
+    ];
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['payments_only', 'full'])(
+    '%s이면 하나라도 돌려주는 답은 남기지 않고 신청은 그대로다',
+    async (mode) => {
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      expect(await respond()).toMatchObject({ ok: false, error: { code: 'MAINTENANCE' } });
+      expect(state.steps).toEqual([]);
+      expect(state.alerts).toEqual([]);
+    },
+  );
+
+  it('돈이 움직이지 않는 모두 거절과 손님의 신청은 점검 중에도 받는다', async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
+    expect(await respond({ refundOptionIds: [] })).toMatchObject({
+      ok: true,
+      data: { refundAmount: 0, refundedOptionNames: [] },
+    });
+    expect(names()).toContain('answer');
+    expect(names()).not.toContain('runRefund');
+
+    state.requests = [];
+    state.target = target();
+    expect(
+      await requestOptionRefund({ reservationId: RESERVATION, optionIds: ['opt-clinic'] }),
+    ).toMatchObject({ ok: true });
   });
 });

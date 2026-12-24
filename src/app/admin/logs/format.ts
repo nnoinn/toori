@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { formatKst, kstToUtc } from '@/lib/time';
 
 import { slotDetailHref, windowDetailHref } from '../reservations/format';
+import { PRICE_RAISES_PATH } from '../shops/price-raises/format';
 
 /** 탭: 처리 기록(admin_actions) / 열람 기록(admin_access_logs). 주소 ?tab= 값 */
 export const LOG_TABS = ['actions', 'access'] as const;
@@ -61,6 +62,10 @@ export const ACTION_LABELS: Record<string, string> = {
   'shop.publish_resume': '게시 다시 열기',
   // 활동이 줄어든 샵에 운영자가 연락한 표시(A-112). 메모는 선택이다
   'shop.contacted': '연락함',
+  // 신고·분쟁 때 디자이너·매니저의 샵 연결을 끊음(S-415, MEMBER-19)
+  'shop_member.disconnect': '계정 연결 끊기',
+  // 정가를 올린 직후 매물을 올린 메뉴를 운영자가 확인한 표시(A-113). 메모는 선택이다
+  'menu.price_raise_check': '정가 확인함',
   'slot.force_close': '운영자 마감',
   'notification.resend': '알림 다시 보내기',
   'notification.target_send': '대상 알림 보내기',
@@ -76,6 +81,12 @@ export const ACTION_LABELS: Record<string, string> = {
   'ad.update': '광고 고치기',
   'ad.enable': '광고 켜기',
   'ad.disable': '광고 끄기',
+  // 서비스 점검(A-117). 메모는 점검 종류와 시각이다
+  'maintenance.schedule': '점검 예약',
+  'maintenance.start': '점검 지금 시작',
+  'maintenance.end': '점검 지금 끝내기',
+  'maintenance.cancel': '점검 예약 취소',
+  'maintenance.change_end': '점검 끝 시각 바꾸기',
 };
 
 /** 열람 기록의 한 일(admin_access_logs.action) */
@@ -92,9 +103,11 @@ export const TARGET_TYPE_LABELS: Record<string, string> = {
   dispute: '이의제기',
   customer: '고객',
   owner: '원장님',
+  shop_member: '연결된 계정',
   settlement: '정산',
   slot: '매물',
   slot_window: '시간대 매물',
+  menu: '메뉴',
   notification: '알림',
   target_notification: '대상 알림',
   order: '주문',
@@ -102,6 +115,7 @@ export const TARGET_TYPE_LABELS: Record<string, string> = {
   notice: '공지',
   inquiry: '문의',
   ad: '광고',
+  maintenance: '서비스 점검',
   list: '목록',
 };
 
@@ -125,6 +139,12 @@ export type TargetNames = {
   slotStartAt?: Date | null;
   windowShopName?: string | null;
   windowStartAt?: Date | null;
+  /** 샵에 연결된 계정(shop_member) 대상(S-415 연결 끊기). 처리 기록만 채운다 */
+  memberShopName?: string | null;
+  memberName?: string | null;
+  /** 메뉴(menu) 대상(A-113 정가 확인함). 처리 기록만 채운다 */
+  menuShopName?: string | null;
+  menuName?: string | null;
 };
 
 /** 대상 이름. 예: 샵 이름, 예약번호, 회원 이름, "샵 이름 11/19 정산". 없으면(목록·지운 대상) null */
@@ -140,6 +160,10 @@ export function targetLabel(targetType: string, names: TargetNames): string | nu
       return names.customerName;
     case 'owner':
       return names.ownerName;
+    case 'shop_member':
+      return names.memberShopName && names.memberName
+        ? `${names.memberShopName} · ${names.memberName}`
+        : null;
     case 'settlement':
       return names.settlementShopName && names.settlementPayoutDate
         ? `${names.settlementShopName} ${names.settlementPayoutDate} 정산`
@@ -152,17 +176,28 @@ export function targetLabel(targetType: string, names: TargetNames): string | nu
       return names.windowShopName && names.windowStartAt
         ? `${names.windowShopName} ${formatKst(names.windowStartAt)} 시간대`
         : null;
+    case 'menu':
+      return names.menuShopName && names.menuName
+        ? `${names.menuShopName} ${names.menuName}`
+        : null;
     default:
       return null;
   }
 }
 
 /** 대상의 운영자 화면 주소. 화면이 없는 종류(원장님·목록 등)는 null */
-export function targetHref(targetType: string, targetId: string | null): string | null {
+export function targetHref(
+  targetType: string,
+  targetId: string | null,
+  /** 연결된 계정(shop_member)이 있던 샵. 계정 화면이 따로 없어서 그 샵 상세를 연다 */
+  memberShopId: string | null = null,
+): string | null {
   if (!targetId) return null;
   switch (targetType) {
     case 'shop':
       return `/admin/shops/${targetId}`;
+    case 'shop_member':
+      return memberShopId ? `/admin/shops/${memberShopId}` : null;
     case 'reservation':
       return `/admin/reservations/${targetId}`;
     case 'dispute':
@@ -177,12 +212,16 @@ export function targetHref(targetType: string, targetId: string | null): string 
       return slotDetailHref(targetId);
     case 'slot_window':
       return windowDetailHref(targetId);
+    case 'menu':
+      return PRICE_RAISES_PATH;
     case 'notice':
       return '/admin/notices';
     case 'inquiry':
       return `/admin/inquiries/${targetId}`;
     case 'ad':
       return '/admin/ads';
+    case 'maintenance':
+      return '/admin/maintenance';
     default:
       return null;
   }

@@ -9,7 +9,6 @@ import { and, asc, eq, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm'
 
 import { getDb } from '@/db';
 import { designers, menus, shops } from '@/db/schema';
-import { ensureDesignersByName } from '@/server/designers/by-name';
 import type { ExtraOption, ShopCategory } from '@/server/policy';
 import { lockShopRow } from '@/server/slots/same-time';
 
@@ -90,8 +89,7 @@ function menuColumns(values: MenuValues) {
  * - 정하지 않음: 둘 다 null
  * - 목록에서 고른 디자이너: 그 샵의 보이는 디자이너만 받고 지금 이름을 같이 저장한다.
  *   메뉴를 고칠 때 지금 디자이너(keepId)를 그대로 두면 숨긴 디자이너여도 받는다(숨긴 메뉴의 값만 고쳐도 다시 보이지 않게)
- * - 새 디자이너: 이름으로 찾거나 만든다(by-name.ts. 같은 이름의 보이는 디자이너가 있으면 그 사람, 숨긴 디자이너뿐이면 다시 보이게)
- * 받을 수 없는 디자이너가 하나라도 있으면 아무것도 만들지 않고 그 줄 번호를 돌려준다.
+ * 디자이너를 만들지는 않는다(설정 > 디자이너에서 먼저 만든다, #933). 받을 수 없는 디자이너가 하나라도 있으면 그 줄 번호를 돌려준다.
  * 샵 줄을 먼저 잠근다. 디자이너 숨기기도 샵 줄을 잠그므로, 확인한 디자이너가 저장 전에 숨겨지지 않는다
  */
 async function resolveDesigners(
@@ -100,50 +98,39 @@ async function resolveDesigners(
   choices: readonly MenuDesignerChoice[],
   keepId: string | null = null,
 ): Promise<{ ok: true; columns: DesignerColumns[] } | MenuDesignerMissing> {
-  if (choices.every((choice) => choice.kind === 'none')) {
+  const pickedIds = [
+    ...new Set(choices.flatMap((choice) => (choice.kind === 'pick' ? [choice.id] : []))),
+  ];
+  if (pickedIds.length === 0) {
     return { ok: true, columns: choices.map(() => NO_DESIGNER_COLUMNS) };
   }
   await lockShopRow(db, shopId);
 
-  const pickedIds = [
-    ...new Set(choices.flatMap((choice) => (choice.kind === 'pick' ? [choice.id] : []))),
-  ];
   const picked = new Map<string, string>();
-  if (pickedIds.length > 0) {
-    const rows = await db
-      .select({ id: designers.id, name: designers.name, hiddenAt: designers.hiddenAt })
-      .from(designers)
-      .where(and(eq(designers.shopId, shopId), inArray(designers.id, pickedIds)))
-      .for('share');
-    for (const row of rows) {
-      if (row.hiddenAt === null || row.id === keepId) picked.set(row.id, row.name);
-    }
+  const rows = await db
+    .select({ id: designers.id, name: designers.name, hiddenAt: designers.hiddenAt })
+    .from(designers)
+    .where(and(eq(designers.shopId, shopId), inArray(designers.id, pickedIds)))
+    .for('share');
+  for (const row of rows) {
+    if (row.hiddenAt === null || row.id === keepId) picked.set(row.id, row.name);
   }
   const missing = choices.flatMap((choice, row) =>
     choice.kind === 'pick' && !picked.has(choice.id) ? [row] : [],
   );
   if (missing.length > 0) return { ok: false, code: 'DESIGNER_NOT_FOUND', rows: missing };
 
-  const created = await ensureDesignersByName(
-    db,
-    shopId,
-    choices.flatMap((choice) => (choice.kind === 'new' ? [choice.name] : [])),
+  const columns = choices.map((choice): DesignerColumns =>
+    choice.kind === 'none'
+      ? NO_DESIGNER_COLUMNS
+      : { designerName: picked.get(choice.id) ?? null, designerId: choice.id },
   );
-  const columns = choices.map((choice): DesignerColumns => {
-    if (choice.kind === 'none') return NO_DESIGNER_COLUMNS;
-    if (choice.kind === 'pick') {
-      return { designerName: picked.get(choice.id) ?? null, designerId: choice.id };
-    }
-    const id = created.get(choice.name);
-    if (!id) throw new Error('디자이너를 만들지 못했어요');
-    return { designerName: choice.name, designerId: id };
-  });
   return { ok: true, columns };
 }
 
 /**
  * 메뉴를 보이는 목록 맨 뒤에 더한다. 고른 디자이너는 이름·id를 같이 저장한다(resolveDesigners).
- * 디자이너를 만들 수 있어서 트랜잭션 안에서 부른다(insertMenus·updateMenu도 같다)
+ * 확인한 디자이너가 저장 전에 숨겨지지 않게 트랜잭션 안에서 부른다(insertMenus·updateMenu도 같다)
  */
 export async function insertMenu(
   db: Db,
@@ -193,7 +180,7 @@ export async function insertMenus(
 }
 
 /**
- * 메뉴를 고친다. 그 샵의 메뉴가 아니면 MENU_NOT_FOUND이고 디자이너도 만들지 않는다.
+ * 메뉴를 고친다. 그 샵의 메뉴가 아니면 MENU_NOT_FOUND이다.
  * 같은 줄을 고치므로(update) 정가가 바뀌면 DB 트리거가 정가 변경 기록(menu_price_changes, A-113)을 남긴다.
  * 지웠다 새로 넣는 방식으로 바꾸면 기록이 빠진다.
  * 샵 줄을 먼저 잠근다. 매물을 올릴 때도 샵 줄 다음에 메뉴 줄을 잠가서 서로 기다리다 멈추지 않는다

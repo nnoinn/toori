@@ -29,6 +29,8 @@ export const SHOP_REVIEW_ISSUE_CODES = [
   'resident_number_not_masked',
   // 🟡 뒷자리를 가렸는지 AI로 확인하지 못함. 운영자가 등록증을 열어 본다
   'resident_number_unchecked',
+  // 한도·AI 오류로 뒷자리를 아직 확인하지 못해 '가리기 대기'로 둠. 가릴 때까지 등록증을 열거나 승인하지 못한다(#907)
+  'resident_number_waiting',
   'ai_failed',
   'ai_limit',
   'nts_unavailable',
@@ -46,8 +48,8 @@ export type ShopReviewIssueCode = (typeof SHOP_REVIEW_ISSUE_CODES)[number];
 /** 심사에 쓰는 값. 등록증 읽기 결과와, 신청을 저장한 뒤 DB에서 읽고 센 값 */
 export type ShopReviewFacts = {
   doc: BusinessDocRead;
-  /** 등록증의 주민등록번호 뒷자리를 가린 결과 */
-  residentNumber: ResidentNumberResult;
+  /** 등록증의 주민등록번호 뒷자리를 가린 결과. waiting은 아직 확인하지 못해 '가리기 대기'로 둔 것 */
+  residentNumber: ResidentNumberResult | 'waiting';
   applied: AppliedBusinessInfo;
   /** 국세청 진위확인 결과(shops.nts_check). 비어 있으면 확인 안 함(키가 없는 개발·미리보기) */
   ntsCheck: string | null;
@@ -70,6 +72,7 @@ export function collectShopReviewIssues(facts: ShopReviewFacts): ShopReviewIssue
   const issues = facts.doc.ok ? compareBusinessDoc(facts.doc, facts.applied) : [facts.doc.issue];
   if (facts.residentNumber === 'failed') issues.push({ code: 'resident_number_not_masked' });
   if (facts.residentNumber === 'unchecked') issues.push({ code: 'resident_number_unchecked' });
+  if (facts.residentNumber === 'waiting') issues.push({ code: 'resident_number_waiting' });
   if (facts.ntsCheck !== 'verified') issues.push({ code: 'nts_unavailable' });
   if (facts.sameBusinessShopCount > 0) {
     issues.push({ code: 'same_business_shops', count: facts.sameBusinessShopCount });

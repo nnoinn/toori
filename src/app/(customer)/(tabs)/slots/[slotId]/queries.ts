@@ -5,10 +5,10 @@
 
 import 'server-only';
 
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
-import { shopImages, shops, slots } from '@/db/schema';
+import { designers, shopImages, shops, slots } from '@/db/schema';
 import { isHeldByMe, isHeldByOther, slotBadges } from '@/features/map/slot-list/badges';
 import { shopImageUrl } from '@/features/map/slot-list/image-url';
 import { getSlotStatus, type SlotStatus } from '@/features/slot-status/slot-status';
@@ -60,6 +60,12 @@ export async function selectSlotDetail(
       menuDescription: slots.menuDescription,
       durationMinutes: slots.durationMinutes,
       designerName: slots.designerName,
+      // 매물 디자이너의 프로필(C-312). 숨긴 디자이너는 붙이지 않아 이름만 보인다
+      designerId: designers.id,
+      designerProfileName: designers.name,
+      designerTitle: designers.title,
+      designerIntro: designers.intro,
+      designerPhotoPath: designers.photoPath,
       extraOptions: slots.extraOptions,
       shopId: shops.id,
       shopName: shops.name,
@@ -77,6 +83,14 @@ export async function selectSlotDetail(
     })
     .from(slots)
     .innerJoin(shops, eq(shops.id, slots.shopId))
+    .leftJoin(
+      designers,
+      and(
+        eq(designers.id, slots.designerId),
+        eq(designers.shopId, slots.shopId),
+        isNull(designers.hiddenAt),
+      ),
+    )
     .where(
       and(
         eq(slots.id, query.slotId),
@@ -111,6 +125,17 @@ export async function selectSlotDetail(
       designerName: row.designerName,
       extraOptions: row.extraOptions,
     },
+    // 왼쪽 붙이기(left join)라 둘 다 있을 때만 보이는 디자이너다
+    designer:
+      row.designerId && row.designerProfileName
+        ? {
+            designerId: row.designerId,
+            name: row.designerProfileName,
+            title: row.designerTitle,
+            intro: row.designerIntro,
+            photoUrl: shopImageUrl(row.designerPhotoPath),
+          }
+        : null,
     shopCategory: categoryLabel(row.category),
     sigunguCode: row.sigunguCode,
     shop: {

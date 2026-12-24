@@ -78,7 +78,7 @@ async function owner(
 function filter(patch: Partial<TargetFilter>): TargetFilter {
   return {
     audience: 'customer',
-    accountId: null,
+    accountIds: null,
     kind: 'info',
     regionCodes: [],
     categories: [],
@@ -160,23 +160,23 @@ describeDb('대상 지정 알림 받을 사람 (실제 DB)', () => {
       const pending = await owner(tx, { status: 'pending' });
       const goneOwner = await owner(tx, { status: 'approved' }, { withdrawn: true });
 
-      expect(await selectTargetRecipients(tx, filter({ accountId: one.customerId }), ALL)).toEqual([
-        one.userId,
-      ]);
-      expect(await selectTargetRecipients(tx, filter({ accountId: gone.customerId }), ALL)).toEqual(
-        [],
-      );
+      expect(
+        await selectTargetRecipients(tx, filter({ accountIds: [one.customerId] }), ALL),
+      ).toEqual([one.userId]);
+      expect(
+        await selectTargetRecipients(tx, filter({ accountIds: [gone.customerId] }), ALL),
+      ).toEqual([]);
       expect(
         await selectTargetRecipients(
           tx,
-          filter({ audience: 'owner', accountId: pending.ownerId }),
+          filter({ audience: 'owner', accountIds: [pending.ownerId] }),
           ALL,
         ),
       ).toEqual([pending.userId]);
       expect(
         await selectTargetRecipients(
           tx,
-          filter({ audience: 'owner', accountId: goneOwner.ownerId }),
+          filter({ audience: 'owner', accountIds: [goneOwner.ownerId] }),
           ALL,
         ),
       ).toEqual([]);
@@ -184,11 +184,43 @@ describeDb('대상 지정 알림 받을 사람 (실제 DB)', () => {
       expect(
         await selectTargetRecipients(
           tx,
-          filter({ audience: 'owner', accountId: one.customerId }),
+          filter({ audience: 'owner', accountIds: [one.customerId] }),
           ALL,
         ),
       ).toEqual([]);
-      expect(await countTargetRecipients(tx, filter({ accountId: one.customerId }))).toBe(1);
+      expect(await countTargetRecipients(tx, filter({ accountIds: [one.customerId] }))).toBe(1);
+    });
+  });
+
+  it('여러 계정: 고른 계정만 받고, 탈퇴한 계정과 광고성에 동의하지 않은 고객은 빠진다. 고르지 않은 사람은 받지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const agreed = await customer(tx, { marketing: 'on' });
+      const noConsent = await customer(tx);
+      const gone = await customer(tx, { marketing: 'on', withdrawn: true });
+      const notChosen = await customer(tx, { marketing: 'on' });
+      const accountIds = [agreed, noConsent, gone].map((c) => c.customerId);
+      const info = filter({ accountIds });
+      const ad = filter({ kind: 'ad', accountIds });
+
+      const infoIds = await selectTargetRecipients(tx, info, ALL);
+      expect(new Set(infoIds)).toEqual(new Set([agreed.userId, noConsent.userId]));
+      expect(infoIds).not.toContain(notChosen.userId);
+      expect(await countTargetRecipients(tx, info)).toBe(2);
+      expect(await selectTargetRecipients(tx, ad, ALL)).toEqual([agreed.userId]);
+      expect(await countTargetRecipients(tx, ad)).toBe(1);
+
+      const pending = await owner(tx, { status: 'pending' });
+      const approved = await owner(tx, { status: 'approved' });
+      const goneOwner = await owner(tx, { status: 'approved' }, { withdrawn: true });
+      await owner(tx, { status: 'approved' });
+      const owners = filter({
+        audience: 'owner',
+        accountIds: [pending, approved, goneOwner].map((o) => o.ownerId),
+      });
+      expect(new Set(await selectTargetRecipients(tx, owners, ALL))).toEqual(
+        new Set([pending.userId, approved.userId]),
+      );
+      expect(await countTargetRecipients(tx, owners)).toBe(2);
     });
   });
 

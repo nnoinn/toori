@@ -115,4 +115,25 @@ describeDb('사업자 정보 수정 저장 (실제 DB)', () => {
       expect(payout.pgSellerStatus).toBe('approved');
     });
   });
+
+  it("새 등록증만 바꿨는데 '가리기 대기'로 받았으면 샵은 그대로 두고 작업 기록만 남긴다(#907)", async () => {
+    await withRollback(async (tx) => {
+      const shop = await shopWithPayout(tx);
+      const [before] = await tx.select().from(shops).where(eq(shops.id, shop.shopId));
+      await saveBusinessUpdate(tx as unknown as Db, {
+        shopId: shop.shopId,
+        adminId: await createTestUser(tx),
+        values: {},
+        changed: ['businessDocPath'],
+        docWaiting: true,
+        reason: '12/21 카카오톡 문의',
+      });
+      expect((await tx.select().from(shops).where(eq(shops.id, shop.shopId)))[0]).toEqual(before);
+      const [action] = await tx
+        .select({ memo: adminActions.memo })
+        .from(adminActions)
+        .where(eq(adminActions.targetId, shop.shopId));
+      expect(action.memo).toBe('12/21 카카오톡 문의 (바꾼 항목: 사업자등록증(가리기 대기))');
+    });
+  });
 });

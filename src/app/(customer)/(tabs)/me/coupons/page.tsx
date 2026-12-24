@@ -8,7 +8,6 @@ import { EmptyState, ErrorState } from '@/components/ui/state';
 import { formatWon } from '@/lib/format';
 import { SITE_NAME } from '@/lib/site';
 import { getRequestNow } from '@/lib/request-time';
-import { formatKst } from '@/lib/time';
 import { ensureCustomerPage } from '@/server/auth';
 import type { MyCoupon } from '@/server/coupons';
 import { getMyCoupons } from '@/server/coupons/coupons';
@@ -22,6 +21,7 @@ import {
   COUPON_BOX_EMPTY_HELP,
   COUPON_BOX_PATH,
   couponDaysLeft,
+  couponLastDayText,
   couponLeftText,
 } from './coupon-box-rules';
 
@@ -80,7 +80,7 @@ async function CouponBoxContent() {
   );
 }
 
-/** 쿠폰 한 장: 왼쪽 금액, 점선, 오른쪽 기한과 남은 날(가까우면 빨간 글씨) */
+/** 쿠폰 한 장: 왼쪽 금액, 점선, 오른쪽 기한(마지막 날만, 12/19 회의)과 남은 날(가까우면 빨간 글씨) */
 function CouponCard({ coupon, now }: { coupon: MyCoupon; now: Date }) {
   const left = couponLeftText(couponDaysLeft(coupon.expiresAt, now));
   return (
@@ -92,7 +92,7 @@ function CouponCard({ coupon, now }: { coupon: MyCoupon; now: Date }) {
       <div className="flex min-w-0 flex-1 flex-col justify-center gap-1 p-4">
         <span className="font-semibold">{SITE_NAME} 쿠폰</span>
         <span className="text-sm">
-          {formatKst(new Date(coupon.expiresAt))}까지 ·{' '}
+          {couponLastDayText(coupon.expiresAt)}까지 ·{' '}
           <span
             className={cn(left.soon ? 'font-semibold text-destructive' : 'text-muted-foreground')}
           >

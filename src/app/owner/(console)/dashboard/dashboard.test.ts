@@ -73,6 +73,16 @@ describe('대시보드 날짜 나누기 (S-401)', () => {
 });
 
 describe('대시보드 상태 (O1 getSlotStatus)', () => {
+  it('시작 20분 전부터 마감이고, 결제 중(홀딩)이면 홀딩이 끝날 때까지 게시중(#931)', () => {
+    expect(viewStatus(slot('2026-10-31T12:20:01'), now)).toBe('published');
+    expect(viewStatus(slot('2026-10-31T12:20:00'), now)).toBe('closed');
+    const held = { holdCustomerId: 'customer-1', holdExpiresAt: kst('2026-10-31T12:05:00') };
+    expect(viewStatus(slot('2026-10-31T12:15:00', held), now)).toBe('published');
+    expect(
+      viewStatus(slot('2026-10-31T12:15:00', held), new Date('2026-10-31T12:05:00+09:00')),
+    ).toBe('closed');
+  });
+
   it('시작이 지난 게시중은 마감, 게시 시각 전 게시예정은 게시예정', () => {
     expect(viewStatus(slot('2026-10-31T09:00:00'), now)).toBe('closed');
     expect(

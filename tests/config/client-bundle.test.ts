@@ -138,7 +138,8 @@ describe('브라우저 코드와 DB 코드 (12/1, #682·#686)', () => {
     const violations = clientFiles.flatMap(dbReachableFrom);
     // 실패하면 아래 줄이 길을 보여 준다. 그 길에서 DB 표 정의를 값으로 가져오는 곳을 import type이나 DB를 가져오지 않는 파일로 바꾼다
     expect(violations).toEqual([]);
-  });
+    // 화면 파일을 모두 읽어서 다른 일과 겹치면 기본 5초를 넘긴다(12/24)
+  }, 30_000);
 
   it('타입만 쓰는 import는 따라가지 않고, 값으로 쓰는 import는 따라간다(검사 자체 확인)', () => {
     const keepsSchema = (source: string) => built(source, 'check.tsx').includes('@/db/schema');

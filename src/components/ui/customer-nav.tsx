@@ -4,33 +4,36 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from 'cn';
-import { CalendarCheck, House, User } from 'lucide-react';
+import { CalendarCheck, House, type LucideIcon, Map as MapIcon, User } from 'lucide-react';
 
 import { Logo } from '@/components/ui/logo';
 import { CUSTOMER_HOME } from '@/server/auth/paths';
 
-// 고객 화면 메뉴(홈 / 내 예약 / 내 정보). 폰은 아래 메뉴(CustomerBottomNav), PC(md 이상)는 위쪽 메뉴(CustomerTopNav). 주소는 정찬형이 화면을 만들면서 바꿀 수 있다(바꾸면 여기만 고친다).
-const ITEMS = [
-  { href: CUSTOMER_HOME, label: '홈', icon: House },
-  { href: '/reservations', label: '내 예약', icon: CalendarCheck },
-  { href: '/me', label: '내 정보', icon: User },
-] as const;
+import { activeNavHref, CUSTOMER_NAV, type CustomerNavKey } from './customer-nav-rules';
 
-function isActive(pathname: string, href: string) {
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
+// 고객 화면 메뉴. 폰은 아래 메뉴(CustomerBottomNav: 홈 / 지도 / 내 예약 / 내 정보), PC(md 이상)는 위쪽 메뉴(CustomerTopNav: 지도 없음).
+// 항목과 주소는 customer-nav-rules.ts에 있다
+const ICONS: Record<CustomerNavKey, LucideIcon> = {
+  home: House,
+  map: MapIcon,
+  reservations: CalendarCheck,
+  me: User,
+};
 
 // 지금 주소(usePathname)는 주소가 바뀌는 화면(예: /slots/[slotId])에서 미리 만들 때 알 수 없어서,
 // 읽는 부분만 <Suspense>로 감싼다(Cache Components). 그동안은 선택 표시 없는 메뉴를 보여준다.
-type Variant = 'bottom' | 'top';
+type Variant = keyof typeof CUSTOMER_NAV;
 
 function NavItems({ pathname, variant }: { pathname: string | null; variant: Variant }) {
+  const items = CUSTOMER_NAV[variant];
+  const current = pathname === null ? null : activeNavHref(items, pathname);
   return (
-    <ul className={variant === 'bottom' ? 'grid grid-cols-3' : 'flex items-center gap-1'}>
-      {ITEMS.map(({ href, label, icon: Icon }) => {
-        const active = pathname !== null && isActive(pathname, href);
+    <ul className={variant === 'bottom' ? 'grid grid-cols-4' : 'flex items-center gap-1'}>
+      {items.map(({ key, href, label }) => {
+        const Icon = ICONS[key];
+        const active = href === current;
         return (
-          <li key={href}>
+          <li key={key}>
             <Link
               href={href}
               aria-current={active ? 'page' : undefined}

@@ -2,7 +2,7 @@
 // 환불 진행에 넘기는 값(결제액 전부, 원장님 사정 사유)을 본다. 로그인·DB·시각과 환불 진행(cancel-flow, cancel.test.ts가 본다)은 가짜로 바꾼다.
 // 쿠폰·패널티 저장은 owner-fault-store.db.test.ts, 마무리·알림은 finish-cancel.test.ts가 본다.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 import { OWNER_FAULT_COUPON_AMOUNT, OWNER_FAULT_PENALTY_AMOUNT } from '@/server/policy/owner-fault';
@@ -25,6 +25,8 @@ const state = vi.hoisted(() => ({
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => state.now }));
 vi.mock('@/server/auth', () => ({ requireOwner: async () => state.auth }));
 vi.mock('@/db', () => ({ getDb: () => 'db' }));
+// 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
+vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 vi.mock('./refund-store', () => ({
   readRefundTargetForShop: async (reservationId: string, shopId: string) => {
     state.reads.push([reservationId, shopId]);
@@ -51,6 +53,7 @@ const TARGET: RefundTarget = {
   bookingAmount: 45_000,
   couponAmount: 3_000,
   startAt: START,
+  bookedAt: new Date(START.getTime() - 40 * 60 * 60 * 1000),
   requested: null,
 };
 
@@ -212,5 +215,23 @@ describe('cancelByOwnerFault', () => {
       error: { code: 'UNAUTHORIZED' },
     });
     expect(state.flows).toEqual([]);
+  });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(['payments_only', 'full'])('%s이면 취소를 시작하지 않는다(예약 그대로)', async (mode) => {
+    vi.stubEnv('MAINTENANCE_MODE', mode);
+    expect(await cancelByOwnerFault({ reservationId: RESERVATION })).toMatchObject({
+      ok: false,
+      error: { code: 'MAINTENANCE' },
+    });
+    expect(state.flows).toEqual([]);
+    expect(await previewOwnerFaultCancel(RESERVATION)).toMatchObject({
+      data: { cancellable: true },
+    });
   });
 });

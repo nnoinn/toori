@@ -1,3 +1,4 @@
+import type { DesignerProfile } from '@/features/designer-profile/types';
 import type { SlotWindowDetail } from '@/server/slot-windows';
 
 import { InterestButton } from '../../home/favorites/interest-button';
@@ -7,9 +8,11 @@ import { WindowPicker } from './window-picker';
 
 type WindowDetailViewProps = {
   window: SlotWindowDetail;
-  /** 이 샵을 찜했는지(#215). 고객으로 로그인하지 않았으면 false */
+  /** 샵의 보이는 디자이너(C-312). 디자이너 묶음 제목에 작은 사진을 두고 누르면 프로필 창이 열린다 */
+  designers: DesignerProfile[];
+  /** 이 샵을 팔로우했는지(#215, C-211). 고객으로 로그인하지 않았으면 false */
   favorite: boolean;
-  /** 관심 동네·관심 샵 새 매물 알림에 동의했는지(찜 버튼의 동의 권유) */
+  /** 관심 동네·팔로우한 샵 새 매물 알림에 동의했는지([팔로우] 버튼의 동의 권유) */
   interestAlertAgreed: boolean;
   /** 이 시간대에 관심 표시했는지(C-211). 고객으로 로그인하지 않았으면 false */
   windowInterested: boolean;
@@ -17,6 +20,8 @@ type WindowDetailViewProps = {
   reported: boolean;
   /** 고객으로 로그인했는지([신고]를 누르면 창을 열지, 로그인으로 보낼지) */
   customer: boolean;
+  /** 서비스 점검으로 새 홀딩을 막는 동안 [예약하기] 자리에 보일 문구(A-117, #919). 막지 않으면 null */
+  holdPauseLabel: string | null;
 };
 
 /**
@@ -26,11 +31,13 @@ type WindowDetailViewProps = {
  */
 export function WindowDetailView({
   window,
+  designers,
   favorite,
   interestAlertAgreed,
   windowInterested,
   reported,
   customer,
+  holdPauseLabel,
 }: WindowDetailViewProps) {
   return (
     <article className="flex flex-1 flex-col gap-3 pb-24 md:mx-auto md:grid md:w-full md:max-w-5xl md:grid-cols-[minmax(0,1fr)_380px] md:grid-rows-[auto_1fr] md:items-start md:gap-x-8 md:gap-y-6 md:px-6 md:py-6">
@@ -43,6 +50,8 @@ export function WindowDetailView({
       <WindowPicker
         key={window.windowId}
         window={window}
+        designers={designers}
+        holdPauseLabel={holdPauseLabel}
         action={
           <InterestButton
             target={{ kind: 'window', id: window.windowId }}

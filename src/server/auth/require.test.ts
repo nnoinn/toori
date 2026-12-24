@@ -10,6 +10,7 @@ import {
   requireManager,
   requireMember,
   requireOwner,
+  requireOwnerAccount,
   requireShopManager,
   requireShopMember,
   requireShopOwner,
@@ -191,6 +192,31 @@ describe('역할마다 통과하는 함수 (S-415 권한 표, MEMBER-08)', () =>
     expect(await requireManager()).toMatchObject({
       error: { message: '원장님이나 매니저만 할 수 있어요' },
     });
+  });
+});
+
+describe('requireOwnerAccount', () => {
+  it('원장님 쪽 계정이면 역할과 상관없이, 샵이 없어도 통과한다. 샵이 없으면 shopId와 role이 null이다', async () => {
+    const of = async (who: CurrentAccount) => {
+      current.account = who;
+      return requireOwnerAccount();
+    };
+    const data = (ownerId: string, shopId: string | null, role: string | null) => ({
+      ok: true,
+      data: { userId: 'user-1', ownerId, shopId, role },
+    });
+    expect(await of(owner())).toEqual(data('owner-1', SHOP, 'owner'));
+    expect(await of(manager())).toEqual(data('staff-2', SHOP, 'manager'));
+    expect(await of(designer())).toEqual(data('staff-1', SHOP, 'designer'));
+    expect(await of(owner({ shopId: null, shopRole: null }))).toEqual(data('owner-1', null, null));
+  });
+
+  it('로그인하지 않았거나 고객 모드거나 원장님 쪽 계정이 없으면 막는다', async () => {
+    expect(codeOf(await requireOwnerAccount())).toBe('UNAUTHENTICATED');
+    current.account = { ...designer(), mode: 'customer' };
+    expect(codeOf(await requireOwnerAccount())).toBe('WRONG_MODE');
+    current.account = account({ mode: 'owner' });
+    expect(codeOf(await requireOwnerAccount())).toBe('NO_OWNER_ACCOUNT');
   });
 });
 

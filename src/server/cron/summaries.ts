@@ -1,5 +1,6 @@
-// 예약 작업 6개가 실행 기록(cron_runs.summary)에 남기는 처리 개수의 모양(타입만). #373 ⑥
+// 예약 작업 7개가 실행 기록(cron_runs.summary)에 남기는 처리 개수의 모양(타입만). #373 ⑥
 // 작업 주소(src/app/api/cron/*/route.ts)가 이 타입으로 결과를 돌려주고, 운영자 예약 작업 화면(src/app/admin/jobs/format.ts)이 값마다 이름을 붙인다.
+// 전체 점검(A-117) 중에 쉰 실행은 모두 CronPaused(paused.ts)다.
 // 작업 결과에 값을 더하면 여기를 고치고, 화면 이름표도 더한다(빠뜨리면 타입 검사에서 걸린다)
 
 import type { WithdrawalEraseSummary } from '@/server/accounts/withdrawal-erase';
@@ -16,13 +17,16 @@ import type { SweepSummary } from '@/server/payments';
 import type { AgreedCancelSweepSummary, OptionRefundEscalationSummary } from '@/server/refunds';
 import type { CancelSweepSummary } from '@/server/refunds/sweep-cancels';
 import type { SettlementBatchResult } from '@/server/settlements/batch';
+import type { DocWaitRunSummary } from '@/server/shops/business-doc-wait-run';
 import type { BusinessDocCleanup } from '@/server/storage/business-doc-cleanup';
 import type { AutoVisitSummary, VisitPromptSummary } from '@/server/visits';
 
 /** 결제 정리(10분마다): 오래된 주문, 진행 중으로 남은 취소·무효, 결제 없이 끝난 시간대 칸 */
 export type PaymentsSweepSummary = {
-  orders: SweepSummary;
-  cancels: CancelSweepSummary;
+  /** '결제만 멈춤'(A-117) 중이라 포트원을 부르는 주문·취소 정리를 쉬었으면 true이고, 이때 orders·cancels는 없다 */
+  paused?: true;
+  orders?: SweepSummary;
+  cancels?: CancelSweepSummary;
   windowHolds: number;
 };
 
@@ -58,3 +62,6 @@ export type WeeklySuggestRunSummary = WeeklySuggestSummary;
 
 /** 조건 알림(5분마다, C-604)은 보내기 결과 그대로 */
 export type ConditionAlertsRunSummary = ConditionAlertSummary;
+
+/** 등록증 다시 가리기(10분마다, A-115 '가리기 대기')는 실행 결과 그대로 */
+export type BusinessDocWaitsRunSummary = DocWaitRunSummary;

@@ -65,6 +65,8 @@ describeDb('예약 취소 DB 읽기 (실제 DB)', () => {
         bookingAmount: slot.salePrice,
         couponAmount: 0,
         startAt: slot.startAt,
+        // 점검으로 멈춘 시간은 예약한 뒤의 것만 센다(A-117)
+        bookedAt: reservation.createdAt,
         requested: null,
         voidInProgress: false,
       });

@@ -2,11 +2,12 @@
 // 화면이 부르는 실제 서버 함수를 테스트 DB에서 부르고, 로그인·시각·after·refresh만 가짜로 바꾼다(tests/flows/fakes.ts).
 // 심사 자체(AI·국세청·저장)는 src/server/shops/ai-review.test.ts가 보고, 여기서는 예약했는지만 본다.
 // 상호만 바꿔서 국세청 확인(번호·개업일자·대표자)과 등록증 경로 확인을 거치지 않는다.
+// 새 등록증은 지금 가리지 못하면(한도·AI 오류) 저장하고 '가리기 대기' 줄을 남기는지도 본다(AIREVIEW-12, #897).
 
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { shops } from '@/db/schema';
+import { businessDocWaits, shops } from '@/db/schema';
 
 import { createTestShop } from '../../../../../../tests/db/fixtures';
 import {
@@ -21,7 +22,9 @@ import { saveBusinessInfo } from './actions';
 const state = vi.hoisted(() => ({
   scheduleShopReview: vi.fn(),
   assertBusinessDocPath: vi.fn(),
-  maskNewBusinessDoc: vi.fn(),
+  intakeNewBusinessDoc: vi.fn(),
+  applicationDocWait: vi.fn(),
+  removeBusinessDocFile: vi.fn(),
   checkBusinessWithNts: vi.fn(),
 }));
 
@@ -49,13 +52,18 @@ vi.mock('next/cache', async (importOriginal) => ({
   revalidatePath: () => {},
 }));
 vi.mock('@/server/shops/ai-review', () => ({ scheduleShopReview: state.scheduleShopReview }));
-// 새 등록증 경로 확인(저장소)과 뒷자리 가리기(AI)는 가짜로 둔다(#897)
+// 새 등록증 경로 확인(저장소)과 뒷자리 가리기(AI)·파일 지우기는 가짜로 둔다. '가리기 대기' 줄은 실제 DB에 남긴다(#897)
 vi.mock('@/server/storage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/server/storage')>()),
   assertBusinessDocPath: state.assertBusinessDocPath,
 }));
 vi.mock('@/server/shops/business-doc-intake', () => ({
-  maskNewBusinessDoc: state.maskNewBusinessDoc,
+  intakeNewBusinessDoc: state.intakeNewBusinessDoc,
+  applicationDocWait: state.applicationDocWait,
+}));
+vi.mock('@/server/storage/business-doc-file', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/storage/business-doc-file')>()),
+  removeBusinessDocFile: state.removeBusinessDocFile,
 }));
 vi.mock('@/server/shops/nts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/server/shops/nts')>()),
@@ -85,6 +93,15 @@ async function docPathOf(tx: TestTx, shopId: string) {
   return row?.businessDocPath;
 }
 
+/** 그 샵의 '가리기 대기' 줄. 없으면 undefined */
+async function waitOf(tx: TestTx, shopId: string) {
+  const [row] = await tx
+    .select({ path: businessDocWaits.path, reason: businessDocWaits.reason })
+    .from(businessDocWaits)
+    .where(eq(businessDocWaits.shopId, shopId));
+  return row;
+}
+
 async function shopOf(tx: TestTx, shopId: string) {
   const [row] = await tx
     .select({ status: shops.status, businessName: shops.businessName })
@@ -98,7 +115,9 @@ describeDb('사업자 정보 저장과 AI 입점 심사 예약 (A-115 ②, 실�
     resetFlow();
     state.scheduleShopReview.mockReset();
     state.assertBusinessDocPath.mockReset().mockResolvedValue({ ok: true, data: null });
-    state.maskNewBusinessDoc.mockReset();
+    state.intakeNewBusinessDoc.mockReset();
+    state.applicationDocWait.mockReset().mockReturnValue('reviewing');
+    state.removeBusinessDocFile.mockReset().mockResolvedValue(undefined);
     state.checkBusinessWithNts.mockReset();
   });
   afterAll(closeTestDb);
@@ -157,7 +176,28 @@ describeDb('사업자 정보 저장과 AI 입점 심사 예약 (A-115 ②, 실�
       });
       expect(state.scheduleShopReview).not.toHaveBeenCalled();
       // 등록증이 그대로면 가리기를 부르지 않는다
-      expect(state.maskNewBusinessDoc).not.toHaveBeenCalled();
+      expect(state.intakeNewBusinessDoc).not.toHaveBeenCalled();
+    });
+  });
+
+  it('등록증 경로를 보내지 않으면 저장된 등록증을 그대로 두고, 경로 확인과 가리기를 부르지 않는다(#897)', async () => {
+    await withRollback(async (tx) => {
+      flow.db = tx;
+      flow.now = NOW;
+      const shop = await createTestShop(tx, { status: 'pending' });
+      signIn(shop.createdBy, 'owner');
+      const before = await docPathOf(tx, shop.shopId);
+      const withoutDoc: Omit<typeof INPUT, 'businessDocPath'> & { businessDocPath?: string } = {
+        ...INPUT,
+      };
+      delete withoutDoc.businessDocPath;
+
+      expect(await saveBusinessInfo(shop.shopId, withoutDoc)).toEqual({ ok: true });
+      expect(await docPathOf(tx, shop.shopId)).toBe(before);
+      expect((await shopOf(tx, shop.shopId))?.businessName).toBe('고친 상호');
+      expect(state.assertBusinessDocPath).not.toHaveBeenCalled();
+      expect(state.intakeNewBusinessDoc).not.toHaveBeenCalled();
+      expect(await waitOf(tx, shop.shopId)).toBeUndefined();
     });
   });
 
@@ -168,19 +208,67 @@ describeDb('사업자 정보 저장과 AI 입점 심사 예약 (A-115 ②, 실�
         flow.now = NOW;
         const shop = await createTestShop(tx, { status: 'pending' });
         signIn(shop.createdBy, 'owner');
-        state.maskNewBusinessDoc.mockResolvedValue({
+        state.intakeNewBusinessDoc.mockResolvedValue({
           ok: true,
-          data: { path: 'shop/masked-business-doc.png' },
+          data: { path: 'shop/masked-business-doc.png', wait: null },
         });
 
         expect(await saveBusinessInfo(shop.shopId, NEW_DOC)).toEqual({ ok: true });
-        expect(state.maskNewBusinessDoc).toHaveBeenCalledTimes(1);
-        expect(state.maskNewBusinessDoc).toHaveBeenCalledWith({
+        expect(state.intakeNewBusinessDoc).toHaveBeenCalledTimes(1);
+        expect(state.intakeNewBusinessDoc).toHaveBeenCalledWith({
           ownerId: expect.any(String),
           path: 'shop/new-business-doc.pdf',
         });
         expect(await docPathOf(tx, shop.shopId)).toBe('shop/masked-business-doc.png');
         expect((await shopOf(tx, shop.shopId))?.businessName).toBe('고친 상호');
+        // 가렸으면 기다리지 않는다
+        expect(await waitOf(tx, shop.shopId)).toBeUndefined();
+      });
+    });
+
+    it('한도·AI 오류로 지금 가리지 못해도 저장하고, 올린 원본 경로로 가리기 대기를 남긴다(AIREVIEW-12)', async () => {
+      await withRollback(async (tx) => {
+        flow.db = tx;
+        flow.now = NOW;
+        const shop = await createTestShop(tx, { status: 'pending' });
+        signIn(shop.createdBy, 'owner');
+        state.intakeNewBusinessDoc.mockResolvedValue({
+          ok: true,
+          data: { path: 'shop/new-business-doc.pdf', wait: 'ai_limit' },
+        });
+
+        expect(await saveBusinessInfo(shop.shopId, NEW_DOC)).toEqual({ ok: true });
+        expect(await docPathOf(tx, shop.shopId)).toBe('shop/new-business-doc.pdf');
+        expect((await shopOf(tx, shop.shopId))?.businessName).toBe('고친 상호');
+        expect(await waitOf(tx, shop.shopId)).toEqual({
+          path: 'shop/new-business-doc.pdf',
+          reason: 'ai_limit',
+        });
+        expect(state.removeBusinessDocFile).not.toHaveBeenCalled();
+      });
+    });
+
+    it('앞서 기다리던 다른 등록증이 있으면 새 등록증을 저장한 뒤 그 파일을 바로 지운다', async () => {
+      await withRollback(async (tx) => {
+        flow.db = tx;
+        flow.now = NOW;
+        const shop = await createTestShop(tx, { status: 'pending' });
+        signIn(shop.createdBy, 'owner');
+        state.intakeNewBusinessDoc.mockImplementation(async ({ path }: { path: string }) => ({
+          ok: true,
+          data: { path, wait: 'ai_unavailable' },
+        }));
+
+        expect(await saveBusinessInfo(shop.shopId, NEW_DOC)).toEqual({ ok: true });
+        expect(state.removeBusinessDocFile).not.toHaveBeenCalled();
+        const newer = { ...NEW_DOC, businessDocPath: 'shop/newer-business-doc.pdf' };
+        expect(await saveBusinessInfo(shop.shopId, newer)).toEqual({ ok: true });
+        expect(state.removeBusinessDocFile).toHaveBeenCalledTimes(1);
+        expect(state.removeBusinessDocFile).toHaveBeenCalledWith('shop/new-business-doc.pdf');
+        expect(await waitOf(tx, shop.shopId)).toEqual({
+          path: 'shop/newer-business-doc.pdf',
+          reason: 'ai_unavailable',
+        });
       });
     });
 
@@ -191,7 +279,7 @@ describeDb('사업자 정보 저장과 AI 입점 심사 예약 (A-115 ②, 실�
         const shop = await createTestShop(tx, { status: 'pending' });
         signIn(shop.createdBy, 'owner');
         const before = await docPathOf(tx, shop.shopId);
-        state.maskNewBusinessDoc.mockResolvedValue({
+        state.intakeNewBusinessDoc.mockResolvedValue({
           ok: false,
           error: { code: 'DOC_NOT_MASKED', message: NOT_MASKED },
         });
@@ -206,6 +294,7 @@ describeDb('사업자 정보 저장과 AI 입점 심사 예약 (A-115 ②, 실�
         });
         expect(await docPathOf(tx, shop.shopId)).toBe(before);
         expect((await shopOf(tx, shop.shopId))?.businessName).toBe('테스트 미용실');
+        expect(await waitOf(tx, shop.shopId)).toBeUndefined();
       });
     });
 
@@ -221,7 +310,7 @@ describeDb('사업자 정보 저장과 AI 입점 심사 예약 (A-115 ②, 실�
           await saveBusinessInfo(shop.shopId, { ...NEW_DOC, representativeName: '다른 원장' }),
         ).toMatchObject({ ok: false, error: { code: 'NTS_MISMATCH' } });
         expect(state.checkBusinessWithNts).toHaveBeenCalledTimes(1);
-        expect(state.maskNewBusinessDoc).not.toHaveBeenCalled();
+        expect(state.intakeNewBusinessDoc).not.toHaveBeenCalled();
       });
     });
 
@@ -235,8 +324,45 @@ describeDb('사업자 정보 저장과 AI 입점 심사 예약 (A-115 ②, 실�
         expect(await saveBusinessInfo(shop.shopId, NEW_DOC, { resubmit: true })).toEqual({
           ok: true,
         });
-        expect(state.maskNewBusinessDoc).not.toHaveBeenCalled();
+        expect(state.intakeNewBusinessDoc).not.toHaveBeenCalled();
         expect(state.scheduleShopReview).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('새 등록증으로 다시 신청하면 AI 입점 심사가 가릴 때까지 reviewing으로 기다린다', async () => {
+      await withRollback(async (tx) => {
+        flow.db = tx;
+        flow.now = NOW;
+        const shop = await createTestShop(tx, { status: 'rejected', rejectionReason: '흐려요' });
+        signIn(shop.createdBy, 'owner');
+
+        expect(await saveBusinessInfo(shop.shopId, NEW_DOC, { resubmit: true })).toEqual({
+          ok: true,
+        });
+        expect(await docPathOf(tx, shop.shopId)).toBe('shop/new-business-doc.pdf');
+        expect(await waitOf(tx, shop.shopId)).toEqual({
+          path: 'shop/new-business-doc.pdf',
+          reason: 'reviewing',
+        });
+        expect((await shopOf(tx, shop.shopId))?.status).toBe('pending');
+      });
+    });
+
+    it('저장하지 못하면(다시 신청이 막히면) 새 등록증 경로도 가리기 대기 줄도 남지 않는다', async () => {
+      await withRollback(async (tx) => {
+        flow.db = tx;
+        flow.now = NOW;
+        const shop = await createTestShop(tx, { status: 'pending' });
+        signIn(shop.createdBy, 'owner');
+        const before = await docPathOf(tx, shop.shopId);
+
+        expect(await saveBusinessInfo(shop.shopId, NEW_DOC, { resubmit: true })).toMatchObject({
+          ok: false,
+          error: { code: 'INVALID_STATUS' },
+        });
+        expect(await docPathOf(tx, shop.shopId)).toBe(before);
+        expect(await waitOf(tx, shop.shopId)).toBeUndefined();
+        expect(state.removeBusinessDocFile).not.toHaveBeenCalled();
       });
     });
   });

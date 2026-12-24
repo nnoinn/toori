@@ -66,6 +66,8 @@ export type RequestedCancel = {
 };
 
 export type RefundTarget = CancelTarget & {
+  /** 예약한 때. 그 뒤의 점검으로 취소할 수 없던 시간만큼 위약금 구간을 늦춘다(A-117) */
+  bookedAt: Date;
   status: ReservationStatus;
   /**
    * 예약 금액(판매가 + 고른 옵션, 쿠폰 적용 전, S-111). 원장님 기준 금액 계산에 쓴다.
@@ -132,6 +134,7 @@ async function readTargetWhere(db: DbReader, where: SQL | undefined): Promise<Re
       optionsAmount: orders.optionsAmount,
       couponAmount: orders.couponAmount,
       startAt: slots.startAt,
+      bookedAt: reservations.createdAt,
       requestedReason: refunds.reason,
       requestedBand: refunds.band,
       requestedRate: refunds.penaltyRate,

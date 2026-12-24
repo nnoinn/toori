@@ -4,8 +4,8 @@
 // 밤에도 받기는 야간 알림 수신 동의(동의 문구 7-1, 12/7)다
 
 import { MIN_DISCOUNT_OPTIONS, type TimeRangeKey } from '@/features/map/filters';
+import { isPriceRangeReversed, priceRangeLabel } from '@/features/map/price-range';
 import { findRegion, regionFullName } from '@/features/map/regions';
-import { formatWon } from '@/lib/format';
 import { formatHourLabel } from '@/lib/time';
 import type { AlertConditionInput } from '@/server/notifications/alert-conditions';
 import {
@@ -25,22 +25,20 @@ export const ALERT_CONDITIONS_PATH = '/me/alert-conditions';
 
 /**
  * 조건 하나(고르는 중인 값 포함). 서버 함수(연결 26)가 받는 값 그대로다. 빈 목록과 null은 '상관없음'이다.
- * 요일은 0 일 ~ 6 토, 가격은 할인된 판매가의 상한(원)
+ * 요일은 0 일 ~ 6 토, 가격은 할인된 판매가의 하한·상한(원). 서버는 최저가를 안 보내면 지우므로(#932) 늘 같이 보낸다
  */
-export type AlertConditionValues = AlertConditionInput;
+export type AlertConditionValues = Required<AlertConditionInput>;
 
 /** 모두 '상관없음'인 조건. [조건 더하기]를 누르면 이 값에서 시작한다 */
 export const EMPTY_ALERT_CONDITION: AlertConditionValues = {
   weekdays: [],
   timeRanges: [],
+  minSalePrice: null,
   maxSalePrice: null,
   sigunguCode: null,
   category: null,
   minDiscountRate: null,
 };
-
-/** 가격 선택지(할인된 판매가 상한, 원). 화면 설정값(12/5 정찬형): 2만 원은 커트, 5만 원은 네일·염색쯤 */
-export const ALERT_PRICE_OPTIONS = [20000, 30000, 50000, 100000] as const;
 
 /** 요일 이름. 자리가 요일 값(0 일 ~ 6 토)이다 */
 const WEEKDAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'] as const;
@@ -80,6 +78,7 @@ export function isEmptyAlertCondition(values: AlertConditionValues): boolean {
   return (
     v.weekdays.length === 0 &&
     v.timeRanges.length === 0 &&
+    v.minSalePrice === null &&
     v.maxSalePrice === null &&
     v.sigunguCode === null &&
     v.category === null &&
@@ -108,11 +107,6 @@ function timeRangeSummary(keys: readonly TimeRangeKey[]): string | null {
   return labels.length > 0 ? labels.join('·') : null;
 }
 
-/** 가격 꼬리표. 만 원 단위면 '3만 원 이하', 아니면 '25,000원 이하' */
-export function alertPriceLabel(won: number): string {
-  return won % 10000 === 0 ? `${won / 10000}만 원 이하` : `${formatWon(won)} 이하`;
-}
-
 /** 동네 꼬리표. 동네 목록에 없으면 코드 그대로(관심 동네와 같다) */
 function regionLabel(code: string): string {
   const region = findRegion(code);
@@ -127,14 +121,16 @@ function discountLabel(rate: DiscountRate): string {
 
 /**
  * 조건을 짧은 꼬리표 목록으로. 요일·시간대·가격·동네·업종·할인율 순서이고 '상관없음'인 칸은 뺀다.
- * 예: ['주말', '저녁', '3만 원 이하', '안산시 상록구', '미용실', '할인 30% 이상']
+ * 예: ['주말', '저녁', '2만~3만 원', '안산시 상록구', '미용실', '할인 30% 이상']. 가격은 필터와 같은 글이다.
+ * 고르는 중에 최저가를 최고가보다 크게 적었으면 가격도 뺀다(다시 적으라는 말은 가격 칸 아래에 보인다)
  */
 export function alertConditionTags(values: AlertConditionValues): string[] {
   const v = normalizeAlertCondition(values);
+  const price = { min: v.minSalePrice, max: v.maxSalePrice };
   const tags = [
     weekdaySummary(v.weekdays),
     timeRangeSummary(v.timeRanges),
-    v.maxSalePrice === null ? null : alertPriceLabel(v.maxSalePrice),
+    isPriceRangeReversed(price) ? null : priceRangeLabel(price),
     v.sigunguCode === null ? null : regionLabel(v.sigunguCode),
     v.category === null ? null : categoryLabel(v.category),
     v.minDiscountRate === null ? null : discountLabel(v.minDiscountRate),
@@ -146,7 +142,7 @@ export function alertConditionTags(values: AlertConditionValues): string[] {
 export const ALERT_CONDITIONS_INTRO =
   '요일·시간대·가격·동네를 정해 두면, 맞는 매물이 올라올 때 바로 알려 드려요(조건을 만들거나 고친 뒤에 올라온 매물부터).';
 
-/** 관심 동네·관심 샵 알림 동의(interest_alert)가 꺼져 있을 때. 이 자리에서 동의를 받는다(#750) */
+/** 관심 동네·팔로우한 샵 알림 동의(interest_alert)가 꺼져 있을 때. 이 자리에서 동의를 받는다(#750) */
 export const ALERT_CONDITIONS_NEEDS_CONSENT = `조건 알림은 광고성 정보라서 '${OPTIONAL_CONSENT_NAMES.interest_alert}' 수신에 동의해야 받을 수 있어요.`;
 
 /** 조건이 하나도 없을 때 */

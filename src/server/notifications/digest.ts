@@ -1,7 +1,7 @@
-// 관심 동네·관심 샵 새 매물 알림 보내기 (C-601·C-209, W17 ②, #270). 예약 작업(/api/cron/slot-digest)이 매일 오후 1시에 부른다.
+// 관심 동네·팔로우한 샵 새 매물 알림 보내기 (C-601·C-209, W17 ②, #270). 예약 작업(/api/cron/slot-digest)이 매일 오후 1시에 부른다.
 // 보내기가 끝나면 알림함 기간(최근 90일)이 지난 알림을 지운다(#371).
 // 광고성 정보라 제목 앞에 (광고)와 보내는 곳, 내용에 수신 거부 방법을 넣고, 밤 9시~아침 8시에는 보내지 않는다(동의 문구 6장).
-// 받는 고객은 '관심 동네·관심 샵 새 매물 알림' 동의(interest_alert)만 본다. 이벤트·혜택 동의(marketing)와 상관없다(11/8).
+// 받는 고객은 '관심 동네·팔로우한 샵 새 매물 알림' 동의(interest_alert)만 본다. 이벤트·혜택 동의(marketing)와 상관없다(11/8).
 
 import 'server-only';
 
@@ -53,7 +53,7 @@ export function isQuietHour(now: Date): boolean {
 
 /**
  * 알림 문구와 열 주소. 매물이 없으면 null.
- * 관심 샵 매물이 있으면 관심 화면 [샵 보기] 탭(#270, 관심 화면 기본 탭이 [매물 보기]로 바뀌어서 탭을 고른다, #15 12/1),
+ * 팔로우한 샵 매물이 있으면 관심 화면 [샵 보기] 탭(#270, 관심 화면 기본 탭이 [매물 보기]로 바뀌어서 탭을 고른다, #15 12/1),
  * 관심 동네 매물만 있으면 매물이 가장 많은 동네 목록으로 간다
  */
 export function digestMessage(
@@ -77,7 +77,7 @@ export function digestMessage(
   const hasFavorite = slots.some((slot) => slot.favorite);
 
   const places: string[] = [];
-  if (hasFavorite) places.push('관심 샵');
+  if (hasFavorite) places.push('팔로우한 샵');
   if (regions.length > 0) {
     places.push(
       regions.length > 1 ? `${regions[0].name} 외 ${regions.length - 1}곳` : regions[0].name,
@@ -97,15 +97,20 @@ export function digestMessage(
 
 /**
  * 오늘 알림을 받을 수 있는 고객마다 새 매물을 모아 알림 하나를 보낸다. 새 매물이 없으면 보내지 않는다.
- * 같은 날 다시 불러도 이미 받은 고객에게는 보내지 않는다. 한 고객이 실패해도 나머지는 보낸다
+ * 같은 날 다시 불러도 이미 받은 고객에게는 보내지 않는다. 한 고객이 실패해도 나머지는 보낸다.
+ * dueAt은 이 알림을 보냈어야 할 시각이고, 그 24시간 전부터 지금까지 게시된 매물을 모은다. 전체 점검(A-117)으로 쉬었으면 지금보다 앞이다
  */
-export async function sendSlotDigest(db: Db, now: Date): Promise<DigestSummary> {
+export async function sendSlotDigest(
+  db: Db,
+  now: Date,
+  { dueAt = now }: { dueAt?: Date } = {},
+): Promise<DigestSummary> {
   if (isQuietHour(now)) {
     const expired = await deleteExpiredNotifications(db, inboxStart(now));
     return { customers: 0, sent: 0, failed: 0, skipped: 'quiet_hours', expired };
   }
   const dateKey = kstDateKey(now);
-  const since = addHours(now, -DIGEST_WINDOW_HOURS);
+  const since = addHours(dueAt, -DIGEST_WINDOW_HOURS);
   const targets = await readDigestCustomers(db, { dateKey, limit: DIGEST_CUSTOMER_LIMIT });
   if (targets.length === DIGEST_CUSTOMER_LIMIT) {
     console.error('[notify] 새 매물 알림 대상이 한 번에 볼 수를 넘었어요:', DIGEST_CUSTOMER_LIMIT);

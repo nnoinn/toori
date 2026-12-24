@@ -15,6 +15,7 @@ import {
   shops,
   slots,
 } from '@/db/schema';
+import type { PausedPeriod } from '@/server/maintenance/extend';
 import { CANCEL_REFUND_REASONS } from '@/server/refunds/refund-store';
 
 import { autoVisitStartCutoff, VISIT_PROMPT_DEDUPE_PREFIX } from './auto-visit-rules';
@@ -27,7 +28,8 @@ type DbWriter = Pick<Db, 'select' | 'update' | 'insert'>;
 /** 방문 처리 알림 한 건에 쓰는 값. 손님 이름·전화번호는 읽지 않는다 */
 export type DueVisitPrompt = {
   reservationId: string;
-  ownerUserId: string;
+  shopId: string;
+  designerId: string | null;
   menuName: string;
   startAt: Date;
 };
@@ -60,27 +62,32 @@ function cancelRefundPending(db: DbReader) {
 }
 
 /**
- * 지금 원장님에게 방문 처리 알림을 보낼 예약. 서비스가 일찍 끝난 것부터.
+ * 지금 방문 처리 알림을 보낼 예약(받는 사람은 그 매물의 디자이너·원장님·매니저, 연결 35). 서비스가 일찍 끝난 것부터.
  * - 예정(아직 방문 완료·노쇼로 처리하지 않음)이고 무효가 아님
  * - 서비스가 끝났고(끝나는 시각 ≤ 지금) 아직 자동 처리 시각 전(시작 + AUTO_VISIT_AFTER_HOURS > 지금).
  *   작업이 멈췄다 돌아와도 이미 자동 처리할 예약에는 보내지 않는다
- * - 손님 답을 기다리는 합의 후 취소 요청이 없고, 이미 보내지 않음. 탈퇴한 원장님 계정은 뺀다
+ * - 손님 답을 기다리는 합의 후 취소 요청이 없고, 원장님에게 아직 보내지 않음(디자이너만 받고 멈췄으면 다음에 다시 보내고, 받은 사람에게는 또 가지 않는다). 탈퇴한 원장님 계정은 뺀다
  */
 export async function readDueVisitPrompts(
   db: DbReader,
-  input: { now: Date; limit: number },
+  input: { now: Date; limit: number; periods?: readonly PausedPeriod[] },
 ): Promise<DueVisitPrompt[]> {
-  const { now, limit } = input;
+  const { now, limit, periods } = input;
   const sent = db
     .select({ one: sql`1` })
     .from(notifications)
     .where(
-      eq(notifications.dedupeKey, sql`${VISIT_PROMPT_DEDUPE_PREFIX} || ${reservations.id}::text`),
+      and(
+        eq(notifications.dedupeKey, sql`${VISIT_PROMPT_DEDUPE_PREFIX} || ${reservations.id}::text`),
+        eq(notifications.userId, owners.userId),
+        eq(notifications.accountType, 'owner'),
+      ),
     );
   return db
     .select({
       reservationId: reservations.id,
-      ownerUserId: owners.userId,
+      shopId: slots.shopId,
+      designerId: slots.designerId,
       menuName: slots.menuName,
       startAt: slots.startAt,
     })
@@ -95,7 +102,7 @@ export async function readDueVisitPrompts(
         isNull(reservations.voidedAt),
         isNull(owners.withdrawnAt),
         lte(slots.endAt, now),
-        gt(slots.startAt, autoVisitStartCutoff(now)),
+        gt(slots.startAt, autoVisitStartCutoff(now, periods)),
         notExists(agreedCancelPending(db)),
         notExists(sent),
       ),
@@ -111,7 +118,7 @@ export async function readDueVisitPrompts(
  */
 export async function readDueAutoVisits(
   db: DbReader,
-  input: { now: Date; limit: number },
+  input: { now: Date; limit: number; periods?: readonly PausedPeriod[] },
 ): Promise<string[]> {
   const rows = await db
     .select({ reservationId: reservations.id })
@@ -122,7 +129,7 @@ export async function readDueAutoVisits(
         eq(reservations.status, 'confirmed'),
         isNull(reservations.visitResult),
         isNull(reservations.voidedAt),
-        lte(slots.startAt, autoVisitStartCutoff(input.now)),
+        lte(slots.startAt, autoVisitStartCutoff(input.now, input.periods)),
         notExists(agreedCancelPending(db)),
         notExists(cancelRefundPending(db)),
       ),
@@ -143,7 +150,7 @@ export type AutoVisitOutcome = 'recorded' | 'skipped';
  */
 export async function autoRecordVisitInTx(
   tx: DbWriter,
-  input: { reservationId: string; now: Date },
+  input: { reservationId: string; now: Date; periods?: readonly PausedPeriod[] },
 ): Promise<AutoVisitOutcome> {
   const [target] = await tx
     .select({
@@ -162,7 +169,7 @@ export async function autoRecordVisitInTx(
     target.status !== 'confirmed' ||
     target.visitResult !== null ||
     target.voidedAt !== null ||
-    target.startAt.getTime() > autoVisitStartCutoff(input.now).getTime()
+    target.startAt > autoVisitStartCutoff(input.now, input.periods)
   ) {
     return 'skipped';
   }

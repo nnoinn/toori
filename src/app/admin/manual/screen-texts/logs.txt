@@ -1,0 +1,95 @@
+: LOG_TABS.find((tab) => tab === input.tab) ?? 'actions', sort: LOG_SORTS.find((sort) => sort === input.sort) ?? 'new', admin: parseOr(uuidSchema, input.admin), kind: parseOr(codeSchema, input.kind), target: parseOr(codeSchema, input.target), from: parseOr(dateSchema, input.from), to: parseOr(dateSchema, input.to), page: parseOr(pageSchema, input.page) ?? 1, }; } /** 기록 화면 주소. 기본값(처리 기록, 최근 순, 빈 거르기, 1쪽)은 주소에 넣지 않는다 */ export function logsHref(params: Partial
+AI 자동
+AI 자동 승인
+` : '/admin/logs'; } // 한국은 서머타임이 없어서 하루는 늘 24시간이다 const DAY_MS = 24 * 60 * 60 * 1000; /** 기간(한국 날짜) → [시작일 0시, 끝일 다음 날 0시). 없는 쪽은 null */ export function toKstRange( from: string | null, to: string | null, ):
+const parsed = schema.safeParse(value); return parsed.success ? parsed.data : null; }; /** 쪽 번호 모양(1 이상의 정수) */ const pageSchema = z.coerce.number().int().min(1); /** 주소 값 읽기. 모르는 탭은 처리 기록, 모르는 정렬은 최근 순, 모양이 틀린 값은 거르지 않고, 틀린 쪽은 1쪽 */ export function toLogParams(input:
+건
+검색어
+게시 다시 열기
+게시 멈춤
+결제 다시 시도
+계정 연결 끊기
+고객
+고른 기록
+공지
+공지 띠 내리기
+공지 쓰기
+광고
+광고 고치기
+광고 끄기
+광고 등록
+광고 켜기
+기간 끝
+기간 시작
+기록 종류
+대상
+대상 알림
+대상 알림 보내기
+등록증 파일 지움
+맞는 기록이 없어요
+매물
+메뉴
+모두
+모든 운영자
+목록
+목록·검색
+문의
+문의 답변
+방문·노쇼 대신 처리
+방문으로 바꿈(노쇼 취소)
+보기
+불러오는 중
+사업자 정보 수정
+사유
+상세
+상세 보기
+샵
+서비스 점검
+시각
+시간대
+시간대 매물
+신고 문제 없음
+신고 조치함
+알림
+알림 다시 보내기
+연결된 계정
+연락처 보기
+연락함
+열람 기록
+예약
+예약 무효
+오래된 순
+옵션 환불 신청 답하기(대신)
+운영자
+운영자 기록
+운영자 마감
+운영자가 처리한 일과 개인정보를 본 기록이에요. 기록은 고치거나 지울 수 없고, 이 화면을 연 것도 열람 기록에 남아요.
+원장님
+원장님 사정 취소(대신)
+이름 없음
+이의제기
+이의제기 결론
+이의제기 등록(카카오톡 채널)
+입점 반려
+입점 승인
+점검 끝 시각 바꾸기
+점검 예약
+점검 예약 취소
+점검 지금 끝내기
+점검 지금 시작
+접속 IP
+정가 확인함
+정산
+정산 보류
+정산 보류 풀기
+주문
+지급 다시 요청
+지급 요청
+처리 기록
+최근 순
+한 일
+화면
+환불
+환불 금액 확인함
+환불 다시 시도
+환불 예외

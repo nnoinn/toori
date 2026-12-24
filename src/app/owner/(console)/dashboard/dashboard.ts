@@ -147,7 +147,10 @@ export function startOfKstTomorrow(now: Date): Date {
   return new Date(startOfKstDay(now).getTime() + 24 * 60 * 60 * 1000);
 }
 
-/** 화면 상태(예: 시작이 지난 게시중 매물은 마감). 시간대는 서버가 계산한 상태를 매물 상태 이름으로 바꾼다 */
+/**
+ * 화면 상태(예: 시작 20분 전이 지난 게시중 매물은 마감). 결제 중(홀딩)이면 홀딩이 끝날 때까지 게시중이다(#931).
+ * 시간대는 서버가 계산한 상태를 매물 상태 이름으로 바꾼다
+ */
 export function viewStatus(entry: DashboardEntry, now: Date): SlotStatus {
   if (entry.kind === 'window') return WINDOW_VIEW_STATUS[entry.state];
   return getSlotStatus(
@@ -155,6 +158,8 @@ export function viewStatus(entry: DashboardEntry, now: Date): SlotStatus {
       status: entry.status,
       publishAt: new Date(entry.publishAt),
       startAt: new Date(entry.startAt),
+      holdCustomerId: entry.holdCustomerId,
+      holdExpiresAt: entry.holdExpiresAt ? new Date(entry.holdExpiresAt) : null,
     },
     now,
   );

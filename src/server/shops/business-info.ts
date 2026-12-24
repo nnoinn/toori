@@ -13,8 +13,10 @@ import { fail, ok, type ResultError } from '@/lib/result';
 import { kstDateKey } from '@/lib/time';
 import { requireAdmin } from '@/server/auth';
 import { assertBusinessDocPath } from '@/server/storage';
+import { removeBusinessDocFile } from '@/server/storage/business-doc-file';
 
-import { maskNewBusinessDoc } from './business-doc-intake';
+import { type DocIntake, intakeNewBusinessDoc } from './business-doc-intake';
+import { recordBusinessDocIntake } from './business-doc-wait-store';
 import {
   BUSINESS_FIELDS,
   BUSINESS_UPDATE_ERRORS,
@@ -35,12 +37,14 @@ export type AdminBusinessInput = BusinessInput & {
 };
 export type AdminBusinessFieldErrors = Partial<Record<keyof AdminBusinessInput, string>>;
 export type UpdateBusinessInfoResponse =
-  | { ok: true; data: { changed: BusinessField[] } }
+  /** docWaiting이면 새 등록증은 '가리기 대기'로 받았고, 가릴 때까지 샵은 예전 등록증을 쓴다 */
+  | { ok: true; data: { changed: BusinessField[]; docWaiting: boolean } }
   | { ok: false; error: ResultError & { fieldErrors?: AdminBusinessFieldErrors } };
 
 /**
  * 승인된 샵의 사업자 정보를 바꾼다. 바뀐 칸만 저장하고 운영자 작업 기록을 남긴다.
  * 등록증을 바꿨으면 createAdminBusinessDocUploadUrl로 그 샵 폴더에 올린 것인지 확인하고, 주민등록번호 뒷자리가 보이면 가린 파일로 바꿔 저장한다(예전 파일은 지우지 않는다).
+ * 한도·AI 오류로 지금 가리지 못하면 대기로 받고 예전 등록증을 그대로 둔다(AIREVIEW-12, #907). 나머지 칸은 저장한다.
  * 사업자등록번호가 바뀌면 지급대행 셀러 상태를 '등록 전'으로 돌린다
  */
 export async function updateShopBusinessInfo(
@@ -101,19 +105,26 @@ export async function updateShopBusinessInfo(
     nts = ntsRecord(check, now);
   }
 
-  // 3. 새 등록증이면 주민등록번호 뒷자리가 보이는지 보고, 보이면 가린 파일로 바꿔 저장한다(A-115). 가리지 못하면 저장하지 않는다
+  // 3. 새 등록증이면 주민등록번호 뒷자리가 보이는지 보고, 보이면 가린 파일로 바꿔 저장한다(A-115).
+  //    다시 해도 가리지 못할 파일이면 저장하지 않고, 한도·AI 오류면 대기로 받는다
+  let doc: DocIntake | null = null;
   if (docChanged) {
-    const masked = await maskNewBusinessDoc({
+    const intake = await intakeNewBusinessDoc({
       ownerId: current.ownerId,
       path: values.businessDocPath,
     });
-    if (!masked.ok) return masked;
-    values.businessDocPath = masked.data.path;
+    if (!intake.ok) return intake;
+    doc = intake.data;
+    values.businessDocPath = doc.path;
   }
+  const docWaiting = doc !== null && doc.wait !== null;
+  // 대기 중인 등록증은 가린 뒤에 샵에 저장한다. 그때까지 예전 등록증을 쓴다
+  const saveNow = docWaiting ? changed.filter((field) => field !== 'businessDocPath') : changed;
 
   // 4. 잠그고 저장만 한다. 확인하는 동안 상태나 사업자 정보가 바뀌었으면 저장하지 않는다
   //    (그때 쓰이지 않게 된 가린 파일은 하루 뒤 정리가 지운다)
-  return db.transaction(async (tx): Promise<UpdateBusinessInfoResponse> => {
+  let unusedDoc: string | null = null;
+  const response = await db.transaction(async (tx): Promise<UpdateBusinessInfoResponse> => {
     const locked = await lockBusinessInfo(tx, id.data);
     if (!locked) return fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);
     if (locked.status !== 'approved') {
@@ -126,12 +137,17 @@ export async function updateShopBusinessInfo(
       shopId: id.data,
       adminId: auth.data.userId,
       values: {
-        ...Object.fromEntries(changed.map((field) => [field, values[field]])),
+        ...Object.fromEntries(saveNow.map((field) => [field, values[field]])),
         ...(nts ?? {}),
       },
       changed,
+      docWaiting,
       reason,
     });
-    return ok({ changed });
+    if (doc) unusedDoc = await recordBusinessDocIntake(tx, { shopId: id.data, ...doc, now });
+    return ok({ changed, docWaiting });
   });
+  // 앞서 기다리던 다른 새 등록증은 이제 쓰이지 않는다. 뒷자리가 보일 수 있는 원본이라 하루 뒤 정리를 기다리지 않는다
+  if (response.ok && unusedDoc) await removeBusinessDocFile(unusedDoc);
+  return response;
 }

@@ -1,12 +1,17 @@
 // 매물 등록의 디자이너 고르기(S-110). 한 시술 매물 ① 서비스 고르기, 시간대 매물 ② 서비스 고르기, 부분 마감(S-210)이 같이 쓴다.
 // - 서비스에 디자이너 이름이 하나라도 있는 샵만 고르는 목록을 보여 준다. 이름이 없는 샵은 지금과 같다
 // - 버튼을 누르면 아래로 이름 목록이 펼쳐지고 그 안의 체크박스로 고른다. 기본은 전체 선택이다(12/2 nnoinn, #694)
-// - 고른 값(picked)이 빈 목록이면 [전체]다. 모든 이름을 체크하면 [전체]로 돌린다(나중에 메뉴 이름이 바뀌어도 전체는 전체다)
-// - 체크된 것이 하나뿐이면 끌 수 없다. 서비스 목록·마감할 대상이 비지 않게(12/3 정민석 결정, 명세에 없어 PR에서 확인)
+// - 고른 값(picked)이 null이면 [전체]다. 모든 이름을 체크하면 [전체]로 돌린다(나중에 메뉴 이름이 바뀌어도 전체는 전체다)
+// - 매물 등록에서는 [전체]를 풀어 아무도 고르지 않을 수 있다(빈 목록, 12/21 회의). 그동안 디자이너가 있는 서비스는 보이지 않는다
+// - 부분 마감에서는 마지막 한 명을 끌 수 없다(keepOne). 서버가 디자이너 빈 목록을 '모든 디자이너'로 받아서, 아무도 고르지 않은 채
+//   넘어가면 샵 전체가 마감되기 때문이다
 // - 이름이 빈 서비스는 누가 할지 몰라서 어느 디자이너를 골라도 늘 보인다(12/1 정민석 결정, 명세에 없어 PR에서 확인)
 // - 체크박스는 보이는 서비스만 거른다. 이미 고른 서비스는 다른 디자이너를 골라도 고른 채로 남는다(11/29)
 
 type Named = { designerName: string | null };
+
+/** 고른 디자이너 이름. null이면 [전체], 빈 목록이면 아무도 고르지 않은 것 */
+export type DesignerPick = readonly string[] | null;
 
 /** 체크박스에 보일 디자이너 이름. 서비스 순서대로 처음 나온 이름부터, 겹치지 않게. 이름이 없으면 빈 목록(체크박스를 그리지 않는다) */
 export function designerChoices(menus: readonly Named[]): string[] {
@@ -24,52 +29,51 @@ export function menuDesigners(
   return [...found].map(([id, name]) => ({ id, name }));
 }
 
-/** 고른 디자이너(빈 목록이면 전체)로 보이는 서비스를 거른다. 이름이 빈 서비스는 늘 남긴다 */
-export function filterByDesigners<T extends Named>(
-  menus: readonly T[],
-  picked: readonly string[],
-): T[] {
-  if (picked.length === 0) return [...menus];
+/** 고른 디자이너로 보이는 서비스를 거른다. 이름이 빈 서비스는 늘 남긴다 */
+export function filterByDesigners<T extends Named>(menus: readonly T[], picked: DesignerPick): T[] {
+  if (picked === null) return [...menus];
   return menus.filter((menu) => !menu.designerName || picked.includes(menu.designerName));
 }
 
-/** 이 디자이너가 체크돼 있는지. [전체](빈 목록)면 모두 체크다 */
-export function isDesignerChecked(picked: readonly string[], name: string): boolean {
-  return picked.length === 0 || picked.includes(name);
+/** 이 디자이너가 체크돼 있는지. [전체]면 모두 체크다 */
+export function isDesignerChecked(picked: DesignerPick, name: string): boolean {
+  return picked === null || picked.includes(name);
 }
 
-/** 체크된 디자이너가 이 이름 하나뿐이라 끌 수 없는지 */
+/** 체크된 디자이너가 이 이름 하나뿐인지. 부분 마감에서는 이때 끌 수 없다 */
 export function isLastChecked(
   names: readonly string[],
-  picked: readonly string[],
+  picked: DesignerPick,
   name: string,
 ): boolean {
-  const checked = picked.length === 0 ? names : picked;
+  const checked = picked ?? names;
   return checked.length === 1 && checked[0] === name;
 }
 
 /**
- * 디자이너 하나를 켜거나 끈다. [전체]에서 끄면 나머지 이름만 체크된다. 체크된 것이 하나뿐이면 그대로 둔다.
- * 모두 체크되면 [전체](빈 목록)로 돌린다. 결과는 목록 순서다
+ * 디자이너 하나를 켜거나 끈다. [전체]에서 끄면 나머지 이름만 체크된다. 모두 체크되면 [전체]로 돌린다. 결과는 목록 순서다.
+ * keepOne이면 체크된 것이 하나뿐일 때 끄지 않고 그대로 둔다(부분 마감)
  */
 export function toggleDesigner(
   names: readonly string[],
-  picked: readonly string[],
+  picked: DesignerPick,
   name: string,
-): string[] {
-  if (isLastChecked(names, picked, name)) return [...picked];
-  const checked = picked.length === 0 ? names : picked;
+  keepOne = false,
+): DesignerPick {
+  if (keepOne && isLastChecked(names, picked, name)) return picked;
+  const checked = picked ?? names;
   const next = checked.includes(name)
     ? checked.filter((item) => item !== name)
     : [...checked, name];
-  if (names.every((item) => next.includes(item))) return [];
+  if (names.every((item) => next.includes(item))) return null;
   return names.filter((item) => next.includes(item));
 }
 
-/** 펼치는 목록 버튼에 보일 요약: 전체 / 한 명이면 그 이름 / 여러 명이면 "지수 외 1명" */
-export function designerSummary(names: readonly string[], picked: readonly string[]): string {
-  const checked = names.filter((name) => isDesignerChecked(picked, name));
-  if (picked.length === 0 || checked.length === 0) return '전체';
+/** 펼치는 목록 버튼에 보일 요약: 전체 / 선택 안 함 / 한 명이면 그 이름 / 여러 명이면 "지수 외 1명" */
+export function designerSummary(names: readonly string[], picked: DesignerPick): string {
+  if (picked === null) return '전체';
+  const checked = names.filter((name) => picked.includes(name));
+  if (checked.length === 0) return '선택 안 함';
   if (checked.length === 1) return checked[0];
   return `${checked[0]} 외 ${checked.length - 1}명`;
 }

@@ -1,6 +1,7 @@
 // 10분 홀딩 저장 (C-404, X-304, #15 W10). 서버에서만 부른다. 트랜잭션 안에서 부른다.
 // "게시중이고 홀딩이 없거나 끝난 매물"에만 거는 업데이트를 한 번 실행해서, 두 고객이 같은 매물을 동시에 눌러도 한 명만 된다
 // (뒤 사람의 업데이트는 앞 사람이 끝날 때까지 기다린 뒤 조건을 다시 보고 걸린다). 한 고객은 동시에 1개만 홀딩한다.
+// 새 홀딩은 시작 20분 전까지만 받는다(bookingCutoff, #931). 이미 잡은 내 홀딩은 그 뒤에도 그대로 돌려준다.
 // 끝난 홀딩은 지우지 않고 시각 비교로 무시한다(예약 작업 없음). now는 서버 시각.
 // 매물 상태 조건은 정민석 연결 #16(#57), 신규 고객 조건은 #49, 승인 샵 조건은 #50을 그대로 쓴다.
 // 홀딩을 걸거나 풀면 홀딩 기록(X-305, hold-log-store.ts)에 시작·그만둠을 남긴다.
@@ -9,13 +10,13 @@
 
 import 'server-only';
 
-import { and, desc, eq, inArray, isNotNull, isNull, not } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, not } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { customers, shops, slots } from '@/db/schema';
 import { slotIsOnHold, slotStatusIs } from '@/features/slot-status/slot-status-sql';
 import { isNewCustomer, newCustomerOnlyVisible } from '@/server/customers';
-import { HOLD_MINUTES } from '@/server/policy';
+import { bookingCutoff, HOLD_MINUTES } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
 
 import { lockShopRow, readSameTimeKey, sameTimeConflict } from '@/server/slots/same-time';
@@ -127,6 +128,7 @@ export async function acquireHold(
       and(
         eq(slots.id, slotId),
         slotStatusIs('published', now),
+        gt(slots.startAt, bookingCutoff(now)),
         not(slotIsOnHold(now)),
         inArray(slots.shopId, approvedShops),
         newCustomerOnlyVisible(customerId),

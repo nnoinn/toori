@@ -8,6 +8,7 @@ import 'server-only';
 
 import type { getDb } from '@/db';
 import { hoursUntil } from '@/lib/time';
+import { readPausedPeriods } from '@/server/maintenance';
 import { notifyReservationCancelled } from '@/server/notifications/alerts';
 import type { FinishedCancellation } from '@/server/payments/portone';
 
@@ -74,6 +75,7 @@ async function recordLateCustomerCancel(
     bookingAmount: target.bookingAmount,
     startAt: target.startAt,
     now,
+    pauses: { bookedAt: target.bookedAt, periods: await readPausedPeriods(db, target.bookedAt) },
   });
   if (calc.band === null) throw new Error('고객 취소에는 위약금 구간이 있어야 해요');
   console.error('[cancel] 포트원이 나중에 처리한 고객 취소를 반영해요:', target.reservationId);

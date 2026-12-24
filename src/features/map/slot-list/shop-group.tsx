@@ -25,7 +25,7 @@ import { windowDesignerText } from './window-designers';
 import { windowRangeText } from './window-range';
 
 /**
- * 샵 묶음 목록(거리순 목록, 관심 샵). 흰 판(frameClassName) 안에 묶음을 쌓고, 펼친 샵을 기억한다
+ * 샵 묶음 목록(거리순 목록, 팔로우한 샵). 흰 판(frameClassName) 안에 묶음을 쌓고, 펼친 샵을 기억한다
  */
 export function ShopGroupList({
   groups,
@@ -37,7 +37,7 @@ export function ShopGroupList({
   groups: ShopGroup[];
   serverNow: string;
   frameClassName: string;
-  /** 샵마다 먼저 보여줄 매물 수. 없으면 3개(GROUP_PREVIEW_COUNT). 관심 샵은 2개(C-211) */
+  /** 샵마다 먼저 보여줄 매물 수. 없으면 3개(GROUP_PREVIEW_COUNT). 팔로우한 샵은 2개(C-211) */
   previewCount?: number;
   /**
    * 묶음 사이에 끼울 광고 카드(A-110 list_card, 거리순 목록만). 묶음의 매물 수(접혀 있어도 전부)를 더해 가다가
@@ -87,7 +87,7 @@ export function ShopGroupList({
 }
 
 /**
- * 샵 묶음 하나(거리순 목록 11/18 정찬형, 관심 샵 11/15 회의 3번·C-211). 머리 줄(샵 사진·이름·업종·거리, 매물 수·최대 할인율) 아래에
+ * 샵 묶음 하나(거리순 목록 11/18 정찬형, 팔로우한 샵 11/15 회의 3번·C-211). 머리 줄(샵 사진·이름·업종·거리, 매물 수·최대 할인율) 아래에
  * 그 샵 매물을 짧은 줄로 놓는다. previewCount(기본 3개)가 넘으면 접어 두고 [매물 N개 더 보기]로 편다
  */
 export function ShopGroupBlock({
@@ -190,7 +190,6 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
             <span className="text-xs text-muted-foreground">
               {windowRangeText(item.startAt, item.endAt)}
             </span>
-            <SlotBadges kinds={item.badges} />
           </span>
           <span className="flex shrink-0 flex-col items-end text-sm max-md:flex-row max-md:gap-1.5 @max-sm:flex-row @max-sm:gap-1.5">
             <span className="font-bold text-sale">최대 {item.maxDiscountRate}%</span>
@@ -207,7 +206,8 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
   }
 
   const onHold = item.badges.includes('onHold');
-  const imminent = item.badges.includes('imminent');
+  // 환불 불가 구간(시작까지 6시간 미만)이면 배지와 함께 남은 시간도 강조한다(C-308)
+  const nonRefundable = item.badges.includes('nonRefundable');
   return (
     <div className="@container -mx-2 flex items-center gap-1">
       <Link
@@ -222,7 +222,7 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
             <Countdown
               targetAt={item.startAt}
               serverNow={serverNow}
-              className={imminent ? 'font-semibold text-warning-foreground' : undefined}
+              className={nonRefundable ? 'font-semibold text-warning-foreground' : undefined}
             />
           </span>
           <SlotBadges kinds={item.badges} />

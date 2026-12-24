@@ -3,7 +3,7 @@
 // 매장 설정 > 디자이너의 '계정' 칸 (S-415, 연결 34 #898). 원장님만 본다.
 // 디자이너마다 [초대 링크 만들기]·[링크 취소], 디자이너가 아닌 사람은 [매니저 초대], 아래에 연결된 계정 목록.
 // 링크 주소는 만든 직후에만 받을 수 있어서(서버는 원래 값을 남기지 않는다, #899) 만들자마자 복사하고 창에 보여 준다(12/19 nnoinn).
-// 매니저 스위치·[내보내기]는 서버 함수(#898 ③)가 들어온 뒤에 더한다.
+// 연결된 계정마다 '매니저' 스위치와 [내보내기](#898 ③). 디자이너가 없는 매니저는 스위치를 잠그고 내보내기를 안내한다.
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Copy, Link2, Share2, UserPlus } from 'lucide-react';
@@ -18,9 +18,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { formatKst } from '@/lib/time';
+import type { DesignerHideCounts } from '@/server/designers/hide';
 import type { ShopMembersView } from '@/server/members/invite-store';
 import { cancelShopInvite, createShopInvite } from '@/server/members/invites';
+import { setMemberManager } from '@/server/members/members';
 
 import {
   ACCOUNT_TEXTS as T,
@@ -31,9 +34,18 @@ import {
   openInviteLabel,
   openManagerInvite,
 } from './designer-accounts';
+import {
+  managerChangedNotice,
+  managerControl,
+  MEMBER_MANAGE_TEXTS as M,
+  removedNotice,
+} from './member-manage';
+import { MemberRemoveDialog } from './member-remove-dialog';
 
 /** 초대할 대상. designerId가 null이면 디자이너 없이 매니저만 초대 */
 type Target = { designerId: string | null; designerName: string | null };
+
+type Member = ShopMembersView['members'][number];
 
 export function DesignerAccountSection({
   shopId,
@@ -50,7 +62,9 @@ export function DesignerAccountSection({
 }) {
   const router = useRouter();
   const [target, setTarget] = useState<Target | null>(null);
+  const [removing, setRemoving] = useState<Member | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const states = designerAccountStates(
     designers.map((designer) => designer.id),
@@ -60,11 +74,35 @@ export function DesignerAccountSection({
 
   function cancel(inviteId: string) {
     setError(null);
+    setNotice(null);
     startTransition(async () => {
       const result = await cancelShopInvite(shopId, inviteId);
       if (!result.ok) setError(result.error.message);
       router.refresh();
     });
+  }
+
+  function changeManager(member: Member, isManager: boolean) {
+    setError(null);
+    setNotice(null);
+    startTransition(async () => {
+      const result = await setMemberManager(shopId, member.memberId, isManager);
+      if (result.ok) setNotice(managerChangedNotice(member.name, isManager));
+      else setError(result.error.message);
+      router.refresh();
+    });
+  }
+
+  function removed(member: Member, hidden: DesignerHideCounts | null) {
+    setRemoving(null);
+    setError(null);
+    setNotice(
+      removedNotice(
+        member.name,
+        hidden && member.designer ? { designerName: member.designer.name, counts: hidden } : null,
+      ),
+    );
+    router.refresh();
   }
 
   return (
@@ -111,26 +149,45 @@ export function DesignerAccountSection({
           {error}
         </p>
       ) : null}
+      {notice ? (
+        <p role="status" className="px-4 pb-3 text-sm font-medium text-primary">
+          {notice}
+        </p>
+      ) : null}
       <div className="flex flex-col gap-2 border-t p-4">
         <h3 className="text-sm font-semibold">{T.members}</h3>
         {view.members.length === 0 ? (
           <p className="text-sm text-muted-foreground">{T.noMembers}</p>
         ) : (
-          <ul className="flex flex-col gap-1 text-sm" aria-label={T.members}>
+          <ul className="flex flex-col divide-y text-sm" aria-label={T.members}>
             {view.members.map((member) => (
-              <li key={member.memberId} className="flex items-center justify-between gap-3">
-                <span>
-                  <span className="font-medium">{member.name}</span>
-                  <span className="text-muted-foreground"> · {memberRoleLabel(member)}</span>
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {formatKst(member.joinedAt)} 연결
-                </span>
-              </li>
+              <MemberRow
+                key={member.memberId}
+                member={member}
+                disabled={pending}
+                onManagerChange={(isManager) => changeManager(member, isManager)}
+                onRemove={() => {
+                  setNotice(null);
+                  setRemoving(member);
+                }}
+              />
             ))}
           </ul>
         )}
       </div>
+      {removing ? (
+        <MemberRemoveDialog
+          key={removing.memberId}
+          shopId={shopId}
+          member={{
+            memberId: removing.memberId,
+            name: removing.name,
+            designerName: removing.designer?.name ?? null,
+          }}
+          onClose={() => setRemoving(null)}
+          onRemoved={(hidden) => removed(removing, hidden)}
+        />
+      ) : null}
       {target ? (
         <InviteDialog
           key={target.designerId ?? 'manager'}
@@ -141,6 +198,64 @@ export function DesignerAccountSection({
         />
       ) : null}
     </Card>
+  );
+}
+
+/** 연결된 계정 한 줄: 이름·역할·들어온 날, 원장님이 아니면 '매니저' 스위치와 [내보내기] */
+function MemberRow({
+  member,
+  disabled,
+  onManagerChange,
+  onRemove,
+}: {
+  member: Member;
+  disabled: boolean;
+  onManagerChange: (isManager: boolean) => void;
+  onRemove: () => void;
+}) {
+  const control = managerControl(member);
+  const switchLabelId = `member-manager-${member.memberId}`;
+  return (
+    <li className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span>
+          <span className="font-medium">{member.name}</span>
+          <span className="text-muted-foreground"> · {memberRoleLabel(member)}</span>
+        </span>
+        <span className="text-xs text-muted-foreground">{formatKst(member.joinedAt)} 연결</span>
+        {control === 'managerOnly' ? (
+          <span className="text-xs text-muted-foreground">{M.managerOnlyHint}</span>
+        ) : null}
+      </div>
+      {control === 'none' ? null : (
+        <div className="flex shrink-0 items-center gap-3">
+          <span className="flex items-center gap-2">
+            <span id={switchLabelId} className="sr-only">
+              {member.name} {M.manager}
+            </span>
+            <span aria-hidden className="text-xs text-muted-foreground">
+              {M.manager}
+            </span>
+            <Switch
+              aria-labelledby={switchLabelId}
+              checked={member.isManager}
+              disabled={disabled || control === 'managerOnly'}
+              onCheckedChange={onManagerChange}
+            />
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            aria-label={`${member.name} ${M.remove}`}
+            onClick={onRemove}
+          >
+            {M.remove}
+          </Button>
+        </div>
+      )}
+    </li>
   );
 }
 

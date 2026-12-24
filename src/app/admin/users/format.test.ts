@@ -24,4 +24,12 @@ describe('회원 조회 표시 모양', () => {
       `/admin/users?tab=owners&q=${encodeURIComponent('샘플')}&sort=oldest`,
     );
   });
+
+  it('쪽을 넘겨도 검색어와 정렬을 지키고, 1쪽과 숫자가 아닌 쪽은 주소에 넣지 않는다', () => {
+    expect(usersHref({ tab: 'customers', query: 'kim', sort: 'name', page: 3 })).toBe(
+      '/admin/users?tab=customers&q=kim&sort=name&page=3',
+    );
+    expect(usersHref({ tab: 'customers', page: 1 })).toBe('/admin/users?tab=customers');
+    expect(usersHref({ tab: 'customers', page: Number('abc') })).toBe('/admin/users?tab=customers');
+  });
 });

@@ -1,41 +1,37 @@
 // 연결 끝내기가 다른 일과 겹칠 때(내보내기와 나가기, 디자이너 숨기기와 초대 받기)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다(S-415).
-// 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, accept-concurrency.db.test.ts처럼 연결을 따로 열고 만든 데이터를 끝에 지운다.
-// 다른 테스트와 섞이지 않게 샵을 다른 테스트(안산)에서 멀리(부산) 둔다.
+// 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, 따로 둔 DB(connectCommittedDb)에 저장하고 끝에 지운다.
 
 import { eq, inArray } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/postgres-js';
 import { authUsers } from 'drizzle-orm/supabase';
-import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
-import * as schema from '@/db/schema';
 import { designers, menus, owners, profiles, shopMembers, shops } from '@/db/schema';
 import { hideDesignerInDb } from '@/server/designers/hide-store';
+import { lockShopRow } from '@/server/slots/same-time';
 
 import { createTestDesigner, createTestShop, createTestUser } from '../../../tests/db/fixtures';
-import { assertLocalTestDb, describeDb } from '../../../tests/db/test-db';
+import { type CommittedDb, connectCommittedDb, describeDb } from '../../../tests/db/test-db';
 import { acceptInviteInDb } from './accept-store';
-import { endDesignerMemberInDb, leaveShopInDb, removeMemberInDb } from './end-store';
+import {
+  checkManagerCanHide,
+  endDesignerMemberInDb,
+  leaveShopInDb,
+  removeMemberInDb,
+} from './end-store';
 import { insertShopInvite } from './invite-store';
 import { newInviteToken } from './invite-token';
 
 const NOW = new Date('2026-12-20T03:00:00Z');
 const REPEAT = 5;
 
-function connect() {
-  const url = process.env.TEST_DATABASE_URL!;
-  assertLocalTestDb(url);
-  return drizzle(postgres(url, { max: 4, onnotice: () => {} }), { schema, casing: 'snake_case' });
-}
-
 describeDb('연결 끝내기가 겹칠 때 (실제 DB, 연결 여러 개)', () => {
-  let db: ReturnType<typeof connect>;
+  let db: CommittedDb;
   let shop: { shopId: string; ownerId: string; userId: string };
   let designerCount = 0;
   const userIds: string[] = [];
 
   beforeAll(async () => {
-    db = connect();
+    db = connectCommittedDb();
     shop = await db.transaction(async (tx) => {
       const made = await createTestShop(tx, {
         status: 'approved',
@@ -167,6 +163,40 @@ describeDb('연결 끝내기가 겹칠 때 (실제 DB, 연결 여러 개)', () =
         expect(endedMemberId).toBeNull();
         expect(await membersOf(person.designerId)).toEqual([]);
       }
+    }
+  });
+
+  it('매니저가 숨기는 사이 초대를 받아도 매니저가 연결을 끝내지 않는다. 먼저 들어왔으면 숨기기가 막히고, 먼저 숨겼으면 들어오지 못한다', async () => {
+    for (let round = 0; round < REPEAT * 2; round++) {
+      const person = await inviteOne();
+      const target = { shopId: shop.shopId, designerId: person.designerId };
+      // 서버 함수 hideDesigner가 매니저일 때 하는 순서 그대로: 샵 잠그기 → 확인 → 숨기기 → 연결 끝내기
+      const hide = () =>
+        db.transaction(async (tx) => {
+          await lockShopRow(tx, shop.shopId);
+          const allowed = await checkManagerCanHide(tx, target);
+          if (!allowed.ok) return { code: allowed.error.code, endedMemberId: null };
+          const hidden = await hideDesignerInDb(tx, {
+            ...target,
+            listings: 'close',
+            hiddenBy: shop.userId,
+            now: NOW,
+          });
+          const end = { ...target, endedBy: shop.ownerId, now: NOW };
+          return { code: codeOf(hidden), endedMemberId: await endDesignerMemberInDb(tx, end) };
+        });
+      const hideFirst = round % 2 === 1 ? hide() : null;
+      const accepting = accept(person);
+      const [result, hidden] = await Promise.all([accepting, hideFirst ?? hide()]);
+
+      expect([
+        ['ok', 'OWNER_ONLY'],
+        ['INVITE_CLOSED', 'ok'],
+      ]).toContainEqual([codeOf(result), hidden.code]);
+      expect(hidden.endedMemberId).toBeNull();
+      expect(await membersOf(person.designerId)).toEqual(
+        result.ok ? [{ endReason: null, endedBy: null }] : [],
+      );
     }
   });
 });

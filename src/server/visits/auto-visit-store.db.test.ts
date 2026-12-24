@@ -10,6 +10,8 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  createTestUser,
+  designerNamed,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import { visitPromptDedupeKey } from './auto-visit-rules';
@@ -22,9 +24,10 @@ const END = new Date('2026-11-01T11:00:00+09:00');
 const AUTO_AT = new Date('2026-11-02T10:00:00+09:00');
 const before = (date: Date) => new Date(date.getTime() - 1);
 
-/** 승인 샵의 예약됨 예약 한 건(10:00~11:00) */
+/** 승인 샵의 디자이너 민지 매물에 든 예약됨 예약 한 건(10:00~11:00) */
 async function confirmedReservation(tx: TestTx) {
-  const shop = await createTestShop(tx, { status: 'approved' });
+  const opened = await createTestShop(tx, { status: 'approved' });
+  const shop = { ...opened, ...(await designerNamed(tx, opened.shopId, '민지')) };
   const { customerId } = await createTestCustomer(tx);
   const made = await createTestReservation(tx, shop, customerId, '10:00', '11:00', 'confirmed');
   return { shop, made, reservationId: made.reservation.id };
@@ -57,20 +60,37 @@ describeDb('방문 처리를 하지 않은 예약 (실제 DB, #829)', () => {
   afterAll(closeTestDb);
 
   describe('readDueVisitPrompts', () => {
-    it('서비스가 끝난 때부터 자동 처리 시각 전까지 고르고, 원장님 계정·서비스·시작 시각을 준다', async () => {
+    it('서비스가 끝난 때부터 자동 처리 시각 전까지 고르고, 샵·디자이너·서비스·시작 시각을 준다', async () => {
       await withRollback(async (tx) => {
         const { shop, reservationId } = await confirmedReservation(tx);
         expect(await promptIds(tx, before(END))).not.toContain(reservationId);
         const due = await readDueVisitPrompts(tx, { now: END, limit: 1000 });
         expect(due.find((row) => row.reservationId === reservationId)).toEqual({
           reservationId,
-          ownerUserId: shop.createdBy,
+          shopId: shop.shopId,
+          designerId: shop.designerId,
           menuName: expect.any(String),
           startAt: START,
         });
         expect(await promptIds(tx, before(AUTO_AT))).toContain(reservationId);
         // 자동 처리 시각이 지났으면(작업이 멈췄다 돌아와도) 보내지 않는다
         expect(await promptIds(tx, AUTO_AT)).not.toContain(reservationId);
+      });
+    });
+
+    it('디자이너만 받고 원장님에게 보내지 못했으면 다시 고른다(S-415)', async () => {
+      await withRollback(async (tx) => {
+        const { reservationId } = await confirmedReservation(tx);
+        await tx.insert(notifications).values({
+          userId: await createTestUser(tx),
+          accountType: 'owner',
+          event: 'reservation.visit_prompt',
+          channel: 'web_push',
+          dedupeKey: visitPromptDedupeKey(reservationId),
+          payload: { title: '방문 처리해 주세요', body: '', url: '/' },
+          status: 'no_device',
+        });
+        expect(await promptIds(tx, END)).toContain(reservationId);
       });
     });
 
@@ -113,6 +133,37 @@ describeDb('방문 처리를 하지 않은 예약 (실제 DB, #829)', () => {
         const { reservationId } = await confirmedReservation(tx);
         expect(await autoIds(tx, before(AUTO_AT))).not.toContain(reservationId);
         expect(await autoIds(tx, AUTO_AT)).toContain(reservationId);
+      });
+    });
+
+    it('점검으로 처리할 수 없던 시간만큼 늦게 고르고 처리한다(A-117, OPS-33)', async () => {
+      // 처리 알림은 늦춘 자동 처리 시각 전까지 고른다
+      await withRollback(async (tx) => {
+        const { reservationId } = await confirmedReservation(tx);
+        const hour = 60 * 60 * 1000;
+        const periods = [
+          {
+            startsAt: new Date(AUTO_AT.getTime() - 5 * hour),
+            endsAt: new Date(AUTO_AT.getTime() - 3 * hour),
+          },
+        ];
+        const due = new Date(AUTO_AT.getTime() + 2 * hour);
+        const early = new Date(due.getTime() - 1);
+        const ids = (now: Date) => readDueAutoVisits(tx, { now, limit: 1000, periods });
+        const prompts = async (now: Date) =>
+          (await readDueVisitPrompts(tx, { now, limit: 1000, periods })).map(
+            (row) => row.reservationId,
+          );
+        expect(await prompts(early)).toContain(reservationId);
+        expect(await prompts(due)).not.toContain(reservationId);
+        expect(await ids(early)).not.toContain(reservationId);
+        expect(await autoRecordVisitInTx(tx, { reservationId, now: early, periods })).toBe(
+          'skipped',
+        );
+        expect(await ids(due)).toContain(reservationId);
+        expect(await autoRecordVisitInTx(tx, { reservationId, now: due, periods })).toBe(
+          'recorded',
+        );
       });
     });
 

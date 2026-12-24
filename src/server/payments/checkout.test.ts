@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
+import type { MaintenanceWindow } from '@/server/maintenance/rules';
 
 import type { CheckoutSlot } from './checkout-store';
 import { autoCancelFail, unconfirmedFail } from './errors';
@@ -34,6 +35,8 @@ const state = vi.hoisted(() => ({
   acquireOverride: null as HoldOutcome | null,
   activeHold: null as MyActiveHoldRow | null,
   activeHoldReads: [] as unknown[],
+  /** 끝나지 않은 서비스 점검(A-117). 없으면 null */
+  maintenance: null as MaintenanceWindow | null,
   keptAlerts: [] as string[][],
   acquireCalls: [] as { tx: unknown; input: AcquireInput }[],
   orders: [] as Record<string, unknown>[],
@@ -98,6 +101,9 @@ vi.mock('@/db', () => ({
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => state.now }));
 vi.mock('@/server/auth', () => ({ requireCustomer: async () => state.auth }));
 vi.mock('@/server/customers', () => ({ isNewCustomer: async () => state.isNew }));
+vi.mock('@/server/maintenance/store', () => ({
+  readOpenMaintenance: async () => state.maintenance,
+}));
 vi.mock('@/server/coupons/coupon-store', () => ({
   readMyCoupon: async (_db: unknown, input: { couponId: string; customerId: string }) => {
     const coupon = state.coupons.get(input.couponId);
@@ -290,6 +296,7 @@ beforeEach(() => {
   state.acquireOverride = null;
   state.activeHold = null;
   state.activeHoldReads = [];
+  state.maintenance = null;
   state.keptAlerts = [];
   state.acquireCalls = [];
   state.releaseCalls = [];
@@ -1148,5 +1155,87 @@ describe('실패 흉내 스위치 DEV_FAKE_PAYMENT_FAILURE (로컬 개발만)', 
   it('로컬 개발이 아니면(테스트·배포) 꺼져 있다', async () => {
     vi.stubEnv('DEV_FAKE_PAYMENT_FAILURE', 'holdSlot:HELD_BY_OTHER');
     expect((await holdSlot(SLOT)).ok).toBe(true);
+  });
+});
+
+describe('서비스 점검 (A-117, OPS-22)', () => {
+  const HOUR = 60;
+  /** 결제만 멈춤 점검. 시작·끝은 지금부터 몇 분 뒤인지 */
+  const maintenance = (startsIn: number, endsIn: number) => {
+    state.maintenance = { mode: 'payments_only', startsAt: at(startsIn), endsAt: at(endsIn) };
+  };
+  const blocked = { ok: false, error: { code: 'MAINTENANCE' } };
+  const mine = { slotId: SLOT, shopName: '', menuName: '', startAt: NOW, holdExpiresAt: at(5) };
+
+  it('점검 중이면 새로 홀딩하지 않고, 언제 다시 하면 되는지 알린다', async () => {
+    maintenance(-1, 2 * HOUR);
+    expect(await holdSlot(SLOT)).toEqual(
+      fail('MAINTENANCE', '결제 점검 중이에요. 14:00 뒤에 다시 시도해 주세요.'),
+    );
+    expect(state.acquireCalls).toEqual([]);
+  });
+
+  it('예약한 점검은 시작 10분 전부터 새 홀딩만 막고, 그 전에는 막지 않는다', async () => {
+    maintenance(11, 2 * HOUR);
+    expect((await holdSlot(SLOT)).ok).toBe(true);
+    maintenance(10, 2 * HOUR);
+    expect(await holdSlot(OTHER_SLOT)).toMatchObject(blocked);
+    expect(state.acquireCalls).toHaveLength(1);
+    // 이미 홀딩 중인 손님은 점검이 시작될 때까지 결제를 끝낼 수 있다
+    expect(await startPayment({ slotId: SLOT, ...AGREED })).toMatchObject({ ok: true });
+  });
+
+  it('이미 홀딩 중이면 새 홀딩이 아니라서 그 홀딩을 그대로 돌려준다', async () => {
+    await holdSlot(SLOT);
+    state.activeHold = mine;
+    maintenance(5, 2 * HOUR);
+    expect(await holdSlot(SLOT)).toMatchObject({ ok: true, data: { slotId: SLOT } });
+    expect(state.activeHoldReads).toEqual([{ customerId: ME, now: NOW }]);
+  });
+
+  it('점검 중이면 결제를 시작하지 않는다(주문을 만들지 않고 홀딩은 그대로)', async () => {
+    await holdSlot(SLOT);
+    maintenance(0, 2 * HOUR);
+    expect(await startPayment({ slotId: SLOT, ...AGREED })).toMatchObject(blocked);
+    expect(state.orders).toEqual([]);
+    expect(await getMyHold(SLOT)).toMatchObject({ ok: true, data: { slotId: SLOT } });
+  });
+
+  it('끝 시각이 되면 저절로 다시 된다', async () => {
+    maintenance(-2 * HOUR, 0);
+    expect((await holdSlot(SLOT)).ok).toBe(true);
+    expect((await startPayment({ slotId: SLOT, ...AGREED })).ok).toBe(true);
+  });
+
+  it.each(['payments_only', 'full'])(
+    '비상 스위치 %s도 막고, 이미 결제한 건의 확인·홀딩 풀기·금액 보기는 열어 둔다',
+    async (mode) => {
+      await holdSlot(SLOT);
+      const started = await startPayment({ slotId: SLOT, ...AGREED });
+      if (!started.ok) throw new Error('startPayment 실패');
+
+      vi.stubEnv('MAINTENANCE_MODE', mode);
+      expect(await holdSlot(OTHER_SLOT)).toMatchObject(blocked);
+      expect(await startPayment({ slotId: SLOT, ...AGREED })).toMatchObject(blocked);
+      expect(await previewCheckoutAmount({ slotId: SLOT, couponId: null })).toMatchObject({
+        ok: true,
+      });
+      expect(await confirmPayment({ paymentId: started.data.paymentId })).toEqual(
+        ok({ reservationId: 'reservation-order-1', reservationCode: 'ABCD2345' }),
+      );
+      expect(await releaseHold(OTHER_SLOT)).toEqual(ok(null));
+    },
+  );
+
+  it('점검 중에도 확정할 수 없는 결제의 자동 취소를 시도한다(이미 낸 돈이라 기다리지 않는다)', async () => {
+    await holdSlot(SLOT);
+    const started = await startPayment({ slotId: SLOT, ...AGREED });
+    if (!started.ok) throw new Error('startPayment 실패');
+    vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
+    state.confirmOverride = { ok: false, code: 'SLOT_SOLD' };
+    expect(await confirmPayment({ paymentId: started.data.paymentId })).toMatchObject({
+      error: { code: 'SLOT_SOLD', autoCancelled: true },
+    });
+    expect(state.cancelCalls).toEqual([started.data.paymentId]);
   });
 });

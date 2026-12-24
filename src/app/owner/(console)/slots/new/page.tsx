@@ -17,6 +17,7 @@ import { getShopReviewStatus } from '@/server/shops/review';
 import { getLastWindowSettings } from '@/server/slot-windows/actions';
 
 import { OwnerPage } from '../../owner-page';
+import type { DesignerPick } from '../designer-filter';
 import { SlotForm } from '../slot-form';
 import { publishPauseNoticeLine } from '../publish-pause-notice';
 import { selectSlotFormData } from '../slot-form-data';
@@ -168,11 +169,11 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
   );
 }
 
-/** 주소의 디자이너 id가 이 샵 메뉴의 디자이너면 그 이름 하나, 아니면 빈 목록(전체) */
+/** 주소의 디자이너 id가 이 샵 메뉴의 디자이너면 그 이름 하나, 아니면 null(전체) */
 function designerNamesFor(
   menus: readonly { designerId: string | null; designerName: string | null }[],
   designerId: string | undefined,
-): string[] {
+): DesignerPick {
   const menu = designerId ? menus.find((item) => item.designerId === designerId) : undefined;
-  return menu?.designerName ? [menu.designerName] : [];
+  return menu?.designerName ? [menu.designerName] : null;
 }

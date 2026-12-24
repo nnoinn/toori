@@ -2,7 +2,8 @@
 // - 고객·원장님 계정: 한 로그인에 탈퇴하지 않은 계정은 하나, 탈퇴한 뒤에는 같은 로그인으로 새 계정(가입 저장 함수로)
 // - 30일 뒤 지우는 칸: 원장님 휴대폰·사업자등록증은 탈퇴한 것만, 계좌번호와 예금주는 같이
 // - 샵 탈퇴 상태, 매물·시간대 마감 사유 account_withdrawal, 탈퇴로 없어진 쿠폰은 안 쓴 것만
-// - account_withdrawals: 계정 종류에 맞는 하나만, 원장님은 되돌릴 샵 상태, 끝나지 않은 줄은 계정마다 하나
+// - account_withdrawals: 계정 종류에 맞는 하나만, 끝나지 않은 줄은 계정마다 하나
+// - 되돌릴 샵 상태는 원장님 쪽만 적고, 돌려놓을 샵이 없는 서브관리자·샵 없는 계정은 비운다(0045, #935)
 // - 로그인 정보(auth.users)를 지워도 profiles 줄은 남는다((가))
 
 import { eq } from 'drizzle-orm';
@@ -325,7 +326,7 @@ describeDb('회원 탈퇴 DB 구조 (실제 DB)', () => {
         { ...asCustomer, ownerId },
         { ...asCustomer, shopStatusBefore: 'approved' },
         { ...asCustomer, accountType: 'owner' },
-        { ...asOwner, shopStatusBefore: null },
+        { ...asOwner, ownerId: null },
         { ...asOwner, customerId: customer.customerId },
       ]) {
         expect(
@@ -342,6 +343,34 @@ describeDb('회원 탈퇴 DB 구조 (실제 DB)', () => {
           t.insert(accountWithdrawals).values({ ...asCustomer, forfeitedCouponCount: -1 }),
         ),
       ).toContain('account_withdrawals_count_check');
+    });
+  });
+
+  it('탈퇴 기록: 돌려놓을 샵이 없는 서브관리자·샵 없는 계정은 되돌릴 샵 상태를 비우고 남긴다(S-415, #935)', async () => {
+    await withRollback(async (tx) => {
+      const customer = await createTestCustomer(tx);
+      const userId = await createTestUser(tx);
+      const [staff] = await tx
+        .insert(owners)
+        .values({ userId, name: '테스트 디자이너', phone: '01000000000' })
+        .returning({ id: owners.id });
+      const asStaff = { userId, accountType: 'owner', ownerId: staff.id, withdrawnAt: AT };
+
+      const [saved] = await tx.insert(accountWithdrawals).values(asStaff).returning({
+        ownerId: accountWithdrawals.ownerId,
+        shopStatusBefore: accountWithdrawals.shopStatusBefore,
+      });
+      expect(saved).toEqual({ ownerId: staff.id, shopStatusBefore: null });
+
+      // 샵 상태가 비어도 계정 종류에 맞는 하나만 채우는 규칙은 그대로다
+      for (const wrong of [
+        { ...asStaff, ownerId: null },
+        { ...asStaff, customerId: customer.customerId },
+      ]) {
+        expect(
+          await blockedMessage(tx, (t) => t.insert(accountWithdrawals).values(wrong)),
+        ).toContain('account_withdrawals_account_check');
+      }
     });
   });
 
