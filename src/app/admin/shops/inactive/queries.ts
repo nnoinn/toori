@@ -132,7 +132,7 @@ async function selectInactive(
     .leftJoin(parts.single, eq(parts.single.shopId, shops.id))
     .leftJoin(parts.window, eq(parts.window.shopId, shops.id))
     .where(where)
-    .orderBy(asc(parts.since), asc(shops.name))
+    .orderBy(asc(parts.since), asc(shops.name), asc(shops.id))
     .limit(limit)
     .offset(offset);
   return {
@@ -172,7 +172,7 @@ export async function selectInactiveShops(
 ): Promise<PageResult<InactiveShopDetail>> {
   const result = await selectInactive(db, now, false, (total) => ({
     limit: ADMIN_PAGE_SIZE,
-    offset: toPage(total, requestedPage).offset,
+    offset: Math.max(0, toPage(total, requestedPage).offset - 1),
   }));
   const { total } = result;
   const { page, pageCount } = toPage(total, requestedPage);

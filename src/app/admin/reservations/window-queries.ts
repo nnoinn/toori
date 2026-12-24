@@ -71,7 +71,7 @@ export async function selectAdminWindows(
     .select({ total: count() })
     .from(slotWindows)
     .innerJoin(shops, eq(shops.id, slotWindows.shopId))
-    .where(where);
+    .where(windowFilterIs(input.filter, now));
   const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const listed = await db
     .select({
@@ -86,7 +86,7 @@ export async function selectAdminWindows(
     .from(slotWindows)
     .innerJoin(shops, eq(shops.id, slotWindows.shopId))
     .where(where)
-    .orderBy(desc(slotWindows.startAt))
+    .orderBy(desc(slotWindows.startAt), asc(slotWindows.id))
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   if (listed.length === 0) return { rows: [], total, page, pageCount };

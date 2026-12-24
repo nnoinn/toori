@@ -57,7 +57,7 @@ const RESERVATION_CONDITIONS: Record<ReservationFilter, SQL | undefined> = {
 
 /** 예약 목록 정렬(#360 1번). 같은 시각이면 예약번호 순으로 늘 같은 순서가 되게 한다 */
 const RESERVATION_ORDER: Record<ReservationSort, SQL[]> = {
-  latest: [desc(reservations.createdAt)],
+  latest: [desc(reservations.createdAt), asc(reservations.code)],
   oldest: [asc(reservations.createdAt), asc(reservations.code)],
   start_soon: [asc(slots.startAt), asc(reservations.code)],
   start_late: [desc(slots.startAt), asc(reservations.code)],
@@ -106,7 +106,7 @@ export async function selectReservations(
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .innerJoin(customers, eq(customers.id, reservations.customerId))
     .innerJoin(orders, eq(orders.id, reservations.orderId))
-    .where(where);
+    .where(RESERVATION_CONDITIONS[input.filter]);
   const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const rows = await db
     .select({
@@ -183,7 +183,7 @@ export async function selectSlots(
     .select({ total: count() })
     .from(slots)
     .innerJoin(shops, eq(shops.id, slots.shopId))
-    .where(where);
+    .where(and(ownerListedSlot(), search));
   const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const rows = await db
     .select({
@@ -205,7 +205,7 @@ export async function selectSlots(
     .from(slots)
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .where(where)
-    .orderBy(desc(slots.startAt))
+    .orderBy(desc(slots.startAt), asc(slots.id))
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   // DB의 check 제약이 6가지 상태만 허용한다

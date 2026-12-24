@@ -240,7 +240,7 @@ export async function selectPriceRaiseRows(
     .innerJoin(shops, eq(shops.id, menus.shopId))
     .leftJoin(lastCheck, eq(lastCheck.menuId, suspect.menuId))
     .where(and(eq(shops.status, 'approved'), options.uncheckedOnly ? needsCheck : undefined))
-    .orderBy(desc(needsCheck), desc(suspect.at))
+    .orderBy(desc(needsCheck), desc(suspect.at), asc(suspect.menuId))
     .limit(options.limit)
     .offset(options.offset ?? 0);
   return rows.map(({ checkedAt, checkMemo, checkAdminName, ...row }) => ({
