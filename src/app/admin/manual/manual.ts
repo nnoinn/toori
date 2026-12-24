@@ -158,7 +158,10 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
             height: 330,
             steps: [
               { at: '승인 대기', text: '[승인 대기]에 심사할 신청이 모여 있어요.' },
-              { at: FIRST_ROW, text: '줄을 두 번 누르면 심사 화면이 열려요.' },
+              {
+                at: FIRST_ROW,
+                text: '줄을 두 번 누르면 심사 화면이 열려요. 샵이 많으면 표 아래 번호로 쪽을 넘겨요.',
+              },
               { at: 'AI 자동 승인', text: 'AI가 저절로 승인한 샵은 [AI 자동 승인]에서 모아 봐요.' },
             ],
           },
