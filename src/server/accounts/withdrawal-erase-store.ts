@@ -1,7 +1,8 @@
 // 탈퇴 30일 뒤 개인정보 지우기 저장과 조회 (#154 본문 4장, 0023). 서버에서만 부른다. withdrawal-erase.ts가 부른다.
 // 지우는 것: 고객 이름·닉네임("탈퇴한 회원")·휴대폰, 원장님 이름("탈퇴한 회원")·휴대폰, 사업자등록증·샵 사진, 정산 계좌번호·예금주,
-// 샵 소개·메뉴 설명, AI 입점 심사에서 읽은 값과 걸린 이유의 값(코드만 남긴다, A-115). 두 계정이 모두 탈퇴하고 30일이 지나면 로그인 이메일도.
-// 남기는 것(5년): 주문·예약·결제·환불, 정산, 상호·대표자명·사업자등록번호·샵 주소, 정산 계좌의 은행·뒷자리, 같은 사람 표시
+// 샵 소개·메뉴 설명, 디자이너 사진·소개(S-414), AI 입점 심사에서 읽은 값과 걸린 이유의 값(코드만 남긴다, A-115). 두 계정이 모두 탈퇴하고 30일이 지나면 로그인 이메일도.
+// 남기는 것(5년): 주문·예약·결제·환불, 정산, 상호·대표자명·사업자등록번호·샵 주소, 정산 계좌의 은행·뒷자리, 같은 사람 표시.
+// 디자이너 이름도 남긴다(지난 예약에 보이는 이름, #793)
 
 import 'server-only';
 
@@ -12,6 +13,7 @@ import {
   accountWithdrawals,
   businessDocWaits,
   customers,
+  designers,
   menus,
   owners,
   payoutAccounts,
@@ -106,7 +108,8 @@ export async function eraseCustomerData(
 }
 
 /**
- * 원장님 계정과 샵의 개인정보를 지우고 탈퇴 기록을 끝낸다. 저장소에서 지울 파일 경로(등록증·가리기를 기다리던 등록증·샵 사진)를 돌려준다.
+ * 원장님 계정과 샵의 개인정보를 지우고 탈퇴 기록을 끝낸다. 저장소에서 지울 파일 경로를 돌려준다:
+ * businessDocPaths는 등록증·가리기를 기다리던 등록증, shopImagePaths는 샵 사진·디자이너 사진(같은 버킷).
  * 파일은 트랜잭션이 끝난 뒤 부른 쪽이 지운다. lockDueWithdrawal로 잠근 뒤 부른다
  */
 export async function eraseOwnerData(
@@ -159,6 +162,16 @@ export async function eraseOwnerData(
       .where(eq(shopImages.shopId, shop.id))
       .returning({ path: shopImages.storagePath });
     shopImagePaths.push(...images.map((image) => image.path));
+    // 디자이너(S-414): 숨긴 디자이너도 사진 파일을 지우고 사진·소개를 비운다. 이름은 지난 예약에 보여서 남긴다
+    const photos = await tx
+      .select({ path: designers.photoPath })
+      .from(designers)
+      .where(eq(designers.shopId, shop.id));
+    shopImagePaths.push(...photos.flatMap((photo) => photo.path ?? []));
+    await tx
+      .update(designers)
+      .set({ photoPath: null, intro: null })
+      .where(eq(designers.shopId, shop.id));
   }
   await finish(tx, input.withdrawalId, input.now);
   return { businessDocPaths, shopImagePaths };
