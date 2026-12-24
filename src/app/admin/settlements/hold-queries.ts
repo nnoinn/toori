@@ -61,10 +61,7 @@ async function selectHolds(db: Db, where: SQL | undefined, offset?: number) {
     .leftJoin(heldBy, eq(heldBy.userId, settlementHolds.heldBy))
     .leftJoin(releasedBy, eq(releasedBy.userId, settlementHolds.releasedBy))
     .where(where)
-    .orderBy(
-      sql`${settlementHolds.releasedAt} is not null`,
-      desc(settlementHolds.heldAt),
-    );
+    .orderBy(sql`${settlementHolds.releasedAt} is not null`, desc(settlementHolds.heldAt));
   const rows =
     offset === undefined ? await query : await query.limit(ADMIN_PAGE_SIZE).offset(offset);
   return rows.map((row): SettlementHoldRow => ({
