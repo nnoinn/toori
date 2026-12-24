@@ -48,7 +48,7 @@ export async function createSlot(shopId: string, input: unknown): Promise<Result
   const created = await getDb().transaction(async (tx) => {
     const result = await createSlotInDb(tx, auth.data, auth.data.userId, input, now);
     if (result.ok) {
-      await recordShopActions(tx, { ...auth.data, role: 'owner' }, [
+      await recordShopActions(tx, auth.data, [
         { action: 'slot.create', targetId: result.data.slotId },
       ]);
     }

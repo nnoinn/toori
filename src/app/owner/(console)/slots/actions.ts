@@ -34,7 +34,7 @@ export async function closeSlot(
 
   const now = await getRequestNow();
   const closed = await getDb().transaction(async (tx) => {
-    const result = await closeSlotInDb(getDb(), auth.data, slotId, reason, now);
+    const result = await closeSlotInDb(tx, auth.data, slotId, reason, now);
     if (result.ok) {
       await recordShopActions(tx, auth.data, [
         { action: 'slot.close', targetId: slotId, detail: { reason: result.data.reason } },
@@ -84,7 +84,7 @@ export async function updateSlot(
   const now = await getRequestNow();
   const updated = await getDb().transaction(async (tx) => {
     const result = await updateSlotInDb(tx, auth.data, slotId, input, now);
-    if (result.ok) {
+    if (result.ok && result.data.changed.length > 0) {
       await recordShopActions(tx, auth.data, [
         { action: 'slot.update', targetId: slotId, detail: { changed: result.data.changed } },
       ]);
@@ -117,7 +117,7 @@ export async function relistSlot(shopId: string, slotId: string): Promise<Result
         {
           action: 'slot.create',
           targetId: result.data.slotId,
-          detail: {},
+          detail: { relistedFromSlotId: slotId },
         },
       ]);
     }
