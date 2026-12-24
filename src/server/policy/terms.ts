@@ -37,7 +37,7 @@ export const CHECKOUT_CONSENT_VERSIONS = {
  * night_alert는 조건 알림 '밤에도 받기'(밤 9시~아침 8시, C-604, #750)이고 이름은 동의 문구 7-1장(12/7 nnoinn)이다
  */
 export const OPTIONAL_CONSENT_NAMES = {
-  interest_alert: '관심 동네·관심 샵 새 매물 알림',
+  interest_alert: '관심 동네·팔로우한 샵 새 매물 알림',
   marketing: '이벤트·혜택 소식',
   night_alert: '야간 알림',
 } as const satisfies Partial<Record<TermsType, string>>;
