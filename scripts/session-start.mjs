@@ -2,6 +2,7 @@
 // - 로컬 main을 GitHub 최신으로 맞춘다(fast-forward만, 작업 중인 파일은 건드리지 않음)
 // - 지난 세션 이후 머지된 변경, 새 팀 공지, 바뀐 규칙·문서, 현재 브랜치 상태, 내 PR·Issue 상태를 모은다
 // - PR이 끝났는데 남은 브랜치를 알려 준다(로컬은 모두, GitHub는 nnoinn. 기준은 scripts/branches.mjs)
+// - nnoinn에게는 GitHub 보안 알림도 알려 준다(scripts/security-alerts.mjs)
 // - SessionStart 훅(.claude/settings.json)에서 실행되면 결과를 Claude의 컨텍스트로 넘긴다
 // 수동 실행: node scripts/session-start.mjs --print
 import { spawnSync } from 'node:child_process';
@@ -10,6 +11,7 @@ import path from 'node:path';
 
 import { localCleanup, parseRefs, remoteLeftovers, renderLocalCleanup, renderRemoteLeftovers } from './branches.mjs';
 import { collectWaiting, fetchRepo, renderFor } from './inbox.mjs';
+import { ALERTS_JQ, renderSecurityAlerts } from './security-alerts.mjs';
 
 const PRINT = process.argv.includes('--print');
 const cwd = process.env.CLAUDE_PROJECT_DIR || process.cwd();
@@ -128,6 +130,12 @@ function briefing() {
       const others = all.filter((p) => p.author?.login !== me);
       if (others.length) {
         sections.push(['리뷰할 팀원 PR', others.map((p) => `- #${p.number} ${p.title} (${p.author?.login}) — ${REVIEW_LABEL[p.reviewDecision] || '리뷰 대기'}`).join('\n')]);
+      }
+      // 쓰는 패키지에서 알려진 보안 문제(12/24). 레포 관리자만 읽을 수 있다
+      const alerts = ghJson('api', 'repos/{owner}/{repo}/dependabot/alerts?state=open&per_page=100', '--jq', ALERTS_JQ);
+      if (!alerts) notes.push('GitHub 보안 알림을 읽지 못했다. 레포의 Security 탭 > Dependabot alerts에서 확인한다.');
+      else if (alerts.length) {
+        sections.push(['GitHub 보안 알림 (고치는 법은 docs/tech-guide.md 8장 "패키지 보안 알림". 공개 글에 옮기지 않는다)', renderSecurityAlerts(alerts)]);
       }
     }
     // 아직 PR이 없는 내 작업: main에 없는 커밋이 있는데 어떤 PR도 없는 로컬 브랜치(마지막 커밋이 내 것만)

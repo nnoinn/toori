@@ -527,6 +527,26 @@
 - 사진만 따로 찍어 보기: 로컬 Supabase가 있으면 `npx playwright test --project=manual --no-deps`(`tests/e2e/README.md`)
 - 레포를 비공개로 바꾸면 릴리스 사진을 로그인 없이 볼 수 없다. 그때는 사진을 둘 곳을 옮긴다(`src/app/admin/manual/pictures.ts`의 주소 한 곳)
 
+### 패키지 보안 알림 (12/24)
+
+우리가 쓰는 패키지(그 패키지가 쓰는 패키지까지)에서 보안 문제가 알려지면 GitHub가 알림을 만든다(레포의 Security 탭 > Dependabot alerts, 레포 관리자인 nnoinn만 보인다). 열린 알림은 nnoinn의 세션 시작 브리핑에 나온다(`scripts/security-alerts.mjs`). 패키지 버전은 nnoinn이 PR 하나로 올린다.
+
+- 언제: 손님이 쓰는 서비스에 들어가는 패키지는 바로, 개발 도구(우리 컴퓨터와 GitHub 검사에서만 돈다)는 일요일 주간 점검 때 고친다
+- 고치는 순서
+  1. `npm audit fix`. `--force`는 쓰지 않는다. 도구를 몇 년 전 버전으로 내려서 맞추기도 한다(12/24에는 `drizzle-kit`을 0.18로 내리려고 했다)
+  2. 남으면 그 패키지를 쓰는 도구를 올린다(`npm ls <패키지>`로 누가 쓰는지 본다)
+  3. 도구의 새 버전도 옛 패키지를 고정해 뒀으면 `package.json`의 `overrides`에 고친 버전을 적는다. 그 도구 안에서만 바뀌게 도구 이름 아래에 적는다
+- 고친 뒤 확인: `package-lock.json`에서 바뀐 것이 고치려던 패키지인지(서비스에 들어가는 패키지가 같이 바뀌었으면 그것도 따로 확인), 전체 검사와 빌드, 바뀐 도구를 직접 돌려 보기(DB 도구 `npm run db:generate`는 "No schema changes"가 나와야 한다, 돌연변이 도구 `npx stryker run -m src/server/refunds/calc-refund.ts`)
+- 아직 고치지 못한 알림의 내용은 공개 Issue·PR에 적지 않는다(레포가 공개다)
+
+지금 있는 `overrides`(모두 개발 도구). 도구를 올릴 때 지워도 `npm audit`이 0건이면 지운다.
+
+| 도구 | 바꾼 패키지 | 왜 |
+| --- | --- | --- |
+| `drizzle-kit` 0.31(안에서 `@esbuild-kit/core-utils`를 쓴다) | `esbuild` 0.18 → 0.25 | 더 관리하지 않는 `@esbuild-kit`이 옛 버전을 고정했다. `drizzle-kit` 1.0 정식 버전으로 올릴 때 지운다 |
+| `@stryker-mutator/core` 10.2 | `minimatch` 10.2 → 11 | Stryker가 10.2를 고정했다 |
+| `typed-rest-client` 2.3(Stryker가 쓴다) | `qs` 6.15.1 → 6.17 | 6.15.1을 고정했다 |
+
 ### 외부 서비스 계정 현황 (2026-10-11 기준)
 
 모든 서비스는 지금 nnoinn(현동훈) 개인 계정으로 만들어져 있고, 사업화할 때 투리 계정으로 한 번에 옮긴다. 팀원은 관리 화면에 로그인할 필요 없이 `.env.local`의 키로 개발한다. 관리 화면이 꼭 필요하면 nnoinn이 그 사람의 개인 계정을 멤버로 초대한다(비밀번호 공유 금지).
