@@ -21,6 +21,10 @@ const state = vi.hoisted(() => ({
   /** 잠근 계정(이미 탈퇴했으면 null) */
   lockedCustomer: null as unknown,
   lockedOwner: null as unknown,
+  lockedStaff: null as unknown,
+  /** 탈퇴로 끝난 서브관리자 연결: 본인 탈퇴(끝낼 연결이 없었으면 null)와 원장님 탈퇴 */
+  endedMemberId: null as string | null,
+  endedStaffIds: [] as string[],
   /** 탈퇴 처리 저장과 로그아웃을 부른 차례 */
   calls: [] as unknown[],
   rolledBack: false,
@@ -82,13 +86,26 @@ vi.mock('@/server/auth', () => ({
     NO_OWNER_ACCOUNT: '원장님 가입을 먼저 해 주세요',
   },
   requireCustomer: async () => state.customer,
-  requireOwner: async () => state.owner,
+  requireOwnerAccount: async () => state.owner,
   getCurrentAccount: async () => state.account,
 }));
 vi.mock('@/server/auth/session', () => ({
   signOut: async () => {
     state.calls.push('signOut');
     return state.signOutResult;
+  },
+}));
+vi.mock('@/server/notifications/alerts', () => ({
+  notifyMemberLeft: (_db: unknown, memberId: string) => {
+    state.calls.push(['notifyMemberLeft', memberId]);
+  },
+  notifyMembersShopClosed: (_db: unknown, memberIds: string[]) => {
+    state.calls.push(['notifyMembersShopClosed', memberIds]);
+  },
+}));
+vi.mock('@/server/shop-actions', () => ({
+  recordShopActions: async (tx: unknown, actor: unknown, entries: unknown) => {
+    state.calls.push(['recordShopActions', tx, actor, entries]);
   },
 }));
 vi.mock('./withdrawal-store', () => ({
@@ -120,6 +137,15 @@ vi.mock('./withdrawal-apply-store', () => ({
   },
   applyOwnerWithdrawal: async (tx: unknown, input: unknown) => {
     state.calls.push(['applyOwnerWithdrawal', tx, input]);
+    return { endedStaffIds: state.endedStaffIds };
+  },
+  lockActiveStaffAccount: async (tx: unknown, input: unknown) => {
+    state.calls.push(['lockActiveStaffAccount', tx, input]);
+    return state.lockedStaff;
+  },
+  applyStaffWithdrawal: async (tx: unknown, input: unknown) => {
+    state.calls.push(['applyStaffWithdrawal', tx, input]);
+    return { endedMemberId: state.endedMemberId };
   },
   fillIdentityHash: async (tx: unknown, input: { userId: string; identityHash: string }) => {
     state.calls.push(['fillIdentityHash', tx, input.userId, input.identityHash.length]);
@@ -157,13 +183,16 @@ const CLEAR_OWNER: OwnerWithdrawalFacts = {
 
 beforeEach(() => {
   state.customer = ok({ userId: 'user-c', customerId: 'customer-1' });
-  state.owner = ok({ userId: 'user-o', ownerId: 'owner-1', shopId: 'shop-1' });
+  state.owner = ok({ userId: 'user-o', ownerId: 'owner-1', shopId: 'shop-1', role: 'owner' });
   state.account = { userId: 'user-c', mode: 'customer' };
   state.customerFacts = CLEAR_CUSTOMER;
   state.ownerFacts = [CLEAR_OWNER];
   state.reads = [];
   state.lockedCustomer = { userId: 'user-c', email: 'c@test.invalid' };
   state.lockedOwner = { userId: 'user-o', email: 'o@test.invalid', shopStatus: 'approved' };
+  state.lockedStaff = null;
+  state.endedMemberId = null;
+  state.endedStaffIds = ['member-1', 'member-2'];
   state.calls = [];
   state.rolledBack = false;
   state.signOutResult = ok(null);
@@ -177,6 +206,19 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
+
+/** 샵에 연결된 서브관리자로 들어온다 */
+function asStaff(role: 'manager' | 'designer') {
+  state.owner = ok({ userId: 'user-s', ownerId: 'staff-1', shopId: 'shop-1', role });
+  state.lockedStaff = { userId: 'user-s', email: 's@test.invalid', shopId: 'shop-1' };
+  state.endedMemberId = 'member-1';
+}
+
+/** 샵이 없는 원장님 쪽 계정(나왔거나 내보내진 사람)으로 들어온다 */
+function asNoShop() {
+  state.owner = ok({ userId: 'user-s', ownerId: 'staff-1', shopId: null, role: null });
+  state.lockedStaff = { userId: 'user-s', email: 's@test.invalid', shopId: null };
+}
 
 /** 로컬 개발에서 막힌 화면 확인용 스위치를 켠다 */
 function switchOn(mode: 'blocked') {
@@ -203,6 +245,21 @@ describe('탈퇴 확인', () => {
       ok({ blockers: [], openSlotCount: 4, restoreDays: 30 }),
     );
     expect(state.reads).toEqual([['owner', 'shop-1', NOW]]);
+  });
+
+  it('서브관리자와 샵이 없는 계정: 막는 이유도 마감할 매물도 없고, 샵의 예약·정산을 읽지 않는다(MEMBER-15)', async () => {
+    state.ownerFacts = [{ ...CLEAR_OWNER, upcomingReservations: 3, outstandingPenalty: 5000 }];
+    for (const signInAs of [
+      () => asStaff('manager'),
+      () => asStaff('designer'),
+      () => asNoShop(),
+    ]) {
+      signInAs();
+      expect(await getOwnerWithdrawalCheck()).toEqual(
+        ok({ blockers: [], openSlotCount: 0, restoreDays: 30 }),
+      );
+    }
+    expect(state.reads).toEqual([]);
   });
 
   it('계정 확인에 막히면 그 실패를 그대로 주고 읽지 않는다', async () => {
@@ -255,7 +312,7 @@ describe('탈퇴 처리', () => {
     ]);
   });
 
-  it('원장님: 판매 전 매물을 일괄 마감한 뒤 막는 이유를 다시 세고, 마감한 수와 탈퇴 전 샵 상태로 처리한다', async () => {
+  it('원장님: 판매 전 매물을 일괄 마감한 뒤 막는 이유를 다시 세고, 마감한 수와 탈퇴 전 샵 상태로 처리한다. 연결이 끝난 서브관리자에게 알린다', async () => {
     expect(await withdrawOwner()).toEqual(ok({ ...WITHDRAWN, closedSlotCount: 4 }));
     expect(state.reads).toEqual([
       ['owner', 'shop-1', NOW],
@@ -277,7 +334,75 @@ describe('탈퇴 처리', () => {
         },
       ],
       ['fillIdentityHash', 'tx', 'user-o', 64],
+      ['notifyMembersShopClosed', ['member-1', 'member-2']],
       'signOut',
+    ]);
+  });
+
+  it.each(['manager', 'designer'] as const)(
+    '서브관리자(%s): 샵의 막는 이유와 상관없이 본인 계정만 탈퇴하고, 나가기로 기록하고 원장님에게 알린 뒤 로그아웃한다(MEMBER-15)',
+    async (role) => {
+      asStaff(role);
+      state.ownerFacts = [{ ...CLEAR_OWNER, upcomingReservations: 3 }];
+      expect(await withdrawOwner()).toEqual(ok({ ...WITHDRAWN, closedSlotCount: 0 }));
+      expect(state.reads).toEqual([]);
+      expect(state.calls).toEqual([
+        ['lockActiveStaffAccount', 'tx', { ownerId: 'staff-1', shopId: 'shop-1' }],
+        [
+          'applyStaffWithdrawal',
+          'tx',
+          { ownerId: 'staff-1', userId: 'user-s', shopId: 'shop-1', now: NOW },
+        ],
+        [
+          'recordShopActions',
+          'tx',
+          { shopId: 'shop-1', ownerId: 'staff-1', role },
+          [{ action: 'member.leave', targetId: 'member-1' }],
+        ],
+        ['fillIdentityHash', 'tx', 'user-s', 64],
+        ['notifyMemberLeft', 'member-1'],
+        'signOut',
+      ]);
+    },
+  );
+
+  it('샵이 없는 계정이나 그사이 내보내진 서브관리자: 계정만 탈퇴하고, 샵 기록도 원장님 알림도 없다(MEMBER-15)', async () => {
+    const steps = () =>
+      state.calls.map((call) => (typeof call === 'string' ? call : (call as string[])[0]));
+    const accountOnly = [
+      'lockActiveStaffAccount',
+      'applyStaffWithdrawal',
+      'fillIdentityHash',
+      'signOut',
+    ];
+    asNoShop();
+    expect(await withdrawOwner()).toEqual(ok({ ...WITHDRAWN, closedSlotCount: 0 }));
+    expect(steps()).toEqual(accountOnly);
+
+    state.calls = [];
+    asStaff('designer');
+    state.lockedStaff = { userId: 'user-s', email: 's@test.invalid', shopId: null };
+    state.endedMemberId = null;
+    expect(await withdrawOwner()).toMatchObject({ ok: true });
+    expect(steps()).toEqual(accountOnly);
+  });
+
+  it('서브관리자: 이미 탈퇴했으면 계정이 없다고 하고, 그사이 다른 샵에 들어갔거나 운영에 키가 없으면 NOT_READY. 아무것도 바꾸지 않는다', async () => {
+    asNoShop();
+    state.lockedStaff = null;
+    expect(await withdrawOwner()).toMatchObject({ ok: false, error: { code: 'NO_OWNER_ACCOUNT' } });
+
+    state.lockedStaff = { userId: 'user-s', email: 's@test.invalid', shopId: 'shop-2' };
+    expect(await withdrawOwner()).toMatchObject({ ok: false, error: { code: 'NOT_READY' } });
+
+    asStaff('manager');
+    vi.stubEnv('ACCOUNT_IDENTITY_KEY', '');
+    vi.stubEnv('VERCEL_ENV', 'production');
+    expect(await withdrawOwner()).toMatchObject({ ok: false, error: { code: 'NOT_READY' } });
+    expect(state.calls.map((call) => (call as string[])[0])).toEqual([
+      'lockActiveStaffAccount',
+      'lockActiveStaffAccount',
+      'lockActiveStaffAccount',
     ]);
   });
 
@@ -481,6 +606,17 @@ describe('되살리기', () => {
       'restoreOwnerAccount',
       'tx',
       { withdrawalId: 'withdrawal-o', ownerId: 'owner-1', shopStatusBefore: 'pending', now: NOW },
+    ]);
+    expect(state.cookieSet).toEqual([['account_mode', 'owner', expect.any(Object)]]);
+  });
+
+  it('서브관리자·샵이 없던 계정: 되돌릴 샵 상태 없이 계정만 되살리고 원장님 모드로 둔다(MEMBER-15)', async () => {
+    state.openWithdrawal = { ...OWNER_WITHDRAWAL, shopStatusBefore: null };
+    expect(await restoreOwner()).toEqual(ok({ restoredAt: '2026-11-23T03:00:00.000Z' }));
+    expect(state.calls.at(-1)).toEqual([
+      'restoreOwnerAccount',
+      'tx',
+      { withdrawalId: 'withdrawal-o', ownerId: 'owner-1', shopStatusBefore: null, now: NOW },
     ]);
     expect(state.cookieSet).toEqual([['account_mode', 'owner', expect.any(Object)]]);
   });

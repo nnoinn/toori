@@ -161,6 +161,7 @@ erDiagram
 - 서버 함수는 한 번 더 확인한다. 권한 함수가 DB를 보고 판단하므로, 쿠키를 바꿔도 없는 계정의 권한은 생기지 않는다.
   - `requireCustomer()`: 고객 모드이고 `customers` 행이 있어야 한다. 예약·결제는 이것만 통과한다
   - 원장님 쪽은 `owners` 행과 끝나지 않은 샵 연결(`shop_members`)이 있어야 하고, 역할에 따라 나뉜다(S-415, 연결 32). 이름에 `Shop`이 붙은 함수는 넘긴 샵이 세션의 샵인지까지 본다
+    - `requireOwnerAccount()`: 원장님 쪽 계정이면 샵이 없어도 통과(탈퇴처럼 자기 계정 자체를 다룰 때만)
     - `requireOwner()`·`requireShopOwner(shopId)`: 원장님만
     - `requireManager()`·`requireShopManager(shopId)`: 원장님·매니저
     - `requireMember()`·`requireShopMember(shopId)`: 연결된 모두. 디자이너는 자기 디자이너의 매물·예약만 다루게 `canHandleDesigner`(한 건)·`ownDesignerCondition`(목록)을 같이 쓴다

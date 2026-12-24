@@ -5,6 +5,7 @@
 // 값의 모양은 ./withdrawal-types, 막힌 이유 문구는 withdrawalBlockerText(./withdrawal-texts), 실패 문구는 ./withdrawal-errors.
 //
 // - 탈퇴 처리: 한 트랜잭션에서 처리하고 로그아웃까지 한다(#154 2장). 화면은 성공하면 첫 화면으로 보낸다
+// - 원장님 쪽 함수는 샵 주인뿐 아니라 서브관리자(매니저·디자이너)와 샵이 없는 계정도 같이 쓴다(S-415, MEMBER-15)
 // - 되살리기(#154 3장): 30일 안에 같은 로그인으로 그 계정 종류에 들어오면 로그인 콜백은 지금처럼 가입 화면으로 보내고(11/24),
 //   가입 화면이 getRestorableAccount로 되살리기를 안내한다. 가입 함수는 그동안 WITHDRAWN_RESTORABLE로 막는다
 // - DEV_FAKE_WITHDRAWAL=blocked(로컬만, ./withdrawal-fake)는 탈퇴 확인과 탈퇴 처리가 막는 이유를 모두 준다(막힌 화면 확인용)
@@ -14,19 +15,29 @@ import { cookies } from 'next/headers';
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { fail, ok } from '@/lib/result';
-import { AUTH_ERRORS, getCurrentAccount, requireCustomer, requireOwner } from '@/server/auth';
+import {
+  AUTH_ERRORS,
+  getCurrentAccount,
+  type OwnerAccountAuth,
+  requireCustomer,
+  requireOwnerAccount,
+} from '@/server/auth';
 import { ACCOUNT_MODE_COOKIE, ACCOUNT_MODE_COOKIE_OPTIONS } from '@/server/auth/account-mode';
 import { signOut } from '@/server/auth/session';
+import { notifyMemberLeft, notifyMembersShopClosed } from '@/server/notifications/alerts';
 import { WITHDRAWAL_RESTORE_DAYS } from '@/server/policy/withdrawal';
+import { recordShopActions } from '@/server/shop-actions';
 
 import { identityHashOf, identityHashRequired } from './identity';
 import {
   applyCustomerWithdrawal,
   applyOwnerWithdrawal,
+  applyStaffWithdrawal,
   closeShopOpenSlots,
   fillIdentityHash,
   lockActiveCustomer,
   lockActiveOwnerShop,
+  lockActiveStaffAccount,
 } from './withdrawal-apply-store';
 
 import { type WithdrawalResult, withdrawalFail } from './withdrawal-errors';
@@ -73,11 +84,22 @@ async function checkCustomer() {
   return ok({ check, now });
 }
 
-/** 원장님 탈퇴 확인: 막는 이유와 일괄 마감할 매물 수. 지금 원장님 계정의 샵만 */
+/**
+ * 원장님 쪽 탈퇴 확인: 막는 이유와 일괄 마감할 매물 수. 지금 원장님 계정의 샵만.
+ * 서브관리자와 샵이 없는 계정은 막는 이유가 없다: 매물·예약·정산은 샵의 것이고 원장님·매니저가 이어서 처리한다(나가기와 같다)
+ */
 async function checkOwner() {
-  const auth = await requireOwner();
+  const auth = await requireOwnerAccount();
   if (!auth.ok) return auth;
   const now = await getRequestNow();
+  if (auth.data.role !== 'owner') {
+    const check: OwnerWithdrawalCheck = {
+      blockers: [],
+      openSlotCount: 0,
+      restoreDays: WITHDRAWAL_RESTORE_DAYS,
+    };
+    return ok({ check, now });
+  }
   const facts = await readOwnerWithdrawalFacts(getDb(), auth.data.shopId, now);
   const check: OwnerWithdrawalCheck = {
     blockers:
@@ -96,7 +118,10 @@ export async function getCustomerWithdrawalCheck(): Promise<
   return checked.ok ? ok(checked.data.check) : checked;
 }
 
-/** 원장님 [원장님 탈퇴] 화면을 열 때. 막는 이유가 있으면 모두 보여 주고, 없으면 확인 창(매물 N개를 일괄 마감해요)을 연다 */
+/**
+ * 원장님 [원장님 탈퇴] 화면을 열 때. 막는 이유가 있으면 모두 보여 주고, 없으면 확인 창(매물 N개를 일괄 마감해요)을 연다.
+ * 서브관리자와 샵이 없는 계정이 부르면 막는 이유가 없고 마감할 매물이 0개다
+ */
 export async function getOwnerWithdrawalCheck(): Promise<WithdrawalResult<OwnerWithdrawalCheck>> {
   const checked = await checkOwner();
   return checked.ok ? ok(checked.data.check) : checked;
@@ -123,6 +148,17 @@ function withdrawnResult(now: Date): WithdrawnAccount {
 }
 
 /**
+ * 탈퇴하면서 남길 같은 사람 표시. 키가 없으면 운영 배포는 탈퇴를 막아야 해서 'blocked', 로컬·미리보기는 표시 없이 탈퇴하게 null
+ */
+function identityHashToKeep(email: string | null): string | null | 'blocked' {
+  const identityHash = identityHashOf(email);
+  if (identityHash) return identityHash;
+  if (identityHashRequired()) return 'blocked';
+  console.warn('[withdrawal] ACCOUNT_IDENTITY_KEY가 없어 같은 사람 표시 없이 탈퇴해요');
+  return null;
+}
+
+/**
  * 고객 탈퇴(확인 창 두 번 뒤). 한 트랜잭션에서 고객 계정 줄을 잠그고 막는 이유를 다시 센다.
  * 있으면 WITHDRAWAL_BLOCKED(error.blockers에 이유 모두). 없으면 결제 중이면 홀딩을 풀고, 안 쓴 쿠폰을 없애고,
  * 관심 동네·관심 샵·관심 매물·웹 푸시 구독을 지우고, 광고성 동의 철회를 남기고, 같은 사람 표시를 채운 뒤 로그아웃한다.
@@ -145,11 +181,8 @@ export async function withdrawCustomer(): Promise<WithdrawalResult<WithdrawnAcco
         await readCustomerWithdrawalFacts(tx, customerId, now),
       );
       if (blockers.length > 0) return withdrawalFail('WITHDRAWAL_BLOCKED', { blockers });
-      const identityHash = identityHashOf(locked.email);
-      if (!identityHash) {
-        if (identityHashRequired()) return withdrawalFail('NOT_READY');
-        console.warn('[withdrawal] ACCOUNT_IDENTITY_KEY가 없어 같은 사람 표시 없이 탈퇴해요');
-      }
+      const identityHash = identityHashToKeep(locked.email);
+      if (identityHash === 'blocked') return withdrawalFail('NOT_READY');
 
       await applyCustomerWithdrawal(tx, { customerId, userId: locked.userId, now });
       if (identityHash) await fillIdentityHash(tx, { userId: locked.userId, identityHash });
@@ -164,55 +197,96 @@ export async function withdrawCustomer(): Promise<WithdrawalResult<WithdrawnAcco
  * 원장님 탈퇴(확인 창 두 번 뒤). 한 트랜잭션에서 원장님 계정과 샵 줄을 잠그고 막는 이유를 다시 센다.
  * 있으면 WITHDRAWAL_BLOCKED(error.blockers에 이유 모두). 없으면 판매 전 매물·시간대를 일괄 마감(account_withdrawal)하고,
  * 마감하는 사이 손님이 결제를 시작했으면 모두 되돌리고 WITHDRAWAL_BLOCKED. 이어서 샵을 탈퇴(withdrawn)로 바꾸고,
- * 웹 푸시 구독을 지우고, 같은 사람 표시를 채운 뒤 로그아웃한다. 운영 배포에서 같은 사람 표시 키가 없으면 NOT_READY
+ * 웹 푸시 구독을 지우고, 같은 사람 표시를 채운 뒤 로그아웃한다. 운영 배포에서 같은 사람 표시 키가 없으면 NOT_READY.
+ * 샵의 서브관리자 연결도 모두 끝나고 그 사람들에게 알린다. 서브관리자나 샵이 없는 계정이 부르면 그 계정만 탈퇴한다(withdrawStaff)
  */
 export async function withdrawOwner(): Promise<WithdrawalResult<WithdrawnOwnerAccount>> {
-  const auth = await requireOwner();
+  const auth = await requireOwnerAccount();
   if (!auth.ok) return auth;
+  if (auth.data.role !== 'owner') return withdrawStaff(auth.data);
   if (fakeWithdrawalMode() === 'blocked') {
     return withdrawalFail('WITHDRAWAL_BLOCKED', { blockers: FAKE_OWNER_BLOCKERS });
   }
   const { ownerId, shopId } = auth.data;
+  const db = getDb();
   const now = await getRequestNow();
 
+  let endedStaffIds: string[] = [];
   let result: WithdrawalResult<WithdrawnOwnerAccount>;
   try {
-    result = await getDb().transaction(
-      async (tx): Promise<WithdrawalResult<WithdrawnOwnerAccount>> => {
-        const locked = await lockActiveOwnerShop(tx, { ownerId, shopId });
-        if (!locked) return fail('NO_OWNER_ACCOUNT', AUTH_ERRORS.NO_OWNER_ACCOUNT);
-        const blockers = ownerWithdrawalBlockers(await readOwnerWithdrawalFacts(tx, shopId, now));
-        if (blockers.length > 0) return withdrawalFail('WITHDRAWAL_BLOCKED', { blockers });
-        const identityHash = identityHashOf(locked.email);
-        if (!identityHash) {
-          if (identityHashRequired()) return withdrawalFail('NOT_READY');
-          console.warn('[withdrawal] ACCOUNT_IDENTITY_KEY가 없어 같은 사람 표시 없이 탈퇴해요');
-        }
+    result = await db.transaction(async (tx): Promise<WithdrawalResult<WithdrawnOwnerAccount>> => {
+      const locked = await lockActiveOwnerShop(tx, { ownerId, shopId });
+      if (!locked) return fail('NO_OWNER_ACCOUNT', AUTH_ERRORS.NO_OWNER_ACCOUNT);
+      const blockers = ownerWithdrawalBlockers(await readOwnerWithdrawalFacts(tx, shopId, now));
+      if (blockers.length > 0) return withdrawalFail('WITHDRAWAL_BLOCKED', { blockers });
+      const identityHash = identityHashToKeep(locked.email);
+      if (identityHash === 'blocked') return withdrawalFail('NOT_READY');
 
-        const closedSlotCount = await closeShopOpenSlots(tx, { shopId, now });
-        // 마감하는 사이(잠그기 전에 시작한 [예약하기]) 손님이 결제를 시작했으면 마감까지 모두 되돌린다
-        const after = ownerWithdrawalBlockers(await readOwnerWithdrawalFacts(tx, shopId, now));
-        if (after.length > 0) throw new BlockedDuringWithdrawal(after);
+      const closedSlotCount = await closeShopOpenSlots(tx, { shopId, now });
+      // 마감하는 사이(잠그기 전에 시작한 [예약하기]) 손님이 결제를 시작했으면 마감까지 모두 되돌린다
+      const after = ownerWithdrawalBlockers(await readOwnerWithdrawalFacts(tx, shopId, now));
+      if (after.length > 0) throw new BlockedDuringWithdrawal(after);
 
-        await applyOwnerWithdrawal(tx, {
-          ownerId,
-          shopId,
-          userId: locked.userId,
-          shopStatusBefore: locked.shopStatus,
-          closedSlotCount,
-          now,
-        });
-        if (identityHash) await fillIdentityHash(tx, { userId: locked.userId, identityHash });
-        return ok({ ...withdrawnResult(now), closedSlotCount });
-      },
-    );
+      ({ endedStaffIds } = await applyOwnerWithdrawal(tx, {
+        ownerId,
+        shopId,
+        userId: locked.userId,
+        shopStatusBefore: locked.shopStatus,
+        closedSlotCount,
+        now,
+      }));
+      if (identityHash) await fillIdentityHash(tx, { userId: locked.userId, identityHash });
+      return ok({ ...withdrawnResult(now), closedSlotCount });
+    });
   } catch (error) {
     if (error instanceof BlockedDuringWithdrawal) {
       return withdrawalFail('WITHDRAWAL_BLOCKED', { blockers: error.blockers });
     }
     throw error;
   }
-  if (result.ok) await signOutAfterWithdrawal();
+  if (result.ok) {
+    notifyMembersShopClosed(db, endedStaffIds);
+    await signOutAfterWithdrawal();
+  }
+  return result;
+}
+
+/**
+ * 서브관리자(매니저·디자이너)나 샵이 없는 계정의 탈퇴(S-415, MEMBER-15). 막는 이유가 없다.
+ * 한 트랜잭션에서 샵 연결을 끝내고(나가기와 같아서 샵 작업 기록도 남긴다) 계정을 탈퇴로 바꾼 뒤, 원장님에게 알리고 로그아웃한다.
+ * 디자이너와 매물·예약은 원장님이 정할 때까지 그대로다. 요청하는 사이 다른 샵에 들어갔으면 아무것도 바꾸지 않고 NOT_READY
+ */
+async function withdrawStaff(
+  auth: OwnerAccountAuth,
+): Promise<WithdrawalResult<WithdrawnOwnerAccount>> {
+  const { ownerId, shopId, role } = auth;
+  const db = getDb();
+  const now = await getRequestNow();
+
+  let endedMemberId: string | null = null;
+  const result = await db.transaction(
+    async (tx): Promise<WithdrawalResult<WithdrawnOwnerAccount>> => {
+      const locked = await lockActiveStaffAccount(tx, { ownerId, shopId });
+      if (!locked) return fail('NO_OWNER_ACCOUNT', AUTH_ERRORS.NO_OWNER_ACCOUNT);
+      if (locked.shopId !== null && locked.shopId !== shopId) return withdrawalFail('NOT_READY');
+      const identityHash = identityHashToKeep(locked.email);
+      if (identityHash === 'blocked') return withdrawalFail('NOT_READY');
+
+      const { userId } = locked;
+      ({ endedMemberId } = await applyStaffWithdrawal(tx, { ownerId, userId, shopId, now }));
+      if (endedMemberId !== null && shopId !== null) {
+        await recordShopActions(tx, { shopId, ownerId, role }, [
+          { action: 'member.leave', targetId: endedMemberId },
+        ]);
+      }
+      if (identityHash) await fillIdentityHash(tx, { userId, identityHash });
+      return ok({ ...withdrawnResult(now), closedSlotCount: 0 });
+    },
+  );
+  if (result.ok) {
+    if (endedMemberId !== null) notifyMemberLeft(db, endedMemberId);
+    await signOutAfterWithdrawal();
+  }
   return result;
 }
 
@@ -264,7 +338,7 @@ async function restore(
           customerId: open.customerId,
           now,
         });
-      } else if (accountType === 'owner' && open.ownerId && open.shopStatusBefore) {
+      } else if (accountType === 'owner' && open.ownerId) {
         await restoreOwnerAccount(tx, {
           withdrawalId: open.id,
           ownerId: open.ownerId,
@@ -272,8 +346,7 @@ async function restore(
           now,
         });
       } else {
-        // 샵 주인의 샵 상태는 탈퇴할 때 서버가 꼭 채우므로 아직 생기지 않는다.
-        // 샵 상태가 빈 서브관리자·샵 없는 계정의 탈퇴·되살리기는 연결 34 ④에서 더한다(#935, 0045)
+        // DB 제약(account_withdrawals_account_check)으로 생기지 않는다
         return withdrawalFail('NOT_WITHDRAWN');
       }
       return ok({ restoredAt: now.toISOString() });
@@ -295,6 +368,7 @@ export async function restoreCustomer(): Promise<WithdrawalResult<RestoredAccoun
 
 /**
  * 원장님 [계정 되살리기]. 샵을 탈퇴 전 상태(보통 승인)로 돌린다. 일괄 마감한 매물과 지운 푸시 구독은 돌아오지 않는다.
+ * 서브관리자였거나 샵이 없던 계정은 샵이 없는 계정으로 돌아와서, 화면은 /owner로 보내면 고르는 화면이 나온다
  * 탈퇴한 계정이 없으면 NOT_WITHDRAWN, 되살리기 기간이 지났으면 RESTORE_EXPIRED
  */
 export async function restoreOwner(): Promise<WithdrawalResult<RestoredAccount>> {
