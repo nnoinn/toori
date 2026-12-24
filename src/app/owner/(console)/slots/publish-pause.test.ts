@@ -13,7 +13,7 @@ import { checkSlotEdit, closeSlot, relistSlot, updateSlot } from './actions';
 const SHOP_ID = 'shop-a';
 const SLOT_ID = 'slot-a';
 const PAUSED = fail('PUBLISH_PAUSED', PUBLISH_PAUSED_MESSAGE);
-const SAVED = { id: 'slot-new' };
+const SAVED = { slotId: 'slot-new', salePrice: 14_000, publishAt: null };
 
 const state = vi.hoisted(() => ({
   auth: null as unknown,
@@ -39,7 +39,11 @@ vi.mock('@/server/shops', () => ({
     return state.publishable;
   },
 }));
-vi.mock('@/db', () => ({ getDb: () => 'db' }));
+vi.mock('@/db', () => ({
+  getDb: () => ({ transaction: (run: (tx: string) => Promise<unknown>) => run('tx') }),
+}));
+// 샵 작업 기록(MEMBER-18)은 slot-action-log.db.test.ts가 본다
+vi.mock('@/server/shop-actions', () => ({ recordShopActions: async () => {} }));
 vi.mock('@/lib/request-time', () => ({
   getRequestNow: async () => new Date('2026-11-19T01:00:00Z'),
 }));
@@ -72,11 +76,11 @@ vi.mock('./slot-edit-store', () => ({
   },
   updateSlotInDb: async (...args: unknown[]) => {
     calls.updateSlotInDb(...args);
-    return ok(SAVED);
+    return ok({ ...SAVED, changed: ['startAt'] });
   },
   closeSlotInDb: async (...args: unknown[]) => {
     calls.closeSlotInDb(...args);
-    return ok(null);
+    return ok({ reason: 'other_channel' });
   },
 }));
 vi.mock('./slot-edit', () => ({ editStartWindow: () => undefined }));

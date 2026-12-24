@@ -15,6 +15,7 @@ import { ownDesignerCondition } from '@/server/auth';
 import type { DiscountRate } from '@/server/policy';
 
 import type { ShopScope } from '../shop-scope';
+import { type SlotChange, slotChanges } from './slot-changes';
 import { type SavedSlot, scheduledPublishAt } from './slot-create-store';
 import { validateSlotDraft } from './slot-draft-store';
 import {
@@ -121,14 +122,17 @@ async function blockedReason(
   return checked.ok ? failWith('SLOT_CHANGED') : checked;
 }
 
-/** 판매 전 매물을 마감한다(S-206). 사유와 시각을 남긴다. 마감한 매물은 겹침 검사에서 빠진다 */
+/**
+ * 판매 전 매물을 마감한다(S-206). 사유와 시각을 남긴다. 마감한 매물은 겹침 검사에서 빠진다.
+ * 샵 작업 기록은 부른 쪽이 남긴다: [마감]은 매물마다, 부분 마감은 여러 매물을 샵 한 줄로(MEMBER-18)
+ */
 export async function closeSlotInDb(
   db: Pick<Db, 'select' | 'update'>,
   scope: ShopScope,
   slotId: string,
   reason: unknown,
   now: Date,
-): Promise<Result<null>> {
+): Promise<Result<{ reason: z.infer<typeof closeReasonSchema> }>> {
   const parsed = closeReasonSchema.safeParse(reason);
   if (!parsed.success) return fail('INVALID_CLOSE_REASON', '마감 사유를 골라 주세요');
   if (!slotIdSchema.safeParse(slotId).success) return failWith('SLOT_NOT_FOUND');
@@ -138,8 +142,11 @@ export async function closeSlotInDb(
     .set({ status: 'closed', closedAt: now, closeReason: parsed.data })
     .where(and(eq(slots.id, slotId), ownSlots(scope), editableNow(now)))
     .returning({ id: slots.id });
-  return row ? ok(null) : blockedReason(db, scope, slotId, now);
+  return row ? ok({ reason: parsed.data }) : blockedReason(db, scope, slotId, now);
 }
+
+/** 고친 매물. changed는 샵 작업 기록에 남길 바뀐 칸 이름이다(MEMBER-18). 화면에는 보내지 않는다 */
+export type UpdatedSlot = SavedSlot & { changed: SlotChange[] };
 
 /**
  * 판매 전 매물을 ①②③ 고른 값으로 고친다. 등록(createSlotInDb)과 같은 검증을 하고, 겹침에서는 자기 자신을 뺀다.
@@ -154,7 +161,7 @@ export async function updateSlotInDb(
   slotId: string,
   input: unknown,
   now: Date,
-): Promise<Result<SavedSlot>> {
+): Promise<Result<UpdatedSlot>> {
   const pricing = parseSlotPricing(input);
   if (!pricing) return fail('INVALID_DISCOUNT_RATE', SLOT_PRICING_ERROR);
 
@@ -173,6 +180,13 @@ export async function updateSlotInDb(
       const values = slotValuesFrom(draft.data, pricing);
       // 게시중이면 게시 시각은 그대로 두고 상태만 게시중으로 적는다(게시 시각이 지나 저절로 게시중이 된 게시예정 매물 포함)
       const plan = window === 'advance' ? publishPlan(draft.data.start, now) : null;
+      // 바뀐 칸을 정확히 적으려고, 저장할 줄을 잠그고 저장하기 바로 전 값을 읽는다
+      const [before] = await tx
+        .select()
+        .from(slots)
+        .where(and(eq(slots.id, slotId), ownSlots(scope)))
+        .for('update');
+      if (!before) return failWith('SLOT_NOT_FOUND');
       const [row] = await tx
         .update(slots)
         .set({ ...values, ...(plan ?? { status: 'published' }) })
@@ -183,6 +197,7 @@ export async function updateSlotInDb(
         slotId: row.id,
         salePrice: values.salePrice,
         publishAt: plan ? scheduledPublishAt(plan) : null,
+        changed: slotChanges(before, values),
       });
     });
   } catch (error) {
