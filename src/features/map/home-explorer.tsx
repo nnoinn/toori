@@ -203,6 +203,7 @@ export function HomeExplorer({ center, myLocation, header, sort, serverNow }: Ho
             hasMore={home.hasMore}
             loadingMore={home.loadingMore}
             onLoadMore={home.loadMore}
+            moreError={home.moreError}
             empty={
               <EmptyState
                 title="이 지역에 지금 올라온 매물이 없어요"

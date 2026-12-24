@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { MapBounds, MapShop } from '../types';
 import { loadHomeMap, loadHomeSlots } from './actions';
-import { appendPage, type Failed, resultView, type Shown } from './result-view';
+import { appendPage, type Failed, loadPages, resultView, type Shown } from './result-view';
 import type { ListItem } from './types';
 
 type ListData = { items: ListItem[]; nextCursor: string | null; serverNow: string };
@@ -38,10 +38,14 @@ export function useHomeSlots({
   const [listShown, setListShown] = useState<Shown<ListData> | null>(null);
   const [listFailed, setListFailed] = useState<Failed | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState<Failed | null>(null);
   // 이어 불러오기가 지금 목록에 대한 것인지 확인한다
   const listKeyRef = useRef(listKey);
+  // 지금 조건으로 보이는 매물 수. 돌아와서 다시 받을 때 이만큼 받는다
+  const loadedRef = useRef(0);
   useEffect(() => {
     listKeyRef.current = listKey;
+    loadedRef.current = listShown?.key === listKey ? listShown.data.items.length : 0;
   });
 
   useEffect(() => {
@@ -50,8 +54,10 @@ export function useHomeSlots({
     loadHomeMap({ bounds, search })
       .then((result) => {
         if (!current) return;
-        if (result.ok) setMapShown({ key: mapKey, data: result.data.shops });
-        else setMapFailed({ key: mapKey, message: result.error.message });
+        if (result.ok) {
+          setMapShown({ key: mapKey, data: result.data.shops });
+          setMapFailed(null);
+        } else setMapFailed({ key: mapKey, message: result.error.message });
       })
       .catch(() => {
         if (current) setMapFailed({ key: mapKey, message: LOAD_FAILED });
@@ -64,11 +70,18 @@ export function useHomeSlots({
   useEffect(() => {
     if (!listKey || !bounds) return;
     let current = true;
-    loadHomeSlots({ bounds, search, shopId, cursor: null })
+    loadPages<ListData>(
+      (cursor) => loadHomeSlots({ bounds, search, shopId, cursor }),
+      appendPage,
+      () => (current ? loadedRef.current : 0),
+    )
       .then((result) => {
         if (!current) return;
-        if (result.ok) setListShown({ key: listKey, data: result.data });
-        else setListFailed({ key: listKey, message: result.error.message });
+        if (result.ok) {
+          setListShown({ key: listKey, data: result.data });
+          setListFailed(null);
+          setMoreFailed(null);
+        } else setListFailed({ key: listKey, message: result.error.message });
       })
       .catch(() => {
         if (current) setListFailed({ key: listKey, message: LOAD_FAILED });
@@ -87,12 +100,16 @@ export function useHomeSlots({
     if (!bounds || !nextCursor || loadingMore) return;
     const requestKey = listKey;
     setLoadingMore(true);
+    setMoreFailed(null);
+    // 실패하면 지금 목록은 그대로 두고 목록 끝에 안내와 '다시 시도'를 보여 준다. 저절로 다시 부르지 않는다
+    // (목록 끝이 보이는 동안 끝없이 부르게 된다)
     try {
       const result = await loadHomeSlots({ bounds, search, shopId, cursor: nextCursor });
-      if (!result.ok || listKeyRef.current !== requestKey) return;
-      setListShown((prev) => appendPage(prev, requestKey, result.data));
+      if (listKeyRef.current !== requestKey) return;
+      if (result.ok) setListShown((prev) => appendPage(prev, requestKey, result.data));
+      else if (requestKey) setMoreFailed({ key: requestKey, message: result.error.message });
     } catch {
-      // 이어 불러오기가 실패하면 지금 목록은 그대로 두고, 끝에 다시 닿으면 또 부른다
+      if (requestKey) setMoreFailed({ key: requestKey, message: LOAD_FAILED });
     } finally {
       setLoadingMore(false);
     }
@@ -117,6 +134,8 @@ export function useHomeSlots({
     refreshError: list.data !== null ? (list.error ?? map.error) : null,
     hasMore: Boolean(nextCursor),
     loadingMore,
+    /** 다음 쪽을 받지 못한 이유(지금 조건일 때만) */
+    moreError: moreFailed && moreFailed.key === listKey ? moreFailed.message : null,
     loadMore,
     retry: () => setAttempt((n) => n + 1),
   };

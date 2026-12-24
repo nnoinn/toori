@@ -104,6 +104,7 @@ export function RegionListView({
           hasMore={list.hasMore}
           loadingMore={list.loadingMore}
           onLoadMore={list.loadMore}
+          moreError={list.moreError}
           ads={ads}
           empty={
             similar.length > 0 ? (
