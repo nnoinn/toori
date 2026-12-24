@@ -205,7 +205,7 @@ describeDb('원장님 예약 현황 조회 (실제 DB)', () => {
     });
   });
 
-  it('디자이너의 캘린더에는 자기 디자이너의 매물·예약과 자기 서비스가 든 시간대만 있고, 수정 화면으로 가는 링크는 원장님에게만 있다(S-415, MEMBER-07)', async () => {
+  it('디자이너의 캘린더에는 자기 디자이너의 매물·예약과 자기 서비스가 든 시간대만 있고, 판매 전인 자기 매물은 수정 화면으로 갈 수 있다(S-415, MEMBER-06·07)', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const customer = await createTestCustomer(tx);
@@ -236,7 +236,7 @@ describeDb('원장님 예약 현황 조회 (실제 DB)', () => {
       const me = designerScope(shop.shopId, minji.designerId!);
       const mine = await selectScheduleSlots(tx, me, range);
       expect(mine.map((slot) => [slot.designerName, slot.startAt, slot.editable])).toEqual([
-        ['민지', kst('2026-11-01 14:00').toISOString(), false],
+        ['민지', kst('2026-11-01 14:00').toISOString(), true],
       ]);
       const windows = await selectScheduleWindows(tx, me, range);
       expect(windows.map((window) => window.id)).toEqual([mineWindow]);
@@ -245,7 +245,7 @@ describeDb('원장님 예약 현황 조회 (실제 DB)', () => {
         (await selectScheduleSlots(tx, { ...me, role }, range)).map((slot) => slot.editable);
       // 예약된 매물(10시)은 누구도 고칠 수 없다
       expect(await editableOf('owner')).toEqual([false, true, true, true]);
-      expect(await editableOf('manager')).toEqual([false, false, false, false]);
+      expect(await editableOf('manager')).toEqual([false, true, true, true]);
     });
   });
 });
