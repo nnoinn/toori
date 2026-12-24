@@ -62,3 +62,10 @@ export function intermediaryNotice(shopName: string): string {
  * 서버 문구(PAYMENT_ERRORS.NOT_HOLDER) 대신, 다음에 할 일만 적는다(#214)
  */
 export const HOLD_ENDED_HINT = '매물 화면에서 예약하기를 다시 눌러 주세요';
+
+/**
+ * 이 매물을 이미 예약했을 때(다른 탭에서 결제, 결제 뒤 뒤로 가기, 주소를 다시 엶) 결제할 수 없는 화면 대신 보이는 안내(#1012 37·40번).
+ * 다시 예약하라고 하지 않고 그 예약 상세로 보낸다
+ */
+export const ALREADY_RESERVED_TITLE = '이미 예약한 매물이에요';
+export const ALREADY_RESERVED_HINT = '예약 내용은 예약 상세에서 볼 수 있어요';
