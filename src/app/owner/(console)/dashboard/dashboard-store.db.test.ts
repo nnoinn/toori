@@ -231,6 +231,57 @@ describeDb('원장님 대시보드 조회 (실제 DB)', () => {
     });
   });
 
+  it('밤 12시를 넘겨 이어지는 시간대: ongoing이면 어제 시작했어도 끝날 때까지 읽고, 끝나면 뺀다(WINDOW-11)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const other = await createTestShop(tx);
+      const open = await addWindow(tx, shop, '2026-10-31 22:00', '2026-11-01 02:00');
+      // 밤 12시 뒤에 마감해도 끝날 때까지 남는다(남긴 칸 안내가 이 줄에 나온다, WINDOW-06)
+      const closed = await addWindow(tx, shop, '2026-10-31 23:00', '2026-11-01 01:30', {
+        status: 'closed',
+        closedAt: kst('2026-11-01 00:10'),
+        closeReason: 'mistake',
+      });
+      const today = await addWindow(tx, shop, '2026-11-01 13:00', '2026-11-01 15:00');
+      // 어제 끝난 시간대, 다른 샵의 이어지는 시간대는 빠진다
+      await addWindow(tx, shop, '2026-10-31 13:00', '2026-10-31 15:00');
+      await addWindow(tx, other, '2026-10-31 22:00', '2026-11-01 02:00');
+      const read = async (now: string, options?: { ongoing: boolean }) =>
+        (await selectDashboardWindows(tx, ownerScope(shop.shopId), from, kst(now), options)).map(
+          (row) => [row.id, row.state],
+        );
+
+      expect(await read('2026-11-01 00:20', { ongoing: true })).toEqual([
+        [open, 'published'],
+        [closed, 'closed'],
+        [today, 'published'],
+      ]);
+      // 딱 끝나는 시각부터는 빠진다
+      expect(await read('2026-11-01 02:00', { ongoing: true })).toEqual([[today, 'published']]);
+      // 예약 현황 캘린더는 시작한 날로만 읽는다
+      expect(await read('2026-11-01 00:20')).toEqual([[today, 'published']]);
+    });
+  });
+
+  it('밤 12시를 넘겨 이어지는 시간대도 밤 12시 뒤의 예약을 빼고 상태를 계산한다(WINDOW-11)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const customer = await createTestCustomer(tx);
+      const open = await addWindow(tx, shop, '2026-10-31 22:00', '2026-11-01 02:00');
+      // 남은 00:30~02:00 가운데 00:30~01:30이 예약되면 60분 서비스가 들어갈 시간이 없다
+      await createTestReservation(tx, shop, customer.customerId, '00:30', '01:30', 'confirmed');
+
+      const rows = await selectDashboardWindows(
+        tx,
+        ownerScope(shop.shopId),
+        from,
+        kst('2026-11-01 00:05'),
+        { ongoing: true },
+      );
+      expect(rows.map((row) => [row.id, row.state])).toEqual([[open, 'full']]);
+    });
+  });
+
   it('운영자 마감이면 원장님에게 보여 줄 사유 코드를 같이 주고, 원장님이 마감했으면 null(#489, #499)', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);

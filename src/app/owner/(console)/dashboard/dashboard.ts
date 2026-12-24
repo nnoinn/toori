@@ -224,8 +224,11 @@ export function mergeEntries(
   return [...windows, ...slots].sort(COMPARE[sort]);
 }
 
-/** 오늘(한국 날짜) 시작하는 줄과 내일 이후 줄. 오늘 0시 전에 시작한 줄은 빼고, 순서 그대로 */
-export function splitByDay<T extends { startAt: string }>(
+/**
+ * 오늘(한국 날짜) 시작하는 줄과 내일 이후 줄. 오늘 0시 전에 시작한 줄은 빼고, 순서 그대로.
+ * 어제 시작해 밤 12시를 넘긴 시간대는 아직 팔고 있어서 끝날 때까지 오늘에 둔다(WINDOW-11)
+ */
+export function splitByDay<T extends Pick<DashboardEntry, 'kind' | 'startAt' | 'endAt'>>(
   entries: readonly T[],
   now: Date,
 ): Record<DashboardDay, T[]> {
@@ -233,8 +236,9 @@ export function splitByDay<T extends { startAt: string }>(
   const tomorrow = startOfKstTomorrow(now).getTime();
   const result: Record<DashboardDay, T[]> = { today: [], upcoming: [] };
   for (const entry of entries) {
-    const start = new Date(entry.startAt).getTime();
-    if (start < today) continue;
+    const start = time(entry.startAt);
+    const ongoing = entry.kind === 'window' && time(entry.endAt) > now.getTime();
+    if (start < today && !ongoing) continue;
     result[start < tomorrow ? 'today' : 'upcoming'].push(entry);
   }
   return result;

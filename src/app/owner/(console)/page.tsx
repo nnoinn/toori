@@ -104,7 +104,8 @@ async function OwnerHomeContent({ searchParams }: { searchParams: SearchParams }
   const now = await getRequestNow();
   const [slots, windows, needsVisit, paymentPause] = await Promise.all([
     selectDashboardSlots(db, auth, startOfKstDay(now)),
-    selectDashboardWindows(db, auth, startOfKstDay(now), now),
+    // 어제 시작해 밤 12시를 넘긴 시간대도 끝날 때까지 보인다(WINDOW-11)
+    selectDashboardWindows(db, auth, startOfKstDay(now), now, { ongoing: true }),
     selectNeedsVisitRecord(db, auth, now),
     // 결제 점검 중이면 "처리 필요" 줄의 방문 처리 창에서 옵션을 빼는 방문 완료를 잠근다(A-117, #920)
     getPaymentPauseLabel(),

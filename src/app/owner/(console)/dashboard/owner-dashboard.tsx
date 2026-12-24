@@ -78,7 +78,7 @@ export function OwnerDashboard({
   nowIso: string;
   /** 오늘 0시 이후에 시작하는 매물 */
   slots: DashboardSlot[];
-  /** 오늘 0시 이후에 시작하는 시간대 매물(#308) */
+  /** 오늘 0시 이후에 시작하거나, 어제 시작해 아직 끝나지 않은 시간대 매물(#308, WINDOW-11) */
   windows: DashboardWindow[];
   /** 시작이 지났는데 방문·노쇼를 처리하지 않은 예약(손님이 고른 옵션과 같이) */
   needsVisit: NeedsVisitSlot[];
