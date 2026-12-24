@@ -25,8 +25,8 @@ type Db = Pick<ReturnType<typeof getDb>, 'transaction'>;
 const failWith = (problem: WindowRatesProblem) => fail(problem, WINDOW_RATES_MESSAGES[problem]);
 
 /**
- * 내 샵의 판매 중(게시예정·게시중이고 아직 끝나지 않은) 시간대 서비스 할인율을 바꾼다. 할인율이 바뀐 서비스(메뉴 id)를 돌려준다.
- * 없거나 남의 시간대면 WINDOW_NOT_FOUND, 마감했거나 시간이 지났으면 WINDOW_CLOSED, 서비스가 다르면 MENUS_CHANGED
+ * 내 샵의 판매 중(게시예정·게시중이고 아직 끝나지 않은) 시간대에서 보낸 서비스의 할인율만 바꾼다. 할인율이 바뀐 서비스(메뉴 id)를 돌려준다.
+ * 없거나 남의 시간대면 WINDOW_NOT_FOUND, 마감했거나 시간이 지났으면 WINDOW_CLOSED, 시간대에 없는 서비스면 MENUS_CHANGED
  */
 export async function updateWindowRatesInDb(
   db: Db,

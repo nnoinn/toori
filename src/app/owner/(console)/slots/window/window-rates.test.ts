@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { planWindowRates, windowRatesSchema } from './window-rates';
+import { changedWindowRates, planWindowRates, windowRatesSchema } from './window-rates';
 
 // 시간대 매물 할인율 수정(11/16 정민석): 서비스마다 할인율만 바꾸고, 할인가는 정가 × (1 − 할인율)을 그대로(원 미만 버림, S-203)
 
@@ -32,10 +32,16 @@ describe('planWindowRates', () => {
     ).toEqual({ ok: true, updates: [] });
   });
 
-  it('시간대의 서비스와 다르면(빠짐·더함·겹침) 받지 않는다', () => {
+  it('보내지 않은 서비스는 지금 할인율 그대로 둔다', () => {
+    expect(planWindowRates(current, [{ menuId: CUT, discountRate: 30 }])).toEqual({
+      ok: true,
+      updates: [{ menuId: CUT, discountRate: 30, salePrice: 23450 }],
+    });
+  });
+
+  it('시간대에 없는 서비스가 있거나 같은 서비스를 두 번 보내면 받지 않는다', () => {
     const other = '00000000-0000-4000-8000-000000000003';
     const changed = { ok: false, problem: 'MENUS_CHANGED' };
-    expect(planWindowRates(current, [{ menuId: CUT, discountRate: 30 }])).toEqual(changed);
     expect(
       planWindowRates(current, [
         { menuId: CUT, discountRate: 30 },
@@ -69,6 +75,28 @@ describe('planWindowRates', () => {
         { menuId: other, discountRate: 30 },
       ]),
     ).toEqual(changed);
+  });
+});
+
+describe('changedWindowRates', () => {
+  it('창을 열었을 때와 할인율이 달라진 서비스만 보낸다', () => {
+    expect(changedWindowRates(current, { [CUT]: 10, [PERM]: 40 })).toEqual([
+      { menuId: PERM, discountRate: 40 },
+    ]);
+    expect(changedWindowRates(current, { [CUT]: 10, [PERM]: 20 })).toEqual([]);
+  });
+
+  it('두 사람이 같은 창을 같이 열어 서로 다른 서비스를 바꾸면 늦게 저장한 쪽이 먼저 바꾼 할인율을 되돌리지 않는다 (#1034 원-4)', () => {
+    // 창을 연 사이 다른 사람이 커트를 10% → 50%로 바꿨다
+    const saved = current.map((menu) =>
+      menu.menuId === CUT ? { ...menu, discountRate: 50 } : menu,
+    );
+    const rates = changedWindowRates(current, { [CUT]: 10, [PERM]: 40 });
+    const late = windowRatesSchema.parse({ windowId: WINDOW, rates });
+    expect(planWindowRates(saved, late.rates)).toEqual({
+      ok: true,
+      updates: [{ menuId: PERM, discountRate: 40, salePrice: 58800 }],
+    });
   });
 });
 

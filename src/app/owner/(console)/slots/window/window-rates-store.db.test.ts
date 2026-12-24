@@ -97,6 +97,64 @@ describeDb('시간대 매물 할인율 저장 (실제 DB)', () => {
     });
   });
 
+  it('바꾼 서비스만 보내면 보내지 않은 서비스는 그사이 다른 사람이 바꾼 할인율 그대로다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const windowId = await addWindow(tx, shop);
+      const [perm] = await tx
+        .insert(menus)
+        .values({
+          shopId: shop.shopId,
+          serviceType: 'perm',
+          name: '펌',
+          listPrice: 80000,
+          durationMinutes: 120,
+          sortOrder: 1,
+        })
+        .returning({ id: menus.id });
+      await tx.insert(slotWindowMenus).values({
+        windowId,
+        menuId: perm.id,
+        serviceType: 'perm',
+        menuName: '펌',
+        listPrice: 80000,
+        durationMinutes: 120,
+        discountRate: 20,
+        salePrice: 64000,
+      });
+      const save = (menuId: string, discountRate: number) =>
+        updateWindowRatesInDb(
+          tx,
+          ownerScope(shop.shopId),
+          { windowId, rates: [{ menuId, discountRate }] },
+          now,
+        );
+
+      // 한 사람은 커트, 다른 사람은 펌만 바꿔 차례로 저장한다
+      expect(await save(shop.menuId, 50)).toMatchObject({
+        ok: true,
+        data: { changedMenuIds: [shop.menuId] },
+      });
+      expect(await save(perm.id, 40)).toMatchObject({
+        ok: true,
+        data: { changedMenuIds: [perm.id] },
+      });
+      const rows = await tx
+        .select({
+          menuName: slotWindowMenus.menuName,
+          discountRate: slotWindowMenus.discountRate,
+          salePrice: slotWindowMenus.salePrice,
+        })
+        .from(slotWindowMenus)
+        .where(eq(slotWindowMenus.windowId, windowId))
+        .orderBy(slotWindowMenus.listPrice);
+      expect(rows).toEqual([
+        { menuName: '커트', discountRate: 50, salePrice: 10000 },
+        { menuName: '펌', discountRate: 40, salePrice: 48000 },
+      ]);
+    });
+  });
+
   it('남의 시간대, 마감했거나 끝난 시간대, 서비스가 다른 요청은 막고 값을 바꾸지 않는다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
