@@ -119,12 +119,15 @@ export async function clearUnrefundedCancel(
   db: Db,
   request: Pick<CancelRequest, 'reservationId' | 'reason'>,
   now: Date,
-): Promise<void> {
-  await db.transaction(async (tx) => {
-    await clearRequestedCancel(tx, request.reservationId);
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    // 진행 중 기록이 없으면 그 사이 다른 쪽(정리 작업·운영자 [다시 시도]·결제사 알림)이 먼저 끝냈다.
+    // 이미 취소된 예약의 합의 요청을 다시 답 기다림으로 돌리지 않는다
+    if (!(await clearRequestedCancel(tx, request.reservationId))) return false;
     if (request.reason === 'agreed_cancel') {
       await reopenAgreedRequest(tx, { reservationId: request.reservationId, now });
     }
+    return true;
   });
 }
 
@@ -147,7 +150,8 @@ export async function settleRequestedCancel(
   };
   const finish = async (refund: { cancellationId: string | null; amount: number | null }) => {
     if (await finishCancel(db, request, refund, now)) return 'finished';
-    return clear();
+    // 지울 진행 중 기록도 없으면 다른 쪽이 먼저 끝낸 취소다
+    return (await clearUnrefundedCancel(db, request, now)) ? 'cleared' : 'finished';
   };
 
   if (skipsPortOne(request.paymentId, request.refundAmount)) {
