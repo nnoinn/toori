@@ -2,6 +2,7 @@
 // 입점 승인·반려, 이의제기 결론, 알림 보내기, 환불 [다시 시도]와 정리 작업이 겹칠 때를 본다.
 // 방문·노쇼는 visit-concurrency, 취소 환불은 refund-concurrency가 본다.
 // 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, 따로 둔 DB(connectCommittedDb)에 저장하고 끝에 지운다.
+// 운영자 기록은 지울 수 없어서(#372) 이 테스트의 운영자 한 명과 그 기록만 그 DB에 남는다.
 
 import { eq, inArray } from 'drizzle-orm';
 import { authUsers } from 'drizzle-orm/supabase';
@@ -87,7 +88,6 @@ describeDb('운영자 버튼을 동시에 두 번 (실제 DB, 연결 여러 개)
   beforeAll(async () => {
     db = connectCommittedDb();
     made.adminId = await db.transaction((tx) => createTestUser(tx));
-    made.userIds.push(made.adminId);
     shop = await newShop({ status: 'approved', name: '[동시 테스트] 운영자 버튼 샵' });
     const customer = await db.transaction((tx) => createTestCustomer(tx));
     made.customerId = customer.customerId;
@@ -97,8 +97,9 @@ describeDb('운영자 버튼을 동시에 두 번 (실제 DB, 연결 여러 개)
   afterAll(async () => {
     if (!db) return;
     await db.transaction(async (tx) => {
-      await tx.delete(adminActions).where(eq(adminActions.adminId, made.adminId));
-      await tx.delete(notifications).where(inArray(notifications.userId, made.userIds));
+      await tx
+        .delete(notifications)
+        .where(inArray(notifications.userId, [...made.userIds, made.adminId]));
       const booked = await tx
         .select({ id: reservations.id, orderId: reservations.orderId })
         .from(reservations)
@@ -156,7 +157,7 @@ describeDb('운영자 버튼을 동시에 두 번 (실제 DB, 연결 여러 개)
           shop,
           made.customerId,
           `${hour}:00`,
-          `${hour}:20`,
+          `${hour}:30`,
           'completed',
           { visitResult: 'visited' },
         );
@@ -202,6 +203,8 @@ describeDb('운영자 버튼을 동시에 두 번 (실제 DB, 연결 여러 개)
 
   it('알림 [보내기]를 같은 번호로 동시에 눌러도 한 사람에게 한 번만 가고 기록도 한 줄이다. 새 번호면 다시 간다', async () => {
     const userIds = [shop.createdBy, made.adminId];
+    // 두 번째 보내기에서만 늘어난 사람
+    const extraUserId = made.userIds[1];
     const notice = {
       audience: 'owner' as const,
       kind: 'info' as const,
@@ -230,7 +233,7 @@ describeDb('운영자 버튼을 동시에 두 번 (실제 DB, 연결 여러 개)
       expect(results.filter((result) => result === null)).toHaveLength(1);
       expect(results.find((result) => result !== null)).toMatchObject({ sendId, count: 2 });
       // 나중에 다시 눌렀는데 그 사이 받을 사람이 한 명 늘었어도, 새 사람에게만 몰래 보내지 않는다
-      expect(await send([...userIds, made.userIds[2]])).toBeNull();
+      expect(await send([...userIds, extraUserId])).toBeNull();
       expect(await inbox()).toHaveLength(round * userIds.length);
       expect(await actionsOf(sendId)).toHaveLength(1);
     }
@@ -238,7 +241,7 @@ describeDb('운영자 버튼을 동시에 두 번 (실제 DB, 연결 여러 개)
       await db
         .select({ id: notifications.id })
         .from(notifications)
-        .where(eq(notifications.userId, made.userIds[2])),
+        .where(eq(notifications.userId, extraUserId)),
     ).toEqual([]);
   });
 
@@ -252,14 +255,14 @@ describeDb('운영자 버튼을 동시에 두 번 (실제 DB, 연결 여러 개)
       },
     };
     for (let round = 0; round < REPEAT; round++) {
-      const hour = String(10 + round).padStart(2, '0');
+      const hour = 10 + round;
       const reservationId = await db.transaction(async (tx) => {
         const { reservation, order } = await createTestReservation(
           tx,
           shop,
           made.customerId,
           `${hour}:30`,
-          `${hour}:50`,
+          `${hour + 1}:00`,
           'confirmed',
         );
         const asked = await insertAgreedCancelRequest(tx as unknown as Db, {
