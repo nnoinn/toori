@@ -6,7 +6,7 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { firstParam, type SearchValue } from '@/lib/search-params';
 import { kstDateKey } from '@/lib/time';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureMemberPage } from '@/server/auth';
 
 import { OwnerPage } from '../owner-page';
 import { addDaysToKey } from '../slots/calendar-days';
@@ -47,8 +47,9 @@ export default function OwnerSchedulePage({ searchParams }: { searchParams: Sear
 }
 
 async function ScheduleContent({ searchParams }: { searchParams: SearchParams }) {
-  // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
-  const auth = await ensureOwnerPage(PAGE_PATH);
+  // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다.
+  // 디자이너에게는 자기 디자이너의 매물·예약만 보인다(S-415)
+  const auth = await ensureMemberPage(PAGE_PATH);
   const params = await searchParams;
   const now = await getRequestNow();
   const todayKey = kstDateKey(now);
@@ -63,8 +64,8 @@ async function ScheduleContent({ searchParams }: { searchParams: SearchParams })
   const db = getDb();
   const [hours, slots, windows] = await Promise.all([
     selectScheduleHours(db, auth.shopId),
-    selectScheduleSlots(db, auth.shopId, { from, to, now }),
-    selectScheduleWindows(db, auth.shopId, { from, to, now }),
+    selectScheduleSlots(db, auth, { from, to, now }),
+    selectScheduleWindows(db, auth, { from, to, now }),
   ]);
   const slotsByDay = placeByDay(slots, days);
   const windowsByDay = placeByDay(windows, days);
