@@ -287,7 +287,8 @@ test('디자이너를 더해도 정하지 않음 메뉴는 정가와 디자이�
 
   // 1. 직원을 먼저 더한다. 정하지 않음인 커트를 다른 정가로 고르면 하나 더 생기고 원래 메뉴는 그대로다. 옮길 때의 안내는 없다
   await page.goto('/owner/settings/designers');
-  await page.getByRole('button', { name: '디자이너 추가' }).click();
+  // 디자이너가 없을 때는 빈 화면 안내에도 같은 버튼이 있다
+  await page.getByRole('button', { name: '디자이너 추가' }).first().click();
   let dialog = page.getByRole('dialog', { name: '디자이너 추가' });
   await dialog.getByLabel('이름', { exact: true }).fill(SUJIN);
   await dialog.getByRole('button', { name: '저장' }).click();
