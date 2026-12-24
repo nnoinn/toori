@@ -80,7 +80,8 @@ export async function selectSettlements(
   const [{ total }] = await db
     .select({ total: count() })
     .from(settlements)
-    .innerJoin(shops, eq(shops.id, settlements.shopId));
+    .innerJoin(shops, eq(shops.id, settlements.shopId))
+    .where(where);
   const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const rows = await db
     .select({

@@ -194,7 +194,7 @@ export async function selectRefundReviews(
   requestedPage = 1,
 ): Promise<PageResult<RefundReviewRow>> {
   const total = await countRefundReviews(db);
-  const { page, pageCount, offset } = toPage(total, 1);
+  const { page, pageCount, offset } = toPage(total, requestedPage);
   const rows = await db
     .select({
       refundId: refunds.id,

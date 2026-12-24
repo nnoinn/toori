@@ -73,7 +73,7 @@ export async function selectOptionRefundReviews(
     .where(inReview(now))
     .orderBy(asc(reviewSince), asc(optionRefundRequests.id))
     .limit(ADMIN_PAGE_SIZE)
-    .offset(offset === 0 ? 0 : offset - 1);
+    .offset(offset);
   if (rows.length === 0) return { rows: [], total, page, pageCount };
   const items = await db
     .select({

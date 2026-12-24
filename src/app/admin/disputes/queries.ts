@@ -83,7 +83,8 @@ export async function selectDisputes(
     .innerJoin(reservations, eq(reservations.id, disputes.reservationId))
     .innerJoin(slots, eq(slots.id, reservations.slotId))
     .innerJoin(shops, eq(shops.id, slots.shopId))
-    .innerJoin(customers, eq(customers.id, reservations.customerId));
+    .innerJoin(customers, eq(customers.id, reservations.customerId))
+    .where(where);
   const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const rows = await db
     .select({

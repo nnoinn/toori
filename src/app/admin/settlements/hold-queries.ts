@@ -80,7 +80,7 @@ export async function selectActiveHolds(
   requestedPage = 1,
 ): Promise<PageResult<SettlementHoldRow>> {
   const active = await countActiveHolds(db);
-  const total = active.reservations;
+  const total = active.reservations + active.shops;
   const { page, pageCount, offset } = toPage(total, requestedPage);
   const rows = await selectHolds(db, isNull(settlementHolds.releasedAt), offset);
   return { rows, total, page, pageCount };
