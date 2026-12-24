@@ -11,6 +11,8 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { type Result } from '@/lib/result';
 
+import { recordShopActions } from '@/server/shop-actions';
+
 import { requireApprovedMember } from '../require-approved-member';
 import { type PartialClosePlan } from './partial-close';
 import {
@@ -32,20 +34,35 @@ export async function previewPartialClose(
   return previewPartialCloseInDb(getDb(), auth.data, input, await getRequestNow());
 }
 
-/** 마감하기. 마감·막을 것이 없으면 NOTHING_TO_CLOSE */
+/**
+ * 마감하기. 마감·막을 것이 없으면 NOTHING_TO_CLOSE.
+ * 여러 매물·시간대를 한 번에 막아도 샵 작업 기록은 한 줄(shop.partial_close)이고, 개수만 남긴다(MEMBER-18)
+ */
 export async function partialClose(
   shopId: string,
   input: unknown,
 ): Promise<Result<PartialCloseResult>> {
   const auth = await requireApprovedMember(shopId);
   if (!auth.ok) return auth;
-  const saved = await partialCloseInDb(
-    getDb(),
-    auth.data,
-    auth.data.userId,
-    input,
-    await getRequestNow(),
-  );
+  const now = await getRequestNow();
+  const saved = await getDb().transaction(async (tx) => {
+    const result = await partialCloseInDb(tx, auth.data, auth.data.userId, input, now);
+    if (result.ok) {
+      const { closedSlots, closedWindows, blockedWindows } = result.data;
+      await recordShopActions(tx, auth.data, [
+        {
+          action: 'shop.partial_close',
+          targetId: shopId,
+          detail: {
+            closedSlotCount: closedSlots,
+            closedWindowCount: closedWindows,
+            blockedWindowCount: blockedWindows,
+          },
+        },
+      ]);
+    }
+    return result;
+  });
   // 대시보드 목록에 마감 상태가 바로 보이게 화면 값을 다시 받는다
   if (saved.ok) refresh();
   return saved;

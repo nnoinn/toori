@@ -119,7 +119,10 @@ describeDb('디자이너 계정의 매물 다루기 (실제 DB, S-415)', () => {
         ok: true,
         data: { salePrice: 16000 },
       });
-      expect(await closeSlotInDb(tx, mine, own, 'other', now)).toEqual({ ok: true, data: null });
+      expect(await closeSlotInDb(tx, mine, own, 'other', now)).toEqual({
+        ok: true,
+        data: { reason: 'other' },
+      });
       expect(await statusOf(tx, own)).toBe('closed');
     });
   });
