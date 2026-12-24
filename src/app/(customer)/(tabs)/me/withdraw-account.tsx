@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, useTransition } from 'react';
+import { useLayoutEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { unstable_rethrow } from 'next/navigation';
 
@@ -39,6 +39,17 @@ export function WithdrawAccount({ hasOwnerAccount }: { hasOwnerAccount: boolean 
   const [withdrawing, startWithdraw] = useTransition();
   const busy = withdrawing || leaving;
   const buttonRef = useRef<HTMLButtonElement>(null);
+
+  // 떠났다 돌아오면 Next.js가 이 화면을 상태 그대로 다시 보여준다(Activity). [내 예약 보기]로 가서 예약을 정리하고 오면
+  // 이미 없어진 이유가 적힌 창이 남아 있으므로, 떠날 때 창과 실패 문구를 지운다(#1012 50번)
+  useLayoutEffect(
+    () => () => {
+      setView({ kind: 'closed' });
+      setCheckError(null);
+      setWithdrawError(null);
+    },
+    [],
+  );
 
   function check() {
     setCheckError(null);
