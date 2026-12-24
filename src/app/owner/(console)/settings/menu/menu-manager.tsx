@@ -45,13 +45,13 @@ import type { MenuItem } from './menu-store';
 
 /**
  * 열 때마다 key를 새로 줘서 창 안 입력값이 이전 것을 이어받지 않게 한다.
- * designers는 그 창에서 고를 수 있는 디자이너(고치는 메뉴의 디자이너를 숨겼으면 그 디자이너도 넣는다)
+ * menu는 고치는 메뉴([메뉴 추가]면 null). 디자이너 목록은 여기 담아 두지 않고 그릴 때 정한다. 창을 연 채 설정 > 디자이너에서
+ * 디자이너를 더하고 돌아오면(앞 화면의 창과 적던 값이 남아 있다) 바로 고를 수 있게 하려는 것이다
  */
 type Editing = {
   key: number;
-  menuId: string | null;
+  menu: MenuItem | null;
   input: MenuInput;
-  designers: readonly DesignerOption[];
 } | null;
 
 export function MenuManager({
@@ -88,7 +88,7 @@ export function MenuManager({
     setMessage(null);
     setEditing({
       key: Date.now(),
-      menuId: null,
+      menu: null,
       input: {
         serviceType: serviceTypesOf(category)[0].key,
         name: '',
@@ -98,7 +98,6 @@ export function MenuManager({
         designer: NO_DESIGNER,
         extraOptions: [],
       },
-      designers,
     });
   }
 
@@ -107,7 +106,7 @@ export function MenuManager({
     setMessage(null);
     setEditing({
       key: Date.now(),
-      menuId: menu.id,
+      menu,
       input: {
         serviceType: menu.serviceType,
         name: menu.name,
@@ -117,7 +116,6 @@ export function MenuManager({
         designer: menu.designerId ? { kind: 'pick', id: menu.designerId } : NO_DESIGNER,
         extraOptions: optionInputsFrom(menu.extraOptions),
       },
-      designers: withCurrentDesigner(designers, menu),
     });
   }
 
@@ -253,9 +251,9 @@ export function MenuManager({
           key={editing.key}
           shopId={shopId}
           category={category}
-          menuId={editing.menuId}
+          menuId={editing.menu?.id ?? null}
           initial={editing.input}
-          designers={editing.designers}
+          designers={editing.menu ? withCurrentDesigner(designers, editing.menu) : designers}
           onClose={() => setEditing(null)}
         />
       ) : null}

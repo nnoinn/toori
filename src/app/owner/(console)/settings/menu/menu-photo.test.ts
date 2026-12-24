@@ -318,21 +318,24 @@ describe('validateMenus: 한꺼번에 저장 전 검사', () => {
     });
   });
 
-  it('줄마다 고른 디자이너를 그대로 넘기고, 새 디자이너 이름이 비었으면 그 줄 디자이너 칸에 오류를 준다(S-414)', () => {
+  it('줄마다 고른 디자이너를 그대로 넘기고, 고른 값이 틀리면 그 줄 디자이너 칸에 오류를 준다(S-414)', () => {
     const minji = '0d4b8f6e-2a51-4c8e-9a43-3f5f3c1f6a10';
     const saved = validateMenus('hair', [
       input({ designer: { kind: 'pick', id: minji } }),
-      input({ name: '펌', designer: { kind: 'new', name: '  서연  ' } }),
+      input({ name: '펌' }),
     ]);
     expect(saved.ok && saved.data.map((menu) => menu.designer)).toEqual([
       { kind: 'pick', id: minji },
-      { kind: 'new', name: '서연' },
+      { kind: 'none' },
     ]);
 
-    const blank = validateMenus('hair', [input(), input({ designer: { kind: 'new', name: ' ' } })]);
-    expect(!blank.ok && blank.rowErrors).toEqual([
+    const wrong = validateMenus('hair', [
+      input(),
+      input({ designer: { kind: 'pick', id: 'minji' } }),
+    ]);
+    expect(!wrong.ok && wrong.rowErrors).toEqual([
       null,
-      { designer: '새 디자이너 이름을 입력해 주세요' },
+      { designer: '디자이너를 다시 골라 주세요' },
     ]);
   });
 

@@ -120,24 +120,9 @@ describe('validateMenu 디자이너 고르기 (S-414)', () => {
     expect(!result.ok && result.fieldErrors.designer).toBe('디자이너를 다시 골라 주세요');
   });
 
-  // 20자: #615 12/1 nnoinn 결정(정책 값 DESIGNER_NAME_MAX), 앞뒤 공백을 뺀 길이. 설정 > 디자이너와 같은 한도
-  it('새 디자이너 이름은 앞뒤 공백을 빼고 20자까지 받고, 비었거나 21자면 막는다', () => {
-    const named = validateMenu('hair', valid({ designer: { kind: 'new', name: '  지수  ' } }));
-    expect(named.ok && named.data.designer).toEqual({ kind: 'new', name: '지수' });
-    const longest = validateMenu(
-      'hair',
-      valid({ designer: { kind: 'new', name: ` ${'가'.repeat(20)} ` } }),
-    );
-    expect(longest.ok && longest.data.designer).toEqual({ kind: 'new', name: '가'.repeat(20) });
-
-    const long = validateMenu('hair', valid({ designer: { kind: 'new', name: '가'.repeat(21) } }));
-    expect(!long.ok && long.fieldErrors.designer).toBe('디자이너 이름은 20자까지 쓸 수 있어요');
-    const blank = validateMenu('hair', valid({ designer: { kind: 'new', name: '   ' } }));
-    expect(!blank.ok && blank.fieldErrors.designer).toBe('새 디자이너 이름을 입력해 주세요');
-  });
-
-  it('약속한 모양이 아닌 디자이너 값은 저장하지 않는다', () => {
-    expect(validateMenu('hair', { ...valid(), designer: { kind: 'name', name: '지수' } }).ok).toBe(
+  it('이름으로 적은 새 디자이너나 약속한 모양이 아닌 값은 저장하지 않는다', () => {
+    // 이름으로 새 디자이너를 만드는 길은 없다(12/22 nnoinn, #933). 예전 화면이 보내도 막는다
+    expect(validateMenu('hair', { ...valid(), designer: { kind: 'new', name: '지수' } }).ok).toBe(
       false,
     );
     expect(validateMenu('hair', { ...valid(), designer: '지수' }).ok).toBe(false);

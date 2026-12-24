@@ -71,7 +71,7 @@ export async function saveMenu(
     };
   }
 
-  // 새 디자이너면 디자이너도 같이 만들어서 한 트랜잭션으로 저장한다(S-414)
+  // 고른 디자이너를 확인하고 저장하는 동안 그 디자이너가 숨겨지지 않게 한 트랜잭션으로 한다(S-414)
   const saved = await db.transaction((tx) =>
     menuId === null
       ? insertMenu(tx, shopId, checked.data)

@@ -42,7 +42,6 @@ const values = (overrides: Partial<MenuValues> = {}): MenuValues => ({
 });
 
 const pick = (id: string): MenuDesignerChoice => ({ kind: 'pick', id });
-const fresh = (name: string): MenuDesignerChoice => ({ kind: 'new', name });
 
 /** 메뉴를 더하고 id를 돌려준다. 디자이너를 받지 못해 저장하지 않았으면 테스트를 멈춘다 */
 async function add(tx: TestTx, shopId: string, value: MenuValues = values()): Promise<string> {
@@ -139,40 +138,7 @@ describeDb('메뉴·가격표 (실제 DB)', () => {
     });
   });
 
-  it('새 디자이너 이름이면 디자이너를 만들고, 보이는 디자이너와 이름이 같으면 그 사람, 숨긴 디자이너뿐이면 다시 보이게 한다(DESIGNER-13)', async () => {
-    await withRollback(async (tx) => {
-      const shop = await createTestShop(tx);
-      const minji = await createTestDesigner(tx, shop.shopId, '민지');
-      const haneul = await createTestDesigner(tx, shop.shopId, '하늘', { hiddenAt: now });
-
-      // 한꺼번에 더할 때 같은 새 이름은 디자이너 한 명이다
-      const [two, three, same, back, none] = await addMany(tx, shop.shopId, [
-        values({ name: '볼륨 펌', designer: fresh('서연') }),
-        values({ name: '셋팅 펌', designer: fresh('서연') }),
-        values({ name: '매직', designer: fresh('민지') }),
-        values({ name: '열펌', designer: fresh('하늘') }),
-        values({ name: '다운펌' }),
-      ]);
-      const seoyeon = (await designerOf(tx, two)).id;
-      expect(seoyeon).not.toBeNull();
-      expect(await designerOf(tx, three)).toEqual({ name: '서연', id: seoyeon });
-      expect(await designerOf(tx, same)).toEqual({ name: '민지', id: minji });
-      expect(await designerOf(tx, back)).toEqual({ name: '하늘', id: haneul });
-      expect(await designerOf(tx, none)).toEqual({ name: null, id: null });
-      const [shown] = await tx.select().from(designers).where(eq(designers.id, haneul));
-      expect(shown.hiddenAt).toBeNull();
-
-      // 고칠 때도 새 이름으로 디자이너를 만든다
-      expect(await updateMenu(tx, shop.shopId, none, values({ designer: fresh('도윤') }))).toEqual(
-        SAVED,
-      );
-      const doyun = await designerOf(tx, none);
-      expect(doyun.name).toBe('도윤');
-      expect(doyun.id).not.toBeNull();
-    });
-  });
-
-  it('다른 샵의 디자이너나 숨긴 디자이너를 고르면 저장하지 않고 새 디자이너도 만들지 않는다(DESIGNER-11)', async () => {
+  it('다른 샵의 디자이너나 숨긴 디자이너를 고르면 저장하지 않는다(DESIGNER-11)', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const other = await createTestShop(tx);
@@ -190,13 +156,11 @@ describeDb('메뉴·가격표 (실제 DB)', () => {
       expect(
         await insertMenus(tx, shop.shopId, [
           values({ name: '볼륨 펌', designer: pick(minji) }),
-          values({ name: '셋팅 펌', designer: fresh('도윤') }),
+          values({ name: '셋팅 펌' }),
           values({ name: '매직', designer: pick(theirs) }),
         ]),
       ).toEqual(designerMissing([2]));
       expect(await names(tx, shop.shopId)).toEqual(['커트']);
-      const mine = await tx.select().from(designers).where(eq(designers.shopId, shop.shopId));
-      expect(mine.map((designer) => designer.name).toSorted()).toEqual(['민지', '하늘']);
 
       // 고칠 때도 같다. 메뉴는 그대로다
       expect(
@@ -235,16 +199,16 @@ describeDb('메뉴·가격표 (실제 DB)', () => {
     });
   });
 
-  it('다른 샵의 메뉴를 고치려 하면 막히고 디자이너도 만들지 않는다', async () => {
+  it('다른 샵의 메뉴를 고치려 하면 막히고 그 메뉴는 그대로다', async () => {
     await withRollback(async (tx) => {
       const mine = await createTestShop(tx);
       const other = await createTestShop(tx);
+      const minji = await createTestDesigner(tx, mine.shopId, '민지');
       expect(
-        await updateMenu(tx, mine.shopId, other.menuId, values({ designer: fresh('민지') })),
+        await updateMenu(tx, mine.shopId, other.menuId, values({ designer: pick(minji) })),
       ).toEqual(MENU_NOT_FOUND);
-      expect(await tx.select().from(designers).where(eq(designers.shopId, mine.shopId))).toEqual(
-        [],
-      );
+      expect(await names(tx, other.shopId)).toEqual(['커트']);
+      expect(await designerOf(tx, other.menuId)).toEqual({ name: null, id: null });
     });
   });
 
