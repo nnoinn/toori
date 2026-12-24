@@ -2,7 +2,7 @@
 
 예약 취소·빈 시간을 할인 판매하는 B2B2C 마켓. 팀 멈반죽. 웹을 먼저 만들고, 결제까지 모두 만든 뒤 웹 코드를 감싼 iOS·Android 앱으로 출시한다(11/26 결정, 목표 2027년 3~4월).
 
-이 프로젝트는 Next.js 16.4다. 학습한 내용과 API가 다를 수 있으므로, Next.js 코드를 쓰기 전에 아래 AGENTS.md 지시대로 `node_modules/next/dist/docs/`의 해당 문서를 먼저 읽는다.
+이 프로젝트는 Next.js 16.5다. 학습한 내용과 API가 다를 수 있으므로, Next.js 코드를 쓰기 전에 아래 AGENTS.md 지시대로 `node_modules/next/dist/docs/`의 해당 문서를 먼저 읽는다. `npm run dev`나 `npm run build`가 Next.js를 올리라는 알림으로 멈추면, 팀원은 올리지 말고 단톡방으로 nnoinn에게 알린 뒤 같은 명령을 다시 실행한다(그대로 이어진다). 패키지 버전은 nnoinn이 PR 하나로 올린다.
 
 @AGENTS.md
 
