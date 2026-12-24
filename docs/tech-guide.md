@@ -521,7 +521,9 @@
 - 찍기: `npm run screenshot -- capture --as owner-a /owner /owner/slots/new`. `--as`는 시드 계정이라 가짜 데이터만 보인다(`owner-a`, `customer-a`, 디자이너 `designer-jisu`, 매니저 `manager-m` 등. `/dev/login`의 이름과 같다). 운영자 화면은 시드 운영자 `--as admin-a`로 찍는다(11/14, 개발 DB에만 있는 운영자 권한 계정. 개발 DB에 없으면 `npm run db:seed -- --admin-only`로 그것만 만든다)
 - 내 시나리오 데이터가 필요하면: `npm run screenshot -- capture --email <내 로그인 이메일> --mode owner /owner`. 이메일이 화면에 보일 수 있으니 사진을 꼭 확인한다
 - 확인: 레포가 공개다. Claude가 사진을 직접 열어 진짜 이메일·전화번호·계좌번호가 없는지 본다. 있으면 올리지 않는다
-- 올리기: `npm run screenshot -- upload --pr <번호> <찍은 파일>...`. 사진은 GitHub 릴리스 `pr-screenshots`에 올라가고 PR 댓글에 나온다. 잘못 올렸으면 `gh release delete-asset pr-screenshots <파일 이름>`으로 지운다
+- 올리기: `npm run screenshot -- upload --pr <번호> <찍은 파일>...`. 사진이 PR 댓글로 올라간다
+- 주소만 받기: `npm run screenshot -- links --pr <번호> <찍은 파일>...`. 댓글을 달지 않고 올린 사진의 주소를 알려 준다. 설명과 함께 글 안에 넣을 때 쓴다
+- 사진 보관함: 사진은 GitHub 릴리스에 올라간다. 릴리스 하나에 1,000장까지만 들어가서, 꽉 차면 두 명령이 다음 보관함(`pr-screenshots-2`, `pr-screenshots-3` …)을 저절로 만든다(12/25, #1043). 그래서 `gh release upload`로 직접 올리지 않는다. 예전 보관함은 지우지 않는다(예전 PR의 사진이 깨진다). 잘못 올렸으면 `gh release delete-asset <보관함> <파일 이름>`으로 지운다. 보관함 이름은 사진 주소에 있다
 - 값을 입력하거나 눌러야 보이는 상태, 결제창처럼 주소로 바로 열리지 않는 화면은 찍지 못한다. Claude가 어떤 화면을 어떤 상태로 찍을지 알려 주면, 사용자가 직접 찍어(Windows `Win+Shift+S`, 맥 `Cmd+Shift+4`) Claude 대화창에 붙여 넣는다
 - 받은 사진도 Claude가 같은 방법으로 확인한 뒤 `upload`로 올린다. 붙여 넣은 사진의 파일 경로가 Claude에게 보이지 않으면 사진을 파일로 저장한 경로를 사용자에게 묻는다
 
