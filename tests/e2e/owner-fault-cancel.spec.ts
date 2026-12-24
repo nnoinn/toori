@@ -261,7 +261,8 @@ test('취소 창을 연 사이 손님이 먼저 취소하면 이유를 보여주
   await cancelByCustomer(reservationId);
   await ownerFault.click();
   await expect(chooser.getByRole('alert')).toHaveText('이미 취소된 예약이에요');
-  await chooser.getByRole('button', { name: '닫기', exact: true }).click();
+  // 창 오른쪽 위 X도 이름이 '닫기'다. 첫째가 아래 [닫기]다
+  await chooser.getByRole('button', { name: '닫기', exact: true }).first().click();
   await expect(chooser).toBeHidden();
   await expect(card).toHaveCount(0);
   await expect(historyLine).toBeVisible();
