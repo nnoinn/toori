@@ -109,7 +109,7 @@ describeDb('투리 전체 핵심 지표 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const none = { slots: 0, windows: 0, reservations: 0 };
       expect(await getPlatformMetrics(tx, PERIOD)).toEqual({
-        sales: { reservations: 0, bookingAmount: 0, paidAmount: 0 },
+        sales: { reservations: 0, bookingAmount: 0, paidAmount: 0, cancelledAmount: 0 },
         holds: { total: 0, paid: 0 },
         cancellations: {
           confirmed: 0,
