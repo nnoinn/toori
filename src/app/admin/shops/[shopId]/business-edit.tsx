@@ -20,6 +20,8 @@ import type { AdminBusinessFieldErrors } from '@/server/shops/business-info';
 import { uploadToSignedUrl } from '@/server/storage/browser';
 import { createAdminBusinessDocUploadUrl } from '@/server/storage/upload';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
+
 import { updateBusinessInfoAction } from './actions';
 
 export type BusinessEditValues = {
@@ -57,6 +59,12 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
+  /** 올리지 못한 파일은 칸에서 비운다. 그대로 두면 같은 파일을 다시 골라도 브라우저가 알려 주지 않는다 */
+  function uploadFailed(text: string) {
+    setMessage(text);
+    setDocInputKey((key) => key + 1);
+  }
+
   async function chooseDoc(file: File | undefined) {
     if (!file) return;
     setMessage(null);
@@ -76,7 +84,7 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
         size: file.size,
       });
       if (!signed.ok) {
-        setMessage(signed.error.message);
+        uploadFailed(signed.error.message);
         return;
       }
       const uploaded = await uploadToSignedUrl({
@@ -86,11 +94,13 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
         file,
       });
       if (!uploaded.ok) {
-        setMessage(uploaded.error.message);
+        uploadFailed(uploaded.error.message);
         return;
       }
       set('businessDocPath', uploaded.data.path);
       setDocName(file.name);
+    } catch {
+      uploadFailed('파일을 올리지 못했어요. 인터넷 연결을 확인하고 다시 골라 주세요.');
     } finally {
       setUploading(false);
     }
@@ -100,19 +110,23 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
     setMessage(null);
     setFieldErrors({});
     startTransition(async () => {
-      const result = await updateBusinessInfoAction(shopId, form);
-      if (result.ok) {
-        setOpen(false);
-        return;
+      try {
+        const result = await updateBusinessInfoAction(shopId, form);
+        if (result.ok) {
+          setOpen(false);
+          return;
+        }
+        if (result.error.code === 'DOC_NOT_MASKED') {
+          // 뒷자리를 가리지 못한 파일은 서버가 바로 지웠다. 파일 칸을 비워 다시 올리거나, 등록증 없이 저장할 수 있게 한다
+          set('businessDocPath', current.businessDocPath);
+          setDocName(null);
+          setDocInputKey((key) => key + 1);
+        }
+        setFieldErrors(result.error.fieldErrors ?? {});
+        setMessage(result.error.message);
+      } catch {
+        setMessage(RESULT_UNKNOWN_MESSAGE);
       }
-      if (result.error.code === 'DOC_NOT_MASKED') {
-        // 뒷자리를 가리지 못한 파일은 서버가 바로 지웠다. 파일 칸을 비워 다시 올리거나, 등록증 없이 저장할 수 있게 한다
-        set('businessDocPath', current.businessDocPath);
-        setDocName(null);
-        setDocInputKey((key) => key + 1);
-      }
-      setFieldErrors(result.error.fieldErrors ?? {});
-      setMessage(result.error.message);
     });
   }
 

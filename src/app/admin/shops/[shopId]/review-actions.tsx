@@ -13,6 +13,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 import { DOC_WAITING_APPROVE_TEXT } from '../doc-wait-format';
 
 import { approveShopAction, rejectShopAction } from './actions';
@@ -41,13 +42,17 @@ export function ReviewActions({
   function run(action: () => ReturnType<typeof approveShopAction>) {
     setMessage(null);
     startTransition(async () => {
-      const result = await action();
-      if (result.ok) {
-        setOpen(null);
-        setReason('');
-        setDeleteDoc(false);
-      } else {
-        setMessage(result.error.message);
+      try {
+        const result = await action();
+        if (result.ok) {
+          setOpen(null);
+          setReason('');
+          setDeleteDoc(false);
+        } else {
+          setMessage(result.error.message);
+        }
+      } catch {
+        setMessage(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }
