@@ -57,13 +57,7 @@ function editableNow(now: Date): SQL {
 
 /** 이 계정이 다루는 매물: 그 샵의 매물이고, 디자이너면 자기 디자이너 것만(S-415) */
 function ownSlots(scope: ShopScope): SQL {
-  return and(
-    eq(slots.shopId, scope.shopId),
-    ownDesignerCondition(
-      { ...scope, role: scope.role === 'manager' ? 'designer' : 'owner' },
-      slots.designerId,
-    ),
-  )!;
+  return and(eq(slots.shopId, scope.shopId), ownDesignerCondition(scope, slots.designerId))!;
 }
 
 /** 막힌 이유(코드)를 원장님에게 보여줄 문구와 함께 돌려준다 */

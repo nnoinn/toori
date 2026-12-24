@@ -41,7 +41,7 @@ export function LeftDesignerNotice({
         <CardTitle>{leftDesignerTitle(designer.designerName)}</CardTitle>
         <p className="text-sm text-muted-foreground">
           {leftDesignerKept(designer.designerName)} {TEXT.hideBefore}{' '}
-          <Link href="/owner/settings" className="underline underline-offset-4">
+          <Link href="/owner/settings/designers" className="underline underline-offset-4">
             {TEXT.hideLink}
           </Link>
           {TEXT.hideAfter}

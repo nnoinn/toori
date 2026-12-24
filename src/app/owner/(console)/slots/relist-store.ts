@@ -69,7 +69,7 @@ export async function selectSlotForRelist(
       and(
         eq(slots.id, slotId),
         eq(slots.shopId, scope.shopId),
-        ownDesignerCondition({ ...scope, role: 'owner' }, slots.designerId),
+        ownDesignerCondition(scope, slots.designerId),
       ),
     )
     .limit(1);
