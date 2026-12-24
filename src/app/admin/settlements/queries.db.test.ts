@@ -13,6 +13,7 @@ import {
   type TestShop,
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
+import { ADMIN_PAGE_SIZE } from '../lookup';
 import {
   countOpenDisputes,
   selectOutstandingPenalties,
@@ -123,6 +124,61 @@ describeDb('운영자 정산 관리 조회 (실제 DB)', () => {
         status: 'paid',
         paidAt: at('2026-11-12T11:00:00'),
       });
+    });
+  });
+
+  it('20건씩 쪽으로 나눠 끝까지 준다. 지급일·샵 이름·금액이 모두 같아도 정렬마다 겹치거나 빠지지 않고, 전체 수는 거른 것만 센다(#1010)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await namedShop(tx, '쪽정산샵');
+      const count = 2 * ADMIN_PAGE_SIZE + 1;
+      const day = 24 * 60 * 60 * 1000;
+      const rows = await tx
+        .insert(settlements)
+        .values(
+          Array.from({ length: count }, (_, i) => ({
+            shopId: shop.shopId,
+            // 샵·기간이 같은 묶음은 하나뿐이라 시작일만 다르게 한다
+            periodStart: new Date(Date.parse('2026-09-01') + i * day).toISOString().slice(0, 10),
+            periodEnd: '2026-11-05',
+            itemCount: 1,
+            totalBaseAmount: 14_000,
+            totalFeeAmount: 462,
+            penaltyDeducted: 0,
+            payoutAmount: 13_538,
+            status: 'pending',
+          })),
+        )
+        .returning({ id: settlements.id });
+      // 다른 상태, 기간 밖, 다른 샵은 세지 않는다
+      await settlement(tx, shop, '2026-11-05', { status: 'failed' });
+      await settlement(tx, shop, '2026-11-12');
+      await settlement(tx, shop, '2026-11-04');
+      await settlement(tx, await namedShop(tx, '다른정산샵'), '2026-11-05');
+      const ids = rows.map((row) => row.id).toSorted();
+
+      for (const sort of ['payout_old', 'payout_new', 'amount_high'] as const) {
+        const read = (page: number) =>
+          selectSettlements(tx, {
+            filter: 'pending',
+            sort,
+            query: shop.name,
+            from: '2026-11-05',
+            to: '2026-11-05',
+            page,
+          });
+        const pages = [await read(1), await read(2), await read(3)];
+        expect(pages.map((page) => page.rows.length)).toEqual([
+          ADMIN_PAGE_SIZE,
+          ADMIN_PAGE_SIZE,
+          1,
+        ]);
+        expect(pages[1]).toMatchObject({ total: count, page: 2, pageCount: 3 });
+        expect(
+          pages.flatMap((page) => page.rows.map((row) => row.settlementId)),
+          sort,
+        ).toEqual(ids);
+        expect(await read(99)).toEqual(pages[2]);
+      }
     });
   });
 

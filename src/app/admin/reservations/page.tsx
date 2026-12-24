@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Pagination } from '@/components/ui/pagination';
 import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SortSelect } from '@/components/ui/sort-select';
@@ -24,7 +25,7 @@ import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 
-import { ADMIN_LIST_LIMIT, labelReservation, toSearchQuery } from '../lookup';
+import { labelReservation, toPageNumber, toSearchQuery } from '../lookup';
 import {
   canForceCloseSlot,
   canForceCloseWindow,
@@ -65,6 +66,7 @@ type SearchParams = Promise<{
   status?: SearchValue;
   q?: SearchValue;
   sort?: SearchValue;
+  page?: SearchValue;
 }>;
 
 const TAB_LABELS: Record<LookupTab, string> = {
@@ -85,7 +87,8 @@ const CELL = 'px-3 py-3';
 const slotFilterLabel = (filter: SlotFilter) =>
   filter === 'all' ? '전체' : SLOT_STATUS_LABELS[filter];
 
-// 매물·예약 조회 (A-103). 주소: /admin/reservations?tab=reservations|slots|windows&status=...&q=검색어&sort=... (조회만)
+// 매물·예약 조회 (A-103). 주소: /admin/reservations?tab=reservations|slots|windows&status=...&q=검색어&sort=...&page=2 (조회만)
+// 세 목록 모두 한 쪽에 20건씩 번호 쪽으로 끝까지 본다. 탭·상태·검색·정렬을 바꾸면 1쪽부터 본다(#1010)
 // 예약 목록은 줄을 한 번 누르면 선택, 두 번 누르거나 Enter·[상세]로 상세가 열리고, 오른쪽 위에서 정렬을 고른다(#360 1번)
 // 매물 목록도 같다. 메뉴 이름을 눌러도 매물 상세가 열린다(11/19 운영자 화면 피드백). 샵 이름은 샵 화면으로 간다
 // 시간대 매물 목록(#567)은 시간대마다 시간·서비스 수·예약된 칸·상태를 보고, 샵 상세와 같은 강제 마감을 한다
@@ -107,6 +110,7 @@ async function Lookup({ searchParams }: { searchParams: SearchParams }) {
   const status = firstParam(params.status);
   const query = toSearchQuery(firstParam(params.q));
   const sort = toReservationSort(firstParam(params.sort));
+  const page = toPageNumber(firstParam(params.page));
   await recordAdminAccess(admin.userId, {
     action: 'search',
     targetType: 'list',
@@ -118,6 +122,7 @@ async function Lookup({ searchParams }: { searchParams: SearchParams }) {
           : tab === 'windows'
             ? toWindowFilter(status)
             : toReservationFilter(status),
+      page,
     }),
     query,
   });
@@ -156,11 +161,11 @@ async function Lookup({ searchParams }: { searchParams: SearchParams }) {
         </form>
       </div>
       {tab === 'reservations' ? (
-        <ReservationList status={status} query={query} sort={sort} />
+        <ReservationList status={status} query={query} sort={sort} page={page} />
       ) : tab === 'slots' ? (
-        <SlotList status={status} query={query} />
+        <SlotList status={status} query={query} page={page} />
       ) : (
-        <WindowList status={status} query={query} />
+        <WindowList status={status} query={query} page={page} />
       )}
     </div>
   );
@@ -173,17 +178,22 @@ function chipClass(active: boolean) {
   );
 }
 
+/** 세 목록이 같이 받는 값. page는 주소에 적힌 쪽이고, 실제로 보여 준 쪽은 조회 결과에서 받는다 */
+type ListProps = { status: string | undefined; query: string; page: number };
+
 async function ReservationList({
   status,
   query,
   sort,
-}: {
-  status: string | undefined;
-  query: string;
-  sort: ReservationSort;
-}) {
+  page: requestedPage,
+}: ListProps & { sort: ReservationSort }) {
   const filter = toReservationFilter(status);
-  const { rows, hasMore } = await selectReservations(getDb(), { filter, query, sort });
+  const { rows, total, page, pageCount } = await selectReservations(getDb(), {
+    filter,
+    query,
+    sort,
+    page: requestedPage,
+  });
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -208,6 +218,7 @@ async function ReservationList({
           }))}
         />
       </div>
+      <TotalCount total={total} />
       {rows.length === 0 ? (
         <EmptyState title="맞는 예약이 없어요" className="rounded-xl bg-card" />
       ) : (
@@ -272,15 +283,26 @@ async function ReservationList({
           </table>
         </div>
       )}
-      <MoreNotice hasMore={hasMore} />
+      <Pagination
+        page={page}
+        pageCount={pageCount}
+        href={(value) =>
+          lookupHref({ tab: 'reservations', status: filter, query, sort, page: value })
+        }
+      />
     </>
   );
 }
 
-async function SlotList({ status, query }: { status: string | undefined; query: string }) {
+async function SlotList({ status, query, page: requestedPage }: ListProps) {
   const filter = toSlotFilter(status);
   const now = await getRequestNow();
-  const { rows, hasMore } = await selectSlots(getDb(), { filter, query, now });
+  const { rows, total, page, pageCount } = await selectSlots(getDb(), {
+    filter,
+    query,
+    now,
+    page: requestedPage,
+  });
   return (
     <>
       <nav aria-label="매물 상태" className="flex flex-wrap gap-2">
@@ -295,6 +317,7 @@ async function SlotList({ status, query }: { status: string | undefined; query: 
           </Link>
         ))}
       </nav>
+      <TotalCount total={total} />
       {rows.length === 0 ? (
         <EmptyState title="맞는 매물이 없어요" className="rounded-xl bg-card" />
       ) : (
@@ -368,16 +391,25 @@ async function SlotList({ status, query }: { status: string | undefined; query: 
           </table>
         </div>
       )}
-      <MoreNotice hasMore={hasMore} />
+      <Pagination
+        page={page}
+        pageCount={pageCount}
+        href={(value) => lookupHref({ tab: 'slots', status: filter, query, page: value })}
+      />
     </>
   );
 }
 
 /** 시간대 매물 목록(#567). 줄을 두 번 누르거나 Enter·[상세]로 시간대 매물 상세가 열리고, 샵 이름은 샵 화면으로 간다 */
-async function WindowList({ status, query }: { status: string | undefined; query: string }) {
+async function WindowList({ status, query, page: requestedPage }: ListProps) {
   const filter = toWindowFilter(status);
   const now = await getRequestNow();
-  const { rows, hasMore } = await selectAdminWindows(getDb(), { filter, query, now });
+  const { rows, total, page, pageCount } = await selectAdminWindows(getDb(), {
+    filter,
+    query,
+    now,
+    page: requestedPage,
+  });
   return (
     <>
       <nav aria-label="시간대 매물 상태" className="flex flex-wrap gap-2">
@@ -392,6 +424,7 @@ async function WindowList({ status, query }: { status: string | undefined; query
           </Link>
         ))}
       </nav>
+      <TotalCount total={total} />
       {rows.length === 0 ? (
         <EmptyState title="맞는 시간대 매물이 없어요" className="rounded-xl bg-card" />
       ) : (
@@ -460,16 +493,20 @@ async function WindowList({ status, query }: { status: string | undefined; query
           </table>
         </div>
       )}
-      <MoreNotice hasMore={hasMore} />
+      <Pagination
+        page={page}
+        pageCount={pageCount}
+        href={(value) => lookupHref({ tab: 'windows', status: filter, query, page: value })}
+      />
     </>
   );
 }
 
-function MoreNotice({ hasMore }: { hasMore: boolean }) {
-  if (!hasMore) return null;
+/** 고른 상태·검색에 맞는 전체 수 */
+function TotalCount({ total }: { total: number }) {
   return (
     <p className="text-sm text-muted-foreground">
-      {ADMIN_LIST_LIMIT}건까지만 보여 드려요. 상태나 검색으로 좁혀 주세요.
+      모두 <span className="font-medium text-foreground">{total.toLocaleString('ko-KR')}건</span>
     </p>
   );
 }

@@ -3,9 +3,16 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { escalationReason, optionRefundDetailHref } from './format';
+import { escalationReason, optionRefundDetailHref, optionRefundsHref } from './format';
 
 const DUE = new Date('2026-12-15T12:30:00+09:00');
+
+describe('optionRefundsHref', () => {
+  it('쪽을 적고, 1쪽은 적지 않는다(#1010)', () => {
+    expect(optionRefundsHref(1)).toBe('/admin/disputes/option-refunds');
+    expect(optionRefundsHref(2)).toBe('/admin/disputes/option-refunds?page=2');
+  });
+});
 
 describe('escalationReason', () => {
   const open = { answerDueAt: DUE, answeredAt: null };

@@ -12,6 +12,7 @@ import {
 } from '@/db/schema';
 
 import {
+  createManyTestReservations,
   createTestCustomer,
   createTestOptionRefundRequest,
   createTestReservation,
@@ -24,6 +25,7 @@ import {
   type TestTx,
   withRollback,
 } from '../../../../../tests/db/test-db';
+import { ADMIN_PAGE_SIZE } from '../../lookup';
 import { countOptionRefundReviews, selectOptionRefundReviews } from './queries';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -131,6 +133,40 @@ describeDb('운영자 옵션 환불 신청 조회 (실제 DB)', () => {
         count: before.count + 3,
         oldestAt: at(3, '11:00'),
       });
+    });
+  });
+
+  it('20건씩 쪽으로 나눠 끝까지 준다. 넘어온 시각이 모두 같아도 겹치거나 빠지지 않는다(#1010)', async () => {
+    await withRollback(async (tx) => {
+      const before = await countOptionRefundReviews(tx, NOW);
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const count = 2 * ADMIN_PAGE_SIZE + 1;
+      const reserved = await createManyTestReservations(tx, shop, customerId, count);
+      const rows = await tx
+        .insert(optionRefundRequests)
+        .values(
+          reserved.map((row) => ({
+            reservationId: row.id,
+            requestedAt: at(1, '09:00'),
+            answerDueAt: at(2, '09:00'),
+          })),
+        )
+        .returning({ id: optionRefundRequests.id });
+
+      const pages = [];
+      for (const page of [1, 2, 3]) pages.push(await selectOptionRefundReviews(tx, NOW, page));
+      expect(pages.map((page) => page.page)).toEqual([1, 2, 3]);
+      expect(pages[0].rows).toHaveLength(ADMIN_PAGE_SIZE);
+      expect(pages[1].rows).toHaveLength(ADMIN_PAGE_SIZE);
+      expect(pages[0].total).toBe(before.count + count);
+      // 다른 테스트의 신청은 더 늦게 넘어와서 내 신청 뒤에 온다
+      expect(
+        pages.flatMap((page) => page.rows.map((row) => row.requestId)).slice(0, count),
+      ).toEqual(rows.map((row) => row.id).toSorted());
+      const last = await selectOptionRefundReviews(tx, NOW, 9999);
+      expect(last.page).toBe(last.pageCount);
+      expect(last.rows.length).toBeGreaterThan(0);
     });
   });
 });
