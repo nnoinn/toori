@@ -20,9 +20,10 @@ const RESTORABLE = {
   withdrawnAt: '2026-11-21T05:00:00.000Z',
   restorableUntil: '2026-12-21T05:00:00.000Z',
 };
-const NEW_OWNER = { mode: 'owner', ownerId: null };
-const OWNER = { mode: 'owner', ownerId: 'owner-1' };
-const CUSTOMER_MODE = { mode: 'customer', ownerId: null };
+const NEW_OWNER = { mode: 'owner', ownerId: null, shopId: null };
+const OWNER = { mode: 'owner', ownerId: 'owner-1', shopId: 'shop-1' };
+const SHOPLESS = { mode: 'owner', ownerId: 'owner-1', shopId: null };
+const CUSTOMER_MODE = { mode: 'customer', ownerId: null, shopId: null };
 
 describe('ownerEntryRedirect', () => {
   it('로그인하지 않았거나 원장님 모드가 아니면 원장님 로그인으로(돌아올 곳은 그 화면)', () => {
@@ -42,6 +43,11 @@ describe('ownerEntryRedirect', () => {
     expect(ownerEntryRedirect('join', OWNER, null)).toBe('/owner');
     expect(ownerEntryRedirect('restore', OWNER, null)).toBe('/owner');
     expect(ownerEntryRedirect('restore', OWNER, RESTORABLE)).toBe('/owner');
+  });
+
+  it('샵이 없는 계정에는 가입 화면을 보여 주고(내 샵 입점 신청, S-415), 되살리기 화면은 샵이 없는 화면으로 보낸다', () => {
+    expect(ownerEntryRedirect('join', SHOPLESS, null)).toBeNull();
+    expect(ownerEntryRedirect('restore', SHOPLESS, null)).toBe('/owner/start');
   });
 
   it('30일 안에 탈퇴한 계정이 있으면 가입 화면은 되살리기 화면으로 보내고(새 가입 불가), 되살리기 화면은 보여 준다', () => {

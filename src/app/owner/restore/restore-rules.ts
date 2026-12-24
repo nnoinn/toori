@@ -5,7 +5,13 @@
 import { formatKst } from '@/lib/time';
 import type { WithdrawalResult } from '@/server/accounts/withdrawal-errors';
 import type { RestorableAccount, RestoredAccount } from '@/server/accounts/withdrawal-types';
-import { DEFAULT_NEXT, isOwnerInvitePath, loginPath, OWNER_JOIN_PATH } from '@/server/auth/paths';
+import {
+  DEFAULT_NEXT,
+  isOwnerInvitePath,
+  loginPath,
+  OWNER_JOIN_PATH,
+  OWNER_START_PATH,
+} from '@/server/auth/paths';
 
 export const OWNER_RESTORE_PATH = '/owner/restore';
 
@@ -26,12 +32,14 @@ export function restoreReturnPath(next: string | string[] | undefined): string {
 }
 
 /** 화면을 열 때 보는 로그인 정보(getCurrentAccount의 일부) */
-export type EntryAccount = { mode: string; ownerId: string | null } | null;
+export type EntryAccount = { mode: string; ownerId: string | null; shopId: string | null } | null;
 
 /**
  * 원장님 가입(join)·되살리기(restore) 화면을 열었을 때 보낼 곳. null이면 그 화면을 보여 준다.
  * - 로그인하지 않았거나 원장님 모드가 아님 → 원장님 로그인(돌아올 곳은 그 화면)
- * - 이미 원장님 계정이 있음 → 원장님 화면
+ * - 이미 샵이 있음 → 원장님 화면
+ * - 계정은 있는데 샵이 없음(나왔거나 내보내진 디자이너·매니저) → 가입 화면은 보여 주고(내 샵 입점 신청, S-415 MEMBER-13),
+ *   되살리기 화면은 샵이 없는 화면으로
  * - 되살릴 계정이 있음 → 가입 화면은 되살리기 화면으로(30일 안에는 새 가입 불가), 되살리기 화면은 보여 준다
  * - 되살릴 계정이 없음 → 되살리기 화면은 가입 화면으로, 가입 화면은 보여 준다
  */
@@ -42,7 +50,10 @@ export function ownerEntryRedirect(
 ): string | null {
   const here = page === 'join' ? OWNER_JOIN_PATH : OWNER_RESTORE_PATH;
   if (!account || account.mode !== 'owner') return loginPath('owner', here);
-  if (account.ownerId) return DEFAULT_NEXT.owner;
+  if (account.ownerId) {
+    if (account.shopId) return DEFAULT_NEXT.owner;
+    return page === 'join' ? null : OWNER_START_PATH;
+  }
   if (restorable) return page === 'join' ? OWNER_RESTORE_PATH : null;
   return page === 'restore' ? OWNER_JOIN_PATH : null;
 }
