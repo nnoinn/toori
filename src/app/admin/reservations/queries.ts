@@ -57,7 +57,7 @@ const RESERVATION_CONDITIONS: Record<ReservationFilter, SQL | undefined> = {
 
 /** 예약 목록 정렬(#360 1번). 같은 시각이면 예약번호 순으로 늘 같은 순서가 되게 한다 */
 const RESERVATION_ORDER: Record<ReservationSort, SQL[]> = {
-  latest: [desc(reservations.createdAt), asc(reservations.code)],
+  latest: [desc(reservations.createdAt)],
   oldest: [asc(reservations.createdAt), asc(reservations.code)],
   start_soon: [asc(slots.startAt), asc(reservations.code)],
   start_late: [desc(slots.startAt), asc(reservations.code)],
@@ -205,7 +205,7 @@ export async function selectSlots(
     .from(slots)
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .where(where)
-    .orderBy(desc(slots.startAt), asc(slots.id))
+    .orderBy(desc(slots.startAt))
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   // DB의 check 제약이 6가지 상태만 허용한다

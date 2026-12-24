@@ -132,7 +132,7 @@ async function selectInactive(
     .leftJoin(parts.single, eq(parts.single.shopId, shops.id))
     .leftJoin(parts.window, eq(parts.window.shopId, shops.id))
     .where(where)
-    .orderBy(asc(parts.since), asc(shops.name), asc(shops.id))
+    .orderBy(asc(parts.since), asc(shops.name))
     .limit(limit)
     .offset(offset);
   return {
