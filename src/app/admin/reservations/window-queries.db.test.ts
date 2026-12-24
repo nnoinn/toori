@@ -311,19 +311,19 @@ describeDb('운영자 시간대 매물 목록 (실제 DB)', () => {
       const name = `시간대 쪽 ${crypto.randomUUID().slice(0, 8)}`;
       const shop = await createTestShop(tx, { status: 'approved', name });
       const count = 2 * ADMIN_PAGE_SIZE + 1;
+      const window = { start: '2026-11-01T14:00:00', end: '2026-11-01T17:00:00' };
+      // 같은 디자이너의 열린 시간대는 겹치게 올릴 수 없어서(0028) 마감한 것으로 만든다
       const made: string[] = [];
       for (let i = 0; i < count; i += 1) {
-        made.push(
-          await addWindow(tx, shop, { start: '2026-11-01T14:00:00', end: '2026-11-01T17:00:00' }),
-        );
+        made.push(await addWindow(tx, shop, { ...window, status: 'closed' }));
       }
-      // 같은 샵의 마감한 시간대와 다른 샵의 게시중은 세지 않는다
-      const window = { start: '2026-11-01T14:00:00', end: '2026-11-01T17:00:00' };
-      await addWindow(tx, shop, { ...window, status: 'closed' });
-      await addWindow(tx, await createTestShop(tx, { status: 'approved' }), window);
+      // 같은 샵의 게시중과 다른 샵의 마감은 세지 않는다
+      await addWindow(tx, shop, window);
+      const other = await createTestShop(tx, { status: 'approved' });
+      await addWindow(tx, other, { ...window, status: 'closed' });
 
       const read = (page: number) =>
-        selectAdminWindows(tx, { filter: 'published', query: name, now: NOW, page });
+        selectAdminWindows(tx, { filter: 'closed', query: name, now: NOW, page });
       const pages = [await read(1), await read(2), await read(3)];
       expect(pages.map((page) => page.rows.length)).toEqual([ADMIN_PAGE_SIZE, ADMIN_PAGE_SIZE, 1]);
       expect(pages[1]).toMatchObject({ total: count, page: 2, pageCount: 3 });
