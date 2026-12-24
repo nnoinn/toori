@@ -67,7 +67,7 @@ export async function selectScheduleSlots(
     .where(
       and(
         eq(slots.shopId, scope.shopId),
-        ownDesignerCondition(scope, slots.designerId),
+        ownDesignerCondition({ ...scope, role: 'manager' }, slots.designerId),
         gte(slots.startAt, from),
         lt(slots.startAt, to),
         ownerListedSlot(),
