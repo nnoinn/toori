@@ -139,33 +139,63 @@ describeDb('투리 전체 핵심 지표 (실제 DB)', () => {
     });
   });
 
-  it('거래액은 확정된 때로 세고, 옵션을 넣은 예약 금액과 실제 결제액을 따로 더한다. 취소돼도 빼지 않는다', async () => {
+  it('거래액은 확정된 때로 세고, 취소·무효와 돌려준 옵션을 뺀다. 뺀 예약 금액은 따로 더하고 노쇼는 넣는다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const { customerId } = await createTestCustomer(tx);
+      const reserve = (hour: string, bookedAt: string, input: Partial<ReservationInput> = {}) =>
+        book(tx, shop, customerId, {
+          start: kst(`03-20 ${hour}:00`),
+          bookedAt: kst(bookedAt),
+          ...input,
+        });
+      const visited = { status: 'completed', reservation: { visitResult: 'visited' } } as const;
+      const skipped = { skippedOptionIds: ['option-1'], skippedOptionsAmount: 5000 };
+
       // 판매가 14,000 + 옵션 5,000 − 쿠폰 3,000
-      await book(tx, shop, customerId, {
-        start: kst('03-20 09:00'),
-        bookedAt: kst('03-10 00:00'),
+      await reserve('09', '03-10 00:00', {
         order: { optionsAmount: 5000, couponAmount: 3000, amount: 16000 },
       });
-      await book(tx, shop, customerId, {
-        start: kst('03-20 10:00'),
-        bookedAt: kst('03-10 23:59:59'),
+      // 노쇼는 넣는다
+      await reserve('10', '03-10 12:00', {
+        status: 'completed',
+        reservation: { visitResult: 'no_show' },
+      });
+      // 옵션 5,000을 돌려줬다: 예약 금액 14,000, 결제액 16,000 − 5,000
+      await reserve('11', '03-11 00:00', {
+        ...visited,
+        reservation: { ...visited.reservation, ...skipped },
+        order: { optionsAmount: 5000, couponAmount: 3000, amount: 16000 },
+      });
+      // 결제액이 돌려줄 옵션보다 적으면 결제액까지만 돌려준다: 예약 금액 14,000, 결제액 0
+      await reserve('12', '03-11 12:00', {
+        ...visited,
+        reservation: { ...visited.reservation, ...skipped },
+        order: { optionsAmount: 5000, couponAmount: 16000, amount: 3000 },
+      });
+      // 뺀다: 손님 취소, 이용 완료 뒤 무효
+      await reserve('13', '03-10 23:59:59', {
         status: 'cancelled',
         reservation: { cancelActor: 'customer' },
       });
-      await book(tx, shop, customerId, { start: kst('03-20 11:00'), bookedAt: kst('03-11 00:00') });
-      // 기간 밖
-      await book(tx, shop, customerId, {
-        start: kst('03-20 12:00'),
-        bookedAt: kst('03-09 23:59:59'),
+      await reserve('14', '03-10 13:00', {
+        ...visited,
+        reservation: { ...visited.reservation, voidedAt: kst('03-21 09:00') },
+        order: { optionsAmount: 2000, amount: 16000 },
       });
-      await book(tx, shop, customerId, { start: kst('03-20 13:00'), bookedAt: kst('03-12 00:00') });
+      // 기간 밖
+      await reserve('15', '03-09 23:59:59');
+      await reserve('16', '03-12 00:00');
 
       const metrics = await getPlatformMetrics(tx, PERIOD);
-      expect(metrics.sales).toEqual({ reservations: 3, bookingAmount: 47000, paidAmount: 44000 });
-      expect(metrics.daily.map((day) => day.reservations)).toEqual([2, 1]);
+      expect(metrics.sales).toEqual({
+        reservations: 6,
+        bookingAmount: 61000,
+        paidAmount: 41000,
+        cancelledAmount: 30000,
+      });
+      // 확정된 예약 수와 날짜별 수는 취소돼도 센다
+      expect(metrics.daily.map((day) => day.reservations)).toEqual([4, 2]);
     });
   });
 

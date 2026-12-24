@@ -9,7 +9,7 @@ import { REUSE_DAYS } from '@/server/policy/admin';
 
 import { labelCancelActor } from '../reservations/format';
 
-/** 고를 수 있는 기간(오늘을 넣은 날 수). 앞의 것이 기본 🟡 */
+/** 고를 수 있는 기간(오늘을 넣은 날 수). 앞의 것이 기본 */
 export const METRICS_DAYS = [7, 30] as const;
 export type MetricsDays = (typeof METRICS_DAYS)[number];
 
@@ -92,9 +92,10 @@ export function toMetricCards(
       {
         title: '거래액',
         value: formatWon(platform.sales.bookingAmount),
-        how: '확정된 예약의 금액이에요. 쿠폰을 쓰기 전 금액이고, 나중에 취소돼도 빼지 않아요',
+        how: '확정된 예약의 금액이에요. 쿠폰을 쓰기 전 금액이고, 취소·무효와 돌려준 옵션은 빼요',
         rows: [
           { label: '실제 결제액', value: formatWon(platform.sales.paidAmount) },
+          { label: '취소된 예약 금액', value: formatWon(platform.sales.cancelledAmount) },
           { label: '확정된 예약', value: count(platform.sales.reservations, '건') },
         ],
       },

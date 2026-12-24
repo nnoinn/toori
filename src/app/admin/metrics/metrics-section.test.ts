@@ -30,7 +30,7 @@ const SALES: SalesMetrics = {
   customers: { new: 0, returning: 0 },
 };
 const PLATFORM: PlatformMetrics = {
-  sales: { reservations: 3, bookingAmount: 0, paidAmount: 0 },
+  sales: { reservations: 3, bookingAmount: 0, paidAmount: 0, cancelledAmount: 0 },
   holds: { total: 0, paid: 0 },
   cancellations: {
     confirmed: 0,

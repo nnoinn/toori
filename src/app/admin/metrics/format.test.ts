@@ -76,7 +76,7 @@ const SALES: SalesMetrics = {
 };
 
 const PLATFORM: PlatformMetrics = {
-  sales: { reservations: 3, bookingAmount: 47000, paidAmount: 44000 },
+  sales: { reservations: 3, bookingAmount: 47000, paidAmount: 44000, cancelledAmount: 14000 },
   holds: { total: 8, paid: 3 },
   cancellations: {
     confirmed: 20,
@@ -107,7 +107,7 @@ const cardsOf = (sales: SalesMetrics, platform: PlatformMetrics) => {
 describe('핵심 지표 카드', () => {
   it('센 수를 정의대로 나눠 카드마다 보여 준다', () => {
     expect(cardsOf(SALES, PLATFORM)).toEqual({
-      거래액: ['47,000원', '실제 결제액 44,000원', '확정된 예약 3건'],
+      거래액: ['47,000원', '실제 결제액 44,000원', '취소된 예약 금액 14,000원', '확정된 예약 3건'],
       // 4 ÷ (12 − 2)
       판매율: [
         '40%',
