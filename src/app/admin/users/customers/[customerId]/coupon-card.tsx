@@ -17,6 +17,7 @@ import { accountHistoryHref } from '@/components/ui/account-history-query';
 const STATE_BADGE: Record<CouponState, 'default' | 'secondary' | 'outline'> = {
   usable: 'default',
   used: 'secondary',
+  forfeited: 'outline',
   expired: 'outline',
 };
 

@@ -18,7 +18,12 @@ type Db = Parameters<typeof markCouponUsed>[0] & Parameters<typeof readMyCoupon>
 const NOW = new Date('2026-11-11T12:00:00+09:00');
 const DAY = 24 * 60 * 60 * 1000;
 
-async function insertCoupon(tx: TestTx, customerId: string, expiresInDays: number) {
+async function insertCoupon(
+  tx: TestTx,
+  customerId: string,
+  expiresInDays: number,
+  extra: Partial<typeof coupons.$inferInsert> = {},
+) {
   const [row] = await tx
     .insert(coupons)
     .values({
@@ -27,6 +32,7 @@ async function insertCoupon(tx: TestTx, customerId: string, expiresInDays: numbe
       reason: 'owner_fault_compensation',
       issuedAt: new Date(NOW.getTime() - DAY),
       expiresAt: new Date(NOW.getTime() + expiresInDays * DAY),
+      ...extra,
     })
     .returning({ id: coupons.id });
   return row.id;
@@ -80,6 +86,28 @@ describeDb('쿠폰 저장 (실제 DB)', () => {
         usedOrderId: null,
       });
       expect(await readMyCoupon(db, { couponId: mine, customerId: other.customerId })).toBeNull();
+    });
+  });
+
+  it('탈퇴로 없어진 쿠폰은 계정을 되살려도 목록에 없고, 고를 수도 쓸 수도 없다(#154)', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const me = await createTestCustomer(tx);
+      const couponId = await insertCoupon(tx, me.customerId, 30, { forfeitedAt: NOW });
+      const { order } = await createTestReservation(
+        tx,
+        shop,
+        me.customerId,
+        '09:00',
+        '10:00',
+        'confirmed',
+      );
+
+      expect(await readUsableCoupons(db, { customerId: me.customerId, now: NOW })).toEqual([]);
+      expect(await readMyCoupon(db, { couponId, customerId: me.customerId })).toBeNull();
+      // DB 규칙(coupons_forfeited_check)에 걸려 오류가 나지 않고 false를 준다. 결제 확정은 이 답을 보고 자동 취소한다
+      expect(await markCouponUsed(db, { couponId, orderId: order.id, usedAt: NOW })).toBe(false);
     });
   });
 
