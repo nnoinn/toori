@@ -34,7 +34,7 @@ import { createShopImageUploadUrl } from '@/server/storage/upload';
 import { fieldA11y, FormField } from '../../../form-field';
 import type { MenuItem } from '../menu/menu-store';
 import { reorderDesigners, saveDesigner, showDesigner } from './actions';
-import { ADD_FLOW_TEXTS, ownerProfileInput, shouldAskUnassigned } from './add-flow';
+import { ADD_FLOW_TEXTS, ownerProfileInput } from './add-flow';
 import { DesignerAddFlow } from './designer-add-flow';
 import { DesignerHideDialog } from './designer-hide-dialog';
 import {
@@ -66,7 +66,6 @@ type Editing = { key: number; designer: DesignerItem | null; ownerProfile?: bool
 type Adding = {
   designer: { id: string; name: string; title: string | null };
   ownerProfile: boolean;
-  ask: boolean;
 } | null;
 
 export function DesignerManager({
@@ -84,7 +83,7 @@ export function DesignerManager({
   linkedAccounts?: Record<string, string>;
   /** 더하기 흐름의 새 메뉴 만들기 창(서비스 종류 목록) */
   category: ShopCategory;
-  /** 샵 메뉴(숨긴 메뉴 포함). 더하기 흐름의 가져오기·'정하지 않음' 묻기에 쓴다 */
+  /** 샵 메뉴(숨긴 메뉴 포함). 더하기 흐름의 서비스 고르기에 쓴다 */
   menus: MenuItem[];
   /** 원장님 계정 이름. [원장님 프로필 만들기]의 처음 이름 */
   ownerName: string;
@@ -265,12 +264,11 @@ export function DesignerManager({
           initial={editing.ownerProfile ? ownerProfileInput(ownerName) : undefined}
           onClose={() => setEditing(null)}
           onCreated={(designer) => {
-            // 새 디자이너를 저장하면 그 디자이너의 서비스를 정하는 단계로 바로 이어진다
+            // 새 디자이너를 저장하면 그 디자이너의 서비스 고르기로 바로 이어진다
             setEditing(null);
             setAdding({
               designer,
               ownerProfile: editing.ownerProfile ?? false,
-              ask: shouldAskUnassigned(visible.length, menus),
             });
           }}
         />
@@ -282,14 +280,12 @@ export function DesignerManager({
           category={category}
           designer={adding.designer}
           ownerProfile={adding.ownerProfile}
-          ask={adding.ask}
           menus={menus}
           designers={visible.map((designer) => ({
             id: designer.id,
             name: designer.name,
             title: designer.title,
           }))}
-          ownerName={ownerName}
           canInvite={canInvite}
           onClose={() => setAdding(null)}
         />

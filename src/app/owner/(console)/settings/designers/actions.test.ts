@@ -9,11 +9,10 @@ import { fail, ok } from '@/lib/result';
 
 import {
   hideDesigner,
-  importMenusToDesigner,
-  moveUnassignedMenus,
   previewHideDesigner,
   reorderDesigners,
   saveDesigner,
+  saveDesignerServices,
   showDesigner,
 } from './actions';
 
@@ -49,10 +48,10 @@ const state = vi.hoisted(() => ({
   /** 트랜잭션 안에서 불렸는지 */
   inTransaction: false,
   /** 더하기 흐름(가져오기·옮기기) 저장에 넘어간 값과 돌려줄 답 */
-  imported: [] as unknown[],
-  importResult: null as unknown,
-  moved: [] as unknown[],
-  moveResult: null as unknown,
+  services: [] as unknown[],
+  servicesResult: null as unknown,
+  /** 화면을 다시 읽게 한 횟수 */
+  refreshed: 0,
 }));
 
 vi.mock('@/server/auth', () => ({
@@ -61,28 +60,28 @@ vi.mock('@/server/auth', () => ({
 }));
 vi.mock('../menu/menu-store', () => ({ selectShopCategory: async () => 'hair' }));
 vi.mock('./add-flow-store', () => ({
-  importMenusInDb: async (
+  saveServicesInDb: async (
     _tx: unknown,
     shopId: string,
     category: string,
     designerId: string,
-    items: unknown,
+    picks: unknown,
   ) => {
-    state.imported.push({
+    state.services.push({
       shopId,
       category,
       designerId,
-      items,
+      picks,
       inTransaction: state.inTransaction,
     });
-    return state.importResult;
-  },
-  moveUnassignedMenusInDb: async (_tx: unknown, shopId: string, moves: unknown) => {
-    state.moved.push({ shopId, moves, inTransaction: state.inTransaction });
-    return state.moveResult;
+    return state.servicesResult;
   },
 }));
-vi.mock('next/cache', () => ({ refresh: () => {} }));
+vi.mock('next/cache', () => ({
+  refresh: () => {
+    state.refreshed += 1;
+  },
+}));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/db', () => ({
   getDb: () => ({
@@ -209,10 +208,9 @@ beforeEach(() => {
   state.managerCanHide = ok(null);
   state.managerChecks = [];
   state.inserted = [];
-  state.imported = [];
-  state.importResult = { ok: true, ids: ['m1', 'm2'] };
-  state.moved = [];
-  state.moveResult = { ok: true, count: 1 };
+  state.services = [];
+  state.servicesResult = { ok: true, count: 2 };
+  state.refreshed = 0;
   state.updated = [];
   state.ordered = [];
   state.removed = [];
@@ -518,90 +516,70 @@ describe('hideDesigner·previewHideDesigner·showDesigner', () => {
   });
 });
 
-describe('디자이너 더하기 흐름: 메뉴 가져오기·정하지 않음 메뉴 옮기기 (S-414)', () => {
+describe('디자이너 더하기 흐름: 서비스 고르기 (S-414)', () => {
   const MENU_A = '44444444-4444-4444-8444-444444444444';
   const MENU_B = '55555555-5555-4555-8555-555555555555';
-  const items = [
+  const picks = [
     { menuId: MENU_A, listPrice: '30,000', durationMinutes: 60 },
     { menuId: MENU_B, listPrice: '50,000', durationMinutes: 90 },
   ];
 
-  it('원장님·매니저가 아니면(디자이너 계정·다른 샵) 가져오거나 옮기지 않는다', async () => {
+  it('원장님·매니저가 아니면(디자이너 계정·다른 샵) 저장하지 않는다', async () => {
     state.managerAuth = fail('MANAGER_ONLY', '원장님이나 매니저만 할 수 있어요');
-    expect(await importMenusToDesigner(SHOP, DESIGNER_ID, items)).toMatchObject({
+    expect(await saveDesignerServices(SHOP, DESIGNER_ID, picks)).toMatchObject({
       ok: false,
       error: { code: 'MANAGER_ONLY' },
     });
-    expect(
-      await moveUnassignedMenus(SHOP, [{ menuId: MENU_A, designerId: DESIGNER_ID }]),
-    ).toMatchObject({ ok: false, error: { code: 'MANAGER_ONLY' } });
-    expect(state.imported).toEqual([]);
-    expect(state.moved).toEqual([]);
+    expect(state.services).toEqual([]);
   });
 
-  it('고른 메뉴를 트랜잭션 안에서 이 디자이너의 새 메뉴로 가져오고 개수를 돌려준다', async () => {
-    expect(await importMenusToDesigner(SHOP, DESIGNER_ID, items)).toEqual(ok({ count: 2 }));
-    expect(state.imported).toEqual([
-      { shopId: SHOP, category: 'hair', designerId: DESIGNER_ID, items, inTransaction: true },
+  it('고른 서비스를 한 트랜잭션에서 저장하고 개수를 돌려준다', async () => {
+    expect(await saveDesignerServices(SHOP, DESIGNER_ID, picks)).toEqual(ok({ count: 2 }));
+    expect(state.services).toEqual([
+      { shopId: SHOP, category: 'hair', designerId: DESIGNER_ID, picks, inTransaction: true },
     ]);
   });
 
-  it('고른 메뉴가 없거나 같은 메뉴가 두 번이거나 id 모양이 아니면 저장하지 않는다', async () => {
+  it('고른 서비스가 없거나 같은 메뉴가 두 번이거나 id 모양이 아니면 저장하지 않는다', async () => {
     for (const bad of [
       [],
-      [items[0], items[0]],
-      [{ ...items[0], menuId: 'menu-a' }],
+      [picks[0], picks[0]],
+      [{ ...picks[0], menuId: 'menu-a' }],
       'not-a-list',
     ]) {
-      expect(await importMenusToDesigner(SHOP, DESIGNER_ID, bad)).toMatchObject({
+      expect(await saveDesignerServices(SHOP, DESIGNER_ID, bad)).toMatchObject({
         ok: false,
         error: { code: 'INVALID_INPUT' },
       });
     }
-    expect(await importMenusToDesigner(SHOP, 'designer-a', items)).toMatchObject({
+    expect(await saveDesignerServices(SHOP, 'designer-a', picks)).toMatchObject({
       ok: false,
       error: { code: 'DESIGNER_NOT_FOUND' },
     });
-    expect(state.imported).toEqual([]);
+    expect(state.services).toEqual([]);
   });
 
-  it('고친 정가·소요 시간이 틀린 줄은 줄 오류로, 그사이 바뀐 메뉴·디자이너는 그 사유로 답한다', async () => {
+  it('고친 정가·소요 시간이 틀린 줄은 줄 오류로, 숨긴 디자이너는 그 사유로 답한다', async () => {
     const rows = [null, { listPrice: '정가는 100원 이상이에요' }];
-    state.importResult = { ok: false, code: 'INVALID_INPUT', rows };
-    expect(await importMenusToDesigner(SHOP, DESIGNER_ID, items)).toMatchObject({
+    state.servicesResult = { ok: false, code: 'INVALID_INPUT', rows };
+    expect(await saveDesignerServices(SHOP, DESIGNER_ID, picks)).toMatchObject({
       ok: false,
       error: { code: 'INVALID_INPUT', rows },
     });
-    state.importResult = { ok: false, code: 'MENU_CHANGED' };
-    expect(await importMenusToDesigner(SHOP, DESIGNER_ID, items)).toMatchObject({
-      ok: false,
-      error: { code: 'MENU_CHANGED' },
-    });
-    state.importResult = { ok: false, code: 'DESIGNER_NOT_FOUND' };
-    expect(await importMenusToDesigner(SHOP, DESIGNER_ID, items)).toMatchObject({
+    state.servicesResult = { ok: false, code: 'DESIGNER_NOT_FOUND' };
+    expect(await saveDesignerServices(SHOP, DESIGNER_ID, picks)).toMatchObject({
       ok: false,
       error: { code: 'DESIGNER_NOT_FOUND' },
     });
+    expect(state.refreshed).toBe(0);
   });
 
-  it('정하지 않음 메뉴를 트랜잭션 안에서 옮기고, 입력이 틀리면 옮기지 않는다', async () => {
-    const moves = [{ menuId: MENU_A, designerId: DESIGNER_ID }];
-    expect(await moveUnassignedMenus(SHOP, moves)).toEqual(ok({ count: 1 }));
-    expect(state.moved).toEqual([{ shopId: SHOP, moves, inTransaction: true }]);
-
-    state.moved = [];
-    for (const bad of [[], [moves[0], moves[0]], [{ menuId: MENU_A, designerId: 'x' }]]) {
-      expect(await moveUnassignedMenus(SHOP, bad)).toMatchObject({
-        ok: false,
-        error: { code: 'INVALID_INPUT' },
-      });
-    }
-    expect(state.moved).toEqual([]);
-
-    state.moveResult = { ok: false, code: 'MENU_CHANGED' };
-    expect(await moveUnassignedMenus(SHOP, moves)).toMatchObject({
+  it('메뉴가 그사이 바뀌었으면 저장하지 않고, 목록을 다시 읽게 한 뒤 알린다', async () => {
+    state.servicesResult = { ok: false, code: 'MENU_CHANGED' };
+    expect(await saveDesignerServices(SHOP, DESIGNER_ID, picks)).toMatchObject({
       ok: false,
       error: { code: 'MENU_CHANGED' },
     });
+    expect(state.refreshed).toBe(1);
   });
 });
