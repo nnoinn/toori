@@ -4,6 +4,7 @@
 // 사진은 화면이 샵 사진 업로드 주소(createShopImageUploadUrl)로 그 샵 폴더에 직접 올린 뒤, 저장할 때 경로를 넘긴다.
 // 숨기기(미리보기 포함)와 다시 보이게는 원장님·매니저가 부른다(S-415). 계정이 연결된 디자이너 숨기기는 원장님만이다. 더하기·고치기·순서는 아직 원장님만 부르고,
 // 매니저는 이 화면을 매니저에게 열 때 같이 더한다.
+// 디자이너 더하기 흐름의 서비스 고르기(saveDesignerServices, 12/22)도 원장님·매니저가 부른다.
 
 import { refresh } from 'next/cache';
 
@@ -29,7 +30,11 @@ import { notifyMemberRemoved } from '@/server/notifications/alerts';
 import { lockShopRow } from '@/server/slots/same-time';
 import { assertShopImagePath } from '@/server/storage';
 
+import { type MenuFieldErrors } from '../menu/menu';
+import { selectShopCategory } from '../menu/menu-store';
 import { isIdList } from '../reorder';
+import { ADD_FLOW_ERRORS, parseServicePicks } from './add-flow';
+import { saveServicesInDb } from './add-flow-store';
 import {
   designerNameFailure,
   insertDesigner,
@@ -44,7 +49,8 @@ import {
 } from './designers';
 
 export type SaveDesignerResponse =
-  { ok: true } | { ok: false; error: ResultError & { fieldErrors?: DesignerFieldErrors } };
+  | { ok: true; designerId: string }
+  | { ok: false; error: ResultError & { fieldErrors?: DesignerFieldErrors } };
 
 /**
  * 디자이너를 더하거나(designerId 없음) 고친다.
@@ -70,18 +76,18 @@ export async function saveDesigner(
     const auth = await requireShopOwner(shopId);
     if (!auth.ok) return auth;
     if (designerId !== null && !isUuid(designerId)) {
-      return fail('DESIGNER_NOT_FOUND', DESIGNER_ERRORS.NOT_FOUND);
+      return failSave('DESIGNER_NOT_FOUND', DESIGNER_ERRORS.NOT_FOUND);
     }
-    if (!change) return fail('INVALID_INPUT', '사진을 다시 골라 주세요');
+    if (!change) return failSave('INVALID_INPUT', '사진을 다시 골라 주세요');
     if (change.kind === 'set') {
       // 다른 샵 폴더나 서버가 만들지 않은 경로를 내 디자이너 사진으로 저장하지 못하게 한다
       const path = await assertShopImagePath(shopId, change.path);
       if (!path.ok) return path;
       verifiedUpload = change.path;
-      if (!change.consent) return fail('PHOTO_CONSENT', DESIGNER_ERRORS.PHOTO_CONSENT);
+      if (!change.consent) return failSave('PHOTO_CONSENT', DESIGNER_ERRORS.PHOTO_CONSENT);
     }
     if (designerId === null && change.kind === 'remove') {
-      return fail('INVALID_INPUT', '사진을 다시 골라 주세요');
+      return failSave('INVALID_INPUT', '사진을 다시 골라 주세요');
     }
 
     const checked = validateDesigner(input);
@@ -98,13 +104,15 @@ export async function saveDesigner(
 
     const db = getDb();
     if (designerId === null) {
+      let created: string;
       try {
-        await insertDesigner(db, shopId, checked.data, uploaded);
+        created = await insertDesigner(db, shopId, checked.data, uploaded);
       } catch (error) {
         return nameError(designerNameFailure(error));
       }
       refresh();
-      return { ok: true };
+      // 새 디자이너 id로 더하기 흐름(서비스 고르기·초대·매물 올리기)을 이어 간다
+      return { ok: true, designerId: created };
     }
     const now = await getRequestNow();
     let updated: Awaited<ReturnType<typeof updateDesigner>>;
@@ -119,8 +127,13 @@ export async function saveDesigner(
     if (updated.data.replacedPhotoPath)
       await removeDesignerPhotos([updated.data.replacedPhotoPath]);
     refresh();
-    return { ok: true };
+    return { ok: true, designerId };
   }
+}
+
+/** 저장하지 못한 답(SaveDesignerResponse 모양) */
+function failSave(code: string, message: string): SaveDesignerResponse {
+  return { ok: false, error: { code, message } };
 }
 
 /** 이름이 겹쳐서 막힌 것은 이름 칸 아래에 보여준다 */
@@ -226,4 +239,46 @@ export async function showDesigner(shopId: string, designerId: string): Promise<
   }
   if (shown.ok) refresh();
   return shown;
+}
+
+export type SaveServicesResponse =
+  | { ok: true; data: { count: number } }
+  | { ok: false; error: ResultError & { rows?: (MenuFieldErrors | null)[] } };
+
+/**
+ * 디자이너 더하기 흐름의 '서비스 고르기'(S-414, #942). 고른 서비스를 이 디자이너의 메뉴로 만든다.
+ * 그 이름의 '정하지 않음' 메뉴는 옮기고, 없으면 첫 메뉴를 본떠 하나 더 만든다. 한 트랜잭션이라 하나라도 안 되면 모두 그대로다.
+ * 고친 정가·소요 시간이 메뉴 규칙에 맞지 않으면 그 줄 오류로 돌려준다
+ */
+export async function saveDesignerServices(
+  shopId: string,
+  designerId: string,
+  input: unknown,
+): Promise<SaveServicesResponse> {
+  const auth = await requireShopManager(shopId);
+  if (!auth.ok) return auth;
+  if (!isUuid(designerId)) return fail('DESIGNER_NOT_FOUND', DESIGNER_ERRORS.NOT_FOUND);
+  const picks = parseServicePicks(input);
+  if (!picks) return fail('INVALID_INPUT', ADD_FLOW_ERRORS.NONE_PICKED);
+
+  const db = getDb();
+  const category = await selectShopCategory(db, shopId);
+  if (!category) return fail('SHOP_NOT_FOUND', '샵을 찾을 수 없어요');
+  const saved = await db.transaction((tx) =>
+    saveServicesInDb(tx, shopId, category, designerId, picks),
+  );
+  if (!saved.ok) {
+    if (saved.code === 'INVALID_INPUT') {
+      return {
+        ok: false,
+        error: { code: saved.code, message: ADD_FLOW_ERRORS.INVALID_INPUT, rows: saved.rows },
+      };
+    }
+    if (saved.code === 'DESIGNER_NOT_FOUND') return fail(saved.code, DESIGNER_ERRORS.NOT_FOUND);
+    // 창을 닫으면 이 흐름으로 돌아올 수 없어서, 바뀐 메뉴 목록을 그 자리에서 다시 보여 준다
+    refresh();
+    return fail(saved.code, ADD_FLOW_ERRORS.MENU_CHANGED);
+  }
+  refresh();
+  return ok({ count: saved.count });
 }

@@ -7,7 +7,7 @@ import 'server-only';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
-import { designers, menus, shops, slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import { designers, menus, owners, shops, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 import { violatedConstraint } from '@/lib/db-error';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
 import { lockShopRow } from '@/server/slots/same-time';
@@ -62,6 +62,12 @@ export async function selectDesigners(
       asc(designers.sortOrder),
       asc(designers.createdAt),
     );
+}
+
+/** 원장님 계정 이름([원장님 프로필 만들기]의 처음 이름). 없으면 빈 문자열 */
+export async function selectOwnerName(db: Pick<Db, 'select'>, ownerId: string): Promise<string> {
+  const [row] = await db.select({ name: owners.name }).from(owners).where(eq(owners.id, ownerId));
+  return row?.name ?? '';
 }
 
 /**

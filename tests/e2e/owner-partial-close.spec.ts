@@ -39,6 +39,11 @@ const DRAG_FROM = '11:00~11:30';
 const DRAG_TO = '13:30~14:00';
 const PICKED = '11:00~14:00 (총 3시간)';
 
+// 두 번째 테스트가 넣는 디자이너. 메뉴 이름도 같게 둬서 끝나면 이름으로 찾아 지운다
+const JISU = 'E2E 부분 지수';
+const JISU_RENAMED = 'E2E 부분 지수 실장';
+const MINHO = 'E2E 부분 민호';
+
 type Shop = {
   id: string;
   ownerUserId: string;
@@ -76,6 +81,8 @@ test.afterEach(async () => {
     if (ids.length > 0) await sql`delete from slots where id in ${sql(ids)}`;
   });
 });
+
+test.afterEach(removeDesigners);
 
 test('부분 마감은 시간표에서 끌어 고른 시간에 걸친 판매 전 매물만 다른 곳 예약으로 마감하고, 예약된 매물과 고른 시간 밖의 매물은 그대로 남긴다', async ({
   page,
@@ -157,6 +164,98 @@ test('부분 마감은 시간표에서 끌어 고른 시간에 걸친 판매 전
     third: { status: 'closed', closeReason: 'other_channel', closed: true },
   });
 });
+
+test('디자이너 한 명만 골라 둔 사이 그 이름이 바뀌면 샵 전체를 마감하지 않고, 디자이너를 다시 고르게 한다 (#1034 원-2)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await insertDesigners();
+  const dateKey = firstOpenDateKey(1);
+  await signInAs(context, OWNER, baseURL!);
+
+  // 1. 날짜를 고르고, 디자이너는 지수만 남긴다
+  await page.goto('/owner/slots/partial-close');
+  await page
+    .getByRole('group', { name: '날짜' })
+    .getByRole('button', { name: dateLabel(dateKey), exact: true })
+    .click();
+  const picker = page.getByRole('button', { name: /^디자이너 고르기, 지금/ });
+  await picker.click();
+  await page.getByRole('checkbox', { name: MINHO }).click();
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveAccessibleName(`디자이너 고르기, 지금 ${JISU}`);
+
+  // 2. 매장 설정 → 디자이너에서 지수의 이름을 바꾸고, 뒤로 가기로 부분 마감에 돌아온다.
+  //    떠난 화면은 고르던 값을 그대로 두고 다시 보여서, 고른 이름이 새 목록에 없다
+  await page.getByRole('link', { name: '매장 설정', exact: true }).click();
+  await expect(page).toHaveURL(/\/owner\/settings$/);
+  await page.getByRole('link', { name: /^디자이너/ }).click();
+  await expect(page).toHaveURL(/\/owner\/settings\/designers$/);
+  await page
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('button', { name: `${JISU} 순서 바꾸기` }) })
+    .getByRole('button', { name: '수정' })
+    .click();
+  const dialog = page.getByRole('dialog', { name: '디자이너 수정' });
+  await dialog.getByLabel('이름', { exact: true }).fill(JISU_RENAMED);
+  await dialog.getByRole('button', { name: '저장' }).click();
+  await expect(dialog).toBeHidden();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/owner\/settings$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/owner\/slots\/partial-close$/);
+  await expect(picker).toHaveAccessibleName('디자이너 고르기, 지금 선택 안 함');
+
+  // 3. 시간을 골라 [다음]을 눌러도 확인으로 넘어가지 않고, 다시 고르라고 알린다
+  const timetable = page
+    .getByRole('region', { name: '마감할 시간' })
+    .getByRole('group', { name: '시간표' });
+  await dragCells(page, cell(timetable, DRAG_FROM), cell(timetable, DRAG_TO));
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  const again = page.getByText(
+    '고른 디자이너의 이름이 바뀌었거나 숨겨졌어요. 디자이너를 다시 골라 주세요',
+  );
+  await expect(again).toBeVisible();
+  await expect(page.getByText('② 이렇게 마감할까요?')).toHaveCount(0);
+
+  // 4. 바뀐 이름으로 다시 고르면 안내가 사라지고, 그 디자이너만으로 확인이 열린다
+  await picker.click();
+  await page.getByRole('checkbox', { name: JISU_RENAMED }).click();
+  await page.keyboard.press('Escape');
+  await expect(again).toHaveCount(0);
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await expect(page.getByText('② 이렇게 마감할까요?')).toBeVisible();
+  await expect(
+    page.getByText(`${PICKED} · ${JISU_RENAMED}. 마감한 뒤에는 되돌릴 수 없어요.`),
+  ).toBeVisible();
+});
+
+/** 샵 L에 디자이너 둘과 그 디자이너의 메뉴를 하나씩 넣는다. 끝나면 removeDesigners가 지운다 */
+async function insertDesigners() {
+  await withDb(async (sql) => {
+    for (const name of [JISU, MINHO]) {
+      const [designer] = await sql<{ id: string }[]>`
+        insert into designers (shop_id, name, sort_order)
+        values ((${ownerShopId(sql, OWNER_EMAIL)}), ${name}, 99)
+        returning id`;
+      await sql`
+        insert into menus (shop_id, service_type, name, designer_name, designer_id, list_price, duration_minutes, sort_order)
+        select shop_id, service_type, ${name}, ${name}, ${designer.id}, list_price, duration_minutes, 99
+        from menus where shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and name = ${MENU}`;
+    }
+  });
+}
+
+/** insertDesigners가 넣은 것을 지운다. 메뉴가 디자이너를 가리키므로 메뉴부터 지운다 */
+async function removeDesigners() {
+  await withDb(async (sql) => {
+    const names = [JISU, MINHO, JISU_RENAMED];
+    const shop = () => sql`${ownerShopId(sql, OWNER_EMAIL)}`;
+    await sql`delete from menus where shop_id = (${shop()}) and name in ${sql(names)}`;
+    await sql`delete from designers where shop_id = (${shop()}) and name in ${sql(names)}`;
+  });
+}
 
 /** 남는 매물 묶음: 12:00 예약된 매물 하나와 그 안내 */
 async function expectKeptReserved(kept: Locator) {
