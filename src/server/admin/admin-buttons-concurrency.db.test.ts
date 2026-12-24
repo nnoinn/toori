@@ -165,7 +165,7 @@ describeDb('운영자 버튼을 동시에 두 번 (실제 DB, 연결 여러 개)
           .insert(disputes)
           .values({
             reservationId: reservation.id,
-            type: 'service',
+            type: 'after_start',
             content: '동시 테스트',
             status: 'open',
             channel: 'app',
