@@ -118,13 +118,12 @@ export async function reopenOwnerFaultSameTime(
   return ok(
     await getDb().transaction(async (tx) => {
       const result = await reopenSameTimeAfterOwnerFault(tx, { reservationId, shopId, now });
-      if (result.status === 'reopened') {
-        const { slotCount, windowCount } = result;
+      if (result.status === 'reopened' || result.status === 'done') {
         await recordShopActions(tx, { ...auth.data, role: 'owner' }, [
           {
             action: 'reservation.reopen',
             targetId: reservationId,
-            detail: { slotCount, windowCount },
+            detail: result,
           },
         ]);
       }

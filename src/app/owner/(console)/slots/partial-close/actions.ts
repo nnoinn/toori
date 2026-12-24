@@ -55,7 +55,7 @@ export async function partialClose(
           targetId: shopId,
           detail: {
             closedSlotCount: closedSlots,
-            closedWindowCount: closedWindows,
+            closedWindowCount: closedSlots + closedWindows,
             blockedWindowCount: blockedWindows,
           },
         },

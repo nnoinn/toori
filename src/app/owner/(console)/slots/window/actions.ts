@@ -27,7 +27,7 @@ export async function updateWindowRates(
   const now = await getRequestNow();
   const updated = await getDb().transaction(async (tx) => {
     const result = await updateWindowRatesInDb(tx, auth.data, input, now);
-    if (result.ok && result.data.changedMenuIds.length > 0) {
+    if (result.ok) {
       const { windowId, changedMenuIds } = result.data;
       await recordShopActions(tx, auth.data, [
         { action: 'window.update', targetId: windowId, detail: { menuIds: changedMenuIds } },
