@@ -183,6 +183,7 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
           nowIso={now.toISOString()}
           businessHours={data.businessHours}
           menus={data.menus}
+          ownOnly={data.ownOnly}
           busy={data.busy}
           lastSettings={last.ok ? last.data : null}
         />

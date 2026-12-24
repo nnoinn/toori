@@ -50,6 +50,8 @@ type WindowFormProps = {
   businessHours: BusinessHours;
   /** 고를 수 있는 메뉴: 숨기지 않았고 지금 업종의 서비스 종류 */
   menus: SlotMenuOption[];
+  /** 디자이너 계정인지(S-415). 자기 메뉴뿐이라 디자이너 고르기를 두지 않는다 */
+  ownOnly: boolean;
   /** 같은 샵의 이미 올린 매물·시간대 시간(ISO). 그 칸은 잠근다 */
   busy: { start: string; end: string }[];
   /** 그 샵이 마지막으로 올린 시간대의 서비스·할인율. 올린 적 없으면 null */
@@ -67,6 +69,7 @@ function WindowFormBody({
   nowIso,
   businessHours,
   menus,
+  ownOnly,
   busy,
   lastSettings,
   onSaved,
@@ -204,6 +207,7 @@ function WindowFormBody({
       {step === 2 ? (
         <ServicesStep
           menus={menus}
+          ownOnly={ownOnly}
           ranges={ranges}
           dateKey={dateKey}
           chosenIds={menuIds}

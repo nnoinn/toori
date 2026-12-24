@@ -30,6 +30,8 @@ export type SlotFormData = {
   businessHours: BusinessHours;
   /** 고를 수 있는 메뉴: 숨기지 않았고 지금 업종의 서비스 종류. 디자이너는 자기 메뉴만(S-415). 비어 있으면 화면이 메뉴 등록을 안내한다 */
   menus: SlotMenuOption[];
+  /** 디자이너 계정인지(S-415). 자기 메뉴뿐이라 ① 위의 디자이너 고르기를 두지 않는다 */
+  ownOnly: boolean;
   /** 같은 샵의 게시예정·게시중·예약됨 매물 시간. 수정이면 고치는 매물은 뺀다(excludeSlotId) */
   busy: { start: string; end: string }[];
   /** 손님 카드 미리보기에 쓸 샵 값(#839 ①) */
@@ -76,6 +78,7 @@ export async function selectSlotFormData(
         designerId: menu.designerId,
         extraOptions: menu.extraOptions,
       })),
+    ownOnly: scope.role === 'designer',
     busy: busy.map((range) => ({
       start: range.start.toISOString(),
       end: range.end.toISOString(),

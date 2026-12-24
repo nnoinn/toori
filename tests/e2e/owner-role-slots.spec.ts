@@ -142,6 +142,9 @@ test('디자이너는 자기 메뉴로 매물을 올리고 마감하며, 다른 
   await expect(menuCard(page).getByRole('button', { name: new RegExp(MENU) })).toBeVisible();
   await expect(menuCard(page).getByRole('button', { name: new RegExp(OTHER_MENU) })).toHaveCount(0);
 
+  // 자기 메뉴뿐이라 디자이너 고르기 칸이 없다
+  await expect(menuCard(page).getByRole('button', { name: /^디자이너 고르기/ })).toHaveCount(0);
+
   // 2. 올리면 내 디자이너의 매물로 저장되고, 대시보드에 [수정]·[마감]과 함께 보인다
   const time = await postSlot(page, dateKey);
   const saved = await mySlot(shopId);

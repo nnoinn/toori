@@ -89,6 +89,8 @@ type SlotFormProps = {
   /** 샵 영업시간(O2). 입력하지 않은 요일은 24시간 다 보여준다 */
   businessHours: BusinessHours;
   menus: SlotMenuOption[];
+  /** 디자이너 계정인지(S-415). 자기 메뉴뿐이라 디자이너 고르기를 두지 않는다 */
+  ownOnly: boolean;
   /** 같은 샵의 게시예정·게시중·예약됨 매물 시간(ISO). 수정이면 고치는 매물은 뺀다 */
   busy: { start: string; end: string }[];
   /** 손님 카드 미리보기에 쓸 샵 이름·업종·대표 사진(#839 ①) */
@@ -117,6 +119,7 @@ function SlotFormBody({
   nowIso,
   businessHours,
   menus,
+  ownOnly,
   busy,
   previewShop,
   edit,
@@ -360,6 +363,7 @@ function SlotFormBody({
         {step === 1 ? (
           <MenuStep
             menus={menus}
+            ownOnly={ownOnly}
             menuId={menuId}
             onChoose={chooseMenu}
             designers={designers}
