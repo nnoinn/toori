@@ -14,7 +14,7 @@ import { getDb } from '@/db';
 import { type GeocodeCandidate, geocodeAddress } from '@/features/map/geocode';
 import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
-import { requireShopOwner } from '@/server/auth';
+import { requireShopManager } from '@/server/auth';
 
 import {
   type CategoryChangeImpact,
@@ -66,7 +66,7 @@ export type SaveShopProfileResponse =
 export async function getCategoryChangeImpact(
   shopId: string,
 ): Promise<Result<CategoryChangeImpact>> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
   const db = getDb();
   const current = await selectShopProfile(db, shopId);
@@ -86,7 +86,7 @@ export async function saveShopProfile(
   input: unknown,
   options: { confirmCategoryChange?: boolean; confirmHoursClose?: string[] } = {},
 ): Promise<SaveShopProfileResponse> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
 
   const checked = validateShopProfile(input);
