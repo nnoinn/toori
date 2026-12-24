@@ -3,7 +3,7 @@
 
 import 'server-only';
 
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import { getDb } from '@/db';
 import { designers } from '@/db/schema';
@@ -41,9 +41,7 @@ export async function saveServicesInDb(
   const [designer] = await db
     .select({ id: designers.id })
     .from(designers)
-    .where(
-      and(eq(designers.shopId, shopId), eq(designers.id, designerId), isNull(designers.hiddenAt)),
-    );
+    .where(and(eq(designers.shopId, shopId), eq(designers.id, designerId)));
   if (!designer) return { ok: false, code: 'DESIGNER_NOT_FOUND' };
 
   const rows = serviceRows(await selectMenus(db, shopId), designerId);
@@ -57,8 +55,7 @@ export async function saveServicesInDb(
     const checked = validateMenu(category, serviceMenuInput(row, pick, designerId));
     errors.push(checked.ok ? null : checked.fieldErrors);
     if (!checked.ok) continue;
-    if (row.action === 'move') moves.push({ menuId: row.menu.id, values: checked.data });
-    else copies.push(checked.data);
+    copies.push(checked.data);
   }
   if (errors.some((error) => error !== null)) {
     return { ok: false, code: 'INVALID_INPUT', rows: errors };
