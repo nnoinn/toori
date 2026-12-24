@@ -6,6 +6,7 @@ import { openInBrowserHref } from './open-in-browser';
 
 const ANDROID =
   'Mozilla/5.0 (Linux; Android 15; SM-S921N; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/140.0.0.0 Mobile Safari/537.36';
+const CHROME = ANDROID.replace('; wv', '');
 const IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
 const SITE = 'https://toori.kr';
@@ -25,7 +26,7 @@ describe('openInBrowserHref (AUTH-26)', () => {
   });
 
   it.each([
-    ['크롬', ANDROID.replace('; wv', '')],
+    ['크롬', CHROME],
     ['사파리', `${IPHONE} Version/18.5 Safari/604.1`],
     ['인스타그램 안', `${ANDROID} Instagram 390.0.0.0.0 Android`],
   ])('카카오톡이 아니면(%s) 없다', (_browser, userAgent) => {
