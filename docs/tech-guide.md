@@ -158,6 +158,7 @@
   | `Price` | `listPrice, salePrice, discountRate, size?` | "30% 23,450원 ~~33,500원~~" |
   | `Countdown` | `targetAt, serverNow, variant?: 'remaining' \| 'clock', onExpire?` | 남은 시간(C-203)과 10분 홀딩 타이머(C-404). 서버 시각 기준 |
   | `EmptyState`, `ErrorState`, `LoadingCards` | `title, description?, action?` | 목록·상세의 세 상태 |
+  | `PageError` | `retry, links, description?` | 화면을 그리지 못했을 때 `error.tsx`가 쓰는 내용(3-1). [다시 시도]는 `error.tsx`가 받는 `retry`를 넘긴다 |
   | `CustomerBottomNav`, `CustomerTopNav` | 고객 `(tabs)` 레이아웃에 들어 있음 | 홈 `/home`, 내 예약 `/reservations`, 내 정보 `/me`. 폰은 아래 메뉴이고 홈 오른쪽에 지도 `/home/map`가 더 있다(12/23). PC(md 이상)는 위쪽 메뉴(왼쪽 서비스 이름, 오른쪽 메뉴). 항목은 `customer-nav-rules.ts`에서 고친다. 로그인·약관·결제처럼 메뉴 없는 화면(`(focus)`)에는 없다(#71) |
   | `BackButton` | `fallbackHref?`, `className?` | 메뉴 없는 화면의 왼쪽 위 뒤로가기. 이전 화면이 없으면(주소로 바로 들어옴) `fallbackHref`로 간다 |
   | `OwnerNav` | 원장님 레이아웃에 들어 있음. `canCreateSlot` | 대시보드 `/owner`, 매물 등록 `/owner/slots/new`(승인 전 잠금), 매장 설정 `/owner/settings`, 정산 `/owner/settlements`. PC는 왼쪽 메뉴, 폰은 메뉴 버튼 |
