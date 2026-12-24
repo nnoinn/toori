@@ -23,7 +23,9 @@ export function OpenInBrowserNotice() {
   return (
     <div className="flex flex-col gap-3 rounded-xl border p-4">
       <p className="text-sm">
-        카카오톡 안에서는 구글로 로그인할 수 없어요. 다른 브라우저로 열면 보던 화면으로 이어져요.
+        카카오톡 안에서는 구글로 로그인할 수 없어요.
+        <br />
+        다른 브라우저로 열면 보던 화면으로 이어져요.
       </p>
       <a
         href={href}
