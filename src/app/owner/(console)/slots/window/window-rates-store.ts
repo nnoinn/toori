@@ -25,7 +25,7 @@ type Db = Pick<ReturnType<typeof getDb>, 'transaction'>;
 const failWith = (problem: WindowRatesProblem) => fail(problem, WINDOW_RATES_MESSAGES[problem]);
 
 /**
- * 내 샵의 판매 중(게시예정·게시중이고 아직 끝나지 않은) 시간대 서비스 할인율을 바꾼다. 바꾼 서비스 수를 돌려준다.
+ * 내 샵의 판매 중(게시예정·게시중이고 아직 끝나지 않은) 시간대 서비스 할인율을 바꾼다. 할인율이 바뀐 서비스(메뉴 id)를 돌려준다.
  * 없거나 남의 시간대면 WINDOW_NOT_FOUND, 마감했거나 시간이 지났으면 WINDOW_CLOSED, 서비스가 다르면 MENUS_CHANGED
  */
 export async function updateWindowRatesInDb(
@@ -33,7 +33,7 @@ export async function updateWindowRatesInDb(
   scope: ShopScope,
   input: unknown,
   now: Date,
-): Promise<Result<{ changed: number }>> {
+): Promise<Result<{ windowId: string; changedMenuIds: string[] }>> {
   const parsed = windowRatesSchema.safeParse(input);
   if (!parsed.success) return failWith('INVALID_INPUT');
   const { windowId, rates } = parsed.data;
@@ -82,6 +82,6 @@ export async function updateWindowRatesInDb(
           and(eq(slotWindowMenus.windowId, windowId), eq(slotWindowMenus.menuId, update.menuId)),
         );
     }
-    return ok({ changed: plan.updates.length });
+    return ok({ windowId, changedMenuIds: plan.updates.map((update) => update.menuId) });
   });
 }

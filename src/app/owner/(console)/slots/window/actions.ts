@@ -7,12 +7,16 @@ import { refresh } from 'next/cache';
 
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
-import type { Result } from '@/lib/result';
+import { ok, type Result } from '@/lib/result';
+import { recordShopActions } from '@/server/shop-actions';
 
 import { requireApprovedMember } from '../require-approved-member';
 import { updateWindowRatesInDb } from './window-rates-store';
 
-/** 시간대 서비스마다 할인율을 바꾼다. 할인가는 서버가 다시 계산한다. input: { windowId, rates: [{ menuId, discountRate }] } */
+/**
+ * 시간대 서비스마다 할인율을 바꾼다. 할인가는 서버가 다시 계산한다. input: { windowId, rates: [{ menuId, discountRate }] }.
+ * 바뀐 서비스가 있으면 샵 작업 기록(window.update)이 같이 남는다(MEMBER-18)
+ */
 export async function updateWindowRates(
   shopId: string,
   input: unknown,
@@ -20,8 +24,19 @@ export async function updateWindowRates(
   const auth = await requireApprovedMember(shopId);
   if (!auth.ok) return auth;
 
-  const updated = await updateWindowRatesInDb(getDb(), auth.data, input, await getRequestNow());
+  const now = await getRequestNow();
+  const updated = await getDb().transaction(async (tx) => {
+    const result = await updateWindowRatesInDb(tx, auth.data, input, now);
+    if (result.ok && result.data.changedMenuIds.length > 0) {
+      const { windowId, changedMenuIds } = result.data;
+      await recordShopActions(tx, auth.data, [
+        { action: 'window.update', targetId: windowId, detail: { menuIds: changedMenuIds } },
+      ]);
+    }
+    return result;
+  });
+  if (!updated.ok) return updated;
   // 대시보드 줄의 할인율이 바로 보이게 화면 값을 다시 받는다
-  if (updated.ok) refresh();
-  return updated;
+  refresh();
+  return ok({ changed: updated.data.changedMenuIds.length });
 }
