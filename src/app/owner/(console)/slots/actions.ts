@@ -33,8 +33,8 @@ export async function closeSlot(
   if (!auth.ok) return auth;
 
   const now = await getRequestNow();
-  const result = await closeSlotInDb(getDb(), auth.data, slotId, reason, now);
   const closed = await getDb().transaction(async (tx) => {
+    const result = await closeSlotInDb(tx, auth.data, slotId, reason, now);
     if (result.ok) {
       await recordShopActions(tx, auth.data, [
         { action: 'slot.close', targetId: slotId, detail: { reason: result.data.reason } },
