@@ -20,6 +20,8 @@ import type { VoidPreview } from '@/server/refunds/types';
 import { VOID_ERRORS } from '@/server/refunds/void-errors';
 import { previewVoidReservation, voidReservation } from '@/server/refunds/void-reservation';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
+
 // 운영자 예약 상세의 [예약 무효](A-108, #423). 원장님이 손님에게 전액 환불을 요청했을 때만 쓴다.
 // 창을 열면 서버가 계산한 금액(previewVoidReservation)을 보여 주고, 원장님이 요청한 내용(필수)을 받아 무효로 한다.
 // 화면은 금액을 계산하지 않는다. 성공하면 창을 닫고 화면을 새로 읽는다
@@ -64,7 +66,7 @@ export function VoidAction({ reservationId }: { reservationId: string }) {
         setOwnerRequest('');
         router.refresh();
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }

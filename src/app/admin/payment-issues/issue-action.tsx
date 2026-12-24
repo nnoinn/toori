@@ -20,6 +20,7 @@ import {
 } from '@/server/admin/payment-issues';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
 import {
   CANCEL_RETRY_TEXT,
   ISSUE_ACTION_TEXT,
@@ -77,7 +78,7 @@ export function IssueAction({
       try {
         outcome = await runAction(kind, targetId, reason);
       } catch {
-        outcome = { ok: false, message: '처리하지 못했어요. 잠시 후 다시 시도해 주세요.' };
+        outcome = { ok: false, message: RESULT_UNKNOWN_MESSAGE };
       }
       if (outcome.ok) setDone(outcome.message);
       else setError(outcome.message);
