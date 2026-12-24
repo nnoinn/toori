@@ -1,4 +1,4 @@
-// 매니저 켜고 끄기·내보내기·나가기·디자이너 숨기기·운영자가 끊기를 실제 서버 함수로 이어서 본다(S-415, MEMBER-08~12·19, 실제 DB).
+// 매니저 켜고 끄기·내보내기·나가기·디자이너 숨기기·운영자가 끊기·계정 탈퇴를 실제 서버 함수로 이어서 본다(S-415, MEMBER-08~12·15·19, 실제 DB).
 // 권한 확인과 알림 기록은 진짜를 쓰고, 로그인·요청 시각은 tests/flows/fakes의 가짜를 쓴다. 디자이너 사진이 없어서 Storage는 부르지 않는다
 
 import { asc, eq } from 'drizzle-orm';
@@ -14,6 +14,7 @@ import {
   shopMembers,
   shops,
 } from '@/db/schema';
+import { restoreOwner, withdrawOwner } from '@/server/accounts/withdrawal';
 import { requireManager, requireMember } from '@/server/auth';
 
 import { createTestDesigner, createTestShop, createTestUser } from '../../../tests/db/fixtures';
@@ -177,6 +178,55 @@ describeDb('내보내기·나가기 흐름 (S-415, 실제 DB)', () => {
         ok: true,
         data: [{ designerId: minji, designerName: '민지', leftAt: NOW }],
       });
+    });
+  });
+
+  it('디자이너가 탈퇴하면 연결이 끝나고 원장님에게 나갔다는 알림과 안내가 간다. 되살려도 샵이 없는 계정이다(MEMBER-15)', async () => {
+    await withRollback(async (tx) => {
+      const { shopId, ownerUserId, minji, designer, manager } = await setup(tx);
+      signIn(designer.userId, 'owner');
+      expect(await withdrawOwner()).toMatchObject({ ok: true, data: { closedSlotCount: 0 } });
+      expect(flow.account).toBeNull();
+      await runAfterTasks();
+
+      signIn(designer.userId, 'owner');
+      expect(codeOf(await requireMember())).toBe('NO_OWNER_ACCOUNT');
+      expect(codeOf(await restoreOwner())).toBe('ok');
+      expect(codeOf(await requireMember())).toBe('NO_SHOP');
+
+      signIn(ownerUserId, 'owner');
+      expect(await eventsOf(tx, ownerUserId)).toEqual(['member.left']);
+      expect(dataOf(await listLeftDesigners(shopId))).toEqual([
+        { designerId: minji, designerName: '민지', leftAt: NOW },
+      ]);
+      expect(
+        await tx
+          .select({ action: shopActions.action, role: shopActions.actorRole })
+          .from(shopActions)
+          .where(eq(shopActions.shopId, shopId)),
+      ).toEqual([{ action: 'member.leave', role: 'designer' }]);
+      signIn(manager.userId, 'owner');
+      expect(codeOf(await requireManager())).toBe('ok');
+    });
+  });
+
+  it('원장님이 탈퇴하면 매니저·디자이너의 연결이 모두 끝나고 알림이 간다. 원장님이 되살려도 그 연결은 돌아오지 않는다(MEMBER-15)', async () => {
+    await withRollback(async (tx) => {
+      const { ownerUserId, designer, manager } = await setup(tx);
+      signIn(ownerUserId, 'owner');
+      expect(codeOf(await withdrawOwner())).toBe('ok');
+      await runAfterTasks();
+      for (const { userId } of [designer, manager]) {
+        expect(await eventsOf(tx, userId)).toEqual(['member.shop_closed']);
+      }
+
+      signIn(ownerUserId, 'owner');
+      expect(codeOf(await restoreOwner())).toBe('ok');
+      expect(await requireMember()).toMatchObject({ ok: true, data: { role: 'owner' } });
+      for (const { userId } of [designer, manager]) {
+        signIn(userId, 'owner');
+        expect(codeOf(await requireMember())).toBe('NO_SHOP');
+      }
     });
   });
 

@@ -126,22 +126,26 @@ export async function restoreCustomerAccount(
 }
 
 /**
- * 원장님 계정을 되살린다: 탈퇴 표시를 지우고 샵을 탈퇴 전 상태로 돌린다. 일괄 마감한 매물은 그대로다.
- * 원장님 연결은 끝난 줄을 다시 여는 대신 새 줄을 만든다(언제 끝났다가 돌아왔는지 남게, S-415 #793). 서브관리자 연결은 돌아오지 않는다
+ * 원장님 쪽 계정을 되살린다. 샵 주인이면 샵을 탈퇴 전 상태(shopStatusBefore)로 돌린다. 일괄 마감한 매물은 그대로다.
+ * 원장님 연결은 끝난 줄을 다시 여는 대신 새 줄을 만든다(언제 끝났다가 돌아왔는지 남게, S-415 #793). 서브관리자 연결은 돌아오지 않는다.
+ * 서브관리자·샵 없는 계정(shopStatusBefore가 null)은 계정만 되살려서 샵이 없는 계정이 된다. 샵에는 다시 초대받아 들어간다
  */
 export async function restoreOwnerAccount(
   tx: Tx,
-  input: { withdrawalId: string; ownerId: string; shopStatusBefore: ShopStatus; now: Date },
+  input: { withdrawalId: string; ownerId: string; shopStatusBefore: ShopStatus | null; now: Date },
 ): Promise<void> {
   await tx
     .update(owners)
     .set({ withdrawnAt: null })
     .where(and(eq(owners.id, input.ownerId), isNotNull(owners.withdrawnAt)));
-  const restored = await tx
-    .update(shops)
-    .set({ status: input.shopStatusBefore })
-    .where(and(eq(shops.ownerId, input.ownerId), eq(shops.status, 'withdrawn')))
-    .returning({ id: shops.id });
+  const restored =
+    input.shopStatusBefore === null
+      ? []
+      : await tx
+          .update(shops)
+          .set({ status: input.shopStatusBefore })
+          .where(and(eq(shops.ownerId, input.ownerId), eq(shops.status, 'withdrawn')))
+          .returning({ id: shops.id });
   if (restored.length > 0) {
     await tx.insert(shopMembers).values(
       restored.map((shop) => ({

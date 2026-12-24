@@ -5,7 +5,7 @@
 
 import 'server-only';
 
-import { and, asc, desc, eq, gte, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { designers, notifications, owners, shopMembers } from '@/db/schema';
@@ -39,13 +39,13 @@ type Staff = {
   joinedAt: Date;
 };
 
-/** 그 샵의 끝나지 않은 서브관리자 연결 하나. 원장님 줄·끝난 연결·다른 샵이면 null */
-async function readStaff(
+/** 그 샵의 끝나지 않은 서브관리자 연결. by가 없으면 모두. 원장님 줄·끝난 연결·다른 샵은 나오지 않는다 */
+async function selectStaff(
   db: Pick<Db, 'select'>,
   shopId: string,
-  by: { memberId: string } | { ownerId: string } | { designerId: string },
-): Promise<Staff | null> {
-  const [row] = await db
+  by?: { memberId: string } | { ownerId: string } | { designerId: string },
+): Promise<Staff[]> {
+  return db
     .select({
       memberId: shopMembers.id,
       ownerId: shopMembers.ownerId,
@@ -63,13 +63,24 @@ async function readStaff(
         eq(shopMembers.shopId, shopId),
         eq(shopMembers.role, 'staff'),
         isNull(shopMembers.endedAt),
-        'memberId' in by
-          ? eq(shopMembers.id, by.memberId)
-          : 'ownerId' in by
-            ? eq(shopMembers.ownerId, by.ownerId)
-            : eq(shopMembers.designerId, by.designerId),
+        by === undefined
+          ? undefined
+          : 'memberId' in by
+            ? eq(shopMembers.id, by.memberId)
+            : 'ownerId' in by
+              ? eq(shopMembers.ownerId, by.ownerId)
+              : eq(shopMembers.designerId, by.designerId),
       ),
     );
+}
+
+/** 그 샵의 끝나지 않은 서브관리자 연결 하나. 없으면 null */
+async function readStaff(
+  db: Pick<Db, 'select'>,
+  shopId: string,
+  by: NonNullable<Parameters<typeof selectStaff>[2]>,
+): Promise<Staff | null> {
+  const [row] = await selectStaff(db, shopId, by);
   return row ?? null;
 }
 
@@ -101,7 +112,7 @@ async function endStaff(
   staff: Staff,
   // 운영자가 끊은 연결에는 끝낸 원장님 쪽 계정이 없다(shop_members_ended_by_check). 누가 끊었는지는 운영자 처리 기록에 남는다
   end: { now: Date } & (
-    | { reason: Extract<ShopMemberEndReason, 'removed' | 'left'>; endedBy: string }
+    | { reason: Exclude<ShopMemberEndReason, 'admin'>; endedBy: string }
     | { reason: Extract<ShopMemberEndReason, 'admin'>; endedBy: null }
   ),
 ): Promise<void> {
@@ -222,6 +233,35 @@ export async function leaveShopInDb(
 }
 
 /**
+ * 서브관리자가 원장님 쪽 계정을 탈퇴할 때 연결도 끝낸다(S-415, MEMBER-15). 나가기와 같고 이유만 '계정 탈퇴'로 남는다.
+ * 샵 줄과 계정 줄을 잠근 뒤에 부른다. 끝낸 연결 id, 그사이 내보내졌거나 끊겼으면 null
+ */
+export async function endWithdrawnMemberInDb(
+  tx: Tx,
+  input: { shopId: string; ownerId: string; now: Date },
+): Promise<string | null> {
+  const { shopId, ownerId, now } = input;
+  const staff = await readStaff(tx, shopId, { ownerId });
+  if (!staff) return null;
+  await endStaff(tx, staff, { reason: 'withdrawn', endedBy: ownerId, now });
+  return staff.memberId;
+}
+
+/**
+ * 원장님이 탈퇴할 때 그 샵의 서브관리자 연결을 모두 끝낸다(S-415, MEMBER-15). 원장님이 되살려도 돌아오지 않는다.
+ * 샵 줄을 잠근 뒤에 부른다. 끝낸 연결 id를 준다(그 사람들에게 알린다)
+ */
+export async function endClosedShopStaffInDb(
+  tx: Tx,
+  input: { shopId: string; endedBy: string; now: Date },
+): Promise<string[]> {
+  const { shopId, endedBy, now } = input;
+  const staffs = await selectStaff(tx, shopId);
+  for (const staff of staffs) await endStaff(tx, staff, { reason: 'shop_closed', endedBy, now });
+  return staffs.map((staff) => staff.memberId);
+}
+
+/**
  * 매니저가 숨겨도 되는 디자이너인지. 계정이 연결된 디자이너면 OWNER_ONLY다: 숨기면 그 연결도 끝나서 원장님만 하는
  * 내보내기와 같기 때문이다(S-415, 12/20 #912). 숨길 때는 샵 줄을 잠근 뒤에 부른다
  */
@@ -252,7 +292,7 @@ export async function endDesignerMemberInDb(
 export type LeftDesigner = { designerId: string; designerName: string; leftAt: Date };
 
 /**
- * 계정이 스스로 나갔고 아직 어떻게 할지 정하지 않은 디자이너(먼저 나간 순서). 원장님 대시보드의 '숨길까요?' 안내에 쓴다.
+ * 계정이 스스로 나갔거나 탈퇴했고 아직 어떻게 할지 정하지 않은 디자이너(먼저 나간 순서). 원장님 대시보드의 '숨길까요?' 안내에 쓴다.
  * 디자이너마다 마지막 연결만 본다: 새 계정이 연결돼 있거나, 그 뒤 원장님이 내보냈거나 운영자가 끊었거나, 디자이너를 숨겼으면 나오지 않는다
  */
 export async function selectLeftDesigners(
@@ -278,7 +318,7 @@ export async function selectLeftDesigners(
     .select({ designerId: designers.id, designerName: designers.name, leftAt: last.endedAt })
     .from(designers)
     .innerJoin(last, eq(last.designerId, designers.id))
-    .where(and(eq(last.endReason, 'left'), isNull(designers.hiddenAt)))
+    .where(and(inArray(last.endReason, ['left', 'withdrawn']), isNull(designers.hiddenAt)))
     .orderBy(asc(last.endedAt), asc(designers.sortOrder), asc(designers.id));
   // 이유가 있으면 끝난 시각도 있다(shop_members_ended_check)
   return rows.map((row) => ({ ...row, leftAt: row.leftAt! }));
