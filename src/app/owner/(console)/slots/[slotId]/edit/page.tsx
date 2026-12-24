@@ -13,6 +13,7 @@ import { ensureMemberPage } from '@/server/auth';
 import { readShopReviewStatus } from '@/server/shops/review-store';
 
 import { OwnerPage } from '../../../owner-page';
+import { NO_MENUS } from '../../no-menus';
 import { SlotForm } from '../../slot-form';
 import { validateSlotDraft } from '../../slot-draft-store';
 import { selectSlotFormData } from '../../slot-form-data';
@@ -66,7 +67,8 @@ async function SlotEditContent({ params }: { params: Params }) {
   const data = await selectSlotFormData(db, auth, now, { excludeSlotId: slot.id });
   if (!data) return <ErrorState description="샵을 찾을 수 없어요" />;
   if (data.menus.length === 0) {
-    return <CannotEdit message="고를 수 있는 메뉴가 없어요. 메뉴를 먼저 등록해 주세요" />;
+    const { title, description } = NO_MENUS[auth.role];
+    return <CannotEdit message={title} description={description} />;
   }
 
   // 게시중이면 48시간 안, 게시예정이면 14일 안의 시각만 보여준다(S-205)

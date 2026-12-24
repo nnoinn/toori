@@ -16,8 +16,8 @@ import { SHOP_STATUS_LABELS } from '@/server/shops/status';
 import { getShopReviewStatus } from '@/server/shops/review';
 import { getLastWindowSettings } from '@/server/slot-windows/actions';
 
-import type { ShopScope } from '../../shop-scope';
 import { OwnerPage } from '../../owner-page';
+import { NO_MENUS } from '../no-menus';
 import { SlotForm } from '../slot-form';
 import { publishPauseNoticeLine } from '../publish-pause-notice';
 import { selectSlotFormData } from '../slot-form-data';
@@ -46,23 +46,6 @@ export default function SlotCreatePage({ searchParams }: { searchParams: SearchP
     </OwnerPage>
   );
 }
-
-/** 고를 메뉴가 없을 때 역할마다 다른 안내(S-415). 디자이너는 메뉴를 만들 수 없다 */
-const NO_MENUS: Record<ShopScope['role'], { title: string; description: string }> = {
-  owner: {
-    title: '메뉴를 먼저 등록해 주세요',
-    description: '매물은 등록한 메뉴 중에서 골라 올려요',
-  },
-  manager: {
-    title: '아직 메뉴가 없어요',
-    description: '매물은 등록한 메뉴 중에서 골라 올려요. 원장님에게 메뉴 등록을 부탁해 주세요',
-  },
-  designer: {
-    title: '내 메뉴가 아직 없어요',
-    description:
-      '매물은 내 메뉴 중에서 골라 올려요. 원장님에게 내 메뉴를 등록해 달라고 부탁해 주세요',
-  },
-};
 
 /** 입점 승인 → 게시 멈춤 → 메뉴가 있는지 차례로 보고 3탭 화면을 연다. 막히면 무엇을 먼저 해야 하는지 안내한다 */
 async function SlotCreateContent({ searchParams }: { searchParams: SearchParams }) {
