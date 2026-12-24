@@ -9,7 +9,9 @@ import { cn } from 'cn';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/state';
 
+import { ClearFiltersLink } from './clear-filters-link';
 import { KakaoMap } from './kakao-map';
+import { noSlotsText } from './no-slots-text';
 import { type SheetSize, useSheetDrag } from './sheet-drag';
 import { SlotList } from './slot-list/slot-list';
 import type { SlotSort } from './slot-list/sort';
@@ -30,6 +32,8 @@ type HomeExplorerProps = {
   /** 지도 위 왼쪽 위에 띄울 것(동네 바꾸기 버튼) */
   header: React.ReactNode;
   sort: SlotSort;
+  /** 필터를 하나라도 골랐는지. 매물이 없을 때 필터 때문인지 알려 준다 */
+  filtered: boolean;
   /** 서버가 준 "지금"(ISO). 목록을 받기 전 카드 남은 시간 기준 */
   serverNow: string;
 };
@@ -42,7 +46,14 @@ type HomeExplorerProps = {
  * 지도를 움직이면 보이는 영역 안의 매물을 다시 불러온다(D4). 마커를 누르면 그 샵 매물만 보고, 지도를 움직이면 다시 전체다.
  * 다시 불러오는 동안 이전 핀·목록은 그대로 두고 제목 옆에 작은 표시만 한다. 실패하면 목록 위에 안내와 '다시 시도'(#199).
  */
-export function HomeExplorer({ center, myLocation, header, sort, serverNow }: HomeExplorerProps) {
+export function HomeExplorer({
+  center,
+  myLocation,
+  header,
+  sort,
+  filtered,
+  serverNow,
+}: HomeExplorerProps) {
   const [sheet, setSheet] = useState<SheetSize>('half');
   const sheetRef = useRef<HTMLElement>(null);
   const drag = useSheetDrag(sheet, setSheet, sheetRef);
@@ -206,13 +217,22 @@ export function HomeExplorer({ center, myLocation, header, sort, serverNow }: Ho
             moreError={home.moreError}
             empty={
               <EmptyState
-                title="이 지역에 지금 올라온 매물이 없어요"
-                description="지도를 옮기거나 필터를 바꿔 보세요. 관심 동네를 정해 두면 새 매물이 올라올 때 알려 드려요."
+                {...noSlotsText({ place: 'map', filtered })}
                 // 지도 영역은 동네 하나가 아니라서 바로 등록하지 않고 내 정보의 관심 동네로 보낸다(C-208)
                 action={
-                  <Link href="/me" className={buttonVariants({ size: 'sm' })}>
-                    관심 동네 정하기
-                  </Link>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {filtered ? <ClearFiltersLink /> : null}
+                    <Link
+                      href="/me"
+                      className={buttonVariants({
+                        size: 'sm',
+                        variant: filtered ? 'outline' : 'default',
+                        className: 'max-md:h-10',
+                      })}
+                    >
+                      관심 동네 정하기
+                    </Link>
+                  </div>
                 }
               />
             }

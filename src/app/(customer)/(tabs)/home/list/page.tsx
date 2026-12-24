@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 
 import { LoadingList } from '@/components/ui/state';
 import { FilterSheet } from '@/features/map/filter-sheet';
-import { parseFilters } from '@/features/map/filters';
+import { countActiveFilters, parseFilters } from '@/features/map/filters';
 import { resolveListArea } from '@/features/map/list-area';
 import { getCustomerLocation } from '@/features/map/location';
 import { LocationIntro } from '@/features/map/location-intro';
@@ -105,6 +105,7 @@ async function ListContent({ searchParams }: { searchParams: SearchParams }) {
             areaCode={area.sigunguCode}
             areaLabel={area.fromMyLocation ? `내 위치 · ${area.label}` : area.label}
             keyword={keyword?.text ?? null}
+            filtered={countActiveFilters(filters) > 0}
             sort={parseSort(params.sort)}
             serverNow={now.toISOString()}
             ads={ads}
