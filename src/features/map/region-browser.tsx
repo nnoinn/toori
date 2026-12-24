@@ -14,6 +14,8 @@ type RegionBrowserProps = {
   disabled?: boolean;
   /** 저장 중인 동네(버튼에 "저장 중…") */
   pendingCode?: string | null;
+  /** 저장하지 못한 동네와 안내. 누른 버튼 바로 아래에 보여 준다(긴 목록을 내린 채 눌러도 보이게, #1012) */
+  failed?: { code: string; message: string } | null;
 };
 
 /**
@@ -26,6 +28,7 @@ export function RegionBrowser({
   onPick,
   disabled = false,
   pendingCode = null,
+  failed = null,
 }: RegionBrowserProps) {
   const [sidoCode, setSidoCode] = useState<string | null>(null);
   const sido = REGION_SIDOS.find((item) => item.code === sidoCode) ?? null;
@@ -35,7 +38,7 @@ export function RegionBrowser({
       {regions.map((region) => {
         const selected = selectedCodes.includes(region.code);
         return (
-          <li key={region.code}>
+          <li key={region.code} className="flex flex-col gap-1">
             <Button
               type="button"
               variant={selected ? 'secondary' : 'outline'}
@@ -51,6 +54,11 @@ export function RegionBrowser({
                 <Check className="shrink-0" aria-label="고름" />
               ) : null}
             </Button>
+            {failed?.code === region.code ? (
+              <p role="alert" className="text-sm text-destructive">
+                {failed.message}
+              </p>
+            ) : null}
           </li>
         );
       })}
