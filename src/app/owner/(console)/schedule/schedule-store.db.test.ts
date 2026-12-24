@@ -11,6 +11,8 @@ import {
   createTestReservation,
   createTestShop,
   designerNamed,
+  designerScope,
+  ownerScope,
   type TestShop,
   testSlot,
 } from '../../../../../tests/db/fixtures';
@@ -89,7 +91,7 @@ describeDb('원장님 예약 현황 조회 (실제 DB)', () => {
       );
 
       // 저녁에 열면 시작이 지난 게시중 매물은 마감으로 보이고 고칠 수 없다
-      const evening = await selectScheduleSlots(tx, shop.shopId, {
+      const evening = await selectScheduleSlots(tx, ownerScope(shop.shopId), {
         from,
         to,
         now: kst('2026-11-01 20:00'),
@@ -117,7 +119,7 @@ describeDb('원장님 예약 현황 조회 (실제 DB)', () => {
       ]);
 
       // 아침에 열면 게시중 매물은 고칠 수 있다
-      const morning = await selectScheduleSlots(tx, shop.shopId, {
+      const morning = await selectScheduleSlots(tx, ownerScope(shop.shopId), {
         from,
         to,
         now: kst('2026-11-01 08:00'),
@@ -149,7 +151,7 @@ describeDb('원장님 예약 현황 조회 (실제 DB)', () => {
         .set(await designerNamed(tx, shop.shopId, '김민지 실장'))
         .where(eq(slots.id, booked.id));
 
-      const found = await selectScheduleSlots(tx, shop.shopId, {
+      const found = await selectScheduleSlots(tx, ownerScope(shop.shopId), {
         from,
         to,
         now: kst('2026-11-01 08:00'),
@@ -183,13 +185,13 @@ describeDb('원장님 예약 현황 조회 (실제 DB)', () => {
       // 09:00 매물 시작 전(시작 시각이 되면 게시중은 마감으로 본다, getSlotStatus). 홀딩은 09:10까지라 결제 중이다
       const now = kst('2026-11-01 08:55');
 
-      const rows = await selectScheduleSlots(tx, shop.shopId, { from, to, now });
+      const rows = await selectScheduleSlots(tx, ownerScope(shop.shopId), { from, to, now });
       expect(rows.map((slot) => [slot.startAt, slot.status, slot.onHold, slot.editable])).toEqual([
         [kst('2026-11-01 09:00').toISOString(), 'published', true, false],
         [kst('2026-11-01 15:00').toISOString(), 'reserved', false, false],
       ]);
 
-      const windows = await selectScheduleWindows(tx, shop.shopId, { from, to, now });
+      const windows = await selectScheduleWindows(tx, ownerScope(shop.shopId), { from, to, now });
       expect(windows).toEqual([
         {
           kind: 'window',
@@ -200,6 +202,50 @@ describeDb('원장님 예약 현황 조회 (실제 DB)', () => {
           menuCount: 1,
         },
       ]);
+    });
+  });
+
+  it('디자이너의 캘린더에는 자기 디자이너의 매물·예약과 자기 서비스가 든 시간대만 있고, 수정 화면으로 가는 링크는 원장님에게만 있다(S-415, MEMBER-07)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const customer = await createTestCustomer(tx);
+      const minji = await designerNamed(tx, shop.shopId, '민지');
+      const seoyeon = await designerNamed(tx, shop.shopId, '서연');
+      await tx
+        .insert(slots)
+        .values([
+          testSlot(shop, '14:00', '15:00', minji),
+          testSlot(shop, '15:00', '16:00', seoyeon),
+          testSlot(shop, '16:00', '17:00'),
+        ]);
+      await createTestReservation(
+        tx,
+        shop,
+        customer.customerId,
+        '10:00',
+        '11:00',
+        'confirmed',
+        {},
+        seoyeon,
+      );
+      const mineWindow = await addWindow(tx, shop, '2026-11-01 18:00', '2026-11-01 19:00');
+      await tx.update(slotWindowMenus).set(minji).where(eq(slotWindowMenus.windowId, mineWindow));
+      await addWindow(tx, shop, '2026-11-01 20:00', '2026-11-01 21:00');
+      const range = { from, to, now: kst('2026-11-01 09:00') };
+
+      const me = designerScope(shop.shopId, minji.designerId!);
+      const mine = await selectScheduleSlots(tx, me, range);
+      expect(mine.map((slot) => [slot.designerName, slot.startAt, slot.editable])).toEqual([
+        ['민지', kst('2026-11-01 14:00').toISOString(), false],
+      ]);
+      const windows = await selectScheduleWindows(tx, me, range);
+      expect(windows.map((window) => window.id)).toEqual([mineWindow]);
+
+      const editableOf = async (role: 'owner' | 'manager') =>
+        (await selectScheduleSlots(tx, { ...me, role }, range)).map((slot) => slot.editable);
+      // 예약된 매물(10시)은 누구도 고칠 수 없다
+      expect(await editableOf('owner')).toEqual([false, true, true, true]);
+      expect(await editableOf('manager')).toEqual([false, false, false, false]);
     });
   });
 });

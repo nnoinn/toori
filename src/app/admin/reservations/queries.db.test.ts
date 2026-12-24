@@ -1,5 +1,5 @@
 // 매물·예약 조회(A-103)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
-// 상태 거르기, 확인 필요, 검색, 계산한 매물 상태, 예약 상세, 매물 상세를 본다. 시드와 섞이지 않게 내가 만든 줄만 비교한다.
+// 상태 거르기, 확인 필요, 검색, 쪽 나누기, 계산한 매물 상태, 예약 상세, 매물 상세를 본다. 시드와 섞이지 않게 내가 만든 줄만 비교한다.
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
@@ -20,13 +20,16 @@ import {
 } from '@/db/schema';
 
 import {
+  createManyTestReservations,
   createTestCustomer,
   createTestReservation,
   createTestShop,
   createTestUser,
   testSlot,
 } from '../../../../tests/db/fixtures';
-import { closeTestDb, describeDb, withRollback } from '../../../../tests/db/test-db';
+import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
+import { ADMIN_PAGE_SIZE } from '../lookup';
+import { RESERVATION_SORTS } from './format';
 import {
   selectReservationDetail,
   selectReservations,
@@ -39,12 +42,28 @@ const unique = (prefix: string) => `${prefix}${crypto.randomUUID().slice(0, 8)}`
 const BEFORE_START = new Date('2026-10-31T00:00:00+09:00');
 const AFTER_START = new Date('2026-11-02T00:00:00+09:00');
 
+/** 한 샵에 같은 시각의 취소된 예약·매물 41건. 같은 샵의 다른 상태와 다른 샵의 취소도 하나씩 있다 */
+async function seedPages(tx: TestTx) {
+  const shopName = unique('쪽예약샵');
+  const shop = await createTestShop(tx, { status: 'approved', name: shopName });
+  const { customerId } = await createTestCustomer(tx);
+  const count = 2 * ADMIN_PAGE_SIZE + 1;
+  const made = await createManyTestReservations(tx, shop, customerId, count);
+  // 같은 샵의 다른 상태와 다른 샵의 취소는 세지 않는다
+  await createTestReservation(tx, shop, customerId, '11:00', '12:00', 'confirmed');
+  const other = await createTestShop(tx, { status: 'approved', name: unique('다른샵') });
+  await createTestReservation(tx, other, customerId, '09:00', '10:00', 'cancelled');
+  const sizes = [ADMIN_PAGE_SIZE, ADMIN_PAGE_SIZE, 1];
+  return { shopName, count, made, sizes };
+}
+
 describeDb('매물·예약 조회 (실제 DB)', () => {
   afterAll(closeTestDb);
 
   it('예약을 상태와 확인 필요로 거른다', async () => {
     await withRollback(async (tx) => {
-      const shop = await createTestShop(tx, { status: 'approved' });
+      const shopName = unique('거르는샵');
+      const shop = await createTestShop(tx, { status: 'approved', name: shopName });
       const { customerId } = await createTestCustomer(tx);
       const make = (start: string, end: string, status: 'confirmed' | 'completed' | 'cancelled') =>
         createTestReservation(tx, shop, customerId, start, end, status);
@@ -85,7 +104,7 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
         [confirmed, cancelled, visited, noShow].map(({ reservation }) => reservation.id),
       );
       const ids = async (filter: Parameters<typeof selectReservations>[1]['filter']) =>
-        (await selectReservations(tx, { filter, query: '', sort: 'start_late' })).rows
+        (await selectReservations(tx, { filter, query: shopName, sort: 'start_late' })).rows
           .map((row) => row.reservationId)
           .filter((id) => mine.has(id));
 
@@ -102,7 +121,7 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
         confirmed.reservation.id,
       ]);
 
-      const { rows } = await selectReservations(tx, { filter: 'all', query: '' });
+      const { rows } = await selectReservations(tx, { filter: 'all', query: shopName });
       const flag = (id: string) => rows.find((row) => row.reservationId === id)?.needsReview;
       expect(flag(cancelled.reservation.id)).toBe(true);
       expect(flag(confirmed.reservation.id)).toBe(false);
@@ -111,7 +130,8 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
 
   it('예약 목록 정렬: 기본은 예약한 시각이 늦은 순이고, 오래된 예약·서비스 일시 빠른·늦은 순으로도 고른다(#360 1번)', async () => {
     await withRollback(async (tx) => {
-      const shop = await createTestShop(tx, { status: 'approved' });
+      const shopName = unique('거르는샵');
+      const shop = await createTestShop(tx, { status: 'approved', name: shopName });
       const { customerId } = await createTestCustomer(tx);
       const booked = (iso: string) => ({ createdAt: new Date(iso) });
       // 서비스 일시: a < b < c, 예약한 시각: c < a < b
@@ -144,7 +164,7 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
       );
       const mine = new Set([a, b, c].map(({ reservation }) => reservation.id));
       const order = async (sort?: Parameters<typeof selectReservations>[1]['sort']) =>
-        (await selectReservations(tx, { filter: 'all', query: '', sort })).rows
+        (await selectReservations(tx, { filter: 'all', query: shopName, sort })).rows
           .map((row) => row.reservationId)
           .filter((id) => mine.has(id));
       const [ida, idb, idc] = [a, b, c].map(({ reservation }) => reservation.id);
@@ -155,7 +175,7 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
       expect(await order('start_soon')).toEqual([ida, idb, idc]);
       expect(await order('start_late')).toEqual([idc, idb, ida]);
 
-      const { rows } = await selectReservations(tx, { filter: 'all', query: '' });
+      const { rows } = await selectReservations(tx, { filter: 'all', query: shopName });
       expect(rows.find((row) => row.reservationId === ida)?.bookedAt).toEqual(
         new Date('2026-10-30T09:00:00+09:00'),
       );
@@ -195,6 +215,44 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
       }
       const { rows } = await selectReservations(tx, { filter: 'all', query: `%${unique('없음')}` });
       expect(rows).toEqual([]);
+    });
+  });
+
+  it('예약을 20건씩 쪽으로 나눠 끝까지 준다. 시각이 모두 같아도 정렬마다 겹치거나 빠지지 않고, 전체 수는 상태·검색에 맞는 것만 센다(#1010)', async () => {
+    await withRollback(async (tx) => {
+      const { shopName, count, made, sizes } = await seedPages(tx);
+      // 예약한 시각과 서비스 시작이 모두 같으면 예약번호 순이다
+      const codes = made.map((row) => row.code).toSorted();
+      for (const sort of RESERVATION_SORTS) {
+        const read = (page: number) =>
+          selectReservations(tx, { filter: 'cancelled', query: shopName, sort, page });
+        const pages = [await read(1), await read(2), await read(3)];
+        expect(
+          pages.map((page) => page.rows.length),
+          sort,
+        ).toEqual(sizes);
+        expect(pages[1]).toMatchObject({ total: count, page: 2, pageCount: 3 });
+        expect(
+          pages.flatMap((page) => page.rows.map((row) => row.code)),
+          sort,
+        ).toEqual(codes);
+        // 없는 쪽을 달라고 하면 마지막 쪽이다
+        expect(await read(99)).toEqual(pages[2]);
+      }
+    });
+  });
+
+  it('매물을 20건씩 쪽으로 나눠 끝까지 준다. 시작 시각이 모두 같아도 겹치거나 빠지지 않고, 전체 수는 상태·검색에 맞는 것만 센다(#1010)', async () => {
+    await withRollback(async (tx) => {
+      const { shopName, count, made, sizes } = await seedPages(tx);
+      const slotIds = made.map((row) => row.slotId).toSorted();
+      const readSlots = (page: number) =>
+        selectSlots(tx, { filter: 'cancelled', query: shopName, now: BEFORE_START, page });
+      const pages = [await readSlots(1), await readSlots(2), await readSlots(3)];
+      expect(pages.map((page) => page.rows.length)).toEqual(sizes);
+      expect(pages[1]).toMatchObject({ total: count, page: 2, pageCount: 3 });
+      expect(pages.flatMap((page) => page.rows.map((row) => row.slotId))).toEqual(slotIds);
+      expect(await readSlots(99)).toEqual(pages[2]);
     });
   });
 

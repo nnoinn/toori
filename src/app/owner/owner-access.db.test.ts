@@ -62,6 +62,7 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  ownerScope,
   type TestShop,
   testSlot,
 } from '../../../tests/db/fixtures';
@@ -374,12 +375,16 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
       const db = getDb();
 
       // 화면은 로그인한 원장님의 샵 id(ensureOwnerPage)로 읽는다
-      expect(await selectOwnerReservation(db, mine.shopId, other.reservationId)).toBeNull();
+      expect(
+        await selectOwnerReservation(db, ownerScope(mine.shopId), other.reservationId),
+      ).toBeNull();
       expect(await selectSlotForEdit(db, mine.shopId, other.slotId)).toBeNull();
       expect(await selectSlotForRelist(db, mine.shopId, other.cancelledSlotId)).toBeNull();
 
       // 같은 id를 그 샵 원장님이 열면 보인다(id가 틀려서 못 찾은 것이 아니다)
-      expect(await selectOwnerReservation(db, other.shopId, other.reservationId)).toMatchObject({
+      expect(
+        await selectOwnerReservation(db, ownerScope(other.shopId), other.reservationId),
+      ).toMatchObject({
         id: other.reservationId,
       });
       expect(await selectSlotForEdit(db, other.shopId, other.slotId)).toMatchObject({
@@ -404,6 +409,19 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
       signIn(mine.createdBy, 'owner');
       const results = await callAll({
         saveMenu: () => saveMenu(shopId, other.menuId, MENU_INPUT),
+        // 내 메뉴에 다른 샵의 디자이너를 고르면 막힌다(S-414, DESIGNER-11)
+        saveMenuWithOtherDesigner: () =>
+          saveMenu(shopId, null, {
+            ...MENU_INPUT,
+            designer: { kind: 'pick', id: other.designerId },
+          }),
+        saveMenuToOtherDesigner: () =>
+          saveMenu(shopId, mine.menuId, {
+            ...MENU_INPUT,
+            designer: { kind: 'pick', id: other.designerId },
+          }),
+        saveMenusWithOtherDesigner: () =>
+          saveMenus(shopId, [{ ...MENU_INPUT, designer: { kind: 'pick', id: other.designerId } }]),
         setMenuHidden: () => setMenuHidden(shopId, other.menuId, true),
         reorderMenus: () => reorderMenus(shopId, [mine.menuId, other.menuId]),
         saveDesigner: () =>

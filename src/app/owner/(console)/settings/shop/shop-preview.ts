@@ -10,7 +10,7 @@ import type { ShopPreviewBase } from './shop-preview-store';
 
 export const SHOP_PREVIEW_TEXTS = {
   title: '손님에게 이렇게 보여요',
-  note: '저장하지 않은 값도 바로 보여요. 사진·메뉴·링크는 각 화면에서 고친 값이고, 지도는 주소를 저장한 뒤에 바뀌어요.',
+  note: '저장하지 않은 값도 바로 보여요. 사진·메뉴·디자이너·링크는 각 화면에서 고친 값이고, 지도는 주소를 저장한 뒤에 바뀌어요.',
 } as const;
 
 /** 입력 칸 값 + 저장된 값 → 손님 샵 프로필 값 */
@@ -39,6 +39,7 @@ export function shopProfilePreview(base: ShopPreviewBase, input: ShopProfileInpu
     sigunguCode: base.sigunguCode,
     imageUrls: base.imageUrls,
     menus: base.menus,
+    designers: base.designers,
     seller: { ...base.seller, roadAddress, addressDetail, phone },
   };
 }

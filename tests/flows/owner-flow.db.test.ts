@@ -30,7 +30,7 @@ import { holdSlot } from '@/server/payments/checkout';
 import { getShopReviewStatus } from '@/server/shops/review';
 import { recordVisit } from '@/server/visits/record-visit';
 
-import { createTestCustomer, createTestUser } from '../db/fixtures';
+import { createTestCustomer, createTestUser, ownerScope } from '../db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../db/test-db';
 import { payHeldSlot } from './booking';
 import { dataOf, flow, resetFlow, runAfterTasks, signIn } from './fakes';
@@ -129,12 +129,12 @@ describeDb('FLOW-02 원장님 한 바퀴 (서버 흐름, 실제 DB)', () => {
       /** 원장님 대시보드(화면과 같은 조회): 오늘 0시 이후 매물의 화면 상태 */
       const dashboard = async (shopId: string) => {
         const now = flow.now;
-        const rows = await selectDashboardSlots(getDb(), shopId, startOfKstDay(now));
+        const rows = await selectDashboardSlots(getDb(), ownerScope(shopId), startOfKstDay(now));
         return Object.fromEntries(rows.map((row) => [row.id, viewStatus(row, now)]));
       };
       /** 대시보드 "처리 필요": 시작이 지났는데 방문·노쇼를 기록하지 않은 예약의 매물 */
       const needsVisit = async (shopId: string) =>
-        (await selectNeedsVisitRecord(getDb(), shopId, flow.now)).map((row) => row.id);
+        (await selectNeedsVisitRecord(getDb(), ownerScope(shopId), flow.now)).map((row) => row.id);
       /** 원장님 알림함 */
       const ownerInbox = async () => {
         signIn(ownerUserId, 'owner');

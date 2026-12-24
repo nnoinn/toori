@@ -2,30 +2,34 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 
 import { BackButton } from '@/components/ui/back-button';
+import { Pagination } from '@/components/ui/pagination';
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/state';
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
+import { firstParam, type SearchValue } from '@/lib/search-params';
 import { formatKstDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 import { OPTION_REFUND_ANSWER_HOURS } from '@/server/policy/refund';
 
-import { ADMIN_LIST_LIMIT } from '../../lookup';
-import { escalationReason, OPTION_REFUNDS_PATH, optionRefundDetailHref } from './format';
+import { toPageNumber } from '../../lookup';
+import { escalationReason, optionRefundDetailHref, optionRefundsHref } from './format';
 import { selectOptionRefundReviews } from './queries';
 
 export const metadata: Metadata = { title: '옵션 환불 신청' };
 
+type SearchParams = Promise<{ page?: SearchValue }>;
+
 const HEAD_CELL = 'px-3 py-3 font-medium';
 const CELL = 'px-3 py-3';
 
-// 운영자 확인으로 넘어온 옵션 환불 신청 (S-111 ③ 4번, #825). 주소: /admin/disputes/option-refunds.
+// 운영자 확인으로 넘어온 옵션 환불 신청 (S-111 ③ 4번, #825). 주소: /admin/disputes/option-refunds?page=쪽(20건씩, #1010).
 // 줄을 두 번 누르거나 줄 끝 [상세]를 누르면 예약 상세의 '옵션 환불 신청' 칸에서 옵션마다 답한다
-export default function AdminOptionRefundsPage() {
+export default function AdminOptionRefundsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <main className="flex flex-1 flex-col gap-4 p-6">
       <div className="flex flex-col gap-1">
@@ -39,26 +43,34 @@ export default function AdminOptionRefundsPage() {
         </p>
       </div>
       <Suspense fallback={<ListSkeleton />}>
-        <List />
+        <List searchParams={searchParams} />
       </Suspense>
     </main>
   );
 }
 
-async function List() {
+async function List({ searchParams }: { searchParams: SearchParams }) {
   const admin = await ensureAdminPage();
+  const requestedPage = toPageNumber(firstParam((await searchParams).page));
   await recordAdminAccess(admin.userId, {
     action: 'search',
     targetType: 'list',
-    path: OPTION_REFUNDS_PATH,
+    path: optionRefundsHref(requestedPage),
   });
-  const { rows, hasMore } = await selectOptionRefundReviews(getDb(), await getRequestNow());
+  const { rows, total, page, pageCount } = await selectOptionRefundReviews(
+    getDb(),
+    await getRequestNow(),
+    requestedPage,
+  );
   if (rows.length === 0) {
     return <EmptyState title="답할 신청이 없어요" className="rounded-xl bg-card" />;
   }
 
   return (
     <div className="flex flex-col gap-4">
+      <p className="text-sm text-muted-foreground">
+        모두 <span className="font-medium text-foreground">{total.toLocaleString('ko-KR')}건</span>
+      </p>
       <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
         <table className="w-full text-sm">
           <thead className="text-left text-muted-foreground">
@@ -101,11 +113,7 @@ async function List() {
           </SelectableRows>
         </table>
       </div>
-      {hasMore ? (
-        <p className="text-sm text-muted-foreground">
-          오래된 {ADMIN_LIST_LIMIT}건까지 보여 줘요. 앞의 신청에 답하면 나머지가 보여요.
-        </p>
-      ) : null}
+      <Pagination page={page} pageCount={pageCount} href={optionRefundsHref} />
     </div>
   );
 }

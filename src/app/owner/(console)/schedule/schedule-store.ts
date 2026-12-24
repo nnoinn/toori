@@ -13,11 +13,13 @@ import type { BusinessHours } from '@/db/schema/shops';
 import type { SlotStatus } from '@/db/schema/slots';
 import type { ReservationStatus, VisitResult } from '@/db/schema';
 import { canEditSlot, getSlotStatus, isSlotOnHold } from '@/features/slot-status/slot-status';
+import { ownDesignerCondition } from '@/server/auth';
 import { ownerListedSlot } from '@/server/slots/visibility';
 
 import { WINDOW_VIEW_STATUS } from '../dashboard/dashboard';
 import { selectDashboardWindows } from '../dashboard/dashboard-store';
 import { bookerName, reservationView } from '../reservations/reservation-detail';
+import { canManageSlots, type ShopScope } from '../shop-scope';
 import type { ScheduleSlot, ScheduleWindow } from './schedule';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -36,7 +38,7 @@ export async function selectScheduleHours(db: Db, shopId: string): Promise<Busin
  */
 export async function selectScheduleSlots(
   db: Db,
-  shopId: string,
+  scope: ShopScope,
   { from, to, now }: { from: Date; to: Date; now: Date },
 ): Promise<ScheduleSlot[]> {
   const rows = await db
@@ -64,7 +66,8 @@ export async function selectScheduleSlots(
     .leftJoin(customers, eq(customers.id, reservations.customerId))
     .where(
       and(
-        eq(slots.shopId, shopId),
+        eq(slots.shopId, scope.shopId),
+        ownDesignerCondition(scope, slots.designerId),
         gte(slots.startAt, from),
         lt(slots.startAt, to),
         ownerListedSlot(),
@@ -87,7 +90,8 @@ export async function selectScheduleSlots(
       salePrice: row.salePrice,
       discountRate: row.discountRate,
       onHold: isSlotOnHold(slot, now),
-      editable: canEditSlot(slot, now),
+      // 디자이너·매니저의 매물 수정은 다음 PR에서 연다(S-415). 그 전에는 수정 화면으로 가는 링크를 두지 않는다
+      editable: canManageSlots(scope.role) && canEditSlot(slot, now),
       reservation:
         row.reservationId && row.reservationCode && row.reservationStatus
           ? {
@@ -112,10 +116,10 @@ export async function selectScheduleSlots(
 /** [from, to)에 시작하는 그 샵 시간대 매물(#308). 상태는 대시보드와 같이 지금 기준으로 계산해 매물 상태 이름으로 바꾼다 */
 export async function selectScheduleWindows(
   db: Db,
-  shopId: string,
+  scope: ShopScope,
   { from, to, now }: { from: Date; to: Date; now: Date },
 ): Promise<ScheduleWindow[]> {
-  const windows = await selectDashboardWindows(db, shopId, from, now, { before: to });
+  const windows = await selectDashboardWindows(db, scope, from, now, { before: to });
   return windows.map((window) => ({
     kind: 'window',
     id: window.id,

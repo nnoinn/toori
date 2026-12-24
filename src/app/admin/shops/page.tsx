@@ -2,12 +2,13 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { Pagination } from '@/components/ui/pagination';
 import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SortSelect } from '@/components/ui/sort-select';
 import { EmptyState } from '@/components/ui/state';
 import { getDb } from '@/db';
-import { firstParam } from '@/lib/search-params';
+import { firstParam, type SearchValue } from '@/lib/search-params';
 import { formatKstDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
@@ -22,7 +23,7 @@ import { StatusBadge } from './status-badge';
 
 export const metadata: Metadata = { title: '입점 승인' };
 
-type SearchParams = Promise<{ status?: string | string[]; sort?: string | string[] }>;
+type SearchParams = Promise<{ status?: SearchValue; sort?: SearchValue; page?: SearchValue }>;
 
 const HEAD_CELL = 'px-4 py-3 font-medium';
 const CELL = 'px-4 py-3';
@@ -40,12 +41,13 @@ const EMPTY_TITLES: Partial<Record<ReviewFilter, string>> = {
   ai_auto: 'AI가 자동 승인한 샵이 없어요',
 };
 
-function toFilter(value: string | string[] | undefined): ReviewFilter {
+function toFilter(value: SearchValue): ReviewFilter {
   return REVIEW_FILTERS.find((filter) => filter === value) ?? 'pending';
 }
 
-// 입점 승인 목록 (A-101). 주소: /admin/shops?status=pending|rejected|approved|all(기본 승인 대기)&sort=... PC 기준
-// 줄을 한 번 누르면 선택, 두 번 누르거나 Enter·[상세]로 심사 화면이 열리고, 오른쪽 위에서 정렬을 고른다(#360 1번)
+// 입점 승인 목록 (A-101). 주소: /admin/shops?status=pending|rejected|approved|ai_auto|all(기본 승인 대기)&sort=...&page=쪽. PC 기준
+// 줄을 한 번 누르면 선택, 두 번 누르거나 Enter·[상세]로 심사 화면이 열리고, 오른쪽 위에서 정렬을 고른다(#360 1번).
+// 한 쪽에 20곳씩 끝까지 볼 수 있고, 거르기나 정렬을 바꾸면 1쪽부터 다시 본다(#1010)
 export default function AdminShopsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <main className="flex flex-1 flex-col gap-4 p-6">
@@ -64,12 +66,13 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
   // 주소에 고른 정렬이 있으면 다른 거르기로 옮겨도 그 정렬을 지키고, 없으면 거르기마다 기본 정렬
   const chosenSort = toShopSort(firstParam(params.sort));
   const sort = chosenSort ?? defaultShopSort(filter);
+  const page = Number(firstParam(params.page) ?? '1');
   await recordAdminAccess(admin.userId, {
     action: 'search',
     targetType: 'list',
-    path: `/admin/shops?status=${filter}`,
+    path: shopsHref({ filter, page }),
   });
-  const rows = await selectShopsForReview(getDb(), filter, sort);
+  const result = await selectShopsForReview(getDb(), filter, sort, page);
 
   return (
     <div className="flex flex-col gap-4">
@@ -99,11 +102,18 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
         />
       </div>
 
-      {rows.length === 0 ? (
+      <p className="text-sm text-muted-foreground">
+        모두{' '}
+        <span className="font-medium text-foreground">
+          {result.total.toLocaleString('ko-KR')}곳
+        </span>
+      </p>
+
+      {result.rows.length === 0 ? (
         <EmptyState title={EMPTY_TITLES[filter] ?? '샵이 없어요'} className="rounded-xl bg-card" />
       ) : (
         <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
-          <table className="w-full min-w-[64rem] text-sm">
+          <table className="w-full min-w-[63rem] text-sm">
             <thead className="text-left text-muted-foreground">
               <tr className="border-b">
                 <th className={HEAD_CELL}>신청 시각</th>
@@ -120,7 +130,7 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
               </tr>
             </thead>
             <SelectableRows>
-              {rows.map((row) => {
+              {result.rows.map((row) => {
                 const href = `/admin/shops/${row.shopId}`;
                 return (
                   <SelectableRow key={row.shopId} id={row.shopId} href={href}>
@@ -150,6 +160,11 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
           </table>
         </div>
       )}
+      <Pagination
+        page={result.page}
+        pageCount={result.pageCount}
+        href={(value) => shopsHref({ filter, sort: chosenSort, page: value })}
+      />
     </div>
   );
 }

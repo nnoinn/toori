@@ -3,11 +3,20 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { daysAgoText, inactiveShopRowView, lastSlotText } from './format';
+import { INACTIVE_SHOP_NOTICE_MAX } from '@/server/policy/admin';
+
+import { ADMIN_PAGE_SIZE } from '../../lookup';
+import { daysAgoText, inactiveShopRowView, inactiveShopsHref, lastSlotText } from './format';
 
 const NOW = new Date('2026-12-14T05:00:00Z');
 
 describe('활동이 줄어든 샵 문구 (A-112)', () => {
+  it('쪽 주소는 2쪽부터 쪽을 적고, 한 쪽을 모두 골라도 한 번에 보낼 수 있다(#1010)', () => {
+    expect(inactiveShopsHref(1)).toBe('/admin/shops/inactive');
+    expect(inactiveShopsHref(3)).toBe('/admin/shops/inactive?page=3');
+    expect(INACTIVE_SHOP_NOTICE_MAX).toBe(ADMIN_PAGE_SIZE);
+  });
+
   it('며칠 전은 24시간 단위이고, 24시간 안이면 오늘이다', () => {
     expect(daysAgoText(NOW, new Date('2026-12-13T05:00:01Z'))).toBe('오늘');
     expect(daysAgoText(NOW, new Date('2026-12-13T05:00:00Z'))).toBe('1일 전');
