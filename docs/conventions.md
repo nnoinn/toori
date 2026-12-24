@@ -25,6 +25,8 @@ Claude는 코드를 만들거나 고칠 때 이 문서를 따른다. 1장은 정
 - 서버로 들어오는 모든 입력은 zod로 검증한다
 - 서버 함수의 결과 형태를 통일한다: 성공은 `{ ok: true, data }`, 실패는 `{ ok: false, error: { code, message } }`. 화면은 `message`를 사용자에게 보여준다
 - 목록·상세 화면은 **로딩 중, 데이터 없음, 오류** 세 상태를 모두 만든다
+- 화면을 그리지 못한 오류는 묶음마다 있는 `error.tsx`(공통 UI `PageError`)가 받는다. 새로 만들 때 [다시 시도]는 `retry`로 만든다(`reset`은 서버에서 다시 읽지 않는다). 버튼을 눌러 서버를 부르는 곳은 연결이 끊겨도 화면이 통째로 바뀌지 않게 `try/catch`로 잡고 그 자리에 문구를 보여 준다(빠뜨리면 `tests/config/server-calls.test.ts`가 막는다)
+- 화면 틀에 덧붙는 것(공지 띠, 첫 안내처럼 없어도 화면을 쓸 수 있는 것)은 `optionalRead`(`src/lib/optional-read.ts`)로 읽어서, 실패해도 그것만 빠지게 한다
 - 이미지는 `next/image`로 표시한다
 - **새 함수를 만들기 전에 이미 있는지 찾는다(11/1).** 날짜·시간은 `src/lib/time.ts`, 금액 표시는 `src/lib/format.ts`, 주소 값은 `src/lib/search-params.ts`, 전화번호(모양·가리기 `maskPhone`·오류 문구)는 `src/lib/phone.ts`, id 모양 확인은 `src/lib/uuid.ts`의 `isUuid`, DB 제약 이름은 `src/lib/db-error.ts`, 은행·정책 값과 업종·서비스 이름(`serviceTypesOf`·`serviceTypeLabel`·`categoryLabel`)은 `src/server/policy/`에 있다. 두 화면에서 쓰게 되면 복사하지 말고 공통 파일로 옮긴다
 - 공통 UI(`src/components/ui/`)에 있는 컴포넌트를 먼저 쓴다. 없거나 화면에 맞지 않으면 공통 UI에 추가하거나 고쳐도 된다. PR에 "공통 UI 변경"과 이유를 적고, 기존 사용법은 깨지 않는다(현동훈이 관리하지만 팀원 수정·제안을 막지 않는다)
