@@ -76,7 +76,8 @@ export async function createMyDesignerPhotoUploadUrl(
 
 /**
  * 사업자등록증 업로드 주소(O7). 사진(JPG·PNG·WEBP)이나 PDF.
- * - shopId 없음: 원장님 가입 중(로그인 + 원장님 모드 + 아직 원장님 계정 없음) → business-docs/users/{userId}/…
+ * - shopId 없음: 입점 신청 중(로그인 + 원장님 모드 + 연결된 샵 없음. 나왔거나 내보내진 디자이너·매니저도 된다, S-415)
+ *   → business-docs/users/{userId}/…
  * - shopId 있음: 본인 샵이고 승인 전(승인 대기·반려)일 때만 → business-docs/shops/{shopId}/…
  *   승인 뒤 사업자 정보는 운영자만 고친다(#50 4장)
  */
@@ -88,7 +89,7 @@ export async function createBusinessDocUploadUrl(
     const account = await getCurrentAccount();
     if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
     if (account.mode !== 'owner') return fail('WRONG_MODE', AUTH_ERRORS.WRONG_MODE_OWNER);
-    if (account.ownerId) return fail('ALREADY_EXISTS', '이미 원장님 계정이 있어요');
+    if (account.shopId) return fail('ALREADY_EXISTS', '이미 원장님 계정이 있어요');
     owner = { userId: account.userId };
   } else {
     const auth = await requireShopOwner(input.shopId);

@@ -9,6 +9,7 @@ import {
   hasPartialCloseWork,
   parsedRanges,
   partialCloseSchema,
+  designersToClose,
   planPartialClose,
   type SingleListing,
   type WindowListing,
@@ -337,5 +338,63 @@ describe('입력', () => {
     });
     expect(partialCloseSchema.safeParse(input([KIM_ID])).success).toBe(true);
     expect(partialCloseSchema.safeParse(input(['김'])).success).toBe(false);
+  });
+});
+
+describe('디자이너 계정 (S-415)', () => {
+  const plan = (window: WindowListing, singles: SingleListing[] = []) =>
+    planPartialClose({
+      ranges: [range('12:00', '16:00')],
+      designers: [KIM],
+      singles,
+      windows: [window],
+      ownOnly: true,
+    });
+  const kimCut = { menuName: '김 커트', designerId: KIM.id };
+
+  it('디자이너를 정하지 않은 매물은 마감하지 않는다', () => {
+    const result = plan(window12to16({ menus: [] }), [
+      single('own', '12:00', '13:00', { designerName: KIM.name, designerId: KIM.id }),
+      single('unassigned', '13:00', '14:00'),
+      single('others', '14:00', '15:00', { designerName: LEE.name, designerId: LEE.id }),
+    ]);
+    expect(result.closeSlots.map((slot) => slot.id)).toEqual(['own']);
+  });
+
+  it('자기 서비스만 든 시간대는 내내 고르면 마감한다', () => {
+    const result = plan(window12to16({ menus: [kimCut] }));
+    expect(result.closeWindows.map((window) => window.id)).toEqual(['w1']);
+  });
+
+  it('정하지 않은 서비스가 같이 든 시간대는 내내 골라도 마감하지 않고 자기 서비스만 막는다', () => {
+    const result = plan(
+      window12to16({ menus: [kimCut, { menuName: '여성 커트', designerId: null }] }),
+    );
+    expect(result.closeWindows).toEqual([]);
+    expect(result.blockWindows).toMatchObject([{ designers: [KIM], menus: [kimCut] }]);
+  });
+
+  it('다른 디자이너 서비스가 이미 다 막혀 있어도 같이 든 시간대는 마감하지 않는다', () => {
+    const result = plan(
+      window12to16({
+        menus: [kimCut, { menuName: '이 커트', designerId: LEE.id }],
+        blocks: [{ ...range('12:00', '16:00'), designerId: LEE.id }],
+      }),
+    );
+    expect(result.closeWindows).toEqual([]);
+    expect(result.blockWindows).toHaveLength(1);
+  });
+
+  it('무엇을 골라 보내든 자기 디자이너만 마감한다. 원장님·매니저는 고른 대로다', () => {
+    const shop = { shopId: 'shop', designerId: null };
+    expect(designersToClose({ ...shop, role: 'designer', designerId: KIM.id }, [])).toEqual([
+      KIM.id,
+    ]);
+    expect(designersToClose({ ...shop, role: 'designer', designerId: KIM.id }, [LEE.id])).toEqual([
+      KIM.id,
+    ]);
+    expect(designersToClose({ ...shop, role: 'designer' }, [LEE.id])).toBeNull();
+    expect(designersToClose({ ...shop, role: 'manager' }, [LEE.id])).toEqual([LEE.id]);
+    expect(designersToClose({ ...shop, role: 'owner' }, [])).toEqual([]);
   });
 });

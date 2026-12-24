@@ -25,7 +25,7 @@ const state = vi.hoisted(() => ({
   queued: [] as unknown[],
 }));
 
-vi.mock('./require-approved-owner', () => ({ requireApprovedOwner: async () => state.auth }));
+vi.mock('./require-approved-member', () => ({ requireApprovedMember: async () => state.auth }));
 vi.mock('@/server/shops', () => ({ assertShopCanPublish: async () => state.publishable }));
 vi.mock('@/db', () => ({ getDb: () => 'db' }));
 vi.mock('@/lib/request-time', () => ({
@@ -67,7 +67,13 @@ vi.mock('./slot-edit-store', () => ({
 }));
 
 beforeEach(() => {
-  state.auth = ok({ userId: 'owner-user', ownerId: 'owner-a', shopId: SHOP_ID });
+  state.auth = ok({
+    userId: 'owner-user',
+    ownerId: 'owner-a',
+    shopId: SHOP_ID,
+    role: 'owner',
+    designerId: null,
+  });
   state.publishable = ok(null);
   state.saved = ok(SAVED);
   state.events = [];

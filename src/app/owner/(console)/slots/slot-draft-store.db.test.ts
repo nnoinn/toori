@@ -6,7 +6,7 @@ import { afterAll, expect, it } from 'vitest';
 
 import { menus, shops, slots, slotWindows } from '@/db/schema';
 
-import { createTestShop, testSlot } from '../../../../../tests/db/fixtures';
+import { createTestShop, testSlot, ownerScope } from '../../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../../tests/db/test-db';
 import { selectBusyRanges, validateSlotDraft } from './slot-draft-store';
 
@@ -22,7 +22,7 @@ describeDb('매물 등록 ①② 검증 (실제 DB)', () => {
       const shop = await createTestShop(tx);
       const result = await validateSlotDraft(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         { menuId: shop.menuId, startAt: at('14:00') },
         now,
       );
@@ -49,7 +49,7 @@ describeDb('매물 등록 ①② 검증 (실제 DB)', () => {
           testSlot(shop, '16:00', '17:00', { status: 'cancelled' }),
         ]);
       const draft = (startAt: string) =>
-        validateSlotDraft(tx, shop.shopId, { menuId: shop.menuId, startAt }, now);
+        validateSlotDraft(tx, ownerScope(shop.shopId), { menuId: shop.menuId, startAt }, now);
 
       expect((await draft(at('10:30'))).ok).toBe(false);
       expect(await draft(at('11:30'))).toMatchObject({
@@ -90,7 +90,7 @@ describeDb('매물 등록 ①② 검증 (실제 DB)', () => {
         ]);
       await tx.insert(slots).values(testSlot(shop, '12:00', '13:00'));
       const draft = (startAt: string) =>
-        validateSlotDraft(tx, shop.shopId, { menuId: shop.menuId, startAt }, now);
+        validateSlotDraft(tx, ownerScope(shop.shopId), { menuId: shop.menuId, startAt }, now);
 
       expect(await draft(at('11:30'))).toMatchObject({ error: { code: 'SLOT_OVERLAP' } });
       expect(await draft(at('13:00'))).toMatchObject({ error: { code: 'SLOT_OVERLAP' } });
@@ -114,7 +114,7 @@ describeDb('매물 등록 ①② 검증 (실제 DB)', () => {
         .values([testSlot(shop, '10:00', '11:00'), testSlot(shop, '12:00', '13:00')])
         .returning();
       const draft = (startAt: string) =>
-        validateSlotDraft(tx, shop.shopId, { menuId: shop.menuId, startAt }, now, {
+        validateSlotDraft(tx, ownerScope(shop.shopId), { menuId: shop.menuId, startAt }, now, {
           excludeSlotId: mine.id,
         });
 
@@ -136,7 +136,7 @@ describeDb('매물 등록 ①② 검증 (실제 DB)', () => {
       await tx.insert(slots).values(testSlot(other, '10:00', '11:00'));
       const result = await validateSlotDraft(
         tx,
-        mine.shopId,
+        ownerScope(mine.shopId),
         { menuId: mine.menuId, startAt: at('10:00') },
         now,
       );
@@ -149,7 +149,7 @@ describeDb('매물 등록 ①② 검증 (실제 DB)', () => {
       const mine = await createTestShop(tx);
       const other = await createTestShop(tx);
       const draft = (menuId: string) =>
-        validateSlotDraft(tx, mine.shopId, { menuId, startAt: at('10:00') }, now);
+        validateSlotDraft(tx, ownerScope(mine.shopId), { menuId, startAt: at('10:00') }, now);
 
       expect(await draft(other.menuId)).toMatchObject({ error: { code: 'MENU_NOT_FOUND' } });
 
@@ -169,7 +169,7 @@ describeDb('매물 등록 ①② 검증 (실제 DB)', () => {
         businessHours: [{ weekday: 0, open: '10:00', close: '20:00' }],
       });
       const draft = (startAt: string) =>
-        validateSlotDraft(tx, shop.shopId, { menuId: shop.menuId, startAt }, now);
+        validateSlotDraft(tx, ownerScope(shop.shopId), { menuId: shop.menuId, startAt }, now);
 
       expect((await draft(at('10:00'))).ok).toBe(true);
       expect((await draft(at('19:00'))).ok).toBe(true);
@@ -188,7 +188,7 @@ describeDb('매물 등록 ①② 검증 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const draft = (startAt: unknown) =>
-        validateSlotDraft(tx, shop.shopId, { menuId: shop.menuId, startAt }, now);
+        validateSlotDraft(tx, ownerScope(shop.shopId), { menuId: shop.menuId, startAt }, now);
 
       expect(await draft('2026-10-31T02:00:00.000Z')).toMatchObject({ error: { code: 'PAST' } });
       // 14일 안(S-205)이면 받고, 지금(10/31 12:00)부터 14일을 30분 넘기면 막는다

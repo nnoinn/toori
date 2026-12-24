@@ -16,6 +16,9 @@ import { fail, type Result } from '@/lib/result';
 import type { DiscountRate } from '@/server/policy';
 import { lockShopRow } from '@/server/slots/same-time';
 
+import { ownDesignerCondition } from '@/server/auth';
+
+import type { ShopScope } from '../shop-scope';
 import { createSlotInDb, type SavedSlot } from './slot-create-store';
 import { RELIST_MESSAGES, relistDraftMessage, relistProblem } from './relist';
 
@@ -39,10 +42,10 @@ export type SlotForRelist = {
 
 const slotIdSchema = z.uuid();
 
-/** 그 샵의 매물 한 건과, 그 매물로 재등록한 새 매물. 다른 샵 매물이거나 id 모양이 아니면 null */
+/** 그 샵의 매물 한 건과, 그 매물로 재등록한 새 매물. 다른 샵 매물, 디자이너가 연 남의 매물, id 모양이 아니면 null */
 export async function selectSlotForRelist(
   db: Pick<Db, 'select'>,
-  shopId: string,
+  scope: ShopScope,
   slotId: string,
 ): Promise<SlotForRelist | null> {
   if (!slotIdSchema.safeParse(slotId).success) return null;
@@ -62,7 +65,13 @@ export async function selectSlotForRelist(
     })
     .from(slots)
     .leftJoin(relisted, eq(relisted.relistedFromSlotId, slots.id))
-    .where(and(eq(slots.id, slotId), eq(slots.shopId, shopId)))
+    .where(
+      and(
+        eq(slots.id, slotId),
+        eq(slots.shopId, scope.shopId),
+        ownDesignerCondition(scope, slots.designerId),
+      ),
+    )
     .limit(1);
   if (!row) return null;
   // status는 DB 제약(slots_status_check), 할인율은 저장할 때 선택지만 받는다
@@ -90,19 +99,19 @@ export function relistInput(slot: SlotForRelist) {
  */
 export async function relistSlotInDb(
   db: Pick<Db, 'transaction'>,
-  shopId: string,
+  scope: ShopScope,
   createdBy: string,
   slotId: string,
   now: Date,
 ): Promise<Result<SavedSlot>> {
   return db.transaction(async (tx) => {
-    await lockShopRow(tx, shopId);
-    const slot = await selectSlotForRelist(tx, shopId, slotId);
+    await lockShopRow(tx, scope.shopId);
+    const slot = await selectSlotForRelist(tx, scope, slotId);
     if (!slot) return fail('SLOT_NOT_FOUND', RELIST_MESSAGES.SLOT_NOT_FOUND);
     const problem = relistProblem(slot, now);
     if (problem) return fail(problem, RELIST_MESSAGES[problem]);
 
-    const created = await createSlotInDb(tx, shopId, createdBy, relistInput(slot), now, {
+    const created = await createSlotInDb(tx, scope, createdBy, relistInput(slot), now, {
       relistedFromSlotId: slot.id,
     });
     if (created.ok) return created;

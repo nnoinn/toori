@@ -5,9 +5,11 @@ import 'server-only';
 
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 
+import { selectVisibleDesigners } from '@/app/(customer)/(tabs)/shops/[shopId]/queries';
 import type { ShopMenuItem, SellerInfo } from '@/app/(customer)/(tabs)/shops/[shopId]/types';
 import { getDb } from '@/db';
 import { menus, shops } from '@/db/schema';
+import type { DesignerProfile } from '@/features/designer-profile/types';
 import { EMPTY_FILTERS } from '@/features/map/filters';
 import { shopImageUrl } from '@/features/map/slot-list/image-url';
 import { selectSlotPage } from '@/features/map/slot-list/queries';
@@ -17,7 +19,7 @@ import { selectShopImages } from '../images/shop-images-store';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
 
-/** 샵 정보 화면에서 고치지 않는 값(사진·메뉴·사업자 정보·링크·좌표)과 지금 매물 */
+/** 샵 정보 화면에서 고치지 않는 값(사진·메뉴·디자이너·사업자 정보·링크·좌표)과 지금 매물 */
 export type ShopPreviewBase = {
   shopId: string;
   sigunguCode: string;
@@ -27,8 +29,10 @@ export type ShopPreviewBase = {
   naverPlaceUrl: string | null;
   /** 대표 사진 먼저, 그다음 스타일 사진(공개 주소, 손님 화면과 같은 순서) */
   imageUrls: string[];
-  /** 숨기지 않은 메뉴를 원장님이 정한 순서대로 */
+  /** 숨기지 않은 메뉴를 원장님이 정한 순서대로. 메뉴판(#987)이 묶고 보여 주는 종류·소요 시간·추가 요금 옵션까지 */
   menus: ShopMenuItem[];
+  /** 숨기지 않은 디자이너를 원장님이 정한 순서대로(C-312). 없으면 손님 화면처럼 디자이너 칸이 없다 */
+  designers: DesignerProfile[];
   /** 판매자 정보 중 샵 정보 화면에서 고치지 않는 값. 주소·연락처는 입력 칸 값을 쓴다 */
   seller: Pick<SellerInfo, 'businessName' | 'representativeName' | 'businessRegistrationNumber'>;
   /** 로그인하지 않은 손님에게 지금 보이는 매물(시간대 포함, 시작이 가까운 순). 승인 전 샵은 빈 목록 */
@@ -58,7 +62,7 @@ export async function selectShopPreviewBase(
     .limit(1);
   if (!row) return null;
 
-  const [images, menuRows, page] = await Promise.all([
+  const [images, menuRows, designerRows, page] = await Promise.all([
     selectShopImages(db, shopId),
     // 손님 샵 프로필과 같은 조건: 숨긴 메뉴는 빼고 원장님이 정한 순서대로
     db
@@ -67,10 +71,15 @@ export async function selectShopPreviewBase(
         name: menus.name,
         listPrice: menus.listPrice,
         designerName: menus.designerName,
+        serviceType: menus.serviceType,
+        durationMinutes: menus.durationMinutes,
+        extraOptions: menus.extraOptions,
       })
       .from(menus)
       .where(and(eq(menus.shopId, shopId), isNull(menus.hiddenAt)))
       .orderBy(asc(menus.sortOrder), asc(menus.createdAt)),
+    // 손님 샵 프로필의 디자이너 칸과 같은 조회
+    selectVisibleDesigners(db, shopId),
     // 손님 샵 프로필의 지금 매물과 같은 조회(로그인하지 않은 손님 기준)
     selectSlotPage(db, {
       sigunguCode: row.sigunguCode,
@@ -95,6 +104,7 @@ export async function selectShopPreviewBase(
       .map((image) => shopImageUrl(image.storagePath))
       .filter((url): url is string => url !== null),
     menus: menuRows,
+    designers: designerRows,
     seller: {
       businessName: row.businessName,
       representativeName: row.representativeName,

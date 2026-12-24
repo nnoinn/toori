@@ -42,6 +42,15 @@ describe('입점 심사 목록 정렬 (#360 1번)', () => {
       '/admin/shops?status=all&sort=applied_old',
     );
   });
+
+  it('쪽을 넘겨도 거르기와 정렬을 지키고, 1쪽과 숫자가 아닌 쪽은 주소에 넣지 않는다(#1010)', () => {
+    expect(shopsHref({ filter: 'approved', sort: 'applied_new', page: 3 })).toBe(
+      '/admin/shops?status=approved&sort=applied_new&page=3',
+    );
+    expect(shopsHref({ filter: 'pending', page: 2 })).toBe('/admin/shops?page=2');
+    expect(shopsHref({ filter: 'pending', page: 1 })).toBe('/admin/shops');
+    expect(shopsHref({ filter: 'pending', page: Number('abc') })).toBe('/admin/shops');
+  });
 });
 
 describe('입점 심사 표시 모양', () => {

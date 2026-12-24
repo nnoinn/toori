@@ -1,0 +1,45 @@
+import { Suspense } from 'react';
+import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
+
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { OwnerSignOutButton } from '@/components/ui/owner-nav';
+import { LoadingCards } from '@/components/ui/state';
+import { getCurrentAccount } from '@/server/auth';
+
+import { ownerStartRedirect, START_TEXT } from './start-rules';
+
+export const metadata: Metadata = { title: START_TEXT.title };
+
+// 샵이 없는 원장님 쪽 계정의 화면 (S-415, #795). 스스로 나갔거나 내보내진 디자이너·매니저가 원장님 쪽에 들어오면 온다.
+// [내 샵 입점 신청하기](MEMBER-13)는 가입 화면이 이름·번호를 채워 주게 고치는 PR에서 여기에 더한다.
+// 로그인 확인은 <Suspense> 안에서 한다(기술 가이드 2장)
+export default function OwnerStartPage() {
+  return (
+    <Suspense fallback={<LoadingCards count={1} />}>
+      <OwnerStartContent />
+    </Suspense>
+  );
+}
+
+async function OwnerStartContent() {
+  const account = await getCurrentAccount();
+  const to = ownerStartRedirect(account);
+  if (to) redirect(to);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h1>{START_TEXT.title}</h1>
+        </CardTitle>
+        <p className="text-sm text-muted-foreground">{START_TEXT.description}</p>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4 text-sm">
+        <p className="font-medium">{START_TEXT.invite}</p>
+        <p className="text-muted-foreground">로그인한 계정: {account?.email}</p>
+        <OwnerSignOutButton variant="page" />
+      </CardContent>
+    </Card>
+  );
+}

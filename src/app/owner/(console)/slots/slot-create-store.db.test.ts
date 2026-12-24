@@ -6,7 +6,12 @@ import { afterAll, expect, it } from 'vitest';
 
 import { menus, slots } from '@/db/schema';
 
-import { createTestDesigner, createTestShop, testSlot } from '../../../../../tests/db/fixtures';
+import {
+  createTestDesigner,
+  createTestShop,
+  testSlot,
+  ownerScope,
+} from '../../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../../tests/db/test-db';
 import { createSlotInDb } from './slot-create-store';
 
@@ -51,7 +56,7 @@ describeDb('매물 등록 저장 (실제 DB)', () => {
 
       const result = await createSlotInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         shop.createdBy,
         { menuId: shop.menuId, startAt: at('14:00'), discountRate: 30, newCustomerOnly: true },
         now,
@@ -106,7 +111,7 @@ describeDb('매물 등록 저장 (실제 DB)', () => {
       const create = (discountRate: unknown) =>
         createSlotInDb(
           tx,
-          shop.shopId,
+          ownerScope(shop.shopId),
           shop.createdBy,
           { menuId: shop.menuId, startAt: at('14:00'), discountRate, newCustomerOnly: false },
           now,
@@ -123,7 +128,7 @@ describeDb('매물 등록 저장 (실제 DB)', () => {
       const startAt = '2026-11-05T05:00:00.000Z'; // 11/05(목) 14:00
       const result = await createSlotInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         shop.createdBy,
         { menuId: shop.menuId, startAt, discountRate: 20, newCustomerOnly: false },
         now,
@@ -143,7 +148,7 @@ describeDb('매물 등록 저장 (실제 DB)', () => {
       const create = (startAt: string) =>
         createSlotInDb(
           tx,
-          shop.shopId,
+          ownerScope(shop.shopId),
           shop.createdBy,
           { menuId: shop.menuId, startAt, discountRate: 20, newCustomerOnly: false },
           now,
@@ -165,8 +170,12 @@ describeDb('매물 등록 저장 (실제 DB)', () => {
         discountRate: 30,
         newCustomerOnly: false,
       };
-      expect((await createSlotInDb(tx, shop.shopId, shop.createdBy, input, now)).ok).toBe(true);
-      expect(await createSlotInDb(tx, shop.shopId, shop.createdBy, input, now)).toMatchObject({
+      expect(
+        (await createSlotInDb(tx, ownerScope(shop.shopId), shop.createdBy, input, now)).ok,
+      ).toBe(true);
+      expect(
+        await createSlotInDb(tx, ownerScope(shop.shopId), shop.createdBy, input, now),
+      ).toMatchObject({
         ok: false,
         error: { code: 'SLOT_OVERLAP' },
       });

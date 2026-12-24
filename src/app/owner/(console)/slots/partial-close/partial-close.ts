@@ -14,6 +14,7 @@ import { z } from 'zod';
 
 import { SLOT_START_STEP_MINUTES } from '@/server/policy';
 
+import type { ShopScope } from '../../shop-scope';
 import { rangesOverlap, type TimeRange } from '../slot-time';
 
 const MINUTE_MS = 60 * 1000;
@@ -132,11 +133,14 @@ export function planPartialClose(input: {
   designers: readonly PickedDesigner[];
   singles: readonly SingleListing[];
   windows: readonly WindowListing[];
+  /** 디자이너 계정이 부르는지(S-415). 디자이너를 정하지 않은 것은 건드리지 않고, 같이 든 시간대는 마감하지 않고 막기만 한다 */
+  ownOnly?: boolean;
 }): PartialClosePlan {
-  const { ranges, designers } = input;
+  const { ranges, designers, ownOnly = false } = input;
+  const affected = (designerId: string | null) =>
+    !(ownOnly && designerId === null) && designerAffected(designers, designerId);
   const hits = (item: TimeRange & { designerId: string | null }) =>
-    ranges.some((range) => rangesOverlap(range, item)) &&
-    designerAffected(designers, item.designerId);
+    ranges.some((range) => rangesOverlap(range, item)) && affected(item.designerId);
 
   const plan: PartialClosePlan = {
     closeSlots: [],
@@ -159,7 +163,7 @@ export function planPartialClose(input: {
   for (const window of input.windows) {
     const clipped = clipToWindow(ranges, window);
     if (clipped.length === 0) continue;
-    const menus = window.menus.filter((menu) => designerAffected(designers, menu.designerId));
+    const menus = window.menus.filter((menu) => affected(menu.designerId));
     if (menus.length === 0) continue;
     const existing = window.blocks ?? [];
     const existingFor = (menuDesigner: string | null) =>
@@ -172,21 +176,19 @@ export function planPartialClose(input: {
 
     for (const slot of window.inner) {
       const inBlocked = clipped.some((range) => rangesOverlap(range, slot));
-      if (inBlocked && designerAffected(designers, slot.designerId)) {
+      if (inBlocked && affected(slot.designerId)) {
         keep(toKept(slot, window.id), slot.state);
       }
     }
     // 막아 둔 시간과 이번에 막는 시간을 합쳐 모든 서비스가 시간대 시작~끝 내내 막히면 시간대를 마감한다
     const fullyBlocked = window.menus.every((menu) =>
       rangesCover(
-        [
-          ...existingFor(menu.designerId),
-          ...(designerAffected(designers, menu.designerId) ? clipped : []),
-        ],
+        [...existingFor(menu.designerId), ...(affected(menu.designerId) ? clipped : [])],
         window,
       ),
     );
-    if (fullyBlocked) {
+    // 디자이너는 다른 디자이너나 정하지 않은 서비스가 같이 든 시간대를 통째로 마감할 수 없다(S-415). 자기 서비스만 막는다
+    if (fullyBlocked && (!ownOnly || menus.length === window.menus.length)) {
       plan.closeWindows.push(window);
     } else {
       plan.blockWindows.push({
@@ -270,6 +272,18 @@ export const partialCloseSchema = z.object({
 });
 
 export type PartialCloseInput = z.input<typeof partialCloseSchema>;
+
+/**
+ * 이 계정이 마감할 디자이너 id. 원장님·매니저는 고른 대로(빈 목록이면 전체), 디자이너는 무엇을 보냈든 자기 디자이너만이다(S-415).
+ * 디자이너 계정인데 디자이너가 비어 있으면(DB가 막는다) null
+ */
+export function designersToClose(
+  scope: ShopScope,
+  designerIds: readonly string[],
+): readonly string[] | null {
+  if (scope.role !== 'designer') return designerIds;
+  return scope.designerId === null ? null : [scope.designerId];
+}
 
 /** 검사를 통과한 입력을 계산에 쓰는 모양으로. 디자이너는 겹치지 않게 */
 export function parsedRanges(input: z.output<typeof partialCloseSchema>): {

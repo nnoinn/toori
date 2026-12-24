@@ -43,6 +43,14 @@ describe('목록 탭과 주소', () => {
       `/admin/disputes?status=all&q=${encodeURIComponent('샘플')}&sort=handled_new`,
     );
   });
+
+  it('쪽을 넘기면 탭·검색어·정렬이 그대로 남고, 1쪽은 적지 않는다(#1010)', () => {
+    expect(disputesHref({ filter: 'resolved', query: 'T1', sort: 'received_old', page: 3 })).toBe(
+      '/admin/disputes?status=resolved&q=T1&sort=received_old&page=3',
+    );
+    expect(disputesHref({ filter: 'open', page: 2 })).toBe('/admin/disputes?page=2');
+    expect(disputesHref({ filter: 'open', page: 1 })).toBe('/admin/disputes');
+  });
 });
 
 describe('상태 이름', () => {
