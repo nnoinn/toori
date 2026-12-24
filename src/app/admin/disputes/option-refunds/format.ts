@@ -6,6 +6,11 @@ import { OPTION_REFUND_ANSWER_HOURS } from '@/server/policy/refund';
 /** 운영자 확인으로 넘어온 신청 목록. 이의제기처럼 처리해서(12/10) 이의제기 메뉴 안에 둔다 */
 export const OPTION_REFUNDS_PATH = '/admin/disputes/option-refunds';
 
+/** 신청 목록의 그 쪽을 여는 주소. 1쪽은 주소에 넣지 않는다 */
+export function optionRefundsHref(page: number): string {
+  return page > 1 ? `${OPTION_REFUNDS_PATH}?page=${page}` : OPTION_REFUNDS_PATH;
+}
+
 /** 예약 상세의 '옵션 환불 신청' 칸 */
 export const OPTION_REFUND_SECTION_ID = 'option-refund';
 

@@ -28,6 +28,11 @@ export function toPage(
   return { page, pageCount, offset: (page - 1) * ADMIN_PAGE_SIZE };
 }
 
+/** 주소에 적힌 쪽(1부터). 없거나 모양이 틀리면 1쪽. 목록이 둘 이상인 화면은 목록마다 다른 이름으로 적는다(#1010) */
+export function toPageNumber(value: string | undefined): number {
+  return /^[1-9]\d{0,5}$/.test(value ?? '') ? Number(value) : 1;
+}
+
 /** 검색어를 다듬는다. 없으면 빈 문자열 */
 export function toSearchQuery(value: string | undefined): string {
   return (value ?? '').trim().slice(0, 50);

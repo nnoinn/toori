@@ -10,6 +10,7 @@ import {
   reservationCodePattern,
   toListResult,
   toPage,
+  toPageNumber,
   toSearchQuery,
 } from './lookup';
 
@@ -48,6 +49,14 @@ describe('운영자 조회 공통 모양', () => {
     expect(toPage(45, 99)).toEqual({ page: 3, pageCount: 3, offset: 40 });
     expect(toPage(0, 5)).toEqual({ page: 1, pageCount: 1, offset: 0 });
     expect(toPage(45, 0)).toEqual({ page: 1, pageCount: 3, offset: 0 });
+  });
+
+  it('주소에 적힌 쪽: 없거나 모양이 틀리면 1쪽(#1010)', () => {
+    expect(toPageNumber('3')).toBe(3);
+    expect(toPageNumber('120')).toBe(120);
+    for (const wrong of [undefined, '', '0', '-1', '1.5', '2쪽', 'x', '9999999']) {
+      expect(toPageNumber(wrong), String(wrong)).toBe(1);
+    }
   });
 
   it('예약 상태 이름. 노쇼는 이용 완료보다 먼저 본다', () => {
