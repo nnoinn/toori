@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { LoaderCircle, X } from 'lucide-react';
@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/ui/state';
 
 import { ClearFiltersLink } from './clear-filters-link';
 import { KakaoMap } from './kakao-map';
+import { boundsAround } from './map-place';
 import { noSlotsText } from './no-slots-text';
 import { type SheetSize, useSheetDrag } from './sheet-drag';
 import { SlotList } from './slot-list/slot-list';
@@ -60,17 +61,26 @@ export function HomeExplorer({
   const dragging = drag.height !== null;
   const isDesktop = useIsDesktop();
   const [bounds, setBounds] = useState<MapBounds | null>(null);
+  const [mapFailed, setMapFailed] = useState(false);
+  // 지도를 열지 못하면 보이는 영역이 없으므로 가운데(고른 동네·내 위치) 둘레의 매물을 목록에 보여 준다.
+  // 렌더마다 새 객체면 끝없이 다시 불러온다
+  const { lat, lng } = center;
+  const around = useMemo(
+    () => (mapFailed ? boundsAround({ lat, lng }) : null),
+    [mapFailed, lat, lng],
+  );
+  const area = bounds ?? around;
   const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
   const search = useSearchParams().toString();
 
-  const home = useHomeSlots({ bounds, search, shopId: selectedShopId });
+  const home = useHomeSlots({ bounds: area, search, shopId: selectedShopId });
   const selectedShop = home.shops.find((shop) => shop.shopId === selectedShopId) ?? null;
   const slotCount = selectedShop
     ? selectedShop.slotCount
     : home.shops.reduce((sum, shop) => sum + shop.slotCount, 0);
   // 목록 화면은 동네 전체를 세고 지도는 보이는 영역만 세서 숫자가 다를 수 있다. 그래서 전체일 때 "지도에 보이는"을 붙인다
   const count = home.shopsReady
-    ? `${selectedShop ? '' : '지도에 보이는 '}매물 ${slotCount}개`
+    ? `${selectedShop || !bounds ? '' : '지도에 보이는 '}매물 ${slotCount}개`
     : home.status === 'loading'
       ? '매물 불러오는 중'
       : '매물';
@@ -114,6 +124,8 @@ export function HomeExplorer({
             setBounds(next);
             setSelectedShopId(null);
           }}
+          onFailed={() => setMapFailed(true)}
+          failedHelp="목록은 그대로 볼 수 있어요."
           onSelectShop={(shopId) => {
             setSelectedShopId(shopId);
             setSheet('half');
@@ -123,7 +135,7 @@ export function HomeExplorer({
         />
         <div className="absolute top-2 left-2 z-10 rounded-lg bg-background/90 shadow-sm">
           {/* 필터 창이 보이는 영역의 매물 수를 세고, 적용하면 고른 샵을 푼다 */}
-          <MapFilterContext value={{ bounds, onApply: () => setSelectedShopId(null) }}>
+          <MapFilterContext value={{ bounds: area, onApply: () => setSelectedShopId(null) }}>
             {header}
           </MapFilterContext>
         </div>
