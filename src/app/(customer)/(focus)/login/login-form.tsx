@@ -20,6 +20,7 @@ import {
   type LoginMode,
   nextForMode,
 } from './login-params';
+import { OpenInBrowserNotice } from './open-in-browser-notice';
 import { PROVIDER_ORDER, ProviderButton, type ProviderKey } from '@/components/ui/provider-button';
 
 const MODES: { mode: LoginMode; label: string }[] = [
@@ -268,6 +269,7 @@ export function LoginForm({
           {signedIn}
           {modeToggle}
           <div className="flex flex-col gap-2">{providers}</div>
+          <OpenInBrowserNotice />
         </>
       ) : (
         <>
@@ -277,6 +279,7 @@ export function LoginForm({
             {signedIn}
             {providers}
           </div>
+          <OpenInBrowserNotice />
         </>
       )}
 
