@@ -24,7 +24,7 @@ import { countActiveHolds } from './settlements/hold-queries';
 import { selectOutstandingPenalties } from './settlements/queries';
 import { DOC_WAIT_CARD, docWaitCountText, docWaitShopText } from './shops/doc-wait-format';
 import { countDocWaits, selectDocWaitShops } from './shops/doc-wait-queries';
-import { lastSlotText } from './shops/inactive/format';
+import { INACTIVE_SHOPS_PATH, lastSlotText } from './shops/inactive/format';
 import { selectInactiveShopsForHome } from './shops/inactive/queries';
 import { PRICE_RAISES_PATH, priceRaisedText } from './shops/price-raises/format';
 import { countPendingShops, selectPublishPausedShops } from './shops/queries';
@@ -373,7 +373,7 @@ async function InactiveShopsCard() {
   const more = total - shops.length;
   return (
     <LinkCard
-      href="/admin/shops/inactive"
+      href={INACTIVE_SHOPS_PATH}
       title="활동이 줄어든 샵"
       description={`${INACTIVE_SHOP_DAYS}일 넘게 새 매물이 없어요. 최근에 연락한 샵은 세지 않아요`}
     >

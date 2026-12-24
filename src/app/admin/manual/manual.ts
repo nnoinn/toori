@@ -262,7 +262,10 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
             shot: 'inactive-shops',
             height: 360,
             steps: [
-              { at: CHECK_BOX, text: '여러 곳에 보내려면 체크 칸으로 골라 한꺼번에 보내요.' },
+              {
+                at: CHECK_BOX,
+                text: '여러 곳에 보내려면 체크 칸으로 골라 한꺼번에 보내요. 샵이 많으면 표 아래 번호로 쪽을 넘기고, 쪽마다 골라서 보내요.',
+              },
               { at: '알림 보내기', text: '한 곳에 보낼 때는 그 줄의 [알림 보내기]를 눌러요.' },
               {
                 at: '연락함',
@@ -284,7 +287,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
             steps: [
               {
                 at: FIRST_ROW,
-                text: '할인가를 예전 정가와 견줘요. 예전 정가보다 싸지 않으면 빨간 글씨로 보여요. 이상하면 줄을 두 번 눌러 샵 상세로 가요.',
+                text: '할인가를 예전 정가와 견줘요. 예전 정가보다 싸지 않으면 빨간 글씨로 보여요. 이상하면 줄을 두 번 눌러 샵 상세로 가요. 건수가 많으면 표 아래 번호로 쪽을 넘겨요.',
               },
               { at: '네이버', text: '[네이버에서 보기]로 네이버에 올린 가격도 견줘 봐요.' },
               {
@@ -359,9 +362,12 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
               { at: '매물·예약 검색', text: '예약번호나 샵 이름으로 찾아요.' },
               {
                 at: '확인 필요',
-                text: '상태로 좁혀요. [확인 필요]는 시작이 지났는데 방문 처리를 하지 않은 예약이에요.',
+                text: '상태로 좁혀요. [확인 필요]는 환불 금액을 확인해야 하는 예약이에요.',
               },
-              { at: FIRST_ROW, text: '줄을 두 번 누르면 상세가 열려요.' },
+              {
+                at: FIRST_ROW,
+                text: '줄을 두 번 누르면 상세가 열려요. 목록이 길면 표 아래 번호로 쪽을 넘겨요.',
+              },
             ],
           },
         ],

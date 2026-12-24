@@ -5,7 +5,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { PriceRaise } from '@/server/admin/price-raises-store';
 
-import { priceChangeText, priceRaisedText, priceRaiseRowView, realDiscountText } from './format';
+import {
+  priceChangeText,
+  priceRaisedText,
+  priceRaiseRowView,
+  priceRaisesHref,
+  realDiscountText,
+} from './format';
 
 const NOW = new Date('2026-12-22T05:00:00Z');
 const ROW: PriceRaise = {
@@ -27,6 +33,11 @@ const ROW: PriceRaise = {
 };
 
 describe('정가 확인 문구 (A-113)', () => {
+  it('쪽 주소는 2쪽부터 쪽을 적는다(#1010)', () => {
+    expect(priceRaisesHref(1)).toBe('/admin/shops/price-raises');
+    expect(priceRaisesHref(2)).toBe('/admin/shops/price-raises?page=2');
+  });
+
   it('정가가 바뀐 모양은 "예전 → 지금"이고, 첫 화면 카드에는 오른 금액만 적는다', () => {
     expect(priceChangeText(ROW)).toBe('30,000원 → 40,000원');
     expect(priceRaisedText(ROW)).toBe('+10,000원');

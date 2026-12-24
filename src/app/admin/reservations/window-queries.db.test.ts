@@ -24,6 +24,7 @@ import {
   testSlot,
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
+import { ADMIN_PAGE_SIZE } from '../lookup';
 import { selectAdminWindowDetail, selectAdminWindows } from './window-queries';
 
 const kst = (dateTime: string) => new Date(`${dateTime}+09:00`);
@@ -193,7 +194,7 @@ describeDb('운영자 시간대 매물 목록 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const { name, shop, ids } = await seedWindows(tx);
       const list = await selectAdminWindows(tx, { filter: 'all', query: name, now: NOW });
-      expect(list.hasMore).toBe(false);
+      expect(list).toMatchObject({ total: list.rows.length, page: 1, pageCount: 1 });
       expect(list.rows.map((row) => [row.windowId, row.state, row.menuCount])).toEqual([
         [ids.closed, 'closed', 1],
         [ids.scheduled, 'scheduled', 2],
@@ -287,14 +288,50 @@ describeDb('운영자 시간대 매물 목록 (실제 DB)', () => {
         now: NOW,
       });
       expect(found.rows.map((row) => row.windowId)).toEqual([ids.full]);
-      const everyone = await selectAdminWindows(tx, { filter: 'published', query: '', now: NOW });
-      expect(everyone.rows.find((row) => row.windowId === ids.elsewhere)).toMatchObject({
+      // 테스트 DB에 다른 시간대가 있어도 되게 모든 쪽을 읽는다
+      const read = (page: number) =>
+        selectAdminWindows(tx, { filter: 'published', query: '', now: NOW, page });
+      const first = await read(1);
+      const everyone = [...first.rows];
+      for (let page = 2; page <= first.pageCount; page += 1) {
+        everyone.push(...(await read(page)).rows);
+      }
+      expect(everyone.find((row) => row.windowId === ids.elsewhere)).toMatchObject({
         shopId: other.shopId,
         state: 'published',
         bookedCount: 0,
         holdingCount: 0,
       });
-      expect(everyone.rows.some((row) => row.windowId === ids.full)).toBe(true);
+      expect(everyone.some((row) => row.windowId === ids.full)).toBe(true);
+    });
+  });
+
+  it('20건씩 쪽으로 나눠 끝까지 준다. 시작 시각이 모두 같아도 겹치거나 빠지지 않고, 전체 수는 상태·검색에 맞는 것만 센다(#1010)', async () => {
+    await withRollback(async (tx) => {
+      const name = `시간대 쪽 ${crypto.randomUUID().slice(0, 8)}`;
+      const shop = await createTestShop(tx, { status: 'approved', name });
+      const count = 2 * ADMIN_PAGE_SIZE + 1;
+      const made: string[] = [];
+      for (let i = 0; i < count; i += 1) {
+        made.push(
+          await addWindow(tx, shop, { start: '2026-11-01T14:00:00', end: '2026-11-01T17:00:00' }),
+        );
+      }
+      // 같은 샵의 마감한 시간대와 다른 샵의 게시중은 세지 않는다
+      const window = { start: '2026-11-01T14:00:00', end: '2026-11-01T17:00:00' };
+      await addWindow(tx, shop, { ...window, status: 'closed' });
+      await addWindow(tx, await createTestShop(tx, { status: 'approved' }), window);
+
+      const read = (page: number) =>
+        selectAdminWindows(tx, { filter: 'published', query: name, now: NOW, page });
+      const pages = [await read(1), await read(2), await read(3)];
+      expect(pages.map((page) => page.rows.length)).toEqual([ADMIN_PAGE_SIZE, ADMIN_PAGE_SIZE, 1]);
+      expect(pages[1]).toMatchObject({ total: count, page: 2, pageCount: 3 });
+      expect(pages.flatMap((page) => page.rows.map((row) => row.windowId))).toEqual(
+        made.toSorted(),
+      );
+      // 없는 쪽을 달라고 하면 마지막 쪽이다
+      expect(await read(99)).toEqual(pages[2]);
     });
   });
 
@@ -306,7 +343,7 @@ describeDb('운영자 시간대 매물 목록 (실제 DB)', () => {
           query: `없는 샵 ${crypto.randomUUID()}`,
           now: NOW,
         }),
-      ).toEqual({ rows: [], hasMore: false });
+      ).toEqual({ rows: [], total: 0, page: 1, pageCount: 1 });
     });
   });
 

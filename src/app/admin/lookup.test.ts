@@ -1,14 +1,12 @@
-// 운영자 조회 화면이 같이 쓰는 검색·목록·표시 모양 (W18). 검색어 다듬기, 검색 패턴, 목록 자르기, 예약 상태 이름을 본다.
+// 운영자 조회 화면이 같이 쓰는 검색·목록·표시 모양 (W18). 검색어 다듬기, 검색 패턴, 쪽 나누기, 예약 상태 이름을 본다.
 
 import { describe, expect, it } from 'vitest';
 
 import {
-  ADMIN_LIST_LIMIT,
   ADMIN_PAGE_SIZE,
   containsPattern,
   labelReservation,
   reservationCodePattern,
-  toListResult,
   toPage,
   toPageNumber,
   toSearchQuery,
@@ -24,15 +22,6 @@ describe('운영자 조회 공통 모양', () => {
   it('검색 패턴은 % _ \\ 를 글자 그대로 찾는다', () => {
     expect(containsPattern('샘플')).toBe('%샘플%');
     expect(containsPattern('10%_a\\b')).toBe('%10\\%\\_a\\\\b%');
-  });
-
-  it('목록은 최대 줄 수까지 자르고 더 있는지 알려 준다', () => {
-    const rows = Array.from({ length: ADMIN_LIST_LIMIT + 1 }, (_, i) => i);
-    expect(toListResult(rows)).toEqual({ rows: rows.slice(0, ADMIN_LIST_LIMIT), hasMore: true });
-    expect(toListResult([1, 2])).toEqual({ rows: [1, 2], hasMore: false });
-    // 딱 최대 줄 수면 더 없다
-    const exact = rows.slice(0, ADMIN_LIST_LIMIT);
-    expect(toListResult(exact)).toEqual({ rows: exact, hasMore: false });
   });
 
   it('예약번호 검색은 화면에 보이는 하이픈·공백을 빼고 숫자로 찾는다(11/22)', () => {
