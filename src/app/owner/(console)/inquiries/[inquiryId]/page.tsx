@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { InquiryDetail, InquiryDetailSkeleton } from '@/components/ui/inquiry-detail';
 import { EmptyState, ErrorState } from '@/components/ui/state';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureMemberPage } from '@/server/auth';
 import { getMyInquiry, INQUIRY_ERRORS } from '@/server/inquiries';
 
 import { OwnerPage } from '../../owner-page';
@@ -31,7 +31,7 @@ export default function OwnerInquiryPage({ params }: { params: Params }) {
 
 async function OwnerInquiryContent({ params }: { params: Params }) {
   const { inquiryId } = await params;
-  await ensureOwnerPage(ownerInquiryPath(inquiryId));
+  await ensureMemberPage(ownerInquiryPath(inquiryId));
   const result = await getMyInquiry(inquiryId);
   if (!result.ok) {
     if (result.error.code === 'INQUIRY_NOT_FOUND') return <InquiryNotFound />;

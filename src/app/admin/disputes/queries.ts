@@ -26,11 +26,11 @@ import {
 import { optionRejectedAt } from '@/server/refunds/option-refund-conditions';
 
 import {
-  ADMIN_LIST_LIMIT,
+  ADMIN_PAGE_SIZE,
   containsPattern,
-  type ListResult,
+  type PageResult,
   reservationCodePattern,
-  toListResult,
+  toPage,
 } from '../lookup';
 import { defaultDisputeSort, type DisputeFilter, type DisputeSort } from './format';
 
@@ -60,12 +60,32 @@ const ORDER: Record<DisputeSort, SQL[]> = {
   handled_new: [sql`${disputes.handledAt} desc nulls last`, desc(disputes.id)],
 };
 
-/** 이의제기 목록. 검색어는 예약번호·샵 이름·손님 이름·닉네임 */
+/** 이의제기 목록 한 쪽(20건, #1010). 검색어는 예약번호·샵 이름·손님 이름·닉네임 */
 export async function selectDisputes(
   db: DbReader,
-  input: { filter: DisputeFilter; query: string; sort?: DisputeSort },
-): Promise<ListResult<DisputeRow>> {
+  input: { filter: DisputeFilter; query: string; sort?: DisputeSort; page?: number },
+): Promise<PageResult<DisputeRow>> {
   const pattern = containsPattern(input.query);
+  const where = and(
+    input.filter === 'all' ? undefined : eq(disputes.status, input.filter),
+    input.query
+      ? or(
+          ilike(reservations.code, reservationCodePattern(input.query)),
+          ilike(shops.name, pattern),
+          ilike(customers.name, pattern),
+          ilike(customers.nickname, pattern),
+        )
+      : undefined,
+  );
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(disputes)
+    .innerJoin(reservations, eq(reservations.id, disputes.reservationId))
+    .innerJoin(slots, eq(slots.id, reservations.slotId))
+    .innerJoin(shops, eq(shops.id, slots.shopId))
+    .innerJoin(customers, eq(customers.id, reservations.customerId))
+    .where(where);
+  const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const rows = await db
     .select({
       disputeId: disputes.id,
@@ -86,31 +106,23 @@ export async function selectDisputes(
     .innerJoin(slots, eq(slots.id, reservations.slotId))
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .innerJoin(customers, eq(customers.id, reservations.customerId))
-    .where(
-      and(
-        input.filter === 'all' ? undefined : eq(disputes.status, input.filter),
-        input.query
-          ? or(
-              ilike(reservations.code, reservationCodePattern(input.query)),
-              ilike(shops.name, pattern),
-              ilike(customers.name, pattern),
-              ilike(customers.nickname, pattern),
-            )
-          : undefined,
-      ),
-    )
+    .where(where)
     .orderBy(...ORDER[input.sort ?? defaultDisputeSort(input.filter)])
-    .limit(ADMIN_LIST_LIMIT + 1);
+    .limit(ADMIN_PAGE_SIZE)
+    .offset(offset);
   // DB의 check 제약이 정해 둔 값만 허용한다
-  return toListResult(
-    rows.map((row) => ({
+  return {
+    rows: rows.map((row) => ({
       ...row,
       channel: row.channel as DisputeChannel,
       type: row.type as DisputeType,
       status: row.status as DisputeStatus,
       outcome: row.outcome as DisputeOutcome | null,
     })),
-  );
+    total,
+    page,
+    pageCount,
+  };
 }
 
 /** 상세 */

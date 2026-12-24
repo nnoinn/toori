@@ -3,11 +3,29 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ maintenance: null as string | null, notice: null as unknown }));
+const state = vi.hoisted(() => ({
+  maintenance: null as string | null,
+  notice: null as unknown,
+  broken: [] as ('maintenance' | 'notice')[],
+}));
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/home' }));
-vi.mock('@/server/maintenance', () => ({ getMaintenanceBanner: async () => state.maintenance }));
-vi.mock('@/server/notices', () => ({ getBannerNotice: async () => state.notice }));
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  usePathname: () => '/home',
+}));
+vi.mock('server-only', () => ({}));
+vi.mock('@/server/maintenance', () => ({
+  getMaintenanceBanner: async () => {
+    if (state.broken.includes('maintenance')) throw new Error('점검을 못 읽음');
+    return state.maintenance;
+  },
+}));
+vi.mock('@/server/notices', () => ({
+  getBannerNotice: async () => {
+    if (state.broken.includes('notice')) throw new Error('공지를 못 읽음');
+    return state.notice;
+  },
+}));
 
 const { NoticeBannerSlot } = await import('./notice-banner-slot');
 
@@ -18,6 +36,7 @@ const html = async (bleed?: 'right') =>
 beforeEach(() => {
   state.maintenance = null;
   state.notice = null;
+  state.broken = [];
 });
 
 describe('NoticeBannerSlot', () => {
@@ -47,5 +66,16 @@ describe('NoticeBannerSlot', () => {
     expect(await html()).not.toContain('border-image');
     state.maintenance = '결제 점검 중이에요';
     expect(await html('right')).toContain('border-image');
+  });
+
+  it('읽다가 실패하면 그 띠만 빠지고 화면은 그대로 열린다(3-1, 12/24)', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    state.notice = NOTICE;
+    state.broken = ['maintenance'];
+    expect(await html()).toContain(NOTICE.title);
+    state.broken = ['maintenance', 'notice'];
+    expect(await html()).toBe('');
+    expect(log).toHaveBeenCalledTimes(3);
+    log.mockRestore();
   });
 });

@@ -73,6 +73,8 @@ export type DashboardWindow = {
   newCustomerOnly: boolean;
   /** 올린 서비스(메뉴 순서)와 할인율. 정가·메뉴 id는 할인율 수정 창이 쓴다 */
   menus: { menuId: string; name: string; listPrice: number; discountRate: number }[];
+  /** 디자이너 계정에게만 true: 다른 디자이너나 정하지 않은 서비스가 같이 들어 있어 수정·마감 대신 부분 마감만 한다(S-415) */
+  shared: boolean;
   /** 원장님이 마감했을 때 손님이 결제 중이라 남긴 칸(시작 순). 결제가 끝나거나 칸이 닫히면 빠진다. 없으면 [] */
   keptSlots: KeptSlotSummary[];
 };

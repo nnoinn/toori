@@ -29,6 +29,21 @@ export function menuDesigners(
   return [...found].map(([id, name]) => ({ id, name }));
 }
 
+/**
+ * 부분 마감이 서버에 보낼 디자이너 id. [전체]면 빈 목록이고, 서버는 빈 목록을 '모든 디자이너'로 받는다.
+ * 고른 이름이 하나라도 지금 목록에 없으면 null이다. 화면을 떠난 사이 이름을 바꾸거나 숨기면 고른 이름만 남는데,
+ * 그대로 거르면 빈 목록이 되어 샵 전체가 마감된다(#1034 원-2). 부른 쪽은 디자이너를 다시 고르게 한다
+ */
+export function pickedDesignerIds(
+  designers: readonly { id: string; name: string }[],
+  picked: DesignerPick,
+): string[] | null {
+  if (picked === null) return [];
+  const names = new Set(designers.map((item) => item.name));
+  if (picked.length === 0 || picked.some((name) => !names.has(name))) return null;
+  return designers.filter((item) => picked.includes(item.name)).map((item) => item.id);
+}
+
 /** 고른 디자이너로 보이는 서비스를 거른다. 이름이 빈 서비스는 늘 남긴다 */
 export function filterByDesigners<T extends Named>(menus: readonly T[], picked: DesignerPick): T[] {
   if (picked === null) return [...menus];

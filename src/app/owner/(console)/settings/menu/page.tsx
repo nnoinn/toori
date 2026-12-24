@@ -8,6 +8,7 @@ import { ensureOwnerPage } from '@/server/auth';
 import { isServiceTypeOf } from '@/server/policy';
 
 import { OwnerPage } from '../../owner-page';
+import { selectDesigners } from '../designers/designer-store';
 import { MenuManager } from './menu-manager';
 import { getMenuPhotoReader } from './menu-photo-reader';
 import { selectMenus, selectShopCategory } from './menu-store';
@@ -36,9 +37,10 @@ async function MenuContent() {
   // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
   const auth = await ensureOwnerPage(PAGE_PATH);
   const db = getDb();
-  const [category, menus] = await Promise.all([
+  const [category, menus, designers] = await Promise.all([
     selectShopCategory(db, auth.shopId),
     selectMenus(db, auth.shopId),
+    selectDesigners(db, auth.shopId),
   ]);
   if (!category) return <ErrorState description="샵을 찾을 수 없어요" />;
   // 업종을 바꾸면 메뉴를 초기화한다(10/29 결정). 예전 업종의 메뉴는 숨겨 둔 채 목록과 '숨긴 메뉴'에서 뺀다
@@ -47,6 +49,10 @@ async function MenuContent() {
       shopId={auth.shopId}
       category={category}
       menus={menus.filter((menu) => isServiceTypeOf(category, menu.serviceType))}
+      // 숨긴 디자이너는 고를 수 없다(S-414). 사진·소개는 창에 필요 없어서 넘기지 않는다
+      designers={designers.flatMap(({ id, name, title, hidden }) =>
+        hidden ? [] : [{ id, name, title }],
+      )}
       photoReadable={getMenuPhotoReader() !== null}
     />
   );

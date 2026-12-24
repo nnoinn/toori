@@ -1,13 +1,14 @@
 // 탈퇴 30일 뒤 개인정보 지우기 저장과 조회(#154 본문 4장, 0023)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 차례와 실패 처리는 withdrawal-erase.test.ts가 본다.
 
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, gte } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import {
   accountWithdrawals,
   businessDocWaits,
   customers,
+  designers,
   inquiries,
   menus,
   owners,
@@ -230,6 +231,76 @@ describeDb('탈퇴 30일 뒤 개인정보 지우기 저장 (실제 DB)', () => {
         .from(accountWithdrawals)
         .where(eq(accountWithdrawals.id, owner.withdrawalId));
       expect(withdrawal.erasedAt).toEqual(NOW);
+    });
+  });
+
+  it('원장님: 디자이너(숨긴 디자이너 포함)의 사진 파일을 지울 목록에 넣고 사진·소개를 비운다. 이름·직급과 다른 샵의 디자이너는 그대로(DESIGNER-12)', async () => {
+    await withRollback(async (tx) => {
+      const owner = await withdrawOwner(tx, daysAgo(31));
+      const other = await createTestShop(tx);
+      const photoOf = (shopId: string, file: string) => `${shopId}/designers/${file}.jpg`;
+      await tx.insert(designers).values([
+        {
+          shopId: owner.shopId,
+          name: '탈퇴 가',
+          title: '실장',
+          intro: '커트를 오래 했어요',
+          photoPath: photoOf(owner.shopId, 'a'),
+          sortOrder: 100,
+        },
+        {
+          shopId: owner.shopId,
+          name: '탈퇴 나',
+          intro: '숨긴 디자이너예요',
+          photoPath: photoOf(owner.shopId, 'b'),
+          sortOrder: 101,
+          hiddenAt: daysAgo(40),
+        },
+        // 사진 없이 소개만 있는 디자이너: 지울 파일은 없고 소개는 비운다
+        { shopId: owner.shopId, name: '탈퇴 다', intro: '사진이 없어요', sortOrder: 102 },
+        {
+          shopId: other.shopId,
+          name: '다른 샵',
+          intro: '그대로예요',
+          photoPath: photoOf(other.shopId, 'c'),
+          sortOrder: 100,
+        },
+      ]);
+
+      const files = await eraseOwnerData(tx, {
+        withdrawalId: owner.withdrawalId,
+        ownerId: owner.ownerId,
+        now: NOW,
+      });
+
+      expect([...files.shopImagePaths].sort()).toEqual([
+        photoOf(owner.shopId, 'a'),
+        photoOf(owner.shopId, 'b'),
+      ]);
+      const read = (shopId: string) =>
+        tx
+          .select({
+            name: designers.name,
+            title: designers.title,
+            intro: designers.intro,
+            photoPath: designers.photoPath,
+          })
+          .from(designers)
+          .where(and(eq(designers.shopId, shopId), gte(designers.sortOrder, 100)))
+          .orderBy(asc(designers.sortOrder));
+      expect(await read(owner.shopId)).toEqual([
+        { name: '탈퇴 가', title: '실장', intro: null, photoPath: null },
+        { name: '탈퇴 나', title: null, intro: null, photoPath: null },
+        { name: '탈퇴 다', title: null, intro: null, photoPath: null },
+      ]);
+      expect(await read(other.shopId)).toEqual([
+        {
+          name: '다른 샵',
+          title: null,
+          intro: '그대로예요',
+          photoPath: photoOf(other.shopId, 'c'),
+        },
+      ]);
     });
   });
 

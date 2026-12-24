@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { getDb } from '@/db';
 import { formatWon } from '@/lib/format';
 import { getRequestNow } from '@/lib/request-time';
+import type { SearchValue } from '@/lib/search-params';
 import { formatKstDateTime } from '@/lib/time';
 import { selectPriceRaises } from '@/server/admin/price-raises-store';
 import { ensureAdminPage } from '@/server/auth';
@@ -16,13 +17,14 @@ import { OPTION_REFUNDS_PATH } from './disputes/option-refunds/format';
 import { countOptionRefundReviews } from './disputes/option-refunds/queries';
 import { selectOpenDisputeSummary } from './disputes/queries';
 import { countOpenInquiries } from './inquiries/queries';
+import { MetricsSection, MetricsSkeleton } from './metrics/metrics-section';
 import { countOpenReports } from './reports/queries';
 import { countPaymentIssues } from './payment-issues/queries';
 import { countActiveHolds } from './settlements/hold-queries';
 import { selectOutstandingPenalties } from './settlements/queries';
 import { DOC_WAIT_CARD, docWaitCountText, docWaitShopText } from './shops/doc-wait-format';
 import { countDocWaits, selectDocWaitShops } from './shops/doc-wait-queries';
-import { lastSlotText } from './shops/inactive/format';
+import { INACTIVE_SHOPS_PATH, lastSlotText } from './shops/inactive/format';
 import { selectInactiveShopsForHome } from './shops/inactive/queries';
 import { PRICE_RAISES_PATH, priceRaisedText } from './shops/price-raises/format';
 import { countPendingShops, selectPublishPausedShops } from './shops/queries';
@@ -42,8 +44,13 @@ const PRICE_RAISES_SHOWN = 3;
 // 입점 승인(A-101) 대기, 결제·환불 확인(#373 ①), 확인 중인 이의제기(A-104), 넘어온 옵션 환불 신청(S-111 ③), 정산 보류(#373 ②), 미수 패널티(A-105),
 // 게시 멈춘 샵(#373 ④), 확인 중인 신고(A-111), 활동이 줄어든 샵(A-112), 등록증 가리기 대기(A-115 #907),
 // 정가 확인(A-113). 예약 작업 경고와 알림 확인은 모든 운영자 화면 위쪽에 따로 뜬다.
+// 그 아래에 최근 7일·30일 핵심 지표(A-106)를 둔다(/admin?days=30).
 // 고객 정보는 읽지 않아서 열람 기록은 남기지 않는다. 관리자가 아니면 404(<Suspense> 안에서 확인). PC 기준
-export default function AdminHomePage() {
+export default function AdminHomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ days?: SearchValue }>;
+}) {
   return (
     <main className="flex flex-1 flex-col gap-4 p-6">
       <h1 className="text-xl font-bold">운영자 화면</h1>
@@ -85,6 +92,9 @@ export default function AdminHomePage() {
           <PriceRaisesCard />
         </Suspense>
       </div>
+      <Suspense fallback={<MetricsSkeleton />}>
+        <MetricsSection searchParams={searchParams} />
+      </Suspense>
     </main>
   );
 }
@@ -363,7 +373,7 @@ async function InactiveShopsCard() {
   const more = total - shops.length;
   return (
     <LinkCard
-      href="/admin/shops/inactive"
+      href={INACTIVE_SHOPS_PATH}
       title="활동이 줄어든 샵"
       description={`${INACTIVE_SHOP_DAYS}일 넘게 새 매물이 없어요. 최근에 연락한 샵은 세지 않아요`}
     >

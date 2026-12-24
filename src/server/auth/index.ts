@@ -16,6 +16,7 @@ export {
 } from './account-store';
 export { type CurrentAccount, getCurrentAccount } from './current-account';
 export { canHandleDesigner, type DesignerScope, ownDesignerCondition } from './designer-scope';
+export { type OwnerProfile, readOwnerProfile } from './owner-profile';
 export {
   ensureAdminPage,
   ensureCustomerPage,

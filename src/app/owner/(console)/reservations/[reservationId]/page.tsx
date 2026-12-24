@@ -11,7 +11,7 @@ import { EmptyState, LoadingCards } from '@/components/ui/state';
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { formatKst, formatKstTime } from '@/lib/time';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureMemberPage } from '@/server/auth';
 import { getPaymentPauseLabel } from '@/server/maintenance';
 import { getAgreedCancelStatus } from '@/server/refunds/agreed-cancel';
 import { getOptionRefundRequest } from '@/server/refunds/option-refund-request';
@@ -66,18 +66,20 @@ export default function OwnerReservationPage({ params }: { params: Params }) {
 async function ReservationContent({ params }: { params: Params }) {
   const { reservationId } = await params;
   const validId = isUuid(reservationId);
-  // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
-  const auth = await ensureOwnerPage(validId ? `/owner/reservations/${reservationId}` : '/owner');
-  const reservation = await selectOwnerReservation(getDb(), auth.shopId, reservationId);
+  // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다.
+  // 디자이너는 자기 디자이너의 예약만 연다. 원장님 사정 취소·합의 후 취소와 [다시 열기]는 원장님에게만 보인다(S-415 권한 표)
+  const auth = await ensureMemberPage(validId ? `/owner/reservations/${reservationId}` : '/owner');
+  const reservation = await selectOwnerReservation(getDb(), auth, reservationId);
   if (!reservation) return <NotFound />;
 
+  const isOwner = auth.role === 'owner';
   const now = await getRequestNow();
   const view = reservationView(reservation, now);
   // 합의 후 취소 요청 상태(가장 최근 요청)와 요청할 수 있는지. 읽지 못하면 카드에 안내를 보여준다.
   // 결제 점검 문구는 돈이 움직이는 버튼(원장님 사정 취소·옵션을 빼는 방문 완료) 자리에 보여준다
   // 손님이 옵션을 고른 예약만 옵션 환불 신청이 있을 수 있다(S-111 ③). 읽지 못하면 카드를 두지 않는다(방문 완료 창이 다시 읽는다)
   const [agreedCancel, paymentPause, optionRefund] = await Promise.all([
-    getAgreedCancelStatus(reservation.id),
+    isOwner ? getAgreedCancelStatus(reservation.id) : null,
     getPaymentPauseLabel(),
     reservation.chosenOptions.length > 0 ? getOptionRefundRequest(reservation.id) : null,
   ]);
@@ -85,7 +87,7 @@ async function ReservationContent({ params }: { params: Params }) {
   const summary = visitSummary(reservation);
   // 원장님 사정으로 취소한 예약이면 시작 전까지 같이 마감된 매물을 다시 열 수 있다(S-110 [다시 열기], #787)
   const reopen =
-    view === 'cancelled'
+    isOwner && view === 'cancelled'
       ? await readSameTimeReopen(getDb(), {
           reservationId: reservation.id,
           shopId: auth.shopId,
@@ -143,14 +145,16 @@ async function ReservationContent({ params }: { params: Params }) {
         />
       ) : null}
 
-      <ReservationCancelCard
-        reservationId={reservation.id}
-        summary={summary}
-        canCancel={view === 'upcoming' || view === 'needsVisit'}
-        ownerFaultAllowed={view === 'upcoming'}
-        agreedCancel={agreedCancel.ok ? agreedCancel.data : null}
-        paymentPause={paymentPause}
-      />
+      {isOwner ? (
+        <ReservationCancelCard
+          reservationId={reservation.id}
+          summary={summary}
+          canCancel={view === 'upcoming' || view === 'needsVisit'}
+          ownerFaultAllowed={view === 'upcoming'}
+          agreedCancel={agreedCancel?.ok ? agreedCancel.data : null}
+          paymentPause={paymentPause}
+        />
+      ) : null}
 
       <div className="grid gap-4 md:grid-cols-2">
         <BookerCard reservation={reservation} />

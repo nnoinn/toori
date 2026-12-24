@@ -14,6 +14,9 @@ import type { BusinessHours } from '@/db/schema/shops';
 import { fail, ok, type Result } from '@/lib/result';
 import { type ExtraOption, isServiceTypeOf, type ShopCategory } from '@/server/policy';
 
+import { ownDesignerCondition } from '@/server/auth';
+
+import type { ShopScope } from '../shop-scope';
 import {
   checkBusinessHours,
   checkStart,
@@ -120,18 +123,19 @@ export async function selectBusyRanges(
 
 /**
  * ①② 고른 값을 검증한다. 권한·입점 승인은 부른 쪽이 먼저 확인한다.
- * 메뉴: 그 샵의 숨기지 않은 메뉴이고 지금 업종의 서비스 종류 → 시작 시각: 단위·지금 이후·고를 수 있는 범위 안
+ * 메뉴: 그 샵의 숨기지 않은 메뉴(디자이너는 자기 메뉴만, S-415)이고 지금 업종의 서비스 종류 → 시작 시각: 단위·지금 이후·고를 수 있는 범위 안
  * (14일, 게시중 매물을 고칠 때는 48시간) → 영업시간 안(입력한 요일만) → 시간 겹침
  */
 export async function validateSlotDraft(
   db: Db,
-  shopId: string,
+  scope: ShopScope,
   input: unknown,
   now: Date,
   options: DraftOptions = {},
 ): Promise<Result<SlotDraft>> {
   const parsed = draftSchema.safeParse(input);
   if (!parsed.success) return fail('INVALID_INPUT', '메뉴와 시작 시각을 골라 주세요');
+  const { shopId } = scope;
 
   const [shop, [menu]] = await Promise.all([
     selectSlotShop(db, shopId),
@@ -149,7 +153,12 @@ export async function validateSlotDraft(
       })
       .from(menus)
       .where(
-        and(eq(menus.id, parsed.data.menuId), eq(menus.shopId, shopId), isNull(menus.hiddenAt)),
+        and(
+          eq(menus.id, parsed.data.menuId),
+          eq(menus.shopId, shopId),
+          isNull(menus.hiddenAt),
+          ownDesignerCondition(scope, menus.designerId),
+        ),
       ),
   ]);
   if (!shop || !menu || !isServiceTypeOf(shop.category, menu.serviceType)) {

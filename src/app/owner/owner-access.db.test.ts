@@ -30,6 +30,7 @@ import {
 import { saveBusinessInfo } from './(console)/settings/business/actions';
 import {
   hideDesigner,
+  saveDesignerServices,
   previewHideDesigner,
   reorderDesigners,
   saveDesigner,
@@ -62,6 +63,7 @@ import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  ownerScope,
   type TestShop,
   testSlot,
 } from '../../../tests/db/fixtures';
@@ -216,7 +218,7 @@ async function snapshotOf(tx: TestTx, shop: ShopData) {
 }
 
 /**
- * 샵 id를 받는 원장님 서버 함수 28개(docs/security-review.md 3장). target 샵의 id와 그 샵의 메뉴·매물·사진 id로 부른다.
+ * 샵 id를 받는 원장님 서버 함수 29개(docs/security-review.md 3장). target 샵의 id와 그 샵의 메뉴·매물·사진 id로 부른다.
  * 값은 막지 않았다면 실제로 그 샵을 바꿀 값이다
  */
 function shopCalls(target: ShopData) {
@@ -252,6 +254,10 @@ function shopCalls(target: ShopData) {
     previewHideDesigner: () => previewHideDesigner(shopId, designerId),
     hideDesigner: () => hideDesigner(shopId, designerId, 'close'),
     showDesigner: () => showDesigner(shopId, designerId),
+    saveDesignerServices: () =>
+      saveDesignerServices(shopId, designerId, [
+        { menuId, listPrice: '30000', durationMinutes: 60 },
+      ]),
     savePayoutAccount: () =>
       savePayoutAccount(shopId, {
         bankCode: '088',
@@ -295,7 +301,7 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
   });
   afterAll(closeTestDb);
 
-  it('다른 샵 id로 샵 id를 받는 서버 함수 28개를 부르면 모두 FORBIDDEN이고 그 샵은 하나도 바뀌지 않는다', async () => {
+  it('다른 샵 id로 샵 id를 받는 서버 함수 29개를 부르면 모두 FORBIDDEN이고 그 샵은 하나도 바뀌지 않는다', async () => {
     await withRollback(async (tx) => {
       flow.db = tx;
       flow.now = NOW;
@@ -374,18 +380,26 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
       const db = getDb();
 
       // 화면은 로그인한 원장님의 샵 id(ensureOwnerPage)로 읽는다
-      expect(await selectOwnerReservation(db, mine.shopId, other.reservationId)).toBeNull();
-      expect(await selectSlotForEdit(db, mine.shopId, other.slotId)).toBeNull();
-      expect(await selectSlotForRelist(db, mine.shopId, other.cancelledSlotId)).toBeNull();
+      expect(
+        await selectOwnerReservation(db, ownerScope(mine.shopId), other.reservationId),
+      ).toBeNull();
+      expect(await selectSlotForEdit(db, ownerScope(mine.shopId), other.slotId)).toBeNull();
+      expect(
+        await selectSlotForRelist(db, ownerScope(mine.shopId), other.cancelledSlotId),
+      ).toBeNull();
 
       // 같은 id를 그 샵 원장님이 열면 보인다(id가 틀려서 못 찾은 것이 아니다)
-      expect(await selectOwnerReservation(db, other.shopId, other.reservationId)).toMatchObject({
+      expect(
+        await selectOwnerReservation(db, ownerScope(other.shopId), other.reservationId),
+      ).toMatchObject({
         id: other.reservationId,
       });
-      expect(await selectSlotForEdit(db, other.shopId, other.slotId)).toMatchObject({
+      expect(await selectSlotForEdit(db, ownerScope(other.shopId), other.slotId)).toMatchObject({
         id: other.slotId,
       });
-      expect(await selectSlotForRelist(db, other.shopId, other.cancelledSlotId)).toMatchObject({
+      expect(
+        await selectSlotForRelist(db, ownerScope(other.shopId), other.cancelledSlotId),
+      ).toMatchObject({
         id: other.cancelledSlotId,
       });
     });
@@ -404,6 +418,19 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
       signIn(mine.createdBy, 'owner');
       const results = await callAll({
         saveMenu: () => saveMenu(shopId, other.menuId, MENU_INPUT),
+        // 내 메뉴에 다른 샵의 디자이너를 고르면 막힌다(S-414, DESIGNER-11)
+        saveMenuWithOtherDesigner: () =>
+          saveMenu(shopId, null, {
+            ...MENU_INPUT,
+            designer: { kind: 'pick', id: other.designerId },
+          }),
+        saveMenuToOtherDesigner: () =>
+          saveMenu(shopId, mine.menuId, {
+            ...MENU_INPUT,
+            designer: { kind: 'pick', id: other.designerId },
+          }),
+        saveMenusWithOtherDesigner: () =>
+          saveMenus(shopId, [{ ...MENU_INPUT, designer: { kind: 'pick', id: other.designerId } }]),
         setMenuHidden: () => setMenuHidden(shopId, other.menuId, true),
         reorderMenus: () => reorderMenus(shopId, [mine.menuId, other.menuId]),
         saveDesigner: () =>
@@ -417,6 +444,15 @@ describeDb('원장님 화면 권한 점검 (X-102, 실제 DB)', () => {
         previewHideDesigner: () => previewHideDesigner(shopId, other.designerId),
         hideDesigner: () => hideDesigner(shopId, other.designerId, 'close'),
         showDesigner: () => showDesigner(shopId, other.designerId),
+        // 디자이너 더하기 흐름(S-414): 다른 샵 메뉴를 고르기, 다른 샵 디자이너에게 메뉴를 붙이기
+        pickOtherShopMenu: () =>
+          saveDesignerServices(shopId, mine.designerId, [
+            { menuId: other.menuId, listPrice: '30000', durationMinutes: 60 },
+          ]),
+        pickForOtherShopDesigner: () =>
+          saveDesignerServices(shopId, other.designerId, [
+            { menuId: mine.menuId, listPrice: '30000', durationMinutes: 60 },
+          ]),
         deleteShopImage: () => deleteShopImage(shopId, other.imageId),
         reorderStyleImages: () => reorderStyleImages(shopId, [mine.imageId, other.imageId]),
         setShopImageMenu: () => setShopImageMenu(shopId, other.imageId, null),

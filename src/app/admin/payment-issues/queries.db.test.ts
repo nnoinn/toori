@@ -8,6 +8,7 @@ import { recordAdminAction } from '@/server/admin/action-store';
 import { REFUND_REVIEW_CHECK_ACTION } from '@/server/admin/payment-issues-store';
 
 import {
+  createManyTestReservations,
   createTestCustomer,
   createTestReservation,
   createTestShop,
@@ -16,6 +17,7 @@ import {
   testSlot,
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
+import { ADMIN_PAGE_SIZE } from '../lookup';
 import {
   countPaymentIssues,
   selectRefundReviews,
@@ -78,6 +80,111 @@ function refundRow(
 
 describeDb('운영자 결제·환불 확인 조회 (실제 DB)', () => {
   afterAll(closeTestDb);
+
+  it('세 목록 모두 20건씩 쪽으로 나눠 끝까지 준다. 시각이 모두 같아도 겹치거나 빠지지 않는다(#1010)', async () => {
+    await withRollback(async (tx) => {
+      // 다른 줄이 없는 2001년으로 넣어서, 기준 시각이 있는 두 목록은 전체 수까지 정확히 본다
+      const createdAt = new Date('2001-01-01T09:00:00+09:00');
+      const cutoff = new Date('2001-01-02T09:00:00+09:00');
+      const reviewsBefore = (await selectRefundReviews(tx)).total;
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const count = 2 * ADMIN_PAGE_SIZE + 1;
+      const reserved = await createManyTestReservations(tx, shop, customerId, count);
+      const stuck = await tx
+        .insert(orders)
+        .values(
+          reserved.map((row) => ({
+            paymentId: `test_${crypto.randomUUID()}`,
+            slotId: row.slotId,
+            customerId,
+            salePrice: 14_000,
+            amount: 14_000,
+            refundPolicyVersion: 'test',
+            refundPolicyAgreedAt: createdAt,
+            status: 'pending',
+            createdAt,
+          })),
+        )
+        .returning({ id: orders.id });
+      const common = { penaltyRate: 30, refundAmount: 9_800, penaltyAmount: 4_200, createdAt };
+      const cancels = await tx
+        .insert(refunds)
+        .values(
+          reserved.map((row) => ({
+            ...common,
+            orderId: row.orderId,
+            reservationId: row.id,
+            reason: 'customer_cancel',
+            status: 'requested',
+          })),
+        )
+        .returning({ id: refunds.id });
+      const reviews = await tx
+        .insert(refunds)
+        .values(
+          reserved.map((row) => ({
+            ...common,
+            orderId: row.orderId,
+            reservationId: null,
+            reason: 'auto_cancel',
+            status: 'done',
+            processedAt: createdAt,
+            reviewReason: '금액이 달라요',
+          })),
+        )
+        .returning({ id: refunds.id });
+
+      const lists = [
+        {
+          name: '정리되지 않은 주문',
+          ids: stuck.map((row) => row.id),
+          total: count,
+          read: async (page: number) => {
+            const { rows, ...rest } = await selectStuckOrders(tx, { createdBefore: cutoff, page });
+            return { ...rest, ids: rows.map((row) => row.orderId) };
+          },
+        },
+        {
+          name: '끝나지 않은 환불',
+          ids: cancels.map((row) => row.id),
+          total: count,
+          read: async (page: number) => {
+            const { rows, ...rest } = await selectStuckCancels(tx, {
+              requestedBefore: cutoff,
+              page,
+            });
+            return { ...rest, ids: rows.map((row) => row.refundId) };
+          },
+        },
+        {
+          // 기준 시각이 없는 목록이라 다른 테스트의 환불이 뒤에 올 수 있다
+          name: '금액 확인이 필요한 환불',
+          ids: reviews.map((row) => row.id),
+          total: reviewsBefore + count,
+          read: async (page: number) => {
+            const { rows, ...rest } = await selectRefundReviews(tx, page);
+            return { ...rest, ids: rows.map((row) => row.refundId) };
+          },
+        },
+      ];
+      for (const list of lists) {
+        const pages = [await list.read(1), await list.read(2), await list.read(3)];
+        expect(
+          pages.map((page) => [page.page, page.total]),
+          list.name,
+        ).toEqual([1, 2, 3].map((page) => [page, list.total]));
+        expect(pages[0].ids).toHaveLength(ADMIN_PAGE_SIZE);
+        expect(pages[1].ids).toHaveLength(ADMIN_PAGE_SIZE);
+        expect(pages.flatMap((page) => page.ids).slice(0, count), list.name).toEqual(
+          list.ids.toSorted(),
+        );
+        const last = await list.read(9999);
+        expect(last.page, list.name).toBe(last.pageCount);
+        expect(last.ids.length, list.name).toBeGreaterThan(0);
+      }
+    });
+  });
 
   it('기준 시각: 주문은 60분, 환불은 30분 전', () => {
     expect(stuckSince(NOW)).toEqual({
