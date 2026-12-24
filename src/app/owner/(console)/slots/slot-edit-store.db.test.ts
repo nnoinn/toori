@@ -68,7 +68,7 @@ describeDb('매물 마감 (실제 DB)', () => {
         await closeSlotInDb(tx, ownerScope(shop.shopId), published.id, 'other_channel', now),
       ).toEqual({
         ok: true,
-        data: null,
+        data: { reason: 'other_channel' },
       });
       expect(await slotRow(tx, published.id)).toMatchObject({
         status: 'closed',
@@ -174,7 +174,12 @@ describeDb('매물 수정 (실제 DB)', () => {
       );
       expect(result).toEqual({
         ok: true,
-        data: { slotId: slot.id, salePrice: 23450, publishAt: null },
+        data: {
+          slotId: slot.id,
+          salePrice: 23450,
+          publishAt: null,
+          changed: ['menu', 'startAt', 'newCustomerOnly'],
+        },
       });
       expect(await slotRow(tx, slot.id)).toMatchObject({
         startAt: at('10:30'),

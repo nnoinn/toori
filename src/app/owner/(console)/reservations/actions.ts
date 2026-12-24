@@ -21,6 +21,7 @@ import {
   reopenSameTimeAfterOwnerFault,
   type SameTimeReopenState,
 } from '@/server/slots/same-time';
+import { recordShopActions } from '@/server/shop-actions';
 import { recordVisit } from '@/server/visits/record-visit';
 import type { RecordedVisit, VisitResult } from '@/server/visits/types';
 
@@ -103,7 +104,7 @@ export async function readOwnerFaultReopen(
 
 /**
  * 원장님 사정 취소 뒤 같이 마감된 매물을 다시 열고, 그 시간대에서 막아 둔 시간을 푼다(S-110, SAME-05·07).
- * 내 샵 예약이고 시작 전일 때 한 번만 연다(두 번 눌러도 한 번).
+ * 내 샵 예약이고 시작 전일 때 한 번만 연다(두 번 눌러도 한 번). 열었을 때만 샵 작업 기록(reservation.reopen)이 남는다(MEMBER-18).
  * 화면을 새로 받지는 않는다: 예약 상세 카드는 연 결과를 그 자리에 보여 주고, 취소를 마친 창은 연 뒤 예약 상세를 다시 받는다
  */
 export async function reopenOwnerFaultSameTime(
@@ -115,8 +116,19 @@ export async function reopenOwnerFaultSameTime(
   const shopId = auth.data.shopId;
   const now = await getRequestNow();
   return ok(
-    await getDb().transaction((tx) =>
-      reopenSameTimeAfterOwnerFault(tx, { reservationId, shopId, now }),
-    ),
+    await getDb().transaction(async (tx) => {
+      const result = await reopenSameTimeAfterOwnerFault(tx, { reservationId, shopId, now });
+      if (result.status === 'reopened') {
+        const { slotCount, windowCount } = result;
+        await recordShopActions(tx, { ...auth.data, role: 'owner' }, [
+          {
+            action: 'reservation.reopen',
+            targetId: reservationId,
+            detail: { slotCount, windowCount },
+          },
+        ]);
+      }
+      return result;
+    }),
   );
 }

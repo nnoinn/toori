@@ -84,7 +84,10 @@ describeDb('시간대 매물 할인율 저장 (실제 DB)', () => {
         { windowId, rates: [{ menuId: shop.menuId, discountRate: 50 }] },
         now,
       );
-      expect(result).toEqual({ ok: true, data: { changed: 1 } });
+      expect(result).toEqual({
+        ok: true,
+        data: { windowId, changedMenuIds: [shop.menuId] },
+      });
       expect(await menuOf(tx, windowId)).toEqual({ discountRate: 50, salePrice: 10000 });
       const [kept] = await tx
         .select({ discountRate: slots.discountRate, salePrice: slots.salePrice })
@@ -188,7 +191,10 @@ describeDb('디자이너 계정의 시간대 할인율 (실제 DB, S-415)', () =
 
       await tx.delete(slotWindowMenus).where(eq(slotWindowMenus.menuId, other.id));
       expect(await menuOf(tx, windowId)).toEqual({ discountRate: 30, salePrice: 14000 });
-      expect(await change()).toEqual({ ok: true, data: { changed: 1 } });
+      expect(await change()).toEqual({
+        ok: true,
+        data: { windowId, changedMenuIds: [shop.menuId] },
+      });
       expect(await menuOf(tx, windowId)).toEqual({ discountRate: 10, salePrice: 18000 });
     });
   });
