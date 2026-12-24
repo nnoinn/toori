@@ -2,8 +2,13 @@
 
 import { useState, useTransition } from 'react';
 
+import { unstable_rethrow } from 'next/navigation';
+
 import { selectRegion } from './location-actions';
 import { RegionBrowser } from './region-browser';
+
+/** 서버에 닿지 못했을 때(인터넷 끊김 등). 동네는 쿠키에 저장한다 */
+const SAVE_FAILED_MESSAGE = '저장하지 못했어요. 잠시 후 다시 시도해 주세요';
 
 type RegionPickerProps = {
   /** 지금 고른 동네 코드. 표시만 한다 */
@@ -22,12 +27,18 @@ export function RegionPicker({ selectedCode, onSelected }: RegionPickerProps) {
     setError(null);
     setPendingCode(code);
     startTransition(async () => {
-      const result = await selectRegion(code);
-      if (!result.ok) {
-        setError(result.error.message);
-        return;
+      try {
+        const result = await selectRegion(code);
+        if (!result.ok) {
+          setError(result.error.message);
+          return;
+        }
+        onSelected?.();
+      } catch (caught) {
+        // 인터넷이 끊기는 등 서버에 닿지 못하면 화면 전체가 오류로 바뀌지 않게 여기서 잡는다(#1012)
+        unstable_rethrow(caught);
+        setError(SAVE_FAILED_MESSAGE);
       }
-      onSelected?.();
     });
   }
 
@@ -38,12 +49,8 @@ export function RegionPicker({ selectedCode, onSelected }: RegionPickerProps) {
         onPick={(region) => handleSelect(region.code)}
         disabled={isPending}
         pendingCode={isPending ? pendingCode : null}
+        failed={error && pendingCode ? { code: pendingCode, message: error } : null}
       />
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
     </div>
   );
 }

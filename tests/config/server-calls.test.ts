@@ -15,12 +15,6 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 /** 아직 잡지 않는 화면(12/24에 셌다). 담당자가 3-1 점검에서 고치고 그 줄을 지운다. 새로 더하지 않는다 */
 const TO_FIX: readonly string[] = [
-  // 손님 화면(정찬형, #1012)
-  'src/app/(customer)/(tabs)/me/consent-switch.tsx',
-  'src/app/(customer)/(tabs)/me/profile-form.tsx',
-  'src/app/(customer)/(tabs)/reservations/[reservationId]/cancel-reservation.tsx',
-  'src/features/map/region-picker.tsx',
-  'src/features/map/use-my-location.ts',
   // 원장님 화면(정민석)
   'src/app/owner/join/owner-join-form.tsx',
   'src/app/owner/(console)/account/profile/profile-form.tsx',
