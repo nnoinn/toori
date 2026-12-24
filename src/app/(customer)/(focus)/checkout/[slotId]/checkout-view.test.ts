@@ -1,4 +1,4 @@
-// 예약 확인(J10) 그리기를 서버가 그린 HTML로 본다(#1012 41번)
+// 예약 확인(J10) 그리기를 서버가 그린 HTML로 본다(#1012 37·40·41번)
 
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -17,7 +17,7 @@ vi.mock('@/server/payments/checkout', () => ({
 vi.mock('@/server/coupons/coupons', () => ({ getMyCoupons: vi.fn() }));
 vi.mock('@/app/(customer)/(tabs)/me/actions', () => ({ updateMyPhone: vi.fn() }));
 
-const { CheckoutView } = await import('./checkout-view');
+const { CheckoutView, HoldEnded } = await import('./checkout-view');
 
 const SLOT_ID = '00000000-0000-4000-8000-000000000001';
 const OPTIONS = [
@@ -94,5 +94,25 @@ describe('CheckoutView', () => {
     // 옵션 4칸(묶음의 '고르지 않음'과 두 기장, 따로 고르는 클리닉), 쿠폰 2칸('쓰지 않음'과 쿠폰), 필수 동의 2칸
     expect(inputs).toHaveLength(8);
     for (const input of inputs) expect(input).toMatch(/autocomplete="off"/i);
+  });
+});
+
+describe('HoldEnded', () => {
+  const ended = (reservationId: string | null) =>
+    renderToStaticMarkup(createElement(HoldEnded, { slotId: SLOT_ID, reservationId }));
+
+  it('이 매물을 이미 예약했으면(다른 탭에서 결제, 결제 뒤 [뒤로]) 다시 예약하라고 하지 않고 그 예약 상세로 보낸다', () => {
+    const shownHtml = ended('r1');
+    expect(shownHtml).toContain('이미 예약한 매물이에요');
+    expect(shownHtml).toContain('href="/reservations/r1"');
+    expect(shownHtml).toContain('예약 상세 보기');
+    expect(shownHtml).not.toContain(`href="/slots/${SLOT_ID}"`);
+  });
+
+  it('예약하지 않았으면 지금처럼 매물 화면에서 다시 예약하라고 한다', () => {
+    const shownHtml = ended(null);
+    expect(shownHtml).toContain('결제할 수 있는 상태가 아니에요');
+    expect(shownHtml).toContain(`href="/slots/${SLOT_ID}"`);
+    expect(shownHtml).not.toContain('/reservations/');
   });
 });

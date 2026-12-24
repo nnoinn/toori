@@ -61,6 +61,27 @@ test('결제하면 예약이 확정되고 내 예약에 보이며, 24시간 넘�
   const detail = page.getByRole('link', { name: '예약 상세 보기' });
   const detailHref = await detail.getAttribute('href');
   expect(detailHref).toMatch(/^\/reservations\/[^/]+$/);
+
+  // 3-1. 결제를 마친 뒤 [뒤로] 와도 다시 결제하지 않고 이 예약으로 이어진다(#1012 40번).
+  // PC는 Next.js가 지난 예약 확인을 체크한 그대로 되살려서 [결제하기]를 누르면 바뀌고, 폰은 결제 페이지에서 돌아오듯 다시 불러와 바로 보인다
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/checkout/${slotId}$`));
+  const reserved = page.getByText('이미 예약한 매물이에요', { exact: true });
+  const payAgain = page.getByRole('button', { name: /결제하기$/ });
+  await expect(reserved.or(payAgain)).toBeVisible();
+  if (await payAgain.isVisible()) await payAgain.click();
+  await expect(reserved).toBeVisible();
+  await expect(page.getByRole('link', { name: '예약 상세 보기' })).toHaveAttribute(
+    'href',
+    detailHref!,
+  );
+  expect(paymentWindow.requests, '다시 결제하지 않는다').toHaveLength(1);
+  // 같은 주소를 다른 탭에서 열어도 다시 예약하라고 하지 않고 이 예약으로 보낸다(#1012 37번)
+  const otherTab = await context.newPage();
+  await otherTab.goto(`/checkout/${slotId}`);
+  await expect(otherTab.getByText('이미 예약한 매물이에요', { exact: true })).toBeVisible();
+  await otherTab.close();
+
   await page.goto('/reservations');
   await expect(page.locator(`a[href="${detailHref}"]`).first()).toBeVisible();
 
