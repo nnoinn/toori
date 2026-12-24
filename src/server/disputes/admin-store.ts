@@ -76,8 +76,7 @@ export async function readDisputeToResolve(
     })
     .from(disputes)
     .innerJoin(reservations, eq(reservations.id, disputes.reservationId))
-    .where(eq(disputes.id, disputeId))
-    .for('update', { of: [disputes, reservations] });
+    .where(eq(disputes.id, disputeId));
   if (!row) return null;
   // DB의 check 제약이 정해진 값만 허용한다
   return {

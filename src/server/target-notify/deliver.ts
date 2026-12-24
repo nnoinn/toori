@@ -33,7 +33,8 @@ export async function deliverTargetNotification(
   db: Db,
   input: { adminId: string; notice: TargetNotifyInput; userIds: string[]; sendId: string },
 ): Promise<{ sendId: string; count: number; pushCount: number } | null> {
-  const { adminId, notice, userIds, sendId } = input;
+  const { adminId, notice, userIds } = input;
+  const sendId = crypto.randomUUID();
   const message = targetNotifyMessage(notice);
   const onlyAccountId = notice.accountIds?.length === 1 ? notice.accountIds[0] : null;
   const sending = db.transaction(async (tx) => {

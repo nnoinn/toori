@@ -104,7 +104,6 @@ export async function reviewShop(
     .where(
       and(
         eq(shops.id, input.shopId),
-        eq(shops.status, 'pending'),
         rejected ? undefined : docNotDeleted,
         rejected ? undefined : not(docIsWaiting(tx)),
       ),
