@@ -157,7 +157,7 @@ export async function validateSlotDraft(
           eq(menus.id, parsed.data.menuId),
           eq(menus.shopId, shopId),
           isNull(menus.hiddenAt),
-          ownDesignerCondition(scope, menus.designerId),
+          ownDesignerCondition({ ...scope, role: 'owner' }, menus.designerId),
         ),
       ),
   ]);

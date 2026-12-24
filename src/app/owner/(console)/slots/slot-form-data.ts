@@ -66,7 +66,7 @@ export async function selectSlotFormData(
         (menu) =>
           !menu.hidden &&
           isServiceTypeOf(shop.category, menu.serviceType) &&
-          canHandleDesigner(scope, menu.designerId),
+          canHandleDesigner({ ...scope, role: 'owner' }, menu.designerId),
       )
       .map((menu) => ({
         id: menu.id,

@@ -66,7 +66,7 @@ export async function updateWindowRatesInDb(
     // 디자이너는 자기 서비스만 든 시간대만 고친다. 자기 서비스가 없으면 마감했는지도 알려 주지 않는다(S-415, 마감과 같은 규칙)
     const problem = windowCloseProblem(
       current.map((menu) => menu.designerId),
-      scope,
+      { ...scope, role: 'owner' },
     );
     if (problem) return failWith(problem);
     if (!window) return failWith('WINDOW_CLOSED');

@@ -234,7 +234,7 @@ export async function selectDashboardWindows(
         listPrice: menu.listPrice,
         discountRate: menu.discountRate,
       })),
-      shared: menus.length < allMenus.length,
+      shared: menus.length > allMenus.length,
       keptSlots: keptByWindow.get(row.id) ?? [],
     };
   });

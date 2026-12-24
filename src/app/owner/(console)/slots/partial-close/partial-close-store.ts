@@ -165,7 +165,7 @@ export async function previewPartialCloseInDb(
   const plan = planPartialClose({
     ranges,
     designers: picked,
-    ownOnly: scope.role === 'designer',
+    ownOnly: false,
     singles: singleRows.map(({ status, holdExpiresAt, ...row }) => ({
       ...row,
       state: stateOf({ status, holdExpiresAt }),
