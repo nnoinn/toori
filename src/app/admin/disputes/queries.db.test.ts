@@ -6,6 +6,7 @@ import { afterAll, expect, it } from 'vitest';
 import { adminProfiles, customers, disputes, shops } from '@/db/schema';
 
 import {
+  createManyTestReservations,
   createTestCustomer,
   createTestReservation,
   createTestShop,
@@ -13,6 +14,7 @@ import {
   type TestShop,
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
+import { ADMIN_PAGE_SIZE } from '../lookup';
 import { selectDisputeDetail, selectDisputes, selectOpenDisputeSummary } from './queries';
 
 const unique = (prefix: string) => `${prefix}${crypto.randomUUID().slice(0, 8)}`;
@@ -129,6 +131,62 @@ describeDb('운영자 이의제기 조회 (실제 DB)', () => {
         customerId: older.customerId,
         customerName: '테스트 고객',
       });
+    });
+  });
+
+  it('20건씩 쪽으로 나눠 끝까지 준다. 받은 시각이 모두 같아도 정렬마다 겹치거나 빠지지 않고, 전체 수는 탭·검색에 맞는 것만 센다(#1010)', async () => {
+    await withRollback(async (tx) => {
+      const shopName = unique('쪽이의샵');
+      const shop = await createTestShop(tx, { status: 'approved', name: shopName });
+      const { customerId } = await createTestCustomer(tx);
+      const count = 2 * ADMIN_PAGE_SIZE + 1;
+      const reserved = await createManyTestReservations(tx, shop, customerId, count);
+      const rows = await tx
+        .insert(disputes)
+        .values(
+          reserved.map((row) => ({
+            reservationId: row.id,
+            type: 'no_show',
+            content: '같은 시각',
+            status: 'open',
+            channel: 'app',
+            receivedAt: at(2, '09:00'),
+          })),
+        )
+        .returning({ id: disputes.id });
+      // 같은 샵의 결론 난 것과 다른 샵의 확인 중은 세지 않는다
+      await addDispute(tx, shop, '11:00', '12:00', {
+        receivedAt: at(2, '09:00'),
+        status: 'resolved',
+        outcome: 'no_change',
+        handledBy: await createTestUser(tx),
+        handledAt: at(3, '09:00'),
+      });
+      const other = await createTestShop(tx, { status: 'approved', name: unique('다른샵') });
+      await addDispute(tx, other, '11:00', '12:00', { receivedAt: at(2, '09:00') });
+      const ids = rows.map((row) => row.id).toSorted();
+
+      for (const [sort, expected] of [
+        ['received_old', ids],
+        ['received_new', ids.toReversed()],
+        ['handled_new', ids.toReversed()],
+      ] as const) {
+        const read = (page: number) =>
+          selectDisputes(tx, { filter: 'open', query: shopName, sort, page });
+        const pages = [await read(1), await read(2), await read(3)];
+        expect(pages.map((page) => page.rows.length)).toEqual([
+          ADMIN_PAGE_SIZE,
+          ADMIN_PAGE_SIZE,
+          1,
+        ]);
+        expect(pages[1]).toMatchObject({ total: count, page: 2, pageCount: 3 });
+        expect(
+          pages.flatMap((page) => page.rows.map((row) => row.disputeId)),
+          sort,
+        ).toEqual(expected);
+        // 없는 쪽을 달라고 하면 마지막 쪽이다(마지막 쪽의 건을 모두 처리한 뒤에도 빈 목록이 아니다)
+        expect(await read(99)).toEqual(pages[2]);
+      }
     });
   });
 

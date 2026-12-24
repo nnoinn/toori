@@ -18,6 +18,7 @@ import {
 } from '@/db/schema';
 import type { ShopReviewResult } from '@/db/schema/shops';
 
+import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
 import { defaultShopSort, type ShopSort } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -25,9 +26,6 @@ type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 /** 목록 탭. 주소 ?status= 값. ai_auto는 지금 신청을 AI가 자동 승인한 샵(상태와 상관없이, A-115) */
 export const REVIEW_FILTERS = ['pending', 'rejected', 'approved', 'ai_auto', 'all'] as const;
 export type ReviewFilter = (typeof REVIEW_FILTERS)[number];
-
-/** 한 번에 보여줄 최대 개수. MVP는 샵 수가 적어서 페이지를 나누지 않는다 */
-const LIST_LIMIT = 200;
 
 export type ShopReviewRow = {
   shopId: string;
@@ -42,29 +40,44 @@ export type ShopReviewRow = {
   aiResult: ShopReviewResult | null;
 };
 
-/** 정렬(#360 1번). 심사 순은 아직 심사하지 않은 샵(심사 시각 없음)을 뒤에 둔다 */
+/**
+ * 정렬(#360 1번). 심사 순은 아직 심사하지 않은 샵(심사 시각 없음)을 뒤에 둔다.
+ * 시각이 같아도 쪽을 넘길 때 겹치거나 빠지지 않게 마지막은 늘 샵 id로 정한다
+ */
 const SHOP_ORDER: Record<ShopSort, SQL[]> = {
   applied_old: [asc(shops.appliedAt), asc(shops.id)],
   applied_new: [desc(shops.appliedAt), asc(shops.id)],
   reviewed_new: [sql`${shops.reviewedAt} desc nulls last`, desc(shops.appliedAt), asc(shops.id)],
 };
 
+/** 지금 신청(신청 시각이 같은 줄)의 심사만 붙인다. 다시 신청하면 지난 심사는 붙지 않는다. 신청마다 심사는 한 줄이다(DB unique) */
+const currentReview = and(
+  eq(shopReviews.shopId, shops.id),
+  eq(shopReviews.appliedAt, shops.appliedAt),
+);
+
 /**
- * 입점 심사 목록. sort가 없으면 거르기마다 기본 정렬(defaultShopSort): 승인 대기는 오래 기다린 순(신청 시각 오래된 것부터),
+ * 입점 심사 목록 한 쪽(20곳, #1010). sort가 없으면 거르기마다 기본 정렬(defaultShopSort): 승인 대기는 오래 기다린 순(신청 시각 오래된 것부터),
  * 반려·승인은 최근 심사 순, 전체는 최근 신청 순
  */
 export async function selectShopsForReview(
   db: DbReader,
   filter: ReviewFilter,
   sort: ShopSort = defaultShopSort(filter),
-): Promise<ShopReviewRow[]> {
+  requestedPage = 1,
+): Promise<PageResult<ShopReviewRow>> {
   const where: SQL | undefined =
     filter === 'all'
       ? undefined
       : filter === 'ai_auto'
         ? eq(shopReviews.result, 'auto_approved')
         : eq(shops.status, filter);
-  const order = SHOP_ORDER[sort];
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(shops)
+    .leftJoin(shopReviews, currentReview)
+    .where(where);
+  const { page, pageCount, offset } = toPage(total, requestedPage);
   const rows = await db
     .select({
       shopId: shops.id,
@@ -78,16 +91,18 @@ export async function selectShopsForReview(
       aiResult: shopReviews.result,
     })
     .from(shops)
-    // 지금 신청(신청 시각이 같은 줄)의 심사만 붙인다. 다시 신청하면 지난 심사는 붙지 않는다
-    .leftJoin(
-      shopReviews,
-      and(eq(shopReviews.shopId, shops.id), eq(shopReviews.appliedAt, shops.appliedAt)),
-    )
+    .leftJoin(shopReviews, currentReview)
     .where(where)
-    .orderBy(...order)
-    .limit(LIST_LIMIT);
-  // DB의 check 제약이 3가지 상태만 허용한다
-  return rows.map((row) => ({ ...row, status: row.status as ShopStatus }));
+    .orderBy(...SHOP_ORDER[sort])
+    .limit(ADMIN_PAGE_SIZE)
+    .offset(offset);
+  return {
+    // DB의 check 제약이 3가지 상태만 허용한다
+    rows: rows.map((row) => ({ ...row, status: row.status as ShopStatus })),
+    total,
+    page,
+    pageCount,
+  };
 }
 
 /** 승인 대기 샵 수(운영자 첫 화면) */

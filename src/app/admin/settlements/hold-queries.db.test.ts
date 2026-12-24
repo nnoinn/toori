@@ -6,12 +6,14 @@ import { afterAll, expect, it } from 'vitest';
 import { adminProfiles, settlementHolds } from '@/db/schema';
 
 import {
+  createManyTestReservations,
   createTestCustomer,
   createTestReservation,
   createTestShop,
   createTestUser,
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../tests/db/test-db';
+import { ADMIN_PAGE_SIZE } from '../lookup';
 import {
   countActiveHolds,
   isShopHeld,
@@ -103,11 +105,56 @@ describeDb('운영자 정산 보류 화면 읽기 (실제 DB)', () => {
       expect((await selectShopReservationHolds(tx, shop.shopId)).map((row) => row.holdId)).toEqual([
         current.id,
       ]);
-      const active = (await selectActiveHolds(tx, 200)).filter((row) => row.shopId === shop.shopId);
+      const active = (await selectActiveHolds(tx)).rows.filter((row) => row.shopId === shop.shopId);
       expect(active.map((row) => row.holdId)).toEqual([shopHold.id, current.id]);
       expect(await isShopHeld(tx, shop.shopId)).toBe(true);
       expect(await isShopHeld(tx, quiet.shopId)).toBe(false);
       expect(await selectShopReservationHolds(tx, quiet.shopId)).toEqual([]);
+    });
+  });
+
+  it('보류 중인 것을 20건씩 쪽으로 나눠 끝까지 준다. 건 시각이 모두 같아도 겹치거나 빠지지 않는다(#1010)', async () => {
+    await withRollback(async (tx) => {
+      const before = await selectActiveHolds(tx);
+      const heldBy = await createTestUser(tx);
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const count = 2 * ADMIN_PAGE_SIZE + 1;
+      const reserved = await createManyTestReservations(tx, shop, customerId, count);
+      // 늦게 건 것부터라, 다른 테스트의 보류보다 훨씬 늦은 시각이면 내 보류가 맨 앞에 온다
+      const heldAt = new Date('2099-01-01T09:00:00+09:00');
+      const common = { reason: '쪽 확인', reasonCode: 'other', heldBy, heldAt };
+      const rows = await tx
+        .insert(settlementHolds)
+        .values([
+          ...reserved.slice(1).map((row) => ({ ...common, reservationId: row.id })),
+          { ...common, shopId: shop.shopId },
+        ])
+        .returning({ id: settlementHolds.id });
+      // 이미 푼 보류는 세지도 보이지도 않는다
+      await tx.insert(settlementHolds).values({
+        ...common,
+        reservationId: reserved[0].id,
+        releasedBy: heldBy,
+        releasedAt: heldAt,
+        releaseMemo: '확인함',
+      });
+
+      const pages = [];
+      for (const page of [1, 2, 3]) pages.push(await selectActiveHolds(tx, page));
+      expect(pages.map((page) => page.page)).toEqual([1, 2, 3]);
+      expect(pages[0].rows).toHaveLength(ADMIN_PAGE_SIZE);
+      expect(pages[1].rows).toHaveLength(ADMIN_PAGE_SIZE);
+      expect(pages[0].total).toBe(before.total + count);
+      expect(pages.flatMap((page) => page.rows.map((row) => row.holdId)).slice(0, count)).toEqual(
+        rows
+          .map((row) => row.id)
+          .toSorted()
+          .toReversed(),
+      );
+      const last = await selectActiveHolds(tx, 9999);
+      expect(last.page).toBe(last.pageCount);
+      expect(last.rows.length).toBeGreaterThan(0);
     });
   });
 

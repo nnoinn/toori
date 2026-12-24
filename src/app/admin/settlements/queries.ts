@@ -30,7 +30,7 @@ import {
 } from '@/db/schema';
 import type { SettlementStatus } from '@/db/schema/settlements';
 
-import { ADMIN_LIST_LIMIT, containsPattern, type ListResult, toListResult } from '../lookup';
+import { ADMIN_PAGE_SIZE, containsPattern, type PageResult, toPage } from '../lookup';
 import type { SettlementFilter, SettlementSort } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -59,7 +59,7 @@ const ORDER: Record<SettlementSort, SQL[]> = {
   amount_high: [desc(settlements.payoutAmount), desc(settlements.periodEnd), asc(settlements.id)],
 };
 
-/** 정산 목록. 검색어는 샵 이름, 기간은 지급일(한국 날짜, 둘 다 포함) */
+/** 정산 목록 한 쪽(20건, #1010). 검색어는 샵 이름, 기간은 지급일(한국 날짜, 둘 다 포함) */
 export async function selectSettlements(
   db: DbReader,
   input: {
@@ -68,8 +68,21 @@ export async function selectSettlements(
     query: string;
     from: string | null;
     to: string | null;
+    page?: number;
   },
-): Promise<ListResult<SettlementRow>> {
+): Promise<PageResult<SettlementRow>> {
+  const where = and(
+    input.filter === 'all' ? undefined : eq(settlements.status, input.filter),
+    input.query ? ilike(shops.name, containsPattern(input.query)) : undefined,
+    input.from ? gte(settlements.periodEnd, input.from) : undefined,
+    input.to ? lte(settlements.periodEnd, input.to) : undefined,
+  );
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(settlements)
+    .innerJoin(shops, eq(shops.id, settlements.shopId))
+    .where(where);
+  const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const rows = await db
     .select({
       settlementId: settlements.id,
@@ -87,18 +100,17 @@ export async function selectSettlements(
     })
     .from(settlements)
     .innerJoin(shops, eq(shops.id, settlements.shopId))
-    .where(
-      and(
-        input.filter === 'all' ? undefined : eq(settlements.status, input.filter),
-        input.query ? ilike(shops.name, containsPattern(input.query)) : undefined,
-        input.from ? gte(settlements.periodEnd, input.from) : undefined,
-        input.to ? lte(settlements.periodEnd, input.to) : undefined,
-      ),
-    )
+    .where(where)
     .orderBy(...ORDER[input.sort])
-    .limit(ADMIN_LIST_LIMIT + 1);
-  // DB의 check 제약이 정해 둔 값만 허용한다
-  return toListResult(rows.map((row) => ({ ...row, status: row.status as SettlementStatus })));
+    .limit(ADMIN_PAGE_SIZE)
+    .offset(offset);
+  return {
+    // DB의 check 제약이 정해 둔 값만 허용한다
+    rows: rows.map((row) => ({ ...row, status: row.status as SettlementStatus })),
+    total,
+    page,
+    pageCount,
+  };
 }
 
 /** 샵 하나의 미수 패널티(원장님 귀책 취소 패널티 중 아직 다 걷지 못한 것) */

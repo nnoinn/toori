@@ -230,6 +230,54 @@ export async function createTestReservation(
 }
 
 /**
+ * 취소된 예약을 한꺼번에 여러 개 만든다. 쪽으로 나뉘는 목록(#1010)처럼 줄이 많이 필요한 테스트에 쓴다.
+ * 매물·주문·예약을 종류마다 한 번에 넣어서 빠르다. 취소된 매물은 같은 시각에 여러 개 있을 수 있다
+ */
+export async function createManyTestReservations(
+  tx: TestTx,
+  shop: TestShop,
+  customerId: string,
+  count: number,
+) {
+  const madeSlots = await tx
+    .insert(slots)
+    .values(
+      Array.from({ length: count }, () =>
+        testSlot(shop, '09:00', '10:00', { status: SLOT_STATUS_OF.cancelled }),
+      ),
+    )
+    .returning();
+  const madeOrders = await tx
+    .insert(orders)
+    .values(
+      madeSlots.map((slot) => ({
+        paymentId: `test_${crypto.randomUUID()}`,
+        slotId: slot.id,
+        customerId,
+        salePrice: slot.salePrice,
+        amount: slot.salePrice,
+        refundPolicyVersion: 'test',
+        refundPolicyAgreedAt: new Date('2026-10-30T10:00:00+09:00'),
+        status: 'confirmed',
+        paidAt: new Date('2026-10-30T10:05:00+09:00'),
+      })),
+    )
+    .returning();
+  return tx
+    .insert(reservations)
+    .values(
+      madeOrders.map((order) => ({
+        code: `T${crypto.randomUUID().slice(0, 8)}`,
+        slotId: order.slotId,
+        orderId: order.id,
+        customerId,
+        status: 'cancelled',
+      })),
+    )
+    .returning();
+}
+
+/**
  * 받지 않은 옵션 환불 신청(S-111 ③) 하나와 신청한 옵션 하나(기장 추가). 상태에 맞는 나머지 칸(답 기한·넘긴 시각·답한 계정)은 여기서 채운다.
  * 답한 신청은 answered에 답한 시각과 결과를 준다. 예: createTestOptionRefundRequest(tx, reservationId, { requestedAt, answered: { at, result: 'rejected' } })
  */

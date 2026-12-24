@@ -31,6 +31,8 @@ const input = (overrides: Partial<MenuDraftInput> = {}): MenuDraftInput => ({
   durationMinutes: 60,
   description: '',
   extraOptions: [],
+  // 디자이너는 사진에서 읽지 않고 '정하지 않음'으로 시작한다(S-414)
+  designer: { kind: 'none' },
   ...overrides,
 });
 
@@ -274,8 +276,7 @@ describe('validateMenus: 한꺼번에 저장 전 검사', () => {
           listPrice: 25000,
           durationMinutes: 60,
           description: null,
-          // 사진 초안에는 디자이너 이름 칸이 없어서 이름 없음으로 저장한다(S-110)
-          designerName: null,
+          designer: { kind: 'none' },
           extraOptions: [],
         },
         {
@@ -284,8 +285,7 @@ describe('validateMenus: 한꺼번에 저장 전 검사', () => {
           listPrice: 25000,
           durationMinutes: 60,
           description: null,
-          // 사진 초안에는 디자이너 이름 칸이 없어서 이름 없음으로 저장한다(S-110)
-          designerName: null,
+          designer: { kind: 'none' },
           extraOptions: [],
         },
       ],
@@ -316,6 +316,27 @@ describe('validateMenus: 한꺼번에 저장 전 검사', () => {
         }),
       ],
     });
+  });
+
+  it('줄마다 고른 디자이너를 그대로 넘기고, 고른 값이 틀리면 그 줄 디자이너 칸에 오류를 준다(S-414)', () => {
+    const minji = '0d4b8f6e-2a51-4c8e-9a43-3f5f3c1f6a10';
+    const saved = validateMenus('hair', [
+      input({ designer: { kind: 'pick', id: minji } }),
+      input({ name: '펌' }),
+    ]);
+    expect(saved.ok && saved.data.map((menu) => menu.designer)).toEqual([
+      { kind: 'pick', id: minji },
+      { kind: 'none' },
+    ]);
+
+    const wrong = validateMenus('hair', [
+      input(),
+      input({ designer: { kind: 'pick', id: 'minji' } }),
+    ]);
+    expect(!wrong.ok && wrong.rowErrors).toEqual([
+      null,
+      { designer: '디자이너를 다시 골라 주세요' },
+    ]);
   });
 
   it('빈 목록, 목록이 아닌 값, 한도를 넘는 목록은 막는다(줄별 오류 없이)', () => {

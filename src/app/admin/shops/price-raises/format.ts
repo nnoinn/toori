@@ -9,6 +9,11 @@ import { type NaverLink, naverLink } from '../naver-link';
 
 export const PRICE_RAISES_PATH = '/admin/shops/price-raises';
 
+/** 목록의 그 쪽 주소. 1쪽은 주소에 적지 않는다(#1010) */
+export function priceRaisesHref(page: number): string {
+  return page > 1 ? `${PRICE_RAISES_PATH}?page=${page}` : PRICE_RAISES_PATH;
+}
+
 /** 정가가 바뀐 모양. 예: "30,000원 → 40,000원" */
 export function priceChangeText(row: { previousListPrice: number; listPrice: number }): string {
   return `${formatWon(row.previousListPrice)} → ${formatWon(row.listPrice)}`;

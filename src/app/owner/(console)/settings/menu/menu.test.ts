@@ -33,7 +33,7 @@ describe('validateMenu', () => {
         listPrice: 33500,
         durationMinutes: 60,
         description: null,
-        designerName: null,
+        designer: { kind: 'none' },
         extraOptions: [],
       },
     });
@@ -102,22 +102,30 @@ describe('validateMenu', () => {
   });
 });
 
-describe('validateMenu 디자이너 이름 (S-110)', () => {
-  // 20자: #615 12/1 nnoinn 결정(정책 값 DESIGNER_NAME_MAX), 앞뒤 공백을 뺀 길이
-  it('앞뒤 공백을 빼고 저장하고, 비우거나 칸이 없으면(사진 초안 S-109) 이름 없음(null)이다', () => {
-    const named = validateMenu('hair', valid({ designerName: '  지수  ' }));
-    expect(named.ok && named.data.designerName).toBe('지수');
-    const blank = validateMenu('hair', valid({ designerName: '   ' }));
-    expect(blank.ok && blank.data.designerName).toBeNull();
+describe('validateMenu 디자이너 고르기 (S-414)', () => {
+  const minji = '0d4b8f6e-2a51-4c8e-9a43-3f5f3c1f6a10';
+
+  it('고르지 않았거나 칸이 없으면 정하지 않음이고, 목록에서 고른 디자이너는 id 그대로 넘긴다', () => {
     const missing = validateMenu('hair', valid());
-    expect(missing.ok && missing.data.designerName).toBeNull();
+    expect(missing.ok && missing.data.designer).toEqual({ kind: 'none' });
+    const none = validateMenu('hair', valid({ designer: { kind: 'none' } }));
+    expect(none.ok && none.data.designer).toEqual({ kind: 'none' });
+    // 고른 디자이너가 그 샵의 보이는 디자이너인지는 저장할 때 서버가 본다(menu-store.db.test.ts)
+    const picked = validateMenu('hair', valid({ designer: { kind: 'pick', id: minji } }));
+    expect(picked.ok && picked.data.designer).toEqual({ kind: 'pick', id: minji });
   });
 
-  it('앞뒤 공백을 뺀 길이로 20자까지 받고 21자는 막는다', () => {
-    const longest = validateMenu('hair', valid({ designerName: ` ${'가'.repeat(20)} ` }));
-    expect(longest.ok && longest.data.designerName).toBe('가'.repeat(20));
-    const long = validateMenu('hair', valid({ designerName: '가'.repeat(21) }));
-    expect(!long.ok && long.fieldErrors.designerName).toBe('디자이너 이름은 20자까지 쓸 수 있어요');
+  it('id 모양이 아닌 디자이너는 막는다', () => {
+    const result = validateMenu('hair', valid({ designer: { kind: 'pick', id: 'minji' } }));
+    expect(!result.ok && result.fieldErrors.designer).toBe('디자이너를 다시 골라 주세요');
+  });
+
+  it('이름으로 적은 새 디자이너나 약속한 모양이 아닌 값은 저장하지 않는다', () => {
+    // 이름으로 새 디자이너를 만드는 길은 없다(12/22 nnoinn, #933). 예전 화면이 보내도 막는다
+    expect(validateMenu('hair', { ...valid(), designer: { kind: 'new', name: '지수' } }).ok).toBe(
+      false,
+    );
+    expect(validateMenu('hair', { ...valid(), designer: '지수' }).ok).toBe(false);
   });
 });
 
