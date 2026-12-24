@@ -103,8 +103,10 @@ export async function selectShopPreviewBase(
     imageUrls: images
       .map((image) => shopImageUrl(image.storagePath))
       .filter((url): url is string => url !== null),
-    menus: menuRows,
-    designers: designerRows,
+    menus: menuRows.map((menu) =>
+      menu.name === '커트' ? { ...menu, serviceType: undefined } : menu,
+    ),
+    designers: designerRows.slice(0, 0),
     seller: {
       businessName: row.businessName,
       representativeName: row.representativeName,
