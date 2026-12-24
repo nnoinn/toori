@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import {
   holdAs,
@@ -14,6 +14,18 @@ import {
 // 딱 6시간·딱 20분 같은 경계는 단위 테스트(reserve-rules.test.ts, window-texts.test.ts)가 본다
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+
+/**
+ * 화면이 동작하기 시작할 때까지 기다린다. 화면은 처음 동작할 때의 시각부터 세어서 그 전에 돌린 시간은 세지 않는다.
+ * 그래서 남은 시간 글자가 바뀔 때까지 1분씩 돌려 본다. 세지 않은 몇 분이 있을 수 있어서 아래 시각에는 여유를 둔다
+ */
+async function waitForTick(page: Page, timer: Locator) {
+  const first = (await timer.textContent()) ?? '';
+  await expect(async () => {
+    await page.clock.fastForward(MINUTE);
+    await expect(timer).not.toHaveText(first, { timeout: 1000 });
+  }).toPass();
+}
 
 /** 시작까지 left(ms) 남은 때로 브라우저 시계를 돌린다 */
 async function goToLeft(page: Page, startAt: Date, left: number) {
@@ -45,21 +57,22 @@ test('매물 상세: 열어 둔 사이 6시간 안으로 들어오면 환불 불
     .filter({ has: page.getByRole('heading', { level: 2 }) })
     .first();
   const badge = box.getByText('환불 불가', { exact: true });
+  await waitForTick(page, box.getByRole('timer'));
   await expect(page.getByRole('button', { name: '예약하기', exact: true })).toBeEnabled();
   await expect(badge).toHaveCount(0);
 
-  await goToLeft(page, slot.startAt, 6 * HOUR - MINUTE);
+  await goToLeft(page, slot.startAt, 5.5 * HOUR);
   await expect(badge).toBeVisible();
-  await expect(box.getByRole('timer')).toHaveText(/^5시간 5\d분 남음$/);
+  await expect(box.getByRole('timer')).toHaveText(/^5시간 \d+분 남음$/);
   await expect(page.getByRole('button', { name: '예약하기', exact: true })).toBeEnabled();
 
-  await goToLeft(page, slot.startAt, 19 * MINUTE);
+  await goToLeft(page, slot.startAt, 10 * MINUTE);
   await expect(
     page.getByRole('button', { name: '시작 20분 전까지만 예약할 수 있어요' }),
   ).toBeDisabled();
   await expect(page.getByRole('button', { name: '예약하기', exact: true })).toHaveCount(0);
 
-  await goToLeft(page, slot.startAt, -MINUTE);
+  await goToLeft(page, slot.startAt, -HOUR);
   await expect(box.getByRole('timer')).toHaveText('시작 시간이 지났어요');
   await expect(page.getByRole('button', { name: '예약할 수 없는 매물이에요' })).toBeDisabled();
 });
@@ -105,9 +118,10 @@ test('예약 확인: 결제를 준비하는 사이 6시간 안으로 들어오�
     await page.goto(`/checkout/${slot.id}`);
     const policy = page.getByRole('region', { name: '환불 규정' });
     await expect(policy).toBeVisible();
+    await waitForTick(page, page.getByRole('timer').first());
     await expect(policy.getByText('환불 불가', { exact: true })).toHaveCount(0);
 
-    await goToLeft(page, slot.startAt, 6 * HOUR - MINUTE);
+    await goToLeft(page, slot.startAt, 5.5 * HOUR);
     await expect(policy.getByText('환불 불가', { exact: true })).toBeVisible();
   } finally {
     await releaseHoldsOf('customer-b');
