@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useRef, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { Result } from '@/lib/result';
 import {
   markShopContacted,
@@ -54,7 +54,7 @@ export function InactiveShopAction({
   shopId: string;
   shopName: string;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const memoId = useId();
   const text = TEXT[kind];
   const [open, setOpen] = useState(false);
@@ -83,7 +83,7 @@ export function InactiveShopAction({
         setOpen(false);
         setMemo('');
         setNotice(DEFAULT_NOTICE_CHOICE);
-        router.refresh();
+        await refresh();
       } catch {
         // [연락함]은 다시 누르면 기록이 한 줄 더 남아서 '다시 시도'를 권하는 이 안내를 쓰지 않는다
         setError(
@@ -169,7 +169,7 @@ export function InactiveShopBulkNotice({
   shops: { shopId: string; name: string; noticedRecently: boolean }[];
   onSent: (summary: { sent: number; failed: number; already: number }) => void;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState<NoticeChoice>(DEFAULT_NOTICE_CHOICE);
   const [error, setError] = useState<string | null>(null);
@@ -203,7 +203,7 @@ export function InactiveShopBulkNotice({
         setOpen(false);
         setNotice(DEFAULT_NOTICE_CHOICE);
         onSent(result.data);
-        router.refresh();
+        await refresh();
       } catch {
         setError(RESULT_UNKNOWN_MESSAGE);
       }

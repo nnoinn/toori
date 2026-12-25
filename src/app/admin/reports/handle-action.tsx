@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 import { handleReports } from '@/server/reports/admin';
 import type { ReportTargetKind } from '@/server/reports/rules';
@@ -52,7 +52,7 @@ export function HandleReportsAction({
   openCount: number;
   outcome: Outcome;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const reasonId = useId();
   const text = OUTCOME_TEXT[outcome];
   const [open, setOpen] = useState(false);
@@ -81,7 +81,7 @@ export function HandleReportsAction({
     if (done) {
       setDone(null);
       setReason('');
-      router.refresh();
+      void refresh();
     }
   }
 

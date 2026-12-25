@@ -242,9 +242,11 @@ const CONSENT_RECHECK_LABELS: CountLabels<SlotDigestRunSummary['consentRecheck']
 const WITHDRAWAL_ERASE_LABELS: CountLabels<SlotDigestRunSummary['withdrawalErase']> = {
   erased: count('개인정보 지움', '건'),
   forgotten: count('로그인 정보 지움', '명'),
+  leftoverFiles: count('전에 못 지운 파일 지움', '개'),
   failed: failure('지우기 실패', '건'),
   filesFailed: failure('파일 지우기 실패', '개'),
   forgetFailed: failure('로그인 정보 지우기 실패', '명'),
+  leftoverUnread: failure('전에 못 지운 파일 목록을 읽지 못함', '번'),
   postponed: POSTPONED,
 };
 

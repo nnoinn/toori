@@ -29,3 +29,9 @@ export const NOTIFICATION_TOAST_SECONDS = 5;
 
 /** 투리를 보고 있을 때 새 알림을 확인하는 간격(초). 푸시 알림을 켜지 않은 기기도 1분 안에 화면 안내가 뜬다(#371 11/13 nnoinn) */
 export const NOTIFICATION_CHECK_SECONDS = 60;
+
+/**
+ * 열어 둔 화면을 저절로 새로 읽는 간격(초, 12/25 nnoinn). 원장님 대시보드와 예약 현황은 새 알림이 오거나 다른 탭에서 돌아오면 바로 읽고,
+ * 알림이 없는 변화(손님이 결제 중, 지난 시각)는 이 간격으로 읽는다
+ */
+export const AUTO_REFRESH_SECONDS = 300;
