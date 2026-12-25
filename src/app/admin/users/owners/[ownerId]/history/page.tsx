@@ -1,12 +1,12 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
 
 import { BackButton } from '@/components/ui/back-button';
 import { LoadingCards } from '@/components/ui/state';
 import { isUuid } from '@/lib/uuid';
 import { ensureAdminPage } from '@/server/auth';
 
+import { AdminMissing } from '../../../../missing';
 import { ownerDetailHref, usersHref } from '../../../format';
 import { AdminHistoryList } from '../../../history-list';
 import {
@@ -52,7 +52,7 @@ async function BackToOwner({ params }: { params: Params }) {
 async function History({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   await ensureAdminPage();
   const { ownerId } = await params;
-  if (!isUuid(ownerId)) notFound();
+  if (!isUuid(ownerId)) return <AdminMissing kind="owner" />;
   return (
     <AdminHistoryList
       accountType="owner"

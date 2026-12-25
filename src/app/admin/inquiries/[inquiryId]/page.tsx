@@ -1,7 +1,6 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 
 import { BackButton } from '@/components/ui/back-button';
 import { Badge } from '@/components/ui/badge';
@@ -17,6 +16,7 @@ import { ensureAdminPage } from '@/server/auth';
 import { inquiryPhotoUrls } from '@/server/inquiries/photos';
 import { INQUIRY_CATEGORY_LABELS, INQUIRY_STATUS_LABELS } from '@/server/inquiries/rules';
 
+import { AdminMissing } from '../../missing';
 import {
   INQUIRIES_PATH,
   inquiryHref,
@@ -50,9 +50,9 @@ export default function AdminInquiryPage({ params }: { params: Params }) {
 async function Detail({ params }: { params: Params }) {
   const admin = await ensureAdminPage();
   const { inquiryId } = await params;
-  if (!isUuid(inquiryId)) notFound();
+  if (!isUuid(inquiryId)) return <AdminMissing kind="inquiry" />;
   const detail = await selectAdminInquiryDetail(getDb(), inquiryId);
-  if (!detail) notFound();
+  if (!detail) return <AdminMissing kind="inquiry" />;
   await recordAdminAccess(admin.userId, {
     action: 'view',
     targetType: 'inquiry',

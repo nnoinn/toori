@@ -1,12 +1,12 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
 
 import { BackButton } from '@/components/ui/back-button';
 import { LoadingCards } from '@/components/ui/state';
 import { isUuid } from '@/lib/uuid';
 import { ensureAdminPage } from '@/server/auth';
 
+import { AdminMissing } from '../../../../missing';
 import { AdminHistoryList } from '../../../history-list';
 import {
   type AccountHistorySearch,
@@ -42,7 +42,7 @@ export default function AdminCustomerHistoryPage({
 async function History({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   await ensureAdminPage();
   const { customerId } = await params;
-  if (!isUuid(customerId)) notFound();
+  if (!isUuid(customerId)) return <AdminMissing kind="customer" />;
   return (
     <AdminHistoryList
       accountType="customer"
