@@ -12,7 +12,7 @@ import { AdminMissing, type MissingKind } from './missing';
 const draw = (kind: MissingKind, heading?: string) =>
   renderToStaticMarkup(createElement(AdminMissing, { kind, heading }));
 
-describe('운영자 상세에서 찾는 것이 없을 때 (OPS-45)', () => {
+describe('운영자 상세에서 찾는 것이 없을 때 (OPS-46)', () => {
   it.each([
     ['shop', '샵을 찾을 수 없어요', '/admin/shops'],
     ['customer', '고객을 찾을 수 없어요', '/admin/users?tab=customers'],

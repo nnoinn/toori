@@ -32,7 +32,7 @@ const MISSING = {
 export type MissingKind = keyof typeof MISSING;
 
 /**
- * 운영자 상세 화면에서 주소의 id로 찾은 것이 없을 때 내용 자리에 보이는 안내(OPS-45, #1023 58번).
+ * 운영자 상세 화면에서 주소의 id로 찾은 것이 없을 때 내용 자리에 보이는 안내(OPS-46, #1023 58번).
  * notFound()를 부르면 운영자 틀 밖의 전체 404(src/app/not-found.tsx)가 나와서 메뉴가 사라지고 손님 홈으로 가는 버튼만 남는다.
  * 운영자가 아닌 사람에게는 운영자 화면이 있다는 것도 알리지 않으므로, 꼭 ensureAdminPage() 다음에 그린다(그 함수가 전체 404로 막는다)
  */

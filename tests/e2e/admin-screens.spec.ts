@@ -7,7 +7,7 @@ import { fakeStoredImages, problemsOn, screenRoutes } from './support/screen-pro
 import { signInAs, withDb } from './support/seed';
 
 // 운영자 화면을 모두 열어 브라우저 오류(빨간 Console 오류, 화면 오류)와 안 열린 사진이 없는지 본다(manual-check 54번, #1023).
-// 상세 화면에서 찾는 것이 없어도 운영자 메뉴와 돌아갈 목록이 남는지도 본다(58번, OPS-45). 화면을 열기만 하고 누르지 않는다.
+// 상세 화면에서 찾는 것이 없어도 운영자 메뉴와 돌아갈 목록이 남는지도 본다(58번, OPS-46). 화면을 열기만 하고 누르지 않는다.
 // 새 운영자 화면(page.tsx)을 만들면 SCREENS에 그 화면을 열 주소를 더해야 통과한다.
 // 이용 매뉴얼 사진과 같은 예시 데이터를 쓰므로 다른 흐름이 모두 끝난 뒤 돈다(playwright.config.ts의 manual)
 
@@ -103,7 +103,7 @@ test('운영자 화면을 모두 열면 빨간 오류와 안 열린 사진이 �
   expect(problems).toEqual([]);
 });
 
-test('상세 화면의 주소가 틀리거나 없는 id여도 운영자 메뉴와 목록으로 가는 버튼이 남는다 (OPS-45)', async ({
+test('상세 화면의 주소가 틀리거나 없는 id여도 운영자 메뉴와 목록으로 가는 버튼이 남는다 (OPS-46)', async ({
   page,
   context,
   baseURL,
