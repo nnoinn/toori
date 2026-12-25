@@ -67,6 +67,7 @@ async function answerFullMaintenance(request: NextRequest): Promise<NextResponse
     search,
     method: request.method,
     accept: request.headers.get('accept'),
+    serverAction: request.headers.has('next-action'),
   });
   // 늘 열어 두는 주소는 점검 표도 읽지 않는다. DB가 느려도 운영자 화면 앞에서 기다리지 않게
   if (answer === 'open') return null;
@@ -81,10 +82,18 @@ async function answerFullMaintenance(request: NextRequest): Promise<NextResponse
     // 점검이 끝난 뒤에도 브라우저가 기억한 안내를 보여 주지 않게 한다
     'Cache-Control': 'no-store',
   };
-  if (answer === 'json') {
+  if (answer !== 'page') {
     const pause = { mode: 'full', upcoming: false, endsAt: full.endsAt } as const;
-    const error = { code: MAINTENANCE_ERROR_CODE, message: maintenanceMessage(pause, now) };
-    return NextResponse.json({ ok: false, error }, { status, headers });
+    const message = maintenanceMessage(pause, now);
+    if (answer === 'json') {
+      const error = { code: MAINTENANCE_ERROR_CODE, message };
+      return NextResponse.json({ ok: false, error }, { status, headers });
+    }
+    // charset을 붙이면 Next.js가 글자를 버리고 자기 문구를 넘긴다(server-action-reducer.js가 'text/plain'과 똑같은지 본다)
+    return new NextResponse(message, {
+      status,
+      headers: { ...headers, 'Content-Type': 'text/plain' },
+    });
   }
   // 주소는 그대로 두고 안내만 보여 준다. 끝난 뒤 새로고침하면 보던 화면이 열린다
   return new NextResponse(maintenanceNoticeHtml(full, now), {

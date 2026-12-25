@@ -108,7 +108,7 @@ function holdInfo(slotId: string, holdExpiresAt: Date, now: Date): HoldInfo {
 /**
  * '예약하기'(C-404). 이 매물을 10분 홀딩한다. 한 사람은 동시에 1개만, 두 사람이 동시에 눌러도 한 명만.
  * 이미 내가 홀딩한 같은 매물이면 그 홀딩을 그대로 돌려준다(시간을 늘리지 않는다).
- * 서비스 점검 중이거나 예약한 점검 시작 10분 전부터는 새로 홀딩하지 않는다(MAINTENANCE)
+ * 서비스 점검 중이거나 예약한 점검 시작 10분 전부터는 새로 홀딩하지 않는다(MAINTENANCE). 다른 매물을 홀딩 중이어도 같다
  */
 export async function holdSlot(slotId: string): Promise<PaymentResult<HoldInfo>> {
   const auth = await requireCustomer();
@@ -121,8 +121,9 @@ export async function holdSlot(slotId: string): Promise<PaymentResult<HoldInfo>>
   const { customerId } = auth.data;
   const now = await getRequestNow();
   const pause = await getHoldPause(now);
-  // 홀딩 중인 손님은 그 홀딩을 돌려받거나 ALREADY_HOLDING이라 새 홀딩이 생기지 않는다(한 사람은 하나)
-  if (pause && !(await readMyActiveHold(getDb(), { customerId, now }))) {
+  // 지금 누른 매물을 이미 홀딩 중이면 그 홀딩을 돌려받을 뿐이라 막지 않는다. 다른 매물을 홀딩 중이면 ALREADY_HOLDING보다 점검을 먼저
+  // 알린다: [취소 후 예약하기]를 누르면 결제 중이던 매물만 풀리고 이 매물은 점검으로 막혀 둘 다 잃는다(#1053)
+  if (pause && (await readMyActiveHold(getDb(), { customerId, now }))?.slotId !== id.data) {
     return maintenanceFail(pause, now);
   }
   const outcome = await getDb().transaction((tx) =>

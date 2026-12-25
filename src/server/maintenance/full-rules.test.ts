@@ -6,9 +6,12 @@ import { fullMaintenanceAnswer, isApiPath } from './full-rules';
 
 const BROWSER = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
 
-function answer(path: string, { method = 'GET', accept = BROWSER as string | null } = {}) {
+function answer(
+  path: string,
+  { method = 'GET', accept = BROWSER as string | null, serverAction = false } = {},
+) {
   const { pathname, search } = new URL(path, 'https://toori.kr');
-  return fullMaintenanceAnswer({ pathname, search, method, accept });
+  return fullMaintenanceAnswer({ pathname, search, method, accept, serverAction });
 }
 
 describe('늘 열어 두는 것', () => {
@@ -55,9 +58,13 @@ describe('막는 것', () => {
     expect(answer(path, { accept: null })).toBe('page');
   });
 
-  it('화면에서 부른 서버 함수(POST)는 503 글자로 답한다', () => {
-    expect(answer('/home', { method: 'POST', accept: 'text/x-component' })).toBe('json');
-    expect(answer('/owner/slots/new', { method: 'POST' })).toBe('json');
+  it('화면에서 부른 서버 함수(next-action)는 글자로만, 그 밖의 POST는 JSON 503으로 답한다', () => {
+    const action = { method: 'POST', accept: 'text/x-component', serverAction: true };
+    expect(answer('/home', action)).toBe('text');
+    expect(answer('/owner/slots/new', action)).toBe('text');
+    expect(answer('/home', { method: 'POST' })).toBe('json');
+    // 운영자 화면의 서버 함수는 점검 중에도 열어 둔다
+    expect(answer('/admin/maintenance', action)).toBe('open');
   });
 
   it('서버 API는 503 글자로 답하고, 브라우저가 주소로 연 것이면 안내 화면이다', () => {
