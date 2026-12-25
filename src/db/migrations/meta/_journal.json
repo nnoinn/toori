@@ -323,6 +323,13 @@
       "when": 1797952054821,
       "tag": "0045_withdrawal_account_check",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798198625929,
+      "tag": "0046_ad_image_crop",
+      "breakpoints": true
     }
   ]
 }
