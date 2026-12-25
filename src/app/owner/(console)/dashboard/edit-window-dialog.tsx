@@ -4,7 +4,8 @@
 // 서비스마다 할인율(10~50%)만 바꾼다. 시간은 바꿀 수 없어서 맨 위에 "마감하고 새로 등록"을 안내한다.
 // 할인율 칩은 등록 화면(slots/window/window-steps.tsx RateChips)과 같고, 할인가는 등록과 같은 계산(calcSalePrice)이다.
 // 이미 예약됐거나 손님이 결제 중인 칸은 그 가격 그대로라고 알려 준다. 저장하면 대시보드를 다시 읽고 창을 닫는다.
-// 바꾼 서비스만 보낸다. 창을 연 사이 다른 사람이 바꾼 다른 서비스의 할인율을 되돌리지 않게(#1034 원-4)
+// 바꾼 서비스만 보낸다. 창을 연 사이 다른 사람이 바꾼 다른 서비스의 할인율을 되돌리지 않게(#1034 원-4).
+// 같은 서비스를 다른 사람이 먼저 바꿨으면 저장하지 않고 알려 주고, 창을 닫으면 대시보드를 다시 읽어 지금 할인율로 다시 열게 한다(SLOT-19)
 
 import { useState, useTransition } from 'react';
 
@@ -17,9 +18,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Price } from '@/components/ui/price';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { formatWon } from '@/lib/format';
 import { calcSalePrice, type DiscountRate } from '@/server/policy';
 
+import { EDITED_BY_OTHER } from '../edited-by-other';
 import { updateWindowRates } from '../slots/window/actions';
 import { changedWindowRates, WINDOW_TIME_LOCKED_NOTICE } from '../slots/window/window-rates';
 import { RateChips } from '../slots/window/window-steps';
@@ -37,8 +40,19 @@ export function EditWindowDialog({
   onDone: () => void;
 }) {
   const [pending, startTransition] = useTransition();
+  const refresh = useRefresh();
+  // 다른 사람이 먼저 바꿔서 막혔는지. 그러면 화면의 할인율이 예전 값이라 창을 닫을 때 다시 읽는다
+  const [stale, setStale] = useState(false);
+
+  function close() {
+    onDone();
+    if (!stale) return;
+    setStale(false);
+    void refresh();
+  }
+
   return (
-    <Dialog open={window !== null} onOpenChange={(open) => !open && !pending && onDone()}>
+    <Dialog open={window !== null} onOpenChange={(open) => !open && !pending && close()}>
       {window ? (
         // 시간대가 바뀌면 고른 할인율을 그 시간대 값으로 다시 채운다
         <EditWindowForm
@@ -47,7 +61,8 @@ export function EditWindowDialog({
           window={window}
           pending={pending}
           startTransition={startTransition}
-          onDone={onDone}
+          onStale={() => setStale(true)}
+          onDone={close}
         />
       ) : null}
     </Dialog>
@@ -59,12 +74,15 @@ function EditWindowForm({
   window,
   pending,
   startTransition,
+  onStale,
   onDone,
 }: {
   shopId: string;
   window: DashboardWindow;
   pending: boolean;
   startTransition: React.TransitionStartFunction;
+  /** 다른 사람이 먼저 바꿔서 저장하지 못했을 때 */
+  onStale: () => void;
   onDone: () => void;
 }) {
   const [rates, setRates] = useState<Record<string, number>>(() =>
@@ -79,6 +97,7 @@ function EditWindowForm({
       const result = await updateWindowRates(shopId, { windowId: window.id, rates: changed });
       if (!result.ok) {
         setMessage(result.error.message);
+        if (result.error.code === EDITED_BY_OTHER.code) onStale();
         return;
       }
       onDone();

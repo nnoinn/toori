@@ -26,7 +26,8 @@ const failWith = (problem: WindowRatesProblem) => fail(problem, WINDOW_RATES_MES
 
 /**
  * 내 샵의 판매 중(게시예정·게시중이고 아직 끝나지 않은) 시간대에서 보낸 서비스의 할인율만 바꾼다. 할인율이 바뀐 서비스(메뉴 id)를 돌려준다.
- * 없거나 남의 시간대면 WINDOW_NOT_FOUND, 마감했거나 시간이 지났으면 WINDOW_CLOSED, 시간대에 없는 서비스면 MENUS_CHANGED
+ * 없거나 남의 시간대면 WINDOW_NOT_FOUND, 마감했거나 시간이 지났으면 WINDOW_CLOSED, 시간대에 없는 서비스면 MENUS_CHANGED.
+ * 보낸 서비스를 창을 연 사이 다른 사람이 바꿨으면 EDITED_BY_OTHER이고 나머지 서비스도 저장하지 않는다(SLOT-19)
  */
 export async function updateWindowRatesInDb(
   db: Db,

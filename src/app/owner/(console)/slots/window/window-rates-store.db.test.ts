@@ -20,6 +20,7 @@ import {
   type TestTx,
   withRollback,
 } from '../../../../../../tests/db/test-db';
+import { EDITED_BY_OTHER } from '../../edited-by-other';
 import { updateWindowRatesInDb } from './window-rates-store';
 
 afterAll(closeTestDb);
@@ -81,7 +82,7 @@ describeDb('시간대 매물 할인율 저장 (실제 DB)', () => {
       const result = await updateWindowRatesInDb(
         tx,
         ownerScope(shop.shopId),
-        { windowId, rates: [{ menuId: shop.menuId, discountRate: 50 }] },
+        { windowId, rates: [{ menuId: shop.menuId, discountRate: 50, openedRate: 30 }] },
         now,
       );
       expect(result).toEqual({
@@ -97,7 +98,7 @@ describeDb('시간대 매물 할인율 저장 (실제 DB)', () => {
     });
   });
 
-  it('바꾼 서비스만 보내면 보내지 않은 서비스는 그사이 다른 사람이 바꾼 할인율 그대로다', async () => {
+  it('바꾼 서비스만 보내면 보내지 않은 서비스는 그사이 다른 사람이 바꾼 할인율 그대로다. 보낸 서비스를 다른 사람이 바꿨으면 모두 저장하지 않는다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const windowId = await addWindow(tx, shop);
@@ -122,36 +123,55 @@ describeDb('시간대 매물 할인율 저장 (실제 DB)', () => {
         discountRate: 20,
         salePrice: 64000,
       });
-      const save = (menuId: string, discountRate: number) =>
+      const save = (menuId: string, discountRate: number, openedRate: number) =>
         updateWindowRatesInDb(
           tx,
           ownerScope(shop.shopId),
-          { windowId, rates: [{ menuId, discountRate }] },
+          { windowId, rates: [{ menuId, discountRate, openedRate }] },
           now,
         );
 
       // 한 사람은 커트, 다른 사람은 펌만 바꿔 차례로 저장한다
-      expect(await save(shop.menuId, 50)).toMatchObject({
+      expect(await save(shop.menuId, 50, 30)).toMatchObject({
         ok: true,
         data: { changedMenuIds: [shop.menuId] },
       });
-      expect(await save(perm.id, 40)).toMatchObject({
+      expect(await save(perm.id, 40, 20)).toMatchObject({
         ok: true,
         data: { changedMenuIds: [perm.id] },
       });
-      const rows = await tx
-        .select({
-          menuName: slotWindowMenus.menuName,
-          discountRate: slotWindowMenus.discountRate,
-          salePrice: slotWindowMenus.salePrice,
-        })
-        .from(slotWindowMenus)
-        .where(eq(slotWindowMenus.windowId, windowId))
-        .orderBy(slotWindowMenus.listPrice);
+      const ratesOf = () =>
+        tx
+          .select({
+            menuName: slotWindowMenus.menuName,
+            discountRate: slotWindowMenus.discountRate,
+            salePrice: slotWindowMenus.salePrice,
+          })
+          .from(slotWindowMenus)
+          .where(eq(slotWindowMenus.windowId, windowId))
+          .orderBy(slotWindowMenus.listPrice);
+      const rows = await ratesOf();
       expect(rows).toEqual([
         { menuName: '커트', discountRate: 50, salePrice: 10000 },
         { menuName: '펌', discountRate: 40, salePrice: 48000 },
       ]);
+
+      // 커트를 30%일 때 연 사람이 늦게 저장하면 막히고, 같이 바꾼 펌도 저장하지 않는다(SLOT-19)
+      expect(
+        await updateWindowRatesInDb(
+          tx,
+          ownerScope(shop.shopId),
+          {
+            windowId,
+            rates: [
+              { menuId: perm.id, discountRate: 10, openedRate: 40 },
+              { menuId: shop.menuId, discountRate: 20, openedRate: 30 },
+            ],
+          },
+          now,
+        ),
+      ).toEqual({ ok: false, error: EDITED_BY_OTHER });
+      expect(await ratesOf()).toEqual(rows);
     });
   });
 
@@ -170,7 +190,7 @@ describeDb('시간대 매물 할인율 저장 (실제 DB)', () => {
         startAt: new Date('2026-10-31T09:00:00+09:00'),
         endAt: new Date('2026-10-31T11:00:00+09:00'),
       });
-      const rates = [{ menuId: shop.menuId, discountRate: 50 }];
+      const rates = [{ menuId: shop.menuId, discountRate: 50, openedRate: 30 }];
       const update = (shopId: string, windowId: string, body = rates) =>
         updateWindowRatesInDb(tx, ownerScope(shopId), { windowId, rates: body }, now);
 
@@ -187,7 +207,9 @@ describeDb('시간대 매물 할인율 저장 (실제 DB)', () => {
         error: { code: 'WINDOW_CLOSED' },
       });
       expect(
-        await update(shop.shopId, mine, [{ menuId: other.menuId, discountRate: 50 }]),
+        await update(shop.shopId, mine, [
+          { menuId: other.menuId, discountRate: 50, openedRate: 30 },
+        ]),
       ).toMatchObject({
         ok: false,
         error: { code: 'MENUS_CHANGED' },
@@ -211,7 +233,7 @@ describeDb('디자이너 계정의 시간대 할인율 (실제 DB, S-415)', () =
         updateWindowRatesInDb(
           tx,
           mine,
-          { windowId, rates: [{ menuId: shop.menuId, discountRate: 10 }] },
+          { windowId, rates: [{ menuId: shop.menuId, discountRate: 10, openedRate: 30 }] },
           now,
         );
 

@@ -17,7 +17,12 @@ import { NO_MENUS } from '../../no-menus';
 import { SlotForm } from '../../slot-form';
 import { validateSlotDraft } from '../../slot-draft-store';
 import { selectSlotFormData } from '../../slot-form-data';
-import { editStartWindow, SLOT_EDIT_MESSAGES, slotEditProblem } from '../../slot-edit';
+import {
+  editStartWindow,
+  openedValues,
+  SLOT_EDIT_MESSAGES,
+  slotEditProblem,
+} from '../../slot-edit';
 import { selectSlotForEdit } from '../../slot-edit-store';
 
 export const metadata: Metadata = { title: '매물 수정' };
@@ -95,6 +100,7 @@ async function SlotEditContent({ params }: { params: Params }) {
         startAt: slot.startAt.toISOString(),
         discountRate: slot.discountRate,
         newCustomerOnly: slot.newCustomerOnly,
+        opened: openedValues(slot),
         startWindow,
         openStep: check?.ok ? 3 : menuId ? 2 : 1,
         problem: !menuId ? MENU_GONE_MESSAGE : check && !check.ok ? check.error.message : null,
