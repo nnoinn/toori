@@ -26,6 +26,10 @@ Claude는 코드를 만들거나 고칠 때 이 문서를 따른다. 1장은 정
 - 서버 함수의 결과 형태를 통일한다: 성공은 `{ ok: true, data }`, 실패는 `{ ok: false, error: { code, message } }`. 화면은 `message`를 사용자에게 보여준다
 - 목록·상세 화면은 **로딩 중, 데이터 없음, 오류** 세 상태를 모두 만든다
 - 화면을 그리지 못한 오류는 묶음마다 있는 `error.tsx`(공통 UI `PageError`)가 받는다. 새로 만들 때 [다시 시도]는 `retry`로 만든다(`reset`은 서버에서 다시 읽지 않는다). 버튼을 눌러 서버를 부르는 곳은 연결이 끊겨도 화면이 통째로 바뀌지 않게 `try/catch`로 잡고 그 자리에 문구를 보여 준다(빠뜨리면 `tests/config/server-calls.test.ts`가 막는다)
+- **화면을 새로 읽을 때는 `useRefresh`(`src/components/ui/use-refresh.ts`)를 쓴다(12/25).** `router.refresh()`를 직접 부르면 가끔 닫은 창이 화면에 남는다(ERR-07). `npm test`의 `tests/config/refresh.test.ts`가 막는다
+  - 창을 닫고 읽을 때: `setOpen(false); void refresh();`. `startTransition` 안에서는 `await refresh()`로 기다려야 새 화면이 올 때까지 버튼이 잠겨 있다
+  - 화면이 스스로 읽을 때(시각이 됨 등): `void refresh({ waitForOpen: true })`. 열려 있는 창이 닫힌 뒤에 읽는다
+  - 하루 종일 열어 두는 화면은 `<AutoRefresh />`(`src/components/ui/auto-refresh.tsx`)를 화면에 한 번 둔다. 새 알림이 왔을 때, 다른 탭에서 돌아왔을 때, 5분마다 읽는다(지금은 원장님 대시보드와 예약 현황, STATUS-06)
 - 화면 틀에 덧붙는 것(공지 띠, 첫 안내처럼 없어도 화면을 쓸 수 있는 것)은 `optionalRead`(`src/lib/optional-read.ts`)로 읽어서, 실패해도 그것만 빠지게 한다
 - 이미지는 `next/image`로 표시한다
 - **새 함수를 만들기 전에 이미 있는지 찾는다(11/1).** 날짜·시간은 `src/lib/time.ts`, 금액 표시는 `src/lib/format.ts`, 주소 값은 `src/lib/search-params.ts`, 전화번호(모양·가리기 `maskPhone`·오류 문구)는 `src/lib/phone.ts`, id 모양 확인은 `src/lib/uuid.ts`의 `isUuid`, DB 제약 이름은 `src/lib/db-error.ts`, 은행·정책 값과 업종·서비스 이름(`serviceTypesOf`·`serviceTypeLabel`·`categoryLabel`)은 `src/server/policy/`에 있다. 두 화면에서 쓰게 되면 복사하지 말고 공통 파일로 옮긴다
