@@ -91,6 +91,12 @@ it('배너는 만든 서버 시각과, 열어 둔 화면이 스스로 새로 읽
   expect(await refreshAtOf(kst('20T01:50'))).toBe(kst('20T02:00').toISOString());
   expect(await refreshAtOf(kst('20T02:00'))).toBe(kst('20T04:00').toISOString());
 
+  // 알릴 때가 아니면 배너 자체가 없다. 빈 띠가 공지 띠 자리를 차지하지 않는다
+  for (const now of [kst('19T01:59'), kst('20T04:00')]) {
+    state.now = now;
+    expect(await screen.getMaintenanceBanner()).toBeNull();
+  }
+
   // 비상 스위치는 언제 끝날지 몰라서 스스로 새로 읽지 않는다
   vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
   expect(await refreshAtOf(kst('20T02:00'))).toBeNull();
