@@ -124,7 +124,7 @@ test('예약 상세에서 받지 않은 옵션의 환불을 신청하면 원장�
   await dialog.getByRole('button', { name: '닫기', exact: true }).first().click();
   await expect(dialog).toBeHidden();
   await expect(card.locator('[data-slot=badge]')).toHaveText(['원장님 확인 중']);
-  // 화면은 닫은 창이 완전히 사라진 뒤에 새로 읽는다(ERR-07). 흐려지는 동안 읽으면 가끔 그 창이 화면에 남는다
+  // 화면은 닫은 창이 완전히 사라진 뒤에 새로 읽는다(ERR-07). 흐려지는 동안 읽으면 창이 사라지다 말고 툭 끊긴다
   expect(await dialogsAtRefresh(page), '새로 읽을 때 화면에 남아 있던 창의 수').toEqual([0]);
   await expect(card.getByRole('list', { name: '신청한 옵션' }).getByRole('listitem')).toHaveText([
     '어깨 아래 기장+5,000원',

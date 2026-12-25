@@ -16,7 +16,7 @@ function whenOnline(run: () => void) {
 
 /**
  * 지금 화면을 서버에서 새로 읽는다. 화면 코드는 router.refresh()를 직접 부르지 않고 이것을 쓴다(tests/config/refresh.test.ts가 본다).
- * 닫는 창이 있으면 완전히 사라진 뒤에 읽는다. 바로 읽으면 가끔 닫은 창이 화면에 남는다(after-closing.ts, ERR-07).
+ * 닫는 창이 있으면 완전히 사라진 뒤에 읽는다. 바로 읽으면 창이 사라지다 말고 툭 끊긴다(after-closing.ts, ERR-07).
  *
  * - 창을 닫고 읽을 때: 닫으라고 한 다음에 부른다. `setOpen(false); void refresh();`
  * - startTransition 안에서는 기다린다. `setOpen(false); await refresh();` 새 화면이 올 때까지 pending이 이어져서 버튼이 잠겨 있다
