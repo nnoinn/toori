@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { SIGNED_IN_USER_KEY } from '@/components/ui/account-watch';
 
@@ -14,8 +14,8 @@ const waitUntilWatching = (page: Page) =>
     .toBeTruthy();
 
 /** 로그아웃해서 첫 화면으로 간다. 화면이 막 열려 버튼이 아직 동작하기 전에 누르면 클릭이 사라질 때가 있어서, 갈 때까지 다시 누른다(owner-withdraw.spec.ts와 같다) */
-async function signOut(page: Page, home: string) {
-  const button = page.getByRole('main').getByRole('button', { name: '로그아웃', exact: true });
+async function signOut(page: Page, home: string, place: Page | Locator = page) {
+  const button = place.getByRole('button', { name: '로그아웃', exact: true });
   await expect(async () => {
     if (page.url() !== home) await button.click({ timeout: 2_000 });
     await expect(page).toHaveURL(home, { timeout: 2_000 });
@@ -56,7 +56,8 @@ test('한 탭에서 로그아웃하면 열어 둔 다른 탭의 원장님 화면
 
   const other = await context.newPage();
   await other.goto('/owner/account');
-  await signOut(other, `${baseURL}/`);
+  // PC는 옆 메뉴에도 [로그아웃]이 있다. 내 계정 화면 안의 것을 누른다
+  await signOut(other, `${baseURL}/`, other.getByRole('main'));
 
   await expect(page).toHaveURL(/\/login\?/);
   await expect(heading).toHaveCount(0);
