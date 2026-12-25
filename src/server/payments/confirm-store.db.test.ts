@@ -299,6 +299,55 @@ describeDb('결제 확인 저장 (실제 DB)', () => {
     });
   });
 
+  it('같은 고객이 두 탭에서 결제하면 두 번째는 ALREADY_RESERVED이고 앞 예약은 그대로다(#1052)', async () => {
+    await withRollback(async (tx) => {
+      const { slotId, customerId, orderId } = await heldAndOrdered(tx);
+      const secondOrderId = await orderAgain(tx, { slotId, customerId, agreedAt: at(1) });
+      const first = await confirmPaidOrder(tx, { orderId, ...paidAt(3) });
+      if (!first.ok) throw new Error('확정 실패');
+
+      const second = { orderId: secondOrderId, ...paidAt(4) };
+      expect(await confirmPaidOrder(tx, second)).toEqual({ ok: false, code: 'ALREADY_RESERVED' });
+      const [order] = await tx.select().from(orders).where(eq(orders.id, secondOrderId));
+      expect(order).toMatchObject({ status: 'paid', failureCode: 'ALREADY_RESERVED' });
+      const rows = await tx.select().from(reservations).where(eq(reservations.slotId, slotId));
+      expect(rows).toMatchObject([
+        { id: first.reservationId, orderId, customerId, status: 'confirmed' },
+      ]);
+      // 한 번 기록된 뒤 다시 확인해도 같은 답
+      expect(await confirmPaidOrder(tx, second)).toEqual({ ok: false, code: 'ALREADY_RESERVED' });
+    });
+  });
+
+  it('다른 고객이 예약한 매물이거나 내가 예약했다 취소한 매물이면 ALREADY_RESERVED가 아니라 SLOT_SOLD', async () => {
+    await withRollback(async (tx) => {
+      const { slotId, customerId, orderId } = await heldAndOrdered(tx);
+      const other = await createTestCustomer(tx);
+      const otherOrderId = await orderAgain(tx, {
+        slotId,
+        customerId: other.customerId,
+        agreedAt: at(1),
+      });
+      const myOrderId = await orderAgain(tx, { slotId, customerId, agreedAt: at(2) });
+      const first = await confirmPaidOrder(tx, { orderId, ...paidAt(3) });
+      if (!first.ok) throw new Error('확정 실패');
+      expect(await confirmPaidOrder(tx, { orderId: otherOrderId, ...paidAt(4) })).toEqual({
+        ok: false,
+        code: 'SLOT_SOLD',
+      });
+
+      await tx
+        .update(reservations)
+        .set({ status: 'cancelled', cancelActor: 'customer', cancelledAt: at(5) })
+        .where(eq(reservations.id, first.reservationId));
+      await tx.update(slots).set({ status: 'cancelled' }).where(eq(slots.id, slotId));
+      expect(await confirmPaidOrder(tx, { orderId: myOrderId, ...paidAt(6) })).toEqual({
+        ok: false,
+        code: 'SLOT_SOLD',
+      });
+    });
+  });
+
   it('이미 팔린 매물이면 SLOT_SOLD', async () => {
     await withRollback(async (tx) => {
       const { orderId } = await heldAndOrdered(tx, { status: 'reserved' });

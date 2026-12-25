@@ -4,7 +4,7 @@
 
 import 'server-only';
 
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, eq, ne, or, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { violatedConstraint } from '@/lib/db-error';
@@ -124,6 +124,25 @@ export type ConfirmOutcome =
 
 const RESERVATION_CODE_TRIES = 5;
 
+/** 이 고객이 이 매물을 이미 예약했는지(취소한 예약은 뺀다). 두 탭에서 결제한 두 번째 결제를 다른 손님에게 팔린 것과 나눈다 */
+async function reservedByCustomer(
+  tx: Tx,
+  input: { slotId: string; customerId: string },
+): Promise<boolean> {
+  const [mine] = await tx
+    .select({ id: reservations.id })
+    .from(reservations)
+    .where(
+      and(
+        eq(reservations.slotId, input.slotId),
+        eq(reservations.customerId, input.customerId),
+        ne(reservations.status, 'cancelled'),
+      ),
+    )
+    .limit(1);
+  return mine !== undefined;
+}
+
 /**
  * 결제 완료(PAID)·금액이 확인된 주문을 예약으로 확정한다. 트랜잭션 안에서 부른다.
  * 홀딩한 사람이 이 고객이고, 주문이 지금 홀딩에서 만든 것이고, 결제 시각이 홀딩 만료 전이고, 매물이 아직 안 팔렸을 때만
@@ -211,6 +230,9 @@ export async function confirmPaidOrder(
           input.paidAt.getTime() > slot.holdExpiresAt.getTime()
         ? 'HOLD_EXPIRED'
         : null;
+  if (blocked === 'SLOT_SOLD' && (await reservedByCustomer(tx, order))) {
+    blocked = 'ALREADY_RESERVED';
+  }
   if (!blocked && order.couponId) {
     // 쿠폰은 예약을 확정할 때 '사용됨'이 된다(#300). 그 사이 다른 결제에 쓰였으면 쿠폰을 뺀 금액이 맞지 않는 결제라 자동 취소한다
     const marked = await markCouponUsed(tx, {
