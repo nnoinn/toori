@@ -10,6 +10,7 @@ import {
   signInAs,
   withDb,
 } from './support/seed';
+import { LOGIN_UNCHECKED_MESSAGE, refuseReleaseHold } from './support/server-calls';
 
 // 다른 매물을 결제 중일 때 [예약하기](C-404, 12/6 nnoinn #617): 결제 중인 매물을 적은 고르는 창 → [그만두기]·[취소 후 예약하기].
 // 한 사람은 매물 하나만 홀딩하므로 시드 고객 B로 한다(A는 시드가 매물 하나를 홀딩해 둔다).
@@ -77,8 +78,19 @@ test('다른 매물을 결제 중일 때 [예약하기]를 누르면 결제 중�
   expect(await holderOf(first)).toBe(CUSTOMER);
   expect(await holderOf(second)).toBeNull();
 
-  // 4. 다시 [예약하기] → [취소 후 예약하기]: 첫 매물을 풀고 둘째 매물을 잡아 그 예약 확인으로 간다
+  // 4. 다시 [예약하기] → [취소 후 예약하기]인데 서버가 첫 매물을 풀지 못했다고 답하면(로그인을 확인하지 못함 등)
+  // 다시 예약하지 않고 창에 그 안내를 보여 준다. 첫 매물은 그대로 결제 중이다(손-5)
   await reserve.click();
+  const refused = await refuseReleaseHold(page, first);
+  await dialog.getByRole('button', { name: '취소 후 예약하기', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(LOGIN_UNCHECKED_MESSAGE);
+  expect(refused.calls(), '서버의 답을 실패로 바꿨다').toBe(1);
+  await refused.stop();
+  await expect(page).toHaveURL(new RegExp(`/slots/${second}$`));
+  expect(await holderOf(first)).toBe(CUSTOMER);
+  expect(await holderOf(second)).toBeNull();
+
+  // 5. 다시 [취소 후 예약하기]: 첫 매물을 풀고 둘째 매물을 잡아 그 예약 확인으로 간다
   await dialog.getByRole('button', { name: '취소 후 예약하기', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/checkout/${second}$`));
   await expect(page.getByRole('heading', { name: '예약 확인' })).toBeVisible();

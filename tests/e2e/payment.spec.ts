@@ -56,6 +56,8 @@ test('결제하면 예약이 확정되고 내 예약에 보이며, 24시간 넘�
   expect(paymentWindow.requests).toHaveLength(1);
   const [{ paymentId, totalAmount }] = paymentWindow.requests;
   expect(await holderOf(slotId), '예약되면 홀딩은 끝난다').toBeNull();
+  const resultUrl = page.url();
+  expect(resultUrl).toContain(`/payment/result?paymentId=${paymentId}`);
 
   // 3. 내 예약 목록에 이 예약이 있다
   const detail = page.getByRole('link', { name: '예약 상세 보기' });
@@ -102,6 +104,11 @@ test('결제하면 예약이 확정되고 내 예약에 보이며, 24시간 넘�
       (await fakePortOnePayment(paymentId))?.cancellations.map((c) => c.totalAmount),
     )
     .toEqual([refund]);
+
+  // 6. 취소한 뒤 결제 결과 주소를 다시 열면 "예약이 확정됐어요" 대신 예약 상세로 간다(#1012 40번, 12/25 nnoinn)
+  await page.goto(resultUrl);
+  await expect(page).toHaveURL(new RegExp(`${detailHref}$`));
+  await expect(page.getByRole('heading', { name: '예약이 확정됐어요' })).toHaveCount(0);
 });
 
 test('결제창을 닫으면 예약 확인으로 돌아가 남은 시간 안에 다시 결제할 수 있다', async ({

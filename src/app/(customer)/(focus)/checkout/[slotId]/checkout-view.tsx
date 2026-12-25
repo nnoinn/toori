@@ -323,12 +323,18 @@ export function CheckoutView({
   }
 
   function cancel() {
+    setError(null);
     startCancelling(async () => {
       try {
-        await releaseHold(slot.slotId);
+        const result = await releaseHold(slot.slotId);
+        // 서버가 풀지 못했다고 답하면(로그인을 확인하지 못함 등) 홀딩은 그대로라서 이 화면에 남아 그 안내를 보여 준다(손-5)
+        if (!result.ok) {
+          setError(result.error.message);
+          return;
+        }
       } catch (caught) {
         unstable_rethrow(caught);
-        // 풀지 못해도 10분이 지나면 저절로 풀린다. 상세로는 보낸다
+        // 답을 받지 못했으면 풀렸는지 모른다. 못 풀었어도 10분이 지나면 저절로 풀리니 상세로는 보낸다
       }
       router.replace(detailPath);
     });

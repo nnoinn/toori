@@ -79,7 +79,8 @@ export type HoldSwitch = ReturnType<typeof useHoldSwitch>;
  * [그만두기]·×·Esc·창 바깥은 창만 닫는다(결제 중인 매물은 그대로).
  * [취소 후 예약하기]는 결제 중인 매물의 홀딩을 풀고(releaseHold) 막혔던 [예약하기]를 다시 한다. 홀딩되면 그 화면이
  * 예약 확인으로 가고(그동안 창은 "예약하는 중…"), 안 되면 그 화면이 창을 닫고 [예약하기] 아래에 이유를 보여 준다.
- * 결제 중인 매물을 풀었으니 결제 중 칩·알약도 다시 묻는다(새 홀딩이 안 돼도 칩이 풀린 매물을 보여 주지 않게)
+ * 결제 중인 매물을 풀었으니 결제 중 칩·알약도 다시 묻는다(새 홀딩이 안 돼도 칩이 풀린 매물을 보여 주지 않게).
+ * 서버가 풀지 못했다고 답하면(로그인을 확인하지 못함 등) 결제 중인 매물은 그대로라서 다시 예약하지 않고 창에 그 안내를 보여 준다(손-5)
  */
 export function HoldSwitchDialog({ state }: { state: HoldSwitch }) {
   const { held, open } = state;
@@ -99,7 +100,11 @@ export function HoldSwitchDialog({ state }: { state: HoldSwitch }) {
     setError(null);
     startTransition(async () => {
       try {
-        await releaseHold(heldSlotId);
+        const result = await releaseHold(heldSlotId);
+        if (!result.ok) {
+          setError(result.error.message);
+          return;
+        }
       } catch (caught) {
         unstable_rethrow(caught);
         setError(HOLD_SWITCH_TEXT.releaseFailed);

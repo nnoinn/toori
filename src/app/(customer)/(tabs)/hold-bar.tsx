@@ -266,7 +266,8 @@ function HoldPillView({ hold, onGone }: { hold: ActiveHold; onGone: () => void }
 
 /**
  * [그만두기]를 누르면 한 번 묻는 창(11/14 정찬형 승인). [계속 결제하기]는 창만 닫고(11/22 손 점검), [그만두기]는 홀딩을 푼다(releaseHold).
- * 다 풀면 보고 있는 화면(매물 상세의 "결제 이어서 하기" 등)을 새로 읽는다
+ * 다 풀면 보고 있는 화면(매물 상세의 "결제 이어서 하기" 등)을 새로 읽는다. 서버가 실패라고 답하면(로그인을 확인하지 못함 등)
+ * 홀딩은 그대로라서 칩·알약을 두고 창에 그 안내를 보여 준다(손-5)
  */
 function HoldReleaseDialog({
   hold,
@@ -293,7 +294,11 @@ function HoldReleaseDialog({
     setError(null);
     startTransition(async () => {
       try {
-        await releaseHold(hold.slotId);
+        const result = await releaseHold(hold.slotId);
+        if (!result.ok) {
+          setError(result.error.message);
+          return;
+        }
       } catch (caught) {
         unstable_rethrow(caught);
         setError(RELEASE_FAILED_MESSAGE);

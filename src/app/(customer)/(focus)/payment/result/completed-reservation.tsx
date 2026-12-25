@@ -1,6 +1,5 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { Clock, ExternalLink, MapPin } from 'lucide-react';
 
 import {
@@ -10,55 +9,30 @@ import {
 import { formatDuration } from '@/lib/format';
 import { kakaoMapLink } from '@/lib/kakao-map';
 import { MenuName } from '@/components/ui/menu-name';
-import { Skeleton } from '@/components/ui/skeleton';
 import { ShopLocationMap } from '@/features/map/shop-location-map';
 import { formatWon } from '@/lib/format';
 import { formatKst } from '@/lib/time';
 import { NO_SHOW_PENALTY_RATE, OWNER_FAULT_COUPON_AMOUNT, REFUND_BANDS } from '@/server/policy';
 
-import { type CompletedReservation, loadCompletedReservation } from './actions';
-
-type LoadState =
-  { kind: 'loading' } | { kind: 'ready'; reservation: CompletedReservation } | { kind: 'error' };
+import type { CompletedReservation } from './actions';
 
 const LOAD_FAILED = '예약 내용을 불러오지 못했어요. 예약 상세에서 확인해 주세요';
 
 /**
  * 예약 완료 화면의 예약 내용 (J11, C-405): 예약 시간, 샵 위치(작은 지도), 환불 규정 요약.
- * 예약이 확정된 뒤 불러온다. 못 불러와도 위의 예약번호와 '예약 상세 보기'는 그대로 남는다.
+ * 결과 화면이 예약을 확정한 뒤 불러와서 넘긴다(지금 상태를 보고 예약 상세로 보낼지도 거기서 정한다, #1012 40번).
+ * 못 불러왔으면(null) 안내 한 줄만 보이고 위의 예약번호와 '예약 상세 보기'는 그대로 남는다.
  */
-export function CompletedReservationDetails({ reservationId }: { reservationId: string }) {
-  const [state, setState] = useState<LoadState>({ kind: 'loading' });
-
-  useEffect(() => {
-    // 불러오는 중에 화면을 떠나면(Activity가 효과를 정리한다) 늦게 온 결과는 버리고, 돌아오면 다시 불러온다
-    let active = true;
-    loadCompletedReservation(reservationId)
-      .then((result) => {
-        if (!active) return;
-        setState(result.ok ? { kind: 'ready', reservation: result.data } : { kind: 'error' });
-      })
-      .catch(() => {
-        if (active) setState({ kind: 'error' });
-      });
-    return () => {
-      active = false;
-    };
-  }, [reservationId]);
-
-  if (state.kind === 'loading') {
-    return (
-      <div className="flex w-full flex-col gap-3" aria-busy>
-        <Skeleton className="h-24 w-full rounded-xl" />
-        <Skeleton className="h-64 w-full rounded-xl" />
-      </div>
-    );
-  }
-  if (state.kind === 'error') {
+export function CompletedReservationDetails({
+  reservation,
+}: {
+  reservation: CompletedReservation | null;
+}) {
+  if (!reservation) {
     return <p className="text-center text-sm text-muted-foreground">{LOAD_FAILED}</p>;
   }
 
-  const { menuName, designerName, startAt, durationMinutes, amount, shop } = state.reservation;
+  const { menuName, designerName, startAt, durationMinutes, amount, shop } = reservation;
   // 결제 동의(C-402)·매물 상세(C-305)와 같은 문구. 원장님 귀책 쿠폰 줄은 요약에서 뺀다
   const refundNotes = refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT);
 

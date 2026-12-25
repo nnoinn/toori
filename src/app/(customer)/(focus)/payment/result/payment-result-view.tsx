@@ -14,9 +14,10 @@ import { confirmPayment } from '@/server/payments/checkout';
 import { PAYMENT_ERRORS, type PaymentError } from '@/server/payments/errors';
 import type { ConfirmedReservation } from '@/server/payments/types';
 
+import { type CompletedReservation, loadCompletedReservation } from './actions';
 import { CompletedReservationDetails } from './completed-reservation';
 import { ReservationAlerts } from './reservation-alerts';
-import { canRecheck, CONFIRM_FAILED, failureAction } from './result-rules';
+import { canRecheck, CONFIRM_FAILED, failureAction, reopenedResultPath } from './result-rules';
 
 type ResultState =
   | { kind: 'loading' }
@@ -26,6 +27,7 @@ type ResultState =
 /**
  * 결제 결과 (J11, C-403·C-405·C-406). 열리면 confirmPayment를 한 번 불러 예약을 확정한다(새로고침해도 같은 결과).
  * 성공: 예약 완료(C-405). 예약번호, 예약 시간·샵 위치·환불 규정 요약, 예약 상세(/reservations/…) 연결(10/28 결정: 매물 상세가 아니라 예약 상세로).
+ * 결과 주소를 나중에 다시 열었는데 그 사이 취소됐거나 이용을 마친 예약이면 예약 상세로 보낸다(#1012 40번, CompletedResult).
  * 아직 모름(결제사 처리 중 등, #155): '다시 확인'으로 다시 부른다.
  * 실패: 결제창을 닫았고 홀딩이 남았으면 예약 확인으로 돌아가 다시 결제(D12), 자동 취소면 환불 안내.
  */
@@ -89,49 +91,9 @@ export function PaymentResultView({
     });
   }
 
-  if (state.kind === 'loading') {
-    return (
-      <section className="flex flex-1 flex-col gap-4 px-4 py-12" aria-busy>
-        <p className="text-center font-semibold">결제를 확인하고 있어요</p>
-        <LoadingCards count={1} />
-      </section>
-    );
-  }
+  if (state.kind === 'loading') return <CheckingPayment />;
 
-  if (state.kind === 'done') {
-    const { reservationId, reservationCode } = state.reservation;
-    return (
-      <section className="flex flex-1 flex-col items-center gap-6 px-4 py-10 text-center">
-        <div className="flex flex-col items-center gap-2">
-          <CircleCheck className="size-12 text-primary" aria-hidden />
-          <h1 className="text-2xl font-bold">예약이 확정됐어요</h1>
-          <p className="text-sm text-muted-foreground">
-            예약번호{' '}
-            <ReservationCode code={reservationCode} className="font-semibold text-foreground" />
-          </p>
-          {/* 번호를 어디에 쓰는지 처음 받을 때 알려 준다(C-504 방문 확인). 내 예약 상세에도 크게 나온다 */}
-          <p className="text-sm text-muted-foreground">{CHECK_IN_GUIDE}.</p>
-        </div>
-        <CompletedReservationDetails reservationId={reservationId} />
-        {/* 푸시 권한은 여기서 처음 묻는다(J14, C-602, 기술 가이드 연결 지점) */}
-        <ReservationAlerts />
-        <div className="flex w-full flex-col gap-2">
-          <Link
-            href={`/reservations/${reservationId}`}
-            className={buttonVariants({ size: 'lg', className: 'h-12 text-base' })}
-          >
-            예약 상세 보기
-          </Link>
-          <Link
-            href={CUSTOMER_HOME}
-            className={buttonVariants({ variant: 'ghost', className: 'max-md:h-10' })}
-          >
-            홈으로
-          </Link>
-        </div>
-      </section>
-    );
-  }
+  if (state.kind === 'done') return <CompletedResult reservation={state.reservation} />;
 
   if (canRecheck(state.error)) {
     return (
@@ -185,6 +147,87 @@ export function PaymentResultView({
             홈으로
           </Link>
         ) : null}
+      </div>
+    </section>
+  );
+}
+
+/** 결제를 확인하는 동안. 확정한 예약의 내용을 불러오는 동안과 예약 상세로 옮기는 동안에도 보인다 */
+function CheckingPayment() {
+  return (
+    <section className="flex flex-1 flex-col gap-4 px-4 py-12" aria-busy>
+      <p className="text-center font-semibold">결제를 확인하고 있어요</p>
+      <LoadingCards count={1} />
+    </section>
+  );
+}
+
+type LoadedDetails =
+  { kind: 'loading' } | { kind: 'ready'; details: CompletedReservation } | { kind: 'error' };
+
+/**
+ * 예약 완료(C-405). 확정한 예약의 내용을 불러온 뒤 예약번호·안내와 같이 보여 준다.
+ * 결과 주소를 나중에 다시 열었는데 그 사이 취소됐거나 이용을 마친 예약이면 "예약이 확정됐어요"를 잠깐도 보이지 않고
+ * 예약 상세로 보낸다(#1012 40번). 화면을 떠났다 돌아와도(Activity) 다시 불러와서 같게 한다.
+ * 못 불러오면 상태를 모르니 지금처럼 확정 화면과 [예약 상세 보기]를 보여 준다
+ */
+function CompletedResult({ reservation }: { reservation: ConfirmedReservation }) {
+  const router = useRouter();
+  const { reservationId, reservationCode } = reservation;
+  const [loaded, setLoaded] = useState<LoadedDetails>({ kind: 'loading' });
+  const movedTo =
+    loaded.kind === 'ready' ? reopenedResultPath(reservationId, loaded.details.status) : null;
+
+  useEffect(() => {
+    // 불러오는 중에 화면을 떠나면(Activity가 효과를 정리한다) 늦게 온 결과는 버리고, 돌아오면 다시 불러온다
+    let active = true;
+    loadCompletedReservation(reservationId)
+      .then((result) => {
+        if (!active) return;
+        setLoaded(result.ok ? { kind: 'ready', details: result.data } : { kind: 'error' });
+      })
+      .catch(() => {
+        if (active) setLoaded({ kind: 'error' });
+      });
+    return () => {
+      active = false;
+    };
+  }, [reservationId]);
+
+  useEffect(() => {
+    if (movedTo) router.replace(movedTo);
+  }, [movedTo, router]);
+
+  if (loaded.kind === 'loading' || movedTo) return <CheckingPayment />;
+
+  return (
+    <section className="flex flex-1 flex-col items-center gap-6 px-4 py-10 text-center">
+      <div className="flex flex-col items-center gap-2">
+        <CircleCheck className="size-12 text-primary" aria-hidden />
+        <h1 className="text-2xl font-bold">예약이 확정됐어요</h1>
+        <p className="text-sm text-muted-foreground">
+          예약번호{' '}
+          <ReservationCode code={reservationCode} className="font-semibold text-foreground" />
+        </p>
+        {/* 번호를 어디에 쓰는지 처음 받을 때 알려 준다(C-504 방문 확인). 내 예약 상세에도 크게 나온다 */}
+        <p className="text-sm text-muted-foreground">{CHECK_IN_GUIDE}.</p>
+      </div>
+      <CompletedReservationDetails reservation={loaded.kind === 'ready' ? loaded.details : null} />
+      {/* 푸시 권한은 여기서 처음 묻는다(J14, C-602, 기술 가이드 연결 지점) */}
+      <ReservationAlerts />
+      <div className="flex w-full flex-col gap-2">
+        <Link
+          href={`/reservations/${reservationId}`}
+          className={buttonVariants({ size: 'lg', className: 'h-12 text-base' })}
+        >
+          예약 상세 보기
+        </Link>
+        <Link
+          href={CUSTOMER_HOME}
+          className={buttonVariants({ variant: 'ghost', className: 'max-md:h-10' })}
+        >
+          홈으로
+        </Link>
       </div>
     </section>
   );
