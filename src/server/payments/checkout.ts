@@ -28,7 +28,6 @@ import { type CheckoutSlot, readCheckoutSlot, readCustomerPhone } from './checko
 import { type MyOrder, readMyOrder } from './confirm-store';
 import { devFakeFailure } from './dev-fake-failure';
 import {
-  ABANDONED_ORDER_CODE,
   autoCancelFail,
   type PaymentError,
   type PaymentResult,
@@ -362,13 +361,8 @@ export async function confirmPayment(input: {
       : unconfirmedFail(code);
   }
 
-  // 이미 결과가 정해진 주문(새로고침, 웹훅이 먼저 처리). 정리 작업이 결제 안 함으로 둔 주문은 그 뒤 결제됐을 수 있어 다시 묻는다
-  const abandoned = order.status === 'failed' && order.failureCode === ABANDONED_ORDER_CODE;
-  const settled = abandoned ? null : settledResult(order);
-  if (settled === 'not_paid') {
-    const failed = order.pgStatus === 'FAILED' && !isCustomerCancel(order.failureCode);
-    return notPaid(failed ? 'PAYMENT_FAILED' : 'PAYMENT_CANCELLED');
-  }
+  // 이미 결과가 정해진 주문(새로고침, 웹훅이 먼저 처리)
+  const settled = settledResult(order);
   if (settled) return settled;
 
   const lookup = await getPortOnePayment(paymentId);
@@ -383,8 +377,10 @@ export async function confirmPayment(input: {
     case 'PAID':
       break;
     case 'READY':
+      // 실패로 적힌 뒤 결제창만 다시 열었거나, 정리 작업이 결제 안 함으로 둔 주문이다. 적혀 있던 결과대로 답한다
+      if (order.status === 'failed') return notPaid(notPaidCode(order.pgStatus, order.failureCode));
       // 결제창에서 결제하지 않고 돌아왔다(code가 붙어 옴). code가 없으면 아직 진행 중으로 본다
-      return code || abandoned ? notPaid('PAYMENT_CANCELLED') : paymentFail('PAYMENT_PENDING');
+      return code ? notPaid('PAYMENT_CANCELLED') : paymentFail('PAYMENT_PENDING');
     case 'PENDING':
     case 'VIRTUAL_ACCOUNT_ISSUED':
       return paymentFail('PAYMENT_PENDING');
@@ -392,9 +388,7 @@ export async function confirmPayment(input: {
     case 'CANCELLED':
     case 'PARTIAL_CANCELLED': {
       await recordFailedPayment(db, order.orderId, payment);
-      // 고객이 결제창을 닫아도 포트원은 FAILED로 둔다(11/1 실제 테스트 결제에서 확인). 그때는 '취소'로 알린다
-      const failed = payment.status === 'FAILED' && !isCustomerCancel(payment.failureCode);
-      return notPaid(failed ? 'PAYMENT_FAILED' : 'PAYMENT_CANCELLED');
+      return notPaid(notPaidCode(payment.status, payment.failureCode));
     }
     default:
       console.error('[payments] 알 수 없는 포트원 결제 상태:', payment.status);
@@ -421,19 +415,28 @@ export async function confirmPayment(input: {
 /** 고객이 결제창에서 직접 취소·닫음을 뜻하는 결제사 코드(토스페이먼츠) */
 const CUSTOMER_CANCEL_CODES: readonly string[] = ['PAY_PROCESS_CANCELED'];
 
-function isCustomerCancel(code: string | null): boolean {
-  return code !== null && CUSTOMER_CANCEL_CODES.includes(code);
+/**
+ * 결제가 안 된 것을 실패로 알릴지 취소로 알릴지.
+ * 고객이 결제창을 닫아도 포트원은 FAILED로 둔다(11/1 실제 테스트 결제에서 확인). 그때는 '취소'로 알린다
+ */
+function notPaidCode(
+  pgStatus: string | null,
+  failureCode: string | null,
+): 'PAYMENT_FAILED' | 'PAYMENT_CANCELLED' {
+  const cancelled = failureCode !== null && CUSTOMER_CANCEL_CODES.includes(failureCode);
+  return pgStatus === 'FAILED' && !cancelled ? 'PAYMENT_FAILED' : 'PAYMENT_CANCELLED';
 }
 
-/** 결과가 이미 정해진 주문의 답. 결제 대기면 null(포트원에 물어본다) */
-function settledResult(order: MyOrder): PaymentResult<ConfirmedReservation> | 'not_paid' | null {
+/**
+ * 결과가 이미 정해진 주문의 답. 결제 대기와 실패면 null(포트원에 물어본다).
+ * 실패로 적힌 주문도 같은 결제 번호로 다시 시도해 결제됐을 수 있다(#1023 서-5)
+ */
+function settledResult(order: MyOrder): PaymentResult<ConfirmedReservation> | null {
   switch (order.status) {
     case 'confirmed':
       return order.reservation ? ok(order.reservation) : null;
     case 'auto_cancelled':
       return autoCancelFail(toUnconfirmedCode(order.failureCode));
-    case 'failed':
-      return 'not_paid';
     default:
       return null;
   }
