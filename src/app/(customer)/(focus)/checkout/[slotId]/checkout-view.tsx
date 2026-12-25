@@ -52,6 +52,7 @@ import { ExtraOptionPicker } from './extra-option-picker';
 import { NO_RESTORE } from './no-restore';
 import { pickedOptions } from './option-pick';
 import { paymentResultPath, toPortOneRequest } from './payment-window';
+import { RefundPolicyTitle } from './refund-policy-title';
 import { type PhoneAutoSave, usePhoneAutoSave } from './use-phone-auto-save';
 
 const START_FAILED_MESSAGE = '결제를 시작하지 못했어요. 잠시 후 다시 시도해 주세요';
@@ -427,7 +428,7 @@ export function CheckoutView({
         className="flex flex-col gap-2 rounded-xl bg-muted p-4 text-sm"
         aria-label="환불 규정"
       >
-        <h2 className="font-semibold">환불 규정</h2>
+        <RefundPolicyTitle startAt={slot.startAt} serverNow={hold.serverNow} />
         {refundNotes.before.map((line) => (
           <p key={line}>{line}</p>
         ))}

@@ -4,8 +4,10 @@ import type { DesignerProfile } from '@/features/designer-profile/types';
 import type { SlotWindowMenu } from '@/server/slot-windows';
 
 import {
+  closedPickNotice,
   firstOpenMenuId,
   groupDesignerProfile,
+  openMenusAt,
   reserveHint,
   resolvePick,
   windowMenuGroups,
@@ -70,6 +72,37 @@ describe('서비스·시작 시각 고르기', () => {
       '곧 결제 점검을 시작해요 · 04:00까지',
     );
     expect(reserveHint(b, b.starts[0], null)).toBeNull();
+  });
+});
+
+describe('시간대 상세를 열어 둔 사이 시간이 지나면 (HOLD-15, #931, 손 점검 30번)', () => {
+  const menus = [
+    menu('a', [
+      { startAt: kst(14, 14), endAt: kst(14, 15) },
+      { startAt: kst(14, 14, 30), endAt: kst(14, 15, 30) },
+    ]),
+    menu('b', [{ startAt: kst(14, 14), endAt: kst(14, 16) }]),
+  ];
+  const startsAt = (now: string) =>
+    openMenusAt(menus, new Date(now)).map((item) => item.starts.map((start) => start.startAt));
+  const picked = { menuId: 'a', startAt: kst(14, 14) };
+
+  it('시작까지 딱 20분 남은 시각부터 고르는 목록에서 빠지고, 서비스는 남는다', () => {
+    expect(startsAt(kst(14, 13, 39))).toEqual([[kst(14, 14), kst(14, 14, 30)], [kst(14, 14)]]);
+    expect(startsAt(kst(14, 13, 40))).toEqual([[kst(14, 14, 30)], []]);
+    expect(startsAt(kst(14, 14, 10))).toEqual([[], []]);
+  });
+
+  it('골라 둔 시각이 그렇게 빠졌으면 이유를 알려 준다', () => {
+    const notice = (now: string, pick: Parameters<typeof closedPickNotice>[2] = picked) =>
+      closedPickNotice(menus, openMenusAt(menus, new Date(now)), pick);
+    expect(notice(kst(14, 13, 39))).toBeNull();
+    expect(notice(kst(14, 13, 40))).toBe('고른 시각은 시작 20분 전이 지나서 예약할 수 없어요');
+    // 아직 고르지 않았거나, 서버가 준 목록에 처음부터 없던 시각이면 알릴 것이 없다
+    expect(notice(kst(14, 13, 40), { menuId: 'a', startAt: null })).toBeNull();
+    expect(notice(kst(14, 13, 40), { menuId: 'a', startAt: kst(14, 9) })).toBeNull();
+    // 남은 시각을 고르면 사라진다
+    expect(notice(kst(14, 13, 40), { menuId: 'a', startAt: kst(14, 14, 30) })).toBeNull();
   });
 });
 
