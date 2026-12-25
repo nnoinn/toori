@@ -17,13 +17,7 @@ import { ensureAdminPage } from '@/server/auth';
 import { inquiryPhotoUrls } from '@/server/inquiries/photos';
 import { INQUIRY_CATEGORY_LABELS, INQUIRY_STATUS_LABELS } from '@/server/inquiries/rules';
 
-import {
-  INQUIRIES_PATH,
-  inquiryHref,
-  SENDER_KIND_LABELS,
-  senderHref,
-  senderLabel,
-} from '../format';
+import { INQUIRIES_PATH, inquiryHref, senderHref, senderKindLabel, senderLabel } from '../format';
 import { selectAdminInquiryDetail } from '../queries';
 import { AnswerForm } from './answer-form';
 
@@ -76,7 +70,7 @@ async function Detail({ params }: { params: Params }) {
         <CardContent>
           <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-2 text-sm">
             <Field label="보낸 사람">
-              {SENDER_KIND_LABELS[detail.sender.kind]} ·{' '}
+              {senderKindLabel(detail.sender)} ·{' '}
               <Link href={senderHref(detail.sender)} className="hover:underline">
                 {senderLabel(detail.sender)}
               </Link>
