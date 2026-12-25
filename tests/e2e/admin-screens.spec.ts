@@ -97,7 +97,8 @@ test('운영자 화면을 모두 열면 빨간 오류와 안 열린 사진이 �
   for (const open of Object.values(SCREENS)) {
     const url = open(ids);
     problems.push(...(await problemsOn(page, url)));
-    const missing = page.getByText(/찾을 수 없어요$/);
+    // 제목만 본다. 시드 샵은 등록증 파일이 없어서 샵 상세 안에 "사업자등록증 파일을 찾을 수 없어요"가 나온다
+    const missing = page.getByRole('heading', { name: /찾을 수 없어요$/ });
     if (await missing.first().isVisible()) problems.push(`${url} → 화면을 찾지 못함`);
   }
   expect(problems).toEqual([]);
