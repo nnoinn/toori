@@ -27,6 +27,7 @@ import {
   AD_PLACEMENT_LABELS,
   adImageGuide,
   adImageRatioWarning,
+  adPlacementOptionText,
   isAdImageRatioOff,
 } from '@/server/ads/admin-labels';
 import {
@@ -215,7 +216,7 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
               >
                 {PLACEMENTS.map((placement) => (
                   <option key={placement} value={placement}>
-                    {AD_PLACEMENT_LABELS[placement]}
+                    {adPlacementOptionText(placement)}
                   </option>
                 ))}
               </NativeSelect>

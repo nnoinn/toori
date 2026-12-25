@@ -10,7 +10,12 @@ import type { AdPlacement } from '@/db/schema/ads';
 import { getRequestNow } from '@/lib/request-time';
 import { formatKstDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
-import { AD_PLACEMENT_LABELS, AD_STATE_LABELS, type AdState } from '@/server/ads/admin-labels';
+import {
+  AD_PLACEMENT_LABELS,
+  AD_STATE_LABELS,
+  adImageGuide,
+  type AdState,
+} from '@/server/ads/admin-labels';
 import { adStateOf } from '@/server/ads/admin-rules';
 import { adImagePublicUrl } from '@/server/ads/read';
 import { ensureAdminPage } from '@/server/auth';
@@ -34,7 +39,7 @@ const STATE_BADGES: Record<AdState, 'soft' | 'warning' | 'muted' | 'faded'> = {
 };
 
 // 광고 (A-110 ②). 주소: /admin/ads
-// 자리마다 광고를 순서대로 보여 주고, [새 광고]로 등록, [고치기]로 바꾸고, [켜기]·[끄기]로 켜고 끈다(지우지 않는다).
+// 자리마다 그림 규격과 광고를 순서대로 보여 주고, [새 광고]로 등록, [고치기]로 바꾸고, [켜기]·[끄기]로 켜고 끈다(지우지 않는다).
 // 켜 두었고 기간 안인 광고만 그 자리에 보인다. 보인 수·누른 수는 지금까지 합계다(누가 봤는지는 남기지 않는다)
 export default function AdminAdsPage() {
   return (
@@ -68,7 +73,9 @@ async function AdSections() {
           <section key={placement} className="flex flex-col gap-2">
             <h2 className="font-semibold">
               {AD_PLACEMENT_LABELS[placement]}{' '}
-              <span className="text-sm font-normal text-muted-foreground">{list.length}개</span>
+              <span className="text-sm font-normal text-muted-foreground">
+                {adImageGuide(placement)} · {list.length}개
+              </span>
             </h2>
             {list.length > 0 ? (
               <AdsTable rows={list} now={now} />
