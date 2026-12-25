@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { type AccountType, notifications } from '@/db/schema';
 
-import { type PushResult, sendWebPush } from './send-web-push';
+import { type PushResult, pushTtlSeconds, sendWebPush } from './send-web-push';
 import {
   deleteExpiredPushSubscription,
   type PushTarget,
@@ -30,6 +30,11 @@ export type NewNotification = {
   url: string;
   /** 이 알림에 담긴 매물·시간대 id(조건 알림 아침 모음, #750 12/11). 있으면 알림 내용(payload)에 같이 남긴다 */
   itemIds?: readonly string[];
+  /**
+   * 이 시각이 지나면 소용없는 알림(예약 리마인드, #1023 서-10). 꺼져 있던 기기에는 이때까지만 푸시가 가고,
+   * 운영자 다시 보내기도 이때까지만 된다. 알림함에는 그대로 남는다. 없으면 24시간까지 간다
+   */
+  expiresAt?: Date;
 };
 
 /**
@@ -39,7 +44,14 @@ export type NewNotification = {
 export async function sendToDevices(
   db: Db,
   targets: readonly PushTarget[],
-  message: { id: string; title: string; body: string; url: string; accountType: AccountType },
+  message: {
+    id: string;
+    title: string;
+    body: string;
+    url: string;
+    accountType: AccountType;
+    expiresAt?: Date;
+  },
 ): Promise<PushResult[]> {
   // public/sw.js가 읽는 모양이다. account는 지금 계정의 알림인지, id는 화면 안내가 이 알림을 띄웠는지 가르는 데 쓴다
   const payload = JSON.stringify({
@@ -49,9 +61,10 @@ export async function sendToDevices(
     url: message.url,
     account: message.accountType,
   });
+  const ttlSeconds = message.expiresAt && pushTtlSeconds(message.expiresAt, new Date());
   return Promise.all(
     targets.map(async (target) => {
-      const result = await sendWebPush(target, payload);
+      const result = await sendWebPush(target, payload, { ttlSeconds });
       if (result === 'expired') await deleteExpiredPushSubscription(db, target.endpoint);
       return result;
     }),
@@ -65,7 +78,7 @@ export async function sendToDevices(
  * 실패해도 다시 보내지 않는다(운영자가 알림 확인 화면에서 다시 보낼 수 있다, #373 ⑤)
  */
 export async function notify(db: Db, input: NewNotification): Promise<void> {
-  const { userId, accountType, event, dedupeKey, title, body, url, itemIds } = input;
+  const { userId, accountType, event, dedupeKey, title, body, url, itemIds, expiresAt } = input;
   const targets = await readPushTargets(db, { userId, accountType });
 
   const [claimed] = await db
@@ -76,7 +89,13 @@ export async function notify(db: Db, input: NewNotification): Promise<void> {
       event,
       dedupeKey,
       channel: 'web_push',
-      payload: itemIds ? { title, body, url, itemIds: [...itemIds] } : { title, body, url },
+      payload: {
+        title,
+        body,
+        url,
+        ...(itemIds && { itemIds: [...itemIds] }),
+        ...(expiresAt && { expiresAt: expiresAt.toISOString() }),
+      },
       status: targets.length === 0 ? 'no_device' : 'sent',
     })
     // 같은 알림 막기는 받는 계정마다 따로 한다(S-415, #793 12/8 고를 것 3)
@@ -92,6 +111,7 @@ export async function notify(db: Db, input: NewNotification): Promise<void> {
     body,
     url,
     accountType,
+    expiresAt,
   });
   if (!results.includes('sent')) {
     await db

@@ -18,6 +18,7 @@ import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 import { OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
 import { answerOptionRefundAsAdmin } from '@/server/refunds/admin-option-refund';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 import type { OptionRefundLine } from './option-refund-panel';
 
 type Answer = 'refund' | 'reject';
@@ -72,7 +73,7 @@ export function OptionRefundAction({
         setOpen(false);
         router.refresh();
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }
