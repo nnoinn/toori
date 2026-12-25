@@ -144,14 +144,12 @@ export async function settleRequestedCancel(
   now: Date,
 ): Promise<SettleResult> {
   /** 돌려준 돈이 없어서 진행 중 표시를 지운다(합의 후 취소면 요청도 되돌린다, 한 트랜잭션) */
-  const clear = async (): Promise<SettleResult> => {
-    await clearUnrefundedCancel(db, request, now);
-    return 'cleared';
-  };
+  const clear = async (): Promise<SettleResult> =>
+    // 지울 진행 중 기록이 없으면 포트원에 묻는 사이 다른 쪽이 먼저 끝낸 취소다
+    (await clearUnrefundedCancel(db, request, now)) ? 'cleared' : 'finished';
   const finish = async (refund: { cancellationId: string | null; amount: number | null }) => {
     if (await finishCancel(db, request, refund, now)) return 'finished';
-    // 지울 진행 중 기록도 없으면 다른 쪽이 먼저 끝낸 취소다
-    return (await clearUnrefundedCancel(db, request, now)) ? 'cleared' : 'finished';
+    return clear();
   };
 
   if (skipsPortOne(request.paymentId, request.refundAmount)) {
