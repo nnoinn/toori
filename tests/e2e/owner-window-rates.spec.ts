@@ -1,10 +1,11 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { shortDate } from './support/dates';
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
-// 두 사람(원장님과 매니저 등)이 같은 시간대의 할인율 수정 창을 같이 열어 둔 경우 (#1034 원-4, WINDOW-12).
+// 두 사람(원장님과 매니저 등)이 같은 시간대의 할인율 수정 창을 같이 열어 둔 경우 (#1034 원-4, WINDOW-12·SLOT-19).
 // 창은 바꾼 서비스만 보내서, 늦게 저장한 쪽이 먼저 바꾼 서비스의 할인율을 예전 값으로 되돌리지 않는다.
+// 같은 서비스를 바꿨으면 늦은 쪽은 저장되지 않고, 창을 닫았다 다시 열면 먼저 바꾼 할인율이 보인다.
 // 같은 계정의 창 두 개로 본다. 화면에서 다른 점이 없고, 저장하는 값은 창마다 따로다.
 // 시간대는 DB로 넣는다: 원장님 A 샵, 열흘 뒤 새벽 6~9시(영업시간 밖이라 시드 매물·다른 테스트와 겹치지 않는다), 서비스 두 개. 끝나면 지운다
 const OWNER = 'owner-a';
@@ -62,22 +63,69 @@ test('두 창에서 같은 시간대의 서로 다른 서비스 할인율을 바
   expect(await ratesOf()).toEqual({ [first]: FIRST, [second]: SECOND });
 });
 
+test('두 창에서 같은 서비스의 할인율을 바꾸면 늦게 저장한 쪽은 저장되지 않고, 창을 다시 열면 먼저 바꾼 할인율이 보인다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const [first, second] = await addWindow();
+  await signInAs(context, OWNER, baseURL!);
+  const other = await context.newPage();
+
+  const mine = await openRates(page);
+  const theirs = await openRates(other);
+  await choose(mine, first, FIRST);
+  // 늦은 쪽은 같은 서비스와 다른 서비스를 같이 바꾼다
+  await choose(theirs, first, SECOND);
+  await choose(theirs, second, SECOND);
+
+  await mine.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(mine).toBeHidden();
+  await theirs.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(
+    theirs.getByText('그사이 다른 사람이 바꿨어요. 새로 보고 다시 해 주세요'),
+  ).toBeVisible();
+  expect(await ratesOf(), '늦은 쪽은 하나도 저장되지 않는다').toEqual({
+    [first]: FIRST,
+    [second]: BEFORE,
+  });
+
+  // 창을 닫으면 대시보드를 다시 읽어서, 다시 연 창에 먼저 바꾼 할인율이 골라져 있다
+  await theirs.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(theirs).toBeHidden();
+  await expect(row(other)).toContainText(`${first} ${FIRST}%`);
+  const again = await openDialog(other);
+  await expect(chip(again, first, FIRST)).toBeChecked();
+  await choose(again, second, SECOND);
+  await again.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(again).toBeHidden();
+  expect(await ratesOf()).toEqual({ [first]: FIRST, [second]: SECOND });
+});
+
 /** 대시보드 [예정] 탭에서 그 시간대의 [수정] 창을 연다 */
 async function openRates(page: Page) {
   await page.goto('/owner');
   await page.getByRole('tab', { name: /^예정 \d+$/ }).click();
+  return openDialog(page);
+}
+
+async function openDialog(page: Page) {
   await row(page).getByRole('button', { name: '수정', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '시간대 매물 할인율 수정' });
   await expect(dialog).toBeVisible();
   return dialog;
 }
 
-async function choose(dialog: Awaited<ReturnType<typeof openRates>>, menu: string, rate: number) {
-  const chip = dialog
+/** 창에서 그 서비스의 할인율 칩 */
+function chip(dialog: Locator, menu: string, rate: number) {
+  return dialog
     .getByRole('radiogroup', { name: `${menu} 할인율`, exact: true })
     .getByRole('radio', { name: `${rate}%`, exact: true });
-  await chip.click();
-  await expect(chip).toBeChecked();
+}
+
+async function choose(dialog: Locator, menu: string, rate: number) {
+  await chip(dialog, menu, rate).click();
+  await expect(chip(dialog, menu, rate)).toBeChecked();
 }
 
 function row(page: Page) {
