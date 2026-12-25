@@ -9,8 +9,15 @@ const DUE = new Date('2026-12-15T12:30:00+09:00');
 
 describe('optionRefundsHref', () => {
   it('쪽을 적고, 1쪽은 적지 않는다(#1010)', () => {
-    expect(optionRefundsHref(1)).toBe('/admin/disputes/option-refunds');
-    expect(optionRefundsHref(2)).toBe('/admin/disputes/option-refunds?page=2');
+    expect(optionRefundsHref()).toBe('/admin/disputes/option-refunds');
+    expect(optionRefundsHref({ query: '', page: 1 })).toBe('/admin/disputes/option-refunds');
+    expect(optionRefundsHref({ page: 2 })).toBe('/admin/disputes/option-refunds?page=2');
+  });
+
+  it('쪽을 넘겨도 검색어가 남는다(#1075)', () => {
+    expect(optionRefundsHref({ query: 'a b', page: 2 })).toBe(
+      '/admin/disputes/option-refunds?q=a+b&page=2',
+    );
   });
 });
 

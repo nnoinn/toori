@@ -136,6 +136,42 @@ describeDb('운영자 옵션 환불 신청 조회 (실제 DB)', () => {
     });
   });
 
+  it('예약번호·샵·손님으로 찾는다. 띄어쓰기를 보지 않고, 낱말은 모두 맞아야 하며, 아직 넘어오지 않은 신청은 찾아도 나오지 않는다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const key = crypto.randomUUID().slice(0, 8);
+      const shop = await createTestShop(tx, { status: 'approved' });
+      await tx
+        .update(shops)
+        .set({ name: `환불 찾기 ${key}` })
+        .where(eq(shops.id, shop.shopId));
+      const overdue = { requestedAt: at(3, '10:00') };
+      const sky = await addRequest(tx, shop, 9, overdue);
+      const sea = await addRequest(tx, shop, 10, overdue);
+      const waiting = await addRequest(tx, shop, 11, { requestedAt: at(5, '09:00') });
+      for (const [made, name, nickname] of [
+        [sky, '김하늘', '구름'],
+        [sea, '박바다', '파도 타기'],
+        [waiting, '김하늘', '구름'],
+      ] as const) {
+        await tx.update(customers).set({ name, nickname }).where(eq(customers.id, made.customerId));
+      }
+
+      const find = async (query: string) => {
+        const { rows, total } = await selectOptionRefundReviews(tx, NOW, { query });
+        expect(total).toBe(rows.length);
+        return rows.map((row) => row.requestId).toSorted();
+      };
+      expect(await find(`환불찾기${key}`)).toEqual([sky.requestId, sea.requestId].toSorted());
+      expect(await find(`${key} 하늘`)).toEqual([sky.requestId]);
+      expect(await find(`${key} 파도타기`)).toEqual([sea.requestId]);
+      const { code } = sea.reservation;
+      expect(await find(`${code.slice(0, 4)}-${code.slice(4, 8)}-${code.slice(8)}`)).toEqual([
+        sea.requestId,
+      ]);
+      expect(await find(`${key} 없는말`)).toEqual([]);
+    });
+  });
+
   it('20건씩 쪽으로 나눠 끝까지 준다. 넘어온 시각이 모두 같아도 겹치거나 빠지지 않는다(#1010)', async () => {
     await withRollback(async (tx) => {
       const before = await countOptionRefundReviews(tx, NOW);
@@ -155,7 +191,7 @@ describeDb('운영자 옵션 환불 신청 조회 (실제 DB)', () => {
         .returning({ id: optionRefundRequests.id });
 
       const pages = [];
-      for (const page of [1, 2, 3]) pages.push(await selectOptionRefundReviews(tx, NOW, page));
+      for (const page of [1, 2, 3]) pages.push(await selectOptionRefundReviews(tx, NOW, { page }));
       expect(pages.map((page) => page.page)).toEqual([1, 2, 3]);
       expect(pages[0].rows).toHaveLength(ADMIN_PAGE_SIZE);
       expect(pages[1].rows).toHaveLength(ADMIN_PAGE_SIZE);
@@ -164,7 +200,7 @@ describeDb('운영자 옵션 환불 신청 조회 (실제 DB)', () => {
       expect(
         pages.flatMap((page) => page.rows.map((row) => row.requestId)).slice(0, count),
       ).toEqual(rows.map((row) => row.id).toSorted());
-      const last = await selectOptionRefundReviews(tx, NOW, 9999);
+      const last = await selectOptionRefundReviews(tx, NOW, { page: 9999 });
       expect(last.page).toBe(last.pageCount);
       expect(last.rows.length).toBeGreaterThan(0);
     });

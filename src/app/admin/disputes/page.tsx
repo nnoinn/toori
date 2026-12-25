@@ -4,8 +4,6 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Pagination } from '@/components/ui/pagination';
 import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -18,7 +16,9 @@ import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 
+import { CaseHeader } from '../cases/case-header';
 import { toPageNumber, toSearchQuery } from '../lookup';
+import { SearchForm } from '../search-form';
 import {
   defaultDisputeSort,
   DISPUTE_CHANNEL_LABELS,
@@ -27,12 +27,12 @@ import {
   DISPUTE_SORT_LABELS,
   DISPUTE_SORTS,
   DISPUTE_TYPE_LABELS,
+  DISPUTES_PATH,
   disputesHref,
   labelDisputeStatus,
   toDisputeFilter,
   toDisputeSort,
 } from './format';
-import { OPTION_REFUNDS_PATH } from './option-refunds/format';
 import { selectDisputes } from './queries';
 
 export const metadata: Metadata = { title: '이의제기' };
@@ -48,25 +48,16 @@ const HEAD_CELL = 'px-3 py-3 font-medium';
 const CELL = 'px-3 py-3';
 
 // 이의제기 목록 (A-104, W19 ②). 주소: /admin/disputes?status=open|resolved|all&q=검색어&sort=정렬&page=쪽.
-// 줄을 한 번 누르면 선택, 두 번 누르거나 줄 끝 [상세]를 누르면 상세(#360 1번, 11/15 nnoinn).
+// '이의제기·신고·문의'의 첫 탭이다(#1075). 줄을 한 번 누르면 선택, 두 번 누르거나 줄 끝 [상세]를 누르면 상세(#360 1번, 11/15 nnoinn).
 // 한 쪽에 20건씩 끝까지 보고, 탭·검색·정렬을 바꾸면 1쪽부터 다시 본다(#1010).
 // 확인 중(open)인 이의제기가 있는 거래는 정산이 보류된다(#350). 카카오톡 채널 건은 예약 상세의 [이의제기 등록]에서 등록한다
 export default function AdminDisputesPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <main className="flex flex-1 flex-col gap-4 p-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold">이의제기</h1>
-        <p className="text-sm text-muted-foreground">
-          확인 중인 이의제기가 있는 거래는 결론을 기록할 때까지 정산이 보류돼요. 카카오톡 채널로
-          받은 건은 매물·예약에서 예약을 찾아 [이의제기 등록]으로 남겨 주세요.
-        </p>
-        <Link
-          href={OPTION_REFUNDS_PATH}
-          className="self-start text-sm text-primary hover:underline"
-        >
-          넘어온 옵션 환불 신청 보기
-        </Link>
-      </div>
+      <CaseHeader kind="disputes" searchParams={searchParams}>
+        확인 중인 이의제기가 있는 거래는 결론을 기록할 때까지 정산이 보류돼요. 카카오톡 채널로 받은
+        건은 매물·예약에서 예약을 찾아 [이의제기 등록]으로 남겨 주세요.
+      </CaseHeader>
       <Suspense fallback={<ListSkeleton />}>
         <List searchParams={searchParams} />
       </Suspense>
@@ -109,26 +100,20 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
             </Link>
           ))}
         </nav>
-        <form action="/admin/disputes" className="flex w-full max-w-md gap-2">
-          {filter !== 'open' ? <input type="hidden" name="status" value={filter} /> : null}
-          {sort !== defaultDisputeSort(filter) ? (
-            <input type="hidden" name="sort" value={sort} />
-          ) : null}
-          <Input
-            name="q"
-            defaultValue={query}
-            maxLength={50}
-            placeholder="예약번호, 샵 이름, 손님"
-            aria-label="이의제기 검색"
-          />
-          <Button type="submit" variant="outline">
-            검색
-          </Button>
-        </form>
+        <SearchForm
+          action={DISPUTES_PATH}
+          query={query}
+          label="이의제기 검색"
+          placeholder="예약번호, 샵 이름, 손님"
+          hidden={{
+            status: filter === 'open' ? null : filter,
+            sort: sort === defaultDisputeSort(filter) ? null : sort,
+          }}
+        />
       </div>
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          모두{' '}
+          {query ? '찾은' : '모두'}{' '}
           <span className="font-medium text-foreground">{total.toLocaleString('ko-KR')}건</span>
         </p>
         <SortSelect
@@ -142,7 +127,13 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
       </div>
       {rows.length === 0 ? (
         <EmptyState
-          title={filter === 'open' ? '확인 중인 이의제기가 없어요' : '맞는 이의제기가 없어요'}
+          title={
+            query
+              ? `'${query}'에 맞는 이의제기가 없어요`
+              : filter === 'open'
+                ? '확인 중인 이의제기가 없어요'
+                : '맞는 이의제기가 없어요'
+          }
           className="rounded-xl bg-card"
         />
       ) : (

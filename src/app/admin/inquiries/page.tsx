@@ -14,6 +14,7 @@ import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 import { INQUIRY_CATEGORY_LABELS, INQUIRY_STATUS_LABELS } from '@/server/inquiries/rules';
 
+import { CaseHeader } from '../cases/case-header';
 import { toSearchQuery } from '../lookup';
 import { SearchForm } from '../search-form';
 import {
@@ -42,18 +43,15 @@ const TAB_DESCRIPTIONS: Record<InquiryTab, string> = {
   all: '받은 모든 문의예요(최근 것부터). 답변은 한 번만 할 수 있고, 더 물을 것이 있으면 고객·원장님이 새 문의로 보내요.',
 };
 
-// 문의 (A-116). 주소: /admin/inquiries?tab=open|all&q=검색어&page=
+// 문의 (A-116). '이의제기·신고·문의'의 넷째 탭(#1075). 주소: /admin/inquiries?tab=open|all&q=검색어&page=
 // 고객(C-109)·원장님(S-413)이 보낸 문의를 20줄씩 보여 주고, 줄을 누르면 상세(/admin/inquiries/{id})에서 답변한다.
 // 내용에 개인정보가 있을 수 있어 목록을 볼 때 열람 기록을 남긴다
 export default function AdminInquiriesPage({ searchParams }: { searchParams: SearchParams }) {
   return (
-    <main className="flex flex-1 flex-col gap-6 p-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold">문의</h1>
-        <p className="text-sm text-muted-foreground">
-          고객과 원장님이 앱에서 보낸 문의예요. 답변하면 문의한 계정에 알림이 가요.
-        </p>
-      </div>
+    <main className="flex flex-1 flex-col gap-4 p-6">
+      <CaseHeader kind="inquiries" searchParams={searchParams}>
+        고객과 원장님이 앱에서 보낸 문의예요. 답변하면 문의한 계정에 알림이 가요.
+      </CaseHeader>
       <Suspense fallback={<ListSkeleton />}>
         <Inquiries searchParams={searchParams} />
       </Suspense>
