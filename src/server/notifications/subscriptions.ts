@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { getDb } from '@/db';
 import type { AccountType } from '@/db/schema/accounts';
 import { fail, ok, type Result } from '@/lib/result';
-import { type AccountMode, AUTH_ERRORS, getCurrentAccount } from '@/server/auth';
+import { type AccountMode, AUTH_ERRORS, requireAccount } from '@/server/auth';
 
 import { NOTIFICATION_ERRORS } from './errors';
 import {
@@ -63,8 +63,9 @@ const ADMIN_MODE_PUSH_MESSAGE =
  * 내 다른 계정의 구독은 그대로 둔다. 같은 기기에 다른 로그인의 구독이 있으면 지운다
  */
 export async function savePushSubscription(input: PushSubscriptionInput): Promise<Result<null>> {
-  const account = await getCurrentAccount();
-  if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireAccount();
+  if (!signedIn.ok) return signedIn;
+  const account = signedIn.data;
   if (account.mode === 'customer' && !account.customerId) {
     return fail('NO_CUSTOMER_ACCOUNT', AUTH_ERRORS.NO_CUSTOMER_ACCOUNT);
   }
@@ -92,8 +93,9 @@ export async function savePushSubscription(input: PushSubscriptionInput): Promis
 
 /** 알림 끄기. 이 기기에서 지금 모드 계정의 구독만 지운다. 다른 계정의 구독은 그대로이고, 이미 없어도 성공 */
 export async function removePushSubscription(endpoint: string): Promise<Result<null>> {
-  const account = await getCurrentAccount();
-  if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireAccount();
+  if (!signedIn.ok) return signedIn;
+  const account = signedIn.data;
   const parsed = endpointSchema.safeParse(endpoint);
   const accountType = pushAccountType(account.mode);
   if (!parsed.success || !accountType) return ok(null);
@@ -115,8 +117,9 @@ export type DevicePushRemoval = { userId: string; accountTypes: AccountType[] };
 export async function removeDevicePushSubscriptions(
   endpoint: string,
 ): Promise<Result<DevicePushRemoval>> {
-  const account = await getCurrentAccount();
-  if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireAccount();
+  if (!signedIn.ok) return signedIn;
+  const account = signedIn.data;
   const parsed = endpointSchema.safeParse(endpoint);
   if (!parsed.success) return ok({ userId: account.userId, accountTypes: [] });
   const accountTypes = await deleteDevicePushSubscriptions(getDb(), {
@@ -146,8 +149,9 @@ export async function restoreDevicePushSubscriptions(input: {
   userId: string;
   accountTypes: readonly string[];
 }): Promise<Result<{ sameUser: boolean; restored: AccountType[] }>> {
-  const account = await getCurrentAccount();
-  if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireAccount();
+  if (!signedIn.ok) return signedIn;
+  const account = signedIn.data;
   const parsed = restoreSchema.safeParse(input);
   if (!parsed.success) return fail('INVALID_INPUT', NOTIFICATION_ERRORS.INVALID_INPUT);
   if (parsed.data.userId !== account.userId) return ok({ sameUser: false, restored: [] });
@@ -178,8 +182,9 @@ export async function restoreDevicePushSubscriptions(input: {
 export async function getPushSubscriptionStatus(
   endpoint: string,
 ): Promise<Result<{ subscribed: boolean }>> {
-  const account = await getCurrentAccount();
-  if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireAccount();
+  if (!signedIn.ok) return signedIn;
+  const account = signedIn.data;
   const parsed = endpointSchema.safeParse(endpoint);
   const accountType = pushAccountType(account.mode);
   if (!parsed.success || !accountType) return ok({ subscribed: false });

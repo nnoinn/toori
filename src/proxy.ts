@@ -41,11 +41,13 @@ export async function proxy(request: NextRequest) {
   const maintenance = await answerFullMaintenance(request);
   if (maintenance) return finish(maintenance);
 
-  const { response, userId } = await refreshSession(request);
+  const { response, userId, unchecked } = await refreshSession(request);
   const decision = decideProxy({
     pathname: request.nextUrl.pathname,
     search: request.nextUrl.search,
-    loggedIn: userId !== null,
+    // 로그인 서버가 답하지 않아 확인하지 못했으면 로그인 화면으로 보내지 않는다(거기서도 로그인할 수 없다).
+    // 화면이 2차 확인에서 막고 오류 화면을 보여 준다(LOGIN_UNCHECKED, 3-1 공-6)
+    loggedIn: userId !== null || unchecked,
     mode: parseAccountMode(request.cookies.get(ACCOUNT_MODE_COOKIE)?.value),
   });
   if (decision.type === 'next') return finish(response);

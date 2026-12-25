@@ -4,18 +4,19 @@
 import 'server-only';
 
 import { fail, ok, type Result } from '@/lib/result';
-import { AUTH_ERRORS, getCurrentAccount, type MemberAuth } from '@/server/auth';
+import { AUTH_ERRORS, type MemberAuth, requireAccount } from '@/server/auth';
 
 export type InquirySender =
   { kind: 'customer'; userId: string; customerId: string } | ({ kind: 'owner' } & MemberAuth);
 
 /**
- * 지금 세션의 문의 계정. 실패: UNAUTHENTICATED, WRONG_MODE(운영자 모드), NO_CUSTOMER_ACCOUNT·NO_OWNER_ACCOUNT(가입 전),
+ * 지금 세션의 문의 계정. 실패: UNAUTHENTICATED, LOGIN_UNCHECKED(로그인 서버가 답하지 않음), WRONG_MODE(운영자 모드), NO_CUSTOMER_ACCOUNT·NO_OWNER_ACCOUNT(가입 전),
  * NO_SHOP(샵이 없는 원장님 쪽 계정). 문구는 requireCustomer·requireMember와 같다
  */
 export async function requireInquirySender(): Promise<Result<InquirySender>> {
-  const account = await getCurrentAccount();
-  if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireAccount();
+  if (!signedIn.ok) return signedIn;
+  const account = signedIn.data;
   if (account.mode === 'customer') {
     if (!account.customerId) {
       return fail('NO_CUSTOMER_ACCOUNT', AUTH_ERRORS.NO_CUSTOMER_ACCOUNT);

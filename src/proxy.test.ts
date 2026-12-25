@@ -283,6 +283,37 @@ describe('서비스 점검 중 (A-117, OPS-22)', () => {
   });
 });
 
+describe('로그인 서버가 답하지 않을 때 (AUTH-26)', () => {
+  beforeEach(() => {
+    vi.stubEnv('SITE_LOCK_CODE', '');
+    refreshSession.mockImplementation(async (request: NextRequest) => ({
+      response: NextResponse.next({ request }),
+      userId: null,
+      unchecked: true,
+    }));
+  });
+
+  it.each([
+    ['/home', undefined],
+    ['/owner', 'owner'],
+    ['/owner/join', 'owner'],
+    ['/admin/shops', 'admin'],
+  ])('%s: 로그인 화면으로 보내지 않고 화면이 안내하게 넘긴다', async (path, accountMode) => {
+    const res = await visit(path, { accountMode });
+    expect(res.headers.get('location')).toBeNull();
+    expect(res.headers.get('x-middleware-next')).toBe('1');
+  });
+
+  it('원장님·운영자로 들어온 적이 없는 브라우저는 지금처럼 로그인 화면으로 보낸다', async () => {
+    expect((await visit('/owner')).headers.get('location')).toBe(
+      `${ORIGIN}/login?mode=owner&next=%2Fowner`,
+    );
+    expect((await visit('/admin')).headers.get('location')).toBe(
+      `${ORIGIN}/admin/login?next=%2Fadmin`,
+    );
+  });
+});
+
 describe('proxy가 도는 주소 (matcher)', () => {
   const runs = (path: string) => runsProxy({ config, nextConfig: {}, url: `${ORIGIN}${path}` });
 

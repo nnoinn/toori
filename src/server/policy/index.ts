@@ -8,6 +8,7 @@ export * from './ads';
 export * from './ai';
 export * from './banks';
 export * from './catalog';
+export * from './connections';
 export * from './cron';
 export * from './designer-name';
 export * from './dispute';
