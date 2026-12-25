@@ -98,6 +98,7 @@ describe('sendDueReminders', () => {
         title: '예약 2시간 전이에요',
         body: '투리 미용실 · 11/12(목) 15:00',
         url: '/reservations/a',
+        expiresAt: new Date('2026-11-12T05:45:00.000Z'),
       },
       {
         userId: 'user-b',
@@ -107,8 +108,17 @@ describe('sendDueReminders', () => {
         title: '예약 15분 전이에요',
         body: '투리 미용실 · 15:00 시작',
         url: '/reservations/b',
+        expiresAt: START,
       },
     ]);
+  });
+
+  it('폰이 꺼져 있어도 2시간 전 리마인드는 15분 전까지만, 15분 전 리마인드는 예약 시작까지만 기다린다(#1023 서-10)', async () => {
+    state.due = { 120: [reminder('a')], 15: [reminder('b')] };
+    await sendDueReminders(db, NOW);
+    expect(
+      state.sent.map(({ expiresAt }) => (START.getTime() - (expiresAt as Date).getTime()) / 60_000),
+    ).toEqual([15, 0]);
   });
 
   it('한 건이 실패해도 나머지는 보내고 실패 수를 센다', async () => {

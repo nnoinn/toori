@@ -922,7 +922,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | event | text | 예: `reservation.confirmed`, `reservation.reminder`, `shop.approved` |
 | channel | text | `web_push`(앱 단계에서 `app_push` 추가) |
 | dedupe_key | text | 같은 알림을 두 번 보내지 않게. 예: `reminder:15m:예약ID`. 받는 계정마다 막는다(unique `(dedupe_key, user_id, account_type)`, 0037): 디자이너·원장님·매니저가 같은 키로 한 줄씩 받는다(S-415, #793 고를 것 3 (가)) |
-| payload | jsonb | 알림함에 보이는 `{ title, body, url }`(url은 누르면 열 투리 안 주소). 조건 알림 아침 모음(`condition_alert.morning`)은 담긴 매물·시간대 id를 `itemIds`로 같이 남긴다(모음으로 받은 매물이 다시 열려도 또 보내지 않게, #750 12/11) |
+| payload | jsonb | 알림함에 보이는 `{ title, body, url }`(url은 누르면 열 투리 안 주소). 조건 알림 아침 모음(`condition_alert.morning`)은 담긴 매물·시간대 id를 `itemIds`로 같이 남긴다(모음으로 받은 매물이 다시 열려도 또 보내지 않게, #750 12/11). 예약 리마인드는 푸시가 소용없어지는 시각을 `expiresAt`으로 같이 남긴다(때가 지난 리마인드를 보내지 않게, #1023 서-10) |
 | status | text | 푸시 알림 보낸 결과. `sent` / `failed` / `no_device`(푸시 알림을 켠 기기가 없어서 보내지 않음. 알림함에는 남는다) / `inbox_only`(처음부터 푸시를 보내지 않는 알림. 공지 A-107, 0025. 알림 확인 화면과 [다시 보내기]에 올라가지 않는다) |
 | error | text, null | |
 | read_at | timestamptz, null | 알림함에서 읽은 시각. 비어 있으면 안 읽음(종의 숫자) |

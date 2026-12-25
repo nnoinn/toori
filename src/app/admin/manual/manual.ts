@@ -620,7 +620,10 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
             shot: 'notifications',
             height: 340,
             steps: [
-              { at: '다시 보내기', text: '받는 사람이 푸시 알림을 켰으면 [다시 보내기]를 눌러요.' },
+              {
+                at: '다시 보내기',
+                text: '받는 사람이 푸시 알림을 켰으면 [다시 보내기]를 눌러요. 때가 지난 예약 리마인드는 다시 보내지지 않아요.',
+              },
             ],
           },
         ],
