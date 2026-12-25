@@ -37,14 +37,16 @@ export function toShopSort(value: string | undefined): ShopSort | null {
   return SHOP_SORTS.find((sort) => sort === value) ?? null;
 }
 
-/** 입점 심사 목록 주소. 기본 거르기(승인 대기)와 그 거르기의 기본 정렬, 1쪽은 주소에 넣지 않는다 */
+/** 입점 심사 목록 주소. 기본 거르기(승인 대기)와 검색어 없음, 그 거르기의 기본 정렬, 1쪽은 주소에 넣지 않는다 */
 export function shopsHref(input: {
   filter: ReviewFilter;
+  query?: string;
   sort?: ShopSort | null;
   page?: number;
 }): string {
   const params = new URLSearchParams();
   if (input.filter !== 'pending') params.set('status', input.filter);
+  if (input.query) params.set('q', input.query);
   if (input.sort && input.sort !== defaultShopSort(input.filter)) params.set('sort', input.sort);
   if (input.page && input.page > 1) params.set('page', String(input.page));
   const search = params.toString();

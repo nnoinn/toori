@@ -75,9 +75,9 @@ const TAB_LABELS: Record<LookupTab, string> = {
   windows: '시간대 매물',
 };
 const SEARCH_HINTS: Record<LookupTab, string> = {
-  reservations: '예약번호, 샵 이름, 고객 이름·닉네임',
-  slots: '샵 이름, 메뉴 이름',
-  windows: '샵 이름',
+  reservations: '예약번호, 샵 이름, 메뉴, 고객 이름·닉네임',
+  slots: '샵 이름, 메뉴',
+  windows: '샵 이름, 담긴 서비스',
 };
 
 // 운영자 화면 폭(왼쪽 메뉴를 뺀 1,000px 안팎)에 예약 한 줄이 가로 스크롤 없이 들어가게 칸 여백을 좁게 둔다

@@ -12,6 +12,10 @@ describe('운영자 문의 화면 주소와 이름표', () => {
     expect(inquiriesHref()).toBe('/admin/inquiries');
     expect(inquiriesHref({ tab: 'open', page: 1 })).toBe('/admin/inquiries');
     expect(inquiriesHref({ tab: 'all', page: 3 })).toBe('/admin/inquiries?tab=all&page=3');
+    expect(inquiriesHref({ tab: 'all', query: 'a b', page: 3 })).toBe(
+      '/admin/inquiries?tab=all&q=a+b&page=3',
+    );
+    expect(inquiriesHref({ query: '' })).toBe('/admin/inquiries');
     expect(inquiryHref('i-1')).toBe('/admin/inquiries/i-1');
   });
 

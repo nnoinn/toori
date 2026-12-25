@@ -6,7 +6,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { adminProfiles, inquiries, owners } from '@/db/schema';
+import { adminProfiles, customers, inquiries, owners, shops } from '@/db/schema';
 import { inquiryExists, markInquiryAnswered } from '@/server/inquiries/admin-store';
 
 import {
@@ -120,6 +120,43 @@ describeDb('운영자 문의 화면 (실제 DB)', () => {
       expect(
         allRows.filter((row) => Object.values(ids).includes(row.id)).map((row) => row.id),
       ).toEqual([ids.third, ids.second, ids.first]);
+    });
+  });
+
+  it('보낸 사람·샵(보낸 원장님의 샵, 관련 예약의 샵)·내용·예약번호로 찾고, 탭마다 맞는 문의 수를 센다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const { shop, owner, customer, reservation, ids } = await seed(tx);
+      const key = crypto.randomUUID().slice(0, 8);
+      await tx
+        .update(customers)
+        .set({ name: `김 손님 ${key}`, nickname: `별명 ${key}` })
+        .where(eq(customers.id, customer.customerId));
+      await tx
+        .update(owners)
+        .set({ name: `박 원장 ${key}` })
+        .where(eq(owners.id, owner.id));
+      await tx
+        .update(shops)
+        .set({ name: `문의 샵 ${key}` })
+        .where(eq(shops.id, shop.shopId));
+      const found = async (query: string, tab: 'open' | 'all' = 'all') => {
+        const total = await countInquiries(tx, tab, query);
+        const { rows } = await selectAdminInquiries(tx, { tab, query, page: 1, total });
+        expect(rows, query).toHaveLength(total);
+        return rows.map((row) => row.id);
+      };
+      expect(await found(`김손님${key}`)).toEqual([ids.third, ids.first]);
+      expect(await found(`별명${key}`)).toEqual([ids.third, ids.first]);
+      expect(await found(`박원장${key}`)).toEqual([ids.second]);
+      // 샵 이름은 그 샵 원장님의 문의와 그 샵 예약에 대한 손님의 문의를 찾는다
+      expect(await found(`문의샵${key}`)).toEqual([ids.second, ids.first]);
+      // 내용은 줄이 바뀌어도 찾고, 보낸 사람과 같이 적으면 둘 다 맞는 것만
+      expect(await found(`환불이언제 ${key}`)).toEqual([ids.first]);
+      expect(await found(`${key} 좋아요`)).toEqual([ids.third]);
+      expect(await found(reservation.code)).toEqual([ids.first]);
+      // 답변 대기 탭은 답변하지 않은 것만, 오래된 것부터
+      expect(await found(key, 'open')).toEqual([ids.first, ids.second]);
+      expect(await found(`${key} 좋아요`, 'open')).toEqual([]);
     });
   });
 

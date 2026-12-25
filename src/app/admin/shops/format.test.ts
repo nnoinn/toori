@@ -48,6 +48,11 @@ describe('입점 심사 목록 정렬 (#360 1번)', () => {
       '/admin/shops?status=approved&sort=applied_new&page=3',
     );
     expect(shopsHref({ filter: 'pending', page: 2 })).toBe('/admin/shops?page=2');
+    // 검색어도 지키고, 비어 있으면 넣지 않는다(#1075)
+    expect(shopsHref({ filter: 'all', query: 'a b', page: 2 })).toBe(
+      '/admin/shops?status=all&q=a+b&page=2',
+    );
+    expect(shopsHref({ filter: 'pending', query: '' })).toBe('/admin/shops');
     expect(shopsHref({ filter: 'pending', page: 1 })).toBe('/admin/shops');
     expect(shopsHref({ filter: 'pending', page: Number('abc') })).toBe('/admin/shops');
   });

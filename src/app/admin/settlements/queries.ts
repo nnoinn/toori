@@ -4,20 +4,7 @@
 
 import 'server-only';
 
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  gte,
-  ilike,
-  isNull,
-  lte,
-  min,
-  type SQL,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, isNull, lte, min, type SQL, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -30,7 +17,8 @@ import {
 } from '@/db/schema';
 import type { SettlementStatus } from '@/db/schema/settlements';
 
-import { ADMIN_PAGE_SIZE, containsPattern, type PageResult, toPage } from '../lookup';
+import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
+import { searchCondition, textMatches } from '../search-condition';
 import type { SettlementFilter, SettlementSort } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -73,7 +61,7 @@ export async function selectSettlements(
 ): Promise<PageResult<SettlementRow>> {
   const where = and(
     input.filter === 'all' ? undefined : eq(settlements.status, input.filter),
-    input.query ? ilike(shops.name, containsPattern(input.query)) : undefined,
+    searchCondition(input.query, { word: (term) => textMatches(term, shops.name) }),
     input.from ? gte(settlements.periodEnd, input.from) : undefined,
     input.to ? lte(settlements.periodEnd, input.to) : undefined,
   );

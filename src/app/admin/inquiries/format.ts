@@ -12,10 +12,13 @@ export function toInquiryTab(value: string | undefined): InquiryTab {
   return value === 'all' ? 'all' : 'open';
 }
 
-/** 목록 주소. 기본값(답변 대기, 1쪽)은 빼요 */
-export function inquiriesHref(input: { tab?: InquiryTab; page?: number } = {}): string {
+/** 목록 주소. 기본값(답변 대기, 검색어 없음, 1쪽)은 빼요 */
+export function inquiriesHref(
+  input: { tab?: InquiryTab; query?: string; page?: number } = {},
+): string {
   const params = new URLSearchParams();
   if (input.tab && input.tab !== 'open') params.set('tab', input.tab);
+  if (input.query) params.set('q', input.query);
   if (input.page && input.page > 1) params.set('page', String(input.page));
   const query = params.toString();
   return query ? `${INQUIRIES_PATH}?${query}` : INQUIRIES_PATH;

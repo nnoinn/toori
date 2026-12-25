@@ -14,7 +14,10 @@ import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 import { INQUIRY_CATEGORY_LABELS, INQUIRY_STATUS_LABELS } from '@/server/inquiries/rules';
 
+import { toSearchQuery } from '../lookup';
+import { SearchForm } from '../search-form';
 import {
+  INQUIRIES_PATH,
   INQUIRY_TAB_LABELS,
   INQUIRY_TABS,
   type InquiryTab,
@@ -29,7 +32,7 @@ import { type AdminInquiryRow, countInquiries, selectAdminInquiries } from './qu
 
 export const metadata: Metadata = { title: '문의' };
 
-type SearchParams = Promise<{ tab?: SearchValue; page?: SearchValue }>;
+type SearchParams = Promise<{ tab?: SearchValue; q?: SearchValue; page?: SearchValue }>;
 
 const HEAD_CELL = 'px-4 py-3 font-medium whitespace-nowrap';
 const CELL = 'px-4 py-3';
@@ -39,7 +42,7 @@ const TAB_DESCRIPTIONS: Record<InquiryTab, string> = {
   all: '받은 모든 문의예요(최근 것부터). 답변은 한 번만 할 수 있고, 더 물을 것이 있으면 고객·원장님이 새 문의로 보내요.',
 };
 
-// 문의 (A-116). 주소: /admin/inquiries?tab=open|all&page=
+// 문의 (A-116). 주소: /admin/inquiries?tab=open|all&q=검색어&page=
 // 고객(C-109)·원장님(S-413)이 보낸 문의를 20줄씩 보여 주고, 줄을 누르면 상세(/admin/inquiries/{id})에서 답변한다.
 // 내용에 개인정보가 있을 수 있어 목록을 볼 때 열람 기록을 남긴다
 export default function AdminInquiriesPage({ searchParams }: { searchParams: SearchParams }) {
@@ -62,50 +65,80 @@ async function Inquiries({ searchParams }: { searchParams: SearchParams }) {
   const admin = await ensureAdminPage();
   const raw = await searchParams;
   const tab = toInquiryTab(firstParam(raw.tab));
+  const query = toSearchQuery(firstParam(raw.q));
   const requestedPage = Number(firstParam(raw.page) ?? '1');
   await recordAdminAccess(admin.userId, {
     action: 'search',
     targetType: 'list',
     path: inquiriesHref({ tab, page: requestedPage }),
+    query,
   });
   const db = getDb();
   const [openTotal, allTotal] = await Promise.all([
-    countInquiries(db, 'open'),
-    countInquiries(db, 'all'),
+    countInquiries(db, 'open', query),
+    countInquiries(db, 'all', query),
   ]);
   const totals: Record<InquiryTab, number> = { open: openTotal, all: allTotal };
-  const result = await selectAdminInquiries(db, { tab, page: requestedPage, total: totals[tab] });
+  const result = await selectAdminInquiries(db, {
+    tab,
+    query,
+    page: requestedPage,
+    total: totals[tab],
+  });
 
   return (
     <div className="flex flex-col gap-4">
-      <nav aria-label="문의 종류" className="flex gap-2">
-        {INQUIRY_TABS.map((item) => (
-          <Link
-            key={item}
-            href={inquiriesHref({ tab: item })}
-            aria-current={item === tab ? 'page' : undefined}
-            className={cn(
-              'rounded-full px-3 py-1 text-sm ring-1 ring-foreground/10',
-              item === tab ? 'bg-primary text-primary-foreground' : 'bg-card hover:bg-muted',
-            )}
-          >
-            {INQUIRY_TAB_LABELS[item]} {totals[item].toLocaleString('ko-KR')}
-          </Link>
-        ))}
-      </nav>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="문의 종류" className="flex gap-2">
+          {INQUIRY_TABS.map((item) => (
+            <Link
+              key={item}
+              href={inquiriesHref({ tab: item, query })}
+              aria-current={item === tab ? 'page' : undefined}
+              className={cn(
+                'rounded-full px-3 py-1 text-sm ring-1 ring-foreground/10',
+                item === tab ? 'bg-primary text-primary-foreground' : 'bg-card hover:bg-muted',
+              )}
+            >
+              {INQUIRY_TAB_LABELS[item]} {totals[item].toLocaleString('ko-KR')}
+            </Link>
+          ))}
+        </nav>
+        <SearchForm
+          action={INQUIRIES_PATH}
+          query={query}
+          label="문의 검색"
+          placeholder="보낸 사람, 샵 이름, 문의 내용, 예약번호"
+          hidden={{ tab: tab === 'open' ? null : tab }}
+        />
+      </div>
       <p className="text-sm text-muted-foreground">{TAB_DESCRIPTIONS[tab]}</p>
+      {query ? (
+        <p className="text-sm text-muted-foreground">
+          찾은{' '}
+          <span className="font-medium text-foreground">
+            {result.total.toLocaleString('ko-KR')}건
+          </span>
+        </p>
+      ) : null}
       {result.rows.length > 0 ? (
         <InquiriesTable rows={result.rows} />
       ) : (
         <EmptyState
-          title={tab === 'open' ? '답변을 기다리는 문의가 없어요' : '아직 받은 문의가 없어요'}
+          title={
+            query
+              ? `'${query}'에 맞는 문의가 없어요`
+              : tab === 'open'
+                ? '답변을 기다리는 문의가 없어요'
+                : '아직 받은 문의가 없어요'
+          }
           className="rounded-xl bg-card py-8"
         />
       )}
       <Pagination
         page={result.page}
         pageCount={result.pageCount}
-        href={(page) => inquiriesHref({ tab, page })}
+        href={(page) => inquiriesHref({ tab, query, page })}
       />
     </div>
   );

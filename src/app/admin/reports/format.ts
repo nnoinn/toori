@@ -18,10 +18,13 @@ export function toReportTab(value: string | undefined): ReportTab {
   return value === 'all' ? 'all' : 'open';
 }
 
-/** 목록 주소. 기본값(확인 중, 1쪽)은 빼요 */
-export function reportsHref(input: { tab?: ReportTab; page?: number } = {}): string {
+/** 목록 주소. 기본값(확인 중, 검색어 없음, 1쪽)은 빼요 */
+export function reportsHref(
+  input: { tab?: ReportTab; query?: string; page?: number } = {},
+): string {
   const params = new URLSearchParams();
   if (input.tab && input.tab !== 'open') params.set('tab', input.tab);
+  if (input.query) params.set('q', input.query);
   if (input.page && input.page > 1) params.set('page', String(input.page));
   const query = params.toString();
   return query ? `${REPORTS_PATH}?${query}` : REPORTS_PATH;
