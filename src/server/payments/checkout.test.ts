@@ -923,7 +923,7 @@ describe('confirmPayment', () => {
     expect(state.outcomes).toEqual([]);
   });
 
-  it('결제 실패(FAILED)면 주문에 실패를 기록하고 PAYMENT_FAILED. 새로고침하면 포트원에 묻지 않고 같은 답', async () => {
+  it('결제 실패(FAILED)면 주문에 실패를 기록하고 PAYMENT_FAILED. 새로고침해도 같은 답', async () => {
     const paymentId = await started();
     paidAs('FAILED');
     const result = await confirmPayment({ paymentId });
@@ -945,7 +945,6 @@ describe('confirmPayment', () => {
     ]);
     const again = await confirmPayment({ paymentId });
     expect(again.ok === false && again.error.code).toBe('PAYMENT_FAILED');
-    expect(state.portoneCalls).toHaveLength(1);
   });
 
   it('고객이 결제창을 닫아 FAILED·PAY_PROCESS_CANCELED면 PAYMENT_CANCELLED, 주문에 결제사 코드를 남기고 새로고침해도 같은 답', async () => {
@@ -964,7 +963,6 @@ describe('confirmPayment', () => {
     });
     const again = await confirmPayment({ paymentId });
     expect(again.ok === false && again.error.code).toBe('PAYMENT_CANCELLED');
-    expect(state.portoneCalls).toHaveLength(1);
   });
 
   it('결제가 취소된 상태(CANCELLED)면 PAYMENT_CANCELLED', async () => {
@@ -1059,6 +1057,56 @@ describe('confirmPayment', () => {
     expect(state.cancelCalls).toHaveLength(3);
     expect(state.portoneCalls).toEqual([]);
     expect(state.orderRecords.get(paymentId)?.status).toBe('auto_cancelled');
+  });
+
+  describe('실패로 적힌 뒤 같은 결제 번호로 다시 시도한 주문 (#1023 서-5)', () => {
+    async function failedOnce(failureCode = 'REJECT_CARD_COMPANY') {
+      const paymentId = await started();
+      Object.assign(state.orderRecords.get(paymentId)!, {
+        status: 'failed',
+        pgStatus: 'FAILED',
+        failureCode,
+      });
+      return paymentId;
+    }
+
+    it('포트원에 다시 묻고, 결제됐으면 예약을 확정한다', async () => {
+      const paymentId = await failedOnce();
+      const result = await confirmPayment({ paymentId });
+      expect(state.portoneCalls).toEqual([paymentId]);
+      expect(result.ok).toBe(true);
+    });
+
+    it('결제됐는데 확정할 수 없으면 자동 취소한다', async () => {
+      const paymentId = await failedOnce();
+      state.confirmOverride = { ok: false, code: 'HOLD_EXPIRED' };
+      expect(await confirmPayment({ paymentId })).toEqual(autoCancelFail('HOLD_EXPIRED'));
+      expect(state.cancelCalls).toEqual([paymentId]);
+    });
+
+    it.each([
+      ['REJECT_CARD_COMPANY', 'PAYMENT_FAILED'],
+      ['PAY_PROCESS_CANCELED', 'PAYMENT_CANCELLED'],
+    ])(
+      '다시 시도만 하고 결제하지 않았으면(READY) 적혀 있던 결과(%s)대로 %s',
+      async (failureCode, expected) => {
+        const paymentId = await failedOnce(failureCode);
+        paidAs('READY');
+        const result = await confirmPayment({ paymentId });
+        expect(result.ok === false && result.error.code).toBe(expected);
+        expect(state.outcomes).toEqual([]);
+      },
+    );
+
+    it('결제사가 처리 중이거나 포트원에 묻지 못하면 실패라고 답하지 않는다(다시 결제하지 않게)', async () => {
+      const paymentId = await failedOnce();
+      paidAs('PENDING');
+      const pending = await confirmPayment({ paymentId });
+      expect(pending.ok === false && pending.error.code).toBe('PAYMENT_PENDING');
+      state.portone = { ok: false, reason: 'unavailable' };
+      const down = await confirmPayment({ paymentId });
+      expect(down.ok === false && down.error.code).toBe('PAYMENT_CHECK_UNAVAILABLE');
+    });
   });
 
   describe('정리 작업이 결제 안 함(ABANDONED)으로 둔 주문', () => {
