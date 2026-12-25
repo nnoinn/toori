@@ -33,8 +33,8 @@ export function ownerNavItems(role: ShopActorRole, canCreateSlot: boolean): Side
       locked: !canCreateSlot,
       lockedReason: '입점 승인 후에 등록할 수 있어요',
     },
-    // 매니저도 매장 설정을 다루지만(S-415 권한 표) 그 화면을 아직 열지 않아서 숨긴다. 화면을 여는 PR에서 여기도 같이 연다
-    ...(isOwner ? [{ href: '/owner/settings', label: '매장 설정', icon: Store }] : []),
+    // 매장 설정은 원장님·매니저만 연다(S-415 권한 표). 매니저에게 보이는 항목은 settings/sections.ts가 고른다
+    ...(role === 'designer' ? [] : [{ href: '/owner/settings', label: '매장 설정', icon: Store }]),
     // 로그인 계정, 이 기기 알림(O12), 고객센터, 로그아웃(#307)
     { href: '/owner/account', label: '내 계정', icon: UserRound },
     // 정산 내역(O15, S-502)과 월별 통계(S-504)는 원장님에게만 보인다(12/8 nnoinn).

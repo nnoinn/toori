@@ -33,16 +33,24 @@ async function goToLeft(page: Page, startAt: Date, left: number) {
   await page.clock.fastForward(startAt.getTime() - left - now);
 }
 
-/** 시작까지 7시간 넘게 남은 시드 매물과 그 시작 시각 */
+/** 시작까지 7시간 넘게 남은 시드 매물과 그 시작 시각, 샵 이름과 동네 */
 async function seedSlot() {
   const [id] = await reservableSeedSlotIds();
   expect(id, '예약할 수 있는 시드 매물').toBeDefined();
-  const startAt = await withDb(async (sql) => {
-    const [row] = await sql<{ startAt: Date }[]>`
-      select start_at as "startAt" from slots where id = ${id}`;
-    return row.startAt;
+  const slot = await withDb(async (sql) => {
+    const [row] = await sql<{ startAt: Date; shopName: string; region: string }[]>`
+      select s.start_at as "startAt", sh.name as "shopName", sh.sigungu_code as region
+      from slots s join shops sh on sh.id = s.shop_id where s.id = ${id}`;
+    return row;
   });
-  return { id, startAt };
+  return { id, ...slot };
+}
+
+/** 남은 시간 글자("1일 3시간 남음", "6시간 3분 남음")를 분으로 */
+async function minutesLeft(timer: Locator): Promise<number> {
+  const text = (await timer.textContent()) ?? '';
+  const read = (unit: string) => Number(text.match(new RegExp(`(\\d+)${unit}`))?.[1] ?? 0);
+  return (read('일') * 24 + read('시간')) * 60 + read('분');
 }
 
 test('매물 상세: 열어 둔 사이 6시간 안으로 들어오면 환불 불가를 알리고, 20분 전이 지나면 [예약하기]를 막고 이유를 보여 준다', async ({
@@ -75,6 +83,30 @@ test('매물 상세: 열어 둔 사이 6시간 안으로 들어오면 환불 불
   await goToLeft(page, slot.startAt, -HOUR);
   await expect(box.getByRole('timer')).toHaveText('시작 시간이 지났어요');
   await expect(page.getByRole('button', { name: '예약할 수 없는 매물이에요' })).toBeDisabled();
+});
+
+test('매물 목록: 상세를 보다가 뒤로 돌아오면 남은 시간이 떠나 있던 만큼 줄어 있다 (#1057)', async ({
+  page,
+}) => {
+  const slot = await seedSlot();
+  await page.clock.install();
+  const query = new URLSearchParams({ region: slot.region, q: slot.shopName, sort: 'imminent' });
+  await page.goto(`/home/list?${query}`);
+  const card = page
+    .getByRole('region', { name: '매물 목록' })
+    .locator(`a[href="/slots/${slot.id}"]`);
+  const timer = card.getByRole('timer');
+  await waitForTick(page, timer);
+  const before = await minutesLeft(timer);
+
+  await card.click();
+  await expect(page).toHaveURL(new RegExp(`/slots/${slot.id}$`));
+  await expect(page.getByRole('button', { name: '예약하기', exact: true })).toBeVisible();
+  await page.clock.fastForward(3 * HOUR);
+  await page.goBack();
+  await expect(card).toBeVisible();
+  // 하루가 넘게 남으면 글자가 시간까지만 나와서 한 시간쯤 다를 수 있다
+  await expect.poll(async () => before - (await minutesLeft(timer))).toBeGreaterThanOrEqual(120);
 });
 
 test('시간대 상세: 고른 시각이 시작 20분 전을 지나면 목록에서 빼고 이유를 알려 준다', async ({

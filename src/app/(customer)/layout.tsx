@@ -1,10 +1,10 @@
 import { Suspense } from 'react';
 
+import { AccountWatchGate } from '@/components/ui/account-watch-gate';
 import { NotificationToaster } from '@/components/ui/notification-toast';
 import { PushRestorer } from '@/features/push/push-restorer';
 
 import { NOTIFICATIONS_PATH } from './(tabs)/notifications/notification-rules';
-import { AccountWatchGate } from './account-watch-gate';
 import { ConsentNoticeGate } from './consent-notice-gate';
 
 // 고객 화면 공통 틀. 화면은 정찬형 담당, 틀은 현동훈 담당(공통 UI).

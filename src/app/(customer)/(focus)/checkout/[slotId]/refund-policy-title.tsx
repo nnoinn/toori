@@ -1,7 +1,7 @@
 'use client';
 
-import { useServerClock } from '@/app/(customer)/server-clock';
 import { SlotBadge } from '@/components/ui/slot-badge';
+import { useServerClock } from '@/lib/server-clock';
 import { getSlotTimeFlags } from '@/server/policy';
 
 /**

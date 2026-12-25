@@ -5,7 +5,13 @@
 import { formatKst } from '@/lib/time';
 import type { WithdrawalResult } from '@/server/accounts/withdrawal-errors';
 import type { RestorableAccount, RestoredAccount } from '@/server/accounts/withdrawal-types';
-import { DEFAULT_NEXT, isOwnerInvitePath, loginPath, OWNER_JOIN_PATH } from '@/server/auth/paths';
+import {
+  DEFAULT_NEXT,
+  isOwnerInvitePath,
+  loginPath,
+  OWNER_JOIN_PATH,
+  OWNER_START_PATH,
+} from '@/server/auth/paths';
 
 export const OWNER_RESTORE_PATH = '/owner/restore';
 
@@ -26,12 +32,14 @@ export function restoreReturnPath(next: string | string[] | undefined): string {
 }
 
 /** 화면을 열 때 보는 로그인 정보(getCurrentAccount의 일부) */
-export type EntryAccount = { mode: string; ownerId: string | null } | null;
+export type EntryAccount = { mode: string; ownerId: string | null; shopId: string | null } | null;
 
 /**
  * 원장님 가입(join)·되살리기(restore) 화면을 열었을 때 보낼 곳. null이면 그 화면을 보여 준다.
  * - 로그인하지 않았거나 원장님 모드가 아님 → 원장님 로그인(돌아올 곳은 그 화면)
- * - 이미 원장님 계정이 있음 → 원장님 화면
+ * - 이미 샵이 있음 → 원장님 화면
+ * - 계정은 있는데 샵이 없음(나왔거나 내보내진 디자이너·매니저) → 가입 화면은 보여 주고(내 샵 입점 신청, S-415 MEMBER-13),
+ *   되살리기 화면은 샵이 없는 화면으로
  * - 되살릴 계정이 있음 → 가입 화면은 되살리기 화면으로(30일 안에는 새 가입 불가), 되살리기 화면은 보여 준다
  * - 되살릴 계정이 없음 → 되살리기 화면은 가입 화면으로, 가입 화면은 보여 준다
  */
@@ -42,7 +50,10 @@ export function ownerEntryRedirect(
 ): string | null {
   const here = page === 'join' ? OWNER_JOIN_PATH : OWNER_RESTORE_PATH;
   if (!account || account.mode !== 'owner') return loginPath('owner', here);
-  if (account.ownerId) return DEFAULT_NEXT.owner;
+  if (account.ownerId) {
+    if (account.shopId) return DEFAULT_NEXT.owner;
+    return page === 'join' ? null : OWNER_START_PATH;
+  }
   if (restorable) return page === 'join' ? OWNER_RESTORE_PATH : null;
   return page === 'restore' ? OWNER_JOIN_PATH : null;
 }
@@ -63,11 +74,23 @@ export function restoreDescription(restoreDays: number): string {
   return `탈퇴한 지 ${restoreDays}일이 지나지 않아 새 계정을 만들 수 없어요. 탈퇴한 계정을 되살릴 수 있어요`;
 }
 
-/** 되살리면 돌아오는 것과 돌아오지 않는 것(#154 3장, #579: 샵은 탈퇴 전 상태로, 마감한 매물은 그대로) */
-export const RESTORE_NOTES = [
-  '샵은 탈퇴하기 전 상태로 돌아와요. 입점 승인을 받았던 샵은 바로 매물을 올릴 수 있어요',
-  '탈퇴할 때 마감한 매물과 꺼진 푸시 알림은 돌아오지 않아요. 푸시 알림은 내 계정에서 다시 켜 주세요',
-] as const;
+/**
+ * 되살리면 돌아오는 것과 돌아오지 않는 것. ownedShop은 탈퇴할 때 샵 주인이었는지(readWithdrawnShopOwner).
+ * - 샵 주인(#154 3장, #579): 샵은 탈퇴 전 상태로, 마감한 매물은 그대로
+ * - 디자이너·매니저나 샵이 없던 계정(S-415 '탈퇴', MEMBER-15): 계정만 돌아오고 샵 연결은 돌아오지 않는다.
+ *   되살리면 샵이 없는 계정이라 내 계정을 열 수 없어서, 푸시 알림은 샵에 다시 들어간 뒤에 켤 수 있다
+ */
+export function restoreNotes(ownedShop: boolean): readonly string[] {
+  return ownedShop
+    ? [
+        '샵은 탈퇴하기 전 상태로 돌아와요. 입점 승인을 받았던 샵은 바로 매물을 올릴 수 있어요',
+        '탈퇴할 때 마감한 매물과 꺼진 푸시 알림은 돌아오지 않아요. 푸시 알림은 내 계정에서 다시 켜 주세요',
+      ]
+    : [
+        '계정만 돌아와요. 예전 샵 연결은 돌아오지 않아서, 샵에 다시 들어가려면 새 초대 링크가 있어야 해요',
+        '꺼진 푸시 알림은 돌아오지 않아요. 샵에 다시 들어가면 내 계정에서 켜 주세요',
+      ];
+}
 
 /** 탈퇴한 날과 되살릴 수 있는 기한. 예: "11/21(토) 14:00" */
 export function restoreDates(account: RestorableAccount): { withdrawnAt: string; until: string } {
