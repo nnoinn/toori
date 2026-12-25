@@ -1,5 +1,5 @@
-// 화면 코드가 router.refresh()를 직접 부르지 않는지 본다(ERR-07). 창을 닫으면서 바로 새로 읽으면 가끔 닫은 창이 화면에 남아 아무것도
-// 누를 수 없다(src/components/ui/after-closing.ts에 까닭과 센 값).
+// 화면 코드가 router.refresh()를 직접 부르지 않는지 본다(ERR-07). 연결이 끊긴 채 직접 부르면 보던 화면이 브라우저의 '인터넷에 연결되지
+// 않음' 화면으로 바뀌고, 창을 닫으면서 바로 부르면 창이 사라지다 말고 툭 끊긴다(src/components/ui/use-refresh.ts·after-closing.ts에 까닭).
 // 고치는 법: `const router = useRouter()` 대신 `const refresh = useRefresh()`(src/components/ui/use-refresh.ts)를 쓴다.
 // startTransition 안에서는 `await refresh()`, 창을 닫는 곳에서는 `void refresh()`, 화면이 스스로 읽을 때는 `void refresh({ waitForOpen: true })`
 

@@ -271,7 +271,7 @@ export function DesignerManager({
 
       {hiding ? (
         <DesignerHideDialog
-          key={hiding.id}
+          key={`hide-${hiding.id}`}
           shopId={shopId}
           designer={{ id: hiding.id, name: hiding.name }}
           linkedAccountName={linkedAccounts[hiding.id] ?? null}
@@ -285,7 +285,7 @@ export function DesignerManager({
 
       {editing ? (
         <DesignerDialog
-          key={editing.key}
+          key={`edit-${editing.key}`}
           shopId={shopId}
           designer={editing.designer}
           initial={
@@ -304,7 +304,7 @@ export function DesignerManager({
       ) : null}
       {adding ? (
         <DesignerAddFlow
-          key={adding.designer.id}
+          key={`add-${adding.designer.id}`}
           shopId={shopId}
           category={category}
           designer={adding.designer}
