@@ -3,11 +3,11 @@ import { expect, type Page, test } from '@playwright/test';
 import { tutorialMemoryKey } from '@/app/owner/(console)/tutorial/tutorial-memory';
 
 import { bookingRows, insertBookings } from '../../scripts/dev-db.mjs';
-import { firstOpenDateKey } from './support/dates';
+import { firstOpenDateKey, shortDate } from './support/dates';
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 매물 수정(#23 원장님 E2E 17번 흐름, S-206·S-205, SLOT-06·SLOT-08).
-// 판매 전 매물은 예약 현황 칸이나 주소로 수정 화면을 열어 고칠 수 있다. 열 때 서버가 메뉴·시각을 확인해서 문제없으면
+// 판매 전 매물은 대시보드 줄의 [수정]이나 주소로 수정 화면을 열어 고칠 수 있다(예약 현황에는 예약만 있다, 12/21 회의). 열 때 서버가 메뉴·시각을 확인해서 문제없으면
 // ③ 할인율부터 연다(#23 B2). 할인율을 바꾸면 할인가를 다시 계산하고 상태는 그대로다. 게시예정 매물의 시각을 옮기면
 // 게시 시각을 새 시작 48시간 전으로 다시 정한다(SLOT-08). 예약됨·고객이 결제 중인 매물은 수정 화면이 이유만 보여준다(SLOT-06).
 // 수정 화면 옆 손님 카드 미리보기(#839 ①, SLOT-16)는 지금 값으로 열리고, 할인율을 바꾸면 저장하기 전에 바뀐다.
@@ -118,11 +118,22 @@ test('판매 전 매물은 수정 화면에서 할인율과 시각을 고치고,
   );
   await signInAs(context, OWNER, baseURL!);
 
-  // 1. 예약 현황(그날 하루 보기)에서 판매 전 매물 칸을 누르면 매물 수정으로 간다.
-  //    열 때 서버가 메뉴·시각을 확인해서 ③ 할인율부터 열고, 지금 할인율이 골라져 있다(#23 B2)
+  // 예약 현황(그날 하루 보기)에는 예약된 13시만 있고, 같은 날 판매 전(11시)·결제 중(15시) 매물은 없다(12/21 회의)
   await page.goto(`/owner/schedule?view=day&date=${dates[1]}`);
+  const bookings = page.getByRole('region', { name: shortDate(dates[1]) }).getByRole('link');
+  await expect(bookings).toHaveCount(1);
+  await expect(bookings).toHaveAccessibleName(
+    new RegExp(`^13:00~14:00, ${MENU}, 예약자 [^,]+, 예약 예정, `),
+  );
+
+  // 1. 대시보드 [예정]에서 판매 전 매물 줄의 [수정]을 누르면 매물 수정으로 간다.
+  //    열 때 서버가 메뉴·시각을 확인해서 ③ 할인율부터 열고, 지금 할인율이 골라져 있다(#23 B2)
+  await page.goto('/owner');
+  await page.getByRole('tab', { name: /^예정 \d+$/ }).click();
   await page
-    .getByRole('link', { name: new RegExp(`^11:00~12:00, ${MENU}, (게시중|게시예정)$`) })
+    .getByRole('listitem')
+    .filter({ hasText: `${shortDate(dates[1])} 11:00` })
+    .getByRole('link', { name: '수정', exact: true })
     .click();
   await expect(page).toHaveURL(new RegExp(`/owner/slots/${ids.near}/edit$`));
   await expect(page.getByText('③ 얼마나 할인할까요?')).toBeVisible();

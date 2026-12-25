@@ -3,6 +3,8 @@ import { expect, type Page, test } from '@playwright/test';
 import { formatKst, kstDateKey } from '@/lib/time';
 import { AUTO_REFRESH_SECONDS, NOTIFICATION_CHECK_SECONDS } from '@/server/policy';
 
+import { bookingRows, insertBookings } from '../../scripts/dev-db.mjs';
+import { shortDate } from './support/dates';
 import { holdAs, ownerShopId, releaseHoldsOf, signInAs, withDb } from './support/seed';
 
 // 열어 둔 원장님 대시보드와 예약 현황은 아무것도 누르지 않아도 새로 읽는다(STATUS-06, 12/25 nnoinn): 새 알림이 오면 1분 안, 알림이 없는
@@ -13,6 +15,8 @@ const OWNER_EMAIL = 'owner-a@seed.test';
 const CUSTOMER = 'customer-b';
 const PAYING = '다른 고객이 결제 중';
 const NOTIFICATION_KEY = 'e2e_owner_auto_refresh';
+// 예약 현황 시험이 넣는 예약. 끝나면 이것으로 찾아 지운다
+const BOOKING_ID = '0e2e0000-0000-4000-8000-000000001085';
 
 test.skip(
   ({ isMobile }) => isMobile,
@@ -21,6 +25,7 @@ test.skip(
 
 test.afterEach(async () => {
   await releaseHoldsOf(CUSTOMER);
+  await unbook();
   await withDb((sql) => sql`delete from notifications where dedupe_key = ${NOTIFICATION_KEY}`);
 });
 
@@ -80,26 +85,28 @@ test('예약 현황: 새 알림이 오면 1분 안에, 다른 탭에서 돌아�
   const slot = await publishedSlot();
   await signInAs(context, OWNER, baseURL!);
   await page.clock.install();
-  await page.goto(`/owner/schedule?view=day&date=${kstDateKey(slot.startAt)}`);
-  // 결제 중인 칸은 고칠 수 없어서 링크가 아니다. 칸 설명으로 찾는다
-  const paying = page.getByTitle(/ · 결제 중$/).filter({ hasText: slot.menuName });
-  await expect(page.getByRole('link', { name: /, 게시중$/ }).first()).toBeVisible();
-  await expect(paying).toHaveCount(0);
+  const dateKey = kstDateKey(slot.startAt);
+  await page.goto(`/owner/schedule?view=day&date=${dateKey}`);
+  // 예약 현황에는 예약만 있다(12/21 회의). 팔리기 전에는 없다가 손님이 예약하면 생긴다
+  const day = page.getByRole('region', { name: shortDate(dateKey) });
+  const booking = day.locator(`a[href="/owner/reservations/${BOOKING_ID}"]`);
+  await expect(day).toBeVisible();
+  await expect(booking).toHaveCount(0);
 
-  await holdAs(CUSTOMER, slot.id);
+  await book(slot.id);
   await addNotification();
   await waitForRead(
     page,
-    () => expect(paying).toHaveCount(1, { timeout: 2_000 }),
+    () => expect(booking).toHaveCount(1, { timeout: 2_000 }),
     NOTIFICATION_CHECK_SECONDS,
   );
   await expect(page.getByRole('status').filter({ hasText: '자동 새로 읽기 시험' })).toBeVisible();
 
   // 다른 탭에 갔다 온다(로봇 브라우저는 탭을 바꿔도 늘 보인다고 답해서 값을 바꾼다). 시계는 돌리지 않는다
-  await releaseHoldsOf(CUSTOMER);
+  await unbook();
   await look(page, 'hidden');
   await look(page, 'visible');
-  await expect(paying).toHaveCount(0);
+  await expect(booking).toHaveCount(0);
 });
 
 /** 원장님 A 샵의 게시중 한 시술 매물 하나(시작까지 1시간 넘게 남고 아무도 결제 중이 아닌 것 중 가장 이른 것) */
@@ -120,6 +127,38 @@ async function publishedSlot() {
   });
   expect(slot, '원장님 A 샵의 게시중 매물').toBeDefined();
   return slot;
+}
+
+/** 손님 B가 그 매물을 예약한 것처럼 넣는다 */
+async function book(slotId: string) {
+  await withDb(async (sql) => {
+    const [slot] = await sql`update slots set status = 'reserved' where id = ${slotId} returning *`;
+    const [customer] = await sql<{ id: string }[]>`
+      select c.id from customers c join auth.users u on u.id = c.user_id
+      where u.email = ${`${CUSTOMER}@seed.test`}`;
+    const booking = bookingRows({
+      slot,
+      customerId: customer.id,
+      recordedBy: null,
+      now: new Date(),
+      paymentPrefix: `${NOTIFICATION_KEY}_`,
+      policyVersion: 'e2e',
+    });
+    booking.reservation.id = BOOKING_ID;
+    await insertBookings(sql, [booking]);
+  });
+}
+
+/** book으로 넣은 예약을 지우고 매물을 다시 게시중으로 되돌린다. 넣지 않았으면 아무 일도 하지 않는다 */
+async function unbook() {
+  await withDb(async (sql) => {
+    const [row] = await sql<{ slotId: string; orderId: string }[]>`
+      delete from reservations where id = ${BOOKING_ID}
+      returning slot_id as "slotId", order_id as "orderId"`;
+    if (!row) return;
+    await sql`delete from orders where id = ${row.orderId}`;
+    await sql`update slots set status = 'published' where id = ${row.slotId}`;
+  });
 }
 
 /** 원장님 A에게 방금 온 알림 한 줄 */

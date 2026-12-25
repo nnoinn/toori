@@ -1,42 +1,47 @@
 // 예약 현황 타임라인 (S-402). 날마다 세로 열 하나(주 보기 7열, 일 보기 1열), 왼쪽에 1시간마다 시각.
-// - 매물 칸: 시작~끝, 메뉴 이름, 예약자 이름(예약이 있으면) 또는 상태. 색은 대시보드 배지·예약 상세와 같다(status-style.ts)
-// - 시간대 매물(#308)은 열 뒤쪽의 띠로 그리고, 그 안에서 결제가 끝난 칸은 매물 칸으로 위에 그린다
-// - 칸을 누르면 예약 상세나 매물 수정으로 간다(slotHref). 갈 곳이 없는 칸은 누를 수 없다
+// - 디자이너가 할 서비스 일정을 보는 화면이라 예약만 있다(12/21 회의). 색은 예약 상세의 상태 배지와 같다(status-style.ts)
+// - 일 보기: 예약마다 칸 하나에 서비스·디자이너·예약자·상태·옵션·금액을 적고, 겹치면 나란히 놓는다. 누르면 예약 상세
+// - 주 보기: 시각·서비스·디자이너만 적는다. 겹치는 예약은 몇 건이든 칸 하나로 합치고, 누르면 그날 일 보기로 간다
 // - 오늘 열 머리를 강조하고 지금 시각에 선을 긋는다(서버가 화면을 연 시각). 서버에서 그리는 부품이라 상태가 없다. PC 기준
 
 import Link from 'next/link';
 import { cn } from 'cn';
 
 import { formatReservationCode } from '@/components/ui/reservation-code';
-import { SLOT_STATUS_LABELS } from '@/features/slot-status/slot-status';
-import { formatWon } from '@/lib/format';
+import { formatDuration, formatWon } from '@/lib/format';
 import { formatEndTime, formatKstTime } from '@/lib/time';
 
-import { RESERVATION_VIEW_LABELS } from '../reservations/reservation-detail';
 import { minutesLabel } from '../slots/window/window-cells';
-import { RESERVATION_VIEW_STYLE, SLOT_STATUS_STYLE } from '../status-style';
+import { RESERVATION_VIEW_STYLE } from '../status-style';
 import {
+  bookingHref,
   dayLabel,
+  mergedState,
+  mergeOverlaps,
   type MinuteRange,
   type Placed,
+  SCHEDULE_STATE_LABELS,
+  type ScheduleBooking,
   type ScheduleQuery,
-  type ScheduleSlot,
-  type ScheduleWindow,
+  type ScheduleState,
   scheduleHref,
-  slotHref,
+  type WeekBlock,
 } from './schedule';
 
-/** 1시간 줄 높이(px). 30분 칸이 24px로 매물 등록 시간표와 비슷하다 */
-const HOUR_PX = 48;
+/** 1시간 줄 높이(px). 일 보기는 한 칸에 여러 줄을 적어서 더 높다(30분 예약에 두 줄, 1시간 예약에 네 줄) */
+const HOUR_PX: Record<ScheduleQuery['view'], number> = { week: 48, day: 84 };
 
-const px = (minutes: number, range: MinuteRange) => ((minutes - range.start) / 60) * HOUR_PX;
+/** 주 보기에서 이보다 짧은 예약(분)은 시작 시각과 서비스를 한 줄에 적는다 */
+const SHORT_MINUTES = 45;
+
+/** 시각(그 날 자정부터 지난 분)을 화면 자리(px)로 */
+type ToPx = (minutes: number) => number;
 
 type Column = {
   dateKey: string;
   /** 쉬는 날(그 요일을 쉬는 날로 입력했고 전날 영업이 새벽까지 이어지지도 않음). 머리에 "휴무", 열을 흐리게 */
   closed: boolean;
-  slots: Placed<ScheduleSlot>[];
-  windows: Placed<ScheduleWindow>[];
+  bookings: Placed<ScheduleBooking>[];
 };
 
 export function ScheduleGrid({
@@ -53,7 +58,8 @@ export function ScheduleGrid({
   /** 오늘 자정부터 지난 분(지금 시각 선). 오늘이 보는 날에 없으면 무시한다 */
   nowMinute: number;
 }) {
-  const height = px(range.end, range);
+  const px: ToPx = (minutes) => ((minutes - range.start) / 60) * HOUR_PX[view];
+  const height = px(range.end);
   const hours = Array.from(
     { length: (range.end - range.start) / 60 + 1 },
     (_, index) => range.start + index * 60,
@@ -105,7 +111,7 @@ export function ScheduleGrid({
             <span
               key={minute}
               className="absolute right-2 -translate-y-1/2 text-xs text-muted-foreground tabular-nums first:translate-y-0 last:-translate-y-full"
-              style={{ top: px(minute, range) }}
+              style={{ top: px(minute) }}
             >
               {minutesLabel(minute)}
             </span>
@@ -118,6 +124,7 @@ export function ScheduleGrid({
             view={view}
             column={column}
             range={range}
+            px={px}
             hours={hours}
             height={height}
             nowMinute={column.dateKey === todayKey ? nowMinute : null}
@@ -132,6 +139,7 @@ function DayColumn({
   view,
   column,
   range,
+  px,
   hours,
   height,
   nowMinute,
@@ -139,6 +147,7 @@ function DayColumn({
   view: ScheduleQuery['view'];
   column: Column;
   range: MinuteRange;
+  px: ToPx;
   hours: number[];
   height: number;
   nowMinute: number | null;
@@ -154,125 +163,185 @@ function DayColumn({
           key={minute}
           aria-hidden
           className="absolute inset-x-0 border-t border-border/70"
-          style={{ top: px(minute, range) }}
+          style={{ top: px(minute) }}
         />
       ))}
 
-      {column.windows.map((placed) => (
-        <WindowBand key={placed.item.id} placed={placed} range={range} />
-      ))}
-
-      {column.slots.map((placed) => (
-        <SlotBlock key={placed.item.id} view={view} placed={placed} range={range} />
-      ))}
+      {view === 'day'
+        ? column.bookings.map((placed) => <DayBlock key={placed.item.id} placed={placed} px={px} />)
+        : mergeOverlaps(column.bookings).map((block) => (
+            <WeekBox key={block.items[0].id} dateKey={column.dateKey} block={block} px={px} />
+          ))}
 
       {nowMinute !== null && nowMinute >= range.start && nowMinute <= range.end ? (
         <div
           aria-hidden
           className="pointer-events-none absolute inset-x-0 z-20 border-t-2 border-destructive"
-          style={{ top: px(nowMinute, range) }}
+          style={{ top: px(nowMinute) }}
         />
       ) : null}
     </section>
   );
 }
 
-/** 시간대 매물 띠: 열 폭 전체, 연한 점선 테두리. 위쪽에 "시간대 · 서비스 N개 · 상태" */
-function WindowBand({ placed, range }: { placed: Placed<ScheduleWindow>; range: MinuteRange }) {
-  const window = placed.item;
-  const label = `시간대 ${formatKstTime(new Date(window.startAt))}~${formatEndTime(window.startAt, window.endAt)} · 서비스 ${window.menuCount}개 · ${SLOT_STATUS_LABELS[window.status]}`;
-  return (
-    <div
-      className={cn(
-        'absolute inset-x-1 overflow-hidden rounded-md border border-dashed px-1.5 py-1 text-xs',
-        window.status === 'closed'
-          ? 'border-muted-foreground/40 bg-muted/40 text-muted-foreground'
-          : 'border-primary/50 bg-primary/5 text-primary',
-      )}
-      style={{
-        top: px(placed.top, range),
-        height: px(placed.bottom, range) - px(placed.top, range),
-      }}
-      title={label}
-    >
-      {label}
-    </div>
-  );
-}
-
-/** 매물 칸. 겹치면 폭을 나눠 나란히 놓는다. 갈 곳이 있으면 링크 */
-function SlotBlock({
-  view,
-  placed,
-  range,
-}: {
-  view: ScheduleQuery['view'];
-  placed: Placed<ScheduleSlot>;
-  range: MinuteRange;
-}) {
-  const slot = placed.item;
-  const href = slotHref(slot);
-  const time = `${formatKstTime(new Date(slot.startAt))}~${formatEndTime(slot.startAt, slot.endAt)}`;
-  const state = slotStateText(slot);
-  const who = slot.reservation?.customerName ?? null;
-  const price = `정가 ${formatWon(slot.listPrice)} · ${slot.discountRate}% → ${formatWon(slot.salePrice)}`;
-  const code = slot.reservation ? `예약번호 ${formatReservationCode(slot.reservation.code)}` : null;
+/** 일 보기 칸. 겹치면 폭을 나눠 나란히 놓는다. 짧은 예약은 아랫줄부터 가려져서 중요한 것을 위에 적는다 */
+function DayBlock({ placed, px }: { placed: Placed<ScheduleBooking>; px: ToPx }) {
+  const booking = placed.item;
+  const time = timeRange(booking.startAt, booking.endAt);
+  const state = SCHEDULE_STATE_LABELS[booking.state];
   // 메뉴 뒤에 디자이너 이름을 적은 그대로 붙인다(매물 등록과 같은 '메뉴 · 이름' 모양, 12/6 nnoinn #618). 빈 매물은 붙이지 않는다.
   // 칸 설명에는 예약자 이름과 헷갈리지 않게 '디자이너'를 앞에 적는다
-  const menu = slot.designerName ? `${slot.menuName} · ${slot.designerName}` : slot.menuName;
-  const designer = slot.designerName ? `디자이너 ${slot.designerName}` : null;
-  const summary = [time, slot.menuName, designer, who ? `예약자 ${who}` : null, state]
-    .filter(Boolean)
-    .join(', ');
-  const tone = slot.reservation
-    ? RESERVATION_VIEW_STYLE[slot.reservation.view]
-    : SLOT_STATUS_STYLE[slot.status];
-  const style = {
-    top: px(placed.top, range) + 1,
-    height: Math.max(px(placed.bottom, range) - px(placed.top, range) - 2, 18),
-    left: `calc(${(placed.lane / placed.lanes) * 100}% + 4px)`,
-    width: `calc(${100 / placed.lanes}% - 8px)`,
-  };
-  // 상태 색 중에 반투명한 것이 있어서, 뒤의 시간 줄이 비치지 않게 바탕(bg-card) 위에 색을 얹는다
-  const className = cn(
-    'absolute z-10 block overflow-hidden rounded-md bg-card text-left text-xs leading-tight shadow-xs ring-1 ring-foreground/10',
-    href &&
-      'hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-  );
-  // 주 보기(좁은 열): 시각 / 메뉴 / 예약자·상태 세 줄. 일 보기(넓은 열): 한 줄에 이어 쓰고 둘째 줄에 금액·예약번호
-  const body =
-    view === 'week' ? (
-      <span className={cn('flex size-full flex-col px-1.5 py-1', tone)}>
-        <span className="truncate font-medium tabular-nums">{time}</span>
-        <span className="truncate font-semibold">{menu}</span>
-        <span className="truncate opacity-80">{who ? `${who} · ${state}` : state}</span>
+  const booker = booking.customerName ? `예약자 ${booking.customerName}` : null;
+  const options = booking.options.length > 0 ? `옵션 ${booking.options.join(', ')}` : null;
+  const details = [
+    formatDuration(placed.bottom - placed.top),
+    `예약 금액 ${formatWon(booking.amount)}`,
+    `예약번호 ${formatReservationCode(booking.code)}`,
+  ].join(' · ');
+  return (
+    <BlockLink
+      href={bookingHref(booking)}
+      state={booking.state}
+      label={[time, booking.menuName, designerText(booking), booker, state, options, details]
+        .filter(Boolean)
+        .join(', ')}
+      style={{
+        top: px(placed.top) + 1,
+        height: blockHeight(placed, px),
+        left: `calc(${(placed.lane / placed.lanes) * 100}% + 4px)`,
+        width: `calc(${100 / placed.lanes}% - 8px)`,
+      }}
+      className="gap-0.5 px-2 py-1.5"
+    >
+      <span className="truncate">
+        <span className="font-medium tabular-nums">{time}</span>{' '}
+        <span className="font-semibold">{withDesigner(booking)}</span>
       </span>
-    ) : (
-      <span className={cn('flex size-full flex-col gap-0.5 px-2 py-1.5', tone)}>
-        <span className="flex flex-wrap items-baseline gap-x-2">
-          <span className="font-medium tabular-nums">{time}</span>
-          <span className="font-semibold">{menu}</span>
-          {who ? <span>{who}</span> : null}
-          <span className="opacity-80">{state}</span>
-        </span>
-        <span className="truncate opacity-80">{[price, code].filter(Boolean).join(' · ')}</span>
-      </span>
-    );
-
-  return href ? (
-    <Link href={href} className={className} style={style} title={summary} aria-label={summary}>
-      {body}
-    </Link>
-  ) : (
-    <div className={className} style={style} title={summary}>
-      {body}
-    </div>
+      <span className="truncate">{[booker, state].filter(Boolean).join(' · ')}</span>
+      {options ? <span className="truncate">{options}</span> : null}
+      <span className="truncate opacity-80">{details}</span>
+    </BlockLink>
   );
 }
 
-/** 칸 아래 상태 글자: 예약이 있으면 예약 상태(예정·방문 처리 필요·방문 완료·노쇼·취소), 없으면 매물 상태와 결제 중 */
-function slotStateText(slot: ScheduleSlot): string {
-  if (slot.reservation) return RESERVATION_VIEW_LABELS[slot.reservation.view];
-  const status = SLOT_STATUS_LABELS[slot.status];
-  return slot.onHold ? `${status} · 결제 중` : status;
+/** 주 보기 칸. 예약 하나면 시각·서비스·디자이너, 겹치는 예약이 여러 건이면 칸 하나에 건수와 디자이너 */
+function WeekBox({
+  dateKey,
+  block,
+  px,
+}: {
+  dateKey: string;
+  block: WeekBlock<ScheduleBooking>;
+  px: ToPx;
+}) {
+  const style = {
+    top: px(block.top) + 1,
+    height: blockHeight(block, px),
+    left: '4px',
+    width: 'calc(100% - 8px)',
+  };
+  const [first] = block.items;
+  if (block.items.length === 1) {
+    const time = timeRange(first.startAt, first.endAt);
+    const label = [time, first.menuName, designerText(first), SCHEDULE_STATE_LABELS[first.state]]
+      .filter(Boolean)
+      .join(', ');
+    return (
+      <BlockLink
+        href={bookingHref(first)}
+        state={first.state}
+        label={label}
+        style={style}
+        className="px-1.5 py-1"
+      >
+        {block.bottom - block.top < SHORT_MINUTES ? (
+          <span className="truncate">
+            <span className="tabular-nums">{formatKstTime(new Date(first.startAt))}</span>{' '}
+            <span className="font-semibold">{withDesigner(first)}</span>
+          </span>
+        ) : (
+          <>
+            <span className="truncate tabular-nums">{time}</span>
+            <span className="truncate font-semibold">{withDesigner(first)}</span>
+          </>
+        )}
+      </BlockLink>
+    );
+  }
+
+  const lastEnd = block.items.map(({ endAt }) => endAt).reduce((a, b) => (a > b ? a : b));
+  const time = timeRange(first.startAt, lastEnd);
+  const count = `예약 ${block.items.length}건`;
+  const waiting = block.items.filter(({ state }) => state === 'needsVisit').length;
+  const designers = [...new Set(block.items.flatMap((item) => item.designerName ?? []))].join(', ');
+  return (
+    <BlockLink
+      href={scheduleHref({ view: 'day', dateKey })}
+      state={mergedState(block.items)}
+      label={[
+        time,
+        count,
+        designers ? `디자이너 ${designers}` : null,
+        waiting > 0 ? `${SCHEDULE_STATE_LABELS.needsVisit} ${waiting}건` : null,
+        '하루 보기',
+      ]
+        .filter(Boolean)
+        .join(', ')}
+      style={style}
+      className="px-1.5 py-1"
+    >
+      <span className="truncate tabular-nums">{time}</span>
+      <span className="truncate font-semibold">{count}</span>
+      {designers ? <span className="truncate">{designers}</span> : null}
+    </BlockLink>
+  );
+}
+
+/** 예약 칸의 틀. 상태 색 중에 반투명한 것이 있어서, 뒤의 시간 줄이 비치지 않게 바탕(bg-card) 위에 색을 얹는다 */
+function BlockLink({
+  href,
+  state,
+  label,
+  style,
+  className,
+  children,
+}: {
+  href: string;
+  state: ScheduleState;
+  /** 화면 읽기와 마우스를 올렸을 때 보이는 설명. 칸이 좁아 가려진 것도 여기서 읽는다 */
+  label: string;
+  style: React.CSSProperties;
+  className: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      title={label}
+      aria-label={label}
+      style={style}
+      className="absolute z-10 block overflow-hidden rounded-md bg-card text-left text-xs leading-tight shadow-xs ring-1 ring-foreground/10 hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      <span className={cn('flex size-full flex-col', className, RESERVATION_VIEW_STYLE[state])}>
+        {children}
+      </span>
+    </Link>
+  );
+}
+
+/** 예: "10:00~11:30". 자정을 넘기면 끝 시각에 (익일)이 붙는다 */
+function timeRange(startAt: string, endAt: string): string {
+  return `${formatKstTime(new Date(startAt))}~${formatEndTime(startAt, endAt)}`;
+}
+
+function withDesigner({ menuName, designerName }: ScheduleBooking): string {
+  return designerName ? `${menuName} · ${designerName}` : menuName;
+}
+
+function designerText({ designerName }: ScheduleBooking): string | null {
+  return designerName ? `디자이너 ${designerName}` : null;
+}
+
+function blockHeight({ top, bottom }: { top: number; bottom: number }, px: ToPx): number {
+  return Math.max(px(bottom) - px(top) - 2, 18);
 }

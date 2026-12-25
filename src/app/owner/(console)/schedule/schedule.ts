@@ -2,15 +2,16 @@
 // - 주(일~토)·일 보기. 한국 날짜 'YYYY-MM-DD'로 다룬다(calendar-days.ts와 같은 방식)
 // - 지난 날짜는 제한 없이 넘겨 본다(11/9 정민석: 대시보드에 [지난] 탭 대신 여기서 지난 예약을 다시 연다).
 //   앞으로는 매물을 올릴 수 있는 날(오늘부터 ADVANCE_LISTING_DAYS일 뒤)이 들어가는 주·날까지
-// - 칸의 세로 자리는 그 날 자정부터 지난 분이다. 자정을 넘는 매물은 시작한 날 열에 1440분 뒤까지 이어서 그린다
-// - 시간이 겹치는 칸(취소 매물과 그 시간에 다시 올린 매물)은 나란히 놓는다(assignLanes)
+// - 디자이너가 할 서비스 일정을 보는 화면이라 방문 처리 필요·예약 예정·방문 완료 예약만 있다(12/21 회의).
+//   판매 전 매물과 시간대는 대시보드에서, 노쇼·취소 예약은 정산 내역과 알림에서 연다
+// - 칸의 세로 자리는 그 날 자정부터 지난 분이다. 자정을 넘는 예약은 시작한 날 열에 1440분 뒤까지 이어서 그린다
+// - 시간이 겹치는 예약은 일 보기에서는 나란히 놓고(assignLanes), 주 보기에서는 한 칸으로 합친다(mergeOverlaps)
 
 import type { BusinessHours } from '@/db/schema/shops';
-import type { SlotStatus } from '@/features/slot-status/slot-status';
 import { kstDateKey } from '@/lib/time';
 import { ADVANCE_LISTING_DAYS } from '@/server/policy';
 
-import type { ReservationView } from '../reservations/reservation-detail';
+import { RESERVATION_VIEW_LABELS, type ReservationView } from '../reservations/reservation-detail';
 import { addDaysToKey, partsOfKey, weekdayOfKey } from '../slots/calendar-days';
 import { ownOpenSpan } from '../slots/slot-time';
 
@@ -23,45 +24,41 @@ export const SCHEDULE_VIEW_LABELS: Record<ScheduleView, string> = { day: '일', 
 /** 지금 보는 보기와 날짜(주 보기면 그 날이 든 주) */
 export type ScheduleQuery = { view: ScheduleView; dateKey: string };
 
-/** 예약이 있는 칸의 예약. 샵에는 예약자 이름만 보여주고 연락처는 예약 상세에서 본다(#375) */
-export type ScheduleReservation = {
+/** 예약 현황에 보이는 예약 상태. 취소와 노쇼는 할 서비스가 아니라서 빠진다(12/21 회의) */
+export type ScheduleState = Extract<ReservationView, 'needsVisit' | 'upcoming' | 'visited'>;
+
+/** 보여 주는 순서. 여러 예약을 묶은 칸은 앞에 있는 상태의 색을 쓴다(처리할 예약이 하나라도 있으면 눈에 띄게) */
+export const SCHEDULE_STATES: readonly ScheduleState[] = ['needsVisit', 'upcoming', 'visited'];
+
+export const SCHEDULE_STATE_LABELS: Record<ScheduleState, string> = {
+  needsVisit: RESERVATION_VIEW_LABELS.needsVisit,
+  upcoming: '예약 예정',
+  visited: RESERVATION_VIEW_LABELS.visited,
+};
+
+/** 예약 현황에 보이는 예약인지 */
+export function isScheduleState(view: ReservationView): view is ScheduleState {
+  return SCHEDULE_STATES.some((state) => state === view);
+}
+
+/** 예약 하나(화면으로 넘기는 값이라 시각은 ISO 문자열). 샵에는 예약자 이름만 보여주고 연락처는 예약 상세에서 본다(#375) */
+export type ScheduleBooking = {
+  /** 예약 id */
   id: string;
+  startAt: string;
+  endAt: string;
+  /** 서버가 화면을 연 시각으로 계산한 상태(reservationView) */
+  state: ScheduleState;
   code: string;
   /** 예약자 이름(앞뒤 공백 뺀 값). 비어 있으면 null */
   customerName: string | null;
-  view: ReservationView;
-};
-
-/** 캘린더 매물 칸 하나(화면으로 넘기는 값이라 시각은 ISO 문자열) */
-export type ScheduleSlot = {
-  kind: 'slot';
-  id: string;
-  startAt: string;
-  endAt: string;
-  /** 서버가 화면을 연 시각으로 계산한 상태(getSlotStatus) */
-  status: SlotStatus;
   menuName: string;
-  /** 매물의 디자이너 이름(S-110, 12/6 nnoinn #618). 예약이 없는 칸도 보여 준다. 이름이 빈 매물은 null */
+  /** 매물의 디자이너 이름(S-110, 12/6 nnoinn #618). 이름이 빈 매물은 null */
   designerName: string | null;
-  listPrice: number;
-  salePrice: number;
-  discountRate: number;
-  /** 원장님이 올린 매물을 손님이 결제 중 */
-  onHold: boolean;
-  /** 지금 고칠 수 있는 매물(canEditSlot): 판매 전이고 결제 중이 아님 */
-  editable: boolean;
-  reservation: ScheduleReservation | null;
-};
-
-/** 캘린더 시간대 매물 하나(#308). 안에서 결제가 끝난 칸은 매물 칸(ScheduleSlot)으로 따로 온다 */
-export type ScheduleWindow = {
-  kind: 'window';
-  id: string;
-  startAt: string;
-  endAt: string;
-  /** 매물 상태 이름으로 바꾼 시간대 상태(WINDOW_VIEW_STATUS) */
-  status: SlotStatus;
-  menuCount: number;
+  /** 손님이 고른 옵션 이름. 방문 처리 때 뺀 옵션은 넣지 않는다 */
+  options: string[];
+  /** 예약 금액: 판매가 + 고른 옵션 − 방문 처리 때 뺀 옵션 */
+  amount: number;
 };
 
 /** 열 안에 놓은 칸. top·bottom은 그 날 자정부터 지난 분, lane은 겹칠 때 몇 번째 줄인지(0부터), lanes는 줄 수 */
@@ -70,7 +67,7 @@ export type Placed<T> = { item: T; top: number; bottom: number; lane: number; la
 /** 세로 범위(그 날 자정부터 지난 분, 1시간 단위) */
 export type MinuteRange = { start: number; end: number };
 
-/** 매물·영업시간이 하나도 없을 때 보여줄 세로 범위 */
+/** 예약·영업시간이 하나도 없을 때 보여줄 세로 범위 */
 export const DEFAULT_MINUTE_RANGE: MinuteRange = { start: 9 * 60, end: 21 * 60 };
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
@@ -173,30 +170,54 @@ export function placeByDay<T extends { startAt: string; endAt: string }>(
 }
 
 /**
- * 겹치는 칸을 나란히 놓는다. 서로 이어서 겹치는 칸 묶음마다, 칸을 시작 순서로 놓으면서 비어 있는 가장 왼쪽 줄에 넣고,
- * 묶음 안의 칸은 모두 그 묶음의 줄 수만큼 폭을 나눈다. 끝 시각에 바로 이어지는 칸은 겹치지 않는다
+ * 시간이 이어서 겹치는 칸끼리 묶는다(시작 순서). 끝 시각에 바로 이어지는 칸은 겹치지 않아서 다음 묶음이다
+ */
+function overlapGroups<T extends { top: number; bottom: number }>(blocks: readonly T[]): T[][] {
+  const groups: T[][] = [];
+  let end = -Infinity;
+  for (const block of [...blocks].sort((a, b) => a.top - b.top || a.bottom - b.bottom)) {
+    if (block.top >= end) groups.push([]);
+    groups[groups.length - 1].push(block);
+    end = Math.max(end, block.bottom);
+  }
+  return groups;
+}
+
+/**
+ * 일 보기: 겹치는 칸을 나란히 놓는다. 묶음마다 칸을 시작 순서로 놓으면서 비어 있는 가장 왼쪽 줄에 넣고,
+ * 묶음 안의 칸은 모두 그 묶음의 줄 수만큼 폭을 나눈다
  */
 export function assignLanes<T>(placed: readonly Placed<T>[]): Placed<T>[] {
-  const sorted = [...placed].sort((a, b) => a.top - b.top || a.bottom - b.bottom);
-  const result: Placed<T>[] = [];
-  let group: Placed<T>[] = [];
-  let laneEnds: number[] = [];
-  let groupEnd = -Infinity;
-  const closeGroup = () => {
-    for (const item of group) result.push({ ...item, lanes: laneEnds.length });
-    group = [];
-    laneEnds = [];
-  };
-  for (const item of sorted) {
-    if (item.top >= groupEnd) closeGroup();
-    const free = laneEnds.findIndex((end) => end <= item.top);
-    const lane = free === -1 ? laneEnds.length : free;
-    laneEnds[lane] = item.bottom;
-    group.push({ ...item, lane });
-    groupEnd = group.length === 1 ? item.bottom : Math.max(groupEnd, item.bottom);
-  }
-  closeGroup();
-  return result;
+  return overlapGroups(placed).flatMap((group) => {
+    const laneEnds: number[] = [];
+    const items = group.map((item) => {
+      const free = laneEnds.findIndex((end) => end <= item.top);
+      const lane = free === -1 ? laneEnds.length : free;
+      laneEnds[lane] = item.bottom;
+      return { ...item, lane };
+    });
+    return items.map((item) => ({ ...item, lanes: laneEnds.length }));
+  });
+}
+
+/** 주 보기의 칸 하나. 시간이 겹치는 예약은 몇 건이든 한 칸이다(12/21 회의) */
+export type WeekBlock<T> = { items: T[]; top: number; bottom: number };
+
+/** 주 보기: 이어서 겹치는 칸을 하나로 합친다. 나뉜 모습은 일 보기에서 본다 */
+export function mergeOverlaps<T>(placed: readonly Placed<T>[]): WeekBlock<T>[] {
+  return overlapGroups(placed).map((group) => ({
+    items: group.map(({ item }) => item),
+    top: group[0].top,
+    bottom: Math.max(...group.map(({ bottom }) => bottom)),
+  }));
+}
+
+/** 여러 예약을 합친 칸의 상태: 처리할 예약이 하나라도 있으면 방문 처리 필요, 그다음 예약 예정, 모두 끝났으면 방문 완료 */
+export function mergedState(bookings: readonly Pick<ScheduleBooking, 'state'>[]): ScheduleState {
+  return (
+    SCHEDULE_STATES.find((state) => bookings.some((booking) => booking.state === state)) ??
+    'visited'
+  );
 }
 
 /**
@@ -224,10 +245,7 @@ export function verticalRange(
   };
 }
 
-/** 칸을 누르면 갈 곳: 예약이 있으면 예약 상세, 지금 고칠 수 있는 매물이면 매물 수정, 그 밖에는 null(누를 수 없다) */
-export function slotHref(
-  slot: Pick<ScheduleSlot, 'id' | 'editable' | 'reservation'>,
-): string | null {
-  if (slot.reservation) return `/owner/reservations/${slot.reservation.id}`;
-  return slot.editable ? `/owner/slots/${slot.id}/edit` : null;
+/** 예약 칸을 누르면 갈 곳: 예약 상세(지난 예약도) */
+export function bookingHref({ id }: Pick<ScheduleBooking, 'id'>): string {
+  return `/owner/reservations/${id}`;
 }
