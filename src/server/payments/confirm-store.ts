@@ -11,6 +11,7 @@ import { violatedConstraint } from '@/lib/db-error';
 import { type OrderStatus, orders, refunds, reservations, slots } from '@/db/schema';
 import { markCouponUsed } from '@/server/coupons/coupon-store';
 import { isNewCustomer } from '@/server/customers';
+import { HOLD_MINUTES } from '@/server/policy';
 import { closeSameTimeSlots, lockShopRow, sameTimeConflict } from '@/server/slots/same-time';
 
 import { ABANDONED_ORDER_CODE, toUnconfirmedCode, type UnconfirmedCode } from './errors';
@@ -23,6 +24,8 @@ import {
 
 type Db = ReturnType<typeof getDb>;
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+const MINUTE_MS = 60 * 1000;
 
 export type MyOrder = {
   orderId: string;
@@ -123,7 +126,7 @@ const RESERVATION_CODE_TRIES = 5;
 
 /**
  * 결제 완료(PAID)·금액이 확인된 주문을 예약으로 확정한다. 트랜잭션 안에서 부른다.
- * 홀딩한 사람이 이 고객이고, 결제 시각이 홀딩 만료 전이고, 매물이 아직 안 팔렸을 때만
+ * 홀딩한 사람이 이 고객이고, 주문이 지금 홀딩에서 만든 것이고, 결제 시각이 홀딩 만료 전이고, 매물이 아직 안 팔렸을 때만
  * 예약 만들기 + 주문 확정 + 매물 '예약됨' + 홀딩 비우기를 한 번에 한다.
  * 확정할 수 없으면 주문을 '결제 확인'(paid)으로 두고 이유를 기록한다(이어서 autoCancelOrder가 취소한다).
  * 이미 확정된 주문이면 그 예약을 그대로 돌려준다. 정리 작업이 결제 안 함으로 둔 주문은 결제 대기처럼 처리한다
@@ -139,6 +142,7 @@ export async function confirmPaidOrder(
       customerId: orders.customerId,
       failureCode: orders.failureCode,
       couponId: orders.couponId,
+      agreedAt: orders.refundPolicyAgreedAt,
     })
     .from(orders)
     .where(eq(orders.id, input.orderId))
@@ -201,6 +205,9 @@ export async function confirmPaidOrder(
       ? 'SLOT_SOLD'
       : slot.holdCustomerId !== order.customerId ||
           !slot.holdExpiresAt ||
+          // 앞 홀딩에서 만든 주문(#1052): 그 홀딩이 끝나고 같은 고객이 다시 홀딩한 사이 원장님이 가격·시간·옵션을 고쳤을 수 있다.
+          // 홀딩은 늘리지 않으므로 시작은 끝 시각에서 홀딩 시간을 뺀 때이고, 주문의 동의 시각과 같은 앱 서버 시각이다
+          order.agreedAt.getTime() < slot.holdExpiresAt.getTime() - HOLD_MINUTES * MINUTE_MS ||
           input.paidAt.getTime() > slot.holdExpiresAt.getTime()
         ? 'HOLD_EXPIRED'
         : null;

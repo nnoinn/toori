@@ -62,6 +62,21 @@ async function heldAndOrdered(
   return { shop, userId, customerId, slotId: slot.id, paymentId, orderId, couponId };
 }
 
+/** 같은 매물에 이 고객이 만든 결제 대기 주문 하나 더 */
+async function orderAgain(
+  tx: TestTx,
+  input: { slotId: string; customerId: string; agreedAt: Date },
+): Promise<string> {
+  return createPendingOrder(tx, {
+    paymentId: newPaymentId(),
+    salePrice: 14_000,
+    couponId: null,
+    couponAmount: 0,
+    amount: 14_000,
+    ...input,
+  });
+}
+
 /** 이 고객의 3,000원 쿠폰(기한 90일) */
 async function insertCoupon(tx: TestTx, customerId: string) {
   const [row] = await tx
@@ -249,6 +264,38 @@ describeDb('결제 확인 저장 (실제 DB)', () => {
         ok: false,
         code: 'HOLD_EXPIRED',
       });
+    });
+  });
+
+  it('홀딩 1에서 만든 주문의 결제가 같은 고객의 홀딩 2 중에 끝나면 HOLD_EXPIRED이고, 홀딩 2는 그대로라 새 주문으로 예약할 수 있다(#1052)', async () => {
+    await withRollback(async (tx) => {
+      const { slotId, customerId, orderId } = await heldAndOrdered(tx);
+      // 홀딩 1(0~10분)이 끝난 뒤 원장님이 가격을 고치고, 같은 고객이 12분에 다시 홀딩했다
+      await tx
+        .update(slots)
+        .set({ holdCustomerId: customerId, holdExpiresAt: at(22) })
+        .where(eq(slots.id, slotId));
+
+      expect(await confirmPaidOrder(tx, { orderId, ...paidAt(13) })).toEqual({
+        ok: false,
+        code: 'HOLD_EXPIRED',
+      });
+      const [order] = await tx.select().from(orders).where(eq(orders.id, orderId));
+      expect(order).toMatchObject({ status: 'paid', failureCode: 'HOLD_EXPIRED', paidAt: at(13) });
+      const [slot] = await tx.select().from(slots).where(eq(slots.id, slotId));
+      expect(slot).toMatchObject({
+        status: 'published',
+        holdCustomerId: customerId,
+        holdExpiresAt: at(22),
+      });
+      expect(await tx.select().from(reservations).where(eq(reservations.slotId, slotId))).toEqual(
+        [],
+      );
+
+      // 홀딩 2가 시작된 바로 그 시각에 만든 주문부터 확정한다
+      const nextOrderId = await orderAgain(tx, { slotId, customerId, agreedAt: at(12) });
+      const next = await confirmPaidOrder(tx, { orderId: nextOrderId, ...paidAt(14) });
+      expect(next.ok).toBe(true);
     });
   });
 
