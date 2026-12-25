@@ -7,7 +7,7 @@ import { asc, eq, sql } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { adDailyStats, ads } from '@/db/schema';
 import type { AccountType } from '@/db/schema/accounts';
-import type { AdPlacement } from '@/db/schema/ads';
+import type { AdImageCrop, AdPlacement } from '@/db/schema/ads';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -16,6 +16,9 @@ export type AdminAdRow = {
   audience: AccountType;
   placement: AdPlacement;
   imagePath: string;
+  /** 원래 그림과 고른 영역(#1078). 예전 광고는 둘 다 null */
+  imageSourcePath: string | null;
+  imageCrop: AdImageCrop | null;
   title: string;
   description: string | null;
   linkUrl: string;
@@ -45,6 +48,8 @@ export async function selectAdminAds(db: DbReader): Promise<AdminAdRow[]> {
       audience: ads.audience,
       placement: ads.placement,
       imagePath: ads.imagePath,
+      imageSourcePath: ads.imageSourcePath,
+      imageCrop: ads.imageCrop,
       title: ads.title,
       description: ads.description,
       linkUrl: ads.linkUrl,

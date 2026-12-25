@@ -14,38 +14,52 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import type { ImageCrop } from '@/components/ui/image-crop';
+import { ImageCropDialog } from '@/components/ui/image-crop-dialog';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Switch } from '@/components/ui/switch';
 import { useRefresh } from '@/components/ui/use-refresh';
 import type { AdPlacement } from '@/db/schema/ads';
+import type { Result } from '@/lib/result';
 import { addHours } from '@/lib/time';
 import { cn } from '@/lib/utils';
-import { createAd, createAdImageUploadUrl, updateAd } from '@/server/ads/admin';
+import { createAd, updateAd } from '@/server/ads/admin';
 import {
   AD_DESCRIPTION_PLACEMENTS,
   AD_IMAGE_SHAPES_TEXT,
   AD_PLACEMENT_AUDIENCE,
   AD_PLACEMENT_LABELS,
   adImageGuide,
-  adImageRatioWarning,
   adPlacementOptionText,
-  isAdImageRatioOff,
 } from '@/server/ads/admin-labels';
 import { isSafeAdLink } from '@/server/ads/link';
 import {
   AD_DEFAULT_DAYS,
   AD_DESCRIPTION_MAX,
+  AD_IMAGE_RATIOS,
+  AD_IMAGE_SIZES,
   AD_LINK_MAX,
   AD_SORT_ORDER_MAX,
   AD_TITLE_MAX,
 } from '@/server/policy/ads';
-import { uploadToSignedUrl } from '@/server/storage/browser';
 
 import { fromKstInputValue, toKstInputValue } from '../disputes/format';
+import {
+  type AdImage,
+  type AdImageSource,
+  cropAdImage,
+  needsNewCrop,
+  openAdImageSource,
+  readAdImageFile,
+  savedAdImage,
+  uploadAdImage,
+} from './ad-image';
 import { AD_IMAGE_FRAME_CLASSES } from './image-frame';
 
 const PLACEMENTS = Object.keys(AD_PLACEMENT_LABELS) as AdPlacement[];
 const IMAGE_TYPES = 'image/jpeg,image/png,image/webp';
+/** 고른 영역을 다시 그리지 못했을 때의 문구 */
+const DRAW_FAILED = '그림을 다시 그리지 못했어요. 다른 그림을 골라 주세요.';
 
 /** 고칠 때 창에 채우는 광고 값 */
 export type AdFormValues = {
@@ -53,6 +67,10 @@ export type AdFormValues = {
   placement: AdPlacement;
   imagePath: string;
   imageUrl: string;
+  /** 원래 그림과 고른 영역. 예전 광고는 셋 다 null */
+  imageSourcePath: string | null;
+  imageSourceUrl: string | null;
+  imageCrop: ImageCrop | null;
   title: string;
   description: string | null;
   linkUrl: string;
@@ -63,8 +81,9 @@ export type AdFormValues = {
 };
 
 // [새 광고]·[고치기] (A-110 ②). 자리·그림·제목·설명(목록 사이 카드만)·링크·기간·순서를 받는다.
-// 그림은 고르면 바로 서버가 준 주소로 올리고(ad-images/ads/…), 고른 자리의 비율(배너 3:1, 목록 사이 카드 정사각형)이 아니면
-// 경고만 보인다(🟡 12/10, 저장은 막지 않는다). 자리를 바꾸면 경고를 다시 본다.
+// 그림을 고르면 보이는 영역을 정하는 창이 열리고(#1078), 정한 영역을 자리의 크기로 다시 그려 보인다. 비율은 자리마다 정해져 있다
+// (배너 3:1, 목록 사이 카드 정사각형). 비율이 다른 자리로 바꾸면 창이 다시 열리고, 다시 고르기 전에는 저장하지 않는다.
+// 그림은 [저장]을 누를 때 서버가 준 주소로 올린다(ad-images/ads/…). 보일 그림과 원래 그림을 따로 올려서 나중에도 다시 고를 수 있다.
 // 저장하면 창을 닫고 목록을 새로 읽는다. 켜기·끄기는 목록의 버튼으로 한다(고치기 창은 켜짐 상태를 그대로 둔다)
 export function NewAdAction() {
   return <AdFormAction />;
@@ -89,11 +108,13 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
   const [open, setOpen] = useState(false);
   // 화면을 미리 그릴 때는 지금 시각을 쓰지 않고, 창을 열 때 채운다
   const [values, setValues] = useState(() => initialValues(ad, null));
-  // 고른(또는 고칠 때 원래) 그림의 크기. 경고는 이 크기와 지금 고른 자리로 계산한다(자리를 바꾸면 다시 본다)
-  const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
-  // 그림 크기 읽기가 늦게 끝나도 마지막에 고른 그림만 쓴다
-  const probeId = useRef(0);
-  const [uploading, setUploading] = useState(false);
+  const [image, setImage] = useState<AdImage | null>(() => (ad ? savedAdImage(ad) : null));
+  // 영역을 고르는 중인 그림. 있으면 영역 고르기 창이 열린다
+  const [cropping, setCropping] = useState<{
+    source: AdImageSource;
+    initialCrop: ImageCrop | null;
+  } | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -101,73 +122,70 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
   const linkUrl = values.linkUrl.trim();
   const canOpenLink = isSafeAdLink(linkUrl);
   const usesDescription = AD_DESCRIPTION_PLACEMENTS.includes(values.placement);
-  const ratioOff =
-    imageSize !== null && isAdImageRatioOff(values.placement, imageSize.width, imageSize.height);
+  const recrop = image !== null && needsNewCrop(image, values.placement);
 
   function update(patch: Partial<typeof values>) {
     setValues((current) => ({ ...current, ...patch }));
   }
 
-  /** 그림 크기를 읽어 둔다(경고 계산용) */
-  function probeImage(url: string) {
-    const id = ++probeId.current;
-    setImageSize(null);
-    const probe = new window.Image();
-    probe.onload = () => {
-      if (id === probeId.current) {
-        setImageSize({ width: probe.naturalWidth, height: probe.naturalHeight });
-      }
-    };
-    probe.src = url;
-  }
-
   function openDialog() {
     setValues(initialValues(ad, new Date()));
-    if (ad?.imageUrl) probeImage(ad.imageUrl);
-    else {
-      probeId.current += 1;
-      setImageSize(null);
-    }
+    setImage(ad ? savedAdImage(ad) : null);
     setError(null);
     setOpen(true);
   }
 
-  async function pickImage(file: File | undefined) {
-    if (!file) return;
+  /** 그림을 읽는 동안 버튼을 막고, 실패하면 이유를 보인다 */
+  async function prepare(
+    read: () => Promise<Result<AdImageSource>>,
+    initialCrop: ImageCrop | null,
+  ) {
     setError(null);
-    setUploading(true);
+    setPreparing(true);
     try {
-      const signed = await createAdImageUploadUrl({ contentType: file.type, size: file.size });
-      if (!signed.ok) {
-        setError(signed.error.message);
-        return;
-      }
-      const uploaded = await uploadToSignedUrl({
-        bucket: 'ad-images',
-        path: signed.data.path,
-        token: signed.data.token,
-        file,
-      });
-      if (!uploaded.ok) {
-        setError(uploaded.error.message);
-        return;
-      }
-      const preview = URL.createObjectURL(file);
-      probeImage(preview);
-      update({ imagePath: uploaded.data.path, imageUrl: preview });
+      const source = await read();
+      if (source.ok) setCropping({ source: source.data, initialCrop });
+      else setError(source.error.message);
     } catch {
-      setError('그림을 올리지 못했어요. 잠시 후 다시 시도해 주세요.');
+      setError('그림을 열지 못했어요. 잠시 후 다시 시도해 주세요.');
     } finally {
-      setUploading(false);
+      setPreparing(false);
+    }
+  }
+
+  /** 넣은 그림의 원래 그림에서 영역을 다시 고른다. 비율이 다른 자리로 바꿨으면 가운데에서 시작한다 */
+  function editImage(current: AdImage, placement: AdPlacement) {
+    void prepare(
+      () => openAdImageSource(current.source),
+      needsNewCrop(current, placement) ? null : current.crop,
+    );
+  }
+
+  function changePlacement(placement: AdPlacement) {
+    update({ placement });
+    if (image && needsNewCrop(image, placement)) editImage(image, placement);
+  }
+
+  async function applyCrop(source: AdImageSource, crop: ImageCrop) {
+    setCropping(null);
+    setPreparing(true);
+    try {
+      const next = await cropAdImage(source, crop, values.placement);
+      if (next) setImage(next);
+      else setError(DRAW_FAILED);
+    } catch {
+      setError(DRAW_FAILED);
+    } finally {
+      setPreparing(false);
     }
   }
 
   function submit() {
+    if (!image) return;
     setError(null);
     const payload = {
       audience: AD_PLACEMENT_AUDIENCE[values.placement],
       placement: values.placement,
-      imagePath: values.imagePath,
       title: values.title,
       description: usesDescription ? values.description : null,
       linkUrl: values.linkUrl,
@@ -178,7 +196,21 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
     };
     startTransition(async () => {
       try {
-        const result = ad ? await updateAd({ ...payload, adId: ad.adId }) : await createAd(payload);
+        const uploaded = await uploadAdImage(image);
+        if (!uploaded.ok) {
+          setError(uploaded.error.message);
+          return;
+        }
+        // 저장이 실패해 다시 눌러도 같은 그림을 또 올리지 않는다
+        setImage(uploaded.data);
+        const { shown, source, crop } = uploaded.data;
+        const input = {
+          ...payload,
+          imagePath: shown.path,
+          imageSourcePath: crop ? source.path : null,
+          imageCrop: crop,
+        };
+        const result = ad ? await updateAd({ ...input, adId: ad.adId }) : await createAd(input);
         if (!result.ok) {
           setError(result.error.message);
           return;
@@ -191,7 +223,7 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
     });
   }
 
-  const busy = pending || uploading;
+  const busy = pending || preparing;
 
   return (
     <>
@@ -217,7 +249,8 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
               <NativeSelect
                 id={ids.placement}
                 value={values.placement}
-                onChange={(event) => update({ placement: event.target.value as AdPlacement })}
+                disabled={busy}
+                onChange={(event) => changePlacement(event.target.value as AdPlacement)}
               >
                 {PLACEMENTS.map((placement) => (
                   <option key={placement} value={placement}>
@@ -230,7 +263,7 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
               <p className="text-sm leading-none font-medium">
                 그림 ({adImageGuide(values.placement)})
               </p>
-              {values.imageUrl ? (
+              {image ? (
                 <div
                   className={cn(
                     'relative overflow-hidden rounded-lg bg-muted',
@@ -239,12 +272,22 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
                   )}
                 >
                   <Image
-                    src={values.imageUrl}
+                    src={image.shown.url}
                     alt="고른 광고 그림"
                     fill
                     unoptimized
                     className="object-cover"
                   />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="absolute top-2 right-2"
+                    disabled={busy}
+                    onClick={() => editImage(image, values.placement)}
+                  >
+                    편집
+                  </Button>
                 </div>
               ) : null}
               <input
@@ -253,7 +296,8 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
                 accept={IMAGE_TYPES}
                 className="hidden"
                 onChange={(event) => {
-                  void pickImage(event.target.files?.[0]);
+                  const file = event.target.files?.[0];
+                  if (file) void prepare(() => readAdImageFile(file), null);
                   // 같은 파일을 다시 골라도 바뀐 것으로 알게 비운다
                   event.target.value = '';
                 }}
@@ -265,14 +309,14 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
                 disabled={busy}
                 onClick={() => fileInput.current?.click()}
               >
-                {uploading ? '올리는 중…' : values.imageUrl ? '그림 바꾸기' : '그림 고르기'}
+                {preparing ? '그림 여는 중…' : image ? '그림 바꾸기' : '그림 고르기'}
               </Button>
               <p className="text-xs text-muted-foreground">
-                JPG·PNG·WEBP, 5MB까지. {AD_IMAGE_SHAPES_TEXT}
+                JPG·PNG·WEBP. 고르면 보이는 영역을 정하는 창이 열려요. {AD_IMAGE_SHAPES_TEXT}
               </p>
-              {ratioOff ? (
+              {recrop ? (
                 <p role="status" className="text-xs text-warning-foreground">
-                  {adImageRatioWarning(values.placement)}
+                  자리를 바꿔서 그림 모양이 달라졌어요. [편집]에서 보이는 영역을 다시 골라 주세요.
                 </p>
               ) : null}
             </div>
@@ -393,12 +437,22 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
             <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>
               닫기
             </Button>
-            <Button disabled={busy || values.imagePath === ''} onClick={submit}>
+            <Button disabled={busy || !image || recrop} onClick={submit}>
               {pending ? '저장하는 중…' : '저장'}
             </Button>
           </div>
         </DialogContent>
       </Dialog>
+      {cropping ? (
+        <ImageCropDialog
+          image={cropping.source}
+          ratio={AD_IMAGE_RATIOS[values.placement]}
+          output={AD_IMAGE_SIZES[values.placement]}
+          initialCrop={cropping.initialCrop}
+          onDone={(crop) => void applyCrop(cropping.source, crop)}
+          onClose={() => setCropping(null)}
+        />
+      ) : null}
     </>
   );
 }
@@ -409,8 +463,6 @@ function initialValues(ad: AdFormValues | undefined, now: Date | null) {
   const endsAt = ad?.endsAt ?? (now ? addHours(now, AD_DEFAULT_DAYS * 24) : null);
   return {
     placement: ad?.placement ?? ('home_banner' as AdPlacement),
-    imagePath: ad?.imagePath ?? '',
-    imageUrl: ad?.imageUrl ?? '',
     title: ad?.title ?? '',
     description: ad?.description ?? '',
     linkUrl: ad?.linkUrl ?? '',

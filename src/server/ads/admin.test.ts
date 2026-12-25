@@ -8,13 +8,15 @@ import { fail, ok } from '@/lib/result';
 const ADMIN_ID = '5e6f7a8b-9c0d-4e1f-9a2b-3c4d5e6f7a8b';
 const AD_ID = '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a';
 const NEW_PATH = 'ads/00000000-0000-4000-8000-000000000001.png';
+const SOURCE_PATH = 'ads/00000000-0000-4000-8000-000000000002.jpg';
 const SEED_PATH = 'seed/cover-light.png';
+const CROP = { x: 0, y: 20, width: 100, height: 60 };
 const NOW = new Date('2099-01-01T03:00:00Z');
 
 const state = vi.hoisted(() => ({
   admin: null as unknown,
-  stored: true,
-  currentPath: null as string | null,
+  missing: [] as string[],
+  current: null as { imagePath: string; imageSourcePath: string | null } | null,
   enabledResult: 'changed' as 'changed' | 'same' | 'not_found',
   calls: [] as [string, unknown][],
 }));
@@ -38,7 +40,7 @@ vi.mock('./admin-store', () => ({
     state.calls.push(['insert', input]);
     return AD_ID;
   },
-  readAdImagePath: async () => state.currentPath,
+  readAdImages: async () => state.current,
   updateAdRow: async (_db: unknown, input: unknown) => {
     state.calls.push(['update', input]);
     return true;
@@ -49,7 +51,7 @@ vi.mock('./admin-store', () => ({
   },
   isAdImageStored: async (_db: unknown, path: string) => {
     state.calls.push(['stored?', path]);
-    return state.stored;
+    return !state.missing.includes(path);
   },
 }));
 vi.mock('@/server/admin/action-store', () => ({
@@ -64,6 +66,8 @@ const INPUT = {
   audience: 'owner',
   placement: 'owner_benefit',
   imagePath: NEW_PATH,
+  imageSourcePath: SOURCE_PATH,
+  imageCrop: CROP,
   title: '세무 상담 할인',
   description: '배너 자리라 저장하지 않음',
   linkUrl: 'https://example.com/tax',
@@ -75,8 +79,8 @@ const INPUT = {
 
 beforeEach(() => {
   state.admin = ok({ userId: ADMIN_ID });
-  state.stored = true;
-  state.currentPath = SEED_PATH;
+  state.missing = [];
+  state.current = { imagePath: SEED_PATH, imageSourcePath: null };
   state.enabledResult = 'changed';
   state.calls = [];
 });
@@ -112,9 +116,13 @@ describe('광고 등록', () => {
     expect(await createAd(INPUT)).toEqual({ ok: true, data: { adId: AD_ID } });
     expect(state.calls).toEqual([
       ['stored?', NEW_PATH],
+      ['stored?', SOURCE_PATH],
       [
         'insert',
         expect.objectContaining({
+          imagePath: NEW_PATH,
+          imageSourcePath: SOURCE_PATH,
+          imageCrop: CROP,
           audience: 'owner',
           placement: 'owner_benefit',
           description: null,
@@ -146,38 +154,63 @@ describe('광고 등록', () => {
     expect(state.calls).toEqual([]);
   });
 
-  it('서버가 만든 모양이 아닌 경로·버킷에 없는 그림은 INVALID_PATH', async () => {
+  it('서버가 만든 모양이 아닌 경로는 막고, 보일 그림이나 원래 그림이 버킷에 없으면 INVALID_PATH', async () => {
     const seed = await createAd({ ...INPUT, imagePath: SEED_PATH });
     expect(seed.ok ? null : seed.error.code).toBe('INVALID_INPUT');
-    state.stored = false;
-    const missing = await createAd(INPUT);
-    expect(missing.ok ? null : missing.error.code).toBe('INVALID_PATH');
+    for (const path of [NEW_PATH, SOURCE_PATH]) {
+      state.missing = [path];
+      const missing = await createAd(INPUT);
+      expect(missing.ok ? null : missing.error.code, path).toBe('INVALID_PATH');
+    }
     expect(state.calls.filter(([name]) => name === 'insert')).toEqual([]);
   });
 });
 
 describe('광고 고치기', () => {
   it('그림을 바꾸지 않았으면 원래 경로(시드 그림 포함)를 그대로 두고 버킷을 묻지 않는다', async () => {
-    expect(await updateAd({ ...INPUT, imagePath: SEED_PATH, adId: AD_ID })).toEqual({
+    const kept = { imagePath: SEED_PATH, imageSourcePath: null, imageCrop: null };
+    expect(await updateAd({ ...INPUT, ...kept, adId: AD_ID })).toEqual({
       ok: true,
       data: { adId: AD_ID },
     });
+    expect(state.calls[0][1]).toMatchObject(kept);
     expect(state.calls.map(([name]) => name)).toEqual(['update', 'action']);
     expect(state.calls[1][1]).toMatchObject({ row: { action: 'ad.update', targetId: AD_ID } });
+  });
+
+  it('원래 그림에서 영역만 다시 고르면 새로 그린 그림만 버킷에 있는지 본다', async () => {
+    state.current = { imagePath: SEED_PATH, imageSourcePath: SOURCE_PATH };
+    const recropped = await updateAd({ ...INPUT, adId: AD_ID });
+    expect(recropped.ok).toBe(true);
+    expect(state.calls.slice(0, 2)).toEqual([
+      ['stored?', NEW_PATH],
+      [
+        'update',
+        expect.objectContaining({ imageSourcePath: SOURCE_PATH, imageCrop: CROP, adId: AD_ID }),
+      ],
+    ]);
+
+    // 예전 광고의 영역을 처음 고르면 지금 그림이 원래 그림이 된다
+    state.calls = [];
+    state.current = { imagePath: SEED_PATH, imageSourcePath: null };
+    const first = await updateAd({ ...INPUT, imageSourcePath: SEED_PATH, adId: AD_ID });
+    expect(first.ok).toBe(true);
+    expect(state.calls[0]).toEqual(['stored?', NEW_PATH]);
+    expect(state.calls[1][1]).toMatchObject({ imageSourcePath: SEED_PATH });
   });
 
   it('새 그림이면 서버가 만든 모양이고 버킷에 있어야 한다', async () => {
     const other = await updateAd({ ...INPUT, imagePath: 'seed/other.png', adId: AD_ID });
     expect(other.ok ? null : other.error.code).toBe('INVALID_INPUT');
     expect(state.calls).toEqual([]);
-    state.stored = false;
+    state.missing = [NEW_PATH];
     const result = await updateAd({ ...INPUT, adId: AD_ID });
     expect(result.ok ? null : result.error.code).toBe('INVALID_PATH');
     expect(state.calls.map(([name]) => name)).toEqual(['stored?']);
   });
 
   it('없는 광고·모양이 틀린 번호는 AD_NOT_FOUND', async () => {
-    state.currentPath = null;
+    state.current = null;
     const missing = await updateAd({ ...INPUT, adId: AD_ID });
     expect(missing.ok ? null : missing.error.code).toBe('AD_NOT_FOUND');
     const bad = await updateAd({ ...INPUT, adId: 'nope' });
