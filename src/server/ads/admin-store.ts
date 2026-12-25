@@ -8,7 +8,7 @@ import type { getDb } from '@/db';
 import { ads } from '@/db/schema';
 import { STORAGE_BUCKETS } from '@/server/storage/paths';
 
-import type { AdFields } from './admin-rules';
+import type { AdCurrentImages, AdFields } from './admin-rules';
 
 type Db = ReturnType<typeof getDb>;
 type DbReader = Pick<Db, 'select'>;
@@ -24,10 +24,13 @@ export async function insertAdRow(
   return row.id;
 }
 
-/** 고치기 전에 읽는 광고의 지금 그림 경로. 없으면 null */
-export async function readAdImagePath(db: DbReader, adId: string): Promise<string | null> {
-  const [row] = await db.select({ imagePath: ads.imagePath }).from(ads).where(eq(ads.id, adId));
-  return row?.imagePath ?? null;
+/** 고치기 전에 읽는 광고의 지금 그림과 원래 그림의 경로. 없는 광고면 null */
+export async function readAdImages(db: DbReader, adId: string): Promise<AdCurrentImages | null> {
+  const [row] = await db
+    .select({ imagePath: ads.imagePath, imageSourcePath: ads.imageSourcePath })
+    .from(ads)
+    .where(eq(ads.id, adId));
+  return row ?? null;
 }
 
 /**
@@ -44,6 +47,8 @@ export async function updateAdRow(
       audience: input.audience,
       placement: input.placement,
       imagePath: input.imagePath,
+      imageSourcePath: input.imageSourcePath,
+      imageCrop: input.imageCrop,
       title: input.title,
       description: input.description,
       linkUrl: input.linkUrl,
