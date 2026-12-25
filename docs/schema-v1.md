@@ -673,7 +673,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | started_at | timestamptz | 시작 시각 |
 | finished_at | timestamptz, null | 끝난 시각. 비어 있으면 도는 중이거나 중간에 멈춘 것 |
 | ok | boolean, null | 성공 여부. check: 끝난 시각과 같이 채운다 |
-| summary | jsonb, null | 처리 개수(예: `{"checked":3,"confirmed":1}`) |
+| summary | jsonb, null | 처리 개수(예: `{"checked":3,"confirmed":1}`). 여러 일을 묶은 작업이 일부만 실패하면 실패(ok=false)여도 채우고, 하지 못한 일 자리에는 `{"stepError":"오류 이름과 메시지"}`를 남긴다(#1023) |
 | error | text, null | 실패 이유: 오류 이름과 메시지만(값이 들어가는 detail은 남기지 않는다) |
 
 ### ai_calls — AI 호출 기록 (연결 30, #660 12/7 nnoinn 승인, 0034)

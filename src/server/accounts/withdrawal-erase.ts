@@ -39,6 +39,8 @@ export type WithdrawalEraseSummary = {
   /** 로그인 정보를 지우고 이메일을 비운 사람 수 */
   forgotten: number;
   forgetFailed: number;
+  /** 시간이 다 돼서 다음 날로 미룬 탈퇴 기록·로그인 정보 수. 없으면 넣지 않는다 */
+  postponed?: number;
 };
 
 /** 저장소 파일 지우기와 로그인 정보 지우기. 테스트는 가짜를 넘긴다 */
@@ -68,11 +70,14 @@ async function deleteAuthUser(userId: string): Promise<boolean> {
 
 const REAL_DEPS: EraseDeps = { removeFiles, deleteAuthUser };
 
-/** 되살리기 기간이 지난 탈퇴 계정의 개인정보와, 모두 탈퇴한 사람의 로그인 정보를 지운다 */
+/**
+ * 되살리기 기간이 지난 탈퇴 계정의 개인정보와, 모두 탈퇴한 사람의 로그인 정보를 지운다.
+ * hasTime이 false면 하던 한 건까지만 하고 멈춘다. 남은 것은 다음 날 이어서 한다
+ */
 export async function eraseWithdrawnAccounts(
   db: Db,
   now: Date,
-  deps: EraseDeps = REAL_DEPS,
+  { deps = REAL_DEPS, hasTime = () => true }: { deps?: EraseDeps; hasTime?: () => boolean } = {},
 ): Promise<WithdrawalEraseSummary> {
   const summary: WithdrawalEraseSummary = {
     erased: 0,
@@ -84,7 +89,11 @@ export async function eraseWithdrawnAccounts(
   const before = new Date(now.getTime() - WITHDRAWAL_RESTORE_DAYS * DAY_MS);
   const due = await readDueWithdrawals(db, { before, limit: ERASE_LIMIT });
 
-  for (const withdrawal of due) {
+  for (const [index, withdrawal] of due.entries()) {
+    if (!hasTime()) {
+      summary.postponed = due.length - index;
+      return summary;
+    }
     try {
       const files = await db.transaction(async (tx) => {
         const locked = await lockDueWithdrawal(tx, withdrawal.id);
@@ -124,7 +133,12 @@ export async function eraseWithdrawnAccounts(
     }
   }
 
-  for (const { userId } of await readProfilesToForget(db, { limit: ERASE_LIMIT })) {
+  const profiles = await readProfilesToForget(db, { limit: ERASE_LIMIT });
+  for (const [index, { userId }] of profiles.entries()) {
+    if (!hasTime()) {
+      summary.postponed = profiles.length - index;
+      return summary;
+    }
     try {
       if (!(await deps.deleteAuthUser(userId))) {
         summary.forgetFailed += 1;

@@ -25,5 +25,17 @@ export const CRON_FAILURE_ALERT_COUNT = 3;
 /** 시작하고 이만큼 지나도 끝나지 않은 실행은 중간에 멈춘 것(실패)으로 본다(분). 작업 주소는 최대 60초, 등록증 다시 가리기는 300초까지 돈다 */
 export const CRON_RUN_TIMEOUT_MINUTES = 10;
 
+/**
+ * 여러 일을 묶은 작업(리마인드·새 매물 알림)이 일 하나를 기다리는 시간(초). 지나면 그 일이 끝나기 전에 다음 일도 시작한다.
+ * 일이 여섯 개여도 마지막 일이 작업 시간(60초) 안에 시작하게 정했다(#1023 서-8)
+ */
+export const CRON_STEP_WAIT_SECONDS = 8;
+
+/** 묶은 일을 모두 기다리는 시간(초). 지나면 끝나지 않은 일을 실패로 남기고 끝낸다. 작업 시간(60초)이 다 돼서 기록 없이 끊기지 않게 짧게 둔다 */
+export const CRON_STEPS_END_SECONDS = 50;
+
+/** 하루 한 번 작업이 지우기에 쓰는 시간(초). 지나면 남은 것은 다음 날 지운다. 뒤에 하는 새 매물 알림의 시간을 남긴다(#1023 서-9) */
+export const CRON_CLEANUP_SECONDS = 25;
+
 /** 실행 기록 보관 일수. 각 작업이 끝날 때 자기 기록 중 이보다 오래된 것을 지운다 */
 export const CRON_RUN_KEEP_DAYS = 30;
