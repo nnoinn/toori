@@ -609,6 +609,27 @@ GitHub가 레포에 올라온 글에서 API 키나 비밀번호처럼 생긴 것
 | Anthropic(Claude API) | 12/4 개발용 작업 공간과 팀원 키 3개(2/28 만료), 콘솔 월 한도 50달러(#618). 앱 안에서도 정책값으로 막는다(`src/server/policy/ai.ts`, 12/7 #660). 🟡 모든 원장님 합계 한 달 메뉴판 5,000번·등록증 10,000번(12/17, 2,000번에서 올림), 원장님 한 명은 메뉴판 하루 20번·한 달 100번과 등록증 한 달 50번이다. 운영용 키는 출시 준비 때 따로 만들고, 콘솔 월 한도도 이 횟수에 맞춰 건다 | AI 기능을 만드는 사람만 `.env.local`의 자기 키 줄을 켠다 |
 | 포트원 | 테스트 모드 토스페이먼츠 채널(7장 '포트원 채널 설정'). 실제 결제 채널은 PG 계약 뒤 | — |
 
+### 예약 작업 지켜보기 (Healthchecks.io, #1023 서-17)
+
+투리 서버가 멈추면 투리가 스스로 알릴 수 없어서, 투리 밖의 [Healthchecks.io](https://healthchecks.io)가 예약 작업의 신호를 기다린다. 작업이 성공할 때마다 `src/server/cron/heartbeat.ts`가 작업 이름만 담은 신호를 보내고, 신호가 Period + Grace보다 오래 끊기면 메일이 온다. 두 값을 더한 시간은 운영자 예약 작업 화면의 경고 기준(`CRON_STALE_MINUTES`)과 같다. 아래 표가 코드의 값과 다르면 PR 검사가 실패한다(`tests/docs/cron-heartbeat.test.ts`).
+
+등록하는 법(코드가 머지된 뒤 한 번):
+
+1. healthchecks.io에 가입하고 프로젝트를 만든다. 프로젝트 설정에서 Ping key를 만든다
+2. 아래 표대로 작업(check) 7개를 만든다. Slug는 글자 그대로 적고, Schedule은 Simple로 둔다. Slug가 다르면 신호가 404로 버려진다
+3. Vercel Production에 `HEALTHCHECKS_PING_KEY`를 넣고 다시 배포한다
+4. 10분쯤 뒤 5분·10분마다 도는 작업 4개가 초록(Up)인지 본다. 하루·일주일에 한 번 도는 작업은 다음에 돌 때 초록이 된다. 첫 신호가 오기 전(New)에는 메일이 오지 않으니 꼭 초록이 된 것까지 본다
+
+| 작업 | Slug | Period | Grace |
+| --- | --- | --- | --- |
+| 결제 정리 | `payments-sweep` | 10분 | 20분 |
+| 리마인드 | `reminders` | 5분 | 10분 |
+| 정산 묶기 | `settlement-batch` | 1일 | 2시간 |
+| 새 매물 알림 | `slot-digest` | 1일 | 2시간 |
+| 주간 매물 권유 | `weekly-suggest` | 7일 | 1일 |
+| 조건 알림 | `condition-alerts` | 5분 | 10분 |
+| 등록증 다시 가리기 | `business-doc-waits` | 10분 | 20분 |
+
 ### 환경변수
 
 변수 이름은 레포의 `.env.example`에 있다. 값은 `.env.local`에만 넣는다.
@@ -625,6 +646,7 @@ GitHub가 레포에 올라온 글에서 API 키나 비밀번호처럼 생긴 것
 | `ACCOUNT_IDENTITY_KEY` | **서버 전용** | 회원 탈퇴의 같은 사람 표시(#154): 로그인 이메일의 HMAC-SHA256(32바이트를 16진수 64자리로). 11/23 nnoinn이 만들어 단톡방으로 주고 Vercel Production·Preview에 넣었다. 비어 있으면 로컬·미리보기는 같은 사람 표시 없이 탈퇴하고(경고 로그), 운영 배포는 탈퇴를 막는다(11/24). 테스트는 vitest 설정의 가짜 값을 쓴다. 값을 바꾸면 예전 값과 이어지지 않으니 바꾸지 않는다 |
 | `ANTHROPIC_API_KEY` | **서버 전용** | AI 이미지 읽기(S-109·A-115, 연결 30). 키는 3-B에서 진짜 AI로 시험할 때 nnoinn이 필요한 사람에게 준다. Vercel에는 배포용 키 하나를 Production·Preview에 넣는다(사람마다 넣지 않는다, 12/13). 값을 바꾸면 다시 배포해야 적용된다. 자동 테스트(Vitest·E2E)는 비워서 진짜 AI를 부르지 않는다(2장 'AI 비용 안전장치') |
 | `AI_MODEL_OVERRIDE` | **서버 전용**, 내 컴퓨터에서만 | AI 읽기 시험에서 모델을 바꾼다(`sonnet`·`haiku`, A-115 #660 12/7 nnoinn). `npm run dev`처럼 `NODE_ENV=development`이고 Vercel·GitHub 검사가 아닐 때만 따르고, 그 밖에서는 무시한다(운영이 아니면 늘 Haiku). 시험이 끝나면 지운다. Vercel에는 넣지 않는다 |
+| `HEALTHCHECKS_PING_KEY` | **서버 전용** | 예약 작업이 멈추면 메일로 알려 주는 Healthchecks.io의 열쇠(ping key, #1023 서-17). Vercel Production에만 넣고 로컬·미리보기에는 넣지 않는다(비어 있으면 아무것도 보내지 않는다). 값을 바꾸면 다시 배포해야 적용된다 |
 | `SITE_LOCK_CODE` | **서버 전용** | 팀 접속 코드 잠금(#303). Vercel Production·Preview에만 넣고 로컬에는 넣지 않는다. 바꾸면 팀원 모두 코드를 다시 넣는다 |
 | `MAINTENANCE_MODE` | **서버 전용** | 서비스 점검 비상 스위치(A-117, #881). 평소에는 비우고, DB에 문제가 있어 운영자 화면에서 점검을 켤 수 없을 때 nnoinn이 Vercel에 넣고 다시 배포한다. `payments_only`는 결제만 멈춤, `full`은 전체 점검이고 그 밖의 값은 무시한다(로그). DB의 점검 표(`maintenance_windows`)보다 먼저 본다. 두 값 모두 새 홀딩·결제·환불을 막고, `full`은 손님·원장님 화면을 점검 안내로 바꾸고 서버 API를 503으로 막는다. 끝 시각을 알 수 없어서 안내에는 "잠시 뒤 다시 열어요"라고 나온다. 끝나면 비우고 다시 배포한다. 화면을 보려면 로컬에서 `.env.development.local`에 넣고 개발 서버를 켠다 비상 스위치로 막은 시간은 점검 표에 남지 않아서 기한이 저절로 늦춰지지 않는다. DB가 돌아오면 `maintenance_windows`에 실제 시작·끝 시각을 한 줄 넣는다(`ended_at`까지 채운다). 위약금 구간은 바로, 답 기한은 5분 안에 늦춰진다(12/23) |
 | `PORTONE_API_URL` | **서버 전용**, E2E 검사에서만 | 포트원 API 주소를 가짜 포트원 서버로 바꾼다(#594, 브라우저 자동 테스트 #592 2차). 내 컴퓨터 주소(`localhost`·`127.0.0.1`·`[::1]`)만 받고 그 밖의 주소나 운영 배포(`VERCEL_ENV=production`)에서는 무시하고 진짜 주소(`https://api.portone.io`)를 쓴다. `.env.local`·Vercel에는 넣지 않는다 |

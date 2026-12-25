@@ -5,6 +5,7 @@ import type { CronJob } from '@/db/schema/logs';
 /**
  * 마지막 성공이 이보다 오래되면 운영자 화면에 경고한다(분). 주기의 서너 배쯤이고, 하루 한 번 도는 작업은 26시간이다.
  * 작업이 아예 불리지 않은 경우(등록 빠뜨림, 주소 오류)도 여기서 잡힌다
+ * 투리 밖의 Healthchecks.io도 같은 기준으로 메일을 보낸다(OPS-45). 바꾸거나 작업을 더하면 Healthchecks.io의 등록과 기술 가이드 8장 '예약 작업 지켜보기' 표도 고친다
  */
 export const CRON_STALE_MINUTES: Record<CronJob, number> = {
   'payments-sweep': 30,
@@ -18,6 +19,9 @@ export const CRON_STALE_MINUTES: Record<CronJob, number> = {
   // 결제 정리처럼 10분마다(#907)
   'business-doc-waits': 30,
 };
+
+/** 예약 작업이 끝났다는 신호(OPS-45)를 기다리는 시간. 넘으면 신호만 포기한다. 작업 시간(60초)에 걸리지 않게 짧게 둔다 */
+export const CRON_HEARTBEAT_TIMEOUT_MS = 3000;
 
 /** 이만큼 이어서 실패하면 경고한다 */
 export const CRON_FAILURE_ALERT_COUNT = 3;
