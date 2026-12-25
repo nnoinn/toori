@@ -31,7 +31,7 @@ let screen: typeof import('./screen-status');
 async function shownAt(now: Date) {
   state.now = now;
   return {
-    banner: await screen.getMaintenanceBanner(),
+    banner: (await screen.getMaintenanceBanner())?.text ?? null,
     hold: await screen.getHoldPauseLabel(),
     payment: await screen.getPaymentPauseLabel(),
   };
@@ -78,6 +78,28 @@ it('점검이 없거나 DB를 읽지 못하면 아무것도 보이지 않고 화
   expect(await shownAt(kst('20T02:00'))).toEqual(nothing);
   state.window = new Error('db');
   expect(await shownAt(kst('20T03:00'))).toEqual(nothing);
+});
+
+it('배너는 만든 서버 시각과, 열어 둔 화면이 스스로 새로 읽을 다음 시각을 같이 넘긴다(#1053)', async () => {
+  const refreshAtOf = async (now: Date) => {
+    state.now = now;
+    const banner = await screen.getMaintenanceBanner();
+    expect(banner?.serverNow).toBe(now.toISOString());
+    return banner?.refreshAt;
+  };
+  expect(await refreshAtOf(kst('20T01:00'))).toBe(kst('20T01:50').toISOString());
+  expect(await refreshAtOf(kst('20T01:50'))).toBe(kst('20T02:00').toISOString());
+  expect(await refreshAtOf(kst('20T02:00'))).toBe(kst('20T04:00').toISOString());
+
+  // 알릴 때가 아니면 배너 자체가 없다. 빈 띠가 공지 띠 자리를 차지하지 않는다
+  for (const now of [kst('19T01:59'), kst('20T04:00')]) {
+    state.now = now;
+    expect(await screen.getMaintenanceBanner()).toBeNull();
+  }
+
+  // 비상 스위치는 언제 끝날지 몰라서 스스로 새로 읽지 않는다
+  vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
+  expect(await refreshAtOf(kst('20T02:00'))).toBeNull();
 });
 
 it('비상 스위치로 켜면 DB를 읽지 않고 끝 시각 없이 알린다', async () => {
