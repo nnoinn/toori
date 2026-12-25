@@ -16,6 +16,8 @@ import { ensureAdminPage } from '@/server/auth';
 import { SHOP_STATUS_LABELS } from '@/server/shops/status';
 
 import { categoryLabel } from '@/server/policy';
+import { toSearchQuery } from '../lookup';
+import { SearchForm } from '../search-form';
 import { defaultShopSort, SHOP_SORT_LABELS, SHOP_SORTS, shopsHref, toShopSort } from './format';
 import { AiReviewBadge } from './ai-review-badge';
 import { REVIEW_FILTERS, type ReviewFilter, selectShopsForReview } from './queries';
@@ -23,7 +25,12 @@ import { StatusBadge } from './status-badge';
 
 export const metadata: Metadata = { title: '입점 승인' };
 
-type SearchParams = Promise<{ status?: SearchValue; sort?: SearchValue; page?: SearchValue }>;
+type SearchParams = Promise<{
+  status?: SearchValue;
+  q?: SearchValue;
+  sort?: SearchValue;
+  page?: SearchValue;
+}>;
 
 const HEAD_CELL = 'px-4 py-3 font-medium';
 const CELL = 'px-4 py-3';
@@ -45,9 +52,9 @@ function toFilter(value: SearchValue): ReviewFilter {
   return REVIEW_FILTERS.find((filter) => filter === value) ?? 'pending';
 }
 
-// 입점 승인 목록 (A-101). 주소: /admin/shops?status=pending|rejected|approved|ai_auto|all(기본 승인 대기)&sort=...&page=쪽. PC 기준
+// 입점 승인 목록 (A-101). 주소: /admin/shops?status=pending|rejected|approved|ai_auto|all(기본 승인 대기)&q=검색어&sort=...&page=쪽. PC 기준
 // 줄을 한 번 누르면 선택, 두 번 누르거나 Enter·[상세]로 심사 화면이 열리고, 오른쪽 위에서 정렬을 고른다(#360 1번).
-// 한 쪽에 20곳씩 끝까지 볼 수 있고, 거르기나 정렬을 바꾸면 1쪽부터 다시 본다(#1010)
+// 한 쪽에 20곳씩 끝까지 볼 수 있고, 거르기나 정렬을 바꾸거나 검색하면 1쪽부터 다시 본다(#1010)
 export default function AdminShopsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <main className="flex flex-1 flex-col gap-4 p-6">
@@ -63,6 +70,7 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
   const admin = await ensureAdminPage();
   const params = await searchParams;
   const filter = toFilter(params.status);
+  const query = toSearchQuery(firstParam(params.q));
   // 주소에 고른 정렬이 있으면 다른 거르기로 옮겨도 그 정렬을 지키고, 없으면 거르기마다 기본 정렬
   const chosenSort = toShopSort(firstParam(params.sort));
   const sort = chosenSort ?? defaultShopSort(filter);
@@ -71,8 +79,9 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
     action: 'search',
     targetType: 'list',
     path: shopsHref({ filter, page }),
+    query,
   });
-  const result = await selectShopsForReview(getDb(), filter, sort, page);
+  const result = await selectShopsForReview(getDb(), filter, sort, page, query);
 
   return (
     <div className="flex flex-col gap-4">
@@ -81,7 +90,7 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
           {REVIEW_FILTERS.map((value) => (
             <Link
               key={value}
-              href={shopsHref({ filter: value, sort: chosenSort })}
+              href={shopsHref({ filter: value, query, sort: chosenSort })}
               aria-current={value === filter ? 'page' : undefined}
               className={cn(
                 'rounded-full px-3 py-1 text-sm ring-1 ring-foreground/10',
@@ -92,25 +101,37 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
             </Link>
           ))}
         </nav>
+        <SearchForm
+          action="/admin/shops"
+          query={query}
+          label="입점 승인 검색"
+          placeholder="샵 이름, 상호, 대표자, 사업자등록번호 전체"
+          hidden={{ status: filter === 'pending' ? null : filter, sort: chosenSort }}
+        />
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          {query ? '찾은 ' : '모두 '}
+          <span className="font-medium text-foreground">
+            {result.total.toLocaleString('ko-KR')}곳
+          </span>
+        </p>
         <SortSelect
           value={sort}
           options={SHOP_SORTS.map((value) => ({
             value,
             label: SHOP_SORT_LABELS[value],
-            href: shopsHref({ filter, sort: value }),
+            href: shopsHref({ filter, query, sort: value }),
           }))}
         />
       </div>
 
-      <p className="text-sm text-muted-foreground">
-        모두{' '}
-        <span className="font-medium text-foreground">
-          {result.total.toLocaleString('ko-KR')}곳
-        </span>
-      </p>
-
       {result.rows.length === 0 ? (
-        <EmptyState title={EMPTY_TITLES[filter] ?? '샵이 없어요'} className="rounded-xl bg-card" />
+        <EmptyState
+          title={query ? `'${query}'에 맞는 샵이 없어요` : (EMPTY_TITLES[filter] ?? '샵이 없어요')}
+          className="rounded-xl bg-card"
+        />
       ) : (
         <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
           <table className="w-full min-w-[63rem] text-sm">
@@ -163,7 +184,7 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
       <Pagination
         page={result.page}
         pageCount={result.pageCount}
-        href={(value) => shopsHref({ filter, sort: chosenSort, page: value })}
+        href={(value) => shopsHref({ filter, query, sort: chosenSort, page: value })}
       />
     </div>
   );

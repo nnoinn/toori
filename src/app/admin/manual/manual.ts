@@ -163,6 +163,10 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
                 text: '줄을 두 번 누르면 심사 화면이 열려요. 샵이 많으면 표 아래 번호로 쪽을 넘겨요.',
               },
               { at: 'AI 자동 승인', text: 'AI가 저절로 승인한 샵은 [AI 자동 승인]에서 모아 봐요.' },
+              {
+                at: '입점 승인 검색',
+                text: '샵 이름, 상호, 대표자나 사업자등록번호 전체로 찾아요. 고른 상태 안에서만 찾으니, 다 보려면 [전체]를 먼저 골라요.',
+              },
             ],
           },
           {
@@ -378,14 +382,17 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         id: 'reservations',
         title: '매물·예약',
         href: '/admin/reservations',
-        when: '예약번호나 샵 이름으로 예약이나 매물을 찾을 때 써요.',
+        when: '예약번호나 샵 이름, 메뉴로 예약이나 매물을 찾을 때 써요.',
         screens: [
           {
             shot: 'reservations',
             height: 420,
             steps: [
               { at: '매물', text: '[예약], [매물], [시간대 매물] 중에 골라요.' },
-              { at: '매물·예약 검색', text: '예약번호나 샵 이름으로 찾아요.' },
+              {
+                at: '매물·예약 검색',
+                text: '예약번호나 샵 이름, 메뉴로 찾아요. 띄어 적으면 모두 맞는 것만 나와요. 예를 들어 샵 이름과 커트를 같이 적으면 그 샵의 커트만 보여요.',
+              },
               {
                 at: '확인 필요',
                 text: '상태로 좁혀요. [확인 필요]는 환불 금액을 확인해야 하는 예약이에요.',
@@ -526,6 +533,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
               },
               { at: '조치함', text: '그다음 [조치함]을 눌러요.' },
               { at: '문제 없음', text: '문제가 없으면 [문제 없음]을 눌러요.' },
+              { at: '신고 검색', text: '샵 이름이나 메뉴로 지난 신고를 찾아요.' },
             ],
           },
         ],
@@ -544,6 +552,10 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
               {
                 at: FIRST_ROW,
                 text: '오래 기다린 것부터 보여요. 줄을 눌러 내용과 사진, 관련 예약을 봐요.',
+              },
+              {
+                at: '문의 검색',
+                text: '보낸 사람, 샵 이름, 문의 내용이나 예약번호로 찾아요. 답변한 문의까지 찾으려면 [모두]를 골라요.',
               },
             ],
           },
