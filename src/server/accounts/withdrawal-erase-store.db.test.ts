@@ -1,7 +1,7 @@
 // 탈퇴 30일 뒤 개인정보 지우기 저장과 조회(#154 본문 4장, 0023)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 차례와 실패 처리는 withdrawal-erase.test.ts가 본다.
 
-import { and, asc, eq, gte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import {
@@ -312,14 +312,20 @@ describeDb('탈퇴 30일 뒤 개인정보 지우기 저장 (실제 DB)', () => {
       const waiting = await withdrawOwner(tx, daysAgo(10));
       const restored = await withdrawOwner(tx, daysAgo(40));
       const open = await createTestShop(tx, { status: 'approved' });
+      // 생기지 않아야 하는 모양: 계정은 지웠는데 샵은 탈퇴 상태가 아니다. 사진을 지우지 않는다
+      const alive = await withdrawOwner(tx, daysAgo(40));
       const end = (
         { withdrawalId }: { withdrawalId: string },
         set: { erasedAt: Date } | { restoredAt: Date },
       ) => tx.update(accountWithdrawals).set(set).where(eq(accountWithdrawals.id, withdrawalId));
       await end(erased, { erasedAt: daysAgo(1) });
+      await end(alive, { erasedAt: daysAgo(1) });
       await end(today, { erasedAt: NOW });
       await end(restored, { restoredAt: daysAgo(35) });
-      await tx.update(shops).set({ status: 'approved' }).where(eq(shops.id, restored.shopId));
+      await tx
+        .update(shops)
+        .set({ status: 'approved' })
+        .where(inArray(shops.id, [restored.shopId, alive.shopId]));
 
       // 테스트 DB에는 Storage 표가 없어서 쓰는 칸만 만들고, 끝나면 같이 되돌린다
       await tx.execute(sql`create schema if not exists storage`);
@@ -332,10 +338,11 @@ describeDb('탈퇴 30일 뒤 개인정보 지우기 저장 (실제 DB)', () => {
         ['shop-images', designerPhoto],
         ['business-docs', `${erased.shopId}/doc.jpg`],
         ['shop-images', `misc/${erased.shopId}/guide.jpg`],
-        ...[today, waiting, restored, open].map((shop): [string, string] => [
-          'shop-images',
-          `${shop.shopId}/main.jpg`,
-        ]),
+        ['shop-images', `${today.shopId}/today.jpg`],
+        ['shop-images', `${waiting.shopId}/waiting.jpg`],
+        ['shop-images', `${restored.shopId}/restored.jpg`],
+        ['shop-images', `${open.shopId}/open.jpg`],
+        ['shop-images', `${alive.shopId}/alive.jpg`],
       ];
       for (const [bucket, name] of files) {
         await tx.execute(
