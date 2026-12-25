@@ -1193,6 +1193,26 @@ describe('서비스 점검 (A-117, OPS-22)', () => {
     expect(state.activeHoldReads).toEqual([{ customerId: ME, now: NOW }]);
   });
 
+  it.each([
+    ['시작 10분 전', 10],
+    ['점검 중', -1],
+  ])(
+    '%s에 다른 매물을 결제 중이면 ALREADY_HOLDING이 아니라 점검을 알리고, 결제 중인 매물은 그대로 둔다(#1053)',
+    async (_when, startsIn) => {
+      await holdSlot(SLOT);
+      state.activeHold = mine;
+      // 점검이 없으면 지금처럼 결제 중인 매물을 알린다
+      expect(await holdSlot(OTHER_SLOT)).toMatchObject({
+        error: { code: 'ALREADY_HOLDING', heldSlotId: SLOT },
+      });
+
+      maintenance(startsIn, 2 * HOUR);
+      expect(await holdSlot(OTHER_SLOT)).toMatchObject(blocked);
+      expect(state.releaseCalls).toEqual([]);
+      expect(await holdSlot(SLOT)).toMatchObject({ ok: true, data: { slotId: SLOT } });
+    },
+  );
+
   it('점검 중이면 결제를 시작하지 않는다(주문을 만들지 않고 홀딩은 그대로)', async () => {
     await holdSlot(SLOT);
     maintenance(0, 2 * HOUR);
