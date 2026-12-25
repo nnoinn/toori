@@ -1,7 +1,6 @@
 import { type ReactNode, Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 import { isUuid } from '@/lib/uuid';
 
 import { Badge } from '@/components/ui/badge';
@@ -29,6 +28,7 @@ import { deletedDocOriginalPath } from '@/server/storage/paths';
 import { getBusinessDocUrl } from '@/server/storage/upload';
 import { adminNoticeText, bankName, categoryLabel } from '@/server/policy';
 
+import { AdminMissing } from '../../missing';
 import {
   canForceCloseSlot,
   lookupHref,
@@ -115,10 +115,10 @@ async function ReviewDetail({
 }) {
   const admin = await ensureAdminPage();
   const { shopId } = await params;
-  if (!isUuid(shopId)) notFound();
+  if (!isUuid(shopId)) return <AdminMissing kind="shop" />;
   const db = getDb();
   const detail = await selectShopForReview(db, shopId);
-  if (!detail) notFound();
+  if (!detail) return <AdminMissing kind="shop" />;
   await recordAdminAccess(admin.userId, {
     action: 'view',
     targetType: 'shop',
