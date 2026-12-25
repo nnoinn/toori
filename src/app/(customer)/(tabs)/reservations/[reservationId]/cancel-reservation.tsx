@@ -31,6 +31,9 @@ const FINAL_FAILURES: readonly string[] = [
   'RESERVATION_NOT_FOUND',
 ] satisfies RefundErrorCode[];
 
+// 다른 요청(다른 탭 등)이 같은 취소를 마무리하는 중. 막지는 않고, 창을 닫으면 상세를 새로 읽어 지금 상태를 보여 준다(#1012)
+const REFRESH_ON_CLOSE: readonly string[] = ['CANCEL_FINISHING'] satisfies RefundErrorCode[];
+
 /** 서버에 닿지 못했을 때(인터넷 끊김 등). 결제 중인 매물 취소와 같은 문구 */
 const CANCEL_FAILED_MESSAGE = '취소하지 못했어요. 잠시 후 다시 시도해 주세요';
 
@@ -61,6 +64,8 @@ export function CancelReservation({
   const [preview, setPreview] = useState(initialPreview);
   const [message, setMessage] = useState<string | null>(null);
   const [blocked, setBlocked] = useState(false);
+  // 닫을 때 새로 읽을 실패(REFRESH_ON_CLOSE)를 받았는지
+  const [stale, setStale] = useState(false);
   const [done, setDone] = useState<{ refundAmount: number } | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -78,7 +83,7 @@ export function CancelReservation({
     if (pending) return;
     setOpen(false);
     // 취소했거나 상태가 바뀐 예약이면 상세를 새로 읽는다(취소 표시·환불 내역, 또는 취소 대신 안내)
-    if (done || blocked) void refresh();
+    if (done || blocked || stale) void refresh();
   }
 
   function handleCancel() {
@@ -97,6 +102,7 @@ export function CancelReservation({
         // 미리보기 뒤 구간이 바뀌었으면 바뀐 금액을 보여주고 다시 확인받는다
         if (error.code === 'REFUND_CHANGED' && error.preview) setPreview(error.preview);
         if (FINAL_FAILURES.includes(error.code)) setBlocked(true);
+        if (REFRESH_ON_CLOSE.includes(error.code)) setStale(true);
         setMessage(error.message);
       } catch (caught) {
         // 인터넷이 끊기는 등 서버에 닿지 못하면 화면 전체가 오류로 바뀌지 않게 여기서 잡는다(#1012)
