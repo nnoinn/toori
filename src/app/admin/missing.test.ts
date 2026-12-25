@@ -13,7 +13,7 @@ const draw = (kind: MissingKind, heading?: string) =>
   renderToStaticMarkup(createElement(AdminMissing, { kind, heading }));
 
 describe('운영자 상세에서 찾는 것이 없을 때 (OPS-45)', () => {
-  it.each<[MissingKind, string, string]>([
+  it.each([
     ['shop', '샵을 찾을 수 없어요', '/admin/shops'],
     ['customer', '고객을 찾을 수 없어요', '/admin/users?tab=customers'],
     ['owner', '원장님을 찾을 수 없어요', '/admin/users?tab=owners'],
@@ -23,12 +23,15 @@ describe('운영자 상세에서 찾는 것이 없을 때 (OPS-45)', () => {
     ['dispute', '이의제기를 찾을 수 없어요', '/admin/disputes'],
     ['inquiry', '문의를 찾을 수 없어요', '/admin/inquiries'],
     ['settlement', '정산서를 찾을 수 없어요', '/admin/settlements'],
-  ])('%s: 무엇을 찾지 못했는지와 그 목록으로 가는 버튼을 보여 준다', (kind, title, href) => {
-    const html = draw(kind);
-    expect(html).toContain(`>${title}</h2>`);
-    expect(html).toContain(`href="${href}"`);
-    expect(html).not.toContain('<h1');
-  });
+  ] satisfies [MissingKind, string, string][])(
+    '%s: 무엇을 찾지 못했는지와 그 목록으로 가는 버튼을 보여 준다',
+    (kind, title, href) => {
+      const html = draw(kind);
+      expect(html).toContain(`>${title}</h2>`);
+      expect(html).toContain(`href="${href}"`);
+      expect(html).not.toContain('<h1');
+    },
+  );
 
   it('제목을 내용과 같이 그리는 화면에서는 제목과 뒤로 가기도 그린다', () => {
     const html = draw('settlement', '샵 정산');
