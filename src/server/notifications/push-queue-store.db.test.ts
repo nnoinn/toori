@@ -178,17 +178,20 @@ describeDb('여러 사람에게 보내는 알림 저장과 푸시 차례 (실제
   it('밤에는 광고성을 꺼내지 않고 까닭을 적어 끝낸다. 정보성은 꺼낸다', async () => {
     await withRollback(async (tx) => {
       const db = asDb(tx);
-      const [adUser, infoUser] = await createTestUsers(tx, 2);
-      await turnOnPush(tx, [adUser, infoUser]);
+      const [adUser, infoUser, waitingInfoUser] = await createTestUsers(tx, 3);
+      await turnOnPush(tx, [adUser, infoUser, waitingInfoUser]);
       await queue(tx, [adUser], { ad: true });
       await queue(tx, [infoUser]);
       const now = noonToday();
       const claimed = await claimQueuedPushes(db, { now, limit: 10, ads: false });
       expect(claimed.map((row) => row.userId)).toEqual([infoUser]);
 
+      // 아직 차례를 기다리는 정보성은 끝내지 않는다
+      await queue(tx, [waitingInfoUser]);
       expect(await closeQuietPushes(db, now)).toBe(1);
       expect(await closeQuietPushes(db, now)).toBe(0);
-      expect(await claimQueuedPushes(db, { now, limit: 10, ads: true })).toEqual([]);
+      const rest = await claimQueuedPushes(db, { now, limit: 10, ads: true });
+      expect(rest.map((row) => row.userId)).toEqual([waitingInfoUser]);
       const [ad] = await rowsOf(tx, [adUser]);
       expect(ad).toMatchObject({ status: 'failed', error: 'quiet_hours' });
       const [info] = await rowsOf(tx, [infoUser]);
