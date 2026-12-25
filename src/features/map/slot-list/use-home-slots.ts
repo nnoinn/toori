@@ -6,6 +6,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { fail } from '@/lib/result';
+
 import type { MapBounds, MapShop } from '../types';
 import { loadHomeMap, loadHomeSlots } from './actions';
 import { appendPage, type Failed, loadPages, resultView, type Shown } from './result-view';
@@ -70,22 +72,22 @@ export function useHomeSlots({
   useEffect(() => {
     if (!listKey || !bounds) return;
     let current = true;
-    loadPages<ListData>(
-      (cursor) => loadHomeSlots({ bounds, search, shopId, cursor }),
+    void loadPages<ListData>(
+      // 인터넷이 끊긴 실패도 쪽마다 그 자리에서 실패 결과로 바꾼다
+      (cursor) =>
+        loadHomeSlots({ bounds, search, shopId, cursor }).catch(() =>
+          fail('LOAD_FAILED', LOAD_FAILED),
+        ),
       appendPage,
       () => (current ? loadedRef.current : 0),
-    )
-      .then((result) => {
-        if (!current) return;
-        if (result.ok) {
-          setListShown({ key: listKey, data: result.data });
-          setListFailed(null);
-          setMoreFailed(null);
-        } else setListFailed({ key: listKey, message: result.error.message });
-      })
-      .catch(() => {
-        if (current) setListFailed({ key: listKey, message: LOAD_FAILED });
-      });
+    ).then((result) => {
+      if (!current) return;
+      if (result.ok) {
+        setListShown({ key: listKey, data: result.data });
+        setListFailed(null);
+        setMoreFailed(null);
+      } else setListFailed({ key: listKey, message: result.error.message });
+    });
     return () => {
       current = false;
     };

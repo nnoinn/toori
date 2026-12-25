@@ -16,6 +16,7 @@ import {
   type Shown,
 } from '@/features/map/slot-list/result-view';
 import type { ListItem } from '@/features/map/slot-list/types';
+import { fail } from '@/lib/result';
 
 type ListData = {
   items: ListItem[];
@@ -47,22 +48,19 @@ export function useRegionSlots({ areaCode, search }: { areaCode: string; search:
 
   useEffect(() => {
     let current = true;
-    loadPages<ListData>(
-      (cursor) => loadRegionSlots({ search, cursor }),
+    void loadPages<ListData>(
+      // 인터넷이 끊긴 실패도 쪽마다 그 자리에서 실패 결과로 바꾼다
+      (cursor) => loadRegionSlots({ search, cursor }).catch(() => fail('LOAD_FAILED', LOAD_FAILED)),
       appendSearchPage,
       () => (current ? loadedRef.current : 0),
-    )
-      .then((result) => {
-        if (!current) return;
-        if (result.ok) {
-          setShown({ key, data: result.data });
-          setFailed(null);
-          setMoreFailed(null);
-        } else setFailed({ key, message: result.error.message });
-      })
-      .catch(() => {
-        if (current) setFailed({ key, message: LOAD_FAILED });
-      });
+    ).then((result) => {
+      if (!current) return;
+      if (result.ok) {
+        setShown({ key, data: result.data });
+        setFailed(null);
+        setMoreFailed(null);
+      } else setFailed({ key, message: result.error.message });
+    });
     return () => {
       current = false;
     };
