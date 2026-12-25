@@ -142,7 +142,9 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
       </div>
       {rows.length === 0 ? (
         <EmptyState
-          title={filter === 'open' ? '확인 중인 이의제기가 없어요' : '맞는 이의제기가 없어요'}
+          title={
+            filter === 'open' && !query ? '확인 중인 이의제기가 없어요' : '맞는 이의제기가 없어요'
+          }
           className="rounded-xl bg-card"
         />
       ) : (
