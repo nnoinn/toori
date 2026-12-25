@@ -5,7 +5,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 두 사람(원장님과 매니저 등)이 같은 시간대의 할인율 수정 창을 같이 열어 둔 경우 (#1034 원-4, WINDOW-12·SLOT-19).
 // 창은 바꾼 서비스만 보내서, 늦게 저장한 쪽이 먼저 바꾼 서비스의 할인율을 예전 값으로 되돌리지 않는다.
-// 같은 서비스를 바꿨으면 늦은 쪽은 저장되지 않고, 창을 닫았다 다시 열면 먼저 바꾼 할인율이 보인다.
+// 같은 서비스를 바꿨으면 늦은 쪽은 저장되지 않고, [새로 보기]를 누르고 다시 열면 먼저 바꾼 할인율이 보인다.
 // 같은 계정의 창 두 개로 본다. 화면에서 다른 점이 없고, 저장하는 값은 창마다 따로다.
 // 시간대는 DB로 넣는다: 원장님 A 샵, 열흘 뒤 새벽 6~9시(영업시간 밖이라 시드 매물·다른 테스트와 겹치지 않는다), 서비스 두 개. 끝나면 지운다
 const OWNER = 'owner-a';
@@ -81,6 +81,11 @@ test('두 창에서 같은 서비스의 할인율을 바꾸면 늦게 저장한 
 
   await mine.getByRole('button', { name: '저장', exact: true }).click();
   await expect(mine).toBeHidden();
+  // [새로 보기]는 막혔을 때만 [취소] 자리에 나온다
+  const cancel = theirs.getByRole('button', { name: '취소', exact: true });
+  const reload = theirs.getByRole('button', { name: '새로 보기', exact: true });
+  await expect(cancel).toBeVisible();
+  await expect(reload).toHaveCount(0);
   await theirs.getByRole('button', { name: '저장', exact: true }).click();
   await expect(
     theirs.getByText('그사이 다른 사람이 바꿨어요. 새로 보고 다시 해 주세요'),
@@ -90,8 +95,9 @@ test('두 창에서 같은 서비스의 할인율을 바꾸면 늦게 저장한 
     [second]: BEFORE,
   });
 
-  // 창을 닫으면 대시보드를 다시 읽어서, 다시 연 창에 먼저 바꾼 할인율이 골라져 있다
-  await theirs.getByRole('button', { name: '취소', exact: true }).click();
+  // [새로 보기]를 누르면 창을 닫고 대시보드를 다시 읽어서, 다시 연 창에 먼저 바꾼 할인율이 골라져 있다
+  await expect(cancel).toHaveCount(0);
+  await reload.click();
   await expect(theirs).toBeHidden();
   await expect(row(other)).toContainText(`${first} ${FIRST}%`);
   const again = await openDialog(other);
