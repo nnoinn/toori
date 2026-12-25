@@ -1,5 +1,9 @@
 // 운영자 문의 화면(A-116)의 탭·주소·보낸 사람 이름표. 화면과 테스트가 같이 쓴다.
 
+import type { ShopActorRole } from '@/db/schema/members';
+
+import { labelShopActorRole } from '../shops/shop-action-format';
+
 export const INQUIRIES_PATH = '/admin/inquiries';
 
 /** 탭: 답변을 기다리는 문의(오래된 것부터) / 모든 문의(최근 것부터) */
@@ -28,19 +32,25 @@ export function inquiryHref(inquiryId: string): string {
   return `${INQUIRIES_PATH}/${inquiryId}`;
 }
 
-/** 보낸 계정. 고객은 고객 계정, 원장님은 원장님 계정과 그 샵 */
+/** 보낸 계정. 원장님 쪽 계정(원장님·매니저·디자이너)은 지금 연결된 샵과 그 샵에서의 역할. 연결된 샵이 없으면 shop이 null */
 export type InquirySenderRef =
   | { kind: 'customer'; customerId: string; name: string | null }
-  | { kind: 'owner'; ownerId: string; shopName: string | null };
+  | {
+      kind: 'owner';
+      ownerId: string;
+      name: string | null;
+      shop: { name: string; role: ShopActorRole } | null;
+    };
 
-export const SENDER_KIND_LABELS: Record<InquirySenderRef['kind'], string> = {
-  customer: '고객',
-  owner: '원장님',
-};
+/** 보낸 계정의 종류: 고객, 원장님·매니저·디자이너(지금 역할), 샵 없는 계정(연결이 끝났거나 아직 없음) */
+export function senderKindLabel(sender: InquirySenderRef): string {
+  if (sender.kind === 'customer') return '고객';
+  return sender.shop ? labelShopActorRole(sender.shop.role) : '샵 없는 계정';
+}
 
-/** 보낸 사람 이름. 탈퇴 뒤 30일이 지나 이름을 지운 계정은 '(이름 없음)' */
+/** 보낸 사람 이름. 샵에 연결된 계정은 샵 이름, 아니면 사람 이름. 탈퇴 뒤 30일이 지나 이름을 지운 계정은 '(이름 없음)' */
 export function senderLabel(sender: InquirySenderRef): string {
-  const name = sender.kind === 'customer' ? sender.name : sender.shopName;
+  const name = sender.kind === 'owner' && sender.shop ? sender.shop.name : sender.name;
   return name?.trim() ? name : '(이름 없음)';
 }
 

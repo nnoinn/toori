@@ -37,7 +37,8 @@ vi.mock('@/server/auth', () => ({
     WRONG_MODE_OWNER: '원장님 계정으로 들어와 주세요',
     FORBIDDEN: '접근 권한이 없어요',
   },
-  getCurrentAccount: async () => state.account,
+  requireAccount: async () =>
+    state.account ? ok(state.account) : fail('UNAUTHENTICATED', '로그인이 필요해요'),
   // 샵 사진은 매니저도 올리고, 등록증은 원장님만 올린다(S-415)
   requireShopManager: async () => state.managerAuth,
   requireShopOwner: async () => state.ownerAuth,

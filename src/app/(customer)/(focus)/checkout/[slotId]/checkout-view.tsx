@@ -12,6 +12,7 @@ import { Countdown } from '@/components/ui/countdown';
 import { MenuName } from '@/components/ui/menu-name';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { EmptyState } from '@/components/ui/state';
+import { useRefresh } from '@/components/ui/use-refresh';
 import {
   refundPolicyLines,
   refundPolicyNotes,
@@ -99,6 +100,7 @@ export function CheckoutView({
   paymentPauseLabel,
 }: CheckoutViewProps) {
   const router = useRouter();
+  const refresh = useRefresh();
   const [expired, setExpired] = useState(false);
   const phone = usePhoneAutoSave(savedPhone);
   const [refundAgreed, setRefundAgreed] = useState(false);
@@ -146,7 +148,7 @@ export function CheckoutView({
    * 그대로 되살림) 홀딩이 풀렸다. 시간이 지났다고 하지 않고 서버 화면을 다시 그려, 예약했으면 그 예약 상세로 보낸다(#1012 37·40번)
    */
   function showEnded() {
-    router.refresh();
+    void refresh();
   }
 
   /** 지금 금액과 옵션 고르기 칸을 함께 바꾼다 */
@@ -175,7 +177,7 @@ export function CheckoutView({
    * 지금 옵션을 보여 준다. 쿠폰은 그대로 두되, 옵션 없이 쓸 수 없으면 '쓰지 않음'으로 돌린다
    */
   async function resetOptions(message: string, keepCouponId: string | null) {
-    router.refresh();
+    void refresh();
     const [list, price] = await Promise.all([
       getMyCoupons({ slotId: slot.slotId }),
       previewCheckoutAmount({ slotId: slot.slotId, couponId: keepCouponId }),

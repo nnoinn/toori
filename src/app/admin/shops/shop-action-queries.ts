@@ -1,9 +1,10 @@
 // 운영자 샵 상세의 '샵 작업 기록' 칸(S-415, MEMBER-19) 읽기. 서버에서만 부른다. 읽기만 한다.
-// 기록(shop_actions)에는 이름을 적지 않아서, 한 사람과 대상의 이름은 지금 값을 읽어 붙인다
+// 기록(shop_actions)에는 이름을 적지 않아서, 한 사람과 대상의 이름은 지금 값을 읽어 붙인다.
+// 할인율을 고친 시간대의 서비스 이름은 그 시간대에 올린 이름(slot_window_menus)이다
 
 import 'server-only';
 
-import { and, count, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import type { getDb } from '@/db';
@@ -16,11 +17,16 @@ import {
   shopInvites,
   shopMembers,
   slots,
+  slotWindowMenus,
   slotWindows,
 } from '@/db/schema';
 
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
-import { shopActionTargetText } from './shop-action-format';
+import {
+  shopActionDetailText,
+  shopActionTargetText,
+  windowServiceText,
+} from './shop-action-format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -36,10 +42,37 @@ export type ShopActionRow = {
   /** 대상을 알아볼 이름. 샵 전체가 대상이면 null */
   targetText: string | null;
   detail: Record<string, unknown>;
+  /** 요약 한 줄. 보여 줄 것이 없으면 null */
+  detailText: string | null;
 };
 
 const inviteDesigners = alias(designers, 'invite_designers');
 const memberOwners = alias(owners, 'member_owners');
+
+/** 그 샵 시간대의 서비스 이름. 시간대 id → (메뉴 id → 이름) */
+async function selectWindowServices(
+  db: DbReader,
+  shopId: string,
+  windowIds: string[],
+): Promise<Map<string, Map<string, string>>> {
+  const services = new Map<string, Map<string, string>>();
+  if (windowIds.length === 0) return services;
+  const rows = await db
+    .select({
+      windowId: slotWindowMenus.windowId,
+      menuId: slotWindowMenus.menuId,
+      menuName: slotWindowMenus.menuName,
+      designerName: slotWindowMenus.designerName,
+    })
+    .from(slotWindowMenus)
+    .innerJoin(slotWindows, eq(slotWindows.id, slotWindowMenus.windowId))
+    .where(and(eq(slotWindows.shopId, shopId), inArray(slotWindowMenus.windowId, windowIds)));
+  for (const row of rows) {
+    const names = services.get(row.windowId) ?? new Map<string, string>();
+    services.set(row.windowId, names.set(row.menuId, windowServiceText(row)));
+  }
+  return services;
+}
 
 /** 한 샵의 작업 기록. 최근 것부터 한 쪽(20줄)씩 */
 export async function selectShopActions(
@@ -87,6 +120,9 @@ export async function selectShopActions(
     .orderBy(desc(t.createdAt), desc(t.id))
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
+  const services = await selectWindowServices(db, shopId, [
+    ...new Set(rows.flatMap((row) => (row.action === 'window.update' ? [row.targetId] : []))),
+  ]);
   return {
     total,
     page,
@@ -101,6 +137,7 @@ export async function selectShopActions(
       targetId: row.targetId,
       targetText: shopActionTargetText(row.targetType, row),
       detail: row.detail,
+      detailText: shopActionDetailText(row.action, row.detail, services.get(row.targetId)),
     })),
   };
 }

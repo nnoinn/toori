@@ -29,6 +29,7 @@ export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 
 /**
  * 푸시 알림 보낸 결과. no_device: 푸시 알림을 켠 기기가 없어서 보내지 않았다(알림함에는 남는다, #371).
+ * 보내는 동안에는 failed와 error의 보내는 중 표시(sending:시각)로 두고, 한 기기라도 받은 뒤에 sent로 바꾼다(#1023 서-12).
  * inbox_only: 처음부터 푸시를 보내지 않는 알림이다(알림함에만, 공지 A-107, #616). 알림 확인 화면과 [다시 보내기]에 올라가지 않는다.
  * 화면 안내(투리를 보고 있을 때 위 가운데 5초)는 기기와 상관없이 1분마다 새 알림을 확인해서 띄운다
  */

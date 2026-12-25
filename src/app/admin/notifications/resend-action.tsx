@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { resendNotification } from '@/server/admin/notification-resend';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 
@@ -28,7 +28,7 @@ export function ResendAction({
   /** 확인 창 설명에 넣을 알림 제목 */
   title: string;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const reasonId = useId();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
@@ -56,7 +56,7 @@ export function ResendAction({
     if (done) {
       setDone(null);
       setReason('');
-      router.refresh();
+      void refresh();
     }
   }
 

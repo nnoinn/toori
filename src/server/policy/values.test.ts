@@ -27,6 +27,7 @@ import {
   ALERT_CONDITION_MAX,
   INTEREST_DIGEST_HOUR,
   MARKETING_CONSENT_RECHECK_MONTHS,
+  AUTO_REFRESH_SECONDS,
   NOTIFICATION_CHECK_SECONDS,
   NOTIFICATION_INBOX_DAYS,
   NOTIFICATION_TOAST_SECONDS,
@@ -192,6 +193,11 @@ describe('알림·동의 (#48 6장)', () => {
     expect(NOTIFICATION_INBOX_DAYS).toBe(90);
     expect(NOTIFICATION_TOAST_SECONDS).toBe(5);
     expect(NOTIFICATION_CHECK_SECONDS).toBe(60);
+  });
+
+  it('열어 둔 원장님 대시보드·예약 현황은 5분마다 새로 읽고, 새 알림 확인보다 드물다(12/25 nnoinn)', () => {
+    expect(AUTO_REFRESH_SECONDS).toBe(5 * 60);
+    expect(AUTO_REFRESH_SECONDS).toBeGreaterThan(NOTIFICATION_CHECK_SECONDS);
   });
 
   it('약관 버전은 DB의 약관 종류마다 하나씩 있다', () => {

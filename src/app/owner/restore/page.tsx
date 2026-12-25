@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 
 import { LoadingCards } from '@/components/ui/state';
-import { getCurrentAccount } from '@/server/auth';
+import { getCheckedAccount } from '@/server/auth';
 import { OWNER_JOIN_PATH } from '@/server/auth/paths';
 import { WITHDRAWAL_RESTORE_DAYS } from '@/server/policy/withdrawal';
 
@@ -37,7 +37,7 @@ async function OwnerRestoreContent({ searchParams }: { searchParams: SearchParam
   const { next } = await searchParams;
   // proxy가 먼저 막지만(원장님 모드로 로그인해야 들어옴) 한 번 더 확인한다.
   // 이미 원장님 계정이 있으면 원장님 화면으로, 되살릴 계정이 없으면 가입 화면으로
-  const account = await getCurrentAccount();
+  const account = await getCheckedAccount();
   const restorable = await readOwnerRestorable(account);
   const to = ownerEntryRedirect('restore', account, restorable);
   if (to !== null || restorable === null || account === null) redirect(to ?? OWNER_JOIN_PATH);

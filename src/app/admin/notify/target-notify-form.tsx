@@ -2,7 +2,6 @@
 
 import { useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -13,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { SHOP_CATEGORIES, type ShopCategory } from '@/server/policy/catalog';
 import { TARGET_NOTIFY_RECIPIENTS_MAX } from '@/server/policy/target-notify';
 import { previewTargetNotification, sendTargetNotification } from '@/server/target-notify/admin';
@@ -51,7 +51,7 @@ export function TargetNotifyForm({
   regions: Record<TargetAudience, RegionOption[]>;
   account: Account | null;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [audience, setAudience] = useState<TargetAudience>(account?.audience ?? 'customer');
   const [kind, setKind] = useState<TargetKind>('info');
   const [regionCodes, setRegionCodes] = useState<string[]>([]);
@@ -132,7 +132,7 @@ export function TargetNotifyForm({
           setBody('');
           setUrl('');
           setPreview(null);
-          router.refresh();
+          await refresh();
         } else {
           setError(result.error.message);
           if (result.error.code === 'COUNT_CHANGED') setPreview(null);

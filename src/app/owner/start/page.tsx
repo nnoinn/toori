@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { OwnerSignOutButton } from '@/components/ui/owner-nav';
 import { LoadingCards } from '@/components/ui/state';
-import { getCurrentAccount } from '@/server/auth';
+import { getCheckedAccount } from '@/server/auth';
 import { OWNER_JOIN_PATH } from '@/server/auth/paths';
 
 import { WithdrawOwner } from '../(console)/account/withdraw-owner';
@@ -27,7 +27,7 @@ export default function OwnerStartPage() {
 }
 
 async function OwnerStartContent() {
-  const account = await getCurrentAccount();
+  const account = await getCheckedAccount();
   const to = ownerStartRedirect(account);
   if (to) redirect(to);
 

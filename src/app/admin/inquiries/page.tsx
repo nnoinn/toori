@@ -24,8 +24,8 @@ import {
   type InquiryTab,
   inquiriesHref,
   inquiryHref,
-  SENDER_KIND_LABELS,
   senderHref,
+  senderKindLabel,
   senderLabel,
   toInquiryTab,
 } from './format';
@@ -161,9 +161,7 @@ function InquiriesTable({ rows }: { rows: AdminInquiryRow[] }) {
             <tr key={row.id} className="border-b align-top last:border-b-0">
               <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.createdAt)}</td>
               <td className={cn(CELL, 'whitespace-nowrap')}>
-                <p className="text-xs text-muted-foreground">
-                  {SENDER_KIND_LABELS[row.sender.kind]}
-                </p>
+                <p className="text-xs text-muted-foreground">{senderKindLabel(row.sender)}</p>
                 <Link href={senderHref(row.sender)} className="hover:underline">
                   {senderLabel(row.sender)}
                 </Link>

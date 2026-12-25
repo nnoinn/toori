@@ -10,7 +10,7 @@ import { ReservationCode } from '@/components/ui/reservation-code';
 import { EmptyState, LoadingCards } from '@/components/ui/state';
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
-import { formatKst, formatKstTime } from '@/lib/time';
+import { formatEndTime, formatKst } from '@/lib/time';
 import { ensureMemberPage } from '@/server/auth';
 import { getPaymentPauseLabel } from '@/server/maintenance';
 import { getAgreedCancelStatus } from '@/server/refunds/agreed-cancel';
@@ -108,7 +108,8 @@ async function ReservationContent({ params }: { params: Params }) {
               className="text-2xl font-bold tracking-wider"
             />
             <p className="text-sm">
-              {formatKst(reservation.startAt)} ~ {formatKstTime(reservation.endAt)}
+              {formatKst(reservation.startAt)} ~{' '}
+              {formatEndTime(reservation.startAt, reservation.endAt)}
             </p>
           </div>
           <Badge className={RESERVATION_VIEW_STYLE[view]}>{RESERVATION_VIEW_LABELS[view]}</Badge>

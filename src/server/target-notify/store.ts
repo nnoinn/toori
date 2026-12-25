@@ -18,6 +18,7 @@ import {
   shops,
   termsAgreements,
 } from '@/db/schema';
+import { sendingMark } from '@/server/notifications/push-sending';
 
 import {
   TARGET_NOTIFY_EVENT,
@@ -133,13 +134,13 @@ export async function selectTargetRecipients(
 export type InsertedTargetNotification = {
   id: string;
   userId: string;
-  /** 푸시를 켜 둔 기기가 있으면 sent(응답 뒤 보낸다), 없으면 no_device(알림함에만) */
-  status: 'sent' | 'no_device';
+  /** 푸시를 켜 둔 기기가 있으면 sending(응답 뒤 보낸다), 없으면 no_device(알림함에만) */
+  status: 'sending' | 'no_device';
 };
 
 /**
  * 받을 사람마다 알림함에 알림을 넣는다(notify와 같은 모양, #371). 같은 보내기에서 한 사람에게 한 번만(dedupe_key).
- * 푸시를 켜 둔 기기가 있는 사람은 먼저 sent로 적고 응답 뒤 보낸다(한 기기도 못 받으면 failed로 바꾼다)
+ * 푸시를 켜 둔 기기가 있는 사람은 먼저 failed와 보내는 중 표시로 적고 응답 뒤 보낸다(한 기기라도 받으면 sent로 바꾼다, #1023 서-12)
  */
 export async function insertTargetNotifications(
   db: DbWriter,
@@ -160,6 +161,7 @@ export async function insertTargetNotifications(
         inArray(pushSubscriptions.userId, [...input.userIds]),
       ),
     );
+  const sending = sendingMark(new Date());
   const withDevice = new Set(devices.map((row) => row.userId));
   const rows = await db
     .insert(notifications)
@@ -171,7 +173,8 @@ export async function insertTargetNotifications(
         dedupeKey: targetNotifyDedupeKey(input.sendId, input.audience, userId),
         channel: 'web_push',
         payload: input.message,
-        status: withDevice.has(userId) ? 'sent' : 'no_device',
+        status: withDevice.has(userId) ? 'failed' : 'no_device',
+        error: withDevice.has(userId) ? sending : null,
       })),
     )
     .onConflictDoNothing({
@@ -185,7 +188,7 @@ export async function insertTargetNotifications(
   return rows.map((row) => ({
     id: row.id,
     userId: row.userId,
-    status: row.status === 'sent' ? 'sent' : 'no_device',
+    status: row.status === 'no_device' ? 'no_device' : 'sending',
   }));
 }
 

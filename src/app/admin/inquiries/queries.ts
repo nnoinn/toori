@@ -3,7 +3,7 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, min, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, min, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import type { getDb } from '@/db';
@@ -13,6 +13,7 @@ import {
   inquiries,
   owners,
   reservations,
+  shopMembers,
   shops,
   slots,
 } from '@/db/schema';
@@ -25,13 +26,20 @@ import type { InquirySenderRef, InquiryTab } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
-const ownerShops = sql`(select ${shops.name} from ${shops} where ${shops.ownerId} = ${inquiries.ownerId} limit 1)`;
+/**
+ * 보낸 원장님 쪽 계정의 끝나지 않은 샵 연결. 원장님도 디자이너·매니저도 이 표에 있어서 한 가지로 찾는다(S-415).
+ * 한 계정에 끝나지 않은 연결은 하나라서 문의 줄이 늘지 않는다
+ */
+const senderMembership = and(
+  eq(shopMembers.ownerId, inquiries.ownerId),
+  isNull(shopMembers.endedAt),
+);
 
-/** 관련 예약의 샵. 보낸 원장님의 샵(shops)과 따로 붙인다 */
+/** 관련 예약의 샵. 보낸 계정의 샵(shops)과 따로 붙인다 */
 const reservationShops = alias(shops, 'reservation_shops');
 
 /**
- * 탭과 검색어(#1075)에 맞는 문의. 보낸 사람(고객 이름·닉네임, 원장님 이름), 샵(보낸 원장님의 샵과 관련 예약의 샵),
+ * 탭과 검색어(#1075)에 맞는 문의. 보낸 사람(고객 이름·닉네임, 원장님·매니저·디자이너 이름), 샵(보낸 계정의 샵과 관련 예약의 샵),
  * 문의 내용, 예약번호로 찾는다. 검색어가 없으면 탭만 본다
  */
 function matchesInquiry(tab: InquiryTab, query: string): SQL | undefined {
@@ -60,7 +68,8 @@ export async function countInquiries(db: DbReader, tab: InquiryTab, query = ''):
     .from(inquiries)
     .leftJoin(customers, eq(customers.id, inquiries.customerId))
     .leftJoin(owners, eq(owners.id, inquiries.ownerId))
-    .leftJoin(shops, eq(shops.ownerId, owners.id))
+    .leftJoin(shopMembers, senderMembership)
+    .leftJoin(shops, eq(shops.id, shopMembers.shopId))
     .leftJoin(reservations, eq(reservations.id, inquiries.reservationId))
     .leftJoin(slots, eq(slots.id, reservations.slotId))
     .leftJoin(reservationShops, eq(reservationShops.id, slots.shopId))
@@ -84,20 +93,33 @@ type SenderColumns = {
   customerId: string | null;
   customerName: string | null;
   ownerId: string | null;
-  ownerShopName: string | null;
+  ownerName: string | null;
+  senderShopName: string | null;
+  memberRole: string | null;
+  isManager: boolean | null;
 };
 
 function toSender(row: SenderColumns): InquirySenderRef {
-  return row.customerId
-    ? { kind: 'customer', customerId: row.customerId, name: row.customerName }
-    : { kind: 'owner', ownerId: row.ownerId as string, shopName: row.ownerShopName };
+  if (row.customerId) {
+    return { kind: 'customer', customerId: row.customerId, name: row.customerName };
+  }
+  const role = row.memberRole === 'owner' ? 'owner' : row.isManager ? 'manager' : 'designer';
+  return {
+    kind: 'owner',
+    ownerId: row.ownerId as string,
+    name: row.ownerName,
+    shop: row.senderShopName === null ? null : { name: row.senderShopName, role },
+  };
 }
 
 const senderColumns = {
   customerId: inquiries.customerId,
   customerName: customers.name,
   ownerId: inquiries.ownerId,
-  ownerShopName: sql<string | null>`${ownerShops}`,
+  ownerName: owners.name,
+  senderShopName: shops.name,
+  memberRole: shopMembers.role,
+  isManager: shopMembers.isManager,
 };
 
 /**
@@ -129,7 +151,8 @@ export async function selectAdminInquiries(
     .from(inquiries)
     .leftJoin(customers, eq(customers.id, inquiries.customerId))
     .leftJoin(owners, eq(owners.id, inquiries.ownerId))
-    .leftJoin(shops, eq(shops.ownerId, owners.id))
+    .leftJoin(shopMembers, senderMembership)
+    .leftJoin(shops, eq(shops.id, shopMembers.shopId))
     .leftJoin(reservations, eq(reservations.id, inquiries.reservationId))
     .leftJoin(slots, eq(slots.id, reservations.slotId))
     .leftJoin(reservationShops, eq(reservationShops.id, slots.shopId))
@@ -195,7 +218,7 @@ export async function selectAdminInquiryDetail(
       ...senderColumns,
       reservationId: reservations.id,
       reservationCode: reservations.code,
-      shopName: shops.name,
+      shopName: reservationShops.name,
       menuName: slots.menuName,
       startAt: slots.startAt,
       answer: inquiries.answer,
@@ -205,9 +228,12 @@ export async function selectAdminInquiryDetail(
     })
     .from(inquiries)
     .leftJoin(customers, eq(customers.id, inquiries.customerId))
+    .leftJoin(owners, eq(owners.id, inquiries.ownerId))
+    .leftJoin(shopMembers, senderMembership)
+    .leftJoin(shops, eq(shops.id, shopMembers.shopId))
     .leftJoin(reservations, eq(reservations.id, inquiries.reservationId))
     .leftJoin(slots, eq(slots.id, reservations.slotId))
-    .leftJoin(shops, eq(shops.id, slots.shopId))
+    .leftJoin(reservationShops, eq(reservationShops.id, slots.shopId))
     .leftJoin(adminProfiles, eq(adminProfiles.userId, inquiries.answeredBy))
     .where(eq(inquiries.id, inquiryId))
     .limit(1);

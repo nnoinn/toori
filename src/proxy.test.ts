@@ -32,7 +32,14 @@ function visit(
     method = 'GET',
     accountMode,
     accept,
-  }: { cookie?: string; method?: string; accountMode?: string; accept?: string } = {},
+    action,
+  }: {
+    cookie?: string;
+    method?: string;
+    accountMode?: string;
+    accept?: string;
+    action?: string;
+  } = {},
 ) {
   const cookies = [
     ...(cookie ? [`site_access=${cookie}`] : []),
@@ -44,6 +51,7 @@ function visit(
       headers: {
         ...(cookies.length > 0 ? { cookie: cookies.join('; ') } : {}),
         ...(accept ? { accept } : {}),
+        ...(action ? { 'next-action': action } : {}),
       },
     }),
   );
@@ -173,10 +181,10 @@ describe('서비스 점검 중 (A-117, OPS-22)', () => {
     },
   );
 
-  it('서버 API와 화면에서 부른 서버 함수는 503과 문구로 답한다', async () => {
+  it('서버 API와 서버 함수가 아닌 보내기(POST)는 503과 JSON 문구로 답한다', async () => {
     for (const res of [
       await visit('/api/account-mode', { accept: '*/*' }),
-      await visit('/home', { method: 'POST', accept: 'text/x-component' }),
+      await visit('/home', { method: 'POST', accept: '*/*' }),
     ]) {
       expect(res.status).toBe(503);
       expect(res.headers.get('retry-after')).toBe('3600');
@@ -189,6 +197,20 @@ describe('서비스 점검 중 (A-117, OPS-22)', () => {
         },
       });
     }
+    expect(refreshSession).not.toHaveBeenCalled();
+  });
+
+  it('화면에서 부른 서버 함수에는 문구를 글자로만 답한다. 답 종류가 정확히 text/plain이어야 Next.js가 화면에 넘긴다(#1053)', async () => {
+    const res = await visit('/slots/1', {
+      method: 'POST',
+      accept: 'text/x-component',
+      action: 'action-id',
+    });
+    expect(res.status).toBe(503);
+    expect(res.headers.get('content-type')).toBe('text/plain');
+    expect(res.headers.get('retry-after')).toBe('3600');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.text()).toBe('서비스 점검 중이에요. 04:00 뒤에 다시 시도해 주세요.');
     expect(refreshSession).not.toHaveBeenCalled();
   });
 
@@ -258,6 +280,37 @@ describe('서비스 점검 중 (A-117, OPS-22)', () => {
     const member = await visit('/home', { cookie: siteAccessToken(CODE), accept: BROWSER });
     expect(member.status).toBe(503);
     expect(member.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+  });
+});
+
+describe('로그인 서버가 답하지 않을 때 (AUTH-26)', () => {
+  beforeEach(() => {
+    vi.stubEnv('SITE_LOCK_CODE', '');
+    refreshSession.mockImplementation(async (request: NextRequest) => ({
+      response: NextResponse.next({ request }),
+      userId: null,
+      unchecked: true,
+    }));
+  });
+
+  it.each([
+    ['/home', undefined],
+    ['/owner', 'owner'],
+    ['/owner/join', 'owner'],
+    ['/admin/shops', 'admin'],
+  ])('%s: 로그인 화면으로 보내지 않고 화면이 안내하게 넘긴다', async (path, accountMode) => {
+    const res = await visit(path, { accountMode });
+    expect(res.headers.get('location')).toBeNull();
+    expect(res.headers.get('x-middleware-next')).toBe('1');
+  });
+
+  it('원장님·운영자로 들어온 적이 없는 브라우저는 지금처럼 로그인 화면으로 보낸다', async () => {
+    expect((await visit('/owner')).headers.get('location')).toBe(
+      `${ORIGIN}/login?mode=owner&next=%2Fowner`,
+    );
+    expect((await visit('/admin')).headers.get('location')).toBe(
+      `${ORIGIN}/admin/login?next=%2Fadmin`,
+    );
   });
 });
 

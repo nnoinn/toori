@@ -28,8 +28,6 @@ const TO_FIX: readonly string[] = [
   'src/app/owner/(console)/settings/designers/member-remove-dialog.tsx',
   'src/app/owner/(console)/settings/images/shop-images-manager.tsx',
   'src/app/owner/(console)/settings/images/shop-links-form.tsx',
-  'src/app/owner/(console)/settings/menu/menu-manager.tsx',
-  'src/app/owner/(console)/settings/menu/menu-photo-dialog.tsx',
   'src/app/owner/(console)/settings/payout/payout-form.tsx',
   'src/app/owner/(console)/settings/shop/shop-profile-form.tsx',
   'src/app/owner/(console)/slots/[slotId]/relist/relist-actions.tsx',
@@ -90,8 +88,8 @@ const HANDLED: readonly (readonly [file: string, call: string, why: string])[] =
   ['src/features/push/use-push-alerts.ts', 'unsubscribePush', '안에서 잡아 문구를 돌려준다'],
 ];
 
-/** 어디서 불러도 되는 함수. 안에서 모두 잡는다 */
-const SAFE_CALLS = ['resizeImage'];
+/** 어디서 불러도 되는 함수. resizeImage는 안에서 모두 잡고, refresh(useRefresh)는 읽으라고만 하고 결과를 기다리지 않아 실패하지 않는다 */
+const SAFE_CALLS = ['resizeImage', 'refresh'];
 
 function screenFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

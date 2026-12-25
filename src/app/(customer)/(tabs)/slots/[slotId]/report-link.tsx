@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { ReportReason } from '@/db/schema';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 import { REPORT_MEMO_LIMIT } from '@/server/policy/reports';
@@ -62,6 +63,7 @@ export function ReportLink({
   className?: string;
 }) {
   const router = useRouter();
+  const refresh = useRefresh();
   const memoId = useId();
   // 화면마다 라디오 묶음 이름을 따로 둔다(숨겨 둔 다른 상세 화면과 섞이지 않게)
   const reasonGroup = useId();
@@ -95,7 +97,7 @@ export function ReportLink({
     if (pending) return;
     setOpen(false);
     // 이미 신고했거나 신고할 수 없게 된 대상이면 상세를 새로 읽어 바뀐 상태를 보여 준다
-    if (blocked) router.refresh();
+    if (blocked) void refresh();
   }
 
   function handleSubmit() {
