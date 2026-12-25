@@ -7,8 +7,8 @@ import Link from 'next/link';
 
 import { buttonVariants } from '@/components/ui/button';
 import { type SlotBadgeKind, SlotBadges } from '@/components/ui/slot-badge';
+import { useServerClock } from '@/lib/server-clock';
 
-import { useServerClock } from '../../../server-clock';
 import { StartCountdown } from '../../../start-countdown';
 import { availabilityAt, nonRefundableAt } from './reserve-rules';
 import type { SlotAvailability } from './types';

@@ -7,7 +7,6 @@ import 'server-only';
 
 import type { getDb } from '@/db';
 import { notifyReservationVoided } from '@/server/notifications/alerts';
-import { ORDER_SWEEP_BATCH, STALE_CANCEL_MINUTES } from '@/server/policy';
 
 import {
   lookUpRefundByReason,
@@ -16,6 +15,7 @@ import {
   skipsPortOne,
   VOID_REFUND_REASON,
 } from './refund-payment';
+import { staleRefundTurn } from './sweep-turn';
 import { clearVoidRequest, finishVoid, readStaleVoids } from './void-store';
 
 type Db = ReturnType<typeof getDb>;
@@ -130,8 +130,7 @@ export type VoidSweepSummary = { checked: number; finished: number; cleared: num
  * 취소 내역만 본다. 한 건이 실패해도 나머지는 계속한다
  */
 export async function sweepStaleVoids(db: Db, now: Date): Promise<VoidSweepSummary> {
-  const requestedBefore = new Date(now.getTime() - STALE_CANCEL_MINUTES * 60 * 1000);
-  const stale = await readStaleVoids(db, { requestedBefore, limit: ORDER_SWEEP_BATCH });
+  const stale = await readStaleVoids(db, await staleRefundTurn(db, { reasons: ['void'], now }));
   const summary: VoidSweepSummary = { checked: stale.length, finished: 0, cleared: 0, left: 0 };
   for (const row of stale) {
     try {

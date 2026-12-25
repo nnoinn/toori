@@ -19,6 +19,8 @@ import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 import { NO_SHOW_PENALTY_RATE, OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
 import { recordVisitAsAdmin, reverseNoShowAsAdmin } from '@/server/visits/admin-visit';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
+
 type VisitActionKind = 'visited' | 'no_show' | 'reverse';
 
 const TEXT: Record<
@@ -118,7 +120,7 @@ export function VisitAction({
         setSkipped(requestedOptionIds);
         router.refresh();
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }

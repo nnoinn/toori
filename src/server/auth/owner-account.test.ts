@@ -41,7 +41,7 @@ vi.mock('@/server/payouts/account-crypto', () => ({
   encryptAccountNumber: (value: string) => `enc(${value})`,
 }));
 vi.mock('./current-account', () => ({
-  getSessionUser: async () => state.user,
+  checkSessionUser: async () => ({ user: state.user, unchecked: false }),
   loadAccount: async (_db: unknown, userId: string, mode: string) =>
     userId === USER && mode === 'owner' ? state.account : null,
 }));

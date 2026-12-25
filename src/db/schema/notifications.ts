@@ -77,7 +77,8 @@ export const notifications = pgTable(
     // 한 샵 알림이 디자이너의 계정·원장님·매니저에게 같은 키로 한 줄씩 남는다
     dedupeKey: text().notNull(),
     // 알림함에 보이는 제목·내용·누르면 열 주소. { title, body, url }.
-    // 조건 알림 아침 모음은 담긴 매물·시간대 id를 itemIds로 같이 남긴다(#750 12/11)
+    // 조건 알림 아침 모음은 담긴 매물·시간대 id를 itemIds로 같이 남긴다(#750 12/11).
+    // 예약 리마인드는 푸시가 소용없어지는 시각을 expiresAt(ISO)으로 같이 남긴다(#1023 서-10)
     payload: jsonb().notNull(),
     status: text().notNull(),
     error: text(),

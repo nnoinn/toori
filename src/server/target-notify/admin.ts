@@ -4,7 +4,9 @@
 // 받을 사람 수 확인: 조건을 검사하고 받을 사람 수와 지금이 광고성 알림을 보내지 않는 시간인지 돌려준다.
 // 보내기: 보내기 직전에 받을 사람을 다시 고르고, 확인한 수와 다르면 보내지 않는다(COUNT_CHANGED).
 //   알림함에 넣기 + 운영자 처리 기록(notification.target_send: 대상 조건·종류·받은 수·제목)을 한 트랜잭션으로 하고,
-//   푸시는 응답 뒤에 보낸다(deliver.ts). 광고성은 밤 9시~아침 8시(한국 시간)에 보내지 않는다.
+//   푸시는 응답 뒤에 보낸다(deliver.ts). 같은 보내기 번호(sendId)로는 한 번만 보낸다(ALREADY_SENT, 두 번 누름·다시 시도). 광고성은 밤 9시~아침 8시(한국 시간)에 보내지 않는다.
+
+import { z } from 'zod';
 
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
@@ -16,6 +18,8 @@ import { targetNotifyFail, type TargetNotifyResult } from './errors';
 import { deliverTargetNotification } from './deliver';
 import { checkTargetFilter, checkTargetNotifyInput } from './rules';
 import { countTargetRecipients, selectTargetRecipients } from './store';
+
+const sendIdSchema = z.uuid();
 
 /**
  * 받을 사람 수를 센다. 고른 계정(accountIds) 중 받을 수 있는 계정이 하나도 없으면 ACCOUNT_NOT_FOUND.
@@ -37,6 +41,7 @@ export async function previewTargetNotification(
 
 /**
  * 알림을 보낸다. expectedCount는 운영자가 확인 창에서 본 받을 사람 수다.
+ * sendId는 화면이 정한 보내기 번호다(src/app/admin/notify/send-ticket.ts). 같은 번호로 다시 부르면 보내지 않고 ALREADY_SENT
  * 성공하면 보낸 번호(sendId)와 알림함에 넣은 수, 그중 푸시를 켜 둔 사람 수를 돌려준다
  */
 export async function sendTargetNotification(
@@ -47,6 +52,8 @@ export async function sendTargetNotification(
   const checked = checkTargetNotifyInput(input);
   if (!checked.ok) return targetNotifyFail(checked.code);
   const notice = checked.data;
+  const sendId = sendIdSchema.safeParse((input as { sendId?: unknown } | null)?.sendId);
+  if (!sendId.success) return targetNotifyFail('SEND_ID_INVALID');
   const expectedCount = (input as { expectedCount?: unknown } | null)?.expectedCount;
   const now = await getRequestNow();
   if (notice.kind === 'ad' && isQuietHour(now)) return targetNotifyFail('QUIET_HOURS');
@@ -63,6 +70,8 @@ export async function sendTargetNotification(
     adminId: auth.data.userId,
     notice,
     userIds,
+    sendId: sendId.data,
   });
+  if (!sent) return targetNotifyFail('ALREADY_SENT');
   return { ok: true, data: sent };
 }

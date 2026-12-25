@@ -17,7 +17,17 @@ const state = vi.hoisted(() => ({
 
 vi.mock('next/headers', () => ({
   headers: async () => ({ get: (name: string) => (name === 'origin' ? state.origin : null) }),
-  cookies: async () => ({ set: state.cookieSet, delete: state.cookieDelete }),
+  cookies: async () => ({
+    getAll: () =>
+      [
+        'sb-abc-auth-token.0',
+        'sb-abc-auth-token.1',
+        'sb-abc-auth-token-code-verifier',
+        'other',
+      ].map((name) => ({ name, value: 'x' })),
+    set: state.cookieSet,
+    delete: state.cookieDelete,
+  }),
 }));
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => {
@@ -31,7 +41,10 @@ vi.mock('@/server/supabase/server', () => ({
 }));
 vi.mock('@/db', () => ({ getDb: () => ({}) }));
 vi.mock('./current-account', () => ({
-  getSessionUserId: async () => state.userId,
+  checkSessionUser: async () => ({
+    user: state.userId ? { userId: state.userId, name: null } : null,
+    unchecked: false,
+  }),
   loadAccount: async () => state.account,
 }));
 
@@ -127,11 +140,30 @@ describe('signOut', () => {
     expect(state.cookieDelete).toHaveBeenCalledWith('marketing_consent_notice');
   });
 
-  it('실패해도 계정 모드 쿠키는 지우고 SIGN_OUT_FAILED를 돌려준다', async () => {
+  // 이 브라우저에 남은 로그인 쿠키까지 지운 것. 다른 쿠키는 그대로 둔다
+  const DELETED_ALL = [
+    ['account_mode'],
+    ['marketing_consent_notice'],
+    ['sb-abc-auth-token.0'],
+    ['sb-abc-auth-token.1'],
+  ];
+
+  it('로그인 서버가 실패로 답해도 이 브라우저의 로그인 쿠키를 지우고 로그아웃한다(AUTH-26)', async () => {
     state.signOut.mockResolvedValue({ error: new Error('down') });
-    const result = await signOut();
-    expect(result.ok || result.error.code).toBe('SIGN_OUT_FAILED');
-    expect(state.cookieDelete).toHaveBeenCalledWith('account_mode');
+    expect(await signOut()).toEqual({ ok: true, data: null });
+    expect(state.cookieDelete.mock.calls).toEqual(DELETED_ALL);
+  });
+
+  it('로그인 서버가 답하지 않으면 정한 시간(5초)까지만 기다리고 이 브라우저의 로그인 쿠키를 지운다(AUTH-26)', async () => {
+    const stop = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(stop.signal);
+    state.signOut.mockReturnValue(new Promise(() => {}));
+    const pending = signOut();
+    stop.abort();
+    expect(await pending).toEqual({ ok: true, data: null });
+    expect(timeout).toHaveBeenCalledWith(5000);
+    expect(state.cookieDelete.mock.calls).toEqual(DELETED_ALL);
+    timeout.mockRestore();
   });
 });
 
