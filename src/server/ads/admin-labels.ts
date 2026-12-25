@@ -64,10 +64,10 @@ function shapeLabel(placement: AdPlacement): string {
 /** 창의 그림 칸 아래 안내: 자리마다 그림 모양이 다르다는 것 */
 export const AD_IMAGE_SHAPES_TEXT = `그림 모양은 자리마다 달라요. 배너 자리는 ${shapeLabel('home_banner')}, 목록 사이 카드는 매물 카드처럼 ${shapeLabel('list_card')}이에요.`;
 
-/** 자리의 그림 규격: '3:1, 예: 1200×400', '정사각형, 예: 600×600'. 창의 그림 칸과 광고 목록의 자리 이름 옆에 쓴다 */
+/** 자리의 그림 규격: '3:1, 1200×400', '정사각형, 600×600'. 창의 그림 칸과 광고 목록의 자리 이름 옆에 쓴다 */
 export function adImageGuide(placement: AdPlacement): string {
   const { width, height } = AD_IMAGE_EXAMPLE_SIZES[placement];
-  return `${shapeLabel(placement)}, 예: ${width}×${height}`;
+  return `${shapeLabel(placement)}, ${width}×${height}`;
 }
 
 /** 새 광고 창의 자리 고르기 한 줄. 고르기 전에도 규격을 견줄 수 있게 자리마다 적는다(회의 수정사항, #1075) */
