@@ -1,5 +1,5 @@
-// 관심 동네·관심 샵 새 매물 알림 주소 (W17 ②). CRON_SECRET이 맞을 때만 보내는지, 보낸 뒤 쓰이지 않는 등록증을 지우는지(#478),
-// 그다음 수신 동의 확인 알림(#535)을 보내고, 탈퇴 30일 뒤 개인정보를 지우고(#154), 마지막에 문의를 정리하는지(#703) 본다.
+// 관심 동네·관심 샵 새 매물 알림 주소 (W17 ②). CRON_SECRET이 맞을 때만 하는지, 지우기(등록증 #478, 탈퇴 개인정보 #154, 문의 #703)를
+// 먼저 하고 새 매물 알림과 수신 동의 확인 알림(#535)을 보내는지, 하나가 실패해도 나머지를 하는지(#1023 서-9) 본다.
 // 보내기 자체는 digest.test.ts, 등록증 고르기는 business-doc-cleanup.test.ts, 동의 확인은 consent-recheck.test.ts, 개인정보 지우기는 withdrawal-erase.test.ts, 문의 정리는 cleanup.test.ts가 본다.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,7 +30,8 @@ vi.mock('@/db', () => ({ getDb: () => 'db' }));
 vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 const cronRuns = vi.hoisted(() => ({ jobs: [] as unknown[], fail: null as Error | null }));
 // 실행 기록(#373 ⑥)은 run-log.db.test.ts가 실제 DB로 본다. 여기서는 어느 작업 이름·시각으로 감싸는지만 본다
-vi.mock('@/server/cron/run-log', () => ({
+vi.mock('@/server/cron/run-log', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/cron/run-log')>()),
   recordCronRun: async (db: unknown, job: string, now: Date, run: () => Promise<unknown>) => {
     cronRuns.jobs.push({ db, job, now });
     if (cronRuns.fail) throw cronRuns.fail;
@@ -115,40 +116,14 @@ describe('POST /api/cron/slot-digest', () => {
     expect(state.send).toHaveBeenCalledWith('db', NOW, { dueAt: NOW });
   });
 
-  it('알림을 보낸 뒤 같은 서버 시각으로 쓰이지 않는 등록증을 지우고(#478) 결과에 지운 수를 남긴다', async () => {
+  it('같은 서버 시각으로 지우기 세 가지를 먼저 하고, 새 매물 알림, 수신 동의 확인 알림(#535) 순서로 보낸다', async () => {
     await POST(request('Bearer cron-secret-test'));
-    expect(state.order).toEqual(['send', 'cleanUp', 'recheck', 'erase', 'inquiries']);
-    expect(state.cleanUp).toHaveBeenCalledWith('db', NOW);
-  });
-
-  it('등록증을 지운 뒤 같은 서버 시각으로 수신 동의 확인 알림을 보낸다(#535). 실패하면 앞의 두 일은 끝난 뒤 실패로 올라오고 뒤의 일은 하지 않는다', async () => {
-    await POST(request('Bearer cron-secret-test'));
+    expect(state.order).toEqual(['cleanUp', 'erase', 'inquiries', 'send', 'recheck']);
+    const time = { hasTime: expect.any(Function) };
+    expect(state.cleanUp).toHaveBeenCalledWith('db', NOW, time);
+    expect(state.erase).toHaveBeenCalledWith('db', NOW, time);
+    expect(state.inquiries).toHaveBeenCalledWith('db', NOW, time);
     expect(state.recheck).toHaveBeenCalledWith('db', NOW);
-
-    state.order = [];
-    state.erase.mockClear();
-    state.inquiries.mockClear();
-    state.recheck.mockRejectedValueOnce(new Error('read failed'));
-    await expect(POST(request('Bearer cron-secret-test'))).rejects.toThrow('read failed');
-    expect(state.order).toEqual(['send', 'cleanUp']);
-    expect(state.erase).not.toHaveBeenCalled();
-    expect(state.inquiries).not.toHaveBeenCalled();
-  });
-
-  it('같은 서버 시각으로 탈퇴 30일 뒤 개인정보를 지운다(#154). 실패하면 앞의 일들은 끝난 뒤 실패로 올라온다', async () => {
-    await POST(request('Bearer cron-secret-test'));
-    expect(state.erase).toHaveBeenCalledWith('db', NOW);
-
-    state.order = [];
-    state.erase.mockRejectedValueOnce(new Error('read failed'));
-    await expect(POST(request('Bearer cron-secret-test'))).rejects.toThrow('read failed');
-    expect(state.order).toEqual(['send', 'cleanUp', 'recheck']);
-  });
-
-  it('마지막에 같은 서버 시각으로 보내지 않은 문의 사진과 3년 지난 문의를 지운다(#703)', async () => {
-    await POST(request('Bearer cron-secret-test'));
-    expect(state.order.at(-1)).toBe('inquiries');
-    expect(state.inquiries).toHaveBeenCalledWith('db', NOW);
   });
 
   it.each([
@@ -163,6 +138,50 @@ describe('POST /api/cron/slot-digest', () => {
     expect(state.recheck).not.toHaveBeenCalled();
     expect(state.erase).not.toHaveBeenCalled();
     expect(state.inquiries).not.toHaveBeenCalled();
+  });
+});
+
+describe('하나가 실패해도 나머지는 한다 (#1023 서-9)', () => {
+  const RESULTS = {
+    businessDocs: CLEANUP,
+    withdrawalErase: ERASE,
+    inquiries: INQUIRIES,
+    digest: SUMMARY,
+    consentRecheck: RECHECK,
+  };
+  const ALL = ['cleanUp', 'erase', 'inquiries', 'send', 'recheck'] as const;
+
+  it.each([
+    ['등록증 지우기', 'cleanUp', 'businessDocs'],
+    ['탈퇴 개인정보 지우기', 'erase', 'withdrawalErase'],
+    ['문의 정리', 'inquiries', 'inquiries'],
+    ['새 매물 알림', 'send', 'digest'],
+    ['수신 동의 확인 알림', 'recheck', 'consentRecheck'],
+  ] as const)('%s만 실패하면 나머지 네 가지는 하고 실패로 남긴다', async (_, name, key) => {
+    state[name].mockRejectedValueOnce(new Error('read failed'));
+    await expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
+      message: `${key} Error: read failed`,
+      summary: { ...RESULTS, [key]: { stepError: 'Error: read failed' } },
+    });
+    expect(state.order).toEqual(ALL.filter((step) => step !== name));
+  });
+
+  it('지우기 세 가지는 시작하고 25초까지만 같이 쓴다', async () => {
+    vi.useFakeTimers();
+    try {
+      await POST(request('Bearer cron-secret-test'));
+      for (const cleanup of [state.cleanUp, state.erase, state.inquiries]) {
+        expect(cleanup.mock.lastCall![2].hasTime()).toBe(true);
+      }
+      vi.advanceTimersByTime(24_999);
+      expect(state.cleanUp.mock.lastCall![2].hasTime()).toBe(true);
+      vi.advanceTimersByTime(1);
+      for (const cleanup of [state.cleanUp, state.erase, state.inquiries]) {
+        expect(cleanup.mock.lastCall![2].hasTime()).toBe(false);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

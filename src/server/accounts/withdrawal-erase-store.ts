@@ -22,6 +22,7 @@ import {
   shopReviews,
   shops,
 } from '@/db/schema';
+import { STORAGE_BUCKETS } from '@/server/storage/paths';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 type Tx = Pick<ReturnType<typeof getDb>, 'select' | 'update' | 'delete'>;
@@ -229,4 +230,28 @@ export async function forgetProfileEmail(
   userId: string,
 ): Promise<void> {
   await db.update(profiles).set({ email: null }).where(eq(profiles.id, userId));
+}
+
+/**
+ * erasedBefore 전에 개인정보를 지운 샵의 폴더({shopId}/…)에 아직 남은 사진 파일의 경로(#1023 서-11).
+ * 지울 때 DB의 경로를 같이 비워서, 저장소에서 지우지 못한 파일은 폴더 이름의 샵 id로 찾는다.
+ * 지운 계정은 되살릴 수 없어서 그 폴더의 파일은 모두 지워도 된다. 파일 목록은 storage.objects에서 읽기만 한다
+ */
+export async function readLeftoverShopFiles(
+  db: Pick<ReturnType<typeof getDb>, 'execute'>,
+  input: { erasedBefore: Date },
+): Promise<string[]> {
+  const rows = await db.execute<{ name: string }>(sql`
+    select stored.name
+    from storage.objects as stored
+    where stored.bucket_id = ${STORAGE_BUCKETS.shopImages}
+      and split_part(stored.name, '/', 1) in (
+        select ${shops.id}::text
+        from ${shops}
+        inner join ${accountWithdrawals} on ${accountWithdrawals.ownerId} = ${shops.ownerId}
+        where ${shops.status} = 'withdrawn'
+          and ${accountWithdrawals.erasedAt} < ${input.erasedBefore.toISOString()}::timestamptz
+      )
+    order by stored.name`);
+  return rows.map((row) => row.name);
 }

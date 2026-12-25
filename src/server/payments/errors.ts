@@ -71,7 +71,7 @@ export type UnconfirmedCode = keyof typeof UNCONFIRMED_ERRORS;
 
 /**
  * 정리 작업이 결제 안 함으로 둔 주문의 실패 코드(failure_code, W12 ②). 화면에 보여 주는 코드가 아니다.
- * 그 뒤 결제가 들어오면 안 되므로 이 주문만 실패여도 포트원에 다시 묻고, 결제됐으면 결제 대기처럼 처리한다
+ * 결제사 실패로 적힌 주문처럼, 그 뒤 결제가 들어오면 포트원에 다시 물어 결제 대기처럼 처리한다
  */
 export const ABANDONED_ORDER_CODE = 'ABANDONED';
 

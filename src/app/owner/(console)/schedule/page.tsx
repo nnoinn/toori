@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 
+import { AutoRefresh } from '@/components/ui/auto-refresh';
 import { LoadingCards } from '@/components/ui/state';
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
@@ -42,6 +43,7 @@ export default function OwnerSchedulePage({ searchParams }: { searchParams: Sear
       <Suspense fallback={<LoadingCards count={3} />}>
         <ScheduleContent searchParams={searchParams} />
       </Suspense>
+      <AutoRefresh />
     </OwnerPage>
   );
 }

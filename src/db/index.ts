@@ -1,6 +1,7 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 
+import { DB_CONNECT_TIMEOUT_SECONDS } from '../server/policy/connections';
 import * as schema from './schema';
 
 // 서버 전용 DB 접속. 브라우저 코드(use client)에서 가져다 쓰지 않는다.
@@ -15,8 +16,13 @@ import * as schema from './schema';
  *   연결이 빌 때까지 postgres.js 안에서 기다렸다가 보낸다.
  *   max_pipeline은 postgres.js 3.4 코드에 있는 설정이지만 타입 정의에 빠져 있어서, 글자 그대로 넘기지 않고 이 변수로 넘긴다.
  *   빠지지 않게 index.test.ts가 지킨다
+ * - connect_timeout — DB에 접속이 되지 않으면 이만큼만 기다리고 실패한다(3-1 공-6)
  */
-const CLIENT_OPTIONS = { prepare: false, max_pipeline: 0 };
+const CLIENT_OPTIONS = {
+  prepare: false,
+  max_pipeline: 0,
+  connect_timeout: DB_CONNECT_TIMEOUT_SECONDS,
+};
 
 /**
  * 트랜잭션용 접속 설정(#538, 11/22). max_pipeline 0인 접속에서는 postgres.js가 트랜잭션(sql.begin)에 연결을 잡아 두지 못해
@@ -24,7 +30,11 @@ const CLIENT_OPTIONS = { prepare: false, max_pipeline: 0 };
  * 연결을 잡는다). 그래서 트랜잭션만 이 접속으로 연다. 트랜잭션 밖의 조회는 위 접속만 써서 겹쳐 보내지 않고, 트랜잭션 안에서는
  * 풀러가 서버 연결 하나를 붙잡아 두므로 다른 조회와 섞이지 않는다. 빠지지 않게 index.test.ts와 index.db.test.ts가 지킨다
  */
-const TRANSACTION_CLIENT_OPTIONS = { prepare: false, max_pipeline: 1 };
+const TRANSACTION_CLIENT_OPTIONS = {
+  prepare: false,
+  max_pipeline: 1,
+  connect_timeout: DB_CONNECT_TIMEOUT_SECONDS,
+};
 
 /**
  * 서버 DB 접속. 조회는 위 조회용 접속으로, 트랜잭션(db.transaction은 client.begin을 부른다)은 트랜잭션용 접속으로 연다.

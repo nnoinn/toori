@@ -18,7 +18,7 @@ export type MenuPhoto = { bytes: Uint8Array; mediaType: UploadContentType };
 
 /**
  * 사진 한 장에서 메뉴 줄을 읽는다. 업종을 받아 서비스 종류를 그 업종 목록에서 추천한다.
- * ownerId는 부르게 한 원장님(owners.id)이다. AI 공통 함수가 원장님마다 한도를 세고 기록에 남긴다
+ * ownerId는 그 샵 원장님(owners.id)이다. 매니저가 불러도 같다. AI 공통 함수가 원장님마다 한도를 세고 기록에 남긴다
  */
 export type MenuPhotoReader = (
   photo: MenuPhoto,

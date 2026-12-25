@@ -1,5 +1,5 @@
 // 예약 리마인드 주소 (W17 ①, 합의 후 취소 정리 #320, 옵션 환불 신청 넘기기 #825, 별점 묻기 #691, 방문 처리 알림·자동 처리 #829).
-// CRON_SECRET이 맞을 때만 하는지, 자동 처리를 합의 후 취소 정리 뒤에 하는지 본다.
+// CRON_SECRET이 맞을 때만 하는지, 어떤 순서로 하는지, 하나가 실패해도 나머지를 하는지(#1023 서-8) 본다.
 // 보내기·정리·처리 자체는 reminders.test.ts·agreed-cancel-expiry.test.ts·option-refund-escalation.test.ts·auto-visit.test.ts가 본다.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,7 +27,8 @@ vi.mock('@/db', () => ({ getDb: () => 'db' }));
 vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 const cronRuns = vi.hoisted(() => ({ jobs: [] as unknown[], fail: null as Error | null }));
 // 실행 기록(#373 ⑥)은 run-log.db.test.ts가 실제 DB로 본다. 여기서는 어느 작업 이름·시각으로 감싸는지만 본다
-vi.mock('@/server/cron/run-log', () => ({
+vi.mock('@/server/cron/run-log', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/cron/run-log')>()),
   recordCronRun: async (db: unknown, job: string, now: Date, run: () => Promise<unknown>) => {
     cronRuns.jobs.push({ db, job, now });
     if (cronRuns.fail) throw cronRuns.fail;
@@ -35,11 +36,16 @@ vi.mock('@/server/cron/run-log', () => ({
   },
 }));
 // 지난 실행 읽기는 run-history.db.test.ts, 쉰 작업 따라잡기는 catch-up.test.ts가 본다
-const history = vi.hoisted(() => ({ runs: [] as { startedAt: Date; summary: unknown }[] }));
+const history = vi.hoisted(() => ({
+  runs: [] as { startedAt: Date; summary: unknown }[],
+  fail: false,
+}));
 vi.mock('@/server/cron/run-history', () => ({
   // 자기 작업의, 이번 실행 전 기록을 읽는지도 본다
-  readRecentRuns: async (_db: unknown, job: string, before: Date) =>
-    job === 'reminders' && before === NOW ? history.runs : [],
+  readRecentRuns: async (_db: unknown, job: string, before: Date) => {
+    if (history.fail) throw new Error('history');
+    return job === 'reminders' && before === NOW ? history.runs : [];
+  },
 }));
 const catchUp = vi.hoisted(() => vi.fn());
 vi.mock('@/server/cron/catch-up', () => ({ catchUpPausedJob: catchUp }));
@@ -71,33 +77,25 @@ beforeEach(() => {
   cronRuns.jobs = [];
   cronRuns.fail = null;
   history.runs = [];
+  history.fail = false;
   catchUp.mockReset();
   catchUp.mockResolvedValue(null);
-  state.send.mockReset();
-  state.send.mockResolvedValue(SUMMARY);
-  state.sweep.mockReset();
-  state.sweep.mockResolvedValue(SWEEP);
-  state.escalate.mockReset();
-  state.escalate.mockResolvedValue(OPTION_REFUNDS);
-  state.rate.mockReset();
-  state.rate.mockResolvedValue(RATINGS);
   state.order = [];
-  state.sweep.mockImplementation(async () => {
-    state.order.push('sweep');
-    return SWEEP;
-  });
-  state.sync.mockReset();
-  state.sync.mockImplementation(async () => {
-    state.order.push('sync');
-    return 0;
-  });
-  state.prompt.mockReset();
-  state.prompt.mockResolvedValue(VISIT_PROMPTS);
-  state.auto.mockReset();
-  state.auto.mockImplementation(async () => {
-    state.order.push('auto');
-    return AUTO_VISITS;
-  });
+  for (const [name, result] of [
+    ['sync', 0],
+    ['sweep', SWEEP],
+    ['escalate', OPTION_REFUNDS],
+    ['auto', AUTO_VISITS],
+    ['send', SUMMARY],
+    ['rate', RATINGS],
+    ['prompt', VISIT_PROMPTS],
+  ] as const) {
+    state[name].mockReset();
+    state[name].mockImplementation(async () => {
+      state.order.push(name);
+      return result;
+    });
+  }
   vi.stubEnv('CRON_SECRET', 'cron-secret-test');
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -125,11 +123,13 @@ describe('POST /api/cron/reminders', () => {
     expect(state.rate).toHaveBeenCalledWith('db', NOW);
     expect(state.prompt).toHaveBeenCalledWith('db', NOW);
     expect(state.auto).toHaveBeenCalledWith('db', NOW);
-    // 점검으로 막힌 시간만큼 답 기한을 늦춘 뒤에 정리하고(A-117, OPS-33),
-    // 답할 기한이 지난 합의 후 취소 요청을 먼저 끝내야 그 예약을 이번 실행에서 자동 처리한다
     expect(state.sync).toHaveBeenCalledWith('db');
-    expect(state.sync).toHaveBeenCalledBefore(state.escalate);
-    expect(state.order).toEqual(['sync', 'sweep', 'auto']);
+  });
+
+  it('예약 상태와 돈이 걸린 일을 먼저 하고 알림은 뒤에 보낸다. 점검으로 막힌 시간만큼 답 기한을 늦추는 일은 맨 앞에서 한 번만 한다', async () => {
+    await POST(request('Bearer cron-secret-test'));
+    // 기한을 늦춘 뒤에 정리하고(A-117, OPS-33), 기한이 지난 합의 후 취소 요청을 끝낸 뒤 그 예약을 자동 처리한다
+    expect(state.order).toEqual(['sync', 'sweep', 'escalate', 'auto', 'send', 'rate', 'prompt']);
   });
 
   it.each([
@@ -147,6 +147,72 @@ describe('POST /api/cron/reminders', () => {
   });
 });
 
+describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
+  const RESULTS = {
+    agreedCancels: SWEEP,
+    optionRefunds: OPTION_REFUNDS,
+    autoVisits: AUTO_VISITS,
+    reminders: SUMMARY,
+    ratingPrompts: RATINGS,
+    visitPrompts: VISIT_PROMPTS,
+  };
+  const ALL = ['sync', 'sweep', 'escalate', 'auto', 'send', 'rate', 'prompt'] as const;
+  const FAILED = { stepError: 'Error: read failed' };
+
+  it.each([
+    ['합의 후 취소 정리', 'sweep', 'agreedCancels'],
+    ['옵션 환불 넘기기', 'escalate', 'optionRefunds'],
+    ['방문 자동 처리', 'auto', 'autoVisits'],
+    ['예약 리마인드', 'send', 'reminders'],
+    ['별점 묻기', 'rate', 'ratingPrompts'],
+    ['방문 처리 알림', 'prompt', 'visitPrompts'],
+  ] as const)('%s만 실패하면 나머지 다섯 가지는 하고 실패로 남긴다', async (_, name, key) => {
+    state[name].mockRejectedValueOnce(new Error('read failed'));
+    await expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
+      message: `${key} Error: read failed`,
+      summary: { ...RESULTS, [key]: FAILED },
+    });
+    expect(state.order).toEqual(ALL.filter((step) => step !== name));
+  });
+
+  it('답 기한을 늦추지 못하면 기한이 지난 것을 정리하는 두 가지만 쉰다(아직 답할 수 있는 요청을 끝내지 않는다)', async () => {
+    state.sync.mockRejectedValueOnce(new Error('read failed'));
+    await expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
+      summary: { ...RESULTS, agreedCancels: FAILED, optionRefunds: FAILED },
+    });
+    expect(state.sync).toHaveBeenCalledTimes(1);
+    expect(state.order).toEqual(['auto', 'send', 'rate', 'prompt']);
+  });
+
+  it('지난 실행을 읽지 못하면 예약 리마인드만 쉰다(점검 중에 때가 지난 것을 보내지 않는다)', async () => {
+    history.fail = true;
+    await expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
+      summary: { ...RESULTS, reminders: { stepError: 'Error: history' } },
+    });
+    expect(state.send).not.toHaveBeenCalled();
+  });
+
+  it('일부가 실패해도 점검으로 쉰 작업은 따라잡는다. 끝나지 않은 일이 있으면 5분 뒤 실행에 맡긴다', async () => {
+    state.send.mockRejectedValueOnce(new Error('read failed'));
+    await expect(POST(request('Bearer cron-secret-test'))).rejects.toThrow('read failed');
+    expect(catchUp).toHaveBeenCalledExactlyOnceWith('db', NOW);
+
+    catchUp.mockClear();
+    vi.useFakeTimers();
+    try {
+      state.send.mockReturnValueOnce(new Promise(() => {}));
+      const response = expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
+        timedOut: true,
+      });
+      await vi.runAllTimersAsync();
+      await response;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(catchUp).not.toHaveBeenCalled();
+  });
+});
+
 describe('실행 기록 (#373 ⑥)', () => {
   it('작업을 "reminders" 이름과 서버 시각으로 감싸고, 401이면 감싸지 않는다', async () => {
     expect((await POST(request('Bearer cron-secret-test'))).status).toBe(200);
@@ -160,6 +226,8 @@ describe('실행 기록 (#373 ⑥)', () => {
   it('작업이 실패하면 그 오류가 주소까지 올라온다(예약 작업 쪽에서도 실패로 보인다)', async () => {
     cronRuns.fail = new Error('boom');
     await expect(POST(request('Bearer cron-secret-test'))).rejects.toThrow('boom');
+    // 점검 중인지도 모르는 실패라 쉰 작업을 돌리지 않는다
+    expect(catchUp).not.toHaveBeenCalled();
   });
 });
 
@@ -201,6 +269,6 @@ describe('서비스 점검 (A-117, OPS-22)', () => {
   it('점검으로 쉰 작업 따라잡기는 리마인드 작업의 일을 모두 마친 뒤에 한다', async () => {
     await POST(request('Bearer cron-secret-test'));
     expect(catchUp).toHaveBeenCalledWith('db', NOW);
-    expect(state.auto).toHaveBeenCalledBefore(catchUp);
+    expect(state.prompt).toHaveBeenCalledBefore(catchUp);
   });
 });

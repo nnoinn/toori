@@ -10,6 +10,7 @@ import {
   CRON_OUTCOME_LABELS,
   CRON_STATE_LABELS,
   durationLabel,
+  failureReasons,
   staleLimitLabel,
   type SummaryView,
   summaryView,
@@ -398,6 +399,66 @@ describe('처리 개수', () => {
     );
   });
 
+  it('여러 일을 묶은 작업에서 하지 못한 일은 "하지 못함"으로 빨갛게, 나머지 일은 처리 개수 그대로 보인다', () => {
+    expect(
+      summaryView('reminders', {
+        agreedCancels: { stepError: 'PostgresError: timeout' },
+        autoVisits: { due: 2, recorded: 2, skipped: 0, failed: 0 },
+        reminders: { due: 0, failed: 0 },
+      }),
+    ).toEqual(
+      lines(
+        ['합의 후 취소 요청', bad('하지 못함')],
+        ['방문 자동 처리', ok('처리할 차례 2건'), ok('방문 완료로 처리 2건')],
+      ),
+    );
+  });
+
+  it('탈퇴 30일 지우기: 전에 못 지운 파일을 다시 지운 수를 보여 주고, 그 목록을 읽지 못하면 빨갛게 보인다', () => {
+    const erase = { erased: 0, failed: 0, forgotten: 0, filesFailed: 0, forgetFailed: 0 };
+    expect(summaryView('slot-digest', { withdrawalErase: { ...erase, leftoverFiles: 4 } })).toEqual(
+      lines(['탈퇴 30일 지우기', ok('전에 못 지운 파일 지움 4개')]),
+    );
+    expect(
+      summaryView('slot-digest', { withdrawalErase: { ...erase, leftoverUnread: 1 } }),
+    ).toEqual(lines(['탈퇴 30일 지우기', bad('전에 못 지운 파일 목록을 읽지 못함 1번')]));
+  });
+
+  it('지우기에서 시간이 모자라 다음 날로 미룬 수를 보여 준다. 실패가 아니다', () => {
+    expect(
+      summaryView('slot-digest', {
+        businessDocs: { checked: 250, deleted: 100, failed: 0, postponed: 150 },
+        withdrawalErase: {
+          erased: 1,
+          failed: 0,
+          forgotten: 0,
+          filesFailed: 0,
+          forgetFailed: 0,
+          postponed: 3,
+        },
+        inquiries: {
+          unsentPhotos: 0,
+          inquiries: 1,
+          unsentPhotosFailed: 0,
+          inquiriesFailed: 0,
+          unread: 0,
+          postponed: 2,
+        },
+      }),
+    ).toEqual(
+      lines(
+        [
+          '사업자등록증',
+          ok('확인 250개'),
+          ok('지움 100개'),
+          ok('시간이 모자라 다음 날로 미룸 150건'),
+        ],
+        ['탈퇴 30일 지우기', ok('개인정보 지움 1건'), ok('시간이 모자라 다음 날로 미룸 3건')],
+        ['문의 정리', ok('3년 지난 문의 지움 1건'), ok('시간이 모자라 다음 날로 미룸 2건')],
+      ),
+    );
+  });
+
   it('기록 모양이 달라도 화면이 깨지지 않는다', () => {
     // 실패했거나 도는 중이라 결과가 없다
     expect(summaryView('reminders', null)).toEqual({ kind: 'none' });
@@ -474,5 +535,37 @@ describe('처리 개수', () => {
     expect(summaryView('reminders', { reminders: { due: 1234, failed: 0 } })).toEqual(
       lines(['리마인드', ok('보낼 차례 1,234건')]),
     );
+  });
+});
+
+describe('실패 이유 칸', () => {
+  it('일부만 하지 못했으면 일 이름을 붙여 한 줄씩 보여 준다', () => {
+    expect(
+      failureReasons('reminders', {
+        summary: {
+          reminders: { stepError: 'TypeError: fetch failed' },
+          autoVisits: { due: 0, recorded: 0, skipped: 0, failed: 0 },
+          visitPrompts: { stepError: '50초 안에 끝나지 않음' },
+        },
+        error: 'CronStepsError: reminders TypeError: fetch failed',
+      }),
+    ).toEqual(['리마인드: TypeError: fetch failed', '방문 처리 알림: 50초 안에 끝나지 않음']);
+    expect(
+      failureReasons('slot-digest', {
+        summary: { digest: { stepError: 'Error: boom' }, gone: { stepError: 'Error: old' } },
+        error: 'CronStepsError',
+      }),
+      // 이름표에 없는 일은 기록된 이름 그대로
+    ).toEqual(['새 매물 알림: Error: boom', 'gone: Error: old']);
+  });
+
+  it('작업 전체가 실패했으면 기록된 이유 그대로, 실패가 아니면 비운다', () => {
+    expect(failureReasons('payments-sweep', { summary: null, error: 'Error: boom' })).toEqual([
+      'Error: boom',
+    ]);
+    expect(
+      failureReasons('reminders', { summary: { reminders: { due: 1, failed: 0 } }, error: null }),
+    ).toEqual([]);
+    expect(failureReasons('reminders', { summary: null, error: null })).toEqual([]);
   });
 });

@@ -93,7 +93,7 @@ describe('cleanUpInquiries', () => {
       { id: 'q-1', photoPaths: ['customers/c-1/a.jpg', 'customers/c-1/b.png'] },
       { id: 'q-2', photoPaths: [] },
     ];
-    expect(await cleanUpInquiries(db, NOW, remover())).toEqual({
+    expect(await cleanUpInquiries(db, NOW, { remove: remover() })).toEqual({
       ...NOTHING,
       unsentPhotos: 1,
       inquiries: 2,
@@ -112,7 +112,7 @@ describe('cleanUpInquiries', () => {
   });
 
   it('지울 것이 없으면 아무것도 지우지 않는다', async () => {
-    expect(await cleanUpInquiries(db, NOW, remover())).toEqual(NOTHING);
+    expect(await cleanUpInquiries(db, NOW, { remove: remover() })).toEqual(NOTHING);
     expect(state.calls).toEqual([]);
   });
 
@@ -121,7 +121,7 @@ describe('cleanUpInquiries', () => {
       { id: 'q-1', photoPaths: ['customers/c-1/a.jpg'] },
       { id: 'q-2', photoPaths: ['owners/o-1/a.jpg'] },
     ];
-    expect(await cleanUpInquiries(db, NOW, remover(['customers/c-1/a.jpg']))).toEqual({
+    expect(await cleanUpInquiries(db, NOW, { remove: remover(['customers/c-1/a.jpg']) })).toEqual({
       ...NOTHING,
       inquiries: 1,
       inquiriesFailed: 1,
@@ -136,7 +136,7 @@ describe('cleanUpInquiries', () => {
     const remove = async () => {
       throw new TypeError('fetch failed');
     };
-    expect(await cleanUpInquiries(db, NOW, remove)).toEqual({
+    expect(await cleanUpInquiries(db, NOW, { remove })).toEqual({
       ...NOTHING,
       unsentPhotosFailed: 1,
       inquiriesFailed: 1,
@@ -153,7 +153,7 @@ describe('cleanUpInquiries', () => {
     ];
     state.failDelete = 'q-1';
     state.answered = 'q-2';
-    expect(await cleanUpInquiries(db, NOW, remover())).toEqual({
+    expect(await cleanUpInquiries(db, NOW, { remove: remover() })).toEqual({
       ...NOTHING,
       inquiries: 1,
       inquiriesFailed: 1,
@@ -163,14 +163,17 @@ describe('cleanUpInquiries', () => {
   it('지울 목록을 읽지 못하면 던지지 않고 세고, 다른 한 가지는 그대로 한다', async () => {
     state.failUnsent = true;
     state.expired = [{ id: 'q-1', photoPaths: [] }];
-    expect(await cleanUpInquiries(db, NOW, remover())).toEqual({
+    expect(await cleanUpInquiries(db, NOW, { remove: remover() })).toEqual({
       ...NOTHING,
       inquiries: 1,
       unread: 1,
     });
 
     state.failExpired = true;
-    expect(await cleanUpInquiries(db, NOW, remover())).toEqual({ ...NOTHING, unread: 2 });
+    expect(await cleanUpInquiries(db, NOW, { remove: remover() })).toEqual({
+      ...NOTHING,
+      unread: 2,
+    });
   });
 
   it('보내지 않은 사진은 문의 사진 버킷에서 100장씩 나눠 지우고, 실패한 묶음의 장수를 남긴다', async () => {
@@ -187,5 +190,32 @@ describe('cleanUpInquiries', () => {
     state.removeError = { message: 'storage unavailable' };
     expect(await cleanUpInquiries(db, NOW)).toEqual({ ...NOTHING, unsentPhotosFailed: 100 });
     expect(state.calls).toHaveLength(1);
+  });
+
+  it('시간이 다 되면 하던 묶음·한 건까지만 지우고 미룬 수를 남긴다(다음 날 이어서 한다, #1023 서-9)', async () => {
+    const timeFor = (count: number) => {
+      let left = count;
+      return () => left-- > 0;
+    };
+    const paths = Array.from({ length: 150 }, (_, i) => `customers/c-1/${i}.jpg`);
+    state.unsent = paths;
+    state.expired = [
+      { id: 'q-1', photoPaths: [] },
+      { id: 'q-2', photoPaths: [] },
+      { id: 'q-3', photoPaths: [] },
+    ];
+    expect(await cleanUpInquiries(db, NOW, { remove: remover(), hasTime: timeFor(1) })).toEqual({
+      ...NOTHING,
+      unsentPhotos: 100,
+      postponed: 50,
+    });
+    expect(state.calls).toEqual([['remove', paths.slice(0, 100)]]);
+
+    state.unsent = [];
+    expect(await cleanUpInquiries(db, NOW, { remove: remover(), hasTime: timeFor(1) })).toEqual({
+      ...NOTHING,
+      inquiries: 1,
+      postponed: 2,
+    });
   });
 });

@@ -8,14 +8,18 @@ import {
   labelShopAction,
   labelShopActorRole,
   readShopActionsPage,
+  relistedFromHref,
   shopActionDetailText,
   shopActionsHref,
   type ShopActionTargetValues,
   shopActionTargetHref,
   shopActionTargetText,
+  windowServiceText,
 } from './shop-action-format';
 
 const kst = (text: string) => new Date(`${text}+09:00`);
+
+const SLOT_ID = '11111111-1111-4111-8111-111111111111';
 
 const NONE: ShopActionTargetValues = {
   slotMenuName: null,
@@ -127,8 +131,61 @@ describe('요약', () => {
     ['member.manager', { isManager: false }, '끔'],
     ['member.leave', {}, null],
     ['slot.unknown', { reason: 'x' }, null],
+    ['slot.create', {}, null],
+    ['slot.create', { relistedFromSlotId: SLOT_ID }, '취소된 매물을 다시 올림'],
+    [
+      'slot.update',
+      { changed: ['menu', 'startAt', 'discountRate', 'newCustomerOnly'] },
+      '바꾼 것: 메뉴 내용, 시작 시각, 할인율, 신규 고객 전용',
+    ],
+    ['slot.update', { changed: ['discountRate'] }, '바꾼 것: 할인율'],
+    // 나중에 더한 칸 이름은 그대로 보인다
+    ['slot.update', { changed: ['startAt', 'memo'] }, '바꾼 것: 시작 시각, memo'],
+    ['slot.update', { changed: [] }, null],
+    ['slot.update', {}, null],
+    [
+      'shop.partial_close',
+      { closedSlotCount: 2, closedWindowCount: 1, blockedWindowCount: 3 },
+      '한 시술 매물 마감 2개 · 시간대 매물 마감 1개 · 고른 시간만 막은 시간대 매물 3개',
+    ],
+    [
+      'shop.partial_close',
+      { closedSlotCount: 0, closedWindowCount: 0, blockedWindowCount: 1 },
+      '고른 시간만 막은 시간대 매물 1개',
+    ],
+    [
+      'reservation.reopen',
+      { slotCount: 1, windowCount: 2 },
+      '다시 연 매물 1개 · 막은 시간을 푼 시간대 매물 2개',
+    ],
+    ['reservation.reopen', { slotCount: 0, windowCount: 1 }, '막은 시간을 푼 시간대 매물 1개'],
   ])('%s %j → %s', (action, detail, text) => {
     expect(shopActionDetailText(action, detail)).toBe(text);
+  });
+
+  it('할인율을 바꾼 서비스는 기록한 순서대로 이름을 적고, 모르는 서비스가 섞이면 개수만 적는다', () => {
+    const services = new Map([
+      ['a', windowServiceText({ menuName: '여성 커트', designerName: '민지' })],
+      ['b', windowServiceText({ menuName: '펌', designerName: null })],
+      ['c', '바꾸지 않은 서비스'],
+    ]);
+    const text = (menuIds: unknown) => shopActionDetailText('window.update', { menuIds }, services);
+    expect(text(['b', 'a'])).toBe('할인율을 바꾼 서비스: 펌, 여성 커트(민지)');
+    expect(text(['a', 'x'])).toBe('할인율을 바꾼 서비스 2개');
+    expect(shopActionDetailText('window.update', { menuIds: ['a'] })).toBe(
+      '할인율을 바꾼 서비스 1개',
+    );
+    expect(text([])).toBeNull();
+    expect(text(undefined)).toBeNull();
+  });
+
+  it('다시 올린 매물만 원래 매물 주소가 있고, 다른 작업이나 id 모양이 아닌 값은 없다', () => {
+    expect(relistedFromHref('slot.create', { relistedFromSlotId: SLOT_ID })).toBe(
+      `/admin/reservations/slots/${SLOT_ID}`,
+    );
+    expect(relistedFromHref('slot.create', {})).toBeNull();
+    expect(relistedFromHref('slot.create', { relistedFromSlotId: '../shops' })).toBeNull();
+    expect(relistedFromHref('slot.update', { relistedFromSlotId: SLOT_ID })).toBeNull();
   });
 });
 

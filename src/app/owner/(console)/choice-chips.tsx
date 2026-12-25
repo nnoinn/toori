@@ -1,5 +1,6 @@
 'use client';
 
+import { useId } from 'react';
 import { cn } from 'cn';
 
 import { FieldError } from '../form-field';
@@ -18,6 +19,8 @@ type ChoiceChipsProps<T extends string> = {
   /** 오류 문구 id(묶음 이름)와 문구. 오류를 칩 아래에 보여줄 때만 준다 */
   errorId?: string;
   error?: string;
+  /** 주면 모두 누를 수 없게 하고 까닭을 칩 아래에 보여 준다 */
+  disabledHint?: string;
 };
 
 export function ChoiceChips<T extends string>({
@@ -28,16 +31,24 @@ export function ChoiceChips<T extends string>({
   onChange,
   errorId,
   error,
+  disabledHint,
 }: ChoiceChipsProps<T>) {
+  const hintId = useId();
+  const disabled = disabledHint !== undefined;
   return (
-    <fieldset className="flex flex-col gap-2">
+    <fieldset
+      className="flex flex-col gap-2"
+      disabled={disabled}
+      aria-describedby={disabled ? hintId : undefined}
+    >
       <legend className="mb-2 text-sm font-medium">{legend}</legend>
       <div className="flex flex-wrap gap-2">
         {options.map((option) => (
           <label
             key={option.key}
             className={cn(
-              'flex h-9 cursor-pointer items-center rounded-lg border px-3 text-sm has-focus-visible:ring-3 has-focus-visible:ring-ring/50',
+              'flex h-9 items-center rounded-lg border px-3 text-sm has-focus-visible:ring-3 has-focus-visible:ring-ring/50',
+              disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
               value === option.key && 'border-primary bg-primary/10 font-semibold',
             )}
           >
@@ -53,6 +64,11 @@ export function ChoiceChips<T extends string>({
           </label>
         ))}
       </div>
+      {disabled ? (
+        <p id={hintId} className="text-sm text-muted-foreground">
+          {disabledHint}
+        </p>
+      ) : null}
       {errorId ? <FieldError id={errorId} error={error} /> : null}
     </fieldset>
   );

@@ -13,7 +13,9 @@ const state = vi.hoisted(() => ({
   reads: 0,
 }));
 
-vi.mock('./current-account', () => ({ getCurrentAccount: async () => state.account }));
+vi.mock('./current-account', () => ({
+  checkCurrentAccount: async () => ({ account: state.account, unchecked: false }),
+}));
 vi.mock('@/db', () => ({
   getDb: () => ({
     select: () => ({

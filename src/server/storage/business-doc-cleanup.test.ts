@@ -101,9 +101,9 @@ describe('cleanUpBusinessDocs', () => {
   });
 
   it('지울 것이 없으면 Storage를 부르지 않는다', async () => {
-    const remove = vi.fn(async () => 0);
+    const remove = vi.fn(async () => true);
     const db = fakeDb({ objects: [{ name: 'users/u-quit/a.pdf', created_at: daysAgo(0.5) }] });
-    expect(await cleanUpBusinessDocs(db, NOW, remove)).toEqual({
+    expect(await cleanUpBusinessDocs(db, NOW, { remove })).toEqual({
       checked: 1,
       deleted: 0,
       failed: 0,
@@ -148,7 +148,7 @@ describe('cleanUpBusinessDocs', () => {
     const remove = async () => {
       throw new Error('storage client unavailable');
     };
-    expect(await cleanUpBusinessDocs(db, NOW, remove)).toEqual({
+    expect(await cleanUpBusinessDocs(db, NOW, { remove })).toEqual({
       checked: 2,
       deleted: 0,
       failed: 2,
@@ -160,5 +160,35 @@ describe('cleanUpBusinessDocs', () => {
       error: 'unavailable',
     });
     expect(state.removed).toEqual([]);
+  });
+
+  it('시간이 다 되면 하던 묶음까지만 지우고 미룬 수를 남긴다(다음 날 이어서 한다, #1023 서-9)', async () => {
+    const objects = Array.from({ length: 250 }, (_, i) => ({
+      name: `users/u-${i}/a.pdf`,
+      created_at: daysAgo(40),
+    }));
+    const hasTime = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+    expect(await cleanUpBusinessDocs(fakeDb({ objects }), NOW, { hasTime })).toEqual({
+      checked: 250,
+      deleted: 100,
+      failed: 0,
+      postponed: 150,
+    });
+    expect(state.removed.map((batch) => batch.length - 1)).toEqual([100]);
+  });
+
+  it('한 묶음을 지우지 못해도 다음 묶음은 지운다', async () => {
+    const objects = Array.from({ length: 150 }, (_, i) => ({
+      name: `users/u-${i}/a.pdf`,
+      created_at: daysAgo(40),
+    }));
+    const remove = vi.fn<(paths: readonly string[]) => Promise<boolean>>();
+    remove.mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(true);
+    expect(await cleanUpBusinessDocs(fakeDb({ objects }), NOW, { remove })).toEqual({
+      checked: 150,
+      deleted: 50,
+      failed: 100,
+    });
+    expect(remove.mock.calls.map(([paths]) => paths.length)).toEqual([100, 50]);
   });
 });

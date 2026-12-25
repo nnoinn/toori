@@ -61,7 +61,7 @@ export async function deliverTargetNotification(
   });
   if (rows === null) return null;
 
-  const pushCount = rows.filter((row) => row.status === 'sent').length;
+  const pushCount = rows.filter((row) => row.status === 'sending').length;
   if (pushCount > 0) {
     after(async () => {
       try {
