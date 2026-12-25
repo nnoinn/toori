@@ -6,8 +6,10 @@ import { z } from 'zod';
 import { formatWon } from '@/lib/format';
 import { isUuid } from '@/lib/uuid';
 import {
+  guessServiceType,
   isServiceTypeOf,
   MENU_DURATION_STEP_MINUTES,
+  otherServiceType,
   type ServiceType,
   type ExtraOption,
   type ShopCategory,
@@ -104,6 +106,42 @@ const inputSchema = z.object({
   extraOptions: z.array(optionInputSchema).max(100).optional(),
 });
 
+type NamedType = Pick<MenuInput, 'name' | 'serviceType'>;
+
+/**
+ * 서비스 이름으로 정한 서비스 종류(S-414, 12/22 nnoinn). 원장님은 이름만 적고 틀릴 때만 바꾼다. 공통 사전(guessServiceType)이
+ * 모르는 이름은 그 업종의 '기타'다. 이름이 비어 있으면 빈 값이고, 그동안 화면은 종류 줄을 보여 주지 않는다
+ */
+export function serviceTypeFromName(category: ShopCategory, name: string): ServiceType | '' {
+  if (!name.trim()) return '';
+  return guessServiceType(category, name) ?? otherServiceType(category);
+}
+
+/** 이름을 고치면 종류도 따라 바꿀지. 지금 종류가 이름으로 정한 종류와 다르면 원장님이 고른 것으로 보고 따라 바꾸지 않는다 */
+export function typeFollowsName(category: ShopCategory, menu: NamedType): boolean {
+  return menu.serviceType === serviceTypeFromName(category, menu.name);
+}
+
+/** 이름을 고친다. followsName이면 종류도 새 이름으로 다시 정한다. 메뉴 창과 사진 초안(S-109)이 같이 쓴다 */
+export function renameMenu<T extends NamedType>(
+  category: ShopCategory,
+  input: T,
+  name: string,
+  followsName: boolean,
+): T {
+  const serviceType = followsName ? serviceTypeFromName(category, name) : input.serviceType;
+  return { ...input, name, serviceType };
+}
+
+/**
+ * 저장 요청의 답을 받지 못했을 때. 새 메뉴는 이미 저장됐을 수 있어서 다시 누르면 두 개가 된다. 목록을 먼저 보게 한다.
+ * 고치기는 다시 눌러도 같은 값으로 저장돼서 그대로 다시 누르게 한다
+ */
+export const MENU_RESULT_UNKNOWN = {
+  add: '저장됐는지 확인하지 못했어요. 이미 저장됐을 수 있으니, 연결을 확인하고 새로 고침해서 메뉴 목록을 먼저 봐 주세요',
+  retry: '결과를 받지 못했어요. 연결을 확인하고 다시 눌러 주세요',
+} as const;
+
 /** 입력값을 검사해서 저장할 값으로 바꾼다. 서비스 종류는 지금 업종 목록 안에서만 받는다 */
 export function validateMenu(
   category: ShopCategory,
@@ -114,7 +152,8 @@ export function validateMenu(
   const value = parsed.data;
   const errors: MenuFieldErrors = {};
 
-  if (!isServiceTypeOf(category, value.serviceType))
+  // 종류는 이름으로 정해지므로 이름이 비어 있으면 이름만 묻는다(종류를 따로 고르게 하지 않는다)
+  if (value.name && !isServiceTypeOf(category, value.serviceType))
     errors.serviceType = '서비스 종류를 골라 주세요';
 
   if (!value.name) errors.name = '서비스 이름을 입력해 주세요';
