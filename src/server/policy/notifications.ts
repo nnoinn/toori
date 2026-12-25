@@ -21,6 +21,15 @@ export const MARKETING_CONSENT_RECHECK_MONTHS = 24;
  */
 export const PUSH_SENDING_MINUTES = 10;
 
+/**
+ * 저장은 됐는데 보내지 못한 예약 확정·취소 알림(#1023 서-13)을 찾을 때, 끝난 지 이만큼(분)이 지난 것부터 본다.
+ * 그 전에는 응답 뒤에 보내는 중일 수 있다. 겹쳐도 같은 알림은 한 번만 가므로 짧아도 된다
+ */
+export const MISSED_ALERT_WAIT_MINUTES = 2;
+
+/** 이만큼(시간) 전까지 끝난 것에서 빠진 알림을 찾는다. 전체 점검으로 예약 작업이 쉰 시간보다 길어야 한다 */
+export const MISSED_ALERT_HOURS = 24;
+
 /** 알림함에서 보여주는 기간(일). 지난 알림은 정리 작업으로 지운다(#371, 11/13 nnoinn) */
 export const NOTIFICATION_INBOX_DAYS = 90;
 

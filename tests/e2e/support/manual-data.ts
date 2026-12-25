@@ -14,6 +14,8 @@ const STUCK_PAYMENT = 'manual_stuck_payment';
 export type ManualIds = {
   pendingShop: string;
   shop: string;
+  /** 원장님 A(그 샵의 원장님) */
+  owner: string;
   /** 서비스가 시작됐고 아직 방문 처리를 하지 않은 예약 */
   startedReservation: string;
   /** 서비스 시작 전 예약 */
@@ -42,8 +44,8 @@ async function shopReservation(sql: postgres.Sql, shopId: string, where: postgre
 /** 예시 데이터를 붙일 시드의 샵과 예약 */
 async function readSeed(sql: postgres.Sql) {
   const shop = one(
-    await sql<{ id: string; owner_user: string }[]>`
-      select s.id, o.user_id as owner_user from shops s join owners o on o.id = s.owner_id
+    await sql<{ id: string; owner_id: string; owner_user: string }[]>`
+      select s.id, s.owner_id, o.user_id as owner_user from shops s join owners o on o.id = s.owner_id
       join auth.users u on u.id = o.user_id where u.email = 'owner-a@seed.test'`,
     '원장님 A 샵',
   );
@@ -77,6 +79,7 @@ export async function prepareManualSamples(sql: postgres.Sql): Promise<ManualIds
   return {
     pendingShop: seed.pendingShop,
     shop: seed.shop.id,
+    owner: seed.shop.owner_id,
     startedReservation: seed.started.id,
     upcomingReservation: seed.upcoming.id,
     optionReservation: seed.visited.id,

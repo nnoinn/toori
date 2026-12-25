@@ -21,8 +21,8 @@ export type UserTableRow = {
   /** 고객이면 customers.id, 원장님이면 owners.id */
   id: string;
   name: string;
-  /** 상세 화면. 없으면(샵이 없는 원장님) [상세]가 없고 두 번 눌러도 열리지 않는다 */
-  href: string | null;
+  /** 회원 상세 화면 */
+  href: string;
   checkable: boolean;
   /** 체크 칸과 [상세] 사이의 칸들(<td>) */
   cells: React.ReactNode;
@@ -120,8 +120,13 @@ export function UserCheckTable({
           <SelectableRows>
             {rows.map((row) => {
               const checked = row.checkable && picked.has(row.id);
-              const cells = (
-                <>
+              return (
+                <SelectableRow
+                  key={row.id}
+                  id={row.id}
+                  href={row.href}
+                  className={checked ? CHECKED_ROW_CLASS : undefined}
+                >
                   <td className={CHECK_CELL}>
                     {row.checkable ? (
                       <RowCheck
@@ -133,19 +138,9 @@ export function UserCheckTable({
                   </td>
                   {row.cells}
                   <td className="px-3 py-3 text-right">
-                    {row.href ? <DetailLink href={row.href} label={`${row.name} 상세`} /> : null}
+                    <DetailLink href={row.href} label={`${row.name} 상세`} />
                   </td>
-                </>
-              );
-              const className = checked ? CHECKED_ROW_CLASS : undefined;
-              return row.href ? (
-                <SelectableRow key={row.id} id={row.id} href={row.href} className={className}>
-                  {cells}
                 </SelectableRow>
-              ) : (
-                <tr key={row.id} className={cn('border-b last:border-0', className)}>
-                  {cells}
-                </tr>
               );
             })}
           </SelectableRows>

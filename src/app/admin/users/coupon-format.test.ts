@@ -2,7 +2,12 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { couponLastDayText } from '@/app/(customer)/(tabs)/me/coupons/coupon-box-rules';
+import { formatKstDate } from '@/lib/time';
+import { couponExpiresAt } from '@/server/policy';
+
 import {
+  couponLastDay,
   couponReturnReason,
   couponState,
   customerCouponViews,
@@ -40,6 +45,24 @@ function coupon(extra: Partial<CustomerCouponRow> = {}): CustomerCouponRow {
     ...extra,
   };
 }
+
+describe('쿠폰 기한', () => {
+  it('시각 없이 쓸 수 있는 마지막 날만 보인다: 23:59:59에 끝나면 그날, 자정에 끝나면 그 전날', () => {
+    expect(couponLastDay(at('2027-02-18T23:59:59'))).toBe('2027-02-18');
+    expect(couponLastDay(at('2027-02-18T00:00:00'))).toBe('2027-02-17');
+    // 새로 준 쿠폰: 11/20에 받으면 90일째 되는 날
+    expect(couponLastDay(couponExpiresAt(at('2026-11-20T09:00:00')))).toBe('2027-02-18');
+  });
+
+  it('손님 쿠폰함에 보이는 날과 같다', () => {
+    for (const time of ['00:00:00', '00:00:01', '12:00:00', '23:59:59']) {
+      const expiresAt = at(`2027-02-18T${time}`);
+      expect(formatKstDate(new Date(`${couponLastDay(expiresAt)}T12:00:00+09:00`))).toBe(
+        couponLastDayText(expiresAt.toISOString()),
+      );
+    }
+  });
+});
 
 describe('쿠폰 상태', () => {
   const stateOf = (extra: Partial<CustomerCouponRow>) => couponState(coupon(extra), NOW);
