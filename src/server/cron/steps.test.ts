@@ -35,31 +35,33 @@ const step =
 
 const never = () => new Promise<never>(() => {});
 
-/** 끝까지 돌린 결과나 던진 오류, 걸린 시간(초) */
+/** 끝까지 돌린 결과나 던진 오류, 걸린 시간(초), 끝났을 때 남아 있는 타이머 수 */
 async function settle(work: Promise<unknown>) {
   const started = performance.now();
   let seconds = 0;
+  let timers = 0;
   const done = work.then(
     (value) => ({ value, error: null }),
     (error: unknown) => ({ value: null, error }),
   );
   void done.then(() => {
     seconds = (performance.now() - started) / 1000;
+    timers = vi.getTimerCount();
   });
   await vi.runAllTimersAsync();
-  return { ...(await done), seconds };
+  return { ...(await done), seconds, timers };
 }
 
 describe('runSteps', () => {
   it('적은 순서대로 하나가 끝난 뒤 다음 일을 하고, 처리 개수를 일마다 모아 준다', async () => {
-    const { value, seconds } = await settle(
+    const { value, seconds, timers } = await settle(
       runSteps({ a: step('a', { due: 1 }, 2), b: step('b', { due: 2 }, 3) }),
     );
     expect(value).toEqual({ a: { due: 1 }, b: { due: 2 } });
     expect(order).toEqual(['a 시작', 'a 끝', 'b 시작', 'b 끝']);
     // 일찍 끝나면 정해 둔 시간까지 기다리지 않는다
     expect(seconds).toBe(5);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(timers).toBe(0);
   });
 
   it('하나가 실패해도 나머지는 하고, 모두 한 뒤 실패로 던진다. 처리 개수에는 한 일과 하지 못한 일이 함께 있다', async () => {
