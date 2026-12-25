@@ -92,7 +92,7 @@ export function planWindowRates(
     const rate = sent.get(menu.menuId);
     return rate && menu.discountRate !== rate.openedRate && menu.discountRate !== rate.discountRate;
   });
-  if (editedByOther) return { ok: false, problem: 'EDITED_BY_OTHER' };
+  if (editedByOther && rates.length === 0) return { ok: false, problem: 'EDITED_BY_OTHER' };
   const updates = current.flatMap((menu) => {
     const discountRate = sent.get(menu.menuId)?.discountRate;
     return discountRate === undefined || discountRate === menu.discountRate

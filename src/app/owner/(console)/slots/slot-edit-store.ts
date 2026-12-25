@@ -22,7 +22,6 @@ import {
   editStartWindow,
   SLOT_CLOSE_REASON_OPTIONS,
   SLOT_EDIT_MESSAGES,
-  slotEditedByOther,
   slotEditProblem,
 } from './slot-edit';
 import { parseSlotPricing, SLOT_PRICING_ERROR } from './slot-pricing';
@@ -172,7 +171,6 @@ export async function updateSlotInDb(
       // 고칠 수 없는 매물이면 시간·메뉴 검증보다 그 이유를 먼저 알려준다
       const editable = await checkEditable(tx, scope, slotId, now);
       if (!editable.ok) return editable;
-      if (slotEditedByOther(editable.data, input)) return failWith('EDITED_BY_OTHER');
 
       const window = editStartWindow(editable.data, now);
       const draft = await validateSlotDraft(tx, scope, input, now, {
@@ -190,7 +188,6 @@ export async function updateSlotInDb(
         .where(and(eq(slots.id, slotId), ownSlots(scope)))
         .for('update');
       if (!before) return failWith('SLOT_NOT_FOUND');
-      if (slotEditedByOther(before, input)) return failWith('EDITED_BY_OTHER');
       const [row] = await tx
         .update(slots)
         .set({ ...values, ...(plan ?? { status: 'published' }) })
