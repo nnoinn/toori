@@ -21,6 +21,7 @@ vi.mock('@/server/inquiries/actions', () => ({
 vi.mock('@/server/storage/browser', () => ({ uploadToSignedUrl: state.uploadToSignedUrl }));
 
 const { uploadInquiryPhoto } = await import('./inquiry-photo-upload');
+const { fitInquiryPhoto } = await import('./inquiry-rules');
 
 const SIGNED = { path: 'customers/c-1/photo-1.jpg', token: 'token-1', signedUrl: 'https://x' };
 
@@ -38,7 +39,7 @@ describe('uploadInquiryPhoto', () => {
 
     const result = await uploadInquiryPhoto(file);
 
-    expect(state.resizeImage).toHaveBeenCalledWith(file);
+    expect(state.resizeImage).toHaveBeenCalledWith(file, fitInquiryPhoto);
     expect(state.createInquiryPhotoUploadUrl).toHaveBeenCalledWith({
       contentType: 'image/jpeg',
       size: 10,

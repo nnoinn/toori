@@ -6,11 +6,11 @@
 // 창은 닫힐 때까지 남도록 이 부품은 예약 상세에서 늘 같은 자리에 둔다(카드가 사라져도 창은 남는다).
 
 import { useLayoutEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Countdown } from '@/components/ui/countdown';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { AgreedCancelStatusView } from '@/server/refunds/agreed-cancel-types';
 
 import {
@@ -110,7 +110,7 @@ export function ReservationCancelCard({
 
 /** 가장 최근 요청의 상태. 답을 기다리는 동안은 기한과 남은 시간(서버 시각 기준)을 보여준다 */
 function AgreedCancelStatusBox({ view }: { view: AgreedCancelStatusView }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const { status, request } = view;
   if (status === 'none' || !request) return null;
   const text = agreedCancelStatusText(status, view.baseAmount);
@@ -131,7 +131,7 @@ function AgreedCancelStatusBox({ view }: { view: AgreedCancelStatusView }) {
             targetAt={request.expiresAt}
             serverNow={view.serverNow}
             className="font-medium"
-            onExpire={() => router.refresh()}
+            onExpire={() => void refresh({ waitForOpen: true })}
           />
         </p>
       ) : null}

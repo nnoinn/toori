@@ -9,7 +9,6 @@ import { z } from 'zod';
 import type { getDb } from '@/db';
 import { syncUnrecordedCancel } from '@/server/refunds/sync-cancel';
 
-import { ABANDONED_ORDER_CODE } from './errors';
 import { readOrderByPaymentId } from './order-store';
 import { applyPaymentStatus } from './payment-status';
 import { finishedCancellation, getPortOnePayment } from './portone';
@@ -56,11 +55,8 @@ export async function handlePortOneWebhook(
 async function syncPayment(db: Db, paymentId: string, now: Date): Promise<string> {
   const order = await readOrderByPaymentId(db, paymentId);
   if (!order) return 'no_order';
-  // 결과가 정해진 주문. 정리 작업이 결제 안 함으로 둔 주문은 그 뒤 결제됐을 수 있어 이어서 본다
-  const abandoned = order.status === 'failed' && order.failureCode === ABANDONED_ORDER_CODE;
-  if (order.status === 'auto_cancelled' || (order.status === 'failed' && !abandoned)) {
-    return 'settled';
-  }
+  // 실패로 적힌 주문은 끝난 것으로 보지 않는다. 결제창에서 같은 결제 번호로 다시 시도해 결제됐을 수 있다(#1023 서-5)
+  if (order.status === 'auto_cancelled') return 'settled';
   if (order.status === 'paid') {
     return (await autoCancelOrder(db, order, now)) ? 'autoCancelled' : 'retry';
   }

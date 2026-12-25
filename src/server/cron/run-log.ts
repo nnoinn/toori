@@ -1,5 +1,6 @@
 // 예약 작업 실행 기록 남기기 (#373 ⑥, #433, 11/16). 서버에서만 부른다. 예약 작업 주소(src/app/api/cron/*)가 작업을 이 함수로 감싼다.
 // 시작할 때 한 줄을 넣고, 끝나면 성공과 처리 개수(작업이 돌려준 결과 그대로, 개수만 있다)를, 실패하면 오류 이름과 메시지를 채운다.
+// 여러 일을 묶은 작업에서 일부만 실패했으면(CronStepsError, steps.ts) 실패로 남기고 나머지 일의 처리 개수도 같이 남긴다.
 // 기록을 남기다 실패해도 작업은 막지 않는다(로그만 남긴다). 작업이 실패하면 기록한 뒤 그 오류를 다시 던져서 주소는 지금처럼 오류로 끝난다.
 // 끝날 때 그 작업의 오래된 기록(CRON_RUN_KEEP_DAYS)을 지운다
 
@@ -10,6 +11,8 @@ import { and, eq, lt } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { type CronJob, cronRuns } from '@/db/schema';
 import { CRON_RUN_KEEP_DAYS } from '@/server/policy/cron';
+
+import { CronStepsError } from './failed-step';
 
 type Db = Pick<ReturnType<typeof getDb>, 'insert' | 'update' | 'delete'>;
 
@@ -78,7 +81,11 @@ export async function recordCronRun<T>(
     await finish({ ok: true, summary: result as unknown });
     return result;
   } catch (error) {
-    await finish({ ok: false, error: describeCronError(error) });
+    await finish({
+      ok: false,
+      error: describeCronError(error),
+      ...(error instanceof CronStepsError && { summary: error.summary }),
+    });
     throw error;
   } finally {
     try {

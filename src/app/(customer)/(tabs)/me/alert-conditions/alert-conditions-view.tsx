@@ -21,6 +21,8 @@ import {
   alertConditionsFullText,
   alertConditionTags,
   EMPTY_ALERT_CONDITION,
+  keepEditTarget,
+  type AlertConditionEditTarget,
   type AlertConditionValues,
 } from './alert-condition-rules';
 import { NightAlertSwitch } from './night-alert-switch';
@@ -30,9 +32,6 @@ export type SavedAlertCondition = AlertConditionValues & { id: string };
 
 const SAVE_FAILED = '조건을 저장하지 못했어요. 잠시 후 다시 시도해 주세요';
 const DELETE_FAILED = '조건을 지우지 못했어요. 잠시 후 다시 시도해 주세요';
-
-/** 지금 열린 고르기 칸. 새 조건이거나, 고치는 조건 */
-type EditTarget = { kind: 'new' } | { kind: 'edit'; id: string };
 
 /** 조건 하나의 꼬리표와 [고치기]·[지우기] */
 function ConditionItem({
@@ -96,7 +95,7 @@ export function AlertConditionsView({
   const listTitleId = useId();
   const consent = useOptionalConsent('interest_alert', interestAlertAgreed);
   const [conditions, setConditions] = useState(initialConditions);
-  const [editing, setEditing] = useState<EditTarget | null>(null);
+  const [editing, setEditing] = useState<AlertConditionEditTarget | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -108,20 +107,20 @@ export function AlertConditionsView({
   if (server !== initialConditions) {
     setServer(initialConditions);
     setConditions(initialConditions);
-    setEditing(null);
+    setEditing(keepEditTarget(editing, initialConditions));
   }
 
   const busy = saving || deletingId !== null;
   const full = conditions.length >= maxCount;
 
-  function open(target: EditTarget) {
+  function open(target: AlertConditionEditTarget) {
     setEditing(target);
     setSaveError(null);
     setDeleteError(null);
     setDone(null);
   }
 
-  async function save(target: EditTarget, values: AlertConditionValues) {
+  async function save(target: AlertConditionEditTarget, values: AlertConditionValues) {
     setSaving(true);
     setSaveError(null);
     try {
@@ -167,7 +166,7 @@ export function AlertConditionsView({
     }
   }
 
-  const editor = (target: EditTarget, initial: AlertConditionValues) => (
+  const editor = (target: AlertConditionEditTarget, initial: AlertConditionValues) => (
     <AlertConditionEditor
       key={target.kind === 'new' ? 'new' : target.id}
       title={target.kind === 'new' ? '새 조건' : '조건 고치기'}

@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { Skeleton } from '@/components/ui/skeleton';
 import { safeNextPath } from '@/lib/safe-next';
 import { getRestorableAccount } from '@/server/accounts/withdrawal';
-import { getCurrentAccount } from '@/server/auth';
+import { getCheckedAccount } from '@/server/auth';
 import { loginPath } from '@/server/auth/paths';
 import { firstParam } from '@/lib/search-params';
 
@@ -29,7 +29,7 @@ export default function JoinPage({ searchParams }: { searchParams: SearchParams 
 }
 
 async function JoinContent({ searchParams }: { searchParams: SearchParams }) {
-  const [params, account] = await Promise.all([searchParams, getCurrentAccount()]);
+  const [params, account] = await Promise.all([searchParams, getCheckedAccount()]);
   const next = safeNextPath(firstParam(params.next), '/');
   if (!account) redirect(loginPath('customer', next));
   if (account.customerId) redirect(next);

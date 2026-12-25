@@ -5,19 +5,27 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CurrentAccount } from './current-account';
 import {
+  requireAccount,
   requireAdmin,
   requireCustomer,
   requireManager,
   requireMember,
   requireOwner,
   requireOwnerAccount,
+  requireSessionUser,
   requireShopManager,
   requireShopMember,
   requireShopOwner,
 } from './require';
 
-const current = vi.hoisted(() => ({ account: null as CurrentAccount | null }));
-vi.mock('./current-account', () => ({ getCurrentAccount: async () => current.account }));
+const current = vi.hoisted(() => ({ account: null as CurrentAccount | null, unchecked: false }));
+vi.mock('./current-account', () => ({
+  checkCurrentAccount: async () => ({ ...current }),
+  checkSessionUser: async () => ({
+    user: current.account && { userId: current.account.userId, name: null },
+    unchecked: current.unchecked,
+  }),
+}));
 
 const SHOP = 'shop-1';
 
@@ -49,6 +57,46 @@ const codeOf = (result: { ok: true } | { ok: false; error: { code: string } }) =
 
 beforeEach(() => {
   current.account = null;
+  current.unchecked = false;
+});
+
+describe('로그인 서버가 답하지 않아 확인하지 못했을 때 (AUTH-26)', () => {
+  it.each([
+    ['requireAccount', () => requireAccount()],
+    ['requireSessionUser', () => requireSessionUser()],
+    ['requireCustomer', () => requireCustomer()],
+    ['requireOwnerAccount', () => requireOwnerAccount()],
+    ['requireOwner', () => requireOwner()],
+    ['requireShopOwner', () => requireShopOwner(SHOP)],
+    ['requireManager', () => requireManager()],
+    ['requireShopManager', () => requireShopManager(SHOP)],
+    ['requireMember', () => requireMember()],
+    ['requireShopMember', () => requireShopMember(SHOP)],
+    ['requireAdmin', () => requireAdmin()],
+  ])('%s: 통과시키지 않고, 로그인하라고도 하지 않는다', async (_name, check) => {
+    current.unchecked = true;
+    expect(await check()).toEqual({
+      ok: false,
+      error: {
+        code: 'LOGIN_UNCHECKED',
+        message: '지금 연결이 원활하지 않아요. 잠시 후 다시 시도해 주세요',
+      },
+    });
+  });
+});
+
+describe('requireAccount·requireSessionUser', () => {
+  it('로그인하지 않았으면 UNAUTHENTICATED, 했으면 계정 종류와 상관없이 그 사람을 돌려준다', async () => {
+    expect(codeOf(await requireAccount())).toBe('UNAUTHENTICATED');
+    expect(codeOf(await requireSessionUser())).toBe('UNAUTHENTICATED');
+
+    current.account = owner();
+    expect(await requireAccount()).toEqual({ ok: true, data: owner() });
+    expect(await requireSessionUser()).toEqual({
+      ok: true,
+      data: { userId: 'user-1', name: null },
+    });
+  });
 });
 
 describe('requireCustomer', () => {

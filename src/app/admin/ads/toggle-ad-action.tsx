@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { setAdEnabled } from '@/server/ads/admin';
 
 // [켜기]·[끄기] (A-110 ②). 광고는 지우지 않고 끈다. 누르면 바로 바꾸고 목록을 새로 읽는다(처리 기록이 남는다)
@@ -16,7 +16,7 @@ export function ToggleAdAction({
   enabled: boolean;
   title: string;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -29,7 +29,7 @@ export function ToggleAdAction({
           setError(result.error.message);
           return;
         }
-        router.refresh();
+        await refresh();
       } catch {
         setError('바꾸지 못했어요. 잠시 후 다시 시도해 주세요.');
       }

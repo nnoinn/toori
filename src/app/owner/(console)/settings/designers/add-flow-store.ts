@@ -26,8 +26,9 @@ export type SaveServicesResult =
   | { ok: false; code: 'INVALID_INPUT'; rows: (MenuFieldErrors | null)[] };
 
 /**
- * 고른 서비스를 이 디자이너의 메뉴로 만든다. 그 이름의 '정하지 않음' 메뉴는 옮기고(이미 올린 매물은 그대로다),
- * 없으면 첫 메뉴를 본떠 하나 더 만든다(원래 메뉴는 그대로다). 어느 쪽인지는 화면과 같은 규칙(serviceRows)으로 여기서 다시 정한다.
+ * 고른 서비스를 이 디자이너의 메뉴로 만든다. 그 이름의 첫 메뉴를 본떠 하나 더 만들고 원래 메뉴는 그대로 둔다(DESIGNER-17).
+ * 원장님 프로필(ownerProfile)이면 그 이름의 '정하지 않음' 메뉴를 옮긴다(이미 올린 매물은 그대로다).
+ * 어느 쪽인지는 화면과 같은 규칙(serviceRows)으로 여기서 다시 정한다.
  * 확인을 모두 마친 뒤에만 저장하고, 저장하다 실패하면 던져서 트랜잭션이 옮기기와 만들기를 모두 되돌린다
  */
 export async function saveServicesInDb(
@@ -36,6 +37,7 @@ export async function saveServicesInDb(
   category: ShopCategory,
   designerId: string,
   picks: readonly ServicePick[],
+  ownerProfile: boolean,
 ): Promise<SaveServicesResult> {
   await lockShopRow(db, shopId);
   const [designer] = await db
@@ -46,7 +48,7 @@ export async function saveServicesInDb(
     );
   if (!designer) return { ok: false, code: 'DESIGNER_NOT_FOUND' };
 
-  const rows = serviceRows(await selectMenus(db, shopId), designerId);
+  const rows = serviceRows(await selectMenus(db, shopId), designerId, ownerProfile);
   const byMenuId = new Map(rows.map((row) => [row.menu.id, row]));
   const moves: { menuId: string; values: MenuValues }[] = [];
   const copies: MenuValues[] = [];

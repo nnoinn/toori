@@ -2,7 +2,9 @@
 
 import 'server-only';
 
+import { getDb } from '@/db';
 import { getRestorableAccount } from '@/server/accounts/withdrawal';
+import { readOpenWithdrawal } from '@/server/accounts/withdrawal-restore-store';
 import type { RestorableAccount } from '@/server/accounts/withdrawal-types';
 
 import type { EntryAccount } from './restore-rules';
@@ -14,4 +16,13 @@ export async function readOwnerRestorable(
   if (!account || account.mode !== 'owner' || account.ownerId) return null;
   const result = await getRestorableAccount('owner');
   return result.ok ? result.data : null;
+}
+
+/**
+ * 되살릴 계정이 탈퇴할 때 샵 주인이었는지(되살리기 화면의 안내, S-415). 부르는 쪽이 세션의 userId를 넘긴다.
+ * 돌려놓을 샵 상태는 샵 주인이 탈퇴할 때만 남고, 디자이너·매니저와 샵이 없던 계정은 비어 있다(0045)
+ */
+export async function readWithdrawnShopOwner(userId: string): Promise<boolean> {
+  const open = await readOpenWithdrawal(getDb(), { userId, accountType: 'owner' });
+  return open !== null && open.shopStatusBefore !== null;
 }

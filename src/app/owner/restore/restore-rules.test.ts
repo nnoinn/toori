@@ -12,6 +12,7 @@ import {
   ownerRestorePath,
   restoreDates,
   restoreDescription,
+  restoreNotes,
   restoreReturnPath,
 } from './restore-rules';
 
@@ -19,9 +20,10 @@ const RESTORABLE = {
   withdrawnAt: '2026-11-21T05:00:00.000Z',
   restorableUntil: '2026-12-21T05:00:00.000Z',
 };
-const NEW_OWNER = { mode: 'owner', ownerId: null };
-const OWNER = { mode: 'owner', ownerId: 'owner-1' };
-const CUSTOMER_MODE = { mode: 'customer', ownerId: null };
+const NEW_OWNER = { mode: 'owner', ownerId: null, shopId: null };
+const OWNER = { mode: 'owner', ownerId: 'owner-1', shopId: 'shop-1' };
+const SHOPLESS = { mode: 'owner', ownerId: 'owner-1', shopId: null };
+const CUSTOMER_MODE = { mode: 'customer', ownerId: null, shopId: null };
 
 describe('ownerEntryRedirect', () => {
   it('로그인하지 않았거나 원장님 모드가 아니면 원장님 로그인으로(돌아올 곳은 그 화면)', () => {
@@ -43,6 +45,11 @@ describe('ownerEntryRedirect', () => {
     expect(ownerEntryRedirect('restore', OWNER, RESTORABLE)).toBe('/owner');
   });
 
+  it('샵이 없는 계정에는 가입 화면을 보여 주고(내 샵 입점 신청, S-415), 되살리기 화면은 샵이 없는 화면으로 보낸다', () => {
+    expect(ownerEntryRedirect('join', SHOPLESS, null)).toBeNull();
+    expect(ownerEntryRedirect('restore', SHOPLESS, null)).toBe('/owner/start');
+  });
+
   it('30일 안에 탈퇴한 계정이 있으면 가입 화면은 되살리기 화면으로 보내고(새 가입 불가), 되살리기 화면은 보여 준다', () => {
     expect(ownerEntryRedirect('join', NEW_OWNER, RESTORABLE)).toBe('/owner/restore');
     expect(ownerEntryRedirect('restore', NEW_OWNER, RESTORABLE)).toBeNull();
@@ -60,6 +67,24 @@ describe('restoreDescription', () => {
       '탈퇴한 지 30일이 지나지 않아 새 계정을 만들 수 없어요. 탈퇴한 계정을 되살릴 수 있어요',
     );
     expect(restoreDescription(14)).toContain('14일이');
+  });
+});
+
+describe('restoreNotes', () => {
+  it('샵 주인이었으면 샵이 탈퇴 전 상태로 돌아오고 마감한 매물은 그대로라고 알린다', () => {
+    expect(restoreNotes(true)).toEqual([
+      '샵은 탈퇴하기 전 상태로 돌아와요. 입점 승인을 받았던 샵은 바로 매물을 올릴 수 있어요',
+      '탈퇴할 때 마감한 매물과 꺼진 푸시 알림은 돌아오지 않아요. 푸시 알림은 내 계정에서 다시 켜 주세요',
+    ]);
+  });
+
+  it('디자이너·매니저나 샵이 없던 계정이었으면 계정만 돌아오고 샵 연결은 돌아오지 않는다고 알린다(S-415)', () => {
+    const notes = restoreNotes(false);
+    expect(notes).toEqual([
+      '계정만 돌아와요. 예전 샵 연결은 돌아오지 않아서, 샵에 다시 들어가려면 새 초대 링크가 있어야 해요',
+      '꺼진 푸시 알림은 돌아오지 않아요. 샵에 다시 들어가면 내 계정에서 켜 주세요',
+    ]);
+    expect(notes.join('\n')).not.toContain('탈퇴하기 전 상태로');
   });
 });
 

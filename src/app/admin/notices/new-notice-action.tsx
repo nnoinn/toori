@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -15,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { NoticeAudience } from '@/db/schema/notifications';
 import { createNotice } from '@/server/notices/admin';
 import { NOTICE_AUDIENCE_LABELS, NOTICE_AUDIENCE_OPTIONS } from '@/server/notices/rules';
@@ -34,7 +34,7 @@ const DAY_OPTIONS = Array.from(
 // [새 공지] (A-107). 제목·본문·대상·띠 기간을 받아 쓴다. 쓰면 대상 계정의 알림함에 바로 들어가고 띠가 보여서,
 // 쓴 뒤에는 고칠 수 없다고 창 안에 알린다. 결과(알림함에 넣은 계정 수)는 창 안에 보여 주고 [닫기]를 누를 때 목록을 새로 읽는다
 export function NewNoticeAction() {
-  const router = useRouter();
+  const refresh = useRefresh();
   const titleId = useId();
   const bodyId = useId();
   const audienceId = useId();
@@ -76,7 +76,7 @@ export function NewNoticeAction() {
       setBody('');
       setAudience('all');
       setBannerDays(NOTICE_BANNER_DAYS_DEFAULT);
-      router.refresh();
+      void refresh();
     }
   }
 

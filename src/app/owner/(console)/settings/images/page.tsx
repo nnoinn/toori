@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 
 import { ErrorState, LoadingCards } from '@/components/ui/state';
 import { getDb } from '@/db';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureManagerPage } from '@/server/auth';
 import { shopImageUrl } from '@/server/storage/browser';
 
 import { OwnerPage } from '../../owner-page';
@@ -33,8 +33,8 @@ export default function ShopImagesPage() {
 }
 
 async function ShopImagesContent() {
-  // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
-  const auth = await ensureOwnerPage(PAGE_PATH);
+  // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다. 원장님·매니저만 연다(S-415)
+  const auth = await ensureManagerPage(PAGE_PATH);
   const db = getDb();
   const [images, links, menus] = await Promise.all([
     selectShopImages(db, auth.shopId),

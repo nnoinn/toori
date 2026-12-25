@@ -12,6 +12,7 @@ import {
   optionRefundPauseNote,
   pendingRequestOptionIds,
   rejectReasonFilled,
+  skippedAfterRecheck,
   visitRejectedOptionIds,
 } from './option-refund-answer';
 
@@ -54,6 +55,23 @@ describe('방문 완료 창에서 손님 신청에 같이 답하기 (S-111 ③)'
     expect(visitRejectedOptionIds(['long', 'scalp'], ['scalp'])).toEqual(['long']);
     // 신청하지 않은 옵션을 더 빼도 거절은 아니다
     expect(visitRejectedOptionIds(['long'], ['long', 'clinic'])).toEqual([]);
+  });
+
+  it('창을 연 뒤 신청이 새로 왔으면 새로 신청한 옵션의 체크를 풀고, 원장님이 푼 체크는 그대로 둔다(#1034 원-20)', () => {
+    // 창에 보이던 신청 → 처리하기 직전에 다시 읽은 신청
+    expect(skippedAfterRecheck(options, [], [], ['clinic'])).toEqual(['clinic']);
+    expect(skippedAfterRecheck(options, ['scalp'], [], ['long'])).toEqual(['long', 'scalp']);
+    // 전에 신청해서 다시 체크한(거절하려던) 옵션은 새 신청이 아니라서 다시 풀지 않는다
+    expect(skippedAfterRecheck(options, [], ['long'], ['long', 'clinic'])).toEqual(['clinic']);
+  });
+
+  it('다시 읽은 신청이 창에 보이던 것과 같으면 그대로 처리한다(null)', () => {
+    expect(skippedAfterRecheck(options, ['scalp'], [], [])).toBeNull();
+    expect(skippedAfterRecheck(options, [], ['long', 'clinic'], ['long', 'clinic'])).toBeNull();
+  });
+
+  it('보이던 신청이 그사이 답을 기다리지 않게 됐으면 바로 처리하지 않고, 체크는 그대로 둔다', () => {
+    expect(skippedAfterRecheck(options, ['clinic'], ['clinic'], [])).toEqual(['clinic']);
   });
 
   it('거절이 있으면 사유를 적어야 하고, 1,000자를 넘으면 받지 않는다', () => {

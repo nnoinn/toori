@@ -21,6 +21,8 @@ import {
   afterWithdraw,
   type BlockerShortcut,
   OWNER_WITHDRAWAL_TEXT as TEXT,
+  withdrawalLabel,
+  type Withdrawer,
 } from './withdrawal-steps';
 
 type View =
@@ -30,13 +32,21 @@ type View =
   | { kind: 'confirm'; confirm: string };
 
 /**
- * 원장님 내 계정 > [원장님 탈퇴] (#154). 누르면 서버에 탈퇴할 수 있는지 먼저 묻는다(getOwnerWithdrawalCheck).
+ * 원장님 내 계정 > [원장님 탈퇴] (#154)와, 디자이너·매니저의 내 계정·샵이 없는 계정 화면 > [계정 탈퇴] (S-415, MEMBER-15).
+ * 누가 탈퇴하는지(who)에 따라 버튼 이름과 첫째 확인 창의 안내만 다르다. 누르면 서버에 탈퇴할 수 있는지 먼저 묻는다(getOwnerWithdrawalCheck).
  * 막는 이유가 있으면 모두 보여 주고, 없으면 확인 창 두 번(탈퇴하면 이렇게 돼요 → 정말 탈퇴할까요?) 뒤 탈퇴한다(withdrawOwner).
  * 탈퇴 함수가 판매 전 매물 일괄 마감과 로그아웃까지 하므로, 성공하면 로그아웃처럼 첫 화면을 새로 연다(AFTER_SIGN_OUT_PATH).
  * 이 기기 푸시 알림도 로그아웃처럼 정리한다(withdrawWithDevicePush, NOTI-09).
  * 고객 [회원 탈퇴](정찬형)와 같은 순서다. PC 기준
  */
-export function WithdrawOwner({ hasCustomerAccount }: { hasCustomerAccount: boolean }) {
+export function WithdrawOwner({
+  who,
+  hasCustomerAccount,
+}: {
+  who: Withdrawer;
+  hasCustomerAccount: boolean;
+}) {
+  const label = withdrawalLabel(who);
   const [view, setView] = useState<View>({ kind: 'closed' });
   const [checkError, setCheckError] = useState<string | null>(null);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
@@ -49,7 +59,7 @@ export function WithdrawOwner({ hasCustomerAccount }: { hasCustomerAccount: bool
     setCheckError(null);
     startCheck(async () => {
       try {
-        const outcome = afterCheck(await getOwnerWithdrawalCheck(), hasCustomerAccount);
+        const outcome = afterCheck(await getOwnerWithdrawalCheck(), hasCustomerAccount, who);
         if (outcome.kind === 'error') setCheckError(outcome.message);
         else setView(outcome);
       } catch (caught) {
@@ -96,7 +106,7 @@ export function WithdrawOwner({ hasCustomerAccount }: { hasCustomerAccount: bool
         disabled={checking}
         onClick={check}
       >
-        {checking ? TEXT.checking : TEXT.button}
+        {checking ? TEXT.checking : label}
       </Button>
       {checkError ? (
         <p role="alert" className="basis-full text-sm text-destructive">
@@ -131,7 +141,7 @@ export function WithdrawOwner({ hasCustomerAccount }: { hasCustomerAccount: bool
           {view.kind === 'notice' ? (
             <>
               <DialogHeader>
-                <DialogTitle>{TEXT.noticeTitle}</DialogTitle>
+                <DialogTitle>{label}</DialogTitle>
                 <DialogDescription>{TEXT.noticeDescription}</DialogDescription>
               </DialogHeader>
               <ul className="flex list-disc flex-col gap-1.5 pl-5">

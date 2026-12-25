@@ -14,10 +14,9 @@ import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result } from '@/lib/result';
 import { isUuid } from '@/lib/uuid';
 import { hasRestorableWithdrawal } from '@/server/accounts/withdrawal-restore-store';
-import { getCurrentAccount, requireShopOwner } from '@/server/auth';
+import { getCheckedAccount, requireAccount, requireShopOwner } from '@/server/auth';
 import { getSessionUser } from '@/server/auth/current-account';
 import { ownerInvitePath } from '@/server/auth/paths';
-import { AUTH_ERRORS } from '@/server/auth/require';
 import { notifyMemberJoined } from '@/server/notifications/alerts';
 import { recordShopActions } from '@/server/shop-actions';
 
@@ -123,7 +122,8 @@ export async function readShopInvite(token: string): Promise<Result<ShopInviteVi
   const invite = await selectShopInvite(db, hashInviteToken(token), now);
   if (!invite) return fail('INVITE_CLOSED', MEMBER_ERRORS.INVITE_CLOSED);
 
-  const account = await getCurrentAccount();
+  // 확인하지 못했으면(3-1 공-6) 로그인하라고 안내하지 않고 오류 화면을 보여 준다
+  const account = await getCheckedAccount();
   const ownerMode = account?.mode === 'owner';
   const needsAccount = ownerMode && account.ownerId === null;
   const viewer = inviteViewerState({
@@ -174,8 +174,9 @@ export async function acceptShopInvite(
   token: string,
   account?: AcceptShopInviteAccount,
 ): Promise<Result<{ shopId: string }>> {
-  const current = await getCurrentAccount();
-  if (!current) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireAccount();
+  if (!signedIn.ok) return signedIn;
+  const current = signedIn.data;
   if (current.mode !== 'owner') return fail('WRONG_MODE', MEMBER_ERRORS.WRONG_MODE);
   if (!isInviteToken(token)) return fail('INVITE_CLOSED', MEMBER_ERRORS.INVITE_CLOSED);
 

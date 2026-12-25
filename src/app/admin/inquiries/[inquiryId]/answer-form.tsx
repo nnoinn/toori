@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,13 +12,14 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { answerInquiry } from '@/server/inquiries/admin';
 import { INQUIRY_ANSWER_MAX } from '@/server/policy/inquiries';
 
 // 문의 답변 (A-116). 답변은 한 번이라(🟡, 고치거나 더하지 않는다) 보내기 전에 한 번 더 묻는다.
 // 보내면 문의한 계정에 알림이 가고, 화면을 새로 읽어 남긴 답변을 보여 준다
 export function AnswerForm({ inquiryId }: { inquiryId: string }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const answerId = useId();
   const [answer, setAnswer] = useState('');
   const [confirming, setConfirming] = useState(false);
@@ -33,7 +33,7 @@ export function AnswerForm({ inquiryId }: { inquiryId: string }) {
         const result = await answerInquiry({ inquiryId, answer });
         if (result.ok) {
           setConfirming(false);
-          router.refresh();
+          await refresh();
         } else {
           setError(result.error.message);
         }

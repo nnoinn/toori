@@ -1,5 +1,5 @@
 // 고를 메뉴가 없을 때 역할마다 다른 안내(S-415). 매물 등록·수정 화면이 같이 쓴다.
-// 매장 설정은 원장님만 열어서, 디자이너와 매니저에게는 메뉴를 등록하라고 하지 않고 원장님에게 부탁하게 한다
+// 메뉴 화면은 아직 원장님만 열어서, 디자이너와 매니저에게는 메뉴를 등록하라고 하지 않고 원장님에게 부탁하게 한다
 import type { ShopScope } from '../shop-scope';
 
 export const NO_MENUS: Record<ShopScope['role'], { title: string; description: string }> = {

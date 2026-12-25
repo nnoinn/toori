@@ -12,8 +12,13 @@ import {
   ensureOwnerPage,
 } from './pages';
 
-const current = vi.hoisted(() => ({ account: null as CurrentAccount | null }));
-vi.mock('./current-account', () => ({ getCurrentAccount: async () => current.account }));
+const current = vi.hoisted(() => ({ account: null as CurrentAccount | null, unchecked: false }));
+vi.mock('./current-account', () => ({
+  checkCurrentAccount: async () => ({ ...current }),
+  LoginUncheckedError: class extends Error {
+    message = 'login unchecked';
+  },
+}));
 vi.mock('next/navigation', () => ({
   redirect: (path: string) => {
     throw new Error(`redirect:${path}`);
@@ -50,6 +55,23 @@ const member = (shopRole: NonNullable<CurrentAccount['shopRole']>) =>
 
 beforeEach(() => {
   current.account = null;
+  current.unchecked = false;
+});
+
+describe('로그인 서버가 답하지 않아 확인하지 못했을 때 (AUTH-26)', () => {
+  it.each([
+    ['고객', () => ensureCustomerPage('/home')],
+    ['원장님', () => ensureOwnerPage('/owner')],
+    ['원장님·매니저', () => ensureManagerPage('/owner')],
+    ['샵에 연결된 모두', () => ensureMemberPage('/owner')],
+    ['운영자', () => ensureAdminPage()],
+  ])(
+    '%s 화면: 로그인 화면이나 404로 보내지 않고 오류 화면이 나오게 던진다',
+    async (_who, ensurePage) => {
+      current.unchecked = true;
+      await expect(ensurePage()).rejects.toThrow('login unchecked');
+    },
+  );
 });
 
 describe('ensureOwnerPage', () => {

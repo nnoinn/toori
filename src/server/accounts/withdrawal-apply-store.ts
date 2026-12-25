@@ -28,6 +28,7 @@ import type { ShopStatus } from '@/db/schema/shops';
 import { slotIsOnHold, slotStatusIs } from '@/features/slot-status/slot-status-sql';
 import { readMyActiveHold, releaseMyHold } from '@/server/payments/hold-store';
 import { OPTIONAL_CONSENT_TYPES } from '@/server/auth/account-store';
+import { isUsableCouponOf } from '@/server/coupons/coupon-store';
 import { endClosedShopStaffInDb, endWithdrawnMemberInDb } from '@/server/members/end-store';
 import { closeStaleWindowHolds } from '@/server/slot-windows/store';
 import { lockShopRow } from '@/server/slots/same-time';
@@ -71,14 +72,7 @@ export async function applyCustomerWithdrawal(
   const forfeited = await tx
     .update(coupons)
     .set({ forfeitedAt: now })
-    .where(
-      and(
-        eq(coupons.customerId, customerId),
-        isNull(coupons.usedOrderId),
-        isNull(coupons.forfeitedAt),
-        gt(coupons.expiresAt, now),
-      ),
-    )
+    .where(isUsableCouponOf(customerId, now))
     .returning({ id: coupons.id });
 
   await tx.delete(interestAreas).where(eq(interestAreas.customerId, customerId));

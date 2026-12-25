@@ -14,7 +14,7 @@ export {
   type OptionalConsentType,
   type OptionalTerms,
 } from './account-store';
-export { type CurrentAccount, getCurrentAccount } from './current-account';
+export { type CurrentAccount, getCheckedAccount, getCurrentAccount } from './current-account';
 export { canHandleDesigner, type DesignerScope, ownDesignerCondition } from './designer-scope';
 export { type OwnerProfile, readOwnerProfile } from './owner-profile';
 export {
@@ -29,6 +29,7 @@ export {
   type MemberAuth,
   type OwnerAccountAuth,
   type OwnerAuth,
+  requireAccount,
   requireAdmin,
   requireCustomer,
   requireManager,
