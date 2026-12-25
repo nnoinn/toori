@@ -107,7 +107,7 @@ export function CancelDialog({
 
   function close() {
     onClose();
-    if (stale) router.refresh();
+    if (stale) void refresh();
   }
 
   /** [원장님 사정으로 취소]: 금액을 받아 확인 창으로 간다. 그 사이 시작됐거나 취소됐으면 고르기 창에 이유를 보여준다 */
