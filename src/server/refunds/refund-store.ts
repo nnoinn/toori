@@ -224,8 +224,8 @@ export async function requestCancelRefund(
 export async function clearRequestedCancel(
   db: Pick<ReturnType<typeof getDb>, 'delete'>,
   reservationId: string,
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  const cleared = await db
     .delete(refunds)
     .where(
       and(
@@ -233,7 +233,9 @@ export async function clearRequestedCancel(
         inArray(refunds.reason, CANCEL_REFUND_REASONS),
         eq(refunds.status, 'requested'),
       ),
-    );
+    )
+    .returning({ id: refunds.id });
+  return cleared.length > 0;
 }
 
 /**

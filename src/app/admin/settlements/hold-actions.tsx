@@ -22,6 +22,7 @@ import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 import type { AdminNoticeCode } from '@/server/policy/admin-notice';
 
 import { AdminNoticeSelect } from '../admin-notice-select';
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
 
 export type HoldActionTarget =
   | { kind: 'reservation'; reservationId: string }
@@ -110,7 +111,7 @@ export function HoldAction({ target }: { target: HoldActionTarget }) {
         setCode('');
         router.refresh();
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }

@@ -38,6 +38,12 @@ function readShopId(input: unknown): string | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** 화면이 정한 보내기 번호(sendId). 같은 번호로는 한 원장님에게 한 번만 보낸다 */
+function readSendId(input: unknown): string | null {
+  const parsed = idSchema.safeParse((input as { sendId?: unknown } | null)?.sendId);
+  return parsed.success ? parsed.data : null;
+}
+
 /** 화면이 보낸 알림 고르기(notice: 양식 또는 직접 쓰기)를 보낼 문구로 바꾼다 */
 function readNotice(input: unknown) {
   return checkInactiveShopNotice((input as { notice?: unknown } | null)?.notice);
@@ -49,6 +55,7 @@ async function noticeShop(
   adminId: string,
   shopId: string,
   text: InactiveShopNotice,
+  sendId: string,
 ): Promise<Result<{ pushed: boolean }>> {
   const shop = await readApprovedShopOwner(db, shopId);
   if (shop === null) return inactiveShopFail('SHOP_NOT_FOUND');
@@ -57,11 +64,12 @@ async function noticeShop(
   const userIds = await selectTargetRecipients(db, notice, 1);
   if (userIds.length === 0) return inactiveShopFail('OWNER_NOT_FOUND');
 
-  const sent = await deliverTargetNotification(db, { adminId, notice, userIds });
+  const sent = await deliverTargetNotification(db, { adminId, notice, userIds, sendId });
+  if (!sent) return inactiveShopFail('ALREADY_SENT');
   return ok({ pushed: sent.pushCount > 0 });
 }
 
-/** 그 샵 원장님에게 알림을 보낸다({ shopId, notice }). 성공하면 푸시를 켜 둔 기기로도 보냈는지(pushed)를 돌려준다 */
+/** 그 샵 원장님에게 알림을 보낸다({ shopId, notice, sendId }). 성공하면 푸시를 켜 둔 기기로도 보냈는지(pushed)를 돌려준다 */
 export async function sendInactiveShopNotice(input: unknown): Promise<Result<{ pushed: boolean }>> {
   const auth = await requireAdmin();
   if (!auth.ok) return auth;
@@ -69,32 +77,38 @@ export async function sendInactiveShopNotice(input: unknown): Promise<Result<{ p
   if (shopId === null) return inactiveShopFail('SHOP_NOT_FOUND');
   const notice = readNotice(input);
   if (!notice.ok) return inactiveShopFail(notice.code);
-  return noticeShop(getDb(), auth.data.userId, shopId, notice.notice);
+  const sendId = readSendId(input);
+  if (sendId === null) return inactiveShopFail('SEND_ID_INVALID');
+  return noticeShop(getDb(), auth.data.userId, shopId, notice.notice, sendId);
 }
 
 /**
- * 체크 칸으로 고른 샵마다 같은 알림을 한 번씩 보낸다({ shopIds: 1~20개, 같은 샵은 한 번, notice }).
+ * 체크 칸으로 고른 샵마다 같은 알림을 한 번씩 보낸다({ shopIds: 1~20개, 같은 샵은 한 번, notice, sendId }).
  * 알림 고르기가 틀리면 아무 샵에도 보내지 않는다.
- * 보낸 샵 수(sent), 보내지 못하고 건너뛴 샵 수(failed), 그중 푸시를 켜 둔 기기로도 보낸 샵 수(pushed)를 돌려준다.
+ * 보낸 샵 수(sent), 보내지 못하고 건너뛴 샵 수(failed), 같은 번호로 이미 보내서 다시 보내지 않은 샵 수(already),
+ * 보낸 샵 중 푸시를 켜 둔 기기로도 보낸 샵 수(pushed)를 돌려준다.
  * 한 샵에서 실패해도 나머지는 계속 보낸다
  */
 export async function sendInactiveShopNotices(
   input: unknown,
-): Promise<Result<{ sent: number; failed: number; pushed: number }>> {
+): Promise<Result<{ sent: number; failed: number; already: number; pushed: number }>> {
   const auth = await requireAdmin();
   if (!auth.ok) return auth;
   const parsed = shopIdsSchema.safeParse((input as { shopIds?: unknown } | null)?.shopIds);
   if (!parsed.success) return inactiveShopFail('INVALID_SHOPS');
   const notice = readNotice(input);
   if (!notice.ok) return inactiveShopFail(notice.code);
+  const sendId = readSendId(input);
+  if (sendId === null) return inactiveShopFail('SEND_ID_INVALID');
 
   const db = getDb();
-  const summary = { sent: 0, failed: 0, pushed: 0 };
+  const summary = { sent: 0, failed: 0, already: 0, pushed: 0 };
   for (const shopId of new Set(parsed.data)) {
     try {
-      const result = await noticeShop(db, auth.data.userId, shopId, notice.notice);
+      const result = await noticeShop(db, auth.data.userId, shopId, notice.notice, sendId);
       if (!result.ok) {
-        summary.failed += 1;
+        if (result.error.code === 'ALREADY_SENT') summary.already += 1;
+        else summary.failed += 1;
         continue;
       }
       summary.sent += 1;

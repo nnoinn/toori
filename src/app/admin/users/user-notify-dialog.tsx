@@ -4,7 +4,7 @@
 // 1) 종류·제목·본문·주소를 적고 [다음] → 2) 고른 사람 중 몇 명이 받는지와 보이는 모습을 보고 [보내기].
 // 검사·받을 사람 세기·보내기는 [알림 보내기] 화면과 같은 서버 함수를 쓴다(src/server/target-notify/admin.ts)
 
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -34,6 +34,8 @@ import {
   MessagePreview,
   SEND_FAILED,
 } from '../notify/notify-fields';
+import { type SendTicket, sendTicketFor } from '../notify/send-ticket';
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
 
 /** 창에 이름을 늘어놓는 사람 수. 넘으면 "외 N명" */
 const NAMES_SHOWN = 5;
@@ -59,6 +61,7 @@ export function UserNotifyDialog({
   const [ready, setReady] = useState<Ready | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const ticket = useRef<SendTicket | null>(null);
 
   const message = ready ? targetNotifyMessage(ready.notice) : null;
   const more = users.length - NAMES_SHOWN;
@@ -101,13 +104,17 @@ export function UserNotifyDialog({
   function send() {
     if (!ready) return;
     setError(null);
+    ticket.current = sendTicketFor(ticket.current, ready.notice);
+    const { sendId } = ticket.current;
     startTransition(async () => {
       try {
         const result = await sendTargetNotification({
           ...ready.notice,
           expectedCount: ready.count,
+          sendId,
         });
         if (result.ok) {
+          ticket.current = null;
           setOpen(false);
           setReady(null);
           setDraft(EMPTY_DRAFT);
@@ -119,7 +126,7 @@ export function UserNotifyDialog({
         // 그사이 받을 사람 수가 바뀌었으면 처음 단계로 돌아가 다시 센다
         if (result.error.code === 'COUNT_CHANGED') setReady(null);
       } catch {
-        setError(SEND_FAILED);
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }
