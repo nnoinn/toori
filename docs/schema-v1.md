@@ -367,7 +367,7 @@ erDiagram
 | name | text | 서비스 이름(원장님 자유) |
 | description | text, null | 상세 설명(원장님 자유) |
 | designer_name | text, null | 디자이너 이름(S-110, #615, 0026, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `menus_designer_name_check`). 길이는 메뉴 저장 검사가 본다. 같은 사람인지는 `designer_id`로 본다(0039). 메뉴 화면이 목록에서 고르게 바뀐 뒤 다음 마이그레이션에서 지운다(메뉴는 늘 지금 디자이너를 따른다) |
-| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `menus_shop_designer_fk`). 앱은 이름과 같이 저장한다(연결 33 ①). 메뉴에 이름을 적는 동안은 그 샵의 디자이너 목록에서 이름으로 찾고, 없으면 만들고, 숨긴 디자이너면 다시 보이게 한다(`ensureDesignersByName`) |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `menus_shop_designer_fk`). 앱은 이름과 같이 저장한다(연결 33 ①). 메뉴 화면에서는 그 샵의 보이는 디자이너만 목록에서 고르고, 메뉴를 저장하면서 디자이너를 만들지 않는다(설정 > 디자이너에서 먼저 더한다, #933). 메뉴를 고칠 때 지금 디자이너를 그대로 두면 숨긴 디자이너여도 받는다 |
 | extra_options | jsonb | 추가 요금 옵션(S-111, #659, 0026). `ExtraOption[]`(`{ id, name, amount, group? }`, 타입은 `src/db/schema/shops.ts`), 기본 `[]`. check `menus_extra_options_check`: 배열이고 10줄(정책 값 `EXTRA_OPTIONS_PER_MENU`) 이하. 이름 30자·묶음 20자·금액 100원~1,000,000원(10원 단위)·같은 이름 막기는 메뉴 저장 검사가 정책 값(`src/server/policy/extra-options.ts`)으로 본다. id는 줄을 만들 때 정하고 고쳐도 바꾸지 않는다 |
 | list_price | integer | 정가(원) |
 | duration_minutes | integer | 소요 시간(분). 30분 단위(#108, 저장할 때 서버에서 확인) |
