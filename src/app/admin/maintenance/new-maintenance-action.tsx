@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { MaintenanceMode } from '@/db/schema';
 import { createMaintenance } from '@/server/maintenance/admin';
 import { MAINTENANCE_MAX_HOURS, MAINTENANCE_MESSAGE_MAX } from '@/server/policy/maintenance';
@@ -46,7 +46,7 @@ export function NewMaintenanceAction({
   /** 끝 시각 칸의 처음 값(한국 시간 "YYYY-MM-DDTHH:mm") */
   defaultEndsAt: string;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const id = useId();
   const text = TEXT[kind];
   const [open, setOpen] = useState(false);
@@ -82,7 +82,7 @@ export function NewMaintenanceAction({
         });
         if (result.ok) {
           setOpen(false);
-          router.refresh();
+          await refresh();
         } else {
           setError(result.error.message);
         }

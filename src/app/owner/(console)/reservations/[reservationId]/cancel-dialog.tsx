@@ -12,7 +12,7 @@
 // 처리하는 동안(pending)에는 바깥을 눌러도 닫히지 않는다.
 
 import { useState, useTransition } from 'react';
-import { unstable_rethrow, useRouter } from 'next/navigation';
+import { unstable_rethrow } from 'next/navigation';
 import { cn } from 'cn';
 
 import { Badge } from '@/components/ui/badge';
@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { AGREED_CANCEL_ERRORS } from '@/server/refunds/agreed-cancel-errors';
 import {
   AGREED_CANCEL_REASON_TEXT_MAX,
@@ -89,7 +90,7 @@ export function CancelDialog({
   paymentPause: string | null;
   onClose: () => void;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [step, setStep] = useState<Step>('choose');
   const [sent, setSent] = useState<RequestedAgreedCancel | null>(null);
   // 원장님 사정 취소: 확인 창을 열 때 받은 금액, 끝난 결과, 고르기 창에 보여줄 실패 문구
@@ -150,7 +151,7 @@ export function CancelDialog({
             setReopen(counts);
             setStep('ownerFaultDone');
             // 예약 상세를 취소 상태로 다시 읽는다. 창은 [확인]을 누를 때까지 남는다
-            router.refresh();
+            void refresh();
           }}
         />
       ) : step === 'ownerFaultDone' && done && preview ? (
