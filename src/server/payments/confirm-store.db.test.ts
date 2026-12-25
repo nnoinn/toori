@@ -511,7 +511,7 @@ describeDb('결제 확인 저장 (실제 DB)', () => {
     });
   });
 
-  it('결제 안 함으로 둔 주문에는 결과를 다시 기록할 수 있고, 다른 실패 주문은 그대로다', async () => {
+  it('실패로 적힌 주문(결제 안 함, 결제사 실패)에는 뒤에 확인한 결과를 다시 기록한다', async () => {
     await withRollback(async (tx) => {
       const { orderId } = await abandoned(tx);
       expect(
@@ -529,11 +529,41 @@ describeDb('결제 확인 저장 (실제 DB)', () => {
       await recordOrderOutcome(tx, failed.orderId, reallyFailed);
       expect(
         await recordOrderOutcome(tx, failed.orderId, { ...reallyFailed, failureCode: 'Y' }),
-      ).toBe(false);
-      const outcome = await confirmPaidOrder(tx, { orderId: failed.orderId, ...paidAt(3) });
-      expect(outcome.ok).toBe(false);
-      const [still] = await tx.select().from(orders).where(eq(orders.id, failed.orderId));
-      expect(still).toMatchObject({ status: 'failed', failureCode: 'X' });
+      ).toBe(true);
+      const [again] = await tx.select().from(orders).where(eq(orders.id, failed.orderId));
+      expect(again).toMatchObject({ status: 'failed', failureCode: 'Y' });
+    });
+  });
+
+  it('결제사 실패로 적힌 주문이 같은 번호로 결제되면 결제 대기처럼 확정하고, 홀딩이 끝났으면 자동 취소로 넘긴다(#1023 서-5)', async () => {
+    const failedOnce = async (tx: TestTx) => {
+      const held = await heldAndOrdered(tx);
+      await recordOrderOutcome(tx, held.orderId, {
+        status: 'failed',
+        pgStatus: 'FAILED',
+        failureCode: 'REJECT_CARD_COMPANY',
+        failureMessage: '카드 한도 초과',
+      });
+      return held;
+    };
+    await withRollback(async (tx) => {
+      const { orderId } = await failedOnce(tx);
+      expect((await confirmPaidOrder(tx, { orderId, ...paidAt(3) })).ok).toBe(true);
+      const [confirmed] = await tx.select().from(orders).where(eq(orders.id, orderId));
+      expect(confirmed).toMatchObject({
+        status: 'confirmed',
+        failureCode: null,
+        failureMessage: null,
+      });
+    });
+    await withRollback(async (tx) => {
+      const { orderId } = await failedOnce(tx);
+      expect(await confirmPaidOrder(tx, { orderId, ...paidAt(11) })).toEqual({
+        ok: false,
+        code: 'HOLD_EXPIRED',
+      });
+      const [paid] = await tx.select().from(orders).where(eq(orders.id, orderId));
+      expect(paid).toMatchObject({ status: 'paid', failureCode: 'HOLD_EXPIRED' });
     });
   });
 
