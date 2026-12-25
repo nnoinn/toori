@@ -1,5 +1,7 @@
 // 운영자 알림 확인 화면(#373 ⑤)의 주소와 문구. 화면('use client' 포함)이 쓴다.
 
+import { isSendingMark } from '@/server/notifications/push-sending';
+
 /** 알림 확인 주소. 쪽은 ?tab=failed|no_device&page= */
 export const NOTIFICATION_ISSUES_PATH = '/admin/notifications';
 
@@ -41,6 +43,8 @@ const PUSH_RESULT_LABELS: Record<string, string> = {
 /** 기기마다 결과(쉼표로 이어 붙인 값)를 읽기 쉬운 말로. 없으면 '-' */
 export function labelPushErrors(error: string | null): string {
   if (!error) return '-';
+  // 받은 뒤에 멈췄을 수도 있어서 못 받았다고 하지 않는다(#1023 서-12)
+  if (isSendingMark(error)) return '보내다 멈춤(받았을 수도 있음)';
   return error
     .split(',')
     .map((result) => PUSH_RESULT_LABELS[result] ?? result)

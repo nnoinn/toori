@@ -21,6 +21,9 @@ describe('알림 확인 주소와 문구', () => {
   it('기기마다 결과를 읽기 쉬운 말로 바꾸고 모르는 값은 그대로 둔다', () => {
     expect(labelPushErrors('expired,failed')).toBe('구독 끝남, 보내기 실패');
     expect(labelPushErrors('timeout')).toBe('timeout');
+    expect(labelPushErrors('sending:2026-12-25T06:00:00.000Z')).toBe(
+      '보내다 멈춤(받았을 수도 있음)',
+    );
     expect(labelPushErrors(null)).toBe('-');
   });
 });

@@ -22,7 +22,7 @@ const state = vi.hoisted(() => ({
   now: new Date(0),
   count: 0,
   userIds: [] as string[],
-  inserted: [] as { id: string; userId: string; status: 'sent' | 'no_device' }[],
+  inserted: [] as { id: string; userId: string; status: 'sending' | 'no_device' }[],
   calls: [] as [string, unknown][],
   afterTasks: [] as (() => Promise<void>)[],
 }));
@@ -92,7 +92,7 @@ beforeEach(() => {
   state.count = 2;
   state.userIds = ['user-1', 'user-2'];
   state.inserted = [
-    { id: 'n-1', userId: 'user-1', status: 'sent' },
+    { id: 'n-1', userId: 'user-1', status: 'sending' },
     { id: 'n-2', userId: 'user-2', status: 'no_device' },
   ];
   state.calls = [];

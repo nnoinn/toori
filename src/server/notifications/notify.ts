@@ -8,6 +8,8 @@ import { eq } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { type AccountType, notifications } from '@/db/schema';
 
+import { sendingMark } from './push-sending';
+import { markPushSent } from './push-sending-store';
 import { type PushResult, pushTtlSeconds, sendWebPush } from './send-web-push';
 import {
   deleteExpiredPushSubscription,
@@ -74,7 +76,8 @@ export async function sendToDevices(
 /**
  * 알림을 기록하고(알림함, #371) 그 계정의 푸시 알림을 켜 둔 기기마다 보낸다.
  * 켜 둔 기기가 없어도 기록은 늘 남기고 no_device로 둔다(알림함에 쌓이고 화면 안내로 보인다, NOTI-05).
- * 보내기 전에 dedupe_key로 자리를 잡아서 동시에 불러도 한 줄만 남고 한 번만 간다. 그래서 먼저 sent로 적고, 한 기기도 못 받으면 failed로 바꾼다.
+ * 보내기 전에 dedupe_key로 자리를 잡아서 동시에 불러도 한 줄만 남고 한 번만 간다. 먼저 failed와
+ * 보내는 중 표시로 적고, 한 기기라도 받으면 sent로 바꾼다. 보내다 서버가 멈춰도 sent로 남지 않는다(#1023 서-12).
  * 실패해도 다시 보내지 않는다(운영자가 알림 확인 화면에서 다시 보낼 수 있다, #373 ⑤)
  */
 export async function notify(db: Db, input: NewNotification): Promise<void> {
@@ -96,7 +99,9 @@ export async function notify(db: Db, input: NewNotification): Promise<void> {
         ...(itemIds && { itemIds: [...itemIds] }),
         ...(expiresAt && { expiresAt: expiresAt.toISOString() }),
       },
-      status: targets.length === 0 ? 'no_device' : 'sent',
+      ...(targets.length === 0
+        ? { status: 'no_device' }
+        : { status: 'failed', error: sendingMark(new Date()) }),
     })
     // 같은 알림 막기는 받는 계정마다 따로 한다(S-415, #793 12/8 고를 것 3)
     .onConflictDoNothing({
@@ -113,7 +118,9 @@ export async function notify(db: Db, input: NewNotification): Promise<void> {
     accountType,
     expiresAt,
   });
-  if (!results.includes('sent')) {
+  if (results.includes('sent')) {
+    await markPushSent(db, claimed.id);
+  } else {
     await db
       .update(notifications)
       .set({ status: 'failed', error: results.join(',') })
