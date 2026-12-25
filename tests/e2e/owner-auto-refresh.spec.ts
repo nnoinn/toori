@@ -81,7 +81,8 @@ test('예약 현황: 새 알림이 오면 1분 안에, 다른 탭에서 돌아�
   await signInAs(context, OWNER, baseURL!);
   await page.clock.install();
   await page.goto(`/owner/schedule?view=day&date=${kstDateKey(slot.startAt)}`);
-  const paying = page.getByRole('link', { name: / · 결제 중$/ }).filter({ hasText: slot.menuName });
+  // 결제 중인 칸은 고칠 수 없어서 링크가 아니다. 칸 설명으로 찾는다
+  const paying = page.getByTitle(/ · 결제 중$/).filter({ hasText: slot.menuName });
   await expect(page.getByRole('link', { name: /, 게시중$/ }).first()).toBeVisible();
   await expect(paying).toHaveCount(0);
 
