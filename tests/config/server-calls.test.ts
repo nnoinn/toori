@@ -21,7 +21,6 @@ const TO_FIX: readonly string[] = [
   'src/app/owner/(console)/dashboard/close-slot-dialog.tsx',
   'src/app/owner/(console)/dashboard/close-window-dialog.tsx',
   'src/app/owner/(console)/dashboard/edit-window-dialog.tsx',
-  'src/app/owner/(console)/reservations/visit-confirm-dialog.tsx',
   'src/app/owner/(console)/settings/business/business-info-form.tsx',
   'src/app/owner/(console)/settings/designers/designer-account-section.tsx',
   'src/app/owner/(console)/settings/designers/designer-hide-dialog.tsx',
