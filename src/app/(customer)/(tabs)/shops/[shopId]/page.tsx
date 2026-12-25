@@ -71,7 +71,7 @@ async function ProfileContent({
   );
   const [customerId, now] = await Promise.all([currentCustomerId(), getRequestNow()]);
   const db = getDb();
-  const [[favorite, consents, reported], items] = await Promise.all([
+  const [[favorite, consents, reported], slots] = await Promise.all([
     customerId
       ? Promise.all([
           isFavoriteShop(db, customerId, profile.shop.shopId),
@@ -85,7 +85,8 @@ async function ProfileContent({
     <ShopProfileView
       profile={profile}
       serverNow={now.toISOString()}
-      items={items}
+      items={slots.items}
+      nextCursor={slots.nextCursor}
       favorite={favorite}
       interestAlertAgreed={consents?.ok ? consents.data.interest_alert.agreed : false}
       reported={reported}

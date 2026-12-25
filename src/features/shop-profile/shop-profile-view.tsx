@@ -5,8 +5,7 @@ import { ChevronDown } from 'lucide-react';
 
 import { Card } from '@/components/ui/card';
 import { DesignerList } from '@/features/designer-profile/designer-list';
-import { ShopSlotRow } from '@/features/map/slot-list/shop-group';
-import { type ListItem, listItemKey } from '@/features/map/slot-list/types';
+import type { ListItem } from '@/features/map/slot-list/types';
 
 import {
   DetailSection,
@@ -28,13 +27,16 @@ import type { ShopProfile } from '@/app/(customer)/(tabs)/shops/[shopId]/types';
 import { SHOP_DESIGNERS_TAB, shopProfileTabs } from './profile-tabs';
 import { DesignerFilter, DESIGNER_FILTER_TEXTS } from './designer-filter';
 import { ShopMenuBoard } from './shop-menu-board';
+import { ShopSlotList } from './shop-slot-list';
 
 type ShopProfileViewProps = {
   profile: ShopProfile;
   /** 서버가 준 "지금"(ISO) */
   serverNow: string;
-  /** 이 샵에 지금 올라온 매물(시간대 포함, 시작이 가까운 순) */
+  /** 이 샵에 지금 올라온 매물(시간대 포함, 시작이 가까운 순) 첫 쪽 */
   items: ListItem[];
+  /** 매물이 더 있으면 다음 쪽 커서([더 보기]). 미리보기는 넘기지 않아 [더 보기]가 없다 */
+  nextCursor?: string | null;
   /** 이 샵을 팔로우했는지(#215, C-211). 고객으로 로그인하지 않았으면 false */
   favorite: boolean;
   /** 관심 동네·팔로우한 샵 새 매물 알림에 동의했는지([팔로우] 버튼의 동의 권유) */
@@ -60,6 +62,7 @@ export function ShopProfileView({
   profile,
   serverNow,
   items,
+  nextCursor = null,
   favorite,
   interestAlertAgreed,
   reported,
@@ -102,13 +105,12 @@ export function ShopProfileView({
             />
           ) : null}
           {items.length > 0 ? (
-            <ul className="flex flex-col">
-              {items.map((item) => (
-                <li key={listItemKey(item)}>
-                  <ShopSlotRow item={item} serverNow={serverNow} />
-                </li>
-              ))}
-            </ul>
+            <ShopSlotList
+              key={selectedDesignerId ?? 'all'}
+              shopId={shop.shopId}
+              designerId={selectedDesignerId}
+              first={{ items, nextCursor, serverNow }}
+            />
           ) : (
             <p className="text-sm text-muted-foreground">
               {selectedName
