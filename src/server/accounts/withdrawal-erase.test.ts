@@ -15,6 +15,9 @@ const state = vi.hoisted(() => ({
   ownerFiles: { businessDocPaths: [] as string[], shopImagePaths: [] as string[] },
   failErase: null as string | null,
   toForget: [] as { userId: string }[],
+  /** 전날까지 지운 샵의 폴더에 남은 파일. Error면 목록을 읽지 못한다 */
+  leftovers: [] as string[] | Error,
+  leftoverReads: [] as unknown[],
   calls: [] as unknown[],
   rolledBack: 0,
 }));
@@ -35,6 +38,11 @@ vi.mock('./withdrawal-erase-store', () => ({
     return state.ownerFiles;
   },
   readProfilesToForget: async () => state.toForget,
+  readLeftoverShopFiles: async (_db: unknown, input: unknown) => {
+    state.leftoverReads.push(input);
+    if (state.leftovers instanceof Error) throw state.leftovers;
+    return state.leftovers;
+  },
   forgetProfileEmail: async (_db: unknown, userId: string) => {
     state.calls.push(['forgetProfileEmail', userId]);
   },
@@ -108,6 +116,8 @@ beforeEach(() => {
   };
   state.failErase = null;
   state.toForget = [];
+  state.leftovers = [];
+  state.leftoverReads = [];
   state.calls = [];
   state.rolledBack = 0;
   removed.length = 0;
@@ -224,5 +234,101 @@ describe('eraseWithdrawnAccounts', () => {
       postponed: 2,
     });
     expect(deleted).toEqual(['user-a']);
+  });
+
+  describe('전에 지우지 못한 샵·디자이너 사진 파일 (#1023 서-11)', () => {
+    const files = (count: number) => Array.from({ length: count }, (_, i) => `shop-0/${i}.jpg`);
+
+    it('오늘 전에 지운 샵의 폴더에 남은 파일을 찾아 100개씩 다시 지우고, 지운 수를 남긴다', async () => {
+      state.leftovers = files(101);
+      expect(await eraseWithdrawnAccounts(db, NOW, { deps })).toEqual({
+        erased: 0,
+        failed: 0,
+        filesFailed: 0,
+        forgotten: 0,
+        forgetFailed: 0,
+        leftoverFiles: 101,
+      });
+      expect(state.leftoverReads).toEqual([{ erasedBefore: NOW }]);
+      expect(removed).toEqual([
+        ['shop-images', files(101).slice(0, 100)],
+        ['shop-images', ['shop-0/100.jpg']],
+      ]);
+    });
+
+    it('다시 지우기는 개인정보와 로그인 정보를 지운 뒤에 한다', async () => {
+      state.due = [OWNER];
+      state.toForget = [{ userId: 'user-a' }];
+      state.leftovers = ['shop-0/old.jpg'];
+      await eraseWithdrawnAccounts(db, NOW, { deps });
+      expect(removed.at(-1)).toEqual(['shop-images', ['shop-0/old.jpg']]);
+      expect(state.calls.at(-1)).toEqual(['forgetProfileEmail', 'user-a']);
+
+      // 앞의 일을 하다 시간이 다 되면 목록도 읽지 않는다
+      state.leftoverReads = [];
+      await eraseWithdrawnAccounts(db, NOW, { deps, hasTime: timeFor(1) });
+      expect(state.leftoverReads).toEqual([]);
+    });
+
+    it('한 묶음을 지우지 못하거나 저장소에 연결하지 못해도 나머지 묶음은 지우고, 못 지운 수를 남긴다', async () => {
+      state.leftovers = files(250);
+      let call = 0;
+      const flaky = {
+        ...deps,
+        removeFiles: async (_bucket: string, paths: readonly string[]) => {
+          call += 1;
+          if (call === 1) return paths.length;
+          if (call === 2) throw new TypeError('network');
+          return 0;
+        },
+      };
+      expect(await eraseWithdrawnAccounts(db, NOW, { deps: flaky })).toMatchObject({
+        filesFailed: 200,
+        leftoverFiles: 50,
+      });
+    });
+
+    it('한 묶음에서 일부만 지우지 못하면 지운 수와 못 지운 수를 나눠 센다', async () => {
+      state.leftovers = files(3);
+      removeFailures = 1;
+      expect(await eraseWithdrawnAccounts(db, NOW, { deps })).toMatchObject({
+        filesFailed: 1,
+        leftoverFiles: 2,
+      });
+    });
+
+    it('시간이 다 되면 하던 묶음까지만 지우고, 미룬 파일 수를 남긴다', async () => {
+      state.leftovers = files(250);
+      expect(await eraseWithdrawnAccounts(db, NOW, { deps, hasTime: timeFor(1) })).toMatchObject({
+        leftoverFiles: 100,
+        postponed: 150,
+      });
+      expect(removed).toHaveLength(1);
+    });
+
+    it('목록을 읽지 못해도 던지지 않는다. 개인정보를 지운 결과는 그대로 남기고 읽지 못했다고 적는다', async () => {
+      state.due = [CUSTOMER];
+      state.leftovers = new TypeError('relation "storage.objects" does not exist');
+      expect(await eraseWithdrawnAccounts(db, NOW, { deps })).toMatchObject({
+        erased: 1,
+        failed: 0,
+        leftoverUnread: 1,
+      });
+    });
+  });
+
+  it('개인정보를 지운 뒤 저장소에 연결하지 못해도 개인정보 지우기는 성공으로 세고, 못 지운 파일 수를 남긴다', async () => {
+    state.due = [OWNER];
+    const down = {
+      ...deps,
+      removeFiles: async () => {
+        throw new TypeError('network');
+      },
+    };
+    expect(await eraseWithdrawnAccounts(db, NOW, { deps: down })).toMatchObject({
+      erased: 1,
+      failed: 0,
+      filesFailed: 3,
+    });
   });
 });

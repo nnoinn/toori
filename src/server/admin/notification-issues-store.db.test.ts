@@ -1,10 +1,12 @@
 // 운영자 알림 종(#373 ⑤)의 건수와 최근 알림을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 알림함 기간 안의 보내지 못함·기기 없음만, 두 종류를 합쳐 최신 순으로 고르는지 본다.
 
+import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import type { getDb } from '@/db';
 import { notifications } from '@/db/schema';
+import { sendingMark } from '@/server/notifications/push-sending';
 
 import { createTestUser } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
@@ -91,6 +93,32 @@ describeDb('운영자 알림 종 (실제 DB)', () => {
       const counts = await countNotificationIssues(db, NOW);
       expect(counts.failed).toBeGreaterThanOrEqual(1);
       expect(counts.no_device).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  it('지금 보내는 중인 알림은 세지도 보여 주지도 않고, 10분이 지나도 결과가 없으면 보내지 못함에 넣는다(#1023 서-12)', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const userId = await createTestUser(tx);
+      const before = await countNotificationIssues(db, NOW);
+      const add = async (startedMsAgo: number, title: string) => {
+        const id = await addNotification(tx, { userId, status: 'failed', minutesAgo: 1, title });
+        await tx
+          .update(notifications)
+          .set({ error: sendingMark(new Date(NOW.getTime() - startedMsAgo)) })
+          .where(eq(notifications.id, id));
+        return id;
+      };
+      const sending = await add(10 * MINUTE - 1, '보내는 중');
+      const stopped = await add(10 * MINUTE, '보내다 멈춤');
+
+      const ids = (await selectRecentNotificationIssues(db, { now: NOW, limit: 50 })).map(
+        (item) => item.notificationId,
+      );
+      expect(ids).toContain(stopped);
+      expect(ids).not.toContain(sending);
+      const after = await countNotificationIssues(db, NOW);
+      expect(after.failed - before.failed).toBe(1);
     });
   });
 });

@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useState, useTransition } from 'react';
 import Link from 'next/link';
-import { unstable_rethrow, useRouter } from 'next/navigation';
+import { unstable_rethrow } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { formatWon } from '@/lib/format';
 import { cancelReservation } from '@/server/refunds/cancel';
 import type { RefundErrorCode } from '@/server/refunds/errors';
@@ -55,7 +56,7 @@ export function CancelReservation({
   /** 서비스 점검 중 '예약 취소' 자리에 보일 문구(getPaymentPauseLabel). 막지 않으면 null */
   paymentPauseLabel: string | null;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState(initialPreview);
   const [message, setMessage] = useState<string | null>(null);
@@ -77,7 +78,7 @@ export function CancelReservation({
     if (pending) return;
     setOpen(false);
     // 취소했거나 상태가 바뀐 예약이면 상세를 새로 읽는다(취소 표시·환불 내역, 또는 취소 대신 안내)
-    if (done || blocked) router.refresh();
+    if (done || blocked) void refresh();
   }
 
   function handleCancel() {

@@ -1,5 +1,5 @@
 // 운영자 알림 확인(#373 ⑤)의 건수와 최근 알림. 운영자 화면 위 알림 종(상자)과 알림 확인 화면이 같이 쓴다. 서버에서만 부른다.
-// 알림함 기간(최근 NOTIFICATION_INBOX_DAYS일) 안의 보내지 못함·기기 없음 알림만 본다. 받는 사람은 읽지 않는다.
+// 알림함 기간(최근 NOTIFICATION_INBOX_DAYS일) 안의 보내지 못함·기기 없음 알림만 본다. 지금 보내는 중인 알림은 뺀다. 받는 사람은 읽지 않는다.
 
 import 'server-only';
 
@@ -8,6 +8,7 @@ import { and, count, desc, gte, inArray, type SQL } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { notifications } from '@/db/schema';
 import { inboxStart, readNotificationPayload } from '@/server/notifications/inbox-store';
+import { notSendingNow } from '@/server/notifications/push-sending-store';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -28,6 +29,7 @@ function issuesIn(now: Date): SQL | undefined {
   return and(
     inArray(notifications.status, [...NOTIFICATION_ISSUE_STATUSES]),
     gte(notifications.createdAt, inboxStart(now)),
+    notSendingNow(now),
   );
 }
 

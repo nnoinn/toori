@@ -414,6 +414,16 @@ describe('처리 개수', () => {
     );
   });
 
+  it('탈퇴 30일 지우기: 전에 못 지운 파일을 다시 지운 수를 보여 주고, 그 목록을 읽지 못하면 빨갛게 보인다', () => {
+    const erase = { erased: 0, failed: 0, forgotten: 0, filesFailed: 0, forgetFailed: 0 };
+    expect(summaryView('slot-digest', { withdrawalErase: { ...erase, leftoverFiles: 4 } })).toEqual(
+      lines(['탈퇴 30일 지우기', ok('전에 못 지운 파일 지움 4개')]),
+    );
+    expect(
+      summaryView('slot-digest', { withdrawalErase: { ...erase, leftoverUnread: 1 } }),
+    ).toEqual(lines(['탈퇴 30일 지우기', bad('전에 못 지운 파일 목록을 읽지 못함 1번')]));
+  });
+
   it('지우기에서 시간이 모자라 다음 날로 미룬 수를 보여 준다. 실패가 아니다', () => {
     expect(
       summaryView('slot-digest', {

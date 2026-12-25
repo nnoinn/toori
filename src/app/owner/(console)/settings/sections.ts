@@ -22,11 +22,13 @@ const SECTIONS: SettingsSection[] = [
     title: '메뉴·가격표',
     description: '서비스 이름, 정가, 소요 시간',
     href: '/owner/settings/menu',
+    manager: true,
   },
   {
     title: '디자이너',
     description: '디자이너 이름·직급·소개·사진, 손님에게 보이는 순서',
     href: '/owner/settings/designers',
+    manager: true,
   },
   {
     title: '사진·링크',
@@ -47,10 +49,7 @@ const SECTIONS: SettingsSection[] = [
   },
 ];
 
-/**
- * 그 역할이 여는 항목. 메뉴·가격표와 디자이너 목록도 매니저가 다루지만(S-415 권한 표) 그 화면은 아직 열지 않아서 숨긴다.
- * 화면을 여는 PR에서 여기도 같이 연다
- */
+/** 그 역할이 여는 항목(S-415 권한 표) */
 export function settingsSections(role: ShopActorRole): SettingsSection[] {
   return role === 'owner' ? SECTIONS : SECTIONS.filter((section) => section.manager);
 }

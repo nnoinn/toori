@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { formatWon } from '@/lib/format';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 import { cancelByOwnerFaultAsAdmin } from '@/server/refunds/admin-owner-fault-cancel';
@@ -34,7 +34,7 @@ export function OwnerFaultCancelAction({
   >;
   resuming: boolean;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const reasonId = useId();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
@@ -48,12 +48,12 @@ export function OwnerFaultCancelAction({
         const result = await cancelByOwnerFaultAsAdmin({ reservationId, reason });
         if (!result.ok) {
           setError(result.error.message);
-          if (result.error.code === 'CANCEL_FINISHING') router.refresh();
+          if (result.error.code === 'CANCEL_FINISHING') await refresh();
           return;
         }
         setOpen(false);
         setReason('');
-        router.refresh();
+        await refresh();
       } catch {
         setError(RESULT_UNKNOWN_MESSAGE);
       }

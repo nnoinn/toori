@@ -1,8 +1,9 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { SIGNED_IN_USER_KEY } from '@/components/ui/account-watch';
 
 import { signInAs } from './support/seed';
+import { signOut } from './support/sign-out';
 
 // 탭 두 개(AUTH-25, #1012 49번, #1055). 한 탭에서 로그아웃하거나 다른 계정으로 로그인하면, 열어 둔 다른 탭은 아무것도 누르지 않아도
 // 새로 열려서 앞 계정의 이름·연락처·예약이 남지 않는다(src/components/ui/account-watch.ts). 고객·원장님·운영자 화면이 같다
@@ -12,15 +13,6 @@ const waitUntilWatching = (page: Page) =>
   expect
     .poll(() => page.evaluate((key) => localStorage.getItem(key), SIGNED_IN_USER_KEY))
     .toBeTruthy();
-
-/** 로그아웃해서 첫 화면으로 간다. 화면이 막 열려 버튼이 아직 동작하기 전에 누르면 클릭이 사라질 때가 있어서, 갈 때까지 다시 누른다(owner-withdraw.spec.ts와 같다) */
-async function signOut(page: Page, home: string, place: Page | Locator = page) {
-  const button = place.getByRole('button', { name: '로그아웃', exact: true });
-  await expect(async () => {
-    if (page.url() !== home) await button.click({ timeout: 2_000 });
-    await expect(page).toHaveURL(home, { timeout: 2_000 });
-  }).toPass({ timeout: 15_000 });
-}
 
 test('한 탭에서 로그아웃하면 열어 둔 다른 탭의 내 정보도 로그인 화면으로 간다', async ({
   page,

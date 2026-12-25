@@ -274,7 +274,7 @@ describeDb('대상 지정 알림 받을 사람 (실제 DB)', () => {
       });
       expect(new Map(inserted.map((row) => [row.userId, row.status]))).toEqual(
         new Map([
-          [withPush.userId, 'sent'],
+          [withPush.userId, 'sending'],
           [ownerPushOnly.userId, 'no_device'],
           [none.userId, 'no_device'],
         ]),
@@ -309,6 +309,15 @@ describeDb('대상 지정 알림 받을 사람 (실제 DB)', () => {
       ).toEqual([]);
 
       const sent = inserted.find((r) => r.userId === withPush.userId)!;
+      // 푸시를 보내기 전에는 보내지 못함과 보내는 중 표시로 둔다(#1023 서-12)
+      const [sending] = await tx
+        .select({ status: notifications.status, error: notifications.error })
+        .from(notifications)
+        .where(eq(notifications.id, sent.id));
+      expect(sending).toEqual({
+        status: 'failed',
+        error: expect.stringMatching(/^sending:\d{4}-/),
+      });
       await markTargetNotificationFailed(tx, sent.id, 'failed');
       const [failed] = await tx
         .select({ status: notifications.status, error: notifications.error })
