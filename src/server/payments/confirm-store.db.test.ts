@@ -62,6 +62,21 @@ async function heldAndOrdered(
   return { shop, userId, customerId, slotId: slot.id, paymentId, orderId, couponId };
 }
 
+/** 같은 매물에 이 고객이 만든 결제 대기 주문 하나 더 */
+async function orderAgain(
+  tx: TestTx,
+  input: { slotId: string; customerId: string; agreedAt: Date },
+): Promise<string> {
+  return createPendingOrder(tx, {
+    paymentId: newPaymentId(),
+    salePrice: 14_000,
+    couponId: null,
+    couponAmount: 0,
+    amount: 14_000,
+    ...input,
+  });
+}
+
 /** 이 고객의 3,000원 쿠폰(기한 90일) */
 async function insertCoupon(tx: TestTx, customerId: string) {
   const [row] = await tx
@@ -252,6 +267,120 @@ describeDb('결제 확인 저장 (실제 DB)', () => {
     });
   });
 
+  it('홀딩 1에서 만든 주문의 결제가 같은 고객의 홀딩 2 중에 끝나면 HOLD_EXPIRED이고, 홀딩 2는 그대로라 새 주문으로 예약할 수 있다(#1052)', async () => {
+    await withRollback(async (tx) => {
+      const { slotId, customerId, orderId } = await heldAndOrdered(tx);
+      // 홀딩 1(0~10분)이 끝난 뒤 원장님이 가격을 고치고, 같은 고객이 12분에 다시 홀딩했다
+      await tx
+        .update(slots)
+        .set({ holdCustomerId: customerId, holdExpiresAt: at(22) })
+        .where(eq(slots.id, slotId));
+
+      expect(await confirmPaidOrder(tx, { orderId, ...paidAt(13) })).toEqual({
+        ok: false,
+        code: 'HOLD_EXPIRED',
+      });
+      const [order] = await tx.select().from(orders).where(eq(orders.id, orderId));
+      expect(order).toMatchObject({ status: 'paid', failureCode: 'HOLD_EXPIRED', paidAt: at(13) });
+      const [slot] = await tx.select().from(slots).where(eq(slots.id, slotId));
+      expect(slot).toMatchObject({
+        status: 'published',
+        holdCustomerId: customerId,
+        holdExpiresAt: at(22),
+      });
+      expect(await tx.select().from(reservations).where(eq(reservations.slotId, slotId))).toEqual(
+        [],
+      );
+
+      // 홀딩 1이 끝나자마자 다시 홀딩해서, 주문이 홀딩 2보다 아주 조금 먼저여도 확정하지 않는다
+      const lastOrderId = await orderAgain(tx, {
+        slotId,
+        customerId,
+        agreedAt: new Date(at(12).getTime() - 1),
+      });
+      expect(await confirmPaidOrder(tx, { orderId: lastOrderId, ...paidAt(13) })).toEqual({
+        ok: false,
+        code: 'HOLD_EXPIRED',
+      });
+
+      // 홀딩 2가 시작된 바로 그 시각에 만든 주문부터 확정한다
+      const nextOrderId = await orderAgain(tx, { slotId, customerId, agreedAt: at(12) });
+      const next = await confirmPaidOrder(tx, { orderId: nextOrderId, ...paidAt(14) });
+      expect(next.ok).toBe(true);
+    });
+  });
+
+  it('같은 고객이 두 탭에서 결제하면 두 번째는 ALREADY_RESERVED이고 앞 예약은 그대로다(#1052)', async () => {
+    await withRollback(async (tx) => {
+      const { slotId, customerId, orderId } = await heldAndOrdered(tx);
+      const secondOrderId = await orderAgain(tx, { slotId, customerId, agreedAt: at(1) });
+      const first = await confirmPaidOrder(tx, { orderId, ...paidAt(3) });
+      if (!first.ok) throw new Error('확정 실패');
+
+      const second = { orderId: secondOrderId, ...paidAt(4) };
+      expect(await confirmPaidOrder(tx, second)).toEqual({ ok: false, code: 'ALREADY_RESERVED' });
+      const [order] = await tx.select().from(orders).where(eq(orders.id, secondOrderId));
+      expect(order).toMatchObject({ status: 'paid', failureCode: 'ALREADY_RESERVED' });
+      const rows = await tx.select().from(reservations).where(eq(reservations.slotId, slotId));
+      expect(rows).toMatchObject([
+        { id: first.reservationId, orderId, customerId, status: 'confirmed' },
+      ]);
+      // 한 번 기록된 뒤 다시 확인해도 같은 답
+      expect(await confirmPaidOrder(tx, second)).toEqual({ ok: false, code: 'ALREADY_RESERVED' });
+    });
+  });
+
+  it('내가 이용을 마친 예약이 있는 매물도 ALREADY_RESERVED', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const { slot } = await createTestReservation(
+        tx,
+        shop,
+        customerId,
+        '07:00',
+        '08:00',
+        'completed',
+      );
+      const orderId = await orderAgain(tx, { slotId: slot.id, customerId, agreedAt: at(1) });
+      expect(await confirmPaidOrder(tx, { orderId, ...paidAt(3) })).toEqual({
+        ok: false,
+        code: 'ALREADY_RESERVED',
+      });
+    });
+  });
+
+  it('다른 고객이 예약한 매물이거나 내가 예약했다 취소한 매물이면 ALREADY_RESERVED가 아니라 SLOT_SOLD', async () => {
+    await withRollback(async (tx) => {
+      const { shop, slotId, customerId, orderId } = await heldAndOrdered(tx);
+      const other = await createTestCustomer(tx);
+      // 이 고객이 다른 매물을 예약해 둔 것은 상관없다
+      await createTestReservation(tx, shop, other.customerId, '07:00', '08:00', 'confirmed');
+      const otherOrderId = await orderAgain(tx, {
+        slotId,
+        customerId: other.customerId,
+        agreedAt: at(1),
+      });
+      const myOrderId = await orderAgain(tx, { slotId, customerId, agreedAt: at(2) });
+      const first = await confirmPaidOrder(tx, { orderId, ...paidAt(3) });
+      if (!first.ok) throw new Error('확정 실패');
+      expect(await confirmPaidOrder(tx, { orderId: otherOrderId, ...paidAt(4) })).toEqual({
+        ok: false,
+        code: 'SLOT_SOLD',
+      });
+
+      await tx
+        .update(reservations)
+        .set({ status: 'cancelled', cancelActor: 'customer', cancelledAt: at(5) })
+        .where(eq(reservations.id, first.reservationId));
+      await tx.update(slots).set({ status: 'cancelled' }).where(eq(slots.id, slotId));
+      expect(await confirmPaidOrder(tx, { orderId: myOrderId, ...paidAt(6) })).toEqual({
+        ok: false,
+        code: 'SLOT_SOLD',
+      });
+    });
+  });
+
   it('이미 팔린 매물이면 SLOT_SOLD', async () => {
     await withRollback(async (tx) => {
       const { orderId } = await heldAndOrdered(tx, { status: 'reserved' });
@@ -382,7 +511,7 @@ describeDb('결제 확인 저장 (실제 DB)', () => {
     });
   });
 
-  it('결제 안 함으로 둔 주문에는 결과를 다시 기록할 수 있고, 다른 실패 주문은 그대로다', async () => {
+  it('실패로 적힌 주문(결제 안 함, 결제사 실패)에는 뒤에 확인한 결과를 다시 기록한다', async () => {
     await withRollback(async (tx) => {
       const { orderId } = await abandoned(tx);
       expect(
@@ -400,11 +529,41 @@ describeDb('결제 확인 저장 (실제 DB)', () => {
       await recordOrderOutcome(tx, failed.orderId, reallyFailed);
       expect(
         await recordOrderOutcome(tx, failed.orderId, { ...reallyFailed, failureCode: 'Y' }),
-      ).toBe(false);
-      const outcome = await confirmPaidOrder(tx, { orderId: failed.orderId, ...paidAt(3) });
-      expect(outcome.ok).toBe(false);
-      const [still] = await tx.select().from(orders).where(eq(orders.id, failed.orderId));
-      expect(still).toMatchObject({ status: 'failed', failureCode: 'X' });
+      ).toBe(true);
+      const [again] = await tx.select().from(orders).where(eq(orders.id, failed.orderId));
+      expect(again).toMatchObject({ status: 'failed', failureCode: 'Y' });
+    });
+  });
+
+  it('결제사 실패로 적힌 주문이 같은 번호로 결제되면 결제 대기처럼 확정하고, 홀딩이 끝났으면 자동 취소로 넘긴다(#1023 서-5)', async () => {
+    const failedOnce = async (tx: TestTx) => {
+      const held = await heldAndOrdered(tx);
+      await recordOrderOutcome(tx, held.orderId, {
+        status: 'failed',
+        pgStatus: 'FAILED',
+        failureCode: 'REJECT_CARD_COMPANY',
+        failureMessage: '카드 한도 초과',
+      });
+      return held;
+    };
+    await withRollback(async (tx) => {
+      const { orderId } = await failedOnce(tx);
+      expect((await confirmPaidOrder(tx, { orderId, ...paidAt(3) })).ok).toBe(true);
+      const [confirmed] = await tx.select().from(orders).where(eq(orders.id, orderId));
+      expect(confirmed).toMatchObject({
+        status: 'confirmed',
+        failureCode: null,
+        failureMessage: null,
+      });
+    });
+    await withRollback(async (tx) => {
+      const { orderId } = await failedOnce(tx);
+      expect(await confirmPaidOrder(tx, { orderId, ...paidAt(11) })).toEqual({
+        ok: false,
+        code: 'HOLD_EXPIRED',
+      });
+      const [paid] = await tx.select().from(orders).where(eq(orders.id, orderId));
+      expect(paid).toMatchObject({ status: 'paid', failureCode: 'HOLD_EXPIRED' });
     });
   });
 

@@ -50,6 +50,7 @@ const SWITCHABLE = {
     'HOLD_EXPIRED',
     'AMOUNT_MISMATCH',
     'SLOT_SOLD',
+    'ALREADY_RESERVED',
   ],
 } as const satisfies Record<string, readonly string[]>;
 

@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,11 +12,14 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { ExtraOption } from '@/db/schema/shops';
 import { formatWon } from '@/lib/format';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 import { NO_SHOW_PENALTY_RATE, OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
 import { recordVisitAsAdmin, reverseNoShowAsAdmin } from '@/server/visits/admin-visit';
+
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 
 type VisitActionKind = 'visited' | 'no_show' | 'reverse';
 
@@ -68,7 +70,7 @@ export function VisitAction({
   /** 답을 기다리는 옵션 환불 신청(S-111 ③)의 옵션 id. 이 값이 바뀌면 부르는 쪽이 key로 창을 새로 만든다 */
   requestedOptionIds?: readonly string[];
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const fieldId = useId();
   const reasonId = `${fieldId}-reason`;
   const text = TEXT[kind];
@@ -116,9 +118,9 @@ export function VisitAction({
         setReason('');
         setRejectReason('');
         setSkipped(requestedOptionIds);
-        router.refresh();
+        await refresh();
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }
@@ -129,7 +131,7 @@ export function VisitAction({
     setError(null);
     if (outdated) {
       setOutdated(false);
-      router.refresh();
+      void refresh();
     }
   }
 

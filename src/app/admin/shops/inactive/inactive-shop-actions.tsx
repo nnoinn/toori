@@ -1,7 +1,6 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
+import { useId, useRef, useState, useTransition } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { Result } from '@/lib/result';
 import {
   markShopContacted,
@@ -21,6 +21,8 @@ import {
 } from '@/server/admin/inactive-shops';
 import { ADMIN_REASON_LIMIT, INACTIVE_SHOP_DAYS } from '@/server/policy/admin';
 
+import { type SendTicket, sendTicketFor } from '../../notify/send-ticket';
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 import { DEFAULT_NOTICE_CHOICE, type NoticeChoice, NoticeFields } from './notice-fields';
 
 type Kind = 'notice' | 'contact';
@@ -52,7 +54,7 @@ export function InactiveShopAction({
   shopId: string;
   shopName: string;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const memoId = useId();
   const text = TEXT[kind];
   const [open, setOpen] = useState(false);
@@ -60,11 +62,12 @@ export function InactiveShopAction({
   const [notice, setNotice] = useState<NoticeChoice>(DEFAULT_NOTICE_CHOICE);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const ticket = useRef<SendTicket | null>(null);
 
   function run(): Promise<Result<unknown>> {
-    return kind === 'notice'
-      ? sendInactiveShopNotice({ shopId, notice })
-      : markShopContacted({ shopId, memo });
+    if (kind !== 'notice') return markShopContacted({ shopId, memo });
+    ticket.current = sendTicketFor(ticket.current, notice);
+    return sendInactiveShopNotice({ shopId, notice, sendId: ticket.current.sendId });
   }
 
   function submit() {
@@ -76,12 +79,18 @@ export function InactiveShopAction({
           setError(result.error.message);
           return;
         }
+        ticket.current = null;
         setOpen(false);
         setMemo('');
         setNotice(DEFAULT_NOTICE_CHOICE);
-        router.refresh();
+        await refresh();
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        // [연락함]은 다시 누르면 기록이 한 줄 더 남아서 '다시 시도'를 권하는 이 안내를 쓰지 않는다
+        setError(
+          kind === 'notice'
+            ? RESULT_UNKNOWN_MESSAGE
+            : '처리하지 못했어요. 잠시 후 다시 시도해 주세요.',
+        );
       }
     });
   }
@@ -158,13 +167,14 @@ export function InactiveShopBulkNotice({
   onSent,
 }: {
   shops: { shopId: string; name: string; noticedRecently: boolean }[];
-  onSent: (summary: { sent: number; failed: number }) => void;
+  onSent: (summary: { sent: number; failed: number; already: number }) => void;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState<NoticeChoice>(DEFAULT_NOTICE_CHOICE);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const ticket = useRef<SendTicket | null>(null);
   const count = shops.length;
   const recent = shops.filter((shop) => shop.noticedRecently).length;
   const names = shops
@@ -175,22 +185,27 @@ export function InactiveShopBulkNotice({
 
   function submit() {
     setError(null);
+    // 번호는 알림 내용으로만 정한다. 결과를 못 받고 고른 샵을 바꿔 다시 보내도 이미 받은 원장님에게는 가지 않는다
+    ticket.current = sendTicketFor(ticket.current, notice);
+    const { sendId } = ticket.current;
     startTransition(async () => {
       try {
         const result = await sendInactiveShopNotices({
           shopIds: shops.map((shop) => shop.shopId),
           notice,
+          sendId,
         });
         if (!result.ok) {
           setError(result.error.message);
           return;
         }
+        ticket.current = null;
         setOpen(false);
         setNotice(DEFAULT_NOTICE_CHOICE);
         onSent(result.data);
-        router.refresh();
+        await refresh();
       } catch {
-        setError('보내지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }

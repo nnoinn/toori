@@ -5,12 +5,14 @@ import { afterAll, expect, it } from 'vitest';
 
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import {
+  menus,
   owners,
   shopActions,
   shopInvites,
   shopMembers,
   shops,
   slots,
+  slotWindowMenus,
   slotWindows,
 } from '@/db/schema';
 import { recordShopActions, type ShopActionEntry } from '@/server/shop-actions';
@@ -141,6 +143,92 @@ describeDb('운영자 샵 상세의 샵 작업 기록 (S-415, 실제 DB)', () =>
       expect((await selectShopActions(tx, other.owner.shopId, 1)).rows).toMatchObject([
         { action: 'shop.update', actorName: '테스트 원장', actorRole: 'owner' },
       ]);
+    });
+  });
+
+  it('시간대 할인율을 고친 기록은 바꾼 서비스를 그 시간대에 올린 이름으로 보여 주고, 다른 샵 시간대의 이름은 읽지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const { shop, owner } = await openShop(tx);
+      const other = await openShop(tx);
+      const minji = await createTestDesigner(tx, shop.shopId, '민지');
+      const [perm] = await tx
+        .insert(menus)
+        .values({
+          shopId: shop.shopId,
+          serviceType: 'perm',
+          name: '펌',
+          listPrice: 80_000,
+          durationMinutes: 90,
+          sortOrder: 1,
+        })
+        .returning({ id: menus.id });
+      const openWindow = async (
+        at: typeof shop,
+        startAt: string,
+        endAt: string,
+        services: {
+          menuId: string;
+          menuName: string;
+          designerName?: string;
+          designerId?: string;
+        }[],
+      ) => {
+        const [window] = await tx
+          .insert(slotWindows)
+          .values({
+            shopId: at.shopId,
+            createdBy: at.createdBy,
+            startAt: kst(startAt),
+            endAt: kst(endAt),
+            publishAt: kst('08:00'),
+            status: 'published',
+          })
+          .returning({ id: slotWindows.id });
+        await tx.insert(slotWindowMenus).values(
+          services.map((service) => ({
+            windowId: window.id,
+            serviceType: 'cut' as const,
+            listPrice: 30_000,
+            durationMinutes: 60,
+            discountRate: 30,
+            salePrice: 21_000,
+            ...service,
+          })),
+        );
+        return window.id;
+      };
+      const cut = { menuId: shop.menuId, designerName: '민지', designerId: minji };
+      const first = await openWindow(shop, '10:00', '12:00', [
+        { ...cut, menuName: '여성 커트' },
+        { menuId: perm.id, menuName: '디지털 펌' },
+      ]);
+      // 같은 메뉴를 다른 이름일 때 올린 시간대
+      const second = await openWindow(shop, '15:00', '18:00', [
+        { ...cut, menuName: '레이어드 커트' },
+      ]);
+      const foreign = await openWindow(other.shop, '10:00', '12:00', [
+        { menuId: other.shop.menuId, menuName: '다른 샵 커트' },
+      ]);
+
+      const update = (targetId: string, menuIds: string[]): ShopActionEntry => ({
+        action: 'window.update',
+        targetId,
+        detail: { menuIds },
+      });
+      await recordShopActions(tx, owner, [
+        update(first, [perm.id, shop.menuId]),
+        update(second, [shop.menuId]),
+        update(foreign, [other.shop.menuId]),
+      ]);
+
+      const { rows } = await selectShopActions(tx, shop.shopId, 1);
+      expect(new Map(rows.map((row) => [row.targetId, row.detailText]))).toEqual(
+        new Map([
+          [first, '할인율을 바꾼 서비스: 디지털 펌, 여성 커트(민지)'],
+          [second, '할인율을 바꾼 서비스: 레이어드 커트(민지)'],
+          [foreign, '할인율을 바꾼 서비스 1개'],
+        ]),
+      );
     });
   });
 

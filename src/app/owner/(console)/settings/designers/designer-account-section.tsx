@@ -5,7 +5,6 @@
 // 링크 주소는 만든 직후에만 받을 수 있어서(서버는 원래 값을 남기지 않는다, #899) 만들자마자 복사하고 창에 보여 준다(12/19 nnoinn).
 // 연결된 계정마다 '매니저' 스위치와 [내보내기](#898 ③). 디자이너가 없는 매니저는 스위치를 잠그고 내보내기를 안내한다.
 import { useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 import { Copy, Link2, Share2, UserPlus } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -19,6 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { formatKst } from '@/lib/time';
 import type { DesignerHideCounts } from '@/server/designers/hide';
 import type { ShopMembersView } from '@/server/members/invite-store';
@@ -60,7 +60,7 @@ export function DesignerAccountSection({
   designers: { id: string; name: string }[];
   view: ShopMembersView;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [target, setTarget] = useState<Target | null>(null);
   const [removing, setRemoving] = useState<Member | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +78,7 @@ export function DesignerAccountSection({
     startTransition(async () => {
       const result = await cancelShopInvite(shopId, inviteId);
       if (!result.ok) setError(result.error.message);
-      router.refresh();
+      await refresh();
     });
   }
 
@@ -89,7 +89,7 @@ export function DesignerAccountSection({
       const result = await setMemberManager(shopId, member.memberId, isManager);
       if (result.ok) setNotice(managerChangedNotice(member.name, isManager));
       else setError(result.error.message);
-      router.refresh();
+      await refresh();
     });
   }
 
@@ -102,7 +102,7 @@ export function DesignerAccountSection({
         hidden && member.designer ? { designerName: member.designer.name, counts: hidden } : null,
       ),
     );
-    router.refresh();
+    void refresh();
   }
 
   return (
@@ -194,7 +194,7 @@ export function DesignerAccountSection({
           shopId={shopId}
           target={target}
           onClose={() => setTarget(null)}
-          onCreated={() => router.refresh()}
+          onCreated={() => void refresh()}
         />
       ) : null}
     </Card>

@@ -132,6 +132,29 @@ test('조건을 만들고 고치고 지운다. 모두 상관없음이면 저장�
   await expect(page.getByText('아직 만든 조건이 없어요')).toBeVisible();
 });
 
+test('조건을 고르다가 다른 화면에 갔다 와도 고르던 것이 그대로 있다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signInAs(context, CUSTOMER, baseURL!);
+  await page.goto('/me/alert-conditions');
+  await page.getByRole('button', { name: '조건 더하기' }).click();
+  const editor = page.getByRole('region', { name: '새 조건' });
+  await editor.getByRole('button', { name: '미용실' }).click();
+  await expect(editor).toContainText('이렇게 받아요 · 미용실');
+
+  // 메뉴로 내 정보에 갔다가 '조건 알림' 줄로 돌아온다
+  await page
+    .getByRole('navigation', { name: '고객 메뉴' })
+    .getByRole('link', { name: '내 정보' })
+    .click();
+  await expect(page).toHaveURL(/\/me$/);
+  await page.getByRole('link', { name: /조건 알림/ }).click();
+  await expect(page).toHaveURL(/\/me\/alert-conditions$/);
+  await expect(editor).toContainText('이렇게 받아요 · 미용실');
+});
+
 test('조건을 5개 만들었으면 더 만들 수 없다', async ({ page, context, baseURL }) => {
   await withDb(async (sql) => {
     await sql`

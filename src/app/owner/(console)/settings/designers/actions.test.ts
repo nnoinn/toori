@@ -66,12 +66,14 @@ vi.mock('./add-flow-store', () => ({
     category: string,
     designerId: string,
     picks: unknown,
+    ownerProfile: unknown,
   ) => {
     state.services.push({
       shopId,
       category,
       designerId,
       picks,
+      ownerProfile,
       inTransaction: state.inTransaction,
     });
     return state.servicesResult;
@@ -536,8 +538,24 @@ describe('디자이너 더하기 흐름: 서비스 고르기 (S-414)', () => {
   it('고른 서비스를 한 트랜잭션에서 저장하고 개수를 돌려준다', async () => {
     expect(await saveDesignerServices(SHOP, DESIGNER_ID, picks)).toEqual(ok({ count: 2 }));
     expect(state.services).toEqual([
-      { shopId: SHOP, category: 'hair', designerId: DESIGNER_ID, picks, inTransaction: true },
+      {
+        shopId: SHOP,
+        category: 'hair',
+        designerId: DESIGNER_ID,
+        picks,
+        ownerProfile: false,
+        inTransaction: true,
+      },
     ]);
+  });
+
+  it('원장님 프로필로 연 흐름만 정하지 않음 메뉴를 옮기게 넘긴다. true가 아닌 값은 모두 옮기지 않는다', async () => {
+    for (const ownerProfile of [true, false, undefined, 'true', 1]) {
+      await saveDesignerServices(SHOP, DESIGNER_ID, picks, ownerProfile);
+    }
+    expect(
+      state.services.map((saved) => (saved as { ownerProfile: unknown }).ownerProfile),
+    ).toEqual([true, false, false, false, false]);
   });
 
   it('고른 서비스가 없거나 같은 메뉴가 두 번이거나 id 모양이 아니면 저장하지 않는다', async () => {

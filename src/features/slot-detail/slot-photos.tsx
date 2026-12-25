@@ -4,10 +4,9 @@ import { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { PhotoImage } from '@/components/ui/photo-image';
 
 import { photoIndexAt } from '@/app/(customer)/(tabs)/slots/[slotId]/detail-format';
-
-import { PhotoImage } from './photo-image';
 
 const ARROW_CLASS = 'absolute top-1/2 hidden -translate-y-1/2 bg-background/80 md:inline-flex';
 

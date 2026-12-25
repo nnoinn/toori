@@ -38,10 +38,10 @@ import {
   decodeConsentNotices,
   encodeConsentNotices,
 } from './consent-notice';
-import { getSessionUser } from './current-account';
+import { checkSessionUser } from './current-account';
 import { CUSTOMER_NAME_MESSAGES, customerNameSchema } from './customer-name';
 import { DEFAULT_NEXT } from './paths';
-import { AUTH_ERRORS, requireCustomer } from './require';
+import { requireCustomer, requireSessionUser } from './require';
 
 const createSchema = z.object({
   agreements: z.object({
@@ -102,8 +102,9 @@ export async function createCustomerAccount(input: {
       : fail('INVALID_INPUT', CUSTOMER_NAME_MESSAGES.TOO_LONG);
   }
   const name = checkedName.data;
-  const user = await getSessionUser();
-  if (!user) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireSessionUser();
+  if (!signedIn.ok) return signedIn;
+  const user = signedIn.data;
 
   const nickname = user.name ?? DEFAULT_CUSTOMER_NICKNAME;
   const now = await getRequestNow();
@@ -143,9 +144,10 @@ async function takeNotices(): Promise<ConsentNotice[]> {
   const store = await cookies();
   const value = store.get(CONSENT_NOTICE_COOKIE)?.value;
   if (value === undefined) return [];
+  const { user, unchecked } = await checkSessionUser();
+  // 누구인지 확인하지 못했으면(3-1 공-6) 지우지 않고 다음 화면에서 보여 준다
+  if (unchecked) return [];
   store.delete(CONSENT_NOTICE_COOKIE);
-
-  const user = await getSessionUser();
   return user ? decodeConsentNotices(value, user.userId) : [];
 }
 

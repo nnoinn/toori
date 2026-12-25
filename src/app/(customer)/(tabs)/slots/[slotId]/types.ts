@@ -10,9 +10,10 @@ import type { DesignerProfile } from '@/features/designer-profile/types';
  * - available: 게시중이고 홀딩 없음
  * - onHold: 다른 고객이 결제 중(C-404)
  * - mine: 내가 홀딩 중(#57 답: 본인용 표시)
+ * - tooSoon: 팔리지 않았지만 시작 20분 전이 지나 새 예약을 받지 않음(HOLD-15, #931)
  * - closed: 예약됨·마감·취소·완료 등 더는 예약할 수 없음
  */
-export type SlotAvailability = 'available' | 'onHold' | 'mine' | 'closed';
+export type SlotAvailability = 'available' | 'onHold' | 'mine' | 'tooSoon' | 'closed';
 
 export type SlotDetail = {
   slotId: string;

@@ -10,20 +10,23 @@
 import { useRef, useState, useTransition } from 'react';
 import { unstable_rethrow, useRouter } from 'next/navigation';
 
+import { BackButton } from '@/components/ui/back-button';
 import { Button } from '@/components/ui/button';
 import type { GeocodeCandidate } from '@/features/map/geocode';
 import { SITE_NAME } from '@/lib/site';
 import { createOwnerAccount, type CreateOwnerAccountInput } from '@/server/auth/owner-account';
+import { OWNER_START_PATH } from '@/server/auth/paths';
 
 import { REVIEW_RESULT_NOTICE } from '../business-fields';
 import { PayoutConfirmDialog, payoutKey } from '../payout-confirm-dialog';
 import { uploadBusinessDoc } from './business-doc';
 import { clearJoinPending, markJoinPending } from './joined-notice';
 import {
-  EMPTY_OWNER_JOIN_FORM,
+  joinTitle,
   OWNER_JOIN_FIELD_ORDER,
   type OwnerJoinFieldErrors,
   type OwnerJoinForm as OwnerJoinFormValues,
+  ownerJoinStart,
   validateOwnerJoin,
 } from './owner-join';
 import {
@@ -38,9 +41,16 @@ import {
 
 const JOIN_FAILED_MESSAGE = '입점 신청을 하지 못했어요. 잠시 후 다시 시도해 주세요.';
 
-export function OwnerJoinForm({ today }: { today: string }) {
+export function OwnerJoinForm({
+  today,
+  profile = null,
+}: {
+  today: string;
+  /** 샵이 없는 원장님 쪽 계정이면 지금 이름·번호(readOwnerProfile). 처음 가입하는 원장님은 null */
+  profile?: { name: string; phone: string } | null;
+}) {
   const router = useRouter();
-  const [form, setForm] = useState<OwnerJoinFormValues>(EMPTY_OWNER_JOIN_FORM);
+  const [form, setForm] = useState<OwnerJoinFormValues>(() => ownerJoinStart(profile));
   const [errors, setErrors] = useState<OwnerJoinFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -188,7 +198,10 @@ export function OwnerJoinForm({ today }: { today: string }) {
       }}
     >
       <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-bold">원장님 가입·입점 신청</h1>
+        <div className="flex items-center gap-2">
+          {profile ? <BackButton fallbackHref={OWNER_START_PATH} /> : null}
+          <h1 className="text-2xl font-bold">{joinTitle(profile !== null)}</h1>
+        </div>
         <p className="text-sm text-muted-foreground">
           입점 심사와 정산에 꼭 필요한 정보만 받아요. 영업시간·사진·메뉴는 승인을 기다리는 동안 매장
           설정에서 입력하면 돼요.

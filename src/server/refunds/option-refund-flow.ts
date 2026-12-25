@@ -12,7 +12,6 @@ import 'server-only';
 
 import type { getDb } from '@/db';
 import { notifyOptionSkippedRefund } from '@/server/notifications/alerts';
-import { ORDER_SWEEP_BATCH, STALE_CANCEL_MINUTES } from '@/server/policy';
 
 import {
   finishOptionRefund,
@@ -28,6 +27,7 @@ import {
   refundPayment,
   skipsPortOne,
 } from './refund-payment';
+import { staleRefundTurn } from './sweep-turn';
 
 type Db = ReturnType<typeof getDb>;
 
@@ -168,14 +168,14 @@ export type OptionRefundSweepSummary = { checked: number; finished: number; left
 
 /**
  * 진행 중으로 남은 옵션 환불을 정리한다(예약 작업 payments-sweep이 고객 취소 정리와 같이 부른다, sweep-cancels.ts).
- * 한 번에 ORDER_SWEEP_BATCH건까지, 한 건이 실패해도 나머지는 계속한다
+ * 한 번에 ORDER_SWEEP_BATCH건까지(더 쌓였으면 실행마다 다음 묶음, sweep-turn.ts), 한 건이 실패해도 나머지는 계속한다
  */
 export async function sweepStaleOptionRefunds(
   db: Db,
   now: Date,
 ): Promise<OptionRefundSweepSummary> {
-  const requestedBefore = new Date(now.getTime() - STALE_CANCEL_MINUTES * 60 * 1000);
-  const stale = await readStaleOptionRefunds(db, { requestedBefore, limit: ORDER_SWEEP_BATCH });
+  const turn = await staleRefundTurn(db, { reasons: ['option_skipped'], now });
+  const stale = await readStaleOptionRefunds(db, turn);
   const summary: OptionRefundSweepSummary = { checked: stale.length, finished: 0, left: 0 };
   for (const target of stale) {
     try {

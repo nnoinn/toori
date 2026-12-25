@@ -9,22 +9,38 @@ import type { getDb } from '@/db';
 const state = vi.hoisted(() => ({
   stale: [] as { reservationId: string }[],
   reads: [] as unknown[],
+  counts: [] as unknown[],
+  settled: [] as string[],
   results: {} as Record<string, string | Error>,
   voids: { checked: 0, finished: 0, cleared: 0, left: 0 },
   options: { checked: 0, finished: 0, left: 0 },
 }));
 
-vi.mock('@/server/policy', () => ({ ORDER_SWEEP_BATCH: 20, STALE_CANCEL_MINUTES: 5 }));
+vi.mock('@/server/policy', () => ({
+  ORDER_SWEEP_BATCH: 20,
+  PAYMENTS_SWEEP_MINUTES: 10,
+  STALE_CANCEL_MINUTES: 5,
+}));
 vi.mock('./refund-store', () => ({
+  CANCEL_REFUND_REASONS: ['customer_cancel', 'agreed_cancel', 'owner_fault'],
   readStaleCancels: async (_db: unknown, input: unknown) => {
     state.reads.push(input);
-    return state.stale;
+    const { limit, offset = 0 } = input as { limit: number; offset?: number };
+    return state.stale.slice(offset, offset + limit);
+  },
+}));
+// 쌓인 수만 가짜로 주고, 이번에 볼 차례는 진짜 규칙(sweep-turn.ts)으로 정한다
+vi.mock('./sweep-turn-store', () => ({
+  countStaleRefunds: async (_db: unknown, input: unknown) => {
+    state.counts.push(input);
+    return state.stale.length;
   },
 }));
 vi.mock('./void-flow', () => ({ sweepStaleVoids: async () => state.voids }));
 vi.mock('./option-refund-flow', () => ({ sweepStaleOptionRefunds: async () => state.options }));
 vi.mock('./finish-cancel', () => ({
   settleRequestedCancel: async (_db: unknown, request: { reservationId: string }) => {
+    state.settled.push(request.reservationId);
     const result = state.results[request.reservationId];
     if (result instanceof Error) throw result;
     return result;
@@ -39,6 +55,8 @@ const NOW = new Date('2026-11-04T00:20:00.000Z');
 beforeEach(() => {
   state.stale = [];
   state.reads = [];
+  state.counts = [];
+  state.settled = [];
   state.results = {};
   state.voids = { checked: 0, finished: 0, cleared: 0, left: 0 };
   state.options = { checked: 0, finished: 0, left: 0 };
@@ -57,8 +75,26 @@ it('5분 넘은 진행 중 취소를 20건까지 읽는다', async () => {
     left: 0,
   });
   expect(state.reads).toEqual([
-    { requestedBefore: new Date('2026-11-04T00:15:00.000Z'), limit: 20 },
+    { requestedBefore: new Date('2026-11-04T00:15:00.000Z'), limit: 20, offset: 0 },
   ]);
+  expect(state.counts).toEqual([
+    {
+      reasons: ['customer_cancel', 'agreed_cancel', 'owner_fault'],
+      requestedBefore: new Date('2026-11-04T00:15:00.000Z'),
+    },
+  ]);
+});
+
+it('못 끝내는 취소가 20건 쌓여도 그 뒤의 취소는 다음 실행이 끝낸다(#1023 서-6)', async () => {
+  const stuck = Array.from({ length: 20 }, (_, index) => `stuck-${index + 1}`);
+  state.stale = [...stuck, 'new'].map((reservationId) => ({ reservationId }));
+  state.results = { ...Object.fromEntries(stuck.map((id) => [id, 'left'])), new: 'finished' };
+  await sweepStaleCancels(db, NOW);
+  await sweepStaleCancels(db, new Date(NOW.getTime() + 10 * 60 * 1000));
+  expect(state.settled).toContain('new');
+  // 오래된 것도 계속 본다
+  expect(state.settled).toEqual(expect.arrayContaining(stuck));
+  expect(state.settled).toHaveLength(40);
 });
 
 it('결과를 세고, 한 건이 실패해도 나머지를 계속한다', async () => {

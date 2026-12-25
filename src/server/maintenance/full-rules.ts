@@ -23,20 +23,24 @@ export function isApiPath(pathname: string): boolean {
  * 전체 점검 때 이 요청에 무엇으로 답할지.
  * - open: 평소처럼 지나간다
  * - page: 점검 안내 화면(사람이 주소를 열었다)
- * - json: 문구만 담은 503(서버 API, 화면에서 부른 서버 함수). 코드가 받는 답이라 안내 화면을 보내지 않는다
+ * - json: 문구만 담은 503(서버 API). 코드가 받는 답이라 안내 화면을 보내지 않는다
+ * - text: 글자로만 된 503(화면에서 부른 서버 함수). Next.js가 text/plain 답의 글자만 부른 화면에 넘긴다(#1053)
  */
-export type FullMaintenanceAnswer = 'open' | 'page' | 'json';
+export type FullMaintenanceAnswer = 'open' | 'page' | 'json' | 'text';
 
 export function fullMaintenanceAnswer({
   pathname,
   search,
   method,
   accept,
+  serverAction,
 }: {
   pathname: string;
   search: string;
   method: string;
   accept: string | null;
+  /** 화면에서 부른 서버 함수인지(next-action 머리글) */
+  serverAction: boolean;
 }): FullMaintenanceAnswer {
   if (under(pathname, DEFAULT_NEXT.admin)) return 'open';
   if (pathname === NAVER_USERINFO || OUTSIDE_PROXY.some((base) => under(pathname, base))) {
@@ -45,7 +49,7 @@ export function fullMaintenanceAnswer({
   // 로그인을 마치고 돌아오는 주소는 하나라서, 운영자 입구에서 시작한 로그인만 통과시킨다
   if (pathname === AUTH_CALLBACK && loginModeOf(search) === 'admin') return 'open';
 
-  if (method !== 'GET' && method !== 'HEAD') return 'json';
+  if (method !== 'GET' && method !== 'HEAD') return serverAction ? 'text' : 'json';
   // 로그인 처리·광고 누르기처럼 브라우저가 주소로 여는 API는 글자 대신 안내 화면을 보여 준다
   const opensInBrowser = accept?.includes('text/html') ?? false;
   return isApiPath(pathname) && !opensInBrowser ? 'json' : 'page';

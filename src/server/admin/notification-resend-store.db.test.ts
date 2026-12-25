@@ -6,6 +6,8 @@ import { afterAll, expect, it } from 'vitest';
 
 import type { getDb } from '@/db';
 import { notifications } from '@/db/schema';
+import { sendingMark } from '@/server/notifications/push-sending';
+import { markPushSent } from '@/server/notifications/push-sending-store';
 
 import { createTestUser } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
@@ -18,6 +20,7 @@ import {
 type Tx = Parameters<Parameters<typeof withRollback>[0]>[0];
 type Db = ReturnType<typeof getDb>;
 
+const NOW = new Date('2026-12-25T15:00:00+09:00');
 let seq = 0;
 
 async function addNotification(tx: Tx, userId: string, status: string): Promise<string> {
@@ -41,29 +44,47 @@ async function addNotification(tx: Tx, userId: string, status: string): Promise<
 describeDb('알림 다시 보내기 저장 (실제 DB)', () => {
   afterAll(closeTestDb);
 
-  it('보내지 못함·기기 없음인 알림만 한 번 자리를 잡고(sent, 이유 지움), 이미 보낸 알림은 잡지 않는다', async () => {
+  it('보내지 못함·기기 없음인 알림만 한 번 자리를 잡고(보내는 중 표시), 이미 보낸 알림은 잡지 않는다. 받은 뒤에만 sent가 된다', async () => {
     await withRollback(async (tx) => {
       const db = tx as unknown as Db;
       const userId = await createTestUser(tx);
       const failed = await addNotification(tx, userId, 'failed');
       const noDevice = await addNotification(tx, userId, 'no_device');
       const sent = await addNotification(tx, userId, 'sent');
+      const stateOf = async (id: string) => {
+        const [row] = await tx
+          .select({ status: notifications.status, error: notifications.error })
+          .from(notifications)
+          .where(eq(notifications.id, id));
+        return row;
+      };
 
-      expect(await claimNotificationResend(db, failed)).toBe(true);
-      expect(await claimNotificationResend(db, failed)).toBe(false);
-      expect(await claimNotificationResend(db, noDevice)).toBe(true);
-      expect(await claimNotificationResend(db, sent)).toBe(false);
+      expect(await claimNotificationResend(db, failed, NOW)).toBe(true);
+      expect(await claimNotificationResend(db, failed, NOW)).toBe(false);
+      expect(await claimNotificationResend(db, noDevice, NOW)).toBe(true);
+      expect(await claimNotificationResend(db, sent, NOW)).toBe(false);
+      expect(await stateOf(noDevice)).toEqual({ status: 'failed', error: sendingMark(NOW) });
       expect(await readResendNotification(db, failed)).toMatchObject({
-        status: 'sent',
+        status: 'failed',
         userId,
         accountType: 'customer',
         payload: { title: '예약이 확정됐어요' },
       });
-      const [row] = await tx
-        .select({ error: notifications.error })
-        .from(notifications)
-        .where(eq(notifications.id, failed));
-      expect(row.error).toBeNull();
+      await markPushSent(db, failed);
+      expect(await stateOf(failed)).toEqual({ status: 'sent', error: null });
+      // 다른 알림은 그대로다
+      expect(await stateOf(noDevice)).toMatchObject({ status: 'failed' });
+    });
+  });
+
+  it('보내기 시작하고 10분이 되기 전에는 다시 보낼 수 없고, 10분이 지나도 결과가 없으면 다시 보낼 수 있다(#1023 서-12)', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const id = await addNotification(tx, await createTestUser(tx), 'failed');
+      expect(await claimNotificationResend(db, id, NOW)).toBe(true);
+      const after = (ms: number) => new Date(NOW.getTime() + ms);
+      expect(await claimNotificationResend(db, id, after(10 * 60_000 - 1))).toBe(false);
+      expect(await claimNotificationResend(db, id, after(10 * 60_000))).toBe(true);
     });
   });
 
@@ -72,7 +93,7 @@ describeDb('알림 다시 보내기 저장 (실제 DB)', () => {
       const db = tx as unknown as Db;
       const userId = await createTestUser(tx);
       const id = await addNotification(tx, userId, 'no_device');
-      await claimNotificationResend(db, id);
+      await claimNotificationResend(db, id, NOW);
       await markResendFailed(db, id, 'expired,failed');
       expect(await readResendNotification(db, id)).toMatchObject({ status: 'failed' });
       const [row] = await tx

@@ -57,6 +57,30 @@ export function inquiryPhotoPick<T>(
   return { take: picked.slice(0, room), overflow: Math.max(0, picked.length - room) };
 }
 
+/** 문의 사진의 크기 기준(px). 캡처 속 글자를 운영자가 읽을 수 있어야 한다(#1054) */
+const INQUIRY_PHOTO_SIZE = {
+  /** 보통 사진은 긴 변을 여기까지 줄인다(샵 사진과 같다) */
+  longSide: 1600,
+  /** 세로로 긴 캡처는 짧은 변이 이보다 작아지지 않게 덜 줄인다 */
+  shortSide: 800,
+  /** 덜 줄여도 넘지 않는 크기. 아이폰 브라우저가 그릴 수 있는 넓이(약 1,677만)와 올릴 수 있는 파일 크기보다 작게 둔다 */
+  maxPixels: 10_000_000,
+  maxSide: 16_000,
+} as const;
+
+/** 문의 사진을 줄일 크기. 비율은 그대로고 키우지 않는다. 예: 4000×3000 → 1600×1200, 1080×14000 캡처 → 800×10370 */
+export function fitInquiryPhoto(width: number, height: number): { width: number; height: number } {
+  const { longSide, shortSide, maxPixels, maxSide } = INQUIRY_PHOTO_SIZE;
+  const long = Math.max(width, height);
+  const readable = Math.min(
+    shortSide / Math.min(width, height),
+    Math.sqrt(maxPixels / (width * height)),
+    maxSide / long,
+  );
+  const scale = Math.min(1, Math.max(longSide / long, readable));
+  return { width: Math.round(width * scale), height: Math.round(height * scale) };
+}
+
 export type InquiryFailureStep =
   | { kind: 'login' }
   | { kind: 'join' }

@@ -100,7 +100,7 @@ describeDb('회원 탈퇴 막는 이유 세기 (실제 DB)', () => {
         cancelActor: 'customer',
         cancelledAt: kst('2026-10-30T09:00:00'),
       });
-      // 쿠폰: 안 씀·기한 남음 하나만 센다(기한 지남, 쓴 쿠폰은 빼고)
+      // 쿠폰: 안 씀·기한 남음 하나만 센다(기한 지남, 쓴 쿠폰, 지난 탈퇴 때 없어진 쿠폰은 빼고)
       const coupon = (extra: Partial<typeof coupons.$inferInsert>) => ({
         customerId,
         amount: 3000,
@@ -115,6 +115,7 @@ describeDb('회원 탈퇴 막는 이유 세기 (실제 DB)', () => {
           coupon({}),
           coupon({ expiresAt: kst('2026-10-31T12:00:00') }),
           coupon({ usedOrderId: pending.order.id, usedAt: kst('2026-10-30T10:00:00') }),
+          coupon({ forfeitedAt: kst('2026-10-20T10:00:00') }),
         ]);
       // 지금 결제 중인 매물
       await tx.insert(slots).values(

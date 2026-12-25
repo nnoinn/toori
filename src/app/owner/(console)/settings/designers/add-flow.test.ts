@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { validateMenu } from '../menu/menu';
 import {
+  canMakeOwnerProfile,
   ownerProfileInput,
   parseServicePicks,
   serviceMenuInput,
@@ -46,14 +47,32 @@ describe('serviceRows: 서비스 고르기의 줄', () => {
     ]);
   });
 
-  it('그 이름의 정하지 않음 메뉴가 있으면 순서가 뒤여도 그 메뉴를 옮긴다', () => {
+  it('디자이너를 더할 때는 정하지 않음 메뉴도 옮기지 않고 그 이름의 첫 메뉴를 본뜬다(DESIGNER-17)', () => {
     const rows = serviceRows(
       [menu('a', '여성 커트', jisu), menu('b', '여성 커트', null), menu('c', '전체 염색', null)],
       DESIGNER,
     );
     expect(rows.map((row) => [row.menu.id, row.action, row.designerNames])).toEqual([
+      ['a', 'copy', ['지수', null]],
+      ['c', 'copy', [null]],
+    ]);
+  });
+
+  it('원장님 프로필이면 그 이름의 정하지 않음 메뉴가 순서가 뒤여도 그 메뉴를 옮기고, 없으면 본뜬다', () => {
+    const rows = serviceRows(
+      [
+        menu('a', '여성 커트', jisu),
+        menu('b', '여성 커트', null),
+        menu('c', '전체 염색', null),
+        menu('d', '디자인 펌', minho),
+      ],
+      DESIGNER,
+      true,
+    );
+    expect(rows.map((row) => [row.menu.id, row.action, row.designerNames])).toEqual([
       ['b', 'move', ['지수', null]],
       ['c', 'move', [null]],
+      ['d', 'copy', ['민호']],
     ]);
   });
 
@@ -154,5 +173,25 @@ describe('1인 샵 원장님 프로필', () => {
 describe('매물 올리기 바로가기', () => {
   it('매물 등록 화면을 이 디자이너가 골라진 채로 연다', () => {
     expect(slotFormHref(DESIGNER)).toBe(`/owner/slots/new?designer=${DESIGNER}`);
+  });
+});
+
+describe('canMakeOwnerProfile: [원장님 프로필 만들기]를 보여 줄지(DESIGNER-17)', () => {
+  const open = { hidden: false, designerId: null };
+  const taken = { hidden: false, designerId: JISU };
+
+  it('보이는 디자이너가 없으면 메뉴와 상관없이 보여 준다', () => {
+    expect(canMakeOwnerProfile([], [], '김원장')).toBe(true);
+    expect(canMakeOwnerProfile([taken], [], '김원장')).toBe(true);
+  });
+
+  it('디자이너가 있어도 보이는 정하지 않음 메뉴가 남아 있으면 보여 준다. 숨긴 메뉴는 세지 않는다', () => {
+    expect(canMakeOwnerProfile([taken, open], ['지수'], '김원장')).toBe(true);
+    expect(canMakeOwnerProfile([taken], ['지수'], '김원장')).toBe(false);
+    expect(canMakeOwnerProfile([taken, { ...open, hidden: true }], ['지수'], '김원장')).toBe(false);
+  });
+
+  it('원장님 계정과 이름이 같은 디자이너가 이미 있으면 보여 주지 않는다', () => {
+    expect(canMakeOwnerProfile([open], ['지수', '김원장'], ' 김원장 ')).toBe(false);
   });
 });

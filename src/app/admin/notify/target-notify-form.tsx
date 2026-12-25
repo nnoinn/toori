@@ -1,8 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -13,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { SHOP_CATEGORIES, type ShopCategory } from '@/server/policy/catalog';
 import { TARGET_NOTIFY_RECIPIENTS_MAX } from '@/server/policy/target-notify';
 import { previewTargetNotification, sendTargetNotification } from '@/server/target-notify/admin';
@@ -28,8 +28,10 @@ import {
 } from '@/server/target-notify/rules';
 
 import { sentSummaryText, targetNotifyHref } from './format';
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
 import { Chip, KindPicker, MessageFields, MessagePreview, SEND_FAILED } from './notify-fields';
 import type { RegionOption } from './queries';
+import { type SendTicket, sendTicketFor } from './send-ticket';
 
 type Account = { audience: TargetAudience; id: string; label: string };
 
@@ -49,7 +51,7 @@ export function TargetNotifyForm({
   regions: Record<TargetAudience, RegionOption[]>;
   account: Account | null;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [audience, setAudience] = useState<TargetAudience>(account?.audience ?? 'customer');
   const [kind, setKind] = useState<TargetKind>('info');
   const [regionCodes, setRegionCodes] = useState<string[]>([]);
@@ -62,6 +64,7 @@ export function TargetNotifyForm({
   const [done, setDone] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
+  const ticket = useRef<SendTicket | null>(null);
 
   const filter = {
     audience,
@@ -111,30 +114,32 @@ export function TargetNotifyForm({
   function send() {
     if (!preview) return;
     setError(null);
+    const notice = { ...filter, title, body, url };
+    ticket.current = sendTicketFor(ticket.current, notice);
+    const { sendId } = ticket.current;
     startTransition(async () => {
       try {
         const result = await sendTargetNotification({
-          ...filter,
-          title,
-          body,
-          url,
+          ...notice,
           expectedCount: preview.count,
+          sendId,
         });
         setConfirming(false);
         if (result.ok) {
+          ticket.current = null;
           setDone(sentSummaryText(result.data));
           setTitle('');
           setBody('');
           setUrl('');
           setPreview(null);
-          router.refresh();
+          await refresh();
         } else {
           setError(result.error.message);
           if (result.error.code === 'COUNT_CHANGED') setPreview(null);
         }
       } catch {
         setConfirming(false);
-        setError(SEND_FAILED);
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }

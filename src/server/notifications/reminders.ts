@@ -15,6 +15,7 @@ type Db = ReturnType<typeof getDb>;
 const EVENT = 'reservation.reminder';
 /** 한 번 실행에서 리마인드 종류마다 볼 예약 수. 남은 것은 다음 실행(5분 뒤)이 이어서 보낸다 */
 const REMINDER_BATCH = 200;
+const MINUTE_MS = 60_000;
 /** 동시에 보내는 수 */
 const SEND_CONCURRENCY = 10;
 
@@ -48,9 +49,10 @@ export async function sendDueReminders(
   const offsets = [...REMINDER_MINUTES_BEFORE].sort((a, b) => b - a);
   const summary: ReminderSummary = { due: 0, failed: 0 };
   for (const [index, minutes] of offsets.entries()) {
+    const nextMinutes = offsets[index + 1] ?? 0;
     const due = await readDueReminders(db, {
       minutes,
-      nextMinutes: offsets[index + 1] ?? 0,
+      nextMinutes,
       now,
       missedUntil,
       limit: REMINDER_BATCH,
@@ -66,6 +68,8 @@ export async function sendDueReminders(
             dedupeKey: reminderDedupeKey(minutes, reminder.reservationId),
             ...reminderMessage(minutes, reminder),
             url: `/reservations/${reminder.reservationId}`,
+            // 폰이 꺼져 있다가 늦게 켜져도 다음 리마인드 때(마지막은 예약 시작)가 지났으면 오지 않는다(#1023 서-10)
+            expiresAt: new Date(reminder.startAt.getTime() - nextMinutes * MINUTE_MS),
           }),
         ),
       );

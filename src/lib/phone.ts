@@ -28,14 +28,27 @@ const PHONE_RULES: { kind: PhoneKind; head: RegExp; restLengths: number[] }[] = 
 const REPRESENTATIVE_NUMBER = /^1[568]\d{6}$/;
 const REPRESENTATIVE_HEAD = /^1[568]\d{2}/;
 
+/** 나라 번호까지 적은 가장 짧은 번호(+82 2-123-4567)의 숫자 수 */
+const COUNTRY_CODE_MIN_DIGITS = 10;
+
 /**
- * 입력한 번호를 하이픈 넣은 모양으로 바꾼다. 하이픈·공백은 있어도 없어도 된다. 번호 모양이 아니면 null.
+ * 숫자 앞의 나라 번호 82를 0으로 바꾼다(#1054). 폰이나 브라우저가 "+82 10-…"으로 채우거나 연락처에서 붙여 넣을 수 있다.
+ * "+82 010-…"처럼 0까지 적은 것도 같은 번호가 된다. 짧으면 그대로 둔다. 031-8212-3456에서 031만 지웠을 때 남은 82는 나라 번호가 아니다
+ */
+function dropCountryCode(digits: string): string {
+  if (!digits.startsWith('82') || digits.length < COUNTRY_CODE_MIN_DIGITS) return digits;
+  return `0${digits.slice(2).replace(/^0/, '')}`;
+}
+
+/**
+ * 입력한 번호를 하이픈 넣은 모양으로 바꾼다. 하이픈·공백은 있어도 없어도 되고, 앞의 나라 번호(+82)는 0으로 바꾼다.
+ * 번호 모양이 아니면 null.
  * 예: normalizePhone('01012345678', 'mobile') → '010-1234-5678', normalizePhone('0311234567') → '031-123-4567',
  * normalizePhone('050712345678') → '0507-1234-5678', normalizePhone('0311234567', 'mobile') → null
  */
 export function normalizePhone(raw: string, kind: PhoneKind = 'any'): string | null {
-  if (!/^[\d\s-]+$/.test(raw.trim())) return null;
-  const digits = raw.replace(/\D/g, '');
+  if (!/^(\+82)?[\d\s-]+$/.test(raw.trim())) return null;
+  const digits = dropCountryCode(raw.replace(/\D/g, ''));
 
   if (kind === 'any' && REPRESENTATIVE_NUMBER.test(digits)) {
     return `${digits.slice(0, 4)}-${digits.slice(4)}`;
@@ -60,7 +73,7 @@ export const PHONE_INPUT_MAX_DIGITS = 11;
  * 예: '0101' → '010-1', '0101234' → '010-1234', '01012345' → '010-1234-5', '0111234567' → '011-123-4567'
  */
 export function formatPhoneInput(raw: string): string {
-  const digits = raw.replace(/\D/g, '').slice(0, PHONE_INPUT_MAX_DIGITS);
+  const digits = dropCountryCode(raw.replace(/\D/g, '')).slice(0, PHONE_INPUT_MAX_DIGITS);
   if (digits.length <= 3) return digits;
   if (digits.length <= 7) return `${digits.slice(0, 3)}-${digits.slice(3)}`;
   const middle = digits.length === 10 && OLD_MOBILE_HEAD.test(digits) ? 3 : 4;
@@ -104,7 +117,7 @@ function anyPhoneMaxDigits(digits: string): number {
  * '15881234' → '1588-1234'
  */
 export function formatAnyPhoneInput(raw: string): string {
-  const all = raw.replace(/\D/g, '');
+  const all = dropCountryCode(raw.replace(/\D/g, ''));
   const digits = all.slice(0, anyPhoneMaxDigits(all));
   const rule = anyPhoneRule(digits);
   if (!rule) return digits;
@@ -115,10 +128,14 @@ export function formatAnyPhoneInput(raw: string): string {
   return `${rule.head}-${rest.slice(0, middle)}-${rest.slice(middle)}`;
 }
 
-/** 전화번호 입력칸 규칙(공통 UI PhoneInput). mobile은 11자리까지, any는 앞자리에 맞춘 자릿수까지 */
+/** 전화번호 입력칸 규칙(공통 UI PhoneInput). mobile은 11자리까지, any는 앞자리에 맞춘 자릿수까지. 나라 번호(+82)는 0으로 바꾼다 */
 export const PHONE_INPUT_RULES: Record<PhoneKind, DigitInputRule> = {
-  mobile: { format: formatPhoneInput, maxDigits: () => PHONE_INPUT_MAX_DIGITS },
-  any: { format: formatAnyPhoneInput, maxDigits: anyPhoneMaxDigits },
+  mobile: {
+    format: formatPhoneInput,
+    maxDigits: () => PHONE_INPUT_MAX_DIGITS,
+    clean: dropCountryCode,
+  },
+  any: { format: formatAnyPhoneInput, maxDigits: anyPhoneMaxDigits, clean: dropCountryCode },
 };
 
 /** 휴대폰 번호 오류 문구(고객 연락처). 화면과 서버 함수가 같이 쓴다 */

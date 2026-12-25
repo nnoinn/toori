@@ -17,6 +17,8 @@ import {
 
 const state = vi.hoisted(() => ({
   user: null as { userId: string; name: string | null } | null,
+  /** 로그인 서버가 답하지 않았는지 */
+  unchecked: false,
   customerAuth: null as unknown,
   saved: null as {
     customerId: string;
@@ -51,7 +53,9 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/db', () => ({
   getDb: () => ({ transaction: (run: (tx: string) => unknown) => run('tx') }),
 }));
-vi.mock('./current-account', () => ({ getSessionUser: async () => state.user }));
+vi.mock('./current-account', () => ({
+  checkSessionUser: async () => ({ user: state.user, unchecked: state.unchecked }),
+}));
 vi.mock('@/lib/request-time', () => ({
   getRequestNow: async () => new Date('2026-11-24T03:00:00.000Z'),
 }));
@@ -62,7 +66,8 @@ vi.mock('@/server/accounts/withdrawal-restore-store', () => ({
   },
 }));
 vi.mock('./require', () => ({
-  AUTH_ERRORS: { UNAUTHENTICATED: '로그인이 필요해요' },
+  requireSessionUser: async () =>
+    state.user ? ok(state.user) : fail('UNAUTHENTICATED', '로그인이 필요해요'),
   requireCustomer: async () => state.customerAuth,
 }));
 vi.mock('./account-store', async (importOriginal) => {
@@ -86,6 +91,7 @@ const NAME = '강투리';
 beforeEach(() => {
   vi.clearAllMocks();
   state.user = { userId: 'user-1', name: '김투리' };
+  state.unchecked = false;
   state.customerAuth = ok({ userId: 'user-1', customerId: 'customer-1' });
   state.saved = { customerId: 'customer-1', consentNotices: [] };
   state.saveCustomerAccount.mockImplementation(async () => state.saved);
@@ -397,6 +403,24 @@ describe('가입 직후 선택 동의 처리 결과 안내', () => {
     );
     expect(state.cookieDelete).toHaveBeenCalledWith('marketing_consent_notice');
     expect(await takeConsentNotices()).toEqual(ok([]));
+  });
+
+  it('로그인 서버가 답하지 않으면 지우지 않고 두었다가 다음 화면에서 보여 준다(AUTH-26)', async () => {
+    state.cookies.set(
+      'marketing_consent_notice',
+      `user-1|interest_alert=${ALERT_AT.toISOString()}`,
+    );
+    const user = state.user;
+    state.user = null;
+    state.unchecked = true;
+    expect(await takeConsentNotices()).toEqual(ok([]));
+    expect(state.cookieDelete).not.toHaveBeenCalled();
+
+    state.user = user;
+    state.unchecked = false;
+    expect(await takeConsentNotices()).toEqual(
+      ok([{ type: 'interest_alert', agreedAt: ALERT_AT }]),
+    );
   });
 
   it('예전 모양(동의 시각만)의 쿠키는 광고성 동의로 읽고, 모르는 종류는 버린다', async () => {

@@ -25,11 +25,17 @@ export function isAllowedImageType(type: string): boolean {
 
 /**
  * 사진을 줄여 JPG로 돌려준다. 열 수 없는 파일이면 null.
- * longSide는 긴 변 기준(기본은 샵 사진 기준). 메뉴판 사진(S-109)은 너무 크면 더 줄여 다시 만든다
+ * fit은 긴 변 기준(기본은 샵 사진 기준)이거나, 사진의 크기를 받아 줄일 크기를 돌려주는 함수다(문의 사진, #1054).
+ * 메뉴판 사진(S-109)은 너무 크면 더 줄여 다시 만든다
  */
 export async function resizeImage(
   file: File,
-  longSide: number = SHOP_IMAGE_LIMITS.longSide,
+  fit:
+    | number
+    | ((
+        width: number,
+        height: number,
+      ) => { width: number; height: number }) = SHOP_IMAGE_LIMITS.longSide,
 ): Promise<Blob | null> {
   let bitmap: ImageBitmap;
   try {
@@ -38,7 +44,10 @@ export async function resizeImage(
   } catch {
     return null;
   }
-  const size = fitLongSide(bitmap.width, bitmap.height, longSide);
+  const size =
+    typeof fit === 'number'
+      ? fitLongSide(bitmap.width, bitmap.height, fit)
+      : fit(bitmap.width, bitmap.height);
   const canvas = document.createElement('canvas');
   canvas.width = size.width;
   canvas.height = size.height;

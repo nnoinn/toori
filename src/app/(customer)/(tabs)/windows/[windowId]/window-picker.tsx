@@ -7,28 +7,32 @@ import { cn } from 'cn';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Countdown } from '@/components/ui/countdown';
 import { Price } from '@/components/ui/price';
-import { type SlotBadgeKind, SlotBadges } from '@/components/ui/slot-badge';
+import { SlotBadges } from '@/components/ui/slot-badge';
 import { DesignerNameButton } from '@/features/designer-profile/designer-name-button';
 import type { DesignerProfile } from '@/features/designer-profile/types';
 import { startEndText, windowRangeText } from '@/features/map/slot-list/window-range';
+import { useServerClock } from '@/lib/server-clock';
 import { formatKst, formatKstTime } from '@/lib/time';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 import { getSlotTimeFlags } from '@/server/policy';
 import type { SlotWindowDetail } from '@/server/slot-windows';
 import { holdWindowSlot } from '@/server/slot-windows/actions';
+import { StartCountdown } from '../../../start-countdown';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
 
 import { MenuName } from '@/components/ui/menu-name';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { formatDuration } from '@/lib/format';
 import { RefundPolicyDetails } from '@/features/slot-detail/detail-parts';
 import { EXTRA_OPTIONS_HINT } from '../../slots/[slotId]/extra-options';
 import { ExtraOptionsList } from '@/features/slot-detail/extra-options-list';
 import { checkoutPath } from '../../slots/[slotId]/reserve-button';
 import {
+  closedPickNotice,
   firstOpenMenuId,
   groupDesignerProfile,
+  openMenusAt,
   reserveHint,
   resolvePick,
   windowMenuGroups,
@@ -36,6 +40,12 @@ import {
 } from './window-texts';
 
 const HOLD_FAILED_MESSAGE = '예약을 시작하지 못했어요. 잠시 후 다시 시도해 주세요';
+const MINUTE_MS = 60_000;
+/**
+ * 서비스·시각 칸은 브라우저가 되살리지 않게 한다. 다른 사이트에 갔다가 [뒤로] 오거나 폰이 닫아 둔 탭을 다시 열면
+ * 선택 표시만 되살아나서, 시각을 고른 것처럼 보이는데 버튼은 막혀 있고 그 시각을 다시 눌러도 열리지 않았다(손 점검, #1012)
+ */
+const NO_RESTORE = 'off';
 
 type Pick = { menuId: string | null; startAt: string | null };
 
@@ -45,6 +55,7 @@ type Pick = { menuId: string | null; startAt: string | null };
  * [예약하기]는 holdWindowSlot으로 그 서비스·시각의 매물 한 칸을 만들어 10분 홀딩하고 지금 예약 확인 화면(/checkout/[slotId])으로 간다.
  * 다른 고객이 먼저 그 시각을 골랐으면(TIME_TAKEN) 화면을 다시 불러와 남은 시각을 보여준다.
  * 다른 매물을 결제 중이면 한 시술 매물처럼 그 매물을 적은 고르는 창을 띄운다(12/6 nnoinn).
+ * 화면을 열어 둔 사이 시작 20분 전이 지난 시각은 빠지고, 6시간 안으로 들어온 시각에는 '환불 불가'가 붙는다(손 점검 30번).
  * PC 오른쪽 상자와 폰 아래 고정 예약 바가 같은 고른 값을 쓴다
  */
 export function WindowPicker({
@@ -62,8 +73,12 @@ export function WindowPicker({
   holdPauseLabel: string | null;
 }) {
   const router = useRouter();
+  const refresh = useRefresh();
+  // 시작 시각은 분 단위라서 분이 바뀔 때만 다시 센다
+  const minute = useServerClock(window.serverNow, (now) => Math.floor(now.getTime() / MINUTE_MS));
+  const menus = openMenusAt(window.menus, new Date(minute * MINUTE_MS));
   // 디자이너별 묶음(S-110). 처음 골라 둘 서비스도 보이는 순서(묶음 순서)로 찾는다
-  const groups = windowMenuGroups(window.menus);
+  const groups = windowMenuGroups(menus);
   const [pick, setPick] = useState<Pick>(() => ({
     menuId: firstOpenMenuId(groups.flatMap((group) => group.menus)),
     startAt: null,
@@ -79,14 +94,12 @@ export function WindowPicker({
   useLayoutEffect(() => () => setError(null), []);
 
   // [예약하기]가 실패해 다시 불러온 목록에 고른 시각이 없을 수 있어서, 고른 값은 늘 지금 목록으로 다시 확인한다
-  const { menu, start } = resolvePick(window.menus, pick);
+  const { menu, start } = resolvePick(menus, pick);
   const hint = reserveHint(menu, start, holdPauseLabel);
-  const timeFlags = start
-    ? getSlotTimeFlags(new Date(start.startAt), new Date(window.serverNow))
-    : null;
-  const badges: SlotBadgeKind[] = [];
-  if (timeFlags?.nonRefundable) badges.push('nonRefundable');
-  // 신규 고객 전용 배지는 고객 화면에 보여 주지 않는다(11/16 nnoinn, #459)
+  const nonRefundable = useServerClock(
+    window.serverNow,
+    (now) => start !== null && getSlotTimeFlags(new Date(start.startAt), now).nonRefundable,
+  );
 
   function chooseMenu(menuId: string) {
     setError(null);
@@ -137,12 +150,12 @@ export function WindowPicker({
         case 'TIME_TAKEN':
           // 그 시각은 이제 없다. 고른 시각을 비우고 남은 시각을 다시 불러온다
           setPick((current) => ({ ...current, startAt: null }));
-          router.refresh();
+          void refresh();
           break;
         case 'SLOT_NOT_AVAILABLE':
         case 'NEW_CUSTOMER_ONLY':
           // 시간대 상태가 바뀌었을 수 있다(마감, 시간이 지남 등). 화면을 다시 그린다(볼 수 없으면 404)
-          router.refresh();
+          void refresh();
           break;
       }
       showError(result.error.message);
@@ -159,7 +172,12 @@ export function WindowPicker({
   }
 
   const reserveBlock = (
-    <ReserveBlock hint={hint} pending={pending} error={error} onReserve={reserve} />
+    <ReserveBlock
+      hint={hint}
+      pending={pending}
+      error={error ?? closedPickNotice(window.menus, menus, pick)}
+      onReserve={reserve}
+    />
   );
 
   return (
@@ -180,7 +198,8 @@ export function WindowPicker({
           <p className="text-sm text-muted-foreground">
             할인 시간대예요. 서비스와 시작 시각을 골라 예약해요.
           </p>
-          <SlotBadges kinds={badges} />
+          {/* 신규 고객 전용 배지는 고객 화면에 보여 주지 않는다(11/16 nnoinn, #459) */}
+          <SlotBadges kinds={nonRefundable ? ['nonRefundable'] : []} />
         </div>
 
         <fieldset className="flex flex-col gap-2">
@@ -233,6 +252,7 @@ export function WindowPicker({
                             <input
                               type="radio"
                               name={`${radioGroup}-menu`}
+                              autoComplete={NO_RESTORE}
                               className="size-4 accent-primary"
                               checked={pick.menuId === item.menuId}
                               disabled={closed || pending}
@@ -299,6 +319,7 @@ export function WindowPicker({
                   <input
                     type="radio"
                     name={`${radioGroup}-start`}
+                    autoComplete={NO_RESTORE}
                     className="sr-only"
                     checked={start?.startAt === item.startAt}
                     disabled={pending}
@@ -327,15 +348,10 @@ export function WindowPicker({
                 {menu.durationMinutes > 0 ? ` · ${formatDuration(menu.durationMinutes)}` : ''}
               </span>
             </p>
-            <Countdown
-              key={start.startAt}
-              targetAt={start.startAt}
+            <StartCountdown
+              startAt={start.startAt}
               serverNow={window.serverNow}
-              className={
-                timeFlags?.nonRefundable
-                  ? 'pl-6 font-semibold text-destructive'
-                  : 'pl-6 text-muted-foreground'
-              }
+              nonRefundable={nonRefundable}
             />
             <Price
               listPrice={menu.listPrice}

@@ -2,6 +2,7 @@
 // 시간대 범위 글자는 목록 카드와 같이 쓰려고 @/features/map/slot-list/window-range에 둔다.
 
 import type { DesignerProfile } from '@/features/designer-profile/types';
+import { BOOKING_CLOSE_MINUTES, bookingCutoff } from '@/server/policy';
 import type { SlotWindowMenu, WindowStart } from '@/server/slot-windows';
 
 /** 디자이너 이름이 없는 서비스 묶음의 제목(12/2 정찬형: 이름 있는 묶음들 다음, 맨 아래) */
@@ -74,6 +75,28 @@ export function resolvePick(
   const menu = menus.find((item) => item.menuId === pick.menuId) ?? null;
   const start = menu?.starts.find((item) => item.startAt === pick.startAt) ?? null;
   return { menu, start };
+}
+
+/**
+ * 지금 시각으로 다시 본 서비스들. 화면을 열어 둔 사이 시작까지 20분이 안 남게 된 시각을 뺀다(딱 20분 남은 시각도, HOLD-15).
+ * 서버가 준 시각(starts)은 화면을 연 순간의 것이다
+ */
+export function openMenusAt(menus: SlotWindowMenu[], now: Date): SlotWindowMenu[] {
+  const cutoff = bookingCutoff(now).getTime();
+  return menus.map((menu) => ({
+    ...menu,
+    starts: menu.starts.filter((start) => Date.parse(start.startAt) > cutoff),
+  }));
+}
+
+/** 골라 둔 시각이 그렇게 빠졌으면 그 이유. 갑자기 사라진 것으로 보이지 않게 [예약하기] 아래에 보여 준다. 아니면 null */
+export function closedPickNotice(
+  menus: SlotWindowMenu[],
+  openMenus: SlotWindowMenu[],
+  pick: { menuId: string | null; startAt: string | null },
+): string | null {
+  const closed = resolvePick(menus, pick).start && !resolvePick(openMenus, pick).start;
+  return closed ? `고른 시각은 시작 ${BOOKING_CLOSE_MINUTES}분 전이 지나서 예약할 수 없어요` : null;
 }
 
 /**

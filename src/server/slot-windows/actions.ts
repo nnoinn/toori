@@ -18,14 +18,13 @@ import { canHandleDesigner, requireCustomer, requireShopMember } from '@/server/
 import { getHoldPause, maintenanceFail } from '@/server/maintenance';
 import { queueConditionAlerts } from '@/server/notifications/condition-alerts';
 import { paymentFail, type PaymentResult } from '@/server/payments/errors';
-import { readMyActiveHold } from '@/server/payments/hold-store';
 import type { HoldInfo } from '@/server/payments/types';
 import { recordShopActions } from '@/server/shop-actions';
 import { assertShopApproved, assertShopCanPublish } from '@/server/shops';
 
 import { type SlotWindowResult, slotWindowFail, windowOverlapMessage } from './errors';
 import { fakeWindowFailure } from './fake';
-import { acquireWindowHold, type WindowHoldOutcome } from './hold-store';
+import { acquireWindowHold, holdsWindowSlot, type WindowHoldOutcome } from './hold-store';
 import { checkWindowDraft, windowCloseProblem } from './rules';
 import {
   closeWindow,
@@ -243,21 +242,19 @@ export async function holdWindowSlot(input: HoldWindowSlotInput): Promise<Paymen
 
   const { customerId } = auth.data;
   const now = await getRequestNow();
+  const wanted = {
+    windowId: parsed.data.windowId,
+    menuId: parsed.data.menuId,
+    startAt: new Date(parsed.data.startAt),
+    customerId,
+    now,
+  };
   const pause = await getHoldPause(now);
-  if (pause && !(await readMyActiveHold(getDb(), { customerId, now }))) {
-    return maintenanceFail(pause, now);
-  }
+  // 다른 매물이나 다른 시각을 홀딩 중이면 ALREADY_HOLDING보다 점검을 먼저 알린다(holdSlot과 같다, #1053)
+  if (pause && !(await holdsWindowSlot(getDb(), wanted))) return maintenanceFail(pause, now);
   let outcome: WindowHoldOutcome;
   try {
-    outcome = await getDb().transaction((tx) =>
-      acquireWindowHold(tx, {
-        windowId: parsed.data.windowId,
-        menuId: parsed.data.menuId,
-        startAt: new Date(parsed.data.startAt),
-        customerId,
-        now,
-      }),
-    );
+    outcome = await getDb().transaction((tx) => acquireWindowHold(tx, wanted));
   } catch (error) {
     // 같은 묶음에 그 사이 예약이 생겼다(마지막 안전장치 slots_same_time_reserved, 0028). 샵 줄 잠금이 앞에서 막아서 드물다
     if (violatedConstraint(error) === 'slots_same_time_reserved') return paymentFail('TIME_TAKEN');

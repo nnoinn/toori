@@ -36,6 +36,7 @@ async function selectRequested(
   db: DbReader,
   where: SQL | undefined,
   limit: number,
+  offset = 0,
 ): Promise<OptionRefundTarget[]> {
   const rows = await db
     .select({
@@ -53,8 +54,9 @@ async function selectRequested(
     .innerJoin(reservations, eq(reservations.id, refunds.reservationId))
     .innerJoin(orders, eq(orders.id, reservations.orderId))
     .where(and(eq(refunds.reason, 'option_skipped'), eq(refunds.status, 'requested'), where))
-    .orderBy(refunds.createdAt)
-    .limit(limit);
+    .orderBy(refunds.createdAt, refunds.id)
+    .limit(limit)
+    .offset(offset);
   const requestIds = rows.flatMap((row) => (row.optionRequestId ? [row.optionRequestId] : []));
   const requestItems =
     requestIds.length === 0
@@ -114,11 +116,11 @@ export async function readOptionRequestRefund(
 
 /**
  * requestedBefore보다 먼저 시작해서 아직 진행 중인 옵션 환불(오래된 것부터). 정리 작업이 마무리한다.
- * reservationId를 주면 그 예약 것만 본다(운영자 결제 문제 화면의 [다시 시도])
+ * reservationId를 주면 그 예약 것만 본다(운영자 결제 문제 화면의 [다시 시도]). offset은 앞의 몇 건을 건너뛸지(sweep-turn.ts)
  */
 export async function readStaleOptionRefunds(
   db: DbReader,
-  input: { requestedBefore: Date; limit: number; reservationId?: string },
+  input: { requestedBefore: Date; limit: number; offset?: number; reservationId?: string },
 ): Promise<OptionRefundTarget[]> {
   return selectRequested(
     db,
@@ -127,6 +129,7 @@ export async function readStaleOptionRefunds(
       input.reservationId ? eq(refunds.reservationId, input.reservationId) : undefined,
     ),
     input.limit,
+    input.offset,
   );
 }
 
