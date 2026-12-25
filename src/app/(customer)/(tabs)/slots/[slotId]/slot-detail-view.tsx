@@ -2,10 +2,8 @@ import Link from 'next/link';
 import { ChevronRight, Clock } from 'lucide-react';
 
 import { Card } from '@/components/ui/card';
-import { Countdown } from '@/components/ui/countdown';
 import { MenuName } from '@/components/ui/menu-name';
 import { Price } from '@/components/ui/price';
-import { SlotBadges } from '@/components/ui/slot-badge';
 import { DesignerNameButton } from '@/features/designer-profile/designer-name-button';
 import { ShopSlotRow } from '@/features/map/slot-list/shop-group';
 import type { ListItem } from '@/features/map/slot-list/types';
@@ -27,6 +25,7 @@ import { type DetailTab, DetailTabs } from '@/features/slot-detail/detail-tabs';
 import { ExtraOptionsList } from '@/features/slot-detail/extra-options-list';
 import { MENU_INFO_SECTION_ID, MenuInfoSection } from '@/features/slot-detail/menu-info-section';
 import { FavoriteButton } from './favorite-button';
+import { LiveSlotBadges, NoOtherSlots, SlotCountdown } from './live-slot-parts';
 import { ReportLink } from './report-link';
 import { slotReportTarget } from './report-rules';
 import { ReserveButton } from './reserve-button';
@@ -84,8 +83,9 @@ export function SlotDetailView({
   holdPauseLabel,
 }: SlotDetailViewProps) {
   const { menu, shop } = slot;
-  const nonRefundable = slot.badges.includes('nonRefundable');
   const duration = formatDuration(menu.durationMinutes);
+  // 화면을 열어 둔 사이 시간이 지나면 바뀌는 것(환불 불가, 시작 20분 전)에 넘긴다
+  const live = { availability: slot.availability, startAt: slot.startAt, serverNow };
 
   return (
     // PC: 오른쪽 상자가 네 줄(사진·샵 이름·탭과 칸)에 걸쳐 있다. 마지막 줄을 1fr로 두어 상자 높이가 위 줄을 늘리지 않게 한다
@@ -151,7 +151,7 @@ export function SlotDetailView({
             />
           </div>
         </div>
-        <SlotBadges kinds={slot.badges} />
+        <LiveSlotBadges badges={slot.badges} {...live} />
         <Price
           listPrice={slot.listPrice}
           salePrice={slot.salePrice}
@@ -167,21 +167,11 @@ export function SlotDetailView({
               {duration ? ` · ${duration}` : ''}
             </span>
           </p>
-          <Countdown
-            targetAt={slot.startAt}
-            serverNow={serverNow}
-            className={
-              nonRefundable ? 'pl-6 font-semibold text-destructive' : 'pl-6 text-muted-foreground'
-            }
-          />
+          <SlotCountdown {...live} />
         </div>
         <RefundPolicyDetails />
         <div className="hidden md:block">
-          <ReserveButton
-            slotId={slot.slotId}
-            availability={slot.availability}
-            holdPauseLabel={holdPauseLabel}
-          />
+          <ReserveButton slotId={slot.slotId} holdPauseLabel={holdPauseLabel} {...live} />
         </div>
       </Card>
 
@@ -216,7 +206,7 @@ export function SlotDetailView({
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-muted-foreground">지금 이 샵에 다른 매물이 없어요.</p>
+            <NoOtherSlots {...live} />
           )}
         </DetailSection>
 
@@ -232,11 +222,7 @@ export function SlotDetailView({
       </div>
 
       <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 mx-auto w-full max-w-[480px] border-t bg-background p-3 md:hidden">
-        <ReserveButton
-          slotId={slot.slotId}
-          availability={slot.availability}
-          holdPauseLabel={holdPauseLabel}
-        />
+        <ReserveButton slotId={slot.slotId} holdPauseLabel={holdPauseLabel} {...live} />
       </div>
     </article>
   );

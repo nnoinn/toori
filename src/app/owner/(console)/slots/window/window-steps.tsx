@@ -26,6 +26,7 @@ import { previewSettlement } from '@/server/settlements';
 import type { CreatedSlotWindow } from '@/server/slot-windows/types';
 
 import {
+  DESIGNER_FILTER_NOTE,
   designerChoices,
   type DesignerPick,
   filterByDesigners,
@@ -96,7 +97,7 @@ export function ServicesStep({
           names={ownOnly ? [] : designerChoices(menus)}
           picked={designers}
           onChange={onDesignersChange}
-          note="디자이너를 정하지 않은 서비스는 늘 보여요."
+          note={DESIGNER_FILTER_NOTE}
         />
         {hiddenChosen > 0 ? (
           <p className="text-sm text-muted-foreground">

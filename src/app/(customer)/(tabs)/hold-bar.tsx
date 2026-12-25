@@ -11,7 +11,7 @@ import {
   useTransition,
 } from 'react';
 import Link from 'next/link';
-import { unstable_rethrow, usePathname, useRouter } from 'next/navigation';
+import { unstable_rethrow, usePathname } from 'next/navigation';
 import { Timer } from 'lucide-react';
 
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -25,11 +25,11 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { getMyActiveHold, releaseHold } from '@/server/payments/checkout';
 import type { ActiveHold } from '@/server/payments/types';
 
 import { checkoutPath } from '../checkout-path';
-import { serverNowAt } from './hold-bar-rules';
 import {
   HOLD_BAR_LABEL,
   HOLD_CHIP,
@@ -40,12 +40,9 @@ import {
 
 const RELEASE_FAILED_MESSAGE = '취소하지 못했어요. 잠시 후 다시 시도해 주세요';
 
-/** 지금 내 홀딩과, 이 기기가 그것을 서버에서 받은 시각(ms, 폰 알약 창의 남은 시간을 맞출 때 쓴다) */
-type ClientHold = ActiveHold & { receivedAt: number };
-
 type HoldState = {
-  hold: ClientHold | null;
-  setHold: (hold: ClientHold | null) => void;
+  hold: ActiveHold | null;
+  setHold: (hold: ActiveHold | null) => void;
   /** 지금 내 홀딩을 서버에 다시 묻는다(useReloadHold) */
   reload: () => void;
 };
@@ -59,7 +56,7 @@ const HoldContext = createContext<HoldState>({ hold: null, setHold: () => {}, re
  * 타이머는 예약 확인 화면과 같은 서버 시각 기준이고, 시간이 다 되면 칩·알약이 사라진다
  */
 export function HoldProvider({ children }: { children: React.ReactNode }) {
-  const [hold, setHold] = useState<ClientHold | null>(null);
+  const [hold, setHold] = useState<ActiveHold | null>(null);
   // 다시 물을 때마다 1씩 올린다. HoldLoader를 새로 붙여서 지금 내 홀딩을 다시 읽게 한다
   const [loads, setLoads] = useState(0);
   const reload = useCallback(() => setLoads((count) => count + 1), []);
@@ -87,7 +84,7 @@ export function useReloadHold(): () => void {
  * 화면을 옮길 때마다, 다른 앱에 갔다가 돌아올 때, 다시 물으라고 할 때(useReloadHold, 새로 붙는다) 지금 내 홀딩을 서버에 묻는다
  * (getMyActiveHold). 아무것도 그리지 않는다
  */
-function HoldLoader({ setHold }: { setHold: (hold: ClientHold | null) => void }) {
+function HoldLoader({ setHold }: { setHold: (hold: ActiveHold | null) => void }) {
   const pathname = usePathname();
 
   useEffect(() => {
@@ -97,7 +94,7 @@ function HoldLoader({ setHold }: { setHold: (hold: ClientHold | null) => void })
         const result = await getMyActiveHold();
         // 로그인 안 함·원장님 모드·홀딩 없음은 모두 null이다
         if (ignore) return;
-        setHold(result.ok && result.data ? { ...result.data, receivedAt: Date.now() } : null);
+        setHold(result.ok ? result.data : null);
       } catch {
         // 읽지 못하면 지금 표시를 그대로 둔다. 다음 화면 이동 때 다시 묻는다
       }
@@ -193,17 +190,10 @@ export function HoldPill() {
   return <HoldPillView key={hold.slotId} hold={hold} onGone={() => setHold(null)} />;
 }
 
-function HoldPillView({ hold, onGone }: { hold: ClientHold; onGone: () => void }) {
+function HoldPillView({ hold, onGone }: { hold: ActiveHold; onGone: () => void }) {
   const [open, setOpen] = useState(false);
-  // 창을 연 때의 서버 시각. 창 안 타이머가 알약과 같은 남은 시간에서 시작한다(닫히는 동안에도 값을 둔다)
-  const [openedAt, setOpenedAt] = useState(hold.serverNow);
   const [confirming, setConfirming] = useState(false);
   const title = holdBarTitle(hold);
-
-  function handleOpenChange(next: boolean) {
-    if (next) setOpenedAt(serverNowAt(hold.serverNow, hold.receivedAt, Date.now()));
-    setOpen(next);
-  }
 
   return (
     <section
@@ -211,7 +201,7 @@ function HoldPillView({ hold, onGone }: { hold: ClientHold; onGone: () => void }
       aria-label={HOLD_BAR_LABEL}
       className="fixed inset-x-0 top-[calc(0.5rem+env(safe-area-inset-top))] z-30 mx-auto w-full max-w-[480px] px-3 md:hidden"
     >
-      <Dialog open={open} onOpenChange={handleOpenChange}>
+      <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger
           aria-label={`${HOLD_BAR_LABEL}: ${title}`}
           className="flex h-11 w-full items-center gap-2 rounded-full bg-primary px-3.5 text-primary-foreground shadow-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-primary/90"
@@ -237,7 +227,7 @@ function HoldPillView({ hold, onGone }: { hold: ClientHold; onGone: () => void }
             <span className="text-muted-foreground">{HOLD_CHIP.remaining}</span>
             <Countdown
               targetAt={hold.holdExpiresAt}
-              serverNow={openedAt}
+              serverNow={hold.serverNow}
               variant="clock"
               className="text-base font-semibold text-primary"
             />
@@ -289,7 +279,7 @@ function HoldReleaseDialog({
   onOpenChange: (open: boolean) => void;
   onReleased: () => void;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -311,7 +301,7 @@ function HoldReleaseDialog({
       }
       onOpenChange(false);
       onReleased();
-      router.refresh();
+      await refresh();
     });
   }
 

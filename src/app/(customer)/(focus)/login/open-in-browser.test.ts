@@ -15,7 +15,7 @@ const LOGIN = `${SITE}${loginPath('customer', '/slots/11111111-1111-4111-8111-11
 /** 여는 주소가 폰의 기본 브라우저에 넘기는 값 */
 const opened = (href: string | null) => [...new URL(href ?? '').searchParams];
 
-describe('openInBrowserHref (AUTH-26)', () => {
+describe('openInBrowserHref (AUTH-28)', () => {
   it.each([
     ['안드로이드', `${ANDROID} KAKAOTALK 25.8.0`],
     ['아이폰', `${IPHONE} KAKAOTALK 25.8.0`],

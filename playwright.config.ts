@@ -17,7 +17,8 @@ process.env.E2E_SUPABASE_SERVICE_ROLE_KEY = supabase.serviceRoleKey;
 
 const BASE_URL = 'http://localhost:3000';
 const CI = Boolean(process.env.CI);
-const MANUAL = '**/admin-manual.spec.ts';
+/** 운영자 화면의 예시 데이터를 넣는 테스트. 다른 흐름이 모두 끝난 뒤 돈다 */
+const MANUAL = ['**/admin-manual.spec.ts', '**/admin-screens.spec.ts'];
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -62,7 +63,7 @@ export default defineConfig({
       },
     },
     {
-      // 운영자 이용 매뉴얼 사진(A-114). 예시 데이터를 넣으므로 다른 흐름이 모두 끝난 뒤 찍는다. 글자가 또렷하게 2배로 찍는다
+      // 운영자 이용 매뉴얼 사진(A-114)과 운영자 화면 모두 열기(#1023). 예시 데이터를 넣으므로 다른 흐름이 모두 끝난 뒤 찍는다. 글자가 또렷하게 2배로 찍는다
       name: 'manual',
       testMatch: MANUAL,
       dependencies: ['pc', 'phone'],

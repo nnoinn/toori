@@ -2,6 +2,8 @@
 
 import { useId, useState, useTransition } from 'react';
 
+import { unstable_rethrow } from 'next/navigation';
+
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -18,6 +20,9 @@ import {
 
 // 공통 Input은 h-9·text-sm이다. 이 화면은 손가락으로도 누르기 쉽게 조금 크게 쓴다
 const FIELD_SIZE = 'h-11 text-base';
+
+/** 서버에 닿지 못했을 때(인터넷 끊김 등). 예약 확인의 연락처 저장과 같은 문구 */
+const SAVE_FAILED_MESSAGE = '저장하지 못했어요. 잠시 후 다시 시도해 주세요';
 
 type Field = 'name' | 'nickname' | 'phone';
 type Values = Record<Field, string>;
@@ -59,18 +64,24 @@ export function ProfileForm({ name, nickname, phone }: Values) {
     setInvalidField(null);
     setMessage(null);
     startTransition(async () => {
-      const result = await updateMyProfile(values);
-      if (!result.ok) {
-        setMessage({ kind: 'error', text: result.error.message });
-        return;
+      try {
+        const result = await updateMyProfile(values);
+        if (!result.ok) {
+          setMessage({ kind: 'error', text: result.error.message });
+          return;
+        }
+        // 저장된 모양(앞뒤 공백 뺌, 010-1234-5678)으로 맞춘다
+        setValues({
+          name: parsed.data.name,
+          nickname: parsed.data.nickname,
+          phone: parsed.data.phone ?? '',
+        });
+        setMessage({ kind: 'done', text: '저장했어요' });
+      } catch (caught) {
+        // 인터넷이 끊기는 등 서버에 닿지 못하면 화면 전체가 오류로 바뀌지 않게 여기서 잡는다(#1012)
+        unstable_rethrow(caught);
+        setMessage({ kind: 'error', text: SAVE_FAILED_MESSAGE });
       }
-      // 저장된 모양(앞뒤 공백 뺌, 010-1234-5678)으로 맞춘다
-      setValues({
-        name: parsed.data.name,
-        nickname: parsed.data.nickname,
-        phone: parsed.data.phone ?? '',
-      });
-      setMessage({ kind: 'done', text: '저장했어요' });
     });
   }
 

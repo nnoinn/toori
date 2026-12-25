@@ -1,35 +1,21 @@
-// 대상 지정 알림(A-109)의 받을 사람 고르기·알림함 넣기를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
+// 대상 지정 알림(A-109)의 받을 사람 고르기를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 기댓값의 근거: docs/stage3-spec.md A-109(지역은 고객 관심 동네·원장님 샵 지역, 광고성은 marketing 동의자만),
 // 12/10 계획(고객 업종은 거르지 않음 (가), 원장님은 입점 승인된 샵만·특정 계정은 탈퇴만 아니면, 원장님은 정보성만)
 // 다른 테스트의 데이터가 있어도 되게, 수는 이 테스트가 만든 계정이 들어갔는지·빠졌는지로 본다.
 
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import {
-  customers,
-  interestAreas,
-  notifications,
-  owners,
-  pushSubscriptions,
-  shops,
-  termsAgreements,
-} from '@/db/schema';
+import { customers, interestAreas, owners, shops, termsAgreements } from '@/db/schema';
 
-import { createTestCustomer, createTestShop } from '../../../tests/db/fixtures';
+import { createTestCustomer, createTestShop, createTestUsers } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import type { TargetFilter } from './rules';
-import {
-  countTargetRecipients,
-  insertTargetNotifications,
-  markTargetNotificationFailed,
-  selectTargetRecipients,
-} from './store';
+import { countTargetRecipients, selectTargetRecipients } from './store';
 
 const NOW = new Date('2099-01-01T01:00:00Z');
 const SANGNOK = '41271';
 const DANWON = '41273';
-const ALL = 100_000;
 
 async function customer(
   tx: TestTx,
@@ -99,7 +85,7 @@ describeDb('대상 지정 알림 받을 사람 (실제 DB)', () => {
       const noArea = await customer(tx, { marketing: 'on' });
       const mine = [noConsent, agreed, withdrawnConsent, ownerConsent, gone, noArea];
       const picked = async (patch: Partial<TargetFilter>) => {
-        const userIds = new Set(await selectTargetRecipients(tx, filter(patch), ALL));
+        const userIds = new Set(await selectTargetRecipients(tx, filter(patch)));
         return mine.filter((c) => userIds.has(c.userId));
       };
 
@@ -136,7 +122,7 @@ describeDb('대상 지정 알림 받을 사람 (실제 DB)', () => {
       const mine = [hairDanwon, nailSangnok, pending, rejected, gone];
       const picked = async (patch: Partial<TargetFilter>) => {
         const userIds = new Set(
-          await selectTargetRecipients(tx, filter({ audience: 'owner', ...patch }), ALL),
+          await selectTargetRecipients(tx, filter({ audience: 'owner', ...patch })),
         );
         return mine.filter((o) => userIds.has(o.userId));
       };
@@ -160,24 +146,22 @@ describeDb('대상 지정 알림 받을 사람 (실제 DB)', () => {
       const pending = await owner(tx, { status: 'pending' });
       const goneOwner = await owner(tx, { status: 'approved' }, { withdrawn: true });
 
-      expect(
-        await selectTargetRecipients(tx, filter({ accountIds: [one.customerId] }), ALL),
-      ).toEqual([one.userId]);
-      expect(
-        await selectTargetRecipients(tx, filter({ accountIds: [gone.customerId] }), ALL),
-      ).toEqual([]);
+      expect(await selectTargetRecipients(tx, filter({ accountIds: [one.customerId] }))).toEqual([
+        one.userId,
+      ]);
+      expect(await selectTargetRecipients(tx, filter({ accountIds: [gone.customerId] }))).toEqual(
+        [],
+      );
       expect(
         await selectTargetRecipients(
           tx,
           filter({ audience: 'owner', accountIds: [pending.ownerId] }),
-          ALL,
         ),
       ).toEqual([pending.userId]);
       expect(
         await selectTargetRecipients(
           tx,
           filter({ audience: 'owner', accountIds: [goneOwner.ownerId] }),
-          ALL,
         ),
       ).toEqual([]);
       // 고객 id를 원장님으로 보내면 아무도 고르지 않는다
@@ -185,7 +169,6 @@ describeDb('대상 지정 알림 받을 사람 (실제 DB)', () => {
         await selectTargetRecipients(
           tx,
           filter({ audience: 'owner', accountIds: [one.customerId] }),
-          ALL,
         ),
       ).toEqual([]);
       expect(await countTargetRecipients(tx, filter({ accountIds: [one.customerId] }))).toBe(1);
@@ -202,11 +185,11 @@ describeDb('대상 지정 알림 받을 사람 (실제 DB)', () => {
       const info = filter({ accountIds });
       const ad = filter({ kind: 'ad', accountIds });
 
-      const infoIds = await selectTargetRecipients(tx, info, ALL);
+      const infoIds = await selectTargetRecipients(tx, info);
       expect(new Set(infoIds)).toEqual(new Set([agreed.userId, noConsent.userId]));
       expect(infoIds).not.toContain(notChosen.userId);
       expect(await countTargetRecipients(tx, info)).toBe(2);
-      expect(await selectTargetRecipients(tx, ad, ALL)).toEqual([agreed.userId]);
+      expect(await selectTargetRecipients(tx, ad)).toEqual([agreed.userId]);
       expect(await countTargetRecipients(tx, ad)).toBe(1);
 
       const pending = await owner(tx, { status: 'pending' });
@@ -217,23 +200,22 @@ describeDb('대상 지정 알림 받을 사람 (실제 DB)', () => {
         audience: 'owner',
         accountIds: [pending, approved, goneOwner].map((o) => o.ownerId),
       });
-      expect(new Set(await selectTargetRecipients(tx, owners, ALL))).toEqual(
+      expect(new Set(await selectTargetRecipients(tx, owners))).toEqual(
         new Set([pending.userId, approved.userId]),
       );
       expect(await countTargetRecipients(tx, owners)).toBe(2);
     });
   });
 
-  it('받을 사람 수는 고른 사람 수와 같고, 맞는 사람이 늘면 하나 늘며, limit명까지만 고른다', async () => {
+  it('받을 사람 수는 고른 사람 수와 같고, 맞는 사람이 늘면 하나 는다', async () => {
     await withRollback(async (tx) => {
       await customer(tx, { areas: [SANGNOK], marketing: 'on' });
       const adSangnok = filter({ kind: 'ad', regionCodes: [SANGNOK] });
       const before = await countTargetRecipients(tx, adSangnok);
-      expect(before).toBe((await selectTargetRecipients(tx, adSangnok, ALL)).length);
+      expect(before).toBe((await selectTargetRecipients(tx, adSangnok)).length);
       await customer(tx, { areas: [SANGNOK], marketing: 'on' });
       await customer(tx, { areas: [SANGNOK] });
       expect(await countTargetRecipients(tx, adSangnok)).toBe(before + 1);
-      expect(await selectTargetRecipients(tx, adSangnok, 1)).toHaveLength(1);
 
       const ownersBefore = await countTargetRecipients(tx, filter({ audience: 'owner' }));
       await owner(tx, { status: 'approved' });
@@ -242,79 +224,19 @@ describeDb('대상 지정 알림 받을 사람 (실제 DB)', () => {
     });
   });
 
-  it('알림함 넣기: 그 계정 종류의 푸시를 켜 둔 사람은 sent, 아니면 no_device. 같은 보내기를 다시 넣으면 넣지 않는다', async () => {
+  it('받을 사람이 2,000명을 넘어도 모두 고른다', async () => {
     await withRollback(async (tx) => {
-      const withPush = await customer(tx);
-      const ownerPushOnly = await customer(tx);
-      const none = await customer(tx);
-      await tx.insert(pushSubscriptions).values([
-        {
-          userId: withPush.userId,
-          accountType: 'customer',
-          endpoint: `https://push.test/${crypto.randomUUID()}`,
-          p256dh: 'p',
-          auth: 'a',
-        },
-        {
-          userId: ownerPushOnly.userId,
-          accountType: 'owner',
-          endpoint: `https://push.test/${crypto.randomUUID()}`,
-          p256dh: 'p',
-          auth: 'a',
-        },
-      ]);
-      const sendId = crypto.randomUUID();
-      const message = { title: '(광고) 주말 특가', body: '본문', url: '/home' };
-      const userIds = [withPush.userId, ownerPushOnly.userId, none.userId];
-      const inserted = await insertTargetNotifications(tx, {
-        sendId,
-        audience: 'customer',
-        userIds,
-        message,
-      });
-      expect(new Map(inserted.map((row) => [row.userId, row.status]))).toEqual(
-        new Map([
-          [withPush.userId, 'sent'],
-          [ownerPushOnly.userId, 'no_device'],
-          [none.userId, 'no_device'],
-        ]),
-      );
-      const [saved] = await tx
-        .select()
-        .from(notifications)
-        .where(eq(notifications.id, inserted.find((r) => r.userId === none.userId)!.id));
-      expect(saved).toMatchObject({
-        userId: none.userId,
-        accountType: 'customer',
-        event: 'admin.target_notify',
-        dedupeKey: `admin.target_notify:${sendId}:customer:${none.userId}`,
-        channel: 'web_push',
-        payload: message,
-        status: 'no_device',
-      });
-
-      expect(
-        await insertTargetNotifications(tx, { sendId, audience: 'customer', userIds, message }),
-      ).toEqual([]);
-      expect(
-        await insertTargetNotifications(tx, {
-          sendId: crypto.randomUUID(),
-          audience: 'customer',
-          userIds: [none.userId],
-          message,
-        }),
-      ).toHaveLength(1);
-      expect(
-        await insertTargetNotifications(tx, { sendId, audience: 'customer', userIds: [], message }),
-      ).toEqual([]);
-
-      const sent = inserted.find((r) => r.userId === withPush.userId)!;
-      await markTargetNotificationFailed(tx, sent.id, 'failed');
-      const [failed] = await tx
-        .select({ status: notifications.status, error: notifications.error })
-        .from(notifications)
-        .where(and(eq(notifications.id, sent.id)));
-      expect(failed).toEqual({ status: 'failed', error: 'failed' });
+      const everyone = filter({});
+      const before = await countTargetRecipients(tx, everyone);
+      const added = await createTestUsers(tx, 2_300);
+      await tx
+        .insert(customers)
+        .values(added.map((userId) => ({ userId, name: '테스트 고객', nickname: '테스트 고객' })));
+      const picked = await selectTargetRecipients(tx, everyone);
+      expect(picked).toHaveLength(before + 2_300);
+      const pickedSet = new Set(picked);
+      expect(pickedSet.size).toBe(before + 2_300);
+      expect(added.filter((userId) => !pickedSet.has(userId))).toEqual([]);
     });
   });
 });

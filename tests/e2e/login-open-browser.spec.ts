@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { loginPath } from '@/server/auth/paths';
 
-// 카카오톡 안에서 열린 로그인 화면(AUTH-26, #1012 손-1). 카카오톡은 폰에 깔린 앱이라 여기서는 브라우저 이름(User-Agent)만 바꿔서
+// 카카오톡 안에서 열린 로그인 화면(AUTH-28, #1012 손-1). 카카오톡은 폰에 깔린 앱이라 여기서는 브라우저 이름(User-Agent)만 바꿔서
 // 버튼이 보이는지와 여는 주소를 본다. 진짜 카카오톡에서 열리는지는 폰으로 본다(docs/manual-check.md 손-1)
 const KAKAOTALK =
   'Mozilla/5.0 (Linux; Android 15; SM-S921N; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/140.0.0.0 Mobile Safari/537.36 KAKAOTALK 25.8.0';

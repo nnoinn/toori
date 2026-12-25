@@ -20,6 +20,16 @@ it('트랜잭션 풀러에 맞게 prepared statement를 끄고, 한 연결에 �
   expect(options.max_pipeline).toBe(0);
 });
 
+it('DB에 접속이 되지 않으면 두 접속 모두 10초까지만 기다린다(postgres.js 기본값은 30초, 3-1 공-6)', () => {
+  vi.stubEnv(
+    'DATABASE_URL',
+    process.env.DATABASE_URL || 'postgres://test:test@localhost:5432/test',
+  );
+  const db = getDb();
+  expect(db.$client.options.connect_timeout).toBe(10);
+  expect(db.$transactionClient.options.connect_timeout).toBe(10);
+});
+
 it('트랜잭션은 트랜잭션용 접속으로 연다(max_pipeline 0인 접속에서는 트랜잭션이 모두 실패했다, #538)', () => {
   vi.stubEnv(
     'DATABASE_URL',

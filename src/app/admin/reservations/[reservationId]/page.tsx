@@ -2,7 +2,6 @@ import { Suspense } from 'react';
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 
 import { BackButton } from '@/components/ui/back-button';
 import { Badge } from '@/components/ui/badge';
@@ -30,6 +29,7 @@ import { readRefundTargetById } from '@/server/refunds/refund-store';
 import { SETTLEMENT_HOLD_ERRORS } from '@/server/settlements/hold-errors';
 import { ADMIN_VISIT_ERRORS } from '@/server/visits/admin-errors';
 
+import { AdminMissing } from '../../missing';
 import {
   labelCancelActor,
   labelHoursBefore,
@@ -98,10 +98,10 @@ export default function AdminReservationPage({ params }: { params: Params }) {
 async function Detail({ params }: { params: Params }) {
   const admin = await ensureAdminPage();
   const { reservationId } = await params;
-  if (!isUuid(reservationId)) notFound();
+  if (!isUuid(reservationId)) return <AdminMissing kind="reservation" />;
   const db = getDb();
   const detail = await selectReservationDetail(db, reservationId);
-  if (!detail) notFound();
+  if (!detail) return <AdminMissing kind="reservation" />;
   await recordAdminAccess(admin.userId, {
     action: 'view',
     targetType: 'reservation',

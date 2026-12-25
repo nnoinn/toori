@@ -17,8 +17,8 @@ import { getRequestNow } from '@/lib/request-time';
 import { fail, ok } from '@/lib/result';
 import {
   AUTH_ERRORS,
-  getCurrentAccount,
   type OwnerAccountAuth,
+  requireAccount,
   requireCustomer,
   requireOwnerAccount,
 } from '@/server/auth';
@@ -298,8 +298,9 @@ async function withdrawStaff(
 export async function getRestorableAccount(
   mode: 'customer' | 'owner',
 ): Promise<WithdrawalResult<RestorableAccount | null>> {
-  const account = await getCurrentAccount();
-  if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireAccount();
+  if (!signedIn.ok) return signedIn;
+  const account = signedIn.data;
   if (mode !== 'customer' && mode !== 'owner') return withdrawalFail('INVALID_INPUT');
   const db = getDb();
   const input = { userId: account.userId, accountType: mode };
@@ -320,8 +321,9 @@ export async function getRestorableAccount(
 async function restore(
   accountType: WithdrawalAccountType,
 ): Promise<WithdrawalResult<RestoredAccount>> {
-  const account = await getCurrentAccount();
-  if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireAccount();
+  if (!signedIn.ok) return signedIn;
+  const account = signedIn.data;
   const now = await getRequestNow();
   const input = { userId: account.userId, accountType };
 

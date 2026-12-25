@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useState, useTransition } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { unstable_rethrow } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { formatWon } from '@/lib/format';
 import { cancelReservation } from '@/server/refunds/cancel';
 import type { RefundErrorCode } from '@/server/refunds/errors';
@@ -29,6 +30,9 @@ const FINAL_FAILURES: readonly string[] = [
   'ALREADY_CANCELLED',
   'RESERVATION_NOT_FOUND',
 ] satisfies RefundErrorCode[];
+
+/** 서버에 닿지 못했을 때(인터넷 끊김 등). 결제 중인 매물 취소와 같은 문구 */
+const CANCEL_FAILED_MESSAGE = '취소하지 못했어요. 잠시 후 다시 시도해 주세요';
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -52,7 +56,7 @@ export function CancelReservation({
   /** 서비스 점검 중 '예약 취소' 자리에 보일 문구(getPaymentPauseLabel). 막지 않으면 null */
   paymentPauseLabel: string | null;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState(initialPreview);
   const [message, setMessage] = useState<string | null>(null);
@@ -74,25 +78,31 @@ export function CancelReservation({
     if (pending) return;
     setOpen(false);
     // 취소했거나 상태가 바뀐 예약이면 상세를 새로 읽는다(취소 표시·환불 내역, 또는 취소 대신 안내)
-    if (done || blocked) router.refresh();
+    if (done || blocked) void refresh();
   }
 
   function handleCancel() {
     setMessage(null);
     startTransition(async () => {
-      const result = await cancelReservation({
-        reservationId: preview.reservationId,
-        expectedRefundAmount: preview.refundAmount,
-      });
-      if (result.ok) {
-        setDone({ refundAmount: result.data.refundAmount });
-        return;
+      try {
+        const result = await cancelReservation({
+          reservationId: preview.reservationId,
+          expectedRefundAmount: preview.refundAmount,
+        });
+        if (result.ok) {
+          setDone({ refundAmount: result.data.refundAmount });
+          return;
+        }
+        const { error } = result;
+        // 미리보기 뒤 구간이 바뀌었으면 바뀐 금액을 보여주고 다시 확인받는다
+        if (error.code === 'REFUND_CHANGED' && error.preview) setPreview(error.preview);
+        if (FINAL_FAILURES.includes(error.code)) setBlocked(true);
+        setMessage(error.message);
+      } catch (caught) {
+        // 인터넷이 끊기는 등 서버에 닿지 못하면 화면 전체가 오류로 바뀌지 않게 여기서 잡는다(#1012)
+        unstable_rethrow(caught);
+        setMessage(CANCEL_FAILED_MESSAGE);
       }
-      const { error } = result;
-      // 미리보기 뒤 구간이 바뀌었으면 바뀐 금액을 보여주고 다시 확인받는다
-      if (error.code === 'REFUND_CHANGED' && error.preview) setPreview(error.preview);
-      if (FINAL_FAILURES.includes(error.code)) setBlocked(true);
-      setMessage(error.message);
     });
   }
 

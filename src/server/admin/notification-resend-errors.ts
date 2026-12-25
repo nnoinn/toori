@@ -3,6 +3,7 @@
 
 import type { ResultError } from '@/lib/result';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
+import { PUSH_SENDING_MINUTES } from '@/server/policy/notifications';
 
 export const NOTIFICATION_RESEND_ERRORS = {
   /** 사유가 빈칸(공백만 포함) */
@@ -13,6 +14,10 @@ export const NOTIFICATION_RESEND_ERRORS = {
   NOTIFICATION_NOT_FOUND: '알림을 찾을 수 없어요. 화면을 새로 고쳐 주세요',
   /** 이미 보낸 알림(다른 운영자가 먼저 다시 보냈거나 처음부터 보냈음) */
   ALREADY_SENT: '이미 보낸 알림이에요. 화면을 새로 고쳐 주세요',
+  /** 처음 보내는 중이거나 다른 운영자가 먼저 눌러 보내는 중(#1023 서-12) */
+  SENDING_NOW: `지금 보내고 있는 알림이에요. ${PUSH_SENDING_MINUTES}분 뒤에도 "보내지 못함"에 있으면 다시 보내 주세요`,
+  /** 예약 리마인드인데 다음 리마인드 때나 예약 시작이 지남(#1023 서-10) */
+  TOO_LATE: '예약 리마인드는 때가 지나면 다시 보내지 않아요. 알림함에는 남아 있어요',
   /** 받는 계정에 푸시 알림을 켠 기기가 아직 없음 */
   NO_DEVICE: '이 계정은 아직 푸시 알림을 켠 기기가 없어요. 알림함에는 남아 있어요',
 } as const;

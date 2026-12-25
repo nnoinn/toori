@@ -1,6 +1,7 @@
 // 화면(페이지·레이아웃)용 권한 확인 (Issue #47 2·3장). 실패하면 결과를 돌려주지 않고 알맞은 화면으로 보낸다.
 // 첫 진입 안내용이다. 데이터를 읽고 저장하는 서버 함수는 따로 첫 줄에서 require…()를 부른다.
 // <Suspense> 안의 서버 컴포넌트에서 부른다(current-account.ts 머리말).
+// 로그인 서버가 답하지 않아 확인하지 못했으면(LOGIN_UNCHECKED) 다른 곳으로 보내지 않고 던져서 오류 화면(error.tsx)을 보여 준다(3-1 공-6)
 
 import 'server-only';
 
@@ -8,6 +9,7 @@ import { notFound, redirect } from 'next/navigation';
 
 import type { Result } from '@/lib/result';
 
+import { LoginUncheckedError } from './current-account';
 import { customerJoinPath, loginPath, OWNER_JOIN_PATH, OWNER_START_PATH } from './paths';
 import {
   type MemberAuth,
@@ -28,6 +30,7 @@ export async function ensureCustomerPage(
 ): Promise<{ userId: string; customerId: string }> {
   const result = await requireCustomer();
   if (result.ok) return result.data;
+  if (result.error.code === 'LOGIN_UNCHECKED') throw new LoginUncheckedError();
   if (result.error.code === 'NO_CUSTOMER_ACCOUNT') redirect(customerJoinPath(next));
   redirect(loginPath('customer', next));
 }
@@ -58,6 +61,8 @@ export async function ensureMemberPage(next?: string): Promise<MemberAuth> {
 function ownerSidePage<T>(result: Result<T>, next?: string): T {
   if (result.ok) return result.data;
   switch (result.error.code) {
+    case 'LOGIN_UNCHECKED':
+      throw new LoginUncheckedError();
     case 'NO_OWNER_ACCOUNT':
       redirect(OWNER_JOIN_PATH);
     case 'NO_SHOP':
@@ -73,6 +78,7 @@ function ownerSidePage<T>(result: Result<T>, next?: string): T {
 /** 운영자 화면. 관리자가 아니면 화면이 있다는 것도 알리지 않게 404를 보여준다 */
 export async function ensureAdminPage(): Promise<{ userId: string }> {
   const result = await requireAdmin();
-  if (!result.ok) notFound();
-  return result.data;
+  if (result.ok) return result.data;
+  if (result.error.code === 'LOGIN_UNCHECKED') throw new LoginUncheckedError();
+  notFound();
 }

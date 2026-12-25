@@ -1,5 +1,5 @@
 // 매장 설정 > 디자이너 서버 함수 (S-414, DESIGNER-01~03). 권한 점검표(docs/security-review.md)의 디자이너 줄.
-// 원장님이 아니면 막고(숨기기·다시 보이게는 매니저까지), 사진은 그 샵 폴더 경로이고 동의 확인(동의 문구 9-3)이 있을 때만 저장한다.
+// 원장님·매니저가 아니면 막고(원장님 프로필은 원장님만), 사진은 그 샵 폴더 경로이고 동의 확인(동의 문구 9-3)이 있을 때만 저장한다.
 // 저장하지 못하면 새로 올린 사진을 지우고(그 샵 폴더로 확인한 것만), 바꾸거나 뺀 예전 사진도 지운다.
 // DB 저장은 designer-store.db.test.ts와 server/designers/hide-store.db.test.ts가 본다. 여기서는 DB·Storage·로그인을 가짜로 바꾼다
 
@@ -23,7 +23,7 @@ const NOW = new Date('2026-11-01T12:00:00+09:00');
 const OTHER_PHOTO = 'shop-b/33333333-3333-4333-8333-333333333333.jpg';
 
 const state = vi.hoisted(() => ({
-  /** 원장님 확인(requireShopOwner) 결과 */
+  /** 원장님 확인(requireShopOwner) 결과. 원장님 프로필로 연 흐름만 본다 */
   auth: null as unknown,
   /** 원장님·매니저 확인(requireShopManager) 결과 */
   managerAuth: null as unknown,
@@ -66,12 +66,14 @@ vi.mock('./add-flow-store', () => ({
     category: string,
     designerId: string,
     picks: unknown,
+    ownerProfile: unknown,
   ) => {
     state.services.push({
       shopId,
       category,
       designerId,
       picks,
+      ownerProfile,
       inTransaction: state.inTransaction,
     });
     return state.servicesResult;
@@ -227,8 +229,8 @@ beforeEach(() => {
 });
 
 describe('saveDesigner: 디자이너 더하기', () => {
-  it('원장님이 아니면 막고, 저장하지도 사진을 지우지도 않는다', async () => {
-    state.auth = fail('FORBIDDEN', '내 샵이 아니에요');
+  it('원장님·매니저가 아니면 막고, 저장하지도 사진을 지우지도 않는다', async () => {
+    state.managerAuth = fail('FORBIDDEN', '내 샵이 아니에요');
     const result = await saveDesigner(SHOP, null, input, {
       kind: 'set',
       path: OWN_PHOTO,
@@ -366,10 +368,11 @@ describe('saveDesigner: 디자이너 고치기', () => {
 });
 
 describe('reorderDesigners', () => {
-  it('원장님이 아니면 막고, id 목록이 아니면 저장하지 않는다', async () => {
-    state.auth = fail('FORBIDDEN', '내 샵이 아니에요');
+  it('원장님·매니저가 아니면 막고, id 목록이 아니면 저장하지 않는다', async () => {
+    const allowed = state.managerAuth;
+    state.managerAuth = fail('FORBIDDEN', '내 샵이 아니에요');
     expect(await reorderDesigners(SHOP, [DESIGNER_ID])).toMatchObject({ ok: false });
-    state.auth = ok({ userId: 'owner-user', ownerId: 'owner-a', shopId: SHOP });
+    state.managerAuth = allowed;
     expect(await reorderDesigners(SHOP, 'a,b')).toMatchObject({
       ok: false,
       error: { code: 'DESIGNER_ORDER_CHANGED' },
@@ -415,14 +418,12 @@ describe('hideDesigner·previewHideDesigner·showDesigner', () => {
     expect([state.previewed, state.hidden, state.shown]).toEqual([[], [], []]);
   });
 
-  it('매니저가 숨기면 숨긴 사람으로 매니저가 남는다. 더하기·고치기·순서는 아직 원장님만이다', async () => {
+  it('매니저가 숨기면 숨긴 사람으로 매니저가 남는다', async () => {
     state.auth = fail('OWNER_ONLY', '원장님만 할 수 있어요');
     state.managerAuth = ok({ userId: 'manager-user', shopId: SHOP, role: 'manager' });
     state.hideResult = ok({ ...counts, photoPath: null });
     expect(await hideDesigner(SHOP, DESIGNER_ID, 'close')).toEqual(ok(counts));
     expect(state.hidden).toMatchObject([{ hide: { ...target, hiddenBy: 'manager-user' } }]);
-    expect(await reorderDesigners(SHOP, [DESIGNER_ID])).toEqual(state.auth);
-    expect(state.ordered).toEqual([]);
   });
 
   it('매니저가 계정이 연결된 디자이너를 고르면 미리보기부터 OWNER_ONLY로 막고 아무것도 바꾸지 않는다. 샵을 잠근 뒤 확인하고 원장님은 확인하지 않는다', async () => {
@@ -536,8 +537,24 @@ describe('디자이너 더하기 흐름: 서비스 고르기 (S-414)', () => {
   it('고른 서비스를 한 트랜잭션에서 저장하고 개수를 돌려준다', async () => {
     expect(await saveDesignerServices(SHOP, DESIGNER_ID, picks)).toEqual(ok({ count: 2 }));
     expect(state.services).toEqual([
-      { shopId: SHOP, category: 'hair', designerId: DESIGNER_ID, picks, inTransaction: true },
+      {
+        shopId: SHOP,
+        category: 'hair',
+        designerId: DESIGNER_ID,
+        picks,
+        ownerProfile: false,
+        inTransaction: true,
+      },
     ]);
+  });
+
+  it('원장님 프로필로 연 흐름만 정하지 않음 메뉴를 옮기게 넘긴다. true가 아닌 값은 모두 옮기지 않는다', async () => {
+    for (const ownerProfile of [true, false, undefined, 'true', 1]) {
+      await saveDesignerServices(SHOP, DESIGNER_ID, picks, ownerProfile);
+    }
+    expect(
+      state.services.map((saved) => (saved as { ownerProfile: unknown }).ownerProfile),
+    ).toEqual([true, false, false, false, false]);
   });
 
   it('고른 서비스가 없거나 같은 메뉴가 두 번이거나 id 모양이 아니면 저장하지 않는다', async () => {

@@ -2,9 +2,9 @@
 
 import { useId, useRef, useState, useTransition } from 'react';
 import Image from 'next/image';
-import { useRouter } from 'next/navigation';
+import { ExternalLink } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Switch } from '@/components/ui/switch';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { AdPlacement } from '@/db/schema/ads';
 import { addHours } from '@/lib/time';
 import { cn } from '@/lib/utils';
@@ -27,8 +28,10 @@ import {
   AD_PLACEMENT_LABELS,
   adImageGuide,
   adImageRatioWarning,
+  adPlacementOptionText,
   isAdImageRatioOff,
 } from '@/server/ads/admin-labels';
+import { isSafeAdLink } from '@/server/ads/link';
 import {
   AD_DEFAULT_DAYS,
   AD_DESCRIPTION_MAX,
@@ -72,10 +75,9 @@ export function EditAdAction({ ad }: { ad: AdFormValues }) {
 }
 
 function AdFormAction({ ad }: { ad?: AdFormValues }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const ids = {
     placement: useId(),
-    image: useId(),
     title: useId(),
     description: useId(),
     link: useId(),
@@ -94,6 +96,10 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const fileInput = useRef<HTMLInputElement>(null);
+  // 저장할 때와 같은 확인을 지난 주소만 열어 본다
+  const linkUrl = values.linkUrl.trim();
+  const canOpenLink = isSafeAdLink(linkUrl);
   const usesDescription = AD_DESCRIPTION_PLACEMENTS.includes(values.placement);
   const ratioOff =
     imageSize !== null && isAdImageRatioOff(values.placement, imageSize.width, imageSize.height);
@@ -178,7 +184,7 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
           return;
         }
         setOpen(false);
-        router.refresh();
+        await refresh();
       } catch {
         setError('저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
       }
@@ -215,13 +221,15 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
               >
                 {PLACEMENTS.map((placement) => (
                   <option key={placement} value={placement}>
-                    {AD_PLACEMENT_LABELS[placement]}
+                    {adPlacementOptionText(placement)}
                   </option>
                 ))}
               </NativeSelect>
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor={ids.image}>그림 ({adImageGuide(values.placement)})</Label>
+              <p className="text-sm leading-none font-medium">
+                그림 ({adImageGuide(values.placement)})
+              </p>
               {values.imageUrl ? (
                 <div
                   className={cn(
@@ -239,16 +247,28 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
                   />
                 </div>
               ) : null}
-              <Input
-                id={ids.image}
+              <input
+                ref={fileInput}
                 type="file"
                 accept={IMAGE_TYPES}
-                disabled={busy}
-                onChange={(event) => pickImage(event.target.files?.[0])}
+                className="hidden"
+                onChange={(event) => {
+                  void pickImage(event.target.files?.[0]);
+                  // 같은 파일을 다시 골라도 바뀐 것으로 알게 비운다
+                  event.target.value = '';
+                }}
               />
+              <Button
+                type="button"
+                variant="outline"
+                className="w-fit"
+                disabled={busy}
+                onClick={() => fileInput.current?.click()}
+              >
+                {uploading ? '올리는 중…' : values.imageUrl ? '그림 바꾸기' : '그림 고르기'}
+              </Button>
               <p className="text-xs text-muted-foreground">
                 JPG·PNG·WEBP, 5MB까지. {AD_IMAGE_SHAPES_TEXT}
-                {uploading ? ' 올리는 중이에요…' : ''}
               </p>
               {ratioOff ? (
                 <p role="status" className="text-xs text-warning-foreground">
@@ -287,15 +307,35 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
             ) : null}
             <div className="flex flex-col gap-2">
               <Label htmlFor={ids.link}>연결 링크 (https)</Label>
-              <Input
-                id={ids.link}
-                type="url"
-                value={values.linkUrl}
-                onChange={(event) => update({ linkUrl: event.target.value })}
-                maxLength={AD_LINK_MAX}
-                placeholder="https://"
-              />
-              <p className="text-xs text-muted-foreground">누르면 새 창으로 열려요.</p>
+              <div className="flex gap-2">
+                <Input
+                  id={ids.link}
+                  type="url"
+                  value={values.linkUrl}
+                  onChange={(event) => update({ linkUrl: event.target.value })}
+                  maxLength={AD_LINK_MAX}
+                  placeholder="https://"
+                />
+                {canOpenLink ? (
+                  <a
+                    href={linkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={buttonVariants({ variant: 'outline', size: 'lg' })}
+                  >
+                    링크 확인
+                    <ExternalLink aria-hidden />
+                  </a>
+                ) : (
+                  <Button type="button" variant="outline" size="lg" disabled>
+                    링크 확인
+                    <ExternalLink aria-hidden />
+                  </Button>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                광고를 누르면 새 창으로 열려요. [링크 확인]으로 열어 본 것은 누른 수에 세지 않아요.
+              </p>
             </div>
             <div className="flex flex-wrap gap-4">
               <div className="flex flex-col gap-2">

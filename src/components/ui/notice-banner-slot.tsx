@@ -20,7 +20,7 @@ export async function NoticeBannerSlot({
   bleed?: NoticeBannerBleed;
 }) {
   const maintenance = await optionalRead('maintenance-banner', getMaintenanceBanner);
-  if (maintenance) return <MaintenanceBanner text={maintenance} bleed={bleed} />;
+  if (maintenance) return <MaintenanceBanner banner={maintenance} bleed={bleed} />;
   const notice = await optionalRead('notice-banner', () => getBannerNotice(account));
   return notice ? <NoticeBanner key={notice.id} notice={notice} bleed={bleed} /> : null;
 }

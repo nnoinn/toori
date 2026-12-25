@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useLayoutEffect, useRef, useState, useTransition } from 'react';
-import { unstable_rethrow, useRouter } from 'next/navigation';
+import { unstable_rethrow } from 'next/navigation';
 import { ExternalLink, Info, MessageCircle } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { KAKAO_CHANNEL_URL } from '@/lib/site';
 import type { DisputeErrorCode, DisputeView } from '@/server/disputes';
 import { submitDispute } from '@/server/disputes/dispute';
@@ -102,7 +103,7 @@ function ChannelLink() {
 }
 
 function DisputeForm({ view }: { view: DisputeView }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const contentId = useId();
   // 화면마다 라디오 묶음 이름을 따로 둔다(숨겨 둔 다른 예약 화면과 섞이지 않게)
   const typeGroup = useId();
@@ -135,7 +136,7 @@ function DisputeForm({ view }: { view: DisputeView }) {
     if (pending) return;
     setOpen(false);
     // 접수했거나 상태가 바뀐 예약이면 상세를 새로 읽어 접수함·기한 지남으로 바꾼다
-    if (done || blocked) router.refresh();
+    if (done || blocked) void refresh();
   }
 
   function handleSubmit() {

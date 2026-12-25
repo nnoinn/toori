@@ -1,6 +1,7 @@
 // 매물 상세 조회 (J7, C-301~C-305, C-308). 이 화면에서만 쓰는 서버 코드라 화면 폴더에 둔다.
 // 승인 샵(#50)·신규 고객 전용(#49) 조건에 걸리는 매물은 주소로 바로 들어와도 없는 매물처럼 null(404)이다.
 // 게시 전(게시예정) 매물도 고객에게 보이지 않는다. 예약됨·마감·취소·완료는 보여 주되 예약할 수 없다(closed).
+// 팔리지 않은 채 시작 20분 전이 지나 마감된 매물은 그 이유를 보여 준다(tooSoon, #931).
 // selectSlotDetail은 DB를 받아서 테스트(withRollback)에서도 같은 조회를 쓸 수 있게 했다.
 
 import 'server-only';
@@ -18,6 +19,7 @@ import { customerVisibleShop } from '@/server/shops/visibility';
 import { sameTimeHeldSql } from '@/server/slots/same-time';
 
 import { slotPhotoRows } from './detail-format';
+import { availabilityAt } from './reserve-rules';
 import type { SlotAvailability, SlotDetail } from './types';
 
 export type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -177,10 +179,14 @@ export async function selectShopImageUrls(db: DbReader, shopId: string): Promise
 
 function availabilityOf(
   status: SlotStatus,
-  slot: Parameters<typeof isHeldByOther>[0],
+  slot: Parameters<typeof isHeldByOther>[0] & { status: string },
   query: SlotDetailQuery,
 ): SlotAvailability {
-  if (status !== 'published') return 'closed';
+  if (status !== 'published') {
+    // 저장된 상태는 판매 전인데 마감으로 보이면 시간이 지나서다: 시작 전이면 tooSoon, 시작했으면 closed
+    const unsold = slot.status === 'scheduled' || slot.status === 'published';
+    return unsold ? availabilityAt('available', slot.startAt, query.now) : 'closed';
+  }
   if (isHeldByMe(slot, query.customerId, query.now)) return 'mine';
   if (isHeldByOther(slot, query.customerId, query.now)) return 'onHold';
   return 'available';

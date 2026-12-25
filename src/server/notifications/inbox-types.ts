@@ -28,6 +28,15 @@ export type MyNotification = {
 export const NOTIFICATIONS_CHANGED_EVENT = 'toori:notifications-read';
 
 /**
+ * 화면 안내(NotificationToaster)가 새 알림을 물어 서버의 답을 받을 때마다 알리는 브라우저 이벤트. 새 알림이 없어도 보낸다.
+ * 열어 둔 화면을 저절로 새로 읽는 AutoRefresh가 듣는다. 실어 보내는 값은 NotificationsChecked다
+ */
+export const NOTIFICATIONS_CHECKED_EVENT = 'toori:notifications-checked';
+
+/** NOTIFICATIONS_CHECKED_EVENT에 싣는 값. fresh는 이번에 새로 온 알림 수 */
+export type NotificationsChecked = { fresh: number };
+
+/**
  * 서비스 워커(public/sw.js)가 푸시를 받았을 때 앞에 보이는 창의 화면 안내에 보내는 메시지 이름(#371).
  * 메시지는 { type, account }이고, 그 계정의 화면 안내가 새 알림을 물은 뒤 함께 온 포트로 { shown }을 답한다.
  * sw.js의 같은 이름 값과 같아야 한다(sw.test.ts가 확인한다)

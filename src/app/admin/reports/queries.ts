@@ -10,6 +10,7 @@ import { reports, shops, slots, slotWindows } from '@/db/schema';
 import type { ReportReason, ReportStatus } from '@/db/schema/feedback';
 
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
+import { menuMatches, searchCondition, textMatches, windowMenuMatches } from '../search-condition';
 import type { ReportTab } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -63,17 +64,41 @@ export type ReportTargetRow = {
   latestAt: Date;
 };
 
-/** 탭의 대상 수 */
-export async function countReportTargets(db: DbReader, tab: ReportTab): Promise<number> {
+/** 검색어(#1075)에 맞는 대상. 샵 이름과 신고한 매물의 메뉴(시간대 매물은 담긴 서비스)로 찾는다. 검색어가 없으면 모두 */
+function matchesTarget(
+  db: DbReader,
+  grouped: ReturnType<typeof groupedReports>,
+  query: string,
+): SQL | undefined {
+  return searchCondition(query, {
+    word: (term) => [
+      ...textMatches(term, shops.name),
+      ...menuMatches(term, slots),
+      windowMenuMatches(db, term, grouped.windowId),
+    ],
+  });
+}
+
+/** 탭의 대상 수. 검색어가 있으면 맞는 것만 */
+export async function countReportTargets(
+  db: DbReader,
+  tab: ReportTab,
+  query = '',
+): Promise<number> {
   const grouped = groupedReports(db, tab);
-  const [row] = await db.select({ total: count() }).from(grouped);
+  const [row] = await db
+    .select({ total: count() })
+    .from(grouped)
+    .innerJoin(shops, eq(shops.id, grouped.shopId))
+    .leftJoin(slots, eq(slots.id, grouped.slotId))
+    .where(matchesTarget(db, grouped, query));
   return row?.total ?? 0;
 }
 
-/** 대상마다 묶은 신고를 최근 신고 순으로 한 쪽(20줄)씩 */
+/** 대상마다 묶은 신고를 최근 신고 순으로 한 쪽(20줄)씩. total은 같은 탭·검색어로 센 countReportTargets */
 export async function selectReportTargets(
   db: DbReader,
-  input: { tab: ReportTab; page: number; total: number },
+  input: { tab: ReportTab; query?: string; page: number; total: number },
 ): Promise<PageResult<ReportTargetRow>> {
   const { page, pageCount, offset } = toPage(input.total, input.page);
   const grouped = groupedReports(db, input.tab);
@@ -98,6 +123,7 @@ export async function selectReportTargets(
     .innerJoin(shops, eq(shops.id, grouped.shopId))
     .leftJoin(slots, eq(slots.id, grouped.slotId))
     .leftJoin(slotWindows, eq(slotWindows.id, grouped.windowId))
+    .where(matchesTarget(db, grouped, input.query ?? ''))
     .orderBy(desc(grouped.latestAt), grouped.shopId, grouped.slotId, grouped.windowId)
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);

@@ -17,9 +17,14 @@ const state = vi.hoisted(() => ({
   finishError: null as Error | null,
   stale: [] as unknown[],
   staleReads: [] as unknown[],
+  counts: [] as unknown[],
 }));
 
-vi.mock('@/server/policy', () => ({ ORDER_SWEEP_BATCH: 20, STALE_CANCEL_MINUTES: 5 }));
+vi.mock('@/server/policy', () => ({
+  ORDER_SWEEP_BATCH: 20,
+  PAYMENTS_SWEEP_MINUTES: 10,
+  STALE_CANCEL_MINUTES: 5,
+}));
 vi.mock('@/server/payments/portone', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/server/payments/portone')>()),
   getPortOnePayment: async (paymentId: string) => {
@@ -45,7 +50,15 @@ vi.mock('./void-store', () => ({
   },
   readStaleVoids: async (_db: unknown, input: unknown) => {
     state.staleReads.push(input);
-    return state.stale;
+    const { limit, offset = 0 } = input as { limit: number; offset?: number };
+    return state.stale.slice(offset, offset + limit);
+  },
+}));
+// 쌓인 수만 가짜로 주고, 이번에 볼 차례는 진짜 규칙(sweep-turn.ts)으로 정한다
+vi.mock('./sweep-turn-store', () => ({
+  countStaleRefunds: async (_db: unknown, input: unknown) => {
+    state.counts.push(input);
+    return state.stale.length;
   },
 }));
 vi.mock('@/server/notifications/alerts', () => ({
@@ -98,6 +111,7 @@ beforeEach(() => {
   state.finishError = null;
   state.stale = [];
   state.staleReads = [];
+  state.counts = [];
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -238,8 +252,24 @@ describe('sweepStaleVoids', () => {
       left: 0,
     });
     expect(state.staleReads).toEqual([
-      { requestedBefore: new Date('2026-11-16T05:55:00.000Z'), limit: 20 },
+      { requestedBefore: new Date('2026-11-16T05:55:00.000Z'), limit: 20, offset: 0 },
     ]);
+    expect(state.counts).toEqual([
+      { reasons: ['void'], requestedBefore: new Date('2026-11-16T05:55:00.000Z') },
+    ]);
+  });
+
+  it('못 끝내는 무효가 20건 쌓여도 그 뒤의 무효는 다음 실행이 본다(#1023 서-6)', async () => {
+    const ids = Array.from({ length: 21 }, (_, index) => `v${index + 1}`);
+    state.stale = ids.map((id) => stale(id));
+    // 돌려준 돈이 없는 결과라서 본 무효마다 'clear'가 남는다
+    state.lookup = paid([]);
+    await sweepStaleVoids(db, NOW);
+    await sweepStaleVoids(db, new Date(NOW.getTime() + 10 * 60 * 1000));
+    const seen = (state.steps as [string, unknown][])
+      .filter(([name]) => name === 'clear')
+      .map(([, id]) => id);
+    expect(new Set(seen)).toEqual(new Set(ids));
   });
 
   it('포트원을 다시 부르지 않고 취소 내역만 보고 끝내거나 지운다. 한 건이 실패해도 계속한다', async () => {

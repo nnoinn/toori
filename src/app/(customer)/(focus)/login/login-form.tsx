@@ -22,6 +22,7 @@ import {
 } from './login-params';
 import { OpenInBrowserNotice } from './open-in-browser-notice';
 import { PROVIDER_ORDER, ProviderButton, type ProviderKey } from '@/components/ui/provider-button';
+import { useRefresh } from '@/components/ui/use-refresh';
 
 const MODES: { mode: LoginMode; label: string }[] = [
   { mode: 'customer', label: '고객' },
@@ -72,6 +73,7 @@ export function LoginForm({
   sampleLoginHref = null,
 }: LoginFormProps) {
   const router = useRouter();
+  const refresh = useRefresh();
   const [mode, setMode] = useState<LoginMode>(initialMode);
   const [pendingProvider, setPendingProvider] = useState<Provider | null>(null);
   const [message, setMessage] = useState<string | null>(error ? LOGIN_ERROR_MESSAGES[error] : null);
@@ -125,7 +127,7 @@ export function LoginForm({
           return;
         }
         router.replace(continuePath(target, nextParam, result.data.hasAccount));
-        router.refresh();
+        await refresh();
       } catch (error) {
         unstable_rethrow(error);
         setMessage(LOGIN_START_FAILED_MESSAGE);

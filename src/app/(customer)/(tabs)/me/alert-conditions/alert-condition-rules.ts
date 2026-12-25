@@ -138,6 +138,21 @@ export function alertConditionTags(values: AlertConditionValues): string[] {
   return tags.filter((tag) => tag !== null);
 }
 
+/** 지금 열린 고르기 칸. 새 조건이거나, 고치는 조건 */
+export type AlertConditionEditTarget = { kind: 'new' } | { kind: 'edit'; id: string };
+
+/**
+ * 서버에서 목록이 새로 왔을 때 열린 고르기 칸을 어떻게 할지. 고르던 것이 지워지지 않게 그대로 두고, 고치던 조건이 지워졌으면 닫는다.
+ * 다른 화면에 갔다 오거나 위 메뉴의 결제 중 매물을 그만두면, 목록이 그대로여도 서버가 새로 보내 준다
+ */
+export function keepEditTarget(
+  editing: AlertConditionEditTarget | null,
+  conditions: readonly { id: string }[],
+): AlertConditionEditTarget | null {
+  if (editing?.kind !== 'edit') return editing;
+  return conditions.some((condition) => condition.id === editing.id) ? editing : null;
+}
+
 /** 화면 위 설명 */
 export const ALERT_CONDITIONS_INTRO =
   '요일·시간대·가격·동네를 정해 두면, 맞는 매물이 올라올 때 바로 알려 드려요(조건을 만들거나 고친 뒤에 올라온 매물부터).';
