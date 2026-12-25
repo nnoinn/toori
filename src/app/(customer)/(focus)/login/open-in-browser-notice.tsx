@@ -23,7 +23,7 @@ export function OpenInBrowserNotice() {
   return (
     <div className="flex flex-col gap-3 rounded-xl border p-4">
       <p className="text-sm">
-        카카오톡 안에서는 구글로 로그인할 수 없어요.
+        구글 로그인이 안 되나요?
         <br />
         다른 브라우저로 열면 보던 화면으로 이어져요.
       </p>
@@ -34,7 +34,7 @@ export function OpenInBrowserNotice() {
         다른 브라우저로 열기
       </a>
       <p className="text-xs text-muted-foreground">
-        버튼이 안 되면 카카오톡 메뉴에서 크롬이나 사파리로 열어 주세요.
+        버튼이 안 되면 카카오톡의 ⋯ 메뉴에서 열어 주세요.
       </p>
     </div>
   );
