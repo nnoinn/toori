@@ -306,6 +306,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const SETTLEMENT_PERIOD_MAX_DAYS = 366;
 const dateSchema = z.iso.date();
 
+/**
+ * 주소에서 받은 지급일(한국 날짜 'YYYY-MM-DD'). DB의 날짜 칸과 바로 견준다.
+ * DB(Postgres)에는 0년이 없어서 '0000-01-01'로 조회하면 오류 화면이 나오므로 틀린 날짜로 본다
+ */
+export const payoutDateSchema = dateSchema.refine((date) => !date.startsWith('0000'));
+
 /** 한국 날짜 'YYYY-MM-DD'의 0시 */
 function kstDayStart(date: string): Date {
   const [year, month, day] = date.split('-').map(Number);

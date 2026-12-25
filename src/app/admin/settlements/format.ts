@@ -1,10 +1,9 @@
 // 운영자 정산 관리 화면 표시 모양 (A-105, W20 ④). 화면 코드에서만 쓰는 이름 바꾸기·주소 만들기라 이 폴더에 둔다.
 
-import { z } from 'zod';
-
 import type { SettlementStatus } from '@/db/schema/settlements';
 import { formatWon } from '@/lib/format';
 import { bookingAmountOf } from '@/server/payments/amount';
+import { payoutDateSchema } from '@/server/settlements/settlement-view';
 import type { SettlementItemViewKind, SettlementStatementStatus } from '@/server/settlements/types';
 
 /**
@@ -92,11 +91,9 @@ export function toSettlementSort(value: string | undefined): SettlementSort | nu
   return SETTLEMENT_SORTS.find((sort) => sort === value) ?? null;
 }
 
-const dateSchema = z.iso.date();
-
 /** 주소의 지급일 값('YYYY-MM-DD'). 모양이 틀리면 null(거르지 않는다) */
 export function toPayoutDate(value: string | undefined): string | null {
-  const parsed = dateSchema.safeParse(value);
+  const parsed = payoutDateSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
 

@@ -1,7 +1,6 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 
 import { memberRoleLabel } from '@/app/owner/(console)/settings/designers/designer-accounts';
 import { BackButton } from '@/components/ui/back-button';
@@ -15,6 +14,7 @@ import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 import { categoryLabel } from '@/server/policy';
 
+import { AdminMissing } from '../../../missing';
 import { targetNotifyHref } from '../../../notify/format';
 import { labelMemberEndReason } from '../../../shops/format';
 import { StatusBadge } from '../../../shops/status-badge';
@@ -53,9 +53,9 @@ export default function AdminOwnerPage({ params }: { params: Params }) {
 async function Detail({ params }: { params: Params }) {
   const admin = await ensureAdminPage();
   const { ownerId } = await params;
-  if (!isUuid(ownerId)) notFound();
+  if (!isUuid(ownerId)) return <AdminMissing kind="owner" />;
   const detail = await selectOwnerDetail(getDb(), ownerId);
-  if (!detail) notFound();
+  if (!detail) return <AdminMissing kind="owner" />;
   await recordAdminAccess(admin.userId, {
     action: 'view',
     targetType: 'owner',

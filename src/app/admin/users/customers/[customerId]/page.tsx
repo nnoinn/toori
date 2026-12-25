@@ -2,7 +2,6 @@ import { Suspense } from 'react';
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 import { isUuid } from '@/lib/uuid';
 
 import { BackButton } from '@/components/ui/back-button';
@@ -20,6 +19,7 @@ import { ensureAdminPage, type OptionalConsent } from '@/server/auth';
 import { OPTIONAL_CONSENT_NAMES } from '@/server/policy';
 
 import { labelReservation } from '../../../lookup';
+import { AdminMissing } from '../../../missing';
 import { customerCouponViews } from '../../coupon-format';
 import { selectCustomerCoupons } from '../../coupon-queries';
 import { selectCustomerDetail } from '../../queries';
@@ -58,14 +58,14 @@ function labelConsent(consent: OptionalConsent): string {
 async function Detail({ params }: { params: Params }) {
   const admin = await ensureAdminPage();
   const { customerId } = await params;
-  if (!isUuid(customerId)) notFound();
+  if (!isUuid(customerId)) return <AdminMissing kind="customer" />;
   const db = getDb();
   const [detail, coupons, now] = await Promise.all([
     selectCustomerDetail(db, customerId),
     selectCustomerCoupons(db, customerId),
     getRequestNow(),
   ]);
-  if (!detail) notFound();
+  if (!detail) return <AdminMissing kind="customer" />;
   await recordAdminAccess(admin.userId, {
     action: 'view',
     targetType: 'customer',
