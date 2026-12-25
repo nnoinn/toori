@@ -15,6 +15,9 @@ export const MAINTENANCE_RETRY_SECONDS = 5 * 60;
 /** 예약한 점검을 손님·원장님 화면 위 배너로 미리 알리는 시간(시작 몇 시간 전부터) */
 export const MAINTENANCE_NOTICE_HOURS = 24;
 
+/** 점검이 바뀌는 시각(시작 10분 전·시작·끝)에 열어 둔 화면이 저마다 나눠서 새로 읽는 시간(초). 모두 한꺼번에 서버를 부르지 않게 한다 */
+export const MAINTENANCE_SPREAD_SECONDS = 20;
+
 /** 점검 한 번의 최대 길이(시간). 끝 시각을 잘못 골라 며칠씩 닫히지 않게 한다 */
 export const MAINTENANCE_MAX_HOURS = 24;
 

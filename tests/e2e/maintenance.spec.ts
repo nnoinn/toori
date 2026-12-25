@@ -1,15 +1,20 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { MAINTENANCE_SPREAD_SECONDS } from '@/server/policy';
+
 import { releaseHoldsOf, reservableSeedSlotIds, signInAs, withDb } from './support/seed';
 
 // 서비스 점검(A-117, OPS-22). 점검 표에 줄을 넣으면 30초 안에 손님·원장님 화면에 반영되고, 끝내면 다시 열린다.
 // 전체 점검: 화면이 안내 한 장이 된다. 운영과 같은 빌드에서 상태 코드가 정말 503인지는 여기서만 본다(다른 화면으로 넘기는 방식은 배포용 빌드가 200으로 바꿨다).
 // 결제만 멈춤: 화면은 열려 있고, 돈이 움직이는 버튼 자리에 점검 문구가 보이고 누를 수 없다(#919). 문구 규칙은 pause-button.test.ts, 여기서는 화면 연결을 본다.
+// 점검이 끝나면 열어 둔 화면이 스스로 새로 읽어서 막힌 버튼이 풀린다(#1053). 브라우저 시계만 앞으로 돌려서 본다. 언제 읽는지는 rules.test.ts가 본다.
 // E2E는 한 번에 하나씩 돌아서(workers 1) 다른 테스트가 점검에 걸리지 않는다. 대신 끝날 때 꼭 다시 열린 것을 보고 나간다.
 
 // 프록시가 점검 표를 다시 읽는 간격(src/server/policy/maintenance.ts)보다 넉넉하게 기다린다
 const REFLECTED_WITHIN = { timeout: 45_000, intervals: [1_000] };
 const MESSAGE = 'E2E 시험 점검이에요.';
+/** 결제만 멈춤 시험 점검의 길이(분) */
+const MAINTENANCE_MINUTES = 10;
 // 결제만 멈춤 중 버튼 자리 문구(src/server/maintenance/rules.ts pauseLabel). 끝 시각이 다음 날이면 날짜가 붙는다
 const PAYMENT_PAUSED = /^결제 점검 중이에요 · .+까지$/;
 // 홀딩·결제를 하는 시드 고객. A는 시드가 다른 매물 하나를 홀딩해 둬서(한 사람에 하나) B로 한다
@@ -153,13 +158,13 @@ test('예약한 점검은 24시간 전부터 화면 위 배너로 알리고, 그
   );
 });
 
-test("'결제만 멈춤'이면 [결제하기]·[예약 취소]·[동의하고 취소할게요]·[예약하기] 자리에 점검 문구가 보이고 누를 수 없다", async ({
+test("'결제만 멈춤'이면 [결제하기]·[예약 취소]·[동의하고 취소할게요]·[예약하기] 자리에 점검 문구가 보이고 누를 수 없다가, 끝나면 열어 둔 화면에서 저절로 풀린다", async ({
   page,
   context,
   baseURL,
 }) => {
   test.skip(test.info().project.name !== 'pc', '화면 크기와 상관없는 흐름이라 PC에서 한 번만 본다');
-  test.setTimeout(150_000);
+  test.setTimeout(180_000);
 
   await releaseHoldsOf(CUSTOMER);
   await signInAs(context, CUSTOMER, baseURL!);
@@ -185,7 +190,7 @@ test("'결제만 멈춤'이면 [결제하기]·[예약 취소]·[동의하고 �
   await expect(cancel.getByRole('button', { name: '예약 취소', exact: true })).toBeEnabled();
 
   // 2. 결제만 멈춤을 켠다
-  await startMaintenance('payments_only', { startsIn: 0, endsIn: 10 });
+  await startMaintenance('payments_only', { startsIn: 0, endsIn: MAINTENANCE_MINUTES });
   await expect.poll(() => paymentPaused(page), REFLECTED_WITHIN).toBe(true);
 
   // 3. 예약 확인: 동의를 다 해도 [결제하기] 자리에 점검 문구이고 누를 수 없다. '취소'(홀딩 그만두기)는 막지 않는다
@@ -201,10 +206,31 @@ test("'결제만 멈춤'이면 [결제하기]·[예약 취소]·[동의하고 �
   await expect(agreedCancel.getByRole('button', { name: PAYMENT_PAUSED })).toBeDisabled();
   await expect(agreedCancel.getByRole('button', { name: '동의하지 않아요' })).toBeEnabled();
 
+  // 5번과 6번은 브라우저 시계를 앞으로 돌릴 수 있게 연다
+  await page.clock.install();
+
   // 5. 매물 상세: 내가 결제 중인 매물은 [결제 이어서 하기]를 막지 않고, 홀딩이 없으면 [예약하기] 자리에 점검 문구다
   await page.goto(`/slots/${slotId}`);
   await expect(page.getByRole('link', { name: '결제 이어서 하기' })).toBeVisible();
   await releaseHoldsOf(CUSTOMER);
   await page.reload();
   await expect(page.getByRole('button', { name: PAYMENT_PAUSED })).toBeDisabled();
+
+  // 6. 이 화면을 열어 둔 채 점검이 끝나면 [예약하기]가 풀리고 배너가 사라진다. 창이 열려 있으면 닫은 뒤에 바뀐다
+  const banner = page.locator('[data-notice-banner]');
+  await expect(banner).toHaveText(PAYMENT_PAUSED);
+  await page.getByRole('button', { name: '이 매물 신고하기' }).click();
+  const report = page.getByRole('dialog', { name: '매물 신고하기' });
+  await expect(report).toBeVisible();
+  await reopen(page);
+  await page.clock.fastForward(MAINTENANCE_MINUTES * 60 * 1000);
+  await page.waitForTimeout(1_000);
+  await page.clock.fastForward(MAINTENANCE_SPREAD_SECONDS * 1000);
+  await page.waitForTimeout(1_000);
+  await expect(banner, '창이 열려 있는 동안의 배너').toHaveText(PAYMENT_PAUSED);
+
+  await page.keyboard.press('Escape');
+  await expect(report).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '예약하기', exact: true })).toBeEnabled();
+  await expect(banner).toHaveCount(0);
 });
