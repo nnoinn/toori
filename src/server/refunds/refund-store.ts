@@ -394,6 +394,8 @@ export async function readStaleCancels(
   input: {
     requestedBefore: Date;
     limit: number;
+    /** 오래된 순서에서 앞의 몇 건을 건너뛸지. 정리 작업의 차례(sweep-turn.ts) */
+    offset?: number;
     /** 이 예약의 취소만 본다(운영자 [다시 시도], #373 ①) */
     reservationId?: string;
   },
@@ -425,8 +427,9 @@ export async function readStaleCancels(
         input.reservationId ? eq(reservations.id, input.reservationId) : undefined,
       ),
     )
-    .orderBy(asc(refunds.createdAt))
-    .limit(input.limit);
+    .orderBy(asc(refunds.createdAt), asc(refunds.id))
+    .limit(input.limit)
+    .offset(input.offset ?? 0);
   // 조건이 취소 환불 이유만 고른다
   return rows.map((row) => ({
     ...row,
