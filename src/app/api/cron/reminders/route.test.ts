@@ -1,4 +1,4 @@
-// 예약 리마인드 주소 (W17 ①, 합의 후 취소 정리 #320, 옵션 환불 신청 넘기기 #825, 별점 묻기 #691, 방문 처리 알림·자동 처리 #829).
+// 예약 리마인드 주소 (W17 ①, 합의 후 취소 정리 #320, 옵션 환불 신청 넘기기 #825, 별점 묻기 #691, 방문 처리 알림·자동 처리 #829, 빠진 예약 알림 #1023 서-13).
 // CRON_SECRET이 맞을 때만 하는지, 어떤 순서로 하는지, 하나가 실패해도 나머지를 하는지(#1023 서-8) 본다.
 // 보내기·정리·처리 자체는 reminders.test.ts·agreed-cancel-expiry.test.ts·option-refund-escalation.test.ts·auto-visit.test.ts가 본다.
 
@@ -9,6 +9,7 @@ const SUMMARY = { due: 3, failed: 1 };
 const SWEEP = { expired: 2, closed: 1, failed: 0 };
 const OPTION_REFUNDS = { due: 2, escalated: 1, skipped: 1, failed: 0, notifyFailed: 0 };
 const RATINGS = { due: 4, failed: 0 };
+const MISSED = { due: 1, failed: 0 };
 const VISIT_PROMPTS = { due: 2, failed: 0 };
 const AUTO_VISITS = { due: 3, recorded: 2, skipped: 1, failed: 0 };
 const state = vi.hoisted(() => ({
@@ -17,6 +18,7 @@ const state = vi.hoisted(() => ({
   sweep: vi.fn(),
   escalate: vi.fn(),
   rate: vi.fn(),
+  missed: vi.fn(),
   prompt: vi.fn(),
   auto: vi.fn(),
   order: [] as string[],
@@ -52,6 +54,7 @@ vi.mock('@/server/cron/catch-up', () => ({ catchUpPausedJob: catchUp }));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/server/notifications', () => ({
   sendDueReminders: state.send,
+  sendMissedBookingAlerts: state.missed,
   sendRatingPrompts: state.rate,
 }));
 vi.mock('@/server/refunds', () => ({
@@ -86,6 +89,7 @@ beforeEach(() => {
     ['sweep', SWEEP],
     ['escalate', OPTION_REFUNDS],
     ['auto', AUTO_VISITS],
+    ['missed', MISSED],
     ['send', SUMMARY],
     ['rate', RATINGS],
     ['prompt', VISIT_PROMPTS],
@@ -106,7 +110,7 @@ afterEach(() => {
 });
 
 describe('POST /api/cron/reminders', () => {
-  it('값이 맞으면 서버 시각으로 리마인드를 보내고 합의 후 취소 요청을 정리하고 답하지 않은 옵션 환불 신청을 넘기고 별점을 묻고 방문 처리 알림·자동 처리를 한 뒤 결과 개수를 돌려준다', async () => {
+  it('값이 맞으면 서버 시각으로 리마인드를 보내고 합의 후 취소 요청을 정리하고 답하지 않은 옵션 환불 신청을 넘기고 빠진 예약 알림을 보내고 별점을 묻고 방문 처리 알림·자동 처리를 한 뒤 결과 개수를 돌려준다', async () => {
     const response = await POST(request('Bearer cron-secret-test'));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
@@ -116,8 +120,10 @@ describe('POST /api/cron/reminders', () => {
       ratingPrompts: RATINGS,
       visitPrompts: VISIT_PROMPTS,
       autoVisits: AUTO_VISITS,
+      missedAlerts: MISSED,
     });
     expect(state.send).toHaveBeenCalledWith('db', NOW, { missedUntil: null });
+    expect(state.missed).toHaveBeenCalledWith('db', NOW);
     expect(state.sweep).toHaveBeenCalledWith('db', NOW);
     expect(state.escalate).toHaveBeenCalledWith('db', NOW);
     expect(state.rate).toHaveBeenCalledWith('db', NOW);
@@ -129,7 +135,16 @@ describe('POST /api/cron/reminders', () => {
   it('예약 상태와 돈이 걸린 일을 먼저 하고 알림은 뒤에 보낸다. 점검으로 막힌 시간만큼 답 기한을 늦추는 일은 맨 앞에서 한 번만 한다', async () => {
     await POST(request('Bearer cron-secret-test'));
     // 기한을 늦춘 뒤에 정리하고(A-117, OPS-33), 기한이 지난 합의 후 취소 요청을 끝낸 뒤 그 예약을 자동 처리한다
-    expect(state.order).toEqual(['sync', 'sweep', 'escalate', 'auto', 'send', 'rate', 'prompt']);
+    expect(state.order).toEqual([
+      'sync',
+      'sweep',
+      'escalate',
+      'auto',
+      'missed',
+      'send',
+      'rate',
+      'prompt',
+    ]);
   });
 
   it.each([
@@ -155,18 +170,20 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
     reminders: SUMMARY,
     ratingPrompts: RATINGS,
     visitPrompts: VISIT_PROMPTS,
+    missedAlerts: MISSED,
   };
-  const ALL = ['sync', 'sweep', 'escalate', 'auto', 'send', 'rate', 'prompt'] as const;
+  const ALL = ['sync', 'sweep', 'escalate', 'auto', 'missed', 'send', 'rate', 'prompt'] as const;
   const FAILED = { stepError: 'Error: read failed' };
 
   it.each([
     ['합의 후 취소 정리', 'sweep', 'agreedCancels'],
     ['옵션 환불 넘기기', 'escalate', 'optionRefunds'],
     ['방문 자동 처리', 'auto', 'autoVisits'],
+    ['빠진 예약 알림', 'missed', 'missedAlerts'],
     ['예약 리마인드', 'send', 'reminders'],
     ['별점 묻기', 'rate', 'ratingPrompts'],
     ['방문 처리 알림', 'prompt', 'visitPrompts'],
-  ] as const)('%s만 실패하면 나머지 다섯 가지는 하고 실패로 남긴다', async (_, name, key) => {
+  ] as const)('%s만 실패하면 나머지 여섯 가지는 하고 실패로 남긴다', async (_, name, key) => {
     state[name].mockRejectedValueOnce(new Error('read failed'));
     await expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
       message: `${key} Error: read failed`,
@@ -181,7 +198,7 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
       summary: { ...RESULTS, agreedCancels: FAILED, optionRefunds: FAILED },
     });
     expect(state.sync).toHaveBeenCalledTimes(1);
-    expect(state.order).toEqual(['auto', 'send', 'rate', 'prompt']);
+    expect(state.order).toEqual(['auto', 'missed', 'send', 'rate', 'prompt']);
   });
 
   it('지난 실행을 읽지 못하면 예약 리마인드만 쉰다(점검 중에 때가 지난 것을 보내지 않는다)', async () => {
@@ -242,6 +259,7 @@ describe('서비스 점검 (A-117, OPS-22)', () => {
       expect(work).not.toHaveBeenCalled();
     }
     expect(state.auto).not.toHaveBeenCalled();
+    expect(state.missed).not.toHaveBeenCalled();
     expect(catchUp).not.toHaveBeenCalled();
   });
 
