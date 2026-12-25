@@ -13,7 +13,7 @@ import { Price } from '@/components/ui/price';
 import type { BusinessHours } from '@/db/schema/shops';
 import { SLOT_STATUS_LABELS } from '@/features/slot-status/slot-status';
 import { formatDuration, formatWon } from '@/lib/format';
-import { formatKst, formatKstTime } from '@/lib/time';
+import { formatEndTime, formatKst, formatKstTime } from '@/lib/time';
 import {
   ADVANCE_LISTING_DAYS,
   DISCOUNT_RATE_OPTIONS,
@@ -389,7 +389,7 @@ export function ChosenSummary({
       </span>
       {start ? (
         <span>
-          {formatKst(start)} ~ {formatKstTime(slotEnd(start, menu.durationMinutes))}
+          {formatKst(start)} ~ {formatEndTime(start, slotEnd(start, menu.durationMinutes))}
         </span>
       ) : (
         <span className="text-muted-foreground">시작 시각을 골라 주세요</span>

@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import {
   holdReservationSettlement,
   holdShopSettlement,
@@ -77,7 +77,7 @@ const TEXT: Record<
 // 운영자 정산 보류·풀기 버튼(#373 ②). 걸 때는 원장님에게 보여 줄 사유(목록, #489)와 운영자 메모를, 풀 때는 메모를 받는다(모두 필수).
 // 성공하면 창을 닫고 화면을 새로 읽어 바뀐 상태를 보여 준다
 export function HoldAction({ target }: { target: HoldActionTarget }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const reasonId = useId();
   const text = TEXT[target.kind];
   const [open, setOpen] = useState(false);
@@ -109,7 +109,7 @@ export function HoldAction({ target }: { target: HoldActionTarget }) {
         setOpen(false);
         setReason('');
         setCode('');
-        router.refresh();
+        await refresh();
       } catch {
         setError(RESULT_UNKNOWN_MESSAGE);
       }

@@ -11,7 +11,7 @@ import { EmptyState, LoadingCards } from '@/components/ui/state';
 import { getDb } from '@/db';
 import { formatDuration } from '@/lib/format';
 import { getRequestNow } from '@/lib/request-time';
-import { formatKst, formatKstTime } from '@/lib/time';
+import { formatEndTime, formatKst } from '@/lib/time';
 import { ensureMemberPage } from '@/server/auth';
 import { PUBLISH_PAUSED_MESSAGE, readPublishPause } from '@/server/shops';
 import { calcSalePrice, serviceTypeLabel } from '@/server/policy';
@@ -90,7 +90,7 @@ async function RelistContent({ params }: { params: Params }) {
         <dl className="grid grid-cols-[6rem_1fr] items-center gap-y-3 text-sm">
           <dt className="text-muted-foreground">시간</dt>
           <dd className="font-medium">
-            {formatKst(start)} ~ {formatKstTime(end)}
+            {formatKst(start)} ~ {formatEndTime(start, end)}
           </dd>
           <dt className="text-muted-foreground">서비스</dt>
           <dd>

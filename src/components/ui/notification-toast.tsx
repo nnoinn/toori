@@ -8,7 +8,9 @@ import { listMyNotificationsSince } from '@/server/notifications/inbox';
 import {
   type MyNotification,
   NOTIFICATIONS_CHANGED_EVENT,
+  NOTIFICATIONS_CHECKED_EVENT,
   type NotificationAccount,
+  type NotificationsChecked,
 } from '@/server/notifications/inbox-types';
 import { NOTIFICATION_CHECK_SECONDS, NOTIFICATION_TOAST_SECONDS } from '@/server/policy';
 
@@ -95,6 +97,12 @@ export function NotificationToaster({
         const seen = readSeen(account);
         const fresh = pickToastItems(result.data.items, new Set(seen), result.data.serverNow);
         writeSeen(account, rememberSeen(seen, result.data.items));
+        // 열어 둔 화면(AutoRefresh)이 이 답에 맞춰 새로 읽을지 정한다
+        window.dispatchEvent(
+          new CustomEvent<NotificationsChecked>(NOTIFICATIONS_CHECKED_EVENT, {
+            detail: { fresh: fresh.length },
+          }),
+        );
         if (fresh.length === 0) return fresh;
         for (const item of fresh) toasted.current.add(item.id);
         setShown({ item: fresh[0], more: fresh.length - 1 });

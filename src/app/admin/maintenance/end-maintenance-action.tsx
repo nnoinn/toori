@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -11,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { endMaintenance } from '@/server/maintenance/admin';
 import { MAINTENANCE_REFRESH_SECONDS } from '@/server/policy/maintenance';
 
@@ -22,7 +22,7 @@ export function EndMaintenanceAction({
   maintenanceId: string;
   started: boolean;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -35,7 +35,7 @@ export function EndMaintenanceAction({
         const result = await endMaintenance({ maintenanceId });
         if (result.ok) {
           setOpen(false);
-          router.refresh();
+          await refresh();
         } else {
           setError(result.error.message);
         }

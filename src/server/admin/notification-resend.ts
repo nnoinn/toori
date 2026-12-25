@@ -3,7 +3,7 @@
 // 운영자 알림 다시 보내기 (#373 ⑤). 운영자 화면 /admin/notifications(알림 확인)에서 부른다. 운영자만(requireAdmin), 사유 필수.
 // 보내지 못한 알림(failed)과 받을 기기가 없던 알림(no_device, #371)을 지금 그 계정의 푸시 알림 기기로 한 번 더 보낸다.
 // 알림함에는 처음부터 남아 있으므로 푸시만 다시 보낸다. 보내기는 notify와 같은 sendToDevices다.
-// 먼저 sent로 자리를 잡아서 두 운영자가 동시에 눌러도 한 번만 가고, 한 기기도 받지 못하면 failed로 되돌린다.
+// 먼저 보내는 중 표시로 자리를 잡아서 두 운영자가 동시에 눌러도 한 번만 가고, 한 기기라도 받으면 sent로 바꾼다(#1023 서-12).
 // 결과와 사유는 운영자 처리 기록(notification.resend, "sent|failed: 사유")에 남는다
 
 import { z } from 'zod';
@@ -16,6 +16,7 @@ import {
   readNotificationPayload,
 } from '@/server/notifications/inbox-store';
 import { sendToDevices } from '@/server/notifications/notify';
+import { markPushSent } from '@/server/notifications/push-sending-store';
 import { readPushTargets } from '@/server/notifications/subscription-store';
 
 import { recordAdminAction } from './action-store';
@@ -41,7 +42,7 @@ function isResendable(status: string): boolean {
 }
 
 /**
- * 알림 [다시 보내기]. 없는 알림이면 NOTIFICATION_NOT_FOUND, 이미 보냈으면 ALREADY_SENT, 때가 지난 예약 리마인드면 TOO_LATE,
+ * 알림 [다시 보내기]. 없는 알림이면 NOTIFICATION_NOT_FOUND, 이미 보냈으면 ALREADY_SENT, 지금 보내는 중이면 SENDING_NOW, 때가 지난 예약 리마인드면 TOO_LATE,
  * 받는 계정에 푸시 알림을 켠 기기가 아직 없으면 NO_DEVICE(그대로 둔다)
  */
 export async function resendNotification(input: {
@@ -60,15 +61,16 @@ export async function resendNotification(input: {
   const notification = await readResendNotification(db, input.notificationId);
   if (!notification) return notificationResendFail('NOTIFICATION_NOT_FOUND');
   if (!isResendable(notification.status)) return notificationResendFail('ALREADY_SENT');
+  const now = await getRequestNow();
   const expiresAt = readNotificationExpiry(notification.payload);
-  if (expiresAt && expiresAt <= (await getRequestNow())) return notificationResendFail('TOO_LATE');
+  if (expiresAt && expiresAt <= now) return notificationResendFail('TOO_LATE');
   const targets = await readPushTargets(db, {
     userId: notification.userId,
     accountType: notification.accountType,
   });
   if (targets.length === 0) return notificationResendFail('NO_DEVICE');
-  if (!(await claimNotificationResend(db, notification.id))) {
-    return notificationResendFail('ALREADY_SENT');
+  if (!(await claimNotificationResend(db, notification.id, now))) {
+    return notificationResendFail('SENDING_NOW');
   }
 
   const results = await sendToDevices(db, targets, {
@@ -79,7 +81,8 @@ export async function resendNotification(input: {
   });
   const result: ResendOutcome = results.includes('sent') ? 'sent' : 'failed';
   await db.transaction(async (tx) => {
-    if (result === 'failed') await markResendFailed(tx, notification.id, results.join(','));
+    if (result === 'sent') await markPushSent(tx, notification.id);
+    else await markResendFailed(tx, notification.id, results.join(','));
     await recordAdminAction(tx, {
       adminId: auth.data.userId,
       action: 'notification.resend',

@@ -129,7 +129,7 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
           title={noMenus.title}
           description={noMenus.description}
           action={
-            auth.role === 'owner' ? (
+            auth.role !== 'designer' ? (
               <Button asChild>
                 <Link href="/owner/settings/menu">메뉴 등록하기</Link>
               </Button>

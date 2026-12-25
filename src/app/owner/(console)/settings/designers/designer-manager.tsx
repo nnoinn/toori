@@ -85,8 +85,8 @@ export function DesignerManager({
   category: ShopCategory;
   /** 샵 메뉴(숨긴 메뉴 포함). 더하기 흐름의 서비스 고르기에 쓴다 */
   menus: MenuItem[];
-  /** 원장님 계정 이름. [원장님 프로필 만들기]의 처음 이름 */
-  ownerName: string;
+  /** 원장님 계정 이름. [원장님 프로필 만들기]의 처음 이름. 매니저가 열면 null이고 그 버튼을 보이지 않는다(S-415) */
+  ownerName: string | null;
   /** 계정 초대는 원장님만 한다 */
   canInvite: boolean;
 }) {
@@ -100,11 +100,13 @@ export function DesignerManager({
 
   const visible = designers.filter((designer) => !designer.hidden);
   const hidden = designers.filter((designer) => designer.hidden);
-  const showOwnerProfile = canMakeOwnerProfile(
-    menus,
-    visible.map((designer) => designer.name),
-    ownerName,
-  );
+  const showOwnerProfile =
+    ownerName !== null &&
+    canMakeOwnerProfile(
+      menus,
+      visible.map((designer) => designer.name),
+      ownerName,
+    );
   // 끌어 놓은 순서를 저장하는 동안 먼저 보여준다. 실패하면 원래 목록(visible)으로 저절로 돌아간다
   const [ordered, setOrdered] = useOptimistic(visible);
 
@@ -174,16 +176,24 @@ export function DesignerManager({
         <Card>
           <EmptyState
             title="아직 등록한 디자이너가 없어요"
-            description={`디자이너가 여럿이면 등록해 주세요. ${ADD_FLOW_TEXTS.ownerProfileHint}`}
+            description={
+              ownerName === null
+                ? '디자이너가 여럿이면 등록해 주세요.'
+                : `디자이너가 여럿이면 등록해 주세요. ${ADD_FLOW_TEXTS.ownerProfileHint}`
+            }
             action={
-              <div className="flex flex-wrap justify-center gap-2">
-                <Button onClick={() => open(null, true)}>
-                  {ADD_FLOW_TEXTS.ownerProfileButton}
-                </Button>
-                <Button variant="outline" onClick={() => open(null)}>
-                  디자이너 추가
-                </Button>
-              </div>
+              ownerName === null ? (
+                <Button onClick={() => open(null)}>디자이너 추가</Button>
+              ) : (
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button onClick={() => open(null, true)}>
+                    {ADD_FLOW_TEXTS.ownerProfileButton}
+                  </Button>
+                  <Button variant="outline" onClick={() => open(null)}>
+                    디자이너 추가
+                  </Button>
+                </div>
+              )
             }
           />
         </Card>
@@ -261,7 +271,7 @@ export function DesignerManager({
 
       {hiding ? (
         <DesignerHideDialog
-          key={hiding.id}
+          key={`hide-${hiding.id}`}
           shopId={shopId}
           designer={{ id: hiding.id, name: hiding.name }}
           linkedAccountName={linkedAccounts[hiding.id] ?? null}
@@ -275,10 +285,12 @@ export function DesignerManager({
 
       {editing ? (
         <DesignerDialog
-          key={editing.key}
+          key={`edit-${editing.key}`}
           shopId={shopId}
           designer={editing.designer}
-          initial={editing.ownerProfile ? ownerProfileInput(ownerName) : undefined}
+          initial={
+            editing.ownerProfile && ownerName !== null ? ownerProfileInput(ownerName) : undefined
+          }
           onClose={() => setEditing(null)}
           onCreated={(designer) => {
             // 새 디자이너를 저장하면 그 디자이너의 서비스 고르기로 바로 이어진다
@@ -292,7 +304,7 @@ export function DesignerManager({
       ) : null}
       {adding ? (
         <DesignerAddFlow
-          key={adding.designer.id}
+          key={`add-${adding.designer.id}`}
           shopId={shopId}
           category={category}
           designer={adding.designer}

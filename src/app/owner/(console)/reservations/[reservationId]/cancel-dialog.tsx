@@ -4,6 +4,7 @@
 // - 원장님 사정으로 취소(S-409, 연결 #18, #419): 확인 창에서 강규민 previewOwnerFaultCancel의 금액(전액 환불·쓴 쿠폰·보상 쿠폰·패널티)을
 //   보여주고, 확인 체크를 해야 cancelByOwnerFault를 부른다(11/17 정민석). 끝나면 창에 결과를 보여주고 예약 상세를 다시 읽는다.
 //   서비스가 시작된 예약(방문 처리 필요)은 고르기에서 잠그고, 서버도 다시 막는다(ALREADY_STARTED).
+//   창을 연 사이 시작됐거나 손님이 먼저 취소했으면 이유를 보여주고, 창을 닫을 때 예약 상세를 다시 읽는다(#1034 원-21).
 //   같이 마감된 같은 시간 매물이 있으면 결과 아래에서 다시 열지 묻는다(S-110 [다시 열기], same-time-reopen.tsx, #787)
 // - 손님과 합의 후 취소(S-410, 연결 #19, #301): 안내(동의 문구 8-1장) → 보낸 뒤 안내. 열 수 있는지는 서버가 준 canRequest를 그대로 따른다
 //   (답을 기다리는 요청이 있으면 잠김)
@@ -12,7 +13,7 @@
 // 처리하는 동안(pending)에는 바깥을 눌러도 닫히지 않는다.
 
 import { useState, useTransition } from 'react';
-import { unstable_rethrow, useRouter } from 'next/navigation';
+import { unstable_rethrow } from 'next/navigation';
 import { cn } from 'cn';
 
 import { Badge } from '@/components/ui/badge';
@@ -25,6 +26,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { AGREED_CANCEL_ERRORS } from '@/server/refunds/agreed-cancel-errors';
 import {
   AGREED_CANCEL_REASON_TEXT_MAX,
@@ -62,6 +64,7 @@ import {
   ownerFaultConfirmLabel,
   ownerFaultDoneText,
   ownerFaultFailIsFinal,
+  ownerFaultFailShowsNewState,
   ownerFaultLockNote,
   ownerFaultOutcomes,
 } from '../cancel-request';
@@ -89,7 +92,7 @@ export function CancelDialog({
   paymentPause: string | null;
   onClose: () => void;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [step, setStep] = useState<Step>('choose');
   const [sent, setSent] = useState<RequestedAgreedCancel | null>(null);
   // 원장님 사정 취소: 확인 창을 열 때 받은 금액, 끝난 결과, 고르기 창에 보여줄 실패 문구
@@ -98,19 +101,28 @@ export function CancelDialog({
   // 취소한 뒤 같이 마감된 매물을 다시 열 수 있으면 그 개수(S-110 [다시 열기], #787). 없거나 읽지 못했으면 null
   const [reopen, setReopen] = useState<ReopenCounts | null>(null);
   const [chooseMessage, setChooseMessage] = useState<string | null>(null);
+  // 창을 연 사이 예약이 바뀐 것을 알았는지. 그러면 닫을 때 예약 상세를 지금 상태로 다시 읽는다
+  const [stale, setStale] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  /** [원장님 사정으로 취소]: 금액을 받아 확인 창으로 간다. 그 사이 시작됐으면 고르기 창에 이유를 보여준다 */
+  function close() {
+    onClose();
+    if (stale) void refresh();
+  }
+
+  /** [원장님 사정으로 취소]: 금액을 받아 확인 창으로 간다. 그 사이 시작됐거나 취소됐으면 고르기 창에 이유를 보여준다 */
   function openOwnerFault() {
     setChooseMessage(null);
     startTransition(async () => {
       try {
         const result = await previewOwnerFaultCancel(reservationId);
         if (!result.ok) {
+          if (ownerFaultFailShowsNewState(result.error.code)) setStale(true);
           setChooseMessage(result.error.message);
           return;
         }
         if (!result.data.cancellable) {
+          setStale(true);
           setChooseMessage(CANCEL_METHODS.ownerFault.startedNote);
           return;
         }
@@ -124,7 +136,7 @@ export function CancelDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && !pending && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && !pending && close()}>
       {step === 'choose' ? (
         <ChooseStep
           summary={summary}
@@ -134,7 +146,7 @@ export function CancelDialog({
           message={chooseMessage}
           onOwnerFault={openOwnerFault}
           onAgreed={() => setStep('agreed')}
-          onClose={onClose}
+          onClose={close}
         />
       ) : step === 'ownerFault' && preview ? (
         <OwnerFaultStep
@@ -145,12 +157,13 @@ export function CancelDialog({
           pending={pending}
           startTransition={startTransition}
           onBack={() => setStep('choose')}
+          onStale={() => setStale(true)}
           onDone={(data, counts) => {
             setDone(data);
             setReopen(counts);
             setStep('ownerFaultDone');
             // 예약 상세를 취소 상태로 다시 읽는다. 창은 [확인]을 누를 때까지 남는다
-            router.refresh();
+            void refresh();
           }}
         />
       ) : step === 'ownerFaultDone' && done && preview ? (
@@ -299,6 +312,7 @@ function OwnerFaultStep({
   pending,
   startTransition,
   onBack,
+  onStale,
   onDone,
 }: {
   reservationId: string;
@@ -309,6 +323,8 @@ function OwnerFaultStep({
   pending: boolean;
   startTransition: React.TransitionStartFunction;
   onBack: () => void;
+  /** 그 사이 예약이 바뀌어서 막혔을 때 */
+  onStale: () => void;
   onDone: (done: CancelledReservation, reopen: ReopenCounts | null) => void;
 }) {
   const [confirmed, setConfirmed] = useState(false);
@@ -326,6 +342,7 @@ function OwnerFaultStep({
           return;
         }
         if (ownerFaultFailIsFinal(result.error.code)) setBlocked(true);
+        if (ownerFaultFailShowsNewState(result.error.code)) onStale();
         setMessage(result.error.message);
       } catch (caught) {
         unstable_rethrow(caught);

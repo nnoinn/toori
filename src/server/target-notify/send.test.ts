@@ -1,4 +1,4 @@
-// 대상 지정 알림(A-109)의 응답 뒤 푸시. sent로 적은 알림만 보내고, 한 기기도 못 받거나 오류면 failed로 바꾸며, 한 사람이 실패해도 나머지는 보낸다.
+// 대상 지정 알림(A-109)의 응답 뒤 푸시. 보내는 중으로 적은 알림만 보내고, 받으면 sent로, 한 기기도 못 받거나 오류면 failed로 바꾸며, 한 사람이 실패해도 나머지는 보낸다.
 // 기댓값의 근거: notify와 같은 상태 규칙(X-505-1, #371), 12/10 계획(푸시는 응답 뒤, 동시에 TARGET_NOTIFY_PUSH_CONCURRENCY명)
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   throws: new Set<string>(),
   sends: [] as { userId: string; message: unknown }[],
   failed: [] as [string, string][],
+  marked: [] as string[],
   running: 0,
   maxRunning: 0,
 }));
@@ -32,6 +33,11 @@ vi.mock('@/server/notifications/notify', () => ({
     return state.results.get(userId) ?? ['sent'];
   },
 }));
+vi.mock('@/server/notifications/push-sending-store', () => ({
+  markPushSent: async (_db: unknown, id: string) => {
+    state.marked.push(id);
+  },
+}));
 vi.mock('./store', () => ({
   markTargetNotificationFailed: async (_db: unknown, id: string, error: string) => {
     state.failed.push([id, error]);
@@ -42,7 +48,7 @@ const { pushTargetNotifications } = await import('./send');
 
 const MESSAGE = { title: '제목', body: '본문', url: '/home' };
 
-function row(userId: string, status: 'sent' | 'no_device' = 'sent') {
+function row(userId: string, status: 'sending' | 'no_device' = 'sending') {
   return { id: `n-${userId}`, userId, status };
 }
 
@@ -52,13 +58,14 @@ beforeEach(() => {
   state.throws = new Set();
   state.sends = [];
   state.failed = [];
+  state.marked = [];
   state.running = 0;
   state.maxRunning = 0;
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 describe('응답 뒤 푸시', () => {
-  it('sent로 적은 알림만, 그 계정 종류의 기기로 보낸다', async () => {
+  it('보내는 중으로 적은 알림만, 그 계정 종류의 기기로 보낸다', async () => {
     state.targets.set('customer:a', [{ endpoint: 'a' }]);
     state.targets.set('customer:b', [{ endpoint: 'b' }]);
     state.targets.set('owner:c', [{ endpoint: 'c' }]);
@@ -72,6 +79,8 @@ describe('응답 뒤 푸시', () => {
     ]);
     // c는 고객 기기가 없어서(원장님 기기만) 못 받았다
     expect(state.failed).toEqual([['n-c', 'no_device']]);
+    // 받은 것을 확인한 알림만 보냄으로 바꾼다(#1023 서-12)
+    expect(state.marked).toEqual(['n-a']);
     expect(summary).toEqual({ sent: 1, failed: 1 });
   });
 
@@ -89,6 +98,7 @@ describe('응답 뒤 푸시', () => {
       ['n-a', 'expired,failed'],
     ]);
     expect(state.sends.map((s) => s.userId).sort()).toEqual(['a', 'c']);
+    expect(state.marked).toEqual(['n-c']);
     expect(summary).toEqual({ sent: 1, failed: 2 });
   });
 

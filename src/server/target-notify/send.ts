@@ -1,11 +1,13 @@
 // 대상 지정 알림(A-109)의 푸시 보내기. 운영자 화면이 기다리지 않게 서버 함수가 응답 뒤(after)에 부른다.
-// 알림함에 넣을 때 푸시를 켜 둔 기기가 있어 sent로 적은 알림만 보낸다. 한 기기도 받지 못하면 failed로 바꾼다(notify와 같다).
+// 알림함에 넣을 때 푸시를 켜 둔 기기가 있어 '보내는 중'으로 적은 알림만 보낸다. 한 기기라도 받으면 sent로 바꾼다(notify와 같다).
+// 보내다 서버가 멈추면 남은 사람의 알림은 '보내지 못함'에 남는다(#1023 서-12).
 // 한 사람이 실패해도 나머지는 보낸다. 실패한 알림은 운영자가 알림 확인 화면에서 다시 보낼 수 있다(#373 ⑤).
 
 import 'server-only';
 
 import type { getDb } from '@/db';
 import { sendToDevices } from '@/server/notifications/notify';
+import { markPushSent } from '@/server/notifications/push-sending-store';
 import { readPushTargets } from '@/server/notifications/subscription-store';
 import { TARGET_NOTIFY_PUSH_CONCURRENCY } from '@/server/policy/target-notify';
 
@@ -31,7 +33,10 @@ async function pushOne(
             ...input.message,
             accountType: input.audience,
           });
-    if (results.includes('sent')) return true;
+    if (results.includes('sent')) {
+      await markPushSent(db, row.id);
+      return true;
+    }
     await markTargetNotificationFailed(
       db,
       row.id,
@@ -49,7 +54,7 @@ async function pushOne(
   }
 }
 
-/** sent로 적은 알림을 기기마다 보낸다. TARGET_NOTIFY_PUSH_CONCURRENCY명씩 동시에 */
+/** 보내는 중으로 적은 알림을 기기마다 보낸다. TARGET_NOTIFY_PUSH_CONCURRENCY명씩 동시에 */
 export async function pushTargetNotifications(
   db: Db,
   input: {
@@ -58,7 +63,7 @@ export async function pushTargetNotifications(
     message: { title: string; body: string; url: string };
   },
 ): Promise<TargetPushSummary> {
-  const rows = input.rows.filter((row) => row.status === 'sent');
+  const rows = input.rows.filter((row) => row.status === 'sending');
   let sent = 0;
   for (let i = 0; i < rows.length; i += TARGET_NOTIFY_PUSH_CONCURRENCY) {
     const chunk = rows.slice(i, i + TARGET_NOTIFY_PUSH_CONCURRENCY);

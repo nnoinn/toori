@@ -10,13 +10,14 @@
 
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
-import { unstable_rethrow, useRouter } from 'next/navigation';
+import { unstable_rethrow } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
 
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { useSignOut } from '@/components/ui/use-sign-out';
 import { DEFAULT_NEXT, loginPath, ownerInvitePath } from '@/server/auth/paths';
 import type { InviteViewer } from '@/server/members/invite-rules';
@@ -170,7 +171,7 @@ function SignOutToLogin({ label, invitePath }: { label: string; invitePath: stri
  * 화면을 연 뒤 상황이 바뀌어 실패하면(링크를 쓸 수 없음, 다른 샵에 연결됨 등) 화면을 새로 읽어 바뀐 상태를 보여 준다
  */
 function useAccept(token: string, afterPath: string) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [pending, startTransition] = useTransition();
   const [leaving, setLeaving] = useState(false);
 
@@ -188,7 +189,7 @@ function useAccept(token: string, afterPath: string) {
         }
         const failure = acceptFailure(result.error);
         onFailure(failure);
-        if (failure.kind === 'refresh') router.refresh();
+        if (failure.kind === 'refresh') await refresh();
       } catch (caught) {
         unstable_rethrow(caught);
         onFailure({ kind: 'form', message: INVITE_TEXT.failed });
