@@ -1,5 +1,7 @@
 // 운영자 문의 화면(A-116)의 탭·주소·보낸 사람 이름표. 화면과 테스트가 같이 쓴다.
 
+import { ownerDetailHref } from '../users/format';
+
 export const INQUIRIES_PATH = '/admin/inquiries';
 
 /** 탭: 답변을 기다리는 문의(오래된 것부터) / 모든 문의(최근 것부터) */
@@ -45,5 +47,5 @@ export function senderLabel(sender: InquirySenderRef): string {
 export function senderHref(sender: InquirySenderRef): string {
   return sender.kind === 'customer'
     ? `/admin/users/customers/${sender.customerId}`
-    : `/admin/users/owners/${sender.ownerId}`;
+    : ownerDetailHref(sender.ownerId);
 }

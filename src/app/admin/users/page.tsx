@@ -20,6 +20,7 @@ import { ensureAdminPage } from '@/server/auth';
 import { toSearchQuery } from '../lookup';
 import { StatusBadge } from '../shops/status-badge';
 import {
+  ownerDetailHref,
   toUserSort,
   toUserTab,
   USER_SORT_LABELS,
@@ -52,7 +53,7 @@ const SEARCH_HINTS: Record<UserTab, string> = {
 const CELL = 'px-3 py-3';
 
 // 회원 조회 (A-102). 주소: /admin/users?tab=customers|owners&q=검색어&sort=정렬&page=쪽. 고객 계정과 원장님 계정을 나눠서 보여준다
-// 줄을 한 번 누르면 선택, 두 번 누르거나 줄 끝 [상세]를 누르면 상세(#360 1번, 11/15 nnoinn). 원장님 상세는 그 샵의 입점 심사 상세다
+// 줄을 한 번 누르면 선택, 두 번 누르거나 줄 끝 [상세]를 누르면 그 회원의 상세(#360 1번, 11/15 nnoinn, #1075)
 // 한 쪽에 20명씩 모두 볼 수 있고, 체크 칸으로 여러 명을 골라 같은 알림을 한 번에 보낸다(A-109 ③, user-check-table.tsx)
 export default function AdminUsersPage({ searchParams }: { searchParams: SearchParams }) {
   return (
@@ -215,8 +216,7 @@ async function OwnerList({ query, sort, page }: ListInput) {
         rows={result.rows.map((row) => ({
           id: row.ownerId,
           name: row.name,
-          // 원장님 상세는 그 샵의 입점 심사 상세다. 샵이 없는 계정(드묾)은 상세가 없다
-          href: row.shopId ? `/admin/shops/${row.shopId}` : null,
+          href: ownerDetailHref(row.ownerId),
           checkable: row.withdrawnAt === null,
           cells: (
             <>
