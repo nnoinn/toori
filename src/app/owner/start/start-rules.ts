@@ -21,4 +21,5 @@ export const START_TEXT = {
   title: '연결된 샵이 없어요',
   description: '샵에서 나왔거나 연결이 끝난 계정이에요. 예전 샵의 매물·예약은 볼 수 없어요.',
   invite: '초대 링크가 있으면 링크를 열어 주세요.',
+  join: '내 샵 입점 신청하기',
 } as const;

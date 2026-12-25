@@ -18,6 +18,8 @@ import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 import { cancelByOwnerFaultAsAdmin } from '@/server/refunds/admin-owner-fault-cancel';
 import type { OwnerFaultCancelPreview } from '@/server/refunds/types';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
+
 // 운영자 예약 정보의 [원장님 사정으로 취소](#373 ③-2). 원장님이 직접 한 것과 같은 금액을 보여 주고, 사유(필수)를 받아 확인 창에서 한 번 더 확인한다.
 // 성공하면 창을 닫고 화면을 새로 읽는다. 환불 결과를 기다리면(CANCEL_FINISHING) 문구를 보여 주고 화면도 새로 읽는다(진행 중으로 보인다)
 export function OwnerFaultCancelAction({
@@ -53,7 +55,7 @@ export function OwnerFaultCancelAction({
         setReason('');
         router.refresh();
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }

@@ -54,6 +54,8 @@ export const UNCONFIRMED_ERRORS = {
   HOLD_EXPIRED: `결제 가능 시간(${HOLD_MINUTES}분)이 지나서 예약을 확정하지 못했어요. ${WILL_REFUND}`,
   AMOUNT_MISMATCH: `결제 금액이 달라서 예약을 확정하지 못했어요. ${WILL_REFUND}`,
   SLOT_SOLD: `그 사이 매물이 판매되어 예약을 확정하지 못했어요. ${WILL_REFUND}`,
+  /** 같은 고객이 두 탭에서 결제한 두 번째(#1052). 앞 예약은 그대로다 */
+  ALREADY_RESERVED: `이미 예약한 매물이라 이번 결제로는 예약하지 않았어요. ${WILL_REFUND}`,
 } as const;
 
 /** 결제는 됐지만 확정할 수 없어서 자동 취소했을 때(C-406). confirmPayment만 돌려준다 */
@@ -61,6 +63,7 @@ export const AUTO_CANCEL_ERRORS = {
   HOLD_EXPIRED: `결제 가능 시간(${HOLD_MINUTES}분)이 지나서 결제를 취소했어요. ${REFUNDED}`,
   AMOUNT_MISMATCH: `결제 금액이 달라서 결제를 취소했어요. ${REFUNDED}`,
   SLOT_SOLD: `그 사이 매물이 판매되어 결제를 취소했어요. ${REFUNDED}`,
+  ALREADY_RESERVED: `이미 예약한 매물이라 이번 결제는 취소했어요. ${REFUNDED}`,
 } as const;
 
 export type PaymentErrorCode = keyof typeof PAYMENT_ERRORS | keyof typeof AUTO_CANCEL_ERRORS;
@@ -87,7 +90,7 @@ export type PaymentError = ResultError & {
   slotId?: string;
   /** PAYMENT_CANCELLED·PAYMENT_FAILED: 홀딩이 남았으면 예약 확인 화면으로 돌아가 다시 결제(D12) */
   holdActive?: boolean;
-  /** confirmPayment의 HOLD_EXPIRED·AMOUNT_MISMATCH·SLOT_SOLD: 결제를 자동 취소했으면 true, 아직 취소하지 못했으면 false */
+  /** confirmPayment의 HOLD_EXPIRED·AMOUNT_MISMATCH·SLOT_SOLD·ALREADY_RESERVED: 결제를 자동 취소했으면 true, 아직 취소하지 못했으면 false */
   autoCancelled?: boolean;
 };
 

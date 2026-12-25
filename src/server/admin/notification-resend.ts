@@ -9,8 +9,12 @@
 import { z } from 'zod';
 
 import { getDb } from '@/db';
+import { getRequestNow } from '@/lib/request-time';
 import { requireAdmin } from '@/server/auth';
-import { readNotificationPayload } from '@/server/notifications/inbox-store';
+import {
+  readNotificationExpiry,
+  readNotificationPayload,
+} from '@/server/notifications/inbox-store';
 import { sendToDevices } from '@/server/notifications/notify';
 import { readPushTargets } from '@/server/notifications/subscription-store';
 
@@ -37,7 +41,7 @@ function isResendable(status: string): boolean {
 }
 
 /**
- * 알림 [다시 보내기]. 없는 알림이면 NOTIFICATION_NOT_FOUND, 이미 보냈으면 ALREADY_SENT,
+ * 알림 [다시 보내기]. 없는 알림이면 NOTIFICATION_NOT_FOUND, 이미 보냈으면 ALREADY_SENT, 때가 지난 예약 리마인드면 TOO_LATE,
  * 받는 계정에 푸시 알림을 켠 기기가 아직 없으면 NO_DEVICE(그대로 둔다)
  */
 export async function resendNotification(input: {
@@ -56,6 +60,8 @@ export async function resendNotification(input: {
   const notification = await readResendNotification(db, input.notificationId);
   if (!notification) return notificationResendFail('NOTIFICATION_NOT_FOUND');
   if (!isResendable(notification.status)) return notificationResendFail('ALREADY_SENT');
+  const expiresAt = readNotificationExpiry(notification.payload);
+  if (expiresAt && expiresAt <= (await getRequestNow())) return notificationResendFail('TOO_LATE');
   const targets = await readPushTargets(db, {
     userId: notification.userId,
     accountType: notification.accountType,
@@ -69,6 +75,7 @@ export async function resendNotification(input: {
     id: notification.id,
     ...readNotificationPayload(notification.payload),
     accountType: notification.accountType,
+    expiresAt: expiresAt ?? undefined,
   });
   const result: ResendOutcome = results.includes('sent') ? 'sent' : 'failed';
   await db.transaction(async (tx) => {

@@ -7,22 +7,25 @@
 import 'server-only';
 
 import type { getDb } from '@/db';
-import { ORDER_SWEEP_BATCH, STALE_CANCEL_MINUTES } from '@/server/policy';
 
 import { type SettleResult, settleRequestedCancel } from './finish-cancel';
 import { sweepStaleOptionRefunds } from './option-refund-flow';
-import { readStaleCancels } from './refund-store';
+import { CANCEL_REFUND_REASONS, readStaleCancels } from './refund-store';
+import { staleRefundTurn } from './sweep-turn';
 import { sweepStaleVoids } from './void-flow';
 
 export type CancelSweepSummary = { checked: number } & Record<SettleResult, number>;
 
-/** 오래된 진행 중 취소를 한 번에 ORDER_SWEEP_BATCH건까지 처리하고 결과 개수를 돌려준다. 한 건이 실패해도 나머지는 계속한다 */
+/**
+ * 오래된 진행 중 취소를 한 번에 ORDER_SWEEP_BATCH건까지 처리하고 결과 개수를 돌려준다. 한 건이 실패해도 나머지는 계속한다.
+ * 더 많이 쌓였으면 실행마다 다음 묶음을 본다(sweep-turn.ts)
+ */
 export async function sweepStaleCancels(
   db: ReturnType<typeof getDb>,
   now: Date,
 ): Promise<CancelSweepSummary> {
-  const requestedBefore = new Date(now.getTime() - STALE_CANCEL_MINUTES * 60 * 1000);
-  const stale = await readStaleCancels(db, { requestedBefore, limit: ORDER_SWEEP_BATCH });
+  const turn = await staleRefundTurn(db, { reasons: CANCEL_REFUND_REASONS, now });
+  const stale = await readStaleCancels(db, turn);
   const summary: CancelSweepSummary = { checked: stale.length, finished: 0, cleared: 0, left: 0 };
   for (const request of stale) {
     try {
