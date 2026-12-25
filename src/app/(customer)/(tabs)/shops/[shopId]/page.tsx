@@ -91,7 +91,7 @@ async function ProfileContent({
       interestAlertAgreed={consents?.ok ? consents.data.interest_alert.agreed : false}
       reported={reported}
       customer={customerId !== null}
-      returnPath={shopProfilePath(profile.shop.shopId)}
+      returnPath={shopProfilePath(profile.shop.shopId, designerId)}
       selectedDesignerId={designerId}
     />
   );
