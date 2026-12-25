@@ -247,13 +247,15 @@ export type SaveServicesResponse =
 
 /**
  * 디자이너 더하기 흐름의 '서비스 고르기'(S-414, #942). 고른 서비스를 이 디자이너의 메뉴로 만든다.
- * 그 이름의 '정하지 않음' 메뉴는 옮기고, 없으면 첫 메뉴를 본떠 하나 더 만든다. 한 트랜잭션이라 하나라도 안 되면 모두 그대로다.
+ * 그 이름의 첫 메뉴를 본떠 하나 더 만들고 원래 메뉴는 그대로 둔다. ownerProfile이 true일 때만([원장님 프로필 만들기]로 연 흐름)
+ * '정하지 않음' 메뉴를 옮긴다(DESIGNER-17). 한 트랜잭션이라 하나라도 안 되면 모두 그대로다.
  * 고친 정가·소요 시간이 메뉴 규칙에 맞지 않으면 그 줄 오류로 돌려준다
  */
 export async function saveDesignerServices(
   shopId: string,
   designerId: string,
   input: unknown,
+  ownerProfile: unknown = false,
 ): Promise<SaveServicesResponse> {
   const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
@@ -265,7 +267,7 @@ export async function saveDesignerServices(
   const category = await selectShopCategory(db, shopId);
   if (!category) return fail('SHOP_NOT_FOUND', '샵을 찾을 수 없어요');
   const saved = await db.transaction((tx) =>
-    saveServicesInDb(tx, shopId, category, designerId, picks),
+    saveServicesInDb(tx, shopId, category, designerId, picks, ownerProfile === true),
   );
   if (!saved.ok) {
     if (saved.code === 'INVALID_INPUT') {
