@@ -1,5 +1,5 @@
 // 쓰이지 않는 사업자등록증 지우기 (#478, 11/17 nnoinn, #116 리뷰). 서버에서만 부른다.
-// 매일 오후 1시 새 매물 알림 예약 작업(/api/cron/slot-digest)이 알림 보내기가 끝난 뒤 부르고, 지운 수가 예약 작업 기록에 남는다.
+// 매일 오후 1시 새 매물 알림 예약 작업(/api/cron/slot-digest)이 알림을 보내기 전에 부르고, 지운 수가 예약 작업 기록에 남는다.
 //
 // 등록증은 비공개 버킷 business-docs에 있다(paths.ts): 가입 중 users/{userId}/…, 반려 뒤 다시 낼 때 shops/{shopId}/….
 // 샵에는 지금 쓰는 등록증 경로 하나만 저장한다(shops.business_doc_path). 그래서 어느 샵도 가리키지 않는 파일이 지울 후보이고,
@@ -55,35 +55,38 @@ export async function readBusinessDocRefs(db: DbReader): Promise<BusinessDocRef[
   );
 }
 
-/** Storage에서 지운다. 실패한 묶음의 파일 수를 돌려준다(다음 날 다시 지운다) */
-async function removeBusinessDocs(paths: readonly string[]): Promise<number> {
-  let failed = 0;
-  for (let start = 0; start < paths.length; start += REMOVE_BATCH) {
-    const batch = paths.slice(start, start + REMOVE_BATCH);
-    const { error } = await createSupabaseAdminClient()
-      .storage.from(STORAGE_BUCKETS.businessDocs)
-      .remove(batch);
-    if (error) {
-      failed += batch.length;
-      console.error('[business-docs] 등록증 지우기 실패:', batch.length, error.message);
-    }
-  }
-  return failed;
+/** Storage에서 한 묶음을 지운다. 지웠으면 true */
+async function removeBusinessDocs(paths: readonly string[]): Promise<boolean> {
+  const { error } = await createSupabaseAdminClient()
+    .storage.from(STORAGE_BUCKETS.businessDocs)
+    .remove([...paths]);
+  if (error) console.error('[business-docs] 등록증 지우기 실패:', paths.length, error.message);
+  return !error;
 }
 
 export type BusinessDocCleanup =
-  | { checked: number; deleted: number; failed: number }
+  | {
+      checked: number;
+      deleted: number;
+      failed: number;
+      /** 시간이 다 돼서 다음 날로 미룬 파일 수. 없으면 넣지 않는다 */
+      postponed?: number;
+    }
   /** 목록을 읽지 못했다. 다음 날 다시 한다 */
   | { error: 'unavailable' };
 
 /**
- * 쓰이지 않는 등록증을 지운다. 새 매물 알림 작업이 보내기가 끝난 뒤 부른다.
- * 실패해도 알림 작업 결과를 바꾸지 않게 던지지 않고 결과에 남긴다(예약 작업 기록의 처리 개수에 보인다)
+ * 쓰이지 않는 등록증을 지운다. 새 매물 알림 작업이 보내기 전에 부른다.
+ * 실패해도 알림 작업 결과를 바꾸지 않게 던지지 않고 결과에 남긴다(예약 작업 기록의 처리 개수에 보인다).
+ * hasTime이 false면 하던 묶음까지만 지우고 멈춘다. 남은 것은 다음 날 이어서 지운다
  */
 export async function cleanUpBusinessDocs(
   db: DbReader,
   now: Date,
-  remove: (paths: readonly string[]) => Promise<number> = removeBusinessDocs,
+  {
+    remove = removeBusinessDocs,
+    hasTime = () => true,
+  }: { remove?: (paths: readonly string[]) => Promise<boolean>; hasTime?: () => boolean } = {},
 ): Promise<BusinessDocCleanup> {
   let objects: BusinessDocObject[];
   let refs: BusinessDocRef[];
@@ -97,13 +100,18 @@ export async function cleanUpBusinessDocs(
     return { error: 'unavailable' };
   }
   const stale = pickStaleBusinessDocs(objects, refs, now);
-  if (stale.length === 0) return { checked: objects.length, deleted: 0, failed: 0 };
-  const failed = await remove(stale).catch((error: unknown) => {
-    console.error(
-      '[business-docs] 등록증 지우기 실패:',
-      error instanceof Error ? error.name : error,
-    );
-    return stale.length;
-  });
-  return { checked: objects.length, deleted: stale.length - failed, failed };
+  const result = { checked: objects.length, deleted: 0, failed: 0 };
+  for (let start = 0; start < stale.length; start += REMOVE_BATCH) {
+    if (!hasTime()) return { ...result, postponed: stale.length - start };
+    const batch = stale.slice(start, start + REMOVE_BATCH);
+    const removed = await remove(batch).catch((error: unknown) => {
+      console.error(
+        '[business-docs] 등록증 지우기 실패:',
+        error instanceof Error ? error.name : error,
+      );
+      return false;
+    });
+    result[removed ? 'deleted' : 'failed'] += batch.length;
+  }
+  return result;
 }
