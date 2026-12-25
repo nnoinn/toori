@@ -3,7 +3,8 @@
 // 시간대 매물 할인율 수정 창 (11/16 정민석). 대시보드 시간대 줄의 [수정]을 누르면 뜬다.
 // 서비스마다 할인율(10~50%)만 바꾼다. 시간은 바꿀 수 없어서 맨 위에 "마감하고 새로 등록"을 안내한다.
 // 할인율 칩은 등록 화면(slots/window/window-steps.tsx RateChips)과 같고, 할인가는 등록과 같은 계산(calcSalePrice)이다.
-// 이미 예약됐거나 손님이 결제 중인 칸은 그 가격 그대로라고 알려 준다. 저장하면 대시보드를 다시 읽고 창을 닫는다
+// 이미 예약됐거나 손님이 결제 중인 칸은 그 가격 그대로라고 알려 준다. 저장하면 대시보드를 다시 읽고 창을 닫는다.
+// 바꾼 서비스만 보낸다. 창을 연 사이 다른 사람이 바꾼 다른 서비스의 할인율을 되돌리지 않게(#1034 원-4)
 
 import { useState, useTransition } from 'react';
 
@@ -20,7 +21,7 @@ import { formatWon } from '@/lib/format';
 import { calcSalePrice, type DiscountRate } from '@/server/policy';
 
 import { updateWindowRates } from '../slots/window/actions';
-import { WINDOW_TIME_LOCKED_NOTICE } from '../slots/window/window-rates';
+import { changedWindowRates, WINDOW_TIME_LOCKED_NOTICE } from '../slots/window/window-rates';
 import { RateChips } from '../slots/window/window-steps';
 import { windowRange } from './close-window-dialog';
 import type { DashboardWindow } from './dashboard';
@@ -70,18 +71,12 @@ function EditWindowForm({
     Object.fromEntries(window.menus.map((menu) => [menu.menuId, menu.discountRate])),
   );
   const [message, setMessage] = useState<string | null>(null);
-  const changed = window.menus.some((menu) => rates[menu.menuId] !== menu.discountRate);
+  const changed = changedWindowRates(window.menus, rates);
 
   function submit() {
     setMessage(null);
     startTransition(async () => {
-      const result = await updateWindowRates(shopId, {
-        windowId: window.id,
-        rates: window.menus.map((menu) => ({
-          menuId: menu.menuId,
-          discountRate: rates[menu.menuId],
-        })),
-      });
+      const result = await updateWindowRates(shopId, { windowId: window.id, rates: changed });
       if (!result.ok) {
         setMessage(result.error.message);
         return;
@@ -143,7 +138,7 @@ function EditWindowForm({
         <Button type="button" variant="outline" size="lg" disabled={pending} onClick={onDone}>
           취소
         </Button>
-        <Button type="button" size="lg" disabled={!changed || pending} onClick={submit}>
+        <Button type="button" size="lg" disabled={changed.length === 0 || pending} onClick={submit}>
           {pending ? '저장하는 중…' : '저장'}
         </Button>
       </div>
