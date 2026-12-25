@@ -87,7 +87,8 @@ vi.mock('@/server/auth', () => ({
   },
   requireCustomer: async () => state.customer,
   requireOwnerAccount: async () => state.owner,
-  getCurrentAccount: async () => state.account,
+  requireAccount: async () =>
+    state.account ? ok(state.account) : fail('UNAUTHENTICATED', '로그인이 필요해요'),
 }));
 vi.mock('@/server/auth/session', () => ({
   signOut: async () => {

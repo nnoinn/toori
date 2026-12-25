@@ -6,7 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { safeNextPath } from '@/lib/safe-next';
 import { firstParam } from '@/lib/search-params';
 import { getRestorableAccount } from '@/server/accounts/withdrawal';
-import { getCurrentAccount } from '@/server/auth';
+import { getCheckedAccount } from '@/server/auth';
 import { loginPath } from '@/server/auth/paths';
 import { WITHDRAWAL_RESTORE_DAYS } from '@/server/policy/withdrawal';
 
@@ -29,7 +29,7 @@ export default function RestorePage({ searchParams }: { searchParams: SearchPara
 }
 
 async function RestoreContent({ searchParams }: { searchParams: SearchParams }) {
-  const [params, account] = await Promise.all([searchParams, getCurrentAccount()]);
+  const [params, account] = await Promise.all([searchParams, getCheckedAccount()]);
   const next = safeNextPath(firstParam(params.next), '/');
   if (!account) redirect(loginPath('customer', restorePath(next)));
   if (account.customerId) redirect(next);

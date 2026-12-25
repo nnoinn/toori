@@ -10,6 +10,8 @@ import { z } from 'zod';
 import { getDb } from '@/db';
 import { fail, ok, type Result } from '@/lib/result';
 import { safeNextPath } from '@/lib/safe-next';
+import { beforeStop } from '@/lib/timeout';
+import { AUTH_TIMEOUT_MS } from '@/server/policy';
 import { createSupabaseServerClient } from '@/server/supabase/server';
 
 import {
@@ -21,9 +23,9 @@ import {
   SWITCHABLE_ACCOUNT_MODES,
 } from './account-mode';
 import { MARKETING_NOTICE_COOKIE } from './consent-notice';
-import { getSessionUserId, loadAccount } from './current-account';
+import { loadAccount } from './current-account';
 import { DEFAULT_NEXT } from './paths';
-import { AUTH_ERRORS } from './require';
+import { requireSessionUser } from './require';
 
 const PROVIDERS = ['kakao', 'google', 'naver'] as const;
 
@@ -77,16 +79,28 @@ export async function signInWithProvider(input: {
 
 const LOGIN_UNAVAILABLE_MESSAGE = '로그인을 시작하지 못했어요. 잠시 후 다시 시도해 주세요';
 
-/** 로그아웃. 이 브라우저의 로그인만 끝낸다(다른 기기는 그대로). 화면은 성공하면 홈으로 보낸다 */
+/** Supabase 로그인 쿠키(sb-…-auth-token). 길면 .0, .1로 나뉜다 */
+const LOGIN_COOKIE = /^sb-.+-auth-token(\.\d+)?$/;
+
+/**
+ * 로그아웃. 이 브라우저의 로그인만 끝낸다(다른 기기는 그대로). 화면은 성공하면 홈으로 보낸다.
+ * 로그인 서버가 답하지 않거나 실패해도 이 브라우저의 로그인 쿠키는 지우고 성공으로 돌려준다(AUTH-26). 라이브러리도 서버에 알리기 전에
+ * 쿠키를 먼저 지워서, 실패로 돌려주면 이미 로그아웃된 사람에게 로그아웃하지 못했다고 안내하게 된다
+ */
 export async function signOut(): Promise<Result<null>> {
-  const supabase = await createSupabaseServerClient();
-  const { error } = await supabase.auth.signOut({ scope: 'local' });
+  // 토큰이 만료됐으면 로그아웃하기 전에 갱신하느라 여러 번 다시 시도한다. 모두 합쳐 AUTH_TIMEOUT_MS까지만 기다린다
+  const stop = AbortSignal.timeout(AUTH_TIMEOUT_MS);
+  const supabase = await createSupabaseServerClient(stop);
+  const signedOut = await beforeStop(supabase.auth.signOut({ scope: 'local' }), stop);
   const store = await cookies();
   store.delete(ACCOUNT_MODE_COOKIE);
   store.delete(MARKETING_NOTICE_COOKIE);
-  if (error) {
-    console.error('[auth] 로그아웃 실패:', error.name);
-    return fail('SIGN_OUT_FAILED', '로그아웃하지 못했어요. 잠시 후 다시 시도해 주세요');
+  if (!signedOut || signedOut.error) {
+    console.error(
+      '[auth] 로그인 서버에 로그아웃을 알리지 못했어요:',
+      signedOut?.error?.name ?? 'timeout',
+    );
+    for (const { name } of store.getAll()) if (LOGIN_COOKIE.test(name)) store.delete(name);
   }
   return ok(null);
 }
@@ -102,8 +116,9 @@ export async function switchAccountMode(
   // 운영자 모드로는 바꿀 수 없다. 운영자 입구(/admin/login)로 로그인해야 한다(#372 1장)
   const parsed = z.enum(SWITCHABLE_ACCOUNT_MODES).safeParse(mode);
   if (!parsed.success) return fail('INVALID_INPUT', '바꿀 계정을 다시 골라 주세요');
-  const userId = await getSessionUserId();
-  if (!userId) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireSessionUser();
+  if (!signedIn.ok) return signedIn;
+  const { userId } = signedIn.data;
 
   (await cookies()).set(ACCOUNT_MODE_COOKIE, parsed.data, ACCOUNT_MODE_COOKIE_OPTIONS);
   const account = await loadAccount(getDb(), userId, parsed.data);
