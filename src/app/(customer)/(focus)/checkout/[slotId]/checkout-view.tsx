@@ -19,6 +19,7 @@ import {
 } from '@/app/(customer)/(tabs)/slots/[slotId]/detail-format';
 import { formatDuration } from '@/lib/format';
 import { COUPON_NOT_RETURNED_NOTE } from '@/app/(customer)/coupon-notes';
+import { NO_RESTORE } from '@/app/(customer)/no-restore';
 import { pausableButton } from '@/app/(customer)/pause-button';
 import { extraOptionAmountText } from '@/app/(customer)/(tabs)/slots/[slotId]/extra-options';
 import type { SlotDetail } from '@/app/(customer)/(tabs)/slots/[slotId]/types';
@@ -50,7 +51,6 @@ import {
 import { CouponPicker } from './coupon-picker';
 import { couponResetText } from './coupon-texts';
 import { ExtraOptionPicker } from './extra-option-picker';
-import { NO_RESTORE } from './no-restore';
 import { pickedOptions } from './option-pick';
 import { paymentResultPath, toPortOneRequest } from './payment-window';
 import { RefundPolicyTitle } from './refund-policy-title';

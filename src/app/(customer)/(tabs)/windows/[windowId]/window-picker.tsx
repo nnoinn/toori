@@ -18,6 +18,7 @@ import { customerJoinPath, loginPath } from '@/server/auth/paths';
 import { getSlotTimeFlags } from '@/server/policy';
 import type { SlotWindowDetail } from '@/server/slot-windows';
 import { holdWindowSlot } from '@/server/slot-windows/actions';
+import { NO_RESTORE } from '../../../no-restore';
 import { StartCountdown } from '../../../start-countdown';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
 
@@ -41,11 +42,6 @@ import {
 
 const HOLD_FAILED_MESSAGE = '예약을 시작하지 못했어요. 잠시 후 다시 시도해 주세요';
 const MINUTE_MS = 60_000;
-/**
- * 서비스·시각 칸은 브라우저가 되살리지 않게 한다. 다른 사이트에 갔다가 [뒤로] 오거나 폰이 닫아 둔 탭을 다시 열면
- * 선택 표시만 되살아나서, 시각을 고른 것처럼 보이는데 버튼은 막혀 있고 그 시각을 다시 눌러도 열리지 않았다(손 점검, #1012)
- */
-const NO_RESTORE = 'off';
 
 type Pick = { menuId: string | null; startAt: string | null };
 
