@@ -86,14 +86,16 @@ test('예약 현황: 새 알림이 오면 1분 안에, 다른 탭에서 돌아�
   await expect(page.getByRole('link', { name: /, 게시중$/ }).first()).toBeVisible();
   await expect(paying).toHaveCount(0);
 
+  // 안내가 보일 때까지만 시계를 돌린다. 안내는 5초 뒤에 사라져서, 화면이 바뀔 때까지 돌리면 늦게 읽힌 날에는 안내가 먼저 사라진다
   await holdAs(CUSTOMER, slot.id);
   await addNotification();
+  const notice = page.getByRole('status').filter({ hasText: '자동 새로 읽기 시험' });
   await waitForRead(
     page,
-    () => expect(paying).toHaveCount(1, { timeout: 2_000 }),
+    () => expect(notice).toBeVisible({ timeout: 2_000 }),
     NOTIFICATION_CHECK_SECONDS,
   );
-  await expect(page.getByRole('status').filter({ hasText: '자동 새로 읽기 시험' })).toBeVisible();
+  await expect(paying).toHaveCount(1);
 
   // 다른 탭에 갔다 온다(로봇 브라우저는 탭을 바꿔도 늘 보인다고 답해서 값을 바꾼다). 시계는 돌리지 않는다
   await releaseHoldsOf(CUSTOMER);
