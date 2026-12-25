@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 
 import { ErrorState, LoadingCards } from '@/components/ui/state';
 import { getDb } from '@/db';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureManagerPage } from '@/server/auth';
 import { listShopMembers } from '@/server/members';
 
 import { OwnerPage } from '../../owner-page';
@@ -36,16 +36,18 @@ export default function DesignersPage() {
 }
 
 async function DesignersContent() {
-  // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
-  const auth = await ensureOwnerPage(PAGE_PATH);
+  // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다. 원장님·매니저만 연다(S-415)
+  const auth = await ensureManagerPage(PAGE_PATH);
+  // 초대·연결된 계정과 원장님 프로필은 원장님에게만 보인다(S-415 권한 표). 매니저에게는 읽지도 않는다
+  const isOwner = auth.role === 'owner';
   const db = getDb();
   const [designers, approved, members, menus, category, ownerName] = await Promise.all([
     selectDesigners(db, auth.shopId),
     selectShopApproved(db, auth.shopId),
-    listShopMembers(auth.shopId),
+    isOwner ? listShopMembers(auth.shopId) : null,
     selectMenus(db, auth.shopId),
     selectShopCategory(db, auth.shopId),
-    selectOwnerName(db, auth.ownerId),
+    isOwner ? selectOwnerName(db, auth.ownerId) : null,
   ]);
   if (!category) return <ErrorState description="샵을 찾을 수 없어요" />;
   return (
@@ -53,15 +55,14 @@ async function DesignersContent() {
       <DesignerManager
         shopId={auth.shopId}
         designers={designers}
-        linkedAccounts={members.ok ? linkedAccountNames(members.data) : {}}
+        linkedAccounts={members?.ok ? linkedAccountNames(members.data) : {}}
         category={category}
         menus={menus}
         ownerName={ownerName}
-        // 이 화면은 원장님만 연다(ensureOwnerPage). 매니저가 열게 되면(역할별 화면) 역할로 정한다
-        canInvite
+        canInvite={isOwner}
       />
-      {/* 디자이너 계정 초대(S-415). 이 화면은 원장님만 연다(ensureOwnerPage) */}
-      {members.ok ? (
+      {/* 디자이너 계정 초대와 연결된 계정(S-415) */}
+      {members?.ok ? (
         <DesignerAccountSection
           shopId={auth.shopId}
           approved={approved}

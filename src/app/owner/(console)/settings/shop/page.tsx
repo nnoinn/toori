@@ -55,7 +55,7 @@ async function ShopProfileContent() {
         hours: toHoursRows(profile.businessHours),
       }}
       preview={{ base: previewBase, serverNow: now.toISOString() }}
-      canOpenMenus={auth.role === 'owner'}
+      canChangeCategory={auth.role === 'owner'}
     />
   );
 }
