@@ -16,8 +16,7 @@ const MISSING = '00000000-0000-4000-8000-000000000000';
 /** id가 아닌 글자, 몇 글자 지운 id */
 const BROKEN = ['없는-주소', MISSING.slice(0, -3)];
 
-type Ids = ManualIds &
-  Record<'slot' | 'window' | 'customer' | 'owner' | 'settlement' | 'payoutDate', string>;
+type Ids = ManualIds & Record<'slot' | 'window' | 'customer' | 'settlement' | 'payoutDate', string>;
 
 /** 운영자 화면 주소와 그 화면을 열 주소 */
 const SCREENS: Record<string, (ids: Ids) => string> = {
@@ -55,6 +54,7 @@ const SCREENS: Record<string, (ids: Ids) => string> = {
   '/admin/users/customers/[customerId]': (ids) => `/admin/users/customers/${ids.customer}`,
   '/admin/users/customers/[customerId]/history': (ids) =>
     `/admin/users/customers/${ids.customer}/history`,
+  '/admin/users/owners/[ownerId]': (ids) => `/admin/users/owners/${ids.owner}`,
   '/admin/users/owners/[ownerId]/history': (ids) => `/admin/users/owners/${ids.owner}/history`,
 };
 
@@ -65,7 +65,7 @@ async function readIds(): Promise<Ids> {
   return withDb(async (sql) => {
     const samples = await prepareManualSamples(sql);
     const [row] = await sql<Omit<Ids, keyof ManualIds>[]>`
-      select r.slot_id as slot, r.customer_id as customer, h.owner_id as owner,
+      select r.slot_id as slot, r.customer_id as customer,
         (select id from slot_windows order by created_at limit 1) as window,
         (select id from settlements where shop_id = h.id order by period_end desc limit 1) as settlement,
         (select period_end::text from settlements where shop_id = h.id order by period_end desc limit 1) as "payoutDate"
