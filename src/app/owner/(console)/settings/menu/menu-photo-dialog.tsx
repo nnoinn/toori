@@ -6,8 +6,8 @@
 // 보이는 디자이너가 없는 샵(1인 샵)은 디자이너 칸을 그리지 않는다(DESIGNER-07).
 // PC 기준(10/25 결정). 폰 배치는 사이클 5단계에서 다듬는다.
 
-import { Fragment, useRef, useState, useTransition } from 'react';
-import { ImagePlus, X } from 'lucide-react';
+import { Fragment, useEffect, useRef, useState, useTransition } from 'react';
+import { ImagePlus, Plus, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -37,6 +37,7 @@ import {
   NO_DESIGNER,
 } from './menu';
 import { ExtraOptionsField } from './extra-options-field';
+import { emptyOptionInput } from './menu-options';
 import {
   draftCheckText,
   DRAFT_NO_DURATION,
@@ -435,7 +436,7 @@ function AllDesigners({
 }
 
 /** 초안 한 줄: 칸 줄과, 확인할 것·오류가 있으면 그 아래 안내 줄 */
-function DraftRow({
+export function DraftRow({
   row,
   place,
   category,
@@ -454,8 +455,16 @@ function DraftRow({
   onInclude: (include: boolean) => void;
   onChange: (patch: Partial<MenuDraftInput>) => void;
 }) {
-  // 사진에서 추가 요금을 읽은 줄만 추가 요금 칸을 펼쳐 둔다. 원장님이 줄을 다 지워도 칸은 남긴다
-  const [hasOptionArea] = useState(row.input.extraOptions.length > 0);
+  // 사진에서 추가 요금을 읽은 줄은 추가 요금 칸을 처음부터 펼쳐 두고, 읽지 못한 줄은 [옵션 추가]를 누르면 펼친다(12/21 회의).
+  // 원장님이 줄을 다 지워도 칸은 남긴다
+  const [hasOptionArea, setHasOptionArea] = useState(row.input.extraOptions.length > 0);
+  const optionArea = useRef<HTMLFieldSetElement>(null);
+  const openedByButton = useRef(false);
+  // [옵션 추가]는 누르면 사라지므로 새로 생긴 옵션 이름 칸으로 옮겨 바로 적게 한다
+  useEffect(() => {
+    if (hasOptionArea && openedByButton.current)
+      optionArea.current?.querySelector('input')?.focus();
+  }, [hasOptionArea]);
   // 칸 id 앞에 menu-photo-와 줄 key를 붙여 [메뉴 추가] 창의 칸(menu-name 등)·다른 줄과 겹치지 않게 한다
   const idOf = (field: MenuField) => `menu-photo-${row.key}-${field}`;
   const fieldProps = (field: MenuField, label: string) => ({
@@ -548,6 +557,24 @@ function DraftRow({
             value={row.input.description}
             onChange={(event) => onChange({ description: event.target.value })}
           />
+          {hasOptionArea ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="mt-1"
+              disabled={disabled || !row.include}
+              aria-label={`${place}번째 메뉴 옵션 추가`}
+              onClick={() => {
+                openedByButton.current = true;
+                setHasOptionArea(true);
+                onChange({ extraOptions: [emptyOptionInput()] });
+              }}
+            >
+              <Plus aria-hidden />
+              옵션 추가
+            </Button>
+          )}
         </td>
         {hasDesigners ? (
           <td className="px-2 py-2">
@@ -568,6 +595,7 @@ function DraftRow({
           <td />
           <td colSpan={span} className="px-2 pb-3">
             <fieldset
+              ref={optionArea}
               disabled={disabled || !row.include}
               aria-label={`${place}번째 메뉴 추가 요금`}
               className="flex flex-col gap-2 rounded-md border px-3 py-2"
