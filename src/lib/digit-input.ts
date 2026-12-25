@@ -9,13 +9,20 @@ export type DigitInputRule = {
   format: (digits: string) => string;
   /** 이 숫자로 시작하는 번호가 가질 수 있는 가장 많은 자릿수(전화번호는 앞자리마다 다르다) */
   maxDigits: (digits: string) => number;
+  /** 자릿수를 자르기 전에 숫자를 고칠 것이 있으면. 예: 전화번호 앞의 나라 번호 82 → 0 */
+  clean?: (digits: string) => string;
 };
 
 const toDigits = (text: string) => text.replace(/\D/g, '');
 
+const cleanDigits = (rule: DigitInputRule, text: string) => {
+  const digits = toDigits(text);
+  return rule.clean ? rule.clean(digits) : digits;
+};
+
 /** 숫자만 남기고 자릿수까지 자른 뒤 규칙 모양으로. 붙여 넣은 값·저장된 값도 같은 모양이 된다 */
 export function formatDigitInput(rule: DigitInputRule, raw: string): string {
-  const digits = toDigits(raw);
+  const digits = cleanDigits(rule, raw);
   return rule.format(digits.slice(0, rule.maxDigits(digits)));
 }
 
@@ -46,8 +53,8 @@ export function editDigitInput(
   deleteForward = false,
 ): { value: string; caret: number } {
   const prevDigits = toDigits(prev);
-  let digits = toDigits(raw);
-  let before = toDigits(raw.slice(0, caret)).length;
+  let digits = cleanDigits(rule, raw);
+  let before = cleanDigits(rule, raw.slice(0, caret)).length;
 
   if (raw.length < prev.length && digits === prevDigits) {
     if (deleteForward) {

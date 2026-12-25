@@ -25,7 +25,12 @@ import type { SettlementPreview } from '@/server/settlements';
 
 import { withObjectParticle } from '../../korean';
 import { optionAmountLabel, optionBlocks } from '../settings/menu/menu-options';
-import { designerChoices, type DesignerPick, filterByDesigners } from './designer-filter';
+import {
+  DESIGNER_FILTER_NOTE,
+  designerChoices,
+  type DesignerPick,
+  filterByDesigners,
+} from './designer-filter';
 import { DesignerFilter, PickDesignerHint } from './designer-filter-menu';
 import { dateKeyLabel, SlotDateCalendar } from './slot-date-calendar';
 import type { SlotMenuOption } from './slot-form';
@@ -113,12 +118,15 @@ export function StepNav<N extends number = StepNumber>({
 /** ① 메뉴 고르기. 디자이너 이름이 있는 샵은 위에 펼치는 이름 목록을 두고 고른 디자이너의 서비스만 보인다(S-110) */
 export function MenuStep({
   menus,
+  ownOnly,
   menuId,
   onChoose,
   designers,
   onDesignersChange,
 }: {
   menus: SlotMenuOption[];
+  /** 디자이너 계정이면 디자이너 고르기를 두지 않는다(S-415) */
+  ownOnly: boolean;
   menuId: string | null;
   onChoose: (id: string) => void;
   /** 펼치는 이름 목록에서 고른 디자이너 */
@@ -126,16 +134,26 @@ export function MenuStep({
   onDesignersChange: (picked: DesignerPick) => void;
 }) {
   const shown = filterByDesigners(menus, designers);
+  // 디자이너 고르기는 보이는 서비스만 거른다. 고른 서비스가 숨으면 그대로 올라간다고 알려 준다(시간대 매물과 같다)
+  const chosen = menus.find((item) => item.id === menuId);
+  const hiddenChosen = chosen && !shown.includes(chosen) ? chosen : null;
   return (
     <Card>
       <CardHeader>
         <CardTitle>① 어떤 서비스를 올릴까요?</CardTitle>
         <DesignerFilter
-          names={designerChoices(menus)}
+          names={ownOnly ? [] : designerChoices(menus)}
           picked={designers}
           onChange={onDesignersChange}
-          note="디자이너 이름이 빈 서비스는 늘 보여요."
+          note={DESIGNER_FILTER_NOTE}
         />
+        {hiddenChosen ? (
+          <p className="text-sm text-muted-foreground">
+            고른 서비스({hiddenChosen.designerName ? `${hiddenChosen.designerName} · ` : null}
+            {hiddenChosen.name} {formatWon(hiddenChosen.listPrice)})는 지금 목록에 보이지 않지만
+            그대로 올라가요. 바꾸려면 아래에서 다른 서비스를 골라 주세요.
+          </p>
+        ) : null}
       </CardHeader>
       <CardContent className="grid grid-cols-2 gap-3">
         <PickDesignerHint picked={designers} />

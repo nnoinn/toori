@@ -15,9 +15,11 @@ import {
 import {
   MENU_DURATION,
   MENU_DURATION_OPTIONS,
+  type MenuDesignerChoice,
   type MenuFieldErrors,
   type MenuInput,
   type MenuValues,
+  NO_DESIGNER,
   validateMenu,
 } from './menu';
 import { emptyOptionInput, type ExtraOptionInput } from './menu-options';
@@ -107,8 +109,14 @@ export type MenuDraftCheck =
   | 'optionBlank'
   | 'duplicate';
 
-/** 초안 줄의 칸. 사진에서 읽은 추가 요금이 있어서 옵션 줄(extraOptions)을 늘 가진다 */
-export type MenuDraftInput = MenuInput & { extraOptions: ExtraOptionInput[] };
+/**
+ * 초안 줄의 칸. 사진에서 읽은 추가 요금이 있어서 옵션 줄(extraOptions)을 늘 가진다.
+ * 디자이너는 사진에서 읽지 않고 '정하지 않음'으로 시작해 원장님이 줄마다 고른다(S-414)
+ */
+export type MenuDraftInput = MenuInput & {
+  extraOptions: ExtraOptionInput[];
+  designer: MenuDesignerChoice;
+};
 
 export type MenuDraftRow = {
   /** 화면 줄 key */
@@ -212,6 +220,7 @@ export function toMenuDraft(
           .filter(Boolean)
           .join(' · '),
         extraOptions,
+        designer: NO_DESIGNER,
       },
       checks,
       source: { priceRange, durationMinutes: item.durationMinutes },
@@ -246,6 +255,10 @@ export function draftCheckText(check: MenuDraftCheck, row: MenuDraftRow): string
 
 export type MenuRowErrors = (MenuFieldErrors | null)[];
 
+/** 고칠 줄이 있을 때 표 아래 문구. 화면 검사와 서버(고른 디자이너를 그사이 숨김)가 같이 쓴다 */
+export const menusToFixMessage = (count: number) =>
+  `확인할 메뉴가 ${count}개 있어요. 빨간 칸을 고친 뒤 다시 저장해 주세요`;
+
 /**
  * 한꺼번에 저장할 메뉴들을 검사한다. 줄마다 메뉴 추가와 같은 검사(validateMenu)를 하고,
  * 하나라도 틀리면 아무것도 저장하지 않도록 줄별 오류(틀리지 않은 줄은 null)를 돌려준다
@@ -274,7 +287,7 @@ export function validateMenus(
   if (wrong > 0)
     return {
       ok: false,
-      message: `확인할 메뉴가 ${wrong}개 있어요. 빨간 칸을 고친 뒤 다시 저장해 주세요`,
+      message: menusToFixMessage(wrong),
       rowErrors,
     };
   return { ok: true, data };

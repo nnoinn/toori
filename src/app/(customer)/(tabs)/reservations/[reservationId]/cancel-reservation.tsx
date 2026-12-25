@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useState, useTransition } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { unstable_rethrow, useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -29,6 +29,9 @@ const FINAL_FAILURES: readonly string[] = [
   'ALREADY_CANCELLED',
   'RESERVATION_NOT_FOUND',
 ] satisfies RefundErrorCode[];
+
+/** 서버에 닿지 못했을 때(인터넷 끊김 등). 결제 중인 매물 취소와 같은 문구 */
+const CANCEL_FAILED_MESSAGE = '취소하지 못했어요. 잠시 후 다시 시도해 주세요';
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -80,19 +83,25 @@ export function CancelReservation({
   function handleCancel() {
     setMessage(null);
     startTransition(async () => {
-      const result = await cancelReservation({
-        reservationId: preview.reservationId,
-        expectedRefundAmount: preview.refundAmount,
-      });
-      if (result.ok) {
-        setDone({ refundAmount: result.data.refundAmount });
-        return;
+      try {
+        const result = await cancelReservation({
+          reservationId: preview.reservationId,
+          expectedRefundAmount: preview.refundAmount,
+        });
+        if (result.ok) {
+          setDone({ refundAmount: result.data.refundAmount });
+          return;
+        }
+        const { error } = result;
+        // 미리보기 뒤 구간이 바뀌었으면 바뀐 금액을 보여주고 다시 확인받는다
+        if (error.code === 'REFUND_CHANGED' && error.preview) setPreview(error.preview);
+        if (FINAL_FAILURES.includes(error.code)) setBlocked(true);
+        setMessage(error.message);
+      } catch (caught) {
+        // 인터넷이 끊기는 등 서버에 닿지 못하면 화면 전체가 오류로 바뀌지 않게 여기서 잡는다(#1012)
+        unstable_rethrow(caught);
+        setMessage(CANCEL_FAILED_MESSAGE);
       }
-      const { error } = result;
-      // 미리보기 뒤 구간이 바뀌었으면 바뀐 금액을 보여주고 다시 확인받는다
-      if (error.code === 'REFUND_CHANGED' && error.preview) setPreview(error.preview);
-      if (FINAL_FAILURES.includes(error.code)) setBlocked(true);
-      setMessage(error.message);
     });
   }
 

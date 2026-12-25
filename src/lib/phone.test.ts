@@ -41,9 +41,24 @@ describe('normalizePhone', () => {
     expect(normalizePhone('010123456789')).toBeNull();
     expect(normalizePhone('0301234567')).toBeNull(); // 없는 지역번호
     expect(normalizePhone('000-0000-0000')).toBeNull();
-    expect(normalizePhone('+82 10-1234-5678')).toBeNull();
+    expect(normalizePhone('+1 10-1234-5678')).toBeNull(); // 다른 나라 번호
+    expect(normalizePhone('10+82-1234-5678')).toBeNull(); // +82는 맨 앞에만
+    expect(normalizePhone('+82')).toBeNull();
     expect(normalizePhone('010.1234.5678')).toBeNull();
     expect(normalizePhone('010-1234-567a')).toBeNull();
+  });
+
+  it('앞의 나라 번호 +82는 0으로 바꿔 받는다(#1054)', () => {
+    expect(normalizePhone('+82 10-1234-5678', 'mobile')).toBe('010-1234-5678');
+    expect(normalizePhone('+821012345678', 'mobile')).toBe('010-1234-5678');
+    expect(normalizePhone('+82 010-1234-5678', 'mobile')).toBe('010-1234-5678');
+    expect(normalizePhone('82-10-1234-5678', 'mobile')).toBe('010-1234-5678');
+    expect(normalizePhone('+82 2-123-4567')).toBe('02-123-4567');
+    expect(normalizePhone('+82 31-123-4567')).toBe('031-123-4567');
+    expect(normalizePhone('+82 31-123-4567', 'mobile')).toBeNull();
+    // 자릿수가 모자라거나 남으면 그대로 틀린 번호다
+    expect(normalizePhone('+82 10-1234-567', 'mobile')).toBeNull();
+    expect(normalizePhone('+82 10-1234-56789', 'mobile')).toBeNull();
   });
 });
 
@@ -74,8 +89,15 @@ describe('formatPhoneInput (입력 중 모양, #183)', () => {
 
   it('숫자가 아닌 글자는 빼고 11자리까지만', () => {
     expect(formatPhoneInput('01O-12a34')).toBe('011-234');
-    expect(formatPhoneInput('+82 10')).toBe('821-0');
     expect(formatPhoneInput('010123456789999')).toBe('010-1234-5678');
+  });
+
+  it('나라 번호 +82를 치거나 붙여 넣어도 010으로 시작하는 번호가 된다(#1054)', () => {
+    expect(formatPhoneInput('+82 10-0000-0000')).toBe('010-0000-0000');
+    expect(formatPhoneInput('+82 010-0000-0000')).toBe('010-0000-0000');
+    // 손으로 치는 동안: 번호라고 볼 만큼(숫자 10개) 치면 바뀐다
+    expect(formatPhoneInput('+82 1000')).toBe('821-000');
+    expect(formatPhoneInput('+82 10-0000-00')).toBe('010-0000-00');
   });
 });
 
@@ -127,6 +149,21 @@ describe('휴대폰 입력칸 글자가 바뀔 때 (PHONE_INPUT_RULES.mobile, #1
     expect(edit('', '010-1234-5678|')).toBe('010-1234-5678|');
     expect(edit('', '010123456789999|')).toBe('010-1234-5678|');
     expect(edit('', '010 1234 5678|')).toBe('010-1234-5678|');
+  });
+
+  it('저절로 채워지거나 붙여 넣은 +82 번호는 자르기 전에 0으로 바꾸고 커서는 끝에 있다(#1054)', () => {
+    expect(edit('', '+82 10-1234-5678|')).toBe('010-1234-5678|');
+    expect(edit('', '+82 010-1234-5678|')).toBe('010-1234-5678|');
+    // 다 친 번호를 모두 골라 다른 번호로 바꿔 넣을 때
+    expect(edit('010-9999-9999', '+82 10-1234-5678|')).toBe('010-1234-5678|');
+    // 손으로 82부터 칠 때는 10번째 숫자에서 바뀌고, 이어서 치면 된다
+    expect(edit('821-0123-45', '821-0123-456|')).toBe('010-1234-56|');
+    expect(edit('010-1234-56', '010-1234-567|')).toBe('010-1234-567|');
+  });
+
+  it('앞자리만 지워서 남은 82는 나라 번호로 보지 않는다(#1054)', () => {
+    expect(edit('010-8212-3456', '|-8212-3456')).toBe('|821-2345-6');
+    expect(edit('821-2345-6', '010|821-2345-6')).toBe('010|-8212-3456');
   });
 
   it('숫자가 아닌 글자는 받지 않는다', () => {
@@ -183,6 +220,12 @@ describe('formatAnyPhoneInput (샵 전화번호 입력 중 모양, #205)', () =>
     expect(formatAnyPhoneInput('158812345')).toBe('1588-1234');
   });
 
+  it('나라 번호 +82는 0으로 바꾼다(#1054)', () => {
+    expect(formatAnyPhoneInput('+82 31-000-0000')).toBe('031-000-0000');
+    expect(formatAnyPhoneInput('+82 2-000-0000')).toBe('02-000-0000');
+    expect(formatAnyPhoneInput('+82 10-0000-0000')).toBe('010-0000-0000');
+  });
+
   it('없는 앞자리는 하이픈 없이 숫자만(저장할 때 normalizePhone이 막는다)', () => {
     expect(formatAnyPhoneInput('0301234567')).toBe('0301234567');
     expect(formatAnyPhoneInput('99999999999999')).toBe('999999999999');
@@ -196,6 +239,16 @@ describe('샵 전화번호 입력칸 글자가 바뀔 때 (PHONE_INPUT_RULES.any
     const next = editDigitInput(PHONE_INPUT_RULES.any, prev, raw, caret, false);
     return `${next.value.slice(0, next.caret)}|${next.value.slice(next.caret)}`;
   };
+
+  it('붙여 넣은 +82 번호도 앞자리에 맞춘 자릿수까지 받는다(#1054)', () => {
+    expect(edit('', '+82 507-1234-5678|')).toBe('0507-1234-5678|');
+    expect(edit('', '+82 31-1234-5678|')).toBe('031-1234-5678|');
+  });
+
+  it('지역번호를 바꾸려고 앞자리만 지워도 남은 82는 그대로다(#1054)', () => {
+    expect(edit('031-8212-3456', '|-8212-3456')).toBe('|82123456');
+    expect(edit('82123456', '02|82123456')).toBe('02|-8212-3456');
+  });
 
   it('치는 대로 앞자리에 맞춰 하이픈을 넣는다', () => {
     expect(edit('02-1234', '02-12345|')).toBe('02-1234-5|');

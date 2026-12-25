@@ -15,6 +15,7 @@ import { getPaymentPauseLabel } from '@/server/maintenance';
 import { getMyHold, previewCheckoutAmount } from '@/server/payments/checkout';
 
 import { CheckoutView, HoldEnded } from './checkout-view';
+import { selectMyReservationIdForSlot } from './queries';
 
 export const metadata: Metadata = { title: '예약 확인' };
 
@@ -22,6 +23,7 @@ type Params = Promise<{ slotId: string }>;
 
 // 예약 확인 (J10, C-401·C-402·C-404). 주소: /checkout/[slotId] (#121, 10/28 nnoinn 확인)
 // 상세에서 '예약하기'로 10분 홀딩을 건 고객만 결제까지 간다. 내 홀딩이 아니거나 끝났으면 안내하고 상세로 보낸다.
+// 이미 예약한 매물이면 그 예약 상세로 보낸다(#1012 37·40번).
 // 금액·홀딩 만료 시각은 강규민 getMyHold(서버 계산)를 그대로 쓴다.
 // 쿠폰이 있으면 서버가 정한 기본 쿠폰(할인이 가장 큰 쿠폰)을 골라 둔 금액으로 연다(C-407, 11/10 #300).
 // 추가 요금 옵션(S-111 ②)은 고르지 않은 채로 연다. 고르면 화면이 금액과 쿠폰 목록을 서버에서 다시 받는다.
@@ -51,7 +53,11 @@ async function CheckoutContent({ params }: { params: Params }) {
     // 서비스 점검 중 [결제하기] 자리에 보일 문구(A-117, #919)
     getPaymentPauseLabel(),
   ]);
-  if (!hold.ok || !hold.data || !slot) return <HoldEnded slotId={slotId} />;
+  if (!hold.ok || !hold.data || !slot) {
+    // 이미 예약한 매물이면(다른 탭에서 결제, 결제 뒤 뒤로 가기) 다시 예약하라고 하지 않고 그 예약으로 보낸다(#1012 37·40번)
+    const reservationId = await selectMyReservationIdForSlot(getDb(), { slotId, customerId });
+    return <HoldEnded slotId={slotId} reservationId={reservationId} />;
+  }
   const myHold = hold.data;
   // 쿠폰을 읽지 못했거나 기본 쿠폰 금액을 받지 못하면 쿠폰 없이 연다(쿠폰 칸에서 다시 고를 수 있다)
   const couponList = coupons.ok ? coupons.data.coupons : [];

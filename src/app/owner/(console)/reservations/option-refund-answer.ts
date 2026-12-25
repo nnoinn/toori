@@ -25,6 +25,13 @@ export const OWNER_OPTION_REFUND_TEXTS = {
     '손님이 받지 않았다고 환불을 신청한 옵션은 체크를 풀어 두었어요. 서비스했다면 다시 체크하고 거절 사유를 적어 주세요.',
   loading: '손님의 옵션 환불 신청을 확인하는 중이에요…',
   loadFailed: '손님의 옵션 환불 신청을 불러오지 못했어요. 창을 닫고 다시 열어 주세요.',
+  /** 방문 완료·노쇼 창: 창을 연 뒤 신청이 새로 왔을 때. 처리하지 않고 새 신청을 보여 준다(#1034 원-20) */
+  newRequest: '그사이 손님이 옵션 환불을 신청했어요. 확인하고 다시 눌러 주세요.',
+  /** 보이던 신청이 그사이 답을 기다리지 않게 됐을 때(투리가 대신 답함 등) */
+  requestChanged: '그사이 손님의 옵션 환불 신청이 바뀌었어요. 확인하고 다시 눌러 주세요.',
+  /** 처리하기 전에 신청을 다시 읽지 못했을 때 */
+  recheckFailed:
+    '손님의 옵션 환불 신청을 확인하지 못해서 아직 처리하지 않았어요. 잠시 후 다시 눌러 주세요.',
   rejectReasonLabel: '거절 사유',
   rejectReasonHint: `손님에게 보여요. 손님은 받지 못했다면 이의제기로 ${SITE_NAME}에 알릴 수 있어요.`,
   /** 노쇼 창: 신청이 있을 때(🟡 12/13, 노쇼면 운영자 확인으로 넘긴다) */
@@ -88,6 +95,23 @@ export function visitRejectedOptionIds(
   skippedOptionIds: readonly string[],
 ): string[] {
   return requestedIds.filter((id) => !skippedOptionIds.includes(id));
+}
+
+/**
+ * 방문 완료·노쇼로 처리하기 직전에 다시 읽은 신청(latestIds)이 창에 보이던 신청(shownIds)과 다르면, 새로 신청한 옵션의 체크를 푼
+ * 목록을 준다(원장님이 푼 체크는 그대로, 손님이 고른 옵션 순서). 같으면 null이고 그대로 처리한다. 창을 연 뒤 온 신청을 모르고
+ * 처리하지 않게 하려는 것이다(#1034 원-20)
+ */
+export function skippedAfterRecheck(
+  options: readonly { id: string }[],
+  skippedOptionIds: readonly string[],
+  shownIds: readonly string[],
+  latestIds: readonly string[],
+): string[] | null {
+  const added = latestIds.filter((id) => !shownIds.includes(id));
+  if (added.length === 0 && shownIds.every((id) => latestIds.includes(id))) return null;
+  const next = new Set([...skippedOptionIds, ...added]);
+  return options.filter((option) => next.has(option.id)).map((option) => option.id);
 }
 
 /** 거절 사유가 필요한데 비었거나 너무 길면 false(서버도 다시 본다: REASON_REQUIRED·INVALID_INPUT) */

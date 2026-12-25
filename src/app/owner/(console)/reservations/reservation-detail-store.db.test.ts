@@ -13,6 +13,8 @@ import {
   createTestReservation,
   createTestShop,
   designerNamed,
+  designerScope,
+  ownerScope,
 } from '../../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../../tests/db/test-db';
 import { selectOwnerReservation } from './reservation-detail-store';
@@ -43,7 +45,7 @@ describeDb('원장님 예약 상세 조회 (실제 DB)', () => {
         .set(await designerNamed(tx, shop.shopId, '민지'))
         .where(eq(slots.id, slot.id));
 
-      const found = await selectOwnerReservation(tx, shop.shopId, reservation.id);
+      const found = await selectOwnerReservation(tx, ownerScope(shop.shopId), reservation.id);
       expect(found).toEqual({
         id: reservation.id,
         code: reservation.code,
@@ -108,7 +110,7 @@ describeDb('원장님 예약 상세 조회 (실제 DB)', () => {
         })
         .where(eq(orders.id, order.id));
 
-      const found = await selectOwnerReservation(tx, shop.shopId, reservation.id);
+      const found = await selectOwnerReservation(tx, ownerScope(shop.shopId), reservation.id);
       expect(found).toMatchObject({
         chosenOptions: [
           { id: 'long', name: '어깨 아래 기장', amount: 5000 },
@@ -138,7 +140,7 @@ describeDb('원장님 예약 상세 조회 (실제 DB)', () => {
         { cancelledAt, cancelActor: 'customer' },
       );
 
-      const found = await selectOwnerReservation(tx, shop.shopId, reservation.id);
+      const found = await selectOwnerReservation(tx, ownerScope(shop.shopId), reservation.id);
       // 디자이너 이름이 빈 매물은 null이다(화면에 아무것도 붙지 않는다, #618)
       expect(found).toMatchObject({
         status: 'cancelled',
@@ -196,9 +198,9 @@ describeDb('원장님 예약 상세 조회 (실제 DB)', () => {
         },
       ]);
 
-      const openFound = await selectOwnerReservation(tx, shop.shopId, open.id);
+      const openFound = await selectOwnerReservation(tx, ownerScope(shop.shopId), open.id);
       expect(openFound?.dispute).toEqual({ status: 'open', receivedAt: openAt });
-      const resolvedFound = await selectOwnerReservation(tx, shop.shopId, resolved.id);
+      const resolvedFound = await selectOwnerReservation(tx, ownerScope(shop.shopId), resolved.id);
       expect(resolvedFound?.dispute).toEqual({
         status: 'resolved',
         receivedAt: resolvedAt,
@@ -232,9 +234,46 @@ describeDb('원장님 예약 상세 조회 (실제 DB)', () => {
         'confirmed',
       );
 
-      expect(await selectOwnerReservation(tx, shop.shopId, reservation.id)).toBeNull();
-      expect(await selectOwnerReservation(tx, shop.shopId, crypto.randomUUID())).toBeNull();
-      expect(await selectOwnerReservation(tx, shop.shopId, 'not-a-uuid')).toBeNull();
+      expect(await selectOwnerReservation(tx, ownerScope(shop.shopId), reservation.id)).toBeNull();
+      expect(
+        await selectOwnerReservation(tx, ownerScope(shop.shopId), crypto.randomUUID()),
+      ).toBeNull();
+      expect(await selectOwnerReservation(tx, ownerScope(shop.shopId), 'not-a-uuid')).toBeNull();
+    });
+  });
+
+  it('디자이너는 자기 디자이너의 예약만 연다. 다른 디자이너·정하지 않음 예약은 없는 예약과 똑같이 null이라 손님 이름·번호도 보이지 않는다. 매니저는 모두 연다(S-415, MEMBER-07)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const customer = await createTestCustomer(tx);
+      const minji = await designerNamed(tx, shop.shopId, '민지');
+      const seoyeon = await designerNamed(tx, shop.shopId, '서연');
+      const book = async (start: string, end: string, designer: object) =>
+        (
+          await createTestReservation(
+            tx,
+            shop,
+            customer.customerId,
+            start,
+            end,
+            'confirmed',
+            {},
+            designer,
+          )
+        ).reservation.id;
+      const mine = await book('14:00', '15:00', minji);
+      const hers = await book('15:00', '16:00', seoyeon);
+      const nobodys = await book('16:00', '17:00', {});
+
+      const me = designerScope(shop.shopId, minji.designerId!);
+      expect(await selectOwnerReservation(tx, me, mine)).toMatchObject({ id: mine });
+      expect(await selectOwnerReservation(tx, me, hers)).toBeNull();
+      expect(await selectOwnerReservation(tx, me, nobodys)).toBeNull();
+
+      const manager = { ...me, role: 'manager' } as const;
+      for (const id of [mine, hers, nobodys]) {
+        expect(await selectOwnerReservation(tx, manager, id)).toMatchObject({ id });
+      }
     });
   });
 });

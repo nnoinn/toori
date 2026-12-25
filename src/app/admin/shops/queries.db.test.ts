@@ -8,6 +8,7 @@ import { adminActions, payoutAccounts, shopMembers } from '@/db/schema';
 
 import { createTestShop, createTestUser } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../tests/db/test-db';
+import { ADMIN_PAGE_SIZE } from '../lookup';
 import {
   countPendingShops,
   selectPublishPausedShops,
@@ -32,7 +33,7 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
       });
       const mine = new Set([older.shopId, newer.shopId, rejected.shopId]);
       const ids = async (filter: Parameters<typeof selectShopsForReview>[1]) =>
-        (await selectShopsForReview(tx, filter))
+        (await selectShopsForReview(tx, filter)).rows
           .map((row) => row.shopId)
           .filter((id) => mine.has(id));
 
@@ -41,7 +42,7 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
       expect(await ids('approved')).toEqual([]);
       expect(await ids('all')).toEqual([newer.shopId, older.shopId, rejected.shopId]);
 
-      const [row] = (await selectShopsForReview(tx, 'pending')).filter(
+      const [row] = (await selectShopsForReview(tx, 'pending')).rows.filter(
         (r) => r.shopId === older.shopId,
       );
       expect(row).toMatchObject({
@@ -74,13 +75,57 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
       const mine = new Set(shops);
       const [pOld, pNew, rej, app] = shops;
       const order = async (sort: Parameters<typeof selectShopsForReview>[2]) =>
-        (await selectShopsForReview(tx, 'all', sort))
+        (await selectShopsForReview(tx, 'all', sort)).rows
           .map((row) => row.shopId)
           .filter((id) => mine.has(id));
 
       expect(await order('applied_old')).toEqual([rej, app, pOld, pNew]);
       expect(await order('applied_new')).toEqual([pNew, pOld, app, rej]);
       expect(await order('reviewed_new')).toEqual([app, rej, pNew, pOld]);
+    });
+  });
+
+  it('샵이 많으면 20곳씩 쪽으로 나눠 겹치거나 빠지지 않고 끝까지 보여 준다(#1010)', async () => {
+    await withRollback(async (tx) => {
+      const before = await selectShopsForReview(tx, 'pending');
+      // 신청 시각이 모두 같아도 쪽을 넘길 때 순서가 바뀌지 않는다. 다른 샵보다 훨씬 이르게 넣어 맨 앞에 오게 한다
+      const appliedAt = at('2001-01-01T00:00:00Z');
+      const total = 2 * ADMIN_PAGE_SIZE + 1;
+      const ids: string[] = [];
+      for (let i = 0; i < total; i += 1) {
+        ids.push((await createTestShop(tx, { appliedAt })).shopId);
+      }
+      // 다른 상태의 샵은 승인 대기의 수에도 목록에도 들어가지 않는다
+      await createTestShop(tx, { status: 'approved', appliedAt });
+
+      const read = (page: number) => selectShopsForReview(tx, 'pending', 'applied_old', page);
+      const pages = [await read(1), await read(2), await read(3)];
+      expect(pages.map((page) => page.page)).toEqual([1, 2, 3]);
+      expect(pages.map((page) => page.total)).toEqual(Array(3).fill(before.total + total));
+      expect(pages[0].pageCount).toBe(Math.ceil((before.total + total) / ADMIN_PAGE_SIZE));
+      expect(pages[0].rows).toHaveLength(ADMIN_PAGE_SIZE);
+      expect(pages[1].rows).toHaveLength(ADMIN_PAGE_SIZE);
+      expect(
+        pages
+          .flatMap((page) => page.rows)
+          .slice(0, total)
+          .map((row) => row.shopId),
+      ).toEqual(ids.toSorted());
+
+      // 다른 정렬도 시각이 모두 같으면 샵 id 순이라 끝까지 겹치거나 빠지지 않는다
+      for (const sort of ['applied_new', 'reviewed_new'] as const) {
+        const order: string[] = [];
+        for (let page = 1; page <= pages[0].pageCount; page += 1) {
+          const { rows } = await selectShopsForReview(tx, 'pending', sort, page);
+          order.push(...rows.map((row) => row.shopId));
+        }
+        expect(order.filter((id) => ids.includes(id))).toEqual(ids.toSorted());
+      }
+
+      // 없는 쪽을 달라고 하면 마지막 쪽이다(승인해서 줄이 줄어도 빈 화면이 나오지 않는다)
+      const last = await read(999);
+      expect(last.page).toBe(last.pageCount);
+      expect(last.rows.length).toBeGreaterThan(0);
     });
   });
 

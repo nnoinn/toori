@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { checkInquiryInput, INQUIRY_CATEGORIES } from '@/server/inquiries/rules';
 
 import {
+  fitInquiryPhoto,
   INQUIRY_PHOTO_HINT,
   INQUIRY_STATUS_BADGE,
   inquiryAnsweredText,
@@ -23,6 +24,39 @@ import {
 // 기댓값 출처: C-109 "내용은 1~2,000자, 사진은 3장까지"
 const BODY_MAX = 2000;
 const customer = INQUIRY_CATEGORIES.customer;
+
+describe('fitInquiryPhoto: 문의 사진을 줄일 크기(#1054)', () => {
+  it('보통 사진은 샵 사진처럼 긴 변을 1,600에 맞춘다', () => {
+    expect(fitInquiryPhoto(4000, 3000)).toEqual({ width: 1600, height: 1200 });
+    expect(fitInquiryPhoto(3000, 4000)).toEqual({ width: 1200, height: 1600 });
+  });
+
+  it('세로로 긴 캡처는 폭을 800까지만 줄여 글자를 읽을 수 있다', () => {
+    expect(fitInquiryPhoto(1080, 14000)).toEqual({ width: 800, height: 10370 });
+    // 휴대폰 화면 한 장 캡처
+    expect(fitInquiryPhoto(1080, 2400)).toEqual({ width: 800, height: 1778 });
+    // 가로로 긴 사진도 같다
+    expect(fitInquiryPhoto(6000, 1000)).toEqual({ width: 4800, height: 800 });
+  });
+
+  it('아주 긴 캡처는 아이폰 브라우저가 그릴 수 있는 크기(약 1,677만 칸)를 넘지 않는다', () => {
+    for (const [width, height] of [
+      [1080, 30000],
+      [1440, 40000],
+      [20000, 1000],
+    ]) {
+      const fit = fitInquiryPhoto(width, height);
+      expect(fit.width * fit.height).toBeLessThan(16_777_216);
+      expect(Math.max(fit.width, fit.height)).toBeLessThanOrEqual(16_000);
+      expect(fit.width / fit.height).toBeCloseTo(width / height, 2);
+    }
+  });
+
+  it('작은 사진은 키우지 않는다', () => {
+    expect(fitInquiryPhoto(600, 800)).toEqual({ width: 600, height: 800 });
+    expect(fitInquiryPhoto(400, 1500)).toEqual({ width: 400, height: 1500 });
+  });
+});
 
 describe('inquiryFormProblem: [보내기]를 눌렀을 때 서버에 묻기 전에 막는 것', () => {
   it('유형을 고르지 않았거나 넘겨받은 목록에 없는 유형이면 CATEGORY', () => {

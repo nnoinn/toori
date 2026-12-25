@@ -10,6 +10,7 @@ import {
   alertConditionTags,
   EMPTY_ALERT_CONDITION,
   isEmptyAlertCondition,
+  keepEditTarget,
   NIGHT_ALERT_CONSENT_LINES,
   NIGHT_ALERT_CONSENT_TITLE,
   NIGHT_ALERT_LABEL,
@@ -233,5 +234,23 @@ describe('문구', () => {
     expect(alertConditionsRowNote(1)).toBe('조건 1개 · 맞는 매물이 올라오면 바로 알려 드려요');
     expect(alertConditionsRowNote(0)).toBe('조건을 정해 두면 맞는 매물을 바로 알려 드려요');
     expect(alertConditionsRowNote(null)).toBe('맞는 매물이 올라오면 바로 알려 드려요');
+  });
+});
+
+describe('keepEditTarget (서버에서 목록이 새로 왔을 때 열린 고르기 칸)', () => {
+  const list = [{ id: 'a' }, { id: 'b' }];
+
+  it('새 조건을 고르던 칸은 그대로 둔다. 다른 화면에 갔다 와도 고른 것이 지워지지 않는다', () => {
+    expect(keepEditTarget({ kind: 'new' }, list)).toEqual({ kind: 'new' });
+    expect(keepEditTarget({ kind: 'new' }, [])).toEqual({ kind: 'new' });
+  });
+
+  it('고치던 조건이 목록에 있으면 그대로 두고, 다른 탭이나 기기에서 지웠으면 닫는다', () => {
+    expect(keepEditTarget({ kind: 'edit', id: 'b' }, list)).toEqual({ kind: 'edit', id: 'b' });
+    expect(keepEditTarget({ kind: 'edit', id: 'b' }, [{ id: 'a' }])).toBeNull();
+  });
+
+  it('열린 칸이 없으면 그대로 없다', () => {
+    expect(keepEditTarget(null, list)).toBeNull();
   });
 });

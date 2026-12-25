@@ -33,6 +33,8 @@ import type { CheckoutAmount, MyHold } from '@/server/payments/types';
 import { NO_SHOW_PENALTY_RATE, OWNER_FAULT_COUPON_AMOUNT, REFUND_BANDS } from '@/server/policy';
 
 import {
+  ALREADY_RESERVED_HINT,
+  ALREADY_RESERVED_TITLE,
   BOOKER_INFO_REFUSAL_NOTE,
   BOOKER_NAME_NOTE,
   bookerInfoConsentLabel,
@@ -47,8 +49,10 @@ import {
 import { CouponPicker } from './coupon-picker';
 import { couponResetText } from './coupon-texts';
 import { ExtraOptionPicker } from './extra-option-picker';
+import { NO_RESTORE } from './no-restore';
 import { pickedOptions } from './option-pick';
 import { paymentResultPath, toPortOneRequest } from './payment-window';
+import { RefundPolicyTitle } from './refund-policy-title';
 import { type PhoneAutoSave, usePhoneAutoSave } from './use-phone-auto-save';
 
 const START_FAILED_MESSAGE = '결제를 시작하지 못했어요. 잠시 후 다시 시도해 주세요';
@@ -137,6 +141,14 @@ export function CheckoutView({
     optionIds: [],
   };
 
+  /**
+   * 이 매물에 내 홀딩이 없다(NOT_HOLDER): 그 사이 이 매물을 예약했거나(다른 탭에서 결제, 결제 뒤 [뒤로] 와서 Next.js가 이 화면을
+   * 그대로 되살림) 홀딩이 풀렸다. 시간이 지났다고 하지 않고 서버 화면을 다시 그려, 예약했으면 그 예약 상세로 보낸다(#1012 37·40번)
+   */
+  function showEnded() {
+    router.refresh();
+  }
+
   /** 지금 금액과 옵션 고르기 칸을 함께 바꾼다 */
   function applyPriced(next: Priced) {
     setPriced(next);
@@ -204,8 +216,12 @@ export function CheckoutView({
           return;
         }
         const { code, message } = result.error;
-        if (code === 'HOLD_EXPIRED' || code === 'NOT_HOLDER') {
+        if (code === 'HOLD_EXPIRED') {
           setExpired(true);
+          return;
+        }
+        if (code === 'NOT_HOLDER') {
+          showEnded();
           return;
         }
         if (code === 'INVALID_OPTIONS') {
@@ -276,8 +292,10 @@ export function CheckoutView({
             router.push(loginPath('customer', `/checkout/${slot.slotId}`));
             return;
           case 'HOLD_EXPIRED':
-          case 'NOT_HOLDER':
             setExpired(true);
+            return;
+          case 'NOT_HOLDER':
+            showEnded();
             return;
           case 'PHONE_REQUIRED':
             phone.markMissing();
@@ -410,7 +428,7 @@ export function CheckoutView({
         className="flex flex-col gap-2 rounded-xl bg-muted p-4 text-sm"
         aria-label="환불 규정"
       >
-        <h2 className="font-semibold">환불 규정</h2>
+        <RefundPolicyTitle startAt={slot.startAt} serverNow={hold.serverNow} />
         {refundNotes.before.map((line) => (
           <p key={line}>{line}</p>
         ))}
@@ -440,6 +458,7 @@ export function CheckoutView({
             <input
               type="checkbox"
               className="mt-0.5 size-5 shrink-0 accent-primary"
+              autoComplete={NO_RESTORE}
               checked={refundAgreed}
               onChange={(e) => setRefundAgreed(e.target.checked)}
             />
@@ -577,6 +596,7 @@ function BookerInfoConsent({
           <input
             type="checkbox"
             className="mt-0.5 size-5 shrink-0 accent-primary"
+            autoComplete={NO_RESTORE}
             checked={checked}
             onChange={(e) => onChange(e.target.checked)}
           />
@@ -609,25 +629,50 @@ function BookerInfoConsent({
   );
 }
 
-/** 내 홀딩이 아니거나 끝났을 때(만료, 취소, 다른 사람이 결제함) */
-export function HoldEnded({ slotId }: { slotId: string }) {
+/**
+ * 내 홀딩이 아니거나 끝났을 때(만료, 취소, 다른 사람이 결제함).
+ * 이 매물을 내가 이미 예약했으면(reservationId) 다시 예약하라고 하지 않고 그 예약 상세로 보낸다(#1012 37·40번)
+ */
+export function HoldEnded({
+  slotId,
+  reservationId = null,
+}: {
+  slotId: string;
+  /** 이 매물의 내 예약(selectMyReservationIdForSlot). 없으면 null */
+  reservationId?: string | null;
+}) {
   return (
     <section className="flex flex-1 flex-col gap-4 px-4 pt-2 pb-8">
       {/* 결제 화면과 같은 화면 제목(화면 읽기 프로그램용) */}
       <h1 className="sr-only">예약 확인</h1>
       <BackButton fallbackHref={CUSTOMER_HOME} className="-ml-2 self-start max-md:size-10" />
-      <EmptyState
-        title="결제할 수 있는 상태가 아니에요"
-        description={HOLD_ENDED_HINT}
-        action={
-          <Link
-            href={`/slots/${slotId}`}
-            className={buttonVariants({ variant: 'outline', className: 'max-md:h-10' })}
-          >
-            매물 다시 보기
-          </Link>
-        }
-      />
+      {reservationId ? (
+        <EmptyState
+          title={ALREADY_RESERVED_TITLE}
+          description={ALREADY_RESERVED_HINT}
+          action={
+            <Link
+              href={`/reservations/${reservationId}`}
+              className={buttonVariants({ variant: 'outline', className: 'max-md:h-10' })}
+            >
+              예약 상세 보기
+            </Link>
+          }
+        />
+      ) : (
+        <EmptyState
+          title="결제할 수 있는 상태가 아니에요"
+          description={HOLD_ENDED_HINT}
+          action={
+            <Link
+              href={`/slots/${slotId}`}
+              className={buttonVariants({ variant: 'outline', className: 'max-md:h-10' })}
+            >
+              매물 다시 보기
+            </Link>
+          }
+        />
+      )}
     </section>
   );
 }

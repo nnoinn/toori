@@ -45,10 +45,15 @@ export default function OwnerLayout({ children }: Readonly<{ children: React.Rea
   );
 }
 
-/** 입점 상태를 읽어 '매물 등록' 잠금을 정한다. 레이아웃은 화면을 옮겨도 다시 돌지 않아서, 승인된 뒤에는 새로고침하면 풀린다 */
+/**
+ * 입점 상태를 읽어 '매물 등록' 잠금을, 역할을 읽어 보일 메뉴를 정한다(S-415). 레이아웃은 화면을 옮겨도 다시 돌지 않아서,
+ * 승인되거나 매니저가 켜지고 꺼진 뒤에는 새로고침하면 바뀐다. 그 전에도 화면과 서버 함수는 지금 역할로 막는다
+ */
 async function OwnerNavWithReview() {
   const account = await getCurrentAccount();
   if (!account?.shopId) return <OwnerNav />;
   const review = await readShopReviewStatus(getDb(), account.shopId);
-  return <OwnerNav canCreateSlot={review?.status === 'approved'} />;
+  return (
+    <OwnerNav canCreateSlot={review?.status === 'approved'} role={account.shopRole ?? undefined} />
+  );
 }

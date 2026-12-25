@@ -1,10 +1,10 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import Image from 'next/image';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { PhotoImage } from '@/components/ui/photo-image';
 
 import { photoIndexAt } from '@/app/(customer)/(tabs)/slots/[slotId]/detail-format';
 
@@ -49,10 +49,9 @@ export function SlotPhotos({
       >
         {urls.map((url, i) => (
           <li key={url} className="relative aspect-[4/3] w-full shrink-0 snap-center">
-            <Image
+            <PhotoImage
               src={url}
               alt={`${shopName} 이미지 ${i + 1}`}
-              fill
               sizes="(max-width: 768px) 100vw, 60vw"
               className="object-cover"
               preload={i === 0}

@@ -271,7 +271,7 @@ describeDb('매니저 켜고 끄기·연결 끝내기 저장 (실제 DB)', () =>
 
       const [minji] = await tx.select().from(designers).where(eq(designers.id, base.minji));
       expect(minji).toMatchObject({ hiddenAt: null, photoPath: 'p/minji.jpg' });
-      // 원장님이 디자이너를 그대로 두기로 정했으므로 '숨길까요?' 안내는 나오지 않는다
+      // 원장님이 디자이너를 그대로 두기로 정했으므로 '○○님이 나갔어요' 안내는 나오지 않는다
       expect(await selectLeftDesigners(tx, base.shopId)).toEqual([]);
     });
   });

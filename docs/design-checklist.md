@@ -200,7 +200,7 @@
 | 묶음 | 부품 | 4단계 메모 |
 | --- | --- | --- |
 | 누르기·입력 | `button`, `input`, `textarea`, `label`, `native-select`, `sort-select`, `time-select`, `digit-input`, `phone-input`, `switch`, `selectable-rows` | 버튼 종류와 크기를 다시 정한다(D13) |
-| 보여 주기 | `card`, `badge`, `slot-badge`, `price`, `countdown`, `slot-card`, `photo-frame`, `menu-name`, `reservation-code`, `skeleton`, `state`(빈 화면·오류·불러오는 중), `logo` | 배지 색은 D5 |
+| 보여 주기 | `card`, `badge`, `slot-badge`, `price`, `countdown`, `slot-card`, `photo-frame`(칸을 직접 만들면 `photo-image`), `menu-name`, `reservation-code`, `skeleton`, `state`(빈 화면·오류·불러오는 중), `logo` | 배지 색은 D5 |
 | 겹쳐 뜨는 것 | `dialog`, `sheet`, `popover`, `dropdown-menu`, `notification-toast` | 44개 파일에서 창·시트·메뉴를 쓴다(12/7). 화면 안내는 공통 부품 밖에 두 가지가 더 있다. 쓰는 기준과 제목·버튼 위치를 맞춘다(D13, 8장 '화면 위에 뜨는 것') |
 | 틀·이동 | `customer-nav`, `owner-nav`, `admin-nav`, `side-nav`, `back-button`, `pagination`, `sortable-list` | |
 | 기능 묶음 | 알림(`notification-bell`, `account-notification-bell`, `notification-inbox`), 공지(`notice-banner`, `notice-banner-slot`, `notice-article`), 문의(`inquiry-form`, `inquiry-list`, `inquiry-detail`), `account-history-list`, `provider-button` | |
@@ -310,7 +310,7 @@
 
 - [ ] 첫 화면(로그인·계정 고르기) `/`, 로그인 `/login` — 정찬형
 - [ ] 없는 주소: 전체 `not-found` + 고객 상세 6곳 — 현동훈·정찬형
-- [ ] 오류 화면: 지금 운영자 메뉴 10곳에만 있다(`error.tsx`). 고객·원장님 오류 화면은 3-1에서 먼저 만들고(12/24) 모양은 여기서 맞춘다 — 현동훈
+- [ ] 오류 화면: 고객·원장님·운영자 화면에 모두 있다(`error.tsx`, 공통 UI `PageError`, 12/24 #1016). 모양은 여기서 맞춘다 — 현동훈
 - [ ] 준비 중(팀 접속 코드) `/coming-soon` — 현동훈
 - [ ] 화면 위 공지 띠(A-107), 화면 안내(토스트), 알림함 종 아이콘 창 — 현동훈
 - [ ] 약관·개인정보 처리방침 전문: 지금은 가입 화면의 동의 문구만 있다. 전문 화면 모양을 정한다(문구는 `docs/legal/`) — 현동훈

@@ -12,6 +12,7 @@ import {
   previewHideDesigner,
   reorderDesigners,
   saveDesigner,
+  saveDesignerServices,
   showDesigner,
 } from './actions';
 
@@ -46,13 +47,43 @@ const state = vi.hoisted(() => ({
   showError: null as unknown,
   /** 트랜잭션 안에서 불렸는지 */
   inTransaction: false,
+  /** 더하기 흐름(가져오기·옮기기) 저장에 넘어간 값과 돌려줄 답 */
+  services: [] as unknown[],
+  servicesResult: null as unknown,
+  /** 화면을 다시 읽게 한 횟수 */
+  refreshed: 0,
 }));
 
 vi.mock('@/server/auth', () => ({
   requireShopOwner: async () => state.auth,
   requireShopManager: async () => state.managerAuth,
 }));
-vi.mock('next/cache', () => ({ refresh: () => {} }));
+vi.mock('../menu/menu-store', () => ({ selectShopCategory: async () => 'hair' }));
+vi.mock('./add-flow-store', () => ({
+  saveServicesInDb: async (
+    _tx: unknown,
+    shopId: string,
+    category: string,
+    designerId: string,
+    picks: unknown,
+    ownerProfile: unknown,
+  ) => {
+    state.services.push({
+      shopId,
+      category,
+      designerId,
+      picks,
+      ownerProfile,
+      inTransaction: state.inTransaction,
+    });
+    return state.servicesResult;
+  },
+}));
+vi.mock('next/cache', () => ({
+  refresh: () => {
+    state.refreshed += 1;
+  },
+}));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/db', () => ({
   getDb: () => ({
@@ -179,6 +210,9 @@ beforeEach(() => {
   state.managerCanHide = ok(null);
   state.managerChecks = [];
   state.inserted = [];
+  state.services = [];
+  state.servicesResult = { ok: true, count: 2 };
+  state.refreshed = 0;
   state.updated = [];
   state.ordered = [];
   state.removed = [];
@@ -207,19 +241,22 @@ describe('saveDesigner: 디자이너 더하기', () => {
     expect(state.removed).toEqual([]);
   });
 
-  it('앞뒤 공백을 뺀 값과 그 샵 폴더 사진으로 저장한다', async () => {
+  it('앞뒤 공백을 뺀 값과 그 샵 폴더 사진으로 저장하고, 더하기 흐름을 이어 가게 새 디자이너 id를 돌려준다', async () => {
     const result = await saveDesigner(SHOP, null, input, {
       kind: 'set',
       path: OWN_PHOTO,
       consent: true,
     });
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, designerId: 'new-id' });
     expect(state.inserted).toEqual([{ shopId: SHOP, values, photoPath: OWN_PHOTO }]);
     expect(state.removed).toEqual([]);
   });
 
   it('사진 없이도 더한다', async () => {
-    expect(await saveDesigner(SHOP, null, input, { kind: 'keep' })).toEqual({ ok: true });
+    expect(await saveDesigner(SHOP, null, input, { kind: 'keep' })).toEqual({
+      ok: true,
+      designerId: 'new-id',
+    });
     expect(state.inserted).toEqual([{ shopId: SHOP, values, photoPath: null }]);
   });
 
@@ -291,7 +328,10 @@ describe('saveDesigner: 디자이너 고치기', () => {
   it('트랜잭션 안에서 고치고, 바꾸거나 뺀 예전 사진을 지운다', async () => {
     state.updateResult = ok({ replacedPhotoPath: `${SHOP}/old.jpg` });
     const photo = { kind: 'set', path: OWN_PHOTO, consent: true };
-    expect(await saveDesigner(SHOP, DESIGNER_ID, input, photo)).toEqual({ ok: true });
+    expect(await saveDesigner(SHOP, DESIGNER_ID, input, photo)).toEqual({
+      ok: true,
+      designerId: DESIGNER_ID,
+    });
     expect(state.updated).toEqual([
       {
         tx: 'tx',
@@ -475,5 +515,89 @@ describe('hideDesigner·previewHideDesigner·showDesigner', () => {
       ok: false,
       error: { code: 'NAME_TAKEN' },
     });
+  });
+});
+
+describe('디자이너 더하기 흐름: 서비스 고르기 (S-414)', () => {
+  const MENU_A = '44444444-4444-4444-8444-444444444444';
+  const MENU_B = '55555555-5555-4555-8555-555555555555';
+  const picks = [
+    { menuId: MENU_A, listPrice: '30,000', durationMinutes: 60 },
+    { menuId: MENU_B, listPrice: '50,000', durationMinutes: 90 },
+  ];
+
+  it('원장님·매니저가 아니면(디자이너 계정·다른 샵) 저장하지 않는다', async () => {
+    state.managerAuth = fail('MANAGER_ONLY', '원장님이나 매니저만 할 수 있어요');
+    expect(await saveDesignerServices(SHOP, DESIGNER_ID, picks)).toMatchObject({
+      ok: false,
+      error: { code: 'MANAGER_ONLY' },
+    });
+    expect(state.services).toEqual([]);
+  });
+
+  it('고른 서비스를 한 트랜잭션에서 저장하고 개수를 돌려준다', async () => {
+    expect(await saveDesignerServices(SHOP, DESIGNER_ID, picks)).toEqual(ok({ count: 2 }));
+    expect(state.services).toEqual([
+      {
+        shopId: SHOP,
+        category: 'hair',
+        designerId: DESIGNER_ID,
+        picks,
+        ownerProfile: false,
+        inTransaction: true,
+      },
+    ]);
+  });
+
+  it('원장님 프로필로 연 흐름만 정하지 않음 메뉴를 옮기게 넘긴다. true가 아닌 값은 모두 옮기지 않는다', async () => {
+    for (const ownerProfile of [true, false, undefined, 'true', 1]) {
+      await saveDesignerServices(SHOP, DESIGNER_ID, picks, ownerProfile);
+    }
+    expect(
+      state.services.map((saved) => (saved as { ownerProfile: unknown }).ownerProfile),
+    ).toEqual([true, false, false, false, false]);
+  });
+
+  it('고른 서비스가 없거나 같은 메뉴가 두 번이거나 id 모양이 아니면 저장하지 않는다', async () => {
+    for (const bad of [
+      [],
+      [picks[0], picks[0]],
+      [{ ...picks[0], menuId: 'menu-a' }],
+      'not-a-list',
+    ]) {
+      expect(await saveDesignerServices(SHOP, DESIGNER_ID, bad)).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_INPUT' },
+      });
+    }
+    expect(await saveDesignerServices(SHOP, 'designer-a', picks)).toMatchObject({
+      ok: false,
+      error: { code: 'DESIGNER_NOT_FOUND' },
+    });
+    expect(state.services).toEqual([]);
+  });
+
+  it('고친 정가·소요 시간이 틀린 줄은 줄 오류로, 숨긴 디자이너는 그 사유로 답한다', async () => {
+    const rows = [null, { listPrice: '정가는 100원 이상이에요' }];
+    state.servicesResult = { ok: false, code: 'INVALID_INPUT', rows };
+    expect(await saveDesignerServices(SHOP, DESIGNER_ID, picks)).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_INPUT', rows },
+    });
+    state.servicesResult = { ok: false, code: 'DESIGNER_NOT_FOUND' };
+    expect(await saveDesignerServices(SHOP, DESIGNER_ID, picks)).toMatchObject({
+      ok: false,
+      error: { code: 'DESIGNER_NOT_FOUND' },
+    });
+    expect(state.refreshed).toBe(0);
+  });
+
+  it('메뉴가 그사이 바뀌었으면 저장하지 않고, 목록을 다시 읽게 한 뒤 알린다', async () => {
+    state.servicesResult = { ok: false, code: 'MENU_CHANGED' };
+    expect(await saveDesignerServices(SHOP, DESIGNER_ID, picks)).toMatchObject({
+      ok: false,
+      error: { code: 'MENU_CHANGED' },
+    });
+    expect(state.refreshed).toBe(1);
   });
 });

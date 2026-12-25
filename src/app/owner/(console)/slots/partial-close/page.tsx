@@ -7,7 +7,7 @@ import { Card } from '@/components/ui/card';
 import { EmptyState, ErrorState, LoadingCards } from '@/components/ui/state';
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureMemberPage } from '@/server/auth';
 import { getShopReviewStatus } from '@/server/shops/review';
 
 import { OwnerPage } from '../../owner-page';
@@ -33,7 +33,7 @@ export default function PartialClosePage() {
 
 /** 입점 승인을 본 뒤 영업시간과 디자이너 이름(메뉴에 적은 것)으로 화면을 연다 */
 async function PartialCloseContent() {
-  const auth = await ensureOwnerPage(PAGE_PATH);
+  const auth = await ensureMemberPage(PAGE_PATH);
   const review = await getShopReviewStatus(auth.shopId);
   if (!review.ok) return <ErrorState description={review.error.message} />;
   if (review.data.status !== 'approved') {
@@ -53,7 +53,7 @@ async function PartialCloseContent() {
   }
 
   const now = await getRequestNow();
-  const data = await selectSlotFormData(getDb(), auth.shopId, now);
+  const data = await selectSlotFormData(getDb(), auth, now);
   if (!data) return <ErrorState description="샵을 찾을 수 없어요" />;
 
   return (
@@ -62,6 +62,7 @@ async function PartialCloseContent() {
       nowIso={now.toISOString()}
       businessHours={data.businessHours}
       designers={menuDesigners(data.menus)}
+      ownOnly={auth.role === 'designer'}
     />
   );
 }

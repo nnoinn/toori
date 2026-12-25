@@ -7,7 +7,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { NoticeArticle } from '@/components/ui/notice-article';
 import { EmptyState, LoadingCards } from '@/components/ui/state';
 import { isUuid } from '@/lib/uuid';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureMemberPage } from '@/server/auth';
 import { getNotice, noticeHref } from '@/server/notices';
 
 import { OWNER_NOTIFICATIONS_PATH } from '../../notifications/owner-notifications';
@@ -34,7 +34,7 @@ export default function OwnerNoticePage({ params }: { params: Params }) {
 async function NoticeContent({ params }: { params: Params }) {
   const { noticeId } = await params;
   // 로그인하지 않았으면 로그인 화면(로그인 뒤 이 공지로 돌아온다), 원장님 가입 전이면 /owner/join 으로 보낸다
-  await ensureOwnerPage(
+  await ensureMemberPage(
     isUuid(noticeId) ? noticeHref('owner', noticeId) : OWNER_NOTIFICATIONS_PATH,
   );
   const notice = await getNotice(noticeId, 'owner');

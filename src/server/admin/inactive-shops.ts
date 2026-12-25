@@ -13,7 +13,7 @@ import { getDb } from '@/db';
 import { ok, type Result } from '@/lib/result';
 import { recordAdminAction } from '@/server/admin/action-store';
 import { requireAdmin } from '@/server/auth';
-import { INACTIVE_SHOP_LIST_MAX } from '@/server/policy/admin';
+import { INACTIVE_SHOP_NOTICE_MAX } from '@/server/policy/admin';
 import { deliverTargetNotification } from '@/server/target-notify/deliver';
 import { selectTargetRecipients } from '@/server/target-notify/store';
 
@@ -31,7 +31,7 @@ import { readApprovedShopOwner } from './inactive-shops-store';
 type Db = ReturnType<typeof getDb>;
 
 const idSchema = z.uuid();
-const shopIdsSchema = z.array(z.uuid()).min(1).max(INACTIVE_SHOP_LIST_MAX);
+const shopIdsSchema = z.array(z.uuid()).min(1).max(INACTIVE_SHOP_NOTICE_MAX);
 
 function readShopId(input: unknown): string | null {
   const parsed = idSchema.safeParse((input as { shopId?: unknown } | null)?.shopId);
@@ -83,7 +83,7 @@ export async function sendInactiveShopNotice(input: unknown): Promise<Result<{ p
 }
 
 /**
- * 체크 칸으로 고른 샵마다 같은 알림을 한 번씩 보낸다({ shopIds: 1~200개, 같은 샵은 한 번, notice, sendId }).
+ * 체크 칸으로 고른 샵마다 같은 알림을 한 번씩 보낸다({ shopIds: 1~20개, 같은 샵은 한 번, notice, sendId }).
  * 알림 고르기가 틀리면 아무 샵에도 보내지 않는다.
  * 보낸 샵 수(sent), 보내지 못하고 건너뛴 샵 수(failed), 같은 번호로 이미 보내서 다시 보내지 않은 샵 수(already),
  * 보낸 샵 중 푸시를 켜 둔 기기로도 보낸 샵 수(pushed)를 돌려준다.

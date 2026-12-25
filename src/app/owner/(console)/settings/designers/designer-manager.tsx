@@ -22,12 +22,20 @@ import { SortableList } from '@/components/ui/sortable-list';
 import { EmptyState } from '@/components/ui/state';
 import { Textarea } from '@/components/ui/textarea';
 import { DesignerAvatar } from '@/features/designer-profile/designer-avatar';
-import { DESIGNER_INTRO_MAX, DESIGNER_NAME_MAX, DESIGNER_TITLE_MAX } from '@/server/policy';
+import {
+  DESIGNER_INTRO_MAX,
+  DESIGNER_NAME_MAX,
+  DESIGNER_TITLE_MAX,
+  type ShopCategory,
+} from '@/server/policy';
 import { shopImageUrl } from '@/server/storage/browser';
 import { createShopImageUploadUrl } from '@/server/storage/upload';
 
 import { fieldA11y, FormField } from '../../../form-field';
+import type { MenuItem } from '../menu/menu-store';
 import { reorderDesigners, saveDesigner, showDesigner } from './actions';
+import { ADD_FLOW_TEXTS, canMakeOwnerProfile, ownerProfileInput } from './add-flow';
+import { DesignerAddFlow } from './designer-add-flow';
 import { DesignerHideDialog } from './designer-hide-dialog';
 import {
   DesignerPhotoPicker,
@@ -48,20 +56,42 @@ import {
   validateDesigner,
 } from './designers';
 
-/** 열 때마다 key를 새로 줘서 창 안 입력값이 이전 것을 이어받지 않게 한다 */
-type Editing = { key: number; designer: DesignerItem | null } | null;
+/**
+ * 열 때마다 key를 새로 줘서 창 안 입력값이 이전 것을 이어받지 않게 한다.
+ * ownerProfile: [원장님 프로필 만들기]로 연 창(원장님 이름·직급 '원장'을 채워 연다)
+ */
+type Editing = { key: number; designer: DesignerItem | null; ownerProfile?: boolean } | null;
+
+/** 새 디자이너를 저장한 뒤 이어지는 더하기 흐름(S-414) */
+type Adding = {
+  designer: { id: string; name: string; title: string | null };
+  ownerProfile: boolean;
+} | null;
 
 export function DesignerManager({
   shopId,
   designers,
   linkedAccounts = {},
+  category,
+  menus,
+  ownerName,
+  canInvite,
 }: {
   shopId: string;
   designers: DesignerItem[];
   /** 디자이너 id → 연결된 계정 이름. 숨기기 창에서 그 연결도 끝난다고 알린다 */
   linkedAccounts?: Record<string, string>;
+  /** 더하기 흐름의 새 메뉴 만들기 창(서비스 종류 목록) */
+  category: ShopCategory;
+  /** 샵 메뉴(숨긴 메뉴 포함). 더하기 흐름의 서비스 고르기에 쓴다 */
+  menus: MenuItem[];
+  /** 원장님 계정 이름. [원장님 프로필 만들기]의 처음 이름 */
+  ownerName: string;
+  /** 계정 초대는 원장님만 한다 */
+  canInvite: boolean;
 }) {
   const [editing, setEditing] = useState<Editing>(null);
+  const [adding, setAdding] = useState<Adding>(null);
   const [message, setMessage] = useState<string | null>(null);
   // 숨기기·다시 보이게가 끝난 뒤 안내(오류가 아니다)
   const [notice, setNotice] = useState<string | null>(null);
@@ -70,13 +100,18 @@ export function DesignerManager({
 
   const visible = designers.filter((designer) => !designer.hidden);
   const hidden = designers.filter((designer) => designer.hidden);
+  const showOwnerProfile = canMakeOwnerProfile(
+    menus,
+    visible.map((designer) => designer.name),
+    ownerName,
+  );
   // 끌어 놓은 순서를 저장하는 동안 먼저 보여준다. 실패하면 원래 목록(visible)으로 저절로 돌아간다
   const [ordered, setOrdered] = useOptimistic(visible);
 
-  function open(designer: DesignerItem | null) {
+  function open(designer: DesignerItem | null, ownerProfile = false) {
     setMessage(null);
     setNotice(null);
-    setEditing({ key: Date.now(), designer });
+    setEditing({ key: Date.now(), designer, ownerProfile });
   }
 
   function startHide(designer: DesignerItem) {
@@ -139,11 +174,32 @@ export function DesignerManager({
         <Card>
           <EmptyState
             title="아직 등록한 디자이너가 없어요"
-            description="디자이너가 여럿이면 등록해 주세요. 1인 샵은 디자이너 없이 써도 돼요"
-            action={<Button onClick={() => open(null)}>디자이너 추가</Button>}
+            description={`디자이너가 여럿이면 등록해 주세요. ${ADD_FLOW_TEXTS.ownerProfileHint}`}
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button onClick={() => open(null, true)}>
+                  {ADD_FLOW_TEXTS.ownerProfileButton}
+                </Button>
+                <Button variant="outline" onClick={() => open(null)}>
+                  디자이너 추가
+                </Button>
+              </div>
+            }
           />
         </Card>
-      ) : (
+      ) : null}
+
+      {/* 직원을 먼저 더한 원장님도 '정하지 않음' 메뉴가 남아 있으면 자기 프로필을 만들며 한 번에 붙일 수 있다(DESIGNER-17) */}
+      {visible.length > 0 && showOwnerProfile ? (
+        <Card className="flex-row items-center justify-between gap-4 px-4 py-3">
+          <p className="text-sm text-muted-foreground">{ADD_FLOW_TEXTS.ownerProfileHint}</p>
+          <Button variant="outline" onClick={() => open(null, true)} disabled={pending}>
+            {ADD_FLOW_TEXTS.ownerProfileButton}
+          </Button>
+        </Card>
+      ) : null}
+
+      {visible.length > 0 ? (
         <Card className="gap-0 py-0">
           {/* 끄는 줄이 다른 줄 위로 지나가도 비쳐 보이지 않게 줄마다 카드 바탕색을 깐다 */}
           <SortableList
@@ -172,7 +228,7 @@ export function DesignerManager({
             )}
           />
         </Card>
-      )}
+      ) : null}
 
       {hidden.length > 0 ? (
         <section className="flex flex-col gap-2">
@@ -222,7 +278,33 @@ export function DesignerManager({
           key={editing.key}
           shopId={shopId}
           designer={editing.designer}
+          initial={editing.ownerProfile ? ownerProfileInput(ownerName) : undefined}
           onClose={() => setEditing(null)}
+          onCreated={(designer) => {
+            // 새 디자이너를 저장하면 그 디자이너의 서비스 고르기로 바로 이어진다
+            setEditing(null);
+            setAdding({
+              designer,
+              ownerProfile: editing.ownerProfile ?? false,
+            });
+          }}
+        />
+      ) : null}
+      {adding ? (
+        <DesignerAddFlow
+          key={adding.designer.id}
+          shopId={shopId}
+          category={category}
+          designer={adding.designer}
+          ownerProfile={adding.ownerProfile}
+          menus={menus}
+          designers={visible.map((designer) => ({
+            id: designer.id,
+            name: designer.name,
+            title: designer.title,
+          }))}
+          canInvite={canInvite}
+          onClose={() => setAdding(null)}
         />
       ) : null}
     </div>
@@ -252,16 +334,22 @@ function DesignerSummary({ designer }: { designer: DesignerItem }) {
 function DesignerDialog({
   shopId,
   designer,
+  initial,
   onClose,
+  onCreated,
 }: {
   shopId: string;
   designer: DesignerItem | null;
+  /** 새 디자이너 창의 처음 값([원장님 프로필 만들기]) */
+  initial?: DesignerInput;
   onClose: () => void;
+  /** 새 디자이너를 저장했을 때(더하기 흐름으로 이어진다). 고칠 때는 onClose */
+  onCreated: (designer: { id: string; name: string; title: string | null }) => void;
 }) {
   const [form, setForm] = useState<DesignerInput>({
-    name: designer?.name ?? '',
-    title: designer?.title ?? '',
-    intro: designer?.intro ?? '',
+    name: designer?.name ?? initial?.name ?? '',
+    title: designer?.title ?? initial?.title ?? '',
+    intro: designer?.intro ?? initial?.intro ?? '',
   });
   const [errors, setErrors] = useState<DesignerFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -305,7 +393,15 @@ function DesignerDialog({
       }
       const result = await saveDesigner(shopId, designer?.id ?? null, form, photo);
       if (result.ok) {
-        onClose();
+        if (designer) onClose();
+        else {
+          const checkedName = validateDesigner(form);
+          onCreated({
+            id: result.designerId,
+            name: checkedName.ok ? checkedName.data.name : form.name.trim(),
+            title: checkedName.ok ? checkedName.data.title : null,
+          });
+        }
         return;
       }
       // 칸 오류(이름 겹침 등)는 그 칸 아래에만 보여 준다. 같은 문구를 창 아래에 또 보여 주지 않는다

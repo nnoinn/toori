@@ -6,18 +6,20 @@
 
 import 'server-only';
 
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { getDb } from '@/db';
 import { orders, reservations, slots, slotWindows } from '@/db/schema';
 import type { SlotCloseReason, SlotStatus, SlotWindowStatus } from '@/db/schema/slots';
+import { canHandleDesigner, ownDesignerCondition } from '@/server/auth';
 import { windowStatus } from '@/server/slot-windows';
 import { readOccupiedRanges, readWindowBlocks, readWindowMenus } from '@/server/slot-windows/store';
 import { ownerListedSlot } from '@/server/slots/visibility';
 import { type AdminCloseCode, toAdminNoticeCode } from '@/server/policy';
 
 import { toChosenOptions } from '../reservations/reservation-detail';
+import type { ShopScope } from '../shop-scope';
 import type { DashboardSlot, DashboardWindow, KeptSlotSummary, NeedsVisitSlot } from './dashboard';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -93,7 +95,7 @@ function toDashboardSlot(row: SlotRow): DashboardSlot {
  */
 export async function selectDashboardSlots(
   db: Db,
-  shopId: string,
+  scope: ShopScope,
   from: Date,
 ): Promise<DashboardSlot[]> {
   const rows = await db
@@ -101,7 +103,14 @@ export async function selectDashboardSlots(
     .from(slots)
     .leftJoin(reservations, eq(reservations.slotId, slots.id))
     .leftJoin(relisted, eq(relisted.relistedFromSlotId, slots.id))
-    .where(and(eq(slots.shopId, shopId), gte(slots.startAt, from), ownerListedSlot()))
+    .where(
+      and(
+        eq(slots.shopId, scope.shopId),
+        ownDesignerCondition(scope, slots.designerId),
+        gte(slots.startAt, from),
+        ownerListedSlot(),
+      ),
+    )
     .orderBy(asc(slots.startAt));
   return rows.map(toDashboardSlot);
 }
@@ -113,7 +122,7 @@ export async function selectDashboardSlots(
  */
 export async function selectNeedsVisitRecord(
   db: Db,
-  shopId: string,
+  scope: ShopScope,
   now: Date,
 ): Promise<NeedsVisitSlot[]> {
   const rows = await db
@@ -124,7 +133,8 @@ export async function selectNeedsVisitRecord(
     .leftJoin(relisted, eq(relisted.relistedFromSlotId, slots.id))
     .where(
       and(
-        eq(slots.shopId, shopId),
+        eq(slots.shopId, scope.shopId),
+        ownDesignerCondition(scope, slots.designerId),
         lte(slots.startAt, now),
         eq(reservations.status, 'confirmed'),
         isNull(reservations.visitResult),
@@ -143,15 +153,19 @@ export async function selectNeedsVisitRecord(
  * 이미 찬 시간은 그 샵의 게시예정·게시중·예약됨 매물이다(결제 없이 끝난 홀딩 칸은 비어 있는 것으로 본다).
  * 원장님이 마감한 시간대에는 손님이 결제 중이라 남긴 칸(keptSlots)을 같이 준다. 결제하면 예약 줄로 옮겨 가고, 결제 없이 끝나면
  * 결제 정리 작업(10분마다)이 닫아서 빠진다.
- * before를 주면 그 시각 전에 시작하는 시간대만 읽는다(예약 현황 캘린더 S-402가 한 주·하루씩 읽는다)
+ * 디자이너는 자기 서비스가 든 시간대만 보고, 서비스와 상태도 자기 서비스로만 계산한다(S-415).
+ * before를 주면 그 시각 전에 시작하는 시간대만 읽는다(예약 현황 캘린더 S-402가 한 주·하루씩 읽는다).
+ * ongoing이면 from 전에 시작했어도 아직 끝나지 않은 시간대를 같이 읽는다. 새벽까지 여는 샵의 시간대는 밤 12시가 지나도 고객에게
+ * 보이므로 대시보드에서 끝날 때까지 고치고 마감할 수 있게 한다(WINDOW-11)
  */
 export async function selectDashboardWindows(
   db: Db,
-  shopId: string,
+  scope: ShopScope,
   from: Date,
   now: Date,
-  { before }: { before?: Date } = {},
+  { before, ongoing = false }: { before?: Date; ongoing?: boolean } = {},
 ): Promise<DashboardWindow[]> {
+  const { shopId } = scope;
   const rows = await db
     .select({
       id: slotWindows.id,
@@ -168,7 +182,9 @@ export async function selectDashboardWindows(
     .where(
       and(
         eq(slotWindows.shopId, shopId),
-        gte(slotWindows.startAt, from),
+        ongoing
+          ? or(gte(slotWindows.startAt, from), gt(slotWindows.endAt, now))
+          : gte(slotWindows.startAt, from),
         before ? lt(slotWindows.startAt, before) : undefined,
       ),
     )
@@ -189,12 +205,14 @@ export async function selectDashboardWindows(
     ),
     selectKeptSlots(
       db,
-      shopId,
+      scope,
       rows.filter((row) => row.status === 'closed').map((row) => row.id),
     ),
   ]);
-  return rows.map((row) => {
-    const menus = menusByWindow.get(row.id) ?? [];
+  return rows.flatMap((row) => {
+    const allMenus = menusByWindow.get(row.id) ?? [];
+    const menus = allMenus.filter((menu) => canHandleDesigner(scope, menu.designerId));
+    if (scope.role === 'designer' && menus.length === 0) return [];
     return {
       kind: 'window',
       id: row.id,
@@ -220,6 +238,7 @@ export async function selectDashboardWindows(
         listPrice: menu.listPrice,
         discountRate: menu.discountRate,
       })),
+      shared: menus.length < allMenus.length,
       keptSlots: keptByWindow.get(row.id) ?? [],
     };
   });
@@ -232,7 +251,7 @@ export async function selectDashboardWindows(
  */
 async function selectKeptSlots(
   db: Db,
-  shopId: string,
+  scope: ShopScope,
   closedWindowIds: string[],
 ): Promise<Map<string, KeptSlotSummary[]>> {
   const byWindow = new Map<string, KeptSlotSummary[]>();
@@ -247,7 +266,8 @@ async function selectKeptSlots(
     .from(slots)
     .where(
       and(
-        eq(slots.shopId, shopId),
+        eq(slots.shopId, scope.shopId),
+        ownDesignerCondition(scope, slots.designerId),
         inArray(slots.windowId, closedWindowIds),
         eq(slots.status, 'published'),
         isNotNull(slots.holdExpiresAt),

@@ -13,6 +13,7 @@ import {
   designerNamed,
   type TestShop,
   testSlot,
+  ownerScope,
 } from '../../../../../tests/db/fixtures';
 import {
   closeTestDb,
@@ -63,16 +64,20 @@ describeDb('매물 마감 (실제 DB)', () => {
         ])
         .returning();
 
-      expect(await closeSlotInDb(tx, shop.shopId, published.id, 'other_channel', now)).toEqual({
+      expect(
+        await closeSlotInDb(tx, ownerScope(shop.shopId), published.id, 'other_channel', now),
+      ).toEqual({
         ok: true,
-        data: null,
+        data: { reason: 'other_channel' },
       });
       expect(await slotRow(tx, published.id)).toMatchObject({
         status: 'closed',
         closedAt: now,
         closeReason: 'other_channel',
       });
-      expect((await closeSlotInDb(tx, shop.shopId, scheduled.id, 'mistake', now)).ok).toBe(true);
+      expect(
+        (await closeSlotInDb(tx, ownerScope(shop.shopId), scheduled.id, 'mistake', now)).ok,
+      ).toBe(true);
 
       // 마감한 매물은 겹침 제약(slots_no_overlap)에서 빠진다
       await expect(
@@ -103,7 +108,7 @@ describeDb('매물 마감 (실제 DB)', () => {
         ])
         .returning();
       const close = (slotId: string, reason: unknown = 'other', when = now) =>
-        closeSlotInDb(tx, shop.shopId, slotId, reason, when);
+        closeSlotInDb(tx, ownerScope(shop.shopId), slotId, reason, when);
 
       expect(await close(reserved.id)).toMatchObject({ error: { code: 'SLOT_RESERVED' } });
       expect(await close(held.id)).toMatchObject({ error: { code: 'SLOT_ON_HOLD' } });
@@ -129,7 +134,9 @@ describeDb('매물 마감 (실제 DB)', () => {
       const shop = await createTestShop(tx);
       const held = await heldSlot(tx, shop);
       const afterHold = new Date(now.getTime() + 5 * 60_000);
-      expect((await closeSlotInDb(tx, shop.shopId, held.id, 'other', afterHold)).ok).toBe(true);
+      expect(
+        (await closeSlotInDb(tx, ownerScope(shop.shopId), held.id, 'other', afterHold)).ok,
+      ).toBe(true);
     });
   });
 });
@@ -155,7 +162,7 @@ describeDb('매물 수정 (실제 DB)', () => {
 
       const result = await updateSlotInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         slot.id,
         {
           menuId: shop.menuId,
@@ -167,7 +174,12 @@ describeDb('매물 수정 (실제 DB)', () => {
       );
       expect(result).toEqual({
         ok: true,
-        data: { slotId: slot.id, salePrice: 23450, publishAt: null },
+        data: {
+          slotId: slot.id,
+          salePrice: 23450,
+          publishAt: null,
+          changed: ['menu', 'startAt', 'newCustomerOnly'],
+        },
       });
       expect(await slotRow(tx, slot.id)).toMatchObject({
         startAt: at('10:30'),
@@ -200,7 +212,7 @@ describeDb('매물 수정 (실제 DB)', () => {
 
       const result = await updateSlotInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         slot.id,
         {
           menuId: shop.menuId,
@@ -235,7 +247,7 @@ describeDb('매물 수정 (실제 DB)', () => {
       const startAt = '2026-11-05T05:00:00.000Z'; // 11/05(목) 14:00
       const result = await updateSlotInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         slot.id,
         { menuId: shop.menuId, startAt, discountRate: 20, newCustomerOnly: false },
         now,
@@ -259,7 +271,7 @@ describeDb('매물 수정 (실제 DB)', () => {
         .returning();
       const result = await updateSlotInDb(
         tx,
-        shop.shopId,
+        ownerScope(shop.shopId),
         slot.id,
         {
           menuId: shop.menuId,
@@ -287,7 +299,7 @@ describeDb('매물 수정 (실제 DB)', () => {
       const update = (startAt: string, discountRate: unknown = 20) =>
         updateSlotInDb(
           tx,
-          shop.shopId,
+          ownerScope(shop.shopId),
           slot.id,
           { menuId: shop.menuId, startAt, discountRate, newCustomerOnly: false },
           now,
@@ -328,7 +340,7 @@ describeDb('매물 수정 (실제 DB)', () => {
       const update = (slotId: string, start: string) =>
         updateSlotInDb(
           tx,
-          shop.shopId,
+          ownerScope(shop.shopId),
           slotId,
           {
             menuId: shop.menuId,

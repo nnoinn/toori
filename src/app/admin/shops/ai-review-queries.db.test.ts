@@ -97,14 +97,17 @@ describeDb('운영자 입점 심사의 AI 확인 조회 (실제 DB)', () => {
 
   it('목록: AI 확인 칸은 지금 신청의 심사 결과(없으면 null), AI 자동 승인 거르기는 지금 신청을 자동 승인한 샵만', async () => {
     await withRollback(async (tx) => {
+      const before = await selectShopsForReview(tx, 'ai_auto');
       const shop = await seed(tx);
       const mine = new Set(Object.values(shop));
       const rows = async (filter: Parameters<typeof selectShopsForReview>[1]) =>
-        (await selectShopsForReview(tx, filter))
+        (await selectShopsForReview(tx, filter)).rows
           .filter((row) => mine.has(row.shopId))
           .map((row) => [row.shopId, row.aiResult]);
 
       expect(await rows('ai_auto')).toEqual([[shop.auto, 'auto_approved']]);
+      // 표 위의 수도 지금 신청을 자동 승인한 샵만 센다
+      expect((await selectShopsForReview(tx, 'ai_auto')).total).toBe(before.total + 1);
       // 승인 대기: 최근 신청 순이 아니라 오래 기다린 순
       expect(await rows('pending')).toEqual([
         [shop.needs, 'needs_admin'],
