@@ -3,7 +3,7 @@
 
 import 'server-only';
 
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { ACCOUNT_TYPES, type AccountType } from '@/db/schema/accounts';
@@ -94,6 +94,40 @@ function subscriptionIs({ userId, accountType, endpoint }: SubscriptionKey) {
 }
 
 export type PushTarget = { endpoint: string; p256dh: string; auth: string };
+
+/** readPushTargetsOf가 돌려주는 목록에서 한 계정을 찾는 열쇠 */
+export function pushTargetKey(account: { userId: string; accountType: AccountType }): string {
+  return `${account.accountType}:${account.userId}`;
+}
+
+/** 여러 계정의 구독을 한 번에 읽는다(차례로 보내는 푸시). 켜 둔 기기가 없는 계정은 목록에 없다 */
+export async function readPushTargetsOf(
+  db: Pick<Db, 'select'>,
+  accounts: readonly { userId: string; accountType: AccountType }[],
+): Promise<Map<string, PushTarget[]>> {
+  const targets = new Map<string, PushTarget[]>();
+  if (accounts.length === 0) return targets;
+  const rows = await db
+    .select({
+      userId: pushSubscriptions.userId,
+      accountType: pushSubscriptions.accountType,
+      endpoint: pushSubscriptions.endpoint,
+      p256dh: pushSubscriptions.p256dh,
+      auth: pushSubscriptions.auth,
+    })
+    .from(pushSubscriptions)
+    .where(
+      inArray(
+        pushSubscriptions.userId,
+        accounts.map((account) => account.userId),
+      ),
+    );
+  for (const { userId, accountType, ...target } of rows) {
+    const key = pushTargetKey({ userId, accountType: accountType as AccountType });
+    targets.set(key, [...(targets.get(key) ?? []), target]);
+  }
+  return targets;
+}
 
 /** 그 계정 종류의 구독을 기기마다 읽는다(notify). 켜 둔 기기가 없으면 빈 목록 */
 export async function readPushTargets(

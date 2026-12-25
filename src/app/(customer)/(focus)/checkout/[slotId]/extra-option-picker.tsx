@@ -11,6 +11,7 @@ import {
 import type { ExtraOption } from '@/db/schema/shops';
 
 import { NO_OPTION_LABEL, OPTION_GROUP_HINT, OPTIONS_NO_DISCOUNT } from './checkout-texts';
+import { NO_RESTORE } from './no-restore';
 import { pickedIdInGroup, pickInGroup, toggleOption } from './option-pick';
 
 const ROW = 'flex items-center gap-3 text-sm max-md:min-h-10';
@@ -57,6 +58,7 @@ export function ExtraOptionPicker({
                   <input
                     type="checkbox"
                     className={INPUT}
+                    autoComplete={NO_RESTORE}
                     checked={selected.has(option.id)}
                     onChange={(e) =>
                       onChange(toggleOption(options, selectedIds, option.id, e.target.checked))
@@ -81,6 +83,7 @@ export function ExtraOptionPicker({
                 type="radio"
                 name={name}
                 className={INPUT}
+                autoComplete={NO_RESTORE}
                 checked={pickedId === null}
                 onChange={() => onChange(pickInGroup(options, selectedIds, group, null))}
               />
@@ -92,6 +95,7 @@ export function ExtraOptionPicker({
                   type="radio"
                   name={name}
                   className={INPUT}
+                  autoComplete={NO_RESTORE}
                   checked={pickedId === option.id}
                   onChange={() => onChange(pickInGroup(options, selectedIds, group, option.id))}
                 />

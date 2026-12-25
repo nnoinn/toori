@@ -1,5 +1,5 @@
 // 운영자 고객 상세 '쿠폰' 칸의 조회(A-102, C-407)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
-// 그 고객의 쿠폰 전부(쓸 수 있음·사용함·기한 지남·돌려받음)와, 주문에 남은 쿠폰으로 찾은 '쓴 예약'을 본다.
+// 그 고객의 쿠폰 전부(쓸 수 있음·사용함·기한 지남·돌려받음·탈퇴로 없어짐)와, 주문에 남은 쿠폰으로 찾은 '쓴 예약'을 본다.
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
@@ -115,6 +115,12 @@ describeDb('운영자 고객 상세 쿠폰 조회 (실제 DB)', () => {
         .set({ usedOrderId: reusedOn.order.id, usedAt: at('2001-01-03T12:05:00') })
         .where(eq(coupons.id, reused));
 
+      // 탈퇴하면서 없어진 쿠폰(#154). 계정을 되살려도 없어진 시각이 남는다
+      const forfeitedAt = at('2001-01-02T09:00:00');
+      const forfeited = await insertCoupon(tx, me.customerId, at('2001-01-01T10:00:00'), {
+        forfeitedAt,
+      });
+
       // 결제를 시작했다가 실패한 주문에도 쿠폰이 적혀 있지만 예약이 아니라서 빼야 한다
       const [failedSlot] = await tx
         .insert(slots)
@@ -137,7 +143,13 @@ describeDb('운영자 고객 상세 쿠폰 조회 (실제 DB)', () => {
       await insertCoupon(tx, other.customerId, at('2001-01-06T10:00:00'));
 
       const rows = await selectCustomerCoupons(tx, me.customerId);
-      expect(rows.map((row) => row.couponId)).toEqual([compensation, used, expired, reused]);
+      expect(rows.map((row) => row.couponId)).toEqual([
+        compensation,
+        used,
+        expired,
+        reused,
+        forfeited,
+      ]);
 
       expect(rows[0]).toEqual({
         couponId: compensation,
@@ -148,6 +160,7 @@ describeDb('운영자 고객 상세 쿠폰 조회 (실제 DB)', () => {
         expiresAt: new Date(at('2001-01-05T10:00:00').getTime() + 90 * DAY),
         usedOrderId: null,
         usedAt: null,
+        forfeitedAt: null,
         uses: [],
       });
       expect(rows[1]).toMatchObject({
@@ -182,6 +195,7 @@ describeDb('운영자 고객 상세 쿠폰 조회 (실제 DB)', () => {
           voidedAt: null,
         },
       ]);
+      expect(rows[4]).toMatchObject({ usedOrderId: null, forfeitedAt, uses: [] });
     });
   });
 

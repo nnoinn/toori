@@ -289,4 +289,20 @@ describeDb('매물 상세 조회', () => {
       expect((await detail(tx, held.id, null, afterStart))?.availability).toBe('closed');
     });
   });
+
+  it('팔리지 않은 매물은 시작까지 딱 20분 남은 순간부터 시작 전까지 tooSoon(HOLD-15), 원장님이 마감한 매물은 closed 그대로', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const slot = await insertSlot(tx, shop, '10:00', '11:00');
+      const closed = await insertSlot(tx, shop, '12:00', '13:00', { status: 'closed' });
+      const at = async (slotId: string, now: string) =>
+        (await detail(tx, slotId, null, new Date(`2026-11-01T${now}+09:00`)))?.availability;
+
+      expect(await at(slot.id, '09:39:59.999')).toBe('available');
+      expect(await at(slot.id, '09:40:00')).toBe('tooSoon');
+      expect(await at(slot.id, '09:59:59')).toBe('tooSoon');
+      expect(await at(slot.id, '10:00:00')).toBe('closed');
+      expect(await at(closed.id, '11:50:00')).toBe('closed');
+    });
+  });
 });

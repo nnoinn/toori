@@ -200,7 +200,7 @@
 | 묶음 | 부품 | 4단계 메모 |
 | --- | --- | --- |
 | 누르기·입력 | `button`, `input`, `textarea`, `label`, `native-select`, `sort-select`, `time-select`, `digit-input`, `phone-input`, `switch`, `selectable-rows` | 버튼 종류와 크기를 다시 정한다(D13) |
-| 보여 주기 | `card`, `badge`, `slot-badge`, `price`, `countdown`, `slot-card`, `photo-frame`, `menu-name`, `reservation-code`, `skeleton`, `state`(빈 화면·오류·불러오는 중), `logo` | 배지 색은 D5 |
+| 보여 주기 | `card`, `badge`, `slot-badge`, `price`, `countdown`, `slot-card`, `photo-frame`(칸을 직접 만들면 `photo-image`), `menu-name`, `reservation-code`, `skeleton`, `state`(빈 화면·오류·불러오는 중), `logo` | 배지 색은 D5 |
 | 겹쳐 뜨는 것 | `dialog`, `sheet`, `popover`, `dropdown-menu`, `notification-toast` | 44개 파일에서 창·시트·메뉴를 쓴다(12/7). 화면 안내는 공통 부품 밖에 두 가지가 더 있다. 쓰는 기준과 제목·버튼 위치를 맞춘다(D13, 8장 '화면 위에 뜨는 것') |
 | 틀·이동 | `customer-nav`, `owner-nav`, `admin-nav`, `side-nav`, `back-button`, `pagination`, `sortable-list` | |
 | 기능 묶음 | 알림(`notification-bell`, `account-notification-bell`, `notification-inbox`), 공지(`notice-banner`, `notice-banner-slot`, `notice-article`), 문의(`inquiry-form`, `inquiry-list`, `inquiry-detail`), `account-history-list`, `provider-button` | |
@@ -361,7 +361,7 @@
 
 - [ ] 입구 `/admin/login`, 홈 `/admin` (핵심 지표 A-106), 이름 바꾸기·프로필 메뉴
 - [ ] 입점 승인 `/admin/shops`, 상세 `/admin/shops/[shopId]` (심사, 사업자 정보 수정, 매물 막기)
-- [ ] 회원 `/admin/users`, 고객 `/admin/users/customers/[customerId]`(+ 기록), 원장님 기록 `/admin/users/owners/[ownerId]/history`
+- [ ] 회원 `/admin/users`, 고객 `/admin/users/customers/[customerId]`(+ 기록), 원장님 `/admin/users/owners/[ownerId]`(+ 기록)
 - [ ] 매물·예약 `/admin/reservations`, 예약 상세 `/admin/reservations/[reservationId]` (원장님 사정 취소·무효·방문 처리·이의제기 등록 창), 매물 `/admin/reservations/slots/[slotId]`, 시간대 `/admin/reservations/windows/[windowId]`
 - [ ] 이의제기 `/admin/disputes`, 상세 `/admin/disputes/[disputeId]` (결론 창)
 - [ ] 신고 `/admin/reports`, 결제·환불 확인 `/admin/payment-issues`, 알림 확인 `/admin/notifications`

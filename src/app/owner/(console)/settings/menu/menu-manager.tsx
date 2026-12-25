@@ -31,10 +31,13 @@ import {
   MENU_DEFAULT_DURATION_MINUTES,
   MENU_DURATION_OPTIONS,
   MENU_LIMITS,
+  MENU_RESULT_UNKNOWN,
   type MenuField,
   type MenuFieldErrors,
   type MenuInput,
   NO_DESIGNER,
+  renameMenu,
+  typeFollowsName,
   validateMenu,
 } from './menu';
 import { type DesignerOption, DesignerPicker } from './designer-picker';
@@ -83,14 +86,14 @@ export function MenuManager({
   // 실패하면 원래 목록(visible)으로 저절로 돌아간다
   const [ordered, setOrdered] = useOptimistic(visible);
 
-  /** [메뉴 추가]: 업종의 첫 서비스 종류, 기본 소요 시간(60분)으로 빈 창을 연다 */
+  /** [메뉴 추가]: 기본 소요 시간(60분)으로 빈 창을 연다. 서비스 종류는 이름을 적으면 정해진다 */
   function openNew() {
     setMessage(null);
     setEditing({
       key: Date.now(),
       menu: null,
       input: {
-        serviceType: serviceTypesOf(category)[0].key,
+        serviceType: '',
         name: '',
         listPrice: '',
         durationMinutes: MENU_DEFAULT_DURATION_MINUTES,
@@ -123,8 +126,13 @@ export function MenuManager({
   function run(action: () => Promise<{ ok: boolean; error?: { message: string } }>) {
     setMessage(null);
     startTransition(async () => {
-      const result = await action();
-      if (!result.ok) setMessage(result.error?.message ?? '잠시 후 다시 시도해 주세요');
+      try {
+        const result = await action();
+        if (!result.ok) setMessage(result.error?.message ?? '잠시 후 다시 시도해 주세요');
+      } catch {
+        // 숨기기·다시 보이기·순서는 이미 저장됐어도 다시 누르면 같은 결과라 다시 누르게 한다
+        setMessage(MENU_RESULT_UNKNOWN.retry);
+      }
     });
   }
 
@@ -230,8 +238,14 @@ export function MenuManager({
           <Card className="gap-0 py-0">
             <ul className="divide-y">
               {hidden.map((menu) => (
-                <li key={menu.id} className="flex items-center gap-3 px-4 py-3 opacity-70">
-                  <MenuSummary menu={menu} />
+                <li key={menu.id} className="flex items-center gap-3 px-4 py-3">
+                  <div className="flex min-w-0 flex-1 opacity-70">
+                    <MenuSummary menu={menu} />
+                  </div>
+                  {/* 숨긴 디자이너의 메뉴는 디자이너를 바꿔야 다시 보이게 할 수 있다(MENU-13) */}
+                  <Button variant="outline" onClick={() => openEdit(menu)} disabled={pending}>
+                    수정
+                  </Button>
                   <Button
                     variant="outline"
                     onClick={() => run(() => setMenuHidden(shopId, menu.id, false))}
@@ -324,6 +338,9 @@ export function MenuDialog({
   onClose: () => void;
 }) {
   const [form, setForm] = useState(initial);
+  // 종류가 이름을 따라가는지. 원장님이 [바꾸기]로 고르면 그 뒤에 이름을 고쳐도 고른 종류를 그대로 둔다(S-414)
+  const [followsName, setFollowsName] = useState(() => typeFollowsName(category, initial));
+  const [choosingType, setChoosingType] = useState(false);
   const [errors, setErrors] = useState<MenuFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -331,6 +348,11 @@ export function MenuDialog({
   /** 칸 하나를 바꾼다. 칸 오류는 여기서 지우지 않고, 다시 [저장]할 때 새로 검사해서 바꾼다 */
   function update<K extends keyof MenuInput>(key: K, value: MenuInput[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  /** 이름을 고친다. 종류가 이름을 따라가는 동안은 종류도 다시 정한다 */
+  function rename(name: string) {
+    setForm((prev) => renameMenu(category, prev, name, followsName));
   }
 
   /**
@@ -346,13 +368,17 @@ export function MenuDialog({
     setErrors({});
     setFormError(null);
     startTransition(async () => {
-      const result = await saveMenu(shopId, menuId, form);
-      if (result.ok) {
-        onClose();
-        return;
+      try {
+        const result = await saveMenu(shopId, menuId, form);
+        if (result.ok) {
+          onClose();
+          return;
+        }
+        setErrors(result.error.fieldErrors ?? {});
+        setFormError(result.error.message);
+      } catch {
+        setFormError(menuId ? MENU_RESULT_UNKNOWN.retry : MENU_RESULT_UNKNOWN.add);
       }
-      setErrors(result.error.fieldErrors ?? {});
-      setFormError(result.error.message);
     });
   }
 
@@ -360,6 +386,7 @@ export function MenuDialog({
   // 앞서 연 화면이 숨은 채 남아 있을 수 있어서(Activity) id가 겹치면 라벨·오류가 엉뚱한 칸에 이어진다
   const idOf = (field: MenuField) => `menu-${field}`;
   const fieldProps = (field: MenuField) => fieldA11y(idOf(field), errors[field]);
+  const showTypes = form.name.trim() !== '' && (choosingType || errors.serviceType !== undefined);
 
   return (
     <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
@@ -378,25 +405,52 @@ export function MenuDialog({
             save();
           }}
         >
-          <ChoiceChips
-            legend="서비스 종류"
-            name="serviceType"
-            options={serviceTypesOf(category)}
-            value={form.serviceType}
-            onChange={(key) => update('serviceType', key)}
-            errorId={idOf('serviceType')}
-            error={errors.serviceType}
-          />
-
-          <FormField label="서비스 이름" id={idOf('name')} error={errors.name}>
-            <Input
-              {...fieldProps('name')}
-              placeholder="예: 디자인 커트"
-              maxLength={MENU_LIMITS.name}
-              value={form.name}
-              onChange={(event) => update('name', event.target.value)}
-            />
-          </FormField>
+          <div className="flex flex-col gap-2">
+            <FormField label="서비스 이름" id={idOf('name')} error={errors.name}>
+              <Input
+                {...fieldProps('name')}
+                placeholder="예: 디자인 커트"
+                maxLength={MENU_LIMITS.name}
+                value={form.name}
+                onChange={(event) => rename(event.target.value)}
+              />
+            </FormField>
+            {/* 종류는 이름으로 저절로 정하고, 틀릴 때만 [바꾸기]로 고른다. 이름이 비어 있으면 보여 주지 않는다 */}
+            {form.name.trim() ? (
+              <div className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+                <span>
+                  종류:{' '}
+                  <span className="font-medium text-foreground">
+                    {serviceTypeLabel(form.serviceType)}
+                  </span>
+                </span>
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-auto p-0"
+                  aria-expanded={showTypes}
+                  aria-label="서비스 종류 바꾸기"
+                  onClick={() => setChoosingType((open) => !open)}
+                >
+                  바꾸기
+                </Button>
+              </div>
+            ) : null}
+            {showTypes ? (
+              <ChoiceChips
+                legend="서비스 종류"
+                name="serviceType"
+                options={serviceTypesOf(category)}
+                value={form.serviceType}
+                onChange={(key) => {
+                  setFollowsName(false);
+                  update('serviceType', key);
+                }}
+                errorId={idOf('serviceType')}
+                error={errors.serviceType}
+              />
+            ) : null}
+          </div>
 
           <div className="flex flex-col gap-2">
             <DesignerPicker

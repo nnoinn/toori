@@ -22,6 +22,8 @@ type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'delet
 export const SHOP_REVIEW_ERRORS = {
   SHOP_NOT_APPROVED: '입점 승인 후에 매물을 올릴 수 있어요',
   INVALID_STATUS: '지금은 이 작업을 할 수 없어요',
+  /** 운영자가 승인·반려를 누르기 전에 다른 창이나 AI가 먼저 처리했다 */
+  ALREADY_REVIEWED: '이미 승인하거나 반려한 신청이에요. 화면을 새로 고쳐 확인해 주세요',
   REASON_REQUIRED: '반려 사유를 입력해 주세요',
   SHOP_NOT_FOUND: '샵을 찾을 수 없어요',
   /** 운영자: 등록증 파일을 지운 샵을 승인하려 할 때 */
@@ -112,7 +114,7 @@ export async function reviewShop(
     const current = await readShopReviewStatus(tx, input.shopId);
     if (!current) return fail('SHOP_NOT_FOUND', SHOP_REVIEW_ERRORS.SHOP_NOT_FOUND);
     if (current.status !== 'pending') {
-      return fail('INVALID_STATUS', SHOP_REVIEW_ERRORS.INVALID_STATUS);
+      return fail('ALREADY_REVIEWED', SHOP_REVIEW_ERRORS.ALREADY_REVIEWED);
     }
     return (await isShopDocWaiting(tx, input.shopId))
       ? fail('DOC_MASKING', SHOP_REVIEW_ERRORS.DOC_MASKING)

@@ -12,7 +12,8 @@
 // 옵션을 그대로 두는 방문 완료와 노쇼는 점검 중에도 처리한다.
 // 손님이 받지 않은 옵션 환불을 신청해 답을 기다리면(S-111 ③, #825) 창을 열 때 신청을 읽어, 신청한 옵션을 체크가 풀린 채로 연다.
 // 그대로 처리하면 돌려주고, 다시 체크하면 거절이라 거절 사유를 받는다(12/11 nnoinn, recordVisit이 같이 답한다).
-// 노쇼 창에는 신청이 투리 확인으로 넘어간다고 알린다. 신청을 읽는 동안과 읽지 못했을 때는 처리 버튼을 잠근다
+// 노쇼 창에는 신청이 투리 확인으로 넘어간다고 알린다. 신청을 읽는 동안과 읽지 못했을 때는 처리 버튼을 잠근다.
+// 창을 열어 둔 사이 신청이 올 수 있어서 처리하기 직전에 한 번 더 읽고, 달라졌으면 처리하지 않고 새 신청을 보여 준다(#1034 원-20)
 
 import { useEffect, useState, useTransition } from 'react';
 
@@ -36,6 +37,7 @@ import {
   OWNER_OPTION_REFUND_TEXTS,
   pendingRequestOptionIds,
   rejectReasonFilled,
+  skippedAfterRecheck,
   visitRejectedOptionIds,
 } from './option-refund-answer';
 import {
@@ -46,6 +48,9 @@ import {
   VISIT_ACTIONS,
   visitPauseNote,
 } from './reservation-detail';
+
+const VISIT_UNKNOWN_TEXT =
+  '처리됐는지 확인하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요. 이미 처리됐으면 알려 드려요.';
 
 /** 처리하려는 예약과 고른 결과 */
 export type VisitTarget = {
@@ -155,21 +160,55 @@ function VisitConfirmContent({
     };
   }, [hasOptions, target.reservationId, target.options, target.result]);
 
+  /** 신청을 다시 읽어 창에 보이는 것과 다르면 새 신청을 보여 주고 true(처리를 멈춘다). 읽지 못해도 처리하지 않는다 */
+  async function stoppedByNewRequest(): Promise<boolean> {
+    if (!hasOptions) return false;
+    try {
+      const read = await getOptionRefundRequest(target.reservationId);
+      if (!read.ok) {
+        setMessage(OWNER_OPTION_REFUND_TEXTS.recheckFailed);
+        return true;
+      }
+      const latestIds = pendingRequestOptionIds(read.data, target.options);
+      const nextSkipped = skippedAfterRecheck(target.options, skipped, requestedIds, latestIds);
+      if (nextSkipped === null) return false;
+      if (choosesOptions) setSkipped(nextSkipped);
+      setRequest({ state: 'ready', requestedIds: latestIds });
+      setMessage(
+        latestIds.some((id) => !requestedIds.includes(id))
+          ? OWNER_OPTION_REFUND_TEXTS.newRequest
+          : OWNER_OPTION_REFUND_TEXTS.requestChanged,
+      );
+      return true;
+    } catch {
+      setMessage(OWNER_OPTION_REFUND_TEXTS.recheckFailed);
+      return true;
+    }
+  }
+
   function submit() {
     if (blocked) return;
     setMessage(null);
     startTransition(async () => {
-      const recorded = await recordReservationVisit(
-        target.reservationId,
-        target.result,
-        choosesOptions ? skipped : [],
-        needsReason ? rejectReason.trim() : undefined,
-      );
-      if (!recorded.ok) {
+      try {
+        if (await stoppedByNewRequest()) return;
+        const recorded = await recordReservationVisit(
+          target.reservationId,
+          target.result,
+          choosesOptions ? skipped : [],
+          needsReason ? rejectReason.trim() : undefined,
+        );
+        if (recorded.ok) {
+          onDone();
+          return;
+        }
+        // 다시 읽은 바로 뒤에 신청이 오면 서버가 거절 사유를 달라고 한다. 적을 칸이 보이게 새 신청을 읽는다
+        if (recorded.error.code === 'REASON_REQUIRED' && (await stoppedByNewRequest())) return;
         setMessage(recorded.error.message);
-        return;
+      } catch {
+        // 연결이 끊겨 처리됐는지 모른다. 이미 처리됐으면 다시 누를 때 서버가 두 번 처리하지 않고 알려 준다
+        setMessage(VISIT_UNKNOWN_TEXT);
       }
-      onDone();
     });
   }
 

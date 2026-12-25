@@ -1,11 +1,11 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import Image from 'next/image';
 import { ChevronLeft, ChevronRight, XIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { PhotoImage } from '@/components/ui/photo-image';
 
 import {
   movedPhotoIndex,
@@ -115,11 +115,11 @@ function ViewerSlides({
       >
         {urls.map((url, i) => (
           <li key={url} className="relative h-full w-full shrink-0 snap-center">
-            <Image
+            <PhotoImage
               src={url}
               alt={`${shopName} 사진 ${i + 1}`}
-              fill
               sizes="100vw"
+              blankClassName="bg-transparent text-white/50"
               className="object-contain"
               priority={i === startIndex}
             />

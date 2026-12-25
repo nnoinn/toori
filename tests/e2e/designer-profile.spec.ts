@@ -101,3 +101,29 @@ async function readShopId(): Promise<string> {
     return row.id;
   });
 }
+
+test('디자이너 사진 파일이 지워졌으면 깨진 그림 대신 사진이 없을 때의 그림을 보여 준다(manual-check 19번, #1012)', async ({
+  page,
+}) => {
+  const shopId = await readShopId();
+  // E2E의 Storage는 꺼져 있어서 어떤 사진 경로든 열리지 않는다. 원장님이 사진을 바꾸거나 디자이너를 숨겨
+  // 예전 사진 파일이 지워졌는데(DESIGNER-02) 상세를 열어 두었거나 뒤로 가기로 돌아온 손님과 같다
+  await withDb(
+    (sql) => sql`
+      insert into designers (shop_id, name, title, intro, sort_order, hidden_at, photo_path)
+      values (${shopId}, ${SEA}, null, null, 0, null, ${'designers/e2e-missing.jpg'})`,
+  );
+
+  await page.goto(`/shops/${shopId}`);
+  const person = page.getByRole('region', { name: '디자이너' }).getByRole('button', { name: SEA });
+  await expect(person).toBeVisible();
+  // 사진 자리에 안 열린 사진(깨진 그림)이 남지 않고 사람 그림이 보인다
+  await expect(person.locator('img')).toHaveCount(0);
+  await expect(person.locator('svg.lucide-user-round')).toBeVisible();
+
+  // 프로필 창의 큰 사진도 같다("세아 사진" 같은 대체 글자가 겹쳐 보이지 않는다)
+  const profile = page.getByRole('dialog', { name: SEA });
+  await openProfile(person, profile);
+  await expect(profile.locator('img')).toHaveCount(0);
+  await expect(profile.locator('svg.lucide-user-round')).toBeVisible();
+});

@@ -39,7 +39,7 @@ const CUSTOMER_ACCOUNT_HINT =
 // 계정 바꾸기 버튼은 두지 않는다(11/10 nnoinn): 같은 메일이어도 고객·원장님 계정은 별개라서,
 // 다른 계정으로 가려면 로그아웃한 뒤 로그인 화면에서 고른다.
 // 초대받아 들어온 디자이너·매니저(S-415)도 연다: 역할 표시, 내 디자이너 프로필(디자이너만), 푸시 알림, 카카오톡 채널,
-// 로그아웃, [이 샵에서 나가기]. 계정 이력·사용 안내·문의·원장님 탈퇴는 원장님에게만 보인다. PC 기준
+// 로그아웃, [이 샵에서 나가기], [계정 탈퇴](MEMBER-15). 계정 이력·사용 안내·문의·원장님 탈퇴는 원장님에게만 보인다. PC 기준
 export default function OwnerAccountPage() {
   return (
     <OwnerPage
@@ -119,6 +119,10 @@ async function StaffAccount({ shopId, isManager }: { shopId: string; isManager: 
       <div className="flex flex-wrap items-start gap-2">
         <OwnerSignOutButton variant="page" />
         <LeaveShop shopName={shopName} designerName={designerName} />
+        <WithdrawOwner
+          who={{ kind: 'staff', shopName, designerName }}
+          hasCustomerAccount={account?.customerId != null}
+        />
       </div>
     </div>
   );
@@ -214,7 +218,7 @@ async function OwnerAccount({ shopId }: { shopId: string }) {
 
       <div className="flex flex-wrap items-start gap-2">
         <OwnerSignOutButton variant="page" />
-        <WithdrawOwner hasCustomerAccount={account?.customerId != null} />
+        <WithdrawOwner who={{ kind: 'owner' }} hasCustomerAccount={account?.customerId != null} />
       </div>
     </div>
   );

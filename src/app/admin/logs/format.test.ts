@@ -221,7 +221,7 @@ describe('이름표와 대상', () => {
     // 연결된 계정은 그 계정이 있던 샵 상세로. 샵을 모르면 주소가 없다
     expect(targetHref('shop_member', 'm-1', 's-1')).toBe('/admin/shops/s-1');
     expect(targetHref('shop_member', 'm-1')).toBeNull();
-    expect(targetHref('owner', 'o-1')).toBeNull();
+    expect(targetHref('owner', 'o-1')).toBe('/admin/users/owners/o-1');
     expect(targetHref('list', null)).toBeNull();
     // 대상 id가 없으면(지운 대상) 화면이 있는 종류여도 주소가 없다
     expect(targetHref('shop', null)).toBeNull();

@@ -38,6 +38,8 @@ export type CustomerCouponRow = {
   /** 지금 쓴 주문. 비어 있으면 안 쓴 쿠폰(돌려받은 쿠폰 포함) */
   usedOrderId: string | null;
   usedAt: Date | null;
+  /** 고객이 탈퇴해서 없어진 시각(#154). 되살려도 쓸 수 없다 */
+  forfeitedAt: Date | null;
   /** 이 쿠폰을 쓴 예약(결제가 끝나 예약이 된 주문만). 먼저 결제한 것부터 */
   uses: CustomerCouponUse[];
 };
@@ -61,6 +63,7 @@ export async function selectCustomerCoupons(
       expiresAt: coupons.expiresAt,
       usedOrderId: coupons.usedOrderId,
       usedAt: coupons.usedAt,
+      forfeitedAt: coupons.forfeitedAt,
     })
     .from(coupons)
     .leftJoin(sourceReservations, eq(sourceReservations.id, coupons.sourceReservationId))

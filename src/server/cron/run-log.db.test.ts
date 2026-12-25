@@ -6,6 +6,7 @@ import { afterAll, expect, it } from 'vitest';
 import { cronRuns } from '@/db/schema';
 
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
+import { CronStepsError } from './failed-step';
 import { recordCronRun } from './run-log';
 
 // 다른 테스트의 기록과 섞이지 않게 아주 오래전 시각을 쓴다
@@ -57,6 +58,27 @@ describeDb('예약 작업 실행 기록 (실제 DB)', () => {
         (r) => r.startedAt.getTime() === NOW.getTime(),
       );
       expect(row).toMatchObject({ ok: false, summary: null, error: 'TypeError: fetch failed' });
+      expect(row.finishedAt).not.toBeNull();
+    });
+  });
+
+  it('일부만 하지 못했으면 실패로 남기고 나머지 일의 처리 개수도 같이 남긴다(#1023 서-8)', async () => {
+    await withRollback(async (tx) => {
+      const summary = { reminders: { stepError: 'Error: boom' }, autoVisits: { recorded: 2 } };
+      await expect(
+        recordCronRun(tx, 'reminders', NOW, async () => {
+          throw new CronStepsError(summary, false);
+        }),
+      ).rejects.toThrow('reminders Error: boom');
+
+      const [row] = (await rowsOf(tx, 'reminders')).filter(
+        (r) => r.startedAt.getTime() === NOW.getTime(),
+      );
+      expect(row).toMatchObject({
+        ok: false,
+        summary,
+        error: 'CronStepsError: reminders Error: boom',
+      });
       expect(row.finishedAt).not.toBeNull();
     });
   });

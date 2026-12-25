@@ -367,7 +367,7 @@ erDiagram
 | name | text | 서비스 이름(원장님 자유) |
 | description | text, null | 상세 설명(원장님 자유) |
 | designer_name | text, null | 디자이너 이름(S-110, #615, 0026, 선택). 매물·시간대 서비스에 올릴 때 복사한다. 비어 있거나 앞뒤 공백 없는 빈 글자 아닌 이름(check `menus_designer_name_check`). 길이는 메뉴 저장 검사가 본다. 같은 사람인지는 `designer_id`로 본다(0039). 메뉴 화면이 목록에서 고르게 바뀐 뒤 다음 마이그레이션에서 지운다(메뉴는 늘 지금 디자이너를 따른다) |
-| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `menus_shop_designer_fk`). 앱은 이름과 같이 저장한다(연결 33 ①). 메뉴에 이름을 적는 동안은 그 샵의 디자이너 목록에서 이름으로 찾고, 없으면 만들고, 숨긴 디자이너면 다시 보이게 한다(`ensureDesignersByName`) |
+| designer_id | uuid, null → designers | 디자이너(S-414, 0035). 비어 있으면 '정하지 않음'. 같은 샵 디자이너만(복합 외래 키 `menus_shop_designer_fk`). 앱은 이름과 같이 저장한다(연결 33 ①). 메뉴 화면에서는 그 샵의 보이는 디자이너만 목록에서 고르고, 메뉴를 저장하면서 디자이너를 만들지 않는다(설정 > 디자이너에서 먼저 더한다, #933). 메뉴를 고칠 때 지금 디자이너를 그대로 두면 숨긴 디자이너여도 받는다 |
 | extra_options | jsonb | 추가 요금 옵션(S-111, #659, 0026). `ExtraOption[]`(`{ id, name, amount, group? }`, 타입은 `src/db/schema/shops.ts`), 기본 `[]`. check `menus_extra_options_check`: 배열이고 10줄(정책 값 `EXTRA_OPTIONS_PER_MENU`) 이하. 이름 30자·묶음 20자·금액 100원~1,000,000원(10원 단위)·같은 이름 막기는 메뉴 저장 검사가 정책 값(`src/server/policy/extra-options.ts`)으로 본다. id는 줄을 만들 때 정하고 고쳐도 바꾸지 않는다 |
 | list_price | integer | 정가(원) |
 | duration_minutes | integer | 소요 시간(분). 30분 단위(#108, 저장할 때 서버에서 확인) |
@@ -673,7 +673,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | started_at | timestamptz | 시작 시각 |
 | finished_at | timestamptz, null | 끝난 시각. 비어 있으면 도는 중이거나 중간에 멈춘 것 |
 | ok | boolean, null | 성공 여부. check: 끝난 시각과 같이 채운다 |
-| summary | jsonb, null | 처리 개수(예: `{"checked":3,"confirmed":1}`) |
+| summary | jsonb, null | 처리 개수(예: `{"checked":3,"confirmed":1}`). 여러 일을 묶은 작업이 일부만 실패하면 실패(ok=false)여도 채우고, 하지 못한 일 자리에는 `{"stepError":"오류 이름과 메시지"}`를 남긴다(#1023) |
 | error | text, null | 실패 이유: 오류 이름과 메시지만(값이 들어가는 detail은 남기지 않는다) |
 
 ### ai_calls — AI 호출 기록 (연결 30, #660 12/7 nnoinn 승인, 0034)
@@ -922,7 +922,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | event | text | 예: `reservation.confirmed`, `reservation.reminder`, `shop.approved` |
 | channel | text | `web_push`(앱 단계에서 `app_push` 추가) |
 | dedupe_key | text | 같은 알림을 두 번 보내지 않게. 예: `reminder:15m:예약ID`. 받는 계정마다 막는다(unique `(dedupe_key, user_id, account_type)`, 0037): 디자이너·원장님·매니저가 같은 키로 한 줄씩 받는다(S-415, #793 고를 것 3 (가)) |
-| payload | jsonb | 알림함에 보이는 `{ title, body, url }`(url은 누르면 열 투리 안 주소). 조건 알림 아침 모음(`condition_alert.morning`)은 담긴 매물·시간대 id를 `itemIds`로 같이 남긴다(모음으로 받은 매물이 다시 열려도 또 보내지 않게, #750 12/11) |
+| payload | jsonb | 알림함에 보이는 `{ title, body, url }`(url은 누르면 열 투리 안 주소). 조건 알림 아침 모음(`condition_alert.morning`)은 담긴 매물·시간대 id를 `itemIds`로 같이 남긴다(모음으로 받은 매물이 다시 열려도 또 보내지 않게, #750 12/11). 예약 리마인드는 푸시가 소용없어지는 시각을 `expiresAt`으로 같이 남긴다(때가 지난 리마인드를 보내지 않게, #1023 서-10) |
 | status | text | 푸시 알림 보낸 결과. `sent` / `failed` / `no_device`(푸시 알림을 켠 기기가 없어서 보내지 않음. 알림함에는 남는다) / `inbox_only`(처음부터 푸시를 보내지 않는 알림. 공지 A-107, 0025. 알림 확인 화면과 [다시 보내기]에 올라가지 않는다) |
 | error | text, null | |
 | read_at | timestamptz, null | 알림함에서 읽은 시각. 비어 있으면 안 읽음(종의 숫자) |
@@ -1155,7 +1155,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 - 운영자 답변은 `admin_actions`, 목록·상세 열람은 `admin_access_logs`에 남긴다(두 표의 대상 종류에는 check가 없어 DB 변경은 없다).
 - 버킷 `inquiry-photos`는 0030을 적용할 때 nnoinn이 Supabase 콘솔에서 만든다(#702).
 
-### ads — 광고 (A-110, #720 12/4 nnoinn 승인, 0032)
+### ads — 광고 (A-110, #720 12/4 nnoinn 승인, 0032 · 원래 그림과 고른 영역 #1078, 0046)
 
 운영자가 넣고 켜고 끈다. `starts_at`부터 `ends_at` 전까지 켜 둔 광고만 그 자리에 `sort_order` 순으로 보인다.
 
@@ -1164,7 +1164,9 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | id | uuid PK | |
 | audience | text | `customer`(고객) / `owner`(원장님) |
 | placement | text | 자리. 고객 `home_banner`(홈 배너)·`list_card`(목록 사이 카드), 원장님 `dashboard_banner`(대시보드 배너)·`owner_benefit`(사장님 혜택). '추천 샵'은 S-602가 생기면 더한다 |
-| image_path | text | 그림(3:1) 경로. 공개 버킷 `ad-images` 안 |
+| image_path | text | 손님에게 보이는 그림(배너 3:1, 목록 사이 카드 정사각형) 경로. 공개 버킷 `ad-images` 안 |
+| image_source_path | text, null | 원래 그림의 경로(#1078). 브라우저에서 다시 그려 줄인 것이고 `ad-images` 버킷 안이다. 고칠 때 이 그림에서 영역을 다시 고른다. 예전 광고는 비어 있고, 고칠 때 지금 그림에서 시작한다 |
+| image_crop | jsonb, null | 원래 그림에서 고른 영역 `{ x, y, width, height }`(#1078). 원래 그림에 대한 퍼센트(0~100)다. 숫자 범위와 경로는 저장 함수가 본다 |
 | title | text | 제목. 그림 대체 글로도 쓴다 |
 | description | text, null | 설명 한 줄(선택). 목록 사이 카드가 제목 아래에 쓴다(#751, 12/5 정찬형 요청). 배너 자리는 그림만이라 쓰지 않는다. 길이(🟡 40자)는 저장 함수가 본다 |
 | link_url | text | 누르면 열 주소. https만(저장 함수가 본다) |
@@ -1174,7 +1176,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | created_by | uuid → profiles | 등록한 운영자 |
 | created_at, updated_at | timestamptz | |
 
-- check: 대상은 두 값 중 하나(`ads_audience_check`), 자리는 대상에 맞는 값만(`ads_placement_check`, 고객 자리는 `audience = customer`일 때만), 빈 제목 막기(`ads_title_check`, btrim), 설명은 비우면 null이고 빈칸만이면 막기(`ads_description_check`), 끝 > 시작(`ads_period_check`).
+- check: 대상은 두 값 중 하나(`ads_audience_check`), 자리는 대상에 맞는 값만(`ads_placement_check`, 고객 자리는 `audience = customer`일 때만), 빈 제목 막기(`ads_title_check`, btrim), 설명은 비우면 null이고 빈칸만이면 막기(`ads_description_check`), 끝 > 시작(`ads_period_check`), 원래 그림과 고른 영역은 같이 비거나 같이 찬다(`ads_image_source_check`).
 - 인덱스 `ads_live_idx`(audience, placement, enabled, starts_at): 지금 보일 광고.
 - 운영자 등록·고치기·켜고 끄기는 `admin_actions`에 남긴다.
 - 버킷 `ad-images`(공개, 누구나 보는 그림, 12/4 (가))는 0032를 적용할 때 nnoinn이 Supabase 콘솔에서 만든다.
@@ -1252,7 +1254,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | reservation_ratings | PK(reservation_id), check: score 1~5 | 예약 하나에 별점 하나(C-508) |
 | inquiries | (status, created_at), 부분 (customer_id, created_at)·(owner_id, created_at), check: 보낸 계정 하나, 계정 종류별 유형, 빈 내용·답변 막기, 접수됨 ⇔ 답변 칸 모두 빔 | 운영자 목록, 내 문의(C-109·S-413·A-116) |
 | alert_conditions | (customer_id), check: 요일 0~6, 시간 구간 키, 최대 판매가 > 0, 업종, 최소 할인율 10~50 | 고객마다 조건 목록, 게시될 때 맞추기(C-604) |
-| ads | (audience, placement, enabled, starts_at), check: 대상, 대상에 맞는 자리, 빈 제목 막기, 끝 > 시작 | 지금 보일 광고(A-110) |
+| ads | (audience, placement, enabled, starts_at), check: 대상, 대상에 맞는 자리, 빈 제목 막기, 끝 > 시작, 원래 그림과 고른 영역은 같이 | 지금 보일 광고(A-110) |
 | ad_daily_stats | PK(ad_id, stat_date), check: 숫자 0 이상 | 광고 × 날짜마다 한 줄(A-110) |
 | maintenance_windows | 부분 unique(끝나지 않은 줄), check: 모드 두 값, 끝 > 시작, 빈 안내 문구 막기, 끝낸 운영자 → 끝난 시각 | 끝나지 않은 점검은 하나만(A-117) |
 | shop_reviews | unique(shop_id, applied_at), (result, checked_at), check: 결과 두 값, 걸린 이유 배열, 자동 승인 ⇔ 걸린 이유 없음, 읽은 값은 객체이고 모델 있음, 지웠으면 읽은 값 없음 | 같은 신청 한 번 심사, AI 자동 승인만 보기(A-115) |
@@ -1324,3 +1326,4 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | 2026-12-22 | 조건 알림 최저가(C-604, #932 12/22 nnoinn 승인, 0043): `alert_conditions.min_sale_price`(정수, 비울 수 있음, 0보다 크고 `max_sale_price`보다 크지 않게). 이미 있는 조건은 비워 둔다(상관없음). 비울 수 있는 칸만 더해서 점검 없이 적용한다 |
 | 2026-12-22 | 이미 준 쿠폰의 기한을 그날 끝(한국 시간 23:59:59)까지 늘리기(12/19 회의, #931, 0044): `coupons.expires_at` 값만 바꾸고 표 구조는 그대로다. 기한이 줄어드는 쿠폰은 없고 쓴 쿠폰도 늘린다(원장님 사정 취소면 원래 기한으로 돌려주므로). 점검 없이 적용한다 |
 | 2026-12-23 | 서브관리자·샵 없는 계정의 탈퇴 기록(S-415, #935 12/22 nnoinn 승인, 0045): `account_withdrawals_account_check`에서 원장님 쪽의 `shop_status_before is not null`만 뺐다. 샵 주인은 서버가 지금처럼 채우고 테스트로 지킨다. 규칙이 느슨해지기만 해서 이미 있는 줄은 모두 맞고, 점검 없이 적용한다 |
+| 2026-12-25 | 광고 그림의 보이는 영역 고르기(A-110, #1078 12/25 nnoinn 승인, 0046): `ads.image_source_path`(text)와 `ads.image_crop`(jsonb), 둘 다 비울 수 있고 같이 비거나 같이 찬다(`ads_image_source_check`). 이미 있는 광고는 비워 둔다. 비울 수 있는 칸만 더해서 점검 없이 적용한다 |

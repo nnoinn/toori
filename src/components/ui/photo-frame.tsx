@@ -1,6 +1,7 @@
-import Image from 'next/image';
 import { cn } from 'cn';
 import { ImageIcon } from 'lucide-react';
+
+import { PhotoImage } from './photo-image';
 
 type PhotoFrameProps = {
   /** 사진 주소(Supabase Storage 공개 주소). 없으면 빈 칸 */
@@ -15,20 +16,21 @@ type PhotoFrameProps = {
 };
 
 /**
- * 사진 한 장 자리. 사진이 없으면 같은 크기의 빈 칸(연회색 + 사진 아이콘)을 둔다.
+ * 사진 한 장 자리. 사진이 없거나 파일이 안 열리면(#1056) 같은 크기의 빈 칸(연회색 + 사진 아이콘)을 둔다.
  * 사진이 아직 없는 샵도 사진이 들어갈 공간이 보이게 미리 만들어 둔다(11/15 회의). 크기·비율은 감싸는 쪽이 정한다
  */
 export function PhotoFrame({ src, alt, sizes, className, priority }: PhotoFrameProps) {
   return (
     <div className={cn('relative overflow-hidden bg-muted', className)}>
       {src ? (
-        <Image
+        <PhotoImage
           src={src}
           alt={alt}
-          fill
           sizes={sizes}
           priority={priority}
           className="object-cover"
+          // 빈 칸 색은 감싸는 칸(className)을 따른다
+          blankClassName="bg-transparent"
         />
       ) : (
         <div className="flex size-full items-center justify-center text-muted-foreground/50">

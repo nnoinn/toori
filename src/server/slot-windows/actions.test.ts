@@ -17,8 +17,9 @@ const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60 * 1000);
 const state = vi.hoisted(() => ({
   auth: null as unknown,
   maintenance: null as MaintenanceWindow | null,
-  activeHold: null as unknown,
-  activeHoldReads: [] as unknown[],
+  /** 지금 살아 있는 내 홀딩이 고른 칸인지(holdsWindowSlot의 답). 판단은 hold-store.db.test.ts가 실제 DB로 본다 */
+  holdsThis: false,
+  holdReads: [] as unknown[],
   acquires: [] as unknown[],
 }));
 
@@ -33,13 +34,11 @@ vi.mock('@/db', () => ({
 vi.mock('@/server/maintenance/store', () => ({
   readOpenMaintenance: async () => state.maintenance,
 }));
-vi.mock('@/server/payments/hold-store', () => ({
-  readMyActiveHold: async (_db: unknown, input: unknown) => {
-    state.activeHoldReads.push(input);
-    return state.activeHold;
-  },
-}));
 vi.mock('./hold-store', () => ({
+  holdsWindowSlot: async (_db: unknown, input: unknown) => {
+    state.holdReads.push(input);
+    return state.holdsThis;
+  },
   acquireWindowHold: async (tx: unknown, input: unknown) => {
     state.acquires.push({ tx, input });
     return { ok: true, slotId: 'slot-1', holdExpiresAt: at(10) };
@@ -47,6 +46,15 @@ vi.mock('./hold-store', () => ({
 }));
 
 const { holdWindowSlot } = await import('./actions');
+
+/** 고른 칸: 저장 함수가 받는 모양 */
+const WANTED = {
+  windowId: INPUT.windowId,
+  menuId: INPUT.menuId,
+  startAt: new Date(INPUT.startAt),
+  customerId: 'customer-1',
+  now: NOW,
+};
 
 const HELD = ok({
   slotId: 'slot-1',
@@ -57,8 +65,8 @@ const HELD = ok({
 beforeEach(() => {
   state.auth = ok({ userId: 'user-1', customerId: 'customer-1' });
   state.maintenance = null;
-  state.activeHold = null;
-  state.activeHoldReads = [];
+  state.holdsThis = false;
+  state.holdReads = [];
   state.acquires = [];
 });
 
@@ -69,19 +77,8 @@ afterEach(() => {
 describe('holdWindowSlot과 서비스 점검', () => {
   it('점검이 없으면 트랜잭션 안에서 홀딩하고, 내 홀딩을 따로 읽지 않는다', async () => {
     expect(await holdWindowSlot(INPUT)).toEqual(HELD);
-    expect(state.acquires).toEqual([
-      {
-        tx: 'tx',
-        input: {
-          windowId: INPUT.windowId,
-          menuId: INPUT.menuId,
-          startAt: new Date(INPUT.startAt),
-          customerId: 'customer-1',
-          now: NOW,
-        },
-      },
-    ]);
-    expect(state.activeHoldReads).toEqual([]);
+    expect(state.acquires).toEqual([{ tx: 'tx', input: WANTED }]);
+    expect(state.holdReads).toEqual([]);
   });
 
   it('예약한 점검 시작 10분 전부터 새로 홀딩하지 않고 언제 다시 하면 되는지 알린다', async () => {
@@ -105,11 +102,11 @@ describe('holdWindowSlot과 서비스 점검', () => {
     expect(state.acquires).toEqual([]);
   });
 
-  it('이미 홀딩 중이면 새 홀딩이 생기지 않으므로 평소처럼 처리한다', async () => {
+  it('고른 칸을 이미 홀딩 중이면 새 홀딩이 생기지 않으므로 평소처럼 처리한다', async () => {
     vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
-    state.activeHold = { slotId: 'slot-1' };
+    state.holdsThis = true;
     expect(await holdWindowSlot(INPUT)).toEqual(HELD);
-    expect(state.activeHoldReads).toEqual([{ customerId: 'customer-1', now: NOW }]);
+    expect(state.holdReads).toEqual([WANTED]);
   });
 
   it('로그인하지 않았으면 점검보다 그 실패를 먼저 알린다', async () => {

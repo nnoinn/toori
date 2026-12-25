@@ -3,7 +3,7 @@
 // 원장님 프로필(샵 정보) 저장 서버 함수 (O2, S-103). 화면(shop-profile-form.tsx)에서 부른다.
 // 승인 전에도 고칠 수 있다(#23 D11). 사업자 정보는 여기서 고치지 않는다(D19).
 // 업종은 게시예정·게시중·예약됨 매물이 없을 때만 바꿀 수 있고, 바꾸면 메뉴를 초기화한다(category-change-store.ts, 10/29 결정).
-// 화면에서 2단계로 확인받은 뒤에만 한다.
+// 화면에서 2단계로 확인받은 뒤에만 한다. 메뉴가 모두 초기화돼서 원장님만 바꾼다(S-415, 12/25).
 // 영업시간을 바꿔서 영업시간 밖이 되는 매물이 있으면 바로 저장하지 않고 HOURS_CHANGE_NOT_CONFIRMED로 그 목록을 돌려준다.
 // 원장님이 확인 창에서 [네]를 누르면 그 매물을 마감(사유 '기타')하고 같은 트랜잭션에서 저장한다(hours-change.ts, 11/16 정민석).
 
@@ -14,7 +14,7 @@ import { getDb } from '@/db';
 import { type GeocodeCandidate, geocodeAddress } from '@/features/map/geocode';
 import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
-import { requireShopOwner } from '@/server/auth';
+import { requireShopManager, requireShopOwner } from '@/server/auth';
 
 import {
   type CategoryChangeImpact,
@@ -25,6 +25,7 @@ import { type HoursChangeImpact, hoursChangeImpact, isHoursChangeConfirmed } fro
 import { closeForHoursChange, selectHoursChangeCandidates } from './hours-change-store';
 import {
   CATEGORY_CHANGE_BLOCKED_MESSAGE,
+  CATEGORY_OWNER_ONLY,
   type ShopProfileFieldErrors,
   validateShopProfile,
 } from './shop-profile';
@@ -62,7 +63,7 @@ export type SaveShopProfileResponse =
     }
   | { ok: false; error: SaveShopProfileError };
 
-/** 업종을 바꾸기 전에 확인 창에 보여줄 수(막는 매물, 초기화될 메뉴) */
+/** 업종을 바꾸기 전에 확인 창에 보여줄 수(막는 매물, 초기화될 메뉴). 업종은 원장님만 바꿔서 원장님만 부른다 */
 export async function getCategoryChangeImpact(
   shopId: string,
 ): Promise<Result<CategoryChangeImpact>> {
@@ -76,6 +77,7 @@ export async function getCategoryChangeImpact(
 
 /**
  * 샵 정보를 저장한다. 주소가 바뀌었을 때만 좌표·지역을 다시 만든다.
+ * 매니저가 업종을 바꿔 보내면 OWNER_ONLY로 막고 아무것도 저장하지 않는다(MEMBER-22).
  * 업종이 바뀌었으면 confirmCategoryChange가 true일 때만 저장한다. 막는 매물이 있으면 ACTIVE_SLOTS로 거절하고,
  * 없으면 메뉴를 초기화하고 같이 저장한다.
  * 영업시간을 바꿔서 영업시간 밖이 되는 매물이 있으면 confirmHoursClose(확인 창에서 본 마감할 매물 id)가 그 매물을 모두 담을 때만
@@ -86,7 +88,7 @@ export async function saveShopProfile(
   input: unknown,
   options: { confirmCategoryChange?: boolean; confirmHoursClose?: string[] } = {},
 ): Promise<SaveShopProfileResponse> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
 
   const checked = validateShopProfile(input);
@@ -107,6 +109,10 @@ export async function saveShopProfile(
   if (!current) return { ok: false, error: SHOP_NOT_FOUND };
 
   const categoryChanged = values.category !== current.category;
+  if (categoryChanged && auth.data.role !== 'owner') {
+    // 매니저 화면에서는 업종을 누를 수 없다. 여기까지 오는 것은 열어 둔 사이 원장님이 업종을 바꾼 때다
+    return fail('OWNER_ONLY', `${CATEGORY_OWNER_ONLY}. 화면을 새로 연 뒤 다시 저장해 주세요`);
+  }
   if (categoryChanged && options.confirmCategoryChange !== true) {
     return fail('CATEGORY_CHANGE_NOT_CONFIRMED', '업종 변경을 확인해 주세요');
   }

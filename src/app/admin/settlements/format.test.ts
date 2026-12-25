@@ -96,6 +96,11 @@ describe('목록 주소', () => {
     expect(toPayoutDate('11/19')).toBeNull();
     expect(toPayoutDate(undefined)).toBeNull();
   });
+
+  it('DB에 없는 0년이면 null(그대로 조회하면 오류 화면이 나온다, #1023 61번)', () => {
+    expect(toPayoutDate('0000-01-01')).toBeNull();
+    expect(toPayoutDate('0001-01-01')).toBe('0001-01-01');
+  });
 });
 
 describe('bookingAmountCell (S-111 ②)', () => {

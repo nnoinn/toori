@@ -15,6 +15,7 @@ const SHOP_ID = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 const OWNER_ID = '3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f';
 const OWNER_USER_ID = '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e';
 const DB = { db: 'fake' };
+const SEND_ID = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
 /** 화면이 넘기는 알림 고르기: 첫 양식(빈 시간 올리기) */
 const NOTICE = { template: 'post_slots' };
 /** 그 양식으로 보내는 문구(stage3-spec A-112 🟡 문구) */
@@ -35,6 +36,8 @@ const state = vi.hoisted(() => ({
   userByOwner: null as Record<string, string[]> | null,
   failOwners: [] as string[],
   pushOwners: [] as string[],
+  // 같은 번호로 이미 받은 원장님
+  sentOwners: [] as string[],
 }));
 
 vi.mock('@/db', () => ({ getDb: () => DB }));
@@ -46,10 +49,10 @@ vi.mock('./inactive-shops-store', () => ({
   },
 }));
 vi.mock('@/server/target-notify/store', () => ({
-  selectTargetRecipients: async (db: unknown, filter: unknown, limit: number) => {
-    state.calls.push(['select', { db, filter, limit }]);
+  selectTargetRecipients: async (db: unknown, filter: unknown) => {
+    state.calls.push(['select', { db, filter }]);
     const ownerId = (filter as { accountIds: string[] }).accountIds[0];
-    return (state.userByOwner ? (state.userByOwner[ownerId] ?? []) : state.userIds).slice(0, limit);
+    return state.userByOwner ? (state.userByOwner[ownerId] ?? []) : state.userIds;
   },
 }));
 vi.mock('@/server/target-notify/deliver', () => ({
@@ -57,6 +60,7 @@ vi.mock('@/server/target-notify/deliver', () => ({
     state.calls.push(['deliver', { db, input }]);
     const ownerId = (input as { notice: { accountIds: string[] } }).notice.accountIds[0];
     if (state.failOwners.includes(ownerId)) throw new Error('저장 실패');
+    if (state.sentOwners.includes(ownerId)) return null;
     const pushCount = state.pushOwners.includes(ownerId) ? 1 : state.pushCount;
     return { sendId: 'send-1', count: 1, pushCount };
   },
@@ -80,6 +84,7 @@ beforeEach(() => {
   state.userByOwner = null;
   state.failOwners = [];
   state.pushOwners = [];
+  state.sentOwners = [];
 });
 
 function callNames() {
@@ -89,53 +94,61 @@ function callNames() {
 describe('sendInactiveShopNotice: 활동이 줄어든 샵에 알림 보내기 (A-112)', () => {
   it('운영자가 아니면 아무것도 읽지 않고 권한 실패를 그대로 돌려준다', async () => {
     state.admin = fail('FORBIDDEN', '권한이 없어요');
-    expect(await sendInactiveShopNotice({ shopId: SHOP_ID, notice: NOTICE })).toEqual(
-      fail('FORBIDDEN', '권한이 없어요'),
-    );
+    expect(
+      await sendInactiveShopNotice({ shopId: SHOP_ID, notice: NOTICE, sendId: SEND_ID }),
+    ).toEqual(fail('FORBIDDEN', '권한이 없어요'));
     expect(state.calls).toEqual([]);
   });
 
   it('샵 id가 uuid가 아니거나 승인된 샵이 아니면 SHOP_NOT_FOUND이고 보내지 않는다', async () => {
     const notFound = fail('SHOP_NOT_FOUND', INACTIVE_SHOP_ERRORS.SHOP_NOT_FOUND);
-    expect(await sendInactiveShopNotice({ shopId: 'nope', notice: NOTICE })).toEqual(notFound);
+    expect(
+      await sendInactiveShopNotice({ shopId: 'nope', notice: NOTICE, sendId: SEND_ID }),
+    ).toEqual(notFound);
     expect(await sendInactiveShopNotice(null)).toEqual(notFound);
     expect(state.calls).toEqual([]);
 
     state.shop = null;
-    expect(await sendInactiveShopNotice({ shopId: SHOP_ID, notice: NOTICE })).toEqual(notFound);
+    expect(
+      await sendInactiveShopNotice({ shopId: SHOP_ID, notice: NOTICE, sendId: SEND_ID }),
+    ).toEqual(notFound);
     expect(callNames()).toEqual(['shop']);
   });
 
   it('원장님 계정이 없으면(탈퇴) OWNER_NOT_FOUND이고 보내지 않는다', async () => {
     state.userIds = [];
-    expect(await sendInactiveShopNotice({ shopId: SHOP_ID, notice: NOTICE })).toEqual(
-      fail('OWNER_NOT_FOUND', INACTIVE_SHOP_ERRORS.OWNER_NOT_FOUND),
-    );
+    expect(
+      await sendInactiveShopNotice({ shopId: SHOP_ID, notice: NOTICE, sendId: SEND_ID }),
+    ).toEqual(fail('OWNER_NOT_FOUND', INACTIVE_SHOP_ERRORS.OWNER_NOT_FOUND));
     expect(callNames()).toEqual(['shop', 'select']);
   });
 
   it('그 샵 원장님 한 명을 골라 대상 알림과 같은 길로 보내고, 푸시까지 갔는지 돌려준다', async () => {
     state.pushCount = 1;
-    expect(await sendInactiveShopNotice({ shopId: SHOP_ID, notice: NOTICE })).toEqual(
-      ok({ pushed: true }),
-    );
+    expect(
+      await sendInactiveShopNotice({ shopId: SHOP_ID, notice: NOTICE, sendId: SEND_ID }),
+    ).toEqual(ok({ pushed: true }));
     const notice = inactiveShopNoticeInput(OWNER_ID, POST_SLOTS);
     expect(state.calls).toEqual([
       ['shop', { db: DB, shopId: SHOP_ID }],
-      ['select', { db: DB, filter: notice, limit: 1 }],
-      ['deliver', { db: DB, input: { adminId: ADMIN_ID, notice, userIds: [OWNER_USER_ID] } }],
+      ['select', { db: DB, filter: notice }],
+      [
+        'deliver',
+        { db: DB, input: { adminId: ADMIN_ID, notice, userIds: [OWNER_USER_ID], sendId: SEND_ID } },
+      ],
     ]);
 
     state.pushCount = 0;
-    expect(await sendInactiveShopNotice({ shopId: SHOP_ID, notice: NOTICE })).toEqual(
-      ok({ pushed: false }),
-    );
+    expect(
+      await sendInactiveShopNotice({ shopId: SHOP_ID, notice: NOTICE, sendId: SEND_ID }),
+    ).toEqual(ok({ pushed: false }));
   });
 
   it('양식을 고르면 그 양식 문구로 보내고, 화면이 같이 보낸 제목·본문은 쓰지 않는다', async () => {
     const result = await sendInactiveShopNotice({
       shopId: SHOP_ID,
       notice: { template: 'help', title: '다른 제목', body: '다른 본문', url: '/admin' },
+      sendId: SEND_ID,
     });
     expect(result).toEqual(ok({ pushed: false }));
     expect(state.calls.at(-1)).toEqual([
@@ -150,6 +163,7 @@ describe('sendInactiveShopNotice: 활동이 줄어든 샵에 알림 보내기 (A
             url: '/owner/inquiries/new',
           }),
           userIds: [OWNER_USER_ID],
+          sendId: SEND_ID,
         },
       },
     ]);
@@ -164,8 +178,13 @@ describe('sendInactiveShopNotice: 활동이 줄어든 샵에 알림 보내기 (A
     await sendInactiveShopNotice({
       shopId: SHOP_ID,
       notice: { ...custom, url: '/owner/settings/menu' },
+      sendId: SEND_ID,
     });
-    await sendInactiveShopNotice({ shopId: SHOP_ID, notice: { ...custom, url: '' } });
+    await sendInactiveShopNotice({
+      shopId: SHOP_ID,
+      notice: { ...custom, url: '' },
+      sendId: SEND_ID,
+    });
     const sent = state.calls
       .filter(([name]) => name === 'deliver')
       .map(([, call]) => (call as { input: { notice: unknown } }).input.notice);
@@ -174,6 +193,19 @@ describe('sendInactiveShopNotice: 활동이 줄어든 샵에 알림 보내기 (A
       inactiveShopNoticeInput(OWNER_ID, { ...text, url: '/owner/settings/menu' }),
       inactiveShopNoticeInput(OWNER_ID, { ...text, url: null }),
     ]);
+  });
+
+  it('보내기 번호가 없거나 틀리면 SEND_ID_INVALID, 같은 번호로 이미 보냈으면 ALREADY_SENT', async () => {
+    for (const sendId of [undefined, 'send-1']) {
+      expect(await sendInactiveShopNotice({ shopId: SHOP_ID, notice: NOTICE, sendId })).toEqual(
+        fail('SEND_ID_INVALID', INACTIVE_SHOP_ERRORS.SEND_ID_INVALID),
+      );
+    }
+    expect(state.calls).toEqual([]);
+    state.sentOwners = [OWNER_ID];
+    expect(
+      await sendInactiveShopNotice({ shopId: SHOP_ID, notice: NOTICE, sendId: SEND_ID }),
+    ).toEqual(fail('ALREADY_SENT', INACTIVE_SHOP_ERRORS.ALREADY_SENT));
   });
 
   it('알림 고르기가 틀리면(양식 없음, 직접 쓰기 제목·본문 없음·너무 김, 정해 두지 않은 화면) 그 이유로 실패하고 보내지 않는다', async () => {
@@ -191,7 +223,7 @@ describe('sendInactiveShopNotice: 활동이 줄어든 샵에 알림 보내기 (A
       ],
     ];
     for (const [notice, code] of cases) {
-      expect(await sendInactiveShopNotice({ shopId: SHOP_ID, notice })).toEqual(
+      expect(await sendInactiveShopNotice({ shopId: SHOP_ID, notice, sendId: SEND_ID })).toEqual(
         fail(code, INACTIVE_SHOP_ERRORS[code]),
       );
     }
@@ -218,26 +250,40 @@ describe('sendInactiveShopNotices: 고른 샵에 한꺼번에 알림 보내기 (
 
   it('운영자가 아니면 아무것도 읽지 않고 권한 실패를 그대로 돌려준다', async () => {
     state.admin = fail('FORBIDDEN', '권한이 없어요');
-    expect(await sendInactiveShopNotices({ shopIds: [SHOP_ID], notice: NOTICE })).toEqual(
-      fail('FORBIDDEN', '권한이 없어요'),
-    );
+    expect(
+      await sendInactiveShopNotices({ shopIds: [SHOP_ID], notice: NOTICE, sendId: SEND_ID }),
+    ).toEqual(fail('FORBIDDEN', '권한이 없어요'));
     expect(state.calls).toEqual([]);
   });
 
   it('고른 샵이 없거나, 샵 id가 아니거나, 20곳을 넘으면 INVALID_SHOPS이고 아무것도 보내지 않는다', async () => {
-    expect(await sendInactiveShopNotices({ shopIds: [], notice: NOTICE })).toEqual(invalid);
-    expect(await sendInactiveShopNotices({ shopIds: [SHOP_ID, 'nope'], notice: NOTICE })).toEqual(
+    expect(await sendInactiveShopNotices({ shopIds: [], notice: NOTICE, sendId: SEND_ID })).toEqual(
       invalid,
     );
-    expect(await sendInactiveShopNotices({ shopIds: SHOP_ID, notice: NOTICE })).toEqual(invalid);
+    expect(
+      await sendInactiveShopNotices({
+        shopIds: [SHOP_ID, 'nope'],
+        notice: NOTICE,
+        sendId: SEND_ID,
+      }),
+    ).toEqual(invalid);
+    expect(
+      await sendInactiveShopNotices({ shopIds: SHOP_ID, notice: NOTICE, sendId: SEND_ID }),
+    ).toEqual(invalid);
     expect(await sendInactiveShopNotices(null)).toEqual(invalid);
     const many = Array.from({ length: 21 }, () => SHOP_ID);
-    expect(await sendInactiveShopNotices({ shopIds: many, notice: NOTICE })).toEqual(invalid);
+    expect(
+      await sendInactiveShopNotices({ shopIds: many, notice: NOTICE, sendId: SEND_ID }),
+    ).toEqual(invalid);
     expect(state.calls).toEqual([]);
     // 20곳까지는 받는다(같은 샵은 한 번만 보낸다)
-    expect(await sendInactiveShopNotices({ shopIds: many.slice(0, 20), notice: NOTICE })).toEqual(
-      ok({ sent: 1, failed: 0, pushed: 0 }),
-    );
+    expect(
+      await sendInactiveShopNotices({
+        shopIds: many.slice(0, 20),
+        notice: NOTICE,
+        sendId: SEND_ID,
+      }),
+    ).toEqual(ok({ sent: 1, failed: 0, already: 0, pushed: 0 }));
   });
 
   it('고른 샵마다 그 샵 원장님 한 명에게 [알림 보내기]와 같은 알림을 한 번씩 보낸다(같은 샵을 두 번 골라도 한 번)', async () => {
@@ -245,8 +291,12 @@ describe('sendInactiveShopNotices: 고른 샵에 한꺼번에 알림 보내기 (
     state.userByOwner = { [OWNER_ID]: [OWNER_USER_ID], [OWNER_B]: ['user-b'] };
     state.pushOwners = [OWNER_B];
     expect(
-      await sendInactiveShopNotices({ shopIds: [SHOP_ID, SHOP_B, SHOP_ID], notice: NOTICE }),
-    ).toEqual(ok({ sent: 2, failed: 0, pushed: 1 }));
+      await sendInactiveShopNotices({
+        shopIds: [SHOP_ID, SHOP_B, SHOP_ID],
+        notice: NOTICE,
+        sendId: SEND_ID,
+      }),
+    ).toEqual(ok({ sent: 2, failed: 0, already: 0, pushed: 1 }));
     expect(state.calls.filter(([name]) => name === 'deliver')).toEqual([
       [
         'deliver',
@@ -256,6 +306,7 @@ describe('sendInactiveShopNotices: 고른 샵에 한꺼번에 알림 보내기 (
             adminId: ADMIN_ID,
             notice: inactiveShopNoticeInput(OWNER_ID, POST_SLOTS),
             userIds: [OWNER_USER_ID],
+            sendId: SEND_ID,
           },
         },
       ],
@@ -267,10 +318,26 @@ describe('sendInactiveShopNotices: 고른 샵에 한꺼번에 알림 보내기 (
             adminId: ADMIN_ID,
             notice: inactiveShopNoticeInput(OWNER_B, POST_SLOTS),
             userIds: ['user-b'],
+            sendId: SEND_ID,
           },
         },
       ],
     ]);
+  });
+
+  it('결과를 못 받고 같은 번호로 다시 보내면 이미 받은 샵은 already로 세고 나머지에만 보낸다', async () => {
+    state.shops = { [SHOP_ID]: { ownerId: OWNER_ID }, [SHOP_B]: { ownerId: OWNER_B } };
+    state.userByOwner = { [OWNER_ID]: [OWNER_USER_ID], [OWNER_B]: ['user-b'] };
+    state.sentOwners = [OWNER_ID];
+    const input = { shopIds: [SHOP_ID, SHOP_B], notice: NOTICE };
+    expect(await sendInactiveShopNotices({ ...input, sendId: SEND_ID })).toEqual(
+      ok({ sent: 1, failed: 0, already: 1, pushed: 0 }),
+    );
+    state.calls = [];
+    expect(await sendInactiveShopNotices(input)).toEqual(
+      fail('SEND_ID_INVALID', INACTIVE_SHOP_ERRORS.SEND_ID_INVALID),
+    );
+    expect(state.calls).toEqual([]);
   });
 
   it('알림 고르기가 틀리면 아무 샵에도 보내지 않는다', async () => {
@@ -295,8 +362,12 @@ describe('sendInactiveShopNotices: 고른 샵에 한꺼번에 알림 보내기 (
     state.failOwners = [OWNER_ID];
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(
-      await sendInactiveShopNotices({ shopIds: [SHOP_ID, SHOP_B, SHOP_D, SHOP_C], notice: NOTICE }),
-    ).toEqual(ok({ sent: 1, failed: 3, pushed: 0 }));
+      await sendInactiveShopNotices({
+        shopIds: [SHOP_ID, SHOP_B, SHOP_D, SHOP_C],
+        notice: NOTICE,
+        sendId: SEND_ID,
+      }),
+    ).toEqual(ok({ sent: 1, failed: 3, already: 0, pushed: 0 }));
     // 저장이 실패한 A 다음의 C까지 보낸다(B는 받을 계정이 없어 보내지 않고, D는 샵을 찾지 못한다)
     expect(delivered()).toEqual([OWNER_ID, OWNER_C]);
     // 개인정보 없이 샵 id와 오류 이름만 남긴다

@@ -1,8 +1,7 @@
-import { type ReactNode, Suspense } from 'react';
+import { Suspense } from 'react';
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 import { isUuid } from '@/lib/uuid';
 
 import { BackButton } from '@/components/ui/back-button';
@@ -20,12 +19,14 @@ import { ensureAdminPage, type OptionalConsent } from '@/server/auth';
 import { OPTIONAL_CONSENT_NAMES } from '@/server/policy';
 
 import { labelReservation } from '../../../lookup';
+import { AdminMissing } from '../../../missing';
 import { customerCouponViews } from '../../coupon-format';
 import { selectCustomerCoupons } from '../../coupon-queries';
 import { selectCustomerDetail } from '../../queries';
 import { revealCustomerContact } from '../../contact-actions';
 import { targetNotifyHref } from '../../../notify/format';
 import { ContactReveal, RevealButton, RevealedValue } from '../../contact-reveal';
+import { DetailFields } from '../../detail-fields';
 import { CouponCard } from './coupon-card';
 
 export const metadata: Metadata = { title: '고객 정보' };
@@ -57,14 +58,14 @@ function labelConsent(consent: OptionalConsent): string {
 async function Detail({ params }: { params: Params }) {
   const admin = await ensureAdminPage();
   const { customerId } = await params;
-  if (!isUuid(customerId)) notFound();
+  if (!isUuid(customerId)) return <AdminMissing kind="customer" />;
   const db = getDb();
   const [detail, coupons, now] = await Promise.all([
     selectCustomerDetail(db, customerId),
     selectCustomerCoupons(db, customerId),
     getRequestNow(),
   ]);
-  if (!detail) notFound();
+  if (!detail) return <AdminMissing kind="customer" />;
   await recordAdminAccess(admin.userId, {
     action: 'view',
     targetType: 'customer',
@@ -97,7 +98,7 @@ async function Detail({ params }: { params: Params }) {
         <CardContent>
           {/* 연락처는 가려서 보여 주고, [번호 보기]를 누르면 같은 자리에 전체를 진하게 보여 준다(#360 4번) */}
           <ContactReveal reveal={revealCustomerContact.bind(null, customerId)}>
-            <Fields
+            <DetailFields
               rows={[
                 ['닉네임', detail.nickname],
                 [
@@ -173,19 +174,6 @@ async function Detail({ params }: { params: Params }) {
         </CardContent>
       </Card>
     </div>
-  );
-}
-
-function Fields({ rows }: { rows: [string, ReactNode][] }) {
-  return (
-    <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-2 text-sm">
-      {rows.map(([label, value]) => (
-        <div key={label} className="contents">
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className="break-all">{value}</dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 

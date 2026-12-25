@@ -9,7 +9,7 @@ import { isUuid } from '@/lib/uuid';
 
 import { getDb } from '@/db';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
-import { requireShopOwner } from '@/server/auth';
+import { requireShopManager } from '@/server/auth';
 import { assertShopImagePath, STORAGE_BUCKETS } from '@/server/storage';
 import { createSupabaseAdminClient } from '@/server/supabase/admin';
 
@@ -31,7 +31,7 @@ import {
 
 /** 올린 사진 정보를 저장한다. 대표 사진이면 있던 대표 사진을 바꾼다 */
 export async function saveShopImage(shopId: string, input: unknown): Promise<Result<null>> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
   const parsed = shopImageInputSchema.safeParse(input);
   if (!parsed.success) return fail('INVALID_INPUT', '사진을 다시 올려 주세요');
@@ -52,7 +52,7 @@ export async function saveShopImage(shopId: string, input: unknown): Promise<Res
 
 /** 사진을 지운다(DB와 Storage 둘 다) */
 export async function deleteShopImage(shopId: string, imageId: string): Promise<Result<null>> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
   if (!isUuid(imageId)) return fail('IMAGE_NOT_FOUND', SHOP_IMAGE_ERRORS.NOT_FOUND);
 
@@ -68,7 +68,7 @@ export async function deleteShopImage(shopId: string, imageId: string): Promise<
  * 그사이 목록이 바뀌었으면 저장하지 않고 화면을 지금 목록으로 새로 그린다
  */
 export async function reorderStyleImages(shopId: string, imageIds: unknown): Promise<Result<null>> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
   if (!isIdList(imageIds)) return fail('IMAGE_ORDER_CHANGED', SHOP_IMAGE_ERRORS.ORDER_CHANGED);
 
@@ -85,7 +85,7 @@ export async function setShopImageMenu(
   imageId: string,
   menuId: unknown,
 ): Promise<Result<null>> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
   if (!isUuid(imageId)) return fail('IMAGE_NOT_FOUND', SHOP_IMAGE_ERRORS.NOT_FOUND);
   const menu = imageMenuSchema.safeParse(menuId);
@@ -104,7 +104,7 @@ export async function saveShopLinks(
   shopId: string,
   input: unknown,
 ): Promise<SaveShopLinksResponse> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
   const checked = validateShopLinks(input);
   if (!checked.ok) {

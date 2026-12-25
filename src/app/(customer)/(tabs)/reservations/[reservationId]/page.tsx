@@ -160,10 +160,10 @@ async function DetailContent({ params }: { params: Params }) {
         <h1 className="text-lg font-bold">예약 상세</h1>
       </header>
 
-      {/* 다시 읽을 때마다(서버 시각이 바뀌면) 새로 시작한다 */}
+      {/* 다시 읽을 때마다(서버 시각이 바뀌면) 새로 시작한다. 시각은 아래 칸들과 같을 수 있어서 key 앞에 칸 이름을 붙인다(ERR-08) */}
       {pendingAgreedCancel ? (
         <AgreedCancelCard
-          key={pendingAgreedCancel.serverNow}
+          key={`agreed-cancel-${pendingAgreedCancel.serverNow}`}
           request={pendingAgreedCancel}
           paymentPauseLabel={paymentPauseLabel}
         />
@@ -310,14 +310,16 @@ async function DetailContent({ params }: { params: Params }) {
       {/* 다시 읽을 때마다(서버 시각이 바뀌면) 새로 시작한다. 신청 뒤 새로 읽으면 신청 상태로 바뀐다 */}
       {optionRefund && optionRefundView ? (
         <OptionRefundCard
-          key={optionRefund.serverNow}
+          key={`option-refund-${optionRefund.serverNow}`}
           reservationId={r.reservationId}
           view={optionRefundView}
         />
       ) : null}
 
       {/* 다시 읽을 때마다(서버 시각이 바뀌면) 새로 시작한다. 접수 뒤 새로 읽으면 접수함으로 바뀐다 */}
-      {dispute.ok ? <DisputeSection key={dispute.data.serverNow} view={dispute.data} /> : null}
+      {dispute.ok ? (
+        <DisputeSection key={`dispute-${dispute.data.serverNow}`} view={dispute.data} />
+      ) : null}
 
       {refundPreview ? (
         <DetailCard aria-label="예약 취소">

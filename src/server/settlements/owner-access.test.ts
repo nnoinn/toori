@@ -21,7 +21,9 @@ const reader = vi.hoisted(
   },
 );
 
-vi.mock('@/server/auth/current-account', () => ({ getCurrentAccount: async () => state.account }));
+vi.mock('@/server/auth/current-account', () => ({
+  checkCurrentAccount: async () => ({ account: state.account, unchecked: false }),
+}));
 vi.mock('@/server/auth', async () => ({
   requireShopOwner: (await import('@/server/auth/require')).requireShopOwner,
 }));
@@ -113,5 +115,11 @@ describe('원장님 정산 내역·정산서 권한', () => {
     await callAll(MY_SHOP);
     expect(state.reads.length).toBeGreaterThan(0);
     expect(new Set(state.reads.map(([, shopId]) => shopId))).toEqual(new Set([MY_SHOP]));
+  });
+
+  it('DB에 없는 0년의 지급일이면 조회하지 않고 정산서가 없다고 답한다(#1023 61번)', async () => {
+    const result = await getSettlementStatement({ shopId: MY_SHOP, payoutDate: '0000-01-01' });
+    expect(result).toMatchObject({ ok: false, error: { code: 'STATEMENT_NOT_FOUND' } });
+    expect(state.reads).toEqual([]);
   });
 });

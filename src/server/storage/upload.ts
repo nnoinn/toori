@@ -14,7 +14,7 @@ import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result } from '@/lib/result';
 import {
   AUTH_ERRORS,
-  getCurrentAccount,
+  requireAccount,
   requireAdmin,
   requireMember,
   requireShopManager,
@@ -86,8 +86,9 @@ export async function createBusinessDocUploadUrl(
 ): Promise<Result<SignedUpload>> {
   let owner: BusinessDocOwner;
   if (input?.shopId === undefined) {
-    const account = await getCurrentAccount();
-    if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+    const signedIn = await requireAccount();
+    if (!signedIn.ok) return signedIn;
+    const account = signedIn.data;
     if (account.mode !== 'owner') return fail('WRONG_MODE', AUTH_ERRORS.WRONG_MODE_OWNER);
     if (account.shopId) return fail('ALREADY_EXISTS', '이미 원장님 계정이 있어요');
     owner = { userId: account.userId };
@@ -132,8 +133,9 @@ export async function createAdminBusinessDocUploadUrl(
 export async function getBusinessDocUrl(
   shopId: string,
 ): Promise<Result<{ url: string; expiresAt: Date }>> {
-  const account = await getCurrentAccount();
-  if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireAccount();
+  if (!signedIn.ok) return signedIn;
+  const account = signedIn.data;
   const isShopOwner =
     account.mode === 'owner' && account.shopRole === 'owner' && account.shopId === shopId;
   // 운영자는 운영자 모드로 들어와 있을 때만(#372 2장)

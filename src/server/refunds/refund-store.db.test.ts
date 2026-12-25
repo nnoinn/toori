@@ -265,11 +265,11 @@ describeDb('예약 취소 DB 읽기 (실제 DB)', () => {
       });
     });
 
-    it('진행 중 표시를 지우면 다시 시작할 수 있고, 끝난 기록은 지우지 않는다', async () => {
+    it('진행 중 표시를 지우면(true) 다시 시작할 수 있고, 끝난 기록은 지우지 않는다(false)', async () => {
       await withRollback(async (tx) => {
         const made = await booking(tx);
         await requestCancelRefund(tx, made.request);
-        await clearRequestedCancel(tx, made.reservation.id);
+        expect(await clearRequestedCancel(tx, made.reservation.id)).toBe(true);
         expect(await rowsOf(tx, made.reservation.id)).toEqual([]);
         expect(await readRefundTarget(made.reservation.id, made.customerId, tx)).toMatchObject({
           requested: null,
@@ -277,7 +277,7 @@ describeDb('예약 취소 DB 읽기 (실제 DB)', () => {
 
         await requestCancelRefund(tx, made.request);
         await finishCancelRecord(tx, made.finish);
-        await clearRequestedCancel(tx, made.reservation.id);
+        expect(await clearRequestedCancel(tx, made.reservation.id)).toBe(false);
         expect(await rowsOf(tx, made.reservation.id)).toHaveLength(1);
       });
     });

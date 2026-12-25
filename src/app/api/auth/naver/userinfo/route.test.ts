@@ -35,9 +35,27 @@ describe('GET /api/auth/naver/userinfo', () => {
     expect(fetchMock).toHaveBeenCalledWith('https://openapi.naver.com/v1/nid/me', {
       headers: { Authorization: 'Bearer token-1' },
       cache: 'no-store',
+      signal: expect.any(AbortSignal),
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ sub: 'naver-1', email: 'a@naver.com', name: '별명' });
+  });
+
+  it('네이버가 답하지 않으면 5초에 끊고 401(3-1 공-6)', async () => {
+    const stop = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(stop.signal);
+    // 답하지 않는 네이버. 끊으면 그때 실패한다
+    fetchMock.mockImplementation(
+      (_url: string, { signal }: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason));
+        }),
+    );
+    const pending = call('Bearer token-1');
+    stop.abort();
+    expect((await pending).status).toBe(401);
+    expect(timeout).toHaveBeenCalledWith(5000);
+    timeout.mockRestore();
   });
 
   it('토큰이 없으면 네이버를 부르지 않고 401', async () => {

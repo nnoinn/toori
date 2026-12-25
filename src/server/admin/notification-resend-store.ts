@@ -7,6 +7,8 @@ import { and, eq, inArray } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { type AccountType, notifications } from '@/db/schema';
+import { sendingMark } from '@/server/notifications/push-sending';
+import { notSendingNow } from '@/server/notifications/push-sending-store';
 
 type Db = ReturnType<typeof getDb>;
 
@@ -40,20 +42,22 @@ export async function readResendNotification(
 }
 
 /**
- * 다시 보내기 자리를 잡는다: 보내지 못함·기기 없음인 알림만 sent로 바꾸고 true.
- * 두 운영자가 동시에 눌러도 한 명만 잡아서 한 번만 간다. 이미 sent면 false
+ * 다시 보내기 자리를 잡는다: 보내지 못함·기기 없음이고 지금 보내는 중이 아닌 알림에 보내는 중 표시를 적고 true.
+ * 두 운영자가 동시에 눌러도 한 명만 잡아서 한 번만 간다. 이미 sent이거나 보내는 중이면 false
  */
 export async function claimNotificationResend(
   db: Pick<Db, 'update'>,
   notificationId: string,
+  now: Date,
 ): Promise<boolean> {
   const rows = await db
     .update(notifications)
-    .set({ status: 'sent', error: null })
+    .set({ status: 'failed', error: sendingMark(now) })
     .where(
       and(
         eq(notifications.id, notificationId),
         inArray(notifications.status, [...RESENDABLE_STATUSES]),
+        notSendingNow(now),
       ),
     )
     .returning({ id: notifications.id });

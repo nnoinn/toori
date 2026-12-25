@@ -17,7 +17,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { formatDuration, formatWon } from '@/lib/format';
 import { createShopInvite } from '@/server/members/invites';
-import { serviceTypeLabel, serviceTypesOf, type ShopCategory } from '@/server/policy';
+import { serviceTypeLabel, type ShopCategory } from '@/server/policy';
 
 import { fieldA11y, NATIVE_SELECT_CLASS } from '../../../form-field';
 import type { DesignerOption } from '../menu/designer-picker';
@@ -59,7 +59,7 @@ export function DesignerAddFlow({
   category: ShopCategory;
   /** 방금 저장한 디자이너 */
   designer: DesignerOption;
-  /** [원장님 프로필 만들기]로 만든 원장님 본인 프로필이면 계정 초대 단계가 없다 */
+  /** [원장님 프로필 만들기]로 만든 원장님 본인 프로필이면 '정하지 않음' 메뉴를 옮기고, 계정 초대 단계가 없다 */
   ownerProfile: boolean;
   /** 샵의 메뉴(숨긴 메뉴 포함, serviceRows가 고른다) */
   menus: readonly MenuItem[];
@@ -94,6 +94,7 @@ export function DesignerAddFlow({
             <ServicesStep
               shopId={shopId}
               designer={designer}
+              ownerProfile={ownerProfile}
               menus={menus}
               edits={edits}
               onEditsChange={setEdits}
@@ -136,7 +137,7 @@ export function DesignerAddFlow({
           category={category}
           menuId={null}
           initial={{
-            serviceType: serviceTypesOf(category)[0].key,
+            serviceType: '',
             name: '',
             listPrice: '',
             durationMinutes: MENU_DEFAULT_DURATION_MINUTES,
@@ -169,6 +170,7 @@ function titleOf(step: Step, name: string): string {
 function ServicesStep({
   shopId,
   designer,
+  ownerProfile,
   menus,
   edits,
   onEditsChange,
@@ -177,6 +179,8 @@ function ServicesStep({
 }: {
   shopId: string;
   designer: DesignerOption;
+  /** 원장님 본인 프로필이면 '정하지 않음' 메뉴를 옮긴다. 아니면 원래 메뉴를 두고 하나 더 만든다 */
+  ownerProfile: boolean;
   menus: readonly MenuItem[];
   edits: RowEdits;
   onEditsChange: (edits: RowEdits) => void;
@@ -187,7 +191,7 @@ function ServicesStep({
   const [rowErrors, setRowErrors] = useState<Record<string, MenuFieldErrors>>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const rows = serviceRows(menus, designer.id);
+  const rows = serviceRows(menus, designer.id, ownerProfile);
   const picked = rows.filter((row) => edits[row.menu.id]?.picked);
   // [새 메뉴 만들기]로 이미 만든 이 디자이너의 메뉴
   const mine = menus.filter((menu) => !menu.hidden && menu.designerId === designer.id);
@@ -214,7 +218,7 @@ function ServicesStep({
     });
     startTransition(async () => {
       try {
-        const result = await saveDesignerServices(shopId, designer.id, picks);
+        const result = await saveDesignerServices(shopId, designer.id, picks, ownerProfile);
         if (result.ok) {
           onDone(result.data.count);
           return;

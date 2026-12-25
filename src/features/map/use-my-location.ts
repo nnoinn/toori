@@ -2,10 +2,15 @@
 
 import { useState, useTransition } from 'react';
 
+import { unstable_rethrow } from 'next/navigation';
+
 import { saveMyLocation } from './location-actions';
 
 /** 브라우저가 위치를 주지 않을 때 기다리는 최대 시간 */
 const GEOLOCATION_TIMEOUT_MS = 10_000;
+
+/** 위치를 받지 못했거나 저장하지 못했을 때(인터넷 끊김 등) */
+const LOCATE_FAILED_MESSAGE = '위치를 가져오지 못했어요. 동네를 골라 주세요';
 
 export type MyLocationStatus = 'idle' | 'locating' | 'failed';
 
@@ -31,20 +36,26 @@ export function useMyLocation(onSaved?: () => void) {
       (position) => {
         const point = { lat: position.coords.latitude, lng: position.coords.longitude };
         startTransition(async () => {
-          const result = await saveMyLocation(point);
-          if (!result.ok) {
-            failWith(result.error.message);
-            return;
+          try {
+            const result = await saveMyLocation(point);
+            if (!result.ok) {
+              failWith(result.error.message);
+              return;
+            }
+            setStatus('idle');
+            onSaved?.();
+          } catch (caught) {
+            // 인터넷이 끊기는 등 서버에 닿지 못하면 화면 전체가 오류로 바뀌지 않게 여기서 잡는다(#1012)
+            unstable_rethrow(caught);
+            failWith(LOCATE_FAILED_MESSAGE);
           }
-          setStatus('idle');
-          onSaved?.();
         });
       },
       (error) => {
         failWith(
           error.code === error.PERMISSION_DENIED
             ? '위치 권한이 꺼져 있어요. 동네를 골라 주세요'
-            : '위치를 가져오지 못했어요. 동네를 골라 주세요',
+            : LOCATE_FAILED_MESSAGE,
         );
       },
       { timeout: GEOLOCATION_TIMEOUT_MS, maximumAge: 60_000 },

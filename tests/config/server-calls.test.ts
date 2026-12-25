@@ -15,19 +15,12 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 /** 아직 잡지 않는 화면(12/24에 셌다). 담당자가 3-1 점검에서 고치고 그 줄을 지운다. 새로 더하지 않는다 */
 const TO_FIX: readonly string[] = [
-  // 손님 화면(정찬형, #1012)
-  'src/app/(customer)/(tabs)/me/consent-switch.tsx',
-  'src/app/(customer)/(tabs)/me/profile-form.tsx',
-  'src/app/(customer)/(tabs)/reservations/[reservationId]/cancel-reservation.tsx',
-  'src/features/map/region-picker.tsx',
-  'src/features/map/use-my-location.ts',
   // 원장님 화면(정민석)
   'src/app/owner/join/owner-join-form.tsx',
   'src/app/owner/(console)/account/profile/profile-form.tsx',
   'src/app/owner/(console)/dashboard/close-slot-dialog.tsx',
   'src/app/owner/(console)/dashboard/close-window-dialog.tsx',
   'src/app/owner/(console)/dashboard/edit-window-dialog.tsx',
-  'src/app/owner/(console)/reservations/visit-confirm-dialog.tsx',
   'src/app/owner/(console)/settings/business/business-info-form.tsx',
   'src/app/owner/(console)/settings/designers/designer-account-section.tsx',
   'src/app/owner/(console)/settings/designers/designer-hide-dialog.tsx',
@@ -35,8 +28,6 @@ const TO_FIX: readonly string[] = [
   'src/app/owner/(console)/settings/designers/member-remove-dialog.tsx',
   'src/app/owner/(console)/settings/images/shop-images-manager.tsx',
   'src/app/owner/(console)/settings/images/shop-links-form.tsx',
-  'src/app/owner/(console)/settings/menu/menu-manager.tsx',
-  'src/app/owner/(console)/settings/menu/menu-photo-dialog.tsx',
   'src/app/owner/(console)/settings/payout/payout-form.tsx',
   'src/app/owner/(console)/settings/shop/shop-profile-form.tsx',
   'src/app/owner/(console)/slots/[slotId]/relist/relist-actions.tsx',
@@ -97,8 +88,8 @@ const HANDLED: readonly (readonly [file: string, call: string, why: string])[] =
   ['src/features/push/use-push-alerts.ts', 'unsubscribePush', '안에서 잡아 문구를 돌려준다'],
 ];
 
-/** 어디서 불러도 되는 함수. 안에서 모두 잡는다 */
-const SAFE_CALLS = ['resizeImage'];
+/** 어디서 불러도 되는 함수. resizeImage는 안에서 모두 잡고, refresh(useRefresh)는 읽으라고만 하고 결과를 기다리지 않아 실패하지 않는다 */
+const SAFE_CALLS = ['resizeImage', 'refresh'];
 
 function screenFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

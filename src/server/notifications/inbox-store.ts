@@ -44,6 +44,17 @@ export function readNotificationPayload(payload: unknown): {
   return { title: text(value.title), body: text(value.body), url: text(value.url) };
 }
 
+/** 푸시가 소용없어지는 시각(payload.expiresAt, 예약 리마인드). 없는 알림은 null */
+export function readNotificationExpiry(payload: unknown): Date | null {
+  const value =
+    typeof payload === 'object' && payload !== null
+      ? (payload as Record<string, unknown>).expiresAt
+      : null;
+  if (typeof value !== 'string') return null;
+  const expiresAt = new Date(value);
+  return Number.isNaN(expiresAt.getTime()) ? null : expiresAt;
+}
+
 /** 알림 한 줄을 알림함 모양으로 */
 export function toMyNotification(row: InboxRow): MyNotification {
   return {

@@ -85,6 +85,43 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
     });
   });
 
+  it('샵 이름·상호·대표자 일부와 사업자등록번호 전체로 찾고, 고른 상태 안에서만 찾는다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const key = crypto.randomUUID().slice(0, 8);
+      const digits = `99${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+      const mine = await createTestShop(tx, {
+        name: `찾는 헤어 ${key}`,
+        businessName: `상호 ${key}`,
+        representativeName: `대표 ${key}`,
+        businessRegistrationNumber: digits,
+      });
+      const approved = await createTestShop(tx, { status: 'approved', name: `찾는 네일 ${key}` });
+      const found = async (query: string, filter: 'pending' | 'approved' | 'all' = 'pending') =>
+        (await selectShopsForReview(tx, filter, undefined, 1, query)).rows.map((row) => row.shopId);
+
+      for (const query of [
+        `찾는헤어${key}`,
+        `상호${key}`,
+        `대표${key}`,
+        `헤어 ${key}`,
+        // 화면에 보이는 모양(123-45-67890) 그대로 붙여 넣어도 된다
+        `${digits.slice(0, 3)}-${digits.slice(3, 5)}-${digits.slice(5)}`,
+        digits,
+      ]) {
+        expect(await found(query), query).toEqual([mine.shopId]);
+      }
+      // 사업자등록번호는 일부만 맞으면 찾지 않는다
+      expect(await found(digits.slice(0, 9))).toEqual([]);
+      expect(await found(`찾는네일${key}`)).toEqual([]);
+      expect(await found(`찾는네일${key}`, 'approved')).toEqual([approved.shopId]);
+      const both = await selectShopsForReview(tx, 'all', undefined, 1, key);
+      expect(both).toMatchObject({ total: 2, pageCount: 1 });
+      expect(both.rows.map((row) => row.shopId).toSorted()).toEqual(
+        [mine.shopId, approved.shopId].toSorted(),
+      );
+    });
+  });
+
   it('샵이 많으면 20곳씩 쪽으로 나눠 겹치거나 빠지지 않고 끝까지 보여 준다(#1010)', async () => {
     await withRollback(async (tx) => {
       const before = await selectShopsForReview(tx, 'pending');

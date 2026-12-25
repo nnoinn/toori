@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,10 +12,13 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { formatWon } from '@/lib/format';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 import { cancelByOwnerFaultAsAdmin } from '@/server/refunds/admin-owner-fault-cancel';
 import type { OwnerFaultCancelPreview } from '@/server/refunds/types';
+
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 
 // 운영자 예약 정보의 [원장님 사정으로 취소](#373 ③-2). 원장님이 직접 한 것과 같은 금액을 보여 주고, 사유(필수)를 받아 확인 창에서 한 번 더 확인한다.
 // 성공하면 창을 닫고 화면을 새로 읽는다. 환불 결과를 기다리면(CANCEL_FINISHING) 문구를 보여 주고 화면도 새로 읽는다(진행 중으로 보인다)
@@ -32,7 +34,7 @@ export function OwnerFaultCancelAction({
   >;
   resuming: boolean;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const reasonId = useId();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
@@ -46,14 +48,14 @@ export function OwnerFaultCancelAction({
         const result = await cancelByOwnerFaultAsAdmin({ reservationId, reason });
         if (!result.ok) {
           setError(result.error.message);
-          if (result.error.code === 'CANCEL_FINISHING') router.refresh();
+          if (result.error.code === 'CANCEL_FINISHING') await refresh();
           return;
         }
         setOpen(false);
         setReason('');
-        router.refresh();
+        await refresh();
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }

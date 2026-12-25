@@ -1,6 +1,7 @@
 // 예약 작업 화면(#373 ⑥)의 이름표와 표시 모양. 화면 코드에서만 쓴다.
 
 import { CRON_JOBS, type CronJob } from '@/db/schema';
+import { isFailedStep } from '@/server/cron/failed-step';
 import { isPaused } from '@/server/cron/paused';
 import type {
   BusinessDocWaitsRunSummary,
@@ -77,7 +78,8 @@ export function durationLabel(startedAt: Date, finishedAt: Date | null): string 
 // 작업이 돌려준 결과(src/server/cron/summaries.ts)를 값마다 한국어 이름으로 보여 준다. 0인 값은 뺀다.
 // 이름표는 결과 타입의 키에 묶여 있어서 작업이 새 값을 돌려주면 이름표를 붙이기 전까지 타입 검사에서 걸린다.
 // 기록은 DB에 남은 값이라 모양이 다를 수 있다: 예전 기록에 없는 값은 0으로 보고, 이름표에 없는 값은 이름 그대로 붙이고,
-// 개수가 아닌 값이 있으면 기록 전체를 글자 그대로 보여 준다(화면이 깨지지 않게)
+// 개수가 아닌 값이 있으면 기록 전체를 글자 그대로 보여 준다(화면이 깨지지 않게).
+// 여러 일을 묶은 작업에서 하지 못한 일(failed-step.ts)은 개수 대신 "하지 못함"으로 보여 주고, 이유는 '실패 이유' 칸에 일 이름과 같이 쓴다
 
 /** 처리 개수의 한 칸. failed: 작업 안에서 실패한 개수라 빨간색으로 보여 준다 */
 export type SummaryPart = { text: string; failed: boolean };
@@ -142,7 +144,9 @@ function groupLines<T>(summary: unknown, groups: Groups<T>): SummaryView {
   const entries = Object.entries(groups) as [string, Groups<T>[keyof T]][];
   for (const [key, { title, read }] of entries) {
     if (summary[key] === undefined) continue;
-    const parts = read(summary[key]);
+    const parts = isFailedStep(summary[key])
+      ? [{ text: '하지 못함', failed: true }]
+      : read(summary[key]);
     if (!parts) return rawView(summary);
     if (parts.length > 0) lines.push({ title, parts });
   }
@@ -156,6 +160,9 @@ function groupLines<T>(summary: unknown, groups: Groups<T>): SummaryView {
 function rawView(summary: unknown): SummaryView {
   return { kind: 'raw', text: JSON.stringify(summary) };
 }
+
+/** 지우기 세 가지가 같이 쓴다(CRON_CLEANUP_SECONDS). 실패가 아니라 다음 날 이어서 하는 것이다 */
+const POSTPONED = count('시간이 모자라 다음 날로 미룸', '건');
 
 const ORDER_LABELS: CountLabels<NonNullable<PaymentsSweepSummary['orders']>> = {
   checked: count('확인', '건'),
@@ -177,6 +184,18 @@ const CANCEL_LABELS: CountLabels<NonNullable<PaymentsSweepSummary['cancels']>> =
 const REMINDER_LABELS: CountLabels<RemindersSummary['reminders']> = {
   due: count('보낼 차례', '건'),
   failed: failure('보내기 실패', '건'),
+};
+
+const MISSED_ALERT_LABELS: CountLabels<RemindersSummary['missedAlerts']> = {
+  due: count('찾음', '건'),
+  failed: failure('보내기 실패', '건'),
+};
+
+const PUSH_QUEUE_LABELS: CountLabels<RemindersSummary['pushQueue']> = {
+  sent: count('보냄', '명'),
+  failed: failure('보내지 못함', '명'),
+  quiet: count('밤 시간이라 보내지 않음', '명'),
+  left: count('다음 차례로 넘김', '명'),
 };
 
 const RATING_PROMPT_LABELS: CountLabels<RemindersSummary['ratingPrompts']> = {
@@ -223,6 +242,7 @@ const BUSINESS_DOC_LABELS: CountLabels<
   checked: count('확인', '개'),
   deleted: count('지움', '개'),
   failed: failure('지우기 실패', '개'),
+  postponed: POSTPONED,
 };
 
 const CONSENT_RECHECK_LABELS: CountLabels<SlotDigestRunSummary['consentRecheck']> = {
@@ -234,9 +254,12 @@ const CONSENT_RECHECK_LABELS: CountLabels<SlotDigestRunSummary['consentRecheck']
 const WITHDRAWAL_ERASE_LABELS: CountLabels<SlotDigestRunSummary['withdrawalErase']> = {
   erased: count('개인정보 지움', '건'),
   forgotten: count('로그인 정보 지움', '명'),
+  leftoverFiles: count('전에 못 지운 파일 지움', '개'),
   failed: failure('지우기 실패', '건'),
   filesFailed: failure('파일 지우기 실패', '개'),
   forgetFailed: failure('로그인 정보 지우기 실패', '명'),
+  leftoverUnread: failure('전에 못 지운 파일 목록을 읽지 못함', '번'),
+  postponed: POSTPONED,
 };
 
 const INQUIRY_LABELS: CountLabels<SlotDigestRunSummary['inquiries']> = {
@@ -245,6 +268,7 @@ const INQUIRY_LABELS: CountLabels<SlotDigestRunSummary['inquiries']> = {
   unsentPhotosFailed: failure('보내지 않은 사진 지우기 실패', '장'),
   inquiriesFailed: failure('문의 지우기 실패', '건'),
   unread: failure('목록을 읽지 못함', '번'),
+  postponed: POSTPONED,
 };
 
 type SettlementDone = Extract<SettlementBatchSummary, { status: 'done' }>;
@@ -280,6 +304,14 @@ const REMINDERS_GROUPS: Groups<RemindersSummary> = {
   optionRefunds: {
     title: '옵션 환불 신청',
     read: (value) => countParts(value, OPTION_REFUND_LABELS),
+  },
+  missedAlerts: {
+    title: '빠진 예약 알림',
+    read: (value) => countParts(value, MISSED_ALERT_LABELS),
+  },
+  pushQueue: {
+    title: '여러 사람에게 보내는 푸시',
+    read: (value) => countParts(value, PUSH_QUEUE_LABELS),
   },
   ratingPrompts: { title: '별점 묻기', read: (value) => countParts(value, RATING_PROMPT_LABELS) },
   visitPrompts: {
@@ -377,6 +409,25 @@ function settlementView(summary: unknown): SummaryView {
       { title, parts: parts.length > 0 ? parts : [{ text: '묶을 거래 없음', failed: false }] },
     ],
   };
+}
+
+/** 여러 일을 묶은 작업의 일 이름 */
+const STEP_TITLES: Partial<Record<CronJob, Record<string, { title: string }>>> = {
+  reminders: REMINDERS_GROUPS,
+  'slot-digest': SLOT_DIGEST_GROUPS,
+};
+
+/** 실패 이유 칸의 줄. 일부만 하지 못한 실행이면 일마다 이름을 붙이고, 아니면 기록된 이유 그대로다. 실패가 아니면 빈 배열 */
+export function failureReasons(
+  job: CronJob,
+  run: { summary: unknown; error: string | null },
+): string[] {
+  const steps = isRecord(run.summary) ? Object.entries(run.summary) : [];
+  const reasons = steps.flatMap(([key, value]) =>
+    isFailedStep(value) ? [`${STEP_TITLES[job]?.[key]?.title ?? key}: ${value.stepError}`] : [],
+  );
+  if (reasons.length > 0) return reasons;
+  return run.error ? [run.error] : [];
 }
 
 /** 처리 개수 칸. 실패했거나 도는 중이라 결과가 없으면 none */

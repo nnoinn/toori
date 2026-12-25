@@ -1,28 +1,39 @@
 // 운영자 고객 상세 '쿠폰' 칸의 표시 모양(A-102, C-407). 계산만 한다(화면과 테스트가 같이 쓴다).
-// 쓸 수 있는 쿠폰은 고객 쿠폰함과 같은 기준이다: 안 썼고(쓴 주문이 없고) 기한이 남은 쿠폰(coupons/rules.ts의 couponBlockReason과 같은 순서로 본다).
+// 쓸 수 있는 쿠폰은 고객 쿠폰함과 같은 기준이다(coupon-store.ts의 isUsableCouponOf): 안 썼고(쓴 주문이 없고) 탈퇴로 없어지지 않았고 기한이 남은 쿠폰.
 // 원장님 사정 취소·무효로 돌려받은 쿠폰은 쓴 주문이 비워져서 '쓸 수 있음'으로 돌아온다. 그때 쓴 예약은 '돌려받은 기록'으로 따로 보여 준다
 
 import type { CancelActor } from '@/db/schema/payments';
+import { kstDateKey } from '@/lib/time';
 import { COUPON_REASON_LABELS } from '@/server/accounts/history-texts';
 
 import type { CustomerCouponRow, CustomerCouponUse } from './coupon-queries';
 
 /** 쿠폰의 지금 상태 */
-export type CouponState = 'usable' | 'used' | 'expired';
+export type CouponState = 'usable' | 'used' | 'forfeited' | 'expired';
 
 export const COUPON_STATE_LABELS: Record<CouponState, string> = {
   usable: '쓸 수 있음',
   used: '사용함',
+  forfeited: '탈퇴로 없어짐',
   expired: '기한 지남',
 };
 
-/** 쓴 주문이 있으면 사용함, 없으면 기한(이 시각부터 못 씀)으로 쓸 수 있음·기한 지남을 가른다 */
+/** 쓴 주문이 있으면 사용함, 탈퇴로 없어졌으면 탈퇴로 없어짐, 나머지는 기한(이 시각부터 못 씀)으로 쓸 수 있음·기한 지남을 가른다 */
 export function couponState(
-  coupon: { usedOrderId: string | null; expiresAt: Date },
+  coupon: { usedOrderId: string | null; forfeitedAt: Date | null; expiresAt: Date },
   now: Date,
 ): CouponState {
   if (coupon.usedOrderId !== null) return 'used';
+  if (coupon.forfeitedAt !== null) return 'forfeited';
   return coupon.expiresAt.getTime() <= now.getTime() ? 'expired' : 'usable';
+}
+
+/**
+ * 쿠폰 기한: 쓸 수 있는 마지막 날만, 시각 없이. 예: "2027-02-18".
+ * 손님 쿠폰함(couponLastDayText)과 같은 날이 보인다. expiresAt은 "이 시각부터 쓸 수 없다"라서 1ms 전의 한국 날짜다
+ */
+export function couponLastDay(expiresAt: Date): string {
+  return kstDateKey(new Date(expiresAt.getTime() - 1));
 }
 
 /** 쓴 쿠폰을 돌려받은 이유. 돌려주는 곳은 원장님 사정 취소(X-207)와 무효(A-108) 둘뿐이다 */

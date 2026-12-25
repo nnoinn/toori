@@ -19,7 +19,7 @@ import {
 
 /**
  * 서비스에 디자이너 이름이 하나도 없으면 그리지 않는다.
- * keepOne이면 한 명은 늘 체크해 둔다(부분 마감). note는 목록 아래 한 줄 안내(예: 이름이 빈 서비스는 늘 보여요)
+ * keepOne이면 한 명은 늘 체크해 둔다(부분 마감). note는 목록 아래 한 줄 안내(DESIGNER_FILTER_NOTE)
  */
 export function DesignerFilter({
   names,

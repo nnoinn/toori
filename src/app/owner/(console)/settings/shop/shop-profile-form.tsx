@@ -35,6 +35,7 @@ import type { HoursChangeImpact } from './hours-change';
 import { HoursChangeDialog } from './hours-change-dialog';
 import {
   CATEGORY_CHANGE_BLOCKED_MESSAGE,
+  CATEGORY_OWNER_ONLY,
   type HoursRow,
   SHOP_PROFILE_LIMITS,
   type ShopProfileField,
@@ -64,11 +65,14 @@ export function ShopProfileForm({
   shopId,
   initial,
   preview,
+  canChangeCategory,
 }: {
   shopId: string;
   initial: ShopProfileInput;
   /** 손님 화면 미리보기(#839 ②)에 넣을 저장된 값과 서버 시각 */
   preview: { base: ShopPreviewBase; serverNow: string };
+  /** 업종은 원장님만 바꾼다(S-415). 매니저면 누를 수 없게 하고 까닭을 보여 준다 */
+  canChangeCategory: boolean;
 }) {
   const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState<ShopProfileFieldErrors>({});
@@ -245,6 +249,7 @@ export function ShopProfileForm({
               onChange={(key) => update('category', key)}
               errorId="category"
               error={errors.category}
+              disabledHint={canChangeCategory ? undefined : CATEGORY_OWNER_ONLY}
             />
 
             <FormField label="전화번호" id="phone" error={errors.phone}>
