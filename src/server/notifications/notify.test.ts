@@ -23,6 +23,7 @@ vi.mock('./send-web-push', async (original) => ({
   sendWebPush: async (target: { endpoint: string }, payload: string, options: unknown) => {
     state.sent.push([target.endpoint, payload]);
     state.options.push(options);
+    if (state.results[target.endpoint] === 'stop') throw new Error('멈춤');
     return state.results[target.endpoint] ?? 'sent';
   },
 }));
@@ -86,7 +87,8 @@ describe('notify', () => {
         dedupeKey: 'reservation.confirmed:owner:r-1',
         channel: 'web_push',
         payload: { title: INPUT.title, body: INPUT.body, url: INPUT.url },
-        status: 'sent',
+        status: 'failed',
+        error: expect.stringMatching(/^sending:\d{4}-/),
       },
     ]);
     expect(state.sent.map(([endpoint]) => endpoint)).toEqual(['a', 'b']);
@@ -97,7 +99,8 @@ describe('notify', () => {
       url: INPUT.url,
       account: 'owner',
     });
-    expect(updated).toEqual([]);
+    // 한 기기라도 받은 뒤에만 '보냄'으로 바꾼다
+    expect(updated).toEqual([{ status: 'sent', error: null }]);
   });
 
   it('담긴 매물 id(itemIds)를 넘기면 알림 내용에 같이 남기고, 기기에 보내는 내용에는 넣지 않는다(#750)', async () => {
@@ -162,11 +165,24 @@ describe('notify', () => {
     expect(updated).toEqual([]);
   });
 
-  it('끝난 구독은 지운다. 다른 기기가 받았으면 sent 그대로다', async () => {
+  it('끝난 구독은 지운다. 다른 기기가 받았으면 sent다', async () => {
     state.results = { a: 'expired' };
     const { db, updated } = fakeDb();
     await notify(db, INPUT);
     expect(state.deleted).toEqual(['a']);
+    expect(updated).toEqual([{ status: 'sent', error: null }]);
+  });
+
+  it('보내다 멈추면 보냄으로 적지 않는다. 보내지 못함과 보내기 시작한 시각이 남는다(#1023 서-12)', async () => {
+    state.results = { b: 'stop' };
+    const { db, inserted, updated } = fakeDb();
+    await expect(notify(db, INPUT)).rejects.toThrow('멈춤');
+    expect(inserted).toEqual([
+      expect.objectContaining({
+        status: 'failed',
+        error: expect.stringMatching(/^sending:\d{4}-/),
+      }),
+    ]);
     expect(updated).toEqual([]);
   });
 

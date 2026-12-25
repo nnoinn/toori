@@ -629,6 +629,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         ],
         how: [
           `최근 ${NOTIFICATION_INBOX_DAYS}일 동안 푸시가 가지 않은 알림이 보여요. 모든 알림은 받는 사람의 알림함에 남아 있어요.`,
+          '이유가 "보내다 멈춤"이면 이미 받았을 수도 있어요. 받는 사람에게 물어보고 다시 보내요.',
         ],
       },
       {

@@ -1,10 +1,12 @@
 // 운영자 알림 확인 화면(#373 ⑤)의 조회를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 알림함 기간 안의 보내지 못함·기기 없음만, 최신 순, 받는 계정 이름(고객 이름·샵 이름)과 지금 기기 수를 읽는지 본다.
 
+import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import type { getDb } from '@/db';
 import { notifications, pushSubscriptions } from '@/db/schema';
+import { sendingMark } from '@/server/notifications/push-sending';
 
 import { createTestCustomer, createTestShop } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../tests/db/test-db';
@@ -91,6 +93,18 @@ describeDb('운영자 알림 확인 조회 (실제 DB)', () => {
         title: '오래된 알림',
       });
 
+      const sending = await addNotification(tx, {
+        userId: customer.userId,
+        accountType: 'customer',
+        status: 'failed',
+        createdAt: NOW,
+        title: '보내는 중',
+      });
+      await tx
+        .update(notifications)
+        .set({ error: sendingMark(NOW) })
+        .where(eq(notifications.id, sending));
+
       const counts = await countNotificationIssues(db, NOW);
       expect(counts.failed).toBeGreaterThanOrEqual(1);
       expect(counts.no_device).toBeGreaterThanOrEqual(1);
@@ -105,6 +119,7 @@ describeDb('운영자 알림 확인 조회 (실제 DB)', () => {
       expect(failedIds).toContain(failed);
       expect(failedIds).not.toContain(sent);
       expect(failedIds).not.toContain(old);
+      expect(failedIds).not.toContain(sending);
       expect(failedPage.rows.find((row) => row.notificationId === failed)).toMatchObject({
         accountType: 'customer',
         recipientName: '테스트 고객',

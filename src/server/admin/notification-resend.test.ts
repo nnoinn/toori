@@ -37,6 +37,12 @@ vi.mock('@/server/notifications/notify', () => ({
     return state.results;
   },
 }));
+vi.mock('@/server/notifications/push-sending-store', async (original) => ({
+  ...(await original<typeof import('@/server/notifications/push-sending-store')>()),
+  markPushSent: async (db: unknown, id: string) => {
+    state.calls.push(['sent', { db, id }]);
+  },
+}));
 vi.mock('./notification-resend-store', async (original) => ({
   ...(await original<typeof import('./notification-resend-store')>()),
   readResendNotification: async () => state.notification,
@@ -100,6 +106,7 @@ describe('알림 다시 보내기', () => {
           },
         },
       ],
+      ['sent', { db: 'tx', id: NOTIFICATION_ID }],
       [
         'action',
         {
@@ -170,14 +177,14 @@ describe('알림 다시 보내기', () => {
     ]);
   });
 
-  it('이미 보낸 알림이거나 다른 운영자가 먼저 자리를 잡았으면 ALREADY_SENT이고 보내지 않는다', async () => {
+  it('이미 보낸 알림이면 ALREADY_SENT, 처음 보내는 중이거나 다른 운영자가 먼저 자리를 잡았으면 SENDING_NOW이고 보내지 않는다', async () => {
     state.notification = { ...(state.notification as object), status: 'sent' };
     expect(await resendNotification(INPUT)).toMatchObject({ error: { code: 'ALREADY_SENT' } });
     expect(state.calls).toEqual([]);
 
     state.notification = { ...(state.notification as object), status: 'failed' };
     state.claimed = false;
-    expect(await resendNotification(INPUT)).toMatchObject({ error: { code: 'ALREADY_SENT' } });
+    expect(await resendNotification(INPUT)).toMatchObject({ error: { code: 'SENDING_NOW' } });
     expect(state.calls.map(([kind]) => kind)).toEqual(['targets', 'claim']);
   });
 
