@@ -27,8 +27,8 @@ import { ToggleAdAction } from './toggle-ad-action';
 
 export const metadata: Metadata = { title: '광고' };
 
-const HEAD_CELL = 'px-4 py-3 font-medium whitespace-nowrap';
-const CELL = 'px-4 py-3';
+const HEAD_CELL = 'px-3 py-3 font-medium whitespace-nowrap';
+const CELL = 'px-3 py-3';
 const PLACEMENTS = Object.keys(AD_PLACEMENT_LABELS) as AdPlacement[];
 
 const STATE_BADGES: Record<AdState, 'soft' | 'warning' | 'muted' | 'faded'> = {
@@ -95,7 +95,18 @@ async function AdSections() {
 function AdsTable({ rows, now }: { rows: AdminAdRow[]; now: Date }) {
   return (
     <div className="relative overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
-      <table className="w-full text-sm">
+      {/* 자리마다 표가 따로라서, 열 너비를 정해 두어 네 표의 열을 맞춘다. 남는 너비는 광고 칸이 쓴다 */}
+      <table className="w-full min-w-[60rem] table-fixed text-sm">
+        <colgroup>
+          <col className="w-42" />
+          <col />
+          <col className="w-44" />
+          <col className="w-14" />
+          <col className="w-24" />
+          <col className="w-20" />
+          <col className="w-20" />
+          <col className="w-38" />
+        </colgroup>
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
             <th className={HEAD_CELL}>그림</th>
@@ -134,11 +145,11 @@ function AdsTable({ rows, now }: { rows: AdminAdRow[]; now: Date }) {
                   </div>
                 </td>
                 <td className={CELL}>
-                  <p className="font-medium">{row.title}</p>
+                  <p className="font-medium break-words">{row.title}</p>
                   {row.description ? (
-                    <p className="text-muted-foreground">{row.description}</p>
+                    <p className="break-words text-muted-foreground">{row.description}</p>
                   ) : null}
-                  <p className="max-w-64 truncate text-xs text-muted-foreground">{row.linkUrl}</p>
+                  <p className="truncate text-xs text-muted-foreground">{row.linkUrl}</p>
                 </td>
                 <td className={cn(CELL, 'whitespace-nowrap')}>
                   <p>{formatKstDateTime(row.startsAt)} 부터</p>
