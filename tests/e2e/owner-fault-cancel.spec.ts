@@ -19,6 +19,8 @@ import {
 // 같이 마감된 매물 [다시 열기](S-110, SAME-05, #787): 결제 전에 같은 시간·다른 서비스·디자이너 이름이 빈 매물 하나를 넣어 두면
 // 결제할 때 같이 마감된다. 원장님 사정 취소로는 저절로 열리지 않고, 취소를 마친 창에서 [나중에]를 누른 뒤 예약 상세 카드의 [다시 열기]로 연다.
 // 시드 매물 중 시간이 겹치는 것도 같이 마감·다시 열릴 수 있어서 개수는 숫자 모양만 본다. 넣은 매물은 끝나면 지운다
+// 두 번째 테스트(#1034 원-21)는 창을 연 사이 손님이 먼저 취소한 경우다. 시드 예정 예약을 DB로 취소로 바꿨다가 끝나면 되돌린다.
+// 이미 취소된 예약은 환불하기 전에 막혀서 결제사를 부르지 않는다
 const CUSTOMER = 'customer-c';
 const CUSTOMER_EMAIL = 'customer-c@seed.test';
 const OWNER = 'owner-a';
@@ -36,8 +38,13 @@ test.skip(
 
 /** 이 테스트가 넣은 같은 시간 매물 id. 끝나면 지운다 */
 let siblingId: string | null = null;
+/** 두 번째 테스트가 취소로 바꾼 시드 예약 id. 끝나면 예정으로 되돌린다 */
+let cancelledSeedId: string | null = null;
 
 test.afterEach(async () => {
+  const seedId = cancelledSeedId;
+  cancelledSeedId = null;
+  if (seedId) await restoreReservation(seedId);
   await releaseHoldsOf(CUSTOMER);
   const id = siblingId;
   siblingId = null;
@@ -213,6 +220,88 @@ test('원장님 사정으로 취소하면 손님은 결제액 전부와 3,000원
     [],
   );
 });
+
+test('취소 창을 연 사이 손님이 먼저 취소하면 이유를 보여주고, 창을 닫으면 예약 상세도 취소로 바뀐다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const reservationId = await upcomingSeedReservationId();
+  cancelledSeedId = reservationId;
+  await signInAs(context, OWNER, baseURL!);
+  await page.goto(`/owner/reservations/${reservationId}`);
+  const card = cancelCard(page);
+  const openChooser = () => card.getByRole('button', { name: '예약 취소', exact: true }).click();
+  const chooser = page.getByRole('dialog', { name: '어떻게 취소할까요?' });
+  const ownerFault = chooser.getByRole('button', { name: /^원장님 사정으로 취소/ });
+  const historyLine = page.getByText(/ · 고객 취소$/);
+
+  // 1. 확인 창까지 연 사이 손님이 취소 → [원장님 사정으로 취소하기]는 이유를 보여주고 잠긴다
+  await openChooser();
+  await ownerFault.click();
+  const confirm = page.getByRole('dialog', { name: '원장님 사정으로 취소' });
+  await confirm.getByRole('checkbox').check();
+  await cancelByCustomer(reservationId);
+  const submit = confirm.getByRole('button', { name: '원장님 사정으로 취소하기', exact: true });
+  await submit.click();
+  await expect(confirm.getByRole('alert')).toHaveText('이미 취소된 예약이에요');
+  await expect(submit).toBeDisabled();
+
+  // 창을 닫으면 새로고침하지 않아도 [예약 취소] 카드가 사라지고 기록에 취소가 보인다
+  await page.keyboard.press('Escape');
+  await expect(confirm).toBeHidden();
+  await expect(card).toHaveCount(0);
+  await expect(historyLine).toBeVisible();
+
+  // 2. 고르기 창에서 막힌 때도 같다: 이유가 보이고 [닫기]를 누르면 바뀐다
+  await restoreReservation(reservationId);
+  await page.reload();
+  await openChooser();
+  await expect(ownerFault).toBeEnabled();
+  await cancelByCustomer(reservationId);
+  await ownerFault.click();
+  await expect(chooser.getByRole('alert')).toHaveText('이미 취소된 예약이에요');
+  // 창 오른쪽 위 X도 이름이 '닫기'다. 첫째가 아래 [닫기]다
+  await chooser.getByRole('button', { name: '닫기', exact: true }).first().click();
+  await expect(chooser).toBeHidden();
+  await expect(card).toHaveCount(0);
+  await expect(historyLine).toBeVisible();
+});
+
+/** 원장님 A 샵의 시작 전 예정 예약 하나(시드) */
+async function upcomingSeedReservationId(): Promise<string> {
+  const rows = await withDb(
+    (sql) => sql<{ id: string }[]>`
+      select r.id
+      from reservations r
+      join slots s on s.id = r.slot_id
+      where s.shop_id = (${ownerShopId(sql, OWNER_EMAIL)})
+        and r.status = 'confirmed' and r.visit_result is null and s.start_at > now()
+      order by s.start_at
+      limit 1`,
+  );
+  expect(rows, '시작 전 예정 예약').toHaveLength(1);
+  return rows[0].id;
+}
+
+/** 손님이 취소한 것처럼 예약만 바꾼다. 화면과 막는 조건은 예약 상태를 본다 */
+function cancelByCustomer(reservationId: string) {
+  return withDb(
+    (sql) => sql`
+      update reservations
+      set status = 'cancelled', cancel_actor = 'customer', cancelled_at = now()
+      where id = ${reservationId}`,
+  );
+}
+
+function restoreReservation(reservationId: string) {
+  return withDb(
+    (sql) => sql`
+      update reservations
+      set status = 'confirmed', cancel_actor = null, cancelled_at = null
+      where id = ${reservationId}`,
+  );
+}
 
 /** 예약 상세의 "예약 취소" 카드 */
 function cancelCard(page: Page) {
