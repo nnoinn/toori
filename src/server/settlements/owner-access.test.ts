@@ -21,7 +21,9 @@ const reader = vi.hoisted(
   },
 );
 
-vi.mock('@/server/auth/current-account', () => ({ getCurrentAccount: async () => state.account }));
+vi.mock('@/server/auth/current-account', () => ({
+  checkCurrentAccount: async () => ({ account: state.account, unchecked: false }),
+}));
 vi.mock('@/server/auth', async () => ({
   requireShopOwner: (await import('@/server/auth/require')).requireShopOwner,
 }));

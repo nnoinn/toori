@@ -25,8 +25,8 @@ import { assertBusinessDocPath } from '@/server/storage';
 
 import { ACCOUNT_MODE_COOKIE, ACCOUNT_MODE_COOKIE_OPTIONS } from './account-mode';
 import { lockOwnerAccount, saveOwnerAccount } from './account-store';
-import { getSessionUser, loadAccount } from './current-account';
-import { AUTH_ERRORS } from './require';
+import { loadAccount } from './current-account';
+import { requireSessionUser } from './require';
 
 const text = z.string().trim().min(1);
 /** 하이픈 넣은 모양으로 맞춰 저장한다(10/28 결정). 지역번호·070·0507 안심번호·대표번호도 받는다. 번호 모양이 아니면 실패 */
@@ -124,8 +124,9 @@ export async function createOwnerAccount(
     return fail('INVALID_INPUT', '개업일자를 다시 확인해 주세요');
   }
 
-  const user = await getSessionUser();
-  if (!user) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireSessionUser();
+  if (!signedIn.ok) return signedIn;
+  const user = signedIn.data;
   // 등록증은 가입 중 본인 폴더(business-docs/users/{userId}/)에 올린 것만 받는다
   const docPath = await assertBusinessDocPath({ userId: user.userId }, shop.businessDocPath);
   if (!docPath.ok) return docPath;

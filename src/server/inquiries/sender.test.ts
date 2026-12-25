@@ -2,11 +2,14 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fail, ok } from '@/lib/result';
+
 const state = vi.hoisted(() => ({ account: null as unknown }));
 
 vi.mock('@/server/auth', async (original) => ({
   ...(await original<typeof import('@/server/auth')>()),
-  getCurrentAccount: async () => state.account,
+  requireAccount: async () =>
+    state.account ? ok(state.account) : fail('UNAUTHENTICATED', '로그인이 필요해요'),
 }));
 
 const { requireInquirySender } = await import('./sender');

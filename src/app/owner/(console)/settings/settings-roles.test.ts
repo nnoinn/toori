@@ -24,16 +24,19 @@ const SHOP = 'shop-a';
 const state = vi.hoisted(() => ({ role: 'owner' as string }));
 
 vi.mock('@/server/auth/current-account', () => ({
-  getCurrentAccount: async () => ({
-    userId: 'user-1',
-    email: null,
-    mode: 'owner',
-    customerId: null,
-    ownerId: 'owner-1',
-    shopId: 'shop-a',
-    shopRole: state.role,
-    designer: state.role === 'designer' ? { id: 'designer-1', name: '민지' } : null,
-    isAdmin: false,
+  checkCurrentAccount: async () => ({
+    account: {
+      userId: 'user-1',
+      email: null,
+      mode: 'owner',
+      customerId: null,
+      ownerId: 'owner-1',
+      shopId: 'shop-a',
+      shopRole: state.role,
+      designer: state.role === 'designer' ? { id: 'designer-1', name: '민지' } : null,
+      isAdmin: false,
+    },
+    unchecked: false,
   }),
 }));
 vi.mock('@/db', () => ({ getDb: () => ({}) }));

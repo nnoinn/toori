@@ -1,6 +1,7 @@
 // 지금 들어온 사람 확인. 로그인 세션이 없으면 DB를 보지 않고 null인지, 프로필 이름을 맞게 읽는지(DB 없이),
 // loadAccount·ensureProfile이 DB에서 계정·샵을 맞게 읽고 쓰는지(실제 DB, TEST_DATABASE_URL이 있을 때만) 확인한다.
 
+import { AuthRetryableFetchError } from '@supabase/supabase-js';
 import { eq, inArray } from 'drizzle-orm';
 import { authUsers } from 'drizzle-orm/supabase';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,32 +10,80 @@ import { customers, designers, owners, profiles, shopMembers, shops } from '@/db
 
 import { createTestCustomer, createTestShop, createTestUser } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
-import { ensureProfile, getCurrentAccount, getSessionUser, loadAccount } from './current-account';
+import {
+  checkCurrentAccount,
+  ensureProfile,
+  getCheckedAccount,
+  getCurrentAccount,
+  getSessionUser,
+  loadAccount,
+} from './current-account';
 
 const db = vi.hoisted(() => ({ getDb: vi.fn() }));
-const session = vi.hoisted(() => ({ claims: null as Record<string, unknown> | null }));
+const session = vi.hoisted(() => ({
+  claims: null as Record<string, unknown> | null,
+  /** 로그인 서버가 답하지 않는다 */
+  down: false,
+  /** proxy가 이미 확인하지 못했다고 알렸다 */
+  hinted: false,
+  checks: 0,
+}));
 vi.mock('@/db', () => db);
-vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock('next/headers', () => ({
+  cookies: async () => ({ get: () => undefined }),
+  headers: async () => new Headers(session.hinted ? { 'x-login-unchecked': '1' } : {}),
+}));
 vi.mock('next/server', () => ({ connection: async () => {} }));
 vi.mock('@/server/supabase/server', () => ({
   createSupabaseServerClient: async () => ({
     auth: {
-      getClaims: async () => ({
-        data: session.claims ? { claims: session.claims } : null,
-        error: null,
-      }),
+      getClaims: async () => {
+        session.checks += 1;
+        return session.down
+          ? { data: null, error: new AuthRetryableFetchError('down', 503) }
+          : { data: session.claims ? { claims: session.claims } : null, error: null };
+      },
     },
   }),
 }));
 
 beforeEach(() => {
   session.claims = null;
+  session.down = false;
+  session.hinted = false;
+  session.checks = 0;
 });
 
 describe('getCurrentAccount', () => {
   it('로그인 세션이 없으면 null이고 DB는 보지 않는다', async () => {
     expect(await getCurrentAccount()).toBeNull();
     expect(db.getDb).not.toHaveBeenCalled();
+  });
+});
+
+describe('로그인 서버가 답하지 않을 때 (AUTH-26)', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('누구나 보는 화면은 로그인하지 않은 것처럼(null), 로그인이 필요한 화면은 오류로 끝난다', async () => {
+    session.down = true;
+    expect(await checkCurrentAccount()).toEqual({ account: null, unchecked: true });
+    expect(await getCurrentAccount()).toBeNull();
+    await expect(getCheckedAccount()).rejects.toThrow('로그인 확인을 끝내지 못했어요');
+    expect(db.getDb).not.toHaveBeenCalled();
+  });
+
+  it('proxy가 확인하지 못했다고 알렸으면 로그인 서버를 다시 기다리지 않는다', async () => {
+    session.claims = { sub: 'user-1' };
+    session.hinted = true;
+    expect(await checkCurrentAccount()).toEqual({ account: null, unchecked: true });
+    expect(session.checks).toBe(0);
+  });
+
+  it('로그인하지 않은 것은 확인 못 함이 아니다', async () => {
+    expect(await checkCurrentAccount()).toEqual({ account: null, unchecked: false });
+    expect(await getCheckedAccount()).toBeNull();
   });
 });
 

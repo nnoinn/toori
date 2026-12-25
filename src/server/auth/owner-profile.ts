@@ -9,15 +9,15 @@ import { getDb } from '@/db';
 import { owners } from '@/db/schema';
 import { fail, ok, type Result } from '@/lib/result';
 
-import { getCurrentAccount } from './current-account';
-import { AUTH_ERRORS } from './require';
+import { AUTH_ERRORS, requireAccount } from './require';
 
 export type OwnerProfile = { name: string; phone: string };
 
 /** 로그인한 본인의 원장님 쪽 이름·번호. 원장님 쪽 계정이 아직 없으면 null. 고객 모드면 WRONG_MODE */
 export async function readOwnerProfile(): Promise<Result<OwnerProfile | null>> {
-  const account = await getCurrentAccount();
-  if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireAccount();
+  if (!signedIn.ok) return signedIn;
+  const account = signedIn.data;
   if (account.mode !== 'owner') return fail('WRONG_MODE', AUTH_ERRORS.WRONG_MODE_OWNER);
   if (!account.ownerId) return ok(null);
   const [row] = await getDb()
