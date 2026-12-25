@@ -2,7 +2,7 @@
 // - 조건 알림: 비운 조건은 상관없음(빈 목록·빈 값)이고, 요일·시간대·최대 판매가·업종·최소 할인율은 정해진 값만
 // - 동의 종류에 night_alert(밤 9시~아침 8시 광고성 알림 수신)가 있다
 // - 예약 작업 이름에 condition-alerts(조건 알림, 5분마다)가 있다
-// - 광고: 대상에 맞는 자리만, 빈 제목 막기, 설명은 선택이고 빈칸만이면 막기, 끝 > 시작. 날짜별 숫자는 광고 × 날짜마다 한 줄이고 0 이상
+// - 광고: 대상에 맞는 자리만, 빈 제목 막기, 설명은 선택이고 빈칸만이면 막기, 끝 > 시작, 원래 그림과 고른 영역은 같이(0046). 날짜별 숫자는 광고 × 날짜마다 한 줄이고 0 이상
 // 한 사람 조건 개수, 광고 주소가 https인지, 그림 경로는 저장 함수가 본다(DB가 보지 않는다)
 
 import { randomUUID } from 'node:crypto';
@@ -311,6 +311,36 @@ describeDb('조건 알림·광고 표 (실제 DB)', () => {
         )
         .returning();
       expect(ad.description).toBe('새 할인 소식과 이벤트를 먼저 받아 보세요');
+    });
+  });
+
+  it('광고의 원래 그림과 고른 영역(#1078)은 기본이 비어 있고, 같이 비거나 같이 찬다', async () => {
+    await withRollback(async (tx) => {
+      const { userId } = await createTestCustomer(tx);
+      const imageSourcePath = 'ads/source.jpg';
+      const imageCrop = { x: 12.5, y: 0, width: 75, height: 100 };
+      const picked = { imageSourcePath: ads.imageSourcePath, imageCrop: ads.imageCrop };
+
+      const [old] = await tx.insert(ads).values(adValues(userId)).returning(picked);
+      expect(old).toEqual({ imageSourcePath: null, imageCrop: null });
+      const [saved] = await tx
+        .insert(ads)
+        .values(adValues(userId, { imageSourcePath, imageCrop }))
+        .returning({ id: ads.id, ...picked });
+      expect(saved).toMatchObject({ imageSourcePath, imageCrop });
+
+      for (const only of [{ imageSourcePath }, { imageCrop }]) {
+        expect(
+          await failure(tx, (t) => t.insert(ads).values(adValues(userId, only))),
+          JSON.stringify(only),
+        ).toMatchObject(checkFailure('ads_image_source_check'));
+      }
+      // 고칠 때 하나만 비워도 막는다
+      expect(
+        await failure(tx, (t) =>
+          t.update(ads).set({ imageCrop: null }).where(eq(ads.id, saved.id)),
+        ),
+      ).toMatchObject(checkFailure('ads_image_source_check'));
     });
   });
 
