@@ -2,7 +2,7 @@
 
 import { useId, useLayoutEffect, useState, useTransition } from 'react';
 import { cn } from 'cn';
-import { unstable_rethrow, useRouter } from 'next/navigation';
+import { unstable_rethrow } from 'next/navigation';
 
 import { extraOptionAmountText } from '@/app/(customer)/(tabs)/slots/[slotId]/extra-options';
 import { Badge } from '@/components/ui/badge';
@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { requestOptionRefund } from '@/server/refunds/option-refund-request';
 import type { OptionRefundRequestErrorCode } from '@/server/refunds/option-refund-request-errors';
 import type { OptionRefundOption } from '@/server/refunds/option-refund-request-types';
@@ -117,7 +118,7 @@ function RequestButton({
   reservationId: string;
   options: OptionRefundOption[];
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const legendId = useId();
   const [open, setOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -138,7 +139,7 @@ function RequestButton({
     if (pending) return;
     setOpen(false);
     // 신청했거나 상태가 바뀐 예약이면 상세를 새로 읽어 신청 상태·남은 옵션으로 바꾼다
-    if (done || blocked) router.refresh();
+    if (done || blocked) void refresh();
   }
 
   function handleSubmit() {

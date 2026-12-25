@@ -10,10 +10,10 @@
 
 import { useMemo, useState, useTransition } from 'react';
 import { cn } from 'cn';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { BusinessHours } from '@/db/schema/shops';
 import { kstDateKey } from '@/lib/time';
 import { ADVANCE_LISTING_DAYS, type DiscountRate, PUBLISH_WINDOW_HOURS } from '@/server/policy';
@@ -81,7 +81,7 @@ function WindowFormBody({
   /** 등록을 마쳤으면 true, 완료 카드에서 하나 더 올리기 시작하면 false */
   onSaved: (saved: boolean) => void;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const now = useMemo(() => new Date(nowIso), [nowIso]);
   const busyRanges = useMemo(
     () => busy.map((range) => ({ start: new Date(range.start), end: new Date(range.end) })),
@@ -166,7 +166,7 @@ function WindowFormBody({
       });
       onSaved(true);
       // 방금 올린 시간을 ① 시간표에서 잠그도록 이미 올린 시간(busy)을 다시 읽는다. 고른 값(상태)은 그대로 남는다
-      router.refresh();
+      await refresh();
     });
   }
 
