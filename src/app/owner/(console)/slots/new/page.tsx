@@ -71,8 +71,8 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
               : `지금은 ${SHOP_STATUS_LABELS[review.data.status]} 상태예요. 기다리는 동안 샵 정보와 메뉴를 먼저 등록해 주세요.`
           }
           action={
-            // 매장 설정은 원장님만 연다(S-415). 매니저 화면은 다음 PR에서 연다
-            auth.role === 'owner' ? (
+            // 매장 설정은 원장님·매니저만 연다(S-415)
+            auth.role !== 'designer' ? (
               <Button asChild variant="outline">
                 <Link href="/owner/settings">매장 설정으로</Link>
               </Button>
