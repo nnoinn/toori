@@ -288,6 +288,15 @@ describe('eraseWithdrawnAccounts', () => {
       });
     });
 
+    it('한 묶음에서 일부만 지우지 못하면 지운 수와 못 지운 수를 나눠 센다', async () => {
+      state.leftovers = files(3);
+      removeFailures = 1;
+      expect(await eraseWithdrawnAccounts(db, NOW, { deps })).toMatchObject({
+        filesFailed: 1,
+        leftoverFiles: 2,
+      });
+    });
+
     it('시간이 다 되면 하던 묶음까지만 지우고, 미룬 파일 수를 남긴다', async () => {
       state.leftovers = files(250);
       expect(await eraseWithdrawnAccounts(db, NOW, { deps, hasTime: timeFor(1) })).toMatchObject({
