@@ -1,7 +1,7 @@
 // 운영자 알림 다시 보내기 (#373 ⑤). 권한·사유, 다시 보낼 수 있는지, 같은 내용으로 보내는지, 결과와 처리 기록을 본다.
 // DB·보내기는 가짜로 바꿔서 DB 없이 돈다. 자리 잡기가 한 번만 되는지는 notification-resend-store.db.test.ts가 본다.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 
@@ -23,6 +23,7 @@ vi.mock('@/db', () => ({
     transaction: async (fn: (tx: string) => Promise<void>) => fn('tx'),
   }),
 }));
+vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => new Date() }));
 vi.mock('@/server/auth', () => ({ requireAdmin: async () => state.admin }));
 vi.mock('@/server/notifications/subscription-store', () => ({
   readPushTargets: async (_db: unknown, input: unknown) => {
@@ -74,6 +75,10 @@ beforeEach(() => {
   state.claimed = true;
   state.results = ['sent', 'expired'];
   state.calls = [];
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('알림 다시 보내기', () => {
@@ -134,6 +139,35 @@ describe('알림 다시 보내기', () => {
       error: { code: 'NO_DEVICE' },
     });
     expect(state.calls.map(([kind]) => kind)).toEqual(['targets']);
+  });
+
+  it('예약 리마인드처럼 때가 지난 알림은 TOO_LATE이고 아무것도 바꾸지 않는다. 때가 남았으면 그 시각까지만 보낸다(#1023 서-10)', async () => {
+    vi.useFakeTimers({ now: new Date('2026-11-12T06:00:00.000Z'), toFake: ['Date'] });
+    const payload = { title: '예약 15분 전이에요', body: '투리 미용실', url: '/reservations/r-1' };
+    state.notification = {
+      ...(state.notification as object),
+      payload: { ...payload, expiresAt: '2026-11-12T06:00:00.000Z' },
+    };
+    expect(await resendNotification(INPUT)).toMatchObject({ error: { code: 'TOO_LATE' } });
+    expect(state.calls).toEqual([]);
+
+    state.notification = {
+      ...(state.notification as object),
+      payload: { ...payload, expiresAt: '2026-11-12T06:00:01.000Z' },
+    };
+    expect(await resendNotification(INPUT)).toMatchObject({ ok: true });
+    expect(state.calls).toContainEqual([
+      'send',
+      {
+        targets: state.targets,
+        message: {
+          id: NOTIFICATION_ID,
+          ...payload,
+          accountType: 'customer',
+          expiresAt: new Date('2026-11-12T06:00:01.000Z'),
+        },
+      },
+    ]);
   });
 
   it('이미 보낸 알림이거나 다른 운영자가 먼저 자리를 잡았으면 ALREADY_SENT이고 보내지 않는다', async () => {

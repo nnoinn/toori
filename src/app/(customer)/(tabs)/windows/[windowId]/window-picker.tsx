@@ -12,12 +12,12 @@ import { SlotBadges } from '@/components/ui/slot-badge';
 import { DesignerNameButton } from '@/features/designer-profile/designer-name-button';
 import type { DesignerProfile } from '@/features/designer-profile/types';
 import { startEndText, windowRangeText } from '@/features/map/slot-list/window-range';
+import { useServerClock } from '@/lib/server-clock';
 import { formatKst, formatKstTime } from '@/lib/time';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 import { getSlotTimeFlags } from '@/server/policy';
 import type { SlotWindowDetail } from '@/server/slot-windows';
 import { holdWindowSlot } from '@/server/slot-windows/actions';
-import { useServerClock } from '../../../server-clock';
 import { StartCountdown } from '../../../start-countdown';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
 

@@ -13,7 +13,6 @@ import { OWNER_JOIN_PATH } from '@/server/auth/paths';
 import {
   AFTER_RESTORE_PATH,
   afterRestore,
-  RESTORE_NOTES,
   RESTORE_TEXT,
   type RestoreOutcome,
 } from './restore-rules';
@@ -28,11 +27,14 @@ export function OwnerRestoreForm({
   description,
   withdrawnAt,
   until,
+  notes,
   afterPath = AFTER_RESTORE_PATH,
 }: {
   description: string;
   withdrawnAt: string;
   until: string;
+  /** 되살리면 돌아오는 것과 돌아오지 않는 것(restoreNotes). 샵 주인이었는지에 따라 다르다 */
+  notes: readonly string[];
   /** 되살린 뒤 열 화면. 넘기지 않으면 원장님 대시보드 */
   afterPath?: string;
 }) {
@@ -74,7 +76,7 @@ export function OwnerRestoreForm({
           <dd className="font-medium">{until}</dd>
         </dl>
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm">
-          {RESTORE_NOTES.map((note) => (
+          {notes.map((note) => (
             <li key={note}>{note}</li>
           ))}
         </ul>

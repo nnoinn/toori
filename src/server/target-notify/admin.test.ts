@@ -9,6 +9,7 @@ import { TARGET_NOTIFY_RECIPIENTS_MAX } from '@/server/policy/target-notify';
 
 const ADMIN_ID = '5e6f7a8b-9c0d-4e1f-9a2b-3c4d5e6f7a8b';
 const CUSTOMER_ID = '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a';
+const SEND_ID = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
 const OTHER_ID = '6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c';
 // 한국 시간 12/10 14:00(낮), 12/10 21:00(밤 시작), 12/11 07:59(밤 끝 직전), 12/11 08:00(아침)
 const DAY = new Date('2026-12-10T05:00:00Z');
@@ -74,6 +75,7 @@ const INPUT = {
   body: '이번 주말 빈 시간을 할인해요',
   url: '',
   expectedCount: 2,
+  sendId: SEND_ID,
 };
 
 const FILTER = {
@@ -189,7 +191,7 @@ describe('보내기', () => {
     expect(select?.[1]).toMatchObject({ limit: TARGET_NOTIFY_RECIPIENTS_MAX + 1 });
 
     state.userIds = Array.from({ length: TARGET_NOTIFY_RECIPIENTS_MAX }, (_, i) => `u-${i}`);
-    state.inserted = [];
+    state.inserted = state.userIds.map((userId) => ({ id: userId, userId, status: 'no_device' }));
     expect(
       (await sendTargetNotification({ ...INPUT, expectedCount: TARGET_NOTIFY_RECIPIENTS_MAX })).ok,
     ).toBe(true);
@@ -202,11 +204,33 @@ describe('보내기', () => {
     expect(state.calls.filter(([name]) => name === 'insert')).toHaveLength(1);
   });
 
+  it('보내기 번호가 없거나 모양이 틀리면 SEND_ID_INVALID이고 받을 사람도 고르지 않는다', async () => {
+    for (const sendId of [undefined, null, '', 'send-1']) {
+      const result = await sendTargetNotification({ ...INPUT, sendId });
+      expect(result.ok || result.error.code).toBe('SEND_ID_INVALID');
+    }
+    expect(state.calls).toEqual([]);
+  });
+
+  it.each([
+    ['모두 이미 받았으면', 0],
+    ['그 사이 받을 사람이 늘어 일부만 새로 넣게 되어도', 1],
+  ])(
+    '같은 번호로 다시 보내면 ALREADY_SENT: %s 처리 기록도 푸시도 남기지 않는다',
+    async (_, left) => {
+      state.inserted = state.inserted.slice(0, left);
+      const result = await sendTargetNotification(INPUT);
+      expect(result.ok || result.error.code).toBe('ALREADY_SENT');
+      expect(state.calls.map(([name]) => name)).toEqual(['select', 'insert']);
+      expect(state.afterTasks).toEqual([]);
+    },
+  );
+
   it('광고성 문구로 알림함에 넣고 같은 트랜잭션에서 처리 기록을 남기며, 푸시는 응답 뒤에 보낸다', async () => {
     const result = await sendTargetNotification(INPUT);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.data).toEqual({ sendId: expect.any(String), count: 2, pushCount: 1 });
+    expect(result.data).toEqual({ sendId: SEND_ID, count: 2, pushCount: 1 });
     const message = {
       title: '(광고) 주말 특가',
       body: '이번 주말 빈 시간을 할인해요\n알림 끄기: 내 정보 > 알림 설정',

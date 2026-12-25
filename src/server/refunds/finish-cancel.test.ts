@@ -11,6 +11,8 @@ const state = vi.hoisted(() => ({
   finishes: [] as Record<string, unknown>[],
   finished: true,
   cleared: [] as string[],
+  /** 지울 진행 중 기록이 남아 있는지. 다른 쪽이 먼저 끝냈으면 false */
+  hasRequested: true,
   cancelAlerts: [] as unknown[],
   agreedAlerts: [] as unknown[],
   reopened: [] as unknown[],
@@ -64,6 +66,7 @@ vi.mock('./refund-store', () => ({
   clearRequestedCancel: async (db: unknown, reservationId: string) => {
     state.writers.push(['clear', db]);
     state.cleared.push(reservationId);
+    return state.hasRequested;
   },
 }));
 
@@ -104,6 +107,7 @@ beforeEach(() => {
   state.finishes = [];
   state.finished = true;
   state.cleared = [];
+  state.hasRequested = true;
   state.cancelAlerts = [];
   state.agreedAlerts = [];
   state.reopened = [];
@@ -257,6 +261,28 @@ describe('settleRequestedCancel', () => {
     expect(state.cleared).toEqual(['reservation-1']);
   });
 
+  it('그 사이 다른 쪽이 먼저 끝냈으면(진행 중 기록이 없음) 환불이 없다고 하지 않고 finished', async () => {
+    state.lookup = payment([{ id: 'c-1', amount: 31_500 }]);
+    state.finished = false;
+    state.hasRequested = false;
+    expect(await settleRequestedCancel(db, request, NOW)).toBe('finished');
+    expect(state.cancelAlerts).toEqual([]);
+  });
+
+  const nothingToRefund = [
+    ['환불이 없다', payment([])],
+    ['결제가 없다', { ok: false as const, reason: 'not_found' as const }],
+  ] as const;
+  it.each(nothingToRefund)(
+    '포트원이 %s고 답했어도, 묻는 사이 다른 쪽이 먼저 끝냈으면 finished',
+    async (_, lookup) => {
+      state.lookup = lookup;
+      state.hasRequested = false;
+      expect(await settleRequestedCancel(db, request, NOW)).toBe('finished');
+      expect(state.finishes).toEqual([]);
+    },
+  );
+
   it.each([
     ['시드 주문', { paymentId: 'seed_abc' }, 31_500],
     ['시나리오 주문', { paymentId: 'scenario_user_abc' }, 31_500],
@@ -302,6 +328,16 @@ describe('합의 후 취소(#320)', () => {
       ['clear', 'tx'],
       ['reopen', 'tx'],
     ]);
+  });
+
+  it('그 사이 다른 쪽이 먼저 끝냈으면 끝난 요청을 다시 답 기다림으로 돌리지 않는다', async () => {
+    state.lookup = payment([{ id: 'c-1', amount: 22_500 }]);
+    state.finished = false;
+    state.hasRequested = false;
+    expect(await settleRequestedCancel(db, agreed, NOW)).toBe('finished');
+    expect(state.reopened).toEqual([]);
+    expect(await clearUnrefundedCancel(db, agreed, NOW)).toBe(false);
+    expect(state.reopened).toEqual([]);
   });
 
   it('요청 되돌리기가 실패하면 실패를 그대로 올린다(트랜잭션이 지우기도 되돌린다, 실제 DB는 agreed-cancel-store.db.test.ts)', async () => {

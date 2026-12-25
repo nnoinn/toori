@@ -21,6 +21,9 @@ export const INACTIVE_SHOP_ERRORS = {
   BODY_TOO_LONG: TARGET_NOTIFY_ERRORS.BODY_TOO_LONG,
   /** 직접 쓰기: 누르면 열 화면은 정해 둔 원장님 화면 중에서만 */
   LINK_INVALID: '누르면 열 화면을 목록에서 다시 골라 주세요',
+  /** 보내기 번호(sendId)는 대상 지정 알림(A-109)과 같은 검사 */
+  SEND_ID_INVALID: TARGET_NOTIFY_ERRORS.SEND_ID_INVALID,
+  ALREADY_SENT: TARGET_NOTIFY_ERRORS.ALREADY_SENT,
 } as const;
 
 export type InactiveShopErrorCode = keyof typeof INACTIVE_SHOP_ERRORS;

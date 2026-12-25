@@ -30,7 +30,7 @@ import {
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import { runSettlementBatch } from './batch';
-import { readBatchCandidates, readHeldReservationIds } from './batch-store';
+import { readBatchCandidates } from './batch-store';
 
 type Db = Parameters<typeof runSettlementBatch>[0];
 
@@ -683,28 +683,133 @@ describeDb('목요일 정산 묶기 (실제 DB)', () => {
 
   const ADMIN_HOLD_CUTOFF = kst('2026-11-05', '00:00');
 
-  it('운영자 정산 보류(#373 ②): 샵을 잠근 뒤 다시 읽는 보류는 지금 보류 중이거나 지급일 0시 뒤에 풀린 거래이고, 샵 전체 보류면 shop이 true다', async () => {
+  /** 후보를 다 읽고 샵을 묶기 직전에 다른 일이 끼어드는 DB. 첫 샵 트랜잭션을 열기 바로 전에 between을 한 번 한다 */
+  function interruptedBeforeSave(tx: TestTx, between: () => Promise<unknown>): Db {
+    let done = false;
+    return new Proxy(tx as unknown as Db, {
+      get(target, key) {
+        if (key !== 'transaction') return Reflect.get(target, key, target);
+        return async (run: Parameters<Db['transaction']>[0]) => {
+          if (!done) {
+            done = true;
+            await between();
+          }
+          return target.transaction(run);
+        };
+      },
+    });
+  }
+
+  const ordersIn = async (tx: TestTx, shopId: string) =>
+    (
+      await tx
+        .select({ orderId: settlementItems.orderId, baseAmount: settlementItems.baseAmount })
+        .from(settlementItems)
+        .where(eq(settlementItems.shopId, shopId))
+    ).sort((x, y) => x.orderId.localeCompare(y.orderId));
+
+  it('후보를 읽은 뒤 저장하기 전에 시작된 무효(A-108)·운영자 보류·이의제기 거래는 묶지 않고, 나머지는 묶는다(#1023 서-7)', async () => {
     await withRollback(async (tx) => {
-      const { shop, heldShop, free, held, releasedAfter, releasedBefore } =
-        await seedAdminHolds(tx);
-      const reread = await readHeldReservationIds(tx, {
-        shopId: shop.shopId,
-        reservationIds: [free, held, releasedAfter, releasedBefore].map(
-          (made) => made.reservation.id,
-        ),
-        cutoff: ADMIN_HOLD_CUTOFF,
+      const adminId = await createTestUser(tx);
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const done = (start: string, end: string) =>
+        finished(tx, shop, start, end, 'completed', visited(kst('2026-11-01', '15:00')));
+      const free = await done('09:00', '10:00');
+      const voided = await done('10:00', '11:00');
+      const held = await done('11:00', '12:00');
+      const disputed = await done('12:00', '13:00');
+      const db = interruptedBeforeSave(tx, async () => {
+        await tx.insert(refunds).values({
+          orderId: voided.order.id,
+          reservationId: voided.reservation.id,
+          reason: 'void',
+          status: 'requested',
+          penaltyRate: 0,
+          refundAmount: 45_000,
+          penaltyAmount: 0,
+          processedBy: adminId,
+          createdAt: PAYOUT_NOW,
+        });
+        await tx.insert(settlementHolds).values({
+          reservationId: held.reservation.id,
+          reason: '계좌 확인 필요',
+          reasonCode: 'payout_info_check',
+          heldBy: adminId,
+          heldAt: PAYOUT_NOW,
+        });
+        await tx.insert(disputes).values({
+          reservationId: disputed.reservation.id,
+          type: 'after_start',
+          content: '묶는 사이 받은 이의제기',
+          status: 'open',
+          channel: 'app',
+          receivedAt: PAYOUT_NOW,
+        });
       });
-      expect(reread.shop).toBe(false);
-      expect([...reread.reservationIds].sort()).toEqual(
-        [held.reservation.id, releasedAfter.reservation.id].sort(),
+
+      const result = await runSettlementBatch(db, {
+        now: PAYOUT_NOW,
+        paymentFeeRate: PAYMENT_FEE_RATE,
+      });
+      // 운영자 보류만 held로 센다
+      expect(result).toMatchObject({ status: 'done', shops: 1, items: 1, held: 1, failed: 0 });
+      expect(await ordersIn(tx, shop.shopId)).toEqual([
+        { orderId: free.order.id, baseAmount: 45_000 },
+      ]);
+    });
+  });
+
+  it('저장하기 전에 샵의 거래가 모두 빠지면 빈 정산을 만들지 않는다. 저장하기 전에 걸린 샵 전체 보류도 같다(#1023 서-7)', async () => {
+    await withRollback(async (tx) => {
+      const adminId = await createTestUser(tx);
+      const shop = await createTestShop(tx, { status: 'approved' });
+      for (const [start, end] of [
+        ['09:00', '10:00'],
+        ['10:00', '11:00'],
+      ]) {
+        await finished(tx, shop, start, end, 'completed', visited(kst('2026-11-01', '15:00')));
+      }
+      const db = interruptedBeforeSave(tx, () =>
+        tx.insert(settlementHolds).values({
+          shopId: shop.shopId,
+          reason: '계좌 확인 필요',
+          reasonCode: 'payout_info_check',
+          heldBy: adminId,
+          heldAt: PAYOUT_NOW,
+        }),
       );
       expect(
-        await readHeldReservationIds(tx, {
-          shopId: heldShop.shopId,
-          reservationIds: [],
-          cutoff: ADMIN_HOLD_CUTOFF,
-        }),
-      ).toEqual({ shop: true, reservationIds: new Set() });
+        await runSettlementBatch(db, { now: PAYOUT_NOW, paymentFeeRate: PAYMENT_FEE_RATE }),
+      ).toMatchObject({ status: 'done', shops: 0, items: 0, held: 2, failed: 0 });
+      expect(await settlementsOf(tx, shop.shopId)).toEqual([]);
+    });
+  });
+
+  it('후보를 읽은 뒤 금액이 바뀐 거래(뺀 옵션을 더 돌려줌)는 바뀐 예약 금액으로 묶는다(#1023 서-7)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const made = await finished(
+        tx,
+        shop,
+        '09:00',
+        '10:00',
+        'completed',
+        visited(kst('2026-11-01', '15:00')),
+      );
+      await tx
+        .update(orders)
+        .set({ optionsAmount: 10_000, amount: 55_000 })
+        .where(eq(orders.id, made.order.id));
+      const db = interruptedBeforeSave(tx, () =>
+        tx
+          .update(reservations)
+          .set({ skippedOptionIds: ['opt-long'], skippedOptionsAmount: 10_000 })
+          .where(eq(reservations.id, made.reservation.id)),
+      );
+      await runSettlementBatch(db, { now: PAYOUT_NOW, paymentFeeRate: PAYMENT_FEE_RATE });
+      expect(await ordersIn(tx, shop.shopId)).toEqual([
+        { orderId: made.order.id, baseAmount: 45_000 },
+      ]);
     });
   });
 

@@ -62,6 +62,12 @@ describe('sendWebPush', () => {
     });
   });
 
+  it('들고 있을 시간을 넘기면 그만큼만, 안 넘기면 24시간까지 푸시 서버가 들고 있는다(#1023 서-10)', async () => {
+    await sendWebPush(TARGET, '{}', { ttlSeconds: 900 });
+    await sendWebPush(TARGET, '{}');
+    expect(state.calls.map((call) => (call[2] as { TTL: number }).TTL)).toEqual([900, 86_400]);
+  });
+
   it.each([404, 410])('푸시 서버가 %i로 답하면 구독이 끝난 것이다', async (status) => {
     state.error = pushError(status);
     expect(await sendWebPush(TARGET, '{}')).toBe('expired');
