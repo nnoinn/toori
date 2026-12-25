@@ -64,10 +64,11 @@ test('운영자가 신고와 문의, 입점 승인에서 검색하면 맞는 것
     await main.getByRole('button', { name: '검색', exact: true }).click();
     await expect(main.getByText(`'${key}'에 맞는 신고가 없어요`)).toBeVisible();
 
-    // 입점 승인: 사업자등록번호 전체로 찾는다
-    await page.goto('/admin/shops?status=approved');
+    // 입점 승인: 사업자등록번호 전체로 찾고, 보던 탭에 그대로 있다(이 시드 샵은 승인 대기다)
+    await page.goto('/admin/shops?status=all');
     await main.getByRole('textbox', { name: '입점 승인 검색' }).fill(shop.number);
     await main.getByRole('button', { name: '검색', exact: true }).click();
+    await expect(page).toHaveURL(/status=all&q=/);
     await expect(main.getByText('찾은 1곳')).toBeVisible();
     await expect(main.getByRole('link', { name: `${shop.name} 심사 화면` })).toBeVisible();
   } finally {
