@@ -15,6 +15,7 @@ export { type DigestSummary, sendSlotDigest } from './digest';
 export { NOTIFICATION_ERRORS } from './errors';
 export { type MissedAlertSummary, sendMissedBookingAlerts } from './missed-booking-alerts';
 export { type NewNotification, notify } from './notify';
+export { drainPushQueue, type PushQueueSummary } from './push-queue';
 export { type RatingPromptSummary, sendRatingPrompts } from './rating-prompts';
 export { readInterestAreas, replaceInterestAreas } from './interest-store';
 export { type ReminderSummary, sendDueReminders } from './reminders';

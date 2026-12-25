@@ -12,6 +12,7 @@ import type {
   DigestSummary,
   MissedAlertSummary,
   RatingPromptSummary,
+  PushQueueSummary,
   ReminderSummary,
   WeeklySuggestSummary,
 } from '@/server/notifications';
@@ -46,6 +47,8 @@ export type RemindersSummary = {
   autoVisits: AutoVisitSummary;
   /** 저장은 됐는데 보내지 못한 예약 확정·취소 알림 보내기(#1023 서-13) */
   missedAlerts: MissedAlertSummary;
+  /** 여러 사람에게 보내는 알림 중 차례를 기다리는 푸시 이어서 보내기(#1023 서-18) */
+  pushQueue: PushQueueSummary;
 };
 
 /** 새 매물 알림(매일 오후 1시): 사업자등록증 정리, 탈퇴 30일 뒤 지우기, 문의 정리, 새 매물 알림, 동의 2년 확인 순서로 한다 */
