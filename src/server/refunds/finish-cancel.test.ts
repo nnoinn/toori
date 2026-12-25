@@ -269,15 +269,19 @@ describe('settleRequestedCancel', () => {
     expect(state.cancelAlerts).toEqual([]);
   });
 
-  it.each([
+  const nothingToRefund = [
     ['환불이 없다', payment([])],
     ['결제가 없다', { ok: false as const, reason: 'not_found' as const }],
-  ])('포트원이 %s고 답했어도, 묻는 사이 다른 쪽이 먼저 끝냈으면 finished', async (_, lookup) => {
-    state.lookup = lookup;
-    state.hasRequested = false;
-    expect(await settleRequestedCancel(db, request, NOW)).toBe('finished');
-    expect(state.finishes).toEqual([]);
-  });
+  ] as const;
+  it.each(nothingToRefund)(
+    '포트원이 %s고 답했어도, 묻는 사이 다른 쪽이 먼저 끝냈으면 finished',
+    async (_, lookup) => {
+      state.lookup = lookup;
+      state.hasRequested = false;
+      expect(await settleRequestedCancel(db, request, NOW)).toBe('finished');
+      expect(state.finishes).toEqual([]);
+    },
+  );
 
   it.each([
     ['시드 주문', { paymentId: 'seed_abc' }, 31_500],
