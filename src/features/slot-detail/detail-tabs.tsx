@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { cn } from 'cn';
 
 export type DetailTab = { id: string; label: string };
@@ -11,7 +12,9 @@ const CLICK_LOCK_MS = 1000;
 /**
  * 매물 상세의 탭 줄(11/18 정찬형, 회의 피드백 5번 A안). 누르면 그 칸으로 내려가고, 내리는 동안 지금 보는 칸을 표시한다.
  * 위쪽에 붙어 따라온다(PC는 위쪽 메뉴 64px 아래). 칸이 늘면(예: 후기) tabs에 하나 더하고 같은 id의 칸을 두면 된다.
- * 화면이 짧아 아래 칸이 위쪽까지 못 올라와도 누른 탭이 표시되고, 맨 아래까지 내리면 마지막 탭이 표시된다
+ * 화면이 짧아 아래 칸이 위쪽까지 못 올라와도 누른 탭이 표시되고, 맨 아래까지 내리면 마지막 탭이 표시된다.
+ * 그냥 <a href="#칸">으로 두지 않는다. 누를 때마다 방문 기록이 쌓이는데 Next.js가 모르는 기록이라, 다른 화면에 갔다가
+ * [뒤로]를 누르면 주소만 바뀌고 화면은 그대로였다(#1012). Link replace는 기록을 더하지 않아 [뒤로] 한 번에 앞 화면으로 간다
  */
 export function DetailTabs({
   tabs,
@@ -84,8 +87,10 @@ export function DetailTabs({
       <ul className="flex [scrollbar-width:none] gap-1 overflow-x-auto px-2 md:px-0">
         {tabs.map((tab) => (
           <li key={tab.id} className="shrink-0">
-            <a
+            <Link
               href={`#${tab.id}`}
+              replace
+              prefetch={false}
               aria-current={active === tab.id ? 'true' : undefined}
               className={cn(
                 '-mb-px flex h-11 items-center border-b-2 px-3 text-sm whitespace-nowrap',
@@ -96,7 +101,7 @@ export function DetailTabs({
               onClick={() => select(tab.id)}
             >
               {tab.label}
-            </a>
+            </Link>
           </li>
         ))}
       </ul>
