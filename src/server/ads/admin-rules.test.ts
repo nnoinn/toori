@@ -11,6 +11,7 @@ import {
   AD_PLACEMENT_AUDIENCE,
   adImageGuide,
   adImageRatioWarning,
+  adPlacementOptionText,
   isAdImageRatioOff,
 } from './admin-labels';
 import { adStateOf, checkAdInput } from './admin-rules';
@@ -151,9 +152,16 @@ describe('그림 비율 경고', () => {
   });
 
   it('창의 안내와 경고는 고른 자리의 모양을 말한다', () => {
-    expect(adImageGuide('list_card')).toBe('정사각형, 예: 600×600');
-    expect(adImageGuide('home_banner')).toBe('3:1, 예: 1200×400');
+    expect(adImageGuide('list_card')).toBe('정사각형, 600×600');
+    expect(adImageGuide('home_banner')).toBe('3:1, 1200×400');
     expect(adImageRatioWarning('list_card')).toContain('정사각형이 아니에요');
     expect(adImageRatioWarning('owner_benefit')).toContain('3:1이 아니에요');
+  });
+
+  it('자리 고르기에는 자리마다 이름과 그림 규격이 같이 보인다', () => {
+    expect(adPlacementOptionText('home_banner')).toBe('고객 홈 배너 (3:1, 1200×400)');
+    expect(adPlacementOptionText('list_card')).toBe('고객 목록 사이 카드 (정사각형, 600×600)');
+    expect(adPlacementOptionText('dashboard_banner')).toBe('원장님 대시보드 배너 (3:1, 1200×400)');
+    expect(adPlacementOptionText('owner_benefit')).toBe('원장님 사장님 혜택 (3:1, 1200×400)');
   });
 });

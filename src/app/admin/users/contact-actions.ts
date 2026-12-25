@@ -12,11 +12,13 @@ import { requireAdmin } from '@/server/auth';
 
 import {
   selectCustomerContact,
+  selectOwnerContact,
   selectShopMemberContact,
   selectShopOwnerContact,
 } from './contact-queries';
+import { ownerDetailHref } from './format';
 
-/** [번호 보기]로 받아 오는 연락처. 이메일은 고객만 */
+/** [번호 보기]로 받아 오는 연락처. 이메일은 회원 상세(고객·원장님)만 */
 export type RevealedContact = { phone: string | null; email: string | null };
 
 const NOT_FOUND = '연락처를 찾을 수 없어요';
@@ -33,6 +35,22 @@ export async function revealCustomerContact(customerId: string): Promise<Result<
     targetType: 'customer',
     targetId: customerId,
     path: `/admin/users/customers/${customerId}`,
+  });
+  return ok({ phone: contact.phone, email: contact.email });
+}
+
+/** 원장님 회원 상세의 휴대폰 번호·이메일. 디자이너·매니저와 샵이 없는 계정도 본다 */
+export async function revealOwnerContact(ownerId: string): Promise<Result<RevealedContact>> {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth;
+  if (!isUuid(ownerId)) return fail('NOT_FOUND', NOT_FOUND);
+  const contact = await selectOwnerContact(getDb(), ownerId);
+  if (!contact) return fail('NOT_FOUND', NOT_FOUND);
+  await recordAdminAccess(auth.data.userId, {
+    action: 'contact_reveal',
+    targetType: 'owner',
+    targetId: ownerId,
+    path: ownerDetailHref(ownerId),
   });
   return ok({ phone: contact.phone, email: contact.email });
 }

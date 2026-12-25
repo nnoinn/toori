@@ -22,6 +22,19 @@ export async function selectCustomerContact(
   return row ?? null;
 }
 
+/** 원장님 쪽 계정(원장님·디자이너·매니저·샵 없음)의 이메일·휴대폰 번호. 없는 계정이면 null. 탈퇴하고 30일이 지나 지운 값은 null(#154) */
+export async function selectOwnerContact(
+  db: DbReader,
+  ownerId: string,
+): Promise<{ email: string | null; phone: string | null } | null> {
+  const [row] = await db
+    .select({ email: profiles.email, phone: owners.phone })
+    .from(owners)
+    .innerJoin(profiles, eq(profiles.id, owners.userId))
+    .where(eq(owners.id, ownerId));
+  return row ?? null;
+}
+
 /** 샵 원장님의 id와 휴대폰 번호(입점 심사 화면의 연락처). 없는 샵이면 null. 탈퇴하고 30일이 지나 지운 번호는 null(#154) */
 export async function selectShopOwnerContact(
   db: DbReader,

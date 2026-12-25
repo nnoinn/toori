@@ -6,6 +6,7 @@ import { isUuid } from '@/lib/uuid';
 import { STORAGE_BUCKETS } from '@/server/storage/paths';
 
 import { AD_IMPRESSION_BATCH_MAX } from './limits';
+import { isSafeAdLink } from './link';
 
 /** 화면에 보일 광고 하나(연결 27). 배너 자리는 그림만 쓰고, 목록 사이 카드는 설명 한 줄도 쓴다 */
 export type LiveAd = {
@@ -33,19 +34,6 @@ export function adClickHref(adId: string): string {
 /** 광고 그림(공개 버킷 ad-images 안의 경로)의 공개 주소 */
 export function adImageUrl(supabaseUrl: string, imagePath: string): string {
   return `${supabaseUrl}/storage/v1/object/public/${STORAGE_BUCKETS.adImages}/${imagePath}`;
-}
-
-/**
- * 광고 주소로 보내도 되는지: https이고 아이디·비밀번호가 붙지 않은 주소만.
- * 운영자 저장 함수가 이미 보지만, 누를 때 한 번 더 본다(DB 값이 바뀌어도 다른 곳으로 보내지 않게)
- */
-export function isSafeAdLink(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' && parsed.username === '' && parsed.password === '';
-  } catch {
-    return false;
-  }
 }
 
 /** 광고가 끝났거나 꺼졌을 때 보낼 투리 첫 화면(12/10 기본값): 고객 광고는 고객 첫 화면, 원장님 광고는 원장님 첫 화면 */

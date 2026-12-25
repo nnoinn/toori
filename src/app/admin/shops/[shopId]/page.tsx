@@ -52,6 +52,7 @@ import {
 import { selectShopCancelStats } from '../cancel-stats-queries';
 import { revealShopOwnerContact } from '../../users/contact-actions';
 import { ContactReveal, RevealButton, RevealedValue } from '../../users/contact-reveal';
+import { ownerDetailHref } from '../../users/format';
 import { targetNotifyHref } from '../../notify/format';
 import { selectShopAiReview } from '../ai-review-queries';
 import { docWaitNotice } from '../doc-wait-format';
@@ -260,9 +261,16 @@ async function ReviewDetail({
             <RevealButton />
           </ContactReveal>
           <div className="flex flex-wrap gap-2">
+            {/* 원장님 회원 상세(#1075): 가입·이메일·연결된 샵 */}
+            <Link
+              href={ownerDetailHref(detail.owner.id)}
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            >
+              회원 정보 보기
+            </Link>
             {/* 원장님 계정에서 일어난 일(입점·매물·예약·정산 계좌 등)을 시각 순으로(#374) */}
             <Link
-              href={`/admin/users/owners/${detail.owner.id}/history`}
+              href={`${ownerDetailHref(detail.owner.id)}/history`}
               className={buttonVariants({ variant: 'outline', size: 'sm' })}
             >
               원장님 이력 보기
