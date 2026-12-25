@@ -5,7 +5,8 @@
 // 1. 기준 시각 = 지급일 0시(한국 시간). 아직 정산 줄이 없는 끝난 거래 중 정산할 종류이고(settlementKindOf),
 //    이의제기 접수 기한이 기준 시각까지 지났고 확인 중 이의제기와 운영자 정산 보류(#373 ②)가 없는 것(isReadyToSettle)을 고른다
 // 2. 샵마다 한 트랜잭션으로 정산 묶음·정산 줄·패널티 뗀 기록을 저장한다(batch-rules.ts buildShopSettlement).
-//    먼저 샵 줄을 잠그고 운영자 정산 보류를 다시 읽어서, 후보를 읽은 뒤에 걸린 보류도 뺀다(보류를 거는 함수도 같은 샵 줄을 잠근다).
+//    먼저 샵 줄과 예약 줄을 잠그고 후보를 다시 읽어서, 처음 읽은 뒤에 시작된 무효·운영자 보류·이의제기는 빼고 바뀐 금액으로 묶는다
+//    (보류를 거는 함수는 같은 샵 줄을, 무효·방문 정정·이의제기는 같은 예약 줄을 잠근다, #1023 서-7).
 //    한 샵이 실패해도 다른 샵은 계속하고, 실패한 샵은 다음 지급일에 다시 묶인다
 // 3. 결제 수수료율(PAYMENT_FEE_RATE)이 정해지기 전(PG 계약 전)에는 정산 금액을 확정할 수 없어서 묶지 않는다(#134, #353)
 //
@@ -29,9 +30,9 @@ import {
   type BatchCandidate,
   hasSettlementOn,
   insertShopSettlement,
+  lockReservationsForBatch,
   lockShopForBatch,
   readBatchCandidates,
-  readHeldReservationIds,
   readOutstandingPenalties,
   readPreviousPayoutDate,
 } from './batch-store';
@@ -62,11 +63,35 @@ export type SettlementBatchResult =
 
 type ReadyItem = { candidate: BatchCandidate; kind: SettleKind; occurredAt: Date };
 
-/** 샵 하나의 묶기 결과: 이미 묶임 / 모두 운영자 보류라 묶지 않음 / 저장함(held는 보류로 뺀 거래 수) */
+/** 샵 하나의 묶기 결과: 이미 묶임 / 그사이 모두 빠져서 묶을 것이 없음 / 저장함(held는 그사이 걸린 운영자 보류로 뺀 거래 수) */
 type ShopOutcome =
   | { kind: 'already' }
-  | { kind: 'held'; held: number }
+  | { kind: 'empty'; held: number }
   | { kind: 'saved'; draft: ShopSettlementDraft; held: number };
+
+/** 후보 중 이번 지급일에 묶을 거래와, 운영자 정산 보류만 아니면 묶였을 거래 수(예약 작업 기록에 남는다) */
+function pickReady(
+  candidates: readonly BatchCandidate[],
+  cutoff: Date,
+): { ready: ReadyItem[]; held: number } {
+  const ready: ReadyItem[] = [];
+  let held = 0;
+  for (const candidate of candidates) {
+    const kind = settlementKindOf(candidate);
+    if (!kind) continue;
+    const holds = { hasOpenDispute: candidate.hasOpenDispute, cutoff };
+    if (!isReadyToSettle(candidate, { ...holds, hasAdminHold: candidate.hasAdminHold })) {
+      if (candidate.hasAdminHold && isReadyToSettle(candidate, { ...holds, hasAdminHold: false })) {
+        held += 1;
+      }
+      continue;
+    }
+    const occurredAt =
+      candidate.status === 'completed' ? candidate.visitRecordedAt : candidate.cancelledAt;
+    if (occurredAt) ready.push({ candidate, kind, occurredAt });
+  }
+  return { ready, held };
+}
 
 /** 오늘이 지급일이면 그날, 지급일 다음 날이면 그 지급일(따라잡기)로 묶을 거래를 샵별로 묶어 저장한다 */
 export async function runSettlementBatch(
@@ -80,46 +105,28 @@ export async function runSettlementBatch(
   if (paymentFeeRate === null) return { status: 'payment_fee_rate_missing', payoutDate };
 
   const cutoff = kstDateStart(payoutDate);
-  const byShop = new Map<string, ReadyItem[]>();
-  let held = 0;
-  for (const candidate of await readBatchCandidates(db, { cutoff })) {
-    const kind = settlementKindOf(candidate);
-    if (!kind) continue;
-    const holds = { hasOpenDispute: candidate.hasOpenDispute, cutoff };
-    if (!isReadyToSettle(candidate, { ...holds, hasAdminHold: candidate.hasAdminHold })) {
-      // 운영자 보류만 아니면 묶였을 거래는 따로 센다(예약 작업 기록에 남는다)
-      if (candidate.hasAdminHold && isReadyToSettle(candidate, { ...holds, hasAdminHold: false })) {
-        held += 1;
-      }
-      continue;
-    }
-    const occurredAt =
-      candidate.status === 'completed' ? candidate.visitRecordedAt : candidate.cancelledAt;
-    if (!occurredAt) continue;
+  const first = pickReady(await readBatchCandidates(db, { cutoff }), cutoff);
+  const byShop = new Map<string, string[]>();
+  for (const { candidate } of first.ready) {
     byShop.set(candidate.shopId, [
       ...(byShop.get(candidate.shopId) ?? []),
-      { candidate, kind, occurredAt },
+      candidate.reservationId,
     ]);
   }
 
-  const result = { shops: 0, items: 0, zeroPayouts: 0, skipped: 0, held, failed: 0 };
-  for (const [shopId, candidates] of byShop) {
+  const result = { shops: 0, items: 0, zeroPayouts: 0, skipped: 0, held: first.held, failed: 0 };
+  for (const [shopId, reservationIds] of byShop) {
     try {
       const outcome = await db.transaction(async (tx): Promise<ShopOutcome> => {
         await lockShopForBatch(tx, shopId);
         if (await hasSettlementOn(tx, { shopId, payoutDate })) return { kind: 'already' };
-        // 후보를 읽은 뒤에 걸린 운영자 정산 보류를 뺀다
-        const holds = await readHeldReservationIds(tx, {
-          shopId,
-          reservationIds: candidates.map(({ candidate }) => candidate.reservationId),
+        // 처음 읽은 뒤에 시작된 무효·보류·이의제기와 바뀐 금액을 보려고 잠근 뒤 다시 읽는다
+        await lockReservationsForBatch(tx, reservationIds);
+        const { ready, held } = pickReady(
+          await readBatchCandidates(tx, { cutoff, reservationIds }),
           cutoff,
-        });
-        const ready = holds.shop
-          ? []
-          : candidates.filter(
-              ({ candidate }) => !holds.reservationIds.has(candidate.reservationId),
-            );
-        if (ready.length === 0) return { kind: 'held', held: candidates.length };
+        );
+        if (ready.length === 0) return { kind: 'empty', held };
         const draft = buildShopSettlement({
           payoutDate,
           previousPayoutDate: await readPreviousPayoutDate(tx, shopId),
@@ -137,14 +144,14 @@ export async function runSettlementBatch(
           mode: input.mode,
         });
         await insertShopSettlement(tx, { shopId, draft, now: input.now });
-        return { kind: 'saved', draft, held: candidates.length - ready.length };
+        return { kind: 'saved', draft, held };
       });
       if (outcome.kind === 'already') {
         result.skipped += 1;
         continue;
       }
       result.held += outcome.held;
-      if (outcome.kind === 'held') continue;
+      if (outcome.kind === 'empty') continue;
       result.shops += 1;
       result.items += outcome.draft.itemCount;
       if (outcome.draft.status === 'paid') result.zeroPayouts += 1;
