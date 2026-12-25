@@ -9,6 +9,7 @@ import { and, desc, eq, gte, type SQL, sql } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { customers, notifications, owners, pushSubscriptions, shops } from '@/db/schema';
 import { inboxStart, readNotificationPayload } from '@/server/notifications/inbox-store';
+import { notSendingNow } from '@/server/notifications/push-sending-store';
 
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
 import type { NotificationIssueTab } from './format';
@@ -32,7 +33,7 @@ export type NotificationIssueRow = {
 };
 
 function inWindow(now: Date): SQL | undefined {
-  return gte(notifications.createdAt, inboxStart(now));
+  return and(gte(notifications.createdAt, inboxStart(now)), notSendingNow(now));
 }
 
 /** 종류마다 건수(알림함 기간 안). 화면 위 알림 종과 같이 쓴다 */

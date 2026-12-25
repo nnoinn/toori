@@ -11,6 +11,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 //    옵션마다 [돌려주기]·[거절]을 고르고 거절 사유를 적어 [답하기]
 // 2. 방문 처리 전(시드 `{ menu: 'cut', at: -2, status: 'reserved', book: 'b' }`): 방문 완료 창이 신청한 옵션을 체크가 풀린 채로 열고,
 //    다시 체크하면 거절 사유를 받는다. 그대로 처리하면 그 옵션을 돌려준다
+// 3. 방문 처리 전(2와 같은 예약): 창을 연 뒤 신청이 오면 처리하지 않고 새 신청을 보여 준다(#1034 원-20)
 const OWNER = 'owner-a';
 const OWNER_EMAIL = 'owner-a@seed.test';
 const CUSTOMER_EMAIL = 'customer-b@seed.test';
@@ -219,6 +220,65 @@ test('방문 처리 전 예약에 손님 신청이 있으면 방문 완료 창�
     });
 });
 
+test('방문 완료·노쇼 창을 연 뒤 손님이 옵션 환불을 신청하면 처리하지 않고 새 신청을 보여 주며, 그 창에서 거절 사유를 적거나 돌려줄 수 있다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signInAs(context, OWNER, baseURL!);
+  touched = await seedReservation('needsVisit');
+  const reservation = touched;
+  await chooseOptions(reservation, [LONG, CLINIC]);
+  await page.goto(`/owner/reservations/${reservation.id}`);
+  const header = headerCard(page);
+  const newRequest = '그사이 손님이 옵션 환불을 신청했어요. 확인하고 다시 눌러 주세요.';
+
+  // 1. 신청이 없을 때 [방문 완료] 창을 연다. 안내가 뜨지 않고 모두 체크돼 있다
+  await header.getByRole('button', { name: '방문 완료', exact: true }).click();
+  const visit = page.getByRole('dialog', { name: '방문 완료로 처리할까요?' });
+  const clinic = visit.getByRole('checkbox', { name: /클리닉/ });
+  const confirm = visit.getByRole('button', { name: '방문 완료로 처리', exact: true });
+  await expect(confirm).toBeEnabled();
+  await expect(clinic).toBeChecked();
+
+  // 2. 그사이 손님이 클리닉 환불을 신청한다. 누르면 처리하지 않고 새 신청이 보이며 클리닉 체크가 풀린다
+  const request = await insertRequest(reservation.id, [CLINIC]);
+  await confirm.click();
+  await expect(visit.getByRole('alert')).toHaveText(newRequest);
+  await expect(clinic).not.toBeChecked();
+  await expect(visit.locator('label', { hasText: '클리닉' })).toContainText('손님 환불 신청');
+  expect(await visitOf(reservation.id), '아직 처리하지 않은 예약').toEqual({
+    status: 'confirmed',
+    visitResult: null,
+  });
+
+  // 3. 닫지 않고 그 창에서 다시 체크하면 거절 사유를 적을 수 있다
+  await clinic.check();
+  await expect(visit.getByRole('textbox', { name: '거절 사유' })).toBeVisible();
+  await visit.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(visit).toBeHidden();
+
+  // 4. 노쇼도 같다: 신청이 없던 때 창을 열고, 그사이 신청이 오면 처리하지 않고 투리가 확인한다고 먼저 알린다
+  await withDb((sql) => sql`delete from option_refund_requests where id = ${request.id}`);
+  await header.getByRole('button', { name: '노쇼', exact: true }).click();
+  const noShow = page.getByRole('dialog', { name: '노쇼로 처리할까요?' });
+  const confirmNoShow = noShow.getByRole('button', { name: '노쇼로 처리', exact: true });
+  const adminNote = noShow.getByText(
+    `노쇼로 처리하면 손님의 옵션 환불 신청은 ${SITE_NAME}가 확인해요.`,
+  );
+  await expect(confirmNoShow).toBeEnabled();
+  await expect(adminNote).toBeHidden();
+  await insertRequest(reservation.id, [CLINIC]);
+  await confirmNoShow.click();
+  await expect(noShow.getByRole('alert')).toHaveText(newRequest);
+  await expect(adminNote).toBeVisible();
+  expect(await visitOf(reservation.id), '노쇼로 처리하지 않은 예약').toEqual({
+    status: 'confirmed',
+    visitResult: null,
+  });
+  await noShow.getByRole('button', { name: '취소', exact: true }).click();
+});
+
 /** 예약 상세의 옵션 환불 신청 카드 */
 function optionRefundCard(page: Page) {
   return page.getByRole('region', { name: '옵션 환불 신청' });
@@ -305,6 +365,15 @@ async function savedRequest(requestId: string) {
       ...request,
       items: [...items].sort((a, b) => order.indexOf(a.optionId) - order.indexOf(b.optionId)),
     };
+  });
+}
+
+/** 예약의 상태와 방문 결과 */
+async function visitOf(reservationId: string) {
+  return withDb(async (sql) => {
+    const [row] = await sql<{ status: string; visitResult: string | null }[]>`
+      select status, visit_result as "visitResult" from reservations where id = ${reservationId}`;
+    return { ...row };
   });
 }
 

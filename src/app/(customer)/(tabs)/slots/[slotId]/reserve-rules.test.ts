@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { reserveAction } from './reserve-rules';
+import { BOOKING_CLOSE_MINUTES, NON_REFUNDABLE_WITHIN_HOURS } from '@/server/policy';
+
+import { availabilityAt, nonRefundableAt, reserveAction } from './reserve-rules';
 
 const PAUSED = '결제 점검 중이에요 · 04:00까지';
 const UPCOMING = '곧 결제 점검을 시작해요 · 04:00까지';
@@ -34,5 +36,50 @@ describe('매물 상세 [예약하기] 자리 (C-404)', () => {
       kind: 'blocked',
       label: '다른 고객이 결제 중이에요',
     });
+  });
+
+  it('시작 20분 전이 지난 매물은 누를 수 없고 그 이유를 보여 준다. 점검 중에도 같다 (HOLD-15, #931, 손 점검 30번)', () => {
+    const blocked = { kind: 'blocked', label: '시작 20분 전까지만 예약할 수 있어요' };
+    expect(reserveAction('tooSoon', null)).toEqual(blocked);
+    expect(reserveAction('tooSoon', PAUSED)).toEqual(blocked);
+  });
+});
+
+describe('상세를 열어 둔 사이 시간이 지나면 (손 점검 30번)', () => {
+  const START = '2026-12-26T15:00:00+09:00';
+  /** 시작까지 남은 시간(ms)으로 본 "지금" */
+  const left = (ms: number) => new Date(Date.parse(START) - ms);
+  const MINUTE = 60_000;
+  const CLOSE = BOOKING_CLOSE_MINUTES * MINUTE;
+  const SIX_HOURS = NON_REFUNDABLE_WITHIN_HOURS * 60 * MINUTE;
+
+  it('예약할 수 있던 매물이 딱 20분 남은 순간부터 tooSoon, 시작 시각부터 closed', () => {
+    expect(availabilityAt('available', START, left(CLOSE + 1))).toBe('available');
+    expect(availabilityAt('available', START, left(CLOSE))).toBe('tooSoon');
+    expect(availabilityAt('available', START, left(1))).toBe('tooSoon');
+    expect(availabilityAt('available', START, left(0))).toBe('closed');
+    // 20분 안에 처음 연 매물도 시작 시각이 지나면 closed
+    expect(availabilityAt('tooSoon', START, left(1))).toBe('tooSoon');
+    expect(availabilityAt('tooSoon', START, left(0))).toBe('closed');
+  });
+
+  it('내가 결제 중인 매물은 20분 안에도 이어서 결제할 수 있고, 다른 고객이 결제 중이거나 끝난 매물은 그대로다', () => {
+    for (const availability of ['mine', 'onHold', 'closed'] as const) {
+      expect(availabilityAt(availability, START, left(CLOSE))).toBe(availability);
+      expect(availabilityAt(availability, START, left(0))).toBe(availability);
+    }
+  });
+
+  it('6시간 안으로 들어오면 그때부터 환불 불가(딱 6시간은 아니다, C-308)', () => {
+    for (const availability of ['available', 'onHold', 'mine'] as const) {
+      expect(nonRefundableAt(availability, START, left(SIX_HOURS))).toBe(false);
+      expect(nonRefundableAt(availability, START, left(SIX_HOURS - 1))).toBe(true);
+    }
+  });
+
+  it('예약할 수 없게 된 매물에는 환불 불가를 붙이지 않는다', () => {
+    expect(nonRefundableAt('closed', START, left(60 * MINUTE))).toBe(false);
+    expect(nonRefundableAt('available', START, left(CLOSE))).toBe(false);
+    expect(nonRefundableAt('tooSoon', START, left(MINUTE))).toBe(false);
   });
 });

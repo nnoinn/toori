@@ -18,19 +18,12 @@ import { cn } from '@/lib/utils';
 
 import type { InactiveShopRowView } from './format';
 import { InactiveShopAction, InactiveShopBulkNotice } from './inactive-shop-actions';
+import { sentText } from './sent-text';
 
 const HEAD_CELL = 'px-4 py-3 font-medium';
 const CELL = 'px-4 py-3 align-top';
 /** 체크 칸 칸: 칸(32px)의 가운데가 옆 칸 첫 줄 글자 가운데와 맞게 위아래를 줄인다 */
 const CHECK_CELL = 'w-12 py-1.5 pr-0 pl-3 align-top';
-
-/** 한꺼번에 보낸 결과 문구 */
-function sentText({ sent, failed }: { sent: number; failed: number }): string {
-  const done = sent > 0 ? `${sent}곳에 알림을 보냈어요.` : '알림을 보내지 못했어요.';
-  return failed > 0
-    ? `${done} ${failed}곳은 보내지 못했어요. 승인이 풀렸거나 원장님이 탈퇴했는지 확인해 주세요.`
-    : done;
-}
 
 export function InactiveShopTable({ rows }: { rows: InactiveShopRowView[] }) {
   const checks = useRowChecks(rows.map((row) => row.shopId));

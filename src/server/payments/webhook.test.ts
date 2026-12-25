@@ -184,6 +184,17 @@ describe('handlePortOneWebhook', () => {
       expect(recorded()).toEqual(['confirmed']);
     });
 
+    it.each(['FAILED', 'PAY_PROCESS_CANCELED'])(
+      '실패(%s)로 적힌 주문도 포트원에 다시 묻는다(같은 결제 번호로 다시 시도해 결제된 경우, #1023 서-5)',
+      async (code) => {
+        state.order = order('failed', code);
+        expect(await handle('Transaction.Paid')).toBe('done');
+        expect(state.lookups).toEqual(['toori-1']);
+        expect(state.applyCalls).toEqual([state.order]);
+        expect(recorded()).toEqual(['confirmed']);
+      },
+    );
+
     it('결과를 정하지 못하면 다시 보내게 한다', async () => {
       state.applied = 'left';
       expect(await handle('Transaction.Paid')).toBe('retry');
@@ -235,11 +246,8 @@ describe('handlePortOneWebhook', () => {
     });
   });
 
-  it.each([
-    ['failed', 'PAY_PROCESS_CANCELED'],
-    ['auto_cancelled', null],
-  ])('결과가 정해진 주문(%s)은 포트원에 묻지 않는다', async (status, code) => {
-    state.order = order(status, code);
+  it('자동 취소한 주문은 포트원에 묻지 않는다', async () => {
+    state.order = order('auto_cancelled');
     expect(await handle('Transaction.Cancelled')).toBe('done');
     expect(state.lookups).toEqual([]);
     expect(recorded()).toEqual(['settled']);

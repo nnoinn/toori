@@ -20,6 +20,7 @@ import {
   CRON_OUTCOME_LABELS,
   CRON_STATE_LABELS,
   durationLabel,
+  failureReasons,
   JOBS_PATH,
   staleLimitLabel,
   summaryView,
@@ -198,6 +199,7 @@ function RunsTable({
         <tbody>
           {runs.map((run) => {
             const outcome = runOutcome(run, now);
+            const reasons = failureReasons(job, run);
             return (
               <tr key={run.id} className="border-b last:border-0">
                 <td className={cn(CELL, 'whitespace-nowrap')}>
@@ -218,7 +220,15 @@ function RunsTable({
                 <td className={CELL}>
                   <SummaryCell job={job} summary={run.summary} />
                 </td>
-                <td className={cn(CELL, 'break-all')}>{run.error ?? '-'}</td>
+                <td className={cn(CELL, 'break-all')}>
+                  {reasons.length === 0
+                    ? '-'
+                    : reasons.map((reason) => (
+                        <span key={reason} className="block">
+                          {reason}
+                        </span>
+                      ))}
+                </td>
               </tr>
             );
           })}

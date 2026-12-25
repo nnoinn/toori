@@ -14,10 +14,10 @@ import {
 
 // 디자이너 두 명(지수·민지)과 이름이 빈 서비스가 섞인 샵. 서비스 순서는 메뉴 가격표 순서다
 const menus = [
-  { id: 'cut-jisu', designerName: '지수' },
-  { id: 'cut-minji', designerName: '민지' },
-  { id: 'shampoo', designerName: null },
-  { id: 'perm-jisu', designerName: '지수' },
+  { id: 'cut-jisu', name: '커트', designerName: '지수' },
+  { id: 'cut-minji', name: '커트', designerName: '민지' },
+  { id: 'shampoo', name: '샴푸', designerName: null },
+  { id: 'perm-jisu', name: '펌', designerName: '지수' },
 ];
 const ids = (items: readonly { id: string }[]) => items.map((item) => item.id);
 
@@ -93,9 +93,32 @@ describe('filterByDesigners (S-110)', () => {
     expect(ids(filterByDesigners(menus, []))).toEqual(['shampoo']);
   });
 
-  it('고른 디자이너의 서비스만 보이고, 이름이 빈 서비스는 늘 보인다(12/1 결정)', () => {
+  it('고른 디자이너의 서비스만 보이고, 같은 이름의 서비스가 없는 정하지 않음 서비스는 같이 보인다(12/1 결정)', () => {
     expect(ids(filterByDesigners(menus, ['지수']))).toEqual(['cut-jisu', 'shampoo', 'perm-jisu']);
     expect(ids(filterByDesigners(menus, ['민지']))).toEqual(['cut-minji', 'shampoo']);
+  });
+
+  it('고른 디자이너에게 같은 이름의 서비스가 있으면 정하지 않음 서비스는 숨긴다. 여러 명이면 한 명에게만 있어도 숨긴다(DESIGNER-17)', () => {
+    const withOpen = [
+      ...menus,
+      { id: 'perm-open', name: '펌', designerName: null },
+      { id: 'cut-open', name: '커트', designerName: null },
+    ];
+    // 지수는 커트와 펌, 민지는 커트만 한다
+    expect(ids(filterByDesigners(withOpen, ['지수']))).toEqual([
+      'cut-jisu',
+      'shampoo',
+      'perm-jisu',
+    ]);
+    expect(ids(filterByDesigners(withOpen, ['민지']))).toEqual([
+      'cut-minji',
+      'shampoo',
+      'perm-open',
+    ]);
+    expect(ids(filterByDesigners(withOpen, ['민지', '지수']))).toEqual(ids(menus));
+    // [전체]와 아무도 고르지 않은 것은 그대로다
+    expect(ids(filterByDesigners(withOpen, null))).toEqual(ids(withOpen));
+    expect(ids(filterByDesigners(withOpen, []))).toEqual(['shampoo', 'perm-open', 'cut-open']);
   });
 
   it('여러 명을 고를 수 있다', () => {
@@ -132,6 +155,11 @@ describe('펼치는 이름 목록의 체크', () => {
 
   it('전체를 푼 뒤 한 명만 켜면 그 사람만 체크된다', () => {
     expect(toggleDesigner(names, [], '민지')).toEqual(['민지']);
+  });
+
+  it('디자이너가 한 명뿐이어도 전체를 풀고 그 이름을 켜면 그 사람만 고른 것이다(전체와 보이는 서비스가 다르다, DESIGNER-17)', () => {
+    expect(toggleDesigner(['지수'], [], '지수')).toEqual(['지수']);
+    expect(designerSummary(['지수'], ['지수'])).toBe('지수');
   });
 
   it('켠 순서와 상관없이 목록 순서로 남긴다', () => {

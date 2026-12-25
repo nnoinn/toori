@@ -15,6 +15,7 @@ import {
   slotWindows,
 } from '@/db/schema';
 import { slotIsOnHold, slotStatusIs } from '@/features/slot-status/slot-status-sql';
+import { isUsableCouponOf } from '@/server/coupons/coupon-store';
 import { PAYMENT_FEE_RATE } from '@/server/policy/fees';
 import { isOpenOptionRefundRequest } from '@/server/refunds/option-refund-conditions';
 import {
@@ -88,18 +89,7 @@ export async function readCustomerWithdrawalFacts(
     countConfirmed(db, whose, now),
     countOpenDisputes(db, whose),
     countOpenOptionRefunds(db, customerId),
-    countOf(
-      db
-        .select({ value: count() })
-        .from(coupons)
-        .where(
-          and(
-            eq(coupons.customerId, customerId),
-            isNull(coupons.usedOrderId),
-            gt(coupons.expiresAt, now),
-          ),
-        ),
-    ),
+    countOf(db.select({ value: count() }).from(coupons).where(isUsableCouponOf(customerId, now))),
     countOf(
       db
         .select({ value: count() })

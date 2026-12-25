@@ -346,10 +346,10 @@ export type StaleVoid = {
   refundAmount: number;
 };
 
-/** requestedBefore보다 먼저 시작해서 아직 진행 중인 무효(오래된 것부터) */
+/** requestedBefore보다 먼저 시작해서 아직 진행 중인 무효(오래된 것부터). offset은 앞의 몇 건을 건너뛸지(sweep-turn.ts) */
 export async function readStaleVoids(
   db: DbReader,
-  input: { requestedBefore: Date; limit: number },
+  input: { requestedBefore: Date; limit: number; offset?: number },
 ): Promise<StaleVoid[]> {
   return db
     .select({
@@ -371,6 +371,7 @@ export async function readStaleVoids(
         lt(refunds.createdAt, input.requestedBefore),
       ),
     )
-    .orderBy(refunds.createdAt)
-    .limit(input.limit);
+    .orderBy(refunds.createdAt, refunds.id)
+    .limit(input.limit)
+    .offset(input.offset ?? 0);
 }

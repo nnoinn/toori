@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import {
   checkRefundReview,
   retryStuckCancel,
@@ -20,6 +20,7 @@ import {
 } from '@/server/admin/payment-issues';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
 import {
   CANCEL_RETRY_TEXT,
   ISSUE_ACTION_TEXT,
@@ -61,7 +62,7 @@ export function IssueAction({
   /** 확인 창 제목에 넣을 대상 이름(결제 번호·예약번호) */
   label: string;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const reasonId = useId();
   const text = ISSUE_ACTION_TEXT[kind];
   const [open, setOpen] = useState(false);
@@ -77,7 +78,7 @@ export function IssueAction({
       try {
         outcome = await runAction(kind, targetId, reason);
       } catch {
-        outcome = { ok: false, message: '처리하지 못했어요. 잠시 후 다시 시도해 주세요.' };
+        outcome = { ok: false, message: RESULT_UNKNOWN_MESSAGE };
       }
       if (outcome.ok) setDone(outcome.message);
       else setError(outcome.message);
@@ -91,7 +92,7 @@ export function IssueAction({
     if (done) {
       setDone(null);
       setReason('');
-      router.refresh();
+      void refresh();
     }
   }
 

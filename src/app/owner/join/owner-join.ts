@@ -2,7 +2,7 @@
 // 저장은 강규민님 createOwnerAccount(#47 4장)가 하고, 서버가 같은 규칙으로 다시 검사한다. 화면 검사는 바로 알려 주려는 것이다.
 // 약관 문구는 docs/legal/consent-texts.md 2장(법률 검토 전 임시 문구).
 
-import { normalizePhone } from '@/lib/phone';
+import { formatPhoneInput, normalizePhone } from '@/lib/phone';
 import { SITE_NAME } from '@/lib/site';
 import type { BankCode } from '@/server/policy';
 import { SHOP_CATEGORY_KEYS, type ShopCategory } from '@/server/policy/catalog';
@@ -72,6 +72,24 @@ export const EMPTY_OWNER_JOIN_FORM: OwnerJoinForm = {
   accountHolder: '',
   agreements: { supplier: false, privacy: false, payoutInfo: false },
 };
+
+/**
+ * 가입 화면을 열 때 채워 둘 값. 샵이 없는 원장님 쪽 계정(S-415, MEMBER-13)은 이미 있는 이름·번호를 채우고(고칠 수 있다)
+ * 사업자 정보부터 받는다. 처음 가입하는 원장님은 모두 빈칸이다
+ */
+export function ownerJoinStart(profile: { name: string; phone: string } | null): OwnerJoinForm {
+  if (profile === null) return EMPTY_OWNER_JOIN_FORM;
+  return {
+    ...EMPTY_OWNER_JOIN_FORM,
+    ownerName: profile.name,
+    ownerPhone: formatPhoneInput(profile.phone),
+  };
+}
+
+/** 화면 제목. 이미 원장님 쪽 계정이 있으면 가입이 아니라 샵만 신청한다 */
+export function joinTitle(hasAccount: boolean): string {
+  return hasAccount ? '내 샵 입점 신청' : '원장님 가입·입점 신청';
+}
 
 /**
  * 입력값을 검사해서 createOwnerAccount 입력으로 바꾼다. today는 한국 날짜(YYYY-MM-DD)로, 개업일자가 그 뒤면 막는다.

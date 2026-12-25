@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { cn } from 'cn';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 
 import { recordAdImpressions } from '@/server/ads/actions';
@@ -20,6 +19,7 @@ import {
   shouldAutoRotate,
 } from './ad-banner-rules';
 import { Button } from './button';
+import { PhotoImage } from './photo-image';
 
 // 광고 배너와 보인 수 세기 (A-110, 공통 UI, 연결 27 #751).
 // - AdBanner({ ads }): 홈 배너·대시보드 배너·사장님 혜택 자리. getLiveAds(자리)로 받은 목록을 그대로 넘긴다.
@@ -174,16 +174,16 @@ export function AdBanner({
               target="_blank"
               rel="noopener noreferrer sponsored"
               inert={!shown}
-              aria-label={rolling ? `${ad.title} (${adPositionLabel(position, count)})` : undefined}
+              // 그림이 안 열려 빈 칸이 되어도(#1056) 무슨 광고인지 읽을 수 있게 늘 적는다
+              aria-label={rolling ? `${ad.title} (${adPositionLabel(position, count)})` : ad.title}
               className={cn(
                 'absolute inset-0 transition-opacity duration-500 motion-reduce:transition-none',
                 shown ? 'opacity-100' : 'pointer-events-none opacity-0',
               )}
             >
-              <Image
+              <PhotoImage
                 src={ad.imageUrl}
                 alt={ad.title}
-                fill
                 sizes={sizes}
                 loading={position === 0 ? loading : 'lazy'}
                 className="object-cover"

@@ -17,7 +17,7 @@ import {
   testSlot,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
-import { acquireWindowHold } from './hold-store';
+import { acquireWindowHold, holdsWindowSlot } from './hold-store';
 import { closeStaleWindowHolds, insertSlotWindows } from './store';
 
 /** 'HH:MM'(2026-11-01, 한국 시간, fixtures testSlot과 같은 날) */
@@ -375,6 +375,31 @@ describeDb('시간대 [예약하기] 홀딩과 결제 없이 끝난 칸 닫기 (
       });
       const inWindow = await tx.select().from(slots).where(eq(slots.windowId, windowId));
       expect(inWindow.map((row) => row.id)).toEqual([slotId]);
+    });
+  });
+
+  it('holdsWindowSlot은 살아 있는 내 홀딩이 바로 그 시간대·서비스·시각일 때만 true(#1053)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const other = await createTestCustomer(tx);
+      const windowId = await addWindow(tx, shop);
+      const wanted = { windowId, menuId: shop.menuId, startAt: at('14:00'), customerId, now: NOW };
+      expect(await holdsWindowSlot(tx, wanted)).toBe(false);
+
+      const held = await acquireWindowHold(tx, wanted);
+      if (!held.ok) throw new Error('홀딩 실패');
+      expect(await holdsWindowSlot(tx, { ...wanted, now: later(9) })).toBe(true);
+
+      // 홀딩이 끝난 순간, 다른 시각·서비스·시간대, 다른 손님
+      expect(await holdsWindowSlot(tx, { ...wanted, now: later(10) })).toBe(false);
+      expect(await holdsWindowSlot(tx, { ...wanted, startAt: at('16:00') })).toBe(false);
+      expect(await holdsWindowSlot(tx, { ...wanted, menuId: crypto.randomUUID() })).toBe(false);
+      expect(await holdsWindowSlot(tx, { ...wanted, windowId: crypto.randomUUID() })).toBe(false);
+      expect(await holdsWindowSlot(tx, { ...wanted, customerId: other.customerId })).toBe(false);
+      // 이미 예약된 칸은 홀딩 값이 남아 있어도 결제 중이 아니다
+      await tx.update(slots).set({ status: 'reserved' }).where(eq(slots.id, held.slotId));
+      expect(await holdsWindowSlot(tx, { ...wanted, now: later(9) })).toBe(false);
     });
   });
 

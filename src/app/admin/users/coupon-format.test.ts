@@ -35,23 +35,30 @@ function coupon(extra: Partial<CustomerCouponRow> = {}): CustomerCouponRow {
     expiresAt: EXPIRES_AT,
     usedOrderId: null,
     usedAt: null,
+    forfeitedAt: null,
     uses: [],
     ...extra,
   };
 }
 
 describe('쿠폰 상태', () => {
+  const stateOf = (extra: Partial<CustomerCouponRow>) => couponState(coupon(extra), NOW);
+
   it('쓴 주문이 있으면 기한이 지났어도 사용함', () => {
-    expect(couponState({ usedOrderId: 'order-1', expiresAt: EXPIRES_AT }, NOW)).toBe('used');
-    expect(couponState({ usedOrderId: 'order-1', expiresAt: at('2026-11-01T00:00:00') }, NOW)).toBe(
-      'used',
-    );
+    expect(stateOf({ usedOrderId: 'order-1' })).toBe('used');
+    expect(stateOf({ usedOrderId: 'order-1', expiresAt: at('2026-11-01T00:00:00') })).toBe('used');
   });
 
   it('안 쓴 쿠폰은 기한 1분 전까지 쓸 수 있고, 기한과 같은 시각부터 기한 지남', () => {
     const expiresAt = at('2026-11-20T12:01:00');
-    expect(couponState({ usedOrderId: null, expiresAt }, NOW)).toBe('usable');
-    expect(couponState({ usedOrderId: null, expiresAt: NOW }, NOW)).toBe('expired');
+    expect(stateOf({ expiresAt })).toBe('usable');
+    expect(stateOf({ expiresAt: NOW })).toBe('expired');
+  });
+
+  it('탈퇴로 없어진 쿠폰은 기한이 남았어도, 지났어도 탈퇴로 없어짐', () => {
+    const forfeitedAt = at('2026-11-10T09:00:00');
+    expect(stateOf({ forfeitedAt })).toBe('forfeited');
+    expect(stateOf({ forfeitedAt, expiresAt: at('2026-11-15T00:00:00') })).toBe('forfeited');
   });
 });
 
@@ -168,12 +175,13 @@ describe('화면에 보여 줄 쿠폰', () => {
 });
 
 describe('맨 위 요약', () => {
-  it('쓸 수 있는 쿠폰만 세고 금액을 더한다(사용함·기한 지남 제외)', () => {
+  it('쓸 수 있는 쿠폰만 세고 금액을 더한다(사용함·탈퇴로 없어짐·기한 지남 제외)', () => {
     const views = customerCouponViews(
       [
         coupon({ couponId: 'a', amount: 3000 }),
         coupon({ couponId: 'b', amount: 5000 }),
         coupon({ couponId: 'used', usedOrderId: 'order-1', usedAt: NOW }),
+        coupon({ couponId: 'forfeited', forfeitedAt: NOW }),
         coupon({ couponId: 'expired', expiresAt: NOW }),
       ],
       NOW,

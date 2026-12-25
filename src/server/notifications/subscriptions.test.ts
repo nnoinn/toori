@@ -28,7 +28,8 @@ vi.mock('@/db', () => ({
 }));
 vi.mock('@/server/auth', async (importOriginal) => ({
   AUTH_ERRORS: (await importOriginal<typeof import('@/server/auth')>()).AUTH_ERRORS,
-  getCurrentAccount: async () => state.account,
+  requireAccount: async () =>
+    state.account ? ok(state.account) : fail('UNAUTHENTICATED', '로그인이 필요해요'),
 }));
 vi.mock('./subscription-store', () => ({
   upsertPushSubscription: async (tx: unknown, input: unknown) => {

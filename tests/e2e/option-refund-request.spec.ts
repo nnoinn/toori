@@ -63,6 +63,7 @@ test('예약 상세에서 받지 않은 옵션의 환불을 신청하면 원장�
   touched = await doneReservation();
   const reservation = touched;
   await chooseOptions(reservation);
+  await recordDialogsAtRefresh(page);
 
   // 1. 예약 상세: 환불 내역 아래, 이의제기 바로 위에 신청 칸. 신청 기한은 이의제기 접수 기한과 같다
   await page.goto(`/reservations/${reservation.id}`);
@@ -123,6 +124,8 @@ test('예약 상세에서 받지 않은 옵션의 환불을 신청하면 원장�
   await dialog.getByRole('button', { name: '닫기', exact: true }).first().click();
   await expect(dialog).toBeHidden();
   await expect(card.locator('[data-slot=badge]')).toHaveText(['원장님 확인 중']);
+  // 화면은 닫은 창이 완전히 사라진 뒤에 새로 읽는다(ERR-07). 흐려지는 동안 읽으면 가끔 그 창이 화면에 남는다
+  expect(await dialogsAtRefresh(page), '새로 읽을 때 화면에 남아 있던 창의 수').toEqual([0]);
   await expect(card.getByRole('list', { name: '신청한 옵션' }).getByRole('listitem')).toHaveText([
     '어깨 아래 기장+5,000원',
     '클리닉+10,000원',
@@ -174,6 +177,31 @@ test('예약 상세에서 받지 않은 옵션의 환불을 신청하면 원장�
   await page.getByRole('dialog').getByRole('button', { name: '닫기', exact: true }).first().click();
   await expect(page.getByRole('dialog')).toBeHidden();
 });
+
+/** 화면을 새로 읽는 요청(링크를 미리 받는 것은 빼고)이 나갈 때마다, 그때 화면에 남아 있던 창의 수를 적는다. 화면을 열기 전에 부른다 */
+async function recordDialogsAtRefresh(page: Page) {
+  await page.addInitScript(() => {
+    const seen: number[] = [];
+    Object.assign(window, { dialogsAtRefresh: seen });
+    const send = window.fetch;
+    window.fetch = (input, init) => {
+      const headers = new Headers(init?.headers);
+      const prefetch =
+        headers.has('next-router-prefetch') || headers.has('next-router-segment-prefetch');
+      if (headers.get('rsc') === '1' && !prefetch) {
+        seen.push(document.querySelectorAll('[data-slot="dialog-content"]').length);
+      }
+      return send(input, init);
+    };
+  });
+}
+
+/** 화면을 연 뒤로 recordDialogsAtRefresh가 적은 값 */
+function dialogsAtRefresh(page: Page) {
+  return page.evaluate(
+    () => (window as unknown as { dialogsAtRefresh: number[] }).dialogsAtRefresh,
+  );
+}
 
 /** 예약 상세의 옵션 환불 신청 칸 */
 function optionRefundCard(page: Page) {

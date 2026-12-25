@@ -34,7 +34,7 @@ import { createShopImageUploadUrl } from '@/server/storage/upload';
 import { fieldA11y, FormField } from '../../../form-field';
 import type { MenuItem } from '../menu/menu-store';
 import { reorderDesigners, saveDesigner, showDesigner } from './actions';
-import { ADD_FLOW_TEXTS, ownerProfileInput } from './add-flow';
+import { ADD_FLOW_TEXTS, canMakeOwnerProfile, ownerProfileInput } from './add-flow';
 import { DesignerAddFlow } from './designer-add-flow';
 import { DesignerHideDialog } from './designer-hide-dialog';
 import {
@@ -100,6 +100,11 @@ export function DesignerManager({
 
   const visible = designers.filter((designer) => !designer.hidden);
   const hidden = designers.filter((designer) => designer.hidden);
+  const showOwnerProfile = canMakeOwnerProfile(
+    menus,
+    visible.map((designer) => designer.name),
+    ownerName,
+  );
   // 끌어 놓은 순서를 저장하는 동안 먼저 보여준다. 실패하면 원래 목록(visible)으로 저절로 돌아간다
   const [ordered, setOrdered] = useOptimistic(visible);
 
@@ -182,7 +187,19 @@ export function DesignerManager({
             }
           />
         </Card>
-      ) : (
+      ) : null}
+
+      {/* 직원을 먼저 더한 원장님도 '정하지 않음' 메뉴가 남아 있으면 자기 프로필을 만들며 한 번에 붙일 수 있다(DESIGNER-17) */}
+      {visible.length > 0 && showOwnerProfile ? (
+        <Card className="flex-row items-center justify-between gap-4 px-4 py-3">
+          <p className="text-sm text-muted-foreground">{ADD_FLOW_TEXTS.ownerProfileHint}</p>
+          <Button variant="outline" onClick={() => open(null, true)} disabled={pending}>
+            {ADD_FLOW_TEXTS.ownerProfileButton}
+          </Button>
+        </Card>
+      ) : null}
+
+      {visible.length > 0 ? (
         <Card className="gap-0 py-0">
           {/* 끄는 줄이 다른 줄 위로 지나가도 비쳐 보이지 않게 줄마다 카드 바탕색을 깐다 */}
           <SortableList
@@ -211,7 +228,7 @@ export function DesignerManager({
             )}
           />
         </Card>
-      )}
+      ) : null}
 
       {hidden.length > 0 ? (
         <section className="flex flex-col gap-2">

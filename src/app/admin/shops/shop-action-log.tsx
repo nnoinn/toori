@@ -10,7 +10,7 @@ import type { PageResult } from '../lookup';
 import {
   labelShopAction,
   labelShopActorRole,
-  shopActionDetailText,
+  relistedFromHref,
   shopActionTargetHref,
 } from './shop-action-format';
 import type { ShopActionRow } from './shop-action-queries';
@@ -55,7 +55,9 @@ export function ShopActionLog({
                 <td className="px-2 py-2">
                   <Target row={row} />
                 </td>
-                <td className="px-2 py-2">{shopActionDetailText(row.action, row.detail) ?? '-'}</td>
+                <td className="px-2 py-2">
+                  <Detail row={row} />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -74,5 +76,18 @@ function Target({ row }: { row: ShopActionRow }) {
     <Link href={href} className="underline-offset-4 hover:underline">
       {row.targetText}
     </Link>
+  );
+}
+
+function Detail({ row }: { row: ShopActionRow }) {
+  const originHref = relistedFromHref(row.action, row.detail);
+  if (!originHref) return row.detailText ?? '-';
+  return (
+    <>
+      {row.detailText}{' '}
+      <Link href={originHref} className="whitespace-nowrap underline underline-offset-4">
+        원래 매물
+      </Link>
+    </>
   );
 }
