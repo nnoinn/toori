@@ -3,6 +3,7 @@
 import type { ShopActorRole } from '@/db/schema/members';
 
 import { labelShopActorRole } from '../shops/shop-action-format';
+import { ownerDetailHref } from '../users/format';
 
 export const INQUIRIES_PATH = '/admin/inquiries';
 
@@ -58,5 +59,5 @@ export function senderLabel(sender: InquirySenderRef): string {
 export function senderHref(sender: InquirySenderRef): string {
   return sender.kind === 'customer'
     ? `/admin/users/customers/${sender.customerId}`
-    : `/admin/users/owners/${sender.ownerId}`;
+    : ownerDetailHref(sender.ownerId);
 }

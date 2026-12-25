@@ -39,6 +39,7 @@ const PATHS: Record<string, () => string> = {
   'shop-review': () => `/admin/shops/${ids.pendingShop}`,
   'shop-detail-info': () => `/admin/shops/${ids.shop}`,
   'shop-detail-work': () => `/admin/shops/${ids.shop}`,
+  'owner-detail': () => `/admin/users/owners/${ids.owner}`,
   'reservation-visit': () => `/admin/reservations/${ids.startedReservation}`,
   'reservation-owner-fault': () => `/admin/reservations/${ids.upcomingReservation}`,
   'option-refund-answer': () => `/admin/reservations/${ids.optionReservation}`,

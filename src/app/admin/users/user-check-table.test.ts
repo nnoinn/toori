@@ -47,10 +47,10 @@ describe('회원 목록 체크 칸', () => {
     expect(html).not.toContain('aria-label="탈퇴함 고르기"');
   });
 
-  it('상세가 없는 원장님(샵이 없는 계정)도 고를 수 있고, [상세]만 없다', () => {
-    const html = render([row('샵없음', { href: null })]);
-    expect(html).toContain('aria-label="샵없음 고르기"');
-    expect(html).not.toContain('aria-label="샵없음 상세"');
+  it('탈퇴한 회원까지 줄마다 [상세]가 있다(#1075)', () => {
+    const html = render([row('이용중'), row('탈퇴함', { checkable: false })]);
+    expect(html).toContain('aria-label="이용중 상세"');
+    expect(html).toContain('aria-label="탈퇴함 상세"');
   });
 
   it('머리 줄 체크 칸은 이 쪽의 사람 수가 아니라 모든 쪽에서 고를 수 있는 사람 수를 알려준다(12/23 nnoinn)', () => {
