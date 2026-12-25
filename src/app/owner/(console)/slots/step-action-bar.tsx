@@ -8,10 +8,13 @@ export const STEP_ACTION_BAR_SCROLL = '[&_:is(a,button,input)]:scroll-mb-28';
 
 export function StepActionBar({
   message,
+  messageAction,
   children,
 }: {
   /** 오류 안내. 버튼을 누른 자리에서 바로 보이게 버튼 위에 둔다 */
   message: string | null;
+  /** 오류 안내 옆에 둘 버튼(예: [새로 보기]) */
+  messageAction?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -20,9 +23,12 @@ export function StepActionBar({
       className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-2 border-t bg-background px-1 py-3"
     >
       {message ? (
-        <p role="alert" className="text-sm text-destructive">
-          {message}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-destructive">
+            {message}
+          </p>
+          {messageAction}
+        </div>
       ) : null}
       <div className="flex justify-end gap-2">{children}</div>
     </div>

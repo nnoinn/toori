@@ -228,7 +228,10 @@ describeDb('매물 작업 기록 (S-415 MEMBER-18, 실제 DB)', () => {
       expect(codeOf(await closeSlot(shopId, shared.id, 'other'))).toBe('SLOT_NOT_FOUND');
 
       signIn(manager.userId, 'owner');
-      const edited = slotInput(minjiMenuId, '15:00', 40);
+      const edited = {
+        ...slotInput(minjiMenuId, '15:00', 40),
+        opened: slotInput(minjiMenuId, '14:00'),
+      };
       expect(dataOf(await updateSlot(shopId, slotId, edited))).toEqual({
         slotId,
         salePrice: 12_000,
@@ -305,7 +308,10 @@ describeDb('매물 작업 기록 (S-415 MEMBER-18, 실제 DB)', () => {
       await addWindow(shopId, shop.menuId, '17:00', '19:00');
       await tx.insert(slots).values(testSlot(shop, '10:00', '11:00'));
 
-      const rates = { windowId: whole, rates: [{ menuId: shop.menuId, discountRate: 40 }] };
+      const rates = {
+        windowId: whole,
+        rates: [{ menuId: shop.menuId, discountRate: 40, openedRate: 30 }],
+      };
       expect(dataOf(await updateWindowRates(shopId, rates))).toEqual({ changed: 1 });
       await updateWindowRates(shopId, rates);
 
@@ -400,12 +406,16 @@ describeDb('매물 작업 기록 (S-415 MEMBER-18, 실제 DB)', () => {
       for (const run of [
         () => createSlot(shopId, slotInput(shop.menuId, '14:00')),
         () => relistSlot(shopId, cancelled.id),
-        () => updateSlot(shopId, open.id, slotInput(shop.menuId, '13:30')),
+        () =>
+          updateSlot(shopId, open.id, {
+            ...slotInput(shop.menuId, '13:30'),
+            opened: slotInput(shop.menuId, '12:00'),
+          }),
         () => closeSlot(shopId, open.id, 'mistake'),
         () =>
           updateWindowRates(shopId, {
             windowId,
-            rates: [{ menuId: shop.menuId, discountRate: 40 }],
+            rates: [{ menuId: shop.menuId, discountRate: 40, openedRate: 30 }],
           }),
         () => partialClose(shopId, { ranges: [range('12:00', '19:00')], designers: [] }),
         () => reopenOwnerFaultSameTime(reservationId),
