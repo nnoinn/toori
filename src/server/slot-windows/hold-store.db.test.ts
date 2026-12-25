@@ -397,6 +397,9 @@ describeDb('시간대 [예약하기] 홀딩과 결제 없이 끝난 칸 닫기 (
       expect(await holdsWindowSlot(tx, { ...wanted, menuId: crypto.randomUUID() })).toBe(false);
       expect(await holdsWindowSlot(tx, { ...wanted, windowId: crypto.randomUUID() })).toBe(false);
       expect(await holdsWindowSlot(tx, { ...wanted, customerId: other.customerId })).toBe(false);
+      // 이미 예약된 칸은 홀딩 값이 남아 있어도 결제 중이 아니다
+      await tx.update(slots).set({ status: 'reserved' }).where(eq(slots.id, held.slotId));
+      expect(await holdsWindowSlot(tx, { ...wanted, now: later(9) })).toBe(false);
     });
   });
 
