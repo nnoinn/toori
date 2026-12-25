@@ -112,6 +112,15 @@ describeDb('운영자 정산 관리 조회 (실제 DB)', () => {
         to: null,
       });
       expect(bySpaced.rows.map((found) => found.settlementId)).toEqual([own.id]);
+      // 이름이 비슷해도 검색어가 다 맞지 않는 샵의 정산은 나오지 않는다
+      const byName = await selectSettlements(tx, {
+        filter: 'all',
+        sort: 'payout_old',
+        query: a.name,
+        from: null,
+        to: null,
+      });
+      expect(byName.rows.map((found) => found.settlementId)).toEqual([early.id, paid.id]);
 
       const [row] = (
         await selectSettlements(tx, {
