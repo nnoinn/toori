@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { notFound, redirect } from 'next/navigation';
+import { redirect } from 'next/navigation';
 
 import { BackButton } from '@/components/ui/back-button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -21,6 +21,7 @@ import {
 } from '@/server/settlements/statement-store';
 import { scheduledStatement } from '@/server/settlements/statement-view';
 
+import { AdminMissing } from '../../../../missing';
 import { shopStatementsHref, statementHref, toPayoutDate } from '../../../format';
 import { selectShopName } from '../../../queries';
 import { ItemTable, PenaltiesCard, StatementCard } from '../../../statement-sections';
@@ -44,12 +45,13 @@ export default function AdminScheduledStatementPage({ params }: { params: Params
 
 async function Detail({ params }: { params: Params }) {
   const admin = await ensureAdminPage();
+  const missing = <AdminMissing kind="settlement" heading="지급 예정 정산서" />;
   const { shopId, payoutDate: rawDate } = await params;
   const payoutDate = toPayoutDate(rawDate);
-  if (!isUuid(shopId) || !payoutDate) notFound();
+  if (!isUuid(shopId) || !payoutDate) return missing;
   const db = getDb();
   const shop = await selectShopName(db, shopId);
-  if (!shop) notFound();
+  if (!shop) return missing;
 
   const [stored] = await readShopSettlements(db, { shopId, payoutDate });
   if (stored) redirect(statementHref({ shopId, payoutDate, settlementId: stored.id }));
@@ -68,7 +70,7 @@ async function Detail({ params }: { params: Params }) {
     penalties,
     payoutAccount,
   });
-  if (!statement) notFound();
+  if (!statement) return missing;
   await recordAdminAccess(admin.userId, {
     action: 'view',
     targetType: 'shop',

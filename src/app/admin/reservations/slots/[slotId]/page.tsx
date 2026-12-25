@@ -2,7 +2,6 @@ import { Suspense } from 'react';
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 
 import { BackButton } from '@/components/ui/back-button';
 import { Badge } from '@/components/ui/badge';
@@ -24,6 +23,7 @@ import { serviceTypeLabel } from '@/server/policy/catalog';
 
 import { labelReservation } from '../../../lookup';
 import { ACTION_LABELS, labelOf } from '../../../logs/format';
+import { AdminMissing } from '../../../missing';
 import { SlotControlAction } from '../../../shops/slot-control-actions';
 import {
   canForceCloseSlot,
@@ -61,9 +61,9 @@ export default function AdminSlotPage({ params }: { params: Params }) {
 async function Detail({ params }: { params: Params }) {
   await ensureAdminPage();
   const { slotId } = await params;
-  if (!isUuid(slotId)) notFound();
+  if (!isUuid(slotId)) return <AdminMissing kind="slot" />;
   const [slot, now] = await Promise.all([selectSlotDetail(getDb(), slotId), getRequestNow()]);
-  if (!slot) notFound();
+  if (!slot) return <AdminMissing kind="slot" />;
   const status = getSlotStatus(slot, now);
   const onHold = isSlotOnHold(slot, now);
   const origin = slotOrigin(slot);

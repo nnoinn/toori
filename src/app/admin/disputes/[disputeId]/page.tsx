@@ -2,7 +2,6 @@ import { Suspense } from 'react';
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 
 import { BackButton } from '@/components/ui/back-button';
 import { Badge } from '@/components/ui/badge';
@@ -18,6 +17,7 @@ import { ensureAdminPage } from '@/server/auth';
 import { disputeDeadline, outcomeBlockReason } from '@/server/disputes/rules';
 
 import { labelReservation } from '../../lookup';
+import { AdminMissing } from '../../missing';
 import {
   DISPUTE_CHANNEL_DETAIL_LABELS,
   DISPUTE_OUTCOME_LABELS,
@@ -51,9 +51,9 @@ export default function AdminDisputePage({ params }: { params: Params }) {
 async function Detail({ params }: { params: Params }) {
   const admin = await ensureAdminPage();
   const { disputeId } = await params;
-  if (!isUuid(disputeId)) notFound();
+  if (!isUuid(disputeId)) return <AdminMissing kind="dispute" />;
   const detail = await selectDisputeDetail(getDb(), disputeId);
-  if (!detail) notFound();
+  if (!detail) return <AdminMissing kind="dispute" />;
   await recordAdminAccess(admin.userId, {
     action: 'view',
     targetType: 'dispute',

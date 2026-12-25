@@ -186,6 +186,11 @@ const REMINDER_LABELS: CountLabels<RemindersSummary['reminders']> = {
   failed: failure('보내기 실패', '건'),
 };
 
+const MISSED_ALERT_LABELS: CountLabels<RemindersSummary['missedAlerts']> = {
+  due: count('찾음', '건'),
+  failed: failure('보내기 실패', '건'),
+};
+
 const RATING_PROMPT_LABELS: CountLabels<RemindersSummary['ratingPrompts']> = {
   due: count('보낼 차례', '건'),
   failed: failure('보내기 실패', '건'),
@@ -292,6 +297,10 @@ const REMINDERS_GROUPS: Groups<RemindersSummary> = {
   optionRefunds: {
     title: '옵션 환불 신청',
     read: (value) => countParts(value, OPTION_REFUND_LABELS),
+  },
+  missedAlerts: {
+    title: '빠진 예약 알림',
+    read: (value) => countParts(value, MISSED_ALERT_LABELS),
   },
   ratingPrompts: { title: '별점 묻기', read: (value) => countParts(value, RATING_PROMPT_LABELS) },
   visitPrompts: {
