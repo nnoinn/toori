@@ -124,7 +124,7 @@ afterEach(() => {
 describe('eraseWithdrawnAccounts', () => {
   it('30일 전까지 탈퇴한 기록마다 같은 사람 표시를 채우고 개인정보를 지우고, 원장님 파일은 버킷별로 지운다', async () => {
     state.due = [CUSTOMER, OWNER];
-    expect(await eraseWithdrawnAccounts(db, NOW, deps)).toEqual({
+    expect(await eraseWithdrawnAccounts(db, NOW, { deps })).toEqual({
       erased: 2,
       failed: 0,
       filesFailed: 0,
@@ -149,7 +149,7 @@ describe('eraseWithdrawnAccounts', () => {
   it('그 사이 되살렸거나 이미 지운 기록은 건너뛰고 세지 않는다. 이메일이 없으면 같은 사람 표시는 채우지 않는다', async () => {
     state.due = [CUSTOMER, OWNER];
     state.locked = new Map([['w-o', { email: null }]]);
-    expect(await eraseWithdrawnAccounts(db, NOW, deps)).toMatchObject({ erased: 1, failed: 0 });
+    expect(await eraseWithdrawnAccounts(db, NOW, { deps })).toMatchObject({ erased: 1, failed: 0 });
     expect(state.calls).toEqual([
       ['eraseOwnerData', { withdrawalId: 'w-o', ownerId: 'owner-1', now: NOW }],
     ]);
@@ -158,7 +158,7 @@ describe('eraseWithdrawnAccounts', () => {
   it('한 건이 실패하면 그 건만 되돌리고 나머지는 지운다. 로그에는 오류 이름만 남긴다', async () => {
     state.due = [CUSTOMER, OWNER];
     state.failErase = 'w-c';
-    expect(await eraseWithdrawnAccounts(db, NOW, deps)).toMatchObject({ erased: 1, failed: 1 });
+    expect(await eraseWithdrawnAccounts(db, NOW, { deps })).toMatchObject({ erased: 1, failed: 1 });
     expect(state.rolledBack).toBe(1);
     expect(console.error).toHaveBeenCalledWith(
       '[withdrawal-erase] 개인정보 지우기 실패:',
@@ -173,7 +173,7 @@ describe('eraseWithdrawnAccounts', () => {
   it('파일을 지우지 못하면 개인정보 지우기는 끝난 것으로 세고 지우지 못한 파일 수만 남긴다', async () => {
     state.due = [OWNER];
     removeFailures = 1;
-    expect(await eraseWithdrawnAccounts(db, NOW, deps)).toMatchObject({
+    expect(await eraseWithdrawnAccounts(db, NOW, { deps })).toMatchObject({
       erased: 1,
       filesFailed: 2,
     });
@@ -188,11 +188,41 @@ describe('eraseWithdrawnAccounts', () => {
       if (result instanceof Error) throw result;
       return result;
     };
-    expect(await eraseWithdrawnAccounts(db, NOW, deps)).toMatchObject({
+    expect(await eraseWithdrawnAccounts(db, NOW, { deps })).toMatchObject({
       forgotten: 1,
       forgetFailed: 2,
     });
     expect(deleted).toEqual(['user-a', 'user-b', 'user-c']);
     expect(state.calls).toEqual([['forgetProfileEmail', 'user-a']]);
+  });
+
+  /** 앞에서 count번만 시간이 남아 있다 */
+  const timeFor = (count: number) => {
+    let left = count;
+    return () => left-- > 0;
+  };
+
+  it('시간이 다 되면 하던 한 건까지만 지우고, 미룬 수를 남긴다. 남은 것은 다음 날 이어서 한다(#1023 서-9)', async () => {
+    state.due = [CUSTOMER, OWNER];
+    state.toForget = [{ userId: 'user-a' }];
+    expect(await eraseWithdrawnAccounts(db, NOW, { deps, hasTime: timeFor(1) })).toMatchObject({
+      erased: 1,
+      forgotten: 0,
+      postponed: 1,
+    });
+    expect(state.calls).toEqual([
+      ['fillIdentityHash', 'user-c', 64],
+      ['eraseCustomerData', { withdrawalId: 'w-c', customerId: 'customer-1', now: NOW }],
+    ]);
+    expect(deleted).toEqual([]);
+
+    // 개인정보는 모두 지웠고 로그인 정보를 지우다 시간이 다 됐다
+    state.due = [];
+    state.toForget = [{ userId: 'user-a' }, { userId: 'user-b' }, { userId: 'user-c' }];
+    expect(await eraseWithdrawnAccounts(db, NOW, { deps, hasTime: timeFor(1) })).toMatchObject({
+      forgotten: 1,
+      postponed: 2,
+    });
+    expect(deleted).toEqual(['user-a']);
   });
 });
