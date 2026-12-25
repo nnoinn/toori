@@ -29,6 +29,7 @@ Claude는 코드를 만들거나 고칠 때 이 문서를 따른다. 1장은 정
 - **화면을 새로 읽을 때는 `useRefresh`(`src/components/ui/use-refresh.ts`)를 쓴다(12/25).** `router.refresh()`를 직접 부르면 가끔 닫은 창이 화면에 남는다(ERR-07). `npm test`의 `tests/config/refresh.test.ts`가 막는다
   - 창을 닫고 읽을 때: `setOpen(false); void refresh();`. `startTransition` 안에서는 `await refresh()`로 기다려야 새 화면이 올 때까지 버튼이 잠겨 있다
   - 화면이 스스로 읽을 때(시각이 됨 등): `void refresh({ waitForOpen: true })`. 열려 있는 창이 닫힌 뒤에 읽는다
+  - 서버 함수 안에서 부르는 `refresh()`·`revalidatePath()`(`next/cache`)는 그대로 쓴다. 결과와 새 화면이 같이 와서 창이 흐려지는 동안 바뀌지 않는다(운영자 승인 창을 728번 재서 0번). 화면에서는 그 서버 함수를 `startTransition(async () => …)` 안에서 기다린 뒤에 창을 닫는다
   - 하루 종일 열어 두는 화면은 `<AutoRefresh />`(`src/components/ui/auto-refresh.tsx`)를 화면에 한 번 둔다. 새 알림이 왔을 때, 다른 탭에서 돌아왔을 때, 5분마다 읽는다(지금은 원장님 대시보드와 예약 현황, STATUS-06)
 - 화면 틀에 덧붙는 것(공지 띠, 첫 안내처럼 없어도 화면을 쓸 수 있는 것)은 `optionalRead`(`src/lib/optional-read.ts`)로 읽어서, 실패해도 그것만 빠지게 한다
 - 이미지는 `next/image`로 표시한다
