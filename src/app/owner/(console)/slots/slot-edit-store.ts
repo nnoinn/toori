@@ -190,7 +190,6 @@ export async function updateSlotInDb(
         .where(and(eq(slots.id, slotId), ownSlots(scope)))
         .for('update');
       if (!before) return failWith('SLOT_NOT_FOUND');
-      if (slotEditedByOther(before, input)) return failWith('EDITED_BY_OTHER');
       const [row] = await tx
         .update(slots)
         .set({ ...values, ...(plan ?? { status: 'published' }) })

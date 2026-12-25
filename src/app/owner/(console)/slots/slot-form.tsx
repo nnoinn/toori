@@ -125,7 +125,7 @@ export function SlotForm(props: SlotFormProps) {
   const [stale, setStale] = useState<SlotEditTarget | null>(null);
   if (stale && props.edit !== stale) {
     setStale(null);
-    setReloads(reloads + 1);
+    setReloads(reloads);
   }
   return (
     <SlotFormBody
