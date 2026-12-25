@@ -32,7 +32,7 @@ test('원장님이 보낸 문의에서 보낸 사람을 누르면 회원 상세�
   const [inquiry] = await withDb(
     (sql) => sql<{ id: string }[]>`
       insert into inquiries (owner_id, category, body)
-      values (${owner.id}, 'etc', '회원 상세 E2E 문의') returning id`,
+      values (${owner.id}, 'other', '회원 상세 E2E 문의') returning id`,
   );
 
   try {
