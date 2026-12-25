@@ -5,11 +5,11 @@ import Link from 'next/link';
 import { unstable_rethrow, useRouter } from 'next/navigation';
 
 import { Button, buttonVariants } from '@/components/ui/button';
+import { useServerClock } from '@/lib/server-clock';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 import { holdSlot } from '@/server/payments/checkout';
 
 import { checkoutPath } from '../../../checkout-path';
-import { useServerClock } from '../../../server-clock';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
 import { availabilityAt, reserveAction } from './reserve-rules';
 import type { SlotAvailability } from './types';
