@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { formatWon } from '@/lib/format';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 import { OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
@@ -38,7 +38,7 @@ export function OptionRefundAction({
   /** 돌려줄 수 있는 예약인지. 노쇼로 처리됐으면 false */
   canRefund: boolean;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const fieldId = useId();
   const [open, setOpen] = useState(false);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
@@ -71,7 +71,7 @@ export function OptionRefundAction({
           return;
         }
         setOpen(false);
-        router.refresh();
+        await refresh();
       } catch {
         setError(RESULT_UNKNOWN_MESSAGE);
       }

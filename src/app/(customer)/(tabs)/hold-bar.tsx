@@ -11,7 +11,7 @@ import {
   useTransition,
 } from 'react';
 import Link from 'next/link';
-import { unstable_rethrow, usePathname, useRouter } from 'next/navigation';
+import { unstable_rethrow, usePathname } from 'next/navigation';
 import { Timer } from 'lucide-react';
 
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -25,6 +25,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { getMyActiveHold, releaseHold } from '@/server/payments/checkout';
 import type { ActiveHold } from '@/server/payments/types';
 
@@ -278,7 +279,7 @@ function HoldReleaseDialog({
   onOpenChange: (open: boolean) => void;
   onReleased: () => void;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -300,7 +301,7 @@ function HoldReleaseDialog({
       }
       onOpenChange(false);
       onReleased();
-      router.refresh();
+      await refresh();
     });
   }
 

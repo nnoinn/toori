@@ -6,10 +6,11 @@
 // 다시 열기는 reopenOwnerFaultSameTime(강규민 reopenSameTimeAfterOwnerFault)이 한 번만 한다.
 
 import { useState, useTransition } from 'react';
-import { unstable_rethrow, useRouter } from 'next/navigation';
+import { unstable_rethrow } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useRefresh } from '@/components/ui/use-refresh';
 
 import { reopenOwnerFaultSameTime } from '../actions';
 import {
@@ -112,9 +113,9 @@ export function SameTimeReopenPanel({
   counts: ReopenCounts;
   onClose: () => void;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   // 열었으면 예약 상세의 [다시 열기] 카드가 사라지게 다시 받는다
-  const { pending, done, message, reopen } = useReopen(reservationId, () => router.refresh());
+  const { pending, done, message, reopen } = useReopen(reservationId, () => void refresh());
 
   return (
     <section aria-label={REOPEN_TITLE} className="flex flex-col gap-3 rounded-md border p-4">

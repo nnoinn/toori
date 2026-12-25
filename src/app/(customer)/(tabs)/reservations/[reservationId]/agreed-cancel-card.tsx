@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useState, useTransition } from 'react';
 import Link from 'next/link';
-import { unstable_rethrow, useRouter } from 'next/navigation';
+import { unstable_rethrow } from 'next/navigation';
 import { ExternalLink, MessageCircle } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { pausableButton } from '@/app/(customer)/pause-button';
 import { KAKAO_CHANNEL_URL } from '@/lib/site';
 import { respondAgreedCancel } from '@/server/refunds/agreed-cancel';
@@ -61,7 +62,7 @@ export function AgreedCancelCard({
   /** 서비스 점검 중 [동의하고 취소할게요] 자리에 보일 문구(getPaymentPauseLabel). 막지 않으면 null */
   paymentPauseLabel: string | null;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [blocked, setBlocked] = useState(false);
@@ -96,7 +97,7 @@ export function AgreedCancelCard({
     if (pending) return;
     setConfirmOpen(false);
     // 취소했으면 상세를 새로 읽어 취소 표시와 환불 내역을 보여준다
-    if (done) router.refresh();
+    if (done) void refresh();
   }
 
   if (declined) {
