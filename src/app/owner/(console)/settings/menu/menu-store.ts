@@ -49,6 +49,15 @@ export async function selectShopCategory(
   return row ? (row.category as ShopCategory) : null;
 }
 
+/** 그 샵 원장님의 계정 id(owners.id). 매니저가 부른 AI 사진 읽기도 이 원장님의 한도로 센다 */
+export async function selectShopOwnerId(
+  db: Pick<Db, 'select'>,
+  shopId: string,
+): Promise<string | null> {
+  const [row] = await db.select({ ownerId: shops.ownerId }).from(shops).where(eq(shops.id, shopId));
+  return row?.ownerId ?? null;
+}
+
 /** 샵의 메뉴. 보이는 메뉴를 순서대로 먼저, 숨긴 메뉴는 뒤에 */
 export async function selectMenus(db: Pick<Db, 'select'>, shopId: string): Promise<MenuItem[]> {
   const rows = await db
