@@ -18,7 +18,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Price } from '@/components/ui/price';
-import { useRefresh } from '@/components/ui/use-refresh';
 import { formatWon } from '@/lib/format';
 import { calcSalePrice, type DiscountRate } from '@/server/policy';
 
@@ -40,7 +39,6 @@ export function EditWindowDialog({
   onDone: () => void;
 }) {
   const [pending, startTransition] = useTransition();
-  const refresh = useRefresh();
   // 다른 사람이 먼저 바꿔서 막혔는지. 그러면 화면의 할인율이 예전 값이라 창을 닫을 때 다시 읽는다
   const [stale, setStale] = useState(false);
 
@@ -48,7 +46,6 @@ export function EditWindowDialog({
     onDone();
     if (!stale) return;
     setStale(false);
-    void refresh();
   }
 
   return (
