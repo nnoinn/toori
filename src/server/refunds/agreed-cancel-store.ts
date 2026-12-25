@@ -213,6 +213,7 @@ export async function declineAgreedCancelRequest(
 
 /**
  * 5분마다 도는 작업: 만료 시각이 지난 '답 기다림' 요청을 '만료'로 바꾸고, 바꾼 요청(원장님 알림용)을 돌려준다.
+ * 그사이 예약이 바뀐 요청은 두고 closeChangedRequests가 '끝남'으로 바꾼다(취소된 예약에 만료 알림이 가지 않게).
  * 한 번에 limit개까지(오래된 것부터). 남은 것은 다음 실행이 바꾼다
  */
 export async function expireDueRequests(
@@ -226,6 +227,7 @@ export async function expireDueRequests(
       and(
         eq(agreedCancelRequests.status, 'requested'),
         lte(agreedCancelRequests.expiresAt, input.now),
+        reservationStillTarget,
       ),
     )
     .orderBy(agreedCancelRequests.expiresAt)
