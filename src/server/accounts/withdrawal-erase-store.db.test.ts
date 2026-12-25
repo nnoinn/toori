@@ -1,7 +1,7 @@
 // 탈퇴 30일 뒤 개인정보 지우기 저장과 조회(#154 본문 4장, 0023)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 차례와 실패 처리는 withdrawal-erase.test.ts가 본다.
 
-import { and, asc, eq, gte } from 'drizzle-orm';
+import { and, asc, eq, gte, sql } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import {
@@ -30,6 +30,7 @@ import {
   forgetProfileEmail,
   lockDueWithdrawal,
   readDueWithdrawals,
+  readLeftoverShopFiles,
   readProfilesToForget,
 } from './withdrawal-erase-store';
 
@@ -301,6 +302,52 @@ describeDb('탈퇴 30일 뒤 개인정보 지우기 저장 (실제 DB)', () => {
           photoPath: photoOf(other.shopId, 'c'),
         },
       ]);
+    });
+  });
+
+  it('전에 개인정보를 지운 샵의 폴더에 남은 사진 파일만 읽는다. 되살린 샵, 아직 안 지운 샵, 오늘 지운 샵, 탈퇴하지 않은 샵의 파일은 읽지 않는다(#1023 서-11)', async () => {
+    await withRollback(async (tx) => {
+      const erased = await withdrawOwner(tx, daysAgo(40));
+      const today = await withdrawOwner(tx, daysAgo(30));
+      const waiting = await withdrawOwner(tx, daysAgo(10));
+      const restored = await withdrawOwner(tx, daysAgo(40));
+      const open = await createTestShop(tx, { status: 'approved' });
+      const end = (
+        { withdrawalId }: { withdrawalId: string },
+        set: { erasedAt: Date } | { restoredAt: Date },
+      ) => tx.update(accountWithdrawals).set(set).where(eq(accountWithdrawals.id, withdrawalId));
+      await end(erased, { erasedAt: daysAgo(1) });
+      await end(today, { erasedAt: NOW });
+      await end(restored, { restoredAt: daysAgo(35) });
+      await tx.update(shops).set({ status: 'approved' }).where(eq(shops.id, restored.shopId));
+
+      // 테스트 DB에는 Storage 표가 없어서 쓰는 칸만 만들고, 끝나면 같이 되돌린다
+      await tx.execute(sql`create schema if not exists storage`);
+      await tx.execute(
+        sql`create table if not exists storage.objects (bucket_id text, name text, created_at timestamptz)`,
+      );
+      const designerPhoto = `${erased.shopId}/designers/d-1/me.png`;
+      const files: [bucket: string, name: string][] = [
+        ['shop-images', `${erased.shopId}/main.jpg`],
+        ['shop-images', designerPhoto],
+        ['business-docs', `${erased.shopId}/doc.jpg`],
+        ['shop-images', `misc/${erased.shopId}/guide.jpg`],
+        ...[today, waiting, restored, open].map((shop): [string, string] => [
+          'shop-images',
+          `${shop.shopId}/main.jpg`,
+        ]),
+      ];
+      for (const [bucket, name] of files) {
+        await tx.execute(
+          sql`insert into storage.objects (bucket_id, name, created_at) values (${bucket}, ${name}, now())`,
+        );
+      }
+
+      const names = files.map(([, name]) => name);
+      const leftover = await readLeftoverShopFiles(tx, { erasedBefore: NOW });
+      expect(leftover.filter((path) => names.includes(path)).sort()).toEqual(
+        [designerPhoto, `${erased.shopId}/main.jpg`].sort(),
+      );
     });
   });
 
