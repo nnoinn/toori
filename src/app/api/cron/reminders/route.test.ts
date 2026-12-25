@@ -4,6 +4,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PUSH_QUEUE_CRON_SECONDS } from '@/server/policy/notifications';
+
 const NOW = new Date('2026-11-12T04:00:00.000Z');
 const SUMMARY = { due: 3, failed: 1 };
 const SWEEP = { expired: 2, closed: 1, failed: 0 };
@@ -11,6 +13,7 @@ const OPTION_REFUNDS = { due: 2, escalated: 1, skipped: 1, failed: 0, notifyFail
 const RATINGS = { due: 4, failed: 0 };
 const MISSED = { due: 1, failed: 0 };
 const VISIT_PROMPTS = { due: 2, failed: 0 };
+const PUSH_QUEUE = { sent: 5, failed: 1, quiet: 0, left: 0 };
 const AUTO_VISITS = { due: 3, recorded: 2, skipped: 1, failed: 0 };
 const state = vi.hoisted(() => ({
   send: vi.fn(),
@@ -21,6 +24,7 @@ const state = vi.hoisted(() => ({
   missed: vi.fn(),
   prompt: vi.fn(),
   auto: vi.fn(),
+  push: vi.fn(),
   order: [] as string[],
 }));
 
@@ -53,6 +57,7 @@ const catchUp = vi.hoisted(() => vi.fn());
 vi.mock('@/server/cron/catch-up', () => ({ catchUpPausedJob: catchUp }));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/server/notifications', () => ({
+  drainPushQueue: state.push,
   sendDueReminders: state.send,
   sendMissedBookingAlerts: state.missed,
   sendRatingPrompts: state.rate,
@@ -93,6 +98,7 @@ beforeEach(() => {
     ['send', SUMMARY],
     ['rate', RATINGS],
     ['prompt', VISIT_PROMPTS],
+    ['push', PUSH_QUEUE],
   ] as const) {
     state[name].mockReset();
     state[name].mockImplementation(async () => {
@@ -121,7 +127,9 @@ describe('POST /api/cron/reminders', () => {
       visitPrompts: VISIT_PROMPTS,
       autoVisits: AUTO_VISITS,
       missedAlerts: MISSED,
+      pushQueue: PUSH_QUEUE,
     });
+    expect(state.push).toHaveBeenCalledWith('db', NOW, { hasTime: expect.any(Function) });
     expect(state.send).toHaveBeenCalledWith('db', NOW, { missedUntil: null });
     expect(state.missed).toHaveBeenCalledWith('db', NOW);
     expect(state.sweep).toHaveBeenCalledWith('db', NOW);
@@ -144,6 +152,7 @@ describe('POST /api/cron/reminders', () => {
       'send',
       'rate',
       'prompt',
+      'push',
     ]);
   });
 
@@ -162,6 +171,16 @@ describe('POST /api/cron/reminders', () => {
   });
 });
 
+it(`차례를 기다리는 푸시는 작업을 시작하고 ${PUSH_QUEUE_CRON_SECONDS}초가 지나면 더 꺼내지 않는다(#1023 서-18)`, async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(5_000);
+  await POST(request('Bearer cron-secret-test'));
+  const { hasTime } = state.push.mock.calls[0][2] as { hasTime: () => boolean };
+  clock.mockReturnValue(5_000 + PUSH_QUEUE_CRON_SECONDS * 1000 - 1);
+  expect(hasTime()).toBe(true);
+  clock.mockReturnValue(5_000 + PUSH_QUEUE_CRON_SECONDS * 1000);
+  expect(hasTime()).toBe(false);
+});
+
 describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
   const RESULTS = {
     agreedCancels: SWEEP,
@@ -171,8 +190,19 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
     ratingPrompts: RATINGS,
     visitPrompts: VISIT_PROMPTS,
     missedAlerts: MISSED,
+    pushQueue: PUSH_QUEUE,
   };
-  const ALL = ['sync', 'sweep', 'escalate', 'auto', 'missed', 'send', 'rate', 'prompt'] as const;
+  const ALL = [
+    'sync',
+    'sweep',
+    'escalate',
+    'auto',
+    'missed',
+    'send',
+    'rate',
+    'prompt',
+    'push',
+  ] as const;
   const FAILED = { stepError: 'Error: read failed' };
 
   it.each([
@@ -183,7 +213,8 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
     ['예약 리마인드', 'send', 'reminders'],
     ['별점 묻기', 'rate', 'ratingPrompts'],
     ['방문 처리 알림', 'prompt', 'visitPrompts'],
-  ] as const)('%s만 실패하면 나머지 여섯 가지는 하고 실패로 남긴다', async (_, name, key) => {
+    ['여러 사람에게 보내는 푸시', 'push', 'pushQueue'],
+  ] as const)('%s만 실패하면 나머지 일곱 가지는 하고 실패로 남긴다', async (_, name, key) => {
     state[name].mockRejectedValueOnce(new Error('read failed'));
     await expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
       message: `${key} Error: read failed`,
@@ -198,7 +229,7 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
       summary: { ...RESULTS, agreedCancels: FAILED, optionRefunds: FAILED },
     });
     expect(state.sync).toHaveBeenCalledTimes(1);
-    expect(state.order).toEqual(['auto', 'missed', 'send', 'rate', 'prompt']);
+    expect(state.order).toEqual(['auto', 'missed', 'send', 'rate', 'prompt', 'push']);
   });
 
   it('지난 실행을 읽지 못하면 예약 리마인드만 쉰다(점검 중에 때가 지난 것을 보내지 않는다)', async () => {

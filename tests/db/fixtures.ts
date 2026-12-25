@@ -34,6 +34,14 @@ export async function createTestUser(tx: TestTx) {
   return userId;
 }
 
+/** 로그인 정보와 profiles를 count명만큼 한 번에 만든다. 받을 사람이 많은 알림 테스트에 쓴다(NOTI-23) */
+export async function createTestUsers(tx: TestTx, count: number): Promise<string[]> {
+  const ids = Array.from({ length: count }, () => crypto.randomUUID());
+  await tx.insert(authUsers).values(ids.map((id) => ({ id })));
+  await tx.insert(profiles).values(ids.map((id) => ({ id, email: `${id}@test.invalid` })));
+  return ids;
+}
+
 /** 고객 계정. 홀딩·예약 테스트에 쓴다 */
 export async function createTestCustomer(tx: TestTx) {
   const userId = await createTestUser(tx);

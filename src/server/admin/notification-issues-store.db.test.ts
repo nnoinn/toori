@@ -6,7 +6,7 @@ import { afterAll, expect, it } from 'vitest';
 
 import type { getDb } from '@/db';
 import { notifications } from '@/db/schema';
-import { sendingMark } from '@/server/notifications/push-sending';
+import { queuedMark, sendingMark } from '@/server/notifications/push-sending';
 
 import { createTestUser } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
@@ -117,6 +117,31 @@ describeDb('운영자 알림 종 (실제 DB)', () => {
       );
       expect(ids).toContain(stopped);
       expect(ids).not.toContain(sending);
+      const after = await countNotificationIssues(db, NOW);
+      expect(after.failed - before.failed).toBe(1);
+    });
+  });
+
+  it('푸시 차례를 기다리는 알림은 세지도 보여 주지도 않고, 1시간이 지나도 보내지 못했으면 보내지 못함에 넣는다(#1023 서-18)', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const userId = await createTestUser(tx);
+      const before = await countNotificationIssues(db, NOW);
+      const add = async (queuedMsAgo: number, title: string) => {
+        const id = await addNotification(tx, { userId, status: 'failed', minutesAgo: 1, title });
+        await tx
+          .update(notifications)
+          .set({ error: queuedMark(new Date(NOW.getTime() - queuedMsAgo)) })
+          .where(eq(notifications.id, id));
+        return id;
+      };
+      const waiting = await add(60 * MINUTE - 1, '차례를 기다리는 중');
+      const late = await add(60 * MINUTE, '밀림');
+      const ids = (await selectRecentNotificationIssues(db, { now: NOW, limit: 50 })).map(
+        (item) => item.notificationId,
+      );
+      expect(ids).toContain(late);
+      expect(ids).not.toContain(waiting);
       const after = await countNotificationIssues(db, NOW);
       expect(after.failed - before.failed).toBe(1);
     });

@@ -123,7 +123,7 @@ describe('runSteps', () => {
     });
   });
 
-  it('모든 일이 끝나지 않아도 일곱 가지를 모두 시작하고(마지막 일도 42초에), 작업 시간(60초) 안에 끝낸다', async () => {
+  it('모든 일이 끝나지 않아도 여덟 가지를 모두 시작하고(마지막 일도 42초에), 작업 시간(60초) 안에 끝낸다', async () => {
     const begin = Date.now();
     const started: string[] = [];
     let lastStart = 0;
@@ -132,7 +132,7 @@ describe('runSteps', () => {
       lastStart = (Date.now() - begin) / 1000;
       return never();
     };
-    const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+    const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
     const { seconds } = await settle(
       runSteps(Object.fromEntries(names.map((name) => [name, stuck(name)]))),
     );

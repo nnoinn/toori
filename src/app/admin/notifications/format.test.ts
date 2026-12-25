@@ -24,6 +24,12 @@ describe('알림 확인 주소와 문구', () => {
     expect(labelPushErrors('sending:2026-12-25T06:00:00.000Z')).toBe(
       '보내다 멈춤(받았을 수도 있음)',
     );
+    expect(labelPushErrors('queued:2026-12-25T06:00:00.000Z')).toBe(
+      '차례를 기다리다 아직 보내지 못함',
+    );
+    expect(labelPushErrors('quiet_hours')).toBe('밤 9시가 지나 광고성 푸시를 보내지 않음');
+    expect(labelPushErrors('no_device')).toBe('보내기 전에 푸시를 끔');
+    expect(labelPushErrors('error')).toBe('보내다 오류');
     expect(labelPushErrors(null)).toBe('-');
   });
 });

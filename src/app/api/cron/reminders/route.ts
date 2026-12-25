@@ -19,10 +19,12 @@ import { runCronJob } from '@/server/cron/run-job';
 import { runSteps } from '@/server/cron/steps';
 import type { RemindersSummary } from '@/server/cron/summaries';
 import {
+  drainPushQueue,
   sendDueReminders,
   sendMissedBookingAlerts,
   sendRatingPrompts,
 } from '@/server/notifications';
+import { PUSH_QUEUE_CRON_SECONDS } from '@/server/policy/notifications';
 import {
   escalateDueOptionRefunds,
   sweepAgreedCancelRequests,
@@ -56,6 +58,7 @@ export async function POST(request: Request) {
 function runReminderSteps(db: ReturnType<typeof getDb>, now: Date): Promise<RemindersSummary> {
   // 답 기한이 지난 것을 정리하기 전에, 점검으로 막힌 시간만큼 기한을 늦춘다(A-117). 두 일이 같이 기다리고 한 번만 한다.
   // 늦추지 못했으면 두 일도 하지 않는다. 아직 답할 시간이 남은 요청을 끝내 버릴 수 있다
+  const started = performance.now();
   let synced: Promise<unknown> | undefined;
   const deadlinesSynced = () => (synced ??= syncAnswerDeadlines(db));
   return runSteps<RemindersSummary>({
@@ -77,5 +80,10 @@ function runReminderSteps(db: ReturnType<typeof getDb>, now: Date): Promise<Remi
     },
     ratingPrompts: () => sendRatingPrompts(db, now),
     visitPrompts: () => sendVisitPrompts(db, now),
+    // 여러 사람에게 보내는 알림의 남은 푸시. 많으면 오래 걸려서 맨 뒤에 하고, 다 못 보내면 다음 실행이 이어서 보낸다
+    pushQueue: () =>
+      drainPushQueue(db, now, {
+        hasTime: () => performance.now() - started < PUSH_QUEUE_CRON_SECONDS * 1000,
+      }),
   });
 }
