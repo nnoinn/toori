@@ -2,7 +2,6 @@
 
 import { useId, useRef, useState, useTransition } from 'react';
 import Image from 'next/image';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -16,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Switch } from '@/components/ui/switch';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { AdPlacement } from '@/db/schema/ads';
 import { addHours } from '@/lib/time';
 import { cn } from '@/lib/utils';
@@ -73,7 +73,7 @@ export function EditAdAction({ ad }: { ad: AdFormValues }) {
 }
 
 function AdFormAction({ ad }: { ad?: AdFormValues }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const ids = {
     placement: useId(),
     image: useId(),
@@ -179,7 +179,7 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
           return;
         }
         setOpen(false);
-        router.refresh();
+        await refresh();
       } catch {
         setError('저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
       }

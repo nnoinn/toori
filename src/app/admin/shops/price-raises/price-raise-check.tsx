@@ -1,7 +1,6 @@
 'use client';
 
 import { useId, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { markPriceRaiseChecked } from '@/server/admin/price-raises';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 
@@ -29,7 +29,7 @@ export function PriceRaiseCheck({
   shopName: string;
   seenAt: string;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const memoId = useId();
   const [open, setOpen] = useState(false);
   const [memo, setMemo] = useState('');
@@ -47,7 +47,7 @@ export function PriceRaiseCheck({
         }
         setOpen(false);
         setMemo('');
-        router.refresh();
+        await refresh();
       } catch {
         setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
       }

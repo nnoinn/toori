@@ -8,7 +8,6 @@
 // 창을 닫은 뒤에도 결제가 끝날 때까지 그 시간대 줄에 같은 안내가 남는다(dashboard-rows.tsx WindowRow).
 
 import { useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -18,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { SlotCloseReason } from '@/db/schema/slots';
 import { formatEndTime, formatKst } from '@/lib/time';
 import { closeSlotWindow } from '@/server/slot-windows/actions';
@@ -72,7 +72,7 @@ function CloseWindowForm({
   startTransition: React.TransitionStartFunction;
   onDone: () => void;
 }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [reason, setReason] = useState<SlotCloseReason | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   // 마감했는데 손님이 결제 중이라 남긴 칸이 있으면 그 안내
@@ -87,13 +87,10 @@ function CloseWindowForm({
         setMessage(result.error.message);
         return;
       }
-      router.refresh();
       const notice = keptSlotsNotice(result.data.keptSlots);
-      if (notice) {
-        setKeptNotice(notice);
-        return;
-      }
-      onDone();
+      if (notice) setKeptNotice(notice);
+      else onDone();
+      await refresh();
     });
   }
 

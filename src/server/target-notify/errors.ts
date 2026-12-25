@@ -34,6 +34,10 @@ export const TARGET_NOTIFY_ERRORS = {
   QUIET_HOURS: '광고성 알림은 밤 9시~아침 8시에 보낼 수 없어요. 아침 8시 뒤에 보내 주세요',
   /** 확인한 뒤 받을 사람 수가 바뀌었다(보내기 직전에 다시 센다) */
   COUNT_CHANGED: '그사이 받을 사람 수가 바뀌었어요. 다시 확인하고 보내 주세요',
+  /** 화면이 보내기 번호(sendId)를 주지 않았다(배포 전에 열어 둔 화면) */
+  SEND_ID_INVALID: '화면이 오래됐어요. 새로 고친 뒤 다시 보내 주세요',
+  /** 같은 보내기 번호로 이미 보냈다(두 번 누름, 연결이 끊긴 뒤 다시 누름) */
+  ALREADY_SENT: '이미 보낸 알림이에요. 다시 보내지 않았어요',
 } as const;
 
 export type TargetNotifyErrorCode = keyof typeof TARGET_NOTIFY_ERRORS;

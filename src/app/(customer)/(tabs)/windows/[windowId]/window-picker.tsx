@@ -12,16 +12,17 @@ import { SlotBadges } from '@/components/ui/slot-badge';
 import { DesignerNameButton } from '@/features/designer-profile/designer-name-button';
 import type { DesignerProfile } from '@/features/designer-profile/types';
 import { startEndText, windowRangeText } from '@/features/map/slot-list/window-range';
+import { useServerClock } from '@/lib/server-clock';
 import { formatKst, formatKstTime } from '@/lib/time';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 import { getSlotTimeFlags } from '@/server/policy';
 import type { SlotWindowDetail } from '@/server/slot-windows';
 import { holdWindowSlot } from '@/server/slot-windows/actions';
-import { useServerClock } from '../../../server-clock';
 import { StartCountdown } from '../../../start-countdown';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
 
 import { MenuName } from '@/components/ui/menu-name';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { formatDuration } from '@/lib/format';
 import { RefundPolicyDetails } from '@/features/slot-detail/detail-parts';
 import { EXTRA_OPTIONS_HINT } from '../../slots/[slotId]/extra-options';
@@ -72,6 +73,7 @@ export function WindowPicker({
   holdPauseLabel: string | null;
 }) {
   const router = useRouter();
+  const refresh = useRefresh();
   // 시작 시각은 분 단위라서 분이 바뀔 때만 다시 센다
   const minute = useServerClock(window.serverNow, (now) => Math.floor(now.getTime() / MINUTE_MS));
   const menus = openMenusAt(window.menus, new Date(minute * MINUTE_MS));
@@ -148,12 +150,12 @@ export function WindowPicker({
         case 'TIME_TAKEN':
           // 그 시각은 이제 없다. 고른 시각을 비우고 남은 시각을 다시 불러온다
           setPick((current) => ({ ...current, startAt: null }));
-          router.refresh();
+          void refresh();
           break;
         case 'SLOT_NOT_AVAILABLE':
         case 'NEW_CUSTOMER_ONLY':
           // 시간대 상태가 바뀌었을 수 있다(마감, 시간이 지남 등). 화면을 다시 그린다(볼 수 없으면 404)
-          router.refresh();
+          void refresh();
           break;
       }
       showError(result.error.message);

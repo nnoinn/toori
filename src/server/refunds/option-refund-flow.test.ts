@@ -21,9 +21,14 @@ const state = vi.hoisted(() => ({
   finishError: null as Error | null,
   stale: [] as unknown[],
   staleReads: [] as unknown[],
+  counts: [] as unknown[],
 }));
 
-vi.mock('@/server/policy', () => ({ ORDER_SWEEP_BATCH: 20, STALE_CANCEL_MINUTES: 5 }));
+vi.mock('@/server/policy', () => ({
+  ORDER_SWEEP_BATCH: 20,
+  PAYMENTS_SWEEP_MINUTES: 10,
+  STALE_CANCEL_MINUTES: 5,
+}));
 vi.mock('@/server/payments/portone', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/server/payments/portone')>()),
   getPortOnePayment: async (paymentId: string) => {
@@ -58,12 +63,20 @@ vi.mock('./option-refund-store', () => ({
   },
   readStaleOptionRefunds: async (_db: unknown, input: unknown) => {
     state.staleReads.push(input);
-    return state.stale;
+    const { limit, offset = 0 } = input as { limit: number; offset?: number };
+    return state.stale.slice(offset, offset + limit);
   },
   finishOptionRefund: async (tx: unknown, input: unknown) => {
     state.steps.push(['finish', tx, input]);
     if (state.finishError) throw state.finishError;
     return state.finished;
+  },
+}));
+// 쌓인 수만 가짜로 주고, 이번에 볼 차례는 진짜 규칙(sweep-turn.ts)으로 정한다
+vi.mock('./sweep-turn-store', () => ({
+  countStaleRefunds: async (_db: unknown, input: unknown) => {
+    state.counts.push(input);
+    return state.stale.length;
   },
 }));
 vi.mock('@/server/notifications/alerts', () => ({
@@ -123,6 +136,7 @@ beforeEach(() => {
   state.finishError = null;
   state.stale = [];
   state.staleReads = [];
+  state.counts = [];
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -347,8 +361,23 @@ describe('sweepStaleOptionRefunds', () => {
   it('5분 넘은 진행 중 옵션 환불을 20건까지 읽는다', async () => {
     expect(await sweepStaleOptionRefunds(db, NOW)).toEqual({ checked: 0, finished: 0, left: 0 });
     expect(state.staleReads).toEqual([
-      { requestedBefore: new Date('2026-12-10T05:55:00.000Z'), limit: 20 },
+      { requestedBefore: new Date('2026-12-10T05:55:00.000Z'), limit: 20, offset: 0 },
     ]);
+    expect(state.counts).toEqual([
+      { reasons: ['option_skipped'], requestedBefore: new Date('2026-12-10T05:55:00.000Z') },
+    ]);
+  });
+
+  it('못 끝내는 옵션 환불이 20건 쌓여도 그 뒤의 것은 다음 실행이 본다(#1023 서-6)', async () => {
+    const ids = Array.from({ length: 21 }, (_, index) => `o${index + 1}`);
+    state.stale = ids.map((id) => stale(id, `pay-${id}`));
+    state.lookup = { ok: false, reason: 'unavailable' };
+    await sweepStaleOptionRefunds(db, NOW);
+    await sweepStaleOptionRefunds(db, new Date(NOW.getTime() + 10 * 60 * 1000));
+    const seen = (state.steps as [string, unknown][])
+      .filter(([name]) => name === 'lookup')
+      .map(([, id]) => id);
+    expect(new Set(seen)).toEqual(new Set(ids.map((id) => `pay-${id}`)));
   });
 
   it('취소 내역에 있으면 포트원을 다시 부르지 않고 끝내고, 처리 중이면 기다린다', async () => {

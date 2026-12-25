@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   EMPTY_OWNER_JOIN_FORM,
+  joinTitle,
+  ownerJoinStart,
   OWNER_AGREEMENT_ITEMS,
   OWNER_JOIN_FIELD_ORDER,
   type OwnerJoinForm,
@@ -156,6 +158,23 @@ describe('가입 화면의 처음 상태와 칸 순서', () => {
       privacy: false,
       payoutInfo: false,
     });
+  });
+
+  it('원장님 쪽 계정이 이미 있으면 이름·번호만 채워 두고 나머지는 비워 둔다(S-415, MEMBER-13)', () => {
+    expect(ownerJoinStart({ name: '김하늘', phone: '01000000000' })).toEqual({
+      ...EMPTY_OWNER_JOIN_FORM,
+      ownerName: '김하늘',
+      ownerPhone: '010-0000-0000',
+    });
+  });
+
+  it('처음 가입하는 원장님은 모든 칸이 비어 있다', () => {
+    expect(ownerJoinStart(null)).toEqual(EMPTY_OWNER_JOIN_FORM);
+  });
+
+  it('제목은 처음 가입이면 "원장님 가입·입점 신청", 이미 계정이 있으면 "내 샵 입점 신청"이다', () => {
+    expect(joinTitle(false)).toBe('원장님 가입·입점 신청');
+    expect(joinTitle(true)).toBe('내 샵 입점 신청');
   });
 
   it('처음 오류 칸을 찾는 순서에 입력 칸이 모두 한 번씩 있다', () => {

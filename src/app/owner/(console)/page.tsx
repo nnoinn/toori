@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 
+import { AutoRefresh } from '@/components/ui/auto-refresh';
 import { Card } from '@/components/ui/card';
 import { EmptyState, LoadingCards } from '@/components/ui/state';
 import { getDb } from '@/db';
@@ -48,6 +49,7 @@ export default function OwnerHomePage({ searchParams }: { searchParams: SearchPa
         <OwnerHomeContent searchParams={searchParams} />
       </Suspense>
       <JoinedNotice />
+      <AutoRefresh />
     </OwnerPage>
   );
 }

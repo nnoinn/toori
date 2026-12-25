@@ -14,6 +14,9 @@ export const SHOP_PROFILE_LIMITS = {
   description: 1000,
 } as const;
 
+/** 매니저의 업종 칸 아래와, 매니저가 업종을 바꿔 보냈을 때의 안내(MEMBER-22) */
+export const CATEGORY_OWNER_ONLY = '업종은 원장님만 바꿀 수 있어요';
+
 /** 업종 변경을 막는 매물이 있을 때 문구(10/29 결정, 확인 창과 서버 함수가 같이 쓴다) */
 export const CATEGORY_CHANGE_BLOCKED_MESSAGE =
   '판매 중이거나 예약된 매물이 있어서 업종을 바꿀 수 없어요. 판매 전 매물은 마감하고, 예약된 매물은 이용이 끝난 뒤 다시 시도해 주세요';

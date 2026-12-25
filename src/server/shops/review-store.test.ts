@@ -89,7 +89,7 @@ describeDb('입점 심사 (실제 DB)', () => {
       for (const status of ['approved', 'rejected'] as const) {
         const { shopId } = await createTestShop(tx, { status });
         const result = await reviewShop(tx, { shopId, adminId, decision: 'approve' });
-        expect(result.ok === false && result.error.code).toBe('INVALID_STATUS');
+        expect(result.ok === false && result.error.code).toBe('ALREADY_REVIEWED');
         expect((await shopRow(tx, shopId)).status).toBe(status);
         expect(await actionsFor(tx, shopId)).toEqual([]);
       }

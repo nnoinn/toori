@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorState } from '@/components/ui/state';
 import { getDb } from '@/db';
-import { ensureOwnerPage } from '@/server/auth';
+import { ensureManagerPage } from '@/server/auth';
 
 import { OwnerPage } from '../../owner-page';
 import { toHoursRows } from './shop-profile';
@@ -33,8 +33,8 @@ export default function ShopProfilePage() {
 }
 
 async function ShopProfileContent() {
-  // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
-  const auth = await ensureOwnerPage(PAGE_PATH);
+  // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다. 원장님·매니저만 연다(S-415)
+  const auth = await ensureManagerPage(PAGE_PATH);
   const now = new Date();
   const [profile, previewBase] = await Promise.all([
     selectShopProfile(getDb(), auth.shopId),
@@ -55,6 +55,7 @@ async function ShopProfileContent() {
         hours: toHoursRows(profile.businessHours),
       }}
       preview={{ base: previewBase, serverNow: now.toISOString() }}
+      canChangeCategory={auth.role === 'owner'}
     />
   );
 }

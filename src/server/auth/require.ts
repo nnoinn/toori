@@ -16,11 +16,18 @@ import 'server-only';
 import type { ShopActorRole } from '@/db/schema/members';
 import { fail, ok, type Result } from '@/lib/result';
 
-import { type CurrentAccount, getCurrentAccount } from './current-account';
+import {
+  checkCurrentAccount,
+  checkSessionUser,
+  type CurrentAccount,
+  type SessionUser,
+} from './current-account';
 
 /** 실패 코드와 화면 문구(#47 2장). 화면은 error.message를 그대로 보여주고, 코드로 버튼 등을 나눈다 */
 export const AUTH_ERRORS = {
   UNAUTHENTICATED: '로그인이 필요해요',
+  /** 로그인 서버가 답하지 않아 누구인지 확인하지 못했다(3-1 공-6). 로그인 화면으로 보내지 않는다. 거기서도 로그인할 수 없다 */
+  LOGIN_UNCHECKED: '지금 연결이 원활하지 않아요. 잠시 후 다시 시도해 주세요',
   WRONG_MODE_CUSTOMER: '고객 계정으로 바꿔서 이용해 주세요',
   WRONG_MODE_OWNER: '원장님 계정으로 들어와 주세요',
   NO_CUSTOMER_ACCOUNT: '약관 동의 후 이용할 수 있어요',
@@ -33,10 +40,31 @@ export const AUTH_ERRORS = {
   FORBIDDEN: '접근 권한이 없어요',
 } as const;
 
+/**
+ * 로그인한 사람이면 통과한다. 계정 종류와 역할은 부르는 함수가 이어서 본다(아래 require…()에 맞는 것이 없을 때만 쓴다).
+ * 로그인 안 했으면 UNAUTHENTICATED, 로그인 서버가 답하지 않았으면 LOGIN_UNCHECKED
+ */
+export async function requireAccount(): Promise<Result<CurrentAccount>> {
+  const { account, unchecked } = await checkCurrentAccount();
+  return account ? ok(account) : notSignedIn(unchecked);
+}
+
+/** 가입 전이라 계정(profiles)이 없을 수 있는 함수(가입·계정 전환)가 로그인 세션만 볼 때. 실패는 requireAccount와 같다 */
+export async function requireSessionUser(): Promise<Result<SessionUser>> {
+  const { user, unchecked } = await checkSessionUser();
+  return user ? ok(user) : notSignedIn(unchecked);
+}
+
+function notSignedIn(unchecked: boolean): Result<never> {
+  const code = unchecked ? 'LOGIN_UNCHECKED' : 'UNAUTHENTICATED';
+  return fail(code, AUTH_ERRORS[code]);
+}
+
 /** 고객 함수. 예약·결제는 이것만 통과한다 */
 export async function requireCustomer(): Promise<Result<{ userId: string; customerId: string }>> {
-  const account = await getCurrentAccount();
-  if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireAccount();
+  if (!signedIn.ok) return signedIn;
+  const account = signedIn.data;
   if (account.mode !== 'customer') return fail('WRONG_MODE', AUTH_ERRORS.WRONG_MODE_CUSTOMER);
   if (!account.customerId) return fail('NO_CUSTOMER_ACCOUNT', AUTH_ERRORS.NO_CUSTOMER_ACCOUNT);
   return ok({ userId: account.userId, customerId: account.customerId });
@@ -61,27 +89,27 @@ export type OwnerAccountAuth = { userId: string; ownerId: string } & (
  * 샵의 데이터를 읽거나 바꾸는 함수는 역할을 보는 다른 확인 함수를 쓴다
  */
 export async function requireOwnerAccount(): Promise<Result<OwnerAccountAuth>> {
-  return checkOwnerAccount(await getCurrentAccount());
+  return checkOwnerAccount(await requireAccount());
 }
 
 /** 원장님만 하는 함수(정산·계좌·사업자 정보·통계·초대·샵 탈퇴·원장님 사정 취소 등). 매니저·디자이너면 OWNER_ONLY */
 export async function requireOwner(): Promise<Result<OwnerAuth>> {
-  return ownerOnly(checkMember(await getCurrentAccount()));
+  return ownerOnly(checkMember(await requireAccount()));
 }
 
 /** 원장님만 하는 함수 중 특정 샵의 데이터를 다룰 때. 그 샵의 주인인지까지 확인한다 */
 export async function requireShopOwner(shopId: string): Promise<Result<OwnerAuth>> {
-  return ownerOnly(inShop(checkMember(await getCurrentAccount()), shopId));
+  return ownerOnly(inShop(checkMember(await requireAccount()), shopId));
 }
 
 /** 원장님·매니저가 하는 함수(샵 정보·메뉴·디자이너 목록 등). 디자이너면 MANAGER_ONLY */
 export async function requireManager(): Promise<Result<MemberAuth>> {
-  return managerOnly(checkMember(await getCurrentAccount()));
+  return managerOnly(checkMember(await requireAccount()));
 }
 
 /** 원장님·매니저가 하는 함수 중 특정 샵의 데이터를 다룰 때 */
 export async function requireShopManager(shopId: string): Promise<Result<MemberAuth>> {
-  return managerOnly(inShop(checkMember(await getCurrentAccount()), shopId));
+  return managerOnly(inShop(checkMember(await requireAccount()), shopId));
 }
 
 /**
@@ -89,18 +117,19 @@ export async function requireShopManager(shopId: string): Promise<Result<MemberA
  * 매물·예약을 읽거나 바꾸면 canHandleDesigner·ownDesignerCondition으로 한 번 더 확인한다
  */
 export async function requireMember(): Promise<Result<MemberAuth>> {
-  return checkMember(await getCurrentAccount());
+  return checkMember(await requireAccount());
 }
 
 /** 샵에 연결된 모두가 부르는 함수 중 특정 샵의 데이터를 다룰 때. 디자이너는 requireMember처럼 한 번 더 확인한다 */
 export async function requireShopMember(shopId: string): Promise<Result<MemberAuth>> {
-  return inShop(checkMember(await getCurrentAccount()), shopId);
+  return inShop(checkMember(await requireAccount()), shopId);
 }
 
 /** 운영자 함수. 계정 종류(모드)와 상관없이 profiles.is_admin으로 판단한다 */
 export async function requireAdmin(): Promise<Result<{ userId: string }>> {
-  const account = await getCurrentAccount();
-  if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+  const signedIn = await requireAccount();
+  if (!signedIn.ok) return signedIn;
+  const account = signedIn.data;
   // 운영자 입구(/admin/login)로 들어온 운영자 모드에서만 통과한다. 고객·원장님으로 들어와 있으면 운영자여도 막는다(#372 2장, AUTH-03)
   if (account.mode !== 'admin' || !account.isAdmin) {
     return fail('FORBIDDEN', AUTH_ERRORS.FORBIDDEN);
@@ -109,8 +138,9 @@ export async function requireAdmin(): Promise<Result<{ userId: string }>> {
 }
 
 /** 원장님 모드로 들어온 원장님 쪽 계정인지. 원장님 쪽 확인이 모두 이것부터 본다 */
-function checkOwnerAccount(account: CurrentAccount | null): Result<OwnerAccountAuth> {
-  if (!account) return fail('UNAUTHENTICATED', AUTH_ERRORS.UNAUTHENTICATED);
+function checkOwnerAccount(signedIn: Result<CurrentAccount>): Result<OwnerAccountAuth> {
+  if (!signedIn.ok) return signedIn;
+  const account = signedIn.data;
   if (account.mode !== 'owner') return fail('WRONG_MODE', AUTH_ERRORS.WRONG_MODE_OWNER);
   if (!account.ownerId) return fail('NO_OWNER_ACCOUNT', AUTH_ERRORS.NO_OWNER_ACCOUNT);
   const { userId, ownerId, shopId, shopRole } = account;
@@ -120,12 +150,13 @@ function checkOwnerAccount(account: CurrentAccount | null): Result<OwnerAccountA
 }
 
 /** 원장님 쪽 계정이고 샵에 연결돼 있는지 */
-function checkMember(account: CurrentAccount | null): Result<MemberAuth> {
-  const checked = checkOwnerAccount(account);
+function checkMember(signedIn: Result<CurrentAccount>): Result<MemberAuth> {
+  const checked = checkOwnerAccount(signedIn);
+  if (!signedIn.ok) return signedIn;
   if (!checked.ok) return checked;
   const { userId, ownerId, shopId, role } = checked.data;
   if (shopId === null) return fail('NO_SHOP', AUTH_ERRORS.NO_SHOP);
-  return ok({ userId, ownerId, shopId, role, designerId: account?.designer?.id ?? null });
+  return ok({ userId, ownerId, shopId, role, designerId: signedIn.data.designer?.id ?? null });
 }
 
 function inShop(member: Result<MemberAuth>, shopId: string): Result<MemberAuth> {

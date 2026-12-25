@@ -5,11 +5,12 @@ import Link from 'next/link';
 import { unstable_rethrow, useRouter } from 'next/navigation';
 
 import { Button, buttonVariants } from '@/components/ui/button';
+import { useRefresh } from '@/components/ui/use-refresh';
+import { useServerClock } from '@/lib/server-clock';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 import { holdSlot } from '@/server/payments/checkout';
 
 import { checkoutPath } from '../../../checkout-path';
-import { useServerClock } from '../../../server-clock';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
 import { availabilityAt, reserveAction } from './reserve-rules';
 import type { SlotAvailability } from './types';
@@ -44,6 +45,7 @@ export function ReserveButton({
   holdPauseLabel: string | null;
 }) {
   const router = useRouter();
+  const refresh = useRefresh();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const holdSwitch = useHoldSwitch();
@@ -98,7 +100,7 @@ export function ReserveButton({
         case 'HELD_BY_OTHER':
         case 'SLOT_NOT_AVAILABLE':
           // 매물 상태가 바뀌었으니 화면을 다시 그린다(버튼이 "결제 중"·"예약할 수 없는"으로 바뀐다)
-          router.refresh();
+          void refresh();
           break;
       }
       showError(result.error.message);

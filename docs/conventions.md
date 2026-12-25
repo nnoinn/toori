@@ -26,6 +26,12 @@ Claude는 코드를 만들거나 고칠 때 이 문서를 따른다. 1장은 정
 - 서버 함수의 결과 형태를 통일한다: 성공은 `{ ok: true, data }`, 실패는 `{ ok: false, error: { code, message } }`. 화면은 `message`를 사용자에게 보여준다
 - 목록·상세 화면은 **로딩 중, 데이터 없음, 오류** 세 상태를 모두 만든다
 - 화면을 그리지 못한 오류는 묶음마다 있는 `error.tsx`(공통 UI `PageError`)가 받는다. 새로 만들 때 [다시 시도]는 `retry`로 만든다(`reset`은 서버에서 다시 읽지 않는다). 버튼을 눌러 서버를 부르는 곳은 연결이 끊겨도 화면이 통째로 바뀌지 않게 `try/catch`로 잡고 그 자리에 문구를 보여 준다(빠뜨리면 `tests/config/server-calls.test.ts`가 막는다)
+- **화면을 새로 읽을 때는 `useRefresh`(`src/components/ui/use-refresh.ts`)를 쓴다(12/25).** `router.refresh()`를 직접 부르면 연결이 끊긴 때 보던 화면이 브라우저의 '인터넷에 연결되지 않음' 화면으로 바뀌고, 닫는 창이 사라지다 말고 툭 끊긴다(ERR-07). `npm test`의 `tests/config/refresh.test.ts`가 막는다
+  - 창을 닫고 읽을 때: `setOpen(false); void refresh();`. `startTransition` 안에서는 `await refresh()`로 기다려야 새 화면이 올 때까지 버튼이 잠겨 있다
+  - 화면이 스스로 읽을 때(시각이 됨 등): `void refresh({ waitForOpen: true })`. 열려 있는 창이 닫힌 뒤에 읽는다
+  - 서버 함수 안에서 부르는 `refresh()`·`revalidatePath()`(`next/cache`)는 그대로 쓴다. 결과와 새 화면이 같이 와서 창이 흐려지는 동안 바뀌지 않는다(운영자 승인 창을 728번 재서 0번). 화면에서는 그 서버 함수를 `startTransition(async () => …)` 안에서 기다린 뒤에 창을 닫는다
+  - 하루 종일 열어 두는 화면은 `<AutoRefresh />`(`src/components/ui/auto-refresh.tsx`)를 화면에 한 번 둔다. 새 알림이 왔을 때, 다른 탭에서 돌아왔을 때, 5분마다 읽는다(지금은 원장님 대시보드와 예약 현황, STATUS-06)
+- **나란히 둔 칸 둘 이상에 `key`를 주면 앞에 칸 이름을 붙인다(12/25).** 예: ``key={`dispute-${serverNow}`}``. 값만 쓰면(`key={serverNow}`) 두 칸의 key가 같아질 수 있다. 그러면 React가 그중 하나만 지워서, 새로 읽은 뒤에도 예전 칸이 화면에 남고 눌러도 사라지지 않는다(ERR-08). 목록(`map`)의 key는 지금처럼 줄의 `id`면 된다. `npm test`의 `tests/config/sibling-keys.test.ts`가 막는다
 - 화면 틀에 덧붙는 것(공지 띠, 첫 안내처럼 없어도 화면을 쓸 수 있는 것)은 `optionalRead`(`src/lib/optional-read.ts`)로 읽어서, 실패해도 그것만 빠지게 한다
 - 이미지는 `next/image`로 표시한다
 - **새 함수를 만들기 전에 이미 있는지 찾는다(11/1).** 날짜·시간은 `src/lib/time.ts`, 금액 표시는 `src/lib/format.ts`, 주소 값은 `src/lib/search-params.ts`, 전화번호(모양·가리기 `maskPhone`·오류 문구)는 `src/lib/phone.ts`, id 모양 확인은 `src/lib/uuid.ts`의 `isUuid`, DB 제약 이름은 `src/lib/db-error.ts`, 은행·정책 값과 업종·서비스 이름(`serviceTypesOf`·`serviceTypeLabel`·`categoryLabel`)은 `src/server/policy/`에 있다. 두 화면에서 쓰게 되면 복사하지 말고 공통 파일로 옮긴다
@@ -47,7 +53,7 @@ Claude는 코드를 만들거나 고칠 때 이 문서를 따른다. 1장은 정
 
 - 금액은 원 단위 정수. 할인가는 정가 × (1 − 할인율) 그대로(올림 없음, 원 미만이 생기면 버림). 수수료와 그 VAT는 원 미만만 버림. 계산은 정책 함수로만 한다
 - 시간은 DB에 UTC로 저장하고, 화면에는 한국 시간으로 보여준다. 시간 계산은 공용 함수로만 한다
-- 서버에서 "지금"이 필요하면 `getRequestNow()`(`src/lib/request-time.ts`)를 쓰고, 그 컴포넌트는 `<Suspense>` 안에 둔다. 화면의 남은 시간은 이 값을 `serverNow`로 받아 `Countdown`으로 보여준다
+- 서버에서 "지금"이 필요하면 `getRequestNow()`(`src/lib/request-time.ts`)를 쓰고, 그 컴포넌트는 `<Suspense>` 안에 둔다. 화면의 남은 시간은 이 값을 `serverNow`로 받아 `Countdown`으로 보여준다. 화면을 열어 둔 사이 시간이 지나면 바뀌어야 하는 것(환불 불가, 시작 20분 전 등)은 `useServerClock`(`src/lib/server-clock.ts`)으로 본다. 화면에서 `Date.now()`로 시계를 따로 만들지 않는다. 뒤로 돌아왔을 때 늦게 가거나 폰 시계가 틀리면 어긋난다(#1057)
 - 정책 숫자(48시간 게시, 위약금 구간과 비율, 6시간 미만 환불 불가 표시, 10분 홀딩, 할인율 선택지, 할인율별 수수료율, 원장님 귀책 보상·패널티 금액 등)는 `src/server/policy/`에서 가져다 쓴다. 문구 안의 숫자("6시간 이내 환불 불가")도 정책 값으로 만든다
 - 매물 상태 이름은 게시예정·게시중·예약됨·마감·취소·완료 6개만 쓴다
 

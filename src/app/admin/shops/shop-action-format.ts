@@ -1,11 +1,13 @@
 // 운영자 샵 상세 '샵 작업 기록'(S-415, MEMBER-19)의 표시 모양과 주소. 계산만 한다.
 // 기록에는 id와 요약만 있고(src/server/shop-actions) 이름은 읽을 때 붙인다. 모르는 작업 이름·요약은 그대로 보여 주거나 비운다
 
+import type { SlotChange } from '@/app/owner/(console)/slots/slot-changes';
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import type { ShopActorRole } from '@/db/schema/members';
 import { formatWon } from '@/lib/format';
 import { firstParam, type SearchValue } from '@/lib/search-params';
 import { formatEndTime, formatKst } from '@/lib/time';
+import { isUuid } from '@/lib/uuid';
 import type { ShopActionName, ShopActionTarget } from '@/server/shop-actions/names';
 
 import { labelSlotCloseReason, slotDetailHref, windowDetailHref } from '../reservations/format';
@@ -111,13 +113,38 @@ export function shopActionTargetHref(targetType: string, targetId: string): stri
   }
 }
 
+/** 매물 수정에서 바뀐 칸. menu는 같은 메뉴의 바뀐 가격·옵션을 다시 가져온 때도 있어서 '메뉴 내용'이라고 쓴다 */
+const SLOT_CHANGE_LABELS: Record<SlotChange, string> = {
+  menu: '메뉴 내용',
+  startAt: '시작 시각',
+  discountRate: '할인율',
+  newCustomerOnly: '신규 고객 전용',
+};
+
+/** 시간대에 올린 서비스 이름. 같은 이름이 디자이너마다 있을 수 있어서 디자이너 이름을 붙인다. 예: "여성 커트(민지)" */
+export function windowServiceText(service: {
+  menuName: string;
+  designerName: string | null;
+}): string {
+  return service.designerName ? `${service.menuName}(${service.designerName})` : service.menuName;
+}
+
 const countOf = (value: unknown): number =>
   Array.isArray(value) ? value.length : typeof value === 'number' ? value : 0;
 
-/** 요약(detail)을 한 줄로. 예: "방문 완료 · 뺀 옵션 1개", "사유: 다른 곳 예약". 보여 줄 것이 없으면 null */
+const textsOf = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [];
+
+const NO_SERVICES: ReadonlyMap<string, string> = new Map();
+
+/**
+ * 요약(detail)을 한 줄로. 예: "방문 완료 · 뺀 옵션 1개", "사유: 다른 곳 예약". 보여 줄 것이 없으면 null.
+ * services는 대상 시간대의 서비스 이름(메뉴 id → windowServiceText). 이름을 모르는 서비스가 있으면 개수만 적는다
+ */
 export function shopActionDetailText(
   action: string,
   detail: Record<string, unknown>,
+  services: ReadonlyMap<string, string> = NO_SERVICES,
 ): string | null {
   const parts: (string | false)[] = [];
   const count = (key: string, text: string) => {
@@ -125,8 +152,40 @@ export function shopActionDetailText(
     return n > 0 && `${text} ${n}개`;
   };
   switch (action as ShopActionName) {
+    case 'slot.create':
+      parts.push(typeof detail.relistedFromSlotId === 'string' && '취소된 매물을 다시 올림');
+      break;
+    case 'slot.update': {
+      const changed = textsOf(detail.changed).map(
+        (name) => SLOT_CHANGE_LABELS[name as SlotChange] ?? name,
+      );
+      parts.push(changed.length > 0 && `바꾼 것: ${changed.join(', ')}`);
+      break;
+    }
     case 'window.create':
       parts.push(count('menuCount', '서비스'));
+      break;
+    case 'window.update': {
+      const names = textsOf(detail.menuIds).flatMap((id) => services.get(id) ?? []);
+      parts.push(
+        names.length > 0 && names.length === countOf(detail.menuIds)
+          ? `할인율을 바꾼 서비스: ${names.join(', ')}`
+          : count('menuIds', '할인율을 바꾼 서비스'),
+      );
+      break;
+    }
+    case 'shop.partial_close':
+      parts.push(
+        count('closedSlotCount', '한 시술 매물 마감'),
+        count('closedWindowCount', '시간대 매물 마감'),
+        count('blockedWindowCount', '고른 시간만 막은 시간대 매물'),
+      );
+      break;
+    case 'reservation.reopen':
+      parts.push(
+        count('slotCount', '다시 연 매물'),
+        count('windowCount', '막은 시간을 푼 시간대 매물'),
+      );
       break;
     case 'slot.close':
     case 'window.close':
@@ -160,6 +219,12 @@ export function shopActionDetailText(
       break;
   }
   return parts.filter(Boolean).join(' · ') || null;
+}
+
+/** 취소된 매물을 다시 올렸으면(S-408) 원래 매물의 운영자 화면 주소. 아니면 null */
+export function relistedFromHref(action: string, detail: Record<string, unknown>): string | null {
+  const slotId = detail.relistedFromSlotId;
+  return action === 'slot.create' && isUuid(slotId) ? slotDetailHref(slotId) : null;
 }
 
 /** 샵 상세 안에서 이 칸의 자리. 쪽을 넘겨도 이 칸이 보인다 */

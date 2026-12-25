@@ -29,6 +29,37 @@ type Tx = Pick<
 
 const MINUTE_MS = 60 * 1000;
 
+/** 손님이 고른 시간대 칸: 시간대·서비스·시작 시각 */
+type WantedWindowSlot = {
+  windowId: string;
+  menuId: string;
+  startAt: Date;
+  customerId: string;
+  now: Date;
+};
+
+/** 지금 살아 있는 내 홀딩이 바로 이 칸인지. 점검으로 새 홀딩을 막는 동안 이 칸만 지나가게 한다(#1053) */
+export async function holdsWindowSlot(
+  db: Pick<ReturnType<typeof getDb>, 'select'>,
+  { windowId, menuId, startAt, customerId, now }: WantedWindowSlot,
+): Promise<boolean> {
+  const [mine] = await db
+    .select({ id: slots.id })
+    .from(slots)
+    .where(
+      and(
+        eq(slots.holdCustomerId, customerId),
+        eq(slots.windowId, windowId),
+        eq(slots.menuId, menuId),
+        eq(slots.startAt, startAt),
+        slotIsOnHold(now),
+        slotStatusIs('published', now),
+      ),
+    )
+    .limit(1);
+  return mine !== undefined;
+}
+
 export type WindowHoldOutcome =
   | { ok: true; slotId: string; holdExpiresAt: Date }
   | { ok: false; code: 'SLOT_NOT_AVAILABLE' | 'NEW_CUSTOMER_ONLY' | 'TIME_TAKEN' }
@@ -41,7 +72,7 @@ export type WindowHoldOutcome =
  */
 export async function acquireWindowHold(
   tx: Tx,
-  input: { windowId: string; menuId: string; startAt: Date; customerId: string; now: Date },
+  input: WantedWindowSlot,
 ): Promise<WindowHoldOutcome> {
   const { windowId, menuId, startAt, customerId, now } = input;
 

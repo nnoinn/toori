@@ -1,7 +1,7 @@
 'use server';
 
 // 메뉴·가격표 서버 함수 (O3, S-106, 사진으로 등록 S-109). 화면(menu-manager.tsx, menu-photo-dialog.tsx)에서 부른다.
-// 승인 전에도 메뉴를 만들 수 있다(#23 D11). 지우기 대신 숨김만 있다(D12).
+// 원장님과 매니저가 부른다(S-415). 승인 전에도 메뉴를 만들 수 있다(#23 D11). 지우기 대신 숨김만 있다(D12).
 
 import { refresh } from 'next/cache';
 import { isUuid } from '@/lib/uuid';
@@ -9,7 +9,7 @@ import { isUuid } from '@/lib/uuid';
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
-import { requireShopOwner } from '@/server/auth';
+import { requireShopManager } from '@/server/auth';
 import { DESIGNER_HIDE_ERRORS } from '@/server/designers/hide';
 import { lockShopRow } from '@/server/slots/same-time';
 
@@ -32,6 +32,7 @@ import {
   saveMenuOrder,
   selectMenu,
   selectShopCategory,
+  selectShopOwnerId,
   setMenuHidden as setMenuHiddenInDb,
   updateMenu,
 } from './menu-store';
@@ -51,7 +52,7 @@ export async function saveMenu(
   menuId: string | null,
   input: unknown,
 ): Promise<SaveMenuResponse> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
   if (menuId !== null && !isUuid(menuId)) return fail('MENU_NOT_FOUND', MENU_NOT_FOUND);
 
@@ -103,7 +104,7 @@ export async function readMenuPhoto(
   shopId: string,
   formData: FormData,
 ): Promise<Result<ReadMenuItem[]>> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
   const reader = getMenuPhotoReader();
   if (!reader) {
@@ -119,13 +120,18 @@ export async function readMenuPhoto(
   ) {
     return fail('INVALID_PHOTO', '사진을 다시 골라 주세요');
   }
-  const category = await selectShopCategory(getDb(), shopId);
-  if (!category) return fail('SHOP_NOT_FOUND', '샵을 찾을 수 없어요');
+  const db = getDb();
+  const [category, ownerId] = await Promise.all([
+    selectShopCategory(db, shopId),
+    // AI 한도는 샵마다 하나다. 매니저가 읽어도 그 샵 원장님 것으로 세서, 매니저 수만큼 비용이 늘지 않는다
+    selectShopOwnerId(db, shopId),
+  ]);
+  if (!category || !ownerId) return fail('SHOP_NOT_FOUND', '샵을 찾을 수 없어요');
 
   const read = await reader(
     { bytes: new Uint8Array(await photo.arrayBuffer()), mediaType: photo.type },
     category,
-    auth.data.ownerId,
+    ownerId,
   );
   if (!read.ok) return read;
   // 읽기 함수의 답도 그대로 믿지 않고 모양을 다시 본다. 한 장에서 저장 한도보다 많이 나오면 앞에서부터 자른다
@@ -143,7 +149,7 @@ export type SaveMenusResponse =
  * 하나라도 틀리면 아무것도 저장하지 않고 줄별 칸 오류를 돌려준다
  */
 export async function saveMenus(shopId: string, inputs: unknown): Promise<SaveMenusResponse> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
 
   const db = getDb();
@@ -181,7 +187,7 @@ export async function setMenuHidden(
   menuId: string,
   hidden: boolean,
 ): Promise<Result<null>> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
   if (!isUuid(menuId)) return fail('MENU_NOT_FOUND', MENU_NOT_FOUND);
 
@@ -223,7 +229,7 @@ async function setHidden(
  * 그사이 목록이 바뀌었으면 저장하지 않고 화면을 지금 목록으로 새로 그린다
  */
 export async function reorderMenus(shopId: string, menuIds: unknown): Promise<Result<null>> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
   if (!isIdList(menuIds)) return fail('MENU_ORDER_CHANGED', MENU_ORDER_CHANGED);
 

@@ -48,7 +48,13 @@ const cronRoutes = routes.filter((route) => route.startsWith('/api/cron/'));
 function onFullMaintenance(pathname: string): OnFullMaintenance {
   const url = `https://toori.kr${pathname}`;
   if (!runsProxy({ config, nextConfig: {}, url })) return '거치지 않음';
-  const answer = fullMaintenanceAnswer({ pathname, search: '', method: 'POST', accept: '*/*' });
+  const answer = fullMaintenanceAnswer({
+    pathname,
+    search: '',
+    method: 'POST',
+    accept: '*/*',
+    serverAction: false,
+  });
   return answer === 'open' ? '열림' : '막힘';
 }
 
