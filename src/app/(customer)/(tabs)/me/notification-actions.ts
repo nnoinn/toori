@@ -27,7 +27,7 @@ export async function pickInterestArea(
     codes.includes(sigunguCode) === picked
       ? current
       : await setInterestAreas(
-          picked ? [...codes, sigunguCode] : codes.filter((code) => code !== sigunguCode),
+          picked ? [sigunguCode] : codes.filter((code) => code !== sigunguCode),
         );
   if (saved.ok) refresh();
   return saved;
@@ -36,6 +36,5 @@ export async function pickInterestArea(
 /** 선택 동의 하나를 켜거나 끄고, 저장된 동의 상태를 돌려준다 */
 export async function changeOptionalConsent(type: OptionalConsentType, agree: boolean) {
   const result = await setOptionalConsent(type, agree);
-  if (result.ok) refresh();
   return result;
 }

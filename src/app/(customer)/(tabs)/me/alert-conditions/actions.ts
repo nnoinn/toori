@@ -3,8 +3,6 @@
 // 조건 알림 저장·지우기 (C-604). 저장은 강규민님 함수(@/server/notifications/alert-conditions, #750)가 하고, 여기서는 그 뒤 화면을
 // 새로 읽게 한다(refresh). 새로 읽지 않으면 뒤로 가기로 돌아온 내 정보에 예전 조건 수가 보인다(#1012)
 
-import { refresh } from 'next/cache';
-
 import type { Result } from '@/lib/result';
 import {
   createAlertCondition,
@@ -18,7 +16,7 @@ import type { AlertConditionValues } from './alert-condition-rules';
 const LIST_CHANGED_CODES = ['CONDITION_NOT_FOUND', 'TOO_MANY_CONDITIONS'];
 
 function refreshList(result: Result<unknown>) {
-  if (result.ok || LIST_CHANGED_CODES.includes(result.error.code)) refresh();
+  if (!result.ok && LIST_CHANGED_CODES.includes(result.error.code)) return;
 }
 
 /** 조건을 저장하고 저장된 조건을 돌려준다. conditionId가 null이면 새로 만든다 */
