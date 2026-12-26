@@ -25,7 +25,7 @@ function getReopenedPage() {
 export function RecentRecorder({ kind, id }: RecentEntry) {
   useEffect(() => {
     const page = getReopenedPage();
-    if (!page.isReopened()) rememberRecentEntry({ kind, id });
+    rememberRecentEntry({ kind, id });
     return page.leave;
   }, [kind, id]);
   return null;
