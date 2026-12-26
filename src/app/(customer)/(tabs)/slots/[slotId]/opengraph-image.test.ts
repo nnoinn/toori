@@ -39,12 +39,14 @@ const FIXED: [string, Area][] = [
   ['오른쪽 끝', { left: size.width - 24, top: 0, width: 24, height: size.height }],
 ];
 
+const LONG_NAMES = [
+  ['한글', '가나다라마바사아자차카타파하'.repeat(20)],
+  ['띄어쓰기 없는 영어', 'W'.repeat(200)],
+];
+
 describe('매물 미리보기 그림 (C-310)', () => {
   // 메뉴 이름이 세 줄이 되면 시작 시각 칸이 납작하게 눌리고 로고가 샵 이름에 붙었다. 띄어쓰기 없는 영어는 그림 밖으로 나갔다(#1012 18번)
-  it.each([
-    ['한글', '가나다라마바사아자차카타파하'.repeat(20)],
-    ['띄어쓰기 없는 영어', 'W'.repeat(200)],
-  ])(
+  it.each(LONG_NAMES)(
     '적을 수 있는 가장 긴 이름(%s)이어도 로고와 시작 시각 자리는 짧은 이름과 같고 글자가 그림 밖으로 나가지 않는다',
     async (_, text) => {
       const short = await draw('여성 커트', '샘플 헤어');
