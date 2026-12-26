@@ -5,7 +5,7 @@ import { signInAs, withDb } from './support/seed';
 // 조건 알림 설정(C-604, #721, 연결 26 #750). 시드 고객 C로 내 정보 > 조건 알림 → 조건 만들기·고치기·지우기.
 // 모든 칸이 '상관없음'이면 저장할 수 없고(#750 Q2), 5개를 다 만들면 더 만들 수 없다.
 // 맨 아래 '밤 9시~아침 8시에도 받기'는 야간 알림 수신 동의(동의 문구 7-1)다.
-// 테스트가 남긴 조건과 야간 알림 동의 기록은 끝나면 지운다
+// 테스트가 남긴 조건과 알림 동의 기록은 끝나면 지운다
 const CUSTOMER = 'customer-c';
 const NIGHT_SWITCH = '밤 9시~아침 8시에도 받기';
 
@@ -21,8 +21,20 @@ function cleanUp() {
     // 시드는 선택 동의 기록을 만들지 않으므로, 지우면 꺼진 상태로 돌아간다(scripts/seed.mjs)
     await sql`
       delete from terms_agreements
-      where account_type = 'customer' and terms_type = 'night_alert'
+      where account_type = 'customer' and terms_type in ('night_alert', 'interest_alert')
         and user_id = (select id from auth.users where email = ${email})`;
+  });
+}
+
+/** 할인율만 정한 조건을 할인율마다 하나씩 넣는다 */
+function insertConditions(discountRates: number[]) {
+  return withDb(async (sql) => {
+    for (const rate of discountRates) {
+      await sql`
+        insert into alert_conditions (customer_id, min_discount_rate)
+        select c.id, ${rate}::int from customers c join auth.users u on u.id = c.user_id
+        where u.email = ${`${CUSTOMER}@seed.test`}`;
+    }
   });
 }
 
@@ -98,6 +110,26 @@ test('조건을 만들고 고치고 지운다. 모두 상관없음이면 저장�
   expect(saved.time_ranges).toEqual(['evening']);
   expect(saved.max_sale_price).toBe(30000);
 
+  // 새 매물 알림 동의가 없으면 이 자리에서 받는다. 뒤로 가기로 내 정보에 돌아가면 새로 고치지 않아도 방금 만든 조건 수와
+  // 켜진 동의가 보인다(#1012). 예전 값(조건 없음, 꺼진 스위치)이 보이면 켠 동의를 도로 끄게 된다
+  await page.getByRole('button', { name: '동의하고 알림 받기' }).click();
+  await expect(
+    page.getByText('관심 동네·팔로우한 샵 새 매물 알림 수신 동의 처리가 끝났어요', {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/me$/);
+  await expect(row).toContainText('조건 1개');
+  await expect(
+    page.getByRole('switch', { name: '관심 동네·팔로우한 샵 새 매물 알림 받기' }),
+  ).toBeChecked();
+  await page.goForward();
+  await expect(page).toHaveURL(settingsUrl);
+  await expect(conditionCards(page)).toHaveCount(1);
+  // 떠나기 전의 안내는 남아 있지 않다
+  await expect(page.getByText('조건을 저장했어요')).toHaveCount(0);
+
   // 고치기: 같은 자리에서 펼쳐 업종을 더한다
   await conditionCards(page).getByRole('button', { name: '고치기' }).click();
   const edit = page.getByRole('region', { name: '조건 고치기' });
@@ -155,15 +187,30 @@ test('조건을 고르다가 다른 화면에 갔다 와도 고르던 것이 그
   await expect(editor).toContainText('이렇게 받아요 · 미용실');
 });
 
+test('다른 기기에서 이미 지운 조건을 고쳐 저장하면 이미 지웠다고 알리고 목록에서 뺀다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await insertConditions([30]);
+  await signInAs(context, CUSTOMER, baseURL!);
+  await page.goto('/me/alert-conditions');
+  await conditionCards(page).getByRole('button', { name: '고치기' }).click();
+  const edit = page.getByRole('region', { name: '조건 고치기' });
+  await edit.getByRole('button', { name: '미용실' }).click();
+
+  // 다른 기기에서 지운다
+  await cleanUp();
+  await edit.getByRole('button', { name: '저장하기' }).click();
+  await expect(page.getByRole('region', { name: '내 조건' }).getByRole('alert')).toHaveText(
+    '다른 탭이나 기기에서 이미 지운 조건이에요',
+  );
+  await expect(edit).toHaveCount(0);
+  await expect(page.getByText('아직 만든 조건이 없어요')).toBeVisible();
+});
+
 test('조건을 5개 만들었으면 더 만들 수 없다', async ({ page, context, baseURL }) => {
-  await withDb(async (sql) => {
-    await sql`
-      insert into alert_conditions (customer_id, min_discount_rate)
-      select c.id, rate
-      from customers c join auth.users u on u.id = c.user_id,
-        unnest(array[10, 20, 30, 40, 50]) as rate
-      where u.email = ${`${CUSTOMER}@seed.test`}`;
-  });
+  await insertConditions([10, 20, 30, 40, 50]);
   await signInAs(context, CUSTOMER, baseURL!);
 
   await page.goto('/me/alert-conditions');
