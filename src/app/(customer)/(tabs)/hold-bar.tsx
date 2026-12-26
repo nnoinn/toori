@@ -37,6 +37,7 @@ import {
   holdBarStartText,
   holdBarTitle,
 } from './hold-bar-texts';
+import { maintenanceMessageOf } from '@/app/(customer)/maintenance-message';
 
 const RELEASE_FAILED_MESSAGE = '취소하지 못했어요. 잠시 후 다시 시도해 주세요';
 
@@ -301,7 +302,7 @@ function HoldReleaseDialog({
         }
       } catch (caught) {
         unstable_rethrow(caught);
-        setError(RELEASE_FAILED_MESSAGE);
+        setError(maintenanceMessageOf(caught) ?? RELEASE_FAILED_MESSAGE);
         return;
       }
       onOpenChange(false);

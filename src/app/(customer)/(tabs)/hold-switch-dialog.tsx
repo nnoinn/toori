@@ -17,6 +17,7 @@ import type { ActiveHold } from '@/server/payments/types';
 import { useReloadHold } from './hold-bar';
 import { holdBarStartText, holdBarTitle } from './hold-bar-texts';
 import { HOLD_SWITCH_TEXT, type HoldSwitchStep, holdSwitchStep } from './hold-switch';
+import { maintenanceMessageOf } from '@/app/(customer)/maintenance-message';
 
 /**
  * 다른 매물을 결제 중일 때 [예약하기]의 고르는 창 상태(C-404, 12/6 nnoinn #617). [예약하기]가 있는 화면
@@ -107,7 +108,7 @@ export function HoldSwitchDialog({ state }: { state: HoldSwitch }) {
         }
       } catch (caught) {
         unstable_rethrow(caught);
-        setError(HOLD_SWITCH_TEXT.releaseFailed);
+        setError(maintenanceMessageOf(caught) ?? HOLD_SWITCH_TEXT.releaseFailed);
         return;
       }
       reloadHold();

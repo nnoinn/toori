@@ -55,6 +55,7 @@ import { pickedOptions } from './option-pick';
 import { paymentResultPath, toPortOneRequest } from './payment-window';
 import { RefundPolicyTitle } from './refund-policy-title';
 import { type PhoneAutoSave, usePhoneAutoSave } from './use-phone-auto-save';
+import { maintenanceMessageOf } from '@/app/(customer)/maintenance-message';
 
 const START_FAILED_MESSAGE = '결제를 시작하지 못했어요. 잠시 후 다시 시도해 주세요';
 // 포트원 결제창 스크립트를 못 받았거나 결제창이 요청값을 거절했을 때. 홀딩은 그대로라 다시 누를 수 있다(누를 때마다 새 결제 번호)
@@ -241,7 +242,7 @@ export function CheckoutView({
         unstable_rethrow(caught);
         setCouponId(prev.couponId);
         setOptionIds(prev.optionIds);
-        showMessage(PRICE_FAILED_MESSAGE);
+        showMessage(maintenanceMessageOf(caught) ?? PRICE_FAILED_MESSAGE);
       }
     });
   }
@@ -317,7 +318,7 @@ export function CheckoutView({
         setError(result.error.message);
       } catch (caught) {
         unstable_rethrow(caught);
-        setError(START_FAILED_MESSAGE);
+        setError(maintenanceMessageOf(caught) ?? START_FAILED_MESSAGE);
       }
     });
   }
