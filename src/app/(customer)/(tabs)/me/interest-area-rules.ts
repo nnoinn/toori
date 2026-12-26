@@ -1,4 +1,4 @@
-// 관심 동네 고르기 규칙과 문구 (J14, C-601, D15). 화면에서 쓴다. 저장은 강규민님 setInterestAreas(#172).
+// 관심 동네 고르기 규칙과 문구 (J14, C-601, D15). 화면에서 쓴다. 저장은 notification-actions.ts(강규민님 setInterestAreas #172).
 // 문구 안의 시각은 정책값에서 가져온다(동의 문구 1-2와 같은 내용).
 
 import { REGIONS } from '@/features/map/regions';

@@ -1,17 +1,13 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useState } from 'react';
 import { Check, Plus } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/state';
-import {
-  createAlertCondition,
-  deleteAlertCondition,
-  updateAlertCondition,
-} from '@/server/notifications/alert-conditions';
 
 import { ConsentResult, useOptionalConsent } from '../consent-switch';
+import { removeAlertCondition, saveAlertCondition } from './actions';
 import { AlertConditionEditor } from './alert-condition-editor';
 import {
   ALERT_CONDITIONS_EMPTY_HELP,
@@ -22,6 +18,7 @@ import {
   alertConditionTags,
   EMPTY_ALERT_CONDITION,
   keepEditTarget,
+  withCondition,
   type AlertConditionEditTarget,
   type AlertConditionValues,
 } from './alert-condition-rules';
@@ -32,6 +29,8 @@ export type SavedAlertCondition = AlertConditionValues & { id: string };
 
 const SAVE_FAILED = '조건을 저장하지 못했어요. 잠시 후 다시 시도해 주세요';
 const DELETE_FAILED = '조건을 지우지 못했어요. 잠시 후 다시 시도해 주세요';
+/** 고치거나 지우려는 조건이 없을 때(CONDITION_NOT_FOUND). 새로 읽은 목록에서 그 줄이 빠지므로 이유를 목록 아래에 보여 준다 */
+const ALREADY_DELETED = '다른 탭이나 기기에서 이미 지운 조건이에요';
 
 /** 조건 하나의 꼬리표와 [고치기]·[지우기] */
 function ConditionItem({
@@ -99,9 +98,19 @@ export function AlertConditionsView({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  /** 목록 아래에 보여 줄 이유(지우지 못함, 이미 지운 조건) */
+  const [listError, setListError] = useState<string | null>(null);
   /** 방금 한 일(저장·지우기). 읽어 주는 프로그램에도 알린다 */
   const [done, setDone] = useState<string | null>(null);
+  // 지난번 저장·지우기 안내는 화면을 떠날 때 지운다(Activity). 고르던 칸은 그대로 둔다
+  useLayoutEffect(
+    () => () => {
+      setSaveError(null);
+      setListError(null);
+      setDone(null);
+    },
+    [],
+  );
   // 화면을 떠났다 와도 예전 상태가 남으므로(Activity) 서버 값이 바뀌었으면 맞춘다
   const [server, setServer] = useState(initialConditions);
   if (server !== initialConditions) {
@@ -116,7 +125,7 @@ export function AlertConditionsView({
   function open(target: AlertConditionEditTarget) {
     setEditing(target);
     setSaveError(null);
-    setDeleteError(null);
+    setListError(null);
     setDone(null);
   }
 
@@ -124,20 +133,18 @@ export function AlertConditionsView({
     setSaving(true);
     setSaveError(null);
     try {
-      const result =
-        target.kind === 'new'
-          ? await createAlertCondition(values)
-          : await updateAlertCondition(target.id, values);
+      const result = await saveAlertCondition(target.kind === 'new' ? null : target.id, values);
       if (!result.ok) {
-        setSaveError(result.error.message);
+        if (result.error.code === 'CONDITION_NOT_FOUND') {
+          setEditing(null);
+          setListError(ALREADY_DELETED);
+        } else {
+          setSaveError(result.error.message);
+        }
         return;
       }
       const saved = result.data;
-      setConditions((list) =>
-        target.kind === 'new'
-          ? [...list, saved]
-          : list.map((condition) => (condition.id === saved.id ? saved : condition)),
-      );
+      setConditions((list) => withCondition(list, saved));
       setEditing(null);
       setDone('조건을 저장했어요');
     } catch {
@@ -149,18 +156,20 @@ export function AlertConditionsView({
 
   async function remove(conditionId: string) {
     setDeletingId(conditionId);
-    setDeleteError(null);
+    setListError(null);
     setDone(null);
     try {
-      const result = await deleteAlertCondition(conditionId);
+      const result = await removeAlertCondition(conditionId);
       if (!result.ok) {
-        setDeleteError(result.error.message);
+        setListError(
+          result.error.code === 'CONDITION_NOT_FOUND' ? ALREADY_DELETED : result.error.message,
+        );
         return;
       }
       setConditions((list) => list.filter((condition) => condition.id !== conditionId));
       setDone('조건을 지웠어요');
     } catch {
-      setDeleteError(DELETE_FAILED);
+      setListError(DELETE_FAILED);
     } finally {
       setDeletingId(null);
     }
@@ -237,9 +246,9 @@ export function AlertConditionsView({
             )}
           </ul>
         ) : null}
-        {deleteError ? (
+        {listError ? (
           <p role="alert" className="text-sm text-destructive">
-            {deleteError}
+            {listError}
           </p>
         ) : null}
         {editing?.kind === 'new' ? (

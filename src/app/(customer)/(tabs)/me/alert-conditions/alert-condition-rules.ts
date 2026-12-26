@@ -153,6 +153,13 @@ export function keepEditTarget(
   return conditions.some((condition) => condition.id === editing.id) ? editing : null;
 }
 
+/** 저장한 조건을 목록에 넣는다. 새 조건은 맨 뒤에 더하고, 고친 조건이나 서버의 새 목록에 이미 들어온 조건은 그 자리에서 바꾼다 */
+export function withCondition<T extends { id: string }>(conditions: readonly T[], saved: T): T[] {
+  return conditions.some((condition) => condition.id === saved.id)
+    ? conditions.map((condition) => (condition.id === saved.id ? saved : condition))
+    : [...conditions, saved];
+}
+
 /** 화면 위 설명 */
 export const ALERT_CONDITIONS_INTRO =
   '요일·시간대·가격·동네를 정해 두면, 맞는 매물이 올라올 때 바로 알려 드려요(조건을 만들거나 고친 뒤에 올라온 매물부터).';

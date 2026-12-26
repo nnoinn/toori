@@ -18,6 +18,7 @@ import {
   WEEKDAY_DISPLAY_ORDER,
   weekdayName,
   weekdaySummary,
+  withCondition,
   type AlertConditionValues,
 } from './alert-condition-rules';
 
@@ -252,5 +253,26 @@ describe('keepEditTarget (서버에서 목록이 새로 왔을 때 열린 고르
 
   it('열린 칸이 없으면 그대로 없다', () => {
     expect(keepEditTarget(null, list)).toBeNull();
+  });
+});
+
+describe('withCondition (저장한 조건을 목록에 넣기)', () => {
+  const list = [
+    { id: 'a', name: '하나' },
+    { id: 'b', name: '둘' },
+  ];
+
+  it('새 조건은 맨 뒤에 더한다', () => {
+    expect(withCondition(list, { id: 'c', name: '셋' })).toEqual([
+      ...list,
+      { id: 'c', name: '셋' },
+    ]);
+  });
+
+  it('고친 조건은 그 자리에서 바꾼다. 서버의 새 목록에 이미 들어온 새 조건도 두 번 보이지 않는다', () => {
+    expect(withCondition(list, { id: 'a', name: '고침' })).toEqual([
+      { id: 'a', name: '고침' },
+      { id: 'b', name: '둘' },
+    ]);
   });
 });
