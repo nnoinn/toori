@@ -131,9 +131,9 @@ export type WindowPin = {
 
 /**
  * 지도 핀(샵별 매물 수)에 시간대를 1개씩 더한다. 매물이 없고 시간대만 있는 샵은 새 핀이 된다.
- * 매물 많은 순(같으면 샵 id 순)으로 다시 세워 상한까지 준다(selectMapShops와 같은 순서)
+ * 매물 많은 순(같으면 샵 id 순)으로 다시 세운다(selectMapMarks와 같은 순서)
  */
-export function addWindowPins(shops: MapShop[], windows: WindowPin[], limit: number): MapShop[] {
+export function addWindowPins(shops: MapShop[], windows: WindowPin[]): MapShop[] {
   if (windows.length === 0) return shops;
   const byShop = new Map(shops.map((shop) => [shop.shopId, { ...shop }]));
   for (const window of windows) {
@@ -152,10 +152,7 @@ export function addWindowPins(shops: MapShop[], windows: WindowPin[], limit: num
       sigunguCode: window.sigunguCode,
     });
   }
-  return [...byShop.values()]
-    .sort(
-      (a, b) =>
-        b.slotCount - a.slotCount || (a.shopId < b.shopId ? -1 : a.shopId > b.shopId ? 1 : 0),
-    )
-    .slice(0, limit);
+  return [...byShop.values()].sort(
+    (a, b) => b.slotCount - a.slotCount || compareText(a.shopId, b.shopId),
+  );
 }

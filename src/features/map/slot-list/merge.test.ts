@@ -367,7 +367,7 @@ describe('지도 핀에 시간대 더하기', () => {
   });
 
   it('매물이 있는 샵은 매물 수에 1을 더하고, 시간대만 있는 샵은 매물 1개 핀이 된다', () => {
-    const result = addWindowPins([shop(1, 2), shop(2, 1)], [pin(2), pin(3)], 300);
+    const result = addWindowPins([shop(1, 2), shop(2, 1)], [pin(2), pin(3)]);
     expect(result.map((item) => [item.shopId, item.slotCount])).toEqual([
       [uuid(1), 2],
       [uuid(2), 2],
@@ -384,15 +384,10 @@ describe('지도 핀에 시간대 더하기', () => {
     });
   });
 
-  it('매물 수가 같으면 샵 id 순이라 상한에서 잘리는 핀이 늘 같다(selectMapShops와 같은 순서)', () => {
-    const result = addWindowPins([shop(3, 1), shop(1, 1)], [pin(2)], 2);
-    expect(result.map((item) => item.shopId)).toEqual([uuid(1), uuid(2)]);
-  });
-
-  it('매물 많은 순으로 다시 세우고 상한까지만 준다. 받은 핀은 바꾸지 않는다', () => {
-    const before = [shop(1, 1), shop(2, 1)];
-    const result = addWindowPins(before, [pin(2)], 1);
-    expect(result.map((item) => item.shopId)).toEqual([uuid(2)]);
-    expect(before[1].slotCount).toBe(1);
+  it('매물 많은 순으로 다시 세우고, 같으면 샵 id 순이다(selectMapMarks와 같은 순서). 받은 핀은 바꾸지 않는다', () => {
+    const before = [shop(3, 1), shop(1, 1)];
+    const result = addWindowPins(before, [pin(2), pin(3)]);
+    expect(result.map((item) => item.shopId)).toEqual([uuid(3), uuid(1), uuid(2)]);
+    expect(before[0].slotCount).toBe(1);
   });
 });

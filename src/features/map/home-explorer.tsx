@@ -11,13 +11,14 @@ import { EmptyState } from '@/components/ui/state';
 
 import { ClearFiltersLink } from './clear-filters-link';
 import { KakaoMap } from './kakao-map';
-import { boundsAround } from './map-place';
+import { MAP_INITIAL_LEVEL } from './map-config';
+import { boundsAround, hasMapMoved } from './map-place';
 import { noSlotsText } from './no-slots-text';
 import { type SheetSize, useSheetDrag } from './sheet-drag';
 import { SlotList } from './slot-list/slot-list';
 import type { SlotSort } from './slot-list/sort';
 import { useHomeSlots } from './slot-list/use-home-slots';
-import type { LatLng, MapBounds } from './types';
+import type { LatLng, MapBounds, MapShop, MapView } from './types';
 import { MapFilterContext } from './use-filtered-count';
 import { useIsDesktop } from './use-is-desktop';
 
@@ -44,7 +45,7 @@ type HomeExplorerProps = {
  * 폰: 아래 목록 시트. 내림(손잡이만, 지도 크게) / 반(지도·목록 반반, 기본) / 전체(목록만) 3단계이고, 매물 개수는 손잡이에 보여준다(D13, 11/7 내림 추가).
  *   끌면 시트가 따라오고 놓으면 가장 가까운 단계(빠르게 튕기면 튕긴 쪽 다음 단계)에 붙는다. 누르면 내림 → 반 → 전체 → 반(sheet-drag.ts).
  * PC(md 이상): 지도는 왼쪽 전체, 목록은 오른쪽 고정 패널(폭 400px). 시트 크기 바꾸기는 쓰지 않는다(10/25 결정).
- * 지도를 움직이면 보이는 영역 안의 매물을 다시 불러온다(D4). 마커를 누르면 그 샵 매물만 보고, 지도를 움직이면 다시 전체다.
+ * 지도를 움직이면 보이는 영역 안의 매물을 다시 불러온다(D4). 핀을 누르면 그 샵 매물만 보고, 지도를 움직이면 다시 전체다.
  * 다시 불러오는 동안 이전 핀·목록은 그대로 두고 제목 옆에 작은 표시만 한다. 실패하면 목록 위에 안내와 '다시 시도'(#199).
  */
 export function HomeExplorer({
@@ -60,33 +61,34 @@ export function HomeExplorer({
   const drag = useSheetDrag(sheet, setSheet, sheetRef);
   const dragging = drag.height !== null;
   const isDesktop = useIsDesktop();
-  const [bounds, setBounds] = useState<MapBounds | null>(null);
+  const [view, setView] = useState<MapView | null>(null);
   const [mapFailed, setMapFailed] = useState(false);
   // 지도를 열지 못하면 보이는 영역이 없으므로 가운데(고른 동네·내 위치) 둘레의 매물을 목록에 보여 준다.
   // 렌더마다 새 객체면 끝없이 다시 불러온다
   const { lat, lng } = center;
   const around = useMemo(
-    () => (mapFailed ? boundsAround({ lat, lng }) : null),
+    () => (mapFailed ? { bounds: boundsAround({ lat, lng }), level: MAP_INITIAL_LEVEL } : null),
     [mapFailed, lat, lng],
   );
-  const area = bounds ?? around;
-  const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
+  const area = view ?? around;
+  // 핀으로 고른 샵과 그때 보이던 지도
+  const [selected, setSelected] = useState<{ shop: MapShop; view: MapView } | null>(null);
   const search = useSearchParams().toString();
 
-  const home = useHomeSlots({ bounds: area, search, shopId: selectedShopId });
-  // 고른 샵의 매물이 모두 예약되거나 마감됐으면 전체로 돌아간다
-  if (home.shopGone) setSelectedShopId(null);
-  const selectedShop = home.shops.find((shop) => shop.shopId === selectedShopId) ?? null;
-  const slotCount = selectedShop
-    ? selectedShop.slotCount
-    : home.shops.reduce((sum, shop) => sum + shop.slotCount, 0);
+  const home = useHomeSlots({
+    view: area,
+    search,
+    shop: selected?.shop ?? null,
+    onShopGone: () => setSelected(null),
+  });
   // 목록 화면은 동네 전체를 세고 지도는 보이는 영역만 세서 숫자가 다를 수 있다. 그래서 전체일 때 "지도에 보이는"을 붙인다
-  const count = home.shopsReady
-    ? `${selectedShop || !bounds ? '' : '지도에 보이는 '}매물 ${slotCount}개`
-    : home.status === 'loading'
-      ? '매물 불러오는 중'
-      : '매물';
-  const title = `${selectedShop ? `${selectedShop.name} · ` : ''}${count}`;
+  const count =
+    home.slotCount !== null
+      ? `${selected || !view ? '' : '지도에 보이는 '}매물 ${home.slotCount}개`
+      : home.status === 'loading'
+        ? '매물 불러오는 중'
+        : '매물';
+  const title = `${selected ? `${selected.shop.name} · ` : ''}${count}`;
   const refreshing = home.refreshing ? (
     <span
       role="status"
@@ -117,19 +119,20 @@ export function HomeExplorer({
           className="absolute inset-0"
           center={center}
           myLocation={myLocation}
-          shops={home.shops}
+          marks={home.marks}
           areaBorders
-          onBoundsChange={(next) => {
+          onViewChange={(next) => {
             // 핀을 다시 그려도 카카오 지도가 'idle'을 다시 보낸다. 영역이 그대로면 다시 불러오지 않는다
             // (그대로 두면 불러오기 → 핀 다시 그리기 → idle → 불러오기가 끝없이 반복된다)
-            if (bounds && isSameBounds(bounds, next)) return;
-            setBounds(next);
-            setSelectedShopId(null);
+            if (view && isSameBounds(view.bounds, next.bounds)) return;
+            setView(next);
+            // 지도 칸 크기만 바뀐 것이면 고른 샵을 그대로 둔다
+            if (selected && hasMapMoved(selected.view, next)) setSelected(null);
           }}
           onFailed={() => setMapFailed(true)}
           failedHelp="목록은 그대로 볼 수 있어요."
-          onSelectShop={(shopId) => {
-            setSelectedShopId(shopId);
+          onSelectShop={(shop, view) => {
+            setSelected({ shop, view });
             setSheet('half');
           }}
           // 끄는 동안에는 지도 크기를 다시 재지 않는다(매번 다시 그리고 목록을 다시 부르지 않게). 놓으면 한 번 다시 잰다
@@ -137,7 +140,9 @@ export function HomeExplorer({
         />
         <div className="absolute top-2 left-2 z-10 rounded-lg bg-background/90 shadow-sm">
           {/* 필터 창이 보이는 영역의 매물 수를 세고, 적용하면 고른 샵을 푼다 */}
-          <MapFilterContext value={{ bounds: area, onApply: () => setSelectedShopId(null) }}>
+          <MapFilterContext
+            value={{ bounds: area?.bounds ?? null, onApply: () => setSelected(null) }}
+          >
             {header}
           </MapFilterContext>
         </div>
@@ -180,11 +185,11 @@ export function HomeExplorer({
             <p className="font-semibold">{title}</p>
             {refreshing}
           </div>
-          {selectedShop ? (
+          {selected ? (
             <button
               type="button"
               className="flex items-center gap-1 text-sm text-muted-foreground"
-              onClick={() => setSelectedShopId(null)}
+              onClick={() => setSelected(null)}
             >
               <X className="size-4" aria-hidden />
               전체 보기

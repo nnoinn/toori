@@ -2,12 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 
+import type { MapMarks } from '../types';
 import {
   appendPage,
   appendSearchPage,
   loadPages,
   resultView,
   selectedShopGone,
+  shopSlotCount,
 } from './result-view';
 import { type ListItem, listItemKey } from './types';
 
@@ -67,20 +69,47 @@ describe('홈 핀·목록을 다시 불러오는 동안 보여줄 것 (#199)', (
   });
 });
 
-// 핀을 눌러 샵 하나만 보다가 매물에 들어갔다 나왔는데, 그사이 그 샵의 매물이 모두 예약되거나 마감된 때(#1012)
+// 핀을 눌러 샵 하나만 보다가 매물에 들어갔다 나왔는데, 그사이 그 샵의 매물이 모두 예약되거나 마감된 때(#1012).
+// 핀으로는 알 수 없다. 샵이 많으면 핀 대신 시·군·구마다 센 수가 오고(손-3), 지도가 줄면 그 핀이 보이는 영역 밖으로 나간다
 describe('지도에서 고른 샵의 매물이 모두 없어졌는지', () => {
-  const pins = [{ shopId: 'a' }, { shopId: 'b' }];
-
-  it('다시 받은 핀에 고른 샵이 없으면 없어진 것이다', () => {
-    expect(selectedShopGone('c', { data: pins, current: true })).toBe(true);
-    expect(selectedShopGone('c', { data: [], current: true })).toBe(true);
-    expect(selectedShopGone('a', { data: pins, current: true })).toBe(false);
+  it('고른 샵의 목록을 다시 받았는데 비었으면 없어진 것이다', () => {
+    expect(selectedShopGone('a', [])).toBe(true);
+    expect(selectedShopGone('a', ['매물'])).toBe(false);
   });
 
-  it('새 핀을 받는 중이거나 아직 받지 못했으면 기다린다. 고른 샵이 없으면 볼 것도 없다', () => {
-    expect(selectedShopGone('c', { data: pins, current: false })).toBe(false);
-    expect(selectedShopGone('c', { data: null, current: false })).toBe(false);
-    expect(selectedShopGone(null, { data: pins, current: true })).toBe(false);
+  it('샵을 고르지 않았으면 목록이 비어도 없어진 샵이 없다', () => {
+    expect(selectedShopGone(null, [])).toBe(false);
+  });
+});
+
+// 폰에서는 핀을 누르면 목록이 올라오며 지도가 줄어, 고른 샵의 핀이 보이는 영역 밖으로 나가기도 한다(#1012 손-3)
+describe('고른 샵의 제목에 적을 매물 수', () => {
+  const shop = { shopId: 'a', name: '샵', lat: 37.3, lng: 126.8, slotCount: 3 };
+  const pins = (slotCount: number): MapMarks => ({
+    kind: 'shops',
+    items: [
+      { ...shop, shopId: 'b', slotCount: 9 },
+      { ...shop, slotCount },
+    ],
+  });
+
+  it('그 샵의 목록을 끝까지 받았으면 목록에 있는 수다', () => {
+    expect(shopSlotCount(shop, pins(5), { items: ['1', '2'], nextCursor: null })).toBe(2);
+  });
+
+  it('목록을 받는 중이거나 더 있으면 지금 핀의 수다', () => {
+    expect(shopSlotCount(shop, pins(5), null)).toBe(5);
+    expect(shopSlotCount(shop, pins(25), { items: ['1', '2'], nextCursor: '다음' })).toBe(25);
+  });
+
+  it('핀이 보이는 영역 밖이거나 핀 대신 시·군·구마다 센 수를 받았으면 누를 때의 수다', () => {
+    const away: MapMarks = { kind: 'shops', items: [] };
+    const areas: MapMarks = {
+      kind: 'areas',
+      level: 6,
+      items: [{ sigunguCode: '41273', slotCount: 700, lat: 37.3, lng: 126.8 }],
+    };
+    expect([away, areas, null].map((marks) => shopSlotCount(shop, marks, null))).toEqual([3, 3, 3]);
   });
 });
 

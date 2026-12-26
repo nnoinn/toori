@@ -3,7 +3,7 @@
 
 import type { MapStage } from './map-config';
 import { stageAreaCode } from './region-groups';
-import type { LatLng, MapBounds, MapShop } from './types';
+import type { LatLng, MapBounds } from './types';
 
 /** areas/ 자료 파일의 모양. 이웃한 두 지역이 맞닿은 선은 한 번만 들어 있다(점선이 겹쳐 실선처럼 보이지 않게) */
 export type AreaFile = {
@@ -107,13 +107,9 @@ export function overlaps(a: MapBounds, b: MapBounds): boolean {
   );
 }
 
-/** 자료의 지역(구 또는 동)이 그 단계에서 속하는 지역. 시·군 단계에서는 구를 시로 바꾼다 */
-const areaCodeAt = (stage: MapStage, code: string) =>
-  stage === 'dong' ? code : stageAreaCode(stage, code);
-
 /** 그 단계에서 한 지역의 안쪽 선인지. 예: 시·군 단계에서 같은 시 안의 구 경계 */
 const isInner = ({ sides: [one, other] }: AreaLine, stage: MapStage) =>
-  other !== undefined && areaCodeAt(stage, one) === areaCodeAt(stage, other);
+  other !== undefined && stageAreaCode(stage, one) === stageAreaCode(stage, other);
 
 /**
  * 그릴 선: 보이는 영역에 걸친 선만.
@@ -136,15 +132,19 @@ export function visibleLines(
 }
 
 /** 연하게 칠할 지역: 매물이 있는 곳. 동 단계는 샵이 들어 있는 동, 그보다 멀리서는 시·군·구 코드로 찾는다 */
-export function areasWithShops(map: AreaMap, stage: MapStage, shops: readonly MapShop[]): Area[] {
+export function areasWithShops(
+  map: AreaMap,
+  stage: MapStage,
+  shops: readonly (LatLng & { sigunguCode?: string })[],
+): Area[] {
   const codes = new Set(
     shops.map((shop) =>
       stage === 'dong'
         ? areaAt(map, shop)
-        : shop.sigunguCode && areaCodeAt(stage, shop.sigunguCode),
+        : shop.sigunguCode && stageAreaCode(stage, shop.sigunguCode),
     ),
   );
-  return map.areas.filter((area) => codes.has(areaCodeAt(stage, area.code)));
+  return map.areas.filter((area) => codes.has(stageAreaCode(stage, area.code)));
 }
 
 /** 좌표가 들어 있는 지역 코드. 없으면 undefined */

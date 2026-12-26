@@ -16,12 +16,12 @@ import { resolveListArea } from '../list-area';
 import { type CustomerLocation, getCustomerLocation, latLngSchema, locationKey } from '../location';
 import { REGION_PARAM, withLinkedRegion } from '../region-link';
 import { parseSearchKeyword, SEARCH_PARAM } from '../search';
-import type { MapBounds, MapShop } from '../types';
+import type { MapBounds, MapMarks } from '../types';
 import { decodeCursor } from './cursor';
 import {
   countListItems,
   type HomeSlotQuery,
-  selectMapShops,
+  selectMapMarks,
   selectSimilarItems,
   selectSlotPage,
 } from './queries';
@@ -40,12 +40,17 @@ const boundsSchema = z
   .object({ sw: latLngSchema, ne: latLngSchema })
   .refine(({ sw, ne }) => sw.lat <= ne.lat && sw.lng <= ne.lng);
 
-const mapInputSchema = z.object({
+const areaInputSchema = z.object({
   bounds: boundsSchema,
   search: searchStringSchema,
 });
 
-const pageInputSchema = mapInputSchema.extend({
+const mapInputSchema = areaInputSchema.extend({
+  /** 확대 정도(카카오 레벨). 핀을 줄지 시·군·구마다 센 수를 줄지 정한다 */
+  level: z.number(),
+});
+
+const pageInputSchema = areaInputSchema.extend({
   cursor: z.string().max(512).nullable(),
   shopId: z.uuid().nullable(),
 });
@@ -77,13 +82,13 @@ async function baseQuery(bounds: MapBounds, search: string): Promise<HomeSlotQue
   };
 }
 
-/** 지도 마커(샵별 매물 수) */
-export async function loadHomeMap(input: unknown): Promise<Result<{ shops: MapShop[] }>> {
+/** 지도에 찍을 것: 가까이서는 샵마다 핀, 멀리서나 샵이 너무 많으면 시·군·구마다 매물 수 */
+export async function loadHomeMap(input: unknown): Promise<Result<MapMarks>> {
   const parsed = mapInputSchema.safeParse(input);
   if (!parsed.success) return fail('INVALID_INPUT', LOAD_FAILED);
+  const { bounds, level, search } = parsed.data;
   try {
-    const query = await baseQuery(parsed.data.bounds, parsed.data.search);
-    return ok({ shops: await selectMapShops(getDb(), query) });
+    return ok(await selectMapMarks(getDb(), { ...(await baseQuery(bounds, search)), level }));
   } catch (error) {
     console.error('[loadHomeMap]', error);
     return fail('LOAD_FAILED', LOAD_FAILED);

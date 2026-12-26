@@ -17,14 +17,19 @@ import {
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
 import { EMPTY_FILTERS, type HomeFilters } from '../filters';
+import {
+  MAP_CITY_GROUP_MIN_LEVEL,
+  MAP_INITIAL_LEVEL,
+  MAP_REGION_GROUP_MIN_LEVEL,
+} from '../map-config';
 import { parseSearchKeyword } from '../search';
-import type { MapBounds } from '../types';
+import type { MapBounds, MapMarks } from '../types';
 import { decodeCursor, SLOT_PAGE_SIZE } from './cursor';
 import {
   countListItems,
   type HomeSlotQuery,
   selectFavoriteSlots,
-  selectMapShops,
+  selectMapMarks,
   selectSimilarItems,
   selectSlotPage,
   SIMILAR_LIMIT,
@@ -60,6 +65,13 @@ async function page(
     cursor: decodeCursor(extra.cursor ?? null, sort),
     shopId: extra.shopId ?? null,
   });
+}
+
+/** 가까이서 볼 때 지도에 찍는 핀 */
+async function mapPins(tx: TestTx, extra: Partial<HomeSlotQuery> = {}) {
+  const marks = await selectMapMarks(tx, { ...baseQuery(extra), level: MAP_INITIAL_LEVEL });
+  if (marks.kind !== 'shops') throw new Error('핀이 아니라 시·군·구마다 센 수가 왔어요');
+  return marks.items;
 }
 
 async function insertSlot(
@@ -174,7 +186,7 @@ describeDb('홈 목록·지도 조회', () => {
 
       expect(ids((await page(tx)).items)).toEqual([shown.id]);
       expect(await countListItems(tx, baseQuery())).toBe(1);
-      expect(await selectMapShops(tx, baseQuery())).toEqual([
+      expect(await mapPins(tx)).toEqual([
         expect.objectContaining({ shopId: shop.shopId, slotCount: 1 }),
       ]);
       const liked = await selectFavoriteSlots(tx, {
@@ -247,7 +259,7 @@ describeDb('홈 목록·지도 조회', () => {
       expect(ids(result.items)).toEqual([shown.id]);
       expect(result.nextCursor).toBeNull();
 
-      const shops = await selectMapShops(tx, baseQuery());
+      const shops = await mapPins(tx);
       expect(shops).toEqual([expect.objectContaining({ shopId: shop.shopId, slotCount: 1 })]);
       expect(shops[0].lat).toBeCloseTo(TEST_LOCATION.lat, 5);
       expect(shops[0].lng).toBeCloseTo(TEST_LOCATION.lng, 5);
@@ -271,8 +283,106 @@ describeDb('홈 목록·지도 조회', () => {
       // 로그인 안 함(원장님 모드 포함)은 거르지 않는다(#49 3장)
       expect(ids((await page(tx, { sort: 'imminent' })).items)).toEqual([onlyNew.id, normal.id]);
 
-      const [visitedMap] = await selectMapShops(tx, baseQuery({ customerId: visited.customerId }));
+      const [visitedMap] = await mapPins(tx, { customerId: visited.customerId });
       expect(visitedMap.slotCount).toBe(1);
+    });
+  });
+
+  // 지도(#1012 손-3). 12/26까지는 매물이 많은 샵 300곳만 세어, 나머지 샵은 핀도 없고 묶음 수에서도 빠졌다
+  const slotTotal = ({ items }: MapMarks) =>
+    items.reduce((sum, { slotCount }) => sum + slotCount, 0);
+  /** 단원구 샵 하나(매물 3개), 상록구 샵 둘(매물 1개, 시간대만 1개) */
+  async function insertMapShops(tx: TestTx) {
+    const at = (lat: number, lng: number) => ({
+      status: 'approved' as const,
+      location: { lat: TEST_LOCATION.lat + lat, lng: TEST_LOCATION.lng + lng },
+    });
+    const sangnok = { sigunguCode: '41271', sigungu: '안산시 상록구' };
+    const danwonShop = await createTestShop(tx, at(0, 0));
+    const sangnokShop = await createTestShop(tx, { ...at(0.002, 0.004), ...sangnok });
+    const windowShop = await createTestShop(tx, { ...at(0.004, 0), ...sangnok });
+    await insertSlot(tx, danwonShop, '10:00', '11:00');
+    await insertSlot(tx, danwonShop, '12:00', '13:00');
+    await insertSlot(tx, danwonShop, '14:00', '15:00');
+    await insertSlot(tx, danwonShop, '16:00', '17:00', { status: 'closed' });
+    await insertSlot(tx, sangnokShop, '10:00', '11:00');
+    await insertWindow(tx, windowShop, '13:00', '18:00', [
+      { menuName: '커트', serviceType: 'cut' },
+    ]);
+    return { danwonShop, sangnokShop, windowShop };
+  }
+
+  it('지도: 가까이서는 샵마다 핀을, 멀리서는 시·군·구마다 매물 수를 준다. 어느 쪽이든 더하면 목록의 매물 수와 같다', async () => {
+    await withRollback(async (tx) => {
+      const { danwonShop, sangnokShop, windowShop } = await insertMapShops(tx);
+      const total = await countListItems(tx, baseQuery());
+      expect(total).toBe(5);
+
+      const near = await selectMapMarks(tx, { ...baseQuery(), level: MAP_INITIAL_LEVEL });
+      expect(near.kind).toBe('shops');
+      expect(near.items).toMatchObject([
+        { shopId: danwonShop.shopId, slotCount: 3, sigunguCode: '41273' },
+        // 매물 수가 같으면 샵 id 순이다
+        ...[sangnokShop.shopId, windowShop.shopId]
+          .toSorted()
+          .map((shopId) => ({ shopId, slotCount: 1, sigunguCode: '41271' })),
+      ]);
+      expect(slotTotal(near)).toBe(total);
+
+      for (const level of [MAP_REGION_GROUP_MIN_LEVEL, MAP_CITY_GROUP_MIN_LEVEL]) {
+        const far = await selectMapMarks(tx, { ...baseQuery(), level });
+        expect(far).toMatchObject({ kind: 'areas', level });
+        expect(far.items).toHaveLength(2);
+        expect(far.items).toEqual(
+          expect.arrayContaining([
+            {
+              sigunguCode: '41273',
+              slotCount: 3,
+              lat: expect.closeTo(TEST_LOCATION.lat, 5),
+              lng: expect.closeTo(TEST_LOCATION.lng, 5),
+            },
+            // 매물(0.002, 0.004)과 시간대(0.004, 0)의 가운데
+            {
+              sigunguCode: '41271',
+              slotCount: 2,
+              lat: expect.closeTo(TEST_LOCATION.lat + 0.003, 5),
+              lng: expect.closeTo(TEST_LOCATION.lng + 0.002, 5),
+            },
+          ]),
+        );
+        expect(slotTotal(far)).toBe(total);
+      }
+    });
+  });
+
+  it('지도: 핀을 다 찍을 수 없을 만큼 샵이 많으면 잘라내지 않고 가까이서도 시·군·구마다 센 수를 준다(시간대만 있는 샵까지 세어)', async () => {
+    await withRollback(async (tx) => {
+      await insertMapShops(tx);
+      const near = { ...baseQuery(), level: MAP_INITIAL_LEVEL };
+      // 샵은 세 곳이다. 세 곳까지 찍을 수 있으면 핀
+      expect((await selectMapMarks(tx, near, 3)).kind).toBe('shops');
+      // 두 곳까지면 시간대만 있는 샵 때문에, 한 곳까지면 매물 있는 샵만으로도 넘친다
+      for (const pinLimit of [2, 1]) {
+        const marks = await selectMapMarks(tx, near, pinLimit);
+        expect(marks).toMatchObject({ kind: 'areas', level: MAP_INITIAL_LEVEL });
+        expect(marks.items).toHaveLength(2);
+        expect(slotTotal(marks)).toBe(5);
+      }
+    });
+  });
+
+  it('지도: 전국이 보일 만큼 넓게 봐도 영역 가장자리의 샵이 빠지지 않는다', async () => {
+    await withRollback(async (tx) => {
+      // 지구가 둥글어서 두 모서리를 잇는 가장 짧은 선은 같은 위도 선보다 북쪽으로 휜다. 그 사이(33.01도)에 있는 샵이다
+      const edge = await createTestShop(tx, {
+        status: 'approved',
+        location: { lat: 33.01, lng: 128 },
+      });
+      await insertSlot(tx, edge, '10:00', '11:00');
+      const korea = baseQuery({ bounds: { sw: { lat: 33, lng: 124 }, ne: { lat: 39, lng: 132 } } });
+      expect((await selectMapMarks(tx, { ...korea, level: 13 })).items).toContainEqual(
+        expect.objectContaining({ sigunguCode: '41273', slotCount: 1 }),
+      );
     });
   });
 

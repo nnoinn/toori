@@ -9,7 +9,7 @@ import { getCustomerLocation, resolveCustomerLocation } from '../location';
 import { findRegion } from '../regions';
 import { parseSearchKeyword } from '../search';
 import { countFilteredSlots, loadHomeMap, loadHomeSlots, loadRegionSlots } from './actions';
-import { countListItems, selectMapShops, selectSimilarItems, selectSlotPage } from './queries';
+import { countListItems, selectMapMarks, selectSimilarItems, selectSlotPage } from './queries';
 import type { ListItem } from './types';
 
 // 필터 창의 [매물 N개 보기] 숫자(C-206, 12/19 회의). DB 조회(countListItems)는 queries.db.test.ts에서 보고,
@@ -24,7 +24,7 @@ vi.mock('../location', async (importOriginal) => ({
 }));
 vi.mock('./queries', () => ({
   countListItems: vi.fn(),
-  selectMapShops: vi.fn(),
+  selectMapMarks: vi.fn(),
   selectSimilarItems: vi.fn(),
   selectSlotPage: vi.fn(),
 }));
@@ -133,6 +133,44 @@ describe('countFilteredSlots', () => {
   });
 });
 
+describe('loadHomeMap', () => {
+  const marksMock = vi.mocked(selectMapMarks);
+
+  it('보이는 영역과 확대 정도를 그대로 넘겨 핀이나 시·군·구마다 센 수를 준다(#1012 손-3)', async () => {
+    const marks = {
+      kind: 'areas' as const,
+      level: 8,
+      items: [{ sigunguCode: '41273', slotCount: 7, lat: 37.31, lng: 126.83 }],
+    };
+    marksMock.mockResolvedValueOnce(marks);
+    expect(await loadHomeMap({ bounds: BOUNDS, level: 8, search: 'category=hair' })).toEqual({
+      ok: true,
+      data: marks,
+    });
+    expect(marksMock).toHaveBeenCalledExactlyOnceWith('db', {
+      bounds: BOUNDS,
+      level: 8,
+      filters: { ...EMPTY_FILTERS, category: 'hair' },
+      customerId: 'me',
+      now: NOW,
+    });
+  });
+
+  it('영역이나 확대 정도의 모양이 틀리면 찾지 않는다', async () => {
+    for (const input of [
+      { bounds: BOUNDS, search: '' },
+      { bounds: BOUNDS, level: '8', search: '' },
+      { bounds: { sw: BOUNDS.ne, ne: BOUNDS.sw }, level: 8, search: '' },
+    ]) {
+      expect(await loadHomeMap(input)).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_INPUT' },
+      });
+    }
+    expect(marksMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('주소가 길 때', () => {
   // 주소에서 한글 한 글자는 아홉 글자(%EA%B0%80)이고, 광고로 들어오면 긴 꼬리표가 붙는다
   const words = new URLSearchParams({ region: '41273', q: '가'.repeat(300) }).toString();
@@ -144,10 +182,10 @@ describe('주소가 길 때', () => {
   ])('%s가 붙은 주소로 들어와도 목록·지도·필터 창이 매물을 보여 준다', async (_, search) => {
     pageMock.mockResolvedValue({ items: [], nextCursor: null });
     similarMock.mockResolvedValue([]);
-    vi.mocked(selectMapShops).mockResolvedValue([]);
+    vi.mocked(selectMapMarks).mockResolvedValue({ kind: 'shops', items: [] });
     const results = await Promise.all([
       loadRegionSlots({ search, cursor: null, location: '41273' }),
-      loadHomeMap({ bounds: BOUNDS, search }),
+      loadHomeMap({ bounds: BOUNDS, level: 6, search }),
       loadHomeSlots({ bounds: BOUNDS, search, cursor: null, shopId: null }),
       countFilteredSlots({ bounds: null, search }),
       countFilteredSlots({ bounds: BOUNDS, search }),

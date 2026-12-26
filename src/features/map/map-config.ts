@@ -28,6 +28,12 @@ export const MAP_REGION_GROUP_MIN_LEVEL = 7;
  */
 export const MAP_CITY_GROUP_MIN_LEVEL = 9;
 
+/**
+ * 핀은 한 화면에 이만큼까지 찍는다. 샵이 더 많으면 잘라내지 않고 가까이서도 시·군·구마다 매물 수를 보여 준다(#1012 손-3).
+ * 핀을 그리는 동안 화면이 멈추는데, 카카오 지도로 재니 PC에서 500곳은 0.3초, 1,000곳은 0.9초였다(12/26)
+ */
+export const MAP_PIN_LIMIT = 500;
+
 /** 지도 확대 단계. city: 시·군 경계와 묶음, gu: 구 경계와 묶음, dong: 동 경계와 핀 */
 export type MapStage = 'city' | 'gu' | 'dong';
 

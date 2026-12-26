@@ -9,6 +9,7 @@ import { ErrorState } from '@/components/ui/state';
 
 import { type AreaLayer, createAreaLayer } from './area-layer';
 import { categoryPinUrl, PIN_SIZE, PIN_TIP } from './category-pins';
+import { keepCenter } from './keep-center';
 import {
   AREA_SOURCE,
   kakaoMapSdkUrl,
@@ -16,11 +17,10 @@ import {
   MAP_INITIAL_LEVEL,
   MAP_LOAD_TIMEOUT_MS,
   MAP_OVERLAP_GRID_SIZE,
-  mapStage,
 } from './map-config';
 import { shouldRecenter } from './map-place';
-import { groupShopsByRegion, type RegionGroup } from './region-groups';
-import type { LatLng, MapBounds, MapShop } from './types';
+import { groupAreas, labelPosition, type RegionGroup } from './region-groups';
+import type { LatLng, MapMarks, MapShop, MapView } from './types';
 
 const APP_KEY = process.env.NEXT_PUBLIC_KAKAO_MAP_JS_KEY;
 
@@ -50,20 +50,36 @@ function regionGroupElement(group: RegionGroup, onClick: () => void): HTMLElemen
   return button;
 }
 
+function viewOf(map: kakao.maps.Map): MapView {
+  const bounds = map.getBounds();
+  const sw = bounds.getSouthWest();
+  const ne = bounds.getNorthEast();
+  return {
+    bounds: {
+      sw: { lat: sw.getLat(), lng: sw.getLng() },
+      ne: { lat: ne.getLat(), lng: ne.getLng() },
+    },
+    level: map.getLevel(),
+  };
+}
+
+const NO_MARKS: MapMarks = { kind: 'shops', items: [] };
+
 type KakaoMapProps = {
   /** 지도 가운데. 바뀌면 그 자리로 옮긴다 */
   center: LatLng;
   /** 내 위치를 쓰고 있으면 그 자리에 점을 찍는다 */
   myLocation?: LatLng | null;
   /**
-   * 마커로 찍을 샵. 업종이 있으면 업종별 핀(#204). 멀리서 볼 때는 시·군·구마다 묶어 매물 수를 보여주고,
-   * 가까이서는 거의 겹치는 핀만 숫자로 묶는다
+   * 지도에 찍을 것(#204). 샵이면 핀을 찍고(업종이 있으면 업종별 핀) 거의 겹치는 핀만 숫자로 묶는다.
+   * 시·군·구마다 센 수면 구 또는 시·군마다 묶음 하나를 놓는다. 어느 쪽인지는 서버가 정한다
    */
-  shops?: MapShop[];
-  /** 지도 이동·확대가 끝나면 보이는 영역을 알린다(잠깐 기다렸다가) */
-  onBoundsChange?: (bounds: MapBounds) => void;
-  onSelectShop?: (shopId: string) => void;
-  /** 지도를 열지 못하면 알린다(광고 차단, 인터넷 끊김). 늦게라도 열리면 onBoundsChange가 이어서 온다 */
+  marks?: MapMarks;
+  /** 지도 이동·확대가 끝나면 보이는 영역과 확대 정도를 알린다(잠깐 기다렸다가) */
+  onViewChange?: (view: MapView) => void;
+  /** 핀을 눌렀다. view는 누를 때 보이던 지도 */
+  onSelectShop?: (shop: MapShop, view: MapView) => void;
+  /** 지도를 열지 못하면 알린다(광고 차단, 인터넷 끊김). 늦게라도 열리면 onViewChange가 이어서 온다 */
   onFailed?: () => void;
   /** 지도를 열지 못했을 때 이유 뒤에 붙일 말. 예: 목록은 그대로 볼 수 있어요 */
   failedHelp?: string;
@@ -84,8 +100,8 @@ type KakaoMapProps = {
 export function KakaoMap({
   center,
   myLocation,
-  shops = [],
-  onBoundsChange,
+  marks = NO_MARKS,
+  onViewChange,
   onSelectShop,
   onFailed,
   failedHelp,
@@ -96,21 +112,21 @@ export function KakaoMap({
 }: KakaoMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<kakao.maps.Map | null>(null);
+  const keeperRef = useRef<ReturnType<typeof keepCenter> | null>(null);
   const clustererRef = useRef<kakao.maps.MarkerClusterer | null>(null);
   const myMarkerRef = useRef<kakao.maps.Marker | null>(null);
   const overlaysRef = useRef<kakao.maps.CustomOverlay[]>([]);
   const areaLayerRef = useRef<AreaLayer | null>(null);
   // 마지막으로 지도를 옮긴 가운데
   const centeredRef = useRef<LatLng | null>(null);
-  const [stage, setStage] = useState(mapStage(MAP_INITIAL_LEVEL));
-  const callbacksRef = useRef({ onBoundsChange, onSelectShop, onFailed });
+  const callbacksRef = useRef({ onViewChange, onSelectShop, onFailed });
   const hiddenRef = useRef(hidden);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
     APP_KEY ? 'loading' : 'error',
   );
 
   useEffect(() => {
-    callbacksRef.current = { onBoundsChange, onSelectShop, onFailed };
+    callbacksRef.current = { onViewChange, onSelectShop, onFailed };
     hiddenRef.current = hidden;
   });
 
@@ -135,6 +151,7 @@ export function KakaoMap({
     });
     map.setZoomable(zoomable);
     mapRef.current = map;
+    keeperRef.current = keepCenter(map, containerRef.current);
     clustererRef.current = new maps.MarkerClusterer({
       map,
       averageCenter: true,
@@ -154,14 +171,7 @@ export function KakaoMap({
     const handleIdle = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (hiddenRef.current) return;
-        const bounds = map.getBounds();
-        const sw = bounds.getSouthWest();
-        const ne = bounds.getNorthEast();
-        callbacksRef.current.onBoundsChange?.({
-          sw: { lat: sw.getLat(), lng: sw.getLng() },
-          ne: { lat: ne.getLat(), lng: ne.getLng() },
-        });
+        if (!hiddenRef.current) callbacksRef.current.onViewChange?.(viewOf(map));
       }, MAP_BOUNDS_DEBOUNCE_MS);
     };
     maps.event.addListener(map, 'idle', handleIdle);
@@ -173,23 +183,13 @@ export function KakaoMap({
     };
   }, [status]);
 
-  // 확대 정도가 바뀌면 핀, 구 묶음, 시·군 묶음 중 무엇을 보여줄지 다시 고른다(#204)
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const { maps } = window.kakao!;
-    const handleZoom = () => setStage(mapStage(map.getLevel()));
-    maps.event.addListener(map, 'zoom_changed', handleZoom);
-    return () => maps.event.removeListener(map, 'zoom_changed', handleZoom);
-  }, [status]);
-
   // 가운데가 바뀌면(동네 바꾸기, 내 위치로) 옮긴다. 다른 화면에서 돌아왔을 때는 옮기지 않는다(map-place.ts)
   useEffect(() => {
-    const map = mapRef.current;
+    const keeper = keeperRef.current;
     const next = { lat: center.lat, lng: center.lng };
-    if (!map || !shouldRecenter(next, centeredRef.current)) return;
+    if (!keeper || !shouldRecenter(next, centeredRef.current)) return;
     centeredRef.current = next;
-    map.setCenter(new window.kakao!.maps.LatLng(next.lat, next.lng));
+    keeper.moveTo(next);
   }, [status, center.lat, center.lng]);
 
   // 내 위치 점
@@ -230,29 +230,32 @@ export function KakaoMap({
   }, [status, areaBorders]);
 
   useEffect(() => {
-    areaLayerRef.current?.update(shops);
-  }, [status, areaBorders, shops]);
+    areaLayerRef.current?.update(marks);
+  }, [status, areaBorders, marks]);
 
-  // 샵 마커와 묶기. 멀리서 볼 때는 핀 대신 구·시·군 묶음(#204)
+  // 핀 또는 구·시·군 묶음(#204). 확대 정도가 바뀌어도 새로 받을 때까지는 이전 것을 그대로 둔다(#199)
   useEffect(() => {
     const map = mapRef.current;
+    const container = containerRef.current;
     const clusterer = clustererRef.current;
-    if (!map || !clusterer) return;
+    if (!map || !container || !clusterer) return;
     const { maps } = window.kakao!;
     clusterer.clear();
     overlaysRef.current.forEach((overlay) => overlay.setMap(null));
     overlaysRef.current = [];
 
-    if (stage !== 'dong') {
-      overlaysRef.current = groupShopsByRegion(shops, stage).map((group) => {
-        const position = new maps.LatLng(group.center.lat, group.center.lng);
+    if (marks.kind === 'areas') {
+      const { bounds } = viewOf(map);
+      overlaysRef.current = groupAreas(marks, bounds).map((group) => {
+        const label = labelPosition(group.center, bounds, container);
+        const center = new maps.LatLng(group.center.lat, group.center.lng);
         return new maps.CustomOverlay({
-          position,
+          position: new maps.LatLng(label.lat, label.lng),
           map,
           clickable: true,
           content: regionGroupElement(group, () => {
-            map.setLevel(group.zoomTo, { anchor: position });
-            map.setCenter(position);
+            map.setLevel(group.zoomTo, { anchor: center });
+            map.setCenter(center);
           }),
         });
       });
@@ -275,7 +278,7 @@ export function KakaoMap({
       }
       return image;
     };
-    const markers = shops.map((shop) => {
+    const markers = marks.items.map((shop) => {
       const marker = new maps.Marker({
         position: new maps.LatLng(shop.lat, shop.lng),
         title: shop.name,
@@ -283,33 +286,26 @@ export function KakaoMap({
         image: pinImage(shop.category),
       });
       maps.event.addListener(marker, 'click', () => {
-        callbacksRef.current.onSelectShop?.(shop.shopId);
+        callbacksRef.current.onSelectShop?.(shop, viewOf(map));
       });
       return marker;
     });
     clusterer.addMarkers(markers);
-  }, [status, shops, stage]);
+  }, [status, marks]);
 
   // 지도가 다시 보이면(목록 시트를 반으로 줄임) 크기를 다시 재고 가운데를 지킨다. 가려질 때는 재지 않는다
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || hidden) return;
-    const keep = map.getCenter();
-    map.relayout();
-    map.setCenter(keep);
+    if (!hidden) keeperRef.current?.refit();
   }, [hidden]);
 
-  // 지도 칸 크기가 바뀌면(창 크기 바꾸기, 폰 돌리기, PC↔폰 배치 바뀜) 크기를 다시 재고 가운데를 지킨다.
-  // 카카오 지도는 칸 크기가 바뀐 것을 스스로 알지 못한다. 가려진 동안(높이 0)은 재지 않는다
+  // 지도 칸 크기가 바뀌면(창 크기 바꾸기, 폰 돌리기, PC↔폰 배치 바뀜) 크기를 다시 재고 가운데를 지킨다(keep-center.ts).
+  // 가려진 동안(높이 0)은 재지 않는다
   useEffect(() => {
-    const map = mapRef.current;
+    const keeper = keeperRef.current;
     const container = containerRef.current;
-    if (!map || !container) return;
+    if (!keeper || !container) return;
     const observer = new ResizeObserver(() => {
-      if (hiddenRef.current || container.clientHeight === 0) return;
-      const keep = map.getCenter();
-      map.relayout();
-      map.setCenter(keep);
+      if (!hiddenRef.current && container.clientHeight > 0) keeper.refit();
     });
     observer.observe(container);
     return () => observer.disconnect();
