@@ -329,7 +329,7 @@ describeDb('매물 상세 조회', () => {
         held.id,
         // 같은 디자이너라 앞 매물이 결제 중인 동안 막힌다(S-110)
         (await insertSlot(tx, shop, '10:30', '11:30', jisu)).id,
-        (await insertSlot(tx, shop, '10:00', '11:00', minji)).id,
+        (await insertSlot(tx, shop, '09:30', '10:30', minji)).id,
         (await insertSlot(tx, shop, '12:00', '13:00', { ...minji, ...holdBy(me.customerId) })).id,
         (await insertSlot(tx, shop, '14:00', '15:00', { ...jisu, status: 'reserved' })).id,
         (await insertSlot(tx, shop, '16:00', '17:00', { ...jisu, newCustomerOnly: true })).id,
@@ -451,7 +451,7 @@ describeDb('매물 상세 조회', () => {
       expect(await back(cancelled, at('09:40'))).toBeNull();
       await tx
         .update(slotWindows)
-        .set({ status: 'closed', closeReason: 'other_booking', closedAt: NOW })
+        .set({ status: 'closed', closeReason: 'other_channel', closedAt: NOW })
         .where(eq(slotWindows.id, window.id));
       expect(await back(cancelled)).toBeNull();
     });

@@ -171,7 +171,7 @@ describeDb('시간대 상세의 빠져 있는 시각 (실제 DB)', () => {
       // 볼 수 없는 시간대(마감)면 아무것도 알려 주지 않는다
       await tx
         .update(slotWindows)
-        .set({ status: 'closed', closeReason: 'other_booking', closedAt: NOW })
+        .set({ status: 'closed', closeReason: 'other_channel', closedAt: NOW })
         .where(eq(slotWindows.id, windowId));
       expect(await read(null)).toEqual(new Map());
     });
@@ -194,8 +194,10 @@ describeDb('시간대 상세의 빠져 있는 시각 (실제 DB)', () => {
         )
         .returning({ id: slots.id });
       const query = { windowId, customerId: null, now: NOW };
-      const firstStart = async () =>
-        (await getSlotWindow(tx as unknown as Db, query))?.menus[0].starts[0].startAt;
+      const firstStart = async () => {
+        const window = await getSlotWindow(tx as unknown as Db, query);
+        return window?.menus.find((menu) => menu.menuId === shop.menuId)?.starts[0]?.startAt;
+      };
 
       expect(await firstStart()).toBe(at('14:00').toISOString());
       expect(await selectBlockingSlots(tx, query)).toEqual([{ slotId: cell.id, paying: true }]);
