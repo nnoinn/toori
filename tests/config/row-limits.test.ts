@@ -75,6 +75,11 @@ const ENOUGH: readonly Row[] = [
     '최근 올린 조합 여섯 개를 고르려고 넉넉히 읽는다',
   ],
   ['src/features/map/slot-list/queries.ts', 'SIMILAR_LIMIT', '검색 결과 아래의 추천'],
+  [
+    'src/features/map/slot-list/queries.ts',
+    'pinLimit + 1',
+    '넘으면 핀 대신 시·군·구마다 모두 센 매물 수를 보여 준다',
+  ],
   ['src/server/admin/notification-issues-store.ts', 'input.limit', '종 상자의 최근 몇 개'],
   ['src/server/cron/run-history.ts', 'RECENT_RUNS', '점검으로 쉰 차례는 최근 실행 50번이면 찾는다'],
 ];
@@ -82,7 +87,6 @@ const ENOUGH: readonly Row[] = [
 /** 지금은 조용히 빠진다(12/25에 셌다). 담당자가 3-1 점검에서 고치고 그 줄을 지운다. 새로 더하지 않는다 */
 const TO_FIX: readonly Row[] = [
   // 손님 화면(정찬형, #1012)
-  ['src/features/map/slot-list/queries.ts', 'MAP_SHOP_LIMIT', '손-3'],
   ['src/features/map/slot-list/queries.ts', 'FAVORITE_SLOT_LIMIT', '손-4'],
   [
     'src/app/(customer)/(tabs)/home/favorites/slot-interest-store.ts',
