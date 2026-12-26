@@ -26,6 +26,7 @@ import { HoldWatcher } from '../../hold-watcher';
 import { MenuName } from '@/components/ui/menu-name';
 import { useRefresh } from '@/components/ui/use-refresh';
 import { formatDuration } from '@/lib/format';
+import { ok } from '@/lib/result';
 import { RefundPolicyDetails } from '@/features/slot-detail/detail-parts';
 import { EXTRA_OPTIONS_HINT } from '../../slots/[slotId]/extra-options';
 import { ExtraOptionsList } from '@/features/slot-detail/extra-options-list';
@@ -380,7 +381,12 @@ export function WindowPicker({
         // 결제 중인 매물이 바뀌면(key) 처음부터 다시 본다. 지난 실패 문구("그 시간은 방금 찼어요")는 시각이 다시 보이기 전에 지운다
         <HoldWatcher
           key={payingSlotIds.join()}
-          ask={() => checkWindowHolds({ windowId: window.windowId, payingSlotIds })}
+          // 확인하지 못하면(연결이 끊김) 아직 결제 중인 것으로 보고 화면을 그대로 둔다. 다음 차례에 다시 묻는다
+          ask={() =>
+            checkWindowHolds({ windowId: window.windowId, payingSlotIds }).catch(() =>
+              ok('waiting' as const),
+            )
+          }
           onChanged={() => setError(null)}
         />
       ) : null}
