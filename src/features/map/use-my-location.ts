@@ -1,10 +1,17 @@
 'use client';
 
-import { useLayoutEffect, useState, useTransition } from 'react';
+import { useEffectEvent, useLayoutEffect, useState, useTransition } from 'react';
 
 import { unstable_rethrow } from 'next/navigation';
 
-import { askBrowserLocation, dropBrowserLocation, LOCATE_FAILED_MESSAGE } from './browser-location';
+import type { Result } from '@/lib/result';
+
+import {
+  askBrowserLocation,
+  dropBrowserLocation,
+  LOCATE_FAILED_MESSAGE,
+  receiveBrowserLocation,
+} from './browser-location';
 import { saveMyLocation } from './location-actions';
 import type { LatLng } from './types';
 
@@ -15,10 +22,6 @@ export function useMyLocation(onSaved?: () => void) {
   const [status, setStatus] = useState<MyLocationStatus>('idle');
   const [message, setMessage] = useState<string | null>(null);
   const [, startTransition] = useTransition();
-
-  // 기다리다가 화면을 떠나면 버튼을 처음으로 돌린다(위치가 오면 그대로 쓴다). 떠난 화면도 남아 있어서(Activity), 그사이 다른 화면에서
-  // 동네를 골라 이 위치를 버리면 돌아왔을 때 '위치 확인 중…'에서 멈춰 있게 된다
-  useLayoutEffect(() => () => setStatus((prev) => (prev === 'locating' ? 'idle' : prev)), []);
 
   function failWith(text: string) {
     setStatus('failed');
@@ -43,6 +46,21 @@ export function useMyLocation(onSaved?: () => void) {
     });
   }
 
+  const handleLocation = useEffectEvent((result: Result<LatLng>) => {
+    if (result.ok) save(result.data);
+    else failWith(result.error.message);
+  });
+
+  // 화면이 보이는 동안만 위치를 받는다. 떠난 화면도 남아 있어서(Activity) 돌아오면 다시 받는다
+  useLayoutEffect(() => {
+    const stop = receiveBrowserLocation((result) => handleLocation(result));
+    return () => {
+      stop();
+      // 기다리다가 떠나면 버튼을 처음으로 돌린다. 그사이 다른 화면에서 동네를 고르면 위치가 오지 않아서 '위치 확인 중…'에 멈춰 있게 된다
+      setStatus((prev) => (prev === 'locating' ? 'idle' : prev));
+    };
+  }, []);
+
   function requestLocation() {
     if (!('geolocation' in navigator)) {
       failWith('이 브라우저에서는 위치를 쓸 수 없어요. 동네를 골라 주세요');
@@ -50,10 +68,7 @@ export function useMyLocation(onSaved?: () => void) {
     }
     setStatus('locating');
     setMessage(null);
-    askBrowserLocation(navigator.geolocation, (result) => {
-      if (result.ok) save(result.data);
-      else failWith(result.error.message);
-    });
+    askBrowserLocation(navigator.geolocation);
   }
 
   /** 위치를 더 기다리지 않는다. 동네를 고르기로 했을 때 부른다 */

@@ -171,12 +171,12 @@ async function expectStillSangnok(page: Page) {
   ).toBeVisible();
 }
 
-test('위치를 기다리다 매물로 들어갔으면, 늦게 온 위치가 보던 매물에서 목록으로 끌고 가지 않는다', async ({
+test('위치를 기다리다 매물로 들어갔으면, 위치가 와도 보던 매물 그대로이고 돌아왔을 때 내 위치로 바뀐다', async ({
   page,
 }) => {
   await insertDanwonSlot();
   const location = await holdMyLocation(page);
-  // 알림이나 공유로 온 동네 링크. 위치를 받으면 주소의 동네를 지우려고 목록 주소를 다시 열던 것이 문제였다
+  // 알림이나 공유로 온 동네 링크. 위치를 받으면 주소의 동네를 지우려고 목록 주소를 다시 열어서, 보던 매물에서 목록으로 끌려갔다
   await page.goto('/home/list?region=41273');
   const list = page.getByRole('region', { name: '매물 목록' });
   await expect(list.getByRole('heading', { level: 1, name: DANWON.name })).toBeVisible();
@@ -188,13 +188,13 @@ test('위치를 기다리다 매물로 들어갔으면, 늦게 온 위치가 보
 
   await list.locator('a[href^="/slots/"]').filter({ hasText: MENU }).first().click();
   await expect(page).toHaveURL(/\/slots\//);
-  const saved = page.waitForResponse((response) =>
-    Boolean(response.request().postData()?.includes('"lat"')),
-  );
-  await location.allow();
-  await saved;
-  // 위치를 저장한 뒤 화면이 새로 그려지고도 그 매물이다
   await expect(page.getByRole('heading', { level: 1 })).toContainText(SHOP_NAME);
-  await page.waitForLoadState('networkidle');
+  await location.allow();
   await expect(page).toHaveURL(/\/slots\//);
+
+  // 매물 화면에서는 보내지 않고(거기서 저장하면 성공이라는 답만 오고 저장되지 않는다), 돌아온 목록이 저장한다
+  await page.goBack();
+  await expect(areaButton(page, '내 위치')).toBeVisible();
+  await expect(page).toHaveURL(/\/home\/list$/);
+  expect(location.saves.map((url) => new URL(url).pathname)).toEqual(['/home/list']);
 });
