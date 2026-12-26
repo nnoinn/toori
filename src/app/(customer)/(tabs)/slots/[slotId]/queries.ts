@@ -40,6 +40,7 @@ const imageOrder = [
 
 /** 지금 예약할 수 있는지(availabilityOf)를 정하는 칸. 상세와 결제 중 확인이 같이 쓴다 */
 const availabilityColumns = (query: SlotDetailQuery) => ({
+  windowId: slots.windowId,
   status: slots.status,
   publishAt: slots.publishAt,
   startAt: slots.startAt,
@@ -114,7 +115,6 @@ export async function selectSlotDetail(
     .select({
       ...availabilityColumns(query),
       slotId: slots.id,
-      windowId: slots.windowId,
       listPrice: slots.listPrice,
       salePrice: slots.salePrice,
       discountRate: slots.discountRate,
@@ -162,6 +162,7 @@ export async function selectSlotDetail(
   // DB의 check 제약이 6가지 상태만 허용한다
   const status = getSlotStatus({ ...row, status: row.status as SlotStatus }, query.now);
   if (status === 'scheduled') return null;
+  const availability = availabilityOf(status, row, query);
 
   // 그 매물 메뉴의 시술 사진만, 없으면 샵 사진 전체(C-309 ②)
   const imageUrls = toImageUrls(slotPhotoRows(await selectShopImages(db, row.shopId), row.menuId));
@@ -169,8 +170,12 @@ export async function selectSlotDetail(
   return {
     slotId: row.slotId,
     windowId: row.windowId,
-    availability: availabilityOf(status, row, query),
-    badges: status === 'published' ? slotBadges(row, query.customerId, query.now) : [],
+    availability,
+    // 결제 없이 끝난 시간대 칸은 저장된 상태가 아직 게시중이어도 예약할 수 없어서 배지를 붙이지 않는다
+    badges:
+      status === 'published' && availability !== 'closed'
+        ? slotBadges(row, query.customerId, query.now)
+        : [],
     startAt: row.startAt.toISOString(),
     listPrice: row.listPrice,
     salePrice: row.salePrice,
@@ -235,7 +240,7 @@ export async function selectShopImageUrls(db: DbReader, shopId: string): Promise
 
 function availabilityOf(
   status: SlotStatus,
-  slot: Parameters<typeof isHeldByOther>[0] & { status: string },
+  slot: Parameters<typeof isHeldByOther>[0] & { status: string; windowId: string | null },
   query: SlotDetailQuery,
 ): SlotAvailability {
   if (status !== 'published') {
@@ -245,5 +250,7 @@ function availabilityOf(
   }
   if (isHeldByMe(slot, query.customerId, query.now)) return 'mine';
   if (isHeldByOther(slot, query.customerId, query.now)) return 'onHold';
-  return 'available';
+  // 시간대에서 고른 칸은 그 결제를 위해 만들어서, 결제 없이 끝나면 다시 예약할 수 없다(WINDOW-04). 서버가 닫기 전(길어야 10분)에도
+  // 같게 본다. 그러지 않으면 그사이 팔렸거나 원장님이 막은 시각에도 [예약하기]가 보인다
+  return slot.windowId ? 'closed' : 'available';
 }

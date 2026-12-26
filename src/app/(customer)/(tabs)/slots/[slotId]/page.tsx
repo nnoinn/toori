@@ -72,7 +72,7 @@ async function DetailContent({ params }: { params: Params }) {
   const db = getDb();
   // 시간대에서 고른 칸을 결제하지 않고 끝냈으면 그 시간대로 돌아간다(#1012). 예약 확인의 [취소], 10분이 끝난 뒤의 [매물 다시 보기],
   // 최근 본 매물이 모두 이 주소로 온다. 결제 중인 동안(mine·onHold)은 이 화면 그대로다
-  if (slot.windowId && (slot.availability === 'closed' || slot.availability === 'available')) {
+  if (slot.windowId && slot.availability === 'closed') {
     const windowId = await selectReopenedWindow(db, { slotId: slot.slotId, customerId, now });
     if (windowId) redirect(`/windows/${windowId}`);
   }
