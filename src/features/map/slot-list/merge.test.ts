@@ -385,9 +385,9 @@ describe('지도 핀에 시간대 더하기', () => {
   });
 
   it('매물 많은 순으로 다시 세우고, 같으면 샵 id 순이다(selectMapMarks와 같은 순서). 받은 핀은 바꾸지 않는다', () => {
-    const before = [shop(3, 1), shop(1, 1)];
-    const result = addWindowPins(before, [pin(2), pin(3)]);
+    const before = [shop(2, 1), shop(3, 1)];
+    const result = addWindowPins(before, [pin(3), pin(1)]);
     expect(result.map((item) => item.shopId)).toEqual([uuid(3), uuid(1), uuid(2)]);
-    expect(before[0].slotCount).toBe(1);
+    expect(before[1].slotCount).toBe(1);
   });
 });
