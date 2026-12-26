@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { RECENT_SEARCH_KEY, RECENT_SLOTS_KEY } from '@/features/recent/recent-records';
+
 import { signInAs, withDb } from './support/seed';
 
 // 고객 회원 탈퇴와 되살리기(C-106, #154, AUTH-17·AUTH-18·AUTH-20). 내 정보 > [회원 탈퇴]를 누르면 서버가 먼저 탈퇴할 수 있는지 본다.
@@ -10,6 +12,9 @@ const LEAVING_EMAIL = 'customer-a@seed.test';
 /** 이용 예정·방문 확인 중인 시드 예약이 있어서 탈퇴할 수 없는 고객 */
 const BLOCKED = 'customer-b';
 const COUPON_AMOUNT = 3000;
+
+/** 이 기기에만 남는 기록(최근 본 매물, 최근 검색어). 탈퇴하면 로그아웃할 때처럼 지운다(AUTH-29) */
+const RECENT_KEYS = [RECENT_SLOTS_KEY, RECENT_SEARCH_KEY];
 
 /** 이 테스트가 고객 A에게 넣은 쿠폰. 끝나면 지운다 */
 let couponId: string | null = null;
@@ -59,6 +64,10 @@ test('탈퇴하면 로그아웃되고, 같은 로그인으로 다시 들어와 �
 
   // 1. 없어지는 쿠폰을 먼저 알려 주고, 한 번 더 물은 뒤 탈퇴한다
   await page.goto('/me');
+  await page.evaluate(
+    (keys) => keys.forEach((key) => localStorage.setItem(key, '[]')),
+    RECENT_KEYS,
+  );
   const notice = page.getByRole('dialog', { name: '회원 탈퇴' });
   await clickUntilVisible(page.getByRole('button', { name: '회원 탈퇴' }), notice);
   await expect(notice).toContainText('쿠폰 1장이 없어져요. 계정을 되살려도 돌아오지 않아요');
@@ -68,6 +77,9 @@ test('탈퇴하면 로그아웃되고, 같은 로그인으로 다시 들어와 �
   await confirm.getByRole('button', { name: '탈퇴하기' }).click();
   await expect(page).toHaveURL(new URL('/', baseURL).href);
   expect(await leavingState()).toEqual({ withdrawn: true, couponGone: true, restored: [false] });
+  expect(
+    await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), RECENT_KEYS),
+  ).toEqual([null, null]);
 
   // 2. 로그아웃돼서 내 정보는 로그인으로 보낸다
   await page.goto('/me');

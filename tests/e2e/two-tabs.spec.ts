@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { SIGNED_IN_USER_KEY } from '@/components/ui/account-watch';
+import { RECENT_SEARCH_KEY, RECENT_SLOTS_KEY } from '@/features/recent/recent-records';
 
-import { signInAs } from './support/seed';
+import { reservableSeedSlotIds, signInAs } from './support/seed';
 import { signOut } from './support/sign-out';
 
 // 탭 두 개(AUTH-25, #1012 49번, #1055). 한 탭에서 로그아웃하거나 다른 계정으로 로그인하면, 열어 둔 다른 탭은 아무것도 누르지 않아도
@@ -31,6 +32,36 @@ test('한 탭에서 로그아웃하면 열어 둔 다른 탭의 내 정보도 �
 
   await expect(page).toHaveURL(/\/login\?/);
   await expect(profile).toHaveCount(0);
+});
+
+test('한 탭에서 로그아웃하면 최근 본 매물과 최근 검색어가 지워지고, 매물을 열어 둔 다른 탭이 새로 열려도 다시 남지 않는다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const recentRecords = () =>
+    page.evaluate(
+      (keys) => keys.map((key) => localStorage.getItem(key)),
+      [RECENT_SLOTS_KEY, RECENT_SEARCH_KEY],
+    );
+  const [slotId] = await reservableSeedSlotIds();
+  expect(slotId, '예약할 수 있는 시드 매물').toBeDefined();
+  await signInAs(context, 'customer-c', baseURL!);
+  await page.goto(`/slots/${slotId}`);
+  await expect.poll(recentRecords).toEqual([expect.stringContaining(slotId), null]);
+  await waitUntilWatching(page);
+
+  const other = await context.newPage();
+  await other.goto('/me');
+  await other.evaluate((key) => localStorage.setItem(key, '["커트"]'), RECENT_SEARCH_KEY);
+  const reopened = page.waitForEvent('load');
+  await signOut(other, `${baseURL}/`);
+
+  // 매물 상세는 로그인하지 않아도 볼 수 있어서, 로그아웃한 모습으로 그 자리에 새로 열린다
+  await reopened;
+  await page.waitForLoadState('networkidle');
+  await expect(page).toHaveURL(new RegExp(`/slots/${slotId}$`));
+  expect(await recentRecords()).toEqual([null, null]);
 });
 
 test('한 탭에서 로그아웃하면 열어 둔 다른 탭의 원장님 화면도 로그인 화면으로 간다 (#1055)', async ({

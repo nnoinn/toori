@@ -6,11 +6,11 @@ import { cn } from 'cn';
 import { Clock, Search, X } from 'lucide-react';
 
 import { parseSearchKeyword, SEARCH_MAX_LENGTH } from '@/features/map/search';
+import { RECENT_SEARCH_KEY } from '@/features/recent/recent-records';
 
 import {
   addRecentSearch,
   parseRecentSearches,
-  RECENT_SEARCH_KEY,
   removeRecentSearch,
   searchListHref,
 } from './search-rules';
