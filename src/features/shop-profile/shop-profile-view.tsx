@@ -176,7 +176,8 @@ function SellerInfoDetails({ profile }: { profile: ShopProfile }) {
           판매자 정보
           <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
         </summary>
-        <dl className="grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-1.5 pt-3">
+        {/* 값 칸은 minmax(0,1fr). 1fr은 띄어쓰기 없는 긴 상호·주소만큼 넓어져서 끝이 잘렸다(#1012 18번) */}
+        <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 pt-3">
           {sellerInfoRows(profile.seller).map((row) => (
             <div key={row.label} className="contents">
               <dt className="text-muted-foreground">{row.label}</dt>

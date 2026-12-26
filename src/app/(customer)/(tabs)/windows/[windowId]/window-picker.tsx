@@ -198,7 +198,9 @@ export function WindowPicker({
           <SlotBadges kinds={nonRefundable ? ['nonRefundable'] : []} />
         </div>
 
-        <fieldset className="flex flex-col gap-2">
+        {/* fieldset은 그냥 두면 안의 가장 긴 낱말만큼 넓어진다(min-w-0). 띄어쓰기 없는 긴 이름이나 링크가 든 설명이
+            예약 상자 밖으로 나가 옵션 금액이 안 보였다(#1012 18번) */}
+        <fieldset className="flex min-w-0 flex-col gap-2">
           <legend className="mb-2 text-sm font-semibold">서비스</legend>
           {/* 디자이너별 묶음(S-110). 이름 있는 서비스가 하나도 없으면 제목 없이 지금처럼 보인다 */}
           {groups.map((group) => {
@@ -244,17 +246,17 @@ export function WindowPicker({
                         )}
                       >
                         <span className="flex items-start justify-between gap-2">
-                          <span className="flex items-center gap-2 font-medium">
+                          <span className="flex min-w-0 items-center gap-2 font-medium">
                             <input
                               type="radio"
                               name={`${radioGroup}-menu`}
                               autoComplete={NO_RESTORE}
-                              className="size-4 accent-primary"
+                              className="size-4 shrink-0 accent-primary"
                               checked={pick.menuId === item.menuId}
                               disabled={closed || pending}
                               onChange={() => chooseMenu(item.menuId)}
                             />
-                            {item.name}
+                            <span className="min-w-0">{item.name}</span>
                           </span>
                           {item.durationMinutes > 0 ? (
                             <span className="shrink-0 text-xs text-muted-foreground">
