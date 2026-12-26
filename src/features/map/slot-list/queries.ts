@@ -81,7 +81,7 @@ const float = (value: number) => sql`${value}::float8`;
  */
 function inBounds({ sw, ne }: MapBounds): SQL {
   const area = sql`ST_MakeEnvelope(${float(sw.lng)}, ${float(sw.lat)}, ${float(ne.lng)}, ${float(ne.lat)}, 4326)`;
-  return sql`(${shops.location} && ${area}::geography and ST_Intersects(${shops.location}::geometry, ${area}))`;
+  return sql`(${shops.location} && ${area}::geography and ST_Intersects(${shops.location}, ${area}::geography))`;
 }
 
 /** 샵 위치의 위도·경도 */
@@ -327,10 +327,10 @@ export async function selectMapMarks(
   if (mapStage(query.level) === 'dong') {
     const [pins, windows] = await Promise.all([selectPins(db, query, pinLimit), windowPins]);
     const items = addWindowPins(pins, windows);
-    if (items.length <= pinLimit) return { kind: 'shops', items };
+    return { kind: 'shops', items: items.slice(0, pinLimit) };
   }
-  const [areas, windows] = await Promise.all([selectAreas(db, query), windowPins]);
-  return { kind: 'areas', level: query.level, items: sumAreas([...areas, ...windows]) };
+  const [areas] = await Promise.all([selectAreas(db, query), windowPins]);
+  return { kind: 'areas', level: query.level, items: sumAreas(areas) };
 }
 
 export type SlotPageQuery = VisibleSlotQuery & {
