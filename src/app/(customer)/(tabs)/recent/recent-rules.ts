@@ -1,5 +1,6 @@
 // 최근 본 매물(C-212) 규칙. 화면(recent-button.tsx·recent-recorder.tsx)과 테스트가 쓴다. 브라우저 저장소 값은 받아서 판단만 한다.
 // 🟡 이 기기(localStorage)에만 남기고(로그인 없이도 된다) 최근 20개까지 보여 준다. 서버에는 남기지 않는다.
+// 남겨 두는 곳의 이름과 로그아웃할 때 지우는 것은 src/features/recent/recent-records.ts에 있다.
 // 🟡 시작이 지난 매물은 빼고, 마감된 매물은 흐리게 보여 준다(빼고 흐리게 하는 판단은 서버 조회 actions.ts가 한다).
 // 한 시술 매물과 시간대 매물(#308)을 같이 남긴다. 시간대는 마감되면 상세가 열리지 않아서 목록에서도 뺀다.
 
@@ -11,14 +12,8 @@ import { windowRangeText } from '@/features/map/slot-list/window-range';
 
 import type { RecentItem } from './types';
 
-/** 남겨 두는 곳(localStorage) */
-export const RECENT_SLOTS_KEY = 'toori:recent-slots';
-
 /** 남겨 두는 수(새것부터) */
 export const RECENT_SLOT_LIMIT = 20;
-
-/** 기록이 바뀌었다고 같은 화면의 버튼에 알리는 이벤트 이름 */
-export const RECENT_SLOTS_EVENT = 'toori:recent-slots-changed';
 
 export type RecentEntry = { kind: 'slot' | 'window'; id: string };
 

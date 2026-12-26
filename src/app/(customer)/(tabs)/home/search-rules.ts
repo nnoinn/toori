@@ -1,6 +1,7 @@
 // 검색 칸 규칙 (C-210). 홈 동네 바와 매물 목록 맨 윗줄의 검색 칸이 쓴다.
 // 검색 결과는 매물 목록(/home/list?q=)이다. 매물 목록에서 다시 찾으면 고른 필터·정렬은 그대로 두고 검색어만 바꾼다.
 // 최근 검색어는 이 기기(localStorage)에만 남긴다(🟡 docs/stage3-spec.md C-210). 서버에는 보내지 않는다.
+// 남겨 두는 곳의 이름과 로그아웃할 때 지우는 것은 src/features/recent/recent-records.ts에 있다.
 // 브라우저 저장소 값은 받아서 판단만 한다(테스트할 수 있게). 읽고 쓰는 것은 search-box.tsx
 
 import { parseSearchKeyword, SEARCH_MAX_LENGTH, SEARCH_PARAM } from '@/features/map/search';
@@ -18,9 +19,6 @@ export function searchListHref(text: string, current: URLSearchParams | null): s
   else next.delete(SEARCH_PARAM);
   return listHref(next);
 }
-
-/** 최근 검색어를 두는 곳(localStorage) */
-export const RECENT_SEARCH_KEY = 'toori:recent-searches';
 
 /** 최근 검색어는 이만큼만 남긴다(새것부터) */
 export const RECENT_SEARCH_LIMIT = 10;

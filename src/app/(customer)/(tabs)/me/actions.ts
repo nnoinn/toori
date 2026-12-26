@@ -13,21 +13,21 @@ import { requireCustomer } from '@/server/auth';
 
 import { PHONE_FORMAT_MESSAGE } from '@/lib/phone';
 
-import { customerPhoneSchema, profileSchema } from './profile-rules';
+import { CHECK_INPUT_MESSAGE, customerPhoneSchema, profileChangeSchema } from './profile-rules';
 
-/** 이름(예약자 이름, #375)·닉네임·연락처를 저장한다. 형식이 틀리면 첫 번째 이유를 돌려준다 */
+/**
+ * 이름(예약자 이름, #375)·닉네임·연락처 가운데 받은 칸(고친 칸)만 저장한다. 형식이 틀리면 첫 번째 이유를 돌려준다.
+ * 화면을 열어 둔 사이 예약 확인이나 다른 탭·기기에서 바꾼 칸은 건드리지 않는다. 예약한 샵이 보는 번호가 예전 번호로 돌아가지 않게(#1012)
+ */
 export async function updateMyProfile(input: unknown): Promise<Result<null>> {
   const auth = await requireCustomer();
   if (!auth.ok) return auth;
-  const parsed = profileSchema.safeParse(input);
+  const parsed = profileChangeSchema.safeParse(input);
   if (!parsed.success) {
-    return fail('INVALID_INPUT', parsed.error.issues[0]?.message ?? '입력한 내용을 확인해 주세요');
+    return fail('INVALID_INPUT', parsed.error.issues[0]?.message ?? CHECK_INPUT_MESSAGE);
   }
   try {
-    await getDb()
-      .update(customers)
-      .set({ name: parsed.data.name, nickname: parsed.data.nickname, phone: parsed.data.phone })
-      .where(eq(customers.id, auth.data.customerId));
+    await getDb().update(customers).set(parsed.data).where(eq(customers.id, auth.data.customerId));
   } catch (error) {
     // 입력값(연락처)은 남기지 않고 오류 이름만 남긴다
     console.error('[updateMyProfile] 저장 실패:', error instanceof Error ? error.name : 'unknown');

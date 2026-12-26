@@ -35,7 +35,7 @@ export function blockerReasons(blockers: WithdrawalBlocker[]): string[] {
 
 /**
  * 첫째 확인 창에 보여 줄 "탈퇴하면 이렇게 돼요"(#154 본문 1~3장). 쿠폰·결제 중·원장님 계정 줄은 해당할 때만.
- * 쿠폰·관심 동네·찜·푸시 알림·광고성 동의는 되살려도 돌아오지 않는다(#154 3장, #579)
+ * 쿠폰·관심 동네·팔로우한 샵·관심 매물·조건 알림·푸시 알림·광고성 동의는 되살려도 돌아오지 않는다(#154 3장, #579, #1012)
  */
 export function withdrawalNotices(
   check: Pick<CustomerWithdrawalCheck, 'unusedCouponCount' | 'holding' | 'restoreDays'>,
@@ -46,7 +46,7 @@ export function withdrawalNotices(
     lines.push(`쿠폰 ${check.unusedCouponCount}장이 없어져요. 계정을 되살려도 돌아오지 않아요`);
   }
   if (check.holding) lines.push('결제 중인 매물은 결제를 그만둬요');
-  lines.push('관심 동네·팔로우한 샵·푸시 알림·광고성 알림 동의가 지워져요');
+  lines.push('관심 동네·팔로우한 샵·관심 매물·조건 알림·푸시 알림·광고성 알림 동의가 지워져요');
   lines.push(
     `${check.restoreDays}일 안에 같은 로그인으로 들어오면 계정을 되살릴 수 있어요. 그동안은 새로 가입할 수 없어요`,
   );

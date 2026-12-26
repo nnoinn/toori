@@ -40,11 +40,20 @@ export const customerPhoneSchema = z
     return phone;
   });
 
+/**
+ * 닉네임에서 지우는, 화면에 보이지 않는 글자. 이름 규칙(src/server/auth/customer-name.ts의 INVISIBLE_CHARACTERS)과 같은 목록이고,
+ * 한쪽만 바꾸면 profile-rules.test.ts가 실패한다. 첫 닉네임이 간편 로그인 이름이라 그림 문자가 흔해서,
+ * ❤️·👩‍💻처럼 그림 문자 뒤에 붙어 모양을 만드는 글자($1)는 그대로 둔다
+ */
+const INVISIBLE_IN_NICKNAME =
+  /(\p{Extended_Pictographic}\p{Emoji_Modifier}?[\u200D\uFE0F]+)|[\p{Default_Ignorable_Code_Point}\p{Cc}\u2800]/gu;
+
 export const profileSchema = z.object({
   // 예약자 이름(#375). 가입 저장과 같은 규칙(앞뒤 공백 빼고 1~30자, 강규민 #409)
   name: customerNameSchema,
   nickname: z
     .string()
+    .overwrite((nickname) => nickname.replace(INVISIBLE_IN_NICKNAME, '$1'))
     .trim()
     .min(1, '닉네임을 입력해 주세요')
     .max(NICKNAME_MAX_LENGTH, `닉네임은 ${NICKNAME_MAX_LENGTH}자까지 쓸 수 있어요`),
@@ -54,6 +63,32 @@ export const profileSchema = z.object({
 
 export type ProfileInput = z.input<typeof profileSchema>;
 export type Profile = z.output<typeof profileSchema>;
+export type ProfileField = keyof ProfileInput;
+
+export const PROFILE_FIELDS: readonly ProfileField[] = ['name', 'nickname', 'phone'];
+
+/** 칸을 다시 확인해야 할 때의 문구(어느 칸인지 알 수 없을 때) */
+export const CHECK_INPUT_MESSAGE = '입력한 내용을 확인해 주세요';
+
+/** 내 정보 저장이 받는 것. 고친 칸만 받고, 받지 않은 칸은 그대로 둔다. 하나는 있어야 한다 */
+export const profileChangeSchema = profileSchema
+  .partial()
+  .refine((change) => Object.values(change).some((value) => value !== undefined), {
+    error: CHECK_INPUT_MESSAGE,
+  });
+
+/** before와 값이 달라진 칸. 저장할 때는 고친 칸만 보내고, 서버 값이 바뀌면 바뀐 칸만 화면에 맞춘다 */
+export function changedFields(after: ProfileInput, before: ProfileInput): ProfileField[] {
+  return PROFILE_FIELDS.filter((field) => after[field] !== before[field]);
+}
+
+/** 그 칸들의 값만 */
+export function pickFields(
+  values: ProfileInput,
+  fields: readonly ProfileField[],
+): Partial<ProfileInput> {
+  return Object.fromEntries(fields.map((field) => [field, values[field]]));
+}
 
 /** "2026년 10월 28일" (한국 시간) */
 export function formatKstDate(date: Date): string {

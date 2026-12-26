@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
+import { useId, useLayoutEffect, useState, useTransition } from 'react';
 
 import { unstable_rethrow } from 'next/navigation';
 
@@ -13,8 +13,14 @@ import { CUSTOMER_NAME_MAX_LENGTH } from '@/server/auth/customer-name';
 import { updateMyProfile } from './actions';
 import {
   BOOKER_NAME_HELP,
+  changedFields,
+  CHECK_INPUT_MESSAGE,
   NICKNAME_HELP,
   NICKNAME_MAX_LENGTH,
+  pickFields,
+  PROFILE_FIELDS,
+  type ProfileField,
+  type ProfileInput,
   profileSchema,
 } from './profile-rules';
 
@@ -24,29 +30,34 @@ const FIELD_SIZE = 'h-11 text-base';
 /** 서버에 닿지 못했을 때(인터넷 끊김 등). 예약 확인의 연락처 저장과 같은 문구 */
 const SAVE_FAILED_MESSAGE = '저장하지 못했어요. 잠시 후 다시 시도해 주세요';
 
-type Field = 'name' | 'nickname' | 'phone';
-type Values = Record<Field, string>;
-
-const FIELDS: readonly Field[] = ['name', 'nickname', 'phone'];
-
-/** 이름·닉네임·연락처 고치기 (C-103, 이름은 #375). 저장 전에 화면에서도 같은 규칙으로 먼저 확인한다 */
-export function ProfileForm({ name, nickname, phone }: Values) {
+/** 이름·닉네임·연락처 고치기 (C-103, 이름은 #375). 저장 전에 화면에서도 같은 규칙으로 먼저 확인하고, 고친 칸만 저장한다 */
+export function ProfileForm({ name, nickname, phone }: ProfileInput) {
   const id = useId();
-  const [values, setValues] = useState<Values>({ name, nickname, phone });
+  const saved: ProfileInput = { name, nickname, phone };
+  const [values, setValues] = useState(saved);
   const [message, setMessage] = useState<{ kind: 'error' | 'done'; text: string } | null>(null);
   // 화면 확인에서 틀린 칸. 그 칸에 빨간 테두리를 준다
-  const [invalidField, setInvalidField] = useState<Field | null>(null);
+  const [invalidField, setInvalidField] = useState<ProfileField | null>(null);
   const [pending, startTransition] = useTransition();
   // 화면을 떠났다 와도 Next.js는 이 화면의 입력값을 그대로 남겨 둔다(Activity).
-  // 다른 화면(예약 확인)에서 연락처를 바꿔 서버 값이 달라졌으면 입력칸도 맞춘다. 안 맞추면 옛 번호로 덮어쓴다
-  const [server, setServer] = useState<Values>({ name, nickname, phone });
-  if (server.name !== name || server.nickname !== nickname || server.phone !== phone) {
-    setServer({ name, nickname, phone });
-    setValues({ name, nickname, phone });
+  // 다른 화면(예약 확인)이나 다른 탭에서 바꿔 서버 값이 달라진 칸은 입력칸도 맞춘다. 적고 있던 다른 칸은 그대로 둔다
+  const [server, setServer] = useState(saved);
+  const moved = changedFields(saved, server);
+  if (moved.length > 0) {
+    setServer(saved);
+    setValues((prev) => ({ ...prev, ...pickFields(saved, moved) }));
   }
-  const changed = values.name !== name || values.nickname !== nickname || values.phone !== phone;
+  const edited = changedFields(values, saved);
+  // 지난번 저장 안내는 화면을 떠날 때 지운다. 적고 있던 것은 그대로 둔다
+  useLayoutEffect(
+    () => () => {
+      setMessage(null);
+      setInvalidField(null);
+    },
+    [],
+  );
 
-  function change(field: Field, value: string) {
+  function change(field: ProfileField, value: string) {
     setValues((prev) => ({ ...prev, [field]: value }));
     if (invalidField === field) setInvalidField(null);
   }
@@ -56,26 +67,23 @@ export function ProfileForm({ name, nickname, phone }: Values) {
     const parsed = profileSchema.safeParse(values);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
-      const field = FIELDS.find((key) => key === issue?.path[0]);
+      const field = PROFILE_FIELDS.find((key) => key === issue?.path[0]);
       setInvalidField(field ?? null);
-      setMessage({ kind: 'error', text: issue?.message ?? '입력한 내용을 확인해 주세요' });
+      setMessage({ kind: 'error', text: issue?.message ?? CHECK_INPUT_MESSAGE });
       return;
     }
     setInvalidField(null);
     setMessage(null);
     startTransition(async () => {
       try {
-        const result = await updateMyProfile(values);
+        const result = await updateMyProfile(pickFields(values, edited));
         if (!result.ok) {
           setMessage({ kind: 'error', text: result.error.message });
           return;
         }
-        // 저장된 모양(앞뒤 공백 뺌, 010-1234-5678)으로 맞춘다
-        setValues({
-          name: parsed.data.name,
-          nickname: parsed.data.nickname,
-          phone: parsed.data.phone ?? '',
-        });
+        // 저장한 칸을 저장된 모양(앞뒤 공백 뺌, 010-1234-5678)으로 맞춘다
+        const stored = { ...parsed.data, phone: parsed.data.phone ?? '' };
+        setValues((prev) => ({ ...prev, ...pickFields(stored, edited) }));
         setMessage({ kind: 'done', text: '저장했어요' });
       } catch (caught) {
         // 인터넷이 끊기는 등 서버에 닿지 못하면 화면 전체가 오류로 바뀌지 않게 여기서 잡는다(#1012)
@@ -142,7 +150,12 @@ export function ProfileForm({ name, nickname, phone }: Values) {
           {message.text}
         </p>
       ) : null}
-      <Button type="submit" size="lg" className="h-11 self-start" disabled={!changed || pending}>
+      <Button
+        type="submit"
+        size="lg"
+        className="h-11 self-start"
+        disabled={edited.length === 0 || pending}
+      >
         {pending ? '저장하는 중…' : '저장'}
       </Button>
     </form>
