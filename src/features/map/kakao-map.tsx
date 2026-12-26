@@ -183,7 +183,7 @@ export function KakaoMap({
     return () => maps.event.removeListener(map, 'zoom_changed', handleZoom);
   }, [status]);
 
-  // 가운데가 바뀌면(동네 바꾸기, 내 위치로) 옮긴다. 다른 화면에서 돌아왔을 때는 옮기지 않는다(recenter.ts)
+  // 가운데가 바뀌면(동네 바꾸기, 내 위치로) 옮긴다. 다른 화면에서 돌아왔을 때는 옮기지 않는다(map-place.ts)
   useEffect(() => {
     const map = mapRef.current;
     const next = { lat: center.lat, lng: center.lng };
