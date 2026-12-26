@@ -44,7 +44,15 @@ import { slotBadges } from './badges';
 import { encodeCursor, SLOT_PAGE_SIZE, type SlotCursor } from './cursor';
 import { keepDesignerWindows } from './designer-windows';
 import { shopImageUrl } from './image-url';
-import { addWindowPins, type Keyed, mergePage, mergeRanked, type SortKey } from './merge';
+import {
+  addWindowPins,
+  compareKeys,
+  type Keyed,
+  mergePage,
+  mergeRanked,
+  type SortKey,
+} from './merge';
+import { type FavoriteShop, orderFavoriteShops } from './shop-groups';
 import type { SlotSort } from './sort';
 import type { ListItem, SlotListItem, SlotListPage, WindowListItem } from './types';
 
@@ -673,44 +681,63 @@ async function toWindowItems(
   });
 }
 
-/** 팔로우한 샵 매물 화면에 한 번에 보여주는 수 상한(팔로우한 샵의 지금 예약할 수 있는 매물이라 많지 않다). 시간대도 1개로 센다 */
-export const FAVORITE_SLOT_LIMIT = 50;
+type FavoriteQuery = { customerId: string; now: Date };
+
+/** 팔로우한 샵의 지금 예약할 수 있는 매물(#215 2장, C-209). 목록·지도와 같은 조건(승인 샵·게시중·신규 고객 전용)이다 */
+function favoriteSlotQuery({ customerId, now }: FavoriteQuery): VisibleSlotQuery {
+  return { favoritesOf: customerId, filters: EMPTY_FILTERS, customerId, now };
+}
 
 /**
- * 팔로우한 샵의 지금 예약할 수 있는 매물(#215 2장, C-209). 목록·지도와 같은 조건(승인 샵·게시중·신규 고객 전용)이고 빠른 시간순이다.
- * 팔로우한 샵의 시간대(#308)도 가장 빠른 시작 순으로 섞는다. origin(내 위치·고른 동네)이 있으면 거리를 같이 준다
+ * 지금 예약할 수 있는 매물이 있는 팔로우한 샵 전부와 매물 수. 가장 빠른 매물 순이고 시간대(#308)는 1개로 센다.
+ * 관심 화면 [샵 보기]의 순서와 홈 상자의 수에 쓴다. 자르지 않는다(#1012 손-4)
+ */
+export async function selectFavoriteShops(
+  db: DbReader,
+  query: FavoriteQuery,
+): Promise<FavoriteShop[]> {
+  const visible = favoriteSlotQuery(query);
+  const [rows, windows] = await Promise.all([
+    db
+      .select({
+        shopId: slots.shopId,
+        itemCount: count(),
+        firstStartAt: sql<Date>`min(${slots.startAt})`.mapWith(slots.startAt),
+      })
+      .from(slots)
+      .innerJoin(shops, eq(shops.id, slots.shopId))
+      .where(visibleSlotConditions(visible))
+      .groupBy(slots.shopId),
+    visibleWindows(db, visible),
+  ]);
+  return orderFavoriteShops(rows, windows);
+}
+
+/**
+ * 팔로우한 샵 가운데 shopIds의 지금 예약할 수 있는 매물 전부. 시작이 가까운 순이고, 시간대는 가장 빠른 시작으로 섞는다.
+ * origin(내 위치·고른 동네)이 있으면 거리를 같이 준다. 팔로우하지 않은 샵이 섞여 있으면 그 샵은 빠진다
  */
 export async function selectFavoriteSlots(
   db: DbReader,
-  query: { customerId: string; now: Date; origin: LatLng | null },
+  query: FavoriteQuery & { origin: LatLng | null; shopIds: readonly string[] },
 ): Promise<ListItem[]> {
-  const visible: VisibleSlotQuery = {
-    favoritesOf: query.customerId,
-    filters: EMPTY_FILTERS,
-    customerId: query.customerId,
-    now: query.now,
-  };
-  const [rows, cards] = await Promise.all([
+  if (query.shopIds.length === 0) return [];
+  const visible = favoriteSlotQuery(query);
+  const [rows, windows] = await Promise.all([
     db
       .select(
         listColumns(query.origin ? distanceFrom(query.origin) : sql<null>`null::float8`, query),
       )
       .from(slots)
       .innerJoin(shops, eq(shops.id, slots.shopId))
-      .where(visibleSlotConditions(visible))
-      .orderBy(asc(slots.startAt), asc(slots.id))
-      .limit(FAVORITE_SLOT_LIMIT),
+      .where(and(visibleSlotConditions(visible), inArray(slots.shopId, [...query.shopIds]))),
     visibleWindows(db, visible),
   ]);
+  const cards = windows.filter((window) => query.shopIds.includes(window.shopId));
   const windowItems = await toWindowItems(db, cards, query.origin);
-  return mergePage<ListItem>({
-    sort: 'imminent',
-    slots: rows.map((row) => ({ key: slotSortKey('imminent', row), item: toListItem(row, query) })),
-    windows: windowItems.map(({ item, card }) => ({
-      key: windowSortKey('imminent', item, card),
-      item,
-    })),
-    cursor: null,
-    size: FAVORITE_SLOT_LIMIT,
-  }).items;
+  const entries: Keyed<ListItem>[] = [
+    ...rows.map((row) => ({ key: slotSortKey('imminent', row), item: toListItem(row, query) })),
+    ...windowItems.map(({ item, card }) => ({ key: windowSortKey('imminent', item, card), item })),
+  ];
+  return entries.sort((a, b) => compareKeys('imminent', a.key, b.key)).map((entry) => entry.item);
 }

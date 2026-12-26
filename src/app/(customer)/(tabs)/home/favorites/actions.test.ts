@@ -1,16 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { refresh } from 'next/cache';
+import { getCustomerLocation } from '@/features/map/location';
+import { selectFavoriteSlots } from '@/features/map/slot-list/queries';
+import type { ListItem } from '@/features/map/slot-list/types';
 import { fail, ok } from '@/lib/result';
 import { requireCustomer } from '@/server/auth';
 
-import { loadInterestIds, setFavorite, setSlotInterest, setWindowInterest } from './actions';
+import {
+  loadClosedInterests,
+  loadInterestIds,
+  loadInterestShops,
+  setFavorite,
+  setSlotInterest,
+  setWindowInterest,
+} from './actions';
 import {
   addSlotInterest,
   addWindowInterest,
   removeSlotInterest,
   removeWindowInterest,
   selectInterestIds,
+  selectInterestItems,
 } from './slot-interest-store';
 import { addFavorite, removeFavorite } from './store';
 
@@ -19,15 +30,20 @@ import { addFavorite, removeFavorite } from './store';
 vi.mock('next/cache', () => ({ refresh: vi.fn() }));
 vi.mock('@/db', () => ({ getDb: vi.fn(() => 'db') }));
 vi.mock('@/server/auth', () => ({ requireCustomer: vi.fn() }));
+vi.mock('@/lib/request-time', () => ({ getRequestNow: vi.fn(async () => NOW) }));
+vi.mock('@/features/map/location', () => ({ getCustomerLocation: vi.fn(async () => null) }));
+vi.mock('@/features/map/slot-list/queries', () => ({ selectFavoriteSlots: vi.fn() }));
 vi.mock('./store', () => ({ addFavorite: vi.fn(), removeFavorite: vi.fn() }));
 vi.mock('./slot-interest-store', () => ({
   addSlotInterest: vi.fn(),
   removeSlotInterest: vi.fn(),
   selectInterestIds: vi.fn(),
+  selectInterestItems: vi.fn(),
   addWindowInterest: vi.fn(),
   removeWindowInterest: vi.fn(),
 }));
 
+const NOW = new Date('2026-12-26T03:00:00.000Z');
 const SHOP_ID = '6f2c1d8e-3b4a-4c5d-9e7f-0a1b2c3d4e5f';
 const authMock = vi.mocked(requireCustomer);
 const addMock = vi.mocked(addFavorite);
@@ -39,6 +55,33 @@ const interestIdsMock = vi.mocked(selectInterestIds);
 const WINDOW_ID = '8b4e3f0a-5d6c-4e7f-9a0b-2c3d4e5f6071';
 const addWindowMock = vi.mocked(addWindowInterest);
 const removeWindowMock = vi.mocked(removeWindowInterest);
+const interestItemsMock = vi.mocked(selectInterestItems);
+const favoriteSlotsMock = vi.mocked(selectFavoriteSlots);
+const locationMock = vi.mocked(getCustomerLocation);
+
+/** 서로 다른 id count개 */
+const uuids = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+  );
+
+const listItem = (slotId: string, shopId: string): ListItem => ({
+  kind: 'slot',
+  slotId,
+  shopId,
+  shopName: '테스트 미용실',
+  category: '미용실',
+  menuName: '커트',
+  designerName: null,
+  startAt: '2026-12-26T05:00:00.000Z',
+  listPrice: 20000,
+  salePrice: 14000,
+  discountRate: 30,
+  imageUrl: null,
+  distanceMeters: null,
+  badges: [],
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -215,6 +258,109 @@ describe('setWindowInterest (시간대 매물 관심, C-211)', () => {
     expect(!failed.ok && failed.error.code).toBe('SAVE_FAILED');
     expect(log).toHaveBeenCalledWith('[setWindowInterest] 저장 실패:', 'TypeError');
     expect(refresh).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+});
+
+describe('loadClosedInterests (마감된 관심 매물 [더 보기], #1012 손-4)', () => {
+  const ids = { slotIds: [SLOT_ID], windowIds: [WINDOW_ID] };
+
+  it('내 고객 계정의 관심 가운데 물은 매물·시간대를 돌려준다', async () => {
+    const items = [listItem(SLOT_ID, SHOP_ID)];
+    interestItemsMock.mockResolvedValueOnce(items);
+    expect(await loadClosedInterests(ids)).toEqual(ok(items));
+    expect(interestItemsMock).toHaveBeenCalledWith(
+      'db',
+      { customerId: 'customer-1', now: NOW },
+      ids,
+    );
+  });
+
+  it('한 번에 20개까지 물을 수 있다. 더 묻거나 id가 이상하면 읽지 않는다', async () => {
+    interestItemsMock.mockResolvedValue([]);
+    const twenty = { slotIds: uuids(15), windowIds: uuids(5) };
+    expect(await loadClosedInterests(twenty)).toEqual(ok([]));
+    interestItemsMock.mockClear();
+    for (const input of [
+      { slotIds: uuids(15), windowIds: uuids(6) },
+      { slotIds: ['nope'], windowIds: [] },
+      { slotIds: [SLOT_ID] },
+      null,
+    ]) {
+      const result = await loadClosedInterests(input);
+      expect(!result.ok && result.error.code).toBe('INVALID_INPUT');
+    }
+    expect(interestItemsMock).not.toHaveBeenCalled();
+  });
+
+  it('고객으로 로그인하지 않았으면 읽지 않는다', async () => {
+    authMock.mockResolvedValueOnce(fail('UNAUTHENTICATED', '로그인해 주세요'));
+    const result = await loadClosedInterests(ids);
+    expect(!result.ok && result.error.code).toBe('UNAUTHENTICATED');
+    expect(interestItemsMock).not.toHaveBeenCalled();
+  });
+
+  it('읽기가 실패하면 LOAD_FAILED, 로그에는 오류 이름만 남긴다', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    interestItemsMock.mockRejectedValueOnce(new TypeError(`fetch failed for ${SLOT_ID}`));
+    const result = await loadClosedInterests(ids);
+    expect(!result.ok && result.error.code).toBe('LOAD_FAILED');
+    expect(log).toHaveBeenCalledWith('[loadClosedInterests] 조회 실패:', 'TypeError');
+    log.mockRestore();
+  });
+});
+
+describe('loadInterestShops (팔로우한 샵 [더 보기], #1012 손-4)', () => {
+  const [shopA, shopB] = uuids(2);
+  const [one, two, three] = uuids(3);
+
+  it('내가 팔로우한 샵 가운데 물은 샵의 매물을 샵마다 묶어 돌려주고, 고른 위치가 있으면 거리도 잰다', async () => {
+    const items = [listItem(one, shopB), listItem(two, shopA), listItem(three, shopB)];
+    favoriteSlotsMock.mockResolvedValueOnce(items);
+    const point = { lat: 37.3, lng: 126.8 };
+    locationMock.mockResolvedValueOnce({ kind: 'myLocation', point, region: null });
+
+    const result = await loadInterestShops({ shopIds: [shopA, shopB] });
+    expect(result.ok && result.data.map(({ shop, items }) => [shop.shopId, items.length])).toEqual([
+      [shopB, 2],
+      [shopA, 1],
+    ]);
+    expect(favoriteSlotsMock).toHaveBeenCalledWith('db', {
+      customerId: 'customer-1',
+      now: NOW,
+      origin: point,
+      shopIds: [shopA, shopB],
+    });
+  });
+
+  it('위치를 고르지 않았으면 거리 없이 읽는다', async () => {
+    favoriteSlotsMock.mockResolvedValueOnce([]);
+    expect(await loadInterestShops({ shopIds: [shopA] })).toEqual(ok([]));
+    expect(favoriteSlotsMock).toHaveBeenCalledWith('db', expect.objectContaining({ origin: null }));
+  });
+
+  it('한 번에 20곳까지 물을 수 있다. 더 묻거나 id가 이상하면 읽지 않는다', async () => {
+    favoriteSlotsMock.mockResolvedValue([]);
+    expect(await loadInterestShops({ shopIds: uuids(20) })).toEqual(ok([]));
+    favoriteSlotsMock.mockClear();
+    for (const input of [{ shopIds: uuids(21) }, { shopIds: ['nope'] }, {}, null]) {
+      const result = await loadInterestShops(input);
+      expect(!result.ok && result.error.code).toBe('INVALID_INPUT');
+    }
+    expect(favoriteSlotsMock).not.toHaveBeenCalled();
+  });
+
+  it('고객으로 로그인하지 않았으면 읽지 않고, 읽기가 실패하면 LOAD_FAILED', async () => {
+    authMock.mockResolvedValueOnce(fail('WRONG_MODE', '고객으로 들어와 주세요'));
+    const wrongMode = await loadInterestShops({ shopIds: [shopA] });
+    expect(!wrongMode.ok && wrongMode.error.code).toBe('WRONG_MODE');
+    expect(favoriteSlotsMock).not.toHaveBeenCalled();
+
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    favoriteSlotsMock.mockRejectedValueOnce(new TypeError('boom'));
+    const failed = await loadInterestShops({ shopIds: [shopA] });
+    expect(!failed.ok && failed.error.code).toBe('LOAD_FAILED');
+    expect(log).toHaveBeenCalledWith('[loadInterestShops] 조회 실패:', 'TypeError');
     log.mockRestore();
   });
 });

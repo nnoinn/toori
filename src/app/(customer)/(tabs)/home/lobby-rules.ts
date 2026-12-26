@@ -3,6 +3,7 @@
 // 업종·할인율은 정책값에서 가져온다(화면에 숫자를 직접 쓰지 않는다)
 
 import { applyFiltersToSearch, EMPTY_FILTERS, selectCategory } from '@/features/map/filters';
+import type { FavoriteShop } from '@/features/map/slot-list/shop-groups';
 import { type ListItem, listItemKey } from '@/features/map/slot-list/types';
 import { applySortToSearch, type SlotSort } from '@/features/map/slot-list/sort';
 import { SHOP_CATEGORIES, type ShopCategory } from '@/server/policy';
@@ -68,10 +69,13 @@ export function withoutShown(
   return items.filter((item) => !shownKeys.has(listItemKey(item))).slice(0, count);
 }
 
-/** 팔로우한 샵 상자 문구(C-211). 지금 예약할 수 있는 매물이 있는 팔로우한 샵 수와 매물 수(시간대는 1개로 센다) */
-export function favoriteSummaryText(shopCount: number, items: readonly ListItem[]): string {
+/**
+ * 팔로우한 샵 상자 문구(C-211). shops는 지금 예약할 수 있는 매물이 있는 팔로우한 샵 전부다(시간대는 1개로 센다).
+ * shopCount는 매물이 없는 샵까지 센 팔로우한 샵 수
+ */
+export function favoriteSummaryText(shopCount: number, shops: readonly FavoriteShop[]): string {
   if (shopCount === 0) return '아직 팔로우한 샵이 없어요';
-  const withItems = new Set(items.map((item) => item.shopId)).size;
-  if (withItems === 0) return `팔로우한 샵 ${shopCount}곳에 지금 올라온 매물이 없어요`;
-  return `팔로우한 샵 ${withItems}곳에 지금 매물 ${items.length}개`;
+  if (shops.length === 0) return `팔로우한 샵 ${shopCount}곳에 지금 올라온 매물이 없어요`;
+  const itemCount = shops.reduce((sum, shop) => sum + shop.itemCount, 0);
+  return `팔로우한 샵 ${shops.length}곳에 지금 매물 ${itemCount}개`;
 }

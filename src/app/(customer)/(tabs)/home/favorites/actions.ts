@@ -1,12 +1,18 @@
 'use server';
 
 // 샵 팔로우 (#215 2장, C-209, C-211에서 '찜'을 '팔로우'로, 12/19 회의 #932). 매물 상세·샵 프로필의 [팔로우]에서 부른다.
+// 관심 매물(C-211) 켜고 끄기와 관심 화면의 [더 보기]도 여기 있다.
 // 본인 고객 계정의 팔로우만 바꾼다(X-102). 저장하는 곳(favorites 표)과 함수 이름은 그대로다.
 
 import { refresh } from 'next/cache';
 import { z } from 'zod';
 
 import { getDb } from '@/db';
+import { getCustomerLocation } from '@/features/map/location';
+import { selectFavoriteSlots } from '@/features/map/slot-list/queries';
+import { groupByShopInOrder, type ShopGroup } from '@/features/map/slot-list/shop-groups';
+import type { ListItem } from '@/features/map/slot-list/types';
+import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result } from '@/lib/result';
 import { requireCustomer } from '@/server/auth';
 
@@ -16,8 +22,10 @@ import {
   removeSlotInterest,
   removeWindowInterest,
   selectInterestIds,
+  selectInterestItems,
 } from './slot-interest-store';
 import { FOLLOW_SAVE_FAILED } from './follow-rules';
+import { INTEREST_PAGE_SIZE } from './more-items';
 import { addFavorite, removeFavorite } from './store';
 
 const favoriteInputSchema = z.object({ shopId: z.uuid(), favorite: z.boolean() });
@@ -120,4 +128,62 @@ export async function setWindowInterest(input: unknown): Promise<Result<{ intere
   // 상세의 하트와 관심 화면이 새 값으로 다시 그려지게 한다
   refresh();
   return ok({ interested });
+}
+
+const MORE_FAILED = '더 불러오지 못했어요. 다시 눌러 주세요';
+
+const closedInterestsInputSchema = z
+  .object({ slotIds: z.array(z.uuid()), windowIds: z.array(z.uuid()) })
+  .refine(({ slotIds, windowIds }) => slotIds.length + windowIds.length <= INTEREST_PAGE_SIZE);
+
+/**
+ * 관심 화면 [매물 보기]의 마감된 매물 [더 보기](C-211, #1012 손-4). 물은 매물·시간대 가운데 내가 관심 표시한 것만 돌려준다(X-102).
+ * 그사이 볼 수 없게 된 것은 빠진다
+ */
+export async function loadClosedInterests(input: unknown): Promise<Result<ListItem[]>> {
+  const auth = await requireCustomer();
+  if (!auth.ok) return auth;
+  const parsed = closedInterestsInputSchema.safeParse(input);
+  if (!parsed.success) return fail('INVALID_INPUT', MORE_FAILED);
+  try {
+    const query = { customerId: auth.data.customerId, now: await getRequestNow() };
+    return ok(await selectInterestItems(getDb(), query, parsed.data));
+  } catch (error) {
+    console.error(
+      '[loadClosedInterests] 조회 실패:',
+      error instanceof Error ? error.name : 'unknown',
+    );
+    return fail('LOAD_FAILED', MORE_FAILED);
+  }
+}
+
+const interestShopsInputSchema = z.object({
+  shopIds: z.array(z.uuid()).max(INTEREST_PAGE_SIZE),
+});
+
+/**
+ * 관심 화면 [샵 보기]의 [더 보기](C-211, #1012 손-4). 물은 샵 가운데 내가 팔로우한 샵의 지금 예약할 수 있는 매물만 샵마다 묶어 돌려준다(X-102).
+ * 그사이 매물이 없어진 샵은 빠진다
+ */
+export async function loadInterestShops(input: unknown): Promise<Result<ShopGroup[]>> {
+  const auth = await requireCustomer();
+  if (!auth.ok) return auth;
+  const parsed = interestShopsInputSchema.safeParse(input);
+  if (!parsed.success) return fail('INVALID_INPUT', MORE_FAILED);
+  try {
+    const [location, now] = await Promise.all([getCustomerLocation(), getRequestNow()]);
+    const items = await selectFavoriteSlots(getDb(), {
+      customerId: auth.data.customerId,
+      now,
+      origin: location?.point ?? null,
+      shopIds: parsed.data.shopIds,
+    });
+    return ok(groupByShopInOrder(items));
+  } catch (error) {
+    console.error(
+      '[loadInterestShops] 조회 실패:',
+      error instanceof Error ? error.name : 'unknown',
+    );
+    return fail('LOAD_FAILED', MORE_FAILED);
+  }
 }

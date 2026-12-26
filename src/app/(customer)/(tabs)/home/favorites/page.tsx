@@ -7,8 +7,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { EmptyState, LoadingList } from '@/components/ui/state';
 import { getDb } from '@/db';
 import { getCustomerLocation } from '@/features/map/location';
-import { FAVORITE_SLOT_LIMIT, selectFavoriteSlots } from '@/features/map/slot-list/queries';
-import { ShopGroupList } from '@/features/map/slot-list/shop-group';
+import { selectFavoriteShops, selectFavoriteSlots } from '@/features/map/slot-list/queries';
 import {
   groupByShopInOrder,
   INTEREST_GROUP_PREVIEW_COUNT,
@@ -18,13 +17,15 @@ import { listItemKey } from '@/features/map/slot-list/types';
 import { getRequestNow } from '@/lib/request-time';
 import { ensureCustomerPage } from '@/server/auth';
 
+import { ClosedInterestList, InterestShopList } from './interest-lists';
 import {
   INTEREST_TABS,
   type InterestTab,
   interestTabHref,
   parseInterestTab,
 } from './interest-tabs';
-import { INTEREST_SLOT_LIMIT, selectInterestedItems } from './slot-interest-store';
+import { INTEREST_PAGE_SIZE } from './more-items';
+import { selectInterestedItems } from './slot-interest-store';
 import { countFavoriteShops } from './store';
 
 export const metadata: Metadata = { title: '관심' };
@@ -38,6 +39,7 @@ const FRAME = 'overflow-hidden bg-card md:rounded-2xl md:border';
 // - 매물 보기: 관심 표시한 매물을 최근에 표시한 순으로. 마감된 매물은 흐리게 아래 '마감된 매물' 칸(slot-interest-store.ts)
 // - 샵 보기: 팔로우한 샵마다 묶어서(11/15 회의 3번) 그 샵의 지금 예약할 수 있는 매물을 시작이 가까운 순으로 2개까지 보여 주고
 //   더 있으면 [매물 N개 더 보기]로 편다. 지금 매물이 없는 팔로우한 샵은 보여주지 않는다(11/18 정찬형)
+// 마감된 매물과 팔로우한 샵이 20개보다 많으면 [더 보기]로 끝까지 볼 수 있다(interest-lists.tsx, #1012 손-4)
 // 관심은 고객 계정에 저장하므로 로그인이 필요하다. 로그인 뒤 이 화면으로 돌아온다
 export default function FavoritesPage({ searchParams }: { searchParams: SearchParams }) {
   return (
@@ -98,10 +100,10 @@ const listLink = (
 /** [매물 보기]: 관심 매물. 지금 예약할 수 있는 매물 위, 마감된 매물은 흐리게 아래 칸 */
 async function InterestSlots({ customerId }: { customerId: string }) {
   const now = await getRequestNow();
-  const { open, closed } = await selectInterestedItems(getDb(), { customerId, now });
+  const { open, closedKeys, closed } = await selectInterestedItems(getDb(), { customerId, now });
   const serverNow = now.toISOString();
 
-  if (open.length === 0 && closed.length === 0) {
+  if (open.length === 0 && closedKeys.length === 0) {
     return (
       <EmptyState
         title="아직 관심 매물이 없어요"
@@ -113,13 +115,7 @@ async function InterestSlots({ customerId }: { customerId: string }) {
 
   return (
     <section aria-label="관심 매물" className="flex flex-col gap-4">
-      <p className="px-4 text-sm text-muted-foreground md:px-0">
-        최근에 관심 표시한 순이에요
-        {open.length + closed.length >= INTEREST_SLOT_LIMIT
-          ? `(모두 ${INTEREST_SLOT_LIMIT}개까지)`
-          : ''}
-        .
-      </p>
+      <p className="px-4 text-sm text-muted-foreground md:px-0">최근에 관심 표시한 순이에요.</p>
       {open.length > 0 ? (
         <ul aria-label="지금 예약할 수 있는 관심 매물" className={cn(FRAME, '[&>li]:border-b')}>
           {open.map((item) => (
@@ -133,20 +129,13 @@ async function InterestSlots({ customerId }: { customerId: string }) {
           지금 예약할 수 있는 관심 매물이 없어요.
         </p>
       )}
-      {closed.length > 0 ? (
-        <section aria-label="마감된 매물" className="flex flex-col gap-2">
-          <h2 className="px-4 text-sm font-semibold text-muted-foreground md:px-0">
-            마감된 매물 {closed.length}개
-          </h2>
-          {/* 흐리게 보여 주되 눌러서 상세는 볼 수 있다 */}
-          <ul className={cn(FRAME, 'opacity-50 [&>li]:border-b')}>
-            {closed.map((item) => (
-              <li key={listItemKey(item)}>
-                <ListItemRow item={item} serverNow={serverNow} />
-              </li>
-            ))}
-          </ul>
-        </section>
+      {closedKeys.length > 0 ? (
+        <ClosedInterestList
+          order={closedKeys}
+          first={closed}
+          serverNow={serverNow}
+          frameClassName={FRAME}
+        />
       ) : null}
     </section>
   );
@@ -156,10 +145,9 @@ async function InterestSlots({ customerId }: { customerId: string }) {
 async function InterestShops({ customerId }: { customerId: string }) {
   const [location, now] = await Promise.all([getCustomerLocation(), getRequestNow()]);
   const db = getDb();
-  const [shopCount, items] = await Promise.all([
+  const [shopCount, shops] = await Promise.all([
     countFavoriteShops(db, customerId),
-    // 위치·동네를 골라 두었으면 거리도 같이 보여준다
-    selectFavoriteSlots(db, { customerId, now, origin: location?.point ?? null }),
+    selectFavoriteShops(db, { customerId, now }),
   ]);
 
   if (shopCount === 0) {
@@ -172,25 +160,31 @@ async function InterestShops({ customerId }: { customerId: string }) {
     );
   }
 
-  const groups = groupByShopInOrder(items);
+  const order = shops.map((shop) => shop.shopId);
+  const items = await selectFavoriteSlots(db, {
+    customerId,
+    now,
+    // 위치·동네를 골라 두었으면 거리도 같이 보여준다
+    origin: location?.point ?? null,
+    shopIds: order.slice(0, INTEREST_PAGE_SIZE),
+  });
   return (
     <section aria-label="팔로우한 샵" className="flex flex-col gap-2">
       <p className="px-4 text-sm text-muted-foreground md:px-0">
-        팔로우한 샵 {shopCount}곳 중 지금 예약할 수 있는 매물이 있는 {groups.length}곳이에요. 샵마다
-        시작이 가까운 순으로 {INTEREST_GROUP_PREVIEW_COUNT}개까지 보여줘요
-        {items.length >= FAVORITE_SLOT_LIMIT ? `(모두 ${FAVORITE_SLOT_LIMIT}개까지)` : ''}.
+        팔로우한 샵 {shopCount}곳 중 지금 예약할 수 있는 매물이 있는 {order.length}곳이에요. 샵마다
+        시작이 가까운 순으로 {INTEREST_GROUP_PREVIEW_COUNT}개까지 보여줘요.
       </p>
-      {groups.length === 0 ? (
+      {order.length === 0 ? (
         <EmptyState
           title="팔로우한 샵에 지금 올라온 매물이 없어요"
           description="팔로우한 샵에 새 매물이 올라오면 여기에 보여요."
         />
       ) : (
-        <ShopGroupList
-          groups={groups}
+        <InterestShopList
+          order={order}
+          first={groupByShopInOrder(items)}
           serverNow={now.toISOString()}
           frameClassName={FRAME}
-          previewCount={INTEREST_GROUP_PREVIEW_COUNT}
         />
       )}
     </section>

@@ -13,7 +13,7 @@ import { getCustomerLocation } from '@/features/map/location';
 import { LocationIntro } from '@/features/map/location-intro';
 import {
   countListItems,
-  selectFavoriteSlots,
+  selectFavoriteShops,
   selectSlotPage,
 } from '@/features/map/slot-list/queries';
 import type { SlotSort } from '@/features/map/slot-list/sort';
@@ -127,7 +127,7 @@ async function LobbyContent() {
     customerId
       ? Promise.all([
           countFavoriteShops(db, customerId),
-          selectFavoriteSlots(db, { customerId, now, origin: area.origin }),
+          selectFavoriteShops(db, { customerId, now }),
         ])
       : null,
     liveAdsOrNone('home_banner'),

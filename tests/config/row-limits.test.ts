@@ -83,12 +83,6 @@ const ENOUGH: readonly Row[] = [
 const TO_FIX: readonly Row[] = [
   // 손님 화면(정찬형, #1012)
   ['src/features/map/slot-list/queries.ts', 'MAP_SHOP_LIMIT', '손-3'],
-  ['src/features/map/slot-list/queries.ts', 'FAVORITE_SLOT_LIMIT', '손-4'],
-  [
-    'src/app/(customer)/(tabs)/home/favorites/slot-interest-store.ts',
-    'INTEREST_SLOT_LIMIT',
-    '손-4',
-  ],
   // 서버와 운영자 화면(강규민, #1023)
   ['src/server/notifications/digest-store.ts', 'input.limit', '서-18'],
   ['src/server/slot-windows/store.ts', 'input.limit', '서-19'],
