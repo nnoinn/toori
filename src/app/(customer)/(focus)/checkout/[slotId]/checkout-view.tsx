@@ -372,8 +372,11 @@ export function CheckoutView({
         </p>
         <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
           <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden />
-          {shop.roadAddress}
-          {shop.addressDetail ? ` ${shop.addressDetail}` : ''}
+          {/* min-w-0: 띄어쓰기 없는 긴 주소도 칸 안에서 줄이 바뀌게 한다(#1012 가22) */}
+          <span className="min-w-0">
+            {shop.roadAddress}
+            {shop.addressDetail ? ` ${shop.addressDetail}` : ''}
+          </span>
         </p>
       </div>
 
@@ -600,7 +603,8 @@ function BookerInfoConsent({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-start gap-3 text-sm">
-        <label className="flex flex-1 items-start gap-3">
+        {/* min-w-0: 띄어쓰기 없는 긴 샵 이름이 들어도 이 줄이 넓어져 [보기]를 화면 밖으로 밀지 않게 한다(#1012 가22) */}
+        <label className="flex min-w-0 flex-1 items-start gap-3">
           <input
             type="checkbox"
             className="mt-0.5 size-5 shrink-0 accent-primary"
@@ -608,7 +612,7 @@ function BookerInfoConsent({
             checked={checked}
             onChange={(e) => onChange(e.target.checked)}
           />
-          {bookerInfoConsentLabel(shopName)}
+          <span className="min-w-0">{bookerInfoConsentLabel(shopName)}</span>
         </label>
         <button
           type="button"
