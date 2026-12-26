@@ -54,6 +54,32 @@ export const profileSchema = z.object({
 
 export type ProfileInput = z.input<typeof profileSchema>;
 export type Profile = z.output<typeof profileSchema>;
+export type ProfileField = keyof ProfileInput;
+
+export const PROFILE_FIELDS: readonly ProfileField[] = ['name', 'nickname', 'phone'];
+
+/** 칸을 다시 확인해야 할 때의 문구(어느 칸인지 알 수 없을 때) */
+export const CHECK_INPUT_MESSAGE = '입력한 내용을 확인해 주세요';
+
+/** 내 정보 저장이 받는 것. 고친 칸만 받고, 받지 않은 칸은 그대로 둔다. 하나는 있어야 한다 */
+export const profileChangeSchema = profileSchema
+  .partial()
+  .refine((change) => Object.values(change).some((value) => value !== undefined), {
+    error: CHECK_INPUT_MESSAGE,
+  });
+
+/** before와 값이 달라진 칸. 저장할 때는 고친 칸만 보내고, 서버 값이 바뀌면 바뀐 칸만 화면에 맞춘다 */
+export function changedFields(after: ProfileInput, before: ProfileInput): ProfileField[] {
+  return PROFILE_FIELDS.filter((field) => after[field] !== before[field]);
+}
+
+/** 그 칸들의 값만 */
+export function pickFields(
+  values: ProfileInput,
+  fields: readonly ProfileField[],
+): Partial<ProfileInput> {
+  return Object.fromEntries(fields.map((field) => [field, values[field]]));
+}
 
 /** "2026년 10월 28일" (한국 시간) */
 export function formatKstDate(date: Date): string {

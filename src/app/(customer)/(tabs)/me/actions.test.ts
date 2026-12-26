@@ -51,6 +51,20 @@ describe('updateMyProfile', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('고친 칸만 보내면 그 칸만 저장한다. 그사이 다른 곳에서 바꾼 번호를 예전 번호로 되돌리지 않는다', async () => {
+    expect(await updateMyProfile({ nickname: ' 투리왕 ' })).toEqual(ok(null));
+    expect(update.set.mock.calls).toStrictEqual([[{ nickname: '투리왕' }]]);
+  });
+
+  it('보낸 칸이 없으면 저장하지 않는다', async () => {
+    const result = await updateMyProfile({});
+    expect(!result.ok && result.error).toEqual({
+      code: 'INVALID_INPUT',
+      message: '입력한 내용을 확인해 주세요',
+    });
+    expect(update.table).not.toHaveBeenCalled();
+  });
+
   it('연락처를 비우면 지운다(null)', async () => {
     await updateMyProfile({ name: '김투리', nickname: '줍줍', phone: '' });
     expect(update.set).toHaveBeenCalledWith({ name: '김투리', nickname: '줍줍', phone: null });

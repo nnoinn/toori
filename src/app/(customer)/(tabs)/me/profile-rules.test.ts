@@ -3,9 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { SITE_NAME } from '@/lib/site';
 
 import {
+  changedFields,
   formatKstDate,
   consentResultMessage,
   NICKNAME_MAX_LENGTH,
+  pickFields,
+  profileChangeSchema,
   profileSchema,
   savedAmountNote,
 } from './profile-rules';
@@ -56,6 +59,33 @@ describe('내 정보 입력', () => {
     const wrongPhone = profileSchema.safeParse({ name: '정찬형', nickname: '찬형', phone: '1234' });
     expect(wrongPhone.success).toBe(false);
     expect(wrongPhone.error?.issues[0]?.message).toContain('휴대폰 번호');
+  });
+});
+
+// 내 정보를 열어 둔 사이 예약 확인이나 다른 탭·기기에서 번호를 바꿀 수 있다. 모두 보내면 이 화면의 예전 번호로 되돌아간다(#1012)
+describe('내 정보는 고친 칸만 저장한다', () => {
+  const saved = { name: '정찬형', nickname: '찬형', phone: '010-1234-5678' };
+
+  it('고친 칸만 고르고, 고친 것이 없으면 비어 있다', () => {
+    const values = { ...saved, nickname: '투리왕' };
+    expect(changedFields(values, saved)).toEqual(['nickname']);
+    expect(pickFields(values, changedFields(values, saved))).toStrictEqual({ nickname: '투리왕' });
+    expect(changedFields({ ...values, phone: '' }, saved)).toEqual(['nickname', 'phone']);
+    expect(changedFields(saved, saved)).toEqual([]);
+  });
+
+  it('보내지 않은 칸은 확인하지도 채우지도 않고, 보낸 칸은 같은 규칙으로 본다', () => {
+    expect(profileChangeSchema.parse({ nickname: ' 투리왕 ' })).toStrictEqual({
+      nickname: '투리왕',
+    });
+    expect(profileChangeSchema.parse({ phone: '' })).toStrictEqual({ phone: null });
+    expect(profileChangeSchema.safeParse({ phone: '1234' }).success).toBe(false);
+    expect(profileChangeSchema.safeParse({ name: ' ' }).success).toBe(false);
+  });
+
+  it('보낸 칸이 하나도 없으면 막는다', () => {
+    expect(profileChangeSchema.safeParse({}).success).toBe(false);
+    expect(profileChangeSchema.safeParse({ nickname: undefined }).success).toBe(false);
   });
 });
 
