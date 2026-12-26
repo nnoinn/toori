@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { SITE_NAME } from '@/lib/site';
+import { customerNameSchema } from '@/server/auth/customer-name';
 
 import {
   changedFields,
@@ -59,6 +60,49 @@ describe('내 정보 입력', () => {
     const wrongPhone = profileSchema.safeParse({ name: '정찬형', nickname: '찬형', phone: '1234' });
     expect(wrongPhone.success).toBe(false);
     expect(wrongPhone.error?.issues[0]?.message).toContain('휴대폰 번호');
+  });
+});
+
+// 보이지 않는 글자는 눈으로 알 수 없어서 코드 번호로 적는다
+describe('닉네임의 보이지 않는 글자', () => {
+  const nickname = profileSchema.shape.nickname;
+
+  it.each([
+    ['한글 채움 글자', '\u3164'],
+    ['너비 없는 공백', '\u200b'],
+    ['그림 문자를 잇는 글자와 공백', ' \u200d \ufe0f '],
+  ])('보이지 않는 글자만 적으면 비운 것과 같다: %s', (_what, value) => {
+    expect(nickname.safeParse(value).error?.issues[0]?.message).toBe('닉네임을 입력해 주세요');
+  });
+
+  it('보이는 글자 사이의 보이지 않는 글자를 지운 뒤 20자까지 받는다', () => {
+    expect(nickname.parse('\u200b 찬\u200b형\u3164 ')).toBe('찬형');
+    const longest = '가'.repeat(NICKNAME_MAX_LENGTH);
+    expect(nickname.parse(`\u200b${longest}\u200b`)).toBe(longest);
+  });
+
+  it('이름 규칙(customer-name.ts)과 똑같은 글자를 지운다. 목록이 두 곳에 있어서 한쪽만 바꾸면 실패한다', () => {
+    const left = (rule: typeof nickname, char: string) => rule.parse(`가${char}나`).slice(1, -1);
+    // 한글 채움 글자, 너비 없는 공백, 글자 방향 표시, 점이 없는 점자, 줄바꿈, 제어 글자
+    for (const char of ['\u3164', '\u200b', '\u202e', '\u2800', '\n', '\u0000']) {
+      expect([left(nickname, char), left(customerNameSchema, char)]).toEqual(['', '']);
+    }
+    // 그림 문자, 띄어쓰기
+    for (const char of ['\u{1f600}', ' ']) {
+      expect([left(nickname, char), left(customerNameSchema, char)]).toEqual([char, char]);
+    }
+    const chars = Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code));
+    const differ = chars.filter((char) => left(nickname, char) !== left(customerNameSchema, char));
+    expect(differ.map((char) => char.charCodeAt(0).toString(16))).toEqual([]);
+  });
+
+  it.each([
+    ['빨간 하트', '\u2764\ufe0f'],
+    ['컴퓨터를 쓰는 사람', '\u{1f469}\u200d\u{1f4bb}'],
+    ['피부색을 고른 사람', '\u{1f469}\u{1f3fd}\u200d\u{1f4bb}'],
+    ['무지개 깃발', '\u{1f3f3}\ufe0f\u200d\u{1f308}'],
+  ])('그림 문자의 모양을 만드는 글자는 지우지 않는다: %s', (_what, emoji) => {
+    expect(nickname.parse(`찬\u200b형${emoji}`)).toBe(`찬형${emoji}`);
   });
 });
 

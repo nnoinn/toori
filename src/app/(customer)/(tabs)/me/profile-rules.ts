@@ -40,11 +40,20 @@ export const customerPhoneSchema = z
     return phone;
   });
 
+/**
+ * 닉네임에서 지우는, 화면에 보이지 않는 글자. 이름 규칙(src/server/auth/customer-name.ts의 INVISIBLE_CHARACTERS)과 같은 목록이고,
+ * 한쪽만 바꾸면 profile-rules.test.ts가 실패한다. 첫 닉네임이 간편 로그인 이름이라 그림 문자가 흔해서,
+ * ❤️·👩‍💻처럼 그림 문자 뒤에 붙어 모양을 만드는 글자($1)는 그대로 둔다
+ */
+const INVISIBLE_IN_NICKNAME =
+  /(\p{Extended_Pictographic}\p{Emoji_Modifier}?[\u200D\uFE0F]+)|[\p{Default_Ignorable_Code_Point}\p{Cc}\u2800]/gu;
+
 export const profileSchema = z.object({
   // 예약자 이름(#375). 가입 저장과 같은 규칙(앞뒤 공백 빼고 1~30자, 강규민 #409)
   name: customerNameSchema,
   nickname: z
     .string()
+    .overwrite((nickname) => nickname.replace(INVISIBLE_IN_NICKNAME, '$1'))
     .trim()
     .min(1, '닉네임을 입력해 주세요')
     .max(NICKNAME_MAX_LENGTH, `닉네임은 ${NICKNAME_MAX_LENGTH}자까지 쓸 수 있어요`),
