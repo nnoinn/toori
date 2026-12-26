@@ -89,14 +89,19 @@ export function openMenusAt(menus: SlotWindowMenu[], now: Date): SlotWindowMenu[
   }));
 }
 
-/** 골라 둔 시각이 그렇게 빠졌으면 그 이유. 갑자기 사라진 것으로 보이지 않게 [예약하기] 아래에 보여 준다. 아니면 null */
+/**
+ * 골라 둔 시각이 빠졌으면 그 이유. 갑자기 사라진 것으로 보이지 않게 [예약하기] 아래에 보여 준다. 아니면 null.
+ * 화면을 열어 둔 사이 시작 20분 전이 지났거나(openMenusAt), 저절로 새로 읽은 목록에 그 시각이 없을 때다(hold-watcher.tsx)
+ */
 export function closedPickNotice(
   menus: SlotWindowMenu[],
   openMenus: SlotWindowMenu[],
   pick: { menuId: string | null; startAt: string | null },
 ): string | null {
-  const closed = resolvePick(menus, pick).start && !resolvePick(openMenus, pick).start;
-  return closed ? `고른 시각은 시작 ${BOOKING_CLOSE_MINUTES}분 전이 지나서 예약할 수 없어요` : null;
+  if (!pick.startAt || resolvePick(openMenus, pick).start) return null;
+  return resolvePick(menus, pick).start
+    ? `고른 시각은 시작 ${BOOKING_CLOSE_MINUTES}분 전이 지나서 예약할 수 없어요`
+    : '고른 시각은 지금 예약할 수 없어요. 다른 시각을 골라 주세요';
 }
 
 /**

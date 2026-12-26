@@ -16,6 +16,7 @@ import { getSlotWindow } from '@/server/slot-windows';
 import { isWindowInterested } from '../../home/favorites/slot-interest-store';
 import { isFavoriteShop } from '../../home/favorites/store';
 import { selectVisibleDesigners } from '../../shops/[shopId]/queries';
+import { selectBlockingSlots } from './queries';
 import { WindowDetailView } from './window-detail-view';
 import { RecentRecorder } from '../../recent/recent-recorder';
 
@@ -42,7 +43,7 @@ async function currentCustomerId(): Promise<string | null> {
 const loadWindow = cache(async (windowId: string) => {
   const [customerId, now] = await Promise.all([currentCustomerId(), getRequestNow()]);
   const window = await getSlotWindow(getDb(), { windowId, customerId, now });
-  return window ? { window, customerId } : null;
+  return window ? { window, customerId, now } : null;
 });
 
 /** 탭 제목: "할인 시간대 · 샘플 헤어 중앙역점 | 투리" */
@@ -56,8 +57,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 async function DetailContent({ params }: { params: Params }) {
   const loaded = await loadWindow((await params).windowId);
   if (!loaded) notFound();
-  const { window, customerId } = loaded;
-  const [designers, [favorite, consents, windowInterested, reported], holdPauseLabel] =
+  const { window, customerId, now } = loaded;
+  const [designers, [favorite, consents, windowInterested, reported], holdPauseLabel, blocking] =
     await Promise.all([
       // 디자이너 묶음 제목의 작은 사진과 프로필 창(C-312). 숨긴 디자이너는 없어서 이름만 보인다
       selectVisibleDesigners(getDb(), window.shop.shopId),
@@ -71,6 +72,8 @@ async function DetailContent({ params }: { params: Params }) {
         : ([false, null, false, false] as const),
       // 서비스 점검으로 새 홀딩을 막는 동안 [예약하기] 자리에 보일 문구(A-117, #919)
       getHoldPauseLabel(),
+      // 다른 손님이 결제 중이라 빠져 있는 시각. 풀리면 저절로 다시 보이게 화면에 넘긴다(#1012)
+      selectBlockingSlots(getDb(), { windowId: window.windowId, customerId, now }),
     ]);
   return (
     <>
@@ -85,6 +88,7 @@ async function DetailContent({ params }: { params: Params }) {
         reported={reported}
         customer={customerId !== null}
         holdPauseLabel={holdPauseLabel}
+        payingSlotIds={blocking.filter((slot) => slot.paying).map((slot) => slot.slotId)}
       />
     </>
   );

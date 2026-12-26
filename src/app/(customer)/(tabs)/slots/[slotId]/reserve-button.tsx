@@ -48,6 +48,13 @@ export function ReserveButton({
   const refresh = useRefresh();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // 새로 읽은 매물 상태가 바뀌었으면 지난 실패 문구를 지운다(그리는 중에 이전 값과 비교, 기술 가이드 2장 ②).
+  // "다른 고객이 결제 중이에요"를 본 뒤 매물이 풀려 다시 [예약하기]가 되면 그 문구가 그대로 남아 있었다
+  const [received, setReceived] = useState(availability);
+  if (received !== availability) {
+    setReceived(availability);
+    setError(null);
+  }
   const holdSwitch = useHoldSwitch();
   // 상세를 떠나면 Next.js가 이 화면을 숨겨 두었다가 그대로 다시 보여준다(Activity). 지난 실패 문구는 떠날 때 지운다
   useLayoutEffect(() => () => setError(null), []);

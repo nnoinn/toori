@@ -37,25 +37,57 @@ const imageOrder = [
   asc(shopImages.sortOrder),
 ];
 
+/** 지금 예약할 수 있는지(availabilityOf)를 정하는 칸. 상세와 결제 중 확인이 같이 쓴다 */
+const availabilityColumns = (query: SlotDetailQuery) => ({
+  status: slots.status,
+  publishAt: slots.publishAt,
+  startAt: slots.startAt,
+  newCustomerOnly: slots.newCustomerOnly,
+  holdCustomerId: slots.holdCustomerId,
+  holdExpiresAt: slots.holdExpiresAt,
+  // 같은 묶음의 다른 매물을 다른 손님이 결제 중인지(S-110, 보는 손님 본인 홀딩은 뺀다)
+  sameTimeHeld: sql<boolean>`${sameTimeHeldSql(query.now, query.customerId)}`,
+});
+
+/** 이 고객이 상세를 볼 수 있는 그 매물 */
+const visibleSlot = (query: SlotDetailQuery) =>
+  and(
+    eq(slots.id, query.slotId),
+    customerVisibleShop(),
+    newCustomerOnlyVisible(query.customerId),
+  );
+
+/**
+ * 지금 예약할 수 있는지만. 다른 손님이 결제 중이던 매물이 풀렸는지 볼 때 쓴다(checkSlotHold, #1012).
+ * 상세를 볼 수 없는 매물이면 null
+ */
+export async function selectSlotAvailability(
+  db: DbReader,
+  query: SlotDetailQuery,
+): Promise<SlotAvailability | null> {
+  const [row] = await db
+    .select(availabilityColumns(query))
+    .from(slots)
+    .innerJoin(shops, eq(shops.id, slots.shopId))
+    .where(visibleSlot(query))
+    .limit(1);
+  if (!row) return null;
+  const status = getSlotStatus({ ...row, status: row.status as SlotStatus }, query.now);
+  return status === 'scheduled' ? null : availabilityOf(status, row, query);
+}
+
 export async function selectSlotDetail(
   db: DbReader,
   query: SlotDetailQuery,
 ): Promise<SlotDetail | null> {
   const [row] = await db
     .select({
+      ...availabilityColumns(query),
       slotId: slots.id,
       windowId: slots.windowId,
-      status: slots.status,
-      publishAt: slots.publishAt,
-      startAt: slots.startAt,
       listPrice: slots.listPrice,
       salePrice: slots.salePrice,
       discountRate: slots.discountRate,
-      newCustomerOnly: slots.newCustomerOnly,
-      holdCustomerId: slots.holdCustomerId,
-      holdExpiresAt: slots.holdExpiresAt,
-      // 같은 묶음의 다른 매물을 다른 손님이 결제 중인지(S-110, 보는 손님 본인 홀딩은 뺀다)
-      sameTimeHeld: sql<boolean>`${sameTimeHeldSql(query.now, query.customerId)}`,
       menuId: slots.menuId,
       menuName: slots.menuName,
       serviceType: slots.serviceType,
@@ -93,13 +125,7 @@ export async function selectSlotDetail(
         isNull(designers.hiddenAt),
       ),
     )
-    .where(
-      and(
-        eq(slots.id, query.slotId),
-        customerVisibleShop(),
-        newCustomerOnlyVisible(query.customerId),
-      ),
-    )
+    .where(visibleSlot(query))
     .limit(1);
   if (!row) return null;
 

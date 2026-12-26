@@ -98,11 +98,18 @@ describe('시간대 상세를 열어 둔 사이 시간이 지나면 (HOLD-15, #9
       closedPickNotice(menus, openMenusAt(menus, new Date(now)), pick);
     expect(notice(kst(14, 13, 39))).toBeNull();
     expect(notice(kst(14, 13, 40))).toBe('고른 시각은 시작 20분 전이 지나서 예약할 수 없어요');
-    // 아직 고르지 않았거나, 서버가 준 목록에 처음부터 없던 시각이면 알릴 것이 없다
+    // 아직 고르지 않았으면 알릴 것이 없다
     expect(notice(kst(14, 13, 40), { menuId: 'a', startAt: null })).toBeNull();
-    expect(notice(kst(14, 13, 40), { menuId: 'a', startAt: kst(14, 9) })).toBeNull();
     // 남은 시각을 고르면 사라진다
     expect(notice(kst(14, 13, 40), { menuId: 'a', startAt: kst(14, 14, 30) })).toBeNull();
+  });
+
+  it('화면을 저절로 새로 읽었는데 골라 둔 시각이 목록에 없으면(그사이 다른 손님이 고름) 왜 풀렸는지 알려 준다(SHOW-41)', () => {
+    const now = new Date(kst(14, 13));
+    const taken = { menuId: 'a', startAt: kst(14, 15) };
+    expect(closedPickNotice(menus, openMenusAt(menus, now), taken)).toBe(
+      '고른 시각은 지금 예약할 수 없어요. 다른 시각을 골라 주세요',
+    );
   });
 });
 

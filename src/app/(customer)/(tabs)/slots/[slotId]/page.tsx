@@ -17,7 +17,9 @@ import { hasReported } from '@/server/reports';
 
 import { isSlotInterested } from '../../home/favorites/slot-interest-store';
 import { isFavoriteShop } from '../../home/favorites/store';
+import { HoldWatcher } from '../../hold-watcher';
 import { RecentRecorder } from '../../recent/recent-recorder';
+import { checkSlotHold } from './actions';
 import { otherShopItems } from './detail-format';
 import { slotReportTarget } from './report-rules';
 import { slotShareText, slotShareTitle } from './share-rules';
@@ -97,6 +99,10 @@ async function DetailContent({ params }: { params: Params }) {
     <>
       {/* 이 기기의 최근 본 매물에 남긴다(C-212) */}
       <RecentRecorder kind="slot" id={slot.slotId} />
+      {/* 다른 손님이 결제 중인 동안에만 풀렸는지 본다. 풀리면 저절로 [예약하기]로 바뀐다(#1012) */}
+      {slot.availability === 'onHold' ? (
+        <HoldWatcher ask={checkSlotHold.bind(null, slot.slotId)} />
+      ) : null}
       <SlotDetailView
         slot={slot}
         serverNow={now.toISOString()}
