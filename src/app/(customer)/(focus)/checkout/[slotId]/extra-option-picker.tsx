@@ -8,10 +8,10 @@ import {
   extraOptionAmountText,
   extraOptionBlocks,
 } from '@/app/(customer)/(tabs)/slots/[slotId]/extra-options';
+import { NO_RESTORE } from '@/app/(customer)/no-restore';
 import type { ExtraOption } from '@/db/schema/shops';
 
 import { NO_OPTION_LABEL, OPTION_GROUP_HINT, OPTIONS_NO_DISCOUNT } from './checkout-texts';
-import { NO_RESTORE } from './no-restore';
 import { pickedIdInGroup, pickInGroup, toggleOption } from './option-pick';
 
 const ROW = 'flex items-center gap-3 text-sm max-md:min-h-10';

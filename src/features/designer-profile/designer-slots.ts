@@ -42,14 +42,13 @@ export async function selectDesignerSlots(
   if (!designer) return EMPTY;
   const profile = await selectPublicShopProfile(db, { shopId: designer.shopId });
   if (!profile) return EMPTY;
-  const items = (
-    await selectShopSlots(db, {
-      profile,
-      customerId: query.customerId,
-      now: query.now,
-      designerId: query.designerId,
-    })
-  ).filter((item) => listItemKey(item) !== query.exceptKey);
+  const page = await selectShopSlots(db, {
+    profile,
+    customerId: query.customerId,
+    now: query.now,
+    designerId: query.designerId,
+  });
+  const items = page.items.filter((item) => listItemKey(item) !== query.exceptKey);
   return {
     shopId: designer.shopId,
     items: items.slice(0, DESIGNER_SLOT_LIMIT),

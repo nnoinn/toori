@@ -178,7 +178,7 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
     return (
       <div className="@container -mx-2 flex items-center gap-1">
         <Link href={`/windows/${item.windowId}`} className={cn(rowBase, rowStack)}>
-          <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="flex max-w-full min-w-0 flex-col gap-0.5">
             <span className="flex min-w-0 items-center gap-1.5">
               <Badge className="shrink-0 bg-primary/10 text-primary">시간대</Badge>
               <MenuName
@@ -214,7 +214,8 @@ export function ShopSlotRow({ item, serverNow }: { item: ListItem; serverNow: st
         href={`/slots/${item.slotId}`}
         className={cn(rowBase, rowStack, onHold && 'opacity-60')}
       >
-        <span className="flex min-w-0 flex-col gap-0.5">
+        {/* max-w-full: 가격을 아래 줄로 내린 좁은 줄에서도 긴 이름이 줄 밖으로 나가지 않고 …으로 줄게 한다 */}
+        <span className="flex max-w-full min-w-0 flex-col gap-0.5">
           <MenuName name={item.menuName} designerName={item.designerName} className="text-sm" />
           <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
             <span>{formatKst(new Date(item.startAt))}</span>

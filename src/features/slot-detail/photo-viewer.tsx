@@ -72,6 +72,8 @@ function ViewerSlides({
 }) {
   const listRef = useRef<HTMLUListElement>(null);
   const [index, setIndex] = useState(startIndex);
+  /** 화살표로 넘어가는 중이면 그 목적지. 다 넘어갔으면 null */
+  const heading = useRef<number | null>(null);
   const last = urls.length - 1;
 
   // 누른 사진이 바로 보이게, 그리기 전에 그 칸으로 옮겨 둔다(넘기는 움직임 없이)
@@ -80,12 +82,13 @@ function ViewerSlides({
     if (list) list.scrollLeft = startIndex * list.clientWidth;
   }, [startIndex]);
 
-  /** 지금 보이는 사진(스크롤 위치)에서 step만큼 옮긴다 */
+  /** 지금 보이는 사진(스크롤 위치)에서 step만큼 옮긴다. 넘어가는 중에 또 누르면 목적지에서 센다(빠르게 두 번이면 두 장) */
   function go(step: number) {
     const list = listRef.current;
     if (!list) return;
     const current = photoIndexAt(list.scrollLeft, list.clientWidth, urls.length);
-    const next = movedPhotoIndex(current, step, urls.length);
+    const next = movedPhotoIndex(heading.current ?? current, step, urls.length);
+    heading.current = next === current ? null : next;
     list.scrollTo({ left: next * list.clientWidth, behavior: 'smooth' });
   }
 
@@ -107,11 +110,12 @@ function ViewerSlides({
         ref={listRef}
         aria-label={`${shopName} 사진`}
         className="flex flex-1 snap-x snap-mandatory [scrollbar-width:none] overflow-x-auto"
-        onScroll={(e) =>
-          setIndex(
-            photoIndexAt(e.currentTarget.scrollLeft, e.currentTarget.clientWidth, urls.length),
-          )
-        }
+        onScroll={(e) => {
+          const { scrollLeft, clientWidth } = e.currentTarget;
+          const current = photoIndexAt(scrollLeft, clientWidth, urls.length);
+          if (current === heading.current) heading.current = null;
+          setIndex(current);
+        }}
       >
         {urls.map((url, i) => (
           <li key={url} className="relative h-full w-full shrink-0 snap-center">

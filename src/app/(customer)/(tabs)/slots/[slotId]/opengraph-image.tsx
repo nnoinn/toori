@@ -45,6 +45,10 @@ const BRAND_GREEN = '#10b981';
 const SALE_RED = '#e5484d';
 const MUTED = '#737373';
 
+/** 이름을 정한 줄 수까지만 보이고 넘으면 …으로 줄인다(#1012 18번). lineClamp는 display: block에서만 먹는다 */
+const clamp = (lines: number) =>
+  ({ display: 'block', lineClamp: lines, wordBreak: 'break-word' }) as const;
+
 export default async function Image({ params }: { params: Promise<{ slotId: string }> }) {
   const { slotId } = await params;
   const now = await getRequestNow();
@@ -77,10 +81,10 @@ export default async function Image({ params }: { params: Promise<{ slotId: stri
       />
       {card ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <div style={{ display: 'flex', fontSize: 40, fontWeight: 500, color: MUTED }}>
+          <div style={{ ...clamp(1), fontSize: 40, fontWeight: 500, color: MUTED }}>
             {card.shopName}
           </div>
-          <div style={{ display: 'flex', fontSize: 64, fontWeight: 700 }}>{card.menuName}</div>
+          <div style={{ ...clamp(2), fontSize: 64, fontWeight: 700 }}>{card.menuName}</div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 24 }}>
             <span style={{ fontSize: 80, fontWeight: 700, color: SALE_RED }}>{card.discount}</span>
             <span style={{ fontSize: 80, fontWeight: 700 }}>{card.salePrice}</span>

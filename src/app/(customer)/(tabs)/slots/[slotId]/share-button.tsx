@@ -5,13 +5,18 @@ import { Share2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 
-import { SHARE_COPIED_MESSAGE, SHARE_FAILED_MESSAGE, slotSharePath } from './share-rules';
+import {
+  SHARE_COPIED_MESSAGE,
+  SHARE_FAILED_MESSAGE,
+  shareDismissed,
+  slotSharePath,
+} from './share-rules';
 
 /** 안내 문구를 보여 두는 시간(ms) */
 const NOTICE_MS = 2500;
 
 /**
- * 매물 [공유] 버튼(C-310). 폰처럼 공유 창이 있으면 공유 창(카톡·인스타 등)을 열고, 없으면(PC 등) 링크를 복사한다.
+ * 매물 [공유] 버튼(C-310). 폰처럼 공유 창이 있으면 공유 창(카톡·인스타 등)을 열고, 없거나 열리지 않으면 링크를 복사한다.
  * 링크는 매물 상세 주소(로그인 없이 열린다)이고, 붙이면 미리보기 그림(opengraph-image.tsx)이 뜬다
  */
 export function ShareButton({
@@ -45,10 +50,10 @@ export function ShareButton({
     if (typeof navigator.share === 'function') {
       try {
         await navigator.share({ title, text, url });
-      } catch {
-        // 공유 창을 닫았으면 아무것도 하지 않는다
+        return;
+      } catch (error) {
+        if (shareDismissed(error)) return;
       }
-      return;
     }
     try {
       await navigator.clipboard.writeText(url);

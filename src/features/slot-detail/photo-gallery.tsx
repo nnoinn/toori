@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { cn } from 'cn';
 
 import { PhotoFrame } from '@/components/ui/photo-frame';
@@ -22,6 +22,8 @@ const TILE_BUTTON =
  */
 export function PhotoGallery({ urls, shopName }: { urls: string[]; shopName: string }) {
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  // 크게 연 채 뒤로 가면 Next.js가 이 화면을 숨겨 두었다가 그대로 다시 보여준다(Activity). 돌아왔을 때 닫혀 있게 떠날 때 닫는다
+  useLayoutEffect(() => () => setViewerIndex(null), []);
   const extra = urls.length - GALLERY_SLOTS;
 
   return (

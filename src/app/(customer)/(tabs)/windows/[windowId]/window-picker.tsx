@@ -18,6 +18,7 @@ import { customerJoinPath, loginPath } from '@/server/auth/paths';
 import { getSlotTimeFlags } from '@/server/policy';
 import type { SlotWindowDetail } from '@/server/slot-windows';
 import { holdWindowSlot } from '@/server/slot-windows/actions';
+import { NO_RESTORE } from '../../../no-restore';
 import { StartCountdown } from '../../../start-countdown';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
 
@@ -41,11 +42,6 @@ import {
 
 const HOLD_FAILED_MESSAGE = '예약을 시작하지 못했어요. 잠시 후 다시 시도해 주세요';
 const MINUTE_MS = 60_000;
-/**
- * 서비스·시각 칸은 브라우저가 되살리지 않게 한다. 다른 사이트에 갔다가 [뒤로] 오거나 폰이 닫아 둔 탭을 다시 열면
- * 선택 표시만 되살아나서, 시각을 고른 것처럼 보이는데 버튼은 막혀 있고 그 시각을 다시 눌러도 열리지 않았다(손 점검, #1012)
- */
-const NO_RESTORE = 'off';
 
 type Pick = { menuId: string | null; startAt: string | null };
 
@@ -202,7 +198,9 @@ export function WindowPicker({
           <SlotBadges kinds={nonRefundable ? ['nonRefundable'] : []} />
         </div>
 
-        <fieldset className="flex flex-col gap-2">
+        {/* fieldset은 그냥 두면 안의 가장 긴 낱말만큼 넓어진다(min-w-0). 띄어쓰기 없는 긴 이름이나 링크가 든 설명이
+            예약 상자 밖으로 나가 옵션 금액이 안 보였다(#1012 18번) */}
+        <fieldset className="flex min-w-0 flex-col gap-2">
           <legend className="mb-2 text-sm font-semibold">서비스</legend>
           {/* 디자이너별 묶음(S-110). 이름 있는 서비스가 하나도 없으면 제목 없이 지금처럼 보인다 */}
           {groups.map((group) => {
@@ -248,17 +246,17 @@ export function WindowPicker({
                         )}
                       >
                         <span className="flex items-start justify-between gap-2">
-                          <span className="flex items-center gap-2 font-medium">
+                          <span className="flex min-w-0 items-center gap-2 font-medium">
                             <input
                               type="radio"
                               name={`${radioGroup}-menu`}
                               autoComplete={NO_RESTORE}
-                              className="size-4 accent-primary"
+                              className="size-4 shrink-0 accent-primary"
                               checked={pick.menuId === item.menuId}
                               disabled={closed || pending}
                               onChange={() => chooseMenu(item.menuId)}
                             />
-                            {item.name}
+                            <span className="min-w-0">{item.name}</span>
                           </span>
                           {item.durationMinutes > 0 ? (
                             <span className="shrink-0 text-xs text-muted-foreground">
