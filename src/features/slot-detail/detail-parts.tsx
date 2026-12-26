@@ -86,7 +86,7 @@ export function ShopLocationBlock({ shop }: { shop: DetailShop }) {
     <>
       <p className="flex items-start gap-2 text-sm">
         <MapPin className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <span>
+        <span className="min-w-0">
           {shop.roadAddress}
           {shop.addressDetail ? ` ${shop.addressDetail}` : ''}
         </span>
@@ -193,7 +193,7 @@ export function ShopInfoSection({
     >
       {/* 폰에서는 팔로우 동의 안내가 샵 이름 옆이 아니라 아래 줄을 다 쓰게 줄을 넘긴다(favorite-button.tsx) */}
       <div className="flex items-start justify-between gap-3 max-md:flex-wrap">
-        <h2 className="font-semibold max-md:min-w-0 max-md:flex-1">{shop.name}</h2>
+        <h2 className="min-w-0 font-semibold max-md:flex-1">{shop.name}</h2>
         <FavoriteButton
           shopId={shop.shopId}
           returnPath={returnPath}

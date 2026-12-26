@@ -4,7 +4,8 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { menus, shopImages, slots } from '@/db/schema';
+import { menus, orders, shopImages, slots, slotWindows } from '@/db/schema';
+import { insertSlotWindows } from '@/server/slot-windows/store';
 
 import {
   createTestCustomer,
@@ -21,7 +22,7 @@ import {
   type TestTx,
   withRollback,
 } from '../../../../../../tests/db/test-db';
-import { selectSlotDetail } from './queries';
+import { selectReopenedWindow, selectSlotAvailability, selectSlotDetail } from './queries';
 
 afterAll(closeTestDb);
 
@@ -303,6 +304,156 @@ describeDb('매물 상세 조회', () => {
       expect(await at(slot.id, '09:59:59')).toBe('tooSoon');
       expect(await at(slot.id, '10:00:00')).toBe('closed');
       expect(await at(closed.id, '11:50:00')).toBe('closed');
+    });
+  });
+
+  it('결제 중 확인(SHOW-41): 예약할 수 있는지만 읽어도 상세와 같은 답이고, 결제 중이던 매물이 풀리면 available, 예약되면 closed로 바뀐다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const pending = await createTestShop(tx, { status: 'pending' });
+      const me = await createTestCustomer(tx);
+      const someone = await createTestCustomer(tx);
+      const regular = await createTestCustomer(tx);
+      await createTestReservation(tx, shop, regular.customerId, '08:00', '09:00', 'completed');
+      const holdBy = (customerId: string) => ({
+        holdCustomerId: customerId,
+        holdExpiresAt: new Date(NOW.getTime() + 5 * 60_000),
+      });
+      const jisu = await designerNamed(tx, shop.shopId, '지수');
+      const minji = await designerNamed(tx, shop.shopId, '민지');
+      const held = await insertSlot(tx, shop, '10:00', '11:00', {
+        ...jisu,
+        ...holdBy(someone.customerId),
+      });
+      const ids = [
+        held.id,
+        // 같은 디자이너라 앞 매물이 결제 중인 동안 막힌다(S-110)
+        (await insertSlot(tx, shop, '10:30', '11:30', jisu)).id,
+        (await insertSlot(tx, shop, '09:30', '10:30', minji)).id,
+        (await insertSlot(tx, shop, '12:00', '13:00', { ...minji, ...holdBy(me.customerId) })).id,
+        (await insertSlot(tx, shop, '14:00', '15:00', { ...jisu, status: 'reserved' })).id,
+        (await insertSlot(tx, shop, '16:00', '17:00', { ...jisu, newCustomerOnly: true })).id,
+        (
+          await insertSlot(tx, shop, '18:00', '19:00', {
+            ...jisu,
+            status: 'scheduled',
+            publishAt: new Date('2026-11-01T00:00:00+09:00'),
+          })
+        ).id,
+        (await insertSlot(tx, pending, '10:00', '11:00')).id,
+        crypto.randomUUID(),
+      ];
+      const read = (customerId: string | null) =>
+        Promise.all(
+          ids.map((slotId) => selectSlotAvailability(tx, { slotId, customerId, now: NOW })),
+        );
+      const expected = [
+        'onHold',
+        'onHold',
+        'available',
+        'mine',
+        'closed',
+        'available',
+        null,
+        null,
+        null,
+      ];
+      expect(await read(me.customerId)).toEqual(expected);
+      // 상세를 그릴 때와 같은 답이다(로그인 안 함, 그 샵에 이력이 있는 손님도)
+      for (const customerId of [me.customerId, null, regular.customerId]) {
+        const details = await Promise.all(ids.map((slotId) => detail(tx, slotId, customerId)));
+        expect(await read(customerId)).toEqual(details.map((slot) => slot?.availability ?? null));
+      }
+
+      const now = async () =>
+        selectSlotAvailability(tx, { slotId: held.id, customerId: me.customerId, now: NOW });
+      await tx
+        .update(slots)
+        .set({ holdCustomerId: null, holdExpiresAt: null })
+        .where(eq(slots.id, held.id));
+      expect(await now()).toBe('available');
+      await tx.update(slots).set({ status: 'reserved' }).where(eq(slots.id, held.id));
+      expect(await now()).toBe('closed');
+    });
+  });
+
+  it('시간대에서 고른 칸(SHOW-42): 결제 없이 끝났고 그 시각을 아직 고를 수 있을 때만 그 시간대로 돌아간다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const me = await createTestCustomer(tx);
+      const later = new Date(NOW.getTime() + 5 * 60_000);
+      const at = (hm: string) => new Date(`2026-11-01T${hm}:00+09:00`);
+      const [window] = await insertSlotWindows(tx, {
+        shopId: shop.shopId,
+        createdBy: shop.createdBy,
+        newCustomerOnly: false,
+        windows: [
+          { start: at('10:00'), end: at('18:00'), publishAt: NOW, status: 'published' as const },
+        ],
+        menus: [
+          {
+            menuId: shop.menuId,
+            serviceType: 'cut',
+            menuName: '커트',
+            menuDescription: null,
+            listPrice: 20_000,
+            durationMinutes: 60,
+            discountRate: 30,
+            salePrice: 14_000,
+          },
+        ],
+      });
+      const cell = async (start: string, end: string, extra: Partial<typeof slots.$inferInsert>) =>
+        (await insertSlot(tx, shop, start, end, { windowId: window.id, ...extra })).id;
+      const released = { status: 'closed', closeReason: 'hold_released' } as const;
+      const back = (slotId: string, now = NOW) =>
+        selectReopenedWindow(tx, { slotId, customerId: me.customerId, now });
+
+      // [취소]해서 마감된 칸, 10분이 끝났는데 아직 닫히지 않은 칸
+      const cancelled = await cell('10:00', '11:00', released);
+      const expired = await cell('11:00', '12:00', {
+        holdCustomerId: me.customerId,
+        holdExpiresAt: new Date(NOW.getTime() - 1000),
+      });
+      expect(await back(cancelled)).toBe(window.id);
+      expect(await back(expired)).toBe(window.id);
+
+      // 결제 중인 칸, 결제했는데 확인이 늦는 칸(결제 대기 주문), 예약된 칸은 이 화면 그대로다
+      const holding = { holdCustomerId: me.customerId, holdExpiresAt: later };
+      expect(await back(await cell('12:00', '13:00', holding))).toBeNull();
+      const waiting = await cell('13:00', '14:00', {
+        holdCustomerId: me.customerId,
+        holdExpiresAt: new Date(NOW.getTime() - 1000),
+      });
+      await tx.insert(orders).values({
+        paymentId: `test_${crypto.randomUUID()}`,
+        slotId: waiting,
+        customerId: me.customerId,
+        salePrice: 14_000,
+        amount: 14_000,
+        refundPolicyVersion: 'test',
+        refundPolicyAgreedAt: NOW,
+        status: 'pending',
+      });
+      expect(await back(waiting)).toBeNull();
+      expect(await back(await cell('14:00', '15:00', { status: 'reserved' }))).toBeNull();
+
+      // 그만둔 시각을 그사이 다른 손님이 예약했으면 지금처럼 '예약할 수 없는 매물이에요'
+      const soldAgain = await cell('15:00', '16:00', released);
+      await cell('15:00', '16:00', { status: 'reserved' });
+      expect(await back(soldAgain)).toBeNull();
+
+      // 한 시술 매물, 없는 매물
+      expect(await back((await insertSlot(tx, shop, '17:00', '18:00')).id)).toBeNull();
+      expect(await back(crypto.randomUUID())).toBeNull();
+
+      // 시작까지 20분이 안 남았거나 원장님이 시간대를 마감했으면 돌아갈 곳이 없다
+      expect(await back(cancelled, at('09:40'))).toBeNull();
+      await tx
+        .update(slotWindows)
+        .set({ status: 'closed', closeReason: 'other_channel', closedAt: NOW })
+        .where(eq(slotWindows.id, window.id));
+      expect(await back(cancelled)).toBeNull();
     });
   });
 });

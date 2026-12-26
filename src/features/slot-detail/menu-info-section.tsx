@@ -36,7 +36,8 @@ export function MenuInfoSection({
   const duration = formatDuration(menu.durationMinutes);
   return (
     <DetailSection id={MENU_INFO_SECTION_ID} title="시술 정보">
-      <dl className="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-2 text-sm">
+      {/* 값 칸은 minmax(0,1fr). 1fr은 띄어쓰기 없는 긴 이름만큼 넓어져서 끝이 잘렸다(#1012 18번) */}
+      <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
         <dt className="text-muted-foreground">시술</dt>
         <dd>{menu.name}</dd>
         <dt className="text-muted-foreground">서비스 종류</dt>

@@ -6,7 +6,7 @@
 
 import 'server-only';
 
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
 import { designers, shopImages, shops, slots } from '@/db/schema';
@@ -16,6 +16,7 @@ import { getSlotStatus, type SlotStatus } from '@/features/slot-status/slot-stat
 import { newCustomerOnlyVisible } from '@/server/customers';
 import { categoryLabel, serviceTypeLabel } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
+import { getSlotWindow, staleWindowHold } from '@/server/slot-windows';
 import { sameTimeHeldSql } from '@/server/slots/same-time';
 
 import { slotPhotoRows } from './detail-format';
@@ -37,25 +38,86 @@ const imageOrder = [
   asc(shopImages.sortOrder),
 ];
 
+/** 지금 예약할 수 있는지(availabilityOf)를 정하는 칸. 상세와 결제 중 확인이 같이 쓴다 */
+const availabilityColumns = (query: SlotDetailQuery) => ({
+  status: slots.status,
+  publishAt: slots.publishAt,
+  startAt: slots.startAt,
+  newCustomerOnly: slots.newCustomerOnly,
+  holdCustomerId: slots.holdCustomerId,
+  holdExpiresAt: slots.holdExpiresAt,
+  // 같은 묶음의 다른 매물을 다른 손님이 결제 중인지(S-110, 보는 손님 본인 홀딩은 뺀다)
+  sameTimeHeld: sql<boolean>`${sameTimeHeldSql(query.now, query.customerId)}`,
+});
+
+/** 이 고객이 상세를 볼 수 있는 그 매물 */
+const visibleSlot = (query: SlotDetailQuery) =>
+  and(eq(slots.id, query.slotId), customerVisibleShop(), newCustomerOnlyVisible(query.customerId));
+
+/**
+ * 지금 예약할 수 있는지만. 다른 손님이 결제 중이던 매물이 풀렸는지 볼 때 쓴다(checkSlotHold, #1012).
+ * 상세를 볼 수 없는 매물이면 null
+ */
+export async function selectSlotAvailability(
+  db: DbReader,
+  query: SlotDetailQuery,
+): Promise<SlotAvailability | null> {
+  const [row] = await db
+    .select(availabilityColumns(query))
+    .from(slots)
+    .innerJoin(shops, eq(shops.id, slots.shopId))
+    .where(visibleSlot(query))
+    .limit(1);
+  if (!row) return null;
+  const status = getSlotStatus({ ...row, status: row.status as SlotStatus }, query.now);
+  return status === 'scheduled' ? null : availabilityOf(status, row, query);
+}
+
+/**
+ * 시간대에서 고른 칸이 결제 없이 끝났고 그 시간대에서 같은 서비스·시각을 아직 고를 수 있으면 그 시간대 id, 아니면 null(#1012).
+ * 칸은 결제를 그만두거나 10분이 끝나면 마감돼서(WINDOW-04) 이 화면에서 다시 예약할 수 없다. 방금 그만둔 손님이
+ * "예약할 수 없는 매물이에요"를 보지 않게 시간대 상세로 보낸다. 시간대가 마감됐거나 그 시각이 팔렸으면 지금처럼 이 화면에서 알린다
+ */
+export async function selectReopenedWindow(
+  db: DbReader,
+  query: SlotDetailQuery,
+): Promise<string | null> {
+  const [cell] = await db
+    .select({ windowId: slots.windowId, menuId: slots.menuId, startAt: slots.startAt })
+    .from(slots)
+    .where(
+      and(
+        eq(slots.id, query.slotId),
+        isNotNull(slots.windowId),
+        or(
+          and(eq(slots.status, 'closed'), eq(slots.closeReason, 'hold_released')),
+          // 10분이 끝났는데 아직 마감으로 닫히지 않은 칸(다른 손님이 그 시각을 고르거나 10분마다 도는 작업이 닫는다)
+          staleWindowHold(query.now),
+        ),
+      ),
+    )
+    .limit(1);
+  if (!cell?.windowId) return null;
+  const { customerId, now } = query;
+  // 돌아갈 화면과 같은 조회라서, 보냈는데 "시간대를 찾을 수 없어요"가 나오지 않는다
+  const window = await getSlotWindow(db, { windowId: cell.windowId, customerId, now });
+  const menu = window?.menus.find((item) => item.menuId === cell.menuId);
+  const startAt = cell.startAt.toISOString();
+  return menu?.starts.some((start) => start.startAt === startAt) ? cell.windowId : null;
+}
+
 export async function selectSlotDetail(
   db: DbReader,
   query: SlotDetailQuery,
 ): Promise<SlotDetail | null> {
   const [row] = await db
     .select({
+      ...availabilityColumns(query),
       slotId: slots.id,
       windowId: slots.windowId,
-      status: slots.status,
-      publishAt: slots.publishAt,
-      startAt: slots.startAt,
       listPrice: slots.listPrice,
       salePrice: slots.salePrice,
       discountRate: slots.discountRate,
-      newCustomerOnly: slots.newCustomerOnly,
-      holdCustomerId: slots.holdCustomerId,
-      holdExpiresAt: slots.holdExpiresAt,
-      // 같은 묶음의 다른 매물을 다른 손님이 결제 중인지(S-110, 보는 손님 본인 홀딩은 뺀다)
-      sameTimeHeld: sql<boolean>`${sameTimeHeldSql(query.now, query.customerId)}`,
       menuId: slots.menuId,
       menuName: slots.menuName,
       serviceType: slots.serviceType,
@@ -93,13 +155,7 @@ export async function selectSlotDetail(
         isNull(designers.hiddenAt),
       ),
     )
-    .where(
-      and(
-        eq(slots.id, query.slotId),
-        customerVisibleShop(),
-        newCustomerOnlyVisible(query.customerId),
-      ),
-    )
+    .where(visibleSlot(query))
     .limit(1);
   if (!row) return null;
 

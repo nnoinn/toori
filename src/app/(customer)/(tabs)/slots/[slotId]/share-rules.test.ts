@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { SITE_NAME } from '@/lib/site';
 
-import { slotShareCard, slotSharePath, slotShareText, slotShareTitle } from './share-rules';
+import {
+  shareDismissed,
+  slotShareCard,
+  slotSharePath,
+  slotShareText,
+  slotShareTitle,
+} from './share-rules';
 
 // 2026-11-28(토) 11:00 한국 시간
 const slot = {
@@ -37,5 +43,22 @@ describe('매물 공유 문구 (C-310)', () => {
       listPrice: '25,000원',
       startAt: '11/28(토) 11:00 시작',
     });
+  });
+});
+
+describe('공유 창이 끝났을 때 (C-310)', () => {
+  it.each([
+    ['손님이 공유 창을 닫음', 'AbortError'],
+    ['빨리 두 번 눌러 이미 열려 있음', 'InvalidStateError'],
+  ])('%s: 아무 말도 하지 않는다', (_, name) => {
+    expect(shareDismissed(new DOMException('', name))).toBe(true);
+  });
+
+  it.each([
+    ['앱 안의 브라우저가 막음', new DOMException('', 'NotAllowedError')],
+    ['공유할 앱에 넘기지 못함', new DOMException('', 'DataError')],
+    ['글을 받지 않음', new TypeError()],
+  ])('%s: 공유 창 대신 링크를 복사한다', (_, error) => {
+    expect(shareDismissed(error)).toBe(false);
   });
 });

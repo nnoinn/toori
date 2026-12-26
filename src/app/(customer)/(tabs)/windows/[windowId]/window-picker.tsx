@@ -18,16 +18,20 @@ import { customerJoinPath, loginPath } from '@/server/auth/paths';
 import { getSlotTimeFlags } from '@/server/policy';
 import type { SlotWindowDetail } from '@/server/slot-windows';
 import { holdWindowSlot } from '@/server/slot-windows/actions';
+import { NO_RESTORE } from '../../../no-restore';
 import { StartCountdown } from '../../../start-countdown';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
+import { HoldWatcher } from '../../hold-watcher';
 
 import { MenuName } from '@/components/ui/menu-name';
 import { useRefresh } from '@/components/ui/use-refresh';
 import { formatDuration } from '@/lib/format';
+import { ok } from '@/lib/result';
 import { RefundPolicyDetails } from '@/features/slot-detail/detail-parts';
 import { EXTRA_OPTIONS_HINT } from '../../slots/[slotId]/extra-options';
 import { ExtraOptionsList } from '@/features/slot-detail/extra-options-list';
 import { checkoutPath } from '../../slots/[slotId]/reserve-button';
+import { checkWindowHolds } from './actions';
 import {
   closedPickNotice,
   firstOpenMenuId,
@@ -41,11 +45,6 @@ import {
 
 const HOLD_FAILED_MESSAGE = '예약을 시작하지 못했어요. 잠시 후 다시 시도해 주세요';
 const MINUTE_MS = 60_000;
-/**
- * 서비스·시각 칸은 브라우저가 되살리지 않게 한다. 다른 사이트에 갔다가 [뒤로] 오거나 폰이 닫아 둔 탭을 다시 열면
- * 선택 표시만 되살아나서, 시각을 고른 것처럼 보이는데 버튼은 막혀 있고 그 시각을 다시 눌러도 열리지 않았다(손 점검, #1012)
- */
-const NO_RESTORE = 'off';
 
 type Pick = { menuId: string | null; startAt: string | null };
 
@@ -56,6 +55,7 @@ type Pick = { menuId: string | null; startAt: string | null };
  * 다른 고객이 먼저 그 시각을 골랐으면(TIME_TAKEN) 화면을 다시 불러와 남은 시각을 보여준다.
  * 다른 매물을 결제 중이면 한 시술 매물처럼 그 매물을 적은 고르는 창을 띄운다(12/6 nnoinn).
  * 화면을 열어 둔 사이 시작 20분 전이 지난 시각은 빠지고, 6시간 안으로 들어온 시각에는 '환불 불가'가 붙는다(손 점검 30번).
+ * 다른 손님이 결제 중이라 빠져 있던 시각은 결제하지 않고 풀리면 저절로 다시 보인다(#1012).
  * PC 오른쪽 상자와 폰 아래 고정 예약 바가 같은 고른 값을 쓴다
  */
 export function WindowPicker({
@@ -63,6 +63,7 @@ export function WindowPicker({
   designers = [],
   action,
   holdPauseLabel,
+  payingSlotIds = [],
 }: {
   window: SlotWindowDetail;
   /** 샵의 보이는 디자이너(C-312). 묶음 제목이 보이는 디자이너면 작은 사진과 함께 누르면 프로필 창이 열린다 */
@@ -71,6 +72,8 @@ export function WindowPicker({
   action?: React.ReactNode;
   /** 서비스 점검으로 새 홀딩을 막는 동안 [예약하기] 자리에 보일 문구(A-117, #919). 막지 않으면 null */
   holdPauseLabel: string | null;
+  /** 이 화면을 그릴 때 다른 손님이 결제 중이라 시각이 빠져 있는 매물. 풀렸는지 이 매물들만 본다 */
+  payingSlotIds?: string[];
 }) {
   const router = useRouter();
   const refresh = useRefresh();
@@ -202,7 +205,9 @@ export function WindowPicker({
           <SlotBadges kinds={nonRefundable ? ['nonRefundable'] : []} />
         </div>
 
-        <fieldset className="flex flex-col gap-2">
+        {/* fieldset은 그냥 두면 안의 가장 긴 낱말만큼 넓어진다(min-w-0). 띄어쓰기 없는 긴 이름이나 링크가 든 설명이
+            예약 상자 밖으로 나가 옵션 금액이 안 보였다(#1012 18번) */}
+        <fieldset className="flex min-w-0 flex-col gap-2">
           <legend className="mb-2 text-sm font-semibold">서비스</legend>
           {/* 디자이너별 묶음(S-110). 이름 있는 서비스가 하나도 없으면 제목 없이 지금처럼 보인다 */}
           {groups.map((group) => {
@@ -248,17 +253,17 @@ export function WindowPicker({
                         )}
                       >
                         <span className="flex items-start justify-between gap-2">
-                          <span className="flex items-center gap-2 font-medium">
+                          <span className="flex min-w-0 items-center gap-2 font-medium">
                             <input
                               type="radio"
                               name={`${radioGroup}-menu`}
                               autoComplete={NO_RESTORE}
-                              className="size-4 accent-primary"
+                              className="size-4 shrink-0 accent-primary"
                               checked={pick.menuId === item.menuId}
                               disabled={closed || pending}
                               onChange={() => chooseMenu(item.menuId)}
                             />
-                            {item.name}
+                            <span className="min-w-0">{item.name}</span>
                           </span>
                           {item.durationMinutes > 0 ? (
                             <span className="shrink-0 text-xs text-muted-foreground">
@@ -372,6 +377,19 @@ export function WindowPicker({
         {reserveBlock}
       </div>
       <HoldSwitchDialog state={holdSwitch} />
+      {payingSlotIds.length > 0 ? (
+        // 결제 중인 매물이 바뀌면(key) 처음부터 다시 본다. 지난 실패 문구("그 시간은 방금 찼어요")는 시각이 다시 보이기 전에 지운다
+        <HoldWatcher
+          key={payingSlotIds.join()}
+          // 확인하지 못하면(연결이 끊김) 아직 결제 중인 것으로 보고 화면을 그대로 둔다. 다음 차례에 다시 묻는다
+          ask={() =>
+            checkWindowHolds({ windowId: window.windowId, payingSlotIds }).catch(() =>
+              ok('waiting' as const),
+            )
+          }
+          onChanged={() => setError(null)}
+        />
+      ) : null}
     </>
   );
 }

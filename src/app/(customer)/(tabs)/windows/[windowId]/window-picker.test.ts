@@ -8,6 +8,7 @@ import type { SlotWindowDetail } from '@/server/slot-windows';
 
 vi.mock('next/navigation', () => ({ unstable_rethrow: vi.fn(), useRouter: () => ({}) }));
 vi.mock('@/server/slot-windows/actions', () => ({ holdWindowSlot: vi.fn() }));
+vi.mock('./actions', () => ({ checkWindowHolds: vi.fn() }));
 vi.mock('@/server/payments/checkout', () => ({
   getMyHold: vi.fn(),
   holdSlot: vi.fn(),
