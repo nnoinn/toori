@@ -98,10 +98,12 @@ test('결제하면 예약이 확정되고 내 예약에 보이며, 24시간 넘�
   await page.goto('/reservations');
   await expect(page.locator(`a[href="${detailHref}"]`).first()).toBeVisible();
 
-  // 4. 예약 상세 [예약 취소] → 확인 창: 24시간 이상 남아 위약금 30%, 돌려받을 금액은 결제액의 70%(CLAUDE.md 고객 취소 위약금)
+  // 4. 목록에서 예약을 눌러 상세 [예약 취소] → 확인 창: 24시간 이상 남아 위약금 30%, 돌려받을 금액은 결제액의 70%
+  // (CLAUDE.md 고객 취소 위약금)
   const refund = (totalAmount * 70) / 100;
   expect(Number.isInteger(refund), '시드 가격은 10원 단위라 70%가 원 단위로 떨어진다').toBe(true);
-  await page.goto(detailHref!);
+  await page.locator(`a[href="${detailHref}"]`).first().click();
+  await expect(page).toHaveURL(new RegExp(`${detailHref}$`));
   await page.getByRole('button', { name: '예약 취소', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '예약을 취소할까요?' });
   await expect(dialog.getByText('위약금(30%)')).toBeVisible();
@@ -116,7 +118,14 @@ test('결제하면 예약이 확정되고 내 예약에 보이며, 24시간 넘�
     )
     .toEqual([refund]);
 
-  // 6. 취소한 뒤 결제 결과 주소를 다시 열면 "예약이 확정됐어요" 대신 예약 상세로 간다(#1012 40번, 12/25 nnoinn)
+  // 6. 완료 창을 닫지 않고 뒤로 가도 목록을 다시 읽어서, 취소한 예약은 '예정'에 남지 않고 '취소'에 있다(#1012)
+  await page.goBack();
+  await expect(page).toHaveURL(/\/reservations$/);
+  await expect(page.locator(`a[href="${detailHref}"]`)).toHaveCount(0);
+  await page.getByRole('link', { name: '취소', exact: true }).click();
+  await expect(page.locator(`a[href="${detailHref}"]`).first()).toBeVisible();
+
+  // 7. 취소한 뒤 결제 결과 주소를 다시 열면 "예약이 확정됐어요" 대신 예약 상세로 간다(#1012 40번, 12/25 nnoinn)
   await page.goto(resultUrl);
   await expect(page).toHaveURL(new RegExp(`${detailHref}$`));
   await expect(page.getByRole('heading', { name: '예약이 확정됐어요' })).toHaveCount(0);
