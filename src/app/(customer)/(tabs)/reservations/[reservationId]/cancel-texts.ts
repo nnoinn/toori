@@ -21,3 +21,11 @@ export function cancelDoneText(refundAmount: number): string {
     ? `${formatWon(refundAmount)}을 환불해 드려요.`
     : '돌려드릴 결제 금액은 없어요.';
 }
+
+/**
+ * [예약 취소하기]를 눌렀는데 답을 받지 못했을 때(인터넷이 끊기는 등, #1012 12/25 사용자 결정). 서버에서는 취소됐을 수도
+ * 있어서 "못 했다"고 하지 않는다. 다시 누르면 이미 취소된 예약은 서버가 막고(ALREADY_CANCELLED) 창을 닫으면 상세를 새로
+ * 읽는다. 서버가 분명히 거절한 경우는 서버 문구를 그대로 쓴다
+ */
+export const CANCEL_UNKNOWN_MESSAGE =
+  '취소됐는지 확인하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요';
