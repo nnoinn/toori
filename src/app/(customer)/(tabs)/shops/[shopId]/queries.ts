@@ -153,6 +153,6 @@ export async function selectShopSlots(
     sort: SHOP_SLOT_SORT,
     cursor: query.cursor ?? null,
     shopId: shop.shopId,
-    designerId: query.designerId ?? null,
+    designerId: query.cursor ? null : (query.designerId ?? null),
   });
 }

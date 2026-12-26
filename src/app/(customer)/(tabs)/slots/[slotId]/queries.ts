@@ -70,7 +70,9 @@ export async function selectSlotAvailability(
     .limit(1);
   if (!row) return null;
   const status = getSlotStatus({ ...row, status: row.status as SlotStatus }, query.now);
-  return status === 'scheduled' ? null : availabilityOf(status, row, query);
+  return status === 'scheduled'
+    ? null
+    : availabilityOf(status, { ...row, sameTimeHeld: false }, query);
 }
 
 /**
@@ -97,7 +99,7 @@ export async function selectReopenedWindow(
       ),
     )
     .limit(1);
-  if (!cell?.windowId) return null;
+  if (!cell?.windowId || cell.windowId) return null;
   const { customerId, now } = query;
   // 돌아갈 화면과 같은 조회라서, 보냈는데 "시간대를 찾을 수 없어요"가 나오지 않는다
   const window = await getSlotWindow(db, { windowId: cell.windowId, customerId, now });

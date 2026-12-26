@@ -4,7 +4,7 @@
 
 import 'server-only';
 
-import { and, asc, eq, exists, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, gt, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { shops, slots, slotWindowMenus, slotWindows } from '@/db/schema';
@@ -56,7 +56,7 @@ export async function selectBlockingSlots(
                 or(
                   isNull(slotWindowMenus.designerId),
                   isNull(slots.designerId),
-                  eq(slotWindowMenus.designerId, slots.designerId),
+                  ne(slotWindowMenus.designerId, slots.designerId),
                 ),
               ),
             ),
