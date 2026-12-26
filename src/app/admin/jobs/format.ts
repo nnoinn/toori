@@ -186,6 +186,18 @@ const REMINDER_LABELS: CountLabels<RemindersSummary['reminders']> = {
   failed: failure('보내기 실패', '건'),
 };
 
+const MISSED_ALERT_LABELS: CountLabels<RemindersSummary['missedAlerts']> = {
+  due: count('찾음', '건'),
+  failed: failure('보내기 실패', '건'),
+};
+
+const PUSH_QUEUE_LABELS: CountLabels<RemindersSummary['pushQueue']> = {
+  sent: count('보냄', '명'),
+  failed: failure('보내지 못함', '명'),
+  quiet: count('밤 시간이라 보내지 않음', '명'),
+  left: count('다음 차례로 넘김', '명'),
+};
+
 const RATING_PROMPT_LABELS: CountLabels<RemindersSummary['ratingPrompts']> = {
   due: count('보낼 차례', '건'),
   failed: failure('보내기 실패', '건'),
@@ -292,6 +304,14 @@ const REMINDERS_GROUPS: Groups<RemindersSummary> = {
   optionRefunds: {
     title: '옵션 환불 신청',
     read: (value) => countParts(value, OPTION_REFUND_LABELS),
+  },
+  missedAlerts: {
+    title: '빠진 예약 알림',
+    read: (value) => countParts(value, MISSED_ALERT_LABELS),
+  },
+  pushQueue: {
+    title: '여러 사람에게 보내는 푸시',
+    read: (value) => countParts(value, PUSH_QUEUE_LABELS),
   },
   ratingPrompts: { title: '별점 묻기', read: (value) => countParts(value, RATING_PROMPT_LABELS) },
   visitPrompts: {

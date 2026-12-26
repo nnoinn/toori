@@ -179,6 +179,30 @@ describe('처리 개수', () => {
         bad('알림 실패 2건'),
       ]),
     );
+    // 빠진 예약 알림(#1023 서-13)이 더해진 뒤의 기록
+    expect(
+      summaryView('reminders', {
+        reminders: { due: 0, failed: 0 },
+        agreedCancels: { closed: 0, failed: 0, expired: 0 },
+        missedAlerts: { due: 3, failed: 1 },
+      }),
+    ).toEqual(lines(['빠진 예약 알림', ok('찾음 3건'), bad('보내기 실패 1건')]));
+    // 여러 사람에게 보내는 푸시 이어서 보내기(#1023 서-18)가 더해진 뒤의 기록
+    expect(
+      summaryView('reminders', {
+        reminders: { due: 0, failed: 0 },
+        agreedCancels: { closed: 0, failed: 0, expired: 0 },
+        pushQueue: { sent: 12_000, failed: 3, quiet: 20, left: 4_000 },
+      }),
+    ).toEqual(
+      lines([
+        '여러 사람에게 보내는 푸시',
+        ok('보냄 12,000명'),
+        bad('보내지 못함 3명'),
+        ok('밤 시간이라 보내지 않음 20명'),
+        ok('다음 차례로 넘김 4,000명'),
+      ]),
+    );
     // 방문 처리 알림·자동 처리(S-405 ②, #829)가 더해진 뒤의 기록
     expect(
       summaryView('reminders', {

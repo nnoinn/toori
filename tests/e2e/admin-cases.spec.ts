@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { signInAs, withDb } from './support/seed';
 
-// 이의제기·신고·문의를 한 화면으로(#1075 ④, OPS-47): 홈 카드에서 탭으로 가고, 탭을 옮겨도 검색어와 왼쪽 메뉴 표시가 남는다.
+// 이의제기·신고·문의를 한 화면으로(#1075 ④, OPS-49): 홈 카드에서 탭으로 가고, 탭을 옮겨도 검색어와 왼쪽 메뉴 표시가 남는다.
 // 수를 세는 법은 src/app/admin/cases/queries.db.test.ts가 본다
 const TITLE = '이의제기·신고·문의';
 const OWNER_EMAIL = 'owner-b@seed.test';

@@ -361,7 +361,7 @@
 
 - [ ] 입구 `/admin/login`, 홈 `/admin` (핵심 지표 A-106), 이름 바꾸기·프로필 메뉴
 - [ ] 입점 승인 `/admin/shops`, 상세 `/admin/shops/[shopId]` (심사, 사업자 정보 수정, 매물 막기)
-- [ ] 회원 `/admin/users`, 고객 `/admin/users/customers/[customerId]`(+ 기록), 원장님 기록 `/admin/users/owners/[ownerId]/history`
+- [ ] 회원 `/admin/users`, 고객 `/admin/users/customers/[customerId]`(+ 기록), 원장님 `/admin/users/owners/[ownerId]`(+ 기록)
 - [ ] 매물·예약 `/admin/reservations`, 예약 상세 `/admin/reservations/[reservationId]` (원장님 사정 취소·무효·방문 처리·이의제기 등록 창), 매물 `/admin/reservations/slots/[slotId]`, 시간대 `/admin/reservations/windows/[windowId]`
 - [ ] 이의제기·신고·문의(탭 4개, #1075): 이의제기 `/admin/disputes`와 상세 `/admin/disputes/[disputeId]` (결론 창), 옵션 환불 신청 `/admin/disputes/option-refunds`, 신고 `/admin/reports`, 문의 `/admin/inquiries`와 상세 `/admin/inquiries/[inquiryId]`
 - [ ] 결제·환불 확인 `/admin/payment-issues`, 알림 확인 `/admin/notifications`

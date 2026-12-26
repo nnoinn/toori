@@ -3,7 +3,6 @@
 import type { ResultError } from '@/lib/result';
 import {
   TARGET_NOTIFY_BODY_MAX,
-  TARGET_NOTIFY_RECIPIENTS_MAX,
   TARGET_NOTIFY_TITLE_MAX,
   TARGET_NOTIFY_URL_MAX,
 } from '@/server/policy/target-notify';
@@ -29,7 +28,6 @@ export const TARGET_NOTIFY_ERRORS = {
   /** 회원 목록에서 아무도 고르지 않았다 */
   ACCOUNTS_REQUIRED: '받을 사람을 골라 주세요',
   NO_RECIPIENTS: '조건에 맞는 받을 사람이 없어요',
-  TOO_MANY_RECIPIENTS: `한 번에 ${TARGET_NOTIFY_RECIPIENTS_MAX.toLocaleString('ko-KR')}명까지 보낼 수 있어요. 지역·업종이나 검색으로 나눠서 보내 주세요`,
   /** 광고성 알림은 밤 9시~아침 8시(한국 시간)에 보내지 않는다 */
   QUIET_HOURS: '광고성 알림은 밤 9시~아침 8시에 보낼 수 없어요. 아침 8시 뒤에 보내 주세요',
   /** 확인한 뒤 받을 사람 수가 바뀌었다(보내기 직전에 다시 센다) */

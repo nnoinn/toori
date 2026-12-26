@@ -12,7 +12,6 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { requireAdmin } from '@/server/auth';
 import { isQuietHour } from '@/server/notifications/digest';
-import { TARGET_NOTIFY_RECIPIENTS_MAX } from '@/server/policy/target-notify';
 
 import { targetNotifyFail, type TargetNotifyResult } from './errors';
 import { deliverTargetNotification } from './deliver';
@@ -59,11 +58,10 @@ export async function sendTargetNotification(
   if (notice.kind === 'ad' && isQuietHour(now)) return targetNotifyFail('QUIET_HOURS');
 
   const db = getDb();
-  const userIds = await selectTargetRecipients(db, notice, TARGET_NOTIFY_RECIPIENTS_MAX + 1);
+  const userIds = await selectTargetRecipients(db, notice);
   if (userIds.length === 0) {
     return targetNotifyFail(notice.accountIds !== null ? 'ACCOUNT_NOT_FOUND' : 'NO_RECIPIENTS');
   }
-  if (userIds.length > TARGET_NOTIFY_RECIPIENTS_MAX) return targetNotifyFail('TOO_MANY_RECIPIENTS');
   if (expectedCount !== userIds.length) return targetNotifyFail('COUNT_CHANGED');
 
   const sent = await deliverTargetNotification(db, {

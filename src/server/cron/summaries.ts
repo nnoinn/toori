@@ -10,7 +10,9 @@ import type {
   ConditionAlertSummary,
   ConsentRecheckSummary,
   DigestSummary,
+  MissedAlertSummary,
   RatingPromptSummary,
+  PushQueueSummary,
   ReminderSummary,
   WeeklySuggestSummary,
 } from '@/server/notifications';
@@ -31,7 +33,7 @@ export type PaymentsSweepSummary = {
   windowHolds: number;
 };
 
-/** 리마인드(5분마다): 합의 후 취소 요청 정리, 옵션 환불 신청 넘기기, 방문 자동 처리, 예약 리마인드, 별점 묻기, 방문 처리 알림 순서로 한다 */
+/** 리마인드(5분마다): 합의 후 취소 요청 정리, 옵션 환불 신청 넘기기, 방문 자동 처리, 빠진 예약 알림, 예약 리마인드, 별점 묻기, 방문 처리 알림 순서로 한다 */
 export type RemindersSummary = {
   reminders: ReminderSummary;
   agreedCancels: AgreedCancelSweepSummary;
@@ -43,6 +45,10 @@ export type RemindersSummary = {
   visitPrompts: VisitPromptSummary;
   /** 시작 24시간 뒤에도 처리하지 않은 예약을 방문 완료로 자동 처리(S-405 ②, #829) */
   autoVisits: AutoVisitSummary;
+  /** 저장은 됐는데 보내지 못한 예약 확정·취소 알림 보내기(#1023 서-13) */
+  missedAlerts: MissedAlertSummary;
+  /** 여러 사람에게 보내는 알림 중 차례를 기다리는 푸시 이어서 보내기(#1023 서-18) */
+  pushQueue: PushQueueSummary;
 };
 
 /** 새 매물 알림(매일 오후 1시): 사업자등록증 정리, 탈퇴 30일 뒤 지우기, 문의 정리, 새 매물 알림, 동의 2년 확인 순서로 한다 */
