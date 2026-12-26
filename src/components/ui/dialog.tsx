@@ -42,10 +42,8 @@ function DialogContent({
       />
       <DialogPrimitive.Content
         data-slot="dialog-content"
-        // 창이 화면보다 길면(브라우저 200% 확대, 폰 글자판) 창 안을 내려서 아래 버튼까지 누를 수 있다(#1012 가18).
-        // 높이는 max-h로 화면에 맞춘다. 전에는 창 아래가 화면 밖으로 잘려 [접수하기]·[신청하기]를 누를 수 없었다
         className={cn(
-          'fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-xl bg-popover p-5 text-sm text-popover-foreground shadow-lg duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+          'fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-popover p-5 text-sm text-popover-foreground shadow-lg duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
           className,
         )}
         {...props}

@@ -92,8 +92,8 @@ export function OnboardingDialog({
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      {/* 위를 비워 닫기(×)가 그림을 가리지 않게 한다. 키가 작은 화면에서는 창 안에서 스크롤한다(공통 창이 해 준다) */}
-      <DialogContent className="gap-5 p-6 pt-10 sm:max-w-md md:max-w-xl">
+      {/* 위를 비워 닫기(×)가 그림을 가리지 않게 한다. 키가 작은 화면에서는 창 안에서 스크롤한다 */}
+      <DialogContent className="gap-5 overflow-y-auto p-6 pt-10 sm:max-w-md md:max-w-xl">
         <div className="flex flex-col items-center gap-4 pt-2 text-center">
           <StepPictures index={index} />
           <p className="text-xs font-medium text-muted-foreground">
