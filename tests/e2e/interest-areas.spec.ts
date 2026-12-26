@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { signInAs, withDb } from './support/seed';
 
-// 관심 동네(C-601, NOTI-26). 시드 고객 C로 내 정보를 탭 두 개에 열어 두고 하나씩 고른다.
+// 관심 동네(C-601, NOTI-27). 시드 고객 C로 내 정보를 탭 두 개에 열어 두고 하나씩 고른다.
 // 예전에는 화면이 아는 목록을 통째로 저장해서, 나중에 고른 탭이 먼저 고른 동네를 지웠다(#1012).
 // 시드 고객은 관심 동네가 없다. 테스트가 남긴 동네는 끝나면 지운다
 const CUSTOMER = 'customer-c';
