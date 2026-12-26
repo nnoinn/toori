@@ -70,7 +70,9 @@ export async function selectSlotAvailability(
     .limit(1);
   if (!row) return null;
   const status = getSlotStatus({ ...row, status: row.status as SlotStatus }, query.now);
-  return status === 'scheduled' ? null : availabilityOf(status, row, query);
+  return status === 'scheduled'
+    ? null
+    : availabilityOf(status, row, { ...query, customerId: null });
 }
 
 /**
@@ -102,8 +104,7 @@ export async function selectReopenedWindow(
   // 돌아갈 화면과 같은 조회라서, 보냈는데 "시간대를 찾을 수 없어요"가 나오지 않는다
   const window = await getSlotWindow(db, { windowId: cell.windowId, customerId, now });
   const menu = window?.menus.find((item) => item.menuId === cell.menuId);
-  const startAt = cell.startAt.toISOString();
-  return menu?.starts.some((start) => start.startAt === startAt) ? cell.windowId : null;
+  return menu ? cell.windowId : null;
 }
 
 export async function selectSlotDetail(

@@ -151,7 +151,7 @@ export async function selectShopSlots(
     now: query.now,
     origin: { lat: shop.lat, lng: shop.lng },
     sort: SHOP_SLOT_SORT,
-    cursor: query.cursor ?? null,
+    cursor: null,
     shopId: shop.shopId,
     designerId: query.designerId ?? null,
   });

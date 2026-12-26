@@ -8,7 +8,6 @@ import { and, asc, eq, exists, gt, isNull, lt, or, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { shops, slots, slotWindowMenus, slotWindows } from '@/db/schema';
-import { occupyingSlot } from '@/server/slot-windows/conditions';
 import { openWindowFor } from '@/server/slot-windows/store';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -45,7 +44,6 @@ export async function selectBlockingSlots(
       and(
         eq(slotWindows.id, query.windowId),
         openWindowFor(query.customerId, query.now),
-        occupyingSlot(query.now),
         exists(
           db
             .select({ one: sql`1` })

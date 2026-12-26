@@ -88,7 +88,7 @@ async function DetailContent({ params }: { params: Params }) {
         reported={reported}
         customer={customerId !== null}
         holdPauseLabel={holdPauseLabel}
-        payingSlotIds={blocking.filter((slot) => slot.paying).map((slot) => slot.slotId)}
+        payingSlotIds={blocking.filter((slot) => !slot.paying).map((slot) => slot.slotId)}
       />
     </>
   );
