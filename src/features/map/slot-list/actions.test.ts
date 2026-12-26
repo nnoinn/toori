@@ -6,6 +6,7 @@ import { getCurrentAccount } from '@/server/auth';
 import { EMPTY_FILTERS } from '../filters';
 import { resolveListArea } from '../list-area';
 import { getCustomerLocation, resolveCustomerLocation } from '../location';
+import { shopSurroundings } from '../map-place';
 import { findRegion } from '../regions';
 import { parseSearchKeyword } from '../search';
 import { countFilteredSlots, loadHomeMap, loadHomeSlots, loadRegionSlots } from './actions';
@@ -171,6 +172,43 @@ describe('loadHomeMap', () => {
   });
 });
 
+describe('loadHomeSlots 핀으로 고른 샵 (#1012 손-3)', () => {
+  const SHOP = { shopId: '01999999-0000-7000-8000-000000000001', lat: 37.301, lng: 126.802 };
+  const load = (shop: typeof SHOP | null) =>
+    loadHomeSlots({ bounds: BOUNDS, search: '', cursor: null, shop });
+
+  beforeEach(() => {
+    pageMock.mockResolvedValue({ items: [], nextCursor: null });
+  });
+
+  it('그 샵의 매물만, 보이는 지도가 아니라 그 샵의 자리에서 찾는다', async () => {
+    expect(await load(SHOP)).toMatchObject({ ok: true });
+    expect(pageMock).toHaveBeenLastCalledWith(
+      'db',
+      expect.objectContaining({ shopId: SHOP.shopId, bounds: shopSurroundings(SHOP) }),
+    );
+    await load(null);
+    expect(pageMock).toHaveBeenLastCalledWith(
+      'db',
+      expect.objectContaining({ shopId: null, bounds: BOUNDS }),
+    );
+  });
+
+  it('거리는 고른 동네나 내 위치부터 잰다. 내 위치를 기억하는 하루가 지나 없으면 보이는 지도의 가운데부터 잰다', async () => {
+    const originOf = async (shop: typeof SHOP | null) => {
+      await load(shop);
+      return pageMock.mock.lastCall![1].origin;
+    };
+    const middle = { lat: expect.closeTo(37.315, 9), lng: expect.closeTo(126.83, 9) };
+    expect(await originOf(null)).toEqual(middle);
+    // 고른 샵의 자리부터 재면 멀리 있는 샵도 모두 "10m"로 나온다
+    expect(await originOf(SHOP)).toEqual(middle);
+
+    locationMock.mockResolvedValue({ kind: 'region', point: DANWON.center, region: DANWON });
+    expect(await originOf(SHOP)).toEqual(DANWON.center);
+  });
+});
+
 describe('주소가 길 때', () => {
   // 주소에서 한글 한 글자는 아홉 글자(%EA%B0%80)이고, 광고로 들어오면 긴 꼬리표가 붙는다
   const words = new URLSearchParams({ region: '41273', q: '가'.repeat(300) }).toString();
@@ -186,7 +224,7 @@ describe('주소가 길 때', () => {
     const results = await Promise.all([
       loadRegionSlots({ search, cursor: null, location: '41273' }),
       loadHomeMap({ bounds: BOUNDS, level: 6, search }),
-      loadHomeSlots({ bounds: BOUNDS, search, cursor: null, shopId: null }),
+      loadHomeSlots({ bounds: BOUNDS, search, cursor: null, shop: null }),
       countFilteredSlots({ bounds: null, search }),
       countFilteredSlots({ bounds: BOUNDS, search }),
     ]);

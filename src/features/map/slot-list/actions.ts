@@ -14,6 +14,7 @@ import { getCurrentAccount } from '@/server/auth';
 import { parseFilters } from '../filters';
 import { resolveListArea } from '../list-area';
 import { type CustomerLocation, getCustomerLocation, latLngSchema, locationKey } from '../location';
+import { shopSurroundings } from '../map-place';
 import { REGION_PARAM, withLinkedRegion } from '../region-link';
 import { parseSearchKeyword, SEARCH_PARAM } from '../search';
 import type { MapBounds, MapMarks } from '../types';
@@ -52,7 +53,8 @@ const mapInputSchema = areaInputSchema.extend({
 
 const pageInputSchema = areaInputSchema.extend({
   cursor: z.string().max(512).nullable(),
-  shopId: z.uuid().nullable(),
+  /** 핀으로 고른 샵과 그 자리. 이 샵의 매물만 준다 */
+  shop: latLngSchema.extend({ shopId: z.uuid() }).nullable(),
 });
 
 type SearchValue = string | string[] | undefined;
@@ -101,10 +103,12 @@ export async function loadHomeSlots(
 ): Promise<Result<SlotListPage & { serverNow: string }>> {
   const parsed = pageInputSchema.safeParse(input);
   if (!parsed.success) return fail('INVALID_INPUT', LOAD_FAILED);
-  const { bounds, search, cursor, shopId } = parsed.data;
+  const { bounds, search, cursor, shop } = parsed.data;
   try {
     const params = searchToParams(search);
-    const [query, saved] = await Promise.all([baseQuery(bounds, search), getCustomerLocation()]);
+    // 고른 샵의 매물은 그 자리에서 찾는다. 목록이 올라와 지도가 줄어 그 핀이 보이는 영역 밖으로 나가도 찾는다
+    const area = shop ? shopSurroundings(shop) : bounds;
+    const [query, saved] = await Promise.all([baseQuery(area, search), getCustomerLocation()]);
     // 가까운 순 기준점: 동네 링크(?region=)로 보는 중이면 그 동네 가운데(지도 화면과 같은 규칙), 아니면 고른 동네·내 위치
     const location = withLinkedRegion(saved, params[REGION_PARAM]);
     const sort = parseSort(params.sort);
@@ -118,7 +122,7 @@ export async function loadHomeSlots(
       origin,
       sort,
       cursor: decodeCursor(cursor, sort),
-      shopId,
+      shopId: shop?.shopId ?? null,
     });
     return ok({ ...page, serverNow: query.now.toISOString() });
   } catch (error) {

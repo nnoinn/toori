@@ -69,12 +69,15 @@ describe('홈 핀·목록을 다시 불러오는 동안 보여줄 것 (#199)', (
   });
 });
 
+/** 핀으로 고른 샵 */
+const shop = { shopId: 'a', name: '샵', lat: 37.3, lng: 126.8, slotCount: 3 };
+
 // 핀을 눌러 샵 하나만 보다가 매물에 들어갔다 나왔는데, 그사이 그 샵의 매물이 모두 예약되거나 마감된 때(#1012).
 // 핀으로는 알 수 없다. 샵이 많으면 핀 대신 시·군·구마다 센 수가 오고(손-3), 지도가 줄면 그 핀이 보이는 영역 밖으로 나간다
 describe('지도에서 고른 샵의 매물이 모두 없어졌는지', () => {
   it('고른 샵의 목록을 다시 받았는데 비었으면 없어진 것이다', () => {
-    expect(selectedShopGone('a', [])).toBe(true);
-    expect(selectedShopGone('a', ['매물'])).toBe(false);
+    expect(selectedShopGone(shop, [])).toBe(true);
+    expect(selectedShopGone(shop, ['매물'])).toBe(false);
   });
 
   it('샵을 고르지 않았으면 목록이 비어도 없어진 샵이 없다', () => {
@@ -84,7 +87,6 @@ describe('지도에서 고른 샵의 매물이 모두 없어졌는지', () => {
 
 // 폰에서는 핀을 누르면 목록이 올라오며 지도가 줄어, 고른 샵의 핀이 보이는 영역 밖으로 나가기도 한다(#1012 손-3)
 describe('고른 샵의 제목에 적을 매물 수', () => {
-  const shop = { shopId: 'a', name: '샵', lat: 37.3, lng: 126.8, slotCount: 3 };
   const pins = (slotCount: number): MapMarks => ({
     kind: 'shops',
     items: [

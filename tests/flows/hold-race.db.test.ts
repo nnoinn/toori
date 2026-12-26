@@ -63,7 +63,8 @@ type Customer = { userId: string; customerId: string };
 /** 이 손님으로 로그인해서 지도 목록에서 샵 마커를 눌렀을 때 보이는 그 매물 한 줄 */
 async function listRow(customer: Customer, shopId: string, slotId: string) {
   signIn(customer.userId, 'customer');
-  const list = dataOf(await loadHomeSlots({ bounds: BOUNDS, search: '', cursor: null, shopId }));
+  const shop = { shopId, ...TEST_LOCATION };
+  const list = dataOf(await loadHomeSlots({ bounds: BOUNDS, search: '', cursor: null, shop }));
   return list.items.find((item) => item.kind === 'slot' && item.slotId === slotId);
 }
 

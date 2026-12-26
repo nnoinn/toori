@@ -47,8 +47,8 @@ export function resultView<T>(
  * 그대로 두면 목록이 비고, 폰에는 [전체 보기]도 없어서 지도를 움직여야 풀린다(#1012).
  * 핀으로 보지 않는다. 샵이 많으면 핀 대신 시·군·구마다 센 수가 오고, 지도 칸이 줄면 그 핀이 보이는 영역 밖으로 나가기도 한다(손-3)
  */
-export function selectedShopGone(shopId: string | null, items: readonly unknown[]): boolean {
-  return shopId !== null && items.length === 0;
+export function selectedShopGone(shop: MapShop | null, items: readonly unknown[]): boolean {
+  return shop !== null && items.length === 0;
 }
 
 /**

@@ -4,11 +4,10 @@
 // 늦게 도착한 예전 응답은 버린다(어떤 조건으로 부른 결과인지 key로 비교).
 // 새 조건을 불러오는 동안에는 이전 핀과 목록을 그대로 두고, 새 결과가 오면 한 번에 바꾼다(#199, result-view.ts).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { fail } from '@/lib/result';
 
-import { shopSurroundings } from '../map-place';
 import type { MapMarks, MapShop, MapView } from '../types';
 import { loadHomeMap, loadHomeSlots } from './actions';
 import {
@@ -31,24 +30,23 @@ const NO_ITEMS: ListItem[] = [];
 export function useHomeSlots({
   view,
   search,
-  shop,
+  selected,
   onShopGone,
 }: {
   /** 보이는 지도. 아직 준비되지 않았으면 null */
   view: MapView | null;
   search: string;
-  /** 핀으로 고른 샵. 목록에 이 샵의 매물만 온다 */
-  shop: MapShop | null;
+  /** 핀으로 고른 샵과 그때 보이던 지도. 목록에 이 샵의 매물만 온다 */
+  selected: { shop: MapShop; view: MapView } | null;
   /** 고른 샵의 매물이 모두 예약되거나 마감됐다. 화면이 고른 것을 풀면 전체를 다시 받는다 */
   onShopGone: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
-  // 고른 샵의 매물은 지도 영역이 아니라 그 샵 자리에서 찾는다. 목록이 올라와 지도가 줄어도 그대로다
-  const around = useMemo(() => shop && shopSurroundings(shop), [shop]);
-  const bounds = around ?? view?.bounds ?? null;
-  const shopId = shop?.shopId ?? null;
+  const shop = selected?.shop ?? null;
+  // 샵을 골랐으면 고를 때 보이던 지도로 부른다. 목록이 올라와 지도 칸이 줄어도 목록을 다시 받지 않는다
+  const bounds = (selected?.view ?? view)?.bounds ?? null;
   const mapKey = view ? JSON.stringify({ view, search, attempt }) : null;
-  const listKey = bounds ? JSON.stringify({ bounds, search, shopId, attempt }) : null;
+  const listKey = bounds ? JSON.stringify({ bounds, search, shop, attempt }) : null;
 
   // 마지막으로 받은 결과와, 지금 조건으로 불러오지 못한 이유를 따로 둔다
   const [mapShown, setMapShown] = useState<Shown<MapMarks> | null>(null);
@@ -93,7 +91,7 @@ export function useHomeSlots({
     void loadPages<ListData>(
       // 인터넷이 끊긴 실패도 쪽마다 그 자리에서 실패 결과로 바꾼다
       (cursor) =>
-        loadHomeSlots({ bounds, search, shopId, cursor }).catch(() =>
+        loadHomeSlots({ bounds, search, shop, cursor }).catch(() =>
           fail('LOAD_FAILED', LOAD_FAILED),
         ),
       appendPage,
@@ -101,7 +99,7 @@ export function useHomeSlots({
     ).then((result) => {
       if (!current) return;
       if (!result.ok) setListFailed({ key: listKey, message: result.error.message });
-      else if (selectedShopGone(shopId, result.data.items)) {
+      else if (selectedShopGone(shop, result.data.items)) {
         // 빈 목록 대신 보던 목록을 두고 전체를 다시 받는다. 핀도 없어진 샵이 남은 옛것이라 같이 받는다
         onShopGoneRef.current();
         setAttempt((n) => n + 1);
@@ -114,7 +112,7 @@ export function useHomeSlots({
     return () => {
       current = false;
     };
-  }, [listKey, bounds, search, shopId]);
+  }, [listKey, bounds, search, shop]);
 
   const map = resultView(mapKey, mapShown, mapFailed);
   const list = resultView(listKey, listShown, listFailed);
@@ -132,7 +130,7 @@ export function useHomeSlots({
     // 실패하면 지금 목록은 그대로 두고 목록 끝에 안내와 '다시 시도'를 보여 준다. 저절로 다시 부르지 않는다
     // (목록 끝이 보이는 동안 끝없이 부르게 된다)
     try {
-      const result = await loadHomeSlots({ bounds, search, shopId, cursor: nextCursor });
+      const result = await loadHomeSlots({ bounds, search, shop, cursor: nextCursor });
       if (listKeyRef.current !== requestKey) return;
       if (result.ok) setListShown((prev) => appendPage(prev, requestKey, result.data));
       else if (requestKey) setMoreFailed({ key: requestKey, message: result.error.message });
@@ -141,7 +139,7 @@ export function useHomeSlots({
     } finally {
       setLoadingMore(false);
     }
-  }, [bounds, search, shopId, listKey, nextCursor, loadingMore]);
+  }, [bounds, search, shop, listKey, nextCursor, loadingMore]);
 
   return {
     /** 지도에 찍을 핀이나 묶음 */

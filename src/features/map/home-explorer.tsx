@@ -78,7 +78,7 @@ export function HomeExplorer({
   const home = useHomeSlots({
     view: area,
     search,
-    shop: selected?.shop ?? null,
+    selected,
     onShopGone: () => setSelected(null),
   });
   // 목록 화면은 동네 전체를 세고 지도는 보이는 영역만 세서 숫자가 다를 수 있다. 그래서 전체일 때 "지도에 보이는"을 붙인다
