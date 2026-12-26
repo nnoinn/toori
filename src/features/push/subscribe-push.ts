@@ -7,7 +7,6 @@ import {
   savePushSubscription,
 } from '@/server/notifications/subscriptions';
 
-import { clearRecentRecords } from '../recent/recent-records';
 import {
   keepPushRestore,
   parsePushRestore,
@@ -194,7 +193,6 @@ export async function withdrawWithDevicePush<T extends { ok: boolean }>(
     forget: () => forgetPushRestoreAccount(accountType),
     restore: restorePushAfterSignIn,
   });
-  if (result.ok) clearRecentRecords();
   return result;
 }
 

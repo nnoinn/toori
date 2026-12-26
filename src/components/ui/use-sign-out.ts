@@ -4,7 +4,6 @@ import { useState, useTransition } from 'react';
 import { unstable_rethrow } from 'next/navigation';
 
 import { clearDevicePushSubscriptions } from '@/features/push/subscribe-push';
-import { clearRecentRecords } from '@/features/recent/recent-records';
 import { signOut } from '@/server/auth/session';
 
 const FAILED_MESSAGE = '로그아웃하지 못했어요. 잠시 후 다시 시도해 주세요';
@@ -37,7 +36,6 @@ export function useSignOut(afterPath: string = AFTER_SIGN_OUT_PATH) {
           setError(result.error.message);
           return;
         }
-        clearRecentRecords();
         setLeaving(true);
         // 지금 화면은 기록에서 빼서 뒤로 가기로 돌아오지 않게 한다
         window.location.replace(afterPath);

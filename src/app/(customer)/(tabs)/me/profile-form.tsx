@@ -76,7 +76,7 @@ export function ProfileForm({ name, nickname, phone }: ProfileInput) {
     setMessage(null);
     startTransition(async () => {
       try {
-        const result = await updateMyProfile(pickFields(values, edited));
+        const result = await updateMyProfile(values);
         if (!result.ok) {
           setMessage({ kind: 'error', text: result.error.message });
           return;
