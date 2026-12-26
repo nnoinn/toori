@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { fakePortOnePayment, useFakePaymentWindow } from './support/portone';
 import { holderOf, refundableSeedSlotIds, releaseHoldsOf, signInAs } from './support/seed';
+import { holdReservationDetails } from './support/server-calls';
 
 // 결제(가짜 결제사, #592 2차). 결제창은 support/portone.ts의 가짜, 결제 조회·취소는 가짜 포트원 서버(setup/fake-portone.mjs)다.
 // FLOW-01의 화면 버전: 홀딩 → 결제 → 예약 확정 → 내 예약 → 24시간 넘게 남았을 때 취소 → 결제액의 70% 환불(X-202, C-503)
@@ -47,14 +48,24 @@ test('결제하면 예약이 확정되고 내 예약에 보이며, 24시간 넘�
   const [slotId] = await refundableSeedSlotIds();
   expect(slotId, '24시간 넘게 남은 시드 매물').toBeDefined();
 
-  // 1. 홀딩 → 동의 → [결제하기] → 결제창(가짜)에서 결제
+  // 1. 홀딩 → 동의 → [결제하기] → 결제창(가짜)에서 결제. 결과 화면이 예약 내용을 불러오는 요청은 붙잡아 둔다(2단계)
   await holdAndAgree(page, slotId);
+  const details = await holdReservationDetails(page);
   await page.getByRole('button', { name: /결제하기$/ }).click();
 
-  // 2. 결과 화면이 서버로 결제를 확인하고(서버는 가짜 포트원에 묻는다) 예약을 확정한다
-  await expect(page.getByRole('heading', { name: '예약이 확정됐어요' })).toBeVisible();
+  // 2. 결과 화면이 서버로 결제를 확인하고(서버는 가짜 포트원에 묻는다) 예약을 확정한다.
+  // 예약 내용의 답이 오지 않아도(와이파이에서 LTE로 넘어갈 때처럼 요청이 매달림) 확인 중 화면에 오래 두지 않고 확정 화면을
+  // 먼저 보여 주고(결제 확인 뒤 4초, DETAILS_WAIT_MS), 늦게라도 답이 오면 그때 내용을 채운다(#1012 40번 뒤, 12/26)
+  await expect(page.getByRole('heading', { name: '예약이 확정됐어요' })).toBeVisible({
+    timeout: 20_000,
+  });
+  expect(details.held(), '예약 내용의 답은 아직 오지 않았다').toBe(1);
   expect(paymentWindow.requests).toHaveLength(1);
   const [{ paymentId, totalAmount }] = paymentWindow.requests;
+  const contents = page.getByRole('region', { name: '예약 내용' });
+  await expect(contents).toHaveCount(0);
+  await details.release();
+  await expect(contents.getByText(won(totalAmount), { exact: true })).toBeVisible();
   expect(await holderOf(slotId), '예약되면 홀딩은 끝난다').toBeNull();
   const resultUrl = page.url();
   expect(resultUrl).toContain(`/payment/result?paymentId=${paymentId}`);

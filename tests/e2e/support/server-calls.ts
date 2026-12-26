@@ -1,7 +1,9 @@
-import type { Page, Route } from '@playwright/test';
+import type { Page, Request, Route } from '@playwright/test';
 
 /** 로그인 서버가 답하지 않을 때 서버 함수가 주는 안내(src/server/auth/require.ts AUTH_ERRORS.LOGIN_UNCHECKED) */
 export const LOGIN_UNCHECKED_MESSAGE = '지금 연결이 원활하지 않아요. 잠시 후 다시 시도해 주세요';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * 이 매물의 홀딩 풀기(releaseHold)에 서버가 실패(ok: false, LOGIN_UNCHECKED)라고 답한 것처럼 만든다(손-5).
@@ -16,12 +18,11 @@ export async function refuseReleaseHold(page: Page, slotId: string) {
   });
   const handler = async (route: Route) => {
     const request = route.request();
-    const serverCall = request.method() === 'POST' && 'next-action' in request.headers();
-    if (!serverCall || !isOnlyArgument(request.postData(), slotId)) return route.fallback();
+    if (!isServerCall(request) || onlyArgument(request) !== slotId) return route.fallback();
     const response = await route.fetch({ postData: JSON.stringify(['not-a-slot-id']) });
     const body = await response.text();
     // 서버 함수의 답은 줄마다 "번호:값"이고, 돌려준 결과는 1번 줄이다
-    const changed = body.replace(/^1:\{.*$/m, `1:${refused}`);
+    const changed = body.replace(/^1:\{.*$/m, () => `1:${refused}`);
     if (changed !== body) calls += 1;
     await route.fulfill({ response, body: changed });
   };
@@ -32,12 +33,51 @@ export async function refuseReleaseHold(page: Page, slotId: string) {
   };
 }
 
-/** 서버 함수 요청의 받는 값이 이 매물 id 하나뿐인지 */
-function isOnlyArgument(postData: string | null, slotId: string): boolean {
+/**
+ * 결제 결과 화면이 예약 내용을 불러오는 요청(loadCompletedReservation, 받는 값이 예약 id 하나)을 붙잡아 둔다.
+ * 와이파이에서 LTE로 넘어갈 때처럼 답이 오지 않는 동안 화면이 어떻게 보이는지 본다(#1012 40번 뒤).
+ * release()를 부르면 그때 서버로 보내 답을 받게 하고 붙잡기를 끈다. 붙잡은 횟수(held)를 준다
+ */
+export async function holdReservationDetails(page: Page) {
+  let held = 0;
+  let release: () => void = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const sent: Promise<void>[] = [];
+  const handler = async (route: Route) => {
+    const request = route.request();
+    const onResult = new URL(request.url()).pathname === '/payment/result';
+    if (!onResult || !isServerCall(request)) return route.fallback();
+    const argument = onlyArgument(request);
+    if (typeof argument !== 'string' || !UUID.test(argument)) return route.fallback();
+    held += 1;
+    const send = released.then(() => route.fallback());
+    sent.push(send);
+    await send;
+  };
+  await page.route('**/*', handler);
+  return {
+    held: () => held,
+    release: async () => {
+      release();
+      await Promise.all(sent);
+      await page.unroute('**/*', handler);
+    },
+  };
+}
+
+/** 화면이 서버 함수를 부르는 요청인지(Next.js는 next-action 머리글을 붙여 POST로 보낸다) */
+function isServerCall(request: Request): boolean {
+  return request.method() === 'POST' && 'next-action' in request.headers();
+}
+
+/** 서버 함수 요청의 받는 값이 하나뿐이면 그 값. 아니면 undefined */
+function onlyArgument(request: Request): unknown {
   try {
-    const args: unknown = JSON.parse(postData ?? '');
-    return Array.isArray(args) && args.length === 1 && args[0] === slotId;
+    const args: unknown = JSON.parse(request.postData() ?? '');
+    return Array.isArray(args) && args.length === 1 ? args[0] : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }

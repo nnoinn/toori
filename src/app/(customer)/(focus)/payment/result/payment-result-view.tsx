@@ -152,7 +152,7 @@ export function PaymentResultView({
   );
 }
 
-/** 결제를 확인하는 동안. 확정한 예약의 내용을 불러오는 동안과 예약 상세로 옮기는 동안에도 보인다 */
+/** 결제를 확인하는 동안. 확정한 예약의 내용을 불러오는 동안(DETAILS_WAIT_MS까지)과 예약 상세로 옮기는 동안에도 보인다 */
 function CheckingPayment() {
   return (
     <section className="flex flex-1 flex-col gap-4 px-4 py-12" aria-busy>
@@ -162,14 +162,25 @@ function CheckingPayment() {
   );
 }
 
+/**
+ * 확정한 예약의 내용을 이만큼(밀리초) 기다려도 답이 없으면 확정 화면을 먼저 보여 준다. 결제는 이미 됐으니 요청이 매달려도
+ * (와이파이에서 LTE로 넘어갈 때 등) 확인 중 화면에 오래 두지 않는다. 늦게 온 답은 그때 쓴다(#1012 40번 뒤, 12/26)
+ */
+const DETAILS_WAIT_MS = 4_000;
+
 type LoadedDetails =
-  { kind: 'loading' } | { kind: 'ready'; details: CompletedReservation } | { kind: 'error' };
+  | { kind: 'loading' }
+  /** DETAILS_WAIT_MS를 기다려도 답이 없어 확정 화면을 먼저 보여 주는 중. 답은 계속 기다린다 */
+  | { kind: 'slow' }
+  | { kind: 'ready'; details: CompletedReservation }
+  | { kind: 'error' };
 
 /**
  * 예약 완료(C-405). 확정한 예약의 내용을 불러온 뒤 예약번호·안내와 같이 보여 준다.
  * 결과 주소를 나중에 다시 열었는데 그 사이 취소됐거나 이용을 마친 예약이면 "예약이 확정됐어요"를 잠깐도 보이지 않고
  * 예약 상세로 보낸다(#1012 40번). 화면을 떠났다 돌아와도(Activity) 다시 불러와서 같게 한다.
- * 못 불러오면 상태를 모르니 지금처럼 확정 화면과 [예약 상세 보기]를 보여 준다
+ * 못 불러오면 상태를 모르니 지금처럼 확정 화면과 [예약 상세 보기]를 보여 준다. 답이 DETAILS_WAIT_MS 안에 오지 않을 때도
+ * 못 불러왔을 때처럼 확정 화면을 먼저 보여 주고, 늦게라도 답이 오면 그때 내용을 채우거나 예약 상세로 보낸다
  */
 function CompletedResult({ reservation }: { reservation: ConfirmedReservation }) {
   const router = useRouter();
@@ -179,8 +190,11 @@ function CompletedResult({ reservation }: { reservation: ConfirmedReservation })
     loaded.kind === 'ready' ? reopenedResultPath(reservationId, loaded.details.status) : null;
 
   useEffect(() => {
-    // 불러오는 중에 화면을 떠나면(Activity가 효과를 정리한다) 늦게 온 결과는 버리고, 돌아오면 다시 불러온다
+    // 불러오는 중에 화면을 떠나면(Activity가 효과를 정리한다) 늦게 온 결과는 버리고 시계도 멈춘다. 돌아오면 다시 불러온다
     let active = true;
+    const slow = setTimeout(() => {
+      setLoaded((current) => (current.kind === 'loading' ? { kind: 'slow' } : current));
+    }, DETAILS_WAIT_MS);
     loadCompletedReservation(reservationId)
       .then((result) => {
         if (!active) return;
@@ -191,6 +205,7 @@ function CompletedResult({ reservation }: { reservation: ConfirmedReservation })
       });
     return () => {
       active = false;
+      clearTimeout(slow);
     };
   }, [reservationId]);
 
