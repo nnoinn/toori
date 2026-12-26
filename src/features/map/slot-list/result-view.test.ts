@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 
-import { appendPage, appendSearchPage, loadPages, resultView } from './result-view';
+import {
+  appendPage,
+  appendSearchPage,
+  loadPages,
+  resultView,
+  selectedShopGone,
+} from './result-view';
 import { type ListItem, listItemKey } from './types';
 
 const A = 'area-a';
@@ -58,6 +64,23 @@ describe('홈 핀·목록을 다시 불러오는 동안 보여줄 것 (#199)', (
     const view = resultView(B, { key: A, data: [1] }, { key: A, message: '지난 실패' });
     expect(view.error).toBeNull();
     expect(view.refreshing).toBe(true);
+  });
+});
+
+// 핀을 눌러 샵 하나만 보다가 매물에 들어갔다 나왔는데, 그사이 그 샵의 매물이 모두 예약되거나 마감된 때(#1012)
+describe('지도에서 고른 샵의 매물이 모두 없어졌는지', () => {
+  const pins = [{ shopId: 'a' }, { shopId: 'b' }];
+
+  it('다시 받은 핀에 고른 샵이 없으면 없어진 것이다', () => {
+    expect(selectedShopGone('c', { data: pins, current: true })).toBe(true);
+    expect(selectedShopGone('c', { data: [], current: true })).toBe(true);
+    expect(selectedShopGone('a', { data: pins, current: true })).toBe(false);
+  });
+
+  it('새 핀을 받는 중이거나 아직 받지 못했으면 기다린다. 고른 샵이 없으면 볼 것도 없다', () => {
+    expect(selectedShopGone('c', { data: pins, current: false })).toBe(false);
+    expect(selectedShopGone('c', { data: null, current: false })).toBe(false);
+    expect(selectedShopGone(null, { data: pins, current: true })).toBe(false);
   });
 });
 

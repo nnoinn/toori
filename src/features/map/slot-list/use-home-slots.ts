@@ -10,7 +10,14 @@ import { fail } from '@/lib/result';
 
 import type { MapBounds, MapShop } from '../types';
 import { loadHomeMap, loadHomeSlots } from './actions';
-import { appendPage, type Failed, loadPages, resultView, type Shown } from './result-view';
+import {
+  appendPage,
+  type Failed,
+  loadPages,
+  resultView,
+  selectedShopGone,
+  type Shown,
+} from './result-view';
 import type { ListItem } from './types';
 
 type ListData = { items: ListItem[]; nextCursor: string | null; serverNow: string };
@@ -121,6 +128,8 @@ export function useHomeSlots({
     shops: map.data ?? NO_SHOPS,
     /** 지도 마커(매물 수)를 한 번이라도 받았는지. 받기 전에는 개수를 보여주지 않는다 */
     shopsReady: map.data !== null,
+    /** 고른 샵의 매물이 모두 없어졌는지. 그러면 화면이 고른 것을 푼다 */
+    shopGone: selectedShopGone(shopId, map),
     items: list.data?.items ?? NO_ITEMS,
     serverNow: list.data?.serverNow ?? null,
     /** loading·error는 보여줄 목록이 아직 없을 때만(처음 불러오기). 그 뒤로는 이전 목록을 두고 ready */

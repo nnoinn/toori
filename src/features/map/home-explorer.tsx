@@ -74,6 +74,8 @@ export function HomeExplorer({
   const search = useSearchParams().toString();
 
   const home = useHomeSlots({ bounds: area, search, shopId: selectedShopId });
+  // 고른 샵의 매물이 모두 예약되거나 마감됐으면 전체로 돌아간다
+  if (home.shopGone) setSelectedShopId(null);
   const selectedShop = home.shops.find((shop) => shop.shopId === selectedShopId) ?? null;
   const slotCount = selectedShop
     ? selectedShop.slotCount

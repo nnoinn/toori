@@ -41,6 +41,19 @@ export function resultView<T>(
   };
 }
 
+/**
+ * 지도에서 고른 샵의 매물이 모두 없어졌는지(예약·마감됨). 다시 받은 핀에 그 샵이 없으면 고른 것을 풀어 전체를 보여 준다.
+ * 그대로 두면 없어진 샵의 매물만 찾아 목록이 비고, [전체 보기]도 없어서 지도를 움직여야 풀린다(#1012).
+ * 새 핀을 받는 중이면 기다린다
+ */
+export function selectedShopGone(
+  shopId: string | null,
+  pins: Pick<ResultView<readonly { shopId: string }[]>, 'data' | 'current'>,
+): boolean {
+  if (shopId === null || pins.data === null || !pins.current) return false;
+  return !pins.data.some((pin) => pin.shopId === shopId);
+}
+
 /** 이어 불러온 한 쪽(20개) */
 export type ListPage<I> = { items: I[]; nextCursor: string | null; serverNow: string };
 
