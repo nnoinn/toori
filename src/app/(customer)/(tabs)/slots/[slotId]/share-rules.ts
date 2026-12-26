@@ -42,6 +42,16 @@ export function slotShareCard(slot: ShareSlot) {
   };
 }
 
-/** 링크를 복사했을 때(공유 창이 없는 PC 등) 잠깐 보여 주는 안내 */
+/**
+ * 공유 창이 그냥 끝난 것인지. 손님이 창을 닫았거나(AbortError) 두 번 눌러 이미 열려 있으면(InvalidStateError) 아무 말도 하지 않는다.
+ * 그 밖에는 공유 창이 열리지 않은 것이라(앱 안의 브라우저가 막는 등) 링크를 복사한다
+ */
+export function shareDismissed(error: unknown): boolean {
+  return (
+    error instanceof Error && (error.name === 'AbortError' || error.name === 'InvalidStateError')
+  );
+}
+
+/** 링크를 복사했을 때(공유 창이 없거나 열리지 않을 때) 잠깐 보여 주는 안내 */
 export const SHARE_COPIED_MESSAGE = '링크를 복사했어요';
 export const SHARE_FAILED_MESSAGE = '링크를 복사하지 못했어요. 주소창의 주소를 복사해 주세요';
