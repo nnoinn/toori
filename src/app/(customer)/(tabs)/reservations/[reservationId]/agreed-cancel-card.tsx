@@ -149,9 +149,18 @@ export function AgreedCancelCard({
         </p>
       )}
       {message && !confirmOpen ? (
-        <p role="alert" className="text-sm text-destructive">
-          {message}
-        </p>
+        // 다시 눌러도 같은 실패(그사이 예약이 바뀜 등)면 안내 옆에 [새로 보기]를 둔다. [동의하지 않아요]는 창이 없어서
+        // 닫을 때 새로 읽을 수 없으니 손님이 눌러 지금 상태를 본다(#1012 12/25 사용자 결정)
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-destructive">
+            {message}
+          </p>
+          {blocked ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => void refresh()}>
+              새로 보기
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       <div className="flex flex-wrap justify-end gap-2 max-md:*:h-10">
         <Button variant="outline" disabled={locked} onClick={() => respond(false)}>
