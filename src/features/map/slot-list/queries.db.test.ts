@@ -1,7 +1,7 @@
 // 홈 목록·지도 조회가 보여줄 매물만, 정렬·커서대로 돌려주는지 실제 DB로 본다(J4, #19 D4·D8, #49·#50·연결 #16).
 // TEST_DATABASE_URL이 있을 때만 돈다(PR 자동 검사). docs/tech-guide.md 3-4 "DB 테스트"
 
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import { favorites, menus, slots, slotWindowMenus, slotWindows } from '@/db/schema';
@@ -1186,6 +1186,41 @@ describeDb('홈 목록·지도 조회', () => {
         expect([...ids(first.items), ...ids(second.items)]).toEqual(all);
       }
     });
+  });
+
+  it('다음 쪽을 부르기 전에 새 매물이 올라오거나 앞의 매물이 빠져도, 남은 매물은 한 번씩만 나온다(정렬 다섯 개 모두, 3-1 점검 27번)', async () => {
+    for (const { key: sort } of SLOT_SORTS) {
+      await withRollback(async (tx) => {
+        const shop = await createTestShop(tx, { status: 'approved' });
+        const all: string[] = [];
+        // 같은 샵 30분 매물 25개: 00:30 ~ 13:00
+        for (let i = 1; i <= SLOT_PAGE_SIZE + 5; i += 1) {
+          const hm = (minutes: number) =>
+            `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+          all.push((await insertSlot(tx, shop, hm(i * 30), hm(i * 30 + 30))).id);
+        }
+        const first = await page(tx, { sort });
+        const seen = ids(first.items);
+
+        // 첫 쪽의 맨 앞과 맨 끝(커서가 가리키는 매물)이 마감되고, 어느 정렬이든 맨 앞에 올 새 매물이 올라온다
+        for (const id of [seen[0], seen[SLOT_PAGE_SIZE - 1]]) {
+          await tx.update(slots).set({ status: 'closed' }).where(eq(slots.id, id));
+        }
+        const ahead = await insertSlot(tx, shop, '00:00', '00:30', {
+          discountRate: 50,
+          salePrice: 10000,
+          publishAt: new Date('2026-10-30T20:00:00+09:00'),
+        });
+
+        const second = await page(tx, { sort, cursor: first.nextCursor });
+        expect(second.nextCursor).toBeNull();
+        expect([...seen, ...ids(second.items)].sort()).toEqual([...all].sort());
+        // 새로 열면 새 매물이 맨 앞에 있고 마감된 매물은 없다
+        const fresh = ids((await page(tx, { sort })).items);
+        expect(fresh[0]).toBe(ahead.id);
+        expect(fresh).not.toContain(seen[0]);
+      });
+    }
   });
 
   it('고른 샵 매물만, 배지는 서버 시각으로(내 홀딩은 결제 중 배지 없음)', async () => {

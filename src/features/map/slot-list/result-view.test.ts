@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { appendPage, appendSearchPage, resultView } from './result-view';
+import { fail, ok } from '@/lib/result';
+
+import { appendPage, appendSearchPage, loadPages, resultView } from './result-view';
 import { type ListItem, listItemKey } from './types';
 
 const A = 'area-a';
@@ -140,6 +142,72 @@ describe('이어 불러온 쪽 붙이기', () => {
       'window:w2',
       'slot:s2',
     ]);
+  });
+
+  describe('목록을 다시 받기: 다른 화면에 갔다가 돌아왔을 때 (3-1 점검 23번)', () => {
+    /** 매물 70개를 20개씩 주는 서버. calls는 부른 커서 순서 */
+    const server = (total = 70) => {
+      const calls: (string | null)[] = [];
+      const load = vi.fn(async (cursor: string | null) => {
+        calls.push(cursor);
+        const from = Number(cursor ?? 0);
+        const ids = Array.from({ length: Math.min(20, total - from) }, (_, i) => `s${from + i}`);
+        return ok(page(ids, from + 20 < total ? String(from + 20) : null));
+      });
+      return { calls, load };
+    };
+
+    it('처음에는 첫 쪽만 받는다', async () => {
+      const { calls, load } = server();
+      const result = await loadPages(load, appendPage, () => 0);
+      expect(result.ok && result.data.items).toHaveLength(20);
+      expect(calls).toEqual([null]);
+    });
+
+    it('60개까지 보고 있었으면 60개를 모두 받은 뒤 한 번에 준다(20개로 줄었다가 늘지 않게)', async () => {
+      const { calls, load } = server();
+      const result = await loadPages(load, appendPage, () => 60);
+      expect(result.ok && result.data.items.map(listItemKey)).toEqual(
+        Array.from({ length: 60 }, (_, i) => `slot:s${i}`),
+      );
+      expect(result.ok && result.data.nextCursor).toBe('60');
+      expect(calls).toEqual([null, '20', '40']);
+    });
+
+    it('받는 동안 목록 끝에서 더 불러왔으면 그만큼 더 받는다', async () => {
+      const { load } = server();
+      let loaded = 20;
+      const result = await loadPages(
+        (cursor) => {
+          if (cursor === null) loaded = 40;
+          return load(cursor);
+        },
+        appendPage,
+        () => loaded,
+      );
+      expect(result.ok && result.data.items).toHaveLength(40);
+    });
+
+    it('그사이 매물이 줄었으면 있는 만큼만 받는다', async () => {
+      const { load } = server(45);
+      const result = await loadPages(load, appendPage, () => 60);
+      expect(result.ok && result.data.items).toHaveLength(45);
+      expect(result.ok && result.data.nextCursor).toBeNull();
+    });
+
+    it('한 쪽이라도 받지 못하면 실패다. 화면은 보던 목록을 그대로 둔다', async () => {
+      const { load } = server();
+      load.mockResolvedValueOnce(ok(page(['s0'], '20')));
+      load.mockResolvedValueOnce(fail('LOAD_FAILED', '못 받음'));
+      expect(await loadPages(load, appendPage, () => 60)).toEqual(fail('LOAD_FAILED', '못 받음'));
+    });
+
+    it('다음 쪽에 새 매물이 하나도 없으면 멈춘다(같은 쪽만 되풀이해서 받지 않게)', async () => {
+      const load = vi.fn(async () => ok(page(['s0', 's1'], 'same')));
+      const result = await loadPages(load, appendPage, () => 60);
+      expect(result.ok && result.data.items).toHaveLength(2);
+      expect(load).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('검색 목록의 비슷한 결과 (C-210)', () => {

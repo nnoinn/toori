@@ -8,8 +8,8 @@ import { resolveListArea } from '../list-area';
 import { getCustomerLocation } from '../location';
 import { findRegion } from '../regions';
 import { parseSearchKeyword } from '../search';
-import { countFilteredSlots, loadRegionSlots } from './actions';
-import { countListItems, selectSimilarItems, selectSlotPage } from './queries';
+import { countFilteredSlots, loadHomeMap, loadHomeSlots, loadRegionSlots } from './actions';
+import { countListItems, selectMapShops, selectSimilarItems, selectSlotPage } from './queries';
 import type { ListItem } from './types';
 
 // 필터 창의 [매물 N개 보기] 숫자(C-206, 12/19 회의). DB 조회(countListItems)는 queries.db.test.ts에서 보고,
@@ -111,7 +111,7 @@ describe('countFilteredSlots', () => {
       { search: '' },
       { bounds: null },
       { bounds: { sw: BOUNDS.ne, ne: BOUNDS.sw }, search: '' },
-      { bounds: null, search: 'q='.padEnd(1001, 'a') },
+      { bounds: null, search: 'q='.padEnd(20_000, 'a') },
     ]) {
       expect(await countFilteredSlots(input)).toMatchObject({
         ok: false,
@@ -130,6 +130,37 @@ describe('countFilteredSlots', () => {
     });
     expect(log).toHaveBeenCalledOnce();
     log.mockRestore();
+  });
+});
+
+describe('주소가 길 때', () => {
+  // 주소에서 한글 한 글자는 아홉 글자(%EA%B0%80)이고, 광고로 들어오면 긴 꼬리표가 붙는다
+  const words = new URLSearchParams({ region: '41273', q: '가'.repeat(300) }).toString();
+  const tag = `region=41273&sort=newest&fbclid=${'a'.repeat(3000)}`;
+
+  it.each([
+    ['긴 검색어', words],
+    ['광고 꼬리표', tag],
+  ])('%s가 붙은 주소로 들어와도 목록·지도·필터 창이 매물을 보여 준다', async (_, search) => {
+    pageMock.mockResolvedValue({ items: [], nextCursor: null });
+    similarMock.mockResolvedValue([]);
+    vi.mocked(selectMapShops).mockResolvedValue([]);
+    const results = await Promise.all([
+      loadRegionSlots({ search, cursor: null }),
+      loadHomeMap({ bounds: BOUNDS, search }),
+      loadHomeSlots({ bounds: BOUNDS, search, cursor: null, shopId: null }),
+      countFilteredSlots({ bounds: null, search }),
+      countFilteredSlots({ bounds: BOUNDS, search }),
+    ]);
+    expect(results.map((result) => result.ok)).toEqual([true, true, true, true, true]);
+  });
+
+  it('검색어는 다듬은 길이까지만 찾는다', async () => {
+    await countFilteredSlots({ bounds: null, search: words });
+    expect(countMock).toHaveBeenCalledWith(
+      'db',
+      expect.objectContaining({ keyword: parseSearchKeyword('가'.repeat(300)) }),
+    );
   });
 });
 

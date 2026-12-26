@@ -30,14 +30,19 @@ import type { ListItem, SlotListPage } from './types';
 
 const LOAD_FAILED = '매물을 불러오지 못했어요. 잠시 후 다시 시도해 주세요';
 
+/**
+ * 주소창 ? 뒤 값(필터·정렬·검색어). 주소가 길어도 매물은 보여야 하므로(한글은 한 글자가 아홉 글자이고, 광고로 들어오면
+ * 긴 꼬리표가 붙는다) 상한은 배포 서버가 여는 가장 긴 주소(14KB)보다 크게 둔다. 값은 화면과 같은 함수로 다듬어 읽는다
+ */
+const searchStringSchema = z.string().max(16_000);
+
 const boundsSchema = z
   .object({ sw: latLngSchema, ne: latLngSchema })
   .refine(({ sw, ne }) => sw.lat <= ne.lat && sw.lng <= ne.lng);
 
 const mapInputSchema = z.object({
   bounds: boundsSchema,
-  /** 주소창 ? 뒤 값(필터·정렬). 화면과 같은 함수로 읽는다 */
-  search: z.string().max(1000),
+  search: searchStringSchema,
 });
 
 const pageInputSchema = mapInputSchema.extend({
@@ -118,8 +123,7 @@ export async function loadHomeSlots(
 }
 
 const regionInputSchema = z.object({
-  /** 주소창 ? 뒤 값(필터·정렬) */
-  search: z.string().max(1000),
+  search: searchStringSchema,
   cursor: z.string().max(512).nullable(),
 });
 
@@ -202,7 +206,7 @@ const countInputSchema = z.object({
   /** 지도에 보이는 영역. 지도 없는 매물 목록이면 null */
   bounds: boundsSchema.nullable(),
   /** 필터를 적용하면 될 주소창 ? 뒤 값 */
-  search: z.string().max(1000),
+  search: searchStringSchema,
 });
 
 /**

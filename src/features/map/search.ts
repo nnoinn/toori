@@ -35,11 +35,24 @@ export type SearchKeyword = {
 
 type SearchValue = string | string[] | undefined;
 
+/**
+ * 검색어에 둘 수 없는 글자. 널 글자(주소의 %00)는 DB가 받지 않아 조회가 실패하고, 반만 남은 그림 문자는
+ * 서버와 화면이 다르게 그려 오류가 난다. u가 있어서 짝이 맞는 그림 문자는 지우지 않는다
+ */
+const BROKEN_CHARS = /[\0\uD800-\uDFFF]/gu;
+
 /** 주소창 값(또는 입력한 글자)을 검색어로 읽는다. 비었으면 null */
 export function parseSearchKeyword(value: SearchValue): SearchKeyword | null {
   const raw = Array.isArray(value) ? value[0] : value;
   if (!raw) return null;
-  const trimmed = raw.trim().replace(/\s+/g, ' ').slice(0, SEARCH_MAX_LENGTH).trim();
+  const trimmed = raw
+    .replace(BROKEN_CHARS, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, SEARCH_MAX_LENGTH)
+    // 자르면서 그림 문자가 반으로 나뉠 수 있어 한 번 더 지운다
+    .replace(BROKEN_CHARS, '')
+    .trim();
   if (!trimmed) return null;
   const words = [...new Set(trimmed.split(' '))].slice(0, SEARCH_MAX_WORDS);
   return { text: words.join(' '), words };

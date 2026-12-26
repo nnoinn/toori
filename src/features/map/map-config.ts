@@ -7,6 +7,15 @@ export const MAP_INITIAL_LEVEL = 6;
 export const MAP_BOUNDS_DEBOUNCE_MS = 300;
 
 /**
+ * 지도를 이만큼 기다려도 열리지 않으면 못 연 것으로 보고 안내를 보여 준다. 광고 차단 기능이 지도 본체만 막으면
+ * 실패했다는 알림이 오지 않아서 회색 칸으로 남는다. 늦게라도 열리면 지도로 바뀐다
+ */
+export const MAP_LOAD_TIMEOUT_MS = 10_000;
+
+/** 지도를 열지 못했을 때 목록이 보여 줄 범위(위도·경도 폭). PC에서 지도를 처음 열면 보이는 만큼(약 6 × 7km)이다 */
+export const MAP_FALLBACK_SPAN = { lat: 0.053, lng: 0.079 } as const;
+
+/**
  * 이 레벨 이상(여러 구가 보일 만큼 멀리서 볼 때)에서는 핀 대신 시·군·구마다 하나씩 묶어 매물 수를 보여준다(#204).
  * 7이면 상록구·단원구가 한 화면에 들어온다. 묶음을 누르면 MAP_INITIAL_LEVEL로 확대한다
  */

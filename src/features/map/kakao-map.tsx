@@ -14,9 +14,11 @@ import {
   kakaoMapSdkUrl,
   MAP_BOUNDS_DEBOUNCE_MS,
   MAP_INITIAL_LEVEL,
+  MAP_LOAD_TIMEOUT_MS,
   MAP_OVERLAP_GRID_SIZE,
   mapStage,
 } from './map-config';
+import { shouldRecenter } from './map-place';
 import { groupShopsByRegion, type RegionGroup } from './region-groups';
 import type { LatLng, MapBounds, MapShop } from './types';
 
@@ -61,6 +63,10 @@ type KakaoMapProps = {
   /** 지도 이동·확대가 끝나면 보이는 영역을 알린다(잠깐 기다렸다가) */
   onBoundsChange?: (bounds: MapBounds) => void;
   onSelectShop?: (shopId: string) => void;
+  /** 지도를 열지 못하면 알린다(광고 차단, 인터넷 끊김). 늦게라도 열리면 onBoundsChange가 이어서 온다 */
+  onFailed?: () => void;
+  /** 지도를 열지 못했을 때 이유 뒤에 붙일 말. 예: 목록은 그대로 볼 수 있어요 */
+  failedHelp?: string;
   /**
    * 목록 시트를 전체로 키워 지도가 가려졌는지. 가려진 동안에는 지도 크기를 다시 재지 않고
    * 보이는 영역도 알리지 않는다(높이 0으로 재면 영역이 0이 되어 목록이 비어 버린다).
@@ -81,6 +87,8 @@ export function KakaoMap({
   shops = [],
   onBoundsChange,
   onSelectShop,
+  onFailed,
+  failedHelp,
   hidden = false,
   zoomable = true,
   areaBorders = false,
@@ -92,17 +100,30 @@ export function KakaoMap({
   const myMarkerRef = useRef<kakao.maps.Marker | null>(null);
   const overlaysRef = useRef<kakao.maps.CustomOverlay[]>([]);
   const areaLayerRef = useRef<AreaLayer | null>(null);
+  // 마지막으로 지도를 옮긴 가운데
+  const centeredRef = useRef<LatLng | null>(null);
   const [stage, setStage] = useState(mapStage(MAP_INITIAL_LEVEL));
-  const callbacksRef = useRef({ onBoundsChange, onSelectShop });
+  const callbacksRef = useRef({ onBoundsChange, onSelectShop, onFailed });
   const hiddenRef = useRef(hidden);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
     APP_KEY ? 'loading' : 'error',
   );
 
   useEffect(() => {
-    callbacksRef.current = { onBoundsChange, onSelectShop };
+    callbacksRef.current = { onBoundsChange, onSelectShop, onFailed };
     hiddenRef.current = hidden;
   });
+
+  // 지도 본체만 막히면 실패 알림이 오지 않는다. 오래 기다려도 열리지 않으면 못 연 것으로 본다
+  useEffect(() => {
+    if (status !== 'loading') return;
+    const timer = setTimeout(() => setStatus('error'), MAP_LOAD_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [status]);
+
+  useEffect(() => {
+    if (status === 'error') callbacksRef.current.onFailed?.();
+  }, [status]);
 
   // SDK가 준비되면 지도를 한 번 만든다
   useEffect(() => {
@@ -162,11 +183,13 @@ export function KakaoMap({
     return () => maps.event.removeListener(map, 'zoom_changed', handleZoom);
   }, [status]);
 
-  // 가운데가 바뀌면(동네 바꾸기, 내 위치로) 옮긴다
+  // 가운데가 바뀌면(동네 바꾸기, 내 위치로) 옮긴다. 다른 화면에서 돌아왔을 때는 옮기지 않는다(map-place.ts)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    map.setCenter(new window.kakao!.maps.LatLng(center.lat, center.lng));
+    const next = { lat: center.lat, lng: center.lng };
+    if (!map || !shouldRecenter(next, centeredRef.current)) return;
+    centeredRef.current = next;
+    map.setCenter(new window.kakao!.maps.LatLng(next.lat, next.lng));
   }, [status, center.lat, center.lng]);
 
   // 내 위치 점
@@ -318,7 +341,7 @@ export function KakaoMap({
         <ErrorState
           className="absolute inset-0 justify-center bg-muted"
           title="지도를 불러오지 못했어요"
-          description="잠시 후 다시 열어 주세요. 아래 목록은 그대로 볼 수 있어요."
+          description={`인터넷이 불안정하거나 광고 차단 기능이 막았을 수 있어요.${failedHelp ? ` ${failedHelp}` : ''}`}
         />
       ) : null}
     </div>

@@ -2,6 +2,8 @@
 // 지도를 움직일 때마다 핀과 목록을 비우면 깜박이고, 목록 높이가 바뀌어 지도 크기까지 흔들린다(#199, #203).
 // 그래서 새 결과가 올 때까지 이전 결과를 그대로 보여주고, 회색 카드는 처음 불러올 때만 쓴다.
 
+import { ok, type Result } from '@/lib/result';
+
 import { type ListItem, listItemKey } from './types';
 
 /** 한 조건(key: 지도 영역·필터·고른 샵)으로 받은 결과 */
@@ -66,6 +68,30 @@ export function appendPage<I extends ListItem, T extends ListPage<I>>(
       serverNow: page.serverNow,
     },
   };
+}
+
+/**
+ * 첫 쪽부터 다시 받아 한 목록으로 준다. 이미 더 불러와 보고 있었으면 그 수(loaded)가 될 때까지 이어 받는다.
+ * 다른 화면에 갔다가 돌아오면 남아 있던 화면(Activity)이 목록을 다시 받는다. 이때 첫 쪽부터 바꾸면 보던 매물이
+ * 사라지고 자리가 위로 튄다(3-1 점검 23번). 한 쪽이라도 받지 못하면 실패이고, 화면은 보던 목록을 그대로 둔다
+ */
+export async function loadPages<T extends ListPage<ListItem>>(
+  loadPage: (cursor: string | null) => Promise<Result<T>>,
+  append: (prev: Shown<T>, requestKey: string, page: T) => Shown<T> | null,
+  /** 지금 보이는 매물 수. 받는 동안에도 목록 끝에서 늘 수 있어 쪽마다 다시 묻는다 */
+  loaded: () => number,
+): Promise<Result<T>> {
+  const first = await loadPage(null);
+  if (!first.ok) return first;
+  let list = first.data;
+  while (list.nextCursor && list.items.length < loaded()) {
+    const next = await loadPage(list.nextCursor);
+    if (!next.ok) return next;
+    const longer = append({ key: '', data: list }, '', next.data)?.data ?? list;
+    if (longer.items.length === list.items.length) break;
+    list = longer;
+  }
+  return ok(list);
 }
 
 /** 검색 목록의 한 쪽. 딱 맞는 결과의 마지막 쪽에 비슷한 결과(C-210)가 같이 온다 */

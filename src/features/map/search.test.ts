@@ -47,6 +47,24 @@ describe('검색어 읽기 (C-210)', () => {
     const word = '나'.repeat(SEARCH_MAX_LENGTH - 1);
     expect(parseSearchKeyword(`${word} 커트`)).toEqual({ text: word, words: [word] });
   });
+
+  it('DB가 받지 않는 널 글자는 지운다. 주소에만 있을 수 있고, 그대로 찾으면 매물을 아예 불러오지 못한다', () => {
+    expect(parseSearchKeyword('\0')).toBeNull();
+    expect(parseSearchKeyword(' \0 \0 ')).toBeNull();
+    expect(parseSearchKeyword('펌\0')).toEqual({ text: '펌', words: ['펌'] });
+    // 지운 자리에 빈 낱말이 남지 않는다(빈 낱말은 모든 매물에 맞는다)
+    expect(parseSearchKeyword('한대앞 \0 펌')).toEqual({
+      text: '한대앞 펌',
+      words: ['한대앞', '펌'],
+    });
+  });
+
+  it('길이 상한에서 그림 문자가 반으로 잘리면 남은 반쪽을 버린다. 남기면 서버와 화면의 글자가 달라져 오류가 난다', () => {
+    const word = 'a'.repeat(SEARCH_MAX_LENGTH - 1);
+    expect(parseSearchKeyword(`${word}😀`)).toEqual({ text: word, words: [word] });
+    // 자르지 않은 그림 문자는 그대로다(여러 글자를 이은 것도)
+    expect(parseSearchKeyword('💇‍♀️ 펌😀')?.words).toEqual(['💇‍♀️', '펌😀']);
+  });
 });
 
 describe('검색어 맞추기 (C-210)', () => {

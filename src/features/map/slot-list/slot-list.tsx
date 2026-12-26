@@ -32,6 +32,8 @@ type SlotListProps = {
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadMore?: () => void;
+  /** 다음 쪽을 받지 못한 이유. 있으면 저절로 더 부르지 않고 목록 끝에 안내와 [다시 시도]를 둔다 */
+  moreError?: string | null;
   /** 매물이 없을 때 보여줄 것 */
   empty: React.ReactNode;
   /**
@@ -129,6 +131,7 @@ export function SlotList({
   hasMore = false,
   loadingMore = false,
   onLoadMore,
+  moreError = null,
   empty,
   columns = 'page',
   ads = [],
@@ -196,7 +199,26 @@ export function SlotList({
           </ul>
         </div>
       )}
-      {status === 'ready' && hasMore ? (
+      {status === 'ready' && hasMore && moreError ? (
+        <div
+          role="alert"
+          className={cn(
+            'mx-4 my-2 flex items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2 text-sm',
+            columns === 'page' && 'md:mx-0',
+          )}
+        >
+          <span>{moreError}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="max-md:h-10"
+            onClick={onLoadMore}
+          >
+            다시 시도
+          </Button>
+        </div>
+      ) : status === 'ready' && hasMore ? (
         <div ref={sentinelRef} className="py-2">
           {loadingMore ? <LoadingList count={2} className={FRAME_CLASS[columns]} /> : null}
         </div>

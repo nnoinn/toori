@@ -16,7 +16,7 @@ import {
   mergeRanked,
   type WindowPin,
 } from './merge';
-import type { SlotSort } from './sort';
+import { SLOT_SORTS, type SlotSort } from './sort';
 
 // id는 uuid 모양(소문자). 끝 숫자로 순서를 알 수 있게 한다
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -148,31 +148,61 @@ describe('매물과 시간대 섞기', () => {
     expect(more.nextCursor).toEqual({ sort: 'near', value: 2, id: uuid(2) });
   });
 
-  // DB처럼 커서 뒤 매물을 (size + 1)개까지만 주고, 끝까지 이어 불러와 본다
-  function readAll(sort: SlotSort, slots: Keyed<string>[], windows: Keyed<string>[], size: number) {
-    // DB도 같은 순서로 준다(queries.ts selectSlotPage의 ORDER BY)
+  // DB처럼 커서 뒤 매물을 (size + 1)개까지만 주는 한 쪽. DB도 같은 순서로 준다(queries.ts selectSlotPage의 ORDER BY)
+  function readPage(
+    sort: SlotSort,
+    slots: Keyed<string>[],
+    windows: Keyed<string>[],
+    cursor: SlotCursor | null,
+    size: number,
+  ): { items: string[]; nextCursor: SlotCursor | null } {
     const compare = (a: Keyed<string>, b: Keyed<string>) => compareKeys(sort, a.key, b.key);
-    const sorted = [...slots].sort(compare);
+    const after: Keyed<string>['key'] | null = cursor ? cursorKey(cursor) : null;
+    const dbRows = [...slots]
+      .sort(compare)
+      .filter((row) => !after || compare(row, { key: after, item: '' }) > 0)
+      .slice(0, size + 1);
+    return mergePage({ sort, slots: dbRows, windows, cursor, size });
+  }
+
+  // 끝까지 이어 불러와 본다
+  function readAll(sort: SlotSort, slots: Keyed<string>[], windows: Keyed<string>[], size: number) {
     const pages: string[][] = [];
     let cursor: SlotCursor | null = null;
     for (let guard = 0; guard < 20; guard += 1) {
-      const after: Keyed<string>['key'] | null = cursor ? cursorKey(cursor) : null;
-      const dbRows = sorted
-        .filter((row) => !after || compare(row, { key: after, item: '' }) > 0)
-        .slice(0, size + 1);
-      const result: { items: string[]; nextCursor: SlotCursor | null } = mergePage({
-        sort,
-        slots: dbRows,
-        windows,
-        cursor,
-        size,
-      });
+      const result = readPage(sort, slots, windows, cursor, size);
       pages.push(result.items);
       cursor = result.nextCursor;
       if (!cursor) break;
     }
     return pages;
   }
+
+  const sorts = SLOT_SORTS.map(({ key }) => key);
+  it.each(sorts)(
+    '%s: 다음 쪽을 부르기 전에 새 매물이 올라오거나 앞의 매물이 빠져도, 남은 매물은 한 번씩만 순서대로 나온다 (3-1 점검 27번)',
+    (sort) => {
+      // 정렬 값과 시작 시각이 같은 매물이 많게 섞는다. 45줄(매물 38, 시간대 7)
+      const row = (n: number) => placed([20, 30, 40][n % 3], (n % 4) + 1, 9 + ((n * 7) % 10), n);
+      const slots = Array.from({ length: 38 }, (_, i) => row(i + 10));
+      const windows = Array.from({ length: 7 }, (_, i) => row(i + 60));
+      const inOrder = (a: Keyed<string>[], b: Keyed<string>[]) =>
+        mergePage({ sort, slots: a, windows: b, cursor: null, size: 100 }).items;
+
+      const first = readPage(sort, slots, windows, null, 20);
+      expect(first.items).toEqual(inOrder(slots, windows).slice(0, 20));
+
+      // 첫 쪽에서 세 개가 예약되어 빠지고(커서가 가리키는 마지막 매물도), 맨 앞과 맨 끝에 새 매물이 올라온다
+      const gone = new Set([first.items[0], first.items[7], first.items[19]]);
+      const stays = (list: Keyed<string>[]) => list.filter((item) => !gone.has(item.item));
+      const [low, high] = [placed(1, 0, 1, 1), placed(99, 9, 23, 99)];
+      const slotsLater = [...stays(slots), low, high];
+      const newest = inOrder([low, high], [])[1];
+
+      const rest = readPage(sort, slotsLater, stays(windows), first.nextCursor, 100);
+      expect([...first.items, ...rest.items]).toEqual([...inOrder(slots, windows), newest]);
+    },
+  );
 
   it('20개씩 이어 불러오면 매물과 시간대가 빠지거나 겹치지 않고, 한 줄로 정렬된 순서 그대로다', () => {
     // 매물 25개와 시간대 7개. 거리·할인율이 같은 것끼리 섞여 있다

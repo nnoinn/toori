@@ -1,14 +1,17 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { cn } from 'cn';
 
 import { BackButton } from '@/components/ui/back-button';
+import { buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, ErrorState } from '@/components/ui/state';
 import { formatWon } from '@/lib/format';
 import { SITE_NAME } from '@/lib/site';
 import { getRequestNow } from '@/lib/request-time';
 import { ensureCustomerPage } from '@/server/auth';
+import { CUSTOMER_HOME } from '@/server/auth/paths';
 import type { MyCoupon } from '@/server/coupons';
 import { getMyCoupons } from '@/server/coupons/coupons';
 
@@ -55,7 +58,15 @@ async function CouponBoxContent() {
     <>
       {coupons.length === 0 ? (
         <div className="rounded-2xl border bg-card">
-          <EmptyState title="쓸 수 있는 쿠폰이 없어요" description={COUPON_BOX_EMPTY_HELP} />
+          <EmptyState
+            title="쓸 수 있는 쿠폰이 없어요"
+            description={COUPON_BOX_EMPTY_HELP}
+            action={
+              <Link href={CUSTOMER_HOME} className={buttonVariants({ className: 'max-md:h-10' })}>
+                매물 보러 가기
+              </Link>
+            }
+          />
         </div>
       ) : (
         <>
