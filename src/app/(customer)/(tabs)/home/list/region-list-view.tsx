@@ -17,8 +17,8 @@ import { searchListHref } from '../search-rules';
 import { useRegionSlots } from './use-region-slots';
 
 type RegionListViewProps = {
-  /** 범위 시·군·구 코드(바뀌면 다시 불러온다) */
-  areaCode: string;
+  /** 화면에 적힌 동네·내 위치(locationKey). 바뀌면 다시 불러오고, 서버가 아는 위치와 다르면 화면을 새로 읽는다 */
+  location: string;
   /** 제목에 붙일 범위 이름. 예: 안산시 단원구, 내 위치 · 안산시 단원구 */
   areaLabel: string;
   /** 검색어(C-210, 주소창 ?q=를 다듬은 것). 없으면 null */
@@ -41,7 +41,7 @@ type RegionListViewProps = {
  * (매물 수에 세지 않고 광고 카드도 넣지 않는다). 둘 다 없으면 같은 빈 화면(C-208)에 검색 안내를 쓴다
  */
 export function RegionListView({
-  areaCode,
+  location,
   areaLabel,
   keyword,
   filtered,
@@ -51,7 +51,7 @@ export function RegionListView({
   ads,
 }: RegionListViewProps) {
   const search = useSearchParams().toString();
-  const list = useRegionSlots({ areaCode, search });
+  const list = useRegionSlots({ location, search });
   const quoted = keyword ? `'${keyword}'` : null;
   // 딱 맞는 매물을 끝까지 불러온 뒤에만 아래에 붙인다(섞이지 않게)
   const similar = list.status === 'ready' && !list.hasMore ? list.similar : [];

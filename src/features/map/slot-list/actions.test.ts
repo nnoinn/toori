@@ -5,7 +5,7 @@ import { getCurrentAccount } from '@/server/auth';
 
 import { EMPTY_FILTERS } from '../filters';
 import { resolveListArea } from '../list-area';
-import { getCustomerLocation } from '../location';
+import { getCustomerLocation, resolveCustomerLocation } from '../location';
 import { findRegion } from '../regions';
 import { parseSearchKeyword } from '../search';
 import { countFilteredSlots, loadHomeMap, loadHomeSlots, loadRegionSlots } from './actions';
@@ -146,7 +146,7 @@ describe('주소가 길 때', () => {
     similarMock.mockResolvedValue([]);
     vi.mocked(selectMapShops).mockResolvedValue([]);
     const results = await Promise.all([
-      loadRegionSlots({ search, cursor: null }),
+      loadRegionSlots({ search, cursor: null, location: '41273' }),
       loadHomeMap({ bounds: BOUNDS, search }),
       loadHomeSlots({ bounds: BOUNDS, search, cursor: null, shopId: null }),
       countFilteredSlots({ bounds: null, search }),
@@ -161,6 +161,52 @@ describe('주소가 길 때', () => {
       'db',
       expect.objectContaining({ keyword: parseSearchKeyword('가'.repeat(300)) }),
     );
+  });
+});
+
+// 매물 목록 화면은 떠나도 남아 있다가 돌아오면 매물만 다시 부른다. 그사이 동네가 바뀌었으면 제목은 앞 동네인데 매물은 새 동네 것이 된다
+describe('loadRegionSlots 화면에 적힌 동네와 서버의 동네 (#1012)', () => {
+  const ME = '37.3189,126.8386';
+  const load = (location: string, search = '') =>
+    loadRegionSlots({ search, cursor: null, location });
+
+  beforeEach(() => {
+    pageMock.mockResolvedValue({ items: [], nextCursor: null });
+  });
+
+  it.each([
+    ['다른 탭에서 동네를 바꿨다', '41273', { region: '41271' }],
+    [
+      '다른 탭에서 [내 위치로]를 눌렀다(같은 단원구라도 거리가 달라진다)',
+      '41273',
+      { myLocation: ME },
+    ],
+    ['내 위치를 기억하는 하루가 지나 예전에 고른 동네만 남았다', ME, { region: '41271' }],
+    ['고른 동네도 내 위치도 지워졌다', '41273', {}],
+  ])('%s: 매물을 주지 않고 동네가 바뀌었다고 알린다', async (_, shown, cookies) => {
+    locationMock.mockResolvedValue(resolveCustomerLocation(cookies));
+    expect(await load(shown)).toMatchObject({ ok: false, error: { code: 'LOCATION_CHANGED' } });
+    expect(pageMock).not.toHaveBeenCalled();
+    expect(countMock).not.toHaveBeenCalled();
+  });
+
+  it('위치가 그대로면 매물을 준다. 동네 링크로 보는 중이면 다른 탭에서 동네를 바꿔도 링크의 동네 그대로다', async () => {
+    locationMock.mockResolvedValue(resolveCustomerLocation({ region: '41271', myLocation: ME }));
+    expect(await load(ME)).toMatchObject({ ok: true });
+    expect(await load('41273', 'region=41273')).toMatchObject({ ok: true });
+    expect(pageMock).toHaveBeenLastCalledWith(
+      'db',
+      expect.objectContaining({ sigunguCode: '41273', origin: DANWON.center }),
+    );
+  });
+
+  it('화면에 적힌 동네를 보내지 않으면 매물을 주지 않는다', async () => {
+    for (const location of [undefined, null, 41273, 'a'.repeat(200)]) {
+      expect(await loadRegionSlots({ search: '', cursor: null, location })).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_INPUT' },
+      });
+    }
   });
 });
 
@@ -179,6 +225,7 @@ describe('loadRegionSlots 비슷한 결과 (C-210, 12/22 nnoinn)', () => {
     const first = await loadRegionSlots({
       search: 'region=41273&q=뿌염&sort=cheapest',
       cursor: null,
+      location: '41273',
     });
     expect(first).toMatchObject({ ok: true, data: { items: [], similar: [similarItem] } });
     expect(similarMock).toHaveBeenCalledExactlyOnceWith('db', {
@@ -195,13 +242,17 @@ describe('loadRegionSlots 비슷한 결과 (C-210, 12/22 nnoinn)', () => {
     // 다음 쪽이 남아 있으면 아직 찾지 않는다
     similarMock.mockClear();
     pageMock.mockResolvedValueOnce({ items: [item], nextCursor: 'next' });
-    const more = await loadRegionSlots({ search: 'region=41273&q=뿌염', cursor: null });
+    const more = await loadRegionSlots({
+      search: 'region=41273&q=뿌염',
+      cursor: null,
+      location: '41273',
+    });
     expect(more).toMatchObject({ ok: true, data: { similar: [] } });
     expect(similarMock).not.toHaveBeenCalled();
 
     // 이어 불러온 마지막 쪽이면 앞쪽에 딱 맞는 매물이 있었으므로 그 말이 들어가는 종류만 찾게 한다
     pageMock.mockResolvedValueOnce({ items: [], nextCursor: null });
-    await loadRegionSlots({ search: 'region=41273&q=뿌염', cursor: 'next' });
+    await loadRegionSlots({ search: 'region=41273&q=뿌염', cursor: 'next', location: '41273' });
     expect(similarMock).toHaveBeenCalledWith('db', expect.objectContaining({ exactEmpty: false }));
   });
 
@@ -209,7 +260,9 @@ describe('loadRegionSlots 비슷한 결과 (C-210, 12/22 nnoinn)', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     pageMock.mockResolvedValueOnce({ items: [item], nextCursor: null });
     similarMock.mockRejectedValueOnce(new Error('db'));
-    expect(await loadRegionSlots({ search: 'region=41273&q=뿌염', cursor: null })).toMatchObject({
+    expect(
+      await loadRegionSlots({ search: 'region=41273&q=뿌염', cursor: null, location: '41273' }),
+    ).toMatchObject({
       ok: true,
       data: { items: [item], similar: [] },
     });
@@ -219,7 +272,9 @@ describe('loadRegionSlots 비슷한 결과 (C-210, 12/22 nnoinn)', () => {
 
   it('검색어가 없으면 비슷한 결과를 찾지 않는다', async () => {
     pageMock.mockResolvedValueOnce({ items: [], nextCursor: null });
-    expect(await loadRegionSlots({ search: 'region=41273', cursor: null })).toMatchObject({
+    expect(
+      await loadRegionSlots({ search: 'region=41273', cursor: null, location: '41273' }),
+    ).toMatchObject({
       ok: true,
       data: { similar: [] },
     });

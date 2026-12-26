@@ -13,7 +13,7 @@ import { getCurrentAccount } from '@/server/auth';
 
 import { parseFilters } from '../filters';
 import { resolveListArea } from '../list-area';
-import { getCustomerLocation, latLngSchema } from '../location';
+import { type CustomerLocation, getCustomerLocation, latLngSchema, locationKey } from '../location';
 import { REGION_PARAM, withLinkedRegion } from '../region-link';
 import { parseSearchKeyword, SEARCH_PARAM } from '../search';
 import type { MapBounds, MapShop } from '../types';
@@ -125,15 +125,26 @@ export async function loadHomeSlots(
 const regionInputSchema = z.object({
   search: searchStringSchema,
   cursor: z.string().max(512).nullable(),
+  /** 화면에 적힌 동네·내 위치(locationKey). 범위를 정하는 데 쓰지 않고, 서버가 아는 위치와 같은지만 본다 */
+  location: z.string().max(100),
 });
+
+/**
+ * 화면에 적힌 동네와 서버가 아는 동네가 다를 때. 떠난 화면은 남아 있다가 돌아오면 매물만 다시 부르는데, 그사이 다른 탭에서 동네를
+ * 바꾸거나 내 위치를 기억하는 하루가 지나면 제목은 앞 동네인데 매물은 새 동네 것이 된다. 화면은 이 답을 받으면 통째로 새로 읽는다
+ */
+const LOCATION_CHANGED = '동네가 바뀌어서 매물을 다시 불러올게요';
 
 /** 매물 목록의 동네를 정하지 못했을 때(위치 쿠키 없음, 내 위치의 시·군·구를 찾지 못함). 화면은 동네를 고르게 한다 */
 const NO_LIST_AREA = '동네를 정하지 못했어요. 동네를 골라 주세요';
 
+/** 지도 없는 매물 목록의 위치. 동네 링크(?region=)로 보는 중이면 그 동네, 아니면 고른 동네·내 위치(목록 화면과 같은 규칙) */
+async function listLocation(params: Record<string, SearchValue>) {
+  return withLinkedRegion(await getCustomerLocation(), params[REGION_PARAM]);
+}
+
 /** 지도 없는 매물 목록의 조회 조건과 거리 기준점. 동네를 정하지 못하면 null */
-async function regionQuery(params: Record<string, SearchValue>) {
-  // 동네 링크(?region=)로 보는 중이면 그 동네, 아니면 고른 동네·내 위치(목록 화면과 같은 규칙)
-  const location = withLinkedRegion(await getCustomerLocation(), params[REGION_PARAM]);
+async function regionQuery(location: CustomerLocation | null, params: Record<string, SearchValue>) {
   const area = location ? await resolveListArea(location) : null;
   if (!area) return null;
   const [customerId, now] = await Promise.all([currentCustomerId(), getRequestNow()]);
@@ -152,6 +163,7 @@ async function regionQuery(params: Record<string, SearchValue>) {
 /**
  * 지도 없는 매물 목록 한 쪽(20개, #215). 범위는 화면에서 받지 않고 서버가 위치 쿠키로 정한다:
  * 고른 동네면 그 시·군·구, 내 위치면 내 위치가 속한 시·군·구(11/3 결정). 첫 쪽에는 범위 안 매물 수도 준다.
+ * 화면에 적힌 동네(location)와 다르면 매물을 주지 않는다(LOCATION_CHANGED).
  * 검색(C-210)은 이 목록에서만 한다. 주소창 ?q= 를 다듬어(search.ts) 같은 범위·필터 안에서 거른다.
  * 딱 맞는 결과의 마지막 쪽에는 그 아래에 보여 줄 비슷한 결과(similar)를 같이 준다. 그 밖에는 빈 목록이다
  */
@@ -165,7 +177,11 @@ export async function loadRegionSlots(
   const { search, cursor } = parsed.data;
   const params = searchToParams(search);
   try {
-    const region = await regionQuery(params);
+    const location = await listLocation(params);
+    if (!location || locationKey(location) !== parsed.data.location) {
+      return fail('LOCATION_CHANGED', LOCATION_CHANGED);
+    }
+    const region = await regionQuery(location, params);
     if (!region) return fail('NO_LIST_AREA', NO_LIST_AREA);
     const { origin, query } = region;
     const sort = parseSort(params.sort);
@@ -218,9 +234,10 @@ export async function countFilteredSlots(input: unknown): Promise<Result<{ count
   if (!parsed.success) return fail('INVALID_INPUT', LOAD_FAILED);
   const { bounds, search } = parsed.data;
   try {
+    const params = searchToParams(search);
     const query = bounds
       ? await baseQuery(bounds, search)
-      : (await regionQuery(searchToParams(search)))?.query;
+      : (await regionQuery(await listLocation(params), params))?.query;
     if (!query) return fail('NO_LIST_AREA', NO_LIST_AREA);
     return ok({ count: await countListItems(getDb(), query) });
   } catch (error) {

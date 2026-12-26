@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MY_LOCATION_ENABLED } from './location-config';
-import { parseLatLng, resolveCustomerLocation, serializeLatLng } from './location';
+import { locationKey, parseLatLng, resolveCustomerLocation, serializeLatLng } from './location';
 import { findRegion } from './regions';
 
 describe('parseLatLng', () => {
@@ -68,4 +68,28 @@ describe('resolveCustomerLocation', () => {
       });
     },
   );
+});
+
+// 매물 목록이 화면에 적힌 위치와 서버의 위치가 같은지 볼 때 쓴다(#1012)
+describe('locationKey', () => {
+  const keyOf = (cookieValues: Parameters<typeof resolveCustomerLocation>[0]) =>
+    locationKey(resolveCustomerLocation(cookieValues)!);
+
+  it('같은 동네, 같은 내 위치면 같은 값이다', () => {
+    expect(keyOf({ region: '41271' })).toBe(keyOf({ region: '41271' }));
+    // 내 위치를 쓰는 동안에는 예전에 고른 동네가 무엇이든 매물이 같다
+    expect(keyOf({ region: '41271', myLocation: '37.3,126.8' })).toBe(
+      keyOf({ myLocation: '37.3,126.8' }),
+    );
+  });
+
+  it('동네를 바꾸거나, 내 위치로 바꾸거나, 내 위치가 움직이면 다른 값이다', () => {
+    const keys = [
+      keyOf({ region: '41271' }),
+      keyOf({ region: '41273' }),
+      keyOf({ region: '41273', myLocation: '37.3,126.8' }),
+      keyOf({ region: '41273', myLocation: '37.31,126.8' }),
+    ];
+    expect(new Set(keys).size).toBe(keys.length);
+  });
 });
