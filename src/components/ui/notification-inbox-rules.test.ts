@@ -9,6 +9,7 @@ import {
   NOTIFICATION_INBOX_TEXTS,
   notificationHref,
   notificationTimeText,
+  renewInbox,
 } from './notification-inbox-rules';
 
 // 알림함 공통 규칙(#371): 시각 문구와 누르면 갈 주소. 고객·원장님 알림함이 같이 쓴다.
@@ -186,5 +187,28 @@ describe('appendInboxPage ([더 보기])', () => {
   it('받는 사이 목록을 새로 받아 끝이 달라졌으면 붙이지 않는다(가운데가 비지 않게)', () => {
     const renewed = { ...inbox, items: items(1, 19), nextCursor: '19' };
     expect(appendInboxPage(renewed, '20', next)).toBe(renewed);
+  });
+});
+
+describe('renewInbox (새로 받은 뒤)', () => {
+  const inbox = { items: items(1, 20), nextCursor: '20', serverNow: SERVER_NOW, unread: 3 };
+  const seen = { kind: 'ready', inbox } as const;
+
+  it('인터넷이 끊겨 받지 못했으면 보던 알림을 그대로 두고, 보던 것이 없으면 실패를 알린다', () => {
+    expect(renewInbox(seen, null)).toBe(seen);
+    const failed = { kind: 'error', message: '알림을 불러오지 못했어요' };
+    expect(renewInbox({ kind: 'loading' }, null)).toEqual(failed);
+    expect(renewInbox({ kind: 'error', message: '로그인해 주세요' }, null)).toEqual(failed);
+  });
+
+  it('서버가 거절했으면(로그아웃 등) 보던 알림을 남기지 않는다', () => {
+    const refused = { kind: 'error', message: '로그인해 주세요' } as const;
+    expect(renewInbox(seen, refused)).toBe(refused);
+  });
+
+  it('받았으면 새 목록으로 바꾼다', () => {
+    const next = { kind: 'ready', inbox: { ...inbox, unread: 0 } } as const;
+    expect(renewInbox(seen, next)).toBe(next);
+    expect(renewInbox({ kind: 'loading' }, next)).toBe(next);
   });
 });

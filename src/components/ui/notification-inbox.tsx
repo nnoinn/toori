@@ -18,11 +18,13 @@ import {
 import { Button } from './button';
 import {
   appendInboxPage,
-  type InboxPage,
+  type Inbox,
+  type InboxState,
   loadShownInbox,
   NOTIFICATION_INBOX_TEXTS as TEXTS,
   notificationHref,
   notificationTimeText,
+  renewInbox,
 } from './notification-inbox-rules';
 import { Skeleton } from './skeleton';
 import { EmptyState, ErrorState } from './state';
@@ -33,14 +35,6 @@ import { EmptyState, ErrorState } from './state';
 // 제목 줄과 바깥 틀은 화면마다 다르게 그리게 frame으로 받는다(원장님은 OwnerPage 틀). 화면에 다시 들어올 때마다 새로 불러온다.
 // 이때 [더 보기]로 펼친 만큼 받아 한 번에 바꿔서 보던 자리가 그대로다(#1012).
 // 고객 알림함(/notifications)도 이 부품을 쓴다(11/20 정찬형). 폰에서는 버튼을 누르기 쉽게 40px 높이로 둔다
-
-type Inbox = InboxPage & {
-  /** 안 읽은 수(아직 불러오지 않은 아래쪽 알림 포함). [모두 읽음]을 누를 수 있는지 정한다 */
-  unread: number;
-};
-
-type InboxState =
-  { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; inbox: Inbox };
 
 /** 종에게 안 읽은 수를 다시 물으라고 알린다 */
 function tellBell() {
@@ -66,12 +60,6 @@ async function loadInbox(
   } catch {
     return null;
   }
-}
-
-/** 새로 받은 것으로 바꾼다. 서버에 닿지 못했으면 보던 알림을 그대로 두고, 보던 것이 없을 때만 실패를 알린다 */
-function renewed(prev: InboxState, next: InboxState | null): InboxState {
-  if (next) return next;
-  return prev.kind === 'ready' ? prev : { kind: 'error', message: TEXTS.LOAD_FAILED };
 }
 
 type NotificationInboxProps = {
@@ -115,7 +103,7 @@ export function NotificationInbox({
   useEffect(() => {
     let ignore = false;
     void loadInbox(account, () => shownRef.current).then((next) => {
-      if (!ignore) setState((prev) => renewed(prev, next));
+      if (!ignore) setState((prev) => renewInbox(prev, next));
     });
     return () => {
       ignore = true;
@@ -130,7 +118,7 @@ export function NotificationInbox({
 
   function retry() {
     setState({ kind: 'loading' });
-    void loadInbox(account, () => 0).then((next) => setState((prev) => renewed(prev, next)));
+    void loadInbox(account, () => 0).then((next) => setState((prev) => renewInbox(prev, next)));
   }
 
   function open(item: MyNotification) {

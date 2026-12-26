@@ -71,6 +71,24 @@ export function appendInboxPage<T extends InboxPage>(inbox: T, cursor: string, p
   return { ...inbox, items: [...inbox.items, ...page.items], nextCursor: page.nextCursor };
 }
 
+export type Inbox = InboxPage & {
+  /** 안 읽은 수(아직 불러오지 않은 아래쪽 알림 포함). [모두 읽음]을 누를 수 있는지 정한다 */
+  unread: number;
+};
+
+export type InboxState =
+  { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; inbox: Inbox };
+
+/**
+ * 알림함을 새로 받은 뒤 보여 줄 것. next가 null이면 서버에 닿지 못한 것이라(인터넷이 끊김 등) 보던 알림을 그대로 두고,
+ * 보던 것이 없을 때만 실패를 알린다. 서버가 거절했으면(로그아웃, 다른 계정) 보던 알림을 남기지 않는다
+ */
+export function renewInbox(prev: InboxState, next: InboxState | null): InboxState {
+  if (next) return next;
+  if (prev.kind === 'ready') return prev;
+  return { kind: 'error', message: NOTIFICATION_INBOX_TEXTS.LOAD_FAILED };
+}
+
 /** 알림을 누르면 갈 주소. 투리 안 주소가 아니면 null(이동하지 않고 읽음으로만 바꾼다) */
 export function notificationHref(url: string): string | null {
   const path = safeNextPath(url, '');
