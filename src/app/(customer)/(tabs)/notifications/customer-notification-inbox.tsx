@@ -1,6 +1,9 @@
 'use client';
 
+import Link from 'next/link';
+
 import { BackButton } from '@/components/ui/back-button';
+import { buttonVariants } from '@/components/ui/button';
 import { NotificationInbox } from '@/components/ui/notification-inbox';
 import { NOTIFICATION_INBOX_TEXTS } from '@/components/ui/notification-inbox-rules';
 import { CUSTOMER_HOME } from '@/server/auth/paths';
@@ -12,13 +15,19 @@ import {
 
 /**
  * 고객 알림함 목록(#371). 목록 동작은 공통 UI NotificationInbox다(원장님 알림함과 같음, 11/20 정찬형).
- * 제목 줄 오른쪽에 [모두 읽음], 폰은 왼쪽에 뒤로 가기. 틀은 아래 CustomerInboxFrame
+ * 제목 줄 오른쪽에 [모두 읽음], 폰은 왼쪽에 뒤로 가기. 틀은 아래 CustomerInboxFrame.
+ * 알림이 없으면 쿠폰함·내 예약처럼 [매물 보러 가기]를 둔다(12/26 정찬형, #1012)
  */
 export function CustomerNotificationInbox() {
   return (
     <NotificationInbox
       account={CUSTOMER_NOTIFICATION_ACCOUNT}
       emptyHelp={CUSTOMER_NOTIFICATIONS_EMPTY_HELP}
+      emptyAction={
+        <Link href={CUSTOMER_HOME} className={buttonVariants({ className: 'max-md:h-10' })}>
+          매물 보러 가기
+        </Link>
+      }
       frame={(markAll, body) => <CustomerInboxFrame action={markAll}>{body}</CustomerInboxFrame>}
     />
   );

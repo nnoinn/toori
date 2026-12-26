@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { cn } from 'cn';
 
@@ -17,6 +17,9 @@ import {
 
 import { Button } from './button';
 import {
+  appendInboxPage,
+  type InboxPage,
+  loadShownInbox,
   NOTIFICATION_INBOX_TEXTS as TEXTS,
   notificationHref,
   notificationTimeText,
@@ -28,13 +31,10 @@ import { EmptyState, ErrorState } from './state';
 // 최근 90일, 최신 순 20개씩, 아래 [더 보기]. 안 읽은 알림은 초록 점과 굵은 제목.
 // 줄을 누르면 읽음으로 바꾸고 바로 그 화면(예약 상세 등)으로 간다(읽음 처리가 실패해도 이동한다).
 // 제목 줄과 바깥 틀은 화면마다 다르게 그리게 frame으로 받는다(원장님은 OwnerPage 틀). 화면에 다시 들어올 때마다 새로 불러온다.
+// 이때 [더 보기]로 펼친 만큼 받아 한 번에 바꿔서 보던 자리가 그대로다(#1012).
 // 고객 알림함(/notifications)도 이 부품을 쓴다(11/20 정찬형). 폰에서는 버튼을 누르기 쉽게 40px 높이로 둔다
 
-type Inbox = {
-  items: MyNotification[];
-  nextCursor: string | null;
-  /** 시각 문구("3분 전")의 기준. 처음 불러올 때의 서버 시각 */
-  serverNow: string;
+type Inbox = InboxPage & {
   /** 안 읽은 수(아직 불러오지 않은 아래쪽 알림 포함). [모두 읽음]을 누를 수 있는지 정한다 */
   unread: number;
 };
@@ -47,10 +47,14 @@ function tellBell() {
   window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT));
 }
 
-async function loadInbox(account: NotificationAccount): Promise<InboxState> {
+/** 알림함을 새로 받는다. shown은 지금 보이는 알림 수. 서버에 닿지 못했으면(인터넷이 끊김 등) null */
+async function loadInbox(
+  account: NotificationAccount,
+  shown: () => number,
+): Promise<InboxState | null> {
   try {
     const [list, count] = await Promise.all([
-      listMyNotifications(undefined, account),
+      loadShownInbox((input) => listMyNotifications(input, account), shown),
       countMyUnreadNotifications(account),
     ]);
     if (!list.ok) return { kind: 'error', message: list.error.message };
@@ -60,8 +64,14 @@ async function loadInbox(account: NotificationAccount): Promise<InboxState> {
         : list.data.items.filter((item) => item.readAt === null).length;
     return { kind: 'ready', inbox: { ...list.data, unread } };
   } catch {
-    return { kind: 'error', message: TEXTS.LOAD_FAILED };
+    return null;
   }
+}
+
+/** 새로 받은 것으로 바꾼다. 서버에 닿지 못했으면 보던 알림을 그대로 두고, 보던 것이 없을 때만 실패를 알린다 */
+function renewed(prev: InboxState, next: InboxState | null): InboxState {
+  if (next) return next;
+  return prev.kind === 'ready' ? prev : { kind: 'error', message: TEXTS.LOAD_FAILED };
 }
 
 type NotificationInboxProps = {
@@ -69,6 +79,8 @@ type NotificationInboxProps = {
   account: NotificationAccount;
   /** 알림이 없을 때 제목 아래 설명. 예: "새 예약, 예약 취소 … 알림이 여기에 쌓여요." */
   emptyHelp: string;
+  /** 알림이 없을 때 설명 아래에 둘 버튼(없어도 된다). 예: 고객 알림함의 [매물 보러 가기] */
+  emptyAction?: React.ReactNode;
   /**
    * 바깥 틀. markAll은 제목 줄에 둘 [모두 읽음] 버튼(알림이 없으면 null), body는 목록이다.
    * 예: (markAll, body) => <OwnerPage title="알림" action={markAll}>{body}</OwnerPage>
@@ -76,16 +88,34 @@ type NotificationInboxProps = {
   frame: (markAll: React.ReactNode, body: React.ReactNode) => React.ReactNode;
 };
 
-export function NotificationInbox({ account, emptyHelp, frame }: NotificationInboxProps) {
+export function NotificationInbox({
+  account,
+  emptyHelp,
+  emptyAction,
+  frame,
+}: NotificationInboxProps) {
   const [state, setState] = useState<InboxState>({ kind: 'loading' });
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
   const [markError, setMarkError] = useState<string | null>(null);
   const [marking, startMarking] = useTransition();
+  // 지금 보이는 알림 수. 다시 들어와 새로 받을 때 이만큼 받는다
+  const shownRef = useRef(0);
+  useEffect(() => {
+    shownRef.current = state.kind === 'ready' ? state.inbox.items.length : 0;
+  }, [state]);
+  // 이 화면을 떠나면 Next.js가 숨겨 두었다가 그대로 다시 보여준다(Activity). 지난 실패 문구는 떠날 때 지운다
+  useLayoutEffect(
+    () => () => {
+      setMore('idle');
+      setMarkError(null);
+    },
+    [],
+  );
 
   useEffect(() => {
     let ignore = false;
-    void loadInbox(account).then((next) => {
-      if (!ignore) setState(next);
+    void loadInbox(account, () => shownRef.current).then((next) => {
+      if (!ignore) setState((prev) => renewed(prev, next));
     });
     return () => {
       ignore = true;
@@ -100,7 +130,7 @@ export function NotificationInbox({ account, emptyHelp, frame }: NotificationInb
 
   function retry() {
     setState({ kind: 'loading' });
-    void loadInbox(account).then(setState);
+    void loadInbox(account, () => 0).then((next) => setState((prev) => renewed(prev, next)));
   }
 
   function open(item: MyNotification) {
@@ -147,14 +177,7 @@ export function NotificationInbox({ account, emptyHelp, frame }: NotificationInb
         setMore('error');
         return;
       }
-      update((inbox) => {
-        const seen = new Set(inbox.items.map((it) => it.id));
-        return {
-          ...inbox,
-          items: [...inbox.items, ...result.data.items.filter((it) => !seen.has(it.id))],
-          nextCursor: result.data.nextCursor,
-        };
-      });
+      update((inbox) => appendInboxPage(inbox, cursor, result.data));
       setMore('idle');
     } catch {
       setMore('error');
@@ -194,7 +217,7 @@ export function NotificationInbox({ account, emptyHelp, frame }: NotificationInb
           }
         />
       ) : state.inbox.items.length === 0 ? (
-        <EmptyState title={TEXTS.EMPTY} description={emptyHelp} />
+        <EmptyState title={TEXTS.EMPTY} description={emptyHelp} action={emptyAction} />
       ) : (
         <div className="flex flex-col gap-3">
           <ul className="divide-y rounded-2xl border bg-card">
