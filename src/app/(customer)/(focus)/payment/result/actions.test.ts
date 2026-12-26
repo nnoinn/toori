@@ -57,7 +57,7 @@ beforeEach(() => {
 });
 
 describe('loadCompletedReservation', () => {
-  it('예약 완료 화면에 필요한 값만 돌려준다. 결제 금액은 쿠폰을 뺀 실제 결제액이고, 디자이너 이름(S-110)도 같이 준다', async () => {
+  it('예약 완료 화면에 필요한 값만 돌려준다. 결제 금액은 쿠폰을 뺀 실제 결제액이고, 디자이너 이름(S-110)도 같이 준다(지금 예약 상태도, #1012 40번)', async () => {
     expect(await loadCompletedReservation('reservation-1')).toEqual(
       ok({
         menuName: '여성 커트',
@@ -65,6 +65,7 @@ describe('loadCompletedReservation', () => {
         startAt: '2026-11-07T02:00:00.000Z',
         durationMinutes: 60,
         amount: 17_000,
+        status: 'confirmed',
         shop: {
           shopId: 'shop-1',
           name: '샘플 헤어',
@@ -76,6 +77,17 @@ describe('loadCompletedReservation', () => {
       }),
     );
     expect(detailMock).toHaveBeenCalledWith('reservation-1');
+  });
+
+  it('그 사이 취소됐거나 이용을 마친 예약이면 그 상태를 그대로 준다(결과 화면이 예약 상세로 보낸다)', async () => {
+    detailMock.mockResolvedValueOnce(ok({ ...DETAIL, status: 'cancelled' }));
+    expect(await loadCompletedReservation('reservation-1')).toMatchObject(
+      ok({ status: 'cancelled' }),
+    );
+    detailMock.mockResolvedValueOnce(ok({ ...DETAIL, status: 'completed', noShow: true }));
+    expect(await loadCompletedReservation('reservation-1')).toMatchObject(
+      ok({ status: 'completed' }),
+    );
   });
 
   it('본인 예약이 아니거나 없으면(조회 실패) 그 이유를 그대로 돌려준다', async () => {

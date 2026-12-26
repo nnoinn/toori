@@ -11,6 +11,7 @@ import { CUSTOMER_HOME } from '@/server/auth/paths';
 
 import { getMyReservations } from './queries';
 import { ReservationCard } from './reservation-card';
+import { RefreshOnReturn } from './refresh-on-return';
 import {
   isVisitPending,
   parseTab,
@@ -31,7 +32,7 @@ const EMPTY_TEXT: Record<ReservationTab, string> = {
 };
 
 // 내 예약 목록 (J12, C-501). 로그인 확인은 <Suspense> 안에서 한다(기술 가이드 2장). PC는 가운데 최대 768px.
-// 예약 하나가 회색 배경 위 흰 카드 하나다(#359 2번, reservation-card.tsx)
+// 예약 하나가 회색 배경 위 흰 카드 하나다(#359 2번, reservation-card.tsx). 상세에서 바꾸고 뒤로 오면 다시 읽는다(#1012)
 export default function ReservationsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <main className="flex flex-1 flex-col md:mx-auto md:w-full md:max-w-3xl md:px-6 md:py-6">
@@ -39,6 +40,7 @@ export default function ReservationsPage({ searchParams }: { searchParams: Searc
       <Suspense fallback={<LoadingCards count={3} />}>
         <ReservationsContent searchParams={searchParams} />
       </Suspense>
+      <RefreshOnReturn />
     </main>
   );
 }
