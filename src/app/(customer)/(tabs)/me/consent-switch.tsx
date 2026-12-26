@@ -1,13 +1,13 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
+import { useId, useLayoutEffect, useState, useTransition } from 'react';
 
 import { unstable_rethrow } from 'next/navigation';
 
 import { Switch } from '@/components/ui/switch';
 import type { OptionalConsentType } from '@/server/auth';
-import { setOptionalConsent } from '@/server/auth/customer-account';
 
+import { changeOptionalConsent } from './notification-actions';
 import { consentResultMessage } from './profile-rules';
 
 /** 서버에 닿지 못했을 때(인터넷 끊김 등). 내 정보 저장과 같은 문구 */
@@ -29,12 +29,14 @@ export function useOptionalConsent(type: OptionalConsentType, initialAgreed: boo
     setServerAgreed(initialAgreed);
     setAgreed(initialAgreed);
   }
+  // 지난번 처리 결과는 화면을 떠날 때 지운다
+  useLayoutEffect(() => () => setMessage(null), []);
 
   function change(next: boolean) {
     setMessage(null);
     startTransition(async () => {
       try {
-        const result = await setOptionalConsent(type, next);
+        const result = await changeOptionalConsent(type, next);
         if (!result.ok) {
           setMessage({ kind: 'error', text: result.error.message });
           return;
