@@ -12,7 +12,7 @@ export type RegionGroup = {
   code: string;
   /** 동네 목록의 짧은 이름(예: 단원구, 안산시). 목록에 없는 구는 null */
   name: string | null;
-  /** 묶음을 놓을 자리 */
+  /** 묶음의 자리. 이름표를 놓고(labelPosition), 누르면 지도를 여기로 옮긴다 */
   center: LatLng;
   /** 그 지역 안의 매물 수 */
   count: number;
