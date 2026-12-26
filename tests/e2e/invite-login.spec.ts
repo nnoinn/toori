@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/zz-dialog-measure';
 
 import { PROVIDER_LABELS } from '@/components/ui/provider-labels';
 import { loginPath, ownerInvitePath } from '@/server/auth/paths';

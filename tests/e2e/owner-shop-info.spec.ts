@@ -1,4 +1,4 @@
-import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { type BrowserContext, expect, type Page, test } from './support/zz-dialog-measure';
 
 import { tutorialMemoryKey } from '@/app/owner/(console)/tutorial/tutorial-memory';
 

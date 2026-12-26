@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './support/zz-dialog-measure';
 
 import { CHECKLIST_TITLE } from '@/app/owner/(console)/tutorial/checklist';
 import { tutorialMemoryKey } from '@/app/owner/(console)/tutorial/tutorial-memory';

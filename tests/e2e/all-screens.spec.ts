@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/zz-dialog-measure';
 
 import { problemsOn, screenRoutes } from './support/screen-problems';
 import { openSeedSlotIds, reservableSeedWindowId, signInAs, withDb } from './support/seed';

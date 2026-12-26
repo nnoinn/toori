@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/zz-dialog-measure';
 
 // 샘플 계정으로 로그인(/dev/login, 개발용, 12/22). 간편 로그인 화면은 로봇이 누르지 않지만(AUTH-07) 이 화면은 우리 서버가
 // 바로 로그인시켜서 끝까지 눌러 본다. E2E는 로컬 Supabase를 쓰는 빌드라 열려 있고, 운영 주소에서 닫히는 것은 sample-login.test.ts가 본다.

@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './support/zz-dialog-measure';
 
 // 매물 목록 필터의 가격 직접 적기(C-206, 12/19 회의). 로그인 없이 안산시 단원구 시드 매물로 본다(읽기만 한다).
 // 적는 대로 [매물 N개 보기]의 숫자가 바뀌고, 누르면 목록이 그 수만큼 나온다. 최저가가 최고가보다 크면 저장하지 않는다

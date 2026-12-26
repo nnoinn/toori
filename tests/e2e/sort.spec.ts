@@ -1,4 +1,4 @@
-import { expect, type Locator, test } from '@playwright/test';
+import { expect, type Locator, test } from './support/zz-dialog-measure';
 
 // 매물 목록의 정렬 줄(C-205, 12/19 회의). 로그인 없이 안산시 단원구 목록으로 본다(읽기만 한다).
 // 정렬이 다섯 개라 폰에서는 한 줄에 다 들어가지 않는다. 고른 정렬이 화면 끝에서 잘려 있으면 무엇을 골랐는지 읽기 어렵다

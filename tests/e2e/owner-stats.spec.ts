@@ -1,4 +1,4 @@
-import { expect, type Locator, test } from '@playwright/test';
+import { expect, type Locator, test } from './support/zz-dialog-measure';
 
 import { bookingRows, insertBookings } from '../../scripts/dev-db.mjs';
 

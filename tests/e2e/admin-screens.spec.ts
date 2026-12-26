@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/zz-dialog-measure';
 
 import { prepareManualSamples, type ManualIds } from './support/manual-data';
 import { fakeStoredImages, problemsOn, screenRoutes } from './support/screen-problems';

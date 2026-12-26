@@ -1,4 +1,4 @@
-import { type BrowserContext, expect, test } from '@playwright/test';
+import { type BrowserContext, expect, test } from './support/zz-dialog-measure';
 
 import { bookingRows, insertBookings } from '../../scripts/dev-db.mjs';
 import { tutorialMemoryKey } from '@/app/owner/(console)/tutorial/tutorial-memory';

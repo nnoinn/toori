@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/zz-dialog-measure';
 
 import { useFakePaymentWindow } from './support/portone';
 import { releaseHoldsOf, signInAs, withDb } from './support/seed';

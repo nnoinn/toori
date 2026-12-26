@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/zz-dialog-measure';
 
 import { loginPath, ownerInvitePath } from '@/server/auth/paths';
 import { hashInviteToken } from '@/server/members/invite-token';

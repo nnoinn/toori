@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './support/zz-dialog-measure';
 
 import { formatKst, kstDateKey } from '@/lib/time';
 import { AUTO_REFRESH_SECONDS, NOTIFICATION_CHECK_SECONDS } from '@/server/policy';

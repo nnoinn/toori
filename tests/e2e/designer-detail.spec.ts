@@ -1,4 +1,4 @@
-import { expect, type Locator, test } from '@playwright/test';
+import { expect, type Locator, test } from './support/zz-dialog-measure';
 
 import { type DesignerValue, withDb } from './support/seed';
 

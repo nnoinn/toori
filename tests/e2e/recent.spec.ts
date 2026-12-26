@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/zz-dialog-measure';
 
 import { RECENT_SLOTS_KEY } from '@/app/(customer)/(tabs)/recent/recent-rules';
 

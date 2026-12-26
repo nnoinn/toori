@@ -1,4 +1,4 @@
-import { type Locator, type Page, expect, test } from '@playwright/test';
+import { type Locator, type Page, expect, test } from './support/zz-dialog-measure';
 
 import {
   CHECK_ALL,
