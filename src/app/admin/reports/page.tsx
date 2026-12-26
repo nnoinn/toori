@@ -13,6 +13,7 @@ import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 import { REPORT_REASON_LABELS } from '@/server/reports/rules';
 
+import { CaseHeader } from '../cases/case-header';
 import { toSearchQuery } from '../lookup';
 import { SearchForm } from '../search-form';
 import {
@@ -50,20 +51,17 @@ const TAB_DESCRIPTIONS: Record<ReportTab, string> = {
   all: '신고가 들어온 모든 대상이에요. 처리한 뒤 새 신고가 들어오면 다시 확인 중으로 올라와요.',
 };
 
-// 신고 (A-111). 주소: /admin/reports?tab=open|all&q=검색어&page=
+// 신고 (A-111). '이의제기·신고·문의'의 셋째 탭(#1075). 주소: /admin/reports?tab=open|all&q=검색어&page=
 // 고객 신고(C-311)를 대상(매물·시간대·샵)마다 묶어 사유별 건수·신고한 사람 수·처리 상태를 최근 신고 순으로 20줄씩 보여 준다.
 // [조치함]·[문제 없음]은 그 대상의 확인 중 신고를 모두 처리한다(사유 필수, 운영자 처리 기록). 실제 조치는 대상 화면의 기존 기능으로 한다.
 // 신고한 고객은 이름 없이 수로만 보이고, 메모에 개인정보가 있을 수 있어 열람 기록을 남긴다
 export default function AdminReportsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
-    <main className="flex flex-1 flex-col gap-6 p-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold">신고</h1>
-        <p className="text-sm text-muted-foreground">
-          고객이 매물·시간대 매물·샵을 신고한 것을 대상마다 모아 봐요. 같은 고객은 같은 대상을 한
-          번만 신고할 수 있어요.
-        </p>
-      </div>
+    <main className="flex flex-1 flex-col gap-4 p-6">
+      <CaseHeader kind="reports" searchParams={searchParams}>
+        고객이 매물·시간대 매물·샵을 신고한 것을 대상마다 모아 봐요. 같은 고객은 같은 대상을 한 번만
+        신고할 수 있어요.
+      </CaseHeader>
       <Suspense fallback={<ListSkeleton />}>
         <Reports searchParams={searchParams} />
       </Suspense>

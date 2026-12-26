@@ -18,6 +18,7 @@ import {
 } from '@/db/schema';
 
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../../lookup';
+import { reservationCodeMatches, searchCondition, textMatches } from '../../search-condition';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -44,14 +45,28 @@ export type OptionRefundReviewRow = {
   optionNames: string[];
 };
 
-/** 운영자가 답할 신청 한 쪽(20건, #1010). 넘어온 지 오래된 것부터 */
+/** 운영자가 답할 신청 한 쪽(20건, #1010). 넘어온 지 오래된 것부터. 검색은 이의제기와 같이 예약번호·샵·손님으로 한다(#1075) */
 export async function selectOptionRefundReviews(
   db: DbReader,
   now: Date,
-  requestedPage = 1,
+  input: { query?: string; page?: number } = {},
 ): Promise<PageResult<OptionRefundReviewRow>> {
-  const { count: total } = await countOptionRefundReviews(db, now);
-  const { page, pageCount, offset } = toPage(total, requestedPage);
+  const where = and(
+    inReview(now),
+    searchCondition(input.query ?? '', {
+      word: (term) => textMatches(term, shops.name, customers.name, customers.nickname),
+      number: reservationCodeMatches(reservations.code),
+    }),
+  );
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(optionRefundRequests)
+    .innerJoin(reservations, eq(reservations.id, optionRefundRequests.reservationId))
+    .innerJoin(slots, eq(slots.id, reservations.slotId))
+    .innerJoin(shops, eq(shops.id, slots.shopId))
+    .innerJoin(customers, eq(customers.id, reservations.customerId))
+    .where(where);
+  const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const rows = await db
     .select({
       requestId: optionRefundRequests.id,
@@ -70,7 +85,7 @@ export async function selectOptionRefundReviews(
     .innerJoin(slots, eq(slots.id, reservations.slotId))
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .innerJoin(customers, eq(customers.id, reservations.customerId))
-    .where(inReview(now))
+    .where(where)
     .orderBy(asc(reviewSince), asc(optionRefundRequests.id))
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
@@ -101,7 +116,7 @@ export async function selectOptionRefundReviews(
   };
 }
 
-/** 첫 화면 카드와 목록의 전체 수: 운영자가 답할 신청 수와 가장 먼저 넘어온 시각(없으면 null) */
+/** 탭과 홈 카드의 수: 운영자가 답할 신청 수와 가장 먼저 넘어온 시각(없으면 null) */
 export async function countOptionRefundReviews(
   db: DbReader,
   now: Date,
