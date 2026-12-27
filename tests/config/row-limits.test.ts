@@ -19,7 +19,11 @@ type Row = readonly [file: string, limit: string, rest: string];
 
 /** [더 보기]나 쪽 번호로 끝까지 볼 수 있다 */
 const PAGED: readonly Row[] = [
-  ['src/features/map/slot-list/queries.ts', 'SLOT_PAGE_SIZE + 1', '매물 목록의 [더 보기]'],
+  [
+    'src/features/map/slot-list/queries.ts',
+    'SLOT_PAGE_SIZE + 1',
+    '매물 목록은 이어서 불러오고, 샵 프로필은 [더 보기]',
+  ],
   ['src/server/accounts/history-store.ts', 'range.take', '이용 기록의 쪽 번호'],
   ['src/server/notifications/inbox-store.ts', 'input.limit', '알림함의 [더 보기]'],
 ];
