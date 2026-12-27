@@ -1,11 +1,12 @@
-// 매니저가 매장 설정의 샵 정보와 사진·링크를 저장하는지 서버 함수로 이어서 본다(S-415 권한 표, MEMBER-08·09, 실제 DB).
+// 매니저가 매장 설정의 샵 정보, 메뉴·가격표, 디자이너, 사진·링크를 저장하는지 서버 함수로 이어서 본다(S-415 권한 표, MEMBER-08·09·22, 실제 DB).
 // 역할은 실제 샵 연결(shop_members)에서 읽는다. 로그인·요청 시각은 tests/flows/fakes의 가짜를 쓰고,
 // 도로명 주소를 바꾸지 않고 스타일 사진만 더해서 카카오와 Storage를 부르지 않는다
 
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
-import { owners, shopImages, shopMembers, shops } from '@/db/schema';
+import { designers, menus, owners, shopImages, shopMembers, shops } from '@/db/schema';
+import { ok } from '@/lib/result';
 
 import { createTestShop, createTestUser, designerNamed } from '../../../../../tests/db/fixtures';
 import {
@@ -15,7 +16,9 @@ import {
   withRollback,
 } from '../../../../../tests/db/test-db';
 import { flow, resetFlow, signIn } from '../../../../../tests/flows/fakes';
+import { reorderDesigners, saveDesigner } from './designers/actions';
 import { saveShopImage, saveShopLinks } from './images/actions';
+import { readMenuPhoto, saveMenu, setMenuHidden } from './menu/actions';
 import { savePayoutAccount } from './payout/actions';
 import { saveShopProfile } from './shop/actions';
 import { toHoursRows } from './shop/shop-profile';
@@ -40,6 +43,15 @@ vi.mock('next/server', async (importOriginal) => ({
 vi.mock('next/cache', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/cache')>()),
   refresh: () => {},
+}));
+
+/** 메뉴판 사진 읽기에 넘어간 원장님 id. 진짜 AI는 부르지 않는다 */
+const photoReads = vi.hoisted(() => [] as string[]);
+vi.mock('./menu/menu-photo-reader', () => ({
+  getMenuPhotoReader: () => async (_photo: unknown, _category: unknown, ownerId: string) => {
+    photoReads.push(ownerId);
+    return ok([]);
+  },
 }));
 
 const NOW = new Date('2026-11-01T11:00:00+09:00');
@@ -94,6 +106,32 @@ const PROFILE = {
   hours: toHoursRows([]),
 };
 
+/** 디자이너 이름·직급·소개 */
+const DESIGNER = { name: '지수', title: '', intro: '' };
+
+/** 그 디자이너의 새 메뉴 */
+const menuInput = (designerId: string) => ({
+  serviceType: 'cut',
+  name: '매니저가 더한 커트',
+  listPrice: '30,000',
+  durationMinutes: 60,
+  description: '',
+  designer: { kind: 'pick' as const, id: designerId },
+});
+
+/** 그 샵의 메뉴(이름과 숨긴 시각) */
+const menusOf = (tx: TestTx, shopId: string) =>
+  tx
+    .select({
+      id: menus.id,
+      name: menus.name,
+      designerId: menus.designerId,
+      hiddenAt: menus.hiddenAt,
+    })
+    .from(menus)
+    .where(eq(menus.shopId, shopId))
+    .orderBy(menus.sortOrder);
+
 describeDb('매니저의 매장 설정 (S-415, 실제 DB)', () => {
   beforeEach(() => {
     resetFlow();
@@ -126,6 +164,60 @@ describeDb('매니저의 매장 설정 (S-415, 실제 DB)', () => {
     });
   });
 
+  it('매니저는 디자이너와 메뉴를 더하고 숨기며, 메뉴판 사진 한도는 그 샵 원장님 것으로 센다', async () => {
+    await withRollback(async (tx) => {
+      flow.db = tx;
+      flow.now = NOW;
+      photoReads.length = 0;
+      const { shopId } = await createTestShop(tx, { status: 'approved' });
+      signIn(await addStaff(tx, shopId, { isManager: true, designerId: null }), 'owner');
+
+      const added = await saveDesigner(shopId, null, DESIGNER, { kind: 'keep' });
+      if (!added.ok) throw new Error(added.error.message);
+      expect(await reorderDesigners(shopId, [added.designerId])).toMatchObject({ ok: true });
+      expect(await saveMenu(shopId, null, menuInput(added.designerId))).toEqual({ ok: true });
+      const menu = (await menusOf(tx, shopId)).at(-1)!;
+      expect(menu).toMatchObject({
+        name: '매니저가 더한 커트',
+        designerId: added.designerId,
+        hiddenAt: null,
+      });
+      expect(await setMenuHidden(shopId, menu.id, true)).toMatchObject({ ok: true });
+      expect((await menusOf(tx, shopId)).at(-1)!.hiddenAt).not.toBeNull();
+
+      const form = new FormData();
+      form.set('photo', new File([new Uint8Array([1])], 'menu.png', { type: 'image/png' }));
+      expect(await readMenuPhoto(shopId, form)).toEqual(ok([]));
+      const [shop] = await tx
+        .select({ ownerId: shops.ownerId })
+        .from(shops)
+        .where(eq(shops.id, shopId));
+      expect(photoReads).toEqual([shop.ownerId]);
+    });
+  });
+
+  it('매니저가 업종을 바꿔 보내면 막히고, 업종도 메뉴도 그대로다', async () => {
+    await withRollback(async (tx) => {
+      flow.db = tx;
+      flow.now = NOW;
+      const { shopId } = await createTestShop(tx, { status: 'approved' });
+      const before = await menusOf(tx, shopId);
+      signIn(await addStaff(tx, shopId, { isManager: true, designerId: null }), 'owner');
+
+      expect(
+        await saveShopProfile(
+          shopId,
+          { ...PROFILE, category: 'nail_lash' },
+          { confirmCategoryChange: true },
+        ),
+      ).toMatchObject({ error: { code: 'OWNER_ONLY' } });
+      expect(
+        await tx.select({ category: shops.category }).from(shops).where(eq(shops.id, shopId)),
+      ).toEqual([{ category: 'hair' }]);
+      expect(await menusOf(tx, shopId)).toEqual(before);
+    });
+  });
+
   it('디자이너와 다른 샵의 매니저는 막히고 샵은 하나도 바뀌지 않는다', async () => {
     await withRollback(async (tx) => {
       flow.db = tx;
@@ -134,6 +226,7 @@ describeDb('매니저의 매장 설정 (S-415, 실제 DB)', () => {
       const other = await createTestShop(tx, { status: 'approved' });
       const { designerId } = await designerNamed(tx, shopId, '민지');
       const before = await savedOf(tx, shopId);
+      const menusBefore = await menusOf(tx, shopId);
       const designer = await addStaff(tx, shopId, { isManager: false, designerId });
       const outsider = await addStaff(tx, other.shopId, { isManager: true, designerId: null });
 
@@ -149,8 +242,17 @@ describeDb('매니저의 매장 설정 (S-415, 실제 DB)', () => {
         expect(await saveShopImage(shopId, { kind: 'style', path, menuId: null })).toMatchObject(
           blocked,
         );
+        expect(await saveMenu(shopId, null, menuInput(designerId!))).toMatchObject(blocked);
+        expect(await saveDesigner(shopId, null, DESIGNER, { kind: 'keep' })).toMatchObject(blocked);
       }
       expect(await savedOf(tx, shopId)).toEqual(before);
+      expect(await menusOf(tx, shopId)).toEqual(menusBefore);
+      expect(
+        await tx
+          .select({ name: designers.name })
+          .from(designers)
+          .where(eq(designers.shopId, shopId)),
+      ).toEqual([{ name: '민지' }]);
     });
   });
 });

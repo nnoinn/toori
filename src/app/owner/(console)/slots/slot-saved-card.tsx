@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Price } from '@/components/ui/price';
 import { SLOT_STATUS_LABELS } from '@/features/slot-status/slot-status';
-import { formatKst, formatKstTime } from '@/lib/time';
+import { formatEndTime, formatKst } from '@/lib/time';
 
 /** 완료 카드에 보여줄 저장한 매물 */
 export type SavedSummary = {
@@ -56,7 +56,7 @@ export function SavedCard({
         <div className="flex flex-col gap-1 rounded-lg bg-muted p-3 text-sm">
           <span className="font-semibold">{saved.menuName}</span>
           <span>
-            {formatKst(saved.start)} ~ {formatKstTime(saved.end)}
+            {formatKst(saved.start)} ~ {formatEndTime(saved.start, saved.end)}
           </span>
           <Price
             listPrice={saved.listPrice}

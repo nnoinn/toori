@@ -4,7 +4,7 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, ilike, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, type SQL, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -19,12 +19,12 @@ import {
   slots,
   type VisitResult,
 } from '@/db/schema';
-import { normalizePhone } from '@/lib/phone';
 import { type OptionalConsents, readOptionalConsents } from '@/server/auth/account-store';
 import { ownerListedSlot } from '@/server/slots/visibility';
 import type { TargetAudience } from '@/server/target-notify/rules';
 
-import { ADMIN_PAGE_SIZE, containsPattern, type PageResult, toPage } from '../lookup';
+import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
+import { phoneMatches, searchCondition, textMatches } from '../search-condition';
 import type { UserSort } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -73,15 +73,10 @@ const CUSTOMER_ORDER: Record<UserSort, SQL[]> = {
 
 /** 고객 찾기: 이름·닉네임·이메일은 일부만 맞아도, 휴대폰은 전체 번호가 맞으면 찾는다. 검색어가 없으면 모두 */
 function matchesCustomer(query: string): SQL | undefined {
-  if (!query) return undefined;
-  const pattern = containsPattern(query);
-  const phone = normalizePhone(query);
-  return or(
-    ilike(customers.name, pattern),
-    ilike(customers.nickname, pattern),
-    ilike(profiles.email, pattern),
-    phone ? eq(customers.phone, phone) : undefined,
-  );
+  return searchCondition(query, {
+    word: (term) => textMatches(term, customers.name, customers.nickname, profiles.email),
+    number: phoneMatches(customers.phone),
+  });
 }
 
 /** 고객 목록 한 쪽(기본은 최근 가입 순) */
@@ -145,15 +140,10 @@ const OWNER_ORDER: Record<UserSort, SQL[]> = {
 
 /** 원장님 찾기: 이름·샵 이름·이메일은 일부만 맞아도, 휴대폰은 전체 번호가 맞으면 찾는다. 검색어가 없으면 모두 */
 function matchesOwner(query: string): SQL | undefined {
-  if (!query) return undefined;
-  const pattern = containsPattern(query);
-  const phone = normalizePhone(query);
-  return or(
-    ilike(owners.name, pattern),
-    ilike(shops.name, pattern),
-    ilike(profiles.email, pattern),
-    phone ? eq(owners.phone, phone) : undefined,
-  );
+  return searchCondition(query, {
+    word: (term) => textMatches(term, owners.name, shops.name, profiles.email),
+    number: phoneMatches(owners.phone),
+  });
 }
 
 /** 원장님 목록 한 쪽(기본은 최근 가입 순) */

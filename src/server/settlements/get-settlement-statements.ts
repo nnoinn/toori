@@ -4,8 +4,6 @@
 // 화면에서는 '@/server/settlements/get-settlement-statements'에서 가져온다. 결과 모양은 './types'.
 // 본인 샵만 본다. 지급일 하나에 한 장이고, 아직 묶이지 않은 지급 예정도 같은 모양으로 보여준다.
 
-import { z } from 'zod';
-
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { ok, type Result } from '@/lib/result';
@@ -14,7 +12,7 @@ import { PAYMENT_FEE_RATE } from '@/server/policy';
 
 import { settlementFail } from './errors';
 import { readShopSettlementRows } from './settlement-store';
-import { parseSettlementPeriod, toSettlementItemViews } from './settlement-view';
+import { parseSettlementPeriod, payoutDateSchema, toSettlementItemViews } from './settlement-view';
 import {
   readLastPayoutDate,
   readPayoutAccount,
@@ -60,8 +58,6 @@ export async function getSettlementStatements(input: {
     }),
   );
 }
-
-const payoutDateSchema = z.iso.date();
 
 /** 내 샵의 정산서 한 장(그 지급일의 거래와 뗀 패널티). 없으면 STATEMENT_NOT_FOUND */
 export async function getSettlementStatement(input: {

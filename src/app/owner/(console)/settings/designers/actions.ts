@@ -2,9 +2,7 @@
 
 // 매장 설정 > 디자이너 서버 함수 (S-414, 연결 33). 화면(designer-manager.tsx)에서 부른다.
 // 사진은 화면이 샵 사진 업로드 주소(createShopImageUploadUrl)로 그 샵 폴더에 직접 올린 뒤, 저장할 때 경로를 넘긴다.
-// 숨기기(미리보기 포함)와 다시 보이게는 원장님·매니저가 부른다(S-415). 계정이 연결된 디자이너 숨기기는 원장님만이다. 더하기·고치기·순서는 아직 원장님만 부르고,
-// 매니저는 이 화면을 매니저에게 열 때 같이 더한다.
-// 디자이너 더하기 흐름의 서비스 고르기(saveDesignerServices, 12/22)도 원장님·매니저가 부른다.
+// 모두 원장님·매니저가 부른다(S-415). 계정이 연결된 디자이너 숨기기와 원장님 프로필의 서비스 고르기(saveDesignerServices)는 원장님만이다.
 
 import { refresh } from 'next/cache';
 
@@ -73,7 +71,7 @@ export async function saveDesigner(
   return result;
 
   async function save(): Promise<SaveDesignerResponse> {
-    const auth = await requireShopOwner(shopId);
+    const auth = await requireShopManager(shopId);
     if (!auth.ok) return auth;
     if (designerId !== null && !isUuid(designerId)) {
       return failSave('DESIGNER_NOT_FOUND', DESIGNER_ERRORS.NOT_FOUND);
@@ -149,7 +147,7 @@ export async function reorderDesigners(
   shopId: string,
   designerIds: unknown,
 ): Promise<Result<null>> {
-  const auth = await requireShopOwner(shopId);
+  const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
   if (!isIdList(designerIds)) return fail('DESIGNER_ORDER_CHANGED', DESIGNER_ERRORS.ORDER_CHANGED);
   // 순서를 0부터 다시 매기는 여러 줄을 한 트랜잭션으로 고친다. 중간에 실패해도 순서가 반만 바뀌지 않는다
@@ -257,7 +255,9 @@ export async function saveDesignerServices(
   input: unknown,
   ownerProfile: unknown = false,
 ): Promise<SaveServicesResponse> {
-  const auth = await requireShopManager(shopId);
+  // 원장님 프로필은 원장님만 만든다(S-415). 매니저가 다른 디자이너에게 '정하지 않음' 메뉴를 옮기지 못한다
+  const isOwnerProfile = ownerProfile === true;
+  const auth = await (isOwnerProfile ? requireShopOwner(shopId) : requireShopManager(shopId));
   if (!auth.ok) return auth;
   if (!isUuid(designerId)) return fail('DESIGNER_NOT_FOUND', DESIGNER_ERRORS.NOT_FOUND);
   const picks = parseServicePicks(input);
@@ -267,7 +267,7 @@ export async function saveDesignerServices(
   const category = await selectShopCategory(db, shopId);
   if (!category) return fail('SHOP_NOT_FOUND', '샵을 찾을 수 없어요');
   const saved = await db.transaction((tx) =>
-    saveServicesInDb(tx, shopId, category, designerId, picks, ownerProfile === true),
+    saveServicesInDb(tx, shopId, category, designerId, picks, isOwnerProfile),
   );
   if (!saved.ok) {
     if (saved.code === 'INVALID_INPUT') {

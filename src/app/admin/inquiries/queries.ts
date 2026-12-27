@@ -3,27 +3,77 @@
 
 import 'server-only';
 
-import { asc, count, desc, eq, min, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, min, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 
 import type { getDb } from '@/db';
-import { adminProfiles, customers, inquiries, reservations, shops, slots } from '@/db/schema';
+import {
+  adminProfiles,
+  customers,
+  inquiries,
+  owners,
+  reservations,
+  shopMembers,
+  shops,
+  slots,
+} from '@/db/schema';
 import type { InquiryCategory, InquiryStatus } from '@/db/schema/feedback';
 import { inquiryBodyPreview } from '@/server/inquiries/rules';
 
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
+import { reservationCodeMatches, searchCondition, textMatches } from '../search-condition';
 import type { InquirySenderRef, InquiryTab } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
-const ownerShops = sql`(select ${shops.name} from ${shops} where ${shops.ownerId} = ${inquiries.ownerId} limit 1)`;
+/**
+ * 보낸 원장님 쪽 계정의 끝나지 않은 샵 연결. 원장님도 디자이너·매니저도 이 표에 있어서 한 가지로 찾는다(S-415).
+ * 한 계정에 끝나지 않은 연결은 하나라서 문의 줄이 늘지 않는다
+ */
+const senderMembership = and(
+  eq(shopMembers.ownerId, inquiries.ownerId),
+  isNull(shopMembers.endedAt),
+);
 
-function tabWhere(tab: InquiryTab): SQL | undefined {
-  return tab === 'open' ? eq(inquiries.status, 'open') : undefined;
+/** 관련 예약의 샵. 보낸 계정의 샵(shops)과 따로 붙인다 */
+const reservationShops = alias(shops, 'reservation_shops');
+
+/**
+ * 탭과 검색어(#1075)에 맞는 문의. 보낸 사람(고객 이름·닉네임, 원장님·매니저·디자이너 이름), 샵(보낸 계정의 샵과 관련 예약의 샵),
+ * 문의 내용, 예약번호로 찾는다. 검색어가 없으면 탭만 본다
+ */
+function matchesInquiry(tab: InquiryTab, query: string): SQL | undefined {
+  return and(
+    tab === 'open' ? eq(inquiries.status, 'open') : undefined,
+    searchCondition(query, {
+      word: (term) =>
+        textMatches(
+          term,
+          customers.name,
+          customers.nickname,
+          owners.name,
+          shops.name,
+          reservationShops.name,
+          inquiries.body,
+        ),
+      number: reservationCodeMatches(reservations.code),
+    }),
+  );
 }
 
-/** 탭의 문의 수 */
-export async function countInquiries(db: DbReader, tab: InquiryTab): Promise<number> {
-  const [row] = await db.select({ total: count() }).from(inquiries).where(tabWhere(tab));
+/** 탭의 문의 수. 검색어가 있으면 맞는 것만 */
+export async function countInquiries(db: DbReader, tab: InquiryTab, query = ''): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(inquiries)
+    .leftJoin(customers, eq(customers.id, inquiries.customerId))
+    .leftJoin(owners, eq(owners.id, inquiries.ownerId))
+    .leftJoin(shopMembers, senderMembership)
+    .leftJoin(shops, eq(shops.id, shopMembers.shopId))
+    .leftJoin(reservations, eq(reservations.id, inquiries.reservationId))
+    .leftJoin(slots, eq(slots.id, reservations.slotId))
+    .leftJoin(reservationShops, eq(reservationShops.id, slots.shopId))
+    .where(matchesInquiry(tab, query));
   return row?.total ?? 0;
 }
 
@@ -43,26 +93,42 @@ type SenderColumns = {
   customerId: string | null;
   customerName: string | null;
   ownerId: string | null;
-  ownerShopName: string | null;
+  ownerName: string | null;
+  senderShopName: string | null;
+  memberRole: string | null;
+  isManager: boolean | null;
 };
 
 function toSender(row: SenderColumns): InquirySenderRef {
-  return row.customerId
-    ? { kind: 'customer', customerId: row.customerId, name: row.customerName }
-    : { kind: 'owner', ownerId: row.ownerId as string, shopName: row.ownerShopName };
+  if (row.customerId) {
+    return { kind: 'customer', customerId: row.customerId, name: row.customerName };
+  }
+  const role = row.memberRole === 'owner' ? 'owner' : row.isManager ? 'manager' : 'designer';
+  return {
+    kind: 'owner',
+    ownerId: row.ownerId as string,
+    name: row.ownerName,
+    shop: row.senderShopName === null ? null : { name: row.senderShopName, role },
+  };
 }
 
 const senderColumns = {
   customerId: inquiries.customerId,
   customerName: customers.name,
   ownerId: inquiries.ownerId,
-  ownerShopName: sql<string | null>`${ownerShops}`,
+  ownerName: owners.name,
+  senderShopName: shops.name,
+  memberRole: shopMembers.role,
+  isManager: shopMembers.isManager,
 };
 
-/** 탭의 문의를 한 쪽(20줄)씩. 답변 대기는 오래된 것부터(받은 순서대로 답한다), 모두는 최근 것부터 */
+/**
+ * 탭의 문의를 한 쪽(20줄)씩. 답변 대기는 오래된 것부터(받은 순서대로 답한다), 모두는 최근 것부터.
+ * total은 같은 탭·검색어로 센 countInquiries
+ */
 export async function selectAdminInquiries(
   db: DbReader,
-  input: { tab: InquiryTab; page: number; total: number },
+  input: { tab: InquiryTab; query?: string; page: number; total: number },
 ): Promise<PageResult<AdminInquiryRow>> {
   const { page, pageCount, offset } = toPage(input.total, input.page);
   const order =
@@ -84,8 +150,13 @@ export async function selectAdminInquiries(
     })
     .from(inquiries)
     .leftJoin(customers, eq(customers.id, inquiries.customerId))
+    .leftJoin(owners, eq(owners.id, inquiries.ownerId))
+    .leftJoin(shopMembers, senderMembership)
+    .leftJoin(shops, eq(shops.id, shopMembers.shopId))
     .leftJoin(reservations, eq(reservations.id, inquiries.reservationId))
-    .where(tabWhere(input.tab))
+    .leftJoin(slots, eq(slots.id, reservations.slotId))
+    .leftJoin(reservationShops, eq(reservationShops.id, slots.shopId))
+    .where(matchesInquiry(input.tab, input.query ?? ''))
     .orderBy(...order)
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
@@ -147,7 +218,7 @@ export async function selectAdminInquiryDetail(
       ...senderColumns,
       reservationId: reservations.id,
       reservationCode: reservations.code,
-      shopName: shops.name,
+      shopName: reservationShops.name,
       menuName: slots.menuName,
       startAt: slots.startAt,
       answer: inquiries.answer,
@@ -157,9 +228,12 @@ export async function selectAdminInquiryDetail(
     })
     .from(inquiries)
     .leftJoin(customers, eq(customers.id, inquiries.customerId))
+    .leftJoin(owners, eq(owners.id, inquiries.ownerId))
+    .leftJoin(shopMembers, senderMembership)
+    .leftJoin(shops, eq(shops.id, shopMembers.shopId))
     .leftJoin(reservations, eq(reservations.id, inquiries.reservationId))
     .leftJoin(slots, eq(slots.id, reservations.slotId))
-    .leftJoin(shops, eq(shops.id, slots.shopId))
+    .leftJoin(reservationShops, eq(reservationShops.id, slots.shopId))
     .leftJoin(adminProfiles, eq(adminProfiles.userId, inquiries.answeredBy))
     .where(eq(inquiries.id, inquiryId))
     .limit(1);

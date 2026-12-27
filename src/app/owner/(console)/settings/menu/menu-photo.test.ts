@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  changeDraftRow,
   draftCheckText,
   DRAFT_NO_DURATION,
   MENU_PHOTO_LIMITS,
@@ -45,6 +46,7 @@ describe('toMenuDraft: 사진에서 읽은 줄 → 초안 (S-109)', () => {
         key: '0',
         include: true,
         input: input({ description: '샴푸 포함' }),
+        typeFollowsName: false,
         checks: [],
         source: { priceRange: '', durationMinutes: 60 },
       },
@@ -190,17 +192,44 @@ describe('toMenuDraft: 사진에서 읽은 줄 → 초안 (S-109)', () => {
     );
   });
 
-  it('서비스 종류는 지금 업종 목록에 있는 추천만 골라 두고, 아니면 비워 둔다', () => {
+  it('서비스 종류는 지금 업종 목록에 있는 추천만 쓰고, 아니면 읽은 이름으로 정한다', () => {
     const { rows } = toMenuDraft(
       'hair',
       [
-        read({ name: '펌', serviceType: 'perm' }),
-        read({ name: '젤', serviceType: 'gel_nail' }),
-        read({ name: '모름', serviceType: null }),
+        read({ name: '디자인', serviceType: 'perm' }),
+        read({ name: '볼륨 매직', serviceType: 'gel_nail' }),
+        read({ name: '뿌리 염색', serviceType: null }),
+        read({ name: '원장님 특선', serviceType: null }),
+        read({ name: '', serviceType: null }),
       ],
       [],
     );
-    expect(rows.map((row) => row.input.serviceType)).toEqual(['perm', '', '']);
+    expect(rows.map((row) => row.input.serviceType)).toEqual([
+      'perm',
+      'perm',
+      'color',
+      'hair_other',
+      '',
+    ]);
+  });
+
+  it('이름으로 정한 줄은 이름을 고치면 종류도 따라가고, AI가 골랐거나 원장님이 고른 종류는 그대로 둔다', () => {
+    const [byName, byAi] = toMenuDraft(
+      'hair',
+      [read({ name: '', serviceType: null }), read({ name: '디자인', serviceType: 'cut' })],
+      [],
+    ).rows;
+    const renamed = changeDraftRow('hair', byName, { name: '볼륨 매직' });
+    expect(renamed.input).toMatchObject({ name: '볼륨 매직', serviceType: 'perm' });
+    expect(changeDraftRow('hair', byAi, { name: '뿌리 염색' }).input.serviceType).toBe('cut');
+
+    const chosen = changeDraftRow('hair', renamed, { serviceType: 'clinic' });
+    expect(changeDraftRow('hair', chosen, { name: '뿌리 염색' }).input.serviceType).toBe('clinic');
+    // 다른 칸만 고치면 종류는 그대로다
+    expect(changeDraftRow('hair', renamed, { listPrice: '50,000' }).input).toMatchObject({
+      listPrice: '50,000',
+      serviceType: 'perm',
+    });
   });
 
   it('이미 등록한 메뉴와 이름(공백·영문 대소문자 무시)·가격이 같으면 담기를 빼고 표시한다. 가격이 다르면 새 메뉴다', () => {

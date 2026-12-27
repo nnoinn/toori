@@ -19,6 +19,7 @@ import {
 import type { ShopReviewResult } from '@/db/schema/shops';
 
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
+import { businessNumberMatches, searchCondition, textMatches } from '../search-condition';
 import { defaultShopSort, type ShopSort } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -58,20 +59,26 @@ const currentReview = and(
 
 /**
  * 입점 심사 목록 한 쪽(20곳, #1010). sort가 없으면 거르기마다 기본 정렬(defaultShopSort): 승인 대기는 오래 기다린 순(신청 시각 오래된 것부터),
- * 반려·승인은 최근 심사 순, 전체는 최근 신청 순
+ * 반려·승인은 최근 심사 순, 전체는 최근 신청 순. 검색어는 샵 이름·상호·대표자 일부나 사업자등록번호 전체(#1075)
  */
 export async function selectShopsForReview(
   db: DbReader,
   filter: ReviewFilter,
   sort: ShopSort = defaultShopSort(filter),
   requestedPage = 1,
+  query = '',
 ): Promise<PageResult<ShopReviewRow>> {
-  const where: SQL | undefined =
+  const where = and(
     filter === 'all'
       ? undefined
       : filter === 'ai_auto'
         ? eq(shopReviews.result, 'auto_approved')
-        : eq(shops.status, filter);
+        : eq(shops.status, filter),
+    searchCondition(query, {
+      word: (term) => textMatches(term, shops.name, shops.businessName, shops.representativeName),
+      number: businessNumberMatches(shops.businessRegistrationNumber),
+    }),
+  );
   const [{ total }] = await db
     .select({ total: count() })
     .from(shops)

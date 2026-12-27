@@ -1,6 +1,5 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
 
 import { BackButton } from '@/components/ui/back-button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,6 +19,7 @@ import {
 } from '@/server/settlements/statement-store';
 import { storedStatement } from '@/server/settlements/statement-view';
 
+import { AdminMissing } from '../../missing';
 import { selectSettlementItemExtras, selectSettlementOwner } from '../queries';
 import { ItemTable, PayoutCard, PenaltiesCard, StatementCard } from '../statement-sections';
 
@@ -47,10 +47,10 @@ export default function AdminSettlementPage({ params }: { params: Params }) {
 async function Detail({ params }: { params: Params }) {
   const admin = await ensureAdminPage();
   const { settlementId } = await params;
-  if (!isUuid(settlementId)) notFound();
+  if (!isUuid(settlementId)) return <AdminMissing kind="settlement" />;
   const db = getDb();
   const owner = await selectSettlementOwner(db, settlementId);
-  if (!owner) notFound();
+  if (!owner) return <AdminMissing kind="settlement" />;
   await recordAdminAccess(admin.userId, {
     action: 'view',
     targetType: 'settlement',
@@ -66,7 +66,7 @@ async function Detail({ params }: { params: Params }) {
     readPayoutAccount(db, owner.shopId),
     selectSettlementItemExtras(db, settlementId),
   ]);
-  if (!stored) notFound();
+  if (!stored) return <AdminMissing kind="settlement" />;
   const statement = storedStatement({
     stored,
     items: toSettlementItemViews(rows, { now, paymentFeeRate: PAYMENT_FEE_RATE }),

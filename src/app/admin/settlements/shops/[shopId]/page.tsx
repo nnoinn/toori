@@ -2,7 +2,6 @@ import { Suspense } from 'react';
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 
 import { BackButton } from '@/components/ui/back-button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -29,6 +28,7 @@ import {
 import { buildStatementList } from '@/server/settlements/statement-view';
 import type { SettlementStatementList } from '@/server/settlements/types';
 
+import { AdminMissing } from '../../../missing';
 import { ESTIMATE_MARK, SETTLEMENT_KIND_LABELS, statementHref } from '../../format';
 import { HoldAction } from '../../hold-actions';
 import { HoldList } from '../../hold-list';
@@ -63,11 +63,12 @@ export default function AdminShopSettlementsPage({ params }: { params: Params })
 
 async function ShopSettlements({ params }: { params: Params }) {
   const admin = await ensureAdminPage();
+  const missing = <AdminMissing kind="settlement" heading="샵 정산" />;
   const { shopId } = await params;
-  if (!isUuid(shopId)) notFound();
+  if (!isUuid(shopId)) return missing;
   const db = getDb();
   const shop = await selectShopName(db, shopId);
-  if (!shop) notFound();
+  if (!shop) return missing;
   await recordAdminAccess(admin.userId, {
     action: 'view',
     targetType: 'shop',

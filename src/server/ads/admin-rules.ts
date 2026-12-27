@@ -13,7 +13,8 @@ import {
 } from '@/server/policy/ads';
 
 import { AD_DESCRIPTION_PLACEMENTS, type AdInputProblem, type AdState } from './admin-labels';
-import { isAdLive, isSafeAdLink } from './rules';
+import { isSafeAdLink } from './link';
+import { isAdLive } from './rules';
 
 /** 지금 그 광고의 상태. 꺼 두었으면 기간과 상관없이 꺼짐 */
 export function adStateOf(

@@ -1,6 +1,7 @@
 // 이벤트별 알림 (연결 #12, #131). 서버에서만 부른다. 문구와 눌렀을 때 열 주소는 #131 표와 같다.
 // 매물·예약 알림은 그 매물의 디자이너·원장님·매니저에게(notifyShop, S-415 연결 35), 정산·심사·게시 멈춤·계정 알림은 원장님에게만(notify) 보낸다.
 // 응답을 보낸 뒤 보내서 결제·취소를 늦추지 않고, 실패해도 결제·취소 결과는 그대로다.
+// 예약 확정·취소 알림은 보내기 전에 서버가 멈춰도 예약 작업이 찾아서 보낸다(missed-booking-alerts.ts, #1023 서-13). 그래서 send…(기다릴 수 있음)와 notify…(응답 뒤)로 나눴다.
 
 import 'server-only';
 
@@ -37,6 +38,7 @@ import { bookingCutoff } from '@/server/policy/slot-time';
 import { INQUIRY_CATEGORY_LABELS } from '@/server/inquiries/rules';
 import { readReleasedKeptSlots } from '@/server/slot-windows/store';
 
+import { BOOKING_EVENTS, bookingAlertKey } from './booking-alert-keys';
 import { notify } from './notify';
 import { notifyShop } from './notify-shop';
 import { readWindowDesignerIds } from './shop-recipients';
@@ -89,33 +91,36 @@ async function readReservationAlert(db: Db, reservationId: string) {
 export const KEPT_SLOT_RESERVED_NOTE = '마감 전에 결제를 시작한 손님이에요';
 
 /** 결제가 확정됐을 때 고객과 원장님에게(C-602, S-404). 결제 확인·웹훅·정리 작업이 같은 예약으로 불러도 한 번만 간다 */
+export async function sendReservationConfirmed(db: Db, reservationId: string): Promise<void> {
+  const event = BOOKING_EVENTS.confirmed;
+  const alert = await readReservationAlert(db, reservationId);
+  if (!alert) return;
+  const when = formatKst(alert.startAt);
+  await Promise.all([
+    notify(db, {
+      userId: alert.customerUserId,
+      accountType: 'customer',
+      event,
+      dedupeKey: bookingAlertKey(event, 'customer', reservationId),
+      title: '예약이 확정됐어요',
+      body: `${alert.shopName} · ${when}`,
+      url: `/reservations/${reservationId}`,
+    }),
+    notifyShop(db, slotTarget(alert), {
+      event,
+      dedupeKey: bookingAlertKey(event, 'owner', reservationId),
+      title: '새 예약이 들어왔어요',
+      body: alert.windowClosed
+        ? `${alert.menuName} · ${when} · ${KEPT_SLOT_RESERVED_NOTE}`
+        : `${alert.menuName} · ${when}`,
+      url: `/owner/reservations/${reservationId}`,
+    }),
+  ]);
+}
+
+/** 결제를 확정한 서버 함수가 부른다. 응답을 보낸 뒤 확정 알림을 보낸다 */
 export function notifyReservationConfirmed(db: Db, reservationId: string) {
-  const event = 'reservation.confirmed';
-  sendAfterResponse(event, async () => {
-    const alert = await readReservationAlert(db, reservationId);
-    if (!alert) return;
-    const when = formatKst(alert.startAt);
-    await Promise.all([
-      notify(db, {
-        userId: alert.customerUserId,
-        accountType: 'customer',
-        event,
-        dedupeKey: `${event}:customer:${reservationId}`,
-        title: '예약이 확정됐어요',
-        body: `${alert.shopName} · ${when}`,
-        url: `/reservations/${reservationId}`,
-      }),
-      notifyShop(db, slotTarget(alert), {
-        event,
-        dedupeKey: `${event}:owner:${reservationId}`,
-        title: '새 예약이 들어왔어요',
-        body: alert.windowClosed
-          ? `${alert.menuName} · ${when} · ${KEPT_SLOT_RESERVED_NOTE}`
-          : `${alert.menuName} · ${when}`,
-        url: `/owner/reservations/${reservationId}`,
-      }),
-    ]);
-  });
+  sendAfterResponse(BOOKING_EVENTS.confirmed, () => sendReservationConfirmed(db, reservationId));
 }
 
 /**
@@ -145,80 +150,98 @@ export function notifyKeptWindowSlotsReleased(db: Db, slotIds: readonly string[]
 export type CancelledBy = 'customer' | 'admin';
 
 /**
- * 예약 취소가 끝났을 때(S-400, S-408). 취소를 끝낸 쪽만 부르므로 한 번만 간다.
+ * 예약 취소가 끝났을 때(S-400, S-408). 여러 번 불러도 예약마다 한 번만 간다.
  * - 원장님: 시작까지 20분 넘게 남았으면 같은 조건의 매물 재등록 화면(연결 #14, #132)으로, 20분 이하로 남았거나 시작이 지났으면
  *   재등록할 수 없어서 "예약이 취소됐어요"만 보내고 예약 상세로 간다(재등록 화면과 같은 기준 bookingCutoff, #293·#931)
  * - 고객: 운영자 취소일 때만. 같은 결제가 두 번 됐거나 앱 취소가 실패해서 운영자가 정리하면 고객이 모를 수 있다(11/10 nnoinn #293).
  *   고객이 직접 한 취소는 화면에서 결과를 봤으므로 보내지 않는다
  */
+export async function sendReservationCancelled(
+  db: Db,
+  reservationId: string,
+  { by, now }: { by: CancelledBy; now: Date },
+): Promise<void> {
+  const event = BOOKING_EVENTS.cancelled;
+  const alert = await readReservationAlert(db, reservationId);
+  if (!alert) return;
+  const canRelist = alert.startAt.getTime() > bookingCutoff(now).getTime();
+  const ownerAlert = canRelist
+    ? {
+        title: '예약 건이 취소되었습니다',
+        body: '동일한 매물을 재등록하시겠습니까?',
+        url: `/owner/slots/${alert.slotId}/relist`,
+      }
+    : {
+        title: '예약이 취소됐어요',
+        body: `${alert.menuName} · ${formatKst(alert.startAt)}`,
+        url: `/owner/reservations/${reservationId}`,
+      };
+  await Promise.all([
+    notifyShop(db, slotTarget(alert), {
+      event,
+      dedupeKey: bookingAlertKey(event, 'owner', reservationId),
+      ...ownerAlert,
+    }),
+    by === 'admin'
+      ? notify(db, {
+          userId: alert.customerUserId,
+          accountType: 'customer',
+          event,
+          dedupeKey: bookingAlertKey(event, 'customer', reservationId),
+          title: '예약이 취소됐어요',
+          body: '환불 내용은 예약 상세에서 확인해 주세요',
+          url: `/reservations/${reservationId}`,
+        })
+      : null,
+  ]);
+}
+
+/** 취소를 끝낸 서버 함수가 부른다. 응답을 보낸 뒤 취소 알림을 보낸다 */
 export function notifyReservationCancelled(
   db: Db,
   reservationId: string,
   { by, now }: { by: CancelledBy; now: Date },
 ) {
-  const event = 'reservation.cancelled';
-  sendAfterResponse(event, async () => {
-    const alert = await readReservationAlert(db, reservationId);
-    if (!alert) return;
-    const canRelist = alert.startAt.getTime() > bookingCutoff(now).getTime();
-    const ownerAlert = canRelist
-      ? {
-          title: '예약 건이 취소되었습니다',
-          body: '동일한 매물을 재등록하시겠습니까?',
-          url: `/owner/slots/${alert.slotId}/relist`,
-        }
-      : {
-          title: '예약이 취소됐어요',
-          body: `${alert.menuName} · ${formatKst(alert.startAt)}`,
-          url: `/owner/reservations/${reservationId}`,
-        };
-    await Promise.all([
-      notifyShop(db, slotTarget(alert), {
-        event,
-        dedupeKey: `${event}:owner:${reservationId}`,
-        ...ownerAlert,
-      }),
-      by === 'admin'
-        ? notify(db, {
-            userId: alert.customerUserId,
-            accountType: 'customer',
-            event,
-            dedupeKey: `${event}:customer:${reservationId}`,
-            title: '예약이 취소됐어요',
-            body: '환불 내용은 예약 상세에서 확인해 주세요',
-            url: `/reservations/${reservationId}`,
-          })
-        : null,
-    ]);
-  });
+  sendAfterResponse(BOOKING_EVENTS.cancelled, () =>
+    sendReservationCancelled(db, reservationId, { by, now }),
+  );
 }
 
 /**
  * 원장님 귀책 취소가 끝났을 때 손님에게(X-207, S-409, #419, 11/15 nnoinn 문구). 결제한 금액 전부와 보상 쿠폰, 쓴 쿠폰을 돌려줬으면 그것도 알린다.
- * 원장님 사정이라 원장님에게 재등록 안내(S-400)는 보내지 않는다. 취소를 끝낸 쪽만 부르므로 한 번만 간다
+ * 원장님 사정이라 원장님에게 재등록 안내(S-400)는 보내지 않는다. 여러 번 불러도 예약마다 한 번만 간다
  */
+export async function sendOwnerFaultCancelled(
+  db: Db,
+  reservationId: string,
+  { couponReturned }: { couponReturned: boolean },
+): Promise<void> {
+  const event = BOOKING_EVENTS.ownerFaultCancelled;
+  const alert = await readReservationAlert(db, reservationId);
+  if (!alert) return;
+  const coupon = `${OWNER_FAULT_COUPON_AMOUNT.toLocaleString('ko-KR')}원 쿠폰`;
+  await notify(db, {
+    userId: alert.customerUserId,
+    accountType: 'customer',
+    event,
+    dedupeKey: bookingAlertKey(event, 'customer', reservationId),
+    title: '원장님 사정으로 예약이 취소됐어요',
+    body: couponReturned
+      ? `결제한 금액을 모두 돌려드리고 ${coupon}을 드렸어요. 사용하신 쿠폰도 돌려드렸어요`
+      : `결제한 금액을 모두 돌려드리고 ${coupon}을 드렸어요`,
+    url: `/reservations/${reservationId}`,
+  });
+}
+
+/** 원장님 귀책 취소를 끝낸 서버 함수가 부른다. 응답을 보낸 뒤 손님에게 알린다 */
 export function notifyOwnerFaultCancelled(
   db: Db,
   reservationId: string,
   { couponReturned }: { couponReturned: boolean },
 ) {
-  const event = 'reservation.owner_fault_cancelled';
-  sendAfterResponse(event, async () => {
-    const alert = await readReservationAlert(db, reservationId);
-    if (!alert) return;
-    const coupon = `${OWNER_FAULT_COUPON_AMOUNT.toLocaleString('ko-KR')}원 쿠폰`;
-    await notify(db, {
-      userId: alert.customerUserId,
-      accountType: 'customer',
-      event,
-      dedupeKey: `${event}:customer:${reservationId}`,
-      title: '원장님 사정으로 예약이 취소됐어요',
-      body: couponReturned
-        ? `결제한 금액을 모두 돌려드리고 ${coupon}을 드렸어요. 사용하신 쿠폰도 돌려드렸어요`
-        : `결제한 금액을 모두 돌려드리고 ${coupon}을 드렸어요`,
-      url: `/reservations/${reservationId}`,
-    });
-  });
+  sendAfterResponse(BOOKING_EVENTS.ownerFaultCancelled, () =>
+    sendOwnerFaultCancelled(db, reservationId, { couponReturned }),
+  );
 }
 
 /** 예약 무효 손님 알림의 본문(A-108, #423 승인 문구, 11/17 nnoinn "사용하신"). 돌려준 돈이 없으면(이미 다 돌려줬거나 쿠폰으로 0원 결제) 금액은 말하지 않는다 */
@@ -234,41 +257,50 @@ export function voidedCustomerBody(refundAmount: number, couponReturned: boolean
 
 /**
  * 운영자가 예약을 무효로 처리했을 때 손님과 원장님에게(A-108, #423, 11/15 nnoinn 문구). 무효는 원장님 요청으로만 하므로 원장님에게는
- * 요청을 처리했다고 알리고, 재등록 안내(S-400)는 보내지 않는다. 무효를 끝낸 쪽만 부르므로 한 번만 간다
+ * 요청을 처리했다고 알리고, 재등록 안내(S-400)는 보내지 않는다. 여러 번 불러도 예약마다 한 번만 간다
  */
+export async function sendReservationVoided(
+  db: Db,
+  reservationId: string,
+  { refundAmount, couponReturned }: { refundAmount: number; couponReturned: boolean },
+): Promise<void> {
+  const event = BOOKING_EVENTS.voided;
+  const alert = await readReservationAlert(db, reservationId);
+  if (!alert) return;
+  await Promise.all([
+    notify(db, {
+      userId: alert.customerUserId,
+      accountType: 'customer',
+      event,
+      dedupeKey: bookingAlertKey(event, 'customer', reservationId),
+      title: '예약이 무효 처리됐어요',
+      body: voidedCustomerBody(refundAmount, couponReturned),
+      url: `/reservations/${reservationId}`,
+    }),
+    notifyShop(db, slotTarget(alert), {
+      event,
+      dedupeKey: bookingAlertKey(event, 'owner', reservationId),
+      title: '요청하신 예약 무효를 처리했어요',
+      body: `예약번호 ${formatReservationCode(alert.code)} · 정산에서 빠져요`,
+      // 무효는 원장님이 요청한다. 서브관리자는 요청한 사람이 아니고 정산을 보지 않는다
+      staff: {
+        title: '예약이 무효 처리됐어요',
+        body: `예약번호 ${formatReservationCode(alert.code)}`,
+      },
+      url: `/owner/reservations/${reservationId}`,
+    }),
+  ]);
+}
+
+/** 무효를 끝낸 서버 함수가 부른다. 응답을 보낸 뒤 손님과 원장님에게 알린다 */
 export function notifyReservationVoided(
   db: Db,
   reservationId: string,
   { refundAmount, couponReturned }: { refundAmount: number; couponReturned: boolean },
 ) {
-  const event = 'reservation.voided';
-  sendAfterResponse(event, async () => {
-    const alert = await readReservationAlert(db, reservationId);
-    if (!alert) return;
-    await Promise.all([
-      notify(db, {
-        userId: alert.customerUserId,
-        accountType: 'customer',
-        event,
-        dedupeKey: `${event}:customer:${reservationId}`,
-        title: '예약이 무효 처리됐어요',
-        body: voidedCustomerBody(refundAmount, couponReturned),
-        url: `/reservations/${reservationId}`,
-      }),
-      notifyShop(db, slotTarget(alert), {
-        event,
-        dedupeKey: `${event}:owner:${reservationId}`,
-        title: '요청하신 예약 무효를 처리했어요',
-        body: `예약번호 ${formatReservationCode(alert.code)} · 정산에서 빠져요`,
-        // 무효는 원장님이 요청한다. 서브관리자는 요청한 사람이 아니고 정산을 보지 않는다
-        staff: {
-          title: '예약이 무효 처리됐어요',
-          body: `예약번호 ${formatReservationCode(alert.code)}`,
-        },
-        url: `/owner/reservations/${reservationId}`,
-      }),
-    ]);
-  });
+  sendAfterResponse(BOOKING_EVENTS.voided, () =>
+    sendReservationVoided(db, reservationId, { refundAmount, couponReturned }),
+  );
 }
 
 /**
@@ -627,25 +659,30 @@ export function notifyNoShowReversed(db: Db, reservationId: string) {
 }
 
 /** 확정하지 못한 결제를 자동 취소했을 때 고객에게(C-406, W12). 예약이 없는 주문이라 내 예약 목록으로 간다 */
-export function notifyPaymentAutoCancelled(db: Db, orderId: string) {
-  const event = 'payment.auto_cancelled';
-  sendAfterResponse(event, async () => {
-    const [row] = await db
-      .select({ customerUserId: customers.userId })
-      .from(orders)
-      .innerJoin(customers, eq(customers.id, orders.customerId))
-      .where(eq(orders.id, orderId));
-    if (!row) return;
-    await notify(db, {
-      userId: row.customerUserId,
-      accountType: 'customer',
-      event,
-      dedupeKey: `${event}:customer:${orderId}`,
-      title: '결제가 취소됐어요',
-      body: '결제가 취소되고 전액 환불돼요',
-      url: '/reservations',
-    });
+export async function sendPaymentAutoCancelled(db: Db, orderId: string): Promise<void> {
+  const event = BOOKING_EVENTS.paymentAutoCancelled;
+  const [row] = await db
+    .select({ customerUserId: customers.userId })
+    .from(orders)
+    .innerJoin(customers, eq(customers.id, orders.customerId))
+    .where(eq(orders.id, orderId));
+  if (!row) return;
+  await notify(db, {
+    userId: row.customerUserId,
+    accountType: 'customer',
+    event,
+    dedupeKey: bookingAlertKey(event, 'customer', orderId),
+    title: '결제가 취소됐어요',
+    body: '결제가 취소되고 전액 환불돼요',
+    url: '/reservations',
   });
+}
+
+/** 자동 취소를 기록한 서버 함수가 부른다. 응답을 보낸 뒤 고객에게 알린다 */
+export function notifyPaymentAutoCancelled(db: Db, orderId: string) {
+  sendAfterResponse(BOOKING_EVENTS.paymentAutoCancelled, () =>
+    sendPaymentAutoCancelled(db, orderId),
+  );
 }
 
 const SHOP_REVIEW_ALERTS = {

@@ -184,7 +184,7 @@ describeDb('합의 후 취소 예약 값 읽기 (실제 DB)', () => {
     });
   });
 
-  it('정리 작업: 만료 시각이 지난 요청은 만료로(바꾼 요청을 돌려준다), 예약이 바뀐 요청은 끝남으로', async () => {
+  it('정리 작업: 만료 시각이 지난 요청은 만료로(바꾼 요청을 돌려준다), 예약이 바뀐 요청은 기한이 지났어도 끝남으로', async () => {
     await withRollback(async (tx) => {
       const db = tx as unknown as Db;
       const shop = await createTestShop(tx, { status: 'approved' });
@@ -205,6 +205,23 @@ describeDb('합의 후 취소 예약 값 읽기 (실제 DB)', () => {
         '12:00',
         'confirmed',
       );
+      // 손님이 직접 취소한 것과 답 기한이 같은 5분 안에 지난 예약(#1023 서-14)
+      const changedAndDue = await createTestReservation(
+        tx,
+        shop,
+        customerId,
+        '13:00',
+        '14:00',
+        'cancelled',
+      );
+      const both = await insertAgreedCancelRequest(db, {
+        reservationId: changedAndDue.reservation.id,
+        requestedBy: shop.createdBy,
+        reason: 'style_mismatch',
+        reasonText: null,
+        requestedAt: new Date(NOW.getTime() - 24 * HOUR),
+        expiresAt: NOW,
+      });
       const due = await insertAgreedCancelRequest(db, {
         reservationId: expiring.reservation.id,
         requestedBy: shop.createdBy,
@@ -232,7 +249,12 @@ describeDb('합의 후 취소 예약 값 읽기 (실제 DB)', () => {
         reservationId: expiring.reservation.id,
       });
       expect(expired.map((item) => item.requestId)).not.toContain(live.requestId);
-      expect(await closeChangedRequests(db, { now: NOW })).toBeGreaterThanOrEqual(1);
+      expect(expired.map((item) => item.requestId)).not.toContain(both.requestId);
+      expect(await closeChangedRequests(db, { now: NOW })).toBeGreaterThanOrEqual(2);
+      expect(await readLatestAgreedCancelRequest(db, changedAndDue.reservation.id)).toMatchObject({
+        status: 'closed',
+        respondedAt: NOW,
+      });
       expect(await readLatestAgreedCancelRequest(db, changed.reservation.id)).toMatchObject({
         status: 'closed',
         respondedAt: NOW,

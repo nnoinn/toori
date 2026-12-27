@@ -241,3 +241,12 @@ export function ownerFaultFailIsFinal(code: string): boolean {
   ];
   return (final as string[]).includes(code);
 }
+
+/**
+ * 취소가 막혔을 때 창을 닫으면 예약 상세를 다시 읽을지: 그 사이 시작됐거나 취소됐거나(손님 취소 등), 다른 취소가 끝나 가는 경우.
+ * 창이 열린 동안에는 다시 읽지 않는다: 창의 이유는 그대로인데 고르기 창의 잠금 문구만 "서비스가 시작된 예약"으로 바뀌어 서로 어긋난다
+ */
+export function ownerFaultFailShowsNewState(code: string): boolean {
+  const stale: RefundErrorCode[] = ['ALREADY_STARTED', 'ALREADY_CANCELLED', 'CANCEL_FINISHING'];
+  return (stale as string[]).includes(code);
+}

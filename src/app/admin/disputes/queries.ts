@@ -5,7 +5,7 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, ilike, min, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, min, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import type { getDb } from '@/db';
@@ -25,13 +25,8 @@ import {
 } from '@/db/schema';
 import { optionRejectedAt } from '@/server/refunds/option-refund-conditions';
 
-import {
-  ADMIN_PAGE_SIZE,
-  containsPattern,
-  type PageResult,
-  reservationCodePattern,
-  toPage,
-} from '../lookup';
+import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
+import { reservationCodeMatches, searchCondition, textMatches } from '../search-condition';
 import { defaultDisputeSort, type DisputeFilter, type DisputeSort } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -65,17 +60,12 @@ export async function selectDisputes(
   db: DbReader,
   input: { filter: DisputeFilter; query: string; sort?: DisputeSort; page?: number },
 ): Promise<PageResult<DisputeRow>> {
-  const pattern = containsPattern(input.query);
   const where = and(
     input.filter === 'all' ? undefined : eq(disputes.status, input.filter),
-    input.query
-      ? or(
-          ilike(reservations.code, reservationCodePattern(input.query)),
-          ilike(shops.name, pattern),
-          ilike(customers.name, pattern),
-          ilike(customers.nickname, pattern),
-        )
-      : undefined,
+    searchCondition(input.query, {
+      word: (term) => textMatches(term, shops.name, customers.name, customers.nickname),
+      number: reservationCodeMatches(reservations.code),
+    }),
   );
   const [{ total }] = await db
     .select({ total: count() })

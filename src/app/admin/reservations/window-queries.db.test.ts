@@ -1,7 +1,8 @@
 // 운영자 매물·예약 화면 [시간대 매물] 탭 조회와 시간대 매물 상세(#567)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
-// 샵 이름으로 찾기, 지금 시각으로 나눈 상태 거르기, 시간대마다 서비스 수·예약된 칸·결제 중 칸, 다 참(windowStatus)을 본다.
+// 샵 이름과 담긴 서비스로 찾기, 지금 시각으로 나눈 상태 거르기, 시간대마다 서비스 수·예약된 칸·결제 중 칸, 다 참(windowStatus)을 본다.
 // 상세는 시간대 내용·서비스·손님이 만든 칸과 그 예약·이 시간대의 운영자 처리 기록을 본다.
 
+import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import {
@@ -303,6 +304,29 @@ describeDb('운영자 시간대 매물 목록 (실제 DB)', () => {
         holdingCount: 0,
       });
       expect(everyone.some((row) => row.windowId === ids.full)).toBe(true);
+    });
+  });
+
+  it('담긴 서비스로도 찾는다. 띄어쓰기를 보지 않고 낱말마다 샵 이름이나 서비스에 맞으면 되며, 바꿔 부르는 말도 찾는다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const { name, ids } = await seedWindows(tx);
+      const key = name.slice(-8);
+      const found = async (query: string) =>
+        (await selectAdminWindows(tx, { filter: 'all', query, now: NOW })).rows.map(
+          (row) => row.windowId,
+        );
+      const mine = [ids.closed, ids.scheduled, ids.full, ids.ended];
+      expect(await found(name.replaceAll(' ', ''))).toEqual(mine);
+      // 서비스가 여럿이어도 시간대는 한 번만 나온다
+      expect(await found(`${key} 컷`)).toEqual(mine);
+      expect(await found(`${key} 염색`)).toEqual([]);
+
+      await tx
+        .update(slotWindowMenus)
+        .set({ serviceType: 'color', menuName: '전체 톤 다운' })
+        .where(eq(slotWindowMenus.windowId, ids.full));
+      expect(await found(`${key} 염색`)).toEqual([ids.full]);
+      expect(await found(`${key} 톤다운`)).toEqual([ids.full]);
     });
   });
 

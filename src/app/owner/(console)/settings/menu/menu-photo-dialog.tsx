@@ -31,6 +31,7 @@ import {
   formatPriceInput,
   MENU_DURATION_OPTIONS,
   MENU_LIMITS,
+  MENU_RESULT_UNKNOWN,
   type MenuDesignerChoice,
   type MenuField,
   type MenuFieldErrors,
@@ -38,6 +39,7 @@ import {
 } from './menu';
 import { ExtraOptionsField } from './extra-options-field';
 import {
+  changeDraftRow,
   draftCheckText,
   DRAFT_NO_DURATION,
   type MenuDraftInput,
@@ -164,7 +166,7 @@ export function MenuPhotoDialog({
 
   function updateRow(key: string, patch: Partial<MenuDraftInput>) {
     setRows((prev) =>
-      prev.map((row) => (row.key === key ? { ...row, input: { ...row.input, ...patch } } : row)),
+      prev.map((row) => (row.key === key ? changeDraftRow(category, row, patch) : row)),
     );
   }
 
@@ -198,14 +200,18 @@ export function MenuPhotoDialog({
     setRowErrors({});
     setFormError(null);
     startSaving(async () => {
-      const result = await saveMenus(shopId, inputs);
-      if (result.ok) {
-        closed.current = true;
-        onClose();
-        return;
+      try {
+        const result = await saveMenus(shopId, inputs);
+        if (result.ok) {
+          closed.current = true;
+          onClose();
+          return;
+        }
+        showErrors(included, result.error.rowErrors ?? []);
+        setFormError(result.error.message);
+      } catch {
+        setFormError(MENU_RESULT_UNKNOWN.add);
       }
-      showErrors(included, result.error.rowErrors ?? []);
-      setFormError(result.error.message);
     });
   }
 
@@ -497,7 +503,8 @@ function DraftRow({
             onChange={(event) => onChange({ serviceType: event.target.value })}
             className={NATIVE_SELECT_CLASS}
           >
-            <option value="">고르기</option>
+            {/* 이름을 못 읽은 줄만 비어 있다. 이름을 적으면 종류가 저절로 정해진다 */}
+            {row.input.serviceType === '' ? <option value="">고르기</option> : null}
             {serviceTypesOf(category).map((type) => (
               <option key={type.key} value={type.key}>
                 {type.label}

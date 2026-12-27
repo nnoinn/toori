@@ -45,11 +45,11 @@ beforeEach(() => {
 });
 
 describe('sweepAgreedCancelRequests', () => {
-  it('만료로 바꾼 요청마다 원장님에게 만료 알림, 예약이 바뀐 요청은 끝남(알림 없음)', async () => {
+  it('예약이 바뀐 요청부터 끝내고(알림 없음), 만료로 바꾼 요청마다 원장님에게 만료 알림', async () => {
     expect(await sweepAgreedCancelRequests(db, NOW)).toEqual({ expired: 2, closed: 3, failed: 0 });
     expect(state.calls).toEqual([
-      ['expire', { now: NOW, limit: 200 }],
       ['close', { now: NOW }],
+      ['expire', { now: NOW, limit: 200 }],
     ]);
     expect(state.sent).toEqual([
       { requestId: 'request-1', reservationId: 'reservation-1', result: 'expired' },

@@ -7,6 +7,7 @@ import { formatWon } from '@/lib/format';
 import { formatKstDateTime } from '@/lib/time';
 
 import {
+  couponLastDay,
   COUPON_STATE_LABELS,
   type CouponState,
   type CustomerCouponView,
@@ -94,7 +95,7 @@ function CouponItem({ coupon }: { coupon: CustomerCouponView }) {
         </span>
       </p>
       <p className="text-muted-foreground">
-        {formatKstDateTime(coupon.issuedAt)} 받음 · {formatKstDateTime(coupon.expiresAt)}까지
+        {formatKstDateTime(coupon.issuedAt)} 받음 · {couponLastDay(coupon.expiresAt)}까지
       </p>
       {coupon.usedOn ? (
         <p>

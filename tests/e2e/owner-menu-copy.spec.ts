@@ -8,7 +8,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 // 메뉴의 디자이너·추가 요금 옵션을 매물에 복사하기(#23 원장님 E2E 14번 흐름, S-106·S-110·S-111 ①·S-414).
 // 디자이너가 없으면 메뉴 창에서 설정 > 디자이너로 먼저 보내고(DESIGNER-07, #933), 디자이너를 더한 뒤에는 목록에서 골라 저장한다.
 // 옵션(하나만 고르기 묶음 포함)은 같은 묶음 줄을 붙여 저장하고(MENU-03·04, DESIGNER-13), 그 메뉴로 매물을 올리면 디자이너 이름과 옵션(id까지)을 매물에 복사한다.
-// 메뉴를 고쳐도 올린 매물은 그대로다(SLOT-13·14).
+// 메뉴를 고쳐도 올린 매물은 그대로다(SLOT-13·14). 서비스 종류는 이름으로 저절로 정하고 [바꾸기]로만 고른다(MENU-12).
 // 매물이 없는 시드 원장님 L(샘플 헤어 정왕, scripts/seed-data.mjs)에서 본다. 시흥시 샵이라 고객 화면에 나오지 않는다.
 // 메뉴 "커트"(디자이너 정하지 않음) 하나, 디자이너 없음(1인 샵), 월요일 휴무, 화~토 10:00~20:00, 일 10:00~19:00.
 // 샵 L은 주간 권유·튜토리얼·부분 마감 E2E도 쓴다. E2E는 하나씩 차례로 돌고(playwright.config.ts workers 1),
@@ -23,6 +23,7 @@ const DESIGNER_EDITED = '지수 실장';
 type ExtraOption = { id: string; name: string; amount: number; group?: string };
 type MenuRow = {
   id: string;
+  serviceType: string;
   designerName: string | null;
   designerId: string | null;
   extraOptions: ExtraOption[];
@@ -85,12 +86,27 @@ test('메뉴에서 정한 디자이너와 추가 요금 옵션은 매물을 올�
   await expect(page.getByRole('heading', { name: '디자이너', exact: true })).toBeVisible();
 
   // 디자이너 두 명을 더한다(더하는 화면은 owner-designers.spec.ts가 본다). 이제 메뉴 창에 고르는 칸이 있다.
-  // [메뉴 추가]: 펌, 이름, 디자이너, 정가, 2시간, 옵션 3줄
+  // [메뉴 추가]: 이름, 서비스 종류 바꾸기, 디자이너, 정가, 2시간, 옵션 3줄
   await addDesigners(shopId, [DESIGNER, DESIGNER_EDITED]);
   await page.goto('/owner/settings/menu');
   await page.getByRole('button', { name: '메뉴 추가', exact: true }).click();
-  // 서비스 종류 칩은 글자를 누른다(라디오는 화면 읽기용으로 숨겨 두었다)
-  await dialog.getByRole('group', { name: '서비스 종류' }).getByText('펌', { exact: true }).click();
+  // 서비스 종류는 고르지 않는다. 이름을 적으면 아래에 저절로 정한 종류가 보이고 이름을 따라 바뀐다(MENU-12)
+  const typeLine = dialog.getByText(/^종류: /);
+  await expect(typeLine).toHaveCount(0);
+  await expect(dialog.getByRole('group', { name: '서비스 종류' })).toHaveCount(0);
+  await dialog.getByLabel('서비스 이름').fill('뿌리 염색');
+  await expect(typeLine).toHaveText('종류: 염색');
+  await dialog.getByLabel('서비스 이름').fill(MENU_NAME);
+  await expect(typeLine).toHaveText('종류: 펌');
+  // [바꾸기]로 고르면 그 뒤에 이름을 고쳐도 고른 종류 그대로다. 칩은 글자를 누른다(라디오는 화면 읽기용으로 숨겨 두었다)
+  await dialog.getByRole('button', { name: '서비스 종류 바꾸기' }).click();
+  await dialog
+    .getByRole('group', { name: '서비스 종류' })
+    .getByText('클리닉', { exact: true })
+    .click();
+  await expect(typeLine).toHaveText('종류: 클리닉');
+  await dialog.getByLabel('서비스 이름').fill('뿌리 염색');
+  await expect(typeLine).toHaveText('종류: 클리닉');
   await dialog.getByLabel('서비스 이름').fill(MENU_NAME);
   const pickNew = dialog.getByLabel('디자이너', { exact: true });
   await expect(pickNew.getByRole('option')).toHaveText(['정하지 않음', DESIGNER, DESIGNER_EDITED]);
@@ -130,6 +146,7 @@ test('메뉴에서 정한 디자이너와 추가 요금 옵션은 매물을 올�
   // 고른 디자이너의 이름과 id를 같이 저장하고, 옵션은 같은 묶음 줄을 붙여(어깨 아래·가슴 아래, 클리닉 추가) 새 id로 저장한다
   const menu = await menuOf(shopId);
   expect(menu, '더한 메뉴').not.toBeNull();
+  expect(menu!.serviceType, '[바꾸기]로 고른 종류').toBe('clinic');
   expect(menu!.designerName).toBe(DESIGNER);
   expect(menu!.designerId, '메뉴 창에서 고른 디자이너').toBe(await designerIdOf(shopId, DESIGNER));
   expect(menu!.extraOptions).toEqual([
@@ -190,6 +207,7 @@ test('메뉴에서 정한 디자이너와 추가 요금 옵션은 매물을 올�
   const editDialog = page.getByRole('dialog', { name: '메뉴 수정' });
   await expect(editDialog.getByText('고쳐도 이미 올린 매물은 그대로예요')).toBeVisible();
   await expect(editDialog.getByLabel('옵션 3 이름')).toHaveValue('클리닉 추가');
+  await expect(editDialog.getByText(/^종류: /)).toHaveText('종류: 클리닉');
   const designerSelect = editDialog.getByLabel('디자이너', { exact: true });
   await expect(designerSelect.locator('option:checked')).toHaveText(DESIGNER);
   await designerSelect.selectOption({ label: DESIGNER_EDITED });
@@ -204,6 +222,7 @@ test('메뉴에서 정한 디자이너와 추가 요금 옵션은 매물을 올�
   const edited = await menuOf(shopId);
   expect(edited).toEqual({
     id: menu!.id,
+    serviceType: 'clinic',
     designerName: DESIGNER_EDITED,
     designerId: await designerIdOf(shopId, DESIGNER_EDITED),
     extraOptions: [{ ...menu!.extraOptions[0], amount: 12000 }, menu!.extraOptions[1]],
@@ -256,8 +275,8 @@ async function markToursSeen(context: BrowserContext, shopId: string) {
 async function menuOf(shopId: string): Promise<MenuRow | null> {
   return withDb(async (sql) => {
     const rows = await sql<MenuRow[]>`
-      select id, designer_name as "designerName", designer_id as "designerId",
-        extra_options as "extraOptions"
+      select id, service_type as "serviceType", designer_name as "designerName",
+        designer_id as "designerId", extra_options as "extraOptions"
       from menus
       where shop_id = ${shopId} and name = ${MENU_NAME}`;
     expect(rows.length, '테스트가 더한 메뉴 수').toBeLessThanOrEqual(1);

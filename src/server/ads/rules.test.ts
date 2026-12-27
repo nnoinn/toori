@@ -12,7 +12,6 @@ import {
   adImageUrl,
   decideAdClick,
   isAdLive,
-  isSafeAdLink,
   normalizeImpressionIds,
 } from './rules';
 
@@ -40,22 +39,6 @@ describe('자리와 주소', () => {
   it('끝난 광고를 누르면 보낼 첫 화면: 고객 광고는 /, 원장님 광고는 /owner', () => {
     expect(adFallbackPath('customer')).toBe('/');
     expect(adFallbackPath('owner')).toBe('/owner');
-  });
-});
-
-describe('광고 주소로 보내도 되는지 (https만)', () => {
-  it.each([
-    ['https://example.com/event?x=1', true],
-    ['https://example.com', true],
-    ['http://example.com', false],
-    ['javascript:alert(1)', false],
-    ['//example.com', false],
-    ['/owner', false],
-    ['https://user:pass@example.com', false],
-    ['https://user@example.com', false],
-    ['아무 글', false],
-  ])('%s → %s', (url, expected) => {
-    expect(isSafeAdLink(url)).toBe(expected);
   });
 });
 

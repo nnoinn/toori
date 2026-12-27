@@ -2,9 +2,10 @@
 // 기댓값의 근거: docs/stage3-spec.md A-111(대상·사유·신고 수·처리 상태), #616(대상별로 묶고, 처리하면 그 대상의 확인 중 신고를
 // 모두 같은 상태로, 그 뒤 새 신고는 다시 확인 중)
 
+import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { reports, slots } from '@/db/schema';
+import { reports, shops, slots } from '@/db/schema';
 import { markReportsHandled } from '@/server/reports/admin-store';
 import { insertSlotWindows } from '@/server/slot-windows/store';
 
@@ -134,6 +135,32 @@ describeDb('운영자 신고 목록·처리 (실제 DB)', () => {
         [slot.id, null, 'fake_info', null],
         [null, null, 'fake_info', null],
       ]);
+    });
+  });
+
+  it('샵 이름과 메뉴(시간대 매물은 담긴 서비스)로 찾고, 탭마다 맞는 대상 수를 센다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const { shop, slot, window, handle } = await setup(tx);
+      const key = crypto.randomUUID().slice(0, 8);
+      await tx
+        .update(shops)
+        .set({ name: `신고 받은 ${key}` })
+        .where(eq(shops.id, shop.shopId));
+      const found = async (query: string, tab: 'open' | 'all' = 'open') => {
+        const total = await countReportTargets(tx, tab, query);
+        const { rows } = await selectReportTargets(tx, { tab, query, page: 1, total });
+        expect(rows, query).toHaveLength(total);
+        return rows.map((row) => row.slotId ?? row.windowId ?? row.shopId);
+      };
+      expect(await found(`신고받은${key}`)).toEqual([slot.id, window.id, shop.shopId]);
+      // 메뉴까지 적으면 그 메뉴의 매물과 그 서비스가 담긴 시간대만. '컷'은 '커트'를 찾는다
+      expect(await found(`${key} 컷`)).toEqual([slot.id, window.id]);
+      expect(await found(`${key} 염색`)).toEqual([]);
+
+      // 처리한 대상은 확인 중 탭에서 빠지고 모두 탭에는 남는다
+      await handle({ kind: 'slot', id: slot.id }, 'dismissed');
+      expect(await found(`${key} 커트`)).toEqual([window.id]);
+      expect(await found(`${key} 커트`, 'all')).toEqual([slot.id, window.id]);
     });
   });
 

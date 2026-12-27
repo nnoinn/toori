@@ -1,5 +1,5 @@
 // 예약 리마인드 (C-602, W17 ①), 합의 후 취소 요청 정리(X-208, #320), 답하지 않은 옵션 환불 신청을 운영자 확인으로 넘기기(S-111 ③, #825),
-// 이용 만족도 별점 묻기(C-508, #691), 방문 처리 알림·방문 처리를 하지 않은 예약 자동 처리(S-405 ②, #829).
+// 저장은 됐는데 보내지 못한 예약 확정·취소 알림 보내기(#1023 서-13), 이용 만족도 별점 묻기(C-508, #691), 방문 처리 알림·방문 처리를 하지 않은 예약 자동 처리(S-405 ②, #829).
 // 예약 작업(src/db/cron/reminders.sql)이 5분마다 부른다.
 // CRON_SECRET이 맞을 때만 실행한다. 합의 후 취소 정리·옵션 환불 넘기기·별점 묻기·방문 처리는 알림을 보내야 해서 같은 5분 작업에 붙였다(새 예약 작업 등록 없이).
 // 하나가 실패하거나 오래 걸려도 나머지는 하고, 하나라도 실패하면 실행 기록은 실패로 남는다(steps.ts, #1023 서-8).
@@ -18,7 +18,13 @@ import { readRecentRuns } from '@/server/cron/run-history';
 import { runCronJob } from '@/server/cron/run-job';
 import { runSteps } from '@/server/cron/steps';
 import type { RemindersSummary } from '@/server/cron/summaries';
-import { sendDueReminders, sendRatingPrompts } from '@/server/notifications';
+import {
+  drainPushQueue,
+  sendDueReminders,
+  sendMissedBookingAlerts,
+  sendRatingPrompts,
+} from '@/server/notifications';
+import { PUSH_QUEUE_CRON_SECONDS } from '@/server/policy/notifications';
 import {
   escalateDueOptionRefunds,
   sweepAgreedCancelRequests,
@@ -52,6 +58,7 @@ export async function POST(request: Request) {
 function runReminderSteps(db: ReturnType<typeof getDb>, now: Date): Promise<RemindersSummary> {
   // 답 기한이 지난 것을 정리하기 전에, 점검으로 막힌 시간만큼 기한을 늦춘다(A-117). 두 일이 같이 기다리고 한 번만 한다.
   // 늦추지 못했으면 두 일도 하지 않는다. 아직 답할 시간이 남은 요청을 끝내 버릴 수 있다
+  const started = performance.now();
   let synced: Promise<unknown> | undefined;
   const deadlinesSynced = () => (synced ??= syncAnswerDeadlines(db));
   return runSteps<RemindersSummary>({
@@ -64,6 +71,8 @@ function runReminderSteps(db: ReturnType<typeof getDb>, now: Date): Promise<Remi
       return escalateDueOptionRefunds(db, now);
     },
     autoVisits: () => autoRecordVisits(db, now),
+    // 확정·취소를 모르는 사람에게 먼저 알리고 리마인드를 보낸다. 점검으로 쉰 동안의 것도 보낸다
+    missedAlerts: () => sendMissedBookingAlerts(db, now),
     reminders: async () => {
       // 점검 중에 보낼 때가 지난 리마인드는 보내지 않는다(A-117)
       const missedUntil = lastPausedAt(await readRecentRuns(db, 'reminders', now));
@@ -71,5 +80,10 @@ function runReminderSteps(db: ReturnType<typeof getDb>, now: Date): Promise<Remi
     },
     ratingPrompts: () => sendRatingPrompts(db, now),
     visitPrompts: () => sendVisitPrompts(db, now),
+    // 여러 사람에게 보내는 알림의 남은 푸시. 많으면 오래 걸려서 맨 뒤에 하고, 다 못 보내면 다음 실행이 이어서 보낸다
+    pushQueue: () =>
+      drainPushQueue(db, now, {
+        hasTime: () => performance.now() - started < PUSH_QUEUE_CRON_SECONDS * 1000,
+      }),
   });
 }

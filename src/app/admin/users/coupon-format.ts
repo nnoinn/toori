@@ -3,6 +3,7 @@
 // 원장님 사정 취소·무효로 돌려받은 쿠폰은 쓴 주문이 비워져서 '쓸 수 있음'으로 돌아온다. 그때 쓴 예약은 '돌려받은 기록'으로 따로 보여 준다
 
 import type { CancelActor } from '@/db/schema/payments';
+import { kstDateKey } from '@/lib/time';
 import { COUPON_REASON_LABELS } from '@/server/accounts/history-texts';
 
 import type { CustomerCouponRow, CustomerCouponUse } from './coupon-queries';
@@ -25,6 +26,14 @@ export function couponState(
   if (coupon.usedOrderId !== null) return 'used';
   if (coupon.forfeitedAt !== null) return 'forfeited';
   return coupon.expiresAt.getTime() <= now.getTime() ? 'expired' : 'usable';
+}
+
+/**
+ * 쿠폰 기한: 쓸 수 있는 마지막 날만, 시각 없이. 예: "2027-02-18".
+ * 손님 쿠폰함(couponLastDayText)과 같은 날이 보인다. expiresAt은 "이 시각부터 쓸 수 없다"라서 1ms 전의 한국 날짜다
+ */
+export function couponLastDay(expiresAt: Date): string {
+  return kstDateKey(new Date(expiresAt.getTime() - 1));
 }
 
 /** 쓴 쿠폰을 돌려받은 이유. 돌려주는 곳은 원장님 사정 취소(X-207)와 무효(A-108) 둘뿐이다 */

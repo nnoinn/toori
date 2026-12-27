@@ -20,6 +20,7 @@ import {
   ownerFaultConfirmLabel,
   ownerFaultDoneText,
   ownerFaultFailIsFinal,
+  ownerFaultFailShowsNewState,
   ownerFaultLockNote,
   ownerFaultOutcomes,
 } from './cancel-request';
@@ -162,6 +163,16 @@ describe('원장님 사정으로 취소 (S-409)', () => {
     expect(ownerFaultFailIsFinal('CANCEL_FINISHING')).toBe(false);
     // 고르기 창에서 시작된 예약을 잠글 때도 서버와 같은 문구
     expect(CANCEL_METHODS.ownerFault.startedNote).toBe(REFUND_ERRORS.ALREADY_STARTED);
+  });
+
+  it('그 사이 시작됐거나 취소됐거나 취소 중이면 창을 닫을 때 예약 상세를 다시 읽고, 다른 실패는 문구만 보여준다', () => {
+    expect(ownerFaultFailShowsNewState('ALREADY_STARTED')).toBe(true);
+    expect(ownerFaultFailShowsNewState('ALREADY_CANCELLED')).toBe(true);
+    expect(ownerFaultFailShowsNewState('CANCEL_FINISHING')).toBe(true);
+    // 환불 실패는 예약이 그대로다
+    expect(ownerFaultFailShowsNewState('REFUND_FAILED')).toBe(false);
+    expect(ownerFaultFailShowsNewState('RESERVATION_NOT_FOUND')).toBe(false);
+    expect(ownerFaultFailShowsNewState('MAINTENANCE')).toBe(false);
   });
 });
 

@@ -61,7 +61,7 @@ async function noticeShop(
   if (shop === null) return inactiveShopFail('SHOP_NOT_FOUND');
   const notice = inactiveShopNoticeInput(shop.ownerId, text);
   // 특정 원장님 한 명(탈퇴했으면 없다)
-  const userIds = await selectTargetRecipients(db, notice, 1);
+  const userIds = await selectTargetRecipients(db, notice);
   if (userIds.length === 0) return inactiveShopFail('OWNER_NOT_FOUND');
 
   const sent = await deliverTargetNotification(db, { adminId, notice, userIds, sendId });

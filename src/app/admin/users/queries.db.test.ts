@@ -63,6 +63,33 @@ describeDb('회원 조회 (실제 DB)', () => {
     });
   });
 
+  it('고객과 원장님 이름은 띄어쓰기를 보지 않고, 낱말마다 다른 칸에 맞아도 찾는다. 휴대폰은 빈칸을 넣어 적어도 된다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const nickname = unique('닉네임');
+      const phone = '010-2468-1357';
+      const me = await namedCustomer(tx, nickname, phone);
+      const name = unique('김 찾는 ');
+      await tx.update(customers).set({ name }).where(eq(customers.id, me.customerId));
+      const customerIds = async (query: string) =>
+        (await selectCustomers(tx, query)).rows.map((row) => row.customerId);
+      expect(await customerIds(name.replaceAll(' ', ''))).toEqual([me.customerId]);
+      expect(await customerIds(`${nickname} 김찾는`)).toEqual([me.customerId]);
+      expect(await customerIds(`${nickname} 박찾는`)).toEqual([]);
+      expect(await customerIds('010 2468 1357')).toContain(me.customerId);
+      // 이름과 전체 번호를 같이 적으면 둘 다 맞는 사람만
+      expect(await customerIds(`${nickname} 01024681357`)).toEqual([me.customerId]);
+      expect(await customerIds(`${nickname} 01024681358`)).toEqual([]);
+
+      const shop = await createTestShop(tx, { status: 'approved', name: unique('회원 찾는 샵 ') });
+      const [{ shopName }] = await tx
+        .select({ shopName: shops.name })
+        .from(shops)
+        .where(eq(shops.id, shop.shopId));
+      const found = (await selectOwners(tx, `테스트원장 ${shopName.replaceAll(' ', '')}`)).rows;
+      expect(found.map((row) => row.shopId)).toEqual([shop.shopId]);
+    });
+  });
+
   it('고객 목록 정렬: 최신 가입 순(기본), 오래된 가입 순, 가나다 순', async () => {
     await withRollback(async (tx) => {
       const prefix = unique('정렬고객');

@@ -11,6 +11,7 @@ import {
   maintenanceBannerText,
   type MaintenancePause,
   type MaintenanceWindow,
+  nextScreenChange,
   pauseLabel,
   paymentPauseOf,
 } from './rules';
@@ -37,10 +38,24 @@ export function getPaymentPauseLabel(): Promise<string | null> {
   return labelOf(paymentPauseOf);
 }
 
-/** 화면 위 점검 배너 문구. 보일 것이 없으면 null. 공통 UI NoticeBannerSlot이 부른다 */
-export async function getMaintenanceBanner(): Promise<string | null> {
+/** 화면 위 점검 배너에 그릴 것. 시각은 ISO 문자열이다 */
+export type MaintenanceBannerView = {
+  text: string;
+  /** 이 배너를 만든 서버 시각 */
+  serverNow: string;
+  /** 열어 둔 화면이 스스로 새로 읽을 시각(rules.ts nextScreenChange). 비상 스위치로 켰으면 끝을 알 수 없어서 null */
+  refreshAt: string | null;
+};
+
+/** 화면 위 점검 배너. 보일 것이 없으면 null. 공통 UI NoticeBannerSlot이 부른다 */
+export async function getMaintenanceBanner(): Promise<MaintenanceBannerView | null> {
   const now = await getRequestNow();
+  const serverNow = now.toISOString();
   const switched = switchedPause();
-  if (switched) return pauseLabel(switched, now);
-  return maintenanceBannerText(await rememberedMaintenance(now), now);
+  if (switched) return { text: pauseLabel(switched, now), serverNow, refreshAt: null };
+
+  const window = await rememberedMaintenance(now);
+  const text = maintenanceBannerText(window, now);
+  if (!window || !text) return null;
+  return { text, serverNow, refreshAt: nextScreenChange(window, now)?.toISOString() ?? null };
 }
