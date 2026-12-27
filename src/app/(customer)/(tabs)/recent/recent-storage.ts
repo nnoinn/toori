@@ -1,13 +1,9 @@
 // 최근 본 매물(C-212)을 이 기기(localStorage)에 읽고 쓴다. 화면에서만 부른다.
 // 저장소를 못 쓰면(사생활 보호 창 등) 빈 목록으로 보고, 저장하지 못해도 화면은 그대로 쓴다
 
-import {
-  addRecentEntry,
-  parseRecentEntries,
-  RECENT_SLOTS_EVENT,
-  RECENT_SLOTS_KEY,
-  type RecentEntry,
-} from './recent-rules';
+import { RECENT_SLOTS_EVENT, RECENT_SLOTS_KEY } from '@/features/recent/recent-records';
+
+import { addRecentEntry, parseRecentEntries, type RecentEntry } from './recent-rules';
 
 export function readRecentEntries(): RecentEntry[] {
   try {
