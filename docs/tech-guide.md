@@ -524,6 +524,10 @@
 - 찍기: `npm run screenshot -- capture --as owner-a /owner /owner/slots/new`. `--as`는 시드 계정이라 가짜 데이터만 보인다(`owner-a`, `customer-a`, 디자이너 `designer-jisu`, 매니저 `manager-m` 등. `/dev/login`의 이름과 같다). 운영자 화면은 시드 운영자 `--as admin-a`로 찍는다(11/14, 개발 DB에만 있는 운영자 권한 계정. 개발 DB에 없으면 `npm run db:seed -- --admin-only`로 그것만 만든다)
 - 내 시나리오 데이터가 필요하면: `npm run screenshot -- capture --email <내 로그인 이메일> --mode owner /owner`. 이메일이 화면에 보일 수 있으니 사진을 꼭 확인한다
 - 확인: 레포가 공개다. Claude가 사진을 직접 열어 진짜 이메일·전화번호·계좌번호가 없는지 본다. 있으면 올리지 않는다
+- 고치기 전과 고친 후(12/27 nnoinn): 이미 있던 화면을 고칠 때는 코드를 고치기 전에 `npm run screenshot -- capture --before --as owner-a /owner`로 먼저 찍는다. 이름이 `-before`로 끝난다. 고친 뒤 같은 주소를 `--before` 없이 찍어 두 파일을 같이 올리면 저절로 나란히 놓인다
+  - 이미 고쳤으면 커밋한 뒤 `git switch main`으로 잠깐 옮겨 찍고 `git switch -`로 돌아온다
+  - 직접 찍은 사진도 파일 이름을 `owner-before.png`와 `owner.png`처럼 지으면 나란히 놓인다
+  - 새로 만든 화면은 비교할 것이 없으니 고친 후만 올린다
 - 올리기: `npm run screenshot -- upload --pr <번호> <찍은 파일>...`. 사진이 PR 댓글로 올라간다
 - 주소만 받기: `npm run screenshot -- links --pr <번호> <찍은 파일>...`. 댓글을 달지 않고 올린 사진의 주소를 알려 준다. 설명과 함께 글 안에 넣을 때 쓴다
 - 사진 보관함: 사진은 GitHub 릴리스에 올라간다. 릴리스 하나에 1,000장까지만 들어가서, 꽉 차면 두 명령이 다음 보관함(`pr-screenshots-2`, `pr-screenshots-3` …)을 저절로 만든다(12/25, #1043). 그래서 `gh release upload`로 직접 올리지 않는다. 예전 보관함은 지우지 않는다(예전 PR의 사진이 깨진다). 잘못 올렸으면 `gh release delete-asset <보관함> <파일 이름>`으로 지운다. 보관함 이름은 사진 주소에 있다
