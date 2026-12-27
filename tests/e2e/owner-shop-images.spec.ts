@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { openFileChooser } from './support/file-chooser';
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 매장 설정 > 사진·링크(O6, S-104·S-105, SHOW-19). 원장님이 스타일 사진에 메뉴를 연결하고, 손잡이로 순서를 바꾸고,
@@ -70,12 +71,13 @@ test('원장님이 스타일 사진에 메뉴를 연결하고 순서를 바꾸�
   await expect(page.getByRole('combobox', { name: '1번째 사진 메뉴' })).toHaveValue('');
 
   // 1-1. 연결이 끊긴 채 사진을 올리거나 메뉴를 연결하면 안내하고, 버튼은 다시 누를 수 있다(ERR-05)
+  const chooser = await openFileChooser(page, mainCard.getByRole('button', { name: '바꾸기' }));
   await context.setOffline(true);
-  const chooser = page.waitForEvent('filechooser');
-  await mainCard.getByRole('button', { name: '바꾸기' }).click();
-  await (
-    await chooser
-  ).setFiles({ name: 'e2e.png', mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') });
+  await chooser.setFiles({
+    name: 'e2e.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(PNG, 'base64'),
+  });
   await expect(
     page.getByText('결과를 받지 못했어요. 올라간 사진을 확인하고 다시 올려 주세요'),
   ).toBeVisible();

@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { BUSINESS_DOC_PHOTO_TIP, REVIEW_RESULT_NOTICE } from '@/app/owner/business-fields';
 
+import { openFileChooser } from './support/file-chooser';
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 매장 설정 > 사업자 정보(#23 원장님 E2E 10번 흐름, S-101·S-102, #23 D3·D19).
@@ -141,8 +142,9 @@ test('다시 신청하다가 답을 받지 못하면 화면을 새로 읽어 승
   const resubmit = page.getByRole('button', { name: '고쳐서 다시 신청하기', exact: true });
 
   // 1. 연결이 끊긴 채 등록증을 고르면 그 칸에 안내하고, 올리는 중에서 멈추지 않는다
+  const chooser = await openFileChooser(page, page.getByRole('button', { name: /올리기$/ }));
   await context.setOffline(true);
-  await page.locator('input[type=file]').setInputFiles({
+  await chooser.setFiles({
     name: 'e2e.pdf',
     mimeType: 'application/pdf',
     buffer: Buffer.from('%PDF-1.4'),
