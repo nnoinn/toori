@@ -44,6 +44,15 @@ test('정산 계좌를 등록하고 바꾸면 확인 창에서만 계좌번호 �
 
   // 3. 처음 등록: 확인 창에 은행·계좌번호 전체·예금주 → [맞아요, 등록하기] → 등록 문구, 화면에는 뒷자리만(#163, SETTLE-06)
   await fillAccount(page, FIRST);
+  // 연결이 끊긴 채 누르면 확인 창만 닫히고 적은 계좌는 남는다. 연결된 뒤 다시 누르면 등록된다(ERR-05)
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await context.setOffline(true);
+  await confirmAccount(page, FIRST, '맞아요, 등록하기');
+  await expect(
+    page.getByText('결과를 받지 못했어요. 연결을 확인하고 다시 눌러 주세요'),
+  ).toBeVisible();
+  await expect(page.getByLabel('계좌번호', { exact: true })).toHaveValue(FIRST.number);
+  await context.setOffline(false);
   await page.getByRole('button', { name: '저장', exact: true }).click();
   await confirmAccount(page, FIRST, '맞아요, 등록하기');
   await expect(page.getByText('정산 계좌를 등록했어요')).toBeVisible();

@@ -21,6 +21,7 @@ import { Input } from '@/components/ui/input';
 import { SortableList } from '@/components/ui/sortable-list';
 import { EmptyState } from '@/components/ui/state';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { DesignerAvatar } from '@/features/designer-profile/designer-avatar';
 import {
   DESIGNER_INTRO_MAX,
@@ -32,6 +33,7 @@ import { shopImageUrl } from '@/server/storage/browser';
 import { createShopImageUploadUrl } from '@/server/storage/upload';
 
 import { fieldA11y, FormField } from '../../../form-field';
+import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
 import type { MenuItem } from '../menu/menu-store';
 import { reorderDesigners, saveDesigner, showDesigner } from './actions';
 import { ADD_FLOW_TEXTS, canMakeOwnerProfile, ownerProfileInput } from './add-flow';
@@ -53,8 +55,10 @@ import {
   type DesignerInput,
   designerLabel,
   type DesignerPhotoChange,
+  type DesignerValues,
   validateDesigner,
 } from './designers';
+import { designerListDone, type LostListChange, type LostSave, savedDesigner } from './lost-result';
 
 /**
  * 열 때마다 key를 새로 줘서 창 안 입력값이 이전 것을 이어받지 않게 한다.
@@ -67,6 +71,11 @@ type Adding = {
   designer: { id: string; name: string; title: string | null };
   ownerProfile: boolean;
 } | null;
+
+/** 답을 받지 못한 일. 목록을 바꾼 일은 끝난 것을 알았을 때 보여 줄 안내를 같이 둔다(순서는 안내가 없다) */
+type Lost =
+  | { kind: 'save'; save: LostSave }
+  | { kind: 'list'; change: LostListChange; doneNotice: string | null };
 
 export function DesignerManager({
   shopId,
@@ -96,7 +105,9 @@ export function DesignerManager({
   // 숨기기·다시 보이게가 끝난 뒤 안내(오류가 아니다)
   const [notice, setNotice] = useState<string | null>(null);
   const [hiding, setHiding] = useState<DesignerItem | null>(null);
+  const [lost, setLost] = useState<Lost | null>(null);
   const [pending, startTransition] = useTransition();
+  const refresh = useRefresh();
 
   const visible = designers.filter((designer) => !designer.hidden);
   const hidden = designers.filter((designer) => designer.hidden);
@@ -110,26 +121,60 @@ export function DesignerManager({
   // 끌어 놓은 순서를 저장하는 동안 먼저 보여준다. 실패하면 원래 목록(visible)으로 저절로 돌아간다
   const [ordered, setOrdered] = useOptimistic(visible);
 
-  function open(designer: DesignerItem | null, ownerProfile = false) {
+  // 답만 끊기고 서버에서는 끝난 일이면, 새로 읽은 목록을 보고 답을 받은 때처럼 이어 간다
+  if (lost?.kind === 'save') {
+    const saved = savedDesigner(lost.save, designers);
+    if (saved) {
+      setLost(null);
+      if (lost.save.designerId === null) created(saved);
+      else setEditing(null);
+    }
+  } else if (lost && designerListDone(lost.change, designers)) {
+    setLost(null);
+    setMessage(null);
+    setNotice(lost.doneNotice);
+    if (lost.change.kind === 'hide') setHiding(null);
+  }
+
+  /** 새 디자이너를 저장하면 그 디자이너의 서비스 고르기로 바로 이어진다 */
+  function created({ id, name, title }: { id: string; name: string; title: string | null }) {
+    setEditing(null);
+    setAdding({ designer: { id, name, title }, ownerProfile: editing?.ownerProfile ?? false });
+  }
+
+  function start() {
     setMessage(null);
     setNotice(null);
+    setLost(null);
+  }
+
+  function open(designer: DesignerItem | null, ownerProfile = false) {
+    start();
     setEditing({ key: Date.now(), designer, ownerProfile });
   }
 
   function startHide(designer: DesignerItem) {
-    setMessage(null);
-    setNotice(null);
+    start();
     setHiding(designer);
   }
 
   /** 숨긴 디자이너를 보이는 목록 맨 뒤로 되돌린다. 같은 이름이 보이는 목록에 있으면 서버가 막고 이유를 준다 */
   function show(designer: DesignerItem) {
-    setMessage(null);
-    setNotice(null);
+    start();
     startTransition(async () => {
-      const result = await showDesigner(shopId, designer.id);
-      if (result.ok) setNotice(shownNotice(designer.name));
-      else setMessage(result.error.message);
+      try {
+        const result = await showDesigner(shopId, designer.id);
+        if (result.ok) setNotice(shownNotice(designer.name));
+        else setMessage(result.error.message);
+      } catch {
+        setMessage(RESULT_UNKNOWN_MESSAGE);
+        setLost({
+          kind: 'list',
+          change: { kind: 'show', designerId: designer.id },
+          doneNotice: shownNotice(designer.name),
+        });
+        await refresh();
+      }
     });
   }
 
@@ -137,10 +182,21 @@ export function DesignerManager({
   function reorder(designerIds: string[]) {
     const byId = new Map(visible.map((designer) => [designer.id, designer]));
     setMessage(null);
+    setLost(null);
     startTransition(async () => {
       setOrdered(designerIds.flatMap((id) => byId.get(id) ?? []));
-      const result = await reorderDesigners(shopId, designerIds);
-      if (!result.ok) setMessage(result.error.message);
+      try {
+        const result = await reorderDesigners(shopId, designerIds);
+        if (!result.ok) setMessage(result.error.message);
+      } catch {
+        setMessage(RESULT_UNKNOWN_MESSAGE);
+        setLost({
+          kind: 'list',
+          change: { kind: 'order', designerIds },
+          doneNotice: null,
+        });
+        await refresh();
+      }
     });
   }
 
@@ -275,11 +331,22 @@ export function DesignerManager({
           shopId={shopId}
           designer={{ id: hiding.id, name: hiding.name }}
           linkedAccountName={linkedAccounts[hiding.id] ?? null}
-          onClose={() => setHiding(null)}
+          onClose={() => {
+            setHiding(null);
+            setLost(null);
+          }}
           onHidden={(counts) => {
             setNotice(hiddenNotice(hiding.name, counts));
             setHiding(null);
+            setLost(null);
           }}
+          onReplyLost={(counts) =>
+            setLost({
+              kind: 'list',
+              change: { kind: 'hide', designerId: hiding.id },
+              doneNotice: counts ? hiddenNotice(hiding.name, counts) : null,
+            })
+          }
         />
       ) : null}
 
@@ -291,15 +358,25 @@ export function DesignerManager({
           initial={
             editing.ownerProfile && ownerName !== null ? ownerProfileInput(ownerName) : undefined
           }
-          onClose={() => setEditing(null)}
-          onCreated={(designer) => {
-            // 새 디자이너를 저장하면 그 디자이너의 서비스 고르기로 바로 이어진다
+          onClose={() => {
             setEditing(null);
-            setAdding({
-              designer,
-              ownerProfile: editing.ownerProfile ?? false,
-            });
+            setLost(null);
           }}
+          onCreated={(designer) => {
+            setLost(null);
+            created(designer);
+          }}
+          onReplyLost={(values, photo) =>
+            setLost({
+              kind: 'save',
+              save: {
+                designerId: editing.designer?.id ?? null,
+                values,
+                photo,
+                knownIds: designers.map((designer) => designer.id),
+              },
+            })
+          }
         />
       ) : null}
       {adding ? (
@@ -349,6 +426,7 @@ function DesignerDialog({
   initial,
   onClose,
   onCreated,
+  onReplyLost,
 }: {
   shopId: string;
   designer: DesignerItem | null;
@@ -357,7 +435,10 @@ function DesignerDialog({
   onClose: () => void;
   /** 새 디자이너를 저장했을 때(더하기 흐름으로 이어진다). 고칠 때는 onClose */
   onCreated: (designer: { id: string; name: string; title: string | null }) => void;
+  /** 저장했는데 답을 받지 못했을 때. 새로 읽은 목록에서 이미 저장됐으면 부른 쪽이 다음으로 넘어간다 */
+  onReplyLost: (values: DesignerValues, photo: DesignerPhotoChange) => void;
 }) {
+  const refresh = useRefresh();
   const [form, setForm] = useState<DesignerInput>({
     name: designer?.name ?? initial?.name ?? '',
     title: designer?.title ?? initial?.title ?? '',
@@ -395,31 +476,39 @@ function DesignerDialog({
     setFormError(null);
     startTransition(async () => {
       let photo: DesignerPhotoChange = { kind: removed ? 'remove' : 'keep' };
-      if (picked) {
-        const uploaded = await upload(picked);
-        if ('error' in uploaded) {
-          setPhotoError(uploaded.error);
+      let sent = false;
+      try {
+        if (picked) {
+          const uploaded = await upload(picked);
+          if ('error' in uploaded) {
+            setPhotoError(uploaded.error);
+            return;
+          }
+          photo = { kind: 'set', path: uploaded.path, consent };
+        }
+        sent = true;
+        const result = await saveDesigner(shopId, designer?.id ?? null, form, photo);
+        if (result.ok) {
+          if (designer) onClose();
+          else {
+            onCreated({
+              id: result.designerId,
+              name: checked.data.name,
+              title: checked.data.title,
+            });
+          }
           return;
         }
-        photo = { kind: 'set', path: uploaded.path, consent };
+        // 칸 오류(이름 겹침 등)는 그 칸 아래에만 보여 준다. 같은 문구를 창 아래에 또 보여 주지 않는다
+        setErrors(result.error.fieldErrors ?? {});
+        if (result.error.code === 'PHOTO_CONSENT') setPhotoError(result.error.message);
+        else if (!result.error.fieldErrors) setFormError(result.error.message);
+      } catch {
+        setFormError(RESULT_UNKNOWN_MESSAGE);
+        // 사진을 올리다 끊겼으면 아직 저장을 부르지 않아서 목록을 볼 것이 없다
+        if (sent) onReplyLost(checked.data, photo);
+        await refresh();
       }
-      const result = await saveDesigner(shopId, designer?.id ?? null, form, photo);
-      if (result.ok) {
-        if (designer) onClose();
-        else {
-          const checkedName = validateDesigner(form);
-          onCreated({
-            id: result.designerId,
-            name: checkedName.ok ? checkedName.data.name : form.name.trim(),
-            title: checkedName.ok ? checkedName.data.title : null,
-          });
-        }
-        return;
-      }
-      // 칸 오류(이름 겹침 등)는 그 칸 아래에만 보여 준다. 같은 문구를 창 아래에 또 보여 주지 않는다
-      setErrors(result.error.fieldErrors ?? {});
-      if (result.error.code === 'PHOTO_CONSENT') setPhotoError(result.error.message);
-      else if (!result.error.fieldErrors) setFormError(result.error.message);
     });
   }
 

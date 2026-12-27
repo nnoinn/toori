@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { changedWindowRates, planWindowRates, windowRatesSchema } from './window-rates';
+import {
+  changedWindowRates,
+  planWindowRates,
+  windowRatesSaved,
+  windowRatesSchema,
+} from './window-rates';
 
 // 시간대 매물 할인율 수정(11/16 정민석): 서비스마다 할인율만 바꾸고, 할인가는 정가 × (1 − 할인율)을 그대로(원 미만 버림, S-203)
 
@@ -90,6 +95,20 @@ describe('planWindowRates', () => {
     expect(
       planWindowRates(saved, [{ menuId: CUT, discountRate: 50, openedRate: 10 }, perm]),
     ).toEqual({ ok: true, updates: [{ menuId: PERM, discountRate: 40, salePrice: 58800 }] });
+  });
+});
+
+describe('windowRatesSaved', () => {
+  it('보낸 할인율이 모두 지금 값이면 저장된 것이다. 보내지 않은 서비스는 보지 않는다', () => {
+    const sent = [{ menuId: PERM, discountRate: 40, openedRate: 20 }];
+    expect(windowRatesSaved(current, sent)).toBe(false);
+    const saved = [
+      { menuId: CUT, discountRate: 50 },
+      { menuId: PERM, discountRate: 40 },
+    ];
+    expect(windowRatesSaved(saved, sent)).toBe(true);
+    const both = [...sent, { menuId: CUT, discountRate: 30, openedRate: 10 }];
+    expect(windowRatesSaved(saved, both), '하나라도 다르면 저장되지 않았다').toBe(false);
   });
 });
 

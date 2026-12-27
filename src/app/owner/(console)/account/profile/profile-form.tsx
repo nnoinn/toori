@@ -19,6 +19,7 @@ import { shopImageUrl } from '@/server/storage/browser';
 import { createMyDesignerPhotoUploadUrl } from '@/server/storage/upload';
 
 import { fieldA11y, FormField } from '../../../form-field';
+import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
 import {
   DesignerPhotoPicker,
   uploadPickedPhoto,
@@ -72,30 +73,35 @@ export function MyProfileForm({
     }
     setErrors({});
     startTransition(async () => {
-      let photo: DesignerPhotoChange = { kind: removed ? 'remove' : 'keep' };
-      if (picked) {
-        const uploaded = await uploadPickedPhoto(picked, createMyDesignerPhotoUploadUrl);
-        if ('error' in uploaded) {
-          setPhotoError(uploaded.error);
+      try {
+        let photo: DesignerPhotoChange = { kind: removed ? 'remove' : 'keep' };
+        if (picked) {
+          const uploaded = await uploadPickedPhoto(picked, createMyDesignerPhotoUploadUrl);
+          if ('error' in uploaded) {
+            setPhotoError(uploaded.error);
+            return;
+          }
+          photo = { kind: 'set', path: uploaded.path, consent: false };
+        }
+        const result = await saveMyDesignerProfile(form, photo);
+        if (result.ok) {
+          if (welcome) {
+            router.push(AFTER_PROFILE_PATH);
+            return;
+          }
+          // 저장한 사진은 서버가 화면을 새로 그려(refresh) 지금 사진으로 보인다
+          setPicked(null);
+          setRemoved(false);
+          setForm({ title: checked.data.title ?? '', intro: checked.data.intro ?? '' });
+          setStatus({ kind: 'saved', text: MY_PROFILE_TEXT.saved });
           return;
         }
-        photo = { kind: 'set', path: uploaded.path, consent: false };
+        setErrors(result.error.fieldErrors ?? {});
+        setStatus({ kind: 'error', text: result.error.message });
+      } catch {
+        // 사진을 올리다 끊겨도 고른 사진과 적은 값은 그대로 두고, 다시 누르면 처음부터 저장한다
+        setStatus({ kind: 'error', text: RESULT_UNKNOWN_MESSAGE });
       }
-      const result = await saveMyDesignerProfile(form, photo);
-      if (result.ok) {
-        if (welcome) {
-          router.push(AFTER_PROFILE_PATH);
-          return;
-        }
-        // 저장한 사진은 서버가 화면을 새로 그려(refresh) 지금 사진으로 보인다
-        setPicked(null);
-        setRemoved(false);
-        setForm({ title: checked.data.title ?? '', intro: checked.data.intro ?? '' });
-        setStatus({ kind: 'saved', text: MY_PROFILE_TEXT.saved });
-        return;
-      }
-      setErrors(result.error.fieldErrors ?? {});
-      setStatus({ kind: 'error', text: result.error.message });
     });
   }
 

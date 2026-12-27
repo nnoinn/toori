@@ -149,7 +149,17 @@ test('원장님 쪽 계정이 없는 사람이 이름·번호·동의를 넣고 
 
   await title.fill('실장');
   await intro.fill('E2E 펌을 잘해요');
-  await page.getByRole('button', { name: '저장하고 시작하기' }).click();
+  // 연결이 끊긴 채 저장하면 고친 값을 두고 안내한다(ERR-05). 다시 연결해 누르면 저장된다
+  const saveAndStart = page.getByRole('button', { name: '저장하고 시작하기' });
+  await context.setOffline(true);
+  await saveAndStart.click();
+  await expect(
+    page.getByText('결과를 받지 못했어요. 연결을 확인하고 다시 눌러 주세요'),
+  ).toBeVisible();
+  await expect(title).toHaveValue('실장');
+  await expect(intro).toHaveValue('E2E 펌을 잘해요');
+  await context.setOffline(false);
+  await saveAndStart.click();
   await expect(page).toHaveURL(/\/owner$/);
   const saved = await withDb(async (sql) => {
     const [row] = await sql<{ name: string; title: string; intro: string }[]>`

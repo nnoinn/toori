@@ -13,9 +13,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { DesignerHideCounts, HideListings } from '@/server/designers/hide';
 import { previewRemoveMember, removeMember } from '@/server/members/members';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
 import { closeSummary, HIDE_TEXTS, holdingNotice } from './designer-hide-texts';
 import {
   hideDesignerLabel,
@@ -34,13 +36,17 @@ export function MemberRemoveDialog({
   member,
   onClose,
   onRemoved,
+  onReplyLost,
 }: {
   shopId: string;
   member: { memberId: string; name: string; designerName: string | null };
   onClose: () => void;
   /** 내보낸 뒤. 디자이너도 숨겼으면 그 미리 본 수 */
   onRemoved: (hidden: DesignerHideCounts | null) => void;
+  /** 답을 받지 못했을 때. 새로 읽은 목록에서 이미 내보냈으면 부른 쪽이 창을 닫는다. 넘기는 값은 onRemoved와 같다 */
+  onReplyLost: (hidden: DesignerHideCounts | null) => void;
 }) {
+  const refresh = useRefresh();
   const [preview, setPreview] = useState<Preview | null>(null);
   const [hideDesigner, setHideDesigner] = useState(true);
   const [listings, setListings] = useState<HideListings>('close');
@@ -49,11 +55,16 @@ export function MemberRemoveDialog({
 
   useEffect(() => {
     let active = true;
-    previewRemoveMember(shopId, member.memberId).then((result) => {
-      if (!active) return;
-      if (result.ok) setPreview({ counts: result.data });
-      else setError(result.error.message);
-    });
+    previewRemoveMember(shopId, member.memberId).then(
+      (result) => {
+        if (!active) return;
+        if (result.ok) setPreview({ counts: result.data });
+        else setError(result.error.message);
+      },
+      () => {
+        if (active) setError(T.loadFailed);
+      },
+    );
     return () => {
       active = false;
     };
@@ -66,16 +77,20 @@ export function MemberRemoveDialog({
     if (!preview) return;
     setError(null);
     startTransition(async () => {
-      const result = await removeMember(
-        shopId,
-        member.memberId,
-        removeInput(preview.counts, hideDesigner, listings),
-      );
-      if (!result.ok) {
-        setError(result.error.message);
-        return;
+      const hidden = hiding ? counts : null;
+      try {
+        const result = await removeMember(
+          shopId,
+          member.memberId,
+          removeInput(preview.counts, hideDesigner, listings),
+        );
+        if (result.ok) onRemoved(hidden);
+        else setError(result.error.message);
+      } catch {
+        setError(RESULT_UNKNOWN_MESSAGE);
+        onReplyLost(hidden);
+        await refresh();
       }
-      onRemoved(hiding ? counts : null);
     });
   }
 
