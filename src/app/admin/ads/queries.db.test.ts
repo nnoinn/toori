@@ -47,4 +47,34 @@ describeDb('운영자 광고 목록 (실제 DB)', () => {
       ]);
     });
   });
+
+  it('원래 그림과 고른 영역(#1078)도 돌려주고, 예전 광고는 둘 다 null이다', async () => {
+    await withRollback(async (tx) => {
+      const admin = await createTestUser(tx);
+      const base = {
+        audience: 'customer' as const,
+        placement: 'home_banner',
+        imagePath: 'ads/00000000-0000-4000-8000-000000000001.png',
+        title: '광고',
+        linkUrl: 'https://example.com',
+        startsAt: new Date('2099-01-01T00:00:00Z'),
+        endsAt: new Date('2099-01-08T00:00:00Z'),
+        createdBy: admin,
+      };
+      const source = {
+        imageSourcePath: 'ads/00000000-0000-4000-8000-000000000002.jpg',
+        imageCrop: { x: 0, y: 12.5, width: 100, height: 75 },
+      };
+      const [old, picked] = await tx
+        .insert(ads)
+        .values([base, { ...base, ...source }])
+        .returning({ id: ads.id });
+      const rows = await selectAdminAds(tx);
+      expect(rows.find((row) => row.id === old.id)).toMatchObject({
+        imageSourcePath: null,
+        imageCrop: null,
+      });
+      expect(rows.find((row) => row.id === picked.id)).toMatchObject(source);
+    });
+  });
 });
