@@ -172,7 +172,7 @@ export async function saveShopProfile(
         }
         changed = { ...changed, resetMenus: reset.resetMenus };
       }
-      if (!(await updateShopProfile(tx, shopId, values, location))) {
+      if (!(await updateShopProfile(tx, shopId, values, { categoryChanged, location }))) {
         failure = SHOP_NOT_FOUND;
         tx.rollback();
       }

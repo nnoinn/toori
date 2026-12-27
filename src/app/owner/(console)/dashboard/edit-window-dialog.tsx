@@ -23,9 +23,15 @@ import { useRefresh } from '@/components/ui/use-refresh';
 import { formatWon } from '@/lib/format';
 import { calcSalePrice, type DiscountRate } from '@/server/policy';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 import { EDITED_BY_OTHER } from '../edited-by-other';
 import { updateWindowRates } from '../slots/window/actions';
-import { changedWindowRates, WINDOW_TIME_LOCKED_NOTICE } from '../slots/window/window-rates';
+import {
+  changedWindowRates,
+  WINDOW_TIME_LOCKED_NOTICE,
+  type WindowRatesInput,
+  windowRatesSaved,
+} from '../slots/window/window-rates';
 import { RateChips } from '../slots/window/window-steps';
 import { windowRange } from './close-window-dialog';
 import type { DashboardWindow } from './dashboard';
@@ -33,17 +39,29 @@ import type { DashboardWindow } from './dashboard';
 export function EditWindowDialog({
   shopId,
   window,
+  latest,
   onDone,
 }: {
   shopId: string;
   /** 고칠 시간대. null이면 창을 닫는다 */
   window: DashboardWindow | null;
+  /** 대시보드가 새로 읽은 그 시간대의 지금 값. 답만 끊겼을 때 이미 저장됐는지 본다 */
+  latest: DashboardWindow | undefined;
   onDone: () => void;
 }) {
   const [pending, startTransition] = useTransition();
   const refresh = useRefresh();
   // 다른 사람이 먼저 바꿔서 막혔는지. 그러면 화면의 할인율이 예전 값이라 창을 닫을 때 다시 읽는다
   const [stale, setStale] = useState(false);
+
+  // 결과를 받지 못한 시간대와 보낸 할인율(close-slot-dialog.tsx와 같은 방법)
+  const [lost, setLost] = useState<{
+    window: DashboardWindow;
+    rates: WindowRatesInput['rates'];
+  } | null>(null);
+  const saved =
+    lost?.window === window && latest !== undefined && windowRatesSaved(latest.menus, lost.rates);
+  const shown = saved ? null : window;
 
   function close() {
     onDone();
@@ -53,17 +71,18 @@ export function EditWindowDialog({
   }
 
   return (
-    <Dialog open={window !== null} onOpenChange={(open) => !open && !pending && close()}>
-      {window ? (
+    <Dialog open={shown !== null} onOpenChange={(open) => !open && !pending && close()}>
+      {shown ? (
         // 시간대가 바뀌면 고른 할인율을 그 시간대 값으로 다시 채운다
         <EditWindowForm
-          key={window.id}
+          key={shown.id}
           shopId={shopId}
-          window={window}
+          window={shown}
           pending={pending}
           startTransition={startTransition}
           stale={stale}
           onStale={() => setStale(true)}
+          onLost={(rates) => setLost(rates && { window: shown, rates })}
           onDone={close}
         />
       ) : null}
@@ -78,6 +97,7 @@ function EditWindowForm({
   startTransition,
   stale,
   onStale,
+  onLost,
   onDone,
 }: {
   shopId: string;
@@ -88,8 +108,11 @@ function EditWindowForm({
   stale: boolean;
   /** 다른 사람이 먼저 바꿔서 저장하지 못했을 때 */
   onStale: () => void;
+  /** 결과를 받지 못했으면 보낸 할인율, 다시 누르면 null */
+  onLost: (rates: WindowRatesInput['rates'] | null) => void;
   onDone: () => void;
 }) {
+  const refresh = useRefresh();
   const [rates, setRates] = useState<Record<string, number>>(() =>
     Object.fromEntries(window.menus.map((menu) => [menu.menuId, menu.discountRate])),
   );
@@ -98,8 +121,17 @@ function EditWindowForm({
 
   function submit() {
     setMessage(null);
+    onLost(null);
     startTransition(async () => {
-      const result = await updateWindowRates(shopId, { windowId: window.id, rates: changed });
+      let result;
+      try {
+        result = await updateWindowRates(shopId, { windowId: window.id, rates: changed });
+      } catch {
+        setMessage(RESULT_UNKNOWN_MESSAGE);
+        onLost(changed);
+        await refresh();
+        return;
+      }
       if (!result.ok) {
         setMessage(result.error.message);
         if (result.error.code === EDITED_BY_OTHER.code) onStale();

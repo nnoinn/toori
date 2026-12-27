@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 
 import { fieldA11y, FormField } from '../../../form-field';
+import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
 import { saveShopLinks } from './actions';
 import {
   SHOP_LINK_RULES,
@@ -40,7 +41,13 @@ export function ShopLinksForm({ shopId, initial }: { shopId: string; initial: Sh
     }
     setErrors({});
     startTransition(async () => {
-      const result = await saveShopLinks(shopId, form);
+      let result;
+      try {
+        result = await saveShopLinks(shopId, form);
+      } catch {
+        setStatus({ kind: 'error', text: RESULT_UNKNOWN_MESSAGE });
+        return;
+      }
       if (result.ok) {
         // 저장한 모양(앞뒤 빈칸을 뺀 주소)으로 칸을 맞춘다
         setForm({
