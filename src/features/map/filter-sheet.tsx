@@ -1,7 +1,6 @@
 'use client';
 
 import { useContext, useId, useRef, useState, type RefObject } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
 import { SlidersHorizontal } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -23,6 +22,8 @@ import {
   countActiveFilters,
   EMPTY_FILTERS,
   MIN_DISCOUNT_OPTIONS,
+  parseFilters,
+  searchToParams,
   selectCategory,
   selectMinDiscount,
   setPriceRange,
@@ -30,6 +31,7 @@ import {
   toggleTime,
   type HomeFilters,
 } from './filters';
+import { useListSearch } from './list-search';
 import {
   isPriceRangeReversed,
   PRICE_RANGE_NOTE,
@@ -241,15 +243,13 @@ function FilterOptions({
  * 고르는 동안 맞는 매물 수를 세어 [매물 N개 보기]로 보여 준다(12/19 회의)
  */
 export function FilterSheet({
-  filters,
   region = null,
 }: {
-  filters: HomeFilters;
   /** 매물 수를 셀 동네(시·군·구 코드). 매물 목록만 넘긴다. 지도는 보이는 영역(MapFilterContext)으로 센다 */
   region?: string | null;
 }) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const { search: current, change } = useListSearch();
+  const filters = parseFilters(searchToParams(current));
   const map = useContext(MapFilterContext);
   const isDesktop = useIsDesktop();
   const [open, setOpen] = useState(false);
@@ -264,7 +264,7 @@ export function FilterSheet({
   /** 지금 고른 필터로 셀 조건. 닫혀 있거나 가격이 틀렸거나 범위를 모르면 세지 않는다 */
   function countInput(): CountInput | null {
     if (!open || reversed) return null;
-    const search = applyFiltersToSearch(new URLSearchParams(searchParams), draft);
+    const search = applyFiltersToSearch(new URLSearchParams(current), draft);
     if (map) return map.bounds && { bounds: map.bounds, search: search.toString() };
     if (!region) return null;
     // 목록 화면이 이미 정한 동네를 그대로 넘긴다(내 위치면 서버가 동네를 다시 찾지 않게)
@@ -289,11 +289,7 @@ export function FilterSheet({
       minPriceRef.current?.focus();
       return;
     }
-    const search = applyFiltersToSearch(new URLSearchParams(window.location.search), draft);
-    const query = search.toString();
-    // 지금 화면 주소는 그대로 두고 주소 뒤 값만 바꾼다
-    const path = window.location.pathname;
-    router.replace(query ? `${path}?${query}` : path, { scroll: false });
+    change(applyFiltersToSearch(new URLSearchParams(current), draft));
     map?.onApply();
     setOpen(false);
   }

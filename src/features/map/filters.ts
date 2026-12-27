@@ -61,6 +61,16 @@ export const FILTER_PARAMS = {
 
 type SearchValue = string | string[] | undefined;
 
+/** 주소창 ? 뒤 글자 → parseFilters·parseSort가 읽는 모양(같은 이름이 여러 번이면 배열) */
+export function searchToParams(search: string): Record<string, SearchValue> {
+  const params: Record<string, SearchValue> = {};
+  for (const [key, value] of new URLSearchParams(search)) {
+    const prev = params[key];
+    params[key] = prev === undefined ? value : [...(Array.isArray(prev) ? prev : [prev]), value];
+  }
+  return params;
+}
+
 function asList(value: SearchValue): string[] {
   if (value === undefined) return [];
   return Array.isArray(value) ? value : [value];
