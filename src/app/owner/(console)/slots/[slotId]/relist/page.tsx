@@ -98,6 +98,7 @@ async function RelistContent({ params }: { params: Params }) {
           <dd>
             {serviceTypeLabel(menu.serviceType)} · {formatDuration(menu.durationMinutes)} ·{' '}
             {menu.name}
+            {menu.designerName ? ` · ${menu.designerName}` : null}
           </dd>
           <dt className="text-muted-foreground">가격</dt>
           <dd>

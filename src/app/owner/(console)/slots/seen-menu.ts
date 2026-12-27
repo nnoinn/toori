@@ -33,6 +33,9 @@ type MenuRow = {
   extraOptions: readonly ExtraOption[];
 };
 
+/** 서버가 읽은 지금 메뉴. 이름과 디자이너 이름은 안내에만 쓴다 */
+type CurrentMenu = MenuRow & { name: string; designerName: string | null };
+
 /** 화면이 보여 주는 메뉴를 서버에 보낼 모양으로 */
 export function seenMenu(menu: MenuRow): SeenMenu {
   const { id, listPrice, durationMinutes, designerId, extraOptions } = menu;
@@ -56,7 +59,7 @@ type MenuChanges = {
   names: string[];
 };
 
-function changesOf(seen: SeenMenu, current: MenuRow & { name: string }): MenuChanges | null {
+function changesOf(seen: SeenMenu, current: CurrentMenu, name: string): MenuChanges | null {
   const now = seenMenu(current);
   const values: MenuChanges['values'] = [];
   if (seen.listPrice !== now.listPrice) {
@@ -76,7 +79,7 @@ function changesOf(seen: SeenMenu, current: MenuRow & { name: string }): MenuCha
   const names: string[] = [];
   if (seen.designerId !== now.designerId) names.push('디자이너');
   if (!sameOptions(seen.extraOptions, now.extraOptions)) names.push('옵션');
-  return values.length + names.length > 0 ? { name: current.name, values, names } : null;
+  return values.length + names.length > 0 ? { name, values, names } : null;
 }
 
 /** 예: "정가가 26,000원에서 28,000원으로, 디자이너와 옵션이" */
@@ -98,18 +101,22 @@ function shortOf({ name, values, names }: MenuChanges): string {
 
 /**
  * 화면에서 본 값(seen)과 지금 메뉴(current)가 다르면 무엇이 바뀌었는지 알리는 문구, 모두 같으면 null.
- * 시간대 매물은 고른 서비스를 모두 넘긴다. 본 값의 모양이 틀리면 비교할 수 없으므로 바뀐 것으로 본다
+ * 시간대 매물은 고른 서비스를 모두 넘긴다. 이름이 같은 서비스가 있으면 디자이너 이름을 붙여 구별한다. 본 값의 모양이 틀리면 비교할 수 없으므로 바뀐 것으로 본다
  */
 export function menuChangedMessage(
-  menus: readonly { seen: unknown; current: MenuRow & { name: string } }[],
+  menus: readonly { seen: unknown; current: CurrentMenu }[],
 ): string | null {
+  const labelOf = ({ name, designerName }: CurrentMenu) =>
+    designerName && menus.filter(({ current }) => current.name === name).length > 1
+      ? `${name}·${designerName}`
+      : name;
   const changed: MenuChanges[] = [];
   for (const { seen, current } of menus) {
     const parsed = seenMenuSchema.safeParse(seen);
     if (!parsed.success || parsed.data.menuId !== current.id) {
       return `그사이 메뉴가 바뀌었어요. ${PRESS_AGAIN}`;
     }
-    const changes = changesOf(parsed.data, current);
+    const changes = changesOf(parsed.data, current, labelOf(current));
     if (changes) changed.push(changes);
   }
   if (changed.length === 0) return null;

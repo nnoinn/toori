@@ -16,6 +16,7 @@ const cut = {
   listPrice: 26_000,
   durationMinutes: 60,
   designerId: 'designer-a' as string | null,
+  designerName: '지수' as string | null,
   extraOptions: [option('기장 추가', 10_000)],
 };
 const perm = { ...cut, id: 'menu-perm', name: '펌', listPrice: 90_000, durationMinutes: 120 };
@@ -90,6 +91,22 @@ describe('menuChangedMessage: 화면에서 본 메뉴 값과 지금 값 (SLOT-20
       ]),
     ).toBe(
       '그사이 서비스 2개가 바뀌었어요: 여성 커트(정가 26,000원 → 28,000원, 옵션), 펌(소요 시간 2시간 → 2시간 30분). 확인하고 한 번 더 눌러 주세요',
+    );
+  });
+
+  it('고른 서비스 중에 이름이 같은 것이 있으면 디자이너 이름을 붙여 구별한다', () => {
+    const jisu = { ...cut, designerName: '지수' };
+    const minho = { ...cut, id: 'menu-cut-2', designerId: 'designer-b', designerName: '민호' };
+    const both = (minhoPrice: number) =>
+      menuChangedMessage([
+        { seen: seenMenu(jisu), current: { ...jisu, listPrice: 28_000 } },
+        { seen: seenMenu(minho), current: { ...minho, listPrice: minhoPrice } },
+      ]);
+    expect(both(26_000)).toBe(
+      '그사이 여성 커트·지수의 정가가 26,000원에서 28,000원으로 바뀌었어요. 확인하고 한 번 더 눌러 주세요',
+    );
+    expect(both(30_000)).toBe(
+      '그사이 서비스 2개가 바뀌었어요: 여성 커트·지수(정가 26,000원 → 28,000원), 여성 커트·민호(정가 26,000원 → 30,000원). 확인하고 한 번 더 눌러 주세요',
     );
   });
 
