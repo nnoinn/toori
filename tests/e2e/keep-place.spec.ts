@@ -83,7 +83,9 @@ async function turn(page: Page, name: '관심 매물' | '팔로우', on: boolean
   await expect(button).toBeEnabled();
   await button.click();
   await expect(button).toHaveAttribute('aria-pressed', String(on));
+  // 누르면 저장이 끝나기 전에 바뀐 모양부터 보여 준다. 저장이 끝난 뒤에도 그 모양이어야 한다
   await expect(button).toBeEnabled();
+  await expect(button).toHaveAttribute('aria-pressed', String(on));
 }
 
 test('목록에서 연 매물에 [관심 매물]과 [팔로우]를 누르고 뒤로 가도 보던 자리가 그대로고, 그 매물의 하트가 켜져 있다', async ({
