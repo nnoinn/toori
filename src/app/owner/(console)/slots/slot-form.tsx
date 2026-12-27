@@ -4,6 +4,7 @@
 // [다음]을 누르면 서버가 다시 확인한다. [등록하기]를 누르면 서버가 ①②③을 다시 검증하고 저장한다.
 // 매물 수정(O10, S-206)도 이 화면을 쓴다(edit). 지금 값을 채워서 열고(서버 확인이 되면 ③부터, #23 B2),
 // 고치는 매물 자신은 겹침으로 보지 않는다. 화면을 연 사이 다른 사람이 고쳤으면 저장하지 않고 [새로 보기]로 지금 값을 다시 채운다(SLOT-19).
+// 화면을 연 사이 메뉴의 정가·옵션 등이 바뀌었으면 한 번 멈춰서 알리고 지금 값을 다시 받는다. 한 번 더 누르면 그 값으로 저장된다(SLOT-20).
 // 새로 올릴 때는 맨 위 "지난 매물로 빠르게 올리기"(S-207 매물 복제)를 누르면 ①③ 값을 채우고 ② 시간부터 연다.
 // 주간 권유 알림으로 열면(S-411) 그 위 "이번 주 권하는 매물"의 첫 권유를 ①②③ 다 채운 채로 ③부터 연다.
 // 다른 권유를 누르면 그 값으로 바꾸고 서버가 ①②를 확인한 뒤 ③을 연다. 권유 목록은 화면을 열 때 받은 것을 그대로 쓴다
@@ -41,6 +42,7 @@ import {
 } from './slot-form-steps';
 import { SlotPresetPicker } from './slot-preset-picker';
 import type { SlotPreset } from './slot-presets';
+import { MENU_CHANGED, seenMenu } from './seen-menu';
 import { SavedCard, type SavedSummary } from './slot-saved-card';
 import type { OpenedSlot } from './slot-edit';
 import { postedSuggestion, type SuggestionChip, toSuggestionChips } from './slot-suggestions';
@@ -211,6 +213,9 @@ function SlotFormBody({
   const [saved, setSaved] = useState<SavedSummary | null>(null);
   const [message, setMessage] = useState<string | null>(edit?.problem ?? null);
   const [pending, startTransition] = useTransition();
+  // 화면을 연 때의 매물 값(SLOT-19). 메뉴가 바뀌어 화면 값을 다시 받으면 edit도 새 값으로 바뀌므로 처음 값을 잡아 둔다.
+  // 안 그러면 그사이 다른 사람이 고친 매물을 알리지 않고 덮어쓴다
+  const [opened] = useState(edit?.opened);
 
   const menu = menus.find((item) => item.id === menuId) ?? null;
   const start = startIso ? new Date(startIso) : null;
@@ -275,12 +280,15 @@ function SlotFormBody({
         startAt: start.toISOString(),
         discountRate,
         newCustomerOnly,
+        seen: seenMenu(menu),
       };
       const result = edit
-        ? await updateSlot(shopId, edit.slotId, { ...input, opened: edit.opened })
+        ? await updateSlot(shopId, edit.slotId, { ...input, opened })
         : await createSlot(shopId, input);
       if (!result.ok) {
         setMessage(result.error.message);
+        // 메뉴가 바뀌었으면 지금 값을 받아 보여 준다. 받을 때까지 버튼이 잠겨서, 한 번 더 누르면 보이는 값으로 저장된다
+        if (result.error.code === MENU_CHANGED) await refresh();
         return;
       }
       setSaved({

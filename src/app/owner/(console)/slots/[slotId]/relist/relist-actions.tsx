@@ -2,15 +2,28 @@
 
 // 재등록 화면의 [예, 다시 올리기]·[아니요] (O13, S-408). 성공하면 서버 함수가 대시보드로 보낸다.
 // 그사이 같은 시간에 다른 매물을 올렸거나 이미 재등록했으면 이유를 보여준다.
+// 화면을 연 사이 메뉴의 정가·옵션 등이 바뀌었으면 한 번 멈춰서 알리고 지금 값을 다시 받는다. 한 번 더 누르면 그 값으로 올라간다(SLOT-20)
 
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
 
 import { Button } from '@/components/ui/button';
+import { useRefresh } from '@/components/ui/use-refresh';
 
 import { relistSlot } from '../../actions';
+import { MENU_CHANGED, type SeenMenu } from '../../seen-menu';
 
-export function RelistActions({ shopId, slotId }: { shopId: string; slotId: string }) {
+export function RelistActions({
+  shopId,
+  slotId,
+  seen,
+}: {
+  shopId: string;
+  slotId: string;
+  /** 이 화면이 보여 주는 메뉴 값 */
+  seen: SeenMenu;
+}) {
+  const refresh = useRefresh();
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -18,8 +31,11 @@ export function RelistActions({ shopId, slotId }: { shopId: string; slotId: stri
   function relist() {
     setMessage(null);
     startTransition(async () => {
-      const result = await relistSlot(shopId, slotId);
-      if (!result.ok) setMessage(result.error.message);
+      const result = await relistSlot(shopId, slotId, seen);
+      if (result.ok) return;
+      setMessage(result.error.message);
+      // 지금 값을 받을 때까지 버튼이 잠겨서, 한 번 더 누르면 보이는 값으로 올라간다
+      if (result.error.code === MENU_CHANGED) await refresh();
     });
   }
 

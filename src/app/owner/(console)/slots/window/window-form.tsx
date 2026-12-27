@@ -6,7 +6,9 @@
 // 새벽까지 여는 샵은 그 날 영업이 다음 날 새벽까지 이어진 칸도 이 날 시간표 아래에 붙는다(window-cells.ts).
 // 처음 열 때 그 샵이 마지막으로 올린 시간대의 서비스·할인율·신규 고객 전용을 채운다(getLastWindowSettings, #308).
 // ②③④ 카드와 완료 카드는 window-steps.tsx, 계산은 window-draft.ts가 맡는다.
-// [등록하기]는 강규민 createSlotWindows로 저장한다. 서버가 시각·영업시간·겹침·메뉴·할인율을 다시 확인하고 할인가를 계산한다.
+// [등록하기]는 createWindows가 화면에서 본 서비스 값과 지금 메뉴를 비교한 뒤 강규민 createSlotWindows로 저장한다.
+// 서버가 시각·영업시간·겹침·메뉴·할인율을 다시 확인하고 할인가를 계산한다.
+// 화면을 연 사이 서비스의 정가·옵션 등이 바뀌었으면 한 번 멈춰서 알리고 지금 값을 다시 받는다. 한 번 더 누르면 그 값으로 저장된다(SLOT-20)
 
 import { useMemo, useState, useTransition } from 'react';
 import { cn } from 'cn';
@@ -17,17 +19,18 @@ import { useRefresh } from '@/components/ui/use-refresh';
 import type { BusinessHours } from '@/db/schema/shops';
 import { kstDateKey } from '@/lib/time';
 import { ADVANCE_LISTING_DAYS, type DiscountRate, PUBLISH_WINDOW_HOURS } from '@/server/policy';
-import { createSlotWindows } from '@/server/slot-windows/actions';
 import type { LastWindowSettings } from '@/server/slot-windows/types';
 
 import { weekdayOfKey } from '../calendar-days';
 import type { DesignerPick } from '../designer-filter';
 import { useFreshAfterLeave } from '../fresh-after-leave';
+import { MENU_CHANGED, seenMenu } from '../seen-menu';
 import { dateKeyLabel, SlotDateCalendar } from '../slot-date-calendar';
 import type { SlotMenuOption } from '../slot-form';
 import { canOpenStep, StepNav } from '../slot-form-steps';
 import { groupByKstDate, startCandidates } from '../slot-time';
 import { STEP_ACTION_BAR_SCROLL, StepActionBar } from '../step-action-bar';
+import { createWindows } from './actions';
 import { dayCells, daySpans, rangesSummary, selectedRanges, spanLabel } from './window-cells';
 import { applyRateToAll, fittingMenuIds, prefillFromLast, windowDraftInput } from './window-draft';
 import {
@@ -149,9 +152,11 @@ function WindowFormBody({
     if (!input) return;
     setMessage(null);
     startTransition(async () => {
-      const result = await createSlotWindows(shopId, input);
+      const result = await createWindows(shopId, input, chosenMenus.map(seenMenu));
       if (!result.ok) {
         setMessage(result.error.message);
+        // 지금 값을 받을 때까지 버튼이 잠겨서, 한 번 더 누르면 보이는 값으로 저장된다
+        if (result.error.code === MENU_CHANGED) await refresh();
         return;
       }
       setSaved({
