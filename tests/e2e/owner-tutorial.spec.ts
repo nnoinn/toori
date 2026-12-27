@@ -12,7 +12,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 // 체크 목록 건너뛰기와 본 말풍선은 이 브라우저에만 남는다(localStorage, 새 DB 없음, #618).
 // 시드 원장님 L(샘플 헤어 정왕, scripts/seed-data.mjs)로 본다: 승인됐고 메뉴 "커트"(60분)는 있지만 매물이 없어서 체크 목록이 3/4다.
 // 원장님 A는 매물이 있어 체크 목록이 다 끝나 보이지 않는다. 샵 L은 시흥시라 고객 화면에 나오지 않고, 월요일 휴무다.
-// 예약 상세 말풍선은 샵 L에 예약이 없어서 여기서 보지 않는다
+// 예약 상세 말풍선은 샵 L에 예약이 없어서, 두 번째 테스트가 원장님 A의 처리 전 예약으로 본다(처리하지 않고 창만 열었다 닫는다)
 const OWNER = 'owner-l';
 const OWNER_EMAIL = 'owner-l@seed.test';
 const MENU = '커트';
@@ -170,6 +170,41 @@ test('안내를 처음 보는 원장님: 체크 목록에서 매물 등록으로
   );
 });
 
+test('예약 상세에서 [방문 완료] 창을 열어 둔 동안에는 말풍선이 그 창 위에 뜨지 않고, 창을 닫으면 처음부터 뜬다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const { shopId, reservationId } = await needsVisitReservation();
+  const memoryKey = tutorialMemoryKey(shopId);
+  await signInAs(context, 'owner-a', baseURL!);
+  // 화면이 뜨자마자 누르는 순서는 테스트에서 맞출 수 없어서, 본 것으로 두고 창을 연 뒤에 기록을 지워 그때 말풍선이 뜰 차례가 되게 한다
+  await page.goto('/owner');
+  await page.evaluate(([key, value]) => localStorage.setItem(key, value), [
+    memoryKey,
+    JSON.stringify({ checklistHidden: false, seenTours: ['reservation_detail'] }),
+  ] as const);
+  await page.goto(`/owner/reservations/${reservationId}`);
+  await page.getByRole('button', { name: '방문 완료', exact: true }).click();
+  const visit = page.getByRole('dialog', { name: '방문 완료로 처리할까요?' });
+  await expect(visit).toBeVisible();
+
+  // 1. 창이 열려 있는 동안에는 뜨지 않는다. 다른 탭에서 [다시 보기]를 누른 것처럼 기록을 지운다.
+  //    열어 두는 창인지 0.06초 보고 넘어가는 기다리기(after-closing.ts)로는 막지 못하므로, 그보다 넉넉히 지난 뒤에 본다
+  await page.evaluate((key) => {
+    localStorage.removeItem(key);
+    window.dispatchEvent(new StorageEvent('storage', { key }));
+  }, memoryKey);
+  await page.waitForTimeout(500);
+  // 뒤에 있는 것까지 센다(창이 열리면 그 밖은 이름으로 찾을 수 없다)
+  await expect(page.locator('[data-slot=popover-content]')).toHaveCount(0);
+
+  // 2. 창을 닫으면 첫 말풍선부터 뜬다
+  await visit.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(visit).toBeHidden();
+  await expect(bubble(page, '예약번호 맞춰 보기')).toContainText('1/4');
+});
+
 /**
  * 대시보드 본문(날짜 탭)이 그려질 때까지 기다린다. 체크 목록은 제목 아래 나중에 받아 오는 칸(Suspense) 안에서 날짜 탭과 같이 오므로,
  * 제목만 보고 '체크 목록이 없다'고 보면 아직 안 온 것을 없다고 본다(#759 깨 보기에서 놓쳤다)
@@ -202,6 +237,20 @@ async function chooseMenu(page: Page) {
 async function memoryOf(page: Page, key: string): Promise<unknown> {
   const raw = await page.evaluate((storageKey) => localStorage.getItem(storageKey), key);
   return raw === null ? null : JSON.parse(raw);
+}
+
+/** 원장님 A 샵에서 시작이 지났는데 방문·노쇼를 처리하지 않은 예약(시드 하나). 이 예약 상세에 [방문 완료]가 있다 */
+async function needsVisitReservation(): Promise<{ shopId: string; reservationId: string }> {
+  return withDb(async (sql) => {
+    const rows = await sql<{ shopId: string; reservationId: string }[]>`
+      select s.shop_id as "shopId", r.id as "reservationId"
+      from reservations r
+      join slots s on s.id = r.slot_id
+      where s.shop_id = (${ownerShopId(sql, 'owner-a@seed.test')})
+        and r.status = 'confirmed' and r.visit_result is null and s.start_at < now()`;
+    expect(rows, '시드의 시작이 지난 처리 전 예약').toHaveLength(1);
+    return rows[0];
+  });
 }
 
 async function shopIdOf(): Promise<string> {

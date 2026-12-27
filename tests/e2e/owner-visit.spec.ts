@@ -96,6 +96,9 @@ test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처
   const header = headerCard(page);
   await expect(header.locator('[data-slot=badge]')).toHaveText('방문 처리 필요');
   await expect(header.getByText('서비스 시작이 지났어요')).toBeVisible();
+  // 처음 여는 브라우저라 안내 말풍선(S-412)이 뜬다. 띄워 둔 채로 아래를 처리한다
+  const guide = page.getByRole('dialog', { name: '예약번호 맞춰 보기' });
+  await expect(guide).toContainText('1/4');
   await expect(phoneLink(page, reservation.customerPhone)).toHaveAttribute(
     'href',
     `tel:${reservation.customerPhone}`,
@@ -151,6 +154,13 @@ test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처
     page.getByText(maskedPhone(reservation.customerPhone), { exact: true }),
   ).toBeVisible();
   await expect(page.getByText('방문·노쇼를 처리한 예약이라 연락처를 가렸어요.')).toBeVisible();
+  // 띄워 둔 말풍선은 없어진 방문 처리·예약 취소 칸을 건너뛰고 예약자 연락처로 간다(TUTOR-02)
+  await expect(guide).toContainText('1/2');
+  await guide.getByRole('button', { name: '다음', exact: true }).click();
+  const lastGuide = page.getByRole('dialog', { name: '예약자 연락처' });
+  await expect(lastGuide).toContainText('2/2');
+  await lastGuide.getByRole('button', { name: '마치기', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   // 서비스 칸: 클리닉은 하지 않음이고, 예약 금액에서 빠진다
   await expect(service.getByRole('list', { name: '고른 옵션' }).getByRole('listitem')).toHaveText([
     '어깨 아래 기장+5,000원',
