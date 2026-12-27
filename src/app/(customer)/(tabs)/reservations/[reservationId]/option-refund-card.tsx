@@ -192,7 +192,7 @@ function RequestButton({
                 <DialogDescription>{OPTION_REFUND_DIALOG_DESCRIPTION}</DialogDescription>
               </DialogHeader>
               <fieldset
-                className="flex flex-col gap-2.5 rounded-xl border p-4"
+                className="flex min-w-0 flex-col gap-2.5 rounded-xl border p-4"
                 disabled={pending || blocked}
                 aria-labelledby={legendId}
               >
