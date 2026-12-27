@@ -4,7 +4,7 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, type SQL, sql, type SQLWrapper } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -29,6 +29,9 @@ import { slotStatusIs } from '@/features/slot-status/slot-status-sql';
 import { optionRejectedAt } from '@/server/refunds/option-refund-conditions';
 import { ownerListedSlot } from '@/server/slots/visibility';
 
+import { isInRegion, isWithin, sortedBy } from '../filter-condition';
+import type { ListFilters } from '../list-filter';
+import type { ListSort } from '../list-sort';
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
 import {
   menuMatches,
@@ -36,7 +39,15 @@ import {
   searchCondition,
   textMatches,
 } from '../search-condition';
-import type { ReservationFilter, ReservationSort, SlotFilter } from './format';
+import {
+  type PeriodBasis,
+  RESERVATION_SORT,
+  type ReservationFilter,
+  type ReservationSortColumn,
+  SLOT_SORT,
+  type SlotFilter,
+  type SlotSortColumn,
+} from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -55,12 +66,21 @@ const RESERVATION_CONDITIONS: Record<ReservationFilter, SQL | undefined> = {
   review: needsReview,
 };
 
-/** 예약 목록 정렬(#360 1번). 같은 시각이면 예약번호 순으로 늘 같은 순서가 되게 한다 */
-const RESERVATION_ORDER: Record<ReservationSort, SQL[]> = {
-  latest: [desc(reservations.createdAt), asc(reservations.code)],
-  oldest: [asc(reservations.createdAt), asc(reservations.code)],
-  start_soon: [asc(slots.startAt), asc(reservations.code)],
-  start_late: [desc(slots.startAt), asc(reservations.code)],
+/** 표 제목마다 정렬하는 칸(#1075) */
+const RESERVATION_SORT_BY: Record<ReservationSortColumn, SQLWrapper> = {
+  booked: reservations.createdAt,
+  shop: shops.name,
+  customer: customers.name,
+  start: slots.startAt,
+  amount: orders.amount,
+};
+
+const SLOT_SORT_BY: Record<SlotSortColumn, SQLWrapper> = {
+  shop: shops.name,
+  start: slots.startAt,
+  list: slots.listPrice,
+  discount: slots.discountRate,
+  sale: slots.salePrice,
 };
 
 export type ReservationRow = {
@@ -81,14 +101,22 @@ export type ReservationRow = {
 };
 
 /**
- * 예약 목록(기본은 최근에 예약한 것부터, sort로 바꾼다). 예약번호·샵 이름·메뉴·고객 이름·닉네임 일부로 찾는다.
+ * 예약 목록(기본은 최근에 예약한 것부터, sort로 바꾼다. 정렬한 값이 같으면 최근에 예약한 것부터, 그것도 같으면 예약번호 순).
+ * 예약번호·샵 이름·메뉴·고객 이름·닉네임 일부로 찾고, 기간(by로 예약한 날이나 서비스 날)과 샵의 지역으로 거른다(#1075).
  * 원장님은 예약자 이름을 보므로(#375) 원장님이 말한 이름으로도 찾을 수 있게 한다(11/22 손 점검).
  * 한 쪽(ADMIN_PAGE_SIZE)씩 읽는다(#1010)
  */
 export async function selectReservations(
   db: DbReader,
-  input: { filter: ReservationFilter; query: string; sort?: ReservationSort; page?: number },
+  input: {
+    filter: ReservationFilter;
+    query: string;
+    sort?: ListSort<ReservationSortColumn>;
+    page?: number;
+    by?: PeriodBasis;
+  } & ListFilters,
 ): Promise<PageResult<ReservationRow>> {
+  const { column, direction } = input.sort ?? RESERVATION_SORT.initial;
   const search = searchCondition(input.query, {
     word: (term) => [
       ...textMatches(term, shops.name, customers.name, customers.nickname),
@@ -96,7 +124,12 @@ export async function selectReservations(
     ],
     number: reservationCodeMatches(reservations.code),
   });
-  const where = and(RESERVATION_CONDITIONS[input.filter], search);
+  const where = and(
+    RESERVATION_CONDITIONS[input.filter],
+    isWithin(input.by === 'service' ? slots.startAt : reservations.createdAt, input),
+    isInRegion(input.region),
+    search,
+  );
   const [{ total }] = await db
     .select({ total: count() })
     .from(reservations)
@@ -127,7 +160,11 @@ export async function selectReservations(
     .innerJoin(customers, eq(customers.id, reservations.customerId))
     .innerJoin(orders, eq(orders.id, reservations.orderId))
     .where(where)
-    .orderBy(...RESERVATION_ORDER[input.sort ?? 'latest'])
+    .orderBy(
+      sortedBy(RESERVATION_SORT_BY[column], direction),
+      desc(reservations.createdAt),
+      asc(reservations.code),
+    )
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   // DB의 check 제약이 정해 둔 값만 허용한다
@@ -163,19 +200,33 @@ export type SlotRow = {
 };
 
 /**
- * 매물 목록(시작 시각이 늦은 순). 샵 이름·메뉴로 찾는다. 상태는 지금 시각으로 계산한 상태로 거른다.
+ * 매물 목록(기본은 시작이 늦은 것부터, sort로 바꾼다. 정렬한 값이 같으면 시작이 늦은 것부터). 샵 이름·메뉴로 찾고,
+ * 서비스 날(시작 시각)과 샵의 지역으로 거른다(#1075). 상태는 지금 시각으로 계산한 상태로 거른다.
  * 손님이 시간대 안에서 만들었다가 결제 없이 비운 칸(hold_released)과 아직 결제 중인 시간대 칸은 어느 상태로 걸러도
  * 보이지 않는다(#308 ③④, ownerListedSlot). 결제가 끝난 시간대 칸은 예약으로 보인다. 한 쪽(ADMIN_PAGE_SIZE)씩 읽는다(#1010)
  */
 export async function selectSlots(
   db: DbReader,
-  input: { filter: SlotFilter; query: string; now: Date; page?: number },
+  input: {
+    filter: SlotFilter;
+    query: string;
+    now: Date;
+    sort?: ListSort<SlotSortColumn>;
+    page?: number;
+  } & ListFilters,
 ): Promise<PageResult<SlotRow>> {
+  const { column, direction } = input.sort ?? SLOT_SORT.initial;
   const search = searchCondition(input.query, {
     word: (term) => [...textMatches(term, shops.name), ...menuMatches(term, slots)],
   });
   const status = input.filter === 'all' ? undefined : slotStatusIs(input.filter, input.now);
-  const where = and(ownerListedSlot(), status, search);
+  const where = and(
+    ownerListedSlot(),
+    status,
+    isWithin(slots.startAt, input),
+    isInRegion(input.region),
+    search,
+  );
   const [{ total }] = await db
     .select({ total: count() })
     .from(slots)
@@ -202,7 +253,7 @@ export async function selectSlots(
     .from(slots)
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .where(where)
-    .orderBy(desc(slots.startAt), asc(slots.id))
+    .orderBy(sortedBy(SLOT_SORT_BY[column], direction), desc(slots.startAt), asc(slots.id))
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   // DB의 check 제약이 6가지 상태만 허용한다

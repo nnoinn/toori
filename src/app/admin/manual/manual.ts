@@ -390,7 +390,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         screens: [
           {
             shot: 'reservations',
-            height: 420,
+            height: 500,
             steps: [
               { at: '매물', text: '[예약], [매물], [시간대 매물] 중에 골라요.' },
               {
@@ -400,6 +400,14 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
               {
                 at: '확인 필요',
                 text: '상태로 좁혀요. [확인 필요]는 환불 금액을 확인해야 하는 예약이에요.',
+              },
+              {
+                at: '지역',
+                text: '기간과 지역을 골라 [보기]를 누르면 고른 조건에 모두 맞는 것만 나와요. 예약은 [기간 기준]에서 예약한 날과 서비스 날 중에 골라요. [거르기 지우기]는 기간과 지역만 지워요.',
+              },
+              {
+                at: '결제액',
+                text: '화살표가 있는 표 제목을 누르면 그 순서로 보여요. 한 번 더 누르면 거꾸로 돼요.',
               },
               {
                 at: FIRST_ROW,

@@ -25,8 +25,9 @@ import {
   slotWindows,
 } from '@/db/schema';
 
+import { toKstRange } from '../list-filter';
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
-import { type LogParams, targetLabel, toKstRange } from './format';
+import { type LogParams, targetLabel } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 

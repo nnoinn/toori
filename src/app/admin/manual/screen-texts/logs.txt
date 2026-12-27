@@ -1,7 +1,6 @@
 : LOG_TABS.find((tab) => tab === input.tab) ?? 'actions', sort: LOG_SORTS.find((sort) => sort === input.sort) ?? 'new', admin: parseOr(uuidSchema, input.admin), kind: parseOr(codeSchema, input.kind), target: parseOr(codeSchema, input.target), from: parseOr(dateSchema, input.from), to: parseOr(dateSchema, input.to), page: parseOr(pageSchema, input.page) ?? 1, }; } /** 기록 화면 주소. 기본값(처리 기록, 최근 순, 빈 거르기, 1쪽)은 주소에 넣지 않는다 */ export function logsHref(params: Partial
 AI 자동
 AI 자동 승인
-` : '/admin/logs'; } // 한국은 서머타임이 없어서 하루는 늘 24시간이다 const DAY_MS = 24 * 60 * 60 * 1000; /** 기간(한국 날짜) → [시작일 0시, 끝일 다음 날 0시). 없는 쪽은 null */ export function toKstRange( from: string | null, to: string | null, ):
 const parsed = schema.safeParse(value); return parsed.success ? parsed.data : null; }; /** 쪽 번호 모양(1 이상의 정수) */ const pageSchema = z.coerce.number().int().min(1); /** 주소 값 읽기. 모르는 탭은 처리 기록, 모르는 정렬은 최근 순, 모양이 틀린 값은 거르지 않고, 틀린 쪽은 1쪽 */ export function toLogParams(input:
 건
 검색어

@@ -16,6 +16,9 @@ import {
   optionLines,
   labelRefundStatus,
   labelSlotCloseReason,
+  clearedLookupHref,
+  hasLookupFilter,
+  keptLookupValues,
   lookupHref,
   reservationBadge,
   REVIEW_BADGE,
@@ -24,9 +27,9 @@ import {
   slotDetailHref,
   windowDetailHref,
   slotOrigin,
+  toLookupParams,
   toLookupTab,
   toReservationFilter,
-  toReservationSort,
   toSlotFilter,
   toWindowFilter,
   VOID_BADGE,
@@ -63,20 +66,117 @@ describe('매물·예약 조회 표시 모양', () => {
       '/admin/reservations?tab=windows&status=closed&q=a&page=2',
     );
     expect(
-      lookupHref({ tab: 'reservations', status: 'confirmed', query: 'a', sort: 'oldest', page: 2 }),
-    ).toBe('/admin/reservations?status=confirmed&q=a&sort=oldest&page=2');
+      lookupHref({
+        tab: 'reservations',
+        status: 'confirmed',
+        query: 'a',
+        sort: 'booked_asc',
+        page: 2,
+      }),
+    ).toBe('/admin/reservations?status=confirmed&q=a&sort=booked_asc&page=2');
     expect(lookupHref({ tab: 'reservations', page: 1 })).toBe('/admin/reservations');
   });
 
-  it('예약 목록 정렬: 기본은 최신 예약 순이고, 주소에는 기본값을 넣지 않으며 매물 목록에는 붙지 않는다(#360 1번)', () => {
-    expect(toReservationSort('start_soon')).toBe('start_soon');
-    expect(toReservationSort(undefined)).toBe('latest');
-    expect(toReservationSort('newest')).toBe('latest');
-    expect(lookupHref({ tab: 'reservations', sort: 'latest' })).toBe('/admin/reservations');
-    expect(lookupHref({ tab: 'reservations', status: 'confirmed', sort: 'oldest' })).toBe(
-      '/admin/reservations?status=confirmed&sort=oldest',
+  it('정렬: 예약은 최근에 예약한 것부터, 매물과 시간대 매물은 시작이 늦은 것부터가 기본이고 주소에 넣지 않는다. 다른 탭의 정렬은 받지 않는다(#1075)', () => {
+    const sortOf = (tab: string, sort?: string) => toLookupParams({ tab, sort }).sort;
+    expect(sortOf('reservations')).toBe('booked_desc');
+    expect(sortOf('slots')).toBe('start_desc');
+    expect(sortOf('windows')).toBe('start_desc');
+    expect(sortOf('reservations', 'amount_asc')).toBe('amount_asc');
+    expect(sortOf('slots', 'amount_asc')).toBe('start_desc');
+    expect(sortOf('windows', 'sale_asc')).toBe('start_desc');
+    // 예전 정렬 칸의 값으로 열면 기본 순서다
+    expect(sortOf('reservations', 'oldest')).toBe('booked_desc');
+
+    expect(lookupHref({ tab: 'reservations', sort: 'booked_desc' })).toBe('/admin/reservations');
+    expect(lookupHref({ tab: 'reservations', sort: 'start_desc' })).toBe(
+      '/admin/reservations?sort=start_desc',
     );
-    expect(lookupHref({ tab: 'slots', sort: 'oldest' })).toBe('/admin/reservations?tab=slots');
+    expect(lookupHref({ tab: 'slots', sort: 'start_desc' })).toBe('/admin/reservations?tab=slots');
+    expect(lookupHref({ tab: 'windows', sort: 'shop_asc' })).toBe(
+      '/admin/reservations?tab=windows&sort=shop_asc',
+    );
+  });
+
+  it('주소 값 읽기: 고른 조건을 모두 읽고, 다시 같은 주소로 적는다(#1075)', () => {
+    const raw = {
+      tab: 'reservations',
+      status: 'cancelled',
+      q: ' 샘플 ',
+      sort: 'amount_desc',
+      by: 'service',
+      from: '2026-12-01',
+      to: '2026-12-07',
+      region: '41273',
+      page: '3',
+    };
+    const params = toLookupParams(raw);
+    expect(params).toEqual({
+      tab: 'reservations',
+      status: 'cancelled',
+      query: '샘플',
+      sort: 'amount_desc',
+      by: 'service',
+      from: '2026-12-01',
+      to: '2026-12-07',
+      region: '41273',
+      page: 3,
+    });
+    const search = lookupHref(params).split('?')[1];
+    expect(toLookupParams(Object.fromEntries(new URLSearchParams(search)))).toEqual(params);
+  });
+
+  it('주소 값이 없거나 틀리면 거르지 않고 1쪽이다. 기간 기준은 예약 탭에만 있다', () => {
+    const none = {
+      status: 'all',
+      query: '',
+      by: 'booked',
+      from: null,
+      to: null,
+      region: null,
+      page: 1,
+    };
+    expect(toLookupParams({})).toEqual({ tab: 'reservations', sort: 'booked_desc', ...none });
+    expect(
+      toLookupParams({
+        tab: 'slots',
+        status: 'no_show',
+        by: 'service',
+        from: '12월',
+        region: '1',
+        page: '0',
+      }),
+    ).toEqual({ tab: 'slots', sort: 'start_desc', ...none });
+  });
+
+  it('[거르기 지우기]는 기간과 지역만 지우고 상태·검색어·정렬을 지키며 1쪽부터 본다. 고른 조건이 없으면 보이지 않는다', () => {
+    const base = { tab: 'slots', status: 'closed', q: 'a', sort: 'sale_asc', page: '2' };
+    const filtered = toLookupParams({ ...base, from: '2026-12-01', region: '41273' });
+    expect(hasLookupFilter(filtered)).toBe(true);
+    expect(clearedLookupHref(filtered)).toBe(
+      '/admin/reservations?tab=slots&status=closed&q=a&sort=sale_asc',
+    );
+    expect(hasLookupFilter(toLookupParams(base))).toBe(false);
+    for (const one of [{ from: '2026-12-01' }, { to: '2026-12-01' }, { region: '41273' }]) {
+      expect(hasLookupFilter(toLookupParams({ ...base, ...one }))).toBe(true);
+    }
+    expect(hasLookupFilter(toLookupParams({ by: 'service' }))).toBe(true);
+  });
+
+  it('검색하거나 거르기를 바꿀 때 탭·상태·정렬만 그대로 보낸다. 기본값과 쪽은 보내지 않는다', () => {
+    expect(
+      keptLookupValues(
+        toLookupParams({
+          tab: 'windows',
+          status: 'closed',
+          q: 'a',
+          sort: 'shop_desc',
+          from: '2026-12-01',
+          page: '4',
+        }),
+      ),
+    ).toEqual({ tab: 'windows', status: 'closed', sort: 'shop_desc' });
+    expect(keptLookupValues(toLookupParams({ q: 'a', page: '2' }))).toEqual({});
   });
 
   it('주문·취소·환불 이름. 모르는 값은 그대로, 없으면 -', () => {

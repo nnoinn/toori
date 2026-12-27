@@ -12,7 +12,6 @@ import {
   TARGET_TYPE_LABELS,
   targetLabel,
   type TargetNames,
-  toKstRange,
   toLogParams,
 } from './format';
 
@@ -87,14 +86,6 @@ describe('주소 값', () => {
     expect(logsHref({ tab: 'actions', kind: 'shop.approve', page: 2 })).toBe(
       '/admin/logs?kind=shop.approve&page=2',
     );
-  });
-
-  it('기간은 한국 날짜 시작일 0시부터 끝일 다음 날 0시 전까지', () => {
-    expect(toKstRange('2026-11-01', '2026-11-15')).toEqual({
-      start: new Date('2026-11-01T00:00:00+09:00'),
-      end: new Date('2026-11-16T00:00:00+09:00'),
-    });
-    expect(toKstRange(null, null)).toEqual({ start: null, end: null });
   });
 });
 

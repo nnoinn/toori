@@ -2,7 +2,7 @@
 
 import { z } from 'zod';
 
-import { formatKst, kstToUtc } from '@/lib/time';
+import { formatKst } from '@/lib/time';
 
 import { slotDetailHref, windowDetailHref } from '../reservations/format';
 import { PRICE_RAISES_PATH } from '../shops/price-raises/format';
@@ -294,22 +294,4 @@ export function logsHref(params: Partial<LogParams> & { tab: LogTab }): string {
   if (params.page && params.page > 1) search.set('page', String(params.page));
   const text = search.toString();
   return text ? `/admin/logs?${text}` : '/admin/logs';
-}
-
-// 한국은 서머타임이 없어서 하루는 늘 24시간이다
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** 기간(한국 날짜) → [시작일 0시, 끝일 다음 날 0시). 없는 쪽은 null */
-export function toKstRange(
-  from: string | null,
-  to: string | null,
-): { start: Date | null; end: Date | null } {
-  const midnight = (date: string) => {
-    const [year, month, day] = date.split('-').map(Number);
-    return kstToUtc({ year, month, day, hour: 0, minute: 0 });
-  };
-  return {
-    start: from ? midnight(from) : null,
-    end: to ? new Date(midnight(to).getTime() + DAY_MS) : null,
-  };
 }
