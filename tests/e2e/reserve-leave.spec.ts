@@ -68,6 +68,7 @@ test('시간대 상세에서도 답을 기다리는 동안 바로 나가고, 뒤
   page,
   context,
   baseURL,
+  isMobile,
 }) => {
   await signInAs(context, CUSTOMER, baseURL!);
   const windowId = await reservableSeedWindowId();
@@ -78,49 +79,53 @@ test('시간대 상세에서도 답을 기다리는 동안 바로 나가고, 뒤
   const slow = await holdNextCall(page, windowId!);
   await reserveButton(page).click();
   await expect.poll(slow.caught).toBe(true);
-  await toShop(page);
+  // 폰은 왼쪽 위 [뒤로 가기]로 나간다. 주소로 바로 들어왔으니 링크 없이 홈으로 옮긴다
+  if (isMobile) await page.getByRole('button', { name: '뒤로 가기' }).click();
+  else await shopLink(page).click();
+  const leftTo = isMobile ? homeShortcuts(page) : shopSlots(page);
+  await expect(leftTo).toBeVisible();
   await expect(holdChip(page)).toHaveCount(0);
 
   await slow.release();
   await expect(holdChip(page)).toBeVisible();
-  await expect(shopSlots(page)).toBeVisible();
+  await expect(leftTo).toBeVisible();
   expect(checkoutOpens()).toBe(0);
 });
 
-test('누른 링크의 화면이 늦게 뜨는 동안 예약하기의 답이 먼저 와도 예약 확인이 아니라 누른 곳으로 간다', async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  await signInAs(context, CUSTOMER, baseURL!);
-  const [slotId] = await insertOwnSlots(OWNER_EMAIL, [{ name: SLOT, hoursLeft: 9 }]);
-  // 샵 프로필도 늦게 온다. 상세가 미리 읽어 두면 바로 떠 버려서 상세를 열기 전부터 붙잡는다
-  let showShop: () => void = () => {};
-  const shopReady = new Promise<void>((resolve) => {
-    showShop = resolve;
+// 인터넷이 느리면 나갈 화면도 늦게 떠서, 예약하기의 답이 먼저 올 수 있다. 누른 순간 떠난 것으로 본다
+const SLOW_WAYS_OUT = [
+  { way: '링크', leave: (page: Page) => shopLink(page).click() },
+  { way: '브라우저의 [앞으로]', leave: (page: Page) => page.goForward() },
+];
+for (const { way, leave } of SLOW_WAYS_OUT) {
+  test(`${way}로 나갈 화면이 늦게 뜨는 동안 예약하기의 답이 먼저 와도 예약 확인이 아니라 누른 곳으로 간다`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await signInAs(context, CUSTOMER, baseURL!);
+    const [slotId] = await insertOwnSlots(OWNER_EMAIL, [{ name: SLOT, hoursLeft: 9 }]);
+    const checkoutOpens = countCheckoutOpens(page);
+    // 샵 프로필에 다녀와서 [앞으로]로 나갈 곳을 만들고, 새로 고쳐서 남겨 둔 화면을 버린다
+    await page.goto(`/slots/${slotId}`);
+    await toShop(page);
+    await page.goBack();
+    const showShop = await holdShopScreen(page);
+    await page.reload();
+    const slow = await holdNextCall(page, slotId);
+    await reserveButton(page).click();
+    await expect.poll(slow.caught).toBe(true);
+    await leave(page);
+    // 새 화면이 뜨기 전이라 상세가 아직 보인다. 누른 순간 떠난 것으로 봐서 버튼은 풀려 있다
+    await expect(reserveButton(page)).toBeEnabled();
+
+    await slow.release();
+    showShop();
+    await expect(shopSlots(page)).toBeVisible();
+    await expect(holdChip(page)).toBeVisible();
+    expect(checkoutOpens()).toBe(0);
   });
-  await page.route(
-    (url) => url.pathname.startsWith('/shops/'),
-    async (route) => {
-      await shopReady;
-      await route.fallback();
-    },
-  );
-  const checkoutOpens = countCheckoutOpens(page);
-  await page.goto(`/slots/${slotId}`);
-  const slow = await holdNextCall(page, slotId);
-  await reserveButton(page).click();
-  await expect.poll(slow.caught).toBe(true);
-  await page.getByRole('link', { name: '샵 프로필 보기' }).click();
-  // 새 화면이 뜨기 전이라 상세가 아직 보인다. 누른 순간 떠난 것으로 봐서 버튼은 풀려 있다
-  await expect(reserveButton(page)).toBeEnabled();
-
-  await slow.release();
-  showShop();
-  await expect(shopSlots(page)).toBeVisible();
-  await expect(holdChip(page)).toBeVisible();
-  expect(checkoutOpens()).toBe(0);
-});
+}
 
 test('다른 매물을 결제 중일 때 [취소 후 예약하기]의 답을 기다리다 떠나면 창도 바로 사라지고 새 매물은 잡지 않는다. 돌아오면 창이 닫혀 있고 다시 예약할 수 있다', async ({
   page,
@@ -167,13 +172,33 @@ test('다른 매물을 결제 중일 때 [취소 후 예약하기]의 답을 기
 const reserveButton = (page: Page) => page.getByRole('button', { name: '예약하기', exact: true });
 /** 결제 중 칩(PC 위쪽 메뉴)·알약(폰 위 가운데). 같은 이름이다(#564) */
 const holdChip = (page: Page) => page.getByRole('button', { name: /^결제 중인 매물: / });
+/** 상세에서 샵 프로필로 가는 링크 */
+const shopLink = (page: Page) => page.getByRole('link', { name: '샵 프로필 보기' });
 /** 샵 프로필에만 있는 칸 */
 const shopSlots = (page: Page) => page.getByRole('region', { name: '지금 매물' });
+/** 홈에만 있는 칸 */
+const homeShortcuts = (page: Page) => page.getByRole('navigation', { name: '바로가기' });
 
 /** 상세의 [샵 프로필 보기] 링크로 나간다. 답을 기다리는 중이어도 샵 프로필이 바로 보여야 한다 */
 async function toShop(page: Page) {
-  await page.getByRole('link', { name: '샵 프로필 보기' }).click();
+  await shopLink(page).click();
   await expect(shopSlots(page)).toBeVisible();
+}
+
+/** 샵 프로필 화면이 늦게 오게 붙잡아 둔다. 돌려준 것을 부르면 보낸다. [앞으로]는 주소가 먼저 바뀌어서, 그 주소로 가는 서버 함수는 그냥 보낸다 */
+async function holdShopScreen(page: Page) {
+  let show: () => void = () => {};
+  const ready = new Promise<void>((resolve) => {
+    show = resolve;
+  });
+  await page.route(
+    (url) => url.pathname.startsWith('/shops/'),
+    async (route) => {
+      if (!isServerCall(route.request())) await ready;
+      await route.fallback();
+    },
+  );
+  return () => show();
 }
 
 /** 예약 확인 화면을 부른 횟수. 그 화면이 늦게 떠도 부르는 요청은 바로 나가서, 끌려가는 것을 놓치지 않는다 */
