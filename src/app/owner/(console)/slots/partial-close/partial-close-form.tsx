@@ -29,6 +29,7 @@ import { dayCells, rangeLabel, rangesSummary, selectedRanges } from '../window/w
 import { WindowTimetable } from '../window/window-timetable';
 import { type PartialCloseResult, partialClose, previewPartialClose } from './actions';
 import {
+  closedAsPlanned,
   hasPartialCloseWork,
   type KeptListing,
   type PartialCloseInput,
@@ -126,9 +127,13 @@ export function PartialCloseForm({
       try {
         const result = await partialClose(shopId, confirm.input);
         if (result.ok) setStep({ kind: 'done', result: result.data });
-        // 앞에서 답을 받지 못했는데 이제 마감할 것이 없으면, 그때 이미 마감된 것이다
         else if (confirm.replyLost && result.error.code === 'NOTHING_TO_CLOSE') {
-          setStep({ kind: 'done', result: plannedResult(confirm.plan) });
+          // 앞에서 이미 마감됐거나, 그사이 손님이 예약해서 마감할 것이 없다. 다시 읽어서 가린다
+          const preview = await previewPartialClose(shopId, confirm.input);
+          if (!preview.ok) setMessage(preview.error.message);
+          else if (closedAsPlanned(confirm.plan, preview.data)) {
+            setStep({ kind: 'done', result: plannedResult(confirm.plan) });
+          } else setStep({ ...confirm, plan: preview.data, replyLost: false });
         } else setMessage(result.error.message);
       } catch {
         setMessage(RESULT_UNKNOWN_MESSAGE);

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   clipToWindow,
+  closedAsPlanned,
   designerAffected,
   hasPartialCloseWork,
   parsedRanges,
@@ -422,5 +423,29 @@ describe('plannedResult', () => {
     });
     expect(plan.keptReserved.map(({ id }) => id)).toEqual(['c']);
     expect(plan.keptHolding.map(({ id }) => id)).toEqual(['d']);
+  });
+});
+
+describe('closedAsPlanned', () => {
+  const pick = { ranges: [range('12:00', '14:00')], designers: [], windows: [] };
+  const a = single('a', '12:00', '13:00');
+  const kept = single('c', '13:00', '14:00', { state: 'holding' });
+  const plan = planPartialClose({ ...pick, singles: [a, kept] });
+  const now = (singles: SingleListing[]) => planPartialClose({ ...pick, singles });
+
+  it('다시 읽으니 마감할 것이 없고 남는 매물도 그대로면 앞에서 이미 마감된 것이다 (ERR-05)', () => {
+    expect(closedAsPlanned(plan, now([kept]))).toBe(true);
+    // 확인 화면에서 결제 중이던 매물이 그사이 예약됐거나, 결제하지 않아 닫혔다
+    expect(closedAsPlanned(plan, now([{ ...kept, state: 'reserved' }]))).toBe(true);
+    expect(closedAsPlanned(plan, now([]))).toBe(true);
+  });
+
+  it('마감하려던 매물을 그사이 손님이 결제하고 있거나 예약했으면 마감됐다고 보지 않는다 (ERR-05)', () => {
+    expect(closedAsPlanned(plan, now([{ ...a, state: 'reserved' }, kept]))).toBe(false);
+    expect(closedAsPlanned(plan, now([{ ...a, state: 'holding' }, kept]))).toBe(false);
+  });
+
+  it('아직 마감할 것이 있으면 마감된 것이 아니다 (ERR-05)', () => {
+    expect(closedAsPlanned(plan, plan)).toBe(false);
   });
 });

@@ -216,6 +216,18 @@ export function hasPartialCloseWork(plan: PartialClosePlan): boolean {
   return plan.closeSlots.length + plan.closeWindows.length + plan.blockWindows.length > 0;
 }
 
+/**
+ * [마감하기]의 답을 받지 못한 뒤 다시 읽은 것(now)이 이미 마감된 상태인지(ERR-05).
+ * 마감할 것이 없어도, 확인 화면에 없던 매물이 남아 있으면 그사이 손님이 결제하거나 예약한 것이라 마감됐다고 보지 않는다
+ */
+export function closedAsPlanned(plan: PartialClosePlan, now: PartialClosePlan): boolean {
+  const known = new Set([...plan.keptReserved, ...plan.keptHolding].map(({ id }) => id));
+  return (
+    !hasPartialCloseWork(now) &&
+    [...now.keptReserved, ...now.keptHolding].every(({ id }) => known.has(id))
+  );
+}
+
 /** 확인 화면에서 보여 준 그대로 마감됐을 때의 결과. 마감했는데 답을 받지 못한 때 보여 준다(ERR-05) */
 export function plannedResult(plan: PartialClosePlan) {
   return {
