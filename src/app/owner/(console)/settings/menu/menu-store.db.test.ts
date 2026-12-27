@@ -15,7 +15,9 @@ import {
   withRollback,
 } from '../../../../../../tests/db/test-db';
 import type { MenuDesignerChoice, MenuValues } from './menu';
+import { type OpenedMenu, openedMenu } from './menu-edit';
 import {
+  editMenu,
   insertMenu,
   insertMenus,
   saveMenuOrder,
@@ -276,6 +278,44 @@ describeDb('메뉴·가격표 (실제 DB)', () => {
         [80000, 95000],
         [95000, 90000],
       ]);
+    });
+  });
+
+  it('수정 창을 연 사이 다른 사람이 고쳤으면 저장하지 않고 먼저 고친 값을 남긴다. 지금 값으로 다시 열면 저장된다(SLOT-19)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const options = [{ id: crypto.randomUUID(), name: '기장 추가', amount: 10000 }];
+      const menuId = await add(tx, shop.shopId, values({ extraOptions: options }));
+      const read = async () => {
+        const menu = (await selectMenus(tx, shop.shopId)).find((item) => item.id === menuId)!;
+        return openedMenu(menu);
+      };
+      const opened = await read();
+      const edit = (change: Partial<MenuValues>, from: OpenedMenu | undefined) =>
+        editMenu(tx, shop.shopId, menuId, values({ extraOptions: options, ...change }), from);
+
+      // 원장님이 정가를 바꾼 뒤, 예전 화면을 열어 둔 매니저가 소요 시간만 바꿔 저장한다
+      expect(await edit({ listPrice: 95000 }, opened)).toEqual(SAVED);
+      const blocked = { ok: false, code: 'EDITED_BY_OTHER' };
+      expect(await edit({ durationMinutes: 180 }, opened)).toEqual(blocked);
+      expect(await edit({ durationMinutes: 180 }, undefined)).toEqual(blocked);
+      expect(await read()).toEqual({ ...opened, listPrice: 95000 });
+
+      // 답을 받지 못해 같은 값을 다시 누른 것은 막지 않는다
+      expect(await edit({ listPrice: 95000 }, opened)).toEqual(SAVED);
+      expect(await edit({ listPrice: 95000, durationMinutes: 180 }, await read())).toEqual(SAVED);
+      expect(await read()).toEqual({ ...opened, listPrice: 95000, durationMinutes: 180 });
+    });
+  });
+
+  it('다른 샵의 메뉴는 수정 창의 저장으로도 고칠 수 없다', async () => {
+    await withRollback(async (tx) => {
+      const [mine, other] = [await createTestShop(tx), await createTestShop(tx)];
+      const [menu] = await selectMenus(tx, other.shopId);
+      expect(await editMenu(tx, mine.shopId, other.menuId, values(), openedMenu(menu))).toEqual(
+        MENU_NOT_FOUND,
+      );
+      expect(await selectMenus(tx, other.shopId)).toEqual([menu]);
     });
   });
 
