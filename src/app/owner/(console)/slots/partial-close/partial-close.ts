@@ -216,6 +216,17 @@ export function hasPartialCloseWork(plan: PartialClosePlan): boolean {
   return plan.closeSlots.length + plan.closeWindows.length + plan.blockWindows.length > 0;
 }
 
+/** 확인 화면에서 보여 준 그대로 마감됐을 때의 결과. 마감했는데 답을 받지 못한 때 보여 준다(ERR-05) */
+export function plannedResult(plan: PartialClosePlan) {
+  return {
+    closedSlots: plan.closeSlots.length,
+    closedWindows: plan.closeWindows.length,
+    blockedWindows: plan.blockWindows.length,
+    keptReserved: plan.keptReserved,
+    keptHolding: plan.keptHolding,
+  };
+}
+
 function toKept(
   item: TimeRange & { id: string; menuName: string; designerName: string | null },
   windowId: string | null,

@@ -20,6 +20,7 @@ import type { BusinessHours } from '@/db/schema/shops';
 import { kstDateKey } from '@/lib/time';
 import { ADVANCE_LISTING_DAYS } from '@/server/policy';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
 import { SlotDateCalendar } from '../slot-date-calendar';
 import { type DesignerPick, pickedDesignerIds } from '../designer-filter';
 import { DesignerFilter } from '../designer-filter-menu';
@@ -33,16 +34,22 @@ import {
   type PartialCloseInput,
   type PartialClosePlan,
   type PickedDesigner,
+  plannedResult,
 } from './partial-close';
 
 /** 화면을 떠난 사이 고른 디자이너가 목록에서 없어졌을 때([다음]) */
 const PICK_DESIGNER_AGAIN =
   '고른 디자이너의 이름이 바뀌었거나 숨겨졌어요. 디자이너를 다시 골라 주세요';
 
-type Step =
-  | { kind: 'choose' }
-  | { kind: 'confirm'; plan: PartialClosePlan; input: PartialCloseInput }
-  | { kind: 'done'; result: PartialCloseResult };
+type ConfirmStep = {
+  kind: 'confirm';
+  plan: PartialClosePlan;
+  input: PartialCloseInput;
+  /** 앞에서 [마감하기]의 답을 받지 못했다. 이미 마감됐을 수도 있다(ERR-05) */
+  replyLost: boolean;
+};
+
+type Step = { kind: 'choose' } | ConfirmStep | { kind: 'done'; result: PartialCloseResult };
 
 export function PartialCloseForm({
   shopId,
@@ -102,24 +109,31 @@ export function PartialCloseForm({
     };
     setMessage(null);
     startTransition(async () => {
-      const preview = await previewPartialClose(shopId, input);
-      if (!preview.ok) {
-        setMessage(preview.error.message);
-        return;
+      try {
+        const preview = await previewPartialClose(shopId, input);
+        if (preview.ok) {
+          setStep({ kind: 'confirm', plan: preview.data, input, replyLost: false });
+        } else setMessage(preview.error.message);
+      } catch {
+        setMessage(RESULT_UNKNOWN_MESSAGE);
       }
-      setStep({ kind: 'confirm', plan: preview.data, input });
     });
   }
 
-  function submit(input: PartialCloseInput) {
+  function submit(confirm: ConfirmStep) {
     setMessage(null);
     startTransition(async () => {
-      const result = await partialClose(shopId, input);
-      if (!result.ok) {
-        setMessage(result.error.message);
-        return;
+      try {
+        const result = await partialClose(shopId, confirm.input);
+        if (result.ok) setStep({ kind: 'done', result: result.data });
+        // 앞에서 답을 받지 못했는데 이제 마감할 것이 없으면, 그때 이미 마감된 것이다
+        else if (confirm.replyLost && result.error.code === 'NOTHING_TO_CLOSE') {
+          setStep({ kind: 'done', result: plannedResult(confirm.plan) });
+        } else setMessage(result.error.message);
+      } catch {
+        setMessage(RESULT_UNKNOWN_MESSAGE);
+        setStep({ ...confirm, replyLost: true });
       }
-      setStep({ kind: 'done', result: result.data });
     });
   }
 
@@ -148,7 +162,7 @@ export function PartialCloseForm({
           setStep({ kind: 'choose' });
           setMessage(null);
         }}
-        onSubmit={() => submit(step.input)}
+        onSubmit={() => submit(step)}
       />
     );
   }

@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { bookingRows, insertBookings } from '../../scripts/dev-db.mjs';
 import { dateLabel, firstOpenDateKey } from './support/dates';
+import { LOST_REPLY, loseNextReply } from './support/lost-reply';
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 부분 마감(#23 원장님 E2E 13번 흐름, S-210, SLOT-15).
@@ -163,6 +164,65 @@ test('부분 마감은 시간표에서 끌어 고른 시간에 걸친 판매 전
     first: { status: 'closed', closeReason: 'other_channel', closed: true },
     third: { status: 'closed', closeReason: 'other_channel', closed: true },
   });
+});
+
+test('부분 마감에서 연결이 끊기면 고른 시간을 두고 안내하고, 마감됐는데 답만 끊겼으면 다시 눌렀을 때 마감했다고 알린다 (ERR-05)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const shop = await readShop();
+  const dateKey = firstOpenDateKey(1);
+  const { ids, inserted } = await insertSlots(shop, dateKey);
+  await signInAs(context, OWNER, baseURL!);
+  await page.goto('/owner/slots/partial-close');
+  await page
+    .getByRole('group', { name: '날짜' })
+    .getByRole('button', { name: dateLabel(dateKey), exact: true })
+    .click();
+  const timePicker = page.getByRole('region', { name: '마감할 시간' });
+  const timetable = timePicker.getByRole('group', { name: '시간표' });
+  await dragCells(page, cell(timetable, DRAG_FROM), cell(timetable, DRAG_TO));
+  const summary = timePicker.locator('p[aria-live="polite"]');
+  await expect(summary).toHaveText(`마감할 시간: ${PICKED}`);
+
+  // 1. 연결이 끊긴 채 [다음]: 고른 시간이 남고, 다시 연결해 누르면 확인으로 간다
+  const next = page.getByRole('button', { name: '다음', exact: true });
+  await context.setOffline(true);
+  await next.click();
+  await expect(page.getByText(LOST_REPLY)).toBeVisible();
+  await expect(summary).toHaveText(`마감할 시간: ${PICKED}`);
+  await context.setOffline(false);
+  await next.click();
+  await expect(page.getByText('② 이렇게 마감할까요?')).toBeVisible();
+  await expect(page.getByText(LOST_REPLY)).toHaveCount(0);
+
+  // 2. 연결이 끊긴 채 [마감하기]: 확인이 남고 아무것도 마감되지 않는다
+  const close = page.getByRole('button', { name: '마감하기', exact: true });
+  await context.setOffline(true);
+  await close.click();
+  await expect(page.getByText(LOST_REPLY)).toBeVisible();
+  await context.setOffline(false);
+  expect(await slotsOf(ids)).toEqual(inserted);
+
+  // 3. 마감됐는데 답만 끊긴 [마감하기]: 다시 누르면 '마감할 매물이 없어요'가 아니라 마감을 마친 화면이 나온다
+  await loseNextReply(page, '/owner/slots/partial-close');
+  await close.click();
+  await expect(page.getByText(LOST_REPLY)).toBeVisible();
+  await expect(close).toBeEnabled();
+  const closed = {
+    ...inserted,
+    first: { status: 'closed', closeReason: 'other_channel', closed: true },
+    third: { status: 'closed', closeReason: 'other_channel', closed: true },
+  };
+  expect(await slotsOf(ids)).toEqual(closed);
+  await close.click();
+  await expect(page.getByText('마감했어요', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: '마감했어요.' })).toContainText(
+    '한 시술 매물 2개를 마감했어요.',
+  );
+  await expectKeptReserved(page.getByRole('region', { name: '마감되지 않고 남는 매물' }));
+  expect(await slotsOf(ids)).toEqual(closed);
 });
 
 test('디자이너 한 명만 골라 둔 사이 그 이름이 바뀌면 샵 전체를 마감하지 않고, 디자이너를 다시 고르게 한다 (#1034 원-2)', async ({

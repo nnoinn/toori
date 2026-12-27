@@ -10,6 +10,7 @@ import {
   parsedRanges,
   partialCloseSchema,
   designersToClose,
+  plannedResult,
   planPartialClose,
   type SingleListing,
   type WindowListing,
@@ -396,5 +397,30 @@ describe('디자이너 계정 (S-415)', () => {
     expect(designersToClose({ ...shop, role: 'designer' }, [LEE.id])).toBeNull();
     expect(designersToClose({ ...shop, role: 'manager' }, [LEE.id])).toEqual([LEE.id]);
     expect(designersToClose({ ...shop, role: 'owner' }, [])).toEqual([]);
+  });
+});
+
+describe('plannedResult', () => {
+  it('마감했는데 답을 받지 못했을 때 보여 줄 결과는 확인 화면에서 보여 준 개수와 남는 매물이다 (ERR-05)', () => {
+    const plan = planPartialClose({
+      ranges: [range('12:00', '14:00')],
+      designers: [],
+      singles: [
+        single('a', '12:00', '13:00'),
+        single('b', '13:00', '14:00'),
+        single('c', '12:30', '13:30', { state: 'reserved' }),
+        single('d', '13:30', '14:30', { state: 'holding' }),
+      ],
+      windows: [window12to16()],
+    });
+    expect(plannedResult(plan)).toEqual({
+      closedSlots: 2,
+      closedWindows: 0,
+      blockedWindows: 1,
+      keptReserved: plan.keptReserved,
+      keptHolding: plan.keptHolding,
+    });
+    expect(plan.keptReserved.map(({ id }) => id)).toEqual(['c']);
+    expect(plan.keptHolding.map(({ id }) => id)).toEqual(['d']);
   });
 });

@@ -17,7 +17,6 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const TO_FIX: readonly string[] = [
   // 원장님 화면(정민석)
   'src/app/owner/(console)/slots/[slotId]/relist/relist-actions.tsx',
-  'src/app/owner/(console)/slots/partial-close/partial-close-form.tsx',
   'src/app/owner/(console)/slots/slot-form.tsx',
   'src/app/owner/(console)/slots/window/window-form.tsx',
 ];
