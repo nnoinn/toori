@@ -150,7 +150,7 @@ test('관심 화면과 매물 상세, 샵 프로필을 뒤로 가기로 오가�
   await page.getByRole('region', { name: SHOP_NAME }).locator('a[href^="/slots/"]').first().click();
   await expect(page).toHaveURL(/\/slots\/[0-9a-f-]+$/);
   await expect(followButton(page)).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('main').getByRole('link', { name: SHOP_NAME }).first().click();
+  await page.getByRole('link', { name: SHOP_NAME, exact: true }).click();
   await expect(page).toHaveURL(/\/shops\/[0-9a-f-]+$/);
   await turn(page, '팔로우', false);
   await page.goBack();
