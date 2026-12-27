@@ -7,6 +7,7 @@ import {
   savePushSubscription,
 } from '@/server/notifications/subscriptions';
 
+import { clearRecentRecords } from '../recent/recent-records';
 import {
   keepPushRestore,
   parsePushRestore,
@@ -181,17 +182,20 @@ export async function restorePushAfterSignIn(): Promise<void> {
 
 /**
  * 회원 탈퇴 화면(고객 내 정보, 원장님 내 계정)이 탈퇴 함수를 이것으로 감싸 부른다(11/24 nnoinn, NOTI-09).
- * 순서는 withdrawWithPushCleanup: 이 기기 구독을 지우고 기억 → 탈퇴 → 탈퇴했으면 그 계정을 기억에서 빼고, 못 했으면 되살린다
+ * 순서는 withdrawWithPushCleanup: 이 기기 구독을 지우고 기억 → 탈퇴 → 탈퇴했으면 그 계정을 기억에서 빼고, 못 했으면 되살린다.
+ * 탈퇴하면 로그아웃도 되므로, 로그아웃(useSignOut)처럼 이 기기의 최근 본 매물과 최근 검색어도 지운다(12/26 정찬형)
  */
-export function withdrawWithDevicePush<T extends { ok: boolean }>(
+export async function withdrawWithDevicePush<T extends { ok: boolean }>(
   accountType: AccountType,
   withdraw: () => Promise<T>,
 ): Promise<T> {
-  return withdrawWithPushCleanup(withdraw, {
+  const result = await withdrawWithPushCleanup(withdraw, {
     clear: clearDevicePushSubscriptions,
     forget: () => forgetPushRestoreAccount(accountType),
     restore: restorePushAfterSignIn,
   });
+  if (result.ok) clearRecentRecords();
+  return result;
 }
 
 /** 탈퇴한 계정을 이 기기의 기억에서 뺀다. 남는 계정이 없으면 기억을 버린다 */
