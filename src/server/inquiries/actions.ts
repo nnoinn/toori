@@ -5,6 +5,7 @@
 // 사진은 사업자등록증처럼 서버가 그 계정 폴더의 업로드 주소를 주고, 화면이 Storage에 바로 올린 뒤 경로만 보낸다.
 // 올리고 보내지 않은 사진은 하루 뒤 매일 작업이 지운다(#702). 운영자 답변은 A-116이다.
 
+import { refresh } from 'next/cache';
 import { z } from 'zod';
 
 import { getDb } from '@/db';
@@ -62,7 +63,8 @@ export async function createInquiryPhotoUploadUrl(input: FileInput): Promise<Res
  * body는 1~2,000자, photoPaths는 올린 사진 경로 0~3개, reservationId는 관련 예약(선택).
  * 실패: ACCOUNT_CHANGED(account와 지금 로그인한 계정이 다름. 쓰는 동안 다른 탭에서 계정을 바꾸면, #719),
  * INVALID_INPUT(유형·내용·사진 수), INVALID_PATH(내 폴더가 아니거나 파일이 없거나 겹치거나 이미 다른 문의에 붙음),
- * RESERVATION_NOT_FOUND(없는 예약, 남의 예약·남의 샵 예약), SAVE_FAILED. 로그인 실패는 그대로
+ * RESERVATION_NOT_FOUND(없는 예약, 남의 예약·남의 샵 예약), SAVE_FAILED. 로그인 실패는 그대로.
+ * 저장하면 refresh()를 불러서, 뒤로 갔을 때 보내기 전에 열어 본 내 문의 목록이 그대로 나오지 않게 한다(#1127)
  */
 export async function submitInquiry(input: {
   account: InquirySender['kind'];
@@ -98,6 +100,7 @@ export async function submitInquiry(input: {
     reservationId = id.data;
   }
 
+  let saved: { id: string; createdAt: Date };
   try {
     const db = getDb();
     if (reservationId !== null && !(await readSenderReservation(db, { sender, reservationId }))) {
@@ -112,16 +115,17 @@ export async function submitInquiry(input: {
         return inquiryFail('INVALID_PATH');
       }
     }
-    const saved = await insertInquiry(db, {
+    saved = await insertInquiry(db, {
       sender,
       category: checked.data.category,
       body: checked.data.body,
       photoPaths,
       reservationId,
     });
-    return { ok: true, data: { inquiryId: saved.id, createdAt: saved.createdAt } };
   } catch (error) {
     console.error('[inquiries] 문의를 저장하지 못했어요:', error);
     return inquiryFail('SAVE_FAILED');
   }
+  refresh();
+  return { ok: true, data: { inquiryId: saved.id, createdAt: saved.createdAt } };
 }

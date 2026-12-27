@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('@/db', () => ({ getDb: () => 'db' }));
+vi.mock('next/cache', () => ({ refresh: () => state.calls.push(['refresh', null]) }));
 vi.mock('./sender', () => ({ requireInquirySender: async () => state.auth }));
 vi.mock('./store', () => ({
   readSenderReservation: async (_db: unknown, input: unknown) => {
@@ -139,6 +140,7 @@ describe('문의 보내기', () => {
           reservationId: RESERVATION_ID,
         },
       ],
+      ['refresh', null],
     ]);
   });
 
@@ -158,6 +160,7 @@ describe('문의 보내기', () => {
           reservationId: null,
         },
       ],
+      ['refresh', null],
     ]);
   });
 
