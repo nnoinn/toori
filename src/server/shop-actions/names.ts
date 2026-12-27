@@ -28,6 +28,8 @@ export const SHOP_ACTION_TARGETS = {
   'designer.show': 'designer',
   // 샵 정보·영업시간·사진·링크·사업자 정보. 무엇을 바꿨는지는 detail에 칸 이름만 적는다
   'shop.update': 'shop',
+  // 업종 바꾸기(AIREVIEW-13). 입점 심사가 처음 신청인지 다시 심사인지를 이 기록으로 가른다(src/server/shops/category-review.ts)
+  'shop.category_change': 'shop',
   'member.invite': 'shop_invite',
   'member.invite_cancel': 'shop_invite',
   'member.manager': 'shop_member',

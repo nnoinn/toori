@@ -124,6 +124,17 @@ describe('요약', () => {
       { refundOptionIds: [], rejectedOptionCount: 1, refundAmount: 0 },
       '거절 1개',
     ],
+    [
+      'shop.category_change',
+      { from: 'hair', to: 'nail_lash', wasApproved: true },
+      '미용실 → 네일·속눈썹 · 승인된 샵이라 입점 심사를 다시 함',
+    ],
+    [
+      'shop.category_change',
+      { from: 'nail_lash', to: 'hair', wasApproved: false },
+      '네일·속눈썹 → 미용실',
+    ],
+    ['shop.category_change', { from: 'hair' }, null],
     ['member.invite', { designerId: 'd', grantManager: true }, '매니저 권한 포함'],
     ['member.invite', { designerId: 'd', grantManager: false }, null],
     ['member.invite', { designerId: null, grantManager: true }, null],
