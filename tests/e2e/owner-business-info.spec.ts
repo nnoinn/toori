@@ -130,6 +130,49 @@ test('입점 신청이 반려되면 사유를 보여 주고, 고쳐서 다시 �
   await expect(page.getByRole('button', { name: '고쳐서 다시 신청하기' })).toHaveCount(0);
 });
 
+test('다시 신청하다가 답을 받지 못하면 화면을 새로 읽어 승인 대기를 보여 주고, 등록증을 올리다 끊겨도 다시 올릴 수 있다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await rejectShop(REJECTION_REASON);
+  await signInAs(context, OWNER, baseURL!);
+  await page.goto('/owner/settings/business');
+  const resubmit = page.getByRole('button', { name: '고쳐서 다시 신청하기', exact: true });
+
+  // 1. 연결이 끊긴 채 등록증을 고르면 그 칸에 안내하고, 올리는 중에서 멈추지 않는다
+  await context.setOffline(true);
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'e2e.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4'),
+  });
+  await expect(
+    page.getByText('결과를 받지 못했어요. 연결을 확인하고 다시 눌러 주세요'),
+  ).toBeVisible();
+  await expect(resubmit).toBeEnabled();
+  await context.setOffline(false);
+
+  // 2. 서버는 처리했는데 답만 끊긴 때: 반려 안내가 사라지고 승인 대기가 보인다. 다시 누르라는 안내는 남지 않는다
+  await page.getByLabel('상호', { exact: true }).fill(NEW_BUSINESS_NAME);
+  let lost = false;
+  await page.route('**/owner/settings/business*', async (route) => {
+    if (lost || route.request().method() !== 'POST') return route.fallback();
+    lost = true;
+    await route.fetch();
+    await route.abort();
+  });
+  await resubmit.click();
+  await expect(page.getByText('승인 대기 중이에요.')).toBeVisible();
+  await expect(page.getByText('입점 신청이 반려됐어요')).toHaveCount(0);
+  await expect(page.getByText('결과를 받지 못했어요')).toHaveCount(0);
+  await expect(page.getByLabel('상호', { exact: true })).toHaveValue(NEW_BUSINESS_NAME);
+  expect(await shopReview()).toMatchObject({
+    status: 'pending',
+    businessName: NEW_BUSINESS_NAME,
+  });
+});
+
 /** 읽기 전용 표에서 그 항목의 값 칸 */
 function readOnlyValue(page: Page, label: string) {
   return page

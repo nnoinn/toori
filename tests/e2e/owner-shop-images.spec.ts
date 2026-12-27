@@ -15,6 +15,9 @@ const OWNER_EMAIL = 'owner-l@seed.test';
 const MENU = '커트';
 // 테스트가 넣는 사진 경로 앞머리(샵 폴더 안). 끝나면 이것으로 찾아 지운다
 const PATH_MARK = 'e2e-shop-images-';
+// 올려 볼 1×1 사진
+const PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const INSTAGRAM = 'https://www.instagram.com/toori_e2e';
 
 type Links = { instagramUrl: string | null; naverPlaceUrl: string | null };
@@ -65,6 +68,24 @@ test('원장님이 스타일 사진에 메뉴를 연결하고 순서를 바꾸�
   await expect(mainCard.getByRole('button', { name: '바꾸기' })).toBeVisible();
   await expect(page.getByText('스타일 사진 2/10')).toBeVisible();
   await expect(page.getByRole('combobox', { name: '1번째 사진 메뉴' })).toHaveValue('');
+
+  // 1-1. 연결이 끊긴 채 사진을 올리거나 메뉴를 연결하면 안내하고, 버튼은 다시 누를 수 있다(ERR-05)
+  await context.setOffline(true);
+  const chooser = page.waitForEvent('filechooser');
+  await mainCard.getByRole('button', { name: '바꾸기' }).click();
+  await (
+    await chooser
+  ).setFiles({ name: 'e2e.png', mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') });
+  await expect(
+    page.getByText('결과를 받지 못했어요. 올라간 사진을 확인하고 다시 올려 주세요'),
+  ).toBeVisible();
+  await expect(mainCard.getByRole('button', { name: '바꾸기' })).toBeEnabled();
+  await page.getByRole('combobox', { name: '2번째 사진 메뉴' }).selectOption({ label: MENU });
+  await expect(
+    page.getByText('결과를 받지 못했어요. 연결을 확인하고 다시 눌러 주세요'),
+  ).toBeVisible();
+  await context.setOffline(false);
+  expect((await imagesOf(shopId)).map((row) => row.menuId)).toEqual([null, null, null]);
 
   // 2. 2번째 사진(B)에 메뉴 "커트"를 연결하면 바로 저장된다
   await page.getByRole('combobox', { name: '2번째 사진 메뉴' }).selectOption({ label: MENU });
@@ -121,6 +142,13 @@ test('원장님이 스타일 사진에 메뉴를 연결하고 순서를 바꾸�
   // 6. 인스타그램 주소를 넣고 네이버 플레이스는 비우면, 인스타그램만 저장되고 네이버 플레이스는 지워진다
   await instagram.fill(INSTAGRAM);
   await page.getByLabel('네이버 플레이스', { exact: true }).fill('');
+  await context.setOffline(true);
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(
+    page.getByText('결과를 받지 못했어요. 연결을 확인하고 다시 눌러 주세요'),
+  ).toBeVisible();
+  await expect(instagram).toHaveValue(INSTAGRAM);
+  await context.setOffline(false);
   await page.getByRole('button', { name: '저장', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: '저장했어요' })).toBeVisible();
   expect(await linksOf(shopId)).toEqual({ instagramUrl: INSTAGRAM, naverPlaceUrl: null });

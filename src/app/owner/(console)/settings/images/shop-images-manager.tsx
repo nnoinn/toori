@@ -19,11 +19,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { ShopImageKind } from '@/db/schema/shops';
 import { UPLOAD_ALLOWED_TYPES, UPLOAD_MAX_BYTES } from '@/server/policy';
 import { uploadToSignedUrl } from '@/server/storage/browser';
 import { createShopImageUploadUrl } from '@/server/storage/upload';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
 import { deleteShopImage, reorderStyleImages, saveShopImage, setShopImageMenu } from './actions';
 import { isAllowedImageType, resizeImage } from './resize-image';
 import { SHOP_IMAGE_KIND_LABELS, SHOP_IMAGE_LIMITS } from './shop-images';
@@ -33,6 +35,8 @@ type MenuOption = { id: string; name: string; hidden: boolean };
 
 const ACCEPT = UPLOAD_ALLOWED_TYPES.join(',');
 const NO_MENU = '';
+/** 사진을 올리다 연결이 끊겨 결과를 받지 못했을 때. 이미 올라갔을 수도 있어서 화면을 새로 읽고 확인하라고 한다 */
+const UPLOAD_UNKNOWN_MESSAGE = '결과를 받지 못했어요. 올라간 사진을 확인하고 다시 올려 주세요';
 
 export function ShopImagesManager({
   shopId,
@@ -51,6 +55,7 @@ export function ShopImagesManager({
 
   const mainInput = useRef<HTMLInputElement>(null);
   const styleInput = useRef<HTMLInputElement>(null);
+  const refresh = useRefresh();
   const [progress, setProgress] = useState<string | null>(null);
   const [messages, setMessages] = useState<string[]>([]);
   const [deleting, setDeleting] = useState<ImageItem | null>(null);
@@ -84,7 +89,8 @@ export function ShopImagesManager({
 
   /**
    * 고른 사진을 한 장씩 차례로 올리고, 진행 문구에 몇 번째인지 보여준다.
-   * 한 장이 실패해도 나머지는 올리고, 실패한 사진마다 문구를 모아 한 번에 보여준다
+   * 한 장이 실패해도 나머지는 올리고, 실패한 사진마다 문구를 모아 한 번에 보여준다.
+   * 연결이 끊기면 나머지는 올리지 않고, 지금 올라간 사진을 새로 읽어 보여준다
    */
   async function upload(files: File[], kind: ShopImageKind) {
     setMessages([]);
@@ -99,8 +105,14 @@ export function ShopImagesManager({
       setProgress(
         targets.length > 1 ? `사진 올리는 중 (${index + 1}/${targets.length})` : '사진 올리는 중',
       );
-      const error = await uploadOne(file, kind);
-      if (error) errors.push(error);
+      try {
+        const error = await uploadOne(file, kind);
+        if (error) errors.push(error);
+      } catch {
+        errors.push(UPLOAD_UNKNOWN_MESSAGE);
+        void refresh();
+        break;
+      }
     }
     setProgress(null);
     setMessages(errors);
@@ -113,11 +125,18 @@ export function ShopImagesManager({
     void upload(files, kind);
   }
 
-  /** 순서 바꾸기·메뉴 연결·지우기. 실패하면 문구를 보여준다 */
+  /** 순서 바꾸기·메뉴 연결·지우기. 실패하면 문구를 보여준다. 연결이 끊겨 결과를 모르면 화면을 새로 읽는다 */
   function run(action: () => Promise<{ ok: boolean; error?: { message: string } }>) {
     setMessages([]);
     startTransition(async () => {
-      const result = await action();
+      let result;
+      try {
+        result = await action();
+      } catch {
+        setMessages([RESULT_UNKNOWN_MESSAGE]);
+        await refresh();
+        return;
+      }
       if (!result.ok) setMessages([result.error?.message ?? '잠시 후 다시 시도해 주세요']);
     });
   }
