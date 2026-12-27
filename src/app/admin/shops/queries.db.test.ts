@@ -4,7 +4,8 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { adminActions, payoutAccounts, shopMembers } from '@/db/schema';
+import { adminActions, payoutAccounts, shopMembers, shops } from '@/db/schema';
+import { reviewAgainForCategory } from '@/server/shops/category-review';
 
 import { createTestShop, createTestUser } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../tests/db/test-db';
@@ -52,7 +53,46 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
         sigungu: '안산시 단원구',
         status: 'pending',
       });
-      expect(await countPendingShops(tx)).toBeGreaterThanOrEqual(2);
+      expect((await countPendingShops(tx)).total).toBeGreaterThanOrEqual(2);
+    });
+  });
+
+  it('승인된 뒤 업종을 바꿔 다시 심사받는 샵만 바꾸기 전 업종을 주고 첫 화면에서 따로 센다(AIREVIEW-13)', async () => {
+    await withRollback(async (tx) => {
+      const before = await countPendingShops(tx);
+      const name = `업종 ${crypto.randomUUID()}`;
+      const first = await createTestShop(tx, { name, appliedAt: at('2026-10-01T00:00:00Z') });
+      const changed = await createTestShop(tx, {
+        name,
+        status: 'approved',
+        appliedAt: at('2026-10-02T00:00:00Z'),
+        reviewedAt: at('2026-10-03T00:00:00Z'),
+      });
+      const [owner] = await tx
+        .update(shops)
+        .set({ category: 'nail_lash' })
+        .where(eq(shops.id, changed.shopId))
+        .returning({ ownerId: shops.ownerId });
+      const actor = { shopId: changed.shopId, ownerId: owner.ownerId, role: 'owner' } as const;
+      await reviewAgainForCategory(tx, actor, { from: 'hair', to: 'nail_lash' });
+
+      const { rows } = await selectShopsForReview(tx, 'pending', undefined, 1, name);
+      const categoryOf = (shopId: string) => {
+        const row = rows.find((item) => item.shopId === shopId);
+        return row && { status: row.status, now: row.category, before: row.categoryBefore };
+      };
+      expect(categoryOf(first.shopId)).toEqual({ status: 'pending', now: 'hair', before: null });
+      expect(categoryOf(changed.shopId)).toEqual({
+        status: 'pending',
+        now: 'nail_lash',
+        before: 'hair',
+      });
+      expect((await selectShopForReview(tx, first.shopId))?.categoryBefore).toBeNull();
+      expect((await selectShopForReview(tx, changed.shopId))?.categoryBefore).toBe('hair');
+      expect(await countPendingShops(tx)).toEqual({
+        total: before.total + 2,
+        categoryChanged: before.categoryChanged + 1,
+      });
     });
   });
 
