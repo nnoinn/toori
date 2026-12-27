@@ -4,7 +4,7 @@
 
 - 테스트 파일: `tests/e2e/*.spec.ts`(Vitest의 `*.test.ts`와 따로 돌아요)
 - 설정: `playwright.config.ts`, 로컬 Supabase 설정은 `supabase/config.toml`
-- GitHub 검사: PR마다 "E2E"(`.github/workflows/e2e.yml`). 아직 머지를 막는 필수 검사는 아니에요
+- GitHub 검사: PR마다 "E2E"(`.github/workflows/e2e.yml`). 통과해야 머지할 수 있어요. PC 셋과 폰·매뉴얼, 넷으로 나눠 동시에 돌고, 넷이 모두 통과하면 `e2e`가 통과예요
 
 ## 지금 있는 흐름
 
