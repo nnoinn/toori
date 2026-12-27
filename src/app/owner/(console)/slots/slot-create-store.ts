@@ -9,9 +9,11 @@ import { slots } from '@/db/schema';
 import { fail, ok, type Result } from '@/lib/result';
 
 import type { ShopScope } from '../shop-scope';
+import { ALREADY_POSTED } from './already-posted';
+import { isSlotPosted } from './already-posted-store';
 import { validateSlotDraft } from './slot-draft-store';
 import { parseSlotPricing, SLOT_PRICING_ERROR } from './slot-pricing';
-import { overlapFailure, slotValuesFrom } from './slot-save';
+import { isSameMenuStartError, overlapFailure, slotValuesFrom } from './slot-save';
 import { type PublishPlan, publishPlan } from './slot-time';
 
 type Db = Pick<ReturnType<typeof getDb>, 'transaction'>;
@@ -29,13 +31,18 @@ export function scheduledPublishAt(plan: PublishPlan): string | null {
   return plan.status === 'scheduled' ? plan.publishAt.toISOString() : null;
 }
 
+const alreadyPosted = () => fail(ALREADY_POSTED.code, ALREADY_POSTED.message);
+
 /** 재등록(O13, S-408)으로 만드는 매물이면 원래(취소된) 매물 */
 export type CreateSlotOptions = { relistedFromSlotId?: string };
 
 /**
  * ①②③ 고른 값으로 매물을 저장한다. 시작이 48시간보다 멀면 게시예정으로, 시작 48시간 전을 게시 시각으로
  * 저장하고, 그 안이면 지금 게시중으로 저장한다(publishPlan, S-205). 메뉴 값은 등록 당시 값을 복사한다(D12).
- * 취소 시간대 재등록(relist-store.ts)도 같은 확인을 거치도록 이 함수를 쓰고, 원래 매물을 relistedFromSlotId로 넘긴다
+ * 같은 서비스·같은 시작 시각의 매물이 이미 있으면 다른 확인보다 먼저 ALREADY_POSTED로 답한다. 올라갔는데 답을 받지 못해
+ * 다시 누른 것이라, 그사이 메뉴가 바뀌었거나 시작이 가까워졌어도 이미 올라갔다고 알린다(SLOT-21).
+ * 취소 시간대 재등록(relist-store.ts)도 같은 확인을 거치도록 이 함수를 쓰고, 원래 매물을 relistedFromSlotId로 넘긴다.
+ * 재등록은 다시 누르면 "이미 다시 올렸어요"가 따로 나오므로(relist.ts) ALREADY_POSTED로 답하지 않는다
  */
 export async function createSlotInDb(
   db: Db,
@@ -50,8 +57,14 @@ export async function createSlotInDb(
 
   try {
     return await db.transaction(async (tx) => {
+      const isPosted = async () => !relistedFromSlotId && (await isSlotPosted(tx, scope, input));
+      if (await isPosted()) return alreadyPosted();
       const draft = await validateSlotDraft(tx, scope, input, now);
-      if (!draft.ok) return draft;
+      if (!draft.ok) {
+        // 거의 동시에 두 번 누르면, 위에서 본 뒤 겹침을 보기 전에 처음 누른 요청의 저장이 끝날 수 있다
+        const posted = draft.error.code === 'SLOT_OVERLAP' && (await isPosted());
+        return posted ? alreadyPosted() : draft;
+      }
       const values = slotValuesFrom(draft.data, pricing);
       const plan = publishPlan(draft.data.start, now);
       const [row] = await tx
@@ -65,6 +78,8 @@ export async function createSlotInDb(
       });
     });
   } catch (error) {
+    // 처음 누른 요청이 아직 저장하는 중에 다시 눌렀다. 그 저장이 끝난 뒤 DB가 막는다
+    if (!relistedFromSlotId && isSameMenuStartError(error)) return alreadyPosted();
     return overlapFailure(error);
   }
 }

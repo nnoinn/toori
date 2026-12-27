@@ -74,7 +74,8 @@ export async function checkSlotEdit(
 
 /**
  * ①②③ 고른 값으로 판매 전 매물을 고친다. 할인가는 서버가 다시 계산한다. 같은 값으로 저장했으면 작업 기록은 남기지 않는다.
- * 화면을 연 때의 값(opened)을 같이 받아서, 그사이 다른 사람이 고쳤으면 저장하지 않는다(SLOT-19)
+ * 화면을 연 때의 값(opened)을 같이 받아서, 그사이 다른 사람이 고쳤으면 저장하지 않는다(SLOT-19).
+ * 화면에서 본 메뉴 값(seen)도 같이 받아서, 메뉴의 정가·옵션 등이 바뀌었으면 저장하지 않고 알린다(SLOT-20)
  */
 export async function updateSlot(
   shopId: string,
@@ -103,9 +104,13 @@ export async function updateSlot(
 /**
  * 취소된 매물을 같은 조건(메뉴·시간·할인율·신규 고객 전용)의 새 매물로 바로 게시한다(O13). 원래 매물은 '취소'로 남긴다.
  * 성공하면 새 매물로 조건 알림(C-604, #750)을 예약하고 대시보드로 보낸다. 새 매물(게시중)과 원래 매물의 "재등록함"이 보인다.
- * 막히면 이유를 돌려준다
+ * 막히면 이유를 돌려준다. 화면에서 본 메뉴 값(seen, SeenMenu)과 지금 메뉴가 다르면 올리지 않고 무엇이 바뀌었는지 알린다(SLOT-20)
  */
-export async function relistSlot(shopId: string, slotId: string): Promise<Result<SavedSlot>> {
+export async function relistSlot(
+  shopId: string,
+  slotId: string,
+  seen?: unknown,
+): Promise<Result<SavedSlot>> {
   const auth = await requireApprovedMember(shopId);
   if (!auth.ok) return auth;
   // 재등록도 새 매물을 올리는 것이라 게시를 멈춘 샵이면 막는다
@@ -114,7 +119,7 @@ export async function relistSlot(shopId: string, slotId: string): Promise<Result
 
   const now = await getRequestNow();
   const relisted = await getDb().transaction(async (tx) => {
-    const result = await relistSlotInDb(tx, auth.data, auth.data.userId, slotId, now);
+    const result = await relistSlotInDb(tx, auth.data, auth.data.userId, slotId, now, seen);
     if (result.ok) {
       await recordShopActions(tx, auth.data, [
         {

@@ -27,7 +27,16 @@ const CLOSE_LIMIT_MS = 1_000;
 export type AfterClosingOptions = {
   /** 열려 있는 창도 닫힐 때까지 기다린다. 사용자가 누른 것이 아니라 화면이 스스로 새로 읽을 때 쓴다 */
   waitForOpen?: boolean;
+  /** 기다리다가 할 일이 없어지면(부른 화면을 떠남 등) 그만둔다. run을 부르지 않고 끝난다 */
+  signal?: AbortSignal;
 };
+
+/** 화면에 보이는 창의 상태. 다른 화면으로 가면 앞 화면은 지워지지 않고 숨는데, 거기 남은 창은 세지 않는다 */
+function shownStates(page: Pick<Document, 'querySelectorAll'>): (string | null)[] {
+  return Array.from(page.querySelectorAll(LAYERS))
+    .filter((layer) => layer.getClientRects().length > 0)
+    .map((layer) => layer.getAttribute('data-state'));
+}
 
 /**
  * 닫히는 창이 모두 사라지면 run을 부른다. 떠 있는 창이 없으면 바로 부른다. 돌려준 Promise는 run을 부른 뒤에 끝난다.
@@ -35,7 +44,7 @@ export type AfterClosingOptions = {
  */
 export function afterClosing(
   run: () => void,
-  { waitForOpen = false }: AfterClosingOptions = {},
+  { waitForOpen = false, signal }: AfterClosingOptions = {},
   page: Pick<Document, 'querySelectorAll'> = document,
 ): Promise<void> {
   return new Promise((resolve) => {
@@ -43,10 +52,12 @@ export function afterClosing(
     let closingAt: number | null = null;
 
     function check() {
+      if (signal?.aborted) {
+        resolve();
+        return;
+      }
       const now = performance.now();
-      const states = Array.from(page.querySelectorAll(LAYERS), (layer) =>
-        layer.getAttribute('data-state'),
-      );
+      const states = shownStates(page);
       closingAt = states.includes('closed') ? (closingAt ?? now) : null;
       const closing = closingAt !== null && now - closingAt < CLOSE_LIMIT_MS;
       const open = states.includes('open') && (waitForOpen || now - askedAt < CLOSE_START_MS);
