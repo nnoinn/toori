@@ -189,12 +189,13 @@ test('예약 상세에서 [방문 완료] 창을 열어 둔 동안에는 말풍�
   const visit = page.getByRole('dialog', { name: '방문 완료로 처리할까요?' });
   await expect(visit).toBeVisible();
 
-  // 1. 창이 열려 있는 동안에는 뜨지 않는다. 다른 탭에서 [다시 보기]를 누른 것처럼 기록을 지우고, 화면이 두 번 그려진 뒤에 본다
-  await page.evaluate(async (key) => {
+  // 1. 창이 열려 있는 동안에는 뜨지 않는다. 다른 탭에서 [다시 보기]를 누른 것처럼 기록을 지운다.
+  //    열어 두는 창인지 0.06초 보고 넘어가는 기다리기(after-closing.ts)로는 막지 못하므로, 그보다 넉넉히 지난 뒤에 본다
+  await page.evaluate((key) => {
     localStorage.removeItem(key);
     window.dispatchEvent(new StorageEvent('storage', { key }));
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   }, memoryKey);
+  await page.waitForTimeout(500);
   // 뒤에 있는 것까지 센다(창이 열리면 그 밖은 이름으로 찾을 수 없다)
   await expect(page.locator('[data-slot=popover-content]')).toHaveCount(0);
 
