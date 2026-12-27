@@ -119,11 +119,12 @@ test('판매 전 매물은 수정 화면에서 할인율과 시각을 고치고,
   //    열 때 서버가 메뉴·시각을 확인해서 ③ 할인율부터 열고, 지금 할인율이 골라져 있다(#23 B2)
   await page.goto('/owner');
   await page.getByRole('tab', { name: /^예정 \d+$/ }).click();
-  await page
-    .getByRole('listitem')
-    .filter({ hasText: `${shortDate(dates[1])} 11:00` })
-    .getByRole('link', { name: '수정', exact: true })
-    .click();
+  //    줄은 매물 번호로 찾는다. 시각으로 찾으면 4일 뒤 매물의 게시 시각(48시간 전)이 이 매물의 시작과 같은 날(일요일)에 둘이 걸린다
+  const editLink = page.locator(`a[href="/owner/slots/${ids.near}/edit"]`);
+  await expect(page.getByRole('listitem').filter({ has: editLink })).toContainText(
+    `${shortDate(dates[1])} 11:00`,
+  );
+  await editLink.click();
   await expect(page).toHaveURL(new RegExp(`/owner/slots/${ids.near}/edit$`));
   await expect(page.getByText('③ 얼마나 할인할까요?')).toBeVisible();
   const rates = page.getByRole('radiogroup', { name: '할인율' });
