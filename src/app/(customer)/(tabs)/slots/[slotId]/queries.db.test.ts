@@ -440,11 +440,13 @@ describeDb('매물 상세 조회', () => {
       expect(await back(waiting)).toBeNull();
       expect(await back(await cell('14:00', '15:00', { status: 'reserved' }))).toBeNull();
 
-      // 그만둔 시각을 그사이 다른 손님이 예약했으면 지금처럼 '예약할 수 없는 매물이에요'
+      // 그만둔 시각을 그사이 다른 손님이 예약했으면 '예약할 수 없는 매물이에요'. 같은 시간대에서 예약하면 서버가 끝난 칸을
+      // 먼저 닫고, 같은 시각의 한 시술 매물을 예약하면 끝난 칸이 아직 게시중일 수 있다(WINDOW-04, 길어야 10분)
       const soldAgain = await cell('15:00', '16:00', released);
-      const endedAndSold = await cell('15:00', '16:00', ended);
       await cell('15:00', '16:00', { status: 'reserved' });
       expect(await back(soldAgain)).toBeNull();
+      const endedAndSold = await cell('16:00', '17:00', ended);
+      await insertSlot(tx, shop, '16:00', '17:00', { status: 'reserved' });
       expect(await back(endedAndSold)).toBeNull();
 
       // 한 시술 매물, 없는 매물

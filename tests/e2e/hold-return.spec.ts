@@ -116,13 +116,14 @@ test('시간대에서 시작한 결제의 10분이 끝나면 [매물 다시 보�
   await expect(page).toHaveURL(new RegExp(`/windows/${windowId}$`));
   await expect(starts(page)).toHaveCount(ALL_STARTS);
 
-  // 그사이 다른 손님이 같은 시각을 예약했다
+  // 그사이 다른 손님이 같은 시각의 한 시술 매물을 예약했다. 끝난 칸은 서버가 아직 닫지 않아 게시중이다(WINDOW-04, 길어야 10분).
+  // 같은 시간대에서 예약했으면 서버가 끝난 칸을 먼저 닫는다. 그때는 DB 테스트(slots/[slotId]/queries.db.test.ts)가 본다
   await withDb(
     (sql) => sql`
       insert into slots (shop_id, menu_id, service_type, menu_name, list_price, duration_minutes, discount_rate,
-        sale_price, start_at, end_at, publish_at, status, window_id, created_by)
+        sale_price, start_at, end_at, publish_at, status, created_by)
       select shop_id, menu_id, service_type, menu_name, list_price, duration_minutes, discount_rate,
-        sale_price, start_at, end_at, publish_at, 'reserved', window_id, created_by
+        sale_price, start_at, end_at, publish_at, 'reserved', created_by
       from slots where id = ${slotId}`,
   );
   await page.goto(`/slots/${slotId}`);
@@ -130,7 +131,10 @@ test('시간대에서 시작한 결제의 10분이 끝나면 [매물 다시 보�
   await expect(page).toHaveURL(new RegExp(`/slots/${slotId}$`));
 });
 
-/** 샵 K에 다섯 시간쯤 뒤부터 3시간짜리 시간대를 넣는다. 서비스는 60분짜리 하나, 디자이너 없음 */
+/**
+ * 샵 K에 두 시간쯤 뒤부터 3시간짜리 시간대를 넣는다. 서비스는 60분짜리 하나, 디자이너 없음.
+ * 이 샵의 가장 빠른 시드 매물은 시드를 넣고 7시간 뒤라 시각이 겹치지 않는다(같은 서비스·같은 시작 시각의 한 시술 매물은 하나만, S-110)
+ */
 async function insertOwnWindow(): Promise<string> {
   return withDb(async (sql) => {
     const [menu] = await sql<
@@ -144,7 +148,7 @@ async function insertOwnWindow(): Promise<string> {
       order by m.sort_order limit 1`;
     expect(menu, `${OWNER_EMAIL} 샵의 메뉴`).toBeDefined();
     const windowId = crypto.randomUUID();
-    const startAt = new Date(Math.ceil((Date.now() + 5 * HOUR) / HOUR) * HOUR);
+    const startAt = new Date(Math.ceil((Date.now() + 2 * HOUR) / HOUR) * HOUR);
     await sql`
       insert into slot_windows (id, shop_id, start_at, end_at, publish_at, status, created_by)
       values (${windowId}, ${menu.shopId}, ${startAt}, ${new Date(startAt.getTime() + 3 * HOUR)},
