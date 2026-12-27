@@ -3,7 +3,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { lastPausedAt, shouldCatchUp, trailingPause } from './pause-rules';
+import {
+  digestDueAt,
+  lastPausedAt,
+  shouldCatchUp,
+  shouldContinueDigest,
+  trailingPause,
+} from './pause-rules';
 import { isPaused } from './paused';
 
 const kst = (text: string) => new Date(`2026-12-${text}+09:00`);
@@ -75,5 +81,81 @@ describe('shouldCatchUp: 점검이 끝난 뒤 쉰 작업을 돌릴지', () => {
     expect(shouldCatchUp('weekly-suggest', kst('21T10:00'), kst('22T08:00'))).toBe(true);
     expect(shouldCatchUp('weekly-suggest', kst('21T10:00'), kst('27T12:00'))).toBe(true);
     expect(shouldCatchUp('weekly-suggest', kst('21T10:00'), kst('28T09:00'))).toBe(false);
+  });
+});
+
+/** 새 매물 알림 작업의 실행. left는 다음 차례로 넘긴 수다 */
+const digestRun = (startedAt: Date, digest: number, consentRecheck = 0) => ({
+  startedAt,
+  summary: { digest: { sent: 1, left: digest }, consentRecheck: { sent: 0, left: consentRecheck } },
+});
+/** 새 매물 알림만 실패한 실행 */
+const digestFailed = (startedAt: Date) => ({
+  startedAt,
+  summary: { digest: { stepError: 'Error: read failed' }, consentRecheck: { sent: 0, left: 0 } },
+});
+
+describe('shouldContinueDigest: 시간이 모자라 남긴 새 매물 알림을 이어서 할지 (NOTI-28)', () => {
+  const NOW = kst('17T13:10');
+
+  it('오늘 가장 최근 실행이 남긴 사람이 있으면 이어서 한다. 동의 확인 알림만 남아도 같다', () => {
+    expect(shouldContinueDigest([digestRun(kst('17T13:00'), 701)], NOW)).toBe(true);
+    expect(shouldContinueDigest([digestRun(kst('17T13:00'), 0, 3)], NOW)).toBe(true);
+    expect(shouldContinueDigest([digestRun(kst('17T13:00'), 0)], NOW)).toBe(false);
+    // 이어서 해서 모두 끝냈다
+    expect(
+      shouldContinueDigest([digestRun(kst('17T13:05'), 0), digestRun(kst('17T13:00'), 701)], NOW),
+    ).toBe(false);
+  });
+
+  it('이어서 하던 실행이 실패했거나 끊겼으면 그 앞의 실행이 남긴 것을 이어서 한다', () => {
+    const first = digestRun(kst('17T13:00'), 701);
+    expect(shouldContinueDigest([empty(kst('17T13:05')), first], NOW)).toBe(true);
+    expect(shouldContinueDigest([digestFailed(kst('17T13:05')), first], NOW)).toBe(true);
+    // 처음부터 실패한 날은 이어서 하지 않는다. 다음 날 오후 1시에 새로 한다
+    expect(shouldContinueDigest([digestFailed(kst('17T13:00'))], NOW)).toBe(false);
+    expect(shouldContinueDigest([empty(kst('17T13:00'))], NOW)).toBe(false);
+  });
+
+  it('남은 수를 적지 않던 예전 기록과 쉰 기록에는 하지 않는다', () => {
+    expect(
+      shouldContinueDigest([{ startedAt: kst('17T13:00'), summary: { digest: { sent: 1 } } }], NOW),
+    ).toBe(false);
+    expect(shouldContinueDigest([paused(kst('17T13:00'))], NOW)).toBe(false);
+    expect(shouldContinueDigest([], NOW)).toBe(false);
+  });
+
+  it('같은 날 밤 9시 전까지만 한다', () => {
+    const runs = [digestRun(kst('17T13:00'), 701)];
+    expect(shouldContinueDigest(runs, kst('17T20:59'))).toBe(true);
+    expect(shouldContinueDigest(runs, kst('17T21:00'))).toBe(false);
+    expect(shouldContinueDigest(runs, kst('18T09:00'))).toBe(false);
+  });
+});
+
+describe('digestDueAt: 새 매물 알림을 보냈어야 할 시각', () => {
+  const NOW = kst('20T13:10');
+  const first = kst('20T13:00');
+
+  it('평소에는 지금이다. 어제 남긴 사람이 있어도 오늘 알림은 오늘 것이다', () => {
+    expect(digestDueAt([], NOW)).toEqual(NOW);
+    expect(digestDueAt([digestRun(C, 0)], NOW)).toEqual(NOW);
+    expect(digestDueAt([digestRun(C, 701)], NOW)).toEqual(NOW);
+    expect(digestDueAt([empty(C)], NOW)).toEqual(NOW);
+  });
+
+  it('이어서 쉬었으면 그 첫 차례다(A-117)', () => {
+    expect(digestDueAt([paused(C), paused(B), digestRun(A, 0)], NOW)).toEqual(B);
+  });
+
+  it('오늘 남긴 사람에게 이어서 보낼 때는 그 첫 차례다. 사이에 끊긴 실행이 있어도 같다(NOTI-28)', () => {
+    const runs = [empty(kst('20T13:05')), digestRun(first, 701), digestRun(C, 0)];
+    expect(digestDueAt(runs, NOW)).toEqual(first);
+    // 쉰 뒤에 돌린 실행이 다 보내지 못했으면 쉰 첫 차례까지 거슬러 간다
+    expect(digestDueAt([digestRun(first, 701), paused(C), digestRun(B, 0)], NOW)).toEqual(C);
+  });
+
+  it('오늘 다 보낸 뒤 다시 돌면(동의 확인만 남음) 지금이다', () => {
+    expect(digestDueAt([digestRun(first, 0, 3), digestRun(C, 0)], NOW)).toEqual(NOW);
   });
 });

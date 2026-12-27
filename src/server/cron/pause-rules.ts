@@ -1,9 +1,11 @@
 // 전체 점검(A-117, #881) 때문에 쉰 예약 작업을 실행 기록(cron_runs)에서 알아보고, 끝난 뒤 언제 다시 돌릴지 정하는 규칙. 계산만 한다.
+// 새 매물 알림이 시간이 모자라 남긴 사람에게 이어서 보낼지도 여기서 정한다(NOTI-28, #1023 서-18).
 
 import { weekStartOf } from '@/features/weekly-suggest/weekly-suggest';
 import { kstDateKey } from '@/lib/time';
 import { isQuietHour } from '@/server/notifications/digest';
 
+import { isFailedStep } from './failed-step';
 import { isPaused } from './paused';
 
 /** 정한 때에만 도는 작업. 점검과 겹치면 끝난 뒤 한 번 돌린다. 앞의 것부터 본다(돈이 먼저) */
@@ -44,4 +46,42 @@ export function shouldCatchUp(job: CatchUpJob, pausedAt: Date, now: Date): boole
     case 'weekly-suggest':
       return !isQuietHour(now) && weekStartOf(pausedAt) === weekStartOf(now);
   }
+}
+
+/** 새 매물 알림 작업의 일(digest·consentRecheck)이 다음 차례로 넘긴 수. 쉬었거나, 실패했거나, 도는 중이면 알 수 없어서 null */
+function leftOf(summary: unknown, step: 'digest' | 'consentRecheck'): number | null {
+  if (typeof summary !== 'object' || summary === null) return null;
+  const result = (summary as Record<string, unknown>)[step];
+  if (typeof result !== 'object' || result === null || isFailedStep(result)) return null;
+  const { left } = result as { left?: unknown };
+  return typeof left === 'number' ? left : 0;
+}
+
+/**
+ * 오늘 새 매물 알림 작업이 시간이 모자라 남긴 사람이 있어서 이어서 할지. 밤 9시가 지나면 하지 않는다.
+ * 이어서 하던 실행이 실패했거나 끊겼으면 그 앞의 실행을 본다. runs는 최근 실행부터다
+ */
+export function shouldContinueDigest(runs: readonly CronRunSummary[], now: Date): boolean {
+  if (isQuietHour(now)) return false;
+  const today = runs.filter((run) => kstDateKey(run.startedAt) === kstDateKey(now));
+  for (const step of ['digest', 'consentRecheck'] as const) {
+    const known = today.map((run) => leftOf(run.summary, step)).find((left) => left !== null);
+    if (known) return true;
+  }
+  return false;
+}
+
+/**
+ * 새 매물 알림을 보냈어야 할 시각. 평소에는 지금이다.
+ * 바로 앞까지 이어서 쉬었거나(A-117) 오늘 다 보내지 못한 차례가 있으면 그 첫 차례다. 그래야 나중에 받는 사람도 같은 매물을 본다
+ */
+export function digestDueAt(runs: readonly CronRunSummary[], now: Date): Date {
+  let dueAt = now;
+  for (const { startedAt, summary } of runs) {
+    const unfinishedToday =
+      kstDateKey(startedAt) === kstDateKey(now) && leftOf(summary, 'digest') !== 0;
+    if (!isPaused(summary) && !unfinishedToday) break;
+    dueAt = startedAt;
+  }
+  return dueAt;
 }

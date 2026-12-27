@@ -243,7 +243,7 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
   it('일부가 실패해도 점검으로 쉰 작업은 따라잡는다. 끝나지 않은 일이 있으면 5분 뒤 실행에 맡긴다', async () => {
     state.send.mockRejectedValueOnce(new Error('read failed'));
     await expect(POST(request('Bearer cron-secret-test'))).rejects.toThrow('read failed');
-    expect(catchUp).toHaveBeenCalledExactlyOnceWith('db', NOW);
+    expect(catchUp).toHaveBeenCalledExactlyOnceWith('db', NOW, { started: expect.any(Number) });
 
     catchUp.mockClear();
     vi.useFakeTimers();
@@ -316,8 +316,17 @@ describe('서비스 점검 (A-117, OPS-22)', () => {
   });
 
   it('점검으로 쉰 작업 따라잡기는 리마인드 작업의 일을 모두 마친 뒤에 한다', async () => {
+    const before = performance.now();
+    state.send.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return SUMMARY;
+    });
     await POST(request('Bearer cron-secret-test'));
-    expect(catchUp).toHaveBeenCalledWith('db', NOW);
+    expect(catchUp).toHaveBeenCalledWith('db', NOW, { started: expect.any(Number) });
+    // 따라잡기는 리마인드 작업이 시작한 때를 받아서 남은 시간만 쓴다
+    const { started } = catchUp.mock.lastCall![2];
+    expect(started).toBeGreaterThanOrEqual(before);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(29);
     expect(state.prompt).toHaveBeenCalledBefore(catchUp);
   });
 });

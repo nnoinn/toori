@@ -231,8 +231,9 @@ const OPTION_REFUND_LABELS: CountLabels<RemindersSummary['optionRefunds']> = {
 
 const DIGEST_LABELS: CountLabels<Omit<SlotDigestRunSummary['digest'], 'skipped'>> = {
   customers: count('받을 수 있는 고객', '명'),
-  sent: count('보냄', '명'),
-  failed: failure('보내기 실패', '명'),
+  sent: count('알림함에 넣음', '명'),
+  failed: failure('넣기 실패', '명'),
+  left: count('다음 차례로 넘김', '명'),
   expired: count('기간 지난 알림 지움', '개'),
 };
 
@@ -247,8 +248,9 @@ const BUSINESS_DOC_LABELS: CountLabels<
 
 const CONSENT_RECHECK_LABELS: CountLabels<SlotDigestRunSummary['consentRecheck']> = {
   due: count('보낼 차례', '건'),
-  sent: count('보냄', '건'),
-  failed: failure('보내기 실패', '건'),
+  sent: count('알림함에 넣음', '건'),
+  failed: failure('넣기 실패', '건'),
+  left: count('다음 차례로 넘김', '건'),
 };
 
 const WITHDRAWAL_ERASE_LABELS: CountLabels<SlotDigestRunSummary['withdrawalErase']> = {
@@ -295,6 +297,12 @@ const PAYMENTS_SWEEP_GROUPS: Groups<PaymentsSweepSummary> = {
   },
 };
 
+/** 리마인드와 새 매물 알림 작업이 같이 쓴다 */
+const PUSH_QUEUE_GROUP = {
+  title: '여러 사람에게 보내는 푸시',
+  read: (value: unknown) => countParts(value, PUSH_QUEUE_LABELS),
+};
+
 const REMINDERS_GROUPS: Groups<RemindersSummary> = {
   reminders: { title: '리마인드', read: (value) => countParts(value, REMINDER_LABELS) },
   agreedCancels: {
@@ -309,10 +317,7 @@ const REMINDERS_GROUPS: Groups<RemindersSummary> = {
     title: '빠진 예약 알림',
     read: (value) => countParts(value, MISSED_ALERT_LABELS),
   },
-  pushQueue: {
-    title: '여러 사람에게 보내는 푸시',
-    read: (value) => countParts(value, PUSH_QUEUE_LABELS),
-  },
+  pushQueue: PUSH_QUEUE_GROUP,
   ratingPrompts: { title: '별점 묻기', read: (value) => countParts(value, RATING_PROMPT_LABELS) },
   visitPrompts: {
     title: '방문 처리 알림',
@@ -341,6 +346,7 @@ const SLOT_DIGEST_GROUPS: Groups<SlotDigestRunSummary> = {
     title: '동의 2년 확인 알림',
     read: (value) => countParts(value, CONSENT_RECHECK_LABELS),
   },
+  pushQueue: PUSH_QUEUE_GROUP,
   withdrawalErase: {
     title: '탈퇴 30일 지우기',
     read: (value) => countParts(value, WITHDRAWAL_ERASE_LABELS),

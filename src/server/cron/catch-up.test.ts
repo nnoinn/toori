@@ -34,6 +34,8 @@ vi.mock('@/server/settlements/batch', () => ({ runSettlementBatch: state.batch }
 vi.mock('@/server/notifications', () => ({ sendWeeklySuggestions: state.weekly }));
 
 const { catchUpPausedJob } = await import('./catch-up');
+/** 리마인드 작업이 시작한 때 */
+const TIME = { started: 1234 };
 const db = 'db' as unknown as Parameters<typeof catchUpPausedJob>[0];
 
 beforeEach(() => {
@@ -48,13 +50,13 @@ afterEach(() => {
 
 describe('catchUpPausedJob', () => {
   it('쉰 작업이 없으면 아무것도 하지 않는다', async () => {
-    expect(await catchUpPausedJob(db, NOW)).toBeNull();
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBeNull();
     expect(state.recorded).toEqual([]);
   });
 
   it('정산 묶기를 지금 결제 수수료율로 돌리고 그 작업의 기록으로 남긴다', async () => {
     state.runs['settlement-batch'] = PAUSED;
-    expect(await catchUpPausedJob(db, NOW)).toBe('settlement-batch');
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBe('settlement-batch');
     expect(state.batch.mock.calls).toEqual([
       ['db', { now: NOW, paymentFeeRate: PAYMENT_FEE_RATE }],
     ]);
@@ -62,22 +64,37 @@ describe('catchUpPausedJob', () => {
   });
 
   it.each([
-    ['slot-digest', 'digest'],
-    ['weekly-suggest', 'weekly'],
-  ] as const)('%s를 돌리고 그 작업의 기록으로 남긴다', async (job, run) => {
+    // 새 매물 알림은 리마인드 작업이 쓰고 남은 시간만큼만 한다
+    ['slot-digest', 'digest', ['db', NOW, TIME]],
+    ['weekly-suggest', 'weekly', ['db', NOW]],
+  ] as const)('%s를 돌리고 그 작업의 기록으로 남긴다', async (job, run, args) => {
     state.runs[job] = PAUSED;
-    expect(await catchUpPausedJob(db, NOW)).toBe(job);
-    expect(state[run].mock.calls).toEqual([['db', NOW]]);
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBe(job);
+    expect(state[run].mock.calls).toEqual([args]);
     expect(state.recorded).toEqual([{ db: 'db', job, now: NOW }]);
+  });
+
+  it('새 매물 알림이 오늘 시간이 모자라 남긴 사람이 있으면 다시 돌려 이어서 한다. 다른 작업은 그렇지 않다(NOTI-28)', async () => {
+    const unfinished = [{ startedAt: EARLIER, summary: { digest: { sent: 500, left: 701 } } }];
+    state.runs = {
+      'settlement-batch': unfinished,
+      'slot-digest': RAN,
+      'weekly-suggest': unfinished,
+    };
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBeNull();
+
+    state.runs['slot-digest'] = unfinished;
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBe('slot-digest');
+    expect(state.digest.mock.calls).toEqual([['db', NOW, TIME]]);
   });
 
   it('여러 작업이 쉬었으면 한 번에 하나만, 정산부터 한다', async () => {
     state.runs = { 'settlement-batch': PAUSED, 'slot-digest': PAUSED, 'weekly-suggest': PAUSED };
-    expect(await catchUpPausedJob(db, NOW)).toBe('settlement-batch');
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBe('settlement-batch');
     state.runs['settlement-batch'] = RAN;
-    expect(await catchUpPausedJob(db, NOW)).toBe('slot-digest');
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBe('slot-digest');
     state.runs['slot-digest'] = RAN;
-    expect(await catchUpPausedJob(db, NOW)).toBe('weekly-suggest');
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBe('weekly-suggest');
     expect(state.recorded).toHaveLength(3);
   });
 
@@ -85,17 +102,17 @@ describe('catchUpPausedJob', () => {
     const yesterday = new Date('2026-12-20T13:00:00+09:00');
     state.runs['slot-digest'] = [{ startedAt: yesterday, summary: { paused: true } }];
     state.runs['weekly-suggest'] = PAUSED;
-    expect(await catchUpPausedJob(db, NOW)).toBe('weekly-suggest');
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBe('weekly-suggest');
 
     state.runs['slot-digest'] = [...PAUSED, { startedAt: yesterday, summary: { paused: true } }];
-    expect(await catchUpPausedJob(db, NOW)).toBe('slot-digest');
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBe('slot-digest');
   });
 
   it('실패해도 던지지 않는다(리마인드 작업까지 실패로 남지 않게). 오류 이름만 로그에 남긴다', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     state.runs['settlement-batch'] = PAUSED;
     state.batch.mockRejectedValue(new TypeError('postgres://secret'));
-    expect(await catchUpPausedJob(db, NOW)).toBe('settlement-batch');
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBe('settlement-batch');
     expect(logged).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(logged.mock.calls)).toContain('TypeError');
     expect(JSON.stringify(logged.mock.calls)).not.toContain('secret');

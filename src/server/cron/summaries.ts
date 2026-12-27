@@ -51,7 +51,7 @@ export type RemindersSummary = {
   pushQueue: PushQueueSummary;
 };
 
-/** 새 매물 알림(매일 오후 1시): 사업자등록증 정리, 탈퇴 30일 뒤 지우기, 문의 정리, 새 매물 알림, 동의 2년 확인 순서로 한다 */
+/** 새 매물 알림(매일 오후 1시): 사업자등록증 정리, 탈퇴 30일 뒤 지우기, 문의 정리, 새 매물 알림, 동의 2년 확인, 푸시 보내기 순서로 한다 */
 export type SlotDigestRunSummary = {
   digest: DigestSummary;
   businessDocs: BusinessDocCleanup;
@@ -59,6 +59,8 @@ export type SlotDigestRunSummary = {
   withdrawalErase: WithdrawalEraseSummary;
   /** 보내지 않은 문의 사진과 3년 지난 문의 지우기(A-116, #703) */
   inquiries: InquiryCleanup;
+  /** 새 매물 알림·동의 확인처럼 여러 사람에게 보내는 알림의 푸시 보내기(#1023 서-18) */
+  pushQueue: PushQueueSummary;
 };
 
 /** 정산 묶기(매일 0시 30분)는 묶기 결과 그대로 */

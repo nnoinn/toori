@@ -32,6 +32,11 @@ const PAGED: readonly Row[] = [
 const CONTINUED: readonly Row[] = [
   ['src/server/accounts/withdrawal-erase-store.ts', 'input.limit', '다음 날 이어서 지운다'],
   ['src/server/inquiries/cleanup-store.ts', 'limit', '다음 날 이어서 지운다'],
+  [
+    'src/server/notifications/digest-store.ts',
+    'input.limit',
+    '500명씩 이어서 읽고, 시간이 모자라면 5분 뒤 이어서 넣는다',
+  ],
   ['src/server/notifications/push-queue-store.ts', 'limit', '바로, 또는 5분 뒤 이어서 보낸다'],
   ['src/server/notifications/rating-prompt-store.ts', 'limit', '5분 뒤 이어서 묻는다'],
   ['src/server/notifications/reminder-store.ts', 'limit', '5분 뒤 이어서 보낸다'],
@@ -98,7 +103,6 @@ const TO_FIX: readonly Row[] = [
     '손-4',
   ],
   // 서버와 운영자 화면(강규민, #1023)
-  ['src/server/notifications/digest-store.ts', 'input.limit', '서-18'],
   ['src/server/slot-windows/store.ts', 'input.limit', '서-19'],
   ['src/app/admin/users/queries.ts', 'RECENT_RESERVATIONS', '운-1'],
 ];

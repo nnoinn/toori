@@ -41,5 +41,11 @@ export const CRON_STEPS_END_SECONDS = 50;
 /** 하루 한 번 작업이 지우기에 쓰는 시간(초). 지나면 남은 것은 다음 날 지운다. 뒤에 하는 새 매물 알림의 시간을 남긴다(#1023 서-9) */
 export const CRON_CLEANUP_SECONDS = 25;
 
+/**
+ * 하루 한 번 작업이 시작하고 이만큼(초) 지나면 알림을 더 넣거나 보내지 않는다(#1023 서-18). CRON_STEPS_END_SECONDS 전에 하던 묶음을 끝낼 시간을 남긴다.
+ * 남은 것은 5분마다 도는 리마인드 작업이 같은 날 안에 이어서 한다
+ */
+export const DIGEST_CRON_SECONDS = 35;
+
 /** 실행 기록 보관 일수. 각 작업이 끝날 때 자기 기록 중 이보다 오래된 것을 지운다 */
 export const CRON_RUN_KEEP_DAYS = 30;

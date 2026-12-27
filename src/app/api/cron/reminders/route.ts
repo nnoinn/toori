@@ -39,17 +39,20 @@ export async function POST(request: Request) {
   if (!isCronRequest(request)) {
     return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
   }
+  const started = performance.now();
   const db = getDb();
   const now = await getRequestNow();
   try {
     // 실행 기록을 남긴다(#373 ⑥). 결과는 보낸 개수·정리한 개수만이다. 값을 더하면 summaries.ts와 운영자 예약 작업 화면 이름표도 고친다
     const result = await runCronJob(db, 'reminders', now, () => runReminderSteps(db, now));
     // 리마인드 작업의 일을 모두 마친 뒤에 한다
-    if (!isPaused(result)) await catchUpPausedJob(db, now);
+    if (!isPaused(result)) await catchUpPausedJob(db, now, { started });
     return Response.json(result);
   } catch (error) {
     // 일부가 실패해도 쉰 작업은 따라잡는다(정산 묶기가 밀리지 않게). 시간이 다 됐으면 5분 뒤 실행이 한다
-    if (error instanceof CronStepsError && !error.timedOut) await catchUpPausedJob(db, now);
+    if (error instanceof CronStepsError && !error.timedOut) {
+      await catchUpPausedJob(db, now, { started });
+    }
     throw error;
   }
 }
