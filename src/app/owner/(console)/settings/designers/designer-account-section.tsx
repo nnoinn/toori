@@ -26,6 +26,7 @@ import type { ShopMembersView } from '@/server/members/invite-store';
 import { cancelShopInvite, createShopInvite } from '@/server/members/invites';
 import { setMemberManager } from '@/server/members/members';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
 import {
   ACCOUNT_TEXTS as T,
   type DesignerAccountState,
@@ -35,6 +36,7 @@ import {
   openInviteLabel,
   openManagerInvite,
 } from './designer-accounts';
+import { accountDone, type LostAccountChange } from './lost-result';
 import {
   managerChangedNotice,
   managerControl,
@@ -48,6 +50,9 @@ import { RoleMenusButton } from './role-menus-dialog';
 type Target = { designerId: string | null; designerName: string | null };
 
 type Member = ShopMembersView['members'][number];
+
+/** 답을 받지 못한 일과, 끝난 것을 알았을 때 보여 줄 안내(링크 취소는 안내가 없다) */
+type Lost = { change: LostAccountChange; doneNotice: string | null };
 
 export function DesignerAccountSection({
   shopId,
@@ -67,6 +72,7 @@ export function DesignerAccountSection({
   const [removing, setRemoving] = useState<Member | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [lost, setLost] = useState<Lost | null>(null);
   const [pending, startTransition] = useTransition();
   const states = designerAccountStates(
     designers.map((designer) => designer.id),
@@ -74,36 +80,65 @@ export function DesignerAccountSection({
   );
   const managerInvite = openManagerInvite(view);
 
-  function cancel(inviteId: string) {
+  // 답만 끊기고 서버에서는 끝난 일이면, 새로 읽은 목록을 보고 답을 받은 때처럼 마친다
+  if (lost && accountDone(lost.change, view)) {
+    setLost(null);
+    setError(null);
+    setNotice(lost.doneNotice);
+    if (lost.change.kind === 'remove') setRemoving(null);
+  }
+
+  function start() {
     setError(null);
     setNotice(null);
+    setLost(null);
+  }
+
+  function cancel(inviteId: string) {
+    start();
     startTransition(async () => {
-      const result = await cancelShopInvite(shopId, inviteId);
-      if (!result.ok) setError(result.error.message);
+      try {
+        const result = await cancelShopInvite(shopId, inviteId);
+        if (!result.ok) setError(result.error.message);
+      } catch {
+        setError(RESULT_UNKNOWN_MESSAGE);
+        setLost({ change: { kind: 'cancel', inviteId }, doneNotice: null });
+      }
       await refresh();
     });
   }
 
   function changeManager(member: Member, isManager: boolean) {
-    setError(null);
-    setNotice(null);
+    const changed = managerChangedNotice(member.name, isManager);
+    start();
     startTransition(async () => {
-      const result = await setMemberManager(shopId, member.memberId, isManager);
-      if (result.ok) setNotice(managerChangedNotice(member.name, isManager));
-      else setError(result.error.message);
+      try {
+        const result = await setMemberManager(shopId, member.memberId, isManager);
+        if (result.ok) setNotice(changed);
+        else setError(result.error.message);
+      } catch {
+        setError(RESULT_UNKNOWN_MESSAGE);
+        setLost({
+          change: { kind: 'manager', memberId: member.memberId, isManager },
+          doneNotice: changed,
+        });
+      }
       await refresh();
     });
   }
 
+  function noticeOfRemoved(member: Member, hidden: DesignerHideCounts | null) {
+    return removedNotice(
+      member.name,
+      hidden && member.designer ? { designerName: member.designer.name, counts: hidden } : null,
+    );
+  }
+
   function removed(member: Member, hidden: DesignerHideCounts | null) {
     setRemoving(null);
+    setLost(null);
     setError(null);
-    setNotice(
-      removedNotice(
-        member.name,
-        hidden && member.designer ? { designerName: member.designer.name, counts: hidden } : null,
-      ),
-    );
+    setNotice(noticeOfRemoved(member, hidden));
     void refresh();
   }
 
@@ -189,8 +224,17 @@ export function DesignerAccountSection({
             name: removing.name,
             designerName: removing.designer?.name ?? null,
           }}
-          onClose={() => setRemoving(null)}
+          onClose={() => {
+            setRemoving(null);
+            setLost(null);
+          }}
           onRemoved={(hidden) => removed(removing, hidden)}
+          onReplyLost={(hidden) =>
+            setLost({
+              change: { kind: 'remove', memberId: removing.memberId },
+              doneNotice: noticeOfRemoved(removing, hidden),
+            })
+          }
         />
       ) : null}
       {target ? (

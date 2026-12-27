@@ -19,6 +19,7 @@ import { OWNER_START_PATH } from '@/server/auth/paths';
 
 import { REVIEW_RESULT_NOTICE } from '../business-fields';
 import { PayoutConfirmDialog, payoutKey } from '../payout-confirm-dialog';
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
 import { uploadBusinessDoc } from './business-doc';
 import { clearJoinPending, markJoinPending } from './joined-notice';
 import {
@@ -167,13 +168,18 @@ export function OwnerJoinForm({
   }
 
   /**
-   * 등록증 파일을 고르면 바로 올린다. 실패하면 경로를 비워서 예전 파일 경로로 신청되지 않게 한다
+   * 등록증 파일을 고르면 바로 올린다. 실패하면(연결이 끊긴 때 포함) 경로를 비워서 예전 파일 경로로 신청되지 않게 한다
    */
   async function chooseDoc(file: File | undefined) {
     if (!file) return;
     setDoc({ name: file.name, uploading: true });
     setErrors((prev) => ({ ...prev, businessDocPath: undefined }));
-    const result = await uploadBusinessDoc(file);
+    let result;
+    try {
+      result = await uploadBusinessDoc(file);
+    } catch {
+      result = { ok: false as const, message: RESULT_UNKNOWN_MESSAGE };
+    }
     if (result.ok) {
       setForm((prev) => ({ ...prev, businessDocPath: result.path }));
       setDoc({ name: file.name, uploading: false });
