@@ -67,6 +67,24 @@ export async function holdReservationDetails(page: Page) {
   };
 }
 
+/**
+ * 보내는 값에 그 글자(contains)가 든 다음 서버 함수 요청의 답을 화면이 받지 못하게 한다(SLOT-21).
+ * 서버에는 그대로 보내서 저장되게 하고, 답이 오기 전에 연결이 끊긴 것처럼 만든다. 한 번만 하고, 그 횟수(lost)를 준다
+ */
+export async function loseNextReply(page: Page, contains: string) {
+  let lost = 0;
+  await page.route('**/*', async (route) => {
+    const request = route.request();
+    if (lost > 0 || !isServerCall(request) || !request.postData()?.includes(contains)) {
+      return route.fallback();
+    }
+    lost += 1;
+    await route.fetch({ maxRedirects: 0 });
+    await route.abort('connectionreset');
+  });
+  return { lost: () => lost };
+}
+
 /** 화면이 서버 함수를 부르는 요청인지(Next.js는 next-action 머리글을 붙여 POST로 보낸다) */
 function isServerCall(request: Request): boolean {
   return request.method() === 'POST' && 'next-action' in request.headers();

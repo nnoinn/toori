@@ -20,10 +20,7 @@ const TO_FIX: readonly string[] = [
   'src/app/owner/(console)/settings/designers/designer-hide-dialog.tsx',
   'src/app/owner/(console)/settings/designers/designer-manager.tsx',
   'src/app/owner/(console)/settings/designers/member-remove-dialog.tsx',
-  'src/app/owner/(console)/slots/[slotId]/relist/relist-actions.tsx',
   'src/app/owner/(console)/slots/partial-close/partial-close-form.tsx',
-  'src/app/owner/(console)/slots/slot-form.tsx',
-  'src/app/owner/(console)/slots/window/window-form.tsx',
 ];
 
 /** 여기서 잡지 않아도 되는 곳: 파일, 부르는 이름, 이유 */

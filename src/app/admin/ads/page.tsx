@@ -172,6 +172,11 @@ function AdsTable({ rows, now }: { rows: AdminAdRow[]; now: Date }) {
                         adId: row.id,
                         placement: row.placement,
                         imagePath: row.imagePath,
+                        imageSourcePath: row.imageSourcePath,
+                        imageSourceUrl: row.imageSourcePath
+                          ? adImagePublicUrl(row.imageSourcePath)
+                          : null,
+                        imageCrop: row.imageCrop,
                         imageUrl,
                         title: row.title,
                         description: row.description,

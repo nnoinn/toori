@@ -1,27 +1,31 @@
-// 운영자 광고 관리(A-110 ②) 입력 확인·광고 상태·그림 비율.
+// 운영자 광고 관리(A-110 ②) 입력 확인·광고 상태·그림 규격.
 // 기댓값의 근거: docs/stage3-spec.md A-110(대상·자리·설명 한 줄 40자·링크·기간·순서), #751(설명은 목록 사이 카드만, https만),
-// 12/10 기본값(제목 30자, 순서 0~999, 자리 비율이 아니면 경고만: 배너 3:1, 목록 사이 카드 정사각형 12/10 nnoinn #823 리뷰)
+// 12/10 기본값(제목 30자, 순서 0~999, 배너 3:1, 목록 사이 카드 정사각형 12/10 nnoinn #823 리뷰),
+// #1078 12/25(원래 그림과 고른 영역은 같이 남기고, 예전 광고는 비워 둔다)
 
 import { describe, expect, it } from 'vitest';
 
-import { AD_PLACEMENTS } from '@/db/schema/ads';
-import { AD_DESCRIPTION_MAX, AD_SORT_ORDER_MAX, AD_TITLE_MAX } from '@/server/policy/ads';
-
+import { AD_PLACEMENTS, type AdPlacement } from '@/db/schema/ads';
 import {
-  AD_PLACEMENT_AUDIENCE,
-  adImageGuide,
-  adImageRatioWarning,
-  adPlacementOptionText,
-  isAdImageRatioOff,
-} from './admin-labels';
-import { adStateOf, checkAdInput } from './admin-rules';
+  AD_DESCRIPTION_MAX,
+  AD_IMAGE_RATIOS,
+  AD_IMAGE_SIZES,
+  AD_SORT_ORDER_MAX,
+  AD_TITLE_MAX,
+} from '@/server/policy/ads';
+
+import { AD_PLACEMENT_AUDIENCE, adImageGuide, adPlacementOptionText } from './admin-labels';
+import { type AdCurrentImages, adStateOf, checkAdInput } from './admin-rules';
 
 const PATH = 'ads/00000000-0000-4000-8000-000000000001.png';
-const okPath = (path: unknown) => path === PATH;
+const SOURCE_PATH = 'ads/00000000-0000-4000-8000-000000000002.jpg';
+const CROP = { x: 12.5, y: 0, width: 75, height: 100 };
 const BASE = {
   audience: 'customer',
   placement: 'list_card',
   imagePath: PATH,
+  imageSourcePath: SOURCE_PATH,
+  imageCrop: CROP,
   title: ' 투리 광고 ',
   description: ' 새 할인 소식 ',
   linkUrl: ' https://example.com/event ',
@@ -31,8 +35,8 @@ const BASE = {
   enabled: true,
 };
 
-function problemOf(patch: Record<string, unknown>) {
-  const result = checkAdInput({ ...BASE, ...patch }, okPath);
+function problemOf(patch: Record<string, unknown>, current: AdCurrentImages | null = null) {
+  const result = checkAdInput({ ...BASE, ...patch }, current);
   return result.ok ? null : result.problem;
 }
 
@@ -47,12 +51,14 @@ describe('자리마다 보는 대상', () => {
 
 describe('광고 입력 확인', () => {
   it('맞는 값은 앞뒤 빈칸을 빼고 시각을 바꿔 저장할 모양으로 만든다', () => {
-    expect(checkAdInput(BASE, okPath)).toEqual({
+    expect(checkAdInput(BASE, null)).toEqual({
       ok: true,
       data: {
         audience: 'customer',
         placement: 'list_card',
         imagePath: PATH,
+        imageSourcePath: SOURCE_PATH,
+        imageCrop: CROP,
         title: '투리 광고',
         description: '새 할인 소식',
         linkUrl: 'https://example.com/event',
@@ -70,8 +76,53 @@ describe('광고 입력 확인', () => {
     expect(problemOf({ audience: 'owner', placement: 'owner_benefit' })).toBeNull();
   });
 
-  it('그림 경로가 확인을 통과하지 못하면 IMAGE', () => {
+  it('서버가 만든 모양이 아닌 그림 경로는 IMAGE', () => {
     expect(problemOf({ imagePath: 'ads/other.png' })).toBe('IMAGE');
+    expect(problemOf({ imageSourcePath: 'ads/other.png' })).toBe('IMAGE');
+    expect(problemOf({ imageSourcePath: 7 })).toBe('IMAGE');
+  });
+
+  it('새 그림은 원래 그림과 고른 영역이 모두 있어야 한다', () => {
+    expect(problemOf({ imageSourcePath: null, imageCrop: null })).toBe('CROP');
+    expect(problemOf({ imageSourcePath: undefined, imageCrop: undefined })).toBe('CROP');
+    expect(problemOf({ imageCrop: null })).toBe('CROP');
+    expect(problemOf({ imageSourcePath: null })).toBe('IMAGE');
+  });
+
+  it('고른 영역은 원래 그림 안의 퍼센트 네 숫자다. 다른 값은 남기지 않는다', () => {
+    const edge = { x: 33.3334, y: 0, width: 66.6666, height: 100 };
+    expect(problemOf({ imageCrop: edge })).toBeNull();
+    const extra = checkAdInput({ ...BASE, imageCrop: { ...CROP, unit: '%' } }, null);
+    expect(extra.ok && extra.data.imageCrop).toEqual(CROP);
+    for (const wrong of [
+      { ...CROP, x: -0.1 },
+      { ...CROP, x: 25.1 },
+      { ...CROP, y: 0.1 },
+      { ...CROP, width: 0 },
+      { ...CROP, height: -100 },
+      { ...CROP, height: Number.NaN },
+      { ...CROP, width: '75' },
+      { x: 0, y: 0 },
+      'crop',
+    ]) {
+      expect(problemOf({ imageCrop: wrong }), JSON.stringify(wrong)).toBe('CROP');
+    }
+  });
+
+  it('고칠 때 그림을 바꾸지 않으면 원래 경로를 그대로 받는다(시드 그림도)', () => {
+    const old = { imagePath: 'seed/cover.png', imageSourcePath: null };
+    const untouched = { imagePath: old.imagePath, imageSourcePath: null, imageCrop: null };
+    expect(problemOf(untouched, old)).toBeNull();
+    // 예전 광고의 영역을 처음 고르면 지금 그림이 원래 그림이 된다
+    expect(problemOf({ imageSourcePath: old.imagePath }, old)).toBeNull();
+    expect(problemOf({ imageSourcePath: 'seed/other.png' }, old)).toBe('IMAGE');
+    expect(problemOf(untouched, null)).toBe('IMAGE');
+  });
+
+  it('원래 그림이 있는 광고는 원래 그림을 비울 수 없다', () => {
+    const current = { imagePath: PATH, imageSourcePath: 'seed/source.png' };
+    expect(problemOf({ imageSourcePath: 'seed/source.png' }, current)).toBeNull();
+    expect(problemOf({ imageSourcePath: null, imageCrop: null }, current)).toBe('CROP');
   });
 
   it(`제목은 앞뒤 빈칸을 빼고 1~${AD_TITLE_MAX}자(한글 한 글자도 1)`, () => {
@@ -83,9 +134,9 @@ describe('광고 입력 확인', () => {
   it(`설명은 목록 사이 카드에서만 ${AD_DESCRIPTION_MAX}자까지 저장하고, 비우거나 배너 자리면 null`, () => {
     expect(problemOf({ description: '가'.repeat(AD_DESCRIPTION_MAX) })).toBeNull();
     expect(problemOf({ description: '가'.repeat(AD_DESCRIPTION_MAX + 1) })).toBe('DESCRIPTION');
-    const empty = checkAdInput({ ...BASE, description: '  ' }, okPath);
+    const empty = checkAdInput({ ...BASE, description: '  ' }, null);
     expect(empty.ok && empty.data.description).toBeNull();
-    const banner = checkAdInput({ ...BASE, placement: 'home_banner' }, okPath);
+    const banner = checkAdInput({ ...BASE, placement: 'home_banner' }, null);
     expect(banner.ok && banner.data.description).toBeNull();
   });
 
@@ -110,9 +161,9 @@ describe('광고 입력 확인', () => {
   });
 
   it('켜기는 false를 보낼 때만 끈다', () => {
-    const off = checkAdInput({ ...BASE, enabled: false }, okPath);
+    const off = checkAdInput({ ...BASE, enabled: false }, null);
     expect(off.ok && off.data.enabled).toBe(false);
-    const missing = checkAdInput({ ...BASE, enabled: undefined }, okPath);
+    const missing = checkAdInput({ ...BASE, enabled: undefined }, null);
     expect(missing.ok && missing.data.enabled).toBe(true);
   });
 });
@@ -132,30 +183,16 @@ describe('광고 상태', () => {
   });
 });
 
-describe('그림 비율 경고', () => {
-  it('자리 비율에서 0.1 넘게 벗어나면 경고: 목록 사이 카드는 정사각형, 배너 세 자리는 3:1', () => {
-    // 목록 사이 카드: 매물 카드 그림과 같은 정사각형(12/10 nnoinn, #822·#823)
-    expect(isAdImageRatioOff('list_card', 600, 600)).toBe(false);
-    expect(isAdImageRatioOff('list_card', 659, 600)).toBe(false);
-    expect(isAdImageRatioOff('list_card', 670, 600)).toBe(true);
-    expect(isAdImageRatioOff('list_card', 1200, 400)).toBe(true);
-    // 배너 세 자리는 3:1 그대로
-    for (const placement of ['home_banner', 'dashboard_banner', 'owner_benefit'] as const) {
-      expect(isAdImageRatioOff(placement, 1200, 400)).toBe(false);
-      expect(isAdImageRatioOff(placement, 1236, 400)).toBe(false);
-      expect(isAdImageRatioOff(placement, 1250, 400)).toBe(true);
-      expect(isAdImageRatioOff(placement, 600, 600)).toBe(true);
+describe('그림 규격', () => {
+  it('저장하는 크기는 자리 비율과 같다', () => {
+    for (const [placement, { width, height }] of Object.entries(AD_IMAGE_SIZES)) {
+      expect(width / height, placement).toBe(AD_IMAGE_RATIOS[placement as AdPlacement]);
     }
-    expect(isAdImageRatioOff('home_banner', 1200, 630)).toBe(true);
-    // 크기를 모르면 경고하지 않는다
-    expect(isAdImageRatioOff('list_card', 0, 0)).toBe(false);
   });
 
-  it('창의 안내와 경고는 고른 자리의 모양을 말한다', () => {
+  it('창의 안내는 고른 자리의 모양을 말한다', () => {
     expect(adImageGuide('list_card')).toBe('정사각형, 600×600');
     expect(adImageGuide('home_banner')).toBe('3:1, 1200×400');
-    expect(adImageRatioWarning('list_card')).toContain('정사각형이 아니에요');
-    expect(adImageRatioWarning('owner_benefit')).toContain('3:1이 아니에요');
   });
 
   it('자리 고르기에는 자리마다 이름과 그림 규격이 같이 보인다', () => {

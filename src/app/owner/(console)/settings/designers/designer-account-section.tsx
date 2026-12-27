@@ -3,6 +3,7 @@
 // 매장 설정 > 디자이너의 '계정' 칸 (S-415, 연결 34 #898). 원장님만 본다.
 // 디자이너마다 [초대 링크 만들기]·[링크 취소], 디자이너가 아닌 사람은 [매니저 초대], 아래에 연결된 계정 목록.
 // 링크 주소는 만든 직후에만 받을 수 있어서(서버는 원래 값을 남기지 않는다, #899) 만들자마자 복사하고 창에 보여 준다(12/19 nnoinn).
+// 권한을 주기 전에 무엇이 보이게 되는지는 [매니저·디자이너가 보는 메뉴] 창에서 알려 준다(12/25 nnoinn).
 // 연결된 계정마다 '매니저' 스위치와 [내보내기](#898 ③). 디자이너가 없는 매니저는 스위치를 잠그고 내보내기를 안내한다.
 import { useState, useTransition } from 'react';
 import { Copy, Link2, Share2, UserPlus } from 'lucide-react';
@@ -41,6 +42,7 @@ import {
   removedNotice,
 } from './member-manage';
 import { MemberRemoveDialog } from './member-remove-dialog';
+import { RoleMenusButton } from './role-menus-dialog';
 
 /** 초대할 대상. designerId가 null이면 디자이너 없이 매니저만 초대 */
 type Target = { designerId: string | null; designerName: string | null };
@@ -108,9 +110,12 @@ export function DesignerAccountSection({
   return (
     <Card className="gap-0 py-0" aria-labelledby="designer-accounts-title">
       <div className="flex flex-col gap-1 border-b p-4">
-        <h2 id="designer-accounts-title" className="font-semibold">
-          {T.title}
-        </h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="designer-accounts-title" className="font-semibold">
+            {T.title}
+          </h2>
+          <RoleMenusButton />
+        </div>
         <p className="text-sm text-muted-foreground">{T.description}</p>
         {approved ? null : <p className="text-sm font-medium">{T.notApproved}</p>}
       </div>
@@ -242,6 +247,7 @@ function MemberRow({
               disabled={disabled || control === 'managerOnly'}
               onCheckedChange={onManagerChange}
             />
+            <RoleMenusButton iconOnly />
           </span>
           <Button
             type="button"
@@ -427,18 +433,21 @@ function InviteDialog({
         ) : (
           <div className="flex flex-col gap-3">
             {target.designerId ? (
-              <label className="flex items-start gap-3 text-sm">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 size-5 accent-primary"
-                  checked={grantManager}
-                  onChange={(event) => setGrantManager(event.target.checked)}
-                />
-                <span className="flex flex-col">
-                  <span className="font-medium">{T.grantManager}</span>
-                  <span className="text-muted-foreground">{T.grantManagerHint}</span>
-                </span>
-              </label>
+              <div className="flex items-center gap-3">
+                <label className="flex items-start gap-3 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 size-5 accent-primary"
+                    checked={grantManager}
+                    onChange={(event) => setGrantManager(event.target.checked)}
+                  />
+                  <span className="flex flex-col">
+                    <span className="font-medium">{T.grantManager}</span>
+                    <span className="text-muted-foreground">{T.grantManagerHint}</span>
+                  </span>
+                </label>
+                <RoleMenusButton iconOnly className="shrink-0" />
+              </div>
             ) : null}
             <div className="flex justify-end">
               <Button type="button" disabled={pending} onClick={createAndCopy}>

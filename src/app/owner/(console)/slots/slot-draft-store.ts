@@ -17,6 +17,7 @@ import { type ExtraOption, isServiceTypeOf, type ShopCategory } from '@/server/p
 import { ownDesignerCondition } from '@/server/auth';
 
 import type { ShopScope } from '../shop-scope';
+import { MENU_CHANGED, menuChangedMessage } from './seen-menu';
 import {
   checkBusinessHours,
   checkStart,
@@ -30,9 +31,9 @@ import {
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
 
 /** 겹침을 보는 매물 상태(S-209). 마감·취소·완료는 같은 시간에 다시 올릴 수 있다 */
-const BLOCKING_STATUSES = ['scheduled', 'published', 'reserved'] as const;
+export const BLOCKING_STATUSES = ['scheduled', 'published', 'reserved'] as const;
 /** 겹침을 보는 시간대 매물 상태(#308, 마이그레이션 0011과 같다). 마감한 시간대는 같은 시간에 다시 올릴 수 있다 */
-const BLOCKING_WINDOW_STATUSES = ['scheduled', 'published'] as const;
+export const BLOCKING_WINDOW_STATUSES = ['scheduled', 'published'] as const;
 
 export const SLOT_DRAFT_ERRORS = {
   MENU_NOT_FOUND: '메뉴를 다시 골라 주세요',
@@ -68,7 +69,12 @@ export type DraftOptions = {
   window?: StartWindow;
 };
 
-const draftSchema = z.object({ menuId: z.uuid(), startAt: z.iso.datetime({ offset: true }) });
+const draftSchema = z.object({
+  menuId: z.uuid(),
+  startAt: z.iso.datetime({ offset: true }),
+  /** 화면에서 본 메뉴 값(SeenMenu). 저장할 때만 보낸다. ②의 [다음]처럼 저장하지 않는 확인에는 없다 */
+  seen: z.unknown().optional(),
+});
 
 /** 매물 등록에 필요한 샵 값(업종, 영업시간). 샵이 없으면 null */
 export async function selectSlotShop(
@@ -124,7 +130,9 @@ export async function selectBusyRanges(
 /**
  * ①② 고른 값을 검증한다. 권한·입점 승인은 부른 쪽이 먼저 확인한다.
  * 메뉴: 그 샵의 숨기지 않은 메뉴(디자이너는 자기 메뉴만, S-415)이고 지금 업종의 서비스 종류 → 시작 시각: 단위·지금 이후·고를 수 있는 범위 안
- * (14일, 게시중 매물을 고칠 때는 48시간) → 영업시간 안(입력한 요일만) → 시간 겹침
+ * (14일, 게시중 매물을 고칠 때는 48시간) → 영업시간 안(입력한 요일만) → 시간 겹침.
+ * 화면에서 본 메뉴 값(seen)을 같이 보냈으면 메뉴 바로 다음에 지금 값과 비교한다(SLOT-20). 소요 시간이 바뀌어 겹치게 됐을 때
+ * 겹친다는 안내보다 메뉴가 바뀌었다는 안내가 먼저 나온다
  */
 export async function validateSlotDraft(
   db: Db,
@@ -164,6 +172,9 @@ export async function validateSlotDraft(
   if (!shop || !menu || !isServiceTypeOf(shop.category, menu.serviceType)) {
     return fail('MENU_NOT_FOUND', SLOT_DRAFT_ERRORS.MENU_NOT_FOUND);
   }
+  const { seen } = parsed.data;
+  const changed = seen === undefined ? null : menuChangedMessage([{ seen, current: menu }]);
+  if (changed) return fail(MENU_CHANGED, changed);
 
   const start = new Date(parsed.data.startAt);
   const problem = checkStart(start, now, options.window);
