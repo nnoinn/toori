@@ -23,7 +23,7 @@ const MY_LOCATION_KEEP = keepPeriodLabel(LOCATION_COOKIE_MAX_AGE.myLocation);
  * 위치 권한을 묻기 전에 왜 필요한지 먼저 알리고, 거부·실패하면 동네 선택으로 넘어간다.
  */
 export function LocationIntro() {
-  const { status, message, requestLocation } = useMyLocation();
+  const { status, message, requestLocation, stopWaiting } = useMyLocation();
   const [showRegions, setShowRegions] = useState(!MY_LOCATION_ENABLED);
 
   const regionStep = showRegions || status === 'failed';
@@ -69,8 +69,11 @@ export function LocationIntro() {
             variant="ghost"
             size="lg"
             className="h-12 text-base"
-            disabled={status === 'locating'}
-            onClick={() => setShowRegions(true)}
+            // 위치를 기다리는 동안에도 누를 수 있다. 허용할지 묻는 창에 답하지 않으면 끝없이 기다리기 때문이다
+            onClick={() => {
+              stopWaiting();
+              setShowRegions(true);
+            }}
           >
             동네 고르기
           </Button>
