@@ -433,7 +433,7 @@ function InviteDialog({
         ) : (
           <div className="flex flex-col gap-3">
             {target.designerId ? (
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
                 <label className="flex items-start gap-3 text-sm">
                   <input
                     type="checkbox"
