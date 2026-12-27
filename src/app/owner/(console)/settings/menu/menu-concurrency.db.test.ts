@@ -83,7 +83,7 @@ describeDb('두 사람이 메뉴를 거의 동시에 저장할 때 (실제 DB, �
     throw new Error('나중에 저장한 사람이 먼저 저장한 사람을 기다리지 않았어요');
   }
 
-  it('먼저 저장한 것이 끝나기 전에 저장한 사람도 막히고, 먼저 바꾼 정가가 남는다', async () => {
+  it('먼저 저장한 것이 끝나기 전에 저장한 사람도 막히고, 먼저 바꾼 소요 시간이 남는다', async () => {
     const [menuId] = await addMenus(1);
     const read = async () =>
       openedMenu((await selectMenus(db, shop.shopId)).find((menu) => menu.id === menuId)!);
@@ -91,25 +91,26 @@ describeDb('두 사람이 메뉴를 거의 동시에 저장할 때 (실제 DB, �
     const saving = { ...MENU, name: opened.name };
     let second: ReturnType<typeof editMenu> | undefined;
 
-    // 한 사람이 정가를 바꾸고 저장이 끝나기 전에, 다른 사람이 소요 시간만 바꿔 저장한다
+    // 한 사람이 소요 시간을 바꾸고 저장이 끝나기 전에, 다른 사람이 정가만 바꿔 저장한다.
+    // 정가를 바꿔 저장하면 정가 변경 기록이 남아 끝에 메뉴를 지울 수 없어서, 저장되는 쪽은 소요 시간을 바꾼다
     await db.transaction(async (tx) => {
       const [{ pid }] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
       const first = await editMenu(
         tx,
         shop.shopId,
         menuId,
-        { ...saving, listPrice: 95000 },
+        { ...saving, durationMinutes: 180 },
         opened,
       );
       if (!first.ok) throw new Error(first.code);
       second = db.transaction((other) =>
-        editMenu(other, shop.shopId, menuId, { ...saving, durationMinutes: 180 }, opened),
+        editMenu(other, shop.shopId, menuId, { ...saving, listPrice: 95000 }, opened),
       );
       await waitUntilBlockedBy(pid);
     });
 
     expect(await second).toEqual({ ok: false, code: 'EDITED_BY_OTHER' });
-    expect(await read()).toEqual({ ...opened, listPrice: 95000 });
+    expect(await read()).toEqual({ ...opened, durationMinutes: 180 });
   });
 
   it('두 사람이 서로 다른 메뉴 순서를 동시에 저장해도 둘 다 실패하지 않고, 나중에 저장한 순서가 통째로 남는다', async () => {
