@@ -4,7 +4,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { menus, orders, shopImages, slots, slotWindows } from '@/db/schema';
+import { menus, orders, shopImages, slots, slotWindowBlocks, slotWindows } from '@/db/schema';
 import { insertSlotWindows } from '@/server/slot-windows/store';
 
 import {
@@ -448,6 +448,14 @@ describeDb('매물 상세 조회', () => {
       const endedAndSold = await cell('16:00', '17:00', ended);
       await insertSlot(tx, shop, '16:00', '17:00', { status: 'reserved' });
       expect(await back(endedAndSold)).toBeNull();
+      // 원장님이 그 시간만 막았을 때(부분 마감, S-210)도 같다. 위에서 돌아갈 수 있던 칸이다
+      await tx.insert(slotWindowBlocks).values({
+        windowId,
+        startAt: new Date('2026-11-01T11:00:00+09:00'),
+        endAt: new Date('2026-11-01T12:00:00+09:00'),
+        createdBy: shop.createdBy,
+      });
+      expect(await back(expired)).toBeNull();
 
       // 한 시술 매물, 없는 매물
       expect(await back((await insertSlot(tx, shop, '17:00', '18:00')).id)).toBeNull();
