@@ -29,7 +29,6 @@ const TO_FIX: readonly string[] = [
   'src/app/owner/(console)/settings/images/shop-images-manager.tsx',
   'src/app/owner/(console)/settings/images/shop-links-form.tsx',
   'src/app/owner/(console)/settings/payout/payout-form.tsx',
-  'src/app/owner/(console)/settings/shop/shop-profile-form.tsx',
   'src/app/owner/(console)/slots/[slotId]/relist/relist-actions.tsx',
   'src/app/owner/(console)/slots/partial-close/partial-close-form.tsx',
   'src/app/owner/(console)/slots/slot-form.tsx',
