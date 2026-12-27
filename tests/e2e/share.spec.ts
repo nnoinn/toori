@@ -35,3 +35,24 @@ test('[공유]는 공유 창이 없으면 매물 주소를 복사하고, 매물 
   expect(response.status()).toBe(200);
   expect(response.headers()['content-type']).toBe('image/png');
 });
+
+// 앱 안의 브라우저처럼 공유 창이 있다고 하면서 열지 못하는 곳에서는 눌러도 아무 일도 일어나지 않았다(#1012)
+test('[공유]는 공유 창이 열리지 않으면 매물 주소를 복사한다', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'share', {
+      value: () => Promise.reject(new DOMException('', 'NotAllowedError')),
+      configurable: true,
+    });
+  });
+  const [slotId] = await openSeedSlotIds();
+  expect(slotId, '로그인 없이 볼 수 있는 시드 매물').toBeDefined();
+
+  await page.goto(`/slots/${slotId}`);
+  await expect(async () => {
+    await page.getByRole('button', { name: '공유', exact: true }).click();
+    await expect(page.getByText('링크를 복사했어요')).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toBe(new URL(`/slots/${slotId}`, page.url()).toString());
+});

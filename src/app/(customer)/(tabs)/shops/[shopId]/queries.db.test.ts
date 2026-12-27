@@ -4,6 +4,8 @@
 import { afterAll, expect, it } from 'vitest';
 
 import { menus, shopImages, slots } from '@/db/schema';
+import { decodeCursor } from '@/features/map/slot-list/cursor';
+import type { ListItem } from '@/features/map/slot-list/types';
 
 import {
   createTestCustomer,
@@ -20,7 +22,7 @@ import {
   type TestTx,
   withRollback,
 } from '../../../../../../tests/db/test-db';
-import { selectPublicShopProfile, selectShopSlots } from './queries';
+import { selectPublicShopProfile, selectShopSlots, SHOP_SLOT_SORT } from './queries';
 
 afterAll(closeTestDb);
 
@@ -47,9 +49,11 @@ const profileOf = (tx: TestTx, shopId: string) => selectPublicShopProfile(tx, { 
 async function slotIdsSeenBy(tx: TestTx, shop: TestShop, customerId: string | null) {
   const profile = await profileOf(tx, shop.shopId);
   if (!profile) throw new Error('프로필 없음');
-  const items = await selectShopSlots(tx, { profile, customerId, now: NOW });
-  return items.map((item) => (item.kind === 'slot' ? item.slotId : item.windowId));
+  const { items } = await selectShopSlots(tx, { profile, customerId, now: NOW });
+  return items.map(idOf);
 }
+
+const idOf = (item: ListItem) => (item.kind === 'slot' ? item.slotId : item.windowId);
 
 describeDb('샵 프로필 조회', () => {
   it('승인된 샵: 샵 정보, 판매자 정보, 숨기지 않은 메뉴만 원장님이 정한 순서로, 사진은 대표 먼저', async () => {
@@ -153,7 +157,11 @@ describeDb('샵 프로필 조회', () => {
         { name: '커트', designerName: null },
         { name: '펌', designerName: '지수' },
       ]);
-      const items = await selectShopSlots(tx, { profile: profile!, customerId: null, now: NOW });
+      const { items } = await selectShopSlots(tx, {
+        profile: profile!,
+        customerId: null,
+        now: NOW,
+      });
       expect(items).toMatchObject([{ kind: 'slot', slotId: slot.id, designerName: '민지' }]);
     });
   });
@@ -243,6 +251,52 @@ describeDb('샵 프로필 조회', () => {
       expect(await slotIdsSeenBy(tx, shop, visited.customerId)).toEqual([sooner.id, later.id]);
       // 로그인하지 않으면 신규 고객 전용도 거르지 않는다(매물 목록과 같다, #49 3장)
       expect(await slotIdsSeenBy(tx, shop, null)).toEqual([sooner.id, newOnly.id, later.id]);
+    });
+  });
+
+  it('지금 매물이 20개를 넘어도 [더 보기]로 끝까지, 빠지거나 겹치지 않고 본다. 디자이너로 걸러도 같다(#1012 손-2)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const jisu = await designerNamed(tx, shop.shopId, '지수');
+      const hm = (minutes: number) =>
+        [Math.floor(minutes / 60), minutes % 60].map((n) => String(n).padStart(2, '0')).join(':');
+      // 0시부터 30분마다 45개. 짝수 번째만 지수의 매물이다
+      const ids: string[] = [];
+      for (let index = 0; index < 45; index += 1) {
+        const slot = await insertSlot(
+          tx,
+          shop,
+          hm(index * 30),
+          hm(index * 30 + 30),
+          index % 2 === 0 ? jisu : {},
+        );
+        ids.push(slot.id);
+      }
+      const profile = await profileOf(tx, shop.shopId);
+      /** [더 보기]가 없어질 때까지 받은 쪽들의 매물 id */
+      const readAll = async (designerId: string | null) => {
+        const pages: string[][] = [];
+        let cursor: string | null = null;
+        do {
+          const page = await selectShopSlots(tx, {
+            profile: profile!,
+            customerId: null,
+            now: NOW,
+            designerId,
+            cursor: decodeCursor(cursor, SHOP_SLOT_SORT),
+          });
+          pages.push(page.items.map(idOf));
+          cursor = page.nextCursor;
+        } while (cursor && pages.length < 10);
+        return pages;
+      };
+
+      const all = await readAll(null);
+      expect(all.map((page) => page.length)).toEqual([20, 20, 5]);
+      expect(all.flat()).toEqual(ids);
+      const onlyJisu = await readAll(jisu.designerId);
+      expect(onlyJisu.map((page) => page.length)).toEqual([20, 3]);
+      expect(onlyJisu.flat()).toEqual(ids.filter((_, index) => index % 2 === 0));
     });
   });
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { ChevronDown, LocateFixed } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -29,15 +29,14 @@ type LocationSwitcherProps = {
 export function LocationSwitcher({ label, selectedCode }: LocationSwitcherProps) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
   const close = () => {
     setOpen(false);
-    // 동네 링크(?region=)로 보던 중에 직접 골랐으면 주소의 동네를 지워 고른 쪽으로 보여준다
-    const next = withoutRegionParam(pathname, searchParams.toString());
+    // 동네 링크(?region=)로 보던 중에 직접 골랐으면 주소의 동네를 지워 고른 쪽으로 보여준다.
+    // 위치가 늦게 오면 이미 다른 화면에 있을 수 있어서, 누를 때의 주소가 아니라 지금 주소를 본다(보던 매물에서 목록으로 끌려가지 않게)
+    const next = withoutRegionParam(window.location.pathname, window.location.search);
     if (next) router.replace(next, { scroll: false });
   };
-  const { status, message, requestLocation } = useMyLocation(close);
+  const { status, message, requestLocation, stopWaiting } = useMyLocation(close);
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -83,7 +82,7 @@ export function LocationSwitcher({ label, selectedCode }: LocationSwitcherProps)
               ) : null}
             </>
           ) : null}
-          <RegionPicker selectedCode={selectedCode} onSelected={close} />
+          <RegionPicker selectedCode={selectedCode} onPick={stopWaiting} onSelected={close} />
         </div>
       </SheetContent>
     </Sheet>

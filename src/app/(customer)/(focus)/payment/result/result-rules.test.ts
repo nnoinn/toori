@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { AUTO_CANCEL_ERRORS, PAYMENT_ERRORS, UNCONFIRMED_ERRORS } from '@/server/payments/errors';
 
-import { canRecheck, CONFIRM_FAILED, failureAction } from './result-rules';
+import { canRecheck, CONFIRM_FAILED, failureAction, reopenedResultPath } from './result-rules';
 
 const SLOT = '11111111-1111-4111-8111-111111111111';
 
@@ -48,6 +48,25 @@ describe('결제 실패 뒤 다음 행동 (C-406, D12)', () => {
     ).toEqual({ label: '홈으로', href: '/home' });
   });
 
+  it('이미 예약한 매물이라 이번 결제를 취소했으면(두 탭에서 결제, #1073) 내 예약으로. 환불을 아직 끝내지 못했어도 같다', () => {
+    expect(
+      failureAction({
+        code: 'ALREADY_RESERVED',
+        message: AUTO_CANCEL_ERRORS.ALREADY_RESERVED,
+        autoCancelled: true,
+        slotId: SLOT,
+      }),
+    ).toEqual({ label: '내 예약 보기', href: '/reservations' });
+    expect(
+      failureAction({
+        code: 'ALREADY_RESERVED',
+        message: UNCONFIRMED_ERRORS.ALREADY_RESERVED,
+        autoCancelled: false,
+        slotId: SLOT,
+      }),
+    ).toEqual({ label: '내 예약 보기', href: '/reservations' });
+  });
+
   it('예약을 확정하지 못했고 결제 취소를 기다리는 중이면 매물이 있어도 고객 홈(곧 모두 환불)', () => {
     expect(
       failureAction({
@@ -57,6 +76,19 @@ describe('결제 실패 뒤 다음 행동 (C-406, D12)', () => {
         slotId: SLOT,
       }),
     ).toEqual({ label: '홈으로', href: '/home' });
+  });
+});
+
+describe('결제 결과 주소를 나중에 다시 열 때 (#1012 40번)', () => {
+  const RESERVATION = '22222222-2222-4222-8222-222222222222';
+
+  it('예정인 예약이면 결과 화면 그대로(결제 직후와 같다)', () => {
+    expect(reopenedResultPath(RESERVATION, 'confirmed')).toBeNull();
+  });
+
+  it('그 사이 취소됐거나(손님·원장님 사정·합의 후·운영자 취소, 예정이던 예약의 무효) 이용을 마쳤으면(노쇼, 이용 뒤 무효 포함) 예약 상세로', () => {
+    expect(reopenedResultPath(RESERVATION, 'cancelled')).toBe(`/reservations/${RESERVATION}`);
+    expect(reopenedResultPath(RESERVATION, 'completed')).toBe(`/reservations/${RESERVATION}`);
   });
 });
 

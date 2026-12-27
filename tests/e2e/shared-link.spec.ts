@@ -2,74 +2,20 @@ import { expect, type Page, test } from '@playwright/test';
 
 import {
   holdAs,
-  ownerShopId,
+  insertOwnSlots,
   releaseHoldsOf,
+  removeOwnSlots,
   reservableSeedSlotIds,
   signInAs,
-  withDb,
 } from './support/seed';
 
 // 공유받은 매물 링크나 열어 둔 화면에서 [예약하기]를 눌렀는데 바로 예약할 수 없을 때(손 점검 32·34·35번, #1012).
 // 막는 규칙은 DB 테스트가 보고, 여기서는 왜 안 되는지나 갈 길이 화면에 보이는지 본다.
 // 매물은 직접 넣고 앞뒤로 지운다(시드 매물은 앞에서 도는 테스트가 써서 없을 수 있다)
-const HOUR = 60 * 60 * 1000;
 const OWN_NAMES = ['E2E 공유 링크 1', 'E2E 공유 링크 2'];
 
-/** 그 시드 샵에 하루 뒤 같은 시각의 매물을 count개 넣는다(서비스는 서로 다르다, 디자이너는 비어 있다). 넣은 매물 id를 돌려준다 */
-async function insertOwnSlots(
-  ownerEmail: string,
-  count: 1 | 2,
-  { newCustomerOnly = false } = {},
-): Promise<string[]> {
-  return withDb(async (sql) => {
-    const menus = await sql<
-      {
-        id: string;
-        shopId: string;
-        ownerUserId: string;
-        serviceType: string;
-        listPrice: number;
-        minutes: number;
-      }[]
-    >`
-      select m.id, m.shop_id as "shopId", o.user_id as "ownerUserId", m.service_type as "serviceType",
-        m.list_price as "listPrice", m.duration_minutes as minutes
-      from menus m
-      join shops s on s.id = m.shop_id
-      join owners o on o.id = s.owner_id
-      where m.shop_id = (${ownerShopId(sql, ownerEmail)}) and m.hidden_at is null
-      order by m.sort_order
-      limit ${count}`;
-    expect(menus, `${ownerEmail} 샵의 메뉴`).toHaveLength(count);
-    const startAt = new Date(Math.ceil((Date.now() + 23 * HOUR) / HOUR) * HOUR);
-    const rows = menus.map((menu, index) => ({
-      id: crypto.randomUUID(),
-      shop_id: menu.shopId,
-      menu_id: menu.id,
-      service_type: menu.serviceType,
-      menu_name: OWN_NAMES[index],
-      list_price: menu.listPrice,
-      duration_minutes: menu.minutes,
-      discount_rate: 30,
-      sale_price: Math.floor((menu.listPrice * 70) / 100),
-      new_customer_only: newCustomerOnly,
-      start_at: startAt,
-      end_at: new Date(startAt.getTime() + menu.minutes * 60 * 1000),
-      publish_at: new Date(Date.now() - HOUR),
-      status: 'published',
-      created_by: menu.ownerUserId,
-    }));
-    await sql`insert into slots ${sql(rows)}`;
-    return rows.map(({ id }) => id);
-  });
-}
-
-async function removeOwnSlots() {
-  await withDb((sql) => sql`delete from slots where menu_name in ${sql(OWN_NAMES)}`);
-}
-
-test.beforeEach(removeOwnSlots);
-test.afterEach(removeOwnSlots);
+test.beforeEach(() => removeOwnSlots(OWN_NAMES));
+test.afterEach(() => removeOwnSlots(OWN_NAMES));
 
 const reserveButton = (page: Page) => page.getByRole('button', { name: '예약하기', exact: true });
 
@@ -89,7 +35,9 @@ test('신규 고객 전용 매물: 로그인하지 않고 [예약하기]를 누�
   baseURL,
 }) => {
   // 시드 고객 B는 원장님 D 샵을 이용한 적이 있다(scripts/seed-data.mjs)
-  const [slotId] = await insertOwnSlots('owner-d@seed.test', 1, { newCustomerOnly: true });
+  const [slotId] = await insertOwnSlots('owner-d@seed.test', [{ name: OWN_NAMES[0] }], {
+    newCustomerOnly: true,
+  });
   await page.goto(`/slots/${slotId}`);
   await reserveToLogin(page, slotId);
 
@@ -127,7 +75,10 @@ test('같은 시간 매물: 열어 둔 사이 다른 손님이 같은 시간의 
   baseURL,
 }) => {
   // 디자이너가 비어 있는 매물은 그 샵의 같은 시간 매물과 모두 묶인다(S-110)
-  const [taken, mine] = await insertOwnSlots('owner-g@seed.test', 2);
+  const [taken, mine] = await insertOwnSlots(
+    'owner-g@seed.test',
+    OWN_NAMES.map((name) => ({ name })),
+  );
   await signInAs(context, 'customer-c', baseURL!);
   try {
     await page.goto(`/slots/${mine}`);

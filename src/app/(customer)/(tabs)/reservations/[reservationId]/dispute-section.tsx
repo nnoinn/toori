@@ -46,6 +46,8 @@ const FINAL_FAILURES: readonly string[] = [
   'DEADLINE_PASSED',
   'ALREADY_SUBMITTED',
   'RESERVATION_NOT_FOUND',
+  // 그사이 운영자가 무효로 처리한 예약(manual-check 44번)
+  'RESERVATION_VOIDED',
 ] satisfies DisputeErrorCode[];
 
 /**

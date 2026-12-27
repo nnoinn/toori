@@ -9,6 +9,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 // 손님 샵 프로필에도 나오지 않으며, [다시 보이기]로 돌아온다.
 // 매물이 없는 시드 원장님 L(샘플 헤어 정왕, scripts/seed-data.mjs)에서 본다. 시흥시 샵이라 고객 목록에는 나오지 않지만
 // 샵 프로필은 주소로 열린다. 메뉴는 "커트" 하나라서, 테스트가 펌 메뉴와 앞머리 메뉴를 DB에 바로 넣고 끝나면 지운다.
+// 두 창에서 같은 메뉴를 고칠 때 늦은 저장을 막는지(SLOT-19)도 여기서 본다.
 // 앞머리는 커트와 같은 종류라서 순서를 바꾸면 손님 메뉴판의 커트 묶음 안 순서도 바뀐다.
 // 샵 L은 튜토리얼·주간 권유·메뉴 복사·부분 마감 E2E도 쓴다. E2E는 하나씩 차례로 돌고(playwright.config.ts workers 1),
 // 튜토리얼 E2E가 메뉴·매물 수를 보므로 넣은 메뉴는 지우고 커트의 순서 값은 처음대로 돌린다(매물은 올리지 않는다)
@@ -135,6 +136,74 @@ test('원장님이 메뉴 순서를 바꾸면 손님 샵 프로필도 그 순서
   ]);
   await expect.poll(() => shopMenus(guestPage, shopId)).toEqual([BANGS, CUT, PERM]);
   await guest.close();
+});
+
+// SLOT-19. 정가를 바꿔 저장하면 정가 변경 기록이 남아 넣은 메뉴를 지울 수 없어서, 저장되는 쪽은 소요 시간과 설명만 바꾼다
+test('두 창에서 같은 메뉴를 고치면 늦게 저장한 쪽은 저장되지 않고, [새로 보기]를 누르면 먼저 바꾼 값으로 다시 고칠 수 있다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const shopId = await readShopId();
+  await withDb(
+    (sql) => sql`
+      insert into menus (shop_id, service_type, name, list_price, duration_minutes, sort_order)
+      values (${shopId}, 'perm', ${PERM}, 70000, 120, 90)`,
+  );
+  const savedPerm = () =>
+    withDb(async (sql) => {
+      const [row] = await sql<{ price: number; minutes: number; description: string | null }[]>`
+        select list_price as price, duration_minutes as minutes, description
+        from menus where shop_id = ${shopId} and name = ${PERM}`;
+      return row;
+    });
+  await markToursSeen(context, shopId);
+  await signInAs(context, OWNER, baseURL!);
+  const other = await context.newPage();
+  const openPerm = async (target: Page) => {
+    const row = menuRows(target).filter({ hasText: PERM });
+    await row.getByRole('button', { name: '수정', exact: true }).click();
+    await expect(dialogOf(target)).toBeVisible();
+  };
+  const dialogOf = (target: Page) => target.getByRole('dialog', { name: '메뉴 수정' });
+  const save = (target: Page) =>
+    dialogOf(target).getByRole('button', { name: '저장', exact: true }).click();
+
+  // 두 창에서 같은 메뉴의 수정 창을 모두 연 뒤에 차례로 저장한다
+  for (const target of [page, other]) {
+    await target.goto('/owner/settings/menu');
+    await openPerm(target);
+  }
+
+  // 1. 한쪽은 소요 시간을 3시간으로 바꿔 저장한다
+  await dialogOf(page).getByLabel('소요 시간').selectOption('180');
+  await save(page);
+  await expect(dialogOf(page)).toBeHidden();
+  expect(await savedPerm()).toEqual({ price: 70000, minutes: 180, description: null });
+
+  // 2. 다른 쪽이 정가만 바꿔 저장하면 막히고, 먼저 바꾼 소요 시간과 정가는 그대로다
+  await dialogOf(other).getByLabel('정가(원)').fill('90000');
+  await save(other);
+  await expect(
+    dialogOf(other).getByText('그사이 다른 사람이 바꿨어요. 새로 보고 다시 해 주세요'),
+  ).toBeVisible();
+  expect(await savedPerm(), '늦은 쪽은 저장되지 않는다').toEqual({
+    price: 70000,
+    minutes: 180,
+    description: null,
+  });
+
+  // 3. [새로 보기]를 누르면 창이 닫히고 목록이 지금 값으로 바뀐다. 다시 열어 고치면 저장된다
+  await dialogOf(other).getByRole('button', { name: '새로 보기', exact: true }).click();
+  await expect(dialogOf(other)).toBeHidden();
+  await expect(menuRows(other).filter({ hasText: PERM })).toContainText('3시간');
+  await openPerm(other);
+  await expect(dialogOf(other).getByLabel('소요 시간')).toHaveValue('180');
+  await expect(dialogOf(other).getByLabel('정가(원)')).toHaveValue('70,000');
+  await dialogOf(other).getByLabel('상세 설명 (선택)').fill('영양 포함');
+  await save(other);
+  await expect(dialogOf(other)).toBeHidden();
+  expect(await savedPerm()).toEqual({ price: 70000, minutes: 180, description: '영양 포함' });
 });
 
 /** 메뉴·가격표의 보이는 메뉴 줄(손잡이가 있는 줄) */

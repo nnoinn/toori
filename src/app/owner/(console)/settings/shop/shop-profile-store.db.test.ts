@@ -61,10 +61,20 @@ describeDb('원장님 프로필 (실제 DB)', () => {
     });
   });
 
+  it('업종을 바꾸지 않았으면 업종은 적지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const { shopId } = await createTestShop(tx);
+      await updateShopProfile(tx, shopId, values(), { categoryChanged: false, location: null });
+      expect(await shopRow(tx, shopId)).toMatchObject({ name: '투리 네일', category: 'hair' });
+    });
+  });
+
   it('주소가 그대로면 좌표·지역은 건드리지 않고 나머지를 저장한다', async () => {
     await withRollback(async (tx) => {
       const { shopId } = await createTestShop(tx);
-      expect(await updateShopProfile(tx, shopId, values(), null)).toBe(true);
+      expect(
+        await updateShopProfile(tx, shopId, values(), { categoryChanged: true, location: null }),
+      ).toBe(true);
 
       const row = await shopRow(tx, shopId);
       expect(row).toMatchObject({
@@ -85,7 +95,10 @@ describeDb('원장님 프로필 (실제 DB)', () => {
   it('주소가 바뀌면 변환 결과로 도로명 주소·지번·지역·좌표를 같이 바꾼다', async () => {
     await withRollback(async (tx) => {
       const { shopId } = await createTestShop(tx);
-      await updateShopProfile(tx, shopId, values({ roadAddress: '새주소로 2' }), geocoded);
+      await updateShopProfile(tx, shopId, values({ roadAddress: '새주소로 2' }), {
+        categoryChanged: false,
+        location: geocoded,
+      });
 
       expect(await shopRow(tx, shopId)).toMatchObject({
         roadAddress: '경기도 안산시 상록구 새주소로 2',
@@ -102,10 +115,11 @@ describeDb('원장님 프로필 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const mine = await createTestShop(tx);
       const other = await createTestShop(tx);
-      await updateShopProfile(tx, mine.shopId, values(), null);
+      const changes = { categoryChanged: true, location: null };
+      await updateShopProfile(tx, mine.shopId, values(), changes);
 
       expect((await shopRow(tx, other.shopId)).name).toBe('테스트 미용실');
-      expect(await updateShopProfile(tx, crypto.randomUUID(), values(), null)).toBe(false);
+      expect(await updateShopProfile(tx, crypto.randomUUID(), values(), changes)).toBe(false);
     });
   });
 });

@@ -47,13 +47,13 @@ const SCHEDULE_SHORTCUT: BlockerShortcut = { href: '/owner/schedule', label: '�
 const SETTLEMENT_SHORTCUT: BlockerShortcut = { href: '/owner/settlements', label: '정산 보기' };
 
 /**
- * 이유마다 가 볼 화면. 예약된 매물·방문 처리 전 예약·이의제기는 예약 현황(캘린더 → 예약 상세),
- * 미지급 정산금·패널티는 정산. 손님 결제 중(10분 홀딩)은 기다리면 풀려서 바로가기가 없다
+ * 이유마다 가 볼 화면. 예약된 매물·방문 처리 전 예약은 예약 현황(캘린더 → 예약 상세),
+ * 이의제기·미지급 정산금·패널티는 정산. 이의제기는 노쇼·취소 예약에도 있는데 예약 현황에는 노쇼·취소가 없다(12/21 회의). 손님 결제 중(10분 홀딩)은 기다리면 풀려서 바로가기가 없다
  */
 const SHORTCUT_BY_CODE: Record<WithdrawalBlockerCode, BlockerShortcut | null> = {
   UPCOMING_RESERVATION: SCHEDULE_SHORTCUT,
   VISIT_PENDING: SCHEDULE_SHORTCUT,
-  OPEN_DISPUTE: SCHEDULE_SHORTCUT,
+  OPEN_DISPUTE: SETTLEMENT_SHORTCUT,
   UNPAID_SETTLEMENT: SETTLEMENT_SHORTCUT,
   UNPAID_PENALTY: SETTLEMENT_SHORTCUT,
   HELD_BY_CUSTOMER: null,

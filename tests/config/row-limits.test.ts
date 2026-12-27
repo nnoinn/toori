@@ -19,7 +19,11 @@ type Row = readonly [file: string, limit: string, rest: string];
 
 /** [더 보기]나 쪽 번호로 끝까지 볼 수 있다 */
 const PAGED: readonly Row[] = [
-  ['src/features/map/slot-list/queries.ts', 'SLOT_PAGE_SIZE + 1', '매물 목록의 [더 보기]'],
+  [
+    'src/features/map/slot-list/queries.ts',
+    'SLOT_PAGE_SIZE + 1',
+    '매물 목록은 이어서 불러오고, 샵 프로필은 [더 보기]',
+  ],
   ['src/server/accounts/history-store.ts', 'range.take', '이용 기록의 쪽 번호'],
   ['src/server/notifications/inbox-store.ts', 'input.limit', '알림함의 [더 보기]'],
 ];
@@ -75,14 +79,17 @@ const ENOUGH: readonly Row[] = [
     '최근 올린 조합 여섯 개를 고르려고 넉넉히 읽는다',
   ],
   ['src/features/map/slot-list/queries.ts', 'SIMILAR_LIMIT', '검색 결과 아래의 추천'],
+  [
+    'src/features/map/slot-list/queries.ts',
+    'pinLimit + 1',
+    '넘으면 핀 대신 시·군·구마다 모두 센 매물 수를 보여 준다',
+  ],
   ['src/server/admin/notification-issues-store.ts', 'input.limit', '종 상자의 최근 몇 개'],
   ['src/server/cron/run-history.ts', 'RECENT_RUNS', '점검으로 쉰 차례는 최근 실행 50번이면 찾는다'],
 ];
 
 /** 지금은 조용히 빠진다(12/25에 셌다). 담당자가 3-1 점검에서 고치고 그 줄을 지운다. 새로 더하지 않는다 */
 const TO_FIX: readonly Row[] = [
-  // 손님 화면(정찬형, #1012)
-  ['src/features/map/slot-list/queries.ts', 'MAP_SHOP_LIMIT', '손-3'],
   // 서버와 운영자 화면(강규민, #1023)
   ['src/server/notifications/digest-store.ts', 'input.limit', '서-18'],
   ['src/server/slot-windows/store.ts', 'input.limit', '서-19'],
