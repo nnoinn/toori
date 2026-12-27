@@ -148,7 +148,6 @@ const config = {
     'src/app/(customer)/(focus)/checkout/*/payment-window.ts',
     'src/app/(customer)/(focus)/join/join-request.ts',
     'src/app/(customer)/(focus)/restore/restore-rules.ts',
-    'src/app/(customer)/(tabs)/hold-bar-rules.ts',
     'src/app/(customer)/(tabs)/hold-bar-texts.ts',
     'src/app/(customer)/(tabs)/hold-switch.ts',
     'src/app/(customer)/(tabs)/me/coupons/coupon-box-rules.ts',
