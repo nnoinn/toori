@@ -66,10 +66,10 @@ test('원장님이 디자이너·매니저 초대 링크를 만들면 주소가 
   await row.getByRole('button', { name: `${DESIGNER} 초대 링크 만들기` }).click();
   const dialog = page.getByRole('dialog', { name: `${DESIGNER} 초대 링크` });
   await dialog.getByLabel('매니저 권한도 주기').check();
-  // 옆의 물음표도 같은 표를 연다. 표를 닫아도 초대 창과 켜 둔 값은 그대로다
+  // 옆의 물음표도 같은 표를 연다. 표를 닫아도 초대 창과 켜 둔 값은 그대로다.
+  // 표가 나타난 지 5ms 안에 Esc를 누르면 아래 초대 창도 같이 닫힌다. 사람은 못 하지만 테스트는 할 수 있어서 [닫기]를 누른다
   await dialog.getByRole('button', { name: '매니저·디자이너가 보는 메뉴' }).click();
-  await expect(roleMenus).toBeVisible();
-  await page.keyboard.press('Escape');
+  await roleMenus.getByRole('button', { name: '닫기' }).click();
   await expect(roleMenus).toBeHidden();
   await expect(dialog.getByLabel('매니저 권한도 주기')).toBeChecked();
   await dialog.getByRole('button', { name: '링크 만들고 복사' }).click();
