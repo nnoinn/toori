@@ -273,6 +273,24 @@ export async function releaseHoldsOf(account: SeedAccount) {
 }
 
 /** insertOwnSlots로 넣는 매물 하나 */
+/** 시드 계정에 방금 온 알림 한 줄을 넣는다. 끝나면 같은 key로 removeNotifications를 부른다 */
+export async function insertNotification(
+  account: SeedAccount,
+  { key, title, accountType }: { key: string; title: string; accountType: 'customer' | 'owner' },
+) {
+  await withDb(
+    (sql) => sql`
+      insert into notifications (user_id, account_type, event, channel, dedupe_key, payload, status)
+      select id, ${accountType}, 'reservation.confirmed', 'web_push', ${key},
+        ${sql.json({ title, body: '', url: '/' })}, 'sent'
+      from auth.users where email = ${`${account}@${SEED_EMAIL_DOMAIN}`}`,
+  );
+}
+
+export async function removeNotifications(key: string) {
+  await withDb((sql) => sql`delete from notifications where dedupe_key = ${key}`);
+}
+
 export type OwnSlot = {
   /** 매물에 적히는 서비스 이름. removeOwnSlots가 이 이름으로 찾아 지운다 */
   name: string;
