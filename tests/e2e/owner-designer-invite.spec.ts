@@ -50,10 +50,28 @@ test('원장님이 디자이너·매니저 초대 링크를 만들면 주소가 
   await expect(accounts).toBeVisible();
   const row = accounts.getByRole('listitem').filter({ hasText: DESIGNER });
 
+  // '계정' 칸의 [매니저·디자이너가 보는 메뉴]를 누르면 메뉴마다 누구에게 무엇이 보이는지 표로 보인다
+  await page.getByRole('button', { name: '매니저·디자이너가 보는 메뉴' }).first().click();
+  const roleMenus = page.getByRole('dialog', { name: '매니저·디자이너가 보는 메뉴' });
+  await expect(roleMenus.getByRole('row', { name: '매물 등록' })).toContainText(
+    '샵 전체샵 전체자기 것만',
+  );
+  await expect(roleMenus.getByRole('row', { name: '정산 계좌' })).toContainText(
+    '샵 전체안 보여요안 보여요',
+  );
+  await page.keyboard.press('Escape');
+  await expect(roleMenus).toBeHidden();
+
   // 2. [초대 링크 만들기] → '매니저 권한도 주기'를 켜고 [링크 만들고 복사] → 창에 링크 주소
   await row.getByRole('button', { name: `${DESIGNER} 초대 링크 만들기` }).click();
   const dialog = page.getByRole('dialog', { name: `${DESIGNER} 초대 링크` });
   await dialog.getByLabel('매니저 권한도 주기').check();
+  // 옆의 물음표도 같은 표를 연다. 표를 닫아도 초대 창과 켜 둔 값은 그대로다
+  await dialog.getByRole('button', { name: '매니저·디자이너가 보는 메뉴' }).click();
+  await expect(roleMenus).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(roleMenus).toBeHidden();
+  await expect(dialog.getByLabel('매니저 권한도 주기')).toBeChecked();
   await dialog.getByRole('button', { name: '링크 만들고 복사' }).click();
   await expect(dialog.getByRole('textbox', { name: '초대 링크' })).toHaveValue(
     /\/owner\/invite\/[A-Za-z0-9_-]+$/,
