@@ -160,6 +160,20 @@ test('예약 상세에서 받지 않은 옵션의 환불을 신청하면 원장�
   await expect(
     page.getByRole('region', { name: '이의제기' }).getByRole('button', { name: '이의제기' }),
   ).toBeVisible();
+  // 창이 화면보다 길어도(1280×800 노트북의 200% 확대, 폰 글자판이 올라옴) 창 안을 내려 [접수하기]까지 갈 수 있다(ERR-09).
+  // 접수하지는 않고 닫는다
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: Math.min(size.width, 640), height: 400 });
+  await page
+    .getByRole('region', { name: '이의제기' })
+    .getByRole('button', { name: '이의제기' })
+    .click();
+  const disputeSubmit = page.getByRole('dialog').getByRole('button', { name: '접수하기' });
+  await disputeSubmit.scrollIntoViewIfNeeded();
+  await expect(disputeSubmit).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await page.setViewportSize(size);
   // 돌려준 옵션은 결제 내역에서 하지 않음 · 돌려받음(#813), 환불 내역에 하지 않은 옵션 10,000원
   const payment = page.getByRole('region', { name: '결제 내역' });
   await expect(payment).toContainText('클리닉하지 않음 · 돌려받음+10,000원');

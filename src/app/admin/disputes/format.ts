@@ -3,6 +3,8 @@
 import type { DisputeChannel, DisputeOutcome, DisputeStatus, DisputeType } from '@/db/schema';
 import { kstDateKey, formatKstTime } from '@/lib/time';
 
+export const DISPUTES_PATH = '/admin/disputes';
+
 /** 목록 탭: 확인 중(기본, 정산 보류 중) / 결론 / 전체 */
 export const DISPUTE_FILTERS = ['open', 'resolved', 'all'] as const;
 export type DisputeFilter = (typeof DISPUTE_FILTERS)[number];
@@ -60,7 +62,7 @@ export function disputesHref(
   if (input.sort && input.sort !== defaultDisputeSort(filter)) params.set('sort', input.sort);
   if (input.page && input.page > 1) params.set('page', String(input.page));
   const search = params.toString();
-  return search ? `/admin/disputes?${search}` : '/admin/disputes';
+  return search ? `${DISPUTES_PATH}?${search}` : DISPUTES_PATH;
 }
 
 export const DISPUTE_TYPE_LABELS: Record<DisputeType, string> = {

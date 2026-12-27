@@ -72,7 +72,10 @@ export async function checkSlotEdit(
   return ok({ endAt: draft.data.end.toISOString() });
 }
 
-/** ①②③ 고른 값으로 판매 전 매물을 고친다. 할인가는 서버가 다시 계산한다. 같은 값으로 저장했으면 작업 기록은 남기지 않는다 */
+/**
+ * ①②③ 고른 값으로 판매 전 매물을 고친다. 할인가는 서버가 다시 계산한다. 같은 값으로 저장했으면 작업 기록은 남기지 않는다.
+ * 화면을 연 때의 값(opened)을 같이 받아서, 그사이 다른 사람이 고쳤으면 저장하지 않는다(SLOT-19)
+ */
 export async function updateSlot(
   shopId: string,
   slotId: string,

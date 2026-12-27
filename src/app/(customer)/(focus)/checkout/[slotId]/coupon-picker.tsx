@@ -2,10 +2,10 @@
 
 import { useId } from 'react';
 
+import { NO_RESTORE } from '@/app/(customer)/no-restore';
 import type { MyCoupon } from '@/server/coupons';
 
 import { COUPON_NOT_APPLICABLE_NOTE, COUPON_SELECT_NOTES, couponOptionLabel } from './coupon-texts';
-import { NO_RESTORE } from './no-restore';
 
 /**
  * 예약 확인의 쿠폰 고르기 (C-407, J17, #300). 쿠폰이 없으면 그리지 않는다.

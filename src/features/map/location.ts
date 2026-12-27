@@ -48,6 +48,14 @@ export function resolveCustomerLocation(cookieValues: {
   return null;
 }
 
+/**
+ * 두 위치가 같은지 견주는 값. 고른 동네면 동네 코드, 내 위치면 좌표다.
+ * 매물 목록 화면이 들고 있다가 매물을 부를 때 같이 보내고, 서버가 아는 위치와 다르면 화면을 새로 그린다(#1012)
+ */
+export function locationKey(location: CustomerLocation): string {
+  return location.kind === 'region' ? location.region.code : serializeLatLng(location.point);
+}
+
 export async function getCustomerLocation(): Promise<CustomerLocation | null> {
   const store = await cookies();
   return resolveCustomerLocation({

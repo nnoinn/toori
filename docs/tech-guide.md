@@ -634,6 +634,8 @@ GitHub가 레포에 올라온 글에서 API 키나 비밀번호처럼 생긴 것
 
 변수 이름은 레포의 `.env.example`에 있다. 값은 `.env.local`에만 넣는다.
 
+Vercel의 값은 바꾼 뒤 **다시 배포해야** 적용된다(12/27). Vercel의 Deployments에서 맨 위 운영 배포의 ⋯ → Redeploy를 누르고, 끝난 뒤 Ready인지 본다. Canceled로 끝났으면 바꾼 값이 적용되지 않은 것이다. 문서만 바뀐 PR을 머지한 지 30분이 안 됐을 때 그렇다(문서만 바뀐 배포는 건너뛴다, `scripts/vercel-ignore-build.mjs`). 그때는 `Current`가 붙은 배포에서 Redeploy를 누른다. 비상 스위치(`MAINTENANCE_MODE`)를 켤 때도 Ready까지 꼭 확인한다.
+
 | 변수 | 공개 여부 | 쓰는 곳 |
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | 브라우저에 보여도 됨 | Supabase 접속 주소 |

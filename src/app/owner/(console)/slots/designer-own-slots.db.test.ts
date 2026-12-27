@@ -24,6 +24,7 @@ import {
 import { relistSlotInDb, selectSlotForRelist } from './relist-store';
 import { createSlotInDb } from './slot-create-store';
 import { validateSlotDraft } from './slot-draft-store';
+import { openedValues } from './slot-edit';
 import { closeSlotInDb, selectSlotForEdit, updateSlotInDb } from './slot-edit-store';
 import { selectSlotFormData } from './slot-form-data';
 import { selectSlotPresetRows } from './slot-preset-store';
@@ -89,6 +90,12 @@ async function shopOfTwo(tx: TestTx) {
   };
 }
 
+/** 수정 화면이 보내는 값: 고칠 값과 화면을 연 때의 값(SLOT-19) */
+const editOf = async (tx: TestTx, slotId: string, value: ReturnType<typeof input>) => {
+  const [row] = await tx.select().from(slots).where(eq(slots.id, slotId));
+  return { ...value, opened: openedValues(row) };
+};
+
 const statusOf = async (tx: TestTx, slotId: string) => {
   const [row] = await tx.select({ status: slots.status }).from(slots).where(eq(slots.id, slotId));
   return row.status;
@@ -106,16 +113,16 @@ describeDb('디자이너 계정의 매물 다루기 (실제 DB, S-415)', () => {
 
       for (const slotId of others) {
         expect(await selectSlotForEdit(tx, mine, slotId)).toBeNull();
-        expect(
-          await updateSlotInDb(tx, mine, slotId, input(jisuMenuId, '17:00'), now),
-        ).toMatchObject(NOT_FOUND);
+        const edit = await editOf(tx, slotId, input(jisuMenuId, '17:00'));
+        expect(await updateSlotInDb(tx, mine, slotId, edit, now)).toMatchObject(NOT_FOUND);
         expect(await closeSlotInDb(tx, mine, slotId, 'other', now)).toMatchObject(NOT_FOUND);
         expect(await statusOf(tx, slotId)).toBe('published');
         // 같은 매물을 원장님은 볼 수 있다(찾지 못한 이유가 디자이너 확인이다)
         expect(await selectSlotForEdit(tx, ownerScope(shop.shopId), slotId)).not.toBeNull();
       }
 
-      expect(await updateSlotInDb(tx, mine, own, input(jisuMenuId, '17:00'), now)).toMatchObject({
+      const edit = await editOf(tx, own, input(jisuMenuId, '17:00'));
+      expect(await updateSlotInDb(tx, mine, own, edit, now)).toMatchObject({
         ok: true,
         data: { salePrice: 16000 },
       });
@@ -138,7 +145,8 @@ describeDb('디자이너 계정의 매물 다루기 (실제 DB, S-415)', () => {
         expect(await createSlotInDb(tx, mine, shop.createdBy, other, now)).toMatchObject(
           MENU_NOT_FOUND,
         );
-        expect(await updateSlotInDb(tx, mine, own, other, now)).toMatchObject(MENU_NOT_FOUND);
+        const edit = await editOf(tx, own, other);
+        expect(await updateSlotInDb(tx, mine, own, edit, now)).toMatchObject(MENU_NOT_FOUND);
       }
 
       const created = await createSlotInDb(

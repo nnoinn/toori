@@ -11,9 +11,10 @@ import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { designers, menus, shops } from '@/db/schema';
 import type { DesignerProfile } from '@/features/designer-profile/types';
 import { EMPTY_FILTERS } from '@/features/map/filters';
+import type { SlotCursor } from '@/features/map/slot-list/cursor';
 import { shopImageUrl } from '@/features/map/slot-list/image-url';
 import { selectSlotPage } from '@/features/map/slot-list/queries';
-import type { ListItem } from '@/features/map/slot-list/types';
+import type { SlotListPage } from '@/features/map/slot-list/types';
 import { categoryLabel } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
 
@@ -123,9 +124,12 @@ export async function selectVisibleDesigners(
   }));
 }
 
+/** '지금 매물'은 시작이 가까운 순서다. [더 보기]의 커서도 이 정렬로 읽는다(actions.ts) */
+export const SHOP_SLOT_SORT = 'imminent';
+
 /**
  * 이 샵에 지금 올라온 매물(시간대 포함), 시작이 가까운 순. 매물 목록과 같은 조건이라
- * 신규 고객 전용은 그 샵 이력이 있는 고객에게 빠진다(C-306, 서버 판별). 한 번에 한 쪽(목록과 같은 수)만 보여 준다
+ * 신규 고객 전용은 그 샵 이력이 있는 고객에게 빠진다(C-306, 서버 판별). 한 쪽(20개)씩이고, 더 있으면 다음 커서를 준다([더 보기])
  * 디자이너를 넘기면(샵 프로필 칩·디자이너 창, C-312) 그 디자이너 매물만이다
  */
 export async function selectShopSlots(
@@ -135,19 +139,20 @@ export async function selectShopSlots(
     customerId: string | null;
     now: Date;
     designerId?: string | null;
+    /** 앞 쪽이 준 커서. 없으면 첫 쪽 */
+    cursor?: SlotCursor | null;
   },
-): Promise<ListItem[]> {
+): Promise<SlotListPage> {
   const { shop, sigunguCode } = query.profile;
-  const page = await selectSlotPage(db, {
+  return selectSlotPage(db, {
     sigunguCode,
     filters: EMPTY_FILTERS,
     customerId: query.customerId,
     now: query.now,
     origin: { lat: shop.lat, lng: shop.lng },
-    sort: 'imminent',
-    cursor: null,
+    sort: SHOP_SLOT_SORT,
+    cursor: query.cursor ?? null,
     shopId: shop.shopId,
     designerId: query.designerId ?? null,
   });
-  return page.items;
 }

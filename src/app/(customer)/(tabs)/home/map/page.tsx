@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 
 import { Skeleton } from '@/components/ui/skeleton';
 import { FilterSheet } from '@/features/map/filter-sheet';
-import { parseFilters } from '@/features/map/filters';
+import { countActiveFilters, parseFilters } from '@/features/map/filters';
 import { getCustomerLocation } from '@/features/map/location';
 import { HomeExplorer } from '@/features/map/home-explorer';
 import { LocationIntro } from '@/features/map/location-intro';
@@ -39,12 +39,14 @@ async function MapContent({ searchParams }: { searchParams: SearchParams }) {
   if (!location) return <LocationIntro />;
 
   const isRegion = location.kind === 'region';
+  const filters = parseFilters(params);
 
   return (
     <HomeExplorer
       center={location.point}
       myLocation={isRegion ? null : location.point}
       sort={parseSort(params.sort)}
+      filtered={countActiveFilters(filters) > 0}
       serverNow={now.toISOString()}
       header={
         <div className="flex items-center">
@@ -54,7 +56,7 @@ async function MapContent({ searchParams }: { searchParams: SearchParams }) {
             label={isRegion ? location.region.name : '내 위치'}
             selectedCode={isRegion ? location.region.code : null}
           />
-          <FilterSheet filters={parseFilters(params)} />
+          <FilterSheet filters={filters} />
         </div>
       }
     />
