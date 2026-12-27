@@ -96,8 +96,9 @@ export function AgreedCancelCard({
   function closeConfirm() {
     if (pending) return;
     setConfirmOpen(false);
-    // 취소했으면 상세를 새로 읽어 취소 표시와 환불 내역을 보여준다
-    if (done) void refresh();
+    // 취소했으면 상세를 새로 읽어 취소 표시와 환불 내역을 보여준다. 다시 눌러도 같은 실패(그사이 원장님이 취소하거나
+    // 방문 처리함, 답할 시간이 지남 등)도 새로 읽어 지금 상태를 보여준다(예약 취소 창과 같다, manual-check 44번)
+    if (done || blocked) void refresh();
   }
 
   if (declined) {
@@ -148,9 +149,18 @@ export function AgreedCancelCard({
         </p>
       )}
       {message && !confirmOpen ? (
-        <p role="alert" className="text-sm text-destructive">
-          {message}
-        </p>
+        // 다시 눌러도 같은 실패(그사이 예약이 바뀜 등)면 안내 옆에 [새로 보기]를 둔다. [동의하지 않아요]는 창이 없어서
+        // 닫을 때 새로 읽을 수 없으니 손님이 눌러 지금 상태를 본다(#1012 12/25 사용자 결정)
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-destructive">
+            {message}
+          </p>
+          {blocked ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => void refresh()}>
+              새로 보기
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       <div className="flex flex-wrap justify-end gap-2 max-md:*:h-10">
         <Button variant="outline" disabled={locked} onClick={() => respond(false)}>
