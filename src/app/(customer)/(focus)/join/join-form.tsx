@@ -5,6 +5,7 @@ import { unstable_rethrow, useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
 
 import { BOOKER_NAME_HELP } from '@/app/(customer)/(tabs)/me/profile-rules';
+import { NO_RESTORE } from '@/app/(customer)/no-restore';
 import { BackButton } from '@/components/ui/back-button';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,12 +26,6 @@ import {
 import { buildJoinRequest } from './join-request';
 
 const JOIN_FAILED_MESSAGE = '가입하지 못했어요. 잠시 후 다시 시도해 주세요.';
-
-/**
- * 갔다가 돌아오면(뒤로 가기, 폰이 닫아 둔 탭을 다시 열 때) 브라우저가 체크를 되살리는데 화면 상태는 처음부터라,
- * 모두 켜져 보이는데 [시작하기]는 눌리지 않는다. 동의 칸은 되살리지 않게 한다(#1012 48번)
- */
-const NO_RESTORE = 'off';
 
 type JoinFormProps = {
   /** 가입을 마치면 돌아갈 곳(로그인 콜백이 넘겨준 안전한 주소) */

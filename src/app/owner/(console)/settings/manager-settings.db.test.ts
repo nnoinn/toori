@@ -1,6 +1,6 @@
 // 매니저가 매장 설정의 샵 정보, 메뉴·가격표, 디자이너, 사진·링크를 저장하는지 서버 함수로 이어서 본다(S-415 권한 표, MEMBER-08·09·22, 실제 DB).
 // 역할은 실제 샵 연결(shop_members)에서 읽는다. 로그인·요청 시각은 tests/flows/fakes의 가짜를 쓰고,
-// 도로명 주소를 바꾸지 않고 스타일 사진만 더해서 카카오와 Storage를 부르지 않는다
+// 주소→좌표 변환도 가짜를 쓰고 스타일 사진만 더해서 카카오와 Storage를 부르지 않는다
 
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
@@ -54,6 +54,22 @@ vi.mock('./menu/menu-photo-reader', () => ({
   },
 }));
 
+/** 도로명 주소를 좌표로 바꾸는 1~2초 사이에 일어나는 일. 카카오는 부르지 않는다 */
+const geocoding = vi.hoisted(() => ({ meanwhile: async () => {} }));
+vi.mock('@/features/map/geocode', () => ({
+  geocodeAddress: async () => {
+    await geocoding.meanwhile();
+    return ok({
+      roadAddress: NEW_ADDRESS,
+      jibunAddress: '경기 안산시 상록구 본오동 2',
+      lat: 37.3,
+      lng: 126.85,
+      region: { sido: '경기', sigungu: '안산시 상록구', sigunguCode: '41271' },
+    });
+  },
+}));
+
+const NEW_ADDRESS = '경기 안산시 상록구 새주소로 2';
 const NOW = new Date('2026-11-01T11:00:00+09:00');
 const INSTAGRAM = 'https://www.instagram.com/toori_test';
 
@@ -135,6 +151,7 @@ const menusOf = (tx: TestTx, shopId: string) =>
 describeDb('매니저의 매장 설정 (S-415, 실제 DB)', () => {
   beforeEach(() => {
     resetFlow();
+    geocoding.meanwhile = async () => {};
   });
   afterAll(closeTestDb);
 
@@ -215,6 +232,35 @@ describeDb('매니저의 매장 설정 (S-415, 실제 DB)', () => {
         await tx.select({ category: shops.category }).from(shops).where(eq(shops.id, shopId)),
       ).toEqual([{ category: 'hair' }]);
       expect(await menusOf(tx, shopId)).toEqual(before);
+    });
+  });
+
+  it('매니저가 주소를 저장하는 사이 원장님이 업종을 바꾸면, 주소만 저장되고 업종은 바꾼 그대로다', async () => {
+    await withRollback(async (tx) => {
+      flow.db = tx;
+      flow.now = NOW;
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { shopId } = shop;
+      const managerId = await addStaff(tx, shopId, { isManager: true, designerId: null });
+      geocoding.meanwhile = async () => {
+        signIn(shop.createdBy, 'owner');
+        const nail = { ...PROFILE, category: 'nail_lash' };
+        expect(await saveShopProfile(shopId, nail, { confirmCategoryChange: true })).toMatchObject({
+          ok: true,
+          data: { resetMenus: 1 },
+        });
+      };
+
+      signIn(managerId, 'owner');
+      expect(await saveShopProfile(shopId, { ...PROFILE, roadAddress: NEW_ADDRESS })).toMatchObject(
+        { ok: true },
+      );
+      expect(
+        await tx
+          .select({ category: shops.category, roadAddress: shops.roadAddress })
+          .from(shops)
+          .where(eq(shops.id, shopId)),
+      ).toEqual([{ category: 'nail_lash', roadAddress: NEW_ADDRESS }]);
     });
   });
 

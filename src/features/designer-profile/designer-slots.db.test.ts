@@ -207,7 +207,9 @@ describeDb('샵 프로필 지금 매물 디자이너 거르기 (C-312)', () => {
       const profile = await selectPublicShopProfile(tx, { shopId: shop.shopId });
       if (!profile) throw new Error('승인된 샵이라 프로필이 있어야 한다');
       const list = async (designerId: string | null) =>
-        keys(await selectShopSlots(tx, { profile, customerId: null, now: NOW, designerId }));
+        keys(
+          (await selectShopSlots(tx, { profile, customerId: null, now: NOW, designerId })).items,
+        );
 
       expect(await list(jisu.designerId)).toEqual([
         `slot:${ids.jisu1}`,

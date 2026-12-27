@@ -23,6 +23,7 @@ import { COUPON_NOT_RETURNED_NOTE } from '@/app/(customer)/coupon-notes';
 import { pausableButton } from '@/app/(customer)/pause-button';
 
 import { CANCEL_UNKNOWN_MESSAGE, appliedRefundRule, cancelDoneText } from './cancel-texts';
+import { maintenanceMessageOf } from '@/app/(customer)/maintenance-message';
 
 // 다시 눌러도 결과가 같은 실패. '예약 취소하기'를 막고, 창을 닫으면 상세를 새로 읽는다
 const FINAL_FAILURES: readonly string[] = [
@@ -104,7 +105,8 @@ export function CancelReservation({
       } catch (caught) {
         // 인터넷이 끊기는 등 서버에 닿지 못하면 화면 전체가 오류로 바뀌지 않게 여기서 잡는다(#1012)
         unstable_rethrow(caught);
-        setMessage(CANCEL_UNKNOWN_MESSAGE);
+        // 전체 점검 중이면 프록시가 막아서 취소되지 않았다. 그때는 점검 문구로 언제 다시 누를지 알린다(#1053)
+        setMessage(maintenanceMessageOf(caught) ?? CANCEL_UNKNOWN_MESSAGE);
       }
     });
   }

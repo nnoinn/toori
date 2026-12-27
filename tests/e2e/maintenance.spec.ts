@@ -17,6 +17,8 @@ const MESSAGE = 'E2E 시험 점검이에요.';
 const MAINTENANCE_MINUTES = 10;
 // 결제만 멈춤 중 버튼 자리 문구(src/server/maintenance/rules.ts pauseLabel). 끝 시각이 다음 날이면 날짜가 붙는다
 const PAYMENT_PAUSED = /^결제 점검 중이에요 · .+까지$/;
+// 전체 점검 중 서버 함수를 부르면 프록시가 글자로만 보내는 점검 문구(src/server/maintenance/rules.ts maintenanceMessage)
+const FULL_MAINTENANCE_MESSAGE = /^서비스 점검 중이에요\. .+ 뒤에 다시 시도해 주세요\.$/;
 // 홀딩·결제를 하는 시드 고객. A는 시드가 다른 매물 하나를 홀딩해 둬서(한 사람에 하나) B로 한다
 const CUSTOMER = 'customer-b';
 
@@ -109,17 +111,30 @@ test.afterEach(async ({ page }) => {
   await reopen(page);
 });
 
-test('전체 점검을 켜면 화면은 안내 한 장, API는 503이고, 운영자 로그인과 결제 웹훅은 열려 있다', async ({
+test('전체 점검을 켜면 화면은 안내 한 장, API는 503이고, 운영자 로그인과 결제 웹훅은 열려 있다. 열어 둔 화면에서 누르면 점검 문구가 나온다', async ({
   page,
+  context,
 }) => {
   test.skip(test.info().project.name !== 'pc', '화면 크기와 상관없는 흐름이라 PC에서 한 번만 본다');
   // 켜질 때와 다시 열릴 때 30초씩 기다린다
   test.setTimeout(150_000);
 
-  // 점검 전에 열어 둔 탭
+  // 점검 전에 열어 둔 탭 두 개: 첫 화면, 매물 상세(로그인 전)
   await page.goto('/');
+  const [slotId] = await reservableSeedSlotIds();
+  expect(slotId, '예약할 수 있는 시드 매물').toBeDefined();
+  const slotTab = await context.newPage();
+  await slotTab.goto(`/slots/${slotId}`);
+  const reserve = slotTab.getByRole('button', { name: '예약하기', exact: true });
+  await expect(reserve).toBeEnabled();
   await startMaintenance('full', { startsIn: 0, endsIn: 10 });
   await expect.poll(() => statusOf(page, '/home'), REFLECTED_WITHIN).toBe(503);
+
+  // 열어 둔 화면은 점검이 시작해도 새로 읽지 않는다(적던 글이 사라지지 않게). 그 화면에서 [예약하기]를 누르면 프록시가 막고,
+  // 프록시가 보낸 점검 문구가 그대로 버튼 아래에 나온다(#1053, src/app/(customer)/maintenance-message.ts)
+  await reserve.click();
+  await expect(slotTab.getByText(FULL_MAINTENANCE_MESSAGE)).toBeVisible();
+  await slotTab.close();
 
   // 열어 둔 탭에서 다른 화면으로 넘어가도 안내가 나온다
   await page.getByRole('link', { name: '로그인 없이 둘러보기' }).click();

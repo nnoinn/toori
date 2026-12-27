@@ -5,7 +5,7 @@ import { tutorialMemoryKey } from '@/app/owner/(console)/tutorial/tutorial-memor
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 매장 설정 > 샵 정보(S-103·S-105, SHOW-20). 원장님이 전화번호·상세 주소·샵 소개를 고쳐 저장하면 손님 샵 프로필에 그대로 보이고,
-// 틀린 전화번호는 막는다. 업종을 바꾸려 하면 두 단계 확인("정말 변경할까요?" → "메뉴 N개가 초기화돼요")을 거치고 [취소]하면 아무것도 바뀌지 않는다.
+// 틀린 전화번호는 막는다. 연결이 끊긴 채 저장하면 적은 값을 두고 다시 누르라고 안내한다. 업종을 바꾸려 하면 두 단계 확인("정말 변경할까요?" → "메뉴 N개가 초기화돼요")을 거치고 [취소]하면 아무것도 바뀌지 않는다.
 // 영업시간은 owner-shop-hours.spec.ts가 본다. 도로명 주소는 바꾸지 않는다(바꾸면 카카오 좌표 변환을 불러서 E2E에서는 저장되지 않는다).
 // 매물이 없는 시드 원장님 L(샘플 헤어 정왕, scripts/seed-data.mjs)에서 본다. 시흥시 샵이라 고객 목록에는 나오지 않지만 샵 프로필은 주소로 열린다.
 // 샵 L은 다른 원장님 E2E도 쓴다. E2E는 하나씩 차례로 돌고(playwright.config.ts workers 1), 끝나면 고친 칸을 처음 값으로 돌린다
@@ -72,6 +72,14 @@ test('원장님이 고친 전화번호·상세 주소·샵 소개는 손님 샵 
   await phone.fill(PHONE_INPUT);
   await page.getByLabel('상세 주소', { exact: true }).fill(DETAIL);
   await page.getByLabel('고객에게 보여줄 샵 소개').fill(ABOUT);
+  // 연결이 끊긴 채 [저장]하면 적은 값은 그대로 두고 다시 누르라고 안내한다. 연결된 뒤 다시 누르면 저장된다
+  await context.setOffline(true);
+  await save.click();
+  await expect(
+    page.getByText('결과를 받지 못했어요. 연결을 확인하고 다시 눌러 주세요'),
+  ).toBeVisible();
+  await expect(page.getByLabel('고객에게 보여줄 샵 소개')).toHaveValue(ABOUT);
+  await context.setOffline(false);
   await save.click();
   await expect(page.getByText('저장했어요')).toBeVisible();
   await expect(phone).toHaveValue(PHONE_SAVED);

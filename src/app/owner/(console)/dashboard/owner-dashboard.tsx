@@ -248,15 +248,22 @@ export function OwnerDashboard({
         <SlotList>{shown.map(row)}</SlotList>
       )}
 
-      <CloseSlotDialog shopId={shopId} slot={closing} onDone={() => setClosing(null)} />
+      <CloseSlotDialog
+        shopId={shopId}
+        slot={closing}
+        latest={slots.find((slot) => slot.id === closing?.id)}
+        onDone={() => setClosing(null)}
+      />
       <EditWindowDialog
         shopId={shopId}
         window={editingWindow}
+        latest={windows.find((window) => window.id === editingWindow?.id)}
         onDone={() => setEditingWindow(null)}
       />
       <CloseWindowDialog
         shopId={shopId}
         window={closingWindow}
+        latest={windows.find((window) => window.id === closingWindow?.id)}
         onDone={() => setClosingWindow(null)}
       />
       {/* 처리하면 화면이 새로 고쳐져 그 예약이 "처리 필요"에서 빠진다. 빠졌으면 더는 처리할 수 없다 */}
