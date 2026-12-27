@@ -72,6 +72,7 @@ const everySort = <Column extends string>(columns: Record<Column, unknown>): Lis
  * | b | 10/30 23:59:59 | 11/3 0:00 | 50,000·10%·45,000 | 가손님 |
  * | c | 10/31 0:00 | 11/1 10:00 | 30,000·50%·15,000 | 가손님 |
  * | d | 10/29 23:59:59 | 11/5 10:00 | 20,000·10%·18,000 | 나손님 |
+ * a는 10,000원짜리 옵션을 같이 결제해서(S-111) 결제액이 24,000원이다. 나머지는 판매가와 같다
  */
 async function seedFiltered(tx: TestTx) {
   const key = unique('거르기');
@@ -145,6 +146,10 @@ async function seedFiltered(tx: TestTx) {
       [20_000, 10, 18_000],
     ),
   };
+  await tx
+    .update(orders)
+    .set({ optionsAmount: 10_000, amount: 24_000 })
+    .where(eq(orders.id, made.a.order.id));
   const names = new Map(
     Object.entries(made).flatMap(([name, { reservation, slot }]) => [
       [reservation.id, name],
@@ -254,8 +259,8 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
         'customer desc adcb',
         'start asc cabd',
         'start desc dbac',
-        'amount asc acdb',
-        'amount desc bdca',
+        'amount asc cdab',
+        'amount desc badc',
       ]);
 
       const { rows } = await selectReservations(tx, { filter: 'all', query: key });
