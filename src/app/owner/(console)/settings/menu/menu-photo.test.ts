@@ -332,6 +332,27 @@ describe('validateMenus: 한꺼번에 저장 전 검사', () => {
     expect(result.rowErrors[1]?.optionRows?.[0]?.amount).toBeTruthy();
   });
 
+  it('사진에서 추가 요금을 읽지 못한 메뉴에 원장님이 옵션을 적으면 상세 설명이 아니라 옵션으로 저장한다 (MENU-07, S-111)', () => {
+    const [row] = toMenuDraft('hair', [read()], []).rows;
+    expect(row.input.extraOptions).toEqual([]);
+    const result = validateMenus('hair', [
+      {
+        ...row.input,
+        extraOptions: [
+          { id: 'new-a', name: '어깨 아래 기장', amount: '5,000', group: '기장' },
+          { id: 'new-b', name: '가슴 아래 기장', amount: '10,000', group: '기장' },
+        ],
+      },
+    ]);
+    expect(result.ok && result.data[0]).toMatchObject({
+      description: null,
+      extraOptions: [
+        { name: '어깨 아래 기장', amount: 5000, group: '기장' },
+        { name: '가슴 아래 기장', amount: 10000, group: '기장' },
+      ],
+    });
+  });
+
   it('하나라도 틀리면 저장할 값 없이 틀린 줄의 칸 오류만 돌려준다', () => {
     const result = validateMenus('hair', [input(), input({ serviceType: '', listPrice: '' })]);
     expect(result).toEqual({
