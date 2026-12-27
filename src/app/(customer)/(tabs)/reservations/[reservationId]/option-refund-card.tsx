@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useRefresh } from '@/components/ui/use-refresh';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { requestOptionRefund } from '@/server/refunds/option-refund-request';
 import type { OptionRefundRequestErrorCode } from '@/server/refunds/option-refund-request-errors';
 import type { OptionRefundOption } from '@/server/refunds/option-refund-request-types';
@@ -156,7 +157,7 @@ function RequestButton({
         setMessage(result.error.message);
       } catch (caught) {
         unstable_rethrow(caught);
-        setMessage(OPTION_REFUND_SUBMIT_FAILED);
+        setMessage(maintenanceMessageOf(caught) ?? OPTION_REFUND_SUBMIT_FAILED);
       }
     });
   }

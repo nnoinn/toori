@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PhoneInput } from '@/components/ui/phone-input';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { isPhoneInputFull, normalizePhone, PHONE_FORMAT_MESSAGE } from '@/lib/phone';
 import { SITE_NAME } from '@/lib/site';
 import { createCustomerAccount } from '@/server/auth/customer-account';
@@ -88,7 +89,7 @@ export function JoinForm({ next }: JoinFormProps) {
         setError(result.error.message);
       } catch (caught) {
         unstable_rethrow(caught);
-        setError(JOIN_FAILED_MESSAGE);
+        setError(maintenanceMessageOf(caught) ?? JOIN_FAILED_MESSAGE);
       }
     });
   }

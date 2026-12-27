@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { useRefresh } from '@/components/ui/use-refresh';
 import { pausableButton } from '@/app/(customer)/pause-button';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { KAKAO_CHANNEL_URL } from '@/lib/site';
 import { respondAgreedCancel } from '@/server/refunds/agreed-cancel';
 import type { AgreedCancelErrorCode } from '@/server/refunds/agreed-cancel-errors';
@@ -88,7 +89,7 @@ export function AgreedCancelCard({
         setMessage(result.error.message);
       } catch (caught) {
         unstable_rethrow(caught);
-        setMessage(RESPOND_FAILED_MESSAGE);
+        setMessage(maintenanceMessageOf(caught) ?? RESPOND_FAILED_MESSAGE);
       }
     });
   }

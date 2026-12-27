@@ -5,6 +5,7 @@ import { unstable_rethrow, useRouter } from 'next/navigation';
 import { Check, Plus } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 
 import { setFavorite } from '../../home/favorites/actions';
@@ -78,7 +79,7 @@ export function FavoriteButton({
         setError(result.error.message);
       } catch (caught) {
         unstable_rethrow(caught);
-        setError(FOLLOW_SAVE_FAILED);
+        setError(maintenanceMessageOf(caught) ?? FOLLOW_SAVE_FAILED);
       }
     });
   }

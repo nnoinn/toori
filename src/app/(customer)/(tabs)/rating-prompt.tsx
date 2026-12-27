@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { NOTIFICATIONS_CHANGED_EVENT } from '@/server/notifications/inbox-types';
 import {
   getRatingPrompt,
@@ -132,7 +133,7 @@ export function RatingPrompt() {
       } catch (caught) {
         unstable_rethrow(caught);
         setScore(null);
-        setMessage(RATING_SUBMIT_FAILED);
+        setMessage(maintenanceMessageOf(caught) ?? RATING_SUBMIT_FAILED);
       }
     });
   }
