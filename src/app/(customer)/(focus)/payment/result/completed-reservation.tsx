@@ -57,7 +57,8 @@ export function CompletedReservationDetails({
         <h2 className="font-semibold">{shop.name}</h2>
         <p className="flex items-start gap-2 text-sm">
           <MapPin className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-          <span>
+          {/* min-w-0: 띄어쓰기 없는 긴 주소도 칸 안에서 줄이 바뀌게 한다(#1012 가22) */}
+          <span className="min-w-0">
             {shop.roadAddress}
             {shop.addressDetail ? ` ${shop.addressDetail}` : ''}
           </span>

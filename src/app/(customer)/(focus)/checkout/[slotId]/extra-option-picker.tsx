@@ -41,7 +41,8 @@ export function ExtraOptionPicker({
   const selected = new Set(selectedIds);
 
   return (
-    <fieldset className="flex flex-col gap-3 rounded-xl border p-4" disabled={disabled}>
+    // min-w-0: fieldset은 원래 안의 가장 긴 글만큼 넓어져서, 띄어쓰기 없는 긴 옵션 이름이면 화면보다 넓어졌다(#1012 가22)
+    <fieldset className="flex min-w-0 flex-col gap-3 rounded-xl border p-4" disabled={disabled}>
       <legend className="flex flex-wrap items-baseline gap-x-1.5 px-1">
         <span className="text-sm font-semibold">{EXTRA_OPTIONS_TITLE}</span>
         <span className="text-xs text-muted-foreground">{OPTIONS_NO_DISCOUNT}</span>
@@ -74,7 +75,7 @@ export function ExtraOptionPicker({
         const name = `${baseName}-${index}`;
         const pickedId = pickedIdInGroup(options, selectedIds, group);
         return (
-          <fieldset key={key} className={cn('flex flex-col gap-2.5', divided)}>
+          <fieldset key={key} className={cn('flex min-w-0 flex-col gap-2.5', divided)}>
             <legend className="mb-2.5 text-xs text-muted-foreground">
               {group} · {OPTION_GROUP_HINT}
             </legend>
