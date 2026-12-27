@@ -20,11 +20,13 @@ import { Input } from '@/components/ui/input';
 import { SortableList } from '@/components/ui/sortable-list';
 import { EmptyState } from '@/components/ui/state';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { formatDuration, formatWon } from '@/lib/format';
 import { serviceTypeLabel, serviceTypesOf, type ShopCategory } from '@/server/policy';
 
 import { fieldA11y, FieldError, FormField, NATIVE_SELECT_CLASS } from '../../../form-field';
 import { ChoiceChips } from '../../choice-chips';
+import { EDITED_BY_OTHER } from '../../edited-by-other';
 import { reorderMenus, saveMenu, setMenuHidden } from './actions';
 import {
   formatPriceInput,
@@ -42,6 +44,7 @@ import {
 } from './menu';
 import { type DesignerOption, DesignerPicker } from './designer-picker';
 import { ExtraOptionsField } from './extra-options-field';
+import { type OpenedMenu, openedMenu } from './menu-edit';
 import { optionInputsFrom } from './menu-options';
 import { MenuPhotoDialog } from './menu-photo-dialog';
 import type { MenuItem } from './menu-store';
@@ -267,6 +270,7 @@ export function MenuManager({
           category={category}
           menuId={editing.menu?.id ?? null}
           initial={editing.input}
+          opened={editing.menu ? openedMenu(editing.menu) : undefined}
           designers={editing.menu ? withCurrentDesigner(designers, editing.menu) : designers}
           onClose={() => setEditing(null)}
         />
@@ -326,6 +330,7 @@ export function MenuDialog({
   category,
   menuId,
   initial,
+  opened,
   designers,
   onClose,
 }: {
@@ -333,6 +338,8 @@ export function MenuDialog({
   category: ShopCategory;
   menuId: string | null;
   initial: MenuInput;
+  /** 고칠 때 창을 연 때의 값. 그사이 다른 사람이 고쳤는지 서버가 본다(SLOT-19) */
+  opened?: OpenedMenu;
   /** 고를 수 있는 디자이너(S-414). 없으면 1인 샵 */
   designers: readonly DesignerOption[];
   onClose: () => void;
@@ -343,7 +350,15 @@ export function MenuDialog({
   const [choosingType, setChoosingType] = useState(false);
   const [errors, setErrors] = useState<MenuFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
+  // 다른 사람이 먼저 바꿔서 막힌 채인지. [취소] 자리에 [새로 보기]를 두고, 창을 닫으면 목록을 새로 읽는다
+  const [stale, setStale] = useState(false);
   const [pending, startTransition] = useTransition();
+  const refresh = useRefresh();
+
+  function close() {
+    onClose();
+    if (stale) void refresh();
+  }
 
   /** 칸 하나를 바꾼다. 칸 오류는 여기서 지우지 않고, 다시 [저장]할 때 새로 검사해서 바꾼다 */
   function update<K extends keyof MenuInput>(key: K, value: MenuInput[K]) {
@@ -369,13 +384,14 @@ export function MenuDialog({
     setFormError(null);
     startTransition(async () => {
       try {
-        const result = await saveMenu(shopId, menuId, form);
+        const result = await saveMenu(shopId, menuId, form, opened);
         if (result.ok) {
           onClose();
           return;
         }
         setErrors(result.error.fieldErrors ?? {});
         setFormError(result.error.message);
+        if (result.error.code === EDITED_BY_OTHER.code) setStale(true);
       } catch {
         setFormError(menuId ? MENU_RESULT_UNKNOWN.retry : MENU_RESULT_UNKNOWN.add);
       }
@@ -389,7 +405,7 @@ export function MenuDialog({
   const showTypes = form.name.trim() !== '' && (choosingType || errors.serviceType !== undefined);
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && !pending && close()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{menuId ? '메뉴 수정' : '메뉴 추가'}</DialogTitle>
@@ -526,8 +542,8 @@ export function MenuDialog({
           ) : null}
 
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={pending}>
-              취소
+            <Button type="button" variant="outline" size="lg" onClick={close} disabled={pending}>
+              {stale ? '새로 보기' : '취소'}
             </Button>
             <Button type="submit" size="lg" disabled={pending}>
               {pending ? '저장 중…' : '저장'}

@@ -15,6 +15,7 @@ import { lockShopRow } from '@/server/slots/same-time';
 
 import { type MenuFieldErrors, validateMenu } from './menu';
 import { isServiceTypeOf, UPLOAD_ALLOWED_TYPES, type UploadContentType } from '@/server/policy';
+import { EDITED_BY_OTHER } from '../../edited-by-other';
 import { isIdList } from '../reorder';
 import {
   MENU_PHOTO_ERRORS,
@@ -27,6 +28,7 @@ import {
 } from './menu-photo';
 import { getMenuPhotoReader } from './menu-photo-reader';
 import {
+  editMenu,
   insertMenu,
   insertMenus,
   saveMenuOrder,
@@ -34,7 +36,6 @@ import {
   selectShopCategory,
   selectShopOwnerId,
   setMenuHidden as setMenuHiddenInDb,
-  updateMenu,
 } from './menu-store';
 
 const MENU_NOT_FOUND = '메뉴를 찾을 수 없어요';
@@ -46,11 +47,15 @@ const MENU_ORDER_CHANGED =
 export type SaveMenuResponse =
   { ok: true } | { ok: false; error: ResultError & { fieldErrors?: MenuFieldErrors } };
 
-/** 메뉴를 더하거나(menuId 없음) 고친다 */
+/**
+ * 메뉴를 더하거나(menuId 없음) 고친다. 고칠 때는 창을 연 때의 값(opened, openedMenu)을 같이 받아서,
+ * 그사이 다른 사람이 고쳤으면 저장하지 않는다(SLOT-19)
+ */
 export async function saveMenu(
   shopId: string,
   menuId: string | null,
   input: unknown,
+  opened?: unknown,
 ): Promise<SaveMenuResponse> {
   const auth = await requireShopManager(shopId);
   if (!auth.ok) return auth;
@@ -76,10 +81,11 @@ export async function saveMenu(
   const saved = await db.transaction((tx) =>
     menuId === null
       ? insertMenu(tx, shopId, checked.data)
-      : updateMenu(tx, shopId, menuId, checked.data),
+      : editMenu(tx, shopId, menuId, checked.data, opened),
   );
   if (!saved.ok) {
     if (saved.code === 'MENU_NOT_FOUND') return fail('MENU_NOT_FOUND', MENU_NOT_FOUND);
+    if (saved.code === EDITED_BY_OTHER.code) return { ok: false, error: EDITED_BY_OTHER };
     return {
       ok: false,
       error: {

@@ -12,8 +12,10 @@ import { designers, menus, shops } from '@/db/schema';
 import type { ExtraOption, ShopCategory } from '@/server/policy';
 import { lockShopRow } from '@/server/slots/same-time';
 
+import { EDITED_BY_OTHER } from '../../edited-by-other';
 import { checkReorder } from '../reorder';
 import type { MenuDesignerChoice, MenuValues } from './menu';
+import { menuEditedByOther, openedMenu } from './menu-edit';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'execute'>;
 
@@ -215,6 +217,40 @@ export async function updateMenu(
   return { ok: true };
 }
 
+/**
+ * 메뉴 수정 창의 저장: 창을 연 때의 값(opened)과 지금 값이 다르면 저장하지 않고 다른 사람이 바꿨다고 알린다(SLOT-19).
+ * 샵 줄과 메뉴 줄을 잠근 뒤에 비교해서, 두 사람이 거의 동시에 저장해도 늦은 쪽이 먼저 저장한 값을 본다. 트랜잭션 안에서 부른다
+ */
+export async function editMenu(
+  db: Db,
+  shopId: string,
+  menuId: string,
+  values: MenuValues,
+  opened: unknown,
+): Promise<
+  Awaited<ReturnType<typeof updateMenu>> | { ok: false; code: typeof EDITED_BY_OTHER.code }
+> {
+  await lockShopRow(db, shopId);
+  const [current] = await db
+    .select({
+      serviceType: menus.serviceType,
+      name: menus.name,
+      listPrice: menus.listPrice,
+      durationMinutes: menus.durationMinutes,
+      description: menus.description,
+      designerId: menus.designerId,
+      extraOptions: menus.extraOptions,
+    })
+    .from(menus)
+    .where(byShopAndId(shopId, menuId))
+    .for('update');
+  if (!current) return { ok: false, code: 'MENU_NOT_FOUND' };
+  if (menuEditedByOther(openedMenu(current), opened, values)) {
+    return { ok: false, code: EDITED_BY_OTHER.code };
+  }
+  return updateMenu(db, shopId, menuId, values);
+}
+
 /** 메뉴 한 개(숨김·다시 보이기 전 확인용). designerHidden은 그 메뉴의 디자이너를 숨겼는지. 그 샵의 메뉴가 아니면 null */
 export async function selectMenu(
   db: Pick<Db, 'select'>,
@@ -273,7 +309,10 @@ export async function saveMenuOrder(
   const visible = await db
     .select({ id: menus.id })
     .from(menus)
-    .where(and(eq(menus.shopId, shopId), isNull(menus.hiddenAt)));
+    .where(and(eq(menus.shopId, shopId), isNull(menus.hiddenAt)))
+    // 두 사람이 같이 저장하면 한 사람씩 차례로 고친다. 늘 같은 순서(id)로 잠가야 서로 기다리다 한쪽이 실패하지 않는다
+    .orderBy(asc(menus.id))
+    .for('update');
   const ordered = checkReorder(
     visible.map((menu) => menu.id),
     menuIds,

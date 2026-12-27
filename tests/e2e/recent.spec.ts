@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { RECENT_SLOTS_KEY } from '@/app/(customer)/(tabs)/recent/recent-rules';
+import { RECENT_SLOTS_KEY } from '@/features/recent/recent-records';
 
 import { reservableSeedSlotIds } from './support/seed';
 
