@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import {
   decideBuild,
   isDocsOnlyPath,
+  isRedeploy,
+  REDEPLOY_AFTER_MINUTES,
   shouldSkipBuild,
 } from '../../scripts/vercel-ignore-build.mjs';
 
@@ -48,6 +50,13 @@ describe('빌드 건너뛰기', () => {
     });
   });
 
+  it('사람이 다시 배포한 것이면 문서만 바뀌었어도 빌드한다(환경변수를 바꾼 뒤, 12/27)', () => {
+    expect(decideBuild('abc123', () => ['docs/roadmap.md'], true)).toEqual({
+      build: true,
+      reason: '문서만 바뀌었지만 다시 배포한 것이라 빌드해요',
+    });
+  });
+
   it('브랜치의 첫 배포(이전 커밋 없음)이거나 이전 커밋을 찾지 못하면 빌드한다', () => {
     let read = false;
     expect(
@@ -62,5 +71,27 @@ describe('빌드 건너뛰기', () => {
         throw new Error('bad revision');
       }),
     ).toEqual({ build: true, reason: '마지막 배포의 커밋을 찾지 못해서 빌드해요' });
+  });
+});
+
+describe('사람이 다시 배포한 것인지', () => {
+  const now = Date.parse('2026-12-27T06:00:00Z');
+  const minutesAgo = (minutes: number) => now - minutes * 60_000;
+
+  it('운영 배포이고 커밋한 지 정한 시간이 넘었을 때만 그렇다고 본다', () => {
+    const late = minutesAgo(REDEPLOY_AFTER_MINUTES + 1);
+    expect(isRedeploy({ target: 'production', committedAt: late, now })).toBe(true);
+    // 문서만 바뀐 PR을 머지해서 바로 시작한 배포는 지금처럼 건너뛴다
+    expect(isRedeploy({ target: 'production', committedAt: minutesAgo(1), now })).toBe(false);
+    const edge = minutesAgo(REDEPLOY_AFTER_MINUTES);
+    expect(isRedeploy({ target: 'production', committedAt: edge, now })).toBe(false);
+  });
+
+  it('미리보기이거나 커밋 시각을 모르면 아니라고 본다', () => {
+    // 팀원은 낮에 커밋한 문서를 밤에 푸시하기도 한다
+    const late = minutesAgo(600);
+    expect(isRedeploy({ target: 'preview', committedAt: late, now })).toBe(false);
+    expect(isRedeploy({ target: undefined, committedAt: late, now })).toBe(false);
+    expect(isRedeploy({ target: 'production', committedAt: Number.NaN, now })).toBe(false);
   });
 });

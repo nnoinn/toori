@@ -4,6 +4,7 @@
 // 영업시간 칸은 business-hours-editor.tsx가 그리고, 값과 오류는 이 폼이 한 곳에서 갖는다.
 // 영업시간을 바꿔서 영업시간 밖이 되는 매물이 있으면 서버가 목록을 돌려주고, 확인 창(hours-change-dialog.tsx)에서
 // [네]를 누르면 그 목록을 담아 다시 저장한다(11/16 정민석).
+// 연결이 끊겨 결과를 받지 못하면 확인 창만 닫고, 적은 값은 그대로 두고 [저장] 옆에서 다시 누르라고 안내한다(ERR-05).
 
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
@@ -26,6 +27,7 @@ import { categoryLabel, SHOP_CATEGORIES } from '@/server/policy/catalog';
 
 import { fieldA11y, FormField } from '../../../form-field';
 import { withDirectionParticle } from '../../../korean';
+import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
 import { ChoiceChips } from '../../choice-chips';
 import { getCategoryChangeImpact, saveShopProfile } from './actions';
 import { AddressSearchButton } from './address-search-button';
@@ -106,6 +108,13 @@ export function ShopProfileForm({
     );
   }
 
+  /** 연결이 끊겨 결과를 받지 못했을 때. 이미 저장됐어도 다시 누르면 같은 값으로 저장된다 */
+  function showResultUnknown() {
+    setConfirm(null);
+    setHoursConfirm(null);
+    setStatus({ kind: 'error', message: RESULT_UNKNOWN_MESSAGE });
+  }
+
   /** 저장 버튼. 업종이 바뀌었으면 바로 저장하지 않고 확인 창(1단계)을 띄운다 */
   function save(next: ShopProfileInput) {
     const checked = validateShopProfile(next);
@@ -134,10 +143,13 @@ export function ShopProfileForm({
     confirmHoursClose?: string[],
   ) {
     startTransition(async () => {
-      const result = await saveShopProfile(shopId, next, {
-        confirmCategoryChange,
-        confirmHoursClose,
-      });
+      let result;
+      try {
+        result = await saveShopProfile(shopId, next, { confirmCategoryChange, confirmHoursClose });
+      } catch {
+        showResultUnknown();
+        return;
+      }
       setConfirm(null);
       setHoursConfirm(null);
       if (
@@ -186,7 +198,13 @@ export function ShopProfileForm({
    */
   function confirmStep1() {
     startTransition(async () => {
-      const impact = await getCategoryChangeImpact(shopId);
+      let impact;
+      try {
+        impact = await getCategoryChangeImpact(shopId);
+      } catch {
+        showResultUnknown();
+        return;
+      }
       if (!impact.ok) {
         setConfirm(null);
         setStatus({ kind: 'error', message: impact.error.message });

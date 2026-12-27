@@ -34,7 +34,15 @@ export function InterestAreas({
   /** 서버에 저장된 목록. 저장에 실패하면 이 목록으로 되돌린다 */
   const [saved, setSaved] = useState(initialCodes);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
-  const [error, setError] = useState<string | null>(null);
+  /**
+   * 저장하지 못한 동네와 안내. 누른 자리 바로 아래에 보여 준다(#1012): 동네 더하기 목록에서 눌렀으면 그 동네 아래,
+   * 고른 동네(칩)를 뺐으면 칩 줄 아래. 긴 목록을 내린 채 눌러도 안내가 보이게
+   */
+  const [failed, setFailed] = useState<{
+    code: string;
+    message: string;
+    from: 'chip' | 'browser';
+  } | null>(null);
   /** 동네 더하기(전국 시·도 → 시·군·구)를 펼쳤는지 */
   const [adding, setAdding] = useState(false);
   // 화면을 떠났다 와도 예전 상태가 남으므로(Activity) 서버 값이 바뀌었으면 맞춘다
@@ -45,15 +53,15 @@ export function InterestAreas({
     setSaved(initialCodes);
   }
 
-  function toggle(code: string) {
+  function toggle(code: string, from: 'chip' | 'browser') {
     const next = toggleInterestArea(codes, code);
     setCodes(next);
     setStatus('saving');
-    setError(null);
+    setFailed(null);
     const fail = (message: string) => {
       setCodes(saved);
       setStatus('idle');
-      setError(message);
+      setFailed({ code, message, from });
     };
     setInterestAreas(next).then(
       (result) => {
@@ -97,7 +105,7 @@ export function InterestAreas({
                 className="h-9 gap-1 rounded-full pr-2.5 pl-4 max-md:h-10"
                 aria-label={`${label} 빼기`}
                 disabled={status === 'saving'}
-                onClick={() => toggle(code)}
+                onClick={() => toggle(code, 'chip')}
               >
                 {label}
                 <X className="size-4" aria-hidden />
@@ -116,31 +124,31 @@ export function InterestAreas({
           {adding ? '닫기' : '동네 더하기'}
         </Button>
       </div>
+      {failed?.from === 'chip' ? (
+        <p role="alert" className="text-sm text-destructive">
+          {failed.message}
+        </p>
+      ) : null}
       {adding ? (
         <div className="rounded-xl border bg-card p-3">
           <RegionBrowser
             selectedCodes={codes}
-            onPick={(region) => toggle(region.code)}
+            onPick={(region) => toggle(region.code, 'browser')}
             disabled={status === 'saving'}
+            failed={failed?.from === 'browser' ? failed : null}
           />
         </div>
       ) : null}
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : (
-        <p aria-live="polite" className="text-xs">
-          {status === 'saving' ? (
-            <span className="text-muted-foreground">저장하는 중…</span>
-          ) : status === 'saved' ? (
-            <span className="flex items-center gap-1 text-primary">
-              <Check className="size-3.5" aria-hidden />
-              저장했어요
-            </span>
-          ) : null}
-        </p>
-      )}
+      <p aria-live="polite" className="text-xs">
+        {status === 'saving' ? (
+          <span className="text-muted-foreground">저장하는 중…</span>
+        ) : status === 'saved' ? (
+          <span className="flex items-center gap-1 text-primary">
+            <Check className="size-3.5" aria-hidden />
+            저장했어요
+          </span>
+        ) : null}
+      </p>
       {codes.length > 0 && !consent.agreed ? (
         <div className="flex flex-col items-start gap-2 rounded-xl border bg-card p-3 text-sm">
           <p>{INTEREST_NEEDS_CONSENT}</p>

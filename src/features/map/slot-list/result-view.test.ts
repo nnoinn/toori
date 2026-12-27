@@ -1,6 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { appendPage, appendSearchPage, resultView } from './result-view';
+import { fail, ok } from '@/lib/result';
+
+import type { MapMarks } from '../types';
+import {
+  appendPage,
+  appendSearchPage,
+  loadPages,
+  resultView,
+  selectedShopGone,
+  shopSlotCount,
+} from './result-view';
 import { type ListItem, listItemKey } from './types';
 
 const A = 'area-a';
@@ -56,6 +66,52 @@ describe('홈 핀·목록을 다시 불러오는 동안 보여줄 것 (#199)', (
     const view = resultView(B, { key: A, data: [1] }, { key: A, message: '지난 실패' });
     expect(view.error).toBeNull();
     expect(view.refreshing).toBe(true);
+  });
+});
+
+/** 핀으로 고른 샵 */
+const shop = { shopId: 'a', name: '샵', lat: 37.3, lng: 126.8, slotCount: 3 };
+
+// 핀을 눌러 샵 하나만 보다가 매물에 들어갔다 나왔는데, 그사이 그 샵의 매물이 모두 예약되거나 마감된 때(#1012).
+// 핀으로는 알 수 없다. 샵이 많으면 핀 대신 시·군·구마다 센 수가 오고(손-3), 지도가 줄면 그 핀이 보이는 영역 밖으로 나간다
+describe('지도에서 고른 샵의 매물이 모두 없어졌는지', () => {
+  it('고른 샵의 목록을 다시 받았는데 비었으면 없어진 것이다', () => {
+    expect(selectedShopGone(shop, [])).toBe(true);
+    expect(selectedShopGone(shop, ['매물'])).toBe(false);
+  });
+
+  it('샵을 고르지 않았으면 목록이 비어도 없어진 샵이 없다', () => {
+    expect(selectedShopGone(null, [])).toBe(false);
+  });
+});
+
+// 폰에서는 핀을 누르면 목록이 올라오며 지도가 줄어, 고른 샵의 핀이 보이는 영역 밖으로 나가기도 한다(#1012 손-3)
+describe('고른 샵의 제목에 적을 매물 수', () => {
+  const pins = (slotCount: number): MapMarks => ({
+    kind: 'shops',
+    items: [
+      { ...shop, shopId: 'b', slotCount: 9 },
+      { ...shop, slotCount },
+    ],
+  });
+
+  it('그 샵의 목록을 끝까지 받았으면 목록에 있는 수다', () => {
+    expect(shopSlotCount(shop, pins(5), { items: ['1', '2'], nextCursor: null })).toBe(2);
+  });
+
+  it('목록을 받는 중이거나 더 있으면 지금 핀의 수다', () => {
+    expect(shopSlotCount(shop, pins(5), null)).toBe(5);
+    expect(shopSlotCount(shop, pins(25), { items: ['1', '2'], nextCursor: '다음' })).toBe(25);
+  });
+
+  it('핀이 보이는 영역 밖이거나 핀 대신 시·군·구마다 센 수를 받았으면 누를 때의 수다', () => {
+    const away: MapMarks = { kind: 'shops', items: [] };
+    const areas: MapMarks = {
+      kind: 'areas',
+      level: 6,
+      items: [{ sigunguCode: '41273', slotCount: 700, lat: 37.3, lng: 126.8 }],
+    };
+    expect([away, areas, null].map((marks) => shopSlotCount(shop, marks, null))).toEqual([3, 3, 3]);
   });
 });
 
@@ -140,6 +196,72 @@ describe('이어 불러온 쪽 붙이기', () => {
       'window:w2',
       'slot:s2',
     ]);
+  });
+
+  describe('목록을 다시 받기: 다른 화면에 갔다가 돌아왔을 때 (3-1 점검 23번)', () => {
+    /** 매물 70개를 20개씩 주는 서버. calls는 부른 커서 순서 */
+    const server = (total = 70) => {
+      const calls: (string | null)[] = [];
+      const load = vi.fn(async (cursor: string | null) => {
+        calls.push(cursor);
+        const from = Number(cursor ?? 0);
+        const ids = Array.from({ length: Math.min(20, total - from) }, (_, i) => `s${from + i}`);
+        return ok(page(ids, from + 20 < total ? String(from + 20) : null));
+      });
+      return { calls, load };
+    };
+
+    it('처음에는 첫 쪽만 받는다', async () => {
+      const { calls, load } = server();
+      const result = await loadPages(load, appendPage, () => 0);
+      expect(result.ok && result.data.items).toHaveLength(20);
+      expect(calls).toEqual([null]);
+    });
+
+    it('60개까지 보고 있었으면 60개를 모두 받은 뒤 한 번에 준다(20개로 줄었다가 늘지 않게)', async () => {
+      const { calls, load } = server();
+      const result = await loadPages(load, appendPage, () => 60);
+      expect(result.ok && result.data.items.map(listItemKey)).toEqual(
+        Array.from({ length: 60 }, (_, i) => `slot:s${i}`),
+      );
+      expect(result.ok && result.data.nextCursor).toBe('60');
+      expect(calls).toEqual([null, '20', '40']);
+    });
+
+    it('받는 동안 목록 끝에서 더 불러왔으면 그만큼 더 받는다', async () => {
+      const { load } = server();
+      let loaded = 20;
+      const result = await loadPages(
+        (cursor) => {
+          if (cursor === null) loaded = 40;
+          return load(cursor);
+        },
+        appendPage,
+        () => loaded,
+      );
+      expect(result.ok && result.data.items).toHaveLength(40);
+    });
+
+    it('그사이 매물이 줄었으면 있는 만큼만 받는다', async () => {
+      const { load } = server(45);
+      const result = await loadPages(load, appendPage, () => 60);
+      expect(result.ok && result.data.items).toHaveLength(45);
+      expect(result.ok && result.data.nextCursor).toBeNull();
+    });
+
+    it('한 쪽이라도 받지 못하면 실패다. 화면은 보던 목록을 그대로 둔다', async () => {
+      const { load } = server();
+      load.mockResolvedValueOnce(ok(page(['s0'], '20')));
+      load.mockResolvedValueOnce(fail('LOAD_FAILED', '못 받음'));
+      expect(await loadPages(load, appendPage, () => 60)).toEqual(fail('LOAD_FAILED', '못 받음'));
+    });
+
+    it('다음 쪽에 새 매물이 하나도 없으면 멈춘다(같은 쪽만 되풀이해서 받지 않게)', async () => {
+      const load = vi.fn(async () => ok(page(['s0', 's1'], 'same')));
+      const result = await loadPages(load, appendPage, () => 60);
+      expect(result.ok && result.data.items).toHaveLength(2);
+      expect(load).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('검색 목록의 비슷한 결과 (C-210)', () => {

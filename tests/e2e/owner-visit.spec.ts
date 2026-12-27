@@ -87,7 +87,13 @@ test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처
 
   // 2. 예약 현황(그 날 하루 보기): 그 시간 칸이 "방문 처리 필요"이고, 누르면 예약 상세로 간다
   await page.goto(`/owner/schedule?view=day&date=${day}`);
-  const block = scheduleBlock(page, reservation, time, '방문 처리 필요');
+  //    칸에는 손님이 고른 옵션도 보인다(12/21 회의)
+  const block = scheduleBlock(
+    page,
+    reservation,
+    time,
+    '방문 처리 필요, 옵션 어깨 아래 기장, 클리닉',
+  );
   await expect(block).toBeVisible();
   await block.click();
   await expect(page).toHaveURL(new RegExp(`/owner/reservations/${reservation.id}$`));
@@ -96,6 +102,9 @@ test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처
   const header = headerCard(page);
   await expect(header.locator('[data-slot=badge]')).toHaveText('방문 처리 필요');
   await expect(header.getByText('서비스 시작이 지났어요')).toBeVisible();
+  // 처음 여는 브라우저라 안내 말풍선(S-412)이 뜬다. 띄워 둔 채로 아래를 처리한다
+  const guide = page.getByRole('dialog', { name: '예약번호 맞춰 보기' });
+  await expect(guide).toContainText('1/4');
   await expect(phoneLink(page, reservation.customerPhone)).toHaveAttribute(
     'href',
     `tel:${reservation.customerPhone}`,
@@ -151,6 +160,13 @@ test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처
     page.getByText(maskedPhone(reservation.customerPhone), { exact: true }),
   ).toBeVisible();
   await expect(page.getByText('방문·노쇼를 처리한 예약이라 연락처를 가렸어요.')).toBeVisible();
+  // 띄워 둔 말풍선은 없어진 방문 처리·예약 취소 칸을 건너뛰고 예약자 연락처로 간다(TUTOR-02)
+  await expect(guide).toContainText('1/2');
+  await guide.getByRole('button', { name: '다음', exact: true }).click();
+  const lastGuide = page.getByRole('dialog', { name: '예약자 연락처' });
+  await expect(lastGuide).toContainText('2/2');
+  await lastGuide.getByRole('button', { name: '마치기', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   // 서비스 칸: 클리닉은 하지 않음이고, 예약 금액에서 빠진다
   await expect(service.getByRole('list', { name: '고른 옵션' }).getByRole('listitem')).toHaveText([
     '어깨 아래 기장+5,000원',
@@ -173,9 +189,11 @@ test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처
     refunds: [{ status: 'done', refundAmount: 10000 }],
   });
 
-  // 6. 예약 현황 칸은 방문 완료가 되고, 대시보드 "처리 필요"에서 빠진다
+  // 6. 예약 현황 칸은 방문 완료가 되고(하지 않은 클리닉은 빠진다), 대시보드 "처리 필요"에서 빠진다
   await page.goto(`/owner/schedule?view=day&date=${day}`);
-  await expect(scheduleBlock(page, reservation, time, '방문 완료')).toBeVisible();
+  await expect(
+    scheduleBlock(page, reservation, time, '방문 완료, 옵션 어깨 아래 기장'),
+  ).toBeVisible();
   await page.goto('/owner');
   // 대시보드가 다 그려진 뒤에 없는지 본다
   await expect(page.getByRole('tab', { name: /^예정 \d+$/ })).toBeVisible();
@@ -192,10 +210,13 @@ function needsVisitRow(page: Page, day: string, time: string, codeTail: string) 
     .filter({ hasText: codeTail });
 }
 
-/** 예약 현황 칸. 이름은 "13:00~14:00, 여성 커트, 예약자 샘플 이두리, 방문 처리 필요" 모양이다(끝 시각은 보지 않는다) */
+/**
+ * 예약 현황 칸(일 보기). 이름은 "13:00~14:00, 여성 커트, 예약자 샘플 이두리, 방문 처리 필요, 옵션 클리닉, 1시간 · 예약 금액 …" 모양이다
+ * (끝 시각은 보지 않는다). state에는 상태와 옵션을 준다
+ */
 function scheduleBlock(page: Page, reservation: PendingReservation, time: string, state: string) {
   const name = new RegExp(
-    `^${time}~[^,]+, ${escapeRegExp(reservation.menuName)}, 예약자 ${escapeRegExp(reservation.customerName)}, ${state}$`,
+    `^${time}~[^,]+, ${escapeRegExp(reservation.menuName)}, 예약자 ${escapeRegExp(reservation.customerName)}, ${state}, \\d+(시간|분)`,
   );
   return page.getByRole('link', { name });
 }

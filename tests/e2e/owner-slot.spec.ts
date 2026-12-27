@@ -2,10 +2,10 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { tutorialMemoryKey } from '@/app/owner/(console)/tutorial/tutorial-memory';
 
-import { addMinutes, dateLabel, firstOpenDateKey, shortDate } from './support/dates';
+import { dateLabel, firstOpenDateKey, shortDate } from './support/dates';
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
-// 원장님 매물 등록 → 대시보드·예약 현황 → 마감(#23 원장님 E2E 1번 흐름, S-201·S-205·S-206).
+// 원장님 매물 등록 → 대시보드 → 마감(#23 원장님 E2E 1번 흐름, S-201·S-205·S-206).
 // 3탭(① 서비스 ② 시간 ③ 할인율)으로 미리 올린 매물이 게시예정으로 보이고(SLOT-01), 사유를 골라 마감하면
 // 사유·시각이 남고 그 시간에 다시 올릴 수 있다(SLOT-07).
 // 시드 원장님 A(샘플 헤어 중앙역점, scripts/seed-data.mjs): 메뉴 "여성 커트"(60분), 월요일 휴무, 10:00부터 영업.
@@ -13,7 +13,6 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 const OWNER = 'owner-a';
 const OWNER_EMAIL = 'owner-a@seed.test';
 const MENU = '여성 커트';
-const MENU_MINUTES = 60;
 const RATE = '30%';
 
 // 원장님 화면의 폰 배치는 사이클 5단계에서 만들어서, 그 전까지 PC에서만 본다(#592 3차 폰 크기 실행에서 건너뛴다)
@@ -43,7 +42,7 @@ test.afterEach(async () => {
   });
 });
 
-test('매물을 3탭으로 미리 올리면 대시보드·예약 현황에 게시예정으로 보이고, 사유를 골라 마감하면 사유가 남고 그 시간에 다시 올릴 수 있다', async ({
+test('매물을 3탭으로 미리 올리면 대시보드에 게시예정으로 보이고, 사유를 골라 마감하면 사유가 남고 그 시간에 다시 올릴 수 있다', async ({
   page,
   context,
   baseURL,
@@ -103,14 +102,16 @@ test('매물을 3탭으로 미리 올리면 대시보드·예약 현황에 게�
     .filter({ hasText: MENU });
   await expect(row).toHaveCount(1);
   await expect(row).toContainText('게시예정');
+  await expect(row.getByRole('link', { name: '수정', exact: true })).toHaveAttribute(
+    'href',
+    `/owner/slots/${saved!.id}/edit`,
+  );
 
-  // 3. 예약 현황(그 날 하루 보기): 그 시간 칸이 게시예정이고, 누르면 매물 수정으로 간다
+  // 3. 예약 현황(그 날 하루 보기)은 예약만 보여서, 아직 팔리지 않은 이 매물은 없다(12/21 회의)
   await page.goto(`/owner/schedule?view=day&date=${dateKey}`);
-  const block = page.getByRole('link', {
-    name: `${time}~${addMinutes(time, MENU_MINUTES)}, ${MENU}, 게시예정`,
-  });
-  await expect(block).toBeVisible();
-  await expect(block).toHaveAttribute('href', `/owner/slots/${saved!.id}/edit`);
+  const day = page.getByRole('region', { name: shortDate(dateKey) });
+  await expect(day).toBeVisible();
+  await expect(day.getByRole('link', { name: new RegExp(`^${time}~`) })).toHaveCount(0);
 
   // 4. 대시보드에서 [마감] → 사유(잘못 올림) → [마감하기]
   await page.goto('/owner');

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 
 import {
   Dialog,
@@ -33,6 +33,8 @@ export function DesignerProfileDialog({
   children: React.ReactElement;
 }) {
   const [open, setOpen] = useState(false);
+  // 연 채 뒤로 가면 Next.js가 이 화면을 숨겨 두었다가 그대로 다시 보여준다(Activity). 돌아왔을 때 닫혀 있게 떠날 때 닫는다
+  useLayoutEffect(() => () => setOpen(false), []);
   // 소개가 없으면 창 설명을 두지 않는다(radix가 설명 없는 창이라고 알도록 aria-describedby를 비운다)
   const described = designer.intro ? {} : { 'aria-describedby': undefined };
 
