@@ -328,7 +328,12 @@ describeDb('매니저의 예약 취소 (MEMBER-23, 서버 흐름, 실제 DB)', (
   it('알림을 보내기 전에 서버가 멈추면 다음 작업이 보내고, 취소한 매니저 때문에 되풀이해서 찾지 않는다', async () => {
     await withRollback(async (tx) => {
       const base = await setup(tx);
-      signIn(base.manager.userId, 'owner');
+      // 매니저 권한이 있는 디자이너가 자기 예약을 취소한다. 디자이너라서 원래는 받을 사람이고, 자기가 했으니 받지 않는다
+      await tx
+        .update(shopMembers)
+        .set({ isManager: true })
+        .where(eq(shopMembers.ownerId, base.designer.ownerId));
+      signIn(base.designer.userId, 'owner');
       dataOf(await cancelByOwnerFault({ reservationId: base.first.id }));
       // 손님 알림까지는 갔고 샵 알림을 보내기 전에 멈췄다
       flow.afterTasks = [];
@@ -343,7 +348,11 @@ describeDb('매니저의 예약 취소 (MEMBER-23, 서버 흐름, 실제 DB)', (
       });
 
       expect(await sendMissedBookingAlerts(getDb(), later(5))).toEqual({ due: 1, failed: 0 });
-      expect(await shopInbox(tx, base)).toEqual(FAULT_INBOX);
+      expect(await shopInbox(tx, base)).toEqual({
+        ...FAULT_INBOX,
+        designer: [],
+        manager: [FAULT],
+      });
       expect(await sendMissedBookingAlerts(getDb(), later(10))).toEqual({ due: 0, failed: 0 });
     });
   });
