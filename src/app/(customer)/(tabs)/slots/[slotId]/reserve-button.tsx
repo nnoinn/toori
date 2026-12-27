@@ -14,6 +14,7 @@ import { checkoutPath } from '../../../checkout-path';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
 import { availabilityAt, reserveAction } from './reserve-rules';
 import type { SlotAvailability } from './types';
+import { maintenanceMessageOf } from '@/app/(customer)/maintenance-message';
 
 // 시간대 상세(window-picker)가 이 파일에서 가져다 쓴다
 export { checkoutPath };
@@ -113,7 +114,7 @@ export function ReserveButton({
       showError(result.error.message);
     } catch (caught) {
       unstable_rethrow(caught);
-      showError(HOLD_FAILED_MESSAGE);
+      showError(maintenanceMessageOf(caught) ?? HOLD_FAILED_MESSAGE);
     }
   }
 

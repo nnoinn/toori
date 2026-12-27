@@ -14,6 +14,7 @@ export const HIDE_TEXTS = {
   confirm: '숨기기',
   confirming: '숨기는 중…',
   loading: '숨기면 바뀌는 것을 확인하는 중…',
+  loadFailed: '숨기면 바뀌는 것을 불러오지 못했어요. 창을 닫고 다시 열어 주세요',
 } as const;
 
 /** "E2E 민지 숨기기" */

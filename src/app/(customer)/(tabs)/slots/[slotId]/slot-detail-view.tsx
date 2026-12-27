@@ -108,6 +108,7 @@ export function SlotDetailView({
           shopId={shop.shopId}
           returnPath={`/slots/${slot.slotId}`}
           favorite={favorite}
+          serverNow={serverNow}
           interestAlertAgreed={interestAlertAgreed}
         />
       </div>

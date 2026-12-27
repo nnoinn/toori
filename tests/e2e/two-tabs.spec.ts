@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { SIGNED_IN_USER_KEY } from '@/components/ui/account-watch';
+import { RECENT_SEARCH_KEY, RECENT_SLOTS_KEY } from '@/features/recent/recent-records';
 
-import { signInAs } from './support/seed';
+import { reservableSeedSlotIds, signInAs, withDb } from './support/seed';
 import { signOut } from './support/sign-out';
 
 // 탭 두 개(AUTH-25, #1012 49번, #1055). 한 탭에서 로그아웃하거나 다른 계정으로 로그인하면, 열어 둔 다른 탭은 아무것도 누르지 않아도
@@ -31,6 +32,36 @@ test('한 탭에서 로그아웃하면 열어 둔 다른 탭의 내 정보도 �
 
   await expect(page).toHaveURL(/\/login\?/);
   await expect(profile).toHaveCount(0);
+});
+
+test('한 탭에서 로그아웃하면 최근 본 매물과 최근 검색어가 지워지고, 매물을 열어 둔 다른 탭이 새로 열려도 다시 남지 않는다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const recentRecords = () =>
+    page.evaluate(
+      (keys) => keys.map((key) => localStorage.getItem(key)),
+      [RECENT_SLOTS_KEY, RECENT_SEARCH_KEY],
+    );
+  const [slotId] = await reservableSeedSlotIds();
+  expect(slotId, '예약할 수 있는 시드 매물').toBeDefined();
+  await signInAs(context, 'customer-c', baseURL!);
+  await page.goto(`/slots/${slotId}`);
+  await expect.poll(recentRecords).toEqual([expect.stringContaining(slotId), null]);
+  await waitUntilWatching(page);
+
+  const other = await context.newPage();
+  await other.goto('/me');
+  await other.evaluate((key) => localStorage.setItem(key, '["커트"]'), RECENT_SEARCH_KEY);
+  const reopened = page.waitForEvent('load');
+  await signOut(other, `${baseURL}/`);
+
+  // 매물 상세는 로그인하지 않아도 볼 수 있어서, 로그아웃한 모습으로 그 자리에 새로 열린다
+  await reopened;
+  await page.waitForLoadState('networkidle');
+  await expect(page).toHaveURL(new RegExp(`/slots/${slotId}$`));
+  expect(await recentRecords()).toEqual([null, null]);
 });
 
 test('한 탭에서 로그아웃하면 열어 둔 다른 탭의 원장님 화면도 로그인 화면으로 간다 (#1055)', async ({
@@ -96,4 +127,66 @@ test('운영자 화면을 열어 둔 채 다른 탭에서 고객으로 로그인
 
   await expect(page).toHaveURL(/\/admin\/login/);
   await expect(heading).toHaveCount(0);
+});
+
+test.describe('같은 계정으로 탭 두 개에서 내 정보를 고치기 (#1012)', () => {
+  const EMAIL = 'customer-c@seed.test';
+  type Profile = { nickname: string; phone: string };
+
+  const readProfile = () =>
+    withDb(async (sql) => {
+      const [profile] = await sql<Profile[]>`
+        select c.nickname, c.phone from customers c join auth.users u on u.id = c.user_id
+        where u.email = ${EMAIL}`;
+      return profile;
+    });
+
+  /** 고치기 전 값. 끝나면 되돌린다 */
+  let before: Profile | null = null;
+  test.beforeEach(async () => {
+    before = await readProfile();
+  });
+  test.afterEach(async () => {
+    if (!before) return;
+    const { nickname, phone } = before;
+    await withDb(async (sql) => {
+      await sql`
+        update customers set nickname = ${nickname}, phone = ${phone}
+        where user_id = (select id from auth.users where email = ${EMAIL})`;
+    });
+  });
+
+  const profileForm = (page: Page) => page.getByRole('form', { name: '내 정보 고치기' });
+
+  /** 한 칸을 고쳐 저장한다. 화면이 막 열려 아직 동작하기 전에 적으면 [저장]이 켜지지 않으므로, 켜질 때까지 다시 적는다 */
+  async function saveField(page: Page, label: string, value: string) {
+    const form = profileForm(page);
+    const field = form.getByLabel(label, { exact: true });
+    const save = form.getByRole('button', { name: '저장' });
+    await expect(async () => {
+      await field.fill('');
+      await field.fill(value);
+      await expect(save).toBeEnabled({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
+    await save.click();
+    await expect(form.getByRole('status')).toHaveText('저장했어요');
+  }
+
+  test('한 탭에서 번호를 바꾼 뒤 예전 번호가 보이는 다른 탭에서 닉네임만 고쳐도 새 번호가 그대로다', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await signInAs(context, 'customer-c', baseURL!);
+    await page.goto('/me');
+    const other = await context.newPage();
+    await other.goto('/me');
+
+    await saveField(other, '연락처', '01000000009');
+    await expect(profileForm(page).getByLabel('연락처')).toHaveValue(before!.phone);
+    await saveField(page, '닉네임', '두 탭 손님');
+
+    await expect(profileForm(page).getByLabel('연락처')).toHaveValue('010-0000-0009');
+    expect(await readProfile()).toEqual({ nickname: '두 탭 손님', phone: '010-0000-0009' });
+  });
 });

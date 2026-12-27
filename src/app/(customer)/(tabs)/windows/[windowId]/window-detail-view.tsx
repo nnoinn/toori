@@ -8,6 +8,8 @@ import { WindowPicker } from './window-picker';
 
 type WindowDetailViewProps = {
   window: SlotWindowDetail;
+  /** 서버가 준 "지금"(ISO) */
+  serverNow: string;
   /** 샵의 보이는 디자이너(C-312). 디자이너 묶음 제목에 작은 사진을 두고 누르면 프로필 창이 열린다 */
   designers: DesignerProfile[];
   /** 이 샵을 팔로우했는지(#215, C-211). 고객으로 로그인하지 않았으면 false */
@@ -33,6 +35,7 @@ type WindowDetailViewProps = {
  */
 export function WindowDetailView({
   window,
+  serverNow,
   designers,
   favorite,
   interestAlertAgreed,
@@ -68,6 +71,7 @@ export function WindowDetailView({
         <ShopInfoSection
           shop={window.shop}
           favorite={favorite}
+          serverNow={serverNow}
           interestAlertAgreed={interestAlertAgreed}
           returnPath={`/windows/${window.windowId}`}
         />

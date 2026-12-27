@@ -1,13 +1,12 @@
-// 운영자 광고 관리(A-110 ②)의 이름·문구·비율 확인. 운영자 화면(창 포함)과 저장 함수가 같이 쓴다.
+// 운영자 광고 관리(A-110 ②)의 이름·문구. 운영자 화면(창 포함)과 저장 함수가 같이 쓴다.
 // 화면('use client')에서도 가져오므로 DB·서버 전용 파일을 가져오지 않는다(타입만).
 
 import type { AccountType } from '@/db/schema/accounts';
 import type { AdPlacement } from '@/db/schema/ads';
 import {
   AD_DESCRIPTION_MAX,
-  AD_IMAGE_EXAMPLE_SIZES,
-  AD_IMAGE_RATIO_TOLERANCE,
   AD_IMAGE_RATIOS,
+  AD_IMAGE_SIZES,
   AD_SORT_ORDER_MAX,
   AD_TITLE_MAX,
 } from '@/server/policy/ads';
@@ -42,12 +41,13 @@ export const AD_STATE_LABELS: Record<AdState, string> = {
 };
 
 export type AdInputProblem =
-  'PLACEMENT' | 'IMAGE' | 'TITLE' | 'DESCRIPTION' | 'LINK' | 'PERIOD' | 'SORT_ORDER';
+  'PLACEMENT' | 'IMAGE' | 'CROP' | 'TITLE' | 'DESCRIPTION' | 'LINK' | 'PERIOD' | 'SORT_ORDER';
 
 /** 입력이 틀렸을 때 창에 보일 문구 */
 export const AD_INPUT_MESSAGES: Record<AdInputProblem, string> = {
   PLACEMENT: '자리를 골라 주세요',
   IMAGE: '광고 그림을 올려 주세요',
+  CROP: '그림의 보이는 영역을 다시 골라 주세요',
   TITLE: `제목을 1~${AD_TITLE_MAX}자로 적어 주세요`,
   DESCRIPTION: `설명은 ${AD_DESCRIPTION_MAX}자까지 적을 수 있어요`,
   LINK: 'https로 시작하는 연결 링크를 적어 주세요',
@@ -66,22 +66,11 @@ export const AD_IMAGE_SHAPES_TEXT = `그림 모양은 자리마다 달라요. �
 
 /** 자리의 그림 규격: '3:1, 1200×400', '정사각형, 600×600'. 창의 그림 칸과 광고 목록의 자리 이름 옆에 쓴다 */
 export function adImageGuide(placement: AdPlacement): string {
-  const { width, height } = AD_IMAGE_EXAMPLE_SIZES[placement];
+  const { width, height } = AD_IMAGE_SIZES[placement];
   return `${shapeLabel(placement)}, ${width}×${height}`;
 }
 
 /** 새 광고 창의 자리 고르기 한 줄. 고르기 전에도 규격을 견줄 수 있게 자리마다 적는다(회의 수정사항, #1075) */
 export function adPlacementOptionText(placement: AdPlacement): string {
   return `${AD_PLACEMENT_LABELS[placement]} (${adImageGuide(placement)})`;
-}
-
-/** 그림 비율이 자리 비율에서 벗어났을 때 창에 보일 경고 */
-export function adImageRatioWarning(placement: AdPlacement): string {
-  return `그림이 ${shapeLabel(placement)}이 아니에요. 화면에서 위아래나 양옆이 잘려 보일 수 있어요.`;
-}
-
-/** 그림 비율이 그 자리 비율(배너 3:1, 목록 사이 카드 정사각형)에서 벗어났는지(창에 경고만, 저장은 막지 않는다) */
-export function isAdImageRatioOff(placement: AdPlacement, width: number, height: number): boolean {
-  if (!(width > 0 && height > 0)) return false;
-  return Math.abs(width / height - AD_IMAGE_RATIOS[placement]) > AD_IMAGE_RATIO_TOLERANCE;
 }

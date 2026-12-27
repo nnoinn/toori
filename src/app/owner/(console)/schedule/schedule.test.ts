@@ -2,24 +2,32 @@ import { describe, expect, it } from 'vitest';
 
 import type { BusinessHours } from '@/db/schema/shops';
 
+import { RESERVATION_VIEW_LABELS, type ReservationView } from '../reservations/reservation-detail';
 import {
   assignLanes,
+  bookingHref,
   DEFAULT_MINUTE_RANGE,
+  isScheduleState,
+  mergedState,
+  mergeOverlaps,
   minutesFromDayStart,
   periodLabel,
   type Placed,
   placeByDay,
   resolveScheduleQuery,
+  SCHEDULE_STATE_LABELS,
+  SCHEDULE_STATES,
   scheduleDays,
   scheduleHref,
+  type ScheduleState,
   shiftSchedule,
-  slotHref,
   verticalRange,
 } from './schedule';
 
 // 예약 현황 캘린더 계산(S-402). 기댓값은 #23 11/15 정민석 계획:
 // 주는 일~토, 지난 날짜는 제한 없이, 앞으로는 매물을 올릴 수 있는 14일 뒤(S-205)가 든 주·날까지,
-// 칸은 시작한 날 열에(자정을 넘으면 1440분 뒤까지), 겹치면 나란히, 세로 범위는 영업시간과 칸을 1시간 단위로 덮는다
+// 칸은 시작한 날 열에(자정을 넘으면 1440분 뒤까지), 세로 범위는 영업시간과 칸을 1시간 단위로 덮는다.
+// 12/21 회의: 방문 처리 필요·예약 예정·방문 완료 예약만, 겹치면 일 보기는 나란히·주 보기는 칸 하나로
 
 // 2026-11-15는 일요일, 14일 뒤 마지막 날은 2026-11-29(일)
 const TODAY = '2026-11-15';
@@ -181,6 +189,20 @@ describe('칸 놓기', () => {
     });
   });
 
+  it('주 보기는 이어서 겹치는 칸을 몇 개든 하나로 합치고, 가장 늦게 끝나는 칸까지 그린다', () => {
+    // 10:00~14:00 안에 11:00~12:00, 13:00~15:00이 겹치고, 15:00에 바로 이어지는 칸은 따로다
+    const blocks = mergeOverlaps([at(780, 900), at(600, 840), at(900, 960), at(660, 720)]);
+    expect(blocks).toEqual([
+      { items: ['600-840', '660-720', '780-900'], top: 600, bottom: 900 },
+      { items: ['900-960'], top: 900, bottom: 960 },
+    ]);
+    // 안쪽 칸이 늦게 시작해도 먼저 끝나면 바깥 칸의 끝을 쓴다
+    expect(mergeOverlaps([at(0, 120), at(30, 60)])).toEqual([
+      { items: ['0-120', '30-60'], top: 0, bottom: 120 },
+    ]);
+    expect(mergeOverlaps([])).toEqual([]);
+  });
+
   it('보는 날 열에 놓은 칸도 겹치면 나란히 놓는다', () => {
     const first = block('2026-11-15T10:00:00+09:00', '2026-11-15T11:00:00+09:00');
     const second = block('2026-11-15T10:30:00+09:00', '2026-11-15T11:30:00+09:00');
@@ -227,23 +249,25 @@ describe('verticalRange', () => {
   });
 });
 
-describe('slotHref', () => {
-  const reservation = {
-    id: 'r1',
-    code: '123456789012',
-    customerName: '김투리',
-    view: 'upcoming' as const,
-  };
-
-  it('예약이 있으면 예약 상세(지난 예약·취소된 예약도)', () => {
-    expect(slotHref({ id: 's1', editable: false, reservation })).toBe('/owner/reservations/r1');
-    expect(
-      slotHref({ id: 's1', editable: false, reservation: { ...reservation, view: 'cancelled' } }),
-    ).toBe('/owner/reservations/r1');
+describe('예약 상태', () => {
+  it('방문 처리 필요·예약 예정·방문 완료만 보인다. 노쇼와 취소는 할 서비스가 아니라서 빠진다(12/21 회의)', () => {
+    const views = Object.keys(RESERVATION_VIEW_LABELS) as ReservationView[];
+    expect(views.filter(isScheduleState).sort()).toEqual(['needsVisit', 'upcoming', 'visited']);
+    expect(SCHEDULE_STATES.map((state) => SCHEDULE_STATE_LABELS[state])).toEqual([
+      '방문 처리 필요',
+      '예약 예정',
+      '방문 완료',
+    ]);
   });
 
-  it('예약이 없으면 지금 고칠 수 있는 매물만 매물 수정, 그 밖에는 누를 수 없다', () => {
-    expect(slotHref({ id: 's1', editable: true, reservation: null })).toBe('/owner/slots/s1/edit');
-    expect(slotHref({ id: 's1', editable: false, reservation: null })).toBeNull();
+  it('합친 칸은 처리할 예약이 하나라도 있으면 방문 처리 필요, 그다음 예약 예정, 모두 끝났으면 방문 완료', () => {
+    const merged = (...states: ScheduleState[]) => mergedState(states.map((state) => ({ state })));
+    expect(merged('visited', 'upcoming', 'needsVisit')).toBe('needsVisit');
+    expect(merged('visited', 'upcoming')).toBe('upcoming');
+    expect(merged('visited', 'visited')).toBe('visited');
+  });
+
+  it('예약 칸은 예약 상세로 간다', () => {
+    expect(bookingHref({ id: 'r1' })).toBe('/owner/reservations/r1');
   });
 });

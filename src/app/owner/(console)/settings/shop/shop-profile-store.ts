@@ -48,20 +48,21 @@ export async function selectShopProfile(
 }
 
 /**
- * 프로필을 저장한다. 주소가 바뀌었으면 location에 주소→좌표 변환 결과를 넘겨서 좌표·지역도 같이 바꾼다.
+ * 프로필을 저장한다. 업종은 바꿨을 때(categoryChanged)만 적는다. 바꾸지 않은 업종까지 적으면, 저장하는 사이 원장님이
+ * 바꾼 업종을 예전 값으로 되돌린다(#1034, MEMBER-22). 주소가 바뀌었으면 location에 주소→좌표 변환 결과를 넘겨서 좌표·지역도 같이 바꾼다.
  * 도로명 주소는 변환 결과의 것으로 저장한다(#51). 샵이 없으면 false
  */
 export async function updateShopProfile(
   db: Pick<Db, 'update'>,
   shopId: string,
   values: ShopProfileValues,
-  location: GeocodeResult | null,
+  { categoryChanged, location }: { categoryChanged: boolean; location: GeocodeResult | null },
 ): Promise<boolean> {
   const updated = await db
     .update(shops)
     .set({
       name: values.name,
-      category: values.category,
+      ...(categoryChanged && { category: values.category }),
       phone: values.phone,
       addressDetail: values.addressDetail,
       description: values.description,

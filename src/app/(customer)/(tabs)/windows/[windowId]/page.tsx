@@ -81,6 +81,7 @@ async function DetailContent({ params }: { params: Params }) {
       <RecentRecorder kind="window" id={window.windowId} />
       <WindowDetailView
         window={window}
+        serverNow={now.toISOString()}
         designers={designers}
         favorite={favorite}
         interestAlertAgreed={consents?.ok ? consents.data.interest_alert.agreed : false}

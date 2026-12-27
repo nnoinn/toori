@@ -8,14 +8,13 @@ import { History, LoaderCircle } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { RECENT_SLOTS_EVENT, RECENT_SLOTS_KEY } from '@/features/recent/recent-records';
 
 import { loadRecentItems } from './actions';
 import { clearRecentEntries, readRecentEntries } from './recent-storage';
 import {
   inViewedOrder,
   RECENT_SLOT_LIMIT,
-  RECENT_SLOTS_EVENT,
-  RECENT_SLOTS_KEY,
   type RecentEntry,
   recentIds,
   recentItemHref,

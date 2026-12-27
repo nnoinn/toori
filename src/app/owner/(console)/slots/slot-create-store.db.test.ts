@@ -177,7 +177,7 @@ describeDb('매물 등록 저장 (실제 DB)', () => {
         await createSlotInDb(tx, ownerScope(shop.shopId), shop.createdBy, input, now),
       ).toMatchObject({
         ok: false,
-        error: { code: 'SLOT_OVERLAP' },
+        error: { code: 'ALREADY_POSTED' },
       });
       expect(await tx.select().from(slots).where(eq(slots.shopId, shop.shopId))).toHaveLength(1);
     });

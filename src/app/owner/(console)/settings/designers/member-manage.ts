@@ -17,6 +17,7 @@ export const MEMBER_MANAGE_TEXTS = {
   removing: '내보내는 중…',
   hideDesignerHint: '끄면 디자이너와 매물은 그대로 두고 원장님·매니저가 관리해요',
   loading: '내보내면 바뀌는 것을 확인하는 중…',
+  loadFailed: '내보내면 바뀌는 것을 불러오지 못했어요. 창을 닫고 다시 열어 주세요',
   close: '닫기',
 } as const;
 

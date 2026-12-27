@@ -14,6 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DigitInput } from '@/components/ui/digit-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { BUSINESS_NUMBER_INPUT, formatBusinessNumber } from '@/lib/business-number';
 import { getBusinessDocUrl } from '@/server/storage/upload';
 
@@ -26,6 +27,7 @@ import {
 import { FieldError, fieldA11y, FormField } from '../../../form-field';
 import { BUSINESS_DOC_ACCEPT, uploadBusinessDoc } from '../../../join/business-doc';
 import { DOC_NOT_MASKED_CODE, HometaxCertLink } from '../../../join/hometax-cert-link';
+import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
 import { type BusinessFieldErrors, saveBusinessInfo } from './actions';
 import type { BusinessInfo } from './business-info-store';
 import { type SaveStatus, saveErrorStatus, toSaveInput } from './save-status';
@@ -72,6 +74,7 @@ function BusinessInfoEditor({
   const [doc, setDoc] = useState<{ name: string; uploading: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
   const docInput = useRef<HTMLInputElement>(null);
+  const refresh = useRefresh();
 
   // 받은 값이 바뀌었으면 입력 칸도 맞춘다(그리는 중에 이전 값과 비교, 기술 가이드 2장 ②)
   const [received, setReceived] = useState(() => JSON.stringify(initial));
@@ -81,6 +84,8 @@ function BusinessInfoEditor({
     setForm(toInput(initial));
     setDoc(null);
     setErrors({});
+    // 결과를 받지 못했는데 새로 읽은 값이 달라졌으면 저장된 것이라, 다시 누르라는 안내를 지운다
+    if (status?.text === RESULT_UNKNOWN_MESSAGE) setStatus(null);
   }
 
   /** 칸 하나를 바꾼다. 그 칸 오류와 지난 저장 결과 문구는 지금 입력과 헷갈리지 않게 지운다 */
@@ -92,13 +97,18 @@ function BusinessInfoEditor({
 
   /**
    * 새 등록증을 고르면 바로 올린다. 올린 경로는 [저장]을 눌러야 샵에 들어간다.
-   * 실패하면 경로를 그대로 둬서 저장돼 있던 등록증이 남는다
+   * 실패하거나 연결이 끊기면 경로를 그대로 둬서 저장돼 있던 등록증이 남는다
    */
   async function chooseDoc(file: File | undefined) {
     if (!file) return;
     setDoc({ name: file.name, uploading: true });
     setStatus(null);
-    const result = await uploadBusinessDoc(file, shopId);
+    let result;
+    try {
+      result = await uploadBusinessDoc(file, shopId);
+    } catch {
+      result = { ok: false as const, message: RESULT_UNKNOWN_MESSAGE };
+    }
     if (result.ok) {
       update('businessDocPath', result.path);
       setDoc({ name: file.name, uploading: false });
@@ -120,9 +130,17 @@ function BusinessInfoEditor({
     setErrors({});
     startTransition(async () => {
       // 등록증은 새로 올렸을 때만 경로를 보낸다(#897)
-      const result = await saveBusinessInfo(shopId, toSaveInput(form, initial.businessDocPath), {
-        resubmit: rejected,
-      });
+      let result;
+      try {
+        result = await saveBusinessInfo(shopId, toSaveInput(form, initial.businessDocPath), {
+          resubmit: rejected,
+        });
+      } catch {
+        setStatus({ kind: 'error', text: RESULT_UNKNOWN_MESSAGE });
+        // 이미 다시 신청됐으면 또 신청할 수 없다. 화면을 새로 읽어 지금 상태를 보여준다
+        if (rejected) await refresh();
+        return;
+      }
       if (result.ok) {
         // 반려였으면 서버 값이 승인 대기로 바뀌어 반려 안내가 사라진다
         setStatus({
@@ -321,7 +339,14 @@ function ViewDocButton({ shopId }: { shopId: string }) {
           // 팝업 차단을 피하려고 누르는 순간 창을 먼저 열고 주소를 받으면 옮긴다
           const opened = window.open('', '_blank');
           startTransition(async () => {
-            const result = await getBusinessDocUrl(shopId);
+            let result;
+            try {
+              result = await getBusinessDocUrl(shopId);
+            } catch {
+              opened?.close();
+              setError(RESULT_UNKNOWN_MESSAGE);
+              return;
+            }
             if (result.ok && opened) {
               opened.location.href = result.data.url;
               return;

@@ -21,6 +21,7 @@ import {
 } from '../../../business-fields';
 import { fieldA11y, FormField, NATIVE_SELECT_CLASS } from '../../../form-field';
 import { PayoutConfirmDialog } from '../../../payout-confirm-dialog';
+import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
 import { type PayoutFieldErrors, savePayoutAccount } from './actions';
 import type { PayoutAccountView } from './payout-store';
 
@@ -100,12 +101,22 @@ export function PayoutForm({
     setConfirming(checked.data);
   }
 
-  /** 확인 창 [맞아요, …]: 저장한다. 실패하면 입력 칸을 연 채로 칸별 오류와 문구를 보여준다 */
+  /**
+   * 확인 창 [맞아요, …]: 저장한다. 실패하면 입력 칸을 연 채로 칸별 오류와 문구를 보여준다.
+   * 연결이 끊겨 결과를 받지 못했을 때도 같다. 이미 저장됐어도 같은 계좌를 다시 저장하면 변경 기록은 늘지 않는다
+   */
   function save() {
     // 저장하면 계좌가 생겨서 문구가 '바꾸기'로 바뀌므로 누른 때의 문구를 쓴다
     const savedText = text.saved;
     startTransition(async () => {
-      const result = await savePayoutAccount(shopId, form);
+      let result;
+      try {
+        result = await savePayoutAccount(shopId, form);
+      } catch {
+        setConfirming(null);
+        setStatus({ kind: 'error', text: RESULT_UNKNOWN_MESSAGE });
+        return;
+      }
       setConfirming(null);
       if (result.ok) {
         setEditing(false);

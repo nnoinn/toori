@@ -47,10 +47,11 @@ describe('blockerReasons', () => {
 });
 
 describe('blockerShortcuts', () => {
-  it('예약된 매물·방문 처리 전·이의제기는 예약 현황, 미지급 정산금·패널티는 정산으로 간다', () => {
+  it('예약된 매물·방문 처리 전은 예약 현황, 이의제기·미지급 정산금·패널티는 정산으로 간다', () => {
     expect(blockerShortcuts([RESERVED])).toEqual([SCHEDULE]);
     expect(blockerShortcuts([VISIT])).toEqual([SCHEDULE]);
-    expect(blockerShortcuts([DISPUTE])).toEqual([SCHEDULE]);
+    // 이의제기는 노쇼·취소 예약에도 있는데 예약 현황에는 노쇼·취소가 없다
+    expect(blockerShortcuts([DISPUTE])).toEqual([SETTLEMENTS]);
     expect(blockerShortcuts([SETTLEMENT])).toEqual([SETTLEMENTS]);
     expect(blockerShortcuts([PENALTY])).toEqual([SETTLEMENTS]);
   });

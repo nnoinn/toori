@@ -55,6 +55,7 @@ import { pickedOptions } from './option-pick';
 import { paymentResultPath, toPortOneRequest } from './payment-window';
 import { RefundPolicyTitle } from './refund-policy-title';
 import { type PhoneAutoSave, usePhoneAutoSave } from './use-phone-auto-save';
+import { maintenanceMessageOf } from '@/app/(customer)/maintenance-message';
 
 const START_FAILED_MESSAGE = '결제를 시작하지 못했어요. 잠시 후 다시 시도해 주세요';
 // 포트원 결제창 스크립트를 못 받았거나 결제창이 요청값을 거절했을 때. 홀딩은 그대로라 다시 누를 수 있다(누를 때마다 새 결제 번호)
@@ -241,7 +242,7 @@ export function CheckoutView({
         unstable_rethrow(caught);
         setCouponId(prev.couponId);
         setOptionIds(prev.optionIds);
-        showMessage(PRICE_FAILED_MESSAGE);
+        showMessage(maintenanceMessageOf(caught) ?? PRICE_FAILED_MESSAGE);
       }
     });
   }
@@ -317,18 +318,24 @@ export function CheckoutView({
         setError(result.error.message);
       } catch (caught) {
         unstable_rethrow(caught);
-        setError(START_FAILED_MESSAGE);
+        setError(maintenanceMessageOf(caught) ?? START_FAILED_MESSAGE);
       }
     });
   }
 
   function cancel() {
+    setError(null);
     startCancelling(async () => {
       try {
-        await releaseHold(slot.slotId);
+        const result = await releaseHold(slot.slotId);
+        // 서버가 풀지 못했다고 답하면(로그인을 확인하지 못함 등) 홀딩은 그대로라서 이 화면에 남아 그 안내를 보여 준다(손-5)
+        if (!result.ok) {
+          setError(result.error.message);
+          return;
+        }
       } catch (caught) {
         unstable_rethrow(caught);
-        // 풀지 못해도 10분이 지나면 저절로 풀린다. 상세로는 보낸다
+        // 답을 받지 못했으면 풀렸는지 모른다. 못 풀었어도 10분이 지나면 저절로 풀리니 상세로는 보낸다
       }
       router.replace(detailPath);
     });
@@ -366,8 +373,11 @@ export function CheckoutView({
         </p>
         <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
           <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden />
-          {shop.roadAddress}
-          {shop.addressDetail ? ` ${shop.addressDetail}` : ''}
+          {/* min-w-0: 띄어쓰기 없는 긴 주소도 칸 안에서 줄이 바뀌게 한다(#1012 가22) */}
+          <span className="min-w-0">
+            {shop.roadAddress}
+            {shop.addressDetail ? ` ${shop.addressDetail}` : ''}
+          </span>
         </p>
       </div>
 
@@ -594,7 +604,8 @@ function BookerInfoConsent({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-start gap-3 text-sm">
-        <label className="flex flex-1 items-start gap-3">
+        {/* min-w-0: 띄어쓰기 없는 긴 샵 이름이 들어도 이 줄이 넓어져 [보기]를 화면 밖으로 밀지 않게 한다(#1012 가22) */}
+        <label className="flex min-w-0 flex-1 items-start gap-3">
           <input
             type="checkbox"
             className="mt-0.5 size-5 shrink-0 accent-primary"
@@ -602,7 +613,7 @@ function BookerInfoConsent({
             checked={checked}
             onChange={(e) => onChange(e.target.checked)}
           />
-          {bookerInfoConsentLabel(shopName)}
+          <span className="min-w-0">{bookerInfoConsentLabel(shopName)}</span>
         </label>
         <button
           type="button"
