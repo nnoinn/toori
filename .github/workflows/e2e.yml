@@ -22,8 +22,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  e2e:
-    name: e2e
+  # 한 번에 하나씩 돌면 14분이 넘어서(12/25) 셋으로 나눠 동시에 돈다(12/27). 저마다 로컬 Supabase와 시드가 따로라 서로 섞이지 않는다
+  parts:
+    name: e2e ${{ matrix.part }}
+    strategy:
+      # 하나가 실패해도 나머지는 끝까지 돈다. 고칠 것을 한 번에 본다
+      fail-fast: false
+      matrix:
+        include:
+          - part: PC 1/2
+            run: npx playwright test --project=pc --shard=1/2
+          - part: PC 2/2
+            run: npx playwright test --project=pc --shard=2/2
+          # 매뉴얼 사진은 예시 데이터를 넣으므로 폰 흐름이 모두 끝난 뒤에 찍는다
+          - part: 폰·매뉴얼
+            photos: true
+            run: |
+              npx playwright test --project=phone
+              npx playwright test --project=manual --no-deps --output=test-results/manual
     # ci.yml과 같은 이유로 버전을 고정한다
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -51,8 +67,9 @@ jobs:
       - name: 브라우저 설치
         run: npx playwright install --with-deps chromium
       - name: E2E
-        run: npx playwright test
+        run: ${{ matrix.run }}
       - name: 매뉴얼 사진 남기기
+        if: matrix.photos
         # 운영자 이용 매뉴얼(A-114)의 사진. PR에서는 여기서 내려받아 볼 수 있고, main이면 아래 작업이 릴리스에 올린다
         uses: actions/upload-artifact@v4
         with:
@@ -61,14 +78,26 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: 실패 기록 올리기(사진·trace)
-        if: failure()
+        # 한 번 실패했다가 다시 통과한 테스트의 기록도 올린다. 왜 흔들리는지 볼 수 있게(12/27)
+        if: ${{ failure() || (success() && hashFiles('test-results/**/trace.zip') != '') }}
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-report
+          name: e2e-report-${{ strategy.job-index }}
           path: |
             playwright-report/
             test-results/
           retention-days: 7
+
+  # 머지 필수 검사의 이름이 e2e라서, 셋이 모두 통과했는지 여기서 한 번에 알린다. 건너뛰면 통과로 치므로 늘 돈다
+  e2e:
+    name: e2e
+    needs: parts
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 셋이 모두 통과했는지 보기
+        run: test '${{ needs.parts.result }}' = 'success'
 
   # main에 머지되면 새 사진을 릴리스에 덮어쓴다. 매뉴얼 화면이 이 주소의 사진을 보여 줘서, 손대지 않아도 늘 지금 화면이다(12/23 nnoinn)
   manual-screens:
