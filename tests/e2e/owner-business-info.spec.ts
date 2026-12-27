@@ -142,7 +142,9 @@ test('다시 신청하다가 답을 받지 못하면 화면을 새로 읽어 승
   const resubmit = page.getByRole('button', { name: '고쳐서 다시 신청하기', exact: true });
 
   // 1. 연결이 끊긴 채 등록증을 고르면 그 칸에 안내하고, 올리는 중에서 멈추지 않는다
-  const chooser = await openFileChooser(page, page.getByRole('button', { name: /올리기$/ }));
+  // 버튼의 화면 읽기용 이름은 옆 제목(사업자등록증)이라 버튼 글자로 찾는다
+  const upload = page.getByRole('button').filter({ hasText: '다시 올리기' });
+  const chooser = await openFileChooser(page, upload);
   await context.setOffline(true);
   await chooser.setFiles({
     name: 'e2e.pdf',
