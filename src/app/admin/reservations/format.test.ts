@@ -37,6 +37,9 @@ import {
   WINDOW_STATE_BADGES,
   WINDOW_FILTERS,
   WINDOW_STATE_LABELS,
+  RESERVATION_SORT,
+  SLOT_SORT,
+  WINDOW_SORT,
 } from './format';
 
 describe('매물·예약 조회 표시 모양', () => {
@@ -88,6 +91,16 @@ describe('매물·예약 조회 표시 모양', () => {
     // 예전 정렬 칸의 값으로 열면 기본 순서다
     expect(sortOf('reservations', 'oldest')).toBe('booked_desc');
 
+    const first = (rule: { columns: Record<string, string> }, direction: string) =>
+      Object.keys(rule.columns).filter((column) => rule.columns[column] === direction);
+    // 처음 누르면 이름은 가나다부터, 시각·금액·할인율은 최근 것과 큰 것부터다
+    expect(first(RESERVATION_SORT, 'asc')).toEqual(['shop', 'customer']);
+    expect(first(RESERVATION_SORT, 'desc')).toEqual(['booked', 'start', 'amount']);
+    expect(first(SLOT_SORT, 'asc')).toEqual(['shop']);
+    expect(first(SLOT_SORT, 'desc')).toEqual(['start', 'list', 'discount', 'sale']);
+    expect(first(WINDOW_SORT, 'asc')).toEqual(['shop']);
+    expect(first(WINDOW_SORT, 'desc')).toEqual(['start']);
+
     expect(lookupHref({ tab: 'reservations', sort: 'booked_desc' })).toBe('/admin/reservations');
     expect(lookupHref({ tab: 'reservations', sort: 'start_desc' })).toBe(
       '/admin/reservations?sort=start_desc',
@@ -137,6 +150,7 @@ describe('매물·예약 조회 표시 모양', () => {
       page: 1,
     };
     expect(toLookupParams({})).toEqual({ tab: 'reservations', sort: 'booked_desc', ...none });
+    expect(lookupHref(toLookupParams({}))).toBe('/admin/reservations');
     expect(
       toLookupParams({
         tab: 'slots',

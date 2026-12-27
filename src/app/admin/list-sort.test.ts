@@ -24,7 +24,11 @@ describe('운영자 목록의 표 제목 정렬 (#1075)', () => {
     const shop = nextSort(RULE, RULE.initial, 'shop');
     expect(shop).toEqual({ column: 'shop', direction: 'asc' });
     expect(nextSort(RULE, shop, 'shop')).toEqual({ column: 'shop', direction: 'desc' });
-    expect(nextSort(RULE, shop, 'amount')).toEqual({ column: 'amount', direction: 'desc' });
+    // 앞에서 보던 열의 순서는 상관없다
+    for (const direction of ['asc', 'desc'] as const) {
+      expect(nextSort(RULE, { column: 'amount', direction }, 'shop')).toEqual(shop);
+      expect(nextSort(RULE, { column: 'shop', direction }, 'amount')).toEqual(RULE.initial);
+    }
     expect(nextSort(RULE, RULE.initial, 'amount')).toEqual({ column: 'amount', direction: 'asc' });
   });
 });

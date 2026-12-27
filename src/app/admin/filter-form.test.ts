@@ -53,6 +53,13 @@ describe('운영자 목록 거르기 줄', () => {
     );
     expect(dates).toMatch(/name="from"[^>]*value="2026-12-01"/);
     expect(dates).toMatch(/name="to"[^>]*value=""/);
+    const none = createElement(DateRangeFields, {
+      range: { from: null, to: '2026-12-31' },
+      startLabel: '기간 시작',
+      endLabel: '기간 끝',
+    });
+    expect(renderToStaticMarkup(none)).toMatch(/name="from"[^>]*value=""/);
+    expect(renderToStaticMarkup(none)).toMatch(/name="to"[^>]*value="2026-12-31"/);
 
     const region = (value: string | null) =>
       renderToStaticMarkup(createElement(RegionField, { regions: REGIONS, value }));
