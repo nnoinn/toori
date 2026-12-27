@@ -18,9 +18,6 @@ const TO_FIX: readonly string[] = [
   // 원장님 화면(정민석)
   'src/app/owner/join/owner-join-form.tsx',
   'src/app/owner/(console)/account/profile/profile-form.tsx',
-  'src/app/owner/(console)/dashboard/close-slot-dialog.tsx',
-  'src/app/owner/(console)/dashboard/close-window-dialog.tsx',
-  'src/app/owner/(console)/dashboard/edit-window-dialog.tsx',
   'src/app/owner/(console)/settings/designers/designer-account-section.tsx',
   'src/app/owner/(console)/settings/designers/designer-hide-dialog.tsx',
   'src/app/owner/(console)/settings/designers/designer-manager.tsx',

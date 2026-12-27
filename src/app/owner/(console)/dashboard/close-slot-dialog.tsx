@@ -2,6 +2,8 @@
 
 // 매물 마감 확인 창 (O10, S-206). 사유(다른 곳 예약 / 잘못 올림 / 기타)를 골라야 마감할 수 있다.
 // 서버가 판매 전·결제 중 아님을 다시 확인하고, 막히면 이유를 이 창에 보여준다.
+// 연결이 끊겨 결과를 받지 못하면 창과 고른 사유는 그대로 두고 대시보드를 새로 읽는다. 이미 마감됐으면 창을 닫는다(ERR-05).
+// 마감 창 두 개와 할인율 수정 창(close-window-dialog.tsx, edit-window-dialog.tsx)이 같은 방법을 쓴다
 
 import { useState, useTransition } from 'react';
 
@@ -13,9 +15,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { SlotCloseReason } from '@/db/schema/slots';
 import { formatKst } from '@/lib/time';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 import { ChoiceChips } from '../choice-chips';
 import { closeSlot } from '../slots/actions';
 import { SLOT_CLOSE_REASON_LABELS, SLOT_CLOSE_REASON_OPTIONS } from '../slots/slot-edit';
@@ -31,24 +35,32 @@ export const REASON_CHIPS = SLOT_CLOSE_REASON_OPTIONS.map((key) => ({
 export function CloseSlotDialog({
   shopId,
   slot,
+  latest,
   onDone,
 }: {
   shopId: string;
   /** 마감할 매물. null이면 창을 닫는다 */
   slot: DashboardSlot | null;
+  /** 대시보드가 새로 읽은 그 매물의 지금 값. 답만 끊겼을 때 이미 마감됐는지 본다 */
+  latest: DashboardSlot | undefined;
   onDone: () => void;
 }) {
   const [pending, startTransition] = useTransition();
+  // 결과를 받지 못한 매물. 줄에서 [마감]을 다시 누르면 새로 읽은 값이라 이것과 다르다
+  const [lostSlot, setLostSlot] = useState<DashboardSlot | null>(null);
+  // 이미 끝났으면 폼까지 내려서, 같은 줄을 다시 열 때 앞의 안내와 고른 값이 남지 않는다
+  const shown = lostSlot === slot && latest?.status === 'closed' ? null : slot;
   return (
-    <Dialog open={slot !== null} onOpenChange={(open) => !open && !pending && onDone()}>
-      {slot ? (
+    <Dialog open={shown !== null} onOpenChange={(open) => !open && !pending && onDone()}>
+      {shown ? (
         // 매물이 바뀌면 고른 사유를 비운다
         <CloseSlotForm
-          key={slot.id}
+          key={shown.id}
           shopId={shopId}
-          slot={slot}
+          slot={shown}
           pending={pending}
           startTransition={startTransition}
+          onLost={(lost) => setLostSlot(lost ? shown : null)}
           onDone={onDone}
         />
       ) : null}
@@ -62,14 +74,18 @@ function CloseSlotForm({
   slot,
   pending,
   startTransition,
+  onLost,
   onDone,
 }: {
   shopId: string;
   slot: DashboardSlot;
   pending: boolean;
   startTransition: React.TransitionStartFunction;
+  /** 결과를 받지 못했으면 true, 다시 누르면 false */
+  onLost: (lost: boolean) => void;
   onDone: () => void;
 }) {
+  const refresh = useRefresh();
   const [reason, setReason] = useState<SlotCloseReason | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -77,8 +93,17 @@ function CloseSlotForm({
   function submit() {
     if (!reason) return;
     setMessage(null);
+    onLost(false);
     startTransition(async () => {
-      const result = await closeSlot(shopId, slot.id, reason);
+      let result;
+      try {
+        result = await closeSlot(shopId, slot.id, reason);
+      } catch {
+        setMessage(RESULT_UNKNOWN_MESSAGE);
+        onLost(true);
+        await refresh();
+        return;
+      }
       if (!result.ok) {
         setMessage(result.error.message);
         return;

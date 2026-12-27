@@ -73,6 +73,16 @@ export function changedWindowRates(
     }));
 }
 
+/** 보낸 할인율이 모두 지금 값인지. 연결이 끊겨 답을 받지 못했을 때 이미 저장됐는지 본다(ERR-05) */
+export function windowRatesSaved(
+  latest: readonly { menuId: string; discountRate: number }[],
+  sent: WindowRatesInput['rates'],
+): boolean {
+  return sent.every(({ menuId, discountRate }) =>
+    latest.some((menu) => menu.menuId === menuId && menu.discountRate === discountRate),
+  );
+}
+
 /**
  * 보낸 할인율을 저장할 값으로. 시간대에 있는 서비스만, 한 번씩만 받는다. 보내지 않은 서비스는 바꾸지 않는다.
  * 할인율이 그대로인 서비스는 빼고 돌려준다(바뀐 것이 없으면 빈 목록).
