@@ -30,11 +30,11 @@ PR 검사가 자동으로 막는 것:
 
 매주 자동으로 보는 것(돌연변이 테스트, 11/12):
 
-- Stryker가 핵심 규칙 파일(`stryker.config.mjs`의 `mutate`)을 조금씩 틀리게 바꿔서(돌연변이: `>=`를 `>`로, 조건을 늘 참으로 등) 테스트가 잡는지 본다. 테스트가 못 잡고 살아남은 변경이 테스트의 빈틈이다
+- Stryker가 핵심 규칙 파일(`stryker.config.mjs`의 `FILES`)을 조금씩 틀리게 바꿔서(돌연변이: `>=`를 `>`로, 조건을 늘 참으로 등) 테스트가 잡는지 본다. 테스트가 못 잡고 살아남은 변경이 테스트의 빈틈이다
 - 한국 시간 일요일 0시에 GitHub Actions "돌연변이 테스트"가 넷으로 나뉘어 돌고, 실행 요약에 파일별 점수와 테스트가 못 잡은 변경 목록이 남는다. nnoinn의 일요일 주간 점검 때 보고, 지켜야 하는 동작이면 테스트를 더한다(담당 영역이면 담당자에게 알린다)
 - 직접 돌리려면 `npm run mutation`(파일이 늘어 한 시간쯤 걸린다. 한두 파일만 보려면 `npx stryker run --mutate <파일>`), 요약은 `node scripts/mutation-summary.mjs`
 - 개발자용 오류 문구(`new Error(...)` 안의 글자)는 빼고 본다. 화면 안내 문구가 살아남는 것은 괜찮을 수 있으니 하나씩 판단한다
-- 돈·시간·상태 규칙이 든 새 파일을 만들면 `stryker.config.mjs`의 `mutate`에 더한다. 이름이 `rules.ts`로 끝나는 파일을 빠뜨리면 `npm test`가 알려 준다(`tests/config/mutation-list.test.ts`, 12/27). 이름이 다른 파일은 직접 더해야 한다
+- 돈·시간·상태 규칙이 든 새 파일을 만들면 `stryker.config.mjs`의 `FILES`에 더한다. 이름이 `rules.ts`로 끝나는 파일을 빠뜨리면 `npm test`가 알려 준다(`tests/config/mutation-list.test.ts`, 12/27). 이름이 다른 파일은 직접 더해야 한다
 
 쓰지 않는 것:
 

@@ -7,7 +7,7 @@
 // 규칙 파일을 새로 만들면 여기에 더한다. 이름이 rules.ts로 끝나는 파일은 빠뜨리면 npm test가 알려 준다(tests/config/mutation-list.test.ts).
 // 단어·문구 목록이 대부분인 파일(policy의 service-words.ts, catalog.ts, admin-notice.ts)은 넣지 않는다: 글자를 하나 바꿀 때마다
 // 그 파일을 읽는 테스트를 모두 다시 돌아서 40분이 더 걸리는데, 찾아 주는 것은 거의 없다(12/27에 재 봄)
-const FILES = [
+export const FILES = [
   'src/server/policy/fees.ts',
   'src/server/policy/holidays.ts',
   'src/server/policy/pricing.ts',
