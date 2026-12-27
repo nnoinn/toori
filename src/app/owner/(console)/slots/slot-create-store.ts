@@ -57,9 +57,14 @@ export async function createSlotInDb(
 
   try {
     return await db.transaction(async (tx) => {
-      if (!relistedFromSlotId && (await isSlotPosted(tx, scope, input))) return alreadyPosted();
+      const isPosted = async () => !relistedFromSlotId && (await isSlotPosted(tx, scope, input));
+      if (await isPosted()) return alreadyPosted();
       const draft = await validateSlotDraft(tx, scope, input, now);
-      if (!draft.ok) return draft;
+      if (!draft.ok) {
+        // 거의 동시에 두 번 누르면, 위에서 본 뒤 겹침을 보기 전에 처음 누른 요청의 저장이 끝날 수 있다
+        const posted = draft.error.code === 'SLOT_OVERLAP' && (await isPosted());
+        return posted ? alreadyPosted() : draft;
+      }
       const values = slotValuesFrom(draft.data, pricing);
       const plan = publishPlan(draft.data.start, now);
       const [row] = await tx

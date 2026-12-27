@@ -50,6 +50,23 @@ vi.mock('next/navigation', async (importOriginal) => ({
   redirect: () => {},
 }));
 
+/** true면 "이미 올라갔는지"를 처음 볼 때만 없다고 답한다. 그 직후에 처음 누른 요청의 저장이 끝난 것과 같다 */
+const race = vi.hoisted(() => ({ missFirst: false }));
+vi.mock('./already-posted-store', async (importActual) => {
+  const actual = await importActual<typeof import('./already-posted-store')>();
+  const missed = () => {
+    const miss = race.missFirst;
+    race.missFirst = false;
+    return miss;
+  };
+  return {
+    isSlotPosted: async (...args: Parameters<typeof actual.isSlotPosted>) =>
+      missed() ? false : actual.isSlotPosted(...args),
+    areWindowsPosted: async (...args: Parameters<typeof actual.areWindowsPosted>) =>
+      missed() ? false : actual.areWindowsPosted(...args),
+  };
+});
+
 const kst = (time: string) => new Date(`2026-11-01T${time}:00+09:00`);
 const NOW = kst('08:00');
 const ALREADY = {
@@ -86,7 +103,10 @@ const slotsOf = (tx: TestTx, shopId: string) =>
 describeDb(
   '올라갔는데 답을 받지 못해 다시 누르면 이미 올라갔다고 알린다 (SLOT-21, 실제 DB)',
   () => {
-    beforeEach(resetFlow);
+    beforeEach(() => {
+      resetFlow();
+      race.missFirst = false;
+    });
     afterAll(closeTestDb);
 
     it('한 시술: 다시 누르면 매물은 하나만 있고, 그사이 메뉴가 바뀌었거나 시작이 가까워졌어도 이미 올라갔다고 알린다', async () => {
@@ -171,6 +191,25 @@ describeDb(
         expect(
           await tx.select().from(slotWindows).where(eq(slotWindows.shopId, shopId)),
         ).toHaveLength(1);
+      });
+    });
+
+    it('이미 올라갔는지 본 직후에 처음 누른 것이 저장돼도, 겹친다고 하지 않고 이미 올라갔다고 알린다', async () => {
+      await withRollback(async (tx) => {
+        const { shop, seen } = await setup(tx);
+        const { shopId, menuId } = shop;
+        const slot = { ...slotInput(menuId, '10:00'), seen };
+        dataOf(await createSlot(shopId, slot));
+        race.missFirst = true;
+        expect(await createSlot(shopId, slot)).toEqual(ALREADY);
+        expect(race.missFirst).toBe(false);
+        expect(await slotsOf(tx, shopId)).toHaveLength(1);
+
+        const window = windowInput(menuId, '13:00', '18:00');
+        dataOf(await createWindows(shopId, window, [seen]));
+        race.missFirst = true;
+        expect(await createWindows(shopId, window, [seen])).toEqual(ALREADY);
+        expect(race.missFirst).toBe(false);
       });
     });
 
