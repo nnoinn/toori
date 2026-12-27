@@ -11,6 +11,7 @@ import { SITE_NAME } from '@/lib/site';
 import { addHours, formatEndTime, formatKst, kstToUtc, utcToKst } from '@/lib/time';
 import { PUSH_QUIET_HOURS, TIME_FILTER_RANGES } from '@/server/policy';
 
+import { adTitle } from './ad';
 import type { AlertTimeRange, ParsedAlertCondition } from './alert-condition-rules';
 
 /** 알림에 담을 매물의 서비스 하나(한 시술 매물은 하나, 시간대는 올린 서비스마다) */
@@ -199,7 +200,7 @@ export function conditionAlertText(match: AlertMatch): {
   url: string;
 } {
   const { item, services } = match;
-  const title = `(광고) ${SITE_NAME} · 조건에 맞는 매물이 올라왔어요`;
+  const title = adTitle(`${SITE_NAME} · 조건에 맞는 매물이 올라왔어요`);
   const off = `알림 끄기: ${OFF_PLACE}`;
   if (item.kind === 'slot') {
     const [service] = services;
@@ -255,7 +256,7 @@ export function morningAlertText(
     ...matches.flatMap((match) => match.services.map((service) => service.discountRate)),
   );
   return {
-    title: `(광고) ${SITE_NAME} · 밤사이 조건에 맞는 매물 ${matches.length}개가 올라왔어요`,
+    title: adTitle(`${SITE_NAME} · 밤사이 조건에 맞는 매물 ${matches.length}개가 올라왔어요`),
     body: `최대 ${best}% 할인. 알림 끄기: ${OFF_PLACE}`,
     url: top ? conditionListHref(top) : '/home/list',
   };
