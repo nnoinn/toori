@@ -3,7 +3,7 @@
 // 매물 3탭 등록 ① 서비스 ② 시간 (O4) ③ 할인율·확인 (O5). 고를 수 없는 시각(지난 시각·14일 밖·겹침)은 화면에서 막고,
 // [다음]을 누르면 서버가 다시 확인한다. [등록하기]를 누르면 서버가 ①②③을 다시 검증하고 저장한다.
 // 매물 수정(O10, S-206)도 이 화면을 쓴다(edit). 지금 값을 채워서 열고(서버 확인이 되면 ③부터, #23 B2),
-// 고치는 매물 자신은 겹침으로 보지 않는다.
+// 고치는 매물 자신은 겹침으로 보지 않는다. 화면을 연 사이 다른 사람이 고쳤으면 저장하지 않고 [새로 보기]로 지금 값을 다시 채운다(SLOT-19).
 // 새로 올릴 때는 맨 위 "지난 매물로 빠르게 올리기"(S-207 매물 복제)를 누르면 ①③ 값을 채우고 ② 시간부터 연다.
 // 주간 권유 알림으로 열면(S-411) 그 위 "이번 주 권하는 매물"의 첫 권유를 ①②③ 다 채운 채로 ③부터 연다.
 // 다른 권유를 누르면 그 값으로 바꾸고 서버가 ①②를 확인한 뒤 ③을 연다. 권유 목록은 화면을 열 때 받은 것을 그대로 쓴다
@@ -16,6 +16,7 @@ import { useMemo, useState, useTransition } from 'react';
 import { cn } from 'cn';
 
 import { Button } from '@/components/ui/button';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { BusinessHours } from '@/db/schema/shops';
 import { SLOT_STATUS_LABELS } from '@/features/slot-status/slot-status';
 import type { SuggestedSlot } from '@/features/weekly-suggest/weekly-suggest';
@@ -23,6 +24,7 @@ import { formatKst, kstDateKey } from '@/lib/time';
 import type { DiscountRate, ExtraOption } from '@/server/policy';
 import { previewSettlement } from '@/server/settlements';
 
+import { EDITED_BY_OTHER } from '../edited-by-other';
 import { checkSlotEdit, updateSlot } from './actions';
 import type { DesignerPick } from './designer-filter';
 import { useFreshAfterLeave } from './fresh-after-leave';
@@ -40,6 +42,7 @@ import {
 import { SlotPresetPicker } from './slot-preset-picker';
 import type { SlotPreset } from './slot-presets';
 import { SavedCard, type SavedSummary } from './slot-saved-card';
+import type { OpenedSlot } from './slot-edit';
 import { postedSuggestion, type SuggestionChip, toSuggestionChips } from './slot-suggestions';
 import {
   groupByKstDate,
@@ -75,6 +78,8 @@ export type SlotEditTarget = {
   startAt: string;
   discountRate: DiscountRate;
   newCustomerOnly: boolean;
+  /** 화면을 연 때의 값. 저장할 때 그대로 보내서 그사이 다른 사람이 고쳤는지 본다(SLOT-19) */
+  opened: OpenedSlot;
   /** 고를 수 있는 시작 시각 범위. 이미 고객에게 보이는(게시중) 매물이면 48시간 안(editStartWindow) */
   startWindow: StartWindow;
   /** 처음 열 단계. 열 때 서버가 ①② 값을 확인해서 문제없으면 ③(할인율)부터 연다(#23 B2) */
@@ -110,11 +115,26 @@ type SlotFormProps = {
 
 /**
  * 매물 등록·수정 3탭 화면. edit를 넘기면 수정이다.
- * 저장을 마치고 다른 화면에 갔다 돌아오면 완료 카드가 아니라 처음 상태로 연다(#534, fresh-after-leave.ts)
+ * 저장을 마치고 다른 화면에 갔다 돌아오면 완료 카드가 아니라 처음 상태로 연다(#534, fresh-after-leave.ts).
+ * 다른 사람이 먼저 고쳐서 [새로 보기]를 누르면, 서버가 보낸 지금 값이 온 뒤 그 값으로 다시 연다(SLOT-19)
  */
 export function SlotForm(props: SlotFormProps) {
   const { generation, markSaved } = useFreshAfterLeave();
-  return <SlotFormBody key={generation} {...props} onSaved={markSaved} />;
+  const [reloads, setReloads] = useState(0);
+  // [새로 보기]를 누른 때의 값. 서버가 새 값을 보내면 edit가 다른 객체로 바뀐다
+  const [stale, setStale] = useState<SlotEditTarget | null>(null);
+  if (stale && props.edit !== stale) {
+    setStale(null);
+    setReloads(reloads + 1);
+  }
+  return (
+    <SlotFormBody
+      key={`${generation}-${reloads}`}
+      {...props}
+      onSaved={markSaved}
+      onReload={() => setStale(props.edit ?? null)}
+    />
+  );
 }
 
 function SlotFormBody({
@@ -130,10 +150,14 @@ function SlotFormBody({
   presets = [],
   suggested,
   onSaved,
+  onReload,
 }: SlotFormProps & {
   /** 저장을 마쳤으면 true, 완료 카드에서 하나 더 올리기 시작하면 false */
   onSaved: (saved: boolean) => void;
+  /** 서버에서 지금 값을 받으면 그 값으로 다시 연다 */
+  onReload: () => void;
 }) {
+  const refresh = useRefresh();
   const now = useMemo(() => new Date(nowIso), [nowIso]);
   const busyRanges = useMemo(
     () => busy.map((range) => ({ start: new Date(range.start), end: new Date(range.end) })),
@@ -253,7 +277,7 @@ function SlotFormBody({
         newCustomerOnly,
       };
       const result = edit
-        ? await updateSlot(shopId, edit.slotId, input)
+        ? await updateSlot(shopId, edit.slotId, { ...input, opened: edit.opened })
         : await createSlot(shopId, input);
       if (!result.ok) {
         setMessage(result.error.message);
@@ -276,6 +300,12 @@ function SlotFormBody({
       if (postedChip) setPosted((current) => new Set(current).add(postedChip.startIso));
       onSaved(true);
     });
+  }
+
+  /** 다른 사람이 먼저 고쳤을 때 [새로 보기]. 지금 값이 올 때까지 버튼을 잠근다 */
+  function reload() {
+    onReload();
+    startTransition(() => refresh());
   }
 
   /**
@@ -409,7 +439,16 @@ function SlotFormBody({
 
         {menu ? <ChosenSummary menu={menu} start={start} publishNote={publishNote} /> : null}
 
-        <StepActionBar message={message}>
+        <StepActionBar
+          message={message}
+          messageAction={
+            edit && message === EDITED_BY_OTHER.message ? (
+              <Button type="button" variant="outline" size="sm" onClick={reload} disabled={pending}>
+                새로 보기
+              </Button>
+            ) : null
+          }
+        >
           {step > 1 ? (
             <Button
               type="button"
