@@ -62,7 +62,7 @@ function toFilter(value: SearchValue): ReviewFilter {
 
 // 입점 승인 목록 (A-101). 주소: /admin/shops?status=pending|rejected|approved|ai_auto|all(기본 승인 대기)&q=검색어&sort=...&page=쪽. PC 기준
 // 줄을 한 번 누르면 선택, 두 번 누르거나 Enter·[상세]로 심사 화면이 열리고, 오른쪽 위에서 정렬을 고른다(#360 1번).
-// 승인된 샵이 업종을 바꿔서 다시 심사받으면 업종 옆에 [업종 변경]이 붙는다(AIREVIEW-13).
+// 승인된 샵이 업종을 바꿔서 다시 심사받으면 업종 아래에 [업종 변경]이 붙는다(AIREVIEW-13). 옆에 붙이면 칸이 넓어져 다른 샵 줄까지 접힌다.
 // 한 쪽에 20곳씩 끝까지 볼 수 있고, 거르기나 정렬을 바꾸거나 검색하면 1쪽부터 다시 본다(#1010)
 export default function AdminShopsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
@@ -169,7 +169,7 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
                     </td>
                     <td className={cn(CELL, 'font-medium')}>{row.name}</td>
                     <td className={CELL}>
-                      <span className="flex items-center gap-1.5 whitespace-nowrap">
+                      <span className="flex flex-col items-start gap-1 whitespace-nowrap">
                         {categoryLabel(row.category)}
                         {row.categoryBefore ? (
                           <Badge variant="warning">{CATEGORY_CHANGE_LABEL}</Badge>
