@@ -33,7 +33,15 @@ import { canOpenStep, StepNav } from '../slot-form-steps';
 import { groupByKstDate, startCandidates } from '../slot-time';
 import { STEP_ACTION_BAR_SCROLL, StepActionBar } from '../step-action-bar';
 import { createWindows } from './actions';
-import { dayCells, daySpans, rangesSummary, selectedRanges, spanLabel } from './window-cells';
+import {
+  CHOSEN_OUTSIDE_HOURS_MESSAGE,
+  chosenOutsideHours,
+  dayCells,
+  daySpans,
+  rangesSummary,
+  selectedRanges,
+  spanLabel,
+} from './window-cells';
 import { applyRateToAll, fittingMenuIds, prefillFromLast, windowDraftInput } from './window-draft';
 import {
   ConfirmStep,
@@ -114,6 +122,13 @@ function WindowFormBody({
     () => (dateKey ? dayCells(dateKey, businessHours, now, busyRanges) : []),
     [dateKey, businessHours, now, busyRanges],
   );
+  // 고른 시간이 영업시간 밖이 됐으면(시간을 고른 채 샵 정보에서 영업시간을 바꾸고 돌아온 때) 남은 시간만 올리거나 마감하지
+  // 않게 모두 비우고 다시 고르게 한다(#1034 원-5)
+  if (!saved && chosenOutsideHours(cells, selected)) {
+    setSelected(new Set());
+    setStep(1);
+    setMessage(CHOSEN_OUTSIDE_HOURS_MESSAGE);
+  }
   const ranges = useMemo(() => selectedRanges(cells, selected), [cells, selected]);
   const summary = rangesSummary(ranges, dateKey);
   const menuIds = fittingMenuIds(menus, chosen, ranges);
@@ -218,7 +233,10 @@ function WindowFormBody({
           selected={selected}
           summary={summary}
           onChooseDate={chooseDate}
-          onChangeSelected={setSelected}
+          onChangeSelected={(next) => {
+            setMessage(null);
+            setSelected(next);
+          }}
         />
       ) : null}
 
