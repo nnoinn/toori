@@ -131,7 +131,7 @@ test('전체 점검을 켜면 화면은 안내 한 장, API는 503이고, 운영
   await expect.poll(() => statusOf(page, '/home'), REFLECTED_WITHIN).toBe(503);
 
   // 열어 둔 화면은 점검이 시작해도 새로 읽지 않는다(적던 글이 사라지지 않게). 그 화면에서 [예약하기]를 누르면 프록시가 막고,
-  // 프록시가 보낸 점검 문구가 그대로 버튼 아래에 나온다(#1053, src/app/(customer)/maintenance-message.ts)
+  // 프록시가 보낸 점검 문구가 그대로 버튼 아래에 나온다(#1053, src/lib/maintenance-message.ts)
   await reserve.click();
   await expect(slotTab.getByText(FULL_MAINTENANCE_MESSAGE)).toBeVisible();
   await slotTab.close();
