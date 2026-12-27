@@ -31,9 +31,9 @@ import {
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
 
 /** 겹침을 보는 매물 상태(S-209). 마감·취소·완료는 같은 시간에 다시 올릴 수 있다 */
-const BLOCKING_STATUSES = ['scheduled', 'published', 'reserved'] as const;
+export const BLOCKING_STATUSES = ['scheduled', 'published', 'reserved'] as const;
 /** 겹침을 보는 시간대 매물 상태(#308, 마이그레이션 0011과 같다). 마감한 시간대는 같은 시간에 다시 올릴 수 있다 */
-const BLOCKING_WINDOW_STATUSES = ['scheduled', 'published'] as const;
+export const BLOCKING_WINDOW_STATUSES = ['scheduled', 'published'] as const;
 
 export const SLOT_DRAFT_ERRORS = {
   MENU_NOT_FOUND: '메뉴를 다시 골라 주세요',

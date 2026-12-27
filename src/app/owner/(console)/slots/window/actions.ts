@@ -14,13 +14,16 @@ import { createSlotWindows } from '@/server/slot-windows/actions';
 import type { SlotWindowResult } from '@/server/slot-windows/errors';
 import type { CreatedSlotWindow, CreateSlotWindowsInput } from '@/server/slot-windows/types';
 
+import { ALREADY_POSTED } from '../already-posted';
+import { areWindowsPosted } from '../already-posted-store';
 import { requireApprovedMember } from '../require-approved-member';
 import { MENU_CHANGED, type SeenMenu } from '../seen-menu';
 import { windowMenusChanged } from './window-menus-store';
 import { updateWindowRatesInDb } from './window-rates-store';
 
 /**
- * 시간대를 등록한다. 화면에서 본 서비스 값(seen)과 지금 메뉴가 다르면 저장하지 않고 무엇이 바뀌었는지 알린다(SLOT-20)
+ * 시간대를 등록한다. 화면에서 본 서비스 값(seen)과 지금 메뉴가 다르면 저장하지 않고 무엇이 바뀌었는지 알린다(SLOT-20).
+ * 같은 시간·같은 서비스의 시간대가 이미 있으면 다른 확인보다 먼저 ALREADY_POSTED로 답한다(답을 받지 못해 다시 누른 때, SLOT-21)
  */
 export async function createWindows(
   shopId: string,
@@ -30,9 +33,16 @@ export async function createWindows(
   const auth = await requireApprovedMember(shopId);
   if (!auth.ok) return auth;
 
-  const changed = await windowMenusChanged(getDb(), auth.data, input, seen);
+  const db = getDb();
+  const alreadyPosted = fail(ALREADY_POSTED.code, ALREADY_POSTED.message);
+  if (await areWindowsPosted(db, auth.data, input)) return alreadyPosted;
+  const changed = await windowMenusChanged(db, auth.data, input, seen);
   if (changed) return fail(MENU_CHANGED, changed);
-  return createSlotWindows(shopId, input);
+
+  const created = await createSlotWindows(shopId, input);
+  // 처음 누른 요청이 아직 저장하는 중에 다시 눌렀으면, 그 저장이 끝난 뒤 겹친다고 막힌다
+  const overlapped = !created.ok && created.error.code === 'WINDOW_OVERLAP';
+  return overlapped && (await areWindowsPosted(db, auth.data, input)) ? alreadyPosted : created;
 }
 
 /**

@@ -8,7 +8,8 @@
 // ②③④ 카드와 완료 카드는 window-steps.tsx, 계산은 window-draft.ts가 맡는다.
 // [등록하기]는 createWindows가 화면에서 본 서비스 값과 지금 메뉴를 비교한 뒤 강규민 createSlotWindows로 저장한다.
 // 서버가 시각·영업시간·겹침·메뉴·할인율을 다시 확인하고 할인가를 계산한다.
-// 화면을 연 사이 서비스의 정가·옵션 등이 바뀌었으면 한 번 멈춰서 알리고 지금 값을 다시 받는다. 한 번 더 누르면 그 값으로 저장된다(SLOT-20)
+// 화면을 연 사이 서비스의 정가·옵션 등이 바뀌었으면 한 번 멈춰서 알리고 지금 값을 다시 받는다. 한 번 더 누르면 그 값으로 저장된다(SLOT-20).
+// 올라갔는데 답을 받지 못해 다시 눌렀으면 "이미 올라간 매물이에요"와 대시보드로 가는 버튼을 보여 준다(SLOT-21)
 
 import { useMemo, useState, useTransition } from 'react';
 import { cn } from 'cn';
@@ -21,6 +22,7 @@ import { kstDateKey } from '@/lib/time';
 import { ADVANCE_LISTING_DAYS, type DiscountRate, PUBLISH_WINDOW_HOURS } from '@/server/policy';
 import type { LastWindowSettings } from '@/server/slot-windows/types';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../already-posted';
 import { weekdayOfKey } from '../calendar-days';
 import type { DesignerPick } from '../designer-filter';
 import { useFreshAfterLeave } from '../fresh-after-leave';
@@ -152,7 +154,14 @@ function WindowFormBody({
     if (!input) return;
     setMessage(null);
     startTransition(async () => {
-      const result = await createWindows(shopId, input, chosenMenus.map(seenMenu));
+      let result;
+      try {
+        result = await createWindows(shopId, input, chosenMenus.map(seenMenu));
+      } catch {
+        // 연결이 끊겼다. 서버에서는 저장됐을 수도 있다. 고른 값은 그대로 두고 다시 누르게 한다(SLOT-21)
+        setMessage(RESULT_UNKNOWN_MESSAGE);
+        return;
+      }
       if (!result.ok) {
         setMessage(result.error.message);
         // 지금 값을 받을 때까지 버튼이 잠겨서, 한 번 더 누르면 보이는 값으로 저장된다

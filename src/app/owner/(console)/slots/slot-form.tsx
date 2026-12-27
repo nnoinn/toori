@@ -5,6 +5,7 @@
 // 매물 수정(O10, S-206)도 이 화면을 쓴다(edit). 지금 값을 채워서 열고(서버 확인이 되면 ③부터, #23 B2),
 // 고치는 매물 자신은 겹침으로 보지 않는다. 화면을 연 사이 다른 사람이 고쳤으면 저장하지 않고 [새로 보기]로 지금 값을 다시 채운다(SLOT-19).
 // 화면을 연 사이 메뉴의 정가·옵션 등이 바뀌었으면 한 번 멈춰서 알리고 지금 값을 다시 받는다. 한 번 더 누르면 그 값으로 저장된다(SLOT-20).
+// 올라갔는데 답을 받지 못해 다시 눌렀으면 "이미 올라간 매물이에요"와 대시보드로 가는 버튼을 보여 준다(SLOT-21).
 // 새로 올릴 때는 맨 위 "지난 매물로 빠르게 올리기"(S-207 매물 복제)를 누르면 ①③ 값을 채우고 ② 시간부터 연다.
 // 주간 권유 알림으로 열면(S-411) 그 위 "이번 주 권하는 매물"의 첫 권유를 ①②③ 다 채운 채로 ③부터 연다.
 // 다른 권유를 누르면 그 값으로 바꾸고 서버가 ①②를 확인한 뒤 ③을 연다. 권유 목록은 화면을 열 때 받은 것을 그대로 쓴다
@@ -27,6 +28,7 @@ import { previewSettlement } from '@/server/settlements';
 
 import { EDITED_BY_OTHER } from '../edited-by-other';
 import { checkSlotEdit, updateSlot } from './actions';
+import { RESULT_UNKNOWN_MESSAGE } from './already-posted';
 import type { DesignerPick } from './designer-filter';
 import { useFreshAfterLeave } from './fresh-after-leave';
 import { checkSlotDraft, createSlot } from './new/actions';
@@ -259,9 +261,15 @@ function SlotFormBody({
   function confirmTime(draft: { menuId: string; startAt: string }) {
     setMessage(null);
     startTransition(async () => {
-      const result = edit
-        ? await checkSlotEdit(shopId, edit.slotId, draft)
-        : await checkSlotDraft(shopId, draft);
+      let result;
+      try {
+        result = edit
+          ? await checkSlotEdit(shopId, edit.slotId, draft)
+          : await checkSlotDraft(shopId, draft);
+      } catch {
+        setMessage(RESULT_UNKNOWN_MESSAGE);
+        return;
+      }
       if (!result.ok) {
         setMessage(result.error.message);
         return;
@@ -282,9 +290,16 @@ function SlotFormBody({
         newCustomerOnly,
         seen: seenMenu(menu),
       };
-      const result = edit
-        ? await updateSlot(shopId, edit.slotId, { ...input, opened })
-        : await createSlot(shopId, input);
+      let result;
+      try {
+        result = edit
+          ? await updateSlot(shopId, edit.slotId, { ...input, opened })
+          : await createSlot(shopId, input);
+      } catch {
+        // 연결이 끊겼다. 서버에서는 저장됐을 수도 있다. 고른 값은 그대로 두고 다시 누르게 한다(SLOT-21)
+        setMessage(RESULT_UNKNOWN_MESSAGE);
+        return;
+      }
       if (!result.ok) {
         setMessage(result.error.message);
         // 메뉴가 바뀌었으면 지금 값을 받아 보여 준다. 받을 때까지 버튼이 잠겨서, 한 번 더 누르면 보이는 값으로 저장된다
