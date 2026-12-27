@@ -1,5 +1,5 @@
 // 문의하기 (C-109·S-413, 연결 31 #719). 권한(세션 계정), 입력 검사, 사진 경로(내 폴더·실제 파일·한 번만), 관련 예약(내 것만),
-// 저장 오류, 사진 업로드 주소(계정 폴더)를 본다. DB와 Storage는 가짜로 바꿔서 DB 없이 돈다. 남의 예약·남의 문의는 store.db.test.ts가 본다.
+// 똑같은 문의를 다시 보낸 때(앞의 문의를 돌려줌), 저장 오류, 저장 뒤 새로 읽기, 사진 업로드 주소(계정 폴더)를 본다. DB와 Storage는 가짜로 바꿔서 DB 없이 돈다. 남의 예약·남의 문의는 store.db.test.ts가 본다.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,17 +24,27 @@ const state = vi.hoisted(() => ({
   reservation: null as unknown,
   stored: [] as string[],
   attached: [] as string[],
+  resent: null as unknown,
   throwOnInsert: false,
   calls: [] as [string, unknown][],
 }));
 
-vi.mock('@/db', () => ({ getDb: () => 'db' }));
+vi.mock('@/db', () => ({
+  getDb: () => ({ transaction: (run: (tx: string) => Promise<unknown>) => run('tx') }),
+}));
 vi.mock('next/cache', () => ({ refresh: () => state.calls.push(['refresh', null]) }));
 vi.mock('./sender', () => ({ requireInquirySender: async () => state.auth }));
 vi.mock('./store', () => ({
   readSenderReservation: async (_db: unknown, input: unknown) => {
     state.calls.push(['reservation', input]);
     return state.reservation;
+  },
+  lockInquirySender: async (_tx: unknown, sender: unknown) => {
+    state.calls.push(['lock', sender]);
+  },
+  findResentInquiry: async (_tx: unknown, draft: unknown) => {
+    state.calls.push(['resent', draft]);
+    return state.resent;
   },
   readStoredInquiryPhotos: async (_db: unknown, paths: string[]) => {
     state.calls.push(['stored', paths]);
@@ -70,6 +80,15 @@ const INPUT = {
   customerId: OTHER_ID,
 };
 
+/** INPUT을 다듬은 것. 똑같은 문의를 찾을 때와 저장할 때 같은 값을 쓴다 */
+const DRAFT = {
+  sender: CUSTOMER,
+  category: 'booking_payment',
+  body: '환불이 언제 들어오나요?',
+  photoPaths: [photo(FILE_A), photo(FILE_B)],
+  reservationId: RESERVATION_ID,
+};
+
 const names = () => state.calls.map(([name]) => name);
 
 beforeEach(() => {
@@ -77,6 +96,7 @@ beforeEach(() => {
   state.reservation = { id: RESERVATION_ID, shopName: '샵', startAt: CREATED_AT, menuName: '커트' };
   state.stored = [photo(FILE_A), photo(FILE_B)];
   state.attached = [];
+  state.resent = null;
   state.throwOnInsert = false;
   state.calls = [];
 });
@@ -121,27 +141,31 @@ describe('문의 사진 올리기 주소', () => {
 });
 
 describe('문의 보내기', () => {
-  it('세션 계정으로 다듬은 내용·사진·관련 예약을 저장한다(입력의 계정 id는 쓰지 않는다)', async () => {
+  it('세션 계정으로 다듬은 내용·사진·관련 예약을 저장한다(입력의 계정 id는 쓰지 않는다). 저장하면 화면을 새로 읽게 한다', async () => {
     expect(await submitInquiry(INPUT)).toEqual({
       ok: true,
       data: { inquiryId: INQUIRY_ID, createdAt: CREATED_AT },
     });
     expect(state.calls).toEqual([
       ['reservation', { sender: CUSTOMER, reservationId: RESERVATION_ID }],
+      ['lock', CUSTOMER],
+      ['resent', DRAFT],
       ['stored', [photo(FILE_A), photo(FILE_B)]],
       ['attached', [photo(FILE_A), photo(FILE_B)]],
-      [
-        'insert',
-        {
-          sender: CUSTOMER,
-          category: 'booking_payment',
-          body: '환불이 언제 들어오나요?',
-          photoPaths: [photo(FILE_A), photo(FILE_B)],
-          reservationId: RESERVATION_ID,
-        },
-      ],
+      ['insert', DRAFT],
       ['refresh', null],
     ]);
+  });
+
+  it('똑같은 문의를 다시 보내면 새로 만들지 않고 앞의 문의를 돌려준다. 사진이 앞의 문의에 이미 붙어 있어도 된다(#1127)', async () => {
+    state.resent = { id: OTHER_ID, createdAt: CREATED_AT };
+    state.attached = [photo(FILE_A), photo(FILE_B)];
+    expect(await submitInquiry(INPUT)).toEqual({
+      ok: true,
+      data: { inquiryId: OTHER_ID, createdAt: CREATED_AT },
+    });
+    // 답을 못 받은 앞의 보내기는 목록을 새로 읽지 못했으므로 이때도 새로 읽는다
+    expect(names()).toEqual(['reservation', 'lock', 'resent', 'refresh']);
   });
 
   it('사진·관련 예약 없이도 보낸다(원장님은 원장님 유형)', async () => {
@@ -149,17 +173,17 @@ describe('문의 보내기', () => {
     expect(
       await submitInquiry({ account: 'owner', category: 'listing', body: '매물이 안 올라가요' }),
     ).toMatchObject({ ok: true });
+    const draft = {
+      sender: OWNER,
+      category: 'listing',
+      body: '매물이 안 올라가요',
+      photoPaths: [],
+      reservationId: null,
+    };
     expect(state.calls).toEqual([
-      [
-        'insert',
-        {
-          sender: OWNER,
-          category: 'listing',
-          body: '매물이 안 올라가요',
-          photoPaths: [],
-          reservationId: null,
-        },
-      ],
+      ['lock', OWNER],
+      ['resent', draft],
+      ['insert', draft],
       ['refresh', null],
     ]);
   });
@@ -228,6 +252,7 @@ describe('문의 보내기', () => {
     state.attached = [photo(FILE_B)];
     expect(await submitInquiry(INPUT)).toMatchObject({ error: { code: 'INVALID_PATH' } });
     expect(names()).not.toContain('insert');
+    expect(names()).not.toContain('refresh');
   });
 
   it('관련 예약이 id 모양이 아니면 DB를 부르지 않고, 없거나 남의 예약이면 저장하지 않고 RESERVATION_NOT_FOUND', async () => {
@@ -248,5 +273,6 @@ describe('문의 보내기', () => {
       ok: false,
       error: { code: 'SAVE_FAILED', message: '문의를 보내지 못했어요. 잠시 후 다시 시도해 주세요' },
     });
+    expect(names()).not.toContain('refresh');
   });
 });

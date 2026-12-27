@@ -28,7 +28,10 @@ import { INQUIRY_INPUT_MESSAGES, inquiryFail, type InquiryResult } from './error
 import { checkInquiryInput } from './rules';
 import { type InquirySender, requireInquirySender } from './sender';
 import {
+  findResentInquiry,
+  type InquiryDraft,
   insertInquiry,
+  lockInquirySender,
   readAttachedInquiryPhotos,
   readSenderReservation,
   readStoredInquiryPhotos,
@@ -64,6 +67,7 @@ export async function createInquiryPhotoUploadUrl(input: FileInput): Promise<Res
  * 실패: ACCOUNT_CHANGED(account와 지금 로그인한 계정이 다름. 쓰는 동안 다른 탭에서 계정을 바꾸면, #719),
  * INVALID_INPUT(유형·내용·사진 수), INVALID_PATH(내 폴더가 아니거나 파일이 없거나 겹치거나 이미 다른 문의에 붙음),
  * RESERVATION_NOT_FOUND(없는 예약, 남의 예약·남의 샵 예약), SAVE_FAILED. 로그인 실패는 그대로.
+ * 답을 못 받아 똑같은 문의를 다시 보내면(INQUIRY_RESEND_MINUTES 안) 새로 만들지 않고 앞의 문의를 성공으로 돌려준다(#1127).
  * 저장하면 refresh()를 불러서, 뒤로 갔을 때 보내기 전에 열어 본 내 문의 목록이 그대로 나오지 않게 한다(#1127)
  */
 export async function submitInquiry(input: {
@@ -100,32 +104,38 @@ export async function submitInquiry(input: {
     reservationId = id.data;
   }
 
-  let saved: { id: string; createdAt: Date };
+  const draft: InquiryDraft = {
+    sender,
+    category: checked.data.category,
+    body: checked.data.body,
+    photoPaths,
+    reservationId,
+  };
+  let saved: { id: string; createdAt: Date } | null;
   try {
     const db = getDb();
     if (reservationId !== null && !(await readSenderReservation(db, { sender, reservationId }))) {
       return inquiryFail('RESERVATION_NOT_FOUND');
     }
-    if (photoPaths.length > 0) {
-      const [stored, attached] = await Promise.all([
-        readStoredInquiryPhotos(db, photoPaths),
-        readAttachedInquiryPhotos(db, photoPaths),
-      ]);
-      if (photoPaths.some((path) => !stored.has(path) || attached.has(path))) {
-        return inquiryFail('INVALID_PATH');
+    saved = await db.transaction(async (tx) => {
+      await lockInquirySender(tx, sender);
+      // 사진보다 먼저 본다. 다시 보낸 문의의 사진은 앞의 문의에 이미 붙어 있다
+      const resent = await findResentInquiry(tx, draft);
+      if (resent) return resent;
+      if (photoPaths.length > 0) {
+        const [stored, attached] = await Promise.all([
+          readStoredInquiryPhotos(tx, photoPaths),
+          readAttachedInquiryPhotos(tx, photoPaths),
+        ]);
+        if (photoPaths.some((path) => !stored.has(path) || attached.has(path))) return null;
       }
-    }
-    saved = await insertInquiry(db, {
-      sender,
-      category: checked.data.category,
-      body: checked.data.body,
-      photoPaths,
-      reservationId,
+      return insertInquiry(tx, draft);
     });
   } catch (error) {
     console.error('[inquiries] 문의를 저장하지 못했어요:', error);
     return inquiryFail('SAVE_FAILED');
   }
+  if (!saved) return inquiryFail('INVALID_PATH');
   refresh();
   return { ok: true, data: { inquiryId: saved.id, createdAt: saved.createdAt } };
 }
