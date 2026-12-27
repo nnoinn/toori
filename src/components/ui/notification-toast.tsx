@@ -8,9 +8,7 @@ import { listMyNotificationsSince } from '@/server/notifications/inbox';
 import {
   type MyNotification,
   NOTIFICATIONS_CHANGED_EVENT,
-  NOTIFICATIONS_CHECKED_EVENT,
   type NotificationAccount,
-  type NotificationsChecked,
 } from '@/server/notifications/inbox-types';
 import { NOTIFICATION_CHECK_SECONDS, NOTIFICATION_TOAST_SECONDS } from '@/server/policy';
 
@@ -22,6 +20,7 @@ import {
   rememberSeen,
   toastedPush,
 } from './notification-toast-rules';
+import { announceChecked } from './refresh-watch';
 
 // 화면 안내 (#371, 11/13 nnoinn). 고객·원장님 화면 틀이 한 번 둔다(예: 고객은 src/app/(customer)/layout.tsx).
 // 이미 본 알림 id는 이 탭에서만 기억한다(sessionStorage). 새로 고침해도 같은 알림이 다시 뜨지 않게 하려는 것이라 못 읽어도 동작한다.
@@ -98,11 +97,7 @@ export function NotificationToaster({
         const fresh = pickToastItems(result.data.items, new Set(seen), result.data.serverNow);
         writeSeen(account, rememberSeen(seen, result.data.items));
         // 열어 둔 화면(AutoRefresh)이 이 답에 맞춰 새로 읽을지 정한다
-        window.dispatchEvent(
-          new CustomEvent<NotificationsChecked>(NOTIFICATIONS_CHECKED_EVENT, {
-            detail: { fresh: fresh.length },
-          }),
-        );
+        announceChecked(fresh.length);
         if (fresh.length === 0) return fresh;
         for (const item of fresh) toasted.current.add(item.id);
         setShown({ item: fresh[0], more: fresh.length - 1 });

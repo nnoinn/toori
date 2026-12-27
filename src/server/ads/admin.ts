@@ -2,7 +2,7 @@
 
 // 운영자 광고 관리 (A-110 ②, 3단계 3-B). 운영자 화면 /admin/ads에서 부른다. 운영자만(requireAdmin).
 // 그림은 서버가 만든 경로(ad-images/ads/무작위.jpg·png·webp)의 서명 주소로 화면이 바로 올리고, 저장할 때 경로 모양과
-// 버킷에 실제로 있는지 본다. 광고는 지우지 않고 끈다. 등록·고치기·켜고 끄기는 같은 트랜잭션에서 운영자 처리 기록을 남긴다
+// 버킷에 실제로 있는지 본다. 보이는 그림과 원래 그림을 따로 올리고, 원래 그림에서 고른 영역도 남긴다(#1078). 광고는 지우지 않고 끈다. 등록·고치기·켜고 끄기는 같은 트랜잭션에서 운영자 처리 기록을 남긴다
 // (ad.create·ad.update·ad.enable·ad.disable).
 
 import { z } from 'zod';
@@ -13,12 +13,7 @@ import { getRequestNow } from '@/lib/request-time';
 import { recordAdminAction } from '@/server/admin/action-store';
 import { requireAdmin } from '@/server/auth';
 import { UPLOAD_ALLOWED_TYPES } from '@/server/policy';
-import {
-  isAdImagePath,
-  newAdImagePath,
-  STORAGE_BUCKETS,
-  STORAGE_ERRORS,
-} from '@/server/storage/paths';
+import { newAdImagePath, STORAGE_BUCKETS, STORAGE_ERRORS } from '@/server/storage/paths';
 import {
   checkFile,
   type FileInput,
@@ -27,11 +22,11 @@ import {
 } from '@/server/storage/signed-upload';
 
 import { AD_INPUT_MESSAGES, AD_PLACEMENT_LABELS } from './admin-labels';
-import { type AdFields, checkAdInput } from './admin-rules';
+import { type AdCurrentImages, type AdFields, checkAdInput } from './admin-rules';
 import {
   insertAdRow,
   isAdImageStored,
-  readAdImagePath,
+  readAdImages,
   updateAdEnabled,
   updateAdRow,
 } from './admin-store';
@@ -43,6 +38,20 @@ const AD_NOT_FOUND = '광고를 찾을 수 없어요. 목록을 새로 고쳐 �
 
 function adMemo(fields: AdFields): string {
   return `${AD_PLACEMENT_LABELS[fields.placement]}: ${fields.title}`;
+}
+
+/** 새로 올린 그림(보이는 그림, 원래 그림)이 모두 버킷에 있는지. 고치기 전부터 쓰던 경로는 묻지 않는다 */
+async function areNewImagesStored(
+  db: ReturnType<typeof getDb>,
+  fields: AdFields,
+  current: AdCurrentImages | null,
+): Promise<boolean> {
+  const kept = [current?.imagePath, current?.imageSourcePath];
+  for (const path of [fields.imagePath, fields.imageSourcePath]) {
+    if (path === null || kept.includes(path)) continue;
+    if (!(await isAdImageStored(db, path))) return false;
+  }
+  return true;
 }
 
 /**
@@ -64,11 +73,11 @@ export async function createAdImageUploadUrl(input: FileInput): Promise<Result<S
 export async function createAd(input: Record<string, unknown>): Promise<Result<{ adId: string }>> {
   const auth = await requireAdmin();
   if (!auth.ok) return auth;
-  const checked = checkAdInput(input, isAdImagePath);
+  const checked = checkAdInput(input, null);
   if (!checked.ok) return fail('INVALID_INPUT', AD_INPUT_MESSAGES[checked.problem]);
   const fields = checked.data;
   const db = getDb();
-  if (!(await isAdImageStored(db, fields.imagePath))) {
+  if (!(await areNewImagesStored(db, fields, null))) {
     return fail('INVALID_PATH', STORAGE_ERRORS.INVALID_PATH);
   }
   const adId = await db.transaction(async (tx) => {
@@ -86,7 +95,7 @@ export async function createAd(input: Record<string, unknown>): Promise<Result<{
 }
 
 /**
- * 광고를 고친다(켜짐은 바꾸지 않는다. 켜고 끄기는 setAdEnabled). 그림을 바꾸지 않았으면 원래 경로를 그대로 보낸다(시드 광고처럼 서버가 만든 모양이 아닌 경로도 그대로 둘 수 있다).
+ * 광고를 고친다(켜짐은 바꾸지 않는다. 켜고 끄기는 setAdEnabled). 그림을 바꾸지 않았으면 원래 값을 그대로 보낸다(시드 광고처럼 서버가 만든 모양이 아닌 경로도 그대로 둘 수 있다).
  * 실패: AD_NOT_FOUND, INVALID_INPUT, INVALID_PATH, 운영자 확인 실패는 그대로
  */
 export async function updateAd(
@@ -98,12 +107,12 @@ export async function updateAd(
   if (!id.success) return fail('AD_NOT_FOUND', AD_NOT_FOUND);
   const adId = id.data;
   const db = getDb();
-  const currentPath = await readAdImagePath(db, adId);
-  if (currentPath === null) return fail('AD_NOT_FOUND', AD_NOT_FOUND);
-  const checked = checkAdInput(input, (path) => path === currentPath || isAdImagePath(path));
+  const current = await readAdImages(db, adId);
+  if (current === null) return fail('AD_NOT_FOUND', AD_NOT_FOUND);
+  const checked = checkAdInput(input, current);
   if (!checked.ok) return fail('INVALID_INPUT', AD_INPUT_MESSAGES[checked.problem]);
   const fields = checked.data;
-  if (fields.imagePath !== currentPath && !(await isAdImageStored(db, fields.imagePath))) {
+  if (!(await areNewImagesStored(db, fields, current))) {
     return fail('INVALID_PATH', STORAGE_ERRORS.INVALID_PATH);
   }
   const now = await getRequestNow();

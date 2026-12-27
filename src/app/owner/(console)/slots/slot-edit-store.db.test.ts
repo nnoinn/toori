@@ -21,6 +21,8 @@ import {
   type TestTx,
   withRollback,
 } from '../../../../../tests/db/test-db';
+import { EDITED_BY_OTHER } from '../edited-by-other';
+import { openedValues } from './slot-edit';
 import { closeSlotInDb, updateSlotInDb } from './slot-edit-store';
 
 afterAll(closeTestDb);
@@ -169,6 +171,7 @@ describeDb('매물 수정 (실제 DB)', () => {
           startAt: at('10:30').toISOString(),
           discountRate: 30,
           newCustomerOnly: true,
+          opened: openedValues(slot),
         },
         now,
       );
@@ -219,6 +222,7 @@ describeDb('매물 수정 (실제 DB)', () => {
           startAt: at('14:00').toISOString(),
           discountRate: 20,
           newCustomerOnly: false,
+          opened: openedValues(slot),
         },
         now,
       );
@@ -249,7 +253,13 @@ describeDb('매물 수정 (실제 DB)', () => {
         tx,
         ownerScope(shop.shopId),
         slot.id,
-        { menuId: shop.menuId, startAt, discountRate: 20, newCustomerOnly: false },
+        {
+          menuId: shop.menuId,
+          startAt,
+          discountRate: 20,
+          newCustomerOnly: false,
+          opened: openedValues(slot),
+        },
         now,
       );
       const publishAt = new Date('2026-11-03T14:00:00+09:00');
@@ -278,6 +288,7 @@ describeDb('매물 수정 (실제 DB)', () => {
           startAt: '2026-11-05T05:00:00.000Z',
           discountRate: 20,
           newCustomerOnly: false,
+          opened: openedValues(slot),
         },
         now,
       );
@@ -301,7 +312,13 @@ describeDb('매물 수정 (실제 DB)', () => {
           tx,
           ownerScope(shop.shopId),
           slot.id,
-          { menuId: shop.menuId, startAt, discountRate, newCustomerOnly: false },
+          {
+            menuId: shop.menuId,
+            startAt,
+            discountRate,
+            newCustomerOnly: false,
+            opened: openedValues(slot),
+          },
           now,
         );
 
@@ -316,6 +333,60 @@ describeDb('매물 수정 (실제 DB)', () => {
         error: { code: 'INVALID_DISCOUNT_RATE' },
       });
       expect(await slotRow(tx, slot.id)).toMatchObject({ startAt: at('10:00'), discountRate: 30 });
+    });
+  });
+
+  it('화면을 연 사이 다른 사람이 고쳤으면 저장하지 않고 먼저 고친 값을 남긴다. 손님이 홀딩했다가 놓은 것만으로는 막히지 않는다 (SLOT-19)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const customer = await createTestCustomer(tx);
+      const [slot] = await tx
+        .insert(slots)
+        .values(testSlot(shop, '10:00', '11:00'))
+        .returning();
+      const opened = openedValues(slot);
+      const update = (change: Partial<typeof opened>, from = opened) =>
+        updateSlotInDb(
+          tx,
+          ownerScope(shop.shopId),
+          slot.id,
+          { ...from, ...change, opened: from },
+          now,
+        );
+
+      // 손님이 홀딩했다가 놓으면 고친 시각만 바뀐다
+      await tx
+        .update(slots)
+        .set({ holdCustomerId: customer.customerId, holdExpiresAt: at('09:00') })
+        .where(eq(slots.id, slot.id));
+      await tx
+        .update(slots)
+        .set({ holdCustomerId: null, holdExpiresAt: null })
+        .where(eq(slots.id, slot.id));
+
+      // 먼저 저장한 사람은 시각을 12:00으로 옮긴다
+      const moved = { startAt: at('12:00').toISOString() };
+      expect(await update(moved)).toMatchObject({ ok: true, data: { changed: ['startAt'] } });
+      const saved = await slotRow(tx, slot.id);
+
+      // 같은 때 화면을 연 다른 사람이 할인율만 바꿔 저장한다
+      expect(await update({ discountRate: 50 })).toEqual({ ok: false, error: EDITED_BY_OTHER });
+      // 10:00에 다른 매물이 생겨서 겹쳐도, 겹친다가 아니라 다른 사람이 바꿨다고 알려 준다
+      const [other] = await tx
+        .insert(slots)
+        .values(testSlot(shop, '10:00', '11:00'))
+        .returning();
+      expect(await update({ discountRate: 50 })).toEqual({ ok: false, error: EDITED_BY_OTHER });
+      expect(await slotRow(tx, slot.id)).toEqual(saved);
+      expect(await slotRow(tx, other.id)).toEqual(other);
+
+      // 답을 받지 못해 같은 값으로 다시 누른 사람은 막히지 않고, 새로 보고 고치면 저장된다
+      expect(await update(moved)).toMatchObject({ ok: true, data: { changed: [] } });
+      expect(await update({ discountRate: 50 }, openedValues(saved))).toMatchObject({
+        ok: true,
+        data: { changed: ['discountRate'] },
+      });
+      expect(await slotRow(tx, slot.id)).toMatchObject({ startAt: at('12:00'), discountRate: 50 });
     });
   });
 

@@ -1,4 +1,4 @@
-// 광고 테이블 (docs/schema-v1.md 7장, A-110, #720 12/4 nnoinn 승인, 0032).
+// 광고 테이블 (docs/schema-v1.md 7장, A-110, #720 12/4 nnoinn 승인, 0032 · 원래 그림과 고른 영역 #1078 12/25, 0046).
 // 운영자가 광고 그림·제목·주소·기간을 넣고 켜고 끈다. 그림은 공개 버킷 ad-images(누구나 보는 그림, (가))에 둔다.
 
 import { sql } from 'drizzle-orm';
@@ -8,6 +8,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -28,6 +29,9 @@ export const AD_PLACEMENTS = {
 } as const satisfies Record<AccountType, readonly string[]>;
 export type AdPlacement = (typeof AD_PLACEMENTS)[AccountType][number];
 
+/** 원래 그림에서 고른 영역(#1078). 원래 그림에 대한 퍼센트(0~100)이고, 영역 고르기 부품(react-image-crop)의 PercentCrop과 같은 칸이다 */
+export type AdImageCrop = { x: number; y: number; width: number; height: number };
+
 /**
  * 광고 (A-110). starts_at부터 ends_at 전까지, 켜 둔(enabled) 광고만 그 자리에 sort_order 순으로 보인다.
  * 주소가 https인지, 그림 경로가 ad-images 버킷 것인지는 저장 함수가 본다. 지우지 않고 끈다.
@@ -43,6 +47,10 @@ export const ads = pgTable(
     placement: text().notNull(),
     // 그림 경로(배너는 3:1, 목록 사이 카드는 정사각형). 공개 버킷 ad-images 안
     imagePath: text().notNull(),
+    // 원래 그림(브라우저에서 다시 그려 줄인 것)의 경로와 고른 영역(#1078). 손님에게는 image_path만 보인다.
+    // 둘은 같이 비거나 같이 찬다. 예전 광고는 비어 있고, 고칠 때 지금 그림에서 시작한다. 경로와 숫자 범위는 저장 함수가 본다
+    imageSourcePath: text(),
+    imageCrop: jsonb().$type<AdImageCrop>(),
     // 제목. 그림 대체 글로도 쓴다
     title: text().notNull(),
     // 설명 한 줄(선택). 목록 사이 카드가 제목 아래에 쓴다(#751). 배너 자리는 그림만이라 쓰지 않는다. 길이는 저장 함수가 본다
@@ -78,6 +86,8 @@ export const ads = pgTable(
     // 설명은 비우면 null이고 빈칸만인 글은 받지 않는다
     check('ads_description_check', sql`${t.description} is null or btrim(${t.description}) <> ''`),
     check('ads_period_check', sql`${t.endsAt} > ${t.startsAt}`),
+    // 원래 그림과 고른 영역은 같이 비거나 같이 찬다
+    check('ads_image_source_check', sql`(${t.imageSourcePath} is null) = (${t.imageCrop} is null)`),
     // 지금 보일 광고(대상·자리마다 켠 것, 시작한 것)
     index('ads_live_idx').on(t.audience, t.placement, t.enabled, t.startsAt),
   ],

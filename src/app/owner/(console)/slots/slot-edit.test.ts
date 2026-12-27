@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { canEditSlot, type SlotHoldInput } from '@/features/slot-status/slot-status';
 import { SLOT_STATUS_CASES } from '@/features/slot-status/slot-status-cases';
 
-import { editStartWindow, slotEditProblem } from './slot-edit';
+import { editStartWindow, openedValues, slotEditedByOther, slotEditProblem } from './slot-edit';
 
 const noHold: SlotHoldInput = { holdCustomerId: null, holdExpiresAt: null };
 const heldUntil = (now: Date, deltaMs: number): SlotHoldInput => ({
@@ -66,5 +66,45 @@ describe('고칠 때 고를 수 있는 시작 시각 범위 (S-205, 11/9)', () =
         now,
       ),
     ).toBe('published');
+  });
+});
+
+describe('화면을 연 사이 다른 사람이 고쳤는지 (SLOT-19, #1034 원-3)', () => {
+  const MENU = '00000000-0000-4000-8000-000000000001';
+  const OTHER_MENU = '00000000-0000-4000-8000-000000000002';
+  const slot = {
+    menuId: MENU,
+    startAt: new Date('2026-11-01T10:00:00+09:00'),
+    discountRate: 20,
+    newCustomerOnly: false,
+  };
+  const opened = openedValues(slot);
+  /** 할인율만 30%로 바꿔 저장한다 */
+  const save = { ...opened, discountRate: 30, opened };
+
+  it('메뉴·시작 시각·할인율·신규 고객 전용 중 하나라도 연 때와 다르면 다른 사람이 고친 것이다', () => {
+    expect(slotEditedByOther(slot, save)).toBe(false);
+    for (const changed of [
+      { menuId: OTHER_MENU },
+      { startAt: new Date('2026-11-01T11:00:00+09:00') },
+      { discountRate: 50 },
+      { newCustomerOnly: true },
+    ]) {
+      expect(slotEditedByOther({ ...slot, ...changed }, save), JSON.stringify(changed)).toBe(true);
+    }
+  });
+
+  it('지금 값이 저장하려는 값과 이미 같으면 막지 않는다(저장됐는데 답을 받지 못해 다시 누른 때)', () => {
+    expect(slotEditedByOther({ ...slot, discountRate: 30 }, save)).toBe(false);
+  });
+
+  it('같은 시각이면 적은 모양이 달라도 같은 값이다', () => {
+    const sameTime = { ...opened, startAt: '2026-11-01T10:00:00+09:00' };
+    expect(slotEditedByOther(slot, { ...save, opened: sameTime })).toBe(false);
+  });
+
+  it('연 때의 값을 보내지 않으면 저장하지 않게 고친 것으로 본다', () => {
+    expect(slotEditedByOther(slot, { ...opened, discountRate: 30 })).toBe(true);
+    expect(slotEditedByOther(slot, { ...save, opened: { menuId: MENU } })).toBe(true);
   });
 });

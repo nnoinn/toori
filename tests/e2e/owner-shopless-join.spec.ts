@@ -67,6 +67,21 @@ test('샵이 없는 계정이 [내 샵 입점 신청하기]를 누르면 이름�
   await expect(name).not.toHaveAttribute('aria-invalid', 'true');
   await expect(phone).not.toHaveAttribute('aria-invalid', 'true');
 
+  // 3-1. 연결이 끊긴 채 등록증을 고르면 그 칸에 안내하고, 올리는 중에서 멈추지 않는다(ERR-05)
+  await context.setOffline(true);
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'e2e.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4'),
+  });
+  await expect(
+    page.getByText('결과를 받지 못했어요. 연결을 확인하고 다시 눌러 주세요'),
+  ).toBeVisible();
+  // 버튼의 화면 읽기용 이름은 옆 제목(사업자등록증)이라 버튼 글자로 찾는다
+  await expect(page.getByRole('button').filter({ hasText: '파일 올리기' })).toBeEnabled();
+  await expect(name).toHaveValue(NAME);
+  await context.setOffline(false);
+
   // 4. [←]는 샵이 없는 화면으로 돌아가고, 되살리기 화면을 열어도 샵이 없는 화면으로 온다(되살릴 계정이 없다)
   await page.getByRole('button', { name: '뒤로' }).click();
   await expect(page).toHaveURL(/\/owner\/start$/);

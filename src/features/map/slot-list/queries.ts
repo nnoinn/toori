@@ -3,7 +3,7 @@
 // 조건 네 가지를 꼭 같이 넣는다:
 //   승인 샵(customerVisibleShop, #50) · 게시중(slotStatusIs, 연결 #16) · 신규 고객 전용(newCustomerOnlyVisible, #49)
 //   · 시간대 안에서 만든 매물이 아님(notWindowSlot, #308. 그 매물은 시간대 카드로만 보인다)
-// 시간대 매물(#308)은 강규민님 listSlotWindows로 받아 같은 정렬로 섞는다(merge.ts). 지도 핀·매물 수에는 시간대를 1개씩 더한다.
+// 시간대 매물(#308)은 강규민님 listSlotWindows로 받아 같은 정렬로 섞는다(merge.ts). 지도의 핀·묶음과 매물 수에는 시간대를 1개씩 더한다.
 // select…는 DB를 받아서 테스트(withRollback)에서도 같은 조회를 쓸 수 있게 했다.
 
 import 'server-only';
@@ -38,8 +38,10 @@ import { listSlotWindows, notWindowSlot, type SlotWindowCard } from '@/server/sl
 import { sameTimeHeldSql } from '@/server/slots/same-time';
 
 import { EMPTY_FILTERS, type HomeFilters } from '../filters';
+import { MAP_PIN_LIMIT, mapStage } from '../map-config';
+import { sumAreas } from '../region-groups';
 import { containsPattern, SEARCH_SPACES, type SearchKeyword, searchTerms } from '../search';
-import type { LatLng, MapBounds, MapShop } from '../types';
+import type { LatLng, MapArea, MapBounds, MapMarks, MapShop } from '../types';
 import { slotBadges } from './badges';
 import { encodeCursor, SLOT_PAGE_SIZE, type SlotCursor } from './cursor';
 import { keepDesignerWindows } from './designer-windows';
@@ -49,9 +51,6 @@ import type { SlotSort } from './sort';
 import type { ListItem, SlotListItem, SlotListPage, WindowListItem } from './types';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
-
-/** 지도에 한 번에 찍는 샵 수 상한. 넓게 축소해도 응답이 너무 커지지 않게 한다 */
-export const MAP_SHOP_LIMIT = 300;
 
 /** 매물을 찾는 범위: 지도 영역, 시·군·구(지도 없는 매물 목록), 그 고객의 팔로우한 샵(#215, C-209) */
 export type SlotArea = { bounds: MapBounds } | { sigunguCode: string } | { favoritesOf: string };
@@ -76,10 +75,18 @@ export type HomeSlotQuery = {
 
 const float = (value: number) => sql`${value}::float8`;
 
-/** 샵 위치가 지도 영역 안 */
+/**
+ * 샵 위치가 지도 영역 안. 정확한 판단은 뒤의 ST_Intersects가 하고, 앞의 &&는 위치 색인(shops_location_idx)으로 둘레의 샵만 먼저 고른다.
+ * 뒤의 것만 있으면 색인을 쓰지 못해 샵 표를 모두 읽는다
+ */
 function inBounds({ sw, ne }: MapBounds): SQL {
-  return sql`ST_Intersects(${shops.location}::geometry, ST_MakeEnvelope(${float(sw.lng)}, ${float(sw.lat)}, ${float(ne.lng)}, ${float(ne.lat)}, 4326))`;
+  const area = sql`ST_MakeEnvelope(${float(sw.lng)}, ${float(sw.lat)}, ${float(ne.lng)}, ${float(ne.lat)}, 4326)`;
+  return sql`(${shops.location} && ${area}::geography and ST_Intersects(${shops.location}::geometry, ${area}))`;
 }
+
+/** 샵 위치의 위도·경도 */
+const shopLat = sql<number>`ST_Y(${shops.location}::geometry)`;
+const shopLng = sql<number>`ST_X(${shops.location}::geometry)`;
 
 /** 기준점에서 샵까지 거리(m) */
 function distanceFrom({ lat, lng }: LatLng) {
@@ -250,51 +257,80 @@ export async function countListItems(db: DbReader, query: VisibleSlotQuery): Pro
   return (row?.total ?? 0) + windows.length;
 }
 
-/** 지도 마커: 영역 안 샵별 매물 수(시간대는 1개씩 더한다). 가까운 순이 아니라 매물 많은 순으로 상한까지 */
-export async function selectMapShops(db: DbReader, query: HomeSlotQuery): Promise<MapShop[]> {
+/** 영역 안 샵마다 매물 수(핀). 매물 많은 순. pinLimit을 넘는지 알 수 있게 하나 더 읽는다 */
+async function selectPins(
+  db: DbReader,
+  query: HomeSlotQuery,
+  pinLimit: number,
+): Promise<MapShop[]> {
   const slotCount = count();
-  const [rows, windows] = await Promise.all([
-    db
-      .select({
-        shopId: shops.id,
-        name: shops.name,
-        lat: sql<number>`ST_Y(${shops.location}::geometry)`.mapWith(Number),
-        lng: sql<number>`ST_X(${shops.location}::geometry)`.mapWith(Number),
-        slotCount,
-        category: shops.category,
-        sigunguCode: shops.sigunguCode,
-      })
-      .from(slots)
-      .innerJoin(shops, eq(shops.id, slots.shopId))
-      .where(visibleSlotConditions(query))
-      .groupBy(shops.id)
-      .orderBy(desc(slotCount), asc(shops.id))
-      .limit(MAP_SHOP_LIMIT),
-    visibleWindows(db, query),
-  ]);
+  const rows = await db
+    .select({
+      shopId: shops.id,
+      name: shops.name,
+      lat: shopLat.mapWith(Number),
+      lng: shopLng.mapWith(Number),
+      slotCount,
+      category: shops.category,
+      sigunguCode: shops.sigunguCode,
+    })
+    .from(slots)
+    .innerJoin(shops, eq(shops.id, slots.shopId))
+    .where(visibleSlotConditions(query))
+    .groupBy(shops.id)
+    .orderBy(desc(slotCount), asc(shops.id))
+    .limit(pinLimit + 1);
   // 업종은 DB 검사 조건(shops_category_check)으로 두 값만 들어 있다
-  const slotShops = rows.map((row) => ({ ...row, category: row.category as MapShop['category'] }));
-  // 시간대만 있는 샵도 구 단위 묶음(#204)에 들어가게 시·군·구를 같이 찾는다
+  return rows.map((row) => ({ ...row, category: row.category as MapShop['category'] }));
+}
+
+/** 영역 안 시·군·구마다 매물 수와 그 매물들의 가운데. 시·군·구는 전국에 250곳쯤이라 자르지 않는다 */
+function selectAreas(db: DbReader, query: HomeSlotQuery): Promise<MapArea[]> {
+  return db
+    .select({
+      sigunguCode: shops.sigunguCode,
+      slotCount: count(),
+      lat: sql<number>`avg(${shopLat})`.mapWith(Number),
+      lng: sql<number>`avg(${shopLng})`.mapWith(Number),
+    })
+    .from(slots)
+    .innerJoin(shops, eq(shops.id, slots.shopId))
+    .where(visibleSlotConditions(query))
+    .groupBy(shops.sigunguCode);
+}
+
+/** 영역 안 시간대를 매물 1개로. 시·군·구는 시간대 카드에 없어서 같이 찾는다 */
+async function selectWindowPins(db: DbReader, query: HomeSlotQuery) {
+  const windows = await visibleWindows(db, query);
   const places = await selectWindowShops(
     db,
     windows.map((window) => window.shopId),
     null,
   );
-  const pins = windows.flatMap((window) => {
-    const place = places.get(window.shopId);
+  return windows.flatMap(({ shopId, shopName, lat, lng, category }) => {
+    const place = places.get(shopId);
     if (!place) return [];
-    return [
-      {
-        shopId: window.shopId,
-        shopName: window.shopName,
-        lat: window.lat,
-        lng: window.lng,
-        category: window.category,
-        sigunguCode: place.sigunguCode,
-      },
-    ];
+    return [{ shopId, shopName, lat, lng, category, sigunguCode: place.sigunguCode, slotCount: 1 }];
   });
-  return addWindowPins(slotShops, pins, MAP_SHOP_LIMIT);
+}
+
+/**
+ * 지도에 찍을 것(#204, #1012 손-3). 가까이서는 영역 안 샵마다 핀을, 멀리서는 시·군·구마다 매물 수를 준다.
+ * 가까이서도 샵이 pinLimit곳을 넘으면 잘라내지 않고 시·군·구마다 센 수로 준다. 그래서 더하면 늘 목록의 매물 수(countListItems)와 같다
+ */
+export async function selectMapMarks(
+  db: DbReader,
+  query: HomeSlotQuery & { level: number },
+  pinLimit = MAP_PIN_LIMIT,
+): Promise<MapMarks> {
+  const windowPins = selectWindowPins(db, query);
+  if (mapStage(query.level) === 'dong') {
+    const [pins, windows] = await Promise.all([selectPins(db, query, pinLimit), windowPins]);
+    const items = addWindowPins(pins, windows);
+    if (items.length <= pinLimit) return { kind: 'shops', items };
+  }
+  const [areas, windows] = await Promise.all([selectAreas(db, query), windowPins]);
+  return { kind: 'areas', level: query.level, items: sumAreas([...areas, ...windows]) };
 }
 
 export type SlotPageQuery = VisibleSlotQuery & {

@@ -1,6 +1,6 @@
 // 운영자 알림 확인 화면(#373 ⑤)의 주소와 문구. 화면('use client' 포함)이 쓴다.
 
-import { isSendingMark } from '@/server/notifications/push-sending';
+import { isQueuedMark, isSendingMark, QUIET_PUSH_ERROR } from '@/server/notifications/push-sending';
 
 /** 알림 확인 주소. 쪽은 ?tab=failed|no_device&page= */
 export const NOTIFICATION_ISSUES_PATH = '/admin/notifications';
@@ -38,6 +38,9 @@ export const RECIPIENT_ACCOUNT_LABELS: Record<string, string> = {
 const PUSH_RESULT_LABELS: Record<string, string> = {
   expired: '구독 끝남',
   failed: '보내기 실패',
+  no_device: '보내기 전에 푸시를 끔',
+  error: '보내다 오류',
+  [QUIET_PUSH_ERROR]: '밤 9시가 지나 광고성 푸시를 보내지 않음',
 };
 
 /** 기기마다 결과(쉼표로 이어 붙인 값)를 읽기 쉬운 말로. 없으면 '-' */
@@ -45,6 +48,7 @@ export function labelPushErrors(error: string | null): string {
   if (!error) return '-';
   // 받은 뒤에 멈췄을 수도 있어서 못 받았다고 하지 않는다(#1023 서-12)
   if (isSendingMark(error)) return '보내다 멈춤(받았을 수도 있음)';
+  if (isQueuedMark(error)) return '차례를 기다리다 아직 보내지 못함';
   return error
     .split(',')
     .map((result) => PUSH_RESULT_LABELS[result] ?? result)

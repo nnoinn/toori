@@ -1,11 +1,11 @@
 // 운영자 대상 지정 알림 (A-109). 권한, 입력 검사, 밤 시간, 받을 사람 수 확인, 한 트랜잭션 안의 알림함·처리 기록, 응답 뒤 푸시를 본다.
 // DB는 가짜로 바꿔서 DB 없이 돈다. 받을 사람을 실제로 고르는 것은 store.db.test.ts가 본다.
-// 기댓값의 근거: docs/stage3-spec.md A-109, 12/10 계획(원장님은 정보성만, 한 번에 2,000명까지, 확인한 수와 다르면 보내지 않음)
+// 기댓값의 근거: docs/stage3-spec.md A-109, 12/10 계획(원장님은 정보성만, 받는 사람 수에 제한이 없음(12/25 nnoinn, NOTI-23), 확인한 수와 다르면 보내지 않음)
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
-import { TARGET_NOTIFY_RECIPIENTS_MAX } from '@/server/policy/target-notify';
+import { PUSH_QUEUE_AFTER_SECONDS } from '@/server/policy/notifications';
 
 const ADMIN_ID = '5e6f7a8b-9c0d-4e1f-9a2b-3c4d5e6f7a8b';
 const CUSTOMER_ID = '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a';
@@ -22,7 +22,8 @@ const state = vi.hoisted(() => ({
   now: new Date(0),
   count: 0,
   userIds: [] as string[],
-  inserted: [] as { id: string; userId: string; status: 'sending' | 'no_device' }[],
+  saved: { saved: 0, queued: 0 },
+  hasTime: null as null | (() => boolean),
   calls: [] as [string, unknown][],
   afterTasks: [] as (() => Promise<void>)[],
 }));
@@ -42,19 +43,22 @@ vi.mock('./store', () => ({
     state.calls.push(['count', filter]);
     return state.count;
   },
-  selectTargetRecipients: async (_db: unknown, filter: unknown, limit: number) => {
-    state.calls.push(['select', { filter, limit }]);
-    return state.userIds.slice(0, limit);
-  },
-  insertTargetNotifications: async (db: unknown, input: unknown) => {
-    state.calls.push(['insert', { db, input }]);
-    return state.inserted;
+  selectTargetRecipients: async (_db: unknown, filter: unknown) => {
+    state.calls.push(['select', filter]);
+    return state.userIds;
   },
 }));
-vi.mock('./send', () => ({
-  pushTargetNotifications: async (_db: unknown, input: unknown) => {
-    state.calls.push(['push', input]);
-    return { sent: 1, failed: 0 };
+vi.mock('@/server/notifications/push-queue-store', () => ({
+  queueNotifications: async (db: unknown, input: unknown) => {
+    state.calls.push(['queue', { db, input }]);
+    return state.saved;
+  },
+}));
+vi.mock('@/server/notifications/push-queue', () => ({
+  drainPushQueue: async (_db: unknown, _now: Date, options: { hasTime: () => boolean }) => {
+    state.calls.push(['push', null]);
+    state.hasTime = options.hasTime;
+    return { sent: 1, failed: 0, quiet: 0, left: 0 };
   },
 }));
 vi.mock('@/server/admin/action-store', () => ({
@@ -91,10 +95,8 @@ beforeEach(() => {
   state.now = DAY;
   state.count = 2;
   state.userIds = ['user-1', 'user-2'];
-  state.inserted = [
-    { id: 'n-1', userId: 'user-1', status: 'sending' },
-    { id: 'n-2', userId: 'user-2', status: 'no_device' },
-  ];
+  state.saved = { saved: 2, queued: 1 };
+  state.hasTime = null;
   state.calls = [];
   state.afterTasks = [];
 });
@@ -174,34 +176,30 @@ describe('보내기', () => {
     expect((await sendTargetNotification(INPUT)).ok).toBe(true);
   });
 
-  it('받을 사람이 없으면 NO_RECIPIENTS(특정 계정이면 ACCOUNT_NOT_FOUND), 넘치면 TOO_MANY, 확인한 수와 다르면 COUNT_CHANGED', async () => {
+  it('받을 사람이 없으면 NO_RECIPIENTS(특정 계정이면 ACCOUNT_NOT_FOUND), 확인한 수와 다르면 COUNT_CHANGED', async () => {
     state.userIds = [];
     let result = await sendTargetNotification(INPUT);
     expect(result.ok || result.error.code).toBe('NO_RECIPIENTS');
     result = await sendTargetNotification({ ...INPUT, regionCodes: [], accountIds: [CUSTOMER_ID] });
     expect(result.ok || result.error.code).toBe('ACCOUNT_NOT_FOUND');
 
-    state.userIds = Array.from({ length: TARGET_NOTIFY_RECIPIENTS_MAX + 5 }, (_, i) => `u-${i}`);
-    result = await sendTargetNotification({
-      ...INPUT,
-      expectedCount: TARGET_NOTIFY_RECIPIENTS_MAX + 1,
-    });
-    expect(result.ok || result.error.code).toBe('TOO_MANY_RECIPIENTS');
-    const select = state.calls.findLast(([name]) => name === 'select');
-    expect(select?.[1]).toMatchObject({ limit: TARGET_NOTIFY_RECIPIENTS_MAX + 1 });
-
-    state.userIds = Array.from({ length: TARGET_NOTIFY_RECIPIENTS_MAX }, (_, i) => `u-${i}`);
-    state.inserted = state.userIds.map((userId) => ({ id: userId, userId, status: 'no_device' }));
-    expect(
-      (await sendTargetNotification({ ...INPUT, expectedCount: TARGET_NOTIFY_RECIPIENTS_MAX })).ok,
-    ).toBe(true);
-
     state.userIds = ['user-1', 'user-2', 'user-3'];
     for (const expectedCount of [2, '3', undefined]) {
       result = await sendTargetNotification({ ...INPUT, expectedCount });
       expect(result.ok || result.error.code).toBe('COUNT_CHANGED');
     }
-    expect(state.calls.filter(([name]) => name === 'insert')).toHaveLength(1);
+    expect(state.calls.filter(([name]) => name === 'queue')).toEqual([]);
+  });
+
+  it('받을 사람이 2,000명을 넘어도 모두에게 보낸다', async () => {
+    state.userIds = Array.from({ length: 12_345 }, (_, i) => `u-${i}`);
+    state.saved = { saved: 12_345, queued: 9_000 };
+    const result = await sendTargetNotification({ ...INPUT, expectedCount: 12_345 });
+    expect(result.ok && result.data).toEqual({ sendId: SEND_ID, count: 12_345, pushCount: 9_000 });
+    const queued = state.calls.find(([name]) => name === 'queue')?.[1] as {
+      input: { items: { userId: string }[] };
+    };
+    expect(queued.input.items.map((item) => item.userId)).toEqual(state.userIds);
   });
 
   it('보내기 번호가 없거나 모양이 틀리면 SEND_ID_INVALID이고 받을 사람도 고르지 않는다', async () => {
@@ -218,10 +216,10 @@ describe('보내기', () => {
   ])(
     '같은 번호로 다시 보내면 ALREADY_SENT: %s 처리 기록도 푸시도 남기지 않는다',
     async (_, left) => {
-      state.inserted = state.inserted.slice(0, left);
+      state.saved = { saved: left, queued: left };
       const result = await sendTargetNotification(INPUT);
       expect(result.ok || result.error.code).toBe('ALREADY_SENT');
-      expect(state.calls.map(([name]) => name)).toEqual(['select', 'insert']);
+      expect(state.calls.map(([name]) => name)).toEqual(['select', 'queue']);
       expect(state.afterTasks).toEqual([]);
     },
   );
@@ -237,22 +235,20 @@ describe('보내기', () => {
       url: '/notifications',
     };
     expect(state.calls).toEqual([
+      ['select', { ...FILTER, title: '주말 특가', body: INPUT.body, url: null }],
       [
-        'select',
-        {
-          filter: { ...FILTER, title: '주말 특가', body: INPUT.body, url: null },
-          limit: TARGET_NOTIFY_RECIPIENTS_MAX + 1,
-        },
-      ],
-      [
-        'insert',
+        'queue',
         {
           db: 'tx',
           input: {
-            sendId: result.data.sendId,
-            audience: 'customer',
-            userIds: ['user-1', 'user-2'],
-            message,
+            accountType: 'customer',
+            event: 'admin.target_notify',
+            ad: true,
+            items: ['user-1', 'user-2'].map((userId) => ({
+              userId,
+              dedupeKey: `admin.target_notify:${SEND_ID}:customer:${userId}`,
+              ...message,
+            })),
           },
         },
       ],
@@ -273,15 +269,26 @@ describe('보내기', () => {
 
     expect(state.afterTasks).toHaveLength(1);
     await state.afterTasks[0]();
-    expect(state.calls.at(-1)).toEqual([
-      'push',
-      { audience: 'customer', rows: state.inserted, message },
-    ]);
+    expect(state.calls.at(-1)).toEqual(['push', null]);
+  });
+
+  it(`응답 뒤 푸시는 ${PUSH_QUEUE_AFTER_SECONDS}초까지만 보내고 남은 것은 다음 차례로 넘긴다`, async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+    try {
+      await sendTargetNotification(INPUT);
+      await state.afterTasks[0]();
+      clock.mockReturnValue(1_000 + PUSH_QUEUE_AFTER_SECONDS * 1000 - 1);
+      expect(state.hasTime?.()).toBe(true);
+      clock.mockReturnValue(1_000 + PUSH_QUEUE_AFTER_SECONDS * 1000);
+      expect(state.hasTime?.()).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('특정 계정이면 처리 기록의 대상이 그 계정이고, 푸시를 켜 둔 사람이 없으면 응답 뒤 일을 남기지 않는다', async () => {
     state.userIds = ['user-1'];
-    state.inserted = [{ id: 'n-1', userId: 'user-1', status: 'no_device' }];
+    state.saved = { saved: 1, queued: 0 };
     const result = await sendTargetNotification({
       ...INPUT,
       audience: 'owner',
@@ -292,6 +299,10 @@ describe('보내기', () => {
       expectedCount: 1,
     });
     expect(result.ok && result.data).toMatchObject({ count: 1, pushCount: 0 });
+    // 정보성이면 광고성 표시를 하지 않는다. 밤에도 푸시가 간다
+    expect(state.calls.find(([name]) => name === 'queue')?.[1]).toMatchObject({
+      input: { accountType: 'owner', ad: false },
+    });
     expect(state.calls.find(([name]) => name === 'action')?.[1]).toMatchObject({
       row: {
         targetType: 'owner',
@@ -308,7 +319,7 @@ describe('보내기', () => {
     expect(result.ok && result.data).toMatchObject({ count: 2, pushCount: 1 });
     if (!result.ok) return;
     expect(state.calls.filter(([name]) => name === 'select')).toEqual([
-      ['select', expect.objectContaining({ filter: expect.objectContaining({ accountIds }) })],
+      ['select', expect.objectContaining({ accountIds })],
     ]);
     expect(state.calls.filter(([name]) => name === 'action')).toEqual([
       [

@@ -13,12 +13,16 @@ import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 import { REPORT_REASON_LABELS } from '@/server/reports/rules';
 
+import { CaseHeader } from '../cases/case-header';
+import { toSearchQuery } from '../lookup';
+import { SearchForm } from '../search-form';
 import {
   REPORT_STATUS_LABELS,
   REPORT_TAB_LABELS,
   REPORT_TABS,
   REPORT_TARGET_KIND_LABELS,
   type ReportTab,
+  REPORTS_PATH,
   reasonSummary,
   reportsHref,
   reportTargetHref,
@@ -37,7 +41,7 @@ import {
 
 export const metadata: Metadata = { title: '신고' };
 
-type SearchParams = Promise<{ tab?: SearchValue; page?: SearchValue }>;
+type SearchParams = Promise<{ tab?: SearchValue; q?: SearchValue; page?: SearchValue }>;
 
 const HEAD_CELL = 'px-4 py-3 font-medium whitespace-nowrap';
 const CELL = 'px-4 py-3';
@@ -47,20 +51,17 @@ const TAB_DESCRIPTIONS: Record<ReportTab, string> = {
   all: '신고가 들어온 모든 대상이에요. 처리한 뒤 새 신고가 들어오면 다시 확인 중으로 올라와요.',
 };
 
-// 신고 (A-111). 주소: /admin/reports?tab=open|all&page=
+// 신고 (A-111). '이의제기·신고·문의'의 셋째 탭(#1075). 주소: /admin/reports?tab=open|all&q=검색어&page=
 // 고객 신고(C-311)를 대상(매물·시간대·샵)마다 묶어 사유별 건수·신고한 사람 수·처리 상태를 최근 신고 순으로 20줄씩 보여 준다.
 // [조치함]·[문제 없음]은 그 대상의 확인 중 신고를 모두 처리한다(사유 필수, 운영자 처리 기록). 실제 조치는 대상 화면의 기존 기능으로 한다.
 // 신고한 고객은 이름 없이 수로만 보이고, 메모에 개인정보가 있을 수 있어 열람 기록을 남긴다
 export default function AdminReportsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
-    <main className="flex flex-1 flex-col gap-6 p-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold">신고</h1>
-        <p className="text-sm text-muted-foreground">
-          고객이 매물·시간대 매물·샵을 신고한 것을 대상마다 모아 봐요. 같은 고객은 같은 대상을 한
-          번만 신고할 수 있어요.
-        </p>
-      </div>
+    <main className="flex flex-1 flex-col gap-4 p-6">
+      <CaseHeader kind="reports" searchParams={searchParams}>
+        고객이 매물·시간대 매물·샵을 신고한 것을 대상마다 모아 봐요. 같은 고객은 같은 대상을 한 번만
+        신고할 수 있어요.
+      </CaseHeader>
       <Suspense fallback={<ListSkeleton />}>
         <Reports searchParams={searchParams} />
       </Suspense>
@@ -72,20 +73,23 @@ async function Reports({ searchParams }: { searchParams: SearchParams }) {
   const admin = await ensureAdminPage();
   const raw = await searchParams;
   const tab = toReportTab(firstParam(raw.tab));
+  const query = toSearchQuery(firstParam(raw.q));
   const requestedPage = Number(firstParam(raw.page) ?? '1');
   await recordAdminAccess(admin.userId, {
     action: 'search',
     targetType: 'list',
     path: reportsHref({ tab, page: requestedPage }),
+    query,
   });
   const db = getDb();
   const [openTotal, allTotal] = await Promise.all([
-    countReportTargets(db, 'open'),
-    countReportTargets(db, 'all'),
+    countReportTargets(db, 'open', query),
+    countReportTargets(db, 'all', query),
   ]);
   const totals: Record<ReportTab, number> = { open: openTotal, all: allTotal };
   const result = await selectReportTargets(db, {
     tab,
+    query,
     page: requestedPage,
     total: totals[tab],
   });
@@ -93,34 +97,57 @@ async function Reports({ searchParams }: { searchParams: SearchParams }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <nav aria-label="신고 종류" className="flex gap-2">
-        {REPORT_TABS.map((item) => (
-          <Link
-            key={item}
-            href={reportsHref({ tab: item })}
-            aria-current={item === tab ? 'page' : undefined}
-            className={cn(
-              'rounded-full px-3 py-1 text-sm ring-1 ring-foreground/10',
-              item === tab ? 'bg-primary text-primary-foreground' : 'bg-card hover:bg-muted',
-            )}
-          >
-            {REPORT_TAB_LABELS[item]} {totals[item].toLocaleString('ko-KR')}
-          </Link>
-        ))}
-      </nav>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="신고 종류" className="flex gap-2">
+          {REPORT_TABS.map((item) => (
+            <Link
+              key={item}
+              href={reportsHref({ tab: item, query })}
+              aria-current={item === tab ? 'page' : undefined}
+              className={cn(
+                'rounded-full px-3 py-1 text-sm ring-1 ring-foreground/10',
+                item === tab ? 'bg-primary text-primary-foreground' : 'bg-card hover:bg-muted',
+              )}
+            >
+              {REPORT_TAB_LABELS[item]} {totals[item].toLocaleString('ko-KR')}
+            </Link>
+          ))}
+        </nav>
+        <SearchForm
+          action={REPORTS_PATH}
+          query={query}
+          label="신고 검색"
+          placeholder="샵 이름, 메뉴"
+          hidden={{ tab: tab === 'open' ? null : tab }}
+        />
+      </div>
       <p className="text-sm text-muted-foreground">{TAB_DESCRIPTIONS[tab]}</p>
+      {query ? (
+        <p className="text-sm text-muted-foreground">
+          찾은{' '}
+          <span className="font-medium text-foreground">
+            {result.total.toLocaleString('ko-KR')}건
+          </span>
+        </p>
+      ) : null}
       {result.rows.length > 0 ? (
         <ReportsTable tab={tab} rows={result.rows} items={items} />
       ) : (
         <EmptyState
-          title={tab === 'open' ? '확인 중인 신고가 없어요' : '아직 들어온 신고가 없어요'}
+          title={
+            query
+              ? `'${query}'에 맞는 신고가 없어요`
+              : tab === 'open'
+                ? '확인 중인 신고가 없어요'
+                : '아직 들어온 신고가 없어요'
+          }
           className="rounded-xl bg-card py-8"
         />
       )}
       <Pagination
         page={result.page}
         pageCount={result.pageCount}
-        href={(page) => reportsHref({ tab, page })}
+        href={(page) => reportsHref({ tab, query, page })}
       />
     </div>
   );

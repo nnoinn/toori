@@ -4,6 +4,7 @@ import type { AreaMap } from './area-borders';
 import { loadAreas } from './area-files';
 import { createAreaLayer } from './area-layer';
 import { AREA_BORDER } from './map-config';
+import type { MapMarks } from './types';
 
 // 카카오 지도는 정해 둔 주소에서만 떠서 E2E로 볼 수 없다. 카카오의 선·면만 흉내 내서 무엇을 언제 그리는지 본다.
 // 어떤 선과 지역을 고르는지는 area-borders.test.ts가 본다
@@ -37,6 +38,17 @@ const areaMap = (lat: number): AreaMap => ({
   coasts: [],
   areas: [],
 });
+/** 구 단계 자료: 단원구 하나 */
+const danwon = (lat: number): AreaMap => {
+  const bounds = { sw: line(lat)[0], ne: line(lat)[1] };
+  return {
+    borders: [{ points: line(lat), bounds, sides: ['41273'] }],
+    coasts: [],
+    areas: [{ code: '41273', rings: [line(lat)], bounds }],
+  };
+};
+const pin = { lat: 37.3, lng: 126.75, slotCount: 1, sigunguCode: '41273' };
+const PINS: MapMarks = { kind: 'shops', items: [{ shopId: '1', name: '샵', ...pin }] };
 /** 불러온 자료로 그리기가 끝날 때까지 */
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
@@ -101,17 +113,10 @@ describe('지도에 경계 그리기 (C-201, 12/19 회의)', () => {
   });
 
   it('구 단계에서 매물이 있는 구의 선은 얇은 경계선 대신 또렷한 둘레로 그리고, 동 단계에서는 둘레를 지운다', async () => {
-    const [point] = line(37.3);
-    const bounds = { sw: point, ne: line(37.3)[1] };
-    const gu: AreaMap = {
-      borders: [{ points: line(37.3), bounds, sides: ['41273'] }],
-      coasts: [],
-      areas: [{ code: '41273', rings: [line(37.3)], bounds }],
-    };
-    load.mockResolvedValueOnce([gu]).mockResolvedValueOnce([areaMap(37.25)]);
+    load.mockResolvedValueOnce([danwon(37.3)]).mockResolvedValueOnce([areaMap(37.25)]);
     const layer = createAreaLayer(map);
     level = 7;
-    layer.update([{ shopId: '1', name: '샵', ...point, slotCount: 1, sigunguCode: '41273' }]);
+    layer.update(PINS);
     await settle();
     // 흰 선과 초록 선이 같은 자리를 그린다
     expect(outline.setPath.mock.calls).toEqual([[[line(37.3)]], [[line(37.3)]]]);
@@ -122,6 +127,21 @@ describe('지도에 경계 그리기 (C-201, 12/19 회의)', () => {
     await settle();
     expect(outline.setPath).toHaveBeenLastCalledWith([]);
     expect(border.setPath).toHaveBeenLastCalledWith([line(37.25)]);
+  });
+
+  it('가까이서 핀 대신 시·군·구마다 센 수를 받으면 어느 동인지 몰라서 구 단계로 그리고, 핀이 오면 동 단계로 돌아온다', async () => {
+    load.mockResolvedValueOnce([danwon(37.3)]).mockResolvedValueOnce([areaMap(37.25)]);
+    const layer = createAreaLayer(map);
+    layer.update({ kind: 'areas', level, items: [pin] });
+    await settle();
+    expect(border.setOptions).toHaveBeenLastCalledWith(AREA_BORDER.gu);
+    expect(outline.setPath).toHaveBeenLastCalledWith([line(37.3)]);
+    expect(fill.setPath).toHaveBeenLastCalledWith([line(37.3)]);
+
+    layer.update(PINS);
+    await settle();
+    expect(load.mock.calls.map(([stage]) => stage)).toEqual(['gu', 'dong']);
+    expect(border.setOptions).toHaveBeenLastCalledWith(AREA_BORDER.dong);
   });
 
   it('지도를 떠나면 경계를 지우고, 그 뒤에 자료가 와도 그리지 않는다', async () => {

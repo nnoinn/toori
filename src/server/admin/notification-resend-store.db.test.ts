@@ -6,7 +6,8 @@ import { afterAll, expect, it } from 'vitest';
 
 import type { getDb } from '@/db';
 import { notifications } from '@/db/schema';
-import { sendingMark } from '@/server/notifications/push-sending';
+import { claimQueuedPushes } from '@/server/notifications/push-queue-store';
+import { queuedMark, sendingMark } from '@/server/notifications/push-sending';
 import { markPushSent } from '@/server/notifications/push-sending-store';
 
 import { createTestUser } from '../../../tests/db/fixtures';
@@ -85,6 +86,26 @@ describeDb('알림 다시 보내기 저장 (실제 DB)', () => {
       const after = (ms: number) => new Date(NOW.getTime() + ms);
       expect(await claimNotificationResend(db, id, after(10 * 60_000 - 1))).toBe(false);
       expect(await claimNotificationResend(db, id, after(10 * 60_000))).toBe(true);
+    });
+  });
+
+  it('푸시 차례를 기다리는 알림은 다시 보낼 수 없고, 1시간이 지나 다시 보내면 차례에서 빠져 두 번 가지 않는다(#1023 서-18)', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const userId = await createTestUser(tx);
+      const id = await addNotification(tx, userId, 'failed');
+      const untouched = await addNotification(tx, userId, 'failed');
+      await tx
+        .update(notifications)
+        .set({ error: queuedMark(NOW), createdAt: NOW })
+        .where(eq(notifications.userId, userId));
+      const after = (ms: number) => new Date(NOW.getTime() + ms);
+      const late = after(60 * 60_000);
+      expect(await claimNotificationResend(db, id, after(60 * 60_000 - 1))).toBe(false);
+      expect(await claimNotificationResend(db, id, late)).toBe(true);
+      const queued = await claimQueuedPushes(db, { now: late, limit: 1000, ads: true });
+      const mine = queued.filter((row) => row.userId === userId).map((row) => row.id);
+      expect(mine).toEqual([untouched]);
     });
   });
 

@@ -3,7 +3,7 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, gt, ilike, inArray, lte, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, lte, or, type SQL, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { adminActions, adminProfiles, reservations, shops, slots, slotWindows } from '@/db/schema';
@@ -18,7 +18,8 @@ import {
 import type { WindowMenuRow } from '@/server/slot-windows/view';
 import type { WindowState } from '@/server/slot-windows/types';
 
-import { ADMIN_PAGE_SIZE, containsPattern, type PageResult, toPage } from '../lookup';
+import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
+import { searchCondition, textMatches, windowMenuMatches } from '../search-condition';
 import type { WindowFilter } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -57,7 +58,7 @@ function windowFilterIs(filter: WindowFilter, now: Date): SQL | undefined {
   }
 }
 
-/** 시간대 매물 목록(시작이 늦은 순). 샵 이름 일부로 찾는다. 한 쪽(ADMIN_PAGE_SIZE)씩 읽는다(#1010) */
+/** 시간대 매물 목록(시작이 늦은 순). 샵 이름과 담긴 서비스로 찾는다. 한 쪽(ADMIN_PAGE_SIZE)씩 읽는다(#1010) */
 export async function selectAdminWindows(
   db: DbReader,
   input: { filter: WindowFilter; query: string; now: Date; page?: number },
@@ -65,7 +66,12 @@ export async function selectAdminWindows(
   const { now } = input;
   const where = and(
     windowFilterIs(input.filter, now),
-    input.query ? ilike(shops.name, containsPattern(input.query)) : undefined,
+    searchCondition(input.query, {
+      word: (term) => [
+        ...textMatches(term, shops.name),
+        windowMenuMatches(db, term, slotWindows.id),
+      ],
+    }),
   );
   const [{ total }] = await db
     .select({ total: count() })

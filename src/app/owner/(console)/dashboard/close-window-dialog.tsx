@@ -22,6 +22,7 @@ import type { SlotCloseReason } from '@/db/schema/slots';
 import { formatEndTime, formatKst } from '@/lib/time';
 import { closeSlotWindow } from '@/server/slot-windows/actions';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 import { ChoiceChips } from '../choice-chips';
 import { REASON_CHIPS } from './close-slot-dialog';
 import { type DashboardWindow, keptSlotsNotice } from './dashboard';
@@ -30,24 +31,31 @@ import { type DashboardWindow, keptSlotsNotice } from './dashboard';
 export function CloseWindowDialog({
   shopId,
   window,
+  latest,
   onDone,
 }: {
   shopId: string;
   /** 마감할 시간대. null이면 창을 닫는다 */
   window: DashboardWindow | null;
+  /** 대시보드가 새로 읽은 그 시간대의 지금 값. 답만 끊겼을 때 이미 마감됐는지 본다 */
+  latest: DashboardWindow | undefined;
   onDone: () => void;
 }) {
   const [pending, startTransition] = useTransition();
+  // 결과를 받지 못한 시간대(close-slot-dialog.tsx와 같은 방법). 남긴 칸이 있으면 새로 읽은 줄에 안내가 보인다
+  const [lostWindow, setLostWindow] = useState<DashboardWindow | null>(null);
+  const shown = lostWindow === window && latest?.state === 'closed' ? null : window;
   return (
-    <Dialog open={window !== null} onOpenChange={(open) => !open && !pending && onDone()}>
-      {window ? (
+    <Dialog open={shown !== null} onOpenChange={(open) => !open && !pending && onDone()}>
+      {shown ? (
         // 시간대가 바뀌면 고른 사유를 비운다
         <CloseWindowForm
-          key={window.id}
+          key={shown.id}
           shopId={shopId}
-          window={window}
+          window={shown}
           pending={pending}
           startTransition={startTransition}
+          onLost={(lost) => setLostWindow(lost ? shown : null)}
           onDone={onDone}
         />
       ) : null}
@@ -64,12 +72,15 @@ function CloseWindowForm({
   window,
   pending,
   startTransition,
+  onLost,
   onDone,
 }: {
   shopId: string;
   window: DashboardWindow;
   pending: boolean;
   startTransition: React.TransitionStartFunction;
+  /** 결과를 받지 못했으면 true, 다시 누르면 false */
+  onLost: (lost: boolean) => void;
   onDone: () => void;
 }) {
   const refresh = useRefresh();
@@ -81,8 +92,17 @@ function CloseWindowForm({
   function submit() {
     if (!reason) return;
     setMessage(null);
+    onLost(false);
     startTransition(async () => {
-      const result = await closeSlotWindow(shopId, { windowId: window.id, reason });
+      let result;
+      try {
+        result = await closeSlotWindow(shopId, { windowId: window.id, reason });
+      } catch {
+        setMessage(RESULT_UNKNOWN_MESSAGE);
+        onLost(true);
+        await refresh();
+        return;
+      }
       if (!result.ok) {
         setMessage(result.error.message);
         return;

@@ -2,5 +2,10 @@
 export { elapsedCutoff, extendDeadline, type PausedPeriod } from './extend';
 export { extendByPauses, readPausedPeriods } from './periods';
 export type { MaintenancePause } from './rules';
-export { getHoldPauseLabel, getMaintenanceBanner, getPaymentPauseLabel } from './screen-status';
+export {
+  getHoldPauseLabel,
+  getMaintenanceBanner,
+  getPaymentPauseLabel,
+  type MaintenanceBannerView,
+} from './screen-status';
 export { getHoldPause, getPaymentPause, MAINTENANCE_ERROR_CODE, maintenanceFail } from './status';
