@@ -1,7 +1,7 @@
 // 예약 작업 7개가 실행 기록(cron_runs.summary)에 남기는 처리 개수의 모양(타입만). #373 ⑥
 // 작업 주소(src/app/api/cron/*/route.ts)가 이 타입으로 결과를 돌려주고, 운영자 예약 작업 화면(src/app/admin/jobs/format.ts)이 값마다 이름을 붙인다.
 // 전체 점검(A-117) 중에 쉰 실행은 모두 CronPaused(paused.ts)다.
-// 여러 일을 묶은 작업(리마인드·새 매물 알림)이 일부만 실패하면 그 일 자리에는 처리 개수 대신 FailedStep(failed-step.ts)이 남는다.
+// 여러 일을 묶은 작업(리마인드·새 매물 알림·주간 매물 권유)이 일부만 실패하면 그 일 자리에는 처리 개수 대신 FailedStep(failed-step.ts)이 남는다.
 // 작업 결과에 값을 더하면 여기를 고치고, 화면 이름표도 더한다(빠뜨리면 타입 검사에서 걸린다)
 
 import type { WithdrawalEraseSummary } from '@/server/accounts/withdrawal-erase';
@@ -66,8 +66,11 @@ export type SlotDigestRunSummary = {
 /** 정산 묶기(매일 0시 30분)는 묶기 결과 그대로 */
 export type SettlementBatchSummary = SettlementBatchResult;
 
-/** 주간 매물 권유(매주 월요일 오전 10시, S-411)는 보내기 결과 그대로 */
-export type WeeklySuggestRunSummary = WeeklySuggestSummary;
+/** 주간 매물 권유(매주 월요일 오전 10시, S-411): 권유를 알림함에 넣기, 푸시 보내기 순서로 한다 */
+export type WeeklySuggestRunSummary = {
+  suggest: WeeklySuggestSummary;
+  pushQueue: PushQueueSummary;
+};
 
 /** 조건 알림(5분마다, C-604)은 보내기 결과 그대로 */
 export type ConditionAlertsRunSummary = ConditionAlertSummary;

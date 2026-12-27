@@ -31,7 +31,7 @@ vi.mock('./run-log', () => ({
 }));
 vi.mock('./slot-digest-job', () => ({ runSlotDigestJob: state.digest }));
 vi.mock('@/server/settlements/batch', () => ({ runSettlementBatch: state.batch }));
-vi.mock('@/server/notifications', () => ({ sendWeeklySuggestions: state.weekly }));
+vi.mock('./weekly-suggest-job', () => ({ runWeeklySuggestJob: state.weekly }));
 
 const { catchUpPausedJob } = await import('./catch-up');
 /** 리마인드 작업이 시작한 때 */
@@ -64,9 +64,9 @@ describe('catchUpPausedJob', () => {
   });
 
   it.each([
-    // 새 매물 알림은 리마인드 작업이 쓰고 남은 시간만큼만 한다
+    // 알림 두 가지는 리마인드 작업이 쓰고 남은 시간만큼만 한다
     ['slot-digest', 'digest', ['db', NOW, TIME]],
-    ['weekly-suggest', 'weekly', ['db', NOW]],
+    ['weekly-suggest', 'weekly', ['db', NOW, TIME]],
   ] as const)('%s를 돌리고 그 작업의 기록으로 남긴다', async (job, run, args) => {
     state.runs[job] = PAUSED;
     expect(await catchUpPausedJob(db, NOW, TIME)).toBe(job);
@@ -86,6 +86,23 @@ describe('catchUpPausedJob', () => {
     state.runs['slot-digest'] = unfinished;
     expect(await catchUpPausedJob(db, NOW, TIME)).toBe('slot-digest');
     expect(state.digest.mock.calls).toEqual([['db', NOW, TIME]]);
+  });
+
+  it('주간 권유가 이번 주에 시간이 모자라 남긴 샵이 있으면 다시 돌려 이어서 한다. 새 매물 알림이 남긴 사람이 먼저다(NOTI-30)', async () => {
+    const unfinished = [
+      { startedAt: EARLIER, summary: { suggest: { sent: 10, left: 13, lastShopId: 's-9' } } },
+    ];
+    state.runs = {
+      'settlement-batch': unfinished,
+      'slot-digest': unfinished,
+      'weekly-suggest': unfinished,
+    };
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBe('weekly-suggest');
+    expect(state.weekly.mock.calls).toEqual([['db', NOW, TIME]]);
+    expect(state.recorded).toEqual([{ db: 'db', job: 'weekly-suggest', now: NOW }]);
+
+    state.runs['slot-digest'] = [{ startedAt: EARLIER, summary: { digest: { left: 1 } } }];
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBe('slot-digest');
   });
 
   it('여러 작업이 쉬었으면 한 번에 하나만, 정산부터 한다', async () => {

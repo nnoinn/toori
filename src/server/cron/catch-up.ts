@@ -1,6 +1,6 @@
 // 전체 점검(A-117)으로 쉰 작업 따라잡기. 5분마다 도는 리마인드 작업이 끝에 부른다(새 예약 작업 등록 없이). 서버에서만 부른다.
 // 정산 묶기·새 매물 알림·주간 권유의 가장 최근 실행이 쉰 것이면 한 번 돌리고, 그 작업의 실행 기록으로 남긴다.
-// 새 매물 알림은 시간이 모자라 남긴 사람이 있을 때도 같은 날 안에 다시 돌려서 이어서 한다(NOTI-28, #1023 서-18).
+// 새 매물 알림(같은 날)과 주간 권유(같은 주)는 시간이 모자라 남긴 것이 있을 때도 다시 돌려서 이어서 한다(NOTI-28·NOTI-30, #1023 서-18).
 // 5분·10분마다 도는 작업은 다음 차례가 밀린 것까지 처리해서 여기서 하지 않는다.
 // 한 번에 하나만 한다. 리마인드 작업과 시간(60초)을 같이 쓰기 때문이다. 나머지는 5분 뒤에 한다.
 // 실패하면 로그와 그 작업의 실패 기록만 남기고 다시 하지 않는다. 평소 실패했을 때와 같게 다음 차례가 처리한다.
@@ -8,20 +8,22 @@
 import 'server-only';
 
 import type { getDb } from '@/db';
-import { sendWeeklySuggestions } from '@/server/notifications';
 import { PAYMENT_FEE_RATE } from '@/server/policy';
 import { runSettlementBatch } from '@/server/settlements/batch';
 
 import {
   CATCH_UP_JOBS,
   type CatchUpJob,
+  type CronRunSummary,
   shouldCatchUp,
   shouldContinueDigest,
+  shouldContinueWeeklySuggest,
   trailingPause,
 } from './pause-rules';
 import { readRecentRuns } from './run-history';
 import { recordCronRun } from './run-log';
 import { runSlotDigestJob } from './slot-digest-job';
+import { runWeeklySuggestJob } from './weekly-suggest-job';
 
 type Db = ReturnType<typeof getDb>;
 
@@ -30,8 +32,16 @@ const RUN: Record<CatchUpJob, (db: Db, now: Date, time: { started: number }) => 
     'settlement-batch': (db, now) =>
       runSettlementBatch(db, { now, paymentFeeRate: PAYMENT_FEE_RATE }),
     'slot-digest': runSlotDigestJob,
-    'weekly-suggest': (db, now) => sendWeeklySuggestions(db, now),
+    'weekly-suggest': runWeeklySuggestJob,
   };
+
+/** 쉬지 않았어도 앞 차례가 남긴 것이 있어서 다시 돌릴지 */
+const HAS_LEFT: Record<CatchUpJob, (runs: readonly CronRunSummary[], now: Date) => boolean> = {
+  // 정산 묶기는 남긴 샵을 다음 날 새벽에 한 번 더 묶는다(#1023 서-20에서 고친다)
+  'settlement-batch': () => false,
+  'slot-digest': shouldContinueDigest,
+  'weekly-suggest': shouldContinueWeeklySuggest,
+};
 
 /**
  * 점검으로 쉬었거나 다 하지 못한 작업 하나를 돌리고 그 이름을 돌려준다. 돌릴 것이 없으면 null.
@@ -45,9 +55,7 @@ export async function catchUpPausedJob(
   for (const job of CATCH_UP_JOBS) {
     const runs = await readRecentRuns(db, job, now);
     const pause = trailingPause(runs);
-    const due = pause
-      ? shouldCatchUp(job, pause.last, now)
-      : job === 'slot-digest' && shouldContinueDigest(runs, now);
+    const due = pause ? shouldCatchUp(job, pause.last, now) : HAS_LEFT[job](runs, now);
     if (!due) continue;
     try {
       await recordCronRun(db, job, now, () => RUN[job](db, now, time));

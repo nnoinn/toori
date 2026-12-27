@@ -47,5 +47,8 @@ export const CRON_CLEANUP_SECONDS = 25;
  */
 export const DIGEST_CRON_SECONDS = 35;
 
+/** 주간 매물 권유 작업도 시작하고 이만큼(초) 지나면 멈춘다(#1023 서-18). 남은 샵은 5분마다 도는 리마인드 작업이 같은 주 안에 이어서 한다 */
+export const WEEKLY_SUGGEST_CRON_SECONDS = 35;
+
 /** 실행 기록 보관 일수. 각 작업이 끝날 때 자기 기록 중 이보다 오래된 것을 지운다 */
 export const CRON_RUN_KEEP_DAYS = 30;

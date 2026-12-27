@@ -1,5 +1,5 @@
 // 전체 점검(A-117, #881) 때문에 쉰 예약 작업을 실행 기록(cron_runs)에서 알아보고, 끝난 뒤 언제 다시 돌릴지 정하는 규칙. 계산만 한다.
-// 새 매물 알림이 시간이 모자라 남긴 사람에게 이어서 보낼지도 여기서 정한다(NOTI-28, #1023 서-18).
+// 새 매물 알림과 주간 권유가 시간이 모자라 남긴 것을 이어서 할지도 여기서 정한다(NOTI-28·NOTI-30, #1023 서-18).
 
 import { weekStartOf } from '@/features/weekly-suggest/weekly-suggest';
 import { kstDateKey } from '@/lib/time';
@@ -48,13 +48,19 @@ export function shouldCatchUp(job: CatchUpJob, pausedAt: Date, now: Date): boole
   }
 }
 
-/** 새 매물 알림 작업의 일(digest·consentRecheck)이 다음 차례로 넘긴 수. 쉬었거나, 실패했거나, 도는 중이면 알 수 없어서 null */
-function leftOf(summary: unknown, step: 'digest' | 'consentRecheck'): number | null {
+/** 작업 안의 일 하나가 남긴 결과. 쉬었거나, 실패했거나, 도는 중이면 null */
+function stepResult(summary: unknown, step: string): Record<string, unknown> | null {
   if (typeof summary !== 'object' || summary === null) return null;
   const result = (summary as Record<string, unknown>)[step];
   if (typeof result !== 'object' || result === null || isFailedStep(result)) return null;
-  const { left } = result as { left?: unknown };
-  return typeof left === 'number' ? left : 0;
+  return result as Record<string, unknown>;
+}
+
+/** 일 하나가 다음 차례로 넘긴 수. 결과가 없으면 알 수 없어서 null */
+function leftOf(summary: unknown, step: 'digest' | 'consentRecheck' | 'suggest'): number | null {
+  const result = stepResult(summary, step);
+  if (!result) return null;
+  return typeof result.left === 'number' ? result.left : 0;
 }
 
 /**
@@ -84,4 +90,26 @@ export function digestDueAt(runs: readonly CronRunSummary[], now: Date): Date {
     dueAt = startedAt;
   }
   return dueAt;
+}
+
+/**
+ * 이번 주 권유가 시간이 모자라 남긴 샵이 있으면 이어서 할 곳. 없으면 null.
+ * after는 마지막으로 본 샵이고, 한 곳도 보지 못했으면 null이다.
+ * 이어서 하던 실행이 실패했거나 끊겼으면 그 앞의 실행을 본다. runs는 최근 실행부터다
+ */
+export function weeklySuggestResume(
+  runs: readonly CronRunSummary[],
+  now: Date,
+): { after: string | null } | null {
+  const known = runs
+    .filter((run) => weekStartOf(run.startedAt) === weekStartOf(now))
+    .find((run) => leftOf(run.summary, 'suggest') !== null);
+  if (!known || leftOf(known.summary, 'suggest') === 0) return null;
+  const lastShopId = stepResult(known.summary, 'suggest')?.lastShopId;
+  return { after: typeof lastShopId === 'string' ? lastShopId : null };
+}
+
+/** 남긴 샵에 지금 이어서 보낼지. 점검으로 쉰 뒤와 같게 같은 주 안에서, 밤 9시~아침 8시를 빼고 한다 */
+export function shouldContinueWeeklySuggest(runs: readonly CronRunSummary[], now: Date): boolean {
+  return !isQuietHour(now) && weeklySuggestResume(runs, now) !== null;
 }

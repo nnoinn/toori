@@ -297,7 +297,7 @@ const PAYMENTS_SWEEP_GROUPS: Groups<PaymentsSweepSummary> = {
   },
 };
 
-/** 리마인드와 새 매물 알림 작업이 같이 쓴다 */
+/** 리마인드·새 매물 알림·주간 매물 권유 작업이 같이 쓴다 */
 const PUSH_QUEUE_GROUP = {
   title: '여러 사람에게 보내는 푸시',
   read: (value: unknown) => countParts(value, PUSH_QUEUE_LABELS),
@@ -354,12 +354,22 @@ const SLOT_DIGEST_GROUPS: Groups<SlotDigestRunSummary> = {
   inquiries: { title: '문의 정리', read: (value) => countParts(value, INQUIRY_LABELS) },
 };
 
-const WEEKLY_SUGGEST_LABELS: CountLabels<WeeklySuggestRunSummary> = {
+const WEEKLY_SUGGEST_LABELS: CountLabels<Omit<WeeklySuggestRunSummary['suggest'], 'lastShopId'>> = {
   shops: count('받을 수 있는 샵', '곳'),
-  sent: count('보냄', '곳'),
+  sent: count('알림함에 넣음', '곳'),
   // 이번 주 매물을 이미 올렸거나 권할 날짜가 없는 샵이다. 작업이 실패한 것이 아니다
   nothingToSuggest: count('권할 날짜 없음', '곳'),
-  failed: failure('보내기 실패', '곳'),
+  failed: failure('넣기 실패', '곳'),
+  left: count('다음 차례로 넘김', '곳'),
+};
+
+const WEEKLY_SUGGEST_GROUPS: Groups<WeeklySuggestRunSummary> = {
+  suggest: {
+    title: '주간 매물 권유',
+    // 마지막으로 본 샵(lastShopId)은 다음 차례가 이어서 하려고 적는 값이라 보여 주지 않는다
+    read: (value) => countParts(value, WEEKLY_SUGGEST_LABELS, ['lastShopId']),
+  },
+  pushQueue: PUSH_QUEUE_GROUP,
 };
 
 /** 개수 한 줄(일이 하나뿐인 작업) */
@@ -421,6 +431,7 @@ function settlementView(summary: unknown): SummaryView {
 const STEP_TITLES: Partial<Record<CronJob, Record<string, { title: string }>>> = {
   reminders: REMINDERS_GROUPS,
   'slot-digest': SLOT_DIGEST_GROUPS,
+  'weekly-suggest': WEEKLY_SUGGEST_GROUPS,
 };
 
 /** 실패 이유 칸의 줄. 일부만 하지 못한 실행이면 일마다 이름을 붙이고, 아니면 기록된 이유 그대로다. 실패가 아니면 빈 배열 */
@@ -453,7 +464,10 @@ export function summaryView(job: CronJob, summary: unknown): SummaryView {
     case 'slot-digest':
       return groupLines(summary, SLOT_DIGEST_GROUPS);
     case 'weekly-suggest':
-      return singleLineView(summary, WEEKLY_SUGGEST_LABELS);
+      // 일을 나누기 전 기록(12/27까지)은 개수가 바로 들어 있다
+      return isRecord(summary) && !('suggest' in summary)
+        ? singleLineView(summary, WEEKLY_SUGGEST_LABELS)
+        : groupLines(summary, WEEKLY_SUGGEST_GROUPS);
     case 'condition-alerts':
       return singleLineView(summary, CONDITION_ALERT_LABELS);
     case 'business-doc-waits':

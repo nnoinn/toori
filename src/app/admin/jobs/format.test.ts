@@ -276,16 +276,41 @@ describe('처리 개수', () => {
     ).toEqual(lines(['12월 3일 지급일', ok('묶을 거래 없음')]));
   });
 
-  it('주간 매물 권유: 한 줄, 권할 날짜 없음은 빨간색이 아니고 보내기 실패만 빨간색', () => {
+  it('주간 매물 권유: 권유와 푸시가 한 줄씩. 다음 차례로 넘긴 샵 수를 보여 주고, 이어서 할 샵 id는 보여 주지 않는다', () => {
+    const suggest = { shops: 12, sent: 9, nothingToSuggest: 2, failed: 1, left: 30 };
+    expect(
+      summaryView('weekly-suggest', {
+        suggest: { ...suggest, lastShopId: '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a' },
+        pushQueue: { sent: 10, failed: 0, quiet: 0, left: 0 },
+      }),
+    ).toEqual(
+      lines(
+        [
+          '주간 매물 권유',
+          ok('받을 수 있는 샵 12곳'),
+          ok('알림함에 넣음 9곳'),
+          ok('권할 날짜 없음 2곳'),
+          bad('넣기 실패 1곳'),
+          ok('다음 차례로 넘김 30곳'),
+        ],
+        ['여러 사람에게 보내는 푸시', ok('보냄 10명')],
+      ),
+    );
+    expect(
+      summaryView('weekly-suggest', { suggest: { stepError: 'Error: boom' }, pushQueue: {} }),
+    ).toEqual(lines(['주간 매물 권유', bad('하지 못함')]));
+  });
+
+  it('주간 매물 권유의 예전 기록(일을 나누기 전): 한 줄, 권할 날짜 없음은 빨간색이 아니고 실패만 빨간색', () => {
     expect(
       summaryView('weekly-suggest', { shops: 12, sent: 9, nothingToSuggest: 2, failed: 1 }),
     ).toEqual(
       lines([
         null,
         ok('받을 수 있는 샵 12곳'),
-        ok('보냄 9곳'),
+        ok('알림함에 넣음 9곳'),
         ok('권할 날짜 없음 2곳'),
-        bad('보내기 실패 1곳'),
+        bad('넣기 실패 1곳'),
       ]),
     );
     expect(
@@ -612,6 +637,12 @@ describe('실패 이유 칸', () => {
       }),
       // 이름표에 없는 일은 기록된 이름 그대로
     ).toEqual(['새 매물 알림: Error: boom', 'gone: Error: old']);
+    expect(
+      failureReasons('weekly-suggest', {
+        summary: { suggest: { stepError: 'Error: boom' }, pushQueue: {} },
+        error: 'CronStepsError',
+      }),
+    ).toEqual(['주간 매물 권유: Error: boom']);
   });
 
   it('작업 전체가 실패했으면 기록된 이유 그대로, 실패가 아니면 비운다', () => {

@@ -8,7 +8,9 @@ import {
   lastPausedAt,
   shouldCatchUp,
   shouldContinueDigest,
+  shouldContinueWeeklySuggest,
   trailingPause,
+  weeklySuggestResume,
 } from './pause-rules';
 import { isPaused } from './paused';
 
@@ -157,5 +159,59 @@ describe('digestDueAt: 새 매물 알림을 보냈어야 할 시각', () => {
 
   it('오늘 다 보낸 뒤 다시 돌면(동의 확인만 남음) 지금이다', () => {
     expect(digestDueAt([digestRun(first, 0, 3), digestRun(C, 0)], NOW)).toEqual(NOW);
+  });
+});
+
+describe('주간 권유가 시간이 모자라 남긴 샵을 이어서 하기 (NOTI-30)', () => {
+  // 12/21은 월요일, 12/27은 그 주의 일요일
+  const FIRST = kst('21T10:00');
+  const NOW = kst('21T10:10');
+  const suggestRun = (startedAt: Date, left: number, lastShopId: string | null) => ({
+    startedAt,
+    summary: { suggest: { sent: 1, left, lastShopId }, pushQueue: { left: 9 } },
+  });
+  const failed = (startedAt: Date) => ({
+    startedAt,
+    summary: { suggest: { stepError: 'TypeError: boom' }, pushQueue: { left: 9 } },
+  });
+
+  it('이번 주 가장 최근 실행이 남긴 샵이 있으면 마지막으로 본 샵 다음부터 한다. 한 곳도 보지 못했으면 처음부터다', () => {
+    expect(weeklySuggestResume([suggestRun(FIRST, 13, 's-9')], NOW)).toEqual({ after: 's-9' });
+    expect(weeklySuggestResume([suggestRun(FIRST, 23, null)], NOW)).toEqual({ after: null });
+    const later = suggestRun(kst('21T10:05'), 3, 's-19');
+    expect(weeklySuggestResume([later, suggestRun(FIRST, 13, 's-9')], NOW)).toEqual({
+      after: 's-19',
+    });
+  });
+
+  it('모두 했으면 이어서 하지 않는다. 푸시만 남은 것은 리마인드 작업이 보낸다', () => {
+    const done = suggestRun(kst('21T10:05'), 0, 's-22');
+    expect(weeklySuggestResume([done, suggestRun(FIRST, 13, 's-9')], NOW)).toBeNull();
+    expect(weeklySuggestResume([], NOW)).toBeNull();
+  });
+
+  it('이어서 하던 실행이 실패했거나 끊겼거나 쉬었으면 그 앞의 실행 다음부터 한다', () => {
+    const first = suggestRun(FIRST, 13, 's-9');
+    for (const broken of [empty, failed, paused]) {
+      expect(weeklySuggestResume([broken(kst('21T10:05')), first], NOW)).toEqual({ after: 's-9' });
+    }
+    // 처음부터 실패한 주는 이어서 하지 않는다(새 매물 알림과 같다)
+    expect(weeklySuggestResume([failed(FIRST)], NOW)).toBeNull();
+    // 남은 수를 적지 않던 예전 기록
+    expect(weeklySuggestResume([ran(FIRST)], NOW)).toBeNull();
+  });
+
+  it('같은 주 안에서만, 밤 9시~아침 8시를 빼고 한다', () => {
+    const runs = [suggestRun(FIRST, 13, 's-9')];
+    const at = (text: string) => shouldContinueWeeklySuggest(runs, kst(text));
+    expect(at('21T10:05')).toBe(true);
+    expect(at('21T20:59')).toBe(true);
+    expect(at('21T21:00')).toBe(false);
+    expect(at('22T07:59')).toBe(false);
+    expect(at('22T08:00')).toBe(true);
+    expect(at('27T20:59')).toBe(true);
+    // 다음 주 월요일 10시 실행은 처음 샵부터 새로 한다
+    expect(at('28T09:00')).toBe(false);
+    expect(weeklySuggestResume(runs, kst('28T10:00'))).toBeNull();
   });
 });
