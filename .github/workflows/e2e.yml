@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 한 번에 하나씩 돌면 14분이 넘어서(12/25) 넷으로 나눠 동시에 돈다(12/27). 저마다 로컬 Supabase와 시드가 따로라 서로 섞이지 않는다
+  # 한 번에 하나씩 돌면 14분이 넘어서(12/25) 넷으로 나눠 동시에 돈다(12/27, 7분). 저마다 로컬 Supabase와 시드가 따로라 서로 섞이지 않는다
   parts:
     name: e2e ${{ matrix.part }}
     strategy:
