@@ -234,6 +234,8 @@ describeDb('문의하기 저장·조회 (실제 DB)', () => {
       expect(await findResentInquiry(tx, plain)).toBeNull();
       const savedPlain = await insertInquiry(tx, plain);
       expect(await findResentInquiry(tx, plain)).toEqual(savedPlain);
+      // 예약 없이 보낸 문의를, 예약을 붙여 보내는 문의와 같다고 보지 않는다
+      expect(await find({ photoPaths: [] })).toBeNull();
 
       // 딱 10분이 되면 새 문의로 받는다
       const sentAgo = (ago: ReturnType<typeof sql>) =>
