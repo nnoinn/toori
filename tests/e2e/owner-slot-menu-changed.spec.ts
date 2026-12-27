@@ -153,14 +153,15 @@ test('시간대 매물 등록 화면을 연 사이 고른 서비스의 정가가
   await next(page);
   await chooseRate(page, '전체 할인율', RATE);
   await next(page);
-  await expect(page.getByText('④ 이대로 올릴까요?')).toBeVisible();
-  await expect(page.getByText(won(salePriceOf(PRICE, RATE))).first()).toBeVisible();
+  // 확인 칸 안에서만 금액을 본다. 샵 L의 원래 메뉴 커트의 정가도 21,000원이라, 숨은 ② 서비스 목록의 글자와 헷갈린다
+  const confirm = page.locator('[data-slot=card]').filter({ hasText: '④ 이대로 올릴까요?' });
+  await expect(confirm.getByText(won(salePriceOf(PRICE, RATE))).first()).toBeVisible();
   await changeMenu(menu.id, NEW_PRICE, []);
 
   const register = page.getByRole('button', { name: '등록하기', exact: true });
   await register.click();
   await expect(page.getByText(priceChanged(PRICE, NEW_PRICE))).toBeVisible();
-  await expect(page.getByText(won(salePriceOf(NEW_PRICE, RATE))).first()).toBeVisible();
+  await expect(confirm.getByText(won(salePriceOf(NEW_PRICE, RATE))).first()).toBeVisible();
   expect(await windowPricesOf(menu.id), '아직 올라가지 않는다').toEqual([]);
 
   await register.click();
