@@ -194,7 +194,7 @@ describeDb(
       });
     });
 
-    it('이미 올라갔는지 본 직후에 처음 누른 것이 저장돼도, 겹친다고 하지 않고 이미 올라갔다고 알린다', async () => {
+    it('한 시술: 이미 올라갔는지 본 직후에 처음 누른 것이 저장돼도, 겹친다고 하지 않고 이미 올라갔다고 알린다', async () => {
       await withRollback(async (tx) => {
         const { shop, seen } = await setup(tx);
         const { shopId, menuId } = shop;
@@ -204,7 +204,13 @@ describeDb(
         expect(await createSlot(shopId, slot)).toEqual(ALREADY);
         expect(race.missFirst).toBe(false);
         expect(await slotsOf(tx, shopId)).toHaveLength(1);
+      });
+    });
 
+    it('시간대: 이미 올라갔는지 본 직후에 처음 누른 것이 저장돼도, 겹친다고 하지 않고 이미 올라갔다고 알린다', async () => {
+      await withRollback(async (tx) => {
+        const { shop, seen } = await setup(tx);
+        const { shopId, menuId } = shop;
         const window = windowInput(menuId, '13:00', '18:00');
         dataOf(await createWindows(shopId, window, [seen]));
         race.missFirst = true;
