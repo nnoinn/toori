@@ -19,7 +19,34 @@ function kst(value: string): Date {
   return kstToUtc({ year, month, day, hour, minute });
 }
 
+/**
+ * 다음 해 공휴일 목록을 넣어야 하는 때가 지났으면 할 일을 알려 준다(#1023 서-16). 아직이면 null.
+ * 목록이 없는 해는 공휴일도 영업일로 세어서, 이의제기 기한이 짧아지고 공휴일에 지급하려고 한다.
+ * 매물은 14일 뒤까지 올리고 이의제기 기한과 지급일은 그 뒤라서 12월 초부터 다음 해 날짜를 센다. 그보다 한 달 먼저 알린다
+ */
+function missingListMessage(now: Date): string | null {
+  if (now < kst(`${PUBLIC_HOLIDAYS_LAST_YEAR}-11-01 00:00`)) return null;
+  const next = PUBLIC_HOLIDAYS_LAST_YEAR + 1;
+  return (
+    `${next}년 공휴일 목록이 없어요. 11월이 됐으니 지금 넣어 주세요(담당: 강규민).\n` +
+    `src/server/policy/holidays.ts의 PUBLIC_HOLIDAYS에 ${next}년 "관공서 공휴일"(월력요항)을 넣고, ` +
+    `PUBLIC_HOLIDAYS_LAST_YEAR를 ${next}로 바꾸면 이 검사가 통과해요. 지금 올린 PR의 코드 문제가 아니에요.`
+  );
+}
+
 describe('PUBLIC_HOLIDAYS', () => {
+  it('다음 해 공휴일 목록이 늦지 않게 들어 있다(진짜 오늘 날짜로 본다)', () => {
+    const message = missingListMessage(new Date());
+    expect(message, message ?? undefined).toBeNull();
+  });
+
+  it('목록의 마지막 해 11월 1일 0시(한국 시간)부터 알린다', () => {
+    const last = PUBLIC_HOLIDAYS_LAST_YEAR;
+    expect(missingListMessage(kst(`${last}-10-31 23:59`))).toBeNull();
+    expect(missingListMessage(kst(`${last}-11-01 00:00`))).toContain(`${last + 1}년 공휴일 목록`);
+    expect(missingListMessage(kst(`${last + 1}-03-02 12:00`))).not.toBeNull();
+  });
+
   it('날짜 모양이 맞고, 날짜 순이고, 겹치지 않는다', () => {
     for (const date of PUBLIC_HOLIDAYS) expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect([...PUBLIC_HOLIDAYS].sort()).toEqual([...PUBLIC_HOLIDAYS]);

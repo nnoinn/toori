@@ -102,6 +102,18 @@ export function maintenanceBannerText(window: MaintenanceWindow | null, now: Dat
   return `${formatKst(startsAt)}~${formatEndTime(startsAt, endsAt)} ${maintenanceName(mode)}이 있어요`;
 }
 
+/**
+ * 열어 둔 화면이 다음에 새로 읽을 시각(#1053). 더 바뀔 것이 없으면 null.
+ * 새 홀딩을 막기 시작하는 때(시작 HOLD_MINUTES분 전), 점검 시작, 끝이다.
+ * 전체 점검은 시작 때 읽지 않는다. 읽으면 보던 화면이 점검 안내로 바뀌어 적던 글이 사라진다. 끝날 때까지 그대로 두면 이어서 저장할 수 있다
+ */
+export function nextScreenChange(window: MaintenanceWindow, now: Date): Date | null {
+  const { mode, startsAt, endsAt } = window;
+  const holdPausedAt = addMinutes(startsAt, -HOLD_MINUTES);
+  const changes = mode === 'full' ? [holdPausedAt, endsAt] : [holdPausedAt, startsAt, endsAt];
+  return changes.find((at) => now < at) ?? null;
+}
+
 function maintenanceName(mode: MaintenanceMode): string {
   return mode === 'full' ? '서비스 점검' : '결제 점검';
 }

@@ -1,7 +1,6 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 
 import { BackButton } from '@/components/ui/back-button';
 import { Badge } from '@/components/ui/badge';
@@ -24,6 +23,7 @@ import { serviceTypeLabel } from '@/server/policy/catalog';
 
 import { labelReservation } from '../../../lookup';
 import { ACTION_LABELS, labelOf } from '../../../logs/format';
+import { AdminMissing } from '../../../missing';
 import { SlotControlAction } from '../../../shops/slot-control-actions';
 import {
   canForceCloseWindow,
@@ -63,10 +63,10 @@ export default function AdminWindowPage({ params }: { params: Params }) {
 async function Detail({ params }: { params: Params }) {
   await ensureAdminPage();
   const { windowId } = await params;
-  if (!isUuid(windowId)) notFound();
+  if (!isUuid(windowId)) return <AdminMissing kind="window" />;
   const now = await getRequestNow();
   const window = await selectAdminWindowDetail(getDb(), { windowId, now });
-  if (!window) notFound();
+  if (!window) return <AdminMissing kind="window" />;
 
   return (
     <div className="flex flex-col gap-4">

@@ -193,7 +193,12 @@ async function Overview({ searchParams }: { searchParams: SearchParams }) {
       </p>
       {rows.length === 0 ? (
         <EmptyState
-          title={filter === 'pending' ? '지급 전인 정산이 없어요' : '맞는 정산이 없어요'}
+          title={
+            // 검색이나 지급일로 걸러서 없는 것이면, 지급 전인 정산이 하나도 없다고 읽히지 않게 한다
+            filter === 'pending' && !query && !from && !to
+              ? '지급 전인 정산이 없어요'
+              : '맞는 정산이 없어요'
+          }
           description="결제 수수료율이 정해지기 전(PG 계약 전)에는 목요일에 정산서를 만들지 않아요."
           className="rounded-xl bg-card"
         />

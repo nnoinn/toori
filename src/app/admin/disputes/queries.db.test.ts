@@ -104,6 +104,10 @@ describeDb('운영자 이의제기 조회 (실제 DB)', () => {
         doneEarly.disputeId,
       ]);
       expect(await ids('all', unique('없는샵'))).toEqual([]);
+      // 띄어 쓴 낱말은 모두 맞아야 한다: 샵 이름과 예약번호 일부(#1075)
+      expect(await ids('all', `${shopName} ${newer.reservation.code.slice(-6)}`)).toEqual([
+        newer.disputeId,
+      ]);
       // 신청한 손님(그 예약의 손님)의 예약자 이름(#375)으로 찾고, 닉네임으로도 찾는다
       const name = unique('이의이름');
       const nickname = unique('이의닉네임');
@@ -113,6 +117,17 @@ describeDb('운영자 이의제기 조회 (실제 DB)', () => {
         .where(eq(customers.id, doneLate.customerId));
       expect(await ids('all', name)).toEqual([doneLate.disputeId]);
       expect(await ids('all', nickname)).toEqual([doneLate.disputeId]);
+      expect(await ids('all', `${shopName} ${name}`)).toEqual([doneLate.disputeId]);
+      // 샵 이름의 띄어쓰기는 보지 않는다
+      await tx
+        .update(shops)
+        .set({ name: `띄어 쓴 ${shopName}` })
+        .where(eq(shops.name, shopName));
+      expect(await ids('open', `띄어쓴${shopName}`)).toEqual([older.disputeId, newer.disputeId]);
+      await tx
+        .update(shops)
+        .set({ name: shopName })
+        .where(eq(shops.name, `띄어 쓴 ${shopName}`));
       const [named] = (await selectDisputes(tx, { filter: 'all', query: name })).rows;
       expect(named.customerName).toBe(name);
 

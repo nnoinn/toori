@@ -10,6 +10,7 @@ import {
   maintenanceBannerText,
   maintenanceMessage,
   type MaintenanceWindow,
+  nextScreenChange,
   type OpenMaintenance,
   pauseLabel,
   paymentPauseOf,
@@ -162,6 +163,27 @@ describe('maintenanceBannerText: 화면 위 점검 배너', () => {
     expect(maintenanceBannerText(WINDOW, from(ENDS, -1))).toBe('결제 점검 중이에요 · 04:00까지');
     expect(maintenanceBannerText(WINDOW, ENDS)).toBeNull();
     expect(maintenanceBannerText(null, STARTS)).toBeNull();
+  });
+});
+
+describe('nextScreenChange: 열어 둔 화면이 다음에 새로 읽을 시각 (#1053)', () => {
+  const HOLD_PAUSED = from(STARTS, -HOLD_MINUTES * MINUTE);
+
+  it('결제만 멈춤은 새 홀딩을 막는 시작 10분 전, 시작, 끝 차례다. 그 시각이 되면 다음 것으로 넘어간다', () => {
+    expect(nextScreenChange(WINDOW, from(STARTS, -24 * 60 * MINUTE))).toEqual(HOLD_PAUSED);
+    expect(nextScreenChange(WINDOW, from(HOLD_PAUSED, -1))).toEqual(HOLD_PAUSED);
+    expect(nextScreenChange(WINDOW, HOLD_PAUSED)).toEqual(STARTS);
+    expect(nextScreenChange(WINDOW, from(STARTS, -1))).toEqual(STARTS);
+    expect(nextScreenChange(WINDOW, STARTS)).toEqual(ENDS);
+    expect(nextScreenChange(WINDOW, from(ENDS, -1))).toEqual(ENDS);
+    expect(nextScreenChange(WINDOW, ENDS)).toBeNull();
+  });
+
+  it('전체 점검은 시작 때 읽지 않고 끝을 기다린다. 읽으면 보던 화면이 점검 안내로 바뀌어 적던 글이 사라진다', () => {
+    const full: MaintenanceWindow = { ...WINDOW, mode: 'full' };
+    expect(nextScreenChange(full, from(HOLD_PAUSED, -1))).toEqual(HOLD_PAUSED);
+    expect(nextScreenChange(full, HOLD_PAUSED)).toEqual(ENDS);
+    expect(nextScreenChange(full, ENDS)).toBeNull();
   });
 });
 

@@ -1,8 +1,8 @@
-import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
+import { problemsOn, screenRoutes } from './support/screen-problems';
 import { openSeedSlotIds, reservableSeedWindowId, signInAs, withDb } from './support/seed';
 
 // 손님 화면을 모두 열어 브라우저 오류(빨간 Console 오류, 화면 오류)와 안 열린 사진이 없는지 본다
@@ -43,20 +43,6 @@ const SCREENS: Record<string, (ids: Ids) => string> = {
   '/windows/[windowId]': (ids) => `/windows/${ids.window}`,
 };
 
-/** src/app/(customer) 아래 page.tsx가 있는 폴더를 주소로 바꾼 것 */
-function customerRoutes(
-  dir = path.join(process.cwd(), 'src/app/(customer)'),
-  route = '',
-): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) {
-      return customerRoutes(full, /^\(.*\)$/.test(name) ? route : `${route}/${name}`);
-    }
-    return name === 'page.tsx' ? [route || '/'] : [];
-  });
-}
-
 async function seedIds(): Promise<Ids> {
   const [slot = MISSING] = await openSeedSlotIds();
   const window = (await reservableSeedWindowId()) ?? MISSING;
@@ -77,36 +63,9 @@ async function seedIds(): Promise<Ids> {
   });
 }
 
-/** 화면 하나를 열고 빨간 오류와 안 열린 사진을 모은다 */
-async function problemsOn(page: Page, url: string): Promise<string[]> {
-  const problems: string[] = [];
-  const onConsole = (message: { type(): string; text(): string }) => {
-    if (message.type() === 'error') problems.push(`Console 오류: ${message.text()}`);
-  };
-  const onPageError = (error: Error) => problems.push(`화면 오류: ${error.message}`);
-  page.on('console', onConsole);
-  page.on('pageerror', onPageError);
-  try {
-    await page.goto(url);
-    await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
-    // 아래쪽 사진도 불러오게 끝까지 내린 뒤 본다
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
-    const broken = await page.evaluate(() =>
-      [...document.images]
-        .filter((image) => image.complete && image.currentSrc !== '' && image.naturalWidth === 0)
-        .map((image) => image.currentSrc),
-    );
-    problems.push(...broken.map((src) => `안 열린 사진: ${src}`));
-  } finally {
-    page.off('console', onConsole);
-    page.off('pageerror', onPageError);
-  }
-  return problems.map((problem) => `${url} → ${problem}`);
-}
-
 test('손님 화면 목록에 모든 손님 화면(page.tsx)이 있다', () => {
-  expect(customerRoutes().sort()).toEqual(Object.keys(SCREENS).sort());
+  const routes = screenRoutes(path.join(process.cwd(), 'src/app/(customer)'));
+  expect(routes.sort()).toEqual(Object.keys(SCREENS).sort());
 });
 
 for (const signedIn of [false, true]) {

@@ -177,7 +177,7 @@ export function DesignerAccountSection({
       </div>
       {removing ? (
         <MemberRemoveDialog
-          key={removing.memberId}
+          key={`remove-${removing.memberId}`}
           shopId={shopId}
           member={{
             memberId: removing.memberId,
@@ -190,7 +190,7 @@ export function DesignerAccountSection({
       ) : null}
       {target ? (
         <InviteDialog
-          key={target.designerId ?? 'manager'}
+          key={`invite-${target.designerId ?? 'manager'}`}
           shopId={shopId}
           target={target}
           onClose={() => setTarget(null)}

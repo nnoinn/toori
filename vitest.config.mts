@@ -32,6 +32,8 @@ export default defineConfig({
       ACCOUNT_IDENTITY_KEY: '0123456789abcdef'.repeat(4),
       // 서비스 점검 비상 스위치(A-117). 셸에 켜 둔 값이 테스트에 섞이지 않게 비운다
       MAINTENANCE_MODE: '',
+      // 예약 작업 신호(OPS-45)를 진짜 Healthchecks.io에 보내지 않는다. 필요한 테스트는 가짜 열쇠와 가짜 fetch를 쓴다
+      HEALTHCHECKS_PING_KEY: '',
     },
   },
 });

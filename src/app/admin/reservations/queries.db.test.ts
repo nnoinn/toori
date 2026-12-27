@@ -218,6 +218,67 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
     });
   });
 
+  it('예약과 매물은 띄어쓰기를 보지 않고, 낱말마다 샵 이름이나 메뉴에서 찾는다. 메뉴만 바꿔 부르는 말과 종류로도 찾는다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const key = unique('띄어');
+      const shop = await createTestShop(tx, { status: 'approved', name: `${key} 컬러 헤어` });
+      const { customerId } = await createTestCustomer(tx);
+      const cut = await createTestReservation(tx, shop, customerId, '10:00', '11:00', 'confirmed');
+      const dye = await createTestReservation(
+        tx,
+        shop,
+        customerId,
+        '11:00',
+        '12:00',
+        'confirmed',
+        {},
+        { serviceType: 'color', menuName: '전체 톤 다운' },
+      );
+      const root = await createTestReservation(
+        tx,
+        shop,
+        customerId,
+        '12:00',
+        '13:00',
+        'confirmed',
+        {},
+        { serviceType: 'color', menuName: '뿌리 염색' },
+      );
+      // 서비스 시작이 빠른 순
+      const booked = async (query: string) =>
+        (await selectReservations(tx, { filter: 'all', query, sort: 'start_soon' })).rows.map(
+          (row) => row.code,
+        );
+      const listed = async (query: string) =>
+        (await selectSlots(tx, { filter: 'all', query, now: BEFORE_START })).rows
+          .map((row) => row.slotId)
+          .toReversed();
+      const codes = [cut, dye, root].map((made) => made.reservation.code);
+      const slotIds = [cut, dye, root].map((made) => made.slot.id);
+
+      // 이름의 띄어쓰기가 달라도 찾는다
+      expect(await booked(`${key}컬러헤어`)).toEqual(codes);
+      expect(await listed(`${key}컬러헤어`)).toEqual(slotIds);
+      // 샵 이름과 메뉴에 하나씩 맞는다. '컷'은 메뉴 '커트'를 찾는다
+      expect(await booked(`${key} 컷`)).toEqual([cut.reservation.code]);
+      expect(await listed(`${key} 컷`)).toEqual([cut.slot.id]);
+      expect(await booked(`톤다운 ${key}`)).toEqual([dye.reservation.code]);
+      expect(await booked(`${key} 뿌염`)).toEqual([root.reservation.code]);
+      expect(await listed(`${key} 뿌염`)).toEqual([root.slot.id]);
+      // '염색'은 메뉴 이름에 없어도 그 종류의 매물을 찾는다. 샵 이름의 '컬러'는 바꿔 부르는 말로 찾지 않아 커트는 나오지 않는다
+      expect(await booked(`${key} 염색`)).toEqual([dye.reservation.code, root.reservation.code]);
+      expect(await listed(`${key} 염색`)).toEqual([dye.slot.id, root.slot.id]);
+      // 낱말 하나라도 맞는 곳이 없으면 나오지 않는다
+      expect(await booked(`${key} 네일아트`)).toEqual([]);
+      // 예약번호 일부와 샵 이름을 같이 적어도 찾는다
+      expect(await booked(`${key} ${cut.reservation.code.slice(-6)}`)).toEqual([
+        cut.reservation.code,
+      ]);
+      // 하이픈만 적으면 모든 예약번호에 맞는 것이 아니라 그 글자를 찾는다
+      expect(await booked(`${key} -`)).toEqual([]);
+    });
+  });
+
   it('예약을 20건씩 쪽으로 나눠 끝까지 준다. 시각이 모두 같아도 정렬마다 겹치거나 빠지지 않고, 전체 수는 상태·검색에 맞는 것만 센다(#1010)', async () => {
     await withRollback(async (tx) => {
       const { shopName, count, made, sizes } = await seedPages(tx);

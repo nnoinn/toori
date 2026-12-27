@@ -101,6 +101,27 @@ describeDb('운영자 정산 관리 조회 (실제 DB)', () => {
       );
       expect(await ids('pending', 'payout_old', { from: '2026-11-06' })).toEqual([late.id]);
 
+      // 샵 이름의 띄어쓰기는 보지 않는다(#1075)
+      const spaced = await namedShop(tx, `띄어 쓴 ${prefix}C`);
+      const own = await settlement(tx, spaced, '2026-11-12', {});
+      const bySpaced = await selectSettlements(tx, {
+        filter: 'all',
+        sort: 'payout_old',
+        query: `띄어쓴${prefix}`,
+        from: null,
+        to: null,
+      });
+      expect(bySpaced.rows.map((found) => found.settlementId)).toEqual([own.id]);
+      // 이름이 비슷해도 검색어가 다 맞지 않는 샵의 정산은 나오지 않는다
+      const byName = await selectSettlements(tx, {
+        filter: 'all',
+        sort: 'payout_old',
+        query: a.name,
+        from: null,
+        to: null,
+      });
+      expect(byName.rows.map((found) => found.settlementId)).toEqual([early.id, paid.id]);
+
       const [row] = (
         await selectSettlements(tx, {
           filter: 'paid',

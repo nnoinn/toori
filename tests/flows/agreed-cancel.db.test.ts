@@ -18,6 +18,7 @@ import {
   respondAgreedCancel,
 } from '@/server/refunds/agreed-cancel';
 import { sweepAgreedCancelRequests } from '@/server/refunds/agreed-cancel-expiry';
+import { cancelReservation, previewRefund } from '@/server/refunds/cancel';
 import { AGREED_CANCEL_REASON } from '@/server/refunds/refund-payment';
 
 import { createTestCustomer, createTestShop } from '../db/fixtures';
@@ -287,6 +288,39 @@ describeDb('FLOW-03 합의 후 취소 (서버 흐름, 실제 DB)', () => {
           .from(refunds)
           .where(eq(refunds.reservationId, reservationId)),
       ).toEqual([]);
+    });
+  });
+
+  it('손님이 직접 취소한 것과 답 기한이 같은 5분 안에 지나면, 원장님은 취소 알림만 받고 만료 알림은 받지 않는다', async () => {
+    await withRollback(async (tx) => {
+      flow.db = tx;
+      const { shop, customer, ownerDevice, booked } = await bookedReservation(tx);
+      const { reservationId } = booked;
+
+      // 원장님이 요청했고(11/4 17:00까지 답할 수 있다), 손님은 답하지 않고 기한 2분 전에 직접 취소했다
+      flow.now = kst('2026-11-03T17:00:00');
+      signIn(shop.createdBy, 'owner');
+      dataOf(await requestAgreedCancel({ reservationId, reason: 'customer_declined' }));
+      await runAfterTasks();
+      flow.pushes = [];
+      flow.now = kst('2026-11-04T16:58:00');
+      signIn(customer.userId, 'customer');
+      const { refundAmount } = dataOf(await previewRefund(reservationId));
+      dataOf(await cancelReservation({ reservationId, expectedRefundAmount: refundAmount }));
+      await runAfterTasks();
+      expect(flow.pushes).toEqual([
+        expect.objectContaining({ endpoint: ownerDevice, title: '예약 건이 취소되었습니다' }),
+      ]);
+      flow.pushes = [];
+
+      flow.now = kst('2026-11-04T17:00:00');
+      expect(await sweepAgreedCancelRequests(getDb(), flow.now)).toEqual({
+        expired: 0,
+        closed: 1,
+        failed: 0,
+      });
+      expect(flow.pushes).toEqual([]);
+      expect(await requestStatuses(tx, reservationId)).toEqual(['closed']);
     });
   });
 });

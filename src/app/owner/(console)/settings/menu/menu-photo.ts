@@ -20,6 +20,8 @@ import {
   type MenuInput,
   type MenuValues,
   NO_DESIGNER,
+  renameMenu,
+  serviceTypeFromName,
   validateMenu,
 } from './menu';
 import { emptyOptionInput, type ExtraOptionInput } from './menu-options';
@@ -125,6 +127,8 @@ export type MenuDraftRow = {
   include: boolean;
   /** 원장님이 고치는 칸. [메뉴 추가] 창과 같은 모양. 소요 시간을 비웠으면 DRAFT_NO_DURATION(고를 때까지 저장되지 않는다) */
   input: MenuDraftInput;
+  /** 종류를 이름으로 정한 줄. 이름을 고치면 종류도 따라간다. AI나 원장님이 고른 종류면 false */
+  typeFollowsName: boolean;
   checks: MenuDraftCheck[];
   /** 안내 문구에 쓰는 사진 속 글자: 범위 가격, 사진의 소요 시간(분) */
   source: { priceRange: string; durationMinutes: number | null };
@@ -153,7 +157,7 @@ export const DRAFT_NO_DURATION = 0;
  * - 범위 가격은 낮은 가격을 정가에, 사진의 글자는 상세 설명에 넣는다
  * - 소요 시간: 사진에 없어 AI가 짐작했으면 "짐작한 시간" 확인을 붙이고, 없으면 비운다. 고를 수 없는 값이면 30분 단위로 올린다
  * - 추가 요금은 추가 요금 칸 초안으로 넣고, 비어 있는 이름·금액은 그대로 비워 안내한다
- * - 서비스 종류는 AI 추천이 지금 업종 목록에 있을 때만 골라 두고, 아니면 비워 둔다(원장님이 고른다)
+ * - 서비스 종류는 AI 추천이 지금 업종 목록에 있을 때만 쓰고, 아니면 읽은 이름으로 정한다(12/22 nnoinn). 이름을 못 읽었으면 비워 둔다
  * - MENU_PHOTO_LIMITS.rows개까지만 담고, 넘은 수는 dropped로 돌려준다
  */
 export function toMenuDraft(
@@ -203,6 +207,8 @@ export function toMenuDraft(
       group: tidy(option.group),
     }));
     if (extraOptions.some((option) => !option.name || !option.amount)) checks.push('optionBlank');
+    const readType =
+      item.serviceType && isServiceTypeOf(category, item.serviceType) ? item.serviceType : null;
     const duplicate =
       name !== '' && item.price !== null && registered.has(sameMenu(name, item.price));
     if (duplicate) checks.push('duplicate');
@@ -211,8 +217,7 @@ export function toMenuDraft(
       key: String(rows.length),
       include: !duplicate,
       input: {
-        serviceType:
-          item.serviceType && isServiceTypeOf(category, item.serviceType) ? item.serviceType : '',
+        serviceType: readType ?? serviceTypeFromName(category, name),
         name,
         listPrice: item.price === null ? '' : item.price.toLocaleString('ko-KR'),
         durationMinutes,
@@ -222,11 +227,28 @@ export function toMenuDraft(
         extraOptions,
         designer: NO_DESIGNER,
       },
+      typeFollowsName: readType === null,
       checks,
       source: { priceRange, durationMinutes: item.durationMinutes },
     });
   }
   return { rows, dropped };
+}
+
+/** 초안 줄의 칸을 고친다. 이름으로 종류를 정한 줄은 이름을 고치면 종류도 다시 정하고, 원장님이 종류를 고르면 그때부터 그대로 둔다 */
+export function changeDraftRow(
+  category: ShopCategory,
+  row: MenuDraftRow,
+  patch: Partial<MenuDraftInput>,
+): MenuDraftRow {
+  const typeFollowsName = row.typeFollowsName && patch.serviceType === undefined;
+  const input = { ...row.input, ...patch };
+  return {
+    ...row,
+    typeFollowsName,
+    input:
+      patch.name === undefined ? input : renameMenu(category, input, patch.name, typeFollowsName),
+  };
 }
 
 /** 초안 줄의 "확인 필요" 안내 문구 */

@@ -6,6 +6,7 @@ import { formatKst, kstToUtc } from '@/lib/time';
 
 import { slotDetailHref, windowDetailHref } from '../reservations/format';
 import { PRICE_RAISES_PATH } from '../shops/price-raises/format';
+import { ownerDetailHref } from '../users/format';
 
 /** 탭: 처리 기록(admin_actions) / 열람 기록(admin_access_logs). 주소 ?tab= 값 */
 export const LOG_TABS = ['actions', 'access'] as const;
@@ -204,6 +205,8 @@ export function targetHref(
       return `/admin/disputes/${targetId}`;
     case 'customer':
       return `/admin/users/customers/${targetId}`;
+    case 'owner':
+      return ownerDetailHref(targetId);
     case 'target_notification':
       return '/admin/notify';
     case 'settlement':

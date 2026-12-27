@@ -47,6 +47,10 @@ describe('운영자 신고 화면 이름표', () => {
     expect(reportsHref()).toBe('/admin/reports');
     expect(reportsHref({ tab: 'open', page: 1 })).toBe('/admin/reports');
     expect(reportsHref({ tab: 'all', page: 2 })).toBe('/admin/reports?tab=all&page=2');
+    expect(reportsHref({ tab: 'all', query: 'a b', page: 2 })).toBe(
+      '/admin/reports?tab=all&q=a+b&page=2',
+    );
+    expect(reportsHref({ query: '' })).toBe('/admin/reports');
     expect(toReportTab('all')).toBe('all');
     expect(toReportTab('closed')).toBe('open');
     expect(toReportTab(undefined)).toBe('open');

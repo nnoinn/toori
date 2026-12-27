@@ -5,6 +5,7 @@ import { holdAs, ownerShopId, releaseHoldsOf, signInAs, withDb } from './support
 // 매장 설정 > 디자이너 숨기기·다시 보이게(S-414, DESIGNER-03 화면). 연결 33(#885)의 숨기기 함수를 원장님 화면에서 부른다.
 // - [숨기기]를 누르면 숨기면 바뀌는 수를 먼저 보여 준다: 같이 숨기는 메뉴, 판매 전 매물 [모두 마감](기본)·[그대로 두기]
 // - 손님이 결제 중인 매물은 마감하지 않고 "직접 마감해 주세요"를 보여 준다(12/19 nnoinn)
+// - 숨긴 디자이너의 메뉴는 숨긴 메뉴의 [수정]에서 디자이너를 바꿔야 다시 켤 수 있다(MENU-13)
 // - 숨긴 디자이너는 아래 '숨긴 디자이너'로 가고, [다시 보이게]로 돌아온다(메뉴는 숨긴 채)
 // 시드 원장님 L(샘플 헤어 정왕)에 디자이너·메뉴·판매 전 매물 2개(하나는 고객 A가 결제 중)를 DB로 넣고 본다.
 // 샵 L은 다른 원장님 E2E도 써서 넣은 것은 앞뒤로 지운다
@@ -114,7 +115,28 @@ test('원장님이 디자이너를 숨기면 메뉴와 판매 전 매물이 같�
   );
   expect(after[0]).toEqual({ menuHidden: true, closed: ['designer_hidden'], open: 1 });
 
-  // 3. [다시 보이게] → 보이는 목록으로 돌아오고, 메뉴는 숨긴 채라고 안내한다
+  // 3. 메뉴·가격표의 숨긴 메뉴: 숨긴 디자이너의 메뉴는 바로 켤 수 없고, [수정]에서 디자이너를 바꾼 뒤 켤 수 있다(MENU-13)
+  await page.goto('/owner/settings/menu');
+  const hiddenMenu = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: /^숨긴 메뉴/ }) })
+    .getByRole('listitem')
+    .filter({ hasText: MENU });
+  await hiddenMenu.getByRole('button', { name: '다시 보이기' }).click();
+  await expect(page.getByText(/^숨긴 디자이너의 메뉴예요/)).toBeVisible();
+  await hiddenMenu.getByRole('button', { name: '수정', exact: true }).click();
+  const menuDialog = page.getByRole('dialog', { name: '메뉴 수정' });
+  await menuDialog.getByLabel('디자이너', { exact: true }).selectOption({ label: '정하지 않음' });
+  await menuDialog.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(menuDialog).toBeHidden();
+  // 고쳐도 숨긴 채 그대로다
+  await expect(hiddenMenu).toBeVisible();
+  await hiddenMenu.getByRole('button', { name: '다시 보이기' }).click();
+  await expect(hiddenMenu).toHaveCount(0);
+  await expect(page.getByRole('listitem').filter({ hasText: MENU })).toBeVisible();
+
+  // 4. [다시 보이게] → 보이는 목록으로 돌아오고, 메뉴는 메뉴 화면에서 켜라고 안내한다
+  await page.goto('/owner/settings/designers');
   await page.getByRole('button', { name: `${DESIGNER} 다시 보이게` }).click();
   await expect(
     page.getByRole('status').filter({ hasText: `${DESIGNER} 디자이너를 다시 보이게 했어요` }),

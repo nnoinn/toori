@@ -3,8 +3,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { MaintenanceBannerView } from '@/server/maintenance';
+
 const state = vi.hoisted(() => ({
-  maintenance: null as string | null,
+  maintenance: null as MaintenanceBannerView | null,
   notice: null as unknown,
   broken: [] as ('maintenance' | 'notice')[],
 }));
@@ -12,6 +14,7 @@ const state = vi.hoisted(() => ({
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
   usePathname: () => '/home',
+  useRouter: () => ({ refresh() {} }),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/server/maintenance', () => ({
@@ -30,6 +33,11 @@ vi.mock('@/server/notices', () => ({
 const { NoticeBannerSlot } = await import('./notice-banner-slot');
 
 const NOTICE = { id: 'n1', title: '연휴 운영 안내', href: '/notices/n1' };
+const maintenance = (text: string): MaintenanceBannerView => ({
+  text,
+  serverNow: '2026-12-19T17:00:00.000Z',
+  refreshAt: '2026-12-19T19:00:00.000Z',
+});
 const html = async (bleed?: 'right') =>
   renderToStaticMarkup(await NoticeBannerSlot({ account: 'customer', bleed }));
 
@@ -41,10 +49,10 @@ beforeEach(() => {
 
 describe('NoticeBannerSlot', () => {
   it('점검이 있으면 공지가 있어도 점검 배너만 보인다. 닫을 수 없다', async () => {
-    state.maintenance = '12/20(일) 02:00~04:00 서비스 점검이 있어요';
+    state.maintenance = maintenance('12/20(일) 02:00~04:00 서비스 점검이 있어요');
     state.notice = NOTICE;
     const shown = await html();
-    expect(shown).toContain(state.maintenance);
+    expect(shown).toContain(state.maintenance.text);
     expect(shown).not.toContain(NOTICE.title);
     expect(shown).not.toContain('<button');
     // 홈이 화면 높이에서 띠만큼 빼는 표시. 하나만 있어야 한다
@@ -64,7 +72,7 @@ describe('NoticeBannerSlot', () => {
     state.notice = NOTICE;
     expect(await html('right')).toContain('border-image');
     expect(await html()).not.toContain('border-image');
-    state.maintenance = '결제 점검 중이에요';
+    state.maintenance = maintenance('결제 점검 중이에요');
     expect(await html('right')).toContain('border-image');
   });
 

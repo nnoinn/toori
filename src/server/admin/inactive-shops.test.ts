@@ -49,10 +49,10 @@ vi.mock('./inactive-shops-store', () => ({
   },
 }));
 vi.mock('@/server/target-notify/store', () => ({
-  selectTargetRecipients: async (db: unknown, filter: unknown, limit: number) => {
-    state.calls.push(['select', { db, filter, limit }]);
+  selectTargetRecipients: async (db: unknown, filter: unknown) => {
+    state.calls.push(['select', { db, filter }]);
     const ownerId = (filter as { accountIds: string[] }).accountIds[0];
-    return (state.userByOwner ? (state.userByOwner[ownerId] ?? []) : state.userIds).slice(0, limit);
+    return state.userByOwner ? (state.userByOwner[ownerId] ?? []) : state.userIds;
   },
 }));
 vi.mock('@/server/target-notify/deliver', () => ({
@@ -131,7 +131,7 @@ describe('sendInactiveShopNotice: 활동이 줄어든 샵에 알림 보내기 (A
     const notice = inactiveShopNoticeInput(OWNER_ID, POST_SLOTS);
     expect(state.calls).toEqual([
       ['shop', { db: DB, shopId: SHOP_ID }],
-      ['select', { db: DB, filter: notice, limit: 1 }],
+      ['select', { db: DB, filter: notice }],
       [
         'deliver',
         { db: DB, input: { adminId: ADMIN_ID, notice, userIds: [OWNER_USER_ID], sendId: SEND_ID } },

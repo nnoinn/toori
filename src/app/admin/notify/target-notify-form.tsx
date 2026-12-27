@@ -14,7 +14,6 @@ import {
 } from '@/components/ui/dialog';
 import { useRefresh } from '@/components/ui/use-refresh';
 import { SHOP_CATEGORIES, type ShopCategory } from '@/server/policy/catalog';
-import { TARGET_NOTIFY_RECIPIENTS_MAX } from '@/server/policy/target-notify';
 import { previewTargetNotification, sendTargetNotification } from '@/server/target-notify/admin';
 import { TARGET_NOTIFY_ERRORS } from '@/server/target-notify/errors';
 import {
@@ -144,9 +143,7 @@ export function TargetNotifyForm({
     });
   }
 
-  const tooMany = preview !== null && preview.count > TARGET_NOTIFY_RECIPIENTS_MAX;
-  const canSend =
-    preview !== null && preview.count > 0 && !tooMany && !preview.quietHours && !pending;
+  const canSend = preview !== null && preview.count > 0 && !preview.quietHours && !pending;
   const regionOptions = regions[audience];
 
   return (
@@ -258,11 +255,9 @@ export function TargetNotifyForm({
               <span className="font-medium">{preview.count.toLocaleString('ko-KR')}명</span>
               {preview.count === 0
                 ? ` · ${TARGET_NOTIFY_ERRORS.NO_RECIPIENTS}`
-                : tooMany
-                  ? ` · ${TARGET_NOTIFY_ERRORS.TOO_MANY_RECIPIENTS}`
-                  : preview.quietHours
-                    ? ` · ${TARGET_NOTIFY_ERRORS.QUIET_HOURS}`
-                    : null}
+                : preview.quietHours
+                  ? ` · ${TARGET_NOTIFY_ERRORS.QUIET_HOURS}`
+                  : null}
             </p>
           ) : (
             <p className="text-sm text-muted-foreground">받을 사람 수를 확인해야 보낼 수 있어요.</p>
