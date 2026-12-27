@@ -31,7 +31,7 @@ import {
 /** 1시간 줄 높이(px). 일 보기는 한 칸에 여러 줄을 적어서 더 높다(30분 예약에 두 줄, 1시간 예약에 네 줄) */
 const HOUR_PX: Record<ScheduleQuery['view'], number> = { week: 48, day: 84 };
 
-/** 주 보기에서 이보다 짧은 예약(분)은 시작 시각과 서비스를 한 줄에 적는다 */
+/** 주 보기에서 이보다 짧은 칸(분)은 시작 시각과 서비스(겹친 칸은 건수)를 한 줄에 적는다 */
 const SHORT_MINUTES = 45;
 
 /** 시각(그 날 자정부터 지난 분)을 화면 자리(px)로 */
@@ -241,6 +241,8 @@ function WeekBox({
     width: 'calc(100% - 8px)',
   };
   const [first] = block.items;
+  const short = block.bottom - block.top < SHORT_MINUTES;
+  const startTime = formatKstTime(new Date(first.startAt));
   if (block.items.length === 1) {
     const time = timeRange(first.startAt, first.endAt);
     const label = [time, first.menuName, designerText(first), SCHEDULE_STATE_LABELS[first.state]]
@@ -254,9 +256,9 @@ function WeekBox({
         style={style}
         className="px-1.5 py-1"
       >
-        {block.bottom - block.top < SHORT_MINUTES ? (
+        {short ? (
           <span className="truncate">
-            <span className="tabular-nums">{formatKstTime(new Date(first.startAt))}</span>{' '}
+            <span className="tabular-nums">{startTime}</span>{' '}
             <span className="font-semibold">{withDesigner(first)}</span>
           </span>
         ) : (
@@ -290,14 +292,27 @@ function WeekBox({
       style={style}
       className="px-1.5 py-1"
     >
-      <span className="truncate tabular-nums">{time}</span>
-      <span className="truncate font-semibold">{count}</span>
-      {designers ? <span className="truncate">{designers}</span> : null}
+      {short ? (
+        <span className="truncate">
+          <span className="tabular-nums">{startTime}</span>{' '}
+          <span className="font-semibold">{count}</span>
+          {designers ? ` · ${designers}` : null}
+        </span>
+      ) : (
+        <>
+          <span className="truncate tabular-nums">{time}</span>
+          <span className="truncate font-semibold">{count}</span>
+          {designers ? <span className="truncate">{designers}</span> : null}
+        </>
+      )}
     </BlockLink>
   );
 }
 
-/** 예약 칸의 틀. 상태 색 중에 반투명한 것이 있어서, 뒤의 시간 줄이 비치지 않게 바탕(bg-card) 위에 색을 얹는다 */
+/**
+ * 예약 칸의 틀. 상태 색 중에 반투명한 것이 있어서, 뒤의 시간 줄이 비치지 않게 바탕(bg-card) 위에 색을 얹는다.
+ * 칸이 짧아 줄이 다 들어가지 않으면 줄을 눌러 줄이지 않고(shrink-0) 아랫줄부터 가린다
+ */
 function BlockLink({
   href,
   state,
@@ -322,7 +337,13 @@ function BlockLink({
       style={style}
       className="absolute z-10 block overflow-hidden rounded-md bg-card text-left text-xs leading-tight shadow-xs ring-1 ring-foreground/10 hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
-      <span className={cn('flex size-full flex-col', className, RESERVATION_VIEW_STYLE[state])}>
+      <span
+        className={cn(
+          'flex size-full flex-col *:shrink-0',
+          className,
+          RESERVATION_VIEW_STYLE[state],
+        )}
+      >
         {children}
       </span>
     </Link>

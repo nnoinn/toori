@@ -31,8 +31,8 @@ function booking(
   };
 }
 
-/** 그린 칸(링크)의 주소·설명·글자. 날짜 머리의 링크는 뺀다 */
-function blocks(view: ScheduleQuery['view'], bookings: ScheduleBooking[]) {
+/** 하루를 그린 HTML. 날짜 머리는 뺀다 */
+function grid(view: ScheduleQuery['view'], bookings: ScheduleBooking[]): string {
   const html = renderToStaticMarkup(
     createElement(ScheduleGrid, {
       view,
@@ -44,16 +44,22 @@ function blocks(view: ScheduleQuery['view'], bookings: ScheduleBooking[]) {
       nowMinute: 0,
     }),
   );
-  const section = html.slice(html.indexOf('<section'));
-  return [...section.matchAll(/<a ([^>]*)>(.*?)<\/a>/g)].map(([, attributes, inner]) => ({
-    href: /href="([^"]*)"/.exec(attributes)?.[1].replaceAll('&amp;', '&'),
-    label: /aria-label="([^"]*)"/.exec(attributes)?.[1],
-    lines: [
-      ...inner.matchAll(
-        /<span class="truncate[^"]*">(.*?)<\/span>(?=<span class="truncate|<\/span>$)/g,
-      ),
-    ].map(([, line]) => line.replace(/<[^>]+>/g, '')),
-  }));
+  return html.slice(html.indexOf('<section'));
+}
+
+/** 그린 칸(링크)의 주소·설명·글자 */
+function blocks(view: ScheduleQuery['view'], bookings: ScheduleBooking[]) {
+  return [...grid(view, bookings).matchAll(/<a ([^>]*)>(.*?)<\/a>/g)].map(
+    ([, attributes, inner]) => ({
+      href: /href="([^"]*)"/.exec(attributes)?.[1].replaceAll('&amp;', '&'),
+      label: /aria-label="([^"]*)"/.exec(attributes)?.[1],
+      lines: [
+        ...inner.matchAll(
+          /<span class="truncate[^"]*">(.*?)<\/span>(?=<span class="truncate|<\/span>$)/g,
+        ),
+      ].map(([, line]) => line.replace(/<[^>]+>/g, '')),
+    }),
+  );
 }
 
 describe('일 보기', () => {
@@ -88,6 +94,12 @@ describe('일 보기', () => {
       '예약 예정',
       '1시간 · 예약 금액 14,000원 · 예약번호 1234-5678-9012',
     ]);
+  });
+
+  it('짧은 예약은 줄을 눌러 줄이지 않고 아랫줄부터 가린다', () => {
+    const html = grid('day', [booking('r1', '10:00', '10:30')]);
+    // flex 칸 안의 줄은 자리가 모자라면 높이가 줄어 글자가 잘린다. 줄마다 제 높이를 지킨다
+    expect(html).toMatch(/<a [^>]*overflow-hidden[^>]*><span class="[^"]*\*:shrink-0/);
   });
 
   it('시간이 겹쳐도 예약마다 칸이 따로다', () => {
@@ -136,5 +148,14 @@ describe('주 보기', () => {
         lines: ['12:30~13:30', '커트'],
       },
     ]);
+  });
+
+  it('짧은 예약끼리 겹치면 한 줄에 시작 시각과 건수를 적는다(두 줄이면 건수가 가려진다)', () => {
+    const [block] = blocks('week', [
+      booking('r1', '10:00', '10:30', { designerName: '지수' }),
+      booking('r2', '10:00', '10:30', { designerName: '하늘' }),
+    ]);
+    expect(block.lines).toEqual(['10:00 예약 2건 · 지수, 하늘']);
+    expect(block.label).toBe('10:00~10:30, 예약 2건, 디자이너 지수, 하늘, 하루 보기');
   });
 });
