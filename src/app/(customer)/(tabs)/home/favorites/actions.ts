@@ -3,8 +3,8 @@
 // 샵 팔로우 (#215 2장, C-209, C-211에서 '찜'을 '팔로우'로, 12/19 회의 #932). 매물 상세·샵 프로필의 [팔로우]에서 부른다.
 // 관심 매물(C-211) 켜고 끄기와 관심 화면의 [더 보기]도 여기 있다.
 // 본인 고객 계정의 팔로우만 바꾼다(X-102). 저장하는 곳(favorites 표)과 함수 이름은 그대로다.
+// 저장하면서 화면을 새로 읽지 않는다(refresh 없음). 새로 읽으면 뒤로 갔을 때 목록이 맨 위로 간다. 화면은 savedAt을 보고 맞춘다(use-saved-marks.ts, SHOW-48)
 
-import { refresh } from 'next/cache';
 import { z } from 'zod';
 
 import { getDb } from '@/db';
@@ -25,13 +25,25 @@ import {
   selectInterestItems,
 } from './slot-interest-store';
 import { FOLLOW_SAVE_FAILED } from './follow-rules';
+import {
+  type FollowSummary,
+  type InterestShopsSource,
+  type InterestSlotsSource,
+  readFollowSummary,
+  readInterestShops,
+  readInterestSlots,
+} from './interest-sources';
 import { INTEREST_PAGE_SIZE } from './more-items';
 import { addFavorite, removeFavorite } from './store';
+
+/** 저장을 마친 시각(ISO). 저장하는 사이에 그린 화면도 옛 값으로 보도록 저장이 끝난 뒤에 잰다 */
+type Saved = { savedAt: string };
+const savedNow = (): Saved => ({ savedAt: new Date().toISOString() });
 
 const favoriteInputSchema = z.object({ shopId: z.uuid(), favorite: z.boolean() });
 
 /** 샵을 팔로우하거나(favorite: true) 끊는다. 여러 번 눌러도 결과는 같다 */
-export async function setFavorite(input: unknown): Promise<Result<{ favorite: boolean }>> {
+export async function setFavorite(input: unknown): Promise<Result<{ favorite: boolean } & Saved>> {
   const auth = await requireCustomer();
   if (!auth.ok) return auth;
   const parsed = favoriteInputSchema.safeParse(input);
@@ -48,9 +60,7 @@ export async function setFavorite(input: unknown): Promise<Result<{ favorite: bo
     console.error('[setFavorite] 저장 실패:', error instanceof Error ? error.name : 'unknown');
     return fail('SAVE_FAILED', FOLLOW_SAVE_FAILED);
   }
-  // 상세의 [팔로우]와 관심 화면 [샵 보기]가 새 값으로 다시 그려지게 한다
-  refresh();
-  return ok({ favorite });
+  return ok({ favorite, ...savedNow() });
 }
 
 /**
@@ -77,7 +87,9 @@ const slotInterestInputSchema = z.object({ slotId: z.uuid(), interested: z.boole
  * 관심 매물(C-211) 켜고 끄기. 매물 상세의 [관심 매물]에서 부른다. 여러 번 눌러도 결과는 같다.
  * 본인 고객 계정의 관심만 바꾼다(X-102). 관심 표시할 수 없는 매물(승인 안 된 샵, 게시 전 등)이면 SLOT_NOT_FOUND
  */
-export async function setSlotInterest(input: unknown): Promise<Result<{ interested: boolean }>> {
+export async function setSlotInterest(
+  input: unknown,
+): Promise<Result<{ interested: boolean } & Saved>> {
   const auth = await requireCustomer();
   if (!auth.ok) return auth;
   const parsed = slotInterestInputSchema.safeParse(input);
@@ -94,9 +106,7 @@ export async function setSlotInterest(input: unknown): Promise<Result<{ interest
     console.error('[setSlotInterest] 저장 실패:', error instanceof Error ? error.name : 'unknown');
     return fail('SAVE_FAILED', '관심 매물을 저장하지 못했어요. 잠시 후 다시 시도해 주세요');
   }
-  // 상세의 하트와 관심 화면이 새 값으로 다시 그려지게 한다
-  refresh();
-  return ok({ interested });
+  return ok({ interested, ...savedNow() });
 }
 
 const windowInterestInputSchema = z.object({ windowId: z.uuid(), interested: z.boolean() });
@@ -105,7 +115,9 @@ const windowInterestInputSchema = z.object({ windowId: z.uuid(), interested: z.b
  * 시간대 매물 관심(C-211) 켜고 끄기. 시간대 상세의 [관심 매물]과 시간대 카드 하트에서 부른다. 여러 번 눌러도 결과는 같다.
  * 본인 고객 계정의 관심만 바꾼다(X-102). 관심 표시할 수 없는 시간대(승인 안 된 샵, 게시 전 등)이면 WINDOW_NOT_FOUND
  */
-export async function setWindowInterest(input: unknown): Promise<Result<{ interested: boolean }>> {
+export async function setWindowInterest(
+  input: unknown,
+): Promise<Result<{ interested: boolean } & Saved>> {
   const auth = await requireCustomer();
   if (!auth.ok) return auth;
   const parsed = windowInterestInputSchema.safeParse(input);
@@ -125,9 +137,7 @@ export async function setWindowInterest(input: unknown): Promise<Result<{ intere
     );
     return fail('SAVE_FAILED', '관심 매물을 저장하지 못했어요. 잠시 후 다시 시도해 주세요');
   }
-  // 상세의 하트와 관심 화면이 새 값으로 다시 그려지게 한다
-  refresh();
-  return ok({ interested });
+  return ok({ interested, ...savedNow() });
 }
 
 const MORE_FAILED = '더 불러오지 못했어요. 다시 눌러 주세요';
@@ -186,4 +196,34 @@ export async function loadInterestShops(input: unknown): Promise<Result<ShopGrou
     );
     return fail('LOAD_FAILED', MORE_FAILED);
   }
+}
+
+/** 하트나 팔로우를 바꾼 뒤 그 부분만 다시 읽기(useFreshSource). 내 고객 계정의 것만 읽고 입력은 받지 않는다(X-102) */
+async function reload<T>(
+  name: string,
+  read: (customerId: string, now: Date) => Promise<T>,
+): Promise<Result<T>> {
+  const auth = await requireCustomer();
+  if (!auth.ok) return auth;
+  try {
+    return ok(await read(auth.data.customerId, await getRequestNow()));
+  } catch (error) {
+    console.error(`[${name}] 조회 실패:`, error instanceof Error ? error.name : 'unknown');
+    return fail('LOAD_FAILED', '다시 불러오지 못했어요');
+  }
+}
+
+/** 관심 화면 [매물 보기] */
+export async function reloadInterestSlots(): Promise<Result<InterestSlotsSource>> {
+  return reload('reloadInterestSlots', readInterestSlots);
+}
+
+/** 관심 화면 [샵 보기] */
+export async function reloadInterestShops(): Promise<Result<InterestShopsSource>> {
+  return reload('reloadInterestShops', readInterestShops);
+}
+
+/** 홈의 팔로우한 샵 상자 */
+export async function reloadFollowSummary(): Promise<Result<FollowSummary>> {
+  return reload('reloadFollowSummary', readFollowSummary);
 }

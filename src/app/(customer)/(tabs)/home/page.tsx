@@ -11,11 +11,7 @@ import { EMPTY_FILTERS } from '@/features/map/filters';
 import { resolveListArea } from '@/features/map/list-area';
 import { getCustomerLocation } from '@/features/map/location';
 import { LocationIntro } from '@/features/map/location-intro';
-import {
-  countListItems,
-  selectFavoriteShops,
-  selectSlotPage,
-} from '@/features/map/slot-list/queries';
+import { countListItems, selectSlotPage } from '@/features/map/slot-list/queries';
 import type { SlotSort } from '@/features/map/slot-list/sort';
 import { getRequestNow } from '@/lib/request-time';
 import { getCurrentAccount } from '@/server/auth';
@@ -23,7 +19,7 @@ import { getOptionalConsents } from '@/server/auth/customer-account';
 import { getInterestAreas } from '@/server/notifications/interest-areas';
 
 import { InterestNavLink } from './favorites/interest-nav-link';
-import { countFavoriteShops } from './favorites/store';
+import { readFollowSummary } from './favorites/interest-sources';
 import { AreaAlert, type AreaAlertState } from './list/area-alert';
 import { liveAdsOrNone } from './live-ads';
 import {
@@ -34,7 +30,7 @@ import {
   LobbySection,
   LobbyTiles,
 } from './lobby-parts';
-import { favoriteSummaryText, LOBBY_ROW_COUNT, sortedListHref, withoutShown } from './lobby-rules';
+import { LOBBY_ROW_COUNT, sortedListHref, withoutShown } from './lobby-rules';
 import { SearchBox } from './search-box';
 import {
   CUSTOMER_NOTIFICATION_ACCOUNT,
@@ -118,18 +114,13 @@ async function LobbyContent() {
   const firstPage = (sort: SlotSort) =>
     selectSlotPage(db, { ...visible, origin: area.origin, sort, cursor: null, shopId: null });
   // 관심 동네·동의·찜은 고객으로 로그인했을 때만 읽힌다(아니면 실패 → 알림 권유는 로그인부터)
-  const [total, imminent, discount, interest, consents, favorites, ads] = await Promise.all([
+  const [total, imminent, discount, interest, consents, followSummary, ads] = await Promise.all([
     countListItems(db, visible),
     firstPage('imminent'),
     firstPage('discount'),
     getInterestAreas(),
     getOptionalConsents(),
-    customerId
-      ? Promise.all([
-          countFavoriteShops(db, customerId),
-          selectFavoriteShops(db, { customerId, now }),
-        ])
-      : null,
+    customerId ? readFollowSummary(customerId, now) : null,
     liveAdsOrNone('home_banner'),
   ]);
   const alertState: AreaAlertState | null =
@@ -213,9 +204,7 @@ async function LobbyContent() {
           {banner}
           <LobbyMapBox />
           {areaAlert('side')}
-          <LobbyFavoritesBox
-            summary={favorites ? favoriteSummaryText(favorites[0], favorites[1]) : null}
-          />
+          <LobbyFavoritesBox summary={followSummary} />
         </aside>
       </div>
     </>

@@ -42,7 +42,7 @@ async function currentCustomerId(): Promise<string | null> {
 const loadWindow = cache(async (windowId: string) => {
   const [customerId, now] = await Promise.all([currentCustomerId(), getRequestNow()]);
   const window = await getSlotWindow(getDb(), { windowId, customerId, now });
-  return window ? { window, customerId } : null;
+  return window ? { window, customerId, now } : null;
 });
 
 /** 탭 제목: "할인 시간대 · 샘플 헤어 중앙역점 | 투리" */
@@ -56,7 +56,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 async function DetailContent({ params }: { params: Params }) {
   const loaded = await loadWindow((await params).windowId);
   if (!loaded) notFound();
-  const { window, customerId } = loaded;
+  const { window, customerId, now } = loaded;
   const [designers, [favorite, consents, windowInterested, reported], holdPauseLabel] =
     await Promise.all([
       // 디자이너 묶음 제목의 작은 사진과 프로필 창(C-312). 숨긴 디자이너는 없어서 이름만 보인다
@@ -78,6 +78,7 @@ async function DetailContent({ params }: { params: Params }) {
       <RecentRecorder kind="window" id={window.windowId} />
       <WindowDetailView
         window={window}
+        serverNow={now.toISOString()}
         designers={designers}
         favorite={favorite}
         interestAlertAgreed={consents?.ok ? consents.data.interest_alert.agreed : false}
