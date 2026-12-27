@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { signInAs, withDb } from './support/seed';
 
-// 손님 알림함(/notifications, #371). 빈 알림함의 [매물 보러 가기]와, 펼친 알림이 다녀와도 남는지 본다(#1012).
+// 손님 알림함(/notifications, #371). 펼친 알림이 다녀와도 남는지 본다(#1012).
 // 알림은 알림 표에만 직접 넣고(보내지 않는다) 앞뒤로 지운다. 원장님 알림함도 같은 부품(notification-inbox.tsx)이다
 const CUSTOMER = 'customer-c';
 const TITLE = 'E2E 알림';
@@ -39,18 +39,6 @@ async function clearNotifications() {
 
 test.beforeEach(clearNotifications);
 test.afterEach(clearNotifications);
-
-test('받은 알림이 없으면 [매물 보러 가기]를 눌러 홈으로 간다', async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  await signInAs(context, CUSTOMER, baseURL!);
-  await page.goto('/notifications');
-  await expect(page.getByText('최근 90일 동안 받은 알림이 없어요')).toBeVisible();
-  await page.getByRole('link', { name: '매물 보러 가기', exact: true }).click();
-  await expect(page).toHaveURL(/\/home$/);
-});
 
 test('[더 보기]로 펼친 알림 하나를 보고 돌아와도 펼친 알림과 보던 자리가 그대로고, 그사이 온 알림도 보인다', async ({
   page,

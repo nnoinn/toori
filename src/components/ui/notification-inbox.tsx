@@ -67,8 +67,6 @@ type NotificationInboxProps = {
   account: NotificationAccount;
   /** 알림이 없을 때 제목 아래 설명. 예: "새 예약, 예약 취소 … 알림이 여기에 쌓여요." */
   emptyHelp: string;
-  /** 알림이 없을 때 설명 아래에 둘 버튼(없어도 된다). 예: 고객 알림함의 [매물 보러 가기] */
-  emptyAction?: React.ReactNode;
   /**
    * 바깥 틀. markAll은 제목 줄에 둘 [모두 읽음] 버튼(알림이 없으면 null), body는 목록이다.
    * 예: (markAll, body) => <OwnerPage title="알림" action={markAll}>{body}</OwnerPage>
@@ -76,12 +74,7 @@ type NotificationInboxProps = {
   frame: (markAll: React.ReactNode, body: React.ReactNode) => React.ReactNode;
 };
 
-export function NotificationInbox({
-  account,
-  emptyHelp,
-  emptyAction,
-  frame,
-}: NotificationInboxProps) {
+export function NotificationInbox({ account, emptyHelp, frame }: NotificationInboxProps) {
   const [state, setState] = useState<InboxState>({ kind: 'loading' });
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
   const [markError, setMarkError] = useState<string | null>(null);
@@ -205,7 +198,7 @@ export function NotificationInbox({
           }
         />
       ) : state.inbox.items.length === 0 ? (
-        <EmptyState title={TEXTS.EMPTY} description={emptyHelp} action={emptyAction} />
+        <EmptyState title={TEXTS.EMPTY} description={emptyHelp} />
       ) : (
         <div className="flex flex-col gap-3">
           <ul className="divide-y rounded-2xl border bg-card">
