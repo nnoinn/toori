@@ -95,7 +95,8 @@ export function relistInput(slot: SlotForRelist) {
 /**
  * 취소된 매물을 같은 조건의 새 매물로 바로 게시한다. 원래 매물은 '취소'로 남기고 새 매물에 원래 매물을 적는다.
  * 샵 줄을 잠그고 나서 원래 매물을 읽는다. 다른 사람이 먼저 재등록하는 중이면 그 저장이 끝난 뒤에 읽어서 ALREADY_RELISTED로 답한다
- * (잠그기 전에 읽으면 둘 다 재등록 전으로 보고, 먼저 올린 새 매물이 그사이 마감됐을 때 하나가 더 올라간다)
+ * (잠그기 전에 읽으면 둘 다 재등록 전으로 보고, 먼저 올린 새 매물이 그사이 마감됐을 때 하나가 더 올라간다).
+ * 재등록 화면에서 본 메뉴 값(seen)과 지금 메뉴가 다르면 올리지 않고 MENU_CHANGED로 답한다(SLOT-20)
  */
 export async function relistSlotInDb(
   db: Pick<Db, 'transaction'>,
@@ -103,6 +104,7 @@ export async function relistSlotInDb(
   createdBy: string,
   slotId: string,
   now: Date,
+  seen?: unknown,
 ): Promise<Result<SavedSlot>> {
   return db.transaction(async (tx) => {
     await lockShopRow(tx, scope.shopId);
@@ -111,7 +113,8 @@ export async function relistSlotInDb(
     const problem = relistProblem(slot, now);
     if (problem) return fail(problem, RELIST_MESSAGES[problem]);
 
-    const created = await createSlotInDb(tx, scope, createdBy, relistInput(slot), now, {
+    const input = { ...relistInput(slot), seen };
+    const created = await createSlotInDb(tx, scope, createdBy, input, now, {
       relistedFromSlotId: slot.id,
     });
     if (created.ok) return created;

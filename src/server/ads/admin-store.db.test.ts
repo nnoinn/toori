@@ -9,13 +9,15 @@ import { ads } from '@/db/schema';
 import { createTestUser } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
 import type { AdFields } from './admin-rules';
-import { insertAdRow, readAdImagePath, updateAdEnabled, updateAdRow } from './admin-store';
+import { insertAdRow, readAdImages, updateAdEnabled, updateAdRow } from './admin-store';
 
 const NOW = new Date('2099-01-01T00:00:00Z');
 const FIELDS: AdFields = {
   audience: 'customer',
   placement: 'list_card',
   imagePath: 'ads/00000000-0000-4000-8000-000000000001.png',
+  imageSourcePath: null,
+  imageCrop: null,
   title: '투리 광고',
   description: '설명 한 줄',
   linkUrl: 'https://example.com/event',
@@ -32,7 +34,10 @@ describeDb('운영자 광고 저장 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const admin = await createTestUser(tx);
       const adId = await insertAdRow(tx, { ...FIELDS, createdBy: admin });
-      expect(await readAdImagePath(tx, adId)).toBe(FIELDS.imagePath);
+      expect(await readAdImages(tx, adId)).toEqual({
+        imagePath: FIELDS.imagePath,
+        imageSourcePath: null,
+      });
 
       const later = new Date('2099-01-02T00:00:00Z');
       expect(
@@ -66,7 +71,39 @@ describeDb('운영자 광고 저장 (실제 DB)', () => {
       await updateAdRow(tx, { ...FIELDS, enabled: true, adId, now: later });
       const [after] = await tx.select({ enabled: ads.enabled }).from(ads).where(eq(ads.id, adId));
       expect(after.enabled).toBe(false);
-      expect(await readAdImagePath(tx, crypto.randomUUID())).toBeNull();
+      expect(await readAdImages(tx, crypto.randomUUID())).toBeNull();
+    });
+  });
+
+  it('원래 그림과 고른 영역(#1078)은 등록할 때도 고칠 때도 그림과 같이 저장된다', async () => {
+    await withRollback(async (tx) => {
+      const admin = await createTestUser(tx);
+      const images = {
+        imagePath: 'ads/00000000-0000-4000-8000-000000000003.jpg',
+        imageSourcePath: 'ads/00000000-0000-4000-8000-000000000004.jpg',
+        imageCrop: { x: 12.5, y: 0, width: 75, height: 100 },
+      };
+      const saved = async (adId: string) => {
+        const [row] = await tx
+          .select({
+            imagePath: ads.imagePath,
+            imageSourcePath: ads.imageSourcePath,
+            imageCrop: ads.imageCrop,
+          })
+          .from(ads)
+          .where(eq(ads.id, adId));
+        return row;
+      };
+      const created = await insertAdRow(tx, { ...FIELDS, ...images, createdBy: admin });
+      expect(await saved(created)).toEqual(images);
+
+      const old = await insertAdRow(tx, { ...FIELDS, createdBy: admin });
+      await updateAdRow(tx, { ...FIELDS, ...images, adId: old, now: NOW });
+      expect(await saved(old)).toEqual(images);
+      expect(await readAdImages(tx, old)).toEqual({
+        imagePath: images.imagePath,
+        imageSourcePath: images.imageSourcePath,
+      });
     });
   });
 

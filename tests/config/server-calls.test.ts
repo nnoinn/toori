@@ -16,10 +16,7 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 /** 아직 잡지 않는 화면(12/24에 셌다). 담당자가 3-1 점검에서 고치고 그 줄을 지운다. 새로 더하지 않는다 */
 const TO_FIX: readonly string[] = [
   // 원장님 화면(정민석)
-  'src/app/owner/(console)/slots/[slotId]/relist/relist-actions.tsx',
   'src/app/owner/(console)/slots/partial-close/partial-close-form.tsx',
-  'src/app/owner/(console)/slots/slot-form.tsx',
-  'src/app/owner/(console)/slots/window/window-form.tsx',
 ];
 
 /** 여기서 잡지 않아도 되는 곳: 파일, 부르는 이름, 이유 */
