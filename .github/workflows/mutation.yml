@@ -2,7 +2,7 @@ name: 돌연변이 테스트
 
 # 핵심 규칙 코드를 일부러 조금씩 틀리게 바꿔서(돌연변이) 테스트가 잡는지 본다(stryker.config.mjs, docs/test-scenarios.md).
 # 느려서 PR 검사에 넣지 않고 매주 한 번 돌린다. 한국 시간 일요일 0시(UTC 토요일 15시)라 일요일 주간 점검 때 결과를 본다.
-# 결과는 실행 요약(살아남은 돌연변이 목록)과 보고서 파일(mutation-report)로 남는다. 점수로 실패시키지 않는다.
+# 결과는 실행 요약(살아남은 돌연변이 목록)과 부분마다의 보고서 파일(mutation-report-1 등)로 남는다. 점수로 실패시키지 않는다.
 on:
   schedule:
     - cron: '0 15 * * 6'
@@ -17,11 +17,16 @@ concurrency:
 
 jobs:
   mutation:
-    name: mutation
+    # 파일이 170개라 한 번에 돌면 한 시간이 넘어서(12/27) 넷으로 나눠 동시에 돈다. 공개 레포라 Actions 시간은 무료다
+    name: mutation ${{ matrix.part }}/${{ strategy.job-total }}
+    strategy:
+      # 하나가 멈춰도 나머지 결과는 본다
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
-    # 검사 파일이 68개로 늘어 한 번에 1시간 넘게 걸린다. 공개 레포라 Actions 시간은 무료다.
     # 11/21·11/22 실행은 시간 제한이 아니라 러너 메모리·CPU 부족("lost communication")으로 멈췄다(stryker.config.mjs의 concurrency·maxTestRunnerReuse)
-    timeout-minutes: 150
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,21 +36,39 @@ jobs:
       - run: npm ci
       - name: 돌연변이 테스트
         run: npm run mutation
-        # 끝없이 도는 돌연변이(반복 조건이 바뀐 것)가 메모리를 다 쓰면 러너가 멈춘다(11/22 실행). 프로세스마다 메모리를 2GB로 묶어
-        # 그런 돌연변이는 그 프로세스만 멈추게 한다(Stryker가 다시 띄운다)
         env:
+          # 파일 목록에서 볼 부분(stryker.config.mjs)
+          MUTATION_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          # 끝없이 도는 돌연변이(반복 조건이 바뀐 것)가 메모리를 다 쓰면 러너가 멈춘다(11/22 실행). 프로세스마다 메모리를 2GB로 묶어
+          # 그런 돌연변이는 그 프로세스만 멈추게 한다(Stryker가 다시 띄운다)
           NODE_OPTIONS: --max-old-space-size=2048
-      - name: 결과 요약
-        if: always()
-        run: |
-          if [ -f reports/mutation/mutation.json ]; then
-            node scripts/mutation-summary.mjs >> "$GITHUB_STEP_SUMMARY"
-          fi
       - name: 보고서 파일 남기기
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mutation-report
+          name: mutation-report-${{ matrix.part }}
           path: reports/mutation/
           retention-days: 30
           if-no-files-found: ignore
+
+  summary:
+    name: 결과 요약
+    needs: mutation
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mutation-report-*
+          path: reports/mutation
+      - name: 부분마다의 결과를 합쳐 요약하기
+        run: |
+          if [ '${{ needs.mutation.result }}' != 'success' ]; then
+            printf '> 끝까지 돌지 못한 부분이 있어요. 아래 점수에는 그 부분의 파일이 빠져 있을 수 있어요\n\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          node scripts/mutation-summary.mjs reports/mutation/*/mutation.json >> "$GITHUB_STEP_SUMMARY"
