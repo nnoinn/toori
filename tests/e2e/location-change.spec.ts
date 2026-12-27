@@ -77,9 +77,15 @@ const pickRegion = (place: Page | Locator, name: string) =>
     .getByRole('button', { name, exact: true })
     .click();
 
+/**
+ * 최신순으로 열면 방금 넣은 매물이 맨 앞에 나온다. 처음 정렬(거리순)은 샵마다 매물을 세 개까지만 먼저 보여 줘서,
+ * 그 샵에 더 이른 시드 매물이 셋 있으면 넣은 매물이 접혀 있다
+ */
+const NEWEST = '/home/list?sort=newest';
+
 /** 처음 들어온 손님이 동네를 골라 매물 목록을 연다 */
-async function openListOf(page: Page, name: string) {
-  await page.goto('/home/list');
+async function openListOf(page: Page, name: string, address = '/home/list') {
+  await page.goto(address);
   await page.getByRole('button', { name: '동네 고르기' }).click();
   await pickRegion(page, name);
   const list = page.getByRole('region', { name: '매물 목록' });
@@ -92,7 +98,7 @@ test('다른 탭에서 동네를 바꾸면, 매물을 보고 돌아온 탭도 �
   context,
 }) => {
   await insertDanwonSlot();
-  const list = await openListOf(page, DANWON.name);
+  const list = await openListOf(page, DANWON.name, NEWEST);
   const card = list.locator('a[href^="/slots/"]').filter({ hasText: MENU }).first();
   const href = await card.getAttribute('href');
   await card.click();
@@ -177,7 +183,7 @@ test('위치를 기다리다 매물로 들어갔으면, 위치가 와도 보던 
   await insertDanwonSlot();
   const location = await holdMyLocation(page);
   // 알림이나 공유로 온 동네 링크. 위치를 받으면 주소의 동네를 지우려고 목록 주소를 다시 열어서, 보던 매물에서 목록으로 끌려갔다
-  await page.goto('/home/list?region=41273');
+  await page.goto(`${NEWEST}&region=41273`);
   const list = page.getByRole('region', { name: '매물 목록' });
   await expect(list.getByRole('heading', { level: 1, name: DANWON.name })).toBeVisible();
   await areaButton(page, DANWON.label).click();
@@ -195,6 +201,6 @@ test('위치를 기다리다 매물로 들어갔으면, 위치가 와도 보던 
   // 매물 화면에서는 보내지 않고(거기서 저장하면 성공이라는 답만 오고 저장되지 않는다), 돌아온 목록이 저장한다
   await page.goBack();
   await expect(areaButton(page, '내 위치')).toBeVisible();
-  await expect(page).toHaveURL(/\/home\/list$/);
+  await expect(page).toHaveURL(NEWEST);
   expect(location.saves.map((url) => new URL(url).pathname)).toEqual(['/home/list']);
 });
