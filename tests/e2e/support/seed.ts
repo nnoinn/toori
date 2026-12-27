@@ -14,6 +14,7 @@ import { DESIGNER_SEED_SHOP_KEYS } from '../../../scripts/seed-data.mjs';
 export type SeedAccount =
   'customer-a' | 'customer-b' | 'customer-c' | 'owner-a' | 'owner-l' | 'admin-a';
 
+const HOUR = 60 * 60 * 1000;
 const SEED_EMAIL_DOMAIN = 'seed.test';
 /**
  * 디자이너 이름 비교용 시드 샵(m·n·o, 12/6)의 원장님. 같은 시간 묶음(다른 고객 결제 중·같은 시간 예약으로 마감)이 있어서
@@ -269,6 +270,74 @@ export async function releaseHoldsOf(account: SeedAccount) {
         where u.email = ${`${account}@${SEED_EMAIL_DOMAIN}`}
       )`;
   });
+}
+
+/** insertOwnSlots로 넣는 매물 하나 */
+export type OwnSlot = {
+  /** 매물에 적히는 서비스 이름. removeOwnSlots가 이 이름으로 찾아 지운다 */
+  name: string;
+  /** 시작까지 남은 시간. 그 뒤 처음 오는 정각에 시작한다. 비우면 23시간 */
+  hoursLeft?: number;
+};
+
+/**
+ * 테스트용 한 시술 매물(게시중, 30% 할인, 디자이너 없음)을 그 시드 샵에 넣고, 넣은 차례대로 매물 id를 돌려준다.
+ * 시드 매물은 앞에서 도는 테스트가 써서 없을 수 있어서, 매물이 꼭 있어야 하거나 여러 개 있어야 하는 테스트가 쓴다.
+ * 서비스는 그 샵의 보이는 메뉴를 차례로 돌려 쓴다(같은 서비스·같은 시작 시각의 매물은 하나만, S-110)
+ */
+export async function insertOwnSlots(
+  ownerEmail: string,
+  own: readonly OwnSlot[],
+  { newCustomerOnly = false }: { newCustomerOnly?: boolean } = {},
+): Promise<string[]> {
+  return withDb(async (sql) => {
+    const menus = await sql<
+      {
+        id: string;
+        shopId: string;
+        ownerUserId: string;
+        serviceType: string;
+        listPrice: number;
+        minutes: number;
+      }[]
+    >`
+      select m.id, m.shop_id as "shopId", o.user_id as "ownerUserId", m.service_type as "serviceType",
+        m.list_price as "listPrice", m.duration_minutes as minutes
+      from menus m
+      join shops s on s.id = m.shop_id
+      join owners o on o.id = s.owner_id
+      where m.shop_id = (${ownerShopId(sql, ownerEmail)}) and m.hidden_at is null
+      order by m.sort_order`;
+    expect(menus.length, `${ownerEmail} 샵의 메뉴`).toBeGreaterThan(0);
+    const rows = own.map(({ name, hoursLeft = 23 }, index) => {
+      const menu = menus[index % menus.length];
+      const startAt = new Date(Math.ceil((Date.now() + hoursLeft * HOUR) / HOUR) * HOUR);
+      return {
+        id: crypto.randomUUID(),
+        shop_id: menu.shopId,
+        menu_id: menu.id,
+        service_type: menu.serviceType,
+        menu_name: name,
+        list_price: menu.listPrice,
+        duration_minutes: menu.minutes,
+        discount_rate: 30,
+        sale_price: Math.floor((menu.listPrice * 70) / 100),
+        new_customer_only: newCustomerOnly,
+        start_at: startAt,
+        end_at: new Date(startAt.getTime() + menu.minutes * 60 * 1000),
+        publish_at: new Date(Date.now() - HOUR),
+        status: 'published',
+        created_by: menu.ownerUserId,
+      };
+    });
+    await sql`insert into slots ${sql(rows)}`;
+    return rows.map(({ id }) => id);
+  });
+}
+
+/** insertOwnSlots로 넣은 매물을 이름으로 지운다. 실패해서 다시 돌 때 남은 것이 겹치지 않게 테스트 앞뒤로 부른다 */
+export async function removeOwnSlots(names: readonly string[]) {
+  await withDb((sql) => sql`delete from slots where menu_name in ${sql(names)}`);
 }
 
 /** 매물·시간대 서비스의 디자이너 이름과 디자이너(S-414). 같은 시간 묶음을 디자이너로 보므로 둘을 늘 같이 넣고 같이 비운다 */

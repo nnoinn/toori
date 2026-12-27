@@ -14,6 +14,11 @@ export type SideNavItem = {
   href: string;
   label: string;
   icon: LucideIcon;
+  /**
+   * href 말고도 이 메뉴에 든 화면의 주소. 그 화면과 그 아래 화면에서도 선택 표시한다
+   * 예: 운영자 '이의제기·신고·문의' 하나에 든 신고와 문의(#1075)
+   */
+  alsoFor?: readonly string[];
   /** true면 잠금 표시하고 누를 수 없다(예: 입점 승인 전 '매물 등록') */
   locked?: boolean;
   /** 잠긴 이유. 화면에 작게 보여준다 */
@@ -47,12 +52,14 @@ function NavLinks({
 }: NavLinksProps & { pathname: string | null }) {
   return (
     <ul className="flex flex-col gap-1">
-      {items.map(({ href, label, icon: Icon, locked, lockedReason }) => {
+      {items.map(({ href, alsoFor = [], label, icon: Icon, locked, lockedReason }) => {
         const active =
           pathname !== null &&
           (href === rootHref
             ? pathname === href
-            : pathname === href || pathname.startsWith(`${href}/`));
+            : [href, ...alsoFor].some(
+                (path) => pathname === path || pathname.startsWith(`${path}/`),
+              ));
         if (locked) {
           return (
             <li key={href}>

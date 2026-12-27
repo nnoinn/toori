@@ -13,17 +13,20 @@ const SAVE_FAILED_MESSAGE = '저장하지 못했어요. 잠시 후 다시 시도
 type RegionPickerProps = {
   /** 지금 고른 동네 코드. 표시만 한다 */
   selectedCode?: string | null;
+  /** 동네를 누르자마자, 저장하기 전에(기다리던 내 위치를 버리기 등) */
+  onPick?: () => void;
   /** 저장이 끝난 뒤(시트 닫기 등) */
   onSelected?: () => void;
 };
 
 /** 동네 하나 고르기(처음 안내, 위쪽 동네 바꾸기). 전국 시·도 → 시·군·구(#200). 누르면 쿠키에 저장하고 화면을 새로 그린다 */
-export function RegionPicker({ selectedCode, onSelected }: RegionPickerProps) {
+export function RegionPicker({ selectedCode, onPick, onSelected }: RegionPickerProps) {
   const [pendingCode, setPendingCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   function handleSelect(code: string) {
+    onPick?.();
     setError(null);
     setPendingCode(code);
     startTransition(async () => {

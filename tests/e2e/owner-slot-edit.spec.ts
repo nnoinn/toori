@@ -1,6 +1,7 @@
-import { expect, type Page, test } from '@playwright/test';
+import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 
 import { tutorialMemoryKey } from '@/app/owner/(console)/tutorial/tutorial-memory';
+import { formatKst } from '@/lib/time';
 
 import { bookingRows, insertBookings } from '../../scripts/dev-db.mjs';
 import { firstOpenDateKey } from './support/dates';
@@ -11,6 +12,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 // ③ 할인율부터 연다(#23 B2). 할인율을 바꾸면 할인가를 다시 계산하고 상태는 그대로다. 게시예정 매물의 시각을 옮기면
 // 게시 시각을 새 시작 48시간 전으로 다시 정한다(SLOT-08). 예약됨·고객이 결제 중인 매물은 수정 화면이 이유만 보여준다(SLOT-06).
 // 수정 화면 옆 손님 카드 미리보기(#839 ①, SLOT-16)는 지금 값으로 열리고, 할인율을 바꾸면 저장하기 전에 바뀐다.
+// 두 사람이 같은 매물의 수정 화면을 같이 열면 늦게 저장한 쪽은 저장되지 않는다(SLOT-19). 같은 계정의 창 두 개로 본다.
 // 매물이 없는 시드 원장님 L(샘플 헤어 정왕, scripts/seed-data.mjs)에 테스트가 매물과 예약을 직접 넣고, 끝나면 지운다.
 // 시흥시 샵이라 고객 화면에 나오지 않는다. 메뉴 "커트" 60분, 월요일 휴무, 화~토 10:00~20:00, 일 10:00~19:00.
 // 샵 L은 주간 권유·튜토리얼 E2E도 쓴다. E2E는 하나씩 차례로 돌고(playwright.config.ts workers 1),
@@ -102,20 +104,7 @@ test('판매 전 매물은 수정 화면에서 할인율과 시각을 고치고,
   const { ids, inserted } = await insertSlots(shop, dates);
   expect(inserted.far.status, '4일 뒤 매물은 게시예정').toBe('scheduled');
 
-  // 원장님 화면별 말풍선(S-412)은 이 브라우저에서 이미 본 것으로 둔다. 말풍선이 수정 화면을 가리지 않게 한다
-  await context.addInitScript(
-    ({ key, value }) => {
-      try {
-        localStorage.setItem(key, value);
-      } catch {
-        // 저장소를 못 쓰면 말풍선이 뜬 채로 둔다
-      }
-    },
-    {
-      key: tutorialMemoryKey(shop.id),
-      value: JSON.stringify({ checklistHidden: false, seenTours: ['slot_single', 'slot_window'] }),
-    },
-  );
+  await hideTours(context, shop);
   await signInAs(context, OWNER, baseURL!);
 
   // 1. 예약 현황(그날 하루 보기)에서 판매 전 매물 칸을 누르면 매물 수정으로 간다.
@@ -180,6 +169,82 @@ test('판매 전 매물은 수정 화면에서 할인율과 시각을 고치고,
   expect(await slotOf(ids.reserved), '예약된 매물은 그대로').toEqual(inserted.reserved);
   expect(await slotOf(ids.held), '결제 중인 매물은 그대로').toEqual(inserted.held);
 });
+
+test('두 창에서 같은 매물을 고치면 늦게 저장한 쪽은 저장되지 않고, [새로 보기]를 누르면 먼저 바꾼 값으로 다시 열린다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const shop = await readShop();
+  const dates = { 1: firstOpenDateKey(1), 4: firstOpenDateKey(4) };
+  const { ids, inserted } = await insertSlots(shop, dates);
+  await hideTours(context, shop);
+  await signInAs(context, OWNER, baseURL!);
+  const other = await context.newPage();
+
+  // 두 창에서 같은 매물의 수정 화면을 모두 연 뒤에 차례로 저장한다
+  for (const opened of [page, other]) {
+    await opened.goto(`/owner/slots/${ids.far}/edit`);
+    await expect(opened.getByText('③ 얼마나 할인할까요?')).toBeVisible();
+  }
+
+  // 1. 한쪽은 시각을 15:00으로 옮겨 저장한다
+  await page.getByRole('button', { name: '이전', exact: true }).click();
+  await startTimes(page).getByRole('button', { name: FAR_NEW_AT, exact: true }).click();
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await page.getByRole('button', { name: '저장하기', exact: true }).click();
+  await expect(page.getByText('매물을 고쳤어요')).toBeVisible();
+  const newStart = kstAt(dates[4], FAR_NEW_AT);
+  const moved = {
+    ...inserted.far,
+    startAt: newStart,
+    endAt: new Date(newStart.getTime() + shop.menu.durationMinutes * MINUTE_MS),
+    publishAt: new Date(newStart.getTime() - PUBLISH_BEFORE_MS),
+  };
+  expect(await slotOf(ids.far)).toEqual(moved);
+
+  // 2. 다른 쪽이 할인율만 40%로 바꿔 저장하면 막히고, 먼저 옮긴 시각과 할인율은 그대로다
+  const rate = (value: number) =>
+    other
+      .getByRole('radiogroup', { name: '할인율' })
+      .getByRole('radio', { name: `${value}%`, exact: true });
+  await rate(NEW_RATE).click();
+  await other.getByRole('button', { name: '저장하기', exact: true }).click();
+  const blocked = other.getByText('그사이 다른 사람이 바꿨어요. 새로 보고 다시 해 주세요');
+  await expect(blocked).toBeVisible();
+  expect(await slotOf(ids.far), '늦은 쪽은 저장되지 않는다').toEqual(moved);
+
+  // 3. [새로 보기]를 누르면 지금 값(15:00, 30%)으로 다시 열리고, 거기서 고치면 저장된다
+  await other.getByRole('button', { name: '새로 보기', exact: true }).click();
+  await expect(other.getByText(`${formatKst(newStart)} ~`)).toBeVisible();
+  await expect(rate(RATE)).toBeChecked();
+  await expect(blocked).toBeHidden();
+  await rate(NEW_RATE).click();
+  await other.getByRole('button', { name: '저장하기', exact: true }).click();
+  await expect(other.getByText('매물을 고쳤어요')).toBeVisible();
+  expect(await slotOf(ids.far), '먼저 옮긴 시각은 그대로, 할인율만 바뀐다').toEqual({
+    ...moved,
+    discountRate: NEW_RATE,
+    salePrice: salePriceOf(shop.menu.listPrice, NEW_RATE),
+  });
+});
+
+/** 원장님 화면별 말풍선(S-412)은 이 브라우저에서 이미 본 것으로 둔다. 말풍선이 수정 화면을 가리지 않게 한다 */
+async function hideTours(context: BrowserContext, shop: Shop) {
+  await context.addInitScript(
+    ({ key, value }) => {
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+        // 저장소를 못 쓰면 말풍선이 뜬 채로 둔다
+      }
+    },
+    {
+      key: tutorialMemoryKey(shop.id),
+      value: JSON.stringify({ checklistHidden: false, seenTours: ['slot_single', 'slot_window'] }),
+    },
+  );
+}
 
 /** 수정 주소를 열면 이유와 [대시보드로]만 보이고, 할인율·저장은 없다 */
 async function expectCannotEdit(page: Page, slotId: string, message: string) {

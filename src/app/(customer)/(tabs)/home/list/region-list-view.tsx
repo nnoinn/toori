@@ -7,6 +7,8 @@ import { LoaderCircle, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/state';
+import { ClearFiltersLink } from '@/features/map/clear-filters-link';
+import { noSlotsText } from '@/features/map/no-slots-text';
 import type { ListAd } from '@/features/map/slot-list/list-ad-card';
 import { SlotList } from '@/features/map/slot-list/slot-list';
 import type { SlotSort } from '@/features/map/slot-list/sort';
@@ -15,12 +17,14 @@ import { searchListHref } from '../search-rules';
 import { useRegionSlots } from './use-region-slots';
 
 type RegionListViewProps = {
-  /** 범위 시·군·구 코드(바뀌면 다시 불러온다) */
-  areaCode: string;
+  /** 화면에 적힌 동네·내 위치(locationKey). 바뀌면 다시 불러오고, 서버가 아는 위치와 다르면 화면을 새로 읽는다 */
+  location: string;
   /** 제목에 붙일 범위 이름. 예: 안산시 단원구, 내 위치 · 안산시 단원구 */
   areaLabel: string;
   /** 검색어(C-210, 주소창 ?q=를 다듬은 것). 없으면 null */
   keyword: string | null;
+  /** 필터를 하나라도 골랐는지. 매물이 없을 때 필터 때문인지 알려 준다 */
+  filtered: boolean;
   sort: SlotSort;
   /** 서버가 준 "지금"(ISO). 목록을 받기 전 카드 남은 시간 기준 */
   serverNow: string;
@@ -37,16 +41,17 @@ type RegionListViewProps = {
  * (매물 수에 세지 않고 광고 카드도 넣지 않는다). 둘 다 없으면 같은 빈 화면(C-208)에 검색 안내를 쓴다
  */
 export function RegionListView({
-  areaCode,
+  location,
   areaLabel,
   keyword,
+  filtered,
   sort,
   serverNow,
   emptyAction,
   ads,
 }: RegionListViewProps) {
   const search = useSearchParams().toString();
-  const list = useRegionSlots({ areaCode, search });
+  const list = useRegionSlots({ location, search });
   const quoted = keyword ? `'${keyword}'` : null;
   // 딱 맞는 매물을 끝까지 불러온 뒤에만 아래에 붙인다(섞이지 않게)
   const similar = list.status === 'ready' && !list.hasMore ? list.similar : [];
@@ -104,23 +109,22 @@ export function RegionListView({
           hasMore={list.hasMore}
           loadingMore={list.loadingMore}
           onLoadMore={list.loadMore}
+          moreError={list.moreError}
           ads={ads}
           empty={
             similar.length > 0 ? (
               <p className="px-4 py-2 text-sm text-muted-foreground md:px-0">
                 {quoted}에 딱 맞는 매물은 없어요.
               </p>
-            ) : quoted ? (
-              <EmptyState
-                title={`${quoted}에 맞는 매물이 없어요`}
-                description="다른 이름으로 찾거나 필터를 바꿔 보세요. 샵 이름·메뉴 이름으로 찾을 수 있어요."
-                action={emptyAction}
-              />
             ) : (
               <EmptyState
-                title="이 동네에 지금 올라온 매물이 없어요"
-                description="필터를 바꾸거나 다른 동네를 골라 보세요."
-                action={emptyAction}
+                {...noSlotsText({ place: 'region', keyword, filtered })}
+                action={
+                  <div className="flex flex-col items-center gap-4">
+                    {filtered ? <ClearFiltersLink /> : null}
+                    {emptyAction}
+                  </div>
+                }
               />
             )
           }

@@ -132,7 +132,12 @@ describeDb('FLOW-01 손님 한 바퀴 (서버 흐름, 실제 DB)', () => {
       flow.now = BROWSE_AT;
       signIn(customer.userId, 'customer');
       const list = dataOf(
-        await loadHomeSlots({ bounds: BOUNDS, search: '', cursor: null, shopId: shop.shopId }),
+        await loadHomeSlots({
+          bounds: BOUNDS,
+          search: '',
+          cursor: null,
+          shop: { shopId: shop.shopId, ...TEST_LOCATION },
+        }),
       );
       expect(list.items).toEqual([
         expect.objectContaining({ kind: 'slot', slotId: slot.id, salePrice: 45000 }),

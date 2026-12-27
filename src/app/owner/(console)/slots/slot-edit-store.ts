@@ -22,6 +22,7 @@ import {
   editStartWindow,
   SLOT_CLOSE_REASON_OPTIONS,
   SLOT_EDIT_MESSAGES,
+  slotEditedByOther,
   slotEditProblem,
 } from './slot-edit';
 import { parseSlotPricing, SLOT_PRICING_ERROR } from './slot-pricing';
@@ -154,6 +155,7 @@ export type UpdatedSlot = SavedSlot & { changed: SlotChange[] };
  * 게시 시각: 이미 게시중인 매물은 그대로 둔다. 관심 지역 새 매물 알림(C-601)이 publish_at으로 "그날 새로 올라온 매물"을
  * 모으므로, 고칠 때마다 바꾸면 며칠 전 매물이 새 매물로 다시 알려진다(#169 리뷰). 그래서 게시중 매물은 48시간 안으로만
  * 옮길 수 있다(editStartWindow). 게시예정 매물은 등록처럼 새 시작 시각으로 게시 시각을 다시 정한다(publishPlan, S-205)
+ * 화면을 연 때의 값(input.opened)과 지금 값이 다르면 저장하지 않고 다른 사람이 바꿨다고 알린다(SLOT-19)
  */
 export async function updateSlotInDb(
   db: Pick<Db, 'transaction'>,
@@ -170,6 +172,7 @@ export async function updateSlotInDb(
       // 고칠 수 없는 매물이면 시간·메뉴 검증보다 그 이유를 먼저 알려준다
       const editable = await checkEditable(tx, scope, slotId, now);
       if (!editable.ok) return editable;
+      if (slotEditedByOther(editable.data, input)) return failWith('EDITED_BY_OTHER');
 
       const window = editStartWindow(editable.data, now);
       const draft = await validateSlotDraft(tx, scope, input, now, {
@@ -180,13 +183,14 @@ export async function updateSlotInDb(
       const values = slotValuesFrom(draft.data, pricing);
       // 게시중이면 게시 시각은 그대로 두고 상태만 게시중으로 적는다(게시 시각이 지나 저절로 게시중이 된 게시예정 매물 포함)
       const plan = window === 'advance' ? publishPlan(draft.data.start, now) : null;
-      // 바뀐 칸을 정확히 적으려고, 저장할 줄을 잠그고 저장하기 바로 전 값을 읽는다
+      // 저장할 줄을 잠그고 저장하기 바로 전 값을 읽는다. 바뀐 칸을 정확히 적고, 거의 동시에 저장한 다른 사람을 기다린 뒤 다시 비교한다
       const [before] = await tx
         .select()
         .from(slots)
         .where(and(eq(slots.id, slotId), ownSlots(scope)))
         .for('update');
       if (!before) return failWith('SLOT_NOT_FOUND');
+      if (slotEditedByOther(before, input)) return failWith('EDITED_BY_OTHER');
       const [row] = await tx
         .update(slots)
         .set({ ...values, ...(plan ?? { status: 'published' }) })

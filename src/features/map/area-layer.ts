@@ -4,7 +4,7 @@
 import { type AreaLine, areasWithShops, overlaps, visibleLines } from './area-borders';
 import { loadAreas } from './area-files';
 import { AREA_BORDER, AREA_FILL_OPACITY, mapStage, SHOP_AREA_OUTLINE } from './map-config';
-import type { LatLng, MapBounds, MapShop } from './types';
+import type { LatLng, MapBounds, MapMarks } from './types';
 
 /** 화면 크기의 이만큼을 사방으로 더 그려 둔다. 조금 끌 때 경계가 뒤늦게 나타나지 않게 */
 const VIEW_MARGIN = 0.5;
@@ -21,8 +21,8 @@ function drawingArea(map: kakao.maps.Map): MapBounds {
 }
 
 export type AreaLayer = {
-  /** 지금 보이는 영역·확대 정도·샵에 맞게 다시 그린다. 그대로면 아무것도 하지 않는다 */
-  update: (shops?: readonly MapShop[]) => void;
+  /** 지금 보이는 영역·확대 정도·매물이 있는 곳에 맞게 다시 그린다. 그대로면 아무것도 하지 않는다 */
+  update: (marks?: MapMarks) => void;
   remove: () => void;
 };
 
@@ -65,14 +65,17 @@ export function createAreaLayer(map: kakao.maps.Map): AreaLayer {
   const toPath = (points: LatLng[]) => points.map(({ lat, lng }) => new maps.LatLng(lat, lng));
   const toPaths = (lines: AreaLine[]) => lines.map(({ points }) => toPath(points));
 
-  let shops: readonly MapShop[] = [];
+  let marks: MapMarks = { kind: 'shops', items: [] };
   /** 가장 최근에 부른 그리기. 자료를 불러오는 사이 지도가 또 바뀌었으면 늦게 끝난 쪽을 버린다 */
   let latest = 0;
   let drawn = '';
 
   async function draw() {
     const turn = ++latest;
-    const stage = mapStage(map.getLevel());
+    const zoomStage = mapStage(map.getLevel());
+    // 시·군·구마다 센 수로는 매물이 어느 동에 있는지 모른다. 가까이서도 샵이 너무 많거나, 방금 확대해서 핀을 기다리는 동안에는 구 단계로 그린다
+    const stage = marks.kind === 'areas' && zoomStage === 'dong' ? 'gu' : zoomStage;
+    const shops = marks.items;
     const view = drawingArea(map);
     const areaMaps = await loadAreas(stage, view);
     if (turn !== latest) return;
@@ -100,8 +103,8 @@ export function createAreaLayer(map: kakao.maps.Map): AreaLayer {
   }
 
   return {
-    update(nextShops) {
-      if (nextShops) shops = nextShops;
+    update(nextMarks) {
+      if (nextMarks) marks = nextMarks;
       void draw();
     },
     remove() {

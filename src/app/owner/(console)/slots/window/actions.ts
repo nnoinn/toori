@@ -14,7 +14,7 @@ import { requireApprovedMember } from '../require-approved-member';
 import { updateWindowRatesInDb } from './window-rates-store';
 
 /**
- * 시간대 서비스마다 할인율을 바꾼다. 할인가는 서버가 다시 계산한다. input: { windowId, rates: [{ menuId, discountRate }] }.
+ * 시간대 서비스마다 할인율을 바꾼다. 할인가는 서버가 다시 계산한다. input: { windowId, rates: [{ menuId, discountRate }] }(바꿀 서비스만).
  * 바뀐 서비스가 있으면 샵 작업 기록(window.update)이 같이 남는다(MEMBER-18)
  */
 export async function updateWindowRates(
