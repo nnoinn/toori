@@ -12,12 +12,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useRefresh } from '@/components/ui/use-refresh';
 import {
   type DesignerHideCounts,
   type HideListings,
   hasUnsoldListings,
 } from '@/server/designers/hide';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
 import { hideDesigner, previewHideDesigner } from './actions';
 import {
   closeSummary,
@@ -34,6 +36,7 @@ export function DesignerHideDialog({
   linkedAccountName = null,
   onClose,
   onHidden,
+  onReplyLost,
 }: {
   shopId: string;
   designer: { id: string; name: string };
@@ -42,7 +45,10 @@ export function DesignerHideDialog({
   onClose: () => void;
   /** 숨긴 뒤 실제로 한 일의 수 */
   onHidden: (counts: DesignerHideCounts) => void;
+  /** 답을 받지 못했을 때. 새로 읽은 목록에서 이미 숨겨졌으면 부른 쪽이 창을 닫는다. 미리 본 수를 같이 넘긴다 */
+  onReplyLost: (counts: DesignerHideCounts | null) => void;
 }) {
+  const refresh = useRefresh();
   const [counts, setCounts] = useState<DesignerHideCounts | null>(null);
   const [listings, setListings] = useState<HideListings>('close');
   const [error, setError] = useState<string | null>(null);
@@ -50,11 +56,16 @@ export function DesignerHideDialog({
 
   useEffect(() => {
     let active = true;
-    previewHideDesigner(shopId, designer.id).then((result) => {
-      if (!active) return;
-      if (result.ok) setCounts(result.data);
-      else setError(result.error.message);
-    });
+    previewHideDesigner(shopId, designer.id).then(
+      (result) => {
+        if (!active) return;
+        if (result.ok) setCounts(result.data);
+        else setError(result.error.message);
+      },
+      () => {
+        if (active) setError(T.loadFailed);
+      },
+    );
     return () => {
       active = false;
     };
@@ -65,12 +76,15 @@ export function DesignerHideDialog({
     startTransition(async () => {
       // 판매 전 매물이 없으면 고를 것이 없으므로 'close'로 부른다(서버 약속)
       const choice = counts && hasUnsoldListings(counts) ? listings : 'close';
-      const result = await hideDesigner(shopId, designer.id, choice);
-      if (!result.ok) {
-        setError(result.error.message);
-        return;
+      try {
+        const result = await hideDesigner(shopId, designer.id, choice);
+        if (result.ok) onHidden(result.data);
+        else setError(result.error.message);
+      } catch {
+        setError(RESULT_UNKNOWN_MESSAGE);
+        onReplyLost(counts);
+        await refresh();
       }
-      onHidden(result.data);
     });
   }
 
