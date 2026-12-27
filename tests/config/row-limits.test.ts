@@ -90,13 +90,6 @@ const ENOUGH: readonly Row[] = [
 
 /** 지금은 조용히 빠진다(12/25에 셌다). 담당자가 3-1 점검에서 고치고 그 줄을 지운다. 새로 더하지 않는다 */
 const TO_FIX: readonly Row[] = [
-  // 손님 화면(정찬형, #1012)
-  ['src/features/map/slot-list/queries.ts', 'FAVORITE_SLOT_LIMIT', '손-4'],
-  [
-    'src/app/(customer)/(tabs)/home/favorites/slot-interest-store.ts',
-    'INTEREST_SLOT_LIMIT',
-    '손-4',
-  ],
   // 서버와 운영자 화면(강규민, #1023)
   ['src/server/notifications/digest-store.ts', 'input.limit', '서-18'],
   ['src/server/slot-windows/store.ts', 'input.limit', '서-19'],
