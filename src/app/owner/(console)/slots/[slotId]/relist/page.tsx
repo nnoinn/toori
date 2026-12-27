@@ -18,10 +18,12 @@ import { calcSalePrice, serviceTypeLabel } from '@/server/policy';
 import { readShopReviewStatus } from '@/server/shops/review-store';
 
 import { OwnerPage } from '../../../owner-page';
+import { optionsSummaryText } from '../../../settings/menu/menu-options';
 import { validateSlotDraft } from '../../slot-draft-store';
 import { publishPauseNoticeLine } from '../../publish-pause-notice';
 import { RELIST_MESSAGES, relistDraftMessage, relistProblem } from '../../relist';
 import { relistInput, selectSlotForRelist } from '../../relist-store';
+import { seenMenu } from '../../seen-menu';
 import { RelistActions } from './relist-actions';
 
 export const metadata: Metadata = { title: '매물 재등록' };
@@ -96,6 +98,7 @@ async function RelistContent({ params }: { params: Params }) {
           <dd>
             {serviceTypeLabel(menu.serviceType)} · {formatDuration(menu.durationMinutes)} ·{' '}
             {menu.name}
+            {menu.designerName ? ` · ${menu.designerName}` : null}
           </dd>
           <dt className="text-muted-foreground">가격</dt>
           <dd>
@@ -106,6 +109,12 @@ async function RelistContent({ params }: { params: Params }) {
               size="sm"
             />
           </dd>
+          {menu.extraOptions.length > 0 ? (
+            <>
+              <dt className="text-muted-foreground">옵션</dt>
+              <dd>{optionsSummaryText(menu.extraOptions)}</dd>
+            </>
+          ) : null}
           {slot.newCustomerOnly ? (
             <>
               <dt className="text-muted-foreground">조건</dt>
@@ -120,7 +129,7 @@ async function RelistContent({ params }: { params: Params }) {
             메뉴 정가가 바뀌어서 지금 정가로 계산했어요. 할인율은 취소된 매물과 같아요.
           </p>
         ) : null}
-        <RelistActions shopId={auth.shopId} slotId={slot.id} />
+        <RelistActions shopId={auth.shopId} slotId={slot.id} seen={seenMenu(menu)} />
       </CardContent>
     </Card>
   );

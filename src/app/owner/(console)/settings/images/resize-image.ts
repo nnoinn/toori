@@ -26,16 +26,17 @@ export function isAllowedImageType(type: string): boolean {
 /**
  * 사진을 줄여 JPG로 돌려준다. 열 수 없는 파일이면 null.
  * fit은 긴 변 기준(기본은 샵 사진 기준)이거나, 사진의 크기를 받아 줄일 크기를 돌려주는 함수다(문의 사진, #1054).
- * 메뉴판 사진(S-109)은 너무 크면 더 줄여 다시 만든다
+ * 메뉴판 사진(S-109)은 너무 크면 더 줄여 다시 만든다. quality는 JPG 품질이고, 글자가 많은 광고 그림(#1078)만 더 높게 넣는다
  */
 export async function resizeImage(
-  file: File,
+  file: Blob,
   fit:
     | number
     | ((
         width: number,
         height: number,
       ) => { width: number; height: number }) = SHOP_IMAGE_LIMITS.longSide,
+  quality: number = OUTPUT_QUALITY,
 ): Promise<Blob | null> {
   let bitmap: ImageBitmap;
   try {
@@ -61,5 +62,5 @@ export async function resizeImage(
   context.fillRect(0, 0, size.width, size.height);
   context.drawImage(bitmap, 0, 0, size.width, size.height);
   bitmap.close();
-  return new Promise((resolve) => canvas.toBlob(resolve, OUTPUT_TYPE, OUTPUT_QUALITY));
+  return new Promise((resolve) => canvas.toBlob(resolve, OUTPUT_TYPE, quality));
 }

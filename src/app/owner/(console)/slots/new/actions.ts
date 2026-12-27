@@ -9,16 +9,18 @@ import { refresh } from 'next/cache';
 
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
-import { ok, type Result } from '@/lib/result';
+import { fail, ok, type Result } from '@/lib/result';
 import { queueConditionAlerts } from '@/server/notifications/condition-alerts';
 import { recordShopActions } from '@/server/shop-actions';
 import { assertShopCanPublish } from '@/server/shops';
 
+import { ALREADY_POSTED } from '../already-posted';
+import { isSlotPosted } from '../already-posted-store';
 import { requireApprovedMember } from '../require-approved-member';
 import { createSlotInDb, type SavedSlot } from '../slot-create-store';
 import { validateSlotDraft } from '../slot-draft-store';
 
-/** ①② 고른 메뉴·시작 시각이 올릴 수 있는 것인지 본다. 끝 시각(ISO)을 돌려준다 */
+/** ①② 고른 메뉴·시작 시각이 올릴 수 있는 것인지 본다. 끝 시각(ISO)을 돌려준다. 이미 올라간 매물이면 ALREADY_POSTED(SLOT-21) */
 export async function checkSlotDraft(
   shopId: string,
   input: unknown,
@@ -28,13 +30,19 @@ export async function checkSlotDraft(
   const publishable = await assertShopCanPublish(shopId);
   if (!publishable.ok) return publishable;
 
-  const draft = await validateSlotDraft(getDb(), auth.data, input, await getRequestNow());
+  const db = getDb();
+  if (await isSlotPosted(db, auth.data, input)) {
+    return fail(ALREADY_POSTED.code, ALREADY_POSTED.message);
+  }
+  const draft = await validateSlotDraft(db, auth.data, input, await getRequestNow());
   if (!draft.ok) return draft;
   return ok({ endAt: draft.data.end.toISOString() });
 }
 
 /**
  * ①②③ 고른 값으로 매물을 저장한다(O5). 할인가는 서버가 계산한다.
+ * 화면에서 본 메뉴 값(input.seen)과 지금 메뉴가 다르면 저장하지 않고 무엇이 바뀌었는지 알린다(SLOT-20)
+ * 같은 서비스·같은 시작 시각의 매물이 이미 있으면 ALREADY_POSTED로 답한다(답을 받지 못해 다시 누른 때, SLOT-21)
  * 저장하면 그 매물로 조건 알림을 예약한다(미리 올린 매물은 게시 시각 뒤 5분 작업이 보낸다)
  * 샵 작업 기록(slot.create)이 같이 남고, 기록을 남기지 못하면 매물도 올라가지 않는다(MEMBER-18)
  */
