@@ -9,16 +9,22 @@ import { formatWon } from '@/lib/format';
 import { getRequestNow } from '@/lib/request-time';
 import type { SearchValue } from '@/lib/search-params';
 import { formatKstDateTime } from '@/lib/time';
+import { cn } from '@/lib/utils';
 import { selectPriceRaises } from '@/server/admin/price-raises-store';
 import { ensureAdminPage } from '@/server/auth';
 import { INACTIVE_SHOP_DAYS, PRICE_RAISE_DAYS } from '@/server/policy/admin';
 
-import { OPTION_REFUNDS_PATH } from './disputes/option-refunds/format';
-import { countOptionRefundReviews } from './disputes/option-refunds/queries';
-import { selectOpenDisputeSummary } from './disputes/queries';
-import { countOpenInquiries } from './inquiries/queries';
+import {
+  CASE_KIND_LABELS,
+  CASE_KINDS,
+  caseCountText,
+  caseListHref,
+  caseNote,
+  CASES_TITLE,
+  totalCases,
+} from './cases/format';
+import { selectCaseSummaries } from './cases/queries';
 import { MetricsSection, MetricsSkeleton } from './metrics/metrics-section';
-import { countOpenReports } from './reports/queries';
 import { countPaymentIssues } from './payment-issues/queries';
 import { countActiveHolds } from './settlements/hold-queries';
 import { selectOutstandingPenalties } from './settlements/queries';
@@ -41,8 +47,8 @@ const DOC_WAIT_SHOPS_SHOWN = 5;
 const PRICE_RAISES_SHOWN = 3;
 
 // 운영자 첫 화면. 날마다 확인할 일을 카드로 모아 보고, 누르면 그 화면으로 간다(11/20).
-// 입점 승인(A-101) 대기, 결제·환불 확인(#373 ①), 확인 중인 이의제기(A-104), 넘어온 옵션 환불 신청(S-111 ③), 정산 보류(#373 ②), 미수 패널티(A-105),
-// 게시 멈춘 샵(#373 ④), 확인 중인 신고(A-111), 활동이 줄어든 샵(A-112), 등록증 가리기 대기(A-115 #907),
+// 입점 승인(A-101) 대기, 결제·환불 확인(#373 ①), 이의제기(A-104)·옵션 환불 신청(S-111 ③)·신고(A-111)·문의(A-116) 한 장(#1075),
+// 정산 보류(#373 ②), 미수 패널티(A-105), 게시 멈춘 샵(#373 ④), 활동이 줄어든 샵(A-112), 등록증 가리기 대기(A-115 #907),
 // 정가 확인(A-113). 예약 작업 경고와 알림 확인은 모든 운영자 화면 위쪽에 따로 뜬다.
 // 그 아래에 최근 7일·30일 핵심 지표(A-106)를 둔다(/admin?days=30).
 // 고객 정보는 읽지 않아서 열람 기록은 남기지 않는다. 관리자가 아니면 404(<Suspense> 안에서 확인). PC 기준
@@ -65,16 +71,7 @@ export default function AdminHomePage({
           <PaymentIssuesCard />
         </Suspense>
         <Suspense fallback={<CardSkeleton />}>
-          <OpenDisputesCard />
-        </Suspense>
-        <Suspense fallback={<CardSkeleton />}>
-          <OptionRefundReviewsCard />
-        </Suspense>
-        <Suspense fallback={<CardSkeleton />}>
-          <OpenReportsCard />
-        </Suspense>
-        <Suspense fallback={<CardSkeleton />}>
-          <OpenInquiriesCard />
+          <CasesCard />
         </Suspense>
         <Suspense fallback={<CardSkeleton />}>
           <SettlementHoldsCard />
@@ -176,84 +173,53 @@ async function PaymentIssuesCard() {
   );
 }
 
-async function OpenDisputesCard() {
+// 이의제기·옵션 환불 신청·신고·문의(#1075): 네 가지를 카드 하나에 모아 종류마다 처리할 수를 보여 준다.
+// 줄을 누르면 그 탭으로 가므로 카드 전체는 링크로 감싸지 않는다
+async function CasesCard() {
   await ensureAdminPage();
-  const { count, oldestReceivedAt } = await selectOpenDisputeSummary(getDb());
+  const summaries = await selectCaseSummaries(getDb(), await getRequestNow());
+  const total = totalCases(summaries);
   return (
-    <LinkCard
-      href="/admin/disputes"
-      title="이의제기"
-      description="결론이 날 때까지 그 거래는 정산하지 않아요"
-    >
-      <p className="text-2xl font-bold">
-        확인 중 <span className={count > 0 ? 'text-destructive' : 'text-primary'}>{count}</span>건
-      </p>
-      {oldestReceivedAt ? (
-        <p className="mt-1 text-sm text-muted-foreground">
-          가장 오래된 접수 {formatKstDateTime(oldestReceivedAt)}
+    <Card>
+      <CardHeader>
+        <CardTitle>{CASES_TITLE}</CardTitle>
+        <CardDescription>답할 때까지 정산이 멈추는 것부터 처리해요</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <p className="text-2xl font-bold">
+          처리할 일 <span className={total > 0 ? 'text-destructive' : 'text-primary'}>{total}</span>
+          건
         </p>
-      ) : null}
-    </LinkCard>
-  );
-}
-
-async function OptionRefundReviewsCard() {
-  await ensureAdminPage();
-  const { count, oldestAt } = await countOptionRefundReviews(getDb(), await getRequestNow());
-  return (
-    <LinkCard
-      href={OPTION_REFUNDS_PATH}
-      title="옵션 환불 신청"
-      description="원장님이 답하지 않았거나 노쇼로 처리돼 넘어왔어요. 답할 때까지 정산하지 않아요"
-    >
-      <p className="text-2xl font-bold">
-        답할 신청 <span className={count > 0 ? 'text-destructive' : 'text-primary'}>{count}</span>건
-      </p>
-      {oldestAt ? (
-        <p className="mt-1 text-sm text-muted-foreground">
-          가장 오래된 신청 {formatKstDateTime(oldestAt)}에 넘어옴
-        </p>
-      ) : null}
-    </LinkCard>
-  );
-}
-
-async function OpenReportsCard() {
-  await ensureAdminPage();
-  const { targets, reports } = await countOpenReports(getDb());
-  return (
-    <LinkCard
-      href="/admin/reports"
-      title="신고"
-      description="대상 화면에서 조치한 뒤 [조치함]이나 [문제 없음]으로 처리해요"
-    >
-      <p className="text-2xl font-bold">
-        확인 중 <span className={targets > 0 ? 'text-destructive' : 'text-primary'}>{targets}</span>
-        곳
-      </p>
-      {reports > 0 ? <p className="mt-1 text-sm text-muted-foreground">신고 {reports}건</p> : null}
-    </LinkCard>
-  );
-}
-
-async function OpenInquiriesCard() {
-  await ensureAdminPage();
-  const { count, oldestAt } = await countOpenInquiries(getDb());
-  return (
-    <LinkCard
-      href="/admin/inquiries"
-      title="문의"
-      description="고객·원장님이 앱에서 보낸 문의에 답변해요"
-    >
-      <p className="text-2xl font-bold">
-        답변 대기 <span className={count > 0 ? 'text-destructive' : 'text-primary'}>{count}</span>건
-      </p>
-      {oldestAt ? (
-        <p className="mt-1 text-sm text-muted-foreground">
-          가장 오래된 문의 {formatKstDateTime(oldestAt)}
-        </p>
-      ) : null}
-    </LinkCard>
+        <ul className="mt-2 flex flex-col">
+          {CASE_KINDS.map((kind) => {
+            const note = caseNote(summaries[kind]);
+            return (
+              <li key={kind}>
+                <Link
+                  href={caseListHref(kind)}
+                  className="-mx-2 flex items-baseline justify-between gap-3 rounded-lg px-2 py-1 text-sm hover:bg-muted"
+                >
+                  <span>
+                    {CASE_KIND_LABELS[kind]}
+                    {note ? (
+                      <span className="block text-xs text-muted-foreground">{note}</span>
+                    ) : null}
+                  </span>
+                  <span
+                    className={cn(
+                      'whitespace-nowrap',
+                      summaries[kind].count > 0 ? 'font-medium' : 'text-muted-foreground',
+                    )}
+                  >
+                    {caseCountText(kind, summaries[kind])}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </CardContent>
+    </Card>
   );
 }
 

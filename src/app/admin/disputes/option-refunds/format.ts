@@ -3,12 +3,16 @@
 import type { OptionRefundItemResult, OptionRefundRequestStatus } from '@/db/schema/refunds';
 import { OPTION_REFUND_ANSWER_HOURS } from '@/server/policy/refund';
 
-/** 운영자 확인으로 넘어온 신청 목록. 이의제기처럼 처리해서(12/10) 이의제기 메뉴 안에 둔다 */
+/** 운영자 확인으로 넘어온 신청 목록. 이의제기처럼 처리해서(12/10) '이의제기·신고·문의'의 둘째 탭에 둔다(#1075) */
 export const OPTION_REFUNDS_PATH = '/admin/disputes/option-refunds';
 
-/** 신청 목록의 그 쪽을 여는 주소. 1쪽은 주소에 넣지 않는다 */
-export function optionRefundsHref(page: number): string {
-  return page > 1 ? `${OPTION_REFUNDS_PATH}?page=${page}` : OPTION_REFUNDS_PATH;
+/** 신청 목록 주소. 기본값(검색어 없음, 1쪽)은 주소에 넣지 않는다 */
+export function optionRefundsHref(input: { query?: string; page?: number } = {}): string {
+  const params = new URLSearchParams();
+  if (input.query) params.set('q', input.query);
+  if (input.page && input.page > 1) params.set('page', String(input.page));
+  const search = params.toString();
+  return search ? `${OPTION_REFUNDS_PATH}?${search}` : OPTION_REFUNDS_PATH;
 }
 
 /** 예약 상세의 '옵션 환불 신청' 칸 */

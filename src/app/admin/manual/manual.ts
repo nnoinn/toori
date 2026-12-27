@@ -104,6 +104,10 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
                 at: '결제·환불 확인',
                 text: '카드를 누르면 그 일을 처리하는 화면으로 가요. 손님 돈이 걸린 [결제·환불 확인]부터 봐요.',
               },
+              {
+                at: '이의제기·신고·문의',
+                text: '이의제기, 옵션 환불 신청, 신고, 문의는 카드 하나에 모여 있어요. 종류를 누르면 그 탭이 열려요.',
+              },
               { at: LOGO, text: '왼쪽 위 로고를 누르면 언제든 첫 화면으로 돌아와요.' },
               { at: MY_NAME, text: '이름을 누르면 이름을 바꾸거나 로그아웃할 수 있어요.' },
             ],
@@ -452,7 +456,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
     ],
   },
   {
-    title: '이의제기와 문의',
+    title: '이의제기·신고·문의',
     sections: [
       {
         id: 'disputes',
@@ -464,6 +468,10 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
             shot: 'disputes',
             height: 300,
             steps: [
+              {
+                at: '옵션 환불 신청',
+                text: '위쪽 탭에서 이의제기, 옵션 환불 신청, 신고, 문의를 오가요. 숫자는 처리할 수예요. 검색한 말은 탭을 옮겨도 남아서 한 샵의 일을 이어서 볼 수 있어요.',
+              },
               {
                 at: FIRST_ROW,
                 text: '줄을 두 번 눌러 내용을 보고, 원장님과 손님에게 확인해요. 이의제기가 많으면 표 아래 번호로 쪽을 넘겨요.',
