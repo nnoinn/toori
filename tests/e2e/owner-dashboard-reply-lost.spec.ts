@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { shortDate } from './support/dates';
+import { LOST_REPLY, loseNextReply } from './support/lost-reply';
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 대시보드의 마감·할인율 수정 창에서 연결이 끊긴 경우(ERR-05, S-206). 창과 고른 값은 그대로 두고 다시 누르라고 안내하고,
@@ -13,7 +14,6 @@ const WINDOW_FROM = '04:00';
 const WINDOW_TO = '07:00';
 const BEFORE = 20;
 const AFTER = 40;
-const LOST = '결과를 받지 못했어요. 연결을 확인하고 다시 눌러 주세요';
 const HOUR_MS = 60 * 60 * 1000;
 const DATE_KEY = new Date(Date.now() + 9 * HOUR_MS + 11 * 24 * HOUR_MS).toISOString().slice(0, 10);
 const at = (time: string) => new Date(`${DATE_KEY}T${time}:00+09:00`);
@@ -51,7 +51,7 @@ test('매물을 마감하다 연결이 끊기면 고른 사유를 두고 안내�
   // 1. 연결이 끊긴 채: 창과 고른 사유는 그대로다. 다시 연결돼 대시보드를 새로 읽어도 마감되지 않았으니 창이 남는다
   await context.setOffline(true);
   await close.click();
-  await expect(dialog.getByRole('alert')).toHaveText(LOST);
+  await expect(dialog.getByRole('alert')).toHaveText(LOST_REPLY);
   await expect(dialog.getByRole('radio', { name: '잘못 올림' })).toBeChecked();
   const reread = page.waitForResponse((response) => response.request().method() === 'GET');
   await context.setOffline(false);
@@ -60,7 +60,7 @@ test('매물을 마감하다 연결이 끊기면 고른 사유를 두고 안내�
   expect(await slotStatus()).toEqual({ status: 'scheduled', closeReason: null });
 
   // 2. 답만 끊긴 때: 다시 누르지 않아도 창이 닫히고 마감으로 보인다
-  await loseNextReply(page);
+  await loseNextReply(page, '/owner');
   await close.click();
   await expect(dialog).toBeHidden();
   await expect(row).toContainText('잘못 올림');
@@ -80,7 +80,7 @@ test('시간대의 할인율을 바꾸거나 마감했는데 답만 끊기면, �
   await row.getByRole('button', { name: '수정', exact: true }).click();
   const rates = page.getByRole('dialog', { name: '시간대 매물 할인율 수정' });
   await rates.getByRole('radio', { name: `${AFTER}%`, exact: true }).click();
-  await loseNextReply(page);
+  await loseNextReply(page, '/owner');
   await rates.getByRole('button', { name: '저장', exact: true }).click();
   await expect(rates).toBeHidden();
   await expect(row).toContainText(`${menu} ${AFTER}%`);
@@ -94,7 +94,7 @@ test('시간대의 할인율을 바꾸거나 마감했는데 답만 끊기면, �
   await row.getByRole('button', { name: '마감', exact: true }).click();
   const closing = page.getByRole('dialog', { name: '시간대를 마감할까요?' });
   await closing.getByText('다른 곳 예약', { exact: true }).click();
-  await loseNextReply(page);
+  await loseNextReply(page, '/owner');
   await closing.getByRole('button', { name: '마감하기', exact: true }).click();
   await expect(closing).toBeHidden();
   await expect(row).toContainText('다른 곳 예약');
@@ -108,17 +108,6 @@ async function openUpcoming(page: Page) {
 
 function rowAt(page: Page, time: string) {
   return page.getByRole('listitem').filter({ hasText: `${shortDate(DATE_KEY)} ${time}` });
-}
-
-/** 다음 저장은 서버에서 끝나게 두고 답만 끊는다 */
-async function loseNextReply(page: Page) {
-  let lost = false;
-  await page.route('**/owner*', async (route) => {
-    if (lost || route.request().method() !== 'POST') return route.fallback();
-    lost = true;
-    await route.fetch();
-    await route.abort();
-  });
 }
 
 /** 원장님 A 샵의 첫 메뉴로 게시예정 매물을 넣는다 */
