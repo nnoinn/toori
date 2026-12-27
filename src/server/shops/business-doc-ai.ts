@@ -12,10 +12,13 @@ import { z } from 'zod';
 import type { ShopReviewIssue, ShopReviewReadValues } from '@/db/schema/shops';
 import type { AiFile, ReadFilesWithAi } from '@/server/ai/read-files';
 import {
+  categoryLabel,
+  SHOP_CATEGORY_KEYS,
   SHOP_REVIEW_CATEGORY_KEYWORDS,
   SHOP_REVIEW_CATEGORY_NAMES,
   SHOP_REVIEW_CATEGORY_UNCLEAR,
   SHOP_REVIEW_COMPANY_MARKS,
+  type ShopCategory,
 } from '@/server/policy';
 
 import {
@@ -122,6 +125,8 @@ export type AppliedBusinessInfo = {
   openedOn: string;
   roadAddress: string;
   jibunAddress: string | null;
+  /** 원장님이 고른 업종 */
+  category: ShopCategory;
 };
 
 /**
@@ -130,7 +135,7 @@ export type AppliedBusinessInfo = {
  * - 등록번호·상호·대표자·개업일자가 다르면 칸마다 한 줄. AI가 그 칸을 읽지 못했어도(null) 확인하지 못한 것이라 걸린다
  * - 사업장 주소가 샵 주소(도로명이나 지번)로 시작하지 않으면 address_mismatch
  * - 상호는 앞뒤의 법인 표시(주식회사·㈜ 등)를 빼고 비교한다
- * - 업종(judgeCategory): 투리 업종일 수도 아닐 수도 있으면 category_unclear, 아니거나 읽지 못했으면 category_not_allowed
+ * - 업종(judgeCategory): 투리의 다른 업종이면 category_mismatch, 투리 업종일 수도 아닐 수도 있으면 category_unclear, 아니거나 읽지 못했으면 category_not_allowed
  */
 export function compareBusinessDoc(
   read: { isBusinessRegistration: boolean; readValues: ShopReviewReadValues },
@@ -165,10 +170,12 @@ export function compareBusinessDoc(
   if (!sameAddress(values.address, applied)) {
     mismatch('address_mismatch', applied.roadAddress, values.address);
   }
-  const category = judgeCategory(values.businessType, values.businessItem);
-  if (category !== 'allowed') {
+  const category = judgeCategory(values.businessType, values.businessItem, applied.category);
+  const document = [values.businessType, values.businessItem].filter(Boolean).join(' / ');
+  if (category === 'other') {
+    mismatch('category_mismatch', categoryLabel(applied.category), document);
+  } else if (category !== 'allowed') {
     const code = category === 'unclear' ? 'category_unclear' : 'category_not_allowed';
-    const document = [values.businessType, values.businessItem].filter(Boolean).join(' / ');
     issues.push(document ? { code, document } : { code });
   }
   return issues;
@@ -278,20 +285,23 @@ function sameAddress(document: string | null, applied: AppliedBusinessInfo): boo
 /**
  * 업태·종목으로 업종을 판단한다(차례와 이유는 정책값 SHOP_REVIEW_CATEGORY_* 설명).
  * '미용업' 같은 이름은 앞뒤에 다른 말이 없어야 맞는 업종이라, 쉼표·빗금·줄로 나눈 업태·종목 하나하나와 똑같은지 본다.
- * 띄어쓰기로는 나누지 않는다('피부 미용업'에서 '미용업'만 떼어 맞다고 하지 않게)
+ * 띄어쓰기로는 나누지 않는다('피부 미용업'에서 '미용업'만 떼어 맞다고 하지 않게).
+ * 고른 업종에 맞는 말이 하나라도 있으면 allowed, 없고 투리의 다른 업종에 맞는 말이 있으면 other
  */
 function judgeCategory(
   businessType: string | null,
   businessItem: string | null,
-): 'allowed' | 'unclear' | 'not_allowed' {
+  chosen: ShopCategory,
+): 'allowed' | 'other' | 'unclear' | 'not_allowed' {
   const names = [businessType, businessItem]
     .flatMap((value) => (value ?? '').normalize('NFKC').split(/[,、/;|\n]/))
     .map(normalizeText);
   const has = (words: readonly string[]) =>
     names.some((name) => words.some((word) => name.includes(word)));
-  const exact: readonly string[] = SHOP_REVIEW_CATEGORY_NAMES;
-  if (has(SHOP_REVIEW_CATEGORY_KEYWORDS) || names.some((name) => exact.includes(name))) {
-    return 'allowed';
-  }
+  const fits = (category: ShopCategory) =>
+    has(SHOP_REVIEW_CATEGORY_KEYWORDS[category]) ||
+    names.some((name) => SHOP_REVIEW_CATEGORY_NAMES[category].includes(name));
+  if (fits(chosen)) return 'allowed';
+  if (SHOP_CATEGORY_KEYS.some(fits)) return 'other';
   return has(SHOP_REVIEW_CATEGORY_UNCLEAR) ? 'unclear' : 'not_allowed';
 }
