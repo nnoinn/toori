@@ -10,12 +10,15 @@ import { markReportsHandled } from '@/server/reports/admin-store';
 import { insertSlotWindows } from '@/server/slot-windows/store';
 
 import {
+  createManyTestReservations,
   createTestCustomer,
   createTestShop,
   createTestUser,
   testSlot,
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
+import { ADMIN_PAGE_SIZE } from '../lookup';
+import type { ReportSortColumn } from './format';
 import {
   countOpenReports,
   countReportTargets,
@@ -147,7 +150,7 @@ describeDb('운영자 신고 목록·처리 (실제 DB)', () => {
         .set({ name: `신고 받은 ${key}` })
         .where(eq(shops.id, shop.shopId));
       const found = async (query: string, tab: 'open' | 'all' = 'open') => {
-        const total = await countReportTargets(tx, tab, query);
+        const total = await countReportTargets(tx, tab, { query });
         const { rows } = await selectReportTargets(tx, { tab, query, page: 1, total });
         expect(rows, query).toHaveLength(total);
         return rows.map((row) => row.slotId ?? row.windowId ?? row.shopId);
@@ -161,6 +164,122 @@ describeDb('운영자 신고 목록·처리 (실제 DB)', () => {
       await handle({ kind: 'slot', id: slot.id }, 'dismissed');
       expect(await found(`${key} 커트`)).toEqual([window.id]);
       expect(await found(`${key} 커트`, 'all')).toEqual([slot.id, window.id]);
+    });
+  });
+
+  it('최근 신고한 날·대상 종류·지역으로 거르고, 최근 신고와 신고한 사람 수로 정렬한다. 탭의 수도 거른 것만 센다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const { shop, slot, window, handle } = await setup(tx);
+      const key = crypto.randomUUID().slice(0, 8);
+      await tx
+        .update(shops)
+        .set({ name: `신고 거르기 ${key}` })
+        .where(eq(shops.id, shop.shopId));
+      const other = await createTestShop(tx, {
+        status: 'approved',
+        name: `다른 샵 ${key}`,
+        sigungu: '안산시 상록구',
+        sigunguCode: '41271',
+      });
+      const addShopReport = async (shopId: string, createdAt: string) =>
+        tx.insert(reports).values({
+          customerId: (await createTestCustomer(tx)).customerId,
+          shopId,
+          reason: 'fake_info',
+          createdAt: new Date(`${createdAt}+09:00`),
+        });
+      // 다른 샵은 두 사람이 신고했고 최근 신고는 11/2 0시다. 신고한 사람은 샵이 3명으로 가장 많다
+      await addShopReport(other.shopId, '2026-10-31T12:00:00');
+      await addShopReport(other.shopId, '2026-11-02T00:00:00');
+      await addShopReport(shop.shopId, '2026-11-01T06:00:00');
+      await addShopReport(shop.shopId, '2026-11-01T07:00:00');
+
+      const names = new Map([
+        [slot.id, '매물'],
+        [window.id, '시간대'],
+        [shop.shopId, '샵'],
+        [other.shopId, '다른 샵'],
+      ]);
+      const read = async (
+        search: Omit<Parameters<typeof selectReportTargets>[1], 'tab' | 'page' | 'total'> = {},
+        tab: 'open' | 'all' = 'open',
+      ) => {
+        const total = await countReportTargets(tx, tab, { query: key, ...search });
+        const { rows } = await selectReportTargets(tx, {
+          tab,
+          query: key,
+          ...search,
+          page: 1,
+          total,
+        });
+        expect(rows).toHaveLength(total);
+        return rows.map((row) => names.get(row.slotId ?? row.windowId ?? row.shopId)).join(' > ');
+      };
+
+      expect(await read()).toBe('다른 샵 > 매물 > 시간대 > 샵');
+      expect(await read({ kind: 'slot' })).toBe('매물');
+      expect(await read({ kind: 'window' })).toBe('시간대');
+      expect(await read({ kind: 'shop' })).toBe('다른 샵 > 샵');
+      // 최근 신고한 날(한국 날짜, 둘 다 포함). 예전 신고의 날로는 찾지 않는다
+      expect(await read({ from: '2026-11-02' })).toBe('다른 샵');
+      expect(await read({ from: '2026-11-01', to: '2026-11-01' })).toBe('매물 > 시간대 > 샵');
+      expect(await read({ to: '2026-10-31' })).toBe('');
+      expect(await read({ region: '41271' })).toBe('다른 샵');
+      expect(await read({ region: '41273' })).toBe('매물 > 시간대 > 샵');
+      expect(await read({ kind: 'shop', region: '41273' })).toBe('샵');
+      expect(await read({ kind: 'window', region: '41271' })).toBe('');
+
+      const sorted = (column: ReportSortColumn, direction: 'asc' | 'desc') =>
+        read({ sort: { column, direction } });
+      expect(await sorted('latest', 'desc')).toBe('다른 샵 > 매물 > 시간대 > 샵');
+      expect(await sorted('latest', 'asc')).toBe('샵 > 시간대 > 매물 > 다른 샵');
+      // 사람 수가 같으면(다른 샵과 매물은 2명) 최근 신고부터
+      expect(await sorted('reporters', 'desc')).toBe('샵 > 다른 샵 > 매물 > 시간대');
+      expect(await sorted('reporters', 'asc')).toBe('시간대 > 다른 샵 > 매물 > 샵');
+
+      // 처리한 대상은 거르기를 골라도 확인 중 탭에서 빠지고 모두 탭에는 남는다
+      await handle({ kind: 'slot', id: slot.id }, 'dismissed');
+      expect(await read({ kind: 'slot' })).toBe('');
+      expect(await read({ kind: 'slot' }, 'all')).toBe('매물');
+    });
+  });
+
+  it('20줄씩 쪽으로 나눠 끝까지 준다. 최근 신고 시각과 사람 수가 모두 같아도 정렬마다 겹치거나 빠지지 않는다(#1010)', async () => {
+    await withRollback(async (tx) => {
+      const name = `신고 쪽 ${crypto.randomUUID().slice(0, 8)}`;
+      const shop = await createTestShop(tx, { status: 'approved', name });
+      const { customerId } = await createTestCustomer(tx);
+      const count = 2 * ADMIN_PAGE_SIZE + 1;
+      const reserved = await createManyTestReservations(tx, shop, customerId, count);
+      await tx.insert(reports).values(
+        reserved.map(({ slotId }) => ({
+          customerId,
+          shopId: shop.shopId,
+          slotId,
+          reason: 'fake_info',
+          createdAt: at('09:00'),
+        })),
+      );
+      const total = await countReportTargets(tx, 'open', { query: name });
+      expect(total).toBe(count);
+      for (const column of ['latest', 'reporters'] as const) {
+        for (const direction of ['asc', 'desc'] as const) {
+          const found = [];
+          for (const page of [1, 2, 3]) {
+            const { rows } = await selectReportTargets(tx, {
+              tab: 'open',
+              query: name,
+              sort: { column, direction },
+              page,
+              total,
+            });
+            found.push(...rows.map((row) => row.slotId));
+          }
+          expect(found, `${column} ${direction}`).toEqual(
+            reserved.map((row) => row.slotId).toSorted(),
+          );
+        }
+      }
     });
   });
 
