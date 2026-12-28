@@ -1,5 +1,5 @@
-// 운영자 알림 종(#373 ⑤)의 건수와 최근 알림을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
-// 알림함 기간 안의 보내지 못함·기기 없음만, 두 종류를 합쳐 최신 순으로 고르는지 본다.
+// 운영자 '알림' 메뉴의 목록 탭에 적는 건수(#373 ⑤, #1075 ⑥)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
+// 알림함 기간 안의 보내지 못함·기기 없음만 종류마다 세는지 본다.
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
@@ -10,10 +10,7 @@ import { queuedMark, sendingMark } from '@/server/notifications/push-sending';
 
 import { createTestUser } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
-import {
-  countNotificationIssues,
-  selectRecentNotificationIssues,
-} from './notification-issues-store';
+import { countNotificationIssues } from './notification-issues-store';
 
 type Tx = Parameters<Parameters<typeof withRollback>[0]>[0];
 type Db = ReturnType<typeof getDb>;
@@ -45,58 +42,31 @@ async function addNotification(
   return row.id;
 }
 
-describeDb('운영자 알림 종 (실제 DB)', () => {
+describeDb('운영자 알림 목록의 건수 (실제 DB)', () => {
   afterAll(closeTestDb);
 
-  it('알림함 기간 안의 보내지 못함·기기 없음을 합쳐 최신 순으로 고르고, 종류마다 센다', async () => {
+  it('알림함 기간 안의 보내지 못함·기기 없음만 종류마다 센다', async () => {
     await withRollback(async (tx) => {
       const db = tx as unknown as Db;
       const userId = await createTestUser(tx);
-      const failed = await addNotification(tx, {
-        userId,
-        status: 'failed',
-        minutesAgo: 1,
-        title: '예약이 확정됐어요',
-      });
-      const noDevice = await addNotification(tx, {
-        userId,
-        status: 'no_device',
-        minutesAgo: 2,
-        title: '예약 2시간 전이에요',
-      });
-      const sent = await addNotification(tx, {
-        userId,
-        status: 'sent',
-        minutesAgo: 0,
-        title: '보낸 알림',
-      });
-      const old = await addNotification(tx, {
-        userId,
-        status: 'failed',
-        minutesAgo: 91 * 24 * 60,
-        title: '오래된 알림',
-      });
+      const before = await countNotificationIssues(db, NOW);
+      const add = (status: string, minutesAgo: number) =>
+        addNotification(tx, { userId, status, minutesAgo, title: '알림' });
+      await add('failed', 1);
+      await add('failed', 89 * 24 * 60);
+      await add('no_device', 2);
+      // 보낸 알림과 알림함 기간이 지난 알림은 세지 않는다
+      await add('sent', 0);
+      await add('failed', 91 * 24 * 60);
+      await add('no_device', 91 * 24 * 60);
 
-      const recent = await selectRecentNotificationIssues(db, { now: NOW, limit: 50 });
-      const ids = recent.map((item) => item.notificationId);
-      expect(ids.indexOf(failed)).toBeLessThan(ids.indexOf(noDevice));
-      expect(ids).not.toContain(sent);
-      expect(ids).not.toContain(old);
-      expect(recent.find((item) => item.notificationId === failed)).toEqual({
-        notificationId: failed,
-        status: 'failed',
-        title: '예약이 확정됐어요',
-        createdAt: new Date(NOW.getTime() - MINUTE).toISOString(),
-      });
-      expect(await selectRecentNotificationIssues(db, { now: NOW, limit: 1 })).toHaveLength(1);
-
-      const counts = await countNotificationIssues(db, NOW);
-      expect(counts.failed).toBeGreaterThanOrEqual(1);
-      expect(counts.no_device).toBeGreaterThanOrEqual(1);
+      const after = await countNotificationIssues(db, NOW);
+      expect(after.failed - before.failed).toBe(2);
+      expect(after.no_device - before.no_device).toBe(1);
     });
   });
 
-  it('지금 보내는 중인 알림은 세지도 보여 주지도 않고, 10분이 지나도 결과가 없으면 보내지 못함에 넣는다(#1023 서-12)', async () => {
+  it('지금 보내는 중인 알림은 세지 않고, 10분이 지나도 결과가 없으면 보내지 못함에 넣는다(#1023 서-12)', async () => {
     await withRollback(async (tx) => {
       const db = tx as unknown as Db;
       const userId = await createTestUser(tx);
@@ -109,20 +79,14 @@ describeDb('운영자 알림 종 (실제 DB)', () => {
           .where(eq(notifications.id, id));
         return id;
       };
-      const sending = await add(10 * MINUTE - 1, '보내는 중');
-      const stopped = await add(10 * MINUTE, '보내다 멈춤');
-
-      const ids = (await selectRecentNotificationIssues(db, { now: NOW, limit: 50 })).map(
-        (item) => item.notificationId,
-      );
-      expect(ids).toContain(stopped);
-      expect(ids).not.toContain(sending);
-      const after = await countNotificationIssues(db, NOW);
-      expect(after.failed - before.failed).toBe(1);
+      await add(10 * MINUTE - 1, '보내는 중');
+      expect((await countNotificationIssues(db, NOW)).failed - before.failed).toBe(0);
+      await add(10 * MINUTE, '보내다 멈춤');
+      expect((await countNotificationIssues(db, NOW)).failed - before.failed).toBe(1);
     });
   });
 
-  it('푸시 차례를 기다리는 알림은 세지도 보여 주지도 않고, 1시간이 지나도 보내지 못했으면 보내지 못함에 넣는다(#1023 서-18)', async () => {
+  it('푸시 차례를 기다리는 알림은 세지 않고, 1시간이 지나도 보내지 못했으면 보내지 못함에 넣는다(#1023 서-18)', async () => {
     await withRollback(async (tx) => {
       const db = tx as unknown as Db;
       const userId = await createTestUser(tx);
@@ -135,15 +99,10 @@ describeDb('운영자 알림 종 (실제 DB)', () => {
           .where(eq(notifications.id, id));
         return id;
       };
-      const waiting = await add(60 * MINUTE - 1, '차례를 기다리는 중');
-      const late = await add(60 * MINUTE, '밀림');
-      const ids = (await selectRecentNotificationIssues(db, { now: NOW, limit: 50 })).map(
-        (item) => item.notificationId,
-      );
-      expect(ids).toContain(late);
-      expect(ids).not.toContain(waiting);
-      const after = await countNotificationIssues(db, NOW);
-      expect(after.failed - before.failed).toBe(1);
+      await add(60 * MINUTE - 1, '차례를 기다리는 중');
+      expect((await countNotificationIssues(db, NOW)).failed - before.failed).toBe(0);
+      await add(60 * MINUTE, '밀림');
+      expect((await countNotificationIssues(db, NOW)).failed - before.failed).toBe(1);
     });
   });
 });

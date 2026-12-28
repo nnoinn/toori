@@ -111,7 +111,7 @@ describe('이름표와 대상', () => {
     expect(labelOf(ACTION_LABELS, 'dispute.resolve')).toBe('이의제기 결론');
     expect(labelOf(ACTION_LABELS, 'notification.target_send')).toBe('대상 알림 보내기');
     expect(labelOf(TARGET_TYPE_LABELS, 'target_notification')).toBe('대상 알림');
-    // 알림 확인(#373 ⑤)의 한 일과 대상
+    // 알림 목록(#373 ⑤)의 한 일과 대상
     expect(labelOf(ACTION_LABELS, 'notification.resend')).toBe('알림 다시 보내기');
     expect(labelOf(TARGET_TYPE_LABELS, 'notification')).toBe('알림');
     // 결제·환불 확인(#373 ①)의 한 일과 대상

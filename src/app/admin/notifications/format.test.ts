@@ -1,10 +1,24 @@
-// 운영자 알림 확인 화면(#373 ⑤)의 주소와 문구.
+// 운영자 '알림' 메뉴의 탭(#1075 ⑥)과 알림 목록 화면(#373 ⑤)의 주소와 문구.
 
 import { describe, expect, it } from 'vitest';
 
-import { labelPushErrors, notificationIssuesHref, toNotificationIssueTab } from './format';
+import {
+  labelPushErrors,
+  notificationIssuesHref,
+  notificationSections,
+  toNotificationIssueTab,
+} from './format';
 
-describe('알림 확인 주소와 문구', () => {
+describe('알림 주소와 문구', () => {
+  it('보내기와 목록 탭은 합치기 전 주소를 그대로 쓰고, 목록에만 보내지 못한 알림 수를 적는다', () => {
+    expect(notificationSections(3)).toEqual([
+      { key: 'send', href: '/admin/notify', label: '보내기' },
+      { key: 'list', href: '/admin/notifications', label: '목록', count: 3 },
+    ]);
+    // 아직 읽는 중이면 null을 넘겨서 자리만 비워 둔다
+    expect(notificationSections(null)[1].count).toBeNull();
+  });
+
   it('모르는 종류는 보내지 못함이고, 첫 쪽이면 주소에 쪽을 넣지 않는다', () => {
     expect(toNotificationIssueTab('no_device')).toBe('no_device');
     expect(toNotificationIssueTab('sent')).toBe('failed');

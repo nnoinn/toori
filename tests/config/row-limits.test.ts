@@ -84,7 +84,6 @@ const ENOUGH: readonly Row[] = [
     'pinLimit + 1',
     '넘으면 핀 대신 시·군·구마다 모두 센 매물 수를 보여 준다',
   ],
-  ['src/server/admin/notification-issues-store.ts', 'input.limit', '종 상자의 최근 몇 개'],
   ['src/server/cron/run-history.ts', 'RECENT_RUNS', '점검으로 쉰 차례는 최근 실행 50번이면 찾는다'],
 ];
 

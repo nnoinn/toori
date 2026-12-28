@@ -1,13 +1,12 @@
 import { Suspense } from 'react';
-import Link from 'next/link';
 
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { firstParam, type SearchValue } from '@/lib/search-params';
-import { cn } from '@/lib/utils';
 import { ensureAdminPage } from '@/server/auth';
 
 import { toSearchQuery } from '../lookup';
+import { SectionTabs } from '../section-tabs';
 import {
   CASE_KIND_LABELS,
   CASE_KINDS,
@@ -61,30 +60,15 @@ function TabList({
   summaries?: CaseSummaries;
 }) {
   return (
-    <nav aria-label={CASES_TITLE} className="flex border-b">
-      {CASE_KINDS.map((item) => {
-        const active = item === kind;
-        const count = summaries?.[item].count;
-        return (
-          <Link
-            key={item}
-            href={caseListHref(item, query)}
-            aria-current={active ? 'page' : undefined}
-            className={cn(
-              '-mb-px border-b-2 px-4 py-2 text-sm whitespace-nowrap',
-              active
-                ? 'border-primary font-semibold'
-                : 'border-transparent text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {CASE_KIND_LABELS[item]}{' '}
-            {/* 수를 읽는 동안에도 자리를 비워 둬서 탭이 밀리지 않게 한다 */}
-            <span className={cn(count === undefined && 'invisible', count && 'text-destructive')}>
-              {(count ?? 0).toLocaleString('ko-KR')}
-            </span>
-          </Link>
-        );
-      })}
-    </nav>
+    <SectionTabs
+      label={CASES_TITLE}
+      active={kind}
+      tabs={CASE_KINDS.map((item) => ({
+        key: item,
+        href: caseListHref(item, query),
+        label: CASE_KIND_LABELS[item],
+        count: summaries?.[item].count ?? null,
+      }))}
+    />
   );
 }
