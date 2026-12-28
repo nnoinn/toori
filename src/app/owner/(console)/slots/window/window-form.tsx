@@ -26,7 +26,8 @@ import { RESULT_UNKNOWN_MESSAGE } from '../already-posted';
 import { weekdayOfKey } from '../calendar-days';
 import type { DesignerPick } from '../designer-filter';
 import { useFreshAfterLeave } from '../fresh-after-leave';
-import { MENU_CHANGED, seenMenu } from '../seen-menu';
+import { CHOSEN_MENU_GONE_MESSAGE, chosenMenusGone, needsFreshMenus } from '../menu-gone';
+import { seenMenu } from '../seen-menu';
 import { dateKeyLabel, SlotDateCalendar } from '../slot-date-calendar';
 import type { SlotMenuOption } from '../slot-form';
 import { canOpenStep, StepNav } from '../slot-form-steps';
@@ -122,18 +123,29 @@ function WindowFormBody({
     () => (dateKey ? dayCells(dateKey, businessHours, now, busyRanges) : []),
     [dateKey, businessHours, now, busyRanges],
   );
-  // 고른 시간이 영업시간 밖이 됐으면(시간을 고른 채 샵 정보에서 영업시간을 바꾸고 돌아온 때) 남은 시간만 올리거나 마감하지
-  // 않게 모두 비우고 다시 고르게 한다(#1034 원-5)
-  if (!saved && chosenOutsideHours(cells, selected)) {
-    setSelected(new Set());
-    setStep(1);
-    setMessage(CHOSEN_OUTSIDE_HOURS_MESSAGE);
-  }
   const ranges = useMemo(() => selectedRanges(cells, selected), [cells, selected]);
   const summary = rangesSummary(ranges, dateKey);
   const menuIds = fittingMenuIds(menus, chosen, ranges);
   const chosenMenus = menus.filter((item) => menuIds.includes(item.id));
   const input = windowDraftInput(ranges, menuIds, rates, newCustomerOnly);
+
+  // 화면을 떠난 사이 고른 값이 쓸 수 없게 됐으면 그 단계로 돌아가 다시 고르게 한다. 시간이 먼저다
+  if (!saved) {
+    if (chosenOutsideHours(cells, selected)) {
+      // 고른 시간이 영업시간 밖이 됐으면 남은 시간만 올리지 않게 모두 비운다(SLOT-22)
+      setSelected(new Set());
+      setStep(1);
+      setMessage(CHOSEN_OUTSIDE_HOURS_MESSAGE);
+    } else if (step > 1 && chosenMenusGone(menus, chosen)) {
+      // 고른 서비스를 모두 숨겼다(SLOT-23). 하나라도 남았으면 그 서비스로 이어서 올린다
+      setChosen(new Set());
+      setStep(2);
+      setMessage(CHOSEN_MENU_GONE_MESSAGE);
+    } else if (step > 2 && menuIds.length === 0) {
+      // 남은 서비스가 고른 시간에 들어가지 않는다(소요 시간이 늘었다). ②에 이유가 보인다
+      setStep(2);
+    }
+  }
 
   // 고른 단계. 앞 단계를 다 골라야 다음 단계 버튼을 누를 수 있다. ④ 확인은 등록해야 끝나서 ✓를 붙이지 않는다
   const stepDone: Record<WindowStep, boolean> = {
@@ -180,7 +192,7 @@ function WindowFormBody({
       if (!result.ok) {
         setMessage(result.error.message);
         // 지금 값을 받을 때까지 버튼이 잠겨서, 한 번 더 누르면 보이는 값으로 저장된다
-        if (result.error.code === MENU_CHANGED) await refresh();
+        if (needsFreshMenus(result.error.code)) await refresh();
         return;
       }
       setSaved({
