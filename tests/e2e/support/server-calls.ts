@@ -68,6 +68,27 @@ export async function holdReservationDetails(page: Page) {
 }
 
 /**
+ * 화면을 열면서 그 화면이 부르는 서버 함수의 답을 붙잡아 둔다(느린 인터넷). 첫 서버 함수가 나가면 돌아오고, 돌려준 함수를 부르면 답이 온다.
+ * 서버 함수는 한 번에 하나씩 나가서 뒤에 누른 것은 차례를 기다린다. 첫 답이 오기 전에는 화면이 스스로 동작하기 시작하지 않고, 누른 순간에 시작한다
+ */
+export async function openHoldingAnswers(page: Page, path: string): Promise<() => void> {
+  let answer: () => void = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const asksHere = (request: Request) =>
+    isServerCall(request) && new URL(request.url()).pathname === path;
+  await page.route(`**${path}`, async (route) => {
+    if (asksHere(route.request())) await answered;
+    await route.fallback();
+  });
+  const asked = page.waitForRequest(asksHere);
+  await page.goto(path);
+  await asked;
+  return answer;
+}
+
+/**
  * 보내는 값에 그 글자(contains)가 든 다음 서버 함수 요청의 답을 화면이 받지 못하게 한다(SLOT-21).
  * 서버에는 그대로 보내서 저장되게 하고, 답이 오기 전에 연결이 끊긴 것처럼 만든다. 한 번만 하고, 그 횟수(lost)를 준다
  */

@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/ui/state';
 
 import { ClearFiltersLink } from './clear-filters-link';
 import { KakaoMap } from './kakao-map';
+import { useListSearch } from './list-search';
 import { MAP_INITIAL_LEVEL } from './map-config';
 import { boundsAround, hasMapMoved } from './map-place';
 import { noSlotsText } from './no-slots-text';
@@ -74,6 +75,7 @@ export function HomeExplorer({
   // 핀으로 고른 샵과 그때 보이던 지도
   const [selected, setSelected] = useState<{ shop: MapShop; view: MapView } | null>(null);
   const search = useSearchParams().toString();
+  const { moving } = useListSearch();
 
   const home = useHomeSlots({
     view: area,
@@ -89,15 +91,16 @@ export function HomeExplorer({
         ? '매물 불러오는 중'
         : '매물';
   const title = `${selected ? `${selected.shop.name} · ` : ''}${count}`;
-  const refreshing = home.refreshing ? (
-    <span
-      role="status"
-      className="flex items-center gap-1 text-xs font-normal text-muted-foreground"
-    >
-      <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
-      불러오는 중…
-    </span>
-  ) : null;
+  const refreshing =
+    home.refreshing || moving ? (
+      <span
+        role="status"
+        className="flex items-center gap-1 text-xs font-normal text-muted-foreground"
+      >
+        <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+        불러오는 중…
+      </span>
+    ) : null;
 
   return (
     <main className="flex h-[calc(100dvh-3.5rem-env(safe-area-inset-bottom)-var(--hold-top,0px)-var(--notice-h,0px))] flex-col overflow-hidden md:h-[calc(100dvh-4rem-var(--notice-h,0px))] md:flex-row">

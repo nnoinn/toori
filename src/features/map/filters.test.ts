@@ -8,6 +8,7 @@ import {
   EMPTY_FILTERS,
   parseFilters,
   MIN_DISCOUNT_OPTIONS,
+  searchToParams,
   selectCategory,
   selectMinDiscount,
   setPriceRange,
@@ -21,6 +22,17 @@ const hair = (patch: Partial<HomeFilters> = {}): HomeFilters => ({
   ...EMPTY_FILTERS,
   category: 'hair',
   ...patch,
+});
+
+describe('searchToParams', () => {
+  it('주소창 글자를 화면이 받는 주소창 값과 같은 모양으로 바꾼다(같은 이름이 여러 번이면 배열)', () => {
+    expect(searchToParams('')).toEqual({});
+    expect(searchToParams('category=hair&time=morning&time=evening&q=%ED%8E%8C')).toEqual({
+      category: 'hair',
+      time: ['morning', 'evening'],
+      q: '펌',
+    });
+  });
 });
 
 describe('parseFilters', () => {
