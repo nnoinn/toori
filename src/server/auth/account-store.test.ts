@@ -185,17 +185,35 @@ describeDb('계정·약관 동의 저장 (실제 DB)', () => {
 
       const on = await writeMarketingConsent(tx, userId, 'customer', true);
       expect(on).toMatchObject({ agreed: true, withdrawnAt: null });
-      expect(on.agreedAt).toBeInstanceOf(Date);
+      expect(on?.agreedAt).toBeInstanceOf(Date);
       // 이미 켜져 있으면 그대로(기록을 더하지 않는다)
       expect(await writeMarketingConsent(tx, userId, 'customer', true)).toEqual(on);
 
       const off = await writeMarketingConsent(tx, userId, 'customer', false);
       expect(off).toMatchObject({ agreed: false, agreedAt: null });
-      expect(off.withdrawnAt).toBeInstanceOf(Date);
+      expect(off?.withdrawnAt).toBeInstanceOf(Date);
 
       await writeMarketingConsent(tx, userId, 'customer', true);
       const marketing = (await termsOf(tx, userId)).filter((r) => r.termsType === 'marketing');
       expect(marketing.map((r) => r.withdrawnAt === null).sort()).toEqual([false, true]);
+    });
+  });
+
+  it('탈퇴한 고객이거나 고객 계정이 없으면 동의를 바꾸지 않고 null(#1127)', async () => {
+    await withRollback(async (tx) => {
+      const { userId } = await createTestCustomer(tx);
+      await writeMarketingConsent(tx, userId, 'customer', true);
+      const before = await termsOf(tx, userId);
+      await tx
+        .update(customers)
+        .set({ withdrawnAt: at('2026-12-01T00:00:00Z') })
+        .where(eq(customers.userId, userId));
+      expect(await writeMarketingConsent(tx, userId, 'customer', false)).toBeNull();
+      expect(await termsOf(tx, userId)).toEqual(before);
+
+      const noAccount = await createTestUser(tx);
+      expect(await writeMarketingConsent(tx, noAccount, 'customer', true)).toBeNull();
+      expect(await termsOf(tx, noAccount)).toEqual([]);
     });
   });
 
