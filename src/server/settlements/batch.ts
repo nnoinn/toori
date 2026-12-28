@@ -7,7 +7,9 @@
 // 2. 샵마다 한 트랜잭션으로 정산 묶음·정산 줄·패널티 뗀 기록을 저장한다(batch-rules.ts buildShopSettlement).
 //    먼저 샵 줄과 예약 줄을 잠그고 후보를 다시 읽어서, 처음 읽은 뒤에 시작된 무효·운영자 보류·이의제기는 빼고 바뀐 금액으로 묶는다
 //    (보류를 거는 함수는 같은 샵 줄을, 무효·방문 정정·이의제기는 같은 예약 줄을 잠근다, #1023 서-7).
-//    한 샵이 실패해도 다른 샵은 계속하고, 실패한 샵은 다음 지급일에 다시 묶인다
+//    한 샵이 실패해도 다른 샵은 계속하고, 실패한 샵은 다음 날 새벽에 한 번 더, 그때도 실패하면 다음 지급일에 묶인다
+//    샵 id 순서로 묶다가 시간이 다 되면(hasTime) 멈추고, 남은 샵 수와 마지막으로 본 샵을 돌려준다.
+//    5분마다 도는 리마인드 작업이 그 샵 다음부터 같은 기준 시각으로 이어서 묶는다(SETTLE-21, #1023 서-20)
 // 3. 결제 수수료율(PAYMENT_FEE_RATE)이 정해지기 전(PG 계약 전)에는 정산 금액을 확정할 수 없어서 묶지 않는다(#134, #353)
 //
 // 다시 불러도 같다: 같은 지급일에 이미 묶은 샵은 건너뛰고, 같은 거래·같은 기간은 DB unique가 두 번 저장되지 않게 막는다.
@@ -17,13 +19,13 @@ import 'server-only';
 
 import type { getDb } from '@/db';
 import { violatedConstraint } from '@/lib/db-error';
-import { type PlatformFeeMode, SETTLEMENT_CATCH_UP_DAYS } from '@/server/policy';
+import type { PlatformFeeMode } from '@/server/policy';
 
 import {
   buildShopSettlement,
-  catchUpPayoutDate,
   kstDateStart,
   payoutDateOn,
+  payoutDateToBatch,
   type ShopSettlementDraft,
 } from './batch-rules';
 import {
@@ -55,10 +57,14 @@ export type SettlementBatchResult =
       zeroPayouts: number;
       /** 이 지급일에 이미 묶여 있어 건너뛴 샵 수 */
       skipped: number;
-      /** 운영자 정산 보류(#373 ②)만 아니면 이번에 묶였을 거래 수. 풀리면 돌아오는 지급일에 묶인다 */
+      /** 운영자 정산 보류(#373 ②)만 아니면 이번에 묶였을 거래 수(넘긴 샵의 것도 센다). 풀리면 돌아오는 지급일에 묶인다 */
       held: number;
-      /** 저장하다 실패한 샵 수(다음 지급일에 다시 묶인다) */
+      /** 저장하다 실패한 샵 수(다음 날 새벽에 한 번 더 묶고, 그때도 실패하면 다음 지급일에 묶인다) */
       failed: number;
+      /** 시간이 다 돼서 다음 차례로 넘긴 샵 수 */
+      left: number;
+      /** 마지막으로 본 샵. 다음 차례가 이 샵 다음부터 이어서 묶는다. 한 곳도 보지 못했으면 null */
+      lastShopId: string | null;
     };
 
 type ReadyItem = { candidate: BatchCandidate; kind: SettleKind; occurredAt: Date };
@@ -93,19 +99,27 @@ function pickReady(
   return { ready, held };
 }
 
-/** 오늘이 지급일이면 그날, 지급일 다음 날이면 그 지급일(따라잡기)로 묶을 거래를 샵별로 묶어 저장한다 */
+/**
+ * 오늘이 지급일이면 그날, 지급일 다음 날이면 그 지급일(따라잡기)로 묶을 거래를 샵별로 묶어 저장한다.
+ * after를 주면 그 샵 다음부터 묶고, hasTime이 false가 되면 다음 샵을 시작하지 않는다
+ */
 export async function runSettlementBatch(
   db: Db,
-  input: { now: Date; paymentFeeRate: number | null; mode?: PlatformFeeMode },
+  input: {
+    now: Date;
+    paymentFeeRate: number | null;
+    mode?: PlatformFeeMode;
+    after?: string | null;
+    hasTime?: () => boolean;
+  },
 ): Promise<SettlementBatchResult> {
-  const today = payoutDateOn(input.now);
-  const payoutDate = today ?? catchUpPayoutDate(input.now, SETTLEMENT_CATCH_UP_DAYS);
+  const payoutDate = payoutDateToBatch(input.now);
   if (!payoutDate) return { status: 'not_payout_day' };
-  const { paymentFeeRate } = input;
+  const { paymentFeeRate, after = null, hasTime = () => true } = input;
   if (paymentFeeRate === null) return { status: 'payment_fee_rate_missing', payoutDate };
 
   const cutoff = kstDateStart(payoutDate);
-  const first = pickReady(await readBatchCandidates(db, { cutoff }), cutoff);
+  const first = pickReady(await readBatchCandidates(db, { cutoff, afterShopId: after }), cutoff);
   const byShop = new Map<string, string[]>();
   for (const { candidate } of first.ready) {
     byShop.set(candidate.shopId, [
@@ -115,7 +129,12 @@ export async function runSettlementBatch(
   }
 
   const result = { shops: 0, items: 0, zeroPayouts: 0, skipped: 0, held: first.held, failed: 0 };
+  let left = byShop.size;
+  let lastShopId = after;
   for (const [shopId, reservationIds] of byShop) {
+    if (!hasTime()) break;
+    left -= 1;
+    lastShopId = shopId;
     try {
       const outcome = await db.transaction(async (tx): Promise<ShopOutcome> => {
         await lockShopForBatch(tx, shopId);
@@ -173,5 +192,6 @@ export async function runSettlementBatch(
       );
     }
   }
-  return { status: 'done', payoutDate, catchUp: today === null, ...result };
+  const catchUp = payoutDateOn(input.now) === null;
+  return { status: 'done', payoutDate, catchUp, ...result, left, lastShopId };
 }

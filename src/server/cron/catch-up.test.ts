@@ -3,8 +3,6 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PAYMENT_FEE_RATE } from '@/server/policy';
-
 // 월요일 낮. 세 작업 모두 돌릴 수 있는 때다
 const NOW = new Date('2026-12-21T14:00:00+09:00');
 const EARLIER = new Date('2026-12-21T13:00:00+09:00');
@@ -12,6 +10,7 @@ const PAUSED = [{ startedAt: EARLIER, summary: { paused: true } }];
 const RAN = [{ startedAt: EARLIER, summary: { sent: 1 } }];
 
 const state = vi.hoisted(() => ({
+  now: null as Date | null,
   runs: {} as Record<string, unknown[]>,
   recorded: [] as unknown[],
   batch: vi.fn(),
@@ -21,7 +20,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('./run-history', () => ({
   readRecentRuns: async (_db: unknown, job: string, before: Date) =>
-    before === NOW ? state.runs[job] : [],
+    before === state.now ? state.runs[job] : [],
 }));
 vi.mock('./run-log', () => ({
   recordCronRun: async (db: unknown, job: string, now: Date, run: () => Promise<unknown>) => {
@@ -30,7 +29,7 @@ vi.mock('./run-log', () => ({
   },
 }));
 vi.mock('./slot-digest-job', () => ({ runSlotDigestJob: state.digest }));
-vi.mock('@/server/settlements/batch', () => ({ runSettlementBatch: state.batch }));
+vi.mock('./settlement-batch-job', () => ({ runSettlementBatchJob: state.batch }));
 vi.mock('./weekly-suggest-job', () => ({ runWeeklySuggestJob: state.weekly }));
 
 const { catchUpPausedJob } = await import('./catch-up');
@@ -39,6 +38,7 @@ const TIME = { started: 1234 };
 const db = 'db' as unknown as Parameters<typeof catchUpPausedJob>[0];
 
 beforeEach(() => {
+  state.now = NOW;
   state.runs = { 'settlement-batch': RAN, 'slot-digest': RAN, 'weekly-suggest': RAN };
   state.recorded = [];
   for (const run of [state.batch, state.digest, state.weekly]) run.mockReset();
@@ -54,12 +54,10 @@ describe('catchUpPausedJob', () => {
     expect(state.recorded).toEqual([]);
   });
 
-  it('정산 묶기를 지금 결제 수수료율로 돌리고 그 작업의 기록으로 남긴다', async () => {
+  it('정산 묶기를 처음 샵부터 돌리고 그 작업의 기록으로 남긴다', async () => {
     state.runs['settlement-batch'] = PAUSED;
     expect(await catchUpPausedJob(db, NOW, TIME)).toBe('settlement-batch');
-    expect(state.batch.mock.calls).toEqual([
-      ['db', { now: NOW, paymentFeeRate: PAYMENT_FEE_RATE }],
-    ]);
+    expect(state.batch.mock.calls).toEqual([['db', NOW, { ...TIME, after: null }]]);
     expect(state.recorded).toEqual([{ db: 'db', job: 'settlement-batch', now: NOW }]);
   });
 
@@ -72,6 +70,21 @@ describe('catchUpPausedJob', () => {
     expect(await catchUpPausedJob(db, NOW, TIME)).toBe(job);
     expect(state[run].mock.calls).toEqual([args]);
     expect(state.recorded).toEqual([{ db: 'db', job, now: NOW }]);
+  });
+
+  it('정산 묶기가 그 지급일에 시간이 모자라 남긴 샵이 있으면 마지막으로 본 샵 다음부터 묶는다. 알림보다 먼저다(SETTLE-21)', async () => {
+    // 지급일(목요일) 새벽
+    const thursday = new Date('2026-12-17T00:35:00+09:00');
+    const summary = { status: 'done', payoutDate: '2026-12-17', left: 13, lastShopId: 's-9' };
+    state.now = thursday;
+    state.runs = {
+      'settlement-batch': [{ startedAt: new Date('2026-12-17T00:30:00+09:00'), summary }],
+      'slot-digest': PAUSED,
+      'weekly-suggest': PAUSED,
+    };
+    expect(await catchUpPausedJob(db, thursday, TIME)).toBe('settlement-batch');
+    expect(state.batch.mock.calls).toEqual([['db', thursday, { ...TIME, after: 's-9' }]]);
+    expect(state.recorded).toEqual([{ db: 'db', job: 'settlement-batch', now: thursday }]);
   });
 
   it('새 매물 알림이 오늘 시간이 모자라 남긴 사람이 있으면 다시 돌려 이어서 한다. 다른 작업은 그렇지 않다(NOTI-28)', async () => {

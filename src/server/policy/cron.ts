@@ -56,5 +56,11 @@ export const WEEKLY_SUGGEST_CRON_SECONDS = 35;
  */
 export const REMINDER_CRON_SECONDS = 40;
 
+/**
+ * 정산 묶기가 시작하고 이만큼(초) 지나면 다음 샵을 시작하지 않는다(#1023 서-20). 남은 샵은 5분마다 도는 리마인드 작업이 이어서 묶는다.
+ * 뒤에 다른 일이 없어서 길게 두고, 작업 시간(60초) 전에 하던 샵 하나를 끝낼 시간을 남긴다
+ */
+export const SETTLEMENT_CRON_SECONDS = 45;
+
 /** 실행 기록 보관 일수. 각 작업이 끝날 때 자기 기록 중 이보다 오래된 것을 지운다 */
 export const CRON_RUN_KEEP_DAYS = 30;

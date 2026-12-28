@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   digestDueAt,
   lastPausedAt,
+  settlementResume,
   shouldCatchUp,
   shouldContinueDigest,
   shouldContinueWeeklySuggest,
@@ -213,5 +214,62 @@ describe('주간 권유가 시간이 모자라 남긴 샵을 이어서 하기 (N
     // 다음 주 월요일 10시 실행은 처음 샵부터 새로 한다
     expect(at('28T09:00')).toBe(false);
     expect(weeklySuggestResume(runs, kst('28T10:00'))).toBeNull();
+  });
+});
+
+describe('정산 묶기가 시간이 모자라 남긴 샵을 이어서 묶기 (SETTLE-21)', () => {
+  // 12/17은 목요일(지급일)
+  const FIRST = kst('17T00:30');
+  const NOW = kst('17T00:40');
+  const batchRun = (
+    startedAt: Date,
+    left: number,
+    lastShopId: string | null,
+    payoutDate = '2026-12-17',
+  ) => ({ startedAt, summary: { status: 'done', payoutDate, shops: 1, left, lastShopId } });
+
+  it('그 지급일의 가장 최근 실행이 남긴 샵이 있으면 마지막으로 본 샵 다음부터 묶는다. 한 곳도 보지 못했으면 처음부터다', () => {
+    expect(settlementResume([batchRun(FIRST, 13, 's-9')], NOW)).toEqual({ after: 's-9' });
+    expect(settlementResume([batchRun(FIRST, 23, null)], NOW)).toEqual({ after: null });
+    const later = batchRun(kst('17T00:35'), 3, 's-19');
+    expect(settlementResume([later, batchRun(FIRST, 13, 's-9')], NOW)).toEqual({ after: 's-19' });
+  });
+
+  it('모두 묶었거나 묶지 않는 날이었으면 이어서 하지 않는다', () => {
+    const done = batchRun(kst('17T00:35'), 0, 's-22');
+    expect(settlementResume([done, batchRun(FIRST, 13, 's-9')], NOW)).toBeNull();
+    expect(settlementResume([], NOW)).toBeNull();
+    for (const summary of [
+      { status: 'not_payout_day' },
+      { status: 'payment_fee_rate_missing', payoutDate: '2026-12-17' },
+      // 남은 수를 적지 않던 예전 기록
+      { status: 'done', payoutDate: '2026-12-17', shops: 1 },
+    ]) {
+      expect(settlementResume([{ startedAt: FIRST, summary }], NOW)).toBeNull();
+    }
+  });
+
+  it('이어서 묶던 실행이 실패했거나 끊겼으면 그 앞의 실행 다음부터 한다. 새벽 작업이 통째로 실패했으면 다음 날 새벽을 기다린다', () => {
+    const runs = [empty(kst('17T00:35')), batchRun(FIRST, 13, 's-9')];
+    expect(settlementResume(runs, NOW)).toEqual({ after: 's-9' });
+    expect(settlementResume([empty(FIRST)], NOW)).toBeNull();
+  });
+
+  it('지급일 다음 날까지만 그 지급일로 이어서 묶고, 밤에도 한다', () => {
+    const runs = [batchRun(FIRST, 13, 's-9')];
+    const at = (text: string) => settlementResume(runs, kst(text));
+    expect(at('17T23:55')).toEqual({ after: 's-9' });
+    expect(at('18T00:05')).toEqual({ after: 's-9' });
+    expect(at('18T23:55')).toEqual({ after: 's-9' });
+    expect(at('19T00:00')).toBeNull();
+    // 다음 지급일(12/24)은 처음 샵부터 새로 묶는다
+    expect(at('24T00:35')).toBeNull();
+    const next = batchRun(kst('24T00:30'), 5, 's-4', '2026-12-24');
+    expect(settlementResume([next, ...runs], kst('24T00:35'))).toEqual({ after: 's-4' });
+  });
+
+  it('다음 날 새벽 작업이 점검으로 쉬었으면 이어서 하지 않고 처음 샵부터 다시 본다(전날 실패한 샵도 묶게)', () => {
+    const runs = [paused(kst('18T00:30')), batchRun(FIRST, 13, 's-9')];
+    expect(settlementResume(runs, kst('18T00:35'))).toBeNull();
   });
 });

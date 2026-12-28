@@ -272,6 +272,9 @@ describe('처리 개수', () => {
         skipped: 1,
         held: 3,
         failed: 1,
+        left: 7,
+        // 다음 차례가 이어서 묶으려고 적는 값이라 보여 주지 않는다
+        lastShopId: '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a',
       }),
     ).toEqual(
       lines([
@@ -282,6 +285,7 @@ describe('처리 개수', () => {
         ok('이미 묶여 건너뜀 1곳'),
         ok('운영자 보류로 뺀 거래 3건'),
         bad('저장 실패 1곳'),
+        ok('다음 차례로 넘김 7곳'),
       ]),
     );
     expect(

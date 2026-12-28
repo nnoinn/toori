@@ -23,6 +23,7 @@ vi.mock('@/server/settlements/batch', () => ({ runSettlementBatch: state.batch }
 
 const { POST } = await import('./route');
 const { PAYMENT_FEE_RATE } = await import('@/server/policy');
+const { runSettlementBatchJob } = await import('@/server/cron/settlement-batch-job');
 
 function request(authorization?: string) {
   return new Request('http://localhost/api/cron/settlement-batch', {
@@ -51,7 +52,13 @@ describe('POST /api/cron/settlement-batch', () => {
       status: 'payment_fee_rate_missing',
       payoutDate: '2026-11-05',
     });
-    expect(state.batch).toHaveBeenCalledWith('db', { now: NOW, paymentFeeRate: PAYMENT_FEE_RATE });
+    expect(state.batch).toHaveBeenCalledWith('db', {
+      now: NOW,
+      paymentFeeRate: PAYMENT_FEE_RATE,
+      // 새벽 작업은 늘 처음 샵부터 한다. 전날 실패한 샵도 다시 본다
+      after: null,
+      hasTime: expect.any(Function),
+    });
   });
 
   it.each([
@@ -61,6 +68,32 @@ describe('POST /api/cron/settlement-batch', () => {
     const response = await POST(request(authorization));
     expect(response.status).toBe(401);
     expect(state.batch).not.toHaveBeenCalled();
+  });
+});
+
+describe('쓸 수 있는 시간 (SETTLE-21)', () => {
+  const canStartShop = () => state.batch.mock.lastCall![1].hasTime();
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('작업을 시작하고 45초까지만 다음 샵을 시작한다. 60초가 되기 전에 하던 샵을 끝낼 시간을 남긴다', async () => {
+    await POST(request('Bearer cron-secret-test'));
+    vi.advanceTimersByTime(44_999);
+    expect(canStartShop()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(canStartShop()).toBe(false);
+  });
+
+  it('리마인드 작업 뒤에 이어서 묶으면 앞에서 쓴 시간을 빼고, 받은 샵 다음부터 한다', async () => {
+    const started = performance.now();
+    vi.advanceTimersByTime(20_000);
+    await runSettlementBatchJob('db' as never, NOW, { started, after: 's-9' });
+    expect(state.batch.mock.lastCall![1].after).toBe('s-9');
+    vi.advanceTimersByTime(24_999);
+    expect(canStartShop()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(canStartShop()).toBe(false);
   });
 });
 

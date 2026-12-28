@@ -1,9 +1,10 @@
 // 전체 점검(A-117, #881) 때문에 쉰 예약 작업을 실행 기록(cron_runs)에서 알아보고, 끝난 뒤 언제 다시 돌릴지 정하는 규칙. 계산만 한다.
-// 새 매물 알림과 주간 권유가 시간이 모자라 남긴 것을 이어서 할지도 여기서 정한다(NOTI-28·NOTI-30, #1023 서-18).
+// 새 매물 알림·주간 권유·정산 묶기가 시간이 모자라 남긴 것을 이어서 할지도 여기서 정한다(NOTI-28·NOTI-30·SETTLE-21, #1023 서-18·서-20).
 
 import { weekStartOf } from '@/features/weekly-suggest/weekly-suggest';
 import { kstDateKey } from '@/lib/time';
 import { isQuietHour } from '@/server/notifications/digest';
+import { payoutDateToBatch } from '@/server/settlements/batch-rules';
 
 import { isFailedStep } from './failed-step';
 import { isPaused } from './paused';
@@ -112,4 +113,28 @@ export function weeklySuggestResume(
 /** 남긴 샵에 지금 이어서 보낼지. 점검으로 쉰 뒤와 같게 같은 주 안에서, 밤 9시~아침 8시를 빼고 한다 */
 export function shouldContinueWeeklySuggest(runs: readonly CronRunSummary[], now: Date): boolean {
   return !isQuietHour(now) && weeklySuggestResume(runs, now) !== null;
+}
+
+/** 정산 묶기가 그 지급일에 끝까지 돈 결과. 다른 지급일이거나, 묶지 않았거나, 쉬었거나, 실패했거나, 도는 중이면 null */
+function batchResult(summary: unknown, payoutDate: string): Record<string, unknown> | null {
+  if (typeof summary !== 'object' || summary === null) return null;
+  const result = summary as Record<string, unknown>;
+  return result.status === 'done' && result.payoutDate === payoutDate ? result : null;
+}
+
+/**
+ * 지금 묶을 지급일(오늘이나 어제)에 시간이 모자라 남긴 샵이 있으면 이어서 묶을 곳. 없으면 null.
+ * after는 마지막으로 본 샵이고, 한 곳도 보지 못했으면 null이다. 돈이라 밤에도 이어서 한다.
+ * 이어서 하던 실행이 실패했거나 끊겼으면 그 앞의 실행을 본다. runs는 최근 실행부터다.
+ * 가장 최근 실행이 점검으로 쉰 것이면 null이다. 쉰 새벽 작업은 처음 샵부터 해서 전날 실패한 샵도 다시 본다
+ */
+export function settlementResume(
+  runs: readonly CronRunSummary[],
+  now: Date,
+): { after: string | null } | null {
+  const payoutDate = payoutDateToBatch(now);
+  if (!payoutDate || trailingPause(runs)) return null;
+  const known = runs.map((run) => batchResult(run.summary, payoutDate)).find((run) => run !== null);
+  if (!known || typeof known.left !== 'number' || known.left === 0) return null;
+  return { after: typeof known.lastShopId === 'string' ? known.lastShopId : null };
 }

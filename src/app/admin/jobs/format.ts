@@ -278,13 +278,16 @@ const INQUIRY_LABELS: CountLabels<SlotDigestRunSummary['inquiries']> = {
 };
 
 type SettlementDone = Extract<SettlementBatchSummary, { status: 'done' }>;
-const SETTLEMENT_LABELS: CountLabels<Omit<SettlementDone, 'status' | 'payoutDate' | 'catchUp'>> = {
+const SETTLEMENT_LABELS: CountLabels<
+  Omit<SettlementDone, 'status' | 'payoutDate' | 'catchUp' | 'lastShopId'>
+> = {
   shops: count('묶은 샵', '곳'),
   items: count('거래', '건'),
   zeroPayouts: count('0원이라 지급 요청 없음', '곳'),
   skipped: count('이미 묶여 건너뜀', '곳'),
   held: count('운영자 보류로 뺀 거래', '건'),
   failed: failure('저장 실패', '곳'),
+  left: count('다음 차례로 넘김', '곳'),
 };
 
 const PAYMENTS_SWEEP_GROUPS: Groups<PaymentsSweepSummary> = {
@@ -420,7 +423,9 @@ function settlementView(summary: unknown): SummaryView {
     return only(`${date} 지급일이지만 결제 수수료율이 정해지지 않아 묶지 않았어요`);
   }
   if (summary.status !== 'done') return rawView(summary);
-  const parts = countParts(summary, SETTLEMENT_LABELS, ['status', 'payoutDate', 'catchUp']);
+  // 마지막으로 본 샵(lastShopId)은 다음 차례가 이어서 묶으려고 적는 값이라 보여 주지 않는다
+  const handled = ['status', 'payoutDate', 'catchUp', 'lastShopId'];
+  const parts = countParts(summary, SETTLEMENT_LABELS, handled);
   if (!parts) return rawView(summary);
   const title = `${date} 지급일${summary.catchUp === true ? '(따라잡기)' : ''}`;
   return {
