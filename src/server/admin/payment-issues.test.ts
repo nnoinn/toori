@@ -27,6 +27,10 @@ const state = vi.hoisted(() => ({
   optionReads: [] as unknown[],
   optionSettleResult: 'finished' as unknown,
   optionSettled: [] as unknown[],
+  staleVoids: [] as unknown[],
+  voidReads: [] as unknown[],
+  voidSettleResult: 'finished' as unknown,
+  voidSettled: [] as unknown[],
   review: null as unknown,
   recorded: [] as unknown[],
 }));
@@ -76,6 +80,19 @@ vi.mock('@/server/refunds/option-refund-flow', () => ({
     return state.optionSettleResult;
   },
 }));
+vi.mock('@/server/refunds/void-store', () => ({
+  readStaleVoids: async (_db: unknown, input: unknown) => {
+    state.voidReads.push(input);
+    return state.staleVoids;
+  },
+}));
+vi.mock('@/server/refunds/void-flow', () => ({
+  settleStaleVoid: async (_db: unknown, target: unknown, now: Date) => {
+    state.voidSettled.push({ target, now });
+    if (state.voidSettleResult instanceof Error) throw state.voidSettleResult;
+    return state.voidSettleResult;
+  },
+}));
 vi.mock('./payment-issues-store', () => ({
   REFUND_REVIEW_CHECK_ACTION: 'refund.review_check',
   readOrderState: async () => state.orderState,
@@ -112,6 +129,10 @@ beforeEach(() => {
   state.optionReads = [];
   state.optionSettleResult = 'finished';
   state.optionSettled = [];
+  state.staleVoids = [];
+  state.voidReads = [];
+  state.voidSettleResult = 'finished';
+  state.voidSettled = [];
   state.review = { reviewReason: '포트원 환불액이 달라요', checked: false };
   state.recorded = [];
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -217,8 +238,9 @@ describe('retryStuckCancel', () => {
       },
     ]);
     expect(state.settled).toEqual([{ request: STALE_CANCEL, now: NOW }]);
-    // 취소 환불이 있으면 옵션 환불은 읽지 않는다
+    // 취소 환불이 있으면 옵션 환불과 무효는 읽지 않는다
     expect(state.optionReads).toEqual([]);
+    expect(state.voidReads).toEqual([]);
     expect(state.recorded).toEqual([
       {
         db: 'db',
@@ -254,7 +276,52 @@ describe('retryStuckCancel', () => {
     });
     expect(state.settled).toEqual([]);
     expect(state.optionSettled).toEqual([]);
+    expect(state.voidSettled).toEqual([]);
     expect(state.recorded).toEqual([]);
+  });
+
+  describe('예약 무효 (A-108)', () => {
+    const STALE_VOID = { reservationId: RESERVATION, refundAmount: 23_450 };
+
+    beforeEach(() => {
+      state.staleCancels = [];
+      state.staleVoids = [STALE_VOID];
+    });
+
+    it('취소·옵션 환불이 없으면 같은 기준으로 무효를 읽어 정리 작업과 같이 끝내고, 결과와 사유를 처리 기록에 남긴다', async () => {
+      expect(await retryStuckCancel({ reservationId: RESERVATION, reason: '콘솔 확인' })).toEqual({
+        ok: true,
+        data: { reservationId: RESERVATION, result: 'finished' },
+      });
+      expect(state.voidReads).toEqual([
+        {
+          requestedBefore: new Date('2026-11-15T02:55:00.000Z'),
+          limit: 1,
+          reservationId: RESERVATION,
+        },
+      ]);
+      expect(state.settled).toEqual([]);
+      expect(state.optionSettled).toEqual([]);
+      expect(state.voidSettled).toEqual([{ target: STALE_VOID, now: NOW }]);
+      expect(state.recorded).toMatchObject([
+        { row: { action: 'refund.retry', targetId: RESERVATION, memo: 'finished: 콘솔 확인' } },
+      ]);
+    });
+
+    it('돌아간 돈이 없으면 cleared, 오류가 나면 던지지 않고 left로 기록한다', async () => {
+      state.voidSettleResult = 'cleared';
+      expect(await retryStuckCancel({ reservationId: RESERVATION, reason: '다시' })).toMatchObject({
+        data: { result: 'cleared' },
+      });
+      state.voidSettleResult = new Error('portone down');
+      expect(await retryStuckCancel({ reservationId: RESERVATION, reason: '또' })).toMatchObject({
+        data: { result: 'left' },
+      });
+      expect(state.recorded).toMatchObject([
+        { row: { memo: 'cleared: 다시' } },
+        { row: { memo: 'left: 또' } },
+      ]);
+    });
   });
 
   describe('하지 않은 옵션 돌려주기 (S-111 ②)', () => {
@@ -275,6 +342,7 @@ describe('retryStuckCancel', () => {
       expect(state.optionReads).toEqual([stale]);
       expect(state.settled).toEqual([]);
       expect(state.optionSettled).toEqual([{ target: STALE_OPTION, now: NOW }]);
+      expect(state.voidReads).toEqual([]);
       expect(state.recorded).toEqual([
         {
           db: 'db',

@@ -67,7 +67,8 @@ vi.mock('@/server/notifications/alerts', () => ({
   },
 }));
 
-const { lookUpVoidRefund, runVoidRefund, sweepStaleVoids } = await import('./void-flow');
+const { lookUpVoidRefund, runVoidRefund, settleStaleVoid, sweepStaleVoids } =
+  await import('./void-flow');
 
 const db = {
   transaction: async (run: (tx: string) => unknown) => run('tx'),
@@ -231,6 +232,30 @@ describe('lookUpVoidRefund', () => {
       state: 'refunded',
       refund: { cancellationId: 'c-void', amount: null, reasons: ['예약 무효'] },
     });
+  });
+});
+
+describe('settleStaleVoid', () => {
+  it.each([
+    [
+      '돌아간 돈이 있으면 끝낸다',
+      [{ id: 'c-void', amount: 12_600, reason: '예약 무효' }],
+      'finished',
+    ],
+    ['돌아간 돈이 없으면 진행 중 기록을 지운다', [], 'cleared'],
+  ])('%s. 포트원은 다시 부르지 않는다', async (_, cancellations, result) => {
+    state.lookup = paid(cancellations);
+    expect(await settleStaleVoid(db, INPUT, NOW)).toBe(result);
+    expect(names()).not.toContain('refund');
+  });
+
+  it('포트원이 답하지 않으면 그대로 두고, 그 사이 다른 쪽이 끝냈으면 끝난 것으로 본다', async () => {
+    state.lookup = { ok: false, reason: 'unavailable' };
+    expect(await settleStaleVoid(db, INPUT, NOW)).toBe('left');
+    expect(names()).not.toContain('clear');
+    state.lookup = paid([{ id: 'c-void', amount: 12_600, reason: '예약 무효' }]);
+    state.finished = null;
+    expect(await settleStaleVoid(db, INPUT, NOW)).toBe('finished');
   });
 });
 
