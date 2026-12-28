@@ -240,6 +240,8 @@ test('결제 중 표시의 [그만두기] 창에서 답을 기다리는 동안�
   const [slotId] = await insertOwnSlots(OWNER_EMAIL, [{ name: SLOT, hoursLeft: 9 }]);
   await holdAs(CUSTOMER, slotId);
   await page.goto('/me');
+  // PC는 칩이 나타날 때 위쪽 메뉴가 왼쪽으로 밀린다. 그 순간에 누르면 누름이 빈 곳에 떨어져서(점검표 손-54) 칩부터 기다린다
+  await expect(holdChip(page)).toBeVisible();
   await page.getByRole('link', { name: '내 예약', exact: true }).click();
   await expect(reservationList(page)).toBeVisible();
   await holdChip(page).click();
