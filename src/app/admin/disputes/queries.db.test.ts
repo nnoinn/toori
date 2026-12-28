@@ -218,8 +218,11 @@ describeDb('운영자 이의제기 조회 (실제 DB)', () => {
       const na = await shopOf('나');
       const da = await shopOf('다');
       const adminId = await createTestUser(tx);
+      // 먼저 받은 것일수록 번호를 크게 둔다. 값이 같을 때 받은 시각을 보지 않고 번호로만 정하면 순서가 달라진다
+      const newIds = Array.from({ length: 4 }, () => crypto.randomUUID()).toSorted();
       const add = async (shop: TestShop, start: number, received: string, handled: string) => {
         const { disputeId } = await addDispute(tx, shop, `${start}:00`, `${start + 1}:00`, {
+          id: newIds.pop(),
           receivedAt: at(2, received),
           status: 'resolved',
           outcome: 'no_change',

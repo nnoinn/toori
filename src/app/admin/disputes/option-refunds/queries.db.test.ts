@@ -190,11 +190,20 @@ describeDb('운영자 옵션 환불 신청 조회 (실제 DB)', () => {
       const da = await shopOf('다');
       const add = async (...args: Parameters<typeof addRequest>) =>
         (await addRequest(...args)).requestId;
+      // 같은 샵의 두 신청은 번호가 큰 것(a)이 먼저 넘어오게 한다. 샵이 같을 때 번호로만 정하면 순서가 달라진다
+      const [later, earlier] = [
+        await add(tx, na, 9, { requestedAt: at(2, '00:00') }),
+        await add(tx, na, 10, { requestedAt: at(2, '00:00') }),
+      ].toSorted();
+      await tx
+        .update(optionRefundRequests)
+        .set({ requestedAt: at(3, '00:00'), answerDueAt: at(4, '00:00') })
+        .where(eq(optionRefundRequests.id, later));
       // | | 샵 | 넘어온 시각(신청하고 24시간 뒤) |
       const ids = {
-        a: await add(tx, na, 9, { requestedAt: at(2, '00:00') }),
+        a: earlier, // 나, 1/3 00:00
         b: await add(tx, ga, 9, { requestedAt: at(2, '23:59') }),
-        c: await add(tx, na, 10, { requestedAt: at(3, '00:00') }),
+        c: later, // 나, 1/4 00:00
         d: await add(tx, da, 9, { requestedAt: at(3, '10:00'), status: 'admin_review' }),
       };
       // d는 노쇼 처리로 답 기한(1/4 10:00)보다 먼저 넘어왔다. 넘어온 시각으로 본다

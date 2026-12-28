@@ -245,6 +245,17 @@ describeDb('운영자 신고 목록·처리 (실제 DB)', () => {
       expect(await read({ sort: { column: 'reporters', direction: 'desc' } }, 'all')).toBe(
         '샵 > 다른 샵 > 매물 > 시간대',
       );
+      // 시간대도 2명이 되고 신고가 가장 최근이면 같은 샵의 매물보다 앞에 온다. 대상 번호로만 정하면 매물이 앞이다
+      await tx.insert(reports).values({
+        customerId: (await createTestCustomer(tx)).customerId,
+        shopId: shop.shopId,
+        windowId: window.id,
+        reason: 'fake_info',
+        createdAt: new Date('2026-11-03T00:00:00+09:00'),
+      });
+      expect(await read({ sort: { column: 'reporters', direction: 'desc' } }, 'all')).toBe(
+        '샵 > 시간대 > 다른 샵 > 매물',
+      );
     });
   });
 

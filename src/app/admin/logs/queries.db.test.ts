@@ -265,6 +265,8 @@ describeDb('운영자 기록 조회 (실제 DB)', () => {
       expect(await read({})).toBe('/d /c /b /a');
       expect(await read({ sort: 'time_asc' })).toBe('/a /b /c /d');
       expect(await read({ from: '2026-11-02', to: '2026-11-02' })).toBe('/c /b');
+      expect(await read({ from: '2026-11-02' })).toBe('/d /c /b');
+      expect(await read({ to: '2026-11-02' })).toBe('/c /b /a');
     });
   });
 
