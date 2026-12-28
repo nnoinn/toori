@@ -204,6 +204,8 @@ test('가입하는 동안 나가면 뒤늦게 가입돼도 보던 홈에 남고,
 }) => {
   await signInAs(context, JOINER, baseURL!, { mode: 'customer' });
   await page.goto('/home');
+  // 화면이 동작하기 전에 누르면 브라우저가 문서를 통째로 다시 열고, 그러면 [뒤로 가기]가 붙잡아 둔 요청을 끊는다
+  await page.waitForLoadState('networkidle');
   await page.getByRole('link', { name: '내 정보', exact: true }).click();
   await fillJoin(page);
   const slow = await holdNextCall(page, JOIN_NAME);
