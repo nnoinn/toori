@@ -374,10 +374,16 @@ describeDb('회원 조회 (실제 DB)', () => {
         expect(sizes).toEqual([ADMIN_PAGE_SIZE, ADMIN_PAGE_SIZE, 2]);
         const counts = { total: total + 1, pickable: total, page: 1, pageCount: 3 };
         expect(pages[0]).toMatchObject(counts);
+        // 정렬한 값과 가입 시각이 모두 같으면 아이디 순서로 정해진다
         expect(
-          pages.flatMap((page) => page.rows.map((row) => row.customerId)).toSorted(),
+          pages.flatMap((page) => page.rows.map((row) => row.customerId)),
           `${sort.column} ${sort.direction}`,
-        ).toEqual(rows.map((row) => row.id).toSorted());
+        ).toEqual(
+          rows
+            .map((row) => row.id)
+            .toSorted()
+            .toReversed(),
+        );
       }
       // 없는 쪽을 달라고 하면 마지막 쪽이다
       expect((await selectCustomers(tx, { query: nickname, page: 99 })).page).toBe(3);
@@ -391,6 +397,34 @@ describeDb('회원 조회 (실제 DB)', () => {
           .map((row) => row.id)
           .toSorted(),
       );
+    });
+  });
+
+  it('원장님 목록도 20명씩 쪽으로 나누고, 정렬한 값과 가입 시각이 모두 같으면 아이디 순서라서 쪽을 넘길 때 겹치거나 빠지지 않는다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const name = unique('쪽원장');
+      const people = await tx
+        .insert(profiles)
+        .values(Array.from({ length: ADMIN_PAGE_SIZE + 1 }, () => ({ id: crypto.randomUUID() })))
+        .returning({ id: profiles.id });
+      const rows = await tx
+        .insert(owners)
+        .values(people.map((person) => ({ userId: person.id, name, phone: '010-0000-0000' })))
+        .returning({ id: owners.id });
+      const expected = rows
+        .map((row) => row.id)
+        .toSorted()
+        .toReversed();
+
+      for (const sort of everySort(OWNER_SORT.columns)) {
+        const pages = await Promise.all(
+          [1, 2].map((page) => selectOwners(tx, { query: name, sort, page })),
+        );
+        expect(
+          pages.flatMap((page) => page.rows.map((row) => row.ownerId)),
+          `${sort.column} ${sort.direction}`,
+        ).toEqual(expected);
+      }
     });
   });
 
