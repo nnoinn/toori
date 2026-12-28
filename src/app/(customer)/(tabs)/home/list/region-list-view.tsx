@@ -8,12 +8,13 @@ import { LoaderCircle, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/state';
 import { ClearFiltersLink } from '@/features/map/clear-filters-link';
+import { useListSearch } from '@/features/map/list-search';
 import { noSlotsText } from '@/features/map/no-slots-text';
 import type { ListAd } from '@/features/map/slot-list/list-ad-card';
 import { SlotList } from '@/features/map/slot-list/slot-list';
 import type { SlotSort } from '@/features/map/slot-list/sort';
 
-import { searchListHref } from '../search-rules';
+import { applyKeywordToSearch } from '../search-rules';
 import { useRegionSlots } from './use-region-slots';
 
 type RegionListViewProps = {
@@ -51,6 +52,8 @@ export function RegionListView({
   ads,
 }: RegionListViewProps) {
   const search = useSearchParams().toString();
+  const { search: going, moving, hrefOf, change } = useListSearch();
+  const withoutKeyword = applyKeywordToSearch(new URLSearchParams(going), '');
   const list = useRegionSlots({ location, search });
   const quoted = keyword ? `'${keyword}'` : null;
   // 딱 맞는 매물을 끝까지 불러온 뒤에만 아래에 붙인다(섞이지 않게)
@@ -67,14 +70,18 @@ export function RegionListView({
         {keyword ? (
           // 검색만 풀고 필터·정렬은 그대로 둔다
           <Link
-            href={searchListHref('', new URLSearchParams(search))}
+            href={hrefOf(withoutKeyword)}
+            onNavigate={(event) => {
+              event.preventDefault();
+              change(withoutKeyword, true);
+            }}
             className="flex h-8 items-center gap-1 rounded-full border bg-card px-3 text-xs text-muted-foreground hover:text-foreground"
           >
             검색어 지우기
             <X className="size-3.5" aria-hidden />
           </Link>
         ) : null}
-        {list.refreshing ? (
+        {list.refreshing || moving ? (
           <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground">
             <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
             불러오는 중…
