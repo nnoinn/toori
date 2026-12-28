@@ -15,7 +15,7 @@ import {
 } from '@/features/slot-status/slot-status';
 import { formatDuration, formatWon } from '@/lib/format';
 import { getRequestNow } from '@/lib/request-time';
-import { formatKst, formatKstDateTime, formatKstTime } from '@/lib/time';
+import { formatEndTime, formatKst, formatKstDateTime } from '@/lib/time';
 import { isUuid } from '@/lib/uuid';
 import { ensureAdminPage } from '@/server/auth';
 import { FALLBACK_ADMIN_NAME } from '@/server/admin/admin-name';
@@ -97,7 +97,7 @@ async function Detail({ params }: { params: Params }) {
               </Field>
             ) : null}
             <Field label="일시">
-              {formatKst(slot.startAt)}~{formatKstTime(slot.endAt)} (
+              {formatKst(slot.startAt)}~{formatEndTime(slot.startAt, slot.endAt)} (
               {formatDuration(slot.durationMinutes)})
             </Field>
             <Field label="정가">{formatWon(slot.listPrice)}</Field>

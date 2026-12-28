@@ -104,6 +104,7 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
             openedOn: '2026-01-01',
             roadAddress: '경기 안산시 단원구 테스트로 1',
             jibunAddress: '경기 안산시 단원구 고잔동 1',
+            category: 'hair',
           },
           ntsCheck: 'verified',
           sigunguCode: '41273',

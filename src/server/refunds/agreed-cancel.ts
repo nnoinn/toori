@@ -17,13 +17,14 @@ import { violatedConstraint } from '@/lib/db-error';
 import { getRequestNow } from '@/lib/request-time';
 import { ok } from '@/lib/result';
 import { addHours } from '@/lib/time';
-import { requireCustomer, requireOwner } from '@/server/auth';
+import { requireCustomer, requireManager } from '@/server/auth';
 import { extendByPauses, getPaymentPause, maintenanceFail } from '@/server/maintenance';
 import {
   notifyAgreedCancelRequested,
   notifyAgreedCancelResult,
 } from '@/server/notifications/alerts';
 import { AGREED_CANCEL_REFUND_RATE, AGREED_CANCEL_RESPONSE_HOURS } from '@/server/policy/refund';
+import { recordShopActions } from '@/server/shop-actions';
 
 import { devAgreedCancelFailure } from './agreed-cancel-dev-failure';
 import { type AgreedCancelResult, agreedCancelFail } from './agreed-cancel-errors';
@@ -77,11 +78,11 @@ function toInfo(request: AgreedCancelRequestRow, status: string): AgreedCancelRe
   };
 }
 
-/** 원장님 예약 상세(S-410): 그 예약의 합의 후 취소 상태와 요청할 수 있는지. 내 샵 예약만 */
+/** 원장님 예약 상세(S-410): 그 예약의 합의 후 취소 상태와 요청할 수 있는지. 원장님·매니저(S-415)이고 내 샵 예약만 */
 export async function getAgreedCancelStatus(
   reservationId: string,
 ): Promise<AgreedCancelResult<AgreedCancelStatusView>> {
-  const auth = await requireOwner();
+  const auth = await requireManager();
   if (!auth.ok) return auth;
   if (!idSchema.safeParse(reservationId).success) return agreedCancelFail('RESERVATION_NOT_FOUND');
   const db = getDb();
@@ -124,7 +125,7 @@ const requestSchema = z
   );
 
 /**
- * 원장님 [합의 후 취소 요청하기](S-410). 손님에게 알림이 가고, 손님이 24시간 안에 앱에서 동의해야 취소된다.
+ * 원장님·매니저(S-415) [합의 후 취소 요청하기](S-410). 손님에게 알림이 가고, 손님이 24시간 안에 앱에서 동의해야 취소된다.
  * 예정 예약(방문·노쇼 처리 전, 시작 뒤 포함)에만, 답을 기다리는 요청이 없을 때만 보낼 수 있다(횟수 제한 없음, 11/10).
  * 만료 시각이 지난 '답 기다림' 요청은 같은 트랜잭션에서 '만료'로 바꾸고 새 요청을 넣는다(#320 리뷰)
  */
@@ -133,7 +134,7 @@ export async function requestAgreedCancel(input: {
   reason: string;
   reasonText?: string | null;
 }): Promise<AgreedCancelResult<RequestedAgreedCancel>> {
-  const auth = await requireOwner();
+  const auth = await requireManager();
   if (!auth.ok) return auth;
   if (!idSchema.safeParse(input?.reservationId).success) {
     return agreedCancelFail('RESERVATION_NOT_FOUND');
@@ -165,6 +166,14 @@ export async function requestAgreedCancel(input: {
         requestedAt: now,
         expiresAt,
       });
+      // 직접 적은 사유는 남기지 않는다(고치거나 지울 수 없는 기록이다)
+      await recordShopActions(tx, auth.data, [
+        {
+          action: 'reservation.agreed_cancel_request',
+          targetId: reservationId,
+          detail: { reason },
+        },
+      ]);
       return ok({ requestId, requestedAt: now.toISOString(), expiresAt: expiresAt.toISOString() });
     });
   } catch (error) {
@@ -175,7 +184,11 @@ export async function requestAgreedCancel(input: {
     throw error;
   }
   if (saved.ok) {
-    notifyAgreedCancelRequested(db, { reservationId, requestId: saved.data.requestId });
+    notifyAgreedCancelRequested(db, {
+      reservationId,
+      requestId: saved.data.requestId,
+      managerId: auth.data.role === 'manager' ? auth.data.ownerId : null,
+    });
   }
   return saved;
 }

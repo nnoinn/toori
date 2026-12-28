@@ -10,6 +10,7 @@ import { and, count, eq, exists, inArray, ne, sql } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { adminActions, reservations, shopReviews, shops, slots } from '@/db/schema';
 import type { ShopReviewIssue, ShopReviewReadValues, ShopReviewResult } from '@/db/schema/shops';
+import type { ShopCategory } from '@/server/policy';
 
 import { decideShopReview } from './ai-review-rules';
 import type { AppliedBusinessInfo } from './business-doc-ai';
@@ -68,6 +69,7 @@ export async function readShopForAiReview(
       openedOn: shops.openedOn,
       roadAddress: shops.roadAddress,
       jibunAddress: shops.jibunAddress,
+      category: shops.category,
       ntsCheck: shops.ntsCheck,
       sido: shops.sido,
       sigungu: shops.sigungu,
@@ -118,6 +120,8 @@ export async function readShopForAiReview(
       openedOn: shop.openedOn,
       roadAddress: shop.roadAddress,
       jibunAddress: shop.jibunAddress,
+      // DB 제약(shops_category_check)으로 업종 목록의 값만 들어간다
+      category: shop.category as ShopCategory,
     },
     ntsCheck: shop.ntsCheck,
     sigunguCode: shop.sigunguCode,

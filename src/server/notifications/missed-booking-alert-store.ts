@@ -12,6 +12,7 @@ import {
   inArray,
   isNull,
   lte,
+  ne,
   notExists,
   or,
   type SQL,
@@ -28,6 +29,7 @@ import {
   owners,
   refunds,
   reservations,
+  shopActions,
   shopMembers,
   shops,
   slots,
@@ -35,6 +37,7 @@ import {
 
 import type { CancelledBy } from './alerts';
 import { BOOKING_EVENTS, bookingAlertKey, type BookingEvent } from './booking-alert-keys';
+import { startedByManager } from './manager-cancel-store';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -84,9 +87,15 @@ function customerMissed(
 /**
  * 샵에 갈 알림이 빠졌다: 원장님이나, 그 일이 있기 전부터 있던 그 매물의 디자이너가 받지 못했다.
  * 매니저만 빠진 것은 찾지 않는다. 언제 매니저가 됐는지 기록이 없어서, 방금 매니저가 된 사람에게 지난 알림이 한꺼번에 갈 수 있다.
- * 원장님이나 디자이너가 빠져서 다시 보낼 때는 매니저도 받는다(받는 사람은 notifyShop이 고른다)
+ * 원장님이나 디자이너가 빠져서 다시 보낼 때는 매니저도 받는다(받는 사람은 notifyShop이 고른다).
+ * exceptOwnerId는 그 일을 한 사람이라 원래 받지 않는 계정이다
  */
-function shopMissed(db: DbReader, event: BookingEvent, happenedAt: AnyPgColumn): SQL {
+function shopMissed(
+  db: DbReader,
+  event: BookingEvent,
+  happenedAt: AnyPgColumn,
+  exceptOwnerId?: AnyPgColumn,
+): SQL {
   const designer = db
     .select({ ownerId: shopMembers.ownerId })
     .from(shopMembers)
@@ -109,7 +118,24 @@ function shopMissed(db: DbReader, event: BookingEvent, happenedAt: AnyPgColumn):
             eq(owners.id, shops.ownerId),
             and(inArray(owners.id, designer), isNull(owners.withdrawnAt)),
           ),
+          exceptOwnerId ? ne(owners.id, exceptOwnerId) : undefined,
           notAlerted(db, event, 'owner', reservations.id, owners.userId),
+        ),
+      ),
+  );
+}
+
+/** 매니저가 한 원장님 사정 취소인데 샵에 갈 알림이 빠졌다. 취소한 매니저 자신은 받지 않는다(MEMBER-23) */
+function managerCancelMissed(db: DbReader): SQL {
+  const event = BOOKING_EVENTS.ownerFaultCancelledByManager;
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(shopActions)
+      .where(
+        and(
+          startedByManager(shops.id),
+          shopMissed(db, event, refunds.processedAt, shopActions.actorOwnerId),
         ),
       ),
   );
@@ -172,7 +198,7 @@ export async function readMissedBookingAlerts(
             ),
             and(
               eq(refunds.reason, 'owner_fault'),
-              customerMissed(db, BOOKING_EVENTS.ownerFaultCancelled),
+              or(customerMissed(db, BOOKING_EVENTS.ownerFaultCancelled), managerCancelMissed(db)),
             ),
             and(
               eq(refunds.reason, 'agreed_cancel'),
