@@ -35,6 +35,7 @@ const EXPECT: BusinessDocSampleExpect = {
     openedOn: '2021-03-15',
     roadAddress: '경기 안산시 단원구 고잔로 12',
     jibunAddress: null,
+    category: 'hair',
   },
   issues: [[]],
 };
