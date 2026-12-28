@@ -245,6 +245,14 @@ describe('구독 주소가 바뀌었을 때 (NOTI-35)', () => {
     expect(onRows()).toEqual(['address-2 user-1 customer']);
   });
 
+  it('서버에 예전 주소의 구독이 남아 있으면 되살린 뒤 지운다', async () => {
+    await turnOn('customer');
+    await turnOn('owner');
+    browser.endpoint = null;
+    await checkDevicePush();
+    expect(onRows()).toEqual(['address-2 user-1 customer', 'address-2 user-1 owner']);
+  });
+
   it('예전 주소의 구독을 지우지 못해도 새 주소의 알림은 켜져 있다', async () => {
     await turnOn();
     browser.endpoint = null;
