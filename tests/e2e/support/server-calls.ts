@@ -85,8 +85,50 @@ export async function loseNextReply(page: Page, contains: string) {
   return { lost: () => lost };
 }
 
+/**
+ * 보내는 값에 그 글자(contains)가 든 다음 서버 함수 요청을 한 번 붙잡아 둔다. 연결이 느려 답이 오지 않는 동안을 만든다(HOLD-21).
+ * caught()는 화면이 그 요청을 보냈는지다. release()를 부르면 그때 서버로 보내고, 화면이 답을 받을 때까지 기다린다.
+ * cut()을 부르면 서버에 닿지 못하고 연결이 끊긴다
+ */
+export async function holdNextCall(page: Page, contains: string) {
+  let caught: Request | null = null;
+  let finish: (how: 'send' | 'cut') => void = () => {};
+  const finished = new Promise<'send' | 'cut'>((resolve) => {
+    finish = resolve;
+  });
+  // 붙잡은 요청이 끝났을 때. 떠난 화면이 답을 끝까지 받았는데도 브라우저가 '취소'로 알릴 때가 있어서(GitHub에서 열 번에 한 번쯤, 12/29에
+  // 답을 읽는 곳을 적어 보고 알았다) 끝났다는 신호와 취소됐다는 신호를 같이 듣는다. response.finished()는 취소되면 끝나지 않는다
+  const ended = new Promise<void>((resolve) => {
+    const end = (request: Request) => {
+      if (request === caught) resolve();
+    };
+    page.on('requestfinished', end);
+    page.on('requestfailed', end);
+  });
+  await page.route('**/*', async (route) => {
+    const request = route.request();
+    if (caught || !isServerCall(request) || !request.postData()?.includes(contains)) {
+      return route.fallback();
+    }
+    caught = request;
+    if ((await finished) === 'cut') await route.abort('connectionreset');
+    else await route.fallback();
+  });
+  return {
+    caught: () => caught !== null,
+    release: async () => {
+      finish('send');
+      await ended;
+    },
+    cut: async () => {
+      finish('cut');
+      await ended;
+    },
+  };
+}
+
 /** 화면이 서버 함수를 부르는 요청인지(Next.js는 next-action 머리글을 붙여 POST로 보낸다) */
-function isServerCall(request: Request): boolean {
+export function isServerCall(request: Request): boolean {
   return request.method() === 'POST' && 'next-action' in request.headers();
 }
 
