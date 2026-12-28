@@ -7,6 +7,7 @@ import { afterAll, expect, it } from 'vitest';
 import { favorites, menus, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 
 import {
+  createManyTestWindows,
   createTestCustomer,
   createTestReservation,
   createTestShop,
@@ -28,6 +29,7 @@ import { decodeCursor, SLOT_PAGE_SIZE } from './cursor';
 import {
   countListItems,
   type HomeSlotQuery,
+  selectFavoriteShops,
   selectFavoriteSlots,
   selectMapMarks,
   selectSimilarItems,
@@ -189,12 +191,16 @@ describeDb('홈 목록·지도 조회', () => {
       expect(await mapPins(tx)).toEqual([
         expect.objectContaining({ shopId: shop.shopId, slotCount: 1 }),
       ]);
+      const followed = { customerId: me.customerId, now: NOW };
       const liked = await selectFavoriteSlots(tx, {
-        customerId: me.customerId,
-        now: NOW,
+        ...followed,
         origin: null,
+        shopIds: [shop.shopId],
       });
       expect(ids(liked)).toEqual([shown.id]);
+      expect(await selectFavoriteShops(tx, followed)).toEqual([
+        { shopId: shop.shopId, itemCount: 1 },
+      ]);
     });
   });
 
@@ -221,21 +227,78 @@ describeDb('홈 목록·지도 조회', () => {
       await insertSlot(tx, liked, '12:00', '13:00', { status: 'closed' });
       await insertSlot(tx, notLiked, '09:00', '10:00');
 
-      const items = await selectFavoriteSlots(tx, {
-        customerId: me.customerId,
-        now: NOW,
-        origin: null,
-      });
+      const followed = { customerId: me.customerId, now: NOW };
+      expect(await selectFavoriteShops(tx, followed)).toEqual([
+        { shopId: likedFar.shopId, itemCount: 1 },
+        { shopId: liked.shopId, itemCount: 1 },
+      ]);
+
+      // 팔로우하지 않은 샵 id를 같이 물어도 그 샵 매물은 주지 않는다
+      const shopIds = [notLiked.shopId, liked.shopId, likedFar.shopId];
+      const items = await selectFavoriteSlots(tx, { ...followed, origin: null, shopIds });
       expect(ids(items)).toEqual([sooner.id, later.id]);
       expect(items.map((item) => item.distanceMeters)).toEqual([null, null]);
-
-      const near = await selectFavoriteSlots(tx, {
-        customerId: me.customerId,
-        now: NOW,
-        origin: TEST_LOCATION,
+      const one = await selectFavoriteSlots(tx, {
+        ...followed,
+        origin: null,
+        shopIds: [liked.shopId],
       });
+      expect(ids(one)).toEqual([later.id]);
+
+      const near = await selectFavoriteSlots(tx, { ...followed, origin: TEST_LOCATION, shopIds });
       expect(near[1].distanceMeters).toBeLessThan(1);
       expect(near[0].distanceMeters).toBeGreaterThan(10_000);
+    });
+  });
+
+  it('팔로우한 샵 매물은 50개를 넘어도 모두 나온다. 시간대는 1개로 세고, 지금 매물이 없는 샵은 순서에 없다(#1012 손-4)', async () => {
+    await withRollback(async (tx) => {
+      const me = await createTestCustomer(tx);
+      const busy = await createTestShop(tx, { status: 'approved' });
+      const busyToo = await createTestShop(tx, { status: 'approved' });
+      const windowOnly = await createTestShop(tx, { status: 'approved' });
+      const empty = await createTestShop(tx, { status: 'approved' });
+      await tx.insert(favorites).values(
+        [busy, busyToo, windowOnly, empty].map(({ shopId }) => ({
+          customerId: me.customerId,
+          shopId,
+        })),
+      );
+      // 두 샵에 30분 간격으로 30개씩(한 샵은 08:00부터, 한 샵은 08:30부터)
+      const hm = (index: number) =>
+        `${String(8 + Math.floor(index / 2)).padStart(2, '0')}:${index % 2 ? '30' : '00'}`;
+      for (const [shop, from] of [
+        [busy, 0],
+        [busyToo, 1],
+      ] as const) {
+        await tx
+          .insert(slots)
+          .values(
+            Array.from({ length: 30 }, (_, index) =>
+              testSlot(shop, hm(index + from), hm(index + from + 1)),
+            ),
+          );
+      }
+      const window = await insertWindow(tx, windowOnly, '07:00', '09:00', [
+        { menuName: '볼륨 매직', serviceType: 'perm' },
+      ]);
+      await insertSlot(tx, empty, '07:00', '08:00', { status: 'closed' });
+
+      const followed = { customerId: me.customerId, now: NOW };
+      expect(await selectFavoriteShops(tx, followed)).toEqual([
+        { shopId: windowOnly.shopId, itemCount: 1 },
+        { shopId: busy.shopId, itemCount: 30 },
+        { shopId: busyToo.shopId, itemCount: 30 },
+      ]);
+      const items = await selectFavoriteSlots(tx, {
+        ...followed,
+        origin: null,
+        shopIds: [busy.shopId, busyToo.shopId, windowOnly.shopId],
+      });
+      expect(items).toHaveLength(61);
+      expect(ids(items)[0]).toBe(window.id);
+      const starts = items.map((item) => item.startAt);
+      expect(starts).toEqual([...starts].sort());
     });
   });
 
@@ -961,7 +1024,12 @@ describeDb('홈 목록·지도 조회', () => {
       expect(designers((await page(tx, { sort: 'imminent' })).items)).toEqual(expected);
       expect(
         designers(
-          await selectFavoriteSlots(tx, { customerId: me.customerId, now: NOW, origin: null }),
+          await selectFavoriteSlots(tx, {
+            customerId: me.customerId,
+            now: NOW,
+            origin: null,
+            shopIds: [shop.shopId],
+          }),
         ),
       ).toEqual(expected);
     });
@@ -1349,6 +1417,60 @@ describeDb('홈 목록·지도 조회', () => {
         expect(fresh).not.toContain(seen[0]);
       });
     }
+  });
+
+  it('시간대가 200개를 넘어도 목록·매물 수·지도·검색·샵 프로필에서 하나도 빠지지 않는다(WINDOW-14, #1023 서-19)', async () => {
+    await withRollback(async (tx) => {
+      const busy = await createTestShop(tx, { status: 'approved', sigunguCode: '11680' });
+      const quiet = await createTestShop(tx, {
+        status: 'approved',
+        sigunguCode: '11680',
+        name: '조용한 테스트 샵',
+      });
+      const busyIds = await createManyTestWindows(tx, busy, 230, {
+        from: new Date('2026-11-01T09:00:00+09:00'),
+      });
+      const [last] = await createManyTestWindows(tx, quiet, 1, {
+        from: new Date('2026-11-12T09:00:00+09:00'),
+      });
+      const visible = {
+        sigunguCode: '11680',
+        filters: EMPTY_FILTERS,
+        customerId: null,
+        now: NOW,
+      };
+      const list = (extra: { shopId?: string; cursor?: string | null }) =>
+        selectSlotPage(tx, {
+          ...visible,
+          origin: TEST_LOCATION,
+          sort: 'imminent',
+          cursor: decodeCursor(extra.cursor ?? null, 'imminent'),
+          shopId: extra.shopId ?? null,
+        });
+
+      expect(await countListItems(tx, visible)).toBe(231);
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const result = await list({ cursor });
+        seen.push(...ids(result.items));
+        cursor = result.nextCursor;
+      } while (cursor);
+      expect(seen).toEqual([...busyIds, last]);
+
+      // 샵 프로필과 매물 상세의 '이 샵의 다른 매물': 같은 구의 다른 샵 시간대가 먼저 200개를 채워도 그 샵 것이 보인다
+      expect(ids((await list({ shopId: quiet.shopId })).items)).toEqual([last]);
+      expect(
+        await countListItems(tx, { ...visible, keyword: parseSearchKeyword('조용한 테스트') }),
+      ).toBe(1);
+      const pins = (await mapPins(tx)).filter((pin) =>
+        [busy.shopId, quiet.shopId].includes(pin.shopId),
+      );
+      expect(pins.map((pin) => [pin.shopId, pin.slotCount])).toEqual([
+        [busy.shopId, 230],
+        [quiet.shopId, 1],
+      ]);
+    });
   });
 
   it('고른 샵 매물만, 배지는 서버 시각으로(내 홀딩은 결제 중 배지 없음)', async () => {

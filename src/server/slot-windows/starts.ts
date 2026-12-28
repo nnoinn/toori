@@ -103,15 +103,18 @@ type FilterRangeLike = { key: string; min: number | null; max: number | null };
 const inRange = (value: number, range: FilterRangeLike) =>
   (range.min === null || value >= range.min) && (range.max === null || value < range.max);
 
-const anyRange = (value: number, all: readonly FilterRangeLike[], picked: readonly string[]) =>
-  picked.length === 0 || all.some((range) => picked.includes(range.key) && inRange(value, range));
+const inPickedRange = (value: number, all: readonly FilterRangeLike[], picked: readonly string[]) =>
+  all.some((range) => picked.includes(range.key) && inRange(value, range));
 
 /** 고른 시작 시각 구간(오전·오후·저녁, 여러 개면 그중 하나)에 드는 시작만 받은 순서대로. 고르지 않았으면 모두 */
 export function startsInTimes(
   starts: readonly Range[],
   times: HomeFilters['times'],
 ): readonly Range[] {
-  return starts.filter((start) => anyRange(utcToKst(start.start).hour, TIME_FILTER_RANGES, times));
+  if (times.length === 0) return starts;
+  return starts.filter((start) =>
+    inPickedRange(utcToKst(start.start).hour, TIME_FILTER_RANGES, times),
+  );
 }
 
 /**

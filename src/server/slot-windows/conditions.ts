@@ -2,6 +2,7 @@
 // notWindowSlot(): 지금 매물 목록·지도·관심 샵 목록에서 시간대 안에서 만든 매물을 빼는 조건(정찬형 queries.ts가 넣는다).
 // staleWindowHold(): 결제 없이 홀딩이 끝난 시간대 칸(시간을 막지 않고 닫아도 된다, ③).
 //   시간대 안 매물은 손님이 [예약하기]를 눌러 만든 칸이라 목록에는 시간대 카드로만 보인다
+// hasServiceMatching(): 목록 필터 중 DB에서 거를 수 있는 것(서비스 종류·가격·할인율)에 맞는 서비스가 든 시간대
 // occupyingSlot(): 시간대의 시작 시각을 막는 매물(예약됨, 결제 중, 원장님 사정으로 취소돼 [다시 열기] 전, S-110 2-2)
 
 import {
@@ -9,6 +10,7 @@ import {
   eq,
   exists,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -20,7 +22,16 @@ import {
 } from 'drizzle-orm';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
 
-import { favorites, orders, reservations, shops, slots } from '@/db/schema';
+import {
+  favorites,
+  orders,
+  reservations,
+  shops,
+  slots,
+  slotWindowMenus,
+  slotWindows,
+} from '@/db/schema';
+import type { HomeFilters } from '@/features/map/filters';
 import type { MapBounds } from '@/features/map/types';
 
 /** 시간대 안에서 만든 매물이 아님(한 시술 매물만) */
@@ -33,11 +44,16 @@ export type WindowArea = { bounds: MapBounds } | { sigunguCode: string } | { fav
 
 const float = (value: number) => sql`${value}::float8`;
 
-/** 샵이 그 범위 안. 지금 매물 목록의 범위 조건과 같은 계산이다 */
+/**
+ * 샵이 그 범위 안. 지금 매물 목록의 범위 조건(features/map/slot-list/queries.ts의 inBounds)과 같은 계산이다.
+ * 지도 영역의 정확한 판단은 뒤의 ST_Intersects가 하고, 앞의 &&는 위치 색인(shops_location_idx)으로 둘레의 샵만 먼저 고른다.
+ * 뒤의 것만 있으면 색인을 쓰지 못해 샵 표를 모두 읽는다(#1127)
+ */
 export function shopInArea(area: WindowArea): SQL {
   if ('bounds' in area) {
     const { sw, ne } = area.bounds;
-    return sql`ST_Intersects(${shops.location}::geometry, ST_MakeEnvelope(${float(sw.lng)}, ${float(sw.lat)}, ${float(ne.lng)}, ${float(ne.lat)}, 4326))`;
+    const box = sql`ST_MakeEnvelope(${float(sw.lng)}, ${float(sw.lat)}, ${float(ne.lng)}, ${float(ne.lat)}, 4326)`;
+    return sql`(${shops.location} && ${box}::geography and ST_Intersects(${shops.location}::geometry, ${box}))`;
   }
   if ('sigunguCode' in area) return eq(shops.sigunguCode, area.sigunguCode);
   return sql`${shops.id} in (select ${favorites.shopId} from ${favorites} where ${favorites.customerId} = ${area.favoritesOf})`;
@@ -45,6 +61,31 @@ export function shopInArea(area: WindowArea): SQL {
 
 // DB 연결 없이 조건 안의 하위 쿼리만 만든다. 실행할 때 바깥 쿼리와 같은 이름 규칙(snake_case)으로 바뀐다
 const queryBuilder = new QueryBuilder({ casing: 'snake_case' });
+
+/**
+ * 서비스 종류·가격·할인율 필터에 맞는 서비스가 하나라도 든 시간대. 바깥 쿼리의 slot_windows를 가리킨다. 고른 것이 없으면 조건 없음.
+ * 한 서비스가 고른 것에 모두 맞아야 한다(menusMatchingFilters와 같은 규칙). 시작 시각 필터는 남은 시간을 계산해야 알 수 있어
+ * 여기서 보지 않는다. 이 조건은 읽을 시간대를 줄일 뿐이고, 카드에 셀 서비스는 부른 쪽이 다시 고른다(windowCardSummary)
+ */
+export function hasServiceMatching(
+  filters: Pick<HomeFilters, 'services' | 'price' | 'minDiscount'>,
+): SQL | undefined {
+  const { services, price, minDiscount } = filters;
+  const picked = and(
+    services.length > 0 ? inArray(slotWindowMenus.serviceType, services) : undefined,
+    // 적은 값도 포함한다(price-range.ts inPriceRange와 같은 규칙)
+    price.min === null ? undefined : gte(slotWindowMenus.salePrice, price.min),
+    price.max === null ? undefined : lte(slotWindowMenus.salePrice, price.max),
+    minDiscount === null ? undefined : gte(slotWindowMenus.discountRate, minDiscount),
+  );
+  if (!picked) return undefined;
+  return exists(
+    queryBuilder
+      .select({ one: sql`1` })
+      .from(slotWindowMenus)
+      .where(and(eq(slotWindowMenus.windowId, slotWindows.id), picked)),
+  );
+}
 
 /** 이 매물에 결제 대기 주문이 있다(결제창을 연 뒤 결과가 아직 정해지지 않음). 바깥 쿼리의 slots를 가리킨다 */
 export function hasPendingOrder(): SQL {
