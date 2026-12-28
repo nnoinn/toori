@@ -18,6 +18,8 @@ import {
   shops,
   type SlotStatus,
   slots,
+  slotWindowMenus,
+  slotWindows,
 } from '@/db/schema';
 import { MENU_DURATION_STEP_MINUTES, SLOT_START_STEP_MINUTES } from '@/server/policy';
 
@@ -323,4 +325,44 @@ export async function createTestOptionRefundRequest(
     result: answered?.result ?? null,
   });
   return request.id;
+}
+
+/**
+ * 게시 중인 1시간짜리 시간대를 from부터 한 시간마다 count개 만든다. 시간대가 아주 많을 때(#1023 서-19)를 보는 테스트에 쓴다.
+ * 서비스는 시간대마다 샵의 기본 메뉴(커트 60분) 하나고, service로 값을 바꾼다. 시작 순서대로 시간대 id를 준다
+ */
+export async function createManyTestWindows(
+  tx: TestTx,
+  shop: TestShop,
+  count: number,
+  input: { from: Date; service?: Partial<typeof slotWindowMenus.$inferInsert> },
+): Promise<string[]> {
+  const hour = 60 * 60 * 1000;
+  const made = await tx
+    .insert(slotWindows)
+    .values(
+      Array.from({ length: count }, (_, index) => ({
+        shopId: shop.shopId,
+        startAt: new Date(input.from.getTime() + index * hour),
+        endAt: new Date(input.from.getTime() + (index + 1) * hour),
+        publishAt: new Date('2026-10-30T13:00:00+09:00'),
+        status: 'published',
+        createdBy: shop.createdBy,
+      })),
+    )
+    .returning({ id: slotWindows.id });
+  await tx.insert(slotWindowMenus).values(
+    made.map((window) => ({
+      windowId: window.id,
+      menuId: shop.menuId,
+      serviceType: 'cut',
+      menuName: '커트',
+      listPrice: 20000,
+      durationMinutes: 60,
+      discountRate: 10,
+      salePrice: 18000,
+      ...input.service,
+    })),
+  );
+  return made.map((window) => window.id);
 }

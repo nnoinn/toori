@@ -5,11 +5,13 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { EMPTY_FILTERS } from '@/features/map/filters';
+import { EMPTY_FILTERS, type HomeFilters } from '@/features/map/filters';
 import { parseSearchKeyword } from '@/features/map/search';
 import { menus, slots, slotWindowBlocks } from '@/db/schema';
+import { WINDOW_READ_CHUNK } from '@/server/policy';
 
 import {
+  createManyTestWindows,
   createTestCustomer,
   createTestShop,
   designerNamed,
@@ -17,7 +19,7 @@ import {
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
 import { getSlotWindow, listSlotWindows } from './queries';
-import { insertSlotWindows } from './store';
+import { insertSlotWindows, readAreaWindows } from './store';
 
 type Db = Parameters<typeof listSlotWindows>[0];
 
@@ -256,6 +258,156 @@ describeDb('시간대 매물 고객 목록·상세 (실제 DB)', () => {
       expect(
         await getSlotWindow(db, { windowId: window.id, customerId: null, now: NOW }),
       ).toBeNull();
+    });
+  });
+
+  it('시간대가 한 번에 읽는 수를 넘어도 하나도 빠지거나 겹치지 않고, 늦게 시작하는 시간대도 필터와 검색어로 찾아진다(WINDOW-14)', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      // 다른 시간대가 섞이지 않게 테스트에서 쓰지 않는 시·군·구에 둔다
+      const place = { status: 'approved', sigunguCode: '11680' } as const;
+      const first = await createTestShop(tx, place);
+      const twinA = await createTestShop(tx, place);
+      const twinB = await createTestShop(tx, place);
+      const late = await createTestShop(tx, { ...place, name: '늦은 테스트 샵' });
+      const days = (count: number) => new Date(at('14:00').getTime() + count * 24 * 60 * 60 * 1000);
+
+      // 맨 앞 하나 때문에, 두 샵이 같은 시각에 시작하는 한 쌍이 읽는 경계(200번째와 201번째)에서 나뉜다
+      const lead = await createManyTestWindows(tx, first, 1, { from: at('13:00') });
+      const idsA = await createManyTestWindows(tx, twinA, WINDOW_READ_CHUNK, { from: at('14:00') });
+      const idsB = await createManyTestWindows(tx, twinB, WINDOW_READ_CHUNK, { from: at('14:00') });
+      const pairs = idsA.flatMap((id, index) => [id, idsB[index]].sort());
+      const [cheap] = await createManyTestWindows(tx, late, 1, {
+        from: days(10),
+        service: { listPrice: 10_000, salePrice: 9_000 },
+      });
+      const [perm] = await createManyTestWindows(tx, late, 1, {
+        from: days(11),
+        service: {
+          serviceType: 'perm',
+          menuName: '펌',
+          listPrice: 80_000,
+          discountRate: 50,
+          salePrice: 40_000,
+        },
+      });
+      // 시간이 모두 막힌 시간대는 늦게 읽어도 빠진다
+      const [full] = await createManyTestWindows(tx, late, 1, { from: days(12) });
+      await tx.insert(slotWindowBlocks).values({
+        windowId: full,
+        startAt: days(12),
+        endAt: new Date(days(12).getTime() + 60 * 60 * 1000),
+        createdBy: late.createdBy,
+      });
+
+      const list = async (extra: Partial<Parameters<typeof listSlotWindows>[1]> = {}) =>
+        (
+          await listSlotWindows(db, {
+            sigunguCode: '11680',
+            filters: EMPTY_FILTERS,
+            customerId: null,
+            now: NOW,
+            ...extra,
+          })
+        ).map((card) => card.windowId);
+      expect(await list()).toEqual([...lead, ...pairs, cheap, perm]);
+
+      // 샵 하나만: 딱 한 번에 읽는 수만큼 있을 때도, 다른 샵의 시간대가 먼저 200개 넘게 있을 때도
+      expect(await list({ shopId: twinA.shopId })).toEqual(idsA);
+      expect(await list({ shopId: late.shopId })).toEqual([cheap, perm]);
+
+      const filtered = (filters: Partial<HomeFilters>) =>
+        list({ filters: { ...EMPTY_FILTERS, ...filters } });
+      expect(await filtered({ services: ['perm'] })).toEqual([perm]);
+      expect(await filtered({ minDiscount: 50 })).toEqual([perm]);
+      expect(await filtered({ price: { min: 40_000, max: null } })).toEqual([perm]);
+      expect(await filtered({ price: { min: null, max: 9_000 } })).toEqual([cheap]);
+      expect(await list({ keyword: parseSearchKeyword('늦은') })).toEqual([cheap, perm]);
+      expect(await list({ keyword: parseSearchKeyword('펌') })).toEqual([perm]);
+    });
+  });
+
+  it('서비스 종류·가격·할인율은 DB에서 거른다: 한 서비스가 고른 것에 모두 맞는 시간대만, 적은 가격도 포함한다(WINDOW-14)', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const shop = await createTestShop(tx, { status: 'approved', sigunguCode: '11680' });
+      const other = await createTestShop(tx, { status: 'approved', sigunguCode: '11680' });
+      const [perm] = await tx
+        .insert(menus)
+        .values({
+          shopId: shop.shopId,
+          serviceType: 'perm',
+          name: '펌',
+          listPrice: 80_000,
+          durationMinutes: 60,
+          sortOrder: 1,
+        })
+        .returning();
+      const service = (menuId: string, serviceType: 'cut' | 'perm', listPrice: number) => ({
+        menuId,
+        serviceType,
+        menuName: serviceType === 'cut' ? '커트' : '펌',
+        menuDescription: null,
+        listPrice,
+        durationMinutes: 60,
+      });
+      // 커트 20,000원 10% → 18,000원, 펌 80,000원 50% → 40,000원
+      const [window] = await insertSlotWindows(tx, {
+        shopId: shop.shopId,
+        createdBy: shop.createdBy,
+        newCustomerOnly: false,
+        windows: [
+          { start: at('13:00'), end: at('15:00'), publishAt: at('08:00'), status: 'published' },
+        ],
+        menus: [
+          { ...service(shop.menuId, 'cut', 20_000), discountRate: 10, salePrice: 18_000 },
+          { ...service(perm.id, 'perm', 80_000), discountRate: 50, salePrice: 40_000 },
+        ],
+      });
+      const read = async (
+        services?: Parameters<typeof readAreaWindows>[1]['services'],
+        shopId?: string,
+      ) =>
+        (
+          await readAreaWindows(db, {
+            area: { sigunguCode: '11680' },
+            category: null,
+            shopId,
+            services,
+            customerId: null,
+            now: NOW,
+            limit: 1000,
+          })
+        ).map((row) => row.windowId);
+      const any = { services: [], price: { min: null, max: null }, minDiscount: null };
+      for (const found of [
+        undefined,
+        any,
+        { ...any, services: ['cut' as const, 'color' as const] },
+        { ...any, minDiscount: 50 as const },
+        { ...any, price: { min: 40_000, max: null } },
+        { ...any, price: { min: null, max: 18_000 } },
+        {
+          services: ['perm' as const],
+          price: { min: 40_000, max: 40_000 },
+          minDiscount: 50 as const,
+        },
+      ]) {
+        expect(await read(found), JSON.stringify(found)).toEqual([window.id]);
+      }
+      for (const hidden of [
+        { ...any, services: ['color' as const] },
+        { ...any, price: { min: 40_001, max: null } },
+        { ...any, price: { min: null, max: 17_999 } },
+        { ...any, price: { min: 18_001, max: 39_999 } },
+        // 커트는 50%가 아니고 펌은 커트가 아니다
+        { ...any, services: ['cut' as const], minDiscount: 50 as const },
+        { ...any, services: ['perm' as const], price: { min: null, max: 18_000 } },
+      ]) {
+        expect(await read(hidden), JSON.stringify(hidden)).toEqual([]);
+      }
+      expect(await read(any, shop.shopId)).toEqual([window.id]);
+      expect(await read(any, other.shopId)).toEqual([]);
     });
   });
 

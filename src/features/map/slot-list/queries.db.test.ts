@@ -7,6 +7,7 @@ import { afterAll, expect, it } from 'vitest';
 import { favorites, menus, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 
 import {
+  createManyTestWindows,
   createTestCustomer,
   createTestReservation,
   createTestShop,
@@ -1331,6 +1332,60 @@ describeDb('홈 목록·지도 조회', () => {
         expect(fresh).not.toContain(seen[0]);
       });
     }
+  });
+
+  it('시간대가 200개를 넘어도 목록·매물 수·지도·검색·샵 프로필에서 하나도 빠지지 않는다(WINDOW-14, #1023 서-19)', async () => {
+    await withRollback(async (tx) => {
+      const busy = await createTestShop(tx, { status: 'approved', sigunguCode: '11680' });
+      const quiet = await createTestShop(tx, {
+        status: 'approved',
+        sigunguCode: '11680',
+        name: '조용한 테스트 샵',
+      });
+      const busyIds = await createManyTestWindows(tx, busy, 230, {
+        from: new Date('2026-11-01T09:00:00+09:00'),
+      });
+      const [last] = await createManyTestWindows(tx, quiet, 1, {
+        from: new Date('2026-11-12T09:00:00+09:00'),
+      });
+      const visible = {
+        sigunguCode: '11680',
+        filters: EMPTY_FILTERS,
+        customerId: null,
+        now: NOW,
+      };
+      const list = (extra: { shopId?: string; cursor?: string | null }) =>
+        selectSlotPage(tx, {
+          ...visible,
+          origin: TEST_LOCATION,
+          sort: 'imminent',
+          cursor: decodeCursor(extra.cursor ?? null, 'imminent'),
+          shopId: extra.shopId ?? null,
+        });
+
+      expect(await countListItems(tx, visible)).toBe(231);
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const result = await list({ cursor });
+        seen.push(...ids(result.items));
+        cursor = result.nextCursor;
+      } while (cursor);
+      expect(seen).toEqual([...busyIds, last]);
+
+      // 샵 프로필과 매물 상세의 '이 샵의 다른 매물': 같은 구의 다른 샵 시간대가 먼저 200개를 채워도 그 샵 것이 보인다
+      expect(ids((await list({ shopId: quiet.shopId })).items)).toEqual([last]);
+      expect(
+        await countListItems(tx, { ...visible, keyword: parseSearchKeyword('조용한 테스트') }),
+      ).toBe(1);
+      const pins = (await mapPins(tx)).filter((pin) =>
+        [busy.shopId, quiet.shopId].includes(pin.shopId),
+      );
+      expect(pins.map((pin) => [pin.shopId, pin.slotCount])).toEqual([
+        [busy.shopId, 230],
+        [quiet.shopId, 1],
+      ]);
+    });
   });
 
   it('고른 샵 매물만, 배지는 서버 시각으로(내 홀딩은 결제 중 배지 없음)', async () => {

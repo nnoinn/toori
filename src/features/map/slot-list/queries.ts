@@ -200,9 +200,14 @@ function visibleSlotConditions(query: VisibleSlotQuery): SQL {
 
 /**
  * 범위 안 시간대 카드(#308). 매물과 같은 범위·필터·검색어·로그인·시각으로 부른다.
- * 검색어(C-210)는 listSlotWindows(강규민)가 서비스마다 매물과 같은 규칙으로 보고, 맞는 서비스로만 카드를 만든다(#628)
+ * 검색어(C-210)는 listSlotWindows(강규민)가 서비스마다 매물과 같은 규칙으로 보고, 맞는 서비스로만 카드를 만든다(#628).
+ * shopId를 넘기면 그 샵 것만 읽는다(샵 프로필, 매물 상세의 다른 매물)
  */
-async function visibleWindows(db: DbReader, query: VisibleSlotQuery): Promise<SlotWindowCard[]> {
+async function visibleWindows(
+  db: DbReader,
+  query: VisibleSlotQuery,
+  shopId: string | null = null,
+): Promise<SlotWindowCard[]> {
   const { filters, customerId, now, keyword } = query;
   const area: SlotArea =
     'bounds' in query
@@ -210,7 +215,7 @@ async function visibleWindows(db: DbReader, query: VisibleSlotQuery): Promise<Sl
       : 'sigunguCode' in query
         ? { sigunguCode: query.sigunguCode }
         : { favoritesOf: query.favoritesOf };
-  return listSlotWindows(db, { ...area, filters, keyword, customerId, now });
+  return listSlotWindows(db, { ...area, filters, shopId, keyword, customerId, now });
 }
 
 /** 시간대가 있는 샵의 시·군·구와 기준점에서의 거리(매물과 같은 계산). 기준점이 없으면 거리는 null */
@@ -409,7 +414,7 @@ function afterCursor(sort: SlotSort, distance: SQL<number>, cursor: SlotCursor):
 export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promise<SlotListPage> {
   const distance = distanceFrom(query.origin);
   const { cursor } = query;
-  const [rows, areaWindows] = await Promise.all([
+  const [rows, windows] = await Promise.all([
     db
       .select(listColumns(distance, query))
       .from(slots)
@@ -424,11 +429,10 @@ export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promis
       )
       .orderBy(...sortOrder(query.sort, distance))
       .limit(SLOT_PAGE_SIZE + 1),
-    visibleWindows(db, query).then((found) => keepDesignerWindows(db, found, query.designerId)),
+    visibleWindows(db, query, query.shopId).then((found) =>
+      keepDesignerWindows(db, found, query.designerId),
+    ),
   ]);
-  const windows = query.shopId
-    ? areaWindows.filter((window) => window.shopId === query.shopId)
-    : areaWindows;
   const page = mergePage<ListItem>({
     sort: query.sort,
     ...(await keyedEntries(db, query, rows, windows)),
