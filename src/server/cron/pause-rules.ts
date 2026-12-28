@@ -115,11 +115,11 @@ export function shouldContinueWeeklySuggest(runs: readonly CronRunSummary[], now
   return !isQuietHour(now) && weeklySuggestResume(runs, now) !== null;
 }
 
-/** 정산 묶기가 그 지급일에 끝까지 돈 결과. 다른 지급일이거나, 묶지 않았거나, 쉬었거나, 실패했거나, 도는 중이면 null */
+/** 정산 묶기가 그 지급일에 남긴 결과. 다른 지급일이거나, 쉬었거나, 실패했거나, 도는 중이면 null */
 function batchResult(summary: unknown, payoutDate: string): Record<string, unknown> | null {
   if (typeof summary !== 'object' || summary === null) return null;
   const result = summary as Record<string, unknown>;
-  return result.status === 'done' && result.payoutDate === payoutDate ? result : null;
+  return result.payoutDate === payoutDate ? result : null;
 }
 
 /**
