@@ -6,7 +6,6 @@
 //     홈택스에서 사업자등록증을 다시 발급해 달라고 안내한다(12/20 nnoinn)
 //   - 한도에 걸리거나 AI를 부르지 못하면 막지 않고 '가리기 대기'로 받는다(intakeNewBusinessDoc, AIREVIEW-12, #907).
 //     저장하는 트랜잭션에서 recordBusinessDocIntake로 대기 줄을 남기면, 가릴 때까지 아무도 열지 못한다
-//     예전 함수 maskNewBusinessDoc은 이때 저장을 막고 파일은 둔다(어느 샵도 가리키지 않아 하루 뒤 정리가 지운다)
 //   - AI를 부르는 데 몇 초에서 수십 초가 걸린다. DB 트랜잭션(샵 잠금) 안에서 부르지 않는다
 //   - AI 키가 없는 개발·미리보기·테스트 환경은 훑지 않고 그대로 저장한다(운영에서 키가 없으면 대기로 받는다)
 // 읽기와 한도는 AI 입점 심사와 같은 등록증 한도(AI_LIMITS.business_doc)에 같이 센다.
@@ -43,10 +42,6 @@ import {
 export const DOC_INTAKE_ERRORS = {
   /** 파일을 받지 못했거나 열 수 없음 */
   DOC_UNREADABLE: '등록증 파일을 열 수 없어요. 다른 파일로 다시 올려 주세요',
-  /** AI 한도 */
-  DOC_CHECK_LIMIT: '지금은 등록증을 확인할 수 없어요. 내일 다시 시도해 주세요',
-  /** AI·저장소 오류, 키 없음(운영) */
-  DOC_CHECK_UNAVAILABLE: '등록증을 확인하지 못했어요. 잠시 후 다시 시도해 주세요',
   /**
    * 뒷자리를 가리지 못함(다시 해도 같음). 문구는 12/20 nnoinn, 가리지 못했다는 말은 넣지 않는다.
    * 발급 화면 주소는 HOMETAX_BUSINESS_CERT_URL(src/lib/site.ts)
@@ -205,18 +200,4 @@ export function applicationDocWait(
   },
 ): BusinessDocWaitReason | null {
   return deps.aiAvailable() || deps.production ? 'reviewing' : null;
-}
-
-/**
- * 대기를 모르는 예전 함수. 한도·AI 오류면 저장을 막는다. 원장님 [사업자 정보] 저장(정민석)이 intakeNewBusinessDoc으로 바꾸면 지운다(#897).
- * 가릴 것이 없으면 받은 경로 그대로, 가렸으면 새 경로를 돌려준다. 부르는 때와 지워지는 파일은 intakeNewBusinessDoc과 같다
- */
-export async function maskNewBusinessDoc(
-  input: { ownerId: string; path: string },
-  deps: DocIntakeDeps = defaultDocIntakeDeps(),
-): Promise<Result<{ path: string }>> {
-  const intake = await intakeNewBusinessDoc(input, deps);
-  if (!intake.ok) return intake;
-  if (intake.data.wait === null) return ok({ path: intake.data.path });
-  return refuse(intake.data.wait === 'ai_limit' ? 'DOC_CHECK_LIMIT' : 'DOC_CHECK_UNAVAILABLE');
 }

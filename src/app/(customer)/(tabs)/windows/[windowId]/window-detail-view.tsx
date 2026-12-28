@@ -8,6 +8,8 @@ import { WindowPicker } from './window-picker';
 
 type WindowDetailViewProps = {
   window: SlotWindowDetail;
+  /** 서버가 준 "지금"(ISO) */
+  serverNow: string;
   /** 샵의 보이는 디자이너(C-312). 디자이너 묶음 제목에 작은 사진을 두고 누르면 프로필 창이 열린다 */
   designers: DesignerProfile[];
   /** 이 샵을 팔로우했는지(#215, C-211). 고객으로 로그인하지 않았으면 false */
@@ -22,6 +24,8 @@ type WindowDetailViewProps = {
   customer: boolean;
   /** 서비스 점검으로 새 홀딩을 막는 동안 [예약하기] 자리에 보일 문구(A-117, #919). 막지 않으면 null */
   holdPauseLabel: string | null;
+  /** 지금 다른 손님이 결제 중이라 시각이 빠져 있는 매물(#1012) */
+  payingSlotIds: string[];
 };
 
 /**
@@ -31,6 +35,7 @@ type WindowDetailViewProps = {
  */
 export function WindowDetailView({
   window,
+  serverNow,
   designers,
   favorite,
   interestAlertAgreed,
@@ -38,6 +43,7 @@ export function WindowDetailView({
   reported,
   customer,
   holdPauseLabel,
+  payingSlotIds,
 }: WindowDetailViewProps) {
   return (
     <article className="flex flex-1 flex-col gap-3 pb-24 md:mx-auto md:grid md:w-full md:max-w-5xl md:grid-cols-[minmax(0,1fr)_380px] md:grid-rows-[auto_1fr] md:items-start md:gap-x-8 md:gap-y-6 md:px-6 md:py-6">
@@ -52,6 +58,7 @@ export function WindowDetailView({
         window={window}
         designers={designers}
         holdPauseLabel={holdPauseLabel}
+        payingSlotIds={payingSlotIds}
         action={
           <InterestButton
             target={{ kind: 'window', id: window.windowId }}
@@ -64,6 +71,7 @@ export function WindowDetailView({
         <ShopInfoSection
           shop={window.shop}
           favorite={favorite}
+          serverNow={serverNow}
           interestAlertAgreed={interestAlertAgreed}
           returnPath={`/windows/${window.windowId}`}
         />

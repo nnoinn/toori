@@ -67,7 +67,10 @@ async function Manual() {
   );
 }
 
-/** 목차. 넓은 화면에서는 오른쪽에 붙어서 따라오고, 좁으면 맨 위에 둔다 */
+/**
+ * 목차. 넓은 화면에서는 오른쪽에 붙어서 따라오고, 좁으면 맨 위에 둔다.
+ * <a href="#칸">으로 두면 누를 때마다 Next.js가 모르는 방문 기록이 쌓여서, 다른 화면에 다녀올 때 [뒤로] 한 번으로 돌아오지 못한다(#1161)
+ */
 function ManualToc() {
   return (
     <nav
@@ -80,12 +83,14 @@ function ManualToc() {
           <ul className="flex flex-wrap gap-x-3 gap-y-1 lg:flex-col">
             {group.sections.map((section) => (
               <li key={section.id}>
-                <a
+                <Link
                   href={`#${section.id}`}
+                  replace
+                  prefetch={false}
                   className="text-muted-foreground hover:text-foreground hover:underline"
                 >
                   {section.title}
-                </a>
+                </Link>
               </li>
             ))}
           </ul>

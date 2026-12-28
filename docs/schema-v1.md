@@ -415,7 +415,7 @@ erDiagram
 | erased_at | timestamptz, null | 탈퇴 정리(#154)로 읽은 값을 지운 시각 |
 
 - AI가 실패하거나 한도에 걸린 것은 결과 값이 아니라 걸린 이유 한 줄(`ai_failed`·`ai_limit`·`doc_unreadable`)이라 운영자 확인으로 넘어간다. AI가 실패해도 나머지(같은 번호 샵, 서비스 지역, 반려 이력 등)는 확인해서 같이 보여 준다.
-- 걸린 이유 코드는 서버 코드에 두고(종류가 늘 수 있다) DB는 배열인지만 본다. 예: `number_mismatch`, `business_name_mismatch`, `representative_mismatch`, `opened_on_mismatch`, `address_mismatch`, `category_not_allowed`, `doc_unreadable`, `resident_number_not_masked`, `resident_number_unchecked`, `nts_unavailable`, `ai_failed`, `ai_limit`, `same_business_shops`, `owner_fault_history`, `previously_rejected`, `outside_service_area`.
+- 걸린 이유 코드는 서버 코드에 두고(종류가 늘 수 있다) DB는 배열인지만 본다. 예: `number_mismatch`, `business_name_mismatch`, `representative_mismatch`, `opened_on_mismatch`, `address_mismatch`, `category_not_allowed`, `category_mismatch`, `doc_unreadable`, `resident_number_not_masked`, `resident_number_unchecked`, `nts_unavailable`, `ai_failed`, `ai_limit`, `same_business_shops`, `owner_fault_history`, `previously_rejected`, `outside_service_area`.
 - check: `shop_reviews_result_check`(결과 두 값), `shop_reviews_issues_check`(걸린 이유는 배열), `shop_reviews_result_issues_check`(자동 승인 ⇔ 걸린 이유가 빈 목록), `shop_reviews_read_values_check`(읽은 값은 객체이고 있으면 모델도 있다), `shop_reviews_erased_check`(지웠으면 읽은 값이 비어 있다).
 - unique `(shop_id, applied_at)`: 같은 신청을 두 번 심사하지 않는다. 인덱스 `(result, checked_at)`: 운영자 입점 심사 목록의 'AI 자동 승인만 보기'.
 - 국세청 결과는 `shops.nts_check`·`nts_checked_at`(0022)을 그대로 읽는다. 운영자가 AI보다 먼저 승인·반려했거나 그 사이 다시 신청했으면 줄은 남기되 자동 승인은 하지 않는다.
@@ -930,6 +930,8 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 
 인덱스 `notifications_inbox_idx`(user_id, account_type, created_at, id): 알림함 목록(최근 순)과 안 읽은 수를 찾는다.
 
+부분 인덱스 `notifications_push_queue_idx`(created_at, id) where status = `failed` and error like `queued:%`(0047, #1113): 차례를 기다리는 푸시를 먼저 저장한 것부터 꺼낸다(NOTI-25). 기다리는 줄만 담아서 다 보내면 빈다. `queued:`가 코드의 `QUEUED_PREFIX`와 달라지면 DB가 이 인덱스를 쓰지 않으므로, 바꿀 때는 마이그레이션도 같이 올린다(테스트가 지킨다).
+
 ### interest_areas — 관심 동네
 
 | 컬럼 | 타입 | 설명 |
@@ -1244,7 +1246,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | disputes | unique(reservation_id), check: `kakao` ⇔ registered_by 있음, `resolved` ⇔ outcome 있음 | 한 예약에 이의제기 하나, 등록한 운영자·결론 종류 빠뜨리지 않기 |
 | coupons | (customer_id, expires_at), unique(source_reservation_id) where reason = `owner_fault_compensation` | 보유 쿠폰, 원장님 귀책 보상 쿠폰은 예약 하나에 한 장(#419) |
 | settlement_items | (shop_id, settlement_id), unique(order_id) | 정산 묶기, 거래 하나에 한 줄 |
-| notifications | unique(dedupe_key, user_id, account_type) | 받는 계정마다 중복 발송 방지(0037). 키만으로 찾는 곳도 첫 칸이 키라서 이 인덱스를 쓴다 |
+| notifications | unique(dedupe_key, user_id, account_type), (created_at, id) where status = `failed` and error like `queued:%` | 받는 계정마다 중복 발송 방지(0037). 키만으로 찾는 곳도 첫 칸이 키라서 이 인덱스를 쓴다. 차례를 기다리는 푸시 꺼내기(NOTI-25, 0047) |
 | shop_members | 부분 unique(owner_id)·(shop_id) where 원장님·(designer_id), 끝나지 않은 줄만, (shop_id, joined_at), check: 역할별 칸, 끝난 칸 같이, 끝난 시각 ≥ 들어온 시각 | 한 계정에 연결 하나, 한 샵에 원장님 하나, 한 디자이너에 계정 하나(S-415) |
 | shop_invites | unique(token_hash), 부분 unique(designer_id)·(shop_id) where 매니저만, 열린 링크만, (shop_id, created_at), check: 해시 모양, 대상, 받은 칸 같이, 받은 것과 취소 함께 안 됨, 기한 > 만든 때 | 링크 찾기, 열린 링크 하나(S-415) |
 | shop_actions | (shop_id, created_at), check: 역할, detail은 객체, 고치기·지우기·비우기 막는 트리거 | 샵 작업 기록(S-415) |
@@ -1327,3 +1329,4 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | 2026-12-22 | 이미 준 쿠폰의 기한을 그날 끝(한국 시간 23:59:59)까지 늘리기(12/19 회의, #931, 0044): `coupons.expires_at` 값만 바꾸고 표 구조는 그대로다. 기한이 줄어드는 쿠폰은 없고 쓴 쿠폰도 늘린다(원장님 사정 취소면 원래 기한으로 돌려주므로). 점검 없이 적용한다 |
 | 2026-12-23 | 서브관리자·샵 없는 계정의 탈퇴 기록(S-415, #935 12/22 nnoinn 승인, 0045): `account_withdrawals_account_check`에서 원장님 쪽의 `shop_status_before is not null`만 뺐다. 샵 주인은 서버가 지금처럼 채우고 테스트로 지킨다. 규칙이 느슨해지기만 해서 이미 있는 줄은 모두 맞고, 점검 없이 적용한다 |
 | 2026-12-25 | 광고 그림의 보이는 영역 고르기(A-110, #1078 12/25 nnoinn 승인, 0046): `ads.image_source_path`(text)와 `ads.image_crop`(jsonb), 둘 다 비울 수 있고 같이 비거나 같이 찬다(`ads_image_source_check`). 이미 있는 광고는 비워 둔다. 비울 수 있는 칸만 더해서 점검 없이 적용한다 |
+| 2026-12-27 | 차례를 기다리는 푸시 인덱스(NOTI-25, #1113 12/27 nnoinn 승인, 0047): `notifications_push_queue_idx`. 다른 알림이 30만 개일 때 1만 명에게 보내는 시간이 17초에서 12초로 줄었다(#1110에서 잼). 표와 칸은 그대로라 점검 없이 적용한다 |

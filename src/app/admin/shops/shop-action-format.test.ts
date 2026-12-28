@@ -124,6 +124,17 @@ describe('요약', () => {
       { refundOptionIds: [], rejectedOptionCount: 1, refundAmount: 0 },
       '거절 1개',
     ],
+    [
+      'shop.category_change',
+      { from: 'hair', to: 'nail_lash', wasApproved: true },
+      '미용실 → 네일·속눈썹 · 승인된 샵이라 입점 심사를 다시 함',
+    ],
+    [
+      'shop.category_change',
+      { from: 'nail_lash', to: 'hair', wasApproved: false },
+      '네일·속눈썹 → 미용실',
+    ],
+    ['shop.category_change', { from: 'hair' }, null],
     ['member.invite', { designerId: 'd', grantManager: true }, '매니저 권한 포함'],
     ['member.invite', { designerId: 'd', grantManager: false }, null],
     ['member.invite', { designerId: null, grantManager: true }, null],
@@ -159,6 +170,13 @@ describe('요약', () => {
       '다시 연 매물 1개 · 막은 시간을 푼 시간대 매물 2개',
     ],
     ['reservation.reopen', { slotCount: 0, windowCount: 1 }, '막은 시간을 푼 시간대 매물 1개'],
+    // 취소를 시작한 시각은 환불을 찾는 값이라 보여 주지 않는다. 기록한 시각이 옆에 있다
+    ['reservation.owner_fault_cancel', { requestedAt: '2026-11-01T00:00:00.000Z' }, null],
+    [
+      'reservation.agreed_cancel_request',
+      { reason: 'style_mismatch' },
+      '사유: 원하는 시술이 예약한 서비스와 달라요',
+    ],
   ])('%s %j → %s', (action, detail, text) => {
     expect(shopActionDetailText(action, detail)).toBe(text);
   });

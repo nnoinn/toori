@@ -413,6 +413,7 @@ function settlementView(summary: unknown): SummaryView {
 
 /** 여러 일을 묶은 작업의 일 이름 */
 const STEP_TITLES: Partial<Record<CronJob, Record<string, { title: string }>>> = {
+  'payments-sweep': PAYMENTS_SWEEP_GROUPS,
   reminders: REMINDERS_GROUPS,
   'slot-digest': SLOT_DIGEST_GROUPS,
 };

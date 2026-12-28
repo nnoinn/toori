@@ -95,6 +95,11 @@ export const notifications = pgTable(
     uniqueIndex('notifications_dedupe_key_user_unique').on(t.dedupeKey, t.userId, t.accountType),
     // 알림함(받는 사람·계정 종류마다 최근 순)과 안 읽은 수를 이 순서로 찾는다(#371)
     index('notifications_inbox_idx').on(t.userId, t.accountType, t.createdAt, t.id),
+    // 차례를 기다리는 푸시를 먼저 저장한 것부터 꺼낸다(NOTI-25, #1113). 'queued:'는 push-sending.ts의 QUEUED_PREFIX와 같아야
+    // DB가 이 인덱스를 쓴다(push-queue-index.db.test.ts가 지킨다)
+    index('notifications_push_queue_idx')
+      .on(t.createdAt, t.id)
+      .where(sql`${t.status} = 'failed' and ${t.error} like 'queued:%'`),
   ],
 ).enableRLS();
 

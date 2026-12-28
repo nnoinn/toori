@@ -9,15 +9,12 @@ import { and, asc, count, desc, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import {
   customers,
-  orders,
   owners,
   profiles,
-  type ReservationStatus,
   reservations,
   shops,
   type ShopStatus,
   slots,
-  type VisitResult,
 } from '@/db/schema';
 import { type OptionalConsents, readOptionalConsents } from '@/server/auth/account-store';
 import { ownerListedSlot } from '@/server/slots/visibility';
@@ -28,9 +25,6 @@ import { phoneMatches, searchCondition, textMatches } from '../search-condition'
 import type { UserSort } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
-
-/** 고객 상세에서 보여줄 최근 예약 수 */
-const RECENT_RESERVATIONS = 20;
 
 /** 예약 수·취소 수·노쇼 수. 제재 기능(X-402)이 아직 없어서 제재 이력 대신 보여준다 */
 const reservationCounts = {
@@ -220,17 +214,6 @@ export async function selectUserPicks(
         .orderBy(...OWNER_ORDER.latest);
 }
 
-export type CustomerReservationRow = {
-  reservationId: string;
-  code: string;
-  status: ReservationStatus;
-  visitResult: VisitResult | null;
-  shopName: string;
-  menuName: string;
-  startAt: Date;
-  amount: number;
-};
-
 export type CustomerDetail = {
   customerId: string;
   name: string;
@@ -245,11 +228,9 @@ export type CustomerDetail = {
   reservationCount: number;
   cancelCount: number;
   noShowCount: number;
-  /** 시작 시각이 늦은 순서로 최근 RECENT_RESERVATIONS건 */
-  reservations: CustomerReservationRow[];
 };
 
-/** 고객 상세. 전체 번호와 이메일은 여기서만 읽는다. 없으면 null */
+/** 고객 상세. 전체 번호와 이메일은 여기서만 읽는다. 없으면 null. 예약은 reservation-queries.ts가 쪽으로 읽는다 */
 export async function selectCustomerDetail(
   db: DbReader,
   customerId: string,
@@ -276,34 +257,6 @@ export async function selectCustomerDetail(
     .select(reservationCounts)
     .from(reservations)
     .where(eq(reservations.customerId, customerId));
-  const rows = await db
-    .select({
-      reservationId: reservations.id,
-      code: reservations.code,
-      status: reservations.status,
-      visitResult: reservations.visitResult,
-      shopName: shops.name,
-      menuName: slots.menuName,
-      startAt: slots.startAt,
-      amount: orders.amount,
-    })
-    .from(reservations)
-    .innerJoin(slots, eq(slots.id, reservations.slotId))
-    .innerJoin(shops, eq(shops.id, slots.shopId))
-    .innerJoin(orders, eq(orders.id, reservations.orderId))
-    .where(eq(reservations.customerId, customerId))
-    .orderBy(desc(slots.startAt))
-    .limit(RECENT_RESERVATIONS);
 
-  return {
-    ...info,
-    consents,
-    ...counts,
-    // DB의 check 제약이 정해 둔 값만 허용한다
-    reservations: rows.map((row) => ({
-      ...row,
-      status: row.status as ReservationStatus,
-      visitResult: row.visitResult as VisitResult | null,
-    })),
-  };
+  return { ...info, consents, ...counts };
 }
