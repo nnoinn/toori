@@ -205,6 +205,53 @@ test('예약 상세에서 [방문 완료] 창을 열어 둔 동안에는 말풍�
   await expect(bubble(page, '예약번호 맞춰 보기')).toContainText('1/4');
 });
 
+test('창을 여는 순간 말풍선이 늦게 그려져도 창 아래에 있어서, 창 안을 누를 수 있다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const { shopId, reservationId } = await needsVisitReservation();
+  const memoryKey = tutorialMemoryKey(shopId);
+  await signInAs(context, 'owner-a', baseURL!);
+  await page.goto('/owner');
+  await page.evaluate(([key, value]) => localStorage.setItem(key, value), [
+    memoryKey,
+    JSON.stringify({ checklistHidden: false, seenTours: ['reservation_detail'] }),
+  ] as const);
+  await page.goto(`/owner/reservations/${reservationId}`);
+  await page.getByRole('button', { name: '방문 완료', exact: true }).click();
+  const visit = page.getByRole('dialog', { name: '방문 완료로 처리할까요?' });
+  await expect(visit).toBeVisible();
+
+  // 열린 창이 없는 것을 보고 말풍선을 그리는 사이 창이 먼저 뜨는 순서를 만든다(#1144·#1131의 검사에서 가끔 이렇게 됐다).
+  // 연 창을 잠깐 감추면 열린 창이 없다고 보고, 말풍선이 창보다 나중에 그려진다
+  const hidden = await page.addStyleTag({
+    content: '[data-slot=dialog-content], [data-slot=dialog-overlay] { display: none !important; }',
+  });
+  await page.evaluate((key) => {
+    localStorage.removeItem(key);
+    window.dispatchEvent(new StorageEvent('storage', { key }));
+  }, memoryKey);
+  const late = page.locator('[data-slot=popover-content]');
+  await expect(late).toContainText('1/4');
+  await hidden.evaluate((style: HTMLElement) => style.remove());
+  await expect(visit).toBeVisible();
+
+  // 말풍선 한가운데를 짚으면 말풍선이 아니라 창(이나 창 뒤의 어두운 바탕)이 있다
+  await expect
+    .poll(() =>
+      late.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return top?.closest('[data-slot]')?.getAttribute('data-slot') ?? null;
+      }),
+    )
+    .toMatch(/^dialog-/);
+  await visit.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(visit).toBeHidden();
+  await expect(bubble(page, '예약번호 맞춰 보기')).toContainText('1/4');
+});
+
 /**
  * 대시보드 본문(날짜 탭)이 그려질 때까지 기다린다. 체크 목록은 제목 아래 나중에 받아 오는 칸(Suspense) 안에서 날짜 탭과 같이 오므로,
  * 제목만 보고 '체크 목록이 없다'고 보면 아직 안 온 것을 없다고 본다(#759 깨 보기에서 놓쳤다)
