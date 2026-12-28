@@ -129,9 +129,13 @@ export async function holdNextCall(page: Page, contains: string) {
   return {
     caught: () => caught !== null,
     release: async () => {
-      const answered = page.waitForResponse((response) => response.request() === caught);
+      // 떠난 화면이 받은 답은 브라우저가 '취소'로 끝낼 때가 있다. 그러면 response.finished()는 영영 끝나지 않아서, 두 끝을 모두 기다린다
+      const ended = Promise.race([
+        page.waitForEvent('requestfinished', (request) => request === caught),
+        page.waitForEvent('requestfailed', (request) => request === caught),
+      ]);
       finish('send');
-      await (await answered).finished();
+      await ended;
     },
     cut: async () => {
       const failed = page.waitForEvent('requestfailed', (request) => request === caught);

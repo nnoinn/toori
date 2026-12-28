@@ -44,9 +44,10 @@ test('결제를 다시 확인하는 동안 내 예약으로 가면 확정된 예
   await page.goto(`/slots/${slotId}`);
   await reserveButton(page).click();
   await expect(page).toHaveURL(new RegExp(`/checkout/${slotId}$`));
-  for (const consent of await page.getByRole('checkbox', { name: /^\(필수\) / }).all()) {
-    await consent.check();
-  }
+  await page
+    .getByRole('checkbox', { name: /^\(필수\) 예약자 정보를 .+에 제공하는 데 동의해요$/ })
+    .check();
+  await page.getByRole('checkbox', { name: '(필수) 환불 규정을 확인했고 동의해요' }).check();
   // 결제는 됐는데 확인하는 요청이 끊겼다
   const lost = await holdNextCall(page, '"paymentId"');
   await page.getByRole('button', { name: /결제하기$/ }).click();
@@ -225,7 +226,7 @@ test('가입하는 동안 나가면 뒤늦게 가입돼도 보던 홈에 남고,
   await page.getByRole('button', { name: '시작하기' }).click();
   await expect(guide).toBeVisible();
   await expect(page).toHaveURL(/\/me$/);
-  await expect(page.locator('input[autocomplete="name"]')).toHaveValue(JOIN_NAME);
+  await expect(nameInput(page)).toHaveValue(JOIN_NAME);
 });
 
 test('결제 중 표시의 [그만두기] 창에서 답을 기다리는 동안에도 [뒤로]가 바로 먹고, 답이 오면 창과 표시가 사라진다', async ({
@@ -246,8 +247,7 @@ test('결제 중 표시의 [그만두기] 창에서 답을 기다리는 동안�
   await confirm.getByRole('button', { name: '그만두기', exact: true }).click();
   await expect.poll(slow.caught).toBe(true);
   await page.goBack();
-  // 창이 떠 있는 동안 뒤 화면은 화면 읽기 프로그램에서 가려져서, 이름 대신 칸으로 찾는다
-  await expect(page.locator('input[autocomplete="name"]')).toBeVisible();
+  await expect(nameInput(page)).toBeVisible();
   await expect(confirm).toBeVisible();
 
   await slow.release();
@@ -302,6 +302,12 @@ const reservationList = (page: Page) => page.getByRole('navigation', { name: '�
 /** 내 예약 목록에서 이 테스트의 예약 */
 const reservationOf = (page: Page) =>
   page.getByRole('main').getByRole('link').filter({ hasText: SLOT });
+
+/**
+ * 내 정보의 이름 칸. 창이 떠 있는 동안 뒤 화면은 화면 읽기 프로그램에서 가려져서 이름표가 아니라 칸으로 찾는다.
+ * 떠난 가입 화면의 이름 칸도 숨은 채 남아 있어서(Activity) 보이는 것만 고른다
+ */
+const nameInput = (page: Page) => page.locator('input[autocomplete="name"]:visible');
 
 /** 매물 상세의 [샵 프로필 보기]로 나간다. 답을 기다리는 중이어도 샵 프로필이 바로 보여야 한다 */
 async function toShop(page: Page) {
