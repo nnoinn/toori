@@ -3,6 +3,8 @@
 // 지급일마다 한 장인 정산서 목록, 아래에 보류 중인 거래 줄. 화면에서 금액·지급일·보류를 계산하지 않는다.
 // 기간은 지급일 기준이다. 이번 달을 볼 때는 다음 달 지급 예정 장도 같이 찾는다(statementQueryPeriod).
 
+import Link from 'next/link';
+
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState, ErrorState } from '@/components/ui/state';
 import { formatWon } from '@/lib/format';
@@ -113,9 +115,15 @@ function HeldCard({ held }: { held: SettlementStatementList['held'] }) {
           </dd>
         </dl>
         <p className="text-xs text-muted-foreground">{HELD_NOTE}</p>
-        <a href={`#${HELD_SECTION_ID}`} className="text-sm font-medium underline">
+        {/* <a>로 두지 않는다. 누르면 Next.js가 모르는 방문 기록이 쌓여서, 다른 화면에 다녀올 때 [뒤로]가 한 번 안 먹는다(#1161) */}
+        <Link
+          href={`#${HELD_SECTION_ID}`}
+          replace
+          prefetch={false}
+          className="text-sm font-medium underline"
+        >
           보류 중인 거래 보기
-        </a>
+        </Link>
       </CardContent>
     </Card>
   );

@@ -7,15 +7,17 @@
 // - cancelByOwnerFault: 고객 취소와 같은 순서(cancel-flow.ts)로 진행 중 저장 → 포트원 전액 환불 → 한 트랜잭션에서 예약·매물 '취소',
 //   환불 기록 끝, 쓴 쿠폰 돌려주기, 보상 쿠폰 3,000원(90일), 패널티 5,000원, 답을 기다리는 합의 후 취소 요청 닫기(owner-fault-store.ts).
 //   손님에게 알림이 가고 원장님 재등록 안내는 보내지 않는다(11/15 nnoinn). 중간에 멈추면 정리 작업(sweep-cancels.ts)이 마무리한다
-// 모두 원장님 계정(requireOwner)이고 내 샵 예약만이다. 남의 샵 예약은 있는지조차 알리지 않고 RESERVATION_NOT_FOUND다
+// 모두 원장님·매니저(requireManager, S-415)이고 내 샵 예약만이다. 남의 샵 예약은 있는지조차 알리지 않고 RESERVATION_NOT_FOUND다.
+// 누가 눌렀는지 샵 작업 기록에 남기고, 매니저가 했으면 원장님에게 알린다(MEMBER-23, manager-cancel-store.ts)
 
 import { z } from 'zod';
 
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { ok } from '@/lib/result';
-import { requireOwner } from '@/server/auth';
+import { requireManager } from '@/server/auth';
 import { getPaymentPause, maintenanceFail } from '@/server/maintenance';
+import { recordShopActions } from '@/server/shop-actions';
 
 import { runCancelRefund } from './cancel-flow';
 import { refundFail, type RefundResult } from './errors';
@@ -28,7 +30,7 @@ const reservationIdSchema = z.uuid();
 
 /** 내 샵 예약을 읽는다. 없거나 남의 샵 예약이면 null */
 async function readMyTarget(reservationId: unknown) {
-  const auth = await requireOwner();
+  const auth = await requireManager();
   if (!auth.ok) return { auth, target: null };
   const id = reservationIdSchema.safeParse(reservationId);
   if (!id.success) return { auth, target: null };
@@ -63,10 +65,20 @@ export async function cancelByOwnerFault(input: {
   if (pause) return maintenanceFail(pause, now);
   const request = ownerFaultRequest(target, now);
   if (!request.ok) return refundFail(request.code);
+  const { requested } = request;
   return runCancelRefund(getDb(), {
     target,
-    requested: request.requested,
+    requested,
     now,
     pgReason: OWNER_FAULT_CANCEL_REASON,
+    onStart: (tx) =>
+      recordShopActions(tx, auth.data, [
+        {
+          action: 'reservation.owner_fault_cancel',
+          targetId: target.reservationId,
+          // 이 취소의 환불 기록을 찾는 값(startedByManager)
+          detail: { requestedAt: requested.requestedAt.toISOString() },
+        },
+      ]),
   });
 }

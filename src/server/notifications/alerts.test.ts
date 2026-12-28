@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   recipients: [] as unknown[],
   targets: [] as unknown[],
   windowDesignerIds: [] as string[],
+  managerId: null as string | null,
+  managerReads: [] as unknown[],
 }));
 
 vi.mock('next/server', () => ({
@@ -35,6 +37,13 @@ vi.mock('./shop-recipients', () => ({
     return state.recipients;
   },
   readWindowDesignerIds: async () => state.windowDesignerIds,
+}));
+// 매니저가 한 취소인지 찾는 것은 tests/flows/manager-cancel.db.test.ts가 실제 DB로 본다
+vi.mock('./manager-cancel-store', () => ({
+  readCancellingManager: async (_db: unknown, input: unknown) => {
+    state.managerReads.push(input);
+    return state.managerId;
+  },
 }));
 vi.mock('./notify', () => ({
   notify: async (_db: unknown, input: unknown) => {
@@ -102,6 +111,8 @@ beforeEach(() => {
   state.afterTasks = [];
   state.notified = [];
   state.notifyError = null;
+  state.managerId = null;
+  state.managerReads = [];
   state.row = {
     customerUserId: 'customer-user',
     // 매물·예약 알림은 shopId·designerId로 받는 사람을 고르고, 원장님에게만 가는 알림(정산·심사·게시 멈춤·계정)은 이 값을 쓴다
@@ -370,7 +381,7 @@ describe('W16 ② 알림(#131 표 문구·주소)', () => {
   });
 
   it('합의 후 취소 요청: 고객에게 내 예약 상세로, 다시 요청하면 새로 간다(#301)', async () => {
-    notifyAgreedCancelRequested(db, { reservationId: 'r-1', requestId: 'q-1' });
+    notifyAgreedCancelRequested(db, { reservationId: 'r-1', requestId: 'q-1', managerId: null });
     expect(state.notified).toEqual([]);
     await runAfterTasks();
     expect(state.notified).toEqual([
@@ -382,6 +393,30 @@ describe('W16 ② 알림(#131 표 문구·주소)', () => {
         title: '원장님이 합의 후 취소를 요청했어요',
         body: '샘플 헤어 · 11/5(목) 15:00',
         url: '/reservations/r-1',
+      },
+    ]);
+  });
+
+  it('합의 후 취소 요청: 매니저가 했으면 그 사람을 뺀 샵에도 알린다(S-415, MEMBER-23)', async () => {
+    notifyAgreedCancelRequested(db, {
+      reservationId: 'r-1',
+      requestId: 'q-1',
+      managerId: 'manager-1',
+    });
+    await runAfterTasks();
+    expect(state.targets).toEqual([
+      { shopId: 'shop-1', designerIds: ['designer-1'], exceptOwnerId: 'manager-1' },
+    ]);
+    expect(state.notified).toEqual([
+      expect.objectContaining({ userId: 'customer-user' }),
+      {
+        userId: 'owner-user',
+        accountType: 'owner',
+        event: 'reservation.agreed_cancel_requested_by_manager',
+        dedupeKey: 'reservation.agreed_cancel_requested_by_manager:owner:q-1',
+        title: '매니저가 합의 후 취소를 요청했어요',
+        body: '커트 · 11/5(목) 15:00',
+        url: '/owner/reservations/r-1',
       },
     ]);
   });
@@ -599,7 +634,37 @@ describe('원장님 귀책 취소 (#419, 11/15 nnoinn 문구)', () => {
     ]);
   });
 
-  it('손님에게만 그 예약 상세로. 쓴 쿠폰을 돌려줬으면 그것도 알린다', async () => {
+  it('매니저가 했으면 그 사람을 뺀 샵에도 알린다. 패널티는 원장님에게만 적는다(S-415, MEMBER-23)', async () => {
+    state.managerId = 'manager-1';
+    state.recipients = [
+      { userId: 'owner-user', isOwner: true },
+      { userId: 'designer-user', isOwner: false },
+    ];
+    notifyOwnerFaultCancelled(db, 'r-1', { couponReturned: false });
+    await runAfterTasks();
+    expect(state.managerReads).toEqual([{ reservationId: 'r-1', shopId: 'shop-1' }]);
+    expect(state.targets).toEqual([
+      { shopId: 'shop-1', designerIds: ['designer-1'], exceptOwnerId: 'manager-1' },
+    ]);
+    const toShop = {
+      accountType: 'owner',
+      event: 'reservation.owner_fault_cancelled_by_manager',
+      dedupeKey: 'reservation.owner_fault_cancelled_by_manager:owner:r-1',
+      title: '매니저가 원장님 사정으로 예약을 취소했어요',
+      url: '/owner/reservations/r-1',
+    };
+    expect(state.notified).toEqual([
+      expect.objectContaining({ userId: 'customer-user' }),
+      {
+        ...toShop,
+        userId: 'owner-user',
+        body: '커트 · 11/5(목) 15:00. 패널티 5,000원은 정산에서 빼요',
+      },
+      { ...toShop, userId: 'designer-user', body: '커트 · 11/5(목) 15:00' },
+    ]);
+  });
+
+  it('원장님이 했으면 손님에게만 그 예약 상세로. 쓴 쿠폰을 돌려줬으면 그것도 알린다', async () => {
     notifyOwnerFaultCancelled(db, 'r-1', { couponReturned: false });
     notifyOwnerFaultCancelled(db, 'r-2', { couponReturned: true });
     await runAfterTasks();

@@ -92,7 +92,7 @@ export async function requireOwnerAccount(): Promise<Result<OwnerAccountAuth>> {
   return checkOwnerAccount(await requireAccount());
 }
 
-/** 원장님만 하는 함수(정산·계좌·사업자 정보·통계·초대·샵 탈퇴·원장님 사정 취소 등). 매니저·디자이너면 OWNER_ONLY */
+/** 원장님만 하는 함수(정산·계좌·사업자 정보·통계·초대·샵 탈퇴 등). 매니저·디자이너면 OWNER_ONLY */
 export async function requireOwner(): Promise<Result<OwnerAuth>> {
   return ownerOnly(checkMember(await requireAccount()));
 }
@@ -102,7 +102,7 @@ export async function requireShopOwner(shopId: string): Promise<Result<OwnerAuth
   return ownerOnly(inShop(checkMember(await requireAccount()), shopId));
 }
 
-/** 원장님·매니저가 하는 함수(샵 정보·메뉴·디자이너 목록 등). 디자이너면 MANAGER_ONLY */
+/** 원장님·매니저가 하는 함수(샵 정보·메뉴·디자이너 목록·원장님 사정 취소·합의 후 취소 등). 디자이너면 MANAGER_ONLY */
 export async function requireManager(): Promise<Result<MemberAuth>> {
   return managerOnly(checkMember(await requireAccount()));
 }

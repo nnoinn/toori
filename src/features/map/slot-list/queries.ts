@@ -46,7 +46,15 @@ import { slotBadges } from './badges';
 import { encodeCursor, SLOT_PAGE_SIZE, type SlotCursor } from './cursor';
 import { keepDesignerWindows } from './designer-windows';
 import { shopImageUrl } from './image-url';
-import { addWindowPins, type Keyed, mergePage, mergeRanked, type SortKey } from './merge';
+import {
+  addWindowPins,
+  compareKeys,
+  type Keyed,
+  mergePage,
+  mergeRanked,
+  type SortKey,
+} from './merge';
+import { type FavoriteShop, orderFavoriteShops } from './shop-groups';
 import type { SlotSort } from './sort';
 import type { ListItem, SlotListItem, SlotListPage, WindowListItem } from './types';
 
@@ -200,9 +208,14 @@ function visibleSlotConditions(query: VisibleSlotQuery): SQL {
 
 /**
  * 범위 안 시간대 카드(#308). 매물과 같은 범위·필터·검색어·로그인·시각으로 부른다.
- * 검색어(C-210)는 listSlotWindows(강규민)가 서비스마다 매물과 같은 규칙으로 보고, 맞는 서비스로만 카드를 만든다(#628)
+ * 검색어(C-210)는 listSlotWindows(강규민)가 서비스마다 매물과 같은 규칙으로 보고, 맞는 서비스로만 카드를 만든다(#628).
+ * shopId를 넘기면 그 샵 것만 읽는다(샵 프로필, 매물 상세의 다른 매물)
  */
-async function visibleWindows(db: DbReader, query: VisibleSlotQuery): Promise<SlotWindowCard[]> {
+async function visibleWindows(
+  db: DbReader,
+  query: VisibleSlotQuery,
+  shopId: string | null = null,
+): Promise<SlotWindowCard[]> {
   const { filters, customerId, now, keyword } = query;
   const area: SlotArea =
     'bounds' in query
@@ -210,7 +223,7 @@ async function visibleWindows(db: DbReader, query: VisibleSlotQuery): Promise<Sl
       : 'sigunguCode' in query
         ? { sigunguCode: query.sigunguCode }
         : { favoritesOf: query.favoritesOf };
-  return listSlotWindows(db, { ...area, filters, keyword, customerId, now });
+  return listSlotWindows(db, { ...area, filters, shopId, keyword, customerId, now });
 }
 
 /** 시간대가 있는 샵의 시·군·구와 기준점에서의 거리(매물과 같은 계산). 기준점이 없으면 거리는 null */
@@ -409,7 +422,7 @@ function afterCursor(sort: SlotSort, distance: SQL<number>, cursor: SlotCursor):
 export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promise<SlotListPage> {
   const distance = distanceFrom(query.origin);
   const { cursor } = query;
-  const [rows, areaWindows] = await Promise.all([
+  const [rows, windows] = await Promise.all([
     db
       .select(listColumns(distance, query))
       .from(slots)
@@ -424,11 +437,10 @@ export async function selectSlotPage(db: DbReader, query: SlotPageQuery): Promis
       )
       .orderBy(...sortOrder(query.sort, distance))
       .limit(SLOT_PAGE_SIZE + 1),
-    visibleWindows(db, query).then((found) => keepDesignerWindows(db, found, query.designerId)),
+    visibleWindows(db, query, query.shopId).then((found) =>
+      keepDesignerWindows(db, found, query.designerId),
+    ),
   ]);
-  const windows = query.shopId
-    ? areaWindows.filter((window) => window.shopId === query.shopId)
-    : areaWindows;
   const page = mergePage<ListItem>({
     sort: query.sort,
     ...(await keyedEntries(db, query, rows, windows)),
@@ -709,44 +721,63 @@ async function toWindowItems(
   });
 }
 
-/** 팔로우한 샵 매물 화면에 한 번에 보여주는 수 상한(팔로우한 샵의 지금 예약할 수 있는 매물이라 많지 않다). 시간대도 1개로 센다 */
-export const FAVORITE_SLOT_LIMIT = 50;
+type FavoriteQuery = { customerId: string; now: Date };
+
+/** 팔로우한 샵의 지금 예약할 수 있는 매물(#215 2장, C-209). 목록·지도와 같은 조건(승인 샵·게시중·신규 고객 전용)이다 */
+function favoriteSlotQuery({ customerId, now }: FavoriteQuery): VisibleSlotQuery {
+  return { favoritesOf: customerId, filters: EMPTY_FILTERS, customerId, now };
+}
 
 /**
- * 팔로우한 샵의 지금 예약할 수 있는 매물(#215 2장, C-209). 목록·지도와 같은 조건(승인 샵·게시중·신규 고객 전용)이고 빠른 시간순이다.
- * 팔로우한 샵의 시간대(#308)도 가장 빠른 시작 순으로 섞는다. origin(내 위치·고른 동네)이 있으면 거리를 같이 준다
+ * 지금 예약할 수 있는 매물이 있는 팔로우한 샵 전부와 매물 수. 가장 빠른 매물 순이고 시간대(#308)는 1개로 센다.
+ * 관심 화면 [샵 보기]의 순서와 홈 상자의 수에 쓴다. 자르지 않는다(#1012 손-4)
+ */
+export async function selectFavoriteShops(
+  db: DbReader,
+  query: FavoriteQuery,
+): Promise<FavoriteShop[]> {
+  const visible = favoriteSlotQuery(query);
+  const [rows, windows] = await Promise.all([
+    db
+      .select({
+        shopId: slots.shopId,
+        itemCount: count(),
+        firstStartAt: sql<Date>`min(${slots.startAt})`.mapWith(slots.startAt),
+      })
+      .from(slots)
+      .innerJoin(shops, eq(shops.id, slots.shopId))
+      .where(visibleSlotConditions(visible))
+      .groupBy(slots.shopId),
+    visibleWindows(db, visible),
+  ]);
+  return orderFavoriteShops(rows, windows);
+}
+
+/**
+ * 팔로우한 샵 가운데 shopIds의 지금 예약할 수 있는 매물 전부. 시작이 가까운 순이고, 시간대는 가장 빠른 시작으로 섞는다.
+ * origin(내 위치·고른 동네)이 있으면 거리를 같이 준다. 팔로우하지 않은 샵이 섞여 있으면 그 샵은 빠진다
  */
 export async function selectFavoriteSlots(
   db: DbReader,
-  query: { customerId: string; now: Date; origin: LatLng | null },
+  query: FavoriteQuery & { origin: LatLng | null; shopIds: readonly string[] },
 ): Promise<ListItem[]> {
-  const visible: VisibleSlotQuery = {
-    favoritesOf: query.customerId,
-    filters: EMPTY_FILTERS,
-    customerId: query.customerId,
-    now: query.now,
-  };
-  const [rows, cards] = await Promise.all([
+  if (query.shopIds.length === 0) return [];
+  const visible = favoriteSlotQuery(query);
+  const [rows, windows] = await Promise.all([
     db
       .select(
         listColumns(query.origin ? distanceFrom(query.origin) : sql<null>`null::float8`, query),
       )
       .from(slots)
       .innerJoin(shops, eq(shops.id, slots.shopId))
-      .where(visibleSlotConditions(visible))
-      .orderBy(asc(slots.startAt), asc(slots.id))
-      .limit(FAVORITE_SLOT_LIMIT),
+      .where(and(visibleSlotConditions(visible), inArray(slots.shopId, [...query.shopIds]))),
     visibleWindows(db, visible),
   ]);
+  const cards = windows.filter((window) => query.shopIds.includes(window.shopId));
   const windowItems = await toWindowItems(db, cards, query.origin);
-  return mergePage<ListItem>({
-    sort: 'imminent',
-    slots: rows.map((row) => ({ key: slotSortKey('imminent', row), item: toListItem(row, query) })),
-    windows: windowItems.map(({ item, card }) => ({
-      key: windowSortKey('imminent', item, card),
-      item,
-    })),
-    cursor: null,
-    size: FAVORITE_SLOT_LIMIT,
-  }).items;
+  const entries: Keyed<ListItem>[] = [
+    ...rows.map((row) => ({ key: slotSortKey('imminent', row), item: toListItem(row, query) })),
+    ...windowItems.map(({ item, card }) => ({ key: windowSortKey('imminent', item, card), item })),
+  ];
+  return entries.sort((a, b) => compareKeys('imminent', a.key, b.key)).map((entry) => entry.item);
 }

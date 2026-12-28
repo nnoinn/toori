@@ -21,6 +21,18 @@ export function interestKeysFrom(ids: { slotIds: string[]; windowIds: string[] }
   ]);
 }
 
+/** 열쇠를 다시 매물·시간대 id로 나눈다(interestKeysFrom의 반대). [더 보기]가 서버에 물을 때 쓴다 */
+export function interestIdsFrom(keys: readonly string[]): {
+  slotIds: string[];
+  windowIds: string[];
+} {
+  const idsOf = (kind: InterestTarget['kind']) => {
+    const prefix = interestKey({ kind, id: '' });
+    return keys.filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+  };
+  return { slotIds: idsOf('slot'), windowIds: idsOf('window') };
+}
+
 /** 열쇠 모음에서 하나를 켜거나 끈 새 모음. 원래 모음은 바꾸지 않는다 */
 export function withSlotInterest(
   keys: ReadonlySet<string>,
