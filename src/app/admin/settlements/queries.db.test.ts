@@ -13,7 +13,9 @@ import {
   type TestShop,
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
+import type { ListSort } from '../list-sort';
 import { ADMIN_PAGE_SIZE } from '../lookup';
+import type { SettlementSortColumn } from './format';
 import {
   countOpenDisputes,
   selectOutstandingPenalties,
@@ -59,80 +61,74 @@ async function settlement(
   return row;
 }
 
+/** 정산 목록의 표 제목마다 오름차순, 내림차순 */
+const SORTS = (['payout', 'shop', 'base', 'amount'] as const).flatMap(
+  (column): ListSort<SettlementSortColumn>[] => [
+    { column, direction: 'asc' },
+    { column, direction: 'desc' },
+  ],
+);
+
 describeDb('운영자 정산 관리 조회 (실제 DB)', () => {
   afterAll(closeTestDb);
 
-  it('정산 목록: 탭(상태)·샵 이름·지급일 기간으로 거르고, 정렬을 고른 대로 놓는다', async () => {
+  it('정산 목록: 탭(상태)·샵 이름·지급일 기간·지역을 섞어 거르면 모두 맞는 것만 준다(#1075)', async () => {
     await withRollback(async (tx) => {
       const prefix = unique('정산샵');
       const a = await namedShop(tx, `${prefix}A`);
       const b = await namedShop(tx, `${prefix}B`);
-      const early = await settlement(tx, a, '2026-11-05', { payoutAmount: 5_000 });
-      const late = await settlement(tx, b, '2026-11-12', { payoutAmount: 30_000 });
-      const paid = await settlement(tx, a, '2026-11-12', {
-        status: 'paid',
-        paidAt: at('2026-11-12T11:00:00'),
-      });
-      await settlement(tx, b, '2026-11-19', { status: 'failed' });
-
-      const ids = async (
-        filter: 'pending' | 'paid' | 'failed' | 'all',
-        sort: 'payout_old' | 'payout_new' | 'amount_high',
-        range: { from?: string; to?: string } = {},
-      ) =>
-        (
-          await selectSettlements(tx, {
-            filter,
-            sort,
-            query: prefix,
-            from: range.from ?? null,
-            to: range.to ?? null,
+      await tx
+        .update(shops)
+        .set({ sigungu: '안산시 상록구', sigunguCode: '41271' })
+        .where(eq(shops.id, b.shopId));
+      const ids = {
+        a: (await settlement(tx, a, '2026-11-05')).id,
+        b: (await settlement(tx, b, '2026-11-12')).id,
+        c: (
+          await settlement(tx, a, '2026-11-12', {
+            status: 'paid',
+            paidAt: at('2026-11-12T11:00:00'),
           })
-        ).rows.map((row) => row.settlementId);
+        ).id,
+        d: (await settlement(tx, b, '2026-11-19', { status: 'failed' })).id,
+      };
+      const read = async (input: Partial<Parameters<typeof selectSettlements>[1]>) => {
+        const { rows, total } = await selectSettlements(tx, {
+          filter: 'all',
+          query: prefix,
+          sort: { column: 'payout', direction: 'asc' },
+          ...input,
+        });
+        expect(total).toBe(rows.length);
+        return rows
+          .map((row) => Object.entries(ids).find(([, id]) => id === row.settlementId)?.[0])
+          .join('');
+      };
 
-      expect(await ids('pending', 'payout_old')).toEqual([early.id, late.id]);
-      expect(await ids('pending', 'payout_new')).toEqual([late.id, early.id]);
-      expect(await ids('pending', 'amount_high')).toEqual([late.id, early.id]);
-      expect(await ids('paid', 'payout_new')).toEqual([paid.id]);
-      expect(await ids('all', 'payout_old')).toHaveLength(4);
+      expect(await read({})).toBe('acbd');
+      expect(await read({ filter: 'pending' })).toBe('ab');
+      expect(await read({ filter: 'paid' })).toBe('c');
       // 지급일 기간(둘 다 포함)
-      expect(await ids('all', 'payout_old', { from: '2026-11-12', to: '2026-11-12' })).toHaveLength(
-        2,
-      );
-      expect(await ids('pending', 'payout_old', { from: '2026-11-06' })).toEqual([late.id]);
+      expect(await read({ from: '2026-11-12', to: '2026-11-12' })).toBe('cb');
+      expect(await read({ from: '2026-11-13' })).toBe('d');
+      expect(await read({ to: '2026-11-11' })).toBe('a');
+      expect(await read({ region: '41271' })).toBe('bd');
+      expect(await read({ region: '41273' })).toBe('ac');
+      expect(await read({ filter: 'pending', region: '41271' })).toBe('b');
+      expect(await read({ region: '41271', to: '2026-11-12' })).toBe('b');
+      expect(await read({ filter: 'paid', region: '41271' })).toBe('');
 
       // 샵 이름의 띄어쓰기는 보지 않는다(#1075)
       const spaced = await namedShop(tx, `띄어 쓴 ${prefix}C`);
       const own = await settlement(tx, spaced, '2026-11-12', {});
-      const bySpaced = await selectSettlements(tx, {
-        filter: 'all',
-        sort: 'payout_old',
-        query: `띄어쓴${prefix}`,
-        from: null,
-        to: null,
-      });
+      const bySpaced = await selectSettlements(tx, { filter: 'all', query: `띄어쓴${prefix}` });
       expect(bySpaced.rows.map((found) => found.settlementId)).toEqual([own.id]);
-      // 이름이 비슷해도 검색어가 다 맞지 않는 샵의 정산은 나오지 않는다
-      const byName = await selectSettlements(tx, {
-        filter: 'all',
-        sort: 'payout_old',
-        query: a.name,
-        from: null,
-        to: null,
-      });
-      expect(byName.rows.map((found) => found.settlementId)).toEqual([early.id, paid.id]);
+      // 이름이 비슷해도 검색어가 다 맞지 않는 샵의 정산은 나오지 않는다. 정렬을 안 주면 그 탭의 처음 정렬이다
+      expect(await read({ query: a.name, sort: undefined })).toBe('ca');
 
-      const [row] = (
-        await selectSettlements(tx, {
-          filter: 'paid',
-          sort: 'payout_new',
-          query: a.name,
-          from: null,
-          to: null,
-        })
-      ).rows;
+      const [row] = (await selectSettlements(tx, { filter: 'paid', query: a.name })).rows;
       expect(row).toEqual({
-        settlementId: paid.id,
+        settlementId: ids.c,
         shopId: a.shopId,
         shopName: a.name,
         periodStart: '2026-10-30',
@@ -145,6 +141,48 @@ describeDb('운영자 정산 관리 조회 (실제 DB)', () => {
         status: 'paid',
         paidAt: at('2026-11-12T11:00:00'),
       });
+    });
+  });
+
+  it('정산 목록 정렬: 표 제목마다 오름차순과 내림차순으로 고른다. 값이 같으면 최근 지급일, 샵 이름 순서다. 처음에는 지급 전이면 이른 지급일부터, 전체면 최근 지급일부터다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const prefix = unique('정렬정산');
+      const ga = await namedShop(tx, `${prefix}가`);
+      const na = await namedShop(tx, `${prefix}나`);
+      const da = await namedShop(tx, `${prefix}다`);
+      const add = async (shop: TestShop, date: string, base: number, amount: number) =>
+        (await settlement(tx, shop, date, { totalBaseAmount: base, payoutAmount: amount })).id;
+      // | | 샵 | 지급일 | 기준 금액 | 실지급액 |
+      const ids = {
+        a: await add(da, '2026-11-05', 20_000, 10_000),
+        b: await add(ga, '2026-11-12', 30_000, 10_000),
+        c: await add(na, '2026-11-12', 10_000, 30_000),
+        d: await add(ga, '2026-11-19', 20_000, 20_000),
+      };
+      const read = async (
+        sort?: ListSort<SettlementSortColumn>,
+        filter: 'pending' | 'all' = 'all',
+      ) =>
+        (await selectSettlements(tx, { filter, query: prefix, sort })).rows
+          .map((row) => Object.entries(ids).find(([, id]) => id === row.settlementId)?.[0])
+          .join('');
+
+      expect(await read(undefined, 'pending')).toBe('abcd');
+      expect(await read(undefined, 'all')).toBe('dbca');
+      const orders = [];
+      for (const sort of SORTS) {
+        orders.push(`${sort.column} ${sort.direction} ${await read(sort)}`);
+      }
+      expect(orders).toEqual([
+        'payout asc abcd',
+        'payout desc dbca',
+        'shop asc dbca',
+        'shop desc acdb',
+        'base asc cdab',
+        'base desc bdac',
+        'amount asc badc',
+        'amount desc cdba',
+      ]);
     });
   });
 
@@ -177,7 +215,7 @@ describeDb('운영자 정산 관리 조회 (실제 DB)', () => {
       await settlement(tx, await namedShop(tx, '다른정산샵'), '2026-11-05');
       const ids = rows.map((row) => row.id).toSorted();
 
-      for (const sort of ['payout_old', 'payout_new', 'amount_high'] as const) {
+      for (const sort of SORTS) {
         const read = (page: number) =>
           selectSettlements(tx, {
             filter: 'pending',
@@ -196,7 +234,7 @@ describeDb('운영자 정산 관리 조회 (실제 DB)', () => {
         expect(pages[1]).toMatchObject({ total: count, page: 2, pageCount: 3 });
         expect(
           pages.flatMap((page) => page.rows.map((row) => row.settlementId)),
-          sort,
+          `${sort.column} ${sort.direction}`,
         ).toEqual(ids);
         expect(await read(99)).toEqual(pages[2]);
       }

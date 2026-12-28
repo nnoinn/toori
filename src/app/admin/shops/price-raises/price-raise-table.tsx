@@ -5,15 +5,28 @@
 import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { cn } from '@/lib/utils';
 
+import { toListSort } from '../../list-sort';
+import { SortableHead } from '../../sortable-head';
 import { NaverLinkButton } from '../naver-link-button';
-import type { PriceRaiseRowView } from './format';
+import {
+  PRICE_RAISE_SORT,
+  type PriceRaiseParams,
+  type PriceRaiseRowView,
+  priceRaisesHref,
+} from './format';
 import { PriceRaiseCheck } from './price-raise-check';
 
 const HEAD_CELL = 'px-4 py-3 font-medium';
 const CELL = 'px-4 py-3 align-top';
 const SUB = 'text-xs text-muted-foreground';
 
-export function PriceRaiseTable({ rows }: { rows: PriceRaiseRowView[] }) {
+export function PriceRaiseTable({
+  params,
+  rows,
+}: {
+  params: PriceRaiseParams;
+  rows: PriceRaiseRowView[];
+}) {
   return (
     <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
       <table className="w-full min-w-[60rem] text-sm">
@@ -21,7 +34,14 @@ export function PriceRaiseTable({ rows }: { rows: PriceRaiseRowView[] }) {
           <tr className="border-b">
             <th className={HEAD_CELL}>샵 · 메뉴</th>
             <th className={HEAD_CELL}>정가</th>
-            <th className={HEAD_CELL}>매물 올린 때</th>
+            <SortableHead
+              label="매물 올린 때"
+              column="listed"
+              rule={PRICE_RAISE_SORT}
+              sort={toListSort(params.sort, PRICE_RAISE_SORT)}
+              href={(sort) => priceRaisesHref({ ...params, sort, page: 1 })}
+              className={HEAD_CELL}
+            />
             <th className={HEAD_CELL}>할인가</th>
             <th className={HEAD_CELL}>확인</th>
             <th className={HEAD_CELL}>

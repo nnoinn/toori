@@ -3,14 +3,53 @@
 import { formatKstDateTime, kstDateKey } from '@/lib/time';
 import { daysSince, inactiveCutoff } from '@/server/admin/inactive-shops-rules';
 import { categoryLabel } from '@/server/policy';
+import { SHOP_CATEGORY_KEYS, type ShopCategory } from '@/server/policy/catalog';
 
+import { toRegionCode } from '../../list-filter';
+import { type SortRule, sortValue, toListSort } from '../../list-sort';
+import { toPageNumber } from '../../lookup';
 import type { InactiveShopDetail } from './queries';
 
 export const INACTIVE_SHOPS_PATH = '/admin/shops/inactive';
 
-/** 목록의 그 쪽 주소. 1쪽은 주소에 적지 않는다(#1010) */
-export function inactiveShopsHref(page: number): string {
-  return page > 1 ? `${INACTIVE_SHOPS_PATH}?page=${page}` : INACTIVE_SHOPS_PATH;
+/** 눌러서 정렬하는 표 제목(#1075). '마지막 매물'은 매물이 없으면 승인된 때로 보고, 처음에는 오래 멈춘 샵부터다 */
+export const INACTIVE_SORT = {
+  columns: { shop: 'asc', since: 'asc' },
+  initial: { column: 'since', direction: 'asc' },
+} satisfies SortRule<'shop' | 'since'>;
+export type InactiveSortColumn = keyof typeof INACTIVE_SORT.columns;
+
+/** 목록의 주소 값. null이면 거르지 않는다 */
+export type InactiveShopParams = {
+  category: ShopCategory | null;
+  /** 샵이 있는 시·군·구 코드 */
+  region: string | null;
+  /** 정렬(주소 값, 예: shop_asc) */
+  sort: string;
+  page: number;
+};
+
+/** 주소 값 읽기. 모르는 업종·지역은 거르지 않고, 모르는 정렬은 처음 정렬, 틀린 쪽은 1쪽이다 */
+export function toInactiveShopParams(
+  raw: Partial<Record<keyof InactiveShopParams, string | undefined>>,
+): InactiveShopParams {
+  return {
+    category: SHOP_CATEGORY_KEYS.find((key) => key === raw.category) ?? null,
+    region: toRegionCode(raw.region),
+    sort: sortValue(toListSort(raw.sort, INACTIVE_SORT)),
+    page: toPageNumber(raw.page),
+  };
+}
+
+/** 목록 주소. 처음 정렬과 1쪽은 적지 않는다(#1010) */
+export function inactiveShopsHref(input: Partial<InactiveShopParams>): string {
+  const params = new URLSearchParams();
+  if (input.category) params.set('category', input.category);
+  if (input.region) params.set('region', input.region);
+  if (input.sort && input.sort !== sortValue(INACTIVE_SORT.initial)) params.set('sort', input.sort);
+  if (input.page && input.page > 1) params.set('page', String(input.page));
+  const search = params.toString();
+  return search ? `${INACTIVE_SHOPS_PATH}?${search}` : INACTIVE_SHOPS_PATH;
 }
 
 /** 며칠 전. 오늘(24시간 안)이면 '오늘' */
