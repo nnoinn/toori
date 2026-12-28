@@ -31,6 +31,7 @@ import { checkSlotEdit, updateSlot } from './actions';
 import { RESULT_UNKNOWN_MESSAGE } from './already-posted';
 import type { DesignerPick } from './designer-filter';
 import { useFreshAfterLeave } from './fresh-after-leave';
+import { CHOSEN_MENU_GONE_MESSAGE, chosenMenusGone, needsFreshMenus } from './menu-gone';
 import { checkSlotDraft, createSlot } from './new/actions';
 import {
   canOpenStep,
@@ -44,7 +45,7 @@ import {
 } from './slot-form-steps';
 import { SlotPresetPicker } from './slot-preset-picker';
 import type { SlotPreset } from './slot-presets';
-import { MENU_CHANGED, seenMenu } from './seen-menu';
+import { seenMenu } from './seen-menu';
 import { SavedCard, type SavedSummary } from './slot-saved-card';
 import type { OpenedSlot } from './slot-edit';
 import { postedSuggestion, type SuggestionChip, toSuggestionChips } from './slot-suggestions';
@@ -219,6 +220,13 @@ function SlotFormBody({
   // 안 그러면 그사이 다른 사람이 고친 매물을 알리지 않고 덮어쓴다
   const [opened] = useState(edit?.opened);
 
+  // 고른 메뉴를 숨기고 돌아왔으면 ①부터 다시 고르게 한다(SLOT-23). 메뉴마다 소요 시간이 달라서 시각도 비우고, 할인율은 둔다
+  if (!saved && menuId !== null && chosenMenusGone(menus, [menuId])) {
+    setMenuId(null);
+    setStartIso(null);
+    setStep(1);
+    setMessage(CHOSEN_MENU_GONE_MESSAGE);
+  }
   const menu = menus.find((item) => item.id === menuId) ?? null;
   const start = startIso ? new Date(startIso) : null;
   const preview =
@@ -272,6 +280,8 @@ function SlotFormBody({
       }
       if (!result.ok) {
         setMessage(result.error.message);
+        // 다른 사람이 그 메뉴를 숨겼으면 지금 목록을 받는다. 받으면 ①이 열린다(SLOT-23)
+        if (needsFreshMenus(result.error.code)) await refresh();
         return;
       }
       setStep(3);
@@ -302,8 +312,8 @@ function SlotFormBody({
       }
       if (!result.ok) {
         setMessage(result.error.message);
-        // 메뉴가 바뀌었으면 지금 값을 받아 보여 준다. 받을 때까지 버튼이 잠겨서, 한 번 더 누르면 보이는 값으로 저장된다
-        if (result.error.code === MENU_CHANGED) await refresh();
+        // 메뉴가 바뀌었거나 숨겨졌으면 지금 값을 받아 보여 준다. 받을 때까지 버튼이 잠겨서, 한 번 더 누르면 보이는 값으로 저장된다
+        if (needsFreshMenus(result.error.code)) await refresh();
         return;
       }
       setSaved({

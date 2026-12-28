@@ -9,6 +9,7 @@ import {
   latestUsage,
   mentionedLogins,
   parseWeeklyUsage,
+  prCheckState,
   renderBoard,
   renderFor,
   usageLabel,
@@ -34,6 +35,14 @@ const comment = (login: string, body: string, createdAt: string, author = user(l
   createdAt,
   url: `https://example.test/comment/${createdAt}`,
 });
+/** GitHub 검사 실행 하나 */
+const checkRun = (name: string, conclusion: string | null, startedAt = '2026-11-05T00:00:00Z') => ({
+  name,
+  status: conclusion === null ? 'IN_PROGRESS' : 'COMPLETED',
+  conclusion,
+  startedAt,
+});
+const PASSED = [checkRun('check', 'SUCCESS'), checkRun('e2e', 'SUCCESS')];
 const review = (login: string, state: string, submittedAt: string, oid = 'aaa'): Review => ({
   author: user(login),
   state,
@@ -74,7 +83,11 @@ function pr({
     body: 'PR 설명',
     isDraft,
     mergeable: 'MERGEABLE',
-    commits: { nodes: [{ commit: { oid, committedDate, statusCheckRollup: { state: 'SUCCESS' } } }] },
+    commits: {
+      nodes: [
+        { commit: { oid, committedDate, statusCheckRollup: { contexts: { nodes: PASSED } } } },
+      ],
+    },
     comments: { nodes: comments },
     reviews: { nodes: reviews },
   };
@@ -103,6 +116,35 @@ describe('excerpt', () => {
     expect(excerpt('@chosanai 강규민이에요. 바뀐 것\n\n---\n- 첫째\n1. 둘째\n| a | b |\n| --- | --- |')).toBe(
       '바뀐 것 첫째 둘째 a b',
     );
+  });
+});
+
+describe('prCheckState: PR 줄에 보일 검사 결과', () => {
+  const state = (...nodes: object[]) => prCheckState({ statusCheckRollup: { contexts: { nodes } } });
+
+  it('check와 e2e가 모두 통과해야 통과다', () => {
+    expect(state(...PASSED)).toBe('SUCCESS');
+    expect(state(checkRun('check', 'SUCCESS'), checkRun('e2e', 'FAILURE'))).toBe('FAILURE');
+  });
+
+  it('다시 돌린 검사는 가장 나중에 시작한 실행만 본다(목록의 순서와 상관없다)', () => {
+    const later = '2026-11-05T01:00:00Z';
+    expect(state(checkRun('check', 'CANCELLED'), checkRun('check', 'SUCCESS', later), PASSED[1])).toBe(
+      'SUCCESS',
+    );
+    expect(state(checkRun('check', 'FAILURE', later), ...PASSED)).toBe('FAILURE');
+  });
+
+  it('Vercel 배포나 다른 작업의 실패는 검사 실패가 아니다', () => {
+    // 배포 상태(StatusContext)는 GitHub에 CheckRun 칸만 물어서 빈 값으로 온다
+    expect(state(...PASSED, {}, checkRun('Vercel Preview Comments', 'FAILURE'))).toBe('SUCCESS');
+  });
+
+  it('아직 돌거나 하나라도 시작하지 않았으면 검사 중이고, 그 사이 하나가 실패하면 실패다', () => {
+    expect(state(checkRun('check', 'SUCCESS'), checkRun('e2e', null))).toBe('PENDING');
+    expect(state(checkRun('check', 'SUCCESS'))).toBe('PENDING');
+    expect(prCheckState({ statusCheckRollup: null })).toBe('PENDING');
+    expect(state(checkRun('check', 'FAILURE'), checkRun('e2e', null))).toBe('FAILURE');
   });
 });
 

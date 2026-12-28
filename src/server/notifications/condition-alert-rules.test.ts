@@ -76,9 +76,13 @@ describe('inTimeRange', () => {
     expect(inTimeRange(at('11:59'), 'morning')).toBe(true);
     expect(inTimeRange(at('12:00'), 'morning')).toBe(false);
     expect(inTimeRange(at('12:00'), 'afternoon')).toBe(true);
+    // 분까지 센다
+    expect(inTimeRange(at('12:10'), 'afternoon')).toBe(true);
+    expect(inTimeRange(at('12:10'), 'morning')).toBe(false);
     expect(inTimeRange(at('17:59'), 'afternoon')).toBe(true);
     expect(inTimeRange(at('18:00'), 'afternoon')).toBe(false);
     expect(inTimeRange(at('18:00'), 'evening')).toBe(true);
+    expect(inTimeRange(at('10:00'), 'evening')).toBe(false);
     expect(inTimeRange(at('00:00'), 'morning')).toBe(true);
   });
 
@@ -107,6 +111,8 @@ describe('inTimeRange', () => {
 describe('matchedServices', () => {
   it('비운 조건은 상관없음이다', () => {
     expect(matchedServices(condition(), windowItem())).toHaveLength(3);
+    // 동네를 비우면 어느 동네든 맞는다
+    expect(matchedServices(condition({ sigunguCode: null }), slotItem())).toHaveLength(1);
   });
 
   it('동네·업종이 다르면 맞지 않는다', () => {

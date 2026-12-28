@@ -3,12 +3,13 @@
 
 import 'server-only';
 
-import { and, desc, eq, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, type SQL, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
-import { inquiries, reservations, shops, slots } from '@/db/schema';
+import { customers, inquiries, owners, reservations, shops, slots } from '@/db/schema';
 import type { InquiryCategory, InquiryStatus } from '@/db/schema/feedback';
 import { ownDesignerCondition } from '@/server/auth/designer-scope';
+import { INQUIRY_RESEND_MINUTES } from '@/server/policy/inquiries';
 import { STORAGE_BUCKETS } from '@/server/storage/paths';
 
 import type { InquirySender } from './sender';
@@ -61,17 +62,68 @@ export async function readSenderReservation(
   return row ?? null;
 }
 
+/** 저장할 문의. 보낸 계정은 sender에서만 정한다 */
+export type InquiryDraft = {
+  sender: InquirySender;
+  category: InquiryCategory;
+  body: string;
+  photoPaths: readonly string[];
+  reservationId: string | null;
+};
+
+type SavedInquiry = { id: string; createdAt: Date };
+
+/**
+ * 보내는 계정의 줄을 잠가서 같은 계정의 문의 저장이 차례로 돌게 한다. 트랜잭션 안에서 부른다.
+ * 앞의 저장이 아직 끝나지 않았을 때 다시 보내도 findResentInquiry가 앞의 문의를 볼 수 있다
+ */
+export async function lockInquirySender(tx: DbReader, sender: InquirySender): Promise<void> {
+  if (sender.kind === 'customer') {
+    await tx
+      .select({ id: customers.id })
+      .from(customers)
+      .where(eq(customers.id, sender.customerId))
+      .for('no key update');
+    return;
+  }
+  await tx
+    .select({ id: owners.id })
+    .from(owners)
+    .where(eq(owners.id, sender.ownerId))
+    .for('no key update');
+}
+
+/**
+ * 그 계정이 INQUIRY_RESEND_MINUTES 안에 보낸 똑같은 문의(없으면 null). 유형·내용·사진·관련 예약이 모두 같아야 한다.
+ * 하나라도 다르면 따로 보낸 문의이고, 이미 답변한 문의와 같으면 다시 묻는 것이라 새로 받는다
+ */
+export async function findResentInquiry(
+  db: DbReader,
+  draft: InquiryDraft,
+): Promise<SavedInquiry | null> {
+  const [row] = await db
+    .select({ id: inquiries.id, createdAt: inquiries.createdAt })
+    .from(inquiries)
+    .where(
+      and(
+        sentBy(draft.sender),
+        gt(inquiries.createdAt, sql`now() - make_interval(mins => ${INQUIRY_RESEND_MINUTES}::int)`),
+        eq(inquiries.status, 'open'),
+        eq(inquiries.category, draft.category),
+        eq(inquiries.body, draft.body),
+        eq(inquiries.photoPaths, [...draft.photoPaths]),
+        draft.reservationId === null
+          ? isNull(inquiries.reservationId)
+          : eq(inquiries.reservationId, draft.reservationId),
+      ),
+    )
+    .orderBy(desc(inquiries.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
 /** 문의를 넣는다. 보낸 계정은 sender에서만 정한다 */
-export async function insertInquiry(
-  db: DbWriter,
-  input: {
-    sender: InquirySender;
-    category: InquiryCategory;
-    body: string;
-    photoPaths: readonly string[];
-    reservationId: string | null;
-  },
-): Promise<{ id: string; createdAt: Date }> {
+export async function insertInquiry(db: DbWriter, input: InquiryDraft): Promise<SavedInquiry> {
   const { sender } = input;
   const [row] = await db
     .insert(inquiries)

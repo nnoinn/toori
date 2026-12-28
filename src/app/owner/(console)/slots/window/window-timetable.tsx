@@ -22,6 +22,7 @@ import { addDaysToKey } from '../calendar-days';
 import { dateKeyLabel } from '../slot-date-calendar';
 import {
   CELL_LOCK_LABELS,
+  cellKey,
   paintCells,
   rangeLabel,
   segmentBars,
@@ -50,14 +51,14 @@ export function WindowTimetable({
   /** 고른 날짜. 다음 날 새벽 칸에 "(익일)"을 붙일 때 쓴다 */
   dateKey: string;
   cells: WindowCell[];
-  /** 켜진 칸(cells의 번호) */
+  /** 켜진 칸의 시작 시각(window-cells.ts cellKey) */
   selected: ReadonlySet<number>;
   onChange: (next: Set<number>) => void;
   /** 고른 칸 색. open은 올릴 시간(진한 초록, 시간대 매물), close는 마감할 시간(톤을 낮춘 붉은 계열 CLOSE_FILL, 부분 마감 S-210, 12/6 nnoinn) */
   tone?: TimetableTone;
 }) {
   const drag = useRef<Drag | null>(null);
-  // Shift+누르기의 범위 시작. 마지막에 켜거나 끈 칸
+  // Shift+누르기의 범위 시작. 마지막에 켜거나 끈 칸의 시작 시각
   const lastPressed = useRef<number | null>(null);
   const cellRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const firstOpen = cells.findIndex((cell) => !cell.lock);
@@ -83,11 +84,12 @@ export function WindowTimetable({
   function press(index: number, extend: boolean) {
     const cell = cells[index];
     if (!cell || cell.lock) return;
-    const from = extend && lastPressed.current !== null ? lastPressed.current : index;
+    const last = extend ? cells.findIndex((item) => cellKey(item) === lastPressed.current) : -1;
+    const from = last === -1 ? index : last;
     // Shift는 범위를 켜기만 한다. 아니면 누른 칸이 꺼져 있으면 켜고, 켜져 있으면 끈다
-    const on = extend ? true : !selected.has(index);
+    const on = extend ? true : !selected.has(cellKey(cell));
     onChange(paintCells(selected, cells, from, index, on));
-    lastPressed.current = index;
+    lastPressed.current = cellKey(cell);
     setFocusIndex(index);
   }
 
@@ -101,11 +103,11 @@ export function WindowTimetable({
       press(index, true);
       return;
     }
-    const on = !selected.has(index);
+    const on = !selected.has(cellKey(cells[index]));
     drag.current = { anchor: index, on, base: selected, last: index };
     event.currentTarget.setPointerCapture(event.pointerId);
     onChange(paintCells(selected, cells, index, index, on));
-    lastPressed.current = index;
+    lastPressed.current = cellKey(cells[index]);
     setFocusIndex(index);
   }
 
@@ -217,7 +219,7 @@ export function WindowTimetable({
                             type="button"
                             data-cell={index}
                             disabled={cell.lock !== null}
-                            aria-pressed={cell.lock ? undefined : selected.has(index)}
+                            aria-pressed={cell.lock ? undefined : selected.has(cellKey(cell))}
                             aria-label={`${rangeLabel(cell, dateKey)}${cell.lock ? ` · ${CELL_LOCK_LABELS[cell.lock]}` : ''}`}
                             tabIndex={index === activeIndex ? 0 : -1}
                             onKeyDown={(event) => onKeyDown(event, index)}
