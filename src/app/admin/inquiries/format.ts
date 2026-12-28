@@ -82,10 +82,12 @@ export function inquiriesHref(input: Partial<InquiryListParams> = {}): string {
   });
 }
 
-/** 다른 탭의 주소. 검색어와 거르기는 남고, 정렬을 고르지 않았으면 그 탭의 처음 정렬로 본다 */
+/**
+ * 다른 탭의 주소. 검색어와 거르기는 남고 그 탭의 처음 정렬로 본다.
+ * 정렬할 열이 하나뿐이고 두 탭의 처음 순서가 반대라서, 거꾸로 고른 정렬은 옮겨 간 탭의 처음 정렬과 같다
+ */
 export function inquiryTabHref(params: InquiryListParams, tab: InquiryTab): string {
-  const chosen = params.sort !== sortValue(inquirySortRule(params.tab).initial);
-  return inquiriesHref({ ...params, tab, sort: chosen ? params.sort : undefined, page: 1 });
+  return inquiriesHref({ ...params, tab, sort: undefined, page: 1 });
 }
 
 /** 거르기 줄에서 고른 조건이 있는지. 탭과 검색어는 따로 보여서 세지 않는다 */

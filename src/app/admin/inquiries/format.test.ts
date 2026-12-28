@@ -113,7 +113,7 @@ describe('문의 목록의 주소와 거르기 (#1075)', () => {
     }
   });
 
-  it('탭을 바꾸면 검색어와 거르기는 남고 1쪽부터 본다. 정렬은 고른 것만 남고, 고르지 않았으면 그 탭의 처음 정렬이다', () => {
+  it('탭을 바꾸면 검색어와 거르기는 남고 그 탭의 처음 정렬로 1쪽부터 본다. 거꾸로 고른 정렬은 옮겨 간 탭의 처음 정렬과 같다', () => {
     const params = toInquiryParams({ ...chosen, tab: 'open', sort: 'received_desc' });
     // 답변 대기에서 최근 것부터로 고른 정렬은 모두 탭에서도 최근 것부터다
     expect(read(inquiryTabHref(params, 'all'))).toEqual({ ...params, tab: 'all', page: 1 });
