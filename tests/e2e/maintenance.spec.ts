@@ -94,6 +94,22 @@ async function requestAgreedCancel(reservationId: string) {
   );
 }
 
+/**
+ * 결제 결과 화면이 서버로 보내는 요청(결제 확인)을 붙잡아 둔다. 돌려준 함수를 부르면 그때 보낸다.
+ * 점검이 막 시작될 때 결제를 마친 손님처럼, 화면은 점검 전에 열리고 확인은 점검 중에 서버에 닿게 한다
+ */
+async function holdPaymentCheck(page: Page): Promise<() => void> {
+  let send: () => void = () => {};
+  const sent = new Promise<void>((resolve) => {
+    send = resolve;
+  });
+  await page.route('**/payment/result?**', async (route) => {
+    if (route.request().method() === 'POST') await sent;
+    await route.fallback();
+  });
+  return send;
+}
+
 /** 예약 확인 화면의 필수 동의 2개를 체크한다(매물에 추가 요금 옵션이 있으면 첫 번째 문구가 길다) */
 async function agreeToPay(page: Page) {
   await page
@@ -114,6 +130,8 @@ test.afterEach(async ({ page }) => {
 test('전체 점검을 켜면 화면은 안내 한 장, API는 503이고, 운영자 로그인과 결제 웹훅은 열려 있다. 열어 둔 화면에서 누르면 점검 문구가 나온다', async ({
   page,
   context,
+  browser,
+  baseURL,
 }) => {
   test.skip(test.info().project.name !== 'pc', '화면 크기와 상관없는 흐름이라 PC에서 한 번만 본다');
   // 켜질 때와 다시 열릴 때 30초씩 기다린다
@@ -127,6 +145,13 @@ test('전체 점검을 켜면 화면은 안내 한 장, API는 503이고, 운영
   await slotTab.goto(`/slots/${slotId}`);
   const reserve = slotTab.getByRole('button', { name: '예약하기', exact: true });
   await expect(reserve).toBeEnabled();
+  // 결제를 확인하는 중인 손님 B(따로 연 브라우저). 결제 번호는 없는 것이라 막히지 않아도 바뀌는 예약은 없다
+  const payer = await browser.newContext();
+  await signInAs(payer, CUSTOMER, baseURL!);
+  const resultTab = await payer.newPage();
+  const sendPaymentCheck = await holdPaymentCheck(resultTab);
+  await resultTab.goto('/payment/result?paymentId=e2e-maintenance');
+  await expect(resultTab.getByText('결제를 확인하고 있어요')).toBeVisible();
   await startMaintenance('full', { startsIn: 0, endsIn: 10 });
   await expect.poll(() => statusOf(page, '/home'), REFLECTED_WITHIN).toBe(503);
 
@@ -135,6 +160,13 @@ test('전체 점검을 켜면 화면은 안내 한 장, API는 503이고, 운영
   await reserve.click();
   await expect(slotTab.getByText(FULL_MAINTENANCE_MESSAGE)).toBeVisible();
   await slotTab.close();
+
+  // 결제 확인도 막히지만 "확인하지 못했어요"가 아니라 점검 문구를 보여 준다. 돈만 나간 줄 알지 않게(#1159)
+  sendPaymentCheck();
+  await expect(resultTab.getByRole('heading', { name: '아직 확인 중이에요' })).toBeVisible();
+  await expect(resultTab.getByText(FULL_MAINTENANCE_MESSAGE)).toBeVisible();
+  await expect(resultTab.getByRole('button', { name: '다시 확인', exact: true })).toBeEnabled();
+  await payer.close();
 
   // 열어 둔 탭에서 다른 화면으로 넘어가도 안내가 나온다
   await page.getByRole('link', { name: '로그인 없이 둘러보기' }).click();
