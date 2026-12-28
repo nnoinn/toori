@@ -1,9 +1,17 @@
 // 시간대 매물 DB 읽기를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다 (#308). 고객 목록·상세 읽기는 진짜 버전 ②.
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { menus, orders, reservations, slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import {
+  menus,
+  orders,
+  reservations,
+  shops,
+  slots,
+  slotWindowMenus,
+  slotWindows,
+} from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -14,6 +22,7 @@ import {
   testSlot,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
+import { shopInArea } from './conditions';
 import {
   insertSlotWindows,
   readAreaWindows,
@@ -256,6 +265,70 @@ describeDb('시간대 매물 DB 읽기 (실제 DB)', () => {
         category: 'hair',
       });
       expect(await readWindowShopProfile(db, pending.shopId)).toBeNull();
+    });
+  });
+
+  it('지도 영역: 동네에서 전국까지 어떤 크기로 봐도 영역 안과 가장자리의 샵은 모두 나오고, 바로 밖의 샵은 나오지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const areas = [
+        // 동네(안산), 수도권, 전국
+        { sw: { lat: 37.3, lng: 126.8 }, ne: { lat: 37.33, lng: 126.85 } },
+        { sw: { lat: 36.9, lng: 126.3 }, ne: { lat: 38, lng: 127.9 } },
+        { sw: { lat: 33, lng: 124 }, ne: { lat: 39, lng: 132 } },
+      ];
+      for (const bounds of areas) {
+        const { sw, ne } = bounds;
+        const mid = { lat: (sw.lat + ne.lat) / 2, lng: (sw.lng + ne.lng) / 2 };
+        const out = 0.001;
+        // 두 모서리를 잇는 가장 짧은 선은 같은 위도 선보다 북쪽으로 휜다. 남쪽 가장자리 가운데가 가장 빠지기 쉽다
+        const inside = [
+          mid,
+          { lat: sw.lat, lng: mid.lng },
+          { lat: ne.lat, lng: mid.lng },
+          { lat: mid.lat, lng: sw.lng },
+          { lat: mid.lat, lng: ne.lng },
+          { lat: sw.lat, lng: sw.lng },
+          { lat: ne.lat, lng: ne.lng },
+        ];
+        const outside = [
+          { lat: sw.lat - out, lng: mid.lng },
+          { lat: ne.lat + out, lng: mid.lng },
+          { lat: mid.lat, lng: sw.lng - out },
+          { lat: mid.lat, lng: ne.lng + out },
+        ];
+        const add = async (location: { lat: number; lng: number }) => {
+          const shop = await createTestShop(tx, { status: 'approved', location });
+          return addWindow(tx, shop, '13:00', '15:00');
+        };
+        const expected: string[] = [];
+        for (const location of inside) expected.push(await add(location));
+        const hidden: string[] = [];
+        for (const location of outside) hidden.push(await add(location));
+
+        const rows = await readAreaWindows(db, {
+          area: { bounds },
+          category: null,
+          customerId: null,
+          now: NOW,
+          limit: 1000,
+        });
+        const found = rows.map((row) => row.windowId);
+        expect(found, JSON.stringify(bounds)).toEqual(expect.arrayContaining(expected));
+        expect(found.filter((id) => hidden.includes(id))).toEqual([]);
+      }
+    });
+  });
+
+  it('지도 영역으로 찾을 때 위치 색인을 쓴다(샵이 많아져도 표를 모두 읽지 않는다)', async () => {
+    await withRollback(async (tx) => {
+      // 테스트 DB는 샵이 적어 표를 모두 읽는 편이 빠르다. 그 방법을 막으면 쓸 수 있는 색인이 있는지 드러난다
+      await tx.execute(sql`set local enable_seqscan = off`);
+      const area = shopInArea({
+        bounds: { sw: { lat: 37.3, lng: 126.8 }, ne: { lat: 37.33, lng: 126.85 } },
+      });
+      const plan = await tx.execute(sql`explain select ${shops.id} from ${shops} where ${area}`);
+      expect(JSON.stringify(plan)).toContain('shops_location_idx');
     });
   });
 

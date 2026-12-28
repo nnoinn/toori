@@ -120,7 +120,9 @@ export function TutorialTour({
         align={current.align ?? 'start'}
         collisionPadding={16}
         aria-labelledby={titleId}
-        className="flex w-80 flex-col gap-2 p-4"
+        // 창(z-50)보다 한 단계 낮춘다. 열린 창이 없는 것을 보고 그리는 사이에 창이 먼저 뜨면,
+        // 높이가 같을 때는 나중에 그려진 말풍선이 창 위를 덮어 창 안을 누를 수 없었다(TUTOR-02)
+        className="z-40 flex w-80 flex-col gap-2 p-4"
         // 말풍선 밖을 누르거나 초점이 밖으로 가도 닫지 않는다. 안내대로 눌러 보다가 안내가 끝나 버리지 않게(12/21 회의)
         onInteractOutside={(event) => event.preventDefault()}
         // 처음에는 [다음]에 둔다(Enter로 이어 보게, [건너뛰기]가 먼저 잡혀 안내를 통째로 넘기지 않게)

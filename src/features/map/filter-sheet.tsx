@@ -3,6 +3,7 @@
 import { useContext, useId, useRef, useState, type RefObject } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { SlidersHorizontal } from 'lucide-react';
+import { cn } from 'cn';
 
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -298,8 +299,10 @@ export function FilterSheet({
     setOpen(false);
   }
 
-  const trigger = (
-    <Button type="button" variant="ghost" size="lg" className="gap-1 px-2 max-md:h-10">
+  // PC 버튼과 폰 버튼을 둘 다 그려 두고 폭에 맞는 하나만 보인다. 서버는 폭을 몰라서(useIsDesktop) 하나만 그려 두면
+  // 화면이 동작하기 시작할 때 PC 버튼이 새 것으로 바뀌고, 막 연 화면에서 그 순간에 누른 것이 사라진다(12/28 점검)
+  const trigger = (className: string) => (
+    <Button type="button" variant="ghost" size="lg" className={cn('gap-1 px-2', className)}>
       <SlidersHorizontal aria-hidden />
       필터
       {activeCount > 0 ? (
@@ -350,13 +353,15 @@ export function FilterSheet({
     </form>
   );
 
-  if (isDesktop) {
-    return (
-      <Popover open={open} onOpenChange={handleOpenChange}>
-        <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+  return (
+    <>
+      <Popover open={open && isDesktop} onOpenChange={handleOpenChange}>
+        <PopoverTrigger asChild>{trigger('max-md:hidden')}</PopoverTrigger>
         <PopoverContent
           aria-label="필터"
-          className="flex max-h-[calc(100dvh-8rem)] w-[440px] flex-col"
+          // 높이는 버튼 아래에 실제로 남은 만큼까지만. 공지 띠가 떠 있으면 버튼이 그만큼 아래에 있어서,
+          // 화면 높이로만 정하면 맨 아래 [매물 N개 보기]가 화면 밖으로 잘린다(12/28 점검)
+          className="flex max-h-[min(calc(100dvh-8rem),calc(var(--radix-popover-content-available-height)-0.5rem))] w-[440px] flex-col"
         >
           {form(
             <>
@@ -370,27 +375,24 @@ export function FilterSheet({
           )}
         </PopoverContent>
       </Popover>
-    );
-  }
-
-  return (
-    <Sheet open={open} onOpenChange={handleOpenChange}>
-      <SheetTrigger asChild>{trigger}</SheetTrigger>
-      <SheetContent
-        side="bottom"
-        className="mx-auto max-h-[85dvh] max-w-[480px] rounded-t-2xl pb-[env(safe-area-inset-bottom)]"
-      >
-        {form(
-          <>
-            <SheetHeader>
-              <SheetTitle>필터</SheetTitle>
-              <SheetDescription>고른 조건의 매물만 보여 드려요.</SheetDescription>
-            </SheetHeader>
-            <div className="overflow-y-auto px-4">{options}</div>
-            <SheetFooter className="flex-row gap-2">{actions}</SheetFooter>
-          </>,
-        )}
-      </SheetContent>
-    </Sheet>
+      <Sheet open={open && !isDesktop} onOpenChange={handleOpenChange}>
+        <SheetTrigger asChild>{trigger('h-10 md:hidden')}</SheetTrigger>
+        <SheetContent
+          side="bottom"
+          className="mx-auto max-h-[85dvh] max-w-[480px] rounded-t-2xl pb-[env(safe-area-inset-bottom)]"
+        >
+          {form(
+            <>
+              <SheetHeader>
+                <SheetTitle>필터</SheetTitle>
+                <SheetDescription>고른 조건의 매물만 보여 드려요.</SheetDescription>
+              </SheetHeader>
+              <div className="overflow-y-auto px-4">{options}</div>
+              <SheetFooter className="flex-row gap-2">{actions}</SheetFooter>
+            </>,
+          )}
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }

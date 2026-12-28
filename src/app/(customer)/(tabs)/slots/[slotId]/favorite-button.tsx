@@ -9,6 +9,8 @@ import { customerJoinPath, loginPath } from '@/server/auth/paths';
 
 import { setFavorite } from '../../home/favorites/actions';
 import { FOLLOW_SAVE_FAILED, followButtonView } from '../../home/favorites/follow-rules';
+import { valueNow } from '../../home/favorites/saved-marks';
+import { rememberMark, useSavedMarks } from '../../home/favorites/use-saved-marks';
 import { AreaDevicePush } from '../../home/list/area-device-push';
 import { ConsentResult, useOptionalConsent } from '../../me/consent-switch';
 import { FAVORITE_ALERT_NOTE, FAVORITE_NEEDS_CONSENT } from '../../me/interest-area-rules';
@@ -19,12 +21,14 @@ import { FAVORITE_ALERT_NOTE, FAVORITE_NEEDS_CONSENT } from '../../me/interest-a
  * 서버에 저장한다. 글자는 늘 [팔로우]다(12/23 nnoinn). 실패하면 원래대로 돌아오고 안내를 띄운다.
  * 로그인 안 함·원장님 모드면 로그인 화면으로, 고객 계정이 없으면 약관 동의로 보내고 이 화면(매물·시간대 상세)으로 돌아온다(예약하기와 같게).
  * 팔로우했는데 관심 동네·팔로우한 샵 알림 동의가 없으면 그 순간에만 동의를 권하고, 동의하면 이 기기 푸시 알림 켜기를 보여준다(#270 3번).
- * 팔로우 저장은 동의와 상관없이 된다
+ * 팔로우 저장은 동의와 상관없이 된다.
+ * 매물 상세를 보다가 샵 프로필에서 팔로우하고 돌아와도 맞게 보이게, 이 화면을 그린 뒤에 저장한 값이 있으면 그 값을 쓴다(SHOW-48)
  */
 export function FavoriteButton({
   shopId,
   returnPath,
   favorite,
+  serverNow,
   interestAlertAgreed,
 }: {
   shopId: string;
@@ -32,11 +36,14 @@ export function FavoriteButton({
   returnPath: string;
   /** 서버가 본 지금 팔로우 여부. 고객으로 로그인하지 않았으면 false */
   favorite: boolean;
+  /** 서버가 준 "지금"(ISO). favorite을 읽은 때 */
+  serverNow: string;
   /** 관심 동네·팔로우한 샵 새 매물 알림에 동의했는지 */
   interestAlertAgreed: boolean;
 }) {
   const router = useRouter();
-  const [shown, setShown] = useOptimistic(favorite);
+  const following = valueNow(useSavedMarks(), 'follow', shopId, { on: favorite, serverNow });
+  const [shown, setShown] = useOptimistic(following);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const consent = useOptionalConsent('interest_alert', interestAlertAgreed);
@@ -62,6 +69,7 @@ export function FavoriteButton({
       try {
         const result = await setFavorite({ shopId, favorite: next });
         if (result.ok) {
+          rememberMark({ kind: 'follow', id: shopId, on: next, savedAt: result.data.savedAt });
           if (next && !consent.agreed) setAskConsent(true);
           return;
         }
