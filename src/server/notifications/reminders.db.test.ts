@@ -7,6 +7,7 @@ import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
 import {
   customers,
+  designers,
   menus,
   notifications,
   orders,
@@ -57,7 +58,17 @@ async function bookMany(
     .insert(customers)
     .values(userIds.map((userId) => ({ userId, name: '테스트 고객', nickname: '테스트 고객' })))
     .returning();
-  // 같은 서비스는 같은 시각에 하나만 올릴 수 있어서 서비스를 예약 수만큼 만든다
+  // 같은 샵의 같은 시간 예약은 서비스와 디자이너가 달라야 해서 예약 수만큼 만든다(S-110)
+  const staff = await tx
+    .insert(designers)
+    .values(
+      userIds.map((_, i) => ({
+        shopId: shop.shopId,
+        name: `디자이너 ${start} ${i}`,
+        sortOrder: i,
+      })),
+    )
+    .returning();
   const services = await tx
     .insert(menus)
     .values(
@@ -74,8 +85,12 @@ async function bookMany(
   const madeSlots = await tx
     .insert(slots)
     .values(
-      services.map((menu) =>
-        testSlot({ ...shop, menuId: menu.id }, start, end, { status: 'reserved' }),
+      services.map((menu, i) =>
+        testSlot({ ...shop, menuId: menu.id }, start, end, {
+          status: 'reserved',
+          designerName: staff[i].name,
+          designerId: staff[i].id,
+        }),
       ),
     )
     .returning();
