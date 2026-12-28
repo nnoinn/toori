@@ -1,6 +1,6 @@
 // 회원 조회 화면 표시 모양 (A-102, W18).
 
-import { SHOP_STATUSES, type ShopStatus } from '@/db/schema/shops';
+import { SHOP_STATUS_LABELS, type ShopStatus } from '@/server/shops/status';
 
 import { toDateRange, toRegionCode } from '../list-filter';
 import { type SortRule, sortValue, toListSort } from '../list-sort';
@@ -39,6 +39,9 @@ export const ACCOUNT_LABELS: Record<AccountFilter, string> = {
   withdrawn: '탈퇴',
 };
 
+/** 입점 상태 거르기. 주소 ?shop= 값 */
+export const SHOP_FILTERS = Object.keys(SHOP_STATUS_LABELS) as ShopStatus[];
+
 /** 누구를 보여 줄지: 검색어와 거르기 줄(#1075). 목록과 머리 줄 '모두 고르기'가 같은 값을 쓴다. null이면 거르지 않는다 */
 export type UserSearch = {
   query: string;
@@ -71,7 +74,7 @@ export function toUserSearch(
     query: toSearchQuery(raw.q),
     ...toDateRange(raw.from, raw.to),
     account: ACCOUNT_FILTERS.find((value) => value === raw.account) ?? null,
-    shop: (owners && SHOP_STATUSES.find((value) => value === raw.shop)) || null,
+    shop: (owners && SHOP_FILTERS.find((value) => value === raw.shop)) || null,
     region: owners ? toRegionCode(raw.region) : null,
   };
 }
@@ -125,7 +128,3 @@ export function usersHref(input: Partial<UserListParams> & { tab: UserTab }): st
 export function ownerDetailHref(ownerId: string): string {
   return `/admin/users/owners/${ownerId}`;
 }
-
-/** [번호 보기] 옆 안내(#360 4번). 표처럼 버튼이 여럿이면 표 위에 한 번만 적는다 */
-export const REVEAL_HINT =
-  '번호 보기를 누르면 가린 연락처가 보이고 운영자 열람 기록에 남아요. 화면을 떠나면 다시 가려져요.';

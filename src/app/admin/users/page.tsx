@@ -13,7 +13,6 @@ import { formatKstDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
-import { SHOP_STATUSES } from '@/db/schema/shops';
 import { SHOP_STATUS_LABELS } from '@/server/shops/status';
 
 import { selectShopRegions } from '../filter-condition';
@@ -30,6 +29,7 @@ import {
   hasUserFilter,
   keptUserValues,
   OWNER_SORT,
+  SHOP_FILTERS,
   ownerDetailHref,
   toUserParams,
   USER_TABS,
@@ -161,7 +161,7 @@ async function UserFilters({ params }: ListProps) {
         <>
           <SelectField label="입점 상태" name="shop" value={shop ?? ''}>
             <option value="">전체</option>
-            {SHOP_STATUSES.map((value) => (
+            {SHOP_FILTERS.map((value) => (
               <option key={value} value={value}>
                 {SHOP_STATUS_LABELS[value]}
               </option>
