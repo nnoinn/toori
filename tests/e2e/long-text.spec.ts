@@ -118,6 +118,11 @@ test('적을 수 있는 가장 긴 샵 이름·주소·옵션 이름이 들어�
   await picker.getByRole('radio', { name: OPTIONS[0].name }).check();
   await expect(page.getByLabel('결제 금액', { exact: true })).toContainText(OPTIONS[0].name);
   expect.soft(await overflowingBoxes(page), '예약 확인').toEqual([]);
+  // 예약자 정보 [보기]를 펴면 받는 곳(샵 이름)이 표에 들어간다
+  const bookerInfo = page.getByRole('button', { name: '보기', exact: true });
+  await bookerInfo.click();
+  await expect(bookerInfo).toHaveAttribute('aria-expanded', 'true');
+  expect.soft(await overflowingBoxes(page), '예약 확인 [보기]').toEqual([]);
 
   // 결제 결과: 결제하면 예약 내용과 샵 위치를 불러온다
   await page

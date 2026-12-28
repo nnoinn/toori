@@ -627,7 +627,8 @@ function BookerInfoConsent({
       </div>
       {open ? (
         <div className="ml-8 flex flex-col gap-2 rounded-lg border p-3 text-xs">
-          <dl className="grid grid-cols-[6rem_1fr] gap-x-2 gap-y-1">
+          {/* minmax(0,1fr): 띄어쓰기 없는 긴 샵 이름이 들어도 표가 칸보다 넓어지지 않고 줄이 바뀌게 한다(#1012) */}
+          <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-2 gap-y-1">
             {bookerInfoRows(shopName).map((row) => (
               <div key={row.label} className="contents">
                 <dt className="text-muted-foreground">{row.label}</dt>
