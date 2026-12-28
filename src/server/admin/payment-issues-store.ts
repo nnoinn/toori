@@ -13,7 +13,7 @@ import { CANCEL_REFUND_REASONS } from '@/server/refunds/refund-store';
 /**
  * 운영자 '멈춘 환불' 목록과 [다시 시도]가 다루는 환불 사유: 취소 환불(고객·합의 후·원장님 귀책), 하지 않은 옵션 돌려주기(S-111 ②, 12/10),
  * 예약 무효(A-108, 12/28 #1023). 옵션 환불은 다시 누를 사람이 없어 정리 작업이 다시 요청하는데, 계속 거절되면 운영자가 여기서 본다.
- * 환불 사유가 늘면 여기에도 넣는다. 빠지면 멈춰도 아무도 모른다
+ * 환불 사유가 늘면 여기에도 넣는다. 빠지면 멈춰도 아무도 모른다(payment-issues-store.test.ts가 알려 준다)
  */
 export const STUCK_REFUND_REASONS = [...CANCEL_REFUND_REASONS, 'option_skipped', 'void'] as const;
 
