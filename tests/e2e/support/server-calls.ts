@@ -96,6 +96,15 @@ export async function holdNextCall(page: Page, contains: string) {
   const finished = new Promise<'send' | 'cut'>((resolve) => {
     finish = resolve;
   });
+  // 붙잡은 요청이 끝났을 때. 떠난 화면이 답을 끝까지 받았는데도 브라우저가 '취소'로 알릴 때가 있어서(GitHub에서 열 번에 한 번쯤, 12/29에
+  // 답을 읽는 곳을 적어 보고 알았다) 끝났다는 신호와 취소됐다는 신호를 같이 듣는다. response.finished()는 취소되면 끝나지 않는다
+  const ended = new Promise<void>((resolve) => {
+    const end = (request: Request) => {
+      if (request === caught) resolve();
+    };
+    page.on('requestfinished', end);
+    page.on('requestfailed', end);
+  });
   await page.route('**/*', async (route) => {
     const request = route.request();
     if (caught || !isServerCall(request) || !request.postData()?.includes(contains)) {
@@ -108,14 +117,12 @@ export async function holdNextCall(page: Page, contains: string) {
   return {
     caught: () => caught !== null,
     release: async () => {
-      const answered = page.waitForResponse((response) => response.request() === caught);
       finish('send');
-      await (await answered).finished();
+      await ended;
     },
     cut: async () => {
-      const failed = page.waitForEvent('requestfailed', (request) => request === caught);
       finish('cut');
-      await failed;
+      await ended;
     },
   };
 }
