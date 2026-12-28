@@ -226,6 +226,20 @@ describe('windowCardSummary', () => {
     const halfHour = [busy('14:00', '14:30')];
     expect(earliest({ times: ['afternoon'] }, halfHour)).toEqual(at('12:00'));
     expect(earliest({ times: ['afternoon'], services: ['perm'] }, halfHour)).toEqual(at('14:30'));
+    // 서비스마다 시작이 다르면 그중 가장 빠른 것: 지수가 12~15시에 차면 지수 커트는 15시부터, 뒤에 적힌 민지 펌은 12시부터다
+    const jisuBusy = windowMenuViews({
+      window: { start: at('09:00'), end: at('21:00') },
+      menus: [
+        { ...CUT, ...JISU },
+        { ...PERM, ...MINJI },
+      ],
+      occupied: [busy('12:00', '15:00', JISU.designerId)],
+      now: at('08:00'),
+    });
+    expect(windowCardSummary(jisuBusy, { ...EMPTY_FILTERS, times: ['afternoon'] })).toMatchObject({
+      menuCount: 2,
+      earliestStart: at('12:00'),
+    });
   });
 
   it('밤 12시를 넘기는 시간대에서 오전을 고르면 다음 날 0시부터다(WINDOW-15)', () => {
