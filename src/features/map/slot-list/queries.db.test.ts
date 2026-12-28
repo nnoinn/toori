@@ -1229,6 +1229,24 @@ describeDb('홈 목록·지도 조회', () => {
     });
   });
 
+  it('빠른 시간순: 시간을 고르면 시간대는 고른 시간 안의 첫 시작으로 줄을 선다. 오전부터 열렸어도 맨 앞에 오지 않는다(WINDOW-15, #1023 서-21)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const other = await createTestShop(tx, { status: 'approved' });
+      const window = await insertWindow(tx, shop, '09:00', '18:00', [
+        { menuName: '커트', serviceType: 'cut' },
+      ]);
+      // 12~14시가 예약돼서 오후의 첫 시작은 14시다
+      await insertSlot(tx, shop, '12:00', '14:00', { windowId: window.id, status: 'reserved' });
+      const at13 = await insertSlot(tx, other, '13:00', '14:00');
+      const at15 = await insertSlot(tx, other, '15:00', '16:00');
+      const sorted = async (times: HomeFilters['times']) =>
+        ids((await page(tx, { sort: 'imminent', filters: { ...EMPTY_FILTERS, times } })).items);
+      expect(await sorted([])).toEqual([window.id, at13.id, at15.id]);
+      expect(await sorted(['afternoon'])).toEqual([at13.id, window.id, at15.id]);
+    });
+  });
+
   it('최신순: 게시 시각이 천분의 1초보다 잘게 다른 매물도 다음 쪽에서 빠지거나 겹치지 않는다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
