@@ -184,7 +184,7 @@ export async function markOptionRefunded(booking: MoneyBooking, option: BookedOp
   await withDb(async (sql) => {
     await sql`
       update reservations
-      set skipped_option_ids = ${sql.array([option.id])}, skipped_options_amount = ${option.amount}
+      set skipped_option_ids = array[${option.id}]::text[], skipped_options_amount = ${option.amount}
       where id = ${booking.id}`;
     await sql`
       insert into refunds (order_id, reservation_id, reason, status, penalty_rate, refund_amount,

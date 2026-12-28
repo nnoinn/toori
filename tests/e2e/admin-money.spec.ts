@@ -411,7 +411,7 @@ test.describe('결제·환불 확인의 [다시 시도](81번)', () => {
       reason: PG_REASON.customerCancel,
     });
 
-    await retry(page, booking, '포트원 환불을 확인하고 취소를 끝냈어요.');
+    await retry(page, booking, '포트원 환불을 확인하고 취소를 끝냈어요');
     expect(await refundedByPortOne(booking), '돈은 한 번만 돌아간다').toEqual([
       { amount: refundAmount, reason: PG_REASON.customerCancel },
     ]);
