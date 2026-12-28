@@ -5,6 +5,7 @@ import { OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
 
 import {
   OWNER_OPTION_REFUND_TEXTS,
+  ownerOptionRefundDueText,
   optionRefundAnswer,
   optionRefundAnswerSummary,
   optionRefundCardMode,
@@ -35,6 +36,23 @@ describe('방문 완료 창에서 손님 신청에 같이 답하기 (S-111 ③)'
       ],
     };
     expect(pendingRequestOptionIds(request, options)).toEqual(['long', 'scalp']);
+  });
+
+  it('신청한 옵션 중 이미 답이 있는 것은 다시 풀지 않는다', () => {
+    const request = {
+      status: 'pending' as const,
+      options: [
+        { id: 'long', name: '어깨 아래 기장', amount: 5000, result: 'rejected' as const },
+        { id: 'scalp', name: '두피 케어', amount: 7000, result: null },
+      ],
+    };
+    expect(pendingRequestOptionIds(request, options)).toEqual(['scalp']);
+  });
+
+  it('언제까지 답해야 하는지와, 답이 없으면 어떻게 되는지 알려 준다', () => {
+    expect(ownerOptionRefundDueText('2026-12-28T06:00:00.000Z')).toBe(
+      `12/28(월) 15:00까지 답해 주세요. 답이 없으면 ${SITE_NAME}가 확인해요.`,
+    );
   });
 
   it('신청이 없거나 이미 답했거나 운영자 확인·닫힘이면 아무것도 풀지 않는다', () => {

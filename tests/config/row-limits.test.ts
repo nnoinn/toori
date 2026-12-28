@@ -43,6 +43,7 @@ const CONTINUED: readonly Row[] = [
     '5분 뒤 이어서 운영자에게 넘긴다',
   ],
   ['src/server/shops/business-doc-wait-retry-store.ts', 'limit', '10분 뒤 이어서 한다'],
+  ['src/server/slot-windows/store.ts', 'input.limit', '그 자리에서 이어서 끝까지 읽는다'],
   ['src/server/visits/auto-visit-store.ts', 'input.limit', '5분 뒤 이어서 방문으로 처리한다'],
   ['src/server/visits/auto-visit-store.ts', 'limit', '5분 뒤 이어서 묻는다'],
 ];
@@ -92,8 +93,6 @@ const ENOUGH: readonly Row[] = [
 const TO_FIX: readonly Row[] = [
   // 서버와 운영자 화면(강규민, #1023)
   ['src/server/notifications/digest-store.ts', 'input.limit', '서-18'],
-  ['src/server/slot-windows/store.ts', 'input.limit', '서-19'],
-  ['src/app/admin/users/queries.ts', 'RECENT_RESERVATIONS', '운-1'],
 ];
 
 /** `.limit(…)`과 같은 줄기에 `.offset(…)`이 있으면 쪽 번호다 */

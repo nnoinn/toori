@@ -1,6 +1,7 @@
 // PR 스크린샷: Claude가 화면을 찍어 PR 댓글로 올린다. 내 컴퓨터의 개발 서버(localhost)에서만 쓴다.
 //   찍기:   npm run screenshot -- capture --as owner-a /owner /owner/slots/new
 //           npm run screenshot -- capture --email <내 로그인 이메일> --mode owner /owner
+//   고치기 전: npm run screenshot -- capture --before --as owner-a /owner   (이름이 -before로 끝난다. 고친 후 사진과 같이 올리면 나란히 놓인다)
 //   올리기: npm run screenshot -- upload --pr 185 <사진 파일>...  (찍은 파일, 사용자가 대화창에 붙여 넣은 사진. PR 댓글로 올라간다)
 //   주소만: npm run screenshot -- links --pr 185 <사진 파일>...   (댓글 없이 올리고 주소만 알려 준다. 글 안에 설명과 같이 넣을 때)
 // 사진은 GitHub 릴리스(보관함)에 올라간다. 하나에 1,000장까지라 꽉 차면 다음 보관함을 저절로 만든다(scripts/screenshot-store.mjs).
@@ -16,7 +17,13 @@ import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright-core';
 
-import { isStoreFull, latestStore, nextStore } from './screenshot-store.mjs';
+import {
+  BEFORE_SUFFIX,
+  imagesMarkdown,
+  isStoreFull,
+  latestStore,
+  nextStore,
+} from './screenshot-store.mjs';
 
 const BASE_URL = 'http://localhost:3000';
 const SEED_EMAIL_DOMAIN = 'seed.test';
@@ -83,12 +90,15 @@ function screenPath(arg) {
   return path.startsWith('/') ? path : `/${path}`;
 }
 
-function fileName(path) {
+function fileName(path, before) {
   const slug = path.replace(/^\//, '').replace(/[^a-zA-Z0-9]+/g, '-') || 'home';
-  return `${slug.slice(0, 60)}.png`;
+  return `${slug.slice(0, 60)}${before ? BEFORE_SUFFIX : ''}.png`;
 }
 
-async function capture(args) {
+async function capture(input) {
+  // --before는 값이 없는 표시라 먼저 뺀다(뒤의 화면 주소를 값으로 읽지 않게)
+  const before = input.includes('--before');
+  const args = input.filter((arg) => arg !== '--before');
   const key = flag(args, '--as');
   const email = key ? `${key}@${SEED_EMAIL_DOMAIN}` : flag(args, '--email');
   // 시드 계정 이름으로 모드를 고른다. 운영자 화면은 운영자 모드여야 열린다(#372, admin-a → admin)
@@ -116,7 +126,7 @@ async function capture(args) {
       await page.waitForLoadState('networkidle', { timeout: LOAD_TIMEOUT_MS }).catch(() => {});
       // 개발 서버의 N 표시는 실제 화면에 없다
       await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
-      const file = join(OUT_DIR, fileName(path));
+      const file = join(OUT_DIR, fileName(path, before));
       await page.screenshot({ path: file, fullPage: true });
       console.log(`${path} → ${page.url().replace(BASE_URL, '')} → ${file}`);
     }
@@ -174,9 +184,9 @@ function storeImages(args, command) {
       createStore(store);
       gh(['release', 'upload', store, named, '--clobber']);
     }
-    return `![${name}](${DOWNLOAD_URL}/${store}/${name})`;
+    return { file, markdown: `![${name}](${DOWNLOAD_URL}/${store}/${name})` };
   });
-  return { pr, markdown: images.join('\n') };
+  return { pr, markdown: imagesMarkdown(images) };
 }
 
 function upload(args) {

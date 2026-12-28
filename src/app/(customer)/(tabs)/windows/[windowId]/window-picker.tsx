@@ -11,7 +11,7 @@ import { Price } from '@/components/ui/price';
 import { SlotBadges } from '@/components/ui/slot-badge';
 import { DesignerNameButton } from '@/features/designer-profile/designer-name-button';
 import type { DesignerProfile } from '@/features/designer-profile/types';
-import { startEndText, windowRangeText } from '@/features/map/slot-list/window-range';
+import { startEndText, windowRangeParts } from '@/features/map/slot-list/window-range';
 import { useServerClock } from '@/lib/server-clock';
 import { formatKst, formatKstTime } from '@/lib/time';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
@@ -175,6 +175,7 @@ export function WindowPicker({
     setError(message);
   }
 
+  const range = windowRangeParts(window.startAt, window.endAt);
   const reserveBlock = (
     <ReserveBlock
       hint={hint}
@@ -195,7 +196,10 @@ export function WindowPicker({
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 flex-col gap-1.5">
               <p className="text-sm text-muted-foreground">{window.shop.name}</p>
-              <h1 className="text-xl font-bold">{windowRangeText(window.startAt, window.endAt)}</h1>
+              {/* 폰에서 두 줄이 되면 시각을 통째로 아랫줄에 둔다. 사파리 27은 "08:" / "30"처럼 시각 가운데에서도 줄을 바꾼다 */}
+              <h1 className="text-xl font-bold">
+                {range.date} <span className="inline-block">{range.time}</span>
+              </h1>
             </div>
             {action}
           </div>

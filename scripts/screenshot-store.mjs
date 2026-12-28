@@ -1,6 +1,8 @@
-// PR 사진 보관함(GitHub 릴리스)의 이름 규칙. scripts/pr-screenshot.mjs가 쓴다.
+// PR 사진 보관함(GitHub 릴리스)의 이름 규칙과, 올린 사진을 글에 놓는 법. scripts/pr-screenshot.mjs가 쓴다.
 // GitHub는 릴리스 하나에 파일을 1,000개까지만 받는다. 꽉 차면 다음 번호의 보관함을 만들어 이어서 올린다(12/25, #1043):
 // pr-screenshots → pr-screenshots-2 → pr-screenshots-3. 예전 보관함은 지우지 않는다. 지우면 예전 PR의 사진이 깨진다.
+
+import { basename, extname } from 'node:path';
 
 const BASE_TAG = 'pr-screenshots';
 const STORE_TAG = /^pr-screenshots(?:-(\d+))?$/;
@@ -43,4 +45,29 @@ export function nextStore(tag) {
  */
 export function isStoreFull(message) {
   return /file_count limited/i.test(message);
+}
+
+/** 고치기 전 사진의 이름 끝(capture --before가 붙인다) */
+export const BEFORE_SUFFIX = '-before';
+
+/**
+ * 올린 사진을 글에 넣을 마크다운으로 바꾼다. 이름이 짝인 사진(owner-before.png와 owner.png)은 고치기 전과 고친 후를 나란히 놓는다
+ * @param {{ file: string; markdown: string }[]} images 올린 순서
+ * @returns {string}
+ */
+export function imagesMarkdown(images) {
+  /** @param {string} file */
+  const nameOf = (file) => basename(file, extname(file));
+  const byName = new Map(images.map((image) => [nameOf(image.file), image]));
+  const blocks = images.flatMap((image) => {
+    const name = nameOf(image.file);
+    // 고친 후 사진은 고치기 전 사진 옆에 놓는다
+    if (byName.has(`${name}${BEFORE_SUFFIX}`)) return [];
+    const after = name.endsWith(BEFORE_SUFFIX)
+      ? byName.get(name.slice(0, -BEFORE_SUFFIX.length))
+      : undefined;
+    if (!after) return [image.markdown];
+    return [`| 고치기 전 | 고친 후 |\n| --- | --- |\n| ${image.markdown} | ${after.markdown} |`];
+  });
+  return blocks.join('\n\n');
 }

@@ -132,3 +132,22 @@ test('로그인하지 않아도 띠와 본문이 보이고, 로그인 화면에�
     await expect(page.getByRole('article'), id).toHaveCount(0);
   }
 });
+
+test('공지 띠가 떠 있어도 PC 필터 창의 맨 아래 [매물 N개 보기]가 화면 안에 다 보인다', async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, '폰의 필터는 아래에서 올라오는 창이라 띠와 상관없다');
+  await insertNotice('all', TITLE);
+  // 작은 노트북(1366×768)에서 브라우저 위쪽 줄을 뺀 크기. 필터 창이 화면보다 길어서 가운데만 내려 본다
+  await page.setViewportSize({ width: 1366, height: 650 });
+  for (const path of ['/home/list?region=41273', '/home/map?region=41273']) {
+    await page.goto(path);
+    await expect(noticeBanner(page), path).toBeVisible();
+    await page.getByRole('button', { name: '필터', exact: true }).click();
+    const filter = page.getByRole('dialog', { name: '필터' });
+    await expect(filter.getByRole('button', { name: /^매물 (\d+개 )?보기$/ }), path).toBeInViewport(
+      { ratio: 1 },
+    );
+  }
+});

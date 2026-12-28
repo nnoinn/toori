@@ -176,7 +176,8 @@ function CellsCard({ cells, now }: { cells: AdminWindowDetail['cells']; now: Dat
               <li key={cell.slotId} className="flex flex-col gap-1 py-2">
                 <p className="flex flex-wrap items-center gap-2">
                   <Link href={slotDetailHref(cell.slotId)} className="font-medium hover:underline">
-                    {formatKstTime(cell.startAt)}~{formatKstTime(cell.endAt)} {cell.menuName}
+                    {formatKstTime(cell.startAt)}~{formatEndTime(cell.startAt, cell.endAt)}{' '}
+                    {cell.menuName}
                   </Link>
                   <Badge variant={SLOT_STATUS_BADGES[getSlotStatus(cell, now)]}>
                     {SLOT_STATUS_LABELS[getSlotStatus(cell, now)]}
