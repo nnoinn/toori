@@ -27,7 +27,7 @@
 | UI | Tailwind CSS 4 + shadcn/ui(Radix, nova 스타일) + lucide 아이콘 | 확정 | 공통 컴포넌트는 `src/components/ui/`. 부품 추가는 `npx shadcn@4.21.4 add 이름`(누구나 추가할 수 있고, PR에 적는다). 색·글꼴은 `src/app/globals.css`의 이름만 쓴다. 라이트 모드만 |
 | 입력 검증 | zod 4 | 확정 | 서버에서 모든 입력을 검증 |
 | 테스트 | Vitest 5(계산·정책), Stryker(돌연변이 테스트), Playwright(화면 흐름) | Vitest·Stryker 확정(Stryker 11/12), Playwright 나중 | Vitest는 코드 옆 `*.test.ts`. Stryker는 `stryker.config.mjs`의 핵심 규칙 파일을 매주 GitHub Actions에서 돌린다(`docs/test-scenarios.md`). Playwright는 시연 시나리오 테스트 때 넣는다 |
-| 자동 검사 | ESLint, Prettier, 타입 검사, GitHub Actions | 확정 | PR마다, 그리고 main에 머지될 때마다 `.github/workflows/ci.yml`이 코드 모양·린트·타입·테스트·빌드를 검사한다. main 검사가 실패하면 "main 검사 실패" Issue가 열려 nnoinn에게 알리고, 다음 main 검사가 통과하면 저절로 닫힌다(11/13) |
+| 자동 검사 | ESLint, Prettier, 타입 검사, GitHub Actions | 확정 | PR마다, 그리고 main에 머지될 때마다 `.github/workflows/ci.yml`이 코드 모양·린트·타입·테스트·빌드를 검사한다. main의 검사(CI)나 브라우저 테스트(E2E)가 실패하면 "main 검사 실패: CI" 같은 Issue가 열려 nnoinn에게 알리고, 다음 main 검사가 통과하면 저절로 닫힌다(11/13, E2E는 12/27부터. `.github/workflows/main-alert.yml`) |
 | 운영 | Sentry(에러), PostHog(사용자 분석) | 나중 | |
 
 ---
@@ -524,6 +524,10 @@
 - 찍기: `npm run screenshot -- capture --as owner-a /owner /owner/slots/new`. `--as`는 시드 계정이라 가짜 데이터만 보인다(`owner-a`, `customer-a`, 디자이너 `designer-jisu`, 매니저 `manager-m` 등. `/dev/login`의 이름과 같다). 운영자 화면은 시드 운영자 `--as admin-a`로 찍는다(11/14, 개발 DB에만 있는 운영자 권한 계정. 개발 DB에 없으면 `npm run db:seed -- --admin-only`로 그것만 만든다)
 - 내 시나리오 데이터가 필요하면: `npm run screenshot -- capture --email <내 로그인 이메일> --mode owner /owner`. 이메일이 화면에 보일 수 있으니 사진을 꼭 확인한다
 - 확인: 레포가 공개다. Claude가 사진을 직접 열어 진짜 이메일·전화번호·계좌번호가 없는지 본다. 있으면 올리지 않는다
+- 고치기 전과 고친 후(12/27 nnoinn): 이미 있던 화면을 고칠 때는 코드를 고치기 전에 `npm run screenshot -- capture --before --as owner-a /owner`로 먼저 찍는다. 이름이 `-before`로 끝난다. 고친 뒤 같은 주소를 `--before` 없이 찍어 두 파일을 같이 올리면 저절로 나란히 놓인다
+  - 이미 고쳤으면 커밋한 뒤 `git switch main`으로 잠깐 옮겨 찍고 `git switch -`로 돌아온다
+  - 직접 찍은 사진도 파일 이름을 `owner-before.png`와 `owner.png`처럼 지으면 나란히 놓인다
+  - 새로 만든 화면은 비교할 것이 없으니 고친 후만 올린다
 - 올리기: `npm run screenshot -- upload --pr <번호> <찍은 파일>...`. 사진이 PR 댓글로 올라간다
 - 주소만 받기: `npm run screenshot -- links --pr <번호> <찍은 파일>...`. 댓글을 달지 않고 올린 사진의 주소를 알려 준다. 설명과 함께 글 안에 넣을 때 쓴다
 - 사진 보관함: 사진은 GitHub 릴리스에 올라간다. 릴리스 하나에 1,000장까지만 들어가서, 꽉 차면 두 명령이 다음 보관함(`pr-screenshots-2`, `pr-screenshots-3` …)을 저절로 만든다(12/25, #1043). 그래서 `gh release upload`로 직접 올리지 않는다. 예전 보관함은 지우지 않는다(예전 PR의 사진이 깨진다). 잘못 올렸으면 `gh release delete-asset <보관함> <파일 이름>`으로 지운다. 보관함 이름은 사진 주소에 있다
@@ -585,7 +589,7 @@ GitHub가 레포에 올라온 글에서 API 키나 비밀번호처럼 생긴 것
 
 | 달라지는 것 | 비공개로 바꾸면 | 할 일 |
 | --- | --- | --- |
-| GitHub 자동 검사 시간 | 공개는 무료다. 비공개는 GitHub Pro에 매달 18달러어치(리눅스 3,000분)가 들어 있고, 넘으면 1분에 0.006달러다. 결제 수단을 넣지 않으면 검사가 멈춘다 | 12/17~12/23 한 주에 약 6,000분을 썼다(`check` 2,100, `e2e` 3,000, 팀 확인 대기 목록 900). 이대로면 한 달에 약 137달러가 더 든다. 개발이 줄어든 뒤에 바꾸고, 그 전에 다시 재서 줄일 것(예: 확인 대기 목록을 한 시간마다 돌리지 않기)을 정한다 |
+| GitHub 자동 검사 시간 | 공개는 무료다. 비공개는 GitHub Pro에 매달 18달러어치(리눅스 3,000분)가 들어 있고, 넘으면 1분에 0.006달러다. 결제 수단을 넣지 않으면 검사가 멈춘다 | 12/17~12/23 한 주에 약 6,000분을 썼다(`check` 2,100, `e2e` 3,000, 팀 확인 대기 목록 900). 이대로면 한 달에 약 137달러가 더 든다. 12/27부터 E2E를 넷으로 나눠 동시에 돌려서 기다리는 시간은 14분에서 7분으로 줄었지만, 쓰는 시간은 한 번에 14분에서 22분으로 늘었다(비공개로 바꾸면 나누는 수도 다시 정한다). 개발이 줄어든 뒤에 바꾸고, 그 전에 다시 재서 줄일 것(예: 확인 대기 목록을 한 시간마다 돌리지 않기)을 정한다 |
 | Vercel 배포 | Pro가 필요하고(한 달 20달러, 한 명 포함), 커밋한 사람마다 유료 자리가 있어야 한다(한 명에 20달러). 스쿼시 머지한 커밋도 PR을 만든 팀원이 커밋한 사람으로 남는다 | 네 명 모두 커밋하면 한 달 80달러다. 그때 커밋할 사람 수로 정한다. Pro는 하루 배포가 6,000번까지라 배포 횟수 걱정은 없어진다 |
 | 비밀 키 검사와 푸시 막기 | 쓸 수 없다. 비공개 레포에서는 GitHub Team 이상 플랜에서 따로 사야 한다 | 무료 검사 도구를 우리 자동 검사에 넣는다(10단계 보안 점검 ⑤). 브리핑의 비밀 키 알림도 그때 뺀다 |
 | 릴리스의 사진(PR 사진, 이용 매뉴얼) | 로그인하지 않으면 보이지 않는다 | 이용 매뉴얼 사진을 둘 곳을 옮긴다(위 '이용 매뉴얼') |
