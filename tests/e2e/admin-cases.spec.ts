@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { signInAs, withDb } from './support/seed';
 
 // 이의제기·신고·문의를 한 화면으로(#1075 ④, OPS-49): 홈 카드에서 탭으로 가고, 탭을 옮겨도 검색어와 왼쪽 메뉴 표시가 남는다.
+// 문의를 유형과 보낸 사람으로 걸렀다가 거르기만 지운다(OPS-53).
 // 수를 세는 법은 src/app/admin/cases/queries.db.test.ts가 본다
 const TITLE = '이의제기·신고·문의';
 const OWNER_EMAIL = 'owner-b@seed.test';
@@ -53,6 +54,25 @@ test('운영자가 홈 카드에서 문의 탭을 열고, 탭을 옮겨도 검�
     await main.getByRole('button', { name: '검색', exact: true }).click();
     await expect(main.getByText('찾은 1건')).toBeVisible();
     await expect(tabs.getByRole('link', { name: `문의 ${open}`, exact: true })).toBeVisible();
+
+    // 거르기를 고르면 검색어와 모두 맞는 것만 나오고, 거르기만 지울 수 있다(OPS-53). 탭의 수는 그대로다
+    const sender = main.getByLabel('보낸 사람');
+    const category = main.getByLabel('유형');
+    const view = main.getByRole('button', { name: '보기', exact: true });
+    await sender.selectOption({ label: '원장님·매니저·디자이너' });
+    await view.click();
+    await expect(main.getByRole('link', { name: '거르기 지우기' })).toBeVisible();
+    await expect(main.getByText('찾은 1건')).toBeVisible();
+    await category.selectOption({ label: '오류 신고' });
+    await view.click();
+    await expect(main.getByText(`'${key}'에 맞는 문의가 없어요`)).toBeVisible();
+    await expect(sender.locator('option:checked')).toHaveText('원장님·매니저·디자이너');
+    await expect(tabs.getByRole('link', { name: `문의 ${open}`, exact: true })).toBeVisible();
+    await main.getByRole('link', { name: '거르기 지우기' }).click();
+    await expect(main.getByText('찾은 1건')).toBeVisible();
+    await expect(category).toHaveValue('');
+    await expect(sender).toHaveValue('');
+    await expect(search('문의 검색')).toHaveValue(key);
 
     // 탭을 옮겨도 검색어가 남고 왼쪽 메뉴는 계속 켜져 있다
     for (const [tab, box, path, empty] of [
