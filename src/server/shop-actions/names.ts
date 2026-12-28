@@ -14,10 +14,13 @@ export const SHOP_ACTION_TARGETS = {
   'window.close': 'slot_window',
   // 부분 마감(S-210)은 여러 매물·시간대를 한 번에 막아서 샵을 대상으로 한 줄만 남긴다
   'shop.partial_close': 'shop',
-  // 방문·노쇼 처리(뺀 옵션 포함), 옵션 환불 신청에 답하기, 원장님 사정 취소 뒤 [다시 열기]
+  // 방문·노쇼 처리(뺀 옵션 포함), 옵션 환불 신청에 답하기, 원장님 사정 취소 뒤 [다시 열기].
+  // 취소 두 가지는 누른 때 남긴다. 환불이 거절되거나 손님이 동의하지 않으면 예약은 그대로이고 기록만 남는다
   'reservation.visit': 'reservation',
   'reservation.option_refund': 'reservation',
   'reservation.reopen': 'reservation',
+  'reservation.owner_fault_cancel': 'reservation',
+  'reservation.agreed_cancel_request': 'reservation',
   'menu.create': 'menu',
   'menu.update': 'menu',
   'menu.hide': 'menu',
@@ -28,6 +31,8 @@ export const SHOP_ACTION_TARGETS = {
   'designer.show': 'designer',
   // 샵 정보·영업시간·사진·링크·사업자 정보. 무엇을 바꿨는지는 detail에 칸 이름만 적는다
   'shop.update': 'shop',
+  // 업종 바꾸기(AIREVIEW-13). 입점 심사가 처음 신청인지 다시 심사인지를 이 기록으로 가른다(src/server/shops/category-review.ts)
+  'shop.category_change': 'shop',
   'member.invite': 'shop_invite',
   'member.invite_cancel': 'shop_invite',
   'member.manager': 'shop_member',

@@ -46,10 +46,19 @@ describe('화면 안내 규칙', () => {
     ]);
   });
 
-  it('같은 시각이면 id 큰 것이 먼저다', () => {
-    expect(
-      pickToastItems([item('x1', 5), item('x2', 5)], new Set(), SERVER_NOW).map((it) => it.id),
-    ).toEqual(['x2', 'x1']);
+  it('같은 시각이면 받은 차례와 상관없이 id 큰 것이 먼저다', () => {
+    const [x1, x2, x3] = [item('x1', 5), item('x2', 5), item('x3', 5)];
+    for (const items of [
+      [x1, x2, x3],
+      [x3, x2, x1],
+      [x2, x3, x1],
+    ]) {
+      expect(pickToastItems(items, new Set(), SERVER_NOW).map((it) => it.id)).toEqual([
+        'x3',
+        'x2',
+        'x1',
+      ]);
+    }
   });
 
   it('받은 알림은 띄우지 않은 것도 기억해서 다음 확인 때 다시 띄우지 않는다. 오래된 기억부터 버린다', () => {
@@ -69,6 +78,11 @@ describe('화면 안내 규칙', () => {
     expect(parseSeen('나쁜 값')).toEqual([]);
     expect(parseSeen('{"a":1}')).toEqual([]);
     expect(parseSeen('["a", 2, "b"]')).toEqual(['a', 'b']);
+  });
+
+  it('기억해 둔 값이 너무 길면 최근 것만 남긴다', () => {
+    const many = Array.from({ length: TOAST_SEEN_LIMIT + 2 }, (_, i) => `id-${i}`);
+    expect(parseSeen(JSON.stringify(many))).toEqual(many.slice(2));
   });
 });
 
@@ -95,6 +109,7 @@ describe('pushToastAction: 서비스 워커의 새 알림 메시지 (#371)', () 
   it('새 알림 메시지가 아니면 아무것도 하지 않는다(ignore)', () => {
     expect(pushToastAction({ ...message, type: 'other' }, watching)).toBe('ignore');
     expect(pushToastAction(null, watching)).toBe('ignore');
+    expect(pushToastAction(undefined, watching)).toBe('ignore');
     expect(pushToastAction('toori:push-toast', watching)).toBe('ignore');
   });
 
@@ -104,6 +119,7 @@ describe('pushToastAction: 서비스 워커의 새 알림 메시지 (#371)', () 
     expect(pushToastId({ ...message, id: '' })).toBeNull();
     expect(pushToastId({ ...message, id: 3 })).toBeNull();
     expect(pushToastId(null)).toBeNull();
+    expect(pushToastId(undefined)).toBeNull();
   });
 });
 

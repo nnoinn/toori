@@ -519,6 +519,12 @@ describe('처리 개수', () => {
         ['방문 자동 처리', ok('처리할 차례 2건'), ok('방문 완료로 처리 2건')],
       ),
     );
+    // '결제만 멈춤' 중에 시간대 칸을 닫지 못한 결제 정리(OPS-53)
+    expect(
+      summaryView('payments-sweep', { paused: true, windowHolds: { stepError: 'Error: boom' } }),
+    ).toEqual(
+      lines(['서비스 점검', ok('주문·취소 정리를 쉬었어요')], ['시간대 칸', bad('하지 못함')]),
+    );
   });
 
   it('탈퇴 30일 지우기: 전에 못 지운 파일을 다시 지운 수를 보여 주고, 그 목록을 읽지 못하면 빨갛게 보인다', () => {
@@ -670,6 +676,12 @@ describe('실패 이유 칸', () => {
         error: 'CronStepsError',
       }),
     ).toEqual(['주간 매물 권유: Error: boom']);
+    expect(
+      failureReasons('payments-sweep', {
+        summary: { cancels: { stepError: 'Error: boom' }, orders: { checked: 1 }, windowHolds: 0 },
+        error: 'CronStepsError',
+      }),
+    ).toEqual(['진행 중 취소·무효: Error: boom']);
   });
 
   it('작업 전체가 실패했으면 기록된 이유 그대로, 실패가 아니면 비운다', () => {

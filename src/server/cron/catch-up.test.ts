@@ -72,7 +72,7 @@ describe('catchUpPausedJob', () => {
     expect(state.recorded).toEqual([{ db: 'db', job, now: NOW }]);
   });
 
-  it('정산 묶기가 그 지급일에 시간이 모자라 남긴 샵이 있으면 마지막으로 본 샵 다음부터 묶는다. 알림보다 먼저다(SETTLE-21)', async () => {
+  it('정산 묶기가 그 지급일에 시간이 모자라 남긴 샵이 있으면 마지막으로 본 샵 다음부터 묶는다. 알림보다 먼저다(SETTLE-22)', async () => {
     // 지급일(목요일) 새벽
     const thursday = new Date('2026-12-17T00:35:00+09:00');
     const summary = { status: 'done', payoutDate: '2026-12-17', left: 13, lastShopId: 's-9' };

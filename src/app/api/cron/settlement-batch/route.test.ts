@@ -71,7 +71,7 @@ describe('POST /api/cron/settlement-batch', () => {
   });
 });
 
-describe('쓸 수 있는 시간 (SETTLE-21)', () => {
+describe('쓸 수 있는 시간 (SETTLE-22)', () => {
   const canStartShop = () => state.batch.mock.lastCall![1].hasTime();
 
   beforeEach(() => vi.useFakeTimers());

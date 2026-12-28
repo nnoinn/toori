@@ -11,7 +11,7 @@ import { Price } from '@/components/ui/price';
 import { SlotBadges } from '@/components/ui/slot-badge';
 import { DesignerNameButton } from '@/features/designer-profile/designer-name-button';
 import type { DesignerProfile } from '@/features/designer-profile/types';
-import { startEndText, windowRangeText } from '@/features/map/slot-list/window-range';
+import { startEndText, windowRangeParts } from '@/features/map/slot-list/window-range';
 import { useServerClock } from '@/lib/server-clock';
 import { formatKst, formatKstTime } from '@/lib/time';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
@@ -21,14 +21,17 @@ import { holdWindowSlot } from '@/server/slot-windows/actions';
 import { NO_RESTORE } from '../../../no-restore';
 import { StartCountdown } from '../../../start-countdown';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
+import { HoldWatcher } from '../../hold-watcher';
 
 import { MenuName } from '@/components/ui/menu-name';
 import { useRefresh } from '@/components/ui/use-refresh';
 import { formatDuration } from '@/lib/format';
+import { ok } from '@/lib/result';
 import { RefundPolicyDetails } from '@/features/slot-detail/detail-parts';
 import { EXTRA_OPTIONS_HINT } from '../../slots/[slotId]/extra-options';
 import { ExtraOptionsList } from '@/features/slot-detail/extra-options-list';
 import { checkoutPath } from '../../slots/[slotId]/reserve-button';
+import { checkWindowHolds } from './actions';
 import {
   closedPickNotice,
   firstOpenMenuId,
@@ -53,6 +56,7 @@ type Pick = { menuId: string | null; startAt: string | null };
  * 다른 고객이 먼저 그 시각을 골랐으면(TIME_TAKEN) 화면을 다시 불러와 남은 시각을 보여준다.
  * 다른 매물을 결제 중이면 한 시술 매물처럼 그 매물을 적은 고르는 창을 띄운다(12/6 nnoinn).
  * 화면을 열어 둔 사이 시작 20분 전이 지난 시각은 빠지고, 6시간 안으로 들어온 시각에는 '환불 불가'가 붙는다(손 점검 30번).
+ * 다른 손님이 결제 중이라 빠져 있던 시각은 결제하지 않고 풀리면 저절로 다시 보인다(#1012).
  * PC 오른쪽 상자와 폰 아래 고정 예약 바가 같은 고른 값을 쓴다
  */
 export function WindowPicker({
@@ -60,6 +64,7 @@ export function WindowPicker({
   designers = [],
   action,
   holdPauseLabel,
+  payingSlotIds = [],
 }: {
   window: SlotWindowDetail;
   /** 샵의 보이는 디자이너(C-312). 묶음 제목이 보이는 디자이너면 작은 사진과 함께 누르면 프로필 창이 열린다 */
@@ -68,6 +73,8 @@ export function WindowPicker({
   action?: React.ReactNode;
   /** 서비스 점검으로 새 홀딩을 막는 동안 [예약하기] 자리에 보일 문구(A-117, #919). 막지 않으면 null */
   holdPauseLabel: string | null;
+  /** 이 화면을 그릴 때 다른 손님이 결제 중이라 시각이 빠져 있는 매물. 풀렸는지 이 매물들만 본다 */
+  payingSlotIds?: string[];
 }) {
   const router = useRouter();
   const refresh = useRefresh();
@@ -168,6 +175,7 @@ export function WindowPicker({
     setError(message);
   }
 
+  const range = windowRangeParts(window.startAt, window.endAt);
   const reserveBlock = (
     <ReserveBlock
       hint={hint}
@@ -188,7 +196,10 @@ export function WindowPicker({
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 flex-col gap-1.5">
               <p className="text-sm text-muted-foreground">{window.shop.name}</p>
-              <h1 className="text-xl font-bold">{windowRangeText(window.startAt, window.endAt)}</h1>
+              {/* 폰에서 두 줄이 되면 시각을 통째로 아랫줄에 둔다. 사파리 27은 "08:" / "30"처럼 시각 가운데에서도 줄을 바꾼다 */}
+              <h1 className="text-xl font-bold">
+                {range.date} <span className="inline-block">{range.time}</span>
+              </h1>
             </div>
             {action}
           </div>
@@ -371,6 +382,19 @@ export function WindowPicker({
         {reserveBlock}
       </div>
       <HoldSwitchDialog state={holdSwitch} />
+      {payingSlotIds.length > 0 ? (
+        // 결제 중인 매물이 바뀌면(key) 처음부터 다시 본다. 지난 실패 문구("그 시간은 방금 찼어요")는 시각이 다시 보이기 전에 지운다
+        <HoldWatcher
+          key={payingSlotIds.join()}
+          // 확인하지 못하면(연결이 끊김) 아직 결제 중인 것으로 보고 화면을 그대로 둔다. 다음 차례에 다시 묻는다
+          ask={() =>
+            checkWindowHolds({ windowId: window.windowId, payingSlotIds }).catch(() =>
+              ok('waiting' as const),
+            )
+          }
+          onChanged={() => setError(null)}
+        />
+      ) : null}
     </>
   );
 }

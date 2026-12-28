@@ -1,5 +1,5 @@
 // 전체 점검(A-117, #881) 때문에 쉰 예약 작업을 실행 기록(cron_runs)에서 알아보고, 끝난 뒤 언제 다시 돌릴지 정하는 규칙. 계산만 한다.
-// 새 매물 알림·주간 권유·정산 묶기가 시간이 모자라 남긴 것을 이어서 할지도 여기서 정한다(NOTI-28·NOTI-30·SETTLE-21, #1023 서-18·서-20).
+// 새 매물 알림·주간 권유·정산 묶기가 시간이 모자라 남긴 것을 이어서 할지도 여기서 정한다(NOTI-28·NOTI-30·SETTLE-22, #1023 서-18·서-20).
 
 import { weekStartOf } from '@/features/weekly-suggest/weekly-suggest';
 import { kstDateKey } from '@/lib/time';

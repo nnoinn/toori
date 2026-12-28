@@ -400,7 +400,7 @@ describeDb('목요일 정산 묶기 (실제 DB)', () => {
     });
   });
 
-  it('시간이 다 되면 다음 샵을 시작하지 않고 남은 샵 수와 마지막으로 본 샵을 적는다. 그 샵 다음부터 이어서 묶으면 모든 샵이 같은 지급일로 한 번씩 묶인다(SETTLE-21)', async () => {
+  it('시간이 다 되면 다음 샵을 시작하지 않고 남은 샵 수와 마지막으로 본 샵을 적는다. 그 샵 다음부터 이어서 묶으면 모든 샵이 같은 지급일로 한 번씩 묶인다(SETTLE-22)', async () => {
     await withRollback(async (tx) => {
       const db = tx as unknown as Db;
       const ids = await earlyShops(tx, 5);
@@ -453,7 +453,7 @@ describeDb('목요일 정산 묶기 (실제 DB)', () => {
     });
   });
 
-  it('한 샵을 묶다 실패하면 나머지는 묶고, 이어서 할 때는 그 샵을 되풀이하지 않는다. 다음 날 새벽에 처음부터 다시 볼 때 묶는다(SETTLE-21)', async () => {
+  it('한 샵을 묶다 실패하면 나머지는 묶고, 이어서 할 때는 그 샵을 되풀이하지 않는다. 다음 날 새벽에 처음부터 다시 볼 때 묶는다(SETTLE-22)', async () => {
     await withRollback(async (tx) => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const ids = await earlyShops(tx, 3);

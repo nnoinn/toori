@@ -22,6 +22,8 @@ export const SHOP_REVIEW_ISSUE_CODES = [
   'opened_on_mismatch',
   'address_mismatch',
   'category_not_allowed',
+  // 고른 업종(미용실, 네일·속눈썹)과 등록증의 업종이 다름(12/25 nnoinn, #1023)
+  'category_mismatch',
   // 투리 업종일 수도 아닐 수도 있음(피부미용업·이용업 등). 운영자가 메뉴·샵 정보로 확인(12/15 nnoinn, #857)
   'category_unclear',
   'doc_unreadable',

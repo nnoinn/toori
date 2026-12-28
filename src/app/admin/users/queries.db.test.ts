@@ -267,20 +267,14 @@ describeDb('회원 조회 (실제 DB)', () => {
     });
   });
 
-  it('고객 상세는 전체 번호·이메일·선택 동의 두 개·최근 예약을 읽고, 없는 고객은 null', async () => {
+  it('고객 상세는 전체 번호·이메일·선택 동의 두 개·예약과 노쇼 수를 읽고, 없는 고객은 null', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const nickname = unique('상세');
       const me = await namedCustomer(tx, nickname, '010-1111-2222');
-      const { reservation, order, slot } = await createTestReservation(
-        tx,
-        shop,
-        me.customerId,
-        '10:00',
-        '11:00',
-        'completed',
-        { visitResult: 'no_show' },
-      );
+      await createTestReservation(tx, shop, me.customerId, '10:00', '11:00', 'completed', {
+        visitResult: 'no_show',
+      });
       const agreedAt = new Date('2026-10-01T00:00:00Z');
       await tx.insert(termsAgreements).values({
         userId: me.userId,
@@ -305,18 +299,6 @@ describeDb('회원 조회 (실제 DB)', () => {
         noShowCount: 1,
       });
       expect(detail).not.toHaveProperty('userId');
-      expect(detail?.reservations).toEqual([
-        {
-          reservationId: reservation.id,
-          code: reservation.code,
-          status: 'completed',
-          visitResult: 'no_show',
-          shopName: expect.any(String),
-          menuName: slot.menuName,
-          startAt: slot.startAt,
-          amount: order.amount,
-        },
-      ]);
 
       expect(await selectCustomerDetail(tx, crypto.randomUUID())).toBeNull();
     });
