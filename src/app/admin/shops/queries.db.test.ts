@@ -68,6 +68,12 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
         appliedAt: at('2026-10-02T00:00:00Z'),
         reviewedAt: at('2026-10-03T00:00:00Z'),
       });
+      // 승인된 샵은 승인 대기 수에 들어가지 않는다
+      await createTestShop(tx, {
+        name,
+        status: 'approved',
+        reviewedAt: at('2026-10-03T00:00:00Z'),
+      });
       const [owner] = await tx
         .update(shops)
         .set({ category: 'nail_lash' })

@@ -161,6 +161,18 @@ describeDb('업종을 바꾸면 다시 심사 (실제 DB)', () => {
     });
   });
 
+  it('탈퇴한 샵은 되살리지 않고 기록도 남기지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const target = await shopWithOwner(tx, { status: 'withdrawn' });
+      expect(await changeCategory(tx, target, 'nail_lash')).toBe(false);
+      expect(await shopRow(tx, target.shopId)).toMatchObject({
+        status: 'withdrawn',
+        appliedAt: OLD,
+      });
+      expect(await changesOf(tx, target.shopId)).toEqual([]);
+    });
+  });
+
   it('다른 샵은 바꾸지 않는다', async () => {
     await withRollback(async (tx) => {
       const target = await shopWithOwner(tx);
