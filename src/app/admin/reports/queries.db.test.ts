@@ -241,6 +241,10 @@ describeDb('운영자 신고 목록·처리 (실제 DB)', () => {
       await handle({ kind: 'slot', id: slot.id }, 'dismissed');
       expect(await read({ kind: 'slot' })).toBe('');
       expect(await read({ kind: 'slot' }, 'all')).toBe('매물');
+      // 신고한 사람 수는 처리한 신고도 센다(처리한 매물도 2명 그대로다)
+      expect(await read({ sort: { column: 'reporters', direction: 'desc' } }, 'all')).toBe(
+        '샵 > 다른 샵 > 매물 > 시간대',
+      );
     });
   });
 

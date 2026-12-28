@@ -240,6 +240,69 @@ describeDb('운영자 기록 조회 (실제 DB)', () => {
     });
   });
 
+  it('열람 기록도 기간(한국 날짜, 둘 다 포함)으로 거르고 시각을 거꾸로 볼 수 있다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const adminId = await createTestUser(tx);
+      const view = (path: string, createdAt: string) => ({
+        adminId,
+        action: 'view',
+        targetType: 'list',
+        path,
+        createdAt: at(createdAt),
+      });
+      await tx
+        .insert(adminAccessLogs)
+        .values([
+          view('/a', '2026-11-01T23:59:59'),
+          view('/b', '2026-11-02T00:00:00'),
+          view('/c', '2026-11-02T23:59:59'),
+          view('/d', '2026-11-03T00:00:00'),
+        ]);
+      const read = async (filters: Partial<Omit<LogParams, 'tab'>>) =>
+        (await selectAccessLogs(tx, { ...ALL, admin: adminId, ...filters })).rows
+          .map((row) => row.path)
+          .join(' ');
+      expect(await read({})).toBe('/d /c /b /a');
+      expect(await read({ sort: 'time_asc' })).toBe('/a /b /c /d');
+      expect(await read({ from: '2026-11-02', to: '2026-11-02' })).toBe('/c /b');
+    });
+  });
+
+  it('시각이 모두 같은 기록도 쪽을 넘길 때 겹치거나 빠지지 않는다(#1010)', async () => {
+    await withRollback(async (tx) => {
+      const adminId = await createTestUser(tx);
+      const same = Array.from({ length: 25 }, () => ({
+        adminId,
+        action: 'view',
+        targetType: 'list',
+        targetId: adminId,
+        createdAt: at('2026-11-01T10:00:00'),
+      }));
+      const actions = await tx.insert(adminActions).values(same).returning();
+      const views = await tx
+        .insert(adminAccessLogs)
+        .values(same.map((row) => ({ ...row, path: '/a' })))
+        .returning();
+      for (const [made, select] of [
+        [actions, selectActionLogs],
+        [views, selectAccessLogs],
+      ] as const) {
+        const ids = made.map((row) => row.id).toSorted();
+        for (const [sort, expected] of [
+          ['time_asc', ids],
+          ['time_desc', ids.toReversed()],
+        ] as const) {
+          const found = [];
+          for (const page of [1, 2]) {
+            const { rows } = await select(tx, { ...ALL, admin: adminId, sort, page });
+            found.push(...rows.map((row) => row.id));
+          }
+          expect(found, sort).toEqual(expected);
+        }
+      }
+    });
+  });
+
   it('한 쪽 20줄: 전체 수와 쪽 수를 세고, 다음 쪽은 이어지는 줄이며, 쪽 수보다 큰 쪽은 마지막 쪽이다', async () => {
     await withRollback(async (tx) => {
       const adminId = await createTestUser(tx);
