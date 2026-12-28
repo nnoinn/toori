@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, Suspense, use, useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, Suspense, use, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { unstable_rethrow, usePathname } from 'next/navigation';
 import { Timer } from 'lucide-react';
@@ -30,30 +30,30 @@ import {
   holdBarTitle,
 } from './hold-bar-texts';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
+import { onHoldChange } from '../hold-changed';
 
 const RELEASE_FAILED_MESSAGE = '취소하지 못했어요. 잠시 후 다시 시도해 주세요';
 
 type HoldState = {
   hold: ActiveHold | null;
   setHold: (hold: ActiveHold | null) => void;
-  /** 지금 내 홀딩을 서버에 다시 묻는다(useReloadHold) */
-  reload: () => void;
 };
 
-const HoldContext = createContext<HoldState>({ hold: null, setHold: () => {}, reload: () => {} });
+const HoldContext = createContext<HoldState>({ hold: null, setHold: () => {} });
 
 /**
  * 결제 중 매물(#359 1번 → 11/22 손 점검 3번, 11/23 nnoinn 시안 A). 지금 내 홀딩(C-404, 한 사람은 하나)이 있으면
  * PC는 위쪽 메뉴의 알림 종 옆 초록 칩(HoldChip), 폰은 화면 위 가운데 초록 알약(HoldPill)으로 남은 시간을 보여 준다.
  * 아래 메뉴가 있는 고객 화면 틀(layout)이 한 번 감싸고, 칩과 알약은 같은 홀딩을 쓴다.
- * 타이머는 예약 확인 화면과 같은 서버 시각 기준이고, 시간이 다 되면 칩·알약이 사라진다
+ * 타이머는 예약 확인 화면과 같은 서버 시각 기준이고, 시간이 다 되면 칩·알약이 사라진다.
+ * 화면을 옮기지 않았는데 홀딩이 바뀌면 바꾼 곳이 announceHoldChange로 알리고, 여기서 다시 묻는다
  */
 export function HoldProvider({ children }: { children: React.ReactNode }) {
   const [hold, setHold] = useState<ActiveHold | null>(null);
   // 다시 물을 때마다 1씩 올린다. HoldLoader를 새로 붙여서 지금 내 홀딩을 다시 읽게 한다
   const [loads, setLoads] = useState(0);
-  const reload = useCallback(() => setLoads((count) => count + 1), []);
-  const value = useMemo(() => ({ hold, setHold, reload }), [hold, reload]);
+  useEffect(() => onHoldChange(() => setLoads((count) => count + 1)), []);
+  const value = useMemo(() => ({ hold, setHold }), [hold]);
   return (
     <HoldContext value={value}>
       {/* 지금 주소(usePathname)를 읽는 부분만 <Suspense>로 감싼다(Cache Components, customer-nav와 같은 방식) */}
@@ -66,15 +66,7 @@ export function HoldProvider({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * 결제 중 칩·알약이 지금 내 홀딩을 다시 묻게 한다. 화면을 옮기지 않고 홀딩이 바뀌었을 때 쓴다:
- * 다른 매물을 결제 중일 때 [예약하기]의 [취소 후 예약하기]가 결제 중인 매물을 풀었는데 새 홀딩이 안 돼서 그 화면에 남을 때(C-404)
- */
-export function useReloadHold(): () => void {
-  return use(HoldContext).reload;
-}
-
-/**
- * 화면을 옮길 때마다, 다른 앱에 갔다가 돌아올 때, 다시 물으라고 할 때(useReloadHold, 새로 붙는다) 지금 내 홀딩을 서버에 묻는다
+ * 화면을 옮길 때마다, 다른 앱에 갔다가 돌아올 때, 다시 물으라고 할 때(announceHoldChange, 새로 붙는다) 지금 내 홀딩을 서버에 묻는다
  * (getMyActiveHold). 아무것도 그리지 않는다
  */
 function HoldLoader({ setHold }: { setHold: (hold: ActiveHold | null) => void }) {

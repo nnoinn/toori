@@ -12,7 +12,7 @@ import { customerJoinPath, loginPath } from '@/server/auth/paths';
 import { holdSlot } from '@/server/payments/checkout';
 
 import { checkoutPath } from '../../../checkout-path';
-import { useReloadHold } from '../../hold-bar';
+import { announceHoldChange } from '../../../hold-changed';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
 import { availabilityAt, reserveAction } from './reserve-rules';
 import type { SlotAvailability } from './types';
@@ -50,7 +50,7 @@ export function ReserveButton({
 }) {
   const router = useRouter();
   const refresh = useRefresh();
-  const task = useLeavableTask({ afterLeaving: useReloadHold() });
+  const task = useLeavableTask({ afterLeaving: announceHoldChange });
   const [error, setError] = useState<string | null>(null);
   // 새로 읽은 매물 상태가 바뀌었으면 지난 실패 문구를 지운다(그리는 중에 이전 값과 비교, 기술 가이드 2장 ②).
   // "다른 고객이 결제 중이에요"를 본 뒤 매물이 풀려 다시 [예약하기]가 되면 그 문구가 그대로 남아 있었다

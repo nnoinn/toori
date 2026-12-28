@@ -16,10 +16,10 @@ import type { LeavableTask } from '@/components/ui/use-leavable-task';
 import { getMyActiveHold, releaseHold } from '@/server/payments/checkout';
 import type { ActiveHold } from '@/server/payments/types';
 
-import { useReloadHold } from './hold-bar';
 import { holdBarStartText, holdBarTitle } from './hold-bar-texts';
 import { HOLD_SWITCH_TEXT, type HoldSwitchStep, holdSwitchStep } from './hold-switch';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
+import { announceHoldChange } from '../hold-changed';
 
 /**
  * 다른 매물을 결제 중일 때 [예약하기]의 고르는 창 상태(C-404, 12/6 nnoinn #617). [예약하기]가 있는 화면
@@ -94,7 +94,6 @@ export type HoldSwitch = ReturnType<typeof useHoldSwitch>;
  */
 export function HoldSwitchDialog({ state }: { state: HoldSwitch }) {
   const { task, held, open } = state;
-  const reloadHold = useReloadHold();
   const { pending } = task;
   const [error, setError] = useState<string | null>(null);
   // 떠난 화면은 숨겨 두었다가 그대로 다시 보여 준다(Activity). 지난 안내는 떠날 때 지운다
@@ -125,7 +124,7 @@ export function HoldSwitchDialog({ state }: { state: HoldSwitch }) {
         setError(maintenanceMessageOf(caught) ?? HOLD_SWITCH_TEXT.releaseFailed);
         return;
       }
-      reloadHold();
+      announceHoldChange();
       await state.holdAgain(signal);
     });
   }

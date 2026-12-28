@@ -18,9 +18,9 @@ import { customerJoinPath, loginPath } from '@/server/auth/paths';
 import { getSlotTimeFlags } from '@/server/policy';
 import type { SlotWindowDetail } from '@/server/slot-windows';
 import { holdWindowSlot } from '@/server/slot-windows/actions';
+import { announceHoldChange } from '../../../hold-changed';
 import { NO_RESTORE } from '../../../no-restore';
 import { StartCountdown } from '../../../start-countdown';
-import { useReloadHold } from '../../hold-bar';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
 import { HoldWatcher } from '../../hold-watcher';
 
@@ -90,7 +90,7 @@ export function WindowPicker({
     menuId: firstOpenMenuId(groups.flatMap((group) => group.menus)),
     startAt: null,
   }));
-  const task = useLeavableTask({ afterLeaving: useReloadHold() });
+  const task = useLeavableTask({ afterLeaving: announceHoldChange });
   const { pending } = task;
   const [error, setError] = useState<string | null>(null);
   // 다른 매물을 결제 중일 때 [예약하기]의 고르는 창(C-404, 12/6 nnoinn)

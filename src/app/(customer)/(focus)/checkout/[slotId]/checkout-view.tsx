@@ -20,6 +20,7 @@ import {
 } from '@/app/(customer)/(tabs)/slots/[slotId]/detail-format';
 import { formatDuration } from '@/lib/format';
 import { COUPON_NOT_RETURNED_NOTE } from '@/app/(customer)/coupon-notes';
+import { announceHoldChange } from '@/app/(customer)/hold-changed';
 import { NO_RESTORE } from '@/app/(customer)/no-restore';
 import { pausableButton } from '@/app/(customer)/pause-button';
 import { extraOptionAmountText } from '@/app/(customer)/(tabs)/slots/[slotId]/extra-options';
@@ -113,7 +114,7 @@ export function CheckoutView({
     pending: cancelling,
     run: runCancel,
     move: moveAfterCancel,
-  } = useLeavableTask({ keepWaiting: true });
+  } = useLeavableTask({ keepWaiting: true, afterLeaving: announceHoldChange });
   const [coupons, setCoupons] = useState(initialCoupons);
   const [couponId, setCouponId] = useState(initialCoupon.couponId);
   const [couponMessage, setCouponMessage] = useState<string | null>(null);
@@ -340,7 +341,7 @@ export function CheckoutView({
           setError(result.error.message);
           return;
         }
-        // 답을 기다리다 떠났으면 보던 화면을 옮기지 않고 새로 읽는다. 풀리기 전에 연 매물 상세에는 아직 내가 결제 중인 것으로 나온다
+        // 답을 기다리다 떠났으면, 풀리기 전에 연 매물 상세에는 아직 내가 결제 중인 것으로 나온다
         if (signal.aborted) void refresh();
       } catch (caught) {
         unstable_rethrow(caught);
