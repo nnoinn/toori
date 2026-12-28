@@ -4,7 +4,14 @@
 import type { HomeFilters } from '@/features/map/filters';
 import { matchesSearchKeyword, type SearchKeyword } from '@/features/map/search';
 
-import { type BusyRange, busyFor, menusMatchingFilters, type Range, windowStarts } from './starts';
+import {
+  type BusyRange,
+  busyFor,
+  menusMatchingFilters,
+  type Range,
+  startsInTimes,
+  windowStarts,
+} from './starts';
 import type { SlotWindowMenu } from './types';
 
 /** 시간대에 올린 서비스 한 줄(올릴 때 값, slot_window_menus). 메뉴를 나중에 고치거나 숨겨도 그대로다 */
@@ -52,6 +59,7 @@ export type WindowCardSummary = {
   designerNames: string[];
   maxDiscountRate: number;
   minSalePrice: number;
+  /** 가장 빠른 시작. 시간 필터를 골랐으면 고른 시간 안에서 가장 빠른 시작(예: 오후를 고르면 12시 뒤, #1023 서-21) */
   earliestStart: Date;
 };
 
@@ -104,6 +112,11 @@ export function windowCardSummary(
     designerNames: designerNamesOf(matched),
     maxDiscountRate: Math.max(...matched.map((menu) => menu.discountRate)),
     minSalePrice: Math.min(...matched.map((menu) => menu.salePrice)),
-    earliestStart: new Date(Math.min(...matched.map((menu) => menu.starts[0].start.getTime()))),
+    // 맞는 서비스에는 고른 시간 안의 시작이 하나는 있다. 시작은 빠른 순서라 첫 번째가 가장 빠르다
+    earliestStart: new Date(
+      Math.min(
+        ...matched.map((menu) => startsInTimes(menu.starts, filters.times)[0].start.getTime()),
+      ),
+    ),
   };
 }

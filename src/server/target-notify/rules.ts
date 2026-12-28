@@ -4,6 +4,7 @@
 // 광고성은 고객에게만 보낸다(원장님은 광고성 정보 수신 동의를 받지 않는다, 12/10).
 
 import { findRegion, regionFullName } from '@/features/map/regions';
+import { adTitle } from '@/server/notifications/ad';
 import { SHOP_CATEGORIES, type ShopCategory } from '@/server/policy/catalog';
 import {
   TARGET_NOTIFY_BODY_MAX,
@@ -168,7 +169,7 @@ export function targetNotifyMessage(input: TargetNotifyInput): {
 } {
   const url = input.url ?? targetInboxHref(input.audience);
   if (input.kind === 'ad') {
-    return { title: `(광고) ${input.title}`, body: `${input.body}\n${AD_OPT_OUT_TEXT}`, url };
+    return { title: adTitle(input.title), body: `${input.body}\n${AD_OPT_OUT_TEXT}`, url };
   }
   return { title: input.title, body: input.body, url };
 }

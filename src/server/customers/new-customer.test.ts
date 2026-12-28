@@ -14,7 +14,12 @@ import {
   type TestShop,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
-import { getVisitedShopIds, isNewCustomer, newCustomerOnlyVisible } from './new-customer';
+import {
+  getVisitedShopIds,
+  getVisitedShopIdsOf,
+  isNewCustomer,
+  newCustomerOnlyVisible,
+} from './new-customer';
 
 let seq = 0;
 
@@ -198,6 +203,65 @@ describeDb('신규 고객 판별 (실제 DB)', () => {
       const shopIds = [visited.shopId, cancelledOnly.shopId, untouched.shopId, visited.shopId];
       expect(await getVisitedShopIds(customerId, shopIds, tx)).toEqual(new Set([visited.shopId]));
       expect(await getVisitedShopIds(customerId, [], tx)).toEqual(new Set());
+    });
+  });
+
+  it('getVisitedShopIdsOf는 여러 고객의 이력을 한 번에, 한 명씩 볼 때와 같은 기준으로 돌려준다(NOTI-28)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const other = await createTestShop(tx, { status: 'approved' });
+      const notAsked = await createTestShop(tx, { status: 'approved' });
+      const visit = (at: typeof shop, customerId: string) =>
+        createTestReservation(tx, at, customerId, ...nextWindow(), 'completed', {
+          visitResult: 'visited',
+        });
+
+      const both = await createTestCustomer(tx);
+      await visit(shop, both.customerId);
+      await visit(other, both.customerId);
+      await visit(notAsked, both.customerId);
+      const upcoming = await createTestCustomer(tx);
+      await createTestReservation(tx, other, upcoming.customerId, ...nextWindow(), 'confirmed');
+      const cancelled = await createTestCustomer(tx);
+      await createTestReservation(tx, shop, cancelled.customerId, ...nextWindow(), 'cancelled');
+      // 탈퇴하고 같은 로그인으로 다시 가입한 고객
+      const left = await createTestCustomer(tx);
+      await visit(shop, left.customerId);
+      const rejoined = await rejoinSameLogin(tx, left);
+      // 로그인 정보까지 지운 뒤 다시 가입한 고객(같은 사람 표시가 같다)
+      const erased = await customerWithIdentity(tx, 'digest-same-person');
+      await visit(shop, erased.customerId);
+      const back = await customerWithIdentity(tx, 'digest-same-person');
+      // 표시가 빈 사람끼리는 같은 사람이 아니다
+      const noMark = await customerWithIdentity(tx, null);
+      await visit(shop, noMark.customerId);
+      const alsoNoMark = await customerWithIdentity(tx, null);
+
+      const customerIds = [
+        both.customerId,
+        upcoming.customerId,
+        cancelled.customerId,
+        rejoined,
+        back.customerId,
+        alsoNoMark.customerId,
+      ];
+      const shopIds = [shop.shopId, other.shopId];
+      const visited = await getVisitedShopIdsOf(customerIds, shopIds, tx);
+      expect(visited).toEqual(
+        new Map([
+          [both.customerId, new Set(shopIds)],
+          [upcoming.customerId, new Set([other.shopId])],
+          [rejoined, new Set([shop.shopId])],
+          [back.customerId, new Set([shop.shopId])],
+        ]),
+      );
+      for (const customerId of customerIds) {
+        expect(visited.get(customerId) ?? new Set()).toEqual(
+          await getVisitedShopIds(customerId, shopIds, tx),
+        );
+      }
+      expect(await getVisitedShopIdsOf([], shopIds, tx)).toEqual(new Map());
+      expect(await getVisitedShopIdsOf(customerIds, [], tx)).toEqual(new Map());
     });
   });
 });
