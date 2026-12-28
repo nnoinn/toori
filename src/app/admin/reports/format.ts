@@ -91,6 +91,20 @@ export const REPORT_STATUS_LABELS: Record<ReportStatus, string> = {
   dismissed: '문제 없음',
 };
 
+/** 한 대상에 들어온 신고를 상태마다 센 것(상태 칸의 배지). 0건인 상태는 뺀다 */
+export function reportStatusCounts(row: {
+  openCount: number;
+  actionedCount: number;
+  dismissedCount: number;
+}): { status: ReportStatus; count: number }[] {
+  const counts: { status: ReportStatus; count: number }[] = [
+    { status: 'open', count: row.openCount },
+    { status: 'actioned', count: row.actionedCount },
+    { status: 'dismissed', count: row.dismissedCount },
+  ];
+  return counts.filter(({ count }) => count > 0);
+}
+
 export const REPORT_TARGET_KIND_LABELS: Record<ReportTargetKind, string> = {
   slot: '매물',
   window: '시간대 매물',
