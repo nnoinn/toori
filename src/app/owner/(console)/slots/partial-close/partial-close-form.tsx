@@ -37,6 +37,8 @@ import { WindowTimetable } from '../window/window-timetable';
 import { type PartialCloseResult, partialClose, previewPartialClose } from './actions';
 import {
   closedAsPlanned,
+  type ClosedListings,
+  closedUnlikeConfirmed,
   hasPartialCloseWork,
   type KeptListing,
   type PartialCloseInput,
@@ -57,7 +59,9 @@ type ConfirmStep = {
   replyLost: boolean;
 };
 
-type Step = { kind: 'choose' } | ConfirmStep | { kind: 'done'; result: PartialCloseResult };
+/** 마감을 마친 화면. changed는 확인 화면과 다르게 마감한 매물(SLOT-24) */
+type DoneStep = { kind: 'done'; result: PartialCloseResult; changed: ClosedListings };
+type Step = { kind: 'choose' } | ConfirmStep | DoneStep;
 
 export function PartialCloseForm({
   shopId,
@@ -139,13 +143,13 @@ export function PartialCloseForm({
     startTransition(async () => {
       try {
         const result = await partialClose(shopId, confirm.input);
-        if (result.ok) setStep({ kind: 'done', result: result.data });
+        if (result.ok) setStep(doneStep(confirm.plan, result.data));
         else if (confirm.replyLost && result.error.code === 'NOTHING_TO_CLOSE') {
           // 앞에서 이미 마감됐거나, 그사이 손님이 예약해서 마감할 것이 없다. 다시 읽어서 가린다
           const preview = await previewPartialClose(shopId, confirm.input);
           if (!preview.ok) setMessage(preview.error.message);
           else if (closedAsPlanned(confirm.plan, preview.data)) {
-            setStep({ kind: 'done', result: plannedResult(confirm.plan) });
+            setStep(doneStep(confirm.plan, plannedResult(confirm.plan)));
           } else setStep({ ...confirm, plan: preview.data, replyLost: false });
         } else setMessage(result.error.message);
       } catch {
@@ -162,7 +166,7 @@ export function PartialCloseForm({
   }
 
   if (step.kind === 'done') {
-    return <PartialCloseDone result={step.result} onRestart={restart} />;
+    return <PartialCloseDone result={step.result} changed={step.changed} onRestart={restart} />;
   }
 
   if (step.kind === 'confirm') {
@@ -313,9 +317,6 @@ function PartialCloseConfirm({
   onSubmit: () => void;
 }) {
   const work = hasPartialCloseWork(plan);
-  const label = (range: TimeRange) => rangeLabel(range, dateKey);
-  const blockLabel = (picked: readonly (PickedDesigner | null)[]) =>
-    picked.map((designer) => designer?.name ?? '모든 디자이너').join(', ');
 
   return (
     <Card>
@@ -328,32 +329,17 @@ function PartialCloseConfirm({
       <CardContent className="flex flex-col gap-4 text-sm">
         {plan.closeSlots.length > 0 ? (
           <PlanSection title={`마감할 한 시술 매물 ${plan.closeSlots.length}개`}>
-            {plan.closeSlots.map((slot) => (
-              <li key={slot.id}>
-                {label(slot)} {slot.menuName}
-                {slot.designerName ? ` · ${slot.designerName}` : null}
-              </li>
-            ))}
+            <ClosedRows closeSlots={plan.closeSlots} dateKey={dateKey} />
           </PlanSection>
         ) : null}
         {plan.closeWindows.length > 0 ? (
           <PlanSection title={`마감할 시간대 매물 ${plan.closeWindows.length}개`}>
-            {plan.closeWindows.map((window) => (
-              <li key={window.id}>
-                {label(window)} 시간대 전체 · {window.menus.map((menu) => menu.menuName).join(', ')}
-              </li>
-            ))}
+            <ClosedRows closeWindows={plan.closeWindows} dateKey={dateKey} />
           </PlanSection>
         ) : null}
         {plan.blockWindows.length > 0 ? (
           <PlanSection title={`고른 시간만 막을 시간대 매물 ${plan.blockWindows.length}개`}>
-            {plan.blockWindows.map((block) => (
-              <li key={block.windowId}>
-                {label(block)} 시간대에서 {block.ranges.map(label).join(', ')} 막기 ·{' '}
-                {blockLabel(block.designers)} ({block.menus.map((menu) => menu.menuName).join(', ')}
-                ). 나머지 시간은 그대로 팔아요.
-              </li>
-            ))}
+            <ClosedRows blockWindows={plan.blockWindows} dateKey={dateKey} />
           </PlanSection>
         ) : null}
         <KeptListings reserved={plan.keptReserved} holding={plan.keptHolding} dateKey={dateKey} />
@@ -386,12 +372,19 @@ function PartialCloseConfirm({
   );
 }
 
-/** 결과: 마감한 수와 남긴 것 */
+/** 마감을 마친 화면으로. 확인 화면(plan)과 다르게 마감한 매물을 가려 둔다 */
+function doneStep(plan: PartialClosePlan, result: PartialCloseResult): DoneStep {
+  return { kind: 'done', result, changed: closedUnlikeConfirmed(plan, result.closed) };
+}
+
+/** 결과: 마감한 수, 확인 화면과 다르게 마감한 것, 남긴 것 */
 function PartialCloseDone({
   result,
+  changed,
   onRestart,
 }: {
   result: PartialCloseResult;
+  changed: ClosedListings;
   onRestart: () => void;
 }) {
   const parts = [
@@ -412,6 +405,7 @@ function PartialCloseDone({
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         <p role="status">{sentences.join(' ')}</p>
+        <ChangedListings changed={changed} />
         <KeptListings reserved={result.keptReserved} holding={result.keptHolding} />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" size="lg" onClick={onRestart}>
@@ -423,6 +417,60 @@ function PartialCloseDone({
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+/** 마감하거나 막는 매물의 줄. 확인 화면과 결과 화면이 같이 쓴다 */
+function ClosedRows({
+  closeSlots = [],
+  closeWindows = [],
+  blockWindows = [],
+  dateKey,
+}: Partial<ClosedListings> & { dateKey?: string }) {
+  const label = (range: TimeRange) => rangeLabel(range, dateKey);
+  return (
+    <>
+      {closeSlots.map((slot) => (
+        <li key={`slot-${slot.id}`}>
+          {label(slot)} {slot.menuName}
+          {slot.designerName ? ` · ${slot.designerName}` : null}
+        </li>
+      ))}
+      {closeWindows.map((window) => (
+        <li key={`window-${window.id}`}>
+          {label(window)} 시간대 전체 · {window.menus.map((menu) => menu.menuName).join(', ')}
+        </li>
+      ))}
+      {blockWindows.map((block) => (
+        <li key={`block-${block.windowId}`}>
+          {label(block)} 시간대에서 {block.ranges.map(label).join(', ')} 막기 ·{' '}
+          {block.designers.map((designer) => designer?.name ?? '모든 디자이너').join(', ')} (
+          {block.menus.map((menu) => menu.menuName).join(', ')}). 나머지 시간은 그대로 팔아요.
+        </li>
+      ))}
+    </>
+  );
+}
+
+/** 확인 화면과 다르게 마감한 매물(SLOT-24, #1034 원-9). 되돌릴 수 없어서, 못 본 매물이 닫힌 것을 바로 알게 한다 */
+function ChangedListings({ changed }: { changed: ClosedListings }) {
+  const count =
+    changed.closeSlots.length + changed.closeWindows.length + changed.blockWindows.length;
+  if (count === 0) return null;
+  return (
+    <section
+      aria-label="확인 화면과 다르게 마감한 매물"
+      className="flex flex-col gap-2 rounded-lg border p-3"
+    >
+      <h3 className="font-semibold">확인 화면과 다르게 마감한 매물이 있어요 ({count}개)</h3>
+      <p className="text-muted-foreground">
+        확인 화면을 연 사이 새로 올라왔거나 손님이 결제를 그만둔 매물이에요. 고른 시간과 겹쳐서 같이
+        마감했어요.
+      </p>
+      <ul className="flex list-disc flex-col gap-1 pl-5">
+        <ClosedRows {...changed} />
+      </ul>
+    </section>
   );
 }
 

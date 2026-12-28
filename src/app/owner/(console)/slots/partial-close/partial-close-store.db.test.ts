@@ -297,6 +297,12 @@ describeDb('부분 마감 저장 (실제 DB)', () => {
           closedSlots: 1,
           closedWindows: 1,
           blockedWindows: 1,
+          // 화면이 확인 화면과 견주어 다르게 마감한 것을 알린다(SLOT-24)
+          closed: {
+            closeSlots: [{ id: open.id }],
+            closeWindows: [{ id: whole }],
+            blockWindows: [{ windowId: partly }],
+          },
           keptReserved: [{ id: reserved.id }],
           keptHolding: [{ id: held.id }],
         },
