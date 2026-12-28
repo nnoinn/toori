@@ -2,8 +2,7 @@
 
 import 'server-only';
 
-import { and, asc, desc, eq, gte, lt, max, type SQL, type SQLWrapper } from 'drizzle-orm';
-import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+import { and, asc, desc, eq, gte, lt, max, type SQL, sql, type SQLWrapper } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { shops } from '@/db/schema';
@@ -14,13 +13,18 @@ import type { SortDirection } from './list-sort';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
-/** 시각이 기간 안인지(한국 날짜로 시작일과 끝일을 모두 포함). 기간이 없으면 undefined(모두) */
+/**
+ * 시각이 기간 안인지(한국 날짜로 시작일과 끝일을 모두 포함). 기간이 없으면 undefined(모두).
+ * 열뿐 아니라 계산한 시각(예: 가장 최근 신고 시각)도 받는다
+ */
 export function isWithin(
-  column: AnyPgColumn,
+  time: SQLWrapper,
   { from, to }: Pick<ListFilters, 'from' | 'to'>,
 ): SQL | undefined {
   const { start, end } = toKstRange(from ?? null, to ?? null);
-  return and(start ? gte(column, start) : undefined, end ? lt(column, end) : undefined);
+  // 계산한 시각은 열이 아니라서 Date를 그대로 주면 드라이버가 읽지 못한다. 시각 열(shops.createdAt)과 같은 모양으로 바꿔 넘긴다
+  const at = (date: Date) => sql.param(date, shops.createdAt);
+  return and(start ? gte(time, at(start)) : undefined, end ? lt(time, at(end)) : undefined);
 }
 
 /** 샵이 그 시·군·구에 있는지. 지역이 없으면 undefined(모두). 조회에 shops가 있어야 한다 */

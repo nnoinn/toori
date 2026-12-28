@@ -5,7 +5,7 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, min, type SQL, sql } from 'drizzle-orm';
+import { and, count, desc, eq, min, type SQLWrapper } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import type { getDb } from '@/db';
@@ -25,9 +25,12 @@ import {
 } from '@/db/schema';
 import { optionRejectedAt } from '@/server/refunds/option-refund-conditions';
 
+import { isInRegion, isWithin, sortedBy } from '../filter-condition';
+import type { ListFilters } from '../list-filter';
+import type { ListSort } from '../list-sort';
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
 import { reservationCodeMatches, searchCondition, textMatches } from '../search-condition';
-import { defaultDisputeSort, type DisputeFilter, type DisputeSort } from './format';
+import { type DisputeFilter, type DisputeSortColumn, disputeSortRule } from './list-params';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -48,20 +51,31 @@ export type DisputeRow = {
   customerName: string;
 };
 
-/** 정렬마다 순서. 결론 순은 아직 결론이 없는 것(확인 중)을 뒤로 둔다. 탭마다 기본 정렬은 defaultDisputeSort */
-const ORDER: Record<DisputeSort, SQL[]> = {
-  received_old: [asc(disputes.receivedAt), asc(disputes.id)],
-  received_new: [desc(disputes.receivedAt), desc(disputes.id)],
-  handled_new: [sql`${disputes.handledAt} desc nulls last`, desc(disputes.id)],
+/** 정렬할 열 */
+const SORT_BY: Record<DisputeSortColumn, SQLWrapper> = {
+  received: disputes.receivedAt,
+  shop: shops.name,
+  handled: disputes.handledAt,
 };
 
-/** 이의제기 목록 한 쪽(20건, #1010). 검색어는 예약번호·샵 이름·손님 이름·닉네임 */
+/** 이의제기 목록 한 쪽(20건, #1010). 검색어는 예약번호·샵 이름·손님 이름·닉네임, 기간은 받은 날(한국 날짜), 지역은 샵의 시·군·구 */
 export async function selectDisputes(
   db: DbReader,
-  input: { filter: DisputeFilter; query: string; sort?: DisputeSort; page?: number },
+  input: ListFilters & {
+    filter: DisputeFilter;
+    query: string;
+    type?: DisputeType | null;
+    /** 안 주면 그 탭의 처음 정렬 */
+    sort?: ListSort<DisputeSortColumn>;
+    page?: number;
+  },
 ): Promise<PageResult<DisputeRow>> {
+  const { column, direction } = input.sort ?? disputeSortRule(input.filter).initial;
   const where = and(
     input.filter === 'all' ? undefined : eq(disputes.status, input.filter),
+    isWithin(disputes.receivedAt, input),
+    input.type ? eq(disputes.type, input.type) : undefined,
+    isInRegion(input.region),
     searchCondition(input.query, {
       word: (term) => textMatches(term, shops.name, customers.name, customers.nickname),
       number: reservationCodeMatches(reservations.code),
@@ -97,7 +111,12 @@ export async function selectDisputes(
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .innerJoin(customers, eq(customers.id, reservations.customerId))
     .where(where)
-    .orderBy(...ORDER[input.sort ?? defaultDisputeSort(input.filter)])
+    .orderBy(
+      sortedBy(SORT_BY[column], direction),
+      // 값이 같으면 최근에 받은 것부터 보고, 끝까지 같으면 번호로 정해서 쪽을 넘길 때 겹치거나 빠지지 않는다
+      desc(disputes.receivedAt),
+      desc(disputes.id),
+    )
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   // DB의 check 제약이 정해 둔 값만 허용한다
