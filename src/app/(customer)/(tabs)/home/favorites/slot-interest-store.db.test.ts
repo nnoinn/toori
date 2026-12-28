@@ -4,7 +4,7 @@
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { slotInterests, slots, slotWindowMenus, slotWindows } from '@/db/schema';
+import { shops, slotInterests, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 import type { ListItem } from '@/features/map/slot-list/types';
 
 import {
@@ -30,6 +30,7 @@ import {
   removeWindowInterest,
   selectInterestedItems,
   selectInterestIds,
+  selectInterestItems,
 } from './slot-interest-store';
 
 afterAll(closeTestDb);
@@ -239,6 +240,67 @@ describeDb('관심 매물 (C-211)', () => {
       });
       expect(later.open.map(idOf)).toEqual([second.id]);
       expect(later.closed.map(idOf)).toEqual([closed.id, first.id]);
+
+      // 모두 시작이 지난 뒤에도 볼 수 없게 된 매물은 빠지고, 샵이 승인된 샵이 아니게 되면 모두 빠진다
+      const after = { customerId: me.customerId, now: new Date('2026-11-01T18:00:00+09:00') };
+      const passed = await selectInterestedItems(tx, after);
+      expect(passed.open).toEqual([]);
+      expect(passed.closedKeys).toEqual([closed, second, first].map(({ id }) => `slot:${id}`));
+      expect(passed.closed.map(idOf)).toEqual([closed.id, second.id, first.id]);
+      await tx.update(shops).set({ status: 'pending' }).where(eq(shops.id, shop.shopId));
+      expect(await selectInterestedItems(tx, after)).toEqual({
+        open: [],
+        closedKeys: [],
+        closed: [],
+      });
+    });
+  });
+
+  it('마감된 관심 매물은 50개를 넘어도 모두 볼 수 있다: 순서는 전부, 내용은 앞 20개, 나머지는 열쇠로 물어 받는다(#1012 손-4)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const me = await createTestCustomer(tx);
+      const other = await createTestCustomer(tx);
+      const now = new Date('2026-11-01T11:30:00+09:00');
+      // 시작이 지난 매물과, 시작 전에 원장님이 마감한 매물이 번갈아 있다
+      const rows = await tx
+        .insert(slots)
+        .values(
+          Array.from({ length: 55 }, (_, index) =>
+            index % 2 === 0
+              ? testSlot(shop, '10:00', '11:00', { status: 'closed' })
+              : testSlot(shop, '14:00', '15:00', { status: 'closed' }),
+          ),
+        )
+        .returning({ id: slots.id });
+      const bookable = await insertSlot(tx, shop, '16:00', '17:00');
+      const marked = [...rows, bookable];
+      await tx.insert(slotInterests).values(
+        marked.map(({ id }, index) => ({
+          customerId: me.customerId,
+          slotId: id,
+          createdAt: new Date(Date.parse('2026-10-30T10:00:00+09:00') + index * 60_000),
+        })),
+      );
+
+      const query = { customerId: me.customerId, now };
+      const recentFirst = rows.map(({ id }) => id).reverse();
+      const result = await selectInterestedItems(tx, query);
+      expect(result.open.map(idOf)).toEqual([bookable.id]);
+      expect(result.closedKeys).toEqual(recentFirst.map((id) => `slot:${id}`));
+      expect(result.closed.map(idOf)).toEqual(recentFirst.slice(0, 20));
+
+      const rest = { slotIds: recentFirst.slice(20, 40), windowIds: [] };
+      const next = await selectInterestItems(tx, query, rest);
+      expect(next.map(idOf).sort()).toEqual([...rest.slotIds].sort());
+      // 내가 관심 표시하지 않은 매물은 물어도 주지 않는다(X-102)
+      const theirs = { customerId: other.customerId, now };
+      expect(await selectInterestItems(tx, theirs, rest)).toEqual([]);
+      expect(await selectInterestedItems(tx, theirs)).toEqual({
+        open: [],
+        closedKeys: [],
+        closed: [],
+      });
     });
   });
 
@@ -363,6 +425,19 @@ describeDb('관심 매물 (C-211)', () => {
       });
       expect(later.open.map(idOf)).toEqual([]);
       expect(later.closed.map(idOf)).toEqual([closedWindow.id, open.id, slot.id]);
+
+      // 모두 끝난 뒤에도 볼 수 없는 시간대는 빠진다. 시간대도 열쇠로 물어 받는다
+      const query = { customerId: me.customerId, now: new Date('2026-11-02T00:00:00+09:00') };
+      const passed = await selectInterestedItems(tx, query);
+      expect(passed.closedKeys).toEqual([
+        `window:${closedWindow.id}`,
+        `window:${open.id}`,
+        `slot:${slot.id}`,
+      ]);
+      expect(passed.closed.map(idOf)).toEqual([closedWindow.id, open.id, slot.id]);
+      const asked = { slotIds: [slot.id], windowIds: [open.id, onlyNew.id] };
+      const items = await selectInterestItems(tx, query, asked);
+      expect(items.map(idOf).sort()).toEqual([slot.id, open.id].sort());
     });
   });
 });

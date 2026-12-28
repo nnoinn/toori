@@ -3,6 +3,8 @@
 
 import type { AiCallPurpose } from '@/db/schema/logs';
 
+import type { ShopCategory } from './catalog';
+
 /** 쓸 수 있는 모델. Opus는 쓰지 않는다(기술 가이드 2장) */
 export const AI_MODELS = {
   haiku: 'claude-haiku-5-5',
@@ -73,21 +75,21 @@ export const AI_LIMITS: Record<
 
 /**
  * AI 입점 심사(A-115)의 업종 판단. 등록증 업태·종목을 아래 차례로 본다(12/15 nnoinn, #857).
- * 1. KEYWORDS가 하나라도 들어 있거나 NAMES와 똑같이 적힌 업태·종목이 있으면 맞는 업종
+ * 1. 원장님이 고른 업종의 KEYWORDS가 하나라도 들어 있거나 NAMES와 똑같이 적힌 업태·종목이 있으면 맞는 업종.
+ *    '미용업'·'종합미용업'은 두 업종 모두에 맞는다. 다른 업종의 말만 있으면 '고른 업종과 다름'(category_mismatch, 12/25 nnoinn, #1023)
  * 2. UNCLEAR만 들어 있으면 '업종 확인 필요'(category_unclear). 피부미용업, 화장·분장 미용업, 기타 미용업, 이용업처럼
  *    투리 업종일 수도 아닐 수도 있다. 속눈썹 샵이 피부·화장 미용업으로, 네일샵이 기타 미용업으로 등록하기도 해서 운영자가 본다
  * 3. 그 밖은 업종이 아님(category_not_allowed)
  * '미용'이 아니라 '미용업'으로 본다. '미용재료 도소매'처럼 미용 재료를 파는 업종이 걸리게(#801 리뷰)
  */
-export const SHOP_REVIEW_CATEGORY_KEYWORDS = [
-  '미용실',
-  '헤어',
-  '두발',
-  '네일',
-  '손톱',
-  '속눈썹',
-] as const;
-export const SHOP_REVIEW_CATEGORY_NAMES = ['미용업', '일반미용업', '종합미용업'] as const;
+export const SHOP_REVIEW_CATEGORY_KEYWORDS: Record<ShopCategory, readonly string[]> = {
+  hair: ['미용실', '헤어', '두발'],
+  nail_lash: ['네일', '손톱', '속눈썹'],
+};
+export const SHOP_REVIEW_CATEGORY_NAMES: Record<ShopCategory, readonly string[]> = {
+  hair: ['미용업', '일반미용업', '종합미용업'],
+  nail_lash: ['미용업', '종합미용업'],
+};
 export const SHOP_REVIEW_CATEGORY_UNCLEAR = ['미용업', '이용업'] as const;
 
 /**

@@ -98,6 +98,25 @@ export function postsOf(node) {
     .sort((a, b) => time(a.at) - time(b.at));
 }
 
+/** PR의 검사로 보는 GitHub 작업 이름(.github/workflows의 ci.yml과 e2e.yml). 둘 다 PR마다 돈다 */
+const PR_CHECKS = ['check', 'e2e'];
+
+/**
+ * PR 마지막 커밋의 검사 결과: 'SUCCESS' | 'FAILURE' | 'PENDING'(아직 돌거나 시작 전). 검사마다 가장 나중에 시작한 실행만 본다.
+ * 다시 돌려서 취소된 앞 실행과 Vercel 배포 실패(하루 100번 제한)는 검사 실패가 아니다(12/27, #1128)
+ */
+export function prCheckState(commit) {
+  const runs = commit?.statusCheckRollup?.contexts?.nodes ?? [];
+  const latest = PR_CHECKS.map((name) =>
+    runs
+      .filter((run) => run.name === name)
+      .sort((a, b) => time(a.startedAt) - time(b.startedAt))
+      .at(-1),
+  );
+  if (latest.some((run) => run?.status === 'COMPLETED' && run.conclusion !== 'SUCCESS')) return 'FAILURE';
+  return latest.every((run) => run?.status === 'COMPLETED') ? 'SUCCESS' : 'PENDING';
+}
+
 /** nnoinn이 팀원 PR을 (다시) 리뷰해야 하는지. 마지막 리뷰·글 뒤에 새 커밋이 오면 다시 본다 */
 function directorReview(node, posts, commit) {
   const last = posts.filter((p) => p.login === DIRECTOR).at(-1);
@@ -126,7 +145,7 @@ export function waitingItem(login, node) {
     kind: node.kind,
     number: node.number,
     title: node.title,
-    ...(isPr ? { ci: commit?.statusCheckRollup?.state ?? null, mergeable: node.mergeable ?? null } : {}),
+    ...(isPr ? { ci: prCheckState(commit), mergeable: node.mergeable ?? null } : {}),
   };
 
   const changes = isPr && isAuthor ? after.find((p) => p.review === 'CHANGES_REQUESTED') : null;
@@ -174,7 +193,7 @@ export function waited(since, now) {
   return ms >= DAY ? `${Math.floor(ms / DAY)}일` : `${Math.max(1, Math.floor(ms / HOUR))}시간`;
 }
 
-const CI_LABEL = { SUCCESS: '검사 통과', FAILURE: '검사 실패', ERROR: '검사 실패', PENDING: '검사 중', EXPECTED: '검사 중' };
+const CI_LABEL = { SUCCESS: '검사 통과', FAILURE: '검사 실패', PENDING: '검사 중' };
 
 /** 무엇을 기다리는지 한 마디. 예: "정민석의 요청", "새 커밋, 다시 리뷰 · 검사 통과" */
 export function whatLabel(item) {
@@ -298,7 +317,10 @@ const QUERY = `query($owner: String!, $name: String!) {
       nodes {
         number title url createdAt body isDraft mergeable
         author { login __typename }
-        commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { state } } } }
+        commits(last: 1) { nodes { commit {
+          oid committedDate
+          statusCheckRollup { contexts(first: 50) { nodes { ... on CheckRun { name status conclusion startedAt } } } }
+        } } }
         comments(last: 50) { nodes { author { login __typename } body createdAt url } }
         reviews(last: 30) { nodes { author { login __typename } body state submittedAt url commit { oid } } }
       }

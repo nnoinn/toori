@@ -99,8 +99,30 @@ export function dayCells(
 }
 
 /**
+ * 고른 칸을 기억하는 값: 칸이 시작하는 시각(ms). 몇 번째 칸인지로 기억하면, 시간을 고른 채 영업시간을 바꾸고
+ * 돌아왔을 때 같은 번호의 다른 시각이 골라진다(여는 시각을 1시간 당기면 12:00~14:00이 11:00~13:00이 됐다, #1034 원-5)
+ */
+export function cellKey(cell: Pick<WindowCell, 'start'>): number {
+  return cell.start.getTime();
+}
+
+/** 고른 시간이 영업시간 밖이 됐을 때의 안내(시간대 등록, 부분 마감) */
+export const CHOSEN_OUTSIDE_HOURS_MESSAGE =
+  '영업시간이 바뀌어서 고른 시간을 비웠어요. 다시 골라 주세요';
+
+/** 고른 칸이 하나라도 시간표에서 없어졌는지(영업시간을 줄였거나 쉬는 날로 바꿨을 때). 잠기기만 한 칸은 시간표에 남아 있다 */
+export function chosenOutsideHours(
+  cells: readonly WindowCell[],
+  selected: ReadonlySet<number>,
+): boolean {
+  if (selected.size === 0) return false;
+  const shown = new Set(cells.map(cellKey));
+  return [...selected].some((key) => !shown.has(key));
+}
+
+/**
  * 드래그나 Shift+누르기: from 칸부터 to 칸까지(순서 상관없음) 잠기지 않은 칸을 모두 켜거나(on) 끈다.
- * base는 드래그를 시작할 때 켜져 있던 칸이다. 그래서 빨리 끌어서 건너뛴 칸이 있어도, 되돌아가면 원래대로 돌아온다
+ * from·to는 칸 번호, base와 돌려주는 값은 켜진 칸의 시작 시각(cellKey)이다. base는 드래그를 시작할 때 켜져 있던 칸이다. 그래서 빨리 끌어서 건너뛴 칸이 있어도, 되돌아가면 원래대로 돌아온다
  */
 export function paintCells(
   base: ReadonlySet<number>,
@@ -113,8 +135,8 @@ export function paintCells(
   const [low, high] = from <= to ? [from, to] : [to, from];
   for (let index = low; index <= high; index += 1) {
     if (!cells[index] || cells[index].lock) continue;
-    if (on) next.add(index);
-    else next.delete(index);
+    if (on) next.add(cellKey(cells[index]));
+    else next.delete(cellKey(cells[index]));
   }
   return next;
 }
@@ -125,10 +147,10 @@ export function selectedRanges(
   selected: ReadonlySet<number>,
 ): TimeRange[] {
   const ranges: TimeRange[] = [];
-  cells.forEach((cell, index) => {
-    if (!selected.has(index) || cell.lock) return;
+  cells.forEach((cell) => {
+    if (!selected.has(cellKey(cell)) || cell.lock) return;
     const previous = ranges.at(-1);
-    if (previous && selected.has(index - 1) && previous.end.getTime() === cell.start.getTime()) {
+    if (previous?.end.getTime() === cell.start.getTime()) {
       previous.end = cell.end;
     } else {
       ranges.push({ start: cell.start, end: cell.end });
@@ -208,7 +230,7 @@ export function segmentBars(
 ): TimetableBar[] {
   const ranges = selectedRanges(cells, selected);
   const kindOf = (index: number) =>
-    cells[index].lock ? cells[index].lock : selected.has(index) ? 'selected' : null;
+    cells[index].lock ? cells[index].lock : selected.has(cellKey(cells[index])) ? 'selected' : null;
   const bars: TimetableBar[] = [];
   let index = segment.first;
   while (index <= segment.last) {

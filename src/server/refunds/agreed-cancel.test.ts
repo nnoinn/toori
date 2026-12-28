@@ -12,6 +12,13 @@ const RESERVATION = '5d6e7f80-9a1b-4c2d-8e3f-405162738495';
 const REQUEST = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
 const NOW = new Date('2026-11-12T03:00:00.000Z');
 const HOUR = 60 * 60 * 1000;
+const OWNER = {
+  userId: 'owner-user',
+  ownerId: 'owner-1',
+  shopId: 'shop-1',
+  role: 'owner',
+  designerId: null,
+};
 
 const state = vi.hoisted(() => ({
   owner: null as unknown,
@@ -36,7 +43,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => state.now }));
 vi.mock('@/server/auth', () => ({
-  requireOwner: async () => state.owner,
+  requireManager: async () => state.owner,
   requireCustomer: async () => state.customer,
 }));
 vi.mock('@/db', () => ({
@@ -52,6 +59,11 @@ vi.mock('@/server/maintenance/periods', async () => {
       extendDeadline(from, due, state.periods),
   };
 });
+vi.mock('@/server/shop-actions', () => ({
+  recordShopActions: async (...args: unknown[]) => {
+    state.steps.push(['record', ...args]);
+  },
+}));
 vi.mock('@/lib/db-error', () => ({
   violatedConstraint: (error: unknown) => (error as { constraint?: string }).constraint,
 }));
@@ -156,7 +168,7 @@ function pending(extra: Partial<AgreedCancelRequestRow> = {}): AgreedCancelReque
 }
 
 beforeEach(() => {
-  state.owner = ok({ userId: 'owner-user', ownerId: 'owner-1', shopId: 'shop-1' });
+  state.owner = ok(OWNER);
   state.customer = ok({ userId: 'customer-user', customerId: 'customer-1' });
   state.now = NOW;
   state.target = { ...CONFIRMED };
@@ -226,7 +238,7 @@ describe('getAgreedCancelStatus (원장님)', () => {
     });
   });
 
-  it('내 샵 예약이 아니면 RESERVATION_NOT_FOUND, 원장님이 아니면 그 실패', async () => {
+  it('내 샵 예약이 아니면 RESERVATION_NOT_FOUND, 원장님·매니저가 아니면 그 실패', async () => {
     state.target = { ...CONFIRMED, shopId: 'shop-2' };
     expect(await getAgreedCancelStatus(RESERVATION)).toMatchObject({
       ok: false,
@@ -237,7 +249,7 @@ describe('getAgreedCancelStatus (원장님)', () => {
   });
 });
 
-describe('requestAgreedCancel (원장님)', () => {
+describe('requestAgreedCancel (원장님·매니저)', () => {
   it('예약을 잠그고, 지난 요청을 만료로 바꾼 뒤 새 요청(24시간)을 저장하고 고객에게 알린다', async () => {
     expect(
       await requestAgreedCancel({
@@ -267,9 +279,31 @@ describe('requestAgreedCancel (원장님)', () => {
           expiresAt: new Date(NOW.getTime() + 24 * HOUR),
         },
       ],
+      [
+        'record',
+        'tx',
+        OWNER,
+        [
+          {
+            action: 'reservation.agreed_cancel_request',
+            targetId: RESERVATION,
+            detail: { reason: 'other' },
+          },
+        ],
+      ],
     ]);
     expect(state.alerts).toEqual([
-      ['requested', { reservationId: RESERVATION, requestId: REQUEST }],
+      ['requested', { reservationId: RESERVATION, requestId: REQUEST, managerId: null }],
+    ]);
+  });
+
+  it('매니저가 요청하면 누가 했는지 알림에 넘겨 원장님에게도 알린다(S-415, MEMBER-23)', async () => {
+    state.owner = ok({ ...OWNER, ownerId: 'manager-1', role: 'manager' });
+    expect(
+      await requestAgreedCancel({ reservationId: RESERVATION, reason: 'style_mismatch' }),
+    ).toMatchObject({ ok: true });
+    expect(state.alerts).toEqual([
+      ['requested', { reservationId: RESERVATION, requestId: REQUEST, managerId: 'manager-1' }],
     ]);
   });
 
