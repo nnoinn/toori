@@ -73,7 +73,15 @@ describe('입력 검사', () => {
   it('특정 계정들은 id 모양을 보고 같은 계정은 한 번만 넣으며, 고르면 지역·업종을 같이 고를 수 없다', () => {
     const ok = input({ accountIds: [ACCOUNT, OTHER, ACCOUNT] });
     expect(ok.ok && ok.data.accountIds).toEqual([ACCOUNT, OTHER]);
-    for (const accountIds of [['not-a-uuid'], [ACCOUNT, 'not-a-uuid'], [ACCOUNT, 1], ACCOUNT, {}]) {
+    for (const accountIds of [
+      ['not-a-uuid'],
+      [ACCOUNT, 'not-a-uuid'],
+      [`x${ACCOUNT}`],
+      [`${ACCOUNT}x`],
+      [ACCOUNT, 1],
+      ACCOUNT,
+      {},
+    ]) {
       expect(code({ accountIds })).toBe('ACCOUNT_NOT_FOUND');
     }
     expect(code({ accountIds: [ACCOUNT], regionCodes: [SANGNOK] })).toBe('ACCOUNT_WITH_FILTER');

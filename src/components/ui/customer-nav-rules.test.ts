@@ -25,6 +25,10 @@ describe('지금 화면 표시', () => {
 
   it('폰에서 지도를 보면 홈이 아니라 지도만 표시한다', () => {
     expect(bottom('/home/map')).toBe('/home/map');
+    // 메뉴에 놓인 차례와는 상관없다
+    expect(activeNavHref([{ href: '/home/map' }, { href: '/home' }], '/home/map')).toBe(
+      '/home/map',
+    );
   });
 
   it('지도가 메뉴에 없는 PC에서는 지도 화면도 홈으로 표시한다', () => {
@@ -37,8 +41,10 @@ describe('지금 화면 표시', () => {
     }
   });
 
-  it('내 예약 상세는 내 예약으로 표시하고, 메뉴에 없는 화면은 아무것도 표시하지 않는다', () => {
+  it('내 예약 상세는 내 예약, 내 정보 아래 화면은 내 정보로 표시하고, 메뉴에 없는 화면은 아무것도 표시하지 않는다', () => {
     expect(bottom('/reservations/1')).toBe('/reservations');
+    expect(bottom('/me')).toBe('/me');
+    expect(bottom('/me/alert-conditions')).toBe('/me');
     expect(bottom('/slots/1')).toBeNull();
     // 앞 글자만 같은 주소는 다른 화면이다
     expect(bottom('/menu')).toBeNull();

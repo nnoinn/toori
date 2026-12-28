@@ -3,6 +3,8 @@
 // 잡지 않으면 startTransition 안에서는 화면 전체가 오류 화면으로 바뀌어 적던 글이 사라지고, 그 밖에서는 아무 안내 없이 멈춘다.
 // 고치는 법: catch에서 창과 적던 글은 그대로 두고 그 자리에 문구를 보여 준다.
 // 손님 화면 예: src/app/(customer)/(tabs)/slots/[slotId]/reserve-button.tsx, 운영자 화면 예: src/app/admin/result-unknown.ts
+// 손님 화면은 src/app/(customer)/server-call-guard.test.ts가 기다리지 않고 부르는 곳과 값으로 넘기는 곳까지 더 본다.
+// 그 검사를 원장님·운영자 화면까지 넓혀 봤을 때도 빠진 곳은 없었다(12/27). 거기서는 잡아 주는 함수에 넘기는 것(run(() => save()))까지 걸려서 넓히지 않았다
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -12,9 +14,6 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-
-/** 아직 잡지 않는 화면(12/24에 셌다). 담당자가 3-1 점검에서 고치고 그 줄을 지운다. 새로 더하지 않는다 */
-const TO_FIX: readonly string[] = [];
 
 /** 여기서 잡지 않아도 되는 곳: 파일, 부르는 이름, 이유 */
 const HANDLED: readonly (readonly [file: string, call: string, why: string])[] = [
@@ -160,19 +159,11 @@ const found: Found[] = screenFiles(path.join(ROOT, 'src')).flatMap((full) => {
 });
 const isHandled = ({ file, call }: Found) =>
   SAFE_CALLS.includes(call) || HANDLED.some((each) => each[0] === file && each[1] === call);
-const uncaught = found.filter((each) => !isHandled(each));
 
 describe('화면에서 서버 부르기 (3-1, OPS-34·ERR-05)', () => {
   it('연결이 끊겨도 그 자리에서 안내하도록 모두 잡는다', () => {
-    const missed = uncaught
-      .filter(({ file }) => !TO_FIX.includes(file))
-      .map(({ file, at }) => `${file}:${at}`);
+    const missed = found.filter((each) => !isHandled(each)).map(({ file, at }) => `${file}:${at}`);
     expect(missed, 'try/catch로 잡고 그 자리에 문구를 보여 주세요').toEqual([]);
-  });
-
-  it('다 고친 화면은 남은 목록에서 지운다', () => {
-    const fixed = TO_FIX.filter((file) => !uncaught.some((each) => each.file === file));
-    expect(fixed, '다 고쳤어요. 이 파일의 TO_FIX에서 이 줄을 지워 주세요').toEqual([]);
   });
 
   it('잡지 않아도 되는 곳의 목록이 지금 코드와 맞는다', () => {
