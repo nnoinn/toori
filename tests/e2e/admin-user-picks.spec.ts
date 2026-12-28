@@ -44,7 +44,7 @@ test('회원 목록은 번호 쪽으로 모두 보이고, 쪽을 넘겨도 고�
 
     // 1. 첫 쪽에는 20명, 모두 몇 명인지는 표 위에
     await page.goto(
-      `/admin/users?${new URLSearchParams({ tab: 'customers', q: nickname, sort: 'name' })}`,
+      `/admin/users?${new URLSearchParams({ tab: 'customers', q: nickname, sort: 'name_asc' })}`,
     );
     await expect(page.getByText(`찾은 ${PEOPLE}명`)).toBeVisible();
     await expect(people).toHaveCount(20);

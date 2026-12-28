@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fail, ok } from '@/lib/result';
 
+import type { UserSearch } from './format';
 import { pickAllUsers } from './pick-actions';
 
 const state = vi.hoisted(() => ({
@@ -33,17 +34,21 @@ beforeEach(() => {
   state.reads = [];
 });
 
+const NONE = { from: null, to: null, account: null, shop: null, region: null };
+const search = (patch: Partial<UserSearch>): UserSearch => ({ query: '', ...NONE, ...patch });
+
 describe('회원 모두 고르기', () => {
   it('운영자가 아니면 읽지도 않고 null을 준다', async () => {
     state.auth = fail('NOT_ADMIN', '운영자만 할 수 있어요');
-    expect(await pickAllUsers('customer', '')).toBeNull();
+    expect(await pickAllUsers('customer', search({}))).toBeNull();
     expect(state.reads).toEqual([]);
     expect(state.logs).toEqual([]);
   });
 
   it('목록과 같은 검색으로 모두 찾고, 검색한 것으로 열람 기록을 남긴다', async () => {
-    expect(await pickAllUsers('owner', ' 샘플 헤어 ')).toEqual([{ id: 'c1', name: '김고객' }]);
-    expect(state.reads).toEqual([['db', 'owner', '샘플 헤어']]);
+    const found = await pickAllUsers('owner', search({ query: ' 샘플 헤어 ' }));
+    expect(found).toEqual([{ id: 'c1', name: '김고객' }]);
+    expect(state.reads).toEqual([['db', 'owner', search({ query: '샘플 헤어' })]]);
     expect(state.logs).toEqual([
       {
         adminId: 'admin-1',
@@ -54,6 +59,35 @@ describe('회원 모두 고르기', () => {
           query: '샘플 헤어',
         },
       },
+    ]);
+  });
+
+  it('목록에서 고른 거르기를 모두 그대로 넘기고, 열람 기록의 주소에도 남긴다(#1075)', async () => {
+    const filters = {
+      from: '2026-10-01',
+      to: '2026-10-31',
+      account: 'active',
+      shop: 'approved',
+      region: '41273',
+    } as const;
+    await pickAllUsers('owner', search(filters));
+    expect(state.reads).toEqual([['db', 'owner', search(filters)]]);
+    expect(state.logs).toMatchObject([
+      {
+        access: {
+          path: '/admin/users?tab=owners&from=2026-10-01&to=2026-10-31&account=active&shop=approved&region=41273',
+        },
+      },
+    ]);
+  });
+
+  it('브라우저가 보낸 값을 다시 확인한다. 모양이 틀린 값과 고객에게 없는 거르기는 쓰지 않는다', async () => {
+    const broken = { query: 1, from: '10월', to: {}, account: 'admin', shop: 'approved' };
+    await pickAllUsers('customer', { ...broken, region: '41273' } as unknown as UserSearch);
+    await pickAllUsers('customer', undefined as unknown as UserSearch);
+    expect(state.reads).toEqual([
+      ['db', 'customer', search({})],
+      ['db', 'customer', search({})],
     ]);
   });
 });
