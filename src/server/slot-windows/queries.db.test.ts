@@ -364,6 +364,11 @@ describeDb('시간대 매물 고객 목록·상세 (실제 DB)', () => {
           { ...service(perm.id, 'perm', 80_000), discountRate: 50, salePrice: 40_000 },
         ],
       });
+      // 다른 샵의 시간대: 염색 30,000원 30% → 21,000원, 13:30~14:30
+      const [color] = await createManyTestWindows(tx, other, 1, {
+        from: at('13:30'),
+        service: { serviceType: 'color', listPrice: 30_000, discountRate: 30, salePrice: 21_000 },
+      });
       const read = async (
         services?: Parameters<typeof readAreaWindows>[1]['services'],
         shopId?: string,
@@ -380,34 +385,42 @@ describeDb('시간대 매물 고객 목록·상세 (실제 DB)', () => {
           })
         ).map((row) => row.windowId);
       const any = { services: [], price: { min: null, max: null }, minDiscount: null };
-      for (const found of [
-        undefined,
-        any,
-        { ...any, services: ['cut' as const, 'color' as const] },
-        { ...any, minDiscount: 50 as const },
-        { ...any, price: { min: 40_000, max: null } },
-        { ...any, price: { min: null, max: 18_000 } },
-        {
-          services: ['perm' as const],
-          price: { min: 40_000, max: 40_000 },
-          minDiscount: 50 as const,
-        },
-      ]) {
-        expect(await read(found), JSON.stringify(found)).toEqual([window.id]);
-      }
-      for (const hidden of [
-        { ...any, services: ['color' as const] },
-        { ...any, price: { min: 40_001, max: null } },
-        { ...any, price: { min: null, max: 17_999 } },
-        { ...any, price: { min: 18_001, max: 39_999 } },
-        // 커트는 50%가 아니고 펌은 커트가 아니다
-        { ...any, services: ['cut' as const], minDiscount: 50 as const },
-        { ...any, services: ['perm' as const], price: { min: null, max: 18_000 } },
-      ]) {
-        expect(await read(hidden), JSON.stringify(hidden)).toEqual([]);
-      }
+      expect(await read()).toEqual([window.id, color]);
+      expect(await read(any)).toEqual([window.id, color]);
+      expect(await read({ ...any, services: ['cut', 'color'] })).toEqual([window.id, color]);
+      expect(await read({ ...any, services: ['color'] })).toEqual([color]);
+      expect(await read({ ...any, minDiscount: 50 })).toEqual([window.id]);
+      expect(await read({ ...any, minDiscount: 30 })).toEqual([window.id, color]);
+      expect(await read({ ...any, price: { min: 40_000, max: null } })).toEqual([window.id]);
+      expect(await read({ ...any, price: { min: 40_001, max: null } })).toEqual([]);
+      expect(await read({ ...any, price: { min: null, max: 18_000 } })).toEqual([window.id]);
+      expect(await read({ ...any, price: { min: null, max: 17_999 } })).toEqual([]);
+      expect(await read({ ...any, price: { min: 18_001, max: 39_999 } })).toEqual([color]);
+      // 커트는 50%가 아니고 펌은 18,000원이 아니다. 두 서비스에 나눠 맞는 것은 맞는 것이 아니다
+      expect(await read({ ...any, services: ['cut'], minDiscount: 50 })).toEqual([]);
+      expect(await read({ ...any, services: ['perm'], price: { min: null, max: 18_000 } })).toEqual(
+        [],
+      );
       expect(await read(any, shop.shopId)).toEqual([window.id]);
-      expect(await read(any, other.shopId)).toEqual([]);
+      expect(await read(any, other.shopId)).toEqual([color]);
+
+      // 카드는 지금 시작할 수 있는 가장 빠른 시각 순: 13~14시가 막히면 14시부터라 13시 30분 시간대보다 뒤다
+      await tx.insert(slotWindowBlocks).values({
+        windowId: window.id,
+        startAt: at('13:00'),
+        endAt: at('14:00'),
+        createdBy: shop.createdBy,
+      });
+      const cards = await listSlotWindows(db, {
+        sigunguCode: '11680',
+        filters: EMPTY_FILTERS,
+        customerId: null,
+        now: NOW,
+      });
+      expect(cards.map((card) => [card.windowId, card.earliestStartAt])).toEqual([
+        [color, iso('13:30')],
+        [window.id, iso('14:00')],
+      ]);
     });
   });
 
