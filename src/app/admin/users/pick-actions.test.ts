@@ -89,5 +89,9 @@ describe('회원 모두 고르기', () => {
       ['db', 'customer', search({})],
       ['db', 'customer', search({})],
     ]);
+    expect(state.logs).toMatchObject([
+      { access: { path: '/admin/users?tab=customers', query: '' } },
+      { access: { path: '/admin/users?tab=customers', query: '' } },
+    ]);
   });
 });
