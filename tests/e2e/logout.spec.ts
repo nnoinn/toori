@@ -1,6 +1,7 @@
-import { expect, type Request, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 import { signInAs } from './support/seed';
+import { openHoldingAnswers } from './support/server-calls';
 import { signOut } from './support/sign-out';
 
 // 로그아웃(AUTH-08, 11/12 점검 9-1). 고객·원장님 모두 첫 화면(/)을 새로 열고, 지금 화면은 방문 기록에서 빼서
@@ -41,30 +42,10 @@ test('고객이 [로그아웃]을 누르고 바로 다른 메뉴로 가도 로�
   baseURL,
 }) => {
   await signInAs(context, 'customer-c', baseURL!);
-  // 서버 일은 한 번에 하나씩 나간다. 내 정보가 열리면서 부른 것의 답을 붙잡아 두면(느린 인터넷) 로그아웃은 차례를 기다린다
-  let answer: () => void = () => {};
-  const answered = new Promise<void>((resolve) => {
-    answer = resolve;
-  });
-  const asksFromMe = (request: Request) =>
-    request.method() === 'POST' && new URL(request.url()).pathname === '/me';
-  await page.route('**/me', async (route) => {
-    if (asksFromMe(route.request())) await answered;
-    await route.fallback();
-  });
-  const asked = page.waitForRequest(asksFromMe);
-  await page.goto('/me');
-  await asked;
+  const answer = await openHoldingAnswers(page, '/me');
 
-  // 막 열린 화면이 동작하기 시작할 때, 알림을 막아 둔 브라우저(GitHub 검사도 그렇다)는 위쪽 알림 칸에 안내가 한 줄 생겨 이 버튼이 아래로 밀린다.
-  // 그 순간에 누른 것은 사라져서, 눌릴 때까지 다시 누른다
-  const leaving = page.getByRole('button', { name: '로그아웃 중…' });
-  await expect(async () => {
-    if (!(await leaving.isVisible())) {
-      await page.getByRole('button', { name: '로그아웃', exact: true }).click({ timeout: 2_000 });
-    }
-    await expect(leaving).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 15_000 });
+  await page.getByRole('button', { name: '로그아웃', exact: true }).click();
+  await expect(page.getByRole('button', { name: '로그아웃 중…' })).toBeVisible();
   // 기다리던 로그아웃은 옮긴 화면에서 나간다. 고치기 전에는 성공이라는 답만 오고 로그인이 그대로 남았다(AUTH-31)
   await page
     .getByRole('navigation', { name: '고객 메뉴' })
