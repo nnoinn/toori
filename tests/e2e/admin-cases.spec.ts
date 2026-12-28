@@ -59,13 +59,17 @@ test('운영자가 홈 카드에서 문의 탭을 열고, 탭을 옮겨도 검�
     const sender = main.getByLabel('보낸 사람');
     const category = main.getByLabel('유형');
     const view = main.getByRole('button', { name: '보기', exact: true });
+    const none = main.getByText(`'${key}'에 맞는 문의가 없어요`);
+    await sender.selectOption({ label: '고객' });
+    await view.click();
+    await expect(none).toBeVisible();
     await sender.selectOption({ label: '원장님·매니저·디자이너' });
     await view.click();
     await expect(main.getByRole('link', { name: '거르기 지우기' })).toBeVisible();
     await expect(main.getByText('찾은 1건')).toBeVisible();
     await category.selectOption({ label: '오류 신고' });
     await view.click();
-    await expect(main.getByText(`'${key}'에 맞는 문의가 없어요`)).toBeVisible();
+    await expect(none).toBeVisible();
     await expect(sender.locator('option:checked')).toHaveText('원장님·매니저·디자이너');
     await expect(tabs.getByRole('link', { name: `문의 ${open}`, exact: true })).toBeVisible();
     await main.getByRole('link', { name: '거르기 지우기' }).click();
