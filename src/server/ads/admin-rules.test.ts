@@ -10,6 +10,7 @@ import {
   AD_DESCRIPTION_MAX,
   AD_IMAGE_RATIOS,
   AD_IMAGE_SIZES,
+  AD_LINK_MAX,
   AD_SORT_ORDER_MAX,
   AD_TITLE_MAX,
 } from '@/server/policy/ads';
@@ -127,6 +128,7 @@ describe('광고 입력 확인', () => {
 
   it(`제목은 앞뒤 빈칸을 빼고 1~${AD_TITLE_MAX}자(한글 한 글자도 1)`, () => {
     expect(problemOf({ title: '   ' })).toBe('TITLE');
+    expect(problemOf({ title: '가' })).toBeNull();
     expect(problemOf({ title: '가'.repeat(AD_TITLE_MAX) })).toBeNull();
     expect(problemOf({ title: '가'.repeat(AD_TITLE_MAX + 1) })).toBe('TITLE');
   });
@@ -134,16 +136,20 @@ describe('광고 입력 확인', () => {
   it(`설명은 목록 사이 카드에서만 ${AD_DESCRIPTION_MAX}자까지 저장하고, 비우거나 배너 자리면 null`, () => {
     expect(problemOf({ description: '가'.repeat(AD_DESCRIPTION_MAX) })).toBeNull();
     expect(problemOf({ description: '가'.repeat(AD_DESCRIPTION_MAX + 1) })).toBe('DESCRIPTION');
+    expect(problemOf({ description: 1 })).toBe('DESCRIPTION');
+    expect(problemOf({ description: undefined })).toBeNull();
     const empty = checkAdInput({ ...BASE, description: '  ' }, null);
     expect(empty.ok && empty.data.description).toBeNull();
     const banner = checkAdInput({ ...BASE, placement: 'home_banner' }, null);
     expect(banner.ok && banner.data.description).toBeNull();
   });
 
-  it('링크는 https만', () => {
+  it(`링크는 https만, ${AD_LINK_MAX}자까지`, () => {
     expect(problemOf({ linkUrl: 'http://example.com' })).toBe('LINK');
     expect(problemOf({ linkUrl: 'javascript:alert(1)' })).toBe('LINK');
-    expect(problemOf({ linkUrl: `https://example.com/${'a'.repeat(500)}` })).toBe('LINK');
+    const longest = 'https://example.com/'.padEnd(AD_LINK_MAX, 'a');
+    expect(problemOf({ linkUrl: longest })).toBeNull();
+    expect(problemOf({ linkUrl: `${longest}a` })).toBe('LINK');
   });
 
   it('기간은 시간대가 붙은 시각이고 끝이 시작보다 뒤', () => {

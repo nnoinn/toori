@@ -103,8 +103,8 @@ type FilterRangeLike = { key: string; min: number | null; max: number | null };
 const inRange = (value: number, range: FilterRangeLike) =>
   (range.min === null || value >= range.min) && (range.max === null || value < range.max);
 
-const anyRange = (value: number, all: readonly FilterRangeLike[], picked: readonly string[]) =>
-  picked.length === 0 || all.some((range) => picked.includes(range.key) && inRange(value, range));
+const inPickedRange = (value: number, all: readonly FilterRangeLike[], picked: readonly string[]) =>
+  all.some((range) => picked.includes(range.key) && inRange(value, range));
 
 /**
  * 목록 필터(J5)에 맞는 서비스만 남긴다. 시간대는 서비스 중 하나라도 맞으면 보인다(#308).
@@ -122,7 +122,7 @@ export function menusMatchingFilters<T extends FilterableMenu>(
       inPriceRange(menu.salePrice, filters.price) &&
       (filters.times.length === 0 ||
         menu.starts.some((start) =>
-          anyRange(utcToKst(start.start).hour, TIME_FILTER_RANGES, filters.times),
+          inPickedRange(utcToKst(start.start).hour, TIME_FILTER_RANGES, filters.times),
         )) &&
       (filters.minDiscount === null || menu.discountRate >= filters.minDiscount),
   );

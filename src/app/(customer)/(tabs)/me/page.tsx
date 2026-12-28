@@ -7,9 +7,6 @@ import { getDb } from '@/db';
 import { customers } from '@/db/schema';
 import { ensureCustomerPage, getCurrentAccount } from '@/server/auth';
 import { getOptionalConsents } from '@/server/auth/customer-account';
-import { getMyCoupons } from '@/server/coupons/coupons';
-import { getAlertConditions } from '@/server/notifications/alert-conditions';
-import { getInterestAreas } from '@/server/notifications/interest-areas';
 
 import { AccountActions } from './account-actions';
 import { MyCoupons } from './my-coupons';
@@ -17,6 +14,7 @@ import { selectMyNoShows } from './no-show-history';
 import { NoShowRecord } from './no-show-record';
 import { NotificationSettings } from './notification-settings';
 import { OnboardingReplay } from './onboarding-replay';
+import { readOptionalParts } from './optional-parts';
 import { ProfileForm } from './profile-form';
 import { selectSavedAmount } from './saved-amount';
 import { SavedAmountCard } from './saved-amount-card';
@@ -36,21 +34,18 @@ export default function MyInfoPage() {
 
 async function MyInfoContent() {
   const { customerId } = await ensureCustomerPage('/me');
-  const [account, [customer], noShows, consents, interest, alertConditions, coupons, saved] =
-    await Promise.all([
-      getCurrentAccount(),
-      getDb()
-        .select({ name: customers.name, nickname: customers.nickname, phone: customers.phone })
-        .from(customers)
-        .where(eq(customers.id, customerId))
-        .limit(1),
-      selectMyNoShows(getDb(), customerId),
-      getOptionalConsents(),
-      getInterestAreas(),
-      getAlertConditions(),
-      getMyCoupons(),
-      selectSavedAmount(getDb(), customerId),
-    ]);
+  const [account, [customer], noShows, consents, optional, saved] = await Promise.all([
+    getCurrentAccount(),
+    getDb()
+      .select({ name: customers.name, nickname: customers.nickname, phone: customers.phone })
+      .from(customers)
+      .where(eq(customers.id, customerId))
+      .limit(1),
+    selectMyNoShows(getDb(), customerId),
+    getOptionalConsents(),
+    readOptionalParts(),
+    selectSavedAmount(getDb(), customerId),
+  ]);
 
   return (
     <section className="flex flex-1 flex-col gap-8 px-4 py-6 md:mx-auto md:w-full md:max-w-xl md:py-10">
@@ -70,13 +65,13 @@ async function MyInfoContent() {
 
       <NoShowRecord history={noShows} />
 
-      <MyCoupons coupons={coupons.ok ? coupons.data.coupons : null} />
+      <MyCoupons coupons={optional.coupons} />
 
       <NotificationSettings
         interestAlertAgreed={consents.ok ? consents.data.interest_alert.agreed : false}
         marketingAgreed={consents.ok ? consents.data.marketing.agreed : false}
-        interestCodes={interest.ok ? interest.data.sigunguCodes : null}
-        alertConditionCount={alertConditions.ok ? alertConditions.data.conditions.length : null}
+        interestCodes={optional.interestCodes}
+        alertConditionCount={optional.alertConditionCount}
       />
 
       <OnboardingReplay />

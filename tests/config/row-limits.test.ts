@@ -43,6 +43,7 @@ const CONTINUED: readonly Row[] = [
     '5분 뒤 이어서 운영자에게 넘긴다',
   ],
   ['src/server/shops/business-doc-wait-retry-store.ts', 'limit', '10분 뒤 이어서 한다'],
+  ['src/server/slot-windows/store.ts', 'input.limit', '그 자리에서 이어서 끝까지 읽는다'],
   ['src/server/visits/auto-visit-store.ts', 'input.limit', '5분 뒤 이어서 방문으로 처리한다'],
   ['src/server/visits/auto-visit-store.ts', 'limit', '5분 뒤 이어서 묻는다'],
 ];
@@ -90,16 +91,8 @@ const ENOUGH: readonly Row[] = [
 
 /** 지금은 조용히 빠진다(12/25에 셌다). 담당자가 3-1 점검에서 고치고 그 줄을 지운다. 새로 더하지 않는다 */
 const TO_FIX: readonly Row[] = [
-  // 손님 화면(정찬형, #1012)
-  ['src/features/map/slot-list/queries.ts', 'FAVORITE_SLOT_LIMIT', '손-4'],
-  [
-    'src/app/(customer)/(tabs)/home/favorites/slot-interest-store.ts',
-    'INTEREST_SLOT_LIMIT',
-    '손-4',
-  ],
   // 서버와 운영자 화면(강규민, #1023)
   ['src/server/notifications/digest-store.ts', 'input.limit', '서-18'],
-  ['src/server/slot-windows/store.ts', 'input.limit', '서-19'],
 ];
 
 /** `.limit(…)`과 같은 줄기에 `.offset(…)`이 있으면 쪽 번호다 */

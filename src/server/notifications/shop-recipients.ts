@@ -3,7 +3,7 @@
 
 import 'server-only';
 
-import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { owners, shopMembers, shops, slotWindowMenus } from '@/db/schema';
@@ -11,7 +11,12 @@ import { owners, shopMembers, shops, slotWindowMenus } from '@/db/schema';
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
 /** 알림을 받을 샵과, 매물의 디자이너. '정하지 않음' 매물이나 샵 전체 알림이면 빈 목록(원장님·매니저만 받는다) */
-export type ShopAlertTarget = { shopId: string; designerIds: readonly string[] };
+export type ShopAlertTarget = {
+  shopId: string;
+  designerIds: readonly string[];
+  /** 그 일을 한 사람(원장님 쪽 계정 id). 자기가 한 일이라 보내지 않는다 */
+  exceptOwnerId?: string;
+};
 
 export type ShopRecipient = {
   userId: string;
@@ -25,7 +30,7 @@ export type ShopRecipient = {
  */
 export async function readShopRecipients(
   db: DbReader,
-  { shopId, designerIds }: ShopAlertTarget,
+  { shopId, designerIds, exceptOwnerId }: ShopAlertTarget,
 ): Promise<ShopRecipient[]> {
   const staff = db
     .select({ ownerId: shopMembers.ownerId })
@@ -51,7 +56,7 @@ export async function readShopRecipients(
       owners,
       or(eq(owners.id, shops.ownerId), and(inArray(owners.id, staff), isNull(owners.withdrawnAt))),
     )
-    .where(eq(shops.id, shopId));
+    .where(and(eq(shops.id, shopId), exceptOwnerId ? ne(owners.id, exceptOwnerId) : undefined));
 }
 
 /** 시간대 매물에 든 서비스의 디자이너들(겹치면 한 번). 시간대 전체 알림은 이 디자이너 모두에게 간다 */

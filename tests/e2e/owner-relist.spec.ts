@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test';
+import type postgres from 'postgres';
 
 import { useFakePaymentWindow } from './support/portone';
-import { releaseHoldsOf, signInAs, withDb } from './support/seed';
+import { ownerShopId, releaseHoldsOf, signInAs, withDb } from './support/seed';
 
 // 손님 취소 → 원장님 재등록 알림 → 알림에서 재등록(#23 원장님 E2E 8번 흐름, S-400·S-408, CANCEL-06).
 // 재등록 안내는 손님이 직접 취소했을 때만 가서(원장님 사정 취소·합의 후 취소는 안 간다) 시드 예약은 쓰지 않는다.
-// 테스트 안에서 원장님 A 샵에 영업시간 안의 매물을 하나 넣고(createOwnerSlot), 손님이 가짜 결제사로 결제하고 취소한다(payment.spec.ts와 같은 길).
+// 테스트 안에서 원장님 A 샵에 매물을 하나 넣고(createOwnerSlot), 손님이 가짜 결제사로 결제하고 취소한다(payment.spec.ts와 같은 길).
 // 손님은 B로 한다: 쿠폰이 없어서(C는 원장님 사정 취소 테스트에서 3,000원 쿠폰을 받는다) 결제가 쿠폰에 흔들리지 않는다.
 // 취소한 예약은 방문이 아니라서 B의 아낀 금액·방문 건수(saved-amount.spec.ts)에 들어가지 않는다
 const CUSTOMER = 'customer-b';
@@ -14,7 +15,6 @@ const OWNER_EMAIL = 'owner-a@seed.test';
 const DISCOUNT_RATE = 30;
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
-const KST_OFFSET_MS = 9 * HOUR_MS;
 // 매물은 시작 48시간 전부터 게시한다(S-204)
 const PUBLISH_BEFORE_MS = 48 * HOUR_MS;
 
@@ -29,7 +29,30 @@ test.skip(
   '원장님 화면의 폰 배치는 사이클 5단계에서 만들어서, 그 전까지 PC에서만 본다',
 );
 
+/** 매일 24시간(여는 시각 = 닫는 시각, #332) */
+const ALWAYS_OPEN: BusinessHours = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+  weekday,
+  open: '00:00',
+  close: '00:00',
+}));
+
+// 재등록도 새로 등록할 때처럼 영업시간을 본다. 원장님 A 샵은 월요일에 쉬어서, 시드 영업시간 그대로면 일요일 오전에는
+// 게시할 수 있는 48시간 안에 빈 시각이 없다(12/27 #1124). 그래서 테스트하는 동안만 늘 열어 두고 끝나면 되돌린다
+let seedHours: { shopId: string; hours: BusinessHours } | null = null;
+
+test.beforeEach(async () => {
+  seedHours = await withDb(async (sql) => {
+    const [shop] = await sql<{ shopId: string; hours: BusinessHours }[]>`
+      select id as "shopId", business_hours as hours from shops
+      where id = (${ownerShopId(sql, OWNER_EMAIL)})`;
+    await setHours(sql, shop.shopId, ALWAYS_OPEN);
+    return shop;
+  });
+});
+
 test.afterEach(async () => {
+  const seed = seedHours;
+  if (seed) await withDb((sql) => setHours(sql, seed.shopId, seed.hours));
   await releaseHoldsOf(CUSTOMER);
 });
 
@@ -138,15 +161,13 @@ function won(amount: number) {
 
 /**
  * 원장님 A 샵에 이 테스트만 쓰는 게시중 매물을 하나 넣는다(시드 메뉴 '여성 커트', 30% 할인).
- * 재등록은 새로 등록할 때와 같은 확인(30분 단위·영업시간·겹침)을 거치는데, 시드 매물은 "시드를 넣은 시각 + N시간"이라
- * E2E를 돌리는 시각에 따라 영업시간 밖(예: 오전 9시 30분)이 되기도 한다(12/4 #23, 오후 4시쯤 돌면 실패했다).
- * 그래서 시드 매물을 고르지 않고, 지금부터 8~48시간 뒤 중 영업시간 안·30분 단위·그 샵의 다른 매물·시간대와 겹치지 않는
- * 가장 이른 시각에 직접 넣는다. 48시간 안이라 바로 게시중이고, 결제 테스트가 쓰는 시드 매물은 건드리지 않는다
+ * 시드 매물은 결제 테스트가 쓰고 시작 시각도 돌리는 때마다 달라서 고르지 않는다(12/4 #23). 그 샵의 다른 매물·시간대와
+ * 겹치지 않는 가장 이른 시각에 넣고, 48시간 안이라 바로 게시중이다
  */
 async function createOwnerSlot(): Promise<SlotToBook> {
   return withDb(async (sql) => {
-    const [shop] = await sql<{ id: string; ownerUserId: string; hours: BusinessHours }[]>`
-      select s.id, o.user_id as "ownerUserId", s.business_hours as hours
+    const [shop] = await sql<{ id: string; ownerUserId: string }[]>`
+      select s.id, o.user_id as "ownerUserId"
       from shops s
       join owners o on o.id = s.owner_id
       join auth.users u on u.id = o.user_id
@@ -165,8 +186,7 @@ async function createOwnerSlot(): Promise<SlotToBook> {
       from menus where shop_id = ${shop.id} and name = '여성 커트' and hidden_at is null`;
     expect(menu, '원장님 A 샵의 시드 메뉴 여성 커트').toBeDefined();
 
-    const now = Date.now();
-    for (const startAt of inHoursStarts(shop.hours, menu.durationMinutes, now)) {
+    for (const startAt of upcomingStarts(menu.durationMinutes, Date.now())) {
       const endAt = new Date(startAt.getTime() + menu.durationMinutes * MINUTE_MS);
       const [{ overlapping }] = await sql<{ overlapping: number }[]>`
         select (
@@ -208,37 +228,27 @@ async function createOwnerSlot(): Promise<SlotToBook> {
         })}`;
       return slot;
     }
-    throw new Error('8~48시간 뒤에 원장님 A 샵 영업시간 안의 빈 시각이 없어요');
+    throw new Error('8~48시간 뒤에 원장님 A 샵의 빈 시각이 없어요');
   });
 }
 
 /**
- * 지금부터 8~48시간 뒤의 30분 단위 시작 시각 중 원장님 A 샵 영업시간(한국 시각) 안에 끝까지 들어가는 것(이른 순).
+ * 지금부터 8~48시간 뒤의 30분 단위 시작 시각(이른 순).
  * 8시간: 시드 고객이 예약할 수 있는 매물처럼 6시간 미만(환불 불가) 표시와 섞이지 않게. 48시간: 바로 게시중이 되게(S-204)
  */
-function inHoursStarts(hours: BusinessHours, durationMinutes: number, now: number): Date[] {
-  const starts: Date[] = [];
-  const first = Math.ceil((now + 8 * HOUR_MS) / (30 * MINUTE_MS)) * 30 * MINUTE_MS;
-  for (
-    let at = first;
-    at + durationMinutes * MINUTE_MS <= now + 48 * HOUR_MS;
-    at += 30 * MINUTE_MS
-  ) {
-    const kst = new Date(at + KST_OFFSET_MS);
-    const day = hours.find((h) => h.weekday === kst.getUTCDay());
-    if (!day || 'closed' in day) continue;
-    const startMinute = kst.getUTCHours() * 60 + kst.getUTCMinutes();
-    if (startMinute >= minuteOf(day.open) && startMinute + durationMinutes <= minuteOf(day.close)) {
-      starts.push(new Date(at));
-    }
-  }
-  return starts;
+function upcomingStarts(durationMinutes: number, now: number): Date[] {
+  const step = 30 * MINUTE_MS;
+  const first = Math.ceil((now + 8 * HOUR_MS) / step) * step;
+  const last = now + 48 * HOUR_MS - durationMinutes * MINUTE_MS;
+  return Array.from(
+    { length: Math.floor((last - first) / step) + 1 },
+    (_, index) => new Date(first + index * step),
+  );
 }
 
-/** 'HH:MM' → 그날 0시부터의 분 */
-function minuteOf(time: string) {
-  const [h, m] = time.split(':').map(Number);
-  return h * 60 + m;
+/** 샵의 영업시간을 바꾼다 */
+async function setHours(sql: postgres.Sql, shopId: string, hours: BusinessHours) {
+  await sql`update shops set business_hours = ${sql.json(hours)} where id = ${shopId}`;
 }
 
 /** 손님이 결제해서 그 매물에 생긴 예약 id */

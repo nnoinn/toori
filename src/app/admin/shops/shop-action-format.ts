@@ -8,6 +8,10 @@ import { formatWon } from '@/lib/format';
 import { firstParam, type SearchValue } from '@/lib/search-params';
 import { formatEndTime, formatKst } from '@/lib/time';
 import { isUuid } from '@/lib/uuid';
+import {
+  AGREED_CANCEL_REASON_LABELS,
+  type AgreedCancelReason,
+} from '@/server/refunds/agreed-cancel-types';
 import type { ShopActionName, ShopActionTarget } from '@/server/shop-actions/names';
 
 import { labelSlotCloseReason, slotDetailHref, windowDetailHref } from '../reservations/format';
@@ -24,6 +28,8 @@ const ACTION_LABELS: Record<ShopActionName, string> = {
   'reservation.visit': '방문·노쇼 처리',
   'reservation.option_refund': '옵션 환불 신청에 답하기',
   'reservation.reopen': '취소된 시간 다시 열기',
+  'reservation.owner_fault_cancel': '원장님 사정 취소 요청',
+  'reservation.agreed_cancel_request': '합의 후 취소 요청',
   'menu.create': '메뉴 더하기',
   'menu.update': '메뉴 수정',
   'menu.hide': '메뉴 숨기기',
@@ -208,6 +214,12 @@ export function shopActionDetailText(
         countOf(detail.refundOptionIds) > 0 &&
           `환불 ${countOf(detail.refundOptionIds)}개(${formatWon(countOf(detail.refundAmount))})`,
         count('rejectedOptionCount', '거절'),
+      );
+      break;
+    case 'reservation.agreed_cancel_request':
+      parts.push(
+        typeof detail.reason === 'string' &&
+          `사유: ${AGREED_CANCEL_REASON_LABELS[detail.reason as AgreedCancelReason] ?? detail.reason}`,
       );
       break;
     case 'member.invite':
