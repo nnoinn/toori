@@ -9,6 +9,7 @@ import { afterAll, expect, it } from 'vitest';
 
 import { adminProfiles, customers, inquiries, owners, shopMembers, shops } from '@/db/schema';
 import { inquiryExists, markInquiryAnswered } from '@/server/inquiries/admin-store';
+import { INQUIRY_CATEGORY_LABELS } from '@/server/inquiries/rules';
 
 import {
   createTestCustomer,
@@ -18,11 +19,14 @@ import {
   createTestUser,
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
+import { ADMIN_PAGE_SIZE } from '../lookup';
+import { weeklyCountText } from './format';
 import {
   countInquiries,
   countOpenInquiries,
   selectAdminInquiries,
   selectAdminInquiryDetail,
+  selectWeeklyInquiryCounts,
 } from './queries';
 
 const kst = (dateTime: string) => new Date(`${dateTime}+09:00`);
@@ -147,7 +151,7 @@ describeDb('운영자 문의 화면 (실제 DB)', () => {
         .set({ name: `문의 샵 ${key}` })
         .where(eq(shops.id, shop.shopId));
       const found = async (query: string, tab: 'open' | 'all' = 'all') => {
-        const total = await countInquiries(tx, tab, query);
+        const total = await countInquiries(tx, tab, { query });
         const { rows } = await selectAdminInquiries(tx, { tab, query, page: 1, total });
         expect(rows, query).toHaveLength(total);
         return rows.map((row) => row.id);
@@ -164,6 +168,145 @@ describeDb('운영자 문의 화면 (실제 DB)', () => {
       // 답변 대기 탭은 답변하지 않은 것만, 오래된 것부터
       expect(await found(key, 'open')).toEqual([ids.first, ids.second]);
       expect(await found(`${key} 좋아요`, 'open')).toEqual([]);
+    });
+  });
+
+  it('받은 날·유형·보낸 사람으로 거르고 받은 시각으로 정렬한다. 탭의 수도 거른 것만 센다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const { owner, customer, ids } = await seed(tx);
+      const key = crypto.randomUUID().slice(0, 8);
+      await tx
+        .update(customers)
+        .set({ name: `김 손님 ${key}` })
+        .where(eq(customers.id, customer.customerId));
+      await tx
+        .update(owners)
+        .set({ name: `박 원장 ${key}` })
+        .where(eq(owners.id, owner.id));
+      const read = async (
+        search: Omit<Parameters<typeof selectAdminInquiries>[1], 'tab' | 'page' | 'total'>,
+        tab: 'open' | 'all' = 'all',
+      ) => {
+        const total = await countInquiries(tx, tab, { query: key, ...search });
+        const { rows } = await selectAdminInquiries(tx, {
+          tab,
+          query: key,
+          ...search,
+          page: 1,
+          total,
+        });
+        expect(rows).toHaveLength(total);
+        return rows
+          .map((row) => Object.entries(ids).find(([, id]) => id === row.id)?.[0])
+          .join(' > ');
+      };
+
+      expect(await read({})).toBe('third > second > first');
+      // 받은 날(한국 날짜, 둘 다 포함)
+      expect(await read({ from: '2026-12-02', to: '2026-12-02' })).toBe('second');
+      expect(await read({ from: '2026-12-02' })).toBe('third > second');
+      expect(await read({ to: '2026-12-01' })).toBe('first');
+      expect(await read({ category: 'feedback' })).toBe('third');
+      expect(await read({ sender: 'customer' })).toBe('third > first');
+      expect(await read({ sender: 'owner' })).toBe('second');
+      // 섞으면 모두 맞는 것만
+      expect(await read({ sender: 'customer' }, 'open')).toBe('first');
+      expect(await read({ sender: 'owner', category: 'feedback' })).toBe('');
+      expect(await read({ sender: 'customer', from: '2026-12-03' })).toBe('third');
+
+      const sorted = (direction: 'asc' | 'desc', tab: 'open' | 'all') =>
+        read({ sort: { column: 'received', direction } }, tab);
+      expect(await sorted('asc', 'all')).toBe('first > second > third');
+      expect(await sorted('desc', 'all')).toBe('third > second > first');
+      expect(await sorted('asc', 'open')).toBe('first > second');
+      expect(await sorted('desc', 'open')).toBe('second > first');
+    });
+  });
+
+  it('20건씩 쪽으로 나눠 끝까지 준다. 받은 시각이 모두 같아도 정렬마다 겹치거나 빠지지 않는다(#1010)', async () => {
+    await withRollback(async (tx) => {
+      const { customerId } = await createTestCustomer(tx);
+      const body = `쪽 문의 ${crypto.randomUUID().slice(0, 8)}`;
+      const count = 2 * ADMIN_PAGE_SIZE + 1;
+      const made = await tx
+        .insert(inquiries)
+        .values(
+          Array.from({ length: count }, () => ({
+            customerId,
+            category: 'bug',
+            body,
+            createdAt: kst('2026-12-01T09:00:00'),
+          })),
+        )
+        .returning({ id: inquiries.id });
+      const total = await countInquiries(tx, 'open', { query: body });
+      expect(total).toBe(count);
+      const ids = made.map((row) => row.id).toSorted();
+      for (const [direction, expected] of [
+        ['asc', ids],
+        ['desc', ids.toReversed()],
+      ] as const) {
+        const found = [];
+        for (const page of [1, 2, 3]) {
+          const { rows } = await selectAdminInquiries(tx, {
+            tab: 'open',
+            query: body,
+            sort: { column: 'received', direction },
+            page,
+            total,
+          });
+          found.push(...rows.map((row) => row.id));
+        }
+        expect(found, direction).toEqual(expected);
+      }
+    });
+  });
+
+  it('이번 주와 지난주(월요일 0시부터, 한국 시각)에 받은 문의를 유형마다 세고, 답변한 것도 센다(#703)', async () => {
+    await withRollback(async (tx) => {
+      const { customerId } = await createTestCustomer(tx);
+      const adminUserId = await createTestUser(tx);
+      await tx.insert(adminProfiles).values({ userId: adminUserId, name: '김운영' });
+      // 다른 문의보다 훨씬 늦은 때로 본다. 2099-03-09와 2099-03-02는 월요일이다
+      const receivedAt = (category: string, createdAt: string, answered = false) => ({
+        customerId,
+        category,
+        body: '주간 문의',
+        createdAt: kst(createdAt),
+        ...(answered
+          ? {
+              status: 'answered',
+              answer: '답변',
+              answeredBy: adminUserId,
+              answeredAt: kst(createdAt),
+            }
+          : {}),
+      });
+      await tx
+        .insert(inquiries)
+        .values([
+          receivedAt('bug', '2099-03-01T23:59:59'),
+          receivedAt('bug', '2099-03-02T00:00:00'),
+          receivedAt('feedback', '2099-03-08T23:59:59', true),
+          receivedAt('bug', '2099-03-09T00:00:00', true),
+          receivedAt('bug', '2099-03-15T20:00:00'),
+          receivedAt('booking_payment', '2099-03-10T12:00:00'),
+        ]);
+      const counts = async (now: string) => {
+        const { thisWeek, lastWeek } = await selectWeeklyInquiryCounts(tx, kst(now));
+        return [weeklyCountText(thisWeek), weeklyCountText(lastWeek)];
+      };
+      const label = INQUIRY_CATEGORY_LABELS;
+      // 일요일 밤도 그 주다
+      expect(await counts('2099-03-15T21:00:00')).toEqual([
+        `3건 (${label.bug} 2, ${label.booking_payment} 1)`,
+        `2건 (${label.bug} 1, ${label.feedback} 1)`,
+      ]);
+      // 월요일 0시가 되면 새 주다
+      expect(await counts('2099-03-16T00:00:00')).toEqual([
+        '0건',
+        `3건 (${label.bug} 2, ${label.booking_payment} 1)`,
+      ]);
     });
   });
 
@@ -222,7 +365,7 @@ describeDb('운영자 문의 화면 (실제 DB)', () => {
       ]);
 
       const senders = async (query: string) => {
-        const total = await countInquiries(tx, 'all', query);
+        const total = await countInquiries(tx, 'all', { query });
         const { rows } = await selectAdminInquiries(tx, { tab: 'all', query, page: 1, total });
         expect(rows, query).toHaveLength(total);
         return new Map(rows.map((row) => [row.id, row.sender]));

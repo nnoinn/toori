@@ -14,7 +14,9 @@ import {
   type TestShop,
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
+import type { ListSort } from '../list-sort';
 import { ADMIN_PAGE_SIZE } from '../lookup';
+import type { DisputeSortColumn } from './list-params';
 import { selectDisputeDetail, selectDisputes, selectOpenDisputeSummary } from './queries';
 
 const unique = (prefix: string) => `${prefix}${crypto.randomUUID().slice(0, 8)}`;
@@ -51,6 +53,14 @@ async function addDispute(
     .returning({ id: disputes.id });
   return { disputeId: row.id, reservation, customerId };
 }
+
+/** 이의제기 목록의 표 제목마다 오름차순, 내림차순 */
+const SORTS = (['received', 'shop', 'handled'] as const).flatMap(
+  (column): ListSort<DisputeSortColumn>[] => [
+    { column, direction: 'asc' },
+    { column, direction: 'desc' },
+  ],
+);
 
 describeDb('운영자 이의제기 조회 (실제 DB)', () => {
   afterAll(closeTestDb);
@@ -93,16 +103,6 @@ describeDb('운영자 이의제기 조회 (실제 DB)', () => {
         older.disputeId,
       ]);
       expect(await ids('all', newer.reservation.code)).toEqual([newer.disputeId]);
-      // 정렬을 고르면 그 순서: 전체를 최근 결론 순으로 보면 결론 없는 확인 중은 뒤로
-      const sorted = async (filter: 'open' | 'all', sort: 'received_new' | 'handled_new') =>
-        (await selectDisputes(tx, { filter, query: shopName, sort })).rows.map(
-          (row) => row.disputeId,
-        );
-      expect(await sorted('open', 'received_new')).toEqual([newer.disputeId, older.disputeId]);
-      expect((await sorted('all', 'handled_new')).slice(0, 2)).toEqual([
-        doneLate.disputeId,
-        doneEarly.disputeId,
-      ]);
       expect(await ids('all', unique('없는샵'))).toEqual([]);
       // 띄어 쓴 낱말은 모두 맞아야 한다: 샵 이름과 예약번호 일부(#1075)
       expect(await ids('all', `${shopName} ${newer.reservation.code.slice(-6)}`)).toEqual([
@@ -149,6 +149,120 @@ describeDb('운영자 이의제기 조회 (실제 DB)', () => {
     });
   });
 
+  it('받은 날 기간·종류·지역을 탭·검색어와 섞어 거르면 모두 맞는 것만 준다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const prefix = unique('거르기이의');
+      const danwon = await createTestShop(tx, { status: 'approved', name: `${prefix} 가` });
+      const sangnok = await createTestShop(tx, {
+        status: 'approved',
+        name: `${prefix} 나`,
+        sigungu: '안산시 상록구',
+        sigunguCode: '41271',
+      });
+      const add = async (...args: Parameters<typeof addDispute>) =>
+        (await addDispute(...args)).disputeId;
+      const ids = {
+        a: await add(tx, danwon, '09:00', '10:00', { receivedAt: at(2, '00:00') }),
+        b: await add(tx, sangnok, '09:00', '10:00', {
+          receivedAt: at(2, '23:59'),
+          type: 'refund_exception',
+        }),
+        c: await add(tx, danwon, '10:00', '11:00', {
+          receivedAt: at(3, '00:00'),
+          type: 'after_start',
+        }),
+        d: await add(tx, sangnok, '10:00', '11:00', {
+          receivedAt: at(2, '12:00'),
+          status: 'resolved',
+          outcome: 'no_change',
+          handledBy: await createTestUser(tx),
+          handledAt: at(3, '09:00'),
+        }),
+      };
+      const read = async (input: Partial<Parameters<typeof selectDisputes>[1]>) => {
+        const { rows, total } = await selectDisputes(tx, {
+          filter: 'all',
+          query: prefix,
+          ...input,
+        });
+        expect(total).toBe(rows.length);
+        return rows
+          .map((row) => Object.entries(ids).find(([, id]) => id === row.disputeId)?.[0])
+          .join('');
+      };
+
+      expect(await read({})).toBe('cbda');
+      // 받은 날(한국 날짜, 둘 다 포함)
+      expect(await read({ from: '2026-11-02', to: '2026-11-02' })).toBe('bda');
+      expect(await read({ from: '2026-11-03' })).toBe('c');
+      expect(await read({ to: '2026-11-01' })).toBe('');
+      expect(await read({ type: 'no_show' })).toBe('da');
+      expect(await read({ type: 'after_start' })).toBe('c');
+      expect(await read({ region: '41271' })).toBe('bd');
+      expect(await read({ region: '41273' })).toBe('ca');
+      // 섞으면 모두 맞는 것만
+      expect(await read({ filter: 'open', type: 'no_show' })).toBe('a');
+      expect(await read({ filter: 'open', region: '41271', to: '2026-11-02' })).toBe('b');
+      expect(await read({ type: 'refund_exception', region: '41273' })).toBe('');
+      expect(await read({ query: `${prefix} 나`, type: 'no_show' })).toBe('d');
+    });
+  });
+
+  it('표 제목마다 오름차순과 내림차순으로 고른다. 값이 같으면 최근에 받은 것부터다. 결론 탭은 처음에 최근 결론부터다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const prefix = unique('정렬이의');
+      // 이름 뒤에 무작위 글자를 붙이지 않는다. 검사용 DB는 한글보다 영문·숫자를 먼저 비교해서 그 글자가 순서를 정한다
+      const shopOf = (name: string) =>
+        createTestShop(tx, { status: 'approved', name: `${prefix} ${name}` });
+      const ga = await shopOf('가');
+      const na = await shopOf('나');
+      const da = await shopOf('다');
+      const adminId = await createTestUser(tx);
+      // 먼저 받은 것일수록 번호를 크게 둔다. 값이 같을 때 받은 시각을 보지 않고 번호로만 정하면 순서가 달라진다
+      const newIds = Array.from({ length: 4 }, () => crypto.randomUUID()).toSorted();
+      const add = async (shop: TestShop, start: number, received: string, handled: string) => {
+        const { disputeId } = await addDispute(tx, shop, `${start}:00`, `${start + 1}:00`, {
+          id: newIds.pop(),
+          receivedAt: at(2, received),
+          status: 'resolved',
+          outcome: 'no_change',
+          handledBy: adminId,
+          handledAt: at(3, handled),
+        });
+        return disputeId;
+      };
+      // | | 샵 | 받은 시각 | 결론 시각 |
+      const ids = {
+        a: await add(da, 10, '09:00', '10:00'),
+        b: await add(ga, 10, '10:00', '12:00'),
+        c: await add(na, 10, '11:00', '10:00'),
+        d: await add(ga, 11, '12:00', '11:00'),
+      };
+      const read = async (
+        sort?: ListSort<DisputeSortColumn>,
+        filter: 'resolved' | 'all' = 'resolved',
+      ) =>
+        (await selectDisputes(tx, { filter, query: prefix, sort })).rows
+          .map((row) => Object.entries(ids).find(([, id]) => id === row.disputeId)?.[0])
+          .join('');
+
+      expect(await read()).toBe('bdca');
+      expect(await read(undefined, 'all')).toBe('dcba');
+      const orders = [];
+      for (const sort of SORTS) {
+        orders.push(`${sort.column} ${sort.direction} ${await read(sort)}`);
+      }
+      expect(orders).toEqual([
+        'received asc abcd',
+        'received desc dcba',
+        'shop asc dbca',
+        'shop desc acdb',
+        'handled asc cadb',
+        'handled desc bdca',
+      ]);
+    });
+  });
+
   it('20건씩 쪽으로 나눠 끝까지 준다. 받은 시각이 모두 같아도 정렬마다 겹치거나 빠지지 않고, 전체 수는 탭·검색에 맞는 것만 센다(#1010)', async () => {
     await withRollback(async (tx) => {
       const shopName = unique('쪽이의샵');
@@ -179,13 +293,12 @@ describeDb('운영자 이의제기 조회 (실제 DB)', () => {
       });
       const other = await createTestShop(tx, { status: 'approved', name: unique('다른샵') });
       await addDispute(tx, other, '11:00', '12:00', { receivedAt: at(2, '09:00') });
-      const ids = rows.map((row) => row.id).toSorted();
+      const ids = rows
+        .map((row) => row.id)
+        .toSorted()
+        .toReversed();
 
-      for (const [sort, expected] of [
-        ['received_old', ids],
-        ['received_new', ids.toReversed()],
-        ['handled_new', ids.toReversed()],
-      ] as const) {
+      for (const sort of SORTS) {
         const read = (page: number) =>
           selectDisputes(tx, { filter: 'open', query: shopName, sort, page });
         const pages = [await read(1), await read(2), await read(3)];
@@ -197,8 +310,8 @@ describeDb('운영자 이의제기 조회 (실제 DB)', () => {
         expect(pages[1]).toMatchObject({ total: count, page: 2, pageCount: 3 });
         expect(
           pages.flatMap((page) => page.rows.map((row) => row.disputeId)),
-          sort,
-        ).toEqual(expected);
+          `${sort.column} ${sort.direction}`,
+        ).toEqual(ids);
         // 없는 쪽을 달라고 하면 마지막 쪽이다(마지막 쪽의 건을 모두 처리한 뒤에도 빈 목록이 아니다)
         expect(await read(99)).toEqual(pages[2]);
       }

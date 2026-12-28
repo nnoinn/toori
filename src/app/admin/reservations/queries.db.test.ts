@@ -29,7 +29,8 @@ import {
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
 import { ADMIN_PAGE_SIZE } from '../lookup';
-import { RESERVATION_SORTS } from './format';
+import type { ListSort } from '../list-sort';
+import { RESERVATION_SORT, SLOT_SORT } from './format';
 import {
   selectReservationDetail,
   selectReservations,
@@ -55,6 +56,109 @@ async function seedPages(tx: TestTx) {
   await createTestReservation(tx, other, customerId, '09:00', '10:00', 'cancelled');
   const sizes = [ADMIN_PAGE_SIZE, ADMIN_PAGE_SIZE, 1];
   return { shopName, count, made, sizes };
+}
+
+/** 표 제목 정렬을 모두(열마다 오름차순과 내림차순) */
+const everySort = <Column extends string>(columns: Record<Column, unknown>): ListSort<Column>[] =>
+  (Object.keys(columns) as Column[]).flatMap((column) => [
+    { column, direction: 'asc' as const },
+    { column, direction: 'desc' as const },
+  ]);
+
+/**
+ * 거르기와 정렬(#1075)을 보는 예약 넷. 단원구 '가' 샵에 a·c, 상록구 '나' 샵에 b·d
+ * | | 예약한 시각 | 서비스 시작 | 정가·할인·판매가 | 고객 |
+ * | a | 10/30 0:00 | 11/2 23:00 | 20,000·30%·14,000 | 나손님 |
+ * | b | 10/30 23:59:59 | 11/3 0:00 | 50,000·10%·45,000 | 가손님 |
+ * | c | 10/31 0:00 | 11/1 10:00 | 30,000·50%·15,000 | 가손님 |
+ * | d | 10/29 23:59:59 | 11/5 10:00 | 20,000·10%·18,000 | 나손님 |
+ * a는 10,000원짜리 옵션을 같이 결제해서(S-111) 결제액이 24,000원이다. 나머지는 판매가와 같다
+ */
+async function seedFiltered(tx: TestTx) {
+  const key = unique('거르기');
+  const approved = { status: 'approved' } as const;
+  const ga = await createTestShop(tx, { ...approved, name: `${key} 가` });
+  const na = await createTestShop(tx, {
+    ...approved,
+    name: `${key} 나`,
+    sigungu: '안산시 상록구',
+    sigunguCode: '41271',
+  });
+  const customerNamed = async (name: string) => {
+    const { customerId } = await createTestCustomer(tx);
+    await tx.update(customers).set({ name }).where(eq(customers.id, customerId));
+    return customerId;
+  };
+  const gaCustomer = await customerNamed('가손님');
+  const naCustomer = await customerNamed('나손님');
+  const make = (
+    shop: typeof ga,
+    customerId: string,
+    bookedAt: string,
+    startAt: string,
+    [listPrice, discountRate, salePrice]: [number, number, number],
+  ) => {
+    const start = new Date(`${startAt}+09:00`);
+    return createTestReservation(
+      tx,
+      shop,
+      customerId,
+      '10:00',
+      '11:00',
+      'confirmed',
+      { createdAt: new Date(`${bookedAt}+09:00`) },
+      {
+        startAt: start,
+        endAt: new Date(start.getTime() + 60 * 60 * 1000),
+        listPrice,
+        discountRate,
+        salePrice,
+      },
+    );
+  };
+  const made = {
+    a: await make(
+      ga,
+      naCustomer,
+      '2026-10-30T00:00:00',
+      '2026-11-02T23:00:00',
+      [20_000, 30, 14_000],
+    ),
+    b: await make(
+      na,
+      gaCustomer,
+      '2026-10-30T23:59:59',
+      '2026-11-03T00:00:00',
+      [50_000, 10, 45_000],
+    ),
+    c: await make(
+      ga,
+      gaCustomer,
+      '2026-10-31T00:00:00',
+      '2026-11-01T10:00:00',
+      [30_000, 50, 15_000],
+    ),
+    d: await make(
+      na,
+      naCustomer,
+      '2026-10-29T23:59:59',
+      '2026-11-05T10:00:00',
+      [20_000, 10, 18_000],
+    ),
+  };
+  await tx
+    .update(orders)
+    .set({ optionsAmount: 10_000, amount: 24_000 })
+    .where(eq(orders.id, made.a.order.id));
+  const names = new Map(
+    Object.entries(made).flatMap(([name, { reservation, slot }]) => [
+      [reservation.id, name],
+      [slot.id, name],
+    ]),
+  );
+  /** 읽은 순서대로 이름을 붙인다. 예: 'cba' */
+  const order = (ids: string[]) => ids.map((id) => names.get(id)).join('');
+  return { key, order };
 }
 
 describeDb('매물·예약 조회 (실제 DB)', () => {
@@ -104,7 +208,13 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
         [confirmed, cancelled, visited, noShow].map(({ reservation }) => reservation.id),
       );
       const ids = async (filter: Parameters<typeof selectReservations>[1]['filter']) =>
-        (await selectReservations(tx, { filter, query: shopName, sort: 'start_late' })).rows
+        (
+          await selectReservations(tx, {
+            filter,
+            query: shopName,
+            sort: { column: 'start', direction: 'desc' },
+          })
+        ).rows
           .map((row) => row.reservationId)
           .filter((id) => mine.has(id));
 
@@ -128,57 +238,106 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
     });
   });
 
-  it('예약 목록 정렬: 기본은 예약한 시각이 늦은 순이고, 오래된 예약·서비스 일시 빠른·늦은 순으로도 고른다(#360 1번)', async () => {
+  it('예약 목록 정렬: 기본은 예약한 시각이 늦은 것부터이고, 표 제목마다 오름차순과 내림차순으로 고른다. 값이 같으면 최근에 예약한 것부터다(#360 1번, #1075)', async () => {
     await withRollback(async (tx) => {
-      const shopName = unique('거르는샵');
-      const shop = await createTestShop(tx, { status: 'approved', name: shopName });
-      const { customerId } = await createTestCustomer(tx);
-      const booked = (iso: string) => ({ createdAt: new Date(iso) });
-      // 서비스 일시: a < b < c, 예약한 시각: c < a < b
-      const a = await createTestReservation(
-        tx,
-        shop,
-        customerId,
-        '10:00',
-        '11:00',
-        'confirmed',
-        booked('2026-10-30T09:00:00+09:00'),
-      );
-      const b = await createTestReservation(
-        tx,
-        shop,
-        customerId,
-        '11:00',
-        '12:00',
-        'confirmed',
-        booked('2026-10-30T12:00:00+09:00'),
-      );
-      const c = await createTestReservation(
-        tx,
-        shop,
-        customerId,
-        '12:00',
-        '13:00',
-        'confirmed',
-        booked('2026-10-29T18:00:00+09:00'),
-      );
-      const mine = new Set([a, b, c].map(({ reservation }) => reservation.id));
-      const order = async (sort?: Parameters<typeof selectReservations>[1]['sort']) =>
-        (await selectReservations(tx, { filter: 'all', query: shopName, sort })).rows
-          .map((row) => row.reservationId)
-          .filter((id) => mine.has(id));
-      const [ida, idb, idc] = [a, b, c].map(({ reservation }) => reservation.id);
+      const { key, order } = await seedFiltered(tx);
+      const read = async (sort?: ListSort<keyof typeof RESERVATION_SORT.columns>) => {
+        const { rows } = await selectReservations(tx, { filter: 'all', query: key, sort });
+        return order(rows.map((row) => row.reservationId));
+      };
+      expect(await read()).toBe('cbad');
+      const orders = [];
+      for (const sort of everySort(RESERVATION_SORT.columns)) {
+        orders.push(`${sort.column} ${sort.direction} ${await read(sort)}`);
+      }
+      expect(orders).toEqual([
+        'booked asc dabc',
+        'booked desc cbad',
+        'shop asc cabd',
+        'shop desc bdca',
+        'customer asc cbad',
+        'customer desc adcb',
+        'start asc cabd',
+        'start desc dbac',
+        'amount asc cdab',
+        'amount desc badc',
+      ]);
 
-      expect(await order()).toEqual([idb, ida, idc]);
-      expect(await order('latest')).toEqual([idb, ida, idc]);
-      expect(await order('oldest')).toEqual([idc, ida, idb]);
-      expect(await order('start_soon')).toEqual([ida, idb, idc]);
-      expect(await order('start_late')).toEqual([idc, idb, ida]);
+      const { rows } = await selectReservations(tx, { filter: 'all', query: key });
+      expect(rows[0].bookedAt).toEqual(new Date('2026-10-31T00:00:00+09:00'));
+    });
+  });
 
-      const { rows } = await selectReservations(tx, { filter: 'all', query: shopName });
-      expect(rows.find((row) => row.reservationId === ida)?.bookedAt).toEqual(
-        new Date('2026-10-30T09:00:00+09:00'),
-      );
+  it('예약을 예약한 날이나 서비스 날의 기간(한국 날짜, 시작일과 끝일 포함)과 샵의 지역으로 거르고, 전체 수도 맞는 것만 센다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const { key, order } = await seedFiltered(tx);
+      const read = async (input: Partial<Parameters<typeof selectReservations>[1]>) => {
+        const { rows, total } = await selectReservations(tx, {
+          filter: 'all',
+          query: key,
+          ...input,
+        });
+        expect(total).toBe(rows.length);
+        return order(rows.map((row) => row.reservationId));
+      };
+      expect(await read({ from: '2026-10-30', to: '2026-10-30' })).toBe('ba');
+      expect(await read({ from: '2026-10-31' })).toBe('c');
+      expect(await read({ to: '2026-10-29' })).toBe('d');
+      expect(await read({ by: 'booked', from: '2026-10-30' })).toBe('cba');
+      expect(await read({ by: 'service', from: '2026-11-02', to: '2026-11-02' })).toBe('a');
+      expect(await read({ by: 'service', from: '2026-11-03' })).toBe('bd');
+      expect(await read({ region: '41273' })).toBe('ca');
+      expect(await read({ region: '41271', from: '2026-10-30' })).toBe('b');
+      expect(await read({ region: '41273', filter: 'cancelled' })).toBe('');
+      expect(await read({ from: null, to: null, region: null })).toBe('cbad');
+    });
+  });
+
+  it('매물 목록 정렬: 기본은 시작이 늦은 것부터이고, 표 제목마다 오름차순과 내림차순으로 고른다. 값이 같으면 시작이 늦은 것부터다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const { key, order } = await seedFiltered(tx);
+      const read = async (sort?: ListSort<keyof typeof SLOT_SORT.columns>) => {
+        const input = { filter: 'all', query: key, now: BEFORE_START, sort } as const;
+        return order((await selectSlots(tx, input)).rows.map((row) => row.slotId));
+      };
+      expect(await read()).toBe('dbac');
+      const orders = [];
+      for (const sort of everySort(SLOT_SORT.columns)) {
+        orders.push(`${sort.column} ${sort.direction} ${await read(sort)}`);
+      }
+      expect(orders).toEqual([
+        'shop asc acdb',
+        'shop desc dbac',
+        'start asc cabd',
+        'start desc dbac',
+        'list asc dacb',
+        'list desc bcda',
+        'discount asc dbac',
+        'discount desc cadb',
+        'sale asc acdb',
+        'sale desc bdca',
+      ]);
+    });
+  });
+
+  it('매물을 서비스 날의 기간(한국 날짜)과 샵의 지역으로 거르고, 전체 수도 맞는 것만 센다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const { key, order } = await seedFiltered(tx);
+      const read = async (input: Partial<Parameters<typeof selectSlots>[1]>) => {
+        const { rows, total } = await selectSlots(tx, {
+          filter: 'all',
+          query: key,
+          now: BEFORE_START,
+          ...input,
+        });
+        expect(total).toBe(rows.length);
+        return order(rows.map((row) => row.slotId));
+      };
+      expect(await read({ from: '2026-11-02', to: '2026-11-02' })).toBe('a');
+      expect(await read({ from: '2026-11-03' })).toBe('db');
+      expect(await read({ to: '2026-11-01' })).toBe('c');
+      expect(await read({ region: '41273' })).toBe('ac');
+      expect(await read({ region: '41271', to: '2026-11-04' })).toBe('b');
     });
   });
 
@@ -246,9 +405,13 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
       );
       // 서비스 시작이 빠른 순
       const booked = async (query: string) =>
-        (await selectReservations(tx, { filter: 'all', query, sort: 'start_soon' })).rows.map(
-          (row) => row.code,
-        );
+        (
+          await selectReservations(tx, {
+            filter: 'all',
+            query,
+            sort: { column: 'start', direction: 'asc' },
+          })
+        ).rows.map((row) => row.code);
       const listed = async (query: string) =>
         (await selectSlots(tx, { filter: 'all', query, now: BEFORE_START })).rows
           .map((row) => row.slotId)
@@ -284,18 +447,18 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
       const { shopName, count, made, sizes } = await seedPages(tx);
       // 예약한 시각과 서비스 시작이 모두 같으면 예약번호 순이다
       const codes = made.map((row) => row.code).toSorted();
-      for (const sort of RESERVATION_SORTS) {
+      for (const sort of everySort(RESERVATION_SORT.columns)) {
         const read = (page: number) =>
           selectReservations(tx, { filter: 'cancelled', query: shopName, sort, page });
         const pages = [await read(1), await read(2), await read(3)];
         expect(
           pages.map((page) => page.rows.length),
-          sort,
+          `${sort.column} ${sort.direction}`,
         ).toEqual(sizes);
         expect(pages[1]).toMatchObject({ total: count, page: 2, pageCount: 3 });
         expect(
           pages.flatMap((page) => page.rows.map((row) => row.code)),
-          sort,
+          `${sort.column} ${sort.direction}`,
         ).toEqual(codes);
         // 없는 쪽을 달라고 하면 마지막 쪽이다
         expect(await read(99)).toEqual(pages[2]);
@@ -303,17 +466,26 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
     });
   });
 
-  it('매물을 20건씩 쪽으로 나눠 끝까지 준다. 시작 시각이 모두 같아도 겹치거나 빠지지 않고, 전체 수는 상태·검색에 맞는 것만 센다(#1010)', async () => {
+  it('매물을 20건씩 쪽으로 나눠 끝까지 준다. 시작 시각이 모두 같아도 정렬마다 겹치거나 빠지지 않고, 전체 수는 상태·검색에 맞는 것만 센다(#1010)', async () => {
     await withRollback(async (tx) => {
       const { shopName, count, made, sizes } = await seedPages(tx);
       const slotIds = made.map((row) => row.slotId).toSorted();
-      const readSlots = (page: number) =>
-        selectSlots(tx, { filter: 'cancelled', query: shopName, now: BEFORE_START, page });
-      const pages = [await readSlots(1), await readSlots(2), await readSlots(3)];
-      expect(pages.map((page) => page.rows.length)).toEqual(sizes);
-      expect(pages[1]).toMatchObject({ total: count, page: 2, pageCount: 3 });
-      expect(pages.flatMap((page) => page.rows.map((row) => row.slotId))).toEqual(slotIds);
-      expect(await readSlots(99)).toEqual(pages[2]);
+      for (const sort of everySort(SLOT_SORT.columns)) {
+        const readSlots = (page: number) =>
+          selectSlots(tx, { filter: 'cancelled', query: shopName, now: BEFORE_START, sort, page });
+        const pages = [await readSlots(1), await readSlots(2), await readSlots(3)];
+        const name = `${sort.column} ${sort.direction}`;
+        expect(
+          pages.map((page) => page.rows.length),
+          name,
+        ).toEqual(sizes);
+        expect(pages[1]).toMatchObject({ total: count, page: 2, pageCount: 3 });
+        expect(
+          pages.flatMap((page) => page.rows.map((row) => row.slotId)),
+          name,
+        ).toEqual(slotIds);
+        expect(await readSlots(99)).toEqual(pages[2]);
+      }
     });
   });
 

@@ -6,31 +6,40 @@ import { SETTLEMENT_STATUSES } from '@/db/schema/settlements';
 
 import {
   bookingAmountCell,
-  defaultSettlementSort,
+  clearedSettlementsHref,
+  hasSettlementFilter,
+  keptSettlementValues,
+  SETTLEMENT_FILTERS,
   SETTLEMENT_STATUS_LABELS,
   settlementsHref,
+  settlementSortRule,
+  settlementTabHref,
   STATEMENT_STATUS_LABELS,
   statementHref,
   toPayoutDate,
   toSettlementFilter,
-  toSettlementSort,
+  toSettlementParams,
 } from './format';
 
 describe('탭과 정렬', () => {
-  it('모르는 탭이면 지급 전(기본), 모르는 정렬이면 null(그 탭의 기본 정렬)', () => {
+  it('모르는 탭이면 지급 전(기본), 모르는 정렬이면 그 탭의 처음 정렬', () => {
     expect(toSettlementFilter(undefined)).toBe('pending');
     expect(toSettlementFilter('failed')).toBe('failed');
     expect(toSettlementFilter('unknown')).toBe('pending');
-    expect(toSettlementSort('amount_high')).toBe('amount_high');
-    expect(toSettlementSort('x')).toBeNull();
+    expect(toSettlementParams({ sort: 'amount_asc' }).sort).toBe('amount_asc');
+    // 예전 주소의 정렬 값
+    expect(toSettlementParams({ sort: 'payout_new' }).sort).toBe('payout_asc');
+    expect(toSettlementParams({ status: 'paid', sort: 'x' }).sort).toBe('payout_desc');
   });
 
-  it('끝나지 않은 것(지급 전·요청·실패)은 오래된 지급일부터, 지급 완료·전체는 최근 지급일부터', () => {
-    expect(defaultSettlementSort('pending')).toBe('payout_old');
-    expect(defaultSettlementSort('requested')).toBe('payout_old');
-    expect(defaultSettlementSort('failed')).toBe('payout_old');
-    expect(defaultSettlementSort('paid')).toBe('payout_new');
-    expect(defaultSettlementSort('all')).toBe('payout_new');
+  it('처음 정렬: 끝나지 않은 것(지급 전·요청·실패)은 오래된 지급일부터, 지급 완료·전체는 최근 지급일부터. 샵은 가나다부터, 금액은 큰 것부터', () => {
+    const first = SETTLEMENT_FILTERS.map((filter) => {
+      const { columns, initial } = settlementSortRule(filter);
+      expect(initial).toEqual({ column: 'payout', direction: columns.payout });
+      expect(columns).toMatchObject({ shop: 'asc', base: 'desc', amount: 'desc' });
+      return `${filter} ${columns.payout}`;
+    });
+    expect(first).toEqual(['pending asc', 'requested asc', 'paid desc', 'failed asc', 'all desc']);
   });
 
   it('정산 상태 4개 모두 이름이 있고, 정산서에는 아직 묶이지 않은 "지급 예정"이 더 있다', () => {
@@ -43,26 +52,75 @@ describe('탭과 정렬', () => {
 });
 
 describe('목록 주소', () => {
-  it('기본값(지급 전, 그 탭의 기본 정렬, 빈 검색어·기간)은 주소에 넣지 않는다', () => {
+  it('기본값(지급 전, 그 탭의 처음 정렬, 빈 검색어·거르기)은 주소에 넣지 않는다', () => {
     expect(settlementsHref({ filter: 'pending' })).toBe('/admin/settlements');
-    expect(settlementsHref({ filter: 'pending', sort: 'payout_old' })).toBe('/admin/settlements');
-    expect(settlementsHref({ filter: 'paid', sort: 'payout_new' })).toBe(
+    expect(settlementsHref({ filter: 'pending', sort: 'payout_asc' })).toBe('/admin/settlements');
+    expect(settlementsHref({ filter: 'paid', sort: 'payout_desc' })).toBe(
       '/admin/settlements?status=paid',
     );
   });
 
-  it('탭을 바꿔도 고른 정렬·검색어·기간을 지킨다', () => {
-    expect(
-      settlementsHref({
-        filter: 'failed',
-        sort: 'amount_high',
-        query: '샘플 헤어',
-        from: '2026-11-01',
-        to: '2026-11-30',
-      }),
-    ).toBe(
-      '/admin/settlements?status=failed&sort=amount_high&q=%EC%83%98%ED%94%8C+%ED%97%A4%EC%96%B4&from=2026-11-01&to=2026-11-30',
+  const chosen = {
+    status: 'failed',
+    sort: 'amount_desc',
+    q: '샘플 헤어',
+    from: '2026-11-01',
+    to: '2026-11-30',
+    region: '41271',
+    page: '3',
+    holdsPage: '2',
+  };
+
+  it('고른 조건은 주소에 모두 남고, 그 주소를 다시 읽으면 같은 조건이다. 모양이 틀린 값은 거르지 않는다(#1075)', () => {
+    const params = toSettlementParams(chosen);
+    expect(params).toEqual({
+      filter: 'failed',
+      sort: 'amount_desc',
+      query: '샘플 헤어',
+      from: '2026-11-01',
+      to: '2026-11-30',
+      region: '41271',
+      page: 3,
+      holdsPage: 2,
+    });
+    const href = settlementsHref(params);
+    expect(href).toBe(
+      '/admin/settlements?status=failed&sort=amount_desc&q=%EC%83%98%ED%94%8C+%ED%97%A4%EC%96%B4&from=2026-11-01&to=2026-11-30&region=41271&page=3&holdsPage=2',
     );
+    const search = Object.fromEntries(new URL(href, 'https://t.test').searchParams);
+    expect(toSettlementParams(search)).toEqual(params);
+    const wrong = { from: '11/19', to: '0000-01-01', region: '1', page: '0', holdsPage: 'x' };
+    expect(toSettlementParams(wrong)).toEqual(toSettlementParams({}));
+  });
+
+  it('탭을 바꿔도 고른 정렬·검색어·거르기를 지키고 1쪽부터 본다. 정렬을 고르지 않았으면 그 탭의 처음 정렬이다', () => {
+    expect(settlementTabHref(toSettlementParams(chosen), 'paid')).toBe(
+      '/admin/settlements?status=paid&sort=amount_desc&q=%EC%83%98%ED%94%8C+%ED%97%A4%EC%96%B4&from=2026-11-01&to=2026-11-30&region=41271&holdsPage=2',
+    );
+    // 지급 전의 처음 정렬(이른 지급일부터)을 지급 완료로 가져가지 않는다
+    expect(settlementTabHref(toSettlementParams({}), 'paid')).toBe(
+      '/admin/settlements?status=paid',
+    );
+    expect(settlementTabHref(toSettlementParams({ status: 'paid' }), 'pending')).toBe(
+      '/admin/settlements',
+    );
+  });
+
+  it('[거르기 지우기]는 지급일과 지역만 지우고, 검색할 때는 탭·정렬·정산 보류의 쪽을 같이 보낸다', () => {
+    const params = toSettlementParams(chosen);
+    expect(clearedSettlementsHref(params)).toBe(
+      '/admin/settlements?status=failed&sort=amount_desc&q=%EC%83%98%ED%94%8C+%ED%97%A4%EC%96%B4&holdsPage=2',
+    );
+    expect(keptSettlementValues(params)).toEqual({
+      status: 'failed',
+      sort: 'amount_desc',
+      holdsPage: '2',
+    });
+    expect(keptSettlementValues(toSettlementParams({ q: 'A' }))).toEqual({});
+    expect(hasSettlementFilter(toSettlementParams({ q: 'A', status: 'paid' }))).toBe(false);
+    for (const patch of [{ from: '2026-11-01' }, { to: '2026-11-01' }, { region: '41271' }]) {
+      expect(hasSettlementFilter(toSettlementParams(patch))).toBe(true);
+    }
   });
 
   it('정산 목록과 정산 보류의 쪽을 따로 적는다. 한쪽을 넘겨도 다른 쪽은 그대로다(#1010)', () => {

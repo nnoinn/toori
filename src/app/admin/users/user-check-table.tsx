@@ -3,8 +3,8 @@
 // 회원 목록 표(A-102)에 체크 칸을 더한 것(A-109 ③, 12/15 nnoinn). 고른 사람에게 [알림 보내기]로 같은 알림을 한 번에 보낸다.
 // 칸 내용(cells)은 서버에서 그려서 받는다. 전화번호 전체 같은 값이 화면 코드로 넘어오지 않게 하려는 것이다.
 // 탈퇴한 회원은 알림을 받지 못하므로 체크 칸이 없다(checkable false).
-// 목록은 번호 쪽으로 나뉜다. 고른 사람은 쪽을 넘겨도 남고, 머리 줄 체크 칸은 이 쪽만이 아니라 검색에 맞는 사람을 모두 고른다(12/23 nnoinn).
-// 탭·검색어가 바뀌면 고른 것을 푼다: 쓰는 쪽에서 key를 다르게 준다(page.tsx)
+// 목록은 번호 쪽으로 나뉜다. 고른 사람은 쪽을 넘겨도 남고, 머리 줄 체크 칸은 이 쪽만이 아니라 검색어와 거르기에 맞는 사람을 모두 고른다(12/23 nnoinn).
+// 탭·검색어·거르기가 바뀌면 고른 것을 푼다: 쓰는 쪽에서 key를 다르게 준다(page.tsx)
 
 import { useState, useTransition } from 'react';
 
@@ -13,6 +13,7 @@ import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selec
 import { cn } from '@/lib/utils';
 import { TARGET_AUDIENCE_LABELS, type TargetAudience } from '@/server/target-notify/rules';
 
+import type { UserSearch } from './format';
 import { pickAllUsers } from './pick-actions';
 import { UserNotifyDialog } from './user-notify-dialog';
 import { NO_PICKS, picksState, togglePick, type UserPicks } from './user-picks';
@@ -28,25 +29,25 @@ export type UserTableRow = {
   cells: React.ReactNode;
 };
 
-const HEAD_CELL = 'px-3 py-3 font-medium';
 const CHECK_CELL = 'w-12 py-1.5 pr-0 pl-3';
 
 export function UserCheckTable({
   audience,
-  headers,
+  head,
   rows,
   pickable,
-  query,
+  search,
   minWidth,
 }: {
   audience: TargetAudience;
-  headers: readonly string[];
+  /** 체크 칸과 [상세] 사이의 표 제목들(<th>). 서버에서 그려서 받는다 */
+  head: React.ReactNode;
   /** 지금 쪽의 줄 */
   rows: UserTableRow[];
   /** 모든 쪽에서 고를 수 있는(탈퇴하지 않은) 사람 수 */
   pickable: number;
-  /** 지금 검색어. 머리 줄 체크 칸이 같은 검색으로 모두 찾는다 */
-  query: string;
+  /** 지금 검색어와 거르기. 머리 줄 체크 칸이 같은 조건으로 모두 찾는다 */
+  search: UserSearch;
   minWidth: string;
 }) {
   const [picked, setPicked] = useState<UserPicks>(NO_PICKS);
@@ -66,7 +67,7 @@ export function UserCheckTable({
     setFailed(false);
     if (allState === 'all') return clearPicks();
     startPicking(async () => {
-      const found = await pickAllUsers(audience, query).catch(() => null);
+      const found = await pickAllUsers(audience, search).catch(() => null);
       if (!found) return setFailed(true);
       setPicked(new Map(found.map((user) => [user.id, user.name])));
       setEveryone(found.length);
@@ -107,12 +108,8 @@ export function UserCheckTable({
                   disabled={picking || pickable === 0}
                 />
               </th>
-              {headers.map((header) => (
-                <th key={header} className={HEAD_CELL}>
-                  {header}
-                </th>
-              ))}
-              <th className={HEAD_CELL}>
+              {head}
+              <th>
                 <span className="sr-only">상세</span>
               </th>
             </tr>

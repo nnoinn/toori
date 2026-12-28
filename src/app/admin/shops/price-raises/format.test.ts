@@ -10,6 +10,7 @@ import {
   priceRaisedText,
   priceRaiseRowView,
   priceRaisesHref,
+  toPriceRaiseParams,
   realDiscountText,
 } from './format';
 
@@ -34,8 +35,21 @@ const ROW: PriceRaise = {
 
 describe('정가 확인 문구 (A-113)', () => {
   it('쪽 주소는 2쪽부터 쪽을 적는다(#1010)', () => {
-    expect(priceRaisesHref(1)).toBe('/admin/shops/price-raises');
-    expect(priceRaisesHref(2)).toBe('/admin/shops/price-raises?page=2');
+    expect(priceRaisesHref({ page: 1 })).toBe('/admin/shops/price-raises');
+    expect(priceRaisesHref({ page: 2 })).toBe('/admin/shops/price-raises?page=2');
+  });
+
+  it('고른 지역과 정렬은 주소에 남고, 그 주소를 다시 읽으면 같은 조건이다. 처음에는 늦게 올린 것부터이고, 모르는 값은 거르지 않는다(#1075)', () => {
+    const params = toPriceRaiseParams({ region: '41271', sort: 'listed_asc', page: '2' });
+    const href = priceRaisesHref(params);
+    expect(href).toBe('/admin/shops/price-raises?region=41271&sort=listed_asc&page=2');
+    const search = Object.fromEntries(new URL(href, 'https://t.test').searchParams);
+    expect(toPriceRaiseParams(search)).toEqual(params);
+
+    const initial = { region: null, sort: 'listed_desc', page: 1 };
+    expect(toPriceRaiseParams({})).toEqual(initial);
+    expect(toPriceRaiseParams({ region: '1', sort: 'shop_asc', page: 'x' })).toEqual(initial);
+    expect(priceRaisesHref(initial)).toBe('/admin/shops/price-raises');
   });
 
   it('정가가 바뀐 모양은 "예전 → 지금"이고, 첫 화면 카드에는 오른 금액만 적는다', () => {

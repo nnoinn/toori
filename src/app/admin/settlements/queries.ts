@@ -4,7 +4,19 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, gte, isNull, lte, min, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  isNull,
+  lte,
+  min,
+  sql,
+  type SQLWrapper,
+} from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -17,9 +29,12 @@ import {
 } from '@/db/schema';
 import type { SettlementStatus } from '@/db/schema/settlements';
 
+import { isInRegion, sortedBy } from '../filter-condition';
+import type { ListFilters } from '../list-filter';
+import type { ListSort } from '../list-sort';
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
 import { searchCondition, textMatches } from '../search-condition';
-import type { SettlementFilter, SettlementSort } from './format';
+import { type SettlementFilter, type SettlementSortColumn, settlementSortRule } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -41,29 +56,32 @@ export type SettlementRow = {
   paidAt: Date | null;
 };
 
-const ORDER: Record<SettlementSort, SQL[]> = {
-  payout_old: [asc(settlements.periodEnd), asc(shops.name), asc(settlements.id)],
-  payout_new: [desc(settlements.periodEnd), asc(shops.name), asc(settlements.id)],
-  amount_high: [desc(settlements.payoutAmount), desc(settlements.periodEnd), asc(settlements.id)],
+/** 정산 목록의 표 제목마다 정렬하는 칸(#1075) */
+const SORT_BY: Record<SettlementSortColumn, SQLWrapper> = {
+  payout: settlements.periodEnd,
+  shop: shops.name,
+  base: settlements.totalBaseAmount,
+  amount: settlements.payoutAmount,
 };
 
-/** 정산 목록 한 쪽(20건, #1010). 검색어는 샵 이름, 기간은 지급일(한국 날짜, 둘 다 포함) */
+/** 정산 목록 한 쪽(20건, #1010). 검색어는 샵 이름, 기간은 지급일(한국 날짜, 둘 다 포함), 지역은 샵의 시·군·구 */
 export async function selectSettlements(
   db: DbReader,
-  input: {
+  input: ListFilters & {
     filter: SettlementFilter;
-    sort: SettlementSort;
     query: string;
-    from: string | null;
-    to: string | null;
+    /** 안 주면 그 탭의 처음 정렬 */
+    sort?: ListSort<SettlementSortColumn>;
     page?: number;
   },
 ): Promise<PageResult<SettlementRow>> {
+  const { column, direction } = input.sort ?? settlementSortRule(input.filter).initial;
   const where = and(
     input.filter === 'all' ? undefined : eq(settlements.status, input.filter),
     searchCondition(input.query, { word: (term) => textMatches(term, shops.name) }),
     input.from ? gte(settlements.periodEnd, input.from) : undefined,
     input.to ? lte(settlements.periodEnd, input.to) : undefined,
+    isInRegion(input.region),
   );
   const [{ total }] = await db
     .select({ total: count() })
@@ -89,7 +107,13 @@ export async function selectSettlements(
     .from(settlements)
     .innerJoin(shops, eq(shops.id, settlements.shopId))
     .where(where)
-    .orderBy(...ORDER[input.sort])
+    .orderBy(
+      sortedBy(SORT_BY[column], direction),
+      // 값이 같으면 최근 지급일, 샵 이름 순서로 보고, 끝까지 같으면 번호로 정해서 쪽을 넘길 때 겹치거나 빠지지 않는다
+      desc(settlements.periodEnd),
+      asc(shops.name),
+      asc(settlements.id),
+    )
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   return {
