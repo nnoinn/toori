@@ -22,7 +22,7 @@ import { reopenSameTimeAfterCancel } from '@/server/slots/same-time';
 import { closeOptionRefundRequests } from './option-refund-request-store';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
-type DbWriter = Pick<ReturnType<typeof getDb>, 'insert' | 'update'>;
+type DbWriter = Pick<ReturnType<typeof getDb>, 'insert'>;
 /** 취소를 마무리하는 쪽: 같은 시간 매물을 다시 열 때 읽고 샵 줄을 잠근다(S-110) */
 type CancelWriter = Pick<ReturnType<typeof getDb>, 'insert' | 'update' | 'select' | 'execute'>;
 

@@ -14,10 +14,13 @@ export const SHOP_ACTION_TARGETS = {
   'window.close': 'slot_window',
   // 부분 마감(S-210)은 여러 매물·시간대를 한 번에 막아서 샵을 대상으로 한 줄만 남긴다
   'shop.partial_close': 'shop',
-  // 방문·노쇼 처리(뺀 옵션 포함), 옵션 환불 신청에 답하기, 원장님 사정 취소 뒤 [다시 열기]
+  // 방문·노쇼 처리(뺀 옵션 포함), 옵션 환불 신청에 답하기, 원장님 사정 취소 뒤 [다시 열기].
+  // 취소 두 가지는 누른 때 남긴다. 환불이 거절되거나 손님이 동의하지 않으면 예약은 그대로이고 기록만 남는다
   'reservation.visit': 'reservation',
   'reservation.option_refund': 'reservation',
   'reservation.reopen': 'reservation',
+  'reservation.owner_fault_cancel': 'reservation',
+  'reservation.agreed_cancel_request': 'reservation',
   'menu.create': 'menu',
   'menu.update': 'menu',
   'menu.hide': 'menu',

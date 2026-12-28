@@ -89,6 +89,7 @@ export function ShopProfileView({
           shopId={shop.shopId}
           returnPath={returnPath}
           favorite={favorite}
+          serverNow={serverNow}
           interestAlertAgreed={interestAlertAgreed}
         />
       </div>

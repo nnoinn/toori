@@ -162,6 +162,57 @@ test('정산서는 지급일마다 한 장이고 펼치면 정산 계산과 거�
   );
 });
 
+// 보류 중인 거래는 시드에 없어서, 정산 전 거래에 이의제기를 하나 넣고 끝나면 지운다(다른 테스트의 정산 금액이 바뀌지 않게)
+const HELD_DISPUTE = 'E2E 보류 중인 거래 링크 확인';
+const removeHeldDispute = () =>
+  withDb((sql) => sql`delete from disputes where content = ${HELD_DISPUTE}`);
+
+test.describe('보류 중인 거래가 있을 때', () => {
+  test.beforeEach(async () => {
+    await removeHeldDispute();
+    await withDb(async (sql) => {
+      const added = await sql`
+        insert into disputes (reservation_id, type, content, status, channel, received_at)
+        select r.id, 'after_start', ${HELD_DISPUTE}, 'open', 'app', now()
+        from reservations r
+        join slots s on s.id = r.slot_id
+        where s.shop_id = (${ownerShopId(sql, OWNER_EMAIL)}) and r.visit_result is not null
+          and not exists (select 1 from settlement_items si where si.order_id = r.order_id)
+          and not exists (select 1 from disputes d where d.reservation_id = r.id)
+        order by s.start_at desc
+        limit 1
+        returning id`;
+      expect(added, '시드 원장님 A의 방문·노쇼 처리한, 아직 정산하지 않은 거래').toHaveLength(1);
+    });
+  });
+  test.afterEach(removeHeldDispute);
+
+  test('[보류 중인 거래 보기]를 누르고 다른 화면에 다녀와도, [뒤로] 한 번에 정산 내역으로 돌아온다', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await signInAs(context, OWNER, baseURL!);
+    await page.goto('/owner/settlements');
+    const title = page.getByRole('heading', { level: 1, name: '정산 내역', exact: true });
+    const heldTitle = page.getByRole('heading', { name: '보류 중인 거래 1건', exact: true });
+
+    await page.getByRole('link', { name: '보류 중인 거래 보기', exact: true }).click();
+    await expect(page).toHaveURL(/\/owner\/settlements#held-items$/);
+    await expect(heldTitle).toBeInViewport();
+
+    const settings = page.getByRole('heading', { level: 1, name: '매장 설정', exact: true });
+    await page.getByRole('link', { name: '매장 설정', exact: true }).click();
+    await expect(settings).toBeVisible();
+
+    // 예전에는 주소만 정산 내역으로 바뀌고 화면은 매장 설정 그대로였다(#1161)
+    await page.goBack();
+    await expect(title).toBeVisible();
+    await expect(heldTitle).toBeVisible();
+    await expect(settings).toBeHidden();
+  });
+});
+
 /** 정산서 목록의 줄(누르면 펼치거나 접는 링크) */
 function statementRows(page: Page) {
   return page.locator('a[aria-expanded]');

@@ -52,6 +52,10 @@ describe('fitInquiryPhoto: 문의 사진을 줄일 크기(#1054)', () => {
     }
   });
 
+  it('폭 800까지 줄여도 넓이가 1,000만 칸을 넘으면 거기까지 더 줄인다', () => {
+    expect(fitInquiryPhoto(1000, 18000)).toEqual({ width: 745, height: 13416 });
+  });
+
   it('작은 사진은 키우지 않는다', () => {
     expect(fitInquiryPhoto(600, 800)).toEqual({ width: 600, height: 800 });
     expect(fitInquiryPhoto(400, 1500)).toEqual({ width: 400, height: 1500 });

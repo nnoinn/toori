@@ -25,6 +25,7 @@ import {
   slotInterestHeartLabel,
   withSlotInterest,
 } from './slot-interest-rules';
+import { rememberMark } from './use-saved-marks';
 
 /** 실패 안내를 띄워 두는 시간 */
 const NOTICE_MS = 4000;
@@ -138,7 +139,16 @@ export function SlotInterestsProvider({ children }: { children: React.ReactNode 
           target.kind === 'slot'
             ? await setSlotInterest({ slotId: target.id, interested })
             : await setWindowInterest({ windowId: target.id, interested });
-        if (result.ok) return null;
+        if (result.ok) {
+          // 관심 화면 [매물 보기]가 목록을 다시 읽게 한다
+          rememberMark({
+            kind: 'interest',
+            id: key,
+            on: interested,
+            savedAt: result.data.savedAt,
+          });
+          return null;
+        }
         setShown(!interested);
         const step = slotInterestFailureStep(result.error.code, result.error.message);
         const here = `${window.location.pathname}${window.location.search}`;

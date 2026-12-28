@@ -100,7 +100,10 @@ describe('입력 검사', () => {
       ok: false,
       problem: 'TOO_MANY_PHOTOS',
     });
-    expect(checkInquiryInput('owner', input({ photoPaths: 'a' }))).toMatchObject({ ok: false });
+    expect(checkInquiryInput('owner', input({ photoPaths: 'a' }))).toEqual({
+      ok: false,
+      problem: 'TOO_MANY_PHOTOS',
+    });
     expect(checkInquiryInput('owner', input({ photoPaths: ['a', 'b', 'c'] }))).toMatchObject({
       ok: true,
       data: { photoPaths: ['a', 'b', 'c'] },
@@ -125,6 +128,7 @@ describe('목록의 내용 앞부분', () => {
   it('줄바꿈·연달은 빈칸은 빈칸 하나로, 60자를 넘으면 자르고 …', () => {
     expect(INQUIRY_PREVIEW_LENGTH).toBe(60);
     expect(inquiryBodyPreview('첫 줄\n\n  둘째 줄')).toBe('첫 줄 둘째 줄');
+    expect(inquiryBodyPreview('\n 앞뒤 빈칸 \n')).toBe('앞뒤 빈칸');
     expect(inquiryBodyPreview('가'.repeat(60))).toBe('가'.repeat(60));
     expect(inquiryBodyPreview('가'.repeat(61))).toBe(`${'가'.repeat(60)}…`);
   });
