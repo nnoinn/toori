@@ -4,6 +4,7 @@ import type { ShopMemberEndReason } from '@/db/schema/members';
 import type { AgreedCancelRequestStatus } from '@/db/schema/refunds';
 import type { PgSellerStatus } from '@/db/schema/shops';
 import { formatKstDateTime } from '@/lib/time';
+import { categoryLabel } from '@/server/policy/catalog';
 import {
   AGREED_CANCEL_REASON_LABELS,
   type AgreedCancelReason,
@@ -79,6 +80,16 @@ const REVIEW_ACTION_LABELS: Record<string, string> = {
  */
 export function labelReviewAction(action: string): string {
   return REVIEW_ACTION_LABELS[action] ?? ACTION_LABELS[action] ?? action;
+}
+
+/** 승인된 뒤 업종을 바꿔서 다시 심사받는 샵의 표시(AIREVIEW-13). 표시가 없으면 처음 신청이다 */
+export const CATEGORY_CHANGE_LABEL = '업종 변경';
+
+/** 바꾸기 전 업종과 지금 업종. 심사 중에 처음 업종으로 다시 바꿨으면 그것을 알린다 */
+export function categoryChangeText(before: string, now: string): string {
+  return before === now
+    ? `${categoryLabel(now)}(다른 업종으로 바꿨다가 되돌림)`
+    : `${categoryLabel(before)} → ${categoryLabel(now)}`;
 }
 
 /** 합의 후 취소 요청의 결과 이름(운영자 샵 상세 '취소 기록', 예약 상세 '합의 후 취소 요청') */
