@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useState, useTransition } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import Link from 'next/link';
 import { unstable_rethrow } from 'next/navigation';
 import { ExternalLink, MessageCircle } from 'lucide-react';
@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { useRefresh } from '@/components/ui/use-refresh';
 import { pausableButton } from '@/app/(customer)/pause-button';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
@@ -70,16 +71,18 @@ export function AgreedCancelCard({
   const [expired, setExpired] = useState(false);
   const [declined, setDeclined] = useState(false);
   const [done, setDone] = useState<{ refundAmount: number } | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, run } = useLeavableTask({ keepWaiting: true });
 
   // 떠났다 돌아오면 Next.js가 이 화면을 상태 그대로 다시 보여준다(Activity). 열려 있던 창은 닫아 둔다
   useLayoutEffect(() => () => setConfirmOpen(false), []);
 
   function respond(agree: boolean) {
     setMessage(null);
-    startTransition(async () => {
+    run(async (signal) => {
       try {
         const result = await respondAgreedCancel({ requestId: request.requestId, agree });
+        // 답을 기다리다 떠났으면 창은 이미 닫혔다. 닫을 때 하던 새로 읽기를 지금 한다(보고 있는 내 예약 목록과 돌아올 이 화면)
+        if (signal.aborted) void refresh();
         if (result.ok) {
           if (result.data.agreed) setDone({ refundAmount: result.data.refundAmount });
           else setDeclined(true);

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, useState, useTransition } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { unstable_rethrow, useRouter } from 'next/navigation';
 import { Flag } from 'lucide-react';
 import { cn } from 'cn';
@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { useRefresh } from '@/components/ui/use-refresh';
 import type { ReportReason } from '@/db/schema';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
@@ -77,7 +78,7 @@ export function ReportLink({
   const [message, setMessage] = useState<string | null>(null);
   const [blocked, setBlocked] = useState(false);
   const [done, setDone] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const { pending, run, move } = useLeavableTask({ keepWaiting: true });
   const shownReported = reported || done;
   const memoRequired = reportMemoRequired(reason);
 
@@ -111,7 +112,7 @@ export function ReportLink({
       memoRef.current?.focus();
       return;
     }
-    startTransition(async () => {
+    run(async (signal) => {
       try {
         const result = await submitReport({ target, reason, memo });
         if (result.ok) {
@@ -119,12 +120,13 @@ export function ReportLink({
           return;
         }
         const step = reportFailureStep(result.error.code, result.error.message);
-        if (step.kind === 'login') {
-          router.push(loginPath('customer', returnPath));
-          return;
-        }
-        if (step.kind === 'join') {
-          router.push(customerJoinPath(returnPath));
+        if (step.kind === 'login' || step.kind === 'join') {
+          const path =
+            step.kind === 'login'
+              ? loginPath('customer', returnPath)
+              : customerJoinPath(returnPath);
+          // 떠난 뒤에 온 답이면 보던 화면을 옮기지 않는다
+          if (!signal.aborted) move(() => router.push(path));
           return;
         }
         if (step.final) setBlocked(true);

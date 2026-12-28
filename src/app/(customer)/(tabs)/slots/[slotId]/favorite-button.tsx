@@ -1,10 +1,12 @@
 'use client';
 
-import { useLayoutEffect, useOptimistic, useState, useTransition } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { unstable_rethrow, useRouter } from 'next/navigation';
 import { Check, Plus } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 
@@ -44,8 +46,11 @@ export function FavoriteButton({
 }) {
   const router = useRouter();
   const following = valueNow(useSavedMarks(), 'follow', shopId, { on: favorite, serverNow });
-  const [shown, setShown] = useOptimistic(following);
-  const [pending, startTransition] = useTransition();
+  /** 저장하는 동안 먼저 보여 줄 모양. 끝나면 비워서 저장된 값을 보여 준다 */
+  const [saving, setSaving] = useState<boolean | null>(null);
+  const shown = saving ?? following;
+  const refresh = useRefresh();
+  const { pending, run, move } = useLeavableTask({ keepWaiting: true });
   const [error, setError] = useState<string | null>(null);
   const consent = useOptionalConsent('interest_alert', interestAlertAgreed);
   /** 이번에 팔로우해서 알림 동의를 권하는 중인지. 이미 팔로우한 샵을 다시 볼 때는 권하지 않는다 */
@@ -65,29 +70,35 @@ export function FavoriteButton({
     const next = !shown;
     setError(null);
     if (!next) setAskConsent(false);
-    startTransition(async () => {
-      setShown(next);
+    run(async (signal) => {
+      setSaving(next);
       try {
         const result = await setFavorite({ shopId, favorite: next });
         if (result.ok) {
           rememberMark({ kind: 'follow', id: shopId, on: next, savedAt: result.data.savedAt });
-          if (next && !consent.agreed) setAskConsent(true);
+          // 답을 기다리다 떠났으면 동의는 권하지 않고, 저장되기 전에 연 팔로우한 샵 목록이 맞게 나오게 새로 읽는다
+          if (signal.aborted) void refresh();
+          else if (next && !consent.agreed) setAskConsent(true);
           return;
         }
-        const here = returnPath;
-        switch (result.error.code) {
-          case 'UNAUTHENTICATED':
-          case 'WRONG_MODE':
-            router.push(loginPath('customer', here));
-            return;
-          case 'NO_CUSTOMER_ACCOUNT':
-            router.push(customerJoinPath(here));
-            return;
+        // 떠난 뒤에 온 답이면 보던 화면을 옮기지 않고 안내만 남긴다
+        if (!signal.aborted) {
+          switch (result.error.code) {
+            case 'UNAUTHENTICATED':
+            case 'WRONG_MODE':
+              move(() => router.push(loginPath('customer', returnPath)));
+              return;
+            case 'NO_CUSTOMER_ACCOUNT':
+              move(() => router.push(customerJoinPath(returnPath)));
+              return;
+          }
         }
         setError(result.error.message);
       } catch (caught) {
         unstable_rethrow(caught);
         setError(maintenanceMessageOf(caught) ?? FOLLOW_SAVE_FAILED);
+      } finally {
+        setSaving(null);
       }
     });
   }

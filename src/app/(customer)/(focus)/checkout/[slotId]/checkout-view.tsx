@@ -12,6 +12,7 @@ import { Countdown } from '@/components/ui/countdown';
 import { MenuName } from '@/components/ui/menu-name';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { EmptyState } from '@/components/ui/state';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { useRefresh } from '@/components/ui/use-refresh';
 import {
   refundPolicyLines,
@@ -108,7 +109,11 @@ export function CheckoutView({
   const [bookerAgreed, setBookerAgreed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [paying, startPaying] = useTransition();
-  const [cancelling, startCancelling] = useTransition();
+  const {
+    pending: cancelling,
+    run: runCancel,
+    move: moveAfterCancel,
+  } = useLeavableTask({ keepWaiting: true });
   const [coupons, setCoupons] = useState(initialCoupons);
   const [couponId, setCouponId] = useState(initialCoupon.couponId);
   const [couponMessage, setCouponMessage] = useState<string | null>(null);
@@ -116,7 +121,8 @@ export function CheckoutView({
   const [optionIds, setOptionIds] = useState<string[]>([]);
   const [optionMessage, setOptionMessage] = useState<string | null>(null);
   const [priced, setPriced] = useState<Priced>({ amount: initialCoupon.amount, optionIds: [] });
-  const [pricing, startPricing] = useTransition();
+  // 떠났다 돌아와도 고른 쿠폰·옵션과 금액이 어긋나지 않게, 답을 끝까지 기다리고 그동안 결제 버튼을 잠근다
+  const { pending: pricing, run: runPricing } = useLeavableTask({ keepWaiting: true });
   const { shop, menu } = slot;
   const { amount } = priced;
   const detailPath = `/slots/${slot.slotId}`;
@@ -205,7 +211,7 @@ export function CheckoutView({
     setCouponMessage(null);
     setOptionMessage(null);
     setError(null);
-    startPricing(async () => {
+    runPricing(async () => {
       try {
         const [result, list] = await Promise.all([
           previewCheckoutAmount({ slotId: slot.slotId, ...next }),
@@ -257,6 +263,7 @@ export function CheckoutView({
 
   function pay() {
     setError(null);
+    // 결제는 답을 기다리는 동안 화면을 붙잡아 둔다. 결제창이 떠 있는 사이 화면이 바뀌면 안 된다(server-call-guard.test.ts 표)
     startPaying(async () => {
       try {
         const result = await startPayment({
@@ -325,7 +332,7 @@ export function CheckoutView({
 
   function cancel() {
     setError(null);
-    startCancelling(async () => {
+    runCancel(async (signal) => {
       try {
         const result = await releaseHold(slot.slotId);
         // 서버가 풀지 못했다고 답하면(로그인을 확인하지 못함 등) 홀딩은 그대로라서 이 화면에 남아 그 안내를 보여 준다(손-5)
@@ -333,11 +340,13 @@ export function CheckoutView({
           setError(result.error.message);
           return;
         }
+        // 답을 기다리다 떠났으면 보던 화면을 옮기지 않고 새로 읽는다. 풀리기 전에 연 매물 상세에는 아직 내가 결제 중인 것으로 나온다
+        if (signal.aborted) void refresh();
       } catch (caught) {
         unstable_rethrow(caught);
         // 답을 받지 못했으면 풀렸는지 모른다. 못 풀었어도 10분이 지나면 저절로 풀리니 상세로는 보낸다
       }
-      router.replace(detailPath);
+      if (!signal.aborted) moveAfterCancel(() => router.replace(detailPath));
     });
   }
 

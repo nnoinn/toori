@@ -1,15 +1,6 @@
 'use client';
 
-import {
-  createContext,
-  Suspense,
-  use,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useTransition,
-} from 'react';
+import { createContext, Suspense, use, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { unstable_rethrow, usePathname } from 'next/navigation';
 import { Timer } from 'lucide-react';
@@ -25,6 +16,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { useRefresh } from '@/components/ui/use-refresh';
 import { getMyActiveHold, releaseHold } from '@/server/payments/checkout';
 import type { ActiveHold } from '@/server/payments/types';
@@ -283,7 +275,7 @@ function HoldReleaseDialog({
 }) {
   const refresh = useRefresh();
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, run } = useLeavableTask({ keepWaiting: true });
 
   function handleOpenChange(next: boolean) {
     if (pending) return;
@@ -293,7 +285,7 @@ function HoldReleaseDialog({
 
   function release() {
     setError(null);
-    startTransition(async () => {
+    run(async () => {
       try {
         const result = await releaseHold(hold.slotId);
         if (!result.ok) {

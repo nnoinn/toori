@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
 
 import { unstable_rethrow } from 'next/navigation';
 
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
 
 import { selectRegion } from './location-actions';
@@ -25,20 +26,21 @@ type RegionPickerProps = {
 export function RegionPicker({ selectedCode, onPick, onSelected }: RegionPickerProps) {
   const [pendingCode, setPendingCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const { pending: isPending, run, move } = useLeavableTask({ keepWaiting: true });
 
   function handleSelect(code: string) {
     onPick?.();
     setError(null);
     setPendingCode(code);
-    startTransition(async () => {
+    run(async () => {
       try {
         const result = await selectRegion(code);
         if (!result.ok) {
           setError(result.error.message);
           return;
         }
-        onSelected?.();
+        // 새 화면과 같이 바뀌게 한다(시트가 먼저 닫혀 예전 목록이 보이지 않게)
+        move(() => onSelected?.());
       } catch (caught) {
         // 인터넷이 끊기는 등 서버에 닿지 못하면 화면 전체가 오류로 바뀌지 않게 여기서 잡는다(#1012)
         unstable_rethrow(caught);

@@ -1,11 +1,12 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { unstable_rethrow } from 'next/navigation';
 
 import { BackButton } from '@/components/ui/back-button';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { useSignOut } from '@/components/ui/use-sign-out';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { restoreCustomer } from '@/server/accounts/withdrawal';
@@ -37,17 +38,19 @@ type RestoreFormProps = {
 export function RestoreForm({ account, restoreDays, next }: RestoreFormProps) {
   const [outcome, setOutcome] = useState<Exclude<RestoreOutcome, { kind: 'done' }> | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const { pending, run } = useLeavableTask({ keepWaiting: true });
   const signOut = useSignOut();
   const busy = pending || leaving || signOut.pending;
   const dates = restoreDates(account);
 
   function restore() {
     setOutcome(null);
-    startTransition(async () => {
+    run(async (signal) => {
       try {
         const result = afterRestore(await restoreCustomer());
         if (result.kind === 'done') {
+          // 떠났으면 보던 화면을 옮기지 않는다. 계정은 되살아났고, 돌아오면 이 화면을 새로 읽는다
+          if (signal.aborted) return;
           setLeaving(true);
           window.location.replace(afterRestorePath(next));
           return;

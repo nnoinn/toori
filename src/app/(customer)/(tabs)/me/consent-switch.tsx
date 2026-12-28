@@ -1,10 +1,11 @@
 'use client';
 
-import { useId, useLayoutEffect, useState, useTransition } from 'react';
+import { useId, useLayoutEffect, useState } from 'react';
 
 import { unstable_rethrow } from 'next/navigation';
 
 import { Switch } from '@/components/ui/switch';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import type { OptionalConsentType } from '@/server/auth';
 
@@ -23,7 +24,7 @@ const SAVE_FAILED_MESSAGE = '저장하지 못했어요. 잠시 후 다시 시도
 export function useOptionalConsent(type: OptionalConsentType, initialAgreed: boolean) {
   const [agreed, setAgreed] = useState(initialAgreed);
   const [message, setMessage] = useState<ConsentMessage | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, run } = useLeavableTask({ keepWaiting: true });
   // 화면을 떠났다 와도 예전 상태가 남으므로(Activity) 서버 값이 바뀌었으면 맞춘다
   const [serverAgreed, setServerAgreed] = useState(initialAgreed);
   if (serverAgreed !== initialAgreed) {
@@ -35,7 +36,7 @@ export function useOptionalConsent(type: OptionalConsentType, initialAgreed: boo
 
   function change(next: boolean) {
     setMessage(null);
-    startTransition(async () => {
+    run(async () => {
       try {
         const result = await changeOptionalConsent(type, next);
         if (!result.ok) {

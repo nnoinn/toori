@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { cn } from 'cn';
 
@@ -28,6 +28,7 @@ import {
   renewInbox,
 } from './notification-inbox-rules';
 import { Skeleton } from './skeleton';
+import { useLeavableTask } from './use-leavable-task';
 import { EmptyState, ErrorState } from './state';
 
 // 알림함 목록 (#371). 원장님 알림함(/owner/notifications, 11/17 정민석)이 쓰고, 고객 알림함과 같은 동작이다.
@@ -80,7 +81,7 @@ export function NotificationInbox({ account, emptyHelp, frame }: NotificationInb
   // [더 보기]가 실패하면 보여 줄 문구를 담는다(전체 점검 중이면 점검 문구, A-117)
   const [more, setMore] = useState<'idle' | 'loading' | { error: string }>('idle');
   const [markError, setMarkError] = useState<string | null>(null);
-  const [marking, startMarking] = useTransition();
+  const { pending: marking, run: runMarking } = useLeavableTask({ keepWaiting: true });
   // 지금 보이는 알림 수. 다시 들어와 새로 받을 때 이만큼 받는다
   const shownRef = useRef(0);
   useEffect(() => {
@@ -132,7 +133,7 @@ export function NotificationInbox({ account, emptyHelp, frame }: NotificationInb
 
   function markAll() {
     setMarkError(null);
-    startMarking(async () => {
+    runMarking(async () => {
       try {
         const result = await markNotificationsRead({ all: true }, account);
         if (!result.ok) {

@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { AFTER_SIGN_OUT_PATH } from '@/components/ui/use-sign-out';
 import { withdrawWithDevicePush } from '@/features/push/subscribe-push';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
@@ -36,7 +37,7 @@ export function WithdrawAccount({ hasOwnerAccount }: { hasOwnerAccount: boolean 
   const [checkError, setCheckError] = useState<string | null>(null);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const [checking, startCheck] = useTransition();
+  const { pending: checking, run: runCheck } = useLeavableTask();
   const [withdrawing, startWithdraw] = useTransition();
   const busy = withdrawing || leaving;
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -54,12 +55,15 @@ export function WithdrawAccount({ hasOwnerAccount }: { hasOwnerAccount: boolean 
 
   function check() {
     setCheckError(null);
-    startCheck(async () => {
+    runCheck(async (signal) => {
       try {
         const outcome = afterCheck(await getCustomerWithdrawalCheck(), hasOwnerAccount);
+        // 떠난 뒤에 온 답으로 창을 열어 두지 않는다
+        if (signal.aborted) return;
         if (outcome.kind === 'error') setCheckError(outcome.message);
         else setView(outcome);
       } catch (caught) {
+        if (signal.aborted) return;
         unstable_rethrow(caught);
         setCheckError(maintenanceMessageOf(caught) ?? WITHDRAWAL_TEXT.failed);
       }

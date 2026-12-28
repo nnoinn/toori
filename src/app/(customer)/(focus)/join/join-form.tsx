@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
+import { useId, useState } from 'react';
 import { unstable_rethrow, useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
 
@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PhoneInput } from '@/components/ui/phone-input';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { isPhoneInputFull, normalizePhone, PHONE_FORMAT_MESSAGE } from '@/lib/phone';
 import { SITE_NAME } from '@/lib/site';
@@ -50,7 +51,7 @@ export function JoinForm({ next }: JoinFormProps) {
   const [phoneInvalid, setPhoneInvalid] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, run, move } = useLeavableTask({ keepWaiting: true });
   const router = useRouter();
   const request = buildJoinRequest({ agreements: state, name, phone, next });
   const canSubmit = request !== null && !pending;
@@ -75,7 +76,7 @@ export function JoinForm({ next }: JoinFormProps) {
     if (!request) return;
     setNotice(null);
     setError(null);
-    startTransition(async () => {
+    run(async (signal) => {
       try {
         // 성공하면 서버가 next로 보내서 돌아오지 않는다(#47 4장)
         // 이름(#375, 강규민 #409)과 휴대폰 번호(#183, 강규민 #192)는 가입과 함께 저장한다. 서버도 같은 규칙으로 다시 확인한다
@@ -83,7 +84,7 @@ export function JoinForm({ next }: JoinFormProps) {
         if (result.ok) return;
         // 다른 창에서 먼저 가입을 마친 경우. 이미 계정이 있으니 보던 화면으로 보낸다
         if (result.error.code === 'ALREADY_EXISTS') {
-          router.replace(next);
+          if (!signal.aborted) move(() => router.replace(next));
           return;
         }
         setError(result.error.message);

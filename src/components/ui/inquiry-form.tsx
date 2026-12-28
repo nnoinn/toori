@@ -8,7 +8,7 @@
 // "계정이 바뀌었어요" 문구를 준다(ACCOUNT_CHANGED, #719).
 // 글자 수 상한은 숫자로 보여 주지 않고, 닿으면 입력이 멈추며 그때만 안내한다(#360).
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { unstable_rethrow, useRouter } from 'next/navigation';
@@ -18,6 +18,7 @@ import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import type { InquiryReservation } from '@/server/inquiries';
 import { submitInquiry } from '@/server/inquiries/actions';
@@ -103,7 +104,7 @@ export function InquiryForm({
   const sent = sentHref !== null;
   // 보낸 뒤 INQUIRY_SENT_SLOW_MS가 지나도 상세로 넘어가지 않았는지. 그러면 보낸 문의 링크를 보여 준다(#752 리뷰)
   const [slow, setSlow] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const { pending, run, move } = useLeavableTask({ keepWaiting: true });
 
   const uploading = photos.some((photo) => photo.status === 'uploading');
   // 보내는 중이거나 보낸 뒤에는 고칠 수 없게 막는다
@@ -121,21 +122,19 @@ export function InquiryForm({
 
   // 보낸 뒤 이 화면을 떠나면 빈 창으로 돌려 둔다. 다시 [문의하기]로 오면 새 문의로 시작한다.
   // 보내자마자 비우면 상세가 뜨기 전에 빈 창이 잠깐 보여서, 떠날 때(숨겨질 때) 비운다
+  const startOver = useEffectEvent(() => {
+    clearPhotos();
+    setCategory(null);
+    setBody('');
+    setReservation(initialReservation);
+    setNotice(reservationNotice);
+    setSentHref(null);
+    setSlow(false);
+  });
   useLayoutEffect(() => {
     if (!sent) return;
-    return () => {
-      for (const photo of photos) {
-        if (photo.status === 'ready') URL.revokeObjectURL(photo.previewUrl);
-      }
-      setPhotos([]);
-      setCategory(null);
-      setBody('');
-      setReservation(initialReservation);
-      setNotice(reservationNotice);
-      setSentHref(null);
-      setSlow(false);
-    };
-  }, [sent, photos, initialReservation, reservationNotice]);
+    return () => startOver();
+  }, [sent]);
 
   // 상세로 넘어가는 이동이 늦거나 멈추면 잠긴 버튼만 남지 않게, 조금 뒤 보낸 문의 링크를 보여 준다
   useEffect(() => {
@@ -208,7 +207,7 @@ export function InquiryForm({
       return;
     }
     const photoPaths = photos.flatMap((photo) => (photo.status === 'ready' ? [photo.path] : []));
-    startTransition(async () => {
+    run(async (signal) => {
       try {
         const result = await submitInquiry({
           account,
@@ -220,17 +219,16 @@ export function InquiryForm({
         if (result.ok) {
           const href = `${detailBasePath}/${result.data.inquiryId}`;
           setSentHref(href);
+          // 답을 기다리다 떠났으면 보던 화면을 옮기지 않는다. 쓰기 창으로 돌아오면 보낸 문의 링크를 바로 보여 준다
+          if (signal.aborted) setSlow(true);
           // 쓰기 창으로 뒤로 가지 않게 바꿔 간다
-          router.replace(href);
+          else move(() => router.replace(href));
           return;
         }
         const step = inquiryFailureStep(result.error.code, result.error.message);
-        if (step.kind === 'login') {
-          router.push(loginHref);
-          return;
-        }
-        if (step.kind === 'join') {
-          router.push(joinHref);
+        if (step.kind === 'login' || step.kind === 'join') {
+          if (!signal.aborted)
+            move(() => router.push(step.kind === 'login' ? loginHref : joinHref));
           return;
         }
         if (step.kind === 'reservation') {

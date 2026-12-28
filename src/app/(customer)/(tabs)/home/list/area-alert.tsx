@@ -1,10 +1,11 @@
 'use client';
 
-import { useLayoutEffect, useState, useTransition } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { unstable_rethrow, useRouter } from 'next/navigation';
 import { Bell, Check } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 
@@ -55,14 +56,14 @@ export function AreaAlert({
     setWatching(serverWatching);
   }
   const consent = useOptionalConsent('interest_alert', state?.interestAlertAgreed ?? false);
-  const [pending, startTransition] = useTransition();
+  const { pending, run, move } = useLeavableTask({ keepWaiting: true });
   const [error, setError] = useState<string | null>(null);
   // 지난 실패 문구는 화면을 떠날 때 지운다(Activity)
   useLayoutEffect(() => () => setError(null), []);
 
   function watch() {
     setError(null);
-    startTransition(async () => {
+    run(async (signal) => {
       try {
         const result = await watchListArea(areaCode);
         if (result.ok) {
@@ -70,14 +71,17 @@ export function AreaAlert({
           return;
         }
         const here = `${window.location.pathname}${window.location.search}`;
-        switch (result.error.code) {
-          case 'UNAUTHENTICATED':
-          case 'WRONG_MODE':
-            router.push(loginPath('customer', here));
-            return;
-          case 'NO_CUSTOMER_ACCOUNT':
-            router.push(customerJoinPath(here));
-            return;
+        // 떠난 뒤에 온 답이면 보던 화면을 옮기지 않고 안내만 남긴다
+        if (!signal.aborted) {
+          switch (result.error.code) {
+            case 'UNAUTHENTICATED':
+            case 'WRONG_MODE':
+              move(() => router.push(loginPath('customer', here)));
+              return;
+            case 'NO_CUSTOMER_ACCOUNT':
+              move(() => router.push(customerJoinPath(here)));
+              return;
+          }
         }
         setError(result.error.message);
       } catch (caught) {

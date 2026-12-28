@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, useState, useTransition } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { unstable_rethrow } from 'next/navigation';
 import { ExternalLink, Info, MessageCircle } from 'lucide-react';
 
@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { useRefresh } from '@/components/ui/use-refresh';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { KAKAO_CHANNEL_URL } from '@/lib/site';
@@ -122,7 +123,7 @@ function DisputeForm({ view }: { view: DisputeView }) {
   const [message, setMessage] = useState<string | null>(null);
   const [blocked, setBlocked] = useState(false);
   const [done, setDone] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const { pending, run } = useLeavableTask({ keepWaiting: true });
   // 내용은 누를 때 확인한다(빈칸이면 안내). 그래서 종류만 골랐으면 누를 수 있다
   const canSubmit = type !== null && view.types.includes(type) && !blocked;
 
@@ -151,9 +152,11 @@ function DisputeForm({ view }: { view: DisputeView }) {
       contentRef.current?.focus();
       return;
     }
-    startTransition(async () => {
+    run(async (signal) => {
       try {
         const result = await submitDispute({ reservationId: view.reservationId, type, content });
+        // 답을 기다리다 떠났으면 창은 이미 닫혔다. 닫을 때 하던 새로 읽기를 지금 해 둔다
+        if (signal.aborted) void refresh();
         if (result.ok) {
           setDone(true);
           return;

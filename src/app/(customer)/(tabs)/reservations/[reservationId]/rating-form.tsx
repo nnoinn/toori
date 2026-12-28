@@ -1,8 +1,9 @@
 'use client';
 
-import { useId, useLayoutEffect, useState, useTransition } from 'react';
+import { useId, useLayoutEffect, useState } from 'react';
 import { unstable_rethrow } from 'next/navigation';
 
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { submitRating } from '@/server/ratings/actions';
 
@@ -38,7 +39,7 @@ export function RatingForm({
   const [notice, setNotice] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [blocked, setBlocked] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const { pending, run } = useLeavableTask({ keepWaiting: true });
 
   // 떠났다 돌아오면 Next.js가 이 화면을 상태 그대로 다시 보여준다(Activity). 잠깐 보이는 안내·실패는 지운다
   useLayoutEffect(
@@ -58,7 +59,7 @@ export function RatingForm({
     setShown(star);
     setNotice(null);
     setMessage(null);
-    startTransition(async () => {
+    run(async () => {
       try {
         const result = await submitRating({ reservationId, score: star });
         if (result.ok) {

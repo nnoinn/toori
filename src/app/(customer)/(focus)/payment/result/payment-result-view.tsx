@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CircleAlert, CircleCheck, Clock } from 'lucide-react';
@@ -9,6 +9,8 @@ import { CHECK_IN_GUIDE } from '@/app/(customer)/(tabs)/reservations/check-in-te
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ReservationCode } from '@/components/ui/reservation-code';
 import { LoadingCards } from '@/components/ui/state';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { CUSTOMER_HOME, loginPath } from '@/server/auth/paths';
 import { confirmPayment } from '@/server/payments/checkout';
 import { PAYMENT_ERRORS, type PaymentError } from '@/server/payments/errors';
@@ -49,13 +51,14 @@ export function PaymentResultView({
           error: { code: 'PAYMENT_NOT_FOUND', message: PAYMENT_ERRORS.PAYMENT_NOT_FOUND },
         },
   );
-  const [rechecking, startRecheck] = useTransition();
+  const refresh = useRefresh();
+  const { pending: rechecking, run: runRecheck } = useLeavableTask({ keepWaiting: true });
   // 개발 모드에서 효과가 두 번 돌아도 확정은 한 번만 부른다(다시 불러도 같은 결과지만 요청을 줄인다)
   const requested = useRef(false);
 
-  /** 결제를 확인하고 다음 화면 상태를 돌려준다. 로그인이 풀렸으면 로그인 화면으로 보내고 null */
+  /** 결제를 확인하고 다음 화면 상태를 돌려준다. 로그인이 풀렸으면 로그인 화면으로 보내고 null. 기다리다 떠났으면(signal) 보내지 않는다 */
   const check = useCallback(
-    async (id: string): Promise<ResultState | null> => {
+    async (id: string, signal?: AbortSignal): Promise<ResultState | null> => {
       try {
         const result = await confirmPayment({
           paymentId: id,
@@ -64,7 +67,11 @@ export function PaymentResultView({
         });
         if (result.ok) return { kind: 'done', reservation: result.data };
         if (result.error.code === 'UNAUTHENTICATED' || result.error.code === 'WRONG_MODE') {
-          router.replace(loginPath('customer', window.location.pathname + window.location.search));
+          if (!signal?.aborted) {
+            router.replace(
+              loginPath('customer', window.location.pathname + window.location.search),
+            );
+          }
           return null;
         }
         return { kind: 'failed', error: result.error };
@@ -85,9 +92,11 @@ export function PaymentResultView({
 
   function recheck() {
     if (!paymentId) return;
-    startRecheck(async () => {
-      const next = await check(paymentId);
+    runRecheck(async (signal) => {
+      const next = await check(paymentId, signal);
       if (next) setState(next);
+      // 답을 기다리다 [내 예약 보기]로 갔으면, 그사이 확정된 예약이 목록에 나오게 새로 읽는다
+      if (signal.aborted && next?.kind === 'done') void refresh();
     });
   }
 

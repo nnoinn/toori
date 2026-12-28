@@ -324,6 +324,69 @@ function unguardedServerCalls(): string[] {
   return found.sort();
 }
 
+/** 손님 화면이 쓰는 공통 UI. 원장님·운영자 화면만 쓰는 부품도 같은 규칙으로 본다 */
+const COMMON_UI = 'src/components/ui';
+
+/**
+ * 답을 기다리는 동안 화면을 붙잡아 두는 곳과 그 이유. startTransition(async () => { await 서버 함수() })로 기다리면 답이 올 때까지
+ * [뒤로]와 다른 링크가 모두 멈춘다(HOLD-21). 새 버튼은 useLeavableTask(src/components/ui/use-leavable-task.ts)로 만들고,
+ * 기다리는 동안 나가면 안 되는 일만 이유와 함께 여기에 적는다. 값은 '파일 이름을 부른 자리(startPaying 등)'와 이유다
+ */
+const HOLDS_SCREEN: Record<string, string> = {
+  'src/app/(customer)/(focus)/checkout/[slotId]/checkout-view.tsx startPaying':
+    '결제를 시작한 뒤 결제창이 떠 있는 사이 화면이 바뀌면, 결제가 끝나도 결과를 확인하는 화면으로 가지 못한다',
+  'src/app/(customer)/(focus)/login/login-form.tsx startContinue':
+    '고객·원장님 계정을 바꾸는 중에 나가면 어느 계정으로 들어온 화면인지 헷갈린다. 답이 오면 그 계정의 첫 화면으로 간다',
+  'src/app/(customer)/(focus)/login/login-form.tsx startTransition':
+    '답이 오면 카카오·구글·네이버 로그인 화면으로 나간다',
+  'src/app/(customer)/(tabs)/me/withdraw-account.tsx startWithdraw':
+    '탈퇴하면 로그인이 풀린다. 답이 오면 브라우저가 첫 화면을 새로 열어 앞 계정의 정보를 남기지 않는다',
+  'src/components/ui/use-sign-out.ts startTransition':
+    '로그아웃하면 브라우저가 첫 화면을 새로 열어 앞 계정의 정보를 남기지 않는다',
+};
+
+/** useTransition의 시작 함수에 async 함수를 넘기는 곳: '파일 함수이름' */
+function screenHoldingCalls(): string[] {
+  const found: string[] = [];
+  for (const file of [...SCAN_DIRS, COMMON_UI].flatMap((dir) => walk(path.join(ROOT, dir)))) {
+    const source = parse(file);
+    const starters = new Set(['startTransition']);
+    const calls: { name: string; asyncWork: boolean }[] = [];
+    const visit = (node: ts.Node) => {
+      // const [pending, startSaving] = useTransition();
+      if (
+        ts.isVariableDeclaration(node) &&
+        ts.isArrayBindingPattern(node.name) &&
+        node.initializer &&
+        ts.isCallExpression(node.initializer) &&
+        /^(React\.)?useTransition$/.test(node.initializer.expression.getText())
+      ) {
+        const start = node.name.elements[1];
+        if (start && ts.isBindingElement(start) && ts.isIdentifier(start.name)) {
+          starters.add(start.name.text);
+        }
+      }
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+        const work = node.arguments[0];
+        calls.push({
+          name: node.expression.text,
+          asyncWork:
+            work !== undefined &&
+            (ts.isArrowFunction(work) || ts.isFunctionExpression(work)) &&
+            (ts.getModifiers(work) ?? []).some((m) => m.kind === ts.SyntaxKind.AsyncKeyword),
+        });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    const rel = path.relative(ROOT, file).replaceAll(path.sep, '/');
+    for (const { name, asyncWork } of calls) {
+      if (asyncWork && starters.has(name)) found.push(`${rel} ${name}`);
+    }
+  }
+  return found.sort();
+}
+
 describe('손님 화면이 서버를 부르는 곳', () => {
   // 파일을 모두 읽어 따져서 다른 테스트와 같이 돌면 5초를 넘길 수 있다
   it(
@@ -331,6 +394,14 @@ describe('손님 화면이 서버를 부르는 곳', () => {
     { timeout: 60_000 },
     () => {
       expect(unguardedServerCalls()).toEqual([]);
+    },
+  );
+
+  it(
+    '답을 기다리는 동안 다른 화면으로 가지 못하게 붙잡는 곳은 이유를 적어 둔 곳뿐이다(HOLD-21)',
+    { timeout: 60_000 },
+    () => {
+      expect(screenHoldingCalls()).toEqual(Object.keys(HOLDS_SCREEN).sort());
     },
   );
 });

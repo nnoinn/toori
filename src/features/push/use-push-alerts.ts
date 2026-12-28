@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useReducer, useState, useSyncExternalStore, useTransition } from 'react';
+import { useEffect, useReducer, useState, useSyncExternalStore } from 'react';
+
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 
 import { pushSupport } from './push-support';
 import { PUSH_DISMISSED } from './push-texts';
@@ -64,7 +66,7 @@ export function usePushAlerts() {
   // 권한 창에서 거절한 뒤 권한을 다시 읽어 그리게 한다(브라우저가 권한 변화를 알려 주지 않을 때도)
   const [, rereadPermission] = useReducer((n: number) => n + 1, 0);
   const [message, setMessage] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, run } = useLeavableTask({ keepWaiting: true });
 
   useEffect(() => {
     if (device !== 'supported') return;
@@ -90,7 +92,7 @@ export function usePushAlerts() {
 
   function turnOn() {
     setMessage(null);
-    startTransition(async () => {
+    run(async () => {
       const result = await subscribePush();
       if (result.status === 'subscribed') setSubscribed(true);
       else if (result.status === 'denied') rereadPermission();
@@ -101,7 +103,7 @@ export function usePushAlerts() {
 
   function turnOff() {
     setMessage(null);
-    startTransition(async () => {
+    run(async () => {
       const result = await unsubscribePush();
       if (result.ok) setSubscribed(false);
       else setMessage({ kind: 'error', text: result.message });

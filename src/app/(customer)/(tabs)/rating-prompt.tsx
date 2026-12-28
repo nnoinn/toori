@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { unstable_rethrow, usePathname } from 'next/navigation';
 
 import {
@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { NOTIFICATIONS_CHANGED_EVENT } from '@/server/notifications/inbox-types';
 import {
@@ -50,7 +51,7 @@ export function RatingPrompt() {
   const [thanks, setThanks] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [blocked, setBlocked] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const { pending, run } = useLeavableTask({ keepWaiting: true });
   // 알림 이벤트가 올 때 읽는 지금 주소와 창 상태
   const pathRef = useRef(pathname);
   const openRef = useRef(false);
@@ -116,7 +117,7 @@ export function RatingPrompt() {
     const reservationId = prompt.reservationId;
     setScore(star);
     setMessage(null);
-    startTransition(async () => {
+    run(async () => {
       try {
         const result = await submitRating({ reservationId, score: star });
         if (result.ok) {

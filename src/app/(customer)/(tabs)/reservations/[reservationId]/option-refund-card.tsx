@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useLayoutEffect, useState, useTransition } from 'react';
+import { useId, useLayoutEffect, useState } from 'react';
 import { cn } from 'cn';
 import { unstable_rethrow } from 'next/navigation';
 
@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { useRefresh } from '@/components/ui/use-refresh';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { requestOptionRefund } from '@/server/refunds/option-refund-request';
@@ -126,7 +127,7 @@ function RequestButton({
   const [message, setMessage] = useState<string | null>(null);
   const [blocked, setBlocked] = useState(false);
   const [done, setDone] = useState<{ answerDueAt: string } | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, run } = useLeavableTask({ keepWaiting: true });
 
   // 떠났다 돌아오면 Next.js가 이 화면을 상태 그대로 다시 보여준다(Activity). 열려 있던 창은 닫아 둔다
   useLayoutEffect(() => () => setOpen(false), []);
@@ -146,9 +147,11 @@ function RequestButton({
   function handleSubmit() {
     if (selectedIds.length === 0 || blocked) return;
     setMessage(null);
-    startTransition(async () => {
+    run(async (signal) => {
       try {
         const result = await requestOptionRefund({ reservationId, optionIds: selectedIds });
+        // 답을 기다리다 떠났으면 창은 이미 닫혔다. 닫을 때 하던 새로 읽기를 지금 해 둔다
+        if (signal.aborted) void refresh();
         if (result.ok) {
           setDone({ answerDueAt: result.data.answerDueAt });
           return;

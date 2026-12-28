@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffectEvent, useLayoutEffect, useState, useTransition } from 'react';
+import { useEffectEvent, useLayoutEffect, useState } from 'react';
 
 import { unstable_rethrow } from 'next/navigation';
 
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import type { Result } from '@/lib/result';
 
@@ -22,7 +23,7 @@ export type MyLocationStatus = 'idle' | 'locating' | 'failed';
 export function useMyLocation(onSaved?: () => void) {
   const [status, setStatus] = useState<MyLocationStatus>('idle');
   const [message, setMessage] = useState<string | null>(null);
-  const [, startTransition] = useTransition();
+  const { run, move } = useLeavableTask({ keepWaiting: true });
 
   function failWith(text: string) {
     setStatus('failed');
@@ -30,15 +31,18 @@ export function useMyLocation(onSaved?: () => void) {
   }
 
   function save(point: LatLng) {
-    startTransition(async () => {
+    run(async () => {
       try {
         const result = await saveMyLocation(point);
         if (!result.ok) {
           failWith(result.error.message);
           return;
         }
-        setStatus('idle');
-        onSaved?.();
+        // 새 화면과 같이 바뀌게 한다(시트가 먼저 닫혀 예전 목록이 보이지 않게)
+        move(() => {
+          setStatus('idle');
+          onSaved?.();
+        });
       } catch (caught) {
         // 인터넷이 끊기는 등 서버에 닿지 못하면 화면 전체가 오류로 바뀌지 않게 여기서 잡는다(#1012)
         unstable_rethrow(caught);

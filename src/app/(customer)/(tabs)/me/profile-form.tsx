@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useLayoutEffect, useState, useTransition } from 'react';
+import { useId, useLayoutEffect, useState } from 'react';
 
 import { unstable_rethrow } from 'next/navigation';
 
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PhoneInput } from '@/components/ui/phone-input';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { CUSTOMER_NAME_MAX_LENGTH } from '@/server/auth/customer-name';
 
@@ -39,7 +40,7 @@ export function ProfileForm({ name, nickname, phone }: ProfileInput) {
   const [message, setMessage] = useState<{ kind: 'error' | 'done'; text: string } | null>(null);
   // 화면 확인에서 틀린 칸. 그 칸에 빨간 테두리를 준다
   const [invalidField, setInvalidField] = useState<ProfileField | null>(null);
-  const [pending, startTransition] = useTransition();
+  const { pending, run } = useLeavableTask({ keepWaiting: true });
   // 화면을 떠났다 와도 Next.js는 이 화면의 입력값을 그대로 남겨 둔다(Activity).
   // 다른 화면(예약 확인)이나 다른 탭에서 바꿔 서버 값이 달라진 칸은 입력칸도 맞춘다. 적고 있던 다른 칸은 그대로 둔다
   const [server, setServer] = useState(saved);
@@ -75,7 +76,7 @@ export function ProfileForm({ name, nickname, phone }: ProfileInput) {
     }
     setInvalidField(null);
     setMessage(null);
-    startTransition(async () => {
+    run(async () => {
       try {
         const result = await updateMyProfile(pickFields(values, edited));
         if (!result.ok) {
