@@ -11,10 +11,12 @@ import { adminActions, shops } from '@/db/schema';
 import { SHOP_AUTO_APPROVE_ACTION } from '@/db/schema/admin';
 import type { ShopStatus } from '@/db/schema/shops';
 import { fail, ok, type Result } from '@/lib/result';
+import type { ShopCategory } from '@/server/policy';
 import { markBusinessDocDeleted } from '@/server/storage/business-doc-file';
 import { DELETED_DOC_PREFIX } from '@/server/storage/paths';
 
 import { clearShopDocWait, docIsWaiting, isShopDocWaiting } from './business-doc-wait-store';
+import { categoryBeforeReview } from './category-review';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'delete'>;
 
@@ -40,10 +42,15 @@ const docNotDeleted = notLike(shops.businessDocPath, `${DELETED_DOC_PREFIX}%`);
 export type ShopReviewStatus = {
   status: ShopStatus;
   rejectionReason: string | null;
-  /** 입점 신청(다시 신청 포함) 시각 */
+  /** 입점 신청(다시 신청, 업종을 바꿔 다시 심사 포함) 시각 */
   appliedAt: Date;
   /** 승인·반려한 시각. 승인 대기면 null */
   reviewedAt: Date | null;
+  /**
+   * 승인된 뒤 업종을 바꿔서 다시 심사받는 샵이면(반려됐을 때 포함) 바꾸기 전 업종. 처음 신청이거나 승인된 샵이면 null.
+   * 화면이 '처음 신청'과 '업종을 바꿔 다시 심사'를 가를 때 쓴다(AIREVIEW-13)
+   */
+  categoryBefore: ShopCategory | null;
 };
 
 /** 샵의 심사 상태. 샵이 없으면 null */
@@ -57,6 +64,7 @@ export async function readShopReviewStatus(
       rejectionReason: shops.rejectionReason,
       appliedAt: shops.appliedAt,
       reviewedAt: shops.reviewedAt,
+      categoryBefore: categoryBeforeReview(db),
     })
     .from(shops)
     .where(eq(shops.id, shopId));

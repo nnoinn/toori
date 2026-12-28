@@ -6,6 +6,8 @@ export const BOOKING_EVENTS = {
   /** 손님 취소와 운영자 취소 */
   cancelled: 'reservation.cancelled',
   ownerFaultCancelled: 'reservation.owner_fault_cancelled',
+  /** 매니저가 원장님 사정으로 취소했을 때 샵에(S-415, MEMBER-23) */
+  ownerFaultCancelledByManager: 'reservation.owner_fault_cancelled_by_manager',
   agreedCancelled: 'reservation.agreed_cancel_agreed',
   voided: 'reservation.voided',
   /** 예약을 확정하지 못해 결제를 돌려줬다. 예약이 없어서 id는 주문 id다 */

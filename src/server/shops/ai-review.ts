@@ -84,7 +84,7 @@ function defaultDeps(): ShopAiReviewDeps {
 
 /**
  * 입점 신청을 저장한 뒤(트랜잭션이 끝난 뒤) 부른다. 응답을 보낸 뒤 심사하고, 실패해도 신청 저장 결과는 그대로다.
- * 가입(createOwnerAccount)과 반려 뒤 다시 신청(원장님 사업자 정보 저장)에서 부른다
+ * 가입(createOwnerAccount), 반려 뒤 다시 신청(원장님 사업자 정보 저장), 업종을 바꾼 저장(원장님 샵 정보, reviewAgainForCategory가 true일 때)에서 부른다
  */
 export function scheduleShopReview(shopId: string): void {
   after(async () => {

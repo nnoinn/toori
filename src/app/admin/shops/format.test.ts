@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   agreedCancelReasonText,
+  categoryChangeText,
   defaultShopSort,
   labelMemberEndReason,
   labelPgSellerStatus,
@@ -72,6 +73,14 @@ describe('입점 심사 표시 모양', () => {
     expect(labelReviewAction('shop.business_update')).toBe('사업자 정보 수정');
     expect(labelReviewAction('settlement.hold')).toBe('정산 보류');
     expect(labelReviewAction('settlement.release')).toBe('정산 보류 풀기');
+  });
+});
+
+describe('업종을 바꿔 다시 심사 (AIREVIEW-13)', () => {
+  it('바꾸기 전과 지금 업종을 같이 보여 주고, 심사 중에 되돌렸으면 그것을 알린다', () => {
+    expect(categoryChangeText('hair', 'nail_lash')).toBe('미용실 → 네일·속눈썹');
+    expect(categoryChangeText('nail_lash', 'hair')).toBe('네일·속눈썹 → 미용실');
+    expect(categoryChangeText('hair', 'hair')).toBe('미용실(다른 업종으로 바꿨다가 되돌림)');
   });
 });
 

@@ -9,6 +9,12 @@ export const INQUIRY_ANSWER_MAX = 2000;
 /** 문의 하나에 붙이는 사진 장수 상한(#702). 사진 형식·크기는 업로드 정책(UPLOAD_ALLOWED_TYPES·UPLOAD_MAX_BYTES)과 같다 */
 export const INQUIRY_PHOTO_MAX = 3;
 
+/**
+ * 똑같은 문의를 다시 보내도 새로 만들지 않는 시간(분, #1127). [보내기]의 답을 못 받아 다시 누른 것으로 본다.
+ * 유형·내용·사진·관련 예약이 모두 같고 아직 답변하지 않은 문의에만 쓴다
+ */
+export const INQUIRY_RESEND_MINUTES = 10;
+
 /** 내 문의 목록에 보여 줄 내용 앞부분 글자 수 */
 export const INQUIRY_PREVIEW_LENGTH = 60;
 

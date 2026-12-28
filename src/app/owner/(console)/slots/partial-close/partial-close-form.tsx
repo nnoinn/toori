@@ -25,7 +25,14 @@ import { SlotDateCalendar } from '../slot-date-calendar';
 import { type DesignerPick, pickedDesignerIds } from '../designer-filter';
 import { DesignerFilter } from '../designer-filter-menu';
 import { groupByKstDate, startCandidates, type TimeRange } from '../slot-time';
-import { dayCells, rangeLabel, rangesSummary, selectedRanges } from '../window/window-cells';
+import {
+  CHOSEN_OUTSIDE_HOURS_MESSAGE,
+  chosenOutsideHours,
+  dayCells,
+  rangeLabel,
+  rangesSummary,
+  selectedRanges,
+} from '../window/window-cells';
 import { WindowTimetable } from '../window/window-timetable';
 import { type PartialCloseResult, partialClose, previewPartialClose } from './actions';
 import {
@@ -84,6 +91,12 @@ export function PartialCloseForm({
     () => (dateKey ? dayCells(dateKey, businessHours, now, []) : []),
     [dateKey, businessHours, now],
   );
+  // 고른 시간이 영업시간 밖이 됐으면(시간을 고른 채 샵 정보에서 영업시간을 바꾸고 돌아온 때) 남은 시간만 올리거나 마감하지
+  // 않게 모두 비우고 다시 고르게 한다(#1034 원-5)
+  if (step.kind === 'choose' && chosenOutsideHours(cells, selected)) {
+    setSelected(new Set());
+    setMessage(CHOSEN_OUTSIDE_HOURS_MESSAGE);
+  }
   const ranges = useMemo(() => selectedRanges(cells, selected), [cells, selected]);
   const summary = rangesSummary(ranges, dateKey);
 
@@ -249,7 +262,10 @@ export function PartialCloseForm({
                   dateKey={dateKey}
                   cells={cells}
                   selected={selected}
-                  onChange={setSelected}
+                  onChange={(next) => {
+                    setMessage(null);
+                    setSelected(next);
+                  }}
                   tone="close"
                 />
                 <p className="text-xs text-muted-foreground">

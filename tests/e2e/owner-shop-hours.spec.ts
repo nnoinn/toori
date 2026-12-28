@@ -1,5 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 
+import { CHOSEN_OUTSIDE_HOURS_MESSAGE } from '@/app/owner/(console)/slots/window/window-cells';
 import { tutorialMemoryKey } from '@/app/owner/(console)/tutorial/tutorial-memory';
 
 import { bookingRows, insertBookings } from '../../scripts/dev-db.mjs';
@@ -179,6 +180,114 @@ test('영업시간을 줄이면 밖이 되는 판매 전 매물은 마감할지 
   await expect(starts.last()).toHaveText(LAST_START);
   await expect(starts.filter({ hasText: /^1[7-9]:/ })).toHaveCount(0);
 });
+
+// 시간을 고른 채 샵 정보에서 영업시간을 바꾸고 돌아왔을 때(#1034 원-5). 떠난 화면은 지워지지 않고 숨어 있다가 고르던 그대로 돌아온다
+test('시간대 매물을 고른 채 여는 시각을 앞당기고 돌아오면 고른 시간은 그대로고, 고른 시간이 영업시간 밖이 되면 비우고 ①부터 다시 고르게 한다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const { dateKey, dayName, weekday, shopId } = await readyToChoose(context, baseURL!);
+  await page.goto('/owner/slots/new');
+  await page.getByRole('tab', { name: /^시간대 매물/ }).click();
+  await chooseNoonToTwo(page, dateKey);
+  await expect(page.getByText('고른 시간: 12:00~14:00 (총 2시간)')).toBeVisible();
+  // ② 서비스까지 가 둔다. 고른 시간이 없어지면 ①로 돌아오는지 본다
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await expect(page.getByText('12:00~14:00 (총 2시간)')).toBeVisible();
+
+  await changeOpenTime(page, { shopId, weekday, dayName, open: '09:00' });
+  await expect(page.getByText('12:00~14:00 (총 2시간)')).toBeVisible();
+
+  await changeOpenTime(page, { shopId, weekday, dayName, open: '13:00' });
+  await expect(page.getByText(CHOSEN_OUTSIDE_HOURS_MESSAGE)).toBeVisible();
+  await expect(page.getByText('아직 고른 시간이 없어요')).toBeVisible();
+  await expect(page.getByRole('button', { name: '다음', exact: true })).toBeDisabled();
+});
+
+test('부분 마감할 시간을 고른 채 여는 시각을 앞당기고 돌아와도 고른 시간은 그대로고, 영업시간 밖이 되면 비운다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const { dateKey, dayName, weekday, shopId } = await readyToChoose(context, baseURL!);
+  await page.goto('/owner/slots/partial-close');
+  await chooseNoonToTwo(page, dateKey);
+  await expect(page.getByText('마감할 시간: 12:00~14:00 (총 2시간)')).toBeVisible();
+
+  await changeOpenTime(page, { shopId, weekday, dayName, open: '09:00' });
+  await expect(page.getByText('마감할 시간: 12:00~14:00 (총 2시간)')).toBeVisible();
+
+  await changeOpenTime(page, { shopId, weekday, dayName, open: '13:00' });
+  await expect(page.getByText(CHOSEN_OUTSIDE_HOURS_MESSAGE)).toBeVisible();
+  await expect(page.getByText('아직 고른 시간이 없어요')).toBeVisible();
+});
+
+/** 샵 L의 영업시간을 기억해 두고(끝나면 돌린다) 원장님 L로 들어간다. 시간을 고를 날은 10:00에 여는 화~토다 */
+async function readyToChoose(context: BrowserContext, baseURL: string) {
+  const shop = await readShop();
+  originalHours = { shopId: shop.id, hours: shop.businessHours };
+  const dateKey = weekdayDateKey();
+  const weekday = weekdayOf(dateKey);
+  expect(shop.businessHours.find((row) => row.weekday === weekday)).toMatchObject({
+    open: '10:00',
+  });
+  await context.addInitScript(
+    ({ key, value }) => {
+      try {
+        localStorage.setItem(key, value);
+      } catch {
+        // 저장소를 못 쓰면 말풍선이 뜬 채로 둔다
+      }
+    },
+    {
+      key: tutorialMemoryKey(shop.id),
+      value: JSON.stringify({ checklistHidden: false, seenTours: ['slot_single', 'slot_window'] }),
+    },
+  );
+  await signInAs(context, OWNER, baseURL);
+  return { shopId: shop.id, dateKey, weekday, dayName: `${WEEKDAYS[weekday]}요일` };
+}
+
+/** 날짜를 누르고 시간표에서 12:00~14:00을 고른다 */
+async function chooseNoonToTwo(page: Page, dateKey: string) {
+  await page
+    .getByRole('group', { name: '날짜' })
+    .getByRole('button', { name: dateLabel(dateKey), exact: true })
+    .click();
+  const timetable = page.getByRole('group', { name: '시간표' });
+  await timetable.getByRole('button', { name: '12:00~12:30', exact: true }).click();
+  await timetable
+    .getByRole('button', { name: '13:30~14:00', exact: true })
+    .click({ modifiers: ['Shift'] });
+}
+
+/** 메뉴로 샵 정보에 가서 그 요일의 여는 시각을 저장하고, 뒤로 두 번 눌러 고르던 화면으로 돌아온다 */
+async function changeOpenTime(
+  page: Page,
+  {
+    shopId,
+    weekday,
+    dayName,
+    open,
+  }: Record<'shopId' | 'dayName' | 'open', string> & { weekday: number },
+) {
+  await page.getByRole('link', { name: '매장 설정', exact: true }).click();
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: /^샵 정보/ })
+    .click();
+  await page
+    .getByRole('combobox', { name: `${dayName} 여는 시각`, exact: true })
+    .selectOption(open);
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await expect
+    .poll(async () => (await hoursOf(shopId)).find((row) => row.weekday === weekday)?.open)
+    .toBe(open);
+  await expect(page.getByText('저장했어요')).toBeVisible();
+  await page.goBack();
+  await page.goBack();
+}
 
 /** 시드 원장님 L의 샵·영업시간과 메뉴 "커트" */
 async function readShop(): Promise<Shop> {
