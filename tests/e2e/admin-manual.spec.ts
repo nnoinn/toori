@@ -55,6 +55,10 @@ const PREPARE: Record<string, (page: Page) => Promise<void>> = {
     await boxes.nth(0).check();
     await boxes.nth(1).check();
   },
+  notify: async (page) => {
+    await page.getByRole('textbox', { name: '지역 검색' }).fill('안산');
+    await page.getByRole('button', { name: '안산시 상록구', pressed: false }).click();
+  },
 };
 
 /** 글자로 이름이 없는 자리 */
