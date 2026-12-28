@@ -29,9 +29,8 @@ const unique = (prefix: string) => `${prefix}${crypto.randomUUID().slice(0, 8)}`
 const at = (value: string) => new Date(`${value}+09:00`);
 
 /** 이름이 겹치지 않는 승인된 샵 */
-async function namedShop(tx: TestTx, prefix: string) {
+async function namedShop(tx: TestTx, prefix: string, name = unique(prefix)) {
   const shop = await createTestShop(tx, { status: 'approved' });
-  const name = unique(prefix);
   await tx.update(shops).set({ name }).where(eq(shops.id, shop.shopId));
   return { ...shop, name };
 }
@@ -147,9 +146,11 @@ describeDb('운영자 정산 관리 조회 (실제 DB)', () => {
   it('정산 목록 정렬: 표 제목마다 오름차순과 내림차순으로 고른다. 값이 같으면 최근 지급일, 샵 이름 순서다. 처음에는 지급 전이면 이른 지급일부터, 전체면 최근 지급일부터다(#1075)', async () => {
     await withRollback(async (tx) => {
       const prefix = unique('정렬정산');
-      const ga = await namedShop(tx, `${prefix}가`);
-      const na = await namedShop(tx, `${prefix}나`);
-      const da = await namedShop(tx, `${prefix}다`);
+      // 이름 뒤에 무작위 글자를 붙이지 않는다. 검사용 DB는 한글보다 영문·숫자를 먼저 비교해서 그 글자가 순서를 정한다
+      const shopOf = (name: string) => namedShop(tx, prefix, `${prefix} ${name}`);
+      const ga = await shopOf('가');
+      const na = await shopOf('나');
+      const da = await shopOf('다');
       const add = async (shop: TestShop, date: string, base: number, amount: number) =>
         (await settlement(tx, shop, date, { totalBaseAmount: base, payoutAmount: amount })).id;
       // | | 샵 | 지급일 | 기준 금액 | 실지급액 |
