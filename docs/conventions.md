@@ -37,6 +37,8 @@ Claude는 코드를 만들거나 고칠 때 이 문서를 따른다. 1장은 정
   - 화면이 스스로 읽을 때(시각이 됨 등): `void refresh({ waitForOpen: true })`. 열려 있는 창이 닫힌 뒤에 읽는다
   - 서버 함수 안에서 부르는 `refresh()`·`revalidatePath()`(`next/cache`)는 그대로 쓴다. 결과와 새 화면이 같이 와서 창이 흐려지는 동안 바뀌지 않는다(운영자 승인 창을 728번 재서 0번). 화면에서는 그 서버 함수를 `startTransition(async () => …)` 안에서 기다린 뒤에 창을 닫는다
   - 하루 종일 열어 두는 화면은 `<AutoRefresh />`(`src/components/ui/auto-refresh.tsx`)를 화면에 한 번 둔다. 새 알림이 왔을 때, 다른 탭에서 돌아왔을 때, 5분마다 읽는다(지금은 원장님 대시보드와 예약 현황, STATUS-06)
+- **답이 늦어도 떠날 수 있어야 하는 버튼은 `useLeavableTask`(`src/components/ui/use-leavable-task.ts`)로 기다린다(12/29, #1160).** `startTransition(async () => { await 서버 함수() })`로 기다리면 답이 올 때까지 [뒤로]와 다른 링크도 멈춘다. 지금은 [예약하기] 세 곳이 쓴다. 나머지 버튼은 한꺼번에 바꾸지 않고, 고치는 화면에서 필요할 때 바꾼다
+  - 떠나도 서버에 보낸 일은 취소되지 않는다. 저장됐을 수 있으면 `afterLeaving`에서 다시 읽어 다른 화면에도 보이게 한다(예: 위의 '결제 중' 표시)
 - **나란히 둔 칸 둘 이상에 `key`를 주면 앞에 칸 이름을 붙인다(12/25).** 예: ``key={`dispute-${serverNow}`}``. 값만 쓰면(`key={serverNow}`) 두 칸의 key가 같아질 수 있다. 그러면 React가 그중 하나만 지워서, 새로 읽은 뒤에도 예전 칸이 화면에 남고 눌러도 사라지지 않는다(ERR-08). 목록(`map`)의 key는 지금처럼 줄의 `id`면 된다. `npm test`의 `tests/config/sibling-keys.test.ts`가 막는다
 - 화면 틀에 덧붙는 것(공지 띠, 첫 안내처럼 없어도 화면을 쓸 수 있는 것)은 `optionalRead`(`src/lib/optional-read.ts`)로 읽어서, 실패해도 그것만 빠지게 한다
 - 이미지는 `next/image`로 표시한다
