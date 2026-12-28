@@ -93,7 +93,6 @@ const ENOUGH: readonly Row[] = [
 const TO_FIX: readonly Row[] = [
   // 서버와 운영자 화면(강규민, #1023)
   ['src/server/notifications/digest-store.ts', 'input.limit', '서-18'],
-  ['src/app/admin/users/queries.ts', 'RECENT_RESERVATIONS', '운-1'],
 ];
 
 /** `.limit(…)`과 같은 줄기에 `.offset(…)`이 있으면 쪽 번호다 */

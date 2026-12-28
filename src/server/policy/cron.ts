@@ -30,7 +30,7 @@ export const CRON_FAILURE_ALERT_COUNT = 3;
 export const CRON_RUN_TIMEOUT_MINUTES = 10;
 
 /**
- * 여러 일을 묶은 작업(리마인드·새 매물 알림)이 일 하나를 기다리는 시간(초). 지나면 그 일이 끝나기 전에 다음 일도 시작한다.
+ * 여러 일을 묶은 작업(결제 정리·리마인드·새 매물 알림)이 일 하나를 기다리는 시간(초). 지나면 그 일이 끝나기 전에 다음 일도 시작한다.
  * 일이 여덟 개여도 마지막 일이 42초에 시작해서 CRON_STEPS_END_SECONDS 전에 일할 시간이 남게 정했다(#1023 서-8·서-13·서-18)
  */
 export const CRON_STEP_WAIT_SECONDS = 6;
