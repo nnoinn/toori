@@ -127,6 +127,66 @@ describe('createLeavableTask', () => {
   });
 });
 
+describe('떠나도 답을 끝까지 기다리는 일(keepWaiting)', () => {
+  beforeEach(() => {
+    task = createLeavableTask(
+      { setWaiting: (value) => waiting.push(value), fail },
+      { keepWaiting: true },
+    );
+  });
+
+  it('떠났다가 답이 오기 전에 돌아와 다시 눌러도 한 번만 하고, 답이 오면 그대로 적고 풀린다', async () => {
+    const { reply, answer } = server();
+    const shown: string[] = [];
+    const save = vi.fn(async () => void shown.push(await reply));
+    void task.run(save, afterLeaving);
+    task.leave();
+    void task.run(save, afterLeaving);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(waiting).toEqual([true]);
+
+    answer('저장했어요');
+    await settle();
+    expect(shown).toEqual(['저장했어요']);
+    expect(waiting).toEqual([true, false]);
+    expect(afterLeaving).toHaveBeenCalledTimes(1);
+
+    // 끝난 뒤에는 다시 할 수 있다
+    void task.run(save, afterLeaving);
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('떠난 것은 알려서, 화면을 옮기는 일은 하지 않을 수 있다', async () => {
+    const { reply, answer } = server();
+    const moves: string[] = [];
+    void task.run(async (signal) => {
+      const next = await reply;
+      if (!signal.aborted) moves.push(next);
+    });
+    task.leave();
+    answer('/login');
+    await settle();
+    expect(moves).toEqual([]);
+  });
+
+  it('떠나지 않았으면 떠난 뒤에 할 일을 하지 않는다. 떠난 뒤에 난 잡지 않은 오류는 보던 화면을 오류 화면으로 바꾸지 않고 풀린다', async () => {
+    const stayed = server();
+    void task.run(async () => void (await stayed.reply), afterLeaving);
+    stayed.answer('');
+    await settle();
+    expect(afterLeaving).not.toHaveBeenCalled();
+
+    const left = server();
+    void task.run(async () => void (await left.reply), afterLeaving);
+    task.leave();
+    left.cut(new Error('끊김'));
+    await settle();
+    expect(fail).not.toHaveBeenCalled();
+    expect(afterLeaving).toHaveBeenCalledTimes(1);
+    expect(waiting).toEqual([true, false, true, false]);
+  });
+});
+
 describe('linkedPath', () => {
   /** 링크 안의 아이콘을 눌렀다 */
   const inLink = { closest: () => ({ pathname: '/home' }) } as unknown as EventTarget;

@@ -36,27 +36,37 @@ export type LeavableTask = {
  * <Button disabled={task.pending} onClick={save}>
  * ```
  *
+ * 저장·취소·보내기처럼 떠났다 돌아와도 한 번만 해야 하는 버튼은 `useLeavableTask({ keepWaiting: true })`로 쓴다. 떠나도 답을 끝까지 기다리므로
+ * 결과와 실패 이유는 signal을 보지 않고 그대로 적는다(돌아오면 보인다). 화면을 옮기는 것만 `if (!signal.aborted)`로 막는다.
+ * 창을 닫을 때 새로 읽던 화면은 떠나면 닫을 일이 없으니, 답을 받은 뒤 `if (signal.aborted) void refresh();`로 새로 읽는다
+ *
  * - 떠나도 서버에 보낸 일은 취소되지 않는다. 저장됐을 수 있으니 다른 곳에 보이는 값은 afterLeaving에서 다시 읽는다(예: 위의 '결제 중' 표시)
  * - Next.js는 떠난 화면을 숨겨 두었다가 그대로 다시 보여 준다. 떠날 때 버튼은 이 훅이 풀고, 안내 문구나 열린 창은 그 화면이
  *   useLayoutEffect의 정리에서 지운다
  */
 export function useLeavableTask({
+  keepWaiting = false,
   afterLeaving,
 }: {
+  /** 떠나도 버튼을 풀지 않고 답을 끝까지 기다린다. 화면을 옮겨도 남아 있는 것(화면 틀의 창)에도 쓴다. 처음 준 값을 계속 쓴다 */
+  keepWaiting?: boolean;
   /** 떠난 뒤에 일이 끝나면 부른다(성공했는지는 따지지 않는다) */
   afterLeaving?: () => void;
 } = {}): LeavableTask {
   const [waiting, setWaiting] = useState(false);
   const [moving, startTransition] = useTransition();
   const [task] = useState(() =>
-    createLeavableTask({
-      setWaiting,
-      // startTransition 안에서 난 오류는 가까운 오류 화면이 받는다
-      fail: (error) =>
-        startTransition(() => {
-          throw error;
-        }),
-    }),
+    createLeavableTask(
+      {
+        setWaiting,
+        // startTransition 안에서 난 오류는 가까운 오류 화면이 받는다
+        fail: (error) =>
+          startTransition(() => {
+            throw error;
+          }),
+      },
+      { keepWaiting },
+    ),
   );
   // 화면이 숨겨질 때도, 지워질 때도 정리가 불린다
   useLayoutEffect(() => task.leave, [task]);

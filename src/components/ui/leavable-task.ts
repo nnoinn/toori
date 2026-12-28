@@ -4,13 +4,17 @@
 /** 기다리는 일. await 뒤마다 signal.aborted를 보고, 참이면 화면을 떠난 것이라 화면에 아무것도 하지 않고 끝낸다 */
 export type LeavableWork = (signal: AbortSignal) => Promise<void>;
 
-export function createLeavableTask(screen: {
-  /** 기다리는 중인지. 그동안 버튼을 잠근다 */
-  setWaiting: (waiting: boolean) => void;
-  /** 일이 잡지 않은 오류. 가까운 오류 화면에 보낸다 */
-  fail: (error: unknown) => void;
-}) {
-  /** 지금 기다리는 일. 떠나면 비워서 돌아왔을 때 새로 할 수 있다 */
+export function createLeavableTask(
+  screen: {
+    /** 기다리는 중인지. 그동안 버튼을 잠근다 */
+    setWaiting: (waiting: boolean) => void;
+    /** 일이 잡지 않은 오류. 가까운 오류 화면에 보낸다 */
+    fail: (error: unknown) => void;
+  },
+  /** 떠나도 버튼을 풀지 않고 답을 끝까지 기다릴지. 저장처럼 두 번 보내면 안 되는 일에 쓴다 */
+  { keepWaiting = false }: { keepWaiting?: boolean } = {},
+) {
+  /** 지금 기다리는 일. 떠나면 비워서 돌아왔을 때 새로 할 수 있다(keepWaiting이면 끝날 때 비운다) */
   let current: AbortController | null = null;
 
   return {
@@ -25,10 +29,9 @@ export function createLeavableTask(screen: {
       } catch (error) {
         if (!mine.signal.aborted) screen.fail(error);
       }
-      if (mine.signal.aborted) {
-        afterLeaving?.();
-        return;
-      }
+      if (mine.signal.aborted) afterLeaving?.();
+      // 떠날 때 이미 풀었다. 그사이 돌아와 새로 누른 일이 있으면 그 일의 것이라 건드리지 않는다
+      if (current !== mine) return;
       current = null;
       screen.setWaiting(false);
     },
@@ -36,6 +39,7 @@ export function createLeavableTask(screen: {
     leave() {
       if (!current) return;
       current.abort();
+      if (keepWaiting) return;
       current = null;
       screen.setWaiting(false);
     },
