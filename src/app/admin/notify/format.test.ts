@@ -2,13 +2,37 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { chosenCountText, sentSummaryText, targetNotifyHref } from './format';
+import {
+  chosenCountText,
+  recountText,
+  sendBlockedText,
+  sentSummaryText,
+  targetNotifyHref,
+} from './format';
 
 describe('알림 보내기 주소', () => {
   it('고객·원장님 한 사람을 정해 열거나, 정하지 않고 연다', () => {
     expect(targetNotifyHref()).toBe('/admin/notify');
     expect(targetNotifyHref({ customer: 'c-1' })).toBe('/admin/notify?customer=c-1');
     expect(targetNotifyHref({ owner: 'o-1' })).toBe('/admin/notify?owner=o-1');
+  });
+});
+
+describe('보내기 전 확인', () => {
+  it('받을 사람이 없거나 광고성을 보낼 수 없는 밤이면 까닭을 보여 주고, 보낼 수 있으면 창을 연다', () => {
+    expect(sendBlockedText({ count: 0, quietHours: false })).toBe('조건에 맞는 받을 사람이 없어요');
+    expect(sendBlockedText({ count: 3, quietHours: true })).toBe(
+      '광고성 알림은 밤 9시~아침 8시에 보낼 수 없어요. 아침 8시 뒤에 보내 주세요',
+    );
+    // 둘 다면 받을 사람이 없는 것부터 알린다
+    expect(sendBlockedText({ count: 0, quietHours: true })).toBe('조건에 맞는 받을 사람이 없어요');
+    expect(sendBlockedText({ count: 1, quietHours: false })).toBeNull();
+  });
+
+  it('그사이 수가 바뀌면 보내지 않았다는 것과 지금 수를 알려 준다', () => {
+    expect(recountText(1200)).toBe(
+      '그사이 받을 사람 수가 바뀌어서 아직 보내지 않았어요. 지금은 1,200명이에요.',
+    );
   });
 });
 
