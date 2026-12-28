@@ -129,7 +129,8 @@ export async function holdNextCall(page: Page, contains: string) {
   return {
     caught: () => caught !== null,
     release: async () => {
-      // 떠난 화면이 받은 답은 브라우저가 '취소'로 끝낼 때가 있다. 그러면 response.finished()는 영영 끝나지 않아서, 두 끝을 모두 기다린다
+      // 떠난 화면이 답을 끝까지 받았는데도 브라우저가 '취소'로 알릴 때가 있다(GitHub에서 열 번에 한 번쯤, 12/29에 답을 읽는 곳을 적어 보고 알았다).
+      // 그러면 response.finished()가 끝나지 않아서, 끝났다는 신호와 취소됐다는 신호를 같이 기다린다
       const ended = Promise.race([
         page.waitForEvent('requestfinished', (request) => request === caught),
         page.waitForEvent('requestfailed', (request) => request === caught),
