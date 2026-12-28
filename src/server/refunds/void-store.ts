@@ -349,7 +349,13 @@ export type StaleVoid = {
 /** requestedBefore보다 먼저 시작해서 아직 진행 중인 무효(오래된 것부터). offset은 앞의 몇 건을 건너뛸지(sweep-turn.ts) */
 export async function readStaleVoids(
   db: DbReader,
-  input: { requestedBefore: Date; limit: number; offset?: number },
+  input: {
+    requestedBefore: Date;
+    limit: number;
+    offset?: number;
+    /** 이 예약의 무효만 본다(운영자 [다시 시도], #373 ①) */
+    reservationId?: string;
+  },
 ): Promise<StaleVoid[]> {
   return db
     .select({
@@ -369,6 +375,7 @@ export async function readStaleVoids(
         inArray(refunds.reason, ['void']),
         eq(refunds.status, 'requested'),
         lt(refunds.createdAt, input.requestedBefore),
+        input.reservationId ? eq(refunds.reservationId, input.reservationId) : undefined,
       ),
     )
     .orderBy(refunds.createdAt, refunds.id)
