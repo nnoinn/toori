@@ -2,7 +2,7 @@
 // 어떤 예약을 고르는지는 reminder-store.db.test.ts가 본다. 매물 시각은 2026-11-01 한국 시간이다(tests/db/fixtures.ts).
 // 기댓값의 근거: 기술 가이드 7장 '알림은 받을 사람 모두에게', NOTI-01(때가 지난 리마인드는 오지 않는다)
 
-import { count, inArray } from 'drizzle-orm';
+import { count, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
 import {
@@ -198,6 +198,11 @@ describeDb('예약 리마인드 보내기 (실제 DB)', () => {
         pushSent: 0,
         pushLeft: 1,
       });
+      // 한 트랜잭션 안에서는 저장 시각이 모두 같아서, 앞 차례에 넣은 것을 5분 앞으로 옮긴다
+      await tx
+        .update(notifications)
+        .set({ createdAt: sql`${notifications.createdAt} - interval '5 minutes'` })
+        .where(inArray(notifications.userId, [other, twoHours]));
       const [soon] = await bookMany(tx, shop, 1, '13:30', '14:30');
       await turnOnPush(tx, [soon]);
       expect(await sendDueReminders(db, at('13:15'))).toMatchObject({ due: 1, pushSent: 2 });
