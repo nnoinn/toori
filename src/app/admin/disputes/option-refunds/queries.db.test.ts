@@ -25,7 +25,9 @@ import {
   type TestTx,
   withRollback,
 } from '../../../../../tests/db/test-db';
+import type { ListSort } from '../../list-sort';
 import { ADMIN_PAGE_SIZE } from '../../lookup';
+import type { OptionRefundSortColumn } from './format';
 import { countOptionRefundReviews, selectOptionRefundReviews } from './queries';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -65,6 +67,12 @@ async function addRequest(
   const requestId = await createTestOptionRefundRequest(tx, reservation.id, input);
   return { requestId, reservation, customerId };
 }
+
+/** 신청 목록의 표 제목마다 오름차순, 내림차순 */
+const SORTS = (['since', 'shop'] as const).flatMap((column): ListSort<OptionRefundSortColumn>[] => [
+  { column, direction: 'asc' },
+  { column, direction: 'desc' },
+]);
 
 describeDb('운영자 옵션 환불 신청 조회 (실제 DB)', () => {
   afterAll(closeTestDb);
@@ -172,10 +180,66 @@ describeDb('운영자 옵션 환불 신청 조회 (실제 DB)', () => {
     });
   });
 
+  it('넘어온 날과 지역으로 거르고, 넘어온 시각과 샵 이름으로 정렬한다. 값이 같으면 넘어온 지 오래된 것부터다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const prefix = `환불 거르기 ${crypto.randomUUID().slice(0, 8)}`;
+      const shopOf = (name: string, region: Partial<typeof shops.$inferInsert> = {}) =>
+        createTestShop(tx, { status: 'approved', name: `${prefix} ${name}`, ...region });
+      const ga = await shopOf('가');
+      const na = await shopOf('나', { sigungu: '안산시 상록구', sigunguCode: '41271' });
+      const da = await shopOf('다');
+      const add = async (...args: Parameters<typeof addRequest>) =>
+        (await addRequest(...args)).requestId;
+      // | | 샵 | 넘어온 시각(신청하고 24시간 뒤) |
+      const ids = {
+        a: await add(tx, na, 9, { requestedAt: at(2, '00:00') }),
+        b: await add(tx, ga, 9, { requestedAt: at(2, '23:59') }),
+        c: await add(tx, na, 10, { requestedAt: at(3, '00:00') }),
+        d: await add(tx, da, 9, { requestedAt: at(3, '10:00'), status: 'admin_review' }),
+      };
+      // d는 노쇼 처리로 답 기한(1/4 10:00)보다 먼저 넘어왔다. 넘어온 시각으로 본다
+      await tx
+        .update(optionRefundRequests)
+        .set({ escalatedAt: at(3, '11:00') })
+        .where(eq(optionRefundRequests.id, ids.d));
+      const read = async (input: Parameters<typeof selectOptionRefundReviews>[2] = {}) => {
+        const { rows, total } = await selectOptionRefundReviews(tx, NOW, {
+          query: prefix,
+          ...input,
+        });
+        expect(total).toBe(rows.length);
+        return rows
+          .map((row) => Object.entries(ids).find(([, id]) => id === row.requestId)?.[0])
+          .join('');
+      };
+
+      expect(await read()).toBe('adbc');
+      // 넘어온 날(한국 날짜, 둘 다 포함)
+      expect(await read({ from: '2001-01-03', to: '2001-01-03' })).toBe('adb');
+      expect(await read({ from: '2001-01-04' })).toBe('c');
+      expect(await read({ to: '2001-01-02' })).toBe('');
+      expect(await read({ region: '41271' })).toBe('ac');
+      expect(await read({ region: '41273' })).toBe('db');
+      expect(await read({ region: '41271', to: '2001-01-03' })).toBe('a');
+
+      const orders = [];
+      for (const sort of SORTS) {
+        orders.push(`${sort.column} ${sort.direction} ${await read({ sort })}`);
+      }
+      expect(orders).toEqual([
+        'since asc adbc',
+        'since desc cbda',
+        'shop asc bacd',
+        'shop desc dacb',
+      ]);
+    });
+  });
+
   it('20건씩 쪽으로 나눠 끝까지 준다. 넘어온 시각이 모두 같아도 겹치거나 빠지지 않는다(#1010)', async () => {
     await withRollback(async (tx) => {
       const before = await countOptionRefundReviews(tx, NOW);
-      const shop = await createTestShop(tx, { status: 'approved' });
+      const name = `환불 쪽 ${crypto.randomUUID().slice(0, 8)}`;
+      const shop = await createTestShop(tx, { status: 'approved', name });
       const { customerId } = await createTestCustomer(tx);
       const count = 2 * ADMIN_PAGE_SIZE + 1;
       const reserved = await createManyTestReservations(tx, shop, customerId, count);
@@ -203,6 +267,19 @@ describeDb('운영자 옵션 환불 신청 조회 (실제 DB)', () => {
       const last = await selectOptionRefundReviews(tx, NOW, { page: 9999 });
       expect(last.page).toBe(last.pageCount);
       expect(last.rows.length).toBeGreaterThan(0);
+
+      // 정렬을 골라도 같다. 전체 수는 찾은 것만 센다
+      for (const sort of SORTS) {
+        const found = [];
+        for (const page of [1, 2, 3]) {
+          const result = await selectOptionRefundReviews(tx, NOW, { query: name, sort, page });
+          expect(result).toMatchObject({ total: count, page, pageCount: 3 });
+          found.push(...result.rows.map((row) => row.requestId));
+        }
+        expect(found, `${sort.column} ${sort.direction}`).toEqual(
+          rows.map((row) => row.id).toSorted(),
+        );
+      }
     });
   });
 });
