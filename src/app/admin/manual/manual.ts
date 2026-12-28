@@ -490,11 +490,19 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         screens: [
           {
             shot: 'disputes',
-            height: 300,
+            height: 380,
             steps: [
               {
                 at: '옵션 환불 신청',
                 text: '위쪽 탭에서 이의제기, 옵션 환불 신청, 신고, 문의를 오가요. 숫자는 처리할 수예요. 검색한 말은 탭을 옮겨도 남아서 한 샵의 일을 이어서 볼 수 있어요.',
+              },
+              {
+                at: '지역',
+                text: '받은 날과 종류, 지역을 골라 [보기]를 누르면 고른 조건에 모두 맞는 것만 나와요.',
+              },
+              {
+                at: '받은 시각',
+                text: '처음에는 오래 기다린 것부터 보여요. 화살표가 있는 표 제목을 누르면 그 순서로 보이고, 한 번 더 누르면 거꾸로 돼요.',
               },
               {
                 at: FIRST_ROW,
@@ -514,7 +522,10 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
             ],
           },
         ],
-        how: ['카카오톡 채널로 받은 것은 예약 상세의 [이의제기 등록]으로 먼저 남겨요.'],
+        how: [
+          '카카오톡 채널로 받은 것은 예약 상세의 [이의제기 등록]으로 먼저 남겨요.',
+          '결론을 낸 이의제기는 [결론]에서 봐요. 최근에 결론 낸 것부터 보이고, 결론 시각으로도 정렬할 수 있어요.',
+        ],
         careful: [
           '기록한 결론은 되돌릴 수 없어요.',
           `접수 기한은 영업일 기준 ${DISPUTE_DEADLINE_BUSINESS_HOURS}시간이에요. 지난 뒤에 받은 것은 등록할 수 없으니 카카오톡 채널에서 답해요.`,
@@ -529,8 +540,16 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         screens: [
           {
             shot: 'option-refunds',
-            height: 300,
+            height: 360,
             steps: [
+              {
+                at: '지역',
+                text: '넘어온 날과 지역을 골라 [보기]를 누르면 모두 맞는 신청만 나와요.',
+              },
+              {
+                at: '넘어온 시각',
+                text: '처음에는 넘어온 지 오래된 것부터 보여요. 화살표가 있는 표 제목을 누르면 그 순서로 보이고, 한 번 더 누르면 거꾸로 돼요.',
+              },
               {
                 at: FIRST_ROW,
                 text: '줄을 두 번 누르면 예약 상세가 열려요. 원장님에게 그 옵션을 했는지 확인해요. 신청이 많으면 표 아래 번호로 쪽을 넘겨요.',
@@ -557,7 +576,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         screens: [
           {
             shot: 'reports',
-            height: 360,
+            height: 440,
             steps: [
               {
                 at: FIRST_ROW,
@@ -566,6 +585,14 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
               { at: '조치함', text: '그다음 [조치함]을 눌러요.' },
               { at: '문제 없음', text: '문제가 없으면 [문제 없음]을 눌러요.' },
               { at: '신고 검색', text: '샵 이름이나 메뉴로 지난 신고를 찾아요.' },
+              {
+                at: '지역',
+                text: '최근 신고한 날과 대상, 지역을 골라 [보기]를 누르면 고른 조건에 모두 맞는 것만 나와요.',
+              },
+              {
+                at: '신고한 사람',
+                text: '처음에는 최근에 신고된 것부터 보여요. 표 제목 [신고한 사람]을 누르면 많은 사람이 신고한 것부터 봐요.',
+              },
             ],
           },
         ],
@@ -579,15 +606,23 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
         screens: [
           {
             shot: 'inquiries',
-            height: 300,
+            height: 440,
             steps: [
               {
+                at: '이번 주',
+                text: '이번 주와 지난주에 어떤 문의가 많았는지 봐요. 한 주는 월요일부터예요. 아래에서 찾거나 좁혀도 이 수는 그대로예요.',
+              },
+              {
                 at: FIRST_ROW,
-                text: '오래 기다린 것부터 보여요. 줄을 눌러 내용과 사진, 관련 예약을 봐요.',
+                text: '처음에는 오래 기다린 것부터 보여요. 표 제목 [받은 시각]을 누르면 순서가 바뀌어요. 줄을 눌러 내용과 사진, 관련 예약을 봐요.',
               },
               {
                 at: '문의 검색',
                 text: '보낸 사람, 샵 이름, 문의 내용이나 예약번호로 찾아요. 답변한 문의까지 찾으려면 [모두]를 골라요.',
+              },
+              {
+                at: '유형',
+                text: '받은 날과 유형, 보낸 사람을 골라 [보기]를 누르면 고른 조건에 모두 맞는 문의만 나와요.',
               },
             ],
           },
@@ -857,7 +892,11 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
             height: 420,
             steps: [
               { at: '열람 기록', text: '[처리 기록]과 [열람 기록] 중에 골라요.' },
-              { at: '보기', text: '운영자나 한 일, 기간으로 좁히고 [보기]를 눌러요.' },
+              { at: '보기', text: '운영자나 한 일, 대상, 기간으로 좁히고 [보기]를 눌러요.' },
+              {
+                at: '시각',
+                text: '처음에는 최근 기록부터 보여요. 표 제목 [시각]을 누르면 오래된 것부터 봐요.',
+              },
               { at: FIRST_ROW, text: '줄을 두 번 누르면 그 대상의 화면으로 가요.' },
             ],
           },
