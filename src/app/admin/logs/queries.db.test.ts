@@ -27,7 +27,7 @@ import { selectAccessLogs, selectActionLogs, selectAdminsForFilter } from './que
 
 const at = (value: string) => new Date(`${value}+09:00`);
 const ALL: Omit<LogParams, 'tab'> = {
-  sort: 'new',
+  sort: 'time_desc',
   admin: null,
   kind: null,
   target: null,
@@ -109,7 +109,7 @@ describeDb('운영자 기록 조회 (실제 DB)', () => {
         [null, reservation.code],
       ]);
 
-      const both: Omit<LogParams, 'tab'> = { ...ALL, sort: 'old' };
+      const both: Omit<LogParams, 'tab'> = { ...ALL, sort: 'time_asc' };
       const ids = async (filters: Partial<Omit<LogParams, 'tab'>>) =>
         (await selectActionLogs(tx, { ...both, ...filters })).rows
           .filter((row) => row.adminId === adminA || row.adminId === adminB)

@@ -4,6 +4,10 @@ import { z } from 'zod';
 
 import { formatKst } from '@/lib/time';
 
+import { toDateRange } from '../list-filter';
+import { pageValue, toListHref } from '../list-href';
+import { type SortRule, sortValue, toListSort } from '../list-sort';
+import { toPageNumber } from '../lookup';
 import { slotDetailHref, windowDetailHref } from '../reservations/format';
 import { PRICE_RAISES_PATH } from '../shops/price-raises/format';
 import { ownerDetailHref } from '../users/format';
@@ -17,13 +21,11 @@ export const LOG_TAB_LABELS: Record<LogTab, string> = {
   access: '열람 기록',
 };
 
-/** 정렬. 주소 ?sort= 값 */
-export const LOG_SORTS = ['new', 'old'] as const;
-export type LogSort = (typeof LOG_SORTS)[number];
-
-export const LOG_SORT_LABELS: Record<LogSort, string> = {
-  new: '최근 순',
-  old: '오래된 순',
+/** 눌러서 정렬하는 표 제목(#1075). 처음에는 최근 기록부터 */
+export type LogSortColumn = 'time';
+export const LOG_SORT: SortRule<LogSortColumn> = {
+  columns: { time: 'desc' },
+  initial: { column: 'time', direction: 'desc' },
 };
 
 /** 처리한 사람 칸에 보일 이름(A-115). 처리한 운영자가 없는 기록(AI 자동 승인)은 'AI 자동', 이름이 없으면 기본 이름 */
@@ -232,7 +234,8 @@ export function targetHref(
 
 export type LogParams = {
   tab: LogTab;
-  sort: LogSort;
+  /** 정렬(주소 값, 예: time_asc) */
+  sort: string;
   /** 운영자(profiles.id). 없으면 모두 */
   admin: string | null;
   /** 한 일(action). 없으면 모두 */
@@ -246,7 +249,6 @@ export type LogParams = {
   page: number;
 };
 
-const dateSchema = z.iso.date();
 const uuidSchema = z.uuid();
 /** 한 일·대상 종류 값 모양(소문자·점·밑줄). 이상한 값은 거르지 않는다 */
 const codeSchema = z.string().regex(/^[a-z_.]{1,40}$/);
@@ -255,9 +257,6 @@ const parseOr = <T>(schema: z.ZodType<T>, value: string | undefined): T | null =
   const parsed = schema.safeParse(value);
   return parsed.success ? parsed.data : null;
 };
-
-/** 쪽 번호 모양(1 이상의 정수) */
-const pageSchema = z.coerce.number().int().min(1);
 
 /** 주소 값 읽기. 모르는 탭은 처리 기록, 모르는 정렬은 최근 순, 모양이 틀린 값은 거르지 않고, 틀린 쪽은 1쪽 */
 export function toLogParams(input: {
@@ -272,26 +271,35 @@ export function toLogParams(input: {
 }): LogParams {
   return {
     tab: LOG_TABS.find((tab) => tab === input.tab) ?? 'actions',
-    sort: LOG_SORTS.find((sort) => sort === input.sort) ?? 'new',
+    sort: sortValue(toListSort(input.sort, LOG_SORT)),
     admin: parseOr(uuidSchema, input.admin),
     kind: parseOr(codeSchema, input.kind),
     target: parseOr(codeSchema, input.target),
-    from: parseOr(dateSchema, input.from),
-    to: parseOr(dateSchema, input.to),
-    page: parseOr(pageSchema, input.page) ?? 1,
+    ...toDateRange(input.from, input.to),
+    page: toPageNumber(input.page),
   };
 }
 
-/** 기록 화면 주소. 기본값(처리 기록, 최근 순, 빈 거르기, 1쪽)은 주소에 넣지 않는다 */
+/** 기록 화면 주소. 기본값(처리 기록, 최근 순, 1쪽)과 빈 값은 주소에 넣지 않는다 */
 export function logsHref(params: Partial<LogParams> & { tab: LogTab }): string {
-  const search = new URLSearchParams();
-  if (params.tab !== 'actions') search.set('tab', params.tab);
-  if (params.sort && params.sort !== 'new') search.set('sort', params.sort);
-  for (const key of ['admin', 'kind', 'target', 'from', 'to'] as const) {
-    const value = params[key];
-    if (value) search.set(key, value);
-  }
-  if (params.page && params.page > 1) search.set('page', String(params.page));
-  const text = search.toString();
-  return text ? `/admin/logs?${text}` : '/admin/logs';
+  return toListHref('/admin/logs', {
+    tab: params.tab === 'actions' ? null : params.tab,
+    sort: params.sort === sortValue(LOG_SORT.initial) ? null : params.sort,
+    admin: params.admin,
+    kind: params.kind,
+    target: params.target,
+    from: params.from,
+    to: params.to,
+    page: pageValue(params.page),
+  });
+}
+
+/** 거르기 줄에서 고른 조건이 있는지 */
+export function hasLogFilter({ admin, kind, target, from, to }: LogParams): boolean {
+  return Boolean(admin || kind || target || from || to);
+}
+
+/** 거르기 줄의 조건만 지운 주소. 탭과 정렬은 그대로 둔다 */
+export function clearedLogsHref({ tab, sort }: LogParams): string {
+  return logsHref({ tab, sort });
 }
