@@ -23,7 +23,7 @@ import { COUPON_NOT_RETURNED_NOTE } from '@/app/(customer)/coupon-notes';
 import { pausableButton } from '@/app/(customer)/pause-button';
 
 import { CANCEL_UNKNOWN_MESSAGE, appliedRefundRule, cancelDoneText } from './cancel-texts';
-import { maintenanceMessageOf } from '@/app/(customer)/maintenance-message';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 
 // 다시 눌러도 결과가 같은 실패. '예약 취소하기'를 막고, 창을 닫으면 상세를 새로 읽는다
 const FINAL_FAILURES: readonly string[] = [

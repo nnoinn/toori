@@ -17,7 +17,7 @@ import type { ActiveHold } from '@/server/payments/types';
 import { useReloadHold } from './hold-bar';
 import { holdBarStartText, holdBarTitle } from './hold-bar-texts';
 import { HOLD_SWITCH_TEXT, type HoldSwitchStep, holdSwitchStep } from './hold-switch';
-import { maintenanceMessageOf } from '@/app/(customer)/maintenance-message';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 
 /**
  * 다른 매물을 결제 중일 때 [예약하기]의 고르는 창 상태(C-404, 12/6 nnoinn #617). [예약하기]가 있는 화면

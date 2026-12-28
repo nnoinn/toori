@@ -5,6 +5,7 @@ import { unstable_rethrow } from 'next/navigation';
 
 import { clearDevicePushSubscriptions } from '@/features/push/subscribe-push';
 import { clearRecentRecords } from '@/features/recent/recent-records';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { signOut } from '@/server/auth/session';
 
 const FAILED_MESSAGE = '로그아웃하지 못했어요. 잠시 후 다시 시도해 주세요';
@@ -43,7 +44,7 @@ export function useSignOut(afterPath: string = AFTER_SIGN_OUT_PATH) {
         window.location.replace(afterPath);
       } catch (caught) {
         unstable_rethrow(caught);
-        setError(FAILED_MESSAGE);
+        setError(maintenanceMessageOf(caught) ?? FAILED_MESSAGE);
       }
     });
   }

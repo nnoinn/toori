@@ -14,7 +14,7 @@ import { checkoutPath } from '../../../checkout-path';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
 import { availabilityAt, reserveAction } from './reserve-rules';
 import type { SlotAvailability } from './types';
-import { maintenanceMessageOf } from '@/app/(customer)/maintenance-message';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 
 // 시간대 상세(window-picker)가 이 파일에서 가져다 쓴다
 export { checkoutPath };

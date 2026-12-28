@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'rea
 import Link from 'next/link';
 import { cn } from 'cn';
 
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import {
   countMyUnreadNotifications,
   listMyNotifications,
@@ -76,7 +77,8 @@ type NotificationInboxProps = {
 
 export function NotificationInbox({ account, emptyHelp, frame }: NotificationInboxProps) {
   const [state, setState] = useState<InboxState>({ kind: 'loading' });
-  const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
+  // [더 보기]가 실패하면 보여 줄 문구를 담는다(전체 점검 중이면 점검 문구, A-117)
+  const [more, setMore] = useState<'idle' | 'loading' | { error: string }>('idle');
   const [markError, setMarkError] = useState<string | null>(null);
   const [marking, startMarking] = useTransition();
   // 지금 보이는 알림 수. 다시 들어와 새로 받을 때 이만큼 받는다
@@ -144,8 +146,8 @@ export function NotificationInbox({ account, emptyHelp, frame }: NotificationInb
           unread: 0,
         }));
         tellBell();
-      } catch {
-        setMarkError(TEXTS.MARK_ALL_FAILED);
+      } catch (caught) {
+        setMarkError(maintenanceMessageOf(caught) ?? TEXTS.MARK_ALL_FAILED);
       }
     });
   }
@@ -155,13 +157,13 @@ export function NotificationInbox({ account, emptyHelp, frame }: NotificationInb
     try {
       const result = await listMyNotifications({ cursor }, account);
       if (!result.ok) {
-        setMore('error');
+        setMore({ error: TEXTS.MORE_FAILED });
         return;
       }
       update((inbox) => appendInboxPage(inbox, cursor, result.data));
       setMore('idle');
-    } catch {
-      setMore('error');
+    } catch (caught) {
+      setMore({ error: maintenanceMessageOf(caught) ?? TEXTS.MORE_FAILED });
     }
   }
 
@@ -214,9 +216,9 @@ export function NotificationInbox({ account, emptyHelp, frame }: NotificationInb
           </ul>
           {state.inbox.nextCursor ? (
             <div className="flex flex-col items-center gap-2 pb-4">
-              {more === 'error' ? (
+              {typeof more === 'object' ? (
                 <p role="alert" className="text-sm text-destructive">
-                  {TEXTS.MORE_FAILED}
+                  {more.error}
                 </p>
               ) : null}
               <Button

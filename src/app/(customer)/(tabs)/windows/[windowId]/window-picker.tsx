@@ -42,7 +42,7 @@ import {
   windowMenuGroups,
   windowMenuGroupTitle,
 } from './window-texts';
-import { maintenanceMessageOf } from '@/app/(customer)/maintenance-message';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 
 const HOLD_FAILED_MESSAGE = '예약을 시작하지 못했어요. 잠시 후 다시 시도해 주세요';
 const MINUTE_MS = 60_000;
