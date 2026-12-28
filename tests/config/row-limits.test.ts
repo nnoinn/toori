@@ -39,7 +39,6 @@ const CONTINUED: readonly Row[] = [
   ],
   ['src/server/notifications/push-queue-store.ts', 'limit', '바로, 또는 5분 뒤 이어서 보낸다'],
   ['src/server/notifications/rating-prompt-store.ts', 'limit', '5분 뒤 이어서 묻는다'],
-  ['src/server/notifications/reminder-store.ts', 'limit', '5분 뒤 이어서 보낸다'],
   ['src/server/payments/order-store.ts', 'input.limit', '10분 뒤 안 본 주문부터 본다'],
   ['src/server/refunds/agreed-cancel-store.ts', 'input.limit', '5분 뒤 이어서 만료로 바꾼다'],
   [

@@ -183,7 +183,11 @@ const CANCEL_LABELS: CountLabels<NonNullable<PaymentsSweepSummary['cancels']>> =
 
 const REMINDER_LABELS: CountLabels<RemindersSummary['reminders']> = {
   due: count('보낼 차례', '건'),
-  failed: failure('보내기 실패', '건'),
+  failed: failure('알림함에 넣기 실패', '건'),
+  left: count('다음 차례로 넘김', '건'),
+  pushSent: count('푸시 보냄', '건'),
+  pushFailed: failure('푸시 보내지 못함', '건'),
+  pushLeft: count('푸시는 다음 차례로 넘김', '건'),
 };
 
 const MISSED_ALERT_LABELS: CountLabels<RemindersSummary['missedAlerts']> = {
