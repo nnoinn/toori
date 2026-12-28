@@ -7,7 +7,7 @@
  */
 const FAKE_RESIDENT_NUMBER = '910715-9123450';
 
-/** 견본에 찍을 사람·샵. applied는 원장님이 신청에 적은 값 중 등록증과 모양이 다른 것(주소, 상호) */
+/** 견본에 찍을 사람·샵. applied는 원장님이 신청에 적은 값 중 등록증에 없거나 모양이 다른 것(고른 업종, 주소, 상호) */
 export const PEOPLE = {
   P1: {
     kind: 'individual',
@@ -23,6 +23,7 @@ export const PEOPLE = {
     issueDate: '2019-03-05',
     office: '안산세무서장',
     applied: {
+      category: 'hair',
       roadAddress: '경기 안산시 단원구 고잔로 12',
       jibunAddress: '경기 안산시 단원구 고잔동 535-1',
     },
@@ -41,6 +42,7 @@ export const PEOPLE = {
     issueDate: '2022-11-03',
     office: '안산세무서장',
     applied: {
+      category: 'nail_lash',
       roadAddress: '경기 안산시 상록구 용신로 45',
       jibunAddress: '경기 안산시 상록구 사동 1271-3',
     },
@@ -59,6 +61,7 @@ export const PEOPLE = {
     issueDate: '2021-06-16',
     office: '안산세무서장',
     applied: {
+      category: 'nail_lash',
       roadAddress: '경기 안산시 단원구 광덕대로 130',
       jibunAddress: '경기 안산시 단원구 고잔동 540-2',
     },
@@ -78,6 +81,7 @@ export const PEOPLE = {
     issueDate: '2020-08-24',
     office: '안산세무서장',
     applied: {
+      category: 'hair',
       roadAddress: '경기 안산시 단원구 중앙대로 915',
       jibunAddress: '경기 안산시 단원구 고잔동 515',
     },
@@ -97,6 +101,7 @@ export const PEOPLE = {
     issueDate: '2018-01-11',
     office: '안산세무서장',
     applied: {
+      category: 'nail_lash',
       name: '(주)샘플네일랩',
       roadAddress: '경기 안산시 상록구 항가울로 22',
       jibunAddress: '경기 안산시 상록구 본오동 880-1',
@@ -116,6 +121,7 @@ export const PEOPLE = {
     issueDate: '2005-04-15',
     office: '안산세무서장',
     applied: {
+      category: 'hair',
       roadAddress: '경기 안산시 단원구 고잔1길 7',
       jibunAddress: '경기 안산시 단원구 고잔동 712-4',
     },
@@ -134,6 +140,7 @@ export const PEOPLE = {
     issueDate: '2023-05-04',
     office: '안산세무서장',
     applied: {
+      category: 'nail_lash',
       roadAddress: '경기 안산시 단원구 고잔로 54',
       jibunAddress: '경기 안산시 단원구 고잔동 538-7',
     },

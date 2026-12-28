@@ -106,8 +106,13 @@ async function PendingShopsCard() {
       description="사업자 정보를 확인하고 승인하거나 반려해요"
     >
       <p className="text-2xl font-bold">
-        승인 대기 <span className="text-primary">{pending}</span>곳
+        승인 대기 <span className="text-primary">{pending.total}</span>곳
       </p>
+      {pending.categoryChanged > 0 ? (
+        <p className="mt-1 text-sm text-muted-foreground">
+          이 가운데 업종을 바꿔 다시 심사하는 샵 {pending.categoryChanged}곳
+        </p>
+      ) : null}
     </LinkCard>
   );
 }

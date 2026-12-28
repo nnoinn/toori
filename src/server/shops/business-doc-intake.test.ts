@@ -10,7 +10,6 @@ import {
   DOC_INTAKE_ERRORS,
   type DocIntakeDeps,
   intakeNewBusinessDoc,
-  maskNewBusinessDoc,
   scanBusinessDoc,
 } from './business-doc-intake';
 import type { ResidentNumberAnswer } from './resident-number';
@@ -77,10 +76,10 @@ describe('scanBusinessDoc 등록증 훑기(정기 작업도 쓴다)', () => {
   });
 });
 
-describe('maskNewBusinessDoc 새 등록증 가리기', () => {
+describe('intakeNewBusinessDoc 새 등록증 가리기', () => {
   it('뒷자리가 안 보이면 받은 경로 그대로 저장하고 파일은 건드리지 않는다', async () => {
     const d = deps();
-    expect(await maskNewBusinessDoc(input, d)).toEqual(ok({ path: PATH }));
+    expect(await intakeNewBusinessDoc(input, d)).toEqual(ok({ path: PATH, wait: null }));
     expect(d.look).toHaveBeenCalledOnce();
     expect(d.storage.upload).not.toHaveBeenCalled();
     expect(d.storage.remove).not.toHaveBeenCalled();
@@ -88,12 +87,13 @@ describe('maskNewBusinessDoc 새 등록증 가리기', () => {
 
   it('뒷자리가 보이면 가린 사진을 같은 폴더에 올리고 새 경로를 돌려주고 원본을 지운다', async () => {
     const d = deps({ look: vi.fn(async () => ok({ value: shown, model: 'haiku' })) });
-    const result = await maskNewBusinessDoc(input, d);
+    const result = await intakeNewBusinessDoc(input, d);
     if (!result.ok) throw new Error('가려져야 한다');
+    expect(result.data.wait).toBeNull();
     expect(result.data.path).toMatch(/^shops\/shop-1\/[0-9a-f-]{36}\.jpg$/);
     expect(result.data.path).not.toBe(PATH);
     expect(d.storage.upload).toHaveBeenCalledWith(result.data.path, file('painted'));
-    expect(d.storage.remove).toHaveBeenCalledWith(PATH);
+    expect(d.storage.remove).toHaveBeenCalledExactlyOnceWith(PATH);
   });
 
   it('가린 뒤 AI로 다시 확인하지 못해도(unchecked) 칠한 사진은 저장한다', async () => {
@@ -105,8 +105,10 @@ describe('maskNewBusinessDoc 새 등록증 가리기', () => {
         paint: vi.fn(async () => file('painted')),
       },
     });
-    const result = await maskNewBusinessDoc(input, d);
-    expect(result.ok).toBe(true);
+    const result = await intakeNewBusinessDoc(input, d);
+    if (!result.ok) throw new Error('칠한 사진으로 바뀌어야 한다');
+    expect(result.data.wait).toBeNull();
+    expect(result.data.path).not.toBe(PATH);
     expect(d.storage.upload).toHaveBeenCalledOnce();
   });
 
@@ -120,7 +122,7 @@ describe('maskNewBusinessDoc 새 등록증 가리기', () => {
         paint: vi.fn(async () => file('painted')),
       },
     });
-    expect(await maskNewBusinessDoc(input, d)).toEqual(
+    expect(await intakeNewBusinessDoc(input, d)).toEqual(
       fail('DOC_NOT_MASKED', '[홈택스]에서 [사업자등록증]을 다시 발급해서 올려 주세요.'),
     );
     expect(d.storage.upload).not.toHaveBeenCalled();
@@ -134,80 +136,17 @@ describe('maskNewBusinessDoc 새 등록증 가리기', () => {
       ),
       storage: { upload: vi.fn(async () => true), remove: vi.fn(async () => false) },
     });
-    expect(await maskNewBusinessDoc(input, d)).toEqual(
+    expect(await intakeNewBusinessDoc(input, d)).toEqual(
       fail('DOC_NOT_MASKED', DOC_INTAKE_ERRORS.DOC_NOT_MASKED),
     );
   });
 
-  it('2차 모델을 부르지 못해 가리지 못했으면 나중에 다시 할 수 있으니 파일을 지우지 않는다', async () => {
-    const d = deps({
-      look: vi.fn(async () => ok({ value: shown, model: 'haiku' })),
-      mask: {
-        check: vi.fn(async () => ok({ value: shown, model: 'haiku' })),
-        recheck: vi.fn(async () => fail('AI_UNAVAILABLE', '지금은 AI로 읽을 수 없어요')),
-        paint: vi.fn(async () => file('painted')),
-      },
-    });
-    expect(await maskNewBusinessDoc(input, d)).toEqual(
-      fail('DOC_CHECK_UNAVAILABLE', DOC_INTAKE_ERRORS.DOC_CHECK_UNAVAILABLE),
-    );
-    expect(d.storage.upload).not.toHaveBeenCalled();
-    expect(d.storage.remove).not.toHaveBeenCalled();
-  });
-
-  it('가린 사진을 올리지 못하면 저장을 막고 원본을 지우지 않는다', async () => {
-    const d = deps({
-      look: vi.fn(async () => ok({ value: shown, model: 'haiku' })),
-      storage: { upload: vi.fn(async () => false), remove: vi.fn(async () => true) },
-    });
-    expect(await maskNewBusinessDoc(input, d)).toEqual(
-      fail('DOC_CHECK_UNAVAILABLE', DOC_INTAKE_ERRORS.DOC_CHECK_UNAVAILABLE),
-    );
-    expect(d.storage.remove).not.toHaveBeenCalled();
-  });
-
-  it('가리다가 뜻밖의 오류가 나면 저장을 막되, 파일을 지우거나 다시 발급하라고 하지 않는다', async () => {
-    const d = deps({
-      look: vi.fn(async () => ok({ value: shown, model: 'haiku' })),
-      mask: {
-        check: vi.fn(),
-        recheck: null,
-        paint: vi.fn(async () => {
-          throw new Error('sharp');
-        }),
-      },
-    });
-    expect(await maskNewBusinessDoc(input, d)).toEqual(
-      fail('DOC_CHECK_UNAVAILABLE', DOC_INTAKE_ERRORS.DOC_CHECK_UNAVAILABLE),
-    );
-    expect(d.storage.upload).not.toHaveBeenCalled();
-    expect(d.storage.remove).not.toHaveBeenCalled();
-  });
-
-  it('한도에 걸리면 저장을 막고 파일은 둔다(한도 문구)', async () => {
-    const d = deps({ look: vi.fn(async () => fail('AI_LIMIT', 'AI 읽기 한도를 넘었어요')) });
-    expect(await maskNewBusinessDoc(input, d)).toEqual(
-      fail('DOC_CHECK_LIMIT', DOC_INTAKE_ERRORS.DOC_CHECK_LIMIT),
-    );
-    expect(d.storage.remove).not.toHaveBeenCalled();
-  });
-
-  it('AI를 부르지 못하면 저장을 막는다(일시 오류 문구)', async () => {
-    const d = deps({
-      look: vi.fn(async () => fail('AI_UNAVAILABLE', '지금은 AI로 읽을 수 없어요')),
-    });
-    expect(await maskNewBusinessDoc(input, d)).toEqual(
-      fail('DOC_CHECK_UNAVAILABLE', DOC_INTAKE_ERRORS.DOC_CHECK_UNAVAILABLE),
-    );
-    expect(d.storage.upload).not.toHaveBeenCalled();
-  });
-
   it('파일을 받지 못하거나 열 수 없으면 저장을 막는다', async () => {
     const unreadable = fail('DOC_UNREADABLE', DOC_INTAKE_ERRORS.DOC_UNREADABLE);
-    expect(await maskNewBusinessDoc(input, deps({ download: vi.fn(async () => null) }))).toEqual(
+    expect(await intakeNewBusinessDoc(input, deps({ download: vi.fn(async () => null) }))).toEqual(
       unreadable,
     );
-    expect(await maskNewBusinessDoc(input, deps({ prepare: vi.fn(async () => null) }))).toEqual(
+    expect(await intakeNewBusinessDoc(input, deps({ prepare: vi.fn(async () => null) }))).toEqual(
       unreadable,
     );
   });
@@ -215,26 +154,11 @@ describe('maskNewBusinessDoc 새 등록증 가리기', () => {
   it('PDF가 두 장 이상이면 AI가 보지 않은 뒷장을 버리고 첫 장 사진만 보관한다', async () => {
     const first = file('first-page');
     const d = deps({ prepare: vi.fn(async () => ({ file: first, morePages: true })) });
-    const result = await maskNewBusinessDoc(input, d);
+    const result = await intakeNewBusinessDoc(input, d);
     if (!result.ok) throw new Error('첫 장으로 바뀌어야 한다');
     expect(result.data.path).toMatch(/\.jpg$/);
     expect(d.storage.upload).toHaveBeenCalledWith(result.data.path, first);
     expect(d.storage.remove).toHaveBeenCalledWith(PATH);
-  });
-
-  describe('AI 키가 없을 때', () => {
-    it('운영이면 저장을 막는다', async () => {
-      const d = deps({ aiAvailable: () => false, production: true });
-      expect((await maskNewBusinessDoc(input, d)).ok).toBe(false);
-      expect(d.download).not.toHaveBeenCalled();
-    });
-
-    it('개발·미리보기·테스트면 훑지 않고 그대로 저장한다', async () => {
-      const d = deps({ aiAvailable: () => false, production: false });
-      expect(await maskNewBusinessDoc(input, d)).toEqual(ok({ path: PATH }));
-      expect(d.download).not.toHaveBeenCalled();
-      expect(d.look).not.toHaveBeenCalled();
-    });
   });
 });
 
@@ -242,14 +166,6 @@ describe("intakeNewBusinessDoc 못 가리면 '가리기 대기'로 받기 (AIREV
   const seeing = (over: Partial<DocIntakeDeps> = {}) =>
     deps({ look: vi.fn(async () => ok({ value: shown, model: 'haiku' })), ...over });
   const aiFail = (code: string) => vi.fn(async () => fail(code, '실패')) as never;
-
-  it('안 보이면 받은 경로, 가렸으면 새 경로로 바로 저장하게 한다', async () => {
-    expect(await intakeNewBusinessDoc(input, deps())).toEqual(ok({ path: PATH, wait: null }));
-    const masked = await intakeNewBusinessDoc(input, seeing());
-    if (!masked.ok) throw new Error('가려져야 한다');
-    expect(masked.data.wait).toBeNull();
-    expect(masked.data.path).not.toBe(PATH);
-  });
 
   it.each<[string, string, () => ReturnType<typeof deps>]>([
     ['AI 한도에 걸리면', 'ai_limit', () => deps({ look: aiFail('AI_LIMIT') })],
@@ -273,27 +189,24 @@ describe("intakeNewBusinessDoc 못 가리면 '가리기 대기'로 받기 (AIREV
           },
         }),
     ],
+    [
+      '가리다가 뜻밖의 오류가 나면',
+      'ai_unavailable',
+      () =>
+        seeing({
+          mask: {
+            check: vi.fn(),
+            recheck: null,
+            paint: vi.fn(async () => {
+              throw new Error('sharp');
+            }),
+          },
+        }),
+    ],
   ])('%s 막지 않고 원본 경로와 이유를 준다. 파일은 지우지 않는다', async (_, wait, make) => {
     const d = make();
     expect(await intakeNewBusinessDoc(input, d)).toEqual(ok({ path: PATH, wait }));
     expect(d.storage.remove).not.toHaveBeenCalled();
-  });
-
-  it('다시 해도 가리지 못할 파일과 열 수 없는 파일은 대기로 받지 않고 막는다', async () => {
-    const notMasked = seeing({
-      mask: {
-        check: vi.fn(async () => ok({ value: shown, model: 'haiku' })),
-        recheck: null,
-        paint: vi.fn(async () => file('painted')),
-      },
-    });
-    expect(await intakeNewBusinessDoc(input, notMasked)).toEqual(
-      fail('DOC_NOT_MASKED', DOC_INTAKE_ERRORS.DOC_NOT_MASKED),
-    );
-    expect(notMasked.storage.remove).toHaveBeenCalledExactlyOnceWith(PATH);
-    expect(await intakeNewBusinessDoc(input, deps({ download: vi.fn(async () => null) }))).toEqual(
-      fail('DOC_UNREADABLE', DOC_INTAKE_ERRORS.DOC_UNREADABLE),
-    );
   });
 
   it('두 모델의 답이 엇갈리면 원본을 저장하거나 대기로 받지 않고, 지운 뒤 다시 발급하라고 안내한다(12/22)', async () => {
@@ -314,10 +227,17 @@ describe("intakeNewBusinessDoc 못 가리면 '가리기 대기'로 받기 (AIREV
     expect(d.storage.remove).toHaveBeenCalledExactlyOnceWith(PATH);
   });
 
-  it('AI 키가 없는 개발·미리보기에서는 훑지 않고 바로 저장하게 한다', async () => {
-    const d = deps({ aiAvailable: () => false, production: false });
-    expect(await intakeNewBusinessDoc(input, d)).toEqual(ok({ path: PATH, wait: null }));
-    expect(d.download).not.toHaveBeenCalled();
+  it('AI 키가 없으면 파일을 받지도 훑지도 않는다. 개발·미리보기는 바로 저장하고 운영은 대기로 받는다', async () => {
+    const preview = deps({ aiAvailable: () => false, production: false });
+    expect(await intakeNewBusinessDoc(input, preview)).toEqual(ok({ path: PATH, wait: null }));
+    const production = deps({ aiAvailable: () => false, production: true });
+    expect(await intakeNewBusinessDoc(input, production)).toEqual(
+      ok({ path: PATH, wait: 'ai_unavailable' }),
+    );
+    for (const d of [preview, production]) {
+      expect(d.download).not.toHaveBeenCalled();
+      expect(d.look).not.toHaveBeenCalled();
+    }
   });
 });
 

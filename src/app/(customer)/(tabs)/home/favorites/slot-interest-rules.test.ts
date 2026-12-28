@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  interestIdsFrom,
   interestKey,
   interestKeysFrom,
   SLOT_INTEREST_SAVE_FAILED,
@@ -36,6 +37,16 @@ describe('interestKey', () => {
       'slot:b',
       'window:a',
     ]);
+  });
+
+  it('열쇠를 다시 매물·시간대 id로 나눈다([더 보기]가 서버에 묻는 값, #1012 손-4)', () => {
+    expect(interestIdsFrom(['window:a', 'slot:b', 'slot:a'])).toEqual({
+      slotIds: ['b', 'a'],
+      windowIds: ['a'],
+    });
+    const ids = { slotIds: ['a', 'b'], windowIds: ['a'] };
+    expect(interestIdsFrom([...interestKeysFrom(ids)])).toEqual(ids);
+    expect(interestIdsFrom([])).toEqual({ slotIds: [], windowIds: [] });
   });
 });
 

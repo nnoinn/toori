@@ -66,6 +66,32 @@ export function groupByShopInOrder(items: readonly ListItem[]): ShopGroup[] {
   return [...byShop.values()];
 }
 
+/** 지금 예약할 수 있는 매물이 있는 팔로우한 샵과 그 매물 수. 시간대는 1개로 센다 */
+export type FavoriteShop = { shopId: string; itemCount: number };
+
+/**
+ * 팔로우한 샵의 순서와 매물 수(C-211). 샵마다 가장 빠른 매물 순이고(시간대는 지금 시작할 수 있는 가장 빠른 시각), 같으면 샵 id 순이다.
+ * shops는 매물을 샵마다 센 것, windows는 팔로우한 샵의 시간대 전부다. 시간대만 있는 샵도 들어간다
+ */
+export function orderFavoriteShops(
+  shops: readonly { shopId: string; itemCount: number; firstStartAt: Date }[],
+  windows: readonly { shopId: string; earliestStartAt: string }[],
+): FavoriteShop[] {
+  const byShop = new Map<string, { itemCount: number; first: number }>();
+  const add = (shopId: string, itemCount: number, first: number) => {
+    const prev = byShop.get(shopId);
+    byShop.set(shopId, {
+      itemCount: itemCount + (prev?.itemCount ?? 0),
+      first: Math.min(first, prev?.first ?? first),
+    });
+  };
+  for (const shop of shops) add(shop.shopId, shop.itemCount, shop.firstStartAt.getTime());
+  for (const window of windows) add(window.shopId, 1, new Date(window.earliestStartAt).getTime());
+  return [...byShop]
+    .sort(([a, one], [b, other]) => one.first - other.first || (a < b ? -1 : 1))
+    .map(([shopId, { itemCount }]) => ({ shopId, itemCount }));
+}
+
 /** 묶음에서 가장 큰 할인율(시간대는 서비스 중 가장 큰 할인율) */
 export function groupMaxDiscount(group: ShopGroup): number {
   return Math.max(

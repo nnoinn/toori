@@ -18,12 +18,18 @@ const state = vi.hoisted(() => ({
   now: new Date(),
   target: null as unknown,
   reads: [] as unknown[],
-  flows: [] as unknown[],
+  flows: [] as { db: unknown; input: { onStart: (tx: unknown) => Promise<void> } }[],
+  records: [] as unknown[],
   flowResult: null as unknown,
 }));
 
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => state.now }));
-vi.mock('@/server/auth', () => ({ requireOwner: async () => state.auth }));
+vi.mock('@/server/auth', () => ({ requireManager: async () => state.auth }));
+vi.mock('@/server/shop-actions', () => ({
+  recordShopActions: async (...args: unknown[]) => {
+    state.records.push(args);
+  },
+}));
 vi.mock('@/db', () => ({ getDb: () => 'db' }));
 // 점검이 없는 평소 상태(A-117). 점검 중은 아래 '서비스 점검' 테스트가 비상 스위치로 켠다
 vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
@@ -34,7 +40,7 @@ vi.mock('./refund-store', () => ({
   },
 }));
 vi.mock('./cancel-flow', () => ({
-  runCancelRefund: async (db: unknown, input: unknown) => {
+  runCancelRefund: async (db: unknown, input: (typeof state.flows)[number]['input']) => {
     state.flows.push({ db, input });
     return state.flowResult;
   },
@@ -57,12 +63,21 @@ const TARGET: RefundTarget = {
   requested: null,
 };
 
+const MANAGER = {
+  userId: 'manager-user',
+  ownerId: 'manager-1',
+  shopId: 'shop-1',
+  role: 'manager',
+  designerId: null,
+};
+
 beforeEach(() => {
-  state.auth = ok({ userId: 'owner-user', ownerId: 'owner-1', shopId: 'shop-1' });
+  state.auth = ok(MANAGER);
   state.now = NOW;
   state.target = TARGET;
   state.reads = [];
   state.flows = [];
+  state.records = [];
   state.flowResult = ok({
     reservationId: RESERVATION,
     refundAmount: 42_000,
@@ -106,7 +121,7 @@ describe('previewOwnerFaultCancel', () => {
     });
   });
 
-  it('없거나 남의 샵 예약·모양이 틀린 id는 RESERVATION_NOT_FOUND, 취소된 예약은 ALREADY_CANCELLED, 원장님이 아니면 그 실패', async () => {
+  it('없거나 남의 샵 예약·모양이 틀린 id는 RESERVATION_NOT_FOUND, 취소된 예약은 ALREADY_CANCELLED, 원장님·매니저가 아니면 그 실패', async () => {
     state.target = null;
     expect(await previewOwnerFaultCancel(RESERVATION)).toMatchObject({
       error: { code: 'RESERVATION_NOT_FOUND' },
@@ -143,8 +158,25 @@ describe('cancelByOwnerFault', () => {
           },
           now: NOW,
           pgReason: '원장님 사정 취소',
+          onStart: expect.any(Function),
         },
       },
+    ]);
+    // 누가 했는지는 환불 진행이 취소를 시작할 때 같은 트랜잭션에서 남긴다
+    expect(state.records).toEqual([]);
+    await state.flows[0].input.onStart('tx');
+    expect(state.records).toEqual([
+      [
+        'tx',
+        MANAGER,
+        [
+          {
+            action: 'reservation.owner_fault_cancel',
+            targetId: RESERVATION,
+            detail: { requestedAt: NOW.toISOString() },
+          },
+        ],
+      ],
     ]);
   });
 

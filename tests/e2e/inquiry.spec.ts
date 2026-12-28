@@ -1,10 +1,12 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { loseNextReply } from './support/lost-reply';
 import { signInAs, withDb } from './support/seed';
 
 // 고객 문의하기(C-109). 내 정보 '고객센터'의 [문의하기]로 쓰기 창(메뉴 없는 화면)을 열어 유형·내용을 적어 보내면
 // 내 문의 상세(답변 알림이 여는 주소 /me/inquiries/{문의 id})로 바뀌어 가고, 내 문의 목록에 '접수됨'으로 남는다.
 // 내 예약 상세 맨 아래 [이 예약 문의하기]는 그 예약이 붙은 쓰기 창을 열고, 남의 예약은 붙지 않는다.
+// [보내기]의 답을 못 받아 다시 눌러도 한 건이고, 보낸 뒤 뒤로 가면 열어 두었던 내 문의 목록에 바로 보인다(#1127).
 // 사진은 로컬 Supabase에 저장소를 켜지 않아서(supabase/config.toml) 여기서 보지 않는다(단위 테스트와 손 점검).
 // PC·폰이 차례로 같은 고객을 쓰므로 테스트 앞뒤로 시드 고객 B의 문의를 지운다
 const CUSTOMER = 'customer-b';
@@ -191,6 +193,51 @@ test('내 정보 고객센터에서 보낸 문의는 내 문의 상세에서 답
   );
   await rows.first().getByRole('link').click();
   await expect(page).toHaveURL(new RegExp(`/me/inquiries/${inquiryId}$`));
+});
+
+test('[보내기]의 답을 못 받아 다시 눌러도 문의는 한 건이고, 뒤로 가면 내 문의 목록에 바로 보인다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signInAs(context, CUSTOMER, baseURL!);
+  // 비어 있는 내 문의를 먼저 열어 둔다. 뒤로 가면 이 화면으로 돌아온다
+  await page.goto('/me/inquiries');
+  await expect(page.getByText('보낸 문의가 없어요')).toBeVisible();
+  await clickUntilUrl(
+    page,
+    page.getByRole('link', { name: '문의하기', exact: true }).first(),
+    NEW_PATH,
+  );
+  await pickCategory(page, '오류 신고');
+  const text = '지도가 열리지 않아요';
+  await page.getByRole('textbox', { name: '내용' }).fill(text);
+
+  // 저장은 서버에서 끝났는데 답만 끊긴다
+  await loseNextReply(page, '/me/inquiries/new');
+  const send = page.getByRole('button', { name: '보내기', exact: true });
+  await send.click();
+  await expect(
+    page
+      .getByRole('alert')
+      .filter({ hasText: '문의를 보내지 못했어요. 잠시 후 다시 시도해 주세요' }),
+  ).toBeVisible();
+  const [saved, ...more] = await inquiriesOfCustomer();
+  expect(saved).toMatchObject({ category: 'bug', body: text });
+  expect(more).toEqual([]);
+
+  // 다시 누르면 앞에서 보낸 그 문의의 상세로 간다
+  await send.click();
+  await expect(page).toHaveURL(new RegExp(`/me/inquiries/${saved.id}$`));
+  await expect(page.getByRole('article').getByText('접수됨', { exact: true })).toBeVisible();
+  expect(await inquiriesOfCustomer()).toHaveLength(1);
+
+  // 뒤로 가면 보내기 전에 열어 둔 빈 목록이 아니라 방금 보낸 문의가 보인다
+  await page.goBack();
+  await expect(page).toHaveURL(/\/me\/inquiries$/);
+  const rows = page.getByRole('list', { name: '보낸 문의' }).getByRole('listitem');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText(text);
 });
 
 test('내 예약 상세의 [이 예약 문의하기]로 열면 그 예약이 붙어 보내지고, 남의 예약은 붙지 않는다', async ({
