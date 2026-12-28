@@ -30,12 +30,19 @@ import {
 } from '@/db/schema';
 import type { BusinessHours } from '@/db/schema/shops';
 import type { SlotCloseReason } from '@/db/schema/slots';
+import type { HomeFilters } from '@/features/map/filters';
 import { type DesignerScope, ownDesignerCondition } from '@/server/auth/designer-scope';
 import { newCustomerOnlyVisible } from '@/server/customers';
 import type { AdminCloseCode, ServiceType, ShopCategory } from '@/server/policy';
 import { customerVisibleShop } from '@/server/shops/visibility';
 
-import { occupyingSlot, shopInArea, staleWindowHold, type WindowArea } from './conditions';
+import {
+  hasServiceMatching,
+  occupyingSlot,
+  shopInArea,
+  staleWindowHold,
+  type WindowArea,
+} from './conditions';
 import type { BusyWindow, ShopMenu, WindowDesigner, WindowDraft, WindowMenuDraft } from './rules';
 import type { BusyRange } from './starts';
 import type { LastWindowSettings, SlotWindowShop } from './types';
@@ -231,17 +238,24 @@ export type OpenWindow = {
 export type AreaWindow = OpenWindow & AreaShop;
 
 /**
- * 범위 안의 고객에게 보이는 시간대(업종을 골랐으면 그 업종만). 시간대 시작 순으로 limit개까지.
- * 남은 시간에 들어가는 서비스가 있는지·필터는 부른 쪽이 계산한다(view.ts)
+ * 범위 안의 고객에게 보이는 시간대(업종·샵·서비스 필터를 골랐으면 그것만). 시간대 시작 순으로 limit개까지.
+ * 더 있으면 부른 쪽이 마지막 시간대를 afterWindowId로 넘겨 이어서 읽는다(listSlotWindows가 끝까지 읽는다).
+ * 남은 시간에 들어가는 서비스가 있는지·시작 시각 필터·검색어는 부른 쪽이 계산한다(view.ts)
  */
 export async function readAreaWindows(
   db: DbReader,
   input: {
     area: WindowArea;
     category: ShopCategory | null;
+    /** 이 샵 것만(샵 프로필, 매물 상세의 다른 매물). 없으면 범위 안 모든 샵 */
+    shopId?: string | null;
+    /** 서비스 종류·가격·할인율 필터. 없으면 거르지 않는다 */
+    services?: Pick<HomeFilters, 'services' | 'price' | 'minDiscount'>;
     customerId: string | null;
     now: Date;
     limit: number;
+    /** 앞에서 읽은 마지막 시간대. 그 다음부터 읽는다. 없으면 처음부터 */
+    afterWindowId?: string;
   },
 ): Promise<AreaWindow[]> {
   const rows = await db
@@ -266,6 +280,12 @@ export async function readAreaWindows(
         openWindowFor(input.customerId, input.now),
         shopInArea(input.area),
         input.category ? eq(shops.category, input.category) : undefined,
+        input.shopId ? eq(slotWindows.shopId, input.shopId) : undefined,
+        input.services && hasServiceMatching(input.services),
+        // 시작 시각은 DB에 있는 값 그대로 비교한다(JS로 받은 시각은 천분의 1초까지라 같은 줄을 다시 읽을 수 있다)
+        input.afterWindowId
+          ? sql`(${slotWindows.startAt}, ${slotWindows.id}) > (select last_read.start_at, last_read.id from ${slotWindows} last_read where last_read.id = ${input.afterWindowId}::uuid)`
+          : undefined,
       ),
     )
     .orderBy(asc(slotWindows.startAt), asc(slotWindows.id))

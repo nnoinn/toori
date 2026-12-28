@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { cn } from 'cn';
 
@@ -17,9 +17,14 @@ import {
 
 import { Button } from './button';
 import {
+  appendInboxPage,
+  type Inbox,
+  type InboxState,
+  loadShownInbox,
   NOTIFICATION_INBOX_TEXTS as TEXTS,
   notificationHref,
   notificationTimeText,
+  renewInbox,
 } from './notification-inbox-rules';
 import { Skeleton } from './skeleton';
 import { EmptyState, ErrorState } from './state';
@@ -28,29 +33,22 @@ import { EmptyState, ErrorState } from './state';
 // 최근 90일, 최신 순 20개씩, 아래 [더 보기]. 안 읽은 알림은 초록 점과 굵은 제목.
 // 줄을 누르면 읽음으로 바꾸고 바로 그 화면(예약 상세 등)으로 간다(읽음 처리가 실패해도 이동한다).
 // 제목 줄과 바깥 틀은 화면마다 다르게 그리게 frame으로 받는다(원장님은 OwnerPage 틀). 화면에 다시 들어올 때마다 새로 불러온다.
+// 이때 [더 보기]로 펼친 만큼 받아 한 번에 바꿔서 보던 자리가 그대로다(#1012).
 // 고객 알림함(/notifications)도 이 부품을 쓴다(11/20 정찬형). 폰에서는 버튼을 누르기 쉽게 40px 높이로 둔다
-
-type Inbox = {
-  items: MyNotification[];
-  nextCursor: string | null;
-  /** 시각 문구("3분 전")의 기준. 처음 불러올 때의 서버 시각 */
-  serverNow: string;
-  /** 안 읽은 수(아직 불러오지 않은 아래쪽 알림 포함). [모두 읽음]을 누를 수 있는지 정한다 */
-  unread: number;
-};
-
-type InboxState =
-  { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; inbox: Inbox };
 
 /** 종에게 안 읽은 수를 다시 물으라고 알린다 */
 function tellBell() {
   window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT));
 }
 
-async function loadInbox(account: NotificationAccount): Promise<InboxState> {
+/** 알림함을 새로 받는다. shown은 지금 보이는 알림 수. 서버에 닿지 못했으면(인터넷이 끊김 등) null */
+async function loadInbox(
+  account: NotificationAccount,
+  shown: () => number,
+): Promise<InboxState | null> {
   try {
     const [list, count] = await Promise.all([
-      listMyNotifications(undefined, account),
+      loadShownInbox((input) => listMyNotifications(input, account), shown),
       countMyUnreadNotifications(account),
     ]);
     if (!list.ok) return { kind: 'error', message: list.error.message };
@@ -60,7 +58,7 @@ async function loadInbox(account: NotificationAccount): Promise<InboxState> {
         : list.data.items.filter((item) => item.readAt === null).length;
     return { kind: 'ready', inbox: { ...list.data, unread } };
   } catch {
-    return { kind: 'error', message: TEXTS.LOAD_FAILED };
+    return null;
   }
 }
 
@@ -81,11 +79,24 @@ export function NotificationInbox({ account, emptyHelp, frame }: NotificationInb
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
   const [markError, setMarkError] = useState<string | null>(null);
   const [marking, startMarking] = useTransition();
+  // 지금 보이는 알림 수. 다시 들어와 새로 받을 때 이만큼 받는다
+  const shownRef = useRef(0);
+  useEffect(() => {
+    shownRef.current = state.kind === 'ready' ? state.inbox.items.length : 0;
+  }, [state]);
+  // 이 화면을 떠나면 Next.js가 숨겨 두었다가 그대로 다시 보여준다(Activity). 지난 실패 문구는 떠날 때 지운다
+  useLayoutEffect(
+    () => () => {
+      setMore('idle');
+      setMarkError(null);
+    },
+    [],
+  );
 
   useEffect(() => {
     let ignore = false;
-    void loadInbox(account).then((next) => {
-      if (!ignore) setState(next);
+    void loadInbox(account, () => shownRef.current).then((next) => {
+      if (!ignore) setState((prev) => renewInbox(prev, next));
     });
     return () => {
       ignore = true;
@@ -100,7 +111,7 @@ export function NotificationInbox({ account, emptyHelp, frame }: NotificationInb
 
   function retry() {
     setState({ kind: 'loading' });
-    void loadInbox(account).then(setState);
+    void loadInbox(account, () => 0).then((next) => setState((prev) => renewInbox(prev, next)));
   }
 
   function open(item: MyNotification) {
@@ -147,14 +158,7 @@ export function NotificationInbox({ account, emptyHelp, frame }: NotificationInb
         setMore('error');
         return;
       }
-      update((inbox) => {
-        const seen = new Set(inbox.items.map((it) => it.id));
-        return {
-          ...inbox,
-          items: [...inbox.items, ...result.data.items.filter((it) => !seen.has(it.id))],
-          nextCursor: result.data.nextCursor,
-        };
-      });
+      update((inbox) => appendInboxPage(inbox, cursor, result.data));
       setMore('idle');
     } catch {
       setMore('error');

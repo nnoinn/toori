@@ -1,25 +1,25 @@
 'use client';
 
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { RegionBrowser } from '@/features/map/region-browser';
 import { findRegion, regionFullName } from '@/features/map/regions';
-import { setInterestAreas } from '@/server/notifications/interest-areas';
 
+import type { OptionalConsentState } from './consent-switch';
 import {
   INTEREST_AREA_NOTE,
   INTEREST_NEEDS_CONSENT,
   toggleInterestArea,
 } from './interest-area-rules';
-import type { OptionalConsentState } from './consent-switch';
+import { pickInterestArea } from './notification-actions';
 
 const SAVE_FAILED = '관심 동네를 저장하지 못했어요. 잠시 후 다시 시도해 주세요';
 
 /**
  * 관심 동네 고르기 (J14, C-601, 전국 #200). 고른 동네는 칩으로, 더하기는 동네 고르기(시·도 → 시·군·구)로 한다.
- * 누르면 바로 저장한다(setInterestAreas, 강규민 #172).
+ * 누르면 그 동네 하나만 바로 저장한다(pickInterestArea).
  * 저장하는 동안에는 다시 누를 수 없다(저장이 겹쳐 화면과 서버 목록이 어긋나지 않게).
  * 동네를 골랐는데 관심 동네·팔로우한 샵 알림 동의가 없으면 이 자리에서 동의를 받는다(D15). 동네 저장은 동의와 상관없이 된다
  */
@@ -52,10 +52,17 @@ export function InterestAreas({
     setCodes(initialCodes);
     setSaved(initialCodes);
   }
+  // 지난번 저장 안내는 화면을 떠날 때 지운다. 저장하는 중이면 끝날 때까지 눌리지 않게 그대로 둔다
+  useLayoutEffect(
+    () => () => {
+      setStatus((now) => (now === 'saving' ? now : 'idle'));
+      setFailed(null);
+    },
+    [],
+  );
 
   function toggle(code: string, from: 'chip' | 'browser') {
-    const next = toggleInterestArea(codes, code);
-    setCodes(next);
+    setCodes(toggleInterestArea(codes, code));
     setStatus('saving');
     setFailed(null);
     const fail = (message: string) => {
@@ -63,7 +70,7 @@ export function InterestAreas({
       setStatus('idle');
       setFailed({ code, message, from });
     };
-    setInterestAreas(next).then(
+    pickInterestArea(code, !codes.includes(code)).then(
       (result) => {
         if (!result.ok) {
           fail(result.error.message);

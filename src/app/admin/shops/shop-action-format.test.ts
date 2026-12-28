@@ -170,6 +170,13 @@ describe('요약', () => {
       '다시 연 매물 1개 · 막은 시간을 푼 시간대 매물 2개',
     ],
     ['reservation.reopen', { slotCount: 0, windowCount: 1 }, '막은 시간을 푼 시간대 매물 1개'],
+    // 취소를 시작한 시각은 환불을 찾는 값이라 보여 주지 않는다. 기록한 시각이 옆에 있다
+    ['reservation.owner_fault_cancel', { requestedAt: '2026-11-01T00:00:00.000Z' }, null],
+    [
+      'reservation.agreed_cancel_request',
+      { reason: 'style_mismatch' },
+      '사유: 원하는 시술이 예약한 서비스와 달라요',
+    ],
   ])('%s %j → %s', (action, detail, text) => {
     expect(shopActionDetailText(action, detail)).toBe(text);
   });
