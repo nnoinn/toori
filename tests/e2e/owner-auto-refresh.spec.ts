@@ -6,6 +6,7 @@ import { AUTO_REFRESH_SECONDS, NOTIFICATION_CHECK_SECONDS } from '@/server/polic
 import { bookingRows, insertBookings } from '../../scripts/dev-db.mjs';
 import { shortDate } from './support/dates';
 import { holdAs, ownerShopId, releaseHoldsOf, signInAs, withDb } from './support/seed';
+import { ASK_PATHS, isAsk, isServerCall } from './support/server-calls';
 
 // 열어 둔 원장님 대시보드와 예약 현황은 아무것도 누르지 않아도 새로 읽는다(STATUS-06, 12/25 nnoinn): 새 알림이 오면 1분 안, 알림이 없는
 // 변화(손님이 결제 중)는 5분 안, 다른 탭에서 돌아오면 바로. 창이 열려 있으면 닫힌 뒤에 읽는다.
@@ -64,7 +65,9 @@ test('대시보드: 열어 두면 손님이 결제를 시작한 것이 저절로
   await expect(dialog).toBeVisible();
   await holdAs(CUSTOMER, slot.id);
   const before = reads();
-  const answered = page.waitForResponse((response) => isServerCall(response.request()));
+  const answered = page.waitForResponse((response) =>
+    isAsk(response.request(), ASK_PATHS.newNotifications),
+  );
   await page.clock.fastForward(AUTO_REFRESH_SECONDS * 1000);
   await answered;
   await page.waitForTimeout(1_000);
@@ -187,11 +190,6 @@ async function waitForRead(
     await page.clock.fastForward(seconds * 1000);
     await changed();
   }).toPass({ timeout: 20_000 });
-}
-
-/** 화면이 서버 함수를 부르는 요청인지 */
-function isServerCall(request: { method(): string; headers(): Record<string, string> }) {
-  return request.method() === 'POST' && 'next-action' in request.headers();
 }
 
 /** 화면을 새로 읽는 요청(링크를 미리 받는 것은 빼고)의 수를 세기 시작한다. 지금까지 센 수를 돌려주는 함수를 준다 */
