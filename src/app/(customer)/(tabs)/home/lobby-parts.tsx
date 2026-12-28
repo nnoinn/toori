@@ -15,6 +15,8 @@ import { LocationSwitcher } from '@/features/map/location-switcher';
 import { ListItemRow } from '@/features/map/slot-list/slot-list';
 import { type ListItem, listItemKey } from '@/features/map/slot-list/types';
 
+import { FollowSummaryText } from './favorites/follow-summary-text';
+import type { FollowSummary } from './favorites/interest-sources';
 import { interestTabHref } from './favorites/interest-tabs';
 import { LOBBY_TILES, type LobbyTileKey, PHONE_ROW_COUNT } from './lobby-rules';
 
@@ -185,13 +187,17 @@ export function LobbyMapBox() {
 }
 
 /** 오른쪽 팔로우한 샵 상자(PC, C-211). summary가 null이면 로그인하지 않았다(누르면 로그인 뒤 팔로우한 샵 화면으로 간다) */
-export function LobbyFavoritesBox({ summary }: { summary: string | null }) {
+export function LobbyFavoritesBox({ summary }: { summary: FollowSummary | null }) {
   return (
     <div className={BOX}>
       <p className={BOX_TITLE}>팔로우한 샵</p>
       <p className="flex items-center gap-2 font-medium">
         <Heart className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        {summary ?? '로그인하면 팔로우한 샵의 매물을 모아 볼 수 있어요'}
+        {summary ? (
+          <FollowSummaryText summary={summary} />
+        ) : (
+          '로그인하면 팔로우한 샵의 매물을 모아 볼 수 있어요'
+        )}
       </p>
       <Link
         href={interestTabHref('shops')}

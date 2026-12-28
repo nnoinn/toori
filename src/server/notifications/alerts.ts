@@ -39,6 +39,7 @@ import { INQUIRY_CATEGORY_LABELS } from '@/server/inquiries/rules';
 import { readReleasedKeptSlots } from '@/server/slot-windows/store';
 
 import { BOOKING_EVENTS, bookingAlertKey } from './booking-alert-keys';
+import { readCancellingManager } from './manager-cancel-store';
 import { notify } from './notify';
 import { notifyShop } from './notify-shop';
 import { readWindowDesignerIds } from './shop-recipients';
@@ -86,6 +87,7 @@ async function readReservationAlert(db: Db, reservationId: string) {
     .where(eq(reservations.id, reservationId));
   return row ?? null;
 }
+type ReservationAlert = NonNullable<Awaited<ReturnType<typeof readReservationAlert>>>;
 
 /** 시간대를 마감할 때 결제 중이라 남긴 칸이 결제를 마쳤을 때 원장님 새 예약 알림에 더하는 말(#308 ③-2, 11/13 nnoinn) */
 export const KEPT_SLOT_RESERVED_NOTE = '마감 전에 결제를 시작한 손님이에요';
@@ -209,7 +211,8 @@ export function notifyReservationCancelled(
 
 /**
  * 원장님 귀책 취소가 끝났을 때 손님에게(X-207, S-409, #419, 11/15 nnoinn 문구). 결제한 금액 전부와 보상 쿠폰, 쓴 쿠폰을 돌려줬으면 그것도 알린다.
- * 원장님 사정이라 원장님에게 재등록 안내(S-400)는 보내지 않는다. 여러 번 불러도 예약마다 한 번만 간다
+ * 원장님 사정이라 원장님에게 재등록 안내(S-400)는 보내지 않는다. 매니저가 했으면 그 사람을 뺀 샵에도 알린다(MEMBER-23).
+ * 여러 번 불러도 예약마다 한 번만 간다
  */
 export async function sendOwnerFaultCancelled(
   db: Db,
@@ -220,17 +223,47 @@ export async function sendOwnerFaultCancelled(
   const alert = await readReservationAlert(db, reservationId);
   if (!alert) return;
   const coupon = `${OWNER_FAULT_COUPON_AMOUNT.toLocaleString('ko-KR')}원 쿠폰`;
-  await notify(db, {
-    userId: alert.customerUserId,
-    accountType: 'customer',
-    event,
-    dedupeKey: bookingAlertKey(event, 'customer', reservationId),
-    title: '원장님 사정으로 예약이 취소됐어요',
-    body: couponReturned
-      ? `결제한 금액을 모두 돌려드리고 ${coupon}을 드렸어요. 사용하신 쿠폰도 돌려드렸어요`
-      : `결제한 금액을 모두 돌려드리고 ${coupon}을 드렸어요`,
-    url: `/reservations/${reservationId}`,
-  });
+  await Promise.all([
+    notify(db, {
+      userId: alert.customerUserId,
+      accountType: 'customer',
+      event,
+      dedupeKey: bookingAlertKey(event, 'customer', reservationId),
+      title: '원장님 사정으로 예약이 취소됐어요',
+      body: couponReturned
+        ? `결제한 금액을 모두 돌려드리고 ${coupon}을 드렸어요. 사용하신 쿠폰도 돌려드렸어요`
+        : `결제한 금액을 모두 돌려드리고 ${coupon}을 드렸어요`,
+      url: `/reservations/${reservationId}`,
+    }),
+    notifyCancelledByManager(db, alert, reservationId),
+  ]);
+}
+
+/** 매니저가 원장님 사정으로 취소했을 때 샵에(S-415, MEMBER-23). 패널티는 원장님에게만 적고, 취소한 매니저에게는 보내지 않는다 */
+async function notifyCancelledByManager(db: Db, alert: ReservationAlert, reservationId: string) {
+  const event = BOOKING_EVENTS.ownerFaultCancelledByManager;
+  const managerId = await readCancellingManager(db, { reservationId, shopId: alert.shopId });
+  if (!managerId) return;
+  await notifyShop(
+    db,
+    { ...slotTarget(alert), exceptOwnerId: managerId },
+    {
+      event,
+      dedupeKey: bookingAlertKey(event, 'owner', reservationId),
+      title: '매니저가 원장님 사정으로 예약을 취소했어요',
+      ...ownerFaultShopBody(alert),
+      url: `/owner/reservations/${reservationId}`,
+    },
+  );
+}
+
+/** 원장님 사정 취소를 샵에 알리는 내용. 정산에서 빼는 패널티는 원장님에게만 적는다 */
+function ownerFaultShopBody(alert: ReservationAlert) {
+  const body = `${alert.menuName} · ${formatKst(alert.startAt)}`;
+  return {
+    body: `${body}. 패널티 ${OWNER_FAULT_PENALTY_AMOUNT.toLocaleString('ko-KR')}원은 정산에서 빼요`,
+    staff: { body },
+  };
 }
 
 /** 원장님 귀책 취소를 끝낸 서버 함수가 부른다. 응답을 보낸 뒤 손님에게 알린다 */
@@ -543,8 +576,7 @@ export function notifyOwnerFaultCancelledByAdmin(db: Db, reservationId: string) 
       event,
       dedupeKey: `${event}:owner:${reservationId}`,
       title: '운영자가 원장님 사정으로 예약을 취소했어요',
-      body: `${alert.menuName} · ${formatKst(alert.startAt)}. 패널티 ${OWNER_FAULT_PENALTY_AMOUNT.toLocaleString('ko-KR')}원은 정산에서 빼요`,
-      staff: { body: `${alert.menuName} · ${formatKst(alert.startAt)}` },
+      ...ownerFaultShopBody(alert),
       url: `/owner/reservations/${reservationId}`,
     });
   });
@@ -976,17 +1008,18 @@ export function notifyPayoutAccountChanged(db: Db, input: { shopId: string; chan
 
 /**
  * 원장님이 합의 후 취소를 요청했을 때 고객에게(S-410 → C-506, #301). 누르면 내 예약 상세의 요청 카드로 간다.
- * 다시 요청하면 새로 가도록 요청 id를 중복 방지 키에 넣는다
+ * 다시 요청하면 새로 가도록 요청 id를 중복 방지 키에 넣는다.
+ * 매니저가 요청했으면(managerId) 그 사람을 뺀 샵에도 알린다(S-415, MEMBER-23)
  */
 export function notifyAgreedCancelRequested(
   db: Db,
-  input: { reservationId: string; requestId: string },
+  input: { reservationId: string; requestId: string; managerId: string | null },
 ) {
   const event = 'reservation.agreed_cancel_requested';
   sendAfterResponse(event, async () => {
     const alert = await readReservationAlert(db, input.reservationId);
     if (!alert) return;
-    await notify(db, {
+    const toCustomer = notify(db, {
       userId: alert.customerUserId,
       accountType: 'customer',
       event,
@@ -995,6 +1028,21 @@ export function notifyAgreedCancelRequested(
       body: `${alert.shopName} · ${formatKst(alert.startAt)}`,
       url: `/reservations/${input.reservationId}`,
     });
+    const shopEvent = `${event}_by_manager`;
+    const toShop =
+      input.managerId &&
+      notifyShop(
+        db,
+        { ...slotTarget(alert), exceptOwnerId: input.managerId },
+        {
+          event: shopEvent,
+          dedupeKey: `${shopEvent}:owner:${input.requestId}`,
+          title: '매니저가 합의 후 취소를 요청했어요',
+          body: `${alert.menuName} · ${formatKst(alert.startAt)}`,
+          url: `/owner/reservations/${input.reservationId}`,
+        },
+      );
+    await Promise.all([toCustomer, toShop]);
   });
 }
 

@@ -14,13 +14,17 @@ const read = (path: string) =>
     '\n',
   );
 
-/** 워크플로 글에서 작업(jobs 아래 두 칸 들여쓴 이름)마다 나눈다 */
-function jobsOf(workflow: string) {
+const readWorkflow = (file: string) => read(`.github/workflows/${file}`);
+
+/** 워크플로의 작업(jobs 아래 두 칸 들여쓴 이름) 중 레포에 쓰는 권한이 있는 것 */
+function writersOf(file: string) {
+  const workflow = readWorkflow(file);
   const jobs = workflow.slice(workflow.indexOf('\njobs:\n') + '\njobs:\n'.length);
   return jobs
     .split(/^(?= {2}[\w-]+:$)/m)
     .filter((block) => /^ {2}[\w-]+:$/m.test(block))
-    .map((block) => ({ name: block.slice(2, block.indexOf(':')), block }));
+    .map((block) => ({ name: block.slice(2, block.indexOf(':')), block }))
+    .filter(({ block }) => /^ +[\w-]+: write$/m.test(block));
 }
 
 describe('배포를 만들지 않는 브랜치', () => {
@@ -33,18 +37,31 @@ describe('배포를 만들지 않는 브랜치', () => {
   });
 });
 
-describe.each(['ci.yml', 'e2e.yml'])('check/… 브랜치의 검사: %s', (file) => {
-  const workflow = read(`.github/workflows/${file}`);
+const CHECKS = ['ci.yml', 'e2e.yml'];
 
-  it('PR 없이 푸시만 해도 돈다', () => {
-    expect(workflow).toContain(`\n  push:\n    branches: [main, '${CHECK_PREFIX}**']\n`);
+describe('check/… 브랜치의 검사', () => {
+  it.each(CHECKS)('PR 없이 푸시만 해도 돈다: %s', (file) => {
+    expect(readWorkflow(file)).toContain(`\n  push:\n    branches: [main, '${CHECK_PREFIX}**']\n`);
+  });
+});
+
+describe('레포에 쓰는 작업은 main에서만 돈다', () => {
+  it('매뉴얼 사진 올리기(e2e.yml). 검사 자체는 레포에 쓰지 않는다', () => {
+    expect(writersOf('ci.yml')).toEqual([]);
+    const [upload, ...others] = writersOf('e2e.yml');
+    expect(upload.name).toBe('manual-screens');
+    expect(upload.block).toMatch(/^ {4}if: .*github\.ref == 'refs\/heads\/main'/m);
+    expect(others).toEqual([]);
   });
 
-  it('레포에 쓰는 작업(알림 Issue, 매뉴얼 사진)은 main에서만 돈다', () => {
-    const writers = jobsOf(workflow).filter(({ block }) => /^ +[\w-]+: write$/m.test(block));
-    expect(writers).toHaveLength(1);
-    for (const { block } of writers) {
-      expect(block).toMatch(/^ {4}if: .*github\.ref == 'refs\/heads\/main'/m);
-    }
+  it('검사 실패 알림(main-alert.yml)은 main에 들어간 커밋의 두 검사를 모두 본다', () => {
+    const [alert, ...others] = writersOf('main-alert.yml');
+    expect(alert.block).toMatch(/^ {4}if: github\.event\.workflow_run\.event == 'push'$/m);
+    expect(others).toEqual([]);
+    // 검사의 이름이 여기 적은 것과 다르면 알림이 조용히 멈춘다
+    const names = CHECKS.map((file) => readWorkflow(file).match(/^name: (.+)$/m)?.[1]);
+    expect(readWorkflow('main-alert.yml')).toContain(
+      `\n  workflow_run:\n    workflows: [${names.join(', ')}]\n    types: [completed]\n    branches: [main]\n`,
+    );
   });
 });

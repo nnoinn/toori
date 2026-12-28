@@ -92,8 +92,6 @@ describe('매물 칸의 [더 보기] 주소', () => {
 });
 
 describe('팔로우한 샵 상자 문구 (C-211)', () => {
-  const item = (shopId: string, id: string) => ({ kind: 'slot', shopId, slotId: id }) as ListItem;
-
   it('팔로우한 샵이 없으면 없다고 한다', () => {
     expect(favoriteSummaryText(0, [])).toBe('아직 팔로우한 샵이 없어요');
   });
@@ -103,8 +101,19 @@ describe('팔로우한 샵 상자 문구 (C-211)', () => {
   });
 
   it('매물이 있으면 매물이 있는 샵 수(팔로우한 샵 수가 아니라)와 매물 수', () => {
-    const items = [item('a', '1'), item('a', '2'), item('b', '3')];
-    expect(favoriteSummaryText(5, items)).toBe('팔로우한 샵 2곳에 지금 매물 3개');
+    const shops = [
+      { shopId: 'a', itemCount: 2 },
+      { shopId: 'b', itemCount: 1 },
+    ];
+    expect(favoriteSummaryText(5, shops)).toBe('팔로우한 샵 2곳에 지금 매물 3개');
+  });
+
+  it('매물이 많아도 있는 만큼 센다(#1012 손-4, 예전에는 50개에서 멈췄다)', () => {
+    const shops = Array.from({ length: 60 }, (_, index) => ({
+      shopId: String(index),
+      itemCount: 3,
+    }));
+    expect(favoriteSummaryText(80, shops)).toBe('팔로우한 샵 60곳에 지금 매물 180개');
   });
 });
 
