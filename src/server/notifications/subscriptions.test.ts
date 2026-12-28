@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   deviceDeleted: ['customer', 'owner'] as string[],
   lookups: [] as unknown[],
   subscribed: false,
+  /** 이 기기에 켜 둔 내 계정(가짜 저장소가 돌려준다) */
+  deviceAccounts: ['owner'] as string[],
 }));
 
 vi.mock('next/headers', () => ({
@@ -47,9 +49,14 @@ vi.mock('./subscription-store', () => ({
     state.lookups.push(input);
     return state.subscribed;
   },
+  readDevicePushAccountTypes: async (_db: unknown, input: unknown) => {
+    state.lookups.push(input);
+    return state.deviceAccounts;
+  },
 }));
 
 const {
+  getDevicePushAccounts,
   getPushSubscriptionStatus,
   removeDevicePushSubscriptions,
   removePushSubscription,
@@ -176,6 +183,26 @@ describe('운영자 모드(#372)', () => {
     expect(state.deletes).toEqual([]);
     expect(await getPushSubscriptionStatus(SUBSCRIPTION.endpoint)).toEqual(
       ok({ subscribed: false }),
+    );
+    expect(state.lookups).toEqual([]);
+  });
+});
+
+describe('getDevicePushAccounts: 이 기기에 켜 둔 내 계정(#1127)', () => {
+  it('지금 모드와 상관없이 로그인한 사람의 구독만 묻고, 누구의 어떤 계정인지 돌려준다', async () => {
+    expect(await getDevicePushAccounts(SUBSCRIPTION.endpoint)).toEqual(
+      ok({ userId: 'user-1', accountTypes: ['owner'] }),
+    );
+    expect(state.lookups).toEqual([{ userId: 'user-1', endpoint: SUBSCRIPTION.endpoint }]);
+  });
+
+  it('로그인하지 않았으면 UNAUTHENTICATED, 모양이 틀린 주소는 DB를 보지 않고 빈 목록', async () => {
+    state.account = null;
+    const result = await getDevicePushAccounts(SUBSCRIPTION.endpoint);
+    expect(result.ok === false && result.error.code).toBe('UNAUTHENTICATED');
+    state.account = account('customer');
+    expect(await getDevicePushAccounts('http://example.com')).toEqual(
+      ok({ userId: 'user-1', accountTypes: [] }),
     );
     expect(state.lookups).toEqual([]);
   });

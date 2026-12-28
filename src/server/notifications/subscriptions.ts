@@ -6,6 +6,7 @@
 // 한 기기에서 켜 둔 계정의 알림을 모두 받는다(11/1 결정, 기술 가이드 7장). 브라우저 구독은 기기에 하나라 다른 계정도 같이 쓰므로,
 // 알림을 꺼도 PushSubscription.unsubscribe()는 부르지 않고, 켜짐·꺼짐은 getPushSubscriptionStatus로 본다.
 // 로그아웃하면 이 기기의 내 구독을 모두 지우고, 같은 사람이 다시 로그인하면 그때 켜져 있던 계정의 구독을 되살린다(11/23 nnoinn, 보통 앱처럼).
+// 브라우저가 구독 주소를 바꾸면 기기가 알아채고 새 주소로 되살린다(getDevicePushAccounts, src/features/push/push-address.ts, #1127).
 
 import { headers } from 'next/headers';
 import { z } from 'zod';
@@ -20,6 +21,7 @@ import {
   deleteDevicePushSubscriptions,
   deletePushSubscription,
   hasPushSubscription,
+  readDevicePushAccountTypes,
   upsertPushSubscription,
 } from './subscription-store';
 
@@ -107,8 +109,25 @@ export async function removePushSubscription(endpoint: string): Promise<Result<n
   return ok(null);
 }
 
-/** 로그아웃 때 지운 이 기기의 구독. 기기가 기억했다가 같은 사람이 다시 로그인하면 되살린다(restoreDevicePushSubscriptions) */
-export type DevicePushRemoval = { userId: string; accountTypes: AccountType[] };
+/** 이 기기의 내 구독(누구의 어떤 계정인지). 기기가 기억했다가 되살릴 때 돌려준다(restoreDevicePushSubscriptions) */
+export type DevicePushAccounts = { userId: string; accountTypes: AccountType[] };
+
+/**
+ * 이 주소에 켜 둔 내 계정을 읽는다(지금 모드와 상관없이 고객·원장님 모두). 브라우저가 구독 주소를 바꿔도 켜 뒀던 계정을 되살리게
+ * 기기가 기억해 둔다(#1127). 주소 모양이 틀리면 빈 목록
+ */
+export async function getDevicePushAccounts(endpoint: string): Promise<Result<DevicePushAccounts>> {
+  const signedIn = await requireAccount();
+  if (!signedIn.ok) return signedIn;
+  const { userId } = signedIn.data;
+  const parsed = endpointSchema.safeParse(endpoint);
+  if (!parsed.success) return ok({ userId, accountTypes: [] });
+  const accountTypes = await readDevicePushAccountTypes(getDb(), {
+    userId,
+    endpoint: parsed.data,
+  });
+  return ok({ userId, accountTypes });
+}
 
 /**
  * 로그아웃 직전에 부른다(signOut은 기기 주소를 모른다). 이 기기의 내 구독을 두 계정 모두 지우고(공용 기기에서 내 알림이 남지 않게),
@@ -116,7 +135,7 @@ export type DevicePushRemoval = { userId: string; accountTypes: AccountType[] };
  */
 export async function removeDevicePushSubscriptions(
   endpoint: string,
-): Promise<Result<DevicePushRemoval>> {
+): Promise<Result<DevicePushAccounts>> {
   const signedIn = await requireAccount();
   if (!signedIn.ok) return signedIn;
   const account = signedIn.data;
@@ -139,8 +158,8 @@ const restoreSchema = z.object({
 });
 
 /**
- * 로그아웃 때 지운 이 기기의 구독을, 같은 사람이 다시 로그인하면 되살린다(11/23 nnoinn). 로그아웃 때 받은 값(DevicePushRemoval)을
- * 기기가 기억했다가 지금 브라우저 구독과 같이 넘긴다. 지금 로그인한 사람이 다르면 되살리지 않는다(sameUser: false, 공용 기기).
+ * 로그아웃 때 지운 이 기기의 구독을, 같은 사람이 다시 로그인하면 되살린다(11/23 nnoinn). 로그아웃 때 받은 값(DevicePushAccounts)을
+ * 기기가 기억했다가 지금 브라우저 구독과 같이 넘긴다. 브라우저가 구독 주소를 바꿨을 때도 새 구독으로 같이 쓴다(#1127). 지금 로그인한 사람이 다르면 되살리지 않는다(sameUser: false, 공용 기기).
  * 같은 사람이면 지금 모드와 상관없이 그 사람에게 지금 있는 계정의 구독만 되살린다. 알림을 꺼 둔 계정은 로그아웃 때 구독이 없어서
  * 넘어오지 않으므로 다시 켜지지 않는다
  */
