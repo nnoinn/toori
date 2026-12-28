@@ -33,11 +33,16 @@ export type WindowArea = { bounds: MapBounds } | { sigunguCode: string } | { fav
 
 const float = (value: number) => sql`${value}::float8`;
 
-/** 샵이 그 범위 안. 지금 매물 목록의 범위 조건과 같은 계산이다 */
+/**
+ * 샵이 그 범위 안. 지금 매물 목록의 범위 조건(features/map/slot-list/queries.ts의 inBounds)과 같은 계산이다.
+ * 지도 영역의 정확한 판단은 뒤의 ST_Intersects가 하고, 앞의 &&는 위치 색인(shops_location_idx)으로 둘레의 샵만 먼저 고른다.
+ * 뒤의 것만 있으면 색인을 쓰지 못해 샵 표를 모두 읽는다(#1127)
+ */
 export function shopInArea(area: WindowArea): SQL {
   if ('bounds' in area) {
     const { sw, ne } = area.bounds;
-    return sql`ST_Intersects(${shops.location}::geometry, ST_MakeEnvelope(${float(sw.lng)}, ${float(sw.lat)}, ${float(ne.lng)}, ${float(ne.lat)}, 4326))`;
+    const box = sql`ST_MakeEnvelope(${float(sw.lng)}, ${float(sw.lat)}, ${float(ne.lng)}, ${float(ne.lat)}, 4326)`;
+    return sql`(${shops.location} && ${box}::geography and ST_Intersects(${shops.location}::geometry, ${box}))`;
   }
   if ('sigunguCode' in area) return eq(shops.sigunguCode, area.sigunguCode);
   return sql`${shops.id} in (select ${favorites.shopId} from ${favorites} where ${favorites.customerId} = ${area.favoritesOf})`;
