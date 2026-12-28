@@ -85,8 +85,43 @@ export async function loseNextReply(page: Page, contains: string) {
   return { lost: () => lost };
 }
 
+/**
+ * 보내는 값에 그 글자(contains)가 든 다음 서버 함수 요청을 한 번 붙잡아 둔다. 연결이 느려 답이 오지 않는 동안을 만든다(HOLD-21).
+ * caught()는 화면이 그 요청을 보냈는지다. release()를 부르면 그때 서버로 보내고, 화면이 답을 받을 때까지 기다린다.
+ * cut()을 부르면 서버에 닿지 못하고 연결이 끊긴다
+ */
+export async function holdNextCall(page: Page, contains: string) {
+  let caught: Request | null = null;
+  let finish: (how: 'send' | 'cut') => void = () => {};
+  const finished = new Promise<'send' | 'cut'>((resolve) => {
+    finish = resolve;
+  });
+  await page.route('**/*', async (route) => {
+    const request = route.request();
+    if (caught || !isServerCall(request) || !request.postData()?.includes(contains)) {
+      return route.fallback();
+    }
+    caught = request;
+    if ((await finished) === 'cut') await route.abort('connectionreset');
+    else await route.fallback();
+  });
+  return {
+    caught: () => caught !== null,
+    release: async () => {
+      const answered = page.waitForResponse((response) => response.request() === caught);
+      finish('send');
+      await (await answered).finished();
+    },
+    cut: async () => {
+      const failed = page.waitForEvent('requestfailed', (request) => request === caught);
+      finish('cut');
+      await failed;
+    },
+  };
+}
+
 /** 화면이 서버 함수를 부르는 요청인지(Next.js는 next-action 머리글을 붙여 POST로 보낸다) */
-function isServerCall(request: Request): boolean {
+export function isServerCall(request: Request): boolean {
   return request.method() === 'POST' && 'next-action' in request.headers();
 }
 
