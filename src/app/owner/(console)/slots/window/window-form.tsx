@@ -23,7 +23,6 @@ import { ADVANCE_LISTING_DAYS, type DiscountRate, PUBLISH_WINDOW_HOURS } from '@
 import type { LastWindowSettings } from '@/server/slot-windows/types';
 
 import { RESULT_UNKNOWN_MESSAGE } from '../already-posted';
-import { weekdayOfKey } from '../calendar-days';
 import type { DesignerPick } from '../designer-filter';
 import { useFreshAfterLeave } from '../fresh-after-leave';
 import { CHOSEN_MENU_GONE_MESSAGE, chosenMenusGone, needsFreshMenus } from '../menu-gone';
@@ -31,7 +30,7 @@ import { seenMenu } from '../seen-menu';
 import { dateKeyLabel, SlotDateCalendar } from '../slot-date-calendar';
 import type { SlotMenuOption } from '../slot-form';
 import { canOpenStep, StepNav } from '../slot-form-steps';
-import { groupByKstDate, startCandidates } from '../slot-time';
+import { groupByKstDate, hoursEnteredOn, NO_HOURS_DAY_NOTE, startCandidates } from '../slot-time';
 import { STEP_ACTION_BAR_SCROLL, StepActionBar } from '../step-action-bar';
 import { createWindows } from './actions';
 import {
@@ -355,9 +354,6 @@ function TimeCard({
   onChangeSelected: (next: ReadonlySet<number>) => void;
 }) {
   const spans = dateKey ? daySpans(dateKey, businessHours) : [];
-  // 그 요일 영업시간을 입력했는지(안 했으면 하루 전체를 보여준다)
-  const hoursEntered =
-    dateKey !== '' && businessHours.some((item) => item.weekday === weekdayOfKey(dateKey));
   const noOpenCell = cells.every((cell) => cell.lock !== null);
 
   return (
@@ -383,9 +379,9 @@ function TimeCard({
             <div className="flex flex-col gap-1">
               <h3 className="text-sm font-semibold">{dateKeyLabel(dateKey)} 시간대</h3>
               <p className="text-xs text-muted-foreground">
-                {hoursEntered
+                {hoursEnteredOn(dateKey, businessHours)
                   ? `매장 설정의 영업시간(${spans.map(spanLabel).join(', ') || '쉬는 날'}) 안에서 골라요.`
-                  : '영업시간을 입력하지 않은 요일이라 하루 전체를 보여줘요. 매장 설정에서 영업시간을 넣으면 그 시간만 보여요.'}
+                  : NO_HOURS_DAY_NOTE}
               </p>
             </div>
 

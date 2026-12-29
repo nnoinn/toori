@@ -36,6 +36,8 @@ import { dateKeyLabel, SlotDateCalendar } from './slot-date-calendar';
 import type { SlotMenuOption } from './slot-form';
 import {
   checkBusinessHours,
+  hoursEnteredOn,
+  NO_HOURS_DAY_NOTE,
   rangesOverlap,
   slotEnd,
   type StartWindow,
@@ -272,8 +274,11 @@ export function TimeStep({
               })}
             </div>
             <p className="text-xs text-muted-foreground">
-              매장 설정의 영업시간 안에 끝나는 시각만 보여요. 줄이 그어진 시각은 이미 올린 매물(
-              {BLOCKING_STATUS_NAMES})과 시간이 겹쳐서 고를 수 없어요.
+              {hoursEnteredOn(day.dateKey, businessHours)
+                ? '매장 설정의 영업시간 안에 끝나는 시각만 보여요.'
+                : NO_HOURS_DAY_NOTE}{' '}
+              줄이 그어진 시각은 이미 올린 매물({BLOCKING_STATUS_NAMES})과 시간이 겹쳐서 고를 수
+              없어요.
             </p>
           </section>
         ) : (
