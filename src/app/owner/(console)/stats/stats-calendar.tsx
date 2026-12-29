@@ -14,7 +14,8 @@ import { dayItemsHref, savedTimeText, serviceChipText, type StatsDay } from './s
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
 
-const CHIP = 'w-fit rounded-md border border-transparent px-1.5 py-0.5 text-xs font-medium';
+const CHIP =
+  'w-fit max-w-full rounded-md border border-transparent px-1.5 py-0.5 text-xs font-medium';
 
 /** 방문 완료한 서비스 칩. 투리로 채운 시간이라 브랜드 초록으로 눈에 띄게(11/20 정민석) */
 const SERVICE_CHIP_STYLE = 'bg-primary/15 text-primary';
