@@ -19,6 +19,7 @@ import {
   REOPEN_LATER,
   REOPEN_LATER_NOTE,
   REOPEN_SUBMIT,
+  REOPEN_SUBMITTING,
   REOPEN_TITLE,
   type ReopenCounts,
   reopenDoneText,
@@ -88,7 +89,7 @@ export function SameTimeReopenCard({
         </div>
         {done ? null : (
           <Button type="button" size="lg" disabled={pending} onClick={reopen}>
-            {REOPEN_SUBMIT}
+            {pending ? REOPEN_SUBMITTING : REOPEN_SUBMIT}
           </Button>
         )}
       </CardHeader>
@@ -148,7 +149,7 @@ export function SameTimeReopenPanel({
               {REOPEN_LATER}
             </Button>
             <Button type="button" size="lg" disabled={pending} onClick={reopen}>
-              {REOPEN_SUBMIT}
+              {pending ? REOPEN_SUBMITTING : REOPEN_SUBMIT}
             </Button>
           </>
         )}

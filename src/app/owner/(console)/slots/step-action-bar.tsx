@@ -6,6 +6,7 @@ import { cn } from 'cn';
 
 import { Button } from '@/components/ui/button';
 
+import { ignoreSecondPress } from '../../second-press';
 import { ALREADY_POSTED } from './already-posted';
 
 /**
@@ -45,7 +46,10 @@ export function StepActionBar({
           )}
         </div>
       ) : null}
-      <div className="flex justify-end gap-2">{children}</div>
+      {/* 단계가 바뀌면 [다음] 자리에 새 버튼([등록하기] 등)이 나온다. 빠르게 두 번 누른 두 번째가 그 버튼을 누르지 않게 한다(SLOT-25) */}
+      <div className="flex justify-end gap-2" onClickCapture={ignoreSecondPress}>
+        {children}
+      </div>
     </div>
   );
 }

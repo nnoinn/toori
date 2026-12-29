@@ -20,6 +20,7 @@ import { createShopInvite } from '@/server/members/invites';
 import { serviceTypeLabel, type ShopCategory } from '@/server/policy';
 
 import { fieldA11y, NATIVE_SELECT_CLASS } from '../../../form-field';
+import { ignoreSecondPress } from '../../../second-press';
 import type { DesignerOption } from '../menu/designer-picker';
 import {
   formatPriceInput,
@@ -118,7 +119,7 @@ export function DesignerAddFlow({
               <p className="text-sm text-muted-foreground">
                 {designer.name}의 매물을 바로 올리거나, 나중에 매물 등록에서 디자이너를 골라 올려요.
               </p>
-              <div className="flex justify-end gap-2">
+              <div className="flex justify-end gap-2" onClickCapture={ignoreSecondPress}>
                 {/* 창 오른쪽 위 ✕의 이름이 '닫기'라서 겹치지 않게 '완료'로 둔다 */}
                 <Button variant="outline" onClick={onClose}>
                   완료
@@ -297,7 +298,7 @@ function ServicesStep({
           </Button>
           {rows.length > 0 ? (
             <Button onClick={save} disabled={pending || picked.length === 0}>
-              {picked.length > 0 ? `${picked.length}개 저장` : '저장'}
+              {pending ? T.saving : picked.length > 0 ? `${picked.length}개 저장` : '저장'}
             </Button>
           ) : null}
         </div>
@@ -457,14 +458,14 @@ function InviteStep({
           {error}
         </p>
       ) : null}
-      <div className="flex justify-end gap-2">
+      <div className="flex justify-end gap-2" onClickCapture={ignoreSecondPress}>
         {canInvite && !url ? (
           <>
             <Button variant="ghost" onClick={onNext} disabled={pending}>
               {T.later}
             </Button>
             <Button onClick={invite} disabled={pending}>
-              {T.inviteButton}
+              {pending ? T.inviting : T.inviteButton}
             </Button>
           </>
         ) : (

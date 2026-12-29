@@ -25,6 +25,7 @@ import { formatDuration, formatWon } from '@/lib/format';
 import { serviceTypeLabel, serviceTypesOf, type ShopCategory } from '@/server/policy';
 
 import { fieldA11y, FieldError, FormField, NATIVE_SELECT_CLASS } from '../../../form-field';
+import { ignoreSecondPress } from '../../../second-press';
 import { ChoiceChips } from '../../choice-chips';
 import { EDITED_BY_OTHER } from '../../edited-by-other';
 import { reorderMenus, saveMenu, setMenuHidden } from './actions';
@@ -212,7 +213,11 @@ export function MenuManager({
             disabled={pending}
             className="gap-0 divide-y"
             renderItem={(menu, handle) => (
-              <div className="flex items-center gap-3 bg-card px-4 py-3">
+              // 숨기면 아랫줄이 이 자리로 올라온다. 두 번 누른 두 번째가 아랫줄 메뉴까지 숨기지 않게 한다(SLOT-25)
+              <div
+                className="flex items-center gap-3 bg-card px-4 py-3"
+                onClickCapture={ignoreSecondPress}
+              >
                 {handle}
                 <MenuSummary menu={menu} />
                 <Button variant="outline" onClick={() => openEdit(menu)} disabled={pending}>
@@ -241,7 +246,11 @@ export function MenuManager({
           <Card className="gap-0 py-0">
             <ul className="divide-y">
               {hidden.map((menu) => (
-                <li key={menu.id} className="flex items-center gap-3 px-4 py-3">
+                <li
+                  key={menu.id}
+                  className="flex items-center gap-3 px-4 py-3"
+                  onClickCapture={ignoreSecondPress}
+                >
                   <div className="flex min-w-0 flex-1 opacity-70">
                     <MenuSummary menu={menu} />
                   </div>

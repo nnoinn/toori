@@ -21,6 +21,7 @@ import { kstDateKey } from '@/lib/time';
 import { ADVANCE_LISTING_DAYS } from '@/server/policy';
 
 import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
+import { ignoreSecondPress } from '../../../second-press';
 import { SlotDateCalendar } from '../slot-date-calendar';
 import { type DesignerPick, pickedDesignerIds } from '../designer-filter';
 import { DesignerFilter } from '../designer-filter-menu';
@@ -367,7 +368,7 @@ function PartialCloseConfirm({
             {message}
           </p>
         ) : null}
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2" onClickCapture={ignoreSecondPress}>
           <Button type="button" variant="outline" size="lg" disabled={pending} onClick={onBack}>
             다시 고르기
           </Button>
