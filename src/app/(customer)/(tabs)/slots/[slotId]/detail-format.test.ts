@@ -3,7 +3,12 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { NO_SHOW_PENALTY_RATE, OWNER_FAULT_COUPON_AMOUNT, REFUND_BANDS } from '@/server/policy';
+import {
+  AGREED_CANCEL_REFUND_RATE,
+  NO_SHOW_PENALTY_RATE,
+  OWNER_FAULT_COUPON_AMOUNT,
+  REFUND_BANDS,
+} from '@/server/policy';
 
 import {
   formatBusinessHours,
@@ -221,23 +226,35 @@ describe('환불 규정 안내', () => {
     ]);
   });
 
-  it('문서(docs/legal/consent-texts.md)가 바뀌어 코드와 어긋나면 알려 준다', () => {
+  it('동의 문구 3장의 환불 규정과 줄 수·순서까지 같다(문서에 더한 줄이 화면에서 빠지면 알려 준다)', () => {
     const doc = readFileSync(join(process.cwd(), 'docs/legal/consent-texts.md'), 'utf8');
-    const notes = refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT);
-    for (const line of refundPolicyLines(REFUND_BANDS, NO_SHOW_PENALTY_RATE)) {
-      expect(doc).toContain(`- ${line}`);
-    }
-    for (const line of [...notes.before, notes.after]) expect(doc).toContain(line);
+    // 3장 화면 모양에서 '환불 규정' 제목 다음 줄부터 첫 빈 줄 앞까지
+    const lines = doc.slice(doc.indexOf('## 3.')).split(/\r?\n/);
+    const start = lines.indexOf('환불 규정') + 1;
+    const written = lines.slice(start, lines.indexOf('', start));
+    const notes = refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT, AGREED_CANCEL_REFUND_RATE);
+    expect(written).toEqual([
+      ...notes.before,
+      ...refundPolicyLines(REFUND_BANDS, NO_SHOW_PENALTY_RATE).map((line) => `- ${line}`),
+      ...notes.after,
+    ]);
   });
 
-  it('앞뒤 안내 문구는 결제 동의 문구 3장과 같고, 쿠폰 금액은 정책값', () => {
-    expect(refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT)).toEqual({
+  it('앞뒤 안내 문구는 결제 동의 문구 3장과 같고, 쿠폰 금액과 합의 후 취소 환불 비율은 정책값', () => {
+    expect(refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT, AGREED_CANCEL_REFUND_RATE)).toEqual({
       before: [
         '임박 특가 상품이라 결제 직후에도 무료 취소가 되지 않아요.',
         '서비스 시작까지 남은 시간에 따라 환불돼요.',
       ],
-      after: '원장님 사정으로 취소되면 전액 환불하고 3,000원 쿠폰을 드려요.',
+      after: [
+        '원장님 사정으로 취소되면 전액 환불하고 3,000원 쿠폰을 드려요.',
+        '원장님과 합의해 취소하면 결제한 금액의 50%를 환불해요.',
+      ],
     });
+    expect(refundPolicyNotes(5000, 40).after).toEqual([
+      '원장님 사정으로 취소되면 전액 환불하고 5,000원 쿠폰을 드려요.',
+      '원장님과 합의해 취소하면 결제한 금액의 40%를 환불해요.',
+    ]);
   });
 });
 

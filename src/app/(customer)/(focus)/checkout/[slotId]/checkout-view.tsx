@@ -32,7 +32,12 @@ import { getMyCoupons } from '@/server/coupons/coupons';
 import { previewCheckoutAmount, releaseHold, startPayment } from '@/server/payments/checkout';
 import { PAYMENT_ERRORS } from '@/server/payments/errors';
 import type { CheckoutAmount, MyHold } from '@/server/payments/types';
-import { NO_SHOW_PENALTY_RATE, OWNER_FAULT_COUPON_AMOUNT, REFUND_BANDS } from '@/server/policy';
+import {
+  AGREED_CANCEL_REFUND_RATE,
+  NO_SHOW_PENALTY_RATE,
+  OWNER_FAULT_COUPON_AMOUNT,
+  REFUND_BANDS,
+} from '@/server/policy';
 
 import {
   ALREADY_RESERVED_HINT,
@@ -120,7 +125,7 @@ export function CheckoutView({
   const { shop, menu } = slot;
   const { amount } = priced;
   const detailPath = `/slots/${slot.slotId}`;
-  const refundNotes = refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT);
+  const refundNotes = refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT, AGREED_CANCEL_REFUND_RATE);
   const hasOptions = hold.extraOptions.length > 0;
   const payButton = pausableButton(`${formatWon(amount.amount)} 결제하기`, paymentPauseLabel);
   // 주문은 저장된 연락처를 읽어서, 칸의 번호가 저장된 번호와 같고 저장이 끝났을 때만 결제한다(#183)
@@ -449,7 +454,9 @@ export function CheckoutView({
             <li key={line}>- {line}</li>
           ))}
         </ul>
-        <p>{refundNotes.after}</p>
+        {refundNotes.after.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
         {/* 쿠폰이 골라진 채로 열릴 수 있어서, 쿠폰이 있으면 결제 동의 쪽에도 늘 보여준다(동의 문구 3장, 11/10 #300) */}
         {coupons.length > 0 ? <p>{COUPON_NOT_RETURNED_NOTE}</p> : null}
       </section>
