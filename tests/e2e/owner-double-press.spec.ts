@@ -93,6 +93,8 @@ test('시간대 등록 ③의 [다음]을 두 번 눌러도 ④ 확인에서 멈
   await expect(page.getByText('④ 이대로 올릴까요?')).toBeVisible();
   await expect(button(page, '등록하기')).toBeEnabled();
   expect(calls.sent(), '[다음]만 두 번 눌렀다').toBe(0);
+  // ③과 ④의 길이가 달라서 두 번째가 버튼을 비켜 갈 수 있다. [등록하기]에 닿아도 올라가지 않는지 따로 본다
+  await expectSecondIgnored(page, button(page, '등록하기'), calls.sent);
 
   await pressTwice(page, button(page, '등록하기'));
   await expect(button(page, '등록 중…')).toBeDisabled();
@@ -207,7 +209,7 @@ test('디자이너를 더할 때 [나중에]를 두 번 눌러도 초대 링크�
   await adding.getByLabel('이름', { exact: true }).fill(DESIGNER);
   await button(adding, '저장').click();
 
-  // 서비스 고르기의 [나중에]를 누르면 그 자리에 [계정 초대하기]가 나온다
+  // 서비스 고르기의 [나중에]를 누르면 더 작은 [계정 초대하기] 창이 나온다. 두 번째가 창 밖에 닿아도 닫히지 않는다
   const services = page.getByRole('dialog', { name: '서비스 고르기' });
   const invite = page.getByRole('dialog', { name: '계정 초대하기' });
   await expect(button(services, '나중에')).toBeEnabled();

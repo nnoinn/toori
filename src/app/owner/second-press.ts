@@ -17,3 +17,15 @@ export function ignoreSecondPress(event: MouseEvent) {
   event.preventDefault();
   event.stopPropagation();
 }
+
+/** 이어서 누른 두 번째로 보는 시간. 운영체제가 두 번 누르기로 세는 기본값(0.5초)이다 */
+export const SECOND_PRESS_MS = 500;
+
+/**
+ * 창의 단계가 바뀐 직후라 이어서 누른 두 번째로 보는지. 다음 단계의 창이 더 작으면 두 번째가 창 밖에 닿아 창이 닫힌다.
+ * 예: 서비스 고르기의 [나중에]를 두 번 누르면 계정 초대 단계를 보지 못하고 창이 닫힌다.
+ * 창 밖을 누른 일(pointerdown)에는 이어서 누른 횟수가 없어서 시간으로 본다. DialogContent의 onPointerDownOutside에서 쓴다
+ */
+export function isSecondPress(stepChangedAt: number, now: number): boolean {
+  return now - stepChangedAt < SECOND_PRESS_MS;
+}

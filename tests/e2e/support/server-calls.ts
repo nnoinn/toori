@@ -169,6 +169,11 @@ export function isServerCall(request: Request): boolean {
   return request.method() === 'POST' && 'next-action' in request.headers();
 }
 
+/** 광고가 보인 수를 적는 요청(recordAdImpressions, 받는 값이 광고 id 목록 하나)인지. 광고가 보이면 누르지 않아도 나간다 */
+export function isAdImpression(request: Request): boolean {
+  return isServerCall(request) && Array.isArray(onlyArgument(request));
+}
+
 /** 화면이 저절로 묻는 네 주소(askServer, src/components/ui/ask-server.ts) */
 export const ASK_PATHS = {
   hold: '/api/holds/mine',

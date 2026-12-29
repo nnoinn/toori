@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 
-import { isServerCall } from './server-calls';
+import { isAdImpression, isServerCall } from './server-calls';
 
 /** 빠르게 두 번 누를 때 첫 번째와 두 번째 사이 */
 const GAP_MS = 100;
@@ -33,13 +33,14 @@ async function press(page: Page, clickCount: number) {
 }
 
 /**
- * 지금부터 화면이 부르는 서버 함수를 세고, 답을 늦춘다(느린 인터넷).
+ * 지금부터 화면이 부르는 서버 함수를 세고, 답을 늦춘다(느린 인터넷). 광고가 보인 수처럼 누르지 않아도 나가는 것은 세지 않는다.
  * cut이면 서버에 보내지 않고 끊어서 아무것도 저장되지 않게 한다. 되돌리기 어려운 처리(노쇼·취소)에서 몇 번 보냈는지만 볼 때 쓴다
  */
 export async function slowServerCalls(page: Page, { cut = false }: { cut?: boolean } = {}) {
   let sent = 0;
   const slowDown = async (route: Route) => {
-    if (!isServerCall(route.request())) return route.fallback();
+    const request = route.request();
+    if (!isServerCall(request) || isAdImpression(request)) return route.fallback();
     sent += 1;
     await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
     if (cut) await route.abort('connectionreset');
