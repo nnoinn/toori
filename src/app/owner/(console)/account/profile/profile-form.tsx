@@ -20,6 +20,7 @@ import { createMyDesignerPhotoUploadUrl } from '@/server/storage/upload';
 
 import { fieldA11y, FormField } from '../../../form-field';
 import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
+import { useClearSavedOnLeave } from '../../saved-message';
 import {
   DesignerPhotoPicker,
   uploadPickedPhoto,
@@ -49,6 +50,7 @@ export function MyProfileForm({
   });
   const [errors, setErrors] = useState<DesignerFieldErrors>({});
   const [status, setStatus] = useState<{ kind: 'saved' | 'error'; text: string } | null>(null);
+  useClearSavedOnLeave(setStatus, null);
   // 사진: 새로 고른 사진(picked), 지금 사진을 뺌(removed). 둘 다 아니면 그대로
   const [picked, setPicked] = usePickedPhoto();
   const [removed, setRemoved] = useState(false);

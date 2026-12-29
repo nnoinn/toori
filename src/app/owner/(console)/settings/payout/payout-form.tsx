@@ -22,6 +22,7 @@ import {
 import { fieldA11y, FormField, NATIVE_SELECT_CLASS } from '../../../form-field';
 import { PayoutConfirmDialog } from '../../../payout-confirm-dialog';
 import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
+import { useClearSavedOnLeave } from '../../saved-message';
 import { type PayoutFieldErrors, savePayoutAccount } from './actions';
 import type { PayoutAccountView } from './payout-store';
 
@@ -61,6 +62,7 @@ export function PayoutForm({
   // 확인 창에 보여줄 계좌(검사를 통과한 값)
   const [confirming, setConfirming] = useState<PayoutValues | null>(null);
   const [status, setStatus] = useState<{ kind: 'saved' | 'error'; text: string } | null>(null);
+  useClearSavedOnLeave(setStatus, null);
   const [pending, startTransition] = useTransition();
 
   // 받은 계좌가 바뀌었으면(저장 뒤, 다른 창에서 바꾼 뒤 돌아왔을 때) 입력 중이던 칸을 닫는다(기술 가이드 2장 ②).

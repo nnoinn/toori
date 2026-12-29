@@ -28,6 +28,7 @@ import { categoryLabel, SHOP_CATEGORIES } from '@/server/policy/catalog';
 import { fieldA11y, FormField } from '../../../form-field';
 import { withDirectionParticle } from '../../../korean';
 import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
+import { useClearSavedOnLeave } from '../../saved-message';
 import { ChoiceChips } from '../../choice-chips';
 import { getCategoryChangeImpact, saveShopProfile } from './actions';
 import { AddressSearchButton } from './address-search-button';
@@ -52,6 +53,8 @@ type Status =
   | { kind: 'idle' }
   | { kind: 'saved'; message: string; showMenuLink?: boolean }
   | { kind: 'error'; message: string };
+
+const IDLE: Status = { kind: 'idle' };
 
 /**
  * 업종 변경 확인 창(10/29 결정). 1단계 "정말 변경할까요?" → 2단계 "메뉴 N개가 초기화돼요".
@@ -80,7 +83,8 @@ export function ShopProfileForm({
   const [errors, setErrors] = useState<ShopProfileFieldErrors>({});
   // 서버가 주소를 하나로 정하지 못했을 때 고를 후보
   const [candidates, setCandidates] = useState<GeocodeCandidate[]>([]);
-  const [status, setStatus] = useState<Status>({ kind: 'idle' });
+  const [status, setStatus] = useState<Status>(IDLE);
+  useClearSavedOnLeave(setStatus, IDLE);
   const [pending, startTransition] = useTransition();
   // 마지막으로 저장된 업종. 이것과 다르면 업종 변경 확인(2단계)을 거친다
   const [savedCategory, setSavedCategory] = useState(initial.category);
