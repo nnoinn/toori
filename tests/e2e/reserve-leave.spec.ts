@@ -138,8 +138,10 @@ test('다른 매물을 결제 중일 때 [취소 후 예약하기]의 답을 기
     { name: SLOT, hoursLeft: 9 },
   ]);
   await holdAs(CUSTOMER, paying);
-  // 샵 프로필에 한 번 다녀와서 [앞으로]로 나갈 곳을 만들어 둔다(창이 뜨면 화면의 링크는 누를 수 없다)
+  // 샵 프로필에 한 번 다녀와서 [앞으로]로 나갈 곳을 만들어 둔다(창이 뜨면 화면의 링크는 누를 수 없다).
+  // 폰은 결제 중 알약이 나타나면서 본문이 56px 내려가서, 그 순간에 누르면 빗나간다. 나타난 뒤에 누른다
   await page.goto(`/slots/${slotId}`);
+  await expect(holdChip(page)).toBeVisible();
   await toShop(page);
   await page.goBack();
   await reserveButton(page).click();
