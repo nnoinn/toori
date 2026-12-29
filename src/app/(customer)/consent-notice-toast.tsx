@@ -63,8 +63,8 @@ export function ConsentNoticeToast({ pending }: { pending: boolean }) {
       </div>
       <button
         type="button"
-        // 보이는 X는 16px 그대로 두고 누르는 자리만 40px로 넓힌다
-        className="-m-3 shrink-0 p-3 opacity-80 hover:opacity-100"
+        // 보이는 X는 16px 그대로 두고 누르는 자리만 44px로 넓힌다(design-checklist.md 전략 23)
+        className="-m-3.5 shrink-0 p-3.5 opacity-80 hover:opacity-100"
         aria-label="안내 닫기"
         onClick={() => setMessages([])}
       >
