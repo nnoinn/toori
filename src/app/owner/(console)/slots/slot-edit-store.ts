@@ -13,6 +13,7 @@ import { slotIsOnHold, slotStatusIs } from '@/features/slot-status/slot-status-s
 import { fail, ok, type Result } from '@/lib/result';
 import { ownDesignerCondition } from '@/server/auth';
 import type { DiscountRate } from '@/server/policy';
+import { lockShopRow } from '@/server/slots/same-time';
 
 import type { ShopScope } from '../shop-scope';
 import { type SlotChange, slotChanges } from './slot-changes';
@@ -169,6 +170,8 @@ export async function updateSlotInDb(
 
   try {
     return await db.transaction(async (tx) => {
+      // 매물 줄보다 샵 줄을 먼저 잠근다. 홀딩·결제와 잠그는 순서가 같다(S-110, #615)
+      await lockShopRow(tx, scope.shopId);
       // 고칠 수 없는 매물이면 시간·메뉴 검증보다 그 이유를 먼저 알려준다
       const editable = await checkEditable(tx, scope, slotId, now);
       if (!editable.ok) return editable;

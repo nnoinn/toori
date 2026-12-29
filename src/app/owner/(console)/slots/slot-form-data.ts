@@ -20,10 +20,14 @@ import { MENU_DURATION } from '../settings/menu/menu';
 import { selectMenus } from '../settings/menu/menu-store';
 import type { SlotPreviewShop } from './slot-card-preview';
 import type { SlotMenuOption } from './slot-form';
-import { type DraftOptions, selectBusyRanges, selectSlotShop } from './slot-draft-store';
+import type { BusyItem } from './busy-items';
+import { type DraftOptions, selectBusyItems, selectSlotShop } from './slot-draft-store';
 import { latestStart } from './slot-time';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
+
+/** 이미 올린 매물 하나를 화면에 넘기는 모양(시각은 ISO 문자열) */
+export type BusyItemData = Omit<BusyItem, 'start' | 'end'> & { start: string; end: string };
 
 /** SlotForm에 넘길 값(시각은 ISO 문자열) */
 export type SlotFormData = {
@@ -32,8 +36,8 @@ export type SlotFormData = {
   menus: SlotMenuOption[];
   /** 디자이너 계정인지(S-415). 자기 메뉴뿐이라 ① 위의 디자이너 고르기를 두지 않는다 */
   ownOnly: boolean;
-  /** 같은 샵의 게시예정·게시중·예약됨 매물 시간. 수정이면 고치는 매물은 뺀다(excludeSlotId) */
-  busy: { start: string; end: string }[];
+  /** 같은 샵의 게시예정·게시중·예약됨 매물과 시간대. 수정이면 고치는 매물은 뺀다(excludeSlotId) */
+  busy: BusyItemData[];
   /** 손님 카드 미리보기에 쓸 샵 값(#839 ①) */
   previewShop: SlotPreviewShop;
 };
@@ -51,7 +55,7 @@ export async function selectSlotFormData(
     selectPreviewShopRow(db, shopId),
     selectMenus(db, shopId),
     // 고를 수 있는 마지막 시작 시각 + 가장 긴 소요 시간까지 본다
-    selectBusyRanges(db, shopId, now, addMinutes(latestStart(now), MENU_DURATION.max), options),
+    selectBusyItems(db, shopId, now, addMinutes(latestStart(now), MENU_DURATION.max), options),
   ]);
   if (!shop || !previewShop) return null;
   return {
@@ -79,9 +83,10 @@ export async function selectSlotFormData(
         extraOptions: menu.extraOptions,
       })),
     ownOnly: scope.role === 'designer',
-    busy: busy.map((range) => ({
-      start: range.start.toISOString(),
-      end: range.end.toISOString(),
+    busy: busy.map((item) => ({
+      ...item,
+      start: item.start.toISOString(),
+      end: item.end.toISOString(),
     })),
   };
 }

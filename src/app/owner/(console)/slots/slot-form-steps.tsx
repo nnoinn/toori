@@ -31,6 +31,7 @@ import {
   type DesignerPick,
   filterByDesigners,
 } from './designer-filter';
+import { type BusyItem, sharedNote, type StartProblem, startProblem } from './busy-items';
 import { DesignerFilter, PickDesignerHint } from './designer-filter-menu';
 import { dateKeyLabel, SlotDateCalendar } from './slot-date-calendar';
 import type { SlotMenuOption } from './slot-form';
@@ -38,10 +39,8 @@ import {
   checkBusinessHours,
   hoursEnteredOn,
   NO_HOURS_DAY_NOTE,
-  rangesOverlap,
   slotEnd,
   type StartWindow,
-  type TimeRange,
 } from './slot-time';
 
 export type StepNumber = 1 | 2 | 3;
@@ -51,10 +50,11 @@ export type StepDone = Record<StepNumber, boolean>;
 
 const STEPS = ['서비스', '시간', '할인율'] as const;
 
-/** 시간이 겹치면 새 매물을 막는 상태 이름(S-209). 예: "게시예정·게시중·예약됨" */
-const BLOCKING_STATUS_NAMES = (['scheduled', 'published', 'reserved'] as const)
-  .map((status) => SLOT_STATUS_LABELS[status])
-  .join('·');
+/** 고를 수 없는 시각에 마우스를 올리면 나오는 이유(S-110) */
+const START_PROBLEM_TITLES: Record<StartProblem, string> = {
+  reserved: '이미 예약이 있는 시간이에요',
+  same_menu: '같은 서비스를 이미 올린 시각이에요',
+};
 
 /**
  * 그 단계로 갈 수 있는지. 앞 단계를 다 골라야 다음 단계를 열 수 있다.
@@ -187,7 +187,8 @@ export function MenuStep({
 
 /**
  * ② 날짜와 시작 시각 고르기. 영업시간(입력한 요일만) 안에 끝나는 시각만 보여주고(정민석 결정 10/28),
- * 이미 올린 매물과 겹치는 시각은 줄을 긋고 잠근다. 서버도 [다음]에서 같은 것을 다시 확인한다
+ * 올릴 수 없는 시각(같은 묶음의 예약, 같은 서비스·같은 시작 시각)은 줄을 긋고 잠근다. 서버도 [다음]에서 같은 것을 다시 확인한다.
+ * 이미 올린 매물과 겹치는 시각은 고를 수 있고, 고르면 무엇과 묶이는지 알려 준다(S-110)
  */
 export function TimeStep({
   menu,
@@ -211,8 +212,8 @@ export function TimeStep({
   /** 고른 날짜. 아직 안 골랐으면 빈 값이고, 달력 아래 시작 시각을 보여주지 않는다 */
   dateKey: string;
   businessHours: BusinessHours;
-  /** 같은 샵의 게시예정·게시중·예약됨 매물 시간 */
-  busyRanges: TimeRange[];
+  /** 같은 샵의 게시예정·게시중·예약됨 매물과 시간대 */
+  busyRanges: BusyItem[];
   startIso: string | null;
   onChooseDate: (dateKey: string) => void;
   onChooseStart: (iso: string) => void;
@@ -225,6 +226,14 @@ export function TimeStep({
         businessHours,
       ) === null,
   );
+  const attemptAt = (start: Date) => ({
+    menuId: menu.id,
+    designerId: menu.designerId,
+    start,
+    end: slotEnd(start, menu.durationMinutes),
+  });
+  const chosen = openStarts.find((candidate) => candidate.toISOString() === startIso);
+  const note = chosen ? sharedNote(attemptAt(chosen), busyRanges) : null;
   return (
     <Card>
       <CardHeader>
@@ -255,30 +264,33 @@ export function TimeStep({
             ) : null}
             <div className="grid grid-cols-6 gap-2">
               {openStarts.map((candidate) => {
-                const range = { start: candidate, end: slotEnd(candidate, menu.durationMinutes) };
-                const blocked = busyRanges.some((busyRange) => rangesOverlap(range, busyRange));
+                const problem = startProblem(attemptAt(candidate), busyRanges);
                 const selected = startIso === candidate.toISOString();
                 return (
                   <Button
                     key={candidate.toISOString()}
                     type="button"
                     variant={selected ? 'default' : 'outline'}
-                    disabled={blocked}
-                    title={blocked ? '이미 올린 매물과 시간이 겹쳐요' : undefined}
+                    disabled={problem !== null}
+                    title={problem ? START_PROBLEM_TITLES[problem] : undefined}
                     onClick={() => onChooseStart(candidate.toISOString())}
-                    className={cn(blocked && 'line-through')}
+                    className={cn(problem && 'line-through')}
                   >
                     {formatKstTime(candidate)}
                   </Button>
                 );
               })}
             </div>
+            {note ? (
+              <p aria-live="polite" className="rounded-lg bg-muted p-3 text-sm wrap-anywhere">
+                {note}
+              </p>
+            ) : null}
             <p className="text-xs text-muted-foreground">
               {hoursEnteredOn(day.dateKey, businessHours)
                 ? '매장 설정의 영업시간 안에 끝나는 시각만 보여요.'
                 : NO_HOURS_DAY_NOTE}{' '}
-              줄이 그어진 시각은 이미 올린 매물({BLOCKING_STATUS_NAMES})과 시간이 겹쳐서 고를 수
-              없어요.
+              줄이 그어진 시각은 이미 예약이 있거나 같은 서비스를 올린 시각이라 고를 수 없어요.
             </p>
           </section>
         ) : (
