@@ -29,9 +29,11 @@ import {
 } from './settlement-format';
 
 // 접힌 줄과 머리줄이 같은 폭을 써서 칸이 위아래로 맞는다
-const DATE_COLUMN = 'w-32 shrink-0';
+const DATE_COLUMN = 'w-28 shrink-0 lg:w-32';
+// 창이 1024보다 좁으면 기준 금액을 숨기고(펼치면 보인다) 지급 칸을 줄인다(ERR-11)
+const BASE_COLUMN = 'hidden w-28 shrink-0 text-right lg:block';
 const AMOUNT_COLUMN = 'w-28 shrink-0 text-right';
-const STATUS_COLUMN = 'w-32 shrink-0 text-right';
+const STATUS_COLUMN = 'w-20 shrink-0 text-right lg:w-32';
 const ROW_GAP = 'flex items-center gap-3 px-4';
 
 /** 거래 목록. 받은 순서 그대로(화면이 고른 정렬로 놓아서 넘긴다, 기본 처리·취소 최신 순) */
@@ -47,7 +49,7 @@ export function SettlementItemList({
       <div className={cn(ROW_GAP, 'border-b py-2 text-xs text-muted-foreground')} aria-hidden>
         <span className={DATE_COLUMN}>서비스 일시</span>
         <span className="flex-1">메뉴</span>
-        <span className={AMOUNT_COLUMN}>기준 금액</span>
+        <span className={BASE_COLUMN}>기준 금액</span>
         <span className={AMOUNT_COLUMN}>정산액</span>
         <span className={STATUS_COLUMN}>지급</span>
         {/* 펼침 표시 자리 */}
@@ -81,7 +83,7 @@ function SettlementItemRow({ item, now }: { item: SettlementItemView; now: Date 
             {SETTLEMENT_KIND_LABELS[item.kind]}
           </Badge>
         </div>
-        <span className={cn(AMOUNT_COLUMN, 'tabular-nums')}>{formatWon(item.baseAmount)}</span>
+        <span className={cn(BASE_COLUMN, 'tabular-nums')}>{formatWon(item.baseAmount)}</span>
         {/* 원장님 사정 취소는 정산액 대신 패널티 */}
         {noPayout && item.ownerPenalty ? (
           <span className={cn(AMOUNT_COLUMN, 'font-semibold text-warning-foreground')}>
