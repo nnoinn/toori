@@ -12,15 +12,14 @@ import { getRequestNow } from '@/lib/request-time';
 import { firstParam, type SearchValue } from '@/lib/search-params';
 import { ensureMemberPage } from '@/server/auth';
 import { PUBLISH_PAUSED_MESSAGE, readPublishPause } from '@/server/shops';
-import { SHOP_STATUS_LABELS } from '@/server/shops/status';
 import { getShopReviewStatus } from '@/server/shops/review';
 import { getLastWindowSettings } from '@/server/slot-windows/actions';
 
-import { isReviewedAgain } from '../../category-review-text';
 import { OwnerPage } from '../../owner-page';
 import type { DesignerPick } from '../designer-filter';
 import { NO_MENUS } from '../no-menus';
 import { SlotForm } from '../slot-form';
+import { notApprovedGuide } from '../not-approved-guide';
 import { publishPauseNoticeLine } from '../publish-pause-notice';
 import { selectSlotFormData } from '../slot-form-data';
 import { selectSlotPresetRows } from '../slot-preset-store';
@@ -62,24 +61,16 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
 
   // 입점 승인 전에는 매물을 올릴 수 없다(S-102). 서버 함수도 따로 막는다
   if (review.data.status !== 'approved') {
+    const { description, action } = notApprovedGuide(review.data, auth.role);
     return (
       <Card>
         <EmptyState
           title="입점 승인 후에 매물을 올릴 수 있어요"
-          description={
-            review.data.status === 'rejected'
-              ? `입점 신청이 반려됐어요. 사유: ${review.data.rejectionReason ?? '-'}`
-              : isReviewedAgain(review.data)
-                ? '업종을 바꿔서 입점 심사를 다시 받고 있어요. 기다리는 동안 새 업종의 메뉴를 먼저 등록해 주세요.'
-                : `지금은 ${SHOP_STATUS_LABELS[review.data.status]} 상태예요. 기다리는 동안 샵 정보와 메뉴를 먼저 등록해 주세요.`
-          }
+          description={description}
           action={
-            // 매장 설정은 원장님·매니저만 연다(S-415)
-            auth.role !== 'designer' ? (
-              <Button asChild variant="outline">
-                <Link href="/owner/settings">매장 설정으로</Link>
-              </Button>
-            ) : undefined
+            <Button asChild variant="outline">
+              <Link href={action.href}>{action.label}</Link>
+            </Button>
           }
         />
       </Card>
