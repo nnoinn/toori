@@ -23,7 +23,6 @@ import {
 } from '@/server/policy';
 import type { SettlementPreview } from '@/server/settlements';
 
-import { withObjectParticle } from '../../korean';
 import { optionAmountLabel, optionBlocks } from '../settings/menu/menu-options';
 import {
   DESIGNER_FILTER_NOTE,
@@ -32,6 +31,7 @@ import {
   filterByDesigners,
 } from './designer-filter';
 import { DesignerFilter, PickDesignerHint } from './designer-filter-menu';
+import { emptyDayMessage } from './empty-day';
 import { dateKeyLabel, SlotDateCalendar } from './slot-date-calendar';
 import type { SlotMenuOption } from './slot-form';
 import {
@@ -247,8 +247,7 @@ export function TimeStep({
             <h3 className="text-sm font-semibold">{dateKeyLabel(day.dateKey)} 시작 시각</h3>
             {openStarts.length === 0 ? (
               <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
-                이 날은 영업시간 안에 {withObjectParticle(menu.name)} 끝낼 수 있는 시각이 없어요.
-                다른 날을 골라 주세요.
+                {emptyDayMessage(day.starts, menu, businessHours, startWindow)}
               </p>
             ) : null}
             <div className="grid grid-cols-6 gap-2">
