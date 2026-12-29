@@ -9,9 +9,10 @@ import { z } from 'zod';
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result } from '@/lib/result';
+import type { SearchValue } from '@/lib/search-params';
 import { getCurrentAccount } from '@/server/auth';
 
-import { parseFilters } from '../filters';
+import { parseFilters, searchToParams } from '../filters';
 import { resolveListArea } from '../list-area';
 import { type CustomerLocation, getCustomerLocation, latLngSchema, locationKey } from '../location';
 import { shopSurroundings } from '../map-place';
@@ -56,18 +57,6 @@ const pageInputSchema = areaInputSchema.extend({
   /** 핀으로 고른 샵과 그 자리. 이 샵의 매물만 준다 */
   shop: latLngSchema.extend({ shopId: z.uuid() }).nullable(),
 });
-
-type SearchValue = string | string[] | undefined;
-
-/** 주소창 값 → parseFilters·parseSort가 읽는 모양(같은 이름이 여러 번이면 배열) */
-function searchToParams(search: string): Record<string, SearchValue> {
-  const params: Record<string, SearchValue> = {};
-  for (const [key, value] of new URLSearchParams(search)) {
-    const prev = params[key];
-    params[key] = prev === undefined ? value : [...(Array.isArray(prev) ? prev : [prev]), value];
-  }
-  return params;
-}
 
 /** 고객 모드로 로그인한 고객 계정만. 원장님 모드로 둘러보면 null(#49 3장) */
 async function currentCustomerId(): Promise<string | null> {

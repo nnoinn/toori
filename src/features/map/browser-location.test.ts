@@ -99,7 +99,7 @@ describe('브라우저에서 내 위치 받기 (C-102)', () => {
     askBrowserLocation(geolocation);
     list.leave();
     geolocation.allow(0, CHOJI.lat, CHOJI.lng);
-    // 상세에는 받을 화면이 없다. 여기서 저장하면 성공이라는 답만 오고 저장되지 않는다
+    // 상세에는 받을 화면이 없다
     expect(list.receive).not.toHaveBeenCalled();
 
     list.comeBack();

@@ -7,6 +7,7 @@ import { unstable_rethrow } from 'next/navigation';
 import { BackButton } from '@/components/ui/back-button';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useSignOut } from '@/components/ui/use-sign-out';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { restoreCustomer } from '@/server/accounts/withdrawal';
 import type { RestorableAccount } from '@/server/accounts/withdrawal-types';
 
@@ -54,7 +55,7 @@ export function RestoreForm({ account, restoreDays, next }: RestoreFormProps) {
         setOutcome(result);
       } catch (caught) {
         unstable_rethrow(caught);
-        setOutcome({ kind: 'error', message: RESTORE_TEXT.failed });
+        setOutcome({ kind: 'error', message: maintenanceMessageOf(caught) ?? RESTORE_TEXT.failed });
       }
     });
   }

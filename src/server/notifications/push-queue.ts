@@ -19,6 +19,7 @@ import {
   type PushOutcome,
   type QueuedPush,
 } from './push-queue-store';
+import { TOO_LATE_PUSH_ERROR } from './push-sending';
 import { type PushTarget, pushTargetKey, readPushTargetsOf } from './subscription-store';
 
 type Db = ReturnType<typeof getDb>;
@@ -38,7 +39,11 @@ async function sendOne(
   db: Db,
   row: QueuedPush,
   targets: readonly PushTarget[],
+  at: Date,
 ): Promise<PushOutcome> {
+  const expiresAt = readNotificationExpiry(row.payload);
+  // 기다리는 사이에 때가 지났다(예약 리마인드). 켜져 있는 기기에도 보내지 않는다
+  if (expiresAt && expiresAt <= at) return { id: row.id, result: TOO_LATE_PUSH_ERROR };
   // 기다리는 사이에 푸시를 껐다
   if (targets.length === 0) return { id: row.id, result: 'no_device' };
   try {
@@ -46,7 +51,7 @@ async function sendOne(
       id: row.id,
       ...readNotificationPayload(row.payload),
       accountType: row.accountType,
-      expiresAt: readNotificationExpiry(row.payload) ?? undefined,
+      expiresAt: expiresAt ?? undefined,
     });
     return { id: row.id, result: results.includes('sent') ? 'sent' : results.join(',') };
   } catch (error) {
@@ -57,12 +62,13 @@ async function sendOne(
 
 /**
  * 차례를 기다리는 푸시를 먼저 저장한 것부터 PUSH_QUEUE_BATCH명씩 동시에 보낸다. 모두 보내거나 hasTime이 false가 되면 끝낸다.
- * 한 사람이 실패해도 나머지는 보낸다. 두 곳에서 동시에 불러도 한 사람에게 한 번만 간다
+ * 한 사람이 실패해도 나머지는 보낸다. 두 곳에서 동시에 불러도 한 사람에게 한 번만 간다.
+ * expiringOnly면 때가 지나면 소용없는 알림(예약 리마인드)만 그때가 가까운 것부터 보낸다. 앞에 다른 푸시가 많이 밀려 있어도 기다리지 않는다
  */
 export async function drainPushQueue(
   db: Db,
   now: Date,
-  { hasTime }: { hasTime: () => boolean },
+  { hasTime, expiringOnly = false }: { hasTime: () => boolean; expiringOnly?: boolean },
 ): Promise<PushQueueSummary> {
   const started = performance.now();
   const summary: PushQueueSummary = { sent: 0, failed: 0, quiet: 0, left: 0 };
@@ -71,19 +77,24 @@ export async function drainPushQueue(
     // 보내는 사이에 밤 9시가 될 수 있어서 꺼낼 때마다 지금 시각으로 본다
     const at = new Date(now.getTime() + (performance.now() - started));
     const quiet = isQuietHour(at);
-    if (quiet && !quietClosed) {
+    if (quiet && !quietClosed && !expiringOnly) {
       summary.quiet = await closeQuietPushes(db, at);
       quietClosed = true;
     }
     if (!hasTime()) {
-      summary.left = await countQueuedPushes(db, at);
+      summary.left = await countQueuedPushes(db, at, { expiringOnly });
       return summary;
     }
-    const rows = await claimQueuedPushes(db, { now: at, limit: PUSH_QUEUE_BATCH, ads: !quiet });
+    const rows = await claimQueuedPushes(db, {
+      now: at,
+      limit: PUSH_QUEUE_BATCH,
+      ads: !quiet,
+      expiringOnly,
+    });
     if (rows.length === 0) return summary;
     const targets = await readPushTargetsOf(db, rows);
     const outcomes = await Promise.all(
-      rows.map((row) => sendOne(db, row, targets.get(pushTargetKey(row)) ?? [])),
+      rows.map((row) => sendOne(db, row, targets.get(pushTargetKey(row)) ?? [], at)),
     );
     await markPushOutcomes(db, outcomes);
     const sent = outcomes.filter((outcome) => outcome.result === 'sent').length;

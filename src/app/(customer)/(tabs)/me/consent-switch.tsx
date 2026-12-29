@@ -5,6 +5,7 @@ import { useId, useLayoutEffect, useState, useTransition } from 'react';
 import { unstable_rethrow } from 'next/navigation';
 
 import { Switch } from '@/components/ui/switch';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import type { OptionalConsentType } from '@/server/auth';
 
 import { changeOptionalConsent } from './notification-actions';
@@ -48,7 +49,7 @@ export function useOptionalConsent(type: OptionalConsentType, initialAgreed: boo
       } catch (caught) {
         // 인터넷이 끊기는 등 서버에 닿지 못하면 화면 전체가 오류로 바뀌지 않게 여기서 잡는다(#1012)
         unstable_rethrow(caught);
-        setMessage({ kind: 'error', text: SAVE_FAILED_MESSAGE });
+        setMessage({ kind: 'error', text: maintenanceMessageOf(caught) ?? SAVE_FAILED_MESSAGE });
       }
     });
   }

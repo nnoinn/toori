@@ -1,4 +1,4 @@
-// 주간 매물 등록 권유 알림 보내기(S-411, #626). 샵·판매 읽기, 권유 계산, notify는 가짜로 바꾼다.
+// 주간 매물 등록 권유 알림 보내기(S-411, #626)와 이어서 하기(NOTI-30, #1023 서-18). 샵·판매 읽기, 권유 계산, 알림함에 넣기는 가짜로 바꾼다.
 // 어떤 샵을 고르고 지난주 판매를 어떻게 세는지는 weekly-suggest-store.db.test.ts가 본다.
 // 기댓값의 근거: docs/stage3-spec.md S-411, #626 2장(받는 샵·한 주 한 번·문구 표)과 정민석 답(no_history 문구, weeklySuggestHref)
 
@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   salesReads: [] as { shopId: string; from: Date; to: Date }[],
   suggestCalls: [] as { shopId: string; now: Date }[],
   sent: [] as Record<string, unknown>[],
+  /** 샵 id → 알림함에 넣다 실패할 횟수 */
+  saveFailures: {} as Record<string, number>,
   targets: [] as unknown[],
 }));
 
@@ -28,7 +30,11 @@ vi.mock('@/features/weekly-suggest/weekly-suggest-store', () => ({
   },
 }));
 vi.mock('./weekly-suggest-store', () => ({
-  readWeeklySuggestShops: async () => state.shops,
+  // 실제 조회는 id 순서로 after 다음부터 읽는다(weekly-suggest-store.db.test.ts)
+  readWeeklySuggestShops: async (_db: unknown, after: string | null) =>
+    after === null
+      ? state.shops
+      : state.shops.slice(state.shops.findIndex((shop) => shop.shopId === after) + 1),
   readWeeklySales: async (_db: unknown, input: { shopId: string; from: Date; to: Date }) => {
     state.salesReads.push(input);
     return state.sales[input.shopId] ?? { count: 0, amount: 0 };
@@ -44,9 +50,18 @@ vi.mock('./shop-recipients', () => ({
     ];
   },
 }));
-vi.mock('./notify', () => ({
-  notify: async (_db: unknown, input: Record<string, unknown>) => {
-    state.sent.push(input);
+vi.mock('./push-queue-store', () => ({
+  queueNotifications: async (
+    _db: unknown,
+    { items, ...common }: { items: { dedupeKey: string }[] } & Record<string, unknown>,
+  ) => {
+    const shopId = items[0].dedupeKey.split(':')[2];
+    if (state.saveFailures[shopId]) {
+      state.saveFailures[shopId] -= 1;
+      throw new TypeError('postgres://secret');
+    }
+    state.sent.push(...items.map((item) => ({ ...common, ...item })));
+    return { saved: items.length, queued: 0 };
   },
 }));
 
@@ -76,6 +91,7 @@ beforeEach(() => {
   state.salesReads = [];
   state.suggestCalls = [];
   state.sent = [];
+  state.saveFailures = {};
   state.targets = [];
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -139,6 +155,25 @@ describe('문구와 주소', () => {
   });
 });
 
+/** 판매 기록이 없는 샵 여러 곳. id 순서다 */
+function shopsUpTo(count: number): WeeklySuggestShop[] {
+  const shops = Array.from({ length: count }, (_, i) => ({
+    shopId: `s-${String(i).padStart(4, '0')}`,
+  }));
+  state.suggestions = Object.fromEntries(
+    shops.map(({ shopId }) => [shopId, { status: 'no_history' as const }]),
+  );
+  return shops;
+}
+
+/** 원장님 알림이 들어간 샵(id 순서). 두 번 들어갔으면 두 번 나온다 */
+const sentShops = () =>
+  state.sent
+    .map((item) => String(item.userId))
+    .filter((userId) => userId.endsWith('-owner'))
+    .map((userId) => userId.replace('-owner', ''))
+    .sort();
+
 describe('sendWeeklySuggestions', () => {
   it('샵마다 권유를 계산해 권할 것이 있는 샵의 원장님·매니저에게 보내고 샵 개수를 돌려준다(지난주 판매는 원장님에게만, S-415)', async () => {
     state.shops = [{ shopId: 's-suggested' }, { shopId: 's-new' }, { shopId: 's-full' }];
@@ -154,6 +189,8 @@ describe('sendWeeklySuggestions', () => {
       sent: 2,
       nothingToSuggest: 1,
       failed: 0,
+      left: 0,
+      lastShopId: 's-full',
     });
     expect(state.suggestCalls).toEqual([
       { shopId: 's-suggested', now: MONDAY_10 },
@@ -171,8 +208,10 @@ describe('sendWeeklySuggestions', () => {
     // 샵 몇 곳을 같이 처리해서 보내는 순서는 정해지지 않는다
     const byUser = (a: Record<string, unknown>, b: Record<string, unknown>) =>
       String(a.userId).localeCompare(String(b.userId));
+    // 광고성이 아니다(샵에 가는 서비스 안내)
     const suggested = {
       accountType: 'owner',
+      ad: false,
       event: WEEKLY_SUGGEST_EVENT,
       dedupeKey: 'slot.weekly_suggest:2026-11-30:s-suggested',
       title: '이번 주 빈 시간을 올려 보세요',
@@ -180,6 +219,7 @@ describe('sendWeeklySuggestions', () => {
     };
     const noHistory = {
       accountType: 'owner',
+      ad: false,
       event: WEEKLY_SUGGEST_EVENT,
       dedupeKey: 'slot.weekly_suggest:2026-11-30:s-new',
       title: '이번 주 빈 시간을 올려 보세요',
@@ -221,7 +261,7 @@ describe('sendWeeklySuggestions', () => {
     ]);
   });
 
-  it('한 샵에서 실패해도 나머지 샵은 보내고 실패를 센다', async () => {
+  it('한 샵에서 두 번 실패해도 나머지 샵은 보내고 실패를 센다', async () => {
     state.shops = [{ shopId: 's-broken' }, { shopId: 's-new' }];
     state.suggestions = { 's-broken': new Error('db down'), 's-new': { status: 'no_history' } };
     expect(await sendWeeklySuggestions(db, MONDAY_10)).toEqual({
@@ -229,6 +269,8 @@ describe('sendWeeklySuggestions', () => {
       sent: 1,
       nothingToSuggest: 0,
       failed: 1,
+      left: 0,
+      lastShopId: 's-new',
     });
     expect(state.sent).toMatchObject([{ userId: 's-new-owner' }, { userId: 's-new-manager' }]);
   });
@@ -239,7 +281,60 @@ describe('sendWeeklySuggestions', () => {
       sent: 0,
       nothingToSuggest: 0,
       failed: 0,
+      left: 0,
+      lastShopId: null,
     });
     expect(state.sent).toEqual([]);
+  });
+
+  it('한 샵을 알림함에 넣다 실패하면 그 샵만 한 번 더 한다. 로그에는 오류 이름만 남긴다', async () => {
+    state.shops = shopsUpTo(3);
+    state.saveFailures = { 's-0001': 1, 's-0002': 2 };
+    expect(await sendWeeklySuggestions(db, MONDAY_10)).toMatchObject({
+      shops: 3,
+      sent: 2,
+      failed: 1,
+    });
+    expect(sentShops()).toEqual(['s-0000', 's-0001']);
+    const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
+    expect(logged).toContain('TypeError');
+    expect(logged).not.toContain('secret');
+  });
+
+  it('시간이 다 되면 하던 묶음까지만 하고, 남은 샵 수와 마지막으로 본 샵을 적는다. 그 샵 다음부터 이어서 하면 모든 샵이 한 번씩 받는다(NOTI-30)', async () => {
+    state.shops = shopsUpTo(23);
+    // 다섯 곳씩 두 묶음을 한 뒤 시간이 다 된다
+    const hasTime = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(true);
+    const first = await sendWeeklySuggestions(db, MONDAY_10, { hasTime });
+    expect(first).toEqual({
+      shops: 10,
+      sent: 10,
+      nothingToSuggest: 0,
+      failed: 0,
+      left: 13,
+      lastShopId: 's-0009',
+    });
+
+    const second = await sendWeeklySuggestions(db, MONDAY_10, { after: first.lastShopId });
+    expect(second).toMatchObject({ shops: 13, sent: 13, left: 0, lastShopId: 's-0022' });
+    expect(sentShops()).toEqual(state.shops.map((shop) => shop.shopId));
+    // 앞에서 본 샵은 다시 계산하지 않는다
+    expect(state.suggestCalls).toHaveLength(23);
+  });
+
+  it('시작할 때 이미 시간이 없으면 아무것도 하지 않고 이어서 할 곳을 그대로 둔다', async () => {
+    state.shops = shopsUpTo(7);
+    const hasTime = () => false;
+    expect(await sendWeeklySuggestions(db, MONDAY_10, { hasTime })).toMatchObject({
+      shops: 0,
+      left: 7,
+      lastShopId: null,
+    });
+    expect(await sendWeeklySuggestions(db, MONDAY_10, { after: 's-0004', hasTime })).toMatchObject({
+      shops: 0,
+      left: 2,
+      lastShopId: 's-0004',
+    });
+    expect(state.suggestCalls).toEqual([]);
   });
 });

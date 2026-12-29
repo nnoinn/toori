@@ -8,23 +8,38 @@ import { recordAdminAccess } from '@/server/admin/access-log';
 import { requireAdmin } from '@/server/auth';
 import type { TargetAudience } from '@/server/target-notify/rules';
 
-import { toSearchQuery } from '../lookup';
+import { toUserSearch, type UserSearch, usersHref } from './format';
 import { selectUserPicks, type UserPick } from './queries';
 
-/** 검색에 맞는 회원 모두. 운영자가 아니면 null */
+/** 지금 목록의 검색어와 거르기에 맞는 회원 모두. 목록과 같은 조건이라 화면에 나오지 않는 사람은 고르지 않는다. 운영자가 아니면 null */
 export async function pickAllUsers(
   audience: TargetAudience,
-  query: string,
+  search: UserSearch,
 ): Promise<UserPick[] | null> {
   const auth = await requireAdmin();
   if (!auth.ok) return null;
   const target = audience === 'owner' ? 'owner' : 'customer';
-  const search = toSearchQuery(typeof query === 'string' ? query : undefined);
+  const tab = target === 'owner' ? 'owners' : 'customers';
+  // 브라우저가 보낸 값이라 주소 값처럼 다시 확인해서 쓴다
+  const { query, ...filters } = toUserSearch(tab, readTexts(search));
   await recordAdminAccess(auth.data.userId, {
     action: 'search',
     targetType: 'list',
-    path: `/admin/users?tab=${target}s`,
-    query: search,
+    path: usersHref({ tab, ...filters }),
+    query,
   });
-  return selectUserPicks(getDb(), target, search);
+  return selectUserPicks(getDb(), target, { query, ...filters });
+}
+
+/** 글자가 아닌 값은 버린다 */
+function readTexts(search: UserSearch | null | undefined) {
+  const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+  return {
+    q: text(search?.query),
+    from: text(search?.from),
+    to: text(search?.to),
+    account: text(search?.account),
+    shop: text(search?.shop),
+    region: text(search?.region),
+  };
 }

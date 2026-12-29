@@ -4,6 +4,7 @@
 // 시간대는 여러 개 고른다(D7). 할인율은 "N% 이상" 하나만 고른다(10/25 결정, #95 리뷰).
 // 지역은 위쪽 동네 버튼(J2, D24)으로 고른다.
 
+import type { SearchValue } from '@/lib/search-params';
 import {
   DISCOUNT_RATE_OPTIONS,
   serviceTypesOf,
@@ -59,7 +60,15 @@ export const FILTER_PARAMS = {
   discount: 'discount',
 } as const;
 
-type SearchValue = string | string[] | undefined;
+/** 주소창 ? 뒤 글자 → parseFilters·parseSort가 읽는 모양(같은 이름이 여러 번이면 배열) */
+export function searchToParams(search: string): Record<string, SearchValue> {
+  const params: Record<string, SearchValue> = {};
+  for (const [key, value] of new URLSearchParams(search)) {
+    const prev = params[key];
+    params[key] = prev === undefined ? value : [...(Array.isArray(prev) ? prev : [prev]), value];
+  }
+  return params;
+}
 
 function asList(value: SearchValue): string[] {
   if (value === undefined) return [];

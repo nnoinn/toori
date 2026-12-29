@@ -10,6 +10,7 @@ import {
   buildShopSettlement,
   catchUpPayoutDate,
   payoutDateOn,
+  payoutDateToBatch,
   ZERO_PAYOUT_MEMO,
 } from './batch-rules';
 import type { OutstandingPenalty } from './calc-settlement';
@@ -81,6 +82,15 @@ describe('catchUpPayoutDate: 지급일 새벽 작업이 실패했을 때 따라�
     expect(catchUpPayoutDate(kst('2027-05-15 00:30'), 1)).toBe('2027-05-14');
     // 공휴일 목요일 다음 날(지급일 당일)은 따라잡기가 아니다
     expect(catchUpPayoutDate(kst('2027-05-14 00:30'), 1)).toBeNull();
+  });
+});
+
+describe('payoutDateToBatch: 지금 묶을 지급일', () => {
+  it('지급일이면 그날, 다음 날 하루 동안은 그 지급일이고, 그 밖에는 없다', () => {
+    expect(payoutDateToBatch(kst('2026-11-18 23:59'))).toBeNull();
+    expect(payoutDateToBatch(kst('2026-11-19 00:30'))).toBe('2026-11-19');
+    expect(payoutDateToBatch(kst('2026-11-20 23:55'))).toBe('2026-11-19');
+    expect(payoutDateToBatch(kst('2026-11-21 00:00'))).toBeNull();
   });
 });
 

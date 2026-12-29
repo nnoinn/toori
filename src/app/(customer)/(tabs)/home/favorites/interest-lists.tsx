@@ -14,6 +14,7 @@ import { ShopGroupList } from '@/features/map/slot-list/shop-group';
 import { INTEREST_GROUP_PREVIEW_COUNT, type ShopGroup } from '@/features/map/slot-list/shop-groups';
 import { ListItemRow } from '@/features/map/slot-list/slot-list';
 import { type ListItem, listItemKey } from '@/features/map/slot-list/types';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 
 import {
   loadClosedInterests,
@@ -39,7 +40,8 @@ const MORE_TEXTS = {
   failed: '더 불러오지 못했어요. 다시 눌러 주세요.',
 } as const;
 
-type Step = 'idle' | 'loading' | 'failed';
+/** 실패하면 보여 줄 문구를 담는다(전체 점검 중이면 점검 문구, A-117) */
+type Step = 'idle' | 'loading' | { failed: string };
 
 /** 서버 화면이 준 앞쪽에 [더 보기]로 받은 것을 이어 붙인다(more-items.ts) */
 function useMoreItems<T>(source: FirstItems<T>, keyOf: (item: T) => string) {
@@ -61,10 +63,10 @@ function useMoreItems<T>(source: FirstItems<T>, keyOf: (item: T) => string) {
       setStep('loading');
       return nextKeys(state);
     },
-    /** 받은 것을 붙인다. 받지 못했으면 null */
-    finish(asked: string[], items: T[] | null) {
+    /** 받은 것을 붙인다. 받지 못했으면 null과 보여 줄 문구 */
+    finish(asked: string[], items: T[] | null, failed: string = MORE_TEXTS.failed) {
       if (items) setState((prev) => addItems(prev, asked, items, keyOf));
-      setStep(items ? 'idle' : 'failed');
+      setStep(items ? 'idle' : { failed });
     },
   };
 }
@@ -72,9 +74,9 @@ function useMoreItems<T>(source: FirstItems<T>, keyOf: (item: T) => string) {
 function MoreButton({ step, onClick }: { step: Step; onClick: () => void }) {
   return (
     <div className="flex flex-col items-center gap-2 pt-1">
-      {step === 'failed' ? (
+      {typeof step === 'object' ? (
         <p role="alert" className="text-sm text-destructive">
-          {MORE_TEXTS.failed}
+          {step.failed}
         </p>
       ) : null}
       <Button
@@ -103,8 +105,8 @@ function ClosedInterestList({ frameClassName, ...source }: ListProps<ListItem>) 
     try {
       const result = await loadClosedInterests(interestIdsFrom(keys));
       finish(keys, result.ok ? result.data : null);
-    } catch {
-      finish(keys, null);
+    } catch (caught) {
+      finish(keys, null, maintenanceMessageOf(caught) ?? MORE_TEXTS.failed);
     }
   }
 
@@ -136,8 +138,8 @@ function InterestShopList({ frameClassName, ...source }: ListProps<ShopGroup>) {
     try {
       const result = await loadInterestShops({ shopIds });
       finish(shopIds, result.ok ? result.data : null);
-    } catch {
-      finish(shopIds, null);
+    } catch (caught) {
+      finish(shopIds, null, maintenanceMessageOf(caught) ?? MORE_TEXTS.failed);
     }
   }
 

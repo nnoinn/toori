@@ -70,10 +70,11 @@ export function pushRestoreAction(
 
 /**
  * 서버 답을 받은 뒤 기억을 남길지. 로그인하지 않은 화면(로그아웃 직후의 첫 화면 등)이면 남겨서 로그인한 뒤 다시 한다.
+ * 로그인 서버가 답하지 않아 누구인지 확인하지 못했을 때(LOGIN_UNCHECKED)도 남긴다.
  * 같은 사람이면 되살렸으니 버리고, 다른 사람이 로그인했으면 버린다(공용 기기에서 남의 알림을 되살리지 않는다). 입력이 틀려도 버린다
  */
 export function keepPushRestore(result: Result<unknown>): boolean {
-  return !result.ok && result.error.code === 'UNAUTHENTICATED';
+  return !result.ok && ['UNAUTHENTICATED', 'LOGIN_UNCHECKED'].includes(result.error.code);
 }
 
 /** 탈퇴한 계정을 기억에서 뺀다(되살려도 꺼진 알림은 돌아오지 않는다, #154 3장). 남는 계정이 없으면 null(기억을 버린다) */

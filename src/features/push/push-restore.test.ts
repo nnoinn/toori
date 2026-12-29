@@ -79,6 +79,10 @@ describe('keepPushRestore: 서버 답을 받은 뒤', () => {
     expect(keepPushRestore(fail('UNAUTHENTICATED', '로그인이 필요해요'))).toBe(true);
   });
 
+  it('로그인 서버가 답하지 않아 누구인지 모르면 남겨서 다음에 다시 한다', () => {
+    expect(keepPushRestore(fail('LOGIN_UNCHECKED', '지금 연결이 원활하지 않아요'))).toBe(true);
+  });
+
   it('되살렸거나, 같은 사람인데 되살릴 계정이 없거나, 다른 사람이 로그인했거나, 입력이 틀리면 버린다', () => {
     expect(keepPushRestore(ok({ sameUser: true, restored: ['customer'] }))).toBe(false);
     expect(keepPushRestore(ok({ sameUser: true, restored: [] }))).toBe(false);

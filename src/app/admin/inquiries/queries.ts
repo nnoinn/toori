@@ -3,7 +3,7 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, isNull, min, type SQL } from 'drizzle-orm';
+import { and, count, eq, isNotNull, isNull, min, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import type { getDb } from '@/db';
@@ -18,11 +18,22 @@ import {
   slots,
 } from '@/db/schema';
 import type { InquiryCategory, InquiryStatus } from '@/db/schema/feedback';
+import { weekStartOf } from '@/features/weekly-suggest/weekly-suggest';
 import { inquiryBodyPreview } from '@/server/inquiries/rules';
 
+import { isWithin, sortedBy } from '../filter-condition';
+import type { DateRange } from '../list-filter';
+import type { ListSort } from '../list-sort';
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
 import { reservationCodeMatches, searchCondition, textMatches } from '../search-condition';
-import type { InquirySenderRef, InquiryTab } from './format';
+import {
+  type InquiryCounts,
+  type InquirySenderKind,
+  type InquirySenderRef,
+  type InquirySortColumn,
+  inquirySortRule,
+  type InquiryTab,
+} from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -38,14 +49,26 @@ const senderMembership = and(
 /** 관련 예약의 샵. 보낸 계정의 샵(shops)과 따로 붙인다 */
 const reservationShops = alias(shops, 'reservation_shops');
 
+/** 목록의 검색어와 거르기(#1075). 기간은 받은 날(한국 날짜) */
+export type InquirySearch = Partial<DateRange> & {
+  query?: string;
+  category?: InquiryCategory | null;
+  sender?: InquirySenderKind | null;
+};
+
 /**
- * 탭과 검색어(#1075)에 맞는 문의. 보낸 사람(고객 이름·닉네임, 원장님·매니저·디자이너 이름), 샵(보낸 계정의 샵과 관련 예약의 샵),
- * 문의 내용, 예약번호로 찾는다. 검색어가 없으면 탭만 본다
+ * 탭과 검색어, 거르기에 모두 맞는 문의. 보낸 사람(고객 이름·닉네임, 원장님·매니저·디자이너 이름), 샵(보낸 계정의 샵과 관련 예약의 샵),
+ * 문의 내용, 예약번호로 찾는다. 목록과 탭의 수가 이 조건을 같이 써서 수가 어긋나지 않는다
  */
-function matchesInquiry(tab: InquiryTab, query: string): SQL | undefined {
+function matchesInquiry(tab: InquiryTab, search: InquirySearch): SQL | undefined {
+  // 보낸 계정은 고객과 원장님 쪽 중 하나만 있다(DB의 check 제약)
+  const senders = { customer: inquiries.customerId, owner: inquiries.ownerId };
   return and(
     tab === 'open' ? eq(inquiries.status, 'open') : undefined,
-    searchCondition(query, {
+    isWithin(inquiries.createdAt, search),
+    search.category ? eq(inquiries.category, search.category) : undefined,
+    search.sender ? isNotNull(senders[search.sender]) : undefined,
+    searchCondition(search.query ?? '', {
       word: (term) =>
         textMatches(
           term,
@@ -61,8 +84,12 @@ function matchesInquiry(tab: InquiryTab, query: string): SQL | undefined {
   );
 }
 
-/** 탭의 문의 수. 검색어가 있으면 맞는 것만 */
-export async function countInquiries(db: DbReader, tab: InquiryTab, query = ''): Promise<number> {
+/** 탭의 문의 수. 검색어나 거르기가 있으면 맞는 것만 */
+export async function countInquiries(
+  db: DbReader,
+  tab: InquiryTab,
+  search: InquirySearch = {},
+): Promise<number> {
   const [row] = await db
     .select({ total: count() })
     .from(inquiries)
@@ -73,8 +100,38 @@ export async function countInquiries(db: DbReader, tab: InquiryTab, query = ''):
     .leftJoin(reservations, eq(reservations.id, inquiries.reservationId))
     .leftJoin(slots, eq(slots.id, reservations.slotId))
     .leftJoin(reservationShops, eq(reservationShops.id, slots.shopId))
-    .where(matchesInquiry(tab, query));
+    .where(matchesInquiry(tab, search));
   return row?.total ?? 0;
+}
+
+/**
+ * 이번 주와 지난주에 받은 유형별 문의 수(#703). 한 주는 월요일 0시(한국 시각)부터다.
+ * 답변했는지와 상관없이 모두 세고, 목록의 탭·검색어·거르기는 보지 않는다
+ */
+export async function selectWeeklyInquiryCounts(
+  db: DbReader,
+  now: Date,
+): Promise<{ thisWeek: InquiryCounts; lastWeek: InquiryCounts }> {
+  const monday = weekStartOf(now);
+  const lastMonday = weekStartOf(new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000));
+  const inThisWeek = isWithin(inquiries.createdAt, { from: monday });
+  const rows = await db
+    .select({
+      category: inquiries.category,
+      total: count(),
+      thisWeek: sql<number>`(count(*) filter (where ${inThisWeek}))::int`,
+    })
+    .from(inquiries)
+    .where(isWithin(inquiries.createdAt, { from: lastMonday }))
+    .groupBy(inquiries.category);
+  const counts = rows.map((row) => ({ ...row, category: row.category as InquiryCategory }));
+  return {
+    thisWeek: counts.map(({ category, thisWeek }) => ({ category, count: thisWeek })),
+    lastWeek: counts.map(({ category, total, thisWeek }) => ({
+      category,
+      count: total - thisWeek,
+    })),
+  };
 }
 
 export type AdminInquiryRow = {
@@ -122,19 +179,18 @@ const senderColumns = {
   isManager: shopMembers.isManager,
 };
 
-/**
- * 탭의 문의를 한 쪽(20줄)씩. 답변 대기는 오래된 것부터(받은 순서대로 답한다), 모두는 최근 것부터.
- * total은 같은 탭·검색어로 센 countInquiries
- */
+/** 탭의 문의를 한 쪽(20줄)씩. 정렬을 안 주면 그 탭의 처음 정렬. total은 같은 탭·조건으로 센 countInquiries */
 export async function selectAdminInquiries(
   db: DbReader,
-  input: { tab: InquiryTab; query?: string; page: number; total: number },
+  input: InquirySearch & {
+    tab: InquiryTab;
+    sort?: ListSort<InquirySortColumn>;
+    page: number;
+    total: number;
+  },
 ): Promise<PageResult<AdminInquiryRow>> {
   const { page, pageCount, offset } = toPage(input.total, input.page);
-  const order =
-    input.tab === 'open'
-      ? [asc(inquiries.createdAt), asc(inquiries.id)]
-      : [desc(inquiries.createdAt), desc(inquiries.id)];
+  const { direction } = input.sort ?? inquirySortRule(input.tab).initial;
   const rows = await db
     .select({
       id: inquiries.id,
@@ -156,8 +212,9 @@ export async function selectAdminInquiries(
     .leftJoin(reservations, eq(reservations.id, inquiries.reservationId))
     .leftJoin(slots, eq(slots.id, reservations.slotId))
     .leftJoin(reservationShops, eq(reservationShops.id, slots.shopId))
-    .where(matchesInquiry(input.tab, input.query ?? ''))
-    .orderBy(...order)
+    .where(matchesInquiry(input.tab, input))
+    // 받은 시각이 같으면 번호로 정해서 쪽을 넘길 때 겹치거나 빠지지 않는다
+    .orderBy(sortedBy(inquiries.createdAt, direction), sortedBy(inquiries.id, direction))
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   return {

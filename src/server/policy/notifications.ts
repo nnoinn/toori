@@ -6,6 +6,9 @@ export const REMINDER_MINUTES_BEFORE = [120, 15] as const;
 /** 관심 지역 새 매물 알림을 하루 1번 보내는 시각(시, C-601) */
 export const INTEREST_DIGEST_HOUR = 13;
 
+/** 관심 동네(C-601)를 한 사람이 고를 수 있는 수(#1127) */
+export const INTEREST_AREA_MAX = 50;
+
 /** 조건 알림(C-604)을 한 사람이 만들 수 있는 개수(🟡, #750) */
 export const ALERT_CONDITION_MAX = 5;
 

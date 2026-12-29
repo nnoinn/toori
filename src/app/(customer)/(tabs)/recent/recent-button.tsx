@@ -7,6 +7,7 @@ import { cn } from 'cn';
 import { History, LoaderCircle } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { RECENT_SLOTS_EVENT, RECENT_SLOTS_KEY } from '@/features/recent/recent-records';
 
@@ -92,6 +93,8 @@ export function RecentButton() {
 /** 열 때마다 지금 값으로 다시 읽는다 */
 function RecentPanel({ entries, onNavigate }: { entries: RecentEntry[]; onNavigate: () => void }) {
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
+  /** [다시 시도]를 누를 때마다 하나씩 올려 다시 부른다 */
+  const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify(entries);
 
   useEffect(() => {
@@ -112,7 +115,12 @@ function RecentPanel({ entries, onNavigate }: { entries: RecentEntry[]; onNaviga
     return () => {
       current = false;
     };
-  }, [key]);
+  }, [key, attempt]);
+
+  function retry() {
+    setLoaded({ state: 'loading' });
+    setAttempt((n) => n + 1);
+  }
 
   return (
     <>
@@ -136,9 +144,18 @@ function RecentPanel({ entries, onNavigate }: { entries: RecentEntry[]; onNaviga
             불러오는 중…
           </p>
         ) : loaded.state === 'error' ? (
-          <p role="alert" className="px-4 py-6 text-sm text-destructive">
-            {loaded.message}
-          </p>
+          <div role="alert" className="flex items-center justify-between gap-3 px-4 py-4">
+            <p className="text-sm text-destructive">{loaded.message}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="shrink-0 max-md:h-10"
+              onClick={retry}
+            >
+              다시 시도
+            </Button>
+          </div>
         ) : loaded.items.length === 0 ? (
           <p className="px-4 py-6 text-sm text-muted-foreground">
             지금 예약할 수 있는 최근 본 매물이 없어요. 시작 시각이 지난 매물은 보여 주지 않아요.

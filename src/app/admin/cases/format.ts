@@ -3,7 +3,7 @@
 
 import { formatKstDateTime } from '@/lib/time';
 
-import { disputesHref } from '../disputes/format';
+import { disputesHref } from '../disputes/list-params';
 import { optionRefundsHref } from '../disputes/option-refunds/format';
 import { inquiriesHref } from '../inquiries/format';
 import { reportsHref } from '../reports/format';

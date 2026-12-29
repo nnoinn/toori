@@ -4,10 +4,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { REMINDER_CRON_SECONDS } from '@/server/policy/cron';
 import { PUSH_QUEUE_CRON_SECONDS } from '@/server/policy/notifications';
 
 const NOW = new Date('2026-11-12T04:00:00.000Z');
-const SUMMARY = { due: 3, failed: 1 };
+const SUMMARY = { due: 3, failed: 0, left: 0, pushSent: 2, pushFailed: 1, pushLeft: 0 };
 const SWEEP = { expired: 2, closed: 1, failed: 0 };
 const OPTION_REFUNDS = { due: 2, escalated: 1, skipped: 1, failed: 0, notifyFailed: 0 };
 const RATINGS = { due: 4, failed: 0 };
@@ -130,7 +131,10 @@ describe('POST /api/cron/reminders', () => {
       pushQueue: PUSH_QUEUE,
     });
     expect(state.push).toHaveBeenCalledWith('db', NOW, { hasTime: expect.any(Function) });
-    expect(state.send).toHaveBeenCalledWith('db', NOW, { missedUntil: null });
+    expect(state.send).toHaveBeenCalledWith('db', NOW, {
+      missedUntil: null,
+      hasTime: expect.any(Function),
+    });
     expect(state.missed).toHaveBeenCalledWith('db', NOW);
     expect(state.sweep).toHaveBeenCalledWith('db', NOW);
     expect(state.escalate).toHaveBeenCalledWith('db', NOW);
@@ -179,6 +183,17 @@ it(`차례를 기다리는 푸시는 작업을 시작하고 ${PUSH_QUEUE_CRON_SE
   expect(hasTime()).toBe(true);
   clock.mockReturnValue(5_000 + PUSH_QUEUE_CRON_SECONDS * 1000);
   expect(hasTime()).toBe(false);
+});
+
+it(`예약 리마인드는 때가 지나면 소용없어서 다른 푸시보다 오래, 작업을 시작하고 ${REMINDER_CRON_SECONDS}초까지 보낸다(#1023 서-18)`, async () => {
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(5_000);
+  await POST(request('Bearer cron-secret-test'));
+  const { hasTime } = state.send.mock.calls[0][2] as { hasTime: () => boolean };
+  clock.mockReturnValue(5_000 + REMINDER_CRON_SECONDS * 1000 - 1);
+  expect(hasTime()).toBe(true);
+  clock.mockReturnValue(5_000 + REMINDER_CRON_SECONDS * 1000);
+  expect(hasTime()).toBe(false);
+  expect(REMINDER_CRON_SECONDS).toBeGreaterThan(PUSH_QUEUE_CRON_SECONDS);
 });
 
 describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
@@ -243,7 +258,7 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
   it('일부가 실패해도 점검으로 쉰 작업은 따라잡는다. 끝나지 않은 일이 있으면 5분 뒤 실행에 맡긴다', async () => {
     state.send.mockRejectedValueOnce(new Error('read failed'));
     await expect(POST(request('Bearer cron-secret-test'))).rejects.toThrow('read failed');
-    expect(catchUp).toHaveBeenCalledExactlyOnceWith('db', NOW);
+    expect(catchUp).toHaveBeenCalledExactlyOnceWith('db', NOW, { started: expect.any(Number) });
 
     catchUp.mockClear();
     vi.useFakeTimers();
@@ -303,7 +318,7 @@ describe('서비스 점검 (A-117, OPS-22)', () => {
 
   it('마지막으로 쉰 시각을 넘겨 그때까지 때가 지난 리마인드를 보내지 않게 한다. 그 뒤 평소처럼 돈 실행이 있어도 그렇다', async () => {
     await POST(request('Bearer cron-secret-test'));
-    expect(state.send).toHaveBeenLastCalledWith('db', NOW, { missedUntil: null });
+    expect(state.send.mock.lastCall?.[2]).toMatchObject({ missedUntil: null });
 
     const pausedAt = new Date('2026-11-12T03:50:00.000Z');
     history.runs = [
@@ -312,12 +327,21 @@ describe('서비스 점검 (A-117, OPS-22)', () => {
       { startedAt: new Date('2026-11-12T03:45:00.000Z'), summary: { paused: true } },
     ];
     await POST(request('Bearer cron-secret-test'));
-    expect(state.send).toHaveBeenLastCalledWith('db', NOW, { missedUntil: pausedAt });
+    expect(state.send.mock.lastCall?.[2]).toMatchObject({ missedUntil: pausedAt });
   });
 
   it('점검으로 쉰 작업 따라잡기는 리마인드 작업의 일을 모두 마친 뒤에 한다', async () => {
+    const before = performance.now();
+    state.send.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return SUMMARY;
+    });
     await POST(request('Bearer cron-secret-test'));
-    expect(catchUp).toHaveBeenCalledWith('db', NOW);
+    expect(catchUp).toHaveBeenCalledWith('db', NOW, { started: expect.any(Number) });
+    // 따라잡기는 리마인드 작업이 시작한 때를 받아서 남은 시간만 쓴다
+    const { started } = catchUp.mock.lastCall![2];
+    expect(started).toBeGreaterThanOrEqual(before);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(29);
     expect(state.prompt).toHaveBeenCalledBefore(catchUp);
   });
 });

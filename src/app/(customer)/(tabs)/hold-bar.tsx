@@ -37,7 +37,7 @@ import {
   holdBarStartText,
   holdBarTitle,
 } from './hold-bar-texts';
-import { maintenanceMessageOf } from '@/app/(customer)/maintenance-message';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 
 const RELEASE_FAILED_MESSAGE = '취소하지 못했어요. 잠시 후 다시 시도해 주세요';
 
