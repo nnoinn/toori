@@ -4,6 +4,8 @@
 // 영업시간 칸은 business-hours-editor.tsx가 그리고, 값과 오류는 이 폼이 한 곳에서 갖는다.
 // 영업시간을 바꿔서 영업시간 밖이 되는 매물이 있으면 서버가 목록을 돌려주고, 확인 창(hours-change-dialog.tsx)에서
 // [네]를 누르면 그 목록을 담아 다시 저장한다(11/16 정민석).
+// 화면을 연 때의 값(opened)을 같이 보내서 바꾼 칸만 저장한다. 같은 칸을 다른 사람이 먼저 바꿨으면 저장되지 않고
+// [새로 보기]를 눌러 그 칸만 지금 값으로 바꾼다(원-30, MEMBER-25).
 // 연결이 끊겨 결과를 받지 못하면 확인 창만 닫고, 적은 값은 그대로 두고 [저장] 옆에서 다시 누르라고 안내한다(ERR-05).
 
 import { useState, useTransition } from 'react';
@@ -35,6 +37,7 @@ import { BusinessHoursEditor } from './business-hours-editor';
 import type { CategoryChangeImpact } from './category-change-store';
 import type { HoursChangeImpact } from './hours-change';
 import { HoursChangeDialog } from './hours-change-dialog';
+import { mergeShopInfo, SHOP_INFO_LABELS, type ShopInfoField } from './shop-info-changes';
 import {
   CATEGORY_CHANGE_BLOCKED_MESSAGE,
   CATEGORY_OWNER_ONLY,
@@ -51,7 +54,11 @@ import type { ShopPreviewBase } from './shop-preview-store';
 type Status =
   | { kind: 'idle' }
   | { kind: 'saved'; message: string; showMenuLink?: boolean }
-  | { kind: 'error'; message: string };
+  | { kind: 'error'; message: string }
+  /** 같은 칸(conflicts)을 다른 사람이 먼저 바꿔서 저장되지 않았다. latest는 지금 저장된 값 */
+  | { kind: 'stale'; message: string; latest: ShopProfileInput; conflicts: ShopInfoField[] }
+  /** [새로 보기]를 눌러 그 칸을 지금 값으로 바꾼 뒤 */
+  | { kind: 'refreshed'; message: string };
 
 /**
  * 업종 변경 확인 창(10/29 결정). 1단계 "정말 변경할까요?" → 2단계 "메뉴 N개가 초기화돼요".
@@ -82,8 +89,8 @@ export function ShopProfileForm({
   const [candidates, setCandidates] = useState<GeocodeCandidate[]>([]);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [pending, startTransition] = useTransition();
-  // 마지막으로 저장된 업종. 이것과 다르면 업종 변경 확인(2단계)을 거친다
-  const [savedCategory, setSavedCategory] = useState(initial.category);
+  // 화면을 연 때나 마지막으로 저장한 때의 값. 이것과 다른 칸만 저장하고, 업종이 다르면 변경 확인(2단계)을 거친다
+  const [opened, setOpened] = useState(initial);
   const [confirm, setConfirm] = useState<ConfirmState>(null);
   // 영업시간 밖이 되는 매물 확인 창. 다시 저장할 때 업종 변경 확인 여부도 그대로 넘긴다
   const [hoursConfirm, setHoursConfirm] = useState<{
@@ -108,6 +115,16 @@ export function ShopProfileForm({
     );
   }
 
+  /** [새로 보기]. 둘이 같이 바꾼 칸만 지금 값으로 바꾸고, 다른 칸에 적던 것은 둔다 */
+  function showLatest(latest: ShopProfileInput, conflicts: ShopInfoField[]) {
+    setForm((prev) => mergeShopInfo(opened, latest, prev, conflicts));
+    setOpened(latest);
+    setStatus({
+      kind: 'refreshed',
+      message: `지금 값으로 바꾼 칸: ${conflicts.map((field) => SHOP_INFO_LABELS[field]).join(', ')}. 확인하고 다시 저장해 주세요`,
+    });
+  }
+
   /** 연결이 끊겨 결과를 받지 못했을 때. 이미 저장됐어도 다시 누르면 같은 값으로 저장된다 */
   function showResultUnknown() {
     setConfirm(null);
@@ -125,7 +142,7 @@ export function ShopProfileForm({
     }
     setErrors({});
     setCandidates([]);
-    if (next.category !== savedCategory) {
+    if (next.category !== opened.category) {
       setConfirm({ step: 1 });
       return;
     }
@@ -145,7 +162,11 @@ export function ShopProfileForm({
     startTransition(async () => {
       let result;
       try {
-        result = await saveShopProfile(shopId, next, { confirmCategoryChange, confirmHoursClose });
+        result = await saveShopProfile(shopId, next, {
+          opened,
+          confirmCategoryChange,
+          confirmHoursClose,
+        });
       } catch {
         showResultUnknown();
         return;
@@ -163,18 +184,10 @@ export function ShopProfileForm({
         return;
       }
       if (result.ok) {
-        setSavedCategory(next.category);
-        // 저장한 모양(전화번호는 하이픈 넣은 모양 등)으로 칸을 맞춘다. 새로고침하지 않아도 저장된 값이 보인다
-        const saved = validateShopProfile(next);
-        if (saved.ok) {
-          setForm((prev) => ({
-            ...prev,
-            name: saved.data.name,
-            phone: saved.data.phone,
-            addressDetail: saved.data.addressDetail ?? '',
-            description: saved.data.description ?? '',
-          }));
-        }
+        // 저장된 모양(전화번호는 하이픈 넣은 모양 등)과 그사이 다른 사람이 바꾼 칸으로 화면을 맞춘다. 저장하는 사이 적은 것은 둔다
+        const { saved } = result.data;
+        setForm((prev) => mergeShopInfo(next, saved, prev));
+        setOpened(saved);
         const base = confirmCategoryChange
           ? `업종을 바꿨어요.${result.data.resetMenus > 0 ? ` 메뉴 ${result.data.resetMenus}개를 초기화했어요.` : ''} 새 업종에 맞는 메뉴를 등록해 주세요`
           : '저장했어요';
@@ -184,6 +197,11 @@ export function ShopProfileForm({
           message: closed ? `${base}.${closed}` : base,
           showMenuLink: confirmCategoryChange,
         });
+        return;
+      }
+      const { latest, conflicts } = result.error;
+      if (latest && conflicts) {
+        setStatus({ kind: 'stale', message: result.error.message, latest, conflicts });
         return;
       }
       setErrors(result.error.fieldErrors ?? {});
@@ -379,11 +397,24 @@ export function ShopProfileForm({
             role="status"
             className={cn(
               'text-sm',
-              status.kind === 'error' ? 'text-destructive' : 'text-muted-foreground',
+              status.kind === 'error' || status.kind === 'stale'
+                ? 'text-destructive'
+                : 'text-muted-foreground',
             )}
           >
             {status.kind === 'idle' ? null : status.message}
           </p>
+          {status.kind === 'stale' ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              disabled={pending}
+              onClick={() => showLatest(status.latest, status.conflicts)}
+            >
+              새로 보기
+            </Button>
+          ) : null}
           {status.kind === 'saved' && status.showMenuLink ? (
             <Button asChild variant="outline" size="lg">
               <Link href="/owner/settings/menu">메뉴 등록하기</Link>

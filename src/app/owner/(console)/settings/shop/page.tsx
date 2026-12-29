@@ -7,7 +7,7 @@ import { getDb } from '@/db';
 import { ensureManagerPage } from '@/server/auth';
 
 import { OwnerPage } from '../../owner-page';
-import { toHoursRows } from './shop-profile';
+import { toShopProfileInput } from './shop-info-changes';
 import { ShopProfileForm } from './shop-profile-form';
 import { selectShopPreviewBase } from './shop-preview-store';
 import { selectShopProfile } from './shop-profile-store';
@@ -45,15 +45,7 @@ async function ShopProfileContent() {
   return (
     <ShopProfileForm
       shopId={auth.shopId}
-      initial={{
-        name: profile.name,
-        category: profile.category,
-        phone: profile.phone,
-        roadAddress: profile.roadAddress,
-        addressDetail: profile.addressDetail ?? '',
-        description: profile.description ?? '',
-        hours: toHoursRows(profile.businessHours),
-      }}
+      initial={toShopProfileInput(profile)}
       preview={{ base: previewBase, serverNow: now.toISOString() }}
       canChangeCategory={auth.role === 'owner'}
     />

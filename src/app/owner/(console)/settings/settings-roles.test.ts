@@ -55,7 +55,10 @@ vi.mock('./menu/menu-photo-reader', () => ({ getMenuPhotoReader: () => null }));
 
 /** 매니저도 하는 저장 함수. 틀린 값으로 불러서, 역할을 통과하면 적어 둔 코드로 실패한다 */
 const MANAGER_CALLS: Record<string, { call: () => Promise<unknown>; passed: string }> = {
-  saveShopProfile: { call: () => saveShopProfile(SHOP, {}), passed: 'INVALID_INPUT' },
+  saveShopProfile: {
+    call: () => saveShopProfile(SHOP, {}, { opened: {} }),
+    passed: 'INVALID_INPUT',
+  },
   saveShopImage: { call: () => saveShopImage(SHOP, {}), passed: 'INVALID_INPUT' },
   deleteShopImage: { call: () => deleteShopImage(SHOP, '없는 사진'), passed: 'IMAGE_NOT_FOUND' },
   reorderStyleImages: {
@@ -145,13 +148,16 @@ describe('매장 설정의 역할 (S-415)', () => {
   );
 
   it('업종은 원장님만 바꾼다. 매니저는 확인을 거쳤다고 보내도 막힌다', async () => {
-    state.profile = { category: 'hair', roadAddress: NAIL_PROFILE.roadAddress };
-    expect(await saveShopProfile(SHOP, NAIL_PROFILE)).toMatchObject({
+    const opened = { ...NAIL_PROFILE, category: 'hair' };
+    state.profile = { ...opened, businessHours: [] };
+    expect(await saveShopProfile(SHOP, NAIL_PROFILE, { opened })).toMatchObject({
       error: { code: 'CATEGORY_CHANGE_NOT_CONFIRMED' },
     });
     state.role = 'manager';
     for (const confirmCategoryChange of [true, false]) {
-      expect(await saveShopProfile(SHOP, NAIL_PROFILE, { confirmCategoryChange })).toMatchObject({
+      expect(
+        await saveShopProfile(SHOP, NAIL_PROFILE, { opened, confirmCategoryChange }),
+      ).toMatchObject({
         error: { code: 'OWNER_ONLY', message: expect.stringContaining(CATEGORY_OWNER_ONLY) },
       });
     }
