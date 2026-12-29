@@ -19,6 +19,8 @@ import {
 } from './refund-store';
 import type { CancelledReservation } from './types';
 
+type StartWriter = Pick<ReturnType<typeof getDb>, 'insert'>;
+
 /**
  * 취소 환불을 진행한다. target.requested가 없으면 requested로 진행 중 기록부터 남긴다(다른 요청이 먼저 남겼으면 CANCEL_FINISHING).
  * 결과를 기다리거나 모르면 CANCEL_FINISHING(진행 중으로 두고 정리 작업이 포트원에 물어 정한다), 돌려준 돈이 없으면 REFUND_FAILED
@@ -31,17 +33,23 @@ export async function runCancelRefund(
     now: Date;
     /** 포트원 취소 사유. 웹훅이 이 사유로 앱이 보낸 취소인지 가른다 */
     pgReason: string;
+    /** 취소를 시작할 때만(이어서 할 때는 아님) 진행 중 기록과 한 트랜잭션에서 부른다. 누가 했는지 남길 때 쓴다 */
+    onStart?: (tx: StartWriter) => Promise<void>;
   },
 ): Promise<RefundResult<CancelledReservation>> {
-  const { target, requested, now } = input;
+  const { target, requested, now, onStart } = input;
   const { reservationId } = target;
   if (!target.requested) {
     try {
-      const started = await requestCancelRefund(db, {
-        reservationId,
-        orderId: target.orderId,
-        ...requested,
-      });
+      const start = (writer: StartWriter) =>
+        requestCancelRefund(writer, { reservationId, orderId: target.orderId, ...requested });
+      const started = onStart
+        ? await db.transaction(async (tx) => {
+            const inserted = await start(tx);
+            if (inserted) await onStart(tx);
+            return inserted;
+          })
+        : await start(db);
       // 다른 요청이 같은 예약의 취소를 처리하고 있다(두 번 누름, 다른 취소와 겹침)
       if (!started) return refundFail('CANCEL_FINISHING');
     } catch (error) {

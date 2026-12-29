@@ -17,6 +17,7 @@ const APPLIED = {
   openedOn: '2025-03-01',
   roadAddress: '경기 안산시 단원구 고잔로 12',
   jibunAddress: '경기 안산시 단원구 고잔동 500',
+  category: 'hair' as const,
 };
 
 const READ = {

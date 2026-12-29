@@ -19,7 +19,10 @@ describe('신고 대상 모양', () => {
     });
     expect(toReportTarget({ kind: 'shop', id: ID })).toEqual({ kind: 'shop', id: ID });
     expect(toReportTarget({ kind: 'reservation', id: ID })).toBeNull();
-    expect(toReportTarget({ kind: 'slot', id: 'x' })).toBeNull();
+    // id 앞이나 뒤에 다른 글자가 붙어도 id가 아니다
+    for (const id of ['x', `x${ID}`, `${ID}x`, 1]) {
+      expect(toReportTarget({ kind: 'slot', id }), String(id)).toBeNull();
+    }
     expect(toReportTarget(undefined)).toBeNull();
   });
 });

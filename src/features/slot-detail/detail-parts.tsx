@@ -173,12 +173,15 @@ export function ShopLinkButtons({ shop }: { shop: DetailShop }) {
 export function ShopInfoSection({
   shop,
   favorite,
+  serverNow,
   interestAlertAgreed,
   returnPath,
 }: {
   shop: DetailShop;
   /** 이 샵을 팔로우했는지(#215, C-211). 고객으로 로그인하지 않았으면 false */
   favorite: boolean;
+  /** 서버가 준 "지금"(ISO) */
+  serverNow: string;
   /** 관심 동네·팔로우한 샵 새 매물 알림에 동의했는지([팔로우] 버튼의 동의 권유) */
   interestAlertAgreed: boolean;
   /** 팔로우하다 로그인·약관 동의로 갔을 때 돌아올 주소(지금 상세) */
@@ -198,6 +201,7 @@ export function ShopInfoSection({
           shopId={shop.shopId}
           returnPath={returnPath}
           favorite={favorite}
+          serverNow={serverNow}
           interestAlertAgreed={interestAlertAgreed}
         />
       </div>

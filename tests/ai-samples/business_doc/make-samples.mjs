@@ -51,6 +51,7 @@ function answerOf(sample, numberBox) {
         openedOn: sample.apply?.opened ?? person.opened,
         roadAddress: person.applied.roadAddress,
         jibunAddress: person.applied.jibunAddress,
+        category: person.applied.category,
       },
       issues: sample.expect.issues,
       ...(numberBox && { residentNumberBox: numberBox }),

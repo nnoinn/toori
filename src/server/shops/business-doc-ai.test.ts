@@ -24,6 +24,7 @@ const applied: AppliedBusinessInfo = {
   openedOn: '2021-03-15',
   roadAddress: '경기 안산시 단원구 고잔로 12',
   jibunAddress: '경기 안산시 단원구 고잔동 512-3',
+  category: 'hair',
 };
 
 const matching: ShopReviewReadValues = {
@@ -248,34 +249,58 @@ describe('compareBusinessDoc 원장님이 적은 값과 비교', () => {
     ]);
   });
 
-  it('업태·종목에 미용실·헤어·두발·네일·손톱·속눈썹이 있으면 허용 업종이다(띄어 써도 같다)', () => {
+  /** 고른 업종마다 걸린 이유 코드 */
+  const categoryCodes = (businessType: string | null, businessItem: string | null) =>
+    (['hair', 'nail_lash'] as const).map((category) =>
+      compare({ businessType, businessItem }, { category }).map((issue) => issue.code),
+    );
+
+  it('등록증에 미용실·헤어·두발·일반미용업만 있으면 미용실만 맞다(띄어 써도 같다). 네일·속눈썹을 골랐으면 category_mismatch', () => {
     for (const [businessType, businessItem] of [
       ['서비스업', '미용실'],
       [null, '헤어샵'],
       ['서비스업', '두발 미용업'],
+      ['서비스업', '일반 미용업'],
+      ['서비스업', '피부미용업/일반미용업'],
+    ]) {
+      expect(categoryCodes(businessType, businessItem)).toEqual([[], ['category_mismatch']]);
+    }
+  });
+
+  it('등록증에 네일·손톱·속눈썹만 있으면 네일·속눈썹만 맞다(띄어 써도 같다). 미용실을 골랐으면 category_mismatch', () => {
+    for (const [businessType, businessItem] of [
       ['서비스', '네일아트'],
       ['서비스업', '미용업(손톱·발톱)'],
       ['서비스업', '속눈썹 연장'],
       ['서비스업', '피부미용업, 속 눈썹'],
     ]) {
-      expect(compare({ businessType, businessItem })).toEqual([]);
+      expect(categoryCodes(businessType, businessItem)).toEqual([['category_mismatch'], []]);
     }
   });
 
-  it("앞에 다른 말 없이 '미용업'·'일반미용업'·'종합미용업'으로 적혔으면 허용 업종이다. 여러 개면 하나만 그래도 된다", () => {
+  it("'미용업'·'종합미용업'이 앞뒤에 다른 말 없이 적혔거나 두 업종의 말이 다 있으면 어느 업종을 골라도 맞다", () => {
     for (const [businessType, businessItem] of [
       ['서비스업', '미용업'],
       ['미용업', null],
-      ['서비스업', '일반 미용업'],
       ['서비스업', '종합미용업'],
       ['서비스업', '화장품 소매, 미용업'],
-      ['서비스업', '피부미용업/일반미용업'],
+      ['서비스업', '미용업, 네일아트'],
+      ['서비스업', '헤어, 네일아트'],
     ]) {
-      expect(compare({ businessType, businessItem })).toEqual([]);
+      expect(categoryCodes(businessType, businessItem)).toEqual([[], []]);
     }
   });
 
-  it('투리 업종일 수도 아닐 수도 있는 말(피부·화장·기타 미용업, 이용업)만 있으면 category_unclear', () => {
+  it('고른 업종과 다르면 고른 업종의 이름과 등록증의 업태·종목을 같이 남긴다', () => {
+    expect(compare({ businessItem: '네일아트' })).toEqual([
+      { code: 'category_mismatch', applied: '미용실', document: '서비스업 / 네일아트' },
+    ]);
+    expect(compare({}, { category: 'nail_lash' })).toEqual([
+      { code: 'category_mismatch', applied: '네일·속눈썹', document: '서비스업 / 일반미용업' },
+    ]);
+  });
+
+  it('투리 업종일 수도 아닐 수도 있는 말(피부·화장·기타 미용업, 이용업)만 있으면 어느 업종을 골라도 category_unclear', () => {
     for (const businessItem of [
       '피부미용업',
       '피부 미용업',
@@ -284,9 +309,9 @@ describe('compareBusinessDoc 원장님이 적은 값과 비교', () => {
       '이용업',
       '피부미용업, 이용업',
     ]) {
-      expect(compare({ businessItem })).toEqual([
-        { code: 'category_unclear', document: `서비스업 / ${businessItem}` },
-      ]);
+      const unclear = [{ code: 'category_unclear', document: `서비스업 / ${businessItem}` }];
+      expect(compare({ businessItem })).toEqual(unclear);
+      expect(compare({ businessItem }, { category: 'nail_lash' })).toEqual(unclear);
     }
   });
 
