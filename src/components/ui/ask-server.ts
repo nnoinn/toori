@@ -4,6 +4,8 @@
 // 주소로 묻는 것은 그 줄에 서지 않는다. 버튼을 눌러 저장하거나 바꾸는 것은 지금처럼 서버 함수로 한다.
 // 새 주소를 만드는 법: src/app/api/에 route.ts를 만들고(서버 함수를 부르기만 한다) 아래 Answers에 한 줄을 더한다
 
+import type { checkSlotHold } from '@/app/(customer)/(tabs)/slots/[slotId]/actions';
+import type { checkWindowHolds } from '@/app/(customer)/(tabs)/windows/[windowId]/actions';
 import type {
   countMyUnreadNotifications,
   listMyNotificationsSince,
@@ -14,6 +16,8 @@ import type { getRatingPrompt } from '@/server/ratings/actions';
 /** 주소와 그 주소가 부르는 서버 함수. 답의 모양은 서버 함수를 따라간다 */
 type Answers = {
   '/api/holds/mine': typeof getMyActiveHold;
+  '/api/holds/slot': typeof checkSlotHold;
+  '/api/holds/window': typeof checkWindowHolds;
   '/api/notifications/new': typeof listMyNotificationsSince;
   '/api/notifications/unread': typeof countMyUnreadNotifications;
   '/api/ratings/prompt': typeof getRatingPrompt;

@@ -28,6 +28,8 @@ const ROUTES: Record<string, OnFullMaintenance> = {
   '/api/auth/naver/userinfo': '열림',
   // 화면이 저절로 묻는 것(askServer). 막히면 보던 표시를 그대로 두고 다음 번에 다시 묻는다
   '/api/holds/mine': '막힘',
+  '/api/holds/slot': '막힘',
+  '/api/holds/window': '막힘',
   '/api/notifications/new': '막힘',
   '/api/notifications/unread': '막힘',
   '/api/ratings/prompt': '막힘',

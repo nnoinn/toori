@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, type Request, test } from '@playwright/test';
 
 import { HOLD_CHECK_SECONDS } from '@/app/(customer)/(tabs)/hold-watch';
 
@@ -11,12 +11,14 @@ import {
   signInAs,
   withDb,
 } from './support/seed';
+import { isServerCall } from './support/server-calls';
 
 // 다른 손님의 결제가 끝나면(#1012): 열어 둔 매물 상세·시간대 상세가 저절로 바뀌고(SHOW-41), 시간대에서 시작한 결제를 그만둔 손님은
 // 그 시간대로 돌아간다(SHOW-42). 브라우저 시계만 앞으로 돌린다(서버 시각은 그대로). 몇 초마다 묻는지는 단위 테스트(hold-watch.test.ts)가 본다.
 // 디자이너 E2E와 같은 상록구 시드 샵 K(샘플 헤어 월피)에 매물 하나나 시간대 하나를 넣고, 끝나면 지운다
 const OWNER_EMAIL = 'owner-k@seed.test';
 const PAYER = 'customer-b';
+const VIEWER = 'customer-c';
 const SLOT = 'E2E 결제 중 매물';
 const SERVICE = 'E2E 결제 중 시간대';
 const HOUR = 60 * 60 * 1000;
@@ -62,6 +64,28 @@ test('매물 상세: 다른 손님이 결제를 그만두면 저절로 [예약�
 
   await look(page, 'visible');
   await expect(page.getByRole('button', { name: '예약할 수 없는 매물이에요' })).toBeDisabled();
+});
+
+test('매물 상세: 풀렸는지 물은 답이 오지 않아도 [관심 매물]은 바로 저장되고, 다른 화면으로도 바로 간다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signInAs(context, VIEWER, baseURL!);
+  const [slotId] = await insertOwnSlots(OWNER_EMAIL, [{ name: SLOT }]);
+  await holdAs(PAYER, slotId);
+  const checks = await holdCheckAnswers(page, slotId);
+  await page.clock.install();
+  await page.goto(`/slots/${slotId}`);
+  await passCheck(page, () => expect(checks.asked()).toBeGreaterThan(0));
+
+  // 서버 함수로 물으면 그 답이 올 때까지 저장하는 요청이 뒤에 줄을 선다
+  await page.getByRole('button', { name: '관심 매물', exact: true }).click();
+  await expect.poll(() => countInterests(slotId), '저장된 관심 매물').toBe(1);
+
+  await page.getByRole('link', { name: '샵 프로필 보기' }).click();
+  await expect(page.getByRole('region', { name: '지금 매물' })).toBeVisible();
+  await checks.answer();
 });
 
 test('시간대 상세: 다른 손님이 결제를 [취소]하면 빠져 있던 시각이 저절로 다시 보이고 골라 둔 시각은 그대로다. 취소한 손님은 그 시간대로 돌아온다', async ({
@@ -200,15 +224,51 @@ async function passCheck(page: Page, changed: () => Promise<void> | void) {
 }
 
 /**
- * 화면이 이 매물이 풀렸는지 물은 수를 세기 시작한다(checkSlotHold). 알림 확인 같은 다른 서버 함수는 세지 않는다.
- * 지금까지 센 수를 돌려주는 함수를 준다
+ * 화면이 이 매물이 풀렸는지 묻는 요청인지. 주소로 묻는다(askServer, SHOW-56).
+ * 서버 함수(checkSlotHold)로 되돌려도 붙잡을 수 있게 그 모양(받는 값이 매물 번호 하나)도 본다
  */
+function isHoldCheck(request: Request, slotId: string): boolean {
+  const url = new URL(request.url());
+  if (url.pathname === '/api/holds/slot') return url.searchParams.get('slotId') === slotId;
+  return isServerCall(request) && request.postData() === JSON.stringify([slotId]);
+}
+
+/** 화면이 이 매물이 풀렸는지 물은 수를 세기 시작한다. 지금까지 센 수를 돌려주는 함수를 준다 */
 function countHoldChecks(page: Page, slotId: string): () => number {
   let checks = 0;
   page.on('request', (request) => {
-    if (request.method() === 'POST' && request.postData() === JSON.stringify([slotId])) checks += 1;
+    if (isHoldCheck(request, slotId)) checks += 1;
   });
   return () => checks;
+}
+
+/** 이 매물이 풀렸는지 물은 답을 붙잡아 둔다(느린 인터넷). asked는 지금까지 물은 수이고, answer를 부르면 답이 온다 */
+async function holdCheckAnswers(page: Page, slotId: string) {
+  let asked = 0;
+  let answer: () => void = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/*', async (route) => {
+    if (isHoldCheck(route.request(), slotId)) {
+      asked += 1;
+      await answered;
+    }
+    await route.fallback();
+  });
+  return {
+    asked: () => asked,
+    answer: async () => {
+      answer();
+      await page.unrouteAll({ behavior: 'wait' });
+    },
+  };
+}
+
+/** 이 매물을 관심 매물로 둔 손님 수 */
+async function countInterests(slotId: string): Promise<number> {
+  const rows = await withDb((sql) => sql`select 1 from slot_interests where slot_id = ${slotId}`);
+  return rows.length;
 }
 
 /** 이 탭이 가려지거나 다시 보이는 것처럼 바꾼다(로봇 브라우저는 탭을 바꿔도 늘 보인다고 답한다) */
@@ -226,6 +286,11 @@ async function cleanUp() {
   await withDb(
     (sql) => sql`
       delete from slot_hold_logs where slot_id in (select id from slots where menu_name = ${SERVICE})`,
+  );
+  // 관심 매물로 둔 매물도 관심 기록이 가리킨다
+  await withDb(
+    (sql) => sql`
+      delete from slot_interests where slot_id in (select id from slots where menu_name = ${SLOT})`,
   );
   await removeOwnSlots([SLOT, SERVICE]);
   await withDb(async (sql) => {
