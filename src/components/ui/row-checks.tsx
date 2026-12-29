@@ -53,7 +53,7 @@ function keepInCheck(event: React.SyntheticEvent) {
 /** 체크 칸 둘레를 누르는 자리로 넓힌다(label이라 줄의 두 번 누르기·Enter와 겹치지 않는다) */
 const HIT_AREA =
   'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-muted has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:ring-2 has-focus-visible:ring-ring/50';
-const CHECKBOX = 'size-4 cursor-pointer accent-primary outline-none disabled:cursor-not-allowed';
+const CHECKBOX = 'size-4 cursor-pointer outline-none disabled:cursor-not-allowed';
 
 /** 줄 하나의 체크 칸. label은 화면 읽기 프로그램이 읽는 이름(예: "샘플 헤어 고르기") */
 export function RowCheck({

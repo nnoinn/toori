@@ -42,7 +42,7 @@ test('고객이 [로그아웃]을 누르고 바로 다른 메뉴로 가도 로�
   baseURL,
 }) => {
   await signInAs(context, 'customer-c', baseURL!);
-  const answer = await openHoldingAnswers(page, '/me');
+  const answer = await openHoldingAnswers(page, '/me', baseURL!);
 
   await page.getByRole('button', { name: '로그아웃', exact: true }).click();
   await expect(page.getByRole('button', { name: '로그아웃 중…' })).toBeVisible();
