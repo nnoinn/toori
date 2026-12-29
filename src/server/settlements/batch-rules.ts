@@ -8,7 +8,7 @@
 
 import type { SettlementItemKind, SettlementStatus } from '@/db/schema/settlements';
 import { kstDateKey, kstToUtc } from '@/lib/time';
-import type { PlatformFeeMode } from '@/server/policy';
+import { type PlatformFeeMode, SETTLEMENT_CATCH_UP_DAYS } from '@/server/policy';
 
 import {
   allocatePenalties,
@@ -48,6 +48,11 @@ export function catchUpPayoutDate(now: Date, days: number): string | null {
     if (payoutDate) return payoutDate;
   }
   return null;
+}
+
+/** now에 묶을 지급일: 오늘이 지급일이면 오늘, 지급일 다음 날이면 그 지급일(따라잡기), 아니면 null */
+export function payoutDateToBatch(now: Date): string | null {
+  return payoutDateOn(now) ?? catchUpPayoutDate(now, SETTLEMENT_CATCH_UP_DAYS);
 }
 
 /** 다음 날('YYYY-MM-DD') */

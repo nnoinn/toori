@@ -359,6 +359,47 @@ describeDb('운영자 시간대 매물 목록 (실제 DB)', () => {
     });
   });
 
+  it('표 제목으로 정렬하고(샵 이름이 같으면 시작이 늦은 것부터), 서비스 날의 기간과 샵의 지역으로 거른다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const key = `시간대 거르기 ${crypto.randomUUID().slice(0, 8)}`;
+      const ga = await createTestShop(tx, { status: 'approved', name: `${key} 가` });
+      const na = await createTestShop(tx, {
+        status: 'approved',
+        name: `${key} 나`,
+        sigungu: '안산시 상록구',
+        sigunguCode: '41271',
+      });
+      const made = {
+        // 자정을 넘기는 시간대는 시작하는 날로 본다
+        a: await addWindow(tx, ga, { start: '2026-11-02T22:00:00', end: '2026-11-03T01:00:00' }),
+        b: await addWindow(tx, ga, { start: '2026-11-05T10:00:00', end: '2026-11-05T12:00:00' }),
+        c: await addWindow(tx, na, { start: '2026-11-03T00:00:00', end: '2026-11-03T02:00:00' }),
+        d: await addWindow(tx, na, { start: '2026-11-01T14:00:00', end: '2026-11-01T16:00:00' }),
+      };
+      const names = new Map(Object.entries(made).map(([name, id]) => [id, name]));
+      const read = async (input: Partial<Parameters<typeof selectAdminWindows>[1]>) => {
+        const { rows, total } = await selectAdminWindows(tx, {
+          filter: 'all',
+          query: key,
+          now: NOW,
+          ...input,
+        });
+        expect(total).toBe(rows.length);
+        return rows.map((row) => names.get(row.windowId)).join('');
+      };
+      expect(await read({})).toBe('bcad');
+      expect(await read({ sort: { column: 'start', direction: 'asc' } })).toBe('dacb');
+      expect(await read({ sort: { column: 'shop', direction: 'asc' } })).toBe('bacd');
+      expect(await read({ sort: { column: 'shop', direction: 'desc' } })).toBe('cdba');
+
+      expect(await read({ from: '2026-11-02', to: '2026-11-02' })).toBe('a');
+      expect(await read({ from: '2026-11-03' })).toBe('bc');
+      expect(await read({ to: '2026-11-01' })).toBe('d');
+      expect(await read({ region: '41271' })).toBe('cd');
+      expect(await read({ region: '41273', to: '2026-11-03' })).toBe('a');
+    });
+  });
+
   it('맞는 시간대가 없으면 빈 목록', async () => {
     await withRollback(async (tx) => {
       expect(

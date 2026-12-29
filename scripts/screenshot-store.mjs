@@ -51,7 +51,8 @@ export function isStoreFull(message) {
 export const BEFORE_SUFFIX = '-before';
 
 /**
- * 올린 사진을 글에 넣을 마크다운으로 바꾼다. 이름이 짝인 사진(owner-before.png와 owner.png)은 고치기 전과 고친 후를 나란히 놓는다
+ * 올린 사진을 글에 넣을 마크다운으로 바꾼다. 이름이 짝인 사진(owner-before.png와 owner.png)은 고치기 전, 고친 후 차례로 제목을 붙여
+ * 위아래로 놓는다. 표의 두 칸에 나란히 넣으면 사진이 절반 크기로 줄어 글자가 보이지 않는다(12/29 nnoinn)
  * @param {{ file: string; markdown: string }[]} images 올린 순서
  * @returns {string}
  */
@@ -61,13 +62,13 @@ export function imagesMarkdown(images) {
   const byName = new Map(images.map((image) => [nameOf(image.file), image]));
   const blocks = images.flatMap((image) => {
     const name = nameOf(image.file);
-    // 고친 후 사진은 고치기 전 사진 옆에 놓는다
+    // 고친 후 사진은 고치기 전 사진 바로 아래에 놓는다
     if (byName.has(`${name}${BEFORE_SUFFIX}`)) return [];
     const after = name.endsWith(BEFORE_SUFFIX)
       ? byName.get(name.slice(0, -BEFORE_SUFFIX.length))
       : undefined;
     if (!after) return [image.markdown];
-    return [`| 고치기 전 | 고친 후 |\n| --- | --- |\n| ${image.markdown} | ${after.markdown} |`];
+    return [`**고치기 전**\n\n${image.markdown}\n\n**고친 후**\n\n${after.markdown}`];
   });
   return blocks.join('\n\n');
 }

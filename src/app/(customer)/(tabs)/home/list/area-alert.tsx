@@ -5,6 +5,7 @@ import { unstable_rethrow, useRouter } from 'next/navigation';
 import { Bell, Check } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 
 import { INTEREST_AREA_NOTE, INTEREST_NEEDS_CONSENT } from '../../me/interest-area-rules';
@@ -81,7 +82,7 @@ export function AreaAlert({
         setError(result.error.message);
       } catch (caught) {
         unstable_rethrow(caught);
-        setError(SAVE_FAILED_MESSAGE);
+        setError(maintenanceMessageOf(caught) ?? SAVE_FAILED_MESSAGE);
       }
     });
   }

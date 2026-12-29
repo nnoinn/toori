@@ -243,7 +243,7 @@ describe('settlement-examples.md 3장·4장 이용 완료 표', () => {
   }[] = [
     {
       chapter: '3장',
-      heading: '3. 수수료 면제 예시 (파트너·시즌 파트너: 플랫폼 수수료 0%)',
+      heading: '3. 수수료 면제 예시 (파트너: 플랫폼 수수료 0%)',
       mode: 'launch',
       newCustomer: false,
     },

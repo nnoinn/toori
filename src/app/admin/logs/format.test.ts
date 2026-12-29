@@ -6,13 +6,14 @@ import {
   ACTION_LABELS,
   actorName,
   AUTO_ACTOR_NAME,
+  clearedLogsHref,
+  hasLogFilter,
   labelOf,
   logsHref,
   targetHref,
   TARGET_TYPE_LABELS,
   targetLabel,
   type TargetNames,
-  toKstRange,
   toLogParams,
 } from './format';
 
@@ -30,7 +31,7 @@ describe('주소 값', () => {
   it('모르는 탭은 처리 기록, 모르는 정렬은 최근 순, 모양이 틀린 운영자·한 일·대상·날짜는 거르지 않는다', () => {
     expect(toLogParams({})).toEqual({
       tab: 'actions',
-      sort: 'new',
+      sort: 'time_desc',
       admin: null,
       kind: null,
       target: null,
@@ -41,7 +42,7 @@ describe('주소 값', () => {
     expect(
       toLogParams({
         tab: 'access',
-        sort: 'old',
+        sort: 'time_asc',
         admin: '6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b',
         kind: 'shop.approve',
         target: 'shop',
@@ -51,7 +52,7 @@ describe('주소 값', () => {
       }),
     ).toEqual({
       tab: 'access',
-      sort: 'old',
+      sort: 'time_asc',
       admin: '6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b',
       kind: 'shop.approve',
       target: 'shop',
@@ -60,8 +61,23 @@ describe('주소 값', () => {
       page: 3,
     });
     expect(
-      toLogParams({ tab: 'x', admin: 'not-uuid', kind: 'DROP TABLE', target: "'", from: '11/1' }),
-    ).toMatchObject({ tab: 'actions', admin: null, kind: null, target: null, from: null });
+      toLogParams({
+        tab: 'x',
+        // 예전 주소의 정렬 값
+        sort: 'old',
+        admin: 'not-uuid',
+        kind: 'DROP TABLE',
+        target: "'",
+        from: '11/1',
+      }),
+    ).toMatchObject({
+      tab: 'actions',
+      sort: 'time_desc',
+      admin: null,
+      kind: null,
+      target: null,
+      from: null,
+    });
   });
 
   it.each(['x shop.approve', 'shop.approve;', 'shop.approve drop', 'Shop', 'a'.repeat(41)])(
@@ -80,21 +96,32 @@ describe('주소 값', () => {
 
   it('기본값(처리 기록, 최근 순, 빈 거르기, 1쪽)은 주소에 넣지 않는다', () => {
     expect(logsHref({ tab: 'actions' })).toBe('/admin/logs');
-    expect(logsHref({ tab: 'actions', sort: 'new', admin: null, page: 1 })).toBe('/admin/logs');
-    expect(logsHref({ tab: 'access', sort: 'old', kind: 'view', from: '2026-11-01' })).toBe(
-      '/admin/logs?tab=access&sort=old&kind=view&from=2026-11-01',
+    expect(logsHref({ tab: 'actions', sort: 'time_desc', admin: null, page: 1 })).toBe(
+      '/admin/logs',
+    );
+    expect(logsHref({ tab: 'access', sort: 'time_asc', kind: 'view', from: '2026-11-01' })).toBe(
+      '/admin/logs?tab=access&sort=time_asc&kind=view&from=2026-11-01',
     );
     expect(logsHref({ tab: 'actions', kind: 'shop.approve', page: 2 })).toBe(
       '/admin/logs?kind=shop.approve&page=2',
     );
   });
 
-  it('기간은 한국 날짜 시작일 0시부터 끝일 다음 날 0시 전까지', () => {
-    expect(toKstRange('2026-11-01', '2026-11-15')).toEqual({
-      start: new Date('2026-11-01T00:00:00+09:00'),
-      end: new Date('2026-11-16T00:00:00+09:00'),
-    });
-    expect(toKstRange(null, null)).toEqual({ start: null, end: null });
+  it('거르기 줄의 조건이 하나라도 있으면 거른 목록이고, [거르기 지우기]는 탭과 정렬만 남긴다(#1075)', () => {
+    const chosen = {
+      admin: '6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b',
+      kind: 'view',
+      target: 'shop',
+      from: '2026-11-01',
+      to: '2026-11-15',
+    };
+    expect(hasLogFilter(toLogParams({ tab: 'access', sort: 'time_asc', page: '2' }))).toBe(false);
+    for (const [name, value] of Object.entries(chosen)) {
+      expect(hasLogFilter(toLogParams({ [name]: value })), name).toBe(true);
+    }
+    expect(
+      clearedLogsHref(toLogParams({ ...chosen, tab: 'access', sort: 'time_asc', page: '2' })),
+    ).toBe('/admin/logs?tab=access&sort=time_asc');
   });
 });
 

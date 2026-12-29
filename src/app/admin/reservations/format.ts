@@ -15,6 +15,10 @@ import {
 } from '@/features/slot-status/slot-status';
 import type { WindowState } from '@/server/slot-windows/types';
 
+import { toDateRange, toRegionCode } from '../list-filter';
+import { type SortRule, sortValue, toListSort } from '../list-sort';
+import { toPageNumber, toSearchQuery } from '../lookup';
+
 /** 목록 탭. 주소 ?tab= 값. windows는 시간대 매물(#567) */
 export const LOOKUP_TABS = ['reservations', 'slots', 'windows'] as const;
 export type LookupTab = (typeof LOOKUP_TABS)[number];
@@ -47,22 +51,40 @@ export const RESERVATION_FILTER_LABELS: Record<ReservationFilter, string> = {
   review: '확인 필요',
 };
 
-/**
- * 예약 목록 정렬. 주소 ?sort= 값(#360 1번). 첫 칸이 예약한 시각이라 기본은 최근에 예약한 것부터다.
- * 서비스 일시로도 고를 수 있다
- */
-export const RESERVATION_SORTS = ['latest', 'oldest', 'start_soon', 'start_late'] as const;
-export type ReservationSort = (typeof RESERVATION_SORTS)[number];
+/** 예약 목록에서 눌러서 정렬하는 표 제목(#1075). 첫 칸이 예약한 시각이라 처음에는 최근에 예약한 것부터다 */
+export const RESERVATION_SORT = {
+  columns: { booked: 'desc', shop: 'asc', customer: 'asc', start: 'desc', amount: 'desc' },
+  initial: { column: 'booked', direction: 'desc' },
+} satisfies SortRule<'booked' | 'shop' | 'customer' | 'start' | 'amount'>;
+export type ReservationSortColumn = keyof typeof RESERVATION_SORT.columns;
 
-export function toReservationSort(value: string | undefined): ReservationSort {
-  return RESERVATION_SORTS.find((sort) => sort === value) ?? 'latest';
-}
+/** 매물 목록에서 눌러서 정렬하는 표 제목. 처음에는 시작이 늦은 것부터다 */
+export const SLOT_SORT = {
+  columns: { shop: 'asc', start: 'desc', list: 'desc', discount: 'desc', sale: 'desc' },
+  initial: { column: 'start', direction: 'desc' },
+} satisfies SortRule<'shop' | 'start' | 'list' | 'discount' | 'sale'>;
+export type SlotSortColumn = keyof typeof SLOT_SORT.columns;
 
-export const RESERVATION_SORT_LABELS: Record<ReservationSort, string> = {
-  latest: '최신 예약 순',
-  oldest: '오래된 예약 순',
-  start_soon: '서비스 일시 빠른 순',
-  start_late: '서비스 일시 늦은 순',
+/** 시간대 매물 목록에서 눌러서 정렬하는 표 제목. 예약된 칸과 상태는 한 쪽을 읽은 뒤에 계산해서 정렬할 수 없다 */
+export const WINDOW_SORT = {
+  columns: { shop: 'asc', start: 'desc' },
+  initial: { column: 'start', direction: 'desc' },
+} satisfies SortRule<'shop' | 'start'>;
+export type WindowSortColumn = keyof typeof WINDOW_SORT.columns;
+
+const LOOKUP_SORTS: Record<LookupTab, SortRule> = {
+  reservations: RESERVATION_SORT,
+  slots: SLOT_SORT,
+  windows: WINDOW_SORT,
+};
+
+/** 예약 목록의 기간 기준. 주소 ?by= 값. booked는 예약한 날, service는 서비스 받는 날. 매물과 시간대 매물은 늘 서비스 날이다 */
+export const PERIOD_BASES = ['booked', 'service'] as const;
+export type PeriodBasis = (typeof PERIOD_BASES)[number];
+
+export const PERIOD_BASIS_LABELS: Record<PeriodBasis, string> = {
+  booked: '예약한 날',
+  service: '서비스 날',
 };
 
 /** 매물 목록 거르기. 주소 ?status= 값 */
@@ -148,20 +170,80 @@ export function canForceCloseWindow(state: WindowState): boolean {
   return state !== 'closed';
 }
 
-/** 목록 주소. 기본값은 주소에 넣지 않는다(쪽을 안 주면 1쪽). 정렬은 예약 목록에만 있다 */
-export function lookupHref(input: {
+/** 세 목록이 같이 쓰는 주소 값 */
+export type LookupParams = {
   tab: LookupTab;
-  status?: string;
-  query?: string;
-  sort?: ReservationSort;
-  page?: number;
-}): string {
+  /** 상태 거르기. 탭마다 있는 값이 다르다 */
+  status: string;
+  query: string;
+  /** 정렬(주소 값, 예: amount_desc) */
+  sort: string;
+  by: PeriodBasis;
+  from: string | null;
+  to: string | null;
+  /** 시·군·구 코드 */
+  region: string | null;
+  /** 주소에 적힌 쪽. 실제로 보여 준 쪽은 조회 결과에서 받는다 */
+  page: number;
+};
+
+const toLookupStatus = {
+  reservations: toReservationFilter,
+  slots: toSlotFilter,
+  windows: toWindowFilter,
+} satisfies Record<LookupTab, (value: string | undefined) => string>;
+
+/** 주소 값 읽기. 모르는 탭·상태·정렬은 기본값이고, 모양이 틀린 날짜와 지역은 거르지 않으며, 틀린 쪽은 1쪽이다 */
+export function toLookupParams(
+  raw: Partial<
+    Record<
+      'tab' | 'status' | 'q' | 'sort' | 'by' | 'from' | 'to' | 'region' | 'page',
+      string | undefined
+    >
+  >,
+): LookupParams {
+  const tab = toLookupTab(raw.tab);
+  return {
+    tab,
+    status: toLookupStatus[tab](raw.status),
+    query: toSearchQuery(raw.q),
+    sort: sortValue(toListSort(raw.sort, LOOKUP_SORTS[tab])),
+    by: tab === 'reservations' && raw.by === 'service' ? 'service' : 'booked',
+    ...toDateRange(raw.from, raw.to),
+    region: toRegionCode(raw.region),
+    page: toPageNumber(raw.page),
+  };
+}
+
+/** 거르기 줄에서 고른 조건(기간·지역)이 있는지. 상태와 검색어는 따로 보여서 세지 않는다 */
+export function hasLookupFilter(params: LookupParams): boolean {
+  return Boolean(params.from || params.to || params.region) || params.by !== 'booked';
+}
+
+/** 거르기 줄의 조건만 지운 주소. 탭·상태·검색어·정렬은 그대로 두고 1쪽부터 본다 */
+export function clearedLookupHref({ tab, status, query, sort }: LookupParams): string {
+  return lookupHref({ tab, status, query, sort });
+}
+
+/** 검색하거나 거르기를 바꿔도 그대로 보낼 값(탭·상태·정렬). 기본값은 넣지 않는다 */
+export function keptLookupValues({ tab, status, sort }: LookupParams): Record<string, string> {
+  const [, search] = lookupHref({ tab, status, sort }).split('?');
+  return Object.fromEntries(new URLSearchParams(search));
+}
+
+/** 목록 주소. 기본값은 주소에 넣지 않는다(쪽을 안 주면 1쪽) */
+export function lookupHref(input: Partial<LookupParams> & { tab: LookupTab }): string {
   const params = new URLSearchParams();
   if (input.tab !== 'reservations') params.set('tab', input.tab);
   if (input.status && input.status !== 'all') params.set('status', input.status);
   if (input.query) params.set('q', input.query);
-  if (input.tab === 'reservations' && input.sort && input.sort !== 'latest') {
+  if (input.sort && input.sort !== sortValue(LOOKUP_SORTS[input.tab].initial)) {
     params.set('sort', input.sort);
+  }
+  if (input.by && input.by !== 'booked') params.set('by', input.by);
+  for (const key of ['from', 'to', 'region'] as const) {
+    const value = input[key];
+    if (value) params.set(key, value);
   }
   if (input.page && input.page > 1) params.set('page', String(input.page));
   const search = params.toString();

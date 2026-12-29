@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { signInAs } from './support/seed';
+import { openHoldingAnswers } from './support/server-calls';
 import { signOut } from './support/sign-out';
 
 // 로그아웃(AUTH-08, 11/12 점검 9-1). 고객·원장님 모두 첫 화면(/)을 새로 열고, 지금 화면은 방문 기록에서 빼서
@@ -31,6 +32,27 @@ test('고객 로그아웃: 첫 화면이 열리고, 뒤로 가기로 내 정보�
   await page.waitForLoadState('networkidle');
   await expect(bell).toHaveCount(0);
   // 내 정보는 다시 로그인해야 열린다
+  await page.goto('/me');
+  await expect(page).toHaveURL(/\/login\?/);
+});
+
+test('고객이 [로그아웃]을 누르고 바로 다른 메뉴로 가도 로그아웃된다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signInAs(context, 'customer-c', baseURL!);
+  const answer = await openHoldingAnswers(page, '/me');
+
+  await page.getByRole('button', { name: '로그아웃', exact: true }).click();
+  await expect(page.getByRole('button', { name: '로그아웃 중…' })).toBeVisible();
+  // 기다리던 로그아웃은 옮긴 화면에서 나간다. 고치기 전에는 성공이라는 답만 오고 로그인이 그대로 남았다(AUTH-31)
+  await page
+    .getByRole('navigation', { name: '고객 메뉴' })
+    .getByRole('link', { name: '홈', exact: true })
+    .click();
+  await expect(page).toHaveURL(`${baseURL}/`);
+  answer();
   await page.goto('/me');
   await expect(page).toHaveURL(/\/login\?/);
 });

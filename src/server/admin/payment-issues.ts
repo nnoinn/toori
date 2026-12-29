@@ -4,7 +4,8 @@
 //
 // - retryStuckOrder: 결제 정리 작업이 고치지 못한 주문을 정리 작업과 같은 처리(sweepOneOrder)로 한 번 더 정리한다.
 //   결제 확인(paid) 주문은 결제 취소(자동 취소)를 다시 하고, 결제 대기(pending) 주문은 포트원에 물어 확정·실패·자동 취소를 정한다
-// - retryStuckCancel: 끝나지 않은 고객 취소·합의 후 취소를 취소 정리 작업과 같은 처리(settleRequestedCancel)로 한 번 더 정리한다
+// - retryStuckCancel: 끝나지 않은 취소·옵션·무효 환불을 취소 정리 작업과 같은 처리(settleRequestedCancel, settleStaleOptionRefund,
+//   settleStaleVoid)로 한 번 더 정리한다
 // - checkRefundReview: 금액 확인이 필요한 환불(review_reason)을 확인했다고 기록한다. 금액·환불은 바꾸지 않는다
 //
 // 사유는 필수이고 결과와 함께 운영자 처리 기록(admin_actions)에 남는다. 다시 시도는 포트원을 부르고, 저장은 그 함수들이 각자
@@ -26,6 +27,8 @@ import { type SettleResult, settleRequestedCancel } from '@/server/refunds/finis
 import { settleStaleOptionRefund } from '@/server/refunds/option-refund-flow';
 import { readStaleOptionRefunds } from '@/server/refunds/option-refund-store';
 import { readStaleCancels } from '@/server/refunds/refund-store';
+import { settleStaleVoid } from '@/server/refunds/void-flow';
+import { readStaleVoids } from '@/server/refunds/void-store';
 
 import { recordAdminAction } from './action-store';
 import { paymentIssueFail, type PaymentIssueResult } from './payment-issues-errors';
@@ -89,9 +92,24 @@ export async function retryStuckOrder(
   return ok({ orderId: order.orderId, result });
 }
 
+/** 이 예약에서 오래 멈춘 환불을 찾아 그 종류에 맞는 정리 함수를 준다. 없으면 null */
+async function findStuckRefund(
+  db: ReturnType<typeof getDb>,
+  stale: { requestedBefore: Date; limit: number; reservationId: string },
+  now: Date,
+): Promise<(() => Promise<SettleResult>) | null> {
+  const [cancel] = await readStaleCancels(db, stale);
+  if (cancel) return () => settleRequestedCancel(db, cancel, now);
+  const [option] = await readStaleOptionRefunds(db, stale);
+  if (option) return () => settleStaleOptionRefund(db, option, now);
+  const [voided] = await readStaleVoids(db, stale);
+  return voided ? () => settleStaleVoid(db, voided, now) : null;
+}
+
 /**
  * 환불 [다시 시도]. 진행 중인 취소가 없으면 CANCEL_NOT_FOUND, 아직 진행 중일 수 있으면 TOO_SOON.
- * 하지 않은 옵션 돌려주기(S-111 ②)도 같은 목록에 있어서, 취소 환불이 없으면 옵션 환불을 정리 작업과 같이 처리한다(취소 내역을 보고 끝내거나 다시 요청)
+ * 하지 않은 옵션 돌려주기(S-111 ②)와 예약 무효(A-108)도 같은 목록에 있어서, 취소 환불이 없으면 옵션 환불이나 무효를 정리 작업과 같이
+ * 처리한다(옵션은 취소 내역을 보고 끝내거나 다시 요청, 무효는 끝내거나 진행 표시를 지움). 한 예약에 진행 중 환불은 하나뿐이다
  */
 export async function retryStuckCancel(
   input: RetryStuckCancelInput,
@@ -113,9 +131,8 @@ export async function retryStuckCancel(
     limit: 1,
     reservationId: input.reservationId,
   };
-  const [request] = await readStaleCancels(db, stale);
-  const [optionRefund] = request ? [] : await readStaleOptionRefunds(db, stale);
-  if (!request && !optionRefund) {
+  const settle = await findStuckRefund(db, stale, now);
+  if (!settle) {
     return paymentIssueFail(
       (await hasRequestedCancel(db, input.reservationId)) ? 'TOO_SOON' : 'CANCEL_NOT_FOUND',
     );
@@ -123,9 +140,7 @@ export async function retryStuckCancel(
 
   let result: SettleResult = 'left';
   try {
-    result = request
-      ? await settleRequestedCancel(db, request, now)
-      : await settleStaleOptionRefund(db, optionRefund, now);
+    result = await settle();
   } catch (error) {
     // 정리 작업처럼 left로 보고 다음 실행(또는 다음 [다시 시도])이 이어서 한다
     console.error(

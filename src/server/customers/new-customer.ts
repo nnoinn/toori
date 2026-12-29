@@ -37,11 +37,16 @@ const sameProfile = alias(profiles, 'same_profile');
 // DB 연결 없이 조건 안의 하위 쿼리만 만든다. 실행할 때 바깥 쿼리와 같은 이름 규칙(snake_case)으로 바뀐다
 const queryBuilder = new QueryBuilder({ casing: 'snake_case' });
 
+/** 같은 사람이면 같은 값(①②와 같은 기준) */
+function personKeyOf(profile: { id: AnyColumn; identityHash: AnyColumn }): SQL<string> {
+  return sql<string>`coalesce(${profile.identityHash}, ${profile.id}::text)`;
+}
+
 /**
- * 같은 사람이면 같은 값(①②와 같은 기준). 사람 수를 셀 때 묶는 값이다(핵심 지표의 신규·재방문, A-106·S-504).
+ * 사람 수를 셀 때 묶는 값이다(핵심 지표의 신규·재방문, A-106·S-504).
  * profiles를 조인한 쿼리에서 쓴다. 화면이나 응답에 내보내지 않는다
  */
-export const samePersonKey = sql<string>`coalesce(${profiles.identityHash}, ${profiles.id}::text)`;
+export const samePersonKey = personKeyOf(profiles);
 
 /** 이 고객과 같은 사람의 고객 계정 id(이 계정 포함, 탈퇴한 계정 포함) */
 function samePersonCustomerIds(customerId: string) {
@@ -103,6 +108,40 @@ export async function getVisitedShopIds(
     .innerJoin(visitedSlot, joinVisitedSlot)
     .where(and(isVisitedBy(customerId), inArray(visitedSlot.shopId, ids)));
   return new Set(rows.map((row) => row.shopId));
+}
+
+/**
+ * 여러 고객이 저마다 이력이 있는 샵 id. 고객이 많은 알림(새 매물 알림)에서 한 명씩 조회하지 않으려고 쓴다.
+ * 기준은 getVisitedShopIds와 같다. 이력이 하나도 없는 고객은 결과에 없다
+ */
+export async function getVisitedShopIdsOf(
+  customerIds: readonly string[],
+  shopIds: readonly string[],
+  db: Db = getDb(),
+): Promise<Map<string, Set<string>>> {
+  const visited = new Map<string, Set<string>>();
+  if (customerIds.length === 0 || shopIds.length === 0) return visited;
+  const rows = await db
+    .selectDistinct({ customerId: me.id, shopId: visitedSlot.shopId })
+    .from(me)
+    .innerJoin(myProfile, eq(myProfile.id, me.userId))
+    .innerJoin(sameProfile, eq(personKeyOf(sameProfile), personKeyOf(myProfile)))
+    .innerJoin(sameCustomer, eq(sameCustomer.userId, sameProfile.id))
+    .innerJoin(visitedReservation, eq(visitedReservation.customerId, sameCustomer.id))
+    .innerJoin(visitedSlot, joinVisitedSlot)
+    .where(
+      and(
+        inArray(me.id, [...new Set(customerIds)]),
+        inArray(visitedSlot.shopId, [...new Set(shopIds)]),
+        inArray(visitedReservation.status, [...VISITED_RESERVATION_STATUSES]),
+      ),
+    );
+  for (const { customerId, shopId } of rows) {
+    const shops = visited.get(customerId);
+    if (shops) shops.add(shopId);
+    else visited.set(customerId, new Set([shopId]));
+  }
+  return visited;
 }
 
 /** 이 샵에 이력이 없으면 true(상세 화면, 결제 직전 재검증 W11). 트랜잭션 안에서 확인하려면 tx를 넘긴다 */

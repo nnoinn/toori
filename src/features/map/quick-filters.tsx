@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { X } from 'lucide-react';
 import { cn } from 'cn';
 
@@ -9,11 +8,14 @@ import { SHOP_CATEGORIES, type ShopCategory } from '@/server/policy';
 import {
   applyFiltersToSearch,
   type HomeFilters,
+  parseFilters,
   QUICK_MIN_DISCOUNT,
+  searchToParams,
   selectCategory,
   setPriceRange,
   toggleQuickDiscount,
 } from './filters';
+import { useListSearch } from './list-search';
 import { ANY_PRICE, priceRangeLabel } from './price-range';
 
 /**
@@ -21,17 +23,13 @@ import { ANY_PRICE, priceRangeLabel } from './price-range';
  * 업종(전체·미용실·네일·속눈썹)과 "30% 이상"을 바로 고른다. 고른 값은 [필터]와 같은 주소창 값이라 서로 이어진다.
  * [필터]에서 가격을 적었으면 "2만~5만 원"처럼 보여 주고, 누르면 가격만 지운다(C-206, 12/19 회의)
  */
-export function QuickFilters({ filters }: { filters: HomeFilters }) {
-  const router = useRouter();
+export function QuickFilters() {
+  const { search, change } = useListSearch();
+  const filters = parseFilters(searchToParams(search));
   const price = priceRangeLabel(filters.price);
 
   function apply(next: HomeFilters) {
-    const query = applyFiltersToSearch(
-      new URLSearchParams(window.location.search),
-      next,
-    ).toString();
-    const path = window.location.pathname;
-    router.replace(query ? `${path}?${query}` : path, { scroll: false });
+    change(applyFiltersToSearch(new URLSearchParams(search), next));
   }
 
   const categories: { key: ShopCategory | null; label: string }[] = [

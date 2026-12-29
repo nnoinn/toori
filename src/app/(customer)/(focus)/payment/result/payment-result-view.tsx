@@ -17,7 +17,7 @@ import type { ConfirmedReservation } from '@/server/payments/types';
 import { type CompletedReservation, loadCompletedReservation } from './actions';
 import { CompletedReservationDetails } from './completed-reservation';
 import { ReservationAlerts } from './reservation-alerts';
-import { canRecheck, CONFIRM_FAILED, failureAction, reopenedResultPath } from './result-rules';
+import { canRecheck, confirmFailure, failureAction, reopenedResultPath } from './result-rules';
 
 type ResultState =
   | { kind: 'loading' }
@@ -28,7 +28,7 @@ type ResultState =
  * 결제 결과 (J11, C-403·C-405·C-406). 열리면 confirmPayment를 한 번 불러 예약을 확정한다(새로고침해도 같은 결과).
  * 성공: 예약 완료(C-405). 예약번호, 예약 시간·샵 위치·환불 규정 요약, 예약 상세(/reservations/…) 연결(10/28 결정: 매물 상세가 아니라 예약 상세로).
  * 결과 주소를 나중에 다시 열었는데 그 사이 취소됐거나 이용을 마친 예약이면 예약 상세로 보낸다(#1012 40번, CompletedResult).
- * 아직 모름(결제사 처리 중 등, #155): '다시 확인'으로 다시 부른다.
+ * 아직 모름(결제사 처리 중 등, #155): '다시 확인'으로 다시 부른다. 전체 점검에 막혔으면 가운데에 점검 문구가 보인다(#1159).
  * 실패: 결제창을 닫았고 홀딩이 남았으면 예약 확인으로 돌아가 다시 결제(D12), 자동 취소면 환불 안내.
  */
 export function PaymentResultView({
@@ -68,8 +68,8 @@ export function PaymentResultView({
           return null;
         }
         return { kind: 'failed', error: result.error };
-      } catch {
-        return { kind: 'failed', error: CONFIRM_FAILED };
+      } catch (caught) {
+        return { kind: 'failed', error: confirmFailure(caught) };
       }
     },
     [code, message, router],

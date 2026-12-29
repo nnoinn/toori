@@ -5,7 +5,12 @@ import { afterAll, expect, it } from 'vitest';
 
 import { adminActions, menuPriceChanges, menus, slots } from '@/db/schema';
 
-import { createTestShop, createTestUser, testSlot } from '../../../../../tests/db/fixtures';
+import {
+  createTestShop,
+  createTestUser,
+  type TestShop,
+  testSlot,
+} from '../../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../../tests/db/test-db';
 import { ADMIN_PAGE_SIZE } from '../../lookup';
 import { selectPriceRaisePage } from './queries';
@@ -63,7 +68,7 @@ describeDb('정가 확인 목록 쪽 (실제 DB)', () => {
 
       const pages = [await selectPriceRaisePage(tx, NOW)];
       while (pages.length < pages[0].pageCount) {
-        pages.push(await selectPriceRaisePage(tx, NOW, pages.length + 1));
+        pages.push(await selectPriceRaisePage(tx, NOW, { page: pages.length + 1 }));
       }
       const rows = pages.flatMap((page) => page.rows);
       const mine = rows.map((row) => row.menuId).filter((id) => ids.includes(id));
@@ -80,7 +85,81 @@ describeDb('정가 확인 목록 쪽 (실제 DB)', () => {
       });
       expect(pages[1].rows).toHaveLength(ADMIN_PAGE_SIZE);
       // 없는 쪽을 달라고 하면 마지막 쪽이다
-      expect(await selectPriceRaisePage(tx, NOW, pageCount + 1)).toEqual(pages.at(-1));
+      expect(await selectPriceRaisePage(tx, NOW, { page: pageCount + 1 })).toEqual(pages.at(-1));
+    });
+  });
+
+  it('지역으로 거르면 그 시·군·구의 샵만 주고 두 전체 수도 그 지역만 센다. [매물 올린 때]의 순서를 바꿔도 확인하지 않은 것이 먼저다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const danwon = await createTestShop(tx, { status: 'approved' });
+      const sangnok = await createTestShop(tx, {
+        status: 'approved',
+        sigungu: '안산시 상록구',
+        sigunguCode: '41271',
+      });
+      /** 4일 전에 정가를 올리고 days일 전에 매물을 올린 메뉴 */
+      const raise = async (shop: TestShop, days: number) => {
+        const [menu] = await tx
+          .insert(menus)
+          .values({
+            shopId: shop.shopId,
+            serviceType: 'cut',
+            name: `${days}일 전 매물`,
+            listPrice: 40000,
+            durationMinutes: 60,
+            sortOrder: 1,
+          })
+          .returning({ id: menus.id });
+        const prices = { previousListPrice: 30000, listPrice: 40000 };
+        await tx
+          .insert(menuPriceChanges)
+          .values({ menuId: menu.id, ...prices, createdAt: daysAgo(4) });
+        const times = { createdAt: daysAgo(days), updatedAt: daysAgo(days) };
+        await tx.insert(slots).values(
+          testSlot({ ...shop, menuId: menu.id }, '10:00', '11:00', {
+            listPrice: 40000,
+            salePrice: 28000,
+            ...times,
+          }),
+        );
+        return menu.id;
+      };
+      const ids = {
+        a: await raise(danwon, 3),
+        b: await raise(sangnok, 2),
+        c: await raise(danwon, 1),
+        // 확인한 메뉴
+        d: await raise(danwon, 2.5),
+      };
+      await tx.insert(adminActions).values({
+        adminId: await createTestUser(tx),
+        action: 'menu.price_raise_check',
+        targetType: 'menu',
+        targetId: ids.d,
+        createdAt: daysAgo(0.5),
+      });
+      const read = async (input: Parameters<typeof selectPriceRaisePage>[2] = {}) => {
+        const pages = [await selectPriceRaisePage(tx, NOW, input)];
+        while (pages.length < pages[0].pageCount) {
+          pages.push(await selectPriceRaisePage(tx, NOW, { ...input, page: pages.length + 1 }));
+        }
+        const rows = pages.flatMap((page) => page.rows);
+        expect(pages[0]).toMatchObject({
+          total: rows.length,
+          unchecked: rows.filter((row) => row.needsCheck).length,
+        });
+        return rows
+          .map((row) => Object.entries(ids).find(([, id]) => id === row.menuId)?.[0])
+          .join('');
+      };
+      const oldest = { column: 'listed', direction: 'asc' } as const;
+
+      expect(await read()).toBe('cbad');
+      expect(await read({ sort: { column: 'listed', direction: 'desc' } })).toBe('cbad');
+      expect(await read({ sort: oldest })).toBe('abcd');
+      expect(await read({ region: '41273' })).toBe('cad');
+      expect(await read({ region: '41273', sort: oldest })).toBe('acd');
+      expect(await read({ region: '41271' })).toBe('b');
     });
   });
 });
