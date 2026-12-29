@@ -326,7 +326,7 @@ describeDb('매니저의 매장 설정 (S-415, 실제 DB)', () => {
       const { shopId } = shop;
       signIn(shop.createdBy, 'owner');
       const opened = await openedOf(tx, shopId);
-      const nail = { ...opened, category: 'nail_lash' };
+      const nail = { ...PROFILE, category: 'nail_lash' };
       const options = { opened, confirmCategoryChange: true };
       geocoding.meanwhile = async () => {
         expect(await saveShopProfile(shopId, nail, options)).toMatchObject({
