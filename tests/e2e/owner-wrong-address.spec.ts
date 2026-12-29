@@ -42,63 +42,69 @@ test.afterEach(async () => {
   });
 });
 
-test('매물 수정·재등록, 예약 상세, 문의, 공지의 주소에 틀린 번호나 다른 샵의 번호를 넣으면 찾을 수 없다는 안내와 돌아갈 버튼만 보인다', async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  await signInAs(context, OWNER, baseURL!);
-  const [slot, reservation, inquiry, noticeId] = [
-    await otherShopSlot(),
-    await otherShopReservation(),
-    await insertOtherInquiry(),
-    await insertCustomerNotice(),
-  ];
+test.beforeEach(({ context, baseURL }) => signInAs(context, OWNER, baseURL!));
 
+test('매물 수정 주소에 틀린 번호나 다른 샵 매물의 번호를 넣으면 찾을 수 없다는 안내와 돌아갈 버튼만 보인다', async ({
+  page,
+}) => {
   await expectNotFound(page, {
     path: (id) => `/owner/slots/${id}/edit`,
-    ...slot,
+    ...(await otherShopSlot()),
     message: '매물을 찾을 수 없어요',
     back: DASHBOARD,
   });
+});
+
+test('재등록 주소에 틀린 번호나 다른 샵 매물의 번호를 넣으면 찾을 수 없다는 안내와 돌아갈 버튼만 보인다', async ({
+  page,
+}) => {
   await expectNotFound(page, {
     path: (id) => `/owner/slots/${id}/relist`,
-    ...slot,
+    ...(await otherShopSlot()),
     message: '매물을 찾을 수 없어요',
     back: DASHBOARD,
   });
+});
+
+test('예약 상세 주소에 틀린 번호나 다른 샵 예약의 번호를 넣으면 찾을 수 없다는 안내와 돌아갈 버튼만 보이고, 손님 이름은 보이지 않는다', async ({
+  page,
+}) => {
   await expectNotFound(page, {
     path: (id) => `/owner/reservations/${id}`,
-    ...reservation,
+    ...(await otherShopReservation()),
     message: '예약을 찾을 수 없어요',
     back: DASHBOARD,
   });
+});
+
+test('문의 주소에 틀린 번호나 다른 샵 문의의 번호를 넣으면 찾을 수 없다는 안내와 돌아갈 버튼만 보이고, 문의 내용은 보이지 않는다', async ({
+  page,
+}) => {
   await expectNotFound(page, {
     path: (id) => `/owner/inquiries/${id}`,
-    ...inquiry,
+    ...(await insertOtherInquiry()),
     message: '문의를 찾을 수 없어요',
     back: { name: '문의하기로', href: '/owner/inquiries' },
   });
+});
+
+test('공지 주소에 틀린 번호나 고객에게만 보이는 공지의 번호를 넣으면 찾을 수 없다는 안내와 돌아갈 버튼만 보인다', async ({
+  page,
+}) => {
   await expectNotFound(page, {
     path: (id) => `/owner/notices/${id}`,
-    id: noticeId,
-    secret: NOTICE_TITLE,
+    ...(await insertCustomerNotice()),
     message: '공지를 찾을 수 없어요',
     back: { name: '알림함으로', href: '/owner/notifications' },
   });
 });
 
-test('초대 받기의 주소가 잘리거나 취소한 링크면 쓸 수 없다는 안내와 돌아갈 버튼만 보이고, 샵 이름은 보이지 않는다', async ({
+test('초대 받기 주소가 잘리거나 취소한 링크면 쓸 수 없다는 안내와 돌아갈 버튼만 보이고, 샵 이름은 보이지 않는다', async ({
   page,
-  context,
-  baseURL,
 }) => {
-  await signInAs(context, OWNER, baseURL!);
-  const { token, shopName } = await insertCanceledInvite();
   await expectNotFound(page, {
     path: (id) => `/owner/invite/${id}`,
-    id: token,
-    secret: shopName,
+    ...(await insertCanceledInvite()),
     message: '이 링크는 쓸 수 없어요. 원장님께 새 링크를 받아 주세요',
     back: { name: '첫 화면으로', href: '/' },
   });
@@ -160,7 +166,7 @@ async function insertOtherInquiry() {
 }
 
 /** 고객에게만 보이는 공지. 띠는 이미 끝난 것으로 넣어 다른 화면에 뜨지 않게 한다 */
-async function insertCustomerNotice(): Promise<string> {
+async function insertCustomerNotice() {
   const [{ id }] = await withDb(
     (sql) => sql<{ id: string }[]>`
       insert into notices (title, body, audience, banner_ends_at, created_by)
@@ -169,7 +175,7 @@ async function insertCustomerNotice(): Promise<string> {
       returning id`,
   );
   inserted.notice = id;
-  return id;
+  return { id, secret: NOTICE_TITLE };
 }
 
 /** 다른 샵이 만들었다가 취소한 매니저 초대 링크 */
@@ -187,5 +193,5 @@ async function insertCanceledInvite() {
     return shop.name;
   });
   inserted.inviteHash = tokenHash;
-  return { token, shopName };
+  return { id: token, secret: shopName };
 }
