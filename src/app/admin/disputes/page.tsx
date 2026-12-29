@@ -16,6 +16,7 @@ import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 
 import { CaseHeader } from '../cases/case-header';
+import { caseStatusBadge } from '../cases/format';
 import { selectShopRegions } from '../filter-condition';
 import { DateRangeFields, FilterForm, RegionField, SelectField } from '../filter-form';
 import { SearchField } from '../search-form';
@@ -195,7 +196,7 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
                     <td className={CELL}>{DISPUTE_TYPE_LABELS[row.type]}</td>
                     <td className={CELL}>{DISPUTE_CHANNEL_LABELS[row.channel]}</td>
                     <td className={CELL}>
-                      <Badge variant={row.status === 'open' ? 'default' : 'secondary'}>
+                      <Badge variant={caseStatusBadge(row.status === 'open')}>
                         {labelDisputeStatus(row.status, row.outcome)}
                       </Badge>
                     </td>

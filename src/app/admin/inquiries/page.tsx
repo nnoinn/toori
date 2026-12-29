@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { Badge } from '@/components/ui/badge';
 import { Pagination } from '@/components/ui/pagination';
 import { formatReservationCode } from '@/components/ui/reservation-code';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -16,6 +17,7 @@ import { ensureAdminPage } from '@/server/auth';
 import { INQUIRY_CATEGORY_LABELS, INQUIRY_STATUS_LABELS } from '@/server/inquiries/rules';
 
 import { CaseHeader } from '../cases/case-header';
+import { caseStatusBadge } from '../cases/format';
 import { DateRangeFields, FilterForm, SelectField } from '../filter-form';
 import { toListSort } from '../list-sort';
 import { SearchField } from '../search-form';
@@ -280,9 +282,9 @@ function InquiriesTable({
                 )}
               </td>
               <td className={cn(CELL, 'whitespace-nowrap')}>
-                <span className={cn(row.status === 'open' && 'font-medium text-destructive')}>
+                <Badge variant={caseStatusBadge(row.status === 'open')}>
                   {INQUIRY_STATUS_LABELS[row.status]}
-                </span>
+                </Badge>
                 {row.answeredAt ? (
                   <p className="text-xs text-muted-foreground">
                     {formatKstDateTime(row.answeredAt)}
