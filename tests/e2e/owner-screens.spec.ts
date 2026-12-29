@@ -30,9 +30,12 @@ const INQUIRY = 'E2E 화면 열기 문의';
 const INVITE_TOKEN = randomBytes(32).toString('base64url');
 
 const HOUR_MS = 60 * 60 * 1000;
-/** 화면은 열렸지만 보려던 것이 없거나 막힌 것 */
+/**
+ * 화면은 열렸지만 보려던 것이 없거나 막힌 것.
+ * E2E에는 카카오 지도 키가 없어서 샵 정보의 "지도를 불러오지 못했어요"는 늘 나온다. 그것만 뺀다
+ */
 const NOT_SHOWN =
-  /찾을 수 없어요|접근 권한이 없어요|문제가 생겼어요|불러오지 못했어요|고치거나 마감할 수 없어요|재등록할 수 없어요/;
+  /찾을 수 없어요|접근 권한이 없어요|문제가 생겼어요|(?<!지도를 )불러오지 못했어요|고치거나 마감할 수 없어요|재등록할 수 없어요/;
 
 type Ids = Record<'scheduled' | 'cancelled' | 'reservation' | 'notice' | 'inquiry', string>;
 /** 화면을 열 계정. withdrawn은 noshop-c를 탈퇴한 것으로 바꾼 뒤 */
@@ -97,14 +100,16 @@ test.afterEach(cleanUp);
 
 /** 원장님 A 샵에 상세 화면을 열 매물·문의·공지를 넣고, 샵 L의 매니저 초대 링크를 만든다 */
 async function insertSamples(): Promise<Ids> {
-  // 언제 돌려도 영업시간 안이고 14일 안인 시각(5일 뒤부터 처음 여는 날 오전 11시, 오후 3시)
+  // 언제 돌려도 영업시간 안이고 등록할 수 있는 14일 안인 날(5일 뒤부터 처음 여는 날).
+  // 이때 A 샵에는 날마다 11시·15시 시드 매물(150분까지)과 17시 30분 시간대가 있다. 재등록은 겹치면 막히고 같은 서비스는
+  // 같은 시각에 하나만 넣을 수 있어서, 취소된 매물(첫 메뉴, 60분)은 14시, 게시예정 매물(150분)은 10시로 비켜서 넣는다
   const day = firstOpenDateKey(5);
   const hoursUntil = (time: string) =>
     (new Date(`${day}T${time}:00+09:00`).getTime() - Date.now()) / HOUR_MS;
   // insertOwnSlots는 그 뒤 처음 오는 정각으로 올린다. 1분 앞을 넘겨 꼭 그 정각이 되게 한다
-  const [scheduled, cancelled] = await insertOwnSlots(OWNER_EMAIL, [
-    { name: SCHEDULED_SLOT, hoursLeft: hoursUntil('10:59') },
-    { name: CANCELLED_SLOT, hoursLeft: hoursUntil('14:59') },
+  const [cancelled, scheduled] = await insertOwnSlots(OWNER_EMAIL, [
+    { name: CANCELLED_SLOT, hoursLeft: hoursUntil('13:59') },
+    { name: SCHEDULED_SLOT, hoursLeft: hoursUntil('09:59') },
   ]);
   return withDb(async (sql) => {
     await sql`
@@ -162,8 +167,12 @@ async function problemsAs(page: Page, opener: Opener, ids: Ids): Promise<string[
     problems.push(...(await problemsOn(page, url)));
     const opened = new URL(page.url()).pathname;
     if (opened !== url) problems.push(`${url} → ${opened}로 넘어감`);
-    const message = page.getByText(NOT_SHOWN).first();
-    if (await message.isVisible()) problems.push(`${url} → ${await message.innerText()}`);
+    const message = page.getByText(NOT_SHOWN).filter({ visible: true });
+    if ((await message.count()) > 0) {
+      // 왜 막혔는지는 바로 아래 설명 줄에 있어서 같이 적는다
+      const text = await message.first().locator('..').innerText();
+      problems.push(`${url} → ${text.replace(/\s+/g, ' ')}`);
+    }
   }
   return problems;
 }
