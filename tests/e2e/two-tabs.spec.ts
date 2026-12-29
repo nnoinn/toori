@@ -99,14 +99,20 @@ test('한 탭에서 같은 사람이 고객으로 계속하면 열어 둔 다른
   await expect(heading).toBeVisible();
   await waitUntilWatching(page);
 
-  // 로그아웃하지 않고 로그인 화면에서 고객 쪽으로 바꾼다. 누른 탭은 이동이 끊기지 않는다(고객 계정이 없으면 고객 가입 화면)
+  // 로그아웃하지 않고 로그인 화면에서 고객 쪽으로 바꾼다(고객 계정이 없으면 고객 가입 화면)
   const other = await context.newPage();
   await other.goto('/login?mode=customer');
+  let reopened = 0;
+  other.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === other.mainFrame()) reopened += 1;
+  });
   await other.getByRole('button', { name: /^고객으로 (계속|시작)하기$/ }).click();
   await expect(other).not.toHaveURL(/\/login/);
 
   await expect(page).toHaveURL(/\/login\?mode=owner/);
   await expect(heading).toHaveCount(0);
+  // 쪽을 바꾼 탭은 새 화면을 이미 받았으므로 다시 열지 않는다
+  expect(reopened).toBe(0);
   await page.getByRole('button', { name: /^원장님으로 (계속|시작)하기$/ }).click();
   await expect(page).toHaveURL(/\/owner\/account$/);
   await expect(heading).toBeVisible();
