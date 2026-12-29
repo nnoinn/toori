@@ -76,7 +76,7 @@ test('정산 내역의 정산서와 거래 줄은 창이 좁아도 상태까지 
 async function seedPeriod(): Promise<{ from: string; to: string }> {
   return withDb(async (sql) => {
     const [period] = await sql<{ from: string; to: string }[]>`
-      select min(payout_date)::text as "from", max(payout_date)::text as "to"
+      select min(period_end)::text as "from", max(period_end)::text as "to"
       from settlements where shop_id = (${ownerShopId(sql, OWNER_EMAIL)})`;
     expect(period?.from, '원장님 A 샵의 시드 정산').toBeTruthy();
     return period;
