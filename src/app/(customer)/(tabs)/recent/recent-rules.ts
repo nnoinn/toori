@@ -4,6 +4,7 @@
 // 🟡 시작이 지난 매물은 빼고, 마감된 매물은 흐리게 보여 준다(빼고 흐리게 하는 판단은 서버 조회 actions.ts가 한다).
 // 한 시술 매물과 시간대 매물(#308)을 같이 남긴다. 시간대는 마감되면 상세가 열리지 않아서 목록에서도 뺀다.
 
+import { hasReserveBar } from '@/app/(customer)/reserve-bar';
 import { formatWon } from '@/lib/format';
 import { formatKst } from '@/lib/time';
 import { isUuid } from '@/lib/uuid';
@@ -67,7 +68,7 @@ export function inViewedOrder(
  * 지도는 아래 목록 시트와 겹쳐서 두지 않는다
  */
 export function showsRecentButton(pathname: string): boolean {
-  if (pathname.startsWith('/slots/') || pathname.startsWith('/windows/')) return false;
+  if (hasReserveBar(pathname)) return false;
   if (pathname === '/home/map' || pathname.startsWith('/home/map/')) return false;
   return true;
 }
