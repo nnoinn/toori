@@ -10,7 +10,7 @@ import {
   signInAs,
   withDb,
 } from './support/seed';
-import { holdNextCall, isServerCall } from './support/server-calls';
+import { ASK_PATHS, holdNextCall, isAsk, isServerCall } from './support/server-calls';
 
 // [예약하기]의 답을 기다리는 동안 화면을 떠날 때(C-404, HOLD-21). 예전에는 답이 올 때까지 [뒤로]와 다른 링크가 모두 멈춰 있다가,
 // 답이 오면 예약 확인으로 넘어갔다. 요청을 붙잡아 두어 연결이 느린 때처럼 만들고, 떠난 뒤에 서버로 보낸다.
@@ -39,7 +39,7 @@ test('매물 상세: 답을 기다리는 동안에도 다른 링크로 바로 �
   await toShop(page);
 
   // 떠난 뒤에 연결이 끊겼다. 잡혔는지 몰라서 결제 중인 매물을 다시 묻고, 돌아오면 버튼이 풀려 있고 실패 안내는 없다
-  const asksAgain = page.waitForRequest(isServerCall);
+  const asksAgain = page.waitForRequest((request) => isAsk(request, ASK_PATHS.hold));
   await lost.cut();
   await asksAgain;
   await page.goBack();

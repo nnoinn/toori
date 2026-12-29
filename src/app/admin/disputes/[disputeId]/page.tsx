@@ -16,6 +16,7 @@ import { FALLBACK_ADMIN_NAME } from '@/server/admin/admin-profile';
 import { ensureAdminPage } from '@/server/auth';
 import { disputeDeadline, outcomeBlockReason } from '@/server/disputes/rules';
 
+import { caseStatusBadge } from '../../cases/format';
 import { labelReservation } from '../../lookup';
 import { AdminMissing } from '../../missing';
 import {
@@ -88,7 +89,7 @@ async function Detail({ params }: { params: Params }) {
             <CardTitle className="text-lg">
               {formatReservationCode(detail.reservationCode)}
             </CardTitle>
-            <Badge variant={open ? 'default' : 'secondary'}>
+            <Badge variant={caseStatusBadge(open)}>
               {labelDisputeStatus(detail.status, detail.outcome)}
             </Badge>
           </div>

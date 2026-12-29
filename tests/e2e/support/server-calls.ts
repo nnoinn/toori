@@ -68,10 +68,26 @@ export async function holdReservationDetails(page: Page) {
 }
 
 /**
- * 화면을 열면서 그 화면이 부르는 서버 함수의 답을 붙잡아 둔다(느린 인터넷). 첫 서버 함수가 나가면 돌아오고, 돌려준 함수를 부르면 답이 온다.
- * 서버 함수는 한 번에 하나씩 나가서 뒤에 누른 것은 차례를 기다린다. 첫 답이 오기 전에는 화면이 스스로 동작하기 시작하지 않고, 누른 순간에 시작한다
+ * 방금 가입한 손님처럼 안내 쿠키를 둔다(src/server/auth/consent-notice.ts의 CONSENT_NOTICE_COOKIE). 고객 화면 틀은 열릴 때 저절로 묻는 것을
+ * 모두 주소로 묻지만(askServer, SHOW-56), 이 쿠키가 있으면 안내를 꺼내려고 서버 함수를 하나 부른다. 값에 맞는 사람이 없어서 안내는 뜨지 않는다
  */
-export async function openHoldingAnswers(page: Page, path: string): Promise<() => void> {
+export async function leaveConsentNotice(page: Page, baseURL: string): Promise<void> {
+  await page
+    .context()
+    .addCookies([{ name: 'marketing_consent_notice', value: 'e2e', url: baseURL }]);
+}
+
+/**
+ * 고객 화면을 열면서 그 화면이 부르는 서버 함수의 답을 붙잡아 둔다(느린 인터넷). 첫 서버 함수가 나가면 돌아오고, 돌려준 함수를 부르면 답이 온다.
+ * 서버 함수는 한 번에 하나씩 나가서 뒤에 누른 것은 차례를 기다린다. 첫 답이 오기 전에는 화면이 스스로 동작하기 시작하지 않고, 누른 순간에 시작한다.
+ * 방금 가입한 손님의 화면으로 본다(leaveConsentNotice)
+ */
+export async function openHoldingAnswers(
+  page: Page,
+  path: string,
+  baseURL: string,
+): Promise<() => void> {
+  await leaveConsentNotice(page, baseURL);
   let answer: () => void = () => {};
   const answered = new Promise<void>((resolve) => {
     answer = resolve;
@@ -151,6 +167,19 @@ export async function holdNextCall(page: Page, contains: string) {
 /** 화면이 서버 함수를 부르는 요청인지(Next.js는 next-action 머리글을 붙여 POST로 보낸다) */
 export function isServerCall(request: Request): boolean {
   return request.method() === 'POST' && 'next-action' in request.headers();
+}
+
+/** 화면이 저절로 묻는 네 주소(askServer, src/components/ui/ask-server.ts) */
+export const ASK_PATHS = {
+  hold: '/api/holds/mine',
+  newNotifications: '/api/notifications/new',
+  unreadCount: '/api/notifications/unread',
+  ratingPrompt: '/api/ratings/prompt',
+} as const;
+
+/** 화면이 그 주소로 묻는 요청인지 */
+export function isAsk(request: Request, path: string): boolean {
+  return new URL(request.url()).pathname === path;
 }
 
 /** 서버 함수 요청의 받는 값이 하나뿐이면 그 값. 아니면 undefined */

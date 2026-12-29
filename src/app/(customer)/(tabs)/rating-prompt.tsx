@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
 import { unstable_rethrow, usePathname } from 'next/navigation';
 
+import { type Answer, askServer } from '@/components/ui/ask-server';
 import {
   Dialog,
   DialogContent,
@@ -12,12 +13,7 @@ import {
 } from '@/components/ui/dialog';
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { NOTIFICATIONS_CHANGED_EVENT } from '@/server/notifications/inbox-types';
-import {
-  getRatingPrompt,
-  markRatingPromptShown,
-  type RatingPromptView,
-  submitRating,
-} from '@/server/ratings/actions';
+import { markRatingPromptShown, submitRating } from '@/server/ratings/actions';
 
 import {
   RATING_PROMPT_THANKS,
@@ -37,6 +33,7 @@ import { StarButtons } from './reservations/[reservationId]/star-buttons';
 /**
  * 끝날 즈음 별점 모달 (C-508 12/2 nnoinn, 연결 #23 #691). 고객 (tabs) 화면 틀에 하나 둔다(로그인·결제 같은 (focus) 화면에는 없다).
  * - 언제: 화면 틀이 열릴 때, 그리고 새 알림이 올 때(화면 안내가 새 알림을 찾으면 NOTIFICATIONS_CHANGED_EVENT) 서버에 묻는다(getRatingPrompt).
+ *   저절로 묻는 것이라 매물 목록이 기다리지 않게 주소로 묻는다(askServer).
  *   별점 묻는 알림이 갈 때 투리를 보고 있으면 그 알림과 같이 뜨고, 아니면 끝난 뒤 24시간 안에 투리를 열 때 뜬다
  * - 몇 번: 창을 열 때 바로 띄웠다고 남긴다(markRatingPromptShown). 예약마다 한 번이고, 닫으면 내 예약 상세에서 7일 안에 남긴다
  * - 그 예약의 상세 화면을 보고 있으면 띄우지 않는다(같은 별점 칸이 있다)
@@ -44,7 +41,7 @@ import { StarButtons } from './reservations/[reservationId]/star-buttons';
  */
 export function RatingPrompt() {
   const pathname = usePathname();
-  const [prompt, setPrompt] = useState<RatingPromptView | null>(null);
+  const [prompt, setPrompt] = useState<Answer<'/api/ratings/prompt'>>(null);
   const [open, setOpen] = useState(false);
   const [score, setScore] = useState<number | null>(null);
   const [thanks, setThanks] = useState(false);
@@ -68,7 +65,7 @@ export function RatingPrompt() {
       if (asking || openRef.current) return;
       asking = true;
       try {
-        const next = await getRatingPrompt();
+        const next = await askServer('/api/ratings/prompt');
         if (disposed || !next || openRef.current) return;
         if (skipsRatingPrompt(pathRef.current, next.reservationId)) return;
         openRef.current = true;
@@ -173,7 +170,7 @@ export function RatingPrompt() {
           </p>
         ) : null}
         <p className="text-center text-xs text-muted-foreground">
-          {ratingPromptLaterText(prompt.closesAt)} {RATING_PRIVACY_NOTE}
+          {ratingPromptLaterText(new Date(prompt.closesAt))} {RATING_PRIVACY_NOTE}
         </p>
       </DialogContent>
     </Dialog>

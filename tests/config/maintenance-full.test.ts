@@ -26,6 +26,13 @@ const ROUTES: Record<string, OnFullMaintenance> = {
   '/api/auth/callback': '막힘',
   // 네이버 로그인 때 Supabase 서버가 부르고, 어느 계정으로 들어오는지 알 수 없다
   '/api/auth/naver/userinfo': '열림',
+  // 화면이 저절로 묻는 것(askServer). 막히면 보던 표시를 그대로 두고 다음 번에 다시 묻는다
+  '/api/holds/mine': '막힘',
+  '/api/holds/slot': '막힘',
+  '/api/holds/window': '막힘',
+  '/api/notifications/new': '막힘',
+  '/api/notifications/unread': '막힘',
+  '/api/ratings/prompt': '막힘',
   // PG 결제 결과는 점검 중에도 받는다
   '/api/webhooks/portone': '거치지 않음',
   // 예약 작업은 proxy가 막지 않고 작업이 스스로 쉰다

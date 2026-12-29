@@ -15,7 +15,7 @@ import { supabaseConfig } from './server';
 /** 이 시각까지는 로그인 서버가 답하지 않는다고 본다. 서버 한 대가 기억하는 값이라 서버마다 한 번씩은 5초를 기다린다 */
 let downUntil = 0;
 
-/** 화면을 여는 요청(다시 시도 포함)은 늘 5초, 로그인 서버가 방금 답하지 않았으면 버튼·알림 요청(POST)만 짧게 기다린다 */
+/** 화면을 여는 요청(다시 시도 포함)은 늘 5초, 로그인 서버가 방금 답하지 않았으면 서버 함수 요청(POST)만 짧게 기다린다 */
 function waitMs(request: NextRequest): number {
   const isAction = request.method === 'POST';
   return isAction && Date.now() < downUntil ? AUTH_DOWN_ACTION_TIMEOUT_MS : AUTH_TIMEOUT_MS;
