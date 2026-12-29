@@ -47,6 +47,7 @@ import { SlotPresetPicker } from './slot-preset-picker';
 import type { SlotPreset } from './slot-presets';
 import { seenMenu } from './seen-menu';
 import { SavedCard, type SavedSummary } from './slot-saved-card';
+import { CHOSEN_START_PASSED_MESSAGE, isStartPassedCode, mustRechooseStart } from './start-passed';
 import type { OpenedSlot } from './slot-edit';
 import { postedSuggestion, type SuggestionChip, toSuggestionChips } from './slot-suggestions';
 import {
@@ -56,6 +57,7 @@ import {
   startCandidates,
   type StartWindow,
 } from './slot-time';
+import { useMinuteNow } from './use-minute-now';
 import { WeeklySuggestPicker } from './weekly-suggest-picker';
 import type { SlotPreviewShop } from './slot-card-preview';
 import { SlotCardPreviewPanel } from './slot-card-preview-panel';
@@ -163,7 +165,7 @@ function SlotFormBody({
   onReload: () => void;
 }) {
   const refresh = useRefresh();
-  const now = useMemo(() => new Date(nowIso), [nowIso]);
+  const now = useMinuteNow(nowIso);
   const busyRanges = useMemo(
     () => busy.map((range) => ({ start: new Date(range.start), end: new Date(range.end) })),
     [busy],
@@ -226,6 +228,15 @@ function SlotFormBody({
     setStartIso(null);
     setStep(1);
     setMessage(CHOSEN_MENU_GONE_MESSAGE);
+  } else if (
+    // 화면을 열어 둔 사이 고른 시각이 시작 20분 안으로 들어왔다(SLOT-27). 저장하는 중이거나 다른 안내가 보이면 덮지 않고,
+    // 다시 누를 때 서버의 답으로 정한다("이미 올라간 매물이에요"가 지워지면 같은 매물을 다른 시각에 또 올릴 수 있다)
+    !saved &&
+    !pending &&
+    message === null &&
+    mustRechooseStart(startIso, now, edit?.startAt)
+  ) {
+    clearPassedStart();
   }
   const menu = menus.find((item) => item.id === menuId) ?? null;
   const start = startIso ? new Date(startIso) : null;
@@ -233,6 +244,13 @@ function SlotFormBody({
     menu && discountRate !== null
       ? previewSettlement({ listPrice: menu.listPrice, discountRate })
       : null;
+
+  /** 지난 시각만 비우고 ②에서 다시 고르게 한다. 메뉴와 할인율은 둔다. ①을 보고 있으면 그대로 둔다 */
+  function clearPassedStart() {
+    setStartIso(null);
+    setStep((current) => (current === 3 ? 2 : current));
+    setMessage(CHOSEN_START_PASSED_MESSAGE);
+  }
 
   /** ① 메뉴를 고른다. 메뉴가 바뀌면 소요 시간이 달라져서 고른 시각을 다시 고르게 한다 */
   function chooseMenu(id: string) {
@@ -279,6 +297,7 @@ function SlotFormBody({
         return;
       }
       if (!result.ok) {
+        if (isStartPassedCode(result.error.code)) return clearPassedStart();
         setMessage(result.error.message);
         // 다른 사람이 그 메뉴를 숨겼으면 지금 목록을 받는다. 받으면 ①이 열린다(SLOT-23)
         if (needsFreshMenus(result.error.code)) await refresh();
@@ -311,6 +330,7 @@ function SlotFormBody({
         return;
       }
       if (!result.ok) {
+        if (isStartPassedCode(result.error.code)) return clearPassedStart();
         setMessage(result.error.message);
         // 메뉴가 바뀌었거나 숨겨졌으면 지금 값을 받아 보여 준다. 받을 때까지 버튼이 잠겨서, 한 번 더 누르면 보이는 값으로 저장된다
         if (needsFreshMenus(result.error.code)) await refresh();
@@ -525,7 +545,7 @@ function SlotFormBody({
 }
 
 /**
- * 고른 시각이면 언제 고객에게 보이는지(S-205). 화면을 연 서버 시각으로 미리 알려 주고,
+ * 고른 시각이면 언제 고객에게 보이는지(S-205). 지금 시각(now, 1분마다 바뀐다)으로 미리 알려 주고,
  * 저장할 때는 서버가 그때 시각으로 다시 정한다(완료 카드는 서버가 돌려준 값을 쓴다).
  * 게시중 매물을 고칠 때는 48시간 안만 고르므로 늘 바로 보인다
  */

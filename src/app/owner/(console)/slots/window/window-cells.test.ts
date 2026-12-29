@@ -5,6 +5,7 @@ import { formatKstTime } from '@/lib/time';
 
 import {
   CELL_LOCK_LABELS,
+  cellKey,
   chosenOutsideHours,
   dayCells,
   daySpans,
@@ -16,6 +17,7 @@ import {
   selectedRanges,
   spanLabel,
   timetableSegments,
+  withoutPassedCells,
 } from './window-cells';
 
 const kst = (iso: string) => new Date(`${iso}+09:00`);
@@ -223,6 +225,39 @@ describe('시간을 고른 채 영업시간을 바꾸고 돌아왔을 때 (#1034
     const locked = dayCells(FRIDAY, opensAt('10:00'), now, busy);
     expect(chosenOutsideHours(locked, chosen)).toBe(false);
     expect(labels(locked)).toEqual(['13:00~14:00']);
+  });
+});
+
+describe('시간표를 열어 둔 사이 고른 시간이 지났을 때 (SLOT-27, #1034 101번)', () => {
+  const at = (time: string) => dayCells(THURSDAY, hours, kst(`2026-11-12T${time}`), []);
+  // 10:30~12:00을 고른다
+  const chosen = new Set(
+    at('10:05:00')
+      .slice(1, 4)
+      .map((cell) => cellKey(cell)),
+  );
+  const rest = (time: string) => {
+    const kept = withoutPassedCells(at(time), chosen);
+    return kept && rangesSummary(selectedRanges(at(time), kept));
+  };
+
+  it('고른 칸이 시작 20분 안으로 들어오면 그 칸만 빼고 나머지는 둔다', () => {
+    expect(rest('10:09:59')).toBeNull();
+    expect(rest('10:10:00')).toBe('11:00~12:00 (총 1시간)');
+    expect(rest('10:45:00')).toBe('11:30~12:00 (총 30분)');
+  });
+
+  it('고른 칸이 모두 지나면 하나도 남기지 않는다', () => {
+    expect(withoutPassedCells(at('13:00:00'), chosen)).toEqual(new Set());
+  });
+
+  it('고르지 않은 칸이 지났거나 고른 칸이 다른 매물로 잠겼으면 그대로 둔다', () => {
+    const later = new Set([...chosen].slice(1));
+    expect(withoutPassedCells(at('10:10:00'), later)).toBeNull();
+    const busy = [{ start: kst('2026-11-12T11:00:00'), end: kst('2026-11-12T11:30:00') }];
+    const locked = dayCells(THURSDAY, hours, kst('2026-11-12T10:05:00'), busy);
+    expect(withoutPassedCells(locked, chosen)).toBeNull();
+    expect(withoutPassedCells([], new Set())).toBeNull();
   });
 });
 
