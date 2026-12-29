@@ -333,10 +333,21 @@ describeDb('매니저의 매장 설정 (S-415, 실제 DB)', () => {
           ok: true,
           data: { resetMenus: 1 },
         });
+        // 먼저 온 저장이 끝나자마자 새 업종의 메뉴를 올렸다
+        await tx.insert(menus).values({
+          shopId,
+          serviceType: 'gel_nail',
+          name: '새로 올린 젤네일',
+          listPrice: 30_000,
+          durationMinutes: 60,
+          sortOrder: 1,
+        });
       };
       expect(
         await saveShopProfile(shopId, { ...nail, roadAddress: NEW_ADDRESS }, options),
       ).toMatchObject({ ok: true, data: { resetMenus: 0, saved: { category: 'nail_lash' } } });
+      const added = (await menusOf(tx, shopId)).find((menu) => menu.name === '새로 올린 젤네일');
+      expect(added).toMatchObject({ hiddenAt: null });
     });
   });
 
