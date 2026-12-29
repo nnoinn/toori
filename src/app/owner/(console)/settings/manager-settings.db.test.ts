@@ -47,6 +47,9 @@ vi.mock('next/cache', async (importOriginal) => ({
   refresh: () => {},
 }));
 
+// 업종을 바꾸면 예약하는 입점 심사는 settings/shop/actions.db.test.ts가 본다
+vi.mock('@/server/shops/ai-review', () => ({ scheduleShopReview: () => {} }));
+
 /** 메뉴판 사진 읽기에 넘어간 원장님 id. 진짜 AI는 부르지 않는다 */
 const photoReads = vi.hoisted(() => [] as string[]);
 vi.mock('./menu/menu-photo-reader', () => ({

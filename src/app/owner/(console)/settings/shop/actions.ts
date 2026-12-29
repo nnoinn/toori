@@ -15,6 +15,8 @@ import { type GeocodeCandidate, geocodeAddress } from '@/features/map/geocode';
 import { getRequestNow } from '@/lib/request-time';
 import { fail, ok, type Result, type ResultError } from '@/lib/result';
 import { requireShopManager, requireShopOwner } from '@/server/auth';
+import { reviewAgainForCategory } from '@/server/shops';
+import { scheduleShopReview } from '@/server/shops/ai-review';
 
 import { EDITED_BY_OTHER } from '../../edited-by-other';
 import {
@@ -83,6 +85,8 @@ export type SaveShopProfileResponse =
         closedSlots: number;
         closedWindows: number;
         skipped: number;
+        /** 업종을 바꿔서 입점 심사를 다시 받는지 */
+        reviewAgain: boolean;
         /** 저장한 뒤의 샵 정보. 그사이 다른 사람이 바꾼 칸도 화면에 보이게 한다 */
         saved: ShopProfileInput;
       };
@@ -107,7 +111,8 @@ export async function getCategoryChangeImpact(
  * 주소가 바뀌었을 때만 좌표·지역을 다시 만든다.
  * 매니저가 업종을 바꿔 보내면 OWNER_ONLY로 막고 아무것도 저장하지 않는다(MEMBER-22).
  * 업종이 바뀌었으면 confirmCategoryChange가 true일 때만 저장한다. 막는 매물이 있으면 ACTIVE_SLOTS로 거절하고,
- * 없으면 메뉴를 초기화하고 같이 저장한다.
+ * 없으면 메뉴를 초기화하고 같이 저장한다. 이때 승인됐거나 승인을 기다리는 샵은 승인 대기로 두고 새 업종으로 입점 심사를
+ * 다시 한다(AIREVIEW-13). 심사는 저장이 끝난 뒤 예약한다.
  * 영업시간을 바꿔서 영업시간 밖이 되는 매물이 있으면 confirmHoursClose(확인 창에서 본 마감할 매물 id)가 그 매물을 모두 담을 때만
  * 마감하고 저장한다. 아니면 HOURS_CHANGE_NOT_CONFIRMED로 지금 목록을 돌려준다
  */
@@ -193,6 +198,7 @@ export async function saveShopProfile(
   // 실패하면 tx.rollback()으로 메뉴 초기화·매물 마감까지 모두 되돌리고, 이유는 failure에 남긴다
   let failure = null as SaveShopProfileError | null;
   let changed = { resetMenus: 0, closedSlots: 0, closedWindows: 0, skipped: 0 };
+  let reviewAgain = false;
   let saved = latestInput;
   const mineToSave = location ? { ...mine, roadAddress: location.roadAddress } : mine;
   try {
@@ -231,6 +237,10 @@ export async function saveShopProfile(
           return;
         }
         changed = { ...changed, resetMenus: reset.resetMenus };
+        reviewAgain = await reviewAgainForCategory(tx, auth.data, {
+          from: locked.category,
+          to: values.category,
+        });
       }
       // 업종은 위에서 메뉴까지 초기화했을 때만 적는다
       const written = fields.filter((field) => field !== 'category' || changesCategory);
@@ -243,6 +253,7 @@ export async function saveShopProfile(
   }
   if (failure) return { ok: false, error: failure };
 
+  if (reviewAgain) scheduleShopReview(shopId);
   refresh();
-  return { ok: true, data: { ...changed, saved } };
+  return { ok: true, data: { ...changed, reviewAgain, saved } };
 }

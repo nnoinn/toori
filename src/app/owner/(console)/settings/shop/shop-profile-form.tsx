@@ -26,10 +26,12 @@ import { PhoneInput } from '@/components/ui/phone-input';
 import { Textarea } from '@/components/ui/textarea';
 import type { GeocodeCandidate } from '@/features/map/geocode';
 import { categoryLabel, SHOP_CATEGORIES } from '@/server/policy/catalog';
+import type { ShopReviewStatus } from '@/server/shops';
 
 import { fieldA11y, FormField } from '../../../form-field';
 import { withDirectionParticle } from '../../../korean';
 import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
+import { categoryChangedMessage, categoryChangeNotices } from '../../category-review-text';
 import { ChoiceChips } from '../../choice-chips';
 import { getCategoryChangeImpact, saveShopProfile } from './actions';
 import { AddressSearchButton } from './address-search-button';
@@ -75,6 +77,7 @@ export function ShopProfileForm({
   initial,
   preview,
   canChangeCategory,
+  reviewStatus,
 }: {
   shopId: string;
   initial: ShopProfileInput;
@@ -82,6 +85,8 @@ export function ShopProfileForm({
   preview: { base: ShopPreviewBase; serverNow: string };
   /** 업종은 원장님만 바꾼다(S-415). 매니저면 누를 수 없게 하고 까닭을 보여 준다 */
   canChangeCategory: boolean;
+  /** 샵의 입점 상태. 업종 확인 창에서 다시 심사를 알릴지 정한다(AIREVIEW-13) */
+  reviewStatus: ShopReviewStatus['status'];
 }) {
   const [form, setForm] = useState(initial);
   const [errors, setErrors] = useState<ShopProfileFieldErrors>({});
@@ -188,9 +193,7 @@ export function ShopProfileForm({
         const { saved } = result.data;
         setForm((prev) => mergeShopInfo(next, saved, prev));
         setOpened(saved);
-        const base = confirmCategoryChange
-          ? `업종을 바꿨어요.${result.data.resetMenus > 0 ? ` 메뉴 ${result.data.resetMenus}개를 초기화했어요.` : ''} 새 업종에 맞는 메뉴를 등록해 주세요`
-          : '저장했어요';
+        const base = confirmCategoryChange ? categoryChangedMessage(result.data) : '저장했어요';
         const closed = hoursClosedMessage(result.data);
         setStatus({
           kind: 'saved',
@@ -428,6 +431,7 @@ export function ShopProfileForm({
         <CategoryChangeDialog
           state={confirm}
           nextCategoryLabel={categoryLabel(form.category)}
+          notices={categoryChangeNotices(reviewStatus)}
           pending={pending}
           onCancel={() => setConfirm(null)}
           onConfirmStep1={confirmStep1}
@@ -473,6 +477,7 @@ function hoursClosedMessage(data: { closedSlots: number; closedWindows: number; 
 export function CategoryChangeDialog({
   state,
   nextCategoryLabel,
+  notices,
   pending,
   onCancel,
   onConfirmStep1,
@@ -480,6 +485,8 @@ export function CategoryChangeDialog({
 }: {
   state: ConfirmState;
   nextCategoryLabel: string;
+  /** 1단계에서 알릴 줄(categoryChangeNotices). 메뉴가 없으면 2단계 없이 저장되므로 1단계에 모두 적는다 */
+  notices: string[];
   pending: boolean;
   onCancel: () => void;
   onConfirmStep1: () => void;
@@ -510,6 +517,11 @@ export function CategoryChangeDialog({
             <DialogDescription>
               업종을 {withDirectionParticle(nextCategoryLabel)} 바꿔요.
             </DialogDescription>
+            <ul className="list-disc pt-2 pl-5 text-left text-sm">
+              {notices.map((notice) => (
+                <li key={notice}>{notice}</li>
+              ))}
+            </ul>
           </DialogHeader>
         )}
         <div className="flex justify-end gap-2">
