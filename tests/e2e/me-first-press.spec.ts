@@ -14,7 +14,7 @@ test('막 열린 내 정보에서 누른 버튼은 푸시 알림 안내에 밀�
   await page.addInitScript(() =>
     Object.defineProperty(navigator, 'userAgent', { get: () => 'iPhone' }),
   );
-  const answer = await openHoldingAnswers(page, '/me');
+  const answer = await openHoldingAnswers(page, '/me', baseURL!);
   // 크롬은 밀린 만큼 스크롤을 맞춰 주기도 한다. 맞춰 주지 않는 브라우저처럼 본다
   await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
 

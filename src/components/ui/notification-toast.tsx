@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Bell } from 'lucide-react';
 
-import { listMyNotificationsSince } from '@/server/notifications/inbox';
 import {
   type MyNotification,
   NOTIFICATIONS_CHANGED_EVENT,
@@ -12,6 +11,7 @@ import {
 } from '@/server/notifications/inbox-types';
 import { NOTIFICATION_CHECK_SECONDS, NOTIFICATION_TOAST_SECONDS } from '@/server/policy';
 
+import { askServer } from './ask-server';
 import {
   parseSeen,
   pickToastItems,
@@ -25,6 +25,7 @@ import { announceChecked } from './refresh-watch';
 // 화면 안내 (#371, 11/13 nnoinn). 고객·원장님 화면 틀이 한 번 둔다(예: 고객은 src/app/(customer)/layout.tsx).
 // 이미 본 알림 id는 이 탭에서만 기억한다(sessionStorage). 새로 고침해도 같은 알림이 다시 뜨지 않게 하려는 것이라 못 읽어도 동작한다.
 // 푸시 알림을 켠 기기는 서비스 워커(public/sw.js)가 푸시를 받자마자 열린 창에 모두 알려서 바로 묻는다(종 숫자와 화면 안내가 바로 바뀐다).
+// 저절로 묻는 것이라 매물 목록과 화면 옮기기가 기다리지 않게 주소로 묻는다(askServer, 3-1 공-9).
 // 지금 쓰고 있는 창은 그 알림을 띄웠으면 "띄웠다"고 답하고, 크롬 계열은 그때 기기 알림을 띄우지 않는다(두 번 뜨지 않게, #371)
 
 function seenKey(account: NotificationAccount) {
@@ -83,10 +84,10 @@ export function NotificationToaster({
     /** 새 알림을 묻고 화면 안내를 띄운다. 이번에 새로 띄운 알림(없으면 빈 목록), 묻지 못했으면 null */
     async function check(): Promise<MyNotification[] | null> {
       try {
-        const result = await listMyNotificationsSince(
-          since.current ?? new Date().toISOString(),
+        const result = await askServer('/api/notifications/new', {
+          since: since.current ?? new Date().toISOString(),
           account,
-        );
+        });
         if (disposed) return null;
         if (!result.ok) {
           stop();

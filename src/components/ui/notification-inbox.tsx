@@ -5,17 +5,14 @@ import Link from 'next/link';
 import { cn } from 'cn';
 
 import { maintenanceMessageOf } from '@/lib/maintenance-message';
-import {
-  countMyUnreadNotifications,
-  listMyNotifications,
-  markNotificationsRead,
-} from '@/server/notifications/inbox';
+import { listMyNotifications, markNotificationsRead } from '@/server/notifications/inbox';
 import {
   type MyNotification,
   NOTIFICATIONS_CHANGED_EVENT,
   type NotificationAccount,
 } from '@/server/notifications/inbox-types';
 
+import { askServer } from './ask-server';
 import { Button } from './button';
 import {
   appendInboxPage,
@@ -50,7 +47,7 @@ async function loadInbox(
   try {
     const [list, count] = await Promise.all([
       loadShownInbox((input) => listMyNotifications(input, account), shown),
-      countMyUnreadNotifications(account),
+      askServer('/api/notifications/unread', { account }),
     ]);
     if (!list.ok) return { kind: 'error', message: list.error.message };
     const unread =
