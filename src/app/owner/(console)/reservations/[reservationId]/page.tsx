@@ -42,7 +42,7 @@ export const metadata: Metadata = { title: '예약 상세' };
 type Params = Promise<{ reservationId: string }>;
 
 // 원장님 예약 상세 (O11, S-403). 주소: /owner/reservations/[reservationId]
-// 예약번호·예약자(이름·휴대폰, 닉네임은 샵에 주지 않는다 #375)·서비스·시간·결제 금액(판매가). 그 샵 원장님만 본다. PC 기준
+// 예약번호·예약자(이름·휴대폰, 닉네임은 샵에 주지 않는다 #375)·서비스·시간·결제 금액(판매가). 그 샵 사람만 본다(디자이너는 자기 예약만). PC 기준
 // 시작이 지났고 처리하지 않은 예약은 [방문 완료]·[노쇼](O14, S-405).
 // 예정 예약(시작 뒤 포함, 방문·노쇼 처리 전)은 [예약 취소] 카드(cancel-card.tsx). 그 창에서 원장님 사정으로 취소(S-409, 서비스 시작 전까지)와
 // 손님과 합의 후 취소(S-410)를 고른다.
@@ -67,19 +67,20 @@ async function ReservationContent({ params }: { params: Params }) {
   const { reservationId } = await params;
   const validId = isUuid(reservationId);
   // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다.
-  // 디자이너는 자기 디자이너의 예약만 연다. 원장님 사정 취소·합의 후 취소와 [다시 열기]는 원장님에게만 보인다(S-415 권한 표)
+  // 디자이너는 자기 디자이너의 예약만 연다. 원장님 사정 취소·합의 후 취소와 [다시 열기]는 원장님과 매니저에게만 보인다(S-415, MEMBER-23)
   const auth = await ensureMemberPage(validId ? `/owner/reservations/${reservationId}` : '/owner');
   const reservation = await selectOwnerReservation(getDb(), auth, reservationId);
   if (!reservation) return <NotFound />;
 
-  const isOwner = auth.role === 'owner';
+  // 취소 카드와 [다시 열기]를 보여 줄지는 여기서만 정한다. 서버 함수도 따로 막는다(requireManager)
+  const mayCancel = auth.role !== 'designer';
   const now = await getRequestNow();
   const view = reservationView(reservation, now);
   // 합의 후 취소 요청 상태(가장 최근 요청)와 요청할 수 있는지. 읽지 못하면 카드에 안내를 보여준다.
   // 결제 점검 문구는 돈이 움직이는 버튼(원장님 사정 취소·옵션을 빼는 방문 완료) 자리에 보여준다
   // 손님이 옵션을 고른 예약만 옵션 환불 신청이 있을 수 있다(S-111 ③). 읽지 못하면 카드를 두지 않는다(방문 완료 창이 다시 읽는다)
   const [agreedCancel, paymentPause, optionRefund] = await Promise.all([
-    isOwner ? getAgreedCancelStatus(reservation.id) : null,
+    mayCancel ? getAgreedCancelStatus(reservation.id) : null,
     getPaymentPauseLabel(),
     reservation.chosenOptions.length > 0 ? getOptionRefundRequest(reservation.id) : null,
   ]);
@@ -87,7 +88,7 @@ async function ReservationContent({ params }: { params: Params }) {
   const summary = visitSummary(reservation);
   // 원장님 사정으로 취소한 예약이면 시작 전까지 같이 마감된 매물을 다시 열 수 있다(S-110 [다시 열기], #787)
   const reopen =
-    isOwner && view === 'cancelled'
+    mayCancel && view === 'cancelled'
       ? await readSameTimeReopen(getDb(), {
           reservationId: reservation.id,
           shopId: auth.shopId,
@@ -146,7 +147,7 @@ async function ReservationContent({ params }: { params: Params }) {
         />
       ) : null}
 
-      {isOwner ? (
+      {mayCancel ? (
         <ReservationCancelCard
           reservationId={reservation.id}
           summary={summary}

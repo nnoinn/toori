@@ -3,7 +3,7 @@
 // 원장님 예약 상세의 방문 완료·노쇼 처리 (O14, S-405·S-406, 연결 #11·#130)와 합의 후 취소 요청 (S-410, 연결 #19, #301),
 // 원장님 사정 취소 뒤 같이 마감된 매물 [다시 열기] (S-110, 연결 21, #787).
 // 저장은 강규민 recordVisit·requestAgreedCancel·reopenSameTimeAfterOwnerFault가 한다(내 샵 예약인지, 지금 할 수 있는지를 서버가 다시 본다).
-// 여기서는 원장님인지 보고, 처리한 뒤 화면을 새로 고친다.
+// 여기서는 [다시 열기]를 원장님이나 매니저가 눌렀는지 보고(S-415, MEMBER-23), 처리한 뒤 화면을 새로 고친다.
 
 import { refresh } from 'next/cache';
 
@@ -11,7 +11,7 @@ import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { ok, type Result } from '@/lib/result';
 import { isUuid } from '@/lib/uuid';
-import { requireOwner } from '@/server/auth';
+import { requireManager } from '@/server/auth';
 import { requestAgreedCancel } from '@/server/refunds/agreed-cancel';
 import { respondOptionRefund } from '@/server/refunds/option-refund-request';
 import type { AnsweredOptionRefund } from '@/server/refunds/option-refund-request-types';
@@ -85,12 +85,12 @@ export type SameTimeReopenResult =
 
 /**
  * 원장님 사정으로 취소한 예약(내 샵의 것)의 [다시 열기] 상태. 취소를 마친 창이 다시 열지 물을지 정할 때 부른다.
- * 남의 샵 예약이나 모양이 틀린 id는 not_owner_fault다(있는지도 알려 주지 않는다)
+ * 원장님과 매니저만 부른다. 남의 샵 예약이나 모양이 틀린 id는 not_owner_fault다(있는지도 알려 주지 않는다)
  */
 export async function readOwnerFaultReopen(
   reservationId: string,
 ): Promise<Result<SameTimeReopenState>> {
-  const auth = await requireOwner();
+  const auth = await requireManager();
   if (!auth.ok) return auth;
   if (!isUuid(reservationId)) return ok({ status: 'not_owner_fault' });
   return ok(
@@ -104,13 +104,14 @@ export async function readOwnerFaultReopen(
 
 /**
  * 원장님 사정 취소 뒤 같이 마감된 매물을 다시 열고, 그 시간대에서 막아 둔 시간을 푼다(S-110, SAME-05·07).
- * 내 샵 예약이고 시작 전일 때 한 번만 연다(두 번 눌러도 한 번). 열었을 때만 샵 작업 기록(reservation.reopen)이 남는다(MEMBER-18).
+ * 원장님과 매니저가 한다. 내 샵 예약이고 시작 전일 때 한 번만 연다(두 번 눌러도 한 번).
+ * 열었을 때만 누가 했는지 샵 작업 기록(reservation.reopen)이 남는다(MEMBER-18).
  * 화면을 새로 받지는 않는다: 예약 상세 카드는 연 결과를 그 자리에 보여 주고, 취소를 마친 창은 연 뒤 예약 상세를 다시 받는다
  */
 export async function reopenOwnerFaultSameTime(
   reservationId: string,
 ): Promise<Result<SameTimeReopenResult>> {
-  const auth = await requireOwner();
+  const auth = await requireManager();
   if (!auth.ok) return auth;
   if (!isUuid(reservationId)) return ok({ status: 'not_owner_fault' });
   const shopId = auth.data.shopId;
@@ -120,7 +121,7 @@ export async function reopenOwnerFaultSameTime(
       const result = await reopenSameTimeAfterOwnerFault(tx, { reservationId, shopId, now });
       if (result.status === 'reopened') {
         const { slotCount, windowCount } = result;
-        await recordShopActions(tx, { ...auth.data, role: 'owner' }, [
+        await recordShopActions(tx, auth.data, [
           {
             action: 'reservation.reopen',
             targetId: reservationId,
