@@ -136,6 +136,8 @@ test('운영자가 입점 승인 목록을 업종과 지역으로 거르고, 탭
   // 3. 다른 업종을 고르면 나오지 않고, [거르기 지우기]를 누르면 검색어만 남아서 다시 나온다
   await category.selectOption(otherCategory);
   await show.click();
+  // [보기]는 화면을 새로 연다. 여는 사이에는 줄이 없으니 안내가 뜬 것을 먼저 본다
+  await expect(main.getByText(`'${shop.name}'에 맞는 샵이 없어요`)).toBeVisible();
   await expect(shopRow).toHaveCount(0);
   await main.getByRole('link', { name: '거르기 지우기' }).click();
   await expect(shopRow).toBeVisible();
