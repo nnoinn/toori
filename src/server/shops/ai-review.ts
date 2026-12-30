@@ -26,6 +26,7 @@ import {
   downloadBusinessDoc,
   replaceBusinessDoc,
 } from '@/server/storage/business-doc-file';
+import { DELETED_DOC_PREFIX } from '@/server/storage/paths';
 
 import { collectShopReviewIssues, type ShopReviewFacts } from './ai-review-rules';
 import { SHOP_REVIEW_AUTO_APPROVE } from '@/server/policy';
@@ -44,7 +45,7 @@ export type ShopAiReviewDeps = BusinessDocReviewDeps & {
   aiAvailable: () => boolean;
   downloadDoc: (path: string) => Promise<AiFile | null>;
   /** 등록증을 가린 사진으로 바꾸고 원본을 지운다. 새 파일을 올리지 못하면 false */
-  replaceDoc: (input: { shopId: string; path: string; file: AiFile }) => Promise<boolean>;
+  replaceDoc: (input: { shopId: string; path: string; file: AiFile }) => Promise<string | null>;
   /** 등록증 파일을 지우고 샵에는 '지움'으로 표시한다 */
   deleteDoc: (input: { shopId: string; path: string }) => Promise<void>;
   /** 아직 가리지 못한 등록증을 대기로 이어 둔다. 이 파일을 기다리는 줄이 없으면 false */
@@ -101,7 +102,7 @@ export type ShopAiReviewOutcome = ShopReviewResult | 'skipped';
 
 /**
  * 샵의 지금 신청을 한 번 심사한다. 승인 대기가 아니거나 이 신청을 이미 심사했으면 AI를 부르지 않는다.
- * AI를 기다리는 사이 운영자가 먼저 처리했거나 다시 신청했으면 줄은 남기되 자동 승인하지 않는다(saveShopReview)
+ * AI를 기다리는 사이 운영자가 먼저 처리했거나, 다시 신청했거나, 원장님이 신청 내용을 고쳤으면 줄은 남기되 자동 승인하지 않는다(saveShopReview)
  */
 export async function reviewShopApplication(
   deps: ShopAiReviewDeps,
@@ -110,7 +111,7 @@ export async function reviewShopApplication(
   const shop = await readShopForAiReview(deps.db, shopId);
   if (!shop || shop.status !== 'pending' || shop.reviewed) return 'skipped';
 
-  const { doc, residentNumber } = await readDoc(deps, shop);
+  const { doc, residentNumber, docPath } = await readDoc(deps, shop);
   const issues = collectShopReviewIssues({
     doc,
     residentNumber,
@@ -129,6 +130,7 @@ export async function reviewShopApplication(
       readValues: doc.ok ? doc.readValues : null,
       model: doc.ok ? doc.model : null,
       issues,
+      checked: { applied: shop.applied, businessDocPath: docPath },
       autoApprove: SHOP_REVIEW_AUTO_APPROVE,
     }),
   );
@@ -139,20 +141,22 @@ export async function reviewShopApplication(
 
 /**
  * 등록증을 내려받아 AI로 읽고, 주민등록번호 뒷자리가 보이면 가려 둔다. 키가 없거나 파일을 받지 못하면 AI 확인 실패(ai_failed).
- * 뒷자리를 확인하지 못했으면 대기를 이어 가고(waiting), 대기 줄이 없는 신청이면 예전처럼 한다(뒷자리가 보이는 원본만 지운다)
+ * 뒷자리를 확인하지 못했으면 대기를 이어 가고(waiting), 대기 줄이 없는 신청이면 예전처럼 한다(뒷자리가 보이는 원본만 지운다).
+ * docPath는 이 심사가 끝난 뒤 샵에 있어야 하는 등록증 경로다(가린 사진으로 바꿨으면 새 경로, 지웠으면 '지움' 표시).
+ * 저장할 때 샵의 경로가 이것과 다르면 원장님이 그사이 새 등록증을 올린 것이다
  */
 async function readDoc(
   deps: ShopAiReviewDeps,
   shop: ShopForAiReview,
-): Promise<Pick<ShopReviewFacts, 'doc' | 'residentNumber'>> {
+): Promise<Pick<ShopReviewFacts, 'doc' | 'residentNumber'> & { docPath: string | null }> {
   const failed = { ok: false, issue: { code: 'ai_failed' } } as const;
   const path = shop.businessDocPath;
-  if (!path) return { doc: failed, residentNumber: 'none' };
+  if (!path) return { doc: failed, residentNumber: 'none', docPath: null };
   const target = { shopId: shop.shopId, path };
   const file = deps.aiAvailable() ? await deps.downloadDoc(path) : null;
   if (!file) {
     const held = await deps.holdDoc({ ...target, reason: 'ai_unavailable' });
-    return { doc: failed, residentNumber: held ? 'waiting' : 'none' };
+    return { doc: failed, residentNumber: held ? 'waiting' : 'none', docPath: path };
   }
 
   const { read, residentNumber, replacement, wait } = await reviewBusinessDoc(deps, {
@@ -160,28 +164,29 @@ async function readDoc(
     file,
     applied: shop.applied,
   });
-  const replaced =
-    replacement !== null && (await replaceDoc(deps, { ...target, file: replacement }));
+  const newPath = replacement && (await replaceDoc(deps, { ...target, file: replacement }));
+  const replaced = newPath !== null;
+  const docPath = newPath ?? path;
   // 바꿀 사진이 있는데 올리지 못했으면 원본이 그대로라 이것도 나중에 다시 한다
   const reason = wait ?? (replacement !== null && !replaced ? 'ai_unavailable' : null);
   if (reason && (await deps.holdDoc({ ...target, reason }))) {
-    return { doc: read, residentNumber: 'waiting' };
+    return { doc: read, residentNumber: 'waiting', docPath };
   }
   // 뒷자리가 보이는 원본은 남기지 않는다. 가리지 못했거나, 가린 사진으로 바꾸지 못했으면 지운다
   const originalStays = residentNumber === 'failed' || (replacement !== null && !replaced);
   if (residentNumber !== 'none' && originalStays) {
     await deps.deleteDoc(target);
-    return { doc: read, residentNumber: 'failed' };
+    return { doc: read, residentNumber: 'failed', docPath: `${DELETED_DOC_PREFIX}${path}` };
   }
   await deps.clearWait(target);
-  return { doc: read, residentNumber };
+  return { doc: read, residentNumber, docPath };
 }
 
-/** 바꾸다가 오류가 나도(저장소·DB) 심사는 이어 간다. 바꾸지 못한 것으로 본다 */
+/** 바꾼 새 경로. 바꾸다가 오류가 나도(저장소·DB) 심사는 이어 간다. 바꾸지 못한 것(null)으로 본다 */
 async function replaceDoc(
   deps: ShopAiReviewDeps,
   input: { shopId: string; path: string; file: AiFile },
-): Promise<boolean> {
+): Promise<string | null> {
   try {
     return await deps.replaceDoc(input);
   } catch (error) {
@@ -189,6 +194,6 @@ async function replaceDoc(
       '[ai-review] 가린 등록증으로 바꾸기 실패',
       error instanceof Error ? error.name : 'unknown',
     );
-    return false;
+    return null;
   }
 }
