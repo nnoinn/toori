@@ -3,10 +3,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ISSUE_REASON_LABELS,
+  ISSUE_REASONS,
   labelPushErrors,
-  notificationIssuesHref,
   notificationSections,
-  toNotificationIssueTab,
 } from './format';
 
 describe('알림 주소와 문구', () => {
@@ -17,19 +17,6 @@ describe('알림 주소와 문구', () => {
     ]);
     // 아직 읽는 중이면 null을 넘겨서 자리만 비워 둔다
     expect(notificationSections(null)[1].count).toBeNull();
-  });
-
-  it('모르는 종류는 보내지 못함이고, 첫 쪽이면 주소에 쪽을 넣지 않는다', () => {
-    expect(toNotificationIssueTab('no_device')).toBe('no_device');
-    expect(toNotificationIssueTab('sent')).toBe('failed');
-    expect(toNotificationIssueTab(undefined)).toBe('failed');
-    expect(notificationIssuesHref({ tab: 'failed' })).toBe('/admin/notifications?tab=failed');
-    expect(notificationIssuesHref({ tab: 'no_device', page: 1 })).toBe(
-      '/admin/notifications?tab=no_device',
-    );
-    expect(notificationIssuesHref({ tab: 'no_device', page: 3 })).toBe(
-      '/admin/notifications?tab=no_device&page=3',
-    );
   });
 
   it('기기마다 결과를 읽기 쉬운 말로 바꾸고 모르는 값은 그대로 둔다', () => {
@@ -46,5 +33,17 @@ describe('알림 주소와 문구', () => {
     expect(labelPushErrors('no_device')).toBe('보내기 전에 푸시를 끔');
     expect(labelPushErrors('error')).toBe('보내다 오류');
     expect(labelPushErrors(null)).toBe('-');
+  });
+
+  it('고를 수 있는 이유마다 표의 이유와 같은 말이다', () => {
+    const at = '2026-12-25T06:00:00.000Z';
+    const errorOf = { stopped: `sending:${at}`, queued: `queued:${at}` } as Record<string, string>;
+    expect(ISSUE_REASONS).toHaveLength(8);
+    for (const reason of ISSUE_REASONS) {
+      const shown = labelPushErrors(errorOf[reason] ?? reason);
+      // 보내다 멈춘 것만 표에 "(받았을 수도 있음)"이 더 붙는다. 모르는 값이면 영어 그대로라서 걸린다
+      expect(shown.replace('(받았을 수도 있음)', '')).toBe(ISSUE_REASON_LABELS[reason]);
+      expect(shown).not.toBe(reason);
+    }
   });
 });
