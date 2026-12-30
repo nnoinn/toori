@@ -44,6 +44,8 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
   const [message, setMessage] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [pending, startTransition] = useTransition();
+  // 화면을 새로 읽는 중. 창을 여는 버튼만 잠근다. 다 읽기 전에 열면 예전 값이 채워진다
+  const [refreshing, startRefresh] = useTransition();
   const refresh = useRefresh();
 
   function openDialog() {
@@ -58,7 +60,7 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
 
   /** 창 뒤의 사업자 정보 칸도 지금 값으로 바꾼다 */
   function refreshPage() {
-    startTransition(async () => {
+    startRefresh(async () => {
       await refresh();
     });
   }
@@ -169,7 +171,7 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
         variant="outline"
         size="sm"
         className="self-start"
-        disabled={pending}
+        disabled={pending || refreshing}
         onClick={openDialog}
       >
         사업자 정보 수정
