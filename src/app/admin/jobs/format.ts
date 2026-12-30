@@ -183,7 +183,11 @@ const CANCEL_LABELS: CountLabels<NonNullable<PaymentsSweepSummary['cancels']>> =
 
 const REMINDER_LABELS: CountLabels<RemindersSummary['reminders']> = {
   due: count('보낼 차례', '건'),
-  failed: failure('보내기 실패', '건'),
+  failed: failure('알림함에 넣기 실패', '건'),
+  left: count('다음 차례로 넘김', '건'),
+  pushSent: count('푸시 보냄', '건'),
+  pushFailed: failure('푸시 보내지 못함', '건'),
+  pushLeft: count('푸시는 다음 차례로 넘김', '건'),
 };
 
 const MISSED_ALERT_LABELS: CountLabels<RemindersSummary['missedAlerts']> = {
@@ -231,8 +235,9 @@ const OPTION_REFUND_LABELS: CountLabels<RemindersSummary['optionRefunds']> = {
 
 const DIGEST_LABELS: CountLabels<Omit<SlotDigestRunSummary['digest'], 'skipped'>> = {
   customers: count('받을 수 있는 고객', '명'),
-  sent: count('보냄', '명'),
-  failed: failure('보내기 실패', '명'),
+  sent: count('알림함에 넣음', '명'),
+  failed: failure('넣기 실패', '명'),
+  left: count('다음 차례로 넘김', '명'),
   expired: count('기간 지난 알림 지움', '개'),
 };
 
@@ -247,8 +252,9 @@ const BUSINESS_DOC_LABELS: CountLabels<
 
 const CONSENT_RECHECK_LABELS: CountLabels<SlotDigestRunSummary['consentRecheck']> = {
   due: count('보낼 차례', '건'),
-  sent: count('보냄', '건'),
-  failed: failure('보내기 실패', '건'),
+  sent: count('알림함에 넣음', '건'),
+  failed: failure('넣기 실패', '건'),
+  left: count('다음 차례로 넘김', '건'),
 };
 
 const WITHDRAWAL_ERASE_LABELS: CountLabels<SlotDigestRunSummary['withdrawalErase']> = {
@@ -272,13 +278,16 @@ const INQUIRY_LABELS: CountLabels<SlotDigestRunSummary['inquiries']> = {
 };
 
 type SettlementDone = Extract<SettlementBatchSummary, { status: 'done' }>;
-const SETTLEMENT_LABELS: CountLabels<Omit<SettlementDone, 'status' | 'payoutDate' | 'catchUp'>> = {
+const SETTLEMENT_LABELS: CountLabels<
+  Omit<SettlementDone, 'status' | 'payoutDate' | 'catchUp' | 'lastShopId'>
+> = {
   shops: count('묶은 샵', '곳'),
   items: count('거래', '건'),
   zeroPayouts: count('0원이라 지급 요청 없음', '곳'),
   skipped: count('이미 묶여 건너뜀', '곳'),
   held: count('운영자 보류로 뺀 거래', '건'),
   failed: failure('저장 실패', '곳'),
+  left: count('다음 차례로 넘김', '곳'),
 };
 
 const PAYMENTS_SWEEP_GROUPS: Groups<PaymentsSweepSummary> = {
@@ -295,6 +304,12 @@ const PAYMENTS_SWEEP_GROUPS: Groups<PaymentsSweepSummary> = {
   },
 };
 
+/** 리마인드·새 매물 알림·주간 매물 권유 작업이 같이 쓴다 */
+const PUSH_QUEUE_GROUP = {
+  title: '여러 사람에게 보내는 푸시',
+  read: (value: unknown) => countParts(value, PUSH_QUEUE_LABELS),
+};
+
 const REMINDERS_GROUPS: Groups<RemindersSummary> = {
   reminders: { title: '리마인드', read: (value) => countParts(value, REMINDER_LABELS) },
   agreedCancels: {
@@ -309,10 +324,7 @@ const REMINDERS_GROUPS: Groups<RemindersSummary> = {
     title: '빠진 예약 알림',
     read: (value) => countParts(value, MISSED_ALERT_LABELS),
   },
-  pushQueue: {
-    title: '여러 사람에게 보내는 푸시',
-    read: (value) => countParts(value, PUSH_QUEUE_LABELS),
-  },
+  pushQueue: PUSH_QUEUE_GROUP,
   ratingPrompts: { title: '별점 묻기', read: (value) => countParts(value, RATING_PROMPT_LABELS) },
   visitPrompts: {
     title: '방문 처리 알림',
@@ -341,6 +353,7 @@ const SLOT_DIGEST_GROUPS: Groups<SlotDigestRunSummary> = {
     title: '동의 2년 확인 알림',
     read: (value) => countParts(value, CONSENT_RECHECK_LABELS),
   },
+  pushQueue: PUSH_QUEUE_GROUP,
   withdrawalErase: {
     title: '탈퇴 30일 지우기',
     read: (value) => countParts(value, WITHDRAWAL_ERASE_LABELS),
@@ -348,12 +361,22 @@ const SLOT_DIGEST_GROUPS: Groups<SlotDigestRunSummary> = {
   inquiries: { title: '문의 정리', read: (value) => countParts(value, INQUIRY_LABELS) },
 };
 
-const WEEKLY_SUGGEST_LABELS: CountLabels<WeeklySuggestRunSummary> = {
+const WEEKLY_SUGGEST_LABELS: CountLabels<Omit<WeeklySuggestRunSummary['suggest'], 'lastShopId'>> = {
   shops: count('받을 수 있는 샵', '곳'),
-  sent: count('보냄', '곳'),
+  sent: count('알림함에 넣음', '곳'),
   // 이번 주 매물을 이미 올렸거나 권할 날짜가 없는 샵이다. 작업이 실패한 것이 아니다
   nothingToSuggest: count('권할 날짜 없음', '곳'),
-  failed: failure('보내기 실패', '곳'),
+  failed: failure('넣기 실패', '곳'),
+  left: count('다음 차례로 넘김', '곳'),
+};
+
+const WEEKLY_SUGGEST_GROUPS: Groups<WeeklySuggestRunSummary> = {
+  suggest: {
+    title: '주간 매물 권유',
+    // 마지막으로 본 샵(lastShopId)은 다음 차례가 이어서 하려고 적는 값이라 보여 주지 않는다
+    read: (value) => countParts(value, WEEKLY_SUGGEST_LABELS, ['lastShopId']),
+  },
+  pushQueue: PUSH_QUEUE_GROUP,
 };
 
 /** 개수 한 줄(일이 하나뿐인 작업) */
@@ -400,7 +423,9 @@ function settlementView(summary: unknown): SummaryView {
     return only(`${date} 지급일이지만 결제 수수료율이 정해지지 않아 묶지 않았어요`);
   }
   if (summary.status !== 'done') return rawView(summary);
-  const parts = countParts(summary, SETTLEMENT_LABELS, ['status', 'payoutDate', 'catchUp']);
+  // 마지막으로 본 샵(lastShopId)은 다음 차례가 이어서 묶으려고 적는 값이라 보여 주지 않는다
+  const handled = ['status', 'payoutDate', 'catchUp', 'lastShopId'];
+  const parts = countParts(summary, SETTLEMENT_LABELS, handled);
   if (!parts) return rawView(summary);
   const title = `${date} 지급일${summary.catchUp === true ? '(따라잡기)' : ''}`;
   return {
@@ -416,6 +441,7 @@ const STEP_TITLES: Partial<Record<CronJob, Record<string, { title: string }>>> =
   'payments-sweep': PAYMENTS_SWEEP_GROUPS,
   reminders: REMINDERS_GROUPS,
   'slot-digest': SLOT_DIGEST_GROUPS,
+  'weekly-suggest': WEEKLY_SUGGEST_GROUPS,
 };
 
 /** 실패 이유 칸의 줄. 일부만 하지 못한 실행이면 일마다 이름을 붙이고, 아니면 기록된 이유 그대로다. 실패가 아니면 빈 배열 */
@@ -448,7 +474,10 @@ export function summaryView(job: CronJob, summary: unknown): SummaryView {
     case 'slot-digest':
       return groupLines(summary, SLOT_DIGEST_GROUPS);
     case 'weekly-suggest':
-      return singleLineView(summary, WEEKLY_SUGGEST_LABELS);
+      // 일을 나누기 전 기록(12/27까지)은 개수가 바로 들어 있다
+      return isRecord(summary) && !('suggest' in summary)
+        ? singleLineView(summary, WEEKLY_SUGGEST_LABELS)
+        : groupLines(summary, WEEKLY_SUGGEST_GROUPS);
     case 'condition-alerts':
       return singleLineView(summary, CONDITION_ALERT_LABELS);
     case 'business-doc-waits':

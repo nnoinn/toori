@@ -1,7 +1,7 @@
 // PR 스크린샷: Claude가 화면을 찍어 PR 댓글로 올린다. 내 컴퓨터의 개발 서버(localhost)에서만 쓴다.
 //   찍기:   npm run screenshot -- capture --as owner-a /owner /owner/slots/new
 //           npm run screenshot -- capture --email <내 로그인 이메일> --mode owner /owner
-//   고치기 전: npm run screenshot -- capture --before --as owner-a /owner   (이름이 -before로 끝난다. 고친 후 사진과 같이 올리면 나란히 놓인다)
+//   고치기 전: npm run screenshot -- capture --before --as owner-a /owner   (이름이 -before로 끝난다. 고친 후 사진과 같이 올리면 고치기 전, 고친 후 차례로 한 장씩 놓인다)
 //   올리기: npm run screenshot -- upload --pr 185 <사진 파일>...  (찍은 파일, 사용자가 대화창에 붙여 넣은 사진. PR 댓글로 올라간다)
 //   주소만: npm run screenshot -- links --pr 185 <사진 파일>...   (댓글 없이 올리고 주소만 알려 준다. 글 안에 설명과 같이 넣을 때)
 // 사진은 GitHub 릴리스(보관함)에 올라간다. 하나에 1,000장까지라 꽉 차면 다음 보관함을 저절로 만든다(scripts/screenshot-store.mjs).

@@ -81,7 +81,7 @@ describe('닉네임의 보이지 않는 글자', () => {
     expect(nickname.parse(`\u200b${longest}\u200b`)).toBe(longest);
   });
 
-  it('이름 규칙(customer-name.ts)과 똑같은 글자를 지운다. 목록이 두 곳에 있어서 한쪽만 바꾸면 실패한다', () => {
+  it('이름 규칙(customer-name.ts)과 똑같은 글자를 지운다. 이름 규칙의 목록을 가져다 써서 한쪽만 달라질 수 없다', () => {
     const left = (rule: typeof nickname, char: string) => rule.parse(`가${char}나`).slice(1, -1);
     // 한글 채움 글자, 너비 없는 공백, 글자 방향 표시, 점이 없는 점자, 줄바꿈, 제어 글자
     for (const char of ['\u3164', '\u200b', '\u202e', '\u2800', '\n', '\u0000']) {

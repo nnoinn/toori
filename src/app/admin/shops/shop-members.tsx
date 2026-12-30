@@ -9,7 +9,7 @@ import { formatKst } from '@/lib/time';
 
 import { revealShopMemberContact } from '../users/contact-actions';
 import { ContactReveal, RevealButton, RevealedValue } from '../users/contact-reveal';
-import { REVEAL_HINT } from '../users/format';
+import { REVEAL_HINT } from '../users/reveal-hint';
 import { labelMemberEndReason } from './format';
 import { MemberDisconnectButton } from './member-disconnect';
 import type { AdminShopMembers, ShopMemberRow } from './member-queries';

@@ -24,6 +24,7 @@ import {
   sendMissedBookingAlerts,
   sendRatingPrompts,
 } from '@/server/notifications';
+import { REMINDER_CRON_SECONDS } from '@/server/policy/cron';
 import { PUSH_QUEUE_CRON_SECONDS } from '@/server/policy/notifications';
 import {
   escalateDueOptionRefunds,
@@ -39,17 +40,20 @@ export async function POST(request: Request) {
   if (!isCronRequest(request)) {
     return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
   }
+  const started = performance.now();
   const db = getDb();
   const now = await getRequestNow();
   try {
     // 실행 기록을 남긴다(#373 ⑥). 결과는 보낸 개수·정리한 개수만이다. 값을 더하면 summaries.ts와 운영자 예약 작업 화면 이름표도 고친다
     const result = await runCronJob(db, 'reminders', now, () => runReminderSteps(db, now));
     // 리마인드 작업의 일을 모두 마친 뒤에 한다
-    if (!isPaused(result)) await catchUpPausedJob(db, now);
+    if (!isPaused(result)) await catchUpPausedJob(db, now, { started });
     return Response.json(result);
   } catch (error) {
     // 일부가 실패해도 쉰 작업은 따라잡는다(정산 묶기가 밀리지 않게). 시간이 다 됐으면 5분 뒤 실행이 한다
-    if (error instanceof CronStepsError && !error.timedOut) await catchUpPausedJob(db, now);
+    if (error instanceof CronStepsError && !error.timedOut) {
+      await catchUpPausedJob(db, now, { started });
+    }
     throw error;
   }
 }
@@ -59,6 +63,7 @@ function runReminderSteps(db: ReturnType<typeof getDb>, now: Date): Promise<Remi
   // 답 기한이 지난 것을 정리하기 전에, 점검으로 막힌 시간만큼 기한을 늦춘다(A-117). 두 일이 같이 기다리고 한 번만 한다.
   // 늦추지 못했으면 두 일도 하지 않는다. 아직 답할 시간이 남은 요청을 끝내 버릴 수 있다
   const started = performance.now();
+  const within = (seconds: number) => () => performance.now() - started < seconds * 1000;
   let synced: Promise<unknown> | undefined;
   const deadlinesSynced = () => (synced ??= syncAnswerDeadlines(db));
   return runSteps<RemindersSummary>({
@@ -76,14 +81,11 @@ function runReminderSteps(db: ReturnType<typeof getDb>, now: Date): Promise<Remi
     reminders: async () => {
       // 점검 중에 보낼 때가 지난 리마인드는 보내지 않는다(A-117)
       const missedUntil = lastPausedAt(await readRecentRuns(db, 'reminders', now));
-      return sendDueReminders(db, now, { missedUntil });
+      return sendDueReminders(db, now, { missedUntil, hasTime: within(REMINDER_CRON_SECONDS) });
     },
     ratingPrompts: () => sendRatingPrompts(db, now),
     visitPrompts: () => sendVisitPrompts(db, now),
     // 여러 사람에게 보내는 알림의 남은 푸시. 많으면 오래 걸려서 맨 뒤에 하고, 다 못 보내면 다음 실행이 이어서 보낸다
-    pushQueue: () =>
-      drainPushQueue(db, now, {
-        hasTime: () => performance.now() - started < PUSH_QUEUE_CRON_SECONDS * 1000,
-      }),
+    pushQueue: () => drainPushQueue(db, now, { hasTime: within(PUSH_QUEUE_CRON_SECONDS) }),
   });
 }

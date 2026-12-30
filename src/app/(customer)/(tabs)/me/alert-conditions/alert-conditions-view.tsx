@@ -5,6 +5,7 @@ import { Check, Plus } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/state';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 
 import { ConsentResult, useOptionalConsent } from '../consent-switch';
 import { removeAlertCondition, saveAlertCondition } from './actions';
@@ -147,8 +148,8 @@ export function AlertConditionsView({
       setConditions((list) => withCondition(list, saved));
       setEditing(null);
       setDone('조건을 저장했어요');
-    } catch {
-      setSaveError(SAVE_FAILED);
+    } catch (caught) {
+      setSaveError(maintenanceMessageOf(caught) ?? SAVE_FAILED);
     } finally {
       setSaving(false);
     }
@@ -168,8 +169,8 @@ export function AlertConditionsView({
       }
       setConditions((list) => list.filter((condition) => condition.id !== conditionId));
       setDone('조건을 지웠어요');
-    } catch {
-      setListError(DELETE_FAILED);
+    } catch (caught) {
+      setListError(maintenanceMessageOf(caught) ?? DELETE_FAILED);
     } finally {
       setDeletingId(null);
     }

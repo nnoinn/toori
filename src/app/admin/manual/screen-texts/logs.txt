@@ -1,8 +1,9 @@
-: LOG_TABS.find((tab) => tab === input.tab) ?? 'actions', sort: LOG_SORTS.find((sort) => sort === input.sort) ?? 'new', admin: parseOr(uuidSchema, input.admin), kind: parseOr(codeSchema, input.kind), target: parseOr(codeSchema, input.target), from: parseOr(dateSchema, input.from), to: parseOr(dateSchema, input.to), page: parseOr(pageSchema, input.page) ?? 1, }; } /** 기록 화면 주소. 기본값(처리 기록, 최근 순, 빈 거르기, 1쪽)은 주소에 넣지 않는다 */ export function logsHref(params: Partial
+: LOG_TABS.find((tab) => tab === input.tab) ?? 'actions', sort: sortValue(toListSort(input.sort, LOG_SORT)), admin: parseOr(uuidSchema, input.admin), kind: parseOr(codeSchema, input.kind), target: parseOr(codeSchema, input.target), ...toDateRange(input.from, input.to), page: toPageNumber(input.page), }; } /** 기록 화면 주소. 기본값(처리 기록, 최근 순, 1쪽)과 빈 값은 주소에 넣지 않는다 */ export function logsHref(params: Partial
+: params.tab === 'actions' ? null : params.tab, sort: params.sort === sortValue(LOG_SORT.initial) ? null : params.sort, admin: params.admin, kind: params.kind, target: params.target, from: params.from, to: params.to, page: pageValue(params.page), }); } /** 거르기 줄에서 고른 조건이 있는지 */ export function hasLogFilter(
 AI 자동
 AI 자동 승인
-` : '/admin/logs'; } // 한국은 서머타임이 없어서 하루는 늘 24시간이다 const DAY_MS = 24 * 60 * 60 * 1000; /** 기간(한국 날짜) → [시작일 0시, 끝일 다음 날 0시). 없는 쪽은 null */ export function toKstRange( from: string | null, to: string | null, ):
-const parsed = schema.safeParse(value); return parsed.success ? parsed.data : null; }; /** 쪽 번호 모양(1 이상의 정수) */ const pageSchema = z.coerce.number().int().min(1); /** 주소 값 읽기. 모르는 탭은 처리 기록, 모르는 정렬은 최근 순, 모양이 틀린 값은 거르지 않고, 틀린 쪽은 1쪽 */ export function toLogParams(input:
+const parsed = schema.safeParse(value); return parsed.success ? parsed.data : null; }; /** 주소 값 읽기. 모르는 탭은 처리 기록, 모르는 정렬은 최근 순, 모양이 틀린 값은 거르지 않고, 틀린 쪽은 1쪽 */ export function toLogParams(input:
+return Boolean(admin || kind || target || from || to); } /** 거르기 줄의 조건만 지운 주소. 탭과 정렬은 그대로 둔다 */ export function clearedLogsHref(
 건
 검색어
 게시 다시 열기
@@ -37,7 +38,6 @@ const parsed = schema.safeParse(value); return parsed.success ? parsed.data : nu
 문의 답변
 방문·노쇼 대신 처리
 방문으로 바꿈(노쇼 취소)
-보기
 불러오는 중
 사업자 정보 수정
 사유
@@ -58,7 +58,6 @@ const parsed = schema.safeParse(value); return parsed.success ? parsed.data : nu
 열람 기록
 예약
 예약 무효
-오래된 순
 옵션 환불 신청 답하기(대신)
 운영자
 운영자 기록
@@ -86,7 +85,6 @@ const parsed = schema.safeParse(value); return parsed.success ? parsed.data : nu
 지급 다시 요청
 지급 요청
 처리 기록
-최근 순
 한 일
 화면
 환불

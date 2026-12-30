@@ -14,6 +14,7 @@ import Link from 'next/link';
 import { unstable_rethrow, usePathname } from 'next/navigation';
 import { Timer } from 'lucide-react';
 
+import { askServer } from '@/components/ui/ask-server';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Countdown } from '@/components/ui/countdown';
 import {
@@ -26,7 +27,7 @@ import {
 } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useRefresh } from '@/components/ui/use-refresh';
-import { getMyActiveHold, releaseHold } from '@/server/payments/checkout';
+import { releaseHold } from '@/server/payments/checkout';
 import type { ActiveHold } from '@/server/payments/types';
 
 import { checkoutPath } from '../checkout-path';
@@ -37,7 +38,7 @@ import {
   holdBarStartText,
   holdBarTitle,
 } from './hold-bar-texts';
-import { maintenanceMessageOf } from '@/app/(customer)/maintenance-message';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 
 const RELEASE_FAILED_MESSAGE = '취소하지 못했어요. 잠시 후 다시 시도해 주세요';
 
@@ -83,18 +84,22 @@ export function useReloadHold(): () => void {
 
 /**
  * 화면을 옮길 때마다, 다른 앱에 갔다가 돌아올 때, 다시 물으라고 할 때(useReloadHold, 새로 붙는다) 지금 내 홀딩을 서버에 묻는다
- * (getMyActiveHold). 아무것도 그리지 않는다
+ * (getMyActiveHold). 아무것도 그리지 않는다. 화면마다 저절로 묻는 것이라 매물 목록이 기다리지 않게 주소로 묻는다(askServer)
  */
 function HoldLoader({ setHold }: { setHold: (hold: ActiveHold | null) => void }) {
   const pathname = usePathname();
 
   useEffect(() => {
     let ignore = false;
+    let latest = 0;
     async function load() {
+      latest += 1;
+      const turn = latest;
       try {
-        const result = await getMyActiveHold();
+        const result = await askServer('/api/holds/mine');
+        // 겹쳐 물었으면 마지막에 물은 답만 쓴다
+        if (ignore || turn !== latest) return;
         // 로그인 안 함·원장님 모드·홀딩 없음은 모두 null이다
-        if (ignore) return;
         setHold(result.ok ? result.data : null);
       } catch {
         // 읽지 못하면 지금 표시를 그대로 둔다. 다음 화면 이동 때 다시 묻는다
@@ -282,6 +287,7 @@ function HoldReleaseDialog({
   onReleased: () => void;
 }) {
   const refresh = useRefresh();
+  const { reload } = use(HoldContext);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -307,6 +313,8 @@ function HoldReleaseDialog({
       }
       onOpenChange(false);
       onReleased();
+      // 그만두기 전에 물어 둔 답이 늦게 오면 칩·알약이 다시 나타난다. 그 답은 버리고 새로 묻는다
+      reload();
       await refresh();
     });
   }

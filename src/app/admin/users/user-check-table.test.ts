@@ -30,10 +30,10 @@ function render(rows: UserTableRow[], pickable = rows.filter((user) => user.chec
   return renderToStaticMarkup(
     createElement(UserCheckTable, {
       audience: 'owner',
-      headers: ['이름'],
+      head: createElement('th', null, '이름'),
       rows,
       pickable,
-      query: '',
+      search: { query: '', from: null, to: null, account: null, shop: null, region: null },
       minWidth: '',
     }),
   );

@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { AFTER_SIGN_OUT_PATH } from '@/components/ui/use-sign-out';
 import { withdrawWithDevicePush } from '@/features/push/subscribe-push';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { getCustomerWithdrawalCheck, withdrawCustomer } from '@/server/accounts/withdrawal';
 
 import { afterCheck, afterWithdraw, WITHDRAWAL_TEXT } from './withdrawal-steps';
@@ -60,7 +61,7 @@ export function WithdrawAccount({ hasOwnerAccount }: { hasOwnerAccount: boolean 
         else setView(outcome);
       } catch (caught) {
         unstable_rethrow(caught);
-        setCheckError(WITHDRAWAL_TEXT.failed);
+        setCheckError(maintenanceMessageOf(caught) ?? WITHDRAWAL_TEXT.failed);
       }
     });
   }
@@ -81,7 +82,7 @@ export function WithdrawAccount({ hasOwnerAccount }: { hasOwnerAccount: boolean 
         }
       } catch (caught) {
         unstable_rethrow(caught);
-        setWithdrawError(WITHDRAWAL_TEXT.failed);
+        setWithdrawError(maintenanceMessageOf(caught) ?? WITHDRAWAL_TEXT.failed);
       }
     });
   }

@@ -53,7 +53,10 @@ test('매물을 마감하다 연결이 끊기면 고른 사유를 두고 안내�
   await close.click();
   await expect(dialog.getByRole('alert')).toHaveText(LOST_REPLY);
   await expect(dialog.getByRole('radio', { name: '잘못 올림' })).toBeChecked();
-  const reread = page.waitForResponse((response) => response.request().method() === 'GET');
+  const reread = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' && new URL(response.url()).pathname === '/owner',
+  );
   await context.setOffline(false);
   await reread;
   await expect(close).toBeEnabled();
