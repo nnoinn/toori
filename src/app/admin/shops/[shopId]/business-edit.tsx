@@ -14,7 +14,8 @@ import { DigitInput } from '@/components/ui/digit-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { BUSINESS_NUMBER_INPUT, formatBusinessNumberInput } from '@/lib/business-number';
+import { useRefresh } from '@/components/ui/use-refresh';
+import { BUSINESS_NUMBER_INPUT } from '@/lib/business-number';
 import { BUSINESS_DOC_ALLOWED_TYPES, UPLOAD_MAX_BYTES } from '@/server/policy';
 import type { AdminBusinessFieldErrors } from '@/server/shops/business-info';
 import { uploadToSignedUrl } from '@/server/storage/browser';
@@ -23,22 +24,19 @@ import { createAdminBusinessDocUploadUrl } from '@/server/storage/upload';
 import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 
 import { updateBusinessInfoAction } from './actions';
-
-export type BusinessEditValues = {
-  businessName: string;
-  representativeName: string;
-  /** 숫자 10자리 */
-  businessRegistrationNumber: string;
-  /** YYYY-MM-DD */
-  openedOn: string;
-  businessDocPath: string;
-};
+import { type BusinessEditValues, initialForm, withLatest } from './business-edit-form';
 
 // 승인된 샵의 사업자 정보 수정(#50 4장, W18). 원장님이 카카오톡 채널로 보낸 내용을 운영자가 확인하고 고친다.
 // 저장하면 서버 함수가 화면을 새로 읽게 해서 사업자 정보 칸이 새 값으로 바뀐다.
+// 창을 연 때의 값을 저장할 때 같이 보내서, 그사이 다른 운영자가 고친 칸을 예전 값으로 되돌리지 않는다(OPS-59).
+// 막히면 무엇이 바뀌었는지 알리고, [새로 보기]를 누르면 바뀐 칸만 새 값으로 바꾼다(적던 다른 칸은 남긴다).
 export function BusinessEdit({ shopId, current }: { shopId: string; current: BusinessEditValues }) {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(() => initialForm(current));
+  // 창에 채운 값의 바탕. 화면이 새로 읽혀 current가 바뀌어도 창을 연 때의 값을 그대로 보낸다
+  const [seen, setSeen] = useState(current);
+  // 그사이 값이 바뀌어 막혔을 때 서버가 알려 준 지금 값. 있으면 [취소] 자리에 [새로 보기]를 둔다
+  const [latest, setLatest] = useState<BusinessEditValues | null>(null);
   const [docName, setDocName] = useState<string | null>(null);
   // 파일 칸을 비울 때 바꾼다(파일 칸의 값은 코드로 비울 수 없어 새로 그린다)
   const [docInputKey, setDocInputKey] = useState(0);
@@ -46,13 +44,38 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
   const [message, setMessage] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [pending, startTransition] = useTransition();
+  const refresh = useRefresh();
 
   function openDialog() {
     setForm(initialForm(current));
+    setSeen(current);
+    setLatest(null);
     setDocName(null);
     setFieldErrors({});
     setMessage(null);
     setOpen(true);
+  }
+
+  /** 창 뒤의 사업자 정보 칸도 지금 값으로 바꾼다 */
+  function refreshPage() {
+    startTransition(async () => {
+      await refresh();
+    });
+  }
+
+  /** 창을 닫는다. 막힌 채였으면 화면을 새로 읽어서, 다시 열 때 지금 값으로 채운다 */
+  function close() {
+    setOpen(false);
+    if (latest) refreshPage();
+  }
+
+  /** [새로 보기]: 창은 열어 두고 그사이 바뀐 칸만 새 값으로 바꾼다 */
+  function showLatest(values: BusinessEditValues) {
+    setForm((prev) => withLatest(prev, seen, values));
+    setSeen(values);
+    setLatest(null);
+    setMessage(null);
+    refreshPage();
   }
 
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
@@ -111,16 +134,24 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
     setFieldErrors({});
     startTransition(async () => {
       try {
-        const result = await updateBusinessInfoAction(shopId, form);
+        const result = await updateBusinessInfoAction(shopId, form, seen);
         if (result.ok) {
           setOpen(false);
           return;
         }
         if (result.error.code === 'DOC_NOT_MASKED') {
           // 뒷자리를 가리지 못한 파일은 서버가 바로 지웠다. 파일 칸을 비워 다시 올리거나, 등록증 없이 저장할 수 있게 한다
-          set('businessDocPath', current.businessDocPath);
+          set('businessDocPath', seen.businessDocPath);
           setDocName(null);
           setDocInputKey((key) => key + 1);
+        }
+        // 뒷자리를 가린 뒤에 막혔으면 처음 올린 파일은 지워졌다. 다시 저장할 때 가린 파일을 보낸다
+        if (result.error.docPath) set('businessDocPath', result.error.docPath);
+        if (result.error.latest) {
+          setLatest({
+            ...result.error.latest,
+            businessDocPath: result.error.latest.businessDocPath ?? '',
+          });
         }
         setFieldErrors(result.error.fieldErrors ?? {});
         setMessage(result.error.message);
@@ -134,11 +165,17 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
 
   return (
     <>
-      <Button variant="outline" size="sm" className="self-start" onClick={openDialog}>
+      <Button
+        variant="outline"
+        size="sm"
+        className="self-start"
+        disabled={pending}
+        onClick={openDialog}
+      >
         사업자 정보 수정
       </Button>
 
-      <Dialog open={open} onOpenChange={(next) => (busy ? null : setOpen(next))}>
+      <Dialog open={open} onOpenChange={(next) => (busy || next ? null : close())}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>사업자 정보 수정</DialogTitle>
@@ -221,10 +258,14 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
             </p>
           ) : null}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
-              취소
+            <Button
+              variant="outline"
+              onClick={() => (latest ? showLatest(latest) : close())}
+              disabled={busy}
+            >
+              {latest ? '새로 보기' : '취소'}
             </Button>
-            <Button onClick={save} disabled={busy || form.reason.trim() === ''}>
+            <Button onClick={save} disabled={busy || latest !== null || form.reason.trim() === ''}>
               저장하기
             </Button>
           </div>
@@ -232,14 +273,6 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
       </Dialog>
     </>
   );
-}
-
-function initialForm(current: BusinessEditValues) {
-  return {
-    ...current,
-    businessRegistrationNumber: formatBusinessNumberInput(current.businessRegistrationNumber),
-    reason: '',
-  };
 }
 
 function Field({

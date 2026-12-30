@@ -21,7 +21,7 @@ export const BUSINESS_FIELDS = [
 export type BusinessField = (typeof BUSINESS_FIELDS)[number];
 export type BusinessValues = Record<BusinessField, string>;
 
-/** 작업 기록에 남기는 칸 이름 */
+/** 칸 이름. 작업 기록과, 그사이 바뀐 칸을 알리는 안내에 쓴다. 수정 창에 적힌 이름과 같다 */
 export const BUSINESS_FIELD_LABELS: Record<BusinessField, string> = {
   businessName: '상호',
   representativeName: '대표자명',
@@ -35,9 +35,6 @@ export const BUSINESS_UPDATE_ERRORS = {
   INVALID_STATUS:
     '승인된 샵만 운영자가 사업자 정보를 고쳐요. 승인 전에는 원장님이 직접 고쳐서 다시 신청해요',
   NO_CHANGE: '바뀐 내용이 없어요',
-  /** 확인하는 동안 다른 운영자가 먼저 바꿈 */
-  CHANGED_MEANWHILE:
-    '그 사이 이 샵의 사업자 정보가 바뀌었어요. 화면을 새로 고친 뒤 다시 저장해 주세요',
 } as const;
 
 /** 지금 저장된 사업자 정보. 등록증 경로는 원장님이 탈퇴하고 30일이 지나 지웠으면 null(#154, 탈퇴한 샵이라 고칠 수 없다) */

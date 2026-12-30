@@ -13,7 +13,7 @@ import {
   updateShopBusinessInfo,
 } from '@/server/shops/business-info';
 import { approveShop, rejectShop } from '@/server/shops/review';
-import type { SeenShopValues } from '@/server/shops/seen-values-rules';
+import type { SeenBusinessValues, SeenShopValues } from '@/server/shops/seen-values-rules';
 
 /** seen은 심사 화면을 연 때의 값이다. 그사이 바뀌었으면 처리하지 않고 CHANGED_MEANWHILE(AIREVIEW-14) */
 export async function approveShopAction(
@@ -36,12 +36,16 @@ export async function rejectShopAction(
   return result;
 }
 
-/** 승인된 샵의 사업자 정보 수정(#50 4장, W18). 성공하면 상세를 새로 읽게 한다 */
+/**
+ * 승인된 샵의 사업자 정보 수정(#50 4장, W18). 성공하면 상세를 새로 읽게 한다.
+ * seen은 수정 창을 연 때의 값이다. 그사이 바뀌었으면 저장하지 않고 CHANGED_MEANWHILE(OPS-59)
+ */
 export async function updateBusinessInfoAction(
   shopId: string,
   input: AdminBusinessInput,
+  seen: SeenBusinessValues,
 ): Promise<UpdateBusinessInfoResponse> {
-  const result = await updateShopBusinessInfo(shopId, input);
+  const result = await updateShopBusinessInfo(shopId, input, seen);
   if (result.ok) revalidatePath('/admin', 'layout');
   return result;
 }

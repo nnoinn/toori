@@ -2,7 +2,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { type SeenShopValues, seenValuesProblem } from './seen-values-rules';
+import {
+  seenBusinessProblem,
+  type SeenBusinessValues,
+  type SeenShopValues,
+  seenValuesProblem,
+} from './seen-values-rules';
 
 const NOW: SeenShopValues = {
   category: 'hair',
@@ -61,5 +66,40 @@ describe('seenValuesProblem', () => {
     ['모양이 틀림', { ...NOW, openedOn: 20250301 }],
   ])('본 값을 비교할 수 없으면(%s) 바뀐 것으로 보고 막는다', (_, seen) => {
     expect(seenValuesProblem(NOW, seen)).toBe(UNREADABLE);
+  });
+});
+
+describe('seenBusinessProblem', () => {
+  const SAVED: SeenBusinessValues = {
+    businessName: NOW.businessName,
+    representativeName: NOW.representativeName,
+    businessRegistrationNumber: NOW.businessRegistrationNumber,
+    openedOn: NOW.openedOn,
+    businessDocPath: NOW.businessDocPath,
+  };
+  const LABELS = {
+    businessName: '상호',
+    representativeName: '대표자명',
+    businessRegistrationNumber: '사업자등록번호',
+    openedOn: '개업일자',
+    businessDocPath: '사업자등록증',
+  };
+
+  it('사업자 정보만 견준다. 업종이나 샵 이름을 보내지 않아도 된다', () => {
+    expect(seenBusinessProblem(SAVED, { ...SAVED }, LABELS)).toBeNull();
+    expect(seenBusinessProblem(SAVED, { ...SAVED, category: 'nail_lash' }, LABELS)).toBeNull();
+  });
+
+  it('바뀐 칸을 수정 창에 적힌 이름과 차례로 알린다', () => {
+    const current = { ...SAVED, openedOn: '2025-04-01', representativeName: '이원장' };
+    expect(seenBusinessProblem(current, SAVED, LABELS)).toBe(
+      '그사이 바뀐 값이 있어요: 대표자명, 개업일자. 새로 보고 다시 해 주세요',
+    );
+  });
+
+  it('한 칸이라도 빠졌으면 비교할 수 없으므로 막는다', () => {
+    expect(seenBusinessProblem(SAVED, { ...SAVED, businessDocPath: undefined }, LABELS)).toBe(
+      UNREADABLE,
+    );
   });
 });
