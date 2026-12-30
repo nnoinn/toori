@@ -172,7 +172,8 @@ test('반려한 신청을 원장님이 고쳐 다시 보내면 승인 대기 목
   await expect.poll(currentAiIssues).toEqual([expect.arrayContaining(['reviewed_before_ai'])]);
   expect(await seedShop()).toMatchObject({ status: 'rejected', rejectionReason: REASON });
   await page.reload();
-  await expect(main(page).getByText(REASON)).toBeVisible();
+  // 사유는 '심사 기록'에도 보인다. 여기서는 지금 '반려 사유' 칸을 본다
+  await expect(main(page).getByRole('definition').filter({ hasText: REASON })).toBeVisible();
   await expect(
     main(page).getByText('AI 확인이 끝나기 전에 운영자가 처리했거나 다시 신청했어요'),
   ).toBeVisible();
