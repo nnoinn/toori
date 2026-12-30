@@ -9,6 +9,7 @@ import {
   reasonSummary,
   REPORT_SORT,
   reportsHref,
+  reportStatusCounts,
   reportTargetHref,
   reportTargetKind,
   reportTargetLabel,
@@ -25,6 +26,16 @@ describe('운영자 신고 화면 이름표', () => {
       '기타 2, 가짜·과장 정보 1, 불쾌한 내용 1',
     );
     expect(reasonSummary([])).toBe('');
+  });
+
+  it('상태 칸은 확인 중부터 상태마다 센 수이고, 0건인 상태는 뺀다', () => {
+    expect(reportStatusCounts({ openCount: 4, actionedCount: 0, dismissedCount: 2 })).toEqual([
+      { status: 'open', count: 4 },
+      { status: 'dismissed', count: 2 },
+    ]);
+    expect(reportStatusCounts({ openCount: 0, actionedCount: 1, dismissedCount: 0 })).toEqual([
+      { status: 'actioned', count: 1 },
+    ]);
   });
 
   it('대상 종류·이름·주소: 매물·시간대가 비면 샵 신고다', () => {

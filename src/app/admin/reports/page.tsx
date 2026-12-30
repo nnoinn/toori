@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { Badge } from '@/components/ui/badge';
 import { Pagination } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/state';
@@ -14,6 +15,7 @@ import { ensureAdminPage } from '@/server/auth';
 import { REPORT_REASON_LABELS } from '@/server/reports/rules';
 
 import { CaseHeader } from '../cases/case-header';
+import { caseStatusBadge } from '../cases/format';
 import { selectShopRegions } from '../filter-condition';
 import { DateRangeFields, FilterForm, RegionField, SelectField } from '../filter-form';
 import { toListSort } from '../list-sort';
@@ -33,6 +35,7 @@ import {
   REPORTS_PATH,
   reasonSummary,
   reportsHref,
+  reportStatusCounts,
   reportTargetHref,
   reportTargetKind,
   reportTargetLabel,
@@ -211,16 +214,6 @@ function sameTarget(item: ReportItem, row: ReportTargetRow): boolean {
   return item.shopId === row.shopId && !item.slotId && !item.windowId;
 }
 
-function statusSummary(row: ReportTargetRow): string {
-  return [
-    row.openCount > 0 ? `확인 중 ${row.openCount}` : null,
-    row.actionedCount > 0 ? `조치함 ${row.actionedCount}` : null,
-    row.dismissedCount > 0 ? `문제 없음 ${row.dismissedCount}` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
-
 function ReportsTable({
   tab,
   rows,
@@ -285,9 +278,13 @@ function ReportsTable({
                   {reasonSummary(tab === 'open' ? row.openReasons : row.allReasons)}
                 </td>
                 <td className={cn(CELL, 'whitespace-nowrap')}>{row.reporterCount}명</td>
-                <td className={cn(CELL, 'whitespace-nowrap')}>
-                  <span className={cn(row.openCount > 0 && 'font-medium text-destructive')}>
-                    {statusSummary(row)}
+                <td className={CELL}>
+                  <span className="flex flex-wrap gap-1">
+                    {reportStatusCounts(row).map(({ status, count }) => (
+                      <Badge key={status} variant={caseStatusBadge(status === 'open')}>
+                        {REPORT_STATUS_LABELS[status]} {count}
+                      </Badge>
+                    ))}
                   </span>
                 </td>
                 <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.latestAt)}</td>

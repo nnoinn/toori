@@ -3,6 +3,7 @@
 import { useLayoutEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { loadShopSlots } from '@/app/(customer)/(tabs)/shops/[shopId]/actions';
 import { ShopSlotRow } from '@/features/map/slot-list/shop-group';
 import { listItemKey } from '@/features/map/slot-list/types';
@@ -31,7 +32,8 @@ export function ShopSlotList({
   first: ShopSlotPages;
 }) {
   const [shown, setShown] = useState({ first, pages: first });
-  const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle');
+  // [더 보기]가 실패하면 보여 줄 문구를 담는다(전체 점검 중이면 점검 문구, A-117)
+  const [more, setMore] = useState<'idle' | 'loading' | { failed: string }>('idle');
   // 샵 프로필을 떠나면 Next.js가 이 화면을 숨겨 두었다가 그대로 다시 보여준다(Activity). 지난 실패 문구는 떠날 때 지운다
   useLayoutEffect(() => () => setMore('idle'), []);
 
@@ -46,13 +48,13 @@ export function ShopSlotList({
     try {
       const result = await loadShopSlots({ shopId, designerId, cursor });
       if (!result.ok) {
-        setMore('failed');
+        setMore({ failed: SHOP_SLOTS_TEXTS.moreFailed });
         return;
       }
       setShown((prev) => ({ ...prev, pages: appendShopSlots(prev.pages, cursor, result.data) }));
       setMore('idle');
-    } catch {
-      setMore('failed');
+    } catch (caught) {
+      setMore({ failed: maintenanceMessageOf(caught) ?? SHOP_SLOTS_TEXTS.moreFailed });
     }
   }
 
@@ -67,9 +69,9 @@ export function ShopSlotList({
       </ul>
       {nextCursor ? (
         <div className="flex flex-col items-center gap-2 pt-1">
-          {more === 'failed' ? (
+          {typeof more === 'object' ? (
             <p role="alert" className="text-sm text-destructive">
-              {SHOP_SLOTS_TEXTS.moreFailed}
+              {more.failed}
             </p>
           ) : null}
           <Button

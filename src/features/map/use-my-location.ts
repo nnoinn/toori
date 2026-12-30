@@ -4,6 +4,7 @@ import { useEffectEvent, useLayoutEffect, useState, useTransition } from 'react'
 
 import { unstable_rethrow } from 'next/navigation';
 
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import type { Result } from '@/lib/result';
 
 import {
@@ -41,7 +42,7 @@ export function useMyLocation(onSaved?: () => void) {
       } catch (caught) {
         // 인터넷이 끊기는 등 서버에 닿지 못하면 화면 전체가 오류로 바뀌지 않게 여기서 잡는다(#1012)
         unstable_rethrow(caught);
-        failWith(LOCATE_FAILED_MESSAGE);
+        failWith(maintenanceMessageOf(caught) ?? LOCATE_FAILED_MESSAGE);
       }
     });
   }

@@ -16,7 +16,7 @@ export const CUSTOMER_NAME_MESSAGES = {
  * 화면에 보이지 않는 글자: 한글 채움 글자(U+3164)·너비 없는 공백(U+200B)처럼 유니코드가 "보이지 않아도 되는 글자"로 정한 것,
  * 줄바꿈 같은 제어 글자, 점이 없는 점자(U+2800)
  */
-const INVISIBLE_CHARACTERS = /[\p{Default_Ignorable_Code_Point}\p{Cc}\u2800]/gu;
+export const INVISIBLE_CHARACTERS = /[\p{Default_Ignorable_Code_Point}\p{Cc}\u2800]/gu;
 
 /** 고객 이름. 보이지 않는 글자를 지우고 앞뒤 공백을 뺀 뒤 1~30자. 보이지 않는 글자만 적으면 샵에 빈 이름으로 보인다(#1053) */
 export const customerNameSchema = z

@@ -4,7 +4,7 @@
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { owners, shops, slots } from '@/db/schema';
+import { notifications, owners, shops, slots } from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -13,6 +13,7 @@ import {
   testSlot,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
+import { sendWeeklySuggestions } from './weekly-suggest';
 import { readWeeklySales, readWeeklySuggestShops } from './weekly-suggest-store';
 
 const at = (hm: string) => new Date(`2026-11-01T${hm}:00+09:00`);
@@ -44,6 +45,56 @@ describeDb('주간 매물 권유 알림 읽기 (실제 DB)', () => {
       const mine = [approved, pending, rejected, paused, ownerGone].map((shop) => shop.shopId);
       const picked = (await readWeeklySuggestShops(tx)).filter((row) => mine.includes(row.shopId));
       expect(picked).toEqual([{ shopId: approved.shopId }]);
+    });
+  });
+
+  it('id 순서로 읽고, 마지막으로 본 샵 다음부터 이어서 읽으면 빠지거나 겹치는 샵이 없다(NOTI-30)', async () => {
+    await withRollback(async (tx) => {
+      const mine: string[] = [];
+      for (let i = 0; i < 5; i += 1) {
+        mine.push((await createTestShop(tx, { status: 'approved' })).shopId);
+      }
+      const read = async (after?: string) =>
+        (await readWeeklySuggestShops(tx, after)).map((row) => row.shopId);
+      const all = await read();
+      expect(all.filter((id) => mine.includes(id))).toEqual([...mine].sort());
+      const [, second] = [...mine].sort();
+      expect(await read(second)).toEqual(all.slice(all.indexOf(second) + 1));
+      expect(await read(all[all.length - 1])).toEqual([]);
+    });
+  });
+
+  it('시간이 다 돼서 멈춘 뒤 이어서 하면 모든 샵의 원장님이 한 번씩 받는다. 처음부터 다시 불러도 또 받지 않는다(NOTI-30)', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Parameters<typeof sendWeeklySuggestions>[0];
+      // 판매 기록이 없는 샵이라 모두 "비어 있는 시간을 올려 보세요"를 받는다
+      const mine: string[] = [];
+      for (let i = 0; i < 12; i += 1) {
+        mine.push((await createTestShop(tx, { status: 'approved' })).shopId);
+      }
+      const now = new Date('2026-11-02T10:00:00+09:00');
+      const received = async () =>
+        (
+          await tx
+            .select({ userId: notifications.userId })
+            .from(notifications)
+            .innerJoin(owners, eq(owners.userId, notifications.userId))
+            .innerJoin(shops, eq(shops.ownerId, owners.id))
+            .where(inArray(shops.id, mine))
+        ).length;
+
+      let turns = 0;
+      const first = await sendWeeklySuggestions(db, now, { hasTime: () => (turns += 1) <= 1 });
+      expect(first).toMatchObject({ shops: 5, failed: 0 });
+      expect(first.left).toBeGreaterThanOrEqual(7);
+      expect(await received()).toBeLessThan(12);
+
+      const second = await sendWeeklySuggestions(db, now, { after: first.lastShopId });
+      expect(second).toMatchObject({ shops: first.left, failed: 0, left: 0 });
+      expect(await received()).toBe(12);
+
+      expect(await sendWeeklySuggestions(db, now)).toMatchObject({ failed: 0, left: 0 });
+      expect(await received()).toBe(12);
     });
   });
 

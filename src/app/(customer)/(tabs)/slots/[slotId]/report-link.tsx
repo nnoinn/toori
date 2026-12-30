@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useRefresh } from '@/components/ui/use-refresh';
 import type { ReportReason } from '@/db/schema';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 import { REPORT_MEMO_LIMIT } from '@/server/policy/reports';
 import { submitReport } from '@/server/reports/actions';
@@ -130,7 +131,7 @@ export function ReportLink({
         setMessage(step.message);
       } catch (caught) {
         unstable_rethrow(caught);
-        setMessage(REPORT_ERRORS.SAVE_FAILED);
+        setMessage(maintenanceMessageOf(caught) ?? REPORT_ERRORS.SAVE_FAILED);
       }
     });
   }

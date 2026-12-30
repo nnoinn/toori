@@ -10,6 +10,7 @@ import { getDb } from '@/db';
 import { REGIONS } from '@/features/map/regions';
 import { fail, ok, type Result } from '@/lib/result';
 import { requireCustomer } from '@/server/auth';
+import { INTEREST_AREA_MAX } from '@/server/policy/notifications';
 
 import { NOTIFICATION_ERRORS } from './errors';
 import { readInterestAreas, replaceInterestAreas } from './interest-store';
@@ -29,9 +30,10 @@ export async function getInterestAreas(): Promise<Result<{ sigunguCodes: string[
   return ok({ sigunguCodes: inRegionOrder(stored) });
 }
 
-const codesSchema = z.array(z.string().max(10)).max(50);
+// 동네 목록보다 길면 화면에서 고른 것이 아니다. 고를 수 있는 수(INTEREST_AREA_MAX)는 겹침을 없앤 뒤에 따로 알려 준다
+const codesSchema = z.array(z.string().max(10)).max(REGION_CODES.length);
 
-/** 관심 동네를 고른 목록으로 바꾼다. 빈 목록이면 모두 지운다 */
+/** 관심 동네를 고른 목록으로 바꾼다. 빈 목록이면 모두 지우고, INTEREST_AREA_MAX곳이 넘으면 바꾸지 않는다 */
 export async function setInterestAreas(
   sigunguCodes: string[],
 ): Promise<Result<{ sigunguCodes: string[] }>> {
@@ -44,6 +46,9 @@ export async function setInterestAreas(
   }
 
   const codes = inRegionOrder(parsed.data);
+  if (codes.length > INTEREST_AREA_MAX) {
+    return fail('TOO_MANY_AREAS', NOTIFICATION_ERRORS.TOO_MANY_AREAS);
+  }
   await getDb().transaction((tx) => replaceInterestAreas(tx, auth.data.customerId, codes));
   return ok({ sigunguCodes: codes });
 }

@@ -1,5 +1,6 @@
 // 결제 실패 뒤 다음 행동 (J11, C-406, D12). 화면이 실패 코드로 고른다.
 
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { CUSTOMER_HOME } from '@/server/auth/paths';
 import type { PaymentError } from '@/server/payments/errors';
 
@@ -12,6 +13,14 @@ export const CONFIRM_FAILED: PaymentError = {
   code: 'CONFIRM_FAILED',
   message: '결제 결과를 확인하지 못했어요. 잠시 후 다시 확인해 주세요',
 };
+
+/**
+ * 결제 확인 요청이 실패로 끝났을 때 보여 줄 것. 전체 점검이 막 시작해서 막힌 것이면 문구만 점검 문구로 바꾼다.
+ * "확인하지 못했어요"만 보이면 돈만 나간 줄 안다(#1159, 12/29 nnoinn). 코드는 같아서 제목과 '다시 확인'은 그대로다
+ */
+export function confirmFailure(caught: unknown): PaymentError {
+  return { ...CONFIRM_FAILED, message: maintenanceMessageOf(caught) ?? CONFIRM_FAILED.message };
+}
 
 /**
  * 결제 결과를 아직 모르는 코드(#155): 결제사가 처리 중이거나, 포트원에 묻지 못했거나, 요청이 서버에 닿지 않았다.

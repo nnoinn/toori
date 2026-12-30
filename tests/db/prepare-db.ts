@@ -32,6 +32,23 @@ const SUPABASE_STUB = `
   ALTER ROLE CURRENT_USER SET search_path = "$user", public, extensions;
 `;
 
+// 테스트는 넣은 줄을 모두 되돌린다. 그때 DB의 자동 정리(autovacuum)가 돌면 DB는 그 표를 "한 줄도 없다"고 적어 두고,
+// 다음 테스트가 고객 1,101명을 넣어도 한 줄뿐인 줄 알고 표를 겹겹이 되풀이해 훑는다. 0.1초짜리 질문이 몇 분 걸려
+// NOTI-28 테스트가 열 번에 한 번쯤 멈췄다(#1196). 진짜 DB의 표에는 늘 줄이 있어서 생기지 않는다.
+// 테스트 DB는 잠깐 쓰고 버리므로 표마다 자동 정리를 끈다
+const NO_AUTOVACUUM = `
+  DO $$
+  DECLARE t record;
+  BEGIN
+    FOR t IN
+      SELECT schemaname, tablename FROM pg_tables
+      WHERE schemaname IN ('auth', 'public') AND tableowner = current_user
+    LOOP
+      EXECUTE format('ALTER TABLE %I.%I SET (autovacuum_enabled = false)', t.schemaname, t.tablename);
+    END LOOP;
+  END $$;
+`;
+
 const MIGRATIONS = fileURLToPath(new URL('../../src/db/migrations', import.meta.url));
 
 /** 접속을 하나 열어 쓰고 닫는다 */
@@ -47,12 +64,13 @@ async function withClient(url: string, run: (sql: postgres.Sql) => Promise<unkno
 const applyMigrations = (url: string, migrationsFolder: string) =>
   withClient(url, (client) => migrate(drizzle(client), { migrationsFolder }));
 
-/** Supabase 흉내와 마이그레이션(기본은 전부)을 적용한다 */
+/** Supabase 흉내와 마이그레이션(기본은 전부)을 적용하고 자동 정리를 끈다 */
 export async function prepareDb(url: string, migrationsFolder = MIGRATIONS) {
   assertLocalTestDb(url);
   await withClient(url, (client) => client.unsafe(SUPABASE_STUB));
   // search_path는 새 접속부터 적용되므로 접속을 새로 열어 마이그레이션한다
   await applyMigrations(url, migrationsFolder);
+  await withClient(url, (client) => client.unsafe(NO_AUTOVACUUM));
 }
 
 /** 진짜로 저장(커밋)하는 테스트의 DB를 같이 쓰는 DB 옆에 만들고(이미 있으면 그대로) 마이그레이션을 적용한다 */

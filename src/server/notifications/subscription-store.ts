@@ -67,7 +67,28 @@ export async function deleteDevicePushSubscriptions(
       ),
     )
     .returning({ accountType: pushSubscriptions.accountType });
-  return deleted
+  return accountTypesOf(deleted);
+}
+
+/** 이 기기에서 켜 둔 내 구독의 계정 종류(고객·원장님). 다른 로그인의 구독은 세지 않는다 */
+export async function readDevicePushAccountTypes(
+  db: Pick<Db, 'select'>,
+  input: { userId: string; endpoint: string },
+): Promise<AccountType[]> {
+  const rows = await db
+    .select({ accountType: pushSubscriptions.accountType })
+    .from(pushSubscriptions)
+    .where(
+      and(
+        eq(pushSubscriptions.endpoint, input.endpoint),
+        eq(pushSubscriptions.userId, input.userId),
+      ),
+    );
+  return accountTypesOf(rows);
+}
+
+function accountTypesOf(rows: readonly { accountType: string }[]): AccountType[] {
+  return rows
     .map((row) => row.accountType)
     .filter((type): type is AccountType => (ACCOUNT_TYPES as readonly string[]).includes(type));
 }

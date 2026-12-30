@@ -3,7 +3,7 @@
 
 import 'server-only';
 
-import { and, asc, desc, eq, inArray, isNull, lt, not, notExists, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, not, notExists, or, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -60,11 +60,12 @@ export type BatchCandidate = SettleTarget & {
  * 묶기 후보: 모든 샵의 정산할 수 있는 끝난 예약(settleableReservation: 이용 완료이거나 끝난 고객 취소·합의 후 취소) 중
  * 아직 정산 줄이 없고, 방문·노쇼 처리나 취소가 cutoff 전이고, cutoff 뒤에 결론이 난 이의제기나 답한 옵션 환불 신청이 없는 것.
  * 기한·보류(이의제기·운영자 정산 보류)는 부른 쪽이 정산 규칙으로 고른다.
- * reservationIds를 주면 그 예약만 본다(샵과 예약을 잠근 뒤 다시 읽을 때)
+ * reservationIds를 주면 그 예약만 본다(샵과 예약을 잠근 뒤 다시 읽을 때).
+ * 샵 id 순서로 읽고, afterShopId를 주면 그 샵 다음부터 본다(시간이 모자라 남긴 샵을 이어서 묶을 때)
  */
 export async function readBatchCandidates(
   db: Pick<ReturnType<typeof getDb>, 'select'>,
-  input: { cutoff: Date; reservationIds?: readonly string[] },
+  input: { cutoff: Date; reservationIds?: readonly string[]; afterShopId?: string | null },
 ): Promise<BatchCandidate[]> {
   const rows = await db
     .select({
@@ -87,6 +88,7 @@ export async function readBatchCandidates(
       and(
         settleableReservation,
         input.reservationIds ? inArray(reservations.id, [...input.reservationIds]) : undefined,
+        input.afterShopId ? gt(slots.shopId, input.afterShopId) : undefined,
         // 지급일 기준 시각에 확인 중이었던 이의제기(그 뒤에 결론)는 그날 묶지 않는다
         not(disputeHandledSince(reservations.id, input.cutoff)),
         // 지급일 기준 시각에 답을 기다리던 옵션 환불 신청(그 뒤에 답함)도 같다(S-111 ③)

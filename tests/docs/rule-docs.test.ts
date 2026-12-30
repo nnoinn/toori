@@ -125,7 +125,7 @@ function couponOf(name: string): number {
   return coupon === '없음' ? 0 : won(coupon);
 }
 
-/** 플랫폼 수수료 칸: 오픈 기간은 금액 하나(0), 법인 전환 뒤는 수수료 + VAT */
+/** 플랫폼 수수료 칸: 수수료 면제(3장)는 금액 하나(0), 일반 등급(4장)은 수수료 + VAT */
 function expectPlatformFee(cell: number[], fees: { feeAmount: number; feeVat: number }) {
   if (cell.length === 1) {
     expect(fees.feeAmount, '플랫폼 수수료').toBe(cell[0]);
@@ -235,13 +235,34 @@ describe('settlement-examples.md 2장: 원 미만 처리', () => {
 });
 
 describe('settlement-examples.md 3장·4장 이용 완료 표', () => {
-  const saleTables: { heading: string; mode: PlatformFeeMode }[] = [
-    { heading: '3. 오픈 기간 예시 (지금 적용: 플랫폼 수수료 0%)', mode: 'launch' },
-    { heading: '4. 법인 전환 뒤 예시 (할인율별 플랫폼 수수료, 보관)', mode: 'tiered' },
+  const saleTables: {
+    chapter: string;
+    heading: string;
+    mode: PlatformFeeMode;
+    newCustomer: boolean;
+  }[] = [
+    {
+      chapter: '3장',
+      heading: '3. 수수료 면제 예시 (파트너: 플랫폼 수수료 0%)',
+      mode: 'launch',
+      newCustomer: false,
+    },
+    {
+      chapter: '4장',
+      heading: '4. 일반 등급 예시 (할인율별 플랫폼 수수료)',
+      mode: 'tiered',
+      newCustomer: false,
+    },
+    {
+      chapter: '4장 신규 고객',
+      heading: '신규 고객의 첫 예약 (X-209, 플랫폼 수수료 +5%p)',
+      mode: 'tiered',
+      newCustomer: true,
+    },
   ];
-  for (const { heading, mode } of saleTables) {
+  for (const { chapter, heading, mode, newCustomer } of saleTables) {
     for (const column of tableUnder(heading)) {
-      it(`${heading.slice(0, 1)}장 ${column.name}`, () => {
+      it(`${chapter} ${column.name}`, () => {
         const [rate] = find(column.name, `표 열 "${column.name}"`, /(\d+)% 할인/);
         const discountRate = Number(rate);
         const salePrice = calcSalePrice(LIST_PRICE, discountRate);
@@ -251,6 +272,7 @@ describe('settlement-examples.md 3장·4장 이용 완료 표', () => {
           discountRate,
           paymentFeeRate: PAYMENT_FEE_RATE,
           mode,
+          newCustomer,
         });
         const pg = pgFeeOf(paid);
         const turi = calcTuriShare({ fees, paidAmount: paid, refundAmount: 0, ...pg });
@@ -277,7 +299,7 @@ describe('settlement-examples.md 3장·4장 이용 완료 표', () => {
 describe('settlement-examples.md 3장·4장 고객 취소 표', () => {
   const cancelTables: { heading: string; mode: PlatformFeeMode }[] = [
     {
-      heading: '오픈 기간, 고객이 30시간 전에 취소한 경우 (위약금 30%, 10% 할인 매물)',
+      heading: '수수료 면제, 고객이 30시간 전에 취소한 경우 (위약금 30%, 10% 할인 매물)',
       mode: 'launch',
     },
     { heading: '고객이 30시간 전에 취소한 경우 (위약금 30%, 10% 할인 매물)', mode: 'tiered' },
@@ -369,7 +391,8 @@ describe('settlement-examples.md 3장 합의 후 취소 원 미만', () => {
 });
 
 describe('settlement-examples.md 3장 합의 후 취소 표', () => {
-  const agreedHeading = '오픈 기간, 손님과 합의 후 취소한 경우 (손님 50% 환불, 10% 할인 매물)';
+  const agreedHeading =
+    '수수료 면제, 손님과 합의 후 취소한 경우 (손님 50% 환불, 10% 할인 매물)';
   const [refundRate, agreedDiscount] = find(
     agreedHeading,
     `제목 "${agreedHeading}"`,

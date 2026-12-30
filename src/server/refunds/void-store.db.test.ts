@@ -273,6 +273,14 @@ describeDb('예약 무효 저장 (실제 DB)', () => {
             (row) => row.reservationId,
           ),
         ).not.toContain(made.reservation.id);
+
+        // 운영자 [다시 시도]는 그 예약 하나만 읽는다(#373 ①)
+        const only = (reservationId: string) =>
+          readStaleVoids(tx, { requestedBefore: staleBefore, limit: 1, reservationId });
+        expect((await only(made.reservation.id)).map((row) => row.reservationId)).toEqual([
+          made.reservation.id,
+        ]);
+        expect(await only(crypto.randomUUID())).toEqual([]);
       });
     });
 

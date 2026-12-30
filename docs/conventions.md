@@ -22,6 +22,11 @@ Claude는 코드를 만들거나 고칠 때 이 문서를 따른다. 1장은 정
   - `npm test`의 `tests/config/client-bundle.test.ts`가 막는다. 실패하면 브라우저 파일부터 DB 코드까지 거쳐 간 길을 보여 준다.
   - `'use server'` 파일(서버 함수)은 브라우저에 부르는 이름만 가서 괜찮다.
 - 데이터 저장·변경은 Server Action으로 만든다. 한 화면에서만 쓰면 그 화면 폴더의 `actions.ts`에, 여러 영역이 같이 쓰면 `src/server/`에 둔다
+- **화면이 저절로 묻는 것은 서버 함수 대신 주소로 묻는다(12/29, SHOW-56).** 서버 함수는 한 탭에서 하나씩 차례로 나간다. 답을 기다리는 동안 그 뒤의 매물 목록과 다른 화면으로 가는 링크가 멈추고, 막 열린 화면의 버튼도 듣지 않는다
+  - 화면 틀이 열릴 때마다 묻는 것과 몇 초마다 다시 묻는 것이 그렇다. 지금은 새 알림, 안 읽은 수, 결제 중인 매물, 별점 네 가지와, 매물·시간대 상세에서 다른 손님의 결제가 끝났는지 묻는 것(SHOW-41)이다
+  - 만드는 법: `src/app/api/` 아래 `route.ts`에서 서버 함수를 부르기만 하고(누구인지는 그 함수가 확인한다), 화면에서는 `askServer('/api/…')`(`src/components/ui/ask-server.ts`)로 묻는다. 겹쳐 물을 수 있으면 마지막에 물은 답만 쓴다(예: `account-notification-bell.tsx`)
+  - 버튼을 눌러 저장하거나 바꾸는 것과 그 화면의 본문을 부르는 것(매물 목록 등)은 지금처럼 서버 함수로 한다
+  - 화면 틀에 서버 함수를 새로 넣으면 `tests/e2e/frame-asks.spec.ts`가 실패한다
 - 서버로 들어오는 모든 입력은 zod로 검증한다
 - 서버 함수의 결과 형태를 통일한다: 성공은 `{ ok: true, data }`, 실패는 `{ ok: false, error: { code, message } }`. 화면은 `message`를 사용자에게 보여준다
 - 목록·상세 화면은 **로딩 중, 데이터 없음, 오류** 세 상태를 모두 만든다
@@ -37,6 +42,8 @@ Claude는 코드를 만들거나 고칠 때 이 문서를 따른다. 1장은 정
   - 화면이 스스로 읽을 때(시각이 됨 등): `void refresh({ waitForOpen: true })`. 열려 있는 창이 닫힌 뒤에 읽는다
   - 서버 함수 안에서 부르는 `refresh()`·`revalidatePath()`(`next/cache`)는 그대로 쓴다. 결과와 새 화면이 같이 와서 창이 흐려지는 동안 바뀌지 않는다(운영자 승인 창을 728번 재서 0번). 화면에서는 그 서버 함수를 `startTransition(async () => …)` 안에서 기다린 뒤에 창을 닫는다
   - 하루 종일 열어 두는 화면은 `<AutoRefresh />`(`src/components/ui/auto-refresh.tsx`)를 화면에 한 번 둔다. 새 알림이 왔을 때, 다른 탭에서 돌아왔을 때, 5분마다 읽는다(지금은 원장님 대시보드와 예약 현황, STATUS-06)
+- **답이 늦어도 떠날 수 있어야 하는 버튼은 `useLeavableTask`(`src/components/ui/use-leavable-task.ts`)로 기다린다(12/29, #1160).** `startTransition(async () => { await 서버 함수() })`로 기다리면 답이 올 때까지 [뒤로]와 다른 링크도 멈춘다. 지금은 [예약하기] 세 곳이 쓴다. 나머지 버튼은 한꺼번에 바꾸지 않고, 고치는 화면에서 필요할 때 바꾼다
+  - 떠나도 서버에 보낸 일은 취소되지 않는다. 저장됐을 수 있으면 `afterLeaving`에서 다시 읽어 다른 화면에도 보이게 한다(예: 위의 '결제 중' 표시)
 - **나란히 둔 칸 둘 이상에 `key`를 주면 앞에 칸 이름을 붙인다(12/25).** 예: ``key={`dispute-${serverNow}`}``. 값만 쓰면(`key={serverNow}`) 두 칸의 key가 같아질 수 있다. 그러면 React가 그중 하나만 지워서, 새로 읽은 뒤에도 예전 칸이 화면에 남고 눌러도 사라지지 않는다(ERR-08). 목록(`map`)의 key는 지금처럼 줄의 `id`면 된다. `npm test`의 `tests/config/sibling-keys.test.ts`가 막는다
 - 화면 틀에 덧붙는 것(공지 띠, 첫 안내처럼 없어도 화면을 쓸 수 있는 것)은 `optionalRead`(`src/lib/optional-read.ts`)로 읽어서, 실패해도 그것만 빠지게 한다
 - 이미지는 `next/image`로 표시한다
@@ -52,7 +59,9 @@ Claude는 코드를 만들거나 고칠 때 이 문서를 따른다. 1장은 정
 - 서비스 이름은 '투리'다(10/12 확정). 화면에 이름을 직접 쓰지 않고 공통 설정값(`src/lib/site.ts`의 `SITE_NAME`)을 가져다 쓴다
 - 브랜드 색(초록 계열)과 글꼴(Pretendard)은 10/12에 정했다. 색은 공통 UI의 색 이름(테마 토큰: `bg-primary`, `bg-secondary`, `bg-accent`, `bg-background`, `bg-card`)만 쓰고, 색 코드(`#10B981`)를 화면 코드에 직접 쓰지 않는다. 색 값은 `src/app/globals.css` 한 곳에만 있다
 - 로고는 10/28에 정했다(Fredoka SemiBold 글자 `toori` + 초록 i 점). 화면에는 공통 UI `Logo`(`src/components/ui/logo.tsx`)만 쓰고, 글자 `toori`를 직접 쓰거나 로고 이미지를 새로 만들지 않는다. 로고 파일(앱 아이콘, SNS 이미지 등)은 `public/brand/`에 있다(`docs/brand.md`)
+- 체크박스와 라디오 버튼은 `<input type="checkbox">`·`<input type="radio">`를 그대로 쓰고 크기(`size-4`, `size-5`)만 준다. 고르면 투리 초록 바탕에 흰색 체크·흰색 원으로 보이는 모양은 `src/app/globals.css`가 모든 화면에 준다(12/29 nnoinn). `accent-primary`는 아무 일도 하지 않으니 새로 쓰지 않고, 예전 것은 그 화면을 고칠 때 지운다
 - 표의 칸이나 카드처럼 좁은 자리에 금액이나 시각을 적을 때는 `whitespace-nowrap`을 준다. 사파리 27은 자리가 모자라면 "25,000원"을 쉼표 뒤에서 두 줄로 꺾는다(12/28, #1178)
+- 상태(확인 중, 접수됨, 마감 등)는 글자색이 아니라 공통 UI `Badge`로 보여 준다(12/29 nnoinn). 처리하거나 확인할 것은 연한 주황(`warning`), 끝난 것은 회색(`muted`), 취소·무효는 흐린 테두리(`faded`)다. 상태를 빨간 글자로 적지 않는다. 빨간 글자는 오류로 읽힌다
 - 사람 사진(디자이너·원장님)은 손님 화면과 원장님 화면 모두 둥근 모서리 사각형이다(12/23 nnoinn). 화면에는 `DesignerAvatar`(`src/features/designer-profile/designer-avatar.tsx`)를 쓰고, `rounded-full`로 동그랗게 자르지 않는다
 - 번호 입력칸(휴대폰·전화번호, 사업자등록번호, 계좌번호 등)은 숫자만 받고, 양식의 자릿수를 넘으면 더 받지 않고, 양식에 하이픈이 있으면 치는 동안 자동으로 넣는다. 폰에서는 숫자 키패드를 띄운다(11/2). 휴대폰은 공통 UI `PhoneInput`을 쓴다. 폰이나 브라우저가 `+82 10-…`으로 채운 전화번호는 앞의 나라 번호를 0으로 바꿔 받는다(12/25, #1054). 주민등록번호는 받지 않는다
 
