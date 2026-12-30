@@ -58,6 +58,8 @@ const PREPARE: Record<string, (page: Page) => Promise<void>> = {
   notify: async (page) => {
     await page.getByRole('textbox', { name: '지역 검색' }).fill('안산');
     await page.getByRole('button', { name: '안산시 상록구', pressed: false }).click();
+    // 목록을 닫아야 그 아래에 모인 고른 지역이 보인다
+    await page.getByRole('textbox', { name: '지역 검색' }).press('Escape');
   },
 };
 

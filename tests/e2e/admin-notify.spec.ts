@@ -69,7 +69,10 @@ test('운영자가 지역을 찾아 골라 [보내기]를 누르면 받을 사�
     const found = main.getByRole('list', { name: '찾은 지역' });
     const chosen = main.getByRole('list', { name: '고른 지역' }).getByRole('listitem');
 
-    // 1. 적은 이름에 맞는 지역만 나오고, 여러 곳을 고르고 하나씩 뺄 수 있다
+    // 1. 칸을 누르면 모든 지역이 나오고, 적으면 맞는 지역만 남는다. 여러 곳을 고르고 하나씩 뺄 수 있다
+    await search.click();
+    await expect(found.getByRole('button', { name: '정선군' })).toBeVisible();
+    await expect(found.getByRole('button', { name: '영월군' })).toBeVisible();
     await search.fill('없는동네');
     await expect(main.getByText('맞는 지역이 없어요', { exact: false })).toBeVisible();
     await search.fill('정선');
@@ -77,6 +80,9 @@ test('운영자가 지역을 찾아 골라 [보내기]를 누르면 받을 사�
     await search.fill('강원 영월');
     await found.getByRole('button', { name: '영월군' }).click();
     await expect(chosen).toHaveText([/^정선군/, /^영월군/]);
+    await search.press('Escape');
+    await expect(found).toBeHidden();
+    await expect(search).toHaveValue('');
     await main.getByRole('button', { name: '영월군 빼기' }).click();
     await expect(chosen).toHaveText([/^정선군/]);
 

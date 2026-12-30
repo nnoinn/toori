@@ -33,8 +33,9 @@ describe('findRegionOptions', () => {
     expect(names('부산 중구')).toEqual(['부산광역시 중구']);
   });
 
-  it('아직 적지 않았거나 빈칸만 적었으면 아무것도 보여 주지 않는다', () => {
-    expect(names('')).toEqual([]);
-    expect(names('  ')).toEqual([]);
+  it('아직 적지 않았거나 빈칸만 적었으면 모든 지역을 보여 준다(#1183 리뷰)', () => {
+    const all = OPTIONS.map(({ name }) => name);
+    expect(names('')).toEqual(all);
+    expect(names('  ')).toEqual(all);
   });
 });

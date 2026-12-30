@@ -11,10 +11,9 @@ export type RegionOption = {
   count: number;
 };
 
-/** 적은 말에 맞는 지역을 모두 돌려준다(순서는 그대로). 아직 적지 않았으면 아무것도 돌려주지 않는다 */
+/** 적은 말에 맞는 지역을 모두 돌려준다(순서는 그대로). 아직 적지 않았으면 모든 지역을 돌려준다 */
 export function findRegionOptions(options: readonly RegionOption[], query: string): RegionOption[] {
   const words = query.split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
   return options.filter((option) => {
     const text = `${option.sido}${option.name}`.replace(/\s+/g, '');
     return words.every((word) => text.includes(word));
