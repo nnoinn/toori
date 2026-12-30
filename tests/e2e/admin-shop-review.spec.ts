@@ -164,7 +164,10 @@ test('반려한 신청을 원장님이 고쳐 다시 보내면 승인 대기 목
       const dialog = page.getByRole('dialog');
       await dialog.getByLabel('반려 사유').fill(REASON);
       await dialog.getByRole('button', { name: '반려하기', exact: true }).click();
+      // 창이 떠 있는 동안에는 뒤 화면의 버튼이 세어지지 않는다. 창이 닫힌 것(반려가 저장됨)부터 보고 표를 풀어 준다
+      await expect(dialog).toHaveCount(0);
       await expect(rejectButton(page)).toHaveCount(0);
+      expect((await seedShop()).status).toBe('rejected');
     }),
   );
 
