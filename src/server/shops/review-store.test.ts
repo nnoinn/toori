@@ -91,7 +91,8 @@ describeDb('입점 심사 (실제 DB)', () => {
       const adminId = await createTestUser(tx);
       for (const status of ['approved', 'rejected'] as const) {
         const { shopId } = await createTestShop(tx, { status });
-        const seen = await seenShop(tx, shopId);
+        // 그사이 값까지 바뀌었어도 이미 심사한 것을 먼저 알린다(새로 봐도 다시 승인할 수 없다, AIREVIEW-14)
+        const seen = { ...(await seenShop(tx, shopId)), category: 'nail_lash' };
         const result = await reviewShop(tx, { shopId, adminId, seen, decision: 'approve' });
         expect(result.ok === false && result.error.code).toBe('ALREADY_REVIEWED');
         expect((await shopRow(tx, shopId)).status).toBe(status);
