@@ -45,8 +45,20 @@ describe('입점 승인 목록 정렬', () => {
     });
   });
 
+  it('표 제목을 처음 누르면 시각은 최근부터(승인 대기의 신청 시각은 먼저 신청한 것부터), 샵은 가나다순이다', () => {
+    expect(reviewSortRule('all').columns).toEqual({
+      applied: 'desc',
+      shop: 'asc',
+      reviewed: 'desc',
+    });
+    expect(reviewSortRule('pending').columns.applied).toBe('asc');
+  });
+
   it('승인 대기에서는 심사 시각으로 정렬하지 않는다. 모르는 값도 그 탭의 처음 정렬이다', () => {
     expect(sortValue(toReviewSort('reviewed_asc', 'pending'))).toBe('applied_asc');
+    // 다른 표 제목은 승인 대기에서도 고른 그대로다
+    expect(sortValue(toReviewSort('shop_asc', 'pending'))).toBe('shop_asc');
+    expect(sortValue(toReviewSort('applied_desc', 'pending'))).toBe('applied_desc');
     expect(sortValue(toReviewSort('reviewed_asc', 'all'))).toBe('reviewed_asc');
     // 표 제목으로 바꾸기 전의 주소 값
     expect(sortValue(toReviewSort('applied_new', 'pending'))).toBe('applied_asc');
