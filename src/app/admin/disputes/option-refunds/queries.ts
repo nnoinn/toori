@@ -4,7 +4,7 @@
 
 import 'server-only';
 
-import { and, asc, count, eq, inArray, lte, min, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, lte, min, or, sql, type SQLWrapper } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -17,8 +17,12 @@ import {
   slots,
 } from '@/db/schema';
 
+import { isInRegion, isWithin, sortedBy } from '../../filter-condition';
+import type { ListFilters } from '../../list-filter';
+import type { ListSort } from '../../list-sort';
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../../lookup';
 import { reservationCodeMatches, searchCondition, textMatches } from '../../search-condition';
+import { OPTION_REFUND_SORT, type OptionRefundSortColumn } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -30,6 +34,12 @@ const inReview = (now: Date) =>
     eq(optionRefundRequests.status, 'admin_review'),
     and(eq(optionRefundRequests.status, 'pending'), lte(optionRefundRequests.answerDueAt, now)),
   );
+
+/** 정렬할 열 */
+const SORT_BY: Record<OptionRefundSortColumn, SQLWrapper> = {
+  since: reviewSince,
+  shop: shops.name,
+};
 
 /** 목록 한 줄 */
 export type OptionRefundReviewRow = {
@@ -45,14 +55,24 @@ export type OptionRefundReviewRow = {
   optionNames: string[];
 };
 
-/** 운영자가 답할 신청 한 쪽(20건, #1010). 넘어온 지 오래된 것부터. 검색은 이의제기와 같이 예약번호·샵·손님으로 한다(#1075) */
+/**
+ * 운영자가 답할 신청 한 쪽(20건, #1010). 검색은 이의제기와 같이 예약번호·샵·손님으로 하고, 기간은 넘어온 날(한국 날짜),
+ * 지역은 샵의 시·군·구다(#1075). 정렬을 안 주면 넘어온 지 오래된 것부터
+ */
 export async function selectOptionRefundReviews(
   db: DbReader,
   now: Date,
-  input: { query?: string; page?: number } = {},
+  input: ListFilters & {
+    query?: string;
+    sort?: ListSort<OptionRefundSortColumn>;
+    page?: number;
+  } = {},
 ): Promise<PageResult<OptionRefundReviewRow>> {
+  const { column, direction } = input.sort ?? OPTION_REFUND_SORT.initial;
   const where = and(
     inReview(now),
+    isWithin(reviewSince, input),
+    isInRegion(input.region),
     searchCondition(input.query ?? '', {
       word: (term) => textMatches(term, shops.name, customers.name, customers.nickname),
       number: reservationCodeMatches(reservations.code),
@@ -86,7 +106,12 @@ export async function selectOptionRefundReviews(
     .innerJoin(shops, eq(shops.id, slots.shopId))
     .innerJoin(customers, eq(customers.id, reservations.customerId))
     .where(where)
-    .orderBy(asc(reviewSince), asc(optionRefundRequests.id))
+    .orderBy(
+      sortedBy(SORT_BY[column], direction),
+      // 값이 같으면 넘어온 지 오래된 것부터 보고, 끝까지 같으면 번호로 정해서 쪽을 넘길 때 겹치거나 빠지지 않는다
+      asc(reviewSince),
+      asc(optionRefundRequests.id),
+    )
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   if (rows.length === 0) return { rows: [], total, page, pageCount };

@@ -3,16 +3,72 @@
 import type { OptionRefundItemResult, OptionRefundRequestStatus } from '@/db/schema/refunds';
 import { OPTION_REFUND_ANSWER_HOURS } from '@/server/policy/refund';
 
+import { toDateRange, toRegionCode } from '../../list-filter';
+import { pageValue, toListHref, valuesInHref } from '../../list-href';
+import { type SortRule, sortValue, toListSort } from '../../list-sort';
+import { toPageNumber, toSearchQuery } from '../../lookup';
+
 /** 운영자 확인으로 넘어온 신청 목록. 이의제기처럼 처리해서(12/10) '이의제기·신고·문의'의 둘째 탭에 둔다(#1075) */
 export const OPTION_REFUNDS_PATH = '/admin/disputes/option-refunds';
 
-/** 신청 목록 주소. 기본값(검색어 없음, 1쪽)은 주소에 넣지 않는다 */
-export function optionRefundsHref(input: { query?: string; page?: number } = {}): string {
-  const params = new URLSearchParams();
-  if (input.query) params.set('q', input.query);
-  if (input.page && input.page > 1) params.set('page', String(input.page));
-  const search = params.toString();
-  return search ? `${OPTION_REFUNDS_PATH}?${search}` : OPTION_REFUNDS_PATH;
+/** 눌러서 정렬하는 표 제목(#1075). 처음에는 넘어온 지 오래된 것부터 답한다 */
+export type OptionRefundSortColumn = 'since' | 'shop';
+export const OPTION_REFUND_SORT: SortRule<OptionRefundSortColumn> = {
+  columns: { since: 'asc', shop: 'asc' },
+  initial: { column: 'since', direction: 'asc' },
+};
+
+/** 신청 목록의 주소 값 */
+export type OptionRefundListParams = {
+  /** 정렬(주소 값, 예: since_desc) */
+  sort: string;
+  query: string;
+  /** 넘어온 날 */
+  from: string | null;
+  to: string | null;
+  /** 샵이 있는 시·군·구 코드 */
+  region: string | null;
+  page: number;
+};
+
+/** 주소 값 읽기. 모르는 정렬은 처음 정렬이고, 틀린 날짜와 모르는 지역은 거르지 않으며, 틀린 쪽은 1쪽이다 */
+export function toOptionRefundParams(
+  raw: Partial<Record<string, string | undefined>>,
+): OptionRefundListParams {
+  return {
+    sort: sortValue(toListSort(raw.sort, OPTION_REFUND_SORT)),
+    query: toSearchQuery(raw.q),
+    ...toDateRange(raw.from, raw.to),
+    region: toRegionCode(raw.region),
+    page: toPageNumber(raw.page),
+  };
+}
+
+/** 신청 목록 주소. 기본값(처음 정렬, 1쪽)과 빈 값은 주소에 넣지 않는다 */
+export function optionRefundsHref(input: Partial<OptionRefundListParams> = {}): string {
+  return toListHref(OPTION_REFUNDS_PATH, {
+    q: input.query,
+    sort: input.sort === sortValue(OPTION_REFUND_SORT.initial) ? null : input.sort,
+    from: input.from,
+    to: input.to,
+    region: input.region,
+    page: pageValue(input.page),
+  });
+}
+
+/** 거르기 줄에서 고른 조건이 있는지. 검색어는 따로 보여서 세지 않는다 */
+export function hasOptionRefundFilter({ from, to, region }: OptionRefundListParams): boolean {
+  return Boolean(from || to || region);
+}
+
+/** 거르기 줄의 조건만 지운 주소. 검색어와 정렬은 그대로 둔다 */
+export function clearedOptionRefundsHref({ sort, query }: OptionRefundListParams): string {
+  return optionRefundsHref({ sort, query });
+}
+
+/** 검색하거나 거르기를 바꿔도 그대로 보낼 값(정렬). 기본값은 넣지 않는다 */
+export function keptOptionRefundValues({ sort }: OptionRefundListParams): Record<string, string> {
+  return valuesInHref(optionRefundsHref({ sort }));
 }
 
 /** 예약 상세의 '옵션 환불 신청' 칸 */

@@ -5,6 +5,7 @@ import { LoadingList } from '@/components/ui/state';
 import { FilterSheet } from '@/features/map/filter-sheet';
 import { countActiveFilters, parseFilters } from '@/features/map/filters';
 import { resolveListArea } from '@/features/map/list-area';
+import { ListSearchProvider } from '@/features/map/list-search';
 import { getCustomerLocation, locationKey } from '@/features/map/location';
 import { LocationIntro } from '@/features/map/location-intro';
 import { LocationSwitcher } from '@/features/map/location-switcher';
@@ -69,12 +70,7 @@ async function ListContent({ searchParams }: { searchParams: SearchParams }) {
   const keyword = parseSearchKeyword(params[SEARCH_PARAM]);
   // 검색어가 바뀌면 칸을 새로 그려 지금 검색어를 넣는다(떠났다 와도 남는 화면, Activity)
   const searchBox = (className: string) => (
-    <SearchBox
-      key={keyword?.text ?? ''}
-      inList
-      defaultValue={keyword?.text}
-      className={className}
-    />
+    <SearchBox key={keyword?.text ?? ''} defaultValue={keyword?.text} className={className} />
   );
   const alertState: AreaAlertState | null =
     area && interest.ok && consents.ok
@@ -85,7 +81,7 @@ async function ListContent({ searchParams }: { searchParams: SearchParams }) {
       : null;
 
   return (
-    <>
+    <ListSearchProvider>
       {/* 폰은 검색 칸을 맨 위 한 줄에 둔다(폰 단계에서 다듬는다) */}
       <div className="px-4 md:hidden">{searchBox('')}</div>
       <div className="flex items-center px-2 md:gap-2 md:px-0">
@@ -94,9 +90,9 @@ async function ListContent({ searchParams }: { searchParams: SearchParams }) {
           selectedCode={isRegion ? location.region.code : null}
         />
         {searchBox('hidden md:block md:max-w-md')}
-        <FilterSheet filters={filters} region={area?.sigunguCode} />
+        <FilterSheet region={area?.sigunguCode} />
       </div>
-      <QuickFilters filters={filters} />
+      <QuickFilters />
       {area ? (
         // PC는 오른쪽에 관심 동네 칸(11/15 회의 1번). 폰은 목록만이고, 매물이 없을 때 빈 화면 아래에 같은 권유가 나온다
         <div className="md:grid md:grid-cols-[minmax(0,1fr)_280px] md:items-start md:gap-6">
@@ -130,6 +126,6 @@ async function ListContent({ searchParams }: { searchParams: SearchParams }) {
           내 위치가 속한 동네를 찾지 못했어요. 위쪽 &apos;내 위치&apos;를 눌러 동네를 골라 주세요.
         </p>
       )}
-    </>
+    </ListSearchProvider>
   );
 }

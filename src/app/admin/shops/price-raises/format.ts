@@ -4,14 +4,51 @@ import { formatWon } from '@/lib/format';
 import { formatKstDateTime } from '@/lib/time';
 import type { PriceRaise } from '@/server/admin/price-raises-store';
 
+import { toRegionCode } from '../../list-filter';
+import { type SortRule, sortValue, toListSort } from '../../list-sort';
+import { toPageNumber } from '../../lookup';
 import { daysAgoText } from '../inactive/format';
 import { type NaverLink, naverLink } from '../naver-link';
 
 export const PRICE_RAISES_PATH = '/admin/shops/price-raises';
 
-/** 목록의 그 쪽 주소. 1쪽은 주소에 적지 않는다(#1010) */
-export function priceRaisesHref(page: number): string {
-  return page > 1 ? `${PRICE_RAISES_PATH}?page=${page}` : PRICE_RAISES_PATH;
+/** 눌러서 정렬하는 표 제목(#1075). 확인하지 않은 것을 늘 먼저 두고, 그 안에서 매물을 올린 때의 순서만 바꾼다 */
+export const PRICE_RAISE_SORT = {
+  columns: { listed: 'desc' },
+  initial: { column: 'listed', direction: 'desc' },
+} satisfies SortRule<'listed'>;
+export type PriceRaiseSortColumn = keyof typeof PRICE_RAISE_SORT.columns;
+
+/** 목록의 주소 값 */
+export type PriceRaiseParams = {
+  /** 샵이 있는 시·군·구 코드. null이면 거르지 않는다 */
+  region: string | null;
+  /** 정렬(주소 값, 예: listed_asc) */
+  sort: string;
+  page: number;
+};
+
+/** 주소 값 읽기. 모르는 지역은 거르지 않고, 모르는 정렬은 처음 정렬, 틀린 쪽은 1쪽이다 */
+export function toPriceRaiseParams(
+  raw: Partial<Record<keyof PriceRaiseParams, string | undefined>>,
+): PriceRaiseParams {
+  return {
+    region: toRegionCode(raw.region),
+    sort: sortValue(toListSort(raw.sort, PRICE_RAISE_SORT)),
+    page: toPageNumber(raw.page),
+  };
+}
+
+/** 목록 주소. 처음 정렬과 1쪽은 적지 않는다(#1010) */
+export function priceRaisesHref(input: Partial<PriceRaiseParams>): string {
+  const params = new URLSearchParams();
+  if (input.region) params.set('region', input.region);
+  if (input.sort && input.sort !== sortValue(PRICE_RAISE_SORT.initial)) {
+    params.set('sort', input.sort);
+  }
+  if (input.page && input.page > 1) params.set('page', String(input.page));
+  const search = params.toString();
+  return search ? `${PRICE_RAISES_PATH}?${search}` : PRICE_RAISES_PATH;
 }
 
 /** 정가가 바뀐 모양. 예: "30,000원 → 40,000원" */

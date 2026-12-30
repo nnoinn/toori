@@ -3,11 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 
-import {
-  countMyUnreadNotifications,
-  listMyNotifications,
-  markNotificationsRead,
-} from '@/server/notifications/inbox';
+import { listMyNotifications, markNotificationsRead } from '@/server/notifications/inbox';
 import {
   type MyNotification,
   NOTIFICATIONS_BELL_COUNT,
@@ -15,6 +11,7 @@ import {
   type NotificationAccount,
 } from '@/server/notifications/inbox-types';
 
+import { askServer } from './ask-server';
 import {
   NotificationBell,
   NotificationPanelItem,
@@ -46,17 +43,24 @@ export function AccountNotificationBell(props: AccountNotificationBellProps) {
   );
 }
 
-/** 화면을 옮길 때, 다른 앱에 갔다가 돌아올 때, 알림함에서 읽음으로 바꿨을 때·화면 안내가 떴을 때 안 읽은 수를 다시 묻는다 */
+/**
+ * 화면을 옮길 때, 다른 앱에 갔다가 돌아올 때, 알림함에서 읽음으로 바꿨을 때·화면 안내가 떴을 때 안 읽은 수를 다시 묻는다.
+ * 화면마다 저절로 묻는 것이라 매물 목록이 기다리지 않게 주소로 묻는다(askServer)
+ */
 function BellLoader({ account, href, className }: AccountNotificationBellProps) {
   const pathname = usePathname();
   const [count, setCount] = useState<number | null>(null);
 
   useEffect(() => {
     let ignore = false;
+    let latest = 0;
     async function load() {
+      latest += 1;
+      const turn = latest;
       try {
-        const result = await countMyUnreadNotifications(account);
-        if (ignore) return;
+        const result = await askServer('/api/notifications/unread', { account });
+        // 겹쳐 물었으면 마지막에 물은 답만 쓴다(읽음으로 바꾸기 전의 수로 돌아가지 않게)
+        if (ignore || turn !== latest) return;
         if (result.ok) setCount(result.data);
         else setCount((prev) => prev ?? 0);
       } catch {

@@ -48,3 +48,30 @@ test('매물 상세를 열면 최근 본 매물에 남고, 버튼을 누르면 �
   await page.getByRole('button', { name: '모두 지우기' }).click();
   await expect(recentButton).toHaveCount(0);
 });
+
+test('최근 본 매물을 불러오지 못하면 그 자리에서 [다시 시도]를 눌러 다시 불러온다', async ({
+  page,
+  context,
+}) => {
+  const [slotId] = await reservableSeedSlotIds();
+  expect(slotId, '예약할 수 있는 시드 매물').toBeDefined();
+  // 이 매물을 본 기록이 있는 기기
+  await page.addInitScript(
+    ({ key, id }) => localStorage.setItem(key, JSON.stringify([{ kind: 'slot', id }])),
+    { key: RECENT_SLOTS_KEY, id: slotId },
+  );
+  await page.goto('/home');
+  const recentButton = page.getByRole('button', { name: '최근 본 매물 1개' });
+  await expect(recentButton).toBeVisible();
+
+  await context.setOffline(true);
+  await recentButton.click();
+  const panel = page.getByRole('dialog', { name: '최근 본 매물' });
+  await expect(panel.getByRole('alert')).toContainText('최근 본 매물을 불러오지 못했어요');
+
+  // 고치기 전에는 안내만 있어서 창을 닫았다 다시 열어야 했다
+  await context.setOffline(false);
+  await panel.getByRole('button', { name: '다시 시도' }).click();
+  await expect(panel.getByRole('link')).toHaveAttribute('href', `/slots/${slotId}`);
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+});

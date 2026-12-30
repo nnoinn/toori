@@ -8,8 +8,8 @@
 export const AUTH_TIMEOUT_MS = 5000;
 
 /**
- * 로그인 서버가 AUTH_TIMEOUT_MS 동안 답하지 않은 직후(AUTH_DOWN_WINDOW_MS 동안)에 버튼·알림 요청(Server Action)이 기다리는 시간(밀리초).
- * 이 요청들은 브라우저가 한 번에 하나씩 보내서, 저마다 5초를 기다리면 그 줄이 끝날 때까지 화면이 오류 화면으로 바뀌지 못한다(내 예약에서 25초 넘게)
+ * 로그인 서버가 AUTH_TIMEOUT_MS 동안 답하지 않은 직후(AUTH_DOWN_WINDOW_MS 동안)에 서버 함수(Server Action) 요청이 기다리는 시간(밀리초).
+ * 버튼과 매물 목록이 보내는 이 요청들은 브라우저가 한 번에 하나씩 보내서, 저마다 5초를 기다리면 그 줄이 끝날 때까지 화면이 오류 화면으로 바뀌지 못한다(내 예약에서 25초 넘게)
  */
 export const AUTH_DOWN_ACTION_TIMEOUT_MS = 1000;
 export const AUTH_DOWN_WINDOW_MS = 30_000;

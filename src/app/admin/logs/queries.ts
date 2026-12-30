@@ -4,7 +4,7 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, gte, isNotNull, lt, or, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, isNotNull, or, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import type { getDb } from '@/db';
@@ -25,8 +25,10 @@ import {
   slotWindows,
 } from '@/db/schema';
 
+import { isWithin, sortedBy } from '../filter-condition';
+import { toListSort } from '../list-sort';
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
-import { type LogParams, targetLabel, toKstRange } from './format';
+import { LOG_SORT, type LogParams, targetLabel } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -78,13 +80,12 @@ export async function selectActionLogs(
   filters: Filters,
 ): Promise<PageResult<ActionLogRow>> {
   const t = adminActions;
-  const { start, end } = toKstRange(filters.from, filters.to);
+  const { direction } = toListSort(filters.sort, LOG_SORT);
   const where: (SQL | undefined)[] = [
     filters.admin ? eq(t.adminId, filters.admin) : undefined,
     filters.kind ? eq(t.action, filters.kind) : undefined,
     filters.target ? eq(t.targetType, filters.target) : undefined,
-    start ? gte(t.createdAt, start) : undefined,
-    end ? lt(t.createdAt, end) : undefined,
+    isWithin(t.createdAt, filters),
   ];
   const condition = and(...where);
   // 쪽 수를 알려고 같은 조건으로 전체 수를 먼저 센다. 쪽 수보다 큰 쪽을 달라고 하면 마지막 쪽을 보여 준다
@@ -142,7 +143,9 @@ export async function selectActionLogs(
     .leftJoin(menuShops, eq(menuShops.id, menus.shopId))
     .where(condition)
     .orderBy(
-      ...(filters.sort === 'old' ? [asc(t.createdAt), asc(t.id)] : [desc(t.createdAt), desc(t.id)]),
+      // 시각이 같으면 번호로 정해서 쪽을 넘길 때 겹치거나 빠지지 않는다
+      sortedBy(t.createdAt, direction),
+      sortedBy(t.id, direction),
     )
     .limit(ADMIN_PAGE_SIZE)
     .offset(paging.offset);
@@ -171,13 +174,12 @@ export async function selectAccessLogs(
   filters: Filters,
 ): Promise<PageResult<AccessLogRow>> {
   const t = adminAccessLogs;
-  const { start, end } = toKstRange(filters.from, filters.to);
+  const { direction } = toListSort(filters.sort, LOG_SORT);
   const where: (SQL | undefined)[] = [
     filters.admin ? eq(t.adminId, filters.admin) : undefined,
     filters.kind ? eq(t.action, filters.kind) : undefined,
     filters.target ? eq(t.targetType, filters.target) : undefined,
-    start ? gte(t.createdAt, start) : undefined,
-    end ? lt(t.createdAt, end) : undefined,
+    isWithin(t.createdAt, filters),
   ];
   const condition = and(...where);
   // 쪽 수를 알려고 같은 조건으로 전체 수를 먼저 센다. 쪽 수보다 큰 쪽을 달라고 하면 마지막 쪽을 보여 준다
@@ -215,7 +217,9 @@ export async function selectAccessLogs(
     .leftJoin(settlementShops, eq(settlementShops.id, settlements.shopId))
     .where(condition)
     .orderBy(
-      ...(filters.sort === 'old' ? [asc(t.createdAt), asc(t.id)] : [desc(t.createdAt), desc(t.id)]),
+      // 시각이 같으면 번호로 정해서 쪽을 넘길 때 겹치거나 빠지지 않는다
+      sortedBy(t.createdAt, direction),
+      sortedBy(t.id, direction),
     )
     .limit(ADMIN_PAGE_SIZE)
     .offset(paging.offset);

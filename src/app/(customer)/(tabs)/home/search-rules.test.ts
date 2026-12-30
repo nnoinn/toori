@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   addRecentSearch,
+  applyKeywordToSearch,
   parseRecentSearches,
   RECENT_SEARCH_LIMIT,
   removeRecentSearch,
@@ -12,7 +13,7 @@ const query = (href: string) => new URL(href, 'http://localhost').searchParams;
 
 describe('검색 결과 주소 (C-210)', () => {
   it('홈에서 찾으면 검색어만 가진 매물 목록', () => {
-    const href = searchListHref('  한대앞   펌 ', null);
+    const href = searchListHref('  한대앞   펌 ');
     expect(href.startsWith('/home/list?')).toBe(true);
     expect([...query(href)]).toEqual([['q', '한대앞 펌']]);
   });
@@ -21,7 +22,7 @@ describe('검색 결과 주소 (C-210)', () => {
     const current = new URLSearchParams(
       'category=hair&service=perm&sort=discount&q=커트&region=41273',
     );
-    const next = query(searchListHref('펌', current));
+    const next = applyKeywordToSearch(current, '펌');
     expect(next.get('q')).toBe('펌');
     expect(next.get('category')).toBe('hair');
     expect(next.getAll('service')).toEqual(['perm']);
@@ -30,10 +31,10 @@ describe('검색 결과 주소 (C-210)', () => {
   });
 
   it('검색어가 비었으면 검색만 푼다', () => {
-    expect(searchListHref('  ', new URLSearchParams('q=펌&sort=discount'))).toBe(
-      '/home/list?sort=discount',
-    );
-    expect(searchListHref('', new URLSearchParams('q=펌'))).toBe('/home/list');
+    const cleared = (search: string) =>
+      applyKeywordToSearch(new URLSearchParams(search), '  ').toString();
+    expect(cleared('q=펌&sort=discount')).toBe('sort=discount');
+    expect(cleared('q=펌')).toBe('');
   });
 });
 

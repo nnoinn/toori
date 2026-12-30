@@ -8,7 +8,7 @@ import { normalizePhone, PHONE_FORMAT_MESSAGE } from '@/lib/phone';
 import { SITE_NAME } from '@/lib/site';
 import { utcToKst } from '@/lib/time';
 import type { OptionalConsentType } from '@/server/auth';
-import { customerNameSchema } from '@/server/auth/customer-name';
+import { customerNameSchema, INVISIBLE_CHARACTERS } from '@/server/auth/customer-name';
 
 /** 닉네임 최대 글자 수 */
 export const NICKNAME_MAX_LENGTH = 20;
@@ -41,12 +41,13 @@ export const customerPhoneSchema = z
   });
 
 /**
- * 닉네임에서 지우는, 화면에 보이지 않는 글자. 이름 규칙(src/server/auth/customer-name.ts의 INVISIBLE_CHARACTERS)과 같은 목록이고,
- * 한쪽만 바꾸면 profile-rules.test.ts가 실패한다. 첫 닉네임이 간편 로그인 이름이라 그림 문자가 흔해서,
- * ❤️·👩‍💻처럼 그림 문자 뒤에 붙어 모양을 만드는 글자($1)는 그대로 둔다
+ * 닉네임에서 지우는, 화면에 보이지 않는 글자. 이름 규칙(src/server/auth/customer-name.ts)의 INVISIBLE_CHARACTERS를 그대로 쓴다.
+ * 첫 닉네임이 간편 로그인 이름이라 그림 문자가 흔해서, ❤️·👩‍💻처럼 그림 문자 뒤에 붙어 모양을 만드는 글자($1)는 그대로 둔다
  */
-const INVISIBLE_IN_NICKNAME =
-  /(\p{Extended_Pictographic}\p{Emoji_Modifier}?[\u200D\uFE0F]+)|[\p{Default_Ignorable_Code_Point}\p{Cc}\u2800]/gu;
+const INVISIBLE_IN_NICKNAME = new RegExp(
+  `(\\p{Extended_Pictographic}\\p{Emoji_Modifier}?[\\u200D\\uFE0F]+)|${INVISIBLE_CHARACTERS.source}`,
+  'gu',
+);
 
 export const profileSchema = z.object({
   // 예약자 이름(#375). 가입 저장과 같은 규칙(앞뒤 공백 빼고 1~30자, 강규민 #409)

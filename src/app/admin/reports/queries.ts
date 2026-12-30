@@ -3,15 +3,19 @@
 
 import 'server-only';
 
-import { and, count, desc, eq, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { reports, shops, slots, slotWindows } from '@/db/schema';
 import type { ReportReason, ReportStatus } from '@/db/schema/feedback';
+import type { ReportTargetKind } from '@/server/reports/rules';
 
+import { isInRegion, isWithin, sortedBy } from '../filter-condition';
+import type { ListFilters } from '../list-filter';
+import type { ListSort } from '../list-sort';
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
 import { menuMatches, searchCondition, textMatches, windowMenuMatches } from '../search-condition';
-import type { ReportTab } from './format';
+import { REPORT_SORT, type ReportSortColumn, type ReportTab } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -64,26 +68,43 @@ export type ReportTargetRow = {
   latestAt: Date;
 };
 
-/** 검색어(#1075)에 맞는 대상. 샵 이름과 신고한 매물의 메뉴(시간대 매물은 담긴 서비스)로 찾는다. 검색어가 없으면 모두 */
+/** 목록의 검색어와 거르기(#1075). 기간은 최근 신고한 날(한국 날짜), 지역은 샵의 시·군·구 */
+export type ReportSearch = ListFilters & { query?: string; kind?: ReportTargetKind | null };
+
+/**
+ * 검색어와 거르기에 모두 맞는 대상. 샵 이름과 신고한 매물의 메뉴(시간대 매물은 담긴 서비스)로 찾는다. 고른 것이 없으면 모두.
+ * 목록과 탭의 수가 이 조건을 같이 써서 수가 어긋나지 않는다
+ */
 function matchesTarget(
   db: DbReader,
   grouped: ReturnType<typeof groupedReports>,
-  query: string,
+  search: ReportSearch,
 ): SQL | undefined {
-  return searchCondition(query, {
-    word: (term) => [
-      ...textMatches(term, shops.name),
-      ...menuMatches(term, slots),
-      windowMenuMatches(db, term, grouped.windowId),
-    ],
-  });
+  // 대상 종류는 화면의 reportTargetKind와 같게: 매물 → 시간대 매물 → 둘 다 비었으면 샵
+  const kinds: Record<ReportTargetKind, SQL | undefined> = {
+    slot: isNotNull(grouped.slotId),
+    window: isNotNull(grouped.windowId),
+    shop: and(isNull(grouped.slotId), isNull(grouped.windowId)),
+  };
+  return and(
+    searchCondition(search.query ?? '', {
+      word: (term) => [
+        ...textMatches(term, shops.name),
+        ...menuMatches(term, slots),
+        windowMenuMatches(db, term, grouped.windowId),
+      ],
+    }),
+    isWithin(grouped.latestAt, search),
+    search.kind ? kinds[search.kind] : undefined,
+    isInRegion(search.region),
+  );
 }
 
-/** 탭의 대상 수. 검색어가 있으면 맞는 것만 */
+/** 탭의 대상 수. 검색어나 거르기가 있으면 맞는 것만 */
 export async function countReportTargets(
   db: DbReader,
   tab: ReportTab,
-  query = '',
+  search: ReportSearch = {},
 ): Promise<number> {
   const grouped = groupedReports(db, tab);
   const [row] = await db
@@ -91,17 +112,24 @@ export async function countReportTargets(
     .from(grouped)
     .innerJoin(shops, eq(shops.id, grouped.shopId))
     .leftJoin(slots, eq(slots.id, grouped.slotId))
-    .where(matchesTarget(db, grouped, query));
+    .where(matchesTarget(db, grouped, search));
   return row?.total ?? 0;
 }
 
-/** 대상마다 묶은 신고를 최근 신고 순으로 한 쪽(20줄)씩. total은 같은 탭·검색어로 센 countReportTargets */
+/** 대상마다 묶은 신고를 한 쪽(20줄)씩. 정렬을 안 주면 최근 신고 순. total은 같은 탭·조건으로 센 countReportTargets */
 export async function selectReportTargets(
   db: DbReader,
-  input: { tab: ReportTab; query?: string; page: number; total: number },
+  input: ReportSearch & {
+    tab: ReportTab;
+    sort?: ListSort<ReportSortColumn>;
+    page: number;
+    total: number;
+  },
 ): Promise<PageResult<ReportTargetRow>> {
   const { page, pageCount, offset } = toPage(input.total, input.page);
   const grouped = groupedReports(db, input.tab);
+  const { column, direction } = input.sort ?? REPORT_SORT.initial;
+  const sortBy = { reporters: grouped.reporterCount, latest: grouped.latestAt }[column];
   const rows = await db
     .select({
       shopId: grouped.shopId,
@@ -123,8 +151,15 @@ export async function selectReportTargets(
     .innerJoin(shops, eq(shops.id, grouped.shopId))
     .leftJoin(slots, eq(slots.id, grouped.slotId))
     .leftJoin(slotWindows, eq(slotWindows.id, grouped.windowId))
-    .where(matchesTarget(db, grouped, input.query ?? ''))
-    .orderBy(desc(grouped.latestAt), grouped.shopId, grouped.slotId, grouped.windowId)
+    .where(matchesTarget(db, grouped, input))
+    .orderBy(
+      sortedBy(sortBy, direction),
+      // 값이 같으면 최근 신고 순으로 보고, 끝까지 같으면 대상 번호로 정해서 쪽을 넘길 때 겹치거나 빠지지 않는다
+      desc(grouped.latestAt),
+      grouped.shopId,
+      grouped.slotId,
+      grouped.windowId,
+    )
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   return {

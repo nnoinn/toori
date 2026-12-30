@@ -41,6 +41,9 @@ test('운영자가 신고와 문의, 입점 승인에서 검색하면 맞는 것
   try {
     await signInAs(context, 'admin-a', baseURL!);
     const main = page.getByRole('main');
+    /** 보던 탭과 검색어가 주소에 남았는지. 주소에 적힌 순서는 보지 않는다 */
+    const kept = (name: 'tab' | 'status', query: string) => (url: URL) =>
+      url.searchParams.get(name) === 'all' && url.searchParams.get('q') === query;
 
     // 문의: 내용의 띄어쓰기와 달라도 찾고, 탭의 수도 찾은 수다
     await page.goto('/admin/inquiries');
@@ -49,7 +52,7 @@ test('운영자가 신고와 문의, 입점 승인에서 검색하면 맞는 것
     await expect(main.getByText('찾은 1건')).toBeVisible();
     await expect(main.getByRole('link', { name: `${key} 띄어 쓴 문의` })).toBeVisible();
     await main.getByRole('link', { name: '모두 1', exact: true }).click();
-    await expect(page).toHaveURL(/tab=all&q=/);
+    await expect(page).toHaveURL(kept('tab', `${key}띄어쓴문의`));
     await expect(main.getByRole('textbox', { name: '문의 검색' })).toHaveValue(`${key}띄어쓴문의`);
     await expect(main.getByRole('link', { name: `${key} 띄어 쓴 문의` })).toBeVisible();
 
@@ -58,7 +61,7 @@ test('운영자가 신고와 문의, 입점 승인에서 검색하면 맞는 것
     await page.goto('/admin/reports?tab=all');
     await main.getByRole('textbox', { name: '신고 검색' }).fill(shopName);
     await main.getByRole('button', { name: '검색', exact: true }).click();
-    await expect(page).toHaveURL(/tab=all&q=/);
+    await expect(page).toHaveURL(kept('tab', shopName));
     await expect(main.getByRole('link', { name: shop.name, exact: true })).toBeVisible();
     await main.getByRole('textbox', { name: '신고 검색' }).fill(key);
     await main.getByRole('button', { name: '검색', exact: true }).click();
@@ -68,7 +71,7 @@ test('운영자가 신고와 문의, 입점 승인에서 검색하면 맞는 것
     await page.goto('/admin/shops?status=all');
     await main.getByRole('textbox', { name: '입점 승인 검색' }).fill(shop.number);
     await main.getByRole('button', { name: '검색', exact: true }).click();
-    await expect(page).toHaveURL(/status=all&q=/);
+    await expect(page).toHaveURL(kept('status', shop.number));
     await expect(main.getByText('찾은 1곳')).toBeVisible();
     await expect(main.getByRole('link', { name: `${shop.name} 심사 화면` })).toBeVisible();
   } finally {

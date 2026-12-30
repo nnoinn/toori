@@ -3,6 +3,7 @@
 import { useId, useLayoutEffect, useState, useTransition } from 'react';
 import { unstable_rethrow } from 'next/navigation';
 
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { submitRating } from '@/server/ratings/actions';
 
 import {
@@ -72,7 +73,7 @@ export function RatingForm({
       } catch (caught) {
         unstable_rethrow(caught);
         setShown(previous);
-        setMessage(RATING_SUBMIT_FAILED);
+        setMessage(maintenanceMessageOf(caught) ?? RATING_SUBMIT_FAILED);
       }
     });
   }

@@ -1,57 +1,16 @@
-// 운영자 이의제기 화면의 이름표·목록 주소·받은 시각 칸 변환 (A-104, W19 ②).
+// 운영자 이의제기 화면의 이름표와 받은 시각 칸 변환 (A-104, W19 ②).
 
 import { describe, expect, it } from 'vitest';
 
 import { DISPUTE_OUTCOMES } from '@/db/schema';
 
 import {
-  defaultDisputeSort,
   DISPUTE_CHANNEL_DETAIL_LABELS,
   DISPUTE_OUTCOME_LABELS,
-  disputesHref,
   fromKstInputValue,
   labelDisputeStatus,
-  toDisputeFilter,
-  toDisputeSort,
   toKstInputValue,
 } from './format';
-
-describe('목록 탭과 주소', () => {
-  it('모르는 값이면 확인 중(기본), 기본값은 주소에 넣지 않는다', () => {
-    expect(toDisputeFilter(undefined)).toBe('open');
-    expect(toDisputeFilter('nope')).toBe('open');
-    expect(toDisputeFilter('resolved')).toBe('resolved');
-    expect(toDisputeFilter('all')).toBe('all');
-    expect(disputesHref()).toBe('/admin/disputes');
-    expect(disputesHref({ filter: 'open', query: '' })).toBe('/admin/disputes');
-    expect(disputesHref({ filter: 'resolved', query: 'T1234' })).toBe(
-      '/admin/disputes?status=resolved&q=T1234',
-    );
-  });
-
-  it('정렬: 탭마다 기본 정렬은 주소에 넣지 않고, 모르는 값이면 그 탭의 기본 정렬', () => {
-    expect(defaultDisputeSort('open')).toBe('received_old');
-    expect(defaultDisputeSort('resolved')).toBe('handled_new');
-    expect(defaultDisputeSort('all')).toBe('received_new');
-    expect(toDisputeSort('nope')).toBeNull();
-    expect(toDisputeSort('handled_new')).toBe('handled_new');
-    expect(disputesHref({ filter: 'open', sort: 'received_old' })).toBe('/admin/disputes');
-    expect(disputesHref({ filter: 'open', sort: 'received_new' })).toBe(
-      '/admin/disputes?sort=received_new',
-    );
-    expect(disputesHref({ filter: 'all', query: '샘플', sort: 'handled_new' })).toBe(
-      `/admin/disputes?status=all&q=${encodeURIComponent('샘플')}&sort=handled_new`,
-    );
-  });
-
-  it('쪽을 넘기면 탭·검색어·정렬이 그대로 남고, 1쪽은 적지 않는다(#1010)', () => {
-    expect(disputesHref({ filter: 'resolved', query: 'T1', sort: 'received_old', page: 3 })).toBe(
-      '/admin/disputes?status=resolved&q=T1&sort=received_old&page=3',
-    );
-    expect(disputesHref({ filter: 'open', page: 2 })).toBe('/admin/disputes?page=2');
-    expect(disputesHref({ filter: 'open', page: 1 })).toBe('/admin/disputes');
-  });
-});
 
 describe('상태 이름', () => {
   it('확인 중이면 "확인 중", 결론이 났으면 결론 종류', () => {

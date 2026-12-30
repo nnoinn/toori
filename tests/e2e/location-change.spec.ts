@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, type Request, test } from '@playwright/test';
 
 import { ownerShopId, withDb } from './support/seed';
 
@@ -177,6 +177,45 @@ async function expectStillSangnok(page: Page) {
   ).toBeVisible();
 }
 
+test('매물을 불러오는 중에 동네를 고르고 바로 매물로 들어가도, 고른 동네가 저장된다', async ({
+  page,
+}) => {
+  await insertDanwonSlot();
+  const list = await openListOf(page, DANWON.name, NEWEST);
+  const card = list.locator('a[href^="/slots/"]').filter({ hasText: MENU }).first();
+  await expect(card).toBeVisible();
+
+  // 서버 일은 한 번에 하나씩 나간다. 정렬을 바꿔 부른 매물의 답을 붙잡아 두면, 동네 저장은 차례를 기다린다
+  let answer: () => void = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const asksByDiscount = (request: Request) =>
+    Boolean(request.postData()?.includes('sort=discount'));
+  await page.route('**/*', async (route) => {
+    if (asksByDiscount(route.request())) await answered;
+    await route.fallback();
+  });
+  const asked = page.waitForRequest(asksByDiscount);
+  await page.getByRole('tab', { name: '할인율순', exact: true }).click();
+  await asked;
+
+  await areaButton(page, DANWON.label).click();
+  const sheet = page.getByRole('dialog', { name: '동네 바꾸기' });
+  await pickRegion(sheet, SANGNOK.name);
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  // 매물로 들어가면 기다리던 저장이 매물 화면에서 나간다. 고치기 전에는 성공이라는 답만 오고 동네는 단원구 그대로였다
+  const saved = page.waitForResponse((response) => response.request().postData() === '["41271"]');
+  await card.click();
+  expect(new URL((await saved).url()).pathname).toMatch(/^\/slots\//);
+  await expect(page).toHaveURL(/\/slots\//);
+  answer();
+  await page.goto('/home/list');
+  await expect(areaButton(page, SANGNOK.label)).toBeVisible();
+  await expect(list.getByRole('heading', { level: 1, name: SANGNOK.name })).toBeVisible();
+});
+
 test('위치를 기다리다 매물로 들어갔으면, 위치가 와도 보던 매물 그대로이고 돌아왔을 때 내 위치로 바뀐다', async ({
   page,
 }) => {
@@ -198,7 +237,7 @@ test('위치를 기다리다 매물로 들어갔으면, 위치가 와도 보던 
   await location.allow();
   await expect(page).toHaveURL(/\/slots\//);
 
-  // 매물 화면에서는 보내지 않고(거기서 저장하면 성공이라는 답만 오고 저장되지 않는다), 돌아온 목록이 저장한다
+  // 매물 화면에서는 보내지 않고, 돌아온 목록이 저장한다
   await page.goBack();
   await expect(areaButton(page, '내 위치')).toBeVisible();
   await expect(page).toHaveURL(NEWEST);

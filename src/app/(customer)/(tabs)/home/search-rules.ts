@@ -8,16 +8,18 @@ import { parseSearchKeyword, SEARCH_MAX_LENGTH, SEARCH_PARAM } from '@/features/
 
 import { listHref } from './lobby-rules';
 
-/**
- * 검색 결과 매물 목록 주소. current를 주면(매물 목록에서 다시 찾기) 다른 주소창 값(필터·정렬·동네 링크)은 그대로 둔다.
- * 검색어가 비었으면 검색만 푼다. 예: searchListHref('펌', null) → /home/list?q=%ED%8E%8C
- */
-export function searchListHref(text: string, current: URLSearchParams | null): string {
-  const next = new URLSearchParams(current ?? undefined);
+/** 검색어를 주소창 값으로. 비었으면 검색만 푼다. 다른 값(필터·정렬·동네 링크)은 그대로 둔다 */
+export function applyKeywordToSearch(current: URLSearchParams, text: string): URLSearchParams {
+  const next = new URLSearchParams(current);
   const keyword = parseSearchKeyword(text);
   if (keyword) next.set(SEARCH_PARAM, keyword.text);
   else next.delete(SEARCH_PARAM);
-  return listHref(next);
+  return next;
+}
+
+/** 홈에서 찾은 매물 목록 주소. 예: searchListHref('펌') → /home/list?q=%ED%8E%8C */
+export function searchListHref(text: string): string {
+  return listHref(applyKeywordToSearch(new URLSearchParams(), text));
 }
 
 /** 최근 검색어는 이만큼만 남긴다(새것부터) */

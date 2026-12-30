@@ -13,6 +13,7 @@ import {
   deleteExpiredPushSubscription,
   deletePushSubscription,
   hasPushSubscription,
+  readDevicePushAccountTypes,
   readPushTargets,
   upsertPushSubscription,
 } from './subscription-store';
@@ -208,6 +209,25 @@ describeDb('웹 푸시 구독 저장 (실제 DB)', () => {
       expect(await rowsOf(tx, myOtherDevice)).toHaveLength(1);
 
       expect(await deleteDevicePushSubscriptions(tx, { userId: me, endpoint: value })).toEqual([]);
+    });
+  });
+
+  it('이 기기에 켜 둔 내 계정만 읽는다. 다른 기기와 남의 구독은 빼고, 끈 계정은 없다(#1127)', async () => {
+    await withRollback(async (tx) => {
+      const me = await createTestUser(tx);
+      const other = await createTestUser(tx);
+      const value = endpoint();
+      const read = (userId: string, at = value) =>
+        readDevicePushAccountTypes(tx, { userId, endpoint: at });
+      await upsertPushSubscription(tx, { ...device(value), userId: me, accountType: 'customer' });
+      await upsertPushSubscription(tx, { ...device(value), userId: me, accountType: 'owner' });
+
+      expect((await read(me)).toSorted()).toEqual(['customer', 'owner']);
+      expect(await read(other)).toEqual([]);
+      expect(await read(me, endpoint())).toEqual([]);
+
+      await deletePushSubscription(tx, { userId: me, accountType: 'customer', endpoint: value });
+      expect(await read(me)).toEqual(['owner']);
     });
   });
 

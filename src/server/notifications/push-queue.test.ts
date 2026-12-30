@@ -1,5 +1,5 @@
 // 차례를 기다리는 푸시 보내기 (NOTI-23, #1023 서-18). 사람 수로 자르지 않고 모두 보내는지, 시간이 다 되면 남기고 멈추는지,
-// 한 사람이 실패해도 나머지를 보내는지, 광고성은 밤에 보내지 않는지 본다. DB와 푸시는 가짜다.
+// 한 사람이 실패해도 나머지를 보내는지, 광고성은 밤에 보내지 않는지, 때가 지난 예약 리마인드는 보내지 않는지(NOTI-32) 본다. DB와 푸시는 가짜다.
 // 꺼내기·저장은 push-queue-store.db.test.ts, 동시에 꺼내기는 push-queue-concurrency.db.test.ts가 실제 DB로 본다.
 // 기댓값의 근거: 기술 가이드 7장 '알림은 받을 사람 모두에게', PUSH_QUIET_HOURS(밤 9시~아침 8시)
 
@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
   throws: new Set<string>(),
   sent: [] as { id: string; title: string; url: string; account: string; expiresAt?: Date }[],
   outcomes: [] as { id: string; result: string }[],
-  claims: [] as { now: Date; limit: number; ads: boolean }[],
+  claims: [] as { now: Date; limit: number; ads: boolean; expiringOnly?: boolean }[],
   closed: [] as Date[],
   running: 0,
   maxRunning: 0,
@@ -24,15 +24,18 @@ const state = vi.hoisted(() => ({
 }));
 
 const isAdRow = (row: unknown) => (row as Row).payload.ad === true;
+const isExpiringRow = (row: unknown) => (row as Row).payload.expiresAt !== undefined;
 
 vi.mock('./push-queue-store', () => ({
   claimQueuedPushes: async (
     _db: unknown,
-    input: { now: Date; limit: number; ads: boolean },
+    input: { now: Date; limit: number; ads: boolean; expiringOnly?: boolean },
   ): Promise<unknown[]> => {
     state.claims.push(input);
     state.onClaim?.();
-    const picked = state.waiting.filter((row) => input.ads || !isAdRow(row)).slice(0, input.limit);
+    const picked = state.waiting
+      .filter((row) => (input.ads || !isAdRow(row)) && (!input.expiringOnly || isExpiringRow(row)))
+      .slice(0, input.limit);
     state.waiting = state.waiting.filter((row) => !picked.includes(row));
     return picked;
   },
@@ -42,7 +45,8 @@ vi.mock('./push-queue-store', () => ({
     state.waiting = state.waiting.filter((row) => !isAdRow(row));
     return ads.length;
   },
-  countQueuedPushes: async () => state.waiting.length,
+  countQueuedPushes: async (_db: unknown, _now: Date, options: { expiringOnly?: boolean }) =>
+    state.waiting.filter((row) => !options.expiringOnly || isExpiringRow(row)).length,
   markPushOutcomes: async (_db: unknown, outcomes: { id: string; result: string }[]) => {
     state.outcomes.push(...outcomes);
   },
@@ -200,6 +204,60 @@ describe('차례를 기다리는 푸시 보내기', () => {
       },
       { id: 'o-0', title: '제목 0', url: '/owner', account: 'owner', expiresAt: undefined },
     ]);
+  });
+
+  it('기다리는 사이에 때가 지난 알림은 보내지 않고 까닭을 적는다. 때와 같은 시각부터 지난 것이다', async () => {
+    const until = (at: Date) => ({ expiresAt: at.toISOString() });
+    state.waiting = [
+      ...rows(1, until(new Date(DAY.getTime() - 60_000)), 'past'),
+      ...rows(1, until(DAY), 'now'),
+      ...rows(1, until(new Date(DAY.getTime() + 60_000)), 'later'),
+    ];
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    expect(await drainPushQueue(db, DAY, always)).toEqual({
+      sent: 1,
+      failed: 2,
+      quiet: 0,
+      left: 0,
+    });
+    expect(state.sent.map((push) => push.id)).toEqual(['later-0']);
+    expect(state.outcomes).toEqual([
+      { id: 'past-0', result: 'too_late' },
+      { id: 'now-0', result: 'too_late' },
+      { id: 'later-0', result: 'sent' },
+    ]);
+  });
+
+  it('때가 있는 알림만 보내라고 하면 다른 푸시는 꺼내지도, 남은 수에 세지도 않는다', async () => {
+    const expiring = { expiresAt: new Date(DAY.getTime() + 60_000).toISOString() };
+    state.waiting = [...rows(5), ...rows(PUSH_QUEUE_BATCH + 2, expiring, 'soon')];
+    let turns = 0;
+    const once = { hasTime: () => (turns += 1) <= 1, expiringOnly: true };
+    expect(await drainPushQueue(db, DAY, once)).toEqual({
+      sent: PUSH_QUEUE_BATCH,
+      failed: 0,
+      quiet: 0,
+      left: 2,
+    });
+    expect(await drainPushQueue(db, DAY, { ...always, expiringOnly: true })).toMatchObject({
+      sent: 2,
+      left: 0,
+    });
+    expect(state.sent.every((push) => push.id.startsWith('soon-'))).toBe(true);
+    expect(state.waiting).toHaveLength(5);
+  });
+
+  it('때가 있는 알림만 보낼 때는 밤이어도 보내고, 광고성 푸시를 끝내는 일은 하지 않는다', async () => {
+    const expiring = { expiresAt: new Date(NIGHT.getTime() + 60_000).toISOString() };
+    state.waiting = [...rows(3, { ad: true }, 'ad'), ...rows(1, expiring, 'soon')];
+    expect(await drainPushQueue(db, NIGHT, { ...always, expiringOnly: true })).toEqual({
+      sent: 1,
+      failed: 0,
+      quiet: 0,
+      left: 0,
+    });
+    expect(state.closed).toEqual([]);
+    expect(state.waiting).toHaveLength(3);
   });
 
   it('밤 9시가 지나면 광고성 푸시는 보내지 않고 끝내고, 나머지는 보낸다', async () => {
