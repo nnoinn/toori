@@ -8,6 +8,7 @@ import { cn } from 'cn';
 import { BackButton } from '@/components/ui/back-button';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Logo } from '@/components/ui/logo';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { SITE_NAME } from '@/lib/site';
 import { CUSTOMER_HOME } from '@/server/auth/paths';
 import { signInWithProvider, switchAccountMode } from '@/server/auth/session';
@@ -129,7 +130,7 @@ export function LoginForm({
         await refresh();
       } catch (error) {
         unstable_rethrow(error);
-        setMessage(LOGIN_START_FAILED_MESSAGE);
+        setMessage(maintenanceMessageOf(error) ?? LOGIN_START_FAILED_MESSAGE);
       }
     });
   }
@@ -148,7 +149,7 @@ export function LoginForm({
       } catch (error) {
         // 화면 이동(redirect) 같은 Next.js 내부 신호는 다시 던진다. 그 밖(네트워크 등)은 안내만 한다
         unstable_rethrow(error);
-        setMessage(LOGIN_START_FAILED_MESSAGE);
+        setMessage(maintenanceMessageOf(error) ?? LOGIN_START_FAILED_MESSAGE);
         setPendingProvider(null);
       }
     });

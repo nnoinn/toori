@@ -7,22 +7,26 @@ import { isUuid } from '@/lib/uuid';
 import { BackButton } from '@/components/ui/back-button';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Pagination } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getDb } from '@/db';
 import { maskEmail } from '@/lib/email';
 import { formatWon } from '@/lib/format';
 import { maskPhone } from '@/lib/phone';
 import { getRequestNow } from '@/lib/request-time';
+import { firstParam, type SearchValue } from '@/lib/search-params';
 import { formatKst } from '@/lib/time';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage, type OptionalConsent } from '@/server/auth';
 import { OPTIONAL_CONSENT_NAMES } from '@/server/policy';
 
-import { labelReservation } from '../../../lookup';
+import { labelReservation, toPageNumber } from '../../../lookup';
 import { AdminMissing } from '../../../missing';
 import { customerCouponViews } from '../../coupon-format';
 import { selectCustomerCoupons } from '../../coupon-queries';
 import { selectCustomerDetail } from '../../queries';
+import { CUSTOMER_RESERVATIONS_ANCHOR, customerReservationsHref } from '../../reservation-format';
+import { selectCustomerReservations } from '../../reservation-queries';
 import { revealCustomerContact } from '../../contact-actions';
 import { targetNotifyHref } from '../../../notify/format';
 import { ContactReveal, RevealButton, RevealedValue } from '../../contact-reveal';
@@ -32,10 +36,17 @@ import { CouponCard } from './coupon-card';
 export const metadata: Metadata = { title: '고객 정보' };
 
 type Params = Promise<{ customerId: string }>;
+type SearchParams = Promise<{ page?: SearchValue }>;
 
-// 고객 상세 (A-102). 주소: /admin/users/customers/[customerId]. 전체 번호와 이메일은 여기서만 보여준다(조회만).
+// 고객 상세 (A-102). 주소: /admin/users/customers/[customerId]?page=2(예약의 쪽). 전체 번호와 이메일은 여기서만 보여준다(조회만).
 // 쿠폰 칸(C-407)은 받은 쿠폰 전부와 쓴 예약·돌려받은 기록을 보여 준다
-export default function AdminCustomerPage({ params }: { params: Params }) {
+export default function AdminCustomerPage({
+  params,
+  searchParams,
+}: {
+  params: Params;
+  searchParams: SearchParams;
+}) {
   return (
     <main className="flex w-full max-w-4xl flex-1 flex-col gap-4 p-6">
       <div className="flex items-center gap-2">
@@ -43,7 +54,7 @@ export default function AdminCustomerPage({ params }: { params: Params }) {
         <h1 className="text-xl font-bold">고객 정보</h1>
       </div>
       <Suspense fallback={<DetailSkeleton />}>
-        <Detail params={params} />
+        <Detail params={params} searchParams={searchParams} />
       </Suspense>
     </main>
   );
@@ -55,14 +66,16 @@ function labelConsent(consent: OptionalConsent): string {
   return '동의 안 함';
 }
 
-async function Detail({ params }: { params: Params }) {
+async function Detail({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const admin = await ensureAdminPage();
   const { customerId } = await params;
   if (!isUuid(customerId)) return <AdminMissing kind="customer" />;
+  const page = toPageNumber(firstParam((await searchParams).page));
   const db = getDb();
-  const [detail, coupons, now] = await Promise.all([
+  const [detail, coupons, reservations, now] = await Promise.all([
     selectCustomerDetail(db, customerId),
     selectCustomerCoupons(db, customerId),
+    selectCustomerReservations(db, customerId, page),
     getRequestNow(),
   ]);
   if (!detail) return <AdminMissing kind="customer" />;
@@ -132,12 +145,12 @@ async function Detail({ params }: { params: Params }) {
 
       <CouponCard customerId={customerId} coupons={customerCouponViews(coupons, now)} />
 
-      <Card>
+      <Card id={CUSTOMER_RESERVATIONS_ANCHOR} className="scroll-mt-4">
         <CardHeader>
-          <CardTitle>최근 예약</CardTitle>
+          <CardTitle>예약 {reservations.total.toLocaleString('ko-KR')}건</CardTitle>
         </CardHeader>
-        <CardContent>
-          {detail.reservations.length === 0 ? (
+        <CardContent className="flex flex-col gap-4">
+          {reservations.total === 0 ? (
             <p className="text-sm text-muted-foreground">예약이 없어요</p>
           ) : (
             <div className="overflow-x-auto">
@@ -153,7 +166,7 @@ async function Detail({ params }: { params: Params }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {detail.reservations.map((row) => (
+                  {reservations.rows.map((row) => (
                     <tr key={row.reservationId} className="border-b last:border-0">
                       <td className="py-2 pr-4 whitespace-nowrap">
                         {formatReservationCode(row.code)}
@@ -171,6 +184,11 @@ async function Detail({ params }: { params: Params }) {
               </table>
             </div>
           )}
+          <Pagination
+            page={reservations.page}
+            pageCount={reservations.pageCount}
+            href={(next) => customerReservationsHref(customerId, next)}
+          />
         </CardContent>
       </Card>
     </div>

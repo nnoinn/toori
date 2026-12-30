@@ -13,6 +13,7 @@ import { unstable_rethrow, useRouter } from 'next/navigation';
 import { Heart } from 'lucide-react';
 import { cn } from 'cn';
 
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { customerJoinPath, loginPath } from '@/server/auth/paths';
 
 import { loadInterestIds, setSlotInterest, setWindowInterest } from './actions';
@@ -164,7 +165,7 @@ export function SlotInterestsProvider({ children }: { children: React.ReactNode 
       } catch (caught) {
         unstable_rethrow(caught);
         setShown(!interested);
-        return SLOT_INTEREST_SAVE_FAILED;
+        return maintenanceMessageOf(caught) ?? SLOT_INTEREST_SAVE_FAILED;
       } finally {
         setPending(false);
       }

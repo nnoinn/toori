@@ -7,7 +7,6 @@ import { Badge } from '@/components/ui/badge';
 import { Pagination } from '@/components/ui/pagination';
 import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { Skeleton } from '@/components/ui/skeleton';
-import { SortSelect } from '@/components/ui/sort-select';
 import { EmptyState } from '@/components/ui/state';
 import { getDb } from '@/db';
 import { firstParam, type SearchValue } from '@/lib/search-params';
@@ -17,39 +16,43 @@ import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 
 import { CaseHeader } from '../cases/case-header';
-import { toPageNumber, toSearchQuery } from '../lookup';
-import { SearchForm } from '../search-form';
+import { caseStatusBadge } from '../cases/format';
+import { selectShopRegions } from '../filter-condition';
+import { DateRangeFields, FilterForm, RegionField, SelectField } from '../filter-form';
+import { SearchField } from '../search-form';
+import { SortableHead } from '../sortable-head';
+import { DISPUTE_CHANNEL_LABELS, DISPUTE_TYPE_LABELS, labelDisputeStatus } from './format';
 import {
-  defaultDisputeSort,
-  DISPUTE_CHANNEL_LABELS,
+  clearedDisputesHref,
   DISPUTE_FILTER_LABELS,
   DISPUTE_FILTERS,
-  DISPUTE_SORT_LABELS,
-  DISPUTE_SORTS,
-  DISPUTE_TYPE_LABELS,
   DISPUTES_PATH,
+  type DisputeSortColumn,
+  disputeSortRule,
   disputesHref,
-  labelDisputeStatus,
-  toDisputeFilter,
+  disputeTabHref,
+  hasDisputeFilter,
+  keptDisputeValues,
+  toDisputeParams,
   toDisputeSort,
-} from './format';
+} from './list-params';
 import { selectDisputes } from './queries';
 
 export const metadata: Metadata = { title: '이의제기' };
 
-type SearchParams = Promise<{
-  status?: SearchValue;
-  q?: SearchValue;
-  sort?: SearchValue;
-  page?: SearchValue;
-}>;
+type SearchParams = Promise<
+  Record<'status' | 'q' | 'sort' | 'from' | 'to' | 'type' | 'region' | 'page', SearchValue>
+>;
+
+/** 검색 칸과 거르기 줄을 한 번에 보내는 폼 */
+const FILTER_FORM = 'dispute-filter';
 
 const HEAD_CELL = 'px-3 py-3 font-medium';
 const CELL = 'px-3 py-3';
 
-// 이의제기 목록 (A-104, W19 ②). 주소: /admin/disputes?status=open|resolved|all&q=검색어&sort=정렬&page=쪽.
+// 이의제기 목록 (A-104, W19 ②). 주소: /admin/disputes?status=open|resolved|all&q=검색어&sort=열_순서&from=&to=(받은 날)&type=종류&region=시·군·구 코드&page=쪽.
 // '이의제기·신고·문의'의 첫 탭이다(#1075). 줄을 한 번 누르면 선택, 두 번 누르거나 줄 끝 [상세]를 누르면 상세(#360 1번, 11/15 nnoinn).
-// 한 쪽에 20건씩 끝까지 보고, 탭·검색·정렬을 바꾸면 1쪽부터 다시 본다(#1010).
+// 한 쪽에 20건씩 끝까지 보고, 탭·검색·거르기·정렬을 바꾸면 1쪽부터 다시 본다(#1010, #1075).
 // 확인 중(open)인 이의제기가 있는 거래는 정산이 보류된다(#350). 카카오톡 채널 건은 예약 상세의 [이의제기 등록]에서 등록한다
 export default function AdminDisputesPage({ searchParams }: { searchParams: SearchParams }) {
   return (
@@ -67,23 +70,42 @@ export default function AdminDisputesPage({ searchParams }: { searchParams: Sear
 
 async function List({ searchParams }: { searchParams: SearchParams }) {
   const admin = await ensureAdminPage();
-  const params = await searchParams;
-  const filter = toDisputeFilter(firstParam(params.status));
-  const query = toSearchQuery(firstParam(params.q));
-  const sort = toDisputeSort(firstParam(params.sort)) ?? defaultDisputeSort(filter);
-  const requestedPage = toPageNumber(firstParam(params.page));
+  const raw = await searchParams;
+  const asked = toDisputeParams({
+    status: firstParam(raw.status),
+    q: firstParam(raw.q),
+    sort: firstParam(raw.sort),
+    from: firstParam(raw.from),
+    to: firstParam(raw.to),
+    type: firstParam(raw.type),
+    region: firstParam(raw.region),
+    page: firstParam(raw.page),
+  });
+  const { filter, query, type, region } = asked;
   await recordAdminAccess(admin.userId, {
     action: 'search',
     targetType: 'list',
-    path: disputesHref({ filter, page: requestedPage }),
+    path: disputesHref({ ...asked, query: '' }),
     query,
   });
-  const { rows, total, page, pageCount } = await selectDisputes(getDb(), {
-    filter,
-    query,
-    sort,
-    page: requestedPage,
-  });
+  const db = getDb();
+  const sort = toDisputeSort(asked.sort, filter);
+  const [{ rows, total, page, pageCount }, regions] = await Promise.all([
+    selectDisputes(db, { ...asked, sort }),
+    selectShopRegions(db),
+  ]);
+  const params = { ...asked, page };
+  const filtered = hasDisputeFilter(params);
+  const head = (column: DisputeSortColumn, label: string) => (
+    <SortableHead
+      label={label}
+      column={column}
+      rule={disputeSortRule(filter)}
+      sort={sort}
+      href={(value) => disputesHref({ ...params, sort: value, page: 1 })}
+      className={HEAD_CELL}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -92,7 +114,7 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
           {DISPUTE_FILTERS.map((value) => (
             <Link
               key={value}
-              href={disputesHref({ filter: value, query })}
+              href={disputeTabHref(params, value)}
               aria-current={value === filter ? 'page' : undefined}
               className={chipClass(value === filter)}
             >
@@ -100,37 +122,40 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
             </Link>
           ))}
         </nav>
-        <SearchForm
-          action={DISPUTES_PATH}
+        <SearchField
+          formId={FILTER_FORM}
           query={query}
           label="이의제기 검색"
           placeholder="예약번호, 샵 이름, 손님"
-          hidden={{
-            status: filter === 'open' ? null : filter,
-            sort: sort === defaultDisputeSort(filter) ? null : sort,
-          }}
         />
       </div>
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          {query ? '찾은' : '모두'}{' '}
-          <span className="font-medium text-foreground">{total.toLocaleString('ko-KR')}건</span>
-        </p>
-        <SortSelect
-          value={sort}
-          options={DISPUTE_SORTS.map((value) => ({
-            value,
-            label: DISPUTE_SORT_LABELS[value],
-            href: disputesHref({ filter, query, sort: value }),
-          }))}
-        />
-      </div>
+      <FilterForm
+        id={FILTER_FORM}
+        action={DISPUTES_PATH}
+        hidden={keptDisputeValues(params)}
+        clearHref={filtered ? clearedDisputesHref(params) : null}
+      >
+        <DateRangeFields range={params} startLabel="받은 날 시작" endLabel="받은 날 끝" />
+        <SelectField label="종류" name="type" value={type ?? ''}>
+          <option value="">모든 종류</option>
+          {Object.entries(DISPUTE_TYPE_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </SelectField>
+        <RegionField regions={regions} value={region} />
+      </FilterForm>
+      <p className="text-sm text-muted-foreground">
+        {query || filtered ? '찾은' : '모두'}{' '}
+        <span className="font-medium text-foreground">{total.toLocaleString('ko-KR')}건</span>
+      </p>
       {rows.length === 0 ? (
         <EmptyState
           title={
             query
               ? `'${query}'에 맞는 이의제기가 없어요`
-              : filter === 'open'
+              : filter === 'open' && !filtered
                 ? '확인 중인 이의제기가 없어요'
                 : '맞는 이의제기가 없어요'
           }
@@ -142,13 +167,14 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
           <table className="w-full text-sm">
             <thead className="text-left text-muted-foreground">
               <tr className="border-b">
-                <th className={HEAD_CELL}>받은 시각</th>
+                {head('received', '받은 시각')}
                 <th className={HEAD_CELL}>예약번호</th>
-                <th className={HEAD_CELL}>샵</th>
+                {head('shop', '샵')}
                 <th className={HEAD_CELL}>손님</th>
                 <th className={HEAD_CELL}>종류</th>
                 <th className={HEAD_CELL}>경로</th>
                 <th className={HEAD_CELL}>상태</th>
+                {filter === 'resolved' ? head('handled', '결론 시각') : null}
                 <th className={HEAD_CELL}>
                   <span className="sr-only">상세</span>
                 </th>
@@ -170,10 +196,15 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
                     <td className={CELL}>{DISPUTE_TYPE_LABELS[row.type]}</td>
                     <td className={CELL}>{DISPUTE_CHANNEL_LABELS[row.channel]}</td>
                     <td className={CELL}>
-                      <Badge variant={row.status === 'open' ? 'default' : 'secondary'}>
+                      <Badge variant={caseStatusBadge(row.status === 'open')}>
                         {labelDisputeStatus(row.status, row.outcome)}
                       </Badge>
                     </td>
+                    {filter === 'resolved' ? (
+                      <td className={cn(CELL, 'whitespace-nowrap')}>
+                        {row.handledAt ? formatKstDateTime(row.handledAt) : '-'}
+                      </td>
+                    ) : null}
                     <td className={cn(CELL, 'text-right')}>
                       <DetailLink
                         href={href}
@@ -190,7 +221,7 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
       <Pagination
         page={page}
         pageCount={pageCount}
-        href={(value) => disputesHref({ filter, query, sort, page: value })}
+        href={(value) => disputesHref({ ...params, page: value })}
       />
     </div>
   );

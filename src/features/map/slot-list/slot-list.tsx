@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
 import { cn } from 'cn';
 
 import { Button } from '@/components/ui/button';
@@ -9,12 +8,14 @@ import { SlotCard } from '@/components/ui/slot-card';
 import { ErrorState, LoadingList } from '@/components/ui/state';
 import { SlotInterestHeart } from '@/app/(customer)/(tabs)/home/favorites/slot-interests';
 
+import { searchToParams } from '../filters';
+import { useListSearch } from '../list-search';
 import { formatDistance } from './distance';
 import { type ListAd, ListAdCard } from './list-ad-card';
 import { withListAds } from './list-ads';
 import { ShopGroupList } from './shop-group';
 import { groupByShop } from './shop-groups';
-import { applySortToSearch, SLOT_SORTS, type SlotSort } from './sort';
+import { applySortToSearch, parseSort, SLOT_SORTS, SORT_PARAM, type SlotSort } from './sort';
 import { type ListItem, listItemKey } from './types';
 import { WindowCard, windowMenuText } from './window-card';
 
@@ -58,8 +59,9 @@ const FRAME_CLASS = {
 const SORT_TAB_MARGIN = 16;
 
 /** 정렬 탭 (C-205). 고른 정렬은 주소창에 저장한다 */
-export function SortTabs({ sort }: { sort: SlotSort }) {
-  const router = useRouter();
+export function SortTabs() {
+  const { search, change } = useListSearch();
+  const sort = parseSort(searchToParams(search)[SORT_PARAM]);
   const rowRef = useRef<HTMLDivElement>(null);
 
   // 폰에서는 줄이 화면보다 넓어서 고른 정렬이 끝에서 잘릴 수 있다. 처음 그릴 때와 바꿀 때 다 보일 만큼만 이 줄을 옆으로 민다.
@@ -77,11 +79,7 @@ export function SortTabs({ sort }: { sort: SlotSort }) {
   }, [sort]);
 
   function select(next: SlotSort) {
-    if (next === sort) return;
-    const query = applySortToSearch(new URLSearchParams(window.location.search), next).toString();
-    // 지금 화면 주소는 그대로 두고 주소 뒤 값만 바꾼다
-    const path = window.location.pathname;
-    router.replace(query ? `${path}?${query}` : path, { scroll: false });
+    if (next !== sort) change(applySortToSearch(new URLSearchParams(search), next));
   }
 
   return (
@@ -159,7 +157,7 @@ export function SlotList({
 
   return (
     <div className="flex flex-col gap-2">
-      {sort ? <SortTabs sort={sort} /> : null}
+      {sort ? <SortTabs /> : null}
       {status === 'loading' ? (
         <LoadingList count={4} className={FRAME_CLASS[columns]} />
       ) : status === 'error' ? (

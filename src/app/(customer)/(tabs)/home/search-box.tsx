@@ -1,15 +1,17 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useContext, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { cn } from 'cn';
 import { Clock, Search, X } from 'lucide-react';
 
+import { ListSearchContext } from '@/features/map/list-search';
 import { parseSearchKeyword, SEARCH_MAX_LENGTH } from '@/features/map/search';
 import { RECENT_SEARCH_KEY } from '@/features/recent/recent-records';
 
 import {
   addRecentSearch,
+  applyKeywordToSearch,
   parseRecentSearches,
   removeRecentSearch,
   searchListHref,
@@ -35,26 +37,23 @@ function writeRecent(list: string[]) {
 
 /**
  * 검색 칸 (C-210). 홈 동네 바 가운데(폰은 바 아래)와 매물 목록 맨 윗줄에 둔다.
- * 엔터(또는 돋보기)를 누르면 매물 목록에서 찾는다. inList면 지금 필터·정렬을 그대로 두고 검색어만 바꾼다.
+ * 엔터(또는 돋보기)를 누르면 매물 목록에서 찾는다. 매물 목록 안이면(ListSearchProvider) 지금 필터·정렬을 그대로 두고 검색어만 바꾼다.
  * 칸을 누르면 이 기기의 최근 검색어가 아래에 보이고, 하나씩 또는 모두 지울 수 있다.
  * 검색어가 바뀌면 부르는 쪽이 key로 새로 그린다(떠났다 와도 남는 화면, Activity)
  */
 export function SearchBox({
   defaultValue = '',
-  inList = false,
   filled = false,
   className,
 }: {
   /** 처음 칸에 넣어 둘 검색어(매물 목록에서 지금 검색어) */
   defaultValue?: string;
-  /** 매물 목록 안이면 true: 다른 주소창 값(필터·정렬)을 지킨다 */
-  inList?: boolean;
   /** 흰 바 안에 두면 true: 칸을 옅은 회색으로 채워 바와 구분한다. 회색 바탕 화면에서는 흰 칸 */
   filled?: boolean;
   className?: string;
 }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const list = useContext(ListSearchContext);
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(defaultValue);
   const [recent, setRecent] = useState<string[]>([]);
@@ -68,7 +67,7 @@ export function SearchBox({
   function search(text: string) {
     const keyword = parseSearchKeyword(text);
     // 홈에서 빈 칸으로 누르면 아무 데도 가지 않는다. 매물 목록에서는 검색을 푼다
-    if (!keyword && !inList) {
+    if (!keyword && !list) {
       inputRef.current?.focus();
       return;
     }
@@ -77,8 +76,12 @@ export function SearchBox({
     inputRef.current?.blur();
     // 홈 칸은 비워 둔다. 홈은 떠나도 화면이 남아 있어서(Activity) 돌아오면 지난 검색어가 그대로 보이기 때문이다.
     // 검색어는 매물 목록 칸과 제목에 보인다
-    if (!inList) setValue('');
-    router.push(searchListHref(text, inList ? new URLSearchParams(searchParams.toString()) : null));
+    if (list) {
+      list.change(applyKeywordToSearch(new URLSearchParams(list.search), text), true);
+      return;
+    }
+    setValue('');
+    router.push(searchListHref(text));
   }
 
   const showRecent = open && recent.length > 0;

@@ -30,7 +30,7 @@ export const CRON_FAILURE_ALERT_COUNT = 3;
 export const CRON_RUN_TIMEOUT_MINUTES = 10;
 
 /**
- * 여러 일을 묶은 작업(리마인드·새 매물 알림)이 일 하나를 기다리는 시간(초). 지나면 그 일이 끝나기 전에 다음 일도 시작한다.
+ * 여러 일을 묶은 작업(결제 정리·리마인드·새 매물 알림)이 일 하나를 기다리는 시간(초). 지나면 그 일이 끝나기 전에 다음 일도 시작한다.
  * 일이 여덟 개여도 마지막 일이 42초에 시작해서 CRON_STEPS_END_SECONDS 전에 일할 시간이 남게 정했다(#1023 서-8·서-13·서-18)
  */
 export const CRON_STEP_WAIT_SECONDS = 6;
@@ -40,6 +40,27 @@ export const CRON_STEPS_END_SECONDS = 50;
 
 /** 하루 한 번 작업이 지우기에 쓰는 시간(초). 지나면 남은 것은 다음 날 지운다. 뒤에 하는 새 매물 알림의 시간을 남긴다(#1023 서-9) */
 export const CRON_CLEANUP_SECONDS = 25;
+
+/**
+ * 하루 한 번 작업이 시작하고 이만큼(초) 지나면 알림을 더 넣거나 보내지 않는다(#1023 서-18). CRON_STEPS_END_SECONDS 전에 하던 묶음을 끝낼 시간을 남긴다.
+ * 남은 것은 5분마다 도는 리마인드 작업이 같은 날 안에 이어서 한다
+ */
+export const DIGEST_CRON_SECONDS = 35;
+
+/** 주간 매물 권유 작업도 시작하고 이만큼(초) 지나면 멈춘다(#1023 서-18). 남은 샵은 5분마다 도는 리마인드 작업이 같은 주 안에 이어서 한다 */
+export const WEEKLY_SUGGEST_CRON_SECONDS = 35;
+
+/**
+ * 리마인드 작업이 시작하고 이만큼(초) 지나면 예약 리마인드를 더 넣거나 보내지 않는다(#1023 서-18). 때가 지나면 소용없는 알림이라
+ * 다른 푸시(PUSH_QUEUE_CRON_SECONDS)보다 오래 보낸다. CRON_STEPS_END_SECONDS 전에 하던 묶음(푸시 하나에 길어도 5초)을 끝낼 시간을 남긴다
+ */
+export const REMINDER_CRON_SECONDS = 40;
+
+/**
+ * 정산 묶기가 시작하고 이만큼(초) 지나면 다음 샵을 시작하지 않는다(#1023 서-20). 남은 샵은 5분마다 도는 리마인드 작업이 이어서 묶는다.
+ * 뒤에 다른 일이 없어서 길게 두고, 작업 시간(60초) 전에 하던 샵 하나를 끝낼 시간을 남긴다
+ */
+export const SETTLEMENT_CRON_SECONDS = 45;
 
 /** 실행 기록 보관 일수. 각 작업이 끝날 때 자기 기록 중 이보다 오래된 것을 지운다 */
 export const CRON_RUN_KEEP_DAYS = 30;

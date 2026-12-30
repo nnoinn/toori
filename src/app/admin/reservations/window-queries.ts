@@ -3,7 +3,20 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, gt, inArray, lte, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  lte,
+  or,
+  type SQL,
+  sql,
+  type SQLWrapper,
+} from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { adminActions, adminProfiles, reservations, shops, slots, slotWindows } from '@/db/schema';
@@ -18,9 +31,12 @@ import {
 import type { WindowMenuRow } from '@/server/slot-windows/view';
 import type { WindowState } from '@/server/slot-windows/types';
 
+import { isInRegion, isWithin, sortedBy } from '../filter-condition';
+import type { ListFilters } from '../list-filter';
+import type { ListSort } from '../list-sort';
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
 import { searchCondition, textMatches, windowMenuMatches } from '../search-condition';
-import type { WindowFilter } from './format';
+import { WINDOW_SORT, type WindowFilter, type WindowSortColumn } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -58,14 +74,32 @@ function windowFilterIs(filter: WindowFilter, now: Date): SQL | undefined {
   }
 }
 
-/** 시간대 매물 목록(시작이 늦은 순). 샵 이름과 담긴 서비스로 찾는다. 한 쪽(ADMIN_PAGE_SIZE)씩 읽는다(#1010) */
+/** 표 제목마다 정렬하는 칸(#1075) */
+const WINDOW_SORT_BY: Record<WindowSortColumn, SQLWrapper> = {
+  shop: shops.name,
+  start: slotWindows.startAt,
+};
+
+/**
+ * 시간대 매물 목록(기본은 시작이 늦은 것부터, sort로 바꾼다. 샵 이름이 같으면 시작이 늦은 것부터). 샵 이름과 담긴 서비스로 찾고,
+ * 서비스 날(시작 시각)과 샵의 지역으로 거른다(#1075). 한 쪽(ADMIN_PAGE_SIZE)씩 읽는다(#1010)
+ */
 export async function selectAdminWindows(
   db: DbReader,
-  input: { filter: WindowFilter; query: string; now: Date; page?: number },
+  input: {
+    filter: WindowFilter;
+    query: string;
+    now: Date;
+    sort?: ListSort<WindowSortColumn>;
+    page?: number;
+  } & ListFilters,
 ): Promise<PageResult<AdminWindowRow>> {
   const { now } = input;
+  const { column, direction } = input.sort ?? WINDOW_SORT.initial;
   const where = and(
     windowFilterIs(input.filter, now),
+    isWithin(slotWindows.startAt, input),
+    isInRegion(input.region),
     searchCondition(input.query, {
       word: (term) => [
         ...textMatches(term, shops.name),
@@ -92,7 +126,11 @@ export async function selectAdminWindows(
     .from(slotWindows)
     .innerJoin(shops, eq(shops.id, slotWindows.shopId))
     .where(where)
-    .orderBy(desc(slotWindows.startAt), asc(slotWindows.id))
+    .orderBy(
+      sortedBy(WINDOW_SORT_BY[column], direction),
+      desc(slotWindows.startAt),
+      asc(slotWindows.id),
+    )
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   if (listed.length === 0) return { rows: [], total, page, pageCount };

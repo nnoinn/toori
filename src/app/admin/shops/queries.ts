@@ -17,6 +17,8 @@ import {
   type ShopStatus,
 } from '@/db/schema';
 import type { ShopReviewResult } from '@/db/schema/shops';
+import type { ShopCategory } from '@/server/policy';
+import { categoryBeforeReview } from '@/server/shops/category-review';
 
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
 import { businessNumberMatches, searchCondition, textMatches } from '../search-condition';
@@ -39,6 +41,8 @@ export type ShopReviewRow = {
   reviewedAt: Date | null;
   /** 지금 신청의 AI 입점 심사 결과(A-115). 심사 줄이 없으면 null(AI 확인 안 됨) */
   aiResult: ShopReviewResult | null;
+  /** 승인된 뒤 업종을 바꿔서 다시 심사받는 샵이면 바꾸기 전 업종, 처음 신청이면 null(AIREVIEW-13) */
+  categoryBefore: ShopCategory | null;
 };
 
 /**
@@ -96,6 +100,7 @@ export async function selectShopsForReview(
       appliedAt: shops.appliedAt,
       reviewedAt: shops.reviewedAt,
       aiResult: shopReviews.result,
+      categoryBefore: categoryBeforeReview(db),
     })
     .from(shops)
     .leftJoin(shopReviews, currentReview)
@@ -112,10 +117,19 @@ export async function selectShopsForReview(
   };
 }
 
-/** 승인 대기 샵 수(운영자 첫 화면) */
-export async function countPendingShops(db: DbReader): Promise<number> {
-  const [row] = await db.select({ n: count() }).from(shops).where(eq(shops.status, 'pending'));
-  return row?.n ?? 0;
+/** 승인 대기 샵 수와 그 가운데 업종을 바꿔서 다시 심사받는 샵 수(운영자 첫 화면) */
+export async function countPendingShops(
+  db: DbReader,
+): Promise<{ total: number; categoryChanged: number }> {
+  const [row] = await db
+    .select({
+      total: count(),
+      // count는 null(처음 신청)을 세지 않는다
+      categoryChanged: sql`count(${categoryBeforeReview(db)})`.mapWith(Number),
+    })
+    .from(shops)
+    .where(eq(shops.status, 'pending'));
+  return row ?? { total: 0, categoryChanged: 0 };
 }
 
 /** 운영자 첫 화면의 게시 멈춘 샵 카드 */
@@ -155,6 +169,8 @@ export type ShopReviewDetail = {
   appliedAt: Date;
   reviewedAt: Date | null;
   rejectionReason: string | null;
+  /** 승인된 뒤 업종을 바꿔서 다시 심사받는 샵이면(반려됐을 때 포함) 바꾸기 전 업종, 아니면 null(AIREVIEW-13) */
+  categoryBefore: ShopCategory | null;
   business: {
     businessName: string;
     representativeName: string;
@@ -204,6 +220,7 @@ export async function selectShopForReview(
       appliedAt: shops.appliedAt,
       reviewedAt: shops.reviewedAt,
       rejectionReason: shops.rejectionReason,
+      categoryBefore: categoryBeforeReview(db),
       businessName: shops.businessName,
       representativeName: shops.representativeName,
       businessRegistrationNumber: shops.businessRegistrationNumber,
@@ -265,6 +282,7 @@ export async function selectShopForReview(
     appliedAt: row.appliedAt,
     reviewedAt: row.reviewedAt,
     rejectionReason: row.rejectionReason,
+    categoryBefore: row.categoryBefore,
     business: {
       businessName: row.businessName,
       representativeName: row.representativeName,

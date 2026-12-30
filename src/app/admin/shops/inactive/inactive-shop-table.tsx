@@ -20,12 +20,18 @@ import type { InactiveShopRowView } from './format';
 import { InactiveShopAction, InactiveShopBulkNotice } from './inactive-shop-actions';
 import { sentText } from './sent-text';
 
-const HEAD_CELL = 'px-4 py-3 font-medium';
 const CELL = 'px-4 py-3 align-top';
 /** 체크 칸 칸: 칸(32px)의 가운데가 옆 칸 첫 줄 글자 가운데와 맞게 위아래를 줄인다 */
 const CHECK_CELL = 'w-12 py-1.5 pr-0 pl-3 align-top';
 
-export function InactiveShopTable({ rows }: { rows: InactiveShopRowView[] }) {
+export function InactiveShopTable({
+  head,
+  rows,
+}: {
+  /** 체크 칸과 할 일 사이의 표 제목들(<th>). 서버에서 그려서 받는다 */
+  head: React.ReactNode;
+  rows: InactiveShopRowView[];
+}) {
   const checks = useRowChecks(rows.map((row) => row.shopId));
   const [result, setResult] = useState<string | null>(null);
   const checked = new Set(checks.checkedIds);
@@ -58,13 +64,8 @@ export function InactiveShopTable({ rows }: { rows: InactiveShopRowView[] }) {
                   label="보이는 샵 모두 고르기"
                 />
               </th>
-              <th className={HEAD_CELL}>샵</th>
-              <th className={HEAD_CELL}>업종</th>
-              <th className={HEAD_CELL}>지역</th>
-              <th className={HEAD_CELL}>마지막 매물</th>
-              <th className={HEAD_CELL}>마지막 알림</th>
-              <th className={HEAD_CELL}>마지막 연락</th>
-              <th className={HEAD_CELL}>
+              {head}
+              <th>
                 <span className="sr-only">할 일</span>
               </th>
             </tr>

@@ -134,7 +134,7 @@ describe('처리 개수', () => {
       }),
     ).toEqual(
       lines(
-        ['리마인드', ok('보낼 차례 3건'), bad('보내기 실패 1건')],
+        ['리마인드', ok('보낼 차례 3건'), bad('알림함에 넣기 실패 1건')],
         [
           '합의 후 취소 요청',
           ok('만료 1건'),
@@ -203,6 +203,29 @@ describe('처리 개수', () => {
         ok('다음 차례로 넘김 4,000명'),
       ]),
     );
+    // 리마인드를 알림함에 넣기와 푸시로 나눈(#1023 서-18) 뒤의 기록
+    expect(
+      summaryView('reminders', {
+        reminders: {
+          due: 1_300,
+          failed: 500,
+          left: 300,
+          pushSent: 400,
+          pushFailed: 20,
+          pushLeft: 80,
+        },
+      }),
+    ).toEqual(
+      lines([
+        '리마인드',
+        ok('보낼 차례 1,300건'),
+        bad('알림함에 넣기 실패 500건'),
+        ok('다음 차례로 넘김 300건'),
+        ok('푸시 보냄 400건'),
+        bad('푸시 보내지 못함 20건'),
+        ok('푸시는 다음 차례로 넘김 80건'),
+      ]),
+    );
     // 방문 처리 알림·자동 처리(S-405 ②, #829)가 더해진 뒤의 기록
     expect(
       summaryView('reminders', {
@@ -249,6 +272,9 @@ describe('처리 개수', () => {
         skipped: 1,
         held: 3,
         failed: 1,
+        left: 7,
+        // 다음 차례가 이어서 묶으려고 적는 값이라 보여 주지 않는다
+        lastShopId: '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a',
       }),
     ).toEqual(
       lines([
@@ -259,6 +285,7 @@ describe('처리 개수', () => {
         ok('이미 묶여 건너뜀 1곳'),
         ok('운영자 보류로 뺀 거래 3건'),
         bad('저장 실패 1곳'),
+        ok('다음 차례로 넘김 7곳'),
       ]),
     );
     expect(
@@ -276,16 +303,41 @@ describe('처리 개수', () => {
     ).toEqual(lines(['12월 3일 지급일', ok('묶을 거래 없음')]));
   });
 
-  it('주간 매물 권유: 한 줄, 권할 날짜 없음은 빨간색이 아니고 보내기 실패만 빨간색', () => {
+  it('주간 매물 권유: 권유와 푸시가 한 줄씩. 다음 차례로 넘긴 샵 수를 보여 주고, 이어서 할 샵 id는 보여 주지 않는다', () => {
+    const suggest = { shops: 12, sent: 9, nothingToSuggest: 2, failed: 1, left: 30 };
+    expect(
+      summaryView('weekly-suggest', {
+        suggest: { ...suggest, lastShopId: '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a' },
+        pushQueue: { sent: 10, failed: 0, quiet: 0, left: 0 },
+      }),
+    ).toEqual(
+      lines(
+        [
+          '주간 매물 권유',
+          ok('받을 수 있는 샵 12곳'),
+          ok('알림함에 넣음 9곳'),
+          ok('권할 날짜 없음 2곳'),
+          bad('넣기 실패 1곳'),
+          ok('다음 차례로 넘김 30곳'),
+        ],
+        ['여러 사람에게 보내는 푸시', ok('보냄 10명')],
+      ),
+    );
+    expect(
+      summaryView('weekly-suggest', { suggest: { stepError: 'Error: boom' }, pushQueue: {} }),
+    ).toEqual(lines(['주간 매물 권유', bad('하지 못함')]));
+  });
+
+  it('주간 매물 권유의 예전 기록(일을 나누기 전): 한 줄, 권할 날짜 없음은 빨간색이 아니고 실패만 빨간색', () => {
     expect(
       summaryView('weekly-suggest', { shops: 12, sent: 9, nothingToSuggest: 2, failed: 1 }),
     ).toEqual(
       lines([
         null,
         ok('받을 수 있는 샵 12곳'),
-        ok('보냄 9곳'),
+        ok('알림함에 넣음 9곳'),
         ok('권할 날짜 없음 2곳'),
-        bad('보내기 실패 1곳'),
+        bad('넣기 실패 1곳'),
       ]),
     );
     expect(
@@ -364,7 +416,7 @@ describe('처리 개수', () => {
       }),
     ).toEqual(
       lines(
-        ['새 매물 알림', ok('받을 수 있는 고객 1명'), ok('보냄 1명')],
+        ['새 매물 알림', ok('받을 수 있는 고객 1명'), ok('알림함에 넣음 1명')],
         ['사업자등록증', ok('확인 6개')],
       ),
     );
@@ -386,7 +438,7 @@ describe('처리 개수', () => {
       lines(
         ['새 매물 알림', ok('밤 시간이라 보내지 않음'), ok('기간 지난 알림 지움 4개')],
         ['사업자등록증', bad('목록을 읽지 못함(다음 날 다시)')],
-        ['동의 2년 확인 알림', ok('보낼 차례 2건'), ok('보냄 1건'), bad('보내기 실패 1건')],
+        ['동의 2년 확인 알림', ok('보낼 차례 2건'), ok('알림함에 넣음 1건'), bad('넣기 실패 1건')],
         [
           '탈퇴 30일 지우기',
           ok('개인정보 지움 2건'),
@@ -417,8 +469,39 @@ describe('처리 개수', () => {
       }),
     ).toEqual(
       lines(
-        ['새 매물 알림', ok('받을 수 있는 고객 4명'), ok('보냄 3명'), bad('보내기 실패 1명')],
+        [
+          '새 매물 알림',
+          ok('받을 수 있는 고객 4명'),
+          ok('알림함에 넣음 3명'),
+          bad('넣기 실패 1명'),
+        ],
         ['사업자등록증', ok('확인 9개'), ok('지움 2개'), bad('지우기 실패 1개')],
+      ),
+    );
+  });
+
+  it('새 매물 알림·동의 확인이 다음 차례로 넘긴 수와 푸시 결과를 보여 준다(NOTI-28)', () => {
+    expect(
+      summaryView('slot-digest', {
+        digest: { customers: 500, sent: 500, failed: 0, left: 701, skipped: null, expired: 0 },
+        consentRecheck: { due: 12, sent: 0, failed: 0, left: 12 },
+        pushQueue: { sent: 90, failed: 10, quiet: 0, left: 400 },
+      }),
+    ).toEqual(
+      lines(
+        [
+          '새 매물 알림',
+          ok('받을 수 있는 고객 500명'),
+          ok('알림함에 넣음 500명'),
+          ok('다음 차례로 넘김 701명'),
+        ],
+        ['동의 2년 확인 알림', ok('보낼 차례 12건'), ok('다음 차례로 넘김 12건')],
+        [
+          '여러 사람에게 보내는 푸시',
+          ok('보냄 90명'),
+          bad('보내지 못함 10명'),
+          ok('다음 차례로 넘김 400명'),
+        ],
       ),
     );
   });
@@ -435,6 +518,12 @@ describe('처리 개수', () => {
         ['합의 후 취소 요청', bad('하지 못함')],
         ['방문 자동 처리', ok('처리할 차례 2건'), ok('방문 완료로 처리 2건')],
       ),
+    );
+    // '결제만 멈춤' 중에 시간대 칸을 닫지 못한 결제 정리(OPS-53)
+    expect(
+      summaryView('payments-sweep', { paused: true, windowHolds: { stepError: 'Error: boom' } }),
+    ).toEqual(
+      lines(['서비스 점검', ok('주문·취소 정리를 쉬었어요')], ['시간대 칸', bad('하지 못함')]),
     );
   });
 
@@ -493,7 +582,7 @@ describe('처리 개수', () => {
         digest: { sent: 2, failed: 0, skipped: null, customers: 2 },
         businessDocs: { failed: 0, checked: 0, deleted: 0 },
       }),
-    ).toEqual(lines(['새 매물 알림', ok('받을 수 있는 고객 2명'), ok('보냄 2명')]));
+    ).toEqual(lines(['새 매물 알림', ok('받을 수 있는 고객 2명'), ok('알림함에 넣음 2명')]));
     // 이름표에 없는 값과 일은 이름 그대로 붙인다(0은 뺀다)
     expect(
       summaryView('reminders', {
@@ -581,6 +670,18 @@ describe('실패 이유 칸', () => {
       }),
       // 이름표에 없는 일은 기록된 이름 그대로
     ).toEqual(['새 매물 알림: Error: boom', 'gone: Error: old']);
+    expect(
+      failureReasons('weekly-suggest', {
+        summary: { suggest: { stepError: 'Error: boom' }, pushQueue: {} },
+        error: 'CronStepsError',
+      }),
+    ).toEqual(['주간 매물 권유: Error: boom']);
+    expect(
+      failureReasons('payments-sweep', {
+        summary: { cancels: { stepError: 'Error: boom' }, orders: { checked: 1 }, windowHolds: 0 },
+        error: 'CronStepsError',
+      }),
+    ).toEqual(['진행 중 취소·무효: Error: boom']);
   });
 
   it('작업 전체가 실패했으면 기록된 이유 그대로, 실패가 아니면 비운다', () => {

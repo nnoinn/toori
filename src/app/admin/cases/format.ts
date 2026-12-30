@@ -3,7 +3,7 @@
 
 import { formatKstDateTime } from '@/lib/time';
 
-import { disputesHref } from '../disputes/format';
+import { disputesHref } from '../disputes/list-params';
 import { optionRefundsHref } from '../disputes/option-refunds/format';
 import { inquiriesHref } from '../inquiries/format';
 import { reportsHref } from '../reports/format';
@@ -31,6 +31,14 @@ export type CaseSummary = {
   reports?: number;
 };
 export type CaseSummaries = Record<CaseKind, CaseSummary>;
+
+/**
+ * 네 탭의 상태 배지 색: 처리할 것(확인 중·접수됨)은 연한 주황, 끝난 것은 회색. 매물·예약의 상태 배지와 같은 뜻이다(#587).
+ * 상태를 빨간 글자로 적지 않는다(12/29 nnoinn). 빨간 글자는 오류로 읽힌다
+ */
+export function caseStatusBadge(open: boolean): 'warning' | 'muted' {
+  return open ? 'warning' : 'muted';
+}
 
 /** 그 종류의 첫 탭(처리할 것)을 여는 주소. 검색어는 다른 종류로 옮겨도 남는다 */
 export function caseListHref(kind: CaseKind, query = ''): string {

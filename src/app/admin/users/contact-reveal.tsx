@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import type { Result } from '@/lib/result';
 
 import type { RevealedContact } from './contact-actions';
-import { REVEAL_HINT } from './format';
+import { REVEAL_HINT } from './reveal-hint';
 
 // 운영자 [번호 보기](#360 4번). 가린 연락처 칸(RevealedValue)과 버튼(RevealButton)을 ContactReveal로 감싼다.
 // 누르면 서버 함수(contact-actions.ts)로 전체 연락처를 받아, 가려 있던 칸 자리에 진하게(브랜드 색) 보여 준다.

@@ -3,29 +3,38 @@
 
 import 'server-only';
 
-import { and, asc, eq, gte, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, isNull, lt, ne, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { owners, reservations, shops, slots } from '@/db/schema';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
 
-/** 알림을 받을 샵. 받는 사람은 원장님·매니저다(notifyShop, S-415) */
+/** 알림을 받을 샵. 받는 사람은 원장님·매니저다(readShopRecipients, S-415) */
 export type WeeklySuggestShop = { shopId: string };
 
 /**
  * 권유 알림을 받을 샵: 승인된 샵이고, 원장님이 탈퇴하지 않았고, 운영자 게시 멈춤(#472) 중이 아닌 샵.
- * 게시 멈춤 중이면 새 매물을 올릴 수 없어서 보내지 않는다. 탈퇴한 원장님의 샵은 상태가 withdrawn이라 승인 조건에서 빠지지만 계정도 같이 본다
+ * 게시 멈춤 중이면 새 매물을 올릴 수 없어서 보내지 않는다. 탈퇴한 원장님의 샵은 상태가 withdrawn이라 승인 조건에서 빠지지만 계정도 같이 본다.
+ * id 순서로 모두 읽는다. after가 있으면 그 샵 다음부터 읽는다(앞 차례가 마지막으로 본 샵, NOTI-30)
  */
-export async function readWeeklySuggestShops(db: Db): Promise<WeeklySuggestShop[]> {
+export async function readWeeklySuggestShops(
+  db: Db,
+  after: string | null = null,
+): Promise<WeeklySuggestShop[]> {
   return db
     .select({ shopId: shops.id })
     .from(shops)
     .innerJoin(owners, eq(owners.id, shops.ownerId))
     .where(
-      and(eq(shops.status, 'approved'), isNull(shops.publishPausedAt), isNull(owners.withdrawnAt)),
+      and(
+        eq(shops.status, 'approved'),
+        isNull(shops.publishPausedAt),
+        isNull(owners.withdrawnAt),
+        after === null ? undefined : gt(shops.id, after),
+      ),
     )
-    .orderBy(asc(shops.createdAt), asc(shops.id));
+    .orderBy(asc(shops.id));
 }
 
 /** 지난주 판매 한 줄(알림 문구): 예약 수와 판매가 합(원) */

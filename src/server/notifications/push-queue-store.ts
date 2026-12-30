@@ -23,6 +23,8 @@ export type QueueItem = {
   body: string;
   /** 알림을 누르면 열 주소 */
   url: string;
+  /** 이 시각이 지나면 소용없는 알림(예약 리마인드). notify의 expiresAt과 같다. 푸시는 이 시각이 가까운 것부터 보낼 수 있다 */
+  expiresAt?: Date;
 };
 
 /**
@@ -56,13 +58,19 @@ export async function queueNotifications(
     const saved = await db
       .insert(notifications)
       .values(
-        chunk.map(({ userId, dedupeKey, title, body, url }) => ({
+        chunk.map(({ userId, dedupeKey, title, body, url, expiresAt }) => ({
           userId,
           accountType,
           event,
           dedupeKey,
           channel: 'web_push',
-          payload: { title, body, url, ...(ad && { ad: true }) },
+          payload: {
+            title,
+            body,
+            url,
+            ...(ad && { ad: true }),
+            ...(expiresAt && { expiresAt: expiresAt.toISOString() }),
+          },
           ...(withDevice.has(userId)
             ? { status: 'failed', error: mark }
             : { status: 'no_device', error: null }),
@@ -89,19 +97,23 @@ function waiting(now: Date): SQL | undefined {
 }
 
 const isAd = sql`coalesce(${notifications.payload} ->> 'ad', '') = 'true'`;
+/** 때가 지나면 소용없는 알림이 소용없어지는 시각. toISOString으로 적어서 글자 순서가 시각 순서다. 없으면 null */
+const expiry = sql`${notifications.payload} ->> 'expiresAt'`;
+const isExpiring = sql`${expiry} is not null`;
 
 export type QueuedPush = { id: string; userId: string; accountType: AccountType; payload: unknown };
 
 /**
  * 차례를 기다리는 알림을 먼저 저장한 것부터 limit개까지 꺼내 보내는 중으로 바꾼다.
  * 줄을 잠그고 남이 잡은 줄은 건너뛰어서, 두 곳에서 동시에 꺼내도 같은 알림을 같이 꺼내지 않는다.
- * ads가 false면 광고성 알림은 꺼내지 않는다(밤)
+ * ads가 false면 광고성 알림은 꺼내지 않는다(밤).
+ * expiringOnly면 때가 지나면 소용없는 알림(예약 리마인드)만, 그때가 가까운 것부터 꺼낸다
  */
 export async function claimQueuedPushes(
   db: Pick<Db, 'transaction'>,
-  input: { now: Date; limit: number; ads: boolean },
+  input: { now: Date; limit: number; ads: boolean; expiringOnly?: boolean },
 ): Promise<QueuedPush[]> {
-  const { now, limit, ads } = input;
+  const { now, limit, ads, expiringOnly = false } = input;
   return db.transaction(async (tx) => {
     const rows = await tx
       .select({
@@ -111,8 +123,18 @@ export async function claimQueuedPushes(
         payload: notifications.payload,
       })
       .from(notifications)
-      .where(and(waiting(now), ads ? undefined : sql`not (${isAd})`))
-      .orderBy(asc(notifications.createdAt), asc(notifications.id))
+      .where(
+        and(
+          waiting(now),
+          ads ? undefined : sql`not (${isAd})`,
+          expiringOnly ? isExpiring : undefined,
+        ),
+      )
+      .orderBy(
+        ...(expiringOnly ? [asc(expiry)] : []),
+        asc(notifications.createdAt),
+        asc(notifications.id),
+      )
       .limit(limit)
       .for('update', { skipLocked: true });
     if (rows.length === 0) return [];
@@ -139,9 +161,16 @@ export async function closeQuietPushes(db: Pick<Db, 'update'>, now: Date): Promi
   return rows.length;
 }
 
-/** 차례를 기다리는 알림 수 */
-export async function countQueuedPushes(db: Pick<Db, 'select'>, now: Date): Promise<number> {
-  const [row] = await db.select({ n: count() }).from(notifications).where(waiting(now));
+/** 차례를 기다리는 알림 수. expiringOnly면 때가 지나면 소용없는 알림만 센다 */
+export async function countQueuedPushes(
+  db: Pick<Db, 'select'>,
+  now: Date,
+  { expiringOnly = false }: { expiringOnly?: boolean } = {},
+): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(notifications)
+    .where(and(waiting(now), expiringOnly ? isExpiring : undefined));
   return row?.n ?? 0;
 }
 

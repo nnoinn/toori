@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FilterSheet } from '@/features/map/filter-sheet';
 import { countActiveFilters, parseFilters } from '@/features/map/filters';
+import { ListSearchProvider } from '@/features/map/list-search';
 import { getCustomerLocation } from '@/features/map/location';
 import { HomeExplorer } from '@/features/map/home-explorer';
 import { LocationIntro } from '@/features/map/location-intro';
@@ -42,24 +43,26 @@ async function MapContent({ searchParams }: { searchParams: SearchParams }) {
   const filters = parseFilters(params);
 
   return (
-    <HomeExplorer
-      center={location.point}
-      myLocation={isRegion ? null : location.point}
-      sort={parseSort(params.sort)}
-      filtered={countActiveFilters(filters) > 0}
-      serverNow={now.toISOString()}
-      header={
-        <div className="flex items-center">
-          {/* 화면 제목(화면 읽기 프로그램용). 눈에는 동네 이름이 제목 자리에 보인다 */}
-          <h1 className="sr-only">{TITLE}</h1>
-          <LocationSwitcher
-            label={isRegion ? location.region.name : '내 위치'}
-            selectedCode={isRegion ? location.region.code : null}
-          />
-          <FilterSheet filters={filters} />
-        </div>
-      }
-    />
+    <ListSearchProvider>
+      <HomeExplorer
+        center={location.point}
+        myLocation={isRegion ? null : location.point}
+        sort={parseSort(params.sort)}
+        filtered={countActiveFilters(filters) > 0}
+        serverNow={now.toISOString()}
+        header={
+          <div className="flex items-center">
+            {/* 화면 제목(화면 읽기 프로그램용). 눈에는 동네 이름이 제목 자리에 보인다 */}
+            <h1 className="sr-only">{TITLE}</h1>
+            <LocationSwitcher
+              label={isRegion ? location.region.name : '내 위치'}
+              selectedCode={isRegion ? location.region.code : null}
+            />
+            <FilterSheet />
+          </div>
+        }
+      />
+    </ListSearchProvider>
   );
 }
 

@@ -10,18 +10,29 @@ import {
   selectPriceRaiseRows,
 } from '@/server/admin/price-raises-store';
 
+import type { ListSort } from '../../list-sort';
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../../lookup';
+import type { PriceRaiseSortColumn } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select' | 'selectDistinctOn'>;
 
-/** 확인하지 않은 것부터, 늦게 올린 순으로 한 쪽(ADMIN_PAGE_SIZE)씩(#1010). unchecked는 전체 중 확인하지 않은 수 */
+/**
+ * 확인하지 않은 것부터, 늦게 올린 순(sort로 바꾼다)으로 한 쪽(ADMIN_PAGE_SIZE)씩(#1010, #1075).
+ * unchecked는 거른 것 중 확인하지 않은 수
+ */
 export async function selectPriceRaisePage(
   db: DbReader,
   now: Date,
-  requestedPage = 1,
+  input: { region?: string | null; sort?: ListSort<PriceRaiseSortColumn>; page?: number } = {},
 ): Promise<PageResult<PriceRaise> & { unchecked: number }> {
-  const { total, unchecked } = await countPriceRaises(db, now);
-  const { page, pageCount, offset } = toPage(total, requestedPage);
-  const rows = await selectPriceRaiseRows(db, now, { limit: ADMIN_PAGE_SIZE, offset });
+  const { region } = input;
+  const { total, unchecked } = await countPriceRaises(db, now, { region });
+  const { page, pageCount, offset } = toPage(total, input.page ?? 1);
+  const rows = await selectPriceRaiseRows(db, now, {
+    region,
+    oldestFirst: input.sort?.direction === 'asc',
+    limit: ADMIN_PAGE_SIZE,
+    offset,
+  });
   return { rows, total, unchecked, page, pageCount };
 }
