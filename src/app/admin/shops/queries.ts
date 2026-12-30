@@ -4,7 +4,18 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, inArray, isNotNull, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  or,
+  sql,
+  type SQLWrapper,
+} from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -20,15 +31,14 @@ import type { ShopReviewResult } from '@/db/schema/shops';
 import type { ShopCategory } from '@/server/policy';
 import { categoryBeforeReview } from '@/server/shops/category-review';
 
+import { isInRegion, isWithin, sortedBy } from '../filter-condition';
+import type { ListFilters } from '../list-filter';
+import type { ListSort } from '../list-sort';
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../lookup';
 import { businessNumberMatches, searchCondition, textMatches } from '../search-condition';
-import { defaultShopSort, type ShopSort } from './format';
+import { type ReviewFilter, type ReviewSortColumn, reviewSortRule } from './list-params';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
-
-/** 목록 탭. 주소 ?status= 값. ai_auto는 지금 신청을 AI가 자동 승인한 샵(상태와 상관없이, A-115) */
-export const REVIEW_FILTERS = ['pending', 'rejected', 'approved', 'ai_auto', 'all'] as const;
-export type ReviewFilter = (typeof REVIEW_FILTERS)[number];
 
 export type ShopReviewRow = {
   shopId: string;
@@ -45,15 +55,11 @@ export type ShopReviewRow = {
   categoryBefore: ShopCategory | null;
 };
 
-/**
- * 정렬(#360 1번). 심사 순은 아직 심사하지 않은 샵(심사 시각 없음)을 뒤에 둔다.
- * 시각이 같아도 쪽을 넘길 때 겹치거나 빠지지 않게 마지막은 늘 샵 id로 정한다
- */
-const SHOP_ORDER: Record<ShopSort, SQL[]> = {
-  applied_old: [asc(shops.appliedAt), asc(shops.id)],
-  applied_new: [desc(shops.appliedAt), asc(shops.id)],
-  reviewed_new: [sql`${shops.reviewedAt} desc nulls last`, desc(shops.appliedAt), asc(shops.id)],
-};
+const SORT_BY = {
+  applied: shops.appliedAt,
+  shop: shops.name,
+  reviewed: shops.reviewedAt,
+} satisfies Record<ReviewSortColumn, SQLWrapper>;
 
 /** 지금 신청(신청 시각이 같은 줄)의 심사만 붙인다. 다시 신청하면 지난 심사는 붙지 않는다. 신청마다 심사는 한 줄이다(DB unique) */
 const currentReview = and(
@@ -62,23 +68,32 @@ const currentReview = and(
 );
 
 /**
- * 입점 심사 목록 한 쪽(20곳, #1010). sort가 없으면 거르기마다 기본 정렬(defaultShopSort): 승인 대기는 오래 기다린 순(신청 시각 오래된 것부터),
- * 반려·승인은 최근 심사 순, 전체는 최근 신청 순. 검색어는 샵 이름·상호·대표자 일부나 사업자등록번호 전체(#1075)
+ * 입점 심사 목록 한 쪽(20곳, #1010). 검색어는 샵 이름·상호·대표자 일부나 사업자등록번호 전체(#1075),
+ * 기간은 신청한 날(한국 날짜), 업종은 지금 업종, 지역은 샵의 시·군·구
  */
 export async function selectShopsForReview(
   db: DbReader,
-  filter: ReviewFilter,
-  sort: ShopSort = defaultShopSort(filter),
-  requestedPage = 1,
-  query = '',
+  input: ListFilters & {
+    filter: ReviewFilter;
+    query?: string;
+    category?: ShopCategory | null;
+    /** 안 주면 그 탭의 처음 정렬 */
+    sort?: ListSort<ReviewSortColumn>;
+    page?: number;
+  },
 ): Promise<PageResult<ShopReviewRow>> {
+  const { filter } = input;
+  const { column, direction } = input.sort ?? reviewSortRule(filter).initial;
   const where = and(
     filter === 'all'
       ? undefined
       : filter === 'ai_auto'
         ? eq(shopReviews.result, 'auto_approved')
         : eq(shops.status, filter),
-    searchCondition(query, {
+    isWithin(shops.appliedAt, input),
+    input.category ? eq(shops.category, input.category) : undefined,
+    isInRegion(input.region),
+    searchCondition(input.query ?? '', {
       word: (term) => textMatches(term, shops.name, shops.businessName, shops.representativeName),
       number: businessNumberMatches(shops.businessRegistrationNumber),
     }),
@@ -88,7 +103,7 @@ export async function selectShopsForReview(
     .from(shops)
     .leftJoin(shopReviews, currentReview)
     .where(where);
-  const { page, pageCount, offset } = toPage(total, requestedPage);
+  const { page, pageCount, offset } = toPage(total, input.page ?? 1);
   const rows = await db
     .select({
       shopId: shops.id,
@@ -105,7 +120,13 @@ export async function selectShopsForReview(
     .from(shops)
     .leftJoin(shopReviews, currentReview)
     .where(where)
-    .orderBy(...SHOP_ORDER[sort])
+    .orderBy(
+      // 아직 심사하지 않은 샵(심사 시각 없음)은 어느 순서로 봐도 뒤에 둔다
+      sql`${sortedBy(SORT_BY[column], direction)} nulls last`,
+      // 값이 같으면 최근에 신청한 것부터 보고, 끝까지 같으면 샵 id로 정해서 쪽을 넘길 때 겹치거나 빠지지 않는다
+      desc(shops.appliedAt),
+      asc(shops.id),
+    )
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
   return {

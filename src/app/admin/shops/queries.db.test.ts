@@ -9,7 +9,9 @@ import { reviewAgainForCategory } from '@/server/shops/category-review';
 
 import { createTestShop, createTestUser } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../../tests/db/test-db';
+import type { SortDirection } from '../list-sort';
 import { ADMIN_PAGE_SIZE } from '../lookup';
+import type { ReviewFilter, ReviewSortColumn } from './list-params';
 import {
   countPendingShops,
   selectPublishPausedShops,
@@ -33,8 +35,8 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
         reviewedAt: at('2026-10-10T00:00:00Z'),
       });
       const mine = new Set([older.shopId, newer.shopId, rejected.shopId]);
-      const ids = async (filter: Parameters<typeof selectShopsForReview>[1]) =>
-        (await selectShopsForReview(tx, filter)).rows
+      const ids = async (filter: ReviewFilter) =>
+        (await selectShopsForReview(tx, { filter })).rows
           .map((row) => row.shopId)
           .filter((id) => mine.has(id));
 
@@ -43,7 +45,7 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
       expect(await ids('approved')).toEqual([]);
       expect(await ids('all')).toEqual([newer.shopId, older.shopId, rejected.shopId]);
 
-      const [row] = (await selectShopsForReview(tx, 'pending')).rows.filter(
+      const [row] = (await selectShopsForReview(tx, { filter: 'pending' })).rows.filter(
         (r) => r.shopId === older.shopId,
       );
       expect(row).toMatchObject({
@@ -82,7 +84,7 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
       const actor = { shopId: changed.shopId, ownerId: owner.ownerId, role: 'owner' } as const;
       await reviewAgainForCategory(tx, actor, { from: 'hair', to: 'nail_lash' });
 
-      const { rows } = await selectShopsForReview(tx, 'pending', undefined, 1, name);
+      const { rows } = await selectShopsForReview(tx, { filter: 'pending', query: name });
       const categoryOf = (shopId: string) => {
         const row = rows.find((item) => item.shopId === shopId);
         return row && { status: row.status, now: row.category, before: row.categoryBefore };
@@ -102,32 +104,101 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
     });
   });
 
-  it('정렬을 고르면 그 순서로 준다. 최신 심사 순은 아직 심사하지 않은 샵을 뒤에 둔다(#360 1번)', async () => {
+  it('표 제목마다 오름차순과 내림차순으로 준다. 심사 시각은 어느 순서로 봐도 아직 심사하지 않은 샵이 뒤다(#360 1번, #1075)', async () => {
     await withRollback(async (tx) => {
-      const pendingOld = await createTestShop(tx, { appliedAt: at('2026-10-01T00:00:00Z') });
-      const pendingNew = await createTestShop(tx, { appliedAt: at('2026-10-05T00:00:00Z') });
-      const rejected = await createTestShop(tx, {
-        status: 'rejected',
-        rejectionReason: '등록증이 흐려요',
-        appliedAt: at('2026-09-01T00:00:00Z'),
-        reviewedAt: at('2026-10-10T00:00:00Z'),
-      });
-      const approved = await createTestShop(tx, {
-        status: 'approved',
-        appliedAt: at('2026-09-15T00:00:00Z'),
-        reviewedAt: at('2026-10-12T00:00:00Z'),
-      });
-      const shops = [pendingOld, pendingNew, rejected, approved].map((shop) => shop.shopId);
-      const mine = new Set(shops);
-      const [pOld, pNew, rej, app] = shops;
-      const order = async (sort: Parameters<typeof selectShopsForReview>[2]) =>
-        (await selectShopsForReview(tx, 'all', sort)).rows
-          .map((row) => row.shopId)
-          .filter((id) => mine.has(id));
+      const key = crypto.randomUUID().slice(0, 8);
+      const make = async (name: string, applied: string, reviewed?: string) => {
+        const { shopId } = await createTestShop(tx, {
+          name: `${key} ${name}`,
+          appliedAt: at(`${applied}T00:00:00Z`),
+          ...(reviewed
+            ? { status: 'approved' as const, reviewedAt: at(`${reviewed}T00:00:00Z`) }
+            : {}),
+        });
+        return shopId;
+      };
+      const pendingOld = await make('다', '2026-10-01');
+      const pendingNew = await make('가', '2026-10-05');
+      const reviewedOld = await make('라', '2026-09-01', '2026-10-10');
+      const reviewedNew = await make('나', '2026-09-15', '2026-10-12');
+      const order = async (column: ReviewSortColumn, direction: SortDirection) =>
+        (
+          await selectShopsForReview(tx, {
+            filter: 'all',
+            query: key,
+            sort: { column, direction },
+          })
+        ).rows.map((row) => row.shopId);
 
-      expect(await order('applied_old')).toEqual([rej, app, pOld, pNew]);
-      expect(await order('applied_new')).toEqual([pNew, pOld, app, rej]);
-      expect(await order('reviewed_new')).toEqual([app, rej, pNew, pOld]);
+      const applied = [reviewedOld, reviewedNew, pendingOld, pendingNew];
+      expect(await order('applied', 'asc')).toEqual(applied);
+      expect(await order('applied', 'desc')).toEqual(applied.toReversed());
+      const byName = [pendingNew, reviewedNew, pendingOld, reviewedOld];
+      expect(await order('shop', 'asc')).toEqual(byName);
+      expect(await order('shop', 'desc')).toEqual(byName.toReversed());
+      // 심사하지 않은 샵끼리는 최근에 신청한 것부터
+      expect(await order('reviewed', 'asc')).toEqual([
+        reviewedOld,
+        reviewedNew,
+        pendingNew,
+        pendingOld,
+      ]);
+      expect(await order('reviewed', 'desc')).toEqual([
+        reviewedNew,
+        reviewedOld,
+        pendingNew,
+        pendingOld,
+      ]);
+    });
+  });
+
+  it('신청한 날 기간·업종·지역을 탭·검색어와 섞어 거르면 모두 맞는 샵만 주고, 수도 그만큼만 센다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const key = crypto.randomUUID().slice(0, 8);
+      const make = async (shop: Parameters<typeof createTestShop>[1]) =>
+        (await createTestShop(tx, { name: `거르기 ${key}`, ...shop })).shopId;
+      // 한국 날짜로 11월 1일의 첫 순간과 11월 2일의 마지막 순간, 그 바로 앞과 뒤
+      const before = await make({ appliedAt: at('2026-10-31T14:59:59Z') });
+      const first = await make({ appliedAt: at('2026-10-31T15:00:00Z') });
+      const last = await make({
+        appliedAt: at('2026-11-02T14:59:59Z'),
+        category: 'nail_lash',
+        sigungu: '안산시 상록구',
+        sigunguCode: '41271',
+      });
+      const after = await make({ appliedAt: at('2026-11-02T15:00:00Z'), category: 'nail_lash' });
+      const approved = await make({
+        appliedAt: at('2026-11-01T00:00:00Z'),
+        status: 'approved',
+        reviewedAt: at('2026-11-03T00:00:00Z'),
+        category: 'nail_lash',
+      });
+      const found = async (input: Partial<Parameters<typeof selectShopsForReview>[1]>) => {
+        const { rows, total } = await selectShopsForReview(tx, {
+          filter: 'pending',
+          query: key,
+          ...input,
+        });
+        expect(total).toBe(rows.length);
+        return rows.map((row) => row.shopId);
+      };
+
+      expect(await found({})).toEqual([before, first, last, after]);
+      // 시작일과 끝일을 모두 넣는다. 한쪽만 골라도 된다
+      expect(await found({ from: '2026-11-01', to: '2026-11-02' })).toEqual([first, last]);
+      expect(await found({ from: '2026-11-01' })).toEqual([first, last, after]);
+      expect(await found({ to: '2026-11-02' })).toEqual([before, first, last]);
+      expect(await found({ category: 'nail_lash' })).toEqual([last, after]);
+      expect(await found({ category: 'hair' })).toEqual([before, first]);
+      expect(await found({ region: '41271' })).toEqual([last]);
+      expect(await found({ region: '41273' })).toEqual([before, first, after]);
+      // 섞어 고르면 모두 맞아야 하고, 탭 안에서만 찾는다
+      expect(await found({ category: 'nail_lash', region: '41273' })).toEqual([after]);
+      expect(await found({ category: 'nail_lash', region: '41273', to: '2026-11-02' })).toEqual([]);
+      expect(await found({ filter: 'approved', category: 'nail_lash' })).toEqual([approved]);
+      expect(
+        await found({ filter: 'all', category: 'nail_lash', region: '41273', to: '2026-11-02' }),
+      ).toEqual([approved]);
     });
   });
 
@@ -143,7 +214,7 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
       });
       const approved = await createTestShop(tx, { status: 'approved', name: `찾는 네일 ${key}` });
       const found = async (query: string, filter: 'pending' | 'approved' | 'all' = 'pending') =>
-        (await selectShopsForReview(tx, filter, undefined, 1, query)).rows.map((row) => row.shopId);
+        (await selectShopsForReview(tx, { filter, query })).rows.map((row) => row.shopId);
 
       for (const query of [
         `찾는헤어${key}`,
@@ -160,7 +231,7 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
       expect(await found(digits.slice(0, 9))).toEqual([]);
       expect(await found(`찾는네일${key}`)).toEqual([]);
       expect(await found(`찾는네일${key}`, 'approved')).toEqual([approved.shopId]);
-      const both = await selectShopsForReview(tx, 'all', undefined, 1, key);
+      const both = await selectShopsForReview(tx, { filter: 'all', query: key });
       expect(both).toMatchObject({ total: 2, pageCount: 1 });
       expect(both.rows.map((row) => row.shopId).toSorted()).toEqual(
         [mine.shopId, approved.shopId].toSorted(),
@@ -170,7 +241,7 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
 
   it('샵이 많으면 20곳씩 쪽으로 나눠 겹치거나 빠지지 않고 끝까지 보여 준다(#1010)', async () => {
     await withRollback(async (tx) => {
-      const before = await selectShopsForReview(tx, 'pending');
+      const before = await selectShopsForReview(tx, { filter: 'pending' });
       // 신청 시각이 모두 같아도 쪽을 넘길 때 순서가 바뀌지 않는다. 다른 샵보다 훨씬 이르게 넣어 맨 앞에 오게 한다
       const appliedAt = at('2001-01-01T00:00:00Z');
       const total = 2 * ADMIN_PAGE_SIZE + 1;
@@ -181,7 +252,7 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
       // 다른 상태의 샵은 승인 대기의 수에도 목록에도 들어가지 않는다
       await createTestShop(tx, { status: 'approved', appliedAt });
 
-      const read = (page: number) => selectShopsForReview(tx, 'pending', 'applied_old', page);
+      const read = (page: number) => selectShopsForReview(tx, { filter: 'pending', page });
       const pages = [await read(1), await read(2), await read(3)];
       expect(pages.map((page) => page.page)).toEqual([1, 2, 3]);
       expect(pages.map((page) => page.total)).toEqual(Array(3).fill(before.total + total));
@@ -196,10 +267,11 @@ describeDb('입점 심사 조회 (실제 DB)', () => {
       ).toEqual(ids.toSorted());
 
       // 다른 정렬도 시각이 모두 같으면 샵 id 순이라 끝까지 겹치거나 빠지지 않는다
-      for (const sort of ['applied_new', 'reviewed_new'] as const) {
+      for (const column of ['applied', 'reviewed'] as const) {
+        const sort = { column, direction: 'desc' as const };
         const order: string[] = [];
         for (let page = 1; page <= pages[0].pageCount; page += 1) {
-          const { rows } = await selectShopsForReview(tx, 'pending', sort, page);
+          const { rows } = await selectShopsForReview(tx, { filter: 'pending', sort, page });
           order.push(...rows.map((row) => row.shopId));
         }
         expect(order.filter((id) => ids.includes(id))).toEqual(ids.toSorted());

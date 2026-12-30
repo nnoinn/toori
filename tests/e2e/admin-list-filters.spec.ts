@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
-// 운영자 목록의 거르기와 정렬(#1075, OPS-50): 검색어와 기간·지역을 한 번에 보내고, 표 제목을 눌러 정렬하고, 쪽을 넘겨도 그대로다.
+// 운영자 목록의 거르기와 정렬(#1075, OPS-50·57): 검색어와 기간·지역을 한 번에 보내고, 표 제목을 눌러 정렬하고, 쪽을 넘겨도 그대로다.
 // 조건마다 무엇이 나오는지는 src/app/admin/reservations/queries.db.test.ts가 본다. 여기서는 화면이 이어지는지만 본다.
 // 입점 승인을 기다리는 시드 샵 B(상록구)에 마감된 매물 22개를 DB에 바로 넣고 끝나면 지운다(손님과 원장님 화면에는 나오지 않는다)
 const OWNER_EMAIL = 'owner-b@seed.test';
@@ -91,4 +91,55 @@ test('운영자가 매물 목록에서 검색어와 기간, 지역을 한 번에
   } finally {
     await withDb((sql) => sql`delete from slots where menu_name = ${menuName}`);
   }
+});
+
+test('운영자가 입점 승인 목록을 업종과 지역으로 거르고, 탭을 바꿔도 고른 조건이 남는다. 심사 시각 정렬은 승인 대기에는 없다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  // 입점 승인을 기다리는 시드 샵 B
+  const [shop] = await withDb(
+    (sql) => sql<{ name: string; category: string }[]>`
+      select name, category from shops where id = (${ownerShopId(sql, OWNER_EMAIL)})`,
+  );
+  const otherCategory = shop.category === 'hair' ? 'nail_lash' : 'hair';
+
+  await signInAs(context, 'admin-a', baseURL!);
+  const main = page.getByRole('main');
+  const search = main.getByRole('textbox', { name: '입점 승인 검색' });
+  const category = main.getByLabel('업종');
+  const region = main.getByLabel('지역');
+  const show = main.getByRole('button', { name: '보기', exact: true });
+  const reviewedHead = main.getByRole('columnheader', { name: '심사 시각' });
+  const shopRow = main.getByRole('link', { name: `${shop.name} 심사 화면` });
+
+  // 1. 검색어를 적고 [검색]을 누르지 않은 채 업종과 지역을 골라 [보기]를 눌러도 셋 다 걸린다
+  await page.goto('/admin/shops');
+  await search.fill(shop.name);
+  await category.selectOption(shop.category);
+  await region.selectOption({ label: '안산시 상록구' });
+  await show.click();
+  await expect(main.getByText('찾은 1곳')).toBeVisible();
+  await expect(shopRow).toBeVisible();
+  await expect(main.getByRole('link', { name: '신청 시각' })).toBeVisible();
+  await expect(reviewedHead.getByRole('link')).toHaveCount(0);
+
+  // 2. [전체]로 옮겨도 검색어와 거르기가 남고, 거기서는 심사 시각으로 정렬한다
+  await main.getByRole('link', { name: '전체', exact: true }).click();
+  await reviewedHead.getByRole('link').click();
+  await expect(reviewedHead).toHaveAttribute('aria-sort', 'descending');
+  await expect(search).toHaveValue(shop.name);
+  await expect(category).toHaveValue(shop.category);
+  await expect(shopRow).toBeVisible();
+
+  // 3. 다른 업종을 고르면 나오지 않고, [거르기 지우기]를 누르면 검색어만 남아서 다시 나온다
+  await category.selectOption(otherCategory);
+  await show.click();
+  await expect(shopRow).toHaveCount(0);
+  await main.getByRole('link', { name: '거르기 지우기' }).click();
+  await expect(shopRow).toBeVisible();
+  await expect(region).toHaveValue('');
+  await expect(search).toHaveValue(shop.name);
+  await expect(reviewedHead).toHaveAttribute('aria-sort', 'descending');
 });
