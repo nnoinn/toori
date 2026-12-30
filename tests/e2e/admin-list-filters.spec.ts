@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
-// 운영자 목록의 거르기와 정렬(#1075, OPS-50·57): 검색어와 기간·지역을 한 번에 보내고, 표 제목을 눌러 정렬하고, 쪽을 넘겨도 그대로다.
+// 운영자 목록의 거르기와 정렬(#1075, OPS-50·58): 검색어와 기간·지역을 한 번에 보내고, 표 제목을 눌러 정렬하고, 쪽을 넘겨도 그대로다.
 // 조건마다 무엇이 나오는지는 src/app/admin/reservations/queries.db.test.ts가 본다. 여기서는 화면이 이어지는지만 본다.
 // 입점 승인을 기다리는 시드 샵 B(상록구)에 마감된 매물 22개를 DB에 바로 넣고 끝나면 지운다(손님과 원장님 화면에는 나오지 않는다)
 const OWNER_EMAIL = 'owner-b@seed.test';
