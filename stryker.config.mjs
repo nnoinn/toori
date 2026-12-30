@@ -41,6 +41,7 @@ export const FILES = [
   'src/server/cron/pause-rules.ts',
   'src/server/settlements/preview.ts',
   'src/server/storage/business-doc-rules.ts',
+  'src/server/shops/seen-values-rules.ts',
   'src/server/auth/proxy-rules.ts',
   'src/features/slot-status/slot-status.ts',
   'src/app/owner/(console)/slots/slot-time.ts',

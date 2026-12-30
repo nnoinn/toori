@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 
 import { businessDocWaits, menus, owners, profiles, shops } from '@/db/schema';
 
-import { createTestShop } from '../../../tests/db/fixtures';
+import { createTestShop, seenShop } from '../../../tests/db/fixtures';
 import { type CommittedDb, connectCommittedDb, describeDb } from '../../../tests/db/test-db';
 import { claimDocWait } from './business-doc-wait-retry-store';
 import { recordBusinessDocIntake } from './business-doc-wait-store';
@@ -56,7 +56,9 @@ describeDb('가리기 대기가 다른 일과 겹칠 때 (실제 DB, 연결 여�
     throw new Error('승인이 저장을 기다리지 않았어요');
   }
 
-  it('저장이 끝날 때까지 기다렸다가 새 등록증이 가리기 전인 것을 보고 승인하지 않는다', async () => {
+  it('저장이 끝날 때까지 기다렸다가 등록증이 바뀐 것을 보고 승인하지 않는다', async () => {
+    // 운영자는 원장님이 저장하기 전의 화면을 보고 있다
+    const seen = await seenShop(db, shop.shopId);
     let docSaved!: () => void;
     const docSavedNow = new Promise<void>((resolve) => (docSaved = resolve));
     let finish!: () => void;
@@ -86,6 +88,7 @@ describeDb('가리기 대기가 다른 일과 겹칠 때 (실제 DB, 연결 여�
           await reviewShop(tx, {
             shopId: shop.shopId,
             adminId: shop.createdBy,
+            seen,
             decision: 'approve',
           }),
         );
@@ -102,7 +105,7 @@ describeDb('가리기 대기가 다른 일과 겹칠 때 (실제 DB, 연결 여�
 
     await Promise.all([saving, approving]);
     expect(results.map((result) => (result.ok ? 'ok' : result.error.code))).toEqual([
-      'DOC_MASKING',
+      'CHANGED_MEANWHILE',
     ]);
     const [saved] = await db
       .select({ path: businessDocWaits.path })
