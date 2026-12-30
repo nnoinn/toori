@@ -22,7 +22,7 @@ const state = vi.hoisted(() => ({
   external: [] as { name: 'nts' | 'mask'; inTransaction: boolean }[],
   saves: [] as Record<string, unknown>[],
   docCheck: null as unknown,
-  docChecks: [] as string[],
+  docChecks: [] as { owner: unknown; path: string }[],
   nts: { result: 'skipped' } as { result: string },
   ntsCalls: [] as unknown[],
   mask: null as unknown,
@@ -48,8 +48,8 @@ vi.mock('@/db', () => ({
 }));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/server/storage', () => ({
-  assertBusinessDocPath: async (_owner: unknown, path: string) => {
-    state.docChecks.push(path);
+  assertBusinessDocPath: async (owner: unknown, path: string) => {
+    state.docChecks.push({ owner, path });
     return state.docCheck;
   },
 }));
@@ -215,7 +215,7 @@ describe('updateShopBusinessInfo', () => {
       ok: true,
       data: { changed: ['businessDocPath'], docWaiting: false },
     });
-    expect(state.docChecks).toEqual([newDoc]);
+    expect(state.docChecks).toEqual([{ owner: { shopId: SHOP }, path: newDoc }]);
 
     state.docCheck = fail('INVALID_PATH', '올린 파일 경로가 올바르지 않아요');
     expect(
@@ -426,6 +426,11 @@ describe('updateShopBusinessInfo', () => {
   });
 
   it('사유는 200자까지', async () => {
+    const longest = await updateShopBusinessInfo(
+      SHOP,
+      input({ businessName: '투리 헤어 6호점', reason: '가'.repeat(200) }),
+    );
+    expect(longest.ok).toBe(true);
     const result = await updateShopBusinessInfo(SHOP, input({ reason: '가'.repeat(201) }));
     expect(result.ok === false && result.error.fieldErrors?.reason).toBe(
       '200자 이하로 입력해 주세요',

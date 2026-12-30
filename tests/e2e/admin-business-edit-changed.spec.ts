@@ -9,7 +9,8 @@ import { signInAs, withDb } from './support/seed';
 const OWNER_EMAIL = 'owner-a@seed.test';
 const NEW_BUSINESS_NAME = '투리 시험 상호';
 const NEW_OPENED_ON = '2021-04-05';
-const TYPED_NAME = '시험대표';
+const NEW_NAME = '바뀐대표';
+const TYPED_NAME = '적던대표';
 const REASON = '카카오톡 문의(E2E 시험 사유)';
 
 // 운영자 화면은 PC만 만든다(11/26 nnoinn, #592 3차 폰 크기 실행에서 건너뛴다)
@@ -64,7 +65,10 @@ test('수정 창을 연 사이 다른 운영자가 고친 칸은 되돌리지 �
     await expect(save).toBeDisabled();
     await expect(dialog.getByRole('button', { name: '취소' })).toHaveCount(0);
 
-    // [새로 보기]는 창을 닫지 않는다. 상호만 새 값이 되고 적던 것은 남는다
+    // 안내를 읽는 사이 개업일자도 바뀌었다. [새로 보기]는 창을 닫지 않고, 알려 준 상호만 새 값으로 바꾼다. 적던 것은 남는다
+    await withDb(
+      (sql) => sql`update shops set opened_on = ${NEW_OPENED_ON} where id = ${before.id}`,
+    );
     await dialog.getByRole('button', { name: '새로 보기' }).click();
     await expect(dialog.getByLabel('상호')).toHaveValue(NEW_BUSINESS_NAME);
     await expect(dialog.getByLabel('대표자명')).toHaveValue(TYPED_NAME);
@@ -72,22 +76,23 @@ test('수정 창을 연 사이 다른 운영자가 고친 칸은 되돌리지 �
     await expect(alert).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: '취소' })).toBeEnabled();
 
-    // 상호는 이미 새로 봤으므로, 이번에는 그 뒤에 바뀐 개업일자만 알린다
+    // 창 뒤의 화면이 새 개업일자까지 읽었어도 창의 칸은 예전 날짜다. 창에서 본 값으로 견줘서 되돌리지 않는다.
+    // 이미 새로 본 상호는 다시 알리지 않는다(창이 떠 있는 동안 뒤의 화면은 역할로 찾을 수 없다)
+    await expect(page.locator('main').getByText(NEW_OPENED_ON, { exact: true })).toBeAttached();
     await withDb(
-      (sql) => sql`update shops set opened_on = ${NEW_OPENED_ON} where id = ${before.id}`,
+      (sql) => sql`update shops set representative_name = ${NEW_NAME} where id = ${before.id}`,
     );
     await save.click();
-    await expect(alert).toHaveText('그사이 바뀐 값이 있어요: 개업일자. 새로 보고 다시 해 주세요');
+    await expect(alert).toHaveText(
+      '그사이 바뀐 값이 있어요: 대표자명, 개업일자. 새로 보고 다시 해 주세요',
+    );
 
-    // 막힌 채 창을 닫아도 화면을 새로 읽는다. 다시 열면 지금 값이 채워져 있다
+    // 막힌 채 창을 닫아도 화면을 새로 읽는다. 다 읽을 때까지 버튼이 잠겨서, 바로 다시 눌러도 지금 값이 채워진다
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
-    await expect(
-      page.getByRole('main').getByText(NEW_BUSINESS_NAME, { exact: true }).first(),
-    ).toBeVisible();
     await edit.click();
     await expect(dialog.getByLabel('상호')).toHaveValue(NEW_BUSINESS_NAME);
-    await expect(dialog.getByLabel('대표자명')).toHaveValue(before.representativeName);
+    await expect(dialog.getByLabel('대표자명')).toHaveValue(NEW_NAME);
     await expect(dialog.getByLabel('개업일자')).toHaveValue(NEW_OPENED_ON);
     await expect(dialog.getByLabel('변경 사유')).toHaveValue('');
     await expect(alert).toHaveCount(0);
@@ -96,12 +101,14 @@ test('수정 창을 연 사이 다른 운영자가 고친 칸은 되돌리지 �
     expect(await business()).toEqual({
       ...before,
       businessName: NEW_BUSINESS_NAME,
+      representativeName: NEW_NAME,
       openedOn: NEW_OPENED_ON,
     });
   } finally {
     await withDb(
       (sql) => sql`
-        update shops set business_name = ${before.businessName}, opened_on = ${before.openedOn}
+        update shops set business_name = ${before.businessName},
+          representative_name = ${before.representativeName}, opened_on = ${before.openedOn}
         where id = ${before.id}`,
     );
   }
