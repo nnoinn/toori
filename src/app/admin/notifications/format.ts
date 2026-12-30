@@ -1,7 +1,12 @@
 // 운영자 '알림' 메뉴의 탭(#1075 ⑥)과 알림 목록 화면(#373 ⑤)의 주소와 문구. 화면('use client' 포함)이 쓴다.
 // 두 화면의 주소는 합치기 전 그대로 둔다. 회원·샵 상세와 운영자 기록의 링크가 계속 열린다
 
-import { isQueuedMark, isSendingMark, QUIET_PUSH_ERROR } from '@/server/notifications/push-sending';
+import {
+  isQueuedMark,
+  isSendingMark,
+  QUIET_PUSH_ERROR,
+  TOO_LATE_PUSH_ERROR,
+} from '@/server/notifications/push-sending';
 
 import { targetNotifyHref } from '../notify/format';
 import type { SectionTab } from '../section-tabs';
@@ -61,6 +66,7 @@ const PUSH_RESULT_LABELS: Record<string, string> = {
   no_device: '보내기 전에 푸시를 끔',
   error: '보내다 오류',
   [QUIET_PUSH_ERROR]: '밤 9시가 지나 광고성 푸시를 보내지 않음',
+  [TOO_LATE_PUSH_ERROR]: '차례를 기다리다 때가 지나 보내지 않음',
 };
 
 /** 기기마다 결과(쉼표로 이어 붙인 값)를 읽기 쉬운 말로. 없으면 '-' */

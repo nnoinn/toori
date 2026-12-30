@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PhoneInput } from '@/components/ui/phone-input';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { CUSTOMER_NAME_MAX_LENGTH } from '@/server/auth/customer-name';
 
 import { updateMyProfile } from './actions';
@@ -88,7 +89,7 @@ export function ProfileForm({ name, nickname, phone }: ProfileInput) {
       } catch (caught) {
         // 인터넷이 끊기는 등 서버에 닿지 못하면 화면 전체가 오류로 바뀌지 않게 여기서 잡는다(#1012)
         unstable_rethrow(caught);
-        setMessage({ kind: 'error', text: SAVE_FAILED_MESSAGE });
+        setMessage({ kind: 'error', text: maintenanceMessageOf(caught) ?? SAVE_FAILED_MESSAGE });
       }
     });
   }

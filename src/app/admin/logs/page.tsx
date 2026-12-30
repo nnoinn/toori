@@ -2,13 +2,9 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
 import { Pagination } from '@/components/ui/pagination';
 import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { Skeleton } from '@/components/ui/skeleton';
-import { SortSelect } from '@/components/ui/sort-select';
 import { EmptyState } from '@/components/ui/state';
 import { getDb } from '@/db';
 import { firstParam, type SearchValue } from '@/lib/search-params';
@@ -18,12 +14,17 @@ import { recordAdminAccess } from '@/server/admin/access-log';
 import { FALLBACK_ADMIN_NAME } from '@/server/admin/admin-profile';
 import { ensureAdminPage } from '@/server/auth';
 
+import { DateRangeFields, FilterForm, SelectField } from '../filter-form';
+import { valuesInHref } from '../list-href';
+import { toListSort } from '../list-sort';
+import { SortableHead } from '../sortable-head';
 import {
   ACCESS_ACTION_LABELS,
   ACTION_LABELS,
   actorName,
-  LOG_SORT_LABELS,
-  LOG_SORTS,
+  clearedLogsHref,
+  hasLogFilter,
+  LOG_SORT,
   LOG_TAB_LABELS,
   LOG_TABS,
   labelOf,
@@ -49,7 +50,7 @@ type SearchParams = Promise<
 const HEAD_CELL = 'px-4 py-3 font-medium';
 const CELL = 'px-4 py-3';
 
-// 운영자 기록 (#372 5장, 점검 8-2 "열람 기록은 어디서 보나"). 주소: /admin/logs?tab=actions|access&sort=new|old&admin=&kind=&target=&from=&to=&page=
+// 운영자 기록 (#372 5장, 점검 8-2 "열람 기록은 어디서 보나"). 주소: /admin/logs?tab=actions|access&sort=time_desc|time_asc&admin=&kind=&target=&from=&to=&page=
 // 운영자 목록 방식(기술 가이드 7장): 줄을 한 번 누르면 선택, 두 번 누르거나 Enter·[상세]면 대상 화면. 한 쪽 20줄, 아래에 쪽 번호
 // 처리 기록(누가 무엇을 바꿨는지, 사유)과 열람 기록(누가 개인정보를 봤는지, 접속 IP)을 본다. 두 기록 모두 앱에서 고치거나 지울 수 없다(DB 트리거).
 // 접속 IP가 보여서 이 화면을 연 것도 열람 기록에 남긴다
@@ -94,75 +95,64 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
     params.tab === 'actions' ? selectActionLogs(db, params) : selectAccessLogs(db, params),
   ]);
   const kindLabels = params.tab === 'actions' ? ACTION_LABELS : ACCESS_ACTION_LABELS;
+  const timeHead = (
+    <SortableHead
+      label="시각"
+      column="time"
+      rule={LOG_SORT}
+      sort={toListSort(params.sort, LOG_SORT)}
+      href={(value) => logsHref({ ...params, sort: value, page: 1 })}
+      className={HEAD_CELL}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <nav aria-label="기록 종류" className="flex gap-2">
-          {LOG_TABS.map((tab) => (
-            <Link
-              key={tab}
-              href={logsHref({ tab })}
-              aria-current={tab === params.tab ? 'page' : undefined}
-              className={chipClass(tab === params.tab)}
-            >
-              {LOG_TAB_LABELS[tab]}
-            </Link>
-          ))}
-        </nav>
-        <SortSelect
-          value={params.sort}
-          options={LOG_SORTS.map((sort) => ({
-            value: sort,
-            label: LOG_SORT_LABELS[sort],
-            href: logsHref({ ...params, sort, page: 1 }),
-          }))}
-        />
-      </div>
+      <nav aria-label="기록 종류" className="flex gap-2">
+        {LOG_TABS.map((tab) => (
+          <Link
+            key={tab}
+            href={logsHref({ tab })}
+            aria-current={tab === params.tab ? 'page' : undefined}
+            className={chipClass(tab === params.tab)}
+          >
+            {LOG_TAB_LABELS[tab]}
+          </Link>
+        ))}
+      </nav>
 
-      <form action="/admin/logs" className="flex flex-wrap items-end gap-2">
-        {params.tab !== 'actions' ? <input type="hidden" name="tab" value={params.tab} /> : null}
-        {params.sort !== 'new' ? <input type="hidden" name="sort" value={params.sort} /> : null}
-        <FilterField label="운영자">
-          <NativeSelect name="admin" defaultValue={params.admin ?? ''}>
-            <option value="">모든 운영자</option>
-            {admins.map((option) => (
-              <option key={option.adminId} value={option.adminId}>
-                {option.name ?? FALLBACK_ADMIN_NAME}
-              </option>
-            ))}
-          </NativeSelect>
-        </FilterField>
-        <FilterField label="한 일">
-          <NativeSelect name="kind" defaultValue={params.kind ?? ''}>
-            <option value="">모두</option>
-            {Object.entries(kindLabels).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </NativeSelect>
-        </FilterField>
-        <FilterField label="대상">
-          <NativeSelect name="target" defaultValue={params.target ?? ''}>
-            <option value="">모두</option>
-            {Object.entries(TARGET_TYPE_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </NativeSelect>
-        </FilterField>
-        <FilterField label="기간 시작">
-          <Input type="date" name="from" defaultValue={params.from ?? ''} className="w-40" />
-        </FilterField>
-        <FilterField label="기간 끝">
-          <Input type="date" name="to" defaultValue={params.to ?? ''} className="w-40" />
-        </FilterField>
-        <Button type="submit" variant="outline">
-          보기
-        </Button>
-      </form>
+      <FilterForm
+        id="log-filter"
+        action="/admin/logs"
+        hidden={valuesInHref(clearedLogsHref(params))}
+        clearHref={hasLogFilter(params) ? clearedLogsHref(params) : null}
+      >
+        <SelectField label="운영자" name="admin" value={params.admin ?? ''}>
+          <option value="">모든 운영자</option>
+          {admins.map((option) => (
+            <option key={option.adminId} value={option.adminId}>
+              {option.name ?? FALLBACK_ADMIN_NAME}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField label="한 일" name="kind" value={params.kind ?? ''}>
+          <option value="">모두</option>
+          {Object.entries(kindLabels).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField label="대상" name="target" value={params.target ?? ''}>
+          <option value="">모두</option>
+          {Object.entries(TARGET_TYPE_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </SelectField>
+        <DateRangeFields range={params} startLabel="기간 시작" endLabel="기간 끝" />
+      </FilterForm>
 
       <p className="text-sm text-muted-foreground">
         {result.total > 0 ? `고른 기록 ${result.total.toLocaleString('ko-KR')}건` : null}
@@ -170,9 +160,9 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
       {result.rows.length === 0 ? (
         <EmptyState title="맞는 기록이 없어요" className="rounded-xl bg-card" />
       ) : params.tab === 'actions' ? (
-        <ActionTable rows={result.rows as ActionLogRow[]} />
+        <ActionTable rows={result.rows as ActionLogRow[]} timeHead={timeHead} />
       ) : (
-        <AccessTable rows={result.rows as AccessLogRow[]} />
+        <AccessTable rows={result.rows as AccessLogRow[]} timeHead={timeHead} />
       )}
       <Pagination
         page={result.page}
@@ -183,13 +173,13 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
   );
 }
 
-function ActionTable({ rows }: { rows: ActionLogRow[] }) {
+function ActionTable({ rows, timeHead }: { rows: ActionLogRow[]; timeHead: React.ReactNode }) {
   return (
     <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
       <table className="w-full text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
-            <th className={HEAD_CELL}>시각</th>
+            {timeHead}
             <th className={HEAD_CELL}>운영자</th>
             <th className={HEAD_CELL}>한 일</th>
             <th className={HEAD_CELL}>대상</th>
@@ -234,13 +224,13 @@ function ActionTable({ rows }: { rows: ActionLogRow[] }) {
   );
 }
 
-function AccessTable({ rows }: { rows: AccessLogRow[] }) {
+function AccessTable({ rows, timeHead }: { rows: AccessLogRow[]; timeHead: React.ReactNode }) {
   return (
     <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
       <table className="w-full text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
-            <th className={HEAD_CELL}>시각</th>
+            {timeHead}
             <th className={HEAD_CELL}>운영자</th>
             <th className={HEAD_CELL}>한 일</th>
             <th className={HEAD_CELL}>대상</th>
@@ -311,15 +301,6 @@ function RowDetail({
   if (!href) return null;
   return (
     <DetailLink href={href} label={`${labelOf(TARGET_TYPE_LABELS, type)} ${label ?? ''} 상세`} />
-  );
-}
-
-function FilterField({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-      {label}
-      {children}
-    </label>
   );
 }
 

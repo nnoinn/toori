@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useLayoutEffect, useState, useTransition } from 'react';
+import { useId, useLayoutEffect, useState } from 'react';
 import { unstable_rethrow, useRouter } from 'next/navigation';
 import { Clock } from 'lucide-react';
 import { cn } from 'cn';
@@ -20,18 +20,18 @@ import type { SlotWindowDetail } from '@/server/slot-windows';
 import { holdWindowSlot } from '@/server/slot-windows/actions';
 import { NO_RESTORE } from '../../../no-restore';
 import { StartCountdown } from '../../../start-countdown';
+import { useReloadHold } from '../../hold-bar';
 import { HoldSwitchDialog, useHoldSwitch } from '../../hold-switch-dialog';
 import { HoldWatcher } from '../../hold-watcher';
 
 import { MenuName } from '@/components/ui/menu-name';
+import { useLeavableTask } from '@/components/ui/use-leavable-task';
 import { useRefresh } from '@/components/ui/use-refresh';
 import { formatDuration } from '@/lib/format';
-import { ok } from '@/lib/result';
 import { RefundPolicyDetails } from '@/features/slot-detail/detail-parts';
 import { EXTRA_OPTIONS_HINT } from '../../slots/[slotId]/extra-options';
 import { ExtraOptionsList } from '@/features/slot-detail/extra-options-list';
 import { checkoutPath } from '../../slots/[slotId]/reserve-button';
-import { checkWindowHolds } from './actions';
 import {
   closedPickNotice,
   firstOpenMenuId,
@@ -42,7 +42,7 @@ import {
   windowMenuGroups,
   windowMenuGroupTitle,
 } from './window-texts';
-import { maintenanceMessageOf } from '@/app/(customer)/maintenance-message';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 
 const HOLD_FAILED_MESSAGE = '예약을 시작하지 못했어요. 잠시 후 다시 시도해 주세요';
 const MINUTE_MS = 60_000;
@@ -57,6 +57,7 @@ type Pick = { menuId: string | null; startAt: string | null };
  * 다른 매물을 결제 중이면 한 시술 매물처럼 그 매물을 적은 고르는 창을 띄운다(12/6 nnoinn).
  * 화면을 열어 둔 사이 시작 20분 전이 지난 시각은 빠지고, 6시간 안으로 들어온 시각에는 '환불 불가'가 붙는다(손 점검 30번).
  * 다른 손님이 결제 중이라 빠져 있던 시각은 결제하지 않고 풀리면 저절로 다시 보인다(#1012).
+ * 답을 기다리는 동안에도 [뒤로]와 다른 링크로 나갈 수 있고, 떠난 뒤에 자리가 잡히면 위의 결제 중 표시로 알린다(HOLD-21).
  * PC 오른쪽 상자와 폰 아래 고정 예약 바가 같은 고른 값을 쓴다
  */
 export function WindowPicker({
@@ -87,10 +88,11 @@ export function WindowPicker({
     menuId: firstOpenMenuId(groups.flatMap((group) => group.menus)),
     startAt: null,
   }));
-  const [pending, startTransition] = useTransition();
+  const task = useLeavableTask({ afterLeaving: useReloadHold() });
+  const { pending } = task;
   const [error, setError] = useState<string | null>(null);
   // 다른 매물을 결제 중일 때 [예약하기]의 고르는 창(C-404, 12/6 nnoinn)
-  const holdSwitch = useHoldSwitch();
+  const holdSwitch = useHoldSwitch(task);
   // 라디오 묶음 이름은 화면마다 따로 둔다. 다른 시간대 상세를 숨겨 둔 채로(Cache Components) 같은 이름을 쓰면 두 화면의 라디오가
   // 한 묶음이 되어, 고른 서비스는 바뀌어도 버튼이 선택된 것으로 보이지 않았다(11/22 nnoinn 손 점검)
   const radioGroup = useId();
@@ -121,34 +123,43 @@ export function WindowPicker({
     setError(null);
     const { menuId } = menu;
     const { startAt } = start;
-    startTransition(() => hold(menuId, startAt));
+    task.run((signal) => hold(signal, menuId, startAt));
   }
 
   /**
    * 고른 서비스·시각으로 홀딩해서 예약 확인으로 간다. 고르는 창의 [취소 후 예약하기]도 결제 중인 매물을 푼 뒤
    * 같은 서비스·시각으로 이것을 다시 부른다. retried: 결제 중인 매물이 그 사이 끝나서 한 번 다시 하는 중(holdSwitchStep)
    */
-  async function hold(menuId: string, startAt: string, retried = false): Promise<void> {
+  async function hold(
+    signal: AbortSignal,
+    menuId: string,
+    startAt: string,
+    retried = false,
+  ): Promise<void> {
     try {
       const result = await holdWindowSlot({ windowId: window.windowId, menuId, startAt });
+      // 떠난 뒤에 온 답은 보던 화면을 옮기지 않고 안내도 남기지 않는다
+      if (signal.aborted) return;
       if (result.ok) {
-        router.push(checkoutPath(result.data.slotId));
+        task.move(() => router.push(checkoutPath(result.data.slotId)));
         return;
       }
       const here = `/windows/${window.windowId}`;
       switch (result.error.code) {
         case 'UNAUTHENTICATED':
         case 'WRONG_MODE':
-          router.push(loginPath('customer', here));
+          task.move(() => router.push(loginPath('customer', here)));
           return;
         case 'NO_CUSTOMER_ACCOUNT':
-          router.push(customerJoinPath(here));
+          task.move(() => router.push(customerJoinPath(here)));
           return;
         case 'ALREADY_HOLDING': {
           // 다른 매물을 결제 중이다. 그 매물을 적은 고르는 창을 띄운다(C-404, 12/6 nnoinn)
-          const next = await holdSwitch.check(retried, () => hold(menuId, startAt));
-          if (next === 'ask') return;
-          if (next === 'retry') return hold(menuId, startAt, true);
+          const next = await holdSwitch.check(signal, retried, (again) =>
+            hold(again, menuId, startAt),
+          );
+          if (signal.aborted || next === 'ask') return;
+          if (next === 'retry') return hold(signal, menuId, startAt, true);
           break;
         }
         case 'TIME_TAKEN':
@@ -164,6 +175,7 @@ export function WindowPicker({
       }
       showError(result.error.message);
     } catch (caught) {
+      if (signal.aborted) return;
       unstable_rethrow(caught);
       showError(maintenanceMessageOf(caught) ?? HOLD_FAILED_MESSAGE);
     }
@@ -386,12 +398,8 @@ export function WindowPicker({
         // 결제 중인 매물이 바뀌면(key) 처음부터 다시 본다. 지난 실패 문구("그 시간은 방금 찼어요")는 시각이 다시 보이기 전에 지운다
         <HoldWatcher
           key={payingSlotIds.join()}
-          // 확인하지 못하면(연결이 끊김) 아직 결제 중인 것으로 보고 화면을 그대로 둔다. 다음 차례에 다시 묻는다
-          ask={() =>
-            checkWindowHolds({ windowId: window.windowId, payingSlotIds }).catch(() =>
-              ok('waiting' as const),
-            )
-          }
+          path="/api/holds/window"
+          query={{ windowId: window.windowId, payingSlotIds: payingSlotIds.join() }}
           onChanged={() => setError(null)}
         />
       ) : null}

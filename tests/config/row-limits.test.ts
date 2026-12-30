@@ -32,9 +32,13 @@ const PAGED: readonly Row[] = [
 const CONTINUED: readonly Row[] = [
   ['src/server/accounts/withdrawal-erase-store.ts', 'input.limit', '다음 날 이어서 지운다'],
   ['src/server/inquiries/cleanup-store.ts', 'limit', '다음 날 이어서 지운다'],
+  [
+    'src/server/notifications/digest-store.ts',
+    'input.limit',
+    '500명씩 이어서 읽고, 시간이 모자라면 5분 뒤 이어서 넣는다',
+  ],
   ['src/server/notifications/push-queue-store.ts', 'limit', '바로, 또는 5분 뒤 이어서 보낸다'],
   ['src/server/notifications/rating-prompt-store.ts', 'limit', '5분 뒤 이어서 묻는다'],
-  ['src/server/notifications/reminder-store.ts', 'limit', '5분 뒤 이어서 보낸다'],
   ['src/server/payments/order-store.ts', 'input.limit', '10분 뒤 안 본 주문부터 본다'],
   ['src/server/refunds/agreed-cancel-store.ts', 'input.limit', '5분 뒤 이어서 만료로 바꾼다'],
   [
@@ -89,10 +93,7 @@ const ENOUGH: readonly Row[] = [
 ];
 
 /** 지금은 조용히 빠진다(12/25에 셌다). 담당자가 3-1 점검에서 고치고 그 줄을 지운다. 새로 더하지 않는다 */
-const TO_FIX: readonly Row[] = [
-  // 서버와 운영자 화면(강규민, #1023)
-  ['src/server/notifications/digest-store.ts', 'input.limit', '서-18'],
-];
+const TO_FIX: readonly Row[] = [];
 
 /** `.limit(…)`과 같은 줄기에 `.offset(…)`이 있으면 쪽 번호다 */
 function hasOffset(call: ts.CallExpression): boolean {

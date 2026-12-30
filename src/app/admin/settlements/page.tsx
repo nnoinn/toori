@@ -2,13 +2,10 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { Pagination } from '@/components/ui/pagination';
 import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { Skeleton } from '@/components/ui/skeleton';
-import { SortSelect } from '@/components/ui/sort-select';
 import { EmptyState } from '@/components/ui/state';
 import { getDb } from '@/db';
 import { formatWon } from '@/lib/format';
@@ -18,20 +15,26 @@ import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 
-import { type PageResult, toPageNumber, toSearchQuery } from '../lookup';
+import { selectShopRegions } from '../filter-condition';
+import { DateRangeFields, FilterForm, RegionField } from '../filter-form';
+import { toListSort } from '../list-sort';
+import type { PageResult } from '../lookup';
+import { SearchField } from '../search-form';
+import { SortableHead } from '../sortable-head';
 import {
-  defaultSettlementSort,
+  clearedSettlementsHref,
+  hasSettlementFilter,
+  keptSettlementValues,
   SETTLEMENT_FILTER_LABELS,
   SETTLEMENT_FILTERS,
-  SETTLEMENT_SORT_LABELS,
-  SETTLEMENT_SORTS,
   SETTLEMENT_HOLDS_ANCHOR,
   SETTLEMENT_LIST_ANCHOR,
+  type SettlementSortColumn,
   settlementsHref,
+  settlementSortRule,
+  settlementTabHref,
   shopStatementsHref,
-  toPayoutDate,
-  toSettlementFilter,
-  toSettlementSort,
+  toSettlementParams,
 } from './format';
 import { selectActiveHolds, type SettlementHoldRow } from './hold-queries';
 import {
@@ -50,17 +53,22 @@ type SearchParams = Promise<{
   q?: SearchValue;
   from?: SearchValue;
   to?: SearchValue;
+  region?: SearchValue;
   page?: SearchValue;
   holdsPage?: SearchValue;
 }>;
 
-const HEAD_CELL = 'px-4 py-3 font-medium';
-const CELL = 'px-4 py-3';
+/** 검색 칸과 거르기 줄을 한 번에 보내는 폼 */
+const FILTER_FORM = 'settlement-filter';
 
-// 운영자 정산 관리 (A-105, W20 ④). 주소: /admin/settlements?status=pending|requested|paid|failed|all&sort=&q=샵 이름&from=&to=(지급일)&page=&holdsPage=
+// 운영자 화면 폭(왼쪽 메뉴를 뺀 1,000px 안팎)에 정산 한 줄이 가로 스크롤 없이 들어가게 칸 여백을 좁게 둔다
+const HEAD_CELL = 'px-3 py-3 font-medium';
+const CELL = 'px-3 py-3';
+
+// 운영자 정산 관리 (A-105, W20 ④). 주소: /admin/settlements?status=pending|requested|paid|failed|all&sort=열_순서&q=샵 이름&from=&to=(지급일)&region=시·군·구 코드&page=&holdsPage=
 // 목요일 묶기(W20 ③)가 만든 정산 묶음(샵 하나 × 지급일 하나)을 본다. 줄을 한 번 누르면 선택, 두 번 누르거나 Enter·[상세]로
 // 정산서 한 장이 열린다(#360 1번). 지급 요청은 PG 지급대행 계약 뒤에 연다(투리는 돈을 직접 보내지 않는다, X-206).
-// 정산 목록과 위 '정산 보류' 칸은 20건씩 쪽을 따로 넘긴다(page·holdsPage). 탭·검색·정렬을 바꾸면 정산 목록만 1쪽으로 간다(#1010)
+// 정산 목록과 위 '정산 보류' 칸은 20건씩 쪽을 따로 넘긴다(page·holdsPage). 탭·검색·거르기·정렬을 바꾸면 정산 목록만 1쪽으로 간다(#1010, #1075)
 export default function AdminSettlementsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <main className="flex flex-1 flex-col gap-4 p-6">
@@ -80,36 +88,48 @@ export default function AdminSettlementsPage({ searchParams }: { searchParams: S
 
 async function Overview({ searchParams }: { searchParams: SearchParams }) {
   const admin = await ensureAdminPage();
-  const params = await searchParams;
-  const filter = toSettlementFilter(firstParam(params.status));
-  const chosenSort = toSettlementSort(firstParam(params.sort));
-  const sort = chosenSort ?? defaultSettlementSort(filter);
-  const query = toSearchQuery(firstParam(params.q));
-  const from = toPayoutDate(firstParam(params.from));
-  const to = toPayoutDate(firstParam(params.to));
-  const requestedPage = toPageNumber(firstParam(params.page));
-  const requestedHoldsPage = toPageNumber(firstParam(params.holdsPage));
+  const raw = await searchParams;
+  const asked = toSettlementParams({
+    status: firstParam(raw.status),
+    sort: firstParam(raw.sort),
+    q: firstParam(raw.q),
+    from: firstParam(raw.from),
+    to: firstParam(raw.to),
+    region: firstParam(raw.region),
+    page: firstParam(raw.page),
+    holdsPage: firstParam(raw.holdsPage),
+  });
+  const { filter, query, from, to, region } = asked;
   await recordAdminAccess(admin.userId, {
     action: 'search',
     targetType: 'list',
-    path: settlementsHref({
-      filter,
-      sort: chosenSort,
-      from,
-      to,
-      page: requestedPage,
-      holdsPage: requestedHoldsPage,
-    }),
+    path: settlementsHref({ ...asked, query: '' }),
     query,
   });
   const db = getDb();
-  const [{ rows, total, page, pageCount }, penalties, openDisputes, holds] = await Promise.all([
-    selectSettlements(db, { filter, sort, query, from, to, page: requestedPage }),
-    selectOutstandingPenalties(db),
-    countOpenDisputes(db),
-    selectActiveHolds(db, requestedHoldsPage),
-  ]);
-  const keep = { query, from, to, holdsPage: holds.page };
+  const rule = settlementSortRule(filter);
+  const sort = toListSort(asked.sort, rule);
+  const [{ rows, total, page, pageCount }, penalties, openDisputes, holds, regions] =
+    await Promise.all([
+      selectSettlements(db, { ...asked, sort }),
+      selectOutstandingPenalties(db),
+      countOpenDisputes(db),
+      selectActiveHolds(db, asked.holdsPage),
+      selectShopRegions(db),
+    ]);
+  // 주소의 쪽이 너무 크면 마지막 쪽을 보여 주므로, 링크에는 실제로 보여 준 쪽을 적는다
+  const params = { ...asked, page, holdsPage: holds.page };
+  const filtered = hasSettlementFilter(params);
+  const head = (column: SettlementSortColumn, label: string, className?: string) => (
+    <SortableHead
+      label={label}
+      column={column}
+      rule={rule}
+      sort={sort}
+      href={(value) => settlementsHref({ ...params, sort: value, page: 1 })}
+      className={cn(HEAD_CELL, className)}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -130,7 +150,7 @@ async function Overview({ searchParams }: { searchParams: SearchParams }) {
             <ActiveHolds
               holds={holds}
               href={(value) =>
-                `${settlementsHref({ filter, sort: chosenSort, ...keep, page, holdsPage: value })}#${SETTLEMENT_HOLDS_ANCHOR}`
+                `${settlementsHref({ ...params, holdsPage: value })}#${SETTLEMENT_HOLDS_ANCHOR}`
               }
             />
           </CardContent>
@@ -145,7 +165,7 @@ async function Overview({ searchParams }: { searchParams: SearchParams }) {
           {SETTLEMENT_FILTERS.map((value) => (
             <Link
               key={value}
-              href={settlementsHref({ filter: value, sort: chosenSort, ...keep })}
+              href={settlementTabHref(params, value)}
               aria-current={value === filter ? 'page' : undefined}
               className={chipClass(value === filter)}
             >
@@ -153,49 +173,32 @@ async function Overview({ searchParams }: { searchParams: SearchParams }) {
             </Link>
           ))}
         </nav>
-        <SortSelect
-          value={sort}
-          options={SETTLEMENT_SORTS.map((value) => ({
-            value,
-            label: SETTLEMENT_SORT_LABELS[value],
-            href: settlementsHref({ filter, sort: value, ...keep }),
-          }))}
+        <SearchField
+          formId={FILTER_FORM}
+          query={query}
+          label="샵 이름으로 찾기"
+          placeholder="샵 이름"
         />
       </div>
-
-      <form action="/admin/settlements" className="flex flex-wrap items-end gap-2">
-        {filter !== 'pending' ? <input type="hidden" name="status" value={filter} /> : null}
-        {chosenSort ? <input type="hidden" name="sort" value={chosenSort} /> : null}
-        {holds.page > 1 ? <input type="hidden" name="holdsPage" value={holds.page} /> : null}
-        <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-          지급일부터
-          <Input type="date" name="from" defaultValue={from ?? ''} className="w-40" />
-        </label>
-        <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-          지급일까지
-          <Input type="date" name="to" defaultValue={to ?? ''} className="w-40" />
-        </label>
-        <Input
-          name="q"
-          defaultValue={query}
-          maxLength={50}
-          placeholder="샵 이름"
-          aria-label="샵 이름으로 찾기"
-          className="w-56"
-        />
-        <Button type="submit" variant="outline">
-          검색
-        </Button>
-      </form>
+      <FilterForm
+        id={FILTER_FORM}
+        action="/admin/settlements"
+        hidden={keptSettlementValues(params)}
+        clearHref={filtered ? clearedSettlementsHref(params) : null}
+      >
+        <DateRangeFields range={{ from, to }} startLabel="지급일 시작" endLabel="지급일 끝" />
+        <RegionField regions={regions} value={region} />
+      </FilterForm>
 
       <p className="text-sm text-muted-foreground">
-        모두 <span className="font-medium text-foreground">{total.toLocaleString('ko-KR')}건</span>
+        {query || filtered ? '찾은 ' : '모두 '}
+        <span className="font-medium text-foreground">{total.toLocaleString('ko-KR')}건</span>
       </p>
       {rows.length === 0 ? (
         <EmptyState
           title={
-            // 검색이나 지급일로 걸러서 없는 것이면, 지급 전인 정산이 하나도 없다고 읽히지 않게 한다
-            filter === 'pending' && !query && !from && !to
+            // 검색이나 거르기로 걸러서 없는 것이면, 지급 전인 정산이 하나도 없다고 읽히지 않게 한다
+            filter === 'pending' && !query && !filtered
               ? '지급 전인 정산이 없어요'
               : '맞는 정산이 없어요'
           }
@@ -207,14 +210,14 @@ async function Overview({ searchParams }: { searchParams: SearchParams }) {
           <table className="w-full text-sm">
             <thead className="text-left text-muted-foreground">
               <tr className="border-b">
-                <th className={HEAD_CELL}>지급일</th>
-                <th className={HEAD_CELL}>샵</th>
+                {head('payout', '지급일')}
+                {head('shop', '샵')}
                 <th className={HEAD_CELL}>기간</th>
                 <th className={cn(HEAD_CELL, 'text-right')}>건수</th>
-                <th className={cn(HEAD_CELL, 'text-right')}>기준 금액</th>
+                {head('base', '기준 금액', 'justify-end')}
                 <th className={cn(HEAD_CELL, 'text-right')}>수수료</th>
                 <th className={cn(HEAD_CELL, 'text-right')}>뗀 패널티</th>
-                <th className={cn(HEAD_CELL, 'text-right')}>실지급액</th>
+                {head('amount', '실지급액', 'justify-end')}
                 <th className={HEAD_CELL}>상태</th>
                 <th className={HEAD_CELL}>
                   <span className="sr-only">상세</span>
@@ -261,9 +264,7 @@ async function Overview({ searchParams }: { searchParams: SearchParams }) {
       <Pagination
         page={page}
         pageCount={pageCount}
-        href={(value) =>
-          `${settlementsHref({ filter, sort: chosenSort, ...keep, page: value })}#${SETTLEMENT_LIST_ANCHOR}`
-        }
+        href={(value) => `${settlementsHref({ ...params, page: value })}#${SETTLEMENT_LIST_ANCHOR}`}
       />
     </div>
   );

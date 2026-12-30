@@ -1,13 +1,14 @@
 // 관심 동네·관심 샵 새 매물 알림 주소 (W17 ②). CRON_SECRET이 맞을 때만 하는지, 지우기(등록증 #478, 탈퇴 개인정보 #154, 문의 #703)를
-// 먼저 하고 새 매물 알림과 수신 동의 확인 알림(#535)을 보내는지, 하나가 실패해도 나머지를 하는지(#1023 서-9) 본다.
+// 먼저 하고 새 매물 알림과 수신 동의 확인 알림(#535)을 넣은 뒤 푸시를 보내는지(NOTI-28), 하나가 실패해도 나머지를 하는지(#1023 서-9) 본다.
 // 보내기 자체는 digest.test.ts, 등록증 고르기는 business-doc-cleanup.test.ts, 동의 확인은 consent-recheck.test.ts, 개인정보 지우기는 withdrawal-erase.test.ts, 문의 정리는 cleanup.test.ts가 본다.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const NOW = new Date('2026-11-12T04:00:00.000Z');
-const SUMMARY = { customers: 3, sent: 2, failed: 0, skipped: null };
+const SUMMARY = { customers: 3, sent: 2, failed: 0, left: 0, skipped: null };
 const CLEANUP = { checked: 6, deleted: 2, failed: 0 };
-const RECHECK = { due: 2, sent: 2, failed: 0 };
+const RECHECK = { due: 2, sent: 2, failed: 0, left: 0 };
+const PUSHES = { sent: 4, failed: 0, quiet: 0, left: 0 };
 const ERASE = { erased: 1, failed: 0, filesFailed: 0, forgotten: 1, forgetFailed: 0 };
 const INQUIRIES = {
   unsentPhotos: 2,
@@ -20,6 +21,7 @@ const state = vi.hoisted(() => ({
   send: vi.fn(),
   cleanUp: vi.fn(),
   recheck: vi.fn(),
+  drain: vi.fn(),
   erase: vi.fn(),
   inquiries: vi.fn(),
   order: [] as string[],
@@ -49,12 +51,14 @@ vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/server/notifications', () => ({
   sendSlotDigest: state.send,
   sendConsentRechecks: state.recheck,
+  drainPushQueue: state.drain,
 }));
 vi.mock('@/server/storage/business-doc-cleanup', () => ({ cleanUpBusinessDocs: state.cleanUp }));
 vi.mock('@/server/accounts/withdrawal-erase', () => ({ eraseWithdrawnAccounts: state.erase }));
 vi.mock('@/server/inquiries/cleanup', () => ({ cleanUpInquiries: state.inquiries }));
 
 const { POST } = await import('./route');
+const { runSlotDigestJob } = await import('@/server/cron/slot-digest-job');
 
 function request(authorization?: string) {
   return new Request('http://localhost/api/cron/slot-digest', {
@@ -82,6 +86,11 @@ beforeEach(() => {
   state.recheck.mockImplementation(async () => {
     state.order.push('recheck');
     return RECHECK;
+  });
+  state.drain.mockReset();
+  state.drain.mockImplementation(async () => {
+    state.order.push('drain');
+    return PUSHES;
   });
   state.erase.mockReset();
   state.erase.mockImplementation(async () => {
@@ -112,18 +121,23 @@ describe('POST /api/cron/slot-digest', () => {
       consentRecheck: RECHECK,
       withdrawalErase: ERASE,
       inquiries: INQUIRIES,
+      pushQueue: PUSHES,
     });
-    expect(state.send).toHaveBeenCalledWith('db', NOW, { dueAt: NOW });
+    expect(state.send).toHaveBeenCalledWith('db', NOW, {
+      dueAt: NOW,
+      hasTime: expect.any(Function),
+    });
   });
 
-  it('같은 서버 시각으로 지우기 세 가지를 먼저 하고, 새 매물 알림, 수신 동의 확인 알림(#535) 순서로 보낸다', async () => {
+  it('같은 서버 시각으로 지우기 세 가지를 먼저 하고, 새 매물 알림, 수신 동의 확인 알림(#535)을 넣은 뒤 푸시를 보낸다', async () => {
     await POST(request('Bearer cron-secret-test'));
-    expect(state.order).toEqual(['cleanUp', 'erase', 'inquiries', 'send', 'recheck']);
+    expect(state.order).toEqual(['cleanUp', 'erase', 'inquiries', 'send', 'recheck', 'drain']);
     const time = { hasTime: expect.any(Function) };
     expect(state.cleanUp).toHaveBeenCalledWith('db', NOW, time);
     expect(state.erase).toHaveBeenCalledWith('db', NOW, time);
     expect(state.inquiries).toHaveBeenCalledWith('db', NOW, time);
-    expect(state.recheck).toHaveBeenCalledWith('db', NOW);
+    expect(state.recheck).toHaveBeenCalledWith('db', NOW, time);
+    expect(state.drain).toHaveBeenCalledWith('db', NOW, time);
   });
 
   it.each([
@@ -136,6 +150,7 @@ describe('POST /api/cron/slot-digest', () => {
     expect(state.send).not.toHaveBeenCalled();
     expect(state.cleanUp).not.toHaveBeenCalled();
     expect(state.recheck).not.toHaveBeenCalled();
+    expect(state.drain).not.toHaveBeenCalled();
     expect(state.erase).not.toHaveBeenCalled();
     expect(state.inquiries).not.toHaveBeenCalled();
   });
@@ -148,8 +163,9 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-9)', () => {
     inquiries: INQUIRIES,
     digest: SUMMARY,
     consentRecheck: RECHECK,
+    pushQueue: PUSHES,
   };
-  const ALL = ['cleanUp', 'erase', 'inquiries', 'send', 'recheck'] as const;
+  const ALL = ['cleanUp', 'erase', 'inquiries', 'send', 'recheck', 'drain'] as const;
 
   it.each([
     ['등록증 지우기', 'cleanUp', 'businessDocs'],
@@ -157,7 +173,8 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-9)', () => {
     ['문의 정리', 'inquiries', 'inquiries'],
     ['새 매물 알림', 'send', 'digest'],
     ['수신 동의 확인 알림', 'recheck', 'consentRecheck'],
-  ] as const)('%s만 실패하면 나머지 네 가지는 하고 실패로 남긴다', async (_, name, key) => {
+    ['푸시 보내기', 'drain', 'pushQueue'],
+  ] as const)('%s만 실패하면 나머지 다섯 가지는 하고 실패로 남긴다', async (_, name, key) => {
     state[name].mockRejectedValueOnce(new Error('read failed'));
     await expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
       message: `${key} Error: read failed`,
@@ -179,6 +196,45 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-9)', () => {
       for (const cleanup of [state.cleanUp, state.erase, state.inquiries]) {
         expect(cleanup.mock.lastCall![2].hasTime()).toBe(false);
       }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('알림에 쓰는 시간 (NOTI-28, #1023 서-18)', () => {
+  /** 알림 세 가지에 넘긴 hasTime이 모두 같은 답을 하는지 보고 그 답을 준다 */
+  const canNotify = () => {
+    const answers = [state.send, state.recheck, state.drain].map((work) =>
+      work.mock.lastCall![2].hasTime(),
+    );
+    expect(new Set(answers).size).toBe(1);
+    return answers[0];
+  };
+
+  it('작업을 시작하고 35초까지만 알림을 넣고 보낸다. 50초가 되기 전에 하던 묶음을 끝낼 시간을 남긴다', async () => {
+    vi.useFakeTimers();
+    try {
+      await POST(request('Bearer cron-secret-test'));
+      vi.advanceTimersByTime(34_999);
+      expect(canNotify()).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(canNotify()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('리마인드 작업 뒤에 이어서 돌면 앞에서 쓴 시간을 뺀다', async () => {
+    vi.useFakeTimers();
+    try {
+      const started = performance.now();
+      vi.advanceTimersByTime(20_000);
+      await runSlotDigestJob('db' as never, NOW, { started });
+      vi.advanceTimersByTime(14_999);
+      expect(canNotify()).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(canNotify()).toBe(false);
     } finally {
       vi.useRealTimers();
     }
@@ -207,7 +263,8 @@ describe('서비스 점검 (A-117, OPS-22)', () => {
   it('평소에는 지금을, 쉰 차례가 있으면 이어서 쉰 첫 차례를 새 매물 알림을 보냈어야 할 시각으로 넘긴다', async () => {
     history.runs = [{ startedAt: at(11), summary: { digest: SUMMARY } }];
     await POST(request('Bearer cron-secret-test'));
-    expect(state.send).toHaveBeenLastCalledWith('db', NOW, { dueAt: NOW });
+    const hasTime = expect.any(Function);
+    expect(state.send).toHaveBeenLastCalledWith('db', NOW, { dueAt: NOW, hasTime });
 
     history.runs = [
       { startedAt: at(11), summary: { paused: true } },
@@ -215,7 +272,20 @@ describe('서비스 점검 (A-117, OPS-22)', () => {
       { startedAt: new Date('2026-11-09T04:00:00.000Z'), summary: { digest: SUMMARY } },
     ];
     await POST(request('Bearer cron-secret-test'));
-    expect(state.send).toHaveBeenLastCalledWith('db', NOW, { dueAt: at(10) });
+    expect(state.send).toHaveBeenLastCalledWith('db', NOW, { dueAt: at(10), hasTime });
+  });
+
+  it('오늘 다 보내지 못한 차례에 이어서 하면 그 첫 차례를 넘긴다(NOTI-28)', async () => {
+    const first = new Date('2026-11-12T03:55:00.000Z');
+    history.runs = [
+      { startedAt: first, summary: { digest: { ...SUMMARY, left: 701 } } },
+      { startedAt: at(11), summary: { digest: SUMMARY } },
+    ];
+    await POST(request('Bearer cron-secret-test'));
+    expect(state.send).toHaveBeenLastCalledWith('db', NOW, {
+      dueAt: first,
+      hasTime: expect.any(Function),
+    });
   });
 
   it('전체 점검 중에는 일하지 않고 바로 끝나고, 쉬었다는 기록만 남긴다', async () => {
@@ -227,6 +297,7 @@ describe('서비스 점검 (A-117, OPS-22)', () => {
     expect(state.send).not.toHaveBeenCalled();
     expect(state.cleanUp).not.toHaveBeenCalled();
     expect(state.recheck).not.toHaveBeenCalled();
+    expect(state.drain).not.toHaveBeenCalled();
     expect(state.erase).not.toHaveBeenCalled();
     expect(state.inquiries).not.toHaveBeenCalled();
   });

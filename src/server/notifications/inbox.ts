@@ -4,6 +4,7 @@
 // 모두 지금 계정 모드 기준이다(X-102, NOTI-07). 고객 화면은 계정 종류를 넘기지 않고(기본 'customer'), 원장님 화면은 'owner'를 넘긴다.
 // 최근 NOTIFICATION_INBOX_DAYS일만 보여 주고, 그보다 오래된 알림은 매일 새 매물 알림 작업이 끝날 때 지운다(digest.ts).
 // 알림은 푸시 알림을 켠 기기가 없어도 늘 기록된다(notify.ts, NOTI-05).
+// 안 읽은 수와 새 알림은 화면이 저절로 묻는 것이라 여기 함수를 바로 부르지 않고 주소로 묻는다(askServer, src/app/api/notifications/, SHOW-56).
 
 import { z } from 'zod';
 

@@ -8,6 +8,7 @@ import 'server-only';
 import type { getDb } from '@/db';
 import { notifyReservationVoided } from '@/server/notifications/alerts';
 
+import type { SettleResult } from './finish-cancel';
 import {
   lookUpRefundByReason,
   refundPayment,
@@ -123,21 +124,33 @@ export async function runVoidRefund(
   }
 }
 
-export type VoidSweepSummary = { checked: number; finished: number; cleared: number; left: number };
+/**
+ * 진행 중으로 남은 무효 한 건을 끝낸다. 포트원은 다시 부르지 않고 취소 내역만 본다. 돌아간 돈이 있으면 무효를 끝내고(finished),
+ * 없으면 진행 중 기록을 지우고(cleared, 운영자가 [예약 무효]를 다시 누를 수 있다), 아직 모르면 그대로 둔다(left).
+ * 정리 작업과 운영자 [다시 시도](#373 ①)가 같이 쓴다
+ */
+export async function settleStaleVoid(
+  db: Db,
+  target: VoidRefundInput,
+  now: Date,
+): Promise<SettleResult> {
+  const outcome = await settleByLookup(db, target, now);
+  if (outcome.state === 'pending') return 'left';
+  return outcome.state === 'failed' ? 'cleared' : 'finished';
+}
+
+export type VoidSweepSummary = { checked: number } & Record<SettleResult, number>;
 
 /**
- * 진행 중으로 남은 무효를 정리한다(예약 작업 payments-sweep이 고객 취소 정리와 같이 부른다, sweep-cancels.ts). 포트원은 다시 부르지 않고
- * 취소 내역만 본다. 한 건이 실패해도 나머지는 계속한다
+ * 진행 중으로 남은 무효를 정리한다(예약 작업 payments-sweep이 고객 취소 정리와 같이 부른다, sweep-cancels.ts). 한 건이 실패해도
+ * 나머지는 계속한다
  */
 export async function sweepStaleVoids(db: Db, now: Date): Promise<VoidSweepSummary> {
   const stale = await readStaleVoids(db, await staleRefundTurn(db, { reasons: ['void'], now }));
   const summary: VoidSweepSummary = { checked: stale.length, finished: 0, cleared: 0, left: 0 };
   for (const row of stale) {
     try {
-      const outcome = await settleByLookup(db, row, now);
-      if (outcome.state === 'finished' || outcome.state === 'already') summary.finished += 1;
-      else if (outcome.state === 'failed') summary.cleared += 1;
-      else summary.left += 1;
+      summary[await settleStaleVoid(db, row, now)] += 1;
     } catch (error) {
       logVoidError('무효 정리 실패:', row.reservationId, error);
       summary.left += 1;

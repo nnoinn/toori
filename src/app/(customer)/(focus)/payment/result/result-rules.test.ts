@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { AUTO_CANCEL_ERRORS, PAYMENT_ERRORS, UNCONFIRMED_ERRORS } from '@/server/payments/errors';
 
-import { canRecheck, CONFIRM_FAILED, failureAction, reopenedResultPath } from './result-rules';
+import {
+  canRecheck,
+  CONFIRM_FAILED,
+  confirmFailure,
+  failureAction,
+  reopenedResultPath,
+} from './result-rules';
 
 const SLOT = '11111111-1111-4111-8111-111111111111';
 
@@ -110,6 +116,15 @@ describe("결제 결과를 아직 모를 때 '다시 확인' (#155)", () => {
     expect(CONFIRM_FAILED.code).toBe('CONFIRM_FAILED');
     expect(canRecheck({ code: 'CONFIRM_FAILED', message: '' })).toBe(true);
     expect(CONFIRM_FAILED.message).not.toBe('');
+  });
+
+  it('전체 점검에 막힌 결제 확인은 문구만 점검 문구로 바뀌고 다시 확인할 수 있다. 인터넷이 끊긴 것 등은 원래 안내 그대로다', () => {
+    const message = '서비스 점검 중이에요. 04:00 뒤에 다시 시도해 주세요.';
+    const blocked = confirmFailure(new Error(message));
+    expect(blocked).toEqual({ code: 'CONFIRM_FAILED', message });
+    expect(canRecheck(blocked)).toBe(true);
+    expect(confirmFailure(new TypeError('Failed to fetch'))).toEqual(CONFIRM_FAILED);
+    expect(confirmFailure(undefined)).toEqual(CONFIRM_FAILED);
   });
 
   it('결과가 정해진 실패는 다시 확인하지 않는다', () => {

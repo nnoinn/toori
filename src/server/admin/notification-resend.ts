@@ -11,6 +11,8 @@ import { z } from 'zod';
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { requireAdmin } from '@/server/auth';
+import { isAdNotification } from '@/server/notifications/ad';
+import { isQuietHour } from '@/server/notifications/digest';
 import {
   readNotificationExpiry,
   readNotificationPayload,
@@ -43,6 +45,7 @@ function isResendable(status: string): boolean {
 
 /**
  * 알림 [다시 보내기]. 없는 알림이면 NOTIFICATION_NOT_FOUND, 이미 보냈으면 ALREADY_SENT, 지금 보내는 중이면 SENDING_NOW, 때가 지난 예약 리마인드면 TOO_LATE,
+ * 광고성인데 밤 9시~아침 8시면 QUIET_HOURS(조건 알림을 밤에도 받겠다고 한 고객도 같다),
  * 받는 계정에 푸시 알림을 켠 기기가 아직 없으면 NO_DEVICE(그대로 둔다)
  */
 export async function resendNotification(input: {
@@ -64,6 +67,9 @@ export async function resendNotification(input: {
   const now = await getRequestNow();
   const expiresAt = readNotificationExpiry(notification.payload);
   if (expiresAt && expiresAt <= now) return notificationResendFail('TOO_LATE');
+  if (isAdNotification(notification.payload) && isQuietHour(now)) {
+    return notificationResendFail('QUIET_HOURS');
+  }
   const targets = await readPushTargets(db, {
     userId: notification.userId,
     accountType: notification.accountType,

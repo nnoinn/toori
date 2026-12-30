@@ -29,7 +29,7 @@ function reminderKeyPrefix(minutes: number): string {
 }
 
 /**
- * 지금 '시작 minutes분 전' 리마인드를 보낼 예정 예약. 시작이 빠른 것부터.
+ * 지금 '시작 minutes분 전' 리마인드를 보낼 예정 예약 모두(수에 제한이 없다, #1023 서-18). 시작이 빠른 것부터.
  * - 시작까지 nextMinutes분 넘게, minutes분 이하로 남은 예약만. 다음 리마인드 때가 되면 앞 리마인드는 보내지 않는다(예약 작업이 멈췄다 돌아와도 두 개가 한꺼번에 가지 않게)
  * - 리마인드 때가 지난 뒤에 확정된 예약은 뺀다(예: 1시간 전에 예약하면 2시간 전 리마인드 없음)
  * - 이미 보낸 리마인드는 뺀다
@@ -42,10 +42,9 @@ export async function readDueReminders(
     nextMinutes: number;
     now: Date;
     missedUntil?: Date | null;
-    limit: number;
   },
 ): Promise<DueReminder[]> {
-  const { minutes, nextMinutes, now, missedUntil, limit } = input;
+  const { minutes, nextMinutes, now, missedUntil } = input;
   const sent = db
     .select({ one: sql`1` })
     .from(notifications)
@@ -75,6 +74,5 @@ export async function readDueReminders(
         notExists(sent),
       ),
     )
-    .orderBy(asc(slots.startAt))
-    .limit(limit);
+    .orderBy(asc(slots.startAt));
 }

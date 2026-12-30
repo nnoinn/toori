@@ -177,6 +177,39 @@ describe('알림 다시 보내기', () => {
     ]);
   });
 
+  it('광고성 알림은 밤 9시~아침 8시에 다시 보내지 않는다. ad 표시가 없는 알림(조건 알림, 예전 알림)은 제목으로 안다(NOTI-29)', async () => {
+    const at = (time: string) =>
+      vi.useFakeTimers({ now: new Date(`2026-11-12T${time}+09:00`), toFake: ['Date'] });
+    for (const payload of [{ title: '제목', ad: true }, { title: '(광고) 투리 · 새 매물' }]) {
+      state.notification = {
+        ...(state.notification as object),
+        payload: { body: '본문', url: '/home', ...payload },
+      };
+      state.calls = [];
+      for (const night of ['21:00:00', '02:00:00', '07:59:59']) {
+        at(night);
+        expect(await resendNotification(INPUT)).toMatchObject({
+          error: {
+            code: 'QUIET_HOURS',
+            message:
+              '광고성 알림은 밤 9시~아침 8시에 다시 보낼 수 없어요. 아침 8시 뒤에 다시 보내 주세요',
+          },
+        });
+      }
+      expect(state.calls).toEqual([]);
+
+      for (const day of ['08:00:00', '20:59:59']) {
+        at(day);
+        expect(await resendNotification(INPUT)).toMatchObject({ ok: true });
+      }
+    }
+  });
+
+  it('광고성이 아닌 알림은 밤에도 다시 보낸다', async () => {
+    vi.useFakeTimers({ now: new Date('2026-11-12T23:00:00+09:00'), toFake: ['Date'] });
+    expect(await resendNotification(INPUT)).toMatchObject({ ok: true });
+  });
+
   it('이미 보낸 알림이면 ALREADY_SENT, 처음 보내는 중이거나 다른 운영자가 먼저 자리를 잡았으면 SENDING_NOW이고 보내지 않는다', async () => {
     state.notification = { ...(state.notification as object), status: 'sent' };
     expect(await resendNotification(INPUT)).toMatchObject({ error: { code: 'ALREADY_SENT' } });

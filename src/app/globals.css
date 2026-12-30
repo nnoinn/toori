@@ -144,4 +144,55 @@
   html {
     @apply font-sans;
   }
+
+  /*
+   * 체크박스와 라디오 버튼(12/29 nnoinn): 고르면 투리 초록 바탕에 흰색 체크, 흰색 원을 보여 준다.
+   * 브라우저 기본 모양은 안쪽 표시 색을 브라우저가 정해서 투리 초록 위에 검정으로 그린다. 그래서 여기서 직접 그린다.
+   * 화면에서는 <input type="checkbox">와 <input type="radio">를 그대로 쓰고 크기(size-4, size-5)만 준다.
+   * 그림(data:) 안에서는 색 이름(var)을 쓸 수 없어서 흰색을 직접 적는다(--primary-foreground와 같은 색).
+   */
+  input:is([type='checkbox'], [type='radio']) {
+    appearance: none;
+    flex-shrink: 0;
+    width: 0.8125rem;
+    height: 0.8125rem;
+    border: 1px solid var(--muted-foreground);
+    background: var(--card) center / 100% 100% no-repeat border-box;
+    print-color-adjust: exact;
+  }
+  input[type='checkbox'] {
+    border-radius: 0.1875rem;
+  }
+  input[type='radio'] {
+    border-radius: 9999px;
+  }
+  input:is([type='checkbox'], [type='radio']):disabled {
+    border-color: color-mix(in oklab, var(--muted-foreground) 40%, transparent);
+  }
+  /* 라디오는 아무것도 고르지 않은 묶음도 :indeterminate라서, 가운데 줄 모양은 체크박스에만 준다 */
+  input:is([type='checkbox'], [type='radio']):checked,
+  input[type='checkbox']:indeterminate {
+    border-color: var(--primary);
+    background-color: var(--primary);
+  }
+  input:is([type='checkbox'], [type='radio']):checked:disabled,
+  input[type='checkbox']:indeterminate:disabled {
+    border-color: transparent;
+    background-color: color-mix(in oklab, var(--muted-foreground) 45%, var(--card));
+  }
+  input[type='checkbox']:checked {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.7 8.6 6.7 11.5 12.3 5'/%3E%3C/svg%3E");
+  }
+  input[type='checkbox']:indeterminate {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4.5 8h7'/%3E%3C/svg%3E");
+  }
+  input[type='radio']:checked {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='white'%3E%3Ccircle cx='8' cy='8' r='3.6'/%3E%3C/svg%3E");
+  }
+  /* Windows 고대비 설정에서는 배경 그림이 사라지므로 브라우저 기본 모양으로 둔다 */
+  @media (forced-colors: active) {
+    input:is([type='checkbox'], [type='radio']) {
+      appearance: auto;
+    }
+  }
 }
