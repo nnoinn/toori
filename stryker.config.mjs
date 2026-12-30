@@ -46,6 +46,7 @@ export const FILES = [
   'src/app/owner/(console)/slots/slot-time.ts',
   'src/app/owner/(console)/slots/busy-items.ts',
   'src/app/owner/(console)/slots/window/window-draft.ts',
+  'src/app/owner/(console)/slots/window/window-busy.ts',
   'src/app/owner/(console)/slots/window/window-rates.ts',
   'src/app/owner/(console)/settings/shop/hours-table.ts',
   'src/app/owner/(console)/settings/shop/hours-change.ts',

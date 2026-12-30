@@ -156,7 +156,7 @@ async function chooseMenuAndDate(page: Page, dateKey: string) {
     .click();
 }
 
-/** ①② 고르기. 고른 날의 첫 시작 시각 중 줄이 그어지지 않은(이미 올린 매물과 겹치지 않는) 것을 누르고 그 시각("10:00")을 돌려준다 */
+/** ①② 고르기. 고른 날의 첫 시작 시각 중 줄이 그어지지 않은(예약이 없고 같은 서비스를 올리지 않은) 것을 누르고 그 시각("10:00")을 돌려준다 */
 async function chooseMenuDateAndFirstTime(page: Page, dateKey: string): Promise<string> {
   await chooseMenuAndDate(page, dateKey);
   const first = startTimes(page).locator('button:enabled').first();
