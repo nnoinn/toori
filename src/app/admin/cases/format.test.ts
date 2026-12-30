@@ -2,11 +2,13 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { REVIEW_BADGE, SLOT_STATUS_BADGES } from '../reservations/format';
 import {
   CASE_KINDS,
   caseCountText,
   caseListHref,
   caseNote,
+  caseStatusBadge,
   type CaseSummaries,
   totalCases,
 } from './format';
@@ -27,6 +29,13 @@ describe('caseListHref', () => {
       '/admin/reports?q=a+b',
       '/admin/inquiries?q=a+b',
     ]);
+  });
+});
+
+describe('caseStatusBadge', () => {
+  it('매물·예약과 같은 뜻이면 같은 색이다: 처리할 것은 확인 필요, 끝난 것은 마감과 같다', () => {
+    expect(caseStatusBadge(true)).toBe(REVIEW_BADGE);
+    expect(caseStatusBadge(false)).toBe(SLOT_STATUS_BADGES.closed);
   });
 });
 

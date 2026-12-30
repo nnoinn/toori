@@ -202,6 +202,59 @@ describe('windowCardSummary', () => {
     });
   });
 
+  it('시간을 고르면 가장 빠른 시작도 고른 시간 안에서 고른다. 고르지 않으면 가장 이른 시작이다(WINDOW-15, #1023 서-21)', () => {
+    // 09:00~21:00에 여는 시간대. 오전은 12시 전, 오후는 12~18시, 저녁은 18시부터다
+    const allDay = (occupied: ReturnType<typeof busy>[] = []) =>
+      windowMenuViews({
+        window: { start: at('09:00'), end: at('21:00') },
+        menus: [CUT, PERM],
+        occupied,
+        now: at('08:00'),
+      });
+    const earliest = (
+      filters: Partial<typeof EMPTY_FILTERS>,
+      occupied?: ReturnType<typeof busy>[],
+    ) => windowCardSummary(allDay(occupied), { ...EMPTY_FILTERS, ...filters })?.earliestStart;
+    expect(earliest({})).toEqual(at('09:00'));
+    expect(earliest({ times: ['morning'] })).toEqual(at('09:00'));
+    expect(earliest({ times: ['afternoon'] })).toEqual(at('12:00'));
+    expect(earliest({ times: ['evening'] })).toEqual(at('18:00'));
+    expect(earliest({ times: ['evening', 'afternoon'] })).toEqual(at('12:00'));
+    // 12:00~13:30이 차면 오후의 첫 시작은 13:30
+    expect(earliest({ times: ['afternoon'] }, [busy('12:00', '13:30')])).toEqual(at('13:30'));
+    // 14:00~14:30이 차면 커트는 12시부터, 펌(3시간)은 11시와 14:30부터다. 펌만 고르면 오후의 첫 시작은 14:30
+    const halfHour = [busy('14:00', '14:30')];
+    expect(earliest({ times: ['afternoon'] }, halfHour)).toEqual(at('12:00'));
+    expect(earliest({ times: ['afternoon'], services: ['perm'] }, halfHour)).toEqual(at('14:30'));
+    // 서비스마다 시작이 다르면 그중 가장 빠른 것: 지수가 12~15시에 차면 지수 커트는 15시부터, 뒤에 적힌 민지 펌은 12시부터다
+    const jisuBusy = windowMenuViews({
+      window: { start: at('09:00'), end: at('21:00') },
+      menus: [
+        { ...CUT, ...JISU },
+        { ...PERM, ...MINJI },
+      ],
+      occupied: [busy('12:00', '15:00', JISU.designerId)],
+      now: at('08:00'),
+    });
+    expect(windowCardSummary(jisuBusy, { ...EMPTY_FILTERS, times: ['afternoon'] })).toMatchObject({
+      menuCount: 2,
+      earliestStart: at('12:00'),
+    });
+  });
+
+  it('밤 12시를 넘기는 시간대에서 오전을 고르면 다음 날 0시부터다(WINDOW-15)', () => {
+    const nextDay = kstToUtc({ year: 2026, month: 11, day: 14, hour: 0, minute: 0 });
+    const night = windowMenuViews({
+      window: { start: at('20:00'), end: new Date(nextDay.getTime() + 2 * 60 * 60 * 1000) },
+      menus: [CUT],
+      occupied: [],
+      now: NOW,
+    });
+    expect(windowCardSummary(night, { ...EMPTY_FILTERS, times: ['morning'] })).toMatchObject({
+      earliestStart: nextDay,
+    });
+  });
+
   it('필터에 맞는 남은 서비스가 하나도 없으면 null', () => {
     expect(windowCardSummary(views([]), { ...EMPTY_FILTERS, services: ['color'] })).toBeNull();
     // 펌이 들어가지 않으면 펌 필터에는 맞는 서비스가 없다

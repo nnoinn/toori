@@ -8,6 +8,7 @@ import { formatWon } from '@/lib/format';
 import { firstParam, type SearchValue } from '@/lib/search-params';
 import { formatEndTime, formatKst } from '@/lib/time';
 import { isUuid } from '@/lib/uuid';
+import { categoryLabel } from '@/server/policy/catalog';
 import {
   AGREED_CANCEL_REASON_LABELS,
   type AgreedCancelReason,
@@ -39,6 +40,7 @@ const ACTION_LABELS: Record<ShopActionName, string> = {
   'designer.hide': '디자이너 숨기기',
   'designer.show': '디자이너 다시 보이기',
   'shop.update': '샵 정보 수정',
+  'shop.category_change': '업종 바꾸기',
   'member.invite': '초대 링크 만들기',
   'member.invite_cancel': '초대 링크 취소',
   'member.manager': '매니저 권한 변경',
@@ -214,6 +216,14 @@ export function shopActionDetailText(
         countOf(detail.refundOptionIds) > 0 &&
           `환불 ${countOf(detail.refundOptionIds)}개(${formatWon(countOf(detail.refundAmount))})`,
         count('rejectedOptionCount', '거절'),
+      );
+      break;
+    case 'shop.category_change':
+      parts.push(
+        typeof detail.from === 'string' &&
+          typeof detail.to === 'string' &&
+          `${categoryLabel(detail.from)} → ${categoryLabel(detail.to)}`,
+        detail.wasApproved === true && '승인된 샵이라 입점 심사를 다시 함',
       );
       break;
     case 'reservation.agreed_cancel_request':

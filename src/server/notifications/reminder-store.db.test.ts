@@ -22,7 +22,7 @@ type Tx = Parameters<Parameters<typeof withRollback>[0]>[0];
 
 function due(tx: Tx, minutes: number, nextMinutes: number) {
   const db = tx as unknown as Parameters<typeof readDueReminders>[0];
-  return readDueReminders(db, { minutes, nextMinutes, now: NOW, limit: 50 });
+  return readDueReminders(db, { minutes, nextMinutes, now: NOW });
 }
 
 describeDb('리마인드 보낼 예약 고르기 (실제 DB)', () => {
@@ -72,11 +72,9 @@ describeDb('리마인드 보낼 예약 고르기 (실제 DB)', () => {
       );
       const db = tx as unknown as Parameters<typeof readDueReminders>[0];
       const now = new Date('2026-11-01T13:20:00+09:00');
-      expect(await readDueReminders(db, { minutes: 120, nextMinutes: 15, now, limit: 50 })).toEqual(
-        [],
-      );
+      expect(await readDueReminders(db, { minutes: 120, nextMinutes: 15, now })).toEqual([]);
       expect(
-        (await readDueReminders(db, { minutes: 15, nextMinutes: 0, now, limit: 50 })).map(
+        (await readDueReminders(db, { minutes: 15, nextMinutes: 0, now })).map(
           (r) => r.reservationId,
         ),
       ).toEqual([soon.reservation.id]);
@@ -130,7 +128,6 @@ describeDb('리마인드 보낼 예약 고르기 (실제 DB)', () => {
             nextMinutes: 15,
             now: NOW,
             missedUntil: new Date(`2026-11-01T${time}+09:00`),
-            limit: 50,
           })
         ).map((r) => r.reservationId);
 

@@ -18,6 +18,7 @@ import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import type { InquiryReservation } from '@/server/inquiries';
 import { submitInquiry } from '@/server/inquiries/actions';
 import { INQUIRY_ERRORS, INQUIRY_INPUT_MESSAGES } from '@/server/inquiries/errors';
@@ -169,7 +170,7 @@ export function InquiryForm({
           failure = result.message;
         } catch (caught) {
           unstable_rethrow(caught);
-          failure = INQUIRY_PHOTO_UPLOAD_FAILED;
+          failure = maintenanceMessageOf(caught) ?? INQUIRY_PHOTO_UPLOAD_FAILED;
         }
         setPhotos((current) => current.filter((photo) => photo.key !== key));
         setPhotoMessage(failure);
@@ -241,7 +242,7 @@ export function InquiryForm({
         setMessage(step.message);
       } catch (caught) {
         unstable_rethrow(caught);
-        setMessage(INQUIRY_ERRORS.SAVE_FAILED);
+        setMessage(maintenanceMessageOf(caught) ?? INQUIRY_ERRORS.SAVE_FAILED);
       }
     });
   }

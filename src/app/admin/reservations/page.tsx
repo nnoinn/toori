@@ -4,12 +4,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Pagination } from '@/components/ui/pagination';
 import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { Skeleton } from '@/components/ui/skeleton';
-import { SortSelect } from '@/components/ui/sort-select';
 import { EmptyState } from '@/components/ui/state';
 import { getDb } from '@/db';
 import {
@@ -25,35 +22,45 @@ import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 
-import { labelReservation, toPageNumber, toSearchQuery } from '../lookup';
+import { selectShopRegions } from '../filter-condition';
+import { DateRangeFields, FilterForm, RegionField, SelectField } from '../filter-form';
+import { type SortRule, toListSort } from '../list-sort';
+import { labelReservation } from '../lookup';
+import { SearchField } from '../search-form';
+import { SortableHead } from '../sortable-head';
 import {
   canForceCloseSlot,
   canForceCloseWindow,
+  clearedLookupHref,
+  hasLookupFilter,
+  keptLookupValues,
+  HOLDING_BADGE,
   LOOKUP_TABS,
+  type LookupParams,
   type LookupTab,
   lookupHref,
+  PERIOD_BASES,
+  PERIOD_BASIS_LABELS,
   RESERVATION_FILTER_LABELS,
   RESERVATION_FILTERS,
-  RESERVATION_SORT_LABELS,
-  RESERVATION_SORTS,
-  type ReservationSort,
+  RESERVATION_SORT,
+  reservationBadge,
+  REVIEW_BADGE,
   SLOT_FILTERS,
+  SLOT_SORT,
+  SLOT_STATUS_BADGES,
   type SlotFilter,
   slotDetailHref,
-  toLookupTab,
+  toLookupParams,
   toReservationFilter,
-  toReservationSort,
   toSlotFilter,
   toWindowFilter,
   WINDOW_FILTER_LABELS,
   WINDOW_FILTERS,
+  WINDOW_SORT,
+  WINDOW_STATE_BADGES,
   WINDOW_STATE_LABELS,
   windowDetailHref,
-  HOLDING_BADGE,
-  reservationBadge,
-  REVIEW_BADGE,
-  SLOT_STATUS_BADGES,
-  WINDOW_STATE_BADGES,
 } from './format';
 import { SlotControlAction } from '../shops/slot-control-actions';
 import { selectReservations, selectSlots } from './queries';
@@ -66,6 +73,10 @@ type SearchParams = Promise<{
   status?: SearchValue;
   q?: SearchValue;
   sort?: SearchValue;
+  by?: SearchValue;
+  from?: SearchValue;
+  to?: SearchValue;
+  region?: SearchValue;
   page?: SearchValue;
 }>;
 
@@ -80,6 +91,9 @@ const SEARCH_HINTS: Record<LookupTab, string> = {
   windows: '샵 이름, 담긴 서비스',
 };
 
+/** 검색 칸과 거르기 줄을 한 번에 보내는 폼 */
+const FILTER_FORM = 'lookup-filter';
+
 // 운영자 화면 폭(왼쪽 메뉴를 뺀 1,000px 안팎)에 예약 한 줄이 가로 스크롤 없이 들어가게 칸 여백을 좁게 둔다
 const HEAD_CELL = 'px-3 py-3 font-medium';
 const CELL = 'px-3 py-3';
@@ -87,9 +101,11 @@ const CELL = 'px-3 py-3';
 const slotFilterLabel = (filter: SlotFilter) =>
   filter === 'all' ? '전체' : SLOT_STATUS_LABELS[filter];
 
-// 매물·예약 조회 (A-103). 주소: /admin/reservations?tab=reservations|slots|windows&status=...&q=검색어&sort=...&page=2 (조회만)
-// 세 목록 모두 한 쪽에 20건씩 번호 쪽으로 끝까지 본다. 탭·상태·검색·정렬을 바꾸면 1쪽부터 본다(#1010)
-// 예약 목록은 줄을 한 번 누르면 선택, 두 번 누르거나 Enter·[상세]로 상세가 열리고, 오른쪽 위에서 정렬을 고른다(#360 1번)
+// 매물·예약 조회 (A-103, 조회만). 주소: /admin/reservations?tab=reservations|slots|windows&status=...&q=검색어&sort=열_순서
+// &by=booked|service&from=&to=(기간)&region=시·군·구 코드&page=2
+// 세 목록 모두 한 쪽에 20건씩 번호 쪽으로 끝까지 본다. 탭·상태·검색·거르기·정렬을 바꾸면 1쪽부터 본다(#1010)
+// 상태 아래 거르기 줄에서 기간과 지역을 섞어 고르고, 표 제목을 눌러 정렬한다(#1075, 12/27)
+// 예약 목록은 줄을 한 번 누르면 선택, 두 번 누르거나 Enter·[상세]로 상세가 열린다(#360 1번)
 // 매물 목록도 같다. 메뉴 이름을 눌러도 매물 상세가 열린다(11/19 운영자 화면 피드백). 샵 이름은 샵 화면으로 간다
 // 시간대 매물 목록(#567)은 시간대마다 시간·서비스 수·예약된 칸·상태를 보고, 샵 상세와 같은 강제 마감을 한다
 export default function AdminReservationsPage({ searchParams }: { searchParams: SearchParams }) {
@@ -105,25 +121,23 @@ export default function AdminReservationsPage({ searchParams }: { searchParams: 
 
 async function Lookup({ searchParams }: { searchParams: SearchParams }) {
   const admin = await ensureAdminPage();
-  const params = await searchParams;
-  const tab = toLookupTab(firstParam(params.tab));
-  const status = firstParam(params.status);
-  const query = toSearchQuery(firstParam(params.q));
-  const sort = toReservationSort(firstParam(params.sort));
-  const page = toPageNumber(firstParam(params.page));
+  const raw = await searchParams;
+  const params = toLookupParams({
+    tab: firstParam(raw.tab),
+    status: firstParam(raw.status),
+    q: firstParam(raw.q),
+    sort: firstParam(raw.sort),
+    by: firstParam(raw.by),
+    from: firstParam(raw.from),
+    to: firstParam(raw.to),
+    region: firstParam(raw.region),
+    page: firstParam(raw.page),
+  });
+  const { tab, query } = params;
   await recordAdminAccess(admin.userId, {
     action: 'search',
     targetType: 'list',
-    path: lookupHref({
-      tab,
-      status:
-        tab === 'slots'
-          ? toSlotFilter(status)
-          : tab === 'windows'
-            ? toWindowFilter(status)
-            : toReservationFilter(status),
-      page,
-    }),
+    path: lookupHref({ ...params, query: '' }),
     query,
   });
 
@@ -142,30 +156,21 @@ async function Lookup({ searchParams }: { searchParams: SearchParams }) {
             </Link>
           ))}
         </nav>
-        <form action="/admin/reservations" className="flex w-full max-w-md gap-2">
-          <input type="hidden" name="tab" value={tab} />
-          {status ? <input type="hidden" name="status" value={status} /> : null}
-          {tab === 'reservations' && sort !== 'latest' ? (
-            <input type="hidden" name="sort" value={sort} />
-          ) : null}
-          <Input
-            name="q"
-            defaultValue={query}
-            maxLength={50}
-            placeholder={SEARCH_HINTS[tab]}
-            aria-label="매물·예약 검색"
-          />
-          <Button type="submit" variant="outline">
-            검색
-          </Button>
-        </form>
+        <SearchField
+          formId={FILTER_FORM}
+          query={query}
+          label="매물·예약 검색"
+          placeholder={SEARCH_HINTS[tab]}
+        />
       </div>
+      <StatusChips params={params} />
+      <LookupFilters params={params} />
       {tab === 'reservations' ? (
-        <ReservationList status={status} query={query} sort={sort} page={page} />
+        <ReservationList params={params} />
       ) : tab === 'slots' ? (
-        <SlotList status={status} query={query} page={page} />
+        <SlotList params={params} />
       ) : (
-        <WindowList status={status} query={query} page={page} />
+        <WindowList params={params} />
       )}
     </div>
   );
@@ -178,46 +183,101 @@ function chipClass(active: boolean) {
   );
 }
 
-/** 세 목록이 같이 받는 값. page는 주소에 적힌 쪽이고, 실제로 보여 준 쪽은 조회 결과에서 받는다 */
-type ListProps = { status: string | undefined; query: string; page: number };
+type ListProps = { params: LookupParams };
 
-async function ReservationList({
-  status,
-  query,
-  sort,
-  page: requestedPage,
-}: ListProps & { sort: ReservationSort }) {
-  const filter = toReservationFilter(status);
+/** 탭마다 고를 수 있는 상태(주소 값과 이름) */
+const STATUS_CHIPS: Record<
+  LookupTab,
+  { label: string; statuses: [value: string, name: string][] }
+> = {
+  reservations: {
+    label: '예약 상태',
+    statuses: RESERVATION_FILTERS.map((value) => [value, RESERVATION_FILTER_LABELS[value]]),
+  },
+  slots: {
+    label: '매물 상태',
+    statuses: SLOT_FILTERS.map((value) => [value, slotFilterLabel(value)]),
+  },
+  windows: {
+    label: '시간대 매물 상태',
+    statuses: WINDOW_FILTERS.map((value) => [value, WINDOW_FILTER_LABELS[value]]),
+  },
+};
+
+function StatusChips({ params }: ListProps) {
+  const { label, statuses } = STATUS_CHIPS[params.tab];
+  return (
+    <nav aria-label={label} className="flex flex-wrap gap-2">
+      {statuses.map(([value, name]) => (
+        <Link
+          key={value}
+          href={lookupHref({ ...params, status: value, page: 1 })}
+          aria-current={value === params.status ? 'page' : undefined}
+          className={chipClass(value === params.status)}
+        >
+          {name}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** 거르기 줄(#1075): 기간과 지역. 예약 목록은 기간을 예약한 날과 서비스 날 중 무엇으로 볼지도 고른다 */
+async function LookupFilters({ params }: ListProps) {
+  const { tab, by, from, to, region } = params;
+  const regions = await selectShopRegions(getDb());
+  return (
+    <FilterForm
+      id={FILTER_FORM}
+      action="/admin/reservations"
+      hidden={keptLookupValues(params)}
+      clearHref={hasLookupFilter(params) ? clearedLookupHref(params) : null}
+    >
+      {tab === 'reservations' ? (
+        <SelectField label="기간 기준" name="by" value={by}>
+          {PERIOD_BASES.map((value) => (
+            <option key={value} value={value}>
+              {PERIOD_BASIS_LABELS[value]}
+            </option>
+          ))}
+        </SelectField>
+      ) : null}
+      <DateRangeFields
+        range={{ from, to }}
+        startLabel={tab === 'reservations' ? '기간 시작' : '서비스 날 시작'}
+        endLabel={tab === 'reservations' ? '기간 끝' : '서비스 날 끝'}
+      />
+      <RegionField regions={regions} value={region} />
+    </FilterForm>
+  );
+}
+
+/** 이 목록에서 눌러서 정렬하는 표 제목을 그린다 */
+function sortHeads<Column extends string>(params: LookupParams, rule: SortRule<Column>) {
+  const sort = toListSort(params.sort, rule);
+  return function head(column: Column, label: string) {
+    return (
+      <SortableHead
+        label={label}
+        column={column}
+        rule={rule}
+        sort={sort}
+        href={(value) => lookupHref({ ...params, sort: value, page: 1 })}
+        className={HEAD_CELL}
+      />
+    );
+  };
+}
+
+async function ReservationList({ params }: ListProps) {
   const { rows, total, page, pageCount } = await selectReservations(getDb(), {
-    filter,
-    query,
-    sort,
-    page: requestedPage,
+    ...params,
+    filter: toReservationFilter(params.status),
+    sort: toListSort(params.sort, RESERVATION_SORT),
   });
+  const head = sortHeads(params, RESERVATION_SORT);
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <nav aria-label="예약 상태" className="flex flex-wrap gap-2">
-          {RESERVATION_FILTERS.map((value) => (
-            <Link
-              key={value}
-              href={lookupHref({ tab: 'reservations', status: value, query, sort })}
-              aria-current={value === filter ? 'page' : undefined}
-              className={chipClass(value === filter)}
-            >
-              {RESERVATION_FILTER_LABELS[value]}
-            </Link>
-          ))}
-        </nav>
-        <SortSelect
-          value={sort}
-          options={RESERVATION_SORTS.map((value) => ({
-            value,
-            label: RESERVATION_SORT_LABELS[value],
-            href: lookupHref({ tab: 'reservations', status: filter, query, sort: value }),
-          }))}
-        />
-      </div>
       <TotalCount total={total} />
       {rows.length === 0 ? (
         <EmptyState title="맞는 예약이 없어요" className="rounded-xl bg-card" />
@@ -227,13 +287,13 @@ async function ReservationList({
           <table className="w-full text-sm">
             <thead className="text-left text-muted-foreground">
               <tr className="border-b">
-                <th className={HEAD_CELL}>예약한 시각</th>
+                {head('booked', '예약한 시각')}
                 <th className={HEAD_CELL}>예약번호</th>
-                <th className={HEAD_CELL}>샵</th>
+                {head('shop', '샵')}
                 <th className={HEAD_CELL}>메뉴</th>
-                <th className={HEAD_CELL}>고객</th>
-                <th className={HEAD_CELL}>일시</th>
-                <th className={HEAD_CELL}>결제액</th>
+                {head('customer', '고객')}
+                {head('start', '일시')}
+                {head('amount', '결제액')}
                 <th className={HEAD_CELL}>상태</th>
                 <th className={HEAD_CELL}>
                   <span className="sr-only">상세</span>
@@ -286,37 +346,23 @@ async function ReservationList({
       <Pagination
         page={page}
         pageCount={pageCount}
-        href={(value) =>
-          lookupHref({ tab: 'reservations', status: filter, query, sort, page: value })
-        }
+        href={(value) => lookupHref({ ...params, page: value })}
       />
     </>
   );
 }
 
-async function SlotList({ status, query, page: requestedPage }: ListProps) {
-  const filter = toSlotFilter(status);
+async function SlotList({ params }: ListProps) {
   const now = await getRequestNow();
   const { rows, total, page, pageCount } = await selectSlots(getDb(), {
-    filter,
-    query,
+    ...params,
+    filter: toSlotFilter(params.status),
+    sort: toListSort(params.sort, SLOT_SORT),
     now,
-    page: requestedPage,
   });
+  const head = sortHeads(params, SLOT_SORT);
   return (
     <>
-      <nav aria-label="매물 상태" className="flex flex-wrap gap-2">
-        {SLOT_FILTERS.map((value) => (
-          <Link
-            key={value}
-            href={lookupHref({ tab: 'slots', status: value, query })}
-            aria-current={value === filter ? 'page' : undefined}
-            className={chipClass(value === filter)}
-          >
-            {slotFilterLabel(value)}
-          </Link>
-        ))}
-      </nav>
       <TotalCount total={total} />
       {rows.length === 0 ? (
         <EmptyState title="맞는 매물이 없어요" className="rounded-xl bg-card" />
@@ -325,12 +371,12 @@ async function SlotList({ status, query, page: requestedPage }: ListProps) {
           <table className="w-full min-w-[62rem] text-sm">
             <thead className="text-left text-muted-foreground">
               <tr className="border-b">
-                <th className={HEAD_CELL}>샵</th>
+                {head('shop', '샵')}
                 <th className={HEAD_CELL}>메뉴</th>
-                <th className={HEAD_CELL}>일시</th>
-                <th className={HEAD_CELL}>정가</th>
-                <th className={HEAD_CELL}>할인</th>
-                <th className={HEAD_CELL}>판매가</th>
+                {head('start', '일시')}
+                {head('list', '정가')}
+                {head('discount', '할인')}
+                {head('sale', '판매가')}
                 <th className={HEAD_CELL}>상태</th>
                 <th className={HEAD_CELL}>
                   <span className="sr-only">관리</span>
@@ -394,36 +440,24 @@ async function SlotList({ status, query, page: requestedPage }: ListProps) {
       <Pagination
         page={page}
         pageCount={pageCount}
-        href={(value) => lookupHref({ tab: 'slots', status: filter, query, page: value })}
+        href={(value) => lookupHref({ ...params, page: value })}
       />
     </>
   );
 }
 
 /** 시간대 매물 목록(#567). 줄을 두 번 누르거나 Enter·[상세]로 시간대 매물 상세가 열리고, 샵 이름은 샵 화면으로 간다 */
-async function WindowList({ status, query, page: requestedPage }: ListProps) {
-  const filter = toWindowFilter(status);
+async function WindowList({ params }: ListProps) {
   const now = await getRequestNow();
   const { rows, total, page, pageCount } = await selectAdminWindows(getDb(), {
-    filter,
-    query,
+    ...params,
+    filter: toWindowFilter(params.status),
+    sort: toListSort(params.sort, WINDOW_SORT),
     now,
-    page: requestedPage,
   });
+  const head = sortHeads(params, WINDOW_SORT);
   return (
     <>
-      <nav aria-label="시간대 매물 상태" className="flex flex-wrap gap-2">
-        {WINDOW_FILTERS.map((value) => (
-          <Link
-            key={value}
-            href={lookupHref({ tab: 'windows', status: value, query })}
-            aria-current={value === filter ? 'page' : undefined}
-            className={chipClass(value === filter)}
-          >
-            {WINDOW_FILTER_LABELS[value]}
-          </Link>
-        ))}
-      </nav>
       <TotalCount total={total} />
       {rows.length === 0 ? (
         <EmptyState title="맞는 시간대 매물이 없어요" className="rounded-xl bg-card" />
@@ -432,8 +466,8 @@ async function WindowList({ status, query, page: requestedPage }: ListProps) {
           <table className="w-full min-w-[52rem] text-sm">
             <thead className="text-left text-muted-foreground">
               <tr className="border-b">
-                <th className={HEAD_CELL}>샵</th>
-                <th className={HEAD_CELL}>시간</th>
+                {head('shop', '샵')}
+                {head('start', '시간')}
                 <th className={HEAD_CELL}>서비스</th>
                 <th className={HEAD_CELL}>예약된 칸</th>
                 <th className={HEAD_CELL}>상태</th>
@@ -496,13 +530,13 @@ async function WindowList({ status, query, page: requestedPage }: ListProps) {
       <Pagination
         page={page}
         pageCount={pageCount}
-        href={(value) => lookupHref({ tab: 'windows', status: filter, query, page: value })}
+        href={(value) => lookupHref({ ...params, page: value })}
       />
     </>
   );
 }
 
-/** 고른 상태·검색에 맞는 전체 수 */
+/** 고른 상태·검색·거르기에 맞는 전체 수 */
 function TotalCount({ total }: { total: number }) {
   return (
     <p className="text-sm text-muted-foreground">

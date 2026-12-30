@@ -31,7 +31,10 @@ import {
 } from '@/server/admin/inactive-shops-rules';
 import { TARGET_NOTIFY_ACTION } from '@/server/target-notify/rules';
 
+import { isInRegion, sortedBy } from '../../filter-condition';
+import type { ListSort } from '../../list-sort';
 import { ADMIN_PAGE_SIZE, type PageResult, toPage } from '../../lookup';
+import { INACTIVE_SORT, type InactiveSortColumn } from './format';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select' | 'selectDistinctOn'>;
 
@@ -100,17 +103,30 @@ function contactedAfter(db: DbReader, cutoff: Date): SQL {
   );
 }
 
-/** 전체 수를 센 뒤 range가 정한 줄만 오래 멈춘 샵부터 읽는다 */
+type InactiveOptions = {
+  /** [연락함]을 남긴 지 얼마 안 된 샵은 뺀다 */
+  skipRecentlyContacted?: boolean;
+  category?: ShopCategory | null;
+  region?: string | null;
+  /** 안 주면 오래 멈춘 샵부터 */
+  sort?: ListSort<InactiveSortColumn>;
+};
+
+/** 전체 수를 센 뒤 range가 정한 줄만 읽는다. 정렬한 값이 같으면 오래 멈춘 샵, 샵 이름, 번호 순서다 */
 async function selectInactive(
   db: DbReader,
   now: Date,
-  skipRecentlyContacted: boolean,
+  options: InactiveOptions,
   range: (total: number) => { limit: number; offset: number },
 ): Promise<{ total: number; shops: (InactiveShop & { ownerId: string })[] }> {
   const parts = inactiveQueryParts(db, now);
-  const where = skipRecentlyContacted
-    ? (and(parts.where, not(contactedAfter(db, parts.cutoff))) as SQL)
-    : parts.where;
+  const where = and(
+    parts.where,
+    options.skipRecentlyContacted ? not(contactedAfter(db, parts.cutoff)) : undefined,
+    options.category ? eq(shops.category, options.category) : undefined,
+    isInRegion(options.region),
+  );
+  const { column, direction } = options.sort ?? INACTIVE_SORT.initial;
   const [{ total }] = await db
     .select({ total: count() })
     .from(shops)
@@ -132,7 +148,12 @@ async function selectInactive(
     .leftJoin(parts.single, eq(parts.single.shopId, shops.id))
     .leftJoin(parts.window, eq(parts.window.shopId, shops.id))
     .where(where)
-    .orderBy(asc(parts.since), asc(shops.name), asc(shops.id))
+    .orderBy(
+      sortedBy(column === 'shop' ? shops.name : parts.since, direction),
+      asc(parts.since),
+      asc(shops.name),
+      asc(shops.id),
+    )
     .limit(limit)
     .offset(offset);
   return {
@@ -150,7 +171,10 @@ export async function selectInactiveShopsForHome(
   now: Date,
   limit: number,
 ): Promise<{ total: number; shops: InactiveShop[] }> {
-  const result = await selectInactive(db, now, true, () => ({ limit, offset: 0 }));
+  const result = await selectInactive(db, now, { skipRecentlyContacted: true }, () => ({
+    limit,
+    offset: 0,
+  }));
   return {
     total: result.total,
     shops: result.shops.map((shop) => ({
@@ -164,13 +188,18 @@ export async function selectInactiveShopsForHome(
   };
 }
 
-/** 목록: 오래 멈춘 샵부터 한 쪽(ADMIN_PAGE_SIZE)씩, 마지막 대상 알림·[연락함]과 함께(#1010) */
+/** 목록: 업종과 지역으로 거르고 한 쪽(ADMIN_PAGE_SIZE)씩, 마지막 대상 알림·[연락함]과 함께(#1010, #1075) */
 export async function selectInactiveShops(
   db: DbReader,
   now: Date,
-  requestedPage = 1,
+  {
+    page: requestedPage = 1,
+    ...options
+  }: Omit<InactiveOptions, 'skipRecentlyContacted'> & {
+    page?: number;
+  } = {},
 ): Promise<PageResult<InactiveShopDetail>> {
-  const result = await selectInactive(db, now, false, (total) => ({
+  const result = await selectInactive(db, now, options, (total) => ({
     limit: ADMIN_PAGE_SIZE,
     offset: toPage(total, requestedPage).offset,
   }));

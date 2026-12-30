@@ -4,7 +4,7 @@
 // 금액 기댓값은 docs/settlement-examples.md 3장(정가 50,000원 10% 할인, 결제 수수료 3.0% 가정).
 
 import { and, eq, inArray } from 'drizzle-orm';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, afterEach, expect, it, vi } from 'vitest';
 
 import {
   disputes,
@@ -101,12 +101,34 @@ async function ownerFaultPenalty(
   return row.id;
 }
 
+/** 이어서 묶기 테스트의 지급일(목). 같은 DB를 쓰는 다른 테스트의 샵이 순서와 수에 섞이지 않게 훨씬 앞선 날을 쓴다 */
+const EARLY_PAYOUT_NOW = kst('2025-07-10', '00:30');
+
+/** 그 지급일에 묶일 거래가 하나씩 있는 샵들의 id(묶는 순서) */
+async function earlyShops(tx: TestTx, count: number): Promise<string[]> {
+  const ids: string[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const shop = await createTestShop(tx, { status: 'approved' });
+    const extra = visited(kst('2025-07-06', '11:00'));
+    const { slot } = await finished(tx, shop, '09:00', '10:00', 'completed', extra);
+    await tx
+      .update(slots)
+      .set({ startAt: kst('2025-07-06', '09:00'), endAt: kst('2025-07-06', '10:00') })
+      .where(eq(slots.id, slot.id));
+    ids.push(shop.shopId);
+  }
+  return ids.sort();
+}
+
 async function settlementsOf(tx: TestTx, shopId: string) {
   return tx.select().from(settlements).where(eq(settlements.shopId, shopId));
 }
 
 describeDb('목요일 정산 묶기 (실제 DB)', () => {
   afterAll(closeTestDb);
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   it('기한이 지났고 이의제기 중이 아닌 끝난 거래만 샵별로 묶고, 남은 패널티를 떼며, 다시 돌려도 두 번 묶지 않는다', async () => {
     await withRollback(async (tx) => {
@@ -375,6 +397,94 @@ describeDb('목요일 정산 묶기 (실제 DB)', () => {
           paymentFeeRate: PAYMENT_FEE_RATE,
         }),
       ).toEqual({ status: 'not_payout_day' });
+    });
+  });
+
+  it('시간이 다 되면 다음 샵을 시작하지 않고 남은 샵 수와 마지막으로 본 샵을 적는다. 그 샵 다음부터 이어서 묶으면 모든 샵이 같은 지급일로 한 번씩 묶인다(SETTLE-22)', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const ids = await earlyShops(tx, 5);
+      const run = (now: Date, after: string | null, shopsInTime: number) => {
+        let asked = 0;
+        return runSettlementBatch(db, {
+          now,
+          paymentFeeRate: PAYMENT_FEE_RATE,
+          after,
+          hasTime: () => (asked += 1) <= shopsInTime,
+        });
+      };
+
+      // 시작할 때 이미 시간이 없으면 한 곳도 묶지 않고 모두 남긴다
+      expect(await run(EARLY_PAYOUT_NOW, null, 0)).toMatchObject({
+        shops: 0,
+        left: 5,
+        lastShopId: null,
+      });
+      expect(await run(EARLY_PAYOUT_NOW, null, 2)).toMatchObject({
+        shops: 2,
+        items: 2,
+        left: 3,
+        lastShopId: ids[1],
+      });
+      // 이어서 하는 차례에 시간이 없으면 이어서 할 곳을 잃지 않는다
+      expect(await run(EARLY_PAYOUT_NOW, ids[1], 0)).toMatchObject({
+        shops: 0,
+        left: 3,
+        lastShopId: ids[1],
+      });
+      expect(await run(kst('2025-07-10', '00:35'), ids[1], 2)).toMatchObject({
+        shops: 2,
+        skipped: 0,
+        left: 1,
+        lastShopId: ids[3],
+      });
+      // 날이 바뀌어도 그 지급일 기준(그날 0시)으로 묶는다
+      expect(await run(kst('2025-07-11', '00:05'), ids[3], 9)).toMatchObject({
+        payoutDate: '2025-07-10',
+        shops: 1,
+        left: 0,
+        lastShopId: ids[4],
+      });
+      for (const shopId of ids) {
+        expect(await settlementsOf(tx, shopId)).toMatchObject([
+          { periodEnd: '2025-07-10', itemCount: 1 },
+        ]);
+      }
+    });
+  });
+
+  it('한 샵을 묶다 실패하면 나머지는 묶고, 이어서 할 때는 그 샵을 되풀이하지 않는다. 다음 날 새벽에 처음부터 다시 볼 때 묶는다(SETTLE-22)', async () => {
+    await withRollback(async (tx) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const ids = await earlyShops(tx, 3);
+      // 첫 샵의 저장만 실패하게 한다
+      const transaction = vi
+        .spyOn(tx, 'transaction')
+        .mockRejectedValueOnce(new Error('connection lost'));
+      const db = tx as unknown as Db;
+      let asked = 0;
+      const first = await runSettlementBatch(db, {
+        now: EARLY_PAYOUT_NOW,
+        paymentFeeRate: PAYMENT_FEE_RATE,
+        hasTime: () => (asked += 1) <= 1,
+      });
+      expect(first).toMatchObject({ shops: 0, failed: 1, left: 2, lastShopId: ids[0] });
+
+      const rest = await runSettlementBatch(db, {
+        now: EARLY_PAYOUT_NOW,
+        paymentFeeRate: PAYMENT_FEE_RATE,
+        after: ids[0],
+      });
+      expect(rest).toMatchObject({ shops: 2, failed: 0, left: 0, lastShopId: ids[2] });
+      expect(await settlementsOf(tx, ids[0])).toEqual([]);
+
+      const friday = await runSettlementBatch(db, {
+        now: kst('2025-07-11', '00:30'),
+        paymentFeeRate: PAYMENT_FEE_RATE,
+      });
+      expect(friday).toMatchObject({ catchUp: true, shops: 1, failed: 0, left: 0 });
+      expect(await settlementsOf(tx, ids[0])).toMatchObject([{ periodEnd: '2025-07-10' }]);
+      transaction.mockRestore();
     });
   });
 

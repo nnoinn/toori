@@ -1,7 +1,10 @@
-// 오래된 주문 정리 주소 (W12 ②, #308 ③). CRON_SECRET이 맞을 때만 정리 작업을 부르는지 본다. 정리 자체는 sweep-orders.test.ts,
-// 시간대 칸 닫기는 slot-windows/hold-store.db.test.ts가 본다.
+// 오래된 주문 정리 주소 (W12 ②, #308 ③). CRON_SECRET이 맞을 때만 정리 작업을 부르는지, 하나가 실패하거나 오래 걸려도
+// 나머지를 하는지(#1023 서-22) 본다. 정리 자체는 sweep-orders.test.ts·sweep-cancels.test.ts, 시간대 칸 닫기는
+// slot-windows/hold-store.db.test.ts가 본다.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { CRON_STEPS_END_SECONDS } from '@/server/policy/cron';
 
 const NOW = new Date('2026-11-01T03:00:00.000Z');
 const SUMMARY = { checked: 1, confirmed: 1, autoCancelled: 0, failed: 0, abandoned: 0, left: 0 };
@@ -19,7 +22,8 @@ vi.mock('@/db', () => ({ getDb: () => 'db' }));
 vi.mock('@/server/maintenance/store', () => ({ readOpenMaintenance: async () => null }));
 const cronRuns = vi.hoisted(() => ({ jobs: [] as unknown[], fail: null as Error | null }));
 // 실행 기록(#373 ⑥)은 run-log.db.test.ts가 실제 DB로 본다. 여기서는 어느 작업 이름·시각으로 감싸는지만 본다
-vi.mock('@/server/cron/run-log', () => ({
+vi.mock('@/server/cron/run-log', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/cron/run-log')>()),
   recordCronRun: async (db: unknown, job: string, now: Date, run: () => Promise<unknown>) => {
     cronRuns.jobs.push({ db, job, now });
     if (cronRuns.fail) throw cronRuns.fail;
@@ -48,12 +52,14 @@ function request(authorization?: string) {
 beforeEach(() => {
   cronRuns.jobs = [];
   cronRuns.fail = null;
-  state.sweep.mockReset();
-  state.sweep.mockResolvedValue(SUMMARY);
-  state.sweepCancels.mockReset();
-  state.sweepCancels.mockResolvedValue(CANCEL_SUMMARY);
   state.order = [];
   state.keptAlerts = [];
+  state.sweepCancels.mockReset();
+  state.sweepCancels.mockImplementation(async () => {
+    state.order.push('cancels');
+    return CANCEL_SUMMARY;
+  });
+  state.sweep.mockReset();
   state.sweep.mockImplementation(async () => {
     state.order.push('orders');
     return SUMMARY;
@@ -73,7 +79,7 @@ afterEach(() => {
 });
 
 describe('POST /api/cron/payments-sweep', () => {
-  it('값이 맞으면 서버 시각으로 주문과 고객 취소를 정리하고, 주문 정리 다음에 결제 없이 끝난 시간대 칸을 닫는다', async () => {
+  it('값이 맞으면 서버 시각으로 고객 취소, 주문 순서로 정리하고, 그다음에 결제 없이 끝난 시간대 칸을 닫는다', async () => {
     const response = await POST(request('Bearer cron-secret-test'));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
@@ -84,7 +90,7 @@ describe('POST /api/cron/payments-sweep', () => {
     expect(state.sweep).toHaveBeenCalledWith('db', NOW);
     expect(state.sweepCancels).toHaveBeenCalledWith('db', NOW);
     expect(state.closeWindowHolds).toHaveBeenCalledWith('db', { now: NOW });
-    expect(state.order).toEqual(['orders', 'windowHolds']);
+    expect(state.order).toEqual(['cancels', 'orders', 'windowHolds']);
     // 닫은 칸 중 마감 때 남긴 칸이 있으면 원장님에게 알린다(고르는 것은 알림 쪽)
     expect(state.keptAlerts).toEqual([['slot-1']]);
   });
@@ -106,6 +112,45 @@ describe('POST /api/cron/payments-sweep', () => {
     vi.stubEnv('CRON_SECRET', '');
     expect((await POST(request('Bearer '))).status).toBe(401);
     expect(state.sweep).not.toHaveBeenCalled();
+  });
+});
+
+describe('하나가 실패하거나 오래 걸려도 나머지는 한다 (#1023 서-22)', () => {
+  const RESULTS = { cancels: CANCEL_SUMMARY, orders: SUMMARY, windowHolds: 1 };
+  const ALL = ['cancels', 'orders', 'windowHolds'] as const;
+
+  it.each([
+    ['취소 정리', 'sweepCancels', 'cancels'],
+    ['주문 정리', 'sweep', 'orders'],
+    ['시간대 칸 닫기', 'closeWindowHolds', 'windowHolds'],
+  ] as const)('%s만 실패하면 나머지 두 가지는 하고 실패로 남긴다', async (_, name, key) => {
+    state[name].mockRejectedValueOnce(new Error('read failed'));
+    await expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
+      message: `${key} Error: read failed`,
+      summary: { ...RESULTS, [key]: { stepError: 'Error: read failed' } },
+    });
+    expect(state.order).toEqual(ALL.filter((step) => step !== key));
+    // 닫지 못했으면 알릴 칸도 없다
+    expect(state.keptAlerts).toEqual(key === 'windowHolds' ? [] : [['slot-1']]);
+  });
+
+  it('취소 정리가 끝나지 않아도 주문 정리와 시간대 칸 닫기를 하고, 끝나지 않은 일을 실패로 남긴다', async () => {
+    vi.useFakeTimers();
+    try {
+      state.sweepCancels.mockReturnValueOnce(new Promise(() => {}));
+      const response = expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
+        timedOut: true,
+        summary: {
+          ...RESULTS,
+          cancels: { stepError: `${CRON_STEPS_END_SECONDS}초 안에 끝나지 않음` },
+        },
+      });
+      await vi.runAllTimersAsync();
+      await response;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(state.order).toEqual(['orders', 'windowHolds']);
   });
 });
 
@@ -135,6 +180,16 @@ describe('서비스 점검 (A-117, OPS-22)', () => {
     expect(state.sweepCancels).not.toHaveBeenCalled();
     expect(state.closeWindowHolds).toHaveBeenCalledWith('db', { now: NOW });
     expect(state.keptAlerts).toEqual([['slot-1']]);
+  });
+
+  it("'결제만 멈춤' 중에 시간대 칸을 닫지 못하면, 주문·취소 정리를 쉰 것과 닫지 못한 것을 같이 남긴다", async () => {
+    vi.stubEnv('MAINTENANCE_MODE', 'payments_only');
+    state.closeWindowHolds.mockRejectedValueOnce(new Error('read failed'));
+    await expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
+      summary: { paused: true, windowHolds: { stepError: 'Error: read failed' } },
+    });
+    expect(state.sweep).not.toHaveBeenCalled();
+    expect(state.sweepCancels).not.toHaveBeenCalled();
   });
 
   it('전체 점검이면 시간대 칸 닫기까지 모두 쉬고, 쉬었다는 기록만 남긴다', async () => {

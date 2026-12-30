@@ -9,6 +9,9 @@ export const QUEUED_PREFIX = 'queued:';
 /** 광고성 푸시가 차례를 기다리다 밤 9시가 지나 보내지 않은 알림에 적는 값(알림함에는 있다) */
 export const QUIET_PUSH_ERROR = 'quiet_hours';
 
+/** 예약 리마인드가 차례를 기다리다 때가 지나 보내지 않은 알림에 적는 값(알림함에는 있다) */
+export const TOO_LATE_PUSH_ERROR = 'too_late';
+
 /** notifications.error에 적는 보내는 중 표시. 보내기 시작한 시각이 붙는다 */
 export function sendingMark(startedAt: Date): string {
   return `${SENDING_PREFIX}${startedAt.toISOString()}`;

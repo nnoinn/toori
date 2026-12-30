@@ -6,14 +6,44 @@ import { describe, expect, it } from 'vitest';
 import { INACTIVE_SHOP_NOTICE_MAX } from '@/server/policy/admin';
 
 import { ADMIN_PAGE_SIZE } from '../../lookup';
-import { daysAgoText, inactiveShopRowView, inactiveShopsHref, lastSlotText } from './format';
+import {
+  daysAgoText,
+  INACTIVE_SORT,
+  inactiveShopRowView,
+  inactiveShopsHref,
+  lastSlotText,
+  toInactiveShopParams,
+} from './format';
 
 const NOW = new Date('2026-12-14T05:00:00Z');
 
 describe('활동이 줄어든 샵 문구 (A-112)', () => {
   it('쪽 주소는 2쪽부터 쪽을 적고, 한 쪽을 모두 골라도 한 번에 보낼 수 있다(#1010)', () => {
-    expect(inactiveShopsHref(1)).toBe('/admin/shops/inactive');
-    expect(inactiveShopsHref(3)).toBe('/admin/shops/inactive?page=3');
+    expect(inactiveShopsHref({ page: 1 })).toBe('/admin/shops/inactive');
+    expect(inactiveShopsHref({ page: 3 })).toBe('/admin/shops/inactive?page=3');
+  });
+
+  it('고른 업종·지역·정렬은 주소에 남고, 그 주소를 다시 읽으면 같은 조건이다. 처음에는 오래 멈춘 샵부터이고, 모르는 값은 거르지 않는다(#1075)', () => {
+    const params = toInactiveShopParams({
+      category: 'nail_lash',
+      region: '41271',
+      sort: 'shop_desc',
+      page: '2',
+    });
+    const href = inactiveShopsHref(params);
+    expect(href).toBe(
+      '/admin/shops/inactive?category=nail_lash&region=41271&sort=shop_desc&page=2',
+    );
+    const search = Object.fromEntries(new URL(href, 'https://t.test').searchParams);
+    expect(toInactiveShopParams(search)).toEqual(params);
+
+    const initial = { category: null, region: null, sort: 'since_asc', page: 1 };
+    expect(toInactiveShopParams({})).toEqual(initial);
+    const wrong = { category: 'cafe', region: '1', sort: 'name', page: '0' };
+    expect(toInactiveShopParams(wrong)).toEqual(initial);
+    expect(inactiveShopsHref(initial)).toBe('/admin/shops/inactive');
+    // 두 열 모두 처음 누르면 오름차순: 이름은 가나다부터, 마지막 매물은 오래된 것부터
+    expect(INACTIVE_SORT.columns).toEqual({ shop: 'asc', since: 'asc' });
     expect(INACTIVE_SHOP_NOTICE_MAX).toBe(ADMIN_PAGE_SIZE);
   });
 

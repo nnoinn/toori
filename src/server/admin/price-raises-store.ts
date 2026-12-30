@@ -10,7 +10,22 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, gt, gte, isNull, lt, max, min, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  isNull,
+  lt,
+  max,
+  min,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { alias, unionAll } from 'drizzle-orm/pg-core';
 
 import type { getDb } from '@/db';
@@ -185,8 +200,16 @@ function suspectQueryParts(db: DbReader, now: Date, menuId?: string) {
   return { suspect, lastCheck, needsCheck };
 }
 
-/** uncheckedOnly면 확인하지 않은 것만(첫 화면 카드), menuId면 그 메뉴만 */
-type PriceRaiseFilter = { uncheckedOnly?: boolean; menuId?: string };
+/** uncheckedOnly면 확인하지 않은 것만(첫 화면 카드), menuId면 그 메뉴만, region이면 그 시·군·구의 샵만(#1075) */
+type PriceRaiseFilter = { uncheckedOnly?: boolean; menuId?: string; region?: string | null };
+
+/** 승인된 샵 중 조건에 맞는 것. 수를 셀 때와 줄을 읽을 때 같이 쓴다 */
+const matches = ({ uncheckedOnly, region }: PriceRaiseFilter, needsCheck: SQL): SQL | undefined =>
+  and(
+    eq(shops.status, 'approved'),
+    uncheckedOnly ? needsCheck : undefined,
+    region ? eq(shops.sigunguCode, region) : undefined,
+  );
 
 /** 정가를 올린 뒤 의심되는 매물을 올린 메뉴의 전체 수(total)와 그중 확인하지 않은 수(unchecked) */
 export async function countPriceRaises(
@@ -204,15 +227,18 @@ export async function countPriceRaises(
     .innerJoin(menus, eq(menus.id, suspect.menuId))
     .innerJoin(shops, eq(shops.id, menus.shopId))
     .leftJoin(lastCheck, eq(lastCheck.menuId, suspect.menuId))
-    .where(and(eq(shops.status, 'approved'), options.uncheckedOnly ? needsCheck : undefined));
+    .where(matches(options, needsCheck));
   return totals;
 }
 
-/** 정가를 올린 뒤 의심되는 매물을 올린 메뉴. 확인하지 않은 것부터, 늦게 올린 순으로 offset건을 건너뛰고 limit건까지 */
+/**
+ * 정가를 올린 뒤 의심되는 매물을 올린 메뉴. 확인하지 않은 것을 늘 먼저 두고, 그 안에서 늦게 올린 순(oldestFirst면 먼저 올린 순)으로
+ * offset건을 건너뛰고 limit건까지
+ */
 export async function selectPriceRaiseRows(
   db: DbReader,
   now: Date,
-  options: PriceRaiseFilter & { limit: number; offset?: number },
+  options: PriceRaiseFilter & { limit: number; offset?: number; oldestFirst?: boolean },
 ): Promise<PriceRaise[]> {
   const { suspect, lastCheck, needsCheck } = suspectQueryParts(db, now, options.menuId);
   const rows = await db
@@ -239,8 +265,12 @@ export async function selectPriceRaiseRows(
     .innerJoin(menus, eq(menus.id, suspect.menuId))
     .innerJoin(shops, eq(shops.id, menus.shopId))
     .leftJoin(lastCheck, eq(lastCheck.menuId, suspect.menuId))
-    .where(and(eq(shops.status, 'approved'), options.uncheckedOnly ? needsCheck : undefined))
-    .orderBy(desc(needsCheck), desc(suspect.at), asc(suspect.menuId))
+    .where(matches(options, needsCheck))
+    .orderBy(
+      desc(needsCheck),
+      options.oldestFirst ? asc(suspect.at) : desc(suspect.at),
+      asc(suspect.menuId),
+    )
     .limit(options.limit)
     .offset(options.offset ?? 0);
   return rows.map(({ checkedAt, checkMemo, checkAdminName, ...row }) => ({

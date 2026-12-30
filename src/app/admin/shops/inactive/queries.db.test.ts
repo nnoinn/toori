@@ -22,7 +22,9 @@ import {
   type TestTx,
   withRollback,
 } from '../../../../../tests/db/test-db';
+import type { ListSort } from '../../list-sort';
 import { ADMIN_PAGE_SIZE } from '../../lookup';
+import type { InactiveSortColumn } from './format';
 import { selectInactiveShops, selectInactiveShopsForHome } from './queries';
 
 const NOW = new Date('2026-12-14T05:00:00Z');
@@ -30,8 +32,14 @@ const daysAgo = (days: number, extraMs = 0) =>
   new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000 + extraMs);
 const LIMIT = 10_000;
 
-async function approvedShop(tx: TestTx, name: string, reviewedDaysAgo = 60) {
-  return createTestShop(tx, { name, status: 'approved', reviewedAt: daysAgo(reviewedDaysAgo) });
+async function approvedShop(
+  tx: TestTx,
+  name: string,
+  reviewedDaysAgo = 60,
+  extra: Partial<typeof shops.$inferInsert> = {},
+) {
+  const reviewedAt = daysAgo(reviewedDaysAgo);
+  return createTestShop(tx, { name, status: 'approved', reviewedAt, ...extra });
 }
 
 /**
@@ -75,15 +83,22 @@ function only<T extends { shopId: string }>(rows: T[], shopsToKeep: TestShop[]):
 }
 
 /** 목록의 모든 쪽을 차례로 읽는다(테스트 DB에 다른 샵이 있어도 만든 샵을 찾을 수 있게) */
-async function everyPage(tx: TestTx) {
-  const pages = [await selectInactiveShops(tx, NOW)];
+async function everyPage(tx: TestTx, input: Parameters<typeof selectInactiveShops>[2] = {}) {
+  const pages = [await selectInactiveShops(tx, NOW, input)];
   while (pages.length < pages[0].pageCount) {
-    pages.push(await selectInactiveShops(tx, NOW, pages.length + 1));
+    pages.push(await selectInactiveShops(tx, NOW, { ...input, page: pages.length + 1 }));
   }
   return pages;
 }
 
-const everyShop = async (tx: TestTx) => (await everyPage(tx)).flatMap((page) => page.rows);
+const everyShop = async (tx: TestTx, input?: Parameters<typeof everyPage>[1]) =>
+  (await everyPage(tx, input)).flatMap((page) => page.rows);
+
+/** 눌러서 정렬하는 표 제목마다 오름차순, 내림차순 */
+const SORTS = (['since', 'shop'] as const).flatMap((column): ListSort<InactiveSortColumn>[] => [
+  { column, direction: 'asc' },
+  { column, direction: 'desc' },
+]);
 
 describeDb('활동이 줄어든 샵 (실제 DB)', () => {
   afterAll(closeTestDb);
@@ -227,17 +242,66 @@ describeDb('활동이 줄어든 샵 (실제 DB)', () => {
       // 테스트 DB의 다른 샵보다 앞에 오게 아주 오래전에 승인된 것으로 만든다
       for (let i = 0; i < count; i += 1) made.push((await approvedShop(tx, '쪽 샵', 3650)).shopId);
 
-      const pages = await everyPage(tx);
-      const ids = pages.flatMap((page) => page.rows.map((row) => row.shopId));
-      expect(ids.slice(0, count)).toEqual(made.toSorted());
-      expect(new Set(ids).size).toBe(ids.length);
-      const { total, pageCount } = pages[0];
-      expect(total).toBe(ids.length);
-      expect(pageCount).toBe(Math.ceil(total / ADMIN_PAGE_SIZE));
-      expect(pages[1]).toMatchObject({ total, page: 2, pageCount });
-      expect(pages[1].rows).toHaveLength(ADMIN_PAGE_SIZE);
-      // 없는 쪽을 달라고 하면 마지막 쪽이다
-      expect(await selectInactiveShops(tx, NOW, pageCount + 1)).toEqual(pages.at(-1));
+      for (const sort of SORTS) {
+        const pages = await everyPage(tx, { sort });
+        const ids = pages.flatMap((page) => page.rows.map((row) => row.shopId));
+        const label = `${sort.column} ${sort.direction}`;
+        expect(
+          ids.filter((id) => made.includes(id)),
+          label,
+        ).toEqual(made.toSorted());
+        expect(new Set(ids).size, label).toBe(ids.length);
+        const { total, pageCount } = pages[0];
+        expect(total).toBe(ids.length);
+        expect(pageCount).toBe(Math.ceil(total / ADMIN_PAGE_SIZE));
+        expect(pages[1]).toMatchObject({ total, page: 2, pageCount });
+        expect(pages[1].rows).toHaveLength(ADMIN_PAGE_SIZE);
+        // 없는 쪽을 달라고 하면 마지막 쪽이다
+        expect(await selectInactiveShops(tx, NOW, { sort, page: pageCount + 1 })).toEqual(
+          pages.at(-1),
+        );
+      }
+    });
+  });
+
+  it('업종과 지역을 섞어 거르면 모두 맞는 샵만 주고, 샵 이름이나 마지막 매물(없으면 승인된 때)로 정렬한다. 값이 같으면 오래 멈춘 샵, 샵 이름 순서다(#1075)', async () => {
+    await withRollback(async (tx) => {
+      const sangnok = { sigungu: '안산시 상록구', sigunguCode: '41271' };
+      const nail = { category: 'nail_lash' };
+      // | | 이름 | 업종 | 지역 | 멈춘 지 |
+      const a = await approvedShop(tx, '거르기 다', 40); // 미용실, 단원구, 매물 없이 승인 40일
+      const b = await approvedShop(tx, '거르기 가', 60, nail); // 단원구, 20일
+      const c = await approvedShop(tx, '거르기 나', 60, sangnok); // 미용실, 30일
+      const d = await approvedShop(tx, '거르기 가', 60, { ...nail, ...sangnok }); // 30일
+      await addSlot(tx, b, daysAgo(20));
+      await addSlot(tx, c, daysAgo(30));
+      await addSlot(tx, d, daysAgo(30));
+      const ids = { a: a.shopId, b: b.shopId, c: c.shopId, d: d.shopId };
+      const read = async (input: Parameters<typeof everyPage>[1]) => {
+        const rows = await everyShop(tx, input);
+        const [{ total }] = await everyPage(tx, input);
+        expect(total).toBe(rows.length);
+        return only(rows, [a, b, c, d])
+          .map((row) => Object.entries(ids).find(([, id]) => id === row.shopId)?.[0])
+          .join('');
+      };
+
+      expect(await read({})).toBe('adcb');
+      const orders = [];
+      for (const sort of SORTS) {
+        orders.push(`${sort.column} ${sort.direction} ${await read({ sort })}`);
+      }
+      expect(orders).toEqual([
+        'since asc adcb',
+        'since desc bdca',
+        'shop asc dbca',
+        'shop desc acdb',
+      ]);
+      expect(await read({ category: 'hair' })).toBe('ac');
+      expect(await read({ category: 'nail_lash' })).toBe('db');
+      expect(await read({ region: '41271' })).toBe('dc');
+      expect(await read({ region: '41273' })).toBe('ab');
+      expect(await read({ category: 'hair', region: '41271' })).toBe('c');
     });
   });
 

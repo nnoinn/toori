@@ -143,6 +143,9 @@ describeDb('수신 동의 확인 대상 읽기 (실제 DB)', () => {
       });
 
       expect(await readSentDedupeKeys(db, [sentKey, otherKey])).toEqual(new Set([sentKey]));
+      // 한 번에 읽는 수(500)를 넘어 뒤쪽 묶음에 있어도 찾는다
+      const many = Array.from({ length: 1_001 }, () => `consent.recheck:${crypto.randomUUID()}:1`);
+      expect(await readSentDedupeKeys(db, [...many, sentKey])).toEqual(new Set([sentKey]));
       expect(await readSentDedupeKeys({} as Reader, [])).toEqual(new Set());
     });
   });

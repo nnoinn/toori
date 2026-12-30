@@ -16,6 +16,7 @@ import { ensureAdminPage } from '@/server/auth';
 import { inquiryPhotoUrls } from '@/server/inquiries/photos';
 import { INQUIRY_CATEGORY_LABELS, INQUIRY_STATUS_LABELS } from '@/server/inquiries/rules';
 
+import { caseStatusBadge } from '../../cases/format';
 import { AdminMissing } from '../../missing';
 import { INQUIRIES_PATH, inquiryHref, senderHref, senderKindLabel, senderLabel } from '../format';
 import { selectAdminInquiryDetail } from '../queries';
@@ -62,9 +63,7 @@ async function Detail({ params }: { params: Params }) {
         <CardHeader>
           <div className="flex items-center gap-2">
             <CardTitle className="text-lg">{INQUIRY_CATEGORY_LABELS[detail.category]}</CardTitle>
-            <Badge variant={open ? 'default' : 'secondary'}>
-              {INQUIRY_STATUS_LABELS[detail.status]}
-            </Badge>
+            <Badge variant={caseStatusBadge(open)}>{INQUIRY_STATUS_LABELS[detail.status]}</Badge>
           </div>
         </CardHeader>
         <CardContent>

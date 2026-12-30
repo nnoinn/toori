@@ -15,6 +15,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useRefresh } from '@/components/ui/use-refresh';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { KAKAO_CHANNEL_URL } from '@/lib/site';
 import type { DisputeErrorCode, DisputeView } from '@/server/disputes';
 import { submitDispute } from '@/server/disputes/dispute';
@@ -161,7 +162,7 @@ function DisputeForm({ view }: { view: DisputeView }) {
         setMessage(result.error.message);
       } catch (caught) {
         unstable_rethrow(caught);
-        setMessage(SUBMIT_FAILED_MESSAGE);
+        setMessage(maintenanceMessageOf(caught) ?? SUBMIT_FAILED_MESSAGE);
       }
     });
   }

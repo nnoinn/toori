@@ -415,7 +415,7 @@ erDiagram
 | erased_at | timestamptz, null | 탈퇴 정리(#154)로 읽은 값을 지운 시각 |
 
 - AI가 실패하거나 한도에 걸린 것은 결과 값이 아니라 걸린 이유 한 줄(`ai_failed`·`ai_limit`·`doc_unreadable`)이라 운영자 확인으로 넘어간다. AI가 실패해도 나머지(같은 번호 샵, 서비스 지역, 반려 이력 등)는 확인해서 같이 보여 준다.
-- 걸린 이유 코드는 서버 코드에 두고(종류가 늘 수 있다) DB는 배열인지만 본다. 예: `number_mismatch`, `business_name_mismatch`, `representative_mismatch`, `opened_on_mismatch`, `address_mismatch`, `category_not_allowed`, `doc_unreadable`, `resident_number_not_masked`, `resident_number_unchecked`, `nts_unavailable`, `ai_failed`, `ai_limit`, `same_business_shops`, `owner_fault_history`, `previously_rejected`, `outside_service_area`.
+- 걸린 이유 코드는 서버 코드에 두고(종류가 늘 수 있다) DB는 배열인지만 본다. 예: `number_mismatch`, `business_name_mismatch`, `representative_mismatch`, `opened_on_mismatch`, `address_mismatch`, `category_not_allowed`, `category_mismatch`, `doc_unreadable`, `resident_number_not_masked`, `resident_number_unchecked`, `nts_unavailable`, `ai_failed`, `ai_limit`, `same_business_shops`, `owner_fault_history`, `previously_rejected`, `outside_service_area`.
 - check: `shop_reviews_result_check`(결과 두 값), `shop_reviews_issues_check`(걸린 이유는 배열), `shop_reviews_result_issues_check`(자동 승인 ⇔ 걸린 이유가 빈 목록), `shop_reviews_read_values_check`(읽은 값은 객체이고 있으면 모델도 있다), `shop_reviews_erased_check`(지웠으면 읽은 값이 비어 있다).
 - unique `(shop_id, applied_at)`: 같은 신청을 두 번 심사하지 않는다. 인덱스 `(result, checked_at)`: 운영자 입점 심사 목록의 'AI 자동 승인만 보기'.
 - 국세청 결과는 `shops.nts_check`·`nts_checked_at`(0022)을 그대로 읽는다. 운영자가 AI보다 먼저 승인·반려했거나 그 사이 다시 신청했으면 줄은 남기되 자동 승인은 하지 않는다.
@@ -642,7 +642,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | voided_at | timestamptz, null | 운영자가 예약을 무효로 한 시각(A-108, #423). 비어 있으면 무효 아님. 화면은 "무효"로 보여 주고 정산은 기준 금액 0으로 뺀다. 돌려줄 돈이 없어도(이미 다 돌려줬거나 쿠폰으로 0원 결제) 무효 기록은 이 칸으로 남는다. 예정 예약을 무효로 하면 `status`는 `cancelled`, `cancel_actor`는 `admin`이고, 이용 완료 예약은 상태와 방문 기록을 그대로 둔다 |
 | same_time_reopened_at | timestamptz, null | 같은 시간 예약으로 같이 마감된 매물을 다시 연 시각(S-110, #615, 11/29, 0026). 손님 취소면 취소할 때 저절로 채운다. 원장님 사정 취소(운영자가 대신 처리한 것 포함)면 원장님이 [다시 열기]를 누를 때 채우고, 빈 동안(시작 전까지)은 같이 마감된 매물을 열지 않고 시간대의 그 시간도 그 디자이너에게 막힌 시간으로 본다. 다시 열 것이 없었어도 채운다 |
 | rating_prompt_shown_at | timestamptz, null | 끝날 즈음 별점 모달을 띄운 시각(C-508, #720, 0031). 예약마다 한 번만 띄운다(기기가 바뀌어도). 비면 아직 띄우지 않음 |
-| new_customer | boolean, null | 결제 확정 때 그 샵 첫 예약인지(X-209, #720, 0033). 아래 X-104와 같은 기준이고 같은 사람(같은 로그인 또는 같은 `identity_hash`)으로 본다. 법인 전환 뒤 플랫폼 수수료 5%p 가산에 쓴다(오픈 기간에는 정책 값과 계산·테스트에만). 비어 있으면 0033 전에 만든 예약이고 가산하지 않는다(#720 고를 것 2 (가)) |
+| new_customer | boolean, null | 결제 확정 때 그 샵 첫 예약인지(X-209, #720, 0033). 아래 X-104와 같은 기준이고 같은 사람(같은 로그인 또는 같은 `identity_hash`)으로 본다. 일반 등급 샵(X-210)의 플랫폼 수수료 5%p 가산에 쓴다(처음에는 꺼 두고 정책 값과 계산·테스트에만 있다, 12/29). 비어 있으면 0033 전에 만든 예약이고 가산하지 않는다(#720 고를 것 2 (가)) |
 | skipped_option_ids | text[], 기본 `{}` | 손님에게 돌려준 옵션 id 전부(고른 옵션 중). 원장님이 방문 처리할 때 하지 않았다고 뺀 옵션(S-111 ②, #659, 0033)과, 옵션 환불 신청으로 돌려준 옵션(S-111 ③, #844, 0038. 돌려줄 때 더한다). 고른 옵션 id인지, 겹치지 않는지는 방문 처리·신청 답 함수가 본다 |
 | skipped_options_amount | integer, 기본 0 | 돌려준 옵션 금액 합(0038부터 신청으로 돌려준 것 포함). 돌려줄 금액(`refunds` `option_skipped`)과 정산 기준 금액이 이 값을 쓴다 |
 | created_at | timestamptz | |
@@ -844,8 +844,8 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | shop_id | uuid → shops | |
 | order_id | uuid → orders | unique: 거래 하나에 한 줄. 묶기 작업이 두 번 돌거나 겹쳐 돌아도 같은 거래를 두 번 정산하지 않는다 |
 | kind | text | `sale`(이용 완료) / `penalty`(고객 취소 위약금) / `no_show`(노쇼) / `agreed_cancel`(합의 후 취소, 예약 금액 × 50%를 기준 금액으로 고객 취소 위약금과 같은 방식) |
-| base_amount | integer | 예약 금액 기준 남은 금액: 이용 완료·노쇼 = 예약 금액, 고객 취소 = 예약 금액 × 위약금 비율(쿠폰과 무관). 예약 금액 = 판매가 + 고른 옵션 − 뺀 옵션(S-111 ②, #659, 0033. 옵션을 고르지 않은 예약은 판매가 그대로). 칸은 바꾸지 않고 기준만 바뀐다. 기댓값은 `docs/settlement-examples.md` 3장 '오픈 기간, 옵션을 고른 예약' |
-| fee_rate | integer | 적용한 플랫폼 수수료율(당시 값, %). 오픈 기간은 0 |
+| base_amount | integer | 예약 금액 기준 남은 금액: 이용 완료·노쇼 = 예약 금액, 고객 취소 = 예약 금액 × 위약금 비율(쿠폰과 무관). 예약 금액 = 판매가 + 고른 옵션 − 뺀 옵션(S-111 ②, #659, 0033. 옵션을 고르지 않은 예약은 판매가 그대로). 칸은 바꾸지 않고 기준만 바뀐다. 기댓값은 `docs/settlement-examples.md` 3장 '수수료 면제, 옵션을 고른 예약' |
+| fee_rate | integer | 적용한 플랫폼 수수료율(당시 값, %). 런칭 전과 파트너(X-210)는 0 |
 | fee_amount | integer | 플랫폼 수수료(원 미만 버림) |
 | fee_vat | integer | 수수료 VAT |
 | payment_fee_rate | numeric | 원장님에게 받는 결제 수수료율(당시 값, 판매가의 N%) |
@@ -1036,7 +1036,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | channel | text | `app`(고객이 앱에서 접수) / `kakao`(카카오톡 채널로 받아 운영자가 등록) |
 | received_at | timestamptz | 접수 시각. 앱은 접수한 순간, 카카오톡 채널은 채널에서 받은 시각(운영자가 입력). 접수 기한은 이 시각으로 판단하고, 기한이 지난 카카오톡 문의는 등록하지 않고 일반 문의로 응대한다 |
 | registered_by | uuid, null → profiles | 카카오톡 채널 건을 등록한 운영자. check: `kakao`면 꼭 있고 `app`이면 비어 있다 |
-| outcome | text, null | 결론 종류. check: `resolved`면 꼭 있고 `open`이면 비어 있다. `no_show_confirmed`(노쇼 확정) / `no_show_reversed`(노쇼 취소, 방문으로 바꿈) / `refund_exception`(환불 예외) / `voided`(무효, A-108) / `owner_fault_cancel`(원장님 귀책 취소로 바꿈, X-207) / `no_change`(바꿀 것 없음). 돈이 오가는 셋(`refund_exception`·`voided`·`owner_fault_cancel`)은 처리 기능이 생길 때까지 서버가 고르지 못하게 막고(화면은 "준비 중"), 그동안 이의제기는 `open`으로 남는다. DB 목록에는 6개를 다 넣어 두고 마이그레이션 없이 하나씩 연다 |
+| outcome | text, null | 결론 종류. check: `resolved`면 꼭 있고 `open`이면 비어 있다. `no_show_confirmed`(노쇼 확정) / `no_show_reversed`(노쇼 취소, 방문으로 바꿈) / `refund_exception`(환불 예외) / `voided`(무효, A-108) / `owner_fault_cancel`(원장님 귀책 취소로 바꿈, X-207) / `no_change`(바꿀 것 없음). 돈이 오가는 셋(`refund_exception`·`voided`·`owner_fault_cancel`)은 처리 기능이 생길 때까지 서버가 고르지 못하게 막고(화면은 "준비 중"), 그동안 이의제기는 `open`으로 남는다. DB 목록에는 6개를 다 넣어 두고 마이그레이션 없이 하나씩 연다. `refund_exception`은 무효와 결과가 같아서 쓰지 않기로 했고(12/29 nnoinn), DB 값은 그대로 둔다 |
 | result | text, null | 결론 메모 |
 | handled_by | uuid, null → profiles | 결론을 기록한 운영자 |
 | handled_at | timestamptz, null | 결론을 기록한 시각 |
