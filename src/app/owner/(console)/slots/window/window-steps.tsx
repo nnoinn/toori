@@ -33,11 +33,13 @@ import {
   groupByDesigner,
 } from '../designer-filter';
 import { optionsSummaryText } from '../../settings/menu/menu-options';
+import type { BusyItem } from '../busy-items';
 import { dateKeyLabel } from '../slot-date-calendar';
 import type { SlotMenuOption } from '../slot-form';
 import { DesignerFilter, PickDesignerHint } from '../designer-filter-menu';
 import { NewCustomerOnlyField } from '../slot-form-steps';
 import { publishPlan, type TimeRange } from '../slot-time';
+import { windowConflict, windowNotes } from './window-busy';
 import { rangeLabel } from './window-cells';
 import { commonRate, menuFit, type MenuRates } from './window-draft';
 
@@ -48,12 +50,14 @@ function rangesLabel(ranges: readonly TimeRange[], dateKey: string): string {
 
 /**
  * ② 서비스 고르기(여러 개). 소요 시간이 가장 긴 묶음보다 긴 메뉴는 잠그고 이유를 적는다.
- * 짧은 묶음에만 안 들어가는 메뉴는 고를 수 있고, 그 묶음에서는 고객에게 보이지 않는다고 알려 준다
+ * 짧은 묶음에만 안 들어가는 메뉴는 고를 수 있고, 그 묶음에서는 고객에게 보이지 않는다고 알려 준다.
+ * 같은 디자이너의 시간대와 겹친 메뉴도 잠그고, 이미 올린 매물·예약과 묶이면 어떻게 되는지 알려 준다(S-110)
  */
 export function ServicesStep({
   menus,
   ownOnly,
   ranges,
+  busy,
   dateKey,
   chosenIds,
   prefilled,
@@ -65,6 +69,8 @@ export function ServicesStep({
   /** 디자이너 계정이면 디자이너 고르기를 두지 않는다(S-415) */
   ownOnly: boolean;
   ranges: TimeRange[];
+  /** 같은 샵의 이미 올린 매물·시간대 */
+  busy: readonly BusyItem[];
   dateKey: string;
   /** 고른 서비스 중 지금 시간에 들어가는 것(fittingMenuIds) */
   chosenIds: readonly string[];
@@ -80,6 +86,11 @@ export function ServicesStep({
   // 디자이너 고르기는 보이는 서비스만 거른다. 거른 목록 밖에 고른 서비스가 있으면 그대로 올라간다고 알려 준다(11/29)
   const shownIds = new Set(shown.map((item) => item.id));
   const hiddenChosen = chosenIds.filter((id) => !shownIds.has(id)).length;
+  const notes = windowNotes(
+    menus.filter((item) => chosen.has(item.id)),
+    ranges,
+    busy,
+  );
   return (
     <Card>
       <CardHeader>
@@ -110,13 +121,15 @@ export function ServicesStep({
         <PickDesignerHint picked={designers} />
         {shown.map((item) => {
           const fit = menuFit(item.durationMinutes, ranges);
+          const conflict = windowConflict(item, ranges, busy);
+          const blocked = !fit.fits || conflict !== null;
           const on = chosen.has(item.id);
           return (
             <button
               key={item.id}
               type="button"
               aria-pressed={on}
-              disabled={!fit.fits}
+              disabled={blocked}
               onClick={() => onToggle(item.id)}
               className={cn(
                 'flex flex-col items-start gap-1 rounded-lg border p-3 text-left outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-muted/40',
@@ -129,7 +142,7 @@ export function ServicesStep({
                 </Badge>
                 {on ? <Check className="size-4 text-primary" aria-hidden /> : null}
               </span>
-              <span className={cn('font-semibold', !fit.fits && 'text-muted-foreground')}>
+              <span className={cn('font-semibold', blocked && 'text-muted-foreground')}>
                 {item.name}
               </span>
               <span className="text-sm text-muted-foreground">
@@ -140,6 +153,8 @@ export function ServicesStep({
                 <span className="text-xs text-muted-foreground">
                   고른 시간(가장 긴 {formatDuration(fit.longestMinutes)})보다 길어서 올릴 수 없어요
                 </span>
+              ) : conflict ? (
+                <span className="text-xs text-muted-foreground">{conflict}</span>
               ) : fit.shortRanges.length > 0 ? (
                 <span className="text-xs text-muted-foreground">
                   {rangesLabel(fit.shortRanges, dateKey)}에는 들어가지 않아서 그 시간에는 고객에게
@@ -149,6 +164,13 @@ export function ServicesStep({
             </button>
           );
         })}
+        <div aria-live="polite" className="col-span-2 flex flex-col gap-2 empty:hidden">
+          {notes.map((note) => (
+            <p key={note} className="rounded-lg bg-muted p-3 text-sm wrap-anywhere">
+              {note}
+            </p>
+          ))}
+        </div>
       </CardContent>
     </Card>
   );

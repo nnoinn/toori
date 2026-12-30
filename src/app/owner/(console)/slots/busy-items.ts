@@ -53,23 +53,34 @@ export function sharedItems(attempt: SlotAttempt, busy: readonly BusyItem[]): Bu
   );
 }
 
-/** 고른 시각이 이미 올린 매물과 묶이면 무엇과 묶이고 어떻게 되는지. 묶이지 않으면 null */
-export function sharedNote(attempt: SlotAttempt, busy: readonly BusyItem[]): string | null {
-  const shared = sharedItems(attempt, busy);
-  if (shared.length === 0) return null;
-  const named = shared
+/** 안내에 적는 매물 이름과 시각. 많으면 앞의 몇 개만 적고 나머지는 '외 N개' */
+export function itemNames(items: readonly BusyItem[]): string {
+  const named = items
     .slice(0, NAMED_ITEMS)
     .map(
       (item) =>
         `${item.name ?? '시간대 매물'} ${formatKstTime(item.start)}~${formatEndTime(item.start, item.end)}`,
     )
     .join(', ');
-  const more = shared.length > NAMED_ITEMS ? ` 외 ${shared.length - NAMED_ITEMS}개` : '';
+  return items.length > NAMED_ITEMS ? `${named} 외 ${items.length - NAMED_ITEMS}개` : named;
+}
+
+/** 같이 묶이는 매물(shared)이 무엇이고 어떻게 되는지. designerIds는 올리려는 서비스의 디자이너 */
+export function sharedText(
+  shared: readonly BusyItem[],
+  designerIds: readonly (string | null)[],
+): string {
   // 같은 디자이너라서가 아니라, 한쪽이 디자이너를 정하지 않아서 묶인 것이 있는지
-  const blank = shared.some((item) => !item.designerIds.includes(attempt.designerId));
+  const blank = shared.some((item) => !designerIds.some((id) => item.designerIds.includes(id)));
   return [
-    `이 시간에 이미 올린 매물이 있어요: ${named}${more}.`,
+    `이 시간에 이미 올린 매물이 있어요: ${itemNames(shared)}.`,
     '하나가 예약되면 겹치는 시간은 저절로 마감돼요.',
     ...(blank ? ['디자이너를 정하지 않은 서비스는 모든 디자이너와 묶여요.'] : []),
   ].join(' ');
+}
+
+/** 고른 시각이 이미 올린 매물과 묶이면 무엇과 묶이고 어떻게 되는지. 묶이지 않으면 null */
+export function sharedNote(attempt: SlotAttempt, busy: readonly BusyItem[]): string | null {
+  const shared = sharedItems(attempt, busy);
+  return shared.length > 0 ? sharedText(shared, [attempt.designerId]) : null;
 }
