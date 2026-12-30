@@ -237,7 +237,7 @@ function IssuesTable({
           {rows.map((row) => (
             <tr key={row.notificationId} className="border-b align-top last:border-b-0">
               <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.createdAt)}</td>
-              <td className={cn(CELL, 'whitespace-nowrap')}>
+              <td className={cn(CELL, 'min-w-44 break-keep')}>
                 {row.recipient ? (
                   <span className="text-muted-foreground">{senderKindLabel(row.recipient)}</span>
                 ) : null}{' '}
