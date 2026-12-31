@@ -487,15 +487,29 @@ describeDb('FLOW-09 이의제기 → 원장님 사정 취소로 바꿈 (서버 �
       });
       expect(await alertsOf(tx, base)).toEqual({ customer: [], owner: [], designer: [] });
 
-      // 다시 시작하면서 메모를 고쳐 적으면 결론에는 마지막 메모가 남는다.
-      // 이 테스트는 트랜잭션 하나라 두 처리 기록의 시각이 같아진다. 실제처럼 처음 기록을 5분 앞에 둔다
-      await tx
-        .update(adminActions)
-        .set({ createdAt: sql`now() - interval '5 minutes'` })
-        .where(eq(adminActions.targetId, base.disputeId));
+      // 포트원이 다시 되면 처음부터 다시 해서 끝난다
       flow.payments.set(base.paymentId, paid);
       flow.now = later(5);
+      expect(dataOf(await change(base)).refundAmount).toBe(11_000);
+      expect((await recordsOf(tx, base)).dispute).toMatchObject({ outcome: 'owner_fault_cancel' });
+    });
+  });
+
+  it('환불이 실패해 다시 시작하면서 메모를 고쳐 적으면 결론에는 마지막 메모가 남는다', async () => {
+    await withRollback(async (tx) => {
+      const base = await setup(tx);
+      // 5분 전에 시작했다가 환불이 실패한 기록. 이 테스트는 트랜잭션 하나라 함수를 두 번 부르면 두 기록의 시각이 같고,
+      // 운영자 작업 기록은 고칠 수 없어서(#372) 앞선 시각으로 직접 넣는다
+      await tx.insert(adminActions).values({
+        adminId: base.adminId,
+        action: 'dispute.owner_fault_cancel',
+        targetType: 'dispute',
+        targetId: base.disputeId,
+        memo: '처음에 적은 메모',
+        createdAt: sql`now() - interval '5 minutes'`,
+      });
       dataOf(await changeToOwnerFault({ disputeId: base.disputeId, memo: '원장님과 다시 통화함' }));
+      expect(await actionsOf(tx, base)).toHaveLength(2);
       expect((await recordsOf(tx, base)).dispute).toMatchObject({
         outcome: 'owner_fault_cancel',
         result: '원장님과 다시 통화함',
