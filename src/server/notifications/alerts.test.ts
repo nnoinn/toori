@@ -14,8 +14,8 @@ const state = vi.hoisted(() => ({
   recipients: [] as unknown[],
   targets: [] as unknown[],
   windowDesignerIds: [] as string[],
-  managerId: null as string | null,
-  managerReads: [] as unknown[],
+  canceller: null as { ownerId: string; role: 'owner' | 'manager' } | null,
+  cancellerReads: [] as unknown[],
 }));
 
 vi.mock('next/server', () => ({
@@ -38,11 +38,11 @@ vi.mock('./shop-recipients', () => ({
   },
   readWindowDesignerIds: async () => state.windowDesignerIds,
 }));
-// 매니저가 한 취소인지 찾는 것은 tests/flows/manager-cancel.db.test.ts가 실제 DB로 본다
-vi.mock('./manager-cancel-store', () => ({
-  readCancellingManager: async (_db: unknown, input: unknown) => {
-    state.managerReads.push(input);
-    return state.managerId;
+// 샵에서 누가 취소했는지 찾는 것은 tests/flows/manager-cancel.db.test.ts가 실제 DB로 본다
+vi.mock('./shop-cancel-store', () => ({
+  readShopCanceller: async (_db: unknown, input: unknown) => {
+    state.cancellerReads.push(input);
+    return state.canceller;
   },
 }));
 vi.mock('./notify', () => ({
@@ -111,8 +111,8 @@ beforeEach(() => {
   state.afterTasks = [];
   state.notified = [];
   state.notifyError = null;
-  state.managerId = null;
-  state.managerReads = [];
+  state.canceller = null;
+  state.cancellerReads = [];
   state.row = {
     customerUserId: 'customer-user',
     // 매물·예약 알림은 shopId·designerId로 받는 사람을 고르고, 원장님에게만 가는 알림(정산·심사·게시 멈춤·계정)은 이 값을 쓴다
@@ -635,14 +635,14 @@ describe('원장님 귀책 취소 (#419, 11/15 nnoinn 문구)', () => {
   });
 
   it('매니저가 했으면 그 사람을 뺀 샵에도 알린다. 패널티는 원장님에게만 적는다(S-415, MEMBER-23)', async () => {
-    state.managerId = 'manager-1';
+    state.canceller = { ownerId: 'manager-1', role: 'manager' };
     state.recipients = [
       { userId: 'owner-user', isOwner: true },
       { userId: 'designer-user', isOwner: false },
     ];
     notifyOwnerFaultCancelled(db, 'r-1', { couponReturned: false });
     await runAfterTasks();
-    expect(state.managerReads).toEqual([{ reservationId: 'r-1', shopId: 'shop-1' }]);
+    expect(state.cancellerReads).toEqual([{ reservationId: 'r-1', shopId: 'shop-1' }]);
     expect(state.targets).toEqual([
       { shopId: 'shop-1', designerIds: ['designer-1'], exceptOwnerId: 'manager-1' },
     ]);
@@ -664,7 +664,33 @@ describe('원장님 귀책 취소 (#419, 11/15 nnoinn 문구)', () => {
     ]);
   });
 
-  it('원장님이 했으면 손님에게만 그 예약 상세로. 쓴 쿠폰을 돌려줬으면 그것도 알린다', async () => {
+  it('원장님이 직접 했으면 원장님을 뺀 매니저와 그 매물 디자이너에게도 알린다. 패널티는 적지 않는다(12/29 nnoinn, MEMBER-23)', async () => {
+    state.canceller = { ownerId: 'owner-1', role: 'owner' };
+    state.recipients = [
+      { userId: 'manager-user', isOwner: false },
+      { userId: 'designer-user', isOwner: false },
+    ];
+    notifyOwnerFaultCancelled(db, 'r-1', { couponReturned: false });
+    await runAfterTasks();
+    expect(state.targets).toEqual([
+      { shopId: 'shop-1', designerIds: ['designer-1'], exceptOwnerId: 'owner-1' },
+    ]);
+    const toStaff = {
+      accountType: 'owner',
+      event: 'reservation.owner_fault_cancelled_by_owner',
+      dedupeKey: 'reservation.owner_fault_cancelled_by_owner:owner:r-1',
+      title: '원장님이 예약을 취소했어요',
+      body: '커트 · 11/5(목) 15:00',
+      url: '/owner/reservations/r-1',
+    };
+    expect(state.notified).toEqual([
+      expect.objectContaining({ userId: 'customer-user' }),
+      { ...toStaff, userId: 'manager-user' },
+      { ...toStaff, userId: 'designer-user' },
+    ]);
+  });
+
+  it('손님에게는 누가 했든 그 예약 상세로. 쓴 쿠폰을 돌려줬으면 그것도 알린다. 샵에서 한 기록이 없으면 샵에는 보내지 않는다', async () => {
     notifyOwnerFaultCancelled(db, 'r-1', { couponReturned: false });
     notifyOwnerFaultCancelled(db, 'r-2', { couponReturned: true });
     await runAfterTasks();

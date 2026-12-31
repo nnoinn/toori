@@ -1,10 +1,10 @@
 // 매니저의 원장님 사정 취소와 합의 후 취소 (S-415, S-409, S-410, MEMBER-23).
 // 화면이 부르는 실제 서버 함수를 테스트 DB에서 차례로 부르고, 바깥 서비스와 시각만 가짜(./fakes.ts)로 바꾼다.
 // - 매니저가 해도 환불·쿠폰·패널티는 원장님이 할 때와 같다. 디자이너와 다른 샵 매니저는 막힌다
-// - 누가 눌렀는지 샵 작업 기록에 남고, 매니저가 하면 그 사람을 뺀 샵에 알린다. 패널티 금액은 원장님에게만 적는다
-// - 환불이 늦어 정리 작업이 끝내거나 알림 전에 서버가 멈춰도 원장님은 알게 된다
+// - 누가 눌렀는지 샵 작업 기록에 남고, 원장님이 하든 매니저가 하든 그 사람을 뺀 샵에 알린다. 패널티 금액은 원장님에게만 적는다
+// - 환불이 늦어 정리 작업이 끝내거나 알림 전에 서버가 멈춰도 샵은 알게 된다
 
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { getDb } from '@/db';
@@ -163,6 +163,26 @@ const FAULT_INBOX = {
   otherManager: [FAULT],
 };
 const NOTHING = { owner: [], designer: [], manager: [], otherManager: [] };
+/** 원장님이 직접 취소했을 때 매니저와 그 매물 디자이너가 받는 알림. 패널티 금액은 없다 */
+const byOwner = (time: string) => `원장님이 예약을 취소했어요 / 커트 · 4/4(금) ${time}`;
+const ownerInbox = (time: string) => ({
+  owner: [],
+  designer: [byOwner(time)],
+  manager: [byOwner(time)],
+  otherManager: [byOwner(time)],
+});
+
+/** 손님은 취소 알림을 이미 받은 것으로 해 둔다 */
+const customerAlerted = (tx: TestTx, userId: string, reservationId: string) =>
+  tx.insert(notifications).values({
+    userId,
+    accountType: 'customer',
+    event: 'reservation.owner_fault_cancelled',
+    dedupeKey: `reservation.owner_fault_cancelled:customer:${reservationId}`,
+    payload: { title: '원장님 사정으로 예약이 취소됐어요', body: '', url: '/' },
+    channel: 'web_push',
+    status: 'sent',
+  });
 
 /** 취소 뒤 남은 돈 기록: 예약, 환불, 보상 쿠폰, 패널티 */
 async function moneyOf(tx: TestTx, reservationId: string) {
@@ -205,11 +225,17 @@ describeDb('매니저의 예약 취소 (MEMBER-23, 서버 흐름, 실제 DB)', (
       await runAfterTasks();
       expect(await shopInbox(tx, base)).toEqual(FAULT_INBOX);
 
-      // 원장님이 하면 샵에는 알리지 않는다(자기가 한 일이다)
+      // 원장님이 하면 원장님을 뺀 매니저와 그 매물 디자이너에게 알린다(12/29 nnoinn)
       signIn(owner.userId, 'owner');
       dataOf(await cancelByOwnerFault({ reservationId: second.id }));
       await runAfterTasks();
-      expect(await shopInbox(tx, base)).toEqual(FAULT_INBOX);
+      const inbox = await shopInbox(tx, base);
+      expect(inbox.owner).toEqual(FAULT_INBOX.owner);
+      expect(inbox.manager).toEqual([byOwner('14:00')]);
+      expect(inbox.designer).toHaveLength(2);
+      expect(inbox.designer).toEqual(expect.arrayContaining([FAULT, byOwner('14:00')]));
+      expect(inbox.otherManager).toHaveLength(2);
+      expect(inbox.otherManager).toEqual(expect.arrayContaining([FAULT, byOwner('14:00')]));
 
       expect(await moneyOf(tx, first.id)).toEqual({
         status: 'cancelled',
@@ -303,7 +329,7 @@ describeDb('매니저의 예약 취소 (MEMBER-23, 서버 흐름, 실제 DB)', (
     });
   });
 
-  it('매니저의 환불이 거절된 뒤 원장님이 다시 취소하면 매니저가 했다고 알리지 않는다', async () => {
+  it('매니저의 환불이 거절된 뒤 원장님이 다시 취소하면 매니저가 아니라 원장님이 했다고 알린다', async () => {
     await withRollback(async (tx) => {
       const base = await setup(tx);
       const { owner, manager, first } = base;
@@ -317,11 +343,35 @@ describeDb('매니저의 예약 취소 (MEMBER-23, 서버 흐름, 실제 DB)', (
       signIn(owner.userId, 'owner');
       dataOf(await cancelByOwnerFault({ reservationId: first.id }));
       await runAfterTasks();
-      expect(await shopInbox(tx, base)).toEqual(NOTHING);
+      expect(await shopInbox(tx, base)).toEqual(ownerInbox('12:00'));
       expect((await recordsOf(tx, first.id)).map((row) => row.actorRole)).toEqual([
         'manager',
         'owner',
       ]);
+    });
+  });
+
+  it('원장님이 취소하고 알림을 보내기 전에 서버가 멈춰도 다음 작업이 한 번만 보낸다. 직원이 없는 샵은 찾지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const base = await setup(tx);
+      const alone = await setup(tx);
+      await tx
+        .update(shopMembers)
+        .set({ endedAt: NOW, endReason: 'admin' })
+        .where(and(eq(shopMembers.shopId, alone.shopId), eq(shopMembers.role, 'staff')));
+      for (const { owner, customer, first } of [base, alone]) {
+        signIn(owner.userId, 'owner');
+        dataOf(await cancelByOwnerFault({ reservationId: first.id }));
+        // 손님 알림까지는 갔고 샵 알림을 보내기 전에 멈췄다
+        flow.afterTasks = [];
+        await customerAlerted(tx, customer.userId, first.id);
+      }
+
+      expect(await sendMissedBookingAlerts(getDb(), later(5))).toEqual({ due: 1, failed: 0 });
+      expect(await shopInbox(tx, base)).toEqual(ownerInbox('12:00'));
+      expect(await shopInbox(tx, alone)).toEqual(NOTHING);
+      expect(await sendMissedBookingAlerts(getDb(), later(10))).toEqual({ due: 0, failed: 0 });
+      expect(await shopInbox(tx, base)).toEqual(ownerInbox('12:00'));
     });
   });
 
@@ -337,15 +387,7 @@ describeDb('매니저의 예약 취소 (MEMBER-23, 서버 흐름, 실제 DB)', (
       dataOf(await cancelByOwnerFault({ reservationId: base.first.id }));
       // 손님 알림까지는 갔고 샵 알림을 보내기 전에 멈췄다
       flow.afterTasks = [];
-      await tx.insert(notifications).values({
-        userId: base.customer.userId,
-        accountType: 'customer',
-        event: 'reservation.owner_fault_cancelled',
-        dedupeKey: `reservation.owner_fault_cancelled:customer:${base.first.id}`,
-        payload: { title: '원장님 사정으로 예약이 취소됐어요', body: '', url: '/' },
-        channel: 'web_push',
-        status: 'sent',
-      });
+      await customerAlerted(tx, base.customer.userId, base.first.id);
 
       expect(await sendMissedBookingAlerts(getDb(), later(5))).toEqual({ due: 1, failed: 0 });
       expect(await shopInbox(tx, base)).toEqual({

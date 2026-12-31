@@ -8,7 +8,7 @@
 //   환불 기록 끝, 쓴 쿠폰 돌려주기, 보상 쿠폰 3,000원(90일), 패널티 5,000원, 답을 기다리는 합의 후 취소 요청 닫기(owner-fault-store.ts).
 //   손님에게 알림이 가고 원장님 재등록 안내는 보내지 않는다(11/15 nnoinn). 중간에 멈추면 정리 작업(sweep-cancels.ts)이 마무리한다
 // 모두 원장님·매니저(requireManager, S-415)이고 내 샵 예약만이다. 남의 샵 예약은 있는지조차 알리지 않고 RESERVATION_NOT_FOUND다.
-// 누가 눌렀는지 샵 작업 기록에 남기고, 매니저가 했으면 원장님에게 알린다(MEMBER-23, manager-cancel-store.ts)
+// 누가 눌렀는지 샵 작업 기록에 남기고, 그 사람을 뺀 원장님·매니저·그 매물 디자이너에게 알린다(MEMBER-23, shop-cancel-store.ts)
 
 import { z } from 'zod';
 
@@ -76,7 +76,7 @@ export async function cancelByOwnerFault(input: {
         {
           action: 'reservation.owner_fault_cancel',
           targetId: target.reservationId,
-          // 이 취소의 환불 기록을 찾는 값(startedByManager)
+          // 이 취소의 환불 기록을 찾는 값(startedInShop)
           detail: { requestedAt: requested.requestedAt.toISOString() },
         },
       ]),

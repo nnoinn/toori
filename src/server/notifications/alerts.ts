@@ -38,10 +38,15 @@ import { bookingCutoff } from '@/server/policy/slot-time';
 import { INQUIRY_CATEGORY_LABELS } from '@/server/inquiries/rules';
 import { readReleasedKeptSlots } from '@/server/slot-windows/store';
 
-import { BOOKING_EVENTS, bookingAlertKey } from './booking-alert-keys';
-import { readCancellingManager } from './manager-cancel-store';
+import {
+  BOOKING_EVENTS,
+  bookingAlertKey,
+  SHOP_CANCEL_EVENTS,
+  type ShopCancelRole,
+} from './booking-alert-keys';
 import { notify } from './notify';
 import { notifyShop } from './notify-shop';
+import { readShopCanceller } from './shop-cancel-store';
 import { readWindowDesignerIds } from './shop-recipients';
 
 type Db = ReturnType<typeof getDb>;
@@ -235,22 +240,30 @@ export async function sendOwnerFaultCancelled(
         : `결제한 금액을 모두 돌려드리고 ${coupon}을 드렸어요`,
       url: `/reservations/${reservationId}`,
     }),
-    notifyCancelledByManager(db, alert, reservationId),
+    notifyCancelledInShop(db, alert, reservationId),
   ]);
 }
 
-/** 매니저가 원장님 사정으로 취소했을 때 샵에(S-415, MEMBER-23). 패널티는 원장님에게만 적고, 취소한 매니저에게는 보내지 않는다 */
-async function notifyCancelledByManager(db: Db, alert: ReservationAlert, reservationId: string) {
-  const event = BOOKING_EVENTS.ownerFaultCancelledByManager;
-  const managerId = await readCancellingManager(db, { reservationId, shopId: alert.shopId });
-  if (!managerId) return;
+const SHOP_CANCEL_TITLES: Record<ShopCancelRole, string> = {
+  owner: '원장님이 예약을 취소했어요',
+  manager: '매니저가 원장님 사정으로 예약을 취소했어요',
+};
+
+/**
+ * 원장님이나 매니저가 원장님 사정으로 취소했을 때 취소한 사람을 뺀 원장님·매니저·그 매물 디자이너에게(S-415, MEMBER-23, 12/29 nnoinn).
+ * 패널티는 원장님에게만 적는다. 운영자가 한 것은 notifyOwnerFaultCancelledByAdmin이 보낸다
+ */
+async function notifyCancelledInShop(db: Db, alert: ReservationAlert, reservationId: string) {
+  const canceller = await readShopCanceller(db, { reservationId, shopId: alert.shopId });
+  if (!canceller) return;
+  const event = SHOP_CANCEL_EVENTS[canceller.role];
   await notifyShop(
     db,
-    { ...slotTarget(alert), exceptOwnerId: managerId },
+    { ...slotTarget(alert), exceptOwnerId: canceller.ownerId },
     {
       event,
       dedupeKey: bookingAlertKey(event, 'owner', reservationId),
-      title: '매니저가 원장님 사정으로 예약을 취소했어요',
+      title: SHOP_CANCEL_TITLES[canceller.role],
       ...ownerFaultShopBody(alert),
       url: `/owner/reservations/${reservationId}`,
     },
@@ -266,7 +279,7 @@ function ownerFaultShopBody(alert: ReservationAlert) {
   };
 }
 
-/** 원장님 귀책 취소를 끝낸 서버 함수가 부른다. 응답을 보낸 뒤 손님에게 알린다 */
+/** 원장님 귀책 취소를 끝낸 서버 함수가 부른다. 응답을 보낸 뒤 손님과, 취소한 사람을 뺀 샵에 알린다 */
 export function notifyOwnerFaultCancelled(
   db: Db,
   reservationId: string,
