@@ -18,8 +18,11 @@ export const INQUIRY_RESEND_MINUTES = 10;
 /** 내 문의 목록에 보여 줄 내용 앞부분 글자 수 */
 export const INQUIRY_PREVIEW_LENGTH = 60;
 
-/** 문의 사진(비공개 버킷)을 여는 주소가 열려 있는 시간(초). 상세를 열 때마다 새로 받는다(사업자등록증과 같다) */
-export const INQUIRY_PHOTO_URL_TTL_SECONDS = 5 * 60;
+/**
+ * 문의 사진(비공개 버킷)을 여는 주소가 열려 있는 시간(초). 상세를 열 때마다 새로 받는다.
+ * 문의를 읽거나 답을 쓰다가 사진을 눌러도 열리게 1시간으로 둔다(12/29 nnoinn, #1127). 사업자등록증(BUSINESS_DOC_URL_TTL_SECONDS)은 5분 그대로다
+ */
+export const INQUIRY_PHOTO_URL_TTL_SECONDS = 60 * 60;
 
 /** 문의를 보관하는 해 수(답변 시각, 없으면 받은 시각부터, #702 12/2 (가)). 지나면 매일 작업이 사진과 함께 지운다 */
 export const INQUIRY_KEEP_YEARS = 3;

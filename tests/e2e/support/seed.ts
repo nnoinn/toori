@@ -15,7 +15,14 @@ import { DESIGNER_SEED_SHOP_KEYS } from '../../../scripts/seed-data.mjs';
  * 디자이너 지수는 원장님 쪽 계정만 있고 고객 계정이 없다. signInAs를 mode: 'owner'로 부른다
  */
 export type SeedAccount =
-  'customer-a' | 'customer-b' | 'customer-c' | 'owner-a' | 'owner-l' | 'designer-jisu' | 'admin-a';
+  | 'customer-a'
+  | 'customer-b'
+  | 'customer-c'
+  | 'owner-a'
+  | 'owner-l'
+  | 'designer-jisu'
+  | 'noshop-c'
+  | 'admin-a';
 
 const HOUR = 60 * 60 * 1000;
 const SEED_EMAIL_DOMAIN = 'seed.test';

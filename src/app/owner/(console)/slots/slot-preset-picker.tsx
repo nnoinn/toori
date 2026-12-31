@@ -11,6 +11,13 @@ import type { DiscountRate } from '@/server/policy';
 import type { SlotMenuOption } from './slot-form';
 import { isSameSlotPreset, type SlotPreset, slotPresetLabel } from './slot-presets';
 
+/**
+ * 빠른 선택 버튼의 모양(주간 권유 버튼도 같이 쓴다). 메뉴 이름이 길면 칸 안에서 줄바꿈한다(#1034 97번).
+ * 끝에 붙는 할인율로 버튼을 구별하므로 …으로 줄이지 않는다
+ */
+export const QUICK_PICK_CLASS =
+  'h-auto min-h-7 max-w-full py-1 text-left wrap-anywhere whitespace-normal';
+
 export function SlotPresetPicker({
   presets,
   menus,
@@ -52,7 +59,10 @@ export function SlotPresetPicker({
               size="sm"
               aria-pressed={pressed}
               disabled={disabled}
-              className={cn(pressed && 'border-primary bg-primary/10 text-primary')}
+              className={cn(
+                QUICK_PICK_CLASS,
+                pressed && 'border-primary bg-primary/10 text-primary',
+              )}
               onClick={() => onChoose(preset)}
             >
               {slotPresetLabel(preset, menu.name)}

@@ -99,3 +99,35 @@ export async function fakePortOnePayment(paymentId: string): Promise<FakePayment
   if (!response.ok) throw new Error(`가짜 포트원 결제를 읽지 못했어요: ${response.status}`);
   return (await response.json()) as FakePayment;
 }
+
+/** 결제창을 거치지 않고 DB에 바로 넣은 주문의 결제를 가짜 포트원에도 넣는다(운영자 환불 테스트). 금액은 주문의 결제액과 같게 준다 */
+export async function addFakePayment(paymentId: string, amount: number) {
+  await putPayment(paymentId, 'paid', amount);
+}
+
+/**
+ * 가짜 포트원에서 이 결제의 일부를 이미 돌려준 것으로 만든다. 앱이 보내는 취소와 같은 주소로 보내서 잔액 확인도 그대로 거친다.
+ * reason은 앱이 포트원에 보내는 사유(src/server/refunds/refund-payment.ts)와 같아야 한다. 앱이 이 사유로 어느 환불인지 가른다
+ */
+export async function refundInFakePortOne(
+  paymentId: string,
+  { amount, cancellable, reason }: { amount: number; cancellable: number; reason: string },
+) {
+  const response = await fetch(
+    `${FAKE_PORTONE.url}/payments/${encodeURIComponent(paymentId)}/cancel`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `PortOne ${FAKE_PORTONE.secret}`,
+      },
+      body: JSON.stringify({
+        storeId: FAKE_PORTONE.storeId,
+        reason,
+        amount,
+        currentCancellableAmount: cancellable,
+      }),
+    },
+  );
+  if (!response.ok) throw new Error(`가짜 포트원에서 돌려주지 못했어요: ${response.status}`);
+}
