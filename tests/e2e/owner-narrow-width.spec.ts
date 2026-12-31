@@ -37,6 +37,8 @@ test('대시보드의 매물 줄과 처리 필요 줄은 창이 좁아도 글자
   );
   await signInAs(context, OWNER, baseURL!);
   await page.goto('/owner');
+  // [전체] 탭은 구역마다 7개까지만 보여서, 시드 매물이 앞에 많은 시간대에는 60시간 뒤 매물이 [더보기] 뒤로 간다
+  await page.getByRole('tab', { name: /^예정 \d+$/ }).click();
   const row = page.getByRole('listitem').filter({ hasText: SCHEDULED_SLOT });
   await expect(row).toContainText('게시예정');
   await expect(row).toContainText(/\d원.* 게시/);
