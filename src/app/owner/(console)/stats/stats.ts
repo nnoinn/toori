@@ -5,10 +5,13 @@
 // - 추가 수입: 정산 내역(getSettlementItems)의 그 달 정산액 합. 수수료를 뗀 뒤, 원장님 사정 취소 패널티는 떼기 전이라
 //   정산 화면 "이 기간 합계"의 정산액과 같다. 결제 수수료율이 정해지기 전에는 [미정]
 // - 거래는 정산 내역과 같이 방문·노쇼 처리일이나 취소일(한국 날짜)에 놓는다. 날 칸을 누르면 그날 거래 내역이 열린다
+// - 노쇼 수·노쇼율과 신규·재방문 손님 수(12/31, #641)는 운영자 핵심 지표(A-106)와 같은 함수(getSalesMetrics)로 세서
+//   위 둘과 달리 서비스 시작 시각 기준이다. 달이 바뀔 때 조금 다를 수 있어서 카드에 기준을 적는다
 // - 할인율별 예약(12/5에 더한 카드)은 두지 않는다(12/21 회의에서 지우기로). 판매율도 원장님에게 보여 주지 않는다(11/29 nnoinn)
 
 import { formatDuration, formatWon } from '@/lib/format';
 import { kstDateKey, kstToUtc } from '@/lib/time';
+import type { SalesMetrics } from '@/server/metrics/types';
 import type { SettlementItemView, SettlementItemViewKind } from '@/server/settlements/types';
 
 import {
@@ -31,6 +34,9 @@ export type StatsDay = {
   /** 살린 시간(분) */
   minutes: number;
 };
+
+/** 노쇼·손님 카드에 쓰는 숫자. 판매율은 원장님에게 보여 주지 않아서 넣지 않는다. 못 읽으면 null */
+export type StartedStats = Pick<SalesMetrics, 'visits' | 'customers'> | null;
 
 /** 날 칸에 종류 이름으로 보여 주는 거래(방문 완료 sale은 서비스 이름으로 보여 준다) */
 export type StatsKind = Exclude<SettlementItemViewKind, 'sale'>;
@@ -77,6 +83,12 @@ export function kstMonthBounds(month: string): { from: Date; to: Date } {
     return kstToUtc({ year, month: monthNumber, day: 1, hour: 0, minute: 0 });
   };
   return { from: firstDay(month), to: firstDay(shiftMonth(month, 1)) };
+}
+
+/** 노쇼·손님 수를 세는 기간. 이번 달은 아직 시작하지 않은 예약을 세지 않게 지금까지만 본다 */
+export function startedPeriod(month: string, now: Date): { from: Date; to: Date } {
+  const { from, to } = kstMonthBounds(month);
+  return { from, to: now < to ? now : to };
 }
 
 /**
@@ -160,6 +172,15 @@ export function statsSummaryNotes(payout: StatsPayout): string[] {
     notes.push(`남은 패널티(${formatWon(payout.outstandingPenalty)})를 떼기 전 금액이에요.`);
   }
   return notes;
+}
+
+/** 노쇼 수 아래 작은 글씨. 예약이 적으면 비율이 크게 튀어서 늘 건수와 같이 보인다. 예: "처리한 예약 30건 중 6.7%" */
+export function noShowCaption({ visited, noShow }: SalesMetrics['visits']): string {
+  const total = visited + noShow;
+  if (total === 0) return '처리한 예약 0건 · 노쇼율 -';
+  // 운영자 핵심 지표(A-106)와 같이 소수 첫째 자리까지
+  const rate = Math.round((noShow / total) * 1000) / 10;
+  return `처리한 예약 ${total.toLocaleString('ko-KR')}건 중 ${rate}%`;
 }
 
 /** 날 칸을 누르면 여는 그날 거래 내역 */

@@ -22,6 +22,8 @@ import {
   settlementsHref,
   shiftMonth,
 } from '../settlements/settlement-format';
+import { StartedCard } from './started-card';
+import { readStartedStats } from './started-stats';
 import {
   buildStatsDays,
   hasNextStatsMonth,
@@ -45,7 +47,7 @@ const PAGE_PATH = '/owner/stats';
 type SearchParams = Promise<{ month?: SearchValue }>;
 
 // 원장님 월별 통계 (S-504, 11/20 정민석). 주소: /owner/stats?month=YYYY-MM(없으면 이번 달, 이번 달 뒤는 볼 수 없다).
-// 위에 그 달 살린 시간·추가 수입, 아래에 달력(날마다 거래 종류별 건수와 살린 시간). 계산과 정한 것은 stats.ts.
+// 위에 그 달 살린 시간·추가 수입, 그 아래 노쇼·손님 수(#641), 맨 아래에 달력(날마다 거래 종류별 건수와 살린 시간). 계산과 정한 것은 stats.ts.
 // 추가 수입과 날 칸의 거래는 정산 내역 함수(getSettlementItems)를 같은 달로 읽어서 정산 화면과 숫자가 같다. PC 기준
 export default function OwnerStatsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
@@ -68,9 +70,10 @@ async function StatsContent({ searchParams }: { searchParams: SearchParams }) {
   const now = await getRequestNow();
   const month = resolveStatsMonth(firstParam((await searchParams).month), now);
 
-  const [visits, monthItems] = await Promise.all([
+  const [visits, monthItems, started] = await Promise.all([
     selectVisitDays(getDb(), auth.shopId, kstMonthBounds(month)),
     getSettlementItems({ shopId: auth.shopId, ...monthRange(month) }),
+    readStartedStats(auth.shopId, month, now),
   ]);
   // 정산 내역을 못 읽어도 살린 시간은 보여 준다(추가 수입 "-", 날 칸은 살린 시간만)
   const payout: StatsPayout = monthItems.ok
@@ -120,6 +123,7 @@ async function StatsContent({ searchParams }: { searchParams: SearchParams }) {
           </div>
         </CardContent>
       </Card>
+      <StartedCard stats={started} />
       <StatsCalendar
         month={month}
         days={buildStatsDays(items, visits)}

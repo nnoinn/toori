@@ -10,9 +10,11 @@ import {
   dayItemsHref,
   hasNextStatsMonth,
   kstMonthBounds,
+  noShowCaption,
   resolveStatsMonth,
   savedTimeText,
   serviceChipText,
+  startedPeriod,
   statsHref,
   statsPayoutCaption,
   statsPayoutText,
@@ -53,6 +55,18 @@ describe('보는 달', () => {
       to: new Date('2026-12-01T00:00:00+09:00'),
     });
     expect(kstMonthBounds('2026-12').to).toEqual(new Date('2027-01-01T00:00:00+09:00'));
+  });
+
+  it('노쇼·손님 수는 지난 달이면 그 달 끝까지, 이번 달이면 지금까지 시작한 예약만 센다', () => {
+    expect(startedPeriod('2026-10', NOW)).toEqual(kstMonthBounds('2026-10'));
+    expect(startedPeriod('2026-11', NOW)).toEqual({
+      from: new Date('2026-11-01T00:00:00+09:00'),
+      to: NOW,
+    });
+    // 달이 바뀐 바로 그 순간에도 지난 달은 끝까지, 새 달은 아직 아무것도 없는 기간이다
+    const newYear = new Date('2027-01-01T00:00:00+09:00');
+    expect(startedPeriod('2026-12', newYear).to).toEqual(newYear);
+    expect(startedPeriod('2027-01', newYear)).toEqual({ from: newYear, to: newYear });
   });
 });
 
@@ -138,6 +152,17 @@ describe('날 칸 값', () => {
 });
 
 describe('문구', () => {
+  it('노쇼율은 처리한 예약 수와 같이 보이고, 소수 첫째 자리까지 쓴다', () => {
+    expect(noShowCaption({ visited: 3, noShow: 1 })).toBe('처리한 예약 4건 중 25%');
+    expect(noShowCaption({ visited: 28, noShow: 2 })).toBe('처리한 예약 30건 중 6.7%');
+    expect(noShowCaption({ visited: 5, noShow: 0 })).toBe('처리한 예약 5건 중 0%');
+    expect(noShowCaption({ visited: 0, noShow: 2 })).toBe('처리한 예약 2건 중 100%');
+  });
+
+  it('처리한 예약이 없으면 노쇼율은 "-"', () => {
+    expect(noShowCaption({ visited: 0, noShow: 0 })).toBe('처리한 예약 0건 · 노쇼율 -');
+  });
+
   it('살린 시간은 시간과 분으로, 없으면 "0분"', () => {
     expect(savedTimeText(330)).toBe('5시간 30분');
     expect(savedTimeText(120)).toBe('2시간');
