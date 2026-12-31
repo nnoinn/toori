@@ -34,6 +34,7 @@ import { createShopImageUploadUrl } from '@/server/storage/upload';
 
 import { fieldA11y, FormField } from '../../../form-field';
 import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
+import { PREVIEW_DIALOG_CLASS, PREVIEW_DIALOG_COLUMNS_CLASS } from '../customer-preview';
 import type { MenuItem } from '../menu/menu-store';
 import { reorderDesigners, saveDesigner, showDesigner } from './actions';
 import { ADD_FLOW_TEXTS, canMakeOwnerProfile, ownerProfileInput } from './add-flow';
@@ -45,6 +46,7 @@ import {
   uploadPickedPhoto,
   usePickedPhoto,
 } from './designer-photo-picker';
+import { DesignerPreviewPanel } from './designer-preview-panel';
 import { HIDE_TEXTS, hiddenNotice, shownNotice } from './designer-hide-texts';
 import type { DesignerItem } from './designer-store';
 import {
@@ -518,108 +520,126 @@ function DesignerDialog({
 
   return (
     <Dialog open onOpenChange={(isOpen) => !isOpen && !pending && onClose()}>
-      <DialogContent>
+      <DialogContent className={PREVIEW_DIALOG_CLASS}>
         <DialogHeader>
           <DialogTitle>{designer ? '디자이너 수정' : '디자이너 추가'}</DialogTitle>
           <DialogDescription>
             사진·직급·소개는 손님에게 보이는 디자이너 프로필에 나와요
           </DialogDescription>
         </DialogHeader>
-        <form
-          className="flex flex-col gap-4 overflow-y-auto"
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault();
-            save();
-          }}
-        >
-          <div className="flex gap-4">
-            <FormField label="이름" id={idOf('name')} error={errors.name} className="flex-1">
-              <Input
-                {...fieldProps('name')}
-                placeholder="예: 민지"
-                maxLength={DESIGNER_NAME_MAX}
-                value={form.name}
-                onChange={(event) => update('name', event.target.value)}
+        <div className={PREVIEW_DIALOG_COLUMNS_CLASS}>
+          <form
+            className="flex min-w-0 flex-col gap-4"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              save();
+            }}
+          >
+            <div className="flex gap-4">
+              <FormField label="이름" id={idOf('name')} error={errors.name} className="flex-1">
+                <Input
+                  {...fieldProps('name')}
+                  placeholder="예: 민지"
+                  maxLength={DESIGNER_NAME_MAX}
+                  value={form.name}
+                  onChange={(event) => update('name', event.target.value)}
+                />
+              </FormField>
+              <FormField
+                label="직급 (선택)"
+                id={idOf('title')}
+                error={errors.title}
+                className="w-40"
+              >
+                <Input
+                  {...fieldProps('title')}
+                  placeholder="예: 실장"
+                  maxLength={DESIGNER_TITLE_MAX}
+                  value={form.title}
+                  onChange={(event) => update('title', event.target.value)}
+                />
+              </FormField>
+            </div>
+            <FormField label="소개 (선택)" id={idOf('intro')} error={errors.intro}>
+              <Textarea
+                {...fieldProps('intro')}
+                rows={3}
+                placeholder="예: 펌·염색 10년, 손상모 케어를 잘해요"
+                maxLength={DESIGNER_INTRO_MAX}
+                value={form.intro}
+                onChange={(event) => update('intro', event.target.value)}
               />
             </FormField>
-            <FormField label="직급 (선택)" id={idOf('title')} error={errors.title} className="w-40">
-              <Input
-                {...fieldProps('title')}
-                placeholder="예: 실장"
-                maxLength={DESIGNER_TITLE_MAX}
-                value={form.title}
-                onChange={(event) => update('title', event.target.value)}
-              />
-            </FormField>
-          </div>
-          <FormField label="소개 (선택)" id={idOf('intro')} error={errors.intro}>
-            <Textarea
-              {...fieldProps('intro')}
-              rows={3}
-              placeholder="예: 펌·염색 10년, 손상모 케어를 잘해요"
-              maxLength={DESIGNER_INTRO_MAX}
-              value={form.intro}
-              onChange={(event) => update('intro', event.target.value)}
-            />
-          </FormField>
 
-          <fieldset className="flex flex-col gap-2">
-            <legend className="text-sm font-medium">사진 (선택)</legend>
-            <DesignerPhotoPicker
-              currentSrc={currentPhoto}
-              currentAlt="지금 사진"
-              picked={picked}
-              error={photoError}
-              disabled={pending}
-              onPick={(photo) => {
-                setPicked(photo);
-                setConsent(false);
-              }}
-              onClear={() => {
-                setPicked(null);
-                setConsent(false);
-                setPhotoError(null);
-                setRemoved(Boolean(designer?.photoPath));
-              }}
-              onError={setPhotoError}
-            >
-              {picked ? (
-                <label className="flex items-start gap-3 rounded-xl border p-4 text-sm">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 size-5 shrink-0 accent-primary"
-                    checked={consent}
-                    onChange={(event) => {
-                      setConsent(event.target.checked);
-                      if (event.target.checked) setPhotoError(null);
-                    }}
-                  />
-                  <span className="flex flex-col gap-1">
-                    <span className="font-medium">{DESIGNER_PHOTO_CONSENT}</span>
-                    <span className="text-muted-foreground">
-                      손님 화면의 디자이너 프로필에 보여요.
+            <fieldset className="flex flex-col gap-2">
+              <legend className="text-sm font-medium">사진 (선택)</legend>
+              <DesignerPhotoPicker
+                currentSrc={currentPhoto}
+                currentAlt="지금 사진"
+                picked={picked}
+                error={photoError}
+                disabled={pending}
+                onPick={(photo) => {
+                  setPicked(photo);
+                  setConsent(false);
+                }}
+                onClear={() => {
+                  setPicked(null);
+                  setConsent(false);
+                  setPhotoError(null);
+                  setRemoved(Boolean(designer?.photoPath));
+                }}
+                onError={setPhotoError}
+              >
+                {picked ? (
+                  <label className="flex items-start gap-3 rounded-xl border p-4 text-sm">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 size-5 shrink-0 accent-primary"
+                      checked={consent}
+                      onChange={(event) => {
+                        setConsent(event.target.checked);
+                        if (event.target.checked) setPhotoError(null);
+                      }}
+                    />
+                    <span className="flex flex-col gap-1">
+                      <span className="font-medium">{DESIGNER_PHOTO_CONSENT}</span>
+                      <span className="text-muted-foreground">
+                        손님 화면의 디자이너 프로필에 보여요.
+                      </span>
                     </span>
-                  </span>
-                </label>
-              ) : null}
-            </DesignerPhotoPicker>
-          </fieldset>
+                  </label>
+                ) : null}
+              </DesignerPhotoPicker>
+            </fieldset>
 
-          {formError ? (
-            <p role="alert" className="text-sm text-destructive">
-              {formError}
-            </p>
-          ) : null}
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={pending}>
-              취소
-            </Button>
-            <Button type="submit" size="lg" disabled={pending}>
-              {pending ? '저장 중…' : '저장'}
-            </Button>
-          </div>
-        </form>
+            {formError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {formError}
+              </p>
+            ) : null}
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                onClick={onClose}
+                disabled={pending}
+              >
+                취소
+              </Button>
+              <Button type="submit" size="lg" disabled={pending}>
+                {pending ? '저장 중…' : '저장'}
+              </Button>
+            </div>
+          </form>
+          <DesignerPreviewPanel
+            {...form}
+            photoUrl={picked?.previewUrl ?? currentPhoto}
+            className="md:sticky md:top-0"
+          />
+        </div>
       </DialogContent>
     </Dialog>
   );

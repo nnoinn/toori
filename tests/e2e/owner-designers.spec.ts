@@ -80,10 +80,17 @@ test('원장님이 디자이너를 더하고 고치고 순서를 바꾸며, 사�
   await dialog.getByLabel('이름', { exact: true }).fill(`  ${MINJI} `);
   await dialog.getByLabel('직급 (선택)').fill('실장');
   await dialog.getByLabel('소개 (선택)').fill('펌·염색 10년');
+  // 저장하기 전에 옆에 손님이 볼 프로필이 보이고, 고른 사진도 올리기 전에 보인다(DESIGNER-18)
+  const preview = dialog.getByRole('region', { name: '손님에게 이렇게 보여요' });
+  await expect(preview).toContainText(MINJI);
+  await expect(preview).toContainText('실장');
+  await expect(preview).toContainText('펌·염색 10년');
+  await expect(preview.locator('img')).toHaveCount(0);
   await dialog
     .getByLabel('디자이너 사진 고르기')
     .setInputFiles({ name: 'minji.png', mimeType: 'image/png', buffer: PNG });
   await expect(dialog.getByRole('img', { name: '새로 고른 사진' })).toBeVisible();
+  await expect(preview.locator('img')).toHaveAttribute('src', /^blob:/);
   const consent = dialog.getByRole('checkbox', {
     name: /디자이너 본인에게 사진을 올려도 된다는 동의를 받았어요/,
   });
