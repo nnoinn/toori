@@ -5,7 +5,7 @@ import { signInAs, withDb } from './support/seed';
 // 운영자 신고 처리(A-111, REPORT-07)와 3-1 점검 79번(#1023).
 // 원장님이 탈퇴해 마감된 매물을 두 사람이 신고했다. 운영자가 화면을 열어 둔 사이에 한 사람이 더 신고하면,
 // [조치함]은 화면에서 본 2건만 처리하고 새 신고는 확인 중으로 남는다. 대상 화면은 지금 상태를 보여 준다.
-// 시드 샵을 건드리지 않게 이 테스트만의 샵·매물·고객을 넣고 끝나면 지운다
+// 시드 샵을 건드리지 않게 이 테스트만의 샵·매물·고객을 넣고 끝나면 지운다(운영자 작업 기록은 DB가 지우지 못하게 막아서 남는다, #372)
 const SHOP_NAME = 'E2E신고처리샵';
 const MENU_NAME = 'E2E신고된커트';
 const REASON = 'E2E 탈퇴한 샵이라 더 조치할 것이 없음';
@@ -105,7 +105,6 @@ test('마감된 매물의 신고: 화면을 연 뒤에 들어온 신고는 확�
   } finally {
     await withDb((sql) =>
       sql.begin(async (tx) => {
-        await tx`delete from admin_actions where target_id = ${slotId}`;
         await tx`delete from reports where shop_id = ${shopId}`;
         await tx`delete from slots where shop_id = ${shopId}`;
         await tx`delete from menus where shop_id = ${shopId}`;
