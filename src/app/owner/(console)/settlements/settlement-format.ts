@@ -176,6 +176,11 @@ export const STATEMENT_STATUS_LABELS: Record<SettlementStatementStatus, string> 
   failed: '지급 실패 · 다시 요청 예정',
 };
 
+/** "다음 지급"의 날짜. 지급이 밀려 그날(한국 날짜)이 지났으면 지난 날짜 대신 "지급 준비 중"(#1253) */
+export function nextPayoutText(payoutDate: string, now: Date): string {
+  return payoutDate < kstDateKey(now) ? STATEMENT_STATUS_LABELS.pending : formatDateKey(payoutDate);
+}
+
 /** 아직 묶지 않은 지급 예정 정산서의 패널티에 붙이는 표시(11/14 nnoinn) */
 export const EXPECTED_MARK = '(예상)';
 
