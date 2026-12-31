@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clipToWindow,
   closedAsPlanned,
+  closedUnlikeConfirmed,
   designerAffected,
   hasPartialCloseWork,
   parsedRanges,
@@ -418,11 +419,46 @@ describe('plannedResult', () => {
       closedSlots: 2,
       closedWindows: 0,
       blockedWindows: 1,
+      closed: {
+        closeSlots: plan.closeSlots,
+        closeWindows: plan.closeWindows,
+        blockWindows: plan.blockWindows,
+      },
       keptReserved: plan.keptReserved,
       keptHolding: plan.keptHolding,
     });
     expect(plan.keptReserved.map(({ id }) => id)).toEqual(['c']);
     expect(plan.keptHolding.map(({ id }) => id)).toEqual(['d']);
+  });
+});
+
+describe('closedUnlikeConfirmed (SLOT-24, #1034 원-9)', () => {
+  const plan = (singles: SingleListing[], windows: WindowListing[] = []) =>
+    planPartialClose({ ranges: [range('12:00', '14:00')], designers: [], singles, windows });
+  const a = single('a', '12:00', '13:00');
+  const b = single('b', '13:00', '14:00');
+  const whole = window12to16({ id: 'w2', ...range('12:00', '14:00') });
+
+  it('확인 화면을 연 사이 새로 올라온 매물과 시간대만 골라낸다', () => {
+    const changed = closedUnlikeConfirmed(plan([a]), plan([a, b], [window12to16(), whole]));
+    expect(changed.closeSlots.map(({ id }) => id)).toEqual(['b']);
+    expect(changed.closeWindows.map(({ id }) => id)).toEqual(['w2']);
+    expect(changed.blockWindows.map(({ windowId }) => windowId)).toEqual(['w1']);
+  });
+
+  it('확인 화면에서 결제 중이라 남는다고 했는데 결제가 풀려 마감된 매물도 골라낸다', () => {
+    const confirmed = plan([a, { ...b, state: 'holding' }]);
+    expect(confirmed.keptHolding.map(({ id }) => id)).toEqual(['b']);
+    expect(closedUnlikeConfirmed(confirmed, plan([a, b])).closeSlots.map(({ id }) => id)).toEqual([
+      'b',
+    ]);
+  });
+
+  it('확인 화면 그대로이거나 그보다 적게 마감했으면 비어 있다. 남긴 매물은 따로 보여 준다', () => {
+    const none = { closeSlots: [], closeWindows: [], blockWindows: [] };
+    const confirmed = plan([a, b], [window12to16(), whole]);
+    expect(closedUnlikeConfirmed(confirmed, confirmed)).toEqual(none);
+    expect(closedUnlikeConfirmed(confirmed, plan([a, { ...b, state: 'holding' }]))).toEqual(none);
   });
 });
 

@@ -141,6 +141,8 @@ test('부분 마감은 시간표에서 끌어 고른 시간에 걸친 판매 전
   await expect(page.getByRole('status').filter({ hasText: '마감했어요.' })).toHaveText(
     '한 시술 매물 2개를 마감했어요. 손님 화면에서 그 시간이 바로 사라져요.',
   );
+  // 확인 화면 그대로 마감했으면 다르게 마감했다는 안내가 없다(SLOT-24)
+  await expect(page.getByRole('region', { name: '확인 화면과 다르게 마감한 매물' })).toHaveCount(0);
   await expectKeptReserved(kept);
   expect(await slotsOf(ids), '걸친 판매 전 매물만 다른 곳 예약으로 마감').toEqual({
     ...inserted,
@@ -261,6 +263,67 @@ test('부분 마감이 서버에 닿지 못한 사이 손님이 그 매물을 �
   await expect(close).toBeDisabled();
   const reserved = { status: 'reserved', closeReason: null, closed: false };
   expect(await slotsOf(ids)).toEqual({ ...inserted, first: reserved, third: reserved });
+});
+
+test('확인 화면을 연 사이 새 매물이 올라오고 손님이 결제를 시작하면, 결과 화면이 다르게 마감한 매물과 남긴 매물을 보여 준다 (SLOT-24, #1034 원-9)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const shop = await readShop();
+  const dateKey = firstOpenDateKey(1);
+  const { ids, inserted } = await insertSlots(shop, dateKey);
+  await signInAs(context, OWNER, baseURL!);
+  await page.goto('/owner/slots/partial-close');
+  await page
+    .getByRole('group', { name: '날짜' })
+    .getByRole('button', { name: dateLabel(dateKey), exact: true })
+    .click();
+  const timetable = page.getByRole('group', { name: '시간표' });
+  await dragCells(page, cell(timetable, DRAG_FROM), cell(timetable, DRAG_TO));
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  const closingHeading = page.getByRole('heading', { name: /^마감할 한 시술 매물/ });
+  await expect(closingHeading.locator('..').getByRole('listitem')).toHaveText([
+    '11:00~12:00 커트',
+    '13:00~14:00 커트',
+  ]);
+
+  // 확인 화면을 연 사이: 고른 시간 밖에 있던 16:00 매물을 13:30으로 옮겨 새로 올라온 것처럼 하고, 13:00 매물은 손님이 결제를 시작한다
+  const newStart = kstAt(dateKey, '13:30');
+  await withDb(async (sql) => {
+    await sql`
+      update slots set start_at = ${newStart},
+        end_at = ${new Date(newStart.getTime() + shop.menu.durationMinutes * MINUTE_MS)},
+        publish_at = ${new Date(newStart.getTime() - PUBLISH_BEFORE_MS)}
+      where id = ${ids.outside}`;
+    await sql`
+      update slots set hold_expires_at = now() + interval '10 minutes', hold_customer_id = (
+        select c.id from customers c join auth.users u on u.id = c.user_id
+        where u.email = ${CUSTOMER_EMAIL})
+      where id = ${ids.third}`;
+  });
+
+  await page.getByRole('button', { name: '마감하기', exact: true }).click();
+  await expect(page.getByText('마감했어요', { exact: true })).toBeVisible();
+  // 개수는 확인 화면과 같은 2개지만 하나는 확인 화면에 없던 매물이다
+  await expect(page.getByRole('status').filter({ hasText: '마감했어요.' })).toContainText(
+    '한 시술 매물 2개를 마감했어요.',
+  );
+  const changed = page.getByRole('region', { name: '확인 화면과 다르게 마감한 매물' });
+  await expect(changed.getByRole('heading')).toHaveText(
+    '확인 화면과 다르게 마감한 매물이 있어요 (1개)',
+  );
+  await expect(changed.getByRole('listitem')).toHaveCount(1);
+  await expect(changed.getByRole('listitem')).toContainText('13:30~14:30 커트');
+  const kept = page.getByRole('region', { name: '마감되지 않고 남는 매물' });
+  await expect(kept.getByRole('listitem').filter({ hasText: '결제 중' }).first()).toContainText(
+    '13:00~14:00 커트',
+  );
+  expect(await slotsOf(ids)).toEqual({
+    ...inserted,
+    first: { status: 'closed', closeReason: 'other_channel', closed: true },
+    outside: { status: 'closed', closeReason: 'other_channel', closed: true },
+  });
 });
 
 test('디자이너 한 명만 골라 둔 사이 그 이름이 바뀌면 샵 전체를 마감하지 않고, 디자이너를 다시 고르게 한다 (#1034 원-2)', async ({

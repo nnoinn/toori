@@ -19,6 +19,7 @@ import type { ShopScope } from '../../shop-scope';
 import { closeSlotInDb } from '../slot-edit-store';
 
 import {
+  type ClosedListings,
   designersToClose,
   hasPartialCloseWork,
   type KeptListing,
@@ -199,6 +200,8 @@ export type PartialCloseSaved = {
   closedSlots: number;
   closedWindows: number;
   blockedWindows: number;
+  /** 위에서 센 매물. 화면이 확인 화면과 견주어 다르게 마감한 것을 알린다(SLOT-24) */
+  closed: ClosedListings;
   keptReserved: KeptListing[];
   keptHolding: KeptListing[];
 };
@@ -224,15 +227,15 @@ export async function partialCloseInDb(
       return fail('NOTHING_TO_CLOSE', PARTIAL_CLOSE_MESSAGES.NOTHING_TO_CLOSE);
     }
 
-    let closedSlots = 0;
+    const closedSlots: ClosedListings['closeSlots'] = [];
     for (const slot of plan.closeSlots) {
       // 샵 줄을 잠그고 다시 읽었으니 그대로 닫힌다. 그래도 닫히지 않으면(그사이 바뀜) 수에 넣지 않는다
       const closed = await closeSlotInDb(tx, scope, slot.id, 'other_channel', now);
-      if (closed.ok) closedSlots += 1;
+      if (closed.ok) closedSlots.push(slot);
     }
 
     const keptHolding = [...plan.keptHolding];
-    let closedWindows = 0;
+    const closedWindows: ClosedListings['closeWindows'] = [];
     for (const window of plan.closeWindows) {
       const closed = await closeWindow(tx, {
         shopId,
@@ -241,7 +244,7 @@ export async function partialCloseInDb(
         now,
       });
       if (!closed.ok) continue;
-      closedWindows += 1;
+      closedWindows.push(window);
       // 시간대를 마감할 때 남긴 결제 중 칸(미리보기에 없던 칸만 더한다)
       for (const kept of closed.keptSlots) {
         if (keptHolding.some((slot) => slot.id === kept.slotId)) continue;
@@ -272,9 +275,14 @@ export async function partialCloseInDb(
     if (blockRows.length > 0) await tx.insert(slotWindowBlocks).values(blockRows);
 
     return ok({
-      closedSlots,
-      closedWindows,
+      closedSlots: closedSlots.length,
+      closedWindows: closedWindows.length,
       blockedWindows: plan.blockWindows.length,
+      closed: {
+        closeSlots: closedSlots,
+        closeWindows: closedWindows,
+        blockWindows: plan.blockWindows,
+      },
       keptReserved: plan.keptReserved,
       keptHolding: keptHolding.sort((a, b) => a.start.getTime() - b.start.getTime()),
     });

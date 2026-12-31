@@ -90,6 +90,9 @@ export type PartialClosePlan = {
   keptHolding: KeptListing[];
 };
 
+/** 마감하거나 막은 매물 */
+export type ClosedListings = Pick<PartialClosePlan, 'closeSlots' | 'closeWindows' | 'blockWindows'>;
+
 /** 고른 디자이너(빈 목록이면 전체)로 이 디자이너의 매물·서비스가 막히는지. 디자이너를 정하지 않은 것은 늘 막힌다 */
 export function designerAffected(
   designers: readonly PickedDesigner[],
@@ -228,12 +231,35 @@ export function closedAsPlanned(plan: PartialClosePlan, now: PartialClosePlan): 
   );
 }
 
+/**
+ * 마감한 것 중 확인 화면(confirmed)에서 마감한다고 보여 주지 않은 것(SLOT-24). [마감하기]를 누르면 다시 계산해서 마감하므로,
+ * 확인 화면을 연 사이 새로 올라왔거나 손님이 결제를 그만둔 매물도 같이 마감된다
+ */
+export function closedUnlikeConfirmed(
+  confirmed: PartialClosePlan,
+  closed: ClosedListings,
+): ClosedListings {
+  const slotIds = new Set(confirmed.closeSlots.map(({ id }) => id));
+  const windowIds = new Set(confirmed.closeWindows.map(({ id }) => id));
+  const blockIds = new Set(confirmed.blockWindows.map(({ windowId }) => windowId));
+  return {
+    closeSlots: closed.closeSlots.filter(({ id }) => !slotIds.has(id)),
+    closeWindows: closed.closeWindows.filter(({ id }) => !windowIds.has(id)),
+    blockWindows: closed.blockWindows.filter(({ windowId }) => !blockIds.has(windowId)),
+  };
+}
+
 /** 확인 화면에서 보여 준 그대로 마감됐을 때의 결과. 마감했는데 답을 받지 못한 때 보여 준다(ERR-05) */
 export function plannedResult(plan: PartialClosePlan) {
   return {
     closedSlots: plan.closeSlots.length,
     closedWindows: plan.closeWindows.length,
     blockedWindows: plan.blockWindows.length,
+    closed: {
+      closeSlots: plan.closeSlots,
+      closeWindows: plan.closeWindows,
+      blockWindows: plan.blockWindows,
+    },
     keptReserved: plan.keptReserved,
     keptHolding: plan.keptHolding,
   };
