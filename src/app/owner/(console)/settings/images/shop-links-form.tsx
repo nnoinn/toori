@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 
 import { fieldA11y, FormField } from '../../../form-field';
 import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
+import { useClearSavedOnLeave } from '../../saved-message';
 import { saveShopLinks } from './actions';
 import {
   SHOP_LINK_RULES,
@@ -29,6 +30,7 @@ export function ShopLinksForm({ shopId, initial }: { shopId: string; initial: Sh
   });
   const [errors, setErrors] = useState<ShopLinkErrors>({});
   const [status, setStatus] = useState<{ kind: 'saved' | 'error'; text: string } | null>(null);
+  useClearSavedOnLeave(setStatus, null);
   const [pending, startTransition] = useTransition();
 
   /** 화면에서 먼저 검사하고 저장한다. 빈 칸은 링크를 지우는 것으로 저장된다 */
