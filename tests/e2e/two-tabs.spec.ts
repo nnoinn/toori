@@ -86,6 +86,38 @@ test('한 탭에서 로그아웃하면 열어 둔 다른 탭의 원장님 화면
   await expect(heading).toHaveCount(0);
 });
 
+test('한 탭에서 같은 사람이 고객으로 계속하면 열어 둔 다른 탭의 원장님 화면은 로그인 화면으로 가고, 원장님으로 계속하면 보던 화면으로 돌아온다 (#1034 99번)', async ({
+  page,
+  context,
+  baseURL,
+  isMobile,
+}) => {
+  test.skip(isMobile, '원장님 화면의 폰 배치는 사이클 5단계에서 만들어서, 그 전까지 PC에서만 본다');
+  await signInAs(context, 'owner-a', baseURL!);
+  await page.goto('/owner/account');
+  const heading = page.getByRole('heading', { name: '내 계정', exact: true });
+  await expect(heading).toBeVisible();
+  await waitUntilWatching(page);
+
+  // 로그아웃하지 않고 로그인 화면에서 고객 쪽으로 바꾼다(고객 계정이 없으면 고객 가입 화면)
+  const other = await context.newPage();
+  await other.goto('/login?mode=customer');
+  let reopened = 0;
+  other.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === other.mainFrame()) reopened += 1;
+  });
+  await other.getByRole('button', { name: /^고객으로 (계속|시작)하기$/ }).click();
+  await expect(other).not.toHaveURL(/\/login/);
+
+  await expect(page).toHaveURL(/\/login\?mode=owner/);
+  await expect(heading).toHaveCount(0);
+  // 쪽을 바꾼 탭은 새 화면을 이미 받았으므로 다시 열지 않는다
+  expect(reopened).toBe(0);
+  await page.getByRole('button', { name: /^원장님으로 (계속|시작)하기$/ }).click();
+  await expect(page).toHaveURL(/\/owner\/account$/);
+  await expect(heading).toBeVisible();
+});
+
 test('한 탭에서 다른 계정으로 로그인하면 열어 둔 다른 탭도 지금 계정의 내 정보로 바뀐다', async ({
   page,
   context,

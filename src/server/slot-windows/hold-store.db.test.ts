@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
 import { menus, orders, slotHoldLogs, slots, slotWindowBlocks, slotWindows } from '@/db/schema';
-import { releaseMyHold } from '@/server/payments/hold-store';
+import { acquireHold, releaseMyHold } from '@/server/payments/hold-store';
 import { readSameTimeReopen, reopenSameTimeAfterOwnerFault } from '@/server/slots/same-time';
 
 import {
@@ -455,6 +455,80 @@ describeDb('시간대 [예약하기] 홀딩과 결제 없이 끝난 칸 닫기 (
         code: 'TIME_TAKEN',
       });
       expect(await slotRow(tx, paying.slotId)).toMatchObject({ status: 'published' });
+    });
+  });
+
+  it('10분이 끝난 시간대 칸은 한 시술 매물처럼 다시 잡지 못한다. 그 사이 원장님이 막은 시간에 예약이 들어오지 않는다(#1189)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const [me, other] = [await createTestCustomer(tx), await createTestCustomer(tx)];
+      const windowId = await addWindow(tx, shop);
+      const pick = (customerId: string, start: string, now: Date) =>
+        acquireWindowHold(tx, {
+          windowId,
+          menuId: shop.menuId,
+          startAt: at(start),
+          customerId,
+          now,
+        });
+      const cell = (await pick(me.customerId, '15:00', NOW)) as { slotId: string };
+      const holdAgain = (customerId: string, now: Date) =>
+        acquireHold(tx, { slotId: cell.slotId, customerId, now });
+      const refused = { ok: false, code: 'SLOT_NOT_AVAILABLE' };
+
+      // 결제 중인 동안 원장님이 14~16시를 부분 마감한다(결제 중인 칸은 남는다)
+      await tx.insert(slotWindowBlocks).values({
+        windowId,
+        startAt: at('14:00'),
+        endAt: at('16:00'),
+        createdBy: shop.createdBy,
+      });
+      // 10분 안의 내 홀딩은 그대로 이어지고 시간이 늘지 않는다
+      expect(await holdAgain(me.customerId, later(9))).toEqual({
+        ok: true,
+        holdExpiresAt: later(10),
+      });
+
+      // 정리 작업이 닫기 전이라 칸은 아직 게시중이지만, 나도 다른 손님도 다시 잡지 못한다
+      const before = await slotRow(tx, cell.slotId);
+      expect(before).toMatchObject({ status: 'published', holdExpiresAt: later(10) });
+      expect(await holdAgain(me.customerId, later(10))).toEqual(refused);
+      expect(await holdAgain(other.customerId, later(10))).toEqual(refused);
+      expect(await slotRow(tx, cell.slotId)).toEqual(before);
+      // 홀딩 기록도 처음 한 줄 그대로다
+      const logs = await tx.select().from(slotHoldLogs).where(eq(slotHoldLogs.slotId, cell.slotId));
+      expect(logs).toHaveLength(1);
+
+      // 시간대에서 다시 고르면 막은 시간은 안 되고, 막지 않은 시간은 된다
+      expect(await pick(me.customerId, '15:00', later(11))).toEqual({
+        ok: false,
+        code: 'TIME_TAKEN',
+      });
+      expect(await pick(me.customerId, '16:00', later(11))).toMatchObject({ ok: true });
+    });
+  });
+
+  it('막지 않은 시간이어도 10분이 끝난 시간대 칸은 다시 잡지 못하고, 시간대에서 고르면 새 칸으로 잡힌다(#1189)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      const windowId = await addWindow(tx, shop);
+      const pick = (now: Date) =>
+        acquireWindowHold(tx, {
+          windowId,
+          menuId: shop.menuId,
+          startAt: at('15:00'),
+          customerId,
+          now,
+        });
+      const cell = (await pick(NOW)) as { slotId: string };
+      expect(await acquireHold(tx, { slotId: cell.slotId, customerId, now: later(11) })).toEqual({
+        ok: false,
+        code: 'SLOT_NOT_AVAILABLE',
+      });
+      const again = await pick(later(11));
+      expect(again).toMatchObject({ ok: true, holdExpiresAt: later(21) });
+      expect((again as { slotId: string }).slotId).not.toBe(cell.slotId);
     });
   });
 

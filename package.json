@@ -21,6 +21,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:status": "node scripts/db-status.mjs",
     "db:seed": "node scripts/seed.mjs",
+    "db:seed:more": "node scripts/seed-more.mjs",
     "scenario": "node scripts/scenario.mjs",
     "screenshot": "node scripts/pr-screenshot.mjs",
     "manual:texts": "vitest run src/app/admin/manual -u",
