@@ -70,8 +70,13 @@ vi.mock('./refund-store', () => ({
   },
 }));
 
-const { clearUnrefundedCancel, finishCancel, lookUpRefund, settleRequestedCancel } =
-  await import('./finish-cancel');
+const {
+  clearUnrefundedCancel,
+  finishCancel,
+  lookUpCancelRefund,
+  lookUpRefund,
+  settleRequestedCancel,
+} = await import('./finish-cancel');
 
 const db = {
   transaction: (run: (tx: string) => unknown) => run('tx'),
@@ -86,6 +91,7 @@ const request: CancelRequest = {
   slotId: 'slot-1',
   paymentId: 'toori-1',
   paidAmount: 45_000,
+  refundedAmount: 0,
   startAt: START,
   reason: 'customer_cancel',
   band: 'over_24h',
@@ -405,5 +411,43 @@ describe('원장님 귀책 취소(#419)', () => {
     expect(await settleRequestedCancel(db, ownerFault, NOW)).toBe('finished');
     expect(state.ownerFaultExtras).toHaveLength(1);
     expect(state.ownerFaultAlerts).toHaveLength(1);
+  });
+
+  describe('옵션 10,000원을 이미 돌려준 예약을 시작한 뒤에 바꿈(A-104)', () => {
+    const changed: CancelRequest = { ...ownerFault, refundedAmount: 10_000, refundAmount: 35_000 };
+    const optionRefund = { id: 'c-option', amount: 10_000, reason: '하지 않은 옵션' };
+    const thisRefund = { id: 'c-change', amount: 35_000, reason: '원장님 사정 취소' };
+
+    it('취소 내역에서 이 취소의 사유로 보낸 환불만 찾는다. 앞선 옵션 환불을 이번 환불로 보지 않는다', async () => {
+      state.lookup = payment([optionRefund]);
+      expect(await lookUpCancelRefund(changed)).toEqual({ state: 'none' });
+      expect(await settleRequestedCancel(db, changed, NOW)).toBe('cleared');
+      expect(state.finishes).toEqual([]);
+
+      state.lookup = payment([optionRefund, thisRefund]);
+      expect(await lookUpCancelRefund(changed)).toMatchObject({
+        state: 'refunded',
+        refund: { cancellationId: 'c-change', amount: 35_000 },
+      });
+      expect(await settleRequestedCancel(db, changed, NOW)).toBe('finished');
+      expect(state.finishes).toMatchObject([
+        { refundAmount: 35_000, penaltyAmount: 0, reviewReason: null },
+      ]);
+    });
+
+    it('앞서 돌려준 돈이 없으면 사유와 상관없이 찾는다(포트원 콘솔에서 취소한 것도 끝난 환불이다)', async () => {
+      state.lookup = payment([{ id: 'c-console', amount: 45_000, reason: '콘솔에서 취소' }]);
+      expect(await lookUpCancelRefund(ownerFault)).toMatchObject({
+        state: 'refunded',
+        refund: { cancellationId: 'c-console' },
+      });
+    });
+
+    it('포트원이 돌려준 금액이 다르면 위약금은 결제액에서 앞선 환불과 이번 환불을 뺀 것이다', async () => {
+      await finishCancel(db, changed, { cancellationId: 'c-change', amount: 30_000 }, NOW);
+      expect(state.finishes).toMatchObject([
+        { refundAmount: 30_000, penaltyAmount: 5_000, reviewReason: expect.any(String) },
+      ]);
+    });
   });
 });

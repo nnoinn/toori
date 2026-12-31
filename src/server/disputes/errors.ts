@@ -39,6 +39,8 @@ export const DISPUTE_ERRORS = {
   OUTCOME_NOT_READY: '이 결론은 처리 기능을 준비 중이에요. 확인 중으로 두고 기다려 주세요',
   /** 결론 기록: 노쇼 확정·노쇼 취소를 노쇼가 아닌 예약에 고름 */
   OUTCOME_NOT_ALLOWED: '노쇼로 처리된 예약에서만 고를 수 있는 결론이에요',
+  /** 결론 기록: 원장님 사정 취소로 바꾸는 환불이 진행 중(refunds/dispute-owner-fault.ts). 끝나면 결론이 저절로 기록된다 */
+  OWNER_FAULT_IN_PROGRESS: '원장님 사정 취소로 바꾸고 있어요. 환불이 끝나면 결론이 저절로 기록돼요',
   /** 결론 기록: 메모(사유)가 비었음 */
   MEMO_REQUIRED: '결론 메모를 적어 주세요',
 } as const;

@@ -102,7 +102,8 @@ export async function registerKakaoDispute(
 
 /**
  * 결론 기록. 메모(사유)는 필수이고 운영자 작업 기록에 같이 남는다. 지금 고를 수 없는 결론이면 OUTCOME_NOT_READY,
- * 노쇼가 아닌 예약에 노쇼 결론이면 OUTCOME_NOT_ALLOWED, 이미 결론이 났으면 ALREADY_RESOLVED
+ * 노쇼가 아닌 예약에 노쇼 결론이면 OUTCOME_NOT_ALLOWED, 이미 결론이 났으면 ALREADY_RESOLVED.
+ * 원장님 사정 취소로 바꾸는 중이면(refunds/dispute-owner-fault.ts) OWNER_FAULT_IN_PROGRESS
  */
 export async function resolveDispute(
   input: ResolveDisputeInput,
@@ -123,6 +124,8 @@ export async function resolveDispute(
     const dispute = await readDisputeToResolve(tx, input.disputeId);
     if (!dispute) return disputeFail('DISPUTE_NOT_FOUND');
     if (dispute.status !== 'open') return disputeFail('ALREADY_RESOLVED');
+    // 돈이 이미 돌아가는 중이다. 다른 결론을 기록하면 정산 보류가 풀리고 결론이 실제와 달라진다
+    if (dispute.ownerFaultInProgress) return disputeFail('OWNER_FAULT_IN_PROGRESS');
     const blocked = outcomeBlockReason(outcome.data, dispute);
     if (blocked) return disputeFail(blocked);
 

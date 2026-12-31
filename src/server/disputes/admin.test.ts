@@ -83,6 +83,7 @@ const OPEN_NO_SHOW: DisputeToResolve = {
   status: 'open',
   reservationStatus: 'completed',
   visitResult: 'no_show',
+  ownerFaultInProgress: false,
 };
 const resolve = (extra: Record<string, unknown> = {}) =>
   resolveDispute({
@@ -101,6 +102,23 @@ beforeEach(() => {
   state.insertError = null;
   state.toResolve = { ...OPEN_NO_SHOW };
   state.resolved = [];
+});
+
+describe('원장님 사정 취소로 바꾸는 중인 이의제기(A-104)', () => {
+  it('환불이 끝나면 결론이 저절로 기록되므로 다른 결론을 받지 않는다', async () => {
+    state.toResolve = { ...OPEN_NO_SHOW, ownerFaultInProgress: true };
+    expect(await resolve()).toEqual(
+      fail(
+        'OWNER_FAULT_IN_PROGRESS',
+        '원장님 사정 취소로 바꾸고 있어요. 환불이 끝나면 결론이 저절로 기록돼요',
+      ),
+    );
+    expect(state.resolved).toEqual([]);
+
+    // 이미 끝났으면 이미 기록했다고 알린다
+    state.toResolve = { ...OPEN_NO_SHOW, status: 'resolved', ownerFaultInProgress: true };
+    expect(await resolve()).toMatchObject({ error: { code: 'ALREADY_RESOLVED' } });
+  });
 });
 
 describe('registerKakaoDispute', () => {

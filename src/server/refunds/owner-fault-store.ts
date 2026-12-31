@@ -4,12 +4,14 @@
 
 import 'server-only';
 
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
+  adminActions,
   agreedCancelRequests,
   coupons,
+  disputes,
   orders,
   ownerPenalties,
   reservations,
@@ -21,7 +23,12 @@ import {
   OWNER_FAULT_PENALTY_AMOUNT,
 } from '@/server/policy/owner-fault';
 
-type Tx = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update'>;
+import { removeUnbundledSettlementItems } from './settlement-cleanup';
+
+type Tx = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'delete'>;
+
+/** 이의제기 결론을 [원장님 사정 취소로 바꿈]으로 시작한 운영자 처리 기록(A-104). 대상은 이의제기이고 메모는 결론 메모다 */
+export const OWNER_FAULT_CHANGE_ACTION = 'dispute.owner_fault_cancel';
 
 /** 보상 쿠폰 unique 인덱스 coupons_compensation_unique의 조건. 글자까지 같아야 ON CONFLICT가 그 인덱스를 찾는다 */
 const COMPENSATION_COUPON = sql`reason = 'owner_fault_compensation'`;
@@ -37,6 +44,9 @@ export type OwnerFaultExtras = {
  * 2. 손님에게 보상 쿠폰 OWNER_FAULT_COUPON_AMOUNT원(COUPON_VALID_DAYS일째 되는 날 23:59:59까지)을 준다
  * 3. 샵에 패널티 OWNER_FAULT_PENALTY_AMOUNT원을 남긴다(목요일 정산 묶기가 아직 지급하지 않은 정산금에서 뗀다)
  * 4. 답을 기다리는 합의 후 취소 요청이 있으면 닫는다(closed)
+ * 5. 확인 중인 이의제기가 있으면 결론을 '원장님 사정 취소로 바꿈'으로 기록한다(시작한 뒤에 확인된 취소, A-104). 이의제기는 서비스가 시작된
+ *    뒤에만 받아서 시작 전 취소에는 없다. 결론을 기록한 운영자와 메모는 바꾸기를 시작한 처리 기록에서 온다
+ * 6. 아직 묶이지 않은 정산 줄이 있으면 지운다(기준 금액 0)
  */
 export async function recordOwnerFaultExtras(
   tx: Tx,
@@ -96,5 +106,39 @@ export async function recordOwnerFaultExtras(
       ),
     );
 
+  await resolveOwnerFaultDispute(tx, input);
+
+  if (await removeUnbundledSettlementItems(tx, input.orderId)) {
+    console.error(
+      '[owner-fault] 정산에 묶인 뒤 원장님 사정 취소가 끝났어요. 지급 요청 전에 정산에서 빼 주세요:',
+      input.reservationId,
+    );
+  }
+
   return { couponReturned };
+}
+
+/** 이 예약의 확인 중인 이의제기에 결론을 기록한다. 결론이 나면 정산 보류가 저절로 풀린다. 확인 중인 이의제기가 없으면 아무것도 하지 않는다 */
+async function resolveOwnerFaultDispute(tx: Tx, input: { reservationId: string; now: Date }) {
+  const isOpen = and(eq(disputes.reservationId, input.reservationId), eq(disputes.status, 'open'));
+  const [open] = await tx.select({ id: disputes.id }).from(disputes).where(isOpen);
+  if (!open) return;
+  const [startedBy] = await tx
+    .select({ adminId: adminActions.adminId, memo: adminActions.memo })
+    .from(adminActions)
+    .where(
+      and(eq(adminActions.action, OWNER_FAULT_CHANGE_ACTION), eq(adminActions.targetId, open.id)),
+    )
+    .orderBy(desc(adminActions.createdAt))
+    .limit(1);
+  await tx
+    .update(disputes)
+    .set({
+      status: 'resolved',
+      outcome: 'owner_fault_cancel',
+      result: startedBy?.memo ?? null,
+      handledBy: startedBy?.adminId ?? null,
+      handledAt: input.now,
+    })
+    .where(isOpen);
 }

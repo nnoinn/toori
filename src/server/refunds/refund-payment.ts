@@ -19,6 +19,13 @@ export const AGREED_CANCEL_REASON = '합의 후 취소';
 /** 원장님 귀책 취소(X-207, #419) 때 포트원에 보내는 사유. 웹훅은 진행 중 기록이 있으면 정리 작업에 맡긴다(sync-cancel.ts) */
 export const OWNER_FAULT_CANCEL_REASON = '원장님 사정 취소';
 
+/** 취소 환불 이유마다 포트원에 보내는 사유 */
+export const CANCEL_PG_REASONS = {
+  customer_cancel: CUSTOMER_CANCEL_REASON,
+  agreed_cancel: AGREED_CANCEL_REASON,
+  owner_fault: OWNER_FAULT_CANCEL_REASON,
+} as const;
+
 /** 예약 무효(A-108, #423) 때 포트원에 보내는 사유. 무효 흐름이 포트원 취소 내역에서 이 사유로 무효 환불을 찾는다(void-flow.ts) */
 export const VOID_REFUND_REASON = '예약 무효';
 
