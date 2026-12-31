@@ -180,9 +180,9 @@ test('반려된 샵의 원장님이 매물 등록을 주소로 열면 사유와 
   await expectBlockedCreate(page, {
     title: NOT_APPROVED,
     reason: `입점 신청이 반려됐어요. 사유: ${shop.reason}`,
-    link: { name: '사업자 정보 고치고 다시 신청하기', href: '/owner/settings/business' },
+    link: { name: '다시 신청하기', href: '/owner/settings/business' },
   });
-  await main(page).getByRole('link', { name: '사업자 정보 고치고 다시 신청하기' }).click();
+  await main(page).getByRole('link', { name: '다시 신청하기' }).click();
   await expect(page).toHaveURL(/\/owner\/settings\/business$/);
   await expect(page.getByRole('heading', { level: 1, name: '사업자 정보' })).toBeVisible();
 });

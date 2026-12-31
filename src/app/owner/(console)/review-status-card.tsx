@@ -24,7 +24,7 @@ const WHILE_REVIEWED_AGAIN = [
   { href: '/owner/schedule', label: '예약 현황' },
 ] as const;
 
-/** 반려면 사유와 [사업자 정보 고치고 다시 신청하기], 승인 대기면 기다리는 동안 입력할 설정 바로가기 */
+/** 반려면 사유와 [다시 신청하기], 승인 대기면 기다리는 동안 입력할 설정 바로가기 */
 export function ReviewStatusCard({ review }: { review: ShopReviewStatus }) {
   if (review.status === 'approved') return null;
 
@@ -47,7 +47,7 @@ export function ReviewStatusCard({ review }: { review: ShopReviewStatus }) {
             확인해요.
           </p>
           <Button asChild size="lg" className="self-start">
-            <Link href="/owner/settings/business">사업자 정보 고치고 다시 신청하기</Link>
+            <Link href="/owner/settings/business">다시 신청하기</Link>
           </Button>
         </CardContent>
       </Card>

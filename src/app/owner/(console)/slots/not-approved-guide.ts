@@ -12,10 +12,7 @@ type Guide = { description: string; action: { href: string; label: string } };
 const SETTINGS = { href: '/owner/settings', label: '매장 설정으로' };
 const DASHBOARD = { href: '/owner', label: '대시보드로' };
 /** 대시보드의 반려 안내와 같은 버튼 */
-const APPLY_AGAIN = {
-  href: '/owner/settings/business',
-  label: '사업자 정보 고치고 다시 신청하기',
-};
+const APPLY_AGAIN = { href: '/owner/settings/business', label: '다시 신청하기' };
 
 export function notApprovedGuide(
   review: Pick<ShopReviewStatus, 'status' | 'rejectionReason' | 'categoryBefore'>,

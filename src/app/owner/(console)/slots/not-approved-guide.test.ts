@@ -45,7 +45,7 @@ describe('입점 승인 전 매물 등록 화면의 안내', () => {
   it('반려되면 사유와 함께 원장님에게는 다시 신청하는 버튼을, 매니저·디자이너에게는 원장님이 할 일이라고 알린다', () => {
     expect(notApprovedGuide(rejected, 'owner')).toEqual({
       description: '입점 신청이 반려됐어요. 사유: 사진이 흐려요',
-      action: { href: '/owner/settings/business', label: '사업자 정보 고치고 다시 신청하기' },
+      action: { href: '/owner/settings/business', label: '다시 신청하기' },
     });
     for (const role of ['manager', 'designer'] as const) {
       expect(notApprovedGuide(rejected, role), role).toEqual({
