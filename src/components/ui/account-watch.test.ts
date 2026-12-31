@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { SIGNED_IN_USER_KEY, watchAccount } from './account-watch';
+import { SIGNED_IN_USER_KEY, signedInAs, watchAccount } from './account-watch';
 
 // 브라우저 하나에 탭 여러 개(#1012 49번). 탭끼리 저장소(localStorage)를 같이 쓰고, 한 탭이 값을 바꾸면 다른 탭에만 storage 알림이 간다.
 // 진짜 탭 두 개는 tests/e2e/two-tabs.spec.ts가 본다
@@ -46,6 +46,19 @@ describe('watchAccount (열어 둔 다른 탭에서 로그인이 바뀜)', () =>
     const [mine, other] = [openTab(), openTab()];
     watchAccount('user-a', true, mine);
     watchAccount('user-b', true, other);
+    expect(mine.location.reload).toHaveBeenCalled();
+    expect(other.location.reload).not.toHaveBeenCalled();
+  });
+
+  it('다른 탭에서 같은 사람이 고객·원장님 쪽을 바꾸면 이 탭을 새로 연다', () => {
+    const { openTab } = openBrowser();
+    const [mine, other] = [openTab(), openTab()];
+    watchAccount(signedInAs({ userId: 'user-a', mode: 'owner' }), true, mine);
+    watchAccount(signedInAs({ userId: 'user-a', mode: 'owner' }), true, other);
+    expect(mine.location.reload).not.toHaveBeenCalled();
+
+    // 로그인 화면의 [고객으로 계속하기]. 누른 탭은 보던 화면으로 그대로 옮겨 간다
+    watchAccount(signedInAs({ userId: 'user-a', mode: 'customer' }), true, other);
     expect(mine.location.reload).toHaveBeenCalled();
     expect(other.location.reload).not.toHaveBeenCalled();
   });
