@@ -1,9 +1,13 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
+
+import { PUSH_TOAST_MESSAGE } from '@/server/notifications/inbox-types';
 
 import {
   holderOf,
+  insertNotification,
   insertOwnSlots,
   releaseHoldsOf,
+  removeNotifications,
   removeOwnSlots,
   signInAs,
   withDb,
@@ -17,6 +21,7 @@ const ACCOUNT = 'designer-jisu';
 const SLOT = 'E2E 가입하고 예약할 매물';
 const NAME = 'E2E 새 손님';
 const PHONE = '010-0000-0033';
+const ALERT = { key: 'e2e_join_alert', title: 'E2E 가입 직후에 온 새 알림' };
 
 test.beforeEach(cleanUp);
 test.afterEach(cleanUp);
@@ -27,6 +32,7 @@ test('보던 매물의 [예약하기]에서 고객으로 가입하면 그 매물
   page,
   context,
   baseURL,
+  isMobile,
 }) => {
   await signInAs(context, ACCOUNT, baseURL!, { mode: 'owner' });
   const [slotId] = await insertOwnSlots('owner-g@seed.test', [{ name: SLOT }]);
@@ -78,16 +84,47 @@ test('보던 매물의 [예약하기]에서 고객으로 가입하면 그 매물
   await page.getByRole('button', { name: /원 결제하기$/ }).click({ trial: true });
   await expect(notice).toBeHidden();
 
-  // 닫지 않은 안내는 보던 매물로 돌아오면 다시 보이고, X를 누르면 사라진다
+  // 닫지 않은 안내는 보던 매물로 돌아오면 다시 보인다. PC는 위쪽 메뉴 바로 아래 가운데에 뜬다
   await page.goBack();
   await expect(notice).toBeVisible();
+  const usual = await placeOf(notice);
+  if (!isMobile) {
+    expect(usual.top).toBeGreaterThanOrEqual((await placeOf(page.locator('header'))).bottom);
+    expect(Math.abs(usual.center - page.viewportSize()!.width / 2)).toBeLessThan(10);
+  }
+
+  // 새 알림 안내(화면 위 가운데 5초, NOTI-06)가 같이 떠도 겹치지 않는다. 새 알림 안내가 사라지면 제자리로 돌아온다
+  await insertNotification(ACCOUNT, { ...ALERT, accountType: 'customer' });
+  await askForNewNotifications(page);
+  const alert = page.getByRole('status').filter({ hasText: ALERT.title });
+  await expect(alert).toBeVisible();
+  const [moved, shown] = await Promise.all([placeOf(notice), placeOf(alert.getByRole('link'))]);
+  expect(moved.top).toBeGreaterThanOrEqual(shown.bottom);
+  await expect(alert).toBeHidden();
+  expect(await placeOf(notice)).toEqual(usual);
+
+  // X를 누르면 사라진다
   await notice.getByRole('button', { name: '안내 닫기' }).click();
   await expect(notice).toBeHidden();
 });
 
+async function placeOf(target: Locator) {
+  const { x, y, width, height } = (await target.boundingBox())!;
+  return { top: y, bottom: y + height, center: x + width / 2 };
+}
+
+/** 서비스 워커가 이 계정의 푸시를 받았다고 알린 것처럼 해서, 1분을 기다리지 않고 화면이 새 알림을 묻게 한다 */
+async function askForNewNotifications(page: Page) {
+  const message = { type: PUSH_TOAST_MESSAGE, account: 'customer' };
+  await page.evaluate((data) => {
+    navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data }));
+  }, message);
+}
+
 /** 실패해서 다시 돌 때 남은 것이 겹치지 않게 앞뒤로 부른다. 지수는 시드에서 고객 계정이 없어서 있는 것은 모두 이 테스트가 만든 것이다 */
 async function cleanUp() {
   await releaseHoldsOf(ACCOUNT);
+  await removeNotifications(ALERT.key);
   await withDb(async (sql) => {
     // [예약하기]로 잡은 매물은 홀딩 기록(X-305)이 가리켜서 기록을 먼저 지운다
     await sql`

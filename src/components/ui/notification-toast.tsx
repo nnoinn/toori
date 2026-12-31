@@ -168,9 +168,11 @@ export function NotificationToaster({
 
   if (!shown) return null;
   return (
+    // data-notification-toast: 같은 자리(위 가운데)에 남는 안내가 이 안내가 떠 있는 동안 비킨다(고객의 가입 직후 동의 안내, AUTH-34)
     <div
       role="status"
       aria-live="polite"
+      data-notification-toast
       className="pointer-events-none fixed inset-x-0 top-[calc(0.75rem+env(safe-area-inset-top))] z-50 flex justify-center px-4"
     >
       <Link
