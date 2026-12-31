@@ -37,7 +37,11 @@ for (const { title, change, reason } of [
     await signInAs(context, OWNER, baseURL!);
     await page.goto('/owner/settings/shop');
     const description = page.getByLabel('고객에게 보여줄 샵 소개');
-    await description.fill(TYPED);
+    // 화면이 준비되기 전에 넣으면 저장된 소개가 뒤에 남는다. 글자 수가 바뀔 때까지 다시 넣는다
+    await expect(async () => {
+      await description.fill(TYPED);
+      await expect(page.getByText(`${TYPED.length} / 1000`)).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
 
     if (change === 'signed-out') await context.clearCookies();
     else await context.addCookies([{ name: 'account_mode', value: 'customer', url: baseURL! }]);
