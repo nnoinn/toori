@@ -18,7 +18,15 @@ import { INQUIRY_CATEGORY_LABELS, INQUIRY_STATUS_LABELS } from '@/server/inquiri
 
 import { caseStatusBadge } from '../../cases/format';
 import { AdminMissing } from '../../missing';
-import { INQUIRIES_PATH, inquiryHref, senderHref, senderKindLabel, senderLabel } from '../format';
+import { ACCOUNT_LABELS } from '../../users/format';
+import {
+  INQUIRIES_PATH,
+  inquiryHref,
+  missingPhotoText,
+  senderHref,
+  senderKindLabel,
+  senderLabel,
+} from '../format';
 import { selectAdminInquiryDetail } from '../queries';
 import { AnswerForm } from './answer-form';
 
@@ -55,6 +63,7 @@ async function Detail({ params }: { params: Params }) {
     path: inquiryHref(inquiryId),
   });
   const photos = await inquiryPhotoUrls(detail.photoPaths);
+  const missingPhotos = missingPhotoText(detail.photoPaths.length, photos.length);
   const open = detail.status === 'open';
 
   return (
@@ -73,6 +82,11 @@ async function Detail({ params }: { params: Params }) {
               <Link href={senderHref(detail.sender)} className="hover:underline">
                 {senderLabel(detail.sender)}
               </Link>
+              {detail.senderWithdrawn ? (
+                <Badge variant="destructive" className="ml-2">
+                  {ACCOUNT_LABELS.withdrawn}
+                </Badge>
+              ) : null}
             </Field>
             <Field label="받은 시각">{formatKstDateTime(detail.createdAt)}</Field>
             <Field label="관련 예약">
@@ -98,25 +112,22 @@ async function Detail({ params }: { params: Params }) {
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <p className="text-sm break-all whitespace-pre-wrap">{detail.body}</p>
-          {detail.photoPaths.length > 0 ? (
+          {photos.length > 0 ? (
             <div className="flex flex-wrap gap-2 text-sm">
-              {photos.length > 0 ? (
-                photos.map((photo, index) => (
-                  <a
-                    key={photo.url}
-                    href={photo.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="rounded-full px-3 py-1 ring-1 ring-foreground/10 hover:bg-muted"
-                  >
-                    사진 {index + 1} 열기
-                  </a>
-                ))
-              ) : (
-                <p className="text-muted-foreground">사진을 불러오지 못했어요</p>
-              )}
+              {photos.map((photo, index) => (
+                <a
+                  key={photo.url}
+                  href={photo.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-full px-3 py-1 ring-1 ring-foreground/10 hover:bg-muted"
+                >
+                  사진 {index + 1} 열기
+                </a>
+              ))}
             </div>
           ) : null}
+          {missingPhotos ? <p className="text-sm text-muted-foreground">{missingPhotos}</p> : null}
         </CardContent>
       </Card>
 
@@ -126,7 +137,7 @@ async function Detail({ params }: { params: Params }) {
         </CardHeader>
         <CardContent>
           {open ? (
-            <AnswerForm inquiryId={detail.id} />
+            <AnswerForm inquiryId={detail.id} senderWithdrawn={detail.senderWithdrawn} />
           ) : (
             <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-2 text-sm">
               <Field label="답변">

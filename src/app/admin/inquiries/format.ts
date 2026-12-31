@@ -148,6 +148,13 @@ export function senderLabel(sender: InquirySenderRef): string {
   return name?.trim() ? name : '(이름 없음)';
 }
 
+/** 붙은 사진 가운데 열지 못한 사진이 있으면 그 안내, 모두 열리면 null. 못 연 사진이 말없이 빠지지 않게 한다 */
+export function missingPhotoText(attached: number, opened: number): string | null {
+  if (opened >= attached) return null;
+  if (opened === 0) return '사진을 불러오지 못했어요';
+  return `사진 ${attached}장 중 ${attached - opened}장을 불러오지 못했어요`;
+}
+
 /** 보낸 계정의 운영자 화면 */
 export function senderHref(sender: InquirySenderRef): string {
   return sender.kind === 'customer'

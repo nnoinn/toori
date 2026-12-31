@@ -435,6 +435,32 @@ describeDb('운영자 문의 화면 (실제 DB)', () => {
     });
   });
 
+  it('상세는 보낸 계정이 탈퇴했는지 알려 준다. 고객과 원장님을 따로 본다', async () => {
+    await withRollback(async (tx) => {
+      const { ids } = await seed(tx);
+      const withdrawn = async () => [
+        (await selectAdminInquiryDetail(tx, ids.first))?.senderWithdrawn,
+        (await selectAdminInquiryDetail(tx, ids.second))?.senderWithdrawn,
+      ];
+      expect(await withdrawn()).toEqual([false, false]);
+
+      const [sent] = await tx
+        .select({ customerId: inquiries.customerId })
+        .from(inquiries)
+        .where(eq(inquiries.id, ids.first));
+      const withdrawnAt = kst('2026-12-04T10:00:00');
+      await tx.update(customers).set({ withdrawnAt }).where(eq(customers.id, sent.customerId!));
+      expect(await withdrawn()).toEqual([true, false]);
+
+      const [asked] = await tx
+        .select({ ownerId: inquiries.ownerId })
+        .from(inquiries)
+        .where(eq(inquiries.id, ids.second));
+      await tx.update(owners).set({ withdrawnAt }).where(eq(owners.id, asked.ownerId!));
+      expect(await withdrawn()).toEqual([true, true]);
+    });
+  });
+
   it('답변은 한 번만 남고(두 번째는 false), 첫 화면 카드는 답변 대기 수와 가장 오래된 문의 시각', async () => {
     await withRollback(async (tx) => {
       const { adminUserId, ids } = await seed(tx);
