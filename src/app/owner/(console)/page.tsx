@@ -14,6 +14,7 @@ import { readShopReviewStatus } from '@/server/shops/review-store';
 
 import { JoinedNotice } from '../join/joined-notice';
 import { startOfKstDay } from '@/lib/time';
+import { isReviewedAgain } from './category-review-text';
 import { toDashboardSort } from './dashboard/dashboard';
 import {
   selectDashboardSlots,
@@ -92,8 +93,16 @@ async function OwnerHomeContent({ searchParams }: { searchParams: SearchParams }
         ) : (
           <Card>
             <EmptyState
-              title="아직 입점 승인 전인 샵이에요"
-              description="원장님의 입점 신청이 승인되면 매물과 예약을 볼 수 있어요"
+              title={
+                isReviewedAgain(review)
+                  ? '입점 심사를 다시 받고 있는 샵이에요'
+                  : '아직 입점 승인 전인 샵이에요'
+              }
+              description={
+                isReviewedAgain(review)
+                  ? '원장님이 업종을 바꿨어요. 승인되면 매물을 다시 올릴 수 있고, 지난 예약은 예약 현황에서 볼 수 있어요'
+                  : '원장님의 입점 신청이 승인되면 매물과 예약을 볼 수 있어요'
+              }
             />
           </Card>
         )}

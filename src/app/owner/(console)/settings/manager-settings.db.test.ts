@@ -21,6 +21,8 @@ import { saveShopImage, saveShopLinks } from './images/actions';
 import { readMenuPhoto, saveMenu, setMenuHidden } from './menu/actions';
 import { savePayoutAccount } from './payout/actions';
 import { saveShopProfile } from './shop/actions';
+import { toShopProfileInput } from './shop/shop-info-changes';
+import { selectShopProfile } from './shop/shop-profile-store';
 import { toHoursRows } from './shop/shop-profile';
 
 vi.mock('@/db', async () => (await import('../../../../../tests/flows/fakes')).fakeDb);
@@ -44,6 +46,9 @@ vi.mock('next/cache', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/cache')>()),
   refresh: () => {},
 }));
+
+// 업종을 바꾸면 예약하는 입점 심사는 settings/shop/actions.db.test.ts가 본다
+vi.mock('@/server/shops/ai-review', () => ({ scheduleShopReview: () => {} }));
 
 /** 메뉴판 사진 읽기에 넘어간 원장님 id. 진짜 AI는 부르지 않는다 */
 const photoReads = vi.hoisted(() => [] as string[]);
@@ -135,6 +140,13 @@ const menuInput = (designerId: string) => ({
   designer: { kind: 'pick' as const, id: designerId },
 });
 
+/** 지금 샵 정보를 화면에 연 때의 값으로 */
+const openedOf = async (tx: TestTx, shopId: string) => {
+  const profile = await selectShopProfile(tx, shopId);
+  if (!profile) throw new Error('샵이 없다');
+  return toShopProfileInput(profile);
+};
+
 /** 그 샵의 메뉴(이름과 숨긴 시각) */
 const menusOf = (tx: TestTx, shopId: string) =>
   tx
@@ -163,7 +175,8 @@ describeDb('매니저의 매장 설정 (S-415, 실제 DB)', () => {
       const path = `${shopId}/${crypto.randomUUID()}.jpg`;
       signIn(await addStaff(tx, shopId, { isManager: true, designerId: null }), 'owner');
 
-      expect(await saveShopProfile(shopId, PROFILE)).toMatchObject({ ok: true });
+      const opened = await openedOf(tx, shopId);
+      expect(await saveShopProfile(shopId, PROFILE, { opened })).toMatchObject({ ok: true });
       expect(await saveShopLinks(shopId, { instagramUrl: INSTAGRAM })).toEqual({ ok: true });
       expect(await saveShopImage(shopId, { kind: 'style', path, menuId: null })).toEqual({
         ok: true,
@@ -225,7 +238,7 @@ describeDb('매니저의 매장 설정 (S-415, 실제 DB)', () => {
         await saveShopProfile(
           shopId,
           { ...PROFILE, category: 'nail_lash' },
-          { confirmCategoryChange: true },
+          { opened: await openedOf(tx, shopId), confirmCategoryChange: true },
         ),
       ).toMatchObject({ error: { code: 'OWNER_ONLY' } });
       expect(
@@ -242,25 +255,119 @@ describeDb('매니저의 매장 설정 (S-415, 실제 DB)', () => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const { shopId } = shop;
       const managerId = await addStaff(tx, shopId, { isManager: true, designerId: null });
+      const opened = await openedOf(tx, shopId);
       geocoding.meanwhile = async () => {
         signIn(shop.createdBy, 'owner');
         const nail = { ...PROFILE, category: 'nail_lash' };
-        expect(await saveShopProfile(shopId, nail, { confirmCategoryChange: true })).toMatchObject({
+        expect(
+          await saveShopProfile(shopId, nail, { opened, confirmCategoryChange: true }),
+        ).toMatchObject({
           ok: true,
           data: { resetMenus: 1 },
         });
       };
 
       signIn(managerId, 'owner');
-      expect(await saveShopProfile(shopId, { ...PROFILE, roadAddress: NEW_ADDRESS })).toMatchObject(
-        { ok: true },
-      );
+      expect(
+        await saveShopProfile(shopId, { ...PROFILE, roadAddress: NEW_ADDRESS }, { opened }),
+      ).toMatchObject({ ok: true });
       expect(
         await tx
           .select({ category: shops.category, roadAddress: shops.roadAddress })
           .from(shops)
           .where(eq(shops.id, shopId)),
       ).toEqual([{ category: 'nail_lash', roadAddress: NEW_ADDRESS }]);
+    });
+  });
+
+  it('원장님과 매니저가 서로 다른 칸을 바꾸면 둘 다 남고, 같은 칸을 바꾸면 늦은 쪽은 하나도 저장되지 않는다 (MEMBER-25)', async () => {
+    await withRollback(async (tx) => {
+      flow.db = tx;
+      flow.now = NOW;
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { shopId } = shop;
+      const managerId = await addStaff(tx, shopId, { isManager: true, designerId: null });
+      signIn(shop.createdBy, 'owner');
+      expect(
+        await saveShopProfile(shopId, PROFILE, { opened: await openedOf(tx, shopId) }),
+      ).toMatchObject({ ok: true });
+
+      // 둘이 같은 값을 보고 화면을 연다. 원장님은 전화번호, 매니저는 소개를 바꾼다
+      const opened = await openedOf(tx, shopId);
+      const phone = '031-777-7777';
+      expect(await saveShopProfile(shopId, { ...opened, phone }, { opened })).toMatchObject({
+        ok: true,
+      });
+      signIn(managerId, 'owner');
+      const description = '둘이 같이 고친 소개';
+      expect(await saveShopProfile(shopId, { ...opened, description }, { opened })).toMatchObject({
+        ok: true,
+        data: { saved: { phone, description } },
+      });
+      expect(await openedOf(tx, shopId)).toEqual({ ...opened, phone, description });
+
+      // 같은 전화번호 칸을 다르게 바꾸면 같이 보낸 샵 이름도 저장되지 않는다
+      const late = { ...opened, name: '늦은 이름', phone: '031-888-8888' };
+      expect(await saveShopProfile(shopId, late, { opened })).toMatchObject({
+        ok: false,
+        error: { code: 'EDITED_BY_OTHER', conflicts: ['phone'], latest: { phone, description } },
+      });
+      expect(await openedOf(tx, shopId)).toEqual({ ...opened, phone, description });
+
+      // 저장됐는데 답을 받지 못해 똑같이 다시 누르면 막지 않는다(ERR-05)
+      expect(await saveShopProfile(shopId, { ...opened, phone }, { opened })).toMatchObject({
+        ok: true,
+      });
+    });
+  });
+
+  it('업종을 거의 동시에 두 번 저장해도 새 업종에서 메뉴를 또 초기화하지 않는다', async () => {
+    await withRollback(async (tx) => {
+      flow.db = tx;
+      flow.now = NOW;
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { shopId } = shop;
+      signIn(shop.createdBy, 'owner');
+      const opened = await openedOf(tx, shopId);
+      const nail = { ...PROFILE, category: 'nail_lash' };
+      const options = { opened, confirmCategoryChange: true };
+      geocoding.meanwhile = async () => {
+        expect(await saveShopProfile(shopId, nail, options)).toMatchObject({
+          ok: true,
+          data: { resetMenus: 1 },
+        });
+        // 먼저 온 저장이 끝나자마자 새 업종의 메뉴를 올렸다
+        await tx.insert(menus).values({
+          shopId,
+          serviceType: 'gel_nail',
+          name: '새로 올린 젤네일',
+          listPrice: 30_000,
+          durationMinutes: 60,
+          sortOrder: 1,
+        });
+      };
+      expect(
+        await saveShopProfile(shopId, { ...nail, roadAddress: NEW_ADDRESS }, options),
+      ).toMatchObject({ ok: true, data: { resetMenus: 0, saved: { category: 'nail_lash' } } });
+      const added = (await menusOf(tx, shopId)).find((menu) => menu.name === '새로 올린 젤네일');
+      expect(added).toMatchObject({ hiddenAt: null });
+    });
+  });
+
+  it('주소를 좌표로 바꾸는 사이 다른 사람이 주소를 바꾸면 저장할 때 다시 보고 막는다 (MEMBER-25)', async () => {
+    await withRollback(async (tx) => {
+      flow.db = tx;
+      flow.now = NOW;
+      const { shopId } = await createTestShop(tx, { status: 'approved' });
+      signIn(await addStaff(tx, shopId, { isManager: true, designerId: null }), 'owner');
+      const opened = await openedOf(tx, shopId);
+      geocoding.meanwhile = async () => {
+        await tx.update(shops).set({ addressDetail: '원장님 5층' }).where(eq(shops.id, shopId));
+      };
+      expect(
+        await saveShopProfile(shopId, { ...PROFILE, roadAddress: NEW_ADDRESS }, { opened }),
+      ).toMatchObject({ ok: false, error: { code: 'EDITED_BY_OTHER', conflicts: ['address'] } });
+      expect(await openedOf(tx, shopId)).toEqual({ ...opened, addressDetail: '원장님 5층' });
     });
   });
 
@@ -283,7 +390,7 @@ describeDb('매니저의 매장 설정 (S-415, 실제 DB)', () => {
         signIn(userId, 'owner');
         const path = `${shopId}/${crypto.randomUUID()}.jpg`;
         const blocked = { ok: false, error: { code } };
-        expect(await saveShopProfile(shopId, PROFILE)).toMatchObject(blocked);
+        expect(await saveShopProfile(shopId, PROFILE, { opened: PROFILE })).toMatchObject(blocked);
         expect(await saveShopLinks(shopId, { instagramUrl: INSTAGRAM })).toMatchObject(blocked);
         expect(await saveShopImage(shopId, { kind: 'style', path, menuId: null })).toMatchObject(
           blocked,

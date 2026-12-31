@@ -16,6 +16,7 @@ import { SHOP_STATUS_LABELS } from '@/server/shops/status';
 import { getShopReviewStatus } from '@/server/shops/review';
 import { getLastWindowSettings } from '@/server/slot-windows/actions';
 
+import { isReviewedAgain } from '../../category-review-text';
 import { OwnerPage } from '../../owner-page';
 import type { DesignerPick } from '../designer-filter';
 import { NO_MENUS } from '../no-menus';
@@ -68,7 +69,9 @@ async function SlotCreateContent({ searchParams }: { searchParams: SearchParams 
           description={
             review.data.status === 'rejected'
               ? `입점 신청이 반려됐어요. 사유: ${review.data.rejectionReason ?? '-'}`
-              : `지금은 ${SHOP_STATUS_LABELS[review.data.status]} 상태예요. 기다리는 동안 샵 정보와 메뉴를 먼저 등록해 주세요.`
+              : isReviewedAgain(review.data)
+                ? '업종을 바꿔서 입점 심사를 다시 받고 있어요. 기다리는 동안 새 업종의 메뉴를 먼저 등록해 주세요.'
+                : `지금은 ${SHOP_STATUS_LABELS[review.data.status]} 상태예요. 기다리는 동안 샵 정보와 메뉴를 먼저 등록해 주세요.`
           }
           action={
             // 매장 설정은 원장님·매니저만 연다(S-415)
