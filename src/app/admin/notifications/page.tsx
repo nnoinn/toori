@@ -23,6 +23,7 @@ import {
   RECIPIENT_ACCOUNT_LABELS,
   toNotificationIssueTab,
 } from './format';
+import { NotificationHeader } from './notification-header';
 import {
   countNotificationIssues,
   type NotificationIssueRow,
@@ -30,7 +31,7 @@ import {
 } from './queries';
 import { ResendAction } from './resend-action';
 
-export const metadata: Metadata = { title: '알림 확인' };
+export const metadata: Metadata = { title: '알림 목록' };
 
 type SearchParams = Promise<{ tab?: SearchValue; page?: SearchValue }>;
 
@@ -44,19 +45,16 @@ const TAB_DESCRIPTIONS: Record<NotificationIssueTab, string> = {
     '보낼 때 그 계정에 푸시 알림을 켠 기기가 없어서 알림함에만 남은 알림이에요. 그 뒤에 기기를 켰으면 다시 보낼 수 있어요.',
 };
 
-// 알림 확인 (#373 ⑤). 주소: /admin/notifications?tab=failed|no_device&page=
+// 알림 목록 (#373 ⑤). '알림' 메뉴의 둘째 탭(#1075 ⑥). 주소: /admin/notifications?tab=failed|no_device&page=
 // 알림함 기간(최근 90일) 안에 보내지 못한 알림과 받을 기기가 없던 알림을 최신 순으로 20줄씩 보여 준다.
 // [다시 보내기]는 지금 그 계정의 푸시 알림 기기로 푸시를 한 번 더 보낸다(사유 필수, 운영자 처리 기록)
 export default function AdminNotificationsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <main className="flex flex-1 flex-col gap-6 p-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold">알림 확인</h1>
-        <p className="text-sm text-muted-foreground">
-          최근 {NOTIFICATION_INBOX_DAYS}일 동안 푸시 알림이 가지 않은 알림이에요. 모든 알림은 받는
-          계정의 알림함에 남아 있고, 여기서는 푸시만 다시 보내요.
-        </p>
-      </div>
+      <NotificationHeader section="list">
+        최근 {NOTIFICATION_INBOX_DAYS}일 동안 푸시 알림이 가지 않은 알림이에요. 모든 알림은 받는
+        계정의 알림함에 남아 있고, 여기서는 푸시만 다시 보내요.
+      </NotificationHeader>
       <Suspense fallback={<ListSkeleton />}>
         <Issues searchParams={searchParams} />
       </Suspense>

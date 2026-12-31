@@ -17,19 +17,22 @@ import { SHOP_CATEGORIES, type ShopCategory } from '@/server/policy/catalog';
 import { previewTargetNotification, sendTargetNotification } from '@/server/target-notify/admin';
 import { TARGET_NOTIFY_ERRORS } from '@/server/target-notify/errors';
 import {
+  checkTargetNotifyInput,
   TARGET_AUDIENCE_LABELS,
   TARGET_KIND_LABELS,
   type TargetAudience,
   type TargetKind,
+  type TargetNotifyInput,
   targetCategoryText,
   targetNotifyMessage,
   targetRegionText,
 } from '@/server/target-notify/rules';
 
-import { sentSummaryText, targetNotifyHref } from './format';
+import { recountText, sendBlockedText, sentSummaryText, targetNotifyHref } from './format';
 import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
 import { Chip, KindPicker, MessageFields, MessagePreview, SEND_FAILED } from './notify-fields';
-import type { RegionOption } from './queries';
+import { RegionPicker } from './region-picker';
+import type { RegionOption } from './region-search';
 import { type SendTicket, sendTicketFor } from './send-ticket';
 
 type Account = { audience: TargetAudience; id: string; label: string };
@@ -40,8 +43,12 @@ function toggle<T>(list: readonly T[], value: T): T[] {
   return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 }
 
-// 알림 보내기 (A-109). 받을 계정 종류·종류·지역·업종(원장님만)을 고르고 [받을 사람 확인]으로 수를 본 뒤,
-// 확인 창에서 [보내기]를 누르면 보낸다. 조건을 바꾸면 수를 다시 확인해야 한다.
+/** 확인 창에 보여 준 알림과 받을 사람 수. [보내기]는 이 값을 그대로 보낸다 */
+type Ready = { notice: TargetNotifyInput; count: number };
+
+// 알림 보내기 (A-109). 받을 계정 종류·종류·지역·업종(원장님만)을 고르고 내용을 적은 뒤 [보내기]를 누르면,
+// 적은 것을 검사하고 받을 사람을 세어 확인 창에서 "○○명에게 보낼까요?"라고 한 번 더 묻는다(#1075 ⑥, NOTI-20).
+// 그사이 받을 사람 수가 바뀌었으면 보내지 않고 새 수로 다시 묻는다.
 // account가 있으면 그 한 사람에게 보낸다(회원 상세·샵 상세의 [알림 보내기]에서 연다). 그때는 지역·업종을 고르지 않는다.
 export function TargetNotifyForm({
   regions,
@@ -58,7 +65,7 @@ export function TargetNotifyForm({
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [url, setUrl] = useState('');
-  const [preview, setPreview] = useState<{ count: number; quietHours: boolean } | null>(null);
+  const [ready, setReady] = useState<Ready | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -79,10 +86,9 @@ export function TargetNotifyForm({
     url: url.trim() || null,
   });
 
-  /** 받을 사람 조건이 바뀌면 확인한 수를 지운다 */
+  /** 받을 사람 조건이 바뀌면 앞의 안내를 지운다 */
   function changeFilter(change: () => void) {
     change();
-    setPreview(null);
     setError(null);
     setDone(null);
   }
@@ -96,14 +102,35 @@ export function TargetNotifyForm({
     });
   }
 
-  function check() {
+  /**
+   * 받을 사람을 세어 확인 창을 연다. 보낼 수 없으면 창 대신 까닭을 보여 준다. recounted는 창을 연 사이에 수가 바뀌어 다시 셀 때다.
+   * 연결이 끊기면 부르는 쪽이 잡는다
+   */
+  async function countAndAsk(notice: TargetNotifyInput, recounted: boolean) {
+    const result = await previewTargetNotification(notice);
+    const blocked = result.ok ? sendBlockedText(result.data) : result.error.message;
+    if (!result.ok || blocked !== null) {
+      setConfirming(false);
+      setError(blocked);
+      return;
+    }
+    const { count } = result.data;
+    setReady({ notice, count });
+    setConfirming(true);
+    setError(recounted ? recountText(count) : null);
+  }
+
+  function ask() {
     setError(null);
     setDone(null);
+    const checked = checkTargetNotifyInput({ ...filter, title, body, url });
+    if (!checked.ok) {
+      setError(TARGET_NOTIFY_ERRORS[checked.code]);
+      return;
+    }
     startTransition(async () => {
       try {
-        const result = await previewTargetNotification(filter);
-        if (result.ok) setPreview(result.data);
-        else setError(result.error.message);
+        await countAndAsk(checked.data, false);
       } catch {
         setError(SEND_FAILED);
       }
@@ -111,40 +138,37 @@ export function TargetNotifyForm({
   }
 
   function send() {
-    if (!preview) return;
+    if (!ready) return;
+    const { notice, count } = ready;
     setError(null);
-    const notice = { ...filter, title, body, url };
     ticket.current = sendTicketFor(ticket.current, notice);
     const { sendId } = ticket.current;
     startTransition(async () => {
+      // 답을 받기 전에 끊기면 보냈는지 알 수 없다. 창을 그대로 둬서 같은 번호로 다시 보낼 수 있게 한다(OPS-34·39)
+      let lost = RESULT_UNKNOWN_MESSAGE;
       try {
-        const result = await sendTargetNotification({
-          ...notice,
-          expectedCount: preview.count,
-          sendId,
-        });
-        setConfirming(false);
+        const result = await sendTargetNotification({ ...notice, expectedCount: count, sendId });
         if (result.ok) {
           ticket.current = null;
+          setConfirming(false);
           setDone(sentSummaryText(result.data));
           setTitle('');
           setBody('');
           setUrl('');
-          setPreview(null);
           await refresh();
+        } else if (result.error.code === 'COUNT_CHANGED') {
+          // 보내지 않은 것이 확실하다
+          lost = SEND_FAILED;
+          await countAndAsk(notice, true);
         } else {
+          setConfirming(false);
           setError(result.error.message);
-          if (result.error.code === 'COUNT_CHANGED') setPreview(null);
         }
       } catch {
-        setConfirming(false);
-        setError(RESULT_UNKNOWN_MESSAGE);
+        setError(lost);
       }
     });
   }
-
-  const canSend = preview !== null && preview.count > 0 && !preview.quietHours && !pending;
-  const regionOptions = regions[audience];
 
   return (
     <Card>
@@ -181,34 +205,13 @@ export function TargetNotifyForm({
         />
 
         {account ? null : (
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 text-sm font-medium">
-              지역 {audience === 'customer' ? '(관심 동네)' : '(샵 지역)'}
-            </legend>
-            {regionOptions.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {regionOptions.map((region) => (
-                  <Chip
-                    key={region.code}
-                    pressed={regionCodes.includes(region.code)}
-                    onClick={() =>
-                      changeFilter(() => setRegionCodes(toggle(regionCodes, region.code)))
-                    }
-                  >
-                    {region.name} {region.count.toLocaleString('ko-KR')}명
-                  </Chip>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">고를 수 있는 지역이 없어요.</p>
-            )}
-            <p className="text-xs text-muted-foreground">
-              고르지 않으면 모든 지역이에요.
-              {audience === 'customer'
-                ? ' 고르면 관심 동네가 없는 고객은 받지 않아요.'
-                : ' 입점 승인된 샵의 원장님만 받아요.'}
-            </p>
-          </fieldset>
+          <RegionPicker
+            key={audience}
+            audience={audience}
+            options={regions[audience]}
+            chosen={regionCodes}
+            onToggle={(code) => changeFilter(() => setRegionCodes(toggle(regionCodes, code)))}
+          />
         )}
 
         {account || audience === 'customer' ? null : (
@@ -238,32 +241,18 @@ export function TargetNotifyForm({
             setTitle(next.title);
             setBody(next.body);
             setUrl(next.url);
+            setError(null);
           }}
         />
         <MessagePreview message={message} />
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Button variant="outline" onClick={check} disabled={pending}>
-            받을 사람 확인
-          </Button>
-          <Button onClick={() => setConfirming(true)} disabled={!canSend}>
+        <div>
+          <Button onClick={ask} disabled={pending}>
             보내기
           </Button>
-          {preview ? (
-            <p role="status" className="text-sm">
-              받을 사람{' '}
-              <span className="font-medium">{preview.count.toLocaleString('ko-KR')}명</span>
-              {preview.count === 0
-                ? ` · ${TARGET_NOTIFY_ERRORS.NO_RECIPIENTS}`
-                : preview.quietHours
-                  ? ` · ${TARGET_NOTIFY_ERRORS.QUIET_HOURS}`
-                  : null}
-            </p>
-          ) : (
-            <p className="text-sm text-muted-foreground">받을 사람 수를 확인해야 보낼 수 있어요.</p>
-          )}
         </div>
-        {error ? (
+        {/* 창이 열려 있으면 창 안에 보여 준다. 창을 닫아도 안내는 여기에 남는다 */}
+        {error && !confirming ? (
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
@@ -278,32 +267,18 @@ export function TargetNotifyForm({
       <Dialog open={confirming} onOpenChange={(next) => (pending ? null : setConfirming(next))}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>
-              {preview?.count.toLocaleString('ko-KR')}명에게 알림을 보낼까요?
-            </DialogTitle>
+            <DialogTitle>{ready?.count.toLocaleString('ko-KR')}명에게 알림을 보낼까요?</DialogTitle>
             <DialogDescription>
               보낸 알림은 거둘 수 없어요. 알림함에 들어가고, 푸시 알림을 켜 둔 기기에는 푸시로도
               가요.
             </DialogDescription>
           </DialogHeader>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-muted-foreground">받는 사람</dt>
-            <dd>
-              {account
-                ? `${TARGET_AUDIENCE_LABELS[account.audience]} ${account.label}`
-                : [
-                    TARGET_AUDIENCE_LABELS[audience],
-                    targetRegionText(filter.regionCodes),
-                    ...(audience === 'owner' ? [targetCategoryText(categories)] : []),
-                  ].join(', ')}
-            </dd>
-            <dt className="text-muted-foreground">종류</dt>
-            <dd>{TARGET_KIND_LABELS[kind]}</dd>
-            <dt className="text-muted-foreground">제목</dt>
-            <dd>{message.title}</dd>
-            <dt className="text-muted-foreground">누르면</dt>
-            <dd>{message.url}</dd>
-          </dl>
+          {ready ? <ReadySummary notice={ready.notice} account={account} /> : null}
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setConfirming(false)} disabled={pending}>
               닫기
@@ -315,5 +290,29 @@ export function TargetNotifyForm({
         </DialogContent>
       </Dialog>
     </Card>
+  );
+}
+
+/** 확인 창의 내용. 세는 사이에 화면에서 고친 값이 아니라, 정말로 보낼 알림을 보여 준다 */
+function ReadySummary({ notice, account }: { notice: TargetNotifyInput; account: Account | null }) {
+  const message = targetNotifyMessage(notice);
+  const who = account
+    ? `${TARGET_AUDIENCE_LABELS[account.audience]} ${account.label}`
+    : [
+        TARGET_AUDIENCE_LABELS[notice.audience],
+        targetRegionText(notice.regionCodes),
+        ...(notice.audience === 'owner' ? [targetCategoryText(notice.categories)] : []),
+      ].join(', ');
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+      <dt className="text-muted-foreground">받는 사람</dt>
+      <dd>{who}</dd>
+      <dt className="text-muted-foreground">종류</dt>
+      <dd>{TARGET_KIND_LABELS[notice.kind]}</dd>
+      <dt className="text-muted-foreground">제목</dt>
+      <dd>{message.title}</dd>
+      <dt className="text-muted-foreground">누르면</dt>
+      <dd>{message.url}</dd>
+    </dl>
   );
 }

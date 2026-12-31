@@ -128,6 +128,12 @@ async function insertSamples(sql: postgres.TransactionSql, seed: Seed) {
     values (${upcoming.customer_id}, 'booking_payment', '예약 시간을 바꾸고 싶은데 어떻게 하나요?',
       ${upcoming.id}, now() - interval '2 hours')`;
 
+  // 알림을 보낼 지역(안산시 상록구·단원구). 관심 동네를 고른 고객이 있는 지역만 고를 수 있다
+  await sql`
+    insert into interest_areas (customer_id, sigungu_code)
+    values (${upcoming.customer_id}, '41271'), (${upcoming.customer_id}, '41273')
+    on conflict do nothing`;
+
   // 정리되지 않은 결제와 금액 확인이 필요한 환불
   await sql`
     insert into orders (payment_id, slot_id, customer_id, sale_price, amount, refund_policy_version,

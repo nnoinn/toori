@@ -1,4 +1,5 @@
-// 운영자 알림 확인 화면(#373 ⑤)의 주소와 문구. 화면('use client' 포함)이 쓴다.
+// 운영자 '알림' 메뉴의 탭(#1075 ⑥)과 알림 목록 화면(#373 ⑤)의 주소와 문구. 화면('use client' 포함)이 쓴다.
+// 두 화면의 주소는 합치기 전 그대로 둔다. 회원·샵 상세와 운영자 기록의 링크가 계속 열린다
 
 import {
   isQueuedMark,
@@ -7,8 +8,27 @@ import {
   TOO_LATE_PUSH_ERROR,
 } from '@/server/notifications/push-sending';
 
-/** 알림 확인 주소. 쪽은 ?tab=failed|no_device&page= */
+import { targetNotifyHref } from '../notify/format';
+import type { SectionTab } from '../section-tabs';
+
+/** 화면 제목. 왼쪽 메뉴(admin-nav.tsx)와 같은 이름이다 */
+export const NOTIFICATIONS_TITLE = '알림';
+
+/** 알림 목록 주소. 쪽은 ?tab=failed|no_device&page= */
 export const NOTIFICATION_ISSUES_PATH = '/admin/notifications';
+
+/** '알림' 메뉴의 탭: 보내기 / 목록 */
+export type NotificationSection = 'send' | 'list';
+
+/** 탭 순서와 주소. 목록 탭에는 보내지 못한 알림 수를 적는다(아직 읽는 중이면 null) */
+export function notificationSections(
+  failedCount: number | null,
+): SectionTab<NotificationSection>[] {
+  return [
+    { key: 'send', href: targetNotifyHref(), label: '보내기' },
+    { key: 'list', href: NOTIFICATION_ISSUES_PATH, label: '목록', count: failedCount },
+  ];
+}
 
 /** 목록 종류: 푸시 알림을 보냈는데 한 기기도 받지 못함 / 받을 기기가 없어서 알림함에만 남음 */
 export const NOTIFICATION_ISSUE_TABS = ['failed', 'no_device'] as const;

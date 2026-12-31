@@ -78,7 +78,7 @@ export async function sendToDevices(
  * 켜 둔 기기가 없어도 기록은 늘 남기고 no_device로 둔다(알림함에 쌓이고 화면 안내로 보인다, NOTI-05).
  * 보내기 전에 dedupe_key로 자리를 잡아서 동시에 불러도 한 줄만 남고 한 번만 간다. 먼저 failed와
  * 보내는 중 표시로 적고, 한 기기라도 받으면 sent로 바꾼다. 보내다 서버가 멈춰도 sent로 남지 않는다(#1023 서-12).
- * 실패해도 다시 보내지 않는다(운영자가 알림 확인 화면에서 다시 보낼 수 있다, #373 ⑤)
+ * 실패해도 다시 보내지 않는다(운영자가 알림 목록 화면에서 다시 보낼 수 있다, #373 ⑤)
  */
 export async function notify(db: Db, input: NewNotification): Promise<void> {
   const { userId, accountType, event, dedupeKey, title, body, url, itemIds, expiresAt } = input;

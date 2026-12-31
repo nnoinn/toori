@@ -47,6 +47,8 @@ export const LOGO = '로고';
 export const MY_NAME = '내 이름';
 export const CHECK_BOX = '체크 칸';
 export const CHECK_ALL = '맨 위 체크 칸';
+/** [보내기]는 위쪽 탭 이름이기도 해서 버튼만 가리킨다 */
+export const SEND_BUTTON = '[보내기] 버튼';
 
 export type ManualSection = {
   /** 목차에서 누르면 가는 자리(#id). 영어 소문자와 하이픈 */
@@ -723,7 +725,7 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
     sections: [
       {
         id: 'notifications',
-        title: '알림 확인',
+        title: '알림 목록',
         href: '/admin/notifications',
         when: '"알림을 못 받았어요"라는 문의가 왔을 때 써요.',
         screens: [
@@ -731,6 +733,10 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
             shot: 'notifications',
             height: 340,
             steps: [
+              {
+                at: '목록',
+                text: '왼쪽 메뉴 [알림]에서 [목록] 탭을 눌러요. 빨간 숫자는 푸시를 보내지 못한 알림 수예요.',
+              },
               {
                 at: '다시 보내기',
                 text: '받는 사람이 푸시 알림을 켰으면 [다시 보내기]를 눌러요. 때가 지난 예약 리마인드는 다시 보내지지 않아요.',
@@ -763,15 +769,19 @@ export const MANUAL_GROUPS: readonly ManualGroup[] = [
                 text: '[정보성]인지 [광고성]인지 골라요. 할인이나 이벤트 안내는 [광고성]이에요.',
               },
               {
-                at: '받을 사람 확인',
-                text: '지역과 업종을 고르고 [받을 사람 확인]으로 몇 명인지 봐요.',
+                at: '지역 검색',
+                text: '칸을 누르면 모든 지역이 나와요. 이름을 적어 찾을 수도 있고, 여러 곳을 골라도 돼요. 고른 지역은 아래에 모여요. 원장님은 업종도 고를 수 있어요.',
               },
-              { at: '보내기', text: '[보내기]를 누르면 확인 창이 떠요. 내용을 다시 보고 보내요.' },
+              {
+                at: SEND_BUTTON,
+                text: '[보내기]를 누르면 받을 사람 수와 함께 확인 창이 떠요. 맞으면 한 번 더 [보내기]를 눌러요.',
+              },
             ],
           },
         ],
         how: [
           '한 사람에게 보낼 때는 회원 상세나 샵 상세의 [알림 보내기]를 눌러요.',
+          '확인 창을 연 사이에 받을 사람 수가 바뀌면 보내지 않고 새 수로 다시 물어요.',
           '받는 사람 수에 제한은 없어요. 알림함에는 바로 들어가고, 받는 사람이 많으면 푸시는 몇 분에 걸쳐 차례로 가요.',
         ],
         careful: [
