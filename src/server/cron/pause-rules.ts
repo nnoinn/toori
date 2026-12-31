@@ -1,9 +1,11 @@
 // 전체 점검(A-117, #881) 때문에 쉰 예약 작업을 실행 기록(cron_runs)에서 알아보고, 끝난 뒤 언제 다시 돌릴지 정하는 규칙. 계산만 한다.
 // 새 매물 알림·주간 권유·정산 묶기가 시간이 모자라 남긴 것을 이어서 할지도 여기서 정한다(NOTI-28·NOTI-30·SETTLE-22, #1023 서-18·서-20).
+// 주간 권유가 통째로 실패한 날 다시 할지도 정한다(NOTI-30, 12/29 nnoinn).
 
 import { weekStartOf } from '@/features/weekly-suggest/weekly-suggest';
-import { kstDateKey } from '@/lib/time';
+import { addHours, kstDateKey, startOfKstDay } from '@/lib/time';
 import { isQuietHour } from '@/server/notifications/digest';
+import { CRON_RUN_TIMEOUT_MINUTES, WEEKLY_SUGGEST_HOUR } from '@/server/policy/cron';
 import { payoutDateToBatch } from '@/server/settlements/batch-rules';
 
 import { isFailedStep } from './failed-step';
@@ -14,6 +16,9 @@ export const CATCH_UP_JOBS = ['settlement-batch', 'slot-digest', 'weekly-suggest
 export type CatchUpJob = (typeof CATCH_UP_JOBS)[number];
 
 export type CronRunSummary = { startedAt: Date; summary: unknown };
+
+/** 실행 기록 하나와 성공 여부. 끝난 기록이 없으면(도는 중이거나 중간에 끊김) ok가 null이다 */
+export type CronRunResult = CronRunSummary & { ok: boolean | null };
 
 /**
  * 가장 최근 실행까지 이어서 쉰 구간의 첫 실행과 마지막 실행 시각. 가장 최근 실행이 쉰 것이 아니면 null.
@@ -110,9 +115,37 @@ export function weeklySuggestResume(
   return { after: typeof lastShopId === 'string' ? lastShopId : null };
 }
 
-/** 남긴 샵에 지금 이어서 보낼지. 점검으로 쉰 뒤와 같게 같은 주 안에서, 밤 9시~아침 8시를 빼고 한다 */
-export function shouldContinueWeeklySuggest(runs: readonly CronRunSummary[], now: Date): boolean {
-  return !isQuietHour(now) && weeklySuggestResume(runs, now) !== null;
+/** since부터 작업 하나가 끝나고도 남을 시간(CRON_RUN_TIMEOUT_MINUTES)이 지났는지 */
+function isRunOverdue(since: Date, now: Date): boolean {
+  return now.getTime() - since.getTime() >= CRON_RUN_TIMEOUT_MINUTES * 60 * 1000;
+}
+
+/**
+ * 이번 주 권유가 통째로 실패해서 오늘 처음부터 다시 할지(NOTI-30, 12/29 nnoinn). 실패한 그날만 다시 한다.
+ * - 가장 최근 실행이 오늘 실패했거나, 끝난 기록 없이 시간이 다 지났다. 아직 도는 중이면 기다린다
+ * - 월요일 작업 시각이 지났는데 이번 주 실행 기록이 아예 없다(서버까지 오지 못했거나 기록도 남기지 못함)
+ * 이번 주에 권유를 한 번이라도 돌린 결과가 있으면 실패한 주가 아니다. 남긴 샵은 weeklySuggestResume이 본다. runs는 최근 실행부터다
+ */
+function isWeeklySuggestFailedToday(runs: readonly CronRunResult[], now: Date): boolean {
+  const thisWeek = runs.filter((run) => weekStartOf(run.startedAt) === weekStartOf(now));
+  if (thisWeek.some((run) => leftOf(run.summary, 'suggest') !== null)) return false;
+  const today = kstDateKey(now);
+  if (thisWeek.length === 0) {
+    const dueAt = addHours(startOfKstDay(now), WEEKLY_SUGGEST_HOUR);
+    return today === weekStartOf(now) && isRunOverdue(dueAt, now);
+  }
+  const [last] = thisWeek;
+  if (kstDateKey(last.startedAt) !== today) return false;
+  return last.ok === false || (last.ok === null && isRunOverdue(last.startedAt, now));
+}
+
+/**
+ * 남긴 샵에 지금 이어서 보내거나, 통째로 실패한 날 처음부터 다시 보낼지. 밤 9시~아침 8시에는 하지 않는다.
+ * 남긴 샵은 점검으로 쉰 뒤와 같게 같은 주 안에서 한다
+ */
+export function shouldContinueWeeklySuggest(runs: readonly CronRunResult[], now: Date): boolean {
+  if (isQuietHour(now)) return false;
+  return weeklySuggestResume(runs, now) !== null || isWeeklySuggestFailedToday(runs, now);
 }
 
 /** 정산 묶기가 그 지급일에 남긴 결과. 다른 지급일이거나, 쉬었거나, 실패했거나, 도는 중이면 null */

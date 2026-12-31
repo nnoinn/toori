@@ -195,16 +195,34 @@ export function readMarketingConsent(
 }
 
 /**
- * 선택 동의 하나를 켜거나 끈다. 켜면 동의 기록을 새로 더하고(이미 켜져 있으면 그대로),
- * 끄면 철회하지 않은 기록에 철회 시각을 남긴다. 기록은 지우지 않는다. 트랜잭션 안에서 부른다
+ * 이 로그인의 탈퇴하지 않은 고객 계정을 잠근다. 두 탭에서 같은 순간에 누른 저장과 탈퇴가 차례로 돈다.
+ * 계정이 없으면(잠금을 기다리는 사이 탈퇴한 경우 포함) null. 트랜잭션 안에서 부른다
+ */
+export async function lockCustomerAccount(
+  tx: Pick<Db, 'select'>,
+  userId: string,
+): Promise<{ customerId: string } | null> {
+  const [customer] = await tx
+    .select({ customerId: customers.id })
+    .from(customers)
+    .where(and(eq(customers.userId, userId), isNull(customers.withdrawnAt)))
+    .for('no key update');
+  return customer ?? null;
+}
+
+/**
+ * 고객의 선택 동의 하나를 켜거나 끈다. 켜면 동의 기록을 새로 더하고(이미 켜져 있으면 그대로),
+ * 끄면 철회하지 않은 기록에 철회 시각을 남긴다. 기록은 지우지 않는다. 트랜잭션 안에서 부른다.
+ * 같은 순간에 두 번 켜도 기록이 한 줄이게 고객 계정을 잠그고 본다(#1127). 그 사이 탈퇴했으면 바꾸지 않고 null
  */
 export async function writeOptionalConsent(
   tx: Db,
   userId: string,
-  accountType: AccountType,
+  accountType: 'customer',
   termsType: OptionalConsentType,
   agree: boolean,
-): Promise<OptionalConsent> {
+): Promise<OptionalConsent | null> {
+  if (!(await lockCustomerAccount(tx, userId))) return null;
   const current = await readOptionalConsent(tx, userId, accountType, termsType);
   if (current.agreed === agree) return current;
 
@@ -228,9 +246,9 @@ export async function writeOptionalConsent(
 export function writeMarketingConsent(
   tx: Db,
   userId: string,
-  accountType: AccountType,
+  accountType: 'customer',
   agree: boolean,
-): Promise<MarketingConsent> {
+): Promise<MarketingConsent | null> {
   return writeOptionalConsent(tx, userId, accountType, 'marketing', agree);
 }
 
