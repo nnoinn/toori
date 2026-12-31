@@ -68,7 +68,7 @@ export async function changeToOwnerFault(input: {
   if (!idSchema.safeParse(input?.disputeId).success) {
     return ownerFaultChangeFail('DISPUTE_NOT_FOUND');
   }
-  const rawMemo = typeof input?.memo === 'string' ? input.memo : '';
+  const rawMemo = typeof input.memo === 'string' ? input.memo : '';
   const memoProblem = disputeContentProblem(rawMemo);
   if (memoProblem) {
     return ownerFaultChangeFail(

@@ -207,6 +207,7 @@ describeDb('빠진 예약 확정·취소 알림 (실제 DB)', () => {
       await addDispute(changed, 'owner_fault_cancel');
       const byOwner = await book('cancelled');
       await addRefund(tx, byOwner, 'owner_fault', ago(5 * MINUTE));
+      await addDispute(byOwner, 'no_change');
 
       expect(await sendMissedBookingAlerts(db, NOW)).toEqual({ due: 2, failed: 0 });
       const toCustomer = [
@@ -219,7 +220,7 @@ describeDb('빠진 예약 확정·취소 알림 (실제 DB)', () => {
         'reservation.owner_fault_cancelled_by_dispute',
         '이의제기를 확인해 원장님 사정 취소로 바꿨어요',
       ];
-      // 원장님이 시작 전에 직접 취소한 예약은 샵에 알리지 않는다
+      // 원장님이 시작 전에 직접 취소한 예약은 이의제기가 있었어도(바꿀 것 없음) 샵에 알리지 않는다
       expect(await inbox(tx, [customer.userId, owner])).toEqual([toCustomer, toCustomer, toOwner]);
       expect(await find(db)).toEqual([]);
 

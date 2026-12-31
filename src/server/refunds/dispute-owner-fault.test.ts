@@ -216,6 +216,7 @@ describe('changeToOwnerFault', () => {
 
   it('모양이 틀린 id와 없는 이의제기는 DISPUTE_NOT_FOUND', async () => {
     expect(codeOf(await change({ disputeId: 'x' }))).toBe('DISPUTE_NOT_FOUND');
+    expect(codeOf(await changeToOwnerFault(undefined as never))).toBe('DISPUTE_NOT_FOUND');
     expect(state.steps).toEqual([]);
     state.change = null;
     expect(codeOf(await change())).toBe('DISPUTE_NOT_FOUND');

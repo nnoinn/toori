@@ -332,14 +332,33 @@ const actionsOf = (tx: TestTx, base: Base) =>
     .from(adminActions)
     .where(eq(adminActions.targetId, base.disputeId));
 
-/** 정산 묶기를 돌린 뒤 이 거래의 정산 줄 수 */
-async function bundled(tx: TestTx, base: Base) {
-  await runSettlementBatch(getDb(), { now: PAYOUT_RUN, paymentFeeRate: 3 });
-  const rows = await tx
+/** 이 거래의 정산 줄. settlementId가 null이면 아직 묶이지 않았다 */
+const insertItem = (tx: TestTx, base: Base, settlementId: string | null) =>
+  tx.insert(settlementItems).values({
+    shopId: base.shopId,
+    orderId: base.orderId,
+    kind: 'sale',
+    baseAmount: 24_000,
+    feeRate: 0,
+    feeAmount: 0,
+    feeVat: 0,
+    paymentFeeRate: 3,
+    paymentFee: 720,
+    paymentFeeVat: 72,
+    payoutAmount: 23_208,
+    pgFeeActual: null,
+    settlementId,
+  });
+const itemsOf = (tx: TestTx, base: Base) =>
+  tx
     .select({ id: settlementItems.id })
     .from(settlementItems)
     .where(eq(settlementItems.orderId, base.orderId));
-  return rows.length;
+
+/** 정산 묶기를 돌린 뒤 이 거래의 정산 줄 수 */
+async function bundled(tx: TestTx, base: Base) {
+  await runSettlementBatch(getDb(), { now: PAYOUT_RUN, paymentFeeRate: 3 });
+  return (await itemsOf(tx, base)).length;
 }
 
 /** 정리 작업(sweep-cancels.ts)이 하는 일을 이 예약에만 한다 */
@@ -585,21 +604,7 @@ describeDb('FLOW-09 이의제기 → 원장님 사정 취소로 바꿈 (서버 �
             status: 'pending',
           })
           .returning({ id: settlements.id });
-        await tx.insert(settlementItems).values({
-          shopId: base.shopId,
-          orderId: base.orderId,
-          kind: 'sale',
-          baseAmount: 24_000,
-          feeRate: 0,
-          feeAmount: 0,
-          feeVat: 0,
-          paymentFeeRate: 3,
-          paymentFee: 720,
-          paymentFeeVat: 72,
-          payoutAmount: 23_208,
-          pgFeeActual: null,
-          settlementId: settlement.id,
-        });
+        await insertItem(tx, base, settlement.id);
       });
       expect(flow.cancels).toEqual([]);
     });
@@ -618,6 +623,16 @@ describeDb('FLOW-09 이의제기 → 원장님 사정 취소로 바꿈 (서버 �
       }
       expect(flow.cancels).toEqual([]);
       expect(await recordsOf(tx, base)).toMatchObject({ refund: null, ...untouched(base) });
+    });
+  });
+
+  it('아직 묶이지 않은 정산 줄이 있으면 바꾸면서 지운다(정산 0원)', async () => {
+    await withRollback(async (tx) => {
+      const base = await setup(tx);
+      await insertItem(tx, base, null);
+      expect(await itemsOf(tx, base)).toHaveLength(1);
+      dataOf(await change(base));
+      expect(await itemsOf(tx, base)).toEqual([]);
     });
   });
 

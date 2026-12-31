@@ -1,5 +1,5 @@
 // 시작한 뒤에 확인된 원장님 사정 취소(이의제기 결론 [원장님 사정 취소로 바꿈], A-104)의 규칙.
-// 시작 전 취소(S-409)의 규칙은 owner-fault-cancel.test.ts가 서버 함수로 본다.
+// 시작 전 취소(S-409)의 규칙은 owner-fault-cancel.test.ts가 서버 함수로 보고, 두 취소가 만나는 곳만 여기서 본다.
 
 import { describe, expect, it } from 'vitest';
 
@@ -7,6 +7,7 @@ import {
   ownerFaultChangeBlock,
   ownerFaultChangeRequest,
   type OwnerFaultChangeState,
+  ownerFaultRequest,
 } from './owner-fault-rules';
 import type { RequestedCancel } from './refund-store';
 
@@ -90,5 +91,41 @@ describe('ownerFaultChangeRequest', () => {
       requestedAt: new Date('2026-11-02T09:00:00+09:00'),
     };
     expect(ownerFaultChangeRequest({ ...TARGET, requested }, NOW)).toBe(requested);
+  });
+});
+
+describe('ownerFaultRequest(시작 전 취소)', () => {
+  it('이의제기에서 바꾸는 중이어도 방문·노쇼로 처리된 예약은 시작 전 취소로 이어서 하지 않는다', () => {
+    const requested: RequestedCancel = {
+      reason: 'owner_fault',
+      band: null,
+      penaltyRate: 0,
+      refundAmount: 42_000,
+      penaltyAmount: 0,
+      requestedAt: NOW,
+    };
+    const target = {
+      reservationId: 'reservation-1',
+      orderId: 'order-1',
+      slotId: 'slot-1',
+      paymentId: 'payment-1',
+      paidAmount: 52_000,
+      refundedAmount: 10_000,
+      startAt: new Date('2026-11-01T15:00:00+09:00'),
+      bookedAt: new Date('2026-10-31T15:00:00+09:00'),
+      bookingAmount: 52_000,
+      couponAmount: 0,
+      requested,
+      voidInProgress: false,
+    };
+    expect(ownerFaultRequest({ ...target, status: 'completed' }, NOW)).toEqual({
+      ok: false,
+      code: 'ALREADY_STARTED',
+    });
+    // 아직 처리 전인 예약이면 같은 취소라 저장한 값으로 이어서 한다
+    expect(ownerFaultRequest({ ...target, status: 'confirmed' }, NOW)).toEqual({
+      ok: true,
+      requested,
+    });
   });
 });
