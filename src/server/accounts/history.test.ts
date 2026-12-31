@@ -95,9 +95,9 @@ describe('원장님 계정 이력', () => {
   });
 
   it('원장님이 아니면 그 실패를 그대로, 날짜 모양이 틀리면 INVALID_INPUT', async () => {
-    state.owner = fail('WRONG_MODE', '원장님 계정으로 들어와 주세요');
+    state.owner = fail('WRONG_MODE', '원장님 계정으로 로그인해 주세요');
     expect(await getOwnerAccountHistory()).toEqual(
-      fail('WRONG_MODE', '원장님 계정으로 들어와 주세요'),
+      fail('WRONG_MODE', '원장님 계정으로 로그인해 주세요'),
     );
     state.owner = ok({ userId: 'owner-user', ownerId: OWNER_ID, shopId: 'shop-mine' });
     expect(await getOwnerAccountHistory({ from: '어제' })).toMatchObject({

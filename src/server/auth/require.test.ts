@@ -3,6 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { AccountMode } from './account-mode';
 import type { CurrentAccount } from './current-account';
 import {
   requireAccount,
@@ -24,6 +25,15 @@ vi.mock('./current-account', () => ({
   checkSessionUser: async () => ({
     user: current.account && { userId: current.account.userId, name: null },
     unchecked: current.unchecked,
+  }),
+}));
+
+/** 로그인 때 고른 계정(account_mode 쿠키). 로그인이 풀려도 남는다. null이면 쿠키가 없다 */
+const cookie = vi.hoisted(() => ({ mode: null as string | null }));
+vi.mock('next/headers', () => ({
+  cookies: async () => ({
+    get: (name: string) =>
+      name === 'account_mode' && cookie.mode !== null ? { value: cookie.mode } : undefined,
   }),
 }));
 
@@ -58,6 +68,7 @@ const codeOf = (result: { ok: true } | { ok: false; error: { code: string } }) =
 beforeEach(() => {
   current.account = null;
   current.unchecked = false;
+  cookie.mode = null;
 });
 
 describe('로그인 서버가 답하지 않아 확인하지 못했을 때 (AUTH-26)', () => {
@@ -82,6 +93,43 @@ describe('로그인 서버가 답하지 않아 확인하지 못했을 때 (AUTH-
         message: '지금 연결이 원활하지 않아요. 잠시 후 다시 시도해 주세요',
       },
     });
+  });
+});
+
+describe('로그인하지 않았을 때의 문구 (AUTH-35, #1238)', () => {
+  const SIGNED_OUT = '로그인이 필요해요';
+  const LOGIN_AGAIN = '다시 로그인해 주세요';
+  const failed = (message: string) => ({ ok: false, error: { code: 'UNAUTHENTICATED', message } });
+  const MODES: (AccountMode | null)[] = [null, 'customer', 'owner', 'admin'];
+
+  it.each([
+    ['requireCustomer', () => requireCustomer(), SIGNED_OUT],
+    ['requireOwnerAccount', () => requireOwnerAccount(), LOGIN_AGAIN],
+    ['requireOwner', () => requireOwner(), LOGIN_AGAIN],
+    ['requireShopOwner', () => requireShopOwner(SHOP), LOGIN_AGAIN],
+    ['requireManager', () => requireManager(), LOGIN_AGAIN],
+    ['requireShopManager', () => requireShopManager(SHOP), LOGIN_AGAIN],
+    ['requireMember', () => requireMember(), LOGIN_AGAIN],
+    ['requireShopMember', () => requireShopMember(SHOP), LOGIN_AGAIN],
+    ['requireAdmin', () => requireAdmin(), LOGIN_AGAIN],
+  ])('%s: 쿠키와 상관없이 그 함수를 쓰는 화면에 맞는다', async (_name, check, message) => {
+    for (const mode of MODES) {
+      cookie.mode = mode;
+      expect(await check(), String(mode)).toEqual(failed(message));
+    }
+  });
+
+  it.each([
+    ['requireAccount', () => requireAccount()],
+    ['requireSessionUser', () => requireSessionUser()],
+  ])('%s: 손님과 원장님이 같이 쓰므로 로그인 때 고른 계정에 맞는다', async (_name, check) => {
+    const messages = [];
+    for (const mode of MODES) {
+      cookie.mode = mode;
+      const result = await check();
+      messages.push(result.ok || result.error.message);
+    }
+    expect(messages).toEqual([SIGNED_OUT, SIGNED_OUT, LOGIN_AGAIN, LOGIN_AGAIN]);
   });
 });
 
@@ -136,11 +184,11 @@ describe('requireOwner', () => {
     expect(result.ok || result.error.code).toBe('UNAUTHENTICATED');
   });
 
-  it('고객 모드면 WRONG_MODE(원장님 계정으로 들어오라는 문구)', async () => {
+  it('고객 모드면 WRONG_MODE(원장님 계정으로 로그인하라는 문구)', async () => {
     current.account = account({ customerId: 'customer-1', ownerId: 'owner-1', shopId: SHOP });
     expect(await requireOwner()).toEqual({
       ok: false,
-      error: { code: 'WRONG_MODE', message: '원장님 계정으로 들어와 주세요' },
+      error: { code: 'WRONG_MODE', message: '원장님 계정으로 로그인해 주세요' },
     });
   });
 

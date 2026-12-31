@@ -25,8 +25,8 @@ const savedDescription = () =>
   });
 
 for (const { title, change, reason } of [
-  { title: '로그인이 풀린', change: 'signed-out', reason: '로그인이 필요해요' },
-  { title: '고객으로 바뀐', change: 'customer', reason: '원장님 계정으로 들어와 주세요' },
+  { title: '로그인이 풀린', change: 'signed-out', reason: '다시 로그인해 주세요' },
+  { title: '고객으로 바뀐', change: 'customer', reason: '원장님 계정으로 로그인해 주세요' },
 ] as const) {
   test(`${title} 뒤 원장님이 [저장]을 누르면 저장하지 않고 맞는 까닭을 알려 주고, 적던 글은 남는다`, async ({
     page,
@@ -70,7 +70,7 @@ test('로그인이 풀린 뒤 운영자가 새 공지를 올리면 올리지 않
   await context.clearCookies();
   await dialog.getByRole('button', { name: '올리기' }).click();
 
-  await expect(dialog.getByRole('alert')).toHaveText('로그인이 필요해요');
+  await expect(dialog.getByRole('alert')).toHaveText('다시 로그인해 주세요');
   await expect(dialog.getByLabel('제목', { exact: true })).toHaveValue(title);
   const [{ count }] = await withDb(
     (sql) =>

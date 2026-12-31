@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
   reads: 0,
 }));
 
+// 원장님으로 들어왔다가 로그인이 풀려도 account_mode 쿠키는 남는다(AUTH-35)
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => ({ value: 'owner' }) }) }));
 vi.mock('./current-account', () => ({
   checkCurrentAccount: async () => ({ account: state.account, unchecked: false }),
 }));
@@ -52,9 +54,9 @@ describe('readOwnerProfile', () => {
   });
 
   it('로그인하지 않았거나 고객 모드면 막고 아무것도 읽지 않는다', async () => {
-    expect(await readOwnerProfile()).toEqual(fail('UNAUTHENTICATED', '로그인이 필요해요'));
+    expect(await readOwnerProfile()).toEqual(fail('UNAUTHENTICATED', '다시 로그인해 주세요'));
     signedIn({ mode: 'customer' });
-    expect(await readOwnerProfile()).toEqual(fail('WRONG_MODE', '원장님 계정으로 들어와 주세요'));
+    expect(await readOwnerProfile()).toEqual(fail('WRONG_MODE', '원장님 계정으로 로그인해 주세요'));
     expect(state.reads).toBe(0);
   });
 });
