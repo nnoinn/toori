@@ -62,6 +62,7 @@ export const FILES = [
   'src/app/owner/(console)/reservations/cancel-request.ts',
   'src/app/owner/(console)/slots/calendar-days.ts',
   'src/app/owner/(console)/slots/slot-edit.ts',
+  'src/app/owner/(console)/slots/empty-day.ts',
   'src/app/owner/(console)/slots/slot-pricing.ts',
   'src/app/owner/(console)/slots/relist.ts',
   'src/app/owner/(console)/slots/window/window-cells.ts',
