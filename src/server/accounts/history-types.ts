@@ -84,6 +84,9 @@ export type AccountHistoryPage = {
 /** 입점 승인 이력의 reason: AI 입점 심사가 자동으로 승인했다(A-115). 운영자가 승인했으면 null */
 export const SHOP_APPROVED_BY_AI = 'ai_auto';
 
+/** 이력 함수의 실패: 계정은 있지만 그 계정이 원장님인 샵이 없다(디자이너·매니저, 샵이 없는 계정) */
+export const NO_OWN_SHOP = 'NO_OWN_SHOP';
+
 /** 한 쪽에 보여주는 줄 수(11/15 nnoinn: 20건쯤, 아래에 쪽 번호) */
 export const HISTORY_PAGE_SIZE = 20;
 /** 고를 수 있는 가장 뒤 쪽. 쪽마다 기록별로 (쪽 × 줄 수)개까지 읽어서, 더 앞선 이력은 기간으로 좁혀 본다 */

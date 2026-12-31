@@ -14,6 +14,7 @@ import {
   owners,
   payoutAccountChanges,
   refunds,
+  shopMembers,
   slots,
   slotWindowBlocks,
   slotWindows,
@@ -32,7 +33,12 @@ import {
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import { toHistoryPage } from './history-page';
-import { readCustomerHistory, readOwnerHistory, readOwnerShopId } from './history-store';
+import {
+  ownerAccountExists,
+  readCustomerHistory,
+  readOwnerHistory,
+  readOwnerShopId,
+} from './history-store';
 import {
   type AccountHistoryKind,
   HISTORY_CATEGORY_KINDS,
@@ -379,6 +385,38 @@ describeDb('계정 이력 (실제 DB)', () => {
         `slot_created:${scheduled.id}`,
       ]);
       expect(slotOnly.total).toBe(3);
+    });
+  });
+
+  it('디자이너·매니저와 샵이 없는 계정은 자기 샵이 없지만 있는 계정이고, 없는 계정과 갈린다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const [boss] = await tx
+        .select({ id: owners.id })
+        .from(owners)
+        .where(eq(owners.userId, shop.createdBy));
+      const [manager, noShop] = await tx
+        .insert(owners)
+        .values([
+          { userId: await createTestUser(tx), name: '이력 매니저' },
+          { userId: await createTestUser(tx), name: '이력 샵없음' },
+        ])
+        .returning({ id: owners.id });
+      await tx.insert(shopMembers).values({
+        shopId: shop.shopId,
+        ownerId: manager.id,
+        role: 'staff',
+        isManager: true,
+        invitedBy: boss.id,
+        joinedAt: at('2026-10-05T00:00:00Z'),
+      });
+
+      for (const account of [manager, noShop]) {
+        expect(await readOwnerShopId(tx, account.id)).toBeNull();
+        expect(await ownerAccountExists(tx, account.id)).toBe(true);
+      }
+      expect(await ownerAccountExists(tx, boss.id)).toBe(true);
+      expect(await ownerAccountExists(tx, crypto.randomUUID())).toBe(false);
     });
   });
 

@@ -153,6 +153,16 @@ export async function readOwnerShopId(db: Db, ownerId: string): Promise<string |
   return row?.shopId ?? null;
 }
 
+/** 원장님 쪽 계정(원장님·디자이너·매니저·샵 없음)이 있는지. 샵이 없는 계정과 없는 계정을 가른다 */
+export async function ownerAccountExists(db: Db, ownerId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ ownerId: owners.id })
+    .from(owners)
+    .where(eq(owners.id, ownerId))
+    .limit(1);
+  return Boolean(row);
+}
+
 /** 고객 계정 id로 로그인 정보 id. 없으면 null */
 export async function readCustomerUserId(db: Db, customerId: string): Promise<string | null> {
   const [row] = await db
