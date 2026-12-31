@@ -146,6 +146,41 @@ describe('잠금이 켜져 있을 때', () => {
   });
 });
 
+describe('버튼이 서버 함수를 부른 요청 (AUTH-35, #1224)', () => {
+  const action = { method: 'POST', action: 'abc' };
+
+  beforeEach(() => {
+    vi.stubEnv('SITE_LOCK_CODE', '');
+  });
+
+  it('로그인이 풀렸거나 고객으로 바뀌었어도 로그인 화면으로 보내지 않고 서버 함수까지 간다', async () => {
+    for (const path of ['/owner/settings/shop', '/admin/notices']) {
+      for (const accountMode of [undefined, 'customer']) {
+        const res = await visit(path, { ...action, accountMode });
+        expect(res.headers.get('location'), path).toBeNull();
+        expect(res.headers.get('x-middleware-next'), path).toBe('1');
+      }
+    }
+    // 서버 함수도 갱신된 로그인을 읽어야 해서 세션은 그대로 갱신한다
+    expect(refreshSession).toHaveBeenCalledTimes(4);
+  });
+
+  it('머리글만 붙여 화면을 여는 요청과 머리글 없는 POST는 지금처럼 로그인 화면으로 보낸다', async () => {
+    const login = `${ORIGIN}/login?mode=owner&next=%2Fowner%2Fslots`;
+    const opened = await visit('/owner/slots', { action: 'abc' });
+    expect(opened.headers.get('location')).toBe(login);
+    const posted = await visit('/owner/slots', { method: 'POST' });
+    expect(posted.headers.get('location')).toBe(login);
+  });
+
+  it('팀 접속 코드를 넣지 않았으면 서버 함수도 잠금 화면에서 막힌다', async () => {
+    vi.stubEnv('SITE_LOCK_CODE', CODE);
+    const res = await visit('/owner/slots', action);
+    expect(refreshSession).not.toHaveBeenCalled();
+    expect(res.headers.get('location')).toBe(`${ORIGIN}/coming-soon?next=%2Fowner%2Fslots`);
+  });
+});
+
 describe('서비스 점검 중 (A-117, OPS-22)', () => {
   const BROWSER = 'text/html,*/*;q=0.8';
   const FULL = {

@@ -29,7 +29,9 @@ const state = vi.hoisted(() => ({
   recordIntake: vi.fn(),
 }));
 
-vi.mock('next/headers', () => ({ cookies: async () => ({ set: state.cookieSet }) }));
+vi.mock('next/headers', () => ({
+  cookies: async () => ({ get: () => ({ value: 'owner' }), set: state.cookieSet }),
+}));
 vi.mock('@/lib/request-time', () => ({
   getRequestNow: async () => new Date('2026-10-28T06:00:00Z'), // 한국 시간 10/28 15시
 }));
@@ -283,8 +285,10 @@ describe('createOwnerAccount', () => {
 
   it('로그인하지 않았으면 UNAUTHENTICATED', async () => {
     state.user = null;
-    const result = await createOwnerAccount(input());
-    expect(result.ok === false && result.error.code).toBe('UNAUTHENTICATED');
+    expect(await createOwnerAccount(input())).toEqual({
+      ok: false,
+      error: { code: 'UNAUTHENTICATED', message: '다시 로그인해 주세요' },
+    });
   });
 
   it('등록증이 본인 가입 폴더의 것이 아니면 INVALID_PATH', async () => {

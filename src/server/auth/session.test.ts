@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
 vi.mock('next/headers', () => ({
   headers: async () => ({ get: (name: string) => (name === 'origin' ? state.origin : null) }),
   cookies: async () => ({
+    get: () => undefined,
     getAll: () =>
       [
         'sb-abc-auth-token.0',

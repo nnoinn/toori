@@ -46,7 +46,7 @@ const ask = (query: string) => new NextRequest(`https://toori.kr/api/notificatio
 
 beforeEach(() => {
   state.customer = ok({ userId: USER_ID, customerId: 'c-1' });
-  state.owner = fail('WRONG_MODE', '원장님 계정으로 들어와 주세요');
+  state.owner = fail('WRONG_MODE', '원장님 계정으로 로그인해 주세요');
   state.calls = [];
 });
 

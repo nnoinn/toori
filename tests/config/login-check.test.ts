@@ -1,4 +1,4 @@
-// "로그인이 필요해요"(UNAUTHENTICATED)는 require.ts에서만 만든다(AUTH-26, 3-1 공-6).
+// 로그인하라는 실패(UNAUTHENTICATED)는 require.ts에서만 만든다(AUTH-26, 3-1 공-6). 문구도 거기서 화면에 맞게 고른다(#1238).
 // 함수마다 getCurrentAccount()가 null인지 보고 직접 만들면, 로그인 서버가 답하지 않을 때도 로그인하라고 안내한다.
 // 로그인한 사람만 쓰는 함수는 requireAccount·requireSessionUser나 require…()를 부르고 그 실패를 그대로 돌려준다
 

@@ -20,17 +20,32 @@ export function under(pathname: string, base: string): boolean {
   return pathname === base || pathname.startsWith(`${base}/`);
 }
 
+/**
+ * 버튼이 서버 함수를 부른 요청인지. Next.js처럼 POST이고 next-action 머리글이 있을 때만이다.
+ * 머리글만 붙여 화면을 여는 요청(GET)은 화면으로 본다
+ */
+export function isServerAction(request: { method: string; headers: Headers }): boolean {
+  return request.method === 'POST' && request.headers.has('next-action');
+}
+
 export function decideProxy({
   pathname,
   search,
   loggedIn,
   mode,
+  serverAction,
 }: {
   pathname: string;
   search: string;
   loggedIn: boolean;
   mode: AccountMode;
+  /** 화면을 여는 요청이 아니라 버튼이 서버 함수를 부른 요청인지(isServerAction) */
+  serverAction: boolean;
 }): ProxyDecision {
+  // 서버 함수는 스스로 로그인과 역할을 확인하고(require…()) 왜 안 되는지 알려 준다. 여기서 로그인 화면으로 보내면
+  // 버튼은 그 답을 받지 못해 "연결을 확인하고 다시 눌러 주세요"라는 틀린 까닭을 보여 준다(AUTH-35, #1224)
+  if (serverAction) return NEXT;
+
   const here = `${pathname}${search}`;
 
   // 원장님 가입: 원장님 모드로 로그인했으면 원장님 계정이 없어도 들어온다
