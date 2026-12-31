@@ -1,4 +1,4 @@
-// 운영자 알림 확인 화면(#373 ⑤)의 조회를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
+// 운영자 알림 목록 화면(#373 ⑤)의 조회를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 알림함 기간 안의 보내지 못함·기기 없음만, 최신 순, 받는 계정 이름(고객 이름·샵 이름)과 지금 기기 수를 읽는지 본다.
 
 import { eq } from 'drizzle-orm';
@@ -49,7 +49,7 @@ async function addNotification(
   return row.id;
 }
 
-describeDb('운영자 알림 확인 조회 (실제 DB)', () => {
+describeDb('운영자 알림 목록 조회 (실제 DB)', () => {
   afterAll(closeTestDb);
 
   it('알림함 기간 안의 보내지 못함·기기 없음만 종류마다 세고, 최신 순으로 받는 계정 이름과 지금 기기 수를 함께 읽는다', async () => {

@@ -2,7 +2,7 @@
 
 import {
   BadgeCheck,
-  BellRing,
+  Bell,
   BookOpen,
   CircleAlert,
   ClipboardList,
@@ -11,7 +11,6 @@ import {
   Megaphone,
   MessageSquareWarning,
   ScrollText,
-  Send,
   Timer,
   Users,
   Wallet,
@@ -38,8 +37,8 @@ export function AdminNav() {
           icon: MessageSquareWarning,
         },
         { href: '/admin/payment-issues', label: '결제·환불 확인', icon: CircleAlert },
-        { href: '/admin/notifications', label: '알림 확인', icon: BellRing },
-        { href: '/admin/notify', label: '알림 보내기', icon: Send },
+        // 화면 안에서 보내기와 목록 탭으로 나눈다(#1075 ⑥, src/app/admin/notifications/notification-header.tsx)
+        { href: '/admin/notify', alsoFor: ['/admin/notifications'], label: '알림', icon: Bell },
         { href: '/admin/notices', label: '공지', icon: Megaphone },
         { href: '/admin/ads', label: '광고', icon: GalleryHorizontal },
         { href: '/admin/settlements', label: '정산', icon: Wallet },

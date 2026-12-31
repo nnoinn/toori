@@ -1,6 +1,6 @@
-// 운영자 알림 확인 화면(#373 ⑤)의 조회. 다시 보내기는 '@/server/admin/notification-resend'가 한다.
+// 운영자 알림 목록 화면(#373 ⑤)의 조회. 다시 보내기는 '@/server/admin/notification-resend'가 한다.
 // 알림함 기간(최근 NOTIFICATION_INBOX_DAYS일) 안의 보내지 못함·기기 없음 알림만 본다. 받는 사람은 이름만 읽는다(연락처는 읽지 않는다).
-// 종류마다 건수는 화면 위 알림 종과 같이 써서 '@/server/admin/notification-issues-store'에 있다.
+// 종류마다 건수는 '알림' 메뉴의 탭(notification-header.tsx)과 같이 써서 '@/server/admin/notification-issues-store'에 있다.
 
 import 'server-only';
 
@@ -36,7 +36,7 @@ function inWindow(now: Date): SQL | undefined {
   return and(gte(notifications.createdAt, inboxStart(now)), notSendingNow(now));
 }
 
-/** 종류마다 건수(알림함 기간 안). 화면 위 알림 종과 같이 쓴다 */
+/** 종류마다 건수(알림함 기간 안). '알림' 메뉴의 목록 탭과 같이 쓴다 */
 export { countNotificationIssues } from '@/server/admin/notification-issues-store';
 
 /** 한 종류의 알림을 최신 순으로 한 쪽(20줄)씩 */

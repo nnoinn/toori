@@ -3,7 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { ErrorState } from '@/components/ui/state';
 
-// 알림 확인 화면에서 조회가 실패했을 때(세 상태 중 오류). 열람 기록을 남기지 못해도 여기로 온다
+// 알림 목록 화면에서 조회가 실패했을 때(세 상태 중 오류). 열람 기록을 남기지 못해도 여기로 온다
 export default function AdminNotificationsError({ retry }: { error: Error; retry: () => void }) {
   return (
     <main className="flex flex-1 flex-col p-6">
