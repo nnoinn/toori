@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   allTabSections,
+  changedMeanwhile,
   countByStatus,
   type DashboardSlot,
   type DashboardWindow,
@@ -415,5 +416,35 @@ describe('줄을 두 번 누르면 여는 곳 (11/16 정민석)', () => {
       '/owner/reservations/r1',
     );
     expect(rowDetailHref(slot('2026-10-31T15:00:00', { reservationId: null }))).toBeNull();
+  });
+});
+
+describe('changedMeanwhile (#1034 94번, SLOT-26)', () => {
+  it('그사이 마감·예약·결제 중이 되거나 끝나거나 없어져서 막혔으면 대시보드를 새로 읽는다', () => {
+    for (const code of [
+      'SLOT_CLOSED',
+      'SLOT_RESERVED',
+      'SLOT_ON_HOLD',
+      'SLOT_ENDED',
+      'SLOT_CHANGED',
+      'SLOT_NOT_FOUND',
+      'WINDOW_CLOSED',
+      'WINDOW_NOT_FOUND',
+      'MENUS_CHANGED',
+    ]) {
+      expect(changedMeanwhile(code), code).toBe(true);
+    }
+  });
+
+  it('고른 값이나 권한 때문에 막혔으면 그대로 둔다. 다른 사람이 할인율을 먼저 바꾼 때는 새로고침 아이콘이 따로 있다', () => {
+    for (const code of [
+      'INVALID_CLOSE_REASON',
+      'INVALID_INPUT',
+      'WINDOW_SHARED',
+      'EDITED_BY_OTHER',
+      'FORBIDDEN',
+    ]) {
+      expect(changedMeanwhile(code), code).toBe(false);
+    }
   });
 });

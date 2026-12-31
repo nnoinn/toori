@@ -12,7 +12,14 @@ import { DESIGNER_SEED_SHOP_KEYS } from '../../../scripts/seed-data.mjs';
 
 /** 시드 계정(scripts/seed-data.mjs SEED_ACCOUNTS). 고객 A는 시드가 다른 매물 하나를 홀딩해 두므로 홀딩 흐름에는 B를 쓴다 */
 export type SeedAccount =
-  'customer-a' | 'customer-b' | 'customer-c' | 'owner-a' | 'owner-l' | 'admin-a';
+  | 'customer-a'
+  | 'customer-b'
+  | 'customer-c'
+  | 'owner-a'
+  | 'owner-l'
+  | 'designer-jisu'
+  | 'noshop-c'
+  | 'admin-a';
 
 const HOUR = 60 * 60 * 1000;
 const SEED_EMAIL_DOMAIN = 'seed.test';

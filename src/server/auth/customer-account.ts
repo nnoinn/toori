@@ -41,7 +41,7 @@ import {
 import { checkSessionUser } from './current-account';
 import { CUSTOMER_NAME_MESSAGES, customerNameSchema } from './customer-name';
 import { DEFAULT_NEXT } from './paths';
-import { requireCustomer, requireSessionUser } from './require';
+import { AUTH_ERRORS, requireCustomer, requireSessionUser } from './require';
 
 const createSchema = z.object({
   agreements: z.object({
@@ -187,6 +187,8 @@ export async function setOptionalConsent(
   const consent = await getDb().transaction((tx) =>
     writeOptionalConsent(tx, auth.data.userId, 'customer', parsed.data.type, parsed.data.agree),
   );
+  // 저장하는 사이 다른 탭에서 탈퇴했다
+  if (!consent) return fail('NO_CUSTOMER_ACCOUNT', AUTH_ERRORS.NO_CUSTOMER_ACCOUNT);
   // 처리 결과는 화면이 바로 보여준다. 푸시로는 따로 보내지 않는다(11/9 결정)
   return ok(consent);
 }

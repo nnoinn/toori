@@ -25,7 +25,7 @@ import { closeSlotWindow } from '@/server/slot-windows/actions';
 import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 import { ChoiceChips } from '../choice-chips';
 import { REASON_CHIPS } from './close-slot-dialog';
-import { type DashboardWindow, keptSlotsNotice } from './dashboard';
+import { changedMeanwhile, type DashboardWindow, keptSlotsNotice } from './dashboard';
 
 /** 확인 창 틀. 처리 중(pending)은 창과 안쪽 폼이 같이 써서, 처리하는 동안 바깥을 눌러도 닫히지 않는다 */
 export function CloseWindowDialog({
@@ -105,6 +105,7 @@ function CloseWindowForm({
       }
       if (!result.ok) {
         setMessage(result.error.message);
+        if (changedMeanwhile(result.error.code)) await refresh();
         return;
       }
       const notice = keptSlotsNotice(result.data.keptSlots);
