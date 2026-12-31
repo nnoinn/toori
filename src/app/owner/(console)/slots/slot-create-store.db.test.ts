@@ -141,10 +141,10 @@ describeDb('매물 등록 저장 (실제 DB)', () => {
     });
   });
 
-  it('①② 검증(14일·겹침)을 저장할 때 다시 한다', async () => {
+  it('①② 검증(14일·예약이 있는 시간)을 저장할 때 다시 한다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
-      await tx.insert(slots).values(testSlot(shop, '10:00', '11:00'));
+      await tx.insert(slots).values(testSlot(shop, '10:00', '11:00', { status: 'reserved' }));
       const create = (startAt: string) =>
         createSlotInDb(
           tx,
@@ -158,6 +158,23 @@ describeDb('매물 등록 저장 (실제 DB)', () => {
       expect(await create('2026-11-14T03:30:00.000Z')).toMatchObject({
         error: { code: 'TOO_FAR' },
       });
+    });
+  });
+
+  it('판매 전 매물과 겹치는 시각에 올리면 둘 다 판매 중으로 남는다(S-110)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      await tx.insert(slots).values(testSlot(shop, '10:00', '11:00'));
+      const result = await createSlotInDb(
+        tx,
+        ownerScope(shop.shopId),
+        shop.createdBy,
+        { menuId: shop.menuId, startAt: at('10:30'), discountRate: 20, newCustomerOnly: false },
+        now,
+      );
+      expect(result).toMatchObject({ ok: true });
+      const rows = await tx.select().from(slots).where(eq(slots.shopId, shop.shopId));
+      expect(rows.map((row) => row.status)).toEqual(['published', 'published']);
     });
   });
 

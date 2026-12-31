@@ -1,12 +1,13 @@
 // 매물 등록 저장 (DB, O5, S-201·S-203·S-209). 서버에서만 부른다. 권한·입점 승인은 부른 쪽이 먼저 확인한다.
 // 트랜잭션 안에서 ①② 검증(validateSlotDraft)을 다시 하고 저장한다. 그사이 다른 요청이 같은 시간에 먼저 저장했으면
-// DB 제약(slots_no_overlap)이 막으므로, 버튼을 두 번 눌러도 매물은 하나만 생긴다.
+// DB 제약(slots_same_menu_start_unique)이 막으므로, 버튼을 두 번 눌러도 매물은 하나만 생긴다.
 
 import 'server-only';
 
 import { getDb } from '@/db';
 import { slots } from '@/db/schema';
 import { fail, ok, type Result } from '@/lib/result';
+import { lockShopRow } from '@/server/slots/same-time';
 
 import type { ShopScope } from '../shop-scope';
 import { ALREADY_POSTED } from './already-posted';
@@ -57,6 +58,8 @@ export async function createSlotInDb(
 
   try {
     return await db.transaction(async (tx) => {
+      // 같은 샵의 등록·홀딩·결제·[다시 열기]가 차례로 돌게 샵 줄을 먼저 잠근다(S-110, #615)
+      await lockShopRow(tx, scope.shopId);
       const isPosted = async () => !relistedFromSlotId && (await isSlotPosted(tx, scope, input));
       if (await isPosted()) return alreadyPosted();
       const draft = await validateSlotDraft(tx, scope, input, now);

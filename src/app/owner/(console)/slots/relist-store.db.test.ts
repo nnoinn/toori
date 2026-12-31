@@ -113,15 +113,15 @@ describeDb('취소 시간대 재등록 (실제 DB)', () => {
     });
   });
 
-  it('등록 확인을 다시 한다: 같은 시간 매물이 있거나 메뉴를 숨겼으면 막는다', async () => {
+  it('등록 확인을 다시 한다: 같은 시간에 예약이 있거나 메뉴를 숨겼으면 막는다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const original = await addCancelled(tx, shop);
 
-      // 취소 뒤 같은 시간에 다른 매물을 올렸다
+      // 취소 뒤 같은 시간의 다른 매물이 예약됐다
       const [busy] = await tx
         .insert(slots)
-        .values(testSlot(shop, '14:30', '15:30'))
+        .values(testSlot(shop, '14:30', '15:30', { status: 'reserved' }))
         .returning({ id: slots.id });
       expect(
         await relistSlotInDb(tx, ownerScope(shop.shopId), shop.createdBy, original, now),

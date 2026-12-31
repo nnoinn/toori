@@ -1,7 +1,7 @@
 // 매물 등록 ①② 서버 검증 (DB, O4, S-201·S-204·S-209). 서버에서만 부른다.
-// O5에서 저장할 때도 같은 검증을 트랜잭션 안에서 다시 부른다(tx를 넘긴다). 겹침은 DB 제약(slots_no_overlap)이 마지막으로 막는다.
-// 매물 수정(O10)도 같은 검증을 쓰고, 고치는 매물 자신은 겹침에서 뺀다(excludeSlotId).
-// 시간대 매물(#308)도 같은 시간을 막는다. DB는 트리거(slots_no_window_overlap)로 막고, 화면은 여기서 미리 알려 준다.
+// O5에서 저장할 때도 같은 검증을 트랜잭션 안에서 다시 부른다(tx를 넘긴다). 올릴 수 없는 시각은 DB도 마지막으로 막는다(slot-save.ts overlapFailure).
+// 매물 수정(O10)도 같은 검증을 쓰고, 고치는 매물 자신은 보지 않는다(excludeSlotId).
+// 겹치는 시간에도 올릴 수 있고, 막는 것은 같은 묶음의 예약과 같은 서비스·같은 시작 시각뿐이다(S-110, busy-items.ts).
 
 import 'server-only';
 
@@ -9,7 +9,7 @@ import { and, eq, gt, inArray, isNull, lt, ne } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { getDb } from '@/db';
-import { menus, shops, slots, slotWindows } from '@/db/schema';
+import { menus, shops, slots, slotWindowMenus, slotWindows } from '@/db/schema';
 import type { BusinessHours } from '@/db/schema/shops';
 import { fail, ok, type Result } from '@/lib/result';
 import { type ExtraOption, isServiceTypeOf, type ShopCategory } from '@/server/policy';
@@ -17,6 +17,7 @@ import { type ExtraOption, isServiceTypeOf, type ShopCategory } from '@/server/p
 import { ownDesignerCondition } from '@/server/auth';
 
 import type { ShopScope } from '../shop-scope';
+import { type BusyItem, startProblem } from './busy-items';
 import { MENU_CHANGED, menuChangedMessage } from './seen-menu';
 import {
   checkBusinessHours,
@@ -30,17 +31,16 @@ import {
 
 type Db = Pick<ReturnType<typeof getDb>, 'select'>;
 
-/** 겹침을 보는 매물 상태(S-209). 마감·취소·완료는 같은 시간에 다시 올릴 수 있다 */
+/** 같은 시간에 이미 있는지 보는 매물 상태(S-209, S-110). 마감·취소·완료는 보지 않는다 */
 export const BLOCKING_STATUSES = ['scheduled', 'published', 'reserved'] as const;
-/** 겹침을 보는 시간대 매물 상태(#308, 마이그레이션 0011과 같다). 마감한 시간대는 같은 시간에 다시 올릴 수 있다 */
+/** 같은 시간에 이미 있는지 보는 시간대 매물 상태(#308). 마감한 시간대는 보지 않는다 */
 export const BLOCKING_WINDOW_STATUSES = ['scheduled', 'published'] as const;
 
 export const SLOT_DRAFT_ERRORS = {
   MENU_NOT_FOUND: '메뉴를 다시 골라 주세요',
-  SLOT_OVERLAP: '같은 시간에 이미 올린 매물이 있어요. 다른 시각을 골라 주세요',
-  /** DB가 막은 같은 서비스·같은 시작 시각(slots_same_menu_start_unique, S-110 0028, #615 승인 문구) */
+  /** 같은 서비스·같은 시작 시각(slots_same_menu_start_unique, S-110 0028, #615 승인 문구) */
   SLOT_SAME_MENU_START: '같은 서비스를 같은 시각에 이미 올렸어요. 다른 시각을 골라 주세요',
-  /** DB가 막은 같은 묶음의 예약이 있는 시간(slots_same_time_reserved, S-110 0028, #615 승인 문구) */
+  /** 같은 묶음의 예약이 있는 시간(slots_same_time_reserved, S-110 0028, #615 승인 문구) */
   SLOT_RESERVED_TIME: '이미 예약이 있는 시간이에요. 다른 시각을 골라 주세요',
 } as const;
 
@@ -128,11 +128,86 @@ export async function selectBusyRanges(
 }
 
 /**
+ * 그 샵에서 [from, to)와 겹치는 매물(게시예정·게시중·예약됨)과 시간대(게시예정·게시중), 시작 순서.
+ * 한 시술 매물을 올릴 수 있는 시각인지(startProblem)와 같이 묶이는 매물(sharedNote)을 볼 때 쓴다(S-110)
+ */
+export async function selectBusyItems(
+  db: Db,
+  shopId: string,
+  from: Date,
+  to: Date,
+  { excludeSlotId }: DraftOptions = {},
+): Promise<BusyItem[]> {
+  const [slotRows, windowRows] = await Promise.all([
+    db
+      .select({
+        start: slots.startAt,
+        end: slots.endAt,
+        status: slots.status,
+        windowId: slots.windowId,
+        menuId: slots.menuId,
+        name: slots.menuName,
+        designerId: slots.designerId,
+      })
+      .from(slots)
+      .where(
+        and(
+          eq(slots.shopId, shopId),
+          inArray(slots.status, BLOCKING_STATUSES),
+          lt(slots.startAt, to),
+          gt(slots.endAt, from),
+          excludeSlotId ? ne(slots.id, excludeSlotId) : undefined,
+        ),
+      ),
+    // 시간대에는 디자이너가 없고 담은 서비스마다 있다. 서비스 수만큼 줄이 나와서 아래에서 시간대 하나로 모은다
+    db
+      .select({
+        id: slotWindows.id,
+        start: slotWindows.startAt,
+        end: slotWindows.endAt,
+        designerId: slotWindowMenus.designerId,
+      })
+      .from(slotWindows)
+      .innerJoin(slotWindowMenus, eq(slotWindowMenus.windowId, slotWindows.id))
+      .where(
+        and(
+          eq(slotWindows.shopId, shopId),
+          inArray(slotWindows.status, BLOCKING_WINDOW_STATUSES),
+          lt(slotWindows.startAt, to),
+          gt(slotWindows.endAt, from),
+        ),
+      ),
+  ]);
+  const windows = new Map<string, TimeRange & { designerIds: (string | null)[] }>();
+  for (const { id, start, end, designerId } of windowRows) {
+    const found = windows.get(id);
+    if (found) found.designerIds.push(designerId);
+    else windows.set(id, { start, end, designerIds: [designerId] });
+  }
+  return [
+    ...slotRows.map(({ status, windowId, designerId, ...row }): BusyItem => ({
+      ...row,
+      kind: windowId === null ? 'slot' : 'window_slot',
+      reserved: status === 'reserved',
+      designerIds: [designerId],
+    })),
+    ...[...windows.values()].map((row): BusyItem => ({
+      ...row,
+      kind: 'window',
+      reserved: false,
+      menuId: null,
+      name: null,
+    })),
+  ].sort((a, b) => a.start.getTime() - b.start.getTime());
+}
+
+/**
  * ①② 고른 값을 검증한다. 권한·입점 승인은 부른 쪽이 먼저 확인한다.
  * 메뉴: 그 샵의 숨기지 않은 메뉴(디자이너는 자기 메뉴만, S-415)이고 지금 업종의 서비스 종류 → 시작 시각: 단위·지금 이후·고를 수 있는 범위 안
- * (14일, 게시중 매물을 고칠 때는 48시간) → 영업시간 안(입력한 요일만) → 시간 겹침.
- * 화면에서 본 메뉴 값(seen)을 같이 보냈으면 메뉴 바로 다음에 지금 값과 비교한다(SLOT-20). 소요 시간이 바뀌어 겹치게 됐을 때
- * 겹친다는 안내보다 메뉴가 바뀌었다는 안내가 먼저 나온다
+ * (14일, 게시중 매물을 고칠 때는 48시간) → 영업시간 안(입력한 요일만) → 같은 시간에
+ * 올릴 수 있는지(startProblem: 같은 묶음의 예약, 같은 서비스·같은 시작 시각. S-110).
+ * 화면에서 본 메뉴 값(seen)을 같이 보냈으면 메뉴 바로 다음에 지금 값과 비교한다(SLOT-20). 소요 시간이 바뀌어 예약과 겹치게 됐을 때
+ * 예약이 있다는 안내보다 메뉴가 바뀌었다는 안내가 먼저 나온다
  */
 export async function validateSlotDraft(
   db: Db,
@@ -184,8 +259,15 @@ export async function validateSlotDraft(
   const hoursProblem = checkBusinessHours({ start, end }, shop.businessHours);
   if (hoursProblem) return fail(hoursProblem, HOURS_PROBLEM_MESSAGES[hoursProblem]);
 
-  if ((await selectBusyRanges(db, shopId, start, end, options)).length > 0) {
-    return fail('SLOT_OVERLAP', SLOT_DRAFT_ERRORS.SLOT_OVERLAP);
+  const busy = await selectBusyItems(db, shopId, start, end, options);
+  const blocked = startProblem({ menuId: menu.id, designerId: menu.designerId, start, end }, busy);
+  if (blocked) {
+    return fail(
+      'SLOT_OVERLAP',
+      blocked === 'reserved'
+        ? SLOT_DRAFT_ERRORS.SLOT_RESERVED_TIME
+        : SLOT_DRAFT_ERRORS.SLOT_SAME_MENU_START,
+    );
   }
   return ok({ menu, start, end });
 }

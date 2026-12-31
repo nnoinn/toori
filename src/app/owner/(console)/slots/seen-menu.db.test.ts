@@ -113,11 +113,11 @@ describeDb('매물 화면을 연 사이 메뉴가 바뀌면 한 번 멈춘다 (S
     });
   });
 
-  it('등록: 소요 시간이 늘어 다른 매물과 겹치게 됐으면 메뉴가 바뀌었다고 먼저 알린다', async () => {
+  it('등록: 소요 시간이 늘어 다른 예약과 겹치게 됐으면 메뉴가 바뀌었다고 먼저 알린다', async () => {
     await withRollback(async (tx) => {
       const shop = await setup(tx);
       const { shopId, menuId } = shop;
-      await tx.insert(slots).values(testSlot(shop, '15:00', '16:00'));
+      await tx.insert(slots).values(testSlot(shop, '15:00', '16:00', { status: 'reserved' }));
       const input = slotInput(menuId, '14:00');
       const seen = await seenNow(tx, menuId);
       await changeMenu(tx, menuId, { durationMinutes: 90 });

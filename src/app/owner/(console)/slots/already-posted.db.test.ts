@@ -127,24 +127,21 @@ describeDb(
       });
     });
 
-    it('한 시술: 시작 시각이 다르면 겹친다는 안내 그대로이고, 마감한 매물의 시간에는 다시 올릴 수 있다', async () => {
+    it('한 시술: 시작 시각이 다르면 따로 올라가고, 마감한 매물의 시간에는 다시 올릴 수 있다', async () => {
       await withRollback(async (tx) => {
         const { shop, seen } = await setup(tx);
         const { shopId, menuId } = shop;
         const { slotId } = dataOf(
           await createSlot(shopId, { ...slotInput(menuId, '14:00'), seen }),
         );
-        expect(await createSlot(shopId, { ...slotInput(menuId, '14:30'), seen })).toMatchObject({
-          ok: false,
-          error: { code: 'SLOT_OVERLAP' },
-        });
+        dataOf(await createSlot(shopId, { ...slotInput(menuId, '14:30'), seen }));
         await tx.update(slots).set({ status: 'closed' }).where(eq(slots.id, slotId));
         dataOf(await createSlot(shopId, { ...slotInput(menuId, '14:00'), seen }));
-        expect(await slotsOf(tx, shopId)).toHaveLength(2);
+        expect(await slotsOf(tx, shopId)).toHaveLength(3);
       });
     });
 
-    it('수정과 재등록: 같은 시간에 다른 매물이 있으면 겹친다는 안내 그대로다', async () => {
+    it('수정과 재등록: 같은 서비스가 같은 시각에 있으면 이미 올라갔다고 하지 않고 다른 시각을 고르게 한다', async () => {
       await withRollback(async (tx) => {
         const { shop, seen } = await setup(tx);
         const { shopId, menuId } = shop;
