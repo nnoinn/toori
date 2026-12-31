@@ -167,7 +167,7 @@ async function setup(
     });
     await tx
       .update(reservations)
-      .set({ skippedOptionIds: ['opt-long'] })
+      .set({ skippedOptionIds: ['opt-long'], skippedOptionsAmount: 10_000 })
       .where(eq(reservations.id, reservation.id));
   }
   const [dispute] = await tx
