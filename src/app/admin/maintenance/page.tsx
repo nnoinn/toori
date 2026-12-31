@@ -34,6 +34,7 @@ import {
   selectMaintenanceHistory,
   selectOpenMaintenance,
 } from './queries';
+import { PERSON_CELL, TableBox } from '../table-box';
 
 export const metadata: Metadata = { title: '서비스 점검' };
 
@@ -151,7 +152,7 @@ function OpenMaintenanceCard({ row, now }: { row: AdminMaintenanceRow; now: Date
 
 function HistoryTable({ rows, now }: { rows: AdminMaintenanceRow[]; now: Date }) {
   return (
-    <div className="relative overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+    <TableBox>
       <table className="w-full text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
@@ -185,14 +186,14 @@ function HistoryTable({ rows, now }: { rows: AdminMaintenanceRow[]; now: Date })
                   ) : null}
                 </td>
                 <td className={CELL}>{maintenanceMessageLabel(row)}</td>
-                <td className={cn(CELL, 'whitespace-nowrap')}>{row.creatorName ?? '-'}</td>
-                <td className={cn(CELL, 'whitespace-nowrap')}>{row.enderName ?? '-'}</td>
+                <td className={cn(CELL, PERSON_CELL)}>{row.creatorName ?? '-'}</td>
+                <td className={cn(CELL, PERSON_CELL)}>{row.enderName ?? '-'}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
-    </div>
+    </TableBox>
   );
 }
 

@@ -16,6 +16,7 @@ import { maskPhone } from '@/lib/phone';
 import { getRequestNow } from '@/lib/request-time';
 import { firstParam, type SearchValue } from '@/lib/search-params';
 import { formatKst } from '@/lib/time';
+import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage, type OptionalConsent } from '@/server/auth';
 import { OPTIONAL_CONSENT_NAMES } from '@/server/policy';
@@ -32,6 +33,7 @@ import { targetNotifyHref } from '../../../notify/format';
 import { ContactReveal, RevealButton, RevealedValue } from '../../contact-reveal';
 import { DetailFields } from '../../detail-fields';
 import { CouponCard } from './coupon-card';
+import { NAME_CELL, TableBox } from '../../../table-box';
 
 export const metadata: Metadata = { title: '고객 정보' };
 
@@ -153,7 +155,7 @@ async function Detail({ params, searchParams }: { params: Params; searchParams: 
           {reservations.total === 0 ? (
             <p className="text-sm text-muted-foreground">예약이 없어요</p>
           ) : (
-            <div className="overflow-x-auto">
+            <TableBox plain>
               <table className="w-full min-w-[40rem] text-sm">
                 <thead className="text-left text-muted-foreground">
                   <tr className="border-b">
@@ -171,8 +173,8 @@ async function Detail({ params, searchParams }: { params: Params; searchParams: 
                       <td className="py-2 pr-4 whitespace-nowrap">
                         {formatReservationCode(row.code)}
                       </td>
-                      <td className="py-2 pr-4">{row.shopName}</td>
-                      <td className="py-2 pr-4">{row.menuName}</td>
+                      <td className={cn('py-2 pr-4', NAME_CELL)}>{row.shopName}</td>
+                      <td className={cn('py-2 pr-4', NAME_CELL)}>{row.menuName}</td>
                       <td className="py-2 pr-4 whitespace-nowrap">{formatKst(row.startAt)}</td>
                       <td className="py-2 pr-4 whitespace-nowrap">{formatWon(row.amount)}</td>
                       <td className="py-2 whitespace-nowrap">
@@ -182,7 +184,7 @@ async function Detail({ params, searchParams }: { params: Params; searchParams: 
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableBox>
           )}
           <Pagination
             page={reservations.page}

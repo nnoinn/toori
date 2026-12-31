@@ -36,6 +36,7 @@ import { selectShopHolds, selectShopReservationHolds } from '../../hold-queries'
 import { selectShopName } from '../../queries';
 import { Field } from '../../statement-sections';
 import { StatusBadge } from '../../status-badge';
+import { TableBox } from '../../../table-box';
 
 export const metadata: Metadata = { title: '샵 정산' };
 
@@ -203,7 +204,7 @@ function StatementTable({
   idByDate: Map<string, string>;
 }) {
   return (
-    <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+    <TableBox>
       <table className="w-full text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
@@ -260,7 +261,7 @@ function StatementTable({
           })}
         </SelectableRows>
       </table>
-    </div>
+    </TableBox>
   );
 }
 

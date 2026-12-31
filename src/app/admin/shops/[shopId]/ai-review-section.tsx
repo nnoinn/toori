@@ -8,6 +8,7 @@ import { formatKst } from '@/lib/time';
 import { AiReviewBadge } from '../ai-review-badge';
 import { type AppliedForCompare, aiCompareRows, aiIssueText } from '../ai-review-format';
 import type { ShopAiReview } from '../ai-review-queries';
+import { TableBox } from '../../table-box';
 
 const CELL = 'px-3 py-2 text-left align-top';
 
@@ -48,7 +49,7 @@ export function AiReviewSection({
               <p>걸린 이유가 없어서 AI가 자동으로 승인했어요.</p>
             )}
             {review.readValues ? (
-              <div className="overflow-x-auto rounded-lg ring-1 ring-foreground/10">
+              <TableBox plain className="rounded-lg ring-1 ring-foreground/10">
                 <table className="w-full min-w-[32rem]">
                   <thead className="text-muted-foreground">
                     <tr className="border-b">
@@ -69,7 +70,7 @@ export function AiReviewSection({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableBox>
             ) : (
               <p className="text-muted-foreground">
                 {review.erasedAt

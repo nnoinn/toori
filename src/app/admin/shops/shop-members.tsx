@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 
 import { memberRoleLabel } from '@/app/owner/(console)/settings/designers/designer-accounts';
 import { formatKst } from '@/lib/time';
+import { cn } from '@/lib/utils';
 
 import { revealShopMemberContact } from '../users/contact-actions';
 import { ContactReveal, RevealButton, RevealedValue } from '../users/contact-reveal';
@@ -13,6 +14,7 @@ import { REVEAL_HINT } from '../users/reveal-hint';
 import { labelMemberEndReason } from './format';
 import { MemberDisconnectButton } from './member-disconnect';
 import type { AdminShopMembers, ShopMemberRow } from './member-queries';
+import { PERSON_CELL, TableBox } from '../table-box';
 
 export function ShopMembersView({
   shopId,
@@ -99,7 +101,7 @@ function MemberTable({
   children: ReactNode;
 }) {
   return (
-    <div className="overflow-x-auto">
+    <TableBox plain>
       <table aria-label={label} className="w-full min-w-[40rem]">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
@@ -112,7 +114,7 @@ function MemberTable({
         </thead>
         <tbody>{children}</tbody>
       </table>
-    </div>
+    </TableBox>
   );
 }
 
@@ -123,7 +125,7 @@ function Cell({ children }: { children: ReactNode }) {
 function MemberCells({ member }: { member: ShopMemberRow }) {
   return (
     <>
-      <td className="px-2 py-2 font-medium">{member.name}</td>
+      <td className={cn('px-2 py-2 font-medium', PERSON_CELL)}>{member.name}</td>
       <td className="px-2 py-2">{memberRoleLabel(member)}</td>
       <Cell>{formatKst(member.joinedAt)}</Cell>
     </>

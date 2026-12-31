@@ -40,6 +40,7 @@ import {
 } from './format';
 import { selectCustomers, selectOwners } from './queries';
 import { UserCheckTable } from './user-check-table';
+import { NAME_CELL, PERSON_CELL } from '../table-box';
 
 export const metadata: Metadata = { title: '회원' };
 
@@ -261,8 +262,8 @@ async function CustomerList({ params }: ListProps) {
           checkable: row.withdrawnAt === null,
           cells: (
             <>
-              <td className={cn(CELL, 'font-medium')}>{row.name}</td>
-              <td className={CELL}>{row.nickname}</td>
+              <td className={cn(CELL, 'font-medium', PERSON_CELL)}>{row.name}</td>
+              <td className={cn(CELL, PERSON_CELL)}>{row.nickname}</td>
               <td className={cn(CELL, 'whitespace-nowrap')}>{maskPhone(row.phone)}</td>
               <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.createdAt)}</td>
               <td className={CELL}>{row.reservationCount}</td>
@@ -313,8 +314,8 @@ async function OwnerList({ params }: ListProps) {
           checkable: row.withdrawnAt === null,
           cells: (
             <>
-              <td className={cn(CELL, 'font-medium')}>{row.name}</td>
-              <td className={CELL}>{row.shopName ?? '-'}</td>
+              <td className={cn(CELL, 'font-medium', PERSON_CELL)}>{row.name}</td>
+              <td className={cn(CELL, NAME_CELL)}>{row.shopName ?? '-'}</td>
               <td className={CELL}>
                 {row.shopStatus ? <StatusBadge status={row.shopStatus} /> : '-'}
               </td>

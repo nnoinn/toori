@@ -5,6 +5,7 @@ import Link from 'next/link';
 
 import { Pagination } from '@/components/ui/pagination';
 import { formatKst } from '@/lib/time';
+import { cn } from '@/lib/utils';
 
 import type { PageResult } from '../lookup';
 import {
@@ -14,6 +15,7 @@ import {
   shopActionTargetHref,
 } from './shop-action-format';
 import type { ShopActionRow } from './shop-action-queries';
+import { NAME_CELL, PERSON_CELL, TableBox } from '../table-box';
 
 const HEADS = ['언제', '누가', '한 일', '대상', '내용'];
 
@@ -30,7 +32,7 @@ export function ShopActionLog({
   }
   return (
     <div className="flex flex-col gap-4 text-sm">
-      <div className="overflow-x-auto">
+      <TableBox plain>
         <table aria-label="샵 작업 기록" className="w-full min-w-[40rem]">
           <thead className="text-left text-muted-foreground">
             <tr className="border-b">
@@ -47,22 +49,22 @@ export function ShopActionLog({
                 <td className="px-2 py-2 whitespace-nowrap text-muted-foreground">
                   {formatKst(row.createdAt)}
                 </td>
-                <td className="px-2 py-2">
+                <td className={cn('px-2 py-2', PERSON_CELL)}>
                   {row.actorName}{' '}
                   <span className="text-muted-foreground">{labelShopActorRole(row.actorRole)}</span>
                 </td>
                 <td className="px-2 py-2 font-medium">{labelShopAction(row.action)}</td>
-                <td className="px-2 py-2">
+                <td className={cn('px-2 py-2', NAME_CELL)}>
                   <Target row={row} />
                 </td>
-                <td className="px-2 py-2">
+                <td className={cn('px-2 py-2', NAME_CELL)}>
                   <Detail row={row} />
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+      </TableBox>
       <Pagination page={result.page} pageCount={result.pageCount} href={href} />
     </div>
   );
