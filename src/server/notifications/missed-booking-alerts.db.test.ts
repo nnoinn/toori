@@ -8,6 +8,7 @@ import type { getDb } from '@/db';
 import {
   coupons,
   customers,
+  disputes,
   notifications,
   orders,
   owners,
@@ -184,6 +185,49 @@ describeDb('빠진 예약 확정·취소 알림 (실제 DB)', () => {
 
       expect(await sendMissedBookingAlerts(db, NOW)).toEqual({ due: 0, failed: 0 });
       expect(await inbox(tx, [customer.userId, owner])).toEqual(received);
+    });
+  });
+
+  it('이의제기로 시작한 뒤에 바뀐 원장님 사정 취소(A-104)는 샵에 갈 알림이 빠진 것도 찾는다', async () => {
+    await withRollback(async (tx) => {
+      const { db, owner, customer, book } = await setup(tx);
+      const addDispute = (booked: Booked, outcome: 'owner_fault_cancel' | 'no_change') =>
+        tx.insert(disputes).values({
+          reservationId: booked.reservation.id,
+          type: 'after_start',
+          content: '샵이 닫혀 있었어요',
+          channel: 'app',
+          status: 'resolved',
+          outcome,
+          receivedAt: ago(DAY),
+          handledAt: ago(10 * MINUTE),
+        });
+      const changed = await book('cancelled');
+      await addRefund(tx, changed, 'owner_fault', ago(10 * MINUTE));
+      await addDispute(changed, 'owner_fault_cancel');
+      const byOwner = await book('cancelled');
+      await addRefund(tx, byOwner, 'owner_fault', ago(5 * MINUTE));
+
+      expect(await sendMissedBookingAlerts(db, NOW)).toEqual({ due: 2, failed: 0 });
+      const toCustomer = [
+        customer.userId,
+        'reservation.owner_fault_cancelled',
+        '원장님 사정으로 예약이 취소됐어요',
+      ];
+      const toOwner = [
+        owner,
+        'reservation.owner_fault_cancelled_by_dispute',
+        '이의제기를 확인해 원장님 사정 취소로 바꿨어요',
+      ];
+      // 원장님이 시작 전에 직접 취소한 예약은 샵에 알리지 않는다
+      expect(await inbox(tx, [customer.userId, owner])).toEqual([toCustomer, toCustomer, toOwner]);
+      expect(await find(db)).toEqual([]);
+
+      // 원장님 것만 빠졌으면 그것만 다시 보낸다
+      await tx.delete(notifications).where(eq(notifications.userId, owner));
+      expect((await find(db)).map(idOf)).toEqual([changed.reservation.id]);
+      expect(await sendMissedBookingAlerts(db, NOW)).toEqual({ due: 1, failed: 0 });
+      expect(await inbox(tx, [customer.userId, owner])).toEqual([toCustomer, toCustomer, toOwner]);
     });
   });
 
