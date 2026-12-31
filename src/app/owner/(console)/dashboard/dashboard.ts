@@ -120,7 +120,7 @@ const CHANGED_MEANWHILE: readonly (SlotEditProblem | SlotWindowErrorCode | Windo
 /**
  * 마감·할인율 수정이 막혔을 때 대시보드를 지금 상태로 새로 읽을지(#1034 94번, SLOT-26). 다른 사람이 먼저 마감했거나 손님이
  * 예약했으면 읽는다. 읽지 않으면 안내를 보고 창을 닫아도 그 줄이 '게시중'으로 남는다. 할인율을 다른 사람이 먼저 바꾼
- * 때(EDITED_BY_OTHER)는 [새로 보기]를 누를 때 읽는다
+ * 때(EDITED_BY_OTHER)는 새로고침 아이콘을 누를 때 읽는다
  */
 export function changedMeanwhile(code: string): boolean {
   return (CHANGED_MEANWHILE as readonly string[]).includes(code);

@@ -106,13 +106,18 @@ const inputSchema = z.object({
     .max(7),
 });
 
+/** 모양만 맞는지 본 입력값(앞뒤 빈칸은 뺀다). 틀리면 null. 값이 저장할 수 있는지는 validateShopProfile이 본다 */
+export function parseShopProfileInput(input: unknown): ShopProfileInput | null {
+  const parsed = inputSchema.safeParse(input);
+  return parsed.success ? parsed.data : null;
+}
+
 /** 입력값을 검사해서 저장할 값으로 바꾼다. 틀린 칸마다 화면 문구를 돌려준다 */
 export function validateShopProfile(
   input: unknown,
 ): { ok: true; data: ShopProfileValues } | { ok: false; fieldErrors: ShopProfileFieldErrors } {
-  const parsed = inputSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, fieldErrors: { name: '입력값을 다시 확인해 주세요' } };
-  const value = parsed.data;
+  const value = parseShopProfileInput(input);
+  if (!value) return { ok: false, fieldErrors: { name: '입력값을 다시 확인해 주세요' } };
   const errors: ShopProfileFieldErrors = {};
 
   if (!value.name) errors.name = '샵 이름을 입력해 주세요';

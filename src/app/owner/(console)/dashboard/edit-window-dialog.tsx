@@ -5,7 +5,7 @@
 // 할인율 칩은 등록 화면(slots/window/window-steps.tsx RateChips)과 같고, 할인가는 등록과 같은 계산(calcSalePrice)이다.
 // 이미 예약됐거나 손님이 결제 중인 칸은 그 가격 그대로라고 알려 준다. 저장하면 대시보드를 다시 읽고 창을 닫는다.
 // 바꾼 서비스만 보낸다. 창을 연 사이 다른 사람이 바꾼 다른 서비스의 할인율을 되돌리지 않게(#1034 원-4).
-// 같은 서비스를 다른 사람이 먼저 바꿨으면 저장하지 않고 알려 주고, [취소] 자리가 [새로 보기]가 된다. 누르거나 창을 닫으면
+// 같은 서비스를 다른 사람이 먼저 바꿨으면 저장하지 않고 알려 주고, [취소] 자리가 새로고침 아이콘이 된다. 누르거나 창을 닫으면
 // 대시보드를 다시 읽어 지금 할인율로 다시 열게 한다(SLOT-19)
 
 import { useState, useTransition } from 'react';
@@ -25,6 +25,7 @@ import { calcSalePrice, type DiscountRate } from '@/server/policy';
 
 import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 import { EDITED_BY_OTHER } from '../edited-by-other';
+import { RefreshIconButton } from '../refresh-icon-button';
 import { updateWindowRates } from '../slots/window/actions';
 import {
   changedWindowRates,
@@ -104,7 +105,7 @@ function EditWindowForm({
   window: DashboardWindow;
   pending: boolean;
   startTransition: React.TransitionStartFunction;
-  /** 다른 사람이 먼저 바꿔서 막힌 채인지. [취소] 자리에 [새로 보기]를 둔다(하는 일은 같다) */
+  /** 다른 사람이 먼저 바꿔서 막힌 채인지. [취소] 자리에 새로고침 아이콘을 둔다(하는 일은 같다) */
   stale: boolean;
   /** 다른 사람이 먼저 바꿔서 저장하지 못했을 때 */
   onStale: () => void;
@@ -192,9 +193,13 @@ function EditWindowForm({
         </p>
       ) : null}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" size="lg" disabled={pending} onClick={onDone}>
-          {stale ? '새로 보기' : '취소'}
-        </Button>
+        {stale ? (
+          <RefreshIconButton disabled={pending} onClick={onDone} />
+        ) : (
+          <Button type="button" variant="outline" size="lg" disabled={pending} onClick={onDone}>
+            취소
+          </Button>
+        )}
         <Button type="button" size="lg" disabled={changed.length === 0 || pending} onClick={submit}>
           {pending ? '저장하는 중…' : '저장'}
         </Button>

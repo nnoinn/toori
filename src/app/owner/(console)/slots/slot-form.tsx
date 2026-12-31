@@ -3,7 +3,7 @@
 // 매물 3탭 등록 ① 서비스 ② 시간 (O4) ③ 할인율·확인 (O5). 고를 수 없는 시각(지난 시각·14일 밖·겹침)은 화면에서 막고,
 // [다음]을 누르면 서버가 다시 확인한다. [등록하기]를 누르면 서버가 ①②③을 다시 검증하고 저장한다.
 // 매물 수정(O10, S-206)도 이 화면을 쓴다(edit). 지금 값을 채워서 열고(서버 확인이 되면 ③부터, #23 B2),
-// 고치는 매물 자신은 겹침으로 보지 않는다. 화면을 연 사이 다른 사람이 고쳤으면 저장하지 않고 [새로 보기]로 지금 값을 다시 채운다(SLOT-19).
+// 고치는 매물 자신은 겹침으로 보지 않는다. 화면을 연 사이 다른 사람이 고쳤으면 저장하지 않고 새로고침 아이콘으로 지금 값을 다시 채운다(SLOT-19).
 // 화면을 연 사이 메뉴의 정가·옵션 등이 바뀌었으면 한 번 멈춰서 알리고 지금 값을 다시 받는다. 한 번 더 누르면 그 값으로 저장된다(SLOT-20).
 // 올라갔는데 답을 받지 못해 다시 눌렀으면 "이미 올라간 매물이에요"와 대시보드로 가는 버튼을 보여 준다(SLOT-21).
 // 새로 올릴 때는 맨 위 "지난 매물로 빠르게 올리기"(S-207 매물 복제)를 누르면 ①③ 값을 채우고 ② 시간부터 연다.
@@ -27,6 +27,7 @@ import type { DiscountRate, ExtraOption } from '@/server/policy';
 import { previewSettlement } from '@/server/settlements';
 
 import { EDITED_BY_OTHER } from '../edited-by-other';
+import { RefreshIconButton } from '../refresh-icon-button';
 import { checkSlotEdit, updateSlot } from './actions';
 import { RESULT_UNKNOWN_MESSAGE } from './already-posted';
 import type { DesignerPick } from './designer-filter';
@@ -121,12 +122,12 @@ type SlotFormProps = {
 /**
  * 매물 등록·수정 3탭 화면. edit를 넘기면 수정이다.
  * 저장을 마치고 다른 화면에 갔다 돌아오면 완료 카드가 아니라 처음 상태로 연다(#534, fresh-after-leave.ts).
- * 다른 사람이 먼저 고쳐서 [새로 보기]를 누르면, 서버가 보낸 지금 값이 온 뒤 그 값으로 다시 연다(SLOT-19)
+ * 다른 사람이 먼저 고쳐서 새로고침 아이콘을 누르면, 서버가 보낸 지금 값이 온 뒤 그 값으로 다시 연다(SLOT-19)
  */
 export function SlotForm(props: SlotFormProps) {
   const { generation, markSaved } = useFreshAfterLeave();
   const [reloads, setReloads] = useState(0);
-  // [새로 보기]를 누른 때의 값. 서버가 새 값을 보내면 edit가 다른 객체로 바뀐다
+  // 새로고침 아이콘을 누른 때의 값. 서버가 새 값을 보내면 edit가 다른 객체로 바뀐다
   const [stale, setStale] = useState<SlotEditTarget | null>(null);
   if (stale && props.edit !== stale) {
     setStale(null);
@@ -335,7 +336,7 @@ function SlotFormBody({
     });
   }
 
-  /** 다른 사람이 먼저 고쳤을 때 [새로 보기]. 지금 값이 올 때까지 버튼을 잠근다 */
+  /** 다른 사람이 먼저 고쳤을 때의 새로고침 아이콘. 지금 값이 올 때까지 버튼을 잠근다 */
   function reload() {
     onReload();
     startTransition(() => refresh());
@@ -476,9 +477,7 @@ function SlotFormBody({
           message={message}
           messageAction={
             edit && message === EDITED_BY_OTHER.message ? (
-              <Button type="button" variant="outline" size="sm" onClick={reload} disabled={pending}>
-                새로 보기
-              </Button>
+              <RefreshIconButton size="icon-sm" onClick={reload} disabled={pending} />
             ) : null
           }
         >

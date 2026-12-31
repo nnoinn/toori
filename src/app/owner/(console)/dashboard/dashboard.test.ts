@@ -436,7 +436,7 @@ describe('changedMeanwhile (#1034 94번, SLOT-26)', () => {
     }
   });
 
-  it('고른 값이나 권한 때문에 막혔으면 그대로 둔다. 다른 사람이 할인율을 먼저 바꾼 때는 [새로 보기]가 따로 있다', () => {
+  it('고른 값이나 권한 때문에 막혔으면 그대로 둔다. 다른 사람이 할인율을 먼저 바꾼 때는 새로고침 아이콘이 따로 있다', () => {
     for (const code of [
       'INVALID_CLOSE_REASON',
       'INVALID_INPUT',

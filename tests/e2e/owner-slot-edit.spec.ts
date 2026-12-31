@@ -182,7 +182,7 @@ test('판매 전 매물은 수정 화면에서 할인율과 시각을 고치고,
   expect(await slotOf(ids.held), '결제 중인 매물은 그대로').toEqual(inserted.held);
 });
 
-test('두 창에서 같은 매물을 고치면 늦게 저장한 쪽은 저장되지 않고, [새로 보기]를 누르면 먼저 바꾼 값으로 다시 열린다', async ({
+test('두 창에서 같은 매물을 고치면 늦게 저장한 쪽은 저장되지 않고, 새로고침 아이콘을 누르면 먼저 바꾼 값으로 다시 열린다', async ({
   page,
   context,
   baseURL,
@@ -222,12 +222,12 @@ test('두 창에서 같은 매물을 고치면 늦게 저장한 쪽은 저장되
       .getByRole('radio', { name: `${value}%`, exact: true });
   await rate(NEW_RATE).click();
   await other.getByRole('button', { name: '저장하기', exact: true }).click();
-  const blocked = other.getByText('그사이 다른 사람이 바꿨어요. 새로 보고 다시 해 주세요');
+  const blocked = other.getByText('새로고침한 뒤 다시 입력해 주세요');
   await expect(blocked).toBeVisible();
   expect(await slotOf(ids.far), '늦은 쪽은 저장되지 않는다').toEqual(moved);
 
-  // 3. [새로 보기]를 누르면 지금 값(15:00, 30%)으로 다시 열리고, 거기서 고치면 저장된다
-  await other.getByRole('button', { name: '새로 보기', exact: true }).click();
+  // 3. 새로고침 아이콘을 누르면 지금 값(15:00, 30%)으로 다시 열리고, 거기서 고치면 저장된다
+  await other.getByRole('button', { name: '새로고침', exact: true }).click();
   await expect(other.getByText(`${formatKst(newStart)} ~`)).toBeVisible();
   await expect(rate(RATE)).toBeChecked();
   await expect(blocked).toBeHidden();

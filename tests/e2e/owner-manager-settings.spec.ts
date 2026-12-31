@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
-// 매니저의 매장 설정 (S-415 권한 표, MEMBER-08·09·22).
+// 매니저의 매장 설정 (S-415 권한 표, MEMBER-08·09·22·25).
 // 입점이 승인된 시드 원장님 L에 DB로 디자이너를 넣고, 시드 고객 C의 로그인에 잠깐 만든 원장님 쪽 계정을 매니저로 연결한다.
 // 매니저는 왼쪽 메뉴의 [매장 설정]에서 샵 정보, 메뉴·가격표, 디자이너, 사진·링크를 보고 고친다. 업종은 누를 수 없고,
 // 디자이너 화면에 초대와 원장님 프로필이 없고, 계정이 연결된 디자이너는 숨길 수 없다. 사업자 정보와 정산 계좌는 주소로 열어도 막힌다.
@@ -16,21 +16,26 @@ const DESIGNER = 'E2E 설정 디자이너';
 /** 매니저가 화면에서 더하는 디자이너 */
 const ADDED = 'E2E 설정 새 지수';
 const ABOUT = 'E2E 매니저가 고친 샵 소개';
+/** 매니저가 화면을 열어 둔 사이 다른 사람이 바꾸는 값 */
+const OTHER_PHONE = '031-555-7777';
+const OTHER_ABOUT = 'E2E 원장님이 먼저 고친 샵 소개';
 
 test.skip(
   ({ isMobile }) => isMobile,
   '원장님 화면의 폰 배치는 사이클 5단계에서 만들어서, 그 전까지 PC에서만 본다',
 );
 
-/** 시작할 때의 샵 소개. 끝나면 이 값으로 돌린다 */
-let original: { description: string | null } | null = null;
+type ShopInfo = { description: string | null; phone: string };
+
+/** 시작할 때의 샵 소개와 전화번호. 끝나면 이 값으로 돌린다 */
+let original: ShopInfo | null = null;
 
 async function cleanUp() {
   const before = original;
   await withDb(async (sql) => {
     if (before) {
       await sql`
-        update shops set description = ${before.description}
+        update shops set description = ${before.description}, phone = ${before.phone}
         where id = (${ownerShopId(sql, OWNER_EMAIL)})`;
     }
     await sql`
@@ -75,10 +80,9 @@ async function connectManager(): Promise<{ shopId: string; memberId: string }> {
   });
 }
 
-async function descriptionOf(shopId: string): Promise<{ description: string | null }> {
+async function infoOf(shopId: string): Promise<ShopInfo> {
   const [row] = await withDb(
-    (sql) =>
-      sql<{ description: string | null }[]>`select description from shops where id = ${shopId}`,
+    (sql) => sql<ShopInfo[]>`select description, phone from shops where id = ${shopId}`,
   );
   return row;
 }
@@ -105,7 +109,7 @@ test('매니저는 매장 설정에서 샵 정보와 사진·링크를 저장하
   baseURL,
 }) => {
   const { shopId, memberId } = await connectManager();
-  original = await descriptionOf(shopId);
+  original = await infoOf(shopId);
   await signInAs(context, MEMBER, baseURL!, { mode: 'owner' });
 
   // 1. 왼쪽 메뉴의 [매장 설정]에는 매니저가 여는 항목만 있다
@@ -130,7 +134,7 @@ test('매니저는 매장 설정에서 샵 정보와 사진·링크를 저장하
   await page.getByLabel('고객에게 보여줄 샵 소개').fill(ABOUT);
   await page.getByRole('button', { name: '저장', exact: true }).click();
   await expect(page.getByText('저장했어요')).toBeVisible();
-  expect(await descriptionOf(shopId)).toEqual({ description: ABOUT });
+  expect(await infoOf(shopId)).toEqual({ ...original, description: ABOUT });
 
   // 3. 사진·링크도 열린다. 사업자 정보와 정산 계좌는 주소로 열어도 막힌다
   await page.goto('/owner/settings/images');
@@ -152,6 +156,46 @@ test('매니저는 매장 설정에서 샵 정보와 사진·링크를 저장하
       .getByRole('link', { name: '내 계정' }),
   ).toBeVisible();
   await expect(settingsLink(page, '디자이너')).toHaveCount(0);
+});
+
+test('샵 정보를 열어 둔 사이 다른 사람이 다른 칸을 바꾸면 둘 다 남고, 같은 칸을 바꾸면 저장하지 않고 새로고침 아이콘으로 지금 값을 보여 준다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const { shopId } = await connectManager();
+  original = await infoOf(shopId);
+  await signInAs(context, MEMBER, baseURL!, { mode: 'owner' });
+  await page.goto('/owner/settings/shop');
+  const about = page.getByLabel('고객에게 보여줄 샵 소개');
+  const phone = page.getByLabel('전화번호', { exact: true });
+  const save = page.getByRole('button', { name: '저장', exact: true });
+  await expect(phone).toHaveValue(original.phone);
+
+  // 1. 다른 사람이 전화번호를 바꿨다. 매니저가 소개만 고쳐 저장하면 둘 다 남고, 화면에도 새 전화번호가 보인다
+  await withDb((sql) => sql`update shops set phone = ${OTHER_PHONE} where id = ${shopId}`);
+  await about.fill(ABOUT);
+  await save.click();
+  await expect(page.getByText('저장했어요')).toBeVisible();
+  expect(await infoOf(shopId)).toEqual({ description: ABOUT, phone: OTHER_PHONE });
+  await expect(phone).toHaveValue(OTHER_PHONE);
+
+  // 2. 다른 사람이 소개를 먼저 바꿨다. 매니저가 소개를 다르게 고쳐 저장하면 저장되지 않는다
+  await withDb((sql) => sql`update shops set description = ${OTHER_ABOUT} where id = ${shopId}`);
+  await about.fill('E2E 늦게 고친 샵 소개');
+  await save.click();
+  const blocked = page.getByText('새로고침한 뒤 다시 입력해 주세요');
+  await expect(blocked).toBeVisible();
+  expect(await infoOf(shopId)).toEqual({ description: OTHER_ABOUT, phone: OTHER_PHONE });
+
+  // 3. 새로고침 아이콘을 누르면 소개 칸이 지금 값으로 바뀌고, 다시 고쳐 저장할 수 있다
+  await page.getByRole('button', { name: '새로고침', exact: true }).click();
+  await expect(about).toHaveValue(OTHER_ABOUT);
+  await expect(blocked).toBeHidden();
+  await about.fill(ABOUT);
+  await save.click();
+  await expect(page.getByText('저장했어요')).toBeVisible();
+  expect(await infoOf(shopId)).toEqual({ description: ABOUT, phone: OTHER_PHONE });
 });
 
 test('매니저는 디자이너를 더해 서비스를 고르고 메뉴를 숨기지만, 초대와 원장님 프로필은 보이지 않고 계정이 연결된 디자이너는 숨길 수 없다', async ({

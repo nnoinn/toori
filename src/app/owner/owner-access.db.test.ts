@@ -276,7 +276,7 @@ function shopCalls(target: ShopData) {
         accountHolder: '바꾼 예금주',
       }),
     getCategoryChangeImpact: () => getCategoryChangeImpact(shopId),
-    saveShopProfile: () => saveShopProfile(shopId, { name: '바꾼 샵 이름' }),
+    saveShopProfile: () => saveShopProfile(shopId, { name: '바꾼 샵 이름' }, { opened: {} }),
     closeSlot: () => closeSlot(shopId, slotId, 'mistake'),
     checkSlotEdit: () => checkSlotEdit(shopId, slotId, SLOT_INPUT(menuId)),
     updateSlot: () => updateSlot(shopId, slotId, SLOT_INPUT(menuId)),

@@ -20,7 +20,7 @@ export function StepActionBar({
 }: {
   /** 안내. 버튼을 누른 자리에서 바로 보이게 버튼 위에 둔다. 이미 올라간 매물(ALREADY_POSTED)이면 [대시보드로]를 같이 둔다 */
   message: string | null;
-  /** 오류 안내 옆에 둘 버튼(예: [새로 보기]) */
+  /** 오류 안내 옆에 둘 버튼(예: 새로고침 아이콘) */
   messageAction?: React.ReactNode;
   children: React.ReactNode;
 }) {
