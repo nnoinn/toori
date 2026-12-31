@@ -27,6 +27,7 @@ import { serviceTypeLabel, serviceTypesOf, type ShopCategory } from '@/server/po
 import { fieldA11y, FieldError, FormField, NATIVE_SELECT_CLASS } from '../../../form-field';
 import { ChoiceChips } from '../../choice-chips';
 import { EDITED_BY_OTHER } from '../../edited-by-other';
+import { PREVIEW_DIALOG_CLASS, PREVIEW_DIALOG_COLUMNS_CLASS } from '../customer-preview';
 import { reorderMenus, saveMenu, setMenuHidden } from './actions';
 import {
   formatPriceInput,
@@ -47,6 +48,7 @@ import { ExtraOptionsField } from './extra-options-field';
 import { type OpenedMenu, openedMenu } from './menu-edit';
 import { optionInputsFrom } from './menu-options';
 import { MenuPhotoDialog } from './menu-photo-dialog';
+import { MenuPreviewPanel } from './menu-preview-panel';
 import type { MenuItem } from './menu-store';
 
 /**
@@ -406,150 +408,153 @@ export function MenuDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !pending && close()}>
-      <DialogContent>
+      <DialogContent className={PREVIEW_DIALOG_CLASS}>
         <DialogHeader>
           <DialogTitle>{menuId ? '메뉴 수정' : '메뉴 추가'}</DialogTitle>
           <DialogDescription>
             {menuId ? '고쳐도 이미 올린 매물은 그대로예요' : '매물을 올릴 때 이 메뉴를 고르면 돼요'}
           </DialogDescription>
         </DialogHeader>
-        <form
-          className="flex flex-col gap-4 overflow-y-auto"
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault();
-            save();
-          }}
-        >
-          <div className="flex flex-col gap-2">
-            <FormField label="서비스 이름" id={idOf('name')} error={errors.name}>
-              <Input
-                {...fieldProps('name')}
-                placeholder="예: 디자인 커트"
-                maxLength={MENU_LIMITS.name}
-                value={form.name}
-                onChange={(event) => rename(event.target.value)}
-              />
-            </FormField>
-            {/* 종류는 이름으로 저절로 정하고, 틀릴 때만 [바꾸기]로 고른다. 이름이 비어 있으면 보여 주지 않는다 */}
-            {form.name.trim() ? (
-              <div className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-                <span>
-                  종류:{' '}
-                  <span className="font-medium text-foreground">
-                    {serviceTypeLabel(form.serviceType)}
+        <div className={PREVIEW_DIALOG_COLUMNS_CLASS}>
+          <form
+            className="flex min-w-0 flex-col gap-4"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              save();
+            }}
+          >
+            <div className="flex flex-col gap-2">
+              <FormField label="서비스 이름" id={idOf('name')} error={errors.name}>
+                <Input
+                  {...fieldProps('name')}
+                  placeholder="예: 디자인 커트"
+                  maxLength={MENU_LIMITS.name}
+                  value={form.name}
+                  onChange={(event) => rename(event.target.value)}
+                />
+              </FormField>
+              {/* 종류는 이름으로 저절로 정하고, 틀릴 때만 [바꾸기]로 고른다. 이름이 비어 있으면 보여 주지 않는다 */}
+              {form.name.trim() ? (
+                <div className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+                  <span>
+                    종류:{' '}
+                    <span className="font-medium text-foreground">
+                      {serviceTypeLabel(form.serviceType)}
+                    </span>
                   </span>
-                </span>
-                <Button
-                  type="button"
-                  variant="link"
-                  className="h-auto p-0"
-                  aria-expanded={showTypes}
-                  aria-label="서비스 종류 바꾸기"
-                  onClick={() => setChoosingType((open) => !open)}
-                >
-                  바꾸기
-                </Button>
-              </div>
-            ) : null}
-            {showTypes ? (
-              <ChoiceChips
-                legend="서비스 종류"
-                name="serviceType"
-                options={serviceTypesOf(category)}
-                value={form.serviceType}
-                onChange={(key) => {
-                  setFollowsName(false);
-                  update('serviceType', key);
-                }}
-                errorId={idOf('serviceType')}
-                error={errors.serviceType}
-              />
-            ) : null}
-          </div>
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto p-0"
+                    aria-expanded={showTypes}
+                    aria-label="서비스 종류 바꾸기"
+                    onClick={() => setChoosingType((open) => !open)}
+                  >
+                    바꾸기
+                  </Button>
+                </div>
+              ) : null}
+              {showTypes ? (
+                <ChoiceChips
+                  legend="서비스 종류"
+                  name="serviceType"
+                  options={serviceTypesOf(category)}
+                  value={form.serviceType}
+                  onChange={(key) => {
+                    setFollowsName(false);
+                    update('serviceType', key);
+                  }}
+                  errorId={idOf('serviceType')}
+                  error={errors.serviceType}
+                />
+              ) : null}
+            </div>
 
-          <div className="flex flex-col gap-2">
-            <DesignerPicker
-              id={idOf('designer')}
-              label="디자이너"
-              designers={designers}
-              value={form.designer ?? NO_DESIGNER}
-              onChange={(designer) => update('designer', designer)}
-              error={errors.designer}
-            />
-            <FieldError id={idOf('designer')} error={errors.designer} />
-          </div>
-
-          <div className="flex gap-4">
-            <FormField
-              label="정가(원)"
-              id={idOf('listPrice')}
-              error={errors.listPrice}
-              className="flex-1"
-            >
-              <Input
-                {...fieldProps('listPrice')}
-                inputMode="numeric"
-                placeholder="예: 33,500"
-                value={form.listPrice}
-                onChange={(event) => update('listPrice', formatPriceInput(event.target.value))}
+            <div className="flex flex-col gap-2">
+              <DesignerPicker
+                id={idOf('designer')}
+                label="디자이너"
+                designers={designers}
+                value={form.designer ?? NO_DESIGNER}
+                onChange={(designer) => update('designer', designer)}
+                error={errors.designer}
               />
-            </FormField>
-            <FormField
-              label="소요 시간"
-              id={idOf('durationMinutes')}
-              error={errors.durationMinutes}
-              className="flex-1"
-            >
-              {/* 가입·정산 계좌의 고르기 칸과 같은 모양(오류면 빨간 테두리, #23 디자인 A8) */}
-              <select
-                {...fieldProps('durationMinutes')}
-                value={form.durationMinutes}
-                onChange={(event) => update('durationMinutes', Number(event.target.value))}
-                className={NATIVE_SELECT_CLASS}
+              <FieldError id={idOf('designer')} error={errors.designer} />
+            </div>
+
+            <div className="flex gap-4">
+              <FormField
+                label="정가(원)"
+                id={idOf('listPrice')}
+                error={errors.listPrice}
+                className="flex-1"
               >
-                {MENU_DURATION_OPTIONS.map((minutes) => (
-                  <option key={minutes} value={minutes}>
-                    {formatDuration(minutes)}
-                  </option>
-                ))}
-              </select>
+                <Input
+                  {...fieldProps('listPrice')}
+                  inputMode="numeric"
+                  placeholder="예: 33,500"
+                  value={form.listPrice}
+                  onChange={(event) => update('listPrice', formatPriceInput(event.target.value))}
+                />
+              </FormField>
+              <FormField
+                label="소요 시간"
+                id={idOf('durationMinutes')}
+                error={errors.durationMinutes}
+                className="flex-1"
+              >
+                {/* 가입·정산 계좌의 고르기 칸과 같은 모양(오류면 빨간 테두리, #23 디자인 A8) */}
+                <select
+                  {...fieldProps('durationMinutes')}
+                  value={form.durationMinutes}
+                  onChange={(event) => update('durationMinutes', Number(event.target.value))}
+                  className={NATIVE_SELECT_CLASS}
+                >
+                  {MENU_DURATION_OPTIONS.map((minutes) => (
+                    <option key={minutes} value={minutes}>
+                      {formatDuration(minutes)}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+            </div>
+
+            <FormField label="상세 설명 (선택)" id={idOf('description')} error={errors.description}>
+              <Textarea
+                {...fieldProps('description')}
+                rows={3}
+                placeholder="예: 샴푸·드라이 포함"
+                maxLength={MENU_LIMITS.description}
+                value={form.description}
+                onChange={(event) => update('description', event.target.value)}
+              />
             </FormField>
-          </div>
 
-          <FormField label="상세 설명 (선택)" id={idOf('description')} error={errors.description}>
-            <Textarea
-              {...fieldProps('description')}
-              rows={3}
-              placeholder="예: 샴푸·드라이 포함"
-              maxLength={MENU_LIMITS.description}
-              value={form.description}
-              onChange={(event) => update('description', event.target.value)}
+            <ExtraOptionsField
+              rows={form.extraOptions ?? []}
+              rowErrors={errors.optionRows}
+              error={errors.extraOptions}
+              onChange={(rows) => update('extraOptions', rows)}
             />
-          </FormField>
 
-          <ExtraOptionsField
-            rows={form.extraOptions ?? []}
-            rowErrors={errors.optionRows}
-            error={errors.extraOptions}
-            onChange={(rows) => update('extraOptions', rows)}
-          />
+            {formError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {formError}
+              </p>
+            ) : null}
 
-          {formError ? (
-            <p role="alert" className="text-sm text-destructive">
-              {formError}
-            </p>
-          ) : null}
-
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" size="lg" onClick={close} disabled={pending}>
-              {stale ? '새로 보기' : '취소'}
-            </Button>
-            <Button type="submit" size="lg" disabled={pending}>
-              {pending ? '저장 중…' : '저장'}
-            </Button>
-          </div>
-        </form>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" size="lg" onClick={close} disabled={pending}>
+                {stale ? '새로 보기' : '취소'}
+              </Button>
+              <Button type="submit" size="lg" disabled={pending}>
+                {pending ? '저장 중…' : '저장'}
+              </Button>
+            </div>
+          </form>
+          <MenuPreviewPanel input={form} designers={designers} className="md:sticky md:top-0" />
+        </div>
       </DialogContent>
     </Dialog>
   );

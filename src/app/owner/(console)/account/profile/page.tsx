@@ -22,7 +22,7 @@ export default function MyDesignerProfilePage({ searchParams }: { searchParams: 
   return (
     <OwnerPage
       title={MY_PROFILE_TEXT.pageTitle}
-      width="narrow"
+      width="split"
       description={MY_PROFILE_TEXT.description}
     >
       <Suspense fallback={<LoadingCards count={1} />}>
