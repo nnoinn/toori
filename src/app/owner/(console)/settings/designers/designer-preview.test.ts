@@ -20,12 +20,16 @@ describe('디자이너 미리보기 칸', () => {
     expect(text(render(VALUES))).toBe(
       `${DESIGNER_PREVIEW_TEXTS.title} 지수 실장 펌 10년\n손상모 케어`,
     );
+    for (const shown of ['지수', '실장', '펌 10년\n손상모 케어']) {
+      expect(render(VALUES)).toContain(`>${shown}<`);
+    }
   });
 
   it('직급과 소개가 비면 그 줄이 빠진다', () => {
-    expect(text(render({ ...VALUES, title: ' ', intro: '' }))).toBe(
-      `${DESIGNER_PREVIEW_TEXTS.title} 지수`,
-    );
+    const html = render({ ...VALUES, title: ' ', intro: ' ' });
+    expect(text(html)).toBe(`${DESIGNER_PREVIEW_TEXTS.title} 지수`);
+    // 빈칸만 적은 줄이 빈 줄로 남지 않는다
+    expect(html).not.toMatch(/>\s+</);
   });
 
   it('아직 올리지 않은 새 사진도 보이고, 사진을 빼면 기본 그림이다', () => {
