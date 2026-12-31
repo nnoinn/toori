@@ -158,7 +158,7 @@ test('매니저는 매장 설정에서 샵 정보와 사진·링크를 저장하
   await expect(settingsLink(page, '디자이너')).toHaveCount(0);
 });
 
-test('샵 정보를 열어 둔 사이 다른 사람이 다른 칸을 바꾸면 둘 다 남고, 같은 칸을 바꾸면 저장하지 않고 [새로 보기]로 지금 값을 보여 준다', async ({
+test('샵 정보를 열어 둔 사이 다른 사람이 다른 칸을 바꾸면 둘 다 남고, 같은 칸을 바꾸면 저장하지 않고 새로고침 아이콘으로 지금 값을 보여 준다', async ({
   page,
   context,
   baseURL,
@@ -184,14 +184,14 @@ test('샵 정보를 열어 둔 사이 다른 사람이 다른 칸을 바꾸면 �
   await withDb((sql) => sql`update shops set description = ${OTHER_ABOUT} where id = ${shopId}`);
   await about.fill('E2E 늦게 고친 샵 소개');
   await save.click();
-  await expect(
-    page.getByText('그사이 다른 사람이 바꿨어요. 새로 보고 다시 해 주세요'),
-  ).toBeVisible();
+  const blocked = page.getByText('새로고침한 뒤 다시 입력해 주세요');
+  await expect(blocked).toBeVisible();
   expect(await infoOf(shopId)).toEqual({ description: OTHER_ABOUT, phone: OTHER_PHONE });
 
-  // 3. [새로 보기]를 누르면 소개 칸이 지금 값으로 바뀌고, 다시 고쳐 저장할 수 있다
-  await page.getByRole('button', { name: '새로 보기', exact: true }).click();
+  // 3. 새로고침 아이콘을 누르면 소개 칸이 지금 값으로 바뀌고, 다시 고쳐 저장할 수 있다
+  await page.getByRole('button', { name: '새로고침', exact: true }).click();
   await expect(about).toHaveValue(OTHER_ABOUT);
+  await expect(blocked).toBeHidden();
   await about.fill(ABOUT);
   await save.click();
   await expect(page.getByText('저장했어요')).toBeVisible();

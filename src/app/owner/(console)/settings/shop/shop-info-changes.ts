@@ -7,18 +7,9 @@ import { normalizePhone } from '@/lib/phone';
 import { parseShopProfileInput, type ShopProfileInput, toHoursRows } from './shop-profile';
 import type { ShopProfile } from './shop-profile-store';
 
-export type ShopInfoField = 'name' | 'category' | 'phone' | 'address' | 'hours' | 'description';
-
-/** 칸 이름. 화면의 칸 순서와 같다 */
-export const SHOP_INFO_LABELS: Record<ShopInfoField, string> = {
-  name: '샵 이름',
-  category: '업종',
-  phone: '전화번호',
-  address: '주소',
-  hours: '영업시간',
-  description: '샵 소개',
-};
-const FIELDS = Object.keys(SHOP_INFO_LABELS) as ShopInfoField[];
+/** 견주는 칸 모두. 화면의 칸 순서와 같다 */
+const FIELDS = ['name', 'category', 'phone', 'address', 'hours', 'description'] as const;
+export type ShopInfoField = (typeof FIELDS)[number];
 
 /** 저장된 샵 정보를 화면 입력값으로 */
 export function toShopProfileInput(profile: ShopProfile): ShopProfileInput {

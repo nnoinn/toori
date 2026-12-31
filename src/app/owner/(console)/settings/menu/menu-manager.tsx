@@ -27,6 +27,7 @@ import { serviceTypeLabel, serviceTypesOf, type ShopCategory } from '@/server/po
 import { fieldA11y, FieldError, FormField, NATIVE_SELECT_CLASS } from '../../../form-field';
 import { ChoiceChips } from '../../choice-chips';
 import { EDITED_BY_OTHER } from '../../edited-by-other';
+import { RefreshIconButton } from '../../refresh-icon-button';
 import { reorderMenus, saveMenu, setMenuHidden } from './actions';
 import {
   formatPriceInput,
@@ -350,7 +351,7 @@ export function MenuDialog({
   const [choosingType, setChoosingType] = useState(false);
   const [errors, setErrors] = useState<MenuFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  // 다른 사람이 먼저 바꿔서 막힌 채인지. [취소] 자리에 [새로 보기]를 두고, 창을 닫으면 목록을 새로 읽는다
+  // 다른 사람이 먼저 바꿔서 막힌 채인지. [취소] 자리에 새로고침 아이콘을 두고, 창을 닫으면 목록을 새로 읽는다
   const [stale, setStale] = useState(false);
   const [pending, startTransition] = useTransition();
   const refresh = useRefresh();
@@ -542,9 +543,13 @@ export function MenuDialog({
           ) : null}
 
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" size="lg" onClick={close} disabled={pending}>
-              {stale ? '새로 보기' : '취소'}
-            </Button>
+            {stale ? (
+              <RefreshIconButton onClick={close} disabled={pending} />
+            ) : (
+              <Button type="button" variant="outline" size="lg" onClick={close} disabled={pending}>
+                취소
+              </Button>
+            )}
             <Button type="submit" size="lg" disabled={pending}>
               {pending ? '저장 중…' : '저장'}
             </Button>

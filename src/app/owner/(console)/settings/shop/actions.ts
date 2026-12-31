@@ -56,7 +56,7 @@ const hoursNotConfirmed = (hoursImpact: HoursChangeImpact): SaveShopProfileError
   hoursImpact,
 });
 
-/** 내가 바꾼 칸을 다른 사람이 먼저 다르게 바꿨다. 화면은 [새로 보기]에서 그 칸만 지금 값으로 바꾼다 */
+/** 내가 바꾼 칸을 다른 사람이 먼저 다르게 바꿨다. 화면은 새로고침 아이콘을 누르면 그 칸만 지금 값으로 바꾼다 */
 const editedByOther = (
   latest: ShopProfileInput,
   conflicts: ShopInfoField[],

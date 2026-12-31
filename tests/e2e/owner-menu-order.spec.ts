@@ -139,7 +139,7 @@ test('원장님이 메뉴 순서를 바꾸면 손님 샵 프로필도 그 순서
 });
 
 // SLOT-19. 정가를 바꿔 저장하면 정가 변경 기록이 남아 넣은 메뉴를 지울 수 없어서, 저장되는 쪽은 소요 시간과 설명만 바꾼다
-test('두 창에서 같은 메뉴를 고치면 늦게 저장한 쪽은 저장되지 않고, [새로 보기]를 누르면 먼저 바꾼 값으로 다시 고칠 수 있다', async ({
+test('두 창에서 같은 메뉴를 고치면 늦게 저장한 쪽은 저장되지 않고, 새로고침 아이콘을 누르면 먼저 바꾼 값으로 다시 고칠 수 있다', async ({
   page,
   context,
   baseURL,
@@ -184,17 +184,15 @@ test('두 창에서 같은 메뉴를 고치면 늦게 저장한 쪽은 저장되
   // 2. 다른 쪽이 정가만 바꿔 저장하면 막히고, 먼저 바꾼 소요 시간과 정가는 그대로다
   await dialogOf(other).getByLabel('정가(원)').fill('90000');
   await save(other);
-  await expect(
-    dialogOf(other).getByText('그사이 다른 사람이 바꿨어요. 새로 보고 다시 해 주세요'),
-  ).toBeVisible();
+  await expect(dialogOf(other).getByText('새로고침한 뒤 다시 입력해 주세요')).toBeVisible();
   expect(await savedPerm(), '늦은 쪽은 저장되지 않는다').toEqual({
     price: 70000,
     minutes: 180,
     description: null,
   });
 
-  // 3. [새로 보기]를 누르면 창이 닫히고 목록이 지금 값으로 바뀐다. 다시 열어 고치면 저장된다
-  await dialogOf(other).getByRole('button', { name: '새로 보기', exact: true }).click();
+  // 3. 새로고침 아이콘을 누르면 창이 닫히고 목록이 지금 값으로 바뀐다. 다시 열어 고치면 저장된다
+  await dialogOf(other).getByRole('button', { name: '새로고침', exact: true }).click();
   await expect(dialogOf(other)).toBeHidden();
   await expect(menuRows(other).filter({ hasText: PERM })).toContainText('3시간');
   await openPerm(other);
