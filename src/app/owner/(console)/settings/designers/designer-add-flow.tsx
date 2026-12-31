@@ -3,7 +3,7 @@
 // 디자이너 더하기 흐름 창(S-414 '디자이너 더하기 흐름', 12/20 nnoinn, 12/22 바꿈 #942). 새 디자이너를 저장하면 이 창으로 이어진다.
 // 단계: 서비스 고르기(한 화면) → 계정 초대 → 매물 올리기 바로가기. 모양은 4단계(디자인 통일)에서 다시 본다. PC 기준
 
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ import { createShopInvite } from '@/server/members/invites';
 import { serviceTypeLabel, type ShopCategory } from '@/server/policy';
 
 import { fieldA11y, NATIVE_SELECT_CLASS } from '../../../form-field';
+import { ignoreSecondPress, isSecondPress } from '../../../second-press';
 import type { DesignerOption } from '../menu/designer-picker';
 import {
   formatPriceInput,
@@ -70,6 +71,8 @@ export function DesignerAddFlow({
   onClose: () => void;
 }) {
   const [step, setStep] = useState<Step>('services');
+  // 단계가 바뀐 시각. 창이 작아져서 이어 누른 두 번째가 창 밖에 닿아도 닫지 않는다(SLOT-25)
+  const stepChangedAt = useRef(0);
   // 저장한 서비스 수. 다음 단계 위에 한 번 알린다
   const [savedCount, setSavedCount] = useState(0);
   // 새 메뉴 만들기 창을 다녀와도 고르던 것이 남게 여기 둔다
@@ -77,10 +80,20 @@ export function DesignerAddFlow({
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const label = designer.title ? `${designer.name} · ${designer.title}` : designer.name;
 
+  function goTo(next: Step) {
+    stepChangedAt.current = Date.now();
+    setStep(next);
+  }
+
   return (
     <>
       <Dialog open={!newMenuOpen} onOpenChange={(isOpen) => !isOpen && onClose()}>
-        <DialogContent className="sm:max-w-2xl">
+        <DialogContent
+          className="sm:max-w-2xl"
+          onPointerDownOutside={(event) => {
+            if (isSecondPress(stepChangedAt.current, Date.now())) event.preventDefault();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{titleOf(step, designer.name)}</DialogTitle>
             <DialogDescription>{label}</DialogDescription>
@@ -101,7 +114,7 @@ export function DesignerAddFlow({
               onNewMenu={() => setNewMenuOpen(true)}
               onDone={(count) => {
                 setSavedCount(count);
-                setStep(ownerProfile ? 'done' : 'invite');
+                goTo(ownerProfile ? 'done' : 'invite');
               }}
             />
           ) : null}
@@ -110,7 +123,7 @@ export function DesignerAddFlow({
               shopId={shopId}
               designerId={designer.id}
               canInvite={canInvite}
-              onNext={() => setStep('done')}
+              onNext={() => goTo('done')}
             />
           ) : null}
           {step === 'done' ? (
@@ -118,7 +131,7 @@ export function DesignerAddFlow({
               <p className="text-sm text-muted-foreground">
                 {designer.name}의 매물을 바로 올리거나, 나중에 매물 등록에서 디자이너를 골라 올려요.
               </p>
-              <div className="flex justify-end gap-2">
+              <div className="flex justify-end gap-2" onClickCapture={ignoreSecondPress}>
                 {/* 창 오른쪽 위 ✕의 이름이 '닫기'라서 겹치지 않게 '완료'로 둔다 */}
                 <Button variant="outline" onClick={onClose}>
                   완료
@@ -297,7 +310,7 @@ function ServicesStep({
           </Button>
           {rows.length > 0 ? (
             <Button onClick={save} disabled={pending || picked.length === 0}>
-              {picked.length > 0 ? `${picked.length}개 저장` : '저장'}
+              {pending ? T.saving : picked.length > 0 ? `${picked.length}개 저장` : '저장'}
             </Button>
           ) : null}
         </div>
@@ -457,14 +470,14 @@ function InviteStep({
           {error}
         </p>
       ) : null}
-      <div className="flex justify-end gap-2">
+      <div className="flex justify-end gap-2" onClickCapture={ignoreSecondPress}>
         {canInvite && !url ? (
           <>
             <Button variant="ghost" onClick={onNext} disabled={pending}>
               {T.later}
             </Button>
             <Button onClick={invite} disabled={pending}>
-              {T.inviteButton}
+              {pending ? T.inviting : T.inviteButton}
             </Button>
           </>
         ) : (

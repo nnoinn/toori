@@ -22,7 +22,9 @@ export const ADD_FLOW_TEXTS = {
   pickAll: '모두 고르기',
   newMenuButton: '새 메뉴 만들기',
   later: '나중에',
+  saving: '저장 중…',
   inviteButton: '계정 초대하기',
+  inviting: '만드는 중…',
   inviteOwnerOnly: '계정 초대는 원장님이 할 수 있어요',
   slotButton: '이 디자이너로 매물 올리기',
 } as const;

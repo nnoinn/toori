@@ -10,6 +10,7 @@ export type ReopenBlockedStatus = 'done' | 'not_owner_fault' | 'started' | 'shop
 
 export const REOPEN_TITLE = '같이 마감된 매물 다시 열기';
 export const REOPEN_SUBMIT = '다시 열기';
+export const REOPEN_SUBMITTING = '여는 중…';
 export const REOPEN_LATER = '나중에';
 export const REOPEN_LATER_NOTE = '서비스 시작 전까지 예약 상세에서도 다시 열 수 있어요';
 export const REOPEN_FAILED = '다시 열지 못했어요. 잠시 뒤에 다시 해 주세요';

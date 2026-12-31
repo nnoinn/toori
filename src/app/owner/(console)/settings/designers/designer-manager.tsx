@@ -34,6 +34,7 @@ import { createShopImageUploadUrl } from '@/server/storage/upload';
 
 import { fieldA11y, FormField } from '../../../form-field';
 import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
+import { ignoreSecondPress } from '../../../second-press';
 import type { MenuItem } from '../menu/menu-store';
 import { reorderDesigners, saveDesigner, showDesigner } from './actions';
 import { ADD_FLOW_TEXTS, canMakeOwnerProfile, ownerProfileInput } from './add-flow';
@@ -306,7 +307,11 @@ export function DesignerManager({
           <Card className="gap-0 py-0">
             <ul className="divide-y">
               {hidden.map((designer) => (
-                <li key={designer.id} className="flex items-center gap-3 px-4 py-3">
+                <li
+                  key={designer.id}
+                  className="flex items-center gap-3 px-4 py-3"
+                  onClickCapture={ignoreSecondPress}
+                >
                   <div className="flex min-w-0 flex-1 opacity-70">
                     <DesignerSummary designer={designer} />
                   </div>

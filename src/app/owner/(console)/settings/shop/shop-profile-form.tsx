@@ -28,6 +28,7 @@ import { categoryLabel, SHOP_CATEGORIES } from '@/server/policy/catalog';
 import { fieldA11y, FormField } from '../../../form-field';
 import { withDirectionParticle } from '../../../korean';
 import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
+import { ignoreSecondPress } from '../../../second-press';
 import { ChoiceChips } from '../../choice-chips';
 import { getCategoryChangeImpact, saveShopProfile } from './actions';
 import { AddressSearchButton } from './address-search-button';
@@ -481,7 +482,7 @@ export function CategoryChangeDialog({
             </DialogDescription>
           </DialogHeader>
         )}
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2" onClickCapture={ignoreSecondPress}>
           <Button type="button" variant="outline" size="lg" onClick={onCancel} disabled={pending}>
             {state?.step === 'blocked' ? '닫기' : '취소'}
           </Button>
