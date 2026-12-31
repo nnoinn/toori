@@ -4,7 +4,7 @@ import { bookingRows, insertBookings } from '../../scripts/dev-db.mjs';
 
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
-// 원장님 월별 통계(#23 원장님 E2E 15번 흐름, S-504, SETTLE-14·15).
+// 원장님 월별 통계(#23 원장님 E2E 15번 흐름, S-504, SETTLE-14·15·28).
 // 위 카드의 살린 시간·추가 수입, 할인율별 예약과 판매율이 없는 것, 달력 날 칸에서 그날 거래 내역으로 가는 것을 본다.
 // 추가 수입은 정산 내역(getSettlementItems)의 정산액이다. 결제 수수료율(PAYMENT_FEE_RATE)이 정해지기 전에는 정산 전 거래의
 // 정산액이 [미정]이라, 테스트가 거래와 함께 지급 완료 정산(정산 줄에 결제 수수료를 적은 것, scripts/seed.mjs 샘플 정산과 같은 모양)을 넣는다.
@@ -90,6 +90,14 @@ test('월별 통계는 지난달 정산된 거래로 살린 시간·추가 수�
   await expect(definition(summary, '추가 수입')).toHaveText([
     won(total),
     '수수료를 뗀 정산액 · 거래 4건',
+  ]);
+
+  // 노쇼는 같은 네 건 중 한 건이고, 손님은 모두 손님 B 한 사람이라 네 번 왔어도 신규 1명이다(SETTLE-28)
+  const started = page.locator('dl').filter({ hasText: '노쇼' });
+  await expect(definition(started, '노쇼')).toHaveText(['1건', '처리한 예약 4건 중 25%']);
+  await expect(definition(started, '손님')).toHaveText([
+    '신규 1명 · 재방문 0명',
+    '이 달 전에 이용한 적이 있으면 재방문이에요',
   ]);
 
   // 2. 할인율별 예약(12/21 회의에서 지움, SETTLE-14)과 판매율(운영자만, SETTLE-15)은 원장님 통계에 보여 주지 않는다
