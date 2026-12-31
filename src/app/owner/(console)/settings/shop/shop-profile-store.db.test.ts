@@ -14,6 +14,7 @@ import {
   type TestTx,
   withRollback,
 } from '../../../../../../tests/db/test-db';
+import type { ShopInfoField } from './shop-info-changes';
 import type { ShopProfileValues } from './shop-profile';
 import { selectShopProfile, updateShopProfile } from './shop-profile-store';
 
@@ -35,6 +36,10 @@ const values = (overrides: Partial<ShopProfileValues> = {}): ShopProfileValues =
   ],
   ...overrides,
 });
+
+/** 업종까지 모든 칸 */
+const ALL: ShopInfoField[] = ['name', 'category', 'phone', 'address', 'hours', 'description'];
+const NO_CATEGORY = ALL.filter((field) => field !== 'category');
 
 const geocoded: GeocodeResult = {
   roadAddress: '경기도 안산시 상록구 새주소로 2',
@@ -64,17 +69,31 @@ describeDb('원장님 프로필 (실제 DB)', () => {
   it('업종을 바꾸지 않았으면 업종은 적지 않는다', async () => {
     await withRollback(async (tx) => {
       const { shopId } = await createTestShop(tx);
-      await updateShopProfile(tx, shopId, values(), { categoryChanged: false, location: null });
+      await updateShopProfile(tx, shopId, values(), { fields: NO_CATEGORY, location: null });
       expect(await shopRow(tx, shopId)).toMatchObject({ name: '투리 네일', category: 'hair' });
+    });
+  });
+
+  it('바꾼 칸만 적고, 바꾼 칸이 없으면 아무것도 적지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const { shopId } = await createTestShop(tx);
+      const before = await selectShopProfile(tx, shopId);
+      expect(await updateShopProfile(tx, shopId, values(), { fields: [], location: null })).toBe(
+        true,
+      );
+      expect(await selectShopProfile(tx, shopId)).toEqual(before);
+
+      await updateShopProfile(tx, shopId, values(), { fields: ['phone'], location: null });
+      expect(await selectShopProfile(tx, shopId)).toEqual({ ...before, phone: '031-987-6543' });
     });
   });
 
   it('주소가 그대로면 좌표·지역은 건드리지 않고 나머지를 저장한다', async () => {
     await withRollback(async (tx) => {
       const { shopId } = await createTestShop(tx);
-      expect(
-        await updateShopProfile(tx, shopId, values(), { categoryChanged: true, location: null }),
-      ).toBe(true);
+      expect(await updateShopProfile(tx, shopId, values(), { fields: ALL, location: null })).toBe(
+        true,
+      );
 
       const row = await shopRow(tx, shopId);
       expect(row).toMatchObject({
@@ -96,7 +115,7 @@ describeDb('원장님 프로필 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const { shopId } = await createTestShop(tx);
       await updateShopProfile(tx, shopId, values({ roadAddress: '새주소로 2' }), {
-        categoryChanged: false,
+        fields: NO_CATEGORY,
         location: geocoded,
       });
 
@@ -115,7 +134,7 @@ describeDb('원장님 프로필 (실제 DB)', () => {
     await withRollback(async (tx) => {
       const mine = await createTestShop(tx);
       const other = await createTestShop(tx);
-      const changes = { categoryChanged: true, location: null };
+      const changes = { fields: ALL, location: null };
       await updateShopProfile(tx, mine.shopId, values(), changes);
 
       expect((await shopRow(tx, other.shopId)).name).toBe('테스트 미용실');

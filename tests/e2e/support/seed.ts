@@ -16,8 +16,11 @@ export type SeedAccount =
   | 'customer-b'
   | 'customer-c'
   | 'owner-a'
+  | 'owner-b'
+  | 'owner-c'
   | 'owner-l'
   | 'designer-jisu'
+  | 'manager-m'
   | 'noshop-c'
   | 'admin-a';
 
