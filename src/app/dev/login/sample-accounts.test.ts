@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { SEED_ACCOUNTS } from '../../../../scripts/seed-data.mjs';
+import { MORE_ACCOUNTS } from '../../../../scripts/seed-more-data.mjs';
 import {
   findSampleAccount,
   SAMPLE_ACCOUNT_GROUPS,
@@ -9,9 +10,10 @@ import {
 } from './sample-accounts';
 
 describe('샘플 계정 목록', () => {
-  it('운영자를 뺀 시드 계정이 모두 한 번씩 있고, 이메일이 시드와 같다', () => {
+  it('운영자를 뺀 시드 계정과 더 넣은 샘플 계정이 모두 한 번씩 있고, 이메일이 같다', () => {
     const listed = SAMPLE_ACCOUNT_GROUPS.flatMap((group) => group.accounts);
-    const seeds = (SEED_ACCOUNTS as readonly { key: string; email: string; admin?: boolean }[])
+    const accounts = [...SEED_ACCOUNTS, ...MORE_ACCOUNTS];
+    const seeds = (accounts as readonly { key: string; email: string; admin?: boolean }[])
       .filter((account) => !account.admin)
       .map(({ key, email }) => ({ key, email }));
     const byKey = (a: { key: string }, b: { key: string }) => (a.key < b.key ? -1 : 1);
