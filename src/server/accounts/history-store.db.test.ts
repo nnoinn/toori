@@ -398,8 +398,8 @@ describeDb('계정 이력 (실제 DB)', () => {
       const [manager, noShop] = await tx
         .insert(owners)
         .values([
-          { userId: await createTestUser(tx), name: '이력 매니저' },
-          { userId: await createTestUser(tx), name: '이력 샵없음' },
+          { userId: await createTestUser(tx), name: '이력 매니저', phone: '000-0000-0000' },
+          { userId: await createTestUser(tx), name: '이력 샵없음', phone: '000-0000-0000' },
         ])
         .returning({ id: owners.id });
       await tx.insert(shopMembers).values({
