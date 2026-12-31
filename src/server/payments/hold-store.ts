@@ -88,6 +88,8 @@ export async function readMyActiveHold(
 
 /**
  * 이 고객이 이 매물을 HOLD_MINUTES 동안 홀딩한다. 이미 같은 매물을 홀딩 중이면 그 홀딩을 그대로 돌려준다(늘리지 않는다).
+ * 시간대에서 만든 칸은 새로 잡지 않는다(WINDOW-16, #1189). 그 시간을 원장님이 막았는지·시간대가 열려 있는지는 여기서 보지 않아서,
+ * 10분이 끝났으면 시간대에서 다시 고른다(acquireWindowHold)
  * 트랜잭션 안에서 부른다: 예) getDb().transaction((tx) => acquireHold(tx, { slotId, customerId, now }))
  */
 export async function acquireHold(
@@ -127,6 +129,7 @@ export async function acquireHold(
     .where(
       and(
         eq(slots.id, slotId),
+        isNull(slots.windowId),
         slotStatusIs('published', now),
         gt(slots.startAt, bookingCutoff(now)),
         not(slotIsOnHold(now)),
@@ -134,12 +137,12 @@ export async function acquireHold(
         newCustomerOnlyVisible(customerId),
       ),
     )
-    .returning({ id: slots.id, windowId: slots.windowId });
+    .returning({ id: slots.id });
   if (held) {
-    // 홀딩 기록(X-305). 위에서 내 홀딩을 그대로 돌려준 경우(같은 매물 다시 누르기)는 줄을 더하지 않는다
+    // 홀딩 기록(X-305). 시간대 칸은 여기서 잡지 않아 시간대는 비운다. 위에서 내 홀딩을 그대로 돌려준 경우(같은 매물 다시 누르기)는 줄을 더하지 않는다
     await recordHoldStart(tx, {
       slotId,
-      windowId: held.windowId,
+      windowId: null,
       startedAt: now,
       expiresAt: holdExpiresAt,
     });
