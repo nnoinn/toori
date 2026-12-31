@@ -13,9 +13,12 @@ import {
   SLOT_STATUS_LABELS,
   type SlotStatus,
 } from '@/features/slot-status/slot-status';
+import type { SlotWindowErrorCode } from '@/server/slot-windows/errors';
 import type { KeptWindowSlot, WindowState } from '@/server/slot-windows/types';
 
 import type { ChosenOption } from '../reservations/reservation-detail';
+import type { SlotEditProblem } from '../slots/slot-edit';
+import type { WindowRatesProblem } from '../slots/window/window-rates';
 
 /** 대시보드 매물 한 줄(화면으로 넘기는 값이라 시각은 ISO 문자열) */
 export type DashboardSlot = {
@@ -99,6 +102,28 @@ export function keptSlotsNotice(kept: readonly KeptSlotSummary[]): string | null
     )
     .join(', ');
   return `손님이 결제 중인 ${times}은 결제가 끝날 때까지 남아 있어요. 결제하면 예약으로 남고, 결제하지 않으면 자동으로 닫혀요.`;
+}
+
+/** 창을 연 사이 매물·시간대가 바뀌어서 막힌 까닭 */
+const CHANGED_MEANWHILE: readonly (SlotEditProblem | SlotWindowErrorCode | WindowRatesProblem)[] = [
+  'SLOT_NOT_FOUND',
+  'SLOT_ON_HOLD',
+  'SLOT_RESERVED',
+  'SLOT_CLOSED',
+  'SLOT_ENDED',
+  'SLOT_CHANGED',
+  'WINDOW_NOT_FOUND',
+  'WINDOW_CLOSED',
+  'MENUS_CHANGED',
+];
+
+/**
+ * 마감·할인율 수정이 막혔을 때 대시보드를 지금 상태로 새로 읽을지(#1034 94번, SLOT-26). 다른 사람이 먼저 마감했거나 손님이
+ * 예약했으면 읽는다. 읽지 않으면 안내를 보고 창을 닫아도 그 줄이 '게시중'으로 남는다. 할인율을 다른 사람이 먼저 바꾼
+ * 때(EDITED_BY_OTHER)는 [새로 보기]를 누를 때 읽는다
+ */
+export function changedMeanwhile(code: string): boolean {
+  return (CHANGED_MEANWHILE as readonly string[]).includes(code);
 }
 
 /** 예약이 있는 줄에 마우스를 올리면 보이는 안내(11/16 정민석: [상세] 버튼 대신 두 번 누르기) */
