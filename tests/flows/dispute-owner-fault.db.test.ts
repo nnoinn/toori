@@ -5,7 +5,7 @@
 // - 방문·노쇼로 처리된 예약도 바꾸고 그 기록은 남긴다. 손님이 먼저 취소한 예약, 정산에 묶인 예약은 막는다
 // - 환불이 늦으면 정리 작업이 끝내고, 이의제기 결론은 시작한 운영자와 메모로 저절로 기록된다
 
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { getDb } from '@/db';
@@ -487,7 +487,12 @@ describeDb('FLOW-09 이의제기 → 원장님 사정 취소로 바꿈 (서버 �
       });
       expect(await alertsOf(tx, base)).toEqual({ customer: [], owner: [], designer: [] });
 
-      // 다시 시작하면서 메모를 고쳐 적으면 결론에는 마지막 메모가 남는다
+      // 다시 시작하면서 메모를 고쳐 적으면 결론에는 마지막 메모가 남는다.
+      // 이 테스트는 트랜잭션 하나라 두 처리 기록의 시각이 같아진다. 실제처럼 처음 기록을 5분 앞에 둔다
+      await tx
+        .update(adminActions)
+        .set({ createdAt: sql`now() - interval '5 minutes'` })
+        .where(eq(adminActions.targetId, base.disputeId));
       flow.payments.set(base.paymentId, paid);
       flow.now = later(5);
       dataOf(await changeToOwnerFault({ disputeId: base.disputeId, memo: '원장님과 다시 통화함' }));
