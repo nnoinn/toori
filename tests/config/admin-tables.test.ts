@@ -62,7 +62,8 @@ describe('운영자 화면의 표', () => {
   it('모두 옆으로 움직이는 공통 상자 안에 있다', () => {
     const files = screenFiles(path.join(ROOT, 'src/app/admin'));
     const found = files.flatMap((full) => {
-      const file = path.relative(ROOT, full);
+      // Windows에서는 경로가 \로 이어져서 /로 바꾼 뒤 견준다
+      const file = path.relative(ROOT, full).split(path.sep).join('/');
       if (file in NO_BOX) return [];
       return loneTables(readFileSync(full, 'utf8')).map((line) => `${file}:${line}`);
     });
