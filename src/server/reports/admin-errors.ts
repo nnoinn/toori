@@ -10,8 +10,8 @@ export const REPORT_HANDLE_ERRORS = {
   REASON_TOO_LONG: `사유는 ${ADMIN_REASON_LIMIT.toLocaleString('ko-KR')}자까지 쓸 수 있어요`,
   /** 대상 모양이 틀림, 처리 결과가 목록에 없음 */
   TARGET_NOT_FOUND: '신고 대상을 찾을 수 없어요. 화면을 새로 고쳐 주세요',
-  /** 그 대상에 확인 중인 신고가 없음(다른 운영자가 먼저 처리함) */
-  NOTHING_OPEN: '확인 중인 신고가 없어요. 화면을 새로 고쳐 주세요',
+  /** 화면에서 본 신고 가운데 확인 중인 것이 없음(다른 운영자가 먼저 처리함) */
+  NOTHING_OPEN: '이미 처리한 신고예요. 화면을 새로 고쳐 주세요',
 } as const;
 
 export type ReportHandleErrorCode = keyof typeof REPORT_HANDLE_ERRORS;
