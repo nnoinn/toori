@@ -35,7 +35,7 @@ export const metadata: Metadata = { title: '문의 정보' };
 type Params = Promise<{ inquiryId: string }>;
 
 // 문의 상세 (A-116). 주소: /admin/inquiries/[inquiryId]. 내용·사진·관련 예약을 보고, 답변 대기면 답변을 한 번 남긴다.
-// 답변하면 문의한 계정에 알림이 간다. 내용에 개인정보가 있을 수 있어 열 때 열람 기록을 남긴다. 사진은 5분 열리는 주소다
+// 답변하면 문의한 계정에 알림이 간다. 내용에 개인정보가 있을 수 있어 열 때 열람 기록을 남긴다. 사진은 1시간 열리는 주소다
 export default function AdminInquiryPage({ params }: { params: Params }) {
   return (
     <main className="flex w-full max-w-4xl flex-1 flex-col gap-4 p-6">

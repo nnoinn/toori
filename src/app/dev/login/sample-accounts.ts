@@ -10,6 +10,7 @@ import {
   SEED_SHOPS,
   SEED_STAFF,
 } from '../../../../scripts/seed-data.mjs';
+import { MORE_CUSTOMERS, MORE_SHOPS } from '../../../../scripts/seed-more-data.mjs';
 
 export type SampleAccount = {
   /** 시드 계정 이름. 예: owner-a, designer-jisu. PR 스크린샷의 --as와 같다 */
@@ -41,7 +42,7 @@ type SeedShop = { key: string; name: string; note?: string };
 type SeedStaff = { key: string; name: string; note: string; ended?: string };
 
 // 설명이 있는(특징이 있는) 샵을 먼저, 그 안에서는 이름 순서로 보여 준다
-const owners = (SEED_SHOPS as readonly SeedShop[])
+const owners = ([...SEED_SHOPS, ...MORE_SHOPS] as readonly SeedShop[])
   .map(({ key, name, note }) => sample(`owner-${key}`, 'owner', name, note))
   .sort((a, b) => Number(a.note === null) - Number(b.note === null) || (a.key < b.key ? -1 : 1));
 const staffAccounts = (ended: boolean) =>
@@ -52,7 +53,7 @@ const staffAccounts = (ended: boolean) =>
 export const SAMPLE_ACCOUNT_GROUPS: readonly SampleAccountGroup[] = [
   {
     title: '고객',
-    accounts: SEED_CUSTOMERS.map(({ key, nickname, note }) =>
+    accounts: [...SEED_CUSTOMERS, ...MORE_CUSTOMERS].map(({ key, nickname, note }) =>
       sample(`customer-${key}`, 'customer', nickname, note),
     ),
   },
