@@ -70,9 +70,10 @@ describeDb('replaceBusinessDoc 등록증 바꾸기 (실제 DB)', () => {
       const other = await createTestShop(tx, { businessDocPath: `${FOLDER}/other.jpg` });
       const storage = fakeStorage();
       const input = { shopId, path: ORIGINAL, file: MASKED };
-      expect(await replaceBusinessDoc(tx as unknown as Db, input, storage)).toBe(true);
+      const replaced = await replaceBusinessDoc(tx as unknown as Db, input, storage);
 
       const newPath = await docPath(tx, shopId);
+      expect(replaced).toBe(newPath);
       expect(newPath).toMatch(new RegExp(`^${FOLDER}/[0-9a-f-]{36}\\.jpg$`));
       expect(storage.upload).toHaveBeenCalledExactlyOnceWith(newPath, MASKED);
       expect(storage.remove).toHaveBeenCalledExactlyOnceWith(ORIGINAL);
@@ -85,7 +86,7 @@ describeDb('replaceBusinessDoc 등록증 바꾸기 (실제 DB)', () => {
       const { shopId } = await createTestShop(tx, { businessDocPath: ORIGINAL });
       const storage = fakeStorage(false);
       const input = { shopId, path: ORIGINAL, file: MASKED };
-      expect(await replaceBusinessDoc(tx as unknown as Db, input, storage)).toBe(false);
+      expect(await replaceBusinessDoc(tx as unknown as Db, input, storage)).toBeNull();
       expect(await docPath(tx, shopId)).toBe(ORIGINAL);
       expect(storage.remove).not.toHaveBeenCalled();
     });
@@ -97,8 +98,9 @@ describeDb('replaceBusinessDoc 등록증 바꾸기 (실제 DB)', () => {
       const { shopId } = await createTestShop(tx, { businessDocPath: newer });
       const storage = fakeStorage();
       const input = { shopId, path: ORIGINAL, file: MASKED };
-      expect(await replaceBusinessDoc(tx as unknown as Db, input, storage)).toBe(true);
+      const replaced = await replaceBusinessDoc(tx as unknown as Db, input, storage);
       expect(await docPath(tx, shopId)).toBe(newer);
+      expect(storage.upload).toHaveBeenCalledExactlyOnceWith(replaced, MASKED);
       const [uploaded] = storage.upload.mock.calls[0] as unknown as [string];
       expect(storage.remove.mock.calls).toEqual([[uploaded], [ORIGINAL]]);
     });

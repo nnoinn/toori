@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { adminActions, businessDocWaits, shopActions, shopReviews, shops } from '@/db/schema';
 import type { ShopCategory } from '@/server/policy';
 
-import { createTestShop, createTestUser } from '../../../tests/db/fixtures';
+import { createTestShop, createTestUser, seenShop } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import { readShopForAiReview, saveShopReview } from './ai-review-store';
 import { recordBusinessDocIntake } from './business-doc-wait-store';
@@ -65,8 +65,9 @@ const changesOf = (tx: TestTx, shopId: string) =>
 const categoryBefore = async (tx: TestTx, shopId: string) =>
   (await readShopReviewStatus(tx, shopId))?.categoryBefore;
 
-const approve = ({ shopId, adminId }: Target) =>
-  ({ shopId, adminId, decision: 'approve' }) as const;
+/** 운영자가 지금 심사 화면을 열어 보고 승인한다 */
+const approve = async (tx: TestTx, { shopId, adminId }: Target) =>
+  reviewShop(tx, { shopId, adminId, seen: await seenShop(tx, shopId), decision: 'approve' });
 
 describeDb('업종을 바꾸면 다시 심사 (실제 DB)', () => {
   afterAll(closeTestDb);
@@ -210,12 +211,13 @@ describeDb('업종을 바꾸면 다시 심사 (실제 DB)', () => {
       await changeCategory(tx, target, 'hair');
       expect(await categoryBefore(tx, shopId)).toBe('hair');
 
-      await reviewShop(tx, { shopId, adminId, decision: 'reject', reason: '업종이 달라요' });
+      const seen = await seenShop(tx, shopId);
+      await reviewShop(tx, { shopId, adminId, seen, decision: 'reject', reason: '업종이 달라요' });
       expect(await categoryBefore(tx, shopId)).toBe('hair');
       expect((await resubmitShop(tx, shopId)).ok).toBe(true);
       expect(await categoryBefore(tx, shopId)).toBe('hair');
 
-      expect((await reviewShop(tx, approve(target))).ok).toBe(true);
+      expect((await approve(tx, target)).ok).toBe(true);
       expect(await categoryBefore(tx, shopId)).toBeNull();
     });
   });
@@ -254,10 +256,11 @@ describeDb('업종을 바꾸면 다시 심사 (실제 DB)', () => {
         if (!shop) throw new Error('샵이 없어요');
         return shop;
       };
-      const save = (appliedAt: string) =>
+      const save = ({ appliedAt, applied, businessDocPath }: Awaited<ReturnType<typeof read>>) =>
         saveShopReview(tx, {
           shopId,
           appliedAt,
+          checked: { applied, businessDocPath },
           readValues: null,
           model: null,
           issues: [],
@@ -266,12 +269,12 @@ describeDb('업종을 바꾸면 다시 심사 (실제 DB)', () => {
 
       const before = await read();
       await changeCategory(tx, target, 'nail_lash');
-      expect(await save(before.appliedAt)).toEqual({ result: 'needs_admin' });
+      expect(await save(before)).toEqual({ result: 'needs_admin' });
       expect((await shopRow(tx, shopId)).status).toBe('pending');
 
       const again = await read();
       expect(again).toMatchObject({ reviewed: false, applied: { category: 'nail_lash' } });
-      expect(await save(again.appliedAt)).toEqual({ result: 'auto_approved' });
+      expect(await save(again)).toEqual({ result: 'auto_approved' });
       expect((await shopRow(tx, shopId)).status).toBe('approved');
       expect(
         await tx
@@ -306,7 +309,7 @@ describeDb('업종을 바꾸면 다시 심사 (실제 DB)', () => {
         await changeCategory(tx, target, 'nail_lash');
 
         expect((await shopRow(tx, shopId)).businessDocPath).toBe(NEW_DOC);
-        const approved = await reviewShop(tx, approve(target));
+        const approved = await approve(tx, target);
         expect(approved.ok === false && approved.error.code).toBe('DOC_MASKING');
         expect(await autoApproveShop(tx, shopId)).toBe(false);
         expect(await waitsOf(tx, shopId)).toEqual([{ path: NEW_DOC }]);
@@ -324,7 +327,7 @@ describeDb('업종을 바꾸면 다시 심사 (실제 DB)', () => {
           .where(eq(businessDocWaits.shopId, shopId));
         await changeCategory(tx, target, 'nail_lash');
         expect((await shopRow(tx, shopId)).businessDocPath).toBe('test/business-doc.pdf');
-        expect((await reviewShop(tx, approve(target))).ok).toBe(true);
+        expect((await approve(tx, target)).ok).toBe(true);
       });
     });
 

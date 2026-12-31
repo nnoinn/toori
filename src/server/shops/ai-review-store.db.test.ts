@@ -12,9 +12,11 @@ import {
   createTestReservation,
   createTestShop,
   createTestUser,
+  seenShop,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import { readShopForAiReview, saveShopReview } from './ai-review-store';
+import type { AppliedBusinessInfo } from './business-doc-ai';
 import { recordBusinessDocIntake } from './business-doc-wait-store';
 import { reviewShop } from './review-store';
 
@@ -33,6 +35,16 @@ const READ: ShopReviewReadValues = {
   businessItem: '미용업',
 };
 
+const APPLIED: AppliedBusinessInfo = {
+  businessRegistrationNumber: '1234567891',
+  businessName: '테스트 미용실',
+  representativeName: '테스트 원장',
+  openedOn: '2026-01-01',
+  roadAddress: '경기 안산시 단원구 테스트로 1',
+  jibunAddress: null,
+  category: 'hair',
+};
+
 /** 다른 테스트 데이터와 겹치지 않는 사업자등록번호(숫자 10자리) */
 function uniqueNumber(): string {
   return String(Math.floor(Math.random() * 9_000_000_000) + 1_000_000_000);
@@ -49,6 +61,13 @@ async function pendingShop(tx: TestTx, change: Partial<typeof shops.$inferInsert
     .set({ appliedAt: sql`${APPLIED_AT}::timestamptz` })
     .where(eq(shops.id, shop.shopId));
   return shop;
+}
+
+/** 심사가 지금 샵의 값을 보고 끝났을 때 저장에 넘기는 값(그사이 바뀐 것이 없다) */
+async function checkedNow(tx: TestTx, shopId: string) {
+  const shop = await readShopForAiReview(tx as unknown as Db, shopId);
+  if (!shop) throw new Error('샵이 없어요');
+  return { applied: shop.applied, businessDocPath: shop.businessDocPath };
 }
 
 async function shopRow(tx: TestTx, shopId: string) {
@@ -231,6 +250,7 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
           autoApprove: true,
           shopId,
           appliedAt: APPLIED_AT,
+          checked: await checkedNow(tx, shopId),
           readValues: READ,
           model: 'claude-haiku-5-5',
           issues: [],
@@ -267,6 +287,7 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
           autoApprove: false,
           shopId,
           appliedAt: APPLIED_AT,
+          checked: await checkedNow(tx, shopId),
           readValues: READ,
           model: 'claude-haiku-5-5',
           issues: [],
@@ -294,6 +315,7 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
           autoApprove: true,
           shopId,
           appliedAt: APPLIED_AT,
+          checked: await checkedNow(tx, shopId),
           readValues: null,
           model: null,
           issues,
@@ -321,6 +343,7 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
           autoApprove: true,
           shopId,
           appliedAt: APPLIED_AT,
+          checked: await checkedNow(tx, shopId),
           readValues: READ,
           model: 'claude-haiku-5-5',
           issues: [],
@@ -333,15 +356,76 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
       });
     });
 
+    describe('AI를 기다리는 사이 원장님이 고친 값 (AIREVIEW-14)', () => {
+      it.each<[string, Partial<typeof shops.$inferInsert>]>([
+        ['사업자등록번호', { businessRegistrationNumber: '9999999999' }],
+        ['상호', { businessName: '바꾼 상호' }],
+        ['대표자', { representativeName: '바꾼 대표' }],
+        ['개업일자', { openedOn: '2020-02-02' }],
+        ['주소', { roadAddress: '경기 안산시 단원구 바꾼로 2' }],
+        ['지번 주소', { jibunAddress: '경기 안산시 단원구 바꾼동 2' }],
+        ['업종', { category: 'nail_lash' }],
+        ['등록증', { businessDocPath: 'users/user-1/newer.jpg' }],
+      ])(
+        '%s만 고쳐도 모두 맞았다고 자동 승인하지 않고 changed_while_reading으로 남긴다',
+        async (_, change) => {
+          await withRollback(async (tx) => {
+            const { shopId } = await pendingShop(tx);
+            const checked = await checkedNow(tx, shopId);
+            await tx.update(shops).set(change).where(eq(shops.id, shopId));
+            const saved = await saveShopReview(tx as unknown as Db, {
+              autoApprove: true,
+              shopId,
+              appliedAt: APPLIED_AT,
+              checked,
+              readValues: READ,
+              model: 'claude-haiku-5-5',
+              issues: [],
+            });
+            expect(saved).toEqual({ result: 'needs_admin' });
+            expect((await reviewRows(tx, shopId))[0].issues).toEqual([
+              { code: 'changed_while_reading' },
+            ]);
+            expect((await shopRow(tx, shopId)).status).toBe('pending');
+            expect(await shopActions(tx, shopId)).toEqual([]);
+          });
+        },
+      );
+
+      it('등록증과 견주지 않는 값(전화번호·소개)을 고친 것은 막지 않고 자동 승인한다', async () => {
+        await withRollback(async (tx) => {
+          const { shopId } = await pendingShop(tx);
+          const checked = await checkedNow(tx, shopId);
+          await tx
+            .update(shops)
+            .set({ phone: '000-1111-2222', description: '고친 소개' })
+            .where(eq(shops.id, shopId));
+          const saved = await saveShopReview(tx as unknown as Db, {
+            autoApprove: true,
+            shopId,
+            appliedAt: APPLIED_AT,
+            checked,
+            readValues: READ,
+            model: 'claude-haiku-5-5',
+            issues: [],
+          });
+          expect(saved).toEqual({ result: 'auto_approved' });
+        });
+      });
+    });
+
     it('AI를 기다리는 사이 운영자가 먼저 승인했으면 자동 승인하지 않고 reviewed_before_ai로 남긴다', async () => {
       await withRollback(async (tx) => {
         const adminId = await createTestUser(tx);
         const { shopId } = await pendingShop(tx);
-        await reviewShop(tx as unknown as Db, { shopId, adminId, decision: 'approve' });
+        const seen = await seenShop(tx, shopId);
+        const target = { shopId, adminId, seen };
+        await reviewShop(tx as unknown as Db, { ...target, decision: 'approve' });
         const saved = await saveShopReview(tx as unknown as Db, {
           autoApprove: true,
           shopId,
           appliedAt: APPLIED_AT,
+          checked: await checkedNow(tx, shopId),
           readValues: READ,
           model: 'claude-haiku-5-5',
           issues: [],
@@ -368,6 +452,7 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
           autoApprove: true,
           shopId,
           appliedAt: APPLIED_AT,
+          checked: await checkedNow(tx, shopId),
           readValues: READ,
           model: 'claude-haiku-5-5',
           issues: [],
@@ -394,6 +479,7 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
           autoApprove: true,
           shopId,
           appliedAt: APPLIED_AT,
+          checked: await checkedNow(tx, shopId),
           readValues: READ,
           model: 'claude-haiku-5-5',
           issues: [],
@@ -414,6 +500,7 @@ describeDb('AI 입점 심사 읽기·저장 (실제 DB)', () => {
             autoApprove: true,
             shopId: crypto.randomUUID(),
             appliedAt: APPLIED_AT,
+            checked: { applied: APPLIED, businessDocPath: null },
             readValues: null,
             model: null,
             issues: [{ code: 'ai_failed' }],

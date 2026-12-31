@@ -20,6 +20,7 @@ import {
   createTestReservation,
   createTestShop,
   createTestUser,
+  seenShop,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import { dataOf, flow, resetFlow, signIn } from '../../../tests/flows/fakes';
@@ -154,7 +155,10 @@ describeDb('샵 없는 계정의 입점 신청 흐름 (S-415, 실제 DB)', () =>
       const adminId = await createTestUser(tx);
       await tx.update(profiles).set({ isAdmin: true }).where(eq(profiles.id, adminId));
       signIn(adminId, 'admin');
-      expect(await approveShopAction(joined.shopId)).toEqual({ ok: true, data: null });
+      expect(await approveShopAction(joined.shopId, await seenShop(tx, joined.shopId))).toEqual({
+        ok: true,
+        data: null,
+      });
       const [approved] = await tx
         .select({ status: shops.status })
         .from(shops)
