@@ -1,5 +1,5 @@
 // 원장님 사정 취소 뒤 [다시 열기] 서버 함수 (S-110, SAME-05·07, #787). 권한 점검표(docs/security-review.md)의 두 줄.
-// 원장님이 아니면 막고, 다른 샵 예약은 로그인한 원장님의 샵 id로만 찾아서 열지 않는다.
+// 원장님과 매니저가 한다(S-415, MEMBER-23). 디자이너는 막고, 다른 샵 예약은 로그인한 사람의 샵 id로만 찾아서 열지 않는다.
 // 다시 열 수 있는지·한 번만 여는지는 src/server/slots/same-time.db.test.ts가 본다. DB와 다른 확인은 가짜로 바꾼다
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import { readOwnerFaultReopen, reopenOwnerFaultSameTime } from './actions';
 
 const RESERVATION_ID = '11111111-1111-4111-8111-111111111111';
 const NOW = new Date('2026-12-10T03:00:00Z');
+const OWNER = { userId: 'owner-user', ownerId: 'owner-a', shopId: 'shop-a', role: 'owner' };
 
 const state = vi.hoisted(() => ({
   auth: null as unknown,
@@ -21,7 +22,7 @@ const state = vi.hoisted(() => ({
   inTransaction: false,
 }));
 
-vi.mock('@/server/auth', () => ({ requireOwner: async () => state.auth }));
+vi.mock('@/server/auth', () => ({ requireManager: async () => state.auth }));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('next/cache', () => ({ refresh: () => {} }));
 vi.mock('@/db', () => ({
@@ -53,7 +54,7 @@ vi.mock('@/server/slots/same-time', () => ({
 }));
 
 beforeEach(() => {
-  state.auth = ok({ userId: 'owner-user', ownerId: 'owner-a', shopId: 'shop-a' });
+  state.auth = ok(OWNER);
   state.read = [];
   state.reopened = [];
   state.recorded = [];
@@ -85,7 +86,7 @@ describe('reopenOwnerFaultSameTime: [다시 열기]', () => {
       {
         tx: 'tx',
         inTransaction: true,
-        actor: { userId: 'owner-user', ownerId: 'owner-a', shopId: 'shop-a', role: 'owner' },
+        actor: OWNER,
         entries: [
           {
             action: 'reservation.reopen',
@@ -98,9 +99,24 @@ describe('reopenOwnerFaultSameTime: [다시 열기]', () => {
   });
 });
 
+describe('매니저', () => {
+  it('매니저도 자기 샵의 예약을 읽고 열며, 기록에는 매니저가 한 일로 남긴다', async () => {
+    const manager = { userId: 'staff-user', ownerId: 'staff-a', shopId: 'shop-a', role: 'manager' };
+    state.auth = ok(manager);
+
+    expect(await readOwnerFaultReopen(RESERVATION_ID)).toMatchObject({ ok: true });
+    expect(await reopenOwnerFaultSameTime(RESERVATION_ID)).toMatchObject({
+      data: { status: 'reopened' },
+    });
+    expect(state.read).toMatchObject([{ shopId: 'shop-a' }]);
+    expect(state.reopened).toMatchObject([{ input: { shopId: 'shop-a' } }]);
+    expect(state.recorded).toMatchObject([{ actor: manager }]);
+  });
+});
+
 describe('막히는 경우', () => {
-  it('원장님이 아니면 그 이유를 주고 읽지도 열지도 않는다', async () => {
-    const forbidden = fail('FORBIDDEN', '원장님만 할 수 있어요');
+  it('디자이너면 그 이유를 주고 읽지도 열지도 않는다', async () => {
+    const forbidden = fail('MANAGER_ONLY', '원장님이나 매니저만 할 수 있어요');
     state.auth = forbidden;
 
     expect(await readOwnerFaultReopen(RESERVATION_ID)).toEqual(forbidden);

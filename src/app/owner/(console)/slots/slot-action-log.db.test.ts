@@ -35,7 +35,7 @@ import {
   withRollback,
 } from '../../../../../tests/db/test-db';
 import { dataOf, flow, resetFlow, signIn } from '../../../../../tests/flows/fakes';
-import { reopenOwnerFaultSameTime } from '../reservations/actions';
+import { readOwnerFaultReopen, reopenOwnerFaultSameTime } from '../reservations/actions';
 import { createSlot } from './new/actions';
 import { partialClose } from './partial-close/actions';
 import { updateWindowRates } from './window/actions';
@@ -348,14 +348,27 @@ describeDb('매물 작업 기록 (S-415 MEMBER-18, 실제 DB)', () => {
     });
   });
 
-  it('원장님 사정 취소 뒤 [다시 열기]는 연 때 한 번만 남고, 매니저가 누르면 남지 않는다', async () => {
+  it('원장님 사정 취소 뒤 [다시 열기]는 연 때 한 번만 남고, 매니저가 열면 매니저로 남는다. 디자이너는 막힌다', async () => {
     await withRollback(async (tx) => {
-      const { shop, shopId, owner, manager } = await setup(tx);
+      const { shop, shopId, designer, manager } = await setup(tx);
       const { reservationId } = await ownerFaultWithClosed(tx, shop);
 
+      signIn(designer.userId, 'owner');
+      expect(codeOf(await readOwnerFaultReopen(reservationId))).toBe('MANAGER_ONLY');
+      expect(codeOf(await reopenOwnerFaultSameTime(reservationId))).toBe('MANAGER_ONLY');
+      // 다른 샵의 매니저가 부르면 있는지도 알려 주지 않고 열지 않는다
+      const other = await setup(tx);
+      signIn(other.manager.userId, 'owner');
+      const unknown = { status: 'not_owner_fault' };
+      expect(dataOf(await readOwnerFaultReopen(reservationId))).toEqual(unknown);
+      expect(dataOf(await reopenOwnerFaultSameTime(reservationId))).toEqual(unknown);
+
       signIn(manager.userId, 'owner');
-      expect(codeOf(await reopenOwnerFaultSameTime(reservationId))).toBe('OWNER_ONLY');
-      signIn(owner.userId, 'owner');
+      expect(dataOf(await readOwnerFaultReopen(reservationId))).toEqual({
+        status: 'available',
+        slotCount: 1,
+        windowCount: 0,
+      });
       expect(dataOf(await reopenOwnerFaultSameTime(reservationId))).toEqual({
         status: 'reopened',
         slotCount: 1,
@@ -369,8 +382,8 @@ describeDb('매물 작업 기록 (S-415 MEMBER-18, 실제 DB)', () => {
           targetType: 'reservation',
           targetId: reservationId,
           detail: { slotCount: 1, windowCount: 0 },
-          actorOwnerId: owner.ownerId,
-          actorRole: 'owner',
+          actorOwnerId: manager.ownerId,
+          actorRole: 'manager',
         },
       ]);
     });

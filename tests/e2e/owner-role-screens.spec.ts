@@ -2,10 +2,11 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
-// 역할에 맞춘 메뉴와 보는 화면 (S-415 권한 표, MEMBER-07·08).
+// 역할에 맞춘 메뉴와 보는 화면 (S-415 권한 표, MEMBER-07·08)과 매니저의 예약 취소 창(MEMBER-23).
 // 시드 원장님 A(샘플 헤어 중앙역점)에 디자이너와 연결된 계정을 DB로 넣고, 시작이 지났는데 처리하지 않은 시드 예약 하나를
 // 다른 디자이너의 예약일 때와 내 예약일 때로 바꿔 가며 본다. 연결된 계정은 시드 고객 C의 로그인에 원장님 쪽 계정을 잠깐 만들어 붙인다.
-// 샵 연결과 이 계정이 남긴 샵 작업 기록은 그 계정을 지울 때 같이 지워진다
+// 샵 연결과 이 계정이 남긴 샵 작업 기록은 그 계정을 지울 때 같이 지워진다.
+// 매니저는 시작 전 시드 예약에서 취소 확인 창까지만 연다. 환불까지 가는 흐름은 tests/flows/manager-cancel.db.test.ts가 본다
 const OWNER_EMAIL = 'owner-a@seed.test';
 const MEMBER = 'customer-c';
 const MEMBER_EMAIL = 'customer-c@seed.test';
@@ -97,13 +98,27 @@ async function pendingReservation(): Promise<PendingReservation> {
   return rows[0];
 }
 
+/** 원장님 A 샵에서 아직 시작하지 않은 예정 예약. 시드에는 하나만 있다 */
+async function upcomingReservationId(): Promise<string> {
+  const rows = await withDb(
+    (sql) => sql<{ id: string }[]>`
+      select r.id
+      from reservations r
+      join slots s on s.id = r.slot_id
+      where s.shop_id = (${ownerShopId(sql, OWNER_EMAIL)})
+        and r.status = 'confirmed' and r.visit_result is null and s.start_at > now()`,
+  );
+  expect(rows, '시드의 시작 전 예정 예약').toHaveLength(1);
+  return rows[0].id;
+}
+
 const sideMenu = (page: Page, title: string) =>
   page.getByRole('complementary', { name: `${title} 메뉴` });
 
 const needsVisitTitle = (page: Page) =>
   page.locator('[data-slot=card-title]', { hasText: /^처리 필요 \d+건$/ });
 
-test('디자이너는 자기 예약만 보고 처리하며, 메뉴에는 쓸 수 있는 화면만 있다. 매니저가 되면 샵 전체를 본다', async ({
+test('디자이너는 자기 예약만 보고 처리하며, 메뉴에는 쓸 수 있는 화면만 있다. 매니저가 되면 샵 전체를 보고 예약 취소 창을 연다', async ({
   page,
   context,
   baseURL,
@@ -134,7 +149,7 @@ test('디자이너는 자기 예약만 보고 처리하며, 메뉴에는 쓸 수
   await page.goto('/owner/settlements');
   await expect(page.getByRole('heading', { name: '접근 권한이 없어요' })).toBeVisible();
 
-  // 4. 그 예약이 내 디자이너 것이 되면 대시보드와 예약 상세에 보인다. 취소는 원장님만 해서 [예약 취소]가 없다
+  // 4. 그 예약이 내 디자이너 것이 되면 대시보드와 예약 상세에 보인다. 취소는 원장님·매니저만 해서 [예약 취소]가 없다
   await withDb(
     (sql) => sql`
       update slots set designer_id = ${designerId}, designer_name = ${DESIGNER}
@@ -172,4 +187,26 @@ test('디자이너는 자기 예약만 보고 처리하며, 메뉴에는 쓸 수
   await expect(page.getByRole('tab', { name: /^전체 [1-9]\d*$/ })).toBeVisible();
   await page.goto('/owner/settlements');
   await expect(page.getByRole('heading', { name: '접근 권한이 없어요' })).toBeVisible();
+
+  // 8. 매니저는 예약 상세에서 원장님과 같은 취소 확인 창을 연다. 패널티도 그대로 보인다(MEMBER-23)
+  const upcomingId = await upcomingReservationId();
+  await page.goto(`/owner/reservations/${upcomingId}`);
+  await page.getByRole('button', { name: '예약 취소', exact: true }).click();
+  const chooser = page.getByRole('dialog', { name: '어떻게 취소할까요?' });
+  await expect(chooser.getByRole('button', { name: /^손님과 합의 후 취소/ })).toBeVisible();
+  await chooser.getByRole('button', { name: /^원장님 사정으로 취소/ }).click();
+  const confirm = page.getByRole('dialog', { name: '원장님 사정으로 취소' });
+  await expect(confirm).toContainText(
+    '원장님: 패널티 5,000원을 아직 지급하지 않은 정산금에서 먼저 빼고, 모자라면 다음 정산에서 빼요',
+  );
+  await confirm
+    .getByRole('checkbox', { name: '손님 전액 환불과 패널티 5,000원을 확인했어요' })
+    .check();
+  await expect(
+    confirm.getByRole('button', { name: '원장님 사정으로 취소하기', exact: true }),
+  ).toBeEnabled();
+  // 취소하지 않고 닫으면 예약은 그대로다
+  await page.keyboard.press('Escape');
+  await expect(confirm).toBeHidden();
+  await expect(page.getByRole('button', { name: '예약 취소', exact: true })).toBeVisible();
 });
