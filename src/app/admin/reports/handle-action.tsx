@@ -17,6 +17,8 @@ import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 import { handleReports } from '@/server/reports/admin';
 import type { ReportTargetKind } from '@/server/reports/rules';
 
+import { handledText } from './handled-text';
+
 type Outcome = 'actioned' | 'dismissed';
 
 const OUTCOME_TEXT: Record<
@@ -38,18 +40,20 @@ const OUTCOME_TEXT: Record<
   },
 };
 
-// 신고 목록 한 줄의 [조치함]·[문제 없음] (A-111). 사유(필수)를 받아 그 대상의 확인 중 신고를 모두 처리한다.
+// 신고 목록 한 줄의 [조치함]·[문제 없음] (A-111). 사유(필수)를 받아 그 줄에 보이는 확인 중 신고를 모두 처리한다.
+// 화면을 연 뒤에 들어온 신고는 처리하지 않고, 몇 건이 남았는지 알려 준다.
 // 결과는 창 안에 보여 주고, [닫기]를 누를 때 목록을 새로 읽는다(알림 다시 보내기와 같은 방식)
 export function HandleReportsAction({
   target,
   label,
-  openCount,
+  openReportIds,
   outcome,
 }: {
   target: { kind: ReportTargetKind; id: string };
   /** 확인 창 설명에 넣을 대상 이름 */
   label: string;
-  openCount: number;
+  /** 이 줄에 보이는 확인 중 신고 */
+  openReportIds: string[];
   outcome: Outcome;
 }) {
   const refresh = useRefresh();
@@ -65,8 +69,8 @@ export function HandleReportsAction({
     setError(null);
     startTransition(async () => {
       try {
-        const result = await handleReports({ target, outcome, reason });
-        if (result.ok) setDone(`신고 ${result.data.handled}건을 "${text.button}"으로 처리했어요.`);
+        const result = await handleReports({ target, reportIds: openReportIds, outcome, reason });
+        if (result.ok) setDone(handledText(text.button, result.data));
         else setError(result.error.message);
       } catch {
         setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
@@ -99,7 +103,7 @@ export function HandleReportsAction({
           <DialogHeader>
             <DialogTitle>{text.title}</DialogTitle>
             <DialogDescription>
-              &quot;{label}&quot;의 {text.description} (확인 중 {openCount}건)
+              &quot;{label}&quot;의 {text.description} (확인 중 {openReportIds.length}건)
             </DialogDescription>
           </DialogHeader>
           {done ? (

@@ -1,5 +1,5 @@
 // 운영자 신고 처리 (A-111). 권한, 대상·결과·사유 검사, 한 트랜잭션 안의 처리·처리 기록, 확인 중 신고가 없을 때를 본다.
-// DB는 가짜로 바꿔서 DB 없이 돈다. 그 대상의 확인 중 신고만 바뀌는지는 src/app/admin/reports/queries.db.test.ts가 본다.
+// DB는 가짜로 바꿔서 DB 없이 돈다. 화면에서 본 확인 중 신고만 바뀌는지는 src/app/admin/reports/queries.db.test.ts가 본다.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,10 +8,12 @@ import { fail, ok } from '@/lib/result';
 const ADMIN_ID = '5e6f7a8b-9c0d-4e1f-9a2b-3c4d5e6f7a8b';
 const WINDOW_ID = '4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a';
 const NOW = new Date('2026-12-01T03:00:00Z');
+const SEEN = ['6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c', '7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d'];
 
 const state = vi.hoisted(() => ({
   admin: null as unknown,
   handled: 2,
+  left: 0,
   calls: [] as [string, unknown][],
 }));
 
@@ -26,6 +28,10 @@ vi.mock('./admin-store', async (original) => ({
     state.calls.push(['mark', { db, input }]);
     return state.handled;
   },
+  countOpenReportsOf: async (db: unknown, target: unknown) => {
+    state.calls.push(['left', { db, target }]);
+    return state.left;
+  },
 }));
 vi.mock('@/server/admin/action-store', () => ({
   recordAdminAction: async (db: unknown, row: unknown) => {
@@ -37,6 +43,7 @@ const { handleReports } = await import('./admin');
 
 const INPUT = {
   target: { kind: 'window', id: WINDOW_ID },
+  reportIds: SEEN,
   outcome: 'actioned',
   reason: '  시간대 운영자 마감함 ',
 };
@@ -44,6 +51,7 @@ const INPUT = {
 beforeEach(() => {
   state.admin = ok({ userId: ADMIN_ID });
   state.handled = 2;
+  state.left = 0;
   state.calls = [];
 });
 
@@ -57,11 +65,13 @@ describe('신고 처리', () => {
     expect(state.calls).toEqual([]);
   });
 
-  it('대상·처리 결과 모양이 틀리면 TARGET_NOT_FOUND, 사유가 빈칸이면 REASON_REQUIRED이고 아무것도 바꾸지 않는다', async () => {
+  it('대상·처리 결과·본 신고의 모양이 틀리면 TARGET_NOT_FOUND, 사유가 빈칸이면 REASON_REQUIRED이고 아무것도 바꾸지 않는다', async () => {
     for (const input of [
       { ...INPUT, target: { kind: 'reservation', id: WINDOW_ID } },
       { ...INPUT, target: { kind: 'window', id: 'x' } },
       { ...INPUT, outcome: 'open' },
+      { ...INPUT, reportIds: [] },
+      { ...INPUT, reportIds: [SEEN[0], 'x'] },
     ]) {
       expect(await handleReports(input)).toMatchObject({
         ok: false,
@@ -75,8 +85,8 @@ describe('신고 처리', () => {
     expect(state.calls).toEqual([]);
   });
 
-  it('그 대상의 확인 중 신고를 처리하고, 같은 트랜잭션에서 대상 종류와 건수·사유를 처리 기록에 남긴다', async () => {
-    expect(await handleReports(INPUT)).toEqual({ ok: true, data: { handled: 2 } });
+  it('화면에서 본 신고를 처리하고, 같은 트랜잭션에서 대상 종류와 건수·사유를 처리 기록에 남긴다', async () => {
+    expect(await handleReports(INPUT)).toEqual({ ok: true, data: { handled: 2, left: 0 } });
     expect(state.calls).toEqual([
       [
         'mark',
@@ -84,6 +94,7 @@ describe('신고 처리', () => {
           db: 'tx',
           input: {
             target: { kind: 'window', id: WINDOW_ID },
+            reportIds: SEEN,
             outcome: 'actioned',
             adminId: ADMIN_ID,
             now: NOW,
@@ -103,6 +114,7 @@ describe('신고 처리', () => {
           },
         },
       ],
+      ['left', { db: 'tx', target: { kind: 'window', id: WINDOW_ID } }],
     ]);
   });
 
@@ -116,6 +128,11 @@ describe('신고 처리', () => {
       'action',
       { row: { action: 'report.dismiss', targetType: 'shop' } },
     ]);
+  });
+
+  it('화면을 연 뒤에 들어온 신고가 있으면 확인 중으로 남은 수를 같이 돌려준다', async () => {
+    state.left = 1;
+    expect(await handleReports(INPUT)).toEqual({ ok: true, data: { handled: 2, left: 1 } });
   });
 
   it('확인 중 신고가 없으면(다른 운영자가 먼저 처리) NOTHING_OPEN이고 처리 기록을 남기지 않는다', async () => {

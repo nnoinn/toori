@@ -1,12 +1,13 @@
 // 운영자 신고 화면(A-111)의 대상별 묶음과 처리를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // 기댓값의 근거: docs/stage3-spec.md A-111(대상·사유·신고 수·처리 상태), #616(대상별로 묶고, 처리하면 그 대상의 확인 중 신고를
-// 모두 같은 상태로, 그 뒤 새 신고는 다시 확인 중)
+// 모두 같은 상태로, 그 뒤 새 신고는 다시 확인 중), docs/manual-check.md 79번(지금 상태를 보여 주고 오류가 나지 않는다)
 
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { reports, shops, slots } from '@/db/schema';
-import { markReportsHandled } from '@/server/reports/admin-store';
+import { reports, shops, slots, slotWindows } from '@/db/schema';
+import { countOpenReportsOf, markReportsHandled } from '@/server/reports/admin-store';
+import { reportTargetIs } from '@/server/reports/store';
 import { insertSlotWindows } from '@/server/slot-windows/store';
 
 import {
@@ -18,6 +19,9 @@ import {
 } from '../../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../../tests/db/test-db';
 import { ADMIN_PAGE_SIZE } from '../lookup';
+import { selectSlotDetail } from '../reservations/queries';
+import { selectAdminWindowDetail } from '../reservations/window-queries';
+import { selectShopForReview } from '../shops/queries';
 import type { ReportSortColumn } from './format';
 import {
   countOpenReports,
@@ -93,11 +97,29 @@ async function setup(tx: TestTx) {
     const page = await selectReportTargets(tx, { tab, page: 1, total });
     return page.rows.filter((row) => row.shopId === shop.shopId);
   };
-  const handle = (
-    target: { kind: 'slot' | 'shop'; id: string },
+  type Target = { kind: 'slot' | 'shop'; id: string };
+  /** 지금 화면을 열면 그 대상에 보이는 확인 중 신고 */
+  const seen = async (target: Target) =>
+    (
+      await tx
+        .select({ id: reports.id })
+        .from(reports)
+        .where(and(reportTargetIs(target), eq(reports.status, 'open')))
+    ).map(({ id }) => id);
+  /** 본 신고(비우면 지금 보이는 것 모두)를 처리한다 */
+  const handle = async (
+    target: Target,
     outcome: 'actioned' | 'dismissed',
-  ) => markReportsHandled(tx, { target, outcome, adminId: admin, now: NOW });
-  return { before, shop, slot, window, c3, report, mine, handle };
+    reportIds?: readonly string[],
+  ) =>
+    markReportsHandled(tx, {
+      target,
+      reportIds: reportIds ?? (await seen(target)),
+      outcome,
+      adminId: admin,
+      now: NOW,
+    });
+  return { before, shop, slot, window, c3, report, mine, seen, handle };
 }
 
 describeDb('운영자 신고 목록·처리 (실제 DB)', () => {
@@ -330,6 +352,66 @@ describeDb('운영자 신고 목록·처리 (실제 DB)', () => {
       expect(reopened.map((row) => row.slotId)).toEqual([slot.id, null]);
       expect(reopened[0]).toMatchObject({ openCount: 1, actionedCount: 2 });
       expect(reopened[0].openReasons).toEqual(['fake_info']);
+    });
+  });
+
+  it('화면을 연 뒤에 들어온 신고와 다른 대상의 신고는 번호를 넘겨도 그대로 두고, 본 신고만 처리한다', async () => {
+    await withRollback(async (tx) => {
+      const { shop, slot, c3, report, mine, seen, handle } = await setup(tx);
+      const target = { kind: 'slot', id: slot.id } as const;
+      const opened = await seen(target);
+      expect(opened).toHaveLength(2);
+      const shopReports = await seen({ kind: 'shop', id: shop.shopId });
+
+      // 운영자가 화면을 열어 둔 사이에 새 신고가 들어온다
+      await report(c3.customerId, { slotId: slot.id }, 'offensive', at('11:30'));
+      expect(await handle(target, 'dismissed', [...opened, ...shopReports])).toBe(2);
+      expect(await countOpenReportsOf(tx, target)).toBe(1);
+      expect(await countOpenReportsOf(tx, { kind: 'shop', id: shop.shopId })).toBe(1);
+      const [row] = await mine('open');
+      expect(row).toMatchObject({
+        slotId: slot.id,
+        openCount: 1,
+        dismissedCount: 2,
+        openReasons: ['offensive'],
+      });
+
+      // 먼저 연 화면에서 한 번 더 누르면 바꿀 것이 없다
+      expect(await handle(target, 'actioned', opened)).toBe(0);
+    });
+  });
+
+  it('매물·시간대가 마감되고 샵이 탈퇴한 뒤에도 신고가 그대로 보이고, 대상 화면은 지금 상태를 읽는다(점검 79번)', async () => {
+    await withRollback(async (tx) => {
+      const { shop, slot, window, mine, handle } = await setup(tx);
+      const closed = { closedAt: NOW, closeReason: 'account_withdrawal' } as const;
+      await tx
+        .update(slots)
+        .set({ status: 'closed', ...closed })
+        .where(eq(slots.id, slot.id));
+      await tx
+        .update(slotWindows)
+        .set({ status: 'closed', ...closed })
+        .where(eq(slotWindows.id, window.id));
+      await tx.update(shops).set({ status: 'withdrawn' }).where(eq(shops.id, shop.shopId));
+
+      const rows = await mine('open');
+      expect(rows.map((row) => [row.slotId, row.windowId, row.shopName])).toEqual([
+        [slot.id, null, '신고 테스트 헤어'],
+        [null, window.id, '신고 테스트 헤어'],
+        [null, null, '신고 테스트 헤어'],
+      ]);
+      expect(await selectReportItems(tx, rows)).toHaveLength(4);
+      expect(await selectSlotDetail(tx, slot.id)).toMatchObject({
+        status: 'closed',
+        closeReason: 'account_withdrawal',
+      });
+      expect(await selectAdminWindowDetail(tx, { windowId: window.id, now: NOW })).toMatchObject({
+        state: 'closed',
+        closeReason: 'account_withdrawal',
+      });
+      expect(await selectShopForReview(tx, shop.shopId)).toMatchObject({ status: 'withdrawn' });
+      expect(await handle({ kind: 'slot', id: slot.id }, 'dismissed')).toBe(2);
     });
   });
 });
