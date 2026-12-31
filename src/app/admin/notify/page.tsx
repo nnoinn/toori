@@ -12,6 +12,7 @@ import { ensureAdminPage } from '@/server/auth';
 import { TARGET_NOTIFY_ACTION, type TargetAudience } from '@/server/target-notify/rules';
 
 import { logsHref } from '../logs/format';
+import { NotificationHeader } from '../notifications/notification-header';
 import { readTargetAccount, selectRecentTargetSends, selectRegionOptions } from './queries';
 import { TargetNotifyForm } from './target-notify-form';
 
@@ -25,22 +26,21 @@ const RECENT_LIMIT = 10;
 const HEAD_CELL = 'px-4 py-3 font-medium whitespace-nowrap';
 const CELL = 'px-4 py-3';
 
-// 알림 보내기 (A-109 대상 지정 알림). 주소: /admin/notify, 한 사람에게: ?customer=고객 id 또는 ?owner=원장님 id
+// 알림 보내기 (A-109 대상 지정 알림). '알림' 메뉴의 첫 탭(#1075 ⑥). 주소: /admin/notify, 한 사람에게: ?customer=고객 id 또는 ?owner=원장님 id
 // 고객·원장님 중에서 지역·업종(원장님만)으로 받을 사람을 골라 알림함과 푸시로 보낸다. 광고성은 광고 동의한 고객에게만 낮에 보낸다.
 // 보낸 기록(보낸 운영자·대상 조건·받은 수·제목)은 운영자 기록에 남고, 아래에 최근 것을 보여 준다
 export default function AdminNotifyPage({ searchParams }: { searchParams: SearchParams }) {
   return (
-    <main className="flex w-full max-w-4xl flex-1 flex-col gap-6 p-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold">알림 보내기</h1>
-        <p className="text-sm text-muted-foreground">
-          고른 고객이나 원장님에게 알림을 보내요. 알림함에 들어가고, 푸시 알림을 켜 둔 기기에는
-          푸시로도 가요. 모두에게 알릴 일은 공지를 써 주세요.
-        </p>
+    <main className="flex flex-1 flex-col gap-6 p-6">
+      <NotificationHeader section="send">
+        고른 고객이나 원장님에게 알림을 보내요. 알림함에 들어가고, 푸시 알림을 켜 둔 기기에는
+        푸시로도 가요. 모두에게 알릴 일은 공지를 써 주세요.
+      </NotificationHeader>
+      <div className="w-full max-w-4xl">
+        <Suspense fallback={<Skeleton className="h-96 rounded-xl" />}>
+          <Content searchParams={searchParams} />
+        </Suspense>
       </div>
-      <Suspense fallback={<Skeleton className="h-96 rounded-xl" />}>
-        <Content searchParams={searchParams} />
-      </Suspense>
     </main>
   );
 }

@@ -146,7 +146,7 @@ export type AdminInquiryRow = {
   answeredAt: Date | null;
 };
 
-type SenderColumns = {
+export type SenderColumns = {
   customerId: string | null;
   customerName: string | null;
   ownerId: string | null;
@@ -156,7 +156,7 @@ type SenderColumns = {
   isManager: boolean | null;
 };
 
-function toSender(row: SenderColumns): InquirySenderRef {
+export function toSender(row: SenderColumns): InquirySenderRef {
   if (row.customerId) {
     return { kind: 'customer', customerId: row.customerId, name: row.customerName };
   }
