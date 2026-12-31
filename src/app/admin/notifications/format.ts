@@ -17,6 +17,11 @@ export const NOTIFICATIONS_TITLE = '알림';
 /** 알림 목록 주소. 탭·검색·거르기·정렬 값은 list-params.ts가 붙인다 */
 export const NOTIFICATION_ISSUES_PATH = '/admin/notifications';
 
+/** 알림 상세 주소 */
+export function notificationHref(notificationId: string): string {
+  return `${NOTIFICATION_ISSUES_PATH}/${notificationId}`;
+}
+
 /** '알림' 메뉴의 탭: 보내기 / 목록 */
 export type NotificationSection = 'send' | 'list';
 
@@ -81,6 +86,32 @@ export function labelPushErrors(error: string | null): string {
     .map((result) => PUSH_RESULT_LABELS[result] ?? result)
     .join(', ');
 }
+
+/**
+ * 알림 상세의 '보낸 결과'와 딱지 색. 보내지 못한 것만 주황이다(#587, 상태를 빨간색으로 적지 않는다).
+ * inProgress: 지금 보내는 중이거나 차례를 기다리는 중. DB에는 '보내지 못함'으로 적혀 있지만 아직 결과가 아니다(push-sending.ts)
+ */
+export function notificationResult(input: {
+  status: string;
+  error: string | null;
+  inProgress: boolean;
+}): { label: string; badge: 'soft' | 'warning' | 'muted' } {
+  if (input.inProgress) {
+    const queued = input.error !== null && isQueuedMark(input.error);
+    return { label: queued ? '차례를 기다리는 중' : '보내는 중', badge: 'muted' };
+  }
+  if (input.status === 'sent') return { label: '보냄', badge: 'soft' };
+  if (input.status === 'failed') {
+    return { label: NOTIFICATION_ISSUE_TAB_LABELS.failed, badge: 'warning' };
+  }
+  if (input.status === 'no_device') {
+    return { label: NOTIFICATION_ISSUE_TAB_LABELS.no_device, badge: 'muted' };
+  }
+  return { label: '알림함에만 보냄', badge: 'muted' };
+}
+
+/** 제목이 빈 알림 */
+export const NO_TITLE_LABEL = '(제목 없음)';
 
 /** [다시 보내기] 결과 안내 */
 export const RESEND_RESULT_TEXT = {

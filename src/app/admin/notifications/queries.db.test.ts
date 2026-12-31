@@ -1,5 +1,5 @@
 // 운영자 알림 목록 화면(#373 ⑤)의 조회를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
-// 알림함 기간 안의 보내지 못함·기기 없음만, 받는 사람(이름·샵·역할)과 지금 기기 수를 읽는지, 검색·거르기·정렬이 맞는지(#1075) 본다.
+// 알림함 기간 안의 보내지 못함·기기 없음만, 받는 사람(이름·샵·역할)과 지금 기기 수를 읽는지, 검색·거르기·정렬이 맞는지(#1075), 알림 상세(#1240)를 본다.
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
@@ -7,6 +7,7 @@ import { afterAll, expect, it } from 'vitest';
 import type { getDb } from '@/db';
 import { customers, notifications, owners, pushSubscriptions, shopMembers } from '@/db/schema';
 import { queuedMark, sendingMark } from '@/server/notifications/push-sending';
+import { PUSH_QUEUE_LATE_MINUTES, PUSH_SENDING_MINUTES } from '@/server/policy/notifications';
 
 import {
   createTestCustomer,
@@ -17,7 +18,12 @@ import {
 import { closeTestDb, describeDb, withRollback } from '../../../../tests/db/test-db';
 import { ADMIN_PAGE_SIZE } from '../lookup';
 import { ISSUE_REASONS, type NotificationIssueTab } from './format';
-import { countMatchingIssues, type IssueSearch, selectNotificationIssues } from './queries';
+import {
+  countMatchingIssues,
+  type IssueSearch,
+  selectNotificationDetail,
+  selectNotificationIssues,
+} from './queries';
 
 type Tx = Parameters<Parameters<typeof withRollback>[0]>[0];
 type Db = ReturnType<typeof getDb>;
@@ -36,6 +42,8 @@ async function addNotification(
     status: string;
     createdAt: Date;
     title: string;
+    /** 알림 내용. 안 주면 '내용' */
+    body?: string;
     /** 보내지 못한 이유. 안 주면 보내지 못함은 구독 끝남 */
     error?: string;
   },
@@ -49,7 +57,7 @@ async function addNotification(
       event: 'test.issue',
       channel: 'web_push',
       dedupeKey: `test:issue:${input.userId}:${seq}`,
-      payload: { title: input.title, body: '내용', url: '/' },
+      payload: { title: input.title, body: input.body ?? '내용', url: '/' },
       status: input.status,
       error: input.error ?? (input.status === 'failed' ? 'expired' : null),
       createdAt: input.createdAt,
@@ -290,6 +298,11 @@ describeDb('운영자 알림 목록 조회 (실제 DB)', () => {
         total: failed,
       });
       const nameOf = new Map(rows.map((row) => [row.notificationId, row.recipient?.name]));
+      // 알림 상세도 목록과 같은 계정을 보여 준다
+      for (const id of sent) {
+        const detail = await selectNotificationDetail(db, id, NOW);
+        expect(detail?.recipient?.name).toBe(nameOf.get(id));
+      }
       expect(rows).toHaveLength(4);
       expect(sent.map((id) => nameOf.get(id))).toEqual([
         `셋째 ${key}`,
@@ -425,6 +438,77 @@ describeDb('운영자 알림 목록 조회 (실제 DB)', () => {
       expect(newestFirst.slice(1, -1)).toEqual([...same].sort().reverse());
       expect(await pages('desc')).toEqual(newestFirst);
       expect(await pages('asc')).toEqual([...newestFirst].reverse());
+    });
+  });
+
+  it('알림 하나를 내용 그대로, 받는 사람과 지금 기기 수와 함께 읽는다. 다시 보내서 목록에서 빠진 알림도 열린다', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const customer = await createTestCustomer(tx);
+      await tx.insert(pushSubscriptions).values({
+        userId: customer.userId,
+        accountType: 'customer',
+        endpoint: `https://push.example/${customer.userId}`,
+        p256dh: 'p',
+        auth: 'a',
+      });
+      const body = `${'아주 긴 내용이에요. '.repeat(20)}\n마지막 줄`;
+      const base = { userId: customer.userId, accountType: 'customer', createdAt: NOW } as const;
+      const failed = await addNotification(tx, {
+        ...base,
+        status: 'failed',
+        title: '예약이 확정됐어요',
+        body,
+      });
+      const other = await addNotification(tx, { ...base, status: 'no_device', title: '다른 알림' });
+
+      const detail = await selectNotificationDetail(db, failed, NOW);
+      expect(detail).toEqual({
+        notificationId: failed,
+        createdAt: NOW,
+        recipient: { kind: 'customer', customerId: customer.customerId, name: '테스트 고객' },
+        title: '예약이 확정됐어요',
+        body,
+        status: 'failed',
+        error: 'expired',
+        readAt: null,
+        devices: 1,
+        inProgress: false,
+      });
+      expect(await selectNotificationDetail(db, other, NOW)).toMatchObject({ title: '다른 알림' });
+
+      await tx
+        .update(notifications)
+        .set({ status: 'sent', error: null })
+        .where(eq(notifications.id, failed));
+      expect(await selectNotificationDetail(db, failed, NOW)).toMatchObject({
+        status: 'sent',
+        inProgress: false,
+      });
+      expect(await selectNotificationDetail(db, crypto.randomUUID(), NOW)).toBeNull();
+    });
+  });
+
+  it('알림 하나: 지금 보내는 중이거나 차례를 기다리는 알림을 목록과 같은 기준으로 가른다', async () => {
+    await withRollback(async (tx) => {
+      const db = tx as unknown as Db;
+      const customer = await createTestCustomer(tx);
+      const inProgress = async (error: string) => {
+        const id = await addNotification(tx, {
+          userId: customer.userId,
+          accountType: 'customer',
+          status: 'failed',
+          createdAt: NOW,
+          title: '예약이 확정됐어요',
+          error,
+        });
+        return (await selectNotificationDetail(db, id, NOW))?.inProgress;
+      };
+      const before = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000);
+      expect(await inProgress(sendingMark(NOW))).toBe(true);
+      expect(await inProgress(sendingMark(before(PUSH_SENDING_MINUTES)))).toBe(false);
+      expect(await inProgress(queuedMark(NOW))).toBe(true);
+      expect(await inProgress(queuedMark(before(PUSH_QUEUE_LATE_MINUTES)))).toBe(false);
     });
   });
 });

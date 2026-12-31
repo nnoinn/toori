@@ -10,6 +10,8 @@ const ADMIN_EMAIL = 'admin-a@seed.test';
 const OPTION_ID = 'manual-long-hair';
 /** 정리되지 않은 결제의 결제 번호. 이 주문이 있으면 예시 데이터를 이미 넣은 것이다 */
 const STUCK_PAYMENT = 'manual_stuck_payment';
+/** 원장님 A에게 보내지 못한 알림의 키 */
+const FAILED_NOTIFICATION = 'manual:failed';
 
 export type ManualIds = {
   pendingShop: string;
@@ -24,6 +26,8 @@ export type ManualIds = {
   optionReservation: string;
   dispute: string;
   inquiry: string;
+  /** 원장님 A에게 보내지 못한 알림 */
+  notification: string;
 };
 
 const one = <T>(rows: readonly T[], what: string): T => {
@@ -76,6 +80,8 @@ export async function prepareManualSamples(sql: postgres.Sql): Promise<ManualIds
     select id from disputes where reservation_id = ${seed.noShow.id}`;
   const inquiry = await sql<{ id: string }[]>`
     select id from inquiries where reservation_id = ${seed.upcoming.id}`;
+  const notification = await sql<{ id: string }[]>`
+    select id from notifications where dedupe_key = ${FAILED_NOTIFICATION}`;
   return {
     pendingShop: seed.pendingShop,
     shop: seed.shop.id,
@@ -85,6 +91,7 @@ export async function prepareManualSamples(sql: postgres.Sql): Promise<ManualIds
     optionReservation: seed.visited.id,
     dispute: one(dispute, '이의제기').id,
     inquiry: one(inquiry, '문의').id,
+    notification: one(notification, '보내지 못한 알림').id,
   };
 }
 
@@ -162,7 +169,7 @@ async function insertSamples(sql: postgres.TransactionSql, seed: Seed) {
 
   await sql`
     insert into notifications (user_id, account_type, event, channel, dedupe_key, payload, status, error)
-    values (${shop.owner_user}, 'owner', 'reservation.confirmed', 'web_push', 'manual:failed',
+    values (${shop.owner_user}, 'owner', 'reservation.confirmed', 'web_push', ${FAILED_NOTIFICATION},
       ${sql.json({ title: '새 예약이 들어왔어요', body: '여성 커트 · 내일 오후 3시', url: '/owner' })},
       'failed', '푸시 서버가 답하지 않았어요')`;
   // 푸시 알림을 켠 기기가 있어야 [다시 보내기]가 나온다

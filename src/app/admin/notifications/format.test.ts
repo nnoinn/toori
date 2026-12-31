@@ -6,6 +6,8 @@ import {
   ISSUE_REASON_LABELS,
   ISSUE_REASONS,
   labelPushErrors,
+  notificationHref,
+  notificationResult,
   notificationSections,
 } from './format';
 
@@ -17,6 +19,27 @@ describe('알림 주소와 문구', () => {
     ]);
     // 아직 읽는 중이면 null을 넘겨서 자리만 비워 둔다
     expect(notificationSections(null)[1].count).toBeNull();
+  });
+
+  it('알림 상세는 목록 주소 아래에 있다', () => {
+    expect(notificationHref('n-1')).toBe('/admin/notifications/n-1');
+  });
+
+  it('보낸 결과: 지금 보내거나 기다리는 중이면 보내지 못했다고 하지 않고, 보내지 못한 것만 주황이다', () => {
+    const at = '2026-12-31T06:00:00.000Z';
+    const result = (status: string, error: string | null, inProgress = false) =>
+      notificationResult({ status, error, inProgress });
+    expect(result('sent', null)).toEqual({ label: '보냄', badge: 'soft' });
+    expect(result('failed', 'expired')).toEqual({ label: '보내지 못함', badge: 'warning' });
+    expect(result('no_device', null)).toEqual({ label: '기기 없음', badge: 'muted' });
+    expect(result('inbox_only', null)).toEqual({ label: '알림함에만 보냄', badge: 'muted' });
+    expect(result('failed', `sending:${at}`, true)).toEqual({ label: '보내는 중', badge: 'muted' });
+    expect(result('failed', `queued:${at}`, true)).toEqual({
+      label: '차례를 기다리는 중',
+      badge: 'muted',
+    });
+    // 오래돼서 멈춘 것으로 보는 표시는 결과가 '보내지 못함'이다
+    expect(result('failed', `sending:${at}`)).toEqual({ label: '보내지 못함', badge: 'warning' });
   });
 
   it('기기마다 결과를 읽기 쉬운 말로 바꾸고 모르는 값은 그대로 둔다', () => {

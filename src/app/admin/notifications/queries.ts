@@ -1,10 +1,10 @@
-// 운영자 알림 목록 화면(#373 ⑤)의 조회. 다시 보내기는 '@/server/admin/notification-resend'가 한다.
-// 알림함 기간(최근 NOTIFICATION_INBOX_DAYS일) 안의 보내지 못함·기기 없음 알림만 본다. 받는 사람은 이름과 샵만 읽는다(연락처는 읽지 않는다).
+// 운영자 알림 목록과 알림 상세 화면(#373 ⑤, #1240)의 조회. 다시 보내기는 '@/server/admin/notification-resend'가 한다.
+// 목록은 알림함 기간(최근 NOTIFICATION_INBOX_DAYS일) 안의 보내지 못함·기기 없음 알림만 본다. 받는 사람은 이름과 샵만 읽는다(연락처는 읽지 않는다).
 // '알림' 메뉴 탭의 수(거르지 않은 모두)는 '@/server/admin/notification-issues-store'가 센다
 
 import 'server-only';
 
-import { and, count, eq, isNull, like, ne, or, type SQL, sql } from 'drizzle-orm';
+import { and, count, eq, isNull, like, ne, not, or, type SQL, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -18,6 +18,7 @@ import {
 import { issuesIn } from '@/server/admin/notification-issues-store';
 import { readNotificationPayload } from '@/server/notifications/inbox-store';
 import { QUEUED_PREFIX, SENDING_PREFIX } from '@/server/notifications/push-sending';
+import { notSendingNow } from '@/server/notifications/push-sending-store';
 
 import { isWithin, sortedBy } from '../filter-condition';
 import type { InquirySenderRef } from '../inquiries/format';
@@ -34,7 +35,6 @@ type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 export type NotificationIssueRow = {
   notificationId: string;
   createdAt: Date;
-  accountType: string;
   /** 받는 계정. 계정을 찾지 못하면 null */
   recipient: InquirySenderRef | null;
   title: string;
@@ -45,6 +45,13 @@ export type NotificationIssueRow = {
   readAt: Date | null;
   /** 지금 그 계정의 푸시 알림 기기 수. 0이면 다시 보낼 수 없다 */
   devices: number;
+};
+
+/** 알림 하나(상세 화면). 목록에 없는 알림(다시 보내서 간 것, 지금 보내는 중)도 볼 수 있다 */
+export type NotificationDetail = NotificationIssueRow & {
+  status: string;
+  /** 지금 보내는 중이거나 차례를 기다리는 중. 목록은 이 알림을 뺀다 */
+  inProgress: boolean;
 };
 
 /** 목록의 검색어와 거르기(#1075). 기간은 알림이 생긴 날(한국 날짜) */
@@ -76,6 +83,39 @@ const receivingOwner = and(
 
 /** 받은 원장님 쪽 계정의 끝나지 않은 샵 연결. 원장님도 매니저·디자이너도 이 표에 있고, 한 계정에 하나다(S-415) */
 const receivingMembership = and(eq(shopMembers.ownerId, owners.id), isNull(shopMembers.endedAt));
+
+/** 목록과 상세가 같이 읽는 칸 */
+const issueColumns = {
+  notificationId: notifications.id,
+  createdAt: notifications.createdAt,
+  account: {
+    customerId: customers.id,
+    customerName: customers.name,
+    ownerId: owners.id,
+    ownerName: owners.name,
+    senderShopName: shops.name,
+    memberRole: shopMembers.role,
+    isManager: shopMembers.isManager,
+  },
+  payload: notifications.payload,
+  error: notifications.error,
+  readAt: notifications.readAt,
+  devices: sql<number>`(
+    select count(*)::int from ${pushSubscriptions} p
+    where p.user_id = ${notifications.userId} and p.account_type = ${notifications.accountType}
+  )`,
+};
+
+/** 읽은 줄에서 받는 사람과 제목·내용을 꺼낸다 */
+function toIssue<Row extends { account: Parameters<typeof toSender>[0]; payload: unknown }>({
+  account,
+  payload,
+  ...row
+}: Row) {
+  const { title, body } = readNotificationPayload(payload);
+  const recipient = account.customerId || account.ownerId ? toSender(account) : null;
+  return { ...row, recipient, title, body };
+}
 
 /** 이유 → 조건. 기기가 여러 대면 결과가 쉼표로 이어져 있어서 하나라도 같으면 맞는 것이다 */
 function hasReason(reason: IssueReason): SQL {
@@ -130,29 +170,8 @@ export async function selectNotificationIssues(
 ): Promise<PageResult<NotificationIssueRow>> {
   const { page, pageCount, offset } = toPage(input.total, input.page);
   const { direction } = input.sort ?? ISSUE_SORT_RULE.initial;
-  const devices = sql<number>`(
-    select count(*)::int from ${pushSubscriptions} p
-    where p.user_id = ${notifications.userId} and p.account_type = ${notifications.accountType}
-  )`;
   const rows = await db
-    .select({
-      notificationId: notifications.id,
-      createdAt: notifications.createdAt,
-      accountType: notifications.accountType,
-      account: {
-        customerId: customers.id,
-        customerName: customers.name,
-        ownerId: owners.id,
-        ownerName: owners.name,
-        senderShopName: shops.name,
-        memberRole: shopMembers.role,
-        isManager: shopMembers.isManager,
-      },
-      payload: notifications.payload,
-      error: notifications.error,
-      readAt: notifications.readAt,
-      devices,
-    })
+    .select(issueColumns)
     .from(notifications)
     .leftJoin(customers, receivingCustomer)
     .leftJoin(owners, receivingOwner)
@@ -163,14 +182,26 @@ export async function selectNotificationIssues(
     .orderBy(sortedBy(notifications.createdAt, direction), sortedBy(notifications.id, direction))
     .limit(ADMIN_PAGE_SIZE)
     .offset(offset);
-  return {
-    rows: rows.map(({ account, payload, ...row }) => {
-      const { title, body } = readNotificationPayload(payload);
-      const recipient = account.customerId || account.ownerId ? toSender(account) : null;
-      return { ...row, recipient, title, body };
-    }),
-    total: input.total,
-    page,
-    pageCount,
-  };
+  return { rows: rows.map(toIssue), total: input.total, page, pageCount };
+}
+
+/** 알림 하나. 없거나 알림함 기간이 지나 지웠으면 null */
+export async function selectNotificationDetail(
+  db: DbReader,
+  notificationId: string,
+  now: Date,
+): Promise<NotificationDetail | null> {
+  const [row] = await db
+    .select({
+      ...issueColumns,
+      status: notifications.status,
+      inProgress: sql<boolean>`${not(notSendingNow(now))}`,
+    })
+    .from(notifications)
+    .leftJoin(customers, receivingCustomer)
+    .leftJoin(owners, receivingOwner)
+    .leftJoin(shopMembers, receivingMembership)
+    .leftJoin(shops, eq(shops.id, shopMembers.shopId))
+    .where(eq(notifications.id, notificationId));
+  return row ? toIssue(row) : null;
 }

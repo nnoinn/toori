@@ -4,6 +4,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 알림 보내기와 목록을 한 메뉴로(#1075 ⑥, OPS-55): 왼쪽 메뉴 하나에서 두 탭을 오가고, 화면 위에는 종이 없다.
 // 목록의 거르기와 정렬(OPS-60): 화면이 이어지는지만 본다. 조건마다 무엇이 나오는지는 src/app/admin/notifications/queries.db.test.ts가 본다.
+// 알림 상세(OPS-62): 목록에서는 내용을 한 줄로 줄이고, 줄을 두 번 누르면 상세에서 모두 본다.
 // 수를 세는 법은 src/server/admin/notification-issues-store.db.test.ts가 본다
 const TITLE = '알림';
 
@@ -134,5 +135,73 @@ test('운영자가 알림 목록을 검색어와 받는 사람, 이유로 한 �
       (sql) =>
         sql`delete from notifications where dedupe_key in ${sql([failedTitle, noDeviceTitle])}`,
     );
+  }
+});
+
+test('운영자가 알림 목록에서 한 줄로 줄인 내용을 보고, 줄을 한 번 누르면 고르고 두 번 누르면 알림 상세에서 내용을 모두 본다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const key = `test:admin-detail:${Date.now()}`;
+  const body = `${'여성 커트와 두피 스케일링, 앞머리 다듬기와 마무리 드라이까지 '.repeat(6)}끝 ${key}`;
+  const [{ id }] = await withDb(
+    (sql) => sql<{ id: string }[]>`
+      insert into notifications (user_id, account_type, event, channel, dedupe_key, payload, status, error)
+      select id, 'customer', 'test.admin_detail', 'web_push', ${key},
+             ${sql.json({ title: key, body, url: '/' })}, 'failed', 'expired'
+      from auth.users where email = 'customer-a@seed.test'
+      returning id`,
+  );
+
+  try {
+    await signInAs(context, 'admin-a', baseURL!);
+    const main = page.getByRole('main');
+    const row = main.getByRole('row').filter({ hasText: key });
+    const detailUrl = new RegExp(`/admin/notifications/${id}$`);
+
+    // 1. 목록: 내용은 한 줄이고 넘친 글은 …으로 줄어 있다. 표는 옆으로 밀리지 않는다
+    await page.goto('/admin/notifications');
+    const text = row.getByText(body);
+    await expect(text).toBeVisible();
+    const shown = await text.evaluate((element) => ({
+      lines: element.clientHeight / Number.parseFloat(getComputedStyle(element).lineHeight),
+      cut: element.scrollWidth > element.clientWidth,
+      dots: getComputedStyle(element).textOverflow,
+      tableOver:
+        element.closest('table')!.parentElement!.scrollWidth -
+        element.closest('table')!.parentElement!.clientWidth,
+    }));
+    expect(shown).toEqual({ lines: 1, cut: true, dots: 'ellipsis', tableOver: 0 });
+
+    // 2. 한 번 누르면 줄만 골라지고 목록에 그대로 있다
+    const firstCell = row.getByRole('cell').first();
+    await firstCell.click();
+    await expect(row).toHaveAttribute('data-selected', 'true');
+    await expect(page).toHaveURL(/\/admin\/notifications$/);
+
+    // 3. 두 번 누르면 상세: 내용 전체, 받는 사람, 생긴 시각, 보낸 결과. 왼쪽 메뉴는 계속 켜져 있다
+    await firstCell.dblclick();
+    await expect(page).toHaveURL(detailUrl);
+    await expect(main.getByRole('heading', { name: '알림 정보' })).toBeVisible();
+    await expect(main.getByText(body)).toBeVisible();
+    await expect(main.getByText('보내지 못함 · 구독 끝남')).toBeVisible();
+    await expect(main.getByText('생긴 시각')).toBeVisible();
+    await expect(main.getByRole('link', { name: '샘플 김하나' })).toHaveAttribute(
+      'href',
+      /^\/admin\/users\/customers\//,
+    );
+    await expect(page.getByRole('link', { name: TITLE, exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+
+    // 4. 뒤로 가면 목록이고, 줄 끝의 [상세]로도 열린다
+    await main.getByRole('button', { name: '뒤로 가기' }).click();
+    await expect(page).toHaveURL(/\/admin\/notifications$/);
+    await row.getByRole('link', { name: /상세$/ }).click();
+    await expect(page).toHaveURL(detailUrl);
+  } finally {
+    await withDb((sql) => sql`delete from notifications where dedupe_key = ${key}`);
   }
 });

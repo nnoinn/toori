@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { Pagination } from '@/components/ui/pagination';
+import { DetailLink, SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/state';
 import { getDb } from '@/db';
@@ -23,9 +24,11 @@ import {
   ISSUE_REASON_LABELS,
   ISSUE_REASONS,
   labelPushErrors,
+  NO_TITLE_LABEL,
   NOTIFICATION_ISSUE_TAB_LABELS,
   NOTIFICATION_ISSUE_TABS,
   NOTIFICATION_ISSUES_PATH,
+  notificationHref,
   type NotificationIssueTab,
 } from './format';
 import {
@@ -68,6 +71,7 @@ const TAB_DESCRIPTIONS: Record<NotificationIssueTab, string> = {
 
 // 알림 목록 (#373 ⑤). '알림' 메뉴의 둘째 탭(#1075 ⑥). 주소: /admin/notifications?tab=failed|no_device&q=검색어&sort=created_순서&from=&to=(생긴 날)&recipient=customer|owner&reason=이유(보내지 못함만)&page=
 // 알림함 기간(최근 90일) 안에 보내지 못한 알림과 받을 기기가 없던 알림을 20줄씩 보여 준다(처음에는 최근 것부터).
+// 내용은 한 줄만 보여 주고, 줄을 두 번 누르거나 [상세]를 누르면 알림 상세([notificationId])에서 모두 본다(#1240).
 // [다시 보내기]는 지금 그 계정의 푸시 알림 기기로 푸시를 한 번 더 보낸다(사유 필수, 운영자 처리 기록)
 export default function AdminNotificationsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
@@ -229,43 +233,51 @@ function IssuesTable({
             <th className={HEAD_CELL}>알림함</th>
             <th className={HEAD_CELL}>지금 기기</th>
             <th className={HEAD_CELL}>
-              <span className="sr-only">다시 보내기</span>
+              <span className="sr-only">다시 보내기와 상세</span>
             </th>
           </tr>
         </thead>
-        <tbody>
+        <SelectableRows>
           {rows.map((row) => (
-            <tr key={row.notificationId} className="border-b align-top last:border-b-0">
+            <SelectableRow
+              key={row.notificationId}
+              id={row.notificationId}
+              href={notificationHref(row.notificationId)}
+              className="align-top"
+            >
               <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.createdAt)}</td>
-              <td className={cn(CELL, 'min-w-44 break-keep')}>
+              <td className={cn(CELL, 'w-1/4 min-w-48 wrap-anywhere break-keep')}>
                 {row.recipient ? (
                   <span className="text-muted-foreground">{senderKindLabel(row.recipient)}</span>
                 ) : null}{' '}
                 {recipientLabel(row.recipient)}
               </td>
-              <td className={CELL}>
-                <p className="font-medium">{row.title || '(제목 없음)'}</p>
-                {row.body ? <p className="text-muted-foreground">{row.body}</p> : null}
+              {/* 남는 너비를 모두 쓰고, 넘치면 …으로 줄인다. 최대 너비가 0이어야 긴 내용이 표를 넓히지 않는다 */}
+              <td className={cn(CELL, 'w-full max-w-0 min-w-44')}>
+                <p className="truncate font-medium">{row.title || NO_TITLE_LABEL}</p>
+                {row.body ? <p className="truncate text-muted-foreground">{row.body}</p> : null}
               </td>
               {tab === 'failed' ? (
-                <td className={cn(CELL, 'whitespace-nowrap')}>{labelPushErrors(row.error)}</td>
+                <td className={cn(CELL, 'min-w-36 break-keep')}>{labelPushErrors(row.error)}</td>
               ) : null}
               <td className={cn(CELL, 'whitespace-nowrap')}>{row.readAt ? '읽음' : '안 읽음'}</td>
               <td className={cn(CELL, 'whitespace-nowrap')}>
                 {row.devices > 0 ? `${row.devices}대` : '없음'}
               </td>
-              <td className={cn(CELL, 'text-right whitespace-nowrap')}>
-                {row.devices > 0 ? (
-                  <ResendAction notificationId={row.notificationId} title={row.title} />
-                ) : (
-                  <span className="text-xs text-muted-foreground">
-                    기기가 생기면 보낼 수 있어요
-                  </span>
-                )}
+              <td className={CELL}>
+                <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+                  {row.devices > 0 ? (
+                    <ResendAction notificationId={row.notificationId} title={row.title} />
+                  ) : null}
+                  <DetailLink
+                    href={notificationHref(row.notificationId)}
+                    label={`${row.title || NO_TITLE_LABEL} 알림 상세`}
+                  />
+                </div>
               </td>
-            </tr>
+            </SelectableRow>
           ))}
-        </tbody>
+        </SelectableRows>
       </table>
     </div>
   );
