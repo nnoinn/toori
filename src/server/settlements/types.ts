@@ -46,7 +46,7 @@ export type SettlementItemView = {
   skippedOptionsAmount: number;
   /** 고객 취소·합의 후 취소에 적용한 위약금 비율(%). 그 밖에는 null */
   penaltyRate: number | null;
-  /** 고객 취소·원장님 사정 취소면 서비스 시작 몇 시간 전에 취소했는지(시간 단위, 버림). 그 밖에는 null */
+  /** 고객 취소·원장님 사정 취소면 서비스 시작 몇 시간 전에 취소했는지(시간 단위, 버림). 시작한 뒤에 바뀐 원장님 사정 취소(A-104)와 그 밖에는 null */
   hoursBeforeStart: number | null;
   /** 기준 금액: 이용 완료·노쇼 = 예약 금액, 고객 취소·합의 후 취소 = 예약 금액 × 위약금 비율, 원장님 사정 취소·무효 = 0 */
   baseAmount: number;

@@ -339,7 +339,7 @@ describeDb('투리 전체 핵심 지표 (실제 DB)', () => {
     });
   });
 
-  it('만족도는 방문 처리 전에 남긴 별점도 넣고, 노쇼와 무효가 된 예약의 별점은 뺀다', async () => {
+  it('만족도는 방문 처리 전에 남긴 별점도 넣고, 노쇼·무효·원장님 사정 취소가 된 예약의 별점은 뺀다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const { customerId } = await createTestCustomer(tx);
@@ -358,6 +358,12 @@ describeDb('투리 전체 핵심 지표 (실제 DB)', () => {
       await rate('03-10 12:00', 2, 'completed', {
         visitResult: 'visited',
         voidedAt: kst('03-11 12:00'),
+      });
+      // 별점을 남긴 뒤 이의제기로 원장님 사정 취소가 됐다(A-104). 방문 기록은 남는다
+      await rate('03-10 13:00', 1, 'cancelled', {
+        visitResult: 'visited',
+        cancelActor: 'owner_fault',
+        cancelledAt: kst('03-11 12:00'),
       });
       await rate('03-09 12:00', 3, 'completed', { visitResult: 'visited' });
       expect((await getPlatformMetrics(tx, PERIOD)).ratings).toEqual({ total: 9, count: 2 });
