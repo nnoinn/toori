@@ -31,7 +31,7 @@ type InquiryDetailProps = {
 /**
  * 내 문의 상세 (C-109 고객·S-413 원장님, 연결 31 #719). 고객·원장님 화면이 같이 쓰는 공통 부품. 답변 알림이 여는 화면이다.
  * 보낸 문의(상태·유형·보낸 시각·관련 예약·내용·사진) 아래에 운영자 답변을, 답변 전이면 기다린다는 안내를 보여 준다.
- * 사진 주소는 잠깐(5분) 열리는 주소라 next/image 최적화를 쓰지 않고 그대로 보여 주고, 누르면 새 탭에서 크게 연다
+ * 사진 주소는 잠깐(1시간) 열리는 주소라 next/image 최적화를 쓰지 않고 그대로 보여 주고, 누르면 새 탭에서 크게 연다
  */
 export function InquiryDetail({ inquiry, newHref, reservationBasePath }: InquiryDetailProps) {
   const { reservation } = inquiry;
