@@ -34,6 +34,7 @@ import {
   toOptionRefundParams,
 } from './format';
 import { selectOptionRefundReviews } from './queries';
+import { NAME_CELL, PERSON_CELL, TableBox } from '../../table-box';
 
 export const metadata: Metadata = { title: '옵션 환불 신청' };
 
@@ -135,7 +136,7 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
           className="rounded-xl bg-card"
         />
       ) : (
-        <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+        <TableBox>
           <table className="w-full text-sm">
             <thead className="text-left text-muted-foreground">
               <tr className="border-b">
@@ -161,9 +162,9 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
                     <td className={cn(CELL, 'font-medium whitespace-nowrap')}>
                       {formatReservationCode(row.reservationCode)}
                     </td>
-                    <td className={CELL}>{row.shopName}</td>
-                    <td className={CELL}>{row.customerName}</td>
-                    <td className={CELL}>{row.optionNames.join(', ')}</td>
+                    <td className={cn(CELL, NAME_CELL)}>{row.shopName}</td>
+                    <td className={cn(CELL, PERSON_CELL)}>{row.customerName}</td>
+                    <td className={cn(CELL, NAME_CELL)}>{row.optionNames.join(', ')}</td>
                     <td className={CELL}>{escalationReason({ ...row, answeredAt: null })}</td>
                     <td className={cn(CELL, 'text-right')}>
                       <DetailLink
@@ -176,7 +177,7 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
               })}
             </SelectableRows>
           </table>
-        </div>
+        </TableBox>
       )}
       <Pagination
         page={page}

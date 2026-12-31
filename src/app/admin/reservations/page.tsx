@@ -65,6 +65,7 @@ import {
 import { SlotControlAction } from '../shops/slot-control-actions';
 import { selectReservations, selectSlots } from './queries';
 import { selectAdminWindows } from './window-queries';
+import { NAME_CELL, PERSON_CELL, TableBox } from '../table-box';
 
 export const metadata: Metadata = { title: '매물·예약' };
 
@@ -282,7 +283,7 @@ async function ReservationList({ params }: ListProps) {
       {rows.length === 0 ? (
         <EmptyState title="맞는 예약이 없어요" className="rounded-xl bg-card" />
       ) : (
-        <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+        <TableBox>
           {/* 최소 폭을 두지 않아 샵·메뉴·고객 칸이 줄바꿈되며 화면 폭에 맞춘다. 아주 좁을 때만 가로로 밀린다 */}
           <table className="w-full text-sm">
             <thead className="text-left text-muted-foreground">
@@ -311,9 +312,9 @@ async function ReservationList({ params }: ListProps) {
                     <td className={cn(CELL, 'font-medium whitespace-nowrap')}>
                       {formatReservationCode(row.code)}
                     </td>
-                    <td className={CELL}>{row.shopName}</td>
-                    <td className={CELL}>{row.menuName}</td>
-                    <td className={CELL}>
+                    <td className={cn(CELL, NAME_CELL)}>{row.shopName}</td>
+                    <td className={cn(CELL, NAME_CELL)}>{row.menuName}</td>
+                    <td className={cn(CELL, PERSON_CELL)}>
                       {row.customerName}
                       <span className="block text-xs text-muted-foreground">
                         {row.customerNickname}
@@ -341,7 +342,7 @@ async function ReservationList({ params }: ListProps) {
               })}
             </SelectableRows>
           </table>
-        </div>
+        </TableBox>
       )}
       <Pagination
         page={page}
@@ -367,7 +368,7 @@ async function SlotList({ params }: ListProps) {
       {rows.length === 0 ? (
         <EmptyState title="맞는 매물이 없어요" className="rounded-xl bg-card" />
       ) : (
-        <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+        <TableBox>
           <table className="w-full min-w-[62rem] text-sm">
             <thead className="text-left text-muted-foreground">
               <tr className="border-b">
@@ -388,12 +389,12 @@ async function SlotList({ params }: ListProps) {
                 const href = slotDetailHref(row.slotId);
                 return (
                   <SelectableRow key={row.slotId} id={row.slotId} href={href}>
-                    <td className={cn(CELL, 'font-medium')}>
+                    <td className={cn(CELL, 'font-medium', NAME_CELL)}>
                       <Link href={`/admin/shops/${row.shopId}`} className="hover:underline">
                         {row.shopName}
                       </Link>
                     </td>
-                    <td className={CELL}>
+                    <td className={cn(CELL, NAME_CELL)}>
                       <Link href={href} className="hover:underline">
                         {row.menuName}
                       </Link>
@@ -435,7 +436,7 @@ async function SlotList({ params }: ListProps) {
               })}
             </SelectableRows>
           </table>
-        </div>
+        </TableBox>
       )}
       <Pagination
         page={page}
@@ -462,7 +463,7 @@ async function WindowList({ params }: ListProps) {
       {rows.length === 0 ? (
         <EmptyState title="맞는 시간대 매물이 없어요" className="rounded-xl bg-card" />
       ) : (
-        <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+        <TableBox>
           <table className="w-full min-w-[52rem] text-sm">
             <thead className="text-left text-muted-foreground">
               <tr className="border-b">
@@ -481,7 +482,7 @@ async function WindowList({ params }: ListProps) {
                 const href = windowDetailHref(row.windowId);
                 return (
                   <SelectableRow key={row.windowId} id={row.windowId} href={href}>
-                    <td className={cn(CELL, 'font-medium')}>
+                    <td className={cn(CELL, 'font-medium', NAME_CELL)}>
                       <Link href={`/admin/shops/${row.shopId}`} className="hover:underline">
                         {row.shopName}
                       </Link>
@@ -525,7 +526,7 @@ async function WindowList({ params }: ListProps) {
               })}
             </SelectableRows>
           </table>
-        </div>
+        </TableBox>
       )}
       <Pagination
         page={page}

@@ -24,6 +24,7 @@ import { EditAdAction, NewAdAction } from './ad-form-action';
 import { AD_IMAGE_FRAME_CLASSES } from './image-frame';
 import { type AdminAdRow, selectAdminAds } from './queries';
 import { ToggleAdAction } from './toggle-ad-action';
+import { TableBox } from '../table-box';
 
 export const metadata: Metadata = { title: '광고' };
 
@@ -94,7 +95,7 @@ async function AdSections() {
 
 function AdsTable({ rows, now }: { rows: AdminAdRow[]; now: Date }) {
   return (
-    <div className="relative overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+    <TableBox>
       {/* 자리마다 표가 따로라서, 열 너비를 정해 두어 네 표의 열을 맞춘다. 남는 너비는 광고 칸이 쓴다 */}
       <table className="w-full min-w-[60rem] table-fixed text-sm">
         <colgroup>
@@ -195,6 +196,6 @@ function AdsTable({ rows, now }: { rows: AdminAdRow[]; now: Date }) {
           })}
         </tbody>
       </table>
-    </div>
+    </TableBox>
   );
 }

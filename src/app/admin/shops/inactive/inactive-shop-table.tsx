@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils';
 import type { InactiveShopRowView } from './format';
 import { InactiveShopAction, InactiveShopBulkNotice } from './inactive-shop-actions';
 import { sentText } from './sent-text';
+import { NAME_CELL, TableBox } from '../../table-box';
 
 const CELL = 'px-4 py-3 align-top';
 /** 체크 칸 칸: 칸(32px)의 가운데가 옆 칸 첫 줄 글자 가운데와 맞게 위아래를 줄인다 */
@@ -53,7 +54,7 @@ export function InactiveShopTable({
           }}
         />
       </CheckedBar>
-      <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+      <TableBox>
         <table className="w-full min-w-[60rem] text-sm">
           <thead className="text-left text-muted-foreground">
             <tr className="border-b">
@@ -86,7 +87,7 @@ export function InactiveShopTable({
                     label={`${row.name} 고르기`}
                   />
                 </td>
-                <td className={cn(CELL, 'font-medium')}>{row.name}</td>
+                <td className={cn(CELL, 'font-medium', NAME_CELL)}>{row.name}</td>
                 <td className={CELL}>{row.category}</td>
                 <td className={CELL}>{row.sigungu}</td>
                 <td className={cn(CELL, 'whitespace-nowrap')}>{row.lastSlot}</td>
@@ -122,7 +123,7 @@ export function InactiveShopTable({
             ))}
           </SelectableRows>
         </table>
-      </div>
+      </TableBox>
     </div>
   );
 }

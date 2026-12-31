@@ -49,6 +49,7 @@ import {
   selectReportItems,
   selectReportTargets,
 } from './queries';
+import { NAME_CELL, TableBox } from '../table-box';
 
 export const metadata: Metadata = { title: '신고' };
 
@@ -227,7 +228,7 @@ function ReportsTable({
   head: (column: ReportSortColumn, label: string) => React.ReactNode;
 }) {
   return (
-    <div className="relative overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+    <TableBox>
       <table className="w-full text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
@@ -249,7 +250,7 @@ function ReportsTable({
             const mine = items.filter((item) => sameTarget(item, row));
             return (
               <tr key={`${kind}:${targetId}`} className="border-b align-top last:border-b-0">
-                <td className={CELL}>
+                <td className={cn(CELL, NAME_CELL)}>
                   <p className="text-xs text-muted-foreground">{REPORT_TARGET_KIND_LABELS[kind]}</p>
                   <Link href={reportTargetHref(row)} className="font-medium hover:underline">
                     {label}
@@ -311,7 +312,7 @@ function ReportsTable({
           })}
         </tbody>
       </table>
-    </div>
+    </TableBox>
   );
 }
 

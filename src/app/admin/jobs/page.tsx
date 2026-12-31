@@ -28,6 +28,7 @@ import {
 } from './format';
 import { selectCronRuns } from './queries';
 import { type CronJobState, cronJobStatus, runOutcome } from './status';
+import { TableBox } from '../table-box';
 
 export const metadata: Metadata = { title: '예약 작업' };
 
@@ -79,7 +80,7 @@ async function Jobs({ searchParams }: { searchParams: SearchParams }) {
 
   return (
     <div className="flex flex-col gap-8">
-      <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+      <TableBox>
         <table className="w-full min-w-[56rem] text-sm">
           <thead className="text-left text-muted-foreground">
             <tr className="border-b">
@@ -140,7 +141,7 @@ async function Jobs({ searchParams }: { searchParams: SearchParams }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableBox>
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -182,7 +183,7 @@ function RunsTable({
   now: Date;
 }) {
   return (
-    <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+    <TableBox>
       <table
         className="w-full min-w-[56rem] text-sm"
         aria-label={`${CRON_JOB_LABELS[job]} 실행 기록`}
@@ -234,7 +235,7 @@ function RunsTable({
           })}
         </tbody>
       </table>
-    </div>
+    </TableBox>
   );
 }
 

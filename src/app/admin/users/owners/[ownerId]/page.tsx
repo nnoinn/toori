@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { getDb } from '@/db';
 import { formatKst } from '@/lib/time';
 import { isUuid } from '@/lib/uuid';
+import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
 import { categoryLabel } from '@/server/policy';
@@ -27,6 +28,7 @@ import {
   type OwnerEndedConnection,
   selectOwnerDetail,
 } from '../../owner-queries';
+import { NAME_CELL, TableBox } from '../../../table-box';
 
 export const metadata: Metadata = { title: '원장님 정보' };
 
@@ -155,7 +157,7 @@ function ShopInfo({ shop }: { shop: OwnerDetailShop }) {
 
 function EndedConnections({ connections }: { connections: OwnerEndedConnection[] }) {
   return (
-    <div className="overflow-x-auto">
+    <TableBox plain>
       <table aria-label="끝난 연결" className="w-full min-w-[40rem] text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
@@ -169,7 +171,7 @@ function EndedConnections({ connections }: { connections: OwnerEndedConnection[]
         <tbody>
           {connections.map((item) => (
             <tr key={item.memberId} className="border-b last:border-0">
-              <td className="px-2 py-2 font-medium">
+              <td className={cn('px-2 py-2 font-medium', NAME_CELL)}>
                 <Link href={`/admin/shops/${item.shopId}`} className="hover:underline">
                   {item.shopName}
                 </Link>
@@ -184,7 +186,7 @@ function EndedConnections({ connections }: { connections: OwnerEndedConnection[]
           ))}
         </tbody>
       </table>
-    </div>
+    </TableBox>
   );
 }
 

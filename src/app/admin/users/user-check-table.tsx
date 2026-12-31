@@ -17,6 +17,7 @@ import type { UserSearch } from './format';
 import { pickAllUsers } from './pick-actions';
 import { UserNotifyDialog } from './user-notify-dialog';
 import { NO_PICKS, picksState, togglePick, type UserPicks } from './user-picks';
+import { TableBox } from '../table-box';
 
 export type UserTableRow = {
   /** 고객이면 customers.id, 원장님이면 owners.id */
@@ -96,7 +97,7 @@ export function UserCheckTable({
           }}
         />
       </CheckedBar>
-      <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+      <TableBox>
         <table className={cn('w-full text-sm', minWidth)}>
           <thead className="text-left text-muted-foreground">
             <tr className="border-b">
@@ -142,7 +143,7 @@ export function UserCheckTable({
             })}
           </SelectableRows>
         </table>
-      </div>
+      </TableBox>
     </div>
   );
 }

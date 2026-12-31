@@ -36,6 +36,7 @@ import {
   type StuckOrderRow,
   stuckSince,
 } from './queries';
+import { NAME_CELL, PERSON_CELL, TableBox } from '../table-box';
 
 export const metadata: Metadata = { title: '결제·환불 확인' };
 
@@ -178,9 +179,9 @@ function Section({
 
 function TableFrame({ minWidth, children }: { minWidth: string; children: React.ReactNode }) {
   return (
-    <div className="relative overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+    <TableBox>
       <table className={cn('w-full text-sm', minWidth)}>{children}</table>
-    </div>
+    </TableBox>
   );
 }
 
@@ -212,12 +213,12 @@ function StuckOrdersTable({ rows }: { rows: StuckOrderRow[] }) {
                 {failure ? <span className="block text-xs text-destructive">{failure}</span> : null}
               </td>
               <td className={cn(CELL, 'font-mono text-xs break-all')}>{row.paymentId}</td>
-              <td className={CELL}>
+              <td className={cn(CELL, PERSON_CELL)}>
                 <Link href={`/admin/users/customers/${row.customerId}`} className="hover:underline">
-                  <span className="whitespace-nowrap">{row.customerName}</span>
+                  {row.customerName}
                 </Link>
               </td>
-              <td className={CELL}>
+              <td className={cn(CELL, NAME_CELL)}>
                 <Link href={`/admin/shops/${row.shopId}`} className="hover:underline">
                   {row.shopName}
                 </Link>
@@ -268,8 +269,8 @@ function StuckCancelsTable({ rows }: { rows: StuckCancelRow[] }) {
               </Link>
             </td>
             <td className={cn(CELL, 'whitespace-nowrap')}>{labelRefundReason(row.reason)}</td>
-            <td className={CELL}>
-              <span className="whitespace-nowrap">{row.customerName}</span>
+            <td className={cn(CELL, NAME_CELL)}>
+              {row.customerName}
               <span className="block text-xs text-muted-foreground">{row.shopName}</span>
             </td>
             <td className={cn(CELL, 'font-mono text-xs break-all')}>{row.paymentId}</td>
@@ -323,8 +324,8 @@ function RefundReviewsTable({ rows }: { rows: RefundReviewRow[] }) {
               )}
             </td>
             <td className={cn(CELL, 'whitespace-nowrap')}>{labelRefundReason(row.reason)}</td>
-            <td className={CELL}>
-              <span className="whitespace-nowrap">{row.customerName}</span>
+            <td className={cn(CELL, NAME_CELL)}>
+              {row.customerName}
               <span className="block text-xs text-muted-foreground">{row.shopName}</span>
             </td>
             <td className={cn(CELL, 'font-mono text-xs break-all')}>{row.paymentId}</td>
