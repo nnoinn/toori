@@ -1,10 +1,11 @@
 // 내 노쇼 기록 조회 (C-105). 내 정보에서만 쓰는 서버 코드라 화면 폴더에 둔다.
 // 원장님이 노쇼로 처리한 내 예약(visit_result = 'no_show', S-405)만 센다. 본인 것만 본다(X-102).
+// 노쇼로 처리한 뒤 운영자가 원장님 사정 취소로 바꾼 예약(A-104)은 노쇼 기록이 남아 있어도 세지 않는다(#1244).
 // DB를 받아서 테스트(withRollback)에서도 같은 조회를 쓸 수 있게 했다.
 
 import 'server-only';
 
-import { and, count, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq, ne } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { reservations, shops, slots } from '@/db/schema';
@@ -27,6 +28,7 @@ export async function selectMyNoShows(db: DbReader, customerId: string): Promise
   const mine = and(
     eq(reservations.customerId, customerId),
     eq(reservations.visitResult, 'no_show'),
+    ne(reservations.status, 'cancelled'),
   );
 
   const [{ total }] = await db.select({ total: count() }).from(reservations).where(mine);

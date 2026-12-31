@@ -51,6 +51,31 @@ describeDb('내 노쇼 기록', () => {
     });
   });
 
+  it('노쇼로 처리한 뒤 원장님 사정 취소로 바뀐 예약(A-104, #1244)은 세지 않고, 가장 늦어도 최근 노쇼로 돌려주지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const me = await createTestCustomer(tx);
+      const { reservation: noShow } = await createTestReservation(
+        tx,
+        shop,
+        me.customerId,
+        '09:00',
+        '10:00',
+        'completed',
+        { visitResult: 'no_show' },
+      );
+      await createTestReservation(tx, shop, me.customerId, '13:00', '14:00', 'cancelled', {
+        visitResult: 'no_show',
+        cancelledAt: new Date('2026-11-02T10:00:00+09:00'),
+        cancelActor: 'owner_fault',
+      });
+
+      const history = await selectMyNoShows(tx, me.customerId);
+      expect(history.count).toBe(1);
+      expect(history.latest?.reservationId).toBe(noShow.id);
+    });
+  });
+
   it('노쇼가 없으면 0회, 최근 노쇼 없음', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });

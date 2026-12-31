@@ -350,6 +350,47 @@ describeDb('내 예약 조회', () => {
     });
   });
 
+  it('노쇼로 처리한 뒤 원장님 사정 취소로 바뀐 예약(A-104, #1244)은 목록·상세에서 노쇼가 아니고, 노쇼로 끝난 예약은 노쇼다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const me = await createTestCustomer(tx);
+      const { reservation: changed } = await createTestReservation(
+        tx,
+        shop,
+        me.customerId,
+        '09:00',
+        '10:00',
+        'cancelled',
+        {
+          visitResult: 'no_show',
+          cancelledAt: new Date('2026-11-02T10:00:00+09:00'),
+          cancelActor: 'owner_fault',
+        },
+      );
+      const { reservation: noShow } = await createTestReservation(
+        tx,
+        shop,
+        me.customerId,
+        '11:00',
+        '12:00',
+        'completed',
+        { visitResult: 'no_show' },
+      );
+
+      const inList = async (tab: 'cancelled' | 'completed') =>
+        (await selectMyReservations(tx, me.customerId, tab, NOW)).map((item) => [
+          item.reservationId,
+          item.noShow,
+        ]);
+      expect(await inList('cancelled')).toEqual([[changed.id, false]]);
+      expect(await inList('completed')).toEqual([[noShow.id, true]]);
+
+      const detail = (id: string) => selectMyReservationDetail(tx, me.customerId, id);
+      expect(await detail(changed.id)).toMatchObject({ status: 'cancelled', noShow: false });
+      expect(await detail(noShow.id)).toMatchObject({ status: 'completed', noShow: true });
+    });
+  });
+
   it('고른 옵션(S-111 ②): 목록·상세에 주문에 복사한 옵션, 상세에 방문 때 뺀 옵션과 하지 않은 옵션 환불', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });

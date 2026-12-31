@@ -45,6 +45,7 @@ export type MyReservationItem = {
   startAt: string;
   /** 실제 결제액 */
   amount: number;
+  /** 노쇼로 끝난 예약(endedAsNoShow). 무효가 됐는지는 화면이 따로 본다(showsNoShow) */
   noShow: boolean;
   /** 운영자가 무효로 처리한 예약(A-108). 탭은 상태대로이고 "무효" 이름표를 붙인다(#528) */
   voided: boolean;
@@ -106,6 +107,14 @@ export type MyReservationDetail = MyReservationItem & {
 
 const iso = (date: Date | null) => (date ? date.toISOString() : null);
 
+/**
+ * 노쇼로 끝난 예약인지. 노쇼로 처리한 뒤 원장님 사정이 확인되면 운영자가 예약을 원장님 사정 취소로 바꾸는데(A-104),
+ * 노쇼 기록은 지우지 않는다. 손님은 전액을 돌려받으므로, 취소된 예약은 그 기록이 남아 있어도 노쇼로 보지 않는다(#1244)
+ */
+function endedAsNoShow(row: { status: string; visitResult: string | null }): boolean {
+  return row.visitResult === 'no_show' && row.status !== 'cancelled';
+}
+
 /** 그 고객의 한 탭 예약. 예정은 가까운 순, 이용 완료는 최근 이용 순, 취소는 최근 취소 순. now는 합의 후 취소 요청 답 기한 기준 */
 export async function selectMyReservations(
   db: DbReader,
@@ -159,7 +168,7 @@ export async function selectMyReservations(
     endAt: row.endAt.toISOString(),
     amount: row.amount,
     extraOptions: row.extraOptions,
-    noShow: row.visitResult === 'no_show',
+    noShow: endedAsNoShow(row),
     voided: row.voidedAt !== null,
     cancelledAt: iso(row.cancelledAt),
     agreedCancelPending: hasPendingAgreedCancel(
@@ -244,7 +253,7 @@ export async function selectMyReservationDetail(
     designerName: row.designerName,
     startAt: row.startAt.toISOString(),
     amount: row.amount,
-    noShow: row.visitResult === 'no_show',
+    noShow: endedAsNoShow(row),
     voided: row.voidedAt !== null,
     cancelledAt: iso(row.cancelledAt),
     shop: {
