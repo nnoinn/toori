@@ -23,17 +23,18 @@ import { ADVANCE_LISTING_DAYS, type DiscountRate, PUBLISH_WINDOW_HOURS } from '@
 import type { LastWindowSettings } from '@/server/slot-windows/types';
 
 import { RESULT_UNKNOWN_MESSAGE } from '../already-posted';
-import { weekdayOfKey } from '../calendar-days';
 import type { DesignerPick } from '../designer-filter';
 import { useFreshAfterLeave } from '../fresh-after-leave';
 import { CHOSEN_MENU_GONE_MESSAGE, chosenMenusGone, needsFreshMenus } from '../menu-gone';
 import { seenMenu } from '../seen-menu';
 import { dateKeyLabel, SlotDateCalendar } from '../slot-date-calendar';
 import type { SlotMenuOption } from '../slot-form';
+import type { BusyItemData } from '../slot-form-data';
 import { canOpenStep, StepNav } from '../slot-form-steps';
-import { groupByKstDate, startCandidates } from '../slot-time';
+import { groupByKstDate, hoursEnteredOn, NO_HOURS_DAY_NOTE, startCandidates } from '../slot-time';
 import { STEP_ACTION_BAR_SCROLL, StepActionBar } from '../step-action-bar';
 import { createWindows } from './actions';
+import { takenRanges } from './window-busy';
 import {
   CHOSEN_OUTSIDE_HOURS_MESSAGE,
   chosenOutsideHours,
@@ -69,8 +70,8 @@ type WindowFormProps = {
   menus: SlotMenuOption[];
   /** 디자이너 계정인지(S-415). 자기 메뉴뿐이라 디자이너 고르기를 두지 않는다 */
   ownOnly: boolean;
-  /** 같은 샵의 이미 올린 매물·시간대 시간(ISO). 그 칸은 잠근다 */
-  busy: { start: string; end: string }[];
+  /** 같은 샵의 이미 올린 매물·시간대(시각은 ISO). ①에서 잠글 칸과 ②에서 막을 서비스를 정한다(window-busy.ts) */
+  busy: BusyItemData[];
   /** 그 샵이 마지막으로 올린 시간대의 서비스·할인율. 올린 적 없으면 null */
   lastSettings: LastWindowSettings | null;
 };
@@ -97,10 +98,11 @@ function WindowFormBody({
 }) {
   const refresh = useRefresh();
   const now = useMemo(() => new Date(nowIso), [nowIso]);
-  const busyRanges = useMemo(
-    () => busy.map((range) => ({ start: new Date(range.start), end: new Date(range.end) })),
+  const busyItems = useMemo(
+    () => busy.map((item) => ({ ...item, start: new Date(item.start), end: new Date(item.end) })),
     [busy],
   );
+  const taken = useMemo(() => takenRanges(menus, busyItems), [menus, busyItems]);
   const days = useMemo(() => groupByKstDate(startCandidates(now)), [now]);
   const [prefill] = useState(() => prefillFromLast(lastSettings, menus));
 
@@ -120,12 +122,12 @@ function WindowFormBody({
   const [pending, startTransition] = useTransition();
 
   const cells = useMemo(
-    () => (dateKey ? dayCells(dateKey, businessHours, now, busyRanges) : []),
-    [dateKey, businessHours, now, busyRanges],
+    () => (dateKey ? dayCells(dateKey, businessHours, now, taken) : []),
+    [dateKey, businessHours, now, taken],
   );
   const ranges = useMemo(() => selectedRanges(cells, selected), [cells, selected]);
   const summary = rangesSummary(ranges, dateKey);
-  const menuIds = fittingMenuIds(menus, chosen, ranges);
+  const menuIds = fittingMenuIds(menus, chosen, ranges, busyItems);
   const chosenMenus = menus.filter((item) => menuIds.includes(item.id));
   const input = windowDraftInput(ranges, menuIds, rates, newCustomerOnly);
 
@@ -142,7 +144,7 @@ function WindowFormBody({
       setStep(2);
       setMessage(CHOSEN_MENU_GONE_MESSAGE);
     } else if (step > 2 && menuIds.length === 0) {
-      // 남은 서비스가 고른 시간에 들어가지 않는다(소요 시간이 늘었다). ②에 이유가 보인다
+      // 남은 서비스가 고른 시간에 들어가지 않거나(소요 시간이 늘었다) 시간대와 겹친다. ②에 이유가 보인다
       setStep(2);
     }
   }
@@ -257,6 +259,7 @@ function WindowFormBody({
           menus={menus}
           ownOnly={ownOnly}
           ranges={ranges}
+          busy={busyItems}
           dateKey={dateKey}
           chosenIds={menuIds}
           prefilled={prefilled}
@@ -355,9 +358,6 @@ function TimeCard({
   onChangeSelected: (next: ReadonlySet<number>) => void;
 }) {
   const spans = dateKey ? daySpans(dateKey, businessHours) : [];
-  // 그 요일 영업시간을 입력했는지(안 했으면 하루 전체를 보여준다)
-  const hoursEntered =
-    dateKey !== '' && businessHours.some((item) => item.weekday === weekdayOfKey(dateKey));
   const noOpenCell = cells.every((cell) => cell.lock !== null);
 
   return (
@@ -383,9 +383,9 @@ function TimeCard({
             <div className="flex flex-col gap-1">
               <h3 className="text-sm font-semibold">{dateKeyLabel(dateKey)} 시간대</h3>
               <p className="text-xs text-muted-foreground">
-                {hoursEntered
+                {hoursEnteredOn(dateKey, businessHours)
                   ? `매장 설정의 영업시간(${spans.map(spanLabel).join(', ') || '쉬는 날'}) 안에서 골라요.`
-                  : '영업시간을 입력하지 않은 요일이라 하루 전체를 보여줘요. 매장 설정에서 영업시간을 넣으면 그 시간만 보여요.'}
+                  : NO_HOURS_DAY_NOTE}
               </p>
             </div>
 
@@ -425,8 +425,8 @@ function TimeCard({
                 <p className="text-xs text-muted-foreground">
                   여러 번 끌어서 점심시간 같은 칸은 빼고 올릴 수 있어요. 켜진 칸을 끌면 꺼져요.
                   이어진 칸 묶음마다 시간대 하나로 올라가고, 고객 예약은 묶음을 넘지 못해요. 회색
-                  칸은 지난 시각이거나 이미 올린 매물·시간대와 겹쳐서 고를 수 없어요. 키보드는
-                  화살표로 옮기고 Space로 켜고 꺼요(Shift를 누르면 범위).
+                  칸은 지난 시각이거나 이미 시간대나 예약이 있어서 고를 수 없어요. 키보드는 화살표로
+                  옮기고 Space로 켜고 꺼요(Shift를 누르면 범위).
                 </p>
               </>
             )}

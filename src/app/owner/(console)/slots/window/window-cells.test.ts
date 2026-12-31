@@ -259,7 +259,7 @@ describe('시간표 모양: 덩어리·막대 (11/22, 둥근 카드와 막대)',
     ).toEqual([
       { kind: 'locked', from: 0, cells: 1, label: '지난 시각' },
       { kind: 'selected', from: 1, cells: 2, label: '10:30~11:30' },
-      { kind: 'locked', from: 4, cells: 2, label: '이미 올린 매물' },
+      { kind: 'locked', from: 4, cells: 2, label: '시간대·예약 있음' },
       { kind: 'selected', from: 6, cells: 1, label: '13:00~13:30' },
     ]);
     expect(segmentBars(cells, new Set(), { first: 1, last: 3 })).toEqual([]);
@@ -294,9 +294,9 @@ describe('시간표 모양: 덩어리·막대 (11/22, 둥근 카드와 막대)',
     ];
     const day = dayCells('2026-11-13', hours, now, busy);
     expect(segmentBars(day, picked(day, [46]), { first: 24, last: 47 }, '2026-11-13')).toEqual([
-      { kind: 'locked', from: 0, cells: 2, label: '이미 올린 매물' },
+      { kind: 'locked', from: 0, cells: 2, label: '시간대·예약 있음' },
       { kind: 'selected', from: 22, cells: 1, label: '23:00~23:30' },
-      { kind: 'locked', from: 23, cells: 1, label: '이미 올린 매물' },
+      { kind: 'locked', from: 23, cells: 1, label: '시간대·예약 있음' },
     ]);
   });
 });

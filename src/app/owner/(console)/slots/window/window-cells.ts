@@ -3,7 +3,7 @@
 // 드래그로 켠 칸의 이어진 묶음을 시간대 하나로 본다(예: 10:00~12:00, 13:00~18:00 → 시간대 두 개).
 // 새벽까지 여는 샵(11/11 nnoinn)은 그 날 아래에 다음 날 새벽 칸이 이어지고(18:00 ~ 02:00(익일)을 시간대 하나로 올릴 수 있다),
 // 맨 위에는 전날 영업이 이어진 새벽 칸이 온다(그 날짜의 매물이다).
-// 지난 시각, 시작까지 20분이 안 남은 시각(#931), 14일 밖, 이미 올린 매물·시간대와 겹치는 칸은 잠그고 켜지 않는다.
+// 지난 시각, 시작까지 20분이 안 남은 시각(#931), 14일 밖, 시간대나 예약이 있어 올릴 수 있는 서비스가 없는 칸은 잠그고 켜지 않는다.
 // 서버(createSlotWindows)가 저장할 때 다시 확인한다.
 // 다음 날 시각은 "02:00(익일)"처럼 쓴다. "24:00"·"다음 날 02:00"은 쓰지 않는다(11/13 nnoinn, 공통 함수 formatEndTime·withNextDayMark).
 
@@ -32,7 +32,7 @@ export const CELL_LOCK_LABELS: Record<CellLock, string> = {
   // 시작까지 20분이 안 남아 손님이 예약할 수 없는 칸(#931). 아직 지나지 않아서 '지난 시각'과 나눈다
   soon: '곧 시작',
   tooFar: `${ADVANCE_LISTING_DAYS}일 밖`,
-  busy: '이미 올린 매물',
+  busy: '시간대·예약 있음',
 };
 
 /** 시간표 한 칸(30분). nextDay는 고른 날의 다음 날 새벽 칸(그 날 영업이 자정을 넘겨 이어진 칸) */
@@ -64,7 +64,7 @@ export function spanLabel(span: OpenSpan): string {
   return `${minutesLabel(span.start)}~${minutesLabel(span.end)}`;
 }
 
-/** 그 날의 시간표 칸. 지금(서버 시각)과 이미 올린 시간(busy)으로 잠글 칸을 정한다 */
+/** 그 날의 시간표 칸. 지금(서버 시각)과 올릴 수 있는 서비스가 없는 시간(busy, takenRanges)으로 잠글 칸을 정한다 */
 export function dayCells(
   dateKey: string,
   hours: BusinessHours,

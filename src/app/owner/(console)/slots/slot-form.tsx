@@ -1,6 +1,6 @@
 'use client';
 
-// 매물 3탭 등록 ① 서비스 ② 시간 (O4) ③ 할인율·확인 (O5). 고를 수 없는 시각(지난 시각·14일 밖·겹침)은 화면에서 막고,
+// 매물 3탭 등록 ① 서비스 ② 시간 (O4) ③ 할인율·확인 (O5). 고를 수 없는 시각(지난 시각·14일 밖·예약이 있는 시간)은 화면에서 막고,
 // [다음]을 누르면 서버가 다시 확인한다. [등록하기]를 누르면 서버가 ①②③을 다시 검증하고 저장한다.
 // 매물 수정(O10, S-206)도 이 화면을 쓴다(edit). 지금 값을 채워서 열고(서버 확인이 되면 ③부터, #23 B2),
 // 고치는 매물 자신은 겹침으로 보지 않는다. 화면을 연 사이 다른 사람이 고쳤으면 저장하지 않고 [새로 보기]로 지금 값을 다시 채운다(SLOT-19).
@@ -43,6 +43,7 @@ import {
   type StepNumber,
   TimeStep,
 } from './slot-form-steps';
+import type { BusyItemData } from './slot-form-data';
 import { SlotPresetPicker } from './slot-preset-picker';
 import type { SlotPreset } from './slot-presets';
 import { seenMenu } from './seen-menu';
@@ -105,7 +106,7 @@ type SlotFormProps = {
   /** 디자이너 계정인지(S-415). 자기 메뉴뿐이라 디자이너 고르기를 두지 않는다 */
   ownOnly: boolean;
   /** 같은 샵의 게시예정·게시중·예약됨 매물 시간(ISO). 수정이면 고치는 매물은 뺀다 */
-  busy: { start: string; end: string }[];
+  busy: BusyItemData[];
   /** 손님 카드 미리보기에 쓸 샵 이름·업종·대표 사진(#839 ①) */
   previewShop: SlotPreviewShop;
   edit?: SlotEditTarget;
@@ -165,7 +166,7 @@ function SlotFormBody({
   const refresh = useRefresh();
   const now = useMemo(() => new Date(nowIso), [nowIso]);
   const busyRanges = useMemo(
-    () => busy.map((range) => ({ start: new Date(range.start), end: new Date(range.end) })),
+    () => busy.map((item) => ({ ...item, start: new Date(item.start), end: new Date(item.end) })),
     [busy],
   );
   const startWindow = edit?.startWindow ?? 'advance';

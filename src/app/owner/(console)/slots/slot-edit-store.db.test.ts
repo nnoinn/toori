@@ -300,12 +300,15 @@ describeDb('매물 수정 (실제 DB)', () => {
     });
   });
 
-  it('다른 매물과 겹치거나 등록 검증(14일·할인율)에 걸리면 고치지 않는다', async () => {
+  it('예약과 겹치거나 등록 검증(14일·할인율)에 걸리면 고치지 않는다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
       const [slot] = await tx
         .insert(slots)
-        .values([testSlot(shop, '10:00', '11:00'), testSlot(shop, '12:00', '13:00')])
+        .values([
+          testSlot(shop, '10:00', '11:00'),
+          testSlot(shop, '12:00', '13:00', { status: 'reserved' }),
+        ])
         .returning();
       const update = (startAt: string, discountRate: unknown = 20) =>
         updateSlotInDb(
