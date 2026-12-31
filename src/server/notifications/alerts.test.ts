@@ -92,6 +92,7 @@ const {
   sendOptionRefundUnanswered,
   visitRecordedByAdminBody,
   voidedCustomerBody,
+  sendOwnerFaultCancelled,
 } = await import('./alerts');
 
 /** 어떤 조인이든 where에서 state.row를 돌려주는 가짜 */
@@ -710,6 +711,11 @@ describe('원장님 귀책 취소 (#419, 11/15 nnoinn 문구)', () => {
         url: '/reservations/r-2',
       }),
     ]);
+    // 샵에서 한 기록이 없어도(운영자가 한 취소) 실패하지 않는다. 실패하면 빠진 알림 작업이 실패로 센다
+    await expect(
+      sendOwnerFaultCancelled(db, 'r-3', { couponReturned: false }),
+    ).resolves.toBeUndefined();
+    expect(state.targets).toEqual([]);
   });
 
   it('예약이 없으면 보내지 않는다', async () => {
