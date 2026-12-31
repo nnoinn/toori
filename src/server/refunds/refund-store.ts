@@ -51,6 +51,11 @@ export type CancelTarget = {
   paymentId: string;
   /** 실제 결제액(orders.amount) */
   paidAmount: number;
+  /**
+   * 이미 돌려준 금액(이 주문의 끝난 환불 합계). 방문 처리 때 뺀 옵션이나 신청한 옵션(S-111)을 돌려준 예약을 시작한 뒤에
+   * 원장님 사정 취소로 바꿀 때만 0보다 크다(A-104). 시작 전에 하는 취소는 앞선 환불이 없다
+   */
+  refundedAmount: number;
   startAt: Date;
 };
 
@@ -83,6 +88,19 @@ export type RefundTarget = CancelTarget & {
 
 /** 진행 중으로 남은 취소 하나 */
 export type CancelRequest = CancelTarget & RequestedCancel;
+
+/** 이 주문의 끝난 환불 합계. orders를 조인한 쿼리에서 쓴다 */
+const refundedAmount = sql<number>`coalesce((select sum(r.refund_amount) from ${refunds} r where r.order_id = ${orders.id} and r.status = 'done'), 0)::int`;
+
+/**
+ * 취소로 바꿀 수 있는 예약 상태. 고객 취소·합의 후 취소는 방문·노쇼 처리 전(예정)만이다.
+ * 원장님 사정 취소는 이의제기로 시작한 뒤에 확인되면 방문·노쇼로 처리된 예약(이용 완료)도 바꾼다(A-104). 방문·노쇼 기록은 남긴다
+ */
+const CANCELLABLE_STATUSES: Record<CancelRefundReason, readonly ReservationStatus[]> = {
+  customer_cancel: ['confirmed'],
+  agreed_cancel: ['confirmed'],
+  owner_fault: ['confirmed', 'completed'],
+};
 
 /** 이 고객의 예약만. 없거나 남의 예약이면 null */
 export async function readRefundTarget(
@@ -130,6 +148,7 @@ async function readTargetWhere(db: DbReader, where: SQL | undefined): Promise<Re
       paymentId: orders.paymentId,
       status: reservations.status,
       paidAmount: orders.amount,
+      refundedAmount,
       salePrice: orders.salePrice,
       optionsAmount: orders.optionsAmount,
       couponAmount: orders.couponAmount,
@@ -199,7 +218,12 @@ async function readTargetWhere(db: DbReader, where: SQL | undefined): Promise<Re
  */
 export async function requestCancelRefund(
   db: DbWriter,
-  input: { reservationId: string; orderId: string } & RequestedCancel,
+  input: {
+    reservationId: string;
+    orderId: string;
+    /** 운영자가 시작한 취소면 그 운영자 */
+    processedBy?: string;
+  } & RequestedCancel,
 ): Promise<boolean> {
   const inserted = await db
     .insert(refunds)
@@ -212,6 +236,7 @@ export async function requestCancelRefund(
       penaltyRate: input.penaltyRate,
       refundAmount: input.refundAmount,
       penaltyAmount: input.penaltyAmount,
+      processedBy: input.processedBy,
       createdAt: input.requestedAt,
     })
     // 대상을 정하지 않아서 refunds_cancel_unique와 refunds_requested_unique 어느 쪽에 걸려도 넣지 않는다
@@ -241,7 +266,7 @@ export async function clearRequestedCancel(
 /**
  * 환불이 끝난 취소(고객 취소·합의 후 취소·원장님 귀책 취소)를 기록한다. 트랜잭션 안에서 부른다. 취소한 쪽은 고객 취소 customer,
  * 합의 후 취소 agreed, 원장님 귀책 취소 owner_fault. 원장님 귀책 취소의 쿠폰·패널티는 owner-fault-store가 같은 트랜잭션에서 남긴다.
- * 예약이 아직 '예정'일 때만 바꿔서, 동시에 두 번 불러도 환불 기록은 한 줄이다. 먼저 기록한 요청이 있으면 false.
+ * 예약이 아직 취소되지 않았을 때만(CANCELLABLE_STATUSES) 바꿔서, 동시에 두 번 불러도 환불 기록은 한 줄이다. 먼저 기록한 요청이 있으면 false.
  * 진행 중 기록이 그 사이 지워졌어도 돈은 이미 돌아갔으므로 새로 넣는다.
  * 쓴 쿠폰은 돌려주지 않는다(C-407). 원장님 알림(W16)과 정산 내역(W15)은 여기서 만들지 않는다
  */
@@ -275,7 +300,12 @@ export async function finishCancelRecord(
       cancelActor: CANCEL_ACTOR_OF[input.reason],
       hoursBeforeStartAtCancel: input.hoursBeforeStart,
     })
-    .where(and(eq(reservations.id, input.reservationId), eq(reservations.status, 'confirmed')))
+    .where(
+      and(
+        eq(reservations.id, input.reservationId),
+        inArray(reservations.status, CANCELLABLE_STATUSES[input.reason]),
+      ),
+    )
     .returning({ id: reservations.id });
   if (!cancelled) return false;
 
@@ -407,6 +437,7 @@ export async function readStaleCancels(
       slotId: reservations.slotId,
       paymentId: orders.paymentId,
       paidAmount: orders.amount,
+      refundedAmount,
       startAt: slots.startAt,
       reason: refunds.reason,
       band: refunds.band,

@@ -638,7 +638,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | cancelled_at | timestamptz, null | |
 | cancel_actor | text, null | `customer`(고객 취소) / `owner_fault`(원장님 귀책) / `system`(자동) / `admin`(운영자) / `agreed`(합의 후 취소, X-208) |
 | cancel_reason | text, null | |
-| hours_before_start_at_cancel | numeric, null | 취소할 때 시작까지 남은 시간. 원장님 귀책 취소 제재 기준을 정할 데이터 |
+| hours_before_start_at_cancel | numeric, null | 취소할 때 시작까지 남은 시간. 이의제기로 시작한 뒤에 바꾼 원장님 사정 취소(A-104)는 음수다. 원장님 귀책 취소 제재 기준을 정할 데이터 |
 | voided_at | timestamptz, null | 운영자가 예약을 무효로 한 시각(A-108, #423). 비어 있으면 무효 아님. 화면은 "무효"로 보여 주고 정산은 기준 금액 0으로 뺀다. 돌려줄 돈이 없어도(이미 다 돌려줬거나 쿠폰으로 0원 결제) 무효 기록은 이 칸으로 남는다. 예정 예약을 무효로 하면 `status`는 `cancelled`, `cancel_actor`는 `admin`이고, 이용 완료 예약은 상태와 방문 기록을 그대로 둔다 |
 | same_time_reopened_at | timestamptz, null | 같은 시간 예약으로 같이 마감된 매물을 다시 연 시각(S-110, #615, 11/29, 0026). 손님 취소면 취소할 때 저절로 채운다. 원장님 사정 취소(운영자가 대신 처리한 것 포함)면 원장님이 [다시 열기]를 누를 때 채우고, 빈 동안(시작 전까지)은 같이 마감된 매물을 열지 않고 시간대의 그 시간도 그 디자이너에게 막힌 시간으로 본다. 다시 열 것이 없었어도 채운다 |
 | rating_prompt_shown_at | timestamptz, null | 끝날 즈음 별점 모달을 띄운 시각(C-508, #720, 0031). 예약마다 한 번만 띄운다(기기가 바뀌어도). 비면 아직 띄우지 않음 |

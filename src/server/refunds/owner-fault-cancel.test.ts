@@ -56,6 +56,7 @@ const TARGET: RefundTarget = {
   paymentId: 'toori-1',
   status: 'confirmed',
   paidAmount: 42_000,
+  refundedAmount: 0,
   bookingAmount: 45_000,
   couponAmount: 3_000,
   startAt: START,

@@ -39,6 +39,7 @@ import { INQUIRY_CATEGORY_LABELS } from '@/server/inquiries/rules';
 import { readReleasedKeptSlots } from '@/server/slot-windows/store';
 
 import { BOOKING_EVENTS, bookingAlertKey } from './booking-alert-keys';
+import { isChangedToOwnerFault } from './dispute-cancel-store';
 import { readCancellingManager } from './manager-cancel-store';
 import { notify } from './notify';
 import { notifyShop } from './notify-shop';
@@ -212,6 +213,7 @@ export function notifyReservationCancelled(
 /**
  * 원장님 귀책 취소가 끝났을 때 손님에게(X-207, S-409, #419, 11/15 nnoinn 문구). 결제한 금액 전부와 보상 쿠폰, 쓴 쿠폰을 돌려줬으면 그것도 알린다.
  * 원장님 사정이라 원장님에게 재등록 안내(S-400)는 보내지 않는다. 매니저가 했으면 그 사람을 뺀 샵에도 알린다(MEMBER-23).
+ * 이의제기로 시작한 뒤에 바뀐 취소면(A-104) 손님 문구는 같고 샵에도 알린다.
  * 여러 번 불러도 예약마다 한 번만 간다
  */
 export async function sendOwnerFaultCancelled(
@@ -236,7 +238,24 @@ export async function sendOwnerFaultCancelled(
       url: `/reservations/${reservationId}`,
     }),
     notifyCancelledByManager(db, alert, reservationId),
+    notifyCancelledByDispute(db, alert, reservationId),
   ]);
+}
+
+/**
+ * 운영자가 이의제기를 확인해 원장님 사정 취소로 바꿨을 때 샵에(A-104). 원장님이 누른 것이 아니라서 예약이 바뀐 것과 패널티를 알린다.
+ * 패널티는 원장님에게만 적는다
+ */
+async function notifyCancelledByDispute(db: Db, alert: ReservationAlert, reservationId: string) {
+  if (!(await isChangedToOwnerFault(db, reservationId))) return;
+  const event = BOOKING_EVENTS.ownerFaultCancelledByDispute;
+  await notifyShop(db, slotTarget(alert), {
+    event,
+    dedupeKey: bookingAlertKey(event, 'owner', reservationId),
+    title: '이의제기를 확인해 원장님 사정 취소로 바꿨어요',
+    ...ownerFaultShopBody(alert),
+    url: `/owner/reservations/${reservationId}`,
+  });
 }
 
 /** 매니저가 원장님 사정으로 취소했을 때 샵에(S-415, MEMBER-23). 패널티는 원장님에게만 적고, 취소한 매니저에게는 보내지 않는다 */

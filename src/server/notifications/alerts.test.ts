@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   windowDesignerIds: [] as string[],
   managerId: null as string | null,
   managerReads: [] as unknown[],
+  changedByDispute: false,
 }));
 
 vi.mock('next/server', () => ({
@@ -39,6 +40,9 @@ vi.mock('./shop-recipients', () => ({
   readWindowDesignerIds: async () => state.windowDesignerIds,
 }));
 // 매니저가 한 취소인지 찾는 것은 tests/flows/manager-cancel.db.test.ts가 실제 DB로 본다
+vi.mock('./dispute-cancel-store', () => ({
+  isChangedToOwnerFault: async () => state.changedByDispute,
+}));
 vi.mock('./manager-cancel-store', () => ({
   readCancellingManager: async (_db: unknown, input: unknown) => {
     state.managerReads.push(input);
@@ -113,6 +117,7 @@ beforeEach(() => {
   state.notifyError = null;
   state.managerId = null;
   state.managerReads = [];
+  state.changedByDispute = false;
   state.row = {
     customerUserId: 'customer-user',
     // 매물·예약 알림은 shopId·designerId로 받는 사람을 고르고, 원장님에게만 가는 알림(정산·심사·게시 멈춤·계정)은 이 값을 쓴다
@@ -655,6 +660,37 @@ describe('원장님 귀책 취소 (#419, 11/15 nnoinn 문구)', () => {
     };
     expect(state.notified).toEqual([
       expect.objectContaining({ userId: 'customer-user' }),
+      {
+        ...toShop,
+        userId: 'owner-user',
+        body: '커트 · 11/5(목) 15:00. 패널티 5,000원은 정산에서 빼요',
+      },
+      { ...toShop, userId: 'designer-user', body: '커트 · 11/5(목) 15:00' },
+    ]);
+  });
+
+  it('이의제기로 시작한 뒤에 바뀌었으면(A-104) 샵 모두에게 알린다. 손님 문구는 같고 패널티는 원장님에게만 적는다', async () => {
+    state.changedByDispute = true;
+    state.recipients = [
+      { userId: 'owner-user', isOwner: true },
+      { userId: 'designer-user', isOwner: false },
+    ];
+    notifyOwnerFaultCancelled(db, 'r-1', { couponReturned: false });
+    await runAfterTasks();
+    expect(state.targets).toEqual([{ shopId: 'shop-1', designerIds: ['designer-1'] }]);
+    const toShop = {
+      accountType: 'owner',
+      event: 'reservation.owner_fault_cancelled_by_dispute',
+      dedupeKey: 'reservation.owner_fault_cancelled_by_dispute:owner:r-1',
+      title: '이의제기를 확인해 원장님 사정 취소로 바꿨어요',
+      url: '/owner/reservations/r-1',
+    };
+    expect(state.notified).toEqual([
+      expect.objectContaining({
+        userId: 'customer-user',
+        title: '원장님 사정으로 예약이 취소됐어요',
+        body: '결제한 금액을 모두 돌려드리고 3,000원 쿠폰을 드렸어요',
+      }),
       {
         ...toShop,
         userId: 'owner-user',

@@ -102,7 +102,8 @@ export function toSettlementItemView(
       ...common,
       kind: 'owner_cancel',
       penaltyRate: null,
-      hoursBeforeStart: wholeHoursBefore(row.startAt, occurredAt),
+      // 이의제기로 시작한 뒤에 바꾼 취소(A-104)는 '몇 시간 전'이 없다
+      hoursBeforeStart: occurredAt < row.startAt ? wholeHoursBefore(row.startAt, occurredAt) : null,
       baseAmount: 0,
       platformFeeRate: 0,
       platformFee: 0,

@@ -316,6 +316,28 @@ describe('toSettlementItemView: 원장님 사정 취소', () => {
       payoutDate: null,
     });
   });
+
+  it('이의제기로 시작한 뒤에 바뀐 취소(A-104)는 몇 시간 전인지 적지 않는다. 방문·노쇼 기록이 있어도 원장님 사정 취소다', () => {
+    const options = { now: NOW, paymentFeeRate: DOC_PAYMENT_FEE_RATE };
+    const cancelledRowAt = (minutes: number, visitResult: 'visited' | 'no_show' | null) => {
+      const base = cancelledRow('owner_fault', null, { visitResult });
+      return {
+        ...base,
+        cancelledAt: new Date(base.startAt.getTime() + minutes * 60_000),
+      };
+    };
+    for (const visitResult of ['visited', 'no_show', null] as const) {
+      expect(toSettlementItemView(cancelledRowAt(24 * 60, visitResult), options)).toMatchObject({
+        kind: 'owner_cancel',
+        hoursBeforeStart: null,
+        baseAmount: 0,
+        payoutAmount: 0,
+      });
+    }
+    // 시작하는 순간부터 '몇 시간 전'이 없고, 바로 앞까지는 0시간 전이다
+    expect(toSettlementItemView(cancelledRowAt(0, null), options)?.hoursBeforeStart).toBeNull();
+    expect(toSettlementItemView(cancelledRowAt(-1, null), options)?.hoursBeforeStart).toBe(0);
+  });
 });
 
 describe('toSettlementItemView: 무효 (A-108, #423)', () => {
