@@ -34,7 +34,7 @@ import {
 } from '../slots/window/window-rates';
 import { RateChips } from '../slots/window/window-steps';
 import { windowRange } from './close-window-dialog';
-import type { DashboardWindow } from './dashboard';
+import { changedMeanwhile, type DashboardWindow } from './dashboard';
 
 export function EditWindowDialog({
   shopId,
@@ -135,6 +135,7 @@ function EditWindowForm({
       if (!result.ok) {
         setMessage(result.error.message);
         if (result.error.code === EDITED_BY_OTHER.code) onStale();
+        else if (changedMeanwhile(result.error.code)) await refresh();
         return;
       }
       onDone();
