@@ -1,4 +1,5 @@
 // 전체 점검으로 쉰 작업 따라잡기(A-117, OPS-22): 쉰 작업만, 한 번에 하나, 그 작업의 실행 기록으로 남기는지.
+// 주간 권유는 통째로 실패한 날에도 다시 돌리는지(NOTI-30), 성공하면 신호를 보내는지(OPS-45)도 본다.
 // 언제 돌릴지는 pause-rules.test.ts, 지난 실행 읽기는 run-history.db.test.ts가 본다.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,8 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // 월요일 낮. 세 작업 모두 돌릴 수 있는 때다
 const NOW = new Date('2026-12-21T14:00:00+09:00');
 const EARLIER = new Date('2026-12-21T13:00:00+09:00');
-const PAUSED = [{ startedAt: EARLIER, summary: { paused: true } }];
-const RAN = [{ startedAt: EARLIER, summary: { sent: 1 } }];
+const PAUSED = [{ startedAt: EARLIER, summary: { paused: true }, ok: true }];
+const RAN = [{ startedAt: EARLIER, summary: { sent: 1 }, ok: true }];
+const FAILED = [{ startedAt: EARLIER, summary: null, ok: false }];
 
 const state = vi.hoisted(() => ({
   now: null as Date | null,
@@ -16,6 +18,7 @@ const state = vi.hoisted(() => ({
   batch: vi.fn(),
   digest: vi.fn(),
   weekly: vi.fn(),
+  heartbeat: vi.fn(),
 }));
 
 vi.mock('./run-history', () => ({
@@ -28,6 +31,7 @@ vi.mock('./run-log', () => ({
     return run();
   },
 }));
+vi.mock('./heartbeat', () => ({ sendCronHeartbeat: state.heartbeat }));
 vi.mock('./slot-digest-job', () => ({ runSlotDigestJob: state.digest }));
 vi.mock('./settlement-batch-job', () => ({ runSettlementBatchJob: state.batch }));
 vi.mock('./weekly-suggest-job', () => ({ runWeeklySuggestJob: state.weekly }));
@@ -41,7 +45,7 @@ beforeEach(() => {
   state.now = NOW;
   state.runs = { 'settlement-batch': RAN, 'slot-digest': RAN, 'weekly-suggest': RAN };
   state.recorded = [];
-  for (const run of [state.batch, state.digest, state.weekly]) run.mockReset();
+  for (const run of [state.batch, state.digest, state.weekly, state.heartbeat]) run.mockReset();
 });
 
 afterEach(() => {
@@ -52,6 +56,7 @@ describe('catchUpPausedJob', () => {
   it('쉰 작업이 없으면 아무것도 하지 않는다', async () => {
     expect(await catchUpPausedJob(db, NOW, TIME)).toBeNull();
     expect(state.recorded).toEqual([]);
+    expect(state.heartbeat).not.toHaveBeenCalled();
   });
 
   it('정산 묶기를 처음 샵부터 돌리고 그 작업의 기록으로 남긴다', async () => {
@@ -118,6 +123,21 @@ describe('catchUpPausedJob', () => {
     expect(await catchUpPausedJob(db, NOW, TIME)).toBe('slot-digest');
   });
 
+  it('주간 권유가 오늘 통째로 실패했으면 처음부터 다시 돌리고, 성공하면 신호를 보낸다. 다른 작업은 다음 차례를 기다린다(NOTI-30)', async () => {
+    state.runs = { 'settlement-batch': FAILED, 'slot-digest': FAILED, 'weekly-suggest': RAN };
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBeNull();
+
+    state.runs['weekly-suggest'] = FAILED;
+    expect(await catchUpPausedJob(db, NOW, TIME)).toBe('weekly-suggest');
+    expect(state.weekly.mock.calls).toEqual([['db', NOW, TIME]]);
+    expect(state.recorded).toEqual([{ db: 'db', job: 'weekly-suggest', now: NOW }]);
+    // 신호는 작업을 한 뒤에 한 번 보낸다
+    expect(state.heartbeat.mock.calls).toEqual([['weekly-suggest']]);
+    expect(state.weekly.mock.invocationCallOrder[0]).toBeLessThan(
+      state.heartbeat.mock.invocationCallOrder[0],
+    );
+  });
+
   it('여러 작업이 쉬었으면 한 번에 하나만, 정산부터 한다', async () => {
     state.runs = { 'settlement-batch': PAUSED, 'slot-digest': PAUSED, 'weekly-suggest': PAUSED };
     expect(await catchUpPausedJob(db, NOW, TIME)).toBe('settlement-batch');
@@ -146,5 +166,7 @@ describe('catchUpPausedJob', () => {
     expect(logged).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(logged.mock.calls)).toContain('TypeError');
     expect(JSON.stringify(logged.mock.calls)).not.toContain('secret');
+    // 실패하면 신호를 보내지 않는다(OPS-45)
+    expect(state.heartbeat).not.toHaveBeenCalled();
   });
 });

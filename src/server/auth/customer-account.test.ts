@@ -66,6 +66,7 @@ vi.mock('@/server/accounts/withdrawal-restore-store', () => ({
   },
 }));
 vi.mock('./require', () => ({
+  AUTH_ERRORS: { NO_CUSTOMER_ACCOUNT: '약관 동의 후 이용할 수 있어요' },
   requireSessionUser: async () =>
     state.user ? ok(state.user) : fail('UNAUTHENTICATED', '로그인이 필요해요'),
   requireCustomer: async () => state.customerAuth,
@@ -466,6 +467,13 @@ describe('선택 동의 켜고 끄기·읽기', () => {
       'customer',
       'interest_alert',
       true,
+    );
+  });
+
+  it('저장하는 사이 탈퇴했으면 바꾸지 않고 NO_CUSTOMER_ACCOUNT(#1127)', async () => {
+    state.writeOptionalConsent.mockResolvedValue(null);
+    expect(await setOptionalConsent('interest_alert', true)).toEqual(
+      fail('NO_CUSTOMER_ACCOUNT', '약관 동의 후 이용할 수 있어요'),
     );
   });
 
