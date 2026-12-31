@@ -157,6 +157,15 @@ export function ownOpenSpan(dateKey: string, hours: BusinessHours): OpenSpan | n
   return entry && !('closed' in entry) ? entrySpan(entry) : null;
 }
 
+/** 영업시간을 입력하지 않은 요일의 안내. 막지 않고 하루 전체를 보여 준다. 한 시술과 시간대 화면이 같이 쓴다 */
+export const NO_HOURS_DAY_NOTE =
+  '영업시간을 입력하지 않은 요일이라 하루 전체를 보여줘요. 매장 설정에서 영업시간을 넣으면 그 시간만 보여요.';
+
+/** 그 날짜 요일의 영업시간을 입력했으면 true. 쉬는 날로 입력한 것도 입력한 것이다 */
+export function hoursEnteredOn(dateKey: string, hours: BusinessHours): boolean {
+  return hours.some((item) => item.weekday === weekdayOfKey(dateKey));
+}
+
 /** 이어지거나 겹치는 구간을 하나로 묶는다(시작 순서) */
 function mergeSpans(spans: OpenSpan[]): OpenSpan[] {
   const merged: OpenSpan[] = [];
