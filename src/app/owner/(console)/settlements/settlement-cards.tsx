@@ -12,7 +12,7 @@ import type { SettlementList } from '@/server/settlements/types';
 
 import type { PayoutAccountView } from '../settings/payout/payout-store';
 import {
-  formatDateKey,
+  nextPayoutText,
   periodLabel,
   UNKNOWN_FEE_NOTE,
   UNKNOWN_LABEL,
@@ -40,7 +40,7 @@ export function SettlementSummaryCards({
   );
 }
 
-/** 다음 지급: 날짜·건수·금액(패널티를 떼기 전)과 받는 계좌 */
+/** 다음 지급: 날짜(지났으면 "지급 준비 중")·건수·금액(패널티를 떼기 전)과 받는 계좌 */
 function NextPayoutCard({
   list,
   account,
@@ -57,7 +57,9 @@ function NextPayoutCard({
       <CardContent className="flex flex-col gap-2">
         {next ? (
           <>
-            <p className="text-2xl font-bold">{formatDateKey(next.date)}</p>
+            <p className="text-2xl font-bold">
+              {nextPayoutText(next.date, new Date(list.serverNow))}
+            </p>
             <p>
               {next.count}건 ·{' '}
               <span className="font-semibold">{wonOrUnknown(next.payoutAmount)}</span>
