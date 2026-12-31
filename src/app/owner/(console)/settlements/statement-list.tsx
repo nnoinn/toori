@@ -41,11 +41,12 @@ import {
 } from './settlement-format';
 import { Row, Section, SettlementItemList } from './settlement-rows';
 
-// 접힌 줄과 머리줄이 같은 폭을 써서 칸이 위아래로 맞는다
-const DATE_COLUMN = 'w-40 shrink-0';
-const AMOUNT_COLUMN = 'w-28 shrink-0 text-right';
-const PAYOUT_COLUMN = 'w-40 shrink-0 text-right';
-const STATUS_COLUMN = 'w-28 shrink-0 text-right';
+// 접힌 줄과 머리줄이 같은 폭을 써서 칸이 위아래로 맞는다.
+// 창이 1024보다 좁으면 칸을 줄이고 기준 금액을 숨긴다(펼치면 보인다). 그러지 않으면 상태가 줄 밖으로 잘린다(ERR-11)
+const DATE_COLUMN = 'w-32 shrink-0 lg:w-40';
+const AMOUNT_COLUMN = 'hidden w-28 shrink-0 text-right lg:block';
+const PAYOUT_COLUMN = 'w-28 shrink-0 text-right lg:w-40';
+const STATUS_COLUMN = 'w-20 shrink-0 text-right lg:w-28';
 const ROW_GAP = 'flex items-center gap-3 px-4';
 
 /** 정산서 목록. 지급일이 늦은 것부터(함수가 준 순서 그대로). openPayout은 펼친 장의 지급일 */

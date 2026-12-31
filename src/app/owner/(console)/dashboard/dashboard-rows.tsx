@@ -23,6 +23,7 @@ import { SelectableRow, SelectableRows } from '@/components/ui/selectable-rows';
 import { SlotBadges, type SlotBadgeKind } from '@/components/ui/slot-badge';
 import type { SlotStatus } from '@/features/slot-status/slot-status';
 import { formatEndTime, formatKst } from '@/lib/time';
+import { cn } from '@/lib/utils';
 import type { VisitResult } from '@/server/visits/types';
 
 import { VISIT_ACTIONS } from '../reservations/reservation-detail';
@@ -42,6 +43,12 @@ import {
   viewStatus,
   WINDOW_VIEW_STATUS,
 } from './dashboard';
+
+// 창이 1024보다 좁으면 칸을 줄이고 상태 글을 줄바꿈한다. 그러지 않으면 판매가와 게시 시각이 겹친다(ERR-11)
+const SLOT_ROW = 'flex items-center gap-3 px-4 py-3 lg:gap-4';
+const TIME_COLUMN = 'w-28 shrink-0 lg:w-36';
+const STATUS_COLUMN = 'flex max-w-28 flex-col items-end gap-1 text-right lg:max-w-none';
+const ACTION_COLUMN = 'flex w-28 shrink-0 justify-end gap-1 lg:w-36';
 
 /** 매물 한 줄: 시간, 메뉴·가격·배지, 상태와 덧붙임(게시 시각·예약번호·마감 사유·재등록함), 버튼 */
 export function SlotRow({
@@ -70,10 +77,10 @@ export function SlotRow({
       id={slot.id}
       href={detailHref}
       title={detailHref ? ROW_DETAIL_HINT : undefined}
-      className="flex items-center gap-4 px-4 py-3"
+      className={SLOT_ROW}
     >
       <DetailHint href={detailHref} />
-      <div className="w-36 shrink-0 text-sm">
+      <div className={cn(TIME_COLUMN, 'text-sm')}>
         <p className="font-semibold">{formatKst(new Date(slot.startAt))}</p>
         <p className="text-muted-foreground">~ {formatEndTime(slot.startAt, slot.endAt)}</p>
       </div>
@@ -87,7 +94,7 @@ export function SlotRow({
         />
         <SlotBadges kinds={badges} />
       </div>
-      <div className="flex flex-col items-end gap-1">
+      <div className={STATUS_COLUMN}>
         <StatusBadge status={status} />
         {/* 미리 올린 매물(S-205)은 언제 고객에게 보이기 시작하는지 */}
         {status === 'scheduled' ? (
@@ -116,7 +123,7 @@ export function SlotRow({
         {inWindow ? <span className="text-xs text-muted-foreground">시간대 예약</span> : null}
       </div>
       {/* 버튼이 없는 줄도 같은 폭을 비워 상태 배지 줄을 맞춘다. 판매 전 매물은 [수정]·[마감] 두 개라 폭을 넉넉히 */}
-      <div className="flex w-36 shrink-0 justify-end gap-1">
+      <div className={ACTION_COLUMN}>
         <SlotActions
           slot={slot}
           beforeSale={beforeSale}
@@ -209,17 +216,17 @@ export function WindowRow({
   const keptNotice = keptSlotsNotice(window.keptSlots);
   // 시간대 줄은 열 상세가 없어서 고르기만 된다(같은 목록의 매물 줄과 똑같이 골라진다)
   return (
-    <SelectableRow as="li" id={window.id} className="flex items-center gap-4 px-4 py-3">
-      <div className="w-36 shrink-0 text-sm">
+    <SelectableRow as="li" id={window.id} className={SLOT_ROW}>
+      <div className={cn(TIME_COLUMN, 'text-sm')}>
         <p className="font-semibold">{formatKst(new Date(window.startAt))}</p>
         <p className="text-muted-foreground">~ {formatEndTime(window.startAt, window.endAt)}</p>
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 lg:flex-nowrap">
           <Badge variant="secondary" className="shrink-0 bg-accent text-accent-foreground">
             시간대 매물
           </Badge>
-          <span className="truncate font-medium">{windowMenuSummary(window.menus)}</span>
+          <span className="max-w-full truncate font-medium">{windowMenuSummary(window.menus)}</span>
         </span>
         <span className="text-sm">
           <span className="font-bold text-sale">최대 {maxRate}%</span>{' '}
@@ -240,7 +247,7 @@ export function WindowRow({
         {keptNotice ? <span className="text-xs text-warning-foreground">{keptNotice}</span> : null}
         <SlotBadges kinds={window.newCustomerOnly ? ['newCustomerOnly'] : []} />
       </div>
-      <div className="flex flex-col items-end gap-1">
+      <div className={STATUS_COLUMN}>
         <StatusBadge status={status} />
         {window.state === 'scheduled' ? (
           <span className="text-xs text-muted-foreground">
@@ -258,7 +265,7 @@ export function WindowRow({
           </span>
         ) : null}
       </div>
-      <div className="flex w-36 shrink-0 justify-end gap-1">
+      <div className={ACTION_COLUMN}>
         {window.state === 'closed' ? null : window.shared ? (
           <Button asChild variant="outline">
             <Link href="/owner/slots/partial-close">부분 마감</Link>
@@ -311,16 +318,21 @@ export function NeedsVisitCard({
               id={slot.id}
               href={rowDetailHref(slot)}
               title={ROW_DETAIL_HINT}
-              className="flex items-center gap-4 px-2 py-2 text-sm"
+              className="flex items-center gap-3 px-2 py-2 text-sm lg:gap-4"
             >
               <DetailHint href={rowDetailHref(slot)} />
-              <span className="w-36 shrink-0 font-medium">{formatKst(new Date(slot.startAt))}</span>
-              <span className="min-w-0 flex-1 truncate">{slot.menuName}</span>
-              {slot.reservationCode ? (
-                <span className="text-muted-foreground tabular-nums">
-                  예약번호 {formatReservationCode(slot.reservationCode)}
-                </span>
-              ) : null}
+              <span className={cn(TIME_COLUMN, 'font-medium')}>
+                {formatKst(new Date(slot.startAt))}
+              </span>
+              {/* 좁으면 예약번호를 서비스 이름 아래로 내린다 */}
+              <div className="flex min-w-0 flex-1 flex-col lg:flex-row lg:gap-4">
+                <span className="truncate lg:flex-1">{slot.menuName}</span>
+                {slot.reservationCode ? (
+                  <span className="truncate text-muted-foreground tabular-nums">
+                    예약번호 {formatReservationCode(slot.reservationCode)}
+                  </span>
+                ) : null}
+              </div>
               {slot.reservationId ? (
                 <div className="flex shrink-0 gap-1">
                   <Button type="button" onClick={() => onVisit(slot, 'visited')}>
