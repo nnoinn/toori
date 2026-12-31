@@ -7,6 +7,7 @@
 
 import { SITE_NAME } from '@/lib/site';
 import {
+  AGREED_CANCEL_REFUND_RATE,
   DISCOUNT_RATE_OPTIONS,
   HOLD_MINUTES,
   NO_SHOW_PENALTY_RATE,
@@ -27,7 +28,7 @@ export type OnboardingStep = {
 };
 
 const MAX_DISCOUNT_RATE = Math.max(...DISCOUNT_RATE_OPTIONS);
-const refundNotes = refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT);
+const refundNotes = refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT, AGREED_CANCEL_REFUND_RATE);
 
 export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
   {

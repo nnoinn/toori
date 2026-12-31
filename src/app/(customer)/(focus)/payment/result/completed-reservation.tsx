@@ -12,7 +12,12 @@ import { MenuName } from '@/components/ui/menu-name';
 import { ShopLocationMap } from '@/features/map/shop-location-map';
 import { formatWon } from '@/lib/format';
 import { formatKst } from '@/lib/time';
-import { NO_SHOW_PENALTY_RATE, OWNER_FAULT_COUPON_AMOUNT, REFUND_BANDS } from '@/server/policy';
+import {
+  AGREED_CANCEL_REFUND_RATE,
+  NO_SHOW_PENALTY_RATE,
+  OWNER_FAULT_COUPON_AMOUNT,
+  REFUND_BANDS,
+} from '@/server/policy';
 
 import type { CompletedReservation } from './actions';
 
@@ -34,7 +39,7 @@ export function CompletedReservationDetails({
 
   const { menuName, designerName, startAt, durationMinutes, amount, shop } = reservation;
   // 결제 동의(C-402)·매물 상세(C-305)와 같은 문구. 원장님 귀책 쿠폰 줄은 요약에서 뺀다
-  const refundNotes = refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT);
+  const refundNotes = refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT, AGREED_CANCEL_REFUND_RATE);
 
   return (
     <div className="flex w-full flex-col gap-3 text-left">

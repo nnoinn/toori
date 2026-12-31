@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AGREED_CANCEL_REFUND_RATE,
   DISCOUNT_RATE_OPTIONS,
   HOLD_MINUTES,
   NO_SHOW_PENALTY_RATE,
@@ -34,7 +35,9 @@ describe('첫 로그인 안내 내용 (C-107)', () => {
 
   it('취소 안내는 결제 동의 문구와 글자까지 같다(무료 취소 안 됨, 환불 구간)', () => {
     const refund = step('refund');
-    expect(refund.lines).toEqual(refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT).before);
+    expect(refund.lines).toEqual(
+      refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT, AGREED_CANCEL_REFUND_RATE).before,
+    );
     expect(refund.lines[0]).toContain('결제 직후에도 무료 취소가 되지 않아요');
     expect(refund.bullets).toEqual(refundPolicyLines(REFUND_BANDS, NO_SHOW_PENALTY_RATE));
   });

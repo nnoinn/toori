@@ -11,7 +11,12 @@ import { buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ShopLocationMap } from '@/features/map/shop-location-map';
 import { CUSTOMER_HOME } from '@/server/auth/paths';
-import { NO_SHOW_PENALTY_RATE, OWNER_FAULT_COUPON_AMOUNT, REFUND_BANDS } from '@/server/policy';
+import {
+  AGREED_CANCEL_REFUND_RATE,
+  NO_SHOW_PENALTY_RATE,
+  OWNER_FAULT_COUPON_AMOUNT,
+  REFUND_BANDS,
+} from '@/server/policy';
 
 import {
   formatBusinessHours,
@@ -57,7 +62,7 @@ export function DetailTop({
 
 /** 환불 규정 (C-305): 접힌 한 줄만. "지금 취소하면 N% 환불"은 넣지 않는다 */
 export function RefundPolicyDetails() {
-  const refundNotes = refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT);
+  const refundNotes = refundPolicyNotes(OWNER_FAULT_COUPON_AMOUNT, AGREED_CANCEL_REFUND_RATE);
   return (
     <details className="group rounded-xl bg-muted/60 px-3 py-2 text-sm">
       <summary className="flex cursor-pointer list-none items-center justify-between font-medium">
@@ -74,7 +79,9 @@ export function RefundPolicyDetails() {
             <li key={line}>- {line}</li>
           ))}
         </ul>
-        <p>{refundNotes.after}</p>
+        {refundNotes.after.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
       </div>
     </details>
   );

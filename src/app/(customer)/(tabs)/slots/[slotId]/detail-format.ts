@@ -125,14 +125,20 @@ export function refundPolicyLines(
   });
 }
 
-/** 환불 규정 앞뒤 안내(결제 동의 문구 3장). 원장님 귀책 쿠폰 금액은 정책값으로 받는다 */
-export function refundPolicyNotes(ownerFaultCouponAmount: number) {
+/**
+ * 환불 규정 앞뒤 안내(결제 동의 문구 3장). 원장님 귀책 쿠폰 금액과 합의 후 취소(X-208) 환불 비율은 정책값으로 받는다.
+ * 문서의 줄을 모두 보여 준다(하나라도 빠지면 테스트가 알려 준다)
+ */
+export function refundPolicyNotes(ownerFaultCouponAmount: number, agreedCancelRefundRate: number) {
   return {
     before: [
       '임박 특가 상품이라 결제 직후에도 무료 취소가 되지 않아요.',
       '서비스 시작까지 남은 시간에 따라 환불돼요.',
     ],
-    after: `원장님 사정으로 취소되면 전액 환불하고 ${ownerFaultCouponAmount.toLocaleString('ko-KR')}원 쿠폰을 드려요.`,
+    after: [
+      `원장님 사정으로 취소되면 전액 환불하고 ${ownerFaultCouponAmount.toLocaleString('ko-KR')}원 쿠폰을 드려요.`,
+      `원장님과 합의해 취소하면 결제한 금액의 ${agreedCancelRefundRate}%를 환불해요.`,
+    ],
   };
 }
 
