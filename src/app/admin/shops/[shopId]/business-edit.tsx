@@ -25,17 +25,18 @@ import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 
 import { updateBusinessInfoAction } from './actions';
 import { type BusinessEditValues, initialForm, withLatest } from './business-edit-form';
+import { RefreshButton } from './refresh-button';
 
 // 승인된 샵의 사업자 정보 수정(#50 4장, W18). 원장님이 카카오톡 채널로 보낸 내용을 운영자가 확인하고 고친다.
 // 저장하면 서버 함수가 화면을 새로 읽게 해서 사업자 정보 칸이 새 값으로 바뀐다.
 // 창을 연 때의 값을 저장할 때 같이 보내서, 그사이 다른 운영자가 고친 칸을 예전 값으로 되돌리지 않는다(OPS-59).
-// 막히면 무엇이 바뀌었는지 알리고, [새로 보기]를 누르면 바뀐 칸만 새 값으로 바꾼다(적던 다른 칸은 남긴다).
+// 막히면 새로고침하라고 알리고, 새로고침 버튼을 누르면 바뀐 칸만 새 값으로 바꾼다(적던 다른 칸은 남긴다).
 export function BusinessEdit({ shopId, current }: { shopId: string; current: BusinessEditValues }) {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(() => initialForm(current));
   // 창에 채운 값의 바탕. 화면이 새로 읽혀 current가 바뀌어도 창을 연 때의 값을 그대로 보낸다
   const [seen, setSeen] = useState(current);
-  // 그사이 값이 바뀌어 막혔을 때 서버가 알려 준 지금 값. 있으면 [취소] 자리에 [새로 보기]를 둔다
+  // 그사이 값이 바뀌어 막혔을 때 서버가 알려 준 지금 값. 있으면 [취소] 자리에 새로고침 버튼을 둔다
   const [latest, setLatest] = useState<BusinessEditValues | null>(null);
   const [docName, setDocName] = useState<string | null>(null);
   // 파일 칸을 비울 때 바꾼다(파일 칸의 값은 코드로 비울 수 없어 새로 그린다)
@@ -71,7 +72,7 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
     if (latest) refreshPage();
   }
 
-  /** [새로 보기]: 창은 열어 두고 그사이 바뀐 칸만 새 값으로 바꾼다 */
+  /** 새로고침 버튼: 창은 열어 두고 그사이 바뀐 칸만 새 값으로 바꾼다 */
   function showLatest(values: BusinessEditValues) {
     setForm((prev) => withLatest(prev, seen, values));
     setSeen(values);
@@ -260,13 +261,13 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
             </p>
           ) : null}
           <div className="flex justify-end gap-2">
-            <Button
-              variant="outline"
-              onClick={() => (latest ? showLatest(latest) : close())}
-              disabled={busy}
-            >
-              {latest ? '새로 보기' : '취소'}
-            </Button>
+            {latest ? (
+              <RefreshButton onClick={() => showLatest(latest)} disabled={busy} />
+            ) : (
+              <Button variant="outline" onClick={close} disabled={busy}>
+                취소
+              </Button>
+            )}
             <Button onClick={save} disabled={busy || latest !== null || form.reason.trim() === ''}>
               저장하기
             </Button>

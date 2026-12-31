@@ -3,10 +3,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  seenBusinessProblem,
+  seenBusinessChanged,
   type SeenBusinessValues,
   type SeenShopValues,
-  seenValuesProblem,
+  seenValuesChanged,
 } from './seen-values-rules';
 
 const NOW: SeenShopValues = {
@@ -20,42 +20,18 @@ const NOW: SeenShopValues = {
   roadAddress: '경기 안산시 단원구 고잔로 12',
   addressDetail: null,
 };
-const UNREADABLE = '화면의 값을 확인하지 못했어요. 새로 보고 다시 해 주세요';
 
-describe('seenValuesProblem', () => {
-  it('본 값이 지금 값과 모두 같으면 null이다. 비어 있는 등록증과 상세 주소도 같은 값으로 본다', () => {
-    expect(seenValuesProblem(NOW, { ...NOW })).toBeNull();
+const SHOP_FIELDS = Object.keys(NOW) as (keyof SeenShopValues)[];
+
+describe('seenValuesChanged', () => {
+  it('본 값이 지금 값과 모두 같으면 바뀌지 않았다. 비어 있는 등록증과 상세 주소도 같은 값으로 본다', () => {
+    expect(seenValuesChanged(NOW, { ...NOW })).toBe(false);
     const erased = { ...NOW, businessDocPath: null };
-    expect(seenValuesProblem(erased, { ...erased })).toBeNull();
+    expect(seenValuesChanged(erased, { ...erased })).toBe(false);
   });
 
-  it.each<[keyof SeenShopValues, string]>([
-    ['category', '업종'],
-    ['businessName', '상호'],
-    ['representativeName', '대표자'],
-    ['businessRegistrationNumber', '사업자등록번호'],
-    ['openedOn', '개업일자'],
-    ['businessDocPath', '사업자등록증'],
-    ['shopName', '샵 이름'],
-    ['roadAddress', '주소'],
-    ['addressDetail', '주소'],
-  ])('%s 하나만 달라도 %s 이름으로 알린다', (field, label) => {
-    expect(seenValuesProblem({ ...NOW, [field]: '바뀐 값' }, NOW)).toBe(
-      `그사이 바뀐 값이 있어요: ${label}. 새로 보고 다시 해 주세요`,
-    );
-  });
-
-  it('여러 개가 바뀌면 화면 차례대로 이어 적고, 주소는 한 번만 적는다', () => {
-    const current = {
-      ...NOW,
-      addressDetail: '2층',
-      roadAddress: '경기 안산시 단원구 바꾼로 2',
-      businessDocPath: 'users/user-1/newer.jpg',
-      category: 'nail_lash',
-    };
-    expect(seenValuesProblem(current, NOW)).toBe(
-      '그사이 바뀐 값이 있어요: 업종, 사업자등록증, 주소. 새로 보고 다시 해 주세요',
-    );
+  it.each(SHOP_FIELDS)('%s 하나만 달라도 바뀐 것이다', (field) => {
+    expect(seenValuesChanged({ ...NOW, [field]: '바뀐 값' }, NOW)).toBe(true);
   });
 
   it.each([
@@ -65,11 +41,11 @@ describe('seenValuesProblem', () => {
     ['한 칸이 빠짐', { ...NOW, category: undefined }],
     ['모양이 틀림', { ...NOW, openedOn: 20250301 }],
   ])('본 값을 비교할 수 없으면(%s) 바뀐 것으로 보고 막는다', (_, seen) => {
-    expect(seenValuesProblem(NOW, seen)).toBe(UNREADABLE);
+    expect(seenValuesChanged(NOW, seen)).toBe(true);
   });
 });
 
-describe('seenBusinessProblem', () => {
+describe('seenBusinessChanged', () => {
   const SAVED: SeenBusinessValues = {
     businessName: NOW.businessName,
     representativeName: NOW.representativeName,
@@ -77,29 +53,19 @@ describe('seenBusinessProblem', () => {
     openedOn: NOW.openedOn,
     businessDocPath: NOW.businessDocPath,
   };
-  const LABELS = {
-    businessName: '상호',
-    representativeName: '대표자명',
-    businessRegistrationNumber: '사업자등록번호',
-    openedOn: '개업일자',
-    businessDocPath: '사업자등록증',
-  };
 
   it('사업자 정보만 견준다. 업종이나 샵 이름을 보내지 않아도 된다', () => {
-    expect(seenBusinessProblem(SAVED, { ...SAVED }, LABELS)).toBeNull();
-    expect(seenBusinessProblem(SAVED, { ...SAVED, category: 'nail_lash' }, LABELS)).toBeNull();
+    expect(seenBusinessChanged(SAVED, { ...SAVED })).toBe(false);
+    expect(seenBusinessChanged(SAVED, { ...SAVED, category: 'nail_lash' })).toBe(false);
   });
 
-  it('바뀐 칸을 수정 창에 적힌 이름과 차례로 알린다', () => {
-    const current = { ...SAVED, openedOn: '2025-04-01', representativeName: '이원장' };
-    expect(seenBusinessProblem(current, SAVED, LABELS)).toBe(
-      '그사이 바뀐 값이 있어요: 대표자명, 개업일자. 새로 보고 다시 해 주세요',
-    );
+  const FIELDS = Object.keys(SAVED) as (keyof SeenBusinessValues)[];
+
+  it.each(FIELDS)('%s 하나만 달라도 바뀐 것이다', (field) => {
+    expect(seenBusinessChanged({ ...SAVED, [field]: '바뀐 값' }, SAVED)).toBe(true);
   });
 
   it('한 칸이라도 빠졌으면 비교할 수 없으므로 막는다', () => {
-    expect(seenBusinessProblem(SAVED, { ...SAVED, businessDocPath: undefined }, LABELS)).toBe(
-      UNREADABLE,
-    );
+    expect(seenBusinessChanged(SAVED, { ...SAVED, businessDocPath: undefined })).toBe(true);
   });
 });

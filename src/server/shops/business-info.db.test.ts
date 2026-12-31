@@ -78,7 +78,7 @@ describeDb('사업자 정보 수정 창을 연 사이 값이 바뀔 때 (실제 
       const refused = await updateShopBusinessInfo(shopId, late, seen);
       expect(refused.ok === false && refused.error).toMatchObject({
         code: 'CHANGED_MEANWHILE',
-        message: '그사이 바뀐 값이 있어요: 상호. 새로 보고 다시 해 주세요',
+        message: '새로고침한 뒤 다시 시도해 주세요',
         latest: { businessName: '앞사람이 고친 상호', openedOn: '2026-01-01' },
       });
       expect(await openDialog(tx, shopId)).toEqual({ ...seen, businessName: '앞사람이 고친 상호' });
@@ -113,7 +113,7 @@ describeDb('사업자 정보 수정 창을 연 사이 값이 바뀔 때 (실제 
         seen,
       );
       expect(refused.ok === false && refused.error.message).toBe(
-        '그사이 바뀐 값이 있어요: 사업자등록증. 새로 보고 다시 해 주세요',
+        '새로고침한 뒤 다시 시도해 주세요',
       );
       expect(await openDialog(tx, shopId)).toEqual({ ...seen, businessDocPath: masked });
       expect(await memos(tx, shopId)).toEqual([]);

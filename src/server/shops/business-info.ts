@@ -18,7 +18,6 @@ import { removeBusinessDocFile } from '@/server/storage/business-doc-file';
 import { type DocIntake, intakeNewBusinessDoc } from './business-doc-intake';
 import { recordBusinessDocIntake } from './business-doc-wait-store';
 import {
-  BUSINESS_FIELD_LABELS,
   BUSINESS_FIELDS,
   BUSINESS_UPDATE_ERRORS,
   type BusinessField,
@@ -31,7 +30,8 @@ import { checkBusinessWithNts, ntsBlockError, ntsFieldsChanged, ntsRecord } from
 import { SHOP_REVIEW_ERRORS } from './review-store';
 import {
   SEEN_VALUES_CHANGED,
-  seenBusinessProblem,
+  SEEN_VALUES_CHANGED_MESSAGE,
+  seenBusinessChanged,
   type SeenBusinessValues,
 } from './seen-values-rules';
 
@@ -50,7 +50,7 @@ export type UpdateBusinessInfoResponse =
       ok: false;
       error: ResultError & {
         fieldErrors?: AdminBusinessFieldErrors;
-        /** 창을 연 뒤 값이 바뀌어 저장하지 않았을 때(CHANGED_MEANWHILE) 지금 저장된 값. 창의 [새로 보기]가 쓴다 */
+        /** 창을 연 뒤 값이 바뀌어 저장하지 않았을 때(CHANGED_MEANWHILE) 지금 저장된 값. 창의 새로고침 버튼이 쓴다 */
         latest?: SeenBusinessValues;
         /** 저장하지 않았지만 새 등록증은 이미 훑었을 때 다시 저장할 경로. 뒷자리를 가렸으면 처음 올린 파일은 지워졌다 */
         docPath?: string;
@@ -59,15 +59,14 @@ export type UpdateBusinessInfoResponse =
 
 /** 창을 연 때 본 값(seen)이 지금 값과 다르면 저장하지 않는 실패, 같으면 null */
 function changedMeanwhile(saved: SavedBusinessInfo, seen: unknown, docPath?: string) {
-  const message = seenBusinessProblem(saved, seen, BUSINESS_FIELD_LABELS);
-  if (message === null) return null;
+  if (!seenBusinessChanged(saved, seen)) return null;
   const { businessName, representativeName, businessRegistrationNumber, openedOn } = saved;
   const { businessDocPath } = saved;
   return {
     ok: false as const,
     error: {
       code: SEEN_VALUES_CHANGED,
-      message,
+      message: SEEN_VALUES_CHANGED_MESSAGE,
       latest: {
         businessName,
         representativeName,

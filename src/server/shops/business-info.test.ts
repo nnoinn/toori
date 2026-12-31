@@ -324,14 +324,14 @@ describe('updateShopBusinessInfo', () => {
   });
 
   it.each([
-    ['businessName', '다른 운영자가 바꾼 상호', '상호'],
-    ['representativeName', '이원장', '대표자명'],
-    ['businessRegistrationNumber', NEW_NUMBER, '사업자등록번호'],
-    ['openedOn', '2025-04-01', '개업일자'],
-    ['businessDocPath', `shops/${SHOP}/masked.jpg`, '사업자등록증'],
+    ['businessName', '다른 운영자가 바꾼 상호'],
+    ['representativeName', '이원장'],
+    ['businessRegistrationNumber', NEW_NUMBER],
+    ['openedOn', '2025-04-01'],
+    ['businessDocPath', `shops/${SHOP}/masked.jpg`],
   ])(
-    '창을 연 뒤 %s가 바뀌었으면 예전 값으로 되돌리지 않고, 무엇이 바뀌었는지와 지금 값을 돌려준다(OPS-59)',
-    async (field, value, label) => {
+    '창을 연 뒤 %s가 바뀌었으면 예전 값으로 되돌리지 않고, 새로고침하라는 안내와 지금 값을 돌려준다(OPS-59)',
+    async (field, value) => {
       const seen = { ...state.current! };
       state.current = { ...state.current!, [field]: value };
       const result = await updateShopBusinessInfo(
@@ -344,7 +344,7 @@ describe('updateShopBusinessInfo', () => {
         ok: false,
         error: {
           code: 'CHANGED_MEANWHILE',
-          message: `그사이 바뀐 값이 있어요: ${label}. 새로 보고 다시 해 주세요`,
+          message: '새로고침한 뒤 다시 시도해 주세요',
           latest: pickBusiness(state.current),
         },
       });
@@ -362,7 +362,7 @@ describe('updateShopBusinessInfo', () => {
     );
     expect(result.ok === false && result.error).toMatchObject({
       code: 'CHANGED_MEANWHILE',
-      message: '화면의 값을 확인하지 못했어요. 새로 보고 다시 해 주세요',
+      message: '새로고침한 뒤 다시 시도해 주세요',
     });
     expect(state.saves).toEqual([]);
   });

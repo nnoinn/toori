@@ -4,7 +4,7 @@ import { signInAs, withDb } from './support/seed';
 
 // 운영자가 [사업자 정보 수정] 창을 열어 둔 사이 다른 운영자가 고친 값을 예전 값으로 되돌리지 않는다(#50 4장, OPS-59).
 // 저장이 막히는지와 새로 보고 저장하면 둘 다 남는지는 src/server/shops/business-info.db.test.ts가 실제 DB로 본다.
-// 여기서는 안내와 [새로 보기]가 이어지고, 적던 값이 남고, 새로 본 값이 다음 저장에 쓰이는지 본다.
+// 여기서는 안내와 새로고침 버튼이 이어지고, 적던 값이 남고, 새로 본 값이 다음 저장에 쓰이는지 본다.
 // 끝까지 저장하지는 않는다: 운영자 작업 기록은 지울 수 없어서(#372) 뒤에 찍는 매뉴얼 사진에 남는다
 const OWNER_EMAIL = 'owner-a@seed.test';
 const NEW_BUSINESS_NAME = '투리 시험 상호';
@@ -37,7 +37,7 @@ async function business(): Promise<Business> {
   return row;
 }
 
-test('수정 창을 연 사이 다른 운영자가 고친 칸은 되돌리지 않고 알리고, [새로 보기]를 누르면 적던 칸은 남는다', async ({
+test('수정 창을 연 사이 다른 운영자가 고친 칸은 되돌리지 않고 알리고, 새로고침 버튼을 누르면 적던 칸은 남는다', async ({
   page,
   context,
   baseURL,
@@ -61,15 +61,15 @@ test('수정 창을 연 사이 다른 운영자가 고친 칸은 되돌리지 �
       (sql) => sql`update shops set business_name = ${NEW_BUSINESS_NAME} where id = ${before.id}`,
     );
     await save.click();
-    await expect(alert).toHaveText('그사이 바뀐 값이 있어요: 상호. 새로 보고 다시 해 주세요');
+    await expect(alert).toHaveText('새로고침한 뒤 다시 시도해 주세요');
     await expect(save).toBeDisabled();
     await expect(dialog.getByRole('button', { name: '취소' })).toHaveCount(0);
 
-    // 안내를 읽는 사이 개업일자도 바뀌었다. [새로 보기]는 창을 닫지 않고, 알려 준 상호만 새 값으로 바꾼다. 적던 것은 남는다
+    // 안내를 읽는 사이 개업일자도 바뀌었다. 새로고침 버튼은 창을 닫지 않고, 막힐 때 받은 상호만 새 값으로 바꾼다. 적던 것은 남는다
     await withDb(
       (sql) => sql`update shops set opened_on = ${NEW_OPENED_ON} where id = ${before.id}`,
     );
-    await dialog.getByRole('button', { name: '새로 보기' }).click();
+    await dialog.getByRole('button', { name: '새로고침' }).click();
     await expect(dialog.getByLabel('상호')).toHaveValue(NEW_BUSINESS_NAME);
     await expect(dialog.getByLabel('대표자명')).toHaveValue(TYPED_NAME);
     await expect(dialog.getByLabel('변경 사유')).toHaveValue(REASON);
@@ -77,15 +77,13 @@ test('수정 창을 연 사이 다른 운영자가 고친 칸은 되돌리지 �
     await expect(dialog.getByRole('button', { name: '취소' })).toBeEnabled();
 
     // 창 뒤의 화면이 새 개업일자까지 읽었어도 창의 칸은 예전 날짜다. 창에서 본 값으로 견줘서 되돌리지 않는다.
-    // 이미 새로 본 상호는 다시 알리지 않는다(창이 떠 있는 동안 뒤의 화면은 역할로 찾을 수 없다)
+    // (창이 떠 있는 동안 뒤의 화면은 역할로 찾을 수 없다)
     await expect(page.locator('main').getByText(NEW_OPENED_ON, { exact: true })).toBeAttached();
     await withDb(
       (sql) => sql`update shops set representative_name = ${NEW_NAME} where id = ${before.id}`,
     );
     await save.click();
-    await expect(alert).toHaveText(
-      '그사이 바뀐 값이 있어요: 대표자명, 개업일자. 새로 보고 다시 해 주세요',
-    );
+    await expect(alert).toHaveText('새로고침한 뒤 다시 시도해 주세요');
 
     // 막힌 채 창을 닫아도 화면을 새로 읽는다. 다 읽을 때까지 버튼이 잠겨서, 바로 다시 눌러도 지금 값이 채워진다
     await page.keyboard.press('Escape');
