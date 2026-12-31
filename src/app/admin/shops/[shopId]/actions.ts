@@ -13,9 +13,14 @@ import {
   updateShopBusinessInfo,
 } from '@/server/shops/business-info';
 import { approveShop, rejectShop } from '@/server/shops/review';
+import type { SeenShopValues } from '@/server/shops/seen-values-rules';
 
-export async function approveShopAction(shopId: string): Promise<Result<null>> {
-  const result = await approveShop(shopId);
+/** seen은 심사 화면을 연 때의 값이다. 그사이 바뀌었으면 처리하지 않고 CHANGED_MEANWHILE(AIREVIEW-14) */
+export async function approveShopAction(
+  shopId: string,
+  seen: SeenShopValues,
+): Promise<Result<null>> {
+  const result = await approveShop(shopId, seen);
   if (result.ok) revalidatePath('/admin', 'layout');
   return result;
 }
@@ -23,9 +28,10 @@ export async function approveShopAction(shopId: string): Promise<Result<null>> {
 export async function rejectShopAction(
   shopId: string,
   reason: string,
+  seen: SeenShopValues,
   options: { deleteDoc?: boolean } = {},
 ): Promise<Result<null>> {
-  const result = await rejectShop(shopId, reason, options);
+  const result = await rejectShop(shopId, reason, seen, options);
   if (result.ok) revalidatePath('/admin', 'layout');
   return result;
 }

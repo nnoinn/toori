@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { adminActions, businessDocWaits, shops } from '@/db/schema';
 import type { ShopStatus } from '@/db/schema/shops';
 
-import { createTestShop, createTestUser } from '../../../tests/db/fixtures';
+import { createTestShop, createTestUser, seenShop } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import { recordBusinessDocIntake } from './business-doc-wait-store';
 import {
@@ -54,7 +54,8 @@ describeDb('입점 심사 (실제 DB)', () => {
       const { shopId } = await createTestShop(tx);
       const adminId = await createTestUser(tx);
 
-      expect(await reviewShop(tx, { shopId, adminId, decision: 'approve' })).toEqual({
+      const seen = await seenShop(tx, shopId);
+      expect(await reviewShop(tx, { shopId, adminId, seen, decision: 'approve' })).toEqual({
         ok: true,
         data: null,
       });
@@ -72,7 +73,9 @@ describeDb('입점 심사 (실제 DB)', () => {
       const { shopId } = await createTestShop(tx);
       const adminId = await createTestUser(tx);
 
-      await reviewShop(tx, { shopId, adminId, decision: 'reject', reason: '등록증이 흐려요' });
+      const seen = await seenShop(tx, shopId);
+      const reason = '등록증이 흐려요';
+      await reviewShop(tx, { shopId, adminId, seen, decision: 'reject', reason });
       expect(await readShopReviewStatus(tx, shopId)).toMatchObject({
         status: 'rejected',
         rejectionReason: '등록증이 흐려요',
@@ -88,7 +91,9 @@ describeDb('입점 심사 (실제 DB)', () => {
       const adminId = await createTestUser(tx);
       for (const status of ['approved', 'rejected'] as const) {
         const { shopId } = await createTestShop(tx, { status });
-        const result = await reviewShop(tx, { shopId, adminId, decision: 'approve' });
+        // 그사이 값까지 바뀌었어도 이미 심사한 것을 먼저 알린다(새로 봐도 다시 승인할 수 없다, AIREVIEW-14)
+        const seen = { ...(await seenShop(tx, shopId)), category: 'nail_lash' };
+        const result = await reviewShop(tx, { shopId, adminId, seen, decision: 'approve' });
         expect(result.ok === false && result.error.code).toBe('ALREADY_REVIEWED');
         expect((await shopRow(tx, shopId)).status).toBe(status);
         expect(await actionsFor(tx, shopId)).toEqual([]);
@@ -97,10 +102,82 @@ describeDb('입점 심사 (실제 DB)', () => {
       const missing = await reviewShop(tx, {
         shopId: crypto.randomUUID(),
         adminId,
+        seen: null,
         decision: 'reject',
         reason: '사유',
       });
       expect(missing.ok === false && missing.error.code).toBe('SHOP_NOT_FOUND');
+    });
+  });
+
+  describe('심사 화면을 연 사이 바뀐 값 (AIREVIEW-14)', () => {
+    it.each<[string, Partial<typeof shops.$inferInsert>]>([
+      ['업종', { category: 'nail_lash' }],
+      ['상호', { businessName: '바꾼 상호' }],
+      ['대표자', { representativeName: '바꾼 대표' }],
+      ['사업자등록번호', { businessRegistrationNumber: '9999999999' }],
+      ['개업일자', { openedOn: '2020-02-02' }],
+      ['사업자등록증', { businessDocPath: 'test/newer.pdf' }],
+      ['샵 이름', { name: '바꾼 이름' }],
+      ['주소', { roadAddress: '경기 안산시 단원구 바꾼로 2' }],
+      ['주소', { addressDetail: '바꾼 2층' }],
+    ])(
+      '%s 값이 바뀌었으면 승인도 반려도 하지 않고 무엇이 바뀌었는지 알린다. 새로 보면 승인된다',
+      async (label, change) => {
+        await withRollback(async (tx) => {
+          const { shopId } = await createTestShop(tx);
+          const adminId = await createTestUser(tx);
+          const seen = await seenShop(tx, shopId);
+          await tx.update(shops).set(change).where(eq(shops.id, shopId));
+
+          const changed = {
+            ok: false,
+            error: {
+              code: 'CHANGED_MEANWHILE',
+              message: `그사이 바뀐 값이 있어요: ${label}. 새로 보고 다시 해 주세요`,
+            },
+          };
+          const target = { shopId, adminId, seen };
+          expect(await reviewShop(tx, { ...target, decision: 'approve' })).toEqual(changed);
+          expect(await reviewShop(tx, { ...target, decision: 'reject', reason: '흐려요' })).toEqual(
+            changed,
+          );
+          expect(await shopRow(tx, shopId)).toMatchObject({
+            status: 'pending',
+            rejectionReason: null,
+            reviewedAt: null,
+          });
+          expect(await actionsFor(tx, shopId)).toEqual([]);
+
+          const again = { shopId, adminId, seen: await seenShop(tx, shopId) };
+          expect((await reviewShop(tx, { ...again, decision: 'approve' })).ok).toBe(true);
+        });
+      },
+    );
+
+    it('심사에서 견주지 않는 전화번호와 소개가 바뀐 것은 막지 않는다', async () => {
+      await withRollback(async (tx) => {
+        const { shopId } = await createTestShop(tx);
+        const adminId = await createTestUser(tx);
+        const seen = await seenShop(tx, shopId);
+        await tx
+          .update(shops)
+          .set({ phone: '000-1111-2222', description: '고친 소개' })
+          .where(eq(shops.id, shopId));
+        const target = { shopId, adminId, seen };
+        expect((await reviewShop(tx, { ...target, decision: 'approve' })).ok).toBe(true);
+      });
+    });
+
+    it('본 값을 보내지 않았으면 승인하지 않는다', async () => {
+      await withRollback(async (tx) => {
+        const { shopId } = await createTestShop(tx);
+        const adminId = await createTestUser(tx);
+        const target = { shopId, adminId, seen: undefined };
+        const result = await reviewShop(tx, { ...target, decision: 'approve' });
+        expect(result.ok === false && result.error.code).toBe('CHANGED_MEANWHILE');
+        expect((await shopRow(tx, shopId)).status).toBe('pending');
+      });
     });
   });
 
@@ -168,11 +245,12 @@ describeDb('입점 심사 (실제 DB)', () => {
       await withRollback(async (tx) => {
         const { shopId } = await createTestShop(tx, { businessDocPath: `deleted/${DOC}` });
         const adminId = await createTestUser(tx);
-        const approved = await reviewShop(tx, { shopId, adminId, decision: 'approve' });
+        const target = { shopId, adminId, seen: await seenShop(tx, shopId) };
+        const approved = await reviewShop(tx, { ...target, decision: 'approve' });
         expect(approved.ok === false && approved.error.code).toBe('DOC_DELETED');
         expect((await shopRow(tx, shopId)).status).toBe('pending');
         expect(await actionsFor(tx, shopId)).toEqual([]);
-        const reject = { shopId, adminId, decision: 'reject', reason: '다시 올려 주세요' } as const;
+        const reject = { ...target, decision: 'reject', reason: '다시 올려 주세요' } as const;
         expect((await reviewShop(tx, reject)).ok).toBe(true);
       });
     });
@@ -240,7 +318,7 @@ describeDb('입점 심사 (실제 DB)', () => {
     async function waitingShop(tx: TestTx, path: string) {
       const { shopId } = await createTestShop(tx, { businessDocPath: DOC });
       await recordBusinessDocIntake(tx, { shopId, path, wait: 'ai_unavailable', now: NOW });
-      return { shopId, adminId: await createTestUser(tx) };
+      return { shopId, adminId: await createTestUser(tx), seen: await seenShop(tx, shopId) };
     }
     const waits = (tx: TestTx, shopId: string) =>
       tx.select().from(businessDocWaits).where(eq(businessDocWaits.shopId, shopId));
@@ -266,7 +344,14 @@ describeDb('입점 심사 (실제 DB)', () => {
       [
         '운영자가',
         async (tx: TestTx, shopId: string, adminId: string) =>
-          (await reviewShop(tx, { shopId, adminId, decision: 'approve' })).ok,
+          (
+            await reviewShop(tx, {
+              shopId,
+              adminId,
+              seen: await seenShop(tx, shopId),
+              decision: 'approve',
+            })
+          ).ok,
       ],
       ['AI가', async (tx: TestTx, shopId: string) => autoApproveShop(tx, shopId)],
     ])('예전 파일의 대기만 남았으면 %s 승인할 수 있고, 남은 줄은 지운다', async (_, approve) => {

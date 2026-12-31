@@ -17,6 +17,7 @@ import { DELETED_DOC_PREFIX } from '@/server/storage/paths';
 
 import { clearShopDocWait, docIsWaiting, isShopDocWaiting } from './business-doc-wait-store';
 import { categoryBeforeReview } from './category-review';
+import { SEEN_VALUES_CHANGED, type SeenShopValues, seenValuesProblem } from './seen-values-rules';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'delete'>;
 
@@ -88,19 +89,53 @@ export async function assertShopApproved(
 }
 
 /**
+ * 심사 화면에서 보는 값의 지금 값과 심사 상태. 승인·반려하는 트랜잭션에서 샵 줄을 잠그고 읽는다. 샵이 없으면 null
+ */
+async function lockSeenValues(
+  tx: Pick<Db, 'select'>,
+  shopId: string,
+): Promise<{ status: string; values: SeenShopValues } | null> {
+  const [row] = await tx
+    .select({
+      status: shops.status,
+      values: {
+        category: shops.category,
+        businessName: shops.businessName,
+        representativeName: shops.representativeName,
+        businessRegistrationNumber: shops.businessRegistrationNumber,
+        openedOn: shops.openedOn,
+        businessDocPath: shops.businessDocPath,
+        shopName: shops.name,
+        roadAddress: shops.roadAddress,
+        addressDetail: shops.addressDetail,
+      },
+    })
+    .from(shops)
+    .where(eq(shops.id, shopId))
+    .for('update');
+  return row ?? null;
+}
+
+/**
  * 승인 대기인 샵을 승인·반려하고 운영자 작업 기록(admin_actions)을 남긴다. 트랜잭션 안에서 부른다.
+ * seen은 운영자가 심사 화면을 연 때의 값이다. 그사이 원장님이 고쳐서 지금 값과 다르면 아무것도 바꾸지 않고
+ * CHANGED_MEANWHILE로 무엇이 바뀌었는지 알린다(AIREVIEW-14). 반려도 막는다(고친 신청을 예전 이유로 반려하거나 새 등록증을 지우지 않게).
  * 등록증 파일을 지운 샵(DOC_DELETED)과 아직 가리지 않은 샵(DOC_MASKING)은 승인하지 않는다. 승인된 샵에는 가린 등록증이 늘 있다.
  * 승인 대기일 때만 바꾸는 조건을 저장 문장에 넣어서, 운영자 둘이 동시에 처리해도 한 번만 바뀐다
  */
 export async function reviewShop(
   tx: Db,
-  input: { shopId: string; adminId: string } & (
+  input: { shopId: string; adminId: string; seen: unknown } & (
     { decision: 'approve' } | { decision: 'reject'; reason: string }
   ),
 ): Promise<Result<null>> {
   const rejected = input.decision === 'reject';
-  // 먼저 잠근다. 원장님이 새 등록증을 저장하는 중이면 그 저장이 끝난 뒤의 '가리기 대기'까지 보고 정한다(#907)
-  await tx.select({ id: shops.id }).from(shops).where(eq(shops.id, input.shopId)).for('update');
+  // 먼저 잠근다. 원장님이 저장하는 중이면 그 저장이 끝난 뒤의 값과 '가리기 대기'까지 보고 정한다(#907)
+  const locked = await lockSeenValues(tx, input.shopId);
+  if (locked?.status === 'pending') {
+    const problem = seenValuesProblem(locked.values, input.seen);
+    if (problem) return fail(SEEN_VALUES_CHANGED, problem);
+  }
   const [updated] = await tx
     .update(shops)
     .set({

@@ -58,6 +58,8 @@ vi.mock('./review-store', async (importOriginal) => {
   };
 });
 
+/** 화면이 보낸 값. 무엇인지는 reviewShop이 보므로 그대로 넘기는지만 본다 */
+const SEEN = { category: 'hair' };
 const FORBIDDEN = fail('FORBIDDEN', '접근 권한이 없어요');
 
 beforeEach(() => {
@@ -102,10 +104,11 @@ describe('원장님: getShopReviewStatus·resubmitShopForReview', () => {
 
 describe('운영자: approveShop·rejectShop', () => {
   it('승인은 관리자 id와 함께 트랜잭션 안에서 저장한다', async () => {
-    expect(await approveShop(SHOP_ID)).toEqual(ok(null));
+    expect(await approveShop(SHOP_ID, SEEN)).toEqual(ok(null));
     expect(state.reviewShop).toHaveBeenCalledWith('tx', {
       shopId: SHOP_ID,
       adminId: 'admin-1',
+      seen: SEEN,
       decision: 'approve',
     });
     expect(state.notifyShopReviewed).toHaveBeenCalledWith(expect.anything(), {
@@ -118,16 +121,17 @@ describe('운영자: approveShop·rejectShop', () => {
   it('승인·반려를 저장하지 못하면(이미 심사함 등) 원장님 알림을 부르지 않는다', async () => {
     const failed = fail('INVALID_STATUS', '승인 대기 중인 샵만 심사할 수 있어요');
     state.reviewShop.mockResolvedValue(failed);
-    expect(await approveShop(SHOP_ID)).toEqual(failed);
-    expect(await rejectShop(SHOP_ID, '흐려요')).toEqual(failed);
+    expect(await approveShop(SHOP_ID, SEEN)).toEqual(failed);
+    expect(await rejectShop(SHOP_ID, '흐려요', SEEN)).toEqual(failed);
     expect(state.notifyShopReviewed).not.toHaveBeenCalled();
   });
 
   it('반려 사유는 앞뒤 공백을 지워서 저장한다', async () => {
-    expect(await rejectShop(SHOP_ID, '  등록증이 흐려요 ')).toEqual(ok(null));
+    expect(await rejectShop(SHOP_ID, '  등록증이 흐려요 ', SEEN)).toEqual(ok(null));
     expect(state.reviewShop).toHaveBeenCalledWith('tx', {
       shopId: SHOP_ID,
       adminId: 'admin-1',
+      seen: SEEN,
       decision: 'reject',
       reason: '등록증이 흐려요',
     });
@@ -142,8 +146,8 @@ describe('운영자: approveShop·rejectShop', () => {
     const PATH = 'users/user-1/doc.jpg';
 
     it('고르지 않으면 등록증을 지우지 않는다', async () => {
-      await rejectShop(SHOP_ID, '상호가 달라요');
-      await rejectShop(SHOP_ID, '상호가 달라요', { deleteDoc: false });
+      await rejectShop(SHOP_ID, '상호가 달라요', SEEN);
+      await rejectShop(SHOP_ID, '상호가 달라요', SEEN, { deleteDoc: false });
       expect(state.deleteRejectedShopDoc).not.toHaveBeenCalled();
       expect(state.removeBusinessDocFile).not.toHaveBeenCalled();
     });
@@ -153,7 +157,7 @@ describe('운영자: approveShop·rejectShop', () => {
       state.removeBusinessDocFile.mockImplementation(async () => {
         expect(transaction.open).toBe(false);
       });
-      expect(await rejectShop(SHOP_ID, '뒷자리를 가려 주세요', { deleteDoc: true })).toEqual(
+      expect(await rejectShop(SHOP_ID, '뒷자리를 가려 주세요', SEEN, { deleteDoc: true })).toEqual(
         ok(null),
       );
       expect(state.deleteRejectedShopDoc).toHaveBeenCalledExactlyOnceWith('tx', {
@@ -166,19 +170,19 @@ describe('운영자: approveShop·rejectShop', () => {
 
     it('반려하지 못했거나 이미 지운 등록증이면 파일을 지우지 않는다', async () => {
       state.deleteRejectedShopDoc.mockResolvedValue(null);
-      await rejectShop(SHOP_ID, '사유', { deleteDoc: true });
+      await rejectShop(SHOP_ID, '사유', SEEN, { deleteDoc: true });
       expect(state.removeBusinessDocFile).not.toHaveBeenCalled();
 
       state.deleteRejectedShopDoc.mockClear().mockResolvedValue(PATH);
       state.reviewShop.mockResolvedValue(fail('INVALID_STATUS', '지금은 이 작업을 할 수 없어요'));
-      expect((await rejectShop(SHOP_ID, '사유', { deleteDoc: true })).ok).toBe(false);
+      expect((await rejectShop(SHOP_ID, '사유', SEEN, { deleteDoc: true })).ok).toBe(false);
       expect(state.deleteRejectedShopDoc).not.toHaveBeenCalled();
       expect(state.removeBusinessDocFile).not.toHaveBeenCalled();
     });
   });
 
   it.each(['', '   '])('반려 사유가 비어 있으면(%j) REASON_REQUIRED', async (reason) => {
-    expect(await rejectShop(SHOP_ID, reason)).toEqual(
+    expect(await rejectShop(SHOP_ID, reason, SEEN)).toEqual(
       fail('REASON_REQUIRED', '반려 사유를 입력해 주세요'),
     );
     expect(state.reviewShop).not.toHaveBeenCalled();
@@ -186,15 +190,15 @@ describe('운영자: approveShop·rejectShop', () => {
 
   it('샵 id 모양이 틀리면 SHOP_NOT_FOUND이고 DB를 보지 않는다', async () => {
     const notFound = fail('SHOP_NOT_FOUND', '샵을 찾을 수 없어요');
-    expect(await approveShop('not-a-uuid')).toEqual(notFound);
-    expect(await rejectShop('not-a-uuid', '사유')).toEqual(notFound);
+    expect(await approveShop('not-a-uuid', SEEN)).toEqual(notFound);
+    expect(await rejectShop('not-a-uuid', '사유', SEEN)).toEqual(notFound);
     expect(state.reviewShop).not.toHaveBeenCalled();
   });
 
   it('관리자가 아니면 권한 실패를 그대로 돌려준다', async () => {
     state.adminAuth = FORBIDDEN;
-    expect(await approveShop(SHOP_ID)).toEqual(FORBIDDEN);
-    expect(await rejectShop(SHOP_ID, '사유', { deleteDoc: true })).toEqual(FORBIDDEN);
+    expect(await approveShop(SHOP_ID, SEEN)).toEqual(FORBIDDEN);
+    expect(await rejectShop(SHOP_ID, '사유', SEEN, { deleteDoc: true })).toEqual(FORBIDDEN);
     expect(state.deleteRejectedShopDoc).not.toHaveBeenCalled();
     expect(state.reviewShop).not.toHaveBeenCalled();
   });

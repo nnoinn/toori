@@ -47,6 +47,8 @@ const SEEN: BusinessDocAnswer = {
   residentNumberVisible: true,
   residentNumberBoxes: [{ left: 0.7, top: 0.3, right: 0.8, bottom: 0.32 }],
 };
+/** 가린 사진으로 바꾼 뒤의 경로 */
+const MASKED_PATH = 'users/user-1/masked.jpg';
 const MASKED: AiFile = { bytes: new Uint8Array([9]), mediaType: 'image/jpeg' };
 
 /** 모두 맞는 승인 대기 신청 */
@@ -93,7 +95,7 @@ function deps() {
       paint: vi.fn(async () => MASKED),
     },
     downloadDoc: vi.fn(async (): Promise<AiFile | null> => FILE),
-    replaceDoc: vi.fn(async () => true),
+    replaceDoc: vi.fn(async (): Promise<string | null> => MASKED_PATH),
     deleteDoc: vi.fn(async () => {}),
     // 대기 줄이 없는 신청(AI 키가 없던 때, 대기를 모르는 다시 신청)
     holdDoc: vi.fn(async () => false),
@@ -136,6 +138,8 @@ describe('reviewShopApplication', () => {
       },
       model: 'claude-haiku-5-5',
       issues: [],
+      // 저장할 때 그사이 원장님이 고쳤는지 볼 값(AIREVIEW-14)
+      checked: { applied: shop().applied, businessDocPath: 'users/user-1/doc.jpg' },
     });
     expect(d.notifyApproved).toHaveBeenCalledExactlyOnceWith(SHOP);
   });
@@ -285,8 +289,8 @@ describe('주민등록번호 뒷자리가 보이는 등록증 (12/16 nnoinn, #72
     expect(savedIssues()).toEqual(['resident_number_not_masked']);
   });
 
-  it.each<[string, () => Promise<boolean>]>([
-    ['올리지 못하면', async () => false],
+  it.each<[string, () => Promise<string | null>]>([
+    ['올리지 못하면', async () => null],
     ['바꾸다가 오류가 나면', async () => Promise.reject(new Error('연결 끊김'))],
   ])('가린 사진을 %s 원본을 남기지 않고 지운다', async (_, replace) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -311,7 +315,7 @@ describe('주민등록번호 뒷자리가 보이는 등록증 (12/16 nnoinn, #72
   it('두 장이 넘는 PDF의 첫 장으로 바꾸지 못하면 원본을 그대로 둔다(보이는 뒷자리가 없다)', async () => {
     const d = deps();
     d.prepare.mockResolvedValue({ file: MASKED, morePages: true });
-    d.replaceDoc.mockResolvedValue(false);
+    d.replaceDoc.mockResolvedValue(null);
     await reviewShopApplication(d, SHOP);
     expect(d.replaceDoc).toHaveBeenCalledTimes(1);
     expect(d.deleteDoc).not.toHaveBeenCalled();
@@ -391,12 +395,48 @@ describe("'가리기 대기'로 받은 등록증 (AIREVIEW-12, #907)", () => {
   it('뒷자리가 보이는데 가린 사진을 올리지 못하면 원본을 지우지 않고 대기를 이어 간다', async () => {
     const d = waitingDeps();
     d.readFiles.mockResolvedValue(ok({ value: SEEN, model: 'claude-haiku-5-5' }));
-    d.replaceDoc.mockResolvedValue(false);
+    d.replaceDoc.mockResolvedValue(null);
     await reviewShopApplication(d, SHOP);
     expect(d.holdDoc).toHaveBeenCalledExactlyOnceWith({ ...target, reason: 'ai_unavailable' });
     expect(d.deleteDoc).not.toHaveBeenCalled();
     expect(d.clearWait).not.toHaveBeenCalled();
     expect(savedIssues()).toEqual(['resident_number_waiting']);
+  });
+
+  describe('저장할 때 견줄 등록증 경로 (AIREVIEW-14)', () => {
+    // 심사가 스스로 바꾼 경로를 원장님이 고친 것으로 보면 가린 신청이 모두 운영자 확인으로 넘어간다(AIREVIEW-14)
+    it.each<[string, string, (d: ReturnType<typeof deps>) => void]>([
+      ['가릴 것이 없으면 처음 경로', PATH, () => {}],
+      [
+        '가린 사진으로 바꿨으면 새 경로',
+        MASKED_PATH,
+        (d) => d.readFiles.mockResolvedValue(ok({ value: SEEN, model: 'claude-haiku-5-5' })),
+      ],
+      [
+        '가린 사진을 올리지 못했으면 처음 경로',
+        PATH,
+        (d) => {
+          d.readFiles.mockResolvedValue(ok({ value: SEEN, model: 'claude-haiku-5-5' }));
+          d.replaceDoc.mockResolvedValue(null);
+        },
+      ],
+      [
+        '가리지 못해 지웠으면 지움 표시가 붙은 경로',
+        `deleted/${PATH}`,
+        (d) => {
+          d.readFiles.mockResolvedValue(ok({ value: SEEN, model: 'claude-haiku-5-5' }));
+          d.mask.check.mockResolvedValue(
+            ok({ value: { residentNumberVisible: true, residentNumberBoxes: [] }, model: 'm' }),
+          );
+        },
+      ],
+      ['AI 키가 없으면 처음 경로', PATH, (d) => d.aiAvailable.mockReturnValue(false)],
+    ])('심사가 끝난 뒤 샵에 있어야 하는 등록증 경로를 넘긴다: %s', async (_, path, setUp) => {
+      const d = waitingDeps();
+      setUp(d);
+      await reviewShopApplication(d, SHOP);
+      expect(state.saveReview.mock.calls[0][1].checked.businessDocPath).toBe(path);
+    });
   });
 
   it('다시 해도 가리지 못할 파일이면 기다리지 않고 바로 지운다', async () => {

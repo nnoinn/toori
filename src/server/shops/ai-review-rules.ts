@@ -42,6 +42,8 @@ export const SHOP_REVIEW_ISSUE_CODES = [
   'outside_service_area',
   // 🟡 AI가 읽는 사이 운영자가 먼저 승인·반려했거나 다시 신청해서 자동 승인하지 않음
   'reviewed_before_ai',
+  // AI가 읽는 사이 원장님이 사업자 정보·등록증을 고쳐서 자동 승인하지 않음(AIREVIEW-14)
+  'changed_while_reading',
   // 모두 맞았지만 자동 승인 설정(SHOP_REVIEW_AUTO_APPROVE)이 꺼져 있어 운영자 확인으로 넘김(12/10 nnoinn, #801)
   'auto_approve_off',
 ] as const;
