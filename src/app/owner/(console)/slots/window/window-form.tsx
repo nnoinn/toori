@@ -33,8 +33,11 @@ import type { SlotMenuOption } from '../slot-form';
 import { canOpenStep, StepNav } from '../slot-form-steps';
 import { groupByKstDate, startCandidates } from '../slot-time';
 import { STEP_ACTION_BAR_SCROLL, StepActionBar } from '../step-action-bar';
+import { useMinuteNow } from '../use-minute-now';
 import { createWindows } from './actions';
 import {
+  CHOSEN_ALL_PASSED_MESSAGE,
+  CHOSEN_CELLS_PASSED_MESSAGE,
   CHOSEN_OUTSIDE_HOURS_MESSAGE,
   chosenOutsideHours,
   dayCells,
@@ -42,6 +45,7 @@ import {
   rangesSummary,
   selectedRanges,
   spanLabel,
+  withoutPassedCells,
 } from './window-cells';
 import { applyRateToAll, fittingMenuIds, prefillFromLast, windowDraftInput } from './window-draft';
 import {
@@ -96,7 +100,7 @@ function WindowFormBody({
   onSaved: (saved: boolean) => void;
 }) {
   const refresh = useRefresh();
-  const now = useMemo(() => new Date(nowIso), [nowIso]);
+  const now = useMinuteNow(nowIso);
   const busyRanges = useMemo(
     () => busy.map((range) => ({ start: new Date(range.start), end: new Date(range.end) })),
     [busy],
@@ -131,11 +135,18 @@ function WindowFormBody({
 
   // 화면을 떠난 사이 고른 값이 쓸 수 없게 됐으면 그 단계로 돌아가 다시 고르게 한다. 시간이 먼저다
   if (!saved) {
+    // 올리는 중에는 두었다가 서버의 답이 오면 뺀다
+    const rest = pending ? null : withoutPassedCells(cells, selected);
     if (chosenOutsideHours(cells, selected)) {
       // 고른 시간이 영업시간 밖이 됐으면 남은 시간만 올리지 않게 모두 비운다(SLOT-22)
       setSelected(new Set());
       setStep(1);
       setMessage(CHOSEN_OUTSIDE_HOURS_MESSAGE);
+    } else if (rest) {
+      // 화면을 열어 둔 사이 고른 시간의 앞부분이 지났다(SLOT-27). 말없이 짧게 올라가지 않게 ①에서 남은 시간을 보여 준다
+      setSelected(rest);
+      setStep(1);
+      setMessage(rest.size > 0 ? CHOSEN_CELLS_PASSED_MESSAGE : CHOSEN_ALL_PASSED_MESSAGE);
     } else if (step > 1 && chosenMenusGone(menus, chosen)) {
       // 고른 서비스를 모두 숨겼다(SLOT-23). 하나라도 남았으면 그 서비스로 이어서 올린다
       setChosen(new Set());

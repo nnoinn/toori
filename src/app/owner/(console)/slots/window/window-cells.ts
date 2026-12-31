@@ -17,7 +17,12 @@ import {
   kstToUtc,
   withNextDayMark,
 } from '@/lib/time';
-import { ADVANCE_LISTING_DAYS, bookingCutoff, SLOT_START_STEP_MINUTES } from '@/server/policy';
+import {
+  ADVANCE_LISTING_DAYS,
+  BOOKING_CLOSE_MINUTES,
+  bookingCutoff,
+  SLOT_START_STEP_MINUTES,
+} from '@/server/policy';
 
 import { partsOfKey } from '../calendar-days';
 import { latestStart, type OpenSpan, openSpans, rangesOverlap, type TimeRange } from '../slot-time';
@@ -118,6 +123,30 @@ export function chosenOutsideHours(
   if (selected.size === 0) return false;
   const shown = new Set(cells.map(cellKey));
   return [...selected].some((key) => !shown.has(key));
+}
+
+/** 시간표를 열어 둔 사이 고른 시간의 일부가 지났을 때의 안내(시간대 등록, SLOT-27) */
+export const CHOSEN_CELLS_PASSED_MESSAGE = `시작 ${BOOKING_CLOSE_MINUTES}분 전이 지난 시간은 뺐어요. 고른 시간을 확인해 주세요`;
+
+/** 고른 시간이 모두 지났을 때의 안내 */
+export const CHOSEN_ALL_PASSED_MESSAGE = `시작 ${BOOKING_CLOSE_MINUTES}분 전이 지나서 고른 시간을 비웠어요. 다시 골라 주세요`;
+
+/**
+ * 고른 칸에서 이미 지났거나 시작까지 20분이 안 남은 칸을 뺀 것. 뺄 칸이 없으면 null.
+ * 그대로 두면 selectedRanges가 그 칸만 말없이 빼서, 고른 것보다 짧은 시간대가 올라간다
+ */
+export function withoutPassedCells(
+  cells: readonly WindowCell[],
+  selected: ReadonlySet<number>,
+): Set<number> | null {
+  const passed = cells
+    .filter((cell) => cell.lock === 'past' || cell.lock === 'soon')
+    .map(cellKey)
+    .filter((key) => selected.has(key));
+  if (passed.length === 0) return null;
+  const rest = new Set(selected);
+  passed.forEach((key) => rest.delete(key));
+  return rest;
 }
 
 /**
