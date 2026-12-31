@@ -2,6 +2,7 @@
 
 // 매물 마감 확인 창 (O10, S-206). 사유(다른 곳 예약 / 잘못 올림 / 기타)를 골라야 마감할 수 있다.
 // 서버가 판매 전·결제 중 아님을 다시 확인하고, 막히면 이유를 이 창에 보여준다.
+// 그사이 다른 사람이 마감했거나 손님이 예약해서 막혔으면 뒤의 대시보드를 새로 읽어, 창을 닫으면 지금 상태가 보인다(SLOT-26).
 // 연결이 끊겨 결과를 받지 못하면 창과 고른 사유는 그대로 두고 대시보드를 새로 읽는다. 이미 마감됐으면 창을 닫는다(ERR-05).
 // 마감 창 두 개와 할인율 수정 창(close-window-dialog.tsx, edit-window-dialog.tsx)이 같은 방법을 쓴다
 
@@ -23,7 +24,7 @@ import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 import { ChoiceChips } from '../choice-chips';
 import { closeSlot } from '../slots/actions';
 import { SLOT_CLOSE_REASON_LABELS, SLOT_CLOSE_REASON_OPTIONS } from '../slots/slot-edit';
-import type { DashboardSlot } from './dashboard';
+import { changedMeanwhile, type DashboardSlot } from './dashboard';
 
 /** 마감 사유 칩(다른 곳 예약 / 잘못 올림 / 기타). 시간대 마감 창(close-window-dialog.tsx)도 같이 쓴다 */
 export const REASON_CHIPS = SLOT_CLOSE_REASON_OPTIONS.map((key) => ({
@@ -106,6 +107,7 @@ function CloseSlotForm({
       }
       if (!result.ok) {
         setMessage(result.error.message);
+        if (changedMeanwhile(result.error.code)) await refresh();
         return;
       }
       onDone();

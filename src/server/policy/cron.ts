@@ -50,6 +50,9 @@ export const DIGEST_CRON_SECONDS = 35;
 /** 주간 매물 권유 작업도 시작하고 이만큼(초) 지나면 멈춘다(#1023 서-18). 남은 샵은 5분마다 도는 리마인드 작업이 같은 주 안에 이어서 한다 */
 export const WEEKLY_SUGGEST_CRON_SECONDS = 35;
 
+/** 주간 매물 권유 작업이 월요일에 도는 시각(한국 시간, 시). 예약(src/db/cron/weekly-suggest.sql)과 같아야 한다. 그날 돌지 않았는지 볼 때 쓴다(NOTI-30) */
+export const WEEKLY_SUGGEST_HOUR = 10;
+
 /**
  * 리마인드 작업이 시작하고 이만큼(초) 지나면 예약 리마인드를 더 넣거나 보내지 않는다(#1023 서-18). 때가 지나면 소용없는 알림이라
  * 다른 푸시(PUSH_QUEUE_CRON_SECONDS)보다 오래 보낸다. CRON_STEPS_END_SECONDS 전에 하던 묶음(푸시 하나에 길어도 5초)을 끝낼 시간을 남긴다
