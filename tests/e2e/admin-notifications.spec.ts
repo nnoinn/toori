@@ -90,8 +90,8 @@ test('운영자가 알림 목록을 검색어와 받는 사람, 이유로 한 �
     await signInAs(context, 'admin-a', baseURL!);
     const main = page.getByRole('main');
     const search = main.getByRole('textbox', { name: '알림 검색' });
-    const recipient = main.getByLabel('받는 사람', { exact: true });
-    const reason = main.getByLabel('이유', { exact: true });
+    const recipient = main.getByLabel('받는 사람');
+    const reason = main.getByLabel('이유');
     const show = main.getByRole('button', { name: '보기', exact: true });
     const createdHead = main.getByRole('columnheader', { name: '생긴 시각' });
     const noDeviceTab = main.getByRole('link', { name: /^기기 없음 [\d,]+$/ });
