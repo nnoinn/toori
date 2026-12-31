@@ -146,8 +146,10 @@ test('시간대 상세에서도 다른 매물을 결제 중이면 같은 창이 
   await pressReserve(page, first);
   await expect(page).toHaveURL(new RegExp(`/checkout/${first}$`));
 
-  // 시간대 상세: 처음 골라 둔 서비스의 첫 시작 시각 → [예약하기] → 결제 중인 첫 매물을 적은 창
+  // 시간대 상세: 처음 골라 둔 서비스의 첫 시작 시각 → [예약하기] → 결제 중인 첫 매물을 적은 창.
+  // 폰은 결제 중 알약이 나타나면서 본문이 56px 내려가서, 그 순간에 누르면 빗나간다. 나타난 뒤에 누른다
   await page.goto(`/windows/${windowId}`);
+  await expect(page.getByRole('button', { name: /^결제 중인 매물: / })).toBeVisible();
   const picker = page.getByRole('region', { name: '서비스와 시작 시각 고르기' });
   await picker.getByRole('group', { name: '시작 시각' }).locator('label').first().click();
   await page.getByRole('button', { name: '예약하기', exact: true }).click();
