@@ -22,9 +22,12 @@ const AUDIENCE_MEMO = { all: '전체', customer: '고객만', owner: '원장님�
 
 /**
  * 공지를 쓴다. 입력이 틀리면 그 실패 코드(TITLE_REQUIRED 등)를 돌려주고 아무것도 저장하지 않는다.
+ * noticeId는 화면이 정한 공지 번호다(src/app/admin/notify/send-ticket.ts). 같은 번호로 다시 부르면(연결이 끊긴 뒤 다시 누름)
+ * 공지도 알림도 더 넣지 않고 ALREADY_POSTED.
  * 성공하면 공지 번호와 알림함에 넣은 계정 수를 돌려준다
  */
 export async function createNotice(input: {
+  noticeId: string;
   title: string;
   body: string;
   audience: string;
@@ -34,11 +37,19 @@ export async function createNotice(input: {
   if (!auth.ok) return auth;
   const checked = checkNoticeInput(input);
   if (!checked.ok) return noticeFail(checked.code);
+  const noticeId = idSchema.safeParse(input.noticeId);
+  if (!noticeId.success) return noticeFail('NOTICE_ID_INVALID');
   const notice = checked.data;
   const now = await getRequestNow();
 
   const result = await getDb().transaction(async (tx) => {
-    const saved = await insertNoticeWithInbox(tx, { ...notice, createdBy: auth.data.userId, now });
+    const saved = await insertNoticeWithInbox(tx, {
+      ...notice,
+      noticeId: noticeId.data,
+      createdBy: auth.data.userId,
+      now,
+    });
+    if (!saved) return null;
     await recordAdminAction(tx, {
       adminId: auth.data.userId,
       action: 'notice.create',
@@ -48,7 +59,7 @@ export async function createNotice(input: {
     });
     return saved;
   });
-  return { ok: true, data: result };
+  return result ? { ok: true, data: result } : noticeFail('ALREADY_POSTED');
 }
 
 /** 띠를 지금 내린다. 없는 공지면 NOTICE_NOT_FOUND, 이미 끝났으면 ALREADY_ENDED(처리 기록을 남기지 않는다) */

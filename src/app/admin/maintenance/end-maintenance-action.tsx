@@ -14,6 +14,8 @@ import { useRefresh } from '@/components/ui/use-refresh';
 import { endMaintenance } from '@/server/maintenance/admin';
 import { MAINTENANCE_REFRESH_SECONDS } from '@/server/policy/maintenance';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
+
 // 하고 있는 점검의 [지금 끝내기], 예약한 점검의 [예약 취소] (A-117). 확인 창에서 한 번 더 묻는다
 export function EndMaintenanceAction({
   maintenanceId,
@@ -40,7 +42,7 @@ export function EndMaintenanceAction({
           setError(result.error.message);
         }
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }

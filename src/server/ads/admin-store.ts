@@ -15,13 +15,19 @@ type DbReader = Pick<Db, 'select'>;
 type DbWriter = Pick<Db, 'insert' | 'update' | 'select'>;
 type DbExecutor = Pick<Db, 'execute'>;
 
-/** 광고를 넣고 번호를 돌려준다 */
+/**
+ * 광고를 화면이 정한 번호(id)로 넣는다. 그 번호로 이미 넣은 광고가 있으면(연결이 끊긴 뒤 다시 누름) 넣지 않고 false
+ */
 export async function insertAdRow(
   db: DbWriter,
-  input: AdFields & { createdBy: string },
-): Promise<string> {
-  const [row] = await db.insert(ads).values(input).returning({ id: ads.id });
-  return row.id;
+  input: AdFields & { id: string; createdBy: string },
+): Promise<boolean> {
+  const rows = await db
+    .insert(ads)
+    .values(input)
+    .onConflictDoNothing({ target: ads.id })
+    .returning({ id: ads.id });
+  return rows.length > 0;
 }
 
 /** 고치기 전에 읽는 광고의 지금 그림과 원래 그림의 경로. 없는 광고면 null */

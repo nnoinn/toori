@@ -28,6 +28,16 @@ async function ownerUserOf(tx: TestTx, shopId: string) {
   return row;
 }
 
+/** 새 번호로 공지를 하나 올린다 */
+async function postNotice(
+  tx: TestTx,
+  input: Omit<Parameters<typeof insertNoticeWithInbox>[1], 'noticeId'>,
+) {
+  const saved = await insertNoticeWithInbox(tx, { ...input, noticeId: crypto.randomUUID() });
+  if (!saved) throw new Error('새 번호인데 공지를 올리지 못했어요');
+  return saved;
+}
+
 describeDb('공지 저장·조회 (실제 DB)', () => {
   afterAll(closeTestDb);
 
@@ -54,7 +64,7 @@ describeDb('공지 저장·조회 (실제 DB)', () => {
         .from(owners)
         .where(isNull(owners.withdrawnAt));
 
-      const saved = await insertNoticeWithInbox(tx, {
+      const saved = await postNotice(tx, {
         title: '점검 안내',
         body: '12월 6일 새벽에\n\n점검해요',
         audience: 'all',
@@ -122,7 +132,7 @@ describeDb('공지 저장·조회 (실제 DB)', () => {
         ['customer', [customer.userId]],
         ['owner', [owner.userId]],
       ] as const) {
-        const only = await insertNoticeWithInbox(tx, {
+        const only = await postNotice(tx, {
           title: '대상 공지',
           body: '본문',
           audience,
@@ -146,11 +156,53 @@ describeDb('공지 저장·조회 (실제 DB)', () => {
     });
   });
 
+  it('같은 번호로 다시 올리면 공지도 알림도 늘지 않고 처음 글이 그대로다. 새 번호면 새 공지다', async () => {
+    await withRollback(async (tx) => {
+      const admin = await createTestUser(tx);
+      const customer = await createTestCustomer(tx);
+      const noticeId = crypto.randomUUID();
+      const input = {
+        title: '점검 안내',
+        body: '본문',
+        audience: 'customer' as const,
+        bannerDays: 7,
+        createdBy: admin,
+        now: NOW,
+      };
+      const inboxOf = () =>
+        tx
+          .select({ dedupeKey: notifications.dedupeKey })
+          .from(notifications)
+          .where(eq(notifications.userId, customer.userId));
+
+      expect(await insertNoticeWithInbox(tx, { ...input, noticeId })).toMatchObject({ noticeId });
+      // 그사이 가입한 계정이 있어도 알림을 더 보내지 않는다
+      const later = await createTestCustomer(tx);
+      expect(
+        await insertNoticeWithInbox(tx, { ...input, noticeId, title: '바꾼 제목' }),
+      ).toBeNull();
+      const mine = () =>
+        tx.select({ title: notices.title }).from(notices).where(eq(notices.createdBy, admin));
+      expect(await mine()).toEqual([{ title: '점검 안내' }]);
+      expect(await inboxOf()).toHaveLength(1);
+      expect(
+        await tx
+          .select({ id: notifications.id })
+          .from(notifications)
+          .where(eq(notifications.userId, later.userId)),
+      ).toEqual([]);
+
+      await postNotice(tx, input);
+      expect(await mine()).toHaveLength(2);
+      expect(await inboxOf()).toHaveLength(2);
+    });
+  });
+
   it('띠는 대상이 맞고 끝나지 않은 공지 중 가장 최근 하나이고, 그 공지를 닫았으면 띠가 없다', async () => {
     await withRollback(async (tx) => {
       const admin = await createTestUser(tx);
       const write = async (audience: 'all' | 'customer' | 'owner', minutesAgo: number) => {
-        const { noticeId } = await insertNoticeWithInbox(tx, {
+        const { noticeId } = await postNotice(tx, {
           title: `${audience} 공지`,
           body: '본문',
           audience,
@@ -189,7 +241,7 @@ describeDb('공지 저장·조회 (실제 DB)', () => {
   it('띠 내리기는 한 번만 되고, 본문은 대상 계정 종류만 띠가 끝난 뒤에도 읽는다', async () => {
     await withRollback(async (tx) => {
       const admin = await createTestUser(tx);
-      const { noticeId } = await insertNoticeWithInbox(tx, {
+      const { noticeId } = await postNotice(tx, {
         title: '원장님 공지',
         body: '첫 줄\n둘째 줄',
         audience: 'owner',

@@ -18,6 +18,7 @@ import { createMaintenance } from '@/server/maintenance/admin';
 import { MAINTENANCE_MAX_HOURS, MAINTENANCE_MESSAGE_MAX } from '@/server/policy/maintenance';
 
 import { fromKstInputValue } from '../disputes/format';
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
 
 import { MAINTENANCE_MODE_LABELS, MAINTENANCE_MODE_OPTIONS } from './format';
 
@@ -87,7 +88,7 @@ export function NewMaintenanceAction({
           setError(result.error.message);
         }
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }
