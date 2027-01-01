@@ -89,6 +89,59 @@ test('샵이 없는 계정이 [내 샵 입점 신청하기]를 누르면 이름�
   await expect(page).toHaveURL(/\/owner\/start$/);
 });
 
+// 칸이 많아서 적던 것이 말없이 사라지면 처음부터 다시 적어야 한다(#1034 98번, OWNER-10). 묻는 창은 브라우저가 띄운다
+test('입점 신청을 적던 중에 새로 고치면 나갈지 묻고, 남으면 적던 것이 그대로다. 적은 것이 없으면 묻지 않는다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await withDb(
+    (sql) => sql`
+      insert into owners (user_id, name, phone)
+      values ((select id from auth.users where email = ${MEMBER_EMAIL}), ${NAME}, '01000000000')`,
+  );
+  await signInAs(context, MEMBER, baseURL!, { mode: 'owner' });
+  const asked: string[] = [];
+  let stay = true;
+  page.on('dialog', async (dialog) => {
+    asked.push(dialog.type());
+    await (stay ? dialog.dismiss() : dialog.accept());
+  });
+  const shopName = page.getByLabel('샵 이름', { exact: true });
+  const refresh = () => page.evaluate(() => void setTimeout(() => window.location.reload()));
+
+  // 1. 샵이 없는 화면에서 들어와 칸을 누르기만 했으면 묻지 않고 새로 고쳐진다
+  await page.goto('/owner/start');
+  await page.getByRole('link', { name: '내 샵 입점 신청하기' }).click();
+  await expect(page).toHaveURL(/\/owner\/join$/);
+  await shopName.click();
+  await page.reload();
+  expect(asked, '적은 것이 없을 때').toEqual([]);
+
+  // 2. 적은 뒤에는 묻는다. 남으면 적던 것이 그대로다
+  await shopName.click();
+  await shopName.pressSequentially('하늘 헤어');
+  await refresh();
+  await expect.poll(() => asked, '적은 것이 있을 때').toEqual(['beforeunload']);
+  await expect(shopName).toHaveValue('하늘 헤어');
+
+  // 3. 앱 안에서 [←]로 나간 화면에서는 묻지 않는다
+  await page.getByRole('button', { name: '뒤로' }).click();
+  await expect(page).toHaveURL(/\/owner\/start$/);
+  await page.reload();
+  expect(asked, '다른 화면으로 나간 뒤').toHaveLength(1);
+
+  // 4. 나가기를 고르면 새로 열리고 빈칸에서 시작한다
+  await page.getByRole('link', { name: '내 샵 입점 신청하기' }).click();
+  await expect(shopName).toHaveValue('');
+  await shopName.click();
+  await shopName.pressSequentially('하늘 헤어');
+  stay = false;
+  await refresh();
+  await expect.poll(() => asked).toHaveLength(2);
+  await expect(shopName).toHaveValue('');
+});
+
 test('이미 샵이 있는 원장님이 가입 화면을 열면 원장님 화면으로 간다', async ({
   page,
   context,

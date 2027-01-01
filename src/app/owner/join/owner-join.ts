@@ -86,6 +86,15 @@ export function ownerJoinStart(profile: { name: string; phone: string } | null):
   };
 }
 
+/** 원장님이 적거나 고른 것이 있으면 true. start는 화면을 열 때 채워 둔 값(ownerJoinStart)이고, 모두 그대로면 false */
+export function hasJoinInput(form: OwnerJoinForm, start: OwnerJoinForm): boolean {
+  return (
+    OWNER_JOIN_FIELD_ORDER.some(
+      (field) => field !== 'agreements' && form[field] !== start[field],
+    ) || OWNER_AGREEMENT_ITEMS.some(({ key }) => form.agreements[key] !== start.agreements[key])
+  );
+}
+
 /** 화면 제목. 이미 원장님 쪽 계정이 있으면 가입이 아니라 샵만 신청한다 */
 export function joinTitle(hasAccount: boolean): string {
   return hasAccount ? '내 샵 입점 신청' : '원장님 가입·입점 신청';
