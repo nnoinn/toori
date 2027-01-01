@@ -26,6 +26,8 @@ export const PAYMENT_ERRORS = {
   NOT_HOLDER: '결제할 수 있는 상태가 아니에요. 매물 화면에서 예약하기를 다시 눌러 주세요',
   HOLD_EXPIRED: `결제 가능 시간(${HOLD_MINUTES}분)이 지났어요. 매물 화면에서 다시 예약해 주세요`,
   PHONE_REQUIRED: '예약하려면 휴대폰 번호를 먼저 입력해 주세요',
+  /** 적은 예약자(#1248)의 이름이나 번호를 쓸 수 없다(빈 이름, 30자 넘음, 휴대폰 번호 모양이 아님). 화면은 예약자 칸을 다시 적게 한다 */
+  INVALID_BOOKER: '예약자 이름과 휴대폰 번호를 다시 확인해 주세요',
   PAYMENT_UNAVAILABLE: '결제를 준비하지 못했어요. 잠시 후 다시 시도해 주세요',
   PAYMENT_CANCELLED: '결제가 취소됐어요',
   PAYMENT_FAILED: '결제하지 못했어요. 다시 시도해 주세요',
