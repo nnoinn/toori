@@ -2,16 +2,31 @@
 // 수수료는 예약 금액(할인가 + 고른 옵션, 쿠폰 적용 전, S-111) 기준이고 VAT 별도다. 고객에게는 어떤 수수료도 붙이지 않는다.
 
 import type { FeeGrade } from '@/db/schema/fee-grades';
-import { kstDateKey } from '@/lib/time';
+import { kstDateKey, kstToUtc } from '@/lib/time';
 
 /**
  * 런칭일('YYYY-MM-DD', 한국 시간 0시부터). 비어 있거나 그 전이면 모든 예약의 플랫폼 수수료가 0%다(X-210).
- * 파트너를 저절로 주는 일(#1203의 두 번째 PR)이 들어가기 전에는 넣지 않는다. 넣으면 파트너가 될 샵도 일반 수수료를 낸다
+ * 넣으면 그날부터 파트너를 받는 기간을 세고, 그날 오후 1시에 그때까지 파트너가 된 원장님 모두에게 알림이 간다(fee-grade-notices.ts)
  */
 export const PLATFORM_FEE_LAUNCH_DATE: string | null = null;
 
 /** 런칭일부터 이 달수 안에 가입하고 첫 매물까지 올린 샵이 파트너다(X-210) */
 export const PARTNER_PERIOD_MONTHS = 6;
+
+/**
+ * 파트너를 받는 기간이 끝나는 때(한국 시간 0시, 이 시각부터는 기간이 아니다). 예: 2027-04-01 런칭 → 10월 1일 0시(9월 30일까지).
+ * 그 달에 같은 날짜가 없으면 그 달 마지막 날까지다(8월 31일 런칭 → 2월 마지막 날까지). 런칭일이 비어 있으면 끝을 모르므로 null
+ */
+export function partnerPeriodEndsAt(
+  launchDate: string | null = PLATFORM_FEE_LAUNCH_DATE,
+): Date | null {
+  if (launchDate === null) return null;
+  const [year, launchMonth, launchDay] = launchDate.split('-').map(Number);
+  const month = launchMonth + PARTNER_PERIOD_MONTHS;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  // 마지막 날 다음 날 0시. 날짜가 그 달을 넘으면 다음 달 1일이 된다
+  return kstToUtc({ year, month, day: Math.min(launchDay, daysInMonth + 1), hour: 0, minute: 0 });
+}
 
 /** 플랫폼 수수료(투리의 중개 수수료)를 받지 않는 등급: 파트너와 우수(X-210). 결제 수수료는 등급과 상관없이 받는다 */
 const PLATFORM_FEE_FREE_GRADES: readonly FeeGrade[] = ['partner', 'excellent'];

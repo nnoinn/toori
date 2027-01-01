@@ -12,7 +12,7 @@ import { type OrderStatus, orders, refunds, reservations, slots } from '@/db/sch
 import type { FeeGrade } from '@/db/schema/fee-grades';
 import { markCouponUsed } from '@/server/coupons/coupon-store';
 import { isNewCustomer } from '@/server/customers';
-import { readShopFeeGrade } from '@/server/fee-grades';
+import { grantPartnerIfDue, readShopFeeGrade } from '@/server/fee-grades';
 import { HOLD_MINUTES, platformFeeRateAt } from '@/server/policy';
 import { closeSameTimeSlots, lockShopRow, sameTimeConflict } from '@/server/slots/same-time';
 
@@ -250,7 +250,14 @@ export async function confirmPaidOrder(
   // 위에서 샵 줄을 잠가서 같은 샵의 결제 확정이 차례로 돌므로, 동시에 와도 하나만 첫 예약이 된다
   const newCustomer = await isNewCustomer(order.customerId, slot.shopId, tx);
   // 수수료 등급과 플랫폼 수수료율(X-210): 결제한 때의 등급으로 정해 예약에 남긴다. 정산은 이 값만 쓰므로 그 뒤 등급이 바뀌어도 그대로다
-  const { grade } = await readShopFeeGrade(tx, { shopId: slot.shopId, at: input.paidAt });
+  let { grade } = await readShopFeeGrade(tx, { shopId: slot.shopId, at: input.paidAt });
+  // 파트너를 주는 작업(5분마다)보다 예약이 먼저 들어왔으면 여기서 조건을 보고 기록한다. 0%로 받던 파트너의 첫 예약에만 수수료가 붙지 않게 한다
+  if (
+    grade === 'standard' &&
+    (await grantPartnerIfDue(tx, { shopId: slot.shopId, now: input.paidAt }))
+  ) {
+    grade = 'partner';
+  }
   const platformFeeRate = platformFeeRateAt({
     at: input.paidAt,
     grade,

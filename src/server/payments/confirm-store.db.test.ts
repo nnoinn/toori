@@ -287,7 +287,8 @@ describeDb('결제 확인 저장 (실제 DB)', () => {
   });
 
   it('수수료 등급(X-210): 런칭 뒤에는 결제한 때의 등급으로 정한다. 일반은 할인율별(30% 할인 → 8%, 신규 고객도 같다), 등급이 끝나는 때부터 일반이다', async () => {
-    launch.date = '2026-10-01';
+    // 4월에 런칭해 파트너를 받는 기간(9월 30일까지)이 끝난 뒤에 처음 게시한 샵들이다
+    launch.date = '2026-04-01';
     await withRollback(async (tx) => {
       const standard = await heldAndOrdered(tx);
       const standardId = await confirmedReservationId(tx, standard.orderId);
