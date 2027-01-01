@@ -4,7 +4,8 @@ import { signInAs, withDb } from './support/seed';
 
 // 운영자의 수수료 등급 바꾸기(A-118, #1204, OPS-57): 원장님 상세에서 우수를 주고 끝낸다.
 // 막는 경우와 저장하는 값은 src/server/fee-grades/의 테스트가 본다. 여기서는 창 두 단계와 저장한 뒤 화면·알림·운영자 기록이 이어지는지 본다
-const OWNER_EMAIL = 'owner-b@seed.test';
+// 승인된 샵이어야 등급 카드가 있다(시드 원장님 B의 샵은 승인 대기)
+const OWNER_EMAIL = 'owner-l@seed.test';
 const REASON = '등급 E2E 이벤트';
 
 // 운영자 화면은 PC만 만든다(11/26 nnoinn, #592 3차 폰 크기 실행에서 건너뛴다)
@@ -79,7 +80,7 @@ test('원장님 상세에서 우수를 주고 끝내면 등급과 기록이 바�
       .toEqual(['우수 혜택을 받게 됐어요', '우수 혜택이 끝났어요']);
 
     await page.goto('/admin/logs');
-    await expect(page.getByText('수수료 등급 바꿈').first()).toBeVisible();
+    await expect(page.getByRole('table').getByText('수수료 등급 바꿈').first()).toBeVisible();
   } finally {
     await startAsStandard();
     await withDb(
