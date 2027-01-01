@@ -13,9 +13,14 @@ import {
   updateShopBusinessInfo,
 } from '@/server/shops/business-info';
 import { approveShop, rejectShop } from '@/server/shops/review';
+import type { SeenBusinessValues, SeenShopValues } from '@/server/shops/seen-values-rules';
 
-export async function approveShopAction(shopId: string): Promise<Result<null>> {
-  const result = await approveShop(shopId);
+/** seen은 심사 화면을 연 때의 값이다. 그사이 바뀌었으면 처리하지 않고 CHANGED_MEANWHILE(AIREVIEW-14) */
+export async function approveShopAction(
+  shopId: string,
+  seen: SeenShopValues,
+): Promise<Result<null>> {
+  const result = await approveShop(shopId, seen);
   if (result.ok) revalidatePath('/admin', 'layout');
   return result;
 }
@@ -23,19 +28,24 @@ export async function approveShopAction(shopId: string): Promise<Result<null>> {
 export async function rejectShopAction(
   shopId: string,
   reason: string,
+  seen: SeenShopValues,
   options: { deleteDoc?: boolean } = {},
 ): Promise<Result<null>> {
-  const result = await rejectShop(shopId, reason, options);
+  const result = await rejectShop(shopId, reason, seen, options);
   if (result.ok) revalidatePath('/admin', 'layout');
   return result;
 }
 
-/** 승인된 샵의 사업자 정보 수정(#50 4장, W18). 성공하면 상세를 새로 읽게 한다 */
+/**
+ * 승인된 샵의 사업자 정보 수정(#50 4장, W18). 성공하면 상세를 새로 읽게 한다.
+ * seen은 수정 창을 연 때의 값이다. 그사이 바뀌었으면 저장하지 않고 CHANGED_MEANWHILE(OPS-59)
+ */
 export async function updateBusinessInfoAction(
   shopId: string,
   input: AdminBusinessInput,
+  seen: SeenBusinessValues,
 ): Promise<UpdateBusinessInfoResponse> {
-  const result = await updateShopBusinessInfo(shopId, input);
+  const result = await updateShopBusinessInfo(shopId, input, seen);
   if (result.ok) revalidatePath('/admin', 'layout');
   return result;
 }

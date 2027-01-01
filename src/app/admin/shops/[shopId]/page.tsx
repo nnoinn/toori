@@ -204,6 +204,17 @@ async function ReviewDetail({
               shopName={detail.shop.name}
               docDeleted={deletedDocOriginalPath(detail.business.businessDocPath ?? '') !== null}
               docWaiting={docWaiting}
+              seen={{
+                category: detail.shop.category,
+                businessName: detail.business.businessName,
+                representativeName: detail.business.representativeName,
+                businessRegistrationNumber: detail.business.businessRegistrationNumber,
+                openedOn: detail.business.openedOn,
+                businessDocPath: detail.business.businessDocPath,
+                shopName: detail.shop.name,
+                roadAddress: detail.shop.roadAddress,
+                addressDetail: detail.shop.addressDetail,
+              }}
             />
           ) : null}
         </CardContent>

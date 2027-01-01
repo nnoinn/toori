@@ -23,10 +23,17 @@ import {
   type BusinessField,
   lockBusinessInfo,
   readBusinessInfo,
+  type SavedBusinessInfo,
   saveBusinessUpdate,
 } from './business-info-store';
 import { checkBusinessWithNts, ntsBlockError, ntsFieldsChanged, ntsRecord } from './nts';
 import { SHOP_REVIEW_ERRORS } from './review-store';
+import {
+  SEEN_VALUES_CHANGED,
+  SEEN_VALUES_CHANGED_MESSAGE,
+  seenBusinessChanged,
+  type SeenBusinessValues,
+} from './seen-values-rules';
 
 /** 변경 사유 글자 수 */
 const REASON_MAX = 200;
@@ -39,17 +46,51 @@ export type AdminBusinessFieldErrors = Partial<Record<keyof AdminBusinessInput, 
 export type UpdateBusinessInfoResponse =
   /** docWaiting이면 새 등록증은 '가리기 대기'로 받았고, 가릴 때까지 샵은 예전 등록증을 쓴다 */
   | { ok: true; data: { changed: BusinessField[]; docWaiting: boolean } }
-  | { ok: false; error: ResultError & { fieldErrors?: AdminBusinessFieldErrors } };
+  | {
+      ok: false;
+      error: ResultError & {
+        fieldErrors?: AdminBusinessFieldErrors;
+        /** 창을 연 뒤 값이 바뀌어 저장하지 않았을 때(CHANGED_MEANWHILE) 지금 저장된 값. 창의 새로고침 버튼이 쓴다 */
+        latest?: SeenBusinessValues;
+        /** 저장하지 않았지만 새 등록증은 이미 훑었을 때 다시 저장할 경로. 뒷자리를 가렸으면 처음 올린 파일은 지워졌다 */
+        docPath?: string;
+      };
+    };
+
+/** 창을 연 때 본 값(seen)이 지금 값과 다르면 저장하지 않는 실패, 같으면 null */
+function changedMeanwhile(saved: SavedBusinessInfo, seen: unknown, docPath?: string) {
+  if (!seenBusinessChanged(saved, seen)) return null;
+  const { businessName, representativeName, businessRegistrationNumber, openedOn } = saved;
+  const { businessDocPath } = saved;
+  return {
+    ok: false as const,
+    error: {
+      code: SEEN_VALUES_CHANGED,
+      message: SEEN_VALUES_CHANGED_MESSAGE,
+      latest: {
+        businessName,
+        representativeName,
+        businessRegistrationNumber,
+        openedOn,
+        businessDocPath,
+      },
+      ...(docPath === undefined ? {} : { docPath }),
+    },
+  };
+}
 
 /**
  * 승인된 샵의 사업자 정보를 바꾼다. 바뀐 칸만 저장하고 운영자 작업 기록을 남긴다.
  * 등록증을 바꿨으면 createAdminBusinessDocUploadUrl로 그 샵 폴더에 올린 것인지 확인하고, 주민등록번호 뒷자리가 보이면 가린 파일로 바꿔 저장한다(예전 파일은 지우지 않는다).
  * 한도·AI 오류로 지금 가리지 못하면 대기로 받고 예전 등록증을 그대로 둔다(AIREVIEW-12, #907). 나머지 칸은 저장한다.
- * 사업자등록번호가 바뀌면 지급대행 셀러 상태를 '등록 전'으로 돌린다
+ * 사업자등록번호가 바뀌면 지급대행 셀러 상태를 '등록 전'으로 돌린다.
+ * seen은 수정 창을 연 때의 값이다. 그사이 다른 운영자가 고쳤거나 등록증이 가린 사진으로 바뀌었으면, 고치지 않은 칸까지
+ * 예전 값으로 되돌리게 되므로 저장하지 않는다(OPS-59). 국세청이 번호·개업일자·대표자를 같이 확인하므로 섞어서 저장하지도 않는다
  */
 export async function updateShopBusinessInfo(
   shopId: string,
   input: AdminBusinessInput,
+  seen: unknown,
 ): Promise<UpdateBusinessInfoResponse> {
   const auth = await requireAdmin();
   if (!auth.ok) return auth;
@@ -78,6 +119,9 @@ export async function updateShopBusinessInfo(
   if (current.status !== 'approved') {
     return fail('INVALID_STATUS', BUSINESS_UPDATE_ERRORS.INVALID_STATUS);
   }
+  // 국세청·AI를 부르기 전에 본다. 가리기는 올린 원본을 지운다
+  const stale = changedMeanwhile(current, seen);
+  if (stale) return stale;
   // 시드처럼 하이픈을 넣어 저장된 번호도 같은 번호로 본다
   const saved = {
     ...current,
@@ -122,7 +166,7 @@ export async function updateShopBusinessInfo(
   const saveNow = docWaiting ? changed.filter((field) => field !== 'businessDocPath') : changed;
 
   // 4. 잠그고 저장만 한다. 확인하는 동안 상태나 사업자 정보가 바뀌었으면 저장하지 않는다
-  //    (그때 쓰이지 않게 된 가린 파일은 하루 뒤 정리가 지운다)
+  //    (새 등록증은 다시 저장할 수 있게 훑은 경로를 돌려준다. 다시 저장하지 않으면 하루 뒤 정리가 지운다)
   let unusedDoc: string | null = null;
   const response = await db.transaction(async (tx): Promise<UpdateBusinessInfoResponse> => {
     const locked = await lockBusinessInfo(tx, id.data);
@@ -130,9 +174,8 @@ export async function updateShopBusinessInfo(
     if (locked.status !== 'approved') {
       return fail('INVALID_STATUS', BUSINESS_UPDATE_ERRORS.INVALID_STATUS);
     }
-    if (BUSINESS_FIELDS.some((field) => locked[field] !== current[field])) {
-      return fail('CHANGED_MEANWHILE', BUSINESS_UPDATE_ERRORS.CHANGED_MEANWHILE);
-    }
+    const changedNow = changedMeanwhile(locked, seen, doc?.path);
+    if (changedNow) return changedNow;
     await saveBusinessUpdate(tx, {
       shopId: id.data,
       adminId: auth.data.userId,

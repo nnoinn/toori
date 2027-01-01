@@ -21,6 +21,7 @@ import {
   slotWindowMenus,
   slotWindows,
 } from '@/db/schema';
+import type { SeenShopValues } from '@/server/shops/seen-values-rules';
 import { MENU_DURATION_STEP_MINUTES, SLOT_START_STEP_MINUTES } from '@/server/policy';
 
 import type { TestTx } from './test-db';
@@ -99,6 +100,25 @@ export async function createTestShop(tx: TestTx, shop: Partial<typeof shops.$inf
 }
 
 export type TestShop = Awaited<ReturnType<typeof createTestShop>>;
+
+/** 운영자가 입점 심사 화면을 지금 열었을 때 보는 값(AIREVIEW-14). 승인·반려할 때 같이 넘긴다 */
+export async function seenShop(
+  db: Pick<TestTx, 'select'>,
+  shopId: string,
+): Promise<SeenShopValues> {
+  const [row] = await db.select().from(shops).where(eq(shops.id, shopId));
+  return {
+    category: row.category,
+    businessName: row.businessName,
+    representativeName: row.representativeName,
+    businessRegistrationNumber: row.businessRegistrationNumber,
+    openedOn: row.openedOn,
+    businessDocPath: row.businessDocPath,
+    shopName: row.name,
+    roadAddress: row.roadAddress,
+    addressDetail: row.addressDetail,
+  };
+}
 
 /** 원장님 화면 조회에 넘기는 범위(S-415): 그 샵 원장님이면 샵 전체 */
 export function ownerScope(shopId: string) {

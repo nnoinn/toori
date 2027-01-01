@@ -114,7 +114,8 @@ export async function deleteBusinessDoc(
 }
 
 /**
- * 샵의 등록증을 새 파일로 바꾸고 원본을 지운다. 원본을 기다리던 '가리기 대기'도 끝낸다. 새 파일을 올리지 못하면 아무것도 바꾸지 않고 false.
+ * 샵의 등록증을 새 파일로 바꾸고 원본을 지운다. 원본을 기다리던 '가리기 대기'도 끝낸다.
+ * 새 파일의 경로를 돌려주고, 새 파일을 올리지 못하면 아무것도 바꾸지 않고 null.
  * 그 사이 원장님이나 운영자가 다른 등록증으로 바꿨으면 새 등록증은 건드리지 않고, 방금 올린 파일과 원본만 지운다.
  * 원본을 지우지 못하면 어느 샵도 가리키지 않는 파일로 남아 매일 하는 정리(business-doc-cleanup.ts)가 지운다
  */
@@ -122,9 +123,9 @@ export async function replaceBusinessDoc(
   db: DbWriter,
   input: { shopId: string; path: string; file: AiFile },
   storage: BusinessDocStorage = supabaseStorage,
-): Promise<boolean> {
+): Promise<string | null> {
   const newPath = siblingBusinessDocPath(input.path, input.file.mediaType);
-  if (!(await storage.upload(newPath, input.file))) return false;
+  if (!(await storage.upload(newPath, input.file))) return null;
   const updated = await db
     .update(shops)
     .set({ businessDocPath: newPath })
@@ -133,5 +134,5 @@ export async function replaceBusinessDoc(
   await clearDocWait(db, { shopId: input.shopId, path: input.path });
   if (updated.length === 0) await storage.remove(newPath);
   await storage.remove(input.path);
-  return true;
+  return newPath;
 }
