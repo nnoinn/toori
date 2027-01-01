@@ -6,6 +6,7 @@
 // key로 새로 시작하면 "저장했어요" 문구까지 사라져서 이 방법을 쓴다.
 
 import { useRef, useState, useTransition } from 'react';
+import Link from 'next/link';
 import { cn } from 'cn';
 import { ExternalLink, FileUp } from 'lucide-react';
 
@@ -28,9 +29,10 @@ import { FieldError, fieldA11y, FormField } from '../../../form-field';
 import { BUSINESS_DOC_ACCEPT, uploadBusinessDoc } from '../../../join/business-doc';
 import { DOC_NOT_MASKED_CODE, HometaxCertLink } from '../../../join/hometax-cert-link';
 import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
+import { businessSaved } from '../lost-save';
 import { type BusinessFieldErrors, saveBusinessInfo } from './actions';
 import type { BusinessInfo } from './business-info-store';
-import { type SaveStatus, saveErrorStatus, toSaveInput } from './save-status';
+import { type SaveStatus, saveErrorStatus, stateChangedStatus, toSaveInput } from './save-status';
 
 type Field = keyof BusinessInput;
 
@@ -72,6 +74,8 @@ function BusinessInfoEditor({
   const [docNotMasked, setDocNotMasked] = useState(false);
   // 새로 올린 등록증 파일 이름과 올리는 중인지(올리기 전에는 저장된 파일을 보여준다)
   const [doc, setDoc] = useState<{ name: string; uploading: boolean } | null>(null);
+  // 답을 받지 못한 저장. 새로 읽은 값이 이 값이면 저장된 것이다(lost-save.ts)
+  const [lost, setLost] = useState<{ input: BusinessInput; savedText: string } | null>(null);
   const [pending, startTransition] = useTransition();
   const docInput = useRef<HTMLInputElement>(null);
   const refresh = useRefresh();
@@ -84,8 +88,13 @@ function BusinessInfoEditor({
     setForm(toInput(initial));
     setDoc(null);
     setErrors({});
-    // 결과를 받지 못했는데 새로 읽은 값이 달라졌으면 저장된 것이라, 다시 누르라는 안내를 지운다
-    if (status?.text === RESULT_UNKNOWN_MESSAGE) setStatus(null);
+    // 결과를 받지 못한 저장이 됐으면 저장한 문구로 바꾸고, 다른 까닭으로 값이 바뀌었으면 다시 누르라는 안내를 지운다
+    if (lost) {
+      setStatus(
+        businessSaved(lost.input, initial) ? { kind: 'saved', text: lost.savedText } : null,
+      );
+      setLost(null);
+    }
   }
 
   /** 칸 하나를 바꾼다. 그 칸 오류와 지난 저장 결과 문구는 지금 입력과 헷갈리지 않게 지운다 */
@@ -103,6 +112,8 @@ function BusinessInfoEditor({
     if (!file) return;
     setDoc({ name: file.name, uploading: true });
     setStatus(null);
+    // 새 파일을 고르면 지난 등록증의 [홈택스에서 발급하기]는 지운다. 이 파일의 오류는 까닭이 다를 수 있다
+    setDocNotMasked(false);
     let result;
     try {
       result = await uploadBusinessDoc(file, shopId);
@@ -128,6 +139,8 @@ function BusinessInfoEditor({
       return;
     }
     setErrors({});
+    // 반려였으면 저장한 뒤 서버 값이 승인 대기로 바뀌어 반려 안내가 사라진다
+    const savedText = rejected ? '다시 신청했어요. 운영팀이 다시 확인해요' : '저장했어요';
     startTransition(async () => {
       // 등록증은 새로 올렸을 때만 경로를 보낸다(#897)
       let result;
@@ -137,16 +150,22 @@ function BusinessInfoEditor({
         });
       } catch {
         setStatus({ kind: 'error', text: RESULT_UNKNOWN_MESSAGE });
-        // 이미 다시 신청됐으면 또 신청할 수 없다. 화면을 새로 읽어 지금 상태를 보여준다
-        if (rejected) await refresh();
+        // 이미 저장됐을 수 있어서 화면을 새로 읽어 지금 상태를 보여준다. 다시 신청됐으면 또 신청할 수 없고, 새 등록증은
+        // 가린 파일로 바꾼 뒤 지워서 그대로 다시 누르면 '등록증 파일을 열 수 없어요'로 막힌다
+        setLost({ input: checked.data, savedText });
+        await refresh();
         return;
       }
+      setLost(null);
       if (result.ok) {
-        // 반려였으면 서버 값이 승인 대기로 바뀌어 반려 안내가 사라진다
-        setStatus({
-          kind: 'saved',
-          text: rejected ? '다시 신청했어요. 운영팀이 다시 확인해요' : '저장했어요',
-        });
+        setStatus({ kind: 'saved', text: savedText });
+        return;
+      }
+      const changed = stateChangedStatus(result.error);
+      if (changed) {
+        // 다른 창에서 다시 신청했거나 그사이 승인됐다. 화면을 새로 읽어 지금 상태와 저장된 값을 보여준다
+        setStatus(changed);
+        await refresh();
         return;
       }
       setErrors(result.error.fieldErrors ?? {});
@@ -179,9 +198,17 @@ function BusinessInfoEditor({
           className="flex flex-col gap-1 rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm"
         >
           <p className="font-semibold text-destructive">입점 신청이 반려됐어요</p>
-          <p>사유: {initial.rejectionReason ?? '-'}</p>
+          <p className="whitespace-pre-line">사유: {initial.rejectionReason ?? '-'}</p>
           <p className="text-muted-foreground">
             사유에 맞게 고친 뒤 [고쳐서 다시 신청하기]를 누르면 다시 승인 대기로 바뀌어요.
+          </p>
+          {/* 업종·주소 때문에 반려되면 이 화면에는 고칠 칸이 없다 */}
+          <p className="text-muted-foreground">
+            업종·주소·전화번호는{' '}
+            <Link href="/owner/settings/shop" className="font-medium text-foreground underline">
+              샵 정보
+            </Link>
+            에서 고친 뒤 여기로 돌아와 다시 신청해 주세요.
           </p>
         </div>
       ) : (

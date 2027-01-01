@@ -4,6 +4,7 @@
 // 가입 저장(createOwnerAccount)이 쿠키를 바꾸면 Next.js가 가입 화면을 다시 그리고, 그때 "이미 원장님 계정이 있으면 /owner로"
 // 규칙으로 바로 넘어가서 가입 화면에서는 완료 안내를 보여줄 수 없다. 그래서 신청 직전에 표시를 남기고(markJoinPending),
 // /owner가 그 표시를 읽고 지우면서 안내를 띄운다. 실패하면 가입 화면이 표시를 지운다(clearJoinPending).
+// 답을 받지 못했으면 신청됐을 수 있어서 남겨 둔다. 가입 화면이 새로 읽다가 /owner로 넘어오면 그때 뜬다.
 // 이 브라우저 탭에만 남기면 되므로 sessionStorage를 쓴다(막혀 있으면 안내만 건너뛴다).
 
 import { useEffect, useState } from 'react';

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { LOST_REPLY, loseNextReply } from './support/lost-reply';
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 매장 설정 > 정산 계좌 등록 → 바꾸기(#23 원장님 E2E 9번 흐름, S-107, #163·#213·#295, SETTLE-06).
@@ -127,6 +128,44 @@ test('정산 계좌를 등록하고 바꾸면 확인 창에서만 계좌번호 �
         url: '/owner/settings/payout',
       },
     ]);
+});
+
+test('계좌를 바꿨는데 답만 끊기면 새 계좌와 바꿨다는 문구가 보이고, 바꾸지 못했으면 지금 계좌를 그대로 두고 [취소]하면 안내도 사라진다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signInAs(context, OWNER, baseURL!);
+  await page.goto('/owner/settings/payout');
+  await fillAccount(page, FIRST);
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await confirmAccount(page, FIRST, '맞아요, 등록하기');
+  await expect(page.getByText('정산 계좌를 등록했어요')).toBeVisible();
+
+  // 1. 서버까지 가지 못했다: 지금 계좌는 그대로고 적은 계좌가 남는다. [취소]하면 다시 누르라는 안내도 사라진다
+  await page.getByRole('button', { name: '계좌 바꾸기', exact: true }).click();
+  await fillAccount(page, SECOND);
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await context.setOffline(true);
+  await confirmAccount(page, SECOND, '맞아요, 바꾸기');
+  await expect(page.getByText(LOST_REPLY)).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.getByLabel('계좌번호', { exact: true })).toHaveValue(SECOND.number);
+  await expectCurrentAccount(page, FIRST);
+  await page.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(page.getByText(LOST_REPLY)).toHaveCount(0);
+  expect((await savedAccount())?.accountLast4).toBe(FIRST.number.slice(-4));
+
+  // 2. 서버는 바꿨는데 답만 끊겼다: 화면을 새로 읽어 새 계좌를 보여 주고, 다시 누르라는 안내는 남지 않는다(SETTLE-30)
+  await page.getByRole('button', { name: '계좌 바꾸기', exact: true }).click();
+  await fillAccount(page, SECOND);
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await loseNextReply(page, '/owner/settings/payout');
+  await confirmAccount(page, SECOND, '맞아요, 바꾸기');
+  await expect(page.getByText('정산 계좌를 바꿨어요')).toBeVisible();
+  await expect(page.getByText(LOST_REPLY)).toHaveCount(0);
+  await expectCurrentAccount(page, SECOND);
+  expect((await savedAccount())?.accountLast4).toBe(SECOND.number.slice(-4));
 });
 
 /** 등록·바꾸기 칸에 은행·예금주·계좌번호를 넣는다 */

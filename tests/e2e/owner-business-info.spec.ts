@@ -1,8 +1,10 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { ALREADY_RESUBMITTED_MESSAGE } from '@/app/owner/(console)/settings/business/save-status';
 import { BUSINESS_DOC_PHOTO_TIP, REVIEW_RESULT_NOTICE } from '@/app/owner/business-fields';
 
 import { openFileChooser } from './support/file-chooser';
+import { LOST_REPLY, loseNextReply } from './support/lost-reply';
 import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 매장 설정 > 사업자 정보(#23 원장님 E2E 10번 흐름, S-101·S-102, #23 D3·D19).
@@ -98,6 +100,11 @@ test('입점 신청이 반려되면 사유를 보여 주고, 고쳐서 다시 �
   await expect(page.getByText(REVIEW_RESULT_NOTICE, { exact: true })).toBeVisible();
   await expect(page.getByText(/AI가/)).toHaveCount(0);
   await expect(notice).toContainText(`사유: ${REJECTION_REASON}`);
+  // 업종·주소는 이 화면에 칸이 없어서 샵 정보로 가는 길을 알려 준다
+  await expect(notice.getByRole('link', { name: '샵 정보', exact: true })).toHaveAttribute(
+    'href',
+    '/owner/settings/shop',
+  );
   const name = page.getByLabel('상호', { exact: true });
   await expect(name).toHaveValue(before!.businessName);
 
@@ -168,12 +175,66 @@ test('다시 신청하다가 답을 받지 못하면 화면을 새로 읽어 승
   });
   await resubmit.click();
   await expect(page.getByText('승인 대기 중이에요.')).toBeVisible();
+  await expect(page.getByText('다시 신청했어요. 운영팀이 다시 확인해요')).toBeVisible();
   await expect(page.getByText('입점 신청이 반려됐어요')).toHaveCount(0);
   await expect(page.getByText('결과를 받지 못했어요')).toHaveCount(0);
   await expect(page.getByLabel('상호', { exact: true })).toHaveValue(NEW_BUSINESS_NAME);
   expect(await shopReview()).toMatchObject({
     status: 'pending',
     businessName: NEW_BUSINESS_NAME,
+  });
+});
+
+test('승인 대기 중에 저장했는데 답만 끊기면 화면을 새로 읽어 저장했다고 알린다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await waitForReview();
+  await signInAs(context, OWNER, baseURL!);
+  await page.goto('/owner/settings/business');
+  const name = page.getByLabel('상호', { exact: true });
+  await expect(name).toHaveValue(before!.businessName);
+
+  await name.fill(NEW_BUSINESS_NAME);
+  await loseNextReply(page, '/owner/settings/business');
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(page.getByText('저장했어요', { exact: true })).toBeVisible();
+  await expect(page.getByText(LOST_REPLY)).toHaveCount(0);
+  await expect(name).toHaveValue(NEW_BUSINESS_NAME);
+  expect(await shopReview()).toMatchObject({ status: 'pending', businessName: NEW_BUSINESS_NAME });
+});
+
+test('이 창을 연 사이 다시 신청했거나 승인됐으면 저장하지 않고 지금 상태로 바꿔 보여 준다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await rejectShop(REJECTION_REASON);
+  await signInAs(context, OWNER, baseURL!);
+  await page.goto('/owner/settings/business');
+  const name = page.getByLabel('상호', { exact: true });
+  await expect(name).toHaveValue(before!.businessName);
+
+  // 1. 다른 창에서 먼저 다시 신청했다 → 반려 안내가 승인 대기로 바뀌고, 방금 고친 상호는 저장하지 않았다고 알린다
+  await name.fill(NEW_BUSINESS_NAME);
+  await waitForReview();
+  await page.getByRole('button', { name: '고쳐서 다시 신청하기', exact: true }).click();
+  await expect(page.getByText('승인 대기 중이에요.')).toBeVisible();
+  await expect(page.getByText(ALREADY_RESUBMITTED_MESSAGE)).toBeVisible();
+  await expect(page.getByText('입점 신청이 반려됐어요')).toHaveCount(0);
+  await expect(name).toHaveValue(before!.businessName);
+
+  // 2. 그사이 승인됐다 → 읽기 전용 화면으로 바뀐다
+  await name.fill(NEW_BUSINESS_NAME);
+  await restoreShopReview(before!);
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(page.getByText('변경은 투리 카카오톡 채널로 문의해 주세요.')).toBeVisible();
+  await expect(name).toHaveCount(0);
+  await expect(readOnlyValue(page, '상호')).toHaveText(before!.businessName);
+  expect(await shopReview()).toMatchObject({
+    status: 'approved',
+    businessName: before!.businessName,
   });
 });
 
@@ -248,6 +309,15 @@ async function rejectShop(reason: string) {
   await withDb(
     (sql) => sql`
       update shops set status = 'rejected', rejection_reason = ${reason}, reviewed_at = now()
+      where id = (${ownerShopId(sql, OWNER_EMAIL)})`,
+  );
+}
+
+/** 원장님 A 샵을 승인 대기로 바꾼다 */
+async function waitForReview() {
+  await withDb(
+    (sql) => sql`
+      update shops set status = 'pending', rejection_reason = null, reviewed_at = null, reviewed_by = null
       where id = (${ownerShopId(sql, OWNER_EMAIL)})`,
   );
 }
