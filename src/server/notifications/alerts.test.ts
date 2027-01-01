@@ -56,6 +56,7 @@ const {
   KEPT_SLOT_RESERVED_NOTE,
   notifyAgreedCancelRequested,
   notifyAgreedCancelResult,
+  notifyFeeGradeChanged,
   notifyInquiryAnswered,
   notifyKeptWindowSlotsReleased,
   notifyMemberDisconnected,
@@ -975,6 +976,66 @@ describe('받지 않은 옵션 환불 신청 (S-111 ③, #825)', () => {
       disputeDeadlineAt: new Date('2026-11-09T15:00:00+09:00'),
     });
     notifyOptionRefundEscalated(db, { reservationId: 'r-x', requestId: 'q-x' });
+    await runAfterTasks();
+    expect(state.notified).toEqual([]);
+  });
+});
+
+describe('운영자가 바꾼 수수료 등급 (A-118, OPS-57)', () => {
+  const now = new Date('2028-01-10T13:00:00+09:00');
+
+  it('원장님에게만 바뀐 등급을 알리고, 끝냈을 때는 고른 사유를 앞에, 문의 안내를 뒤에 붙인다', async () => {
+    notifyFeeGradeChanged(db, {
+      shopId: 'shop-1',
+      changeKey: 'given:g-1',
+      change: {
+        before: 'standard',
+        after: 'excellent',
+        endsAt: new Date('2028-02-01T00:00:00+09:00'),
+      },
+      code: null,
+      now,
+    });
+    notifyFeeGradeChanged(db, {
+      shopId: 'shop-1',
+      changeKey: 'ended:g-1',
+      change: { before: 'partner', after: 'standard', endsAt: null },
+      code: 'false_listing',
+      now,
+    });
+    expect(state.notified).toEqual([]);
+    await runAfterTasks();
+    const common = {
+      userId: 'owner-user',
+      accountType: 'owner',
+      event: 'fee_grade.changed',
+      url: '/owner/account',
+    };
+    expect(state.notified).toEqual([
+      {
+        ...common,
+        dedupeKey: 'fee_grade.changed:owner:given:g-1',
+        title: '우수 혜택을 받게 됐어요',
+        body: '1월 31일까지 플랫폼 수수료를 받지 않아요. 결제 수수료는 따로 있어요',
+      },
+      {
+        ...common,
+        dedupeKey: 'fee_grade.changed:owner:ended:g-1',
+        title: '파트너가 끝났어요',
+        body: '허위 매물을 올린 것을 확인했어요. 정식 출시 뒤 확정되는 예약부터 플랫폼 수수료가 할인율에 따라 6~10%예요. 이미 확정된 예약은 그대로예요. 문의는 투리 카카오톡 채널로 해 주세요',
+      },
+    ]);
+  });
+
+  it('원장님을 찾지 못하면 보내지 않는다', async () => {
+    state.row = null;
+    notifyFeeGradeChanged(db, {
+      shopId: 'shop-x',
+      changeKey: 'given:g-x',
+      change: { before: 'standard', after: 'partner', endsAt: null },
+      code: null,
+      now,
+    });
     await runAfterTasks();
     expect(state.notified).toEqual([]);
   });

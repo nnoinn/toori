@@ -28,7 +28,7 @@ async function completedOrder(tx: TestTx, shop: TestShop, start: string, end: st
   return order;
 }
 
-/** 이용 완료 정산 줄(오픈 기간: 플랫폼 수수료 0%). 실제 PG 수수료는 넣지 않는다 */
+/** 이용 완료 정산 줄(파트너: 플랫폼 수수료 0%). 실제 PG 수수료는 넣지 않는다 */
 function saleItem(shop: TestShop, order: { id: string; salePrice: number }) {
   return {
     shopId: shop.shopId,

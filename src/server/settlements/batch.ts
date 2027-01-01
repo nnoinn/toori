@@ -19,7 +19,6 @@ import 'server-only';
 
 import type { getDb } from '@/db';
 import { violatedConstraint } from '@/lib/db-error';
-import type { PlatformFeeMode } from '@/server/policy';
 
 import {
   buildShopSettlement,
@@ -108,7 +107,6 @@ export async function runSettlementBatch(
   input: {
     now: Date;
     paymentFeeRate: number | null;
-    mode?: PlatformFeeMode;
     after?: string | null;
     hasTime?: () => boolean;
   },
@@ -153,14 +151,12 @@ export async function runSettlementBatch(
             orderId: candidate.orderId,
             kind,
             bookingAmount: candidate.bookingAmount,
-            discountRate: candidate.discountRate,
-            newCustomer: candidate.newCustomer,
+            platformFeeRate: candidate.platformFeeRate,
             couponAmount: candidate.couponAmount,
             occurredAt,
           })),
           penalties: await readOutstandingPenalties(tx, shopId),
           paymentFeeRate,
-          mode: input.mode,
         });
         await insertShopSettlement(tx, { shopId, draft, now: input.now });
         return { kind: 'saved', draft, held };

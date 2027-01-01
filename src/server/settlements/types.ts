@@ -50,7 +50,7 @@ export type SettlementItemView = {
   hoursBeforeStart: number | null;
   /** 기준 금액: 이용 완료·노쇼 = 예약 금액, 고객 취소·합의 후 취소 = 예약 금액 × 위약금 비율, 원장님 사정 취소·무효 = 0 */
   baseAmount: number;
-  /** 플랫폼 수수료율(%). 오픈 기간은 0. 법인 전환 뒤 신규 고객 첫 예약은 가산이 붙은 비율(X-209) */
+  /** 플랫폼 수수료율(%). 예약이 확정될 때 샵의 등급으로 정해 예약에 남긴 값(X-210) */
   platformFeeRate: number;
   platformFee: number;
   platformFeeVat: number;

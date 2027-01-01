@@ -15,7 +15,7 @@ import {
   toAdminNoticeCode,
 } from './admin-notice';
 
-const USES: AdminNoticeUse[] = ['close', 'publish_pause', 'settlement_hold'];
+const USES: AdminNoticeUse[] = ['close', 'publish_pause', 'settlement_hold', 'fee_grade_end'];
 
 describe('쓰는 곳별 목록', () => {
   it('#489 표의 "쓰는 곳"과 같다', () => {
@@ -29,14 +29,18 @@ describe('쓰는 곳별 목록', () => {
         'owner_request',
         'other',
       ],
+      // 파트너를 거두는 것은 약관을 어겼을 때뿐이라 원장님 요청은 없다(X-210, A-118)
+      fee_grade_end: ['false_listing', 'direct_deal', 'wrong_grade', 'other'],
     });
   });
 
-  it('모든 코드가 어느 한 곳에서는 쓰이고, 원장님 요청·기타·채우는 코드(other)는 모든 곳에 있다', () => {
+  it('모든 코드가 어느 한 곳에서는 쓰이고, 기타·채우는 코드(other)는 모든 곳에, 원장님 요청은 등급 끝내기 말고 모든 곳에 있다', () => {
     const used = new Set(USES.flatMap((use) => ADMIN_NOTICE_CODES_BY_USE[use]));
     expect([...used].sort()).toEqual([...ADMIN_NOTICE_CODES].sort());
     for (const use of USES) {
-      expect(ADMIN_NOTICE_CODES_BY_USE[use]).toContain('owner_request');
+      expect((ADMIN_NOTICE_CODES_BY_USE[use] as readonly string[]).includes('owner_request')).toBe(
+        use !== 'fee_grade_end',
+      );
       expect(ADMIN_NOTICE_CODES_BY_USE[use]).toContain('other');
       expect(ADMIN_NOTICE_CODES_BY_USE[use]).toContain(ADMIN_NOTICE_FALLBACK_CODE);
     }
@@ -44,6 +48,18 @@ describe('쓰는 곳별 목록', () => {
 });
 
 describe('adminNoticeText', () => {
+  it('등급을 끝낸 사유는 다음에 할 일이 없다(A-118). 기타만 카카오톡 채널을 알려 준다', () => {
+    const texts = ADMIN_NOTICE_CODES_BY_USE.fee_grade_end.map((code) =>
+      adminNoticeText(code, 'fee_grade_end'),
+    );
+    expect(texts).toEqual([
+      { label: '허위 매물을 올린 것을 확인했어요', nextStep: null },
+      { label: `${SITE_NAME} 밖에서 직접 거래하도록 안내한 것을 확인했어요`, nextStep: null },
+      { label: '등급이 잘못 들어가서 바로잡았어요', nextStep: null },
+      { label: '기타', nextStep: `자세한 내용은 ${SITE_NAME} 카카오톡 채널로 안내해 드려요` },
+    ]);
+  });
+
   it('#489 표의 사유와 다음에 할 일', () => {
     expect(adminNoticeText('listing_mismatch', 'close')).toEqual({
       label: '매물 정보가 실제와 달라요(가격·시간·서비스)',
