@@ -15,7 +15,8 @@ export type TourStep = {
   body: string;
   /**
    * 말풍선을 칸의 어느 쪽에 띄울지. 없으면 바로 아래 왼쪽 끝에 맞춘다.
-   * 말풍선은 밖을 눌러도 닫히지 않아서, 안내대로 눌러 볼 버튼(서비스 카드 등)을 가리지 않는 자리를 고른다
+   * 말풍선은 밖을 눌러도 닫히지 않아서, 안내대로 눌러 볼 버튼(서비스 카드 등)을 가리지 않는 자리를 고른다.
+   * right는 창이 좁아 오른쪽에 자리가 없으면 칸 위로 옮긴다(bubblePlace)
    */
   side?: 'top' | 'right' | 'bottom';
   align?: 'start' | 'end';
@@ -86,6 +87,22 @@ export const TOURS: Record<TourKey, readonly TourStep[]> = {
     },
   ],
 };
+
+/** 칸 오른쪽에 말풍선을 띄울 때 드는 너비(px): 말풍선 320(w-80) + 칸과의 사이 8 + 화면 가장자리 16 */
+export const BUBBLE_ROOM = 320 + 8 + 16;
+
+/**
+ * 말풍선을 띄울 자리. 칸 오른쪽에 띄우는 말풍선은 창이 좁아 칸이 화면 너비를 다 쓰면 들어갈 자리가 없고,
+ * 그대로 두면 왼쪽으로 뒤집혀 화면 밖으로 잘린다(#1034 133번). 그때는 아래 서비스 카드를 가리지 않게 칸 위 오른쪽 끝에 띄운다.
+ * room은 칸 오른쪽 끝에서 화면 끝까지의 너비(px)
+ */
+export function bubblePlace(
+  step: Pick<TourStep, 'side' | 'align'>,
+  room: number,
+): { side: 'top' | 'right' | 'bottom'; align: 'start' | 'end' } {
+  if (step.side === 'right' && room < BUBBLE_ROOM) return { side: 'top', align: 'end' };
+  return { side: step.side ?? 'bottom', align: step.align ?? 'start' };
+}
 
 /** 지금 화면에 보이는 칸의 말풍선만 순서대로 */
 export function availableSteps(
