@@ -7,7 +7,8 @@
 import type { SlotStatus } from '@/db/schema/slots';
 import { bookingCutoff } from '@/server/policy';
 
-import { START_PROBLEM_MESSAGES } from './slot-time';
+import { MENU_CHANGED } from './seen-menu';
+import { HOURS_PROBLEM_MESSAGES, START_PROBLEM_MESSAGES } from './slot-time';
 
 /** 재등록할 수 있는지 볼 매물 값 */
 export type RelistTarget = {
@@ -54,4 +55,27 @@ export function relistDraftMessage(code: string, message: string): string {
     return '이 매물의 메뉴를 숨겼거나 업종을 바꿔서 재등록할 수 없어요. 매물 등록에서 새로 올려 주세요';
   }
   return message;
+}
+
+/** 재등록 화면을 다시 읽으면 까닭이나 지금 값이 보이는 것. 매물·시각·영업시간 문제는 문구 목록에서 본다 */
+const READ_AGAIN: readonly string[] = [
+  MENU_CHANGED,
+  'MENU_NOT_FOUND',
+  'SLOT_OVERLAP',
+  'PUBLISH_PAUSED',
+  'SHOP_NOT_APPROVED',
+];
+
+/**
+ * [예, 다시 올리기]가 막혔을 때 화면을 새로 읽을지(SLOT-29, #1034 109번). 읽으면 더 올릴 수 없는 매물은 버튼 대신 까닭과
+ * [대시보드로]가 보이고, 메뉴 값만 바뀌었으면 지금 값으로 다시 누를 수 있다.
+ * 로그인이나 계정 문제는 읽지 않는다. 다른 화면으로 넘어가서 왜 안 됐는지 볼 수 없다
+ */
+export function mustReadRelistAgain(code: string): boolean {
+  return (
+    code in RELIST_MESSAGES ||
+    code in START_PROBLEM_MESSAGES ||
+    code in HOURS_PROBLEM_MESSAGES ||
+    READ_AGAIN.includes(code)
+  );
 }
