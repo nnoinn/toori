@@ -110,7 +110,7 @@ function SettlementItemRow({ item, now }: { item: SettlementItemView; now: Date 
   );
 }
 
-/** 거래: 서비스 일시, 처리·취소 시각(취소면 시작 몇 시간 전), 메뉴, 정가·할인율·판매가, 쿠폰 사용 */
+/** 거래: 서비스 일시, 처리·취소 시각(취소면 시작 몇 시간 전), 메뉴, 정가·할인율·판매가, 손님이 고른 옵션, 쿠폰 사용 */
 function TradeSection({ item }: { item: SettlementItemView }) {
   const before = hoursBeforeText(item.hoursBeforeStart);
   return (
@@ -125,6 +125,12 @@ function TradeSection({ item }: { item: SettlementItemView }) {
       <Row label="정가" value={formatWon(item.listPrice)} />
       <Row label="할인율" value={`${item.discountRate}%`} />
       <Row label="판매가" value={formatWon(item.salePrice)} />
+      {item.optionsAmount > 0 ? (
+        <Row label="고른 옵션" value={formatWon(item.optionsAmount)} />
+      ) : null}
+      {item.skippedOptionsAmount > 0 ? (
+        <Row label="하지 않은 옵션" value={minusWon(item.skippedOptionsAmount)} />
+      ) : null}
       {item.couponUsed ? (
         <p className="text-xs text-muted-foreground">
           쿠폰을 사용한 예약이에요. 쿠폰은 투리가 부담해서 정산 금액과 상관없어요.

@@ -198,6 +198,16 @@ test('시작이 지난 예약을 예약 현황에서 열어 방문 완료로 처
   // 대시보드가 다 그려진 뒤에 없는지 본다
   await expect(page.getByRole('tab', { name: /^예정 \d+$/ })).toBeVisible();
   await expect(needsVisitRow(page, day, time, codeTail)).toHaveCount(0);
+
+  // 7. 정산 내역의 거래 줄을 펼치면 고른 옵션과 하지 않은 옵션이 식에 들어 있어서 기준 금액과 맞는다(SETTLE-16)
+  await page.goto('/owner/settlements?view=items');
+  const settled = page.locator('details').filter({ hasText: codeTail });
+  await settled.locator('summary').click();
+  await expect(settled).toContainText(
+    `판매가 ${won(reservation.salePrice)} + 옵션 15,000원 − 하지 않은 옵션 10,000원 = ${won(reservation.salePrice + 5000)}`,
+  );
+  await expect(settled).toContainText('고른 옵션15,000원');
+  await expect(settled).toContainText('하지 않은 옵션− 10,000원');
 });
 
 /** 대시보드 맨 위 "처리 필요" 카드에서 그 예약 줄(날짜·시각과 예약번호 끝 4자리) */

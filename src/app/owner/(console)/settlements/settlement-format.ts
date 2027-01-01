@@ -71,25 +71,43 @@ export function formatDateKey(key: string): string {
 /**
  * 기준 금액이 어떻게 나왔는지 식으로(#129 정민석 11/13).
  * 고객 취소·합의 후 취소: "판매가 45,000원 × 30% = 13,500원", 이용 완료·노쇼: "판매가 45,000원 그대로",
- * 원장님 사정 취소·무효: 0원인 이유. 비율과 금액은 함수 값 그대로 쓴다
+ * 원장님 사정 취소·무효: 0원인 이유. 비율과 금액은 함수 값 그대로 쓴다.
+ * 손님이 옵션을 골랐으면(S-111) 판매가 자리에 예약 금액의 식을 쓴다: "(판매가 45,000원 + 옵션 5,000원) × 30% = 15,000원"
  */
 export function baseAmountFormula(
-  item: Pick<SettlementItemView, 'kind' | 'salePrice' | 'penaltyRate' | 'baseAmount'>,
+  item: Pick<
+    SettlementItemView,
+    'kind' | 'salePrice' | 'optionsAmount' | 'skippedOptionsAmount' | 'penaltyRate' | 'baseAmount'
+  >,
 ): string {
+  const hasOptions = item.optionsAmount > 0;
+  const booking = bookingAmountFormula(item);
   switch (item.kind) {
     case 'sale':
     case 'no_show':
-      return `판매가 ${formatWon(item.salePrice)} 그대로`;
+      return hasOptions ? `${booking} = ${formatWon(item.baseAmount)}` : `${booking} 그대로`;
     case 'penalty':
     case 'agreed_cancel':
       return item.penaltyRate === null
         ? formatWon(item.baseAmount)
-        : `판매가 ${formatWon(item.salePrice)} × ${item.penaltyRate}% = ${formatWon(item.baseAmount)}`;
+        : `${hasOptions ? `(${booking})` : booking} × ${item.penaltyRate}% = ${formatWon(item.baseAmount)}`;
     case 'owner_cancel':
       return '원장님 사정 취소는 정산할 금액이 없어요';
     case 'void':
       return '무효 처리된 예약은 정산할 금액이 없어요';
   }
+}
+
+/** 예약 금액의 식: 판매가 + 고른 옵션 − 방문 처리 때 뺀 옵션. 옵션이 없으면 판매가만 */
+function bookingAmountFormula(
+  item: Pick<SettlementItemView, 'salePrice' | 'optionsAmount' | 'skippedOptionsAmount'>,
+): string {
+  const options = item.optionsAmount > 0 ? ` + 옵션 ${formatWon(item.optionsAmount)}` : '';
+  const skipped =
+    item.skippedOptionsAmount > 0
+      ? ` − 하지 않은 옵션 ${formatWon(item.skippedOptionsAmount)}`
+      : '';
+  return `판매가 ${formatWon(item.salePrice)}${options}${skipped}`;
 }
 
 /** 서비스 시작 몇 시간 전에 취소했는지. 예: "시작 30시간 전". 값이 없는 종류면 null */
