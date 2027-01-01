@@ -72,6 +72,11 @@ export const orders = pgTable(
     // 결제 버튼 위 예약자 정보 제공 필수 동의(C-402, 동의 문구 3-1장, 10/28 결정). W11 전 주문(시드·테스트)은 비어 있다
     bookerInfoVersion: text(),
     bookerInfoAgreedAt: timestamptz(),
+    // 손님이 결제를 시작할 때 적은 예약자(#1248 12/31 nnoinn 승인, 0050). 안 바꿨으면 그때의 계정 이름·연락처다. 계정의 값을 나중에 바꿔도 그대로다.
+    // 결제창을 닫은 뒤 웹훅이나 정리 작업이 확정할 수 있어서 예약이 아니라 주문에 둔다(고른 옵션과 같다). 예약한 샵에는 이 값을 준다.
+    // 비어 있으면 이 칸을 채우기 전에 만든 주문이라 계정의 값을 보여 준다. 탈퇴하고 30일 뒤 정리에서 같이 지운다
+    bookerName: text(),
+    bookerPhone: text(),
     status: text().notNull(),
     // 포트원에서 받은 결제 상태
     pgStatus: text(),
@@ -86,6 +91,10 @@ export const orders = pgTable(
     check('orders_status_check', inValues(t.status, ORDER_STATUSES)),
     check('orders_extra_options_check', extraOptionsCheck(t.extraOptions)),
     check('orders_options_amount_check', sql`${t.optionsAmount} >= 0`),
+    // 화면과 샵에 빈 이름으로 보이지 않게 한다. 길이와 글자는 서버 함수가 본다(customerNameSchema)
+    check('orders_booker_name_check', sql`${t.bookerName} is null or btrim(${t.bookerName}) <> ''`),
+    // 연락처만 있는 예약자는 없다. 이름만 있는 것은 탈퇴 정리에서 연락처를 지운 뒤다
+    check('orders_booker_check', sql`${t.bookerPhone} is null or ${t.bookerName} is not null`),
     index('orders_customer_id_idx').on(t.customerId),
     index('orders_status_idx').on(t.status),
   ],
