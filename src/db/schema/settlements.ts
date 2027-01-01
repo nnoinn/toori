@@ -80,7 +80,7 @@ export const settlementItems = pgTable(
     kind: text().notNull(),
     // 판매가 기준 남은 금액: 이용 완료·노쇼 = 판매가, 고객 취소 = 판매가 × 위약금 비율(쿠폰과 무관)
     baseAmount: integer().notNull(),
-    // 적용한 플랫폼 수수료율(당시 값, %). 오픈 기간은 0
+    // 적용한 플랫폼 수수료율(%). 예약에 남긴 값(reservations.platform_fee_rate)이고 파트너·우수는 0(X-210)
     feeRate: integer().notNull(),
     // 플랫폼 수수료(원 미만 버림)
     feeAmount: integer().notNull(),

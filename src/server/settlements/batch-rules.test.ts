@@ -1,5 +1,5 @@
 // 목요일 정산 묶기 계산 (#353 결정 1~4, W20 ③). 지급일 판단, 샵 묶음 금액·기간, 패널티 떼기와 0원 정산을 본다.
-// 금액 기댓값은 docs/settlement-examples.md 3장(오픈 기간, 결제 수수료 3.0%는 문서의 임시 가정이라 테스트에만 넣는다).
+// 금액 기댓값은 docs/settlement-examples.md 3장(파트너, 결제 수수료 3.0%는 문서의 임시 가정이라 테스트에만 넣는다).
 
 import { describe, expect, it } from 'vitest';
 
@@ -34,8 +34,7 @@ const item = (
   orderId,
   kind,
   bookingAmount: SALE_PRICE,
-  discountRate: 10,
-  newCustomer: false,
+  platformFeeRate: 0,
   couponAmount: 0,
   occurredAt,
 });
@@ -107,7 +106,6 @@ describe('buildShopSettlement', () => {
       ],
       penalties: [],
       paymentFeeRate: PAYMENT_FEE_RATE,
-      mode: 'launch',
     });
     expect(
       draft.items.map((row) => [
@@ -138,14 +136,13 @@ describe('buildShopSettlement', () => {
     });
   });
 
-  it('정산 예시 4장(법인 전환 뒤, tiered): 할인 10%면 플랫폼 수수료 4,500원 + VAT 450원도 수수료 합계에 들어가고 정산액은 38,565원', () => {
+  it('정산 예시 4장(일반 등급): 할인 10%면 플랫폼 수수료 4,500원 + VAT 450원도 수수료 합계에 들어가고 정산액은 38,565원', () => {
     const draft = buildShopSettlement({
       payoutDate: '2026-11-19',
       previousPayoutDate: null,
-      items: [item('o-sale', { kind: 'sale' })],
+      items: [{ ...item('o-sale', { kind: 'sale' }), platformFeeRate: 10 }],
       penalties: [],
       paymentFeeRate: PAYMENT_FEE_RATE,
-      mode: 'tiered',
     });
     expect(draft.items[0]).toMatchObject({
       feeAmount: 4_500,
@@ -171,7 +168,6 @@ describe('buildShopSettlement', () => {
       ],
       penalties: [],
       paymentFeeRate: PAYMENT_FEE_RATE,
-      mode: 'launch',
     });
     expect(draft.items.map((row) => [row.orderId, row.baseAmount, row.payoutAmount])).toEqual([
       ['o-visit', 50_000, 48_350],
@@ -180,29 +176,27 @@ describe('buildShopSettlement', () => {
     expect(draft).toMatchObject({ totalBaseAmount: 65_000, payoutAmount: 48_350 + 14_505 });
   });
 
-  it('신규 고객 첫 예약(X-209)은 그 줄만 법인 전환 뒤 플랫폼 수수료에 5%p를 더한다(오픈 기간에는 0%)', () => {
-    const items = [
-      { ...item('o-new', { kind: 'sale' }), newCustomer: true },
-      item('o-old', { kind: 'sale' }),
-    ];
-    const base = { payoutDate: '2026-11-19', previousPayoutDate: null, items, penalties: [] };
-    const tiered = buildShopSettlement({
-      ...base,
+  it('플랫폼 수수료율은 줄마다 예약에 남긴 값을 쓴다(X-210): 한 샵 안에서도 등급이 바뀌기 전과 뒤의 예약이 다르다', () => {
+    const draft = buildShopSettlement({
+      payoutDate: '2026-11-19',
+      previousPayoutDate: null,
+      items: [
+        // 우수일 때 확정된 예약, 등급이 끝난 뒤 확정된 예약, 가산(X-209)이 붙은 예약
+        { ...item('o-free', { kind: 'sale' }), platformFeeRate: 0 },
+        { ...item('o-after', { kind: 'sale' }), platformFeeRate: 10 },
+        { ...item('o-new', { kind: 'penalty', penaltyRate: 30 }), platformFeeRate: 15 },
+      ],
+      penalties: [],
       paymentFeeRate: PAYMENT_FEE_RATE,
-      mode: 'tiered',
     });
-    expect(
-      tiered.items.map((row) => [row.orderId, row.feeRate, row.feeAmount, row.feeVat]),
-    ).toEqual([
-      ['o-new', 15, 6_750, 675],
-      ['o-old', 10, 4_500, 450],
-    ]);
-    const launch = buildShopSettlement({
-      ...base,
-      paymentFeeRate: PAYMENT_FEE_RATE,
-      mode: 'launch',
-    });
-    expect(launch.items.map((row) => row.feeRate)).toEqual([0, 0]);
+    expect(draft.items.map((row) => [row.orderId, row.feeRate, row.feeAmount, row.feeVat])).toEqual(
+      [
+        ['o-free', 0, 0, 0],
+        ['o-after', 10, 4_500, 450],
+        // 기준 금액 45,000 × 30% = 13,500원의 15%
+        ['o-new', 15, 2_025, 202],
+      ],
+    );
   });
 
   it('기간: 첫 정산은 처음 묶이는 거래가 끝난 한국 날짜부터, 다음부터는 직전 지급일 다음 날부터 지급일까지', () => {

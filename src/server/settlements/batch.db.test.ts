@@ -16,6 +16,7 @@ import {
   settlementHolds,
   settlementItems,
   settlements,
+  shopFeeGrades,
   slots,
 } from '@/db/schema';
 import type { ReservationStatus } from '@/db/schema/payments';
@@ -198,7 +199,6 @@ describeDb('목요일 정산 묶기 (실제 DB)', () => {
       const result = await runSettlementBatch(db, {
         now: PAYOUT_NOW,
         paymentFeeRate: PAYMENT_FEE_RATE,
-        mode: 'launch',
       });
       expect(result).toMatchObject({ status: 'done', payoutDate: '2026-11-05', failed: 0 });
 
@@ -294,7 +294,6 @@ describeDb('목요일 정산 묶기 (실제 DB)', () => {
       await runSettlementBatch(db, {
         now: PAYOUT_NOW,
         paymentFeeRate: PAYMENT_FEE_RATE,
-        mode: 'launch',
       });
       const [settlement] = await settlementsOf(tx, shop.shopId);
       expect(settlement).toMatchObject({
@@ -664,7 +663,7 @@ describeDb('목요일 정산 묶기 (실제 DB)', () => {
     });
   });
 
-  it('묶기 후보는 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, S-111)과 신규 고객 표시(X-209)를 읽고, 정산 줄은 예약 금액으로 계산한다', async () => {
+  it('묶기 후보는 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, S-111)과 예약에 남긴 플랫폼 수수료율(X-210)을 읽고, 정산 줄은 그 값으로 계산한다. 샵의 지금 등급은 보지 않는다', async () => {
     await withRollback(async (tx) => {
       const db = tx as unknown as Db;
       const shop = await createTestShop(tx, { status: 'approved' });
@@ -689,32 +688,48 @@ describeDb('목요일 정산 묶기 (실제 DB)', () => {
       };
       const plain = await done('09:00', '10:00', '11:00');
       const optioned = await withOptions(
-        await done('10:00', '11:00', '12:00', { newCustomer: true }),
+        await done('10:00', '11:00', '12:00', { feeGrade: 'standard', platformFeeRate: 10 }),
       );
       const skipped = await withOptions(
         await done('11:00', '12:00', '13:00', {
-          newCustomer: false,
+          feeGrade: 'excellent',
+          platformFeeRate: 0,
           skippedOptionIds: ['opt-long'],
           skippedOptionsAmount: 3_000,
         }),
       );
+      // 노쇼와 고객 취소 위약금도 예약에 남긴 비율이다
+      const noShow = await done('12:00', '13:00', '14:00', {
+        visitResult: 'no_show',
+        feeGrade: 'standard',
+        platformFeeRate: 10,
+      });
+      const penalty = await customerCancel(tx, shop, '13:00', '14:00');
+      await tx
+        .update(reservations)
+        .set({ feeGrade: 'standard', platformFeeRate: 10 })
+        .where(eq(reservations.id, penalty.reservation.id));
+      // 모두 확정된 뒤에 샵이 파트너가 됐다. 이미 확정된 예약의 비율은 바뀌지 않는다
+      await tx
+        .insert(shopFeeGrades)
+        .values({ shopId: shop.shopId, grade: 'partner', startsAt: kst('2026-11-02', '00:00') });
 
       const candidates = (
         await readBatchCandidates(tx, { cutoff: kst('2026-11-05', '00:00') })
       ).filter((candidate) => candidate.shopId === shop.shopId);
       const byOrder = new Map(candidates.map((candidate) => [candidate.orderId, candidate]));
-      // 신규 고객 표시가 비어 있던 예약(이 칸 전에 확정된 예약)은 신규 고객이 아니다
+      // 비율이 비어 있는 예약(이 칸 전에 확정된 예약)은 0%다
       expect(byOrder.get(plain.order.id)).toMatchObject({
         bookingAmount: 45_000,
-        newCustomer: false,
+        platformFeeRate: 0,
       });
       expect(byOrder.get(optioned.order.id)).toMatchObject({
         bookingAmount: 50_000,
-        newCustomer: true,
+        platformFeeRate: 10,
       });
       expect(byOrder.get(skipped.order.id)).toMatchObject({
         bookingAmount: 47_000,
-        newCustomer: false,
+        platformFeeRate: 0,
       });
 
       await runSettlementBatch(db, { now: PAYOUT_NOW, paymentFeeRate: PAYMENT_FEE_RATE });
@@ -727,9 +742,13 @@ describeDb('목요일 정산 묶기 (실제 DB)', () => {
         })
         .from(settlementItems)
         .where(
-          inArray(settlementItems.orderId, [plain.order.id, optioned.order.id, skipped.order.id]),
+          inArray(
+            settlementItems.orderId,
+            [plain, optioned, skipped, noShow, penalty].map((made) => made.order.id),
+          ),
         );
-      // 오픈 기간이라 신규 고객이어도 플랫폼 수수료 0%. 47,000원 − 결제 수수료 1,410원 − VAT 141원 = 45,449원
+      // 50,000 − (5,000 + 500) − (1,500 + 150) = 42,850 / 47,000 − (1,410 + 141) = 45,449
+      // 노쇼 45,000 − (4,500 + 450) − (1,350 + 135) = 38,565 / 위약금 13,500 − (1,350 + 135) − (405 + 40) = 11,570
       expect(new Map(items.map((item) => [item.orderId, item]))).toEqual(
         new Map([
           [
@@ -738,11 +757,19 @@ describeDb('목요일 정산 묶기 (실제 DB)', () => {
           ],
           [
             optioned.order.id,
-            { orderId: optioned.order.id, baseAmount: 50_000, feeRate: 0, payoutAmount: 48_350 },
+            { orderId: optioned.order.id, baseAmount: 50_000, feeRate: 10, payoutAmount: 42_850 },
           ],
           [
             skipped.order.id,
             { orderId: skipped.order.id, baseAmount: 47_000, feeRate: 0, payoutAmount: 45_449 },
+          ],
+          [
+            noShow.order.id,
+            { orderId: noShow.order.id, baseAmount: 45_000, feeRate: 10, payoutAmount: 38_565 },
+          ],
+          [
+            penalty.order.id,
+            { orderId: penalty.order.id, baseAmount: 13_500, feeRate: 10, payoutAmount: 11_570 },
           ],
         ]),
       );
