@@ -436,6 +436,24 @@ test.describe('이의제기에서 원장님 사정 취소로 바꾸기(A-104)', 
     );
   });
 
+  test('상세를 열어 둔 사이 정산서에 묶인 예약은 확인 창이 이유를 보여 주고 바꾸지 않는다', async ({
+    page,
+  }) => {
+    const booking = await addMoneyBooking({ startsIn: -3 * HOUR, visit: 'visited' });
+    const disputeId = await addDispute(booking, { channel: 'app', type: 'after_start' });
+    await page.goto(`/admin/disputes/${disputeId}`);
+    const form = card(page, '결론');
+    await form.getByRole('radio', { name: OWNER_FAULT }).check();
+    await form.getByLabel('결론 메모').fill('샵이 닫혀 있던 것을 확인함');
+    await bundleIntoSettlement(booking);
+
+    await form.getByRole('button', { name: '결론 기록' }).click();
+    const dialog = page.getByRole('dialog', { name: '원장님 사정 취소로 바꿀까요?' });
+    await expect(dialog.getByRole('alert')).toHaveText('이미 정산에 묶인 예약이라 바꿀 수 없어요');
+    await expect(dialog.getByRole('button', { name: '원장님 사정 취소로 바꾸기' })).toHaveCount(0);
+    expect(await refundedByPortOne(booking)).toEqual([]);
+  });
+
   test('환불 결과를 기다리는 동안에는 이어서 하는 것만 할 수 있고, 두 번 돌려주지 않는다', async ({
     page,
   }) => {
