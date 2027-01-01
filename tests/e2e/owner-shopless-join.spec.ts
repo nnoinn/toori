@@ -102,7 +102,8 @@ test('입점 신청을 적던 중에 새로 고치면 나갈지 묻고, 남으�
   );
   await signInAs(context, MEMBER, baseURL!, { mode: 'owner' });
   const asked: string[] = [];
-  let stay = true;
+  // 묻지 않아야 할 때 물으면 나가기를 골라서, 멈추지 않고 물은 횟수에서 실패하게 한다
+  let stay = false;
   page.on('dialog', async (dialog) => {
     asked.push(dialog.type());
     await (stay ? dialog.dismiss() : dialog.accept());
@@ -119,15 +120,17 @@ test('입점 신청을 적던 중에 새로 고치면 나갈지 묻고, 남으�
   expect(asked, '적은 것이 없을 때').toEqual([]);
 
   // 2. 적은 뒤에는 묻는다. 남으면 적던 것이 그대로다
+  stay = true;
   await shopName.click();
   await shopName.pressSequentially('하늘 헤어');
   await refresh();
   await expect.poll(() => asked, '적은 것이 있을 때').toEqual(['beforeunload']);
   await expect(shopName).toHaveValue('하늘 헤어');
 
-  // 3. 앱 안에서 [←]로 나간 화면에서는 묻지 않는다
+  // 3. 앱 안에서 [←]로 나간 화면에서는 묻지 않는다. 주소가 화면보다 먼저 바뀌므로 화면이 바뀔 때까지 기다린다
+  stay = false;
   await page.getByRole('button', { name: '뒤로' }).click();
-  await expect(page).toHaveURL(/\/owner\/start$/);
+  await expect(page.getByRole('link', { name: '내 샵 입점 신청하기' })).toBeVisible();
   await page.reload();
   expect(asked, '다른 화면으로 나간 뒤').toHaveLength(1);
 
@@ -136,7 +139,6 @@ test('입점 신청을 적던 중에 새로 고치면 나갈지 묻고, 남으�
   await expect(shopName).toHaveValue('');
   await shopName.click();
   await shopName.pressSequentially('하늘 헤어');
-  stay = false;
   await refresh();
   await expect.poll(() => asked).toHaveLength(2);
   await expect(shopName).toHaveValue('');
