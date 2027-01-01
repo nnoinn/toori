@@ -54,6 +54,8 @@ export const FILES = [
   'src/app/owner/join/owner-join.ts',
   'src/app/owner/(console)/settings/shop/shop-profile.ts',
   'src/app/owner/(console)/settings/menu/menu.ts',
+  'src/app/owner/(console)/settings/menu/menu-preview.ts',
+  'src/app/owner/(console)/settings/images/images-preview.ts',
   'src/app/owner/(console)/settings/images/shop-images.ts',
   'src/app/owner/(console)/settlements/settlement-format.ts',
   'src/app/owner/(console)/dashboard/dashboard.ts',

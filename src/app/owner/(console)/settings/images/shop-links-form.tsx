@@ -2,7 +2,7 @@
 
 // 인스타그램·네이버 플레이스 주소 (O6, S-105). 비워 둬도 된다. 저장 전에 화면에서 한 번 검사하고, 서버 함수가 다시 검사한다.
 
-import { useState, useTransition } from 'react';
+import { type Dispatch, type SetStateAction, useState, useTransition } from 'react';
 import { cn } from 'cn';
 
 import { Button } from '@/components/ui/button';
@@ -12,21 +12,26 @@ import { Input } from '@/components/ui/input';
 import { fieldA11y, FormField } from '../../../form-field';
 import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
 import { saveShopLinks } from './actions';
+import type { ShopLinkInput } from './images-preview';
 import {
   SHOP_LINK_RULES,
   type ShopLinkErrors,
   type ShopLinkField,
-  type ShopLinks,
   validateShopLinks,
 } from './shop-images';
 
 const FIELDS = Object.keys(SHOP_LINK_RULES) as ShopLinkField[];
 
-export function ShopLinksForm({ shopId, initial }: { shopId: string; initial: ShopLinks }) {
-  const [form, setForm] = useState<Record<ShopLinkField, string>>({
-    instagramUrl: initial.instagramUrl ?? '',
-    naverPlaceUrl: initial.naverPlaceUrl ?? '',
-  });
+export function ShopLinksForm({
+  shopId,
+  form,
+  onFormChange,
+}: {
+  shopId: string;
+  /** 칸에 적은 값. 옆 미리보기도 같이 써서 위(shop-images-editor.tsx)에 둔다 */
+  form: ShopLinkInput;
+  onFormChange: Dispatch<SetStateAction<ShopLinkInput>>;
+}) {
   const [errors, setErrors] = useState<ShopLinkErrors>({});
   const [status, setStatus] = useState<{ kind: 'saved' | 'error'; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -50,7 +55,7 @@ export function ShopLinksForm({ shopId, initial }: { shopId: string; initial: Sh
       }
       if (result.ok) {
         // 저장한 모양(앞뒤 빈칸을 뺀 주소)으로 칸을 맞춘다
-        setForm({
+        onFormChange({
           instagramUrl: checked.data.instagramUrl ?? '',
           naverPlaceUrl: checked.data.naverPlaceUrl ?? '',
         });
@@ -89,7 +94,7 @@ export function ShopLinksForm({ shopId, initial }: { shopId: string; initial: Sh
                 value={form[field]}
                 onChange={(event) => {
                   const value = event.target.value;
-                  setForm((prev) => ({ ...prev, [field]: value }));
+                  onFormChange((prev) => ({ ...prev, [field]: value }));
                   setStatus(null);
                 }}
               />

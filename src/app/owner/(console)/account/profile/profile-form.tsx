@@ -2,7 +2,7 @@
 
 // 내 디자이너 프로필 양식 (S-415, #795). 사진·직급·소개를 고치고, 이름은 보여 주기만 한다(원장님·매니저가 정한다).
 // 사진은 원장님 디자이너 창과 같은 사진 칸(designer-photo-picker)을 쓰고, [저장]할 때 내 디자이너 폴더 업로드 주소로 올린다.
-// 본인 사진이라 원장님 창의 동의 9-3 체크칸은 없다.
+// 본인 사진이라 원장님 창의 동의 9-3 체크칸은 없다. 옆(좁으면 아래)에 손님에게 보일 모습을 보여 준다(#839 ③).
 // 들어가자마자 보는 단계(welcome)면 [저장하고 시작하기]로 저장한 뒤 원장님 화면으로 가고, [나중에 하기]로 건너뛴다.
 
 import { useState, useTransition } from 'react';
@@ -25,6 +25,7 @@ import {
   uploadPickedPhoto,
   usePickedPhoto,
 } from '../../settings/designers/designer-photo-picker';
+import { DesignerPreviewPanel } from '../../settings/designers/designer-preview-panel';
 import {
   type DesignerFieldErrors,
   type DesignerPhotoChange,
@@ -108,99 +109,111 @@ export function MyProfileForm({
   const fieldProps = (field: ProfileField) => fieldA11y(`profile-${field}`, errors[field]);
 
   return (
-    <Card>
-      <CardHeader>
-        {welcome ? (
-          <>
-            <CardTitle>{MY_PROFILE_TEXT.welcome}</CardTitle>
-            <p className="text-sm text-muted-foreground">{MY_PROFILE_TEXT.welcomeHint}</p>
-          </>
-        ) : (
-          <CardTitle>{designer.name}</CardTitle>
-        )}
-      </CardHeader>
-      <CardContent>
-        <form
-          className="flex flex-col gap-4"
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault();
-            save();
-          }}
-        >
-          <div className="flex flex-col gap-1 text-sm">
-            <p>
-              <span className="text-muted-foreground">이름 </span>
-              <span className="font-semibold">{designer.name}</span>
-            </p>
-            <p className="text-muted-foreground">{MY_PROFILE_TEXT.nameHint}</p>
-          </div>
-          <fieldset className="flex flex-col gap-2">
-            <legend className="text-sm font-medium">사진 (선택)</legend>
-            <DesignerPhotoPicker
-              currentSrc={currentPhoto}
-              currentAlt={`${designer.name} 사진`}
-              picked={picked}
-              error={photoError}
-              disabled={pending}
-              onPick={(photo) => {
-                setPicked(photo);
-                setStatus(null);
-              }}
-              onClear={() => {
-                setPicked(null);
-                setPhotoError(null);
-                setRemoved(Boolean(designer.photoPath));
-                setStatus(null);
-              }}
-              onError={setPhotoError}
-            />
-          </fieldset>
-          <FormField label="직급 (선택)" id="profile-title" error={errors.title}>
-            <Input
-              {...fieldProps('title')}
-              placeholder="예: 실장"
-              maxLength={DESIGNER_TITLE_MAX}
-              value={form.title}
-              onChange={(event) => update('title', event.target.value)}
-            />
-          </FormField>
-          <FormField label="소개 (선택)" id="profile-intro" error={errors.intro}>
-            <Textarea
-              {...fieldProps('intro')}
-              rows={3}
-              placeholder="예: 펌·염색 10년, 손상모 케어를 잘해요"
-              maxLength={DESIGNER_INTRO_MAX}
-              value={form.intro}
-              onChange={(event) => update('intro', event.target.value)}
-            />
-          </FormField>
-          <div className="flex flex-wrap items-center justify-end gap-3">
-            {status ? (
-              <span
-                role={status.kind === 'error' ? 'alert' : 'status'}
-                className={cn(
-                  'text-sm',
-                  status.kind === 'error' ? 'text-destructive' : 'text-muted-foreground',
-                )}
-              >
-                {status.text}
-              </span>
-            ) : null}
-            {welcome ? (
-              <Link
-                href={AFTER_PROFILE_PATH}
-                className={buttonVariants({ variant: 'outline', size: 'lg' })}
-              >
-                {MY_PROFILE_TEXT.later}
-              </Link>
-            ) : null}
-            <Button type="submit" size="lg" disabled={pending}>
-              {pending ? '저장 중…' : welcome ? MY_PROFILE_TEXT.saveAndStart : MY_PROFILE_TEXT.save}
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start">
+      <Card>
+        <CardHeader>
+          {welcome ? (
+            <>
+              <CardTitle>{MY_PROFILE_TEXT.welcome}</CardTitle>
+              <p className="text-sm text-muted-foreground">{MY_PROFILE_TEXT.welcomeHint}</p>
+            </>
+          ) : (
+            <CardTitle>{designer.name}</CardTitle>
+          )}
+        </CardHeader>
+        <CardContent>
+          <form
+            className="flex flex-col gap-4"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              save();
+            }}
+          >
+            <div className="flex flex-col gap-1 text-sm">
+              <p>
+                <span className="text-muted-foreground">이름 </span>
+                <span className="font-semibold">{designer.name}</span>
+              </p>
+              <p className="text-muted-foreground">{MY_PROFILE_TEXT.nameHint}</p>
+            </div>
+            <fieldset className="flex flex-col gap-2">
+              <legend className="text-sm font-medium">사진 (선택)</legend>
+              <DesignerPhotoPicker
+                currentSrc={currentPhoto}
+                currentAlt={`${designer.name} 사진`}
+                picked={picked}
+                error={photoError}
+                disabled={pending}
+                onPick={(photo) => {
+                  setPicked(photo);
+                  setStatus(null);
+                }}
+                onClear={() => {
+                  setPicked(null);
+                  setPhotoError(null);
+                  setRemoved(Boolean(designer.photoPath));
+                  setStatus(null);
+                }}
+                onError={setPhotoError}
+              />
+            </fieldset>
+            <FormField label="직급 (선택)" id="profile-title" error={errors.title}>
+              <Input
+                {...fieldProps('title')}
+                placeholder="예: 실장"
+                maxLength={DESIGNER_TITLE_MAX}
+                value={form.title}
+                onChange={(event) => update('title', event.target.value)}
+              />
+            </FormField>
+            <FormField label="소개 (선택)" id="profile-intro" error={errors.intro}>
+              <Textarea
+                {...fieldProps('intro')}
+                rows={3}
+                placeholder="예: 펌·염색 10년, 손상모 케어를 잘해요"
+                maxLength={DESIGNER_INTRO_MAX}
+                value={form.intro}
+                onChange={(event) => update('intro', event.target.value)}
+              />
+            </FormField>
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              {status ? (
+                <span
+                  role={status.kind === 'error' ? 'alert' : 'status'}
+                  className={cn(
+                    'text-sm',
+                    status.kind === 'error' ? 'text-destructive' : 'text-muted-foreground',
+                  )}
+                >
+                  {status.text}
+                </span>
+              ) : null}
+              {welcome ? (
+                <Link
+                  href={AFTER_PROFILE_PATH}
+                  className={buttonVariants({ variant: 'outline', size: 'lg' })}
+                >
+                  {MY_PROFILE_TEXT.later}
+                </Link>
+              ) : null}
+              <Button type="submit" size="lg" disabled={pending}>
+                {pending
+                  ? '저장 중…'
+                  : welcome
+                    ? MY_PROFILE_TEXT.saveAndStart
+                    : MY_PROFILE_TEXT.save}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+      <DesignerPreviewPanel
+        name={designer.name}
+        {...form}
+        photoUrl={picked?.previewUrl ?? currentPhoto}
+        className="lg:sticky lg:top-4"
+      />
+    </div>
   );
 }

@@ -4,7 +4,7 @@
 // 올리기: 브라우저에서 줄이기 → 업로드 주소 받기(createShopImageUploadUrl) → Storage에 직접 올리기 → 정보 저장(saveShopImage)
 // 스타일 사진 순서는 사진 아래 손잡이를 끌어서 바꾼다(#358 2번, 공통 UI SortableList의 여러 칸 모양). 놓으면 바로 저장한다.
 
-import { useOptimistic, useRef, useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import { cn } from 'cn';
 import Image from 'next/image';
 import { ImageOff, ImagePlus } from 'lucide-react';
@@ -30,8 +30,8 @@ import { deleteShopImage, reorderStyleImages, saveShopImage, setShopImageMenu } 
 import { isAllowedImageType, resizeImage } from './resize-image';
 import { SHOP_IMAGE_KIND_LABELS, SHOP_IMAGE_LIMITS } from './shop-images';
 
-type ImageItem = { id: string; kind: ShopImageKind; url: string; menuId: string | null };
-type MenuOption = { id: string; name: string; hidden: boolean };
+export type ImageItem = { id: string; kind: ShopImageKind; url: string; menuId: string | null };
+export type MenuOption = { id: string; name: string; hidden: boolean };
 
 const ACCEPT = UPLOAD_ALLOWED_TYPES.join(',');
 const NO_MENU = '';
@@ -42,16 +42,21 @@ export function ShopImagesManager({
   shopId,
   images,
   menus,
+  onReorder,
+  onMenuPick,
 }: {
   shopId: string;
+  /** 화면에 보이는 순서. 끌어 놓은 순서는 저장하는 동안에도 여기에 먼저 들어온다 */
   images: ImageItem[];
   menus: MenuOption[];
+  /** 끌어 놓은 순서를 저장하기 전에 먼저 보여준다(옆 미리보기도 같이 바뀐다) */
+  onReorder: (images: ImageItem[]) => void;
+  /** 사진에 이을 메뉴를 골랐다(떼면 부르지 않는다) */
+  onMenuPick: (menuId: string) => void;
 }) {
   const main = images.find((image) => image.kind === 'main') ?? null;
   const styles = images.filter((image) => image.kind === 'style');
   const styleLeft = SHOP_IMAGE_LIMITS.style - styles.length;
-  // 끌어 놓은 순서를 저장하는 동안 먼저 보여준다. 실패하면 원래 순서(styles)로 저절로 돌아간다
-  const [orderedStyles, setOrderedStyles] = useOptimistic(styles);
 
   const mainInput = useRef<HTMLInputElement>(null);
   const styleInput = useRef<HTMLInputElement>(null);
@@ -145,13 +150,13 @@ export function ShopImagesManager({
   function reorder(imageIds: string[]) {
     const byId = new Map(styles.map((image) => [image.id, image]));
     run(async () => {
-      setOrderedStyles(imageIds.flatMap((id) => byId.get(id) ?? []));
+      onReorder([...(main ? [main] : []), ...imageIds.flatMap((id) => byId.get(id) ?? [])]);
       return reorderStyleImages(shopId, imageIds);
     });
   }
 
   /** 화면에 보이는 자리(1부터). 사진 이름·손잡이 이름표에 쓴다 */
-  const placeOf = (image: ImageItem) => orderedStyles.indexOf(image) + 1;
+  const placeOf = (image: ImageItem) => styles.indexOf(image) + 1;
 
   return (
     <div className="flex flex-col gap-4">
@@ -227,8 +232,7 @@ export function ShopImagesManager({
             </CardTitle>
             <p className="text-sm text-muted-foreground">
               시술 결과 사진이에요. 상세 화면에서 대표 사진 다음에 이 순서대로 나와요. 사진 아래
-              손잡이를 끌어서 순서를 바꿔요. 메뉴를 골라 두면 어떤 메뉴의 사진인지 함께 보여줄 수
-              있어요(고르지 않아도 돼요).
+              손잡이를 끌어서 순서를 바꿔요. 메뉴를 고르면 그 메뉴 매물에는 그 사진만 보여요.
             </p>
           </div>
           <Button
@@ -248,7 +252,7 @@ export function ShopImagesManager({
           ) : (
             <SortableList
               layout="grid"
-              items={orderedStyles}
+              items={styles}
               getId={(image) => image.id}
               getName={(image) => `${placeOf(image)}번째 사진`}
               onReorder={reorder}
@@ -278,9 +282,11 @@ export function ShopImagesManager({
                     aria-label={`${placeOf(image)}번째 사진 메뉴`}
                     value={image.menuId ?? NO_MENU}
                     disabled={busy}
-                    onChange={(event) =>
-                      run(() => setShopImageMenu(shopId, image.id, event.target.value || null))
-                    }
+                    onChange={(event) => {
+                      const menuId = event.target.value || null;
+                      if (menuId) onMenuPick(menuId);
+                      run(() => setShopImageMenu(shopId, image.id, menuId));
+                    }}
                     className="h-8 rounded-lg border bg-card px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
                   >
                     <option value={NO_MENU}>메뉴 고르지 않음</option>

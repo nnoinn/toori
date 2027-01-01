@@ -92,6 +92,9 @@ test('메뉴에서 정한 디자이너와 추가 요금 옵션은 매물을 올�
   await page.getByRole('button', { name: '메뉴 추가', exact: true }).click();
   // 서비스 종류는 고르지 않는다. 이름을 적으면 아래에 저절로 정한 종류가 보이고 이름을 따라 바뀐다(MENU-12)
   const typeLine = dialog.getByText(/^종류: /);
+  // 옆 미리보기는 이름과 정가를 적으면 나온다(MENU-14)
+  const preview = dialog.getByRole('region', { name: '손님에게 이렇게 보여요' });
+  await expect(preview).toContainText('이름과 정가를 적으면 여기에 보여요');
   await expect(typeLine).toHaveCount(0);
   await expect(dialog.getByRole('group', { name: '서비스 종류' })).toHaveCount(0);
   await dialog.getByLabel('서비스 이름').fill('뿌리 염색');
@@ -125,6 +128,13 @@ test('메뉴에서 정한 디자이너와 추가 요금 옵션은 매물을 올�
   await page.getByRole('menuitem', { name: '기장', exact: true }).click();
   await expect(dialog.getByLabel('옵션 3 묶음 이름(선택)')).toHaveValue('기장');
   await expect(dialog.getByText('3 / 10줄')).toBeVisible();
+  // 저장하기 전에 적은 값이 손님 매물 상세처럼 보인다. 가격은 정가만이고, 같은 묶음 옵션은 붙는다
+  await expect(preview).toContainText(`${MENU_NAME} · ${DESIGNER}`);
+  await expect(preview).toContainText(
+    /기장.*어깨 아래.*가슴 아래.*\+20,000원.*클리닉 추가.*\+15,000원/,
+  );
+  await expect(preview).toContainText('서비스 종류클리닉걸리는 시간2시간가격80,000원');
+  await expect(preview).not.toContainText('%');
 
   // 10원 단위가 아닌 금액은 저장 전에 그 줄에서 막히고, 아무것도 저장하지 않는다
   await dialog.getByRole('button', { name: '저장', exact: true }).click();

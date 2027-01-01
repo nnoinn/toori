@@ -149,6 +149,10 @@ test('원장님 쪽 계정이 없는 사람이 이름·번호·동의를 넣고 
 
   await title.fill('실장');
   await intro.fill('E2E 펌을 잘해요');
+  // 저장하기 전에 옆에 손님이 볼 프로필이 바뀐다(DESIGNER-18)
+  const preview = page.getByRole('region', { name: '손님에게 이렇게 보여요' });
+  await expect(preview).toContainText('실장');
+  await expect(preview).toContainText('E2E 펌을 잘해요');
   // 연결이 끊긴 채 저장하면 고친 값을 두고 안내한다(ERR-05). 다시 연결해 누르면 저장된다
   const saveAndStart = page.getByRole('button', { name: '저장하고 시작하기' });
   await context.setOffline(true);
