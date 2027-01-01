@@ -171,8 +171,8 @@ export function MenuStep({
             <Badge variant="secondary" className="bg-accent text-accent-foreground">
               {serviceTypeLabel(item.serviceType)}
             </Badge>
-            <span className="font-semibold">{item.name}</span>
-            <span className="text-sm text-muted-foreground">
+            <span className="max-w-full font-semibold">{item.name}</span>
+            <span className="max-w-full text-sm text-muted-foreground">
               {item.designerName ? `${item.designerName} · ` : null}정가 {formatWon(item.listPrice)}{' '}
               · {formatDuration(item.durationMinutes)}
             </span>

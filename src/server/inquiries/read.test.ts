@@ -119,7 +119,7 @@ describe('내 문의 목록', () => {
 });
 
 describe('내 문의 상세', () => {
-  it('세션 계정의 문의를 주고, 사진은 5분 열리는 주소로 준다(만들지 못한 사진은 뺀다)', async () => {
+  it('세션 계정의 문의를 주고, 사진은 1시간 열리는 주소로 준다(만들지 못한 사진은 뺀다)', async () => {
     expect(await getMyInquiry(INQUIRY_ID)).toEqual({
       ok: true,
       data: {
@@ -136,7 +136,7 @@ describe('내 문의 상세', () => {
     });
     expect(state.calls).toEqual([
       ['get', { sender: CUSTOMER, inquiryId: INQUIRY_ID }],
-      ['sign', { bucket: 'inquiry-photos', paths: ROW.photoPaths, seconds: 300 }],
+      ['sign', { bucket: 'inquiry-photos', paths: ROW.photoPaths, seconds: 3600 }],
     ]);
   });
 

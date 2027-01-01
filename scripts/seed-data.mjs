@@ -8,24 +8,24 @@
 /** 시드 계정 이메일 도메인. 이 도메인의 계정과 그 데이터만 시드로 보고 지우고 다시 넣는다 */
 export const SEED_EMAIL_DOMAIN = 'seed.test';
 
-const DANWON = { sido: '경기', sigungu: '안산시 단원구', sigunguCode: '41273' };
-const SANGNOK = { sido: '경기', sigungu: '안산시 상록구', sigunguCode: '41271' };
+export const DANWON = { sido: '경기', sigungu: '안산시 단원구', sigunguCode: '41273' };
+export const SANGNOK = { sido: '경기', sigungu: '안산시 상록구', sigunguCode: '41271' };
 // 이웃 지역. 승인된 샵은 있지만 매물이 하나도 없다(빈 화면 확인, #18)
 const SIHEUNG = { sido: '경기', sigungu: '시흥시', sigunguCode: '41390' };
 
 // weekday 0=일 ~ 6=토 (docs/schema-v1.md shops.business_hours)
-const HAIR_HOURS = [
+export const HAIR_HOURS = [
   { weekday: 0, open: '10:00', close: '19:00' },
   { weekday: 1, closed: true },
   ...[2, 3, 4, 5, 6].map((weekday) => ({ weekday, open: '10:00', close: '20:00' })),
 ];
-const NAIL_HOURS = [
+export const NAIL_HOURS = [
   { weekday: 0, closed: true },
   ...[1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, open: '11:00', close: '21:00' })),
 ];
 
-const INSTAGRAM = 'https://www.instagram.com/';
-const NAVER_PLACE = 'https://map.naver.com/';
+export const INSTAGRAM = 'https://www.instagram.com/';
+export const NAVER_PLACE = 'https://map.naver.com/';
 
 /**
  * 샵 15곳. 샵마다 원장님 계정이 하나씩 있다(owner-<key>@seed.test).

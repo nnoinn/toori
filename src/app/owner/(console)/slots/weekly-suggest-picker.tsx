@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { WEEKLY_SUGGEST_LOOKBACK_WEEKS } from '@/server/policy';
 
 import type { SlotMenuOption } from './slot-form';
+import { QUICK_PICK_CLASS } from './slot-preset-picker';
 import {
   type ChosenSlotValues,
   isSameSuggestion,
@@ -63,6 +64,7 @@ export function WeeklySuggestPicker({
                   type="button"
                   variant="outline"
                   size="sm"
+                  className={QUICK_PICK_CLASS}
                   disabled
                   aria-label={`${label}, 올렸어요`}
                 >
@@ -80,7 +82,10 @@ export function WeeklySuggestPicker({
                 size="sm"
                 aria-pressed={pressed}
                 disabled={disabled}
-                className={cn(pressed && 'border-primary bg-primary/10 text-primary')}
+                className={cn(
+                  QUICK_PICK_CLASS,
+                  pressed && 'border-primary bg-primary/10 text-primary',
+                )}
                 onClick={() => onChoose(chip)}
               >
                 {label}

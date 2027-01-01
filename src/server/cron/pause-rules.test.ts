@@ -1,7 +1,11 @@
 // 전체 점검으로 쉰 예약 작업 알아보기와 따라잡을 때(A-117, OPS-22). 기댓값의 근거: docs/stage3-spec.md A-117 '예약 작업(cron)'과
 // 알림 규칙(밤 9시~아침 8시에는 보내지 않는다, C-601), 주간 권유는 월요일 시작 주(S-411).
 
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
+
+import { WEEKLY_SUGGEST_HOUR } from '@/server/policy/cron';
 
 import {
   digestDueAt,
@@ -169,6 +173,7 @@ describe('주간 권유가 시간이 모자라 남긴 샵을 이어서 하기 (N
   const NOW = kst('21T10:10');
   const suggestRun = (startedAt: Date, left: number, lastShopId: string | null) => ({
     startedAt,
+    ok: true,
     summary: { suggest: { sent: 1, left, lastShopId }, pushQueue: { left: 9 } },
   });
   const failed = (startedAt: Date) => ({
@@ -196,7 +201,7 @@ describe('주간 권유가 시간이 모자라 남긴 샵을 이어서 하기 (N
     for (const broken of [empty, failed, paused]) {
       expect(weeklySuggestResume([broken(kst('21T10:05')), first], NOW)).toEqual({ after: 's-9' });
     }
-    // 처음부터 실패한 주는 이어서 하지 않는다(새 매물 알림과 같다)
+    // 통째로 실패한 주는 이어서 할 곳이 없다. 처음부터 다시 할지는 아래 describe가 본다
     expect(weeklySuggestResume([failed(FIRST)], NOW)).toBeNull();
     // 남은 수를 적지 않던 예전 기록
     expect(weeklySuggestResume([ran(FIRST)], NOW)).toBeNull();
@@ -214,6 +219,80 @@ describe('주간 권유가 시간이 모자라 남긴 샵을 이어서 하기 (N
     // 다음 주 월요일 10시 실행은 처음 샵부터 새로 한다
     expect(at('28T09:00')).toBe(false);
     expect(weeklySuggestResume(runs, kst('28T10:00'))).toBeNull();
+  });
+});
+
+describe('주간 권유가 통째로 실패한 날 처음부터 다시 하기 (NOTI-30, 12/29 nnoinn)', () => {
+  // 12/21은 월요일, 12/22는 화요일
+  const FIRST = kst('21T10:00');
+  type Run = Parameters<typeof shouldContinueWeeklySuggest>[0][number];
+  const run = (startedAt: Date, ok: boolean | null, summary: unknown = null): Run => ({
+    startedAt,
+    ok,
+    summary,
+  });
+  const again = (runs: readonly Run[], text: string) =>
+    shouldContinueWeeklySuggest(runs, kst(text));
+  const stepFailed = { suggest: { stepError: 'TypeError: boom' }, pushQueue: { left: 9 } };
+
+  it('실패로 끝났으면 다음 5분 차례부터 그날 밤 9시 전까지 다시 한다. 다음 날로 넘어가지 않는다', () => {
+    // 작업이 통째로 던진 기록과, 권유만 실패하고 푸시는 보낸 기록
+    for (const failed of [run(FIRST, false), run(FIRST, false, stepFailed)]) {
+      expect(again([failed], '21T10:05')).toBe(true);
+      expect(again([failed], '21T20:59')).toBe(true);
+      expect(again([failed], '21T21:00')).toBe(false);
+      expect(again([failed], '22T08:00')).toBe(false);
+    }
+  });
+
+  it('다시 한 것도 실패하면 또 하고, 성공하면 그만한다', () => {
+    const first = run(FIRST, false);
+    expect(again([run(kst('21T10:05'), false), first], '21T10:10')).toBe(true);
+    const done = run(kst('21T10:10'), true, { suggest: { sent: 3, left: 0, lastShopId: 's-3' } });
+    expect(again([done, run(kst('21T10:05'), false), first], '21T10:15')).toBe(false);
+  });
+
+  it('끝난 기록이 없으면 아직 도는 중일 수 있어서 시작하고 10분을 기다린다', () => {
+    const open = run(FIRST, null);
+    expect(again([open], '21T10:05')).toBe(false);
+    expect(again([open], '21T10:09:59')).toBe(false);
+    expect(again([open], '21T10:10')).toBe(true);
+    // 앞이 실패했어도 지금 다시 하는 중이면 겹쳐 돌리지 않는다
+    expect(again([run(kst('21T10:05'), null), run(FIRST, false)], '21T10:10')).toBe(false);
+  });
+
+  it('월요일인데 이번 주 실행 기록이 아예 없으면 10시 10분부터 한다. 다른 요일에는 하지 않는다', () => {
+    const lastWeek = run(kst('14T10:00'), true, { suggest: { left: 0, lastShopId: 's-3' } });
+    for (const runs of [[], [lastWeek]]) {
+      expect(again(runs, '21T09:00')).toBe(false);
+      expect(again(runs, '21T10:09:59')).toBe(false);
+      expect(again(runs, '21T10:10')).toBe(true);
+      expect(again(runs, '21T20:59')).toBe(true);
+      expect(again(runs, '21T21:00')).toBe(false);
+      expect(again(runs, '22T10:10')).toBe(false);
+      expect(again(runs, '27T10:10')).toBe(false);
+    }
+  });
+
+  it('이번 주에 권유를 돌린 결과가 있으면 그 뒤나 푸시가 실패했어도 처음부터 다시 하지 않는다', () => {
+    const done = { suggest: { sent: 3, left: 0, lastShopId: 's-3' } };
+    const pushFailed = { ...done, pushQueue: { stepError: 'TypeError: boom' } };
+    expect(again([run(FIRST, false, pushFailed)], '21T10:05')).toBe(false);
+    expect(again([run(kst('21T10:05'), false), run(FIRST, true, done)], '21T10:10')).toBe(false);
+    // 남은 수를 적지 않던 예전 성공 기록
+    expect(again([run(FIRST, true, { sent: 1 })], '21T10:05')).toBe(false);
+  });
+
+  it('점검으로 쉰 뒤 화요일에 돌린 것이 실패하면 화요일에 다시 한다', () => {
+    const tuesday = run(kst('22T08:00'), false);
+    const runs = [tuesday, run(FIRST, true, { paused: true })];
+    expect(again(runs, '22T08:05')).toBe(true);
+    expect(again(runs, '23T08:00')).toBe(false);
+  });
+
+  it('월요일 작업 시각은 예약 파일과 같다(예약은 UTC라 9시간을 더한다)', () => {
+    const sql = readFileSync('src/db/cron/weekly-suggest.sql', 'utf8');
+    expect(sql).toContain(`'0 ${WEEKLY_SUGGEST_HOUR - 9} * * 1'`);
   });
 });
 

@@ -663,7 +663,7 @@ function kstDate(at) {
 }
 
 /** 관리 권한 Supabase 연결(로그인 정보 만들기, 버킷에 파일 올리기) */
-async function adminClient(supabaseUrl, secretKey) {
+export async function adminClient(supabaseUrl, secretKey) {
   const { createClient } = await import('@supabase/supabase-js');
   return createClient(supabaseUrl, secretKey, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -786,7 +786,7 @@ function sampleSettlementRows(base, entries, shopIdByKey) {
  * 시드 계정의 로그인 정보(auth.users)를 찾고, 없으면 Supabase 관리 기능으로 비밀번호 없이 만든다.
  * accounts를 주면 그 계정만 본다(운영자 시드나 디자이너·매니저 계정만 만들 때)
  */
-async function ensureSeedUsers(sql, supabaseUrl, secretKey, accounts = SEED_ACCOUNTS) {
+export async function ensureSeedUsers(sql, supabaseUrl, secretKey, accounts = SEED_ACCOUNTS) {
   const emails = accounts.map((account) => account.email);
   const rows = await sql`select id, email from auth.users where email in ${sql(emails)}`;
   const idByEmail = new Map(rows.map((row) => [row.email, row.id]));
