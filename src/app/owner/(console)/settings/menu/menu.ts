@@ -32,9 +32,15 @@ export const MENU_LIMITS = { name: 40, description: 500 } as const;
 /** [메뉴 추가] 창과 사진으로 읽은 초안(S-109)이 처음에 채우는 소요 시간(분) */
 export const MENU_DEFAULT_DURATION_MINUTES = 60;
 
-/** 정가 입력칸: 숫자만 남기고 천 단위 쉼표를 붙인다. 예: "33500" → "33,500". [메뉴 추가] 창과 사진 초안 표가 같이 쓴다 */
+/** 금액 칸에 적을 수 있는 자릿수. 한도(1,000,000원)보다 넉넉해야 한도를 넘긴 금액이 그대로 보이고, 저장할 때 검사에서 막힌다 */
+const PRICE_INPUT_DIGITS = 9;
+
+/**
+ * 금액 입력칸: 숫자만 남기고 천 단위 쉼표를 붙인다. 예: "33500" → "33,500".
+ * 메뉴 창의 정가와 옵션 금액, 사진 초안 표, 디자이너 더하기가 같이 쓴다
+ */
 export function formatPriceInput(value: string): string {
-  const digits = value.replace(/\D/g, '').slice(0, 7);
+  const digits = value.replace(/\D/g, '').slice(0, PRICE_INPUT_DIGITS);
   return digits ? Number(digits).toLocaleString('ko-KR') : '';
 }
 
