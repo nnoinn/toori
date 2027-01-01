@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { useRefresh } from '@/components/ui/use-refresh';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { AGREED_CANCEL_ERRORS } from '@/server/refunds/agreed-cancel-errors';
 import {
   AGREED_CANCEL_REASON_TEXT_MAX,
@@ -130,7 +131,7 @@ export function CancelDialog({
         setStep('ownerFault');
       } catch (caught) {
         unstable_rethrow(caught);
-        setChooseMessage(OWNER_FAULT_LOAD_FAILED);
+        setChooseMessage(maintenanceMessageOf(caught) ?? OWNER_FAULT_LOAD_FAILED);
       }
     });
   }
@@ -346,7 +347,7 @@ function OwnerFaultStep({
         setMessage(result.error.message);
       } catch (caught) {
         unstable_rethrow(caught);
-        setMessage(OWNER_FAULT_CANCEL_FAILED);
+        setMessage(maintenanceMessageOf(caught) ?? OWNER_FAULT_CANCEL_FAILED);
       }
     });
   }
@@ -497,7 +498,7 @@ function AgreedStep({
         setMessage(result.error.message);
       } catch (caught) {
         unstable_rethrow(caught);
-        setMessage(AGREED_CANCEL_REQUEST_FAILED);
+        setMessage(maintenanceMessageOf(caught) ?? AGREED_CANCEL_REQUEST_FAILED);
       }
     });
   }

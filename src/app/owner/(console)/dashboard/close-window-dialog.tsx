@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dialog';
 import { useRefresh } from '@/components/ui/use-refresh';
 import type { SlotCloseReason } from '@/db/schema/slots';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { formatEndTime, formatKst } from '@/lib/time';
 import { closeSlotWindow } from '@/server/slot-windows/actions';
 
@@ -97,8 +98,11 @@ function CloseWindowForm({
       let result;
       try {
         result = await closeSlotWindow(shopId, { windowId: window.id, reason });
-      } catch {
-        setMessage(RESULT_UNKNOWN_MESSAGE);
+      } catch (caught) {
+        // 전체 점검이면 점검 문구만 보여 준다. 새로 읽으면 화면이 점검 안내로 바뀐다(A-117)
+        const maintenance = maintenanceMessageOf(caught);
+        setMessage(maintenance ?? RESULT_UNKNOWN_MESSAGE);
+        if (maintenance) return;
         onLost(true);
         await refresh();
         return;

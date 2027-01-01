@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { leaveShop } from '@/server/members/members';
 
 import {
@@ -53,7 +54,7 @@ export function LeaveShop({
         window.location.replace(AFTER_LEAVE_PATH);
       } catch (caught) {
         unstable_rethrow(caught);
-        setError(TEXT.failed);
+        setError(maintenanceMessageOf(caught) ?? TEXT.failed);
       }
     });
   }

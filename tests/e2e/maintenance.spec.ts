@@ -2,7 +2,13 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { MAINTENANCE_SPREAD_SECONDS } from '@/server/policy';
 
-import { releaseHoldsOf, reservableSeedSlotIds, signInAs, withDb } from './support/seed';
+import {
+  ownerShopId,
+  releaseHoldsOf,
+  reservableSeedSlotIds,
+  signInAs,
+  withDb,
+} from './support/seed';
 
 // 서비스 점검(A-117, OPS-22). 점검 표에 줄을 넣으면 30초 안에 손님·원장님 화면에 반영되고, 끝내면 다시 열린다.
 // 전체 점검: 화면이 안내 한 장이 된다. 운영과 같은 빌드에서 상태 코드가 정말 503인지는 여기서만 본다(다른 화면으로 넘기는 방식은 배포용 빌드가 200으로 바꿨다).
@@ -21,6 +27,9 @@ const PAYMENT_PAUSED = /^결제 점검 중이에요 · .+까지$/;
 const FULL_MAINTENANCE_MESSAGE = /^서비스 점검 중이에요\. .+ 뒤에 다시 시도해 주세요\.$/;
 // 홀딩·결제를 하는 시드 고객. A는 시드가 다른 매물 하나를 홀딩해 둬서(한 사람에 하나) B로 한다
 const CUSTOMER = 'customer-b';
+// 전체 점검 전에 열어 둔 원장님 화면에서 [숨기기]를 눌러 볼 디자이너(시드 원장님 L의 샵에 넣고 끝날 때 지운다)
+const OWNER = 'owner-l';
+const DESIGNER = 'E2E 점검 수아';
 
 const statusOf = async (page: Page, path: string) => (await page.request.get(path)).status();
 
@@ -118,9 +127,19 @@ async function agreeToPay(page: Page) {
   await page.getByRole('checkbox', { name: /^\(필수\) 환불 규정.*동의해요$/ }).check();
 }
 
+/** 원장님 L의 샵에 시험용 디자이너를 넣는다(이름으로 지운다) */
+async function addOwnerDesigner() {
+  await withDb(
+    (sql) => sql`
+      insert into designers (shop_id, name, sort_order)
+      values ((${ownerShopId(sql, `${OWNER}@seed.test`)}), ${DESIGNER}, 99)`,
+  );
+}
+
 test.afterEach(async ({ page }) => {
   // 건너뛴 폰에서는 넣은 것이 없다
   if (test.info().status === 'skipped') return;
+  await withDb((sql) => sql`delete from designers where name = ${DESIGNER}`);
   // 결제만 멈춤 테스트가 넣은 합의 후 취소 요청과 홀딩
   await withDb((sql) => sql`delete from agreed_cancel_requests where reason_text = ${MESSAGE}`);
   await releaseHoldsOf(CUSTOMER);
@@ -152,11 +171,23 @@ test('전체 점검을 켜면 화면은 안내 한 장, API는 503이고, 운영
   const sendPaymentCheck = await holdPaymentCheck(resultTab);
   await resultTab.goto('/payment/result?paymentId=e2e-maintenance');
   await expect(resultTab.getByText('결제를 확인하고 있어요')).toBeVisible();
+  // 디자이너를 숨기는 창을 열어 둔 원장님(따로 연 브라우저)
+  await addOwnerDesigner();
+  const ownerContext = await browser.newContext();
+  await signInAs(ownerContext, OWNER, baseURL!);
+  const ownerTab = await ownerContext.newPage();
+  await ownerTab.goto('/owner/settings/designers');
+  await ownerTab.getByRole('button', { name: `${DESIGNER} 숨기기` }).click();
+  const hideDialog = ownerTab.getByRole('dialog', { name: `${DESIGNER} 숨기기` });
+  const hide = hideDialog.getByRole('button', { name: '숨기기', exact: true });
+  await expect(hide).toBeEnabled();
   await startMaintenance('full', { startsIn: 0, endsIn: 10 });
   await expect.poll(() => statusOf(page, '/home'), REFLECTED_WITHIN).toBe(503);
 
   // 열어 둔 화면은 점검이 시작해도 새로 읽지 않는다(적던 글이 사라지지 않게). 그 화면에서 [예약하기]를 누르면 프록시가 막고,
   // 프록시가 보낸 점검 문구가 그대로 버튼 아래에 나온다(#1053, src/lib/maintenance-message.ts)
+  await hide.click();
+  await expect(hideDialog.getByText(FULL_MAINTENANCE_MESSAGE)).toBeVisible();
   await reserve.click();
   await expect(slotTab.getByText(FULL_MAINTENANCE_MESSAGE)).toBeVisible();
   await slotTab.close();
@@ -167,6 +198,10 @@ test('전체 점검을 켜면 화면은 안내 한 장, API는 503이고, 운영
   await expect(resultTab.getByText(FULL_MAINTENANCE_MESSAGE)).toBeVisible();
   await expect(resultTab.getByRole('button', { name: '다시 확인', exact: true })).toBeEnabled();
   await payer.close();
+
+  // 원장님 창은 점검 안내로 바뀌지 않고 그대로 열려 있다. 답을 못 받았을 때처럼 새로 읽으면 그사이 안내 한 장으로 바뀐다(#1034 134번)
+  await expect(hideDialog.getByText(FULL_MAINTENANCE_MESSAGE)).toBeVisible();
+  await ownerContext.close();
 
   // 열어 둔 탭에서 다른 화면으로 넘어가도 안내가 나온다
   await page.getByRole('link', { name: '로그인 없이 둘러보기' }).click();

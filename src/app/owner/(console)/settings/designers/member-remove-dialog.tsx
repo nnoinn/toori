@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useRefresh } from '@/components/ui/use-refresh';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import type { DesignerHideCounts, HideListings } from '@/server/designers/hide';
 import { previewRemoveMember, removeMember } from '@/server/members/members';
 
@@ -61,8 +62,8 @@ export function MemberRemoveDialog({
         if (result.ok) setPreview({ counts: result.data });
         else setError(result.error.message);
       },
-      () => {
-        if (active) setError(T.loadFailed);
+      (caught) => {
+        if (active) setError(maintenanceMessageOf(caught) ?? T.loadFailed);
       },
     );
     return () => {
@@ -86,8 +87,11 @@ export function MemberRemoveDialog({
         );
         if (result.ok) onRemoved(hidden);
         else setError(result.error.message);
-      } catch {
-        setError(RESULT_UNKNOWN_MESSAGE);
+      } catch (caught) {
+        // 전체 점검이면 점검 문구만 보여 준다. 새로 읽으면 화면이 점검 안내로 바뀐다(A-117)
+        const maintenance = maintenanceMessageOf(caught);
+        setError(maintenance ?? RESULT_UNKNOWN_MESSAGE);
+        if (maintenance) return;
         onReplyLost(hidden);
         await refresh();
       }
