@@ -19,6 +19,7 @@ import { DISPUTE_CONTENT_LIMIT } from '@/server/policy/dispute';
 import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 import { resolveDisputeAction } from '../actions';
 import type { OutcomeOption } from '../format';
+import { OwnerFaultChange } from './owner-fault-change';
 
 /** 결론마다 확인 창에서 한 번 더 알릴 것. 결론은 되돌릴 수 없다 */
 const CONFIRM_TEXT: Partial<Record<DisputeOutcome, string>> = {
@@ -28,8 +29,9 @@ const CONFIRM_TEXT: Partial<Record<DisputeOutcome, string>> = {
 };
 
 // 확인 중인 이의제기의 결론 기록 칸(A-104). 결론을 고르고 메모(사유)를 적은 뒤 확인 창에서 한 번 더 확인한다.
-// 처리 기능이 준비 중인 결론(환불 예외·원장님 사정 취소)과 이 예약에서 고를 수 없는 결론은 막아 둔다(#350 리뷰).
-// 무효는 여기서 고르지 않고 예약 상세의 [예약 무효]로 처리한다. 무효가 끝나면 결론이 무효로 기록된다(A-108)
+// 이 예약에서 고를 수 없는 결론은 막고 이유를 옆에 적는다(outcomeOptions).
+// 무효는 여기서 고르지 않고 예약 상세의 [예약 무효]로 처리한다. 무효가 끝나면 결론이 무효로 기록된다(A-108).
+// 원장님 사정 취소로 바꿈은 손님에게 돈이 돌아가서 버튼과 확인 창이 따로 있다(owner-fault-change.tsx)
 // 성공하면 서버 함수가 화면을 새로 읽게 해서 결론이 보이고 이 칸은 사라진다
 export function ResolveForm({
   disputeId,
@@ -65,37 +67,26 @@ export function ResolveForm({
     <div className="flex flex-col gap-4">
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">결론</legend>
-        {options.map((option) => {
-          const disabled = !option.ready || !option.allowed;
-          return (
-            <label
-              key={option.value}
-              className={cn(
-                'flex items-center gap-2 text-sm',
-                disabled ? 'text-muted-foreground' : 'cursor-pointer',
-              )}
-            >
-              <input
-                type="radio"
-                name={outcomeGroup}
-                value={option.value}
-                checked={outcome === option.value}
-                disabled={disabled}
-                onChange={() => setOutcome(option.value)}
-              />
-              {option.label}
-              {/* 무효는 예약 상세의 [예약 무효]로 처리하면 이 이의제기의 결론도 무효로 기록된다(A-108, 11/22) */}
-              {option.value === 'voided' ? (
-                <span className="text-xs">예약 상세의 [예약 무효]로 처리하면 저절로 기록돼요</span>
-              ) : !option.ready ? (
-                <span className="text-xs">준비 중</span>
-              ) : null}
-              {option.ready && !option.allowed ? (
-                <span className="text-xs">노쇼 예약만</span>
-              ) : null}
-            </label>
-          );
-        })}
+        {options.map((option) => (
+          <label
+            key={option.value}
+            className={cn(
+              'flex items-center gap-2 text-sm',
+              option.note ? 'text-muted-foreground' : 'cursor-pointer',
+            )}
+          >
+            <input
+              type="radio"
+              name={outcomeGroup}
+              value={option.value}
+              checked={outcome === option.value}
+              disabled={option.note !== null}
+              onChange={() => setOutcome(option.value)}
+            />
+            <span className="shrink-0">{option.label}</span>
+            {option.note ? <span className="text-xs">{option.note}</span> : null}
+          </label>
+        ))}
       </fieldset>
       <div className="flex flex-col gap-2">
         <Label htmlFor="dispute-memo">결론 메모</Label>
@@ -117,15 +108,19 @@ export function ResolveForm({
         </p>
       ) : null}
       <div>
-        <Button
-          disabled={!chosen || memo.trim() === '' || pending}
-          onClick={() => {
-            setMessage(null);
-            setConfirming(true);
-          }}
-        >
-          결론 기록
-        </Button>
+        {outcome === 'owner_fault_cancel' ? (
+          <OwnerFaultChange disputeId={disputeId} memo={memo} />
+        ) : (
+          <Button
+            disabled={!chosen || memo.trim() === '' || pending}
+            onClick={() => {
+              setMessage(null);
+              setConfirming(true);
+            }}
+          >
+            결론 기록
+          </Button>
+        )}
       </div>
 
       <Dialog open={confirming} onOpenChange={(next) => (next ? null : setConfirming(false))}>

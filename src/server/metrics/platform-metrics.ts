@@ -215,7 +215,10 @@ async function readCancellations(
   };
 }
 
-/** 별점(C-508). 나중에 노쇼로 처리된 예약의 별점은 지우지 않고 여기서 뺀다. 🟡 무효(A-108)도 뺀다 */
+/**
+ * 별점(C-508). 나중에 노쇼로 처리된 예약의 별점은 지우지 않고 여기서 뺀다. 🟡 무효(A-108)와, 별점을 남긴 뒤 이의제기로
+ * 원장님 사정 취소가 된 예약(A-104, 12/29 nnoinn)도 뺀다
+ */
 async function readRatings(
   db: DbReader,
   period: PlatformMetricsPeriod,
@@ -234,6 +237,7 @@ async function readRatings(
         // 방문 처리 전에 남긴 별점도 센다(방문 결과가 아직 비어 있다)
         sql`${reservations.visitResult} is distinct from 'no_show'`,
         isNull(reservations.voidedAt),
+        sql`${reservations.cancelActor} is distinct from 'owner_fault'`,
       ),
     );
   return row;

@@ -108,6 +108,7 @@ describeDb('운영자 이의제기 처리 (실제 DB)', () => {
         status: 'open',
         reservationStatus: 'completed',
         visitResult: 'no_show',
+        ownerFaultInProgress: false,
       });
 
       await resolveDisputeInTx(tx, {

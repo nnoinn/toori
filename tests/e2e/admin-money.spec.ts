@@ -6,9 +6,11 @@ import {
   addEscalatedOptionRequest,
   addMoneyBooking,
   addStuckCustomerCancel,
+  addStuckOwnerFaultChange,
   adminActionsOn,
   alertsAbout,
   bundleIntoSettlement,
+  markCancelledByCustomer,
   markOptionRefunded,
   type MoneyBooking,
   moneyState,
@@ -318,6 +320,175 @@ test.describe('이의제기 결론(77번)', () => {
   }
 });
 
+test.describe('이의제기에서 원장님 사정 취소로 바꾸기(A-104)', () => {
+  const OWNER_FAULT = '원장님 사정 취소로 바꿈';
+
+  test('쿠폰을 쓰고 옵션 하나를 이미 돌려준 예약은 남은 돈만 돌려주고 쿠폰도 돌려준다. 결론은 저절로 기록된다', async ({
+    page,
+  }) => {
+    const booking = await addMoneyBooking({
+      startsIn: -3 * HOUR,
+      visit: 'visited',
+      options: [LONG, CLINIC],
+      coupon: COUPON,
+    });
+    await markOptionRefunded(booking, CLINIC);
+    await refundInFakePortOne(booking.paymentId, {
+      amount: CLINIC.amount,
+      cancellable: booking.paid,
+      reason: PG_REASON.optionSkipped,
+    });
+    const disputeId = await addDispute(booking, { channel: 'app', type: 'after_start' });
+    const left = booking.paid - CLINIC.amount;
+
+    await page.goto(`/admin/disputes/${disputeId}`);
+    const form = card(page, '결론');
+    await form.getByRole('radio', { name: OWNER_FAULT }).check();
+    // 메모가 없으면 누를 수 없다
+    await expect(form.getByRole('button', { name: '결론 기록' })).toBeDisabled();
+    await form.getByLabel('결론 메모').fill('샵이 닫혀 있던 것을 확인함');
+    await form.getByRole('button', { name: '결론 기록' }).click();
+    const dialog = page.getByRole('dialog', { name: '원장님 사정 취소로 바꿀까요?' });
+    await expect(dialog.locator('dd')).toHaveText([
+      won(booking.paid),
+      won(CLINIC.amount),
+      won(left),
+      won(COUPON),
+      won(3000),
+      won(0),
+      `${won(5000)}(정산에서 빼요)`,
+    ]);
+    await dialog.getByRole('button', { name: '원장님 사정 취소로 바꾸기' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(field(page, '결론')).toHaveText(OWNER_FAULT);
+    await expect(field(page, '정산')).toHaveText('보류 풀림');
+
+    expect(await refundedByPortOne(booking)).toEqual([
+      { amount: CLINIC.amount, reason: PG_REASON.optionSkipped },
+      { amount: left, reason: PG_REASON.ownerFault },
+    ]);
+    expect(await moneyState(booking)).toEqual({
+      status: 'cancelled',
+      visitResult: 'visited',
+      voided: false,
+      cancelActor: 'owner_fault',
+      refunds: [
+        { reason: 'option_skipped', status: 'done', amount: CLINIC.amount },
+        { reason: 'owner_fault', status: 'done', amount: left },
+      ],
+    });
+    expect(await couponInUse(booking), '쓴 쿠폰을 돌려줬는지').toBe(false);
+    expect(await adminActionsOn(disputeId)).toEqual([
+      { action: 'dispute.owner_fault_cancel', memo: '샵이 닫혀 있던 것을 확인함' },
+    ]);
+  });
+
+  test('노쇼로 처리한 예약을 바꾸면 운영자 화면에 노쇼가 아니라 취소로 나오고 노쇼 기록은 남는다', async ({
+    page,
+  }) => {
+    const booking = await addMoneyBooking({ startsIn: -3 * HOUR, visit: 'no_show' });
+    const disputeId = await addDispute(booking, { channel: 'kakao', type: 'no_show' });
+    await page.goto(`/admin/disputes/${disputeId}`);
+    const form = card(page, '결론');
+    await form.getByRole('radio', { name: OWNER_FAULT }).check();
+    await form.getByLabel('결론 메모').fill('샵이 닫혀 있던 것을 확인함');
+    await form.getByRole('button', { name: '결론 기록' }).click();
+    const dialog = page.getByRole('dialog', { name: '원장님 사정 취소로 바꿀까요?' });
+    await dialog.getByRole('button', { name: '원장님 사정 취소로 바꾸기' }).click();
+    await expect(field(page, '결론')).toHaveText(OWNER_FAULT);
+
+    await openReservation(page, booking);
+    await expect(statusBadges(page, '노쇼')).toHaveCount(0);
+    await expect(statusBadges(page, '취소')).not.toHaveCount(0);
+    const visit = card(page, '방문·노쇼');
+    await expect(visit).toContainText('취소 전 기록: 노쇼');
+    await expect(visit.getByRole('button')).toHaveCount(0);
+
+    // 목록에서도 취소로만 찾는다
+    for (const [status, found] of [
+      ['no_show', 0],
+      ['cancelled', 1],
+    ] as const) {
+      await page.goto(`/admin/reservations?status=${status}&q=${booking.code}`);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await expect(
+        page.getByRole('row').filter({ hasText: codeText(booking), visible: true }),
+        status,
+      ).toHaveCount(found);
+    }
+    // 샵의 취소 기록은 시작 몇 시간 전 대신 시작한 뒤라고 적는다
+    await page.goto(`/admin/shops/${booking.shopId}`);
+    await expect(
+      page.getByRole('listitem').filter({ hasText: codeText(booking), visible: true }),
+    ).toContainText('시작한 뒤 취소');
+  });
+
+  test('손님이 먼저 취소한 예약은 이유를 보여 주고 고를 수 없다', async ({ page }) => {
+    const booking = await addMoneyBooking({ startsIn: -3 * HOUR });
+    await markCancelledByCustomer(booking);
+    const disputeId = await addDispute(booking, { channel: 'kakao', type: 'after_start' });
+
+    await page.goto(`/admin/disputes/${disputeId}`);
+    const option = card(page, '결론').locator('label').filter({ hasText: OWNER_FAULT });
+    await expect(option.getByRole('radio')).toBeDisabled();
+    await expect(option).toContainText(
+      '손님이 취소한 예약은 바꿀 수 없어요. 원장님이 전액 환불에 동의하면 예약 무효로 처리해 주세요',
+    );
+  });
+
+  test('상세를 열어 둔 사이 정산서에 묶인 예약은 확인 창이 이유를 보여 주고 바꾸지 않는다', async ({
+    page,
+  }) => {
+    const booking = await addMoneyBooking({ startsIn: -3 * HOUR, visit: 'visited' });
+    const disputeId = await addDispute(booking, { channel: 'app', type: 'after_start' });
+    await page.goto(`/admin/disputes/${disputeId}`);
+    const form = card(page, '결론');
+    await form.getByRole('radio', { name: OWNER_FAULT }).check();
+    await form.getByLabel('결론 메모').fill('샵이 닫혀 있던 것을 확인함');
+    await bundleIntoSettlement(booking);
+
+    await form.getByRole('button', { name: '결론 기록' }).click();
+    const dialog = page.getByRole('dialog', { name: '원장님 사정 취소로 바꿀까요?' });
+    await expect(dialog.getByRole('alert')).toHaveText('이미 정산에 묶인 예약이라 바꿀 수 없어요');
+    await expect(dialog.getByRole('button', { name: '원장님 사정 취소로 바꾸기' })).toHaveCount(0);
+    expect(await refundedByPortOne(booking)).toEqual([]);
+  });
+
+  test('환불 결과를 기다리는 동안에는 이어서 하는 것만 할 수 있고, 두 번 돌려주지 않는다', async ({
+    page,
+  }) => {
+    const booking = await addMoneyBooking({ startsIn: -3 * HOUR, visit: 'no_show' });
+    const disputeId = await addDispute(booking, { channel: 'app', type: 'no_show' });
+    // 포트원에서는 이미 돌려줬는데 그 결과를 저장하지 못했다
+    await addStuckOwnerFaultChange(booking, disputeId);
+    await refundInFakePortOne(booking.paymentId, {
+      amount: booking.paid,
+      cancellable: booking.paid,
+      reason: PG_REASON.ownerFault,
+    });
+
+    await page.goto(`/admin/disputes/${disputeId}`);
+    const form = card(page, '결론');
+    await expect(form.getByRole('status')).toContainText('원장님 사정 취소로 바꾸고 있어요.');
+    await expect(form.getByRole('radio')).toHaveCount(0);
+    await form.getByRole('button', { name: '이어서 하기' }).click();
+    const dialog = page.getByRole('dialog', { name: '원장님 사정 취소로 바꿀까요?' });
+    await dialog.getByRole('button', { name: '원장님 사정 취소로 바꾸기' }).click();
+    await expect(field(page, '결론')).toHaveText(OWNER_FAULT);
+    // 결론 메모는 처음 누를 때 적은 것이다
+    await expect(field(page, '메모')).toHaveText('처음 적은 메모');
+
+    expect(await refundedByPortOne(booking)).toEqual([
+      { amount: booking.paid, reason: PG_REASON.ownerFault },
+    ]);
+    expect(await moneyState(booking)).toMatchObject({
+      status: 'cancelled',
+      cancelActor: 'owner_fault',
+      refunds: [{ reason: 'owner_fault', status: 'done', amount: booking.paid }],
+    });
+  });
+});
+
 test.describe('옵션 환불 신청 대신 답하기(78번)', () => {
   test('옵션 하나는 돌려주고 하나는 거절하면 돌려준 옵션 금액만 환불된다', async ({ page }) => {
     const booking = await addMoneyBooking({
@@ -503,12 +674,23 @@ async function choose(
   await option(dialog, target).getByLabel(answer).check();
 }
 
-/** 이의제기 상세에서 결론을 고르고 메모를 적어 기록한다. 준비 중인 결론은 고를 수 없는 것도 본다 */
+/** 예약번호를 화면처럼 4자리씩 끊는다 */
+function codeText(booking: MoneyBooking): string {
+  return booking.code.replace(/(\d{4})(?=\d)/g, '$1-');
+}
+
+/** 화면에 보이는 상태 배지 가운데 이름이 이것인 것 */
+function statusBadges(page: Page, label: string): Locator {
+  return page
+    .locator('[data-slot=badge]')
+    .filter({ hasText: new RegExp(`^${label}$`), visible: true });
+}
+
+/** 이의제기 상세에서 결론을 고르고 메모를 적어 기록한다. 무효는 여기서 고를 수 없고 환불 예외는 없는 것도 본다 */
 async function conclude(page: Page, label: string) {
   const form = card(page, '결론');
-  for (const notReady of ['환불 예외', '무효', '원장님 사정 취소로 바꿈']) {
-    await expect(form.getByRole('radio', { name: new RegExp(`^${notReady}`) })).toBeDisabled();
-  }
+  await expect(form.getByRole('radio', { name: /^무효/ })).toBeDisabled();
+  await expect(form.getByRole('radio', { name: /^환불 예외/ })).toHaveCount(0);
   await form.locator('label').filter({ hasText: label }).getByRole('radio').check();
   await form.getByLabel('결론 메모').fill('원장님과 통화해서 확인함');
   await form.getByRole('button', { name: '결론 기록' }).click();
@@ -520,7 +702,7 @@ async function conclude(page: Page, label: string) {
 /** '끝나지 않은 환불' 목록에서 이 예약을 [다시 시도]하고, 결과를 보고 닫으면 목록에서 빠지는지 본다 */
 async function retry(page: Page, booking: MoneyBooking, result: string) {
   await page.goto('/admin/payment-issues');
-  const code = booking.code.replace(/(\d{4})(?=\d)/g, '$1-');
+  const code = codeText(booking);
   const row = page.locator('#stuck-cancels').getByRole('row').filter({ hasText: code });
   await row.getByRole('button', { name: '다시 시도' }).click();
   const dialog = page.getByRole('dialog', { name: `예약 ${code}의 환불을 다시 정리할까요?` });

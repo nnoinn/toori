@@ -1,4 +1,5 @@
-// 예약 취소의 환불 진행 (W14 #222, X-207 #419). 서버에서만 부른다. 고객 취소(cancel.ts)와 원장님 귀책 취소(owner-fault-cancel.ts)가 같이 쓴다.
+// 예약 취소의 환불 진행 (W14 #222, X-207 #419). 서버에서만 부른다. 고객 취소(cancel.ts)와 원장님 귀책 취소(owner-fault-cancel.ts),
+// 시작한 뒤에 확인된 원장님 사정 취소(dispute-owner-fault.ts, A-104)가 같이 쓴다.
 // 진행 중(requested)으로 먼저 저장하고, 포트원에서 환불액만 돌려준 뒤, 예약·매물을 '취소'로 바꾸고 기록을 끝낸다.
 // 포트원을 부르는 동안 DB를 잠그지 않는다. 중간에 멈추면 정리 작업(sweep-cancels.ts)이 마무리한다.
 // 다시 누르면 저장해 둔 금액을 쓰고, 포트원이 앞선 환불을 알려줘서 두 번 환불되지 않는다
@@ -9,7 +10,7 @@ import type { getDb } from '@/db';
 import { ok } from '@/lib/result';
 
 import { refundFail, type RefundResult } from './errors';
-import { finishCancel, lookUpRefund, type RefundLookup } from './finish-cancel';
+import { finishCancel, lookUpCancelRefund, type RefundLookup } from './finish-cancel';
 import { refundPayment } from './refund-payment';
 import {
   clearRequestedCancel,
@@ -63,13 +64,14 @@ export async function runCancelRefund(
     paidAmount: target.paidAmount,
     refundAmount: requested.refundAmount,
     reason: input.pgReason,
+    cancellableAmount: target.paidAmount - target.refundedAmount,
   });
   // 결과를 기다리거나 모르면 진행 중으로 두고 정리 작업이 포트원에 물어 정한다
   if (!refund.ok && refund.reason !== 'rejected') return refundFail('CANCEL_FINISHING');
   // 거절 답이 와도 돈이 돌아갔거나 돌아가는 중일 수 있다(결제사 통신 오류, 앞선 요청의 환불). 지우기 전에 취소 내역을 본다
   const found: RefundLookup = refund.ok
     ? { state: 'refunded', refund }
-    : await lookUpRefund(target.paymentId);
+    : await lookUpCancelRefund({ ...target, reason: requested.reason });
   if (found.state === 'pending') return refundFail('CANCEL_FINISHING');
   if (found.state === 'none') {
     // 돌려준 돈이 없다. 못 지워도 정리 작업이 지운다

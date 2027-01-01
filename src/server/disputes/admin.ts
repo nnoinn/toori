@@ -5,8 +5,8 @@
 //
 // - registerKakaoDispute: 카카오톡 채널로 받은 이의제기를 등록한다. 받은 시각으로 접수 기한을 본다(앱 접수와 같은 규칙).
 //   기한이 지난 문의는 등록하지 않고 카카오톡 채널에서 일반 문의로 응대한다(11/12 결정). 한 예약에 이의제기 하나
-// - resolveDispute: 결론을 기록한다. 결론이 나면 정산 보류가 저절로 풀린다. 돈이 오가는 결론 셋은 처리 기능이 생길 때까지
-//   고를 수 없다(READY_DISPUTE_OUTCOMES, #350 리뷰). 노쇼 취소면 예약을 방문으로 바꾼다
+// - resolveDispute: 결론을 기록한다. 결론이 나면 정산 보류가 저절로 풀린다. 돈이 오가는 결론은 환불을 끝낸 쪽이
+//   기록하므로 여기서는 막는다(READY_DISPUTE_OUTCOMES). 노쇼 취소면 예약을 방문으로 바꾼다
 // - 접수·결론 알림은 보내지 않는다(11/12 결정). 고객은 카카오톡 채널 대화로, 원장님은 필요하면 운영자가 따로 연락한다
 
 import { z } from 'zod';
@@ -102,7 +102,8 @@ export async function registerKakaoDispute(
 
 /**
  * 결론 기록. 메모(사유)는 필수이고 운영자 작업 기록에 같이 남는다. 지금 고를 수 없는 결론이면 OUTCOME_NOT_READY,
- * 노쇼가 아닌 예약에 노쇼 결론이면 OUTCOME_NOT_ALLOWED, 이미 결론이 났으면 ALREADY_RESOLVED
+ * 노쇼가 아닌 예약에 노쇼 결론이면 OUTCOME_NOT_ALLOWED, 이미 결론이 났으면 ALREADY_RESOLVED.
+ * 원장님 사정 취소로 바꾸는 중이면(refunds/dispute-owner-fault.ts) OWNER_FAULT_IN_PROGRESS
  */
 export async function resolveDispute(
   input: ResolveDisputeInput,
@@ -123,6 +124,8 @@ export async function resolveDispute(
     const dispute = await readDisputeToResolve(tx, input.disputeId);
     if (!dispute) return disputeFail('DISPUTE_NOT_FOUND');
     if (dispute.status !== 'open') return disputeFail('ALREADY_RESOLVED');
+    // 돈이 이미 돌아가는 중이다. 다른 결론을 기록하면 정산 보류가 풀리고 결론이 실제와 달라진다
+    if (dispute.ownerFaultInProgress) return disputeFail('OWNER_FAULT_IN_PROGRESS');
     const blocked = outcomeBlockReason(outcome.data, dispute);
     if (blocked) return disputeFail(blocked);
 

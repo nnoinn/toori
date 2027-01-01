@@ -569,7 +569,17 @@ function VisitPanelView({
   const requestKey = requestedOptionIds.join(',');
   switch (panel.kind) {
     case 'cancelled':
-      return <p className="text-muted-foreground">취소된 예약이라 방문·노쇼를 처리하지 않아요.</p>;
+      return (
+        <>
+          <p className="text-muted-foreground">취소된 예약이라 방문·노쇼를 처리하지 않아요.</p>
+          {panel.before ? (
+            <p>
+              취소 전 기록: {panel.before.result === 'no_show' ? '노쇼' : '방문 완료'} ·{' '}
+              {when(panel.before.recordedAt)} 처리
+            </p>
+          ) : null}
+        </>
+      );
     case 'before_start':
       return (
         <p className="text-muted-foreground">

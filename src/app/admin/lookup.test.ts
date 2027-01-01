@@ -53,5 +53,7 @@ describe('운영자 조회 공통 모양', () => {
     expect(labelReservation('completed', 'visited')).toBe('이용 완료');
     expect(labelReservation('completed', 'no_show')).toBe('노쇼');
     expect(labelReservation('cancelled', null)).toBe('취소');
+    // 노쇼로 처리한 뒤 원장님 사정 취소로 바꾼 예약(A-104)은 방문 결과가 남아 있어도 취소
+    expect(labelReservation('cancelled', 'no_show')).toBe('취소');
   });
 });

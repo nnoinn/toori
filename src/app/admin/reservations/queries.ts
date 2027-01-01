@@ -4,7 +4,7 @@
 
 import 'server-only';
 
-import { and, asc, count, desc, eq, type SQL, sql, type SQLWrapper } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ne, type SQL, sql, type SQLWrapper } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -61,7 +61,8 @@ const RESERVATION_CONDITIONS: Record<ReservationFilter, SQL | undefined> = {
   all: undefined,
   confirmed: eq(reservations.status, 'confirmed'),
   completed: and(eq(reservations.status, 'completed'), eq(reservations.visitResult, 'visited')),
-  no_show: eq(reservations.visitResult, 'no_show'),
+  // 노쇼로 처리한 뒤 원장님 사정 취소로 바꾼 예약(A-104)은 취소에만 나온다
+  no_show: and(eq(reservations.visitResult, 'no_show'), ne(reservations.status, 'cancelled')),
   cancelled: eq(reservations.status, 'cancelled'),
   review: needsReview,
 };

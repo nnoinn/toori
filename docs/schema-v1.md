@@ -638,7 +638,7 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | cancelled_at | timestamptz, null | |
 | cancel_actor | text, null | `customer`(고객 취소) / `owner_fault`(원장님 귀책) / `system`(자동) / `admin`(운영자) / `agreed`(합의 후 취소, X-208) |
 | cancel_reason | text, null | |
-| hours_before_start_at_cancel | numeric, null | 취소할 때 시작까지 남은 시간. 원장님 귀책 취소 제재 기준을 정할 데이터 |
+| hours_before_start_at_cancel | numeric, null | 취소할 때 시작까지 남은 시간. 이의제기로 시작한 뒤에 바꾼 원장님 사정 취소(A-104)는 음수다. 원장님 귀책 취소 제재 기준을 정할 데이터 |
 | voided_at | timestamptz, null | 운영자가 예약을 무효로 한 시각(A-108, #423). 비어 있으면 무효 아님. 화면은 "무효"로 보여 주고 정산은 기준 금액 0으로 뺀다. 돌려줄 돈이 없어도(이미 다 돌려줬거나 쿠폰으로 0원 결제) 무효 기록은 이 칸으로 남는다. 예정 예약을 무효로 하면 `status`는 `cancelled`, `cancel_actor`는 `admin`이고, 이용 완료 예약은 상태와 방문 기록을 그대로 둔다 |
 | same_time_reopened_at | timestamptz, null | 같은 시간 예약으로 같이 마감된 매물을 다시 연 시각(S-110, #615, 11/29, 0026). 손님 취소면 취소할 때 저절로 채운다. 원장님 사정 취소(운영자가 대신 처리한 것 포함)면 원장님이 [다시 열기]를 누를 때 채우고, 빈 동안(시작 전까지)은 같이 마감된 매물을 열지 않고 시간대의 그 시간도 그 디자이너에게 막힌 시간으로 본다. 다시 열 것이 없었어도 채운다 |
 | rating_prompt_shown_at | timestamptz, null | 끝날 즈음 별점 모달을 띄운 시각(C-508, #720, 0031). 예약마다 한 번만 띄운다(기기가 바뀌어도). 비면 아직 띄우지 않음 |
@@ -1036,7 +1036,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | channel | text | `app`(고객이 앱에서 접수) / `kakao`(카카오톡 채널로 받아 운영자가 등록) |
 | received_at | timestamptz | 접수 시각. 앱은 접수한 순간, 카카오톡 채널은 채널에서 받은 시각(운영자가 입력). 접수 기한은 이 시각으로 판단하고, 기한이 지난 카카오톡 문의는 등록하지 않고 일반 문의로 응대한다 |
 | registered_by | uuid, null → profiles | 카카오톡 채널 건을 등록한 운영자. check: `kakao`면 꼭 있고 `app`이면 비어 있다 |
-| outcome | text, null | 결론 종류. check: `resolved`면 꼭 있고 `open`이면 비어 있다. `no_show_confirmed`(노쇼 확정) / `no_show_reversed`(노쇼 취소, 방문으로 바꿈) / `refund_exception`(환불 예외) / `voided`(무효, A-108) / `owner_fault_cancel`(원장님 귀책 취소로 바꿈, X-207) / `no_change`(바꿀 것 없음). 돈이 오가는 셋(`refund_exception`·`voided`·`owner_fault_cancel`)은 처리 기능이 생길 때까지 서버가 고르지 못하게 막고(화면은 "준비 중"), 그동안 이의제기는 `open`으로 남는다. DB 목록에는 6개를 다 넣어 두고 마이그레이션 없이 하나씩 연다. `refund_exception`은 무효와 결과가 같아서 쓰지 않기로 했고(12/29 nnoinn), DB 값은 그대로 둔다 |
+| outcome | text, null | 결론 종류. check: `resolved`면 꼭 있고 `open`이면 비어 있다. `no_show_confirmed`(노쇼 확정) / `no_show_reversed`(노쇼 취소, 방문으로 바꿈) / `refund_exception`(환불 예외) / `voided`(무효, A-108) / `owner_fault_cancel`(원장님 귀책 취소로 바꿈, X-207) / `no_change`(바꿀 것 없음). 돈이 오가는 `voided`와 `owner_fault_cancel`은 환불이 끝날 때 같이 기록되고, 그동안 이의제기는 `open`으로 남는다. `refund_exception`은 무효와 결과가 같아서 쓰지 않기로 했고(12/29 nnoinn), DB 값은 그대로 둔다 |
 | result | text, null | 결론 메모 |
 | handled_by | uuid, null → profiles | 결론을 기록한 운영자 |
 | handled_at | timestamptz, null | 결론을 기록한 시각 |
