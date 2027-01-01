@@ -11,7 +11,9 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 // 뒤에 도는 원장님 테스트는 승인된 샵이 있어야 해서, 테스트마다 시작 전 값(상태·사유·심사·신청 시각·상호)을 기억했다가 끝나면 그대로 되돌린다
 const OWNER = 'owner-a';
 const OWNER_EMAIL = 'owner-a@seed.test';
-const REJECTION_REASON = '사업자등록증 사진의 글자가 흐려요(E2E 시험 사유)';
+// 운영자는 여러 줄로 적을 수 있다. 줄바꿈이 그대로 보여야 한다(#1288)
+const REJECTION_REASON =
+  '사업자등록증 사진의 글자가 흐려요(E2E 시험 사유)\n밝은 곳에서 다시 찍어 주세요';
 const NEW_BUSINESS_NAME = '투리 시험 미용실';
 
 // 원장님 화면의 폰 배치는 사이클 5단계에서 만들어서, 그 전까지 PC에서만 본다(#592 3차 폰 크기 실행에서 건너뛴다)
@@ -97,7 +99,8 @@ test('입점 신청이 반려되면 사유를 보여 주고, 고쳐서 다시 �
   await expect(page.getByText(BUSINESS_DOC_PHOTO_TIP, { exact: true })).toBeVisible();
   await expect(page.getByText(REVIEW_RESULT_NOTICE, { exact: true })).toBeVisible();
   await expect(page.getByText(/AI가/)).toHaveCount(0);
-  await expect(notice).toContainText(`사유: ${REJECTION_REASON}`);
+  // innerText는 화면에 보이는 대로라 줄바꿈이 사라지면 빈칸이 된다(toContainText는 둘을 구분하지 않는다)
+  expect(await notice.innerText()).toContain(`사유: ${REJECTION_REASON}`);
   const name = page.getByLabel('상호', { exact: true });
   await expect(name).toHaveValue(before!.businessName);
 

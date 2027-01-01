@@ -100,7 +100,7 @@ function ReadOnly({
         ))}
       </ul>
       {request.rejectReason ? (
-        <p className="text-muted-foreground">
+        <p className="whitespace-pre-line text-muted-foreground">
           {ownerOptionRefundRejectReasonText(request.rejectReason)}
         </p>
       ) : null}

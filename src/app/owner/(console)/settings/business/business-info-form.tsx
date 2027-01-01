@@ -179,7 +179,7 @@ function BusinessInfoEditor({
           className="flex flex-col gap-1 rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm"
         >
           <p className="font-semibold text-destructive">입점 신청이 반려됐어요</p>
-          <p>사유: {initial.rejectionReason ?? '-'}</p>
+          <p className="whitespace-pre-line">사유: {initial.rejectionReason ?? '-'}</p>
           <p className="text-muted-foreground">
             사유에 맞게 고친 뒤 [고쳐서 다시 신청하기]를 누르면 다시 승인 대기로 바뀌어요.
           </p>

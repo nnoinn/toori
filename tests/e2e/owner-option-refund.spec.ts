@@ -27,7 +27,8 @@ test.skip(
 const LONG = { id: 'e2e-answer-long', name: '어깨 아래 기장', amount: 5000 };
 const CLINIC = { id: 'e2e-answer-clinic', name: '클리닉', amount: 10000 };
 const SCALP = { id: 'e2e-answer-scalp', name: '두피 스케일링', amount: 8000 };
-const REJECT_REASON = '어깨 아래 기장이라 기장 추가 요금을 받았어요.';
+// 여러 줄로 적을 수 있다. 답한 뒤에도 줄바꿈이 그대로 보여야 한다(#1288)
+const REJECT_REASON = '어깨 아래 기장이라 기장 추가 요금을 받았어요.\n시술 전에 안내했어요.';
 
 type Touched = {
   id: string;
@@ -125,7 +126,8 @@ test('방문 처리한 예약에 손님이 옵션 환불을 신청하면 예약 
     '어깨 아래 기장5,000원거절',
     '클리닉10,000원돌려줌',
   ]);
-  await expect(card).toContainText(`거절 사유: ${REJECT_REASON}`);
+  // innerText는 화면에 보이는 대로라 줄바꿈이 사라지면 빈칸이 된다(toContainText는 둘을 구분하지 않는다)
+  expect(await card.innerText()).toContain(`거절 사유: ${REJECT_REASON}`);
   await expect(card.getByRole('button', { name: '답하기' })).toHaveCount(0);
 
   // 저장: 신청은 답함(옵션마다 결과와 사유), 돌려준 클리닉은 예약의 돌려준 옵션과 끝난 옵션 환불 한 줄
