@@ -57,7 +57,7 @@ export function PayoutConfirmDialog({
             <DialogTitle>이 계좌가 맞나요?</DialogTitle>
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
-          <dl className="grid grid-cols-[5rem_1fr] items-baseline gap-y-2 rounded-lg bg-muted p-4 text-sm">
+          <dl className="grid grid-cols-[5rem_minmax(0,1fr)] items-baseline gap-y-2 rounded-lg bg-muted p-4 text-sm">
             <dt className="text-muted-foreground">은행</dt>
             <dd className="font-medium">{bankName(account.bankCode)}</dd>
             <dt className="text-muted-foreground">계좌번호</dt>

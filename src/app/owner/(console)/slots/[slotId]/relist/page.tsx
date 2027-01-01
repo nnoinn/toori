@@ -89,7 +89,7 @@ async function RelistContent({ params }: { params: Params }) {
         </p>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <dl className="grid grid-cols-[6rem_1fr] items-center gap-y-3 text-sm">
+        <dl className="grid grid-cols-[6rem_minmax(0,1fr)] items-center gap-y-3 text-sm">
           <dt className="text-muted-foreground">시간</dt>
           <dd className="font-medium">
             {formatKst(start)} ~ {formatEndTime(start, end)}

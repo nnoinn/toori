@@ -143,7 +143,7 @@ export function PayoutForm({
             </p>
           </CardHeader>
           <CardContent className="flex items-end justify-between gap-4">
-            <dl className="grid grid-cols-[6rem_1fr] gap-y-2 text-sm">
+            <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-y-2 text-sm">
               <dt className="text-muted-foreground">은행</dt>
               <dd>{bankName(account.bankCode)}</dd>
               <dt className="text-muted-foreground">계좌번호</dt>
