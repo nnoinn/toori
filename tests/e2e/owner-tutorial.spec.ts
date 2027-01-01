@@ -74,6 +74,12 @@ test('안내를 처음 보는 원장님: 체크 목록에서 매물 등록으로
   expect(await memoryOf(page, memoryKey), '밖을 눌러도 본 것으로 남기지 않는다').toBeNull();
   await bubble(page, '등록 방식 고르기').getByRole('button', { name: '다음', exact: true }).click();
   await expect(bubble(page, '서비스 → 시간 → 할인율')).toContainText('2/2');
+  // 칸 오른쪽에 띄우는 말풍선이라, 창을 좁혀 자리가 없어지면 칸 위로 옮겨 화면 안에 있다(#1034 133번, 왼쪽으로 잘렸었다)
+  const wide = page.viewportSize()!;
+  await page.setViewportSize({ width: 768, height: wide.height });
+  await expect(bubble(page, '서비스 → 시간 → 할인율')).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize(wide);
+  await expect(bubble(page, '서비스 → 시간 → 할인율')).toBeInViewport({ ratio: 1 });
   await bubble(page, '서비스 → 시간 → 할인율')
     .getByRole('button', { name: '마치기', exact: true })
     .click();
@@ -203,6 +209,17 @@ test('예약 상세에서 [방문 완료] 창을 열어 둔 동안에는 말풍�
   await visit.getByRole('button', { name: '취소', exact: true }).click();
   await expect(visit).toBeHidden();
   await expect(bubble(page, '예약번호 맞춰 보기')).toContainText('1/4');
+
+  // 3. [다음]을 누르면 방문 처리 → 취소 → 예약자 칸 차례로, 말풍선이 모두 화면 안에 뜬다
+  for (const [title, next, order] of [
+    ['예약번호 맞춰 보기', '방문 완료·노쇼', '2/4'],
+    ['방문 완료·노쇼', '예약 취소', '3/4'],
+    ['예약 취소', '예약자 연락처', '4/4'],
+  ] as const) {
+    await bubble(page, title).getByRole('button', { name: '다음', exact: true }).click();
+    await expect(bubble(page, next)).toContainText(order);
+    await expect(bubble(page, next), next).toBeInViewport({ ratio: 1 });
+  }
 });
 
 test('창을 여는 순간 말풍선이 늦게 그려져도 창 아래에 있어서, 창 안을 누를 수 있다', async ({

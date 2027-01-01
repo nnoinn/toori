@@ -7,13 +7,20 @@
 // 말풍선 밖을 눌러도 닫지 않는다(12/21 회의). 안내를 보면서 화면을 쓸 수 있고, 그러다 설명하는 칸이 없어지면 다음 칸으로 넘어간다.
 // 내 계정의 [사용 안내 다시 보기]로 다시 켠다. PC 기준
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { afterClosing } from '@/components/ui/after-closing';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 
-import { availableSteps, dropGoneSteps, type TourKey, TOURS, type TourStep } from './tours';
+import {
+  availableSteps,
+  bubblePlace,
+  dropGoneSteps,
+  type TourKey,
+  TOURS,
+  type TourStep,
+} from './tours';
 import { markTourSeen, useTutorialMemory } from './use-tutorial-memory';
 
 /** 설명하는 칸에 두르는 테두리. 칸이 이미 쓰는 ring과 겹치지 않게 outline을 쓴다 */
@@ -23,6 +30,12 @@ const HIGHLIGHT = ['outline-2', 'outline-offset-4', 'outline-primary'];
 function findTarget(target: string): HTMLElement | null {
   const element = document.querySelector<HTMLElement>(`[data-tour="${target}"]`);
   return element && element.getClientRects().length > 0 ? element : null;
+}
+
+/** 창 크기가 바뀌면 말풍선 자리를 다시 정한다 */
+function onWindowResize(onChange: () => void) {
+  window.addEventListener('resize', onChange);
+  return () => window.removeEventListener('resize', onChange);
 }
 
 type ShownStep = TourStep & { element: HTMLElement };
@@ -101,10 +114,17 @@ export function TutorialTour({
   }, [current, shown, index, shopId]);
 
   const anchor = useMemo(() => ({ current: current?.element ?? null }), [current]);
+  // 설명하는 칸의 오른쪽에 남은 너비. 좁으면 오른쪽에 띄울 말풍선을 칸 위로 옮긴다(bubblePlace)
+  const room = useSyncExternalStore(
+    onWindowResize,
+    () => (current ? window.innerWidth - current.element.getBoundingClientRect().right : 0),
+    () => 0,
+  );
 
   if (!current) return null;
 
   const last = index === steps.length - 1;
+  const place = bubblePlace(current, room);
   const finish = () => markTourSeen(shopId, tour);
 
   return (
@@ -116,8 +136,8 @@ export function TutorialTour({
     >
       <PopoverAnchor virtualRef={anchor} />
       <PopoverContent
-        side={current.side ?? 'bottom'}
-        align={current.align ?? 'start'}
+        side={place.side}
+        align={place.align}
         collisionPadding={16}
         aria-labelledby={titleId}
         // 창(z-50)보다 한 단계 낮춘다. 열린 창이 없는 것을 보고 그리는 사이에 창이 먼저 뜨면,

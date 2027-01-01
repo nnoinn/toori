@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import { PUBLISH_WINDOW_HOURS } from '@/server/policy';
 
-import { availableSteps, dropGoneSteps, isTourKey, TOUR_KEYS, TOURS } from './tours';
+import {
+  availableSteps,
+  BUBBLE_ROOM,
+  bubblePlace,
+  dropGoneSteps,
+  isTourKey,
+  TOUR_KEYS,
+  TOURS,
+} from './tours';
 
 // 원장님 튜토리얼 화면별 말풍선(S-412): 매물 등록·시간대 매물·예약 상세(부분 마감은 S-210 때)
 
@@ -47,6 +55,26 @@ describe('원장님 튜토리얼 말풍선 (S-412)', () => {
       '새 cancel',
       '새 booker',
     ]);
+  });
+
+  it('칸 오른쪽에 말풍선 자리가 없으면 칸 위 오른쪽 끝에 띄운다(#1034 133번)', () => {
+    const right = TOURS.slot_single.find((step) => step.target === 'slot-steps')!;
+    expect(right.side).toBe('right');
+    expect(bubblePlace(right, BUBBLE_ROOM)).toEqual({ side: 'right', align: 'start' });
+    expect(bubblePlace(right, BUBBLE_ROOM - 1)).toEqual({ side: 'top', align: 'end' });
+  });
+
+  it('위나 아래에 띄우는 말풍선은 오른쪽 자리와 상관없이 정한 자리에 띄운다', () => {
+    for (const room of [0, BUBBLE_ROOM]) {
+      expect(bubblePlace({ side: 'top', align: 'end' }, room)).toEqual({
+        side: 'top',
+        align: 'end',
+      });
+      expect(bubblePlace({}, room), '정하지 않으면 바로 아래 왼쪽 끝').toEqual({
+        side: 'bottom',
+        align: 'start',
+      });
+    }
   });
 
   it('말풍선 이름인지', () => {
