@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MENU_DURATION_STEP_MINUTES } from '@/server/policy';
 
 import {
+  formatPriceInput,
   MENU_DURATION_OPTIONS,
   type MenuInput,
   renameMenu,
@@ -18,6 +19,27 @@ const valid = (overrides: Partial<MenuInput> = {}): MenuInput => ({
   durationMinutes: 60,
   description: '샴푸 포함',
   ...overrides,
+});
+
+describe('formatPriceInput: 금액 칸에 적은 그대로 쉼표만 붙인다', () => {
+  it('숫자만 남기고 쉼표를 붙인다', () => {
+    expect(formatPriceInput('33500')).toBe('33,500');
+    expect(formatPriceInput('33,500원')).toBe('33,500');
+    expect(formatPriceInput('원')).toBe('');
+  });
+
+  it('한도를 넘는 금액을 한도 안의 다른 금액으로 자르지 않고, 저장할 때 막는다(MENU-15)', () => {
+    // 전에는 일곱 자리에서 잘려 1,000,000원으로 저장됐다
+    const typed = formatPriceInput('10000000');
+    expect(typed).toBe('10,000,000');
+    const checked = validateMenu('hair', valid({ listPrice: typed }));
+    expect(checked.ok ? null : checked.fieldErrors.listPrice).toContain('1,000,000원까지');
+  });
+
+  it('아주 길게 적어도 한도 안의 금액이 되지 않는다', () => {
+    const typed = formatPriceInput('1'.padEnd(40, '0'));
+    expect(validateMenu('hair', valid({ listPrice: typed })).ok).toBe(false);
+  });
 });
 
 describe('MENU_DURATION_OPTIONS', () => {
