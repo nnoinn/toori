@@ -31,16 +31,26 @@ import {
   zeroReasonText,
 } from './settlement-format';
 
+// 옵션을 고르지 않은 예약
+const NO_OPTION = { optionsAmount: 0, skippedOptionsAmount: 0 };
+
 // 원장님 정산 내역 문구와 기간 (O15, S-502). 금액은 docs/settlement-examples.md 3장(10% 할인, 판매가 45,000원) 숫자 그대로
 describe('정산 내역 문구 (O15, S-502)', () => {
   it('기준 금액 식: 고객 취소는 판매가 × 위약금 비율, 합의 후 취소는 판매가 × 50% (정산 예시 3장)', () => {
     expect(
-      baseAmountFormula({ kind: 'penalty', salePrice: 45000, penaltyRate: 30, baseAmount: 13500 }),
+      baseAmountFormula({
+        kind: 'penalty',
+        salePrice: 45000,
+        ...NO_OPTION,
+        penaltyRate: 30,
+        baseAmount: 13500,
+      }),
     ).toBe('판매가 45,000원 × 30% = 13,500원');
     expect(
       baseAmountFormula({
         kind: 'agreed_cancel',
         salePrice: 45000,
+        ...NO_OPTION,
         penaltyRate: 50,
         baseAmount: 22500,
       }),
@@ -50,20 +60,47 @@ describe('정산 내역 문구 (O15, S-502)', () => {
       baseAmountFormula({
         kind: 'penalty',
         salePrice: 45000,
+        ...NO_OPTION,
         penaltyRate: null,
         baseAmount: 13500,
       }),
     ).toBe('13,500원');
   });
 
+  // 정산 예시 3장 '옵션을 고른 예약' 표: 10% 할인 45,000원 + 옵션 5,000원 (SETTLE-16)
+  it('기준 금액 식: 손님이 옵션을 골랐으면 판매가에 옵션을 더하고 하지 않은 옵션을 뺀 식이 기준 금액과 맞는다', () => {
+    const option = { salePrice: 45000, optionsAmount: 5000, skippedOptionsAmount: 0 };
+    const visited = { ...option, kind: 'sale', penaltyRate: null, baseAmount: 50000 } as const;
+    expect(baseAmountFormula(visited)).toBe('판매가 45,000원 + 옵션 5,000원 = 50,000원');
+    expect(baseAmountFormula({ ...visited, kind: 'no_show' })).toBe(
+      '판매가 45,000원 + 옵션 5,000원 = 50,000원',
+    );
+    expect(baseAmountFormula({ ...visited, skippedOptionsAmount: 5000, baseAmount: 45000 })).toBe(
+      '판매가 45,000원 + 옵션 5,000원 − 하지 않은 옵션 5,000원 = 45,000원',
+    );
+    expect(
+      baseAmountFormula({ ...option, kind: 'penalty', penaltyRate: 30, baseAmount: 15000 }),
+    ).toBe('(판매가 45,000원 + 옵션 5,000원) × 30% = 15,000원');
+    expect(
+      baseAmountFormula({ ...option, kind: 'agreed_cancel', penaltyRate: 50, baseAmount: 25000 }),
+    ).toBe('(판매가 45,000원 + 옵션 5,000원) × 50% = 25,000원');
+  });
+
   it('기준 금액 식: 이용 완료·노쇼는 판매가 그대로, 원장님 사정 취소·무효는 정산할 금액이 없다', () => {
     expect(
-      baseAmountFormula({ kind: 'sale', salePrice: 45000, penaltyRate: null, baseAmount: 45000 }),
+      baseAmountFormula({
+        kind: 'sale',
+        salePrice: 45000,
+        ...NO_OPTION,
+        penaltyRate: null,
+        baseAmount: 45000,
+      }),
     ).toBe('판매가 45,000원 그대로');
     expect(
       baseAmountFormula({
         kind: 'no_show',
         salePrice: 45000,
+        ...NO_OPTION,
         penaltyRate: null,
         baseAmount: 45000,
       }),
@@ -72,12 +109,19 @@ describe('정산 내역 문구 (O15, S-502)', () => {
       baseAmountFormula({
         kind: 'owner_cancel',
         salePrice: 45000,
+        ...NO_OPTION,
         penaltyRate: null,
         baseAmount: 0,
       }),
     ).toBe('원장님 사정 취소는 정산할 금액이 없어요');
     expect(
-      baseAmountFormula({ kind: 'void', salePrice: 45000, penaltyRate: null, baseAmount: 0 }),
+      baseAmountFormula({
+        kind: 'void',
+        salePrice: 45000,
+        ...NO_OPTION,
+        penaltyRate: null,
+        baseAmount: 0,
+      }),
     ).toBe('무효 처리된 예약은 정산할 금액이 없어요');
   });
 
