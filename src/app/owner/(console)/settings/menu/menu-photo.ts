@@ -38,6 +38,15 @@ export const MENU_PHOTO_LIMITS = {
   smallerLongSide: 1200,
 } as const;
 
+/** 사진으로 메뉴 등록 창의 단계: 사진 고르기 → 읽는 중 → 읽은 메뉴 확인 */
+export type MenuPhotoStage = 'pick' | 'reading' | 'review';
+
+/**
+ * 창 바깥을 누르거나 Esc를 눌러 닫아도 되는 단계인지. 확인 단계에서는 X와 [취소]로만 닫는다(MENU-16).
+ * 실수로 한 번 눌러 닫히면 고치던 초안이 사라지고 사진을 다시 읽어야 한다(AI를 또 부른다)
+ */
+export const closesFromOutside = (stage: MenuPhotoStage): boolean => stage === 'pick';
+
 /** 사진 읽기가 실패했을 때 원장님에게 보이는 문구. 서버 함수가 돌려주고 사진 창이 사진마다 보여 준다 */
 export const MENU_PHOTO_ERRORS = {
   /** 사진에서 메뉴를 읽지 못함(글자가 안 보임, AI 답의 모양이 틀림) */

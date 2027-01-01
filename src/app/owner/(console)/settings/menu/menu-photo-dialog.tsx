@@ -23,6 +23,7 @@ import { formatDuration } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { serviceTypesOf, type ShopCategory, UPLOAD_ALLOWED_TYPES } from '@/server/policy';
 
+import { focusFirstError } from '../../../focus-first-error';
 import { fieldA11y, FieldError, NATIVE_SELECT_CLASS } from '../../../form-field';
 import { isAllowedImageType, resizeImage } from '../images/resize-image';
 import { readMenuPhoto, saveMenus } from './actions';
@@ -41,6 +42,7 @@ import { ExtraOptionsField } from './extra-options-field';
 import { emptyOptionInput } from './menu-options';
 import {
   changeDraftRow,
+  closesFromOutside,
   draftCheckText,
   DRAFT_NO_DURATION,
   type MenuDraftInput,
@@ -92,6 +94,12 @@ export function MenuPhotoDialog({
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
   const fileInput = useRef<HTMLInputElement>(null);
+  const draftTable = useRef<HTMLDivElement>(null);
+  // 저장이 막히면 처음 틀린 칸으로 옮긴다. 메뉴가 많으면 빨간 칸이 표에서 가려져 보이지 않는다(MENU-16).
+  // 저장하는 동안은 칸이 잠겨 초점을 둘 수 없어서, 서버가 막은 때는 끝난 뒤에 옮긴다
+  useEffect(() => {
+    if (!saving) focusFirstError(draftTable.current);
+  }, [rowErrors, saving]);
   // 읽는 동안 창을 닫으면 남은 사진을 읽지 않는다
   const closed = useRef(false);
 
@@ -102,6 +110,11 @@ export function MenuPhotoDialog({
     if (busy) return;
     closed.current = true;
     onClose();
+  }
+
+  /** 바깥 누르기·Esc로 닫으면 안 되는 단계면 막는다. X와 [취소]는 그대로 닫는다 */
+  function keepOpen(event: Event) {
+    if (!closesFromOutside(stage.kind)) event.preventDefault();
   }
 
   /** 고른 사진을 더한다. 한도를 넘는 사진은 빼고 알린다 */
@@ -226,7 +239,11 @@ export function MenuPhotoDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className={cn(stage.kind === 'review' && 'max-w-6xl')}>
+      <DialogContent
+        className={cn(stage.kind === 'review' && 'max-w-6xl')}
+        onInteractOutside={keepOpen}
+        onEscapeKeyDown={keepOpen}
+      >
         <DialogHeader>
           <DialogTitle>
             {stage.kind === 'review' ? '읽은 메뉴 확인' : '사진으로 메뉴 등록'}
@@ -337,7 +354,7 @@ export function MenuPhotoDialog({
               <AllDesigners designers={designers} disabled={saving} onPick={setAllDesigners} />
             ) : null}
 
-            <div className="min-h-0 overflow-y-auto rounded-lg border">
+            <div ref={draftTable} className="min-h-0 overflow-y-auto rounded-lg border">
               <table className="w-full border-collapse">
                 <thead className="sticky top-0 z-10 bg-muted text-left text-muted-foreground">
                   <tr>

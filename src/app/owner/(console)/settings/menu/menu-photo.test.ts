@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  closesFromOutside,
   changeDraftRow,
   draftCheckText,
   DRAFT_NO_DURATION,
@@ -409,5 +410,17 @@ describe('validateMenus: 한꺼번에 저장 전 검사', () => {
         Array.from({ length: MENU_PHOTO_LIMITS.rows }, () => input()),
       ),
     ).toMatchObject({ ok: true });
+  });
+});
+
+describe('사진으로 메뉴 등록 창을 바깥 누르기나 Esc로 닫기 (MENU-16)', () => {
+  it('읽은 메뉴를 확인하는 단계에서는 바깥을 누르거나 Esc를 눌러도 닫히지 않는다', () => {
+    // 닫히면 고치던 초안이 사라지고 사진을 다시 읽어야 한다(AI를 또 부른다)
+    expect(closesFromOutside('review')).toBe(false);
+    expect(closesFromOutside('reading')).toBe(false);
+  });
+
+  it('사진을 고르는 단계에서는 바깥을 눌러 닫을 수 있다', () => {
+    expect(closesFromOutside('pick')).toBe(true);
   });
 });
