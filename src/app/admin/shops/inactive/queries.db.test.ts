@@ -126,6 +126,30 @@ describeDb('활동이 줄어든 샵 (실제 DB)', () => {
     });
   });
 
+  it('목록에 있던 샵이 매물이나 시간대 매물을 새로 올리면 목록과 첫 화면 카드에서 빠진다(3-1 71번)', async () => {
+    await withRollback(async (tx) => {
+      const bySlot = await approvedShop(tx, '매물 올린 샵');
+      const byWindow = await approvedShop(tx, '시간대 올린 샵');
+      const still = await approvedShop(tx, '그대로인 샵');
+      const mine = [bySlot, byWindow, still];
+      for (const shop of mine) await addSlot(tx, shop, daysAgo(20));
+      const names = async () => {
+        const home = await selectInactiveShopsForHome(tx, NOW, LIMIT);
+        return [await everyShop(tx), home.shops].map((rows) =>
+          only(rows, mine)
+            .map((row) => row.name)
+            .sort(),
+        );
+      };
+      const all = mine.length;
+      expect((await names()).map((list) => list.length)).toEqual([all, all]);
+
+      await addSlot(tx, bySlot, NOW, { start: '12:00', end: '13:00' });
+      await addWindow(tx, byWindow, NOW);
+      expect(await names()).toEqual([['그대로인 샵'], ['그대로인 샵']]);
+    });
+  });
+
   it('시간대 매물을 올린 것도 매물로 세고, 시간대의 칸(예약되며 생긴 매물)은 세지 않는다', async () => {
     await withRollback(async (tx) => {
       const windowRecent = await approvedShop(tx, '최근 시간대 샵');

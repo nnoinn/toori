@@ -15,6 +15,8 @@ export const PRICE_RAISE_ERRORS = {
   NOT_FOUND: '지금은 목록에 없는 메뉴예요. 목록을 새로 고쳐 주세요',
   /** 운영자가 목록을 본 뒤 의심되는 매물이 더 올라왔다. 못 본 매물까지 확인한 것이 되지 않게 막는다 */
   CHANGED: '그 사이 이 메뉴로 매물이 더 올라왔어요. 목록을 새로 고쳐 다시 확인해 주세요',
+  /** 이 매물까지 이미 확인했다. 답을 받지 못해 다시 누르거나 다른 운영자가 먼저 눌렀을 때 기록이 두 줄이 되지 않게 막는다 */
+  ALREADY_CHECKED: '이미 확인한 메뉴예요. 목록을 새로 고쳐 주세요',
   MEMO_TOO_LONG: `메모는 ${ADMIN_REASON_LIMIT.toLocaleString('ko-KR')}자까지 쓸 수 있어요`,
 } as const;
 

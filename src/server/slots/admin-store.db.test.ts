@@ -5,7 +5,7 @@ import { asc, eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { selectShopSlotControl } from '@/app/admin/shops/slot-control-queries';
-import { adminActions, shops, slots, slotWindows } from '@/db/schema';
+import { adminActions, reservations, shops, slots, slotWindows } from '@/db/schema';
 import { assertShopCanPublish, readPublishPause } from '@/server/shops/publish-pause';
 
 import {
@@ -72,6 +72,27 @@ async function insertWindow(tx: TestTx, shop: TestShop, start: string, end: stri
     })
     .returning({ id: slotWindows.id });
   return row.id;
+}
+
+/** 그 샵의 매물 전부와 시간대·예약의 상태. 누르기 전과 후가 같은지 본다 */
+async function shopState(tx: TestTx, shopId: string) {
+  const slotRows = await tx
+    .select()
+    .from(slots)
+    .where(eq(slots.shopId, shopId))
+    .orderBy(asc(slots.startAt));
+  const windowRows = await tx
+    .select()
+    .from(slotWindows)
+    .where(eq(slotWindows.shopId, shopId))
+    .orderBy(asc(slotWindows.startAt));
+  const reservationRows = await tx
+    .select({ reservation: reservations })
+    .from(reservations)
+    .innerJoin(slots, eq(slots.id, reservations.slotId))
+    .where(eq(slots.shopId, shopId))
+    .orderBy(asc(slots.startAt));
+  return { slotRows, windowRows, reservationRows };
 }
 
 describeDb('운영자 매물 관리 (실제 DB)', () => {
@@ -149,6 +170,38 @@ describeDb('운영자 매물 관리 (실제 DB)', () => {
     });
   });
 
+  it('게시를 멈췄다 다시 열어도 게시중·게시예정·결제 중·예약된 매물과 시간대, 예약은 그대로다(3-1 68번)', async () => {
+    await withRollback(async (tx) => {
+      const adminId = await createTestUser(tx);
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      await insertSlot(tx, shop, '09:00', '10:00');
+      await insertSlot(tx, shop, '10:00', '11:00', {
+        status: 'scheduled',
+        publishAt: new Date(NOW.getTime() + HOUR_MS),
+      });
+      await insertSlot(tx, shop, '11:00', '12:00', {
+        holdCustomerId: customerId,
+        holdExpiresAt: new Date(NOW.getTime() + 5 * 60 * 1000),
+      });
+      await createTestReservation(tx, shop, customerId, '12:00', '13:00', 'confirmed');
+      await insertWindow(tx, shop, '14:00', '17:00');
+      const before = await shopState(tx, shop.shopId);
+      expect(before.slotRows).toHaveLength(4);
+      expect(before.windowRows).toHaveLength(1);
+      expect(before.reservationRows).toHaveLength(1);
+
+      const args = { shopId: shop.shopId, adminId, now: NOW };
+      const paused = await pausePublishingInTx(tx, { ...args, reason: '확인 중', code: 'other' });
+      expect(paused).toMatchObject({ ok: true });
+      expect(await shopState(tx, shop.shopId)).toEqual(before);
+      expect(await resumePublishingInTx(tx, { ...args, reason: '확인 끝' })).toMatchObject({
+        ok: true,
+      });
+      expect(await shopState(tx, shop.shopId)).toEqual(before);
+    });
+  });
+
   describe('매물 강제 마감', () => {
     it('게시중·게시예정 매물은 운영자 마감으로 닫고 slot.force_close를 남긴다. 결제 중·예약됨·이미 마감·시간대 칸·없는 매물은 막는다', async () => {
       await withRollback(async (tx) => {
@@ -205,6 +258,9 @@ describeDb('운영자 매물 관리 (실제 DB)', () => {
         });
         expect(await close(scheduled)).toMatchObject({ ok: true });
 
+        // 막힌 매물과 그 예약은 누르기 전 그대로다
+        const before = await shopState(tx, shop.shopId);
+        expect(before.reservationRows).toHaveLength(1);
         expect(await close(onHold)).toMatchObject({ error: { code: 'SLOT_ON_HOLD' } });
         expect(await close(reserved.slot.id)).toMatchObject({ error: { code: 'SLOT_NOT_OPEN' } });
         expect(await close(published)).toMatchObject({ error: { code: 'SLOT_NOT_OPEN' } });
@@ -212,6 +268,7 @@ describeDb('운영자 매물 관리 (실제 DB)', () => {
         expect(await close(crypto.randomUUID())).toMatchObject({
           error: { code: 'SLOT_NOT_FOUND' },
         });
+        expect(await shopState(tx, shop.shopId)).toEqual(before);
 
         expect(await actionsOn(tx, published)).toEqual([
           { adminId, action: 'slot.force_close', targetType: 'slot', memo: '가격이 실제와 다름' },
@@ -222,7 +279,7 @@ describeDb('운영자 매물 관리 (실제 DB)', () => {
   });
 
   describe('시간대 매물 강제 마감', () => {
-    it('원장님 마감과 같이 닫고(사유 admin) 손님이 결제 중인 칸은 남기며, 매물 관리 칸에서 빠진다. 이미 마감·없는 시간대는 막는다', async () => {
+    it('원장님 마감과 같이 닫고(사유 admin) 손님이 결제 중인 칸과 예약은 남기며, 매물 관리 칸에서 빠진다. 이미 마감·없는 시간대는 막는다', async () => {
       await withRollback(async (tx) => {
         const adminId = await createTestUser(tx);
         const shop = await createTestShop(tx, { status: 'approved' });
@@ -234,6 +291,19 @@ describeDb('운영자 매물 관리 (실제 DB)', () => {
           holdCustomerId: customerId,
           holdExpiresAt: new Date(NOW.getTime() + 5 * 60 * 1000),
         });
+        await createTestReservation(
+          tx,
+          shop,
+          customerId,
+          '15:00',
+          '16:00',
+          'confirmed',
+          {},
+          { windowId },
+        );
+        const before = await shopState(tx, shop.shopId);
+        expect(before.slotRows).toHaveLength(2);
+        expect(before.reservationRows).toHaveLength(1);
         const close = (id: string) =>
           forceCloseWindowInTx(tx, {
             windowId: id,
@@ -275,6 +345,10 @@ describeDb('운영자 매물 관리 (실제 DB)', () => {
         expect(await close(crypto.randomUUID())).toMatchObject({
           error: { code: 'WINDOW_NOT_FOUND' },
         });
+        // 결제 중인 칸과 예약된 칸, 그 예약은 누르기 전 그대로다
+        const after = await shopState(tx, shop.shopId);
+        expect(after.slotRows).toEqual(before.slotRows);
+        expect(after.reservationRows).toEqual(before.reservationRows);
         expect(await actionsOn(tx, windowId)).toEqual([
           {
             adminId,
