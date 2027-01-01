@@ -122,9 +122,10 @@ test('원장님이 디자이너를 숨기면 메뉴와 판매 전 매물이 같�
     .filter({ has: page.getByRole('heading', { name: /^숨긴 메뉴/ }) })
     .getByRole('listitem')
     .filter({ hasText: MENU });
-  // 목록이 길 때처럼 낮은 창에서 아래쪽 줄을 눌러도, 목록 위에 나오는 막힌 이유가 보인다(DESIGNER-19)
+  // 목록이 길 때처럼 낮은 창에서 아래쪽 줄을 눌러도, 목록 위에 나오는 막힌 이유가 보인다(DESIGNER-19).
+  // 이 샵은 메뉴가 적어서, 창이 240보다 높으면 화면을 옮기지 않아도 이유가 보여 확인이 되지 않는다
   const size = page.viewportSize()!;
-  await page.setViewportSize({ width: size.width, height: 300 });
+  await page.setViewportSize({ width: size.width, height: 180 });
   await hiddenMenu.getByRole('button', { name: '다시 보이기' }).click();
   await expect(page.getByText(/^숨긴 디자이너의 메뉴예요/)).toBeInViewport({ ratio: 1 });
   await page.setViewportSize(size);
