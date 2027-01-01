@@ -2,6 +2,7 @@
 
 // 매장 설정 > 정산 계좌 (O7 ②, S-107). 은행·예금주·계좌번호 뒷자리만 보여주고, [계좌 바꾸기]로 새로 입력한다.
 // 저장 전 확인 창에 입력한 계좌번호 전체를 보여주고 확인받는다(#163). 저장한 뒤에는 뒷자리만 보여준다.
+// 저장하다가 답을 받지 못하면 화면을 새로 읽어서, 저장됐으면 새 계좌와 저장한 문구를 보여준다(lost-save.ts).
 // 등록된 계좌가 없으면(시드 등 계좌 없이 만든 원장님) "등록된 정산 계좌가 없어요"와 등록 칸을 바로 보여준다(#213).
 
 import { useState, useTransition } from 'react';
@@ -11,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DigitInput } from '@/components/ui/digit-input';
 import { Input } from '@/components/ui/input';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { bankName, BANKS } from '@/server/policy';
 
 import {
@@ -22,6 +24,7 @@ import {
 import { fieldA11y, FormField, NATIVE_SELECT_CLASS } from '../../../form-field';
 import { PayoutConfirmDialog } from '../../../payout-confirm-dialog';
 import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
+import { payoutSaved } from '../lost-save';
 import { type PayoutFieldErrors, savePayoutAccount } from './actions';
 import type { PayoutAccountView } from './payout-store';
 
@@ -61,7 +64,10 @@ export function PayoutForm({
   // 확인 창에 보여줄 계좌(검사를 통과한 값)
   const [confirming, setConfirming] = useState<PayoutValues | null>(null);
   const [status, setStatus] = useState<{ kind: 'saved' | 'error'; text: string } | null>(null);
+  // 답을 받지 못한 저장. 새로 읽은 계좌가 이 계좌면 저장된 것이다
+  const [lost, setLost] = useState<{ account: PayoutValues; savedText: string } | null>(null);
   const [pending, startTransition] = useTransition();
+  const refresh = useRefresh();
 
   // 받은 계좌가 바뀌었으면(저장 뒤, 다른 창에서 바꾼 뒤 돌아왔을 때) 입력 중이던 칸을 닫는다(기술 가이드 2장 ②).
   // key로 새로 시작하면 "정산 계좌를 바꿨어요" 문구까지 사라져서 이 방법을 쓴다
@@ -72,6 +78,12 @@ export function PayoutForm({
     setEditing(account === null);
     setForm(EMPTY);
     setErrors({});
+    if (lost) {
+      setStatus(
+        payoutSaved(lost.account, account) ? { kind: 'saved', text: lost.savedText } : null,
+      );
+      setLost(null);
+    }
   }
 
   /** 칸 하나를 바꾼다. 고치기 시작하면 그 칸의 오류 문구는 바로 지운다 */
@@ -103,9 +115,10 @@ export function PayoutForm({
 
   /**
    * 확인 창 [맞아요, …]: 저장한다. 실패하면 입력 칸을 연 채로 칸별 오류와 문구를 보여준다.
-   * 연결이 끊겨 결과를 받지 못했을 때도 같다. 이미 저장됐어도 같은 계좌를 다시 저장하면 변경 기록은 늘지 않는다
+   * 연결이 끊겨 결과를 받지 못했으면 화면을 새로 읽어 저장됐는지 본다. 저장됐으면 받은 계좌가 바뀌어 위에서 알리고,
+   * 아니면 안내와 적은 계좌가 그대로 남는다. 이미 저장됐어도 같은 계좌를 다시 저장하면 변경 기록은 늘지 않는다
    */
-  function save() {
+  function save(sent: PayoutValues) {
     // 저장하면 계좌가 생겨서 문구가 '바꾸기'로 바뀌므로 누른 때의 문구를 쓴다
     const savedText = text.saved;
     startTransition(async () => {
@@ -115,9 +128,12 @@ export function PayoutForm({
       } catch {
         setConfirming(null);
         setStatus({ kind: 'error', text: RESULT_UNKNOWN_MESSAGE });
+        setLost({ account: sent, savedText });
+        await refresh();
         return;
       }
       setConfirming(null);
+      setLost(null);
       if (result.ok) {
         setEditing(false);
         setForm(EMPTY);
@@ -127,6 +143,12 @@ export function PayoutForm({
       setErrors(result.error.fieldErrors ?? {});
       setStatus({ kind: 'error', text: result.error.message });
     });
+  }
+
+  /** [취소]: 지금 계좌를 그대로 둔다. 아래에 남을 '다시 눌러 주세요'는 누를 버튼이 없어서 같이 지운다 */
+  function closeEditor() {
+    setEditing(false);
+    setStatus(null);
   }
 
   const fieldProps = (field: keyof PayoutInput) => fieldA11y(field, errors[field]);
@@ -248,7 +270,7 @@ export function PayoutForm({
                     variant="outline"
                     size="lg"
                     disabled={pending}
-                    onClick={() => setEditing(false)}
+                    onClick={closeEditor}
                   >
                     취소
                   </Button>
@@ -268,7 +290,7 @@ export function PayoutForm({
         confirmLabel={text.confirmLabel}
         pendingLabel={text.pendingLabel}
         pending={pending}
-        onConfirm={save}
+        onConfirm={() => confirming && save(confirming)}
         onCancel={() => setConfirming(null)}
       />
     </div>
