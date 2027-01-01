@@ -38,7 +38,7 @@ async function setup(tx: TestTx) {
 describeDb('주문 저장 (실제 DB)', () => {
   afterAll(closeTestDb);
 
-  it('결제 대기 주문에 금액과 동의 2개의 버전·시각을 남긴다', async () => {
+  it('결제 대기 주문에 금액과 예약자(#1248), 동의 2개의 버전·시각을 남긴다', async () => {
     await withRollback(async (tx) => {
       const { slotId, customerId } = await setup(tx);
       const paymentId = newPaymentId();
@@ -46,6 +46,7 @@ describeDb('주문 저장 (실제 DB)', () => {
         paymentId,
         slotId,
         customerId,
+        booker: { name: '이예약', phone: '000-1111-2222' },
         salePrice: 14_000,
         couponAmount: 0,
         amount: 14_000,
@@ -56,6 +57,8 @@ describeDb('주문 저장 (실제 DB)', () => {
         paymentId,
         slotId,
         customerId,
+        bookerName: '이예약',
+        bookerPhone: '000-1111-2222',
         salePrice: 14_000,
         couponAmount: 0,
         amount: 14_000,

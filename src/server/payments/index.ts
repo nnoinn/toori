@@ -4,8 +4,9 @@
 // - 결과·실패 모양(HoldInfo, MyHold, PaymentRequest, ConfirmedReservation, PaymentError): '@/server/payments/types', '@/server/payments/errors'
 
 export { bookingAmountOf, calcPaymentAmount } from './amount';
+export { orderBookerName, orderBookerPhone } from './booker';
 export { holdBlockReason } from './checkout-rules';
-export { type CheckoutSlot, readCheckoutSlot, readCustomerPhone } from './checkout-store';
+export { type CheckoutSlot, readCheckoutSlot, readCustomerContact } from './checkout-store';
 export {
   type ConfirmOutcome,
   confirmPaidOrder,

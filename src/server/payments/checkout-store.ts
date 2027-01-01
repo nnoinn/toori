@@ -55,14 +55,14 @@ export async function readCheckoutSlot(
   return row ? { ...row, status: row.status as SlotStatus } : null;
 }
 
-/** 고객 연락처(휴대폰). 예약 전에 꼭 있어야 한다(schema-v1 customers.phone) */
-export async function readCustomerPhone(
+/** 계정의 이름과 연락처(휴대폰). 예약자를 따로 적지 않은 예약에 남긴다(#1248). 계정이 없으면 null */
+export async function readCustomerContact(
   customerId: string,
   db: DbReader = getDb(),
-): Promise<string | null> {
+): Promise<{ name: string; phone: string | null } | null> {
   const [row] = await db
-    .select({ phone: customers.phone })
+    .select({ name: customers.name, phone: customers.phone })
     .from(customers)
     .where(eq(customers.id, customerId));
-  return row?.phone ?? null;
+  return row ?? null;
 }
