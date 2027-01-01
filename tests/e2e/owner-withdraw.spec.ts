@@ -95,21 +95,20 @@ test('원장님 탈퇴는 손님이 결제 중이면 막히고, 탈퇴하면 판
     withdrawals: [],
   });
 
-  // 이유 창을 둔 채 다른 화면에 갔다 오면 창은 닫혀 있다. 그사이 이유가 없어졌을 수 있어서 다시 누르면 새로 확인한다(AUTH-36)
-  await page.goto('/owner/settlements');
-  await expect(
-    page.getByRole('heading', { name: '정산 내역', exact: true, level: 1 }),
-  ).toBeVisible();
-  const accountLink = page.getByRole('link', { name: '내 계정', exact: true }).first();
-  await accountLink.click();
+  // 이유 창을 둔 채 다른 화면에 갔다 오면 창은 닫혀 있다. 그사이 이유가 없어졌을 수 있어서 다시 누르면 새로 확인한다(AUTH-36).
+  // 위에서 창을 연 화면에서 메뉴로 옮겨 간다. goto로 연 직후에는 화면이 동작하기 전이라 메뉴를 누르면 페이지가 통째로 새로 열리고,
+  // 그러면 창이 남는 잘못을 못 잡는다(확인용 브랜치에서 통과해 버렸다)
+  const settlements = page.getByRole('heading', { name: '정산 내역', exact: true, level: 1 });
+  await page.getByRole('link', { name: '정산', exact: true }).first().click();
+  await expect(settlements).toBeVisible();
+  await page.getByRole('link', { name: '내 계정', exact: true }).first().click();
   await expect(page).toHaveURL(/\/owner\/account$/);
   await clickUntilDialog(page, withdrawButton);
   await expect(blocked).toContainText(TEXT.heldReason);
   await page.goBack();
-  await expect(
-    page.getByRole('heading', { name: '정산 내역', exact: true, level: 1 }),
-  ).toBeVisible();
+  await expect(settlements).toBeVisible();
   await page.goForward();
+  await expect(settlements).toBeHidden();
   await expect(withdrawButton).toBeVisible();
   await expect(blocked).toHaveCount(0);
 
