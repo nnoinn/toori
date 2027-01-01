@@ -7,7 +7,7 @@
 // 휴대폰·사업자등록번호·샵 전화번호·계좌번호 칸은 숫자만 쳐도 양식대로 맞춘다(#205).
 // 이 파일은 입력값·오류 상태와 검사·저장을 맡고, 칸 묶음 5개는 owner-join-sections.tsx가 그린다.
 
-import { useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { unstable_rethrow, useRouter } from 'next/navigation';
 
 import { BackButton } from '@/components/ui/back-button';
@@ -20,9 +20,11 @@ import { OWNER_START_PATH } from '@/server/auth/paths';
 import { REVIEW_RESULT_NOTICE } from '../business-fields';
 import { PayoutConfirmDialog, payoutKey } from '../payout-confirm-dialog';
 import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
+import { askBeforeLeave } from './ask-before-leave';
 import { uploadBusinessDoc } from './business-doc';
 import { clearJoinPending, markJoinPending } from './joined-notice';
 import {
+  hasJoinInput,
   joinTitle,
   OWNER_JOIN_FIELD_ORDER,
   type OwnerJoinFieldErrors,
@@ -51,7 +53,8 @@ export function OwnerJoinForm({
   profile?: { name: string; phone: string } | null;
 }) {
   const router = useRouter();
-  const [form, setForm] = useState<OwnerJoinFormValues>(() => ownerJoinStart(profile));
+  const [start] = useState<OwnerJoinFormValues>(() => ownerJoinStart(profile));
+  const [form, setForm] = useState<OwnerJoinFormValues>(start);
   const [errors, setErrors] = useState<OwnerJoinFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -63,6 +66,11 @@ export function OwnerJoinForm({
   const [confirming, setConfirming] = useState<CreateOwnerAccountInput | null>(null);
   // 확인받은 계좌. 서버 오류(주소 다시 고르기 등) 뒤 다시 신청할 때 계좌가 그대로면 다시 묻지 않는다
   const confirmedPayout = useRef<string | null>(null);
+
+  // 적던 것이 있으면 새로 고침하거나 창을 닫기 전에 묻는다(#1034 98번). 올리는 중인 등록증도 적던 것으로 본다.
+  // 신청을 보내는 동안과 신청을 마친 뒤에는 묻지 않는다
+  const asking = !pending && (doc !== null || hasJoinInput(form, start));
+  useEffect(() => (asking ? askBeforeLeave() : undefined), [asking]);
 
   /** 칸 하나를 바꾼다. 고치기 시작하면 그 칸의 오류 문구는 바로 지운다 */
   function update<K extends keyof OwnerJoinFormValues>(key: K, value: OwnerJoinFormValues[K]) {

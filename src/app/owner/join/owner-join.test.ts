@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   EMPTY_OWNER_JOIN_FORM,
+  hasJoinInput,
   joinTitle,
   ownerJoinStart,
   OWNER_AGREEMENT_ITEMS,
@@ -170,6 +171,26 @@ describe('가입 화면의 처음 상태와 칸 순서', () => {
 
   it('처음 가입하는 원장님은 모든 칸이 비어 있다', () => {
     expect(ownerJoinStart(null)).toEqual(EMPTY_OWNER_JOIN_FORM);
+  });
+
+  it('한 칸이라도 적거나 고르면 적던 것이 있고, 처음 값으로 돌리면 없다(OWNER-10)', () => {
+    const start = ownerJoinStart({ name: '김하늘', phone: '01000000000' });
+    expect(hasJoinInput(start, start)).toBe(false);
+    for (const field of OWNER_JOIN_FIELD_ORDER) {
+      const changed = { ...start, [field]: { ...filled, addressDetail: '2층' }[field] };
+      expect(hasJoinInput(changed, start), field).toBe(true);
+      expect(hasJoinInput({ ...changed, [field]: start[field] }, start), field).toBe(false);
+    }
+  });
+
+  it('약관 하나만 동의해도 적던 것이 있고, 모두 풀면 없다(OWNER-10)', () => {
+    const start = ownerJoinStart(null);
+    for (const { key } of OWNER_AGREEMENT_ITEMS) {
+      const agreements = { ...start.agreements, [key]: true };
+      expect(hasJoinInput({ ...start, agreements }, start), key).toBe(true);
+    }
+    const agreements = { ...start.agreements };
+    expect(hasJoinInput({ ...start, agreements }, start)).toBe(false);
   });
 
   it('제목은 처음 가입이면 "원장님 가입·입점 신청", 이미 계정이 있으면 "내 샵 입점 신청"이다', () => {

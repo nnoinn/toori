@@ -51,6 +51,7 @@ export const FILES = [
   // 원장님 화면 규칙(정민석, 11/21): 입력 검사·정산 문구·대시보드·예약 현황·예약 상세·합의 취소·시간대 시간표
   'src/app/owner/business-fields.ts',
   'src/app/owner/korean.ts',
+  'src/app/owner/join/ask-before-leave.ts',
   'src/app/owner/join/owner-join.ts',
   'src/app/owner/(console)/settings/shop/shop-profile.ts',
   'src/app/owner/(console)/settings/menu/menu.ts',
