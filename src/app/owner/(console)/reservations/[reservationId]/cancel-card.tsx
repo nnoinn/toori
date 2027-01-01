@@ -135,7 +135,7 @@ function AgreedCancelStatusBox({ view }: { view: AgreedCancelStatusView }) {
           />
         </p>
       ) : null}
-      <p className="text-muted-foreground">
+      <p className="whitespace-pre-line text-muted-foreground">
         {agreedCancelRequestedLine(request.requestedAt, request.reason, request.reasonText)}
       </p>
       <p className="text-muted-foreground">
