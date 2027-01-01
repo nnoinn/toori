@@ -8,6 +8,7 @@ import {
   NEW_CUSTOMER_FEE_SURCHARGE,
   NEW_CUSTOMER_FEE_SURCHARGE_ENABLED,
   PARTNER_PERIOD_MONTHS,
+  partnerPeriodEndsAt,
   PAYMENT_FEE_RATE,
   PLATFORM_FEE_LAUNCH_DATE,
   platformFeeRateAt,
@@ -97,6 +98,30 @@ describe('platformFeeRateAt: 확정되는 때의 플랫폼 수수료율 (X-210)'
       );
     expect([rateOf(true), rateOf(false)]).toEqual([10, 10]);
     expect([rateOf(true, true), rateOf(false, true)]).toEqual([15, 10]);
+  });
+});
+
+describe('partnerPeriodEndsAt: 파트너를 받는 기간의 끝 (X-210, SETTLE-24)', () => {
+  const kst = (text: string) => new Date(`${text}+09:00`);
+
+  it('런칭일부터 6개월이다. 4월 1일에 런칭하면 9월 30일까지라서 10월 1일 0시(한국 시간)에 끝난다', () => {
+    expect(partnerPeriodEndsAt('2027-04-01')).toEqual(kst('2027-10-01T00:00:00'));
+    expect(partnerPeriodEndsAt('2027-04-15')).toEqual(kst('2027-10-15T00:00:00'));
+    // 해를 넘어가도 같다
+    expect(partnerPeriodEndsAt('2027-10-01')).toEqual(kst('2028-04-01T00:00:00'));
+  });
+
+  it('6개월 뒤 달에 같은 날짜가 없으면 그 달 마지막 날까지다', () => {
+    expect(partnerPeriodEndsAt('2027-08-31')).toEqual(kst('2028-03-01T00:00:00'));
+    expect(partnerPeriodEndsAt('2026-08-31')).toEqual(kst('2027-03-01T00:00:00'));
+    expect(partnerPeriodEndsAt('2027-03-31')).toEqual(kst('2027-10-01T00:00:00'));
+    // 그 달에 있는 날짜는 그대로다
+    expect(partnerPeriodEndsAt('2027-08-29')).toEqual(kst('2028-02-29T00:00:00'));
+  });
+
+  it('지금은 런칭일이 비어 있어서 끝을 모른다', () => {
+    expect(partnerPeriodEndsAt()).toBeNull();
+    expect(partnerPeriodEndsAt(null)).toBeNull();
   });
 });
 

@@ -162,6 +162,7 @@ describe('POST /api/cron/reminders', () => {
       'send',
       'rate',
       'prompt',
+      'partner',
       'push',
     ]);
   });
@@ -211,6 +212,7 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
     ratingPrompts: RATINGS,
     visitPrompts: VISIT_PROMPTS,
     missedAlerts: MISSED,
+    partners: PARTNERS,
     pushQueue: PUSH_QUEUE,
   };
   const ALL = [
@@ -222,6 +224,7 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
     'send',
     'rate',
     'prompt',
+    'partner',
     'push',
   ] as const;
   const FAILED = { stepError: 'Error: read failed' };
@@ -234,8 +237,9 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
     ['예약 리마인드', 'send', 'reminders'],
     ['별점 묻기', 'rate', 'ratingPrompts'],
     ['방문 처리 알림', 'prompt', 'visitPrompts'],
+    ['파트너 기록', 'partner', 'partners'],
     ['여러 사람에게 보내는 푸시', 'push', 'pushQueue'],
-  ] as const)('%s만 실패하면 나머지 일곱 가지는 하고 실패로 남긴다', async (_, name, key) => {
+  ] as const)('%s만 실패하면 나머지 여덟 가지는 하고 실패로 남긴다', async (_, name, key) => {
     state[name].mockRejectedValueOnce(new Error('read failed'));
     await expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
       message: `${key} Error: read failed`,
@@ -250,7 +254,7 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
       summary: { ...RESULTS, agreedCancels: FAILED, optionRefunds: FAILED },
     });
     expect(state.sync).toHaveBeenCalledTimes(1);
-    expect(state.order).toEqual(['auto', 'missed', 'send', 'rate', 'prompt', 'push']);
+    expect(state.order).toEqual(['auto', 'missed', 'send', 'rate', 'prompt', 'partner', 'push']);
   });
 
   it('지난 실행을 읽지 못하면 예약 리마인드만 쉰다(점검 중에 때가 지난 것을 보내지 않는다)', async () => {
@@ -312,6 +316,7 @@ describe('서비스 점검 (A-117, OPS-22)', () => {
     }
     expect(state.auto).not.toHaveBeenCalled();
     expect(state.missed).not.toHaveBeenCalled();
+    expect(state.partner).not.toHaveBeenCalled();
     expect(catchUp).not.toHaveBeenCalled();
   });
 

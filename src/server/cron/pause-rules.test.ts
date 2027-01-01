@@ -88,9 +88,13 @@ describe('shouldCatchUp: 점검이 끝난 뒤 쉰 작업을 돌릴지', () => {
 });
 
 /** 새 매물 알림 작업의 실행. left는 다음 차례로 넘긴 수다 */
-const digestRun = (startedAt: Date, digest: number, consentRecheck = 0) => ({
+const digestRun = (startedAt: Date, digest: number, consentRecheck = 0, feeGradeNotices = 0) => ({
   startedAt,
-  summary: { digest: { sent: 1, left: digest }, consentRecheck: { sent: 0, left: consentRecheck } },
+  summary: {
+    digest: { sent: 1, left: digest },
+    consentRecheck: { sent: 0, left: consentRecheck },
+    feeGradeNotices: { sent: 0, left: feeGradeNotices },
+  },
 });
 /** 새 매물 알림만 실패한 실행 */
 const digestFailed = (startedAt: Date) => ({
@@ -101,9 +105,10 @@ const digestFailed = (startedAt: Date) => ({
 describe('shouldContinueDigest: 시간이 모자라 남긴 새 매물 알림을 이어서 할지 (NOTI-28)', () => {
   const NOW = kst('17T13:10');
 
-  it('오늘 가장 최근 실행이 남긴 사람이 있으면 이어서 한다. 동의 확인 알림만 남아도 같다', () => {
+  it('오늘 가장 최근 실행이 남긴 사람이 있으면 이어서 한다. 동의 확인 알림이나 수수료 등급 알림만 남아도 같다', () => {
     expect(shouldContinueDigest([digestRun(kst('17T13:00'), 701)], NOW)).toBe(true);
     expect(shouldContinueDigest([digestRun(kst('17T13:00'), 0, 3)], NOW)).toBe(true);
+    expect(shouldContinueDigest([digestRun(kst('17T13:00'), 0, 0, 2)], NOW)).toBe(true);
     expect(shouldContinueDigest([digestRun(kst('17T13:00'), 0)], NOW)).toBe(false);
     // 이어서 해서 모두 끝냈다
     expect(

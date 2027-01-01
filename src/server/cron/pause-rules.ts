@@ -58,7 +58,10 @@ function stepResult(summary: unknown, step: string): Record<string, unknown> | n
 }
 
 /** 일 하나가 다음 차례로 넘긴 수. 결과가 없으면 알 수 없어서 null */
-function leftOf(summary: unknown, step: 'digest' | 'consentRecheck' | 'suggest'): number | null {
+function leftOf(
+  summary: unknown,
+  step: 'digest' | 'consentRecheck' | 'feeGradeNotices' | 'suggest',
+): number | null {
   const result = stepResult(summary, step);
   if (!result) return null;
   return typeof result.left === 'number' ? result.left : 0;
@@ -71,7 +74,7 @@ function leftOf(summary: unknown, step: 'digest' | 'consentRecheck' | 'suggest')
 export function shouldContinueDigest(runs: readonly CronRunSummary[], now: Date): boolean {
   if (isQuietHour(now)) return false;
   const today = runs.filter((run) => kstDateKey(run.startedAt) === kstDateKey(now));
-  for (const step of ['digest', 'consentRecheck'] as const) {
+  for (const step of ['digest', 'consentRecheck', 'feeGradeNotices'] as const) {
     const known = today.map((run) => leftOf(run.summary, step)).find((left) => left !== null);
     if (known) return true;
   }

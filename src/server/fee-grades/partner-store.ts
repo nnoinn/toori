@@ -31,10 +31,7 @@ function wasPublished(table: typeof slots | typeof slotWindows, now: Date): SQL 
   );
 }
 
-/** 손님이 [예약하기]로 만든 시간대 안의 칸은 시간대가 이미 세어지므로 한 시술 매물만 본다 */
-const singleSlot = isNull(slots.windowId);
-
-/** 그 샵의 매물(한 시술 매물과 시간대 매물)이 처음 게시된 때. 아직 없으면 null */
+/** 그 샵의 매물(한 시술 매물과 시간대 매물)이 처음 게시된 때. 아직 없으면 null. 시간대 안에서 손님이 만든 칸은 시간대와 게시 시각이 같아서 따로 빼지 않는다 */
 async function readFirstPublishedAt(
   db: Pick<Db, 'select'>,
   { shopId, now }: { shopId: string; now: Date },
@@ -42,7 +39,7 @@ async function readFirstPublishedAt(
   const [slot] = await db
     .select({ at: slots.publishAt })
     .from(slots)
-    .where(and(eq(slots.shopId, shopId), singleSlot, wasPublished(slots, now)))
+    .where(and(eq(slots.shopId, shopId), wasPublished(slots, now)))
     .orderBy(asc(slots.publishAt))
     .limit(1);
   const [window] = await db
@@ -133,12 +130,7 @@ export async function grantDuePartners(
             .where(and(eq(shopFeeGrades.shopId, shops.id), eq(shopFeeGrades.grade, 'partner'))),
         ),
         or(
-          exists(
-            db
-              .select({ id: slots.id })
-              .from(slots)
-              .where(and(inPeriod(slots), singleSlot)),
-          ),
+          exists(db.select({ id: slots.id }).from(slots).where(inPeriod(slots))),
           exists(db.select({ id: slotWindows.id }).from(slotWindows).where(inPeriod(slotWindows))),
         ),
       ),
