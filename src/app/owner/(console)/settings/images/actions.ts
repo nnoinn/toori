@@ -43,6 +43,8 @@ export async function saveShopImage(shopId: string, input: unknown): Promise<Res
   if (!saved.ok) {
     // 저장하지 못한 사진은 Storage에서도 지운다
     await removeFiles([parsed.data.path]);
+    // 다른 기기에서 먼저 10장을 채웠을 수 있다. 화면의 장수가 옛것으로 남지 않게 지금 사진으로 새로 그린다
+    refresh();
     return saved;
   }
   await removeFiles(saved.data.replacedPaths);
