@@ -15,7 +15,7 @@ import {
   testSlot,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
-import { grantDuePartners, PARTNER_REPLACED_REASON } from './partner-store';
+import { grantDuePartners, grantPartnerIfDue, PARTNER_REPLACED_REASON } from './partner-store';
 
 type Db = ReturnType<typeof getDb>;
 
@@ -113,6 +113,27 @@ describeDb('파트너 저절로 주기 (실제 DB)', () => {
       expect(await gradesOf(tx, last)).toEqual([partnerFrom(LAST_MOMENT)]);
       expect(await gradesOf(tx, late)).toEqual([]);
       expect(await gradesOf(tx, noSlot)).toEqual([]);
+    });
+  });
+
+  it('예약을 확정하는 자리에서 볼 때도 기간의 끝은 같다. 기록했으면 true, 조건이 안 되거나 이미 있으면 false다', async () => {
+    await withRollback(async (tx) => {
+      const at = ({ shopId }: TestShop, now = NOW) =>
+        grantPartnerIfDue(tx, { shopId, now }, LAUNCH);
+      const last = await newShop(tx);
+      await addSlot(tx, last, LAST_MOMENT);
+      const late = await newShop(tx);
+      await addSlot(tx, late, PERIOD_ENDS);
+      const noSlot = await newShop(tx);
+
+      // 아직 게시되지 않은 때에는 주지 않는다
+      expect(await at(last, AUG)).toBe(false);
+      expect(await at(last)).toBe(true);
+      expect(await at(last)).toBe(false);
+      expect(await at(late)).toBe(false);
+      expect(await at(noSlot)).toBe(false);
+      expect(await gradesOf(tx, last)).toEqual([partnerFrom(LAST_MOMENT)]);
+      expect(await gradesOf(tx, late)).toEqual([]);
     });
   });
 
