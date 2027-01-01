@@ -1,16 +1,26 @@
 // 결제 확인 저장(confirmPaidOrder, readMyOrder, recordOrderOutcome, recordAutoCancel, W11 ②·W12)을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
-// 확정 때 남기는 홀딩 기록의 결제 끝(X-305)과 예약의 신규 고객 표시(X-209)도 여기서 본다.
+// 확정 때 남기는 홀딩 기록의 결제 끝(X-305)과 예약의 신규 고객 표시(X-209), 수수료 등급과 플랫폼 수수료율(X-210)도 여기서 본다.
 // 동시에 두 번 확인하는 경우는 confirm-concurrency.db.test.ts가 본다.
 
 import { eq, inArray } from 'drizzle-orm';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, afterEach, expect, it, vi } from 'vitest';
 
-import { coupons, orders, profiles, refunds, reservations, slotHoldLogs, slots } from '@/db/schema';
+import {
+  coupons,
+  orders,
+  profiles,
+  refunds,
+  reservations,
+  shopFeeGrades,
+  slotHoldLogs,
+  slots,
+} from '@/db/schema';
 
 import {
   createTestCustomer,
   createTestReservation,
   createTestShop,
+  createTestUser,
   testSlot,
 } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
@@ -24,6 +34,20 @@ import { ABANDONED_ORDER_CODE } from './errors';
 import { recordHoldStart } from './hold-log-store';
 import { createPendingOrder, newPaymentId } from './order-store';
 import { RESERVATION_CODE_PATTERN } from './reservation-code';
+
+// 런칭일(X-210)은 지금 비어 있다. 런칭 뒤의 비율을 보는 테스트만 값을 넣는다
+const launch = vi.hoisted(() => ({ date: null as string | null }));
+vi.mock('@/server/policy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/server/policy')>();
+  return {
+    ...actual,
+    platformFeeRateAt: (input: Parameters<typeof actual.platformFeeRateAt>[0]) =>
+      actual.platformFeeRateAt(input, launch.date ?? actual.PLATFORM_FEE_LAUNCH_DATE),
+  };
+});
+afterEach(() => {
+  launch.date = null;
+});
 
 const NOW = new Date('2026-11-01T09:00:00+09:00');
 const MINUTE = 60 * 1000;
@@ -99,6 +123,27 @@ async function newCustomerOf(tx: TestTx, reservationId: string) {
     .from(reservations)
     .where(eq(reservations.id, reservationId));
   return row.newCustomer;
+}
+
+/** 확정한 예약에 남은 수수료 등급과 플랫폼 수수료율(X-210) */
+async function feeOf(tx: TestTx, reservationId: string) {
+  const [row] = await tx
+    .select({ grade: reservations.feeGrade, rate: reservations.platformFeeRate })
+    .from(reservations)
+    .where(eq(reservations.id, reservationId));
+  return row;
+}
+
+/** 운영자가 준 우수 등급. 결제 시각(at(3))보다 먼저 시작하고 endsAt에 끝난다 */
+async function giveExcellent(tx: TestTx, shopId: string, endsAt: Date) {
+  await tx.insert(shopFeeGrades).values({
+    shopId,
+    grade: 'excellent',
+    startsAt: at(-60),
+    endsAt,
+    reason: '가을 이벤트',
+    grantedBy: await createTestUser(tx),
+  });
 }
 
 async function confirmedReservationId(tx: TestTx, orderId: string) {
@@ -218,6 +263,53 @@ describeDb('결제 확인 저장 (실제 DB)', () => {
       expect(await newCustomerOf(tx, await confirmedReservationId(tx, rejoined.orderId))).toBe(
         false,
       );
+    });
+  });
+
+  it('수수료 등급(X-210): 런칭일이 비어 있으면 등급은 그대로 남기고 플랫폼 수수료율은 모두 0%다', async () => {
+    await withRollback(async (tx) => {
+      const standard = await heldAndOrdered(tx);
+      expect(await feeOf(tx, await confirmedReservationId(tx, standard.orderId))).toEqual({
+        grade: 'standard',
+        rate: 0,
+      });
+      const partner = await heldAndOrdered(tx);
+      await tx
+        .insert(shopFeeGrades)
+        .values({ shopId: partner.shop.shopId, grade: 'partner', startsAt: at(-60) });
+      expect(await feeOf(tx, await confirmedReservationId(tx, partner.orderId))).toEqual({
+        grade: 'partner',
+        rate: 0,
+      });
+    });
+  });
+
+  it('수수료 등급(X-210): 런칭 뒤에는 결제한 때의 등급으로 정한다. 일반은 할인율별(30% 할인 → 8%, 신규 고객도 같다), 등급이 끝나는 때부터 일반이다', async () => {
+    launch.date = '2026-10-01';
+    await withRollback(async (tx) => {
+      const standard = await heldAndOrdered(tx);
+      const standardId = await confirmedReservationId(tx, standard.orderId);
+      expect(await newCustomerOf(tx, standardId)).toBe(true);
+      expect(await feeOf(tx, standardId)).toEqual({ grade: 'standard', rate: 8 });
+
+      // 결제 시각(at(3)) 바로 뒤에 끝나는 등급은 아직 우수, 결제 시각에 끝나는 등급은 일반
+      const stillExcellent = await heldAndOrdered(tx);
+      await giveExcellent(tx, stillExcellent.shop.shopId, new Date(at(3).getTime() + 1));
+      const excellentId = await confirmedReservationId(tx, stillExcellent.orderId);
+      expect(await feeOf(tx, excellentId)).toEqual({ grade: 'excellent', rate: 0 });
+      const ended = await heldAndOrdered(tx);
+      await giveExcellent(tx, ended.shop.shopId, at(3));
+      expect(await feeOf(tx, await confirmedReservationId(tx, ended.orderId))).toEqual({
+        grade: 'standard',
+        rate: 8,
+      });
+
+      // 확정된 뒤에 파트너가 되고 같은 주문을 다시 확인해도 그 예약의 등급과 비율은 그대로다
+      await tx
+        .insert(shopFeeGrades)
+        .values({ shopId: standard.shop.shopId, grade: 'partner', startsAt: at(2) });
+      expect(await confirmedReservationId(tx, standard.orderId)).toBe(standardId);
+      expect(await feeOf(tx, standardId)).toEqual({ grade: 'standard', rate: 8 });
     });
   });
 
