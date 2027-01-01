@@ -81,3 +81,32 @@ test('운영자가 신고와 문의, 입점 승인에서 검색하면 맞는 것
     });
   }
 });
+
+// 검색 칸이 있는 목록 11개(OPS-44). 검색 칸을 새로 두면 여기에도 더한다
+const SEARCH_LISTS = [
+  '/admin/users?tab=customers',
+  '/admin/users?tab=owners',
+  '/admin/reservations?tab=reservations',
+  '/admin/reservations?tab=slots',
+  '/admin/reservations?tab=windows',
+  '/admin/settlements?status=all',
+  '/admin/disputes?status=all',
+  '/admin/disputes/option-refunds?status=all',
+  '/admin/shops?status=all',
+  '/admin/reports?tab=all',
+  '/admin/inquiries?tab=all',
+];
+
+test('주소의 검색어에 널 글자(%00)가 섞여도 목록마다 오류 화면 대신 나머지 글자로 찾는다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signInAs(context, 'admin-a', baseURL!);
+  for (const list of SEARCH_LISTS) {
+    await test.step(list, async () => {
+      await page.goto(`${list}&q=${encodeURIComponent('없는말')}%00`);
+      await expect(page.getByRole('main').locator('input[name="q"]')).toHaveValue('없는말');
+    });
+  }
+});
