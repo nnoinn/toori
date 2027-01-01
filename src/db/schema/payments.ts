@@ -16,6 +16,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { customers, profiles } from './accounts';
+import { FEE_GRADES } from './fee-grades';
 import { coupons } from './refunds';
 import { type ExtraOption, extraOptionsCheck } from './shops';
 import { slots } from './slots';
@@ -130,6 +131,10 @@ export const reservations = pgTable(
     // 결제 확정 때 그 샵 첫 예약인지(X-209, #720 12/6 승인, 0033). X-104와 같은 기준(같은 로그인 또는 같은 identity_hash가
     // 그 샵에 확정·완료 예약이 없음)이다. 법인 전환 뒤 플랫폼 수수료 5%p 가산에 쓴다. 비어 있으면 이 칸 전에 만든 예약(가산하지 않음)
     newCustomer: boolean(),
+    // 결제 확정 때 그 샵의 수수료 등급과 플랫폼 수수료율(%)(X-210, #1202 12/31 승인, 0049). 정산은 이 비율을 쓰고, 그 뒤 등급이 바뀌어도 그대로다.
+    // 일반은 비율이 할인율마다 다르고 표가 바뀔 수도 있어서 둘 다 남긴다. 둘은 같이 있거나 같이 비고, 비어 있으면 이 칸 전에 만든 예약(0%)
+    feeGrade: text(),
+    platformFeeRate: integer(),
     // 손님에게 돌려준 옵션 id 전부(고른 옵션 중). 원장님이 방문 처리할 때 하지 않았다고 뺀 옵션(S-111 ②, #659 12/6 승인, 0033)과
     // 옵션 환불 신청으로 돌려준 옵션(S-111 ③, #844 12/13 승인, 0038, 돌려줄 때 더한다). 없으면 빈 목록.
     // 고른 옵션 id인지, 겹치지 않는지는 방문 처리·신청 답 함수가 본다
@@ -151,6 +156,15 @@ export const reservations = pgTable(
       'reservations_cancel_actor_check',
       sql`${t.cancelActor} is null or ${inValues(t.cancelActor, CANCEL_ACTORS)}`,
     ),
+    check(
+      'reservations_fee_grade_check',
+      sql`${t.feeGrade} is null or ${inValues(t.feeGrade, FEE_GRADES)}`,
+    ),
+    check(
+      'reservations_platform_fee_rate_check',
+      sql`${t.platformFeeRate} is null or ${t.platformFeeRate} between 0 and 100`,
+    ),
+    check('reservations_fee_check', sql`(${t.feeGrade} is null) = (${t.platformFeeRate} is null)`),
     check('reservations_skipped_options_amount_check', sql`${t.skippedOptionsAmount} >= 0`),
     // 뺀 옵션 id와 금액은 같이 비거나 같이 찬다(옵션은 100원 이상이라 뺐으면 금액이 0보다 크다)
     check(
