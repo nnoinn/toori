@@ -62,14 +62,20 @@ export function getPlatformFeeRate(
 /**
  * at에 확정되는 예약의 플랫폼 수수료율(%). 런칭 전(런칭일이 비어 있는 동안 포함)에는 등급과 상관없이 0%다.
  * 결제 확정(confirm-store.ts)이 이 값을 예약에 남기고, 정산은 다시 계산하지 않고 남긴 값만 쓴다(X-210).
- * 고객 취소 위약금·노쇼·합의 후 취소도 그 예약과 같은 비율이다
+ * 고객 취소 위약금·노쇼·합의 후 취소도 그 예약과 같은 비율이다. 두 번째 값은 테스트에서 런칭 뒤나 가산을 켠 모습을 볼 때만 넘긴다
  */
 export function platformFeeRateAt(
   input: { at: Date; grade: FeeGrade; discountRate: number; newCustomer?: boolean },
-  launchDate: string | null = PLATFORM_FEE_LAUNCH_DATE,
+  {
+    launchDate = PLATFORM_FEE_LAUNCH_DATE,
+    surcharge,
+  }: { launchDate?: string | null; surcharge?: boolean } = {},
 ): number {
   if (launchDate === null || kstDateKey(input.at) < launchDate) return 0;
-  return getPlatformFeeRate(input.discountRate, input.grade, { newCustomer: input.newCustomer });
+  return getPlatformFeeRate(input.discountRate, input.grade, {
+    newCustomer: input.newCustomer,
+    surcharge,
+  });
 }
 
 /** 수수료 VAT(%) */

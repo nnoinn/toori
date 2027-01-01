@@ -82,17 +82,21 @@ describe('platformFeeRateAt: 확정되는 때의 플랫폼 수수료율 (X-210)'
 
   it('런칭일 0시(한국 시간) 직전까지는 0%이고, 0시부터 등급의 비율이다', () => {
     const rateAt = (at: Date, grade: 'partner' | 'standard' | 'excellent') =>
-      platformFeeRateAt({ at, grade, discountRate: 20 }, LAUNCH);
+      platformFeeRateAt({ at, grade, discountRate: 20 }, { launchDate: LAUNCH });
     expect(rateAt(justBefore, 'standard')).toBe(0);
     expect(rateAt(midnight, 'standard')).toBe(9);
     expect(rateAt(midnight, 'partner')).toBe(0);
     expect(rateAt(midnight, 'excellent')).toBe(0);
   });
 
-  it('런칭 뒤에도 가산이 꺼져 있으면 신규 고객과 아닌 고객의 비율이 같다', () => {
-    const input = { at: midnight, grade: 'standard', discountRate: 10 } as const;
-    expect(platformFeeRateAt({ ...input, newCustomer: true }, LAUNCH)).toBe(10);
-    expect(platformFeeRateAt({ ...input, newCustomer: false }, LAUNCH)).toBe(10);
+  it('신규 고객인지는 가산을 켰을 때만 비율을 바꾼다: 꺼져 있으면 같고, 켜면 신규 고객만 5%p를 더한다', () => {
+    const rateOf = (newCustomer: boolean, surcharge?: boolean) =>
+      platformFeeRateAt(
+        { at: midnight, grade: 'standard', discountRate: 10, newCustomer },
+        { launchDate: LAUNCH, surcharge },
+      );
+    expect([rateOf(true), rateOf(false)]).toEqual([10, 10]);
+    expect([rateOf(true, true), rateOf(false, true)]).toEqual([15, 10]);
   });
 });
 

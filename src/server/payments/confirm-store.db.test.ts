@@ -42,7 +42,9 @@ vi.mock('@/server/policy', async (importOriginal) => {
   return {
     ...actual,
     platformFeeRateAt: (input: Parameters<typeof actual.platformFeeRateAt>[0]) =>
-      actual.platformFeeRateAt(input, launch.date ?? actual.PLATFORM_FEE_LAUNCH_DATE),
+      actual.platformFeeRateAt(input, {
+        launchDate: launch.date ?? actual.PLATFORM_FEE_LAUNCH_DATE,
+      }),
   };
 });
 afterEach(() => {
