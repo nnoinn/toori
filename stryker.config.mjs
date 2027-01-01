@@ -180,6 +180,7 @@ export const FILES = [
   'src/server/accounts/withdrawal-rules.ts',
   'src/server/admin/inactive-shops-rules.ts',
   'src/server/admin/price-raises-rules.ts',
+  'src/server/admin/customer-name-rules.ts',
   'src/server/ads/admin-rules.ts',
   'src/server/ads/rules.ts',
   'src/server/inquiries/rules.ts',
