@@ -165,7 +165,8 @@ export async function readOwnerWithdrawalFacts(
     outstandingPenalty: penalty,
     ...options,
   }).nextPayout;
-  // 지급이 밀리면 가장 빠른 지급일이 이미 지난 날이다. 지난 날은 알리지 않고 날짜 없는 문구로 보인다(#1253)
+  // 지급 묶음에 들어간 거래의 지급이 밀리면 가장 빠른 지급일이 이미 지난 날이다(묶이기 전이면 다음 지급일로 넘어간다).
+  // 지난 날은 알리지 않고 날짜 없는 문구로 보인다(#1253)
   const nextPayoutDate = nextPayout && nextPayout.date >= kstDateKey(now) ? nextPayout.date : null;
 
   return {
