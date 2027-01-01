@@ -72,14 +72,22 @@ describe('restoreDescription', () => {
 
 describe('restoreNotes', () => {
   it('샵 주인이었으면 샵이 탈퇴 전 상태로 돌아오고 마감한 매물은 그대로라고 알린다', () => {
-    expect(restoreNotes(true)).toEqual([
+    expect(restoreNotes({ ownedShop: true, hadStaff: false })).toEqual([
       '샵은 탈퇴하기 전 상태로 돌아와요. 입점 승인을 받았던 샵은 바로 매물을 올릴 수 있어요',
       '탈퇴할 때 마감한 매물과 꺼진 푸시 알림은 돌아오지 않아요. 푸시 알림은 내 계정에서 다시 켜 주세요',
     ]);
   });
 
+  it('탈퇴할 때 끝난 디자이너·매니저 연결이 있으면 다시 초대해야 한다고 알린다(S-415, AUTH-36)', () => {
+    const notes = restoreNotes({ ownedShop: true, hadStaff: true });
+    expect(notes).toEqual([
+      ...restoreNotes({ ownedShop: true, hadStaff: false }),
+      '디자이너·매니저의 샵 연결은 돌아오지 않아요. 매장 설정의 디자이너에서 다시 초대해 주세요',
+    ]);
+  });
+
   it('디자이너·매니저나 샵이 없던 계정이었으면 계정만 돌아오고 샵 연결은 돌아오지 않는다고 알린다(S-415)', () => {
-    const notes = restoreNotes(false);
+    const notes = restoreNotes({ ownedShop: false, hadStaff: false });
     expect(notes).toEqual([
       '계정만 돌아와요. 예전 샵 연결은 돌아오지 않아서, 샵에 다시 들어가려면 새 초대 링크가 있어야 해요',
       '꺼진 푸시 알림은 돌아오지 않아요. 샵에 다시 들어가면 내 계정에서 켜 주세요',

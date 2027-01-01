@@ -66,7 +66,6 @@ export const RESTORE_TEXT = {
   restorableUntil: '되살릴 수 있는 기한',
   join: '새로 가입하기',
   continue: '계속하기',
-  failed: '되살리지 못했어요. 잠시 후 다시 시도해 주세요',
 } as const;
 
 /** 안내 문구(#154 3장 원문). 기간은 정책값(WITHDRAWAL_RESTORE_DAYS) */
@@ -75,16 +74,27 @@ export function restoreDescription(restoreDays: number): string {
 }
 
 /**
- * 되살리면 돌아오는 것과 돌아오지 않는 것. ownedShop은 탈퇴할 때 샵 주인이었는지(readWithdrawnShopOwner).
- * - 샵 주인(#154 3장, #579): 샵은 탈퇴 전 상태로, 마감한 매물은 그대로
+ * 탈퇴한 계정이 어떤 계정이었는지(readWithdrawnAccount). ownedShop은 탈퇴할 때 샵 주인이었는지,
+ * hadStaff는 그때 끝난 디자이너·매니저 연결이 있는지
+ */
+export type WithdrawnAccountKind = { ownedShop: boolean; hadStaff: boolean };
+
+/**
+ * 되살리면 돌아오는 것과 돌아오지 않는 것.
+ * - 샵 주인(#154 3장, #579): 샵은 탈퇴 전 상태로, 마감한 매물은 그대로. 끝난 디자이너·매니저 연결은 다시 초대해야 한다(S-415)
  * - 디자이너·매니저나 샵이 없던 계정(S-415 '탈퇴', MEMBER-15): 계정만 돌아오고 샵 연결은 돌아오지 않는다.
  *   되살리면 샵이 없는 계정이라 내 계정을 열 수 없어서, 푸시 알림은 샵에 다시 들어간 뒤에 켤 수 있다
  */
-export function restoreNotes(ownedShop: boolean): readonly string[] {
+export function restoreNotes({ ownedShop, hadStaff }: WithdrawnAccountKind): readonly string[] {
   return ownedShop
     ? [
         '샵은 탈퇴하기 전 상태로 돌아와요. 입점 승인을 받았던 샵은 바로 매물을 올릴 수 있어요',
         '탈퇴할 때 마감한 매물과 꺼진 푸시 알림은 돌아오지 않아요. 푸시 알림은 내 계정에서 다시 켜 주세요',
+        ...(hadStaff
+          ? [
+              '디자이너·매니저의 샵 연결은 돌아오지 않아요. 매장 설정의 디자이너에서 다시 초대해 주세요',
+            ]
+          : []),
       ]
     : [
         '계정만 돌아와요. 예전 샵 연결은 돌아오지 않아서, 샵에 다시 들어가려면 새 초대 링크가 있어야 해요',

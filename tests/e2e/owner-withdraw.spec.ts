@@ -33,6 +33,7 @@ const TEXT = {
   noticeTitle: '원장님 탈퇴',
   noSlotsBack: '계정을 되살려도 탈퇴할 때 마감한 매물은 돌아오지 않아요',
   customerKept: '고객 계정은 그대로예요',
+  staffEnds: '디자이너·매니저의 샵 연결도 끝나요',
   next: '다음',
   confirmTitle: '정말 탈퇴할까요?',
   confirmDescription: '판매 전 매물·시간대 1개를 마감하고, 바로 로그아웃돼요.',
@@ -94,6 +95,24 @@ test('원장님 탈퇴는 손님이 결제 중이면 막히고, 탈퇴하면 판
     withdrawals: [],
   });
 
+  // 이유 창을 둔 채 다른 화면에 갔다 오면 창은 닫혀 있다. 그사이 이유가 없어졌을 수 있어서 다시 누르면 새로 확인한다(AUTH-36)
+  await page.goto('/owner/settlements');
+  await expect(
+    page.getByRole('heading', { name: '정산 내역', exact: true, level: 1 }),
+  ).toBeVisible();
+  const accountLink = page.getByRole('link', { name: '내 계정', exact: true }).first();
+  await accountLink.click();
+  await expect(page).toHaveURL(/\/owner\/account$/);
+  await clickUntilDialog(page, withdrawButton);
+  await expect(blocked).toContainText(TEXT.heldReason);
+  await page.goBack();
+  await expect(
+    page.getByRole('heading', { name: '정산 내역', exact: true, level: 1 }),
+  ).toBeVisible();
+  await page.goForward();
+  await expect(withdrawButton).toBeVisible();
+  await expect(blocked).toHaveCount(0);
+
   // 2. 결제가 끝나면(홀딩이 풀리면) 탈퇴할 수 있다. 첫째 창은 탈퇴하면 어떻게 되는지,
   //    둘째 창은 마감할 판매 전 매물 수를 알려 준다. 원장님 L은 같은 로그인에 고객 계정이 없어서 고객 계정 줄이 없다
   await withDb(
@@ -105,6 +124,8 @@ test('원장님 탈퇴는 손님이 결제 중이면 막히고, 탈퇴하면 판
   await expect(notice.getByRole('heading', { name: TEXT.noticeTitle })).toBeVisible();
   await expect(notice).toContainText(TEXT.noSlotsBack);
   await expect(notice).not.toContainText(TEXT.customerKept);
+  // 연결된 디자이너·매니저 계정이 없는 샵이라 그 연결 이야기를 하지 않는다
+  await expect(notice).not.toContainText(TEXT.staffEnds);
   await notice.getByRole('button', { name: TEXT.next }).click();
   const confirm = page.getByRole('dialog');
   await expect(confirm.getByRole('heading', { name: TEXT.confirmTitle })).toBeVisible();
@@ -143,6 +164,47 @@ test('원장님 탈퇴는 손님이 결제 중이면 막히고, 탈퇴하면 판
   await page.goto('/owner/account/history');
   await expect(page.getByText(TEXT.closedByWithdrawal).first()).toBeVisible();
 });
+
+test('탈퇴나 되살리기가 됐는데 답만 끊기면 못 했다고 하지 않고 지금 상태의 화면으로 간다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signInAs(context, OWNER, baseURL!);
+
+  // 1. 탈퇴는 됐는데 답만 끊긴 때: 내 계정에 머물지 않고 되살리기 화면(로그아웃까지 됐으면 로그인 화면)으로 간다
+  await page.goto('/owner/account');
+  await clickUntilDialog(page, page.getByRole('button', { name: TEXT.button }));
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: TEXT.next }).click();
+  await expect(dialog.getByRole('heading', { name: TEXT.confirmTitle })).toBeVisible();
+  await loseNextReply(page, '**/owner/account*');
+  await dialog.getByRole('button', { name: TEXT.confirm }).click();
+  await expect(page).toHaveURL(/\/(owner\/restore|login)(\?|$)/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect((await withdrawalState()).ownerWithdrawn, '탈퇴는 됐다').toBe(true);
+
+  // 2. 되살리기는 됐는데 답만 끊긴 때: 원장님 화면으로 간다
+  await signInAs(context, OWNER, baseURL!);
+  await page.goto('/owner');
+  const restore = page.getByRole('button', { name: TEXT.restore });
+  await expect(restore).toBeEnabled();
+  await loseNextReply(page, '**/owner/restore*');
+  await clickUntilUrl(page, restore, /\/owner$/);
+  await expect(page.getByRole('heading', { name: '대시보드', level: 1 })).toBeVisible();
+  expect((await withdrawalState()).ownerWithdrawn, '되살려졌다').toBe(false);
+});
+
+/** 다음 저장 요청 한 번은 서버까지 가고 답만 끊긴다 */
+async function loseNextReply(page: Page, url: string) {
+  let lost = false;
+  await page.route(url, async (route) => {
+    if (lost || route.request().method() !== 'POST') return route.fallback();
+    lost = true;
+    await route.fetch();
+    await route.abort();
+  });
+}
 
 /**
  * 버튼을 눌러 창이 뜰 때까지 다시 누른다. 화면이 막 열려 버튼이 아직 동작하기 전에 누르면 클릭이 사라질 때가 있다

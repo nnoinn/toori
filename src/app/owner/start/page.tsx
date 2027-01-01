@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { OwnerSignOutButton } from '@/components/ui/owner-nav';
 import { LoadingCards } from '@/components/ui/state';
+import { getRequestNow } from '@/lib/request-time';
 import { getCheckedAccount } from '@/server/auth';
 import { OWNER_JOIN_PATH } from '@/server/auth/paths';
 
@@ -50,6 +51,7 @@ async function OwnerStartContent() {
           <WithdrawOwner
             who={{ kind: 'shopless' }}
             hasCustomerAccount={account?.customerId != null}
+            serverNow={(await getRequestNow()).toISOString()}
           />
         </div>
       </CardContent>

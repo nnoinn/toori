@@ -18,7 +18,8 @@ import {
   type Withdrawer,
 } from './withdrawal-steps';
 
-const OWNER: Withdrawer = { kind: 'owner' };
+const OWNER: Withdrawer = { kind: 'owner', hasStaff: false };
+const OWNER_WITH_STAFF: Withdrawer = { kind: 'owner', hasStaff: true };
 const DESIGNER: Withdrawer = { kind: 'staff', shopName: '샘플 헤어', designerName: '하늘' };
 const MANAGER: Withdrawer = { kind: 'staff', shopName: '샘플 헤어', designerName: null };
 const SHOPLESS: Withdrawer = { kind: 'shopless' };
@@ -33,16 +34,29 @@ const PENALTY: WithdrawalBlocker = { code: 'UNPAID_PENALTY', amount: 3000 };
 const SCHEDULE = { href: '/owner/schedule', label: '예약 현황 보기' };
 const SETTLEMENTS = { href: '/owner/settlements', label: '정산 보기' };
 
+/** 오늘(한국 날짜). 지급일(11/26)보다 앞이다 */
+const TODAY = '2026-11-24';
+
 const OPEN: OwnerWithdrawalCheck = { blockers: [], openSlotCount: 3, restoreDays: 30 };
 
 describe('blockerReasons', () => {
   it('막는 이유를 받은 순서대로 원장님 문구로 바꾼다(고객 문구가 아니다)', () => {
-    expect(blockerReasons([SETTLEMENT, RESERVED])).toEqual([
+    expect(blockerReasons([SETTLEMENT, RESERVED], TODAY)).toEqual([
       '아직 지급하지 않은 정산금이 있어요. 11/26(목) 지급 뒤 탈퇴할 수 있어요',
       '손님이 예약한 매물이 2건 있어요. 서비스가 끝난 뒤 탈퇴할 수 있어요',
     ]);
-    expect(blockerReasons([VISIT])).toEqual([withdrawalBlockerText(VISIT, 'owner')]);
-    expect(blockerReasons([VISIT])).not.toEqual([withdrawalBlockerText(VISIT, 'customer')]);
+    expect(blockerReasons([VISIT], TODAY)).toEqual([withdrawalBlockerText(VISIT, 'owner')]);
+    expect(blockerReasons([VISIT], TODAY)).not.toEqual([withdrawalBlockerText(VISIT, 'customer')]);
+  });
+
+  it('지급이 밀려 지급일이 지났으면 지난 날짜를 말하지 않는다(AUTH-36)', () => {
+    const late = ['아직 지급하지 않은 정산금이 있어요. 지급이 끝난 뒤 탈퇴할 수 있어요'];
+    expect(blockerReasons([SETTLEMENT], '2026-11-27')).toEqual(late);
+    // 지급하는 날까지는 날짜를 그대로 보여 준다
+    expect(blockerReasons([SETTLEMENT], '2026-11-26')[0]).toContain('11/26(목) 지급 뒤');
+    expect(blockerReasons([{ code: 'UNPAID_SETTLEMENT', nextPayoutDate: null }], TODAY)).toEqual(
+      late,
+    );
   });
 });
 
@@ -77,6 +91,16 @@ describe('withdrawalNotices', () => {
       '계정을 되살려도 탈퇴할 때 마감한 매물은 돌아오지 않아요',
       '30일이 지나면 샵 정보·사진·정산 계좌가 지워지고, 다시 쓰려면 가입과 입점 심사를 새로 받아야 해요',
     ]);
+  });
+
+  it('디자이너·매니저가 있는 샵이면 그 연결도 끝나고 되살려도 돌아오지 않는다고 알린다(S-415, AUTH-36)', () => {
+    const line =
+      '디자이너·매니저의 샵 연결도 끝나요. 계정을 되살려도 돌아오지 않아서 다시 초대해야 해요';
+    const lines = withdrawalNotices({ restoreDays: 30 }, false, OWNER_WITH_STAFF);
+    expect(lines.filter((each) => each !== line)).toEqual(
+      withdrawalNotices({ restoreDays: 30 }, false, OWNER),
+    );
+    expect(lines.indexOf(line)).toBe(4);
   });
 
   it('기간은 받은 값을 쓴다', () => {
@@ -137,7 +161,7 @@ describe('디자이너·매니저와 샵이 없는 계정의 탈퇴 안내(S-415
 
   it('[계정 탈퇴]를 누르면 그 사람에게 맞는 첫째 확인 창을 연다', () => {
     const data = { blockers: [], openSlotCount: 0, restoreDays: 30 };
-    expect(afterCheck({ ok: true, data }, false, DESIGNER)).toEqual({
+    expect(afterCheck({ ok: true, data }, false, DESIGNER, TODAY)).toEqual({
       kind: 'notice',
       lines: expect.arrayContaining(['원장님에게 나갔다는 알림이 가요']),
       confirm: '탈퇴하면 바로 로그아웃돼요.',
@@ -162,16 +186,17 @@ describe('afterCheck', () => {
       { ok: true, data: { ...OPEN, blockers: [RESERVED, PENALTY] } },
       false,
       OWNER,
+      TODAY,
     );
     expect(outcome).toEqual({
       kind: 'blocked',
-      reasons: blockerReasons([RESERVED, PENALTY]),
+      reasons: blockerReasons([RESERVED, PENALTY], TODAY),
       shortcuts: [SCHEDULE, SETTLEMENTS],
     });
   });
 
   it('없으면 첫째 확인 창. 둘째 창 설명에 일괄 마감할 매물 수', () => {
-    expect(afterCheck({ ok: true, data: OPEN }, true, OWNER)).toEqual({
+    expect(afterCheck({ ok: true, data: OPEN }, true, OWNER, TODAY)).toEqual({
       kind: 'notice',
       lines: withdrawalNotices(OPEN, true, OWNER),
       confirm: '판매 전 매물·시간대 3개를 마감하고, 바로 로그아웃돼요.',
@@ -179,7 +204,7 @@ describe('afterCheck', () => {
   });
 
   it('확인에 실패하면 받은 문구', () => {
-    expect(afterCheck(withdrawalFail('NOT_READY'), false, OWNER)).toEqual({
+    expect(afterCheck(withdrawalFail('NOT_READY'), false, OWNER, TODAY)).toEqual({
       kind: 'error',
       message: '지금은 탈퇴할 수 없어요. 잠시 후 다시 시도해 주세요',
     });
@@ -189,31 +214,36 @@ describe('afterCheck', () => {
 describe('afterWithdraw', () => {
   it('탈퇴하면 done', () => {
     expect(
-      afterWithdraw({
-        ok: true,
-        data: {
-          withdrawnAt: '2026-11-24T03:00:00.000Z',
-          restorableUntil: '2026-12-24T03:00:00.000Z',
-          closedSlotCount: 3,
+      afterWithdraw(
+        {
+          ok: true,
+          data: {
+            withdrawnAt: '2026-11-24T03:00:00.000Z',
+            restorableUntil: '2026-12-24T03:00:00.000Z',
+            closedSlotCount: 3,
+          },
         },
-      }),
+        TODAY,
+      ),
     ).toEqual({ kind: 'done' });
   });
 
   it('그 사이 막는 이유가 생겼으면(서버가 다시 본다) 이유 창을 다시 연다', () => {
-    expect(afterWithdraw(withdrawalFail('WITHDRAWAL_BLOCKED', { blockers: [HELD] }))).toEqual({
+    expect(
+      afterWithdraw(withdrawalFail('WITHDRAWAL_BLOCKED', { blockers: [HELD] }), TODAY),
+    ).toEqual({
       kind: 'blocked',
-      reasons: blockerReasons([HELD]),
+      reasons: blockerReasons([HELD], TODAY),
       shortcuts: [],
     });
   });
 
   it('그 밖의 실패는 받은 문구(예: 같은 사람 표시 키가 없으면 NOT_READY)', () => {
-    expect(afterWithdraw(withdrawalFail('NOT_READY'))).toEqual({
+    expect(afterWithdraw(withdrawalFail('NOT_READY'), TODAY)).toEqual({
       kind: 'error',
       message: '지금은 탈퇴할 수 없어요. 잠시 후 다시 시도해 주세요',
     });
-    expect(afterWithdraw(withdrawalFail('WITHDRAWAL_BLOCKED'))).toEqual({
+    expect(afterWithdraw(withdrawalFail('WITHDRAWAL_BLOCKED'), TODAY)).toEqual({
       kind: 'error',
       message: '지금은 탈퇴할 수 없어요. 아래 이유를 확인해 주세요',
     });

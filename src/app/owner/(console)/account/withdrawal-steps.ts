@@ -13,11 +13,11 @@ import type {
 } from '@/server/accounts/withdrawal-types';
 
 /**
- * 탈퇴하는 사람. 샵 주인, 샵에 연결된 디자이너·매니저(designerName이 null이면 디자이너가 아닌 매니저),
+ * 탈퇴하는 사람. 샵 주인(hasStaff는 디자이너·매니저 계정이 연결돼 있는지), 샵에 연결된 디자이너·매니저(designerName이 null이면 디자이너가 아닌 매니저),
  * 샵이 없는 원장님 쪽 계정(나왔거나 내보내진 계정). 서버 함수는 모두 같고 안내만 다르다
  */
 export type Withdrawer =
-  | { kind: 'owner' }
+  | { kind: 'owner'; hasStaff: boolean }
   | { kind: 'staff'; shopName: string; designerName: string | null }
   | { kind: 'shopless' };
 
@@ -61,9 +61,17 @@ const SHORTCUT_BY_CODE: Record<WithdrawalBlockerCode, BlockerShortcut | null> = 
   OPEN_OPTION_REFUND: null,
 };
 
-/** 막는 이유를 원장님 문구로(받은 순서 그대로) */
-export function blockerReasons(blockers: WithdrawalBlocker[]): string[] {
-  return blockers.map((blocker) => withdrawalBlockerText(blocker, 'owner'));
+/** 지급이 밀려 지급일이 지났으면 날짜를 뺀다. "12/3(목) 지급 뒤"처럼 지난 날짜를 말하지 않게 */
+function withoutPastPayout(blocker: WithdrawalBlocker, today: string): WithdrawalBlocker {
+  if (blocker.code !== 'UNPAID_SETTLEMENT' || blocker.nextPayoutDate === null) return blocker;
+  return blocker.nextPayoutDate < today ? { ...blocker, nextPayoutDate: null } : blocker;
+}
+
+/** 막는 이유를 원장님 문구로(받은 순서 그대로). today는 오늘(한국 날짜 'YYYY-MM-DD') */
+export function blockerReasons(blockers: WithdrawalBlocker[], today: string): string[] {
+  return blockers.map((blocker) =>
+    withdrawalBlockerText(withoutPastPayout(blocker, today), 'owner'),
+  );
 }
 
 /** 막힌 이유 창의 바로가기(겹치지 않게, 예약 현황 → 정산 순) */
@@ -81,7 +89,7 @@ export function withdrawalNotices(
   hasCustomerAccount: boolean,
   who: Withdrawer,
 ): string[] {
-  const lines = who.kind === 'owner' ? ownerNotices(check) : staffNotices(check, who);
+  const lines = who.kind === 'owner' ? ownerNotices(check, who.hasStaff) : staffNotices(check, who);
   if (hasCustomerAccount) lines.push('고객 계정은 그대로예요');
   return lines;
 }
@@ -92,12 +100,20 @@ function restorableLine(restoreDays: number): string {
   return `${restoreDays}일 안에 같은 로그인으로 들어오면 계정을 되살릴 수 있어요. 그동안은 새로 가입할 수 없어요`;
 }
 
-function ownerNotices({ restoreDays }: Pick<OwnerWithdrawalCheck, 'restoreDays'>): string[] {
+/** 원장님이 탈퇴하면 디자이너·매니저 연결도 모두 끝나고 되살려도 돌아오지 않는다(S-415 '탈퇴') */
+const STAFF_ENDS =
+  '디자이너·매니저의 샵 연결도 끝나요. 계정을 되살려도 돌아오지 않아서 다시 초대해야 해요';
+
+function ownerNotices(
+  { restoreDays }: Pick<OwnerWithdrawalCheck, 'restoreDays'>,
+  hasStaff: boolean,
+): string[] {
   return [
     '샵이 고객 화면과 지도에서 바로 보이지 않아요',
     PUSH_OFF,
     restorableLine(restoreDays),
     '계정을 되살려도 탈퇴할 때 마감한 매물은 돌아오지 않아요',
+    ...(hasStaff ? [STAFF_ENDS] : []),
     `${restoreDays}일이 지나면 샵 정보·사진·정산 계좌가 지워지고, 다시 쓰려면 가입과 입점 심사를 새로 받아야 해요`,
   ];
 }
@@ -135,10 +151,10 @@ export type CheckOutcome =
   | { kind: 'notice'; lines: string[]; confirm: string }
   | { kind: 'error'; message: string };
 
-function blockedOutcome(blockers: WithdrawalBlocker[]) {
+function blockedOutcome(blockers: WithdrawalBlocker[], today: string) {
   return {
     kind: 'blocked' as const,
-    reasons: blockerReasons(blockers),
+    reasons: blockerReasons(blockers, today),
     shortcuts: blockerShortcuts(blockers),
   };
 }
@@ -147,9 +163,10 @@ export function afterCheck(
   result: WithdrawalResult<OwnerWithdrawalCheck>,
   hasCustomerAccount: boolean,
   who: Withdrawer,
+  today: string,
 ): CheckOutcome {
   if (!result.ok) return { kind: 'error', message: result.error.message };
-  if (result.data.blockers.length > 0) return blockedOutcome(result.data.blockers);
+  if (result.data.blockers.length > 0) return blockedOutcome(result.data.blockers, today);
   return {
     kind: 'notice',
     lines: withdrawalNotices(result.data, hasCustomerAccount, who),
@@ -163,10 +180,13 @@ export type WithdrawOutcome =
   | { kind: 'blocked'; reasons: string[]; shortcuts: BlockerShortcut[] }
   | { kind: 'error'; message: string };
 
-export function afterWithdraw(result: WithdrawalResult<WithdrawnOwnerAccount>): WithdrawOutcome {
+export function afterWithdraw(
+  result: WithdrawalResult<WithdrawnOwnerAccount>,
+  today: string,
+): WithdrawOutcome {
   if (result.ok) return { kind: 'done' };
   if (result.error.code === 'WITHDRAWAL_BLOCKED' && result.error.blockers?.length) {
-    return blockedOutcome(result.error.blockers);
+    return blockedOutcome(result.error.blockers, today);
   }
   return { kind: 'error', message: result.error.message };
 }
