@@ -1,6 +1,7 @@
 // 초대 받기 화면(/owner/invite/[토큰])의 문구와, 링크를 연 사람의 상태마다 무엇을 보여 줄지 (S-415, #795).
 // 화면은 [token]/page.tsx(서버)·invite-accept.tsx(화면). 서버 함수는 강규민 readShopInvite·acceptShopInvite(#898)
 
+import type { CurrentAccount } from '@/server/auth';
 import { INVITE_BLOCK_CODES, type InviteBlockCode } from '@/server/members/errors';
 
 export const INVITE_TEXT = {
@@ -35,6 +36,27 @@ export const INVITE_CUSTOMER_MODE_TEXT = {
     '아래 버튼을 누르면 로그아웃한 뒤 원장님 쪽으로 다시 로그인하고, 이 화면으로 돌아와요. 손님 계정과 예약은 그대로예요',
   ],
 } as const;
+
+/**
+ * 쓸 수 없는 링크를 이미 샵에 들어와 있는 계정이 열었을 때. 카카오톡에 남은 초대 링크를 다시 누르는 일이 많은데,
+ * 그때마다 새 링크를 받으라고 하면 샵에서 빠진 줄 안다(MEMBER-27)
+ */
+export const INVITE_JOINED_TEXT = {
+  title: '지금 계정은 이미 샵에 들어와 있어요',
+  body: '새 링크를 받지 않아도 돼요. 원장님 화면에서 이어서 쓸 수 있어요',
+} as const;
+
+/**
+ * 쓸 수 없는 링크(지남·씀·취소됨·없음)를 열었을 때 보여 줄 것. 어느 샵의 링크였는지는 서버가 알려 주지 않아서
+ * 지금 계정만 보고 정한다.
+ * - joined: 원장님 쪽으로 들어와 있고 연결된 샵이 있다 → 원장님 화면으로
+ * - closed: 그 밖(손님, 샵이 없는 계정) → 새 링크를 받으라고 안내
+ */
+export function closedLinkView(
+  account: Pick<CurrentAccount, 'mode' | 'shopId'> | null,
+): 'joined' | 'closed' {
+  return account?.mode === 'owner' && account.shopId !== null ? 'joined' : 'closed';
+}
 
 /** 서브관리자 필수 동의 2개(동의 문구 9-1·9-2). 키는 acceptShopInvite의 agreements와 같다 */
 export const INVITE_AGREEMENT_ITEMS = [

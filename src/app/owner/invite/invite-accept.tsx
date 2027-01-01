@@ -70,12 +70,15 @@ export function InviteAccept({
           <h1 className="text-xl font-bold">{INVITE_TEXT.pageTitle}</h1>
         </CardHeader>
         <CardContent>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg bg-muted px-4 py-3">
+          {/* 띄어쓰기 없는 긴 샵·디자이너 이름이 폰에서 칸 밖으로 나가지 않게 값 칸을 줄이고 줄을 바꾼다 */}
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg bg-muted px-4 py-3">
             <dt className="text-sm text-muted-foreground">{INVITE_TEXT.shop}</dt>
-            <dd className="font-semibold">{shopName}</dd>
+            <dd className="font-semibold break-words">{shopName}</dd>
             <dt className="text-sm text-muted-foreground">{INVITE_TEXT.role}</dt>
-            <dd className="font-semibold">{roleLabel}</dd>
-            <dt className="text-sm text-muted-foreground">{INVITE_TEXT.expires}</dt>
+            <dd className="font-semibold break-words">{roleLabel}</dd>
+            <dt className="text-sm whitespace-nowrap text-muted-foreground">
+              {INVITE_TEXT.expires}
+            </dt>
             <dd className="text-sm">{expiresLabel}</dd>
           </dl>
         </CardContent>

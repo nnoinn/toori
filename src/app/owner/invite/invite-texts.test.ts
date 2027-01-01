@@ -5,7 +5,31 @@ import { describe, expect, it } from 'vitest';
 
 import { MEMBER_ERRORS } from '@/server/members/errors';
 
-import { acceptFailure, blockedAction, inviteRoleLabel, readyLine } from './invite-texts';
+import {
+  acceptFailure,
+  blockedAction,
+  closedLinkView,
+  inviteRoleLabel,
+  readyLine,
+} from './invite-texts';
+
+describe('closedLinkView', () => {
+  const owner = { mode: 'owner', shopId: 'shop-1' } as const;
+
+  it('샵에 들어와 있는 원장님 쪽 계정이면 새 링크를 받으라고 하지 않고 원장님 화면으로 보낸다', () => {
+    expect(closedLinkView(owner)).toBe('joined');
+  });
+
+  it('원장님 쪽 계정이어도 샵이 없으면(나갔거나 아직 들어오지 않음) 새 링크를 받게 한다', () => {
+    expect(closedLinkView({ ...owner, shopId: null })).toBe('closed');
+  });
+
+  it('손님이나 운영자로 들어와 있거나 로그인하지 않았으면 새 링크를 받게 한다', () => {
+    expect(closedLinkView({ ...owner, mode: 'customer' })).toBe('closed');
+    expect(closedLinkView({ ...owner, mode: 'admin' })).toBe('closed');
+    expect(closedLinkView(null)).toBe('closed');
+  });
+});
 
 describe('inviteRoleLabel', () => {
   it('디자이너로 초대하면 어느 디자이너인지 보여 준다', () => {
