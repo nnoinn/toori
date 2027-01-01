@@ -191,6 +191,16 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
         'completed',
         { visitResult: 'no_show' },
       );
+      // 노쇼로 처리한 뒤 이의제기에서 원장님 사정 취소로 바꾼 예약(A-104). 노쇼가 아니라 취소에 나온다
+      const changed = await createTestReservation(
+        tx,
+        shop,
+        customerId,
+        '14:00',
+        '15:00',
+        'cancelled',
+        { visitResult: 'no_show', cancelActor: 'owner_fault' },
+      );
       await tx.insert(refunds).values({
         orderId: cancelled.order.id,
         reservationId: cancelled.reservation.id,
@@ -205,7 +215,7 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
       });
 
       const mine = new Set(
-        [confirmed, cancelled, visited, noShow].map(({ reservation }) => reservation.id),
+        [confirmed, cancelled, visited, noShow, changed].map(({ reservation }) => reservation.id),
       );
       const ids = async (filter: Parameters<typeof selectReservations>[1]['filter']) =>
         (
@@ -219,12 +229,13 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
           .filter((id) => mine.has(id));
 
       expect(await ids('confirmed')).toEqual([confirmed.reservation.id]);
-      expect(await ids('cancelled')).toEqual([cancelled.reservation.id]);
+      expect(await ids('cancelled')).toEqual([changed.reservation.id, cancelled.reservation.id]);
       expect(await ids('completed')).toEqual([visited.reservation.id]);
       expect(await ids('no_show')).toEqual([noShow.reservation.id]);
       expect(await ids('review')).toEqual([cancelled.reservation.id]);
       // 시작 시각이 늦은 순서
       expect(await ids('all')).toEqual([
+        changed.reservation.id,
         noShow.reservation.id,
         visited.reservation.id,
         cancelled.reservation.id,

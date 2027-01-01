@@ -39,7 +39,22 @@ describe('방문·노쇼 칸', () => {
   });
 
   it('취소된 예약은 처리하지 않는다', () => {
-    expect(visitPanel({ ...base, status: 'cancelled' }, RECORDED)).toEqual({ kind: 'cancelled' });
+    expect(visitPanel({ ...base, status: 'cancelled' }, RECORDED)).toEqual({
+      kind: 'cancelled',
+      before: null,
+    });
+  });
+
+  it('방문·노쇼로 처리한 뒤 원장님 사정 취소로 바꾼 예약은 되돌리기 없이 그 기록만 보여 준다(A-104)', () => {
+    for (const result of ['visited', 'no_show'] as const) {
+      expect(
+        visitPanel(
+          { ...base, status: 'cancelled', visitResult: result, visitRecordedAt: RECORDED },
+          RECORDED,
+        ),
+        result,
+      ).toEqual({ kind: 'cancelled', before: { result, recordedAt: RECORDED } });
+    }
   });
 
   it('방문 완료는 처리 시각과 자동 처리인지를 보여 준다(#829)', () => {

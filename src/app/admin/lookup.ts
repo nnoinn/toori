@@ -33,10 +33,13 @@ export function containsPattern(query: string): string {
   return `%${query.replace(/[\\%_]/g, '\\$&')}%`;
 }
 
-/** 예약 상태 이름. 노쇼는 상태가 아니라 방문 결과로 기록한다(S-405) */
+/**
+ * 예약 상태 이름. 노쇼는 상태가 아니라 방문 결과로 기록한다(S-405).
+ * 노쇼로 처리한 뒤 원장님 사정 취소로 바꾼 예약(A-104)은 방문 결과가 남아 있어도 취소다
+ */
 export function labelReservation(status: ReservationStatus, visitResult: VisitResult | null) {
-  if (visitResult === 'no_show') return '노쇼';
   if (status === 'cancelled') return '취소';
+  if (visitResult === 'no_show') return '노쇼';
   if (status === 'completed') return '이용 완료';
   return '예정';
 }

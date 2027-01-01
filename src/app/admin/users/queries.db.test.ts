@@ -330,10 +330,15 @@ describeDb('회원 조회 (실제 DB)', () => {
       await createTestReservation(tx, shop, me.customerId, '12:00', '13:00', 'completed', {
         visitResult: 'no_show',
       });
+      // 노쇼로 처리한 뒤 원장님 사정 취소로 바꾼 예약(A-104)은 취소로만 센다
+      await createTestReservation(tx, shop, me.customerId, '13:00', '14:00', 'cancelled', {
+        visitResult: 'no_show',
+        cancelActor: 'owner_fault',
+      });
       const {
         rows: [row],
       } = await selectCustomers(tx, { query: nickname });
-      expect(row).toMatchObject({ reservationCount: 3, cancelCount: 1, noShowCount: 1 });
+      expect(row).toMatchObject({ reservationCount: 4, cancelCount: 2, noShowCount: 1 });
 
       const noReservation = unique('예약없음');
       await namedCustomer(tx, noReservation);

@@ -15,7 +15,7 @@ import {
   AGREED_CANCEL_REASONS,
 } from '@/server/refunds/agreed-cancel-types';
 
-import { labelHoursBefore } from '../reservations/format';
+import { cancelTimingText } from '../reservations/format';
 import { type CancelStatsPeriod, cancelStatsHref } from './cancel-stats-period';
 import type { ShopCancelStats } from './cancel-stats-queries';
 import { AGREED_REQUEST_STATUS_LABELS, agreedCancelReasonText } from './format';
@@ -121,7 +121,7 @@ export function ShopCancelStatsView({ stats }: { stats: ShopCancelStats }) {
                 </span>
                 {row.hoursBeforeStart !== null ? (
                   <span className="text-muted-foreground">
-                    시작 {labelHoursBefore(row.hoursBeforeStart)} 취소
+                    {cancelTimingText(row.hoursBeforeStart)}
                   </span>
                 ) : null}
                 {row.penalty ? (

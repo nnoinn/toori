@@ -9,6 +9,7 @@ import {
   canForceCloseWindow,
   HOLDING_BADGE,
   labelCancelActor,
+  cancelTimingText,
   labelHoursBefore,
   labelOrderStatus,
   labelRefundBand,
@@ -219,6 +220,12 @@ describe('매물·예약 조회 표시 모양', () => {
     expect(labelHoursBefore(null)).toBe('-');
   });
 
+  it('샵의 취소 기록: 시작 몇 시간 전 취소. 시작한 뒤 원장님 사정 취소로 바꿨으면 "시작한 뒤 취소"', () => {
+    expect(cancelTimingText(30.46)).toBe('시작 30.5시간 전 취소');
+    expect(cancelTimingText(0)).toBe('시작 0.0시간 전 취소');
+    expect(cancelTimingText(-0.01)).toBe('시작한 뒤 취소');
+  });
+
   it('매물 상세 주소는 매물·예약 메뉴 아래(왼쪽 메뉴가 그대로 켜진다)', () => {
     expect(slotDetailHref('abc')).toBe('/admin/reservations/slots/abc');
   });
@@ -318,6 +325,7 @@ describe('상태 배지 색 (#587, 11/24 nnoinn 손 점검)', () => {
     expect(reservationBadge('completed', 'visited')).toBe('muted');
     expect(reservationBadge('completed', 'no_show')).toBe('destructive');
     expect(reservationBadge('cancelled', null)).toBe('faded');
+    expect(reservationBadge('cancelled', 'no_show')).toBe('faded');
   });
 
   it('매물: 게시예정 테두리만, 게시중 연한 초록, 예약됨 진한 초록, 마감·완료 회색, 취소 흐린 회색 테두리', () => {
