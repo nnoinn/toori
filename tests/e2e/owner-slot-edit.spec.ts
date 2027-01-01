@@ -13,6 +13,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 // 게시 시각을 새 시작 48시간 전으로 다시 정한다(SLOT-08). 예약됨·고객이 결제 중인 매물은 수정 화면이 이유만 보여준다(SLOT-06).
 // 수정 화면 옆 손님 카드 미리보기(#839 ①, SLOT-16)는 지금 값으로 열리고, 할인율을 바꾸면 저장하기 전에 바뀐다.
 // 두 사람이 같은 매물의 수정 화면을 같이 열면 늦게 저장한 쪽은 저장되지 않는다(SLOT-19). 같은 계정의 창 두 개로 본다.
+// 수정 화면이나 마감 창을 연 사이 손님이 결제를 시작하거나 예약하면 막고 까닭을 보여 준다(SLOT-28, #1034 106번).
 // 매물이 없는 시드 원장님 L(샘플 헤어 정왕, scripts/seed-data.mjs)에 테스트가 매물과 예약을 직접 넣고, 끝나면 지운다.
 // 시흥시 샵이라 고객 화면에 나오지 않는다. 메뉴 "커트" 60분, 월요일 휴무, 화~토 10:00~20:00, 일 10:00~19:00.
 // 샵 L은 주간 권유·튜토리얼 E2E도 쓴다. E2E는 하나씩 차례로 돌고(playwright.config.ts workers 1),
@@ -48,6 +49,9 @@ const SLOTS = {
 } as const;
 type SlotKey = keyof typeof SLOTS;
 const FAR_NEW_AT = '15:00';
+const ON_HOLD_MESSAGE =
+  '고객이 결제 중이라 지금은 고치거나 마감할 수 없어요. 잠시 뒤에 다시 해 주세요';
+const RESERVED_MESSAGE = '이미 예약된 매물이라 고치거나 마감할 수 없어요';
 
 type Shop = {
   id: string;
@@ -60,6 +64,8 @@ type Shop = {
     durationMinutes: number;
   };
 };
+
+type Sql = Parameters<Parameters<typeof withDb>[0]>[0];
 
 type SlotRow = {
   status: string;
@@ -172,12 +178,8 @@ test('판매 전 매물은 수정 화면에서 할인율과 시각을 고치고,
   });
 
   // 4. 예약된 매물과 고객이 결제 중인 매물은 수정 화면이 고칠 수 없는 이유만 보여주고, 매물은 그대로다(SLOT-06)
-  await expectCannotEdit(page, ids.reserved, '이미 예약된 매물이라 고치거나 마감할 수 없어요');
-  await expectCannotEdit(
-    page,
-    ids.held,
-    '고객이 결제 중이라 지금은 고치거나 마감할 수 없어요. 잠시 뒤에 다시 해 주세요',
-  );
+  await expectCannotEdit(page, ids.reserved, RESERVED_MESSAGE);
+  await expectCannotEdit(page, ids.held, ON_HOLD_MESSAGE);
   expect(await slotOf(ids.reserved), '예약된 매물은 그대로').toEqual(inserted.reserved);
   expect(await slotOf(ids.held), '결제 중인 매물은 그대로').toEqual(inserted.held);
 });
@@ -241,6 +243,106 @@ test('두 창에서 같은 매물을 고치면 늦게 저장한 쪽은 저장되
   });
 });
 
+test('수정 화면을 연 사이 손님이 결제를 시작하면 고른 값이 남아 나중에 저장되고, 예약되거나 같은 시간 예약으로 마감되면 입력 칸 대신 까닭이 보인다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const shop = await readShop();
+  const dates = { 1: firstOpenDateKey(1), 4: firstOpenDateKey(4) };
+  const { ids, inserted } = await insertSlots(shop, dates);
+  await hideTours(context, shop);
+  await signInAs(context, OWNER, baseURL!);
+  const newRate = page
+    .getByRole('radiogroup', { name: '할인율' })
+    .getByRole('radio', { name: `${NEW_RATE}%`, exact: true });
+  const save = page.getByRole('button', { name: '저장하기', exact: true });
+  const openEdit = async (slotId: string) => {
+    await page.goto(`/owner/slots/${slotId}/edit`);
+    await expect(page.getByText('③ 얼마나 할인할까요?')).toBeVisible();
+  };
+
+  // 1. 결제 중: 막히지만 고른 40%가 남는다. 손님이 결제하지 않고 나가면 그대로 저장된다
+  await openEdit(ids.near);
+  await newRate.click();
+  await startPaying(ids.near);
+  await save.click();
+  await expect(page.getByText(ON_HOLD_MESSAGE, { exact: true })).toBeVisible();
+  await expect(newRate).toBeChecked();
+  expect(await slotOf(ids.near), '결제 중에는 저장되지 않는다').toEqual(inserted.near);
+  await stopPaying(ids.near);
+  await save.click();
+  await expect(page.getByText('매물을 고쳤어요')).toBeVisible();
+  expect(await slotOf(ids.near)).toMatchObject({ discountRate: NEW_RATE });
+
+  // 2. 예약됨: [저장하기]를 누르면 입력 칸 대신 까닭과 [대시보드로]만 남는다
+  await openEdit(ids.far);
+  await newRate.click();
+  await bookSlot(shop, ids.far);
+  await save.click();
+  await expectOnlyReason(page, RESERVED_MESSAGE);
+  expect(await slotOf(ids.far), '예약된 매물은 그대로').toEqual({
+    ...inserted.far,
+    status: 'reserved',
+  });
+
+  // 3. 같은 시간의 다른 매물이 예약돼 저절로 마감됨: ② 시간의 [다음]에서도 바로 까닭이 보인다
+  await openEdit(ids.near);
+  await page.getByRole('button', { name: '이전', exact: true }).click();
+  await closeBySameTime(ids.near);
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await expectOnlyReason(page, '같은 시간에 예약이 들어와 자동으로 마감된 매물이에요');
+});
+
+test('마감 창을 연 사이 손님이 결제를 시작하거나 예약하면 마감되지 않고, 창을 닫으면 대시보드에도 결제 중·예약됨으로 보인다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const shop = await readShop();
+  const dates = { 1: firstOpenDateKey(1), 4: firstOpenDateKey(4) };
+  const { ids, inserted } = await insertSlots(shop, dates);
+  await hideTours(context, shop);
+  await signInAs(context, OWNER, baseURL!);
+  await page.goto('/owner');
+  await page.getByRole('tab', { name: /^예정 \d+$/ }).click();
+  const dialog = page.getByRole('dialog', { name: '매물을 마감할까요?' });
+
+  for (const { key, happen, message, shown } of [
+    {
+      key: 'near',
+      happen: () => startPaying(ids.near),
+      message: ON_HOLD_MESSAGE,
+      shown: '다른 고객이 결제 중',
+    },
+    {
+      key: 'far',
+      happen: () => bookSlot(shop, ids.far),
+      message: RESERVED_MESSAGE,
+      shown: '예약됨',
+    },
+  ] as const) {
+    // 예약되면 [수정]이 없어져서, 줄은 시작 시각으로 찾는다. 게시 시각은 뒤에 "게시"가 붙어서 걸리지 않는다
+    const row = page.getByRole('listitem').filter({
+      has: page.getByText(formatKst(inserted[key].startAt), { exact: true }),
+    });
+    await expect(row).toHaveCount(1);
+    await expect(row.getByText(shown, { exact: true })).toHaveCount(0);
+    await row.getByRole('button', { name: '마감', exact: true }).click();
+    await dialog.getByText('다른 곳 예약', { exact: true }).click();
+    await happen();
+    await dialog.getByRole('button', { name: '마감하기', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toHaveText(message);
+    await dialog.getByRole('button', { name: '취소', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(row.getByText(shown, { exact: true })).toBeVisible();
+  }
+  expect((await slotOf(ids.near)).status, '결제 중인 매물은 마감되지 않는다').toBe(
+    inserted.near.status,
+  );
+  expect((await slotOf(ids.far)).status, '예약된 매물은 마감되지 않는다').toBe('reserved');
+});
+
 /** 원장님 화면별 말풍선(S-412)은 이 브라우저에서 이미 본 것으로 둔다. 말풍선이 수정 화면을 가리지 않게 한다 */
 async function hideTours(context: BrowserContext, shop: Shop) {
   await context.addInitScript(
@@ -261,6 +363,11 @@ async function hideTours(context: BrowserContext, shop: Shop) {
 /** 수정 주소를 열면 이유와 [대시보드로]만 보이고, 할인율·저장은 없다 */
 async function expectCannotEdit(page: Page, slotId: string, message: string) {
   await page.goto(`/owner/slots/${slotId}/edit`);
+  await expectOnlyReason(page, message);
+}
+
+/** 수정 화면에 까닭과 [대시보드로]만 있고 입력 칸은 없다 */
+async function expectOnlyReason(page: Page, message: string) {
   await expect(page.getByText(message, { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: '대시보드로' })).toBeVisible();
   await expect(page.getByRole('radiogroup', { name: '할인율' })).toHaveCount(0);
@@ -309,11 +416,7 @@ async function insertSlots(
 ): Promise<{ ids: Record<SlotKey, string>; inserted: Record<SlotKey, SlotRow> }> {
   const now = Date.now();
   return withDb(async (sql) => {
-    const [customer] = await sql<{ id: string }[]>`
-      select c.id from customers c
-      join auth.users u on u.id = c.user_id
-      where u.email = ${CUSTOMER_EMAIL}`;
-    expect(customer, '시드 고객 B').toBeDefined();
+    const holder = await customerId(sql);
     const keys = Object.keys(SLOTS) as SlotKey[];
     const rows = keys.map((key) => {
       const { day, at, kind } = SLOTS[key];
@@ -336,7 +439,7 @@ async function insertSlots(
         publish_at: publishAt,
         status:
           kind === 'reserved' ? 'reserved' : publishAt.getTime() <= now ? 'published' : 'scheduled',
-        hold_customer_id: kind === 'held' ? customer.id : null,
+        hold_customer_id: kind === 'held' ? holder : null,
         hold_expires_at: kind === 'held' ? new Date(now + HOLD_MS) : null,
         created_by: shop.ownerUserId,
       };
@@ -350,7 +453,7 @@ async function insertSlots(
         .map((slot) =>
           bookingRows({
             slot,
-            customerId: customer.id,
+            customerId: holder,
             recordedBy: shop.ownerUserId,
             now: new Date(now),
             paymentPrefix: PAYMENT_PREFIX,
@@ -372,6 +475,62 @@ async function insertSlots(
       })),
     };
   });
+}
+
+/** 시드 고객 B의 고객 번호 */
+async function customerId(sql: Sql): Promise<string> {
+  const [customer] = await sql<{ id: string }[]>`
+    select c.id from customers c
+    join auth.users u on u.id = c.user_id
+    where u.email = ${CUSTOMER_EMAIL}`;
+  expect(customer, '시드 고객 B').toBeDefined();
+  return customer.id;
+}
+
+/** 손님 B가 그 매물의 [예약하기]를 눌러 결제 중이 된다 */
+async function startPaying(slotId: string) {
+  await withDb(
+    async (sql) => sql`
+      update slots set hold_customer_id = ${await customerId(sql)},
+        hold_expires_at = ${new Date(Date.now() + HOLD_MS)}
+      where id = ${slotId}`,
+  );
+}
+
+/** 손님이 결제하지 않고 나간다 */
+async function stopPaying(slotId: string) {
+  await withDb(
+    (sql) => sql`
+      update slots set hold_customer_id = null, hold_expires_at = null where id = ${slotId}`,
+  );
+}
+
+/** 손님 B가 결제를 마쳐 예약된다 */
+async function bookSlot(shop: Shop, slotId: string) {
+  await withDb(async (sql) => {
+    const [slot] = await sql`
+      update slots set status = 'reserved' where id = ${slotId}
+      returning id, status, sale_price, start_at, end_at`;
+    await insertBookings(sql, [
+      bookingRows({
+        slot,
+        customerId: await customerId(sql),
+        recordedBy: shop.ownerUserId,
+        now: new Date(),
+        paymentPrefix: PAYMENT_PREFIX,
+        policyVersion: 'e2e',
+      }),
+    ]);
+  });
+}
+
+/** 같은 시간의 다른 매물이 예약돼 저절로 마감된다(S-110) */
+async function closeBySameTime(slotId: string) {
+  await withDb(
+    (sql) => sql`
+      update slots set status = 'closed', close_reason = 'same_time_booked', closed_at = now()
+      where id = ${slotId}`,
+  );
 }
 
 /** 넣은 매물의 지금 값 */

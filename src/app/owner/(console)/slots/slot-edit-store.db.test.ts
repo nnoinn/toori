@@ -102,10 +102,11 @@ describeDb('매물 마감 (실제 DB)', () => {
         'confirmed',
       );
       const held = await heldSlot(tx, shop);
-      const [closed, otherSlot] = await tx
+      const [closed, sameTime, otherSlot] = await tx
         .insert(slots)
         .values([
           testSlot(shop, '15:00', '16:00', { status: 'closed', closeReason: 'mistake' }),
+          testSlot(shop, '17:00', '18:00', { status: 'closed', closeReason: 'same_time_booked' }),
           testSlot(other, '10:00', '11:00'),
         ])
         .returning();
@@ -115,6 +116,8 @@ describeDb('매물 마감 (실제 DB)', () => {
       expect(await close(reserved.id)).toMatchObject({ error: { code: 'SLOT_RESERVED' } });
       expect(await close(held.id)).toMatchObject({ error: { code: 'SLOT_ON_HOLD' } });
       expect(await close(closed.id)).toMatchObject({ error: { code: 'SLOT_CLOSED' } });
+      // 같은 시간의 다른 매물이 예약돼 저절로 마감된 매물은 까닭이 다르다(SLOT-28)
+      expect(await close(sameTime.id)).toMatchObject({ error: { code: 'SLOT_CLOSED_SAME_TIME' } });
       expect(await close(otherSlot.id)).toMatchObject({ error: { code: 'SLOT_NOT_FOUND' } });
       expect(await close('not-a-uuid')).toMatchObject({ error: { code: 'SLOT_NOT_FOUND' } });
       expect(await close(held.id, 'deleted')).toMatchObject({

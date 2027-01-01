@@ -423,6 +423,7 @@ describe('changedMeanwhile (#1034 94번, SLOT-26)', () => {
   it('그사이 마감·예약·결제 중이 되거나 끝나거나 없어져서 막혔으면 대시보드를 새로 읽는다', () => {
     for (const code of [
       'SLOT_CLOSED',
+      'SLOT_CLOSED_SAME_TIME',
       'SLOT_RESERVED',
       'SLOT_ON_HOLD',
       'SLOT_ENDED',

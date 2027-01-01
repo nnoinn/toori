@@ -47,6 +47,7 @@ export type SlotEditProblem =
   | 'SLOT_ON_HOLD'
   | 'SLOT_RESERVED'
   | 'SLOT_CLOSED'
+  | 'SLOT_CLOSED_SAME_TIME'
   | 'SLOT_ENDED'
   | 'SLOT_CHANGED'
   | 'EDITED_BY_OTHER';
@@ -56,6 +57,8 @@ export const SLOT_EDIT_MESSAGES: Record<SlotEditProblem, string> = {
   SLOT_ON_HOLD: '고객이 결제 중이라 지금은 고치거나 마감할 수 없어요. 잠시 뒤에 다시 해 주세요',
   SLOT_RESERVED: '이미 예약된 매물이라 고치거나 마감할 수 없어요',
   SLOT_CLOSED: '이미 마감된 매물이에요',
+  // 원장님이 마감한 적이 없어서 까닭을 적는다(S-110)
+  SLOT_CLOSED_SAME_TIME: '같은 시간에 예약이 들어와 자동으로 마감된 매물이에요',
   SLOT_ENDED: '판매가 끝난 매물이라 고치거나 마감할 수 없어요',
   SLOT_CHANGED: '매물 상태가 바뀌었어요. 화면을 새로 보고 다시 해 주세요',
   EDITED_BY_OTHER: EDITED_BY_OTHER.message,
@@ -63,7 +66,7 @@ export const SLOT_EDIT_MESSAGES: Record<SlotEditProblem, string> = {
 
 /** 지금 고치거나 마감할 수 없는 이유. 할 수 있으면 null */
 export function slotEditProblem(
-  slot: SlotStatusInput & SlotHoldInput,
+  slot: SlotStatusInput & SlotHoldInput & { closeReason?: SlotCloseReason | null },
   now: Date,
 ): SlotEditProblem | null {
   switch (getSlotStatus(slot, now)) {
@@ -73,10 +76,26 @@ export function slotEditProblem(
     case 'reserved':
       return 'SLOT_RESERVED';
     case 'closed':
-      return 'SLOT_CLOSED';
+      return slot.closeReason === 'same_time_booked' ? 'SLOT_CLOSED_SAME_TIME' : 'SLOT_CLOSED';
     default:
       return 'SLOT_ENDED';
   }
+}
+
+const NO_MORE_EDIT: readonly SlotEditProblem[] = [
+  'SLOT_NOT_FOUND',
+  'SLOT_RESERVED',
+  'SLOT_CLOSED',
+  'SLOT_CLOSED_SAME_TIME',
+  'SLOT_ENDED',
+];
+
+/**
+ * 수정 화면을 연 사이 더 고칠 수 없게 됐는지(SLOT-28, #1034 106번). 그러면 화면을 새로 읽어 입력 칸 대신 까닭을 보여 준다.
+ * 손님이 결제 중인 때(SLOT_ON_HOLD)는 결제하지 않고 나가면 다시 저장할 수 있어서 고른 값을 그대로 둔다
+ */
+export function cannotEditAnymore(code: string): boolean {
+  return (NO_MORE_EDIT as readonly string[]).includes(code);
 }
 
 /**
