@@ -5,6 +5,7 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 
 // 매장 설정 > 사진·링크(O6, S-104·S-105, SHOW-19). 원장님이 스타일 사진에 메뉴를 연결하고, 손잡이로 순서를 바꾸고,
 // 대표 사진을 지우고, 외부 링크(인스타그램·네이버 플레이스)를 저장한다.
+// 옆 "손님에게 이렇게 보여요"(#839 ②, SHOW-58)가 저장하기 전에 바뀌는지는 두 번째 테스트가 본다.
 // - E2E의 로컬 Supabase는 Storage를 꺼 두어서(supabase/config.toml) 사진을 실제로 올리지는 못한다. 그래서 테스트가
 //   사진 줄(shop_images)을 DB에 바로 넣고 그다음부터를 화면에서 본다. 올리기·경로 확인은 actions.test.ts·store DB 테스트가 본다.
 //   지울 때 Storage 파일 지우기가 실패해도 DB는 이미 지웠으므로 화면은 성공으로 보여 준다(actions.ts removeFiles)
@@ -154,6 +155,92 @@ test('원장님이 스타일 사진에 메뉴를 연결하고 순서를 바꾸�
   await page.getByRole('button', { name: '저장', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: '저장했어요' })).toBeVisible();
   expect(await linksOf(shopId)).toEqual({ instagramUrl: INSTAGRAM, naverPlaceUrl: null });
+});
+
+test('사진 순서·메뉴 연결·링크를 바꾸면 옆 손님 화면 미리보기가 바로 바뀌고, 저장하지 않은 링크는 DB에 남지 않는다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const { shopId, menuId } = await readShop();
+  originalLinks = await linksOf(shopId);
+  const ids = await insertImages(shopId);
+  // Storage가 꺼져 있어 사진이 안 열리면 빈 칸이 되어 순서를 볼 수 없다. 그래서 테스트 사진 주소에는 1×1 사진을 준다
+  await page.route(new RegExp(`${PATH_MARK}.*\\.jpg`), (route) =>
+    route.fulfill({ contentType: 'image/png', body: Buffer.from(PNG, 'base64') }),
+  );
+  await signInAs(context, OWNER, baseURL!);
+  await page.goto('/owner/settings/images');
+
+  // 1. 처음에는 저장된 순서(대표 사진 먼저). 안은 눌러도 아무 일이 없고, 메뉴를 이은 사진이 없어서 고르는 칸이 없다.
+  //    inert라 접근성 트리에서 빠져서 태그로 찾는다
+  const preview = page.getByTestId('images-preview');
+  const view = page.getByRole('combobox', { name: '미리 볼 손님 화면' });
+  const shown = () =>
+    preview
+      .locator('ul.md\\:grid img')
+      .evaluateAll((images) =>
+        images.map(
+          (image) =>
+            decodeURIComponent((image as HTMLImageElement).src).match(
+              /(main|style-a|style-b)\.jpg/,
+            )?.[1],
+        ),
+      );
+  await expect(page.getByRole('heading', { name: '손님에게 이렇게 보여요' })).toBeVisible();
+  await expect(preview).toHaveAttribute('inert', '');
+  await expect.poll(shown).toEqual(['main', 'style-a', 'style-b']);
+  await expect(view).toHaveCount(0);
+
+  // 2. 링크는 저장하기 전에 손님이 누를 버튼으로 보인다. 저장할 수 없는 주소면 버튼이 없다
+  const instagram = page.getByLabel('인스타그램', { exact: true });
+  const button = preview.locator('a').filter({ hasText: '인스타그램' });
+  await instagram.fill(INSTAGRAM);
+  await expect(button).toHaveAttribute('href', INSTAGRAM);
+  await instagram.fill('https://example.com/toori');
+  await expect(button).toHaveCount(0);
+  expect(await linksOf(shopId), '저장하지 않은 링크').toEqual(originalLinks);
+
+  // 3. 순서는 끌어 놓자마자 바뀐다. 저장 요청을 붙잡아 두고 본 다음 보낸다
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/owner/settings/images', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    await route.continue();
+  });
+  const live = page.locator('[id^="DndLiveRegion"]');
+  await page.getByRole('button', { name: '2번째 사진 순서 바꾸기' }).focus();
+  await page.keyboard.press('Space');
+  await expect(live).toContainText('2개 중 2번째');
+  await expect(async () => {
+    await page.keyboard.press('ArrowLeft');
+    await expect(live).toContainText('2개 중 1번째 자리예요', { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+  await page.keyboard.press('Space');
+  await expect.poll(shown).toEqual(['main', 'style-b', 'style-a']);
+  expect(styleOrder(await imagesOf(shopId)), '아직 저장하기 전').toEqual([ids.styleA, ids.styleB]);
+  release();
+  await expect
+    .poll(async () => styleOrder(await imagesOf(shopId)))
+    .toEqual([ids.styleB, ids.styleA]);
+  expect(await shown()).toEqual(['main', 'style-b', 'style-a']);
+
+  // 4. 사진에 메뉴를 이으면 그 메뉴 매물에서 보이는 모습(그 사진만)으로 바뀌고, 샵 프로필로 돌아가면 모두 보인다(C-309 ②)
+  const menuOfFirst = page.getByRole('combobox', { name: '1번째 사진 메뉴' });
+  await expect(menuOfFirst).toBeEnabled();
+  await menuOfFirst.selectOption({ label: MENU });
+  await expect(view).toHaveValue(menuId);
+  expect(await shown()).toEqual(['style-b']);
+  await view.selectOption({ label: '샵 프로필' });
+  await expect.poll(shown).toEqual(['main', 'style-b', 'style-a']);
+
+  // 5. 그 메뉴를 보다가 사진에서 메뉴를 떼면 고르는 칸이 사라지고 샵 프로필로 돌아간다
+  await view.selectOption({ label: `${MENU} 매물` });
+  await expect.poll(shown).toEqual(['style-b']);
+  await expect(menuOfFirst).toBeEnabled();
+  await menuOfFirst.selectOption({ label: '메뉴 고르지 않음' });
+  await expect(view).toHaveCount(0);
+  await expect.poll(shown).toEqual(['main', 'style-b', 'style-a']);
 });
 
 /** 샵 L id와 메뉴 "커트" id */

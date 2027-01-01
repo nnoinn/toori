@@ -8,9 +8,8 @@ import { shopImageUrl } from '@/server/storage/browser';
 
 import { OwnerPage } from '../../owner-page';
 import { selectMenus } from '../menu/menu-store';
-import { ShopImagesManager } from './shop-images-manager';
+import { ShopImagesEditor } from './shop-images-editor';
 import { selectShopImages, selectShopLinks } from './shop-images-store';
-import { ShopLinksForm } from './shop-links-form';
 
 export const metadata: Metadata = { title: '사진·링크' };
 
@@ -21,7 +20,7 @@ export default function ShopImagesPage() {
   return (
     <OwnerPage
       title="사진·링크"
-      width="narrow"
+      width="split"
       backHref="/owner/settings"
       description="고객이 매물 목록과 상세 화면에서 보는 사진이에요. 대표 사진이 목록 카드에 나와요."
     >
@@ -44,18 +43,16 @@ async function ShopImagesContent() {
   if (!links) return <ErrorState description="샵을 찾을 수 없어요" />;
 
   return (
-    <div className="flex flex-col gap-6">
-      <ShopImagesManager
-        shopId={auth.shopId}
-        images={images.map((image) => ({
-          id: image.id,
-          kind: image.kind,
-          url: shopImageUrl(image.storagePath),
-          menuId: image.menuId,
-        }))}
-        menus={menus.map((menu) => ({ id: menu.id, name: menu.name, hidden: menu.hidden }))}
-      />
-      <ShopLinksForm shopId={auth.shopId} initial={links} />
-    </div>
+    <ShopImagesEditor
+      shopId={auth.shopId}
+      images={images.map((image) => ({
+        id: image.id,
+        kind: image.kind,
+        url: shopImageUrl(image.storagePath),
+        menuId: image.menuId,
+      }))}
+      menus={menus.map((menu) => ({ id: menu.id, name: menu.name, hidden: menu.hidden }))}
+      links={links}
+    />
   );
 }

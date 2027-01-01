@@ -1,6 +1,6 @@
 'use client';
 
-// 메뉴 창·디자이너 창·내 디자이너 프로필 옆 "손님에게 이렇게 보여요" 칸의 틀(#839 ③④).
+// 메뉴 창·디자이너 창·내 디자이너 프로필·사진·링크 화면 옆 "손님에게 이렇게 보여요" 칸의 틀(#839 ②③④).
 // 안에는 손님 화면이 쓰는 부품을 그대로 넣는다. 그래서 4단계에서 손님 화면 디자인이 바뀌면 미리보기도 같이 바뀐다.
 
 import { useId } from 'react';
@@ -20,13 +20,19 @@ export const PREVIEW_DIALOG_COLUMNS_CLASS =
 export function CustomerPreview({
   waiting,
   note,
+  controls,
+  testId,
   className,
   children,
 }: {
   /** 아직 보여 줄 값이 모자랄 때의 안내. children이 없을 때 나온다 */
-  waiting: string;
+  waiting?: string;
   /** 미리보기 아래 작은 글씨 */
   note?: string;
+  /** 제목과 미리보기 사이에서 무엇을 볼지 고르는 칸. 미리보기 안과 달리 누를 수 있다 */
+  controls?: React.ReactNode;
+  /** 미리보기 안(inert)은 이름으로 찾을 수 없어서 테스트가 쓰는 표시 */
+  testId?: string;
   className?: string;
   /** 손님 화면 부품. 아직 그릴 수 없으면 null */
   children: React.ReactNode;
@@ -37,10 +43,11 @@ export function CustomerPreview({
       <h2 id={titleId} className="text-sm font-semibold">
         {CUSTOMER_PREVIEW_TITLE}
       </h2>
+      {controls}
       {children ? (
         <>
           {/* 안의 단추·링크는 눌러도 아무 일이 없다 */}
-          <div inert className="flex flex-col gap-3">
+          <div inert data-testid={testId} className="flex flex-col gap-3">
             {children}
           </div>
           {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
