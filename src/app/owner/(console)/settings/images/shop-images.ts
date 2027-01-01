@@ -10,7 +10,7 @@ export const SHOP_IMAGE_LIMITS = {
   main: 1,
   /** 스타일 사진 최대 장수(D6) */
   style: 10,
-  /** 올리기 전에 브라우저에서 줄이는 긴 변(px, D6) */
+  /** 올리기 전에 브라우저에서 줄이는 긴 변(px, D6). 아주 긴 사진은 덜 줄인다(resize-image.ts fitShopImage) */
   longSide: 1600,
 } as const;
 

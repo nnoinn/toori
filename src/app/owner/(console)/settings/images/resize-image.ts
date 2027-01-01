@@ -1,6 +1,7 @@
 // 사진 줄이기 (O6, #23 D6). 브라우저('use client')에서만 쓴다. 새 패키지 없이 브라우저 기본 기능(canvas)으로 한다.
 // 긴 변을 SHOP_IMAGE_LIMITS.longSide 이하로 줄이고 JPG로 다시 저장한다. 다시 저장하면서 사진 속 위치 정보(EXIF)도 빠진다.
 
+import { fitInquiryPhoto } from '@/components/ui/inquiry-rules';
 import { UPLOAD_ALLOWED_TYPES } from '@/server/policy';
 
 import { SHOP_IMAGE_LIMITS } from './shop-images';
@@ -16,6 +17,14 @@ export function fitLongSide(
 ): { width: number; height: number } {
   const scale = Math.min(1, longSide / Math.max(width, height));
   return { width: Math.round(width * scale), height: Math.round(height * scale) };
+}
+
+/**
+ * 대표·스타일 사진을 줄일 크기(SHOW-60). 문의 사진(#1054)과 같은 기준이다. 보통 사진은 긴 변을 기준에 맞추고,
+ * 전후 사진을 이어 붙인 것처럼 아주 긴 사진은 짧은 변이 800보다 작아지지 않게 덜 줄인다. 예: 1080×4050 → 800×3000
+ */
+export function fitShopImage(width: number, height: number): { width: number; height: number } {
+  return fitInquiryPhoto(width, height);
 }
 
 /** 줄여서 올릴 수 있는 사진 종류(JPG·PNG·WEBP, 정책값)인지. 사업자등록증 올리기도 같이 쓴다 */

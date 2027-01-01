@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 import { openFileChooser } from './support/file-chooser';
 import { ownerShopId, signInAs, withDb } from './support/seed';
@@ -86,6 +86,11 @@ test('원장님이 스타일 사진에 메뉴를 연결하고 순서를 바꾸�
   await expect(
     page.getByText('결과를 받지 못했어요. 연결을 확인하고 다시 눌러 주세요'),
   ).toBeVisible();
+
+  // 1-2. 전후 사진을 이어 붙인 것처럼 세로로 긴 사진은 폭이 800px보다 좁아지지 않게 줄인다(SHOW-60).
+  //      연결이 끊겨 있어 올라가지는 않고, 올리기 전에 줄인 크기만 본다
+  const resized = await resizedSizeOf(page, 1080, 4050);
+  expect(resized).toBe('800x3000');
   await context.setOffline(false);
   expect((await imagesOf(shopId)).map((row) => row.menuId)).toEqual([null, null, null]);
 
@@ -213,4 +218,31 @@ async function linksOf(shopId: string): Promise<Links> {
       from shops where id = ${shopId}`;
     return row;
   });
+}
+
+/** 그 크기의 사진을 스타일 사진으로 골랐을 때 화면이 올리려고 줄인 크기. 예: '800x3000' */
+async function resizedSizeOf(page: Page, width: number, height: number): Promise<string> {
+  const png = await page.evaluate(
+    ([w, h]) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d')!.fillRect(0, 0, w, h);
+      const url = canvas.toDataURL('image/png');
+      // 이 뒤로 화면이 사진을 다시 그린 크기를 적어 둔다
+      const toBlob = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (...args) {
+        document.body.dataset.resized = `${this.width}x${this.height}`;
+        return toBlob.apply(this, args);
+      };
+      return url.split(',')[1];
+    },
+    [width, height] as const,
+  );
+  await page
+    .locator('input[type=file][multiple]')
+    .setInputFiles({ name: 'tall.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  const size = () => page.evaluate(() => document.body.dataset.resized ?? '');
+  await expect.poll(size).not.toBe('');
+  return size();
 }

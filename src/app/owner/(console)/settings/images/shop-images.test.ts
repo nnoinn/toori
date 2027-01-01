@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { fitLongSide, isAllowedImageType } from './resize-image';
+import { fitLongSide, fitShopImage, isAllowedImageType } from './resize-image';
 import { SHOP_IMAGE_LIMITS, shopImageInputSchema, validateShopLinks } from './shop-images';
 
 describe('외부 링크 검사 (S-105)', () => {
@@ -80,6 +80,19 @@ describe('사진 줄이기 크기 (D6)', () => {
 
   it('이미 작으면 키우지 않는다', () => {
     expect(fitLongSide(800, 600)).toEqual({ width: 800, height: 600 });
+  });
+
+  it('샵 사진도 보통 비율이면 긴 변을 기준에 맞춘다', () => {
+    expect(fitShopImage(3024, 4032)).toEqual({ width: 1200, height: long });
+    expect(fitShopImage(4000, 3000)).toEqual({ width: long, height: 1200 });
+    expect(fitShopImage(800, 600)).toEqual({ width: 800, height: 600 });
+  });
+
+  it('아주 긴 샵 사진은 짧은 변이 800보다 작아지지 않게 덜 줄인다', () => {
+    // 전후 사진 3장을 세로로 이어 붙인 사진, 긴 캡처, 가로로 긴 파노라마
+    expect(fitShopImage(1080, 4050)).toEqual({ width: 800, height: 3000 });
+    expect(fitShopImage(1080, 10_000)).toEqual({ width: 800, height: 7407 });
+    expect(fitShopImage(6000, 1000)).toEqual({ width: 4800, height: 800 });
   });
 
   it('JPG·PNG·WEBP만 올릴 수 있다', () => {

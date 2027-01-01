@@ -27,7 +27,7 @@ import { createShopImageUploadUrl } from '@/server/storage/upload';
 
 import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
 import { deleteShopImage, reorderStyleImages, saveShopImage, setShopImageMenu } from './actions';
-import { isAllowedImageType, resizeImage } from './resize-image';
+import { fitShopImage, isAllowedImageType, resizeImage } from './resize-image';
 import { SHOP_IMAGE_KIND_LABELS, SHOP_IMAGE_LIMITS } from './shop-images';
 
 type ImageItem = { id: string; kind: ShopImageKind; url: string; menuId: string | null };
@@ -65,7 +65,7 @@ export function ShopImagesManager({
   /** 사진 한 장을 올리고 저장한다. 실패하면 보여줄 문구 */
   async function uploadOne(file: File, kind: ShopImageKind): Promise<string | null> {
     if (!isAllowedImageType(file.type)) return `${file.name}: JPG·PNG·WEBP 사진만 올릴 수 있어요`;
-    const blob = await resizeImage(file);
+    const blob = await resizeImage(file, fitShopImage);
     if (!blob) return `${file.name}: 사진을 열 수 없어요. 다른 사진을 골라 주세요`;
     if (blob.size > UPLOAD_MAX_BYTES) {
       return `${file.name}: ${UPLOAD_MAX_BYTES / 1_000_000}MB 이하 사진만 올릴 수 있어요`;
@@ -301,8 +301,7 @@ export function ShopImagesManager({
       </Card>
 
       <p className="text-xs text-muted-foreground">
-        JPG·PNG·WEBP 사진을 올릴 수 있어요. 올릴 때 긴 쪽을 {SHOP_IMAGE_LIMITS.longSide}px로 줄이고,
-        사진 속 위치 정보는 지워요.
+        JPG·PNG·WEBP 사진을 올릴 수 있어요. 큰 사진은 줄여서 올리고, 사진 속 위치 정보는 지워요.
       </p>
 
       <Dialog open={deleting !== null} onOpenChange={(open) => (open ? null : setDeleting(null))}>
