@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { canEditSlot, type SlotHoldInput } from '@/features/slot-status/slot-status';
 import { SLOT_STATUS_CASES } from '@/features/slot-status/slot-status-cases';
 
-import { editStartWindow, openedValues, slotEditedByOther, slotEditProblem } from './slot-edit';
+import {
+  cannotEditAnymore,
+  editStartWindow,
+  openedValues,
+  SLOT_EDIT_MESSAGES,
+  slotEditedByOther,
+  slotEditProblem,
+} from './slot-edit';
 
 const noHold: SlotHoldInput = { holdCustomerId: null, holdExpiresAt: null };
 const heldUntil = (now: Date, deltaMs: number): SlotHoldInput => ({
@@ -40,6 +47,44 @@ describe('매물 수정·마감 가능 여부 (O10, S-206)', () => {
     expect(
       slotEditProblem({ ...base, status: 'published' }, new Date('2026-11-01T12:00:00+09:00')),
     ).toBe('SLOT_CLOSED');
+  });
+
+  it('같은 시간의 다른 매물이 예약돼 저절로 마감된 매물은 그 까닭을 알려준다', () => {
+    const closed = {
+      status: 'closed',
+      publishAt: new Date('2026-10-30T12:00:00+09:00'),
+      startAt: new Date('2026-11-01T12:00:00+09:00'),
+      ...noHold,
+    } as const;
+    const now = new Date('2026-10-31T12:00:00+09:00');
+    const problem = slotEditProblem({ ...closed, closeReason: 'same_time_booked' }, now);
+    expect(problem).toBe('SLOT_CLOSED_SAME_TIME');
+    expect(SLOT_EDIT_MESSAGES[problem!]).toBe(
+      '같은 시간에 예약이 들어와 자동으로 마감된 매물이에요',
+    );
+    // 원장님이 마감한 매물은 그대로다
+    expect(slotEditProblem({ ...closed, closeReason: 'mistake' }, now)).toBe('SLOT_CLOSED');
+    expect(slotEditProblem({ ...closed, closeReason: null }, now)).toBe('SLOT_CLOSED');
+  });
+});
+
+describe('저장이 막힌 뒤 수정 화면을 계속 둘지 (SLOT-28, #1034 106번)', () => {
+  it('예약·마감·판매가 끝났거나 없어진 매물은 더 고칠 수 없다', () => {
+    for (const code of [
+      'SLOT_NOT_FOUND',
+      'SLOT_RESERVED',
+      'SLOT_CLOSED',
+      'SLOT_CLOSED_SAME_TIME',
+      'SLOT_ENDED',
+    ]) {
+      expect(cannotEditAnymore(code), code).toBe(true);
+    }
+  });
+
+  it('손님이 결제 중이거나 다른 사람이 고쳤거나 고른 값이 틀렸으면 고른 값을 두고 다시 하게 한다', () => {
+    for (const code of ['SLOT_ON_HOLD', 'SLOT_CHANGED', 'EDITED_BY_OTHER', 'SLOT_OVERLAP']) {
+      expect(cannotEditAnymore(code), code).toBe(false);
+    }
   });
 });
 

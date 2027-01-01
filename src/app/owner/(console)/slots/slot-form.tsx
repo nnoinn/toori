@@ -4,6 +4,7 @@
 // [다음]을 누르면 서버가 다시 확인한다. [등록하기]를 누르면 서버가 ①②③을 다시 검증하고 저장한다.
 // 매물 수정(O10, S-206)도 이 화면을 쓴다(edit). 지금 값을 채워서 열고(서버 확인이 되면 ③부터, #23 B2),
 // 고치는 매물 자신은 겹침으로 보지 않는다. 화면을 연 사이 다른 사람이 고쳤으면 저장하지 않고 [새로 보기]로 지금 값을 다시 채운다(SLOT-19).
+// 그사이 예약되거나 마감됐으면 새로 읽어서 입력 칸 대신 까닭을 보여 준다(SLOT-28, [slotId]/edit/page.tsx의 CannotEdit).
 // 화면을 연 사이 메뉴의 정가·옵션 등이 바뀌었으면 한 번 멈춰서 알리고 지금 값을 다시 받는다. 한 번 더 누르면 그 값으로 저장된다(SLOT-20).
 // 올라갔는데 답을 받지 못해 다시 눌렀으면 "이미 올라간 매물이에요"와 대시보드로 가는 버튼을 보여 준다(SLOT-21).
 // 새로 올릴 때는 맨 위 "지난 매물로 빠르게 올리기"(S-207 매물 복제)를 누르면 ①③ 값을 채우고 ② 시간부터 연다.
@@ -47,7 +48,7 @@ import { SlotPresetPicker } from './slot-preset-picker';
 import type { SlotPreset } from './slot-presets';
 import { seenMenu } from './seen-menu';
 import { SavedCard, type SavedSummary } from './slot-saved-card';
-import type { OpenedSlot } from './slot-edit';
+import { cannotEditAnymore, type OpenedSlot } from './slot-edit';
 import { postedSuggestion, type SuggestionChip, toSuggestionChips } from './slot-suggestions';
 import {
   groupByKstDate,
@@ -256,6 +257,11 @@ function SlotFormBody({
     else setStep(target);
   }
 
+  /** 막힌 까닭을 보니 화면을 새로 읽어야 하는지: 메뉴가 바뀌었거나, 고치던 매물을 더 고칠 수 없게 됐다(SLOT-28) */
+  function needsFresh(code: string): boolean {
+    return needsFreshMenus(code) || (edit !== undefined && cannotEditAnymore(code));
+  }
+
   /**
    * ②의 [다음]: 고른 메뉴·시각을 서버가 확인한 뒤 ③으로 간다. 화면을 연 뒤에 다른 탭에서 같은 시간에
    * 매물을 올렸거나 메뉴를 숨겼으면 여기서 알려 주므로, ③까지 다 고른 뒤에야 막히는 일이 줄어든다
@@ -281,7 +287,7 @@ function SlotFormBody({
       if (!result.ok) {
         setMessage(result.error.message);
         // 다른 사람이 그 메뉴를 숨겼으면 지금 목록을 받는다. 받으면 ①이 열린다(SLOT-23)
-        if (needsFreshMenus(result.error.code)) await refresh();
+        if (needsFresh(result.error.code)) await refresh();
         return;
       }
       setStep(3);
@@ -313,7 +319,7 @@ function SlotFormBody({
       if (!result.ok) {
         setMessage(result.error.message);
         // 메뉴가 바뀌었거나 숨겨졌으면 지금 값을 받아 보여 준다. 받을 때까지 버튼이 잠겨서, 한 번 더 누르면 보이는 값으로 저장된다
-        if (needsFreshMenus(result.error.code)) await refresh();
+        if (needsFresh(result.error.code)) await refresh();
         return;
       }
       setSaved({

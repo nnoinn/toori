@@ -110,6 +110,7 @@ const CHANGED_MEANWHILE: readonly (SlotEditProblem | SlotWindowErrorCode | Windo
   'SLOT_ON_HOLD',
   'SLOT_RESERVED',
   'SLOT_CLOSED',
+  'SLOT_CLOSED_SAME_TIME',
   'SLOT_ENDED',
   'SLOT_CHANGED',
   'WINDOW_NOT_FOUND',

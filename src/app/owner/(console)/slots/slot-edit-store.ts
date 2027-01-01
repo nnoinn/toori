@@ -9,6 +9,7 @@ import { z } from 'zod';
 
 import { getDb } from '@/db';
 import { slots, type SlotStatus } from '@/db/schema';
+import type { SlotCloseReason } from '@/db/schema/slots';
 import { slotIsOnHold, slotStatusIs } from '@/features/slot-status/slot-status-sql';
 import { fail, ok, type Result } from '@/lib/result';
 import { ownDesignerCondition } from '@/server/auth';
@@ -44,6 +45,7 @@ export type SlotForEdit = {
   newCustomerOnly: boolean;
   holdCustomerId: string | null;
   holdExpiresAt: Date | null;
+  closeReason: SlotCloseReason | null;
 };
 
 const slotIdSchema = z.uuid();
@@ -87,15 +89,17 @@ export async function selectSlotForEdit(
       newCustomerOnly: slots.newCustomerOnly,
       holdCustomerId: slots.holdCustomerId,
       holdExpiresAt: slots.holdExpiresAt,
+      closeReason: slots.closeReason,
     })
     .from(slots)
     .where(and(eq(slots.id, slotId), ownSlots(scope)));
   if (!row) return null;
-  // status는 DB 제약(slots_status_check), 할인율은 저장할 때 선택지만 받는다
+  // status와 마감 사유는 DB 제약(slots_status_check 등), 할인율은 저장할 때 선택지만 받는다
   return {
     ...row,
     status: row.status as SlotStatus,
     discountRate: row.discountRate as DiscountRate,
+    closeReason: row.closeReason as SlotCloseReason | null,
   };
 }
 
