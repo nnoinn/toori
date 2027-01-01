@@ -7,9 +7,11 @@ import { unstable_rethrow } from 'next/navigation';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { OwnerSignOutButton } from '@/components/ui/owner-nav';
+import { useRefresh } from '@/components/ui/use-refresh';
 import { restoreOwner } from '@/server/accounts/withdrawal';
 import { OWNER_JOIN_PATH } from '@/server/auth/paths';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
 import {
   AFTER_RESTORE_PATH,
   afterRestore,
@@ -42,6 +44,7 @@ export function OwnerRestoreForm({
   const [leaving, setLeaving] = useState(false);
   const [restoring, startRestore] = useTransition();
   const busy = restoring || leaving;
+  const refresh = useRefresh();
 
   function restore() {
     setOutcome(null);
@@ -57,7 +60,9 @@ export function OwnerRestoreForm({
         }
       } catch (caught) {
         unstable_rethrow(caught);
-        setOutcome({ kind: 'error', message: RESTORE_TEXT.failed });
+        // 되살렸는데 답만 끊겼을 수 있다. 새로 읽어서, 되살려졌으면 원장님 화면으로 간다
+        setOutcome({ kind: 'error', message: RESULT_UNKNOWN_MESSAGE });
+        await refresh();
       }
     });
   }

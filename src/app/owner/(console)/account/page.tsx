@@ -10,6 +10,7 @@ import { LoadingCards } from '@/components/ui/state';
 import { PushSwitch } from '@/features/push/push-switch';
 import { OWNER_IOS_INSTALL_STEPS, OWNER_PUSH_DESCRIPTION } from '@/features/push/push-texts';
 import { getDb } from '@/db';
+import { getRequestNow } from '@/lib/request-time';
 import { KAKAO_CHANNEL_URL, SITE_NAME } from '@/lib/site';
 import { ensureMemberPage, getCurrentAccount } from '@/server/auth';
 import { readShopReviewStatus } from '@/server/shops/review-store';
@@ -19,7 +20,7 @@ import { OwnerPage } from '../owner-page';
 import { checklistFor, isChecklistDone } from '../tutorial/checklist';
 import { TutorialResetCard } from '../tutorial/tutorial-reset-card';
 import { selectTutorialProgress } from '../tutorial/tutorial-store';
-import { selectShopName } from './account-store';
+import { hasConnectedStaff, selectShopName } from './account-store';
 import { LeaveShop } from './leave-shop';
 import { STAFF_PUSH_DESCRIPTION, staffRoleLine } from './leave-rules';
 import { MY_PROFILE_PATH, MY_PROFILE_TEXT } from './profile/profile-rules';
@@ -66,9 +67,10 @@ async function AccountContent() {
 
 /** 디자이너·매니저의 내 계정(S-415). 원장님 전용 화면으로 가는 버튼은 두지 않는다 */
 async function StaffAccount({ shopId, isManager }: { shopId: string; isManager: boolean }) {
-  const [account, shopName] = await Promise.all([
+  const [account, shopName, now] = await Promise.all([
     getCurrentAccount(),
     selectShopName(getDb(), shopId),
+    getRequestNow(),
   ]);
   const designerName = account?.designer?.name ?? null;
 
@@ -122,6 +124,7 @@ async function StaffAccount({ shopId, isManager }: { shopId: string; isManager: 
         <WithdrawOwner
           who={{ kind: 'staff', shopName, designerName }}
           hasCustomerAccount={account?.customerId != null}
+          serverNow={now.toISOString()}
         />
       </div>
     </div>
@@ -154,10 +157,12 @@ function KakaoChannelButton() {
 
 async function OwnerAccount({ shopId }: { shopId: string }) {
   const db = getDb();
-  const [account, review, progress] = await Promise.all([
+  const [account, review, progress, hasStaff, now] = await Promise.all([
     getCurrentAccount(),
     readShopReviewStatus(db, shopId),
     selectTutorialProgress(db, shopId),
+    hasConnectedStaff(db, shopId),
+    getRequestNow(),
   ]);
   const checklistDone = isChecklistDone(checklistFor(review, progress));
 
@@ -218,7 +223,11 @@ async function OwnerAccount({ shopId }: { shopId: string }) {
 
       <div className="flex flex-wrap items-start gap-2">
         <OwnerSignOutButton variant="page" />
-        <WithdrawOwner who={{ kind: 'owner' }} hasCustomerAccount={account?.customerId != null} />
+        <WithdrawOwner
+          who={{ kind: 'owner', hasStaff }}
+          hasCustomerAccount={account?.customerId != null}
+          serverNow={now.toISOString()}
+        />
       </div>
     </div>
   );

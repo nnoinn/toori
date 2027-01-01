@@ -7,7 +7,7 @@ import { getCheckedAccount } from '@/server/auth';
 import { OWNER_JOIN_PATH } from '@/server/auth/paths';
 import { WITHDRAWAL_RESTORE_DAYS } from '@/server/policy/withdrawal';
 
-import { readOwnerRestorable, readWithdrawnShopOwner } from './read-restorable';
+import { readOwnerRestorable, readWithdrawnAccount } from './read-restorable';
 import { OwnerRestoreForm } from './restore-form';
 import {
   ownerEntryRedirect,
@@ -43,7 +43,7 @@ async function OwnerRestoreContent({ searchParams }: { searchParams: SearchParam
   if (to !== null || restorable === null || account === null) redirect(to ?? OWNER_JOIN_PATH);
 
   const dates = restoreDates(restorable);
-  const notes = restoreNotes(await readWithdrawnShopOwner(account.userId));
+  const notes = restoreNotes(await readWithdrawnAccount(account.userId));
   return (
     <OwnerRestoreForm
       description={restoreDescription(WITHDRAWAL_RESTORE_DAYS)}
