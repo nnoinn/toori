@@ -17,6 +17,8 @@ const state = vi.hoisted(() => ({
   admin: null as unknown,
   /** 지금 이 메뉴의 마지막 의심 매물 시각. null이면 의심 목록에 없다 */
   currentAt: null as string | null,
+  /** 그 매물을 아직 확인하지 않았는지 */
+  needsCheck: true,
   calls: [] as [string, unknown][],
 }));
 
@@ -25,7 +27,8 @@ vi.mock('@/server/auth', () => ({ requireAdmin: async () => state.admin }));
 vi.mock('./price-raises-store', () => ({
   selectPriceRaises: async (db: unknown, now: unknown, options: unknown) => {
     state.calls.push(['select', { db, options }]);
-    return { rows: state.currentAt ? [{ at: new Date(state.currentAt) }] : [] };
+    const { currentAt, needsCheck } = state;
+    return { rows: currentAt ? [{ at: new Date(currentAt), needsCheck }] : [] };
   },
 }));
 vi.mock('@/server/admin/action-store', () => ({
@@ -41,6 +44,7 @@ const callNames = () => state.calls.map(([name]) => name);
 beforeEach(() => {
   state.admin = ok({ userId: ADMIN_ID });
   state.currentAt = SEEN_AT;
+  state.needsCheck = true;
   state.calls = [];
 });
 
@@ -87,6 +91,18 @@ describe('markPriceRaiseChecked: 정가 확인함 (A-113)', () => {
       fail('CHANGED', PRICE_RAISE_ERRORS.CHANGED),
     );
     expect(callNames()).toEqual(['select']);
+  });
+
+  it('이미 확인한 메뉴를 다시 누르면 ALREADY_CHECKED이고 기록을 한 줄 더 남기지 않는다', async () => {
+    state.needsCheck = false;
+    const input = { menuId: MENU_ID, seenAt: SEEN_AT };
+    expect(await markPriceRaiseChecked(input)).toEqual(
+      fail('ALREADY_CHECKED', PRICE_RAISE_ERRORS.ALREADY_CHECKED),
+    );
+    expect(callNames()).toEqual(['select']);
+    // 그 사이 의심 매물이 또 올라왔으면 이미 확인했다는 안내가 아니라 새 매물을 보라고 한다
+    state.currentAt = '2026-12-20T05:00:00.124Z';
+    expect(await markPriceRaiseChecked(input)).toEqual(fail('CHANGED', PRICE_RAISE_ERRORS.CHANGED));
   });
 
   it('지금 의심 목록에 없거나 입력이 틀리면 NOT_FOUND이고 남기지 않는다', async () => {

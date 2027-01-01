@@ -16,6 +16,8 @@ import { useRefresh } from '@/components/ui/use-refresh';
 import { disconnectMember } from '@/server/members/admin';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
+
 // 디자이너·매니저의 샵 연결을 운영자가 끊는 버튼과 확인 창(S-415, MEMBER-19). 신고·분쟁 때만 쓰고 운영자 메모가 필수다.
 // 성공하면 창을 닫고 화면을 새로 읽어 그 계정을 '끝난 연결'로 옮긴다
 export function MemberDisconnectButton({
@@ -49,7 +51,7 @@ export function MemberDisconnectButton({
         setReason('');
         await refresh();
       } catch {
-        setError('연결을 끊지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }
