@@ -102,8 +102,9 @@ test('운영자 기록을 운영자·한 일·기간으로 거르면 맞는 기�
   await signInAs(context, 'admin-a', baseURL!);
 
   const main = page.getByRole('main');
-  const admin = main.getByLabel('운영자', { exact: true });
-  const kind = main.getByLabel('한 일', { exact: true });
+  // 이름표가 칸을 감싸서 이름표 글자에 선택지까지 붙는다. 그래서 칸의 종류와 이름으로 찾는다
+  const admin = main.getByRole('combobox', { name: '운영자', exact: true });
+  const kind = main.getByRole('combobox', { name: '한 일', exact: true });
   const from = main.getByLabel('기간 시작');
   const to = main.getByLabel('기간 끝');
   const rows = main.locator('tbody tr');
