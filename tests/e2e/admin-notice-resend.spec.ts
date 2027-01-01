@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { signInAs } from './support/seed';
+import { isServerCall } from './support/server-calls';
 
 // 공지를 올리다 연결이 끊긴 뒤 같은 글을 다시 올리면 같은 번호로 부른다(OPS-39). 서버는 같은 번호를 한 번만 저장한다
 // (src/server/notices/store.db.test.ts). 저장 요청은 서버에 닿기 전에 모두 끊어서 공지가 생기지 않는다
@@ -18,13 +19,15 @@ test('공지를 올리다 연결이 끊기면 적은 글이 남고, 그대로 �
   await signInAs(context, 'admin-a', baseURL!);
   await page.goto('/admin/notices');
 
-  // 서버에 보내려던 공지 번호
-  const sentIds: (string | undefined)[] = [];
+  // 서버에 보내려던 공지 번호. 화면을 열 때 종 아이콘이 저절로 부르는 것도 같은 주소라, 번호가 든 요청만 끊고 센다
+  const sentIds: string[] = [];
   await page.route(
     (url) => url.pathname === '/admin/notices',
     async (route) => {
-      if (route.request().method() !== 'POST') return route.fallback();
-      sentIds.push(/"noticeId":"([0-9a-f-]{36})"/.exec(route.request().postData() ?? '')?.[1]);
+      const request = route.request();
+      const sentId = /"noticeId":"([0-9a-f-]{36})"/.exec(request.postData() ?? '')?.[1];
+      if (!isServerCall(request) || !sentId) return route.fallback();
+      sentIds.push(sentId);
       await route.abort();
     },
   );
@@ -52,8 +55,6 @@ test('공지를 올리다 연결이 끊기면 적은 글이 남고, 그대로 �
   await post(3);
 
   const [first, again, changed] = sentIds;
-  expect(first).toBeTruthy();
   expect(again).toBe(first);
-  expect(changed).toBeTruthy();
   expect(changed).not.toBe(first);
 });
