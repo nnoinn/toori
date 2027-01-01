@@ -7,6 +7,7 @@ import {
   hoursChangeImpact,
   type HoursChangeSlot,
   type HoursChangeWindow,
+  hoursChangeSeen,
   isHoursChangeConfirmed,
   sameHours,
 } from './hours-change';
@@ -253,15 +254,41 @@ describe('isHoursChangeConfirmed', () => {
   });
 
   it('확인 창을 거치지 않았거나, 창에 없던 매물이 생겼으면 다시 묻는다', () => {
+    const [s1, w1] = impact.close;
     expect(isHoursChangeConfirmed(impact, undefined)).toBe(false);
-    expect(isHoursChangeConfirmed(impact, ['s1'])).toBe(false);
-    expect(isHoursChangeConfirmed(impact, ['w1', 's1'])).toBe(true);
+    expect(isHoursChangeConfirmed(impact, hoursChangeSeen({ close: [s1], kept: [] }))).toBe(false);
+    expect(isHoursChangeConfirmed(impact, hoursChangeSeen({ close: [w1, s1], kept: [] }))).toBe(
+      true,
+    );
     // 창에 있었는데 그사이 없어진 매물은 상관없다
-    expect(isHoursChangeConfirmed(impact, ['s1', 'w1', 'gone'])).toBe(true);
+    expect(
+      isHoursChangeConfirmed(
+        impact,
+        hoursChangeSeen({ close: [s1, w1, { ...s1, id: 'gone' }], kept: [] }),
+      ),
+    ).toBe(true);
+  });
+
+  it('마감할 매물로 본 것이 그사이 예약되거나 손님이 결제 중이 되면 다시 묻고, 새 목록을 보면 저장한다(SLOT-30, #1034 119번)', () => {
+    const seen = hoursChangeSeen(impact);
+    for (const reason of ['reserved', 'paying'] as const) {
+      const [s1, w1] = impact.close;
+      const now: HoursChangeImpact = { close: [w1], kept: [{ ...s1, reason }] };
+      expect(isHoursChangeConfirmed(now, seen), reason).toBe(false);
+      expect(isHoursChangeConfirmed(now, hoursChangeSeen(now)), reason).toBe(true);
+    }
+  });
+
+  it('그대로 두는 매물에 못 본 예약이 생기면 다시 묻고, 본 예약은 결제 중에서 예약됨이 돼도 묻지 않는다(SLOT-30)', () => {
+    const [s2] = keptOnly.kept;
+    const added: HoursChangeImpact = { close: impact.close, kept: [s2, { ...s2, id: 's3' }] };
+    const seen = { close: impact.close, kept: [{ ...s2, reason: 'paying' as const }] };
+    expect(isHoursChangeConfirmed(added, hoursChangeSeen(seen))).toBe(false);
+    expect(isHoursChangeConfirmed({ ...added, kept: [s2] }, hoursChangeSeen(seen))).toBe(true);
   });
 
   it('그대로 두는 예약만 있어도 확인 창([네])을 거쳐야 저장한다', () => {
     expect(isHoursChangeConfirmed(keptOnly, undefined)).toBe(false);
-    expect(isHoursChangeConfirmed(keptOnly, [])).toBe(true);
+    expect(isHoursChangeConfirmed(keptOnly, hoursChangeSeen(keptOnly))).toBe(true);
   });
 });

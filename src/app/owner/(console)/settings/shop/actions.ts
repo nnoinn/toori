@@ -80,7 +80,7 @@ export async function getCategoryChangeImpact(
  * 매니저가 업종을 바꿔 보내면 OWNER_ONLY로 막고 아무것도 저장하지 않는다(MEMBER-22).
  * 업종이 바뀌었으면 confirmCategoryChange가 true일 때만 저장한다. 막는 매물이 있으면 ACTIVE_SLOTS로 거절하고,
  * 없으면 메뉴를 초기화하고 같이 저장한다.
- * 영업시간을 바꿔서 영업시간 밖이 되는 매물이 있으면 confirmHoursClose(확인 창에서 본 마감할 매물 id)가 그 매물을 모두 담을 때만
+ * 영업시간을 바꿔서 영업시간 밖이 되는 매물이 있으면 confirmHoursClose(확인 창에 보인 목록, hoursChangeSeen)가 지금 목록을 모두 담을 때만
  * 마감하고 저장한다. 아니면 HOURS_CHANGE_NOT_CONFIRMED로 지금 목록을 돌려준다
  */
 export async function saveShopProfile(

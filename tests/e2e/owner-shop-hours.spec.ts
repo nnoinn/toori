@@ -181,6 +181,46 @@ test('영업시간을 줄이면 밖이 되는 판매 전 매물은 마감할지 
   await expect(starts.filter({ hasText: /^1[7-9]:/ })).toHaveCount(0);
 });
 
+// 원장님은 창에서 본 대로 마감된 줄 안다. 그사이 예약됐으면 말없이 저장하지 않는다(#1034 119번, SLOT-30)
+test('영업시간 확인 창을 연 사이 마감할 매물이 예약되면 저장하지 않고, 그대로 두는 매물로 옮겨 다시 묻는다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const { dateKey, dayName, weekday, shopId } = await readyToChoose(context, baseURL!);
+  const ids = await insertSlots(await readShop(), dateKey);
+  await page.goto('/owner/settings/shop');
+  await page
+    .getByRole('combobox', { name: `${dayName} 닫는 시각`, exact: true })
+    .selectOption(NEW_CLOSE);
+  await page.getByRole('button', { name: '저장', exact: true }).click();
+  const first = page.getByRole('dialog', { name: '바꾼 영업시간 밖에 등록된 매물이 있어요' });
+  await expect(first.getByRole('heading', { level: 3 })).toHaveText([
+    '마감할 매물 1개',
+    '그대로 두는 매물 1개',
+  ]);
+
+  await bookSlot(ids.closing);
+  await first.getByRole('button', { name: '네', exact: true }).click();
+  const again = page.getByRole('dialog', { name: '바꾼 영업시간 밖에 예약이 있어요' });
+  await expect(again).toBeVisible();
+  await expect(again.getByRole('heading', { level: 3 })).toHaveText(['그대로 두는 매물 2개']);
+  await expect(again.getByRole('listitem')).toHaveText([
+    `${dayText(dateKey)} 18:00 ~ 19:00 · ${MENU} (예약 있음)`,
+    `${dayText(dateKey)} 19:00 ~ 20:00 · ${MENU} (예약 있음)`,
+  ]);
+  await expect(page.getByText('저장했어요')).toHaveCount(0);
+  const closeOf = async () => (await hoursOf(shopId)).find((row) => row.weekday === weekday)?.close;
+  expect(await closeOf(), '다시 묻는 동안은 영업시간 그대로').not.toBe(NEW_CLOSE);
+
+  // 새 목록을 보고 [네]를 누르면 저장하고, 예약은 그대로 둔다
+  await again.getByRole('button', { name: '네', exact: true }).click();
+  await expect(again).toBeHidden();
+  await expect(page.getByText('저장했어요')).toBeVisible();
+  expect(await closeOf()).toBe(NEW_CLOSE);
+  expect((await slotsOf(ids)).closing).toEqual({ status: 'reserved', closeReason: null });
+});
+
 // 시간을 고른 채 샵 정보에서 영업시간을 바꾸고 돌아왔을 때(#1034 원-5). 떠난 화면은 지워지지 않고 숨어 있다가 고르던 그대로 돌아온다
 test('시간대 매물을 고른 채 여는 시각을 앞당기고 돌아오면 고른 시간은 그대로고, 고른 시간이 영업시간 밖이 되면 비우고 ①부터 다시 고르게 한다', async ({
   page,
@@ -375,6 +415,28 @@ async function insertSlots(shop: Shop, dateKey: string): Promise<Record<SlotKey,
       SlotKey,
       string
     >;
+  });
+}
+
+/** 넣은 판매 전 매물을 손님 B가 예약한다(결제까지 끝남) */
+async function bookSlot(slotId: string) {
+  await withDb(async (sql) => {
+    const [slot] = await sql`
+      update slots set status = 'reserved' where id = ${slotId} returning *`;
+    const [customer] = await sql<{ id: string }[]>`
+      select c.id from customers c
+      join auth.users u on u.id = c.user_id
+      where u.email = ${CUSTOMER_EMAIL}`;
+    await insertBookings(sql, [
+      bookingRows({
+        slot,
+        customerId: customer.id,
+        recordedBy: slot.created_by,
+        now: new Date(),
+        paymentPrefix: PAYMENT_PREFIX,
+        policyVersion: 'e2e',
+      }),
+    ]);
   });
 }
 
