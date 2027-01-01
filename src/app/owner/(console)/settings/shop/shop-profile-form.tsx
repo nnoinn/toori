@@ -33,7 +33,7 @@ import { getCategoryChangeImpact, saveShopProfile } from './actions';
 import { AddressSearchButton } from './address-search-button';
 import { BusinessHoursEditor } from './business-hours-editor';
 import type { CategoryChangeImpact } from './category-change-store';
-import type { HoursChangeImpact } from './hours-change';
+import { type HoursChangeImpact, hoursChangeSeen } from './hours-change';
 import { HoursChangeDialog } from './hours-change-dialog';
 import {
   CATEGORY_CHANGE_BLOCKED_MESSAGE,
@@ -135,7 +135,7 @@ export function ShopProfileForm({
   /**
    * 서버에 저장한다. confirmCategoryChange는 업종 변경 확인 창을 거쳤을 때만 true다.
    * 서버는 이 값 없이 업종이 바뀐 저장을 거절해서, 확인 없이 메뉴가 초기화되는 일을 막는다.
-   * confirmHoursClose는 영업시간 확인 창에서 [네]를 눌렀을 때 그 창에 있던 마감할 매물 id다
+   * confirmHoursClose는 영업시간 확인 창에서 [네]를 눌렀을 때 그 창에 보인 매물 목록(hoursChangeSeen)이다
    */
   function submit(
     next: ShopProfileInput,
@@ -411,11 +411,7 @@ export function ShopProfileForm({
           }}
           onConfirm={() =>
             hoursConfirm &&
-            submit(
-              form,
-              hoursConfirm.confirmCategoryChange,
-              hoursConfirm.impact.close.map((item) => item.id),
-            )
+            submit(form, hoursConfirm.confirmCategoryChange, hoursChangeSeen(hoursConfirm.impact))
           }
         />
       </form>

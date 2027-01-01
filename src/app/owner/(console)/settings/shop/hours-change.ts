@@ -5,7 +5,8 @@
 // - 마감하는 것: 원장님이 올린 판매 전(게시예정·게시중) 매물 중 손님이 결제 중이 아닌 것(canEditSlot), 판매 중인 시간대 매물.
 //   마감 사유는 '기타'(11/16 정민석, DB 사유 목록은 그대로)
 // - 그대로 두는 것: 예약된 매물, 손님이 결제 중인 매물(시간대 안 칸 포함). 마감할 수 없어서 확인 창에 알리기만 한다
-// - 원장님이 확인 창에서 본 매물만 마감한다. 저장하는 순간 다시 계산해서 확인하지 않은 매물이 생겼으면 다시 묻는다(isHoursChangeConfirmed)
+// - 원장님이 확인 창에서 본 매물만 마감한다. 저장하는 순간 다시 계산해서 확인하지 않은 매물이 생겼거나, 마감할 매물로 본 것이
+//   그사이 예약되거나 결제 중이 됐으면 다시 묻는다(isHoursChangeConfirmed)
 
 import type { BusinessHours } from '@/db/schema/shops';
 import {
@@ -122,9 +123,18 @@ export function needsHoursChangeConfirm(impact: HoursChangeImpact): boolean {
   return impact.close.length > 0 || impact.kept.length > 0;
 }
 
+/** 확인 창에 보인 줄 목록. [네]를 누르면 이 값을 서버로 보내고, 서버는 isHoursChangeConfirmed로 그사이 바뀌었는지 본다 */
+export function hoursChangeSeen(impact: HoursChangeImpact): string[] {
+  return [
+    ...impact.close.map((row) => `close:${row.id}`),
+    ...impact.kept.map((row) => `kept:${row.id}`),
+  ];
+}
+
 /**
- * 원장님이 확인 창에서 [네]를 눌렀고, 마감할 매물이 모두 그 창에 있었으면 true.
- * confirmed는 확인 창에서 본 마감할 매물 id 목록이다(확인 창을 거치지 않았으면 undefined)
+ * 원장님이 확인 창에서 [네]를 눌렀고, 지금 마감할 매물과 그대로 둘 매물이 모두 그 창에 그렇게 보였으면 true.
+ * 마감할 매물로 본 것이 그사이 예약되거나 결제 중이 되면 false라 새 목록으로 다시 묻는다(SLOT-30).
+ * confirmed는 그 창의 hoursChangeSeen이다(확인 창을 거치지 않았으면 undefined)
  */
 export function isHoursChangeConfirmed(
   impact: HoursChangeImpact,
@@ -133,5 +143,5 @@ export function isHoursChangeConfirmed(
   if (!needsHoursChangeConfirm(impact)) return true;
   if (!confirmed) return false;
   const seen = new Set(confirmed);
-  return impact.close.every((row) => seen.has(row.id));
+  return hoursChangeSeen(impact).every((row) => seen.has(row));
 }
