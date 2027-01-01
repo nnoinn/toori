@@ -6,7 +6,7 @@ import { isUuid } from '@/lib/uuid';
 
 import { BackButton } from '@/components/ui/back-button';
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Pagination } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getDb } from '@/db';
@@ -32,13 +32,15 @@ import { targetNotifyHref } from '../../../notify/format';
 import { ContactReveal, RevealButton, RevealedValue } from '../../contact-reveal';
 import { DetailFields } from '../../detail-fields';
 import { CouponCard } from './coupon-card';
+import { CustomerNameEdit } from './name-edit';
 
 export const metadata: Metadata = { title: '고객 정보' };
 
 type Params = Promise<{ customerId: string }>;
 type SearchParams = Promise<{ page?: SearchValue }>;
 
-// 고객 상세 (A-102). 주소: /admin/users/customers/[customerId]?page=2(예약의 쪽). 전체 번호와 이메일은 여기서만 보여준다(조회만).
+// 고객 상세 (A-102). 주소: /admin/users/customers/[customerId]?page=2(예약의 쪽). 전체 번호와 이메일은 여기서만 보여준다.
+// 고칠 수 있는 것은 이름뿐이다(#1248). 손님이 문의로 요청하면 운영자가 사유를 남기고 고친다. 탈퇴한 계정은 고치지 않는다
 // 쿠폰 칸(C-407)은 받은 쿠폰 전부와 쓴 예약·돌려받은 기록을 보여 준다
 export default function AdminCustomerPage({
   params,
@@ -107,6 +109,11 @@ async function Detail({ params, searchParams }: { params: Params; searchParams: 
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">{detail.name}</CardTitle>
+          {detail.withdrawnAt ? null : (
+            <CardAction>
+              <CustomerNameEdit customerId={customerId} currentName={detail.name} />
+            </CardAction>
+          )}
         </CardHeader>
         <CardContent>
           {/* 연락처는 가려서 보여 주고, [번호 보기]를 누르면 같은 자리에 전체를 진하게 보여 준다(#360 4번) */}

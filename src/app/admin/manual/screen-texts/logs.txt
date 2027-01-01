@@ -11,6 +11,7 @@ return Boolean(admin || kind || target || from || to); } /** 거르기 줄의 �
 결제 다시 시도
 계정 연결 끊기
 고객
+고객 이름 고침
 고른 기록
 공지
 공지 띠 내리기
