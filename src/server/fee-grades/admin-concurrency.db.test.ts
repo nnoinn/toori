@@ -2,12 +2,13 @@
 // 실제 DB(TEST_DATABASE_URL이 있을 때만)와 연결 여러 개로 확인한다. 모두 샵 줄을 먼저 잠가서 늦은 쪽은 앞쪽이 바꾼 등급을 본다.
 // 데이터가 저장(커밋)돼 있어야 해서, 따로 둔 DB(connectCommittedDb)에 저장하고 끝에 지운다.
 
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { authUsers } from 'drizzle-orm/supabase';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { getDb } from '@/db';
 import { adminActions, menus, owners, profiles, shopFeeGrades, shops, slots } from '@/db/schema';
+import { lockShopRow } from '@/server/slots/same-time';
 
 import { createTestShop, createTestUser, testSlot } from '../../../tests/db/fixtures';
 import { type CommittedDb, connectCommittedDb, describeDb } from '../../../tests/db/test-db';
@@ -53,16 +54,30 @@ describeDb('수수료 등급을 같이 바꿀 때 (실제 DB, 연결 여러 개)
 
   afterAll(() => db?.$client.end());
 
+  type Tx = Parameters<Parameters<ReturnType<typeof getDb>['transaction']>[0]>[0];
+  const changeIn = (tx: Tx, target: FeeGradeTarget, reason: string) =>
+    changeFeeGradeInTx(tx, {
+      shopId: made.shopId,
+      seenGradeId: null,
+      target,
+      reason,
+      adminId: made.adminId,
+    });
   const change = (target: FeeGradeTarget, reason: string) =>
-    (db as unknown as ReturnType<typeof getDb>).transaction((tx) =>
-      changeFeeGradeInTx(tx, {
-        shopId: made.shopId,
-        seenGradeId: null,
-        target,
-        reason,
-        adminId: made.adminId,
-      }),
-    );
+    (db as unknown as ReturnType<typeof getDb>).transaction((tx) => changeIn(tx, target, reason));
+
+  /** 어떤 연결이 그 연결(pid)의 잠금을 기다리기 시작할 때까지 기다린다 */
+  async function waitUntilBlockedBy(pid: number) {
+    for (let tries = 0; tries < 200; tries++) {
+      const rows = await db.execute<{ waiting: number }>(
+        sql`select count(*)::int as waiting from pg_stat_activity where ${pid}::int = any(pg_blocking_pids(pid))`,
+      );
+      if (rows[0].waiting > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error(`연결 ${pid}를 기다리는 연결이 없어요`);
+  }
+
   const live = async () =>
     (
       await db
@@ -85,6 +100,22 @@ describeDb('수수료 등급을 같이 바꿀 때 (실제 DB, 연결 여러 개)
       .from(adminActions)
       .where(eq(adminActions.targetId, made.shopId));
     expect(logs).toHaveLength(1);
+  });
+
+  it('먼저 누른 쪽이 샵을 늦게 잠가도, 그 사이 저장된 등급을 이미 시작한 것으로 보고 저장하지 않는다', async () => {
+    let waiting!: ReturnType<typeof change>;
+    await db.transaction(async (tx) => {
+      const [{ pid }] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+      await lockShopRow(tx, made.shopId);
+      waiting = change(LONG, '먼저 누름');
+      // 실패를 아래에서 받는다. 그전에 실패해도 처리되지 않은 오류로 남지 않게 한다
+      waiting.catch(() => {});
+      await waitUntilBlockedBy(pid);
+      expect((await changeIn(tx as unknown as Tx, LONG, '먼저 저장함')).ok).toBe(true);
+    });
+    const late = await waiting;
+    expect(late.ok ? 'OK' : late.error.code).toBe('GRADE_CHANGED');
+    expect(await live()).toHaveLength(1);
   });
 
   it('파트너를 저절로 주는 작업과 같이 돌아도 끝나면 파트너 하나만 살아 있고, 아무것도 실패하지 않는다', async () => {
