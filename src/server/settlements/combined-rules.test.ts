@@ -25,8 +25,7 @@ const item = (
   orderId,
   kind,
   bookingAmount,
-  discountRate: 10,
-  newCustomer: false,
+  platformFeeRate: 0,
   couponAmount: payment.couponAmount,
   occurredAt: START,
 });
@@ -122,14 +121,11 @@ describe('쿠폰을 쓰고 옵션을 고른 예약', () => {
     },
   );
 
-  it('법인 전환 뒤 신규 고객이면 뺀 옵션을 빼고 난 금액과 위약금 기준 금액에 15%(10% + 5%p)를 뗀다', () => {
-    const draft = settle(
-      [
-        { ...skippedVisit, newCustomer: true },
-        { ...customerCancel, newCustomer: true },
-      ],
-      { mode: 'tiered' },
-    );
+  it('일반 등급에 신규 고객 가산이 붙은 예약이면 뺀 옵션을 빼고 난 금액과 위약금 기준 금액에 15%(10% + 5%p)를 뗀다', () => {
+    const draft = settle([
+      { ...skippedVisit, platformFeeRate: 15 },
+      { ...customerCancel, platformFeeRate: 15 },
+    ]);
     // 45,000 − (6,750 + 675 + 1,350 + 135) = 36,090 / 15,000 − (2,250 + 225 + 450 + 45) = 12,030
     expect(draft.items.map((line) => line.payoutAmount)).toEqual([36_090, 12_030]);
     expect(draft).toMatchObject({ totalBaseAmount: 60_000, payoutAmount: 48_120 });

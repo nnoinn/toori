@@ -5,6 +5,7 @@
 export * from './schema/accounts';
 export * from './schema/admin';
 export * from './schema/ads';
+export * from './schema/fee-grades';
 export * from './schema/feedback';
 export * from './schema/logs';
 export * from './schema/members';

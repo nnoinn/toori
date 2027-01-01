@@ -212,6 +212,11 @@ const VISIT_PROMPT_LABELS: CountLabels<RemindersSummary['visitPrompts']> = {
   failed: failure('보내기 실패', '건'),
 };
 
+const PARTNER_LABELS: CountLabels<RemindersSummary['partners']> = {
+  granted: count('파트너로 기록', '곳'),
+  failed: failure('기록 실패', '곳'),
+};
+
 const AUTO_VISIT_LABELS: CountLabels<RemindersSummary['autoVisits']> = {
   due: count('처리할 차례', '건'),
   recorded: count('방문 완료로 처리', '건'),
@@ -251,6 +256,13 @@ const BUSINESS_DOC_LABELS: CountLabels<
 };
 
 const CONSENT_RECHECK_LABELS: CountLabels<SlotDigestRunSummary['consentRecheck']> = {
+  due: count('보낼 차례', '건'),
+  sent: count('알림함에 넣음', '건'),
+  failed: failure('넣기 실패', '건'),
+  left: count('다음 차례로 넘김', '건'),
+};
+
+const FEE_GRADE_NOTICE_LABELS: CountLabels<SlotDigestRunSummary['feeGradeNotices']> = {
   due: count('보낼 차례', '건'),
   sent: count('알림함에 넣음', '건'),
   failed: failure('넣기 실패', '건'),
@@ -331,6 +343,7 @@ const REMINDERS_GROUPS: Groups<RemindersSummary> = {
     read: (value) => countParts(value, VISIT_PROMPT_LABELS),
   },
   autoVisits: { title: '방문 자동 처리', read: (value) => countParts(value, AUTO_VISIT_LABELS) },
+  partners: { title: '수수료 등급', read: (value) => countParts(value, PARTNER_LABELS) },
 };
 
 const SLOT_DIGEST_GROUPS: Groups<SlotDigestRunSummary> = {
@@ -352,6 +365,10 @@ const SLOT_DIGEST_GROUPS: Groups<SlotDigestRunSummary> = {
   consentRecheck: {
     title: '동의 2년 확인 알림',
     read: (value) => countParts(value, CONSENT_RECHECK_LABELS),
+  },
+  feeGradeNotices: {
+    title: '수수료 등급 알림',
+    read: (value) => countParts(value, FEE_GRADE_NOTICE_LABELS),
   },
   pushQueue: PUSH_QUEUE_GROUP,
   withdrawalErase: {

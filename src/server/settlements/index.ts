@@ -10,4 +10,4 @@ export {
   settlementBaseAmount,
   type TuriShare,
 } from './calc-settlement';
-export { previewSettlement, type SettlementPreview } from './preview';
+export { previewSettlement, type SettlementPreview, slotFeeGrade } from './preview';

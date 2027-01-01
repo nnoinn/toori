@@ -5,11 +5,13 @@
 // 작업 결과에 값을 더하면 여기를 고치고, 화면 이름표도 더한다(빠뜨리면 타입 검사에서 걸린다)
 
 import type { WithdrawalEraseSummary } from '@/server/accounts/withdrawal-erase';
+import type { PartnerGrantSummary } from '@/server/fee-grades';
 import type { InquiryCleanup } from '@/server/inquiries/cleanup';
 import type {
   ConditionAlertSummary,
   ConsentRecheckSummary,
   DigestSummary,
+  FeeGradeNoticeSummary,
   MissedAlertSummary,
   RatingPromptSummary,
   PushQueueSummary,
@@ -33,7 +35,7 @@ export type PaymentsSweepSummary = {
   windowHolds: number;
 };
 
-/** 리마인드(5분마다): 합의 후 취소 요청 정리, 옵션 환불 신청 넘기기, 방문 자동 처리, 빠진 예약 알림, 예약 리마인드, 별점 묻기, 방문 처리 알림 순서로 한다 */
+/** 리마인드(5분마다): 합의 후 취소 요청 정리, 옵션 환불 신청 넘기기, 방문 자동 처리, 빠진 예약 알림, 예약 리마인드, 별점 묻기, 방문 처리 알림, 파트너 기록, 푸시 이어서 보내기 순서로 한다 */
 export type RemindersSummary = {
   reminders: ReminderSummary;
   agreedCancels: AgreedCancelSweepSummary;
@@ -47,11 +49,13 @@ export type RemindersSummary = {
   autoVisits: AutoVisitSummary;
   /** 저장은 됐는데 보내지 못한 예약 확정·취소 알림 보내기(#1023 서-13) */
   missedAlerts: MissedAlertSummary;
+  /** 첫 매물이 게시된 샵을 파트너로 기록하기(X-210, #1203) */
+  partners: PartnerGrantSummary;
   /** 여러 사람에게 보내는 알림 중 차례를 기다리는 푸시 이어서 보내기(#1023 서-18) */
   pushQueue: PushQueueSummary;
 };
 
-/** 새 매물 알림(매일 오후 1시): 사업자등록증 정리, 탈퇴 30일 뒤 지우기, 문의 정리, 새 매물 알림, 동의 2년 확인, 푸시 보내기 순서로 한다 */
+/** 새 매물 알림(매일 오후 1시): 사업자등록증 정리, 탈퇴 30일 뒤 지우기, 문의 정리, 새 매물 알림, 동의 2년 확인, 수수료 등급 알림, 푸시 보내기 순서로 한다 */
 export type SlotDigestRunSummary = {
   digest: DigestSummary;
   businessDocs: BusinessDocCleanup;
@@ -59,6 +63,8 @@ export type SlotDigestRunSummary = {
   withdrawalErase: WithdrawalEraseSummary;
   /** 보내지 않은 문의 사진과 3년 지난 문의 지우기(A-116, #703) */
   inquiries: InquiryCleanup;
+  /** 파트너가 됐을 때와 우수가 끝나기 7일 전 알림(X-210, #1203) */
+  feeGradeNotices: FeeGradeNoticeSummary;
   /** 새 매물 알림·동의 확인처럼 여러 사람에게 보내는 알림의 푸시 보내기(#1023 서-18) */
   pushQueue: PushQueueSummary;
 };
