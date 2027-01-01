@@ -172,6 +172,15 @@ describeDb('운영자의 수수료 등급 바꾸기 (실제 DB)', () => {
     });
   });
 
+  it('우수의 마지막 날은 오늘까지 받고, 이미 지난 날은 막는다(그날 밤 12시가 되는 순간부터 지난 날이다)', async () => {
+    await withRollback(async (tx) => {
+      const { shopId, change } = await setup(tx);
+      expect(codeOf(await change(UNTIL_JAN, null, FEB))).toBe('LAST_DAY_PASSED');
+      expect(await recordsOf(tx, shopId)).toEqual([]);
+      expect(codeOf(await change(UNTIL_JAN, null, new Date(FEB.getTime() - 1)))).toBe('OK');
+    });
+  });
+
   it('지금과 같은 등급으로는 바꾸지 않고, 파트너는 우수로 바꾸지 않는다', async () => {
     await withRollback(async (tx) => {
       const { shopId, change } = await setup(tx);

@@ -26,17 +26,19 @@ const targetSchema = z.object({
 });
 
 /** 고른 등급과 그 등급에 꼭 있어야 하는 값(우수는 마지막 날, 일반은 원장님에게 보여 줄 사유) */
-function readTarget(
-  input: { grade: unknown; lastDay?: unknown; code?: unknown },
-  now: Date,
-): Result<FeeGradeTarget> {
+function readTarget(input: {
+  grade: unknown;
+  lastDay?: unknown;
+  code?: unknown;
+}): Result<FeeGradeTarget> {
   switch (input.grade) {
     case 'partner':
       return ok({ grade: 'partner' });
     case 'excellent': {
       const endsAt = endsAtFromLastDay(input.lastDay);
-      if (endsAt === null) return feeGradeFail('LAST_DAY_REQUIRED');
-      return endsAt > now ? ok({ grade: 'excellent', endsAt }) : feeGradeFail('LAST_DAY_PASSED');
+      return endsAt === null
+        ? feeGradeFail('LAST_DAY_REQUIRED')
+        : ok({ grade: 'excellent', endsAt });
     }
     case 'standard':
       return isAdminNoticeCodeFor('fee_grade_end', input.code)
@@ -65,8 +67,7 @@ export async function changeShopFeeGrade(input: {
   if (!auth.ok) return auth;
   const parsed = targetSchema.safeParse(input);
   if (!parsed.success) return feeGradeFail('SHOP_NOT_FOUND');
-  const now = await getRequestNow();
-  const target = readTarget(input, now);
+  const target = readTarget(input);
   if (!target.ok) return target;
   const reason = toAdminReason(input.reason);
   if (!reason.ok) return feeGradeFail(reason.problem);
@@ -79,7 +80,6 @@ export async function changeShopFeeGrade(input: {
       target: target.data,
       reason: reason.reason,
       adminId: auth.data.userId,
-      now,
     }),
   );
   if (!saved.ok) return saved;
@@ -87,7 +87,7 @@ export async function changeShopFeeGrade(input: {
     shopId,
     ...saved.data,
     code: target.data.grade === 'standard' ? target.data.code : null,
-    now,
+    now: await getRequestNow(),
   });
   return ok({ shopId });
 }

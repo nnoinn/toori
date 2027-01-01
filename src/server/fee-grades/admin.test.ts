@@ -60,7 +60,7 @@ beforeEach(() => {
 });
 
 it('파트너·우수·일반마다 필요한 값과 다듬은 사유, 운영자, 시각으로 저장하고 원장님에게 알린다', async () => {
-  const common = { shopId: SHOP, adminId: 'admin-1', now: NOW, reason: '승인이 늦어짐' };
+  const common = { shopId: SHOP, adminId: 'admin-1', reason: '승인이 늦어짐' };
   expect(await change()).toEqual(ok({ shopId: SHOP }));
   expect(await codeOf({ grade: 'excellent', lastDay: '2028-01-31', code: 'other' })).toBe('OK');
   expect(await codeOf({ grade: 'standard', seenGradeId: RECORD, code: 'direct_deal' })).toBe('OK');
@@ -85,12 +85,10 @@ it('파트너·우수·일반마다 필요한 값과 다듬은 사유, 운영자
   ]);
 });
 
-it('우수의 마지막 날은 오늘까지 받고, 지난 날과 없는 날은 받지 않는다', async () => {
-  expect(await codeOf({ grade: 'excellent', lastDay: '2028-01-24' })).toBe('OK');
-  expect(await codeOf({ grade: 'excellent', lastDay: '2028-01-23' })).toBe('LAST_DAY_PASSED');
-  expect(await codeOf({ grade: 'excellent', lastDay: '2028-02-30' })).toBe('LAST_DAY_REQUIRED');
+it('우수는 마지막 날이 꼭 있어야 하고, 달력에 없는 날은 받지 않는다', async () => {
   expect(await codeOf({ grade: 'excellent' })).toBe('LAST_DAY_REQUIRED');
-  expect(state.calls).toHaveLength(1);
+  expect(await codeOf({ grade: 'excellent', lastDay: '2028-02-30' })).toBe('LAST_DAY_REQUIRED');
+  expect(state.calls).toEqual([]);
 });
 
 it('사유나 등급, 끝내는 사유 코드가 없거나 틀리면 저장하지도 알리지도 않는다', async () => {

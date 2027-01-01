@@ -3,7 +3,7 @@
 
 import 'server-only';
 
-import { and, eq, gt, isNull, lte, or } from 'drizzle-orm';
+import { and, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import { shopFeeGrades, shops } from '@/db/schema';
@@ -70,7 +70,8 @@ const endLabel = (code: FeeGradeEndCode) => adminNoticeText(code, 'fee_grade_end
 /**
  * 샵의 등급을 바꾼다. seenGradeId는 운영자가 창을 열 때 본 등급 기록(일반이면 null)이고, 지금과 다르면 GRADE_CHANGED다.
  * 그래서 두 운영자가 같이 누르거나, 답을 못 받고 다시 눌러도 한 번만 바뀐다. 파트너를 저절로 주는 작업과도 샵 줄을 잠가 차례로 돈다.
- * 시작은 저장한 때부터다(1/1 강규민). 이미 확정된 예약은 예약에 남긴 비율을 쓰므로 바뀌지 않는다
+ * 시작은 저장한 때부터다(1/1 강규민). 그 시각은 샵 줄을 잠근 뒤의 DB 시각으로 잰다. 잠그기 전에 재면, 먼저 저장된 등급의 시작이 내 시각보다
+ * 늦어서 아직 시작하지 않은 것으로 보이고 둘 다 저장된다. 이미 확정된 예약은 예약에 남긴 비율을 쓰므로 바뀌지 않는다
  */
 export async function changeFeeGradeInTx(
   tx: Tx,
@@ -80,14 +81,22 @@ export async function changeFeeGradeInTx(
     target: FeeGradeTarget;
     reason: string;
     adminId: string;
-    now: Date;
+    /** 테스트에서만 정한다. 비우면 샵 줄을 잠근 뒤의 DB 시각 */
+    now?: Date;
   },
 ): Promise<Result<SavedFeeGradeChange>> {
-  const { shopId, target, reason, adminId, now } = input;
+  const { shopId, target, reason, adminId } = input;
   await lockShopRow(tx, shopId);
-  const [shop] = await tx.select({ status: shops.status }).from(shops).where(eq(shops.id, shopId));
+  const [shop] = await tx
+    .select({
+      status: shops.status,
+      dbNow: sql<Date>`clock_timestamp()`.mapWith(shops.createdAt),
+    })
+    .from(shops)
+    .where(eq(shops.id, shopId));
   if (!shop) return feeGradeFail('SHOP_NOT_FOUND');
   if (shop.status === 'withdrawn') return feeGradeFail('SHOP_WITHDRAWN');
+  const now = input.now ?? shop.dbNow;
   const [approved] = await tx
     .select({ id: shops.id })
     .from(shops)
@@ -102,6 +111,8 @@ export async function changeFeeGradeInTx(
     return feeGradeFail('SAME_GRADE');
   if (before === 'partner' && target.grade === 'excellent')
     return feeGradeFail('PARTNER_TO_EXCELLENT');
+
+  if (endsAt !== null && endsAt <= now) return feeGradeFail('LAST_DAY_PASSED');
 
   // 미리 준 다음 기간이 있으면 같이 거둔다. 남겨 두면 새로 준 등급과 겹친다
   await tx

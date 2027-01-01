@@ -14,11 +14,8 @@ import { type CommittedDb, connectCommittedDb, describeDb } from '../../../tests
 import { changeFeeGradeInTx, type FeeGradeTarget } from './admin-store';
 import { grantDuePartners } from './partner-store';
 
-const NOW = new Date('2026-11-01T09:00:00+09:00');
-const UNTIL_DEC: FeeGradeTarget = {
-  grade: 'excellent',
-  endsAt: new Date('2027-01-01T00:00:00+09:00'),
-};
+// 시각은 정하지 않는다. 실제처럼 샵 줄을 잠근 뒤의 DB 시각을 쓴다
+const LONG: FeeGradeTarget = { grade: 'excellent', endsAt: new Date('2099-01-01T00:00:00+09:00') };
 
 describeDb('수수료 등급을 같이 바꿀 때 (실제 DB, 연결 여러 개)', () => {
   let db: CommittedDb;
@@ -64,7 +61,6 @@ describeDb('수수료 등급을 같이 바꿀 때 (실제 DB, 연결 여러 개)
         target,
         reason,
         adminId: made.adminId,
-        now: NOW,
       }),
     );
   const live = async () =>
@@ -76,9 +72,7 @@ describeDb('수수료 등급을 같이 바꿀 때 (실제 DB, 연결 여러 개)
     ).filter((row) => row.revokedAt === null);
 
   it('여러 운영자가 같은 화면에서 같이 눌러도 한 명만 저장되고, 나머지는 그 사이 바뀌었다는 답을 받는다', async () => {
-    const results = await Promise.all(
-      ['가', '나', '다', '라'].map((who) => change(UNTIL_DEC, who)),
-    );
+    const results = await Promise.all(['가', '나', '다', '라'].map((who) => change(LONG, who)));
     expect(results.map((result) => (result.ok ? 'OK' : result.error.code)).sort()).toEqual([
       'GRADE_CHANGED',
       'GRADE_CHANGED',
@@ -95,8 +89,8 @@ describeDb('수수료 등급을 같이 바꿀 때 (실제 DB, 연결 여러 개)
 
   it('파트너를 저절로 주는 작업과 같이 돌아도 끝나면 파트너 하나만 살아 있고, 아무것도 실패하지 않는다', async () => {
     const [changed] = await Promise.all([
-      change(UNTIL_DEC, '이벤트'),
-      grantDuePartners(db as unknown as ReturnType<typeof getDb>, NOW),
+      change(LONG, '이벤트'),
+      grantDuePartners(db as unknown as ReturnType<typeof getDb>, new Date()),
     ]);
     // 작업이 먼저면 운영자 쪽이 '그 사이 바뀜', 운영자가 먼저면 작업이 우수를 거두고 파트너로 바꾼다
     expect(['OK', 'GRADE_CHANGED']).toContain(changed.ok ? 'OK' : changed.error.code);

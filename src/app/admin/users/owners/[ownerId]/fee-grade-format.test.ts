@@ -2,7 +2,13 @@
 
 import { expect, it } from 'vitest';
 
-import { FEE_GRADE_BENEFITS, gradeText, liveRecord, periodText } from './fee-grade-format';
+import {
+  BY_SYSTEM,
+  FEE_GRADE_BENEFITS,
+  gradeText,
+  liveRecord,
+  periodText,
+} from './fee-grade-format';
 import type { FeeGradeRecord } from './fee-grade-queries';
 
 const kst = (text: string) => new Date(`${text}+09:00`);
@@ -29,6 +35,7 @@ it('등급마다 다른 것은 한 줄이고, 일반의 비율은 정책 표에�
     standard: '플랫폼 수수료 할인율별 6~10%',
     excellent: '플랫폼 수수료 없음(끝나는 날까지)',
   });
+  expect(BY_SYSTEM).toBe('저절로');
   expect(gradeText('partner', null)).toBe('파트너');
   expect(gradeText('excellent', '2028-01-31')).toBe('우수(2028-01-31까지)');
 });
