@@ -16,6 +16,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { customers, profiles } from './accounts';
+import { FEE_GRADES } from './fee-grades';
 import { coupons } from './refunds';
 import { type ExtraOption, extraOptionsCheck } from './shops';
 import { slots } from './slots';
@@ -71,6 +72,11 @@ export const orders = pgTable(
     // 결제 버튼 위 예약자 정보 제공 필수 동의(C-402, 동의 문구 3-1장, 10/28 결정). W11 전 주문(시드·테스트)은 비어 있다
     bookerInfoVersion: text(),
     bookerInfoAgreedAt: timestamptz(),
+    // 손님이 결제를 시작할 때 적은 예약자(#1248 12/31 nnoinn 승인, 0050). 안 바꿨으면 그때의 계정 이름·연락처다. 계정의 값을 나중에 바꿔도 그대로다.
+    // 결제창을 닫은 뒤 웹훅이나 정리 작업이 확정할 수 있어서 예약이 아니라 주문에 둔다(고른 옵션과 같다). 예약한 샵에는 이 값을 준다.
+    // 비어 있으면 이 칸을 채우기 전에 만든 주문이라 계정의 값을 보여 준다. 탈퇴하고 30일 뒤 정리에서 같이 지운다
+    bookerName: text(),
+    bookerPhone: text(),
     status: text().notNull(),
     // 포트원에서 받은 결제 상태
     pgStatus: text(),
@@ -85,6 +91,10 @@ export const orders = pgTable(
     check('orders_status_check', inValues(t.status, ORDER_STATUSES)),
     check('orders_extra_options_check', extraOptionsCheck(t.extraOptions)),
     check('orders_options_amount_check', sql`${t.optionsAmount} >= 0`),
+    // 화면과 샵에 빈 이름으로 보이지 않게 한다. 길이와 글자는 서버 함수가 본다(customerNameSchema)
+    check('orders_booker_name_check', sql`${t.bookerName} is null or btrim(${t.bookerName}) <> ''`),
+    // 연락처만 있는 예약자는 없다. 이름만 있는 것은 탈퇴 정리에서 연락처를 지운 뒤다
+    check('orders_booker_check', sql`${t.bookerPhone} is null or ${t.bookerName} is not null`),
     index('orders_customer_id_idx').on(t.customerId),
     index('orders_status_idx').on(t.status),
   ],
@@ -130,6 +140,10 @@ export const reservations = pgTable(
     // 결제 확정 때 그 샵 첫 예약인지(X-209, #720 12/6 승인, 0033). X-104와 같은 기준(같은 로그인 또는 같은 identity_hash가
     // 그 샵에 확정·완료 예약이 없음)이다. 법인 전환 뒤 플랫폼 수수료 5%p 가산에 쓴다. 비어 있으면 이 칸 전에 만든 예약(가산하지 않음)
     newCustomer: boolean(),
+    // 결제 확정 때 그 샵의 수수료 등급과 플랫폼 수수료율(%)(X-210, #1202 12/31 승인, 0049). 정산은 이 비율을 쓰고, 그 뒤 등급이 바뀌어도 그대로다.
+    // 일반은 비율이 할인율마다 다르고 표가 바뀔 수도 있어서 둘 다 남긴다. 둘은 같이 있거나 같이 비고, 비어 있으면 이 칸 전에 만든 예약(0%)
+    feeGrade: text(),
+    platformFeeRate: integer(),
     // 손님에게 돌려준 옵션 id 전부(고른 옵션 중). 원장님이 방문 처리할 때 하지 않았다고 뺀 옵션(S-111 ②, #659 12/6 승인, 0033)과
     // 옵션 환불 신청으로 돌려준 옵션(S-111 ③, #844 12/13 승인, 0038, 돌려줄 때 더한다). 없으면 빈 목록.
     // 고른 옵션 id인지, 겹치지 않는지는 방문 처리·신청 답 함수가 본다
@@ -151,6 +165,15 @@ export const reservations = pgTable(
       'reservations_cancel_actor_check',
       sql`${t.cancelActor} is null or ${inValues(t.cancelActor, CANCEL_ACTORS)}`,
     ),
+    check(
+      'reservations_fee_grade_check',
+      sql`${t.feeGrade} is null or ${inValues(t.feeGrade, FEE_GRADES)}`,
+    ),
+    check(
+      'reservations_platform_fee_rate_check',
+      sql`${t.platformFeeRate} is null or ${t.platformFeeRate} between 0 and 100`,
+    ),
+    check('reservations_fee_check', sql`(${t.feeGrade} is null) = (${t.platformFeeRate} is null)`),
     check('reservations_skipped_options_amount_check', sql`${t.skippedOptionsAmount} >= 0`),
     // 뺀 옵션 id와 금액은 같이 비거나 같이 찬다(옵션은 100원 이상이라 뺐으면 금액이 0보다 크다)
     check(

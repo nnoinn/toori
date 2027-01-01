@@ -55,6 +55,7 @@ describe('DB 스키마 (docs/schema-v1.md W1a·W1b)', () => {
         'settlement_items',
         'settlements',
         'shop_actions',
+        'shop_fee_grades',
         'shop_images',
         'shop_invites',
         'shop_members',
