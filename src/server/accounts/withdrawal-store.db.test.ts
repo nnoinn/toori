@@ -5,7 +5,15 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
 
-import { coupons, disputes, ownerPenalties, slots, slotWindows } from '@/db/schema';
+import {
+  coupons,
+  disputes,
+  ownerPenalties,
+  settlementItems,
+  settlements,
+  slots,
+  slotWindows,
+} from '@/db/schema';
 
 import {
   createTestCustomer,
@@ -286,6 +294,60 @@ describeDb('회원 탈퇴 막는 이유 세기 (실제 DB)', () => {
         // 판매 전 한 시술 매물 넷(결제 중·게시중·게시예정·기한 지난 홀딩) + 시간대 하나
         openSlotCount: 5,
       });
+    });
+  });
+
+  it('원장님: 지급일 당일까지는 날짜를 주고, 지급이 밀려 지난 날이 되면 날짜 없이 계속 막는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      // 11/5(목) 지급 묶음에 들어갔는데 아직 지급하지 않은 거래
+      const bundled = await visited(tx, shop, customerId, '11:00', '12:00');
+      const [settlement] = await tx
+        .insert(settlements)
+        .values({
+          shopId: shop.shopId,
+          periodStart: '2026-10-30',
+          periodEnd: '2026-11-05',
+          itemCount: 1,
+          totalBaseAmount: 14_000,
+          totalFeeAmount: 462,
+          penaltyDeducted: 0,
+          payoutAmount: 13_538,
+          status: 'pending',
+        })
+        .returning();
+      await tx.insert(settlementItems).values({
+        shopId: shop.shopId,
+        orderId: bundled.order.id,
+        kind: 'sale',
+        baseAmount: 14_000,
+        feeRate: 0,
+        feeAmount: 0,
+        feeVat: 0,
+        paymentFeeRate: 3.3,
+        paymentFee: 420,
+        paymentFeeVat: 42,
+        payoutAmount: 13_538,
+        settlementId: settlement.id,
+      });
+      // 아직 묶이지 않은 거래. 11/5가 지나면 다음 지급일(11/12)이지만, 밀린 지급이 끝나야 탈퇴할 수 있어 그 날짜를 알리지 않는다
+      const waiting = await createTestReservation(
+        tx,
+        shop,
+        customerId,
+        '12:00',
+        '13:00',
+        'completed',
+        { visitResult: 'visited', visitRecordedAt: kst('2026-10-30T13:30:00') },
+      );
+      await moveSlot(tx, waiting.slot.id, '2026-10-30T12:00:00', '2026-10-30T13:00:00');
+      const unpaidAt = async (dateTime: string) =>
+        (await readOwnerWithdrawalFacts(tx, shop.shopId, kst(dateTime))).unpaidSettlement;
+
+      expect(await unpaidAt('2026-11-05T00:00:00')).toEqual({ nextPayoutDate: '2026-11-05' });
+      expect(await unpaidAt('2026-11-05T23:59:59')).toEqual({ nextPayoutDate: '2026-11-05' });
+      expect(await unpaidAt('2026-11-06T00:00:00')).toEqual({ nextPayoutDate: null });
     });
   });
 
