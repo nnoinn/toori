@@ -41,7 +41,15 @@ export const AD_STATE_LABELS: Record<AdState, string> = {
 };
 
 export type AdInputProblem =
-  'PLACEMENT' | 'IMAGE' | 'CROP' | 'TITLE' | 'DESCRIPTION' | 'LINK' | 'PERIOD' | 'SORT_ORDER';
+  | 'PLACEMENT'
+  | 'IMAGE'
+  | 'CROP'
+  | 'TITLE'
+  | 'DESCRIPTION'
+  | 'LINK'
+  | 'PERIOD'
+  | 'PERIOD_PAST'
+  | 'SORT_ORDER';
 
 /** 입력이 틀렸을 때 창에 보일 문구 */
 export const AD_INPUT_MESSAGES: Record<AdInputProblem, string> = {
@@ -52,6 +60,7 @@ export const AD_INPUT_MESSAGES: Record<AdInputProblem, string> = {
   DESCRIPTION: `설명은 ${AD_DESCRIPTION_MAX}자까지 적을 수 있어요`,
   LINK: 'https로 시작하는 연결 링크를 적어 주세요',
   PERIOD: '끝나는 때를 시작보다 뒤로 정해 주세요',
+  PERIOD_PAST: '끝나는 때가 이미 지났어요. 지금보다 뒤로 정해 주세요',
   SORT_ORDER: `순서는 0~${AD_SORT_ORDER_MAX} 숫자로 적어 주세요`,
 };
 

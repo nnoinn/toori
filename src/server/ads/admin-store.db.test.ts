@@ -7,7 +7,7 @@ import { afterAll, expect, it } from 'vitest';
 import { ads } from '@/db/schema';
 
 import { createTestUser } from '../../../tests/db/fixtures';
-import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
+import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import type { AdFields } from './admin-rules';
 import { insertAdRow, readAdImages, updateAdEnabled, updateAdRow } from './admin-store';
 
@@ -27,13 +27,20 @@ const FIELDS: AdFields = {
   enabled: true,
 };
 
+/** 새 번호로 광고를 하나 넣고 그 번호를 돌려준다 */
+async function addAd(tx: TestTx, input: AdFields & { createdBy: string }): Promise<string> {
+  const id = crypto.randomUUID();
+  expect(await insertAdRow(tx, { ...input, id })).toBe(true);
+  return id;
+}
+
 describeDb('운영자 광고 저장 (실제 DB)', () => {
   afterAll(closeTestDb);
 
   it('등록하면 넣은 값 그대로 저장되고, 고치면 바뀐 값과 고친 때가 남는다(대상·자리도 바꿀 수 있고, 켜짐은 그대로)', async () => {
     await withRollback(async (tx) => {
       const admin = await createTestUser(tx);
-      const adId = await insertAdRow(tx, { ...FIELDS, createdBy: admin });
+      const adId = await addAd(tx, { ...FIELDS, createdBy: admin });
       expect(await readAdImages(tx, adId)).toEqual({
         imagePath: FIELDS.imagePath,
         imageSourcePath: null,
@@ -94,10 +101,10 @@ describeDb('운영자 광고 저장 (실제 DB)', () => {
           .where(eq(ads.id, adId));
         return row;
       };
-      const created = await insertAdRow(tx, { ...FIELDS, ...images, createdBy: admin });
+      const created = await addAd(tx, { ...FIELDS, ...images, createdBy: admin });
       expect(await saved(created)).toEqual(images);
 
-      const old = await insertAdRow(tx, { ...FIELDS, createdBy: admin });
+      const old = await addAd(tx, { ...FIELDS, createdBy: admin });
       await updateAdRow(tx, { ...FIELDS, ...images, adId: old, now: NOW });
       expect(await saved(old)).toEqual(images);
       expect(await readAdImages(tx, old)).toEqual({
@@ -107,10 +114,26 @@ describeDb('운영자 광고 저장 (실제 DB)', () => {
     });
   });
 
+  it('같은 번호로 다시 넣으면 광고가 늘지 않고 처음 값이 그대로다', async () => {
+    await withRollback(async (tx) => {
+      const admin = await createTestUser(tx);
+      const id = crypto.randomUUID();
+      expect(await insertAdRow(tx, { ...FIELDS, id, createdBy: admin })).toBe(true);
+      expect(await insertAdRow(tx, { ...FIELDS, id, title: '바꾼 제목', createdBy: admin })).toBe(
+        false,
+      );
+      const rows = await tx
+        .select({ id: ads.id, title: ads.title })
+        .from(ads)
+        .where(eq(ads.createdBy, admin));
+      expect(rows).toEqual([{ id, title: FIELDS.title }]);
+    });
+  });
+
   it('켜기·끄기는 바뀌면 changed, 이미 그 상태면 same, 없는 광고면 not_found', async () => {
     await withRollback(async (tx) => {
       const admin = await createTestUser(tx);
-      const adId = await insertAdRow(tx, { ...FIELDS, createdBy: admin });
+      const adId = await addAd(tx, { ...FIELDS, createdBy: admin });
       expect(await updateAdEnabled(tx, { adId, enabled: false, now: NOW })).toBe('changed');
       expect(await updateAdEnabled(tx, { adId, enabled: false, now: NOW })).toBe('same');
       const [row] = await tx.select({ enabled: ads.enabled }).from(ads).where(eq(ads.id, adId));

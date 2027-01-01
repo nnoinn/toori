@@ -24,24 +24,28 @@ type DbReader = Pick<Db, 'select'>;
 type DbWriter = Pick<Db, 'insert' | 'update' | 'select' | 'execute'>;
 
 /**
- * 공지를 저장하고, 지금 있는 대상 계정(탈퇴하지 않은 고객·원장님)마다 알림함에 "[공지] 제목"을 한 줄씩 넣는다.
+ * 공지를 화면이 정한 번호(noticeId)로 저장하고, 지금 있는 대상 계정(탈퇴하지 않은 고객·원장님)마다 알림함에 "[공지] 제목"을 한 줄씩 넣는다.
  * 푸시는 보내지 않는다(inbox_only). 대상 계정이 많아도 한 문장(insert … select)으로 넣는다.
- * 넣은 알림 수를 돌려준다. 공지를 쓴 뒤 가입한 계정은 띠로만 본다
+ * 넣은 알림 수를 돌려준다. 공지를 쓴 뒤 가입한 계정은 띠로만 본다.
+ * 그 번호로 이미 올린 공지가 있으면(두 번 누름, 연결이 끊긴 뒤 다시 누름) 아무것도 넣지 않고 null을 돌려준다
  */
 export async function insertNoticeWithInbox(
   db: DbWriter,
-  input: NoticeInput & { createdBy: string; now: Date },
-): Promise<{ noticeId: string; inboxCount: number }> {
+  input: NoticeInput & { noticeId: string; createdBy: string; now: Date },
+): Promise<{ noticeId: string; inboxCount: number } | null> {
   const [notice] = await db
     .insert(notices)
     .values({
+      id: input.noticeId,
       title: input.title,
       body: input.body,
       audience: input.audience,
       bannerEndsAt: noticeBannerEndsAt(input.now, input.bannerDays),
       createdBy: input.createdBy,
     })
+    .onConflictDoNothing({ target: notices.id })
     .returning({ id: notices.id });
+  if (!notice) return null;
 
   const wantCustomers = input.audience !== 'owner';
   const wantOwners = input.audience !== 'customer';

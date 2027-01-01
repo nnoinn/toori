@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button';
 import { useRefresh } from '@/components/ui/use-refresh';
 import { setAdEnabled } from '@/server/ads/admin';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
+
 // [켜기]·[끄기] (A-110 ②). 광고는 지우지 않고 끈다. 누르면 바로 바꾸고 목록을 새로 읽는다(처리 기록이 남는다)
 export function ToggleAdAction({
   adId,
@@ -31,7 +33,7 @@ export function ToggleAdAction({
         }
         await refresh();
       } catch {
-        setError('바꾸지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }

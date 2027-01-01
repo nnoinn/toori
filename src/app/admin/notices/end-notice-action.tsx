@@ -13,6 +13,8 @@ import {
 import { useRefresh } from '@/components/ui/use-refresh';
 import { endNotice } from '@/server/notices/admin';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
+
 // 공지 목록 한 줄의 [띠 내리기] (A-107). 확인 창에서 한 번 더 묻고, 띠만 지금 내린다(알림함에 들어간 공지는 그대로).
 // 끝나면 창을 닫고 목록을 새로 읽는다
 export function EndNoticeAction({ noticeId, title }: { noticeId: string; title: string }) {
@@ -33,7 +35,7 @@ export function EndNoticeAction({ noticeId, title }: { noticeId: string; title: 
           setError(result.error.message);
         }
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }

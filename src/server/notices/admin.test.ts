@@ -11,6 +11,7 @@ const NOW = new Date('2026-12-01T03:00:00Z');
 
 const state = vi.hoisted(() => ({
   admin: null as unknown,
+  alreadyPosted: false,
   ended: 'ended' as 'ended' | 'already_ended' | 'not_found',
   calls: [] as [string, unknown][],
 }));
@@ -25,7 +26,7 @@ vi.mock('@/server/auth', () => ({ requireAdmin: async () => state.admin }));
 vi.mock('./store', () => ({
   insertNoticeWithInbox: async (db: unknown, input: unknown) => {
     state.calls.push(['insert', { db, input }]);
-    return { noticeId: NOTICE_ID, inboxCount: 1234 };
+    return state.alreadyPosted ? null : { noticeId: NOTICE_ID, inboxCount: 1234 };
   },
   endNoticeBanner: async (db: unknown, input: unknown) => {
     state.calls.push(['end', { db, input }]);
@@ -41,6 +42,7 @@ vi.mock('@/server/admin/action-store', () => ({
 const { createNotice, endNotice } = await import('./admin');
 
 const INPUT = {
+  noticeId: NOTICE_ID,
   title: ' 점검 안내 ',
   body: '12월 6일 새벽에 점검해요',
   audience: 'owner',
@@ -49,6 +51,7 @@ const INPUT = {
 
 beforeEach(() => {
   state.admin = ok({ userId: ADMIN_ID });
+  state.alreadyPosted = false;
   state.ended = 'ended';
   state.calls = [];
 });
@@ -72,6 +75,23 @@ describe('공지 쓰기', () => {
     expect(state.calls).toEqual([]);
   });
 
+  it('화면이 정한 번호가 없거나 모양이 틀리면 새로 고치라고 알리고 저장하지 않는다', async () => {
+    for (const noticeId of [undefined, '', '1234']) {
+      const result = await createNotice({ ...INPUT, noticeId: noticeId as string });
+      expect(result).toMatchObject({ ok: false, error: { code: 'NOTICE_ID_INVALID' } });
+    }
+    expect(state.calls).toEqual([]);
+  });
+
+  it('같은 번호로 이미 올린 공지면 알리기만 하고 처리 기록을 또 남기지 않는다', async () => {
+    state.alreadyPosted = true;
+    expect(await createNotice(INPUT)).toEqual({
+      ok: false,
+      error: { code: 'ALREADY_POSTED', message: '이미 올린 공지예요. 다시 올리지 않았어요' },
+    });
+    expect(state.calls.map(([name]) => name)).toEqual(['insert']);
+  });
+
   it('다듬은 입력과 쓴 운영자·서버 시각으로 저장하고, 같은 트랜잭션에서 처리 기록을 남긴다', async () => {
     expect(await createNotice(INPUT)).toEqual({
       ok: true,
@@ -83,6 +103,7 @@ describe('공지 쓰기', () => {
         {
           db: 'tx',
           input: {
+            noticeId: NOTICE_ID,
             title: '점검 안내',
             body: '12월 6일 새벽에 점검해요',
             audience: 'owner',

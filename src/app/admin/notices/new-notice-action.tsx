@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
+import { useId, useRef, useState, useTransition } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -26,13 +26,17 @@ import {
   NOTICE_TITLE_MAX,
 } from '@/server/policy/notices';
 
+import { type SendTicket, sendTicketFor } from '../notify/send-ticket';
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
+
 const DAY_OPTIONS = Array.from(
   { length: NOTICE_BANNER_DAYS_MAX - NOTICE_BANNER_DAYS_MIN + 1 },
   (_, index) => NOTICE_BANNER_DAYS_MIN + index,
 );
 
 // [새 공지] (A-107). 제목·본문·대상·띠 기간을 받아 쓴다. 쓰면 대상 계정의 알림함에 바로 들어가고 띠가 보여서,
-// 쓴 뒤에는 고칠 수 없다고 창 안에 알린다. 결과(알림함에 넣은 계정 수)는 창 안에 보여 주고 [닫기]를 누를 때 목록을 새로 읽는다
+// 쓴 뒤에는 고칠 수 없다고 창 안에 알린다. 결과(알림함에 넣은 계정 수)는 창 안에 보여 주고 [닫기]를 누를 때 목록을 새로 읽는다.
+// 결과를 받지 못하고 같은 글을 다시 올리면 같은 번호로 불러서 공지가 두 번 가지 않는다. 글을 바꾸면 새 공지다
 export function NewNoticeAction() {
   const refresh = useRefresh();
   const titleId = useId();
@@ -47,21 +51,31 @@ export function NewNoticeAction() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const ticket = useRef<SendTicket | null>(null);
+  // 결과를 받지 못했으면 창을 닫을 때 목록을 새로 읽어서, 올라갔는지 바로 볼 수 있게 한다
+  const unknown = useRef(false);
 
   function submit() {
     setError(null);
+    const notice = { title, body, audience, bannerDays };
+    ticket.current = sendTicketFor(ticket.current, notice);
+    const noticeId = ticket.current.sendId;
     startTransition(async () => {
       try {
-        const result = await createNotice({ title, body, audience, bannerDays });
+        const result = await createNotice({ ...notice, noticeId });
+        unknown.current = false;
         if (result.ok) {
           setDone(
             `공지를 올렸어요. 알림함 ${result.data.inboxCount.toLocaleString('ko-KR')}명에게 들어갔고, 띠는 ${bannerDays}일 동안 보여요.`,
           );
+        } else if (result.error.code === 'ALREADY_POSTED') {
+          setDone(result.error.message);
         } else {
           setError(result.error.message);
         }
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        unknown.current = true;
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }
@@ -71,11 +85,15 @@ export function NewNoticeAction() {
     setOpen(false);
     setError(null);
     if (done) {
+      ticket.current = null;
       setDone(null);
       setTitle('');
       setBody('');
       setAudience('all');
       setBannerDays(NOTICE_BANNER_DAYS_DEFAULT);
+    }
+    if (done || unknown.current) {
+      unknown.current = false;
       void refresh();
     }
   }

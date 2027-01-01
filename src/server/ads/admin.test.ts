@@ -16,6 +16,7 @@ const NOW = new Date('2099-01-01T03:00:00Z');
 const state = vi.hoisted(() => ({
   admin: null as unknown,
   missing: [] as string[],
+  alreadyAdded: false,
   current: null as { imagePath: string; imageSourcePath: string | null } | null,
   enabledResult: 'changed' as 'changed' | 'same' | 'not_found',
   calls: [] as [string, unknown][],
@@ -38,7 +39,7 @@ vi.mock('@/server/storage/signed-upload', async (importOriginal) => ({
 vi.mock('./admin-store', () => ({
   insertAdRow: async (_db: unknown, input: unknown) => {
     state.calls.push(['insert', input]);
-    return AD_ID;
+    return !state.alreadyAdded;
   },
   readAdImages: async () => state.current,
   updateAdRow: async (_db: unknown, input: unknown) => {
@@ -63,6 +64,7 @@ vi.mock('@/server/admin/action-store', () => ({
 const { createAd, createAdImageUploadUrl, setAdEnabled, updateAd } = await import('./admin');
 
 const INPUT = {
+  adId: AD_ID,
   audience: 'owner',
   placement: 'owner_benefit',
   imagePath: NEW_PATH,
@@ -80,6 +82,7 @@ const INPUT = {
 beforeEach(() => {
   state.admin = ok({ userId: ADMIN_ID });
   state.missing = [];
+  state.alreadyAdded = false;
   state.current = { imagePath: SEED_PATH, imageSourcePath: null };
   state.enabledResult = 'changed';
   state.calls = [];
@@ -120,6 +123,7 @@ describe('광고 등록', () => {
       [
         'insert',
         expect.objectContaining({
+          id: AD_ID,
           imagePath: NEW_PATH,
           imageSourcePath: SOURCE_PATH,
           imageCrop: CROP,
@@ -154,6 +158,41 @@ describe('광고 등록', () => {
     expect(state.calls).toEqual([]);
   });
 
+  it('같은 번호로 이미 넣은 광고면 그 번호를 돌려주고 처리 기록을 또 남기지 않는다', async () => {
+    state.alreadyAdded = true;
+    expect(await createAd(INPUT)).toEqual({ ok: true, data: { adId: AD_ID } });
+    expect(state.calls.filter(([name]) => name === 'action')).toEqual([]);
+  });
+
+  it('화면이 정한 번호가 없거나 모양이 틀리면 새로 고치라고 알리고 저장하지 않는다', async () => {
+    for (const adId of [undefined, '', '1234']) {
+      expect(await createAd({ ...INPUT, adId })).toEqual({
+        ok: false,
+        error: {
+          code: 'INVALID_INPUT',
+          message: '화면이 오래됐어요. 새로 고친 뒤 다시 저장해 주세요',
+        },
+      });
+    }
+    expect(state.calls).toEqual([]);
+  });
+
+  it('끝나는 때가 지금이거나 지난 새 광고는 막는다. 지금보다 뒤면 받는다', async () => {
+    const startsAt = '2098-12-01T00:00:00Z';
+    for (const endsAt of ['2098-12-31T00:00:00Z', NOW.toISOString()]) {
+      expect(await createAd({ ...INPUT, startsAt, endsAt }), endsAt).toEqual({
+        ok: false,
+        error: {
+          code: 'INVALID_INPUT',
+          message: '끝나는 때가 이미 지났어요. 지금보다 뒤로 정해 주세요',
+        },
+      });
+    }
+    expect(state.calls).toEqual([]);
+    const soon = new Date(NOW.getTime() + 60_000).toISOString();
+    expect(await createAd({ ...INPUT, startsAt, endsAt: soon })).toMatchObject({ ok: true });
+  });
+
   it('서버가 만든 모양이 아닌 경로는 막고, 보일 그림이나 원래 그림이 버킷에 없으면 INVALID_PATH', async () => {
     const seed = await createAd({ ...INPUT, imagePath: SEED_PATH });
     expect(seed.ok ? null : seed.error.code).toBe('INVALID_INPUT');
@@ -167,6 +206,16 @@ describe('광고 등록', () => {
 });
 
 describe('광고 고치기', () => {
+  it('이미 끝난 광고도 고칠 수 있다(제목이나 링크를 바로잡을 때)', async () => {
+    state.current = { imagePath: NEW_PATH, imageSourcePath: SOURCE_PATH };
+    const ended = {
+      ...INPUT,
+      startsAt: '2098-12-01T00:00:00Z',
+      endsAt: '2098-12-31T00:00:00Z',
+    };
+    expect(await updateAd(ended)).toMatchObject({ ok: true });
+  });
+
   it('그림을 바꾸지 않았으면 원래 경로(시드 그림 포함)를 그대로 두고 버킷을 묻지 않는다', async () => {
     const kept = { imagePath: SEED_PATH, imageSourcePath: null, imageCrop: null };
     expect(await updateAd({ ...INPUT, ...kept, adId: AD_ID })).toEqual({

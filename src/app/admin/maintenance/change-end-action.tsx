@@ -17,6 +17,7 @@ import { changeMaintenanceEnd } from '@/server/maintenance/admin';
 import { MAINTENANCE_MAX_HOURS } from '@/server/policy/maintenance';
 
 import { fromKstInputValue } from '../disputes/format';
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
 
 // [끝 시각 바꾸기] (A-117). 점검이 길어지거나 일찍 끝날 때 쓴다. 안내에 적힌 "다시 여는 시각"도 같이 바뀐다
 export function ChangeEndAction({
@@ -52,7 +53,7 @@ export function ChangeEndAction({
           setError(result.error.message);
         }
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }

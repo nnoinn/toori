@@ -36,6 +36,9 @@ const idSchema = z.uuid();
 /** 광고를 찾을 수 없을 때의 문구 */
 const AD_NOT_FOUND = '광고를 찾을 수 없어요. 목록을 새로 고쳐 주세요';
 
+/** 화면이 새 광고의 번호(adId)를 주지 않았을 때의 문구(배포 전에 열어 둔 화면) */
+const AD_ID_MISSING = '화면이 오래됐어요. 새로 고친 뒤 다시 저장해 주세요';
+
 function adMemo(fields: AdFields): string {
   return `${AD_PLACEMENT_LABELS[fields.placement]}: ${fields.title}`;
 }
@@ -67,7 +70,8 @@ export async function createAdImageUploadUrl(input: FileInput): Promise<Result<S
 }
 
 /**
- * 광고를 등록한다. 값은 checkAdInput 모양(시각은 시간대가 붙은 ISO 문자열).
+ * 광고를 등록한다. 값은 checkAdInput 모양(시각은 시간대가 붙은 ISO 문자열)이고, 끝나는 때는 지금보다 뒤여야 한다.
+ * adId는 화면이 정한 광고 번호다. 같은 번호로 다시 부르면(연결이 끊긴 뒤 다시 누름) 더 넣지 않고 그 번호를 돌려준다.
  * 실패: INVALID_INPUT(무엇이 틀렸는지 문구), INVALID_PATH(서버가 만든 그림 경로가 아니거나 버킷에 없음), 운영자 확인 실패는 그대로
  */
 export async function createAd(input: Record<string, unknown>): Promise<Result<{ adId: string }>> {
@@ -76,20 +80,26 @@ export async function createAd(input: Record<string, unknown>): Promise<Result<{
   const checked = checkAdInput(input, null);
   if (!checked.ok) return fail('INVALID_INPUT', AD_INPUT_MESSAGES[checked.problem]);
   const fields = checked.data;
+  if (fields.endsAt <= (await getRequestNow())) {
+    return fail('INVALID_INPUT', AD_INPUT_MESSAGES.PERIOD_PAST);
+  }
+  const id = idSchema.safeParse(input.adId);
+  if (!id.success) return fail('INVALID_INPUT', AD_ID_MISSING);
+  const adId = id.data;
   const db = getDb();
   if (!(await areNewImagesStored(db, fields, null))) {
     return fail('INVALID_PATH', STORAGE_ERRORS.INVALID_PATH);
   }
-  const adId = await db.transaction(async (tx) => {
-    const id = await insertAdRow(tx, { ...fields, createdBy: auth.data.userId });
+  await db.transaction(async (tx) => {
+    const added = await insertAdRow(tx, { ...fields, id: adId, createdBy: auth.data.userId });
+    if (!added) return;
     await recordAdminAction(tx, {
       adminId: auth.data.userId,
       action: 'ad.create',
       targetType: 'ad',
-      targetId: id,
+      targetId: adId,
       memo: adMemo(fields),
     });
-    return id;
   });
   return ok({ adId });
 }
