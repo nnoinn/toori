@@ -16,6 +16,7 @@ export type SeedAccount =
   | 'customer-b'
   | 'customer-c'
   | 'owner-a'
+  | 'owner-c'
   | 'owner-l'
   | 'designer-jisu'
   | 'noshop-c'
