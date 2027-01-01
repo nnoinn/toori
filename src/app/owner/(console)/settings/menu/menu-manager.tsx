@@ -27,6 +27,7 @@ import { serviceTypeLabel, serviceTypesOf, type ShopCategory } from '@/server/po
 import { fieldA11y, FieldError, FormField, NATIVE_SELECT_CLASS } from '../../../form-field';
 import { ChoiceChips } from '../../choice-chips';
 import { EDITED_BY_OTHER } from '../../edited-by-other';
+import { ListNotice } from '../list-notice';
 import { reorderMenus, saveMenu, setMenuHidden } from './actions';
 import {
   formatPriceInput,
@@ -180,11 +181,7 @@ export function MenuManager({
         </div>
       </div>
 
-      {message ? (
-        <p role="alert" className="text-sm text-destructive">
-          {message}
-        </p>
-      ) : null}
+      <ListNotice tone="error" text={message} />
 
       {someUnassigned ? (
         <p className="rounded-md bg-muted px-4 py-3 text-sm text-muted-foreground">

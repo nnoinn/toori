@@ -122,8 +122,12 @@ test('원장님이 디자이너를 숨기면 메뉴와 판매 전 매물이 같�
     .filter({ has: page.getByRole('heading', { name: /^숨긴 메뉴/ }) })
     .getByRole('listitem')
     .filter({ hasText: MENU });
+  // 목록이 길 때처럼 낮은 창에서 아래쪽 줄을 눌러도, 목록 위에 나오는 막힌 이유가 보인다(DESIGNER-19)
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: 300 });
   await hiddenMenu.getByRole('button', { name: '다시 보이기' }).click();
-  await expect(page.getByText(/^숨긴 디자이너의 메뉴예요/)).toBeVisible();
+  await expect(page.getByText(/^숨긴 디자이너의 메뉴예요/)).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize(size);
   await hiddenMenu.getByRole('button', { name: '수정', exact: true }).click();
   const menuDialog = page.getByRole('dialog', { name: '메뉴 수정' });
   await menuDialog.getByLabel('디자이너', { exact: true }).selectOption({ label: '정하지 않음' });
@@ -137,10 +141,14 @@ test('원장님이 디자이너를 숨기면 메뉴와 판매 전 매물이 같�
 
   // 4. [다시 보이게] → 보이는 목록으로 돌아오고, 메뉴는 메뉴 화면에서 켜라고 안내한다
   await page.goto('/owner/settings/designers');
+  await page.setViewportSize({ width: size.width, height: 300 });
   await page.getByRole('button', { name: `${DESIGNER} 다시 보이게` }).click();
-  await expect(
-    page.getByRole('status').filter({ hasText: `${DESIGNER} 디자이너를 다시 보이게 했어요` }),
-  ).toContainText('메뉴는 메뉴 화면에서 하나씩 켜 주세요');
+  const shown = page
+    .getByRole('status')
+    .filter({ hasText: `${DESIGNER} 디자이너를 다시 보이게 했어요` });
+  await expect(shown).toContainText('메뉴는 메뉴 화면에서 하나씩 켜 주세요');
+  await expect(shown).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize(size);
   await expect(page.getByRole('button', { name: `${DESIGNER} 숨기기` })).toBeVisible();
   await expect(page.getByRole('heading', { name: /숨긴 디자이너/ })).toHaveCount(0);
 });
