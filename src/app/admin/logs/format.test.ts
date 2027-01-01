@@ -172,6 +172,8 @@ describe('이름표와 대상', () => {
     // 운영자가 끊은 샵 연결(S-415, MEMBER-19)
     expect(labelOf(ACTION_LABELS, 'shop_member.disconnect')).toBe('계정 연결 끊기');
     expect(labelOf(TARGET_TYPE_LABELS, 'shop_member')).toBe('연결된 계정');
+    // 원장님 상세의 [등급 바꾸기](A-118, OPS-57)
+    expect(labelOf(ACTION_LABELS, 'shop.fee_grade')).toBe('수수료 등급 바꿈');
     expect(labelOf(ACTION_LABELS, 'shop.new_thing')).toBe('shop.new_thing');
     expect(labelOf(ACTION_LABELS, 'constructor')).toBe('constructor');
   });

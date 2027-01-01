@@ -43,6 +43,19 @@ export const PLATFORM_FEE_RATE_BY_DISCOUNT: Readonly<Record<number, number>> = {
 /** 플랫폼 수수료율 하한(%). 일반 등급에만 쓴다 */
 export const MIN_PLATFORM_FEE_RATE = 6;
 
+/** 일반 등급의 플랫폼 수수료율이 얼마부터 얼마까지인지. 안내 문구에 쓴다. 예: '6~10%' */
+export function standardFeeRangeLabel(): string {
+  const rates = Object.values(PLATFORM_FEE_RATE_BY_DISCOUNT);
+  return `${Math.min(...rates)}~${Math.max(...rates)}%`;
+}
+
+/** 수수료 등급의 이름(X-210). 손님에게는 보이지 않는다 */
+export const FEE_GRADE_LABELS: Readonly<Record<FeeGrade, string>> = {
+  partner: '파트너',
+  standard: '일반',
+  excellent: '우수',
+};
+
 /**
  * 신규 고객 첫 예약(X-209, 11/26)에 더하는 플랫폼 수수료(%p). 일반 등급에만 더한다(수수료를 받지 않는 등급의 0%에는 더하지 않는다).
  * 예: 10% 할인 → 10% + 5%p = 15%. 신규 고객인지는 결제 확정 때 예약에 남긴 표시(reservations.new_customer)로 정한다
@@ -74,6 +87,14 @@ export function getPlatformFeeRate(
   return newCustomer && surcharge ? tableRate + NEW_CUSTOMER_FEE_SURCHARGE : tableRate;
 }
 
+/** at에 런칭했는지(한국 시간 런칭일 0시부터). 런칭일이 비어 있으면 아직이다 */
+export function isFeeLaunched(
+  at: Date,
+  launchDate: string | null = PLATFORM_FEE_LAUNCH_DATE,
+): boolean {
+  return launchDate !== null && kstDateKey(at) >= launchDate;
+}
+
 /**
  * at에 확정되는 예약의 플랫폼 수수료율(%). 런칭 전(런칭일이 비어 있는 동안 포함)에는 등급과 상관없이 0%다.
  * 결제 확정(confirm-store.ts)이 이 값을 예약에 남기고, 정산은 다시 계산하지 않고 남긴 값만 쓴다(X-210).
@@ -86,7 +107,7 @@ export function platformFeeRateAt(
     surcharge,
   }: { launchDate?: string | null; surcharge?: boolean } = {},
 ): number {
-  if (launchDate === null || kstDateKey(input.at) < launchDate) return 0;
+  if (!isFeeLaunched(input.at, launchDate)) return 0;
   return getPlatformFeeRate(input.discountRate, input.grade, {
     newCustomer: input.newCustomer,
     surcharge,
