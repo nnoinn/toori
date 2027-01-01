@@ -1,8 +1,15 @@
 // 운영자 이의제기 화면(A-104, W19 ②)의 이름표와 받은 시각 칸의 값. 화면과 서버, 브라우저 코드 어디서나 가져올 수 있다.
 // 목록의 탭·거르기·정렬·주소는 list-params.ts
 
-import type { DisputeChannel, DisputeOutcome, DisputeStatus, DisputeType } from '@/db/schema';
+import type {
+  DisputeChannel,
+  DisputeOutcome,
+  DisputeStatus,
+  DisputeType,
+  VisitResult,
+} from '@/db/schema';
 import { kstDateKey, formatKstTime } from '@/lib/time';
+import { outcomeBlockReason } from '@/server/disputes/rules';
 
 export const DISPUTE_TYPE_LABELS: Record<DisputeType, string> = {
   no_show: '노쇼 이의',
@@ -36,13 +43,47 @@ export function labelDisputeStatus(status: DisputeStatus, outcome: DisputeOutcom
   return '확인 중';
 }
 
-/** 결론 고르기 칸 하나. ready: 처리 기능이 있어 지금 고를 수 있음, allowed: 이 예약에서 고를 수 있음(노쇼 결론은 노쇼 예약만) */
+/** 결론 고르기 칸 하나. note는 고를 수 없는 이유(옆에 한 줄로 보여 준다). 고를 수 있으면 null */
 export type OutcomeOption = {
   value: DisputeOutcome;
   label: string;
-  ready: boolean;
-  allowed: boolean;
+  note: string | null;
 };
+
+/** 결론 고르기 칸에 보여 줄 차례. '환불 예외'는 무효와 결과가 같아서 뺐다(12/29 nnoinn. 예전 기록의 이름은 남긴다) */
+const OUTCOME_CHOICES = [
+  'no_show_confirmed',
+  'no_show_reversed',
+  'voided',
+  'owner_fault_cancel',
+  'no_change',
+] as const satisfies readonly DisputeOutcome[];
+
+/**
+ * 확인 중인 이의제기에서 보여 줄 결론과 고를 수 있는지.
+ * ownerFaultBlock은 이 예약을 원장님 사정 취소로 바꿀 수 없는 이유(바꿀 수 있으면 null)
+ */
+export function outcomeOptions(
+  reservation: { visitResult: VisitResult | null },
+  ownerFaultBlock: string | null,
+): OutcomeOption[] {
+  return OUTCOME_CHOICES.map((value) => ({
+    value,
+    label: DISPUTE_OUTCOME_LABELS[value],
+    note: outcomeNote(value, reservation, ownerFaultBlock),
+  }));
+}
+
+function outcomeNote(
+  value: DisputeOutcome,
+  reservation: { visitResult: VisitResult | null },
+  ownerFaultBlock: string | null,
+): string | null {
+  // 무효는 예약 상세의 [예약 무효]로 처리하면 이 이의제기의 결론도 무효로 기록된다(A-108, 11/22)
+  if (value === 'voided') return '예약 상세의 [예약 무효]로 처리하면 저절로 기록돼요';
+  if (value === 'owner_fault_cancel') return ownerFaultBlock;
+  return outcomeBlockReason(value, reservation) === 'OUTCOME_NOT_ALLOWED' ? '노쇼 예약만' : null;
+}
 
 /** 카카오톡 채널에서 받은 시각 칸(<input type="datetime-local">, 한국 시간)의 값. 예: "2026-11-13T14:05" */
 export function toKstInputValue(date: Date): string {

@@ -186,7 +186,7 @@ describe('outcomeBlockReason (#350 nnoinn 리뷰)', () => {
   const noShow = { visitResult: 'no_show' as const };
   const visited = { visitResult: 'visited' as const };
 
-  it('돈이 오가는 결론(환불 예외·무효·원장님 귀책 취소로 바꿈)은 처리 기능이 생길 때까지 OUTCOME_NOT_READY', () => {
+  it('돈이 오가는 결론(환불 예외·무효·원장님 사정 취소로 바꿈)은 환불을 거쳐야 해서 OUTCOME_NOT_READY', () => {
     expect([...READY_DISPUTE_OUTCOMES].sort()).toEqual(
       ['no_change', 'no_show_confirmed', 'no_show_reversed'].sort(),
     );

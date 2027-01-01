@@ -9,6 +9,7 @@ import {
   DISPUTE_OUTCOME_LABELS,
   fromKstInputValue,
   labelDisputeStatus,
+  outcomeOptions,
   toKstInputValue,
 } from './format';
 
@@ -32,6 +33,34 @@ describe('상태 이름', () => {
       app: '앱에서 손님이 직접 접수',
       kakao: '카카오톡 채널로 받아 운영자가 등록',
     });
+  });
+});
+
+describe('결론 고르기 칸', () => {
+  const notes = (...input: Parameters<typeof outcomeOptions>) =>
+    Object.fromEntries(outcomeOptions(...input).map(({ value, note }) => [value, note]));
+  const VOIDED = '예약 상세의 [예약 무효]로 처리하면 저절로 기록돼요';
+
+  it('노쇼 예약은 무효만 빼고 모두 고를 수 있다. 환불 예외는 보이지 않는다(12/29 nnoinn)', () => {
+    expect(outcomeOptions({ visitResult: 'no_show' }, null)).toEqual([
+      { value: 'no_show_confirmed', label: '노쇼 확정', note: null },
+      { value: 'no_show_reversed', label: '노쇼 취소(방문으로 바꿈)', note: null },
+      { value: 'voided', label: '무효', note: VOIDED },
+      { value: 'owner_fault_cancel', label: '원장님 사정 취소로 바꿈', note: null },
+      { value: 'no_change', label: '바꿀 것 없음', note: null },
+    ]);
+  });
+
+  it('노쇼가 아니면 노쇼 결론을, 바꿀 수 없는 예약이면 원장님 사정 취소를 이유와 함께 막는다', () => {
+    for (const visitResult of ['visited', null] as const) {
+      expect(notes({ visitResult }, '손님이 취소한 예약'), String(visitResult)).toEqual({
+        no_show_confirmed: '노쇼 예약만',
+        no_show_reversed: '노쇼 예약만',
+        voided: VOIDED,
+        owner_fault_cancel: '손님이 취소한 예약',
+        no_change: null,
+      });
+    }
   });
 });
 
