@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { formatWon } from '@/lib/format';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
 import { getOptionRefundRequest } from '@/server/refunds/option-refund-request';
 import type { VisitResult } from '@/server/visits/types';
@@ -118,7 +119,10 @@ function VisitConfirmContent({
   // 손님이 옵션을 고른 예약이면 답을 기다리는 옵션 환불 신청이 있을 수 있어서 창을 열 때 읽는다
   const hasOptions = target.options.length > 0;
   const [request, setRequest] = useState<
-    { state: 'loading' } | { state: 'failed' } | { state: 'ready'; requestedIds: string[] }
+    | { state: 'loading' }
+    /** maintenance: 전체 점검이라 읽지 못했으면 그 문구 */
+    | { state: 'failed'; maintenance: string | null }
+    | { state: 'ready'; requestedIds: string[] }
   >(hasOptions ? { state: 'loading' } : { state: 'ready', requestedIds: [] });
   const [rejectReason, setRejectReason] = useState('');
   const action = VISIT_ACTIONS[target.result];
@@ -145,15 +149,15 @@ function VisitConfirmContent({
       .then((read) => {
         if (!current) return;
         if (!read.ok) {
-          setRequest({ state: 'failed' });
+          setRequest({ state: 'failed', maintenance: null });
           return;
         }
         const ids = pendingRequestOptionIds(read.data, target.options);
         if (target.result === 'visited') setSkipped(ids);
         setRequest({ state: 'ready', requestedIds: ids });
       })
-      .catch(() => {
-        if (current) setRequest({ state: 'failed' });
+      .catch((caught) => {
+        if (current) setRequest({ state: 'failed', maintenance: maintenanceMessageOf(caught) });
       });
     return () => {
       current = false;
@@ -180,8 +184,8 @@ function VisitConfirmContent({
           : OWNER_OPTION_REFUND_TEXTS.requestChanged,
       );
       return true;
-    } catch {
-      setMessage(OWNER_OPTION_REFUND_TEXTS.recheckFailed);
+    } catch (caught) {
+      setMessage(maintenanceMessageOf(caught) ?? OWNER_OPTION_REFUND_TEXTS.recheckFailed);
       return true;
     }
   }
@@ -205,9 +209,9 @@ function VisitConfirmContent({
         // 다시 읽은 바로 뒤에 신청이 오면 서버가 거절 사유를 달라고 한다. 적을 칸이 보이게 새 신청을 읽는다
         if (recorded.error.code === 'REASON_REQUIRED' && (await stoppedByNewRequest())) return;
         setMessage(recorded.error.message);
-      } catch {
+      } catch (caught) {
         // 연결이 끊겨 처리됐는지 모른다. 이미 처리됐으면 다시 누를 때 서버가 두 번 처리하지 않고 알려 준다
-        setMessage(VISIT_UNKNOWN_TEXT);
+        setMessage(maintenanceMessageOf(caught) ?? VISIT_UNKNOWN_TEXT);
       }
     });
   }
@@ -276,7 +280,7 @@ function VisitConfirmContent({
       ) : null}
       {request.state === 'failed' ? (
         <p role="alert" className="text-sm text-destructive">
-          {OWNER_OPTION_REFUND_TEXTS.loadFailed}
+          {request.maintenance ?? OWNER_OPTION_REFUND_TEXTS.loadFailed}
         </p>
       ) : null}
       <p>

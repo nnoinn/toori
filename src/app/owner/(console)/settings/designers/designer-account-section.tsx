@@ -20,6 +20,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useRefresh } from '@/components/ui/use-refresh';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { formatKst } from '@/lib/time';
 import type { DesignerHideCounts } from '@/server/designers/hide';
 import type { ShopMembersView } from '@/server/members/invite-store';
@@ -100,8 +101,11 @@ export function DesignerAccountSection({
       try {
         const result = await cancelShopInvite(shopId, inviteId);
         if (!result.ok) setError(result.error.message);
-      } catch {
-        setError(RESULT_UNKNOWN_MESSAGE);
+      } catch (caught) {
+        // 전체 점검이면 점검 문구만 보여 준다. 새로 읽으면 화면이 점검 안내로 바뀐다(A-117)
+        const maintenance = maintenanceMessageOf(caught);
+        setError(maintenance ?? RESULT_UNKNOWN_MESSAGE);
+        if (maintenance) return;
         setLost({ change: { kind: 'cancel', inviteId }, doneNotice: null });
       }
       await refresh();
@@ -116,8 +120,10 @@ export function DesignerAccountSection({
         const result = await setMemberManager(shopId, member.memberId, isManager);
         if (result.ok) setNotice(changed);
         else setError(result.error.message);
-      } catch {
-        setError(RESULT_UNKNOWN_MESSAGE);
+      } catch (caught) {
+        const maintenance = maintenanceMessageOf(caught);
+        setError(maintenance ?? RESULT_UNKNOWN_MESSAGE);
+        if (maintenance) return;
         setLost({
           change: { kind: 'manager', memberId: member.memberId, isManager },
           doneNotice: changed,
@@ -427,8 +433,8 @@ function InviteDialog({
         setCreated({ url: result.data.url, expiresAt: result.data.expiresAt });
         if (await copied) setNotice(T.copied);
         onCreated();
-      } catch {
-        setError(T.createFailed);
+      } catch (caught) {
+        setError(maintenanceMessageOf(caught) ?? T.createFailed);
       }
     });
   }

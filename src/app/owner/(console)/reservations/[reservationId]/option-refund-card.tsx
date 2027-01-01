@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { formatWon } from '@/lib/format';
+import { maintenanceMessageOf } from '@/lib/maintenance-message';
 import { OPTION_REFUND_REJECT_REASON_LIMIT } from '@/server/policy/refund';
 import type { OwnerOptionRefundRequestView } from '@/server/refunds/option-refund-request-types';
 
@@ -159,7 +160,7 @@ function AnswerForm({
         if (!answered.ok) setMessage(answered.error.message);
       } catch (caught) {
         unstable_rethrow(caught);
-        setMessage(ANSWER_FAILED);
+        setMessage(maintenanceMessageOf(caught) ?? ANSWER_FAILED);
       }
     });
   }
