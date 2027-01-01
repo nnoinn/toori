@@ -6,6 +6,7 @@
 // key로 새로 시작하면 "저장했어요" 문구까지 사라져서 이 방법을 쓴다.
 
 import { useRef, useState, useTransition } from 'react';
+import Link from 'next/link';
 import { cn } from 'cn';
 import { ExternalLink, FileUp } from 'lucide-react';
 
@@ -31,7 +32,7 @@ import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
 import { businessSaved } from '../lost-save';
 import { type BusinessFieldErrors, saveBusinessInfo } from './actions';
 import type { BusinessInfo } from './business-info-store';
-import { type SaveStatus, saveErrorStatus, toSaveInput } from './save-status';
+import { type SaveStatus, saveErrorStatus, stateChangedStatus, toSaveInput } from './save-status';
 
 type Field = keyof BusinessInput;
 
@@ -160,6 +161,13 @@ function BusinessInfoEditor({
         setStatus({ kind: 'saved', text: savedText });
         return;
       }
+      const changed = stateChangedStatus(result.error);
+      if (changed) {
+        // 다른 창에서 다시 신청했거나 그사이 승인됐다. 화면을 새로 읽어 지금 상태와 저장된 값을 보여준다
+        setStatus(changed);
+        await refresh();
+        return;
+      }
       setErrors(result.error.fieldErrors ?? {});
       const notMasked = result.error.code === DOC_NOT_MASKED_CODE;
       setDocNotMasked(notMasked);
@@ -190,9 +198,17 @@ function BusinessInfoEditor({
           className="flex flex-col gap-1 rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm"
         >
           <p className="font-semibold text-destructive">입점 신청이 반려됐어요</p>
-          <p>사유: {initial.rejectionReason ?? '-'}</p>
+          <p className="whitespace-pre-line">사유: {initial.rejectionReason ?? '-'}</p>
           <p className="text-muted-foreground">
             사유에 맞게 고친 뒤 [고쳐서 다시 신청하기]를 누르면 다시 승인 대기로 바뀌어요.
+          </p>
+          {/* 업종·주소 때문에 반려되면 이 화면에는 고칠 칸이 없다 */}
+          <p className="text-muted-foreground">
+            업종·주소·전화번호는{' '}
+            <Link href="/owner/settings/shop" className="font-medium text-foreground underline">
+              샵 정보
+            </Link>
+            에서 고친 뒤 여기로 돌아와 다시 신청해 주세요.
           </p>
         </div>
       ) : (

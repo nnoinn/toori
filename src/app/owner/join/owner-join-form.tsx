@@ -12,6 +12,7 @@ import { unstable_rethrow, useRouter } from 'next/navigation';
 
 import { BackButton } from '@/components/ui/back-button';
 import { Button } from '@/components/ui/button';
+import { useRefresh } from '@/components/ui/use-refresh';
 import type { GeocodeCandidate } from '@/features/map/geocode';
 import { SITE_NAME } from '@/lib/site';
 import { createOwnerAccount, type CreateOwnerAccountInput } from '@/server/auth/owner-account';
@@ -40,8 +41,6 @@ import {
   ShopSection,
 } from './owner-join-sections';
 
-const JOIN_FAILED_MESSAGE = '입점 신청을 하지 못했어요. 잠시 후 다시 시도해 주세요.';
-
 export function OwnerJoinForm({
   today,
   profile = null,
@@ -51,6 +50,7 @@ export function OwnerJoinForm({
   profile?: { name: string; phone: string } | null;
 }) {
   const router = useRouter();
+  const refresh = useRefresh();
   const [form, setForm] = useState<OwnerJoinFormValues>(() => ownerJoinStart(profile));
   const [errors, setErrors] = useState<OwnerJoinFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -144,8 +144,10 @@ export function OwnerJoinForm({
         // 화면 이동(redirect 등) 신호는 Next.js가 처리하도록 다시 던진다
         unstable_rethrow(caught);
         setConfirming(null);
-        clearJoinPending();
-        setFormError(JOIN_FAILED_MESSAGE);
+        // 답만 끊기고 신청은 됐을 수 있어서, 못 했다고 하지 않고 화면을 새로 읽는다. 신청됐으면 page.tsx가 /owner로
+        // 보내고 안내 상자가 뜬다(그래서 표시를 지우지 않는다). 안 됐으면 적은 값 그대로라 다시 누르면 된다
+        setFormError(RESULT_UNKNOWN_MESSAGE);
+        await refresh();
       }
     });
   }

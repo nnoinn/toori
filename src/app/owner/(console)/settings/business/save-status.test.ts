@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { saveErrorStatus, toSaveInput } from './save-status';
+import {
+  ALREADY_RESUBMITTED_MESSAGE,
+  saveErrorStatus,
+  stateChangedStatus,
+  toSaveInput,
+} from './save-status';
 
 const NOT_MASKED = '[홈택스]에서 [사업자등록증]을 다시 발급해서 올려 주세요.';
 
@@ -26,6 +31,27 @@ describe('saveErrorStatus', () => {
       text: '국세청 확인에 실패했어요',
       srOnly: false,
     });
+  });
+});
+
+describe('stateChangedStatus: 이 창을 연 사이 입점 상태가 먼저 바뀌어 막힌 저장 (OWNER-12)', () => {
+  it('이미 다시 신청했으면 방금 고친 내용은 저장하지 않았다고 알린다', () => {
+    expect(stateChangedStatus({ code: 'INVALID_STATUS', message: '지금은 못 해요' })).toEqual({
+      kind: 'error',
+      text: ALREADY_RESUBMITTED_MESSAGE,
+    });
+    expect(ALREADY_RESUBMITTED_MESSAGE).toContain('방금 고친 내용은 저장하지 않았어요');
+  });
+
+  it('그사이 승인됐으면 서버가 준 문구를 그대로 보여 준다', () => {
+    expect(
+      stateChangedStatus({ code: 'BUSINESS_INFO_LOCKED', message: '승인 뒤에는 못 고쳐요' }),
+    ).toEqual({ kind: 'error', text: '승인 뒤에는 못 고쳐요' });
+  });
+
+  it('다른 실패(입력 확인, 국세청 확인)는 상태가 바뀐 것이 아니다', () => {
+    expect(stateChangedStatus({ code: 'INVALID_INPUT', message: '다시 확인' })).toBeNull();
+    expect(stateChangedStatus({ code: 'NTS_MISMATCH', message: '다시 확인' })).toBeNull();
   });
 });
 

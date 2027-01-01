@@ -75,6 +75,7 @@ export const FILES = [
   'src/app/owner/restore/restore-rules.ts',
   'src/app/owner/(console)/settings/reorder.ts',
   'src/app/owner/(console)/settings/lost-save.ts',
+  'src/app/owner/(console)/settings/business/save-status.ts',
   'src/app/owner/(console)/slots/publish-pause-notice.ts',
   'src/app/owner/(console)/notifications/owner-notifications.ts',
   // 11/29: 사진으로 메뉴 등록(S-109) 초안 규칙(범위 가격·소요 시간·이미 있는 메뉴·한도)
