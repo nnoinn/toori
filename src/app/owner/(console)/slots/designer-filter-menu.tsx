@@ -54,8 +54,13 @@ export function DesignerFilter({
             <ChevronDown className="size-4" aria-hidden />
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="w-60 p-2">
-          <fieldset className="flex flex-col">
+        {/* 디자이너가 많으면 목록이 화면보다 길어져 '전체'가 화면 밖으로 나간다. 화면에 남은 높이까지만 펴고 안에서 스크롤한다 */}
+        <PopoverContent
+          collisionPadding={8}
+          className="max-h-(--radix-popover-content-available-height) w-60 overflow-y-auto p-2"
+        >
+          {/* fieldset은 내용만큼 넓어져서, min-w-0이 없으면 긴 이름이 줄지 않고 칸 밖으로 나간다 */}
+          <fieldset className="flex min-w-0 flex-col">
             <legend className="sr-only">디자이너 고르기</legend>
             <label className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted has-disabled:hover:bg-transparent">
               <input
@@ -78,7 +83,7 @@ export function DesignerFilter({
                   checked={isDesignerChecked(picked, name)}
                   disabled={isLocked(name)}
                   onChange={() => onChange(toggleDesigner(names, picked, name, keepOne))}
-                  className="size-4 accent-primary"
+                  className="size-4 shrink-0 accent-primary"
                 />
                 <span className="truncate">{name}</span>
               </label>

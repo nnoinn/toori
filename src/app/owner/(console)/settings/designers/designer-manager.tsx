@@ -34,6 +34,7 @@ import { createShopImageUploadUrl } from '@/server/storage/upload';
 
 import { fieldA11y, FormField } from '../../../form-field';
 import { RESULT_UNKNOWN_MESSAGE } from '../../../result-unknown';
+import { ListNotice } from '../list-notice';
 import type { MenuItem } from '../menu/menu-store';
 import { reorderDesigners, saveDesigner, showDesigner } from './actions';
 import { ADD_FLOW_TEXTS, canMakeOwnerProfile, ownerProfileInput } from './add-flow';
@@ -217,16 +218,8 @@ export function DesignerManager({
         </Button>
       </div>
 
-      {message ? (
-        <p role="alert" className="text-sm text-destructive">
-          {message}
-        </p>
-      ) : null}
-      {notice ? (
-        <p role="status" className="text-sm font-medium text-primary">
-          {notice}
-        </p>
-      ) : null}
+      <ListNotice tone="error" text={message} />
+      <ListNotice tone="done" text={notice} />
 
       {visible.length === 0 ? (
         <Card>

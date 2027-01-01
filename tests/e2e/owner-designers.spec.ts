@@ -311,10 +311,18 @@ test('디자이너를 더해도 정하지 않음 메뉴는 정가와 디자이�
     .getByRole('button', { name: /커트/ });
   await expect(cuts).toHaveCount(1);
   await expect(cuts).toContainText(`${SUJIN} · 정가 33,000원`);
+  // 디자이너가 많아 목록이 화면보다 길 때처럼, 낮은 창에서도 목록이 화면 안에 다 들어온다(DESIGNER-19)
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: 180 });
   await page.getByRole('button', { name: /^디자이너 고르기, 지금/ }).click();
+  const picker = page
+    .locator('[data-slot=popover-content]')
+    .filter({ has: page.getByRole('group', { name: '디자이너 고르기' }) });
+  await expect(picker).toBeInViewport({ ratio: 1 });
   await page.getByRole('checkbox', { name: '전체' }).check();
   await page.keyboard.press('Escape');
   await expect(cuts).toHaveCount(2);
+  await page.setViewportSize(size);
 
   // 3. 정하지 않음 커트를 고른 채 이 디자이너만 보면, 숨은 서비스가 그대로 올라간다고 알려 준다
   await cuts.filter({ hasNotText: SUJIN }).click();
