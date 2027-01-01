@@ -96,7 +96,9 @@ describeDb('수수료 등급 알림 받을 원장님 (실제 DB)', () => {
         .set({ withdrawnAt: NOW })
         .where(eq(owners.userId, withdrawnOwner.ownerUserId));
 
-      const rows = (await readPartnerNotices(tx, null)).filter((row) => mine.has(row.gradeId));
+      const rows = (await readPartnerNotices(tx, null))
+        .filter((row) => mine.has(row.gradeId))
+        .map((row) => ({ gradeId: row.gradeId, userId: row.userId }));
       expect(rows).toEqual([{ gradeId, userId: partner.ownerUserId }]);
     });
   });
