@@ -57,6 +57,13 @@ describe('방문·노쇼 칸', () => {
     }
   });
 
+  it('방문 결과 없이 이용 완료로 남은 예전 예약은 다시 처리하지 않는다', () => {
+    expect(visitPanel({ ...base, status: 'completed' }, RECORDED)).toEqual({
+      kind: 'cancelled',
+      before: null,
+    });
+  });
+
   it('방문 완료는 처리 시각과 자동 처리인지를 보여 준다(#829)', () => {
     const visited = {
       ...base,
