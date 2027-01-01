@@ -3,7 +3,7 @@
 // 메뉴 목록·추가·수정·숨김·순서 바꾸기 (O3, S-106). 저장 전에 화면에서 한 번 검사하고, 서버 함수가 다시 검사한다.
 // 순서는 줄 왼쪽 손잡이를 끌어서 바꾼다(#358 2번, 공통 UI SortableList). 놓으면 바로 저장한다.
 
-import { useOptimistic, useState, useTransition } from 'react';
+import { useEffect, useOptimistic, useRef, useState, useTransition } from 'react';
 import { Camera, Plus } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
@@ -24,6 +24,7 @@ import { useRefresh } from '@/components/ui/use-refresh';
 import { formatDuration, formatWon } from '@/lib/format';
 import { serviceTypeLabel, serviceTypesOf, type ShopCategory } from '@/server/policy';
 
+import { focusFirstError } from '../../../focus-first-error';
 import { fieldA11y, FieldError, FormField, NATIVE_SELECT_CLASS } from '../../../form-field';
 import { ChoiceChips } from '../../choice-chips';
 import { EDITED_BY_OTHER } from '../../edited-by-other';
@@ -349,6 +350,9 @@ export function MenuDialog({
   const [followsName, setFollowsName] = useState(() => typeFollowsName(category, initial));
   const [choosingType, setChoosingType] = useState(false);
   const [errors, setErrors] = useState<MenuFieldErrors>({});
+  const formRef = useRef<HTMLFormElement>(null);
+  // 저장이 막힐 때마다 처음 틀린 칸으로 옮긴다. 옵션이 많으면 [저장]을 누른 자리에서 위쪽 칸의 오류가 보이지 않는다(MENU-15)
+  useEffect(() => focusFirstError(formRef.current), [errors]);
   const [formError, setFormError] = useState<string | null>(null);
   // 다른 사람이 먼저 바꿔서 막힌 채인지. [취소] 자리에 [새로 보기]를 두고, 창을 닫으면 목록을 새로 읽는다
   const [stale, setStale] = useState(false);
@@ -414,6 +418,7 @@ export function MenuDialog({
           </DialogDescription>
         </DialogHeader>
         <form
+          ref={formRef}
           className="flex flex-col gap-4 overflow-y-auto"
           noValidate
           onSubmit={(event) => {
