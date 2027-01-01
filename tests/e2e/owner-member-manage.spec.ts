@@ -12,7 +12,8 @@ import { ownerShopId, signInAs, withDb } from './support/seed';
 // 샵 연결은 직접 지울 수 없어서(S-415) 그 원장님 쪽 계정을 지울 때 같이 지워진다. 샵 작업 기록은 지울 수 없어서 남긴다
 const OWNER = 'owner-l';
 const OWNER_EMAIL = 'owner-l@seed.test';
-const MEMBER_LOGIN_EMAIL = 'customer-d@seed.test';
+const MEMBER_LOGIN = 'customer-d';
+const MEMBER_LOGIN_EMAIL = `${MEMBER_LOGIN}@seed.test`;
 // 연결된 계정 이름. 지울 때 이 이름의 원장님 쪽 계정만 지운다(시드 데이터를 건드리지 않게)
 const NAME = 'E2E 연결 하늘';
 const DESIGNER = 'E2E 내보내기 하늘';
@@ -206,13 +207,21 @@ test('원장님이 디자이너 계정에 매니저를 주고 빼면 역할이 �
     .toEqual([expect.stringContaining('연결이 끝났어요')]);
 });
 
-test('디자이너가 없는 매니저는 스위치가 켜진 채 잠겨 있고, 내보내기 창에 숨기기 칸 없이 내보낸다', async ({
+test('디자이너가 없는 매니저는 스위치가 켜진 채 잠겨 있고, 내보내기 창에 숨기기 칸 없이 내보내면 그 매니저가 열어 둔 화면도 닫힌다', async ({
   page,
   context,
+  browser,
   baseURL,
 }) => {
   const memberId = await connectMember({ designer: false });
   await signInAs(context, OWNER, baseURL!);
+
+  // 매니저는 다른 기기에서 예약 현황을 열어 두었다. 손님 이름이 보이는 화면이다
+  const memberContext = await browser.newContext({ baseURL });
+  await signInAs(memberContext, MEMBER_LOGIN, baseURL!, { mode: 'owner' });
+  const memberPage = await memberContext.newPage();
+  await memberPage.goto('/owner/schedule');
+  await expect(memberPage.getByRole('heading', { name: '예약 현황' })).toBeVisible();
 
   await page.goto('/owner/settings/designers');
   const row = memberRow(page);
@@ -238,4 +247,17 @@ test('디자이너가 없는 매니저는 스위치가 켜진 채 잠겨 있고,
       select end_reason as "endReason" from shop_members where id = ${memberId}`,
   );
   expect(member.endReason).toBe('removed');
+
+  // 그 화면은 아무것도 누르지 않아도 다음에 새 알림을 물을 때 샵이 없는 화면으로 간다(MEMBER-28).
+  // 1분을 기다리지 않게, 다른 탭에 갔다가 돌아온 것처럼 해서 바로 묻게 한다
+  for (const state of ['hidden', 'visible']) {
+    await memberPage.evaluate((value) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  }
+  await expect(memberPage).toHaveURL(/\/owner\/start$/);
+  await expect(memberPage.getByRole('heading', { name: '연결된 샵이 없어요' })).toBeVisible();
+  await expect(memberPage.getByRole('heading', { name: '예약 현황' })).toHaveCount(0);
+  await memberContext.close();
 });

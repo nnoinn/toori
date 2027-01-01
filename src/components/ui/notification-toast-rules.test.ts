@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { type MyNotification, PUSH_TOAST_MESSAGE } from '@/server/notifications/inbox-types';
 
 import {
+  leaveHref,
   parseSeen,
   pickToastItems,
   pushToastAction,
@@ -28,6 +29,22 @@ function item(id: string, secondsAgo: number, readAt: string | null = null): MyN
     readAt,
   };
 }
+
+describe('leaveHref: 새 알림을 묻다가 막혔을 때 (MEMBER-28)', () => {
+  it('샵 연결이 끝났으면 열어 둔 화면을 떠나 샵이 없는 화면으로 간다', () => {
+    expect(leaveHref('NO_SHOP', '/owner/start')).toBe('/owner/start');
+  });
+
+  it('로그인이 풀렸거나 계정 모드가 다르거나 서버가 바쁘면 화면을 그대로 둔다', () => {
+    for (const code of ['UNAUTHENTICATED', 'WRONG_MODE', 'NO_OWNER_ACCOUNT', 'LOGIN_UNCHECKED']) {
+      expect(leaveHref(code, '/owner/start')).toBeNull();
+    }
+  });
+
+  it('갈 곳을 정하지 않은 화면 틀(고객)에서는 아무 데도 가지 않는다', () => {
+    expect(leaveHref('NO_SHOP', undefined)).toBeNull();
+  });
+});
 
 describe('화면 안내 규칙', () => {
   it('처음 보는 안 읽은 알림 중 서버 시각 기준 2분 안에 생긴 것만 최신 순으로 띄운다', () => {
