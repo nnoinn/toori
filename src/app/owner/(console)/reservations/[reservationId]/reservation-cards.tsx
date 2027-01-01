@@ -130,7 +130,8 @@ export function BookerCard({ reservation }: { reservation: OwnerReservation }) {
         <CardTitle>예약자</CardTitle>
       </CardHeader>
       <CardContent>
-        <dl className="grid grid-cols-[6rem_1fr] gap-y-2 text-sm">
+        {/* minmax(0,1fr): 띄어쓰기 없는 긴 이름이 들어도 칸 안에서 줄이 바뀐다(SHOW-59, 원-32) */}
+        <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-y-2 text-sm">
           <dt className="text-muted-foreground">이름</dt>
           <dd className="font-medium">
             {name ?? <span className="text-muted-foreground">없음</span>}
@@ -217,7 +218,7 @@ function ChosenOptions({ lines }: { lines: ChosenOptionLine[] }) {
       <ul className="flex flex-col gap-1" aria-label={OPTION_TEXTS.heading}>
         {lines.map((line) => (
           <li key={line.id} className="flex items-baseline justify-between gap-3">
-            <span className={cn(line.skipped && 'text-muted-foreground line-through')}>
+            <span className={cn('min-w-0', line.skipped && 'text-muted-foreground line-through')}>
               {line.name}
             </span>
             <span className="flex shrink-0 items-baseline gap-2 tabular-nums">
@@ -244,7 +245,7 @@ export function HistoryCard({ reservation }: { reservation: OwnerReservation }) 
         <CardTitle>기록</CardTitle>
       </CardHeader>
       <CardContent>
-        <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
+        <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-y-2 text-sm">
           <dt className="text-muted-foreground">예약 확정</dt>
           <dd>{formatKst(reservation.createdAt)}</dd>
           {reservation.visitRecordedAt ? (
