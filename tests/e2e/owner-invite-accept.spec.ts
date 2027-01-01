@@ -192,11 +192,12 @@ test('원장님 쪽 계정이 없는 사람이 이름·번호·동의를 넣고 
     )
     .toBe(`${NAME}님이 들어왔어요`);
 
-  // 6. 같은 링크를 다시 열면 쓸 수 없다고 안내한다
+  // 6. 같은 링크를 다시 열면(카카오톡에 남은 링크) 새 링크를 받으라고 하지 않고, 들어와 있으니 원장님 화면으로 가게 한다(MEMBER-27)
   await page.goto(ownerInvitePath(invite.token));
-  await expect(
-    page.getByText('이 링크는 쓸 수 없어요. 원장님께 새 링크를 받아 주세요'),
-  ).toBeVisible();
+  await expect(page.getByText('지금 계정은 이미 샵에 들어와 있어요')).toBeVisible();
+  await expect(page.getByText(/새 링크를 받아 주세요/)).toHaveCount(0);
+  await page.getByRole('link', { name: '원장님 화면으로' }).click();
+  await expect(page).toHaveURL(/\/owner$/);
 });
 
 test('고객으로 로그인해 있으면 원장님 쪽으로 로그인하라고 안내하고, 로그아웃 뒤 이 초대로 돌아오는 원장님 쪽 로그인 화면으로 보낸다', async ({
@@ -206,6 +207,12 @@ test('고객으로 로그인해 있으면 원장님 쪽으로 로그인하라고
 }) => {
   const invite = await makeInvite();
   await signInAs(context, GUEST, baseURL!);
+
+  // 쓸 수 없는 링크(없는 링크와 같은 안내)는 샵에 들어와 있지 않으면 새 링크를 받으라고 안내한다
+  await page.goto(ownerInvitePath(randomBytes(32).toString('base64url')));
+  await expect(
+    page.getByText('이 링크는 쓸 수 없어요. 원장님께 새 링크를 받아 주세요'),
+  ).toBeVisible();
 
   const path = ownerInvitePath(invite.token);
   await page.goto(path);

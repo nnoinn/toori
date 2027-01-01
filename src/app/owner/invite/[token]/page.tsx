@@ -7,12 +7,13 @@ import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { LoadingCards } from '@/components/ui/state';
 import { formatKst } from '@/lib/time';
-import { loginPath, ownerInvitePath } from '@/server/auth/paths';
+import { getCheckedAccount } from '@/server/auth';
+import { DEFAULT_NEXT, loginPath, ownerInvitePath } from '@/server/auth/paths';
 import { readShopInvite } from '@/server/members';
 
 import { afterAcceptPath } from '../../(console)/account/profile/profile-rules';
 import { InviteAccept } from '../invite-accept';
-import { INVITE_TEXT, inviteRoleLabel } from '../invite-texts';
+import { closedLinkView, INVITE_JOINED_TEXT, INVITE_TEXT, inviteRoleLabel } from '../invite-texts';
 
 export const metadata: Metadata = { title: '샵 초대' };
 
@@ -33,7 +34,13 @@ async function InviteContent({ params }: { params: Params }) {
   const { token } = await params;
   const invite = await readShopInvite(token);
   // 기한이 지났거나, 썼거나, 취소됐거나, 없는 링크(이유는 나누지 않는다)
-  if (!invite.ok) return <InviteClosed message={invite.error.message} />;
+  if (!invite.ok) {
+    return closedLinkView(await getCheckedAccount()) === 'joined' ? (
+      <InviteJoined />
+    ) : (
+      <InviteClosed message={invite.error.message} />
+    );
+  }
   const { viewer } = invite.data;
   // proxy가 먼저 보내지만, 그사이 로그인이 풀렸으면 여기서 한 번 더 보낸다
   if (viewer.state === 'login_required') redirect(loginPath('owner', ownerInvitePath(token)));
@@ -47,6 +54,24 @@ async function InviteContent({ params }: { params: Params }) {
       expiresLabel={`${formatKst(invite.data.expiresAt)}까지`}
       viewer={viewer}
     />
+  );
+}
+
+/** 쓸 수 없는 링크지만 이미 샵에 들어와 있는 계정: 새 링크 대신 원장님 화면으로 보낸다(MEMBER-27) */
+function InviteJoined() {
+  return (
+    <Card>
+      <CardContent className="flex flex-col items-start gap-4">
+        <h1 className="text-xl font-bold">{INVITE_TEXT.pageTitle}</h1>
+        <div className="flex flex-col gap-1">
+          <p className="font-medium">{INVITE_JOINED_TEXT.title}</p>
+          <p className="text-sm text-muted-foreground">{INVITE_JOINED_TEXT.body}</p>
+        </div>
+        <Link href={DEFAULT_NEXT.owner} className={buttonVariants({ size: 'lg' })}>
+          {INVITE_TEXT.toOwner}
+        </Link>
+      </CardContent>
+    </Card>
   );
 }
 
