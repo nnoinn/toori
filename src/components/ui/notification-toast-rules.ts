@@ -92,3 +92,12 @@ export function toastedPush(
   if (id === null) return input.fresh.length > 0;
   return input.toasted.has(id) || input.fresh.some((item) => item.id === id);
 }
+
+/**
+ * 새 알림을 묻다가 막혔을 때 이 탭이 옮겨 갈 주소. 그대로 두면 null.
+ * 내보내졌거나 나간 디자이너·매니저(NO_SHOP)가 열어 둔 화면에는 예전 샵 손님의 이름·전화번호가 남아 있어서 떠나야 한다(MEMBER-28).
+ * 다른 까닭은 여기서 다루지 않는다(로그인이 바뀐 탭은 account-watch.ts). noShopHref가 없는 화면 틀(고객)에서는 옮기지 않는다
+ */
+export function leaveHref(errorCode: string, noShopHref: string | undefined): string | null {
+  return errorCode === 'NO_SHOP' ? (noShopHref ?? null) : null;
+}

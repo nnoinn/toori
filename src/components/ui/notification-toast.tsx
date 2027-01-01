@@ -13,6 +13,7 @@ import { NOTIFICATION_CHECK_SECONDS, NOTIFICATION_TOAST_SECONDS } from '@/server
 
 import { askServer } from './ask-server';
 import {
+  leaveHref,
   parseSeen,
   pickToastItems,
   pushToastAction,
@@ -56,15 +57,19 @@ type Shown = { item: MyNotification; more: number };
  * 화면을 다시 보면(다른 앱에 갔다 오면) 바로 한 번 확인하고, 화면을 보고 있지 않으면 확인을 멈춘다.
  * 로그인하지 않았거나 다른 계정 모드면 확인을 멈추고, 화면을 다시 볼 때 한 번 더 묻는다.
  * 서비스 워커가 이 계정의 푸시를 받았다고 알리면(pushToastAction) 화면이 보일 때 기다리지 않고 바로 묻고,
- * 지금 쓰고 있는 화면이면 그 알림을 띄웠는지 답한다
+ * 지금 쓰고 있는 화면이면 그 알림을 띄웠는지 답한다.
+ * 샵 연결이 끝난 계정이라고 답하면 noShopHref로 옮긴다(leaveHref)
  */
 export function NotificationToaster({
   account,
   inboxHref,
+  noShopHref,
 }: {
   account: NotificationAccount;
   /** 알림함 주소. 고객은 /notifications */
   inboxHref: string;
+  /** 샵 연결이 끝난 계정이 옮겨 갈 주소. 원장님 화면 틀만 준다 */
+  noShopHref?: string;
 }) {
   const [shown, setShown] = useState<Shown | null>(null);
   // 다음 확인의 기준. 지난 확인의 서버 시각이고, 처음에는 이 기기 시각이다
@@ -91,6 +96,9 @@ export function NotificationToaster({
         if (disposed) return null;
         if (!result.ok) {
           stop();
+          // 뒤로 가기로 예전 화면이 되살아나지 않게 이 화면을 기록에서 바꿔 넣고, 새로 연다
+          const href = leaveHref(result.error.code, noShopHref);
+          if (href) window.location.replace(href);
           return null;
         }
         since.current = result.data.serverNow;
@@ -158,7 +166,7 @@ export function NotificationToaster({
       document.removeEventListener('visibilitychange', handleVisibility);
       worker?.removeEventListener('message', handlePush);
     };
-  }, [account]);
+  }, [account, noShopHref]);
 
   useEffect(() => {
     if (!shown) return;
