@@ -289,6 +289,21 @@ describeDb('회원 탈퇴 막는 이유 세기 (실제 DB)', () => {
     });
   });
 
+  it('원장님: 지급일 당일까지는 날짜를 주고, 지급이 밀려 지난 날이 되면 날짜 없이 계속 막는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const { customerId } = await createTestCustomer(tx);
+      // 10/30(금) 11:30 방문 처리 → 지급일 11/5(목). 아직 지급하지 않았다
+      await visited(tx, shop, customerId, '11:00', '12:00');
+      const unpaidAt = async (dateTime: string) =>
+        (await readOwnerWithdrawalFacts(tx, shop.shopId, kst(dateTime))).unpaidSettlement;
+
+      expect(await unpaidAt('2026-11-05T00:00:00')).toEqual({ nextPayoutDate: '2026-11-05' });
+      expect(await unpaidAt('2026-11-05T23:59:59')).toEqual({ nextPayoutDate: '2026-11-05' });
+      expect(await unpaidAt('2026-11-06T00:00:00')).toEqual({ nextPayoutDate: null });
+    });
+  });
+
   it('원장님: 정산할 금액이 없는 끝난 거래(원장님 사정 취소)만 있으면 미지급 정산금으로 막지 않는다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
