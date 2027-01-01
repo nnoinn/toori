@@ -1,6 +1,7 @@
 // 샵 연결·초대 링크·샵 작업 기록 ③(S-415, 마이그레이션 0037, #793)을 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 // - 샵을 만들면 원장님 연결이 같이 생기고, 지금 샵 옮기기는 탈퇴한 샵을 끝난 줄로 만든다
 // - 끝나지 않은 연결 기준 한 계정에 연결 하나, 한 샵에 원장님 하나, 한 디자이너에 계정 하나(MEMBER-02·05의 DB 몫)
+// - 계정마다 고르는 권한 네 칸(0048, #1197): 비어 있으면 기본값, 원장님은 늘 비우고 매니저는 샵 전체 예약 칸을 비운다
 // - 끝난 연결은 고치거나 지울 수 없고, 연결·작업 기록은 샵을 지울 때만 같이 지워진다
 // - 초대 링크: 한 디자이너·한 샵의 매니저만 링크는 열린 것이 하나. 샵 작업 기록은 고치기·지우기·비우기를 막는다
 // - 같은 알림 막기는 받는 계정마다(같은 키라도 받는 사람이 다르면 한 줄씩)
@@ -331,6 +332,87 @@ describeDb('샵 연결·초대 링크·샵 작업 기록 (실제 DB)', () => {
           }),
         ),
       ).toBeUndefined();
+    });
+  });
+
+  it('계정마다 고르는 권한: 처음에는 비어 있고, 원장님은 고를 수 없고, 매니저는 샵 전체 예약을 고르지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const { shop, ownerId, designerId, staffId } = await setup(tx);
+      const [designer] = await tx
+        .insert(shopMembers)
+        .values({
+          shopId: shop.shopId,
+          ownerId: staffId,
+          role: 'staff',
+          designerId,
+          invitedBy: ownerId,
+        })
+        .returning({ id: shopMembers.id });
+      const byDesigner = eq(shopMembers.id, designer.id);
+      const byOwner = and(eq(shopMembers.shopId, shop.shopId), eq(shopMembers.role, 'owner'));
+      const change = (where: typeof byOwner, values: Partial<typeof shopMembers.$inferInsert>) =>
+        violatedConstraint(tx, (t) => t.update(shopMembers).set(values).where(where));
+
+      // 새로 생긴 원장님·디자이너 줄은 네 칸이 비어 있다(역할의 기본값)
+      const unset = {
+        canViewSettlements: null,
+        canCancelReservations: null,
+        canViewAllReservations: null,
+        canEditMenus: null,
+      };
+      expect(await membersOf(tx, shop.shopId)).toMatchObject([unset, unset]);
+
+      // 원장님 줄은 켜기도 끄기도 막는다
+      for (const permission of Object.keys(unset)) {
+        for (const value of [true, false]) {
+          expect(await change(byOwner, { [permission]: value }), `${permission} ${value}`).toBe(
+            'shop_members_owner_permissions_check',
+          );
+        }
+      }
+
+      // 디자이너는 네 가지를 모두 켜거나 끌 수 있다
+      for (const value of [false, true]) {
+        const chosen = {
+          canViewSettlements: value,
+          canCancelReservations: value,
+          canViewAllReservations: value,
+          canEditMenus: value,
+        };
+        expect(await change(byDesigner, chosen)).toBeUndefined();
+        const [saved] = await tx.select().from(shopMembers).where(byDesigner);
+        expect(saved).toMatchObject(chosen);
+      }
+
+      // 샵 전체 예약을 고른 채로는 매니저가 될 수 없고, 같은 저장에서 비우면 된다
+      expect(await change(byDesigner, { isManager: true })).toBe(
+        'shop_members_manager_permissions_check',
+      );
+      expect(await change(byDesigner, { isManager: true, ...unset })).toBeUndefined();
+      for (const value of [true, false]) {
+        expect(await change(byDesigner, { canViewAllReservations: value })).toBe(
+          'shop_members_manager_permissions_check',
+        );
+      }
+      // 매니저도 나머지 세 가지는 고른다
+      expect(
+        await change(byDesigner, {
+          canViewSettlements: true,
+          canCancelReservations: false,
+          canEditMenus: false,
+        }),
+      ).toBeUndefined();
+
+      // 끝난 연결의 권한은 고칠 수 없다
+      await tx
+        .update(shopMembers)
+        .set({ endedAt: LATER(), endReason: 'left', endedBy: staffId })
+        .where(byDesigner);
+      expect(
+        await blockedMessage(tx, (t) =>
+          t.update(shopMembers).set({ canEditMenus: true }).where(byDesigner),
+        ),
+      ).toContain('끝난 샵 연결은 고칠 수 없어요');
     });
   });
 

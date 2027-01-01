@@ -1,11 +1,11 @@
-// 원장님 매물 등록 가격 미리보기 (S-203, 연결 #10, #129). 오픈 기간·결제 수수료율 미정(지금)과 정해진 뒤를 본다.
+// 원장님 매물 등록 가격 미리보기 (S-203, 연결 #10, #129). 런칭일·결제 수수료율 미정(지금)과 정해진 뒤를 본다.
 
 import { describe, expect, it } from 'vitest';
 
 import { previewSettlement } from './preview';
 
 describe('previewSettlement', () => {
-  it('지금(오픈 기간, 결제 수수료율 미정): 플랫폼 수수료 0, 결제 수수료와 정산 예정액은 null', () => {
+  it('지금(런칭일·결제 수수료율 미정): 플랫폼 수수료 0, 결제 수수료와 정산 예정액은 null', () => {
     expect(previewSettlement({ listPrice: 50_000, discountRate: 10 })).toEqual({
       salePrice: 45_000,
       platformFeeRate: 0,
@@ -33,11 +33,11 @@ describe('previewSettlement', () => {
     });
   });
 
-  it('법인 전환 뒤(할인율별 수수료) 50% 할인: settlement-examples.md 4장', () => {
+  it('런칭일이 정해지면 일반 등급의 할인율별 수수료로 계산한다(50% 할인, settlement-examples.md 4장)', () => {
     expect(
       previewSettlement(
         { listPrice: 50_000, discountRate: 50 },
-        { paymentFeeRate: 3, mode: 'tiered' },
+        { paymentFeeRate: 3, launchDate: '2027-04-01' },
       ),
     ).toMatchObject({
       salePrice: 25_000,

@@ -1,57 +1,102 @@
 import { describe, expect, it } from 'vitest';
 
+import { kstToUtc } from '@/lib/time';
+
 import {
   getPlatformFeeRate,
   MIN_PLATFORM_FEE_RATE,
   NEW_CUSTOMER_FEE_SURCHARGE,
+  NEW_CUSTOMER_FEE_SURCHARGE_ENABLED,
+  PARTNER_PERIOD_MONTHS,
   PAYMENT_FEE_RATE,
-  PLATFORM_FEE_MODE,
+  PLATFORM_FEE_LAUNCH_DATE,
+  platformFeeRateAt,
 } from './fees';
 import { DISCOUNT_RATE_OPTIONS } from './pricing';
 
-describe('getPlatformFeeRate (X-205, #48 4장)', () => {
-  it('지금은 오픈 기간 방식(launch)이다', () => {
-    expect(PLATFORM_FEE_MODE).toBe('launch');
-  });
-
-  it('오픈 기간(launch)에는 할인율과 상관없이 0%다(settlement-examples 3장)', () => {
-    for (const rate of DISCOUNT_RATE_OPTIONS) {
-      expect(getPlatformFeeRate(rate)).toBe(0);
-      expect(getPlatformFeeRate(rate, 'launch')).toBe(0);
+describe('getPlatformFeeRate: 등급이 정하는 플랫폼 수수료율 (X-210, X-205)', () => {
+  it('파트너와 우수는 할인율과 상관없이 0%다(settlement-examples 3장)', () => {
+    for (const grade of ['partner', 'excellent'] as const) {
+      expect(DISCOUNT_RATE_OPTIONS.map((rate) => getPlatformFeeRate(rate, grade))).toEqual([
+        0, 0, 0, 0, 0,
+      ]);
     }
   });
 
-  it('법인 전환 뒤(tiered)에는 할인율별 표를 쓴다(settlement-examples 4장)', () => {
-    expect(DISCOUNT_RATE_OPTIONS.map((rate) => getPlatformFeeRate(rate, 'tiered'))).toEqual([
+  it('일반은 할인율별 표를 쓴다(settlement-examples 4장)', () => {
+    expect(DISCOUNT_RATE_OPTIONS.map((rate) => getPlatformFeeRate(rate, 'standard'))).toEqual([
       10, 9, 8, 7, 6,
     ]);
   });
 
-  it('tiered 수수료율은 하한(6%) 밑으로 내려가지 않는다', () => {
+  it('일반의 수수료율은 하한(6%) 밑으로 내려가지 않는다', () => {
     for (const rate of DISCOUNT_RATE_OPTIONS) {
-      expect(getPlatformFeeRate(rate, 'tiered')).toBeGreaterThanOrEqual(MIN_PLATFORM_FEE_RATE);
+      expect(getPlatformFeeRate(rate, 'standard')).toBeGreaterThanOrEqual(MIN_PLATFORM_FEE_RATE);
     }
   });
 
-  it('tiered에서 표에 없는 할인율이면 에러를 낸다', () => {
-    expect(() => getPlatformFeeRate(15, 'tiered')).toThrow(RangeError);
-    expect(() => getPlatformFeeRate(15, 'tiered', { newCustomer: true })).toThrow(RangeError);
+  it('일반인데 표에 없는 할인율이면 에러를 낸다', () => {
+    expect(() => getPlatformFeeRate(15, 'standard')).toThrow(RangeError);
+    expect(() =>
+      getPlatformFeeRate(15, 'standard', { newCustomer: true, surcharge: true }),
+    ).toThrow(RangeError);
   });
 
-  it('신규 고객 첫 예약(X-209)은 tiered에서 표의 비율에 5%p를 더한다(10% 할인 → 15%)', () => {
-    expect(NEW_CUSTOMER_FEE_SURCHARGE).toBe(5);
+  it('신규 고객 가산(X-209)은 지금 꺼져 있어서 신규 고객이어도 표의 비율 그대로다', () => {
+    expect(NEW_CUSTOMER_FEE_SURCHARGE_ENABLED).toBe(false);
     expect(
       DISCOUNT_RATE_OPTIONS.map((rate) =>
-        getPlatformFeeRate(rate, 'tiered', { newCustomer: true }),
+        getPlatformFeeRate(rate, 'standard', { newCustomer: true }),
       ),
-    ).toEqual([15, 14, 13, 12, 11]);
-    expect(getPlatformFeeRate(10, 'tiered', { newCustomer: false })).toBe(10);
+    ).toEqual([10, 9, 8, 7, 6]);
   });
 
-  it('오픈 기간(launch)에는 신규 고객이어도 더하지 않고 0%다', () => {
-    for (const rate of DISCOUNT_RATE_OPTIONS) {
-      expect(getPlatformFeeRate(rate, 'launch', { newCustomer: true })).toBe(0);
+  it('신규 고객 가산을 켜면 일반의 첫 예약에만 5%p를 더한다(10% 할인 → 15%)', () => {
+    expect(NEW_CUSTOMER_FEE_SURCHARGE).toBe(5);
+    const surcharge = true;
+    expect(
+      DISCOUNT_RATE_OPTIONS.map((rate) =>
+        getPlatformFeeRate(rate, 'standard', { newCustomer: true, surcharge }),
+      ),
+    ).toEqual([15, 14, 13, 12, 11]);
+    expect(getPlatformFeeRate(10, 'standard', { newCustomer: false, surcharge })).toBe(10);
+    expect(getPlatformFeeRate(10, 'standard', { surcharge })).toBe(10);
+    // 수수료를 받지 않는 등급에는 더하지 않는다
+    expect(getPlatformFeeRate(10, 'partner', { newCustomer: true, surcharge })).toBe(0);
+    expect(getPlatformFeeRate(10, 'excellent', { newCustomer: true, surcharge })).toBe(0);
+  });
+});
+
+describe('platformFeeRateAt: 확정되는 때의 플랫폼 수수료율 (X-210)', () => {
+  const LAUNCH = '2027-04-01';
+  const midnight = kstToUtc({ year: 2027, month: 4, day: 1, hour: 0, minute: 0 });
+  const justBefore = new Date(midnight.getTime() - 1);
+
+  it('지금은 런칭일이 비어 있어서 일반이어도 0%다', () => {
+    expect(PLATFORM_FEE_LAUNCH_DATE).toBeNull();
+    expect(PARTNER_PERIOD_MONTHS).toBe(6);
+    for (const discountRate of DISCOUNT_RATE_OPTIONS) {
+      expect(platformFeeRateAt({ at: midnight, grade: 'standard', discountRate })).toBe(0);
     }
+  });
+
+  it('런칭일 0시(한국 시간) 직전까지는 0%이고, 0시부터 등급의 비율이다', () => {
+    const rateAt = (at: Date, grade: 'partner' | 'standard' | 'excellent') =>
+      platformFeeRateAt({ at, grade, discountRate: 20 }, { launchDate: LAUNCH });
+    expect(rateAt(justBefore, 'standard')).toBe(0);
+    expect(rateAt(midnight, 'standard')).toBe(9);
+    expect(rateAt(midnight, 'partner')).toBe(0);
+    expect(rateAt(midnight, 'excellent')).toBe(0);
+  });
+
+  it('신규 고객인지는 가산을 켰을 때만 비율을 바꾼다: 꺼져 있으면 같고, 켜면 신규 고객만 5%p를 더한다', () => {
+    const rateOf = (newCustomer: boolean, surcharge?: boolean) =>
+      platformFeeRateAt(
+        { at: midnight, grade: 'standard', discountRate: 10, newCustomer },
+        { launchDate: LAUNCH, surcharge },
+      );
+    expect([rateOf(true), rateOf(false)]).toEqual([10, 10]);
+    expect([rateOf(true, true), rateOf(false, true)]).toEqual([15, 10]);
   });
 });
 
