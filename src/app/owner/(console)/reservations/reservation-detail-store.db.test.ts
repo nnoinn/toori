@@ -80,6 +80,38 @@ describeDb('원장님 예약 상세 조회 (실제 DB)', () => {
     });
   });
 
+  it('예약할 때 적은 예약자가 계정과 다르면 계정이 아니라 그 예약자의 이름과 휴대폰을 읽는다(#1248)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const { customerId } = await createTestCustomer(tx);
+      await tx
+        .update(customers)
+        .set({ name: '김계정', phone: '000-3333-4444' })
+        .where(eq(customers.id, customerId));
+      const { order, reservation } = await createTestReservation(
+        tx,
+        shop,
+        customerId,
+        '14:00',
+        '15:00',
+        'confirmed',
+      );
+      const read = () => selectOwnerReservation(tx, ownerScope(shop.shopId), reservation.id);
+      const book = (bookerName: string, bookerPhone: string | null) =>
+        tx.update(orders).set({ bookerName, bookerPhone }).where(eq(orders.id, order.id));
+
+      await book('이예약', '000-1111-2222');
+      expect(await read()).toMatchObject({
+        customerName: '이예약',
+        customerPhone: '000-1111-2222',
+      });
+
+      // 이름만 남은 예약자에 계정의 번호를 섞지 않는다(다른 사람의 번호가 된다)
+      await book('이예약', null);
+      expect(await read()).toMatchObject({ customerName: '이예약', customerPhone: null });
+    });
+  });
+
   it('손님이 고른 옵션(주문에 복사된 순서, 묶음 이름은 빼고)과 방문 처리 때 뺀 옵션을 같이 읽는다(S-111 ②)', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);

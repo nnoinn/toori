@@ -118,6 +118,25 @@ describeDb('원장님 예약 현황 조회 (실제 DB)', () => {
     });
   });
 
+  it('예약할 때 적은 예약자가 계정과 다르면 그 예약자의 이름을, 남긴 예약자가 없으면 계정의 이름을 읽는다(#1248)', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx);
+      const { customerId } = await createTestCustomer(tx);
+      const book = (start: string, end: string) =>
+        createTestReservation(tx, shop, customerId, start, end, 'confirmed');
+      const other = await book('10:00', '11:00');
+      await book('12:00', '13:00');
+      await tx.update(orders).set({ bookerName: '이예약' }).where(eq(orders.id, other.order.id));
+
+      const found = await selectScheduleBookings(tx, ownerScope(shop.shopId), {
+        from,
+        to,
+        now: kst('2026-11-01 09:00'),
+      });
+      expect(found.map((row) => row.customerName)).toEqual(['이예약', '테스트 고객']);
+    });
+  });
+
   it('손님이 고른 옵션과 예약 금액을 같이 읽고, 방문 처리 때 뺀 옵션은 이름과 금액에서 뺀다(S-111)', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx);
