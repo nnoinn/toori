@@ -158,8 +158,18 @@ test('원장님 사정으로 취소하면 손님은 결제액 전부와 3,000원
   // 예약 상세의 [다시 열기] 카드(시작 전) → 누르면 연 개수를 그 자리에 보여 주고, 같은 시간 매물이 다시 게시중이 된다
   const reopen = reopenCard(page);
   await expect(reopen).toContainText(REOPEN_QUESTION);
+  // 같은 예약 상세를 다른 창에서도 열어 둔다
+  const other = await context.newPage();
+  await other.goto(`/owner/reservations/${reservation.id}`);
+  const otherReopen = reopenCard(other);
+  await expect(otherReopen).toContainText(REOPEN_QUESTION);
   await reopen.getByRole('button', { name: '다시 열기', exact: true }).click();
   await expect(reopen.getByRole('status')).toHaveText(/^매물 \d+개를 다시 열었어요\./);
+  // 먼저 열었으면 다른 창에서 눌러도 또 열리지 않고, 버튼 대신 까닭만 남는다(SAME-10)
+  await otherReopen.getByRole('button', { name: '다시 열기', exact: true }).click();
+  await expect(otherReopen.getByRole('status')).toHaveText('이미 다시 열었어요');
+  await expect(otherReopen.getByRole('button')).toHaveCount(0);
+  await other.close();
   expect(await slotState(siblingId), '같은 시간 매물(다시 연 뒤)').toEqual({
     status: 'published',
     closeReason: null,

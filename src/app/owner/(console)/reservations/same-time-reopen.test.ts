@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { reopenDoneText, reopenQuestion } from './same-time-reopen';
+import { REOPEN_FAILED, reopenDoneText, reopenOutcome, reopenQuestion } from './same-time-reopen';
 
 const ONLY_WHEN_FREE = '그 시간에 다른 손님을 받을 수 있을 때만 열어 주세요.';
 
@@ -43,5 +43,40 @@ describe('reopenDoneText: 다시 연 결과', () => {
 
   it('그사이 다시 열 매물이 없어졌어도(0개) 열었다고만 알린다', () => {
     expect(reopenDoneText({ slotCount: 0, windowCount: 0 })).toBe('다시 열었어요.');
+  });
+});
+
+describe('reopenOutcome: [다시 열기]를 누른 뒤 화면에 보일 것', () => {
+  it('열었으면 연 개수를 보여 준다', () => {
+    expect(reopenOutcome({ status: 'reopened', slotCount: 2, windowCount: 1 })).toEqual({
+      kind: 'done',
+      counts: { slotCount: 2, windowCount: 1 },
+    });
+  });
+
+  it('더 열 수 없으면 까닭만 남기고 버튼을 없앤다(SAME-10, #1034 114번)', () => {
+    expect(reopenOutcome({ status: 'done' })).toEqual({
+      kind: 'blocked',
+      reason: '이미 다시 열었어요',
+    });
+    expect(reopenOutcome({ status: 'started' })).toEqual({
+      kind: 'blocked',
+      reason: '서비스 시작 시각이 지나서 다시 열 수 없어요',
+    });
+    expect(reopenOutcome({ status: 'shop_closed' })).toEqual({
+      kind: 'blocked',
+      reason: '지금은 새 매물을 게시할 수 없는 샵이라 다시 열 수 없어요',
+    });
+    expect(reopenOutcome({ status: 'not_owner_fault' })).toEqual({
+      kind: 'blocked',
+      reason: '원장님 사정으로 취소한 예약만 다시 열 수 있어요',
+    });
+  });
+
+  it('아직 열 수 있는데 열지 못했으면 다시 누르라고 안내한다', () => {
+    expect(reopenOutcome({ status: 'available', slotCount: 1, windowCount: 0 })).toEqual({
+      kind: 'retry',
+      message: REOPEN_FAILED,
+    });
   });
 });

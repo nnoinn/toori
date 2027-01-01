@@ -43,3 +43,23 @@ export const REOPEN_BLOCKED_MESSAGES: Record<ReopenBlockedStatus, string> = {
   started: '서비스 시작 시각이 지나서 다시 열 수 없어요',
   shop_closed: '지금은 새 매물을 게시할 수 없는 샵이라 다시 열 수 없어요',
 };
+
+/** [다시 열기]의 서버 결과(reopenOwnerFaultSameTime). available은 아직 열 수 있는데 열지 못한 것 */
+type ReopenResult =
+  ({ status: 'reopened' | 'available' } & ReopenCounts) | { status: ReopenBlockedStatus };
+
+/** [다시 열기]를 누른 뒤 화면에 보일 것: 연 개수, 더 열 수 없는 까닭, 다시 누르라는 안내 */
+export type ReopenOutcome =
+  | { kind: 'done'; counts: ReopenCounts }
+  | { kind: 'blocked'; reason: string }
+  | { kind: 'retry'; message: string };
+
+/** 더 열 수 없으면(blocked) 까닭만 남기고 버튼을 없앤다. 다시 눌러도 같은 답이다(SAME-10, #1034 114번) */
+export function reopenOutcome(result: ReopenResult): ReopenOutcome {
+  if (result.status === 'reopened') {
+    const { slotCount, windowCount } = result;
+    return { kind: 'done', counts: { slotCount, windowCount } };
+  }
+  if (result.status === 'available') return { kind: 'retry', message: REOPEN_FAILED };
+  return { kind: 'blocked', reason: REOPEN_BLOCKED_MESSAGES[result.status] };
+}
