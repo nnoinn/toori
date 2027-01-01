@@ -11,6 +11,7 @@ import {
   designers,
   inquiries,
   menus,
+  orders,
   owners,
   payoutAccounts,
   profiles,
@@ -21,7 +22,12 @@ import {
 
 import { recordBusinessDocIntake } from '@/server/shops/business-doc-wait-store';
 
-import { createTestCustomer, createTestShop, createTestUser } from '../../../tests/db/fixtures';
+import {
+  createTestCustomer,
+  createTestReservation,
+  createTestShop,
+  createTestUser,
+} from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../../../tests/db/test-db';
 import {
   eraseCustomerData,
@@ -117,6 +123,48 @@ describeDb('탈퇴 30일 뒤 개인정보 지우기 저장 (실제 DB)', () => {
       });
       expect(await lockDueWithdrawal(tx, restored.withdrawalId)).toBeNull();
       expect(await lockDueWithdrawal(tx, erased.withdrawalId)).toBeNull();
+    });
+  });
+
+  it('고객: 예약마다 남긴 예약자(#1248)도 지운다. 비어 있던 주문은 그대로 비워 두고, 다른 손님의 예약자와 되살린 계정은 건드리지 않는다', async () => {
+    await withRollback(async (tx) => {
+      const shop = await createTestShop(tx, { status: 'approved' });
+      const book = async (customerId: string, start: string, end: string, name?: string) => {
+        const made = await createTestReservation(tx, shop, customerId, start, end, 'completed');
+        if (name) {
+          await tx
+            .update(orders)
+            .set({ bookerName: name, bookerPhone: '000-1111-2222' })
+            .where(eq(orders.id, made.order.id));
+        }
+        return made.order.id;
+      };
+      const read = async (orderId: string) => {
+        const [row] = await tx
+          .select({ name: orders.bookerName, phone: orders.bookerPhone })
+          .from(orders)
+          .where(eq(orders.id, orderId));
+        return row;
+      };
+      const gone = await withdrawCustomer(tx, daysAgo(31));
+      const back = await withdrawCustomer(tx, daysAgo(31));
+      await tx
+        .update(customers)
+        .set({ withdrawnAt: null })
+        .where(eq(customers.id, back.customerId));
+      const named = await book(gone.customerId, '10:00', '11:00', '이예약');
+      const blank = await book(gone.customerId, '11:00', '12:00');
+      const kept = await book(back.customerId, '12:00', '13:00', '박예약');
+      const { customerId: otherId } = await createTestCustomer(tx);
+      const other = await book(otherId, '13:00', '14:00', '최예약');
+
+      for (const { withdrawalId, customerId } of [gone, back]) {
+        await eraseCustomerData(tx, { withdrawalId, customerId, now: NOW });
+      }
+      expect(await read(named)).toEqual({ name: ERASED_NAME, phone: null });
+      expect(await read(blank)).toEqual({ name: null, phone: null });
+      expect(await read(kept)).toEqual({ name: '박예약', phone: '000-1111-2222' });
+      expect(await read(other)).toEqual({ name: '최예약', phone: '000-1111-2222' });
     });
   });
 
