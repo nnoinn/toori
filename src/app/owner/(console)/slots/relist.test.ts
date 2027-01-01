@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { canRelist, RELIST_MESSAGES, relistDraftMessage, relistProblem } from './relist';
+import {
+  canRelist,
+  mustReadRelistAgain,
+  RELIST_MESSAGES,
+  relistDraftMessage,
+  relistProblem,
+} from './relist';
 
 const startAt = new Date('2026-11-01T14:00:00+09:00');
 // 시작까지 20분 1초 남은 시각. 20분 이하로 남으면 재등록할 수 없다(#931)
@@ -41,5 +47,32 @@ describe('취소 시간대 재등록 (O13, S-408)', () => {
     expect(relistDraftMessage('SLOT_OVERLAP', '같은 시간에 이미 올린 매물이 있어요')).toBe(
       '같은 시간에 이미 올린 매물이 있어요',
     );
+  });
+
+  it('화면을 연 사이 올릴 수 없게 됐으면 화면을 새로 읽는다(SLOT-29, #1034 109번)', () => {
+    for (const code of [
+      // 다른 사람이 먼저 올렸거나 시작이 가까워졌다
+      'ALREADY_RELISTED',
+      'NOT_CANCELLED',
+      'SLOT_NOT_FOUND',
+      'START_PASSED',
+      'TOO_SOON',
+      // 같은 시간에 새 매물을 올렸거나 메뉴·영업시간을 바꿨다
+      'SLOT_OVERLAP',
+      'MENU_NOT_FOUND',
+      'MENU_CHANGED',
+      'CLOSED_DAY',
+      // 운영자가 게시를 멈췄거나 업종을 바꿔 다시 심사를 받는다
+      'PUBLISH_PAUSED',
+      'SHOP_NOT_APPROVED',
+    ]) {
+      expect(mustReadRelistAgain(code), code).toBe(true);
+    }
+  });
+
+  it('로그인이나 계정 때문에 막혔으면 까닭이 사라지지 않게 화면을 그대로 둔다', () => {
+    for (const code of ['UNAUTHENTICATED', 'WRONG_MODE', 'FORBIDDEN', 'NO_SHOP']) {
+      expect(mustReadRelistAgain(code), code).toBe(false);
+    }
   });
 });
