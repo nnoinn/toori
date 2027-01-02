@@ -18,7 +18,7 @@ import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 
 import { RESEND_RESULT_TEXT } from './format';
 
-// 알림 확인 목록 한 줄의 [다시 보내기](#373 ⑤). 사유(필수)를 받고 확인 창에서 한 번 더 확인한다.
+// 알림 목록 한 줄의 [다시 보내기](#373 ⑤). 사유(필수)를 받고 확인 창에서 한 번 더 확인한다.
 // 결과는 창 안에 보여 주고, [닫기]를 누를 때 목록을 새로 읽는다(결제·환불 확인과 같은 방식)
 export function ResendAction({
   notificationId,

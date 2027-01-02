@@ -8,6 +8,7 @@ import {
   MANUAL_GROUPS,
   type ManualScreen,
   MY_NAME,
+  SEND_BUTTON,
 } from '@/app/admin/manual/manual';
 import { PICTURE_WIDTH, WHOLE_PICTURE_WIDTH } from '@/app/admin/manual/pictures';
 
@@ -63,6 +64,8 @@ const PLACES: Record<string, (page: Page) => Locator> = {
   [CHECK_ALL]: (page) => page.locator('main thead').getByRole('checkbox').first(),
   [LOGO]: (page) => page.locator('a[href="/admin"]').first(),
   [MY_NAME]: (page) => page.getByRole('button', { name: '운영자 A' }).first(),
+  [SEND_BUTTON]: (page) =>
+    page.locator('main').getByRole('button', { name: '보내기', exact: true }),
 };
 
 /** 이름이 at인 버튼·링크·입력 칸이나 칸 제목. 똑같은 이름을 먼저 찾고, 없으면 그 말이 든 이름을 찾는다 */
