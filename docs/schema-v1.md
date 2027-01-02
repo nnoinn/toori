@@ -638,6 +638,8 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | refund_policy_agreed_at | timestamptz | 결제 버튼 위 환불 규정 필수 동의를 누른 시각. 환불 분쟁 때 증거로 쓴다 |
 | booker_info_version | text | 고객이 동의한 예약자 정보 제공 동의 문구 버전(C-402, 동의 문구 3-1장). 10/28 추가, 결제 함수 때 마이그레이션 |
 | booker_info_agreed_at | timestamptz | 결제 버튼 위 예약자 정보 제공 필수 동의(샵에 닉네임·휴대폰 번호 제공)를 누른 시각. 동의를 받았다는 증거 |
+| booker_name | text, null | 손님이 결제를 시작할 때 적은 예약자 이름(#1248, 0050). 안 바꿨으면 그때의 계정 이름이다. 나중에 계정의 값을 바꿔도 그대로다. 비어 있으면 이 칸을 채우기 전에 만든 주문이라 화면은 계정의 값을 보여 준다. 빈 글자는 막는다(check) |
+| booker_phone | text, null | 그때의 예약자 연락처(#1248, 0050). 안 바꿨으면 계정의 연락처다. 이름 없이 연락처만 있을 수 없다(check) |
 | status | text | `pending`(결제 대기) / `paid`(결제 확인) / `confirmed`(예약 확정) / `failed`(실패) / `auto_cancelled`(자동 취소) |
 | pg_status | text, null | 포트원에서 받은 결제 상태 |
 | pay_method | text, null | 결제 수단 |
@@ -649,6 +651,8 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 주문 상태를 단계별로 남겨서, 결제는 됐는데 저장이 실패한 경우를 찾아 복구할 수 있게 한다(C-406).
 
 고른 옵션을 예약이 아니라 주문에 두는 이유(#659 ②): 결제 대기 주문부터 금액을 확인해야 하고, 결제창을 닫고 다시 결제하면 새 주문이 생겨 고른 옵션도 주문마다 다를 수 있다. 예약은 `order_id`로 읽는다. 0033 전에 만든 주문은 빈 목록·0이라 예약 금액이 판매가와 같다.
+
+**예약자는 예약이 아니라 주문에 둔다(#1248).** 손님은 예약자를 결제하기 전에 적는데 예약 줄은 결제가 확정된 뒤에 생기고, 결제창을 닫은 뒤에는 웹훅이나 정리 작업이 확정하기 때문이다(고른 옵션과 같다). 예약한 샵에는 이 값을 준다. 탈퇴하고 30일 뒤 정리에서 이름은 '탈퇴한 회원'으로 바꾸고 연락처는 비운다.
 
 ### reservations — 예약
 
@@ -1266,7 +1270,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | payout_account_changes | (shop_id, created_at) | 샵별 계좌 변경 이력 |
 | slots | check: discount_rate 10~50, end_at > start_at | |
 | reservations | unique(code), unique(slot_id), (customer_id), (status), check: 뺀 옵션 금액 0 이상, 뺀 옵션 id ⇔ 금액, 뺀 옵션은 방문일 때만, 수수료 등급 값, 플랫폼 수수료율 0~100, 등급 ⇔ 수수료율 | 예약번호, 매물당 하나, 내 예약, 하지 않은 옵션(S-111 ②), 확정 때의 수수료(X-210) |
-| orders | unique(payment_id), (customer_id), (status), check: 고른 옵션 배열·10줄 이하, 옵션 금액 0 이상 | 결제 검증, 복구, 고른 옵션(S-111 ②) |
+| orders | unique(payment_id), (customer_id), (status), check: 고른 옵션 배열·10줄 이하, 옵션 금액 0 이상, 예약자 이름은 빈 글자 아님, 예약자 연락처가 있으면 이름도 있음 | 결제 검증, 복구, 고른 옵션(S-111 ②), 예약자(#1248) |
 | refunds | unique(reservation_id) where reason in (`customer_cancel`, `agreed_cancel`, `owner_fault`), unique(reservation_id) where reason = `void`, unique(reservation_id) where reason = `option_skipped` and option_request_id is null, unique(option_request_id), unique(reservation_id) where status = `requested`, (created_at) where status = `requested`, check: 신청 환불은 `option_skipped`만 | 한 예약에 취소 환불·무효 환불·방문 처리 때 옵션 돌려주기 하나씩, 옵션 환불 신청마다 하나(0038), 진행 중 환불 하나, 오래된 진행 중 기록 찾기 |
 | option_refund_requests | 부분 unique(reservation_id) where 답 기다림, (reservation_id, requested_at), (answer_due_at) where `pending`, (escalated_at) where `admin_review`, check: 상태, 답한 칸, 넘긴 시각, 거절 사유 | 예약 하나에 답을 기다리는 신청 하나, 최근 신청 읽기, 넘기는 작업, 운영자 목록(S-111 ③) |
 | option_refund_request_items | PK(request_id, option_id), check: 결과 두 값 | 신청마다 옵션 한 번(S-111 ③) |
@@ -1363,3 +1367,4 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | 2026-12-27 | 차례를 기다리는 푸시 인덱스(NOTI-25, #1113 12/27 nnoinn 승인, 0047): `notifications_push_queue_idx`. 다른 알림이 30만 개일 때 1만 명에게 보내는 시간이 17초에서 12초로 줄었다(#1110에서 잼). 표와 칸은 그대로라 점검 없이 적용한다 |
 | 2026-12-31 | 계정마다 권한 고르기(S-415, #1197 12/29 nnoinn 승인, 0048): `shop_members`에 비울 수 있는 칸 넷(`can_view_settlements`, `can_cancel_reservations`, `can_view_all_reservations`, `can_edit_menus`)과 check 둘(`shop_members_owner_permissions_check`, `shop_members_manager_permissions_check`). 비어 있으면 역할의 기본값이라 지금 계정은 바뀌지 않는다. 비울 수 있는 칸만 더해서 점검 없이 적용한다 |
 | 2027-01-01 | 수수료 등급(X-210, #1202 12/31 nnoinn 승인, 0049): `shop_fee_grades`(샵에 파트너·우수를 준 기록)와 `reservations.fee_grade`·`platform_fee_rate`(확정 때의 등급과 비율). 탈퇴하고 30일 뒤 정리에서도 등급 기록은 지우지 않는다. 두 칸을 채우고 정산에 쓰는 것은 #1203이라 이 마이그레이션만으로는 수수료가 바뀌지 않는다. 새 표와 비울 수 있는 칸만 더해서 점검 없이 적용한다 |
+| 2027-01-01 | 예약마다 예약자 남기기(#1248 12/31 nnoinn 승인, 0050): `orders.booker_name`·`booker_phone`과 check 둘. 비어 있으면 계정의 값을 보여 준다. 채우고 보여 주는 것은 다음 PR이다. 비울 수 있는 칸만 더해서 점검 없이 적용한다 |

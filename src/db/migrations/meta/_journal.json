@@ -351,6 +351,13 @@
       "when": 1798787474033,
       "tag": "0049_fee_grades",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798789727305,
+      "tag": "0050_booker_info",
+      "breakpoints": true
     }
   ]
 }
