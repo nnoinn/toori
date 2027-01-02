@@ -29,6 +29,7 @@ import {
 import { siblingBusinessDocPath } from '@/server/storage/paths';
 
 import { paintBoxes, prepareBusinessDoc } from './business-doc-image';
+import { DOC_REISSUE_MESSAGES } from './business-doc-messages';
 import type { PreparedDoc } from './business-doc-review';
 import {
   type MaskDeps,
@@ -42,11 +43,8 @@ import {
 export const DOC_INTAKE_ERRORS = {
   /** 파일을 받지 못했거나 열 수 없음 */
   DOC_UNREADABLE: '등록증 파일을 열 수 없어요. 다른 파일로 다시 올려 주세요',
-  /**
-   * 뒷자리를 가리지 못함(다시 해도 같음). 문구는 12/20 nnoinn, 가리지 못했다는 말은 넣지 않는다.
-   * 발급 화면 주소는 HOMETAX_BUSINESS_CERT_URL(src/lib/site.ts)
-   */
-  DOC_NOT_MASKED: '[홈택스]에서 [사업자등록증]을 다시 발급해서 올려 주세요.',
+  /** 뒷자리를 가리지 못함(다시 해도 같음) */
+  DOC_NOT_MASKED: DOC_REISSUE_MESSAGES.notApproved,
 } as const;
 export type DocIntakeErrorCode = keyof typeof DOC_INTAKE_ERRORS;
 
