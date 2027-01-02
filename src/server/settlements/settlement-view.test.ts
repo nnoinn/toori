@@ -47,6 +47,7 @@ function row(extra: Partial<SettlementRow> = {}): SettlementRow {
     optionsAmount: 0,
     skippedOptionsAmount: 0,
     platformFeeRate: 0,
+    feeGrade: null,
     discountRate: 10,
     couponUsed: false,
     hasOpenDispute: false,
@@ -108,6 +109,7 @@ describe('toSettlementItemView: 아직 묶지 않은 거래', () => {
       hoursBeforeStart: null,
       baseAmount: 45_000,
       platformFeeRate: 0,
+      feeGrade: null,
       platformFee: 0,
       platformFeeVat: 0,
       paymentFeeRate: null,
@@ -257,6 +259,46 @@ describe('toSettlementItemView: 아직 묶지 않은 거래', () => {
     expect(
       toSettlementItemView(cancelledRow('customer', 30, { platformFeeRate: 10 }), options),
     ).toMatchObject({ baseAmount: 13_500, platformFeeRate: 10, platformFee: 1_350 });
+  });
+
+  it('수수료 등급은 예약에 남긴 값을 그대로 준다(X-210, SETTLE-31): 방문·노쇼·고객 취소·합의 후 취소·이미 묶인 줄', () => {
+    const options = { now: NOW, paymentFeeRate: DOC_PAYMENT_FEE_RATE, showFeeGrade: true };
+    const gradeOf = (target: SettlementRow) => toSettlementItemView(target, options)?.feeGrade;
+    for (const feeGrade of ['partner', 'standard', 'excellent'] as const) {
+      expect(gradeOf(row({ feeGrade }))).toBe(feeGrade);
+      expect(gradeOf(row({ feeGrade, visitResult: 'no_show' }))).toBe(feeGrade);
+      expect(gradeOf(cancelledRow('customer', 30, { feeGrade }))).toBe(feeGrade);
+      expect(gradeOf(cancelledRow('agreed', 50, { feeGrade }))).toBe(feeGrade);
+      expect(gradeOf(row({ feeGrade, item: settled() }))).toBe(feeGrade);
+    }
+    // 등급을 남기기 전에 확정된 예약
+    expect(gradeOf(row())).toBeNull();
+  });
+
+  it('수수료를 계산하지 않는 줄(원장님 사정 취소·무효)은 등급을 비운다(SETTLE-31)', () => {
+    const options = { now: NOW, paymentFeeRate: DOC_PAYMENT_FEE_RATE, showFeeGrade: true };
+    expect(
+      toSettlementItemView(cancelledRow('owner_fault', null, { feeGrade: 'standard' }), options),
+    ).toMatchObject({ kind: 'owner_cancel', feeGrade: null });
+    expect(
+      toSettlementItemView(row({ feeGrade: 'standard', voidedAt: NOW }), options),
+    ).toMatchObject({ kind: 'void', feeGrade: null });
+  });
+
+  it('등급을 보여 준다고 넘기지 않으면 비우고, 비율과 금액은 그대로다(매니저·디자이너용, SETTLE-31)', () => {
+    const options = { now: NOW, paymentFeeRate: DOC_PAYMENT_FEE_RATE };
+    const standard = { feeGrade: 'standard', platformFeeRate: 10 } as const;
+    expect(toSettlementItemView(row(standard), options)).toMatchObject({
+      feeGrade: null,
+      platformFeeRate: 10,
+      platformFee: 4_500,
+    });
+    expect(
+      toSettlementItemView(row({ ...standard, item: settled() }), options)?.feeGrade,
+    ).toBeNull();
+    const list = { rows: [row(standard)], unpaidRows: [], outstandingPenalty: 0, ...options };
+    expect(buildSettlementList(list).items[0].feeGrade).toBeNull();
+    expect(buildSettlementList({ ...list, showFeeGrade: true }).items[0].feeGrade).toBe('standard');
   });
 
   it.each([

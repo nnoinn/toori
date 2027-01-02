@@ -6,10 +6,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CurrentAccount } from '@/server/auth/current-account';
 
+import type { SettlementRow } from './settlement-view';
+
 const state = vi.hoisted(() => ({
   account: null as CurrentAccount | null,
   /** 불린 DB 읽기와 넘긴 샵 id */
   reads: [] as [string, unknown][],
+  /** 샵의 끝난 예약으로 돌려줄 값 */
+  rows: [] as SettlementRow[],
 }));
 
 /** DB 읽기를 기록하고 빈 값을 돌려주는 가짜 */
@@ -32,7 +36,10 @@ vi.mock('@/lib/request-time', () => ({
   getRequestNow: async () => new Date('2026-11-23T03:00:00.000Z'),
 }));
 vi.mock('./settlement-store', () => ({
-  readShopSettlementRows: reader('readShopSettlementRows', []),
+  readShopSettlementRows: async (db: unknown, input: unknown) => {
+    await reader('readShopSettlementRows', null)(db, input);
+    return state.rows;
+  },
   readOutstandingPenalty: reader('readOutstandingPenalty', 0),
 }));
 vi.mock('./statement-store', () => ({
@@ -73,9 +80,54 @@ const callAll = (shopId: string) =>
     getSettlementStatement({ shopId, payoutDate: '2026-11-26' }),
   ]);
 
+/** 11/20(금) 16시에 방문 처리한 일반 등급 예약. 이의제기 기한이 11/25 0시에 지나 11/26에 지급한다 */
+function standardRow(extra: Partial<SettlementRow> = {}): SettlementRow {
+  return {
+    reservationId: 'reservation-1',
+    reservationCode: '123456789012',
+    status: 'completed',
+    startAt: new Date('2026-11-20T15:00:00+09:00'),
+    voidedAt: null,
+    visitResult: 'visited',
+    visitRecordedAt: new Date('2026-11-20T16:00:00+09:00'),
+    cancelledAt: null,
+    optionRejectedAt: null,
+    cancelActor: null,
+    cancelPenaltyRate: null,
+    hasAdminRefund: false,
+    menuName: '커트',
+    listPrice: 50_000,
+    salePrice: 45_000,
+    optionsAmount: 0,
+    skippedOptionsAmount: 0,
+    platformFeeRate: 10,
+    feeGrade: 'standard',
+    discountRate: 10,
+    couponUsed: false,
+    hasOpenDispute: false,
+    openDisputeReceivedAt: null,
+    hasAdminHold: false,
+    adminHoldCode: null,
+    ownerPenalty: null,
+    item: null,
+    ...extra,
+  };
+}
+
+/** 지급 예정 예약 하나와, 이의제기로 보류 중이라 정산서 목록에 줄로 나오는 예약 하나 */
+const gradedRows = () => [
+  standardRow(),
+  standardRow({
+    reservationId: 'reservation-2',
+    hasOpenDispute: true,
+    openDisputeReceivedAt: new Date('2026-11-21T10:00:00+09:00'),
+  }),
+];
+
 beforeEach(() => {
   state.account = account({});
   state.reads = [];
+  state.rows = [];
 });
 
 describe('원장님 정산 내역·정산서 권한', () => {
@@ -115,6 +167,25 @@ describe('원장님 정산 내역·정산서 권한', () => {
     await callAll(MY_SHOP);
     expect(state.reads.length).toBeGreaterThan(0);
     expect(new Set(state.reads.map(([, shopId]) => shopId))).toEqual(new Set([MY_SHOP]));
+  });
+
+  it('원장님에게는 세 함수 모두 줄마다 예약에 남긴 수수료 등급을 준다(S-506, SETTLE-31)', async () => {
+    state.rows = gradedRows();
+    for (const result of await callAll(MY_SHOP)) {
+      expect(result.ok).toBe(true);
+      expect(JSON.stringify(result)).toContain('"feeGrade":"standard"');
+    }
+  });
+
+  // 계정마다 '정산·통계 보기'를 켤 수 있게 되면(#1197) 매니저·디자이너도 비율은 보지만 등급은 보지 않는다
+  it('매니저·디자이너에게는 어떤 답에도 수수료 등급이 들어가지 않는다(S-506, SETTLE-31)', async () => {
+    state.rows = gradedRows();
+    for (const shopRole of ['manager', 'designer'] as const) {
+      state.account = account({ shopRole });
+      for (const result of await callAll(MY_SHOP)) {
+        expect(JSON.stringify(result)).not.toContain('"feeGrade":"standard"');
+      }
+    }
   });
 
   it('DB에 없는 0년의 지급일이면 조회하지 않고 정산서가 없다고 답한다(#1023 61번)', async () => {

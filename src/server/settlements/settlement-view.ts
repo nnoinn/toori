@@ -8,6 +8,7 @@
 
 import { z } from 'zod';
 
+import type { FeeGrade } from '@/db/schema/fee-grades';
 import type { SettlementItemKind, SettlementStatus } from '@/db/schema/settlements';
 import { hoursUntil, kstToUtc } from '@/lib/time';
 import { disputeDeadline } from '@/server/disputes/rules';
@@ -51,6 +52,8 @@ export type SettlementRow = SettleTarget & {
   skippedOptionsAmount: number;
   /** 확정 때 예약에 남긴 플랫폼 수수료율(%, X-210). 이 칸 전 예약은 0 */
   platformFeeRate: number;
+  /** 확정 때 예약에 남긴 샵의 수수료 등급(X-210). 이 칸 전 예약은 null */
+  feeGrade: FeeGrade | null;
   discountRate: number;
   /** 쿠폰을 쓴 주문인지 */
   couponUsed: boolean;
@@ -68,7 +71,15 @@ export type SettlementRow = SettleTarget & {
   item: SettledItem | null;
 };
 
-type Options = { now: Date; paymentFeeRate: number | null };
+type Options = {
+  now: Date;
+  paymentFeeRate: number | null;
+  /**
+   * 줄에 수수료 등급을 넣는다. 등급은 원장님과 운영자만 본다(S-506): 매니저·디자이너가 정산 내역을 보게 되면(#1197) 넘기지 않는다.
+   * 넘기지 않으면 모든 줄의 feeGrade가 null이다
+   */
+  showFeeGrade?: boolean;
+};
 
 /**
  * 예약 하나의 정산 내역 줄. 예정 예약과, 원장님 사정 취소·무효가 아닌데 정산할 거래가 아닌 것
@@ -76,7 +87,7 @@ type Options = { now: Date; paymentFeeRate: number | null };
  */
 export function toSettlementItemView(
   row: SettlementRow,
-  { now, paymentFeeRate }: Options,
+  { now, paymentFeeRate, showFeeGrade = false }: Options,
 ): SettlementItemView | null {
   const occurredAt = row.status === 'completed' ? row.visitRecordedAt : row.cancelledAt;
   const deadline = disputeDeadline(row);
@@ -95,6 +106,7 @@ export function toSettlementItemView(
     couponUsed: row.couponUsed,
     disputeDeadlineAt: deadline.toISOString(),
   };
+  const feeGrade = showFeeGrade ? row.feeGrade : null;
 
   if (row.status === 'cancelled' && row.cancelActor === 'owner_fault') {
     const penalty = row.ownerPenalty;
@@ -105,6 +117,7 @@ export function toSettlementItemView(
       hoursBeforeStart: wholeHoursBefore(row.startAt, occurredAt),
       baseAmount: 0,
       platformFeeRate: 0,
+      feeGrade: null,
       platformFee: 0,
       platformFeeVat: 0,
       paymentFeeRate: null,
@@ -129,6 +142,7 @@ export function toSettlementItemView(
       hoursBeforeStart: item.kind === 'penalty' ? wholeHoursBefore(row.startAt, occurredAt) : null,
       baseAmount: item.baseAmount,
       platformFeeRate: item.feeRate,
+      feeGrade,
       platformFee: item.feeAmount,
       platformFeeVat: item.feeVat,
       paymentFeeRate: item.paymentFeeRate,
@@ -152,6 +166,7 @@ export function toSettlementItemView(
       hoursBeforeStart: null,
       baseAmount: 0,
       platformFeeRate: 0,
+      feeGrade: null,
       platformFee: 0,
       platformFeeVat: 0,
       paymentFeeRate: null,
@@ -187,6 +202,7 @@ export function toSettlementItemView(
     hoursBeforeStart: settle.kind === 'penalty' ? wholeHoursBefore(row.startAt, occurredAt) : null,
     baseAmount,
     platformFeeRate: fees.feeRate,
+    feeGrade,
     platformFee: fees.feeAmount,
     platformFeeVat: fees.feeVat,
     paymentFeeRate: known ? fees.paymentFeeRate : null,
@@ -260,8 +276,11 @@ export function buildSettlementList(input: {
   outstandingPenalty: number;
   now: Date;
   paymentFeeRate: number | null;
+  /** 줄에 수수료 등급을 넣는다(원장님만, Options 설명). 넘기지 않으면 비운다 */
+  showFeeGrade?: boolean;
 }): SettlementList {
-  const options = { now: input.now, paymentFeeRate: input.paymentFeeRate };
+  const { now, paymentFeeRate, showFeeGrade } = input;
+  const options = { now, paymentFeeRate, showFeeGrade };
   const items = toSettlementItemViews(input.rows, options);
 
   const upcoming = input.unpaidRows

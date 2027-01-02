@@ -41,6 +41,8 @@ export async function getSettlementItems(input: {
       outstandingPenalty,
       now,
       paymentFeeRate: PAYMENT_FEE_RATE,
+      // requireShopOwner를 지나면 원장님이다. 다른 계정에도 열면 원장님일 때만 넘긴다(S-506)
+      showFeeGrade: true,
     }),
   );
 }

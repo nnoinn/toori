@@ -164,6 +164,7 @@ describeDb('원장님 정산 내역 읽기 (실제 DB)', () => {
         optionsAmount: 0,
         skippedOptionsAmount: 0,
         platformFeeRate: 0,
+        feeGrade: null,
         discountRate: 30,
         couponUsed: false,
         cancelPenaltyRate: null,
@@ -422,12 +423,14 @@ describeDb('원장님 정산 내역 읽기 (실제 DB)', () => {
         skippedOptionsAmount: 0,
         // 이 칸 전에 확정된 예약(비어 있음)은 0%다
         platformFeeRate: 0,
+        feeGrade: null,
       });
       expect(rowOf(optioned)).toMatchObject({
         salePrice: 14_000,
         optionsAmount: 5_000,
         skippedOptionsAmount: 3_000,
         platformFeeRate: 8,
+        feeGrade: 'standard',
       });
     });
   });
