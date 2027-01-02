@@ -44,6 +44,8 @@ import {
 } from '@/server/policy/ads';
 
 import { fromKstInputValue, toKstInputValue } from '../disputes/format';
+import { type SendTicket, sendTicketFor } from '../notify/send-ticket';
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
 import {
   type AdImage,
   type AdImageSource,
@@ -118,6 +120,10 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const fileInput = useRef<HTMLInputElement>(null);
+  // 결과를 받지 못하고 같은 광고를 다시 저장하면 같은 번호로 불러서 광고가 두 개가 되지 않는다
+  const ticket = useRef<SendTicket | null>(null);
+  // 결과를 받지 못했으면 창을 닫을 때 목록을 새로 읽어서, 저장됐는지 바로 볼 수 있게 한다
+  const unknown = useRef(false);
   // 저장할 때와 같은 확인을 지난 주소만 열어 본다
   const linkUrl = values.linkUrl.trim();
   const canOpenLink = isSafeAdLink(linkUrl);
@@ -132,6 +138,7 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
     setValues(initialValues(ad, new Date()));
     setImage(ad ? savedAdImage(ad) : null);
     setError(null);
+    ticket.current = null;
     setOpen(true);
   }
 
@@ -210,7 +217,11 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
           imageSourcePath: crop ? source.path : null,
           imageCrop: crop,
         };
-        const result = ad ? await updateAd({ ...input, adId: ad.adId }) : await createAd(input);
+        ticket.current = sendTicketFor(ticket.current, input);
+        const result = ad
+          ? await updateAd({ ...input, adId: ad.adId })
+          : await createAd({ ...input, adId: ticket.current.sendId });
+        unknown.current = false;
         if (!result.ok) {
           setError(result.error.message);
           return;
@@ -218,12 +229,22 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
         setOpen(false);
         await refresh();
       } catch {
-        setError('저장하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        unknown.current = true;
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }
 
   const busy = pending || preparing;
+
+  function close() {
+    if (busy) return;
+    setOpen(false);
+    if (unknown.current) {
+      unknown.current = false;
+      void refresh();
+    }
+  }
 
   return (
     <>
@@ -234,7 +255,7 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
       ) : (
         <Button onClick={openDialog}>새 광고</Button>
       )}
-      <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : !busy && setOpen(false))}>
+      <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{ad ? '광고 고치기' : '새 광고'}</DialogTitle>
@@ -434,7 +455,7 @@ function AdFormAction({ ad }: { ad?: AdFormValues }) {
             </p>
           ) : null}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>
+            <Button variant="outline" disabled={busy} onClick={close}>
               닫기
             </Button>
             <Button disabled={busy || !image || recrop} onClick={submit}>
