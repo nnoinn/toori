@@ -63,6 +63,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'settlement.payout_retry': '지급 다시 요청',
   'settlement.hold': '정산 보류',
   'settlement.release': '정산 보류 풀기',
+  // 손님이 문의로 요청한 이름으로 고침(#1248). 지울 수 없는 기록이라 메모에 이름을 남기지 않는다
+  'customer.name_update': '고객 이름 고침',
   'shop.publish_pause': '게시 멈춤',
   'shop.publish_resume': '게시 다시 열기',
   // 활동이 줄어든 샵에 운영자가 연락한 표시(A-112). 메모는 선택이다
