@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { BUSINESS_DOC_PHOTO_TIP, REVIEW_RESULT_NOTICE } from '@/app/owner/business-fields';
+import { HOMETAX_BUSINESS_CERT_URL } from '@/lib/site';
 
 import { openFileChooser } from './support/file-chooser';
 import { ownerShopId, signInAs, withDb } from './support/seed';
@@ -27,6 +28,7 @@ type ShopReview = {
   reviewedBy: string | null;
   appliedAt: Date | null;
   businessName: string;
+  businessDocPath: string | null;
 };
 
 // 테스트 전 값. 폰 크기 실행처럼 테스트를 건너뛰면 beforeEach가 돌지 않아 비어 있다(그때는 되돌릴 것도 없다)
@@ -40,6 +42,7 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
   if (!before) return;
   await restoreShopReview(before);
+  await deleteDocWait();
   // 다시 신청하면 AI 입점 심사가 그 신청의 기록을 남긴다(A-115 ②). 테스트 전 신청 시각이 아닌 기록은 이 테스트가 만든 것이다
   await deleteAiReviewsExcept(before.appliedAt);
   before = undefined;
@@ -177,6 +180,72 @@ test('다시 신청하다가 답을 받지 못하면 화면을 새로 읽어 승
   });
 });
 
+// 등록증 가리기 대기(A-115, AIREVIEW-12, #897). E2E에는 AI 키가 없어 대기가 저절로 생기지 않으므로 대기 줄을 직접 넣는다
+test('새 등록증을 확인하는 동안 사업자 정보 위에 알려 주고, 확인이 끝나면 안내가 사라진다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await signInAs(context, OWNER, baseURL!);
+  const waiting = page.getByRole('status').filter({ hasText: '새 등록증을 확인하고 있어요' });
+
+  // 1. 승인된 샵이 바꾼 등록증을 기다리는 중: 그동안 예전 등록증을 쓴다는 것도 알린다
+  await insertDocWait();
+  await page.goto('/owner/settings/business');
+  await expect(waiting).toContainText('그동안 지금 등록증을 그대로 써요');
+  await expect(page.getByRole('link', { name: '홈택스에서 발급하기' })).toHaveCount(0);
+
+  // 2. 가리기를 마치면 대기 줄이 없어지고 안내도 없다
+  await deleteDocWait();
+  await page.reload();
+  await expect(readOnlyValue(page, '상호')).toHaveText(before!.businessName);
+  await expect(waiting).toHaveCount(0);
+});
+
+test('새 등록증을 끝내 확인하지 못해 지웠으면 다시 발급해 올려 달라고 하고 홈택스로 가는 버튼을 보여 준다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await rejectShop(REJECTION_REASON);
+  await giveUpDocWait();
+  await signInAs(context, OWNER, baseURL!);
+  await page.goto('/owner/settings/business');
+
+  const notice = page
+    .getByRole('status')
+    .filter({ hasText: '[홈택스]에서 [사업자등록증]을 다시 발급해서 올려 주세요.' });
+  await expect(notice).toBeVisible();
+  // 누르면 홈택스가 새 탭으로 열린다(바깥 사이트라 누르지 않고 주소만 본다)
+  const link = notice.getByRole('link', { name: '홈택스에서 발급하기' });
+  await expect(link).toHaveAttribute('href', HOMETAX_BUSINESS_CERT_URL);
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(page.getByText('새 등록증을 확인하고 있어요')).toHaveCount(0);
+});
+
+test('승인된 샵의 새 등록증을 끝내 확인하지 못했으면 카카오톡 채널로 보내 달라고 하고 홈택스로 가는 버튼을 보여 준다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  // 승인된 샵은 예전 등록증을 그대로 쓰므로 샵의 등록증은 두고 대기 줄만 넣는다
+  await insertGivenUpDocWait();
+  await signInAs(context, OWNER, baseURL!);
+  await page.goto('/owner/settings/business');
+
+  const notice = page.getByRole('status').filter({
+    hasText: '[홈택스]에서 [사업자등록증]을 다시 발급해서 투리 카카오톡 채널로 보내 주세요.',
+  });
+  await expect(notice).toBeVisible();
+  await expect(notice.getByRole('link', { name: '홈택스에서 발급하기' })).toHaveAttribute(
+    'href',
+    HOMETAX_BUSINESS_CERT_URL,
+  );
+  // 지금 쓰는 등록증은 그대로 볼 수 있다
+  await expect(readOnlyValue(page, '상호')).toHaveText(before!.businessName);
+  await expect(page.getByText('다시 발급해서 올려 주세요')).toHaveCount(0);
+});
+
 /** 읽기 전용 표에서 그 항목의 값 칸 */
 function readOnlyValue(page: Page, label: string) {
   return page
@@ -212,7 +281,8 @@ async function shopReview(): Promise<ShopReview> {
   const [row] = await withDb(
     (sql) => sql<ShopReview[]>`
       select status, rejection_reason as "rejectionReason", reviewed_at as "reviewedAt",
-        reviewed_by as "reviewedBy", applied_at as "appliedAt", business_name as "businessName"
+        reviewed_by as "reviewedBy", applied_at as "appliedAt", business_name as "businessName",
+        business_doc_path as "businessDocPath"
       from shops where id = (${ownerShopId(sql, OWNER_EMAIL)})`,
   );
   return row;
@@ -252,13 +322,51 @@ async function rejectShop(reason: string) {
   );
 }
 
-/** 원장님 A 샵의 입점 상태·사유·심사·신청 시각·상호를 테스트 전 값으로 되돌린다 */
+/** 원장님 A 샵의 새 등록증을 '가리기 대기'로 둔다 */
+async function insertDocWait() {
+  await withDb(
+    (sql) => sql`
+      insert into business_doc_waits (shop_id, path, reason, uploaded_at, next_try_at)
+      values ((${ownerShopId(sql, OWNER_EMAIL)}), 'e2e/new-doc.png', 'ai_unavailable', now(),
+        now() + interval '1 hour')`,
+  );
+}
+
+/** 승인 전인 원장님 A 샵의 등록증을 끝내 가리지 못해 지운 상태로 둔다(정기 작업이 7일 뒤에 하는 것과 같은 칸) */
+async function giveUpDocWait() {
+  await withDb(
+    (sql) => sql`
+      update shops set business_doc_path = 'deleted/e2e/new-doc.png'
+      where id = (${ownerShopId(sql, OWNER_EMAIL)})`,
+  );
+  await insertGivenUpDocWait();
+}
+
+/** 원장님 A 샵에 끝내 가리지 못한 새 등록증의 대기 줄만 넣는다. 승인된 샵은 이 줄만 생긴다 */
+async function insertGivenUpDocWait() {
+  await withDb(
+    (sql) => sql`
+      insert into business_doc_waits (shop_id, reason, uploaded_at, gave_up_at)
+      values ((${ownerShopId(sql, OWNER_EMAIL)}), 'ai_unavailable', now() - interval '7 days', now())`,
+  );
+}
+
+/** 원장님 A 샵의 가리기 대기 줄을 지운다 */
+async function deleteDocWait() {
+  await withDb(
+    (sql) => sql`
+      delete from business_doc_waits where shop_id = (${ownerShopId(sql, OWNER_EMAIL)})`,
+  );
+}
+
+/** 원장님 A 샵의 입점 상태·사유·심사·신청 시각·상호·등록증 경로를 테스트 전 값으로 되돌린다 */
 async function restoreShopReview(review: ShopReview) {
   await withDb(
     (sql) => sql`
       update shops set status = ${review.status}, rejection_reason = ${review.rejectionReason},
         reviewed_at = ${review.reviewedAt}, reviewed_by = ${review.reviewedBy},
-        applied_at = ${review.appliedAt}, business_name = ${review.businessName}
+        applied_at = ${review.appliedAt}, business_name = ${review.businessName},
+        business_doc_path = ${review.businessDocPath}
       where id = (${ownerShopId(sql, OWNER_EMAIL)})`,
   );
 }

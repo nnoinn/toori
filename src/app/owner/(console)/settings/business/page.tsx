@@ -5,11 +5,14 @@ import { ErrorState, LoadingCards } from '@/components/ui/state';
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
 import { ensureOwnerPage } from '@/server/auth';
+import { readShopDocWait } from '@/server/shops/business-doc-wait-store';
 import { kstDateKey } from '@/lib/time';
 
 import { OwnerPage } from '../../owner-page';
 import { BusinessInfoForm } from './business-info-form';
 import { selectBusinessInfo } from './business-info-store';
+import { DocWaitNotice } from './doc-wait-notice';
+import { ownerDocWaitNotice } from './doc-wait-rules';
 
 export const metadata: Metadata = { title: '사업자 정보' };
 
@@ -34,17 +37,22 @@ export default function BusinessInfoPage() {
 async function BusinessInfoContent() {
   // 로그인하지 않았으면 로그인 화면, 원장님 가입 전이면 /owner/join 으로 보낸다
   const auth = await ensureOwnerPage(PAGE_PATH);
-  const [info, now] = await Promise.all([
+  const [info, docWait, now] = await Promise.all([
     selectBusinessInfo(getDb(), auth.shopId),
+    readShopDocWait(getDb(), auth.shopId),
     getRequestNow(),
   ]);
   if (!info) return <ErrorState description="샵을 찾을 수 없어요" />;
+  const notice = ownerDocWaitNotice(docWait, info.status);
   return (
-    <BusinessInfoForm
-      // 저장된 값이 바뀌면 폼이 입력 칸을 그 값으로 맞춘다(business-info-form.tsx)
-      shopId={auth.shopId}
-      today={kstDateKey(now)}
-      initial={info}
-    />
+    <>
+      {notice ? <DocWaitNotice notice={notice} /> : null}
+      <BusinessInfoForm
+        // 저장된 값이 바뀌면 폼이 입력 칸을 그 값으로 맞춘다(business-info-form.tsx)
+        shopId={auth.shopId}
+        today={kstDateKey(now)}
+        initial={info}
+      />
+    </>
   );
 }
