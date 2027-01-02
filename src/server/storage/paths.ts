@@ -48,6 +48,12 @@ const EXTENSIONS: Record<BusinessDocContentType, string> = {
 /** 서버가 만드는 파일 이름: 무작위 uuid + 확장자. 이 모양이 아니면 경로 확인에서 거절한다(../ 등) */
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const SHOP_IMAGE_NAME = new RegExp(`^${UUID}\\.(jpg|png|webp)$`);
+
+/**
+ * shop-images 버킷에서 서버가 만든 경로의 모양(샵 사진과 디자이너 계정이 올린 자기 사진). DB 조회(정규식 ~)에서 쓰려고 글자로 둔다.
+ * 쓰이지 않는 사진 지우기(shop-image-cleanup.ts)가 이 모양인 파일만 지울 후보로 본다
+ */
+export const SHOP_IMAGE_PATH_PATTERN = `^${UUID}/(designers/${UUID}/)?${UUID}\\.(jpg|png|webp)$`;
 const BUSINESS_DOC_NAME = new RegExp(`^${UUID}\\.(jpg|png|webp|pdf)$`);
 
 export type BusinessDocOwner = { userId: string } | { shopId: string };
