@@ -304,16 +304,20 @@ erDiagram
 | role | text | `owner`(입점을 신청한 원장님) / `staff`(초대 링크로 들어온 서브관리자) |
 | is_manager | boolean, 기본 false | 매니저(서브관리자만). 원장님이 켜고 끈다. 다음 요청부터 바로 바뀐다 |
 | designer_id | uuid, null → designers | 연결된 디자이너(같은 샵 디자이너만). 매니저만인 계정은 비어 있다 |
+| can_view_settlements | boolean, null | 정산·통계 보기 권한(#1197, 0048). 비어 있으면 역할의 기본값(매니저·디자이너 모두 꺼짐) |
+| can_cancel_reservations | boolean, null | 예약 취소하기 권한(#1197). 비어 있으면 기본값(매니저 켜짐, 디자이너 꺼짐) |
+| can_view_all_reservations | boolean, null | 샵 전체 예약 보기 권한(#1197). 비어 있으면 기본값(디자이너 꺼짐). 매니저는 늘 보므로 비운다 |
+| can_edit_menus | boolean, null | 메뉴·가격표 고치기 권한(#1197). 비어 있으면 기본값(매니저 켜짐, 디자이너 꺼짐) |
 | invited_by | uuid, null → owners | 초대 링크를 만든 원장님(서브관리자만) |
 | joined_at | timestamptz | 들어온 시각. 원장님 줄은 샵을 만든 시각 |
 | ended_at | timestamptz, null | 끝난 시각. 비어 있으면 지금 연결 |
 | end_reason | text, null | `removed`(원장님이 내보냄) / `left`(서브관리자가 나감) / `withdrawn`(그 계정이 탈퇴) / `shop_closed`(원장님이 탈퇴해서 샵의 다른 연결이 끝남) / `admin`(운영자가 끊음) |
 | ended_by | uuid, null → owners | 끝낸 계정. 내보냄은 원장님, 나감·탈퇴는 본인, 샵 탈퇴는 탈퇴한 원장님. 운영자가 끊으면 비우고 `admin_actions`에 남긴다 |
 
-- check: 원장님 줄은 매니저가 아니고 디자이너·초대한 사람이 없다. 서브관리자 줄은 매니저이거나 디자이너가 있고 초대한 사람이 있다. 끝난 시각 ⇔ 끝난 이유, 끝낸 계정은 끝났고 운영자가 끊지 않았을 때만, 끝난 시각 ≥ 들어온 시각
+- check: 원장님 줄은 매니저가 아니고 디자이너·초대한 사람이 없다. 서브관리자 줄은 매니저이거나 디자이너가 있고 초대한 사람이 있다. 끝난 시각 ⇔ 끝난 이유, 끝낸 계정은 끝났고 운영자가 끊지 않았을 때만, 끝난 시각 ≥ 들어온 시각. 권한 네 칸은 원장님 줄이면 모두 비어 있고, 매니저면 `can_view_all_reservations`가 비어 있다
 - 부분 unique(끝나지 않은 줄): `owner_id`(한 계정에 연결 하나, 지금 계정의 샵·역할을 요청마다 이걸로 찾는다), `shop_id` where `role = 'owner'`(한 샵에 원장님 하나), `designer_id`(한 디자이너에 계정 하나). 인덱스 `(shop_id, joined_at)`: 알림 받는 사람과 운영자 샵 상세의 계정 목록
 - **샵을 만들면 트리거(`shops_add_owner_member`)가 원장님 줄을 만든다.** 가입·시드·시나리오·테스트 모두 같은 트랜잭션에서 생겨서, 끝나지 않은 원장님 줄과 `shops.owner_id`는 늘 같다(원장님을 넘기는 기능은 없다). 탈퇴 상태로 만든 샵(테스트)은 끝난 원장님 줄이다
-- 트리거 `shop_members_guard`: 끝내기(끝난 시각·이유·끝낸 계정)와 매니저만 고칠 수 있고, 끝난 줄은 고칠 수 없다. 앱에서 지울 수 없다
+- 트리거 `shop_members_guard`: 끝내기(끝난 시각·이유·끝낸 계정)와 매니저·권한 네 칸만 고칠 수 있고, 끝난 줄은 고칠 수 없다. 앱에서 지울 수 없다
 - 원장님이 탈퇴하면 샵의 끝나지 않은 줄을 모두 끝낸다(원장님 `withdrawn`, 서브관리자 `shop_closed`, 끝낸 계정은 원장님). 30일 안에 되살리면 원장님 줄을 새로 만들고, 서브관리자 연결은 돌아오지 않는다(MEMBER-15)
 - 지금 데이터 옮기기(DB 함수 `shop_members_backfill_owners()`): 연결이 없는 샵마다 원장님 줄을 만든다. 탈퇴한 샵은 원장님 계정의 탈퇴 시각에 끝난 줄이다. 반려·심사 중인 샵도 연결된 것으로 본다(#793 고를 것 4 (가)). 다시 불러도 이미 연결이 있는 샵은 건너뛴다. Supabase API에서 부르지 못하게 실행 권한을 뺐다
 
@@ -1247,7 +1251,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | coupons | (customer_id, expires_at), unique(source_reservation_id) where reason = `owner_fault_compensation` | 보유 쿠폰, 원장님 귀책 보상 쿠폰은 예약 하나에 한 장(#419) |
 | settlement_items | (shop_id, settlement_id), unique(order_id) | 정산 묶기, 거래 하나에 한 줄 |
 | notifications | unique(dedupe_key, user_id, account_type), (created_at, id) where status = `failed` and error like `queued:%` | 받는 계정마다 중복 발송 방지(0037). 키만으로 찾는 곳도 첫 칸이 키라서 이 인덱스를 쓴다. 차례를 기다리는 푸시 꺼내기(NOTI-25, 0047) |
-| shop_members | 부분 unique(owner_id)·(shop_id) where 원장님·(designer_id), 끝나지 않은 줄만, (shop_id, joined_at), check: 역할별 칸, 끝난 칸 같이, 끝난 시각 ≥ 들어온 시각 | 한 계정에 연결 하나, 한 샵에 원장님 하나, 한 디자이너에 계정 하나(S-415) |
+| shop_members | 부분 unique(owner_id)·(shop_id) where 원장님·(designer_id), 끝나지 않은 줄만, (shop_id, joined_at), check: 역할별 칸, 권한 네 칸(원장님은 비움, 매니저는 샵 전체 예약 칸 비움), 끝난 칸 같이, 끝난 시각 ≥ 들어온 시각 | 한 계정에 연결 하나, 한 샵에 원장님 하나, 한 디자이너에 계정 하나(S-415) |
 | shop_invites | unique(token_hash), 부분 unique(designer_id)·(shop_id) where 매니저만, 열린 링크만, (shop_id, created_at), check: 해시 모양, 대상, 받은 칸 같이, 받은 것과 취소 함께 안 됨, 기한 > 만든 때 | 링크 찾기, 열린 링크 하나(S-415) |
 | shop_actions | (shop_id, created_at), check: 역할, detail은 객체, 고치기·지우기·비우기 막는 트리거 | 샵 작업 기록(S-415) |
 | slot_interests | unique(customer_id, slot_id), unique(customer_id, window_id), (customer_id, created_at), check: 매물·시간대 중 하나 | 같은 대상에 관심 한 번, 관심 화면 목록(C-211) |
@@ -1330,3 +1334,4 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | 2026-12-23 | 서브관리자·샵 없는 계정의 탈퇴 기록(S-415, #935 12/22 nnoinn 승인, 0045): `account_withdrawals_account_check`에서 원장님 쪽의 `shop_status_before is not null`만 뺐다. 샵 주인은 서버가 지금처럼 채우고 테스트로 지킨다. 규칙이 느슨해지기만 해서 이미 있는 줄은 모두 맞고, 점검 없이 적용한다 |
 | 2026-12-25 | 광고 그림의 보이는 영역 고르기(A-110, #1078 12/25 nnoinn 승인, 0046): `ads.image_source_path`(text)와 `ads.image_crop`(jsonb), 둘 다 비울 수 있고 같이 비거나 같이 찬다(`ads_image_source_check`). 이미 있는 광고는 비워 둔다. 비울 수 있는 칸만 더해서 점검 없이 적용한다 |
 | 2026-12-27 | 차례를 기다리는 푸시 인덱스(NOTI-25, #1113 12/27 nnoinn 승인, 0047): `notifications_push_queue_idx`. 다른 알림이 30만 개일 때 1만 명에게 보내는 시간이 17초에서 12초로 줄었다(#1110에서 잼). 표와 칸은 그대로라 점검 없이 적용한다 |
+| 2026-12-31 | 계정마다 권한 고르기(S-415, #1197 12/29 nnoinn 승인, 0048): `shop_members`에 비울 수 있는 칸 넷(`can_view_settlements`, `can_cancel_reservations`, `can_view_all_reservations`, `can_edit_menus`)과 check 둘(`shop_members_owner_permissions_check`, `shop_members_manager_permissions_check`). 비어 있으면 역할의 기본값이라 지금 계정은 바뀌지 않는다. 비울 수 있는 칸만 더해서 점검 없이 적용한다 |
