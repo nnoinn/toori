@@ -32,14 +32,15 @@ export const hasAdminRefund = sql<boolean>`exists (select 1 from ${refunds} wher
 export const voidInProgress = sql<boolean>`exists (select 1 from ${refunds} where ${refunds.reservationId} = ${reservations.id} and ${refunds.reason} = 'void' and ${refunds.status} = 'requested')`;
 
 /**
- * 정산 금액에 쓰는 칸: 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, S-111)과 신규 고객 표시(X-209, 비면 이 칸 전 예약이라 가산하지 않음).
+ * 정산 금액에 쓰는 칸: 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, S-111)과 확정 때 예약에 남긴 플랫폼 수수료율(X-210).
+ * 비율이 비어 있으면 이 칸 전에 확정된 예약이라 0%다. 샵의 지금 등급은 보지 않는다(등급이 바뀌어도 확정된 예약의 정산은 그대로).
  * reservations·slots·orders를 조인한 쿼리에서 쓴다. 예약 금액은 bookingAmountOf로 만든다
  */
 export const settleAmountColumns = {
   salePrice: slots.salePrice,
   optionsAmount: orders.optionsAmount,
   skippedOptionsAmount: reservations.skippedOptionsAmount,
-  newCustomer: reservations.newCustomer,
+  platformFeeRate: sql<number>`coalesce(${reservations.platformFeeRate}, 0)`,
 };
 
 /** 정산 규칙(SettleTarget)에 필요한 칸. reservations·slots를 조인하고 cancelRefund를 leftJoin한 쿼리에서 쓴다 */

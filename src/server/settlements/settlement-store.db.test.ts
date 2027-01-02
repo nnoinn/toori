@@ -163,7 +163,8 @@ describeDb('원장님 정산 내역 읽기 (실제 DB)', () => {
         salePrice: 14_000,
         optionsAmount: 0,
         skippedOptionsAmount: 0,
-        newCustomer: false,
+        platformFeeRate: 0,
+        feeGrade: null,
         discountRate: 30,
         couponUsed: false,
         cancelPenaltyRate: null,
@@ -387,7 +388,7 @@ describeDb('원장님 정산 내역 읽기 (실제 DB)', () => {
     });
   });
 
-  it('고른 옵션 금액·방문 처리 때 뺀 옵션 금액(S-111)과 신규 고객 표시(X-209)를 읽고, 비어 있던 신규 고객 표시는 false', async () => {
+  it('고른 옵션 금액·방문 처리 때 뺀 옵션 금액(S-111)과 예약에 남긴 플랫폼 수수료율(X-210)을 읽고, 비어 있던 비율은 0%다', async () => {
     await withRollback(async (tx) => {
       const shop = await createTestShop(tx, { status: 'approved' });
       const { customerId } = await createTestCustomer(tx);
@@ -406,7 +407,12 @@ describeDb('원장님 정산 내역 읽기 (실제 DB)', () => {
         .where(eq(orders.id, optioned.order.id));
       await tx
         .update(reservations)
-        .set({ newCustomer: true, skippedOptionIds: ['opt-long'], skippedOptionsAmount: 3_000 })
+        .set({
+          feeGrade: 'standard',
+          platformFeeRate: 8,
+          skippedOptionIds: ['opt-long'],
+          skippedOptionsAmount: 3_000,
+        })
         .where(eq(reservations.id, optioned.reservation.id));
 
       const rows = await readShopSettlementRows(tx, { shopId: shop.shopId });
@@ -415,13 +421,16 @@ describeDb('원장님 정산 내역 읽기 (실제 DB)', () => {
         salePrice: 14_000,
         optionsAmount: 0,
         skippedOptionsAmount: 0,
-        newCustomer: false,
+        // 이 칸 전에 확정된 예약(비어 있음)은 0%다
+        platformFeeRate: 0,
+        feeGrade: null,
       });
       expect(rowOf(optioned)).toMatchObject({
         salePrice: 14_000,
         optionsAmount: 5_000,
         skippedOptionsAmount: 3_000,
-        newCustomer: true,
+        platformFeeRate: 8,
+        feeGrade: 'standard',
       });
     });
   });

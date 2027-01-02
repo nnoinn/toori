@@ -14,6 +14,7 @@ import {
   settlements,
   slots,
 } from '@/db/schema';
+import type { FeeGrade } from '@/db/schema/fee-grades';
 import type { SettlementItemKind, SettlementStatus } from '@/db/schema/settlements';
 
 import { adminHoldCode } from './hold-conditions';
@@ -54,6 +55,7 @@ export async function readShopSettlementRows(
       menuName: slots.menuName,
       listPrice: slots.listPrice,
       ...settleAmountColumns,
+      feeGrade: reservations.feeGrade,
       discountRate: slots.discountRate,
       couponUsed: sql<boolean>`${orders.couponId} is not null`,
       // 확인 중 이의제기나 답을 기다리는 옵션 환불 신청이 있으면 정산 보류(#350 3장, S-111 ③). 목요일 묶기와 같은 조각
@@ -125,7 +127,8 @@ export async function readShopSettlementRows(
     salePrice: row.salePrice,
     optionsAmount: row.optionsAmount,
     skippedOptionsAmount: row.skippedOptionsAmount,
-    newCustomer: row.newCustomer === true,
+    platformFeeRate: row.platformFeeRate,
+    feeGrade: row.feeGrade as FeeGrade | null,
     discountRate: row.discountRate,
     couponUsed: row.couponUsed,
     cancelPenaltyRate: row.cancelPenaltyRate,

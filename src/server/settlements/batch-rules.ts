@@ -3,12 +3,12 @@
 // - 묶는 날: 지급일(매주 목요일, 공휴일이면 다음 영업일) 새벽. 기준 시각은 지급일 0시(한국 시간)이고,
 //   그때까지 이의제기 접수 기한이 지났고 확인 중 이의제기가 없는 거래를 묶는다(settle-rules.ts isReadyToSettle)
 // - 샵 하나 × 지급일 하나로 묶는다. 기간은 그 샵의 직전 지급일 다음 날 ~ 지급일, 첫 정산은 처음 묶이는 거래가 끝난 날부터
-// - 비율은 묶는 날의 정책값(플랫폼 수수료 방식, 결제 수수료율)을 쓴다(결정 1)
+// - 플랫폼 수수료율은 예약이 확정될 때 예약에 남긴 값이고(X-210), 결제 수수료율은 묶는 날의 정책값이다(결정 1)
 // - 남은 원장님 귀책 패널티를 오래된 것부터 떼고(allocatePenalties), 0원이 되면 지급 요청 없이 지급 완료(0원)로 끝낸다(결정 4)
 
 import type { SettlementItemKind, SettlementStatus } from '@/db/schema/settlements';
 import { kstDateKey, kstToUtc } from '@/lib/time';
-import { type PlatformFeeMode, SETTLEMENT_CATCH_UP_DAYS } from '@/server/policy';
+import { SETTLEMENT_CATCH_UP_DAYS } from '@/server/policy';
 
 import {
   allocatePenalties,
@@ -66,9 +66,8 @@ export type BatchItemInput = {
   kind: SettleKind;
   /** 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, S-111, bookingAmountOf) */
   bookingAmount: number;
-  discountRate: number;
-  /** 예약의 신규 고객 표시(X-209). 비어 있던 예약은 false */
-  newCustomer: boolean;
+  /** 확정 때 예약에 남긴 플랫폼 수수료율(%, X-210). 비어 있던 예약은 0 */
+  platformFeeRate: number;
   /** 고객이 쓴 쿠폰 금액(투리 부담, 원장님 정산과 무관) */
   couponAmount: number;
   /** 방문·노쇼 처리 또는 취소 시각 */
@@ -113,9 +112,8 @@ export function buildShopSettlement(input: {
   items: readonly BatchItemInput[];
   penalties: readonly OutstandingPenalty[];
   paymentFeeRate: number;
-  mode?: PlatformFeeMode;
 }): ShopSettlementDraft {
-  const { payoutDate, previousPayoutDate, items, penalties, paymentFeeRate, mode } = input;
+  const { payoutDate, previousPayoutDate, items, penalties, paymentFeeRate } = input;
   if (items.length === 0) throw new RangeError('묶을 거래가 없어요');
 
   const drafts = items.map((item): BatchItemDraft => {
@@ -130,10 +128,8 @@ export function buildShopSettlement(input: {
     );
     const fees = calcSettlementFees({
       baseAmount,
-      discountRate: item.discountRate,
+      platformFeeRate: item.platformFeeRate,
       paymentFeeRate,
-      mode,
-      newCustomer: item.newCustomer,
     });
     return {
       ...fees,

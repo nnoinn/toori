@@ -23,6 +23,9 @@ import {
 import { buildStatementList, scheduledStatement, storedStatement } from './statement-view';
 import type { SettlementStatement, SettlementStatementList } from './types';
 
+/** requireShopOwner를 지나면 원장님이라 수수료 등급을 넣는다. 다른 계정에도 열면 원장님일 때만 넘긴다(S-506) */
+const OWNER_VIEW = { showFeeGrade: true };
+
 /**
  * 내 샵의 정산서 목록. 기간은 지급일 기준 한국 날짜(시작일·끝일 포함, 최대 366일).
  * 이의제기로 보류 중인 거래, 남은 패널티, 정산 계좌를 같이 준다
@@ -49,7 +52,11 @@ export async function getSettlementStatements(input: {
   return ok(
     buildStatementList({
       stored,
-      unpaidItems: toSettlementItemViews(unpaidRows, { now, paymentFeeRate: PAYMENT_FEE_RATE }),
+      unpaidItems: toSettlementItemViews(unpaidRows, {
+        now,
+        paymentFeeRate: PAYMENT_FEE_RATE,
+        ...OWNER_VIEW,
+      }),
       lastPayoutDate,
       penalties,
       payoutAccount,
@@ -72,7 +79,7 @@ export async function getSettlementStatement(input: {
   const now = await getRequestNow();
   const db = getDb();
   const shopId = auth.data.shopId;
-  const options = { now, paymentFeeRate: PAYMENT_FEE_RATE };
+  const options = { now, paymentFeeRate: PAYMENT_FEE_RATE, ...OWNER_VIEW };
   const [[stored], payoutAccount] = await Promise.all([
     readShopSettlements(db, { shopId, payoutDate: payoutDate.data }),
     readPayoutAccount(db, shopId),

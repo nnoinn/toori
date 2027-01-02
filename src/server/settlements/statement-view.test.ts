@@ -1,4 +1,4 @@
-// 원장님 정산서 (S-501, #129 2장). 금액 기댓값은 docs/settlement-examples.md 3장(오픈 기간) 표 숫자다:
+// 원장님 정산서 (S-501, #129 2장). 금액 기댓값은 docs/settlement-examples.md 3장(파트너) 표 숫자다:
 // 이용 완료 43,515원(판매가 45,000원), 고객 취소 30% 13,055원(기준 13,500원), 합의 후 취소 50% 21,758원(기준 22,500원).
 // 결제 수수료 3.0%는 문서 가정의 PG 계약 전 임시 숫자라 테스트에만 넣는다. 원장님 귀책 패널티 5,000원은 CLAUDE.md(X-207).
 // 지급일은 기술 가이드 7장 "정산 주기" 예시(일요일 15시 → 4일 뒤 목요일 11/19, 수요일 18시 → 8일 뒤 목요일 11/26)다.
@@ -49,7 +49,8 @@ function row(extra: Partial<SettlementRow> = {}): SettlementRow {
     salePrice: 45_000,
     optionsAmount: 0,
     skippedOptionsAmount: 0,
-    newCustomer: false,
+    platformFeeRate: 0,
+    feeGrade: null,
     discountRate: 10,
     couponUsed: false,
     hasOpenDispute: false,
@@ -182,7 +183,7 @@ describe('scheduledStatements: 지급 예정 정산서', () => {
     expect(first.items.map((item) => item.reservationId)).toEqual(['agreed', 'visit', 'cancel']);
   });
 
-  it('플랫폼 수수료 합계는 수수료와 그 VAT를 더한다(법인 전환 뒤 할인 10%면 4,500원 + 450원)', () => {
+  it('플랫폼 수수료 합계는 수수료와 그 VAT를 더한다(일반 등급 할인 10%면 4,500원 + 450원)', () => {
     const [visit] = views([row()]);
     const [first] = scheduledStatements({
       items: [{ ...visit, platformFeeRate: 10, platformFee: 4_500, platformFeeVat: 450 }],

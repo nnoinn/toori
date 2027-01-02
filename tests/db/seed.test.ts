@@ -769,19 +769,18 @@ describeDb('시드 데이터 (실제 DB)', () => {
             sale_price: number;
             options_amount: number;
             skipped_options_amount: number;
-            new_customer: boolean | null;
-            discount_rate: number;
+            platform_fee_rate: number | null;
             penalty_rate: number | null;
             occurred_at: Date;
           }[]
         >`
           select si.order_id, si.kind, si.base_amount, si.fee_rate, si.fee_amount, si.fee_vat,
             si.payment_fee_rate, si.payment_fee, si.payment_fee_vat, si.payout_amount,
-            o.sale_price, o.options_amount, r.skipped_options_amount, r.new_customer,
-            sl.discount_rate, rf.penalty_rate,
+            o.sale_price, o.options_amount, r.skipped_options_amount,
+            r.platform_fee_rate, rf.penalty_rate,
             coalesce(r.cancelled_at, r.visit_recorded_at) as occurred_at
           from settlement_items si join orders o on o.id = si.order_id
-          join slots sl on sl.id = o.slot_id join reservations r on r.order_id = o.id
+          join reservations r on r.order_id = o.id
           left join refunds rf on rf.reservation_id = r.id
           where si.settlement_id = ${st.id}`;
         const previous =
@@ -800,8 +799,7 @@ describeDb('시드 데이터 (실제 DB)', () => {
                 ? { kind: 'penalty' as const, penaltyRate: item.penalty_rate ?? -1 }
                 : { kind: item.kind as 'sale' | 'no_show' },
             bookingAmount: item.sale_price + item.options_amount - item.skipped_options_amount,
-            discountRate: item.discount_rate,
-            newCustomer: item.new_customer === true,
+            platformFeeRate: item.platform_fee_rate ?? 0,
             couponAmount: 0,
             occurredAt: item.occurred_at,
           })),

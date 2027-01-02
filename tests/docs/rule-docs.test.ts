@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import type { FeeGrade } from '@/db/schema/fee-grades';
 import {
   AGREED_CANCEL_REFUND_RATE,
   AGREED_CANCEL_RESPONSE_HOURS,
@@ -18,7 +19,8 @@ import {
   MIN_DISCOUNT_RATE,
   OWNER_FAULT_COUPON_AMOUNT,
   OWNER_FAULT_PENALTY_AMOUNT,
-  type PlatformFeeMode,
+  getPlatformFeeRate,
+  PARTNER_PERIOD_MONTHS,
   PUBLISH_WINDOW_HOURS,
   REMINDER_MINUTES_BEFORE,
 } from '@/server/policy';
@@ -143,6 +145,15 @@ describe('CLAUDE.md 핵심 비즈니스 규칙의 숫자', () => {
     expect(MIN_DISCOUNT_RATE).toBe(Number(min));
   });
 
+  it('파트너가 되는 기간(X-210)', () => {
+    const [months] = find(
+      RULES,
+      'CLAUDE.md',
+      /파트너: 런칭하고 (\d+)개월 안에 가입해서 그 안에 첫 매물까지 올린 샵/,
+    );
+    expect(PARTNER_PERIOD_MONTHS).toBe(Number(months));
+  });
+
   it('판매가 예시: 정가 × (1 − 할인율), 100원 단위로 올리지 않는다', () => {
     const [list, rate, sale] = find(
       RULES,
@@ -238,29 +249,29 @@ describe('settlement-examples.md 3장·4장 이용 완료 표', () => {
   const saleTables: {
     chapter: string;
     heading: string;
-    mode: PlatformFeeMode;
+    grade: FeeGrade;
     newCustomer: boolean;
   }[] = [
     {
       chapter: '3장',
       heading: '3. 수수료 면제 예시 (파트너: 플랫폼 수수료 0%)',
-      mode: 'launch',
+      grade: 'partner',
       newCustomer: false,
     },
     {
       chapter: '4장',
       heading: '4. 일반 등급 예시 (할인율별 플랫폼 수수료)',
-      mode: 'tiered',
+      grade: 'standard',
       newCustomer: false,
     },
     {
       chapter: '4장 신규 고객',
       heading: '신규 고객의 첫 예약 (X-209, 플랫폼 수수료 +5%p)',
-      mode: 'tiered',
+      grade: 'standard',
       newCustomer: true,
     },
   ];
-  for (const { chapter, heading, mode, newCustomer } of saleTables) {
+  for (const { chapter, heading, grade, newCustomer } of saleTables) {
     for (const column of tableUnder(heading)) {
       it(`${chapter} ${column.name}`, () => {
         const [rate] = find(column.name, `표 열 "${column.name}"`, /(\d+)% 할인/);
@@ -269,10 +280,12 @@ describe('settlement-examples.md 3장·4장 이용 완료 표', () => {
         const paid = salePrice - couponOf(column.name);
         const fees = calcSettlementFees({
           baseAmount: settlementBaseAmount({ kind: 'sale', bookingAmount: salePrice }),
-          discountRate,
+          // 신규 고객 표는 가산(X-209)을 켰을 때의 모습이다. 지금은 꺼져 있다
+          platformFeeRate: getPlatformFeeRate(discountRate, grade, {
+            newCustomer,
+            surcharge: true,
+          }),
           paymentFeeRate: PAYMENT_FEE_RATE,
-          mode,
-          newCustomer,
         });
         const pg = pgFeeOf(paid);
         const turi = calcTuriShare({ fees, paidAmount: paid, refundAmount: 0, ...pg });
@@ -297,21 +310,21 @@ describe('settlement-examples.md 3장·4장 이용 완료 표', () => {
 });
 
 describe('settlement-examples.md 3장·4장 고객 취소 표', () => {
-  const cancelTables: { heading: string; mode: PlatformFeeMode }[] = [
+  const cancelTables: { heading: string; grade: FeeGrade }[] = [
     {
       heading: '수수료 면제, 고객이 30시간 전에 취소한 경우 (위약금 30%, 10% 할인 매물)',
-      mode: 'launch',
+      grade: 'partner',
     },
-    { heading: '고객이 30시간 전에 취소한 경우 (위약금 30%, 10% 할인 매물)', mode: 'tiered' },
+    { heading: '고객이 30시간 전에 취소한 경우 (위약금 30%, 10% 할인 매물)', grade: 'standard' },
   ];
-  for (const { heading, mode } of cancelTables) {
+  for (const { heading, grade } of cancelTables) {
     const [hours, penaltyRate, discountRate] = find(
       heading,
       `제목 "${heading}"`,
       /(\d+)시간 전에 취소한 경우 \(위약금 (\d+)%, (\d+)% 할인 매물\)/,
     ).map(Number);
     for (const column of tableUnder(heading)) {
-      it(`${mode === 'launch' ? '3' : '4'}장 ${column.name}`, () => {
+      it(`${grade === 'partner' ? '3' : '4'}장 ${column.name}`, () => {
         const salePrice = calcSalePrice(LIST_PRICE, discountRate);
         const paid = salePrice - couponOf(column.name);
         const refund = calcRefund({
@@ -327,9 +340,8 @@ describe('settlement-examples.md 3장·4장 고객 취소 표', () => {
         });
         const fees = calcSettlementFees({
           baseAmount: base,
-          discountRate,
+          platformFeeRate: getPlatformFeeRate(discountRate, grade),
           paymentFeeRate: PAYMENT_FEE_RATE,
-          mode,
         });
         const pg = pgFeeOf(paid - refund.refundAmount);
         const turi = calcTuriShare({
@@ -405,9 +417,8 @@ describe('settlement-examples.md 3장 합의 후 취소 표', () => {
       const agreed = calcAgreedCancel({ paidAmount: paid, bookingAmount: salePrice });
       const fees = calcSettlementFees({
         baseAmount: agreed.baseAmount,
-        discountRate: agreedDiscount,
+        platformFeeRate: getPlatformFeeRate(agreedDiscount, 'partner'),
         paymentFeeRate: PAYMENT_FEE_RATE,
-        mode: 'launch',
       });
       const pg = pgFeeOf(paid - agreed.refundAmount);
       const turi = calcTuriShare({

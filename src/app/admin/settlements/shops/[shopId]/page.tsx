@@ -96,7 +96,11 @@ async function ShopSettlements({ params }: { params: Params }) {
   ]);
   const list = buildStatementList({
     stored,
-    unpaidItems: toSettlementItemViews(unpaidRows, { now, paymentFeeRate: PAYMENT_FEE_RATE }),
+    unpaidItems: toSettlementItemViews(unpaidRows, {
+      now,
+      paymentFeeRate: PAYMENT_FEE_RATE,
+      showFeeGrade: true,
+    }),
     lastPayoutDate,
     penalties,
     payoutAccount,

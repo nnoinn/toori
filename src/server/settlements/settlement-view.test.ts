@@ -1,9 +1,9 @@
-// 원장님 정산 내역 한 줄과 합계 (S-501·S-502, #129). 금액 기댓값은 docs/settlement-examples.md 3장(오픈 기간) 표 숫자다.
+// 원장님 정산 내역 한 줄과 합계 (S-501·S-502, #129). 금액 기댓값은 docs/settlement-examples.md 3장(파트너) 표 숫자다.
 // 문서 가정의 결제 수수료 3.0%는 PG 계약 전 임시 숫자라 테스트에만 넣는다(정책값은 아직 null).
 // 지급일은 기술 가이드 7장 "정산 주기" 예시(일요일 15시 서비스 → 4일 뒤 목요일)를 쓴다.
 // 이의제기 접수 기한은 기술 가이드 7장 "이의제기"(영업일 기준 48시간, 토·일 제외): 일요일 처리 → 월요일 0시부터 48시간 → 수요일 0시.
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { kstToUtc } from '@/lib/time';
 
@@ -14,21 +14,6 @@ import {
   type SettlementRow,
   toSettlementItemView,
 } from './settlement-view';
-
-// 플랫폼 수수료 방식. 지금은 오픈 기간(launch)이고, 신규 고객 가산(X-209)을 보는 테스트만 법인 전환 뒤(tiered)로 바꾼다
-const feeMode = vi.hoisted(() => ({ value: 'launch' as 'launch' | 'tiered' }));
-vi.mock('@/server/policy', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/server/policy')>();
-  return {
-    ...actual,
-    get PLATFORM_FEE_MODE() {
-      return feeMode.value;
-    },
-  };
-});
-afterEach(() => {
-  feeMode.value = 'launch';
-});
 
 /** 한국 시간 'YYYY-MM-DD HH:MM' → UTC Date */
 function kst(value: string): Date {
@@ -61,7 +46,8 @@ function row(extra: Partial<SettlementRow> = {}): SettlementRow {
     salePrice: 45_000,
     optionsAmount: 0,
     skippedOptionsAmount: 0,
-    newCustomer: false,
+    platformFeeRate: 0,
+    feeGrade: null,
     discountRate: 10,
     couponUsed: false,
     hasOpenDispute: false,
@@ -123,6 +109,7 @@ describe('toSettlementItemView: 아직 묶지 않은 거래', () => {
       hoursBeforeStart: null,
       baseAmount: 45_000,
       platformFeeRate: 0,
+      feeGrade: null,
       platformFee: 0,
       platformFeeVat: 0,
       paymentFeeRate: null,
@@ -249,24 +236,69 @@ describe('toSettlementItemView: 아직 묶지 않은 거래', () => {
     ).toMatchObject({ optionsAmount: 5_000, baseAmount: 15_000, payoutAmount: 14_505 });
   });
 
-  it('신규 고객 첫 예약(X-209)은 법인 전환 뒤 플랫폼 수수료에 5%p를 더하고(10% → 15%), 오픈 기간에는 0%다', () => {
+  it('플랫폼 수수료율은 예약에 남긴 값을 쓴다(X-210): 0%면 없고, 일반 10%면 4,500원, 가산이 붙은 15%면 6,750원', () => {
     const options = { now: NOW, paymentFeeRate: DOC_PAYMENT_FEE_RATE };
-    expect(toSettlementItemView(row({ newCustomer: true }), options)).toMatchObject({
+    expect(toSettlementItemView(row(), options)).toMatchObject({
       platformFeeRate: 0,
       platformFee: 0,
       payoutAmount: 43_515,
     });
-    feeMode.value = 'tiered';
-    expect(toSettlementItemView(row({ newCustomer: true }), options)).toMatchObject({
+    expect(toSettlementItemView(row({ platformFeeRate: 10 }), options)).toMatchObject({
+      platformFeeRate: 10,
+      platformFee: 4_500,
+      platformFeeVat: 450,
+      payoutAmount: 38_565,
+    });
+    expect(toSettlementItemView(row({ platformFeeRate: 15 }), options)).toMatchObject({
       platformFeeRate: 15,
       platformFee: 6_750,
       platformFeeVat: 675,
       payoutAmount: 36_090,
     });
-    expect(toSettlementItemView(row(), options)).toMatchObject({
+    // 고객 취소 위약금도 같은 비율이다: 45,000 × 30% = 13,500원의 10%
+    expect(
+      toSettlementItemView(cancelledRow('customer', 30, { platformFeeRate: 10 }), options),
+    ).toMatchObject({ baseAmount: 13_500, platformFeeRate: 10, platformFee: 1_350 });
+  });
+
+  it('수수료 등급은 예약에 남긴 값을 그대로 준다(X-210, SETTLE-31): 방문·노쇼·고객 취소·합의 후 취소·이미 묶인 줄', () => {
+    const options = { now: NOW, paymentFeeRate: DOC_PAYMENT_FEE_RATE, showFeeGrade: true };
+    const gradeOf = (target: SettlementRow) => toSettlementItemView(target, options)?.feeGrade;
+    for (const feeGrade of ['partner', 'standard', 'excellent'] as const) {
+      expect(gradeOf(row({ feeGrade }))).toBe(feeGrade);
+      expect(gradeOf(row({ feeGrade, visitResult: 'no_show' }))).toBe(feeGrade);
+      expect(gradeOf(cancelledRow('customer', 30, { feeGrade }))).toBe(feeGrade);
+      expect(gradeOf(cancelledRow('agreed', 50, { feeGrade }))).toBe(feeGrade);
+      expect(gradeOf(row({ feeGrade, item: settled() }))).toBe(feeGrade);
+    }
+    // 등급을 남기기 전에 확정된 예약
+    expect(gradeOf(row())).toBeNull();
+  });
+
+  it('수수료를 계산하지 않는 줄(원장님 사정 취소·무효)은 등급을 비운다(SETTLE-31)', () => {
+    const options = { now: NOW, paymentFeeRate: DOC_PAYMENT_FEE_RATE, showFeeGrade: true };
+    expect(
+      toSettlementItemView(cancelledRow('owner_fault', null, { feeGrade: 'standard' }), options),
+    ).toMatchObject({ kind: 'owner_cancel', feeGrade: null });
+    expect(
+      toSettlementItemView(row({ feeGrade: 'standard', voidedAt: NOW }), options),
+    ).toMatchObject({ kind: 'void', feeGrade: null });
+  });
+
+  it('등급을 보여 준다고 넘기지 않으면 비우고, 비율과 금액은 그대로다(매니저·디자이너용, SETTLE-31)', () => {
+    const options = { now: NOW, paymentFeeRate: DOC_PAYMENT_FEE_RATE };
+    const standard = { feeGrade: 'standard', platformFeeRate: 10 } as const;
+    expect(toSettlementItemView(row(standard), options)).toMatchObject({
+      feeGrade: null,
       platformFeeRate: 10,
       platformFee: 4_500,
     });
+    expect(
+      toSettlementItemView(row({ ...standard, item: settled() }), options)?.feeGrade,
+    ).toBeNull();
+    const list = { rows: [row(standard)], unpaidRows: [], outstandingPenalty: 0, ...options };
+    expect(buildSettlementList(list).items[0].feeGrade).toBeNull();
+    expect(buildSettlementList({ ...list, showFeeGrade: true }).items[0].feeGrade).toBe('standard');
   });
 
   it.each([
@@ -477,7 +509,7 @@ describe('buildSettlementList: 합계와 다음 지급', () => {
     expect(list.nextPayout).toEqual({ date: '2026-11-19', count: 1, payoutAmount: 43_515 });
   });
 
-  it('수수료 합계는 플랫폼 수수료와 그 VAT, 결제 수수료와 그 VAT를 더한다(법인 전환 뒤 묶인 줄)', () => {
+  it('수수료 합계는 플랫폼 수수료와 그 VAT, 결제 수수료와 그 VAT를 더한다(일반 등급으로 묶인 줄)', () => {
     const list = buildSettlementList({
       rows: [
         row({
