@@ -26,6 +26,7 @@ import {
 } from '@/db/schema';
 import type { ExtraOption } from '@/db/schema/shops';
 import { slotStatusIs } from '@/features/slot-status/slot-status-sql';
+import { orderBookerName } from '@/server/payments/booker';
 import { optionRejectedAt } from '@/server/refunds/option-refund-conditions';
 import { ownerListedSlot } from '@/server/slots/visibility';
 
@@ -71,7 +72,7 @@ const RESERVATION_CONDITIONS: Record<ReservationFilter, SQL | undefined> = {
 const RESERVATION_SORT_BY: Record<ReservationSortColumn, SQLWrapper> = {
   booked: reservations.createdAt,
   shop: shops.name,
-  customer: customers.name,
+  customer: orderBookerName,
   start: slots.startAt,
   amount: orders.amount,
 };
@@ -93,8 +94,8 @@ export type ReservationRow = {
   visitResult: VisitResult | null;
   shopName: string;
   menuName: string;
-  /** 고객 이름. 원장님이 보는 예약자 이름과 같다(#375) */
-  customerName: string;
+  /** 그 예약의 예약자 이름. 원장님이 보는 이름과 같다(#375, #1248) */
+  bookerName: string;
   customerNickname: string;
   startAt: Date;
   amount: number;
@@ -103,8 +104,8 @@ export type ReservationRow = {
 
 /**
  * 예약 목록(기본은 최근에 예약한 것부터, sort로 바꾼다. 정렬한 값이 같으면 최근에 예약한 것부터, 그것도 같으면 예약번호 순).
- * 예약번호·샵 이름·메뉴·고객 이름·닉네임 일부로 찾고, 기간(by로 예약한 날이나 서비스 날)과 샵의 지역으로 거른다(#1075).
- * 원장님은 예약자 이름을 보므로(#375) 원장님이 말한 이름으로도 찾을 수 있게 한다(11/22 손 점검).
+ * 예약번호·샵 이름·메뉴·예약자 이름·고객 이름·닉네임 일부로 찾고, 기간(by로 예약한 날이나 서비스 날)과 샵의 지역으로 거른다(#1075).
+ * 원장님은 예약자 이름을 보고 손님은 자기 이름을 말하므로, 둘이 다른 예약(#1248)은 어느 이름으로도 찾을 수 있게 한다(11/22 손 점검).
  * 한 쪽(ADMIN_PAGE_SIZE)씩 읽는다(#1010)
  */
 export async function selectReservations(
@@ -120,7 +121,7 @@ export async function selectReservations(
   const { column, direction } = input.sort ?? RESERVATION_SORT.initial;
   const search = searchCondition(input.query, {
     word: (term) => [
-      ...textMatches(term, shops.name, customers.name, customers.nickname),
+      ...textMatches(term, shops.name, orderBookerName, customers.name, customers.nickname),
       ...menuMatches(term, slots),
     ],
     number: reservationCodeMatches(reservations.code),
@@ -149,7 +150,7 @@ export async function selectReservations(
       visitResult: reservations.visitResult,
       shopName: shops.name,
       menuName: slots.menuName,
-      customerName: customers.name,
+      bookerName: orderBookerName,
       customerNickname: customers.nickname,
       startAt: slots.startAt,
       amount: orders.amount,
@@ -297,9 +298,11 @@ export type ReservationDetail = {
   hoursBeforeStartAtCancel: number | null;
   createdAt: Date;
   customerId: string;
-  /** 고객 이름. 원장님이 보는 예약자 이름과 같다(#375) */
+  /** 예약한 계정의 이름 */
   customerName: string;
   customerNickname: string;
+  /** 그 예약의 예약자 이름. 원장님이 보는 이름과 같다(#375, #1248) */
+  bookerName: string;
   shopId: string;
   shopName: string;
   menuName: string;
@@ -349,6 +352,7 @@ export async function selectReservationDetail(
       customerId: customers.id,
       customerName: customers.name,
       customerNickname: customers.nickname,
+      bookerName: orderBookerName,
       shopId: shops.id,
       shopName: shops.name,
       menuName: slots.menuName,

@@ -177,7 +177,7 @@ async function Detail({ params }: { params: Params }) {
             </Field>
             <Field label="메뉴">{detail.menuName}</Field>
             <Field label="일시">{formatKst(detail.startAt)}</Field>
-            {/* 원장님이 보는 예약자 이름과 같게 이름을 보여 주고, 닉네임은 옆에 둔다(11/22 손 점검, 이의제기 화면과 같음) */}
+            {/* 예약한 계정. 닉네임은 옆에 둔다(11/22 손 점검, 이의제기 화면과 같음) */}
             <Field label="고객">
               <Link
                 href={`/admin/users/customers/${detail.customerId}`}
@@ -187,6 +187,10 @@ async function Detail({ params }: { params: Params }) {
               </Link>
               <span className="text-muted-foreground"> · 닉네임 {detail.customerNickname}</span>
             </Field>
+            {/* 원장님은 이 이름으로 본다(#1248). 계정 이름과 같으면 같은 이름을 두 번 적지 않는다 */}
+            {detail.bookerName === detail.customerName ? null : (
+              <Field label="예약자">{detail.bookerName}</Field>
+            )}
             <Field label="예약한 시각">{formatKst(detail.createdAt)}</Field>
             <Field label="방문 처리">{when(detail.visitRecordedAt)}</Field>
           </dl>

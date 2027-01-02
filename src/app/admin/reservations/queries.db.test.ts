@@ -376,7 +376,7 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
         expect(rows[0]).toMatchObject({
           code: reservation.code,
           shopName,
-          customerName: name,
+          bookerName: name,
           customerNickname: nickname,
           menuName: '커트',
           amount: 14_000,
@@ -574,6 +574,52 @@ describeDb('매물·예약 조회 (실제 DB)', () => {
         .returning();
       const { rows } = await selectSlots(tx, { filter: 'all', query: menuName, now: BEFORE_START });
       expect(rows.map((row) => row.slotId)).toEqual([reserved.id]);
+    });
+  });
+
+  it('예약자를 따로 적은 예약(#1248)은 목록에 예약자 이름을 보여 주고 예약자·고객 이름 어느 쪽으로도 찾고 예약자 이름으로 정렬한다. 상세는 둘을 따로 읽는다', async () => {
+    await withRollback(async (tx) => {
+      const shopName = unique('예약자샵');
+      const shop = await createTestShop(tx, { status: 'approved', name: shopName });
+      const key = unique('');
+      const book = async (start: string, end: string, account: string, booker: string | null) => {
+        const { customerId } = await createTestCustomer(tx);
+        await tx.update(customers).set({ name: account }).where(eq(customers.id, customerId));
+        const made = await createTestReservation(tx, shop, customerId, start, end, 'confirmed');
+        await tx
+          .update(orders)
+          .set({ bookerName: booker, bookerPhone: booker && '000-1111-2222' })
+          .where(eq(orders.id, made.order.id));
+        return made.reservation.id;
+      };
+      const other = await book('10:00', '11:00', `가계정${key}`, `하예약${key}`);
+      const same = await book('11:00', '12:00', `나계정${key}`, null);
+
+      const find = async (
+        query: string,
+        sort?: ListSort<keyof typeof RESERVATION_SORT.columns>,
+      ) => {
+        const { rows, total } = await selectReservations(tx, { filter: 'all', query, sort });
+        expect(total).toBe(rows.length);
+        return rows.map((row) => [row.reservationId, row.bookerName]);
+      };
+      const otherRow = [other, `하예약${key}`];
+      const sameRow = [same, `나계정${key}`];
+      expect(await find(`하예약${key}`)).toEqual([otherRow]);
+      expect(await find(`가계정${key}`)).toEqual([otherRow]);
+      expect(await find(shopName, { column: 'customer', direction: 'asc' })).toEqual([
+        sameRow,
+        otherRow,
+      ]);
+
+      expect(await selectReservationDetail(tx, other)).toMatchObject({
+        customerName: `가계정${key}`,
+        bookerName: `하예약${key}`,
+      });
+      expect(await selectReservationDetail(tx, same)).toMatchObject({
+        customerName: `나계정${key}`,
+        bookerName: `나계정${key}`,
+      });
     });
   });
 

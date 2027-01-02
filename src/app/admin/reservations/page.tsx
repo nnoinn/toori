@@ -87,7 +87,7 @@ const TAB_LABELS: Record<LookupTab, string> = {
   windows: '시간대 매물',
 };
 const SEARCH_HINTS: Record<LookupTab, string> = {
-  reservations: '예약번호, 샵 이름, 메뉴, 고객 이름·닉네임',
+  reservations: '예약번호, 샵 이름, 메뉴, 예약자·고객 이름, 닉네임',
   slots: '샵 이름, 메뉴',
   windows: '샵 이름, 담긴 서비스',
 };
@@ -315,7 +315,7 @@ async function ReservationList({ params }: ListProps) {
                     <td className={cn(CELL, NAME_CELL)}>{row.shopName}</td>
                     <td className={cn(CELL, NAME_CELL)}>{row.menuName}</td>
                     <td className={cn(CELL, PERSON_CELL)}>
-                      {row.customerName}
+                      {row.bookerName}
                       <span className="block text-xs text-muted-foreground">
                         {row.customerNickname}
                       </span>
