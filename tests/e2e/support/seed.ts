@@ -63,7 +63,8 @@ export async function withDb<T>(run: (sql: postgres.Sql) => Promise<T>): Promise
  * 관리 기능으로 로그인 링크를 만들고 바로 확인해서 세션 쿠키를 받는다(간편 로그인 화면은 로봇이 누르지 않는다, AUTH-07)
  * 고객 계정은 첫 로그인 안내(C-107)를 이미 본 것으로 해 둔다. 안내 창이 다른 흐름을 가리지 않게 하려는 것이다.
  * 안내가 저절로 뜨는지 보는 테스트만 onboardingSeen: false로 부른다.
- * 끝날 즈음 별점 모달(C-508)도 같은 이유로 그 고객의 예약 모두에 띄운 것으로 해 둔다. 모달을 보는 테스트만 ratingPromptSeen: false로 부른다
+ * 끝날 즈음 별점 모달(C-508)도 같은 이유로 그 고객의 예약 모두에 띄운 것으로 해 둔다. 모달을 보는 테스트만 ratingPromptSeen: false로 부른다.
+ * 원장님 쪽으로 로그인하는 시드 고객도 같다. 그 탭에서 고객으로 바꾸면 창이 떠서 뒤의 글을 역할로 찾지 못한다(#1284)
  */
 /**
  * 시드 원장님 샵 id를 고르는 조각. sql 안에 넣어 쓴다. 예: where shop_id = (${ownerShopId(sql, 'owner-a@seed.test')})
@@ -116,7 +117,7 @@ export async function signInAs(
   // 세션 쿠키는 로그인 확인 뒤 조금 늦게 쓰인다
   await expect.poll(() => jar.size, { message: '로그인 쿠키' }).toBeGreaterThan(0);
 
-  if (mode === 'customer') {
+  if (mode === 'customer' || account.startsWith('customer')) {
     await setOnboardingSeen(account, onboardingSeen);
     await setRatingPromptSeen(account, ratingPromptSeen);
   }
