@@ -127,6 +127,7 @@ describeDb('파트너 기록과 결제 확정이 겹칠 때 (실제 DB, 연결 �
       pgStatus: 'PAID',
       payMethod: 'PaymentMethodCard',
       paidAt: PAID_AT,
+      now: PAID_AT,
     });
 
   const grades = () =>

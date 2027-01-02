@@ -65,7 +65,7 @@ export function FeeGradeCard({
 
 function GradeRecords({ records }: { records: FeeGradeRecord[] }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table aria-label="수수료 등급 기록" className="w-full min-w-[40rem] text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
