@@ -127,7 +127,7 @@ test.afterEach(async ({ page }) => {
   await reopen(page);
 });
 
-test('전체 점검을 켜면 화면은 안내 한 장, API는 503이고, 운영자 로그인과 결제 웹훅은 열려 있다. 열어 둔 화면에서 누르면 점검 문구가 나온다', async ({
+test('전체 점검을 켜면 화면은 안내 한 장, API는 503이고, 운영자 로그인과 결제 웹훅은 열려 있다. 열어 둔 화면에서 누르면 점검 문구가 나온다. 운영자가 점검을 끝내면 다시 열린다', async ({
   page,
   context,
   browser,
@@ -187,6 +187,23 @@ test('전체 점검을 켜면 화면은 안내 한 장, API는 503이고, 운영
   // E2E에는 웹훅 비밀값이 없어서(setup/local-supabase.mjs) 웹훅이 '설정 없음'으로 답한다. 점검에 막히지 않고 웹훅까지 간 것을 본다
   const webhook = await page.request.post('/api/webhooks/portone', { data: {} });
   expect(await webhook.json()).toEqual({ error: 'NOT_CONFIGURED' });
+
+  // 점검 중에도 운영자는 로그인한 채로 운영자 화면을 열고, 직접 점검을 끝낼 수 있다(3-1 점검 88번).
+  // 막히면 정한 끝 시각까지 아무도 다시 열 수 없다. 이 화면의 손님은 로그인하지 않은 채로 두려고 따로 연 브라우저로 한다
+  const operator = await browser.newContext();
+  await signInAs(operator, 'admin-a', baseURL!);
+  const adminTab = await operator.newPage();
+  expect((await adminTab.goto('/admin/users'))?.status()).toBe(200);
+  await expect(adminTab.getByRole('heading', { level: 1, name: '회원' })).toBeVisible();
+  expect((await adminTab.goto('/admin/maintenance'))?.status()).toBe(200);
+  await adminTab.getByRole('button', { name: '지금 끝내기', exact: true }).click();
+  await adminTab
+    .getByRole('dialog')
+    .getByRole('button', { name: '지금 끝내기', exact: true })
+    .click();
+  await expect(adminTab.getByText('예약했거나 하고 있는 점검이 없어요.')).toBeVisible();
+  await operator.close();
+  await expect.poll(() => statusOf(page, '/home'), REFLECTED_WITHIN).toBe(200);
 });
 
 test('예약한 점검은 24시간 전부터 화면 위 배너로 알리고, 그동안 화면은 그대로 열려 있다', async ({
