@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   owner: null as unknown,
   admin: null as unknown,
   shopIdOf: null as string | null,
+  ownerExists: false,
   userIdOf: null as string | null,
   ownerReads: [] as unknown[],
   customerReads: [] as unknown[],
@@ -36,6 +37,7 @@ vi.mock('@/server/admin/access-log', () => ({
 }));
 vi.mock('./history-store', () => ({
   readOwnerShopId: async () => state.shopIdOf,
+  ownerAccountExists: async () => state.ownerExists,
   readCustomerUserId: async () => state.userIdOf,
   readOwnerHistory: async (_db: unknown, input: unknown) => {
     state.ownerReads.push(input);
@@ -72,6 +74,7 @@ beforeEach(() => {
   state.owner = ok({ userId: 'owner-user', ownerId: OWNER_ID, shopId: 'shop-mine' });
   state.admin = ok({ userId: 'admin-user' });
   state.shopIdOf = 'shop-of-owner';
+  state.ownerExists = true;
   state.userIdOf = 'customer-user';
   state.ownerReads = [];
   state.customerReads = [];
@@ -222,12 +225,26 @@ describe('운영자 계정 이력 (AUTH-13)', () => {
       },
     );
     state.shopIdOf = null;
+    state.ownerExists = false;
     expect(
       await getAdminAccountHistory({ accountType: 'owner', accountId: OWNER_ID }),
     ).toMatchObject({
       ok: false,
       error: { code: 'ACCOUNT_NOT_FOUND' },
     });
+    state.userIdOf = null;
+    expect(
+      await getAdminAccountHistory({ accountType: 'customer', accountId: CUSTOMER_ID }),
+    ).toMatchObject({ ok: false, error: { code: 'ACCOUNT_NOT_FOUND' } });
+    expect(state.accessLogs).toEqual([]);
+  });
+
+  it('디자이너·매니저와 샵이 없는 계정은 계정을 못 찾은 것이 아니라 NO_OWN_SHOP이고, 읽지도 기록하지도 않는다', async () => {
+    state.shopIdOf = null;
+    expect(await getAdminAccountHistory({ accountType: 'owner', accountId: OWNER_ID })).toEqual(
+      fail('NO_OWN_SHOP', '이 계정이 원장님인 샵이 없어서 이력이 없어요'),
+    );
+    expect(state.ownerReads).toEqual([]);
     expect(state.accessLogs).toEqual([]);
   });
 

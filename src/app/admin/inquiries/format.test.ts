@@ -11,6 +11,7 @@ import {
   inquiryHref,
   inquiryTabHref,
   keptInquiryValues,
+  missingPhotoText,
   senderHref,
   senderKindLabel,
   senderLabel,
@@ -46,6 +47,14 @@ describe('운영자 문의 화면 주소와 이름표', () => {
     expect(said({ ...customer, name: ' ' })).toBe('고객 · (이름 없음)');
     expect(senderHref(customer)).toBe('/admin/users/customers/c-1');
     expect(senderHref(owner)).toBe('/admin/users/owners/o-1');
+  });
+
+  it('붙은 사진 가운데 못 연 사진이 있으면 몇 장인지 알려 주고, 모두 열리거나 사진이 없으면 아무 말도 하지 않는다', () => {
+    expect(missingPhotoText(3, 2)).toBe('사진 3장 중 1장을 불러오지 못했어요');
+    expect(missingPhotoText(3, 1)).toBe('사진 3장 중 2장을 불러오지 못했어요');
+    expect(missingPhotoText(3, 0)).toBe('사진을 불러오지 못했어요');
+    expect(missingPhotoText(3, 3)).toBeNull();
+    expect(missingPhotoText(0, 0)).toBeNull();
   });
 });
 

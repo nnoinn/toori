@@ -246,6 +246,8 @@ export type AdminInquiryDetail = {
   body: string;
   photoPaths: string[];
   sender: InquirySenderRef;
+  /** 보낸 계정이 탈퇴했다. 답변해도 알림이 가지 않는다(notifyInquiryAnswered) */
+  senderWithdrawn: boolean;
   reservation: {
     id: string;
     code: string;
@@ -273,6 +275,8 @@ export async function selectAdminInquiryDetail(
       body: inquiries.body,
       photoPaths: inquiries.photoPaths,
       ...senderColumns,
+      customerWithdrawnAt: customers.withdrawnAt,
+      ownerWithdrawnAt: owners.withdrawnAt,
       reservationId: reservations.id,
       reservationCode: reservations.code,
       shopName: reservationShops.name,
@@ -302,6 +306,7 @@ export async function selectAdminInquiryDetail(
     body: row.body,
     photoPaths: row.photoPaths,
     sender: toSender(row),
+    senderWithdrawn: Boolean(row.customerWithdrawnAt ?? row.ownerWithdrawnAt),
     reservation:
       row.reservationId && row.reservationCode && row.shopName && row.menuName && row.startAt
         ? {

@@ -18,6 +18,7 @@ import { requireAdmin, requireOwner } from '@/server/auth';
 import { clampHistoryPage, toHistoryPage } from './history-page';
 import {
   type HistoryReadRange,
+  ownerAccountExists,
   readCustomerHistory,
   readCustomerUserId,
   readOwnerHistory,
@@ -31,12 +32,14 @@ import {
   type AccountType,
   HISTORY_CATEGORY_KINDS,
   HISTORY_PAGE_SIZE,
+  NO_OWN_SHOP,
 } from './history-types';
 
 const HISTORY_ERRORS = {
   INVALID_INPUT: '이력을 다시 불러와 주세요',
   INVALID_PERIOD: '기간을 다시 골라 주세요. 시작일이 끝일보다 늦어요',
   ACCOUNT_NOT_FOUND: '계정을 찾을 수 없어요',
+  [NO_OWN_SHOP]: '이 계정이 원장님인 샵이 없어서 이력이 없어요',
 } as const;
 type HistoryError = keyof typeof HISTORY_ERRORS;
 
@@ -96,7 +99,10 @@ export async function getOwnerAccountHistory(
   return ok(toHistoryPage(lists, parsed.page, HISTORY_PAGE_SIZE));
 }
 
-/** 운영자: 원장님(owners.id)·고객(customers.id) 계정의 이력. 볼 때마다 열람 기록을 남긴다 */
+/**
+ * 운영자: 원장님(owners.id)·고객(customers.id) 계정의 이력. 볼 때마다 열람 기록을 남긴다.
+ * 원장님 이력은 그 계정이 원장님인 샵의 이력이라, 디자이너·매니저와 샵이 없는 계정은 NO_OWN_SHOP으로 끝난다(보여 줄 것이 없어 열람 기록도 없다)
+ */
 export async function getAdminAccountHistory(
   input: AccountHistoryQuery & { accountType: AccountType; accountId: string },
 ): Promise<Result<AccountHistoryPage>> {
@@ -115,7 +121,11 @@ export async function getAdminAccountHistory(
     accountType === 'owner'
       ? await readOwnerShopId(db, accountId).then((shopId) => (shopId ? { shopId } : null))
       : await readCustomerUserId(db, accountId).then((userId) => (userId ? { userId } : null));
-  if (!target) return fail('ACCOUNT_NOT_FOUND', HISTORY_ERRORS.ACCOUNT_NOT_FOUND);
+  if (!target) {
+    const noOwnShop = accountType === 'owner' && (await ownerAccountExists(db, accountId));
+    const code: HistoryError = noOwnShop ? NO_OWN_SHOP : 'ACCOUNT_NOT_FOUND';
+    return fail(code, HISTORY_ERRORS[code]);
+  }
 
   // 이력에는 예약·환불·동의 기록이 보여서 회원 상세처럼 열람 기록을 남긴다(기록을 못 남기면 오류로 끝난다)
   await recordAdminAccess(auth.data.userId, {
