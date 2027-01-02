@@ -12,7 +12,7 @@ import {
 } from '@/server/notifications/alerts';
 import { finishedCancellation, getPortOnePayment } from '@/server/payments/portone';
 
-import { skipsPortOne } from './refund-payment';
+import { CANCEL_PG_REASONS, lookUpRefundByReason, skipsPortOne } from './refund-payment';
 import { reopenAgreedRequest } from './agreed-cancel-store';
 import { recordOwnerFaultExtras } from './owner-fault-store';
 import { type CancelRequest, clearRequestedCancel, finishCancelRecord } from './refund-store';
@@ -48,7 +48,9 @@ export async function finishCancel(
       band: request.band,
       penaltyRate: request.penaltyRate,
       refundAmount,
-      penaltyAmount: differs ? request.paidAmount - refundAmount : request.penaltyAmount,
+      penaltyAmount: differs
+        ? request.paidAmount - request.refundedAmount - refundAmount
+        : request.penaltyAmount,
       pgCancellationId: refund.cancellationId,
       reviewReason:
         [
@@ -62,7 +64,8 @@ export async function finishCancel(
       now,
     });
     if (!recorded) return null;
-    // 원장님 귀책 취소는 같은 트랜잭션에서 쓴 쿠폰 돌려주기·보상 쿠폰·패널티·합의 후 요청 닫기까지 한다(#419)
+    // 원장님 귀책 취소는 같은 트랜잭션에서 쓴 쿠폰 돌려주기·보상 쿠폰·패널티·합의 후 요청 닫기까지 한다(#419).
+    // 이의제기로 시작한 뒤에 바꾼 취소면 이의제기 결론도 같이 기록한다(A-104)
     if (request.reason === 'owner_fault') {
       return recordOwnerFaultExtras(tx, {
         reservationId: request.reservationId,
@@ -111,6 +114,18 @@ export async function lookUpRefund(paymentId: string): Promise<RefundLookup> {
 }
 
 /**
+ * 이 취소의 환불 상태. 앞서 돌려준 돈이 있는 결제(옵션을 돌려준 예약을 원장님 사정 취소로 바꿈, A-104)는 취소 내역에 다른 환불도
+ * 있어서 이 취소가 보낸 사유로 가른다. 가르지 않으면 앞선 옵션 환불을 이번 환불로 잘못 본다
+ */
+export function lookUpCancelRefund(
+  request: Pick<CancelRequest, 'paymentId' | 'refundedAmount' | 'reason'>,
+): Promise<RefundLookup> {
+  return request.refundedAmount > 0
+    ? lookUpRefundByReason(request.paymentId, CANCEL_PG_REASONS[request.reason])
+    : lookUpRefund(request.paymentId);
+}
+
+/**
  * 돌려준 돈이 없는 취소의 진행 중 표시를 지운다. 합의 후 취소면 요청도 다시 답 기다림(만료 시각이 지났으면 만료)으로 돌린다.
  * 한 트랜잭션이라 하나만 되는 일이 없다. 지우기만 되면 요청이 '동의'로 남아 손님은 계속 CANCEL_FINISHING, 원장님은 다시 요청할 수
  * 없고, 정리 작업도 그 요청을 다시 찾지 못한다(#346 리뷰). 실패하면 둘 다 그대로 남아 정리 작업이 다시 한다
@@ -156,7 +171,7 @@ export async function settleRequestedCancel(
     return finish({ cancellationId: null, amount: request.refundAmount });
   }
 
-  const found = await lookUpRefund(request.paymentId);
+  const found = await lookUpCancelRefund(request);
   if (found.state === 'refunded') return finish(found.refund);
   if (found.state === 'pending') return 'left';
   return clear();

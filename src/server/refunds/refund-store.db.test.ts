@@ -62,6 +62,7 @@ describeDb('예약 취소 DB 읽기 (실제 DB)', () => {
         paymentId: order.paymentId,
         status: 'confirmed',
         paidAmount: order.amount,
+        refundedAmount: 0,
         bookingAmount: slot.salePrice,
         couponAmount: 0,
         startAt: slot.startAt,

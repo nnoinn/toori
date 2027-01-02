@@ -73,3 +73,45 @@ export type VoidedReservation = {
   /** ISO */
   voidedAt: string;
 };
+
+/**
+ * 이의제기 결론 [원장님 사정 취소로 바꿈] 확인 창의 값(A-104, 시작한 뒤에 확인된 원장님 사정 취소). 금액은 화면에서 계산하지 않고
+ * 이 값을 보여준다
+ */
+export type OwnerFaultChangePreview = {
+  disputeId: string;
+  reservationId: string;
+  /** 지금 바꿀 수 있는지. 진행 중인 것을 이어서 할 수 있어도 true */
+  changeable: boolean;
+  /** 바꿀 수 없는 이유. 문구는 OWNER_FAULT_CHANGE_ERRORS. 바꿀 수 있으면 null */
+  blockReason:
+    | 'ALREADY_RESOLVED'
+    | 'ALREADY_VOIDED'
+    | 'CUSTOMER_CANCELLED'
+    | 'ALREADY_CANCELLED'
+    | 'SETTLEMENT_BUNDLED'
+    | 'REFUND_IN_PROGRESS'
+    | null;
+  /** 이미 시작해서 환불 결과를 기다리고 있다. 다시 누르면 처음 저장한 금액으로 이어서 한다 */
+  inProgress: boolean;
+  /** 손님이 실제 결제한 금액 */
+  paidAmount: number;
+  /** 이미 돌려준 금액(하지 않은 옵션 등, S-111) */
+  refundedAmount: number;
+  /** 이번에 돌려줄 금액 = 결제액 − 이미 돌려준 금액 */
+  refundAmount: number;
+  /** 손님이 쓴 쿠폰 금액(돌려준다). 없으면 0 */
+  usedCouponAmount: number;
+  /** 손님에게 주는 보상 쿠폰(정책값) */
+  compensationCouponAmount: number;
+  /** 원장님 패널티(정책값). 아직 지급하지 않은 정산금에서 뗀다 */
+  penaltyAmount: number;
+};
+
+/** 원장님 사정 취소로 바꾸기를 끝낸 결과 */
+export type ChangedToOwnerFault = {
+  disputeId: string;
+  reservationId: string;
+  /** 이번에 돌려준 금액 */
+  refundAmount: number;
+};

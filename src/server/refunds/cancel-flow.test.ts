@@ -1,4 +1,4 @@
-// 취소 환불을 시작할 때 누가 했는지 남기기(onStart, S-415 MEMBER-23). 저장·포트원은 가짜로 바꾼다.
+// 취소 환불을 시작할 때 누가 했는지 남기기(onStart, S-415 MEMBER-23)와, 이미 일부 돌려준 결제의 남은 금액(A-104). 저장·포트원은 가짜로 바꾼다.
 // 환불 진행의 나머지(거절·대기·이어서 하기)는 cancel.test.ts, 실제 DB는 tests/flows/manager-cancel.db.test.ts가 본다.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,9 @@ const state = vi.hoisted(() => ({
   steps: [] as unknown[],
   started: true,
   startError: null as Error | null,
+  payments: [] as unknown[],
+  pgResult: null as unknown,
+  lookups: [] as unknown[],
 }));
 
 vi.mock('./refund-store', () => ({
@@ -21,14 +24,18 @@ vi.mock('./refund-store', () => ({
   clearRequestedCancel: async () => true,
 }));
 vi.mock('./refund-payment', () => ({
-  refundPayment: async () => {
+  refundPayment: async (input: unknown) => {
     state.steps.push(['pg']);
-    return { ok: true, cancellationId: 'c-1', amount: 45_000 };
+    state.payments.push(input);
+    return state.pgResult;
   },
 }));
 vi.mock('./finish-cancel', () => ({
   finishCancel: async () => ({ refundAmount: 45_000 }),
-  lookUpRefund: async () => ({ state: 'none' }),
+  lookUpCancelRefund: async (request: unknown) => {
+    state.lookups.push(request);
+    return { state: 'none' };
+  },
 }));
 
 const { runCancelRefund } = await import('./cancel-flow');
@@ -53,6 +60,7 @@ const target: RefundTarget = {
   paymentId: 'toori-1',
   status: 'confirmed',
   paidAmount: 45_000,
+  refundedAmount: 0,
   bookingAmount: 45_000,
   couponAmount: 0,
   startAt: new Date('2026-11-05T06:00:00.000Z'),
@@ -76,6 +84,9 @@ beforeEach(() => {
   state.steps = [];
   state.started = true;
   state.startError = null;
+  state.payments = [];
+  state.pgResult = { ok: true, cancellationId: 'c-1', amount: 45_000 };
+  state.lookups = [];
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -101,6 +112,34 @@ describe('runCancelRefund의 onStart', () => {
     expect(state.steps).toEqual([
       ['request', 'tx'],
       ['onStart', 'tx'],
+    ]);
+  });
+});
+
+describe('runCancelRefund의 환불 금액', () => {
+  it('취소할 수 있는 금액은 결제액에서 이미 돌려준 금액을 뺀 것이다. 돌려준 것이 없으면 결제액 그대로다', async () => {
+    await run();
+    await run({ refundedAmount: 10_000 });
+    const sent = {
+      paymentId: 'toori-1',
+      paidAmount: 45_000,
+      refundAmount: 45_000,
+      reason: '원장님 사정 취소',
+    };
+    expect(state.payments).toEqual([
+      { ...sent, cancellableAmount: 45_000 },
+      { ...sent, cancellableAmount: 35_000 },
+    ]);
+  });
+
+  it('포트원이 거절하면 이미 돌려준 금액과 취소 이유를 넘겨 이 취소의 환불을 찾는다', async () => {
+    state.pgResult = { ok: false, reason: 'rejected' };
+    expect(await run({ refundedAmount: 10_000 })).toMatchObject({
+      ok: false,
+      error: { code: 'REFUND_FAILED' },
+    });
+    expect(state.lookups).toMatchObject([
+      { paymentId: 'toori-1', refundedAmount: 10_000, reason: 'owner_fault' },
     ]);
   });
 });

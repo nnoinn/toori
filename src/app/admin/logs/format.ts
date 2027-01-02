@@ -50,6 +50,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'shop.business_doc_delete': '등록증 파일 지움',
   'dispute.register': '이의제기 등록(카카오톡 채널)',
   'dispute.resolve': '이의제기 결론',
+  // 시작한 뒤에 확인된 원장님 사정 취소(A-104). 메모는 결론 메모다
+  'dispute.owner_fault_cancel': '원장님 사정 취소로 바꿈',
   'visit.override': '방문으로 바꿈(노쇼 취소)',
   'visit.record': '방문·노쇼 대신 처리',
   // 운영자 확인으로 넘어온 옵션 환불 신청에 대신 답함(S-111 ③)

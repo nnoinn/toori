@@ -30,7 +30,7 @@ const state = vi.hoisted(() => ({
   clearError: null as Error | null,
   finishes: [] as unknown[][],
   finished: { refundAmount: 31_500 } as { refundAmount: number } | null | Error,
-  lookups: [] as string[],
+  lookups: [] as [paymentId: string, reason: string][],
   lookup: { state: 'none' } as unknown,
 }));
 
@@ -77,8 +77,8 @@ vi.mock('./finish-cancel', () => ({
     if (state.finished instanceof Error) throw state.finished;
     return state.finished;
   },
-  lookUpRefund: async (paymentId: string) => {
-    state.lookups.push(paymentId);
+  lookUpCancelRefund: async (request: { paymentId: string; reason: string }) => {
+    state.lookups.push([request.paymentId, request.reason]);
     return state.lookup;
   },
 }));
@@ -94,6 +94,7 @@ function target(extra: Partial<RefundTarget> = {}): RefundTarget {
     paymentId: 'toori-1',
     status: 'confirmed',
     paidAmount: 45_000,
+    refundedAmount: 0,
     bookingAmount: 45_000,
     couponAmount: 0,
     startAt: START,
@@ -301,7 +302,7 @@ describe('cancelReservation', () => {
   it('포트원이 거절했고 취소 내역이 없으면 진행 중 표시를 지우고 REFUND_FAILED', async () => {
     state.pgResult = { ok: false, reason: 'rejected' };
     expect(codeOf(await cancel())).toBe('REFUND_FAILED');
-    expect(state.lookups).toEqual(['toori-1']);
+    expect(state.lookups).toEqual([['toori-1', 'customer_cancel']]);
     expect(state.cleared).toEqual([RESERVATION]);
     expect(state.finishes).toEqual([]);
   });

@@ -32,6 +32,12 @@ export const hasAdminRefund = sql<boolean>`exists (select 1 from ${refunds} wher
 export const voidInProgress = sql<boolean>`exists (select 1 from ${refunds} where ${refunds.reservationId} = ${reservations.id} and ${refunds.reason} = 'void' and ${refunds.status} = 'requested')`;
 
 /**
+ * 시작한 뒤에 확인된 원장님 사정 취소(A-104)가 진행 중인 예약. 끝나면 정산 줄이 없으므로 끝날 때까지 묶지 않는다. 확인 중인 이의제기가
+ * 있어서 이미 보류지만, 무효와 같이 한 번 더 막는다
+ */
+export const ownerFaultInProgress = sql<boolean>`exists (select 1 from ${refunds} where ${refunds.reservationId} = ${reservations.id} and ${refunds.reason} = 'owner_fault' and ${refunds.status} = 'requested')`;
+
+/**
  * 정산 금액에 쓰는 칸: 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, S-111)과 신규 고객 표시(X-209, 비면 이 칸 전 예약이라 가산하지 않음).
  * reservations·slots·orders를 조인한 쿼리에서 쓴다. 예약 금액은 bookingAmountOf로 만든다
  */
@@ -92,7 +98,7 @@ export function narrowSettleTarget<
  * 정산 줄을 만들 수 있는 예약(정산 규칙 settlementKindOf와 같은 조건을 SQL로):
  * 방문·노쇼 처리된 이용 완료이거나, 끝난 고객 취소·합의 후 취소 환불이 있는 취소. 운영자 취소 환불이 있으면 뺀다.
  * 원장님 사정 취소·자동 취소·운영자 취소는 정산 줄이 없어서 묶기 후보에서 뺀다(#394 리뷰 2번, 읽는 줄이 계속 늘지 않게).
- * 무효로 처리했거나 무효가 진행 중인 예약도 뺀다(A-108, #423)
+ * 무효로 처리했거나 무효가 진행 중인 예약도 뺀다(A-108, #423). 원장님 사정 취소로 바꾸는 중인 예약도 같다(A-104)
  */
 export const settleableReservation = and(
   or(
@@ -109,4 +115,5 @@ export const settleableReservation = and(
   not(hasAdminRefund),
   isNull(reservations.voidedAt),
   not(voidInProgress),
+  not(ownerFaultInProgress),
 );

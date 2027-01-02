@@ -5,7 +5,7 @@
 
 import 'server-only';
 
-import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 
 import type { getDb } from '@/db';
 import {
@@ -25,6 +25,7 @@ import { recordAdminAction } from '@/server/admin/action-store';
 import { reopenSameTimeAfterCancel } from '@/server/slots/same-time';
 
 import { closeOptionRefundRequests } from './option-refund-request-store';
+import { removeUnbundledSettlementItems } from './settlement-cleanup';
 import { voidBlockReason } from './void-rules';
 
 /** 무효가 끝나 이의제기 결론을 '무효'로 기록할 때의 결론 메모(운영자 이의제기 상세에 보인다) */
@@ -309,15 +310,7 @@ export async function finishVoid(
     .where(and(eq(disputes.reservationId, input.reservationId), eq(disputes.status, 'open')));
 
   // 아직 묶이지 않은 정산 줄은 지운다(무효는 기준 금액 0). 묶인 줄은 지우지 않고 알린다(시작할 때 막지만 정산 묶기와 겹친 경우)
-  await tx
-    .delete(settlementItems)
-    .where(and(eq(settlementItems.orderId, input.orderId), isNull(settlementItems.settlementId)));
-  const [bundled] = await tx
-    .select({ id: settlementItems.id })
-    .from(settlementItems)
-    .where(and(eq(settlementItems.orderId, input.orderId), isNotNull(settlementItems.settlementId)))
-    .limit(1);
-  if (bundled) {
+  if (await removeUnbundledSettlementItems(tx, input.orderId)) {
     console.error(
       '[void] 정산에 묶인 뒤 무효가 끝났어요. 지급 요청 전에 정산에서 빼 주세요:',
       input.reservationId,

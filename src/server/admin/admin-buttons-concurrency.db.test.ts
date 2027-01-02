@@ -1,5 +1,5 @@
 // 운영자가 같은 건을 동시에 두 번 처리할 때(두 번 누름, 창 두 개)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다(3-1 점검 56·57번).
-// 입점 승인·반려, 이의제기 결론, 알림 보내기, 환불 [다시 시도]와 정리 작업이 겹칠 때를 본다.
+// 입점 승인·반려, 이의제기 결론, 원장님 사정 취소로 바꾸기, 알림 보내기, 환불 [다시 시도]와 정리 작업이 겹칠 때를 본다.
 // 방문·노쇼는 visit-concurrency, 취소 환불은 refund-concurrency가 본다.
 // 연결이 둘 이상이고 데이터가 저장(커밋)돼 있어야 해서, 따로 둔 DB(connectCommittedDb)에 저장하고 끝에 지운다.
 // 운영자 기록은 지울 수 없어서(#372) 이 테스트의 운영자 한 명과 그 기록만 그 DB에 남는다.
@@ -50,6 +50,7 @@ vi.mock('@/server/payments/portone', async (original) => ({
 }));
 
 const { readDisputeToResolve, resolveDisputeInTx } = await import('@/server/disputes/admin-store');
+const { startOwnerFaultChange } = await import('@/server/refunds/dispute-owner-fault-store');
 const { settleRequestedCancel } = await import('@/server/refunds/finish-cancel');
 const { insertAgreedCancelRequest, markAgreedCancelRequest } =
   await import('@/server/refunds/agreed-cancel-store');
@@ -199,6 +200,77 @@ describeDb('운영자 버튼을 동시에 두 번 (실제 DB, 연결 여러 개)
       expect(await actionsOf(disputeId)).toEqual([
         { action: 'dispute.resolve', memo: `no_change: ${winner}` },
       ]);
+    }
+  });
+
+  it('[원장님 사정 취소로 바꿈]을 두 창에서 누르거나 다른 결론과 동시에 눌러도 하나만 시작하고, 환불 기록은 많아야 한 줄이다', async () => {
+    for (let round = 0; round < REPEAT; round++) {
+      const hour = String(16 + round).padStart(2, '0');
+      const { disputeId, reservationId } = await db.transaction(async (tx) => {
+        const { reservation } = await createTestReservation(
+          tx,
+          shop,
+          made.customerId,
+          `${hour}:00`,
+          `${hour}:30`,
+          'completed',
+          { visitResult: 'visited' },
+        );
+        const [row] = await tx
+          .insert(disputes)
+          .values({
+            reservationId: reservation.id,
+            type: 'after_start',
+            content: '동시 테스트',
+            status: 'open',
+            channel: 'app',
+            receivedAt: NOW,
+          })
+          .returning({ id: disputes.id });
+        return { disputeId: row.id, reservationId: reservation.id };
+      });
+      const change = async (memo: string) => {
+        const started = await startOwnerFaultChange(db as unknown as Db, {
+          disputeId,
+          reservationId,
+          memo,
+          adminId: made.adminId,
+          now: NOW,
+        });
+        return typeof started === 'string' ? started : 'started';
+      };
+      const resolve = () =>
+        db.transaction(async (tx) => {
+          const dispute = await readDisputeToResolve(tx, disputeId);
+          if (dispute?.status !== 'open' || dispute.ownerFaultInProgress) return 'blocked';
+          await resolveDisputeInTx(tx, {
+            dispute,
+            outcome: 'no_change',
+            memo: '그대로 둠',
+            adminId: made.adminId,
+            now: NOW,
+          });
+          return 'resolved';
+        });
+      const [first, second, other] = await Promise.all([
+        change('첫째 창'),
+        change('둘째 창'),
+        resolve(),
+      ]);
+      const requested = await db
+        .select({ status: refunds.status })
+        .from(refunds)
+        .where(eq(refunds.reservationId, reservationId));
+      const actions = (await actionsOf(disputeId)).map(({ action }) => action);
+      if (other === 'resolved') {
+        expect([first, second]).toEqual(['ALREADY_RESOLVED', 'ALREADY_RESOLVED']);
+        expect(requested).toEqual([]);
+        expect(actions).toEqual(['dispute.resolve']);
+      } else {
+        expect([first, second].sort()).toEqual(['REFUND_IN_PROGRESS', 'started']);
+        expect(requested).toEqual([{ status: 'requested' }]);
+        expect(actions).toEqual(['dispute.owner_fault_cancel']);
+      }
     }
   });
 

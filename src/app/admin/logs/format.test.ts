@@ -136,6 +136,7 @@ describe('이름표와 대상', () => {
   it('아는 한 일은 이름으로, 모르는 값(객체 속성 이름 포함)은 그대로', () => {
     expect(labelOf(ACTION_LABELS, 'shop.approve')).toBe('입점 승인');
     expect(labelOf(ACTION_LABELS, 'dispute.resolve')).toBe('이의제기 결론');
+    expect(labelOf(ACTION_LABELS, 'dispute.owner_fault_cancel')).toBe('원장님 사정 취소로 바꿈');
     expect(labelOf(ACTION_LABELS, 'notification.target_send')).toBe('대상 알림 보내기');
     expect(labelOf(TARGET_TYPE_LABELS, 'target_notification')).toBe('대상 알림');
     // 알림 목록(#373 ⑤)의 한 일과 대상

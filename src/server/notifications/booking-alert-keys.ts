@@ -10,6 +10,8 @@ export const BOOKING_EVENTS = {
   ownerFaultCancelledByManager: 'reservation.owner_fault_cancelled_by_manager',
   /** 원장님이 직접 취소했을 때 매니저와 그 매물 디자이너에게(12/29 nnoinn, MEMBER-23) */
   ownerFaultCancelledByOwner: 'reservation.owner_fault_cancelled_by_owner',
+  /** 이의제기로 시작한 뒤에 원장님 사정 취소가 됐을 때 샵에(A-104) */
+  ownerFaultCancelledByDispute: 'reservation.owner_fault_cancelled_by_dispute',
   agreedCancelled: 'reservation.agreed_cancel_agreed',
   voided: 'reservation.voided',
   /** 예약을 확정하지 못해 결제를 돌려줬다. 예약이 없어서 id는 주문 id다 */

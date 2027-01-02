@@ -24,6 +24,7 @@ import type { getDb } from '@/db';
 import {
   coupons,
   customers,
+  disputes,
   notifications,
   orders,
   owners,
@@ -43,6 +44,7 @@ import {
   SHOP_CANCEL_EVENTS,
   SHOP_CANCEL_ROLES,
 } from './booking-alert-keys';
+import { changedToOwnerFault } from './dispute-cancel-store';
 import { startedInShop } from './shop-cancel-store';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
@@ -158,6 +160,21 @@ function shopCancelMissed(db: DbReader): SQL {
   );
 }
 
+/** 이의제기로 시작한 뒤에 바뀐 원장님 사정 취소인데 샵에 갈 알림이 빠졌다(A-104) */
+function disputeCancelMissed(db: DbReader): SQL {
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(disputes)
+      .where(
+        and(
+          changedToOwnerFault(reservations.id),
+          shopMissed(db, BOOKING_EVENTS.ownerFaultCancelledByDispute, refunds.processedAt),
+        ),
+      ),
+  );
+}
+
 /** 손님이 이 주문에 쓴 쿠폰을 돌려받았는지. 돌려주면 쿠폰의 쓴 주문이 비워진다(그 뒤 다른 주문에 썼을 수도 있다) */
 const couponReturned = sql<boolean>`(${orders.couponId} is not null and ${coupons.usedOrderId} is distinct from ${orders.id})`;
 
@@ -215,7 +232,11 @@ export async function readMissedBookingAlerts(
             ),
             and(
               eq(refunds.reason, 'owner_fault'),
-              or(customerMissed(db, BOOKING_EVENTS.ownerFaultCancelled), shopCancelMissed(db)),
+              or(
+                customerMissed(db, BOOKING_EVENTS.ownerFaultCancelled),
+                shopCancelMissed(db),
+                disputeCancelMissed(db),
+              ),
             ),
             and(
               eq(refunds.reason, 'agreed_cancel'),

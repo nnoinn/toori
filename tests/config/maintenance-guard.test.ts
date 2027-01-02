@@ -110,6 +110,7 @@ describe('돈이 움직이는 길과 서비스 점검 (A-117)', () => {
       'src/server/refunds/admin-owner-fault-cancel.ts',
       'src/server/refunds/agreed-cancel.ts',
       'src/server/refunds/cancel.ts',
+      'src/server/refunds/dispute-owner-fault.ts',
       'src/server/refunds/option-refund-request.ts',
       'src/server/refunds/owner-fault-cancel.ts',
       'src/server/refunds/void-reservation.ts',

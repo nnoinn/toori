@@ -122,7 +122,9 @@ export function disputeContentProblem(
  * 지금 고를 수 있는 결론(#350 nnoinn 리뷰 1번). 돈이 오가는 결론(환불 예외 refund_exception, 원장님 귀책 취소로 바꿈
  * owner_fault_cancel)은 처리 기능이 생길 때까지 고를 수 없다(화면은 "준비 중"). 그동안 이의제기는 확인 중(open)으로 남아
  * 정산 보류도 그대로다. 기능이 생기면 여기에 하나씩 더한다(DB 목록에는 이미 있다).
- * 무효(voided)는 여기서 고르지 않는다. 예약 상세의 [예약 무효]로 처리하면 무효가 끝날 때 결론이 저절로 기록된다(void-store.ts finishVoid, 11/22)
+ * 무효(voided)는 여기서 고르지 않는다. 예약 상세의 [예약 무효]로 처리하면 무효가 끝날 때 결론이 저절로 기록된다(void-store.ts finishVoid, 11/22).
+ * 원장님 귀책 취소로 바꿈도 환불을 거쳐야 해서 여기에 더하지 않는다. 서버 함수 changeToOwnerFault(refunds/dispute-owner-fault.ts)가
+ * 환불을 끝낸 뒤 결론을 기록하고, 화면은 다음 PR에서 붙인다
  */
 export const READY_DISPUTE_OUTCOMES = [
   'no_show_confirmed',

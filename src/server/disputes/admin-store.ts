@@ -13,6 +13,7 @@ import {
   type DisputeStatus,
   type DisputeType,
   disputes,
+  refunds,
   reservations,
 } from '@/db/schema';
 import type { ReservationStatus, VisitResult } from '@/db/schema/payments';
@@ -59,6 +60,8 @@ export type DisputeToResolve = {
   status: DisputeStatus;
   reservationStatus: ReservationStatus;
   visitResult: VisitResult | null;
+  /** 원장님 사정 취소로 바꾸는 환불이 진행 중이다(A-104) */
+  ownerFaultInProgress: boolean;
 };
 
 /** 결론을 기록할 이의제기와 예약을 같이 잠그고 읽는다(두 운영자가 동시에 기록해도 한 번만). 없으면 null */
@@ -79,9 +82,22 @@ export async function readDisputeToResolve(
     .where(eq(disputes.id, disputeId))
     .for('update', { of: [disputes, reservations] });
   if (!row) return null;
+  // 예약 줄을 잠근 뒤에 따로 읽는다. 바꾸기를 시작하는 쪽도 예약 줄을 잠가서, 그쪽이 방금 넣은 기록이 여기서 보인다
+  const [changing] = await tx
+    .select({ id: refunds.id })
+    .from(refunds)
+    .where(
+      and(
+        eq(refunds.reservationId, row.reservationId),
+        eq(refunds.reason, 'owner_fault'),
+        eq(refunds.status, 'requested'),
+      ),
+    )
+    .limit(1);
   // DB의 check 제약이 정해진 값만 허용한다
   return {
     ...row,
+    ownerFaultInProgress: changing !== undefined,
     status: row.status as DisputeStatus,
     reservationStatus: row.reservationStatus as ReservationStatus,
     visitResult: row.visitResult as VisitResult | null,
