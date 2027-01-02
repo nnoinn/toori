@@ -19,6 +19,15 @@ describe('운영자 조회 공통 모양', () => {
     expect(toSearchQuery('가'.repeat(60))).toHaveLength(50);
   });
 
+  it('검색어에서 DB가 받지 않는 널 글자(주소의 %00)와 반만 남은 이모지를 뺀다(OPS-44)', () => {
+    expect(toSearchQuery('가\0나')).toBe('가나');
+    expect(toSearchQuery(' \0 ')).toBe('');
+    // 50자에서 자르면서 이모지가 반으로 나뉠 때
+    expect(toSearchQuery(`${'가'.repeat(49)}💇`)).toBe('가'.repeat(49));
+    expect(toSearchQuery('\uD83D샘플')).toBe('샘플');
+    expect(toSearchQuery('💇 샘플')).toBe('💇 샘플');
+  });
+
   it('검색 패턴은 % _ \\ 를 글자 그대로 찾는다', () => {
     expect(containsPattern('샘플')).toBe('%샘플%');
     expect(containsPattern('10%_a\\b')).toBe('%10\\%\\_a\\\\b%');

@@ -23,9 +23,22 @@ export function toPageNumber(value: string | undefined): number {
   return /^[1-9]\d{0,5}$/.test(value ?? '') ? Number(value) : 1;
 }
 
+/**
+ * 검색어에 둘 수 없는 글자(손님 검색 src/features/map/search.ts와 같다). 널 글자(주소의 %00)는 DB가 받지 않아
+ * 조회와 열람 기록이 실패하고, 반만 남은 이모지는 서버와 화면이 다르게 그려 오류가 난다
+ */
+const BROKEN_CHARS = /[\0\uD800-\uDFFF]/gu;
+
 /** 검색어를 다듬는다. 없으면 빈 문자열 */
 export function toSearchQuery(value: string | undefined): string {
-  return (value ?? '').trim().slice(0, 50);
+  return (
+    (value ?? '')
+      .replace(BROKEN_CHARS, '')
+      .trim()
+      .slice(0, 50)
+      // 자르면서 이모지가 반으로 나뉠 수 있어 한 번 더 지운다
+      .replace(BROKEN_CHARS, '')
+  );
 }
 
 /** 입력한 글자를 그대로 찾도록 % _ \ 를 막은 ilike 패턴 */
