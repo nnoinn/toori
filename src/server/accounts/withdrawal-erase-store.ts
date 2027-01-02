@@ -1,5 +1,5 @@
 // 탈퇴 30일 뒤 개인정보 지우기 저장과 조회 (#154 본문 4장, 0023). 서버에서만 부른다. withdrawal-erase.ts가 부른다.
-// 지우는 것: 고객 이름·닉네임("탈퇴한 회원")·휴대폰, 원장님 이름("탈퇴한 회원")·휴대폰, 사업자등록증·샵 사진, 정산 계좌번호·예금주,
+// 지우는 것: 고객 이름·닉네임("탈퇴한 회원")·휴대폰, 예약마다 남긴 예약자 이름("탈퇴한 회원")·휴대폰(#1248), 원장님 이름("탈퇴한 회원")·휴대폰, 사업자등록증·샵 사진, 정산 계좌번호·예금주,
 // 샵 소개·메뉴 설명, 디자이너 사진·소개(S-414), AI 입점 심사에서 읽은 값과 걸린 이유의 값(코드만 남긴다, A-115). 두 계정이 모두 탈퇴하고 30일이 지나면 로그인 이메일도.
 // 남기는 것(5년): 주문·예약·결제·환불, 정산, 상호·대표자명·사업자등록번호·샵 주소, 정산 계좌의 은행·뒷자리, 같은 사람 표시.
 // 디자이너 이름도 남긴다(지난 예약에 보이는 이름, #793)
@@ -15,6 +15,7 @@ import {
   customers,
   designers,
   menus,
+  orders,
   owners,
   payoutAccounts,
   profiles,
@@ -101,10 +102,18 @@ export async function eraseCustomerData(
   tx: Tx,
   input: { withdrawalId: string; customerId: string; now: Date },
 ): Promise<void> {
-  await tx
+  const [erased] = await tx
     .update(customers)
     .set({ name: ERASED_NAME, nickname: ERASED_NAME, phone: null })
-    .where(and(eq(customers.id, input.customerId), isNotNull(customers.withdrawnAt)));
+    .where(and(eq(customers.id, input.customerId), isNotNull(customers.withdrawnAt)))
+    .returning({ id: customers.id });
+  // 예약자(#1248)는 다른 사람의 이름·번호일 수도 있다. 비어 있던 옛 주문은 계정의 이름("탈퇴한 회원")이 보여서 그대로 둔다
+  if (erased) {
+    await tx
+      .update(orders)
+      .set({ bookerName: ERASED_NAME, bookerPhone: null })
+      .where(and(eq(orders.customerId, erased.id), isNotNull(orders.bookerName)));
+  }
   await finish(tx, input.withdrawalId, input.now);
 }
 

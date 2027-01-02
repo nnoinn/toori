@@ -13,9 +13,11 @@ import { headers } from 'next/headers';
 import { z } from 'zod';
 
 import { getDb } from '@/db';
+import { normalizePhone } from '@/lib/phone';
 import { getRequestNow } from '@/lib/request-time';
 import { ok } from '@/lib/result';
 import { requireCustomer } from '@/server/auth';
+import { customerNameSchema } from '@/server/auth/customer-name';
 import { readMyCoupon } from '@/server/coupons/coupon-store';
 import { couponBlockReason } from '@/server/coupons/rules';
 import { isNewCustomer } from '@/server/customers';
@@ -24,7 +26,7 @@ import { notifyKeptWindowSlotsReleased } from '@/server/notifications/alerts';
 
 import { bookingAmountOf, calcPaymentAmount } from './amount';
 import { isMyActiveHold } from './checkout-rules';
-import { type CheckoutSlot, readCheckoutSlot, readCustomerPhone } from './checkout-store';
+import { type CheckoutSlot, readCheckoutSlot, readCustomerContact } from './checkout-store';
 import { type MyOrder, readMyOrder } from './confirm-store';
 import { devFakeFailure } from './dev-fake-failure';
 import {
@@ -37,7 +39,7 @@ import {
 } from './errors';
 import { acquireHold, readMyActiveHold, releaseMyHold } from './hold-store';
 import { optionIdsSchema, type PickedOptions, pickExtraOptions } from './options';
-import { createPendingOrder, newPaymentId } from './order-store';
+import { type Booker, createPendingOrder, newPaymentId } from './order-store';
 import { getPortOnePayment } from './portone';
 import { autoCancelOrder, recordFailedPayment, settlePaidOrder } from './settle-order';
 import type {
@@ -234,12 +236,34 @@ const startSchema = z.object({
   couponId: z.string().nullable().optional(),
   // 모양은 resolveOptions가 본다(틀리면 INVALID_OPTIONS)
   optionIds: z.array(z.string()).optional(),
+  // 내용은 resolveBooker가 본다(틀리면 INVALID_BOOKER)
+  booker: z.object({ name: z.string(), phone: z.string() }).optional(),
 });
+
+/**
+ * 주문에 남길 예약자(#1248). 이 예약만 다른 사람으로 적었으면 그 이름·번호를 확인하고(가입·내 정보와 같은 규칙), 계정은 바꾸지 않는다.
+ * 보내지 않으면 지금 계정의 이름·연락처다. 나중에 계정의 값을 바꿔도 이 예약의 예약자는 그대로다
+ */
+async function resolveBooker(
+  input: { name: string; phone: string } | undefined,
+  customerId: string,
+): Promise<{ ok: true; booker: Booker } | { ok: false; error: PaymentError }> {
+  if (input) {
+    const name = customerNameSchema.safeParse(input.name);
+    const phone = normalizePhone(input.phone, 'mobile');
+    if (!name.success || !phone) return paymentFail('INVALID_BOOKER');
+    return { ok: true, booker: { name: name.data, phone } };
+  }
+  const account = await readCustomerContact(customerId);
+  if (!account?.phone) return paymentFail('PHONE_REQUIRED');
+  return { ok: true, booker: { name: account.name, phone: account.phone } };
+}
 
 /**
  * '결제하기'(C-402·C-403). 결제 버튼 위 필수 동의 2개를 받고, 결제 대기 주문을 저장한 뒤 PortOne.requestPayment에 넣을 값을 돌려준다.
  * 쿠폰을 골랐으면 couponId를 같이 보낸다(C-407). 서버가 쿠폰을 다시 확인하고 쿠폰을 뺀 금액으로 주문을 저장한다. 쿠폰은 결제를 확정할 때 '사용됨'이 된다.
  * 추가 요금 옵션을 골랐으면 optionIds를 같이 보낸다(S-111 ②). 서버가 매물의 지금 옵션으로 다시 확인하고, 고른 줄을 주문에 그대로 복사한다.
+ * 예약자(#1248)를 booker로 보내면 그 이름·번호를 이 예약에만 남긴다. 보내지 않으면 계정의 값을 남긴다. 예약한 샵은 이 값을 본다.
  * 같은 홀딩 안에서 다시 불러도 되고(결제창을 닫은 뒤, D12), 부를 때마다 새 결제 번호·새 주문을 만든다.
  * 서비스 점검 중이면 주문을 만들지 않고 MAINTENANCE(예약한 점검의 시작 전 10분은 홀딩 중인 손님이 결제를 끝내게 열어 둔다)
  */
@@ -251,6 +275,8 @@ export async function startPayment(input: {
   couponId?: string | null;
   /** 고른 추가 요금 옵션 id. 안 고르면 빈 목록 또는 생략 */
   optionIds?: string[];
+  /** 예약자 이름과 휴대폰 번호. 화면에 보이는 두 칸을 같이 보낸다. 안 보내면 계정의 값 */
+  booker?: { name: string; phone: string };
 }): Promise<PaymentResult<PaymentRequest>> {
   const auth = await requireCustomer();
   if (!auth.ok) return auth;
@@ -268,7 +294,8 @@ export async function startPayment(input: {
   const held = await readMyHeldSlot(slotId, customerId, now);
   if (!held.ok) return held;
   const { slot } = held;
-  if (!(await readCustomerPhone(customerId))) return paymentFail('PHONE_REQUIRED');
+  const resolved = await resolveBooker(parsed.data.booker, customerId);
+  if (!resolved.ok) return resolved;
   // 신규 고객 전용은 결제 직전에 다시 확인한다(그 사이 다른 예약으로 이력이 생겼을 수 있다)
   if (slot.newCustomerOnly && !(await isNewCustomer(customerId, slot.shopId))) {
     return paymentFail('NEW_CUSTOMER_ONLY');
@@ -298,6 +325,7 @@ export async function startPayment(input: {
     paymentId,
     slotId,
     customerId,
+    booker: resolved.booker,
     salePrice: amount.salePrice,
     extraOptions: options.picked.options,
     optionsAmount: amount.optionsAmount,

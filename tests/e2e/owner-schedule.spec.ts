@@ -14,6 +14,8 @@ const OWNER = 'owner-l';
 const OWNER_EMAIL = 'owner-l@seed.test';
 const CUSTOMER_EMAIL = 'customer-b@seed.test';
 const MENU = '커트';
+// 첫 예약은 손님 B가 다른 사람을 예약자로 적은 예약이다(#1248). 계정의 이름·번호가 보이면 안 된다
+const BOOKER = { name: '샘플 예약자', phone: '010-0000-1248' };
 const PAYMENT_PREFIX = 'e2e_owner_schedule_';
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -94,7 +96,9 @@ test('주 보기는 겹치는 예약을 칸 하나로 보여 주고, 누르면 �
   await expect(page).toHaveURL(`/owner/schedule?view=day&date=${dateKey}`);
   await expect(blocks).toHaveCount(3);
   await expect(blocks.nth(0)).toHaveAccessibleName(
-    new RegExp(`^10:00~11:30, ${MENU}, 디자이너 지수, 예약자 [^,]+, 방문 처리 필요, 1시간 30분 · `),
+    new RegExp(
+      `^10:00~11:30, ${MENU}, 디자이너 지수, 예약자 ${BOOKER.name}, 방문 처리 필요, 1시간 30분 · `,
+    ),
   );
   await expect(blocks.nth(1)).toHaveAccessibleName(
     new RegExp(`^10:30~11:30, ${MENU}, 디자이너 하늘, 예약자 [^,]+, 방문 완료, 1시간 · `),
@@ -113,6 +117,9 @@ test('주 보기는 겹치는 예약을 칸 하나로 보여 주고, 누르면 �
   await expect(
     page.locator('[data-slot=badge]').filter({ hasText: '방문 처리 필요' }),
   ).toBeVisible();
+  // 예약자 칸도 그 예약에 적은 이름과 번호다
+  const booker = page.locator('[data-tour=reservation-booker]');
+  await expect(booker.getByRole('definition')).toHaveText([BOOKER.name, BOOKER.phone]);
 });
 
 /** 예약 현황에서 그 날 열의 칸들(날짜 머리의 링크는 빼고) */
@@ -202,6 +209,9 @@ async function insertDay(dateKey: string): Promise<string> {
         ];
       }),
     );
+    await sql`
+      update orders set booker_name = ${BOOKER.name}, booker_phone = ${BOOKER.phone}
+      where slot_id = ${rows[0].id}`;
   });
   return shop.id;
 }

@@ -39,6 +39,7 @@ erDiagram
   designers ||--o{ shop_members : "디자이너 계정"
   shops ||--o{ shop_invites : "초대 링크"
   shops ||--o{ shop_actions : "샵 작업 기록"
+  shops ||--o{ shop_fee_grades : "수수료 등급을 준 기록"
   shops ||--o{ slots : "매물"
   menus ||--o{ slots : ""
   slots ||--o| slots : "재등록 원본"
@@ -304,16 +305,20 @@ erDiagram
 | role | text | `owner`(입점을 신청한 원장님) / `staff`(초대 링크로 들어온 서브관리자) |
 | is_manager | boolean, 기본 false | 매니저(서브관리자만). 원장님이 켜고 끈다. 다음 요청부터 바로 바뀐다 |
 | designer_id | uuid, null → designers | 연결된 디자이너(같은 샵 디자이너만). 매니저만인 계정은 비어 있다 |
+| can_view_settlements | boolean, null | 정산·통계 보기 권한(#1197, 0048). 비어 있으면 역할의 기본값(매니저·디자이너 모두 꺼짐) |
+| can_cancel_reservations | boolean, null | 예약 취소하기 권한(#1197). 비어 있으면 기본값(매니저 켜짐, 디자이너 꺼짐) |
+| can_view_all_reservations | boolean, null | 샵 전체 예약 보기 권한(#1197). 비어 있으면 기본값(디자이너 꺼짐). 매니저는 늘 보므로 비운다 |
+| can_edit_menus | boolean, null | 메뉴·가격표 고치기 권한(#1197). 비어 있으면 기본값(매니저 켜짐, 디자이너 꺼짐) |
 | invited_by | uuid, null → owners | 초대 링크를 만든 원장님(서브관리자만) |
 | joined_at | timestamptz | 들어온 시각. 원장님 줄은 샵을 만든 시각 |
 | ended_at | timestamptz, null | 끝난 시각. 비어 있으면 지금 연결 |
 | end_reason | text, null | `removed`(원장님이 내보냄) / `left`(서브관리자가 나감) / `withdrawn`(그 계정이 탈퇴) / `shop_closed`(원장님이 탈퇴해서 샵의 다른 연결이 끝남) / `admin`(운영자가 끊음) |
 | ended_by | uuid, null → owners | 끝낸 계정. 내보냄은 원장님, 나감·탈퇴는 본인, 샵 탈퇴는 탈퇴한 원장님. 운영자가 끊으면 비우고 `admin_actions`에 남긴다 |
 
-- check: 원장님 줄은 매니저가 아니고 디자이너·초대한 사람이 없다. 서브관리자 줄은 매니저이거나 디자이너가 있고 초대한 사람이 있다. 끝난 시각 ⇔ 끝난 이유, 끝낸 계정은 끝났고 운영자가 끊지 않았을 때만, 끝난 시각 ≥ 들어온 시각
+- check: 원장님 줄은 매니저가 아니고 디자이너·초대한 사람이 없다. 서브관리자 줄은 매니저이거나 디자이너가 있고 초대한 사람이 있다. 끝난 시각 ⇔ 끝난 이유, 끝낸 계정은 끝났고 운영자가 끊지 않았을 때만, 끝난 시각 ≥ 들어온 시각. 권한 네 칸은 원장님 줄이면 모두 비어 있고, 매니저면 `can_view_all_reservations`가 비어 있다
 - 부분 unique(끝나지 않은 줄): `owner_id`(한 계정에 연결 하나, 지금 계정의 샵·역할을 요청마다 이걸로 찾는다), `shop_id` where `role = 'owner'`(한 샵에 원장님 하나), `designer_id`(한 디자이너에 계정 하나). 인덱스 `(shop_id, joined_at)`: 알림 받는 사람과 운영자 샵 상세의 계정 목록
 - **샵을 만들면 트리거(`shops_add_owner_member`)가 원장님 줄을 만든다.** 가입·시드·시나리오·테스트 모두 같은 트랜잭션에서 생겨서, 끝나지 않은 원장님 줄과 `shops.owner_id`는 늘 같다(원장님을 넘기는 기능은 없다). 탈퇴 상태로 만든 샵(테스트)은 끝난 원장님 줄이다
-- 트리거 `shop_members_guard`: 끝내기(끝난 시각·이유·끝낸 계정)와 매니저만 고칠 수 있고, 끝난 줄은 고칠 수 없다. 앱에서 지울 수 없다
+- 트리거 `shop_members_guard`: 끝내기(끝난 시각·이유·끝낸 계정)와 매니저·권한 네 칸만 고칠 수 있고, 끝난 줄은 고칠 수 없다. 앱에서 지울 수 없다
 - 원장님이 탈퇴하면 샵의 끝나지 않은 줄을 모두 끝낸다(원장님 `withdrawn`, 서브관리자 `shop_closed`, 끝낸 계정은 원장님). 30일 안에 되살리면 원장님 줄을 새로 만들고, 서브관리자 연결은 돌아오지 않는다(MEMBER-15)
 - 지금 데이터 옮기기(DB 함수 `shop_members_backfill_owners()`): 연결이 없는 샵마다 원장님 줄을 만든다. 탈퇴한 샵은 원장님 계정의 탈퇴 시각에 끝난 줄이다. 반려·심사 중인 샵도 연결된 것으로 본다(#793 고를 것 4 (가)). 다시 불러도 이미 연결이 있는 샵은 건너뛴다. Supabase API에서 부르지 못하게 실행 권한을 뺐다
 
@@ -356,6 +361,29 @@ erDiagram
 - 인덱스 `(shop_id, created_at)`. 트리거로 고치기·지우기·비우기를 막는다(운영자 작업 기록 0016과 같다)
 
 **세 표의 외래 키는 ON DELETE CASCADE다.** 앱은 샵·원장님 쪽 계정·디자이너를 지우지 않고(탈퇴도 표시만 한다), 지우는 것은 시드·시나리오·테스트 정리뿐이다. 그때 같이 지워지게 두고, 그 밖에 연결·작업 기록을 지우는 것은 트리거가 막는다(같이 지워질 때만 통과).
+
+### shop_fee_grades — 수수료 등급을 준 기록 (X-210, 0049)
+
+샵에 파트너(P)나 우수(E)를 준 기록이다. 살아 있는 기록이 없는 샵이 일반(G)이라 일반은 적지 않는다. 등급은 셋으로 고정이라 등급을 담는 표는 두지 않고, 등급마다의 수수료율은 정책 파일(`src/server/policy/fees.ts`)에 둔다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| id | uuid PK | |
+| shop_id | uuid → shops | |
+| grade | text | `partner`(파트너) / `excellent`(우수) |
+| starts_at | timestamptz | 이때부터 그 등급이다(이때를 포함한다) |
+| ends_at | timestamptz, null | 끝나는 날의 다음 날 0시(한국 시간). 이때부터는 그 등급이 아니다. 파트너는 비어 있고 우수는 꼭 있다 |
+| reason | text, null | 운영자가 준 사유. 저절로 준 파트너는 비어 있다 |
+| granted_by | uuid → profiles, null | 준 운영자. `reason`과 같이 있거나 같이 빈다. 우수는 꼭 있다 |
+| created_at | timestamptz | |
+| revoked_at | timestamptz, null | 중간에 거둔 시각 |
+| revoked_by | uuid → profiles, null | 거둔 운영자. 저절로 바뀐 것이면 비어 있다 |
+| revoke_reason | text, null | 거둔 사유. `revoked_at`과 같이 있거나 같이 빈다 |
+
+- 한 샵에 같은 때 살아 있는(거두지 않은) 등급은 하나다. EXCLUDE 제약 `shop_fee_grades_no_overlap`이 거두지 않은 기록끼리 기간이 겹치지 않게 막는다. 앞 기간의 `ends_at`과 다음 기간의 `starts_at`이 같으면 겹치지 않아서 다음 기간을 미리 이어서 줄 수 있다
+- 지금의 등급은 `revoked_at`이 비어 있고 `starts_at <= 지금`, `ends_at`이 비었거나 `지금 < ends_at`인 기록이다. 없으면 일반
+- 트리거 `shop_fee_grades_guard`: 지울 수 없고, 비어 있던 거둔 칸(`revoked_*`)을 한 번 채우는 것 말고는 고칠 수 없다. 끝나는 날을 바꾸려면 거두고 새로 준다
+- 정산 문의가 왔을 때 보여 줄 기록이라 거래 기록처럼 둔다. 탈퇴하고 30일 뒤 정리에서도 지우지 않는다. 샵의 외래 키는 위 세 표처럼 ON DELETE CASCADE라 시드·테스트 정리로 샵을 지울 때만 같이 지워진다
 
 ### menus — 메뉴·가격표
 
@@ -610,6 +638,8 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | refund_policy_agreed_at | timestamptz | 결제 버튼 위 환불 규정 필수 동의를 누른 시각. 환불 분쟁 때 증거로 쓴다 |
 | booker_info_version | text | 고객이 동의한 예약자 정보 제공 동의 문구 버전(C-402, 동의 문구 3-1장). 10/28 추가, 결제 함수 때 마이그레이션 |
 | booker_info_agreed_at | timestamptz | 결제 버튼 위 예약자 정보 제공 필수 동의(샵에 닉네임·휴대폰 번호 제공)를 누른 시각. 동의를 받았다는 증거 |
+| booker_name | text, null | 손님이 결제를 시작할 때 적은 예약자 이름(#1248, 0050). 안 바꿨으면 그때의 계정 이름이다. 나중에 계정의 값을 바꿔도 그대로다. 비어 있으면 이 칸을 채우기 전에 만든 주문이라 화면은 계정의 값을 보여 준다(`orderBookerName`, `src/server/payments/booker.ts`). 빈 글자는 막는다(check) |
+| booker_phone | text, null | 그때의 예약자 연락처(#1248, 0050). 안 바꿨으면 계정의 연락처다. 읽을 때는 `orderBookerPhone`. 이름 없이 연락처만 있을 수 없다(check) |
 | status | text | `pending`(결제 대기) / `paid`(결제 확인) / `confirmed`(예약 확정) / `failed`(실패) / `auto_cancelled`(자동 취소) |
 | pg_status | text, null | 포트원에서 받은 결제 상태 |
 | pay_method | text, null | 결제 수단 |
@@ -621,6 +651,8 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 주문 상태를 단계별로 남겨서, 결제는 됐는데 저장이 실패한 경우를 찾아 복구할 수 있게 한다(C-406).
 
 고른 옵션을 예약이 아니라 주문에 두는 이유(#659 ②): 결제 대기 주문부터 금액을 확인해야 하고, 결제창을 닫고 다시 결제하면 새 주문이 생겨 고른 옵션도 주문마다 다를 수 있다. 예약은 `order_id`로 읽는다. 0033 전에 만든 주문은 빈 목록·0이라 예약 금액이 판매가와 같다.
+
+**예약자는 예약이 아니라 주문에 둔다(#1248).** 손님은 예약자를 결제하기 전에 적는데 예약 줄은 결제가 확정된 뒤에 생기고, 결제창을 닫은 뒤에는 웹훅이나 정리 작업이 확정하기 때문이다(고른 옵션과 같다). 예약한 샵에는 이 값을 준다. 예약 화면의 조회는 `customers.name`·`phone` 대신 `orderBookerName`·`orderBookerPhone`을 쓴다. 탈퇴하고 30일 뒤 정리에서 이름은 '탈퇴한 회원'으로 바꾸고 연락처는 비운다.
 
 ### reservations — 예약
 
@@ -643,6 +675,8 @@ S-201의 두 번째 등록 방식이다. 원장님이 세로 시간표에서 켠
 | same_time_reopened_at | timestamptz, null | 같은 시간 예약으로 같이 마감된 매물을 다시 연 시각(S-110, #615, 11/29, 0026). 손님 취소면 취소할 때 저절로 채운다. 원장님 사정 취소(운영자가 대신 처리한 것 포함)면 원장님이 [다시 열기]를 누를 때 채우고, 빈 동안(시작 전까지)은 같이 마감된 매물을 열지 않고 시간대의 그 시간도 그 디자이너에게 막힌 시간으로 본다. 다시 열 것이 없었어도 채운다 |
 | rating_prompt_shown_at | timestamptz, null | 끝날 즈음 별점 모달을 띄운 시각(C-508, #720, 0031). 예약마다 한 번만 띄운다(기기가 바뀌어도). 비면 아직 띄우지 않음 |
 | new_customer | boolean, null | 결제 확정 때 그 샵 첫 예약인지(X-209, #720, 0033). 아래 X-104와 같은 기준이고 같은 사람(같은 로그인 또는 같은 `identity_hash`)으로 본다. 일반 등급 샵(X-210)의 플랫폼 수수료 5%p 가산에 쓴다(처음에는 꺼 두고 정책 값과 계산·테스트에만 있다, 12/29). 비어 있으면 0033 전에 만든 예약이고 가산하지 않는다(#720 고를 것 2 (가)) |
+| fee_grade | text, null | 결제가 확정될 때 그 샵의 수수료 등급(X-210, #1202, 0049). `partner` / `standard` / `excellent` |
+| platform_fee_rate | integer, null | 그때의 플랫폼 수수료율(%, 0~100). 정산은 이 비율을 쓰고, 그 뒤 등급이 바뀌거나 끝나도 그대로다. 일반은 비율이 할인율마다 다르고 표가 바뀔 수도 있어서 등급과 비율을 모두 남긴다. 둘은 같이 있거나 같이 비고, 비어 있으면 이 칸을 채우기 전에 만든 예약이라 0%로 본다 |
 | skipped_option_ids | text[], 기본 `{}` | 손님에게 돌려준 옵션 id 전부(고른 옵션 중). 원장님이 방문 처리할 때 하지 않았다고 뺀 옵션(S-111 ②, #659, 0033)과, 옵션 환불 신청으로 돌려준 옵션(S-111 ③, #844, 0038. 돌려줄 때 더한다). 고른 옵션 id인지, 겹치지 않는지는 방문 처리·신청 답 함수가 본다 |
 | skipped_options_amount | integer, 기본 0 | 돌려준 옵션 금액 합(0038부터 신청으로 돌려준 것 포함). 돌려줄 금액(`refunds` `option_skipped`)과 정산 기준 금액이 이 값을 쓴다 |
 | created_at | timestamptz | |
@@ -1235,8 +1269,8 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | admin_profiles | DELETE·TRUNCATE 막는 트리거 | 그만둔 운영자도 기록에 이름 남기기(#372) |
 | payout_account_changes | (shop_id, created_at) | 샵별 계좌 변경 이력 |
 | slots | check: discount_rate 10~50, end_at > start_at | |
-| reservations | unique(code), unique(slot_id), (customer_id), (status), check: 뺀 옵션 금액 0 이상, 뺀 옵션 id ⇔ 금액, 뺀 옵션은 방문일 때만 | 예약번호, 매물당 하나, 내 예약, 하지 않은 옵션(S-111 ②) |
-| orders | unique(payment_id), (customer_id), (status), check: 고른 옵션 배열·10줄 이하, 옵션 금액 0 이상 | 결제 검증, 복구, 고른 옵션(S-111 ②) |
+| reservations | unique(code), unique(slot_id), (customer_id), (status), check: 뺀 옵션 금액 0 이상, 뺀 옵션 id ⇔ 금액, 뺀 옵션은 방문일 때만, 수수료 등급 값, 플랫폼 수수료율 0~100, 등급 ⇔ 수수료율 | 예약번호, 매물당 하나, 내 예약, 하지 않은 옵션(S-111 ②), 확정 때의 수수료(X-210) |
+| orders | unique(payment_id), (customer_id), (status), check: 고른 옵션 배열·10줄 이하, 옵션 금액 0 이상, 예약자 이름은 빈 글자 아님, 예약자 연락처가 있으면 이름도 있음 | 결제 검증, 복구, 고른 옵션(S-111 ②), 예약자(#1248) |
 | refunds | unique(reservation_id) where reason in (`customer_cancel`, `agreed_cancel`, `owner_fault`), unique(reservation_id) where reason = `void`, unique(reservation_id) where reason = `option_skipped` and option_request_id is null, unique(option_request_id), unique(reservation_id) where status = `requested`, (created_at) where status = `requested`, check: 신청 환불은 `option_skipped`만 | 한 예약에 취소 환불·무효 환불·방문 처리 때 옵션 돌려주기 하나씩, 옵션 환불 신청마다 하나(0038), 진행 중 환불 하나, 오래된 진행 중 기록 찾기 |
 | option_refund_requests | 부분 unique(reservation_id) where 답 기다림, (reservation_id, requested_at), (answer_due_at) where `pending`, (escalated_at) where `admin_review`, check: 상태, 답한 칸, 넘긴 시각, 거절 사유 | 예약 하나에 답을 기다리는 신청 하나, 최근 신청 읽기, 넘기는 작업, 운영자 목록(S-111 ③) |
 | option_refund_request_items | PK(request_id, option_id), check: 결과 두 값 | 신청마다 옵션 한 번(S-111 ③) |
@@ -1247,9 +1281,10 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | coupons | (customer_id, expires_at), unique(source_reservation_id) where reason = `owner_fault_compensation` | 보유 쿠폰, 원장님 귀책 보상 쿠폰은 예약 하나에 한 장(#419) |
 | settlement_items | (shop_id, settlement_id), unique(order_id) | 정산 묶기, 거래 하나에 한 줄 |
 | notifications | unique(dedupe_key, user_id, account_type), (created_at, id) where status = `failed` and error like `queued:%` | 받는 계정마다 중복 발송 방지(0037). 키만으로 찾는 곳도 첫 칸이 키라서 이 인덱스를 쓴다. 차례를 기다리는 푸시 꺼내기(NOTI-25, 0047) |
-| shop_members | 부분 unique(owner_id)·(shop_id) where 원장님·(designer_id), 끝나지 않은 줄만, (shop_id, joined_at), check: 역할별 칸, 끝난 칸 같이, 끝난 시각 ≥ 들어온 시각 | 한 계정에 연결 하나, 한 샵에 원장님 하나, 한 디자이너에 계정 하나(S-415) |
+| shop_members | 부분 unique(owner_id)·(shop_id) where 원장님·(designer_id), 끝나지 않은 줄만, (shop_id, joined_at), check: 역할별 칸, 권한 네 칸(원장님은 비움, 매니저는 샵 전체 예약 칸 비움), 끝난 칸 같이, 끝난 시각 ≥ 들어온 시각 | 한 계정에 연결 하나, 한 샵에 원장님 하나, 한 디자이너에 계정 하나(S-415) |
 | shop_invites | unique(token_hash), 부분 unique(designer_id)·(shop_id) where 매니저만, 열린 링크만, (shop_id, created_at), check: 해시 모양, 대상, 받은 칸 같이, 받은 것과 취소 함께 안 됨, 기한 > 만든 때 | 링크 찾기, 열린 링크 하나(S-415) |
 | shop_actions | (shop_id, created_at), check: 역할, detail은 객체, 고치기·지우기·비우기 막는 트리거 | 샵 작업 기록(S-415) |
+| shop_fee_grades | EXCLUDE(shop_id, 기간) where 거두지 않은 줄, check: 등급 값, 끝 > 시작, 파트너는 끝 비움, 우수는 끝·준 사람, 준 사유 ⇔ 준 사람, 거둔 시각 ⇔ 거둔 사유, 한 번 거두기만 되는 트리거 | 수수료 등급을 준 기록(X-210) |
 | slot_interests | unique(customer_id, slot_id), unique(customer_id, window_id), (customer_id, created_at), check: 매물·시간대 중 하나 | 같은 대상에 관심 한 번, 관심 화면 목록(C-211) |
 | notices | (banner_ends_at), check: 대상 값, 제목·본문 빈 글자 아님 | 지금 보일 띠(A-107) |
 | reports | 부분 unique(customer_id, slot_id·window_id·shop_id), (status, created_at), (shop_id), check: 대상 하나 이하, 기타는 메모, 처리 칸 같이 | 같은 대상 한 번만 신고, 운영자 목록(C-311·A-111) |
@@ -1330,3 +1365,6 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | 2026-12-23 | 서브관리자·샵 없는 계정의 탈퇴 기록(S-415, #935 12/22 nnoinn 승인, 0045): `account_withdrawals_account_check`에서 원장님 쪽의 `shop_status_before is not null`만 뺐다. 샵 주인은 서버가 지금처럼 채우고 테스트로 지킨다. 규칙이 느슨해지기만 해서 이미 있는 줄은 모두 맞고, 점검 없이 적용한다 |
 | 2026-12-25 | 광고 그림의 보이는 영역 고르기(A-110, #1078 12/25 nnoinn 승인, 0046): `ads.image_source_path`(text)와 `ads.image_crop`(jsonb), 둘 다 비울 수 있고 같이 비거나 같이 찬다(`ads_image_source_check`). 이미 있는 광고는 비워 둔다. 비울 수 있는 칸만 더해서 점검 없이 적용한다 |
 | 2026-12-27 | 차례를 기다리는 푸시 인덱스(NOTI-25, #1113 12/27 nnoinn 승인, 0047): `notifications_push_queue_idx`. 다른 알림이 30만 개일 때 1만 명에게 보내는 시간이 17초에서 12초로 줄었다(#1110에서 잼). 표와 칸은 그대로라 점검 없이 적용한다 |
+| 2026-12-31 | 계정마다 권한 고르기(S-415, #1197 12/29 nnoinn 승인, 0048): `shop_members`에 비울 수 있는 칸 넷(`can_view_settlements`, `can_cancel_reservations`, `can_view_all_reservations`, `can_edit_menus`)과 check 둘(`shop_members_owner_permissions_check`, `shop_members_manager_permissions_check`). 비어 있으면 역할의 기본값이라 지금 계정은 바뀌지 않는다. 비울 수 있는 칸만 더해서 점검 없이 적용한다 |
+| 2027-01-01 | 수수료 등급(X-210, #1202 12/31 nnoinn 승인, 0049): `shop_fee_grades`(샵에 파트너·우수를 준 기록)와 `reservations.fee_grade`·`platform_fee_rate`(확정 때의 등급과 비율). 탈퇴하고 30일 뒤 정리에서도 등급 기록은 지우지 않는다. 두 칸을 채우고 정산에 쓰는 것은 #1203이라 이 마이그레이션만으로는 수수료가 바뀌지 않는다. 새 표와 비울 수 있는 칸만 더해서 점검 없이 적용한다 |
+| 2027-01-01 | 예약마다 예약자 남기기(#1248 12/31 nnoinn 승인, 0050): `orders.booker_name`·`booker_phone`과 check 둘. 비어 있으면 계정의 값을 보여 준다. 채우고 보여 주는 것은 다음 PR이다. 비울 수 있는 칸만 더해서 점검 없이 적용한다 |

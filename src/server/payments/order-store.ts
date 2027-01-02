@@ -17,10 +17,15 @@ export function newPaymentId(): string {
   return `toori-${crypto.randomUUID()}`;
 }
 
+/** 예약자 이름과 연락처. 확인한 값(이름 1~30자, 하이픈 넣은 휴대폰 번호) */
+export type Booker = { name: string; phone: string };
+
 export type NewPendingOrder = {
   paymentId: string;
   slotId: string;
   customerId: string;
+  /** 예약자(#1248). 결제 시작은 늘 넘긴다(안 바꿨으면 계정의 값). 생략하면 비어 있고 화면은 계정의 값을 보여 준다(테스트) */
+  booker?: Booker;
   salePrice: number;
   /** 고른 추가 요금 옵션 줄(S-111 ②). 매물의 줄을 그대로 복사해서 나중에 매물을 고쳐도 그대로다. 안 고르면 빈 목록이나 생략 */
   extraOptions?: ExtraOption[];
@@ -35,13 +40,15 @@ export type NewPendingOrder = {
   agreedAt: Date;
 };
 
-/** 결제 대기 주문 한 줄. 동의 2개의 문구 버전과 시각을 같이 남긴다(C-402, 10/28 결정) */
+/** 결제 대기 주문 한 줄. 예약자(#1248)와 동의 2개의 문구 버전·시각을 같이 남긴다(C-402, 10/28 결정) */
 export async function createPendingOrder(db: Db, input: NewPendingOrder): Promise<string> {
-  const { agreedAt, ...order } = input;
+  const { agreedAt, booker, ...order } = input;
   const [row] = await db
     .insert(orders)
     .values({
       ...order,
+      bookerName: booker?.name,
+      bookerPhone: booker?.phone,
       refundPolicyVersion: CHECKOUT_CONSENT_VERSIONS.refundPolicy,
       refundPolicyAgreedAt: agreedAt,
       bookerInfoVersion: CHECKOUT_CONSENT_VERSIONS.bookerInfo,

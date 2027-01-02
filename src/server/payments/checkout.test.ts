@@ -8,7 +8,7 @@ import { fail, ok } from '@/lib/result';
 import type { MaintenanceWindow } from '@/server/maintenance/rules';
 
 import type { CheckoutSlot } from './checkout-store';
-import { autoCancelFail, unconfirmedFail } from './errors';
+import { autoCancelFail, paymentFail, unconfirmedFail } from './errors';
 import type { ConfirmOutcome, MyOrder, OrderOutcome } from './confirm-store';
 import type { HoldOutcome, MyActiveHoldRow } from './hold-store';
 import type { PortOneCancel, PortOneLookup } from './portone';
@@ -29,6 +29,8 @@ const state = vi.hoisted(() => ({
   cookieSet: vi.fn(),
   origin: 'http://localhost:3000' as string | null,
   slots: new Map<string, CheckoutSlot>(),
+  /** 계정의 이름과 연락처 */
+  name: '김계정',
   phone: '010-1234-5678' as string | null,
   isNew: true,
   /** 정해 두면 acquireHold가 이 결과를 돌려준다(실패 코드 확인용) */
@@ -118,7 +120,7 @@ vi.mock('@/server/coupons/coupon-store', () => ({
 }));
 vi.mock('./checkout-store', () => ({
   readCheckoutSlot: async (slotId: string) => state.slots.get(slotId) ?? null,
-  readCustomerPhone: async () => state.phone,
+  readCustomerContact: async () => ({ name: state.name, phone: state.phone }),
 }));
 vi.mock('./order-store', async (importOriginal) => ({
   newPaymentId: (await importOriginal<typeof import('./order-store')>()).newPaymentId,
@@ -502,6 +504,7 @@ describe('startPayment', () => {
         paymentId: result.ok && result.data.paymentId,
         slotId: SLOT,
         customerId: ME,
+        booker: { name: '김계정', phone: '010-1234-5678' },
         salePrice: 23_450,
         extraOptions: [],
         optionsAmount: 0,
@@ -560,6 +563,47 @@ describe('startPayment', () => {
     state.phone = null;
     const result = await startPayment({ slotId: SLOT, ...AGREED });
     expect(result.ok === false && result.error.code).toBe('PHONE_REQUIRED');
+    expect(state.orders).toEqual([]);
+  });
+
+  it('예약자를 적으면 계정의 값 대신 그 이름과 번호를 저장하는 모양으로 맞춰 주문에 남긴다(#1248)', async () => {
+    await holdSlot(SLOT);
+    const booker = { name: ' 이\u200B예약 ', phone: '01087654321' };
+    expect((await startPayment({ slotId: SLOT, ...AGREED, booker })).ok).toBe(true);
+    // 계정에 번호가 없어도 예약자의 번호가 있으면 샵이 연락할 수 있다
+    state.phone = null;
+    expect((await startPayment({ slotId: SLOT, ...AGREED, booker })).ok).toBe(true);
+    const saved = expect.objectContaining({ booker: { name: '이예약', phone: '010-8765-4321' } });
+    expect(state.orders).toEqual([saved, saved]);
+  });
+
+  it('예약자를 잘못 적으면 계정의 값으로 바꿔 넣지 않고 INVALID_BOOKER로 막는다(#1248)', async () => {
+    await holdSlot(SLOT);
+    const phone = '010-8765-4321';
+    for (const booker of [
+      { name: ' ', phone },
+      // 보이지 않는 글자
+      { name: '\u3164', phone },
+      { name: '가'.repeat(31), phone },
+      { name: '이예약', phone: '' },
+      // 휴대폰이 아닌 번호
+      { name: '이예약', phone: '031-123-4567' },
+    ]) {
+      const result = await startPayment({ slotId: SLOT, ...AGREED, booker });
+      expect(result, JSON.stringify(booker)).toEqual(paymentFail('INVALID_BOOKER'));
+    }
+    expect(state.orders).toEqual([]);
+  });
+
+  it('예약자의 이름과 번호 가운데 하나만 보내면 INVALID_INPUT(다른 사람의 이름과 계정의 번호가 섞이지 않게)', async () => {
+    await holdSlot(SLOT);
+    const result = await startPayment({
+      slotId: SLOT,
+      ...AGREED,
+      booker: { name: '이예약' },
+    } as never);
+    expect(result.ok === false && result.error.code).toBe('INVALID_INPUT');
+    expect(state.orders).toEqual([]);
   });
 
   it('신규 고객 전용은 결제 직전에 다시 확인한다', async () => {

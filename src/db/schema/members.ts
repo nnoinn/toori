@@ -65,6 +65,12 @@ export const shopMembers = pgTable(
     isManager: boolean().notNull().default(false),
     // 연결된 디자이너(같은 샵 디자이너만, 복합 외래 키). 매니저만인 계정은 비어 있다
     designerId: uuid(),
+    // 원장님이 계정마다 켜고 끄는 권한 네 가지(S-415 '권한 고르기', #1197). 비어 있으면 역할의 기본값이고,
+    // 매니저를 주거나 빼면 같은 저장에서 모두 비운다. 원장님은 늘 다 할 수 있어서 비운다
+    canViewSettlements: boolean(), // 정산·통계 보기
+    canCancelReservations: boolean(), // 예약 취소하기
+    canViewAllReservations: boolean(), // 샵 전체 예약 보기(매니저는 늘 보므로 비운다)
+    canEditMenus: boolean(), // 메뉴·가격표 고치기
     // 초대 링크를 만든 원장님 쪽 계정(서브관리자만)
     invitedBy: uuid().references(() => owners.id, { onDelete: 'cascade' }),
     joinedAt: timestamptz().notNull().defaultNow(),
@@ -88,6 +94,16 @@ export const shopMembers = pgTable(
     check(
       'shop_members_staff_check',
       sql`${t.role} <> 'staff' or ((${t.isManager} or ${t.designerId} is not null) and ${t.invitedBy} is not null)`,
+    ),
+    // 원장님은 늘 다 할 수 있어서 고른 권한이 없다
+    check(
+      'shop_members_owner_permissions_check',
+      sql`${t.role} <> 'owner' or num_nonnulls(${t.canViewSettlements}, ${t.canCancelReservations}, ${t.canViewAllReservations}, ${t.canEditMenus}) = 0`,
+    ),
+    // 매니저는 샵 전체 예약을 늘 봐서 고르지 않는다
+    check(
+      'shop_members_manager_permissions_check',
+      sql`not ${t.isManager} or ${t.canViewAllReservations} is null`,
     ),
     // 끝난 시각과 이유는 같이 채운다
     check('shop_members_ended_check', sql`(${t.endedAt} is null) = (${t.endReason} is null)`),

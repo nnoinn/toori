@@ -1,4 +1,4 @@
-// 예약·결제 DB 읽기(readCheckoutSlot, readCustomerPhone)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
+// 예약·결제 DB 읽기(readCheckoutSlot, readCustomerContact)를 실제 DB(TEST_DATABASE_URL이 있을 때만)로 확인한다.
 
 import { eq } from 'drizzle-orm';
 import { afterAll, expect, it } from 'vitest';
@@ -7,7 +7,7 @@ import { customers, slots } from '@/db/schema';
 
 import { createTestCustomer, createTestShop, testSlot } from '../../../tests/db/fixtures';
 import { closeTestDb, describeDb, withRollback } from '../../../tests/db/test-db';
-import { readCheckoutSlot, readCustomerPhone } from './checkout-store';
+import { readCheckoutSlot, readCustomerContact } from './checkout-store';
 
 describeDb('예약·결제 DB 읽기 (실제 DB)', () => {
   afterAll(closeTestDb);
@@ -65,15 +65,22 @@ describeDb('예약·결제 DB 읽기 (실제 DB)', () => {
     });
   });
 
-  it('고객 연락처가 없으면 null, 있으면 그 번호', async () => {
+  it('계정의 이름과 연락처를 읽는다. 연락처가 없으면 null이고, 없는 계정도 null', async () => {
     await withRollback(async (tx) => {
       const { customerId } = await createTestCustomer(tx);
-      expect(await readCustomerPhone(customerId, tx)).toBeNull();
+      expect(await readCustomerContact(customerId, tx)).toEqual({
+        name: '테스트 고객',
+        phone: null,
+      });
       await tx
         .update(customers)
-        .set({ phone: '010-0000-0000' })
+        .set({ name: '김계정', phone: '010-0000-0000' })
         .where(eq(customers.id, customerId));
-      expect(await readCustomerPhone(customerId, tx)).toBe('010-0000-0000');
+      expect(await readCustomerContact(customerId, tx)).toEqual({
+        name: '김계정',
+        phone: '010-0000-0000',
+      });
+      expect(await readCustomerContact(crypto.randomUUID(), tx)).toBeNull();
     });
   });
 });

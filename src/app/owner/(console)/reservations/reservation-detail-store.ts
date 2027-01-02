@@ -23,6 +23,7 @@ import {
 } from '@/db/schema';
 
 import { ownDesignerCondition } from '@/server/auth';
+import { orderBookerName, orderBookerPhone } from '@/server/payments/booker';
 
 import type { ShopScope } from '../shop-scope';
 import { type ChosenOption, toChosenOptions } from './reservation-detail';
@@ -64,7 +65,7 @@ export type OwnerReservation = {
   /** 뺀 옵션 금액 합. 손님에게 돌려주고 정산에서 빠진다 */
   skippedOptionsAmount: number;
   newCustomerOnly: boolean;
-  /** 예약자 이름. 샵에는 이름과 휴대폰만 주고 닉네임은 읽지 않는다(#375) */
+  /** 그 예약의 예약자 이름. 계정의 이름과 다를 수 있다(#1248). 샵에는 이름과 휴대폰만 주고 닉네임은 읽지 않는다(#375) */
   customerName: string;
   /** 예약 전에 꼭 받지만 W11 전 시드 예약은 비어 있을 수 있다 */
   customerPhone: string | null;
@@ -107,8 +108,8 @@ export async function selectOwnerReservation(
       skippedOptionIds: reservations.skippedOptionIds,
       skippedOptionsAmount: reservations.skippedOptionsAmount,
       newCustomerOnly: slots.newCustomerOnly,
-      customerName: customers.name,
-      customerPhone: customers.phone,
+      customerName: orderBookerName,
+      customerPhone: orderBookerPhone,
       disputeStatus: disputes.status,
       disputeOutcome: disputes.outcome,
       disputeReceivedAt: disputes.receivedAt,

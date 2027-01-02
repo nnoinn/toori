@@ -12,6 +12,7 @@ import { customers, orders, reservations, shops, slots } from '@/db/schema';
 import type { BusinessHours } from '@/db/schema/shops';
 import { ownDesignerCondition } from '@/server/auth';
 import { bookingAmountOf } from '@/server/payments/amount';
+import { orderBookerName } from '@/server/payments/booker';
 
 import { bookerName, chosenOptionLines, reservationView } from '../reservations/reservation-detail';
 import type { ShopScope } from '../shop-scope';
@@ -52,7 +53,7 @@ export async function selectScheduleBookings(
       salePrice: slots.salePrice,
       chosenOptions: orders.extraOptions,
       optionsAmount: orders.optionsAmount,
-      customerName: customers.name,
+      customerName: orderBookerName,
     })
     .from(reservations)
     .innerJoin(slots, eq(slots.id, reservations.slotId))
