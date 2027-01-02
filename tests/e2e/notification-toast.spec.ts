@@ -20,14 +20,18 @@ test('원장님으로 들어온 첫 화면에서 [고객으로 계속하기]를 
 }) => {
   await signInAs(context, CUSTOMER, baseURL!, { mode: 'owner' });
   await page.clock.install();
+  const nextAnswer = () =>
+    page.waitForResponse((response) => isAsk(response.request(), ASK_PATHS.newNotifications));
   // 고객 화면 틀이 새 알림을 묻고, 고객이 아니라는 답을 들을 때까지 기다린다
-  const answered = page.waitForResponse((response) =>
-    isAsk(response.request(), ASK_PATHS.newNotifications),
-  );
+  const refused = nextAnswer();
   await page.goto('/');
-  await answered;
+  await refused;
+  // 고객으로 바뀌면 바로 한 번 더 묻는다. 그 답까지 온 뒤에 알림을 넣는다. 먼저 넣으면 그 답에 담겨 안내가 일찍 떴다가
+  // 아래에서 시계를 돌릴 때 닫히고, 한 번 띄운 알림은 다시 띄우지 않는다(#1284)
+  const answered = nextAnswer();
   await page.getByRole('button', { name: '고객으로 계속하기' }).click();
   await expect(page).toHaveURL(/\/home(\?|$)/);
+  await answered;
 
   await insertNotification(CUSTOMER, { key: KEY, title: TITLE, accountType: 'customer' });
   await expect(async () => {
