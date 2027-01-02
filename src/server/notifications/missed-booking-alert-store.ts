@@ -36,8 +36,14 @@ import {
 } from '@/db/schema';
 
 import type { CancelledBy } from './alerts';
-import { BOOKING_EVENTS, bookingAlertKey, type BookingEvent } from './booking-alert-keys';
-import { startedByManager } from './manager-cancel-store';
+import {
+  BOOKING_EVENTS,
+  bookingAlertKey,
+  type BookingEvent,
+  SHOP_CANCEL_EVENTS,
+  SHOP_CANCEL_ROLES,
+} from './booking-alert-keys';
+import { startedInShop } from './shop-cancel-store';
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
@@ -125,17 +131,28 @@ function shopMissed(
   );
 }
 
-/** 매니저가 한 원장님 사정 취소인데 샵에 갈 알림이 빠졌다. 취소한 매니저 자신은 받지 않는다(MEMBER-23) */
-function managerCancelMissed(db: DbReader): SQL {
-  const event = BOOKING_EVENTS.ownerFaultCancelledByManager;
+/** 원장님이나 매니저가 한 원장님 사정 취소인데 샵에 갈 알림이 빠졌다. 취소한 사람 자신은 받지 않는다(MEMBER-23) */
+function shopCancelMissed(db: DbReader): SQL {
   return exists(
     db
       .select({ one: sql`1` })
       .from(shopActions)
       .where(
         and(
-          startedByManager(shops.id),
-          shopMissed(db, event, refunds.processedAt, shopActions.actorOwnerId),
+          startedInShop(shops.id),
+          or(
+            ...SHOP_CANCEL_ROLES.map((role) =>
+              and(
+                eq(shopActions.actorRole, role),
+                shopMissed(
+                  db,
+                  SHOP_CANCEL_EVENTS[role],
+                  refunds.processedAt,
+                  shopActions.actorOwnerId,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
   );
@@ -198,7 +215,7 @@ export async function readMissedBookingAlerts(
             ),
             and(
               eq(refunds.reason, 'owner_fault'),
-              or(customerMissed(db, BOOKING_EVENTS.ownerFaultCancelled), managerCancelMissed(db)),
+              or(customerMissed(db, BOOKING_EVENTS.ownerFaultCancelled), shopCancelMissed(db)),
             ),
             and(
               eq(refunds.reason, 'agreed_cancel'),
