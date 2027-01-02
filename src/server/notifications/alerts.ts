@@ -36,6 +36,7 @@ import { OWNER_FAULT_COUPON_AMOUNT, OWNER_FAULT_PENALTY_AMOUNT } from '@/server/
 import { OPTION_REFUND_ANSWER_HOURS } from '@/server/policy/refund';
 import { bookingCutoff } from '@/server/policy/slot-time';
 import { INQUIRY_CATEGORY_LABELS } from '@/server/inquiries/rules';
+import { DOC_REISSUE_MESSAGES } from '@/server/shops/business-doc-messages';
 import { readReleasedKeptSlots } from '@/server/slot-windows/store';
 
 import { BOOKING_EVENTS, bookingAlertKey } from './booking-alert-keys';
@@ -759,17 +760,17 @@ export function notifyShopReviewed(
 }
 
 /**
- * 새 등록증의 주민등록번호 뒷자리를 끝내 가리지 못해 파일을 지웠을 때(A-115 '가리기 대기', #907). 본문은 12/20 nnoinn, 제목은 🟡.
- * 승인된 샵은 원장님이 등록증을 고칠 수 없어서 투리 카카오톡 채널로 받는다
+ * 새 등록증의 주민등록번호 뒷자리를 끝내 가리지 못해 파일을 지웠을 때(A-115 '가리기 대기', #907). 제목은 🟡.
+ * 본문은 사업자 정보 화면과 같이 쓴다(DOC_REISSUE_MESSAGES)
  */
 const DOC_REISSUE_ALERTS = {
   approved: {
     title: '사업자등록증을 다시 보내 주세요',
-    body: '[홈택스]에서 [사업자등록증]을 다시 발급해서 투리 카카오톡 채널로 보내 주세요.',
+    body: DOC_REISSUE_MESSAGES.approved,
   },
   notApproved: {
     title: '사업자등록증을 다시 올려 주세요',
-    body: '[홈택스]에서 [사업자등록증]을 다시 발급해서 올려 주세요.',
+    body: DOC_REISSUE_MESSAGES.notApproved,
   },
 } as const;
 
