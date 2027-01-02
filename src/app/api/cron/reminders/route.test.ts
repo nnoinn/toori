@@ -1,6 +1,6 @@
-// 예약 리마인드 주소 (W17 ①, 합의 후 취소 정리 #320, 옵션 환불 신청 넘기기 #825, 별점 묻기 #691, 방문 처리 알림·자동 처리 #829, 빠진 예약 알림 #1023 서-13).
+// 예약 리마인드 주소 (W17 ①, 합의 후 취소 정리 #320, 옵션 환불 신청 넘기기 #825, 별점 묻기 #691, 방문 처리 알림·자동 처리 #829, 빠진 예약 알림 #1023 서-13, 파트너 기록 X-210).
 // CRON_SECRET이 맞을 때만 하는지, 어떤 순서로 하는지, 하나가 실패해도 나머지를 하는지(#1023 서-8) 본다.
-// 보내기·정리·처리 자체는 reminders.test.ts·agreed-cancel-expiry.test.ts·option-refund-escalation.test.ts·auto-visit.test.ts가 본다.
+// 보내기·정리·처리 자체는 reminders.test.ts·agreed-cancel-expiry.test.ts·option-refund-escalation.test.ts·auto-visit.test.ts·partner-store.db.test.ts가 본다.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,6 +14,7 @@ const OPTION_REFUNDS = { due: 2, escalated: 1, skipped: 1, failed: 0, notifyFail
 const RATINGS = { due: 4, failed: 0 };
 const MISSED = { due: 1, failed: 0 };
 const VISIT_PROMPTS = { due: 2, failed: 0 };
+const PARTNERS = { granted: 1, failed: 0 };
 const PUSH_QUEUE = { sent: 5, failed: 1, quiet: 0, left: 0 };
 const AUTO_VISITS = { due: 3, recorded: 2, skipped: 1, failed: 0 };
 const state = vi.hoisted(() => ({
@@ -25,6 +26,7 @@ const state = vi.hoisted(() => ({
   missed: vi.fn(),
   prompt: vi.fn(),
   auto: vi.fn(),
+  partner: vi.fn(),
   push: vi.fn(),
   order: [] as string[],
 }));
@@ -63,6 +65,7 @@ vi.mock('@/server/notifications', () => ({
   sendMissedBookingAlerts: state.missed,
   sendRatingPrompts: state.rate,
 }));
+vi.mock('@/server/fee-grades', () => ({ grantDuePartners: state.partner }));
 vi.mock('@/server/refunds', () => ({
   syncAnswerDeadlines: state.sync,
   sweepAgreedCancelRequests: state.sweep,
@@ -99,6 +102,7 @@ beforeEach(() => {
     ['send', SUMMARY],
     ['rate', RATINGS],
     ['prompt', VISIT_PROMPTS],
+    ['partner', PARTNERS],
     ['push', PUSH_QUEUE],
   ] as const) {
     state[name].mockReset();
@@ -128,8 +132,10 @@ describe('POST /api/cron/reminders', () => {
       visitPrompts: VISIT_PROMPTS,
       autoVisits: AUTO_VISITS,
       missedAlerts: MISSED,
+      partners: PARTNERS,
       pushQueue: PUSH_QUEUE,
     });
+    expect(state.partner).toHaveBeenCalledWith('db', NOW);
     expect(state.push).toHaveBeenCalledWith('db', NOW, { hasTime: expect.any(Function) });
     expect(state.send).toHaveBeenCalledWith('db', NOW, {
       missedUntil: null,
@@ -156,6 +162,7 @@ describe('POST /api/cron/reminders', () => {
       'send',
       'rate',
       'prompt',
+      'partner',
       'push',
     ]);
   });
@@ -205,6 +212,7 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
     ratingPrompts: RATINGS,
     visitPrompts: VISIT_PROMPTS,
     missedAlerts: MISSED,
+    partners: PARTNERS,
     pushQueue: PUSH_QUEUE,
   };
   const ALL = [
@@ -216,6 +224,7 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
     'send',
     'rate',
     'prompt',
+    'partner',
     'push',
   ] as const;
   const FAILED = { stepError: 'Error: read failed' };
@@ -228,8 +237,9 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
     ['예약 리마인드', 'send', 'reminders'],
     ['별점 묻기', 'rate', 'ratingPrompts'],
     ['방문 처리 알림', 'prompt', 'visitPrompts'],
+    ['파트너 기록', 'partner', 'partners'],
     ['여러 사람에게 보내는 푸시', 'push', 'pushQueue'],
-  ] as const)('%s만 실패하면 나머지 일곱 가지는 하고 실패로 남긴다', async (_, name, key) => {
+  ] as const)('%s만 실패하면 나머지 여덟 가지는 하고 실패로 남긴다', async (_, name, key) => {
     state[name].mockRejectedValueOnce(new Error('read failed'));
     await expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
       message: `${key} Error: read failed`,
@@ -244,7 +254,7 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-8)', () => {
       summary: { ...RESULTS, agreedCancels: FAILED, optionRefunds: FAILED },
     });
     expect(state.sync).toHaveBeenCalledTimes(1);
-    expect(state.order).toEqual(['auto', 'missed', 'send', 'rate', 'prompt', 'push']);
+    expect(state.order).toEqual(['auto', 'missed', 'send', 'rate', 'prompt', 'partner', 'push']);
   });
 
   it('지난 실행을 읽지 못하면 예약 리마인드만 쉰다(점검 중에 때가 지난 것을 보내지 않는다)', async () => {
@@ -306,6 +316,7 @@ describe('서비스 점검 (A-117, OPS-22)', () => {
     }
     expect(state.auto).not.toHaveBeenCalled();
     expect(state.missed).not.toHaveBeenCalled();
+    expect(state.partner).not.toHaveBeenCalled();
     expect(catchUp).not.toHaveBeenCalled();
   });
 

@@ -191,6 +191,7 @@ export const FILES = [
   'src/server/notifications/alert-condition-rules.ts',
   'src/server/notifications/condition-alert-rules.ts',
   'src/server/notifications/consent-recheck-rules.ts',
+  'src/server/notifications/fee-grade-notice-rules.ts',
   'src/server/payments/payment-status.ts',
   'src/server/ratings/rules.ts',
   'src/server/refunds/option-refund-request-rules.ts',

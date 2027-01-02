@@ -7,7 +7,12 @@ import 'server-only';
 import type { getDb } from '@/db';
 import { eraseWithdrawnAccounts } from '@/server/accounts/withdrawal-erase';
 import { cleanUpInquiries } from '@/server/inquiries/cleanup';
-import { drainPushQueue, sendConsentRechecks, sendSlotDigest } from '@/server/notifications';
+import {
+  drainPushQueue,
+  sendConsentRechecks,
+  sendFeeGradeNotices,
+  sendSlotDigest,
+} from '@/server/notifications';
 import { CRON_CLEANUP_SECONDS, DIGEST_CRON_SECONDS } from '@/server/policy/cron';
 import { cleanUpBusinessDocs } from '@/server/storage/business-doc-cleanup';
 
@@ -38,7 +43,8 @@ export async function runSlotDigestJob(
       return sendSlotDigest(db, now, { dueAt, hasTime: canNotify });
     },
     consentRecheck: () => sendConsentRechecks(db, now, { hasTime: canNotify }),
-    // 두 알림을 알림함에 넣은 뒤 푸시를 보낸다. 다 못 보내면 리마인드 작업이 5분마다 이어서 보낸다
+    feeGradeNotices: () => sendFeeGradeNotices(db, now, { hasTime: canNotify }),
+    // 세 알림을 알림함에 넣은 뒤 푸시를 보낸다. 다 못 보내면 리마인드 작업이 5분마다 이어서 보낸다
     pushQueue: () => drainPushQueue(db, now, { hasTime: canNotify }),
   });
 }

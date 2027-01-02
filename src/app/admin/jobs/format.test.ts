@@ -187,6 +187,14 @@ describe('처리 개수', () => {
         missedAlerts: { due: 3, failed: 1 },
       }),
     ).toEqual(lines(['빠진 예약 알림', ok('찾음 3건'), bad('보내기 실패 1건')]));
+    // 파트너 기록(X-210, #1203)이 더해진 뒤의 기록
+    expect(
+      summaryView('reminders', {
+        reminders: { due: 0, failed: 0 },
+        agreedCancels: { closed: 0, failed: 0, expired: 0 },
+        partners: { granted: 2, failed: 1 },
+      }),
+    ).toEqual(lines(['수수료 등급', ok('파트너로 기록 2곳'), bad('기록 실패 1곳')]));
     // 여러 사람에게 보내는 푸시 이어서 보내기(#1023 서-18)가 더해진 뒤의 기록
     expect(
       summaryView('reminders', {
@@ -477,6 +485,24 @@ describe('처리 개수', () => {
         ],
         ['사업자등록증', ok('확인 9개'), ok('지움 2개'), bad('지우기 실패 1개')],
       ),
+    );
+  });
+
+  it('새 매물 알림: 수수료 등급 알림(X-210, #1203)은 한 줄로 보여 준다', () => {
+    expect(
+      summaryView('slot-digest', {
+        digest: { customers: 0, sent: 0, failed: 0, left: 0, skipped: null, expired: 0 },
+        consentRecheck: { due: 0, sent: 0, failed: 0, left: 0 },
+        feeGradeNotices: { due: 9, sent: 5, failed: 1, left: 3 },
+      }),
+    ).toEqual(
+      lines([
+        '수수료 등급 알림',
+        ok('보낼 차례 9건'),
+        ok('알림함에 넣음 5건'),
+        bad('넣기 실패 1건'),
+        ok('다음 차례로 넘김 3건'),
+      ]),
     );
   });
 

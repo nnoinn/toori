@@ -35,12 +35,15 @@ import { recordHoldStart } from './hold-log-store';
 import { createPendingOrder, newPaymentId } from './order-store';
 import { RESERVATION_CODE_PATTERN } from './reservation-code';
 
-// 런칭일(X-210)은 지금 비어 있다. 런칭 뒤의 비율을 보는 테스트만 값을 넣는다
+// 런칭일(X-210)은 지금 비어 있다. 런칭 뒤의 비율과 파트너를 받는 기간을 보는 테스트만 값을 넣는다
 const launch = vi.hoisted(() => ({ date: null as string | null }));
 vi.mock('@/server/policy', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/server/policy')>();
   return {
     ...actual,
+    get PLATFORM_FEE_LAUNCH_DATE() {
+      return launch.date ?? actual.PLATFORM_FEE_LAUNCH_DATE;
+    },
     platformFeeRateAt: (input: Parameters<typeof actual.platformFeeRateAt>[0]) =>
       actual.platformFeeRateAt(input, {
         launchDate: launch.date ?? actual.PLATFORM_FEE_LAUNCH_DATE,
@@ -145,6 +148,17 @@ async function giveExcellent(tx: TestTx, shopId: string, endsAt: Date) {
     endsAt,
     reason: '가을 이벤트',
     grantedBy: await createTestUser(tx),
+  });
+}
+
+/** 결제하기 전에 거둔 파트너 기록 */
+async function giveRevokedPartner(tx: TestTx, shopId: string) {
+  await tx.insert(shopFeeGrades).values({
+    shopId,
+    grade: 'partner',
+    startsAt: at(-60),
+    revokedAt: at(-30),
+    revokeReason: '허위 매물',
   });
 }
 
@@ -270,15 +284,14 @@ describeDb('결제 확인 저장 (실제 DB)', () => {
 
   it('수수료 등급(X-210): 런칭일이 비어 있으면 등급은 그대로 남기고 플랫폼 수수료율은 모두 0%다', async () => {
     await withRollback(async (tx) => {
+      // 파트너를 거둔 샵이라 일반이지만 런칭 전이라 0%다
       const standard = await heldAndOrdered(tx);
+      await giveRevokedPartner(tx, standard.shop.shopId);
       expect(await feeOf(tx, await confirmedReservationId(tx, standard.orderId))).toEqual({
         grade: 'standard',
         rate: 0,
       });
       const partner = await heldAndOrdered(tx);
-      await tx
-        .insert(shopFeeGrades)
-        .values({ shopId: partner.shop.shopId, grade: 'partner', startsAt: at(-60) });
       expect(await feeOf(tx, await confirmedReservationId(tx, partner.orderId))).toEqual({
         grade: 'partner',
         rate: 0,
@@ -286,8 +299,59 @@ describeDb('결제 확인 저장 (실제 DB)', () => {
     });
   });
 
-  it('수수료 등급(X-210): 런칭 뒤에는 결제한 때의 등급으로 정한다. 일반은 할인율별(30% 할인 → 8%, 신규 고객도 같다), 등급이 끝나는 때부터 일반이다', async () => {
+  it('수수료 등급(X-210): 파트너로 기록하는 작업보다 예약이 먼저 확정되면 그 자리에서 파트너로 기록하고 0%를 남긴다. 거둔 샵은 다시 주지 않고 일반이다', async () => {
     launch.date = '2026-10-01';
+    await withRollback(async (tx) => {
+      const { shop, orderId, slotId } = await heldAndOrdered(tx);
+      const reservationId = await confirmedReservationId(tx, orderId);
+      expect(await feeOf(tx, reservationId)).toEqual({ grade: 'partner', rate: 0 });
+      // 같은 주문을 다시 확인해도 기록은 하나다. 시작은 확정한 때가 아니라 매물이 게시된 때다
+      expect(await confirmedReservationId(tx, orderId)).toBe(reservationId);
+      const [slot] = await tx
+        .select({ publishAt: slots.publishAt })
+        .from(slots)
+        .where(eq(slots.id, slotId));
+      expect(
+        await tx
+          .select({
+            grade: shopFeeGrades.grade,
+            startsAt: shopFeeGrades.startsAt,
+            grantedBy: shopFeeGrades.grantedBy,
+            revokedAt: shopFeeGrades.revokedAt,
+          })
+          .from(shopFeeGrades)
+          .where(eq(shopFeeGrades.shopId, shop.shopId)),
+      ).toEqual([{ grade: 'partner', startsAt: slot.publishAt, grantedBy: null, revokedAt: null }]);
+
+      const revoked = await heldAndOrdered(tx);
+      await giveRevokedPartner(tx, revoked.shop.shopId);
+      expect(await feeOf(tx, await confirmedReservationId(tx, revoked.orderId))).toEqual({
+        grade: 'standard',
+        rate: 8,
+      });
+    });
+  });
+
+  it('수수료 등급(X-210): 우수인 동안 확정되면 우수로 남기고, 파트너로 바꾸는 것은 작업에 맡긴다', async () => {
+    launch.date = '2026-10-01';
+    await withRollback(async (tx) => {
+      const { shop, orderId } = await heldAndOrdered(tx);
+      await giveExcellent(tx, shop.shopId, at(60));
+      expect(await feeOf(tx, await confirmedReservationId(tx, orderId))).toEqual({
+        grade: 'excellent',
+        rate: 0,
+      });
+      const rows = await tx
+        .select({ grade: shopFeeGrades.grade, revokedAt: shopFeeGrades.revokedAt })
+        .from(shopFeeGrades)
+        .where(eq(shopFeeGrades.shopId, shop.shopId));
+      expect(rows).toEqual([{ grade: 'excellent', revokedAt: null }]);
+    });
+  });
+
+  it('수수료 등급(X-210): 런칭 뒤에는 결제한 때의 등급으로 정한다. 일반은 할인율별(30% 할인 → 8%, 신규 고객도 같다), 등급이 끝나는 때부터 일반이다', async () => {
+    // 4월에 런칭해 파트너를 받는 기간(9월 30일까지)이 끝난 뒤에 처음 게시한 샵들이다
+    launch.date = '2026-04-01';
     await withRollback(async (tx) => {
       const standard = await heldAndOrdered(tx);
       const standardId = await confirmedReservationId(tx, standard.orderId);
