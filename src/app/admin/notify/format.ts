@@ -1,5 +1,6 @@
 // 알림 보내기 화면(A-109)의 주소와 문구. 서버·화면 어디서나 쓴다.
 
+import { TARGET_NOTIFY_ERRORS } from '@/server/target-notify/errors';
 import type { TargetKind } from '@/server/target-notify/rules';
 
 /** 알림 보내기 화면 주소. 고객(customers.id)이나 원장님(owners.id) 한 사람을 정해 열 수 있다 */
@@ -10,6 +11,23 @@ export function targetNotifyHref(to: { customer?: string; owner?: string } = {})
 }
 
 const people = (count: number) => `${count.toLocaleString('ko-KR')}명`;
+
+/** 받을 사람을 세어 보니 지금은 보낼 수 없는 까닭. 보낼 수 있으면 null */
+export function sendBlockedText({
+  count,
+  quietHours,
+}: {
+  count: number;
+  quietHours: boolean;
+}): string | null {
+  if (count === 0) return TARGET_NOTIFY_ERRORS.NO_RECIPIENTS;
+  return quietHours ? TARGET_NOTIFY_ERRORS.QUIET_HOURS : null;
+}
+
+/** 확인 창을 연 사이에 받을 사람 수가 바뀌어서 보내지 않고 새 수로 다시 물을 때 */
+export function recountText(count: number): string {
+  return `그사이 받을 사람 수가 바뀌어서 아직 보내지 않았어요. 지금은 ${people(count)}이에요.`;
+}
 
 /** 보낸 뒤 결과 문구 */
 export function sentSummaryText({

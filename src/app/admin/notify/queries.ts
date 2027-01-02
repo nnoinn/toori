@@ -9,16 +9,21 @@ import { adminActions, adminProfiles, customers, interestAreas, owners, shops } 
 import { findRegion, regionFullName } from '@/features/map/regions';
 import { TARGET_NOTIFY_ACTION, type TargetAudience } from '@/server/target-notify/rules';
 
+import type { RegionOption } from './region-search';
+
 type Db = ReturnType<typeof getDb>;
 type DbReader = Pick<Db, 'select'>;
-
-export type RegionOption = { code: string; name: string; count: number };
 
 function toOptions(rows: { code: string; count: number }[]): RegionOption[] {
   return rows
     .map((row) => {
       const region = findRegion(row.code);
-      return { code: row.code, name: region ? regionFullName(region) : row.code, count: row.count };
+      return {
+        code: row.code,
+        name: region ? regionFullName(region) : row.code,
+        sido: region?.sido ?? '',
+        count: row.count,
+      };
     })
     .sort((a, b) => b.count - a.count || a.code.localeCompare(b.code));
 }
