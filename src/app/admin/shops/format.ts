@@ -11,48 +11,6 @@ import {
 } from '@/server/refunds/agreed-cancel-types';
 
 import { ACTION_LABELS } from '../logs/format';
-import type { ReviewFilter } from './queries';
-
-/** 입점 심사 목록 정렬. 주소 ?sort= 값(#360 1번) */
-export const SHOP_SORTS = ['applied_old', 'applied_new', 'reviewed_new'] as const;
-export type ShopSort = (typeof SHOP_SORTS)[number];
-
-export const SHOP_SORT_LABELS: Record<ShopSort, string> = {
-  applied_old: '오래된 신청 순',
-  applied_new: '최신 신청 순',
-  reviewed_new: '최신 심사 순',
-};
-
-/**
- * 거르기마다 기본 정렬. 승인 대기는 먼저 신청한 샵부터 차례로 심사하고, 전체는 최근 신청부터,
- * 승인·반려는 최근에 심사한 것부터 본다(정렬 고르기 전과 같은 순서)
- */
-export function defaultShopSort(filter: ReviewFilter): ShopSort {
-  if (filter === 'pending') return 'applied_old';
-  if (filter === 'all') return 'applied_new';
-  return 'reviewed_new';
-}
-
-/** 주소의 정렬 값. 없거나 모르는 값이면 null(그 거르기의 기본 정렬을 쓴다) */
-export function toShopSort(value: string | undefined): ShopSort | null {
-  return SHOP_SORTS.find((sort) => sort === value) ?? null;
-}
-
-/** 입점 심사 목록 주소. 기본 거르기(승인 대기)와 검색어 없음, 그 거르기의 기본 정렬, 1쪽은 주소에 넣지 않는다 */
-export function shopsHref(input: {
-  filter: ReviewFilter;
-  query?: string;
-  sort?: ShopSort | null;
-  page?: number;
-}): string {
-  const params = new URLSearchParams();
-  if (input.filter !== 'pending') params.set('status', input.filter);
-  if (input.query) params.set('q', input.query);
-  if (input.sort && input.sort !== defaultShopSort(input.filter)) params.set('sort', input.sort);
-  if (input.page && input.page > 1) params.set('page', String(input.page));
-  const search = params.toString();
-  return search ? `/admin/shops?${search}` : '/admin/shops';
-}
 
 // 사업자등록번호 모양(formatBusinessNumber)은 원장님 화면과 같이 쓰려고 '@/lib/business-number'로 옮겼다(#205, #213)
 

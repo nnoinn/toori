@@ -11,7 +11,7 @@ import type { DateRange } from './list-filter';
 
 /**
  * 운영자 목록의 거르기 줄(#1075). 칸을 골라 [보기]를 누르면 고른 조건에 모두 맞는 줄만 1쪽부터 본다.
- * id를 검색 칸(SearchForm의 formId)에도 주면 검색어와 조건을 한 번에 보낸다. 적던 검색어가 [보기]를 눌러도 사라지지 않는다.
+ * id를 검색 칸(SearchField의 formId)에도 주면 검색어와 조건을 한 번에 보낸다. 적던 검색어가 [보기]를 눌러도 사라지지 않는다.
  * hidden은 그대로 지킬 탭·상태·정렬이고, clearHref는 이 줄의 조건만 지운 주소다(고른 조건이 없으면 null)
  */
 export function FilterForm({
