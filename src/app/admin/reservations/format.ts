@@ -154,13 +154,13 @@ export const REVIEW_BADGE: StatusBadgeVariant = 'warning';
 /** 무효가 된 예약(A-108)에 같이 붙이는 "무효" 배지 색 */
 export const VOID_BADGE: StatusBadgeVariant = 'faded';
 
-/** 예약 상태 배지 색. 이름(labelReservation)과 같은 기준: 노쇼는 방문 결과로 본다 */
+/** 예약 상태 배지 색. 이름(labelReservation)과 같은 기준: 취소가 먼저이고, 노쇼는 방문 결과로 본다 */
 export function reservationBadge(
   status: ReservationStatus,
   visitResult: VisitResult | null,
 ): StatusBadgeVariant {
-  if (visitResult === 'no_show') return 'destructive';
   if (status === 'cancelled') return 'faded';
+  if (visitResult === 'no_show') return 'destructive';
   if (status === 'completed') return 'muted';
   return 'default';
 }
@@ -327,6 +327,13 @@ export function labelHoursBefore(hours: number | null): string {
   if (hours === null) return '-';
   if (hours < 0) return `시작 ${(-hours).toFixed(1)}시간 뒤`;
   return `${hours.toFixed(1)}시간 전`;
+}
+
+/** 샵의 취소 기록 한 줄에 붙이는 말. 예: "시작 30.5시간 전 취소". 시작한 뒤 원장님 사정 취소로 바꿨으면(A-104) "시작한 뒤 취소" */
+export function cancelTimingText(hoursBeforeStart: number): string {
+  return hoursBeforeStart < 0
+    ? '시작한 뒤 취소'
+    : `시작 ${labelHoursBefore(hoursBeforeStart)} 취소`;
 }
 
 /** 매물 상세 주소(11/19 운영자 화면 피드백). 매물·예약 메뉴 아래에 둬서 왼쪽 메뉴가 그대로 켜진다 */

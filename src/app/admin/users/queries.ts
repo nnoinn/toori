@@ -45,15 +45,19 @@ import {
 
 type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 
-/** 예약 수·취소 수·노쇼 수. 제재 기능(X-402)이 아직 없어서 제재 이력 대신 보여준다 */
+/**
+ * 예약 수·취소 수·노쇼 수. 제재 기능(X-402)이 아직 없어서 제재 이력 대신 보여준다.
+ * 노쇼로 처리한 뒤 원장님 사정 취소로 바꾼 예약(A-104)은 취소로만 센다
+ */
 const reservationCounts = {
   reservationCount: count(reservations.id),
   cancelCount: sql<number>`count(*) filter (where ${reservations.status} = 'cancelled')`.mapWith(
     Number,
   ),
-  noShowCount: sql<number>`count(*) filter (where ${reservations.visitResult} = 'no_show')`.mapWith(
-    Number,
-  ),
+  noShowCount:
+    sql<number>`count(*) filter (where ${reservations.visitResult} = 'no_show' and ${reservations.status} <> 'cancelled')`.mapWith(
+      Number,
+    ),
 };
 
 /** 회원 목록의 한 쪽. pickable은 모든 쪽에서 알림을 받을 수 있는(탈퇴하지 않은) 사람 수로, 머리 줄 '모두 고르기'가 쓴다 */

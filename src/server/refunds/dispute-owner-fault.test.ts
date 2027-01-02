@@ -204,14 +204,14 @@ describe('changeToOwnerFault', () => {
     expect(state.steps).toEqual([]);
   });
 
-  it('메모가 비었거나 너무 길면 읽지도 않고 막는다', async () => {
+  it('메모가 비었거나 너무 길면 시작하지 않는다', async () => {
     for (const memo of ['', '   ', undefined, 3]) {
       expect(codeOf(await change({ memo }))).toBe('MEMO_REQUIRED');
     }
     expect(codeOf(await change({ memo: '가'.repeat(DISPUTE_CONTENT_LIMIT + 1) }))).toBe(
       'DISPUTE_CONTENT_TOO_LONG',
     );
-    expect(state.steps).toEqual([]);
+    expect(new Set(names())).toEqual(new Set(['read']));
   });
 
   it('모양이 틀린 id와 없는 이의제기는 DISPUTE_NOT_FOUND', async () => {
@@ -262,6 +262,12 @@ describe('changeToOwnerFault', () => {
     expect(codeOf(await change())).toBe('ok');
     expect(names()).toEqual(['read', 'run']);
     expect(state.steps[1]).toMatchObject(['run', { requested: REQUESTED }]);
+  });
+
+  it('이어서 할 때는 메모를 묻지 않는다(결론에는 시작할 때 적은 메모가 남는다)', async () => {
+    state.change = inProgress();
+    expect(codeOf(await change({ memo: '' }))).toBe('ok');
+    expect(names()).toEqual(['read', 'run']);
   });
 
   it.each([

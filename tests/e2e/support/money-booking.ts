@@ -241,6 +241,36 @@ export async function addAgreedCancelRequest(booking: MoneyBooking) {
   );
 }
 
+/** 손님이 시작 전에 직접 취소한 예약으로 만든다(DB만. 환불은 넣지 않는다) */
+export async function markCancelledByCustomer(booking: MoneyBooking) {
+  await withDb(async (sql) => {
+    await sql`
+      update reservations
+      set status = 'cancelled', cancel_actor = 'customer', cancelled_at = now() - interval '4 hours',
+        hours_before_start_at_cancel = 1
+      where id = ${booking.id}`;
+    await sql`update slots set status = 'cancelled' where id = ${booking.slotId}`;
+  });
+}
+
+/**
+ * 운영자가 10분 전에 [원장님 사정 취소로 바꿈]을 눌렀는데 환불 결과가 저장되지 않은 상태로 만든다.
+ * 30분이 지나기 전이라 정리 작업이 아직 끝내지 않는다
+ */
+export async function addStuckOwnerFaultChange(booking: MoneyBooking, disputeId: string) {
+  await withDb(async (sql) => {
+    await sql`
+      insert into refunds (order_id, reservation_id, reason, status, penalty_rate, refund_amount,
+        penalty_amount, created_at)
+      values (${booking.orderId}, ${booking.id}, 'owner_fault', 'requested', 0, ${booking.paid}, 0,
+        now() - interval '10 minutes')`;
+    await sql`
+      insert into admin_actions (admin_id, action, target_type, target_id, memo)
+      select id, 'dispute.owner_fault_cancel', 'dispute', ${disputeId}, '처음 적은 메모'
+      from auth.users where email = ${ADMIN_EMAIL}`;
+  });
+}
+
 /** 확인 중인 이의제기를 넣는다. app은 손님이 직접 접수한 것, kakao는 운영자가 등록한 것 */
 export async function addDispute(
   booking: MoneyBooking,

@@ -7,14 +7,16 @@ import { BackButton } from '@/components/ui/back-button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { DISPUTE_OUTCOMES } from '@/db/schema';
 import { getDb } from '@/db';
 import { formatKst, formatKstDateTime } from '@/lib/time';
 import { isUuid } from '@/lib/uuid';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { FALLBACK_ADMIN_NAME } from '@/server/admin/admin-profile';
 import { ensureAdminPage } from '@/server/auth';
-import { disputeDeadline, outcomeBlockReason } from '@/server/disputes/rules';
+import { DISPUTE_ERRORS } from '@/server/disputes/errors';
+import { disputeDeadline } from '@/server/disputes/rules';
+import { previewOwnerFaultChange } from '@/server/refunds/dispute-owner-fault';
+import { OWNER_FAULT_CHANGE_ERRORS } from '@/server/refunds/dispute-owner-fault-errors';
 
 import { caseStatusBadge } from '../../cases/format';
 import { labelReservation } from '../../lookup';
@@ -24,9 +26,10 @@ import {
   DISPUTE_OUTCOME_LABELS,
   DISPUTE_TYPE_LABELS,
   labelDisputeStatus,
-  type OutcomeOption,
+  outcomeOptions,
 } from '../format';
 import { selectDisputeDetail } from '../queries';
+import { OwnerFaultChange } from './owner-fault-change';
 import { ResolveForm } from './resolve-form';
 
 export const metadata: Metadata = { title: '이의제기 정보' };
@@ -71,15 +74,7 @@ async function Detail({ params }: { params: Params }) {
     optionRejectedAt: detail.optionRejectedAt,
   });
   const open = detail.status === 'open';
-  const options: OutcomeOption[] = DISPUTE_OUTCOMES.map((value) => {
-    const blocked = outcomeBlockReason(value, detail);
-    return {
-      value,
-      label: DISPUTE_OUTCOME_LABELS[value],
-      ready: blocked !== 'OUTCOME_NOT_READY',
-      allowed: blocked !== 'OUTCOME_NOT_ALLOWED',
-    };
-  });
+  const ownerFault = open ? await readOwnerFault(disputeId) : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -151,8 +146,16 @@ async function Detail({ params }: { params: Params }) {
           <CardTitle>결론</CardTitle>
         </CardHeader>
         <CardContent>
-          {open ? (
-            <ResolveForm disputeId={detail.disputeId} options={options} />
+          {ownerFault?.inProgress ? (
+            <div className="flex flex-col items-start gap-4 text-sm">
+              <p role="status">{DISPUTE_ERRORS.OWNER_FAULT_IN_PROGRESS}</p>
+              <OwnerFaultChange disputeId={detail.disputeId} memo={null} />
+            </div>
+          ) : ownerFault ? (
+            <ResolveForm
+              disputeId={detail.disputeId}
+              options={outcomeOptions(detail, ownerFault.blockText)}
+            />
           ) : (
             <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-2 text-sm">
               <Field label="결론">
@@ -171,6 +174,16 @@ async function Detail({ params }: { params: Params }) {
       </Card>
     </div>
   );
+}
+
+/** 이 예약을 원장님 사정 취소로 바꿀 수 있는지. 없으면 그 이유 한 줄(확인 창과 서버가 같은 규칙을 쓴다) */
+async function readOwnerFault(
+  disputeId: string,
+): Promise<{ inProgress: boolean; blockText: string | null }> {
+  const preview = await previewOwnerFaultChange(disputeId);
+  if (!preview.ok) return { inProgress: false, blockText: preview.error.message };
+  const { inProgress, blockReason } = preview.data;
+  return { inProgress, blockText: blockReason && OWNER_FAULT_CHANGE_ERRORS[blockReason] };
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {

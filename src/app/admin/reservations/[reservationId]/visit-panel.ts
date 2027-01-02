@@ -7,8 +7,8 @@ import { autoVisitAt } from '@/server/visits/auto-visit-rules';
 import { visitBlockReason } from '@/server/visits/rules';
 
 export type VisitPanel =
-  /** 취소된 예약: 처리하지 않는다 */
-  | { kind: 'cancelled' }
+  /** 취소된 예약: 처리하지 않는다. 방문·노쇼로 처리한 뒤 원장님 사정 취소로 바꿨으면(A-104) before에 그 기록이 있다 */
+  | { kind: 'cancelled'; before: { result: VisitResult; recordedAt: Date | null } | null }
   /** 서비스 시작 전: 시작 시각부터 처리할 수 있다 */
   | { kind: 'before_start'; startAt: Date }
   /** 시작했고 처리 전: [방문 완료]·[노쇼]. autoAt에 방문 완료로 자동 처리된다(#829) */
@@ -39,6 +39,15 @@ export function visitPanel(
   /** 서비스 시작 뒤의 점검. 그 시간만큼 자동 처리가 늦어진다(A-117) */
   periods: readonly PausedPeriod[] = [],
 ): VisitPanel {
+  if (reservation.status === 'cancelled') {
+    return {
+      kind: 'cancelled',
+      before: reservation.visitResult && {
+        result: reservation.visitResult,
+        recordedAt: reservation.visitRecordedAt,
+      },
+    };
+  }
   if (reservation.visitResult === 'visited') {
     return {
       kind: 'visited',
@@ -61,6 +70,6 @@ export function visitPanel(
   if (blocked === 'TOO_EARLY') return { kind: 'before_start', startAt: reservation.startAt };
   if (blocked === null)
     return { kind: 'can_record', autoAt: autoVisitAt(reservation.startAt, periods) };
-  // 취소됐거나, 방문 결과 없이 이용 완료로 남은 예전 예약
-  return { kind: 'cancelled' };
+  // 방문 결과 없이 이용 완료로 남은 예전 예약
+  return { kind: 'cancelled', before: null };
 }

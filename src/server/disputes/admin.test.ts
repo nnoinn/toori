@@ -245,7 +245,7 @@ describe('resolveDispute', () => {
         ok: false,
         error: {
           code: 'OUTCOME_NOT_READY',
-          message: '이 결론은 처리 기능을 준비 중이에요. 확인 중으로 두고 기다려 주세요',
+          message: '여기서 기록할 수 없는 결론이에요',
         },
       });
     }

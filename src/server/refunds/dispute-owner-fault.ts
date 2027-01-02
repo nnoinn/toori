@@ -60,20 +60,13 @@ export async function previewOwnerFaultChange(
 /** 원장님 사정 취소로 바꾸고 이의제기 결론을 기록한다 */
 export async function changeToOwnerFault(input: {
   disputeId: string;
-  /** 결론 메모(필수). 예: "11/14 샵이 닫혀 있었던 것을 원장님이 확인" */
+  /** 결론 메모(필수). 예: "11/14 샵이 닫혀 있었던 것을 원장님이 확인". 이미 시작한 것을 이어서 하면 처음 메모를 쓰고 이 값은 보지 않는다 */
   memo: string;
 }): Promise<OwnerFaultChangeResult<ChangedToOwnerFault>> {
   const auth = await requireAdmin();
   if (!auth.ok) return auth;
   if (!idSchema.safeParse(input?.disputeId).success) {
     return ownerFaultChangeFail('DISPUTE_NOT_FOUND');
-  }
-  const rawMemo = typeof input.memo === 'string' ? input.memo : '';
-  const memoProblem = disputeContentProblem(rawMemo);
-  if (memoProblem) {
-    return ownerFaultChangeFail(
-      memoProblem === 'DISPUTE_CONTENT_REQUIRED' ? 'MEMO_REQUIRED' : memoProblem,
-    );
   }
   const now = await getRequestNow();
   const db = getDb();
@@ -84,7 +77,14 @@ export async function changeToOwnerFault(input: {
   const { target, state } = change;
   const { reservationId } = target;
   let { requested } = target;
+  const rawMemo = typeof input.memo === 'string' ? input.memo : '';
   if (!requested) {
+    const memoProblem = disputeContentProblem(rawMemo);
+    if (memoProblem) {
+      return ownerFaultChangeFail(
+        memoProblem === 'DISPUTE_CONTENT_REQUIRED' ? 'MEMO_REQUIRED' : memoProblem,
+      );
+    }
     const blocked = ownerFaultChangeBlock(state);
     if (blocked) return ownerFaultChangeFail(blocked);
   }

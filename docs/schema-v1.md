@@ -1070,7 +1070,7 @@ AI API(Claude)를 실제로 부를 때마다 한 줄 남긴다. 다시 부르기
 | channel | text | `app`(고객이 앱에서 접수) / `kakao`(카카오톡 채널로 받아 운영자가 등록) |
 | received_at | timestamptz | 접수 시각. 앱은 접수한 순간, 카카오톡 채널은 채널에서 받은 시각(운영자가 입력). 접수 기한은 이 시각으로 판단하고, 기한이 지난 카카오톡 문의는 등록하지 않고 일반 문의로 응대한다 |
 | registered_by | uuid, null → profiles | 카카오톡 채널 건을 등록한 운영자. check: `kakao`면 꼭 있고 `app`이면 비어 있다 |
-| outcome | text, null | 결론 종류. check: `resolved`면 꼭 있고 `open`이면 비어 있다. `no_show_confirmed`(노쇼 확정) / `no_show_reversed`(노쇼 취소, 방문으로 바꿈) / `refund_exception`(환불 예외) / `voided`(무효, A-108) / `owner_fault_cancel`(원장님 귀책 취소로 바꿈, X-207) / `no_change`(바꿀 것 없음). 돈이 오가는 셋(`refund_exception`·`voided`·`owner_fault_cancel`)은 처리 기능이 생길 때까지 서버가 고르지 못하게 막고(화면은 "준비 중"), 그동안 이의제기는 `open`으로 남는다. DB 목록에는 6개를 다 넣어 두고 마이그레이션 없이 하나씩 연다. `refund_exception`은 무효와 결과가 같아서 쓰지 않기로 했고(12/29 nnoinn), DB 값은 그대로 둔다 |
+| outcome | text, null | 결론 종류. check: `resolved`면 꼭 있고 `open`이면 비어 있다. `no_show_confirmed`(노쇼 확정) / `no_show_reversed`(노쇼 취소, 방문으로 바꿈) / `refund_exception`(환불 예외) / `voided`(무효, A-108) / `owner_fault_cancel`(원장님 귀책 취소로 바꿈, X-207) / `no_change`(바꿀 것 없음). 돈이 오가는 `voided`와 `owner_fault_cancel`은 환불이 끝날 때 같이 기록되고, 그동안 이의제기는 `open`으로 남는다. `refund_exception`은 무효와 결과가 같아서 쓰지 않기로 했고(12/29 nnoinn), DB 값은 그대로 둔다 |
 | result | text, null | 결론 메모 |
 | handled_by | uuid, null → profiles | 결론을 기록한 운영자 |
 | handled_at | timestamptz, null | 결론을 기록한 시각 |
