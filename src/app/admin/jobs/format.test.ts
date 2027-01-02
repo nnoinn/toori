@@ -563,6 +563,25 @@ describe('처리 개수', () => {
     ).toEqual(lines(['탈퇴 30일 지우기', bad('전에 못 지운 파일 목록을 읽지 못함 1번')]));
   });
 
+  it('안 쓰는 샵·디자이너 사진: 지운 수를 보여 주고, 지우기 실패와 목록 읽기 실패는 빨갛게 보인다. 지운 것이 없으면 줄이 없다', () => {
+    const read = (shopImages: object) => summaryView('slot-digest', { shopImages });
+    expect(read({ deleted: 3, failed: 0 })).toEqual(
+      lines(['안 쓰는 샵·디자이너 사진', ok('지움 3개')]),
+    );
+    expect(read({ deleted: 100, failed: 100, postponed: 50 })).toEqual(
+      lines([
+        '안 쓰는 샵·디자이너 사진',
+        ok('지움 100개'),
+        bad('지우기 실패 100개'),
+        ok('시간이 모자라 다음 날로 미룸 50건'),
+      ]),
+    );
+    expect(read({ error: 'unavailable' })).toEqual(
+      lines(['안 쓰는 샵·디자이너 사진', bad('목록을 읽지 못함(다음 날 다시)')]),
+    );
+    expect(read({ deleted: 0, failed: 0 })).toEqual({ kind: 'idle' });
+  });
+
   it('지우기에서 시간이 모자라 다음 날로 미룬 수를 보여 준다. 실패가 아니다', () => {
     expect(
       summaryView('slot-digest', {

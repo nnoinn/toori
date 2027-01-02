@@ -161,7 +161,7 @@ function rawView(summary: unknown): SummaryView {
   return { kind: 'raw', text: JSON.stringify(summary) };
 }
 
-/** 지우기 세 가지가 같이 쓴다(CRON_CLEANUP_SECONDS). 실패가 아니라 다음 날 이어서 하는 것이다 */
+/** 지우기 네 가지가 같이 쓴다(CRON_CLEANUP_SECONDS). 실패가 아니라 다음 날 이어서 하는 것이다 */
 const POSTPONED = count('시간이 모자라 다음 날로 미룸', '건');
 
 const ORDER_LABELS: CountLabels<NonNullable<PaymentsSweepSummary['orders']>> = {
@@ -254,6 +254,21 @@ const BUSINESS_DOC_LABELS: CountLabels<
   failed: failure('지우기 실패', '개'),
   postponed: POSTPONED,
 };
+
+const SHOP_IMAGE_LABELS: CountLabels<
+  Extract<SlotDigestRunSummary['shopImages'], { deleted: number }>
+> = {
+  deleted: count('지움', '개'),
+  failed: failure('지우기 실패', '개'),
+  postponed: POSTPONED,
+};
+
+/** 등록증과 샵·디자이너 사진 지우기가 같이 쓴다. 파일 목록을 읽지 못했으면 개수 대신 그 사실만 남아 있다 */
+function readCleanup<T>(value: unknown, labels: CountLabels<T>): SummaryPart[] | null {
+  return isRecord(value) && value.error === 'unavailable'
+    ? [{ text: '목록을 읽지 못함(다음 날 다시)', failed: true }]
+    : countParts(value, labels);
+}
 
 const CONSENT_RECHECK_LABELS: CountLabels<SlotDigestRunSummary['consentRecheck']> = {
   due: count('보낼 차례', '건'),
@@ -357,10 +372,7 @@ const SLOT_DIGEST_GROUPS: Groups<SlotDigestRunSummary> = {
   },
   businessDocs: {
     title: '사업자등록증',
-    read: (value) =>
-      isRecord(value) && value.error === 'unavailable'
-        ? [{ text: '목록을 읽지 못함(다음 날 다시)', failed: true }]
-        : countParts(value, BUSINESS_DOC_LABELS),
+    read: (value) => readCleanup(value, BUSINESS_DOC_LABELS),
   },
   consentRecheck: {
     title: '동의 2년 확인 알림',
@@ -376,6 +388,10 @@ const SLOT_DIGEST_GROUPS: Groups<SlotDigestRunSummary> = {
     read: (value) => countParts(value, WITHDRAWAL_ERASE_LABELS),
   },
   inquiries: { title: '문의 정리', read: (value) => countParts(value, INQUIRY_LABELS) },
+  shopImages: {
+    title: '안 쓰는 샵·디자이너 사진',
+    read: (value) => readCleanup(value, SHOP_IMAGE_LABELS),
+  },
 };
 
 const WEEKLY_SUGGEST_LABELS: CountLabels<Omit<WeeklySuggestRunSummary['suggest'], 'lastShopId'>> = {

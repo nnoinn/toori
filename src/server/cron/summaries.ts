@@ -24,6 +24,7 @@ import type { CancelSweepSummary } from '@/server/refunds/sweep-cancels';
 import type { SettlementBatchResult } from '@/server/settlements/batch';
 import type { DocWaitRunSummary } from '@/server/shops/business-doc-wait-run';
 import type { BusinessDocCleanup } from '@/server/storage/business-doc-cleanup';
+import type { ShopImageCleanup } from '@/server/storage/shop-image-cleanup';
 import type { AutoVisitSummary, VisitPromptSummary } from '@/server/visits';
 
 /** 결제 정리(10분마다): 진행 중으로 남은 취소·무효, 오래된 주문, 결제 없이 끝난 시간대 칸 순서로 한다 */
@@ -55,7 +56,7 @@ export type RemindersSummary = {
   pushQueue: PushQueueSummary;
 };
 
-/** 새 매물 알림(매일 오후 1시): 사업자등록증 정리, 탈퇴 30일 뒤 지우기, 문의 정리, 새 매물 알림, 동의 2년 확인, 수수료 등급 알림, 푸시 보내기 순서로 한다 */
+/** 새 매물 알림(매일 오후 1시): 사업자등록증 정리, 탈퇴 30일 뒤 지우기, 문의 정리, 쓰이지 않는 샵·디자이너 사진 지우기, 새 매물 알림, 동의 2년 확인, 수수료 등급 알림, 푸시 보내기 순서로 한다 */
 export type SlotDigestRunSummary = {
   digest: DigestSummary;
   businessDocs: BusinessDocCleanup;
@@ -65,6 +66,8 @@ export type SlotDigestRunSummary = {
   inquiries: InquiryCleanup;
   /** 파트너가 됐을 때와 우수가 끝나기 7일 전 알림(X-210, #1203) */
   feeGradeNotices: FeeGradeNoticeSummary;
+  /** 쓰이지 않는 샵·디자이너 사진 지우기(AUTH-37) */
+  shopImages: ShopImageCleanup;
   /** 새 매물 알림·동의 확인처럼 여러 사람에게 보내는 알림의 푸시 보내기(#1023 서-18) */
   pushQueue: PushQueueSummary;
 };

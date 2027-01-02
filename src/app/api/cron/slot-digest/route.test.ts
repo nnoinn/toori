@@ -11,6 +11,7 @@ const RECHECK = { due: 2, sent: 2, failed: 0, left: 0 };
 const GRADES = { due: 1, sent: 1, failed: 0, left: 0 };
 const PUSHES = { sent: 4, failed: 0, quiet: 0, left: 0 };
 const ERASE = { erased: 1, failed: 0, filesFailed: 0, forgotten: 1, forgetFailed: 0 };
+const SHOP_IMAGES = { deleted: 2, failed: 0 };
 const INQUIRIES = {
   unsentPhotos: 2,
   inquiries: 1,
@@ -26,6 +27,7 @@ const state = vi.hoisted(() => ({
   drain: vi.fn(),
   erase: vi.fn(),
   inquiries: vi.fn(),
+  shopImages: vi.fn(),
   order: [] as string[],
 }));
 
@@ -59,6 +61,7 @@ vi.mock('@/server/notifications', () => ({
 vi.mock('@/server/storage/business-doc-cleanup', () => ({ cleanUpBusinessDocs: state.cleanUp }));
 vi.mock('@/server/accounts/withdrawal-erase', () => ({ eraseWithdrawnAccounts: state.erase }));
 vi.mock('@/server/inquiries/cleanup', () => ({ cleanUpInquiries: state.inquiries }));
+vi.mock('@/server/storage/shop-image-cleanup', () => ({ cleanUpShopImages: state.shopImages }));
 
 const { POST } = await import('./route');
 const { runSlotDigestJob } = await import('@/server/cron/slot-digest-job');
@@ -110,6 +113,11 @@ beforeEach(() => {
     state.order.push('inquiries');
     return INQUIRIES;
   });
+  state.shopImages.mockReset();
+  state.shopImages.mockImplementation(async () => {
+    state.order.push('shopImages');
+    return SHOP_IMAGES;
+  });
   vi.stubEnv('CRON_SECRET', 'cron-secret-test');
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -130,6 +138,7 @@ describe('POST /api/cron/slot-digest', () => {
       feeGradeNotices: GRADES,
       withdrawalErase: ERASE,
       inquiries: INQUIRIES,
+      shopImages: SHOP_IMAGES,
       pushQueue: PUSHES,
     });
     expect(state.send).toHaveBeenCalledWith('db', NOW, {
@@ -138,12 +147,13 @@ describe('POST /api/cron/slot-digest', () => {
     });
   });
 
-  it('같은 서버 시각으로 지우기 세 가지를 먼저 하고, 새 매물 알림, 수신 동의 확인 알림(#535), 수수료 등급 알림(X-210)을 넣은 뒤 푸시를 보낸다', async () => {
+  it('같은 서버 시각으로 지우기 네 가지를 먼저 하고, 새 매물 알림, 수신 동의 확인 알림(#535), 수수료 등급 알림(X-210)을 넣은 뒤 푸시를 보낸다', async () => {
     await POST(request('Bearer cron-secret-test'));
     expect(state.order).toEqual([
       'cleanUp',
       'erase',
       'inquiries',
+      'shopImages',
       'send',
       'recheck',
       'grades',
@@ -153,6 +163,7 @@ describe('POST /api/cron/slot-digest', () => {
     expect(state.cleanUp).toHaveBeenCalledWith('db', NOW, time);
     expect(state.erase).toHaveBeenCalledWith('db', NOW, time);
     expect(state.inquiries).toHaveBeenCalledWith('db', NOW, time);
+    expect(state.shopImages).toHaveBeenCalledWith('db', NOW, time);
     expect(state.recheck).toHaveBeenCalledWith('db', NOW, time);
     expect(state.grades).toHaveBeenCalledWith('db', NOW, time);
     expect(state.drain).toHaveBeenCalledWith('db', NOW, time);
@@ -172,6 +183,7 @@ describe('POST /api/cron/slot-digest', () => {
     expect(state.drain).not.toHaveBeenCalled();
     expect(state.erase).not.toHaveBeenCalled();
     expect(state.inquiries).not.toHaveBeenCalled();
+    expect(state.shopImages).not.toHaveBeenCalled();
   });
 });
 
@@ -180,22 +192,33 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-9)', () => {
     businessDocs: CLEANUP,
     withdrawalErase: ERASE,
     inquiries: INQUIRIES,
+    shopImages: SHOP_IMAGES,
     digest: SUMMARY,
     consentRecheck: RECHECK,
     feeGradeNotices: GRADES,
     pushQueue: PUSHES,
   };
-  const ALL = ['cleanUp', 'erase', 'inquiries', 'send', 'recheck', 'grades', 'drain'] as const;
+  const ALL = [
+    'cleanUp',
+    'erase',
+    'inquiries',
+    'shopImages',
+    'send',
+    'recheck',
+    'grades',
+    'drain',
+  ] as const;
 
   it.each([
     ['등록증 지우기', 'cleanUp', 'businessDocs'],
     ['탈퇴 개인정보 지우기', 'erase', 'withdrawalErase'],
     ['문의 정리', 'inquiries', 'inquiries'],
+    ['쓰이지 않는 사진 지우기', 'shopImages', 'shopImages'],
     ['새 매물 알림', 'send', 'digest'],
     ['수신 동의 확인 알림', 'recheck', 'consentRecheck'],
     ['수수료 등급 알림', 'grades', 'feeGradeNotices'],
     ['푸시 보내기', 'drain', 'pushQueue'],
-  ] as const)('%s만 실패하면 나머지 여섯 가지는 하고 실패로 남긴다', async (_, name, key) => {
+  ] as const)('%s만 실패하면 나머지 일곱 가지는 하고 실패로 남긴다', async (_, name, key) => {
     state[name].mockRejectedValueOnce(new Error('read failed'));
     await expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
       message: `${key} Error: read failed`,
@@ -204,17 +227,17 @@ describe('하나가 실패해도 나머지는 한다 (#1023 서-9)', () => {
     expect(state.order).toEqual(ALL.filter((step) => step !== name));
   });
 
-  it('지우기 세 가지는 시작하고 25초까지만 같이 쓴다', async () => {
+  it('지우기 네 가지는 시작하고 25초까지만 같이 쓴다', async () => {
     vi.useFakeTimers();
     try {
       await POST(request('Bearer cron-secret-test'));
-      for (const cleanup of [state.cleanUp, state.erase, state.inquiries]) {
+      for (const cleanup of [state.cleanUp, state.erase, state.inquiries, state.shopImages]) {
         expect(cleanup.mock.lastCall![2].hasTime()).toBe(true);
       }
       vi.advanceTimersByTime(24_999);
       expect(state.cleanUp.mock.lastCall![2].hasTime()).toBe(true);
       vi.advanceTimersByTime(1);
-      for (const cleanup of [state.cleanUp, state.erase, state.inquiries]) {
+      for (const cleanup of [state.cleanUp, state.erase, state.inquiries, state.shopImages]) {
         expect(cleanup.mock.lastCall![2].hasTime()).toBe(false);
       }
     } finally {
@@ -249,6 +272,8 @@ describe('알림에 쓰는 시간 (NOTI-28, #1023 서-18)', () => {
   it('리마인드 작업 뒤에 이어서 돌면 앞에서 쓴 시간을 뺀다', async () => {
     vi.useFakeTimers();
     try {
+      // 가짜 시계는 0에서 시작하므로, 시작한 때가 0이 아니어야 뺐는지 알 수 있다
+      vi.advanceTimersByTime(5_000);
       const started = performance.now();
       vi.advanceTimersByTime(20_000);
       await runSlotDigestJob('db' as never, NOW, { started });
@@ -322,6 +347,7 @@ describe('서비스 점검 (A-117, OPS-22)', () => {
     expect(state.drain).not.toHaveBeenCalled();
     expect(state.erase).not.toHaveBeenCalled();
     expect(state.inquiries).not.toHaveBeenCalled();
+    expect(state.shopImages).not.toHaveBeenCalled();
   });
 
   it("'결제만 멈춤'에는 포트원을 부르지 않는 작업이라 그대로 돈다", async () => {
