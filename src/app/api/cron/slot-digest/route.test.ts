@@ -249,6 +249,8 @@ describe('알림에 쓰는 시간 (NOTI-28, #1023 서-18)', () => {
   it('리마인드 작업 뒤에 이어서 돌면 앞에서 쓴 시간을 뺀다', async () => {
     vi.useFakeTimers();
     try {
+      // 가짜 시계는 0에서 시작하므로, 시작한 때가 0이 아니어야 뺐는지 알 수 있다
+      vi.advanceTimersByTime(5_000);
       const started = performance.now();
       vi.advanceTimersByTime(20_000);
       await runSlotDigestJob('db' as never, NOW, { started });
