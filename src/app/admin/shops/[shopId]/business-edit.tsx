@@ -24,7 +24,12 @@ import { createAdminBusinessDocUploadUrl } from '@/server/storage/upload';
 import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 
 import { updateBusinessInfoAction } from './actions';
-import { type BusinessEditValues, initialForm, withLatest } from './business-edit-form';
+import {
+  type BusinessEditValues,
+  initialForm,
+  isDocRejected,
+  withLatest,
+} from './business-edit-form';
 import { RefreshButton } from './refresh-button';
 
 // 승인된 샵의 사업자 정보 수정(#50 4장, W18). 원장님이 카카오톡 채널로 보낸 내용을 운영자가 확인하고 고친다.
@@ -142,8 +147,8 @@ export function BusinessEdit({ shopId, current }: { shopId: string; current: Bus
           setOpen(false);
           return;
         }
-        if (result.error.code === 'DOC_NOT_MASKED') {
-          // 뒷자리를 가리지 못한 파일은 서버가 바로 지웠다. 파일 칸을 비워 다시 올리거나, 등록증 없이 저장할 수 있게 한다
+        if (isDocRejected(result.error.code)) {
+          // 그대로 두면 받지 않는 파일을 계속 보내고, 같은 이름으로 고친 파일을 다시 골라도 브라우저가 알려 주지 않는다
           set('businessDocPath', seen.businessDocPath);
           setDocName(null);
           setDocInputKey((key) => key + 1);

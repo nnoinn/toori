@@ -13,6 +13,14 @@ export type BusinessEditValues = {
 };
 export type BusinessEditForm = BusinessEditValues & { reason: string };
 
+/** 서버가 받지 않은 새 등록증: 뒷자리를 가리지 못해 지웠거나(DOC_NOT_MASKED) 열 수 없는 파일(DOC_UNREADABLE) */
+const REJECTED_DOC_CODES: readonly string[] = ['DOC_NOT_MASKED', 'DOC_UNREADABLE'];
+
+/** 저장이 막힌 까닭이 새로 올린 등록증인지. 그러면 파일 칸을 비워 다시 올리거나, 등록증 없이 저장할 수 있게 한다 */
+export function isDocRejected(code: string): boolean {
+  return REJECTED_DOC_CODES.includes(code);
+}
+
 const FIELDS = [
   'businessName',
   'representativeName',
