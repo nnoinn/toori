@@ -1,6 +1,7 @@
 // 원장님 정산 내역 함수가 돌려주는 값 (S-501·S-502, 연결 #10·#20, #129). 시각은 ISO 문자열, 날짜는 한국 날짜 'YYYY-MM-DD'다.
 // 화면과 서버 어디서나 가져올 수 있다.
 
+import type { FeeGrade } from '@/db/schema/fee-grades';
 import type { SettlementItemKind, SettlementStatus } from '@/db/schema/settlements';
 import type { SettlementHoldCode } from '@/server/policy/admin-notice';
 
@@ -52,6 +53,12 @@ export type SettlementItemView = {
   baseAmount: number;
   /** 플랫폼 수수료율(%). 예약이 확정될 때 샵의 등급으로 정해 예약에 남긴 값(X-210) */
   platformFeeRate: number;
+  /**
+   * 그 비율을 정한 샵의 수수료 등급(X-210). 예약이 확정될 때 남긴 값이라 그 뒤에 샵의 등급이 바뀌어도 그대로다.
+   * null: 등급을 남기기 전에 확정된 예약(0%), 수수료를 계산하지 않는 줄(무효·원장님 사정 취소),
+   * 등급을 볼 수 없는 계정(매니저·디자이너, S-506). null이면 등급을 적지 않고 비율만 보여 준다
+   */
+  feeGrade: FeeGrade | null;
   platformFee: number;
   platformFeeVat: number;
   /**

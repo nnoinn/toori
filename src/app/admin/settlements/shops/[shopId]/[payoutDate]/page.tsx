@@ -65,7 +65,11 @@ async function Detail({ params }: { params: Params }) {
   ]);
   const statement = scheduledStatement({
     payoutDate,
-    unpaidItems: toSettlementItemViews(unpaidRows, { now, paymentFeeRate: PAYMENT_FEE_RATE }),
+    unpaidItems: toSettlementItemViews(unpaidRows, {
+      now,
+      paymentFeeRate: PAYMENT_FEE_RATE,
+      showFeeGrade: true,
+    }),
     lastPayoutDate,
     penalties,
     payoutAccount,

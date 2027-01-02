@@ -69,7 +69,11 @@ async function Detail({ params }: { params: Params }) {
   if (!stored) return <AdminMissing kind="settlement" />;
   const statement = storedStatement({
     stored,
-    items: toSettlementItemViews(rows, { now, paymentFeeRate: PAYMENT_FEE_RATE }),
+    items: toSettlementItemViews(rows, {
+      now,
+      paymentFeeRate: PAYMENT_FEE_RATE,
+      showFeeGrade: true,
+    }),
     penalties,
     payoutAccount,
   });

@@ -50,6 +50,7 @@ function row(extra: Partial<SettlementRow> = {}): SettlementRow {
     optionsAmount: 0,
     skippedOptionsAmount: 0,
     platformFeeRate: 0,
+    feeGrade: null,
     discountRate: 10,
     couponUsed: false,
     hasOpenDispute: false,
