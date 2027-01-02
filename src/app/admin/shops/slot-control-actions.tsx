@@ -23,6 +23,7 @@ import {
 } from '@/server/slots/admin';
 
 import { AdminNoticeSelect } from '../admin-notice-select';
+import { RESULT_UNKNOWN_MESSAGE } from '../result-unknown';
 
 export type SlotControlTarget =
   | { kind: 'pause'; shopId: string }
@@ -134,7 +135,7 @@ export function SlotControlAction({
         setCode('');
         await refresh();
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }

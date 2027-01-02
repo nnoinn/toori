@@ -16,6 +16,8 @@ import { useRefresh } from '@/components/ui/use-refresh';
 import { markPriceRaiseChecked } from '@/server/admin/price-raises';
 import { ADMIN_REASON_LIMIT } from '@/server/policy/admin';
 
+import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
+
 // 정가 확인 목록의 [확인함](A-113). 확인 창을 거치고, 성공하면 창을 닫고 화면을 새로 읽는다. 메모는 선택이다.
 // 처리 기록만 남기고 매물·메뉴는 바꾸지 않는다. 원장님에게 알림도 가지 않는다
 export function PriceRaiseCheck({
@@ -49,7 +51,7 @@ export function PriceRaiseCheck({
         setMemo('');
         await refresh();
       } catch {
-        setError('처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(RESULT_UNKNOWN_MESSAGE);
       }
     });
   }

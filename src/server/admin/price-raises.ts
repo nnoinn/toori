@@ -32,6 +32,7 @@ export async function markPriceRaiseChecked(input: unknown): Promise<Result<null
   const current = rows[0];
   if (!current) return priceRaiseFail('NOT_FOUND');
   if (current.at.getTime() > new Date(seenAt).getTime()) return priceRaiseFail('CHANGED');
+  if (!current.needsCheck) return priceRaiseFail('ALREADY_CHECKED');
 
   await recordAdminAction(db, {
     adminId: auth.data.userId,
