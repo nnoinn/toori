@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 import { decideSiteLock, NOINDEX_HEADER, SITE_ACCESS_COOKIE, siteLockCode } from '@/lib/site-lock';
 import { ACCOUNT_MODE_COOKIE, parseAccountMode } from '@/server/auth/account-mode';
-import { decideProxy } from '@/server/auth/proxy-rules';
+import { decideProxy, isServerAction } from '@/server/auth/proxy-rules';
 import { fullMaintenanceAnswer, isApiPath } from '@/server/maintenance/full-rules';
 import { getFullMaintenance } from '@/server/maintenance/full-status';
 import { maintenanceNoticeHtml } from '@/server/maintenance/notice-page';
@@ -13,6 +13,7 @@ import { refreshSession } from '@/server/supabase/proxy-session';
 // 화면 접근 1차 확인(로그인 세션과 account_mode 쿠키만 본다, #47 3장). Next.js 16의 proxy(예전 이름 middleware)다.
 // 모든 화면에서 로그인 세션을 먼저 갱신한다. 그래야 Server Component가 만료되지 않은 세션을 읽는다.
 // 2차 확인은 화면의 ensure…Page()와 서버 함수의 require…()가 DB를 보고 한다. proxy만 믿지 않는다.
+// 버튼이 서버 함수를 부른 요청은 1차 확인에서 돌려보내지 않는다. 함수가 막고 왜 안 되는지 알려 준다(AUTH-35)
 // 그보다 먼저 팀 접속 코드 잠금(#303)을 본다. 코드 없이 들어온 요청은 로그인 세션 갱신(Supabase)까지 가지 않는다.
 // 그다음 전체 점검(A-117)을 본다. 로그인 세션 갱신보다 먼저라서 Supabase가 점검 중이어도 안내 화면이 나온다.
 export async function proxy(request: NextRequest) {
@@ -49,6 +50,7 @@ export async function proxy(request: NextRequest) {
     // 화면이 2차 확인에서 막고 오류 화면을 보여 준다(LOGIN_UNCHECKED, 3-1 공-6)
     loggedIn: userId !== null || unchecked,
     mode: parseAccountMode(request.cookies.get(ACCOUNT_MODE_COOKIE)?.value),
+    serverAction: isServerAction(request),
   });
   if (decision.type === 'next') return finish(response);
 

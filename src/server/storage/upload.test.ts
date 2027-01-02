@@ -34,7 +34,7 @@ const state = vi.hoisted(() => ({
 vi.mock('@/server/auth', () => ({
   AUTH_ERRORS: {
     UNAUTHENTICATED: '로그인이 필요해요',
-    WRONG_MODE_OWNER: '원장님 계정으로 들어와 주세요',
+    WRONG_MODE_OWNER: '원장님 계정으로 로그인해 주세요',
     FORBIDDEN: '접근 권한이 없어요',
   },
   requireAccount: async () =>

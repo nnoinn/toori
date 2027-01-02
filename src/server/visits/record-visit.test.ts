@@ -124,7 +124,7 @@ describe('recordVisit', () => {
   });
 
   it('원장님 로그인이 아니면 그 실패를 그대로 돌려주고 저장하지 않는다', async () => {
-    state.auth = fail('WRONG_MODE', '원장님 계정으로 들어와 주세요');
+    state.auth = fail('WRONG_MODE', '원장님 계정으로 로그인해 주세요');
     expect(await recordVisit({ reservationId: RESERVATION, result: 'visited' })).toEqual(
       state.auth,
     );

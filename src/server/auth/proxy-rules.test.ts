@@ -2,14 +2,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { decideProxy } from './proxy-rules';
+import { decideProxy, isServerAction } from './proxy-rules';
 
 const visit = (
   pathname: string,
   loggedIn: boolean,
   mode: 'customer' | 'owner' | 'admin',
   search = '',
-) => decideProxy({ pathname, search, loggedIn, mode });
+) => decideProxy({ pathname, search, loggedIn, mode, serverAction: false });
 
 describe('원장님 화면(/owner)', () => {
   it('원장님 모드로 로그인했으면 통과한다', () => {
@@ -96,5 +96,39 @@ describe('그 밖의 화면', () => {
     expect(visit('/', false, 'customer')).toEqual({ type: 'next' });
     expect(visit('/reservations', false, 'customer')).toEqual({ type: 'next' });
     expect(visit('/login', true, 'owner')).toEqual({ type: 'next' });
+  });
+});
+
+describe('버튼이 서버 함수를 부른 요청 (AUTH-35, #1224)', () => {
+  it('로그인하지 않았거나 다른 계정으로 바뀌었어도 돌려보내지 않는다(서버 함수가 막고 까닭을 알려 준다)', () => {
+    const paths = [
+      '/owner/slots',
+      '/owner/join',
+      '/owner/invite/abc',
+      '/admin/shops',
+      '/admin/login',
+    ];
+    for (const pathname of paths) {
+      for (const [loggedIn, mode] of [
+        [false, 'customer'],
+        [true, 'customer'],
+        [true, 'owner'],
+        [true, 'admin'],
+      ] as const) {
+        const call = { pathname, search: '', loggedIn, mode, serverAction: true };
+        expect(decideProxy(call), `${pathname} ${loggedIn} ${mode}`).toEqual({ type: 'next' });
+      }
+    }
+  });
+
+  it('POST이고 next-action 머리글이 있을 때만 서버 함수를 부른 요청이다', () => {
+    const request = (method: string, headers: Record<string, string>) => ({
+      method,
+      headers: new Headers(headers),
+    });
+    expect(isServerAction(request('POST', { 'next-action': 'abc' }))).toBe(true);
+    expect(isServerAction(request('GET', { 'next-action': 'abc' }))).toBe(false);
+    expect(isServerAction(request('HEAD', { 'next-action': 'abc' }))).toBe(false);
+    expect(isServerAction(request('POST', {}))).toBe(false);
   });
 });

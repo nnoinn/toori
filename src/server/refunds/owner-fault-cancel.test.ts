@@ -133,7 +133,7 @@ describe('previewOwnerFaultCancel', () => {
     expect(await previewOwnerFaultCancel(RESERVATION)).toMatchObject({
       error: { code: 'ALREADY_CANCELLED' },
     });
-    state.auth = fail('WRONG_MODE', '원장님 계정으로 들어와 주세요');
+    state.auth = fail('WRONG_MODE', '원장님 계정으로 로그인해 주세요');
     expect(await previewOwnerFaultCancel(RESERVATION)).toMatchObject({
       error: { code: 'WRONG_MODE' },
     });

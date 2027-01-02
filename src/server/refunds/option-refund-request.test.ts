@@ -584,7 +584,7 @@ describe('respondOptionRefund (원장님 답하기)', () => {
   });
 
   it('로그인 확인의 실패를 그대로 주고, 남의 샵 예약·id 모양이 틀리면 RESERVATION_NOT_FOUND다', async () => {
-    state.owner = fail('WRONG_MODE', '원장님 계정으로 들어와 주세요');
+    state.owner = fail('WRONG_MODE', '원장님 계정으로 로그인해 주세요');
     expect(await respond()).toEqual(state.owner);
     state.owner = ok(OWNER);
     expect((await respond({ reservationId: 'nope' })).ok).toBe(false);

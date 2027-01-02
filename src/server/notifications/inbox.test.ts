@@ -74,7 +74,7 @@ const OWNER_INBOX = { userId: USER_ID, accountType: 'owner', from: FROM, now: NO
 
 beforeEach(() => {
   state.customer = ok({ userId: USER_ID, customerId: 'c-1' });
-  state.owner = fail('WRONG_MODE', '원장님 계정으로 들어와 주세요');
+  state.owner = fail('WRONG_MODE', '원장님 계정으로 로그인해 주세요');
   state.rows = [];
   state.unread = 0;
   state.marked = 0;
