@@ -47,7 +47,11 @@ describe('ownerDocWaitNotice: 사업자 정보 화면의 등록증 안내', () =
     }
   });
 
-  it('승인된 샵은 이 화면에서 등록증을 올릴 수 없어서 올려 달라고 하지 않는다', () => {
-    expect(ownerDocWaitNotice(gaveUp, 'approved')).toBeNull();
+  it('승인된 샵은 이 화면에서 등록증을 올릴 수 없어서 투리 카카오톡 채널로 보내 달라고 하고 [홈택스에서 발급하기]를 둔다', () => {
+    expect(ownerDocWaitNotice(gaveUp, 'approved')).toEqual({
+      title: '[홈택스]에서 [사업자등록증]을 다시 발급해서 투리 카카오톡 채널로 보내 주세요.',
+      detail: null,
+      reissue: true,
+    });
   });
 });

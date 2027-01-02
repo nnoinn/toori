@@ -223,6 +223,29 @@ test('새 등록증을 끝내 확인하지 못해 지웠으면 다시 발급해 
   await expect(page.getByText('새 등록증을 확인하고 있어요')).toHaveCount(0);
 });
 
+test('승인된 샵의 새 등록증을 끝내 확인하지 못했으면 카카오톡 채널로 보내 달라고 하고 홈택스로 가는 버튼을 보여 준다', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  // 승인된 샵은 예전 등록증을 그대로 쓰므로 샵의 등록증은 두고 대기 줄만 넣는다
+  await insertGivenUpDocWait();
+  await signInAs(context, OWNER, baseURL!);
+  await page.goto('/owner/settings/business');
+
+  const notice = page.getByRole('status').filter({
+    hasText: '[홈택스]에서 [사업자등록증]을 다시 발급해서 투리 카카오톡 채널로 보내 주세요.',
+  });
+  await expect(notice).toBeVisible();
+  await expect(notice.getByRole('link', { name: '홈택스에서 발급하기' })).toHaveAttribute(
+    'href',
+    HOMETAX_BUSINESS_CERT_URL,
+  );
+  // 지금 쓰는 등록증은 그대로 볼 수 있다
+  await expect(readOnlyValue(page, '상호')).toHaveText(before!.businessName);
+  await expect(page.getByText('다시 발급해서 올려 주세요')).toHaveCount(0);
+});
+
 /** 읽기 전용 표에서 그 항목의 값 칸 */
 function readOnlyValue(page: Page, label: string) {
   return page
@@ -309,16 +332,23 @@ async function insertDocWait() {
   );
 }
 
-/** 원장님 A 샵의 등록증을 끝내 가리지 못해 지운 상태로 둔다(정기 작업이 7일 뒤에 하는 것과 같은 칸) */
+/** 승인 전인 원장님 A 샵의 등록증을 끝내 가리지 못해 지운 상태로 둔다(정기 작업이 7일 뒤에 하는 것과 같은 칸) */
 async function giveUpDocWait() {
-  await withDb(async (sql) => {
-    await sql`
+  await withDb(
+    (sql) => sql`
       update shops set business_doc_path = 'deleted/e2e/new-doc.png'
-      where id = (${ownerShopId(sql, OWNER_EMAIL)})`;
-    await sql`
+      where id = (${ownerShopId(sql, OWNER_EMAIL)})`,
+  );
+  await insertGivenUpDocWait();
+}
+
+/** 원장님 A 샵에 끝내 가리지 못한 새 등록증의 대기 줄만 넣는다. 승인된 샵은 이 줄만 생긴다 */
+async function insertGivenUpDocWait() {
+  await withDb(
+    (sql) => sql`
       insert into business_doc_waits (shop_id, reason, uploaded_at, gave_up_at)
-      values ((${ownerShopId(sql, OWNER_EMAIL)}), 'ai_unavailable', now() - interval '7 days', now())`;
-  });
+      values ((${ownerShopId(sql, OWNER_EMAIL)}), 'ai_unavailable', now() - interval '7 days', now())`,
+  );
 }
 
 /** 원장님 A 샵의 가리기 대기 줄을 지운다 */

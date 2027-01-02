@@ -2,7 +2,7 @@
 // 새 등록증의 주민등록번호 뒷자리를 가리는 동안과, 끝내 가리지 못해 지운 뒤에 보여 준다. 가린다는 말은 쓰지 않는다(12/19 nnoinn)
 
 import type { ShopStatus } from '@/db/schema/shops';
-import { DOC_INTAKE_ERRORS } from '@/server/shops/business-doc-intake';
+import { DOC_REISSUE_MESSAGES } from '@/server/shops/business-doc-messages';
 import type { ShopDocWait } from '@/server/shops/business-doc-wait-store';
 
 export type OwnerDocWaitNotice = {
@@ -25,8 +25,8 @@ export function ownerDocWaitNotice(
       reissue: false,
     };
   }
-  // 승인된 샵은 이 화면에서 등록증을 올릴 수 없어 카카오톡 채널로 받는다. 그 문구는 지금 알림 코드(DOC_REISSUE_ALERTS)
-  // 안에만 있어서, 강규민이 꺼내 주면 여기에 붙인다(#897)
-  if (status === 'approved') return null;
-  return { title: DOC_INTAKE_ERRORS.DOC_NOT_MASKED, detail: null, reissue: true };
+  // 승인된 샵은 이 화면에서 등록증을 올릴 수 없어 카카오톡 채널로 받는다
+  const title =
+    status === 'approved' ? DOC_REISSUE_MESSAGES.approved : DOC_REISSUE_MESSAGES.notApproved;
+  return { title, detail: null, reissue: true };
 }
