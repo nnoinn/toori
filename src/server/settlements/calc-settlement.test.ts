@@ -1,9 +1,11 @@
-// 정산 계산 (X-205, 연결 #10, #15 W8). docs/settlement-examples.md 3장(오픈 기간)·4장(법인 전환 뒤) 표 숫자를 기댓값으로 그대로 쓴다.
+// 정산 계산 (X-205, 연결 #10, #15 W8). docs/settlement-examples.md 3장(파트너)·4장(일반 등급) 표 숫자를 기댓값으로 그대로 쓴다.
 // 문서 가정(결제 수수료 3.0%, 실제 PG 수수료 카드 결제액의 3.0% + VAT)은 PG 계약 전 임시 숫자라 테스트에만 넣는다.
 
 import { describe, expect, it } from 'vitest';
 
+import type { FeeGrade } from '@/db/schema/fee-grades';
 import { bookingAmountOf } from '@/server/payments/amount';
+import { getPlatformFeeRate } from '@/server/policy';
 
 import {
   allocatePenalties,
@@ -22,7 +24,7 @@ function pgFeeOf(cardAmount: number) {
 
 type Row = {
   name: string;
-  mode: 'launch' | 'tiered';
+  grade: FeeGrade;
   discountRate: number;
   /** 예약 금액(판매가 + 고른 옵션 − 뺀 옵션). 옵션이 없으면 판매가 */
   bookingAmount: number;
@@ -45,15 +47,15 @@ type Row = {
 };
 
 const sale = (
-  mode: Row['mode'],
+  grade: Row['grade'],
   discountRate: number,
   coupon: number,
   expected: Row['expected'],
 ): Row => {
   const salePrice = discountRate === 10 ? 45_000 : 25_000;
   return {
-    name: `${mode === 'launch' ? '3장' : '4장'} ${discountRate}% 할인, 쿠폰 ${coupon}원`,
-    mode,
+    name: `${grade === 'partner' ? '3장' : '4장'} ${discountRate}% 할인, 쿠폰 ${coupon}원`,
+    grade,
     discountRate,
     bookingAmount: salePrice,
     paidAmount: salePrice - coupon,
@@ -63,13 +65,13 @@ const sale = (
 };
 
 const cancel = (
-  mode: Row['mode'],
+  grade: Row['grade'],
   coupon: number,
   refundAmount: number,
   expected: Row['expected'],
 ): Row => ({
-  name: `${mode === 'launch' ? '3장' : '4장'} 30시간 전 취소(위약금 30%, 10% 할인), 쿠폰 ${coupon}원`,
-  mode,
+  name: `${grade === 'partner' ? '3장' : '4장'} 30시간 전 취소(위약금 30%, 10% 할인), 쿠폰 ${coupon}원`,
+  grade,
   discountRate: 10,
   bookingAmount: 45_000,
   paidAmount: 45_000 - coupon,
@@ -81,7 +83,7 @@ const cancel = (
 /** 3장 합의 후 취소 표: 손님 환불 = 카드 결제액 × 50%, 원장님 기준 금액 = 예약 금액 × 50% */
 const agreed = (coupon: number, refundAmount: number, expected: Row['expected']): Row => ({
   name: `3장 합의 후 취소(손님 50% 환불, 10% 할인), 쿠폰 ${coupon}원`,
-  mode: 'launch',
+  grade: 'partner',
   discountRate: 10,
   bookingAmount: 45_000,
   paidAmount: 45_000 - coupon,
@@ -92,8 +94,8 @@ const agreed = (coupon: number, refundAmount: number, expected: Row['expected'])
 });
 
 const ROWS: Row[] = [
-  // 3장 오픈 기간(플랫폼 수수료 0%)
-  sale('launch', 10, 0, {
+  // 3장 파트너(플랫폼 수수료 0%)
+  sale('partner', 10, 0, {
     pgHeld: 43_515,
     feeAmount: 0,
     feeVat: 0,
@@ -103,7 +105,7 @@ const ROWS: Row[] = [
     turiRemaining: 0,
     turiProfit: 0,
   }),
-  sale('launch', 10, 3_000, {
+  sale('partner', 10, 3_000, {
     pgHeld: 40_614,
     feeAmount: 0,
     feeVat: 0,
@@ -113,7 +115,7 @@ const ROWS: Row[] = [
     turiRemaining: -2_901,
     turiProfit: -2_910,
   }),
-  sale('launch', 50, 0, {
+  sale('partner', 50, 0, {
     pgHeld: 24_175,
     feeAmount: 0,
     feeVat: 0,
@@ -123,7 +125,7 @@ const ROWS: Row[] = [
     turiRemaining: 0,
     turiProfit: 0,
   }),
-  sale('launch', 50, 3_000, {
+  sale('partner', 50, 3_000, {
     pgHeld: 21_274,
     feeAmount: 0,
     feeVat: 0,
@@ -133,7 +135,7 @@ const ROWS: Row[] = [
     turiRemaining: -2_901,
     turiProfit: -2_910,
   }),
-  cancel('launch', 0, 31_500, {
+  cancel('partner', 0, 31_500, {
     pgHeld: 13_055,
     feeAmount: 0,
     feeVat: 0,
@@ -143,7 +145,7 @@ const ROWS: Row[] = [
     turiRemaining: 0,
     turiProfit: 0,
   }),
-  cancel('launch', 3_000, 29_400, {
+  cancel('partner', 3_000, 29_400, {
     pgHeld: 12_185,
     feeAmount: 0,
     feeVat: 0,
@@ -173,8 +175,8 @@ const ROWS: Row[] = [
     turiRemaining: -1_451,
     turiProfit: -1_455,
   }),
-  // 4장 법인 전환 뒤(할인율별 플랫폼 수수료)
-  sale('tiered', 10, 0, {
+  // 4장 일반 등급(할인율별 플랫폼 수수료)
+  sale('standard', 10, 0, {
     pgHeld: 43_515,
     feeAmount: 4_500,
     feeVat: 450,
@@ -184,7 +186,7 @@ const ROWS: Row[] = [
     turiRemaining: 4_950,
     turiProfit: 4_500,
   }),
-  sale('tiered', 10, 3_000, {
+  sale('standard', 10, 3_000, {
     pgHeld: 40_614,
     feeAmount: 4_500,
     feeVat: 450,
@@ -194,7 +196,7 @@ const ROWS: Row[] = [
     turiRemaining: 2_049,
     turiProfit: 1_590,
   }),
-  sale('tiered', 50, 0, {
+  sale('standard', 50, 0, {
     pgHeld: 24_175,
     feeAmount: 1_500,
     feeVat: 150,
@@ -204,7 +206,7 @@ const ROWS: Row[] = [
     turiRemaining: 1_650,
     turiProfit: 1_500,
   }),
-  sale('tiered', 50, 3_000, {
+  sale('standard', 50, 3_000, {
     pgHeld: 21_274,
     feeAmount: 1_500,
     feeVat: 150,
@@ -214,7 +216,7 @@ const ROWS: Row[] = [
     turiRemaining: -1_251,
     turiProfit: -1_410,
   }),
-  cancel('tiered', 0, 31_500, {
+  cancel('standard', 0, 31_500, {
     pgHeld: 13_055,
     feeAmount: 1_350,
     feeVat: 135,
@@ -224,7 +226,7 @@ const ROWS: Row[] = [
     turiRemaining: 1_485,
     turiProfit: 1_350,
   }),
-  cancel('tiered', 3_000, 29_400, {
+  cancel('standard', 3_000, 29_400, {
     pgHeld: 12_185,
     feeAmount: 1_350,
     feeVat: 135,
@@ -249,9 +251,8 @@ function examine(row: Row) {
   );
   const fees = calcSettlementFees({
     baseAmount,
-    discountRate: row.discountRate,
+    platformFeeRate: getPlatformFeeRate(row.discountRate, row.grade),
     paymentFeeRate: PAYMENT_FEE_RATE,
-    mode: row.mode,
   });
   const share = calcTuriShare({
     fees,
@@ -277,9 +278,9 @@ describe('settlement-examples.md 표 숫자', () => {
   });
 
   it('원장님 정산은 쿠폰과 상관없이 같다(예약 금액 기준)', () => {
-    for (const mode of ['launch', 'tiered'] as const) {
+    for (const grade of ['partner', 'standard'] as const) {
       const [withoutCoupon, withCoupon] = ROWS.filter(
-        (row) => row.mode === mode && row.discountRate === 10 && row.penaltyRate === undefined,
+        (row) => row.grade === grade && row.discountRate === 10 && row.penaltyRate === undefined,
       );
       expect(withCoupon.expected.payoutAmount).toBe(withoutCoupon.expected.payoutAmount);
     }
@@ -290,7 +291,7 @@ describe('settlement-examples.md 표 숫자', () => {
 const OPTION_ROWS: Row[] = [
   {
     name: '방문, 쿠폰 없음',
-    mode: 'launch',
+    grade: 'partner',
     discountRate: 10,
     bookingAmount: bookingAmountOf({ salePrice: 45_000, optionsAmount: 5_000 }),
     paidAmount: 50_000,
@@ -308,7 +309,7 @@ const OPTION_ROWS: Row[] = [
   },
   {
     name: '방문, 쿠폰 3,000원',
-    mode: 'launch',
+    grade: 'partner',
     discountRate: 10,
     bookingAmount: bookingAmountOf({ salePrice: 45_000, optionsAmount: 5_000 }),
     paidAmount: 47_000,
@@ -326,7 +327,7 @@ const OPTION_ROWS: Row[] = [
   },
   {
     name: '30시간 전 취소(위약금 30%), 쿠폰 없음',
-    mode: 'launch',
+    grade: 'partner',
     discountRate: 10,
     bookingAmount: bookingAmountOf({ salePrice: 45_000, optionsAmount: 5_000 }),
     paidAmount: 50_000,
@@ -345,7 +346,7 @@ const OPTION_ROWS: Row[] = [
   },
   {
     name: '하지 않은 옵션을 뺀 방문, 쿠폰 없음(뺀 옵션 5,000원은 손님에게 돌려준다)',
-    mode: 'launch',
+    grade: 'partner',
     discountRate: 10,
     bookingAmount: bookingAmountOf({
       salePrice: 45_000,
@@ -377,13 +378,12 @@ describe('settlement-examples.md 3장 옵션을 고른 예약 표 (S-111)', () =
     expect(plain?.expected.payoutAmount).toBe(OPTION_ROWS[3].expected.payoutAmount);
   });
 
-  it('법인 전환 뒤(4장)에는 옵션 금액에도 같은 비율로 플랫폼 수수료를 뗀다(50,000원 × 10% = 5,000원 + VAT 500원)', () => {
+  it('일반 등급(4장)은 옵션 금액에도 같은 비율로 플랫폼 수수료를 뗀다(50,000원 × 10% = 5,000원 + VAT 500원)', () => {
     expect(
       calcSettlementFees({
         baseAmount: settlementBaseAmount({ kind: 'sale', bookingAmount: 50_000 }),
-        discountRate: 10,
+        platformFeeRate: 10,
         paymentFeeRate: PAYMENT_FEE_RATE,
-        mode: 'tiered',
       }),
     ).toMatchObject({ feeRate: 10, feeAmount: 5_000, feeVat: 500 });
   });
@@ -448,8 +448,7 @@ describe('calcSettlementFees: 수수료·정산액', () => {
   it('노쇼는 이용 완료와 같은 계산(예약 금액 기준, 위약금 100%)', () => {
     const base = settlementBaseAmount({ kind: 'no_show', bookingAmount: 45_000 });
     expect(
-      calcSettlementFees({ baseAmount: base, discountRate: 10, paymentFeeRate: 3, mode: 'launch' })
-        .payoutAmount,
+      calcSettlementFees({ baseAmount: base, platformFeeRate: 0, paymentFeeRate: 3 }).payoutAmount,
     ).toBe(43_515);
   });
 
@@ -457,9 +456,8 @@ describe('calcSettlementFees: 수수료·정산액', () => {
     expect(
       calcSettlementFees({
         baseAmount: 45_000,
-        discountRate: 10,
+        platformFeeRate: 10,
         paymentFeeRate: 3,
-        mode: 'tiered',
       }),
     ).toEqual({
       baseAmount: 45_000,
@@ -473,16 +471,11 @@ describe('calcSettlementFees: 수수료·정산액', () => {
     });
   });
 
-  it('신규 고객 첫 예약(X-209)은 법인 전환 뒤(tiered) 플랫폼 수수료에 5%p를 더하고, 오픈 기간(launch)에는 0%다', () => {
-    const at = (mode: 'launch' | 'tiered', newCustomer?: boolean) =>
-      calcSettlementFees({
-        baseAmount: 45_000,
-        discountRate: 10,
-        paymentFeeRate: 3,
-        mode,
-        newCustomer,
-      });
-    expect(at('tiered', true)).toEqual({
+  it('받은 플랫폼 수수료율로 그대로 계산한다: 0%면 없고, 가산(X-209)이 붙은 15%면 6,750원 + VAT 675원', () => {
+    const at = (platformFeeRate: number) =>
+      calcSettlementFees({ baseAmount: 45_000, platformFeeRate, paymentFeeRate: 3 });
+    expect(at(0)).toMatchObject({ feeRate: 0, feeAmount: 0, feeVat: 0, payoutAmount: 43_515 });
+    expect(at(15)).toEqual({
       baseAmount: 45_000,
       feeRate: 15,
       feeAmount: 6_750,
@@ -492,16 +485,11 @@ describe('calcSettlementFees: 수수료·정산액', () => {
       paymentFeeVat: 135,
       payoutAmount: 36_090,
     });
-    // 비우면 신규 고객이 아니다
-    expect(at('tiered')).toMatchObject({ feeRate: 10, feeAmount: 4_500 });
-    expect(at('tiered', false)).toMatchObject({ feeRate: 10, feeAmount: 4_500 });
-    expect(at('launch', true)).toMatchObject({ feeRate: 0, feeAmount: 0, payoutAmount: 43_515 });
   });
 
   it('소수 비율도 오차 없이 원 미만만 버린다(그냥 곱하면 30,000 × 4.35%가 1,304가 된다)', () => {
     const at = (baseAmount: number, paymentFeeRate: number) =>
-      calcSettlementFees({ baseAmount, discountRate: 10, paymentFeeRate, mode: 'launch' })
-        .paymentFee;
+      calcSettlementFees({ baseAmount, platformFeeRate: 0, paymentFeeRate }).paymentFee;
     expect(at(30_000, 4.35)).toBe(1_305);
     expect(at(50_000, 2.55)).toBe(1_275);
     expect(at(25_000, 4.1)).toBe(1_025);
@@ -511,13 +499,13 @@ describe('calcSettlementFees: 수수료·정산액', () => {
 
   it('결제 수수료율이 정해지지 않았으면(null) 정산을 확정할 수 없어 에러(비율 모양 오류가 아니라 "아직 정해지지 않음")', () => {
     expect(() =>
-      calcSettlementFees({ baseAmount: 45_000, discountRate: 10, paymentFeeRate: null }),
+      calcSettlementFees({ baseAmount: 45_000, platformFeeRate: 10, paymentFeeRate: null }),
     ).toThrow(/아직 정해지지 않아서/);
   });
 
   it('결제 수수료율은 100%까지 받고(기준 금액 0원도 된다) 100%를 넘으면 에러', () => {
     const at = (paymentFeeRate: number, baseAmount = 45_000) =>
-      calcSettlementFees({ baseAmount, discountRate: 10, paymentFeeRate, mode: 'launch' });
+      calcSettlementFees({ baseAmount, platformFeeRate: 0, paymentFeeRate });
     expect(at(100).paymentFee).toBe(45_000);
     expect(at(3, 0)).toMatchObject({ paymentFee: 0, payoutAmount: 0 });
     expect(() => at(100.01)).toThrow(RangeError);
@@ -527,16 +515,16 @@ describe('calcSettlementFees: 수수료·정산액', () => {
   it.each([
     ['소수 셋째 자리 비율', { paymentFeeRate: 2.955 }],
     ['음수 비율', { paymentFeeRate: -1 }],
-    ['선택지에 없는 할인율', { discountRate: 15 }],
+    ['음수 플랫폼 수수료율', { platformFeeRate: -1 }],
+    ['100%를 넘는 플랫폼 수수료율', { platformFeeRate: 101 }],
     ['기준 금액이 소수', { baseAmount: 100.5 }],
     ['기준 금액이 음수', { baseAmount: -1 }],
   ])('%s → 에러', (_, change) => {
     expect(() =>
       calcSettlementFees({
         baseAmount: 45_000,
-        discountRate: 10,
+        platformFeeRate: 10,
         paymentFeeRate: 3,
-        mode: 'tiered',
         ...change,
       }),
     ).toThrow(RangeError);
@@ -611,9 +599,8 @@ describe('allocatePenalties: 원장님 귀책 패널티 떼기', () => {
 describe('calcTuriShare: 투리 몫 입력 확인', () => {
   const fees = calcSettlementFees({
     baseAmount: 45_000,
-    discountRate: 10,
+    platformFeeRate: 0,
     paymentFeeRate: 3,
-    mode: 'launch',
   });
   const base = { fees, paidAmount: 45_000, refundAmount: 0, pgFee: 1_000, pgFeeVat: 100 };
 

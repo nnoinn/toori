@@ -49,8 +49,8 @@ export type SettlementRow = SettleTarget & {
   optionsAmount: number;
   /** 방문 처리 때 뺀 옵션 금액. 없으면 0 */
   skippedOptionsAmount: number;
-  /** 신규 고객 표시(X-209). 이 칸 전 예약은 false */
-  newCustomer: boolean;
+  /** 확정 때 예약에 남긴 플랫폼 수수료율(%, X-210). 이 칸 전 예약은 0 */
+  platformFeeRate: number;
   discountRate: number;
   /** 쿠폰을 쓴 주문인지 */
   couponUsed: boolean;
@@ -172,9 +172,8 @@ export function toSettlementItemView(
   // 결제 수수료율을 모르면 플랫폼 수수료만 계산한다(0%를 넣어 계산하고 결제 수수료 칸은 비운다, preview.ts와 같다)
   const fees = calcSettlementFees({
     baseAmount,
-    discountRate: row.discountRate,
+    platformFeeRate: row.platformFeeRate,
     paymentFeeRate: paymentFeeRate ?? 0,
-    newCustomer: row.newCustomer,
   });
   const known = paymentFeeRate !== null;
   const schedule = settlementSchedule(row, {

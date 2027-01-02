@@ -3,9 +3,9 @@
 
 import {
   calcSalePrice,
+  getPlatformFeeRate,
   PAYMENT_FEE_RATE,
-  PLATFORM_FEE_MODE,
-  type PlatformFeeMode,
+  PLATFORM_FEE_LAUNCH_DATE,
 } from '@/server/policy';
 
 import { calcSettlementFees } from './calc-settlement';
@@ -13,7 +13,7 @@ import { calcSettlementFees } from './calc-settlement';
 export type SettlementPreview = {
   /** 할인가 = 정가 × (1 − 할인율), 원 미만 버림 */
   salePrice: number;
-  /** 지금 0(오픈 기간) */
+  /** 런칭일을 정하기 전에는 0(X-210) */
   platformFeeRate: number;
   platformFee: number;
   platformFeeVat: number;
@@ -25,22 +25,26 @@ export type SettlementPreview = {
   payoutAmount: number | null;
 };
 
-/** options는 테스트·법인 전환 확인용. 화면에서는 넘기지 않는다(정책값을 쓴다) */
+/**
+ * options는 테스트에서 정해진 뒤의 모습을 볼 때만 넘긴다. 화면에서는 넘기지 않는다(정책값을 쓴다).
+ * 아직 샵의 등급을 받지 않아서, 런칭일이 정해지면 일반 등급으로 계산한다(보여 준 것보다 적게 정산하지 않게). 등급은 #1203의 두 번째 PR에서 받는다
+ */
 export function previewSettlement(
   input: { listPrice: number; discountRate: number },
-  options: { paymentFeeRate?: number | null; mode?: PlatformFeeMode } = {},
+  options: { paymentFeeRate?: number | null; launchDate?: string | null } = {},
 ): SettlementPreview {
-  const { paymentFeeRate = PAYMENT_FEE_RATE, mode = PLATFORM_FEE_MODE } = options;
+  const { paymentFeeRate = PAYMENT_FEE_RATE, launchDate = PLATFORM_FEE_LAUNCH_DATE } = options;
   if (!Number.isInteger(input.listPrice) || input.listPrice <= 0) {
     throw new RangeError(`정가가 올바르지 않아요: ${input.listPrice}`);
   }
   const salePrice = calcSalePrice(input.listPrice, input.discountRate);
+  // 선택지에 없는 할인율이면 런칭 전에도 여기서 에러를 낸다
+  const standardRate = getPlatformFeeRate(input.discountRate, 'standard');
   // 결제 수수료율이 없으면 플랫폼 수수료만 계산한다(0%를 넣어 계산하고 결제 수수료 칸은 비운다)
   const fees = calcSettlementFees({
     baseAmount: salePrice,
-    discountRate: input.discountRate,
+    platformFeeRate: launchDate === null ? 0 : standardRate,
     paymentFeeRate: paymentFeeRate ?? 0,
-    mode,
   });
   const known = paymentFeeRate !== null;
   return {

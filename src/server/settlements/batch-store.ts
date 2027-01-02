@@ -43,9 +43,8 @@ export type BatchCandidate = SettleTarget & {
   orderId: string;
   /** 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, S-111) */
   bookingAmount: number;
-  discountRate: number;
-  /** 신규 고객 표시(X-209). 이 칸 전 예약(비어 있음)은 false */
-  newCustomer: boolean;
+  /** 확정 때 예약에 남긴 플랫폼 수수료율(%, X-210). 이 칸 전 예약(비어 있음)은 0 */
+  platformFeeRate: number;
   couponAmount: number;
   /** 확인 중 이의제기나 답을 기다리는 옵션 환불 신청(S-111 ③)이 있다 */
   hasOpenDispute: boolean;
@@ -75,7 +74,6 @@ export async function readBatchCandidates(
       // 정산 규칙에 넘길 칸은 원장님 정산 내역과 같은 조각(#394 리뷰 1번)
       ...settleTargetColumns,
       ...settleAmountColumns,
-      discountRate: slots.discountRate,
       couponAmount: orders.couponAmount,
       hasOpenDispute: disputeHoldColumns.hasOpenDispute,
       hasAdminHold: sql<boolean>`(${hasAdminHold(reservations.id, slots.shopId)} or ${adminHoldReleasedSince(reservations.id, slots.shopId, input.cutoff)})`,
@@ -109,10 +107,9 @@ export async function readBatchCandidates(
 
   return rows
     .map(narrowSettleTarget)
-    .map(({ salePrice, optionsAmount, skippedOptionsAmount, newCustomer, ...row }) => ({
+    .map(({ salePrice, optionsAmount, skippedOptionsAmount, ...row }) => ({
       ...row,
       bookingAmount: bookingAmountOf({ salePrice, optionsAmount, skippedOptionsAmount }),
-      newCustomer: newCustomer === true,
     }));
 }
 

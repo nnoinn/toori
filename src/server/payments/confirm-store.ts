@@ -9,9 +9,11 @@ import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { getDb } from '@/db';
 import { violatedConstraint } from '@/lib/db-error';
 import { type OrderStatus, orders, refunds, reservations, slots } from '@/db/schema';
+import type { FeeGrade } from '@/db/schema/fee-grades';
 import { markCouponUsed } from '@/server/coupons/coupon-store';
 import { isNewCustomer } from '@/server/customers';
-import { HOLD_MINUTES } from '@/server/policy';
+import { readShopFeeGrade } from '@/server/fee-grades';
+import { HOLD_MINUTES, platformFeeRateAt } from '@/server/policy';
 import { closeSameTimeSlots, lockShopRow, sameTimeConflict } from '@/server/slots/same-time';
 
 import { toUnconfirmedCode, type UnconfirmedCode } from './errors';
@@ -192,6 +194,7 @@ export async function confirmPaidOrder(
       startAt: slots.startAt,
       endAt: slots.endAt,
       designerId: slots.designerId,
+      discountRate: slots.discountRate,
     })
     .from(slots)
     .where(eq(slots.id, order.slotId))
@@ -246,11 +249,21 @@ export async function confirmPaidOrder(
   // 신규 고객 표시(X-209): 이 예약을 넣기 전에 그 샵 이력이 없으면 첫 예약이다(X-104와 같은 기준, 같은 사람의 다른 계정 포함).
   // 위에서 샵 줄을 잠가서 같은 샵의 결제 확정이 차례로 돌므로, 동시에 와도 하나만 첫 예약이 된다
   const newCustomer = await isNewCustomer(order.customerId, slot.shopId, tx);
+  // 수수료 등급과 플랫폼 수수료율(X-210): 결제한 때의 등급으로 정해 예약에 남긴다. 정산은 이 값만 쓰므로 그 뒤 등급이 바뀌어도 그대로다
+  const { grade } = await readShopFeeGrade(tx, { shopId: slot.shopId, at: input.paidAt });
+  const platformFeeRate = platformFeeRateAt({
+    at: input.paidAt,
+    grade,
+    discountRate: slot.discountRate,
+    newCustomer,
+  });
   const reservation = await insertReservation(tx, slot.shopId, {
     slotId: order.slotId,
     orderId: input.orderId,
     customerId: order.customerId,
     newCustomer,
+    feeGrade: grade,
+    platformFeeRate,
   });
   await tx
     .update(orders)
@@ -310,7 +323,14 @@ export async function recordAutoCancel(
 async function insertReservation(
   tx: Tx,
   shopId: string,
-  values: { slotId: string; orderId: string; customerId: string; newCustomer: boolean },
+  values: {
+    slotId: string;
+    orderId: string;
+    customerId: string;
+    newCustomer: boolean;
+    feeGrade: FeeGrade;
+    platformFeeRate: number;
+  },
 ): Promise<{ reservationId: string; reservationCode: string }> {
   for (let attempt = 1; ; attempt++) {
     const code = newReservationCode();

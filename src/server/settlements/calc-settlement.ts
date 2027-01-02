@@ -2,18 +2,12 @@
 // 기준: CLAUDE.md 수수료·쿠폰 규칙, 기술 가이드 X-205, docs/settlement-examples.md(테스트 기댓값).
 //
 // - 원장님 정산은 예약 금액(판매가 + 고른 옵션 − 뺀 옵션, 쿠폰 적용 전, S-111) 기준이다. 쿠폰은 원장님 정산에 영향이 없고 투리 몫에서 정리한다
-// - 신규 고객 첫 예약은 플랫폼 수수료율에 가산(X-209)이 붙는다(법인 전환 뒤에만, getPlatformFeeRate)
+// - 플랫폼 수수료율은 예약이 확정될 때 샵의 등급으로 정해 예약에 남긴 값이다(X-210, platformFeeRateAt). 여기서는 받은 비율로 계산만 한다
 // - 수수료와 VAT는 원 미만만 버리고 100원 단위로 맞추지 않는다
 // - 비율은 만분율 정수로 바꿔 정수로만 계산한다(30,000 × 4.35%를 그냥 곱하면 1,304.99…가 되어 1원 모자라게 버려진다)
 
 import type { SettlementItemKind } from '@/db/schema/settlements';
-import {
-  DISCOUNT_RATE_OPTIONS,
-  getPlatformFeeRate,
-  PLATFORM_FEE_MODE,
-  type PlatformFeeMode,
-  VAT_RATE,
-} from '@/server/policy';
+import { VAT_RATE } from '@/server/policy';
 
 function assertAmount(name: string, value: number, { positive = false } = {}): void {
   if (!Number.isInteger(value) || value < 0 || (positive && value === 0)) {
@@ -71,7 +65,7 @@ export function settlementBaseAmount(
 /** 정산 줄 하나의 수수료와 원장님 정산액. 칸 이름은 settlement_items와 같다 */
 export type SettlementFees = {
   baseAmount: number;
-  /** 적용한 플랫폼 수수료율(%). 오픈 기간은 0 */
+  /** 적용한 플랫폼 수수료율(%). 파트너·우수와 런칭 전 예약은 0(X-210) */
   feeRate: number;
   feeAmount: number;
   feeVat: number;
@@ -85,39 +79,27 @@ export type SettlementFees = {
 
 /**
  * 수수료와 원장님 정산액(패널티를 빼기 전). 결제 수수료율은 정책값 PAYMENT_FEE_RATE를 넘긴다.
- * newCustomer는 예약의 신규 고객 표시(X-209). 법인 전환 뒤(tiered)에만 플랫폼 수수료율에 가산이 붙는다.
+ * 플랫폼 수수료율은 예약에 남긴 값(reservations.platform_fee_rate, 비어 있으면 0)을 넘긴다.
  * 결제 수수료율이 아직 정해지지 않았으면(null) 정산을 확정할 수 없으므로 에러를 낸다(미리보기는 previewSettlement)
  */
 export function calcSettlementFees(input: {
   baseAmount: number;
-  discountRate: number;
+  platformFeeRate: number;
   paymentFeeRate: number | null;
-  mode?: PlatformFeeMode;
-  newCustomer?: boolean;
 }): SettlementFees {
-  const {
-    baseAmount,
-    discountRate,
-    paymentFeeRate,
-    mode = PLATFORM_FEE_MODE,
-    newCustomer = false,
-  } = input;
+  const { baseAmount, platformFeeRate, paymentFeeRate } = input;
   assertAmount('기준 금액', baseAmount);
-  if (!(DISCOUNT_RATE_OPTIONS as readonly number[]).includes(discountRate)) {
-    throw new RangeError(`선택지에 없는 할인율이에요: ${discountRate}%`);
-  }
   if (paymentFeeRate === null) {
     throw new Error('결제 수수료율(PAYMENT_FEE_RATE)이 아직 정해지지 않아서 정산할 수 없어요');
   }
 
-  const feeRate = getPlatformFeeRate(discountRate, mode, { newCustomer });
-  const feeAmount = percentOf(baseAmount, toBasisPoints(feeRate));
+  const feeAmount = percentOf(baseAmount, toBasisPoints(platformFeeRate));
   const feeVat = vatOf(feeAmount);
   const paymentFee = percentOf(baseAmount, toBasisPoints(paymentFeeRate));
   const paymentFeeVat = vatOf(paymentFee);
   return {
     baseAmount,
-    feeRate,
+    feeRate: platformFeeRate,
     feeAmount,
     feeVat,
     paymentFeeRate,
