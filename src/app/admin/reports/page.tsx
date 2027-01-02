@@ -70,7 +70,7 @@ const TAB_DESCRIPTIONS: Record<ReportTab, string> = {
 
 // 신고 (A-111). '이의제기·신고·문의'의 셋째 탭(#1075). 주소: /admin/reports?tab=open|all&q=검색어&sort=열_순서&from=&to=(최근 신고한 날)&kind=대상 종류&region=시·군·구 코드&page=
 // 고객 신고(C-311)를 대상(매물·시간대·샵)마다 묶어 사유별 건수·신고한 사람 수·처리 상태를 20줄씩(처음에는 최근 신고 순) 보여 준다.
-// [조치함]·[문제 없음]은 그 대상의 확인 중 신고를 모두 처리한다(사유 필수, 운영자 처리 기록). 실제 조치는 대상 화면의 기존 기능으로 한다.
+// [조치함]·[문제 없음]은 그 줄에 보이는 확인 중 신고를 모두 처리한다(사유 필수, 운영자 처리 기록). 실제 조치는 대상 화면의 기존 기능으로 한다.
 // 신고한 고객은 이름 없이 수로만 보이고, 메모에 개인정보가 있을 수 있어 열람 기록을 남긴다
 export default function AdminReportsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
@@ -248,6 +248,7 @@ function ReportsTable({
             const label = reportTargetLabel(row);
             const targetId = row.slotId ?? row.windowId ?? row.shopId;
             const mine = items.filter((item) => sameTarget(item, row));
+            const openReportIds = mine.filter((item) => item.status === 'open').map(({ id }) => id);
             return (
               <tr key={`${kind}:${targetId}`} className="border-b align-top last:border-b-0">
                 <td className={cn(CELL, NAME_CELL)}>
@@ -290,18 +291,18 @@ function ReportsTable({
                 </td>
                 <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.latestAt)}</td>
                 <td className={cn(CELL, 'text-right whitespace-nowrap')}>
-                  {row.openCount > 0 ? (
+                  {openReportIds.length > 0 ? (
                     <div className="flex justify-end gap-2">
                       <HandleReportsAction
                         target={{ kind, id: targetId }}
                         label={label}
-                        openCount={row.openCount}
+                        openReportIds={openReportIds}
                         outcome="actioned"
                       />
                       <HandleReportsAction
                         target={{ kind, id: targetId }}
                         label={label}
-                        openCount={row.openCount}
+                        openReportIds={openReportIds}
                         outcome="dismissed"
                       />
                     </div>
