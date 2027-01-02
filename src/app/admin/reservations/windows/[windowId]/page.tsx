@@ -17,6 +17,7 @@ import { formatDuration, formatWon } from '@/lib/format';
 import { getRequestNow } from '@/lib/request-time';
 import { formatEndTime, formatKst, formatKstDateTime, formatKstTime } from '@/lib/time';
 import { isUuid } from '@/lib/uuid';
+import { cn } from '@/lib/utils';
 import { FALLBACK_ADMIN_NAME } from '@/server/admin/admin-name';
 import { ensureAdminPage } from '@/server/auth';
 import { serviceTypeLabel } from '@/server/policy/catalog';
@@ -37,6 +38,7 @@ import {
   WINDOW_STATE_BADGES,
 } from '../../format';
 import { type AdminWindowDetail, selectAdminWindowDetail } from '../../window-queries';
+import { NAME_CELL, TableBox } from '../../../table-box';
 
 export const metadata: Metadata = { title: '시간대 매물 정보' };
 
@@ -128,7 +130,7 @@ function MenusCard({ menus }: { menus: AdminWindowDetail['menus'] }) {
         {menus.length === 0 ? (
           <p className="text-muted-foreground">올린 서비스가 없어요</p>
         ) : (
-          <div className="overflow-x-auto">
+          <TableBox plain>
             <table className="w-full min-w-[36rem]">
               <thead className="text-left text-muted-foreground">
                 <tr className="border-b">
@@ -143,7 +145,7 @@ function MenusCard({ menus }: { menus: AdminWindowDetail['menus'] }) {
               <tbody>
                 {menus.map((menu) => (
                   <tr key={menu.menuId} className="border-b last:border-0">
-                    <td className="px-2 py-2 font-medium">{menu.name}</td>
+                    <td className={cn('px-2 py-2 font-medium', NAME_CELL)}>{menu.name}</td>
                     <td className="px-2 py-2">{serviceTypeLabel(menu.serviceType)}</td>
                     <td className="px-2 py-2">{formatDuration(menu.durationMinutes)}</td>
                     <td className="px-2 py-2 whitespace-nowrap">{formatWon(menu.listPrice)}</td>
@@ -153,7 +155,7 @@ function MenusCard({ menus }: { menus: AdminWindowDetail['menus'] }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableBox>
         )}
       </CardContent>
     </Card>

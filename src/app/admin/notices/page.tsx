@@ -16,6 +16,7 @@ import { EndNoticeAction } from './end-notice-action';
 import { NOTICE_AUDIENCE_LABELS, noticeBannerStateLabel, noticesHref } from './format';
 import { NewNoticeAction } from './new-notice-action';
 import { type AdminNoticeRow, selectAdminNotices } from './queries';
+import { PERSON_CELL, TableBox } from '../table-box';
 
 export const metadata: Metadata = { title: '공지' };
 
@@ -73,7 +74,7 @@ async function Notices({ searchParams }: { searchParams: SearchParams }) {
 
 function NoticesTable({ rows, now }: { rows: AdminNoticeRow[]; now: Date }) {
   return (
-    <div className="relative overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+    <TableBox>
       <table className="w-full text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
@@ -110,7 +111,7 @@ function NoticesTable({ rows, now }: { rows: AdminNoticeRow[]; now: Date }) {
                     {showing ? '끝나는 때' : '끝난 때'} {formatKstDateTime(row.bannerEndsAt)}
                   </p>
                 </td>
-                <td className={cn(CELL, 'whitespace-nowrap')}>{row.authorName ?? '-'}</td>
+                <td className={cn(CELL, PERSON_CELL)}>{row.authorName ?? '-'}</td>
                 <td className={cn(CELL, 'text-right whitespace-nowrap')}>
                   {showing ? <EndNoticeAction noticeId={row.id} title={row.title} /> : null}
                 </td>
@@ -119,7 +120,7 @@ function NoticesTable({ rows, now }: { rows: AdminNoticeRow[]; now: Date }) {
           })}
         </tbody>
       </table>
-    </div>
+    </TableBox>
   );
 }
 

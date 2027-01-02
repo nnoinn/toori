@@ -44,6 +44,7 @@ import {
   selectSettlements,
 } from './queries';
 import { StatusBadge } from './status-badge';
+import { NAME_CELL, TableBox } from '../table-box';
 
 export const metadata: Metadata = { title: '정산' };
 
@@ -206,7 +207,7 @@ async function Overview({ searchParams }: { searchParams: SearchParams }) {
           className="rounded-xl bg-card"
         />
       ) : (
-        <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+        <TableBox>
           <table className="w-full text-sm">
             <thead className="text-left text-muted-foreground">
               <tr className="border-b">
@@ -230,7 +231,7 @@ async function Overview({ searchParams }: { searchParams: SearchParams }) {
                 return (
                   <SelectableRow key={row.settlementId} id={row.settlementId} href={href}>
                     <td className={cn(CELL, 'whitespace-nowrap')}>{row.payoutDate}</td>
-                    <td className={cn(CELL, 'font-medium')}>{row.shopName}</td>
+                    <td className={cn(CELL, 'font-medium', NAME_CELL)}>{row.shopName}</td>
                     <td className={cn(CELL, 'text-muted-foreground')}>
                       <span className="whitespace-nowrap">{row.periodStart} ~</span>{' '}
                       <span className="whitespace-nowrap">{row.payoutDate}</span>
@@ -259,7 +260,7 @@ async function Overview({ searchParams }: { searchParams: SearchParams }) {
               })}
             </SelectableRows>
           </table>
-        </div>
+        </TableBox>
       )}
       <Pagination
         page={page}

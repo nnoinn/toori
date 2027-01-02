@@ -37,6 +37,7 @@ import {
   toDisputeSort,
 } from './list-params';
 import { selectDisputes } from './queries';
+import { NAME_CELL, PERSON_CELL, TableBox } from '../table-box';
 
 export const metadata: Metadata = { title: '이의제기' };
 
@@ -162,7 +163,7 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
           className="rounded-xl bg-card"
         />
       ) : (
-        <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+        <TableBox>
           {/* 최소 폭을 두지 않아 샵·손님 칸이 줄바꿈되며 화면 폭에 맞춘다(1280 화면에서 가로로 밀리지 않게) */}
           <table className="w-full text-sm">
             <thead className="text-left text-muted-foreground">
@@ -191,8 +192,8 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
                     <td className={cn(CELL, 'font-medium whitespace-nowrap')}>
                       {formatReservationCode(row.reservationCode)}
                     </td>
-                    <td className={CELL}>{row.shopName}</td>
-                    <td className={CELL}>{row.customerName}</td>
+                    <td className={cn(CELL, NAME_CELL)}>{row.shopName}</td>
+                    <td className={cn(CELL, PERSON_CELL)}>{row.customerName}</td>
                     <td className={CELL}>{DISPUTE_TYPE_LABELS[row.type]}</td>
                     <td className={CELL}>{DISPUTE_CHANNEL_LABELS[row.channel]}</td>
                     <td className={CELL}>
@@ -216,7 +217,7 @@ async function List({ searchParams }: { searchParams: SearchParams }) {
               })}
             </SelectableRows>
           </table>
-        </div>
+        </TableBox>
       )}
       <Pagination
         page={page}

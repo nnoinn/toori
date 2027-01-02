@@ -39,6 +39,7 @@ import {
 } from './list-params';
 import { selectShopsForReview } from './queries';
 import { StatusBadge } from './status-badge';
+import { NAME_CELL, TableBox } from '../table-box';
 
 export const metadata: Metadata = { title: '입점 승인' };
 
@@ -173,7 +174,7 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
           className="rounded-xl bg-card"
         />
       ) : (
-        <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+        <TableBox>
           <table className="w-full min-w-[63rem] text-sm">
             <thead className="text-left text-muted-foreground">
               <tr className="border-b">
@@ -202,7 +203,7 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
                     <td className={cn(CELL, 'whitespace-nowrap')}>
                       {formatKstDateTime(row.appliedAt)}
                     </td>
-                    <td className={cn(CELL, 'font-medium')}>{row.name}</td>
+                    <td className={cn(CELL, 'font-medium', NAME_CELL)}>{row.name}</td>
                     <td className={CELL}>
                       <span className="flex flex-col items-start gap-1 whitespace-nowrap">
                         {categoryLabel(row.category)}
@@ -211,7 +212,7 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
                         ) : null}
                       </span>
                     </td>
-                    <td className={CELL}>{row.businessName}</td>
+                    <td className={cn(CELL, NAME_CELL)}>{row.businessName}</td>
                     <td className={CELL}>{row.sigungu}</td>
                     <td className={cn(CELL, 'whitespace-nowrap')}>
                       {row.reviewedAt ? formatKstDateTime(row.reviewedAt) : '-'}
@@ -230,7 +231,7 @@ async function ShopList({ searchParams }: { searchParams: SearchParams }) {
               })}
             </SelectableRows>
           </table>
-        </div>
+        </TableBox>
       )}
       <Pagination
         page={result.page}

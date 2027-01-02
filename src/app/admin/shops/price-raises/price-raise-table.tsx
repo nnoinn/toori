@@ -15,6 +15,7 @@ import {
   priceRaisesHref,
 } from './format';
 import { PriceRaiseCheck } from './price-raise-check';
+import { NAME_CELL, TableBox } from '../../table-box';
 
 const HEAD_CELL = 'px-4 py-3 font-medium';
 const CELL = 'px-4 py-3 align-top';
@@ -28,7 +29,7 @@ export function PriceRaiseTable({
   rows: PriceRaiseRowView[];
 }) {
   return (
-    <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+    <TableBox>
       <table className="w-full min-w-[60rem] text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
@@ -57,7 +58,7 @@ export function PriceRaiseTable({
               href={`/admin/shops/${row.shopId}`}
               title="두 번 누르면 샵 상세"
             >
-              <td className={CELL}>
+              <td className={cn(CELL, NAME_CELL)}>
                 <div className="flex flex-col gap-0.5">
                   <span className="font-medium">{row.shopName}</span>
                   <span className="text-muted-foreground">{row.menuName}</span>
@@ -126,6 +127,6 @@ export function PriceRaiseTable({
           ))}
         </SelectableRows>
       </table>
-    </div>
+    </TableBox>
   );
 }

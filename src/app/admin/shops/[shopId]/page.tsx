@@ -84,6 +84,7 @@ import { StatusBadge } from '../status-badge';
 import { BusinessEdit } from './business-edit';
 import { AiReviewSection } from './ai-review-section';
 import { ReviewActions } from './review-actions';
+import { NAME_CELL, TableBox } from '../../table-box';
 
 export const metadata: Metadata = { title: '입점 심사' };
 
@@ -531,7 +532,7 @@ function SameBusinessShops({ shops }: { shops: SameBusinessShop[] }) {
       <p className="text-muted-foreground">
         탈퇴하고 다시 신청한 원장님일 수 있어요. 예전 샵의 원장님 사정 취소 기록을 확인해 주세요.
       </p>
-      <div className="overflow-x-auto">
+      <TableBox plain>
         <table className="w-full min-w-[40rem]">
           <thead className="text-left text-muted-foreground">
             <tr className="border-b">
@@ -551,7 +552,7 @@ function SameBusinessShops({ shops }: { shops: SameBusinessShop[] }) {
               const href = `/admin/shops/${shop.shopId}`;
               return (
                 <SelectableRow key={shop.shopId} id={shop.shopId} href={href}>
-                  <td className="px-2 py-2 font-medium">
+                  <td className={cn('px-2 py-2 font-medium', NAME_CELL)}>
                     <Link href={href} className="hover:underline">
                       {shop.name}
                     </Link>
@@ -575,7 +576,7 @@ function SameBusinessShops({ shops }: { shops: SameBusinessShop[] }) {
             })}
           </SelectableRows>
         </table>
-      </div>
+      </TableBox>
     </div>
   );
 }

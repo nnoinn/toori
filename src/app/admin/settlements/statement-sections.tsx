@@ -21,6 +21,7 @@ import {
 } from './format';
 import type { SettlementItemExtra } from './queries';
 import { StatusBadge } from './status-badge';
+import { TableBox } from '../table-box';
 
 const HEAD_CELL = 'px-3 py-2 font-medium';
 const CELL = 'px-3 py-2';
@@ -176,7 +177,7 @@ export function ItemTable({
   extras?: Map<string, SettlementItemExtra>;
 }) {
   return (
-    <div className="overflow-x-auto">
+    <TableBox plain>
       <table className="w-full min-w-[56rem] text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
@@ -252,7 +253,7 @@ export function ItemTable({
           })}
         </tbody>
       </table>
-    </div>
+    </TableBox>
   );
 }
 

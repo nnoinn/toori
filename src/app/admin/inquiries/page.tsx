@@ -48,6 +48,7 @@ import {
   selectAdminInquiries,
   selectWeeklyInquiryCounts,
 } from './queries';
+import { NAME_CELL, TableBox } from '../table-box';
 
 export const metadata: Metadata = { title: '문의' };
 
@@ -233,7 +234,7 @@ function InquiriesTable({
   receivedHead: React.ReactNode;
 }) {
   return (
-    <div className="relative overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+    <TableBox>
       <table className="w-full text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
@@ -249,7 +250,7 @@ function InquiriesTable({
           {rows.map((row) => (
             <tr key={row.id} className="border-b align-top last:border-b-0">
               <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.createdAt)}</td>
-              <td className={cn(CELL, 'whitespace-nowrap')}>
+              <td className={cn(CELL, NAME_CELL)}>
                 <p className="text-xs text-muted-foreground">{senderKindLabel(row.sender)}</p>
                 <Link href={senderHref(row.sender)} className="hover:underline">
                   {senderLabel(row.sender)}
@@ -295,7 +296,7 @@ function InquiriesTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </TableBox>
   );
 }
 

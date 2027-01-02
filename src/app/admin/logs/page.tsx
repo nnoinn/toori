@@ -40,6 +40,7 @@ import {
   selectActionLogs,
   selectAdminsForFilter,
 } from './queries';
+import { NAME_CELL, PERSON_CELL, TableBox } from '../table-box';
 
 export const metadata: Metadata = { title: '운영자 기록' };
 
@@ -175,7 +176,7 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
 
 function ActionTable({ rows, timeHead }: { rows: ActionLogRow[]; timeHead: React.ReactNode }) {
   return (
-    <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+    <TableBox>
       <table className="w-full text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
@@ -198,13 +199,11 @@ function ActionTable({ rows, timeHead }: { rows: ActionLogRow[]; timeHead: React
               className="align-top"
             >
               <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.createdAt)}</td>
-              <td className={cn(CELL, 'whitespace-nowrap')}>
-                {actorName(row, FALLBACK_ADMIN_NAME)}
-              </td>
+              <td className={cn(CELL, PERSON_CELL)}>{actorName(row, FALLBACK_ADMIN_NAME)}</td>
               <td className={cn(CELL, 'whitespace-nowrap')}>
                 {labelOf(ACTION_LABELS, row.action)}
               </td>
-              <td className={CELL}>
+              <td className={cn(CELL, NAME_CELL)}>
                 <Target type={row.targetType} id={row.targetId} label={row.targetLabel} />
               </td>
               <td className={cn(CELL, 'break-all whitespace-pre-wrap')}>{row.memo ?? '-'}</td>
@@ -220,13 +219,13 @@ function ActionTable({ rows, timeHead }: { rows: ActionLogRow[]; timeHead: React
           ))}
         </SelectableRows>
       </table>
-    </div>
+    </TableBox>
   );
 }
 
 function AccessTable({ rows, timeHead }: { rows: AccessLogRow[]; timeHead: React.ReactNode }) {
   return (
-    <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+    <TableBox>
       <table className="w-full text-sm">
         <thead className="text-left text-muted-foreground">
           <tr className="border-b">
@@ -251,13 +250,11 @@ function AccessTable({ rows, timeHead }: { rows: AccessLogRow[]; timeHead: React
               className="align-top"
             >
               <td className={cn(CELL, 'whitespace-nowrap')}>{formatKstDateTime(row.createdAt)}</td>
-              <td className={cn(CELL, 'whitespace-nowrap')}>
-                {row.adminName ?? FALLBACK_ADMIN_NAME}
-              </td>
+              <td className={cn(CELL, PERSON_CELL)}>{row.adminName ?? FALLBACK_ADMIN_NAME}</td>
               <td className={cn(CELL, 'whitespace-nowrap')}>
                 {labelOf(ACCESS_ACTION_LABELS, row.action)}
               </td>
-              <td className={CELL}>
+              <td className={cn(CELL, NAME_CELL)}>
                 <Target type={row.targetType} id={row.targetId} label={row.targetLabel} />
               </td>
               <td className={cn(CELL, 'break-all text-muted-foreground')}>{row.path}</td>
@@ -270,7 +267,7 @@ function AccessTable({ rows, timeHead }: { rows: AccessLogRow[]; timeHead: React
           ))}
         </SelectableRows>
       </table>
-    </div>
+    </TableBox>
   );
 }
 
