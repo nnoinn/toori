@@ -17,7 +17,12 @@ import { DELETED_DOC_PREFIX } from '@/server/storage/paths';
 
 import { clearShopDocWait, docIsWaiting, isShopDocWaiting } from './business-doc-wait-store';
 import { categoryBeforeReview } from './category-review';
-import { SEEN_VALUES_CHANGED, type SeenShopValues, seenValuesProblem } from './seen-values-rules';
+import {
+  SEEN_VALUES_CHANGED,
+  SEEN_VALUES_CHANGED_MESSAGE,
+  type SeenShopValues,
+  seenValuesChanged,
+} from './seen-values-rules';
 
 type Db = Pick<ReturnType<typeof getDb>, 'select' | 'insert' | 'update' | 'delete'>;
 
@@ -119,7 +124,7 @@ async function lockSeenValues(
 /**
  * 승인 대기인 샵을 승인·반려하고 운영자 작업 기록(admin_actions)을 남긴다. 트랜잭션 안에서 부른다.
  * seen은 운영자가 심사 화면을 연 때의 값이다. 그사이 원장님이 고쳐서 지금 값과 다르면 아무것도 바꾸지 않고
- * CHANGED_MEANWHILE로 무엇이 바뀌었는지 알린다(AIREVIEW-14). 반려도 막는다(고친 신청을 예전 이유로 반려하거나 새 등록증을 지우지 않게).
+ * CHANGED_MEANWHILE로 새로고침하라고 알린다(AIREVIEW-14). 반려도 막는다(고친 신청을 예전 이유로 반려하거나 새 등록증을 지우지 않게).
  * 등록증 파일을 지운 샵(DOC_DELETED)과 아직 가리지 않은 샵(DOC_MASKING)은 승인하지 않는다. 승인된 샵에는 가린 등록증이 늘 있다.
  * 승인 대기일 때만 바꾸는 조건을 저장 문장에 넣어서, 운영자 둘이 동시에 처리해도 한 번만 바뀐다
  */
@@ -132,9 +137,8 @@ export async function reviewShop(
   const rejected = input.decision === 'reject';
   // 먼저 잠근다. 원장님이 저장하는 중이면 그 저장이 끝난 뒤의 값과 '가리기 대기'까지 보고 정한다(#907)
   const locked = await lockSeenValues(tx, input.shopId);
-  if (locked?.status === 'pending') {
-    const problem = seenValuesProblem(locked.values, input.seen);
-    if (problem) return fail(SEEN_VALUES_CHANGED, problem);
+  if (locked?.status === 'pending' && seenValuesChanged(locked.values, input.seen)) {
+    return fail(SEEN_VALUES_CHANGED, SEEN_VALUES_CHANGED_MESSAGE);
   }
   const [updated] = await tx
     .update(shops)

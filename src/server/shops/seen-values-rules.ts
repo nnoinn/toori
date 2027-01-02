@@ -1,7 +1,8 @@
 // 운영자가 입점 심사 화면에서 보고 정한 값이 그사이 바뀌었는지 본다 (AIREVIEW-14, #1157 리뷰). DB를 쓰지 않는다.
 // 승인 대기 중에도 원장님은 사업자 정보와 샵 정보를 고칠 수 있다. 화면을 연 때의 값을 승인·반려할 때 같이 보내서
 // 지금 값과 다르면 처리하지 않는다(매물·메뉴의 SLOT-19와 같은 방식).
-// 심사에서 견주는 값만 본다. 전화번호·영업시간·소개·사진·정산 계좌는 심사에서 견주지 않아서 뺀다
+// 심사에서 견주는 값만 본다. 전화번호·영업시간·소개·사진·정산 계좌는 심사에서 견주지 않아서 뺀다.
+// 승인된 샵의 [사업자 정보 수정] 창도 창을 연 때의 사업자 정보를 같은 방식으로 견준다(OPS-59)
 
 import { z } from 'zod';
 
@@ -21,32 +22,40 @@ const seenSchema = z.object({
 /** 심사 화면에서 보는 값. 화면을 연 때의 값을 승인·반려할 때 같이 보낸다 */
 export type SeenShopValues = z.infer<typeof seenSchema>;
 
-/** 안내에 쓰는 이름. 심사 화면에 적힌 이름과 같다. 차례대로 보여 준다 */
-const LABELS: Record<keyof SeenShopValues, string> = {
-  category: '업종',
-  businessName: '상호',
-  representativeName: '대표자',
-  businessRegistrationNumber: '사업자등록번호',
-  openedOn: '개업일자',
-  businessDocPath: '사업자등록증',
-  shopName: '샵 이름',
-  roadAddress: '주소',
-  addressDetail: '주소',
-};
+const seenBusinessSchema = seenSchema.pick({
+  businessName: true,
+  representativeName: true,
+  businessRegistrationNumber: true,
+  openedOn: true,
+  businessDocPath: true,
+});
 
-/** 그사이 값이 바뀌어 처리하지 않았을 때의 실패 코드. 화면은 이 코드면 [새로 보기]를 보여 준다 */
+/** [사업자 정보 수정] 창에서 보는 값. 창을 연 때의 값을 저장할 때 같이 보낸다 */
+export type SeenBusinessValues = z.infer<typeof seenBusinessSchema>;
+
+/** 그사이 값이 바뀌어 처리하지 않았을 때의 실패 코드. 화면은 이 코드면 [취소] 자리에 새로고침 버튼을 둔다 */
 export const SEEN_VALUES_CHANGED = 'CHANGED_MEANWHILE';
 
-/**
- * 본 값(seen)이 지금 값(current)과 다르면 운영자에게 보여 줄 안내, 같으면 null.
- * 본 값을 보내지 않았거나 모양이 틀리면 비교할 수 없으므로 바뀐 것으로 본다
- */
-export function seenValuesProblem(current: SeenShopValues, seen: unknown): string | null {
-  const parsed = seenSchema.safeParse(seen);
-  if (!parsed.success) return '화면의 값을 확인하지 못했어요. 새로 보고 다시 해 주세요';
-  const changed = (Object.keys(LABELS) as (keyof SeenShopValues)[])
-    .filter((field) => parsed.data[field] !== current[field])
-    .map((field) => LABELS[field]);
-  if (changed.length === 0) return null;
-  return `그사이 바뀐 값이 있어요: ${[...new Set(changed)].join(', ')}. 새로 보고 다시 해 주세요`;
+/** 그때의 안내. 무엇이 바뀌었는지는 적지 않고 한 줄로만 알린다(12/31 동훈) */
+export const SEEN_VALUES_CHANGED_MESSAGE = '새로고침한 뒤 다시 시도해 주세요';
+
+/** 본 값(seen)이 지금 값(current)과 다른지. 본 값을 보내지 않았거나 모양이 틀리면 비교할 수 없으므로 바뀐 것으로 본다 */
+function isChanged<Values extends object>(
+  schema: z.ZodType<Values>,
+  fields: readonly (keyof Values)[],
+  current: Values,
+  seen: unknown,
+): boolean {
+  const parsed = schema.safeParse(seen);
+  return !parsed.success || fields.some((field) => parsed.data[field] !== current[field]);
+}
+
+/** 입점 심사 화면에서 본 값이 바뀌었는지 */
+export function seenValuesChanged(current: SeenShopValues, seen: unknown): boolean {
+  return isChanged(seenSchema, seenSchema.keyof().options, current, seen);
+}
+
+/** [사업자 정보 수정] 창에서 본 값이 바뀌었는지 */
+export function seenBusinessChanged(current: SeenBusinessValues, seen: unknown): boolean {
+  return isChanged(seenBusinessSchema, seenBusinessSchema.keyof().options, current, seen);
 }

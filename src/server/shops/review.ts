@@ -43,7 +43,7 @@ const shopIdSchema = z.uuid();
 
 /**
  * 운영자: 승인 대기인 샵을 승인한다. seen은 심사 화면을 연 때의 값(SeenShopValues)이다.
- * 그사이 바뀌었으면 승인하지 않고 CHANGED_MEANWHILE(무엇이 바뀌었는지 문구에 담는다, AIREVIEW-14)
+ * 그사이 바뀌었으면 승인하지 않고 CHANGED_MEANWHILE(AIREVIEW-14)
  */
 export async function approveShop(shopId: string, seen: unknown): Promise<Result<null>> {
   const auth = await requireAdmin();

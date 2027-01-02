@@ -22,7 +22,7 @@ const state = vi.hoisted(() => ({
   external: [] as { name: 'nts' | 'mask'; inTransaction: boolean }[],
   saves: [] as Record<string, unknown>[],
   docCheck: null as unknown,
-  docChecks: [] as string[],
+  docChecks: [] as { owner: unknown; path: string }[],
   nts: { result: 'skipped' } as { result: string },
   ntsCalls: [] as unknown[],
   mask: null as unknown,
@@ -48,8 +48,8 @@ vi.mock('@/db', () => ({
 }));
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/server/storage', () => ({
-  assertBusinessDocPath: async (_owner: unknown, path: string) => {
-    state.docChecks.push(path);
+  assertBusinessDocPath: async (owner: unknown, path: string) => {
+    state.docChecks.push({ owner, path });
     return state.docCheck;
   },
 }));
@@ -91,7 +91,22 @@ vi.mock('./business-info-store', async (original) => ({
   },
 }));
 
-const { updateShopBusinessInfo } = await import('./business-info');
+const { updateShopBusinessInfo: update } = await import('./business-info');
+const { BUSINESS_FIELDS } = await import('./business-info-store');
+
+/** 창을 연 때 본 값(seen)을 적지 않으면 지금 값을 보고 있던 것으로 부른다 */
+function updateShopBusinessInfo(
+  shopId: string,
+  change: Parameters<typeof update>[1],
+  seen: unknown = state.current ?? undefined,
+) {
+  return update(shopId, change, seen);
+}
+
+/** 샵 상태와 원장님 id를 뺀 사업자 정보 */
+function pickBusiness(saved: Record<string, string>) {
+  return Object.fromEntries(BUSINESS_FIELDS.map((field) => [field, saved[field]]));
+}
 
 function input(extra: Record<string, string> = {}) {
   return {
@@ -200,7 +215,7 @@ describe('updateShopBusinessInfo', () => {
       ok: true,
       data: { changed: ['businessDocPath'], docWaiting: false },
     });
-    expect(state.docChecks).toEqual([newDoc]);
+    expect(state.docChecks).toEqual([{ owner: { shopId: SHOP }, path: newDoc }]);
 
     state.docCheck = fail('INVALID_PATH', '올린 파일 경로가 올바르지 않아요');
     expect(
@@ -296,11 +311,87 @@ describe('updateShopBusinessInfo', () => {
   it.each([
     ['상호가', { businessName: '다른 운영자가 바꾼 상호' }],
     ['등록증이', { businessDocPath: `shops/${SHOP}/other.pdf` }],
-  ])('확인하는 동안 %s 바뀌었으면 덮어쓰지 않고 새로 고치라고 한다', async (_, changedBy) => {
+  ])('확인하는 동안 %s 바뀌었으면 덮어쓰지 않고 새로 보라고 한다', async (_, changedBy) => {
     state.locked = { ...state.current!, ...changedBy };
     const result = await updateShopBusinessInfo(SHOP, input({ representativeName: '박원장' }));
-    expect(result.ok === false && result.error.code).toBe('CHANGED_MEANWHILE');
+    expect(result.ok === false && result.error).toMatchObject({
+      code: 'CHANGED_MEANWHILE',
+      latest: changedBy,
+    });
+    // 새 등록증을 올리지 않았으면 다시 보낼 경로도 없다
+    expect(result.ok === false && result.error).not.toHaveProperty('docPath');
     expect(state.saves).toEqual([]);
+  });
+
+  it.each([
+    ['businessName', '다른 운영자가 바꾼 상호'],
+    ['representativeName', '이원장'],
+    ['businessRegistrationNumber', NEW_NUMBER],
+    ['openedOn', '2025-04-01'],
+    ['businessDocPath', `shops/${SHOP}/masked.jpg`],
+  ])(
+    '창을 연 뒤 %s가 바뀌었으면 예전 값으로 되돌리지 않고, 새로고침하라는 안내와 지금 값을 돌려준다(OPS-59)',
+    async (field, value) => {
+      const seen = { ...state.current! };
+      state.current = { ...state.current!, [field]: value };
+      const result = await updateShopBusinessInfo(
+        SHOP,
+        // 고친 칸은 상호뿐인데 다른 칸에는 창을 연 때의 값이 들어 있다. 새 등록증도 올렸다
+        input({ businessName: '투리 헤어 2호점', businessDocPath: `shops/${SHOP}/new.pdf` }),
+        seen,
+      );
+      expect(result).toEqual({
+        ok: false,
+        error: {
+          code: 'CHANGED_MEANWHILE',
+          message: '새로고침한 뒤 다시 시도해 주세요',
+          latest: pickBusiness(state.current),
+        },
+      });
+      expect(state.saves).toEqual([]);
+      // 국세청도 AI도 부르지 않는다. 가리기는 올린 원본을 지워서, 막힌 뒤 다시 저장하지 못하게 된다
+      expect(state.external).toEqual([]);
+    },
+  );
+
+  it('창을 연 때의 값을 보내지 않으면 비교할 수 없으므로 저장하지 않는다(OPS-59)', async () => {
+    const result = await updateShopBusinessInfo(
+      SHOP,
+      input({ businessName: '투리 헤어 2호점' }),
+      {},
+    );
+    expect(result.ok === false && result.error).toMatchObject({
+      code: 'CHANGED_MEANWHILE',
+      message: '새로고침한 뒤 다시 시도해 주세요',
+    });
+    expect(state.saves).toEqual([]);
+  });
+
+  it('새 등록증을 가린 뒤에 막혔으면 다시 저장할 경로를 돌려준다. 처음 올린 파일은 지워졌다(OPS-59)', async () => {
+    const masked = `shops/${SHOP}/masked.jpg`;
+    state.mask = ok({ path: masked, wait: null });
+    state.locked = { ...state.current!, businessName: '다른 운영자가 바꾼 상호' };
+    const result = await updateShopBusinessInfo(
+      SHOP,
+      input({ businessDocPath: `shops/${SHOP}/new.pdf` }),
+    );
+    expect(result.ok === false && result.error).toMatchObject({
+      code: 'CHANGED_MEANWHILE',
+      docPath: masked,
+    });
+    expect(state.saves).toEqual([]);
+    expect(state.intakes).toEqual([]);
+  });
+
+  it('승인이 풀린 샵이면 값이 바뀌었어도 승인된 샵만 고친다고 먼저 알린다', async () => {
+    const seen = { ...state.current! };
+    state.current = { ...state.current!, status: 'withdrawn', businessName: '바뀐 상호' };
+    const result = await updateShopBusinessInfo(
+      SHOP,
+      input({ representativeName: '박원장' }),
+      seen,
+    );
+    expect(result.ok === false && result.error.code).toBe('INVALID_STATUS');
   });
 
   it('확인하는 동안 승인이 풀렸거나 샵이 없어졌으면 저장하지 않는다', async () => {
@@ -335,6 +426,11 @@ describe('updateShopBusinessInfo', () => {
   });
 
   it('사유는 200자까지', async () => {
+    const longest = await updateShopBusinessInfo(
+      SHOP,
+      input({ businessName: '투리 헤어 6호점', reason: '가'.repeat(200) }),
+    );
+    expect(longest.ok).toBe(true);
     const result = await updateShopBusinessInfo(SHOP, input({ reason: '가'.repeat(201) }));
     expect(result.ok === false && result.error.fieldErrors?.reason).toBe(
       '200자 이하로 입력해 주세요',

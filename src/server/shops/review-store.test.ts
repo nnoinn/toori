@@ -122,8 +122,8 @@ describeDb('입점 심사 (실제 DB)', () => {
       ['주소', { roadAddress: '경기 안산시 단원구 바꾼로 2' }],
       ['주소', { addressDetail: '바꾼 2층' }],
     ])(
-      '%s 값이 바뀌었으면 승인도 반려도 하지 않고 무엇이 바뀌었는지 알린다. 새로 보면 승인된다',
-      async (label, change) => {
+      '%s 값이 바뀌었으면 승인도 반려도 하지 않고 새로고침하라고 알린다. 새로 보면 승인된다',
+      async (_, change) => {
         await withRollback(async (tx) => {
           const { shopId } = await createTestShop(tx);
           const adminId = await createTestUser(tx);
@@ -134,7 +134,7 @@ describeDb('입점 심사 (실제 DB)', () => {
             ok: false,
             error: {
               code: 'CHANGED_MEANWHILE',
-              message: `그사이 바뀐 값이 있어요: ${label}. 새로 보고 다시 해 주세요`,
+              message: '새로고침한 뒤 다시 시도해 주세요',
             },
           };
           const target = { shopId, adminId, seen };
