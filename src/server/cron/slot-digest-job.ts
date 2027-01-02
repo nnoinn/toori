@@ -10,6 +10,7 @@ import { cleanUpInquiries } from '@/server/inquiries/cleanup';
 import { drainPushQueue, sendConsentRechecks, sendSlotDigest } from '@/server/notifications';
 import { CRON_CLEANUP_SECONDS, DIGEST_CRON_SECONDS } from '@/server/policy/cron';
 import { cleanUpBusinessDocs } from '@/server/storage/business-doc-cleanup';
+import { cleanUpShopImages } from '@/server/storage/shop-image-cleanup';
 
 import { digestDueAt } from './pause-rules';
 import { readRecentRuns } from './run-history';
@@ -25,13 +26,14 @@ export async function runSlotDigestJob(
   { started = performance.now() }: { started?: number } = {},
 ): Promise<SlotDigestRunSummary> {
   const within = (seconds: number) => () => performance.now() - started < seconds * 1000;
-  // 지우기는 셋이 같이 이 시간까지만 한다. 남은 것은 다음 날 이어서 지운다
+  // 지우기는 넷이 같이 이 시간까지만 한다. 남은 것은 다음 날 이어서 지운다
   const canCleanUp = within(CRON_CLEANUP_SECONDS);
   const canNotify = within(DIGEST_CRON_SECONDS);
   return runSteps<SlotDigestRunSummary>({
     businessDocs: () => cleanUpBusinessDocs(db, now, { hasTime: canCleanUp }),
     withdrawalErase: () => eraseWithdrawnAccounts(db, now, { hasTime: canCleanUp }),
     inquiries: () => cleanUpInquiries(db, now, { hasTime: canCleanUp }),
+    shopImages: () => cleanUpShopImages(db, now, { hasTime: canCleanUp }),
     digest: async () => {
       // 전체 점검으로 쉬었거나(A-117) 오늘 다 보내지 못한 차례가 있으면 그때 보냈어야 할 매물까지 모은다
       const dueAt = digestDueAt(await readRecentRuns(db, 'slot-digest', now), now);

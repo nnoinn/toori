@@ -15,6 +15,7 @@ import {
   newDesignerPhotoPath,
   newInquiryPhotoPath,
   newShopImagePath,
+  SHOP_IMAGE_PATH_PATTERN,
   siblingBusinessDocPath,
 } from './paths';
 
@@ -120,6 +121,35 @@ describe('assertDesignerPhotoPath (S-415, DESIGNER-08)', () => {
   ])('%s → INVALID_PATH', async (_, path) => {
     const result = await assertDesignerPhotoPath(mine, path);
     expect(result.ok === false && result.error.code).toBe('INVALID_PATH');
+  });
+});
+
+describe('SHOP_IMAGE_PATH_PATTERN (AUTH-37)', () => {
+  const shopId = crypto.randomUUID();
+  const designerId = crypto.randomUUID();
+  const isServerMade = (path: string) => new RegExp(SHOP_IMAGE_PATH_PATTERN).test(path);
+
+  it('서버가 만드는 샵 사진과 디자이너 사진 경로는 모두 맞는다', () => {
+    for (const type of ['image/jpeg', 'image/png', 'image/webp'] as const) {
+      expect(isServerMade(newShopImagePath(shopId, type))).toBe(true);
+      expect(isServerMade(newDesignerPhotoPath({ shopId, designerId }, type))).toBe(true);
+    }
+  });
+
+  it('다른 모양의 파일은 맞지 않는다(지울 후보에 들지 않게)', () => {
+    const path = newShopImagePath(shopId, 'image/jpeg');
+    for (const other of [
+      `${shopId}/guide.jpg`,
+      `seed/${path}`,
+      `${path}.bak`,
+      path.replace('.jpg', '.pdf'),
+      path.replace('.jpg', '_jpg'),
+      path.replace('/', '/old/'),
+      path.slice(shopId.length + 1),
+      `${shopId}/designers/${path.slice(shopId.length + 1)}`,
+    ]) {
+      expect(isServerMade(other), other).toBe(false);
+    }
   });
 });
 

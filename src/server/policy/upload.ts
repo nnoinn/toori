@@ -27,6 +27,12 @@ export const BUSINESS_DOC_URL_TTL_SECONDS = 5 * 60;
 export const BUSINESS_DOC_KEEP_DAYS = 1;
 
 /**
+ * 쓰이지 않는 샵·디자이너 사진(공개)을 올린 날부터 지우기까지 두는 날 수(AUTH-37, 12/25 #1089. 등록증과 같게).
+ * 사진은 올린 직후에 저장하므로, 올리고 있는 사진을 지우지 않을 만큼이면 된다
+ */
+export const SHOP_IMAGE_KEEP_DAYS = 1;
+
+/**
  * 등록증 가리기 대기(A-115, #907 12/19 nnoinn)에서 AI 오류로 못 가린 파일을 다시 하는 때: 올린 시각부터 1시간·6시간·1일·3일·5일.
  * 앞 시도부터 세면 마지막 시도가 7일을 넘는다
  */
