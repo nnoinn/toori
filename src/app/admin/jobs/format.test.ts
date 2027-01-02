@@ -96,6 +96,36 @@ describe('처리 개수', () => {
         ['시간대 칸', ok('결제 없이 끝나 닫음 2개')],
       ),
     );
+    // 포트원과 맞춰 본 실행(하루 한 번, #1088). 사람이 확인해야 하는 것만 빨간색이다
+    expect(
+      summaryView('payments-sweep', {
+        windowHolds: 0,
+        reconcile: {
+          checked: 9,
+          confirmed: 1,
+          autoCancelled: 1,
+          cancelRecorded: 1,
+          review: 1,
+          noOrder: 1,
+          unresolved: 1,
+          left: 1,
+          postponed: 2,
+        },
+      }),
+    ).toEqual(
+      lines([
+        '포트원과 맞춰 보기',
+        ok('확인 9건'),
+        ok('놓친 결제로 예약 확정 1건'),
+        ok('놓친 결제 돌려줌 1건'),
+        ok('놓친 취소 기록 1건'),
+        ok('금액 확인 목록에 올림 1건'),
+        ok('우리 주문 없음 1건'),
+        bad('개발 담당 확인 필요 1건'),
+        ok('다음 날 다시 1건'),
+        ok('시간이 모자라 10분 뒤 다시 2건'),
+      ]),
+    );
     // 개발 DB에 남은 실제 기록 모양(모두 0)
     expect(
       summaryView('payments-sweep', {

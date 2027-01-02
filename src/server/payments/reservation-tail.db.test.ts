@@ -29,7 +29,7 @@ const { confirmPaidOrder } = await import('./confirm-store');
 const { createPendingOrder, newPaymentId } = await import('./order-store');
 
 const NOW = new Date('2026-11-01T09:00:00+09:00');
-const PAID = { pgStatus: 'PAID', payMethod: 'PaymentMethodCard', paidAt: NOW };
+const PAID = { pgStatus: 'PAID', payMethod: 'PaymentMethodCard', paidAt: NOW, now: NOW };
 
 /** 이 샵의 11:00 매물을 새 고객이 홀딩하고 결제 대기 주문을 만든 상태 */
 async function heldOrder(tx: TestTx, shop: TestShop) {

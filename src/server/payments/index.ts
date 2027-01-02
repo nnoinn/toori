@@ -40,6 +40,7 @@ export {
   type PortOneLookup,
   type PortOnePayment,
 } from './portone';
+export { reconcilePayments, type ReconcileSummary } from './reconcile';
 export { newReservationCode, RESERVATION_CODE_PATTERN } from './reservation-code';
 export {
   autoCancelOrder,

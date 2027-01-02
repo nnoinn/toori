@@ -115,6 +115,7 @@ describeDb('결제 확인 동시에 두 번 (실제 DB, 연결 여러 개)', () 
         pgStatus: 'PAID',
         payMethod: 'PaymentMethodCard',
         paidAt: new Date(NOW.getTime() + 3 * 60 * 1000),
+        now: new Date(NOW.getTime() + 3 * 60 * 1000),
       }),
     );
 
@@ -169,6 +170,7 @@ describeDb('결제 확인 동시에 두 번 (실제 DB, 연결 여러 개)', () 
         pgStatus: 'PAID',
         payMethod: 'PaymentMethodCard',
         paidAt: new Date(NOW.getTime() + 3 * 60 * 1000),
+        now: new Date(NOW.getTime() + 3 * 60 * 1000),
       });
     });
     // 결제 확인이 샵 줄을 기다리는 동안 다른 일이 매물 줄을 잠근다.
@@ -192,6 +194,7 @@ describeDb('결제 확인 동시에 두 번 (실제 DB, 연결 여러 개)', () 
           pgStatus: 'PAID',
           payMethod: 'PaymentMethodCard',
           paidAt: new Date(NOW.getTime() + 11 * 60 * 1000),
+          now: new Date(NOW.getTime() + 11 * 60 * 1000),
         }),
       );
       const record = () =>

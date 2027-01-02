@@ -6,6 +6,8 @@ import {
   cancelPortOnePayment,
   finishedCancellation,
   getPortOnePayment,
+  listPortOnePayments,
+  PORTONE_LIST_SIZE,
   portOneApiBase,
 } from './portone';
 
@@ -454,5 +456,88 @@ describe('포트원 API 주소 (#594, 브라우저 자동 테스트의 가짜 �
       'http://127.0.0.1:4010/payments/toori-1?storeId=store-test',
       'http://127.0.0.1:4010/payments/toori-1/cancel',
     ]);
+  });
+});
+
+describe('listPortOnePayments (하루 한 번 맞춰 보기, #1088)', () => {
+  const RANGE = {
+    from: new Date('2027-01-01T19:00:00.000Z'),
+    until: new Date('2027-01-04T18:30:00.000Z'),
+  };
+
+  it('우리 상점에서 그 기간에 결제되거나 취소된 결제만, 먼저 바뀐 것부터 한 쪽 묻는다', async () => {
+    respond(200, { items: [], page: { number: 2, size: 100, totalCount: 0 } });
+    await listPortOnePayments({ ...RANGE, page: 2 });
+    const [url, init] = fetchMock.mock.calls[0];
+    const asked = new URL(url);
+    expect(asked.origin + asked.pathname).toBe('https://api.portone.io/payments');
+    expect(JSON.parse(asked.searchParams.get('requestBody')!)).toEqual({
+      page: { number: 2, size: PORTONE_LIST_SIZE },
+      filter: {
+        storeId: 'store-test',
+        timestampType: 'STATUS_CHANGED_AT',
+        from: '2027-01-01T19:00:00.000Z',
+        until: '2027-01-04T18:30:00.000Z',
+        status: ['PAID', 'PARTIAL_CANCELLED', 'CANCELLED'],
+        sortBy: 'STATUS_CHANGED_AT',
+        sortOrder: 'ASC',
+      },
+    });
+    expect(init.headers).toEqual({ Authorization: 'PortOne secret-test' });
+  });
+
+  it('결제 번호와 상태, 끝난 취소를 읽는다', async () => {
+    respond(200, {
+      items: [
+        { id: 'toori-1', status: 'PAID', amount: { total: 23_450 } },
+        {
+          id: 'toori-2',
+          status: 'PARTIAL_CANCELLED',
+          cancellations: [{ status: 'SUCCEEDED', id: 'c-1', totalAmount: 10_000, reason: '취소' }],
+        },
+      ],
+    });
+    const list = await listPortOnePayments({ ...RANGE, page: 0 });
+    expect(list).toMatchObject({
+      ok: true,
+      last: true,
+      payments: [
+        { paymentId: 'toori-1', status: 'PAID', amountTotal: 23_450, cancellations: [] },
+        {
+          paymentId: 'toori-2',
+          status: 'PARTIAL_CANCELLED',
+          cancellations: [{ id: 'c-1', amount: 10_000, reason: '취소' }],
+        },
+      ],
+    });
+  });
+
+  it('한 쪽이 꽉 찼으면 더 볼 쪽이 있고, 하나라도 모자라면 마지막 쪽이다', async () => {
+    const items = Array.from({ length: PORTONE_LIST_SIZE }, (_, i) => ({
+      id: `toori-${i}`,
+      status: 'PAID',
+    }));
+    respond(200, { items });
+    expect(await listPortOnePayments({ ...RANGE, page: 0 })).toMatchObject({ last: false });
+    respond(200, { items: items.slice(1) });
+    expect(await listPortOnePayments({ ...RANGE, page: 0 })).toMatchObject({ last: true });
+  });
+
+  it('읽지 못하면 빈 목록이 아니라 실패로 답한다', async () => {
+    respond(401, { type: 'UNAUTHORIZED' });
+    expect(await listPortOnePayments({ ...RANGE, page: 0 })).toEqual({ ok: false });
+    respond(500, { items: [] });
+    expect(await listPortOnePayments({ ...RANGE, page: 0 })).toEqual({ ok: false });
+    // 결제 번호가 없는 모르는 모양
+    respond(200, { items: [{ status: 'PAID' }] });
+    expect(await listPortOnePayments({ ...RANGE, page: 0 })).toEqual({ ok: false });
+    fetchMock.mockRejectedValue(new DOMException('timeout', 'TimeoutError'));
+    expect(await listPortOnePayments({ ...RANGE, page: 0 })).toEqual({ ok: false });
+  });
+
+  it('키가 없으면 부르지 않고 실패로 답한다', async () => {
+    vi.stubEnv('PORTONE_API_SECRET', '');
+    expect(await listPortOnePayments({ ...RANGE, page: 0 })).toEqual({ ok: false });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

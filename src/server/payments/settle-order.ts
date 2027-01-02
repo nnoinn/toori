@@ -65,6 +65,7 @@ export async function settlePaidOrder(
       payMethod: payment.method,
       // 결제 시각이 없으면(포트원 응답 모양이 다를 때) 지금으로 본다
       paidAt: payment.paidAt ?? now,
+      now,
     }),
   );
   if (confirmed.ok) {

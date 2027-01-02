@@ -194,6 +194,8 @@ export const FILES = [
   'src/server/notifications/consent-recheck-rules.ts',
   'src/server/notifications/fee-grade-notice-rules.ts',
   'src/server/payments/payment-status.ts',
+  // 1/2: 포트원 결제와 우리 기록을 하루 한 번 견주는 규칙(강규민, #1088)
+  'src/server/payments/reconcile-rules.ts',
   'src/server/ratings/rules.ts',
   'src/server/refunds/option-refund-request-rules.ts',
   'src/server/refunds/owner-fault-rules.ts',
