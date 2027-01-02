@@ -4,7 +4,7 @@
 
 import 'server-only';
 
-import { and, asc, eq, inArray, lt, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, lt, type SQL, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
 import {
@@ -121,8 +121,28 @@ export async function readRefundTargetByOrder(
   return readTargetWhere(db, eq(reservations.orderId, orderId));
 }
 
+/**
+ * 이 샵의 예정 예약 중 서비스가 시작되지 않은 것 모두(운영자가 한꺼번에 취소할 때, OPS-21). 권한은 부른 쪽이 확인한다.
+ * 시작한 예약은 원장님 사정으로 취소할 수 없어서 넣지 않는다. 매물은 이틀 전부터 올려서 한 샵의 예약이 아주 많아지지 않으므로 자르지 않는다
+ */
+export async function readUpcomingRefundTargetsForShop(
+  shopId: string,
+  now: Date,
+  db: DbReader = getDb(),
+): Promise<RefundTarget[]> {
+  const rows = await selectTargets(db).where(
+    and(eq(slots.shopId, shopId), eq(reservations.status, 'confirmed'), gt(slots.startAt, now)),
+  );
+  return rows.map(toTarget);
+}
+
 async function readTargetWhere(db: DbReader, where: SQL | undefined): Promise<RefundTarget | null> {
-  const [row] = await db
+  const [row] = await selectTargets(db).where(where).limit(1);
+  return row ? toTarget(row) : null;
+}
+
+function selectTargets(db: DbReader) {
+  return db
     .select({
       reservationId: reservations.id,
       orderId: reservations.orderId,
@@ -153,10 +173,10 @@ async function readTargetWhere(db: DbReader, where: SQL | undefined): Promise<Re
         inArray(refunds.reason, CANCEL_REFUND_REASONS),
         eq(refunds.status, 'requested'),
       ),
-    )
-    .where(where)
-    .limit(1);
-  if (!row) return null;
+    );
+}
+
+function toTarget(row: Awaited<ReturnType<typeof selectTargets>>[number]): RefundTarget {
   const {
     requestedReason,
     requestedBand,
