@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   sweep: vi.fn(),
   sweepCancels: vi.fn(),
   closeWindowHolds: vi.fn(),
+  reconcile: vi.fn(),
   keptAlerts: [] as unknown[],
   order: [] as string[],
 }));
@@ -33,6 +34,7 @@ vi.mock('@/server/cron/run-log', async (importOriginal) => ({
 vi.mock('@/lib/request-time', () => ({ getRequestNow: async () => NOW }));
 vi.mock('@/server/payments', () => ({ sweepStaleOrders: state.sweep }));
 vi.mock('@/server/refunds', () => ({ sweepStaleCancels: state.sweepCancels }));
+vi.mock('@/server/cron/payment-reconcile-job', () => ({ reconcileOncePerDay: state.reconcile }));
 vi.mock('@/server/slot-windows', () => ({ closeStaleWindowHolds: state.closeWindowHolds }));
 vi.mock('@/server/notifications/alerts', () => ({
   notifyKeptWindowSlotsReleased: (_db: unknown, slotIds: string[]) => {
@@ -69,6 +71,9 @@ beforeEach(() => {
     state.order.push('windowHolds');
     return [{ slotId: 'slot-1', windowId: 'window-1' }];
   });
+  // 오늘 차례가 아니면 결과가 없다(평소)
+  state.reconcile.mockReset();
+  state.reconcile.mockResolvedValue(undefined);
   vi.stubEnv('CRON_SECRET', 'cron-secret-test');
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -112,6 +117,47 @@ describe('POST /api/cron/payments-sweep', () => {
     vi.stubEnv('CRON_SECRET', '');
     expect((await POST(request('Bearer '))).status).toBe(401);
     expect(state.sweep).not.toHaveBeenCalled();
+  });
+});
+
+describe('포트원 결제 목록과 맞춰 보기 (#1088, HOLD-25)', () => {
+  const RECONCILED = { checked: 3, confirmed: 1 };
+
+  it('다른 정리를 모두 한 뒤에 하고, 한 날에만 결과를 남긴다', async () => {
+    state.reconcile.mockImplementationOnce(async () => {
+      state.order.push('reconcile');
+      return RECONCILED;
+    });
+    const response = await POST(request('Bearer cron-secret-test'));
+    expect(await response.json()).toEqual({
+      orders: SUMMARY,
+      cancels: CANCEL_SUMMARY,
+      windowHolds: 1,
+      reconcile: RECONCILED,
+    });
+    expect(state.reconcile).toHaveBeenCalledWith('db', NOW);
+    expect(state.order).toEqual(['cancels', 'orders', 'windowHolds', 'reconcile']);
+
+    const next = await POST(request('Bearer cron-secret-test'));
+    expect(await next.json()).not.toHaveProperty('reconcile');
+  });
+
+  it('실패해도 다른 정리의 결과는 남고, 실행은 실패로 남는다', async () => {
+    state.reconcile.mockRejectedValueOnce(new Error('list failed'));
+    await expect(POST(request('Bearer cron-secret-test'))).rejects.toMatchObject({
+      summary: {
+        orders: SUMMARY,
+        cancels: CANCEL_SUMMARY,
+        windowHolds: 1,
+        reconcile: { stepError: 'Error: list failed' },
+      },
+    });
+  });
+
+  it.each(['payments_only', 'full'])('서비스 점검(%s) 중에는 하지 않는다', async (mode) => {
+    vi.stubEnv('MAINTENANCE_MODE', mode);
+    await POST(request('Bearer cron-secret-test'));
+    expect(state.reconcile).not.toHaveBeenCalled();
   });
 });
 

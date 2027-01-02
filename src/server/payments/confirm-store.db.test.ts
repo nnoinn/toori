@@ -107,10 +107,12 @@ async function confirmedReservationId(tx: TestTx, orderId: string) {
   return result.reservationId;
 }
 
+/** 결제하자마자 확인했다. 늦게 확인한 결제는 now를 따로 넘긴다 */
 const paidAt = (minutes: number) => ({
   pgStatus: 'PAID',
   payMethod: 'PaymentMethodCard',
   paidAt: at(minutes),
+  now: at(minutes),
 });
 
 describeDb('결제 확인 저장 (실제 DB)', () => {
@@ -347,6 +349,33 @@ describeDb('결제 확인 저장 (실제 DB)', () => {
         ok: false,
         code: 'ALREADY_RESERVED',
       });
+    });
+  });
+
+  it('제때 결제했어도 서비스가 시작한 뒤에 알았으면 확정하지 않고 SLOT_STARTED. 시작 직전까지는 확정한다(#1088)', async () => {
+    await withRollback(async (tx) => {
+      // 10:00에 시작하는 매물을 09:00에 홀딩해 09:03에 결제했다
+      const { slotId, orderId } = await heldAndOrdered(tx);
+      expect(await confirmPaidOrder(tx, { orderId, ...paidAt(3), now: at(60) })).toEqual({
+        ok: false,
+        code: 'SLOT_STARTED',
+      });
+      const [order] = await tx.select().from(orders).where(eq(orders.id, orderId));
+      expect(order).toMatchObject({
+        status: 'paid',
+        failureCode: 'SLOT_STARTED',
+        paidAt: at(3),
+      });
+      expect(await tx.select().from(reservations).where(eq(reservations.slotId, slotId))).toEqual(
+        [],
+      );
+    });
+    await withRollback(async (tx) => {
+      const { orderId } = await heldAndOrdered(tx);
+      const justBefore = new Date(at(60).getTime() - 1);
+      expect((await confirmPaidOrder(tx, { orderId, ...paidAt(3), now: justBefore })).ok).toBe(
+        true,
+      );
     });
   });
 

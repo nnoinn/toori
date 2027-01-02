@@ -181,6 +181,18 @@ const CANCEL_LABELS: CountLabels<NonNullable<PaymentsSweepSummary['cancels']>> =
   left: count('다음에 다시', '건'),
 };
 
+const RECONCILE_LABELS: CountLabels<NonNullable<PaymentsSweepSummary['reconcile']>> = {
+  checked: count('확인', '건'),
+  confirmed: count('놓친 결제로 예약 확정', '건'),
+  autoCancelled: count('놓친 결제 돌려줌', '건'),
+  cancelRecorded: count('놓친 취소 기록', '건'),
+  review: count('금액 확인 목록에 올림', '건'),
+  noOrder: count('우리 주문 없음', '건'),
+  unresolved: failure('개발 담당 확인 필요', '건'),
+  left: count('다음 날 다시', '건'),
+  postponed: count('시간이 모자라 10분 뒤 다시', '건'),
+};
+
 const REMINDER_LABELS: CountLabels<RemindersSummary['reminders']> = {
   due: count('보낼 차례', '건'),
   failed: failure('알림함에 넣기 실패', '건'),
@@ -301,6 +313,10 @@ const PAYMENTS_SWEEP_GROUPS: Groups<PaymentsSweepSummary> = {
   windowHolds: {
     title: '시간대 칸',
     read: (value) => singleCount(value, count('결제 없이 끝나 닫음', '개')),
+  },
+  reconcile: {
+    title: '포트원과 맞춰 보기',
+    read: (value) => countParts(value, RECONCILE_LABELS),
   },
 };
 

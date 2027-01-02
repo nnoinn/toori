@@ -51,8 +51,11 @@ export async function handlePortOneWebhook(
   return 'done';
 }
 
-/** 결제 하나의 포트원 상태를 주문·예약에 맞춘다. 돌려준 값이 webhook_events.result에 남는다 */
-async function syncPayment(db: Db, paymentId: string, now: Date): Promise<string> {
+/**
+ * 결제 하나의 포트원 상태를 주문·예약에 맞춘다. 돌려준 값이 webhook_events.result에 남는다.
+ * 웹훅이 오지 않아 놓친 결제를 찾는 작업(reconcile.ts)도 이 함수로 맞춘다
+ */
+export async function syncPayment(db: Db, paymentId: string, now: Date): Promise<string> {
   const order = await readOrderByPaymentId(db, paymentId);
   if (!order) return 'no_order';
   // 실패로 적힌 주문은 끝난 것으로 보지 않는다. 결제창에서 같은 결제 번호로 다시 시도해 결제됐을 수 있다(#1023 서-5)

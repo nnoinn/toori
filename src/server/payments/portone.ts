@@ -1,6 +1,7 @@
 // 포트원 V2 결제 조회·취소 (X-201, X-203, C-406, W11 ②·W12·W14). 서버에서만 부른다. API 시크릿(PORTONE_API_SECRET)은 서버 환경변수에만 있고 로그에 남기지 않는다.
 // 브라우저가 보낸 결과(복귀 주소의 code 등)는 믿지 않고, 결제 확인(confirmPayment)과 웹훅(W13)이 늘 이 조회로 상태와 금액을 본다.
-// 문서: https://developers.portone.io (GET /payments/{paymentId}, POST /payments/{paymentId}/cancel, Authorization: PortOne {API 시크릿})
+// 하루 한 번 우리 주문과 맞춰 보는 작업(reconcile.ts)은 결제 목록을 읽는다.
+// 문서: https://developers.portone.io (GET /payments/{paymentId}, GET /payments, POST /payments/{paymentId}/cancel, Authorization: PortOne {API 시크릿})
 
 import 'server-only';
 
@@ -60,6 +61,8 @@ const paymentSchema = z.object({
     .optional(),
   cancellations: z.array(cancellationSchema).optional(),
 });
+
+const paymentListSchema = z.object({ items: z.array(paymentSchema.extend({ id: z.string() })) });
 
 export type PortOnePayment = {
   /** READY, PENDING, VIRTUAL_ACCOUNT_ISSUED, PAID, FAILED, PARTIAL_CANCELLED, CANCELLED 등 */
@@ -125,29 +128,99 @@ export async function getPortOnePayment(paymentId: string): Promise<PortOneLooku
     return { ok: false, reason: 'unavailable' };
   }
 
-  const payment = parsed.data;
+  return { ok: true, payment: toPayment(parsed.data) };
+}
+
+/** 포트원 응답에서 앱이 쓰는 칸만 고른다 */
+function toPayment(payment: z.infer<typeof paymentSchema>): PortOnePayment {
   const paidAt = payment.paidAt ? new Date(payment.paidAt) : null;
   return {
-    ok: true,
-    payment: {
-      status: payment.status,
-      amountTotal: payment.amount?.total ?? null,
-      currency: payment.currency ?? null,
-      paidAt: paidAt && !Number.isNaN(paidAt.getTime()) ? paidAt : null,
-      method: payment.method?.type ?? null,
-      failureReason: payment.failure?.reason ?? payment.failure?.pgMessage ?? null,
-      failureCode: payment.failure?.pgCode ?? null,
-      cancellations: (payment.cancellations ?? [])
-        .filter((cancellation) => cancellation.status === 'SUCCEEDED')
-        .map((cancellation) => ({
-          id: cancellation.id ?? null,
-          amount: cancellation.totalAmount ?? null,
-          reason: cancellation.reason ?? null,
-        })),
-      cancelInProgress: (payment.cancellations ?? []).some(
-        (cancellation) => cancellation.status === 'REQUESTED',
-      ),
+    status: payment.status,
+    amountTotal: payment.amount?.total ?? null,
+    currency: payment.currency ?? null,
+    paidAt: paidAt && !Number.isNaN(paidAt.getTime()) ? paidAt : null,
+    method: payment.method?.type ?? null,
+    failureReason: payment.failure?.reason ?? payment.failure?.pgMessage ?? null,
+    failureCode: payment.failure?.pgCode ?? null,
+    cancellations: (payment.cancellations ?? [])
+      .filter((cancellation) => cancellation.status === 'SUCCEEDED')
+      .map((cancellation) => ({
+        id: cancellation.id ?? null,
+        amount: cancellation.totalAmount ?? null,
+        reason: cancellation.reason ?? null,
+      })),
+    cancelInProgress: (payment.cancellations ?? []).some(
+      (cancellation) => cancellation.status === 'REQUESTED',
+    ),
+  };
+}
+
+/** 결제 목록 한 쪽에 받는 결제 수 */
+export const PORTONE_LIST_SIZE = 100;
+
+/** 돈이 오간 결제의 상태. 결제하지 않았거나 실패한 결제는 맞춰 볼 돈이 없다 */
+const MONEY_MOVED_STATUSES = ['PAID', 'PARTIAL_CANCELLED', 'CANCELLED'];
+
+/** last: 더 볼 쪽이 없다. payments의 paymentId는 우리가 만든 결제 번호다 */
+export type PortOneList =
+  { ok: true; payments: (PortOnePayment & { paymentId: string })[]; last: boolean } | { ok: false };
+
+/**
+ * 돈이 오간 결제 중 상태가 from~until에 바뀐(결제되거나 취소된) 것을 한 쪽 읽는다. page는 0부터이고, 먼저 바뀐 것부터 온다.
+ * 읽지 못하면 빈 목록이 아니라 ok: false다. 빈 목록으로 답하면 맞춰 볼 결제가 없는 것과 가를 수 없다
+ */
+export async function listPortOnePayments(input: {
+  from: Date;
+  until: Date;
+  page: number;
+}): Promise<PortOneList> {
+  const keys = portOneKeys();
+  if (!keys) return { ok: false };
+  const { secret, storeId } = keys;
+
+  const requestBody = JSON.stringify({
+    page: { number: input.page, size: PORTONE_LIST_SIZE },
+    filter: {
+      storeId,
+      timestampType: 'STATUS_CHANGED_AT',
+      from: input.from.toISOString(),
+      until: input.until.toISOString(),
+      status: MONEY_MOVED_STATUSES,
+      sortBy: 'STATUS_CHANGED_AT',
+      sortOrder: 'ASC',
     },
+  });
+  let response: Response;
+  try {
+    response = await fetch(
+      `${portOneApiBase()}/payments?requestBody=${encodeURIComponent(requestBody)}`,
+      {
+        headers: { Authorization: `PortOne ${secret}` },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        cache: 'no-store',
+      },
+    );
+  } catch (error) {
+    console.error('[portone] 결제 목록 요청 실패:', error instanceof Error ? error.name : error);
+    return { ok: false };
+  }
+
+  const body: unknown = await response.json().catch(() => null);
+  const parsed = paymentListSchema.safeParse(body);
+  if (!response.ok || !parsed.success) {
+    const type = (body as { type?: unknown } | null)?.type;
+    console.error(
+      '[portone] 결제 목록 조회 실패:',
+      response.status,
+      typeof type === 'string' ? type : '',
+    );
+    return { ok: false };
+  }
+  const { items } = parsed.data;
+  return {
+    ok: true,
+    payments: items.map((item) => ({ ...toPayment(item), paymentId: item.id })),
+    last: items.length < PORTONE_LIST_SIZE,
   };
 }
 

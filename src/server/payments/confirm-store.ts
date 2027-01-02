@@ -138,14 +138,21 @@ async function reservedByCustomer(
 
 /**
  * 결제 완료(PAID)·금액이 확인된 주문을 예약으로 확정한다. 트랜잭션 안에서 부른다.
- * 홀딩한 사람이 이 고객이고, 주문이 지금 홀딩에서 만든 것이고, 결제 시각이 홀딩 만료 전이고, 매물이 아직 안 팔렸을 때만
- * 예약 만들기 + 주문 확정 + 매물 '예약됨' + 홀딩 비우기를 한 번에 한다.
+ * 홀딩한 사람이 이 고객이고, 주문이 지금 홀딩에서 만든 것이고, 결제 시각이 홀딩 만료 전이고, 매물이 아직 안 팔렸고,
+ * 지금(now)이 서비스 시작 전일 때만 예약 만들기 + 주문 확정 + 매물 '예약됨' + 홀딩 비우기를 한 번에 한다.
  * 확정할 수 없으면 주문을 '결제 확인'(paid)으로 두고 이유를 기록한다(이어서 autoCancelOrder가 취소한다).
  * 이미 확정된 주문이면 그 예약을 그대로 돌려준다. 실패로 적힌 주문은 결제 대기처럼 처리한다(같은 번호로 다시 시도해 결제됨)
  */
 export async function confirmPaidOrder(
   tx: Tx,
-  input: { orderId: string; pgStatus: string; payMethod: string | null; paidAt: Date },
+  input: {
+    orderId: string;
+    pgStatus: string;
+    payMethod: string | null;
+    paidAt: Date;
+    /** 결제를 확인한 때. 결제는 제때 했어도 서비스가 시작한 뒤에 알았으면 확정하지 않는다 */
+    now: Date;
+  },
 ): Promise<ConfirmOutcome> {
   const [order] = await tx
     .select({
@@ -221,7 +228,10 @@ export async function confirmPaidOrder(
           order.agreedAt.getTime() < slot.holdExpiresAt.getTime() - HOLD_MINUTES * MINUTE_MS ||
           input.paidAt.getTime() > slot.holdExpiresAt.getTime()
         ? 'HOLD_EXPIRED'
-        : null;
+        : // 예약된 줄 모르는 손님이 가지 못한 서비스의 돈을 내지 않게 돌려준다(#1088). 웹훅을 놓치면 정리 작업이나 다음 날 맞춰 보기가 늦게 안다
+          input.now.getTime() >= slot.startAt.getTime()
+          ? 'SLOT_STARTED'
+          : null;
   if (blocked === 'SLOT_SOLD' && (await reservedByCustomer(tx, order))) {
     blocked = 'ALREADY_RESERVED';
   }

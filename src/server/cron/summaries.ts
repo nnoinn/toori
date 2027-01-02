@@ -16,7 +16,7 @@ import type {
   ReminderSummary,
   WeeklySuggestSummary,
 } from '@/server/notifications';
-import type { SweepSummary } from '@/server/payments';
+import type { ReconcileSummary, SweepSummary } from '@/server/payments';
 import type { AgreedCancelSweepSummary, OptionRefundEscalationSummary } from '@/server/refunds';
 import type { CancelSweepSummary } from '@/server/refunds/sweep-cancels';
 import type { SettlementBatchResult } from '@/server/settlements/batch';
@@ -24,13 +24,15 @@ import type { DocWaitRunSummary } from '@/server/shops/business-doc-wait-run';
 import type { BusinessDocCleanup } from '@/server/storage/business-doc-cleanup';
 import type { AutoVisitSummary, VisitPromptSummary } from '@/server/visits';
 
-/** 결제 정리(10분마다): 진행 중으로 남은 취소·무효, 오래된 주문, 결제 없이 끝난 시간대 칸 순서로 한다 */
+/** 결제 정리(10분마다): 진행 중으로 남은 취소·무효, 오래된 주문, 결제 없이 끝난 시간대 칸, 포트원 결제 목록 맞춰 보기(하루 한 번) 순서로 한다 */
 export type PaymentsSweepSummary = {
-  /** '결제만 멈춤'(A-117) 중이라 포트원을 부르는 주문·취소 정리를 쉬었으면 true이고, 이때 orders·cancels는 없다 */
+  /** '결제만 멈춤'(A-117) 중이라 포트원을 부르는 일을 쉬었으면 true이고, 이때 orders·cancels·reconcile은 없다 */
   paused?: true;
   orders?: SweepSummary;
   cancels?: CancelSweepSummary;
   windowHolds: number;
+  /** 포트원 결제 목록과 우리 주문 맞춰 보기(#1088). 새벽 4시가 지나고 하루 한 번만 해서, 하지 않은 실행에는 없다 */
+  reconcile?: ReconcileSummary;
 };
 
 /** 리마인드(5분마다): 합의 후 취소 요청 정리, 옵션 환불 신청 넘기기, 방문 자동 처리, 빠진 예약 알림, 예약 리마인드, 별점 묻기, 방문 처리 알림 순서로 한다 */

@@ -91,7 +91,13 @@ describe('settlePaidOrder', () => {
       [
         'confirm',
         'tx',
-        { orderId: 'order-1', pgStatus: 'PAID', payMethod: 'PaymentMethodCard', paidAt: PAID_AT },
+        {
+          orderId: 'order-1',
+          pgStatus: 'PAID',
+          payMethod: 'PaymentMethodCard',
+          paidAt: PAID_AT,
+          now: NOW,
+        },
       ],
     ]);
   });

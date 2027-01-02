@@ -67,3 +67,15 @@ export const SETTLEMENT_CRON_SECONDS = 45;
 
 /** 실행 기록 보관 일수. 각 작업이 끝날 때 자기 기록 중 이보다 오래된 것을 지운다 */
 export const CRON_RUN_KEEP_DAYS = 30;
+
+/**
+ * 포트원 결제 목록과 우리 주문을 맞춰 보는 시각(한국 시간, 시). 이 시각이 지나고 처음 도는 결제 정리 작업이 하루 한 번 한다(#1088 12/25 nnoinn).
+ * 하지 못했으면 10분 뒤 다음 실행이 다시 한다
+ */
+export const PAYMENT_RECONCILE_HOUR = 4;
+
+/** 맞춰 볼 결제의 기간(일). 하루를 통째로 못 해도 다음 날 잡히게 하루보다 길게 둔다 */
+export const PAYMENT_RECONCILE_DAYS = 3;
+
+/** 맞춰 보기에 쓰는 시간(초). 지나면 남은 것은 10분 뒤 다음 실행이 한다. 결제 정리의 마지막 일이라 CRON_STEPS_END_SECONDS 전에 끝나게 둔다 */
+export const PAYMENT_RECONCILE_SECONDS = 20;

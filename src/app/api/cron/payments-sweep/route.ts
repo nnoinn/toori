@@ -1,11 +1,13 @@
-// 오래된 주문과 진행 중으로 남은 고객 취소 정리 (C-406, W12 ②, W14), 결제 없이 홀딩이 끝난 시간대 칸 닫기(#308 ③).
+// 오래된 주문과 진행 중으로 남은 고객 취소 정리 (C-406, W12 ②, W14), 결제 없이 홀딩이 끝난 시간대 칸 닫기(#308 ③),
+// 포트원 결제 목록과 우리 주문 맞춰 보기(#1088, 새벽 4시가 지나고 하루 한 번).
 // 예약 작업(src/db/cron/payments-sweep.sql)이 10분마다 부른다. CRON_SECRET이 맞을 때만 실행한다.
 // 하나가 실패하거나 오래 걸려도 나머지는 하고, 하나라도 실패하면 실행 기록은 실패로 남는다(steps.ts, #1023 서-22).
-// 서비스 점검(A-117) '결제만 멈춤' 중에는 포트원을 부르는 주문·취소 정리를 쉬고 시간대 칸 닫기는 계속한다. 전체 점검 중에는 모두 쉰다.
+// 서비스 점검(A-117) '결제만 멈춤' 중에는 포트원을 부르는 주문·취소 정리와 맞춰 보기를 쉬고 시간대 칸 닫기는 계속한다. 전체 점검 중에는 모두 쉰다.
 // 끝난 뒤 다음 차례가 밀린 것까지 처리한다
 
 import { getDb } from '@/db';
 import { getRequestNow } from '@/lib/request-time';
+import { reconcileOncePerDay } from '@/server/cron/payment-reconcile-job';
 import { runCronJob } from '@/server/cron/run-job';
 import { runSteps } from '@/server/cron/steps';
 import type { PaymentsSweepSummary } from '@/server/cron/summaries';
@@ -54,5 +56,7 @@ async function runSweepSteps(
       );
       return closed.length;
     },
+    // 놓친 결제를 찾는 일이라 가장 급하지 않다. 위의 정리가 끝낼 수 있는 것을 먼저 끝내게 맨 뒤에 한다
+    ...(!paused && { reconcile: () => reconcileOncePerDay(db, now) }),
   });
 }
