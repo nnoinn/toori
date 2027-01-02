@@ -46,6 +46,7 @@ const PATHS: Record<string, () => string> = {
   'option-refund-answer': () => `/admin/reservations/${ids.optionReservation}`,
   'dispute-detail': () => `/admin/disputes/${ids.dispute}`,
   'inquiry-answer': () => `/admin/inquiries/${ids.inquiry}`,
+  'notification-detail': () => `/admin/notifications/${ids.notification}`,
 };
 
 /** 사진을 찍기 전에 화면에서 할 일 */

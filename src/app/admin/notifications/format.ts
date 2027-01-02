@@ -14,8 +14,13 @@ import type { SectionTab } from '../section-tabs';
 /** 화면 제목. 왼쪽 메뉴(admin-nav.tsx)와 같은 이름이다 */
 export const NOTIFICATIONS_TITLE = '알림';
 
-/** 알림 목록 주소. 쪽은 ?tab=failed|no_device&page= */
+/** 알림 목록 주소. 탭·검색·거르기·정렬 값은 list-params.ts가 붙인다 */
 export const NOTIFICATION_ISSUES_PATH = '/admin/notifications';
+
+/** 알림 상세 주소 */
+export function notificationHref(notificationId: string): string {
+  return `${NOTIFICATION_ISSUES_PATH}/${notificationId}`;
+}
 
 /** '알림' 메뉴의 탭: 보내기 / 목록 */
 export type NotificationSection = 'send' | 'list';
@@ -39,27 +44,6 @@ export const NOTIFICATION_ISSUE_TAB_LABELS: Record<NotificationIssueTab, string>
   no_device: '기기 없음',
 };
 
-/** 주소의 tab 값. 모르는 값이면 보내지 못함 */
-export function toNotificationIssueTab(value: string | undefined): NotificationIssueTab {
-  return value === 'no_device' ? 'no_device' : 'failed';
-}
-
-/** 목록 주소. 첫 쪽이면 page를 넣지 않는다 */
-export function notificationIssuesHref(input: {
-  tab: NotificationIssueTab;
-  page?: number;
-}): string {
-  const params = new URLSearchParams({ tab: input.tab });
-  if (input.page && input.page > 1) params.set('page', String(input.page));
-  return `${NOTIFICATION_ISSUES_PATH}?${params}`;
-}
-
-/** 받는 계정 종류 */
-export const RECIPIENT_ACCOUNT_LABELS: Record<string, string> = {
-  customer: '고객',
-  owner: '원장님',
-};
-
 const PUSH_RESULT_LABELS: Record<string, string> = {
   expired: '구독 끝남',
   failed: '보내기 실패',
@@ -68,18 +52,66 @@ const PUSH_RESULT_LABELS: Record<string, string> = {
   [QUIET_PUSH_ERROR]: '밤 9시가 지나 광고성 푸시를 보내지 않음',
   [TOO_LATE_PUSH_ERROR]: '차례를 기다리다 때가 지나 보내지 않음',
 };
+const STOPPED_LABEL = '보내다 멈춤';
+const QUEUED_LABEL = '차례를 기다리다 아직 보내지 못함';
+
+/** 보내지 못한 이유로 거르기(주소 ?reason=). stopped와 queued는 시각이 붙은 표시라서 따로 찾는다(queries.ts) */
+export const ISSUE_REASONS = [
+  'expired',
+  'failed',
+  'no_device',
+  'error',
+  'stopped',
+  'queued',
+  QUIET_PUSH_ERROR,
+  TOO_LATE_PUSH_ERROR,
+] as const;
+export type IssueReason = (typeof ISSUE_REASONS)[number];
+
+/** 고르기 칸의 이유. 표의 '이유' 칸과 같은 말을 쓴다 */
+export const ISSUE_REASON_LABELS = {
+  ...PUSH_RESULT_LABELS,
+  stopped: STOPPED_LABEL,
+  queued: QUEUED_LABEL,
+} as Record<IssueReason, string>;
 
 /** 기기마다 결과(쉼표로 이어 붙인 값)를 읽기 쉬운 말로. 없으면 '-' */
 export function labelPushErrors(error: string | null): string {
   if (!error) return '-';
   // 받은 뒤에 멈췄을 수도 있어서 못 받았다고 하지 않는다(#1023 서-12)
-  if (isSendingMark(error)) return '보내다 멈춤(받았을 수도 있음)';
-  if (isQueuedMark(error)) return '차례를 기다리다 아직 보내지 못함';
+  if (isSendingMark(error)) return `${STOPPED_LABEL}(받았을 수도 있음)`;
+  if (isQueuedMark(error)) return QUEUED_LABEL;
   return error
     .split(',')
     .map((result) => PUSH_RESULT_LABELS[result] ?? result)
     .join(', ');
 }
+
+/**
+ * 알림 상세의 '보낸 결과'와 딱지 색. 보내지 못한 것만 주황이다(#587, 상태를 빨간색으로 적지 않는다).
+ * inProgress: 지금 보내는 중이거나 차례를 기다리는 중. DB에는 '보내지 못함'으로 적혀 있지만 아직 결과가 아니다(push-sending.ts)
+ */
+export function notificationResult(input: {
+  status: string;
+  error: string | null;
+  inProgress: boolean;
+}): { label: string; badge: 'soft' | 'warning' | 'muted' } {
+  if (input.inProgress) {
+    const queued = input.error !== null && isQueuedMark(input.error);
+    return { label: queued ? '차례를 기다리는 중' : '보내는 중', badge: 'muted' };
+  }
+  if (input.status === 'sent') return { label: '보냄', badge: 'soft' };
+  if (input.status === 'failed') {
+    return { label: NOTIFICATION_ISSUE_TAB_LABELS.failed, badge: 'warning' };
+  }
+  if (input.status === 'no_device') {
+    return { label: NOTIFICATION_ISSUE_TAB_LABELS.no_device, badge: 'muted' };
+  }
+  return { label: '알림함에만 보냄', badge: 'muted' };
+}
+
+/** 제목이 빈 알림 */
+export const NO_TITLE_LABEL = '(제목 없음)';
 
 /** [다시 보내기] 결과 안내 */
 export const RESEND_RESULT_TEXT = {

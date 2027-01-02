@@ -34,6 +34,7 @@ const SCREENS: Record<string, (ids: Ids) => string> = {
   '/admin/manual': () => '/admin/manual',
   '/admin/notices': () => '/admin/notices',
   '/admin/notifications': () => '/admin/notifications',
+  '/admin/notifications/[notificationId]': (ids) => `/admin/notifications/${ids.notification}`,
   '/admin/notify': () => '/admin/notify',
   '/admin/payment-issues': () => '/admin/payment-issues',
   '/admin/reports': () => '/admin/reports',

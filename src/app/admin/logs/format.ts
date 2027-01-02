@@ -209,6 +209,8 @@ export function targetHref(
       return `/admin/users/customers/${targetId}`;
     case 'owner':
       return ownerDetailHref(targetId);
+    case 'notification':
+      return `/admin/notifications/${targetId}`;
     case 'target_notification':
       return '/admin/notify';
     case 'settlement':

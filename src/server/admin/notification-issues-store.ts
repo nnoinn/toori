@@ -1,4 +1,4 @@
-// 운영자 알림 목록(#373 ⑤)의 종류마다 건수. '알림' 메뉴의 탭과 알림 목록 화면이 같이 쓴다. 서버에서만 부른다.
+// 운영자 알림 목록(#373 ⑤)의 종류마다 건수. '알림' 메뉴의 탭이 쓴다. 검색·거르기에 맞는 수는 알림 목록 화면의 queries.ts가 센다. 서버에서만 부른다.
 // 알림함 기간(최근 NOTIFICATION_INBOX_DAYS일) 안의 보내지 못함·기기 없음 알림만 본다. 지금 보내는 중인 알림은 뺀다. 받는 사람은 읽지 않는다.
 
 import 'server-only';
@@ -16,7 +16,8 @@ type DbReader = Pick<ReturnType<typeof getDb>, 'select'>;
 export const NOTIFICATION_ISSUE_STATUSES = ['failed', 'no_device'] as const;
 export type NotificationIssueStatus = (typeof NOTIFICATION_ISSUE_STATUSES)[number];
 
-function issuesIn(now: Date): SQL | undefined {
+/** 알림함 기간 안의 보내지 못함·기기 없음 알림. 지금 보내는 중인 알림은 뺀다 */
+export function issuesIn(now: Date): SQL | undefined {
   return and(
     inArray(notifications.status, [...NOTIFICATION_ISSUE_STATUSES]),
     gte(notifications.createdAt, inboxStart(now)),

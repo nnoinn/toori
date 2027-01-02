@@ -243,6 +243,7 @@ describe('이름표와 대상', () => {
     expect(targetHref('slot', 'sl-1')).toBe('/admin/reservations/slots/sl-1');
     expect(targetHref('slot_window', 'w-1')).toBe('/admin/reservations/windows/w-1');
     expect(targetHref('menu', 'm-1')).toBe('/admin/shops/price-raises');
+    expect(targetHref('notification', 'n-1')).toBe('/admin/notifications/n-1');
     // 대상 알림(A-109): 여러 사람에게 보낸 기록은 알림 보내기 화면으로
     expect(targetHref('target_notification', 'send-1')).toBe('/admin/notify');
     // 연결된 계정은 그 계정이 있던 샵 상세로. 샵을 모르면 주소가 없다

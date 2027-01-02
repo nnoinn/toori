@@ -26,6 +26,7 @@ const MISSING = {
   },
   dispute: { title: '이의제기를 찾을 수 없어요', list: '이의제기', href: '/admin/disputes' },
   inquiry: { title: '문의를 찾을 수 없어요', list: '문의', href: '/admin/inquiries' },
+  notification: { title: '알림을 찾을 수 없어요', list: '알림', href: '/admin/notifications' },
   settlement: { title: '정산서를 찾을 수 없어요', list: '정산', href: '/admin/settlements' },
 } as const;
 

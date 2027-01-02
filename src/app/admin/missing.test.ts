@@ -22,6 +22,7 @@ describe('운영자 상세에서 찾는 것이 없을 때 (OPS-46)', () => {
     ['window', '시간대 매물을 찾을 수 없어요', '/admin/reservations?tab=windows'],
     ['dispute', '이의제기를 찾을 수 없어요', '/admin/disputes'],
     ['inquiry', '문의를 찾을 수 없어요', '/admin/inquiries'],
+    ['notification', '알림을 찾을 수 없어요', '/admin/notifications'],
     ['settlement', '정산서를 찾을 수 없어요', '/admin/settlements'],
   ] satisfies [MissingKind, string, string][])(
     '%s: 무엇을 찾지 못했는지와 그 목록으로 가는 버튼을 보여 준다',
