@@ -30,7 +30,7 @@ import { holdSlot } from '@/server/payments/checkout';
 import { getShopReviewStatus } from '@/server/shops/review';
 import { recordVisit } from '@/server/visits/record-visit';
 
-import { createTestCustomer, createTestUser, ownerScope } from '../db/fixtures';
+import { createTestCustomer, createTestUser, ownerScope, seenShop } from '../db/fixtures';
 import { closeTestDb, describeDb, type TestTx, withRollback } from '../db/test-db';
 import { payHeldSlot } from './booking';
 import { dataOf, flow, resetFlow, runAfterTasks, signIn } from './fakes';
@@ -185,7 +185,10 @@ describeDb('FLOW-02 원장님 한 바퀴 (서버 흐름, 실제 DB)', () => {
       // 3. 운영자가 입점을 승인하면 원장님 알림함에 승인 알림이 온다
       flow.now = APPROVE_AT;
       signIn(adminId, 'admin');
-      expect(await approveShopAction(shopId)).toEqual({ ok: true, data: null });
+      expect(await approveShopAction(shopId, await seenShop(tx, shopId))).toEqual({
+        ok: true,
+        data: null,
+      });
       await runAfterTasks();
       signIn(ownerUserId, 'owner');
       expect(dataOf(await getShopReviewStatus(shopId))).toMatchObject({

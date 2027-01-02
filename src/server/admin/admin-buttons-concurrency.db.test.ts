@@ -30,6 +30,7 @@ import {
   createTestReservation,
   createTestShop,
   createTestUser,
+  seenShop,
   type TestShop,
 } from '../../../tests/db/fixtures';
 import { type CommittedDb, connectCommittedDb, describeDb } from '../../../tests/db/test-db';
@@ -129,7 +130,7 @@ describeDb('운영자 버튼을 동시에 두 번 (실제 DB, 연결 여러 개)
   it('입점 승인과 반려를 동시에 누르면 하나만 되고, 늦은 쪽은 ALREADY_REVIEWED이며 기록은 한 줄이다', async () => {
     for (let round = 0; round < REPEAT; round++) {
       const { shopId } = await newShop({ status: 'pending' });
-      const target = { shopId, adminId: made.adminId };
+      const target = { shopId, adminId: made.adminId, seen: await seenShop(db, shopId) };
       const results = await Promise.all([
         db.transaction((tx) => reviewShop(tx, { ...target, decision: 'approve' })),
         db.transaction((tx) => reviewShop(tx, { ...target, decision: 'reject', reason: '흐려요' })),

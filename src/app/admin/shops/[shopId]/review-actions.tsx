@@ -12,6 +12,8 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useRefresh } from '@/components/ui/use-refresh';
+import { SEEN_VALUES_CHANGED, type SeenShopValues } from '@/server/shops/seen-values-rules';
 
 import { RESULT_UNKNOWN_MESSAGE } from '../../result-unknown';
 import { DOC_WAITING_APPROVE_TEXT } from '../doc-wait-format';
@@ -22,22 +24,40 @@ import { approveShopAction, rejectShopAction } from './actions';
 // 성공하면 서버 함수가 화면을 새로 읽게 해서 상태가 바뀌고 이 버튼은 사라진다.
 // docDeleted: 등록증 파일을 이미 지운 샵(#723). 승인할 수 없어서 [승인]을 막고 이유를 보여 준다.
 // docWaiting: 등록증이 '가리기 대기'인 샵(A-115, #907). 가린 뒤에만 승인되므로 [승인]을 막는다(서버도 막는다). 반려는 된다.
+// seen: 이 화면에 보이는 값. 승인·반려할 때 같이 보내서, 그사이 원장님이 고쳤으면 처리하지 않고 무엇이 바뀌었는지 알린다(AIREVIEW-14)
 export function ReviewActions({
   shopId,
   shopName,
   docDeleted,
   docWaiting = false,
+  seen,
 }: {
   shopId: string;
   shopName: string;
   docDeleted: boolean;
   docWaiting?: boolean;
+  seen: SeenShopValues;
 }) {
   const [open, setOpen] = useState<'approve' | 'reject' | null>(null);
   const [reason, setReason] = useState('');
   const [deleteDoc, setDeleteDoc] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // 그사이 값이 바뀌어 막힌 채인지. [취소] 자리에 [새로 보기]를 두고, 창을 닫으면 화면을 새로 읽는다
+  const [stale, setStale] = useState(false);
   const [pending, startTransition] = useTransition();
+  const refresh = useRefresh();
+
+  /** 창을 닫는다. 막힌 채였으면 지금 값을 새로 읽는다. 적던 반려 사유는 남기고, 등록증 지우기는 새 등록증을 보고 다시 고르게 푼다 */
+  function close() {
+    setOpen(null);
+    if (!stale) return;
+    setStale(false);
+    setMessage(null);
+    setDeleteDoc(false);
+    startTransition(async () => {
+      await refresh();
+    });
+  }
 
   function run(action: () => ReturnType<typeof approveShopAction>) {
     setMessage(null);
@@ -50,6 +70,7 @@ export function ReviewActions({
           setDeleteDoc(false);
         } else {
           setMessage(result.error.message);
+          setStale(result.error.code === SEEN_VALUES_CHANGED);
         }
       } catch {
         setMessage(RESULT_UNKNOWN_MESSAGE);
@@ -60,10 +81,10 @@ export function ReviewActions({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex gap-2">
-        <Button disabled={docDeleted || docWaiting} onClick={() => setOpen('approve')}>
+        <Button disabled={docDeleted || docWaiting || pending} onClick={() => setOpen('approve')}>
           승인
         </Button>
-        <Button variant="destructive" onClick={() => setOpen('reject')}>
+        <Button variant="destructive" disabled={pending} onClick={() => setOpen('reject')}>
           반려
         </Button>
       </div>
@@ -80,7 +101,7 @@ export function ReviewActions({
         </p>
       ) : null}
 
-      <Dialog open={open === 'approve'} onOpenChange={(next) => (next ? null : setOpen(null))}>
+      <Dialog open={open === 'approve'} onOpenChange={(next) => (next ? null : close())}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>‘{shopName}’ 입점을 승인할까요?</DialogTitle>
@@ -95,17 +116,20 @@ export function ReviewActions({
             </p>
           ) : null}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setOpen(null)} disabled={pending}>
-              취소
+            <Button variant="outline" onClick={close} disabled={pending}>
+              {stale ? '새로 보기' : '취소'}
             </Button>
-            <Button disabled={pending} onClick={() => run(() => approveShopAction(shopId))}>
+            <Button
+              disabled={pending || stale}
+              onClick={() => run(() => approveShopAction(shopId, seen))}
+            >
               승인하기
             </Button>
           </div>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={open === 'reject'} onOpenChange={(next) => (next ? null : setOpen(null))}>
+      <Dialog open={open === 'reject'} onOpenChange={(next) => (next ? null : close())}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>‘{shopName}’ 입점을 반려할까요?</DialogTitle>
@@ -147,13 +171,13 @@ export function ReviewActions({
             </p>
           ) : null}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setOpen(null)} disabled={pending}>
-              취소
+            <Button variant="outline" onClick={close} disabled={pending}>
+              {stale ? '새로 보기' : '취소'}
             </Button>
             <Button
               variant="destructive"
-              disabled={pending || reason.trim() === ''}
-              onClick={() => run(() => rejectShopAction(shopId, reason, { deleteDoc }))}
+              disabled={pending || stale || reason.trim() === ''}
+              onClick={() => run(() => rejectShopAction(shopId, reason, seen, { deleteDoc }))}
             >
               반려하기
             </Button>

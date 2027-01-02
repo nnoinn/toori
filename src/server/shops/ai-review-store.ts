@@ -132,6 +132,30 @@ export async function readShopForAiReview(
   };
 }
 
+/** 등록증과 견주는 신청 값(AppliedBusinessInfo)의 열 */
+const APPLIED_COLUMNS = {
+  businessRegistrationNumber: shops.businessRegistrationNumber,
+  businessName: shops.businessName,
+  representativeName: shops.representativeName,
+  openedOn: shops.openedOn,
+  roadAddress: shops.roadAddress,
+  jibunAddress: shops.jibunAddress,
+  category: shops.category,
+};
+
+/** 지금 샵의 값이 심사가 본 값과 모두 같은지 */
+const sameAsChecked = (
+  current: {
+    applied: Record<keyof AppliedBusinessInfo, string | null>;
+    businessDocPath: string | null;
+  },
+  checked: ShopReviewToSave['checked'],
+) =>
+  current.businessDocPath === checked.businessDocPath &&
+  (Object.keys(APPLIED_COLUMNS) as (keyof AppliedBusinessInfo)[]).every(
+    (field) => current.applied[field] === checked.applied[field],
+  );
+
 export type ShopReviewToSave = {
   shopId: string;
   /** readShopForAiReview가 준 신청 시각(DB 글자) */
@@ -140,6 +164,8 @@ export type ShopReviewToSave = {
   readValues: ShopReviewReadValues | null;
   model: string | null;
   issues: ShopReviewIssue[];
+  /** 이 심사가 본 신청 값과, 심사가 끝난 뒤 샵에 있어야 하는 등록증 경로. 지금 값과 다르면 그사이 원장님이 고친 것이다 */
+  checked: { applied: AppliedBusinessInfo; businessDocPath: string | null };
   /** 자동 승인 설정(SHOP_REVIEW_AUTO_APPROVE). 꺼져 있으면 걸린 이유가 없어도 운영자 확인 필요로 남긴다 */
   autoApprove: boolean;
 };
@@ -147,6 +173,7 @@ export type ShopReviewToSave = {
 /**
  * 심사 결과를 남긴다. 트랜잭션 안에서 부른다.
  * 샵 줄을 잠근 뒤 아직 승인 대기이고 같은 신청인지 보고(decideShopReview), 걸린 이유가 없으면 같은 트랜잭션에서 자동 승인한다.
+ * 승인 대기 중에 사업자 정보를 고치면 신청 시각은 그대로라서, AI가 본 값이 지금 값과 같은지도 본다(다르면 changed_while_reading, AIREVIEW-14).
  * 같은 신청을 이미 심사했거나 샵이 없으면 아무것도 바꾸지 않고 null
  */
 export async function saveShopReview(
@@ -156,6 +183,8 @@ export async function saveShopReview(
   const [shop] = await tx
     .select({
       current: sql<boolean>`${shops.status} = 'pending' and ${shops.appliedAt} = ${input.appliedAt}::timestamptz`,
+      businessDocPath: shops.businessDocPath,
+      applied: APPLIED_COLUMNS,
     })
     .from(shops)
     .where(eq(shops.id, input.shopId))
@@ -166,7 +195,11 @@ export async function saveShopReview(
   const issues =
     input.issues.length === 0 && (await isShopDocWaiting(tx, input.shopId))
       ? [{ code: 'resident_number_waiting' }]
-      : input.issues;
+      : [...input.issues];
+  // 처리됐거나 다시 신청한 것이면 그 이유(reviewed_before_ai)만 남긴다
+  if (shop.current && !sameAsChecked(shop, input.checked)) {
+    issues.push({ code: 'changed_while_reading' });
+  }
   const decision = decideShopReview(issues, shop.current, input.autoApprove);
   const [saved] = await tx
     .insert(shopReviews)

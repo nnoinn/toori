@@ -47,6 +47,8 @@ const ISSUE_TEXTS: Record<ShopReviewIssueCode, (issue: ShopReviewIssue) => strin
     `반려된 적이 있는 샵이 다시 신청했어요(반려 ${issue.count ?? 0}번)`,
   outside_service_area: (issue) => `서비스 지역 밖이에요(${issue.applied ?? '지역 모름'})`,
   reviewed_before_ai: () => 'AI 확인이 끝나기 전에 운영자가 처리했거나 다시 신청했어요',
+  changed_while_reading: () =>
+    'AI가 확인하는 사이 원장님이 신청 내용을 고쳤어요. 고친 값은 AI가 보지 않았으니 등록증과 직접 견줘 주세요',
   auto_approve_off: () => '모두 맞았지만 자동 승인이 꺼져 있어요(운영자가 승인해 주세요)',
 };
 

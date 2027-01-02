@@ -41,8 +41,11 @@ export async function resubmitShopForReview(shopId: string): Promise<Result<null
 
 const shopIdSchema = z.uuid();
 
-/** 운영자: 승인 대기인 샵을 승인한다 */
-export async function approveShop(shopId: string): Promise<Result<null>> {
+/**
+ * 운영자: 승인 대기인 샵을 승인한다. seen은 심사 화면을 연 때의 값(SeenShopValues)이다.
+ * 그사이 바뀌었으면 승인하지 않고 CHANGED_MEANWHILE(무엇이 바뀌었는지 문구에 담는다, AIREVIEW-14)
+ */
+export async function approveShop(shopId: string, seen: unknown): Promise<Result<null>> {
   const auth = await requireAdmin();
   if (!auth.ok) return auth;
   const parsed = shopIdSchema.safeParse(shopId);
@@ -50,7 +53,7 @@ export async function approveShop(shopId: string): Promise<Result<null>> {
 
   const db = getDb();
   const reviewed = await db.transaction((tx) =>
-    reviewShop(tx, { shopId: parsed.data, adminId: auth.data.userId, decision: 'approve' }),
+    reviewShop(tx, { shopId: parsed.data, adminId: auth.data.userId, seen, decision: 'approve' }),
   );
   if (reviewed.ok) {
     notifyShopReviewed(db, { shopId: parsed.data, decision: 'approve', reviewedAt: new Date() });
@@ -66,12 +69,14 @@ const rejectSchema = z.object({
 
 /**
  * 운영자: 승인 대기인 샵을 반려한다. 사유는 원장님 승인 대기 화면에 그대로 보인다.
+ * seen은 승인과 같다. 그사이 바뀌었으면 반려하지도, 등록증을 지우지도 않고 CHANGED_MEANWHILE
  * options.deleteDoc이면 등록증 파일도 지운다(주민등록번호 뒷자리가 보이는 등록증, #723). 되돌릴 수 없고,
  * 원장님은 새 등록증을 올려야 다시 신청할 수 있다
  */
 export async function rejectShop(
   shopId: string,
   reason: string,
+  seen: unknown,
   options: { deleteDoc?: boolean } = {},
 ): Promise<Result<null>> {
   const auth = await requireAdmin();
@@ -88,6 +93,7 @@ export async function rejectShop(
   const { reviewed, docPath } = await db.transaction(async (tx) => {
     const reviewed = await reviewShop(tx, {
       ...target,
+      seen,
       decision: 'reject',
       reason: parsed.data.reason,
     });
