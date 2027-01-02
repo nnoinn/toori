@@ -30,6 +30,7 @@ import {
   type AdminNoticeCode,
   adminNoticeText,
   type AdminNoticeUse,
+  type FeeGradeEndCode,
   toAdminNoticeCode,
 } from '@/server/policy/admin-notice';
 import { OWNER_FAULT_COUPON_AMOUNT, OWNER_FAULT_PENALTY_AMOUNT } from '@/server/policy/owner-fault';
@@ -45,6 +46,11 @@ import {
   type ShopCancelRole,
 } from './booking-alert-keys';
 import { isChangedToOwnerFault } from './dispute-cancel-store';
+import {
+  FEE_GRADE_NOTICE_URL,
+  type FeeGradeChange,
+  gradeChangeText,
+} from './fee-grade-notice-rules';
 import { notify } from './notify';
 import { notifyShop } from './notify-shop';
 import { readShopCanceller } from './shop-cancel-store';
@@ -939,6 +945,45 @@ export function notifyWindowForceClosed(db: Db, windowId: string) {
         url: '/owner',
       },
     );
+  });
+}
+
+/**
+ * 운영자가 수수료 등급을 주거나 바꾸거나 끝냈을 때 원장님에게만(A-118, S-506). 등급은 샵의 수수료 이야기라 매니저와 디자이너에게는 보내지 않는다.
+ * 끝냈을 때는 고른 사유(code)를 넣고, 운영자가 쓴 사유는 넣지 않는다(#489). 바꿀 때마다 한 번(changeKey)
+ */
+export function notifyFeeGradeChanged(
+  db: Db,
+  input: {
+    shopId: string;
+    changeKey: string;
+    change: FeeGradeChange;
+    code: FeeGradeEndCode | null;
+    now: Date;
+  },
+) {
+  const event = 'fee_grade.changed';
+  sendAfterResponse(event, async () => {
+    const [row] = await db
+      .select({ ownerUserId: owners.userId })
+      .from(shops)
+      .innerJoin(owners, eq(owners.id, shops.ownerId))
+      .where(eq(shops.id, input.shopId));
+    if (!row) return;
+    const { title, sentences } = gradeChangeText(input.change, { now: input.now });
+    await notify(db, {
+      userId: row.ownerUserId,
+      accountType: 'owner',
+      event,
+      dedupeKey: `${event}:owner:${input.changeKey}`,
+      title,
+      body: [
+        ...(input.code ? noticeSentences(input.code, 'fee_grade_end') : []),
+        ...sentences,
+        ...(input.code ? contactNote(input.code) : []),
+      ].join('. '),
+      url: FEE_GRADE_NOTICE_URL,
+    });
   });
 }
 

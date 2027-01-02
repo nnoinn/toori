@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { kstToUtc } from '@/lib/time';
 
 import {
+  FEE_GRADE_LABELS,
   getPlatformFeeRate,
+  isFeeLaunched,
   MIN_PLATFORM_FEE_RATE,
   NEW_CUSTOMER_FEE_SURCHARGE,
   NEW_CUSTOMER_FEE_SURCHARGE_ENABLED,
@@ -12,6 +14,7 @@ import {
   PAYMENT_FEE_RATE,
   PLATFORM_FEE_LAUNCH_DATE,
   platformFeeRateAt,
+  standardFeeRangeLabel,
 } from './fees';
 import { DISCOUNT_RATE_OPTIONS } from './pricing';
 
@@ -98,6 +101,20 @@ describe('platformFeeRateAt: 확정되는 때의 플랫폼 수수료율 (X-210)'
       );
     expect([rateOf(true), rateOf(false)]).toEqual([10, 10]);
     expect([rateOf(true, true), rateOf(false, true)]).toEqual([15, 10]);
+  });
+});
+
+describe('화면과 알림에 쓰는 등급 이름과 수수료율 범위 (X-210, A-118)', () => {
+  it('등급은 파트너·일반·우수이고, 일반의 비율은 표의 가장 낮은 값부터 가장 높은 값까지다', () => {
+    expect(FEE_GRADE_LABELS).toEqual({ partner: '파트너', standard: '일반', excellent: '우수' });
+    expect(standardFeeRangeLabel()).toBe('6~10%');
+  });
+
+  it('런칭은 한국 시간 런칭일 0시부터이고, 날짜가 비어 있으면 아직이다', () => {
+    const midnight = kstToUtc({ year: 2027, month: 4, day: 1, hour: 0, minute: 0 });
+    expect(isFeeLaunched(new Date(midnight.getTime() - 1), '2027-04-01')).toBe(false);
+    expect(isFeeLaunched(midnight, '2027-04-01')).toBe(true);
+    expect(isFeeLaunched(midnight)).toBe(false);
   });
 });
 

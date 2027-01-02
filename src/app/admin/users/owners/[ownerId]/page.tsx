@@ -8,12 +8,14 @@ import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getDb } from '@/db';
+import { getRequestNow } from '@/lib/request-time';
 import { formatKst } from '@/lib/time';
 import { isUuid } from '@/lib/uuid';
 import { cn } from '@/lib/utils';
 import { recordAdminAccess } from '@/server/admin/access-log';
 import { ensureAdminPage } from '@/server/auth';
-import { categoryLabel } from '@/server/policy';
+import { getShopFeeGrade } from '@/server/fee-grades';
+import { categoryLabel, FEE_GRADE_LABELS } from '@/server/policy';
 
 import { AdminMissing } from '../../../missing';
 import { targetNotifyHref } from '../../../notify/format';
@@ -28,6 +30,8 @@ import {
   type OwnerEndedConnection,
   selectOwnerDetail,
 } from '../../owner-queries';
+import { FeeGradeCard } from './fee-grade-card';
+import { selectFeeGradeRecords } from './fee-grade-queries';
 import { NAME_CELL, TableBox } from '../../../table-box';
 
 export const metadata: Metadata = { title: '원장님 정보' };
@@ -110,6 +114,8 @@ async function Detail({ params }: { params: Params }) {
         </CardContent>
       </Card>
 
+      {detail.shop?.role === 'owner' ? <FeeGrade shop={detail.shop} /> : null}
+
       {detail.ended.length > 0 ? (
         <Card>
           <CardHeader>
@@ -124,7 +130,22 @@ async function Detail({ params }: { params: Params }) {
   );
 }
 
-function ShopInfo({ shop }: { shop: OwnerDetailShop }) {
+/** 샵의 수수료 등급 카드. 한 번도 승인되지 않은 샵은 등급이 없어서 그리지 않는다(A-118) */
+async function FeeGrade({ shop }: { shop: OwnerDetailShop }) {
+  const records = await selectFeeGradeRecords(getDb(), shop.shopId);
+  if (!records) return null;
+  return (
+    <FeeGradeCard
+      shop={{ id: shop.shopId, name: shop.shopName, withdrawn: shop.shopStatus === 'withdrawn' }}
+      records={records}
+      now={await getRequestNow()}
+    />
+  );
+}
+
+async function ShopInfo({ shop }: { shop: OwnerDetailShop }) {
+  // 원장님은 아래 카드에서 본다. 매니저·디자이너가 연결된 샵은 승인된 적이 있는 샵이라 등급이 늘 있다
+  const staffGrade = shop.role === 'owner' ? null : (await getShopFeeGrade(shop.shopId)).grade;
   return (
     <div className="flex flex-col gap-3">
       <DetailFields
@@ -135,6 +156,9 @@ function ShopInfo({ shop }: { shop: OwnerDetailShop }) {
           ...(shop.slotCount === null
             ? []
             : ([['매물', `${shop.slotCount.toLocaleString('ko-KR')}개`]] as [string, string][])),
+          ...(staffGrade
+            ? ([['수수료 등급', FEE_GRADE_LABELS[staffGrade]]] as [string, string][])
+            : []),
           ...(shop.joinedAt
             ? ([['들어온 날', formatKst(shop.joinedAt)]] as [string, string][])
             : []),
