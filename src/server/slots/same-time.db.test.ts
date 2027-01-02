@@ -96,6 +96,7 @@ const paid = (orderId: string) => ({
   pgStatus: 'PAID',
   payMethod: null,
   paidAt: at('08:05'),
+  now: at('08:05'),
 });
 
 /** 예약된 매물(이름 없음, 10~11시)과 같이 마감된 매물들. 취소 뒤 다시 열기를 본다 */

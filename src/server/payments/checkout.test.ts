@@ -856,6 +856,7 @@ describe('confirmPayment', () => {
         pgStatus: 'PAID',
         payMethod: 'PaymentMethodCard',
         paidAt: at(3),
+        now: at(3),
       },
     ]);
     expect(await getMyHold(SLOT)).toEqual(ok(null));
@@ -987,7 +988,7 @@ describe('confirmPayment', () => {
     expect(state.orderRecords.get(paymentId)?.status).toBe('auto_cancelled');
   });
 
-  it.each(['HOLD_EXPIRED', 'SLOT_SOLD', 'ALREADY_RESERVED'] as const)(
+  it.each(['HOLD_EXPIRED', 'SLOT_SOLD', 'SLOT_STARTED', 'ALREADY_RESERVED'] as const)(
     '확정 저장이 %s면 포트원에서 취소하고 자동 취소로 기록한다(autoCancelled true)',
     async (code) => {
       const paymentId = await started();

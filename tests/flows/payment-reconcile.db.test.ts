@@ -79,7 +79,7 @@ describeDb('놓친 결제를 하루 한 번 찾기 (서버 흐름, 실제 DB)', 
   afterAll(closeTestDb);
 
   /** 손님이 매물을 10분 홀딩했다 */
-  async function hold(tx: TestTx) {
+  async function hold(tx: TestTx, startAt = kst('2026-11-04T15:00:00')) {
     flow.db = tx;
     const shop = await createTestShop(tx, { status: 'approved' });
     const customer = await createTestCustomer(tx);
@@ -88,8 +88,8 @@ describeDb('놓친 결제를 하루 한 번 찾기 (서버 흐름, 실제 DB)', 
       .set({ phone: '010-0000-0000' })
       .where(eq(customers.id, customer.customerId));
     const slotId = await publishSlot(tx, shop, {
-      startAt: kst('2026-11-04T15:00:00'),
-      endAt: kst('2026-11-04T16:00:00'),
+      startAt,
+      endAt: new Date(startAt.getTime() + 60 * 60_000),
       publishAt: kst('2026-11-02T15:00:00'),
     });
     flow.now = HOLD_AT;
@@ -129,17 +129,17 @@ describeDb('놓친 결제를 하루 한 번 찾기 (서버 흐름, 실제 DB)', 
   const orderOf = async (tx: TestTx, paymentId: string) =>
     (await tx.select().from(orders).where(eq(orders.paymentId, paymentId)))[0];
 
-  it('돈은 빠졌는데 실패로 적힌 주문을 찾아 전액 돌려주고 손님에게 알린다. 다시 돌아도 환불은 한 번이다', async () => {
+  it('돈은 빠졌는데 실패로 적힌 주문을 찾았을 때 서비스가 이미 시작했으면 전액 돌려주고 알린다. 다시 돌아도 환불은 한 번이다', async () => {
     await withRollback(async (tx) => {
-      const { slotId, userId } = await hold(tx);
+      // 그날 밤 9시에 시작한 서비스다
+      const { slotId, userId } = await hold(tx, kst('2026-11-02T21:00:00'));
       await enablePush(tx, userId, 'customer');
       const paymentId = await paidAfterFailure(slotId, at(4));
       expect((await orderOf(tx, paymentId)).status).toBe('failed');
 
-      // 다음 날 새벽이라 홀딩 10분이 지났다
       expect(await morning()).toEqual({ ...NOTHING, autoCancelled: 1 });
       const order = await orderOf(tx, paymentId);
-      expect(order).toMatchObject({ status: 'auto_cancelled', failureCode: 'HOLD_EXPIRED' });
+      expect(order).toMatchObject({ status: 'auto_cancelled', failureCode: 'SLOT_STARTED' });
       expect(flow.cancels).toMatchObject([{ paymentId, amount: null }]);
       expect(await tx.select().from(refunds).where(eq(refunds.orderId, order.id))).toMatchObject([
         { reason: 'auto_cancel', refundAmount: PRICE, reviewReason: null },
@@ -155,13 +155,15 @@ describeDb('놓친 결제를 하루 한 번 찾기 (서버 흐름, 실제 DB)', 
     });
   });
 
-  it('아직 확정할 수 있는 결제면 예약을 한 번만 확정한다', async () => {
+  it('서비스가 시작하기 전이고 그 매물이 비어 있으면 예약을 한 번만 확정하고 알린다', async () => {
     await withRollback(async (tx) => {
-      const { slotId } = await hold(tx);
+      const { slotId, userId } = await hold(tx);
+      await enablePush(tx, userId, 'customer');
       const paymentId = await paidAfterFailure(slotId, at(4));
-      // 홀딩이 남아 있는 때에 맞춰 봤다
-      expect(await morning(at(5))).toEqual({ ...NOTHING, confirmed: 1 });
-      expect(await morning(at(6))).toEqual(NOTHING);
+      expect(await morning()).toEqual({ ...NOTHING, confirmed: 1 });
+      await runAfterTasks();
+      expect(flow.pushes).toHaveLength(1);
+      expect(await morning()).toEqual(NOTHING);
       expect((await orderOf(tx, paymentId)).status).toBe('confirmed');
       expect(
         await tx.select().from(reservations).where(eq(reservations.slotId, slotId)),
